@@ -10,6 +10,7 @@
 #include <exception>
 #include <stdexcept>
 #include <string>
+#include <variant>
 
 #include <xtensor/containers/xtensor.hpp>
 #include <xtensor/generators/xbuilder.hpp>
@@ -68,16 +69,11 @@ struct PhaseTables
 
 } // namespace
 
-std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal, bool gamma_centered)
+std::vector<KPoint> sample_kpoints(const ATV::electronic::MonkhorstPack& sampling)
 {
-    for (int d = 0; d < 3; ++d)
-    {
-        if (mesh[d] < 1)
-        {
-            throw std::invalid_argument("monkhorst_pack: mesh subdivision must be >= 1 (axis " + std::to_string(d) +
-                                        " got " + std::to_string(mesh[d]) + ")");
-        }
-    }
+    const auto& mesh = sampling.mesh;
+    if (std::ranges::any_of(mesh, [](int points) { return points < 1; }))
+        throw std::invalid_argument("GPW: every axis of the k mesh needs at least one point");
 
     std::vector<KPoint> full;
     const double w0 = 1.0 / (static_cast<double>(mesh[0]) * mesh[1] * mesh[2]);
@@ -92,7 +88,7 @@ std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal, bool g
                 for (int d = 0; d < 3; ++d)
                 {
                     // Centering adds half a mesh spacing on even axes.
-                    const int shift = gamma_centered && mesh[d] % 2 == 0 ? 1 : 0;
+                    const int shift = sampling.gamma_centered && mesh[d] % 2 == 0 ? 1 : 0;
                     double f = (2.0 * r[d] - mesh[d] - 1.0 + shift) / (2.0 * static_cast<double>(mesh[d]));
                     // Canonicalize to (-1/2, 1/2].
                     f -= std::floor(f + 0.5);
@@ -106,7 +102,7 @@ std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal, bool g
         }
     }
 
-    if (!time_reversal)
+    if (!sampling.time_reversal)
         return full;
 
     // Fold kappa and -kappa (mod 1): keep the first of each pair, double its
@@ -197,77 +193,46 @@ CplxMatrix energy_weighted_from_frac(const CplxMatrix& C, const std::vector<doub
     return W;
 }
 
-namespace
+std::vector<KPoint> sample_kpoints(const ATV::electronic::KPointList& list)
 {
-struct WeightSum
-{
-    double scale;
-    long double scaled_sum;
-};
-
-WeightSum checked_k_sampling(const int mesh[3], std::span<const std::array<double, 3>> points,
-                             std::span<const double> weights, bool gamma_centered)
-{
-    if (gamma_centered && !points.empty())
-        throw std::invalid_argument("GPW k_gamma_centered requires a generated k_mesh");
-    for (int d = 0; d < 3; ++d)
-    {
-        if (mesh[d] < 1)
-            throw std::invalid_argument("GPW: k_mesh subdivisions must be >= 1");
-    }
-    if (points.size() != weights.size())
-        throw std::invalid_argument("GPW: k_points and k_point_weights must have the same length");
+    const auto& [points, weights] = list;
     if (points.empty())
-        return {1, 1};
+        throw std::invalid_argument("GPW: the k-point list is empty");
+    if (points.size() != weights.size())
+        throw std::invalid_argument("GPW: the k-point list needs one weight per point");
     double scale = 0;
     for (std::size_t i = 0; i < points.size(); ++i)
     {
-        for (double coordinate : points[i])
-        {
-            if (!std::isfinite(coordinate))
-                throw std::invalid_argument("GPW: k_points must be finite");
-        }
+        if (!std::ranges::all_of(points[i], [](double coordinate) { return std::isfinite(coordinate); }))
+            throw std::invalid_argument("GPW: k points must be finite");
         if (!std::isfinite(weights[i]))
-            throw std::invalid_argument("GPW: explicit k-point weights must be finite");
+            throw std::invalid_argument("GPW: k-point weights must be finite");
         scale = std::max(scale, std::abs(weights[i]));
     }
     long double total = 0;
     if (scale > 0)
     {
-        for (double weight : weights)
+        for (const double weight : weights)
             total += static_cast<long double>(weight) / scale;
     }
     if (total == 0)
-        throw std::invalid_argument("GPW: explicit k-point weights have zero total");
-    return {scale, total};
-}
-} // namespace
-
-void validate_k_sampling(const int mesh[3], std::span<const std::array<double, 3>> points,
-                         std::span<const double> weights, bool gamma_centered)
-{
-    checked_k_sampling(mesh, points, weights, gamma_centered);
-}
-
-std::vector<KPoint> sample_kpoints(const int mesh[3], bool time_reversal, std::span<const std::array<double, 3>> points,
-                                   std::span<const double> weights, bool gamma_centered)
-{
-    const auto [scale, total] = checked_k_sampling(mesh, points, weights, gamma_centered);
-    if (points.empty())
-        return monkhorst_pack(mesh, time_reversal, gamma_centered);
+        throw std::invalid_argument("GPW: the k-point weights add up to zero");
     std::vector<KPoint> sampled;
     sampled.reserve(points.size());
     for (std::size_t i = 0; i < points.size(); ++i)
     {
         const auto weight = static_cast<double>((static_cast<long double>(weights[i]) / scale) / total);
         if (!std::isfinite(weight))
-        {
-            throw std::invalid_argument("GPW: normalized k-point weight "
-                                        "exceeds double precision range");
-        }
+            throw std::invalid_argument("GPW: a normalized k-point weight exceeds double precision range");
         sampled.push_back({{points[i][0], points[i][1], points[i][2]}, weight});
     }
     return sampled;
+}
+
+std::vector<KPoint> sample_kpoints(
+    const std::variant<ATV::electronic::MonkhorstPack, ATV::electronic::KPointList>& sampling)
+{
+    return std::visit([](const auto& points) { return sample_kpoints(points); }, sampling);
 }
 
 std::vector<std::vector<std::complex<double>>> build_fourier_overlap_links(const std::vector<GridBasisFunction>& basis,

@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -109,7 +110,7 @@ XcOnGridSpin eval_xc_grid_spin(xc::XCType xc, const UniformGrid& grid, const std
     }
 }
 
-int cap_virt_gw_(int n_mo, int n_occ, int mp2_n_virt, const std::vector<double>& eps, const char* channel)
+int cap_virt_gw_(int n_mo, int n_occ, std::optional<int> max_virt, const std::vector<double>& eps, const char* channel)
 {
     if (n_mo <= n_occ)
     {
@@ -118,8 +119,8 @@ int cap_virt_gw_(int n_mo, int n_occ, int mp2_n_virt, const std::vector<double>&
                                     ")");
     }
     int n_virt = n_mo - n_occ;
-    if (mp2_n_virt > 0)
-        n_virt = std::min(n_virt, mp2_n_virt);
+    if (max_virt)
+        n_virt = std::min(n_virt, *max_virt);
     if (n_occ < 1 || n_virt < 1)
         return n_virt;
     constexpr double kMinGapHa = 1e-6;
@@ -134,21 +135,23 @@ int cap_virt_gw_(int n_mo, int n_occ, int mp2_n_virt, const std::vector<double>&
 
 } // namespace
 
-const G0W0Result& GpwDft::g0w0()
+const G0W0Result& GpwDft::g0w0(std::optional<int> max_virt, bool ri)
 {
+    if (max_virt && *max_virt < 1)
+        throw std::invalid_argument("GpwDft::g0w0: max_virt must be >= 1 (got " + std::to_string(*max_virt) + ")");
     const std::vector<GpwAtom>& atoms = internal::GpwDftAccess::geometry(*this).atoms;
+    const int n_occ = this->n_occ();
     if (!built_)
     {
         throw std::logic_error("GpwDft::g0w0 called before build() — validate the "
                                "configuration first (no silent auto-build)");
     }
-    if (use_ot)
+    if (use_ot())
     {
         throw std::invalid_argument("GpwDft::g0w0: OT stores occupied orbitals only — canonical "
-                                    "virtuals/eigenvalues require the diagonalization path "
-                                    "(use_ot = false)");
+                                    "virtuals/eigenvalues require the diagonalization path");
     }
-    if (!result_.converged)
+    if (!has_reference_())
     {
         throw std::logic_error("GpwDft::g0w0 needs a converged calc_energy() "
                                "first (no correlation "
@@ -176,11 +179,11 @@ const G0W0Result& GpwDft::g0w0()
                                             "C_k (re-run with a current multi-k path that stores "
                                             "full α/β orbitals)");
             }
-            if (nonperiodic)
+            if (nonperiodic())
                 throw std::invalid_argument("GpwDft::g0w0: multi-k UGW requires a periodic cell");
-            if (!mp2_ri)
+            if (!ri)
             {
-                throw std::invalid_argument("GpwDft::g0w0: multi-k UGW requires mp2_ri = true "
+                throw std::invalid_argument("GpwDft::g0w0: multi-k UGW requires ri = true "
                                             "(Poisson multi-k foothold is not offered)");
             }
             if (static_cast<int>(result_.C_k_beta.size()) != result_.n_kpts ||
@@ -218,12 +221,12 @@ const G0W0Result& GpwDft::g0w0()
                     throw std::logic_error("GpwDft::g0w0: multi-k UKS eps_k/C_k shape mismatch");
             }
 
-            const int n_oa = n_alpha;
-            const int n_ob = n_beta;
+            const int n_oa = n_alpha();
+            const int n_ob = n_beta();
             std::vector<double> eps_a0(result_.eps_k[0].begin(), result_.eps_k[0].begin() + n_mo_a_min);
             std::vector<double> eps_b0(result_.eps_k_beta[0].begin(), result_.eps_k_beta[0].begin() + n_mo_b_min);
-            const int n_va = cap_virt_gw_(n_mo_a_min, n_oa, mp2_n_virt, eps_a0, "α");
-            const int n_vb = cap_virt_gw_(n_mo_b_min, n_ob, mp2_n_virt, eps_b0, "β");
+            const int n_va = cap_virt_gw_(n_mo_a_min, n_oa, max_virt, eps_a0, "α");
+            const int n_vb = cap_virt_gw_(n_mo_b_min, n_ob, max_virt, eps_b0, "β");
             if (n_oa < 1 || n_va < 1)
             {
                 throw std::invalid_argument("GpwDft::g0w0: multi-k UGW needs n_α >= 1 and "
@@ -245,7 +248,7 @@ const G0W0Result& GpwDft::g0w0()
             if (n_ob >= 1 && n_vb >= 1 && min_eps_gap(result_.eps_k_beta, n_ob) < kMinGapHa)
                 throw std::invalid_argument("GpwDft::g0w0: vanishing β HOMO-LUMO gap on the k-mesh");
 
-            const UniformGrid grid = make_uniform_grid(cell_.data(), cutoff_ry);
+            const UniformGrid grid = make_uniform_grid(cell_.data(), cutoff_ry());
             std::vector<GridBasisFunction> basis;
             basis.reserve(static_cast<std::size_t>(nb));
             for (const auto& a : atoms)
@@ -262,7 +265,7 @@ const G0W0Result& GpwDft::g0w0()
                 kpts[static_cast<std::size_t>(ik)].frac[2] = result_.k_frac[static_cast<std::size_t>(ik)][2];
                 kpts[static_cast<std::size_t>(ik)].weight = result_.k_weights[static_cast<std::size_t>(ik)];
             }
-            const internal::KpointBasisGrid kbg = internal::build_kpoint_basis_grid(grid, basis, kpts, eps_default);
+            const internal::KpointBasisGrid kbg = internal::build_kpoint_basis_grid(grid, basis, kpts, eps_default());
 
             std::vector<std::vector<internal::Cplx>> psi_a_k(static_cast<std::size_t>(nk));
             std::vector<std::vector<internal::Cplx>> psi_b_k(static_cast<std::size_t>(nk));
@@ -302,7 +305,7 @@ const G0W0Result& GpwDft::g0w0()
                         rho_b[static_cast<std::size_t>(g)] += wk * std::norm(pi[g]);
                 }
             }
-            const XcOnGridSpin xc_spin = eval_xc_grid_spin(this->xc, grid, rho_a, rho_b);
+            const XcOnGridSpin xc_spin = eval_xc_grid_spin(xc(), grid, rho_a, rho_b);
 
             std::vector<std::vector<double>> qp_k;
             std::vector<std::vector<double>> sx_k;
@@ -378,18 +381,18 @@ const G0W0Result& GpwDft::g0w0()
         if (static_cast<int>(result_.C_beta.shape(0)) != nb)
             throw std::logic_error("GpwDft::g0w0: UKS α/β basis dimension mismatch");
 
-        const int n_oa = n_alpha;
-        const int n_ob = n_beta;
-        const int n_va = cap_virt_gw_(n_mo_a, n_oa, mp2_n_virt, result_.eps, "α");
-        const int n_vb = cap_virt_gw_(n_mo_b, n_ob, mp2_n_virt, result_.eps_beta, "β");
+        const int n_oa = n_alpha();
+        const int n_ob = n_beta();
+        const int n_va = cap_virt_gw_(n_mo_a, n_oa, max_virt, result_.eps, "α");
+        const int n_vb = cap_virt_gw_(n_mo_b, n_ob, max_virt, result_.eps_beta, "β");
         if (n_oa < 1 || n_va < 1)
         {
             throw std::invalid_argument("GpwDft::g0w0: UGW needs n_α >= 1 and n_virt_α >= 1 "
                                         "(primary report is the α channel)");
         }
 
-        const bool periodic = !nonperiodic;
-        const UniformGrid grid = make_uniform_grid(cell_.data(), cutoff_ry);
+        const bool periodic = !nonperiodic();
+        const UniformGrid grid = make_uniform_grid(cell_.data(), cutoff_ry());
         std::vector<GridBasisFunction> basis;
         basis.reserve(static_cast<std::size_t>(nb));
         for (const auto& a : atoms)
@@ -397,7 +400,7 @@ const G0W0Result& GpwDft::g0w0()
             for (const auto& bf : a.basis)
                 basis.push_back(bf);
         }
-        const CompactBasisGrid cbg = build_compact_basis_grid(grid, basis, periodic, eps_default);
+        const CompactBasisGrid cbg = build_compact_basis_grid(grid, basis, periodic, eps_default());
 
         const std::vector<double> psi_all_a = internal::mo_on_grid(cbg, result_.C, 0, n_mo_a);
         const std::vector<double> psi_all_b = internal::mo_on_grid(cbg, result_.C_beta, 0, n_mo_b);
@@ -445,25 +448,25 @@ const G0W0Result& GpwDft::g0w0()
             }
         }
 
-        const bool use_ri = mp2_ri && periodic;
+        const bool use_ri = ri && periodic;
         std::vector<double> v_aa;
         std::vector<double> v_bb;
         std::vector<double> v_ab;
         if (n_oa > 0 && n_va > 0)
         {
             v_aa = use_ri ? internal::mo_eri_ovov_ri(grid, psi_oa, n_oa, psi_va, n_va)
-                          : internal::mo_eri_ovov(grid, psi_oa, n_oa, psi_va, n_va, nonperiodic);
+                          : internal::mo_eri_ovov(grid, psi_oa, n_oa, psi_va, n_va, nonperiodic());
         }
         if (n_ob > 0 && n_vb > 0)
         {
             v_bb = use_ri ? internal::mo_eri_ovov_ri(grid, psi_ob, n_ob, psi_vb, n_vb)
-                          : internal::mo_eri_ovov(grid, psi_ob, n_ob, psi_vb, n_vb, nonperiodic);
+                          : internal::mo_eri_ovov(grid, psi_ob, n_ob, psi_vb, n_vb, nonperiodic());
         }
         if (n_oa > 0 && n_va > 0 && n_ob > 0 && n_vb > 0)
         {
             v_ab = use_ri ? internal::mo_eri_ovov_ab_ri(grid, psi_oa, n_oa, psi_va, n_va, psi_ob, n_ob, psi_vb, n_vb)
                           : internal::mo_eri_ovov_ab(grid, psi_oa, n_oa, psi_va, n_va, psi_ob, n_ob, psi_vb, n_vb,
-                                                     nonperiodic);
+                                                     nonperiodic());
         }
 
         const std::vector<double> eps_oa(result_.eps.begin(), result_.eps.begin() + n_oa);
@@ -551,7 +554,7 @@ const G0W0Result& GpwDft::g0w0()
             for (long g = 0; g < npts; ++g)
                 rho_b[static_cast<std::size_t>(g)] += pi[g] * pi[g];
         }
-        const XcOnGridSpin xc_spin = eval_xc_grid_spin(this->xc, grid, rho_a, rho_b);
+        const XcOnGridSpin xc_spin = eval_xc_grid_spin(xc(), grid, rho_a, rho_b);
 
         std::vector<double> vxc_diag_a(static_cast<std::size_t>(n_mo_a), 0.0);
         for (int p = 0; p < n_mo_a; ++p)
@@ -604,11 +607,11 @@ const G0W0Result& GpwDft::g0w0()
     // ── Multi-k (complex Bloch, finite-q inter-k spectral G0W0) ───────
     if (multi_k)
     {
-        if (nonperiodic)
+        if (nonperiodic())
             throw std::invalid_argument("GpwDft::g0w0: multi-k G0W0 requires a periodic cell");
-        if (!mp2_ri)
+        if (!ri)
         {
-            throw std::invalid_argument("GpwDft::g0w0: multi-k path requires mp2_ri = true "
+            throw std::invalid_argument("GpwDft::g0w0: multi-k path requires ri = true "
                                         "(Poisson multi-k foothold is not offered)");
         }
 
@@ -642,8 +645,8 @@ const G0W0Result& GpwDft::g0w0()
         }
 
         int n_virt = n_mo_min - n_occ;
-        if (mp2_n_virt > 0)
-            n_virt = std::min(n_virt, mp2_n_virt);
+        if (max_virt)
+            n_virt = std::min(n_virt, *max_virt);
 
         constexpr double kMinGapHa = 1e-6;
         double min_gap = 1e300;
@@ -659,7 +662,7 @@ const G0W0Result& GpwDft::g0w0()
                                         std::to_string(min_gap) + " Ha < 1e-6) — dRPA (A−B) is singular");
         }
 
-        const UniformGrid grid = make_uniform_grid(cell_.data(), cutoff_ry);
+        const UniformGrid grid = make_uniform_grid(cell_.data(), cutoff_ry());
         std::vector<GridBasisFunction> basis;
         basis.reserve(static_cast<std::size_t>(nb));
         for (const auto& a : atoms)
@@ -676,7 +679,7 @@ const G0W0Result& GpwDft::g0w0()
             kpts[static_cast<std::size_t>(ik)].frac[2] = result_.k_frac[static_cast<std::size_t>(ik)][2];
             kpts[static_cast<std::size_t>(ik)].weight = result_.k_weights[static_cast<std::size_t>(ik)];
         }
-        const internal::KpointBasisGrid kbg = internal::build_kpoint_basis_grid(grid, basis, kpts, eps_default);
+        const internal::KpointBasisGrid kbg = internal::build_kpoint_basis_grid(grid, basis, kpts, eps_default());
 
         // Full MO grids per k (screening virtuals are a prefix of the
         // virtual block; QP covers all n_mo_min columns).
@@ -704,7 +707,7 @@ const G0W0Result& GpwDft::g0w0()
                     rho[static_cast<std::size_t>(g)] += wk * 2.0 * std::norm(pi[g]);
             }
         }
-        const XcOnGrid xc_grid = eval_xc_grid(this->xc, grid, rho);
+        const XcOnGrid xc_grid = eval_xc_grid(xc(), grid, rho);
 
         std::vector<std::vector<double>> qp_k;
         std::vector<std::vector<double>> sx_k;
@@ -778,8 +781,8 @@ const G0W0Result& GpwDft::g0w0()
     }
 
     int n_virt = n_mo - n_occ;
-    if (mp2_n_virt > 0)
-        n_virt = std::min(n_virt, mp2_n_virt);
+    if (max_virt)
+        n_virt = std::min(n_virt, *max_virt);
 
     constexpr double kMinGapHa = 1e-6;
     const double gap = result_.eps[static_cast<std::size_t>(n_occ)] - result_.eps[static_cast<std::size_t>(n_occ - 1)];
@@ -789,8 +792,8 @@ const G0W0Result& GpwDft::g0w0()
                                     " Ha < 1e-6) — dRPA (A−B) is singular");
     }
 
-    const bool periodic = !nonperiodic;
-    const UniformGrid grid = make_uniform_grid(cell_.data(), cutoff_ry);
+    const bool periodic = !nonperiodic();
+    const UniformGrid grid = make_uniform_grid(cell_.data(), cutoff_ry());
     std::vector<GridBasisFunction> basis;
     basis.reserve(static_cast<std::size_t>(nb));
     for (const auto& a : atoms)
@@ -798,7 +801,7 @@ const G0W0Result& GpwDft::g0w0()
         for (const auto& bf : a.basis)
             basis.push_back(bf);
     }
-    const CompactBasisGrid cbg = build_compact_basis_grid(grid, basis, periodic, eps_default);
+    const CompactBasisGrid cbg = build_compact_basis_grid(grid, basis, periodic, eps_default());
 
     // All MOs on the density grid (screening virtuals are a prefix of the
     // virtual block; QP levels cover the full spectrum).
@@ -826,10 +829,10 @@ const G0W0Result& GpwDft::g0w0()
         }
     }
 
-    const bool use_ri = mp2_ri && periodic;
-    const std::vector<double> v_ovov = use_ri
-                                           ? internal::mo_eri_ovov_ri(grid, psi_occ, n_occ, psi_virt, n_virt)
-                                           : internal::mo_eri_ovov(grid, psi_occ, n_occ, psi_virt, n_virt, nonperiodic);
+    const bool use_ri = ri && periodic;
+    const std::vector<double> v_ovov =
+        use_ri ? internal::mo_eri_ovov_ri(grid, psi_occ, n_occ, psi_virt, n_virt)
+               : internal::mo_eri_ovov(grid, psi_occ, n_occ, psi_virt, n_virt, nonperiodic());
 
     const std::vector<double> eps_occ(result_.eps.begin(), result_.eps.begin() + n_occ);
     const std::vector<double> eps_virt(result_.eps.begin() + n_occ, result_.eps.begin() + n_occ + n_virt);
@@ -893,7 +896,7 @@ const G0W0Result& GpwDft::g0w0()
         for (long g = 0; g < npts; ++g)
             rho[static_cast<std::size_t>(g)] += 2.0 * pi[g] * pi[g];
     }
-    const XcOnGrid xc_grid = eval_xc_grid(this->xc, grid, rho);
+    const XcOnGrid xc_grid = eval_xc_grid(xc(), grid, rho);
 
     std::vector<double> vxc_diag(static_cast<std::size_t>(n_mo), 0.0);
     for (int p = 0; p < n_mo; ++p)

@@ -37,15 +37,14 @@
 #include <utility>
 #include <vector>
 
-#include "atomiverse/core/planewave/dispersion.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/gpw/g0w0.h"              // G0W0Result
-#include "atomiverse/cpu/gpw/gaussian_basis.h"    // GaussianBasis
+#include "atomiverse/cpu/gpw/g0w0.h"           // G0W0Result
+#include "atomiverse/cpu/gpw/gaussian_basis.h" // GaussianBasis
+#include "atomiverse/cpu/gpw/gpw_parameters.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"     // GthPotential, GthNonlocalChannel
-#include "atomiverse/cpu/gpw/internal/dftd3.h"    // kD3SumCutoffBohr
 #include "atomiverse/cpu/gpw/internal/gpw_atom.h" // internal::GpwAtom
 #include "atomiverse/cpu/gpw/internal/gpw_workspace.h"
 #include "atomiverse/cpu/gpw/mp2.h" // Mp2Result
@@ -68,13 +67,6 @@ namespace internal
 struct GpwGeometry;
 } // namespace internal
 
-/// @brief Gross symmetrized PS or atom-local elementwise PS.
-enum class PlusUProjector
-{
-    GrossMulliken,
-    NetMulliken
-};
-
 /// @brief Final unscaled net occupations in contracted AO order.
 struct PlusUOccupation
 {
@@ -83,73 +75,6 @@ struct PlusUOccupation
     linalg::RealMatrix alpha; ///< Alpha occupations [electrons].
     linalg::RealMatrix beta;  ///< Beta occupations [electrons].
 };
-
-/// @brief Dudarev DFT+U on one element / angular-momentum shell.
-///
-/// Parameters are constructor args / members — no `PlusUConfig` bag.
-struct PlusU
-{
-    molrs::Element element = molrs::Element::H; ///< Correlated element (e.g. Ni).
-    int l = 2;                                  ///< Angular momentum of the correlated shell (d → 2).
-    double u_minus_j_ev = 0.0;                  ///< Effective U−J [eV]; converted to Ha inside.
-
-    PlusUProjector projector = PlusUProjector::GrossMulliken; ///< One convention per solve.
-
-    PlusU() = default;
-    /// @brief Select a correlated shell.
-    /// @param element Correlated species.
-    /// @param l Angular momentum.
-    /// @param u_minus_j_ev Effective interaction [eV].
-    /// @param projector Net requires Γ UKS without OT or smearing.
-    PlusU(molrs::Element element, int l, double u_minus_j_ev, PlusUProjector projector = PlusUProjector::GrossMulliken)
-        : element(element), l(l), u_minus_j_ev(u_minus_j_ev), projector(projector)
-    {
-    }
-};
-
-/// @brief Per-element GPW inputs: contracted Gaussian basis + GTH potential.
-///
-/// The method maps every atom's Z (`kAtom_atomic_number`) onto the matching entry of
-/// `GpwDft::kinds`; a Z with no entry throws at `build()` / `calc_energy()`.
-struct Kind
-{
-    molrs::Element element; ///< Element this entry applies to.
-    GaussianBasis basis;    ///< Contracted Gaussian basis (e.g. DZVP-MOLOPT-SR-GTH).
-    GthPotential pot;       ///< GTH pseudopotential (e.g. GTH-PADE-q1).
-
-    /// @brief Bind one element to its basis and pseudopotential.
-    /// @param element Element (Z) the entry applies to.
-    /// @param basis Contracted Gaussian basis for that element.
-    /// @param pot GTH pseudopotential for that element.
-    Kind(molrs::Element element, GaussianBasis basis, GthPotential pot)
-        : element(element), basis(std::move(basis)), pot(std::move(pot))
-    {
-    }
-};
-
-/// @brief Reject an `XCType` GPW does not evaluate.
-///
-/// Supported: PADE, PBE, PBEsol, RevPBE, RPBE, BLYP, OptB88VdW. LSDA,
-/// hybrids, range-separated hybrids, double hybrids and Custom throw.
-/// A wider catalog than this method implements is allowed; this does not
-/// add the missing kernels.
-inline void require_gpw_xc(xc::XCType xc)
-{
-    switch (xc)
-    {
-    case xc::XCType::PADE:
-    case xc::XCType::PBE:
-    case xc::XCType::PBEsol:
-    case xc::XCType::RevPBE:
-    case xc::XCType::RPBE:
-    case xc::XCType::BLYP:
-    case xc::XCType::OptB88VdW:
-        return;
-    default:
-        throw std::invalid_argument("GpwDft: XCType is not a GPW functional (PADE, PBE, PBEsol, "
-                                    "RevPBE, RPBE, BLYP, OptB88VdW)");
-    }
-}
 
 /// @brief GPW SCF result with an energy decomposition.
 struct GpwResult
@@ -296,8 +221,8 @@ struct GpwResult
 /// @endcode
 ///
 /// Geometry (positions [Å], Z in `kAtom_atomic_number`, orthorhombic `box`) comes from
-/// the Frame; per-element basis + GTH from `kinds`; algorithm parameters are
-/// public members (no `*Config`). `build()` runs one-time fail-fast validation
+/// the Frame; per-element basis + GTH from `kinds()`; `GpwParameters` holds the
+/// setters and getters of the algorithm. `build()` runs one-time fail-fast validation
 /// (no-fallback); `calc_energy()` is re-entrant and rebuilds geometry-dependent
 /// structures per call (grids, lattice images, S/T/Vpp — same policy as
 /// `PW`). All **DIIS** / linear-mix self-consistency paths (Γ RKS, Γ UKS,
@@ -307,215 +232,32 @@ struct GpwResult
 /// bounded line-search kernels inside that update. Move-only.
 ///
 /// **CUDA product freeze:** a full CUDA GPW method must present this same
-/// public shape (members + `build`/`calc_energy`/`last_result` + forces/stress family);
+/// public shape (`GpwParameters` + `build`/`calc_energy`/`last_result` + forces/stress family);
 /// stage footholds under `cuda/gpw/internal/` compose under it and are never
 /// the user API.
-class GpwDft : public cpu::Driver<ATV::gpw::Phase>
+class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
 {
   public:
     bool requires_full_frame() const override { return true; }
     /// Un-hide `cpu::Driver::build()` (Plan compile) alongside `build(frame)`.
     using cpu::Driver<ATV::gpw::Phase>::build;
 
-    // ── Identity (constructor arguments, fixed after construction) ────
-    /// @brief Per-element basis + GTH potential, matched on Z (`kAtom_atomic_number`).
-    const std::vector<Kind> kinds;
-    /// @brief Explicit cutoffs below the finest grid [Ry], in descending order.
-    const std::vector<double> subgrid_cutoffs_ry;
-    const double cutoff_ry; ///< density grid cutoff [Ry].
-    /// @brief LDA (PADE) or GGA (PBE / PBEsol / RevPBE / RPBE / BLYP /
-    ///        OptB88VdW) exchange–correlation.
-    const xc::XCType xc;
-
-    // ── Knobs ──────────────────────────────────────────────────────────
-    int ngrids = 1; ///< Multigrid levels.
-    /// @brief Relative cutoff [Ry]. Nonpositive values select the coarsest
-    /// grid.
-    double rel_cutoff = 40.0;
-    /// @brief Ratio of successive cutoffs (dimensionless, > 1 for multiple levels).
-    double progression_factor = 3.0;
-    /// @brief Use commensurate grids with a cutoff ratio of four.
-    bool commensurate = false;
-    /// @brief RKS doubly-occupied orbitals. 0 (default) derives
-    ///        \(N_{\mathrm{val}}/2\) from the kinds' GTH valence charges at
-    ///        `build()` (odd valence count throws — set `n_alpha`/`n_beta`).
-    int n_occ = 0;
-    /// UKS occupations (valence electrons per spin). When
-    /// `n_alpha + n_beta > 0`, the unrestricted path is used and `n_occ` is
-    /// ignored. High-spin O₂ (GTH-q6, 12 valence e⁻, multiplicity 3) → (7, 5).
-    int n_alpha = 0;
-    int n_beta = 0;
-    int max_iter = 100; ///< max SCF iterations.
-    double tol = 1e-8;  ///< SCF energy convergence [Hartree].
-    /// @brief Maximum orthonormal KS-density commutator for DIIS [Hartree].
-    /// Tighten alongside tol when differentiating forces (phonons/Hessians).
-    double residual_tol = 1e-5;
-    double eps_default = 1e-8;      ///< Gaussian-tail cutoff.
-    double mix = 0.5;               ///< linear density-mixing (diis_depth == 0).
-    int diis_depth = 6;             ///< Pulay DIIS history depth.
-    double lindep_threshold = 1e-8; ///< S-eigenvalue keep threshold.
-    double level_shift = 0.0;       ///< virtual level shift [Hartree].
-    bool nonperiodic = false;       ///< isolated (MT) Poisson solver.
-    /// @brief Wrap home-pair tails with MT electrostatics. No image pairs are
-    /// added.
-    bool mt_wrap_products = false;
-    /// @brief Collocate the local short-range GTH term on the density grid.
-    /// Set false to integrate it analytically. With k-points this also
-    /// screens primitive pairs at sqrt(eps_default) and uses shared Gaussian
-    /// product windows for density, potential and frozen bands.
-    bool local_pp_on_grid = true;
-    /// @brief Periodic D2, exclusive with other dispersion terms. The effective
-    /// cutoff [Bohr] is the full pair distance. C6 [Ry Bohr⁶] and R0 [Bohr] can
-    /// be overridden.
-    std::optional<ATV::pw::D2> d2;
-    bool d3 = false; ///< Grimme DFT-D3 zero damping (PBE). Exclusive vs d3bj/d4/ts/mbd/xdm.
-    /// @brief Grimme DFT-D3 Becke–Johnson damping (PBE parameters). Mutually
-    /// exclusive with `d3` / `d4` / `ts` / `mbd` / `xdm`.
-    bool d3bj = false; ///< Grimme DFT-D3(BJ) dispersion.
-    /// @brief Three-body ATM / C9 on top of `d3` or `d3bj`. Ignored when
-    ///        neither D3 flag is set.
-    bool d3_atm = false; ///< DFT-D3 Axilrod–Teller–Muto (C9).
-    /// @brief DFT-D3 pair / ABC hard cutoff [Bohr]. It is the full pair
-    ///        distance; the default is 2 × 20 Å = 75.59 Bohr
-    ///        (`kD3SumCutoffBohr`). Energy, forces and stress all fold the same
-    ///        value. Applies to `d3` / `d3bj` only.
-    double d3_rcut_bohr = kD3SumCutoffBohr;
-    /// @brief Grimme DFT-D4 BJ damping (PBE params; periodic EEQ).
-    /// Mutually exclusive with `d3` / `d3bj` / `ts` / `mbd` / `xdm`.
-    /// Two-body only unless `d4_atm` is also set.
-    bool d4 = false; ///< Grimme DFT-D4 dispersion.
-    /// @brief Include Axilrod–Teller–Muto three-body (s9 = 1) with D4.
-    ///        Requires `d4`. Default false (two-body product; `gpw-d4-water`).
-    bool d4_atm = false;
-    /// @brief Tkatchenko–Scheffler pairwise dispersion (PBE s_R=0.94, free-atom
-    ///        volumes by default). Mutually exclusive with `d3` / `d3bj` / `d4` /
-    ///        `mbd` / `xdm`.
-    bool ts = false; ///< Tkatchenko–Scheffler (TS) dispersion.
-    /// @brief Free-atom exchange-hole dipole moment (XDM) pairwise dispersion
-    ///        (Becke–Johnson, PBE a1/a2). Mutually exclusive with `d3` / `d3bj`
-    ///        / `d4` / `ts` / `mbd` / `vdw_df` / `vdw_df2` / `rvv10`.
-    ///        Geometry-only free-atom foothold (no Hirshfeld).
-    bool xdm = false; ///< Free-atom XDM dispersion.
-    /// @brief Many-body dispersion MBD@rsSCS (PBE β=0.83, free-atom volumes).
-    ///        Default `mbd_k_mesh={0,0,0}` → isolated free-atom MBD@rsSCS.
-    ///        Non-zero `mbd_k_mesh` → periodic Ewald + k-mesh (requires
-    ///        `!nonperiodic`). Mutually exclusive with `d3` / `d3bj` / `d4` /
-    ///        `ts` / `xdm` / `vdw_df` / `vdw_df2` / `rvv10`.
-    bool mbd = false; ///< MBD@rsSCS dispersion.
-    /// @brief MBD Brillouin-zone mesh (libMBD shift-½). All-zero keeps isolated
-    ///        free-atom MBD; any positive component requires all three ≥ 1 and
-    ///        a periodic cell. Typical ice / condensed-phase pin: `{2,2,2}`.
-    int mbd_k_mesh[3] = {0, 0, 0};
-    /// @brief Nonlocal vdW-DF correlation (DRSLL / DF1). Self-consistent
-    ///        \(V_{\mathrm{nl}}\) each SCF step; analytic forces via veff;
-    ///        \(E_{\mathrm{disp}}\) on the final SC density. Mutually exclusive
-    ///        with `d3` / `d3bj` / `d4` / `ts` / `mbd` / `vdw_df2` / `rvv10`.
-    ///        Periodic closed-shell RKS (Γ and Monkhorst-Pack k-point;
-    ///        single-grid or multigrid) and collinear UKS at Γ and multi-k (UKS
-    ///        applies \(V_{\mathrm{nl}}[\rho]\) of the total density
-    ///        \(\rho=\rho_\alpha+\rho_\beta\) to both spin potentials on the
-    ///        fine grid before per-level restriction — single-grid or
-    ///        multigrid, product pins `reg_gpw-vdw-uks` /
-    ///        `reg_gpw-vdw-uks-multigrid`; multi-k via `build_uks_k_energy` /
-    ///        `fold_dispersion_k_uks`, product pin `reg_gpw-vdw-uks-kpoints`).
-    bool vdw_df = false; ///< vdW-DF (DRSLL) nonlocal correlation.
-    /// @brief Nonlocal vdW-DF2 (LMKLL / DF2). Same SC product path as `vdw_df`;
-    ///        Z_ab = −1.887. Same RKS (Γ/k) + UKS (Γ and multi-k; single-grid
-    ///        or multigrid) scope as `vdw_df`.
-    bool vdw_df2 = false; ///< vdW-DF2 (LMKLL) nonlocal correlation.
-    /// @brief Nonlocal rVV10 (Sabatini et al.). SC product path (b=6.3,
-    ///        C=0.0093). Same RKS (Γ/k) + UKS (Γ and multi-k; single-grid or
-    ///        multigrid) scope as `vdw_df`.
-    bool rvv10 = false; ///< rVV10 nonlocal correlation.
-    /// @brief Scale TS/MBD free-atom parameters by Hirshfeld \(V/V_{\mathrm{free}}\)
-    ///        from the final SCF total valence density (post-SCF,
-    ///        density-dependent). Requires `ts` or `mbd`. RKS and UKS (Γ and
-    ///        multi-k); UKS uses \(\rho=\rho_\alpha+\rho_\beta\). Free-atom
-    ///        path remains the default when false.
-    bool hirshfeld = false; ///< Hirshfeld volume ratios for TS/MBD. Gives an energy only.
-    /// @brief OT minimizer instead of diagonalization (Γ RKS / Γ UKS,
-    ///        including Γ-UKS + Dudarev DFT+U via `plus_u`, multi-k
-    ///        closed-shell RKS, multi-k RKS + metallic FD/MP smearing,
-    ///        multi-k collinear UKS (integer **and** FD/MP smear),
-    ///        multi-k RKS + Dudarev DFT+U (integer and with metallic
-    ///        smear), and multi-k UKS + Dudarev DFT+U (integer **and**
-    ///        with metallic smear — free-energy PR+ path).
-    bool use_ot = false;
-    /// @brief Monkhorst–Pack k mesh (Monkhorst-Pack: κ_d = (2r − N_d −
-    ///        1)/(2N_d), so even N is a Γ-avoiding shifted mesh). `{1,1,1}`
-    ///        keeps the Γ-point path. The k-point path supports periodic RKS
-    ///        (`n_occ`) or collinear UKS (`n_alpha`/`n_beta`); multi-k Dudarev
-    ///        DFT+U (`plus_u`) is supported for SCF energy (DIIS and OT, RKS
-    ///        and UKS; with or without metallic smear). Multi-k RKS/UKS OT
-    ///        (`use_ot`) is product including all OT+DFT+U and OT+DFT+U+smear
-    ///        combos; Γ-UKS OT+DFT+U is product on the Γ path. Nonperiodic
-    ///        k-point calculations throw at `build()`.
-    int k_mesh[3] = {1, 1, 1};
-    /// @brief Fold ±k pairs by time reversal (exact for collinear RKS/UKS
-    ///        without SOC; weights doubled on the retained partner).
-    bool k_time_reversal = true;
-    /// @brief Center generated Monkhorst–Pack meshes on Γ. Use this option with
-    /// k_mesh only.
-    bool k_gamma_centered = false;
-    /// @brief Explicit fractional k list; non-empty overrides `k_mesh`. Same
-    ///        length as `k_point_weights` (finite weights with a nonzero total
-    ///        are normalized to unit sum).
-    std::vector<std::array<double, 3>> k_points;
-    std::vector<double> k_point_weights; ///< Relative weights for `k_points` [dimensionless].
-    /// @brief Dudarev PLUS_U entries (empty = off). U−J in eV on each entry.
-    std::vector<PlusU> plus_u;
-    /// @brief MP2 virtual-space cap for `mp2()` (0 = all kept virtuals).
-    int mp2_n_virt = 0;
-    /// @brief Product RI-GPW path for `mp2()` (plane-wave resolution of the
-    ///        pair-density identity; Del Ben 2012). `false` keeps the Poisson
-    ///        real-space foothold tensor (DIRECT_CANONICAL class). Isolated
-    ///        (`nonperiodic`) cells always use Poisson.
-    bool mp2_ri = true;
-    /// @brief Grimme opposite-spin scale for `mp2()` (1.0 = plain MP2;
-    ///        SCS-MP2 1.2 — same member name as the molecular methods).
-    double mp2_os_scale = 1.0;
-    /// @brief Grimme same-spin scale for `mp2()` (1.0 = plain MP2; SCS 1/3).
-    double mp2_ss_scale = 1.0;
-    /// @brief Optional per-atom AFM/FM spin seed for the initial UKS density
-    ///        (units-free sign/magnitude; size 0 or n_atoms). Applied only to
-    ///        the cold-start densities, not as an external potential.
-    std::vector<double> atom_spin_guess;
-    /// @brief Metallic occupation smearing (default: fixed integer fillings).
-    ///        Product path: multi-k RKS (DIIS **and** OT, with or without
-    ///        `plus_u`) and multi-k collinear UKS (DIIS **and** OT), including
-    ///        multi-k UKS OT + DFT+U + smear (`reg_ot-uks-dftu-smearing`).
-    ATV::electronic::Smearing smearing = ATV::electronic::Smearing::none;
-    /// @brief Smearing width [Ry]. Required `> 0` when `smearing != none`.
-    ///        Converted to Ha inside the SCF.
-    double degauss = 0.02;
-    /// @brief Methfessel–Paxton order \(N\) (used when `smearing == methfessel_paxton`).
-    int mp_order = 1;
-    /// @brief Extra empty bands beyond `n_occ` (RKS) or
-    ///        \(\max(n_\alpha,n_\beta)\) (UKS), as `extra_bands` of PW. GPW
-    ///        diagonalizes the full AO spectrum anyway.
-    int extra_bands = 0;
-    /// @brief Dimensionless strain step of the fixed-\(P\) energy central FD
-    ///        inside `calc_stress()` (default 2e-3).
-    double stress_strain_h = 2e-3;
-    /// @brief Per-axis stress mask (x,y,z): a masked axis skips its strain
-    ///        samples and reports σ exactly 0 — pair with the matching
-    ///        `AnisotropicCellRelax` `relax_*` mask in variable-cell runs.
-    std::array<bool, 3> stress_axes = {true, true, true};
-
     /// @brief GPW method with the default multigrid (280 Ry and four levels).
     /// @param kinds One basis and GTH potential per element.
     /// @param xc Exchange–correlation functional.
-    /// @param dispersion Optional periodic D2 correction (disabled by default).
-    GpwDft(std::vector<Kind> kinds, xc::XCType xc, std::optional<ATV::pw::D2> dispersion = {});
+    /// @throws std::invalid_argument for a functional GPW does not evaluate or
+    ///         two kinds of one element.
+    GpwDft(std::vector<Kind> kinds, xc::XCType xc);
 
-    /// @brief GPW Kohn–Sham method.
-    /// @param kinds One basis + GTH entry per element in the Frames to solve.
+    /// @brief GPW method on a chosen density grid.
+    /// @param kinds One basis and GTH potential per element in the Frames to solve.
     /// @param cutoff_ry Density grid cutoff [Ry].
     /// @param xc Exchange–correlation functional.
-    /// @param subgrid_cutoffs_ry Optional descending list of coarser cutoffs [Ry].
-    /// @param dispersion Optional periodic D2 correction (disabled by default).
-    GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc, std::vector<double> subgrid_cutoffs_ry = {},
-           std::optional<ATV::pw::D2> dispersion = {});
+    /// @param subgrid_cutoffs_ry Coarser grid cutoffs [Ry], descending from
+    ///        @p cutoff_ry. Empty for a single grid.
+    /// @throws std::invalid_argument as above, or when a cutoff is not finite
+    ///         and > 0 or the subgrid cutoffs do not descend.
+    GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc, std::vector<double> subgrid_cutoffs_ry = {});
     ~GpwDft() override;
     GpwDft(const GpwDft&) = delete;
     GpwDft& operator=(const GpwDft&) = delete;
@@ -525,17 +267,14 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>
     /// @brief One-time fail-fast validation against a reference Frame.
     ///
     /// Reads the cell from `reference.box` (orthorhombic; Å → Bohr), maps
-    /// every Z onto `kinds`, and derives `n_occ` from the valence count when
-    /// RKS and `n_occ == 0`.
+    /// every Z onto `kinds()`, and derives `n_occ()` from the valence count of
+    /// a closed-shell method.
     /// @param reference Frame the method will be run on (positions [Å], Z in
     ///        `kAtom_atomic_number`, orthorhombic `box` [Å]).
     /// @throws std::invalid_argument when the Frame is empty, a Z has no
-    ///         `Kind`, the box is sheared, the RKS valence count is odd with
-    ///         `n_occ == 0`, or a parameter combination is unsupported.
+    ///         `Kind`, the box is sheared, a closed-shell method gets an odd
+    ///         valence count, or a parameter combination is unsupported.
     void build(const Frame& reference);
-
-    /// @return true when this method is configured for UKS (`n_alpha+n_beta>0`).
-    bool is_uks() const { return n_alpha + n_beta > 0; }
 
     /// @brief Run the GPW SCF (RKS or UKS) at the Frame's geometry.
     /// Multi-k execution under initialized MPI is collective on MPI_COMM_WORLD:
@@ -602,7 +341,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>
     /// @brief Force source for an outer loop's validation.
     /// @return true.
     bool provides_force() const override { return true; }
-    int default_budget() const override { return max_iter; }
+    int default_budget() const override { return max_iter(); }
 
     /// @brief Nested mount (Born–Oppenheimer): remember the parent Runtime
     ///        and validate the configuration against its Frame.
@@ -635,41 +374,42 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>
     /// @brief GPW MP2 correlation on the converged orbitals of the last
     ///        `calc_energy()` — RKS Γ/multi-k or UKS Γ/multi-k (UMP2).
     ///
-    /// **Γ RKS** (`n_kpts == 0`, closed-shell): product RI-GPW (`mp2_ri`,
-    /// default true, periodic) or Poisson foothold (`mp2_ri = false` /
-    /// isolated).
+    /// **Γ RKS** (`n_kpts == 0`, closed-shell): product RI-GPW (`ri`,
+    /// periodic) or one Poisson solve per pair (`ri = false` / isolated).
     ///
-    /// **Γ UKS** (`n_alpha`/`n_beta`, no k-mesh): unrestricted MP2 (same-spin
+    /// **Γ UKS**: unrestricted MP2 (same-spin
     /// αα/ββ + opposite-spin αβ; UMP2 convention) on the dual α/β MO sets.
     ///
     /// **Multi-k RKS** (`n_kpts >= 1` with `C_k` populated): momentum-
     /// conserving RI-GPW sum over sampled k (Del Ben 2012). Equal-weight meshes
     /// (\(E=\frac1{N_k}\sum_{k_i k_j k_a}\)); pair densities are complex,
-    /// Coulomb via linear real Poisson on Re/Im. Requires `mp2_ri` product
-    /// (Poisson multi-k foothold not offered). Prefer
-    /// `k_time_reversal = false` so weights stay equal.
+    /// Coulomb via linear real Poisson on Re/Im. Requires `ri`. Prefer
+    /// a mesh without time-reversal folding so weights stay equal.
     ///
-    /// **Multi-k UKS** (`n_alpha`/`n_beta` with `C_k` + `C_k_beta`): same
+    /// **Multi-k UKS** (`C_k` and `C_k_beta`): same
     /// momentum-conserving RI-GPW path with unrestricted doubles (SS αα/ββ
-    /// + OS αβ). Requires `mp2_ri` and a periodic cell.
+    /// + OS αβ). Requires `ri` and a periodic cell.
     ///
-    /// Virtual space capped by `mp2_n_virt` (per spin for UMP2); `e_corr`
-    /// applies `mp2_os_scale` / `mp2_ss_scale`.
     /// Runs at the geometry the last `calc_energy()` converged on.
+    /// @param max_virt Virtual orbitals to keep, per spin for UMP2; not given, all.
+    /// @param ri Assemble \((ia|jb)\) with RI-GPW. Isolated cells always use Poisson.
+    /// @param os_scale Factor of the opposite-spin part in `e_corr`.
+    /// @param ss_scale Factor of the same-spin part in `e_corr`.
     /// @return The owned MP2 result (valid until the next `mp2()`).
     /// @throws std::logic_error before `build()` or a converged `calc_energy()`.
-    /// @throws std::invalid_argument for `use_ot` (no canonical virtuals),
+    /// @throws std::invalid_argument with OT (no canonical virtuals),
     ///         when multi-k `C_k` / `C_k_beta` is missing, when multi-k
-    ///         and `!mp2_ri`, when no virtuals remain, or for a vanishing
+    ///         and `!ri`, when no virtuals remain, or for a vanishing
     ///         min HOMO–LUMO gap (< 1e-6 Ha).
-    const Mp2Result& mp2();
+    const Mp2Result& mp2(std::optional<int> max_virt = {}, bool ri = true, double os_scale = 1.0,
+                         double ss_scale = 1.0);
 
     /// @brief GPW direct RPA (dRPA) correlation on the converged orbitals of
     ///        the last `calc_energy()` — Γ/multi-k RKS, or **Γ/multi-k UKS (URPA)**.
     ///
     /// **Γ RKS** (`n_kpts == 0`): Coulomb-only singlet Casida
     /// (\(\alpha_{\mathrm{hf}}=0\)) from the same \((ia|jb)\) path as
-    /// `mp2()` (product RI-GPW when `mp2_ri` and periodic; else Poisson
+    /// `mp2()` (product RI-GPW when `ri` and periodic; else Poisson
     /// foothold), then Furche
     /// \(E_c=\tfrac12(\sum\Omega_s-\mathrm{Tr}\,A)\).
     ///
@@ -678,8 +418,8 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>
     /// mesh, Casida from transitions \(i_k\to a_{k+q}\) with Coulomb at
     /// \(q\), Furche-averaged
     /// \(E_c=\sum_q w_q\tfrac12(\sum_s\Omega_{q,s}-\mathrm{Tr}\,A_q)\).
-    /// Requires `mp2_ri` product and a periodic cell. Prefer
-    /// `k_time_reversal = false` so weights stay equal.
+    /// Requires `ri` product and a periodic cell. Prefer
+    /// a mesh without time-reversal folding so weights stay equal.
     ///
     /// **Γ UKS (URPA):** spin-conserving dRPA over α→α ⊕ β→β (Coulomb
     /// kernel, spins explicit — no closed-shell factor 2). Same-spin
@@ -690,30 +430,32 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>
     ///
     /// **Multi-k UKS (URPA):** finite-\(q\) inter-\(k\) spin-conserving
     /// dRPA on \(C_k\) / \(C_k^\beta\) (`internal::direct_rpa_uhf_energy_kpoints`).
-    /// Requires `mp2_ri` and a periodic cell. Dual-gates multi-k RKS dRPA
+    /// Requires `ri` and a periodic cell. Dual-gates multi-k RKS dRPA
     /// when \(C^\alpha\approx C^\beta\). `RpaResult::n_occ` / `n_virt` are
     /// spin-orbital totals (\(n_\alpha+n_\beta\), …); `omega_ha` length is
     /// the composite OV space \(n_{\mathrm{ov}}^\alpha+n_{\mathrm{ov}}^\beta\).
     ///
-    /// Virtual space capped by `mp2_n_virt`. Total energy is dRPA@KS
+    /// Total energy is dRPA@KS
     /// (\(E_{\mathrm{SCF}}+E_c\); no EXX replacement).
     /// Requires a converged canonical reference with fixed occupations.
+    /// @param max_virt Virtual orbitals to keep per spin; not given, all.
+    /// @param ri Assemble \((ia|jb)\) with RI-GPW. Isolated cells always use Poisson.
     /// @return The owned RPA result (valid until the next `direct_rpa()`).
     /// @throws std::logic_error before `build()` or a converged `calc_energy()`,
     ///         or when UKS β orbitals are missing.
-    /// @throws std::invalid_argument for smearing or `use_ot`, when multi-k `C_k` /
-    ///         `C_k_beta` is missing, when multi-k and `!mp2_ri`, when no
+    /// @throws std::invalid_argument for smearing or OT, when multi-k `C_k` /
+    ///         `C_k_beta` is missing, when multi-k and `!ri`, when no
     ///         virtuals remain, or for a vanishing HOMO–LUMO gap (< 1e-6 Ha).
     /// @throws std::runtime_error when the dRPA reduction is ill-conditioned.
-    const RpaResult& direct_rpa();
+    const RpaResult& direct_rpa(std::optional<int> max_virt = {}, bool ri = true);
 
     /// @brief Spectral G0W0 quasiparticle energies on the converged KS
     ///        orbitals of the last `calc_energy()` — Γ/multi-k RKS, or **Γ/multi-k
     ///        UKS (UGW)**.
     ///
     /// **RKS:** dRPA screening reuses the same dielectric path as multi-k
-    /// `direct_rpa` / `mp2` (product RI-GPW when `mp2_ri` and periodic;
-    /// multi-k requires `mp2_ri = true`). Correlation self-energy is the
+    /// `direct_rpa` / `mp2` (product RI-GPW when `ri` and periodic;
+    /// multi-k requires `ri`). Correlation self-energy is the
     /// spectral sum over finite-\(q\) RPA poles. Exact-exchange diagonals
     /// use truncated (MT) Coulomb. Local \(v_{\mathrm{xc}}\) matches the SCF.
     ///
@@ -721,25 +463,32 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>
     /// (Coulomb kernel, spins explicit), same-spin spectral
     /// \(\Sigma_c^\sigma\), per-spin MT \(\Sigma_x\), spin-resolved
     /// \(v_{\mathrm{xc}}^\sigma\). Multi-k uses finite-\(q\) inter-\(k\)
-    /// \(W\) on `C_k` / `C_k_beta` (requires `mp2_ri = true`). Primary
+    /// \(W\) on `C_k` / `C_k_beta` (requires `ri`). Primary
     /// report is the **α-channel** spectrum / min-direct gap (dual-gates
     /// RKS G0W0 when \(n_\alpha=n_\beta\) and orbitals match).
     ///
-    /// Virtual space for screening capped by `mp2_n_virt` (0 = all kept
-    /// virtuals); QP levels cover every MO of the reported spectrum.
+    /// QP levels cover every MO of the reported spectrum.
     /// Runs at the geometry the last `calc_energy()` converged on.
+    /// @param max_virt Virtual orbitals of the screening per spin; not given, all.
+    /// @param ri Assemble \((ia|jb)\) with RI-GPW. Isolated cells always use Poisson.
     /// @return The owned G0W0 result (valid until the next `g0w0()`).
     /// @throws std::logic_error before `build()` or a converged `calc_energy()`,
     ///         or when UKS β orbitals are missing.
-    /// @throws std::invalid_argument for `use_ot`, when multi-k `C_k` /
-    ///         `C_k_beta` is missing, when multi-k and `!mp2_ri`, when no
+    /// @throws std::invalid_argument with OT, when multi-k `C_k` /
+    ///         `C_k_beta` is missing, when multi-k and `!ri`, when no
     ///         virtuals remain, or for a vanishing HOMO–LUMO gap
     ///         (< 1e-6 Ha).
     /// @throws std::runtime_error when the dRPA reduction is ill-conditioned.
-    const G0W0Result& g0w0();
+    const G0W0Result& g0w0(std::optional<int> max_virt = {}, bool ri = true);
 
   private:
     friend struct internal::GpwDftAccess;
+
+    /// @brief Unbuilt method with the parameters of another.
+    GpwDft(const GpwParameters& parameters, const std::array<double, 3>& cell);
+
+    /// @brief Whether the last result converged with the current parameters.
+    [[nodiscard]] bool has_reference_() const { return result_.converged && solved_revision_ == revision(); }
 
     /// @brief Atom-level validation behind `build(frame)` (cell already set).
     void build_atoms_(const std::vector<internal::GpwAtom>& reference);
@@ -851,17 +600,18 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>
     std::array<double, 3> cell_{}; ///< Orthorhombic cell [Bohr] (from Frame box).
     std::unique_ptr<const internal::GpwGeometry> geometry_;
     internal::GpwWorkspace workspace_;
-    GpwResult result_;       ///< Owned result buffer (last run).
-    Mp2Result mp2_result_;   ///< Owned MP2 result buffer (last mp2()).
-    RpaResult rpa_result_;   ///< Owned RPA result buffer (last direct_rpa()).
-    G0W0Result g0w0_result_; ///< Owned G0W0 result buffer (last g0w0()).
-    bool built_ = false;     ///< Whether build() validated the configuration.
-    bool solving_ = false;   ///< Reject reentry from user lifecycle callbacks.
+    GpwResult result_;                  ///< Owned result buffer (last run).
+    Mp2Result mp2_result_;              ///< Owned MP2 result buffer (last mp2()).
+    RpaResult rpa_result_;              ///< Owned RPA result buffer (last direct_rpa()).
+    G0W0Result g0w0_result_;            ///< Owned G0W0 result buffer (last g0w0()).
+    unsigned long solved_revision_ = 0; ///< `revision()` the last run solved.
+    bool built_ = false;                ///< Whether build() validated the configuration.
+    bool solving_ = false;              ///< Reject reentry from user lifecycle callbacks.
     /// Parent Runtime while nested (`build_on`); null for standalone entries.
     cpu::Runtime* host_runtime_ = nullptr;
     /// True during a nested solve: `drive_stage_loop_` steps on the host.
     bool nested_active_ = false;
-    int nested_budget_ = -1; ///< Call-scoped cap; public max_iter never changes.
+    int nested_budget_ = -1; ///< Call-scoped cap below `max_iter()`.
 
     // ── Published loop values + Γ RKS loop matrices (path Ops capture) ──
     linalg::RealMatrix loop_P_;

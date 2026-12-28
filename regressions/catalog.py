@@ -237,9 +237,11 @@ def _pw(frame, want):
     evaluator(make)(frame, want)
 
 
-def _gpw(**options):
-    kind = atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
-    return atv.gpw.GpwDft([kind], 400, "PBE", tol=1e-9, residual_tol=1e-8, **options)
+def _gpw(dispersion=None):
+    method = atv.gpw.GpwDft([atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 400, "PBE")
+    method.set_convergence(1e-9, residual=1e-8)
+    method.set_dispersion(dispersion)
+    return method
 
 
 # The minimum of the pair energy at half coupling: a pair that crosses the cutoff there feels no force.

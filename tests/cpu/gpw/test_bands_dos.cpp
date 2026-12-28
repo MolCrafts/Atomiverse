@@ -1,10 +1,13 @@
 /// @file tests/cpu/gpw/test_bands_dos.cpp
-/// @brief Parameter guards of `Bands::compute` and `Dos::compute`
-///        (cpu/gpw/bands_dos.h). No full SCF.
+/// @brief Parameter guards of `Bands` and `Dos` (cpu/gpw/bands_dos.h).
+///        No full SCF.
 
+#include <array>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -16,6 +19,8 @@
 #include "atomiverse/molpy.hpp"
 
 using namespace ATV::cpu::gpw;
+using ATV::electronic::KPointList;
+using ATV::electronic::MonkhorstPack;
 
 // ── Bands ─────────────────────────────────────────────────────────────────
 
@@ -35,23 +40,20 @@ TEST(Bands, ComputeRejectsDispersion)
     }
     h2.box = ATV::cpu::Box::cubic(L * b2a);
 
-    // Multigrid / DFT+U / dispersion throw in Bands before SCF; d3 is the
-    // lightest product-illegal flag that still builds on the k path.
+    // D3 builds on the k path but has no band path.
     GpwDft disp{{Kind{molrs::Element::H, GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
                       GthPotential(molrs::Element::H, "GTH-PADE-q1")}},
                 /*cutoff_ry=*/80.0,
                 ATV::cpu::xc::XCType::PADE};
-    disp.n_occ = 1;
-    disp.max_iter = 1;
-    disp.k_mesh[0] = disp.k_mesh[1] = disp.k_mesh[2] = 2;
-    disp.d3 = true;
-    disp.local_pp_on_grid = true;
+    disp.set_max_iter(1);
+    disp.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});
+    disp.set_dispersion(ATV::gpw::D3{});
     disp.build(h2);
 
     Bands bands;
-    bands.n_bands = 2;
+    bands.set_n_bands(2);
     bands.set_diamond_path(2);
-    EXPECT_THROW(bands.compute(disp, h2), std::invalid_argument);
+    EXPECT_THROW((void)bands.compute(disp, h2), std::invalid_argument);
 }
 
 namespace
@@ -65,8 +67,6 @@ struct UnbuiltHydrogen
     ATV::cpu::Frame frame{2};
     UnbuiltHydrogen()
     {
-        method.n_occ = 1;
-        method.local_pp_on_grid = true;
         frame.box = ATV::cpu::Box::cubic(8.0);
         for (int i = 0; i < 2; ++i)
         {
@@ -78,16 +78,14 @@ struct UnbuiltHydrogen
 };
 } // namespace
 
-TEST(Bands, ComputeRejectsNonfinitePathBeforeScf)
+TEST(Bands, SetPathNamesTheNonfinitePoint)
 {
-    auto [method, frame] = UnbuiltHydrogen{};
     Bands bands;
     for (double bad : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
     {
-        bands.kfrac = {{0, 0, 0}, {0.25, 0, bad}};
         try
         {
-            bands.compute(method, frame);
+            bands.set_path({{0, 0, 0}, {0.25, 0, bad}});
             FAIL() << "expected invalid path";
         }
         catch (const std::invalid_argument& error)
@@ -95,25 +93,40 @@ TEST(Bands, ComputeRejectsNonfinitePathBeforeScf)
             EXPECT_NE(std::string(error.what()).find("kfrac[1]"), std::string::npos);
         }
     }
+    EXPECT_THROW(bands.set_path({}), std::invalid_argument);
 }
 
-TEST(Bands, ComputeRestoresGammaAfterFailedRun)
+TEST(Bands, SetNBandsRejectsSingleBand)
+{
+    Bands bands;
+    EXPECT_EQ(bands.n_bands(), 12);
+    EXPECT_THROW(bands.set_n_bands(1), std::invalid_argument);
+    EXPECT_EQ(bands.n_bands(), 12);
+}
+
+TEST(Bands, ComputeRejectsUnbuiltMethod)
 {
     auto [method, frame] = UnbuiltHydrogen{};
-    Bands bands;
-    bands.n_bands = 2;
-    // An unbuilt method fails inside run, after explicit Gamma selection.
     try
     {
-        bands.compute(method, frame);
+        (void)Bands{}.compute(method, frame);
         FAIL() << "expected unbuilt method";
     }
     catch (const std::logic_error& error)
     {
         EXPECT_NE(std::string(error.what()).find("before build"), std::string::npos);
     }
-    EXPECT_TRUE(method.k_points.empty());
-    EXPECT_TRUE(method.k_point_weights.empty());
+}
+
+TEST(Bands, ComputeRestoresGammaAfterFailedRun)
+{
+    auto [method, frame] = UnbuiltHydrogen{};
+    method.build(frame);
+    // No kind for helium: the run fails after the explicit Γ selection.
+    frame.span(ATV::kAtom_atomic_number)[1] = 2;
+    EXPECT_THROW((void)Bands{}.compute(method, frame), std::invalid_argument);
+    EXPECT_TRUE(std::holds_alternative<MonkhorstPack>(method.k_points()));
+    EXPECT_FALSE(method.uses_kpath());
 }
 
 // ── Dos ───────────────────────────────────────────────────────────────────
@@ -121,43 +134,43 @@ TEST(Bands, ComputeRestoresGammaAfterFailedRun)
 TEST(Dos, ComputeRejectsGammaOnlyMesh)
 {
     auto [method, frame] = UnbuiltHydrogen{};
-    method.k_points = {{0.25, 0.25, 0.25}};
-    method.k_point_weights = {3.0};
-    method.k_mesh[1] = 3;
-    const auto points = method.k_points;
+    method.set_k_points(KPointList{{{0.25, 0.25, 0.25}}, {3.0}});
     Dos dos;
-    dos.k_mesh = 1;
-    EXPECT_THROW(dos.compute(method, frame), std::invalid_argument);
-    EXPECT_EQ(method.k_points, points);
-    EXPECT_EQ(method.k_point_weights, std::vector<double>{3.0});
-    EXPECT_EQ(method.k_mesh[1], 3);
+    dos.set_k_points(MonkhorstPack{});
+    EXPECT_THROW((void)dos.compute(method, frame), std::invalid_argument);
+    ASSERT_TRUE(std::holds_alternative<KPointList>(method.k_points()));
+    EXPECT_EQ(std::get<KPointList>(method.k_points()).weights, std::vector<double>{3.0});
 }
 
-TEST(Dos, ComputeUsesExplicitPointsInsteadOfGammaMesh)
+TEST(Dos, ComputeUsesExplicitPointsOfTheMethod)
 {
     auto [method, frame] = UnbuiltHydrogen{};
-    method.k_points = {{0.25, 0.25, 0.25}};
-    method.k_point_weights = {3.0};
+    method.set_k_points(KPointList{{{0.25, 0.25, 0.25}}, {3.0}});
     Dos dos;
-    dos.k_mesh = 1;
-    dos.use_method_k_list = true;
+    dos.set_k_points(std::nullopt);
     try
     {
-        dos.compute(method, frame);
+        (void)dos.compute(method, frame);
         FAIL() << "expected unbuilt method";
     }
     catch (const std::logic_error& error)
     {
         EXPECT_NE(std::string(error.what()).find("before build"), std::string::npos);
     }
-    EXPECT_EQ(method.k_point_weights, std::vector<double>{3.0});
+    EXPECT_TRUE(std::holds_alternative<KPointList>(method.k_points()));
 }
 
-TEST(Dos, ComputeRejectsNonPositiveSigma)
+TEST(Dos, SettersRejectValuesOutsideTheirRange)
 {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
     Dos dos;
-    dos.k_mesh = 2;
-    dos.sigma_ha = 0.0;
-    auto [method, frame] = UnbuiltHydrogen{};
-    EXPECT_THROW(dos.compute(method, frame), std::invalid_argument);
+    EXPECT_THROW(dos.set_broadening(0.0), std::invalid_argument);
+    EXPECT_THROW(dos.set_broadening(nan), std::invalid_argument);
+    EXPECT_THROW(dos.set_energy_axis(1), std::invalid_argument);
+    EXPECT_THROW(dos.set_energy_axis(100, std::array{1.0, 1.0}), std::invalid_argument);
+    EXPECT_THROW(dos.set_energy_axis(100, std::array{0.0, nan}), std::invalid_argument);
+    EXPECT_THROW(dos.set_n_bands(0), std::invalid_argument);
+    EXPECT_THROW(dos.set_k_points(MonkhorstPack{{2, 0, 2}}), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(dos.sigma_ha(), 0.025);
+    EXPECT_EQ(dos.n_bins(), 200);
 }

@@ -1123,6 +1123,8 @@ if(ATV_BUILD_GPW)
             src/cpu/gpw/internal/kpoints.cpp
             src/cpu/gpw/internal/ks_grid_build.cpp
             src/cpu/gpw/internal/product_collint.cpp
+            src/cpu/gpw/gpw_parameters.cpp
+            src/cpu/gpw/internal/geometry_dispersion.cpp
             src/cpu/gpw/gpw.cpp
             src/cpu/gpw/internal/occupied_links.cpp
             src/cpu/gpw/internal/periodic_d2.cpp

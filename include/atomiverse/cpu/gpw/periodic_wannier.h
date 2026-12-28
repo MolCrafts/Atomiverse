@@ -16,7 +16,7 @@
 /// has a negative sign. Neighbor vectors used for centers/weights are [Å⁻¹]
 /// and are converted to [Bohr⁻¹] for this integral.
 ///
-/// **Collinear spin:** when `GpwDft::is_uks()` (`n_alpha`/`n_beta`), α and β
+/// **Collinear spin:** after `GpwDft::set_spin`, α and β
 /// occupied manifolds are localized independently from `C_occ_k` /
 /// `C_occ_k_beta` (fixed occupations; insulator only). Centers are
 /// concatenated α then β; see `PeriodicWannierResult::spin`. The geometry's
@@ -24,8 +24,7 @@
 /// and borrowed by both channel contractions.
 ///
 /// Product: closed-shell insulator or collinear UKS insulator, orthorhombic
-/// cell, no metallic smearing / disentanglement. Parameters are members of
-/// `PeriodicWannier` — no public `*Config` bag, no factories.
+/// cell, no metallic smearing / disentanglement.
 ///
 /// @code
 ///   // frame: Si positions [Å], Z in kAtom_atomic_number,
@@ -34,19 +33,21 @@
 ///                          cpu::gpw::GaussianBasis(molrs::Element::Si, "DZVP-MOLOPT-GTH"),
 ///                          cpu::gpw::GthPotential(molrs::Element::Si, "GTH-PADE-q4")}},
 ///                        /*cutoff_ry=*/100.0, cpu::xc::XCType::PADE};
-///   dft.n_alpha = 8;   // collinear UKS (M = 0): 8↑ + 8↓
-///   dft.n_beta  = 8;
+///   dft.set_spin(8, 8);   // collinear UKS (M = 0): 8↑ + 8↓
 ///   dft.build(frame);
 ///
-///   cpu::gpw::PeriodicWannier mlwf;   // members: k_mesh, max_iter, …
+///   cpu::gpw::PeriodicWannier mlwf;   // set_k_mesh, set_projection, …
 ///   auto r = mlwf.compute(dft, frame);
 ///   // r.centers[i] [Å], r.spreads[i] [Å²], r.n_wann_up / r.n_wann_dn
 /// @endcode
 #pragma once
 
 #include <array>
+#include <optional>
+#include <utility>
 #include <vector>
 
+#include "atomiverse/cpu/electronic/wannier_localization.h"
 #include "atomiverse/cpu/gpw/gpw.h"
 
 namespace ATV::cpu::gpw
@@ -95,46 +96,69 @@ struct PeriodicWannierResult
 class PeriodicWannier
 {
   public:
-    /// @brief Monkhorst–Pack mesh per dimension for the MLWF k-grid
-    ///        (dimensionless; default 2). Applied to `GpwDft::k_mesh` for the
-    ///        SCF that feeds localization (`k_time_reversal` forced off).
-    int k_mesh = 2;
-    /// @brief Maximum line searches (dimensionless).
-    int max_iter = 200;
-    /// @brief Stop when \(\max_{k,mn}|G_{mn}(k)| < \texttt{tol}\) [Å²].
-    double tol = 1e-8;
-    /// @brief First trial step, in units of \(1/(4\sum_b w_b)\)
-    ///        (dimensionless). Later steps follow from the slope.
-    double step = 0.5;
-    /// @brief Positive Gaussian exponent α [Å⁻²] in exp(−α|r−τ|²) for
-    ///        trial orbitals centered at τ (default 1.0).
-    double proj_alpha_ang = 1.0;
-    /// @brief If true (default), initialize \(U(\mathbf k)\) by projection onto
-    ///        bond-centered Gaussians. If false, start from identity.
-    bool use_projection = true;
-    /// @brief Optional explicit trial centers [Å] (length must equal n_wann
-    ///        **per spin channel** when non-empty — same trials for both spins
-    ///        under UKS). Empty → auto BCT diamond midpoints for 4-atom
-    ///        Si-like cells with 8 WFs/channel, otherwise a projected run
-    ///        requires explicit centers.
-    std::vector<std::array<double, 3>> trial_centers;
+    /// @brief Monkhorst–Pack mesh of the SCF and the localization.
+    /// @param points Points per dimension, >= 2: a single point has no
+    ///        neighbor. Default 2.
+    /// @throws std::invalid_argument when @p points < 2.
+    void set_k_mesh(int points);
+    /// @brief k points per dimension.
+    [[nodiscard]] int k_mesh() const { return k_mesh_; }
+
+    /// @brief Stop when \(\max_{k,mn}|G_{mn}(k)|\) falls below @p tol.
+    /// @param tol Largest gradient element [Å²], > 0. Default 1e-8.
+    /// @throws std::invalid_argument when @p tol is not finite and > 0.
+    void set_convergence(double tol);
+    /// @brief Limit of the largest gradient element [Å²].
+    [[nodiscard]] double tol() const { return tol_; }
+
+    /// @brief Cap on the line searches.
+    /// @param max_iter >= 0; 0 evaluates the first gauge. Default 200.
+    /// @throws std::invalid_argument when @p max_iter < 0.
+    void set_max_iter(int max_iter);
+    /// @brief Maximum line searches.
+    [[nodiscard]] int max_iter() const { return max_iter_; }
+
+    /// @brief First trial step; later steps follow from the slope.
+    /// @param step In units of \(1/(4\sum_b w_b)\) (dimensionless), > 0. Default 0.5.
+    /// @throws std::invalid_argument when @p step is not finite and > 0.
+    void set_step(double step);
+    /// @brief First trial step in units of \(1/(4\sum_b w_b)\).
+    [[nodiscard]] double step() const { return step_; }
+
+    /// @brief First gauge \(U(\mathbf k)\): projection onto Gaussian trial
+    ///        orbitals (default, α = 1 Å⁻²), or the bands as they come
+    ///        (`std::nullopt`).
+    /// @param projection Trial orbitals, the same for both spin channels.
+    ///        Without centers they sit at the bond midpoints of the four-atom
+    ///        diamond cell; any other system needs one center per Wannier
+    ///        function of a channel.
+    /// @throws std::invalid_argument when `alpha_ang` is not finite and > 0.
+    void set_projection(std::optional<electronic::GaussianProjection> projection);
+    /// @brief Trial orbitals of the first gauge; empty for the band gauge.
+    [[nodiscard]] const std::optional<electronic::GaussianProjection>& projection() const { return projection_; }
 
     /// @brief Multi-k SCF + MLWF for the geometry in `frame`.
     ///
-    /// Configures `method.k_mesh = {k_mesh,k_mesh,k_mesh}`, disables time
-    /// reversal, runs `method.calc_energy(frame)`, then localizes the occupied Bloch
+    /// Gives the method the mesh without time-reversal folding, runs
+    /// `method.calc_energy(frame)`, then localizes the occupied Bloch
     /// manifold from `last_result()` (RKS: one channel; UKS: α then β).
     ///
-    /// @param method GPW DFT method (members + `build()` already done; k-mesh
-    ///               and TR flag are overwritten for the MLWF SCF).
+    /// @param method GPW DFT method (`build()` already done). It keeps the
+    ///               mesh.
     /// @param frame  Geometry (positions [Å], Z, orthorhombic box [Å]); the
     ///               SCF energy [eV] is written to `frame.meta[kEnergy]`.
     /// @return Owned `PeriodicWannierResult` (centers [Å], spreads [Å²]).
-    /// @throws std::invalid_argument on metallic smearing, non-positive
-    ///         mesh / step / tol, empty occupied manifold, missing or
-    ///         linearly dependent trial centers.
+    /// @throws std::invalid_argument on metallic smearing, a non-periodic
+    ///         cell, missing or linearly dependent trial centers.
     /// @throws std::logic_error when `method` was not `build()`'d.
-    PeriodicWannierResult compute(GpwDft& method, Frame& frame) const;
+    [[nodiscard]] PeriodicWannierResult compute(GpwDft& method, Frame& frame) const;
+
+  private:
+    int k_mesh_ = 2;
+    int max_iter_ = 200;
+    double tol_ = 1e-8;
+    double step_ = 0.5;
+    std::optional<electronic::GaussianProjection> projection_{std::in_place};
 };
 
 /// @brief Eight Si–Si bond midpoints of the diamond BCT 4-atom orthorhombic

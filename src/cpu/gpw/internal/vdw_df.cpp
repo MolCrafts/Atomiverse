@@ -414,32 +414,21 @@ VdwDfResult vdw_df_lmkll(const UniformGrid& grid, const std::vector<double>& rho
     return vdw_df_rps(grid, rho, grad_rho, kVdwDf2Zab, potential);
 }
 
-NonlocalVdwOnGrid nonlocal_vdw_on_grid(const UniformGrid& grid, const std::vector<double>& rho, bool vdw_df,
-                                       bool vdw_df2, bool rvv10, bool potential)
+NonlocalVdwOnGrid nonlocal_vdw_on_grid(const UniformGrid& grid, const std::vector<double>& rho,
+                                       ATV::gpw::NonlocalCorrelation functional, bool potential)
 {
-    NonlocalVdwOnGrid out;
-    if (!(vdw_df || vdw_df2 || rvv10))
-        return out;
     const auto gxyz = gradient(grid, rho);
-    if (rvv10)
+    const auto on_grid = [](auto result) { return NonlocalVdwOnGrid{result.energy, std::move(result.v_r)}; };
+    switch (functional)
     {
-        Rvv10Result r = rvv10_energy(grid, rho, gxyz, kRvv10B, kRvv10C, potential);
-        out.energy = r.energy;
-        out.v_r = std::move(r.v_r);
+    case ATV::gpw::NonlocalCorrelation::vdw_df:
+        return on_grid(vdw_df_drsll(grid, rho, gxyz, potential));
+    case ATV::gpw::NonlocalCorrelation::vdw_df2:
+        return on_grid(vdw_df_lmkll(grid, rho, gxyz, potential));
+    case ATV::gpw::NonlocalCorrelation::rvv10:
+        return on_grid(rvv10_energy(grid, rho, gxyz, kRvv10B, kRvv10C, potential));
     }
-    else if (vdw_df2)
-    {
-        VdwDfResult r = vdw_df_lmkll(grid, rho, gxyz, potential);
-        out.energy = r.energy;
-        out.v_r = std::move(r.v_r);
-    }
-    else
-    {
-        VdwDfResult r = vdw_df_drsll(grid, rho, gxyz, potential);
-        out.energy = r.energy;
-        out.v_r = std::move(r.v_r);
-    }
-    return out;
+    throw std::invalid_argument("GPW: unknown nonlocal correlation functional");
 }
 
 } // namespace ATV::cpu::gpw

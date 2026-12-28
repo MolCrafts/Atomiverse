@@ -11,7 +11,7 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_GPW")
 
 from atomiverse import gpw
-from atomiverse.gpw import GpwDft, Kind
+from atomiverse.gpw import GpwDft, Kind, KPointList, MonkhorstPack
 
 BASIS = "DZV-GTH-PADE"
 PP = "GTH-PBE-q1"
@@ -60,16 +60,56 @@ def test_constructor(h):
     ]:
         with pytest.raises(ValueError, match=r"Kind|cutoff_ry|not a GPW functional"):
             GpwDft(kinds, cutoff, xc)
-    for options in (
-        {"tol": np.nan},
-        {"max_iter": 0},
-        {"diis_depth": -1},
-        {"eps_default": 1},
-        {"ngrids": 0},
-        {"rel_cutoff": np.nan},
-    ):
-        with pytest.raises(ValueError, match=r"cutoff_ry|rel_cutoff"):
-            GpwDft([h], 80, "PBE", **options)
+
+
+@pytest.mark.parametrize(
+    "call, name",
+    [
+        (lambda m: m.set_convergence(np.nan), "tol"),
+        (lambda m: m.set_convergence(1e-8, residual=0), "residual_tol"),
+        (lambda m: m.set_max_iter(-1), "max_iter"),
+        (lambda m: m.set_diis(-1), "DIIS"),
+        (lambda m: m.set_mixing(0), "mixing"),
+        (lambda m: m.set_eps_default(1), "eps_default"),
+        (lambda m: m.set_grid(0), "density grids"),
+        (lambda m: m.set_grid(2, rel_cutoff_ry=np.nan), "rel_cutoff"),
+        (lambda m: m.set_spin(0, -1), "n_beta"),
+        (lambda m: m.set_spin(2**31 - 1, 1), "electron count"),
+        (lambda m: m.set_smearing("fermi_dirac", width_ry=np.nan), "smearing width"),
+        (lambda m: m.set_smearing("cold"), "supported: none"),
+        (lambda m: m.set_k_points(MonkhorstPack((2, 0, 2))), "k mesh"),
+        (lambda m: m.set_k_points(KPointList([(0, 0, 0)], [])), "weight"),
+        (lambda m: m.set_nonperiodic(False, wrap_products=True), "wrap_products"),
+        (lambda m: m.set_dispersion(gpw.D3(cutoff_bohr=0)), "D3 cutoff"),
+    ],
+)
+def test_setters_name_the_refused_parameter(h, call, name):
+    with pytest.raises(ValueError, match=name):
+        call(GpwDft([h], 80, "PBE"))
+
+
+def test_parameters_read_back(h):
+    method = GpwDft([h], 80, "PBE", subgrid_cutoffs_ry=[20])
+    assert (method.cutoff_ry, method.subgrid_cutoffs_ry, method.ngrids) == (80, [20], 2)
+    assert (method.tol, method.residual_tol, method.max_iter) == (1e-8, 1e-5, 100)
+    method.set_convergence(tol=1e-10)
+    assert method.residual_tol == pytest.approx(1e-7)
+    assert method.k_points.mesh == [1, 1, 1]
+    method.set_k_points(KPointList([(0, 0, 0.25)], [2]))
+    assert method.k_points.weights == [2]
+    assert method.dispersion is None
+    method.set_dispersion(gpw.MBD(k_mesh=(2, 2, 2)))
+    assert method.dispersion.k_mesh == [2, 2, 2]
+    method.set_dispersion(gpw.NonlocalCorrelation.rvv10)
+    assert method.dispersion == gpw.NonlocalCorrelation.rvv10
+    method.set_dispersion(None)
+    assert method.dispersion is None
+    method.set_smearing("methfessel_paxton", width_ry=0.03, order=2)
+    assert (method.smearing, method.degauss, method.mp_order) == ("methfessel_paxton", 0.03, 2)
+    method.set_plus_u([gpw.PlusU(1, 0, 1.0)])
+    assert method.plus_u[0].atomic_number == 1
+    with pytest.raises(AttributeError):
+        method.tol = 1e-3
 
 
 def test_build_requires_cell_and_mapped_species(h):
@@ -104,7 +144,8 @@ def test_rebuild_infers_occupations(h):
 
 
 def test_build_validates_neutral_spin_counts_before_caching(h):
-    method = GpwDft([h], 80, "PBE", n_alpha=1)
+    method = GpwDft([h], 80, "PBE")
+    method.set_spin(1, 0)
     atom = hydrogen((1,))
     method.build(atom)
     assert method.calc_energy(atom).mulliken_spin == pytest.approx([1], abs=1e-8)
@@ -125,7 +166,10 @@ def test_run_signed_spin_snapshot(h, alpha, beta):
     for axis, values in zip("xyz", ([1.2, 2.1, 1.6], [1.1, 1.6, 2.25], [1.0, 1.3, 1.8]), strict=True):
         atoms.insert(axis, np.array(values))
     frame["atoms"] = atoms
-    method = GpwDft([h], 80, "PBE", n_alpha=alpha, n_beta=beta, tol=1e-10, eps_default=1e-10)
+    method = GpwDft([h], 80, "PBE")
+    method.set_spin(alpha, beta)
+    method.set_convergence(1e-10)
+    method.set_eps_default(1e-10)
     method.build(frame)
     snapshot = method.calc_energy(frame)
     spin = snapshot.mulliken_spin
@@ -184,16 +228,12 @@ def test_forces_publishes_and_owns_array(h):
 
 def test_forces_weighted_fermi_snapshot(h):
     frame = hydrogen()
-    method = GpwDft(
-        [h],
-        80,
-        "PBE",
-        k_points=[(0.25, 0, 0), (-0.25, 0, 0), (0, 0.25, 0.25), (0, -0.25, -0.25)],
-        k_point_weights=[1, 1, 2, 2],
-        degauss_ry=0.2,
-        extra_bands=2,
-        local_pp_on_grid=False,
-    )
+    method = GpwDft([h], 80, "PBE")
+    points = [(0.25, 0, 0), (-0.25, 0, 0), (0, 0.25, 0.25), (0, -0.25, -0.25)]
+    method.set_k_points(KPointList(points, weights=[1, 1, 2, 2]))
+    method.set_smearing("fermi_dirac", width_ry=0.2)
+    method.set_extra_bands(2)
+    method.set_local_pp_on_grid(False)
     method.build(frame)
     forces = method.calc_forces(frame)
     result = method.last_result
@@ -234,16 +274,17 @@ def test_stress_publishes_virial_and_owns_array(h):
 
 
 @pytest.mark.parametrize(
-    "options",
+    "configure",
     [
-        {"n_alpha": 1, "n_beta": 1},
-        {"k_mesh": (1, 2, 1)},
-        {"k_points": [(0, 0, 0)], "k_point_weights": [1]},
-        {"degauss_ry": 0.01},
+        lambda m: m.set_spin(1, 1),
+        lambda m: m.set_k_points(MonkhorstPack((1, 2, 1))),
+        lambda m: m.set_k_points(KPointList([(0, 0, 0)], [1])),
+        lambda m: m.set_smearing("fermi_dirac", width_ry=0.01),
     ],
 )
-def test_stress_rejects_other_scf_paths(h, options):
-    method = GpwDft([h], 80, "PBE", **options)
+def test_stress_rejects_other_scf_paths(h, configure):
+    method = GpwDft([h], 80, "PBE")
+    configure(method)
     frame = hydrogen()
     method.build(frame)
     with pytest.raises(ValueError, match="fixed-occupation Gamma RKS"):
@@ -252,7 +293,8 @@ def test_stress_rejects_other_scf_paths(h, options):
 
 
 def test_stress_invalid_cell_and_nonconvergence_do_not_publish(h):
-    method = GpwDft([h], 80, "PBE", max_iter=1)
+    method = GpwDft([h], 80, "PBE")
+    method.set_max_iter(1)
     frame = hydrogen()
     method.build(frame)
     with pytest.raises(ValueError, match="box"):
@@ -265,7 +307,8 @@ def test_stress_invalid_cell_and_nonconvergence_do_not_publish(h):
 
 
 def test_forces_nonconvergence_does_not_publish(h):
-    method = GpwDft([h], 80, "PBE", max_iter=1)
+    method = GpwDft([h], 80, "PBE")
+    method.set_max_iter(1)
     frame = hydrogen()
     method.build(frame)
     with pytest.raises(RuntimeError, match="did not converge"):
@@ -275,10 +318,18 @@ def test_forces_nonconvergence_does_not_publish(h):
         np.testing.assert_array_equal(frame["atoms"]["f" + axis], [7.0, 7.0])
 
 
-@pytest.mark.parametrize("options", [{}, {"k_mesh": (2, 1, 1), "local_pp_on_grid": False}])
-def test_concurrent_run_and_forces_match_serial(h, options):
+@pytest.mark.parametrize("bloch", [False, True])
+def test_concurrent_run_and_forces_match_serial(h, bloch):
+    def make_method():
+        method = GpwDft([h], 80, "PBE")
+        method.set_max_iter(20)
+        if bloch:
+            method.set_k_points(MonkhorstPack((2, 1, 1)))
+            method.set_local_pp_on_grid(False)
+        return method
+
     frame = hydrogen()
-    method = GpwDft([h], 80, "PBE", max_iter=20, **options)
+    method = make_method()
     method.build(frame)
     expected = method.calc_forces(frame)
     energy = method.last_result.e_total
@@ -286,7 +337,7 @@ def test_concurrent_run_and_forces_match_serial(h, options):
 
     def solve(with_forces):
         frame = hydrogen()
-        method = GpwDft([h], 80, "PBE", max_iter=20, **options)
+        method = make_method()
         method.build(frame)
         start.wait()
         if with_forces:
@@ -312,7 +363,8 @@ def test_run_d2_includes_translated_cutoff_pair(h, method_type, scale, c6):
     for axis in "yz":
         frame["atoms"][axis][:] = 2.0
     model = D2(scale=scale, cutoff_bohr=1.8897261245650618, elements={1: (c6, 1.9)})
-    method = method_type([h], 80, "PBEsol", dispersion=model)
+    method = method_type([h], 80, "PBEsol")
+    method.set_dispersion(model)
     method.build(frame)
     for origin in (1.0625, 1.3125):
         frame["atoms"]["x"][:] = [origin, origin + 1.0]
@@ -328,7 +380,8 @@ def test_run_d2_rejects_frame_overflow(h, method_type):
     frame = hydrogen()
     frame["atoms"]["x"][1] = 3.4
     model = D2(scale=1, cutoff_bohr=3, elements={1: (1.6e308, 0.2)})
-    method = method_type([h], 80, "PBEsol", dispersion=model)
+    method = method_type([h], 80, "PBEsol")
+    method.set_dispersion(model)
     method.build(frame)
     with pytest.raises(RuntimeError, match="GPW D2"):
         method.calc_energy(frame)
@@ -345,13 +398,22 @@ def test_stress_d2_mask_and_dispersion_snapshot(h, method_type):
     frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag([12, 11, 10]) * bohr))
     for axis, positions in zip("xyz", ([5.45, 6.55], [5.15, 5.65], [4.4, 4.8]), strict=True):
         frame["atoms"][axis][:] = np.array(positions) * bohr
-    opts = {"tol": 1e-10, "eps_default": 1e-10, "max_iter": 200}
-    bare = method_type([h], 80, "PBEsol", **opts)
+
+    def make_method():
+        method = method_type([h], 80, "PBEsol")
+        method.set_convergence(1e-10, residual=1e-5)
+        method.set_eps_default(1e-10)
+        method.set_max_iter(200)
+        return method
+
+    bare = make_method()
     bare.build(frame)
     off = bare.calc_energy(frame)
     assert off.converged and off.e_disp == 0
     model = D2(scale=0.75, cutoff_bohr=16, elements={1: (5, 1.9)})
-    method = method_type([h], 80, "PBEsol", dispersion=model, stress_axes=(True, False, False), **opts)
+    method = make_method()
+    method.set_dispersion(model)
+    method.set_stress_axes((True, False, False))
     method.build(frame)
     result = method.calc_energy(frame)
     assert result.converged
@@ -369,12 +431,11 @@ def test_stress_d2_mask_and_dispersion_snapshot(h, method_type):
 
 @pytest.mark.skipif(not hasattr(gpw, "CudaGpwDft"), reason="CPU build")
 def test_devices_agree_on_forces_at_a_tight_residual(h):
-    with pytest.raises(ValueError, match="residual_tol"):
-        gpw.CudaGpwDft([h], 80, "PBE", residual_tol=0)
     forces = []
     for method_type in (GpwDft, gpw.CudaGpwDft):
         frame = hydrogen()
-        method = method_type([h], 80, "PBE", tol=1e-10, residual_tol=1e-9)
+        method = method_type([h], 80, "PBE")
+        method.set_convergence(1e-10, residual=1e-9)
         method.build(frame)
         forces.append(method.calc_forces(frame))
     np.testing.assert_allclose(forces[1], forces[0], rtol=0, atol=1e-7)
@@ -383,18 +444,6 @@ def test_devices_agree_on_forces_at_a_tight_residual(h):
 def test_spectral_inputs(h):
     from atomiverse.gpw import Bands, Dos, integrate_dos_to
 
-    for options in (
-        {"k_mesh": (2, 0, 2)},
-        {"k_mesh": (1, 1, -2)},
-        {"k_points": [(0, 0, 0)]},
-        {"n_beta": -1},
-        {"n_alpha": -1},
-        {"n_alpha": 2**31 - 1, "n_beta": 1},
-        {"degauss_ry": np.nan},
-        {"residual_tol": 0},
-    ):
-        with pytest.raises(ValueError, match=r"mesh dimensions|electron count|residual_tol"):
-            GpwDft([h], 80, "PBE", **options)
     method = GpwDft([h], 80, "PBE")
     for spectrum in (Bands(), Dos()):
         with pytest.raises(RuntimeError, match="build"):
@@ -403,30 +452,36 @@ def test_spectral_inputs(h):
         integrate_dos_to([0.0, 1.0], [1.0], 0.5)
 
 
-def test_mesh_input_conflicts(h):
-    with pytest.raises(TypeError):
-        GpwDft([h], 80, "PBE", k_mesh=(1, 2))
-    method = GpwDft([h], 80, "PBE", k_gamma_centered=True, k_points=[(0, 0, 0)], k_point_weights=[1])
-    with pytest.raises(ValueError, match="requires a generated k_mesh"):
-        method.build(hydrogen())
+@pytest.mark.parametrize(
+    "call, name",
+    [
+        (lambda: gpw.Bands().set_n_bands(1), "n_bands"),
+        (lambda: gpw.Bands().set_path([(0, 0, 0), (0, 0, np.nan)]), r"kfrac\[1\]"),
+        (lambda: gpw.Dos().set_broadening(0), "broadening"),
+        (lambda: gpw.Dos().set_energy_axis(1), "n_bins"),
+        (lambda: gpw.Dos().set_energy_axis(10, (1, 0)), "window"),
+        (lambda: gpw.Dos().set_n_bands(0), "n_bands"),
+    ],
+)
+def test_spectral_setters_refuse_values(call, name):
+    with pytest.raises(ValueError, match=name):
+        call()
 
 
 @pytest.mark.parametrize(
-    "options, z",
+    "sampling, z",
     [
-        ({}, [-0.25]),
-        ({"k_time_reversal": False}, [-0.25, 0.25]),
-        ({"k_gamma_centered": True}, [0, 0.5]),
-        ({"k_gamma_centered": True, "k_time_reversal": False}, [0, 0.5]),
-        (
-            {"k_points": [(0, 0, -0.125), (0, 0, 0.125)], "k_point_weights": [2, 2]},
-            [-0.125, 0.125],
-        ),
+        (lambda: MonkhorstPack((1, 1, 2)), [-0.25]),
+        (lambda: MonkhorstPack((1, 1, 2), time_reversal=False), [-0.25, 0.25]),
+        (lambda: MonkhorstPack((1, 1, 2), gamma_centered=True), [0, 0.5]),
+        (lambda: MonkhorstPack((1, 1, 2), gamma_centered=True, time_reversal=False), [0, 0.5]),
+        (lambda: KPointList([(0, 0, -0.125), (0, 0, 0.125)], weights=[2, 2]), [-0.125, 0.125]),
     ],
 )
-def test_mesh_snapshot(h, options, z):
+def test_mesh_snapshot(h, sampling, z):
     frame = hydrogen()
-    method = GpwDft([h], 80, "PBE", k_mesh=(1, 1, 2), **options)
+    method = GpwDft([h], 80, "PBE")
+    method.set_k_points(sampling())
     method.build(frame)
     mesh = method.calc_energy(frame)
     np.testing.assert_array_equal(mesh.k_frac, [[0, 0, k] for k in z])
@@ -438,19 +493,13 @@ def test_spectral_mesh_snapshot(h, grid_local):
     from atomiverse.gpw import Bands, Dos
 
     frame = hydrogen()
-    method = GpwDft(
-        [h],
-        80,
-        "PBE",
-        local_pp_on_grid=grid_local,
-        tol=1e-12,
-        residual_tol=1e-9,
-        k_points=[(0, 0, 0), (0.25, 0, 0)],
-        k_point_weights=[1.0, 3.0],
-    )
+    method = GpwDft([h], 80, "PBE")
+    method.set_local_pp_on_grid(grid_local)
+    method.set_convergence(1e-12, residual=1e-9)
+    method.set_k_points(KPointList([(0, 0, 0), (0.25, 0, 0)], weights=[1.0, 3.0]))
     method.build(frame)
     dos = Dos()
-    dos.use_method_k_list = True
+    dos.set_k_points(None)
     result = dos.compute(method, frame)
     mesh = method.last_result
     assert result.scf_converged and result.n_kpts == 2
@@ -460,12 +509,12 @@ def test_spectral_mesh_snapshot(h, grid_local):
     with pytest.raises(AttributeError):
         mesh.k_weights = []
     bands = Bands()
-    bands.n_bands = 2
-    bands.kfrac = [(0, 0, 0)]
+    bands.set_n_bands(2)
+    bands.set_path([(0, 0, 0)])
     path = bands.compute(method, frame)
     assert path.scf_converged and len(path.eigenvalues_ha[0]) == 2
     assert path.eigenvalues_ha[0] == pytest.approx(mesh.eps_k[0][:2], abs=1e-6)
-    dos.use_method_k_list = False
+    dos.set_k_points(MonkhorstPack((2, 2, 2)))
     dos.compute(method, frame)
     assert len(method.last_result.k_weights) == 4
     assert mesh.k_weights == [0.25, 0.75]
@@ -481,8 +530,8 @@ def test_integrate_dos_to_uneven_grid():
             integrate_dos_to([0, 1, end], [0, 2, 6], 0.5)
 
 
-@pytest.mark.parametrize("spin", [{}, {"n_alpha": 2, "n_beta": 2}])
-def test_occupied_only_spectral_edges(h, spin):
+@pytest.mark.parametrize("polarized", [False, True])
+def test_occupied_only_spectral_edges(h, polarized):
     from atomiverse.gpw import Bands, Dos
 
     frame = hydrogen()
@@ -493,11 +542,14 @@ def test_occupied_only_spectral_edges(h, spin):
         atoms.insert(axis, np.array(values, dtype=float))
     frame["atoms"] = atoms
     points = [(0, 0, 0), (0.25, 0, 0)]
-    method = GpwDft([h], 80, "PBE", k_points=points, k_point_weights=[1, 1], **spin)
+    method = GpwDft([h], 80, "PBE")
+    method.set_k_points(KPointList(points, weights=[1, 1]))
+    if polarized:
+        method.set_spin(2, 2)
     method.build(frame)
     bands = Bands()
-    bands.kfrac = points
-    bands.n_bands = 2
+    bands.set_path(points)
+    bands.set_n_bands(2)
     path = bands.compute(method, frame)
     assert path.scf_converged
     rows = path.eigenvalues_ha + path.eigenvalues_beta_ha
@@ -506,8 +558,8 @@ def test_occupied_only_spectral_edges(h, spin):
     assert (path.vbm_k, path.vbm_band) == (index % len(points), 1)
     assert (path.cbm_k, path.cbm_band) == (-1, -1)
     dos = Dos()
-    dos.use_method_k_list = True
-    dos.n_bands = 2
+    dos.set_k_points(None)
+    dos.set_n_bands(2)
     mesh = dos.compute(method, frame)
     assert mesh.scf_converged
     levels = method.last_result.eps_k + method.last_result.eps_k_beta
@@ -549,7 +601,8 @@ def test_direct_rpa_snapshot(h):
 
 
 def test_direct_rpa_rejects_unconverged_reference(h):
-    method = GpwDft([h], 80, "PBE", max_iter=1)
+    method = GpwDft([h], 80, "PBE")
+    method.set_max_iter(1)
     frame = hydrogen()
     method.build(frame)
     assert not method.calc_energy(frame).converged
@@ -582,15 +635,10 @@ def test_direct_rpa_rejects_failed_cell_change(h):
 
 def test_direct_rpa_rejects_smearing(h):
     frame = hydrogen()
-    method = GpwDft(
-        [h],
-        80,
-        "PBE",
-        k_points=[(0, 0, 0)],
-        k_point_weights=[1.0],
-        degauss_ry=0.5,
-        extra_bands=3,
-    )
+    method = GpwDft([h], 80, "PBE")
+    method.set_k_points(KPointList([(0, 0, 0)], weights=[1.0]))
+    method.set_smearing("fermi_dirac", width_ry=0.5)
+    method.set_extra_bands(3)
     method.build(frame)
     result = method.calc_energy(frame)
     assert result.converged and 0 < result.f_k[0][0] < 2
@@ -602,14 +650,11 @@ def test_isolated_multigrid(h):
     """The coarse grid level holds only what it resolves: same energy [eV]."""
     energy = {}
     for grids in (1, 2):
-        method = GpwDft([h], 80, "PBE", nonperiodic=True, ngrids=grids, rel_cutoff=60)
+        method = GpwDft([h], 80, "PBE")
+        method.set_nonperiodic(True)
+        method.set_grid(grids, rel_cutoff_ry=60)
         frame = hydrogen()
         method.build(frame)
         method.calc_energy(frame)
         energy[grids] = frame.meta["energy"]
     assert energy[2] == pytest.approx(energy[1], abs=1e-5)
-
-
-def test_build_mt_wrap_requires_isolation(h):
-    with pytest.raises(ValueError, match="mt_wrap_products"):
-        GpwDft([h], 80, "PBE", mt_wrap_products=True).build(hydrogen())

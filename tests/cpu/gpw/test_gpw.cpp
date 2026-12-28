@@ -21,6 +21,8 @@
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
+#include <utility>
+#include <variant>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -109,12 +111,8 @@ GpwDft fixed_density_cfg()
 {
     GpwDft m{std::vector<Kind>{}, /*cutoff_ry=*/100.0, ATV::cpu::xc::XCType::PADE};
     GpwDftAccess::set_cell(m, {12.0, 12.0, 12.0});
-    m.n_alpha = 2;
-    m.n_beta = 0;
-    m.max_iter = 0; // fixed-density: one collocate→Poisson→XC→integrate
-    m.nonperiodic = false;
-    m.local_pp_on_grid = true;
-    m.eps_default = 1e-8;
+    m.set_spin(2, 0);
+    m.set_max_iter(0); // fixed-density: one collocate→Poisson→XC→integrate
     return m;
 }
 
@@ -175,10 +173,10 @@ TEST(GpwDft, ConstructorWithoutCutoffUsesCp2kMultigridDefaults)
     const cpu::gpw::Kind hydrogen{molrs::Element::H, cpu::gpw::GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
                                   cpu::gpw::GthPotential(molrs::Element::H, "GTH-PBE-q1")};
     cpu::gpw::GpwDft method{{hydrogen}, cpu::xc::XCType::PBE};
-    EXPECT_DOUBLE_EQ(method.cutoff_ry, 280.0);
-    EXPECT_EQ(method.ngrids, 4);
-    EXPECT_DOUBLE_EQ(method.progression_factor, 3.0);
-    EXPECT_DOUBLE_EQ(method.rel_cutoff, 40.0);
+    EXPECT_DOUBLE_EQ(method.cutoff_ry(), 280.0);
+    EXPECT_EQ(method.ngrids(), 4);
+    EXPECT_DOUBLE_EQ(method.progression_factor(), 3.0);
+    EXPECT_DOUBLE_EQ(method.rel_cutoff(), 40.0);
 }
 
 // ── build ─────────────────────────────────────────────────────────────────
@@ -188,15 +186,12 @@ TEST(GpwDft, BuildRejectsUnsupportedNetMullikenSelections)
     auto method = fixed_density_cfg();
     const auto atoms = h2_atoms();
     const PlusU net{molrs::Element::H, 0, 1.0, PlusUProjector::NetMulliken};
-    method.plus_u = {net};
+    method.set_plus_u({net});
     EXPECT_NO_THROW(GpwDftAccess::build(method, atoms));
-    method.k_mesh[0] = 2;
+    method.set_k_points(ATV::electronic::MonkhorstPack{{2, 1, 1}});
     EXPECT_THROW(GpwDftAccess::build(method, atoms), std::invalid_argument);
-    method.k_mesh[0] = 1;
-    method.plus_u.push_back(net);
-    EXPECT_THROW(GpwDftAccess::build(method, atoms), std::invalid_argument);
-    method.plus_u = {net};
-    method.plus_u.front().l = 1;
+    method.set_k_points(ATV::electronic::MonkhorstPack{});
+    method.set_plus_u({{molrs::Element::H, 1, 1.0, PlusUProjector::NetMulliken}});
     EXPECT_THROW(GpwDftAccess::build(method, atoms), std::invalid_argument);
 }
 
@@ -206,9 +201,9 @@ TEST(GpwDft, RunPublishesNetMullikenBlocksAfterOneUnconvergedStep)
     const auto h = molrs::Element::H;
     GpwDft method{
         {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}}, 100.0, ATV::cpu::xc::XCType::PADE};
-    method.n_alpha = method.n_beta = 1;
-    method.max_iter = 1;
-    method.plus_u.emplace_back(h, 0, 1.0, PlusUProjector::NetMulliken);
+    method.set_spin(1, 1);
+    method.set_max_iter(1);
+    method.set_plus_u({{h, 0, 1.0, PlusUProjector::NetMulliken}});
     method.build(frame);
     const auto& result = method.calc_energy(frame);
     EXPECT_FALSE(result.converged);
@@ -238,7 +233,7 @@ TEST(GpwDft, RunNestedRejectsUnconvergedEnergyUnlessBudgetIsSmaller)
         auto frame = stress_guard_frame();
         GpwDft method{
             {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}}, 60.0, ATV::cpu::xc::XCType::PADE};
-        method.max_iter = 2;
+        method.set_max_iter(2);
         method.build(frame);
         ATV::cpu::Runtime runtime;
         runtime.init();
@@ -246,7 +241,7 @@ TEST(GpwDft, RunNestedRejectsUnconvergedEnergyUnlessBudgetIsSmaller)
         method.build_on(runtime);
         auto& context = runtime.context();
         context.exec.forces_requested = false;
-        if (budget == method.max_iter)
+        if (budget == method.max_iter())
         {
             EXPECT_THROW(method.run_nested_erased(context, frame, budget), std::runtime_error);
             expect_stress_frame_preserved(frame);
@@ -262,31 +257,10 @@ TEST(GpwDft, RunNestedRejectsUnconvergedEnergyUnlessBudgetIsSmaller)
 TEST(GpwDft, StressRejectsNetMullikenBeforeChangingFrame)
 {
     auto method = fixed_density_cfg();
-    method.plus_u.emplace_back(molrs::Element::H, 0, 1.0, PlusUProjector::NetMulliken);
+    method.set_plus_u({{molrs::Element::H, 0, 1.0, PlusUProjector::NetMulliken}});
     auto frame = stress_guard_frame();
     EXPECT_THROW(method.calc_stress(frame), std::invalid_argument);
     expect_stress_frame_preserved(frame);
-}
-
-TEST(GpwDft, BuildRejectsNonfiniteRelCutoff)
-{
-    using namespace ATV;
-    const cpu::gpw::Kind hydrogen{molrs::Element::H, cpu::gpw::GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
-                                  cpu::gpw::GthPotential(molrs::Element::H, "GTH-PBE-q1")};
-    cpu::gpw::GpwDft method{{hydrogen}, cpu::xc::XCType::PBE};
-    auto frame = stress_guard_frame();
-    // The default and every finite value (non-positive ones included) build.
-    EXPECT_NO_THROW(method.build(frame));
-    for (double cutoff : {0.0, -1.0})
-    {
-        method.rel_cutoff = cutoff;
-        EXPECT_NO_THROW(method.build(frame));
-    }
-    for (double cutoff : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
-    {
-        method.rel_cutoff = cutoff;
-        EXPECT_THROW(method.build(frame), std::invalid_argument);
-    }
 }
 
 // ── build_on (nested Born–Oppenheimer mount) ──────────────────────────────
@@ -308,58 +282,7 @@ TEST(GpwDft, NameIsGpw)
 
 // ── stress ────────────────────────────────────────────────────────────────
 
-TEST(GpwDft, StressRejectsInvalidStrainStepBeforeEvaluatingFrame)
-{
-    auto frame = stress_guard_frame();
-    ATV::cpu::gpw::GpwDft method{{}, 80, ATV::cpu::xc::XCType::PADE};
-    // Keep the method unbuilt: a probe error must precede run/build checks,
-    // so a regression fails quickly instead of entering any SCF.
-    for (double h : {0.0, -1.0, 0.1, 0.2, std::numeric_limits<double>::infinity(),
-                     -std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
-    {
-        method.stress_strain_h = h;
-        EXPECT_THROW(method.calc_stress(frame), std::invalid_argument) << "h=" << h;
-        expect_stress_frame_preserved(frame);
-    }
-}
-
-TEST(GpwDft, StressRejectsFullyMaskedAxesBeforeEvaluatingFrame)
-{
-    auto frame = stress_guard_frame();
-    ATV::cpu::gpw::GpwDft method{{}, 80, ATV::cpu::xc::XCType::PADE};
-    method.stress_axes = {false, false, false};
-    EXPECT_THROW(method.calc_stress(frame), std::invalid_argument);
-    expect_stress_frame_preserved(frame);
-}
-
 // ── run ───────────────────────────────────────────────────────────────────
-
-TEST(GpwDft, RunRejectsInvalidResidualToleranceBeforeEvaluatingFrame)
-{
-    using namespace ATV;
-    cpu::Frame frame(2);
-    frame.box = cpu::Box::cubic(8);
-    for (int i = 0; i < 2; ++i)
-    {
-        frame.span(kAtom_atomic_number)[i] = 1;
-        frame.span(kAtom_x)[i] = 3.5 + i;
-        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 4;
-    }
-    const cpu::gpw::Kind H{molrs::Element::H, cpu::gpw::GaussianBasis(molrs::Element::H, "DZVP-MOLOPT-GTH"),
-                           cpu::gpw::GthPotential(molrs::Element::H, "GTH-PADE-q1")};
-    cpu::gpw::GpwDft method{{H}, 100, cpu::xc::XCType::PADE};
-    method.build(frame);
-    frame.meta.get(kEnergy) = 42;
-    frame.span(kAtom_fx)[0] = 17;
-    for (double invalid :
-         {0.0, -1.0, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
-    {
-        method.residual_tol = invalid;
-        EXPECT_THROW(method.calc_energy(frame), std::invalid_argument);
-        EXPECT_EQ(frame.meta.get(kEnergy), 42);
-        EXPECT_EQ(frame.span(kAtom_fx)[0], 17);
-    }
-}
 
 TEST(GpwDft, RunBuildsIdenticalOperatorsOnGammaAndSingleKPointPaths)
 {
@@ -375,8 +298,7 @@ TEST(GpwDft, RunBuildsIdenticalOperatorsOnGammaAndSingleKPointPaths)
     const GpwResult& eg = GpwDftAccess::run(fg, atoms, nullptr, &Pa, &Pb);
 
     GpwDft fk = fixed_density_cfg();
-    fk.k_points = {{0.0, 0.0, 0.0}};
-    fk.k_point_weights = {1.0};
+    fk.set_k_points(ATV::electronic::KPointList{{{0.0, 0.0, 0.0}}, {1.0}});
     GpwDftAccess::build(fk, atoms);
     std::vector<CplxMatrix> Pk_a = {to_cplx(Pa)};
     std::vector<CplxMatrix> Pk_b = {to_cplx(Pb)};
@@ -403,32 +325,62 @@ TEST(GpwDft, RunBuildsIdenticalOperatorsOnGammaAndSingleKPointPaths)
     EXPECT_LT(max_im(ek.H_ks_k_beta[0]), 1e-14);
 }
 
-TEST(GpwDft, ConstructorPreservesD2AcrossMove)
+TEST(GpwDft, MoveKeepsParameters)
 {
     using namespace ATV;
-    cpu::gpw::GpwDft original{{}, cpu::xc::XCType::PBE, pw::D2{0.75, 16, {}}};
-    auto moved = std::move(original);
-    ASSERT_TRUE(moved.d2);
-    EXPECT_EQ(moved.d2->cutoff_bohr, 16);
-    EXPECT_EQ(moved.ngrids, 4);
+    cpu::gpw::GpwDft original{{}, cpu::xc::XCType::PBE};
+    original.set_dispersion(pw::D2{0.75, 16, {}});
+    const auto moved = std::move(original);
+    ASSERT_TRUE(std::holds_alternative<pw::D2>(moved.dispersion()));
+    EXPECT_EQ(std::get<pw::D2>(moved.dispersion()).cutoff_bohr, 16);
+    EXPECT_EQ(moved.ngrids(), 4);
 }
 
-TEST(GpwDft, BuildRejectsInvalidNonperiodicOrConflictingD2)
+TEST(GpwDft, BuildRejectsNonperiodicD2)
 {
     using namespace ATV;
     const cpu::gpw::Kind hydrogen{molrs::Element::H, cpu::gpw::GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
                                   cpu::gpw::GthPotential(molrs::Element::H, "GTH-PBE-q1")};
-    cpu::gpw::GpwDft method{{hydrogen}, 80, cpu::xc::XCType::PBE, {}, pw::D2{0.75, -1, {}}};
+    cpu::gpw::GpwDft method{{hydrogen}, 80, cpu::xc::XCType::PBE};
     auto frame = stress_guard_frame();
+    method.set_dispersion(pw::D2{0.75, 16, {}});
+    method.set_nonperiodic(true);
     EXPECT_THROW(method.build(frame), std::invalid_argument);
-    method.d2->cutoff_bohr = 16;
-    method.nonperiodic = true;
-    EXPECT_THROW(method.build(frame), std::invalid_argument);
-    method.nonperiodic = false;
-    method.d3 = true;
-    EXPECT_THROW(method.build(frame), std::runtime_error);
-    method.d3 = false;
+    method.set_nonperiodic(false);
     EXPECT_NO_THROW(method.build(frame));
+}
+
+TEST(GpwDft, BuildDerivesClosedShellOccupationFromEveryFrame)
+{
+    const auto h = molrs::Element::H;
+    const auto o = molrs::Element::O;
+    GpwDft method{{{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")},
+                   {o, GaussianBasis(o, "SZV-GTH-PADE"), GthPotential(o, "GTH-PADE-q6")}},
+                  60.0,
+                  ATV::cpu::xc::XCType::PADE};
+    auto frame = stress_guard_frame();
+    method.build(frame);
+    EXPECT_EQ(method.n_occ(), 1);
+    frame.span(ATV::kAtom_atomic_number)[0] = frame.span(ATV::kAtom_atomic_number)[1] = 8;
+    method.build(frame);
+    EXPECT_EQ(method.n_occ(), 6);
+    // Seven electrons are no closed shell.
+    frame.span(ATV::kAtom_atomic_number)[0] = 1;
+    EXPECT_THROW(method.build(frame), std::invalid_argument);
+}
+
+TEST(GpwDft, Mp2RejectsReferenceOfOtherParameters)
+{
+    auto frame = stress_guard_frame();
+    const auto h = molrs::Element::H;
+    GpwDft method{
+        {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}}, 40.0, ATV::cpu::xc::XCType::PADE};
+    method.set_convergence(1e-4);
+    method.build(frame);
+    ASSERT_TRUE(method.calc_energy(frame).converged);
+    EXPECT_NO_THROW((void)method.mp2(1));
+    method.set_spin(2, 0);
+    EXPECT_THROW((void)method.mp2(1), std::exception);
 }
 
 TEST(GpwDft, RunIncludesThermalEntropyInFirstBlochEnergy)
@@ -437,11 +389,10 @@ TEST(GpwDft, RunIncludesThermalEntropyInFirstBlochEnergy)
     const auto h = molrs::Element::H;
     GpwDft method{
         {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}}, 100.0, ATV::cpu::xc::XCType::PADE};
-    method.max_iter = 1;
-    method.k_mesh[0] = 2;
-    method.smearing = ATV::electronic::Smearing::fermi_dirac;
-    method.degauss = 0.5;
-    method.extra_bands = 2;
+    method.set_max_iter(1);
+    method.set_k_points(ATV::electronic::MonkhorstPack{{2, 1, 1}});
+    method.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.5);
+    method.set_extra_bands(2);
     method.build(frame);
     const auto& r = method.calc_energy(frame);
     EXPECT_FALSE(r.converged);

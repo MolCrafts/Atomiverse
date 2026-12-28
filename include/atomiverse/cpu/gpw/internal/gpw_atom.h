@@ -4,13 +4,14 @@
 /// `GpwAtom` is the flattened (basis-on-centre + GTH) form every GPW kernel
 /// consumes. It is **not** public currency: the public surface is
 /// `GpwDft::calc_energy(Frame&)` / `calc_forces(Frame&)`, and the method derives these
-/// from the Frame (Å → Bohr, Z → `GpwDft::kinds`). Engine code that must
+/// from the Frame (Å → Bohr, Z → `GpwDft::kinds()`). Engine code that must
 /// drive the solver at a hand-built geometry (the `GPWEvaluator` AIMD
 /// branches, strained-cell stress samples, FD oracles, CUDA product shell)
 /// goes through `GpwDftAccess`.
 #pragma once
 
 #include <array>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
@@ -18,11 +19,13 @@
 #include "atomiverse/cpu/gpw/gth_potential.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 #include "atomiverse/cpu/linalg/matrix.h"
+#include "atomiverse/electronic/k_points.h"
 
 namespace ATV::cpu::gpw
 {
 
 class GpwDft;
+class GpwParameters;
 struct GpwResult;
 
 namespace internal
@@ -58,7 +61,7 @@ struct GpwAtom
     /// @param pos   Atom position [Bohr]; z_val is taken from `pot.zion`.
     /// @param basis Contracted Gaussian basis to center at `pos`.
     /// @param pot   GTH pseudopotential (local + nonlocal channels).
-    /// @param z     Atomic number Z (needed only for DFT-D3, GpwDft.d3).
+    /// @param z     Atomic number Z (needed only for DFT-D3, `ATV::gpw::D3`).
     GpwAtom(const double pos[3], const GaussianBasis& basis, const GthPotential& pot, int z = 0);
 };
 
@@ -89,6 +92,20 @@ struct GpwDftAccess
     /// @brief Disqualify the previous SCF before validating a new frame.
     /// @param m Method whose reference must converge again.
     static void invalidate_reference(GpwDft& m);
+
+    /// @brief Replace the SCF iteration cap without the checks of the setter.
+    /// @return The previous cap.
+    static int exchange_max_iter(GpwDft& m, int max_iter) noexcept;
+
+    /// @brief Replace the k points and keep the last result as a reference.
+    /// @return The previous k points.
+    static std::variant<ATV::electronic::MonkhorstPack, ATV::electronic::KPointList> exchange_k_points(
+        GpwDft& m, std::variant<ATV::electronic::MonkhorstPack, ATV::electronic::KPointList> sampling);
+
+    /// @brief Refuse a method whose occupation is not known yet.
+    /// @param caller Name for the message.
+    /// @throws std::logic_error before `build(frame)`.
+    static void require_built(const GpwDft& m, const char* caller);
 
     /// @brief Set the orthorhombic cell the next build/run solves in.
     /// @param m Method to update.
@@ -133,13 +150,19 @@ struct GpwDftAccess
     /// @return Fresh method; call `build` before `run`.
     static GpwDft clone(const GpwDft& m);
 
+    /// @brief Unbuilt CPU method with the parameters of either backend.
+    /// @param parameters Copied in full, with the derived occupation.
+    /// @param cell_bohr Box edge lengths [Bohr].
+    /// @return Fresh method.
+    static GpwDft with_parameters(const GpwParameters& parameters, const std::array<double, 3>& cell_bohr);
+
     /// @brief Assemble the atom set at the Frame's geometry (Å → Bohr) from
-    ///        `m.kinds` (Z in `kAtom_atomic_number`).
+    ///        `m.kinds()` (Z in `kAtom_atomic_number`).
     /// @param m Method owning the kinds.
     /// @param frame Geometry [Å] + Z.
     /// @return One `GpwAtom` per local atom.
     /// @throws std::invalid_argument when a Z has no configured `Kind`.
-    static std::vector<GpwAtom> atoms_from_frame(const GpwDft& m, const Frame& frame);
+    static std::vector<GpwAtom> atoms_from_frame(const GpwParameters& m, const Frame& frame);
 
     /// @brief Read-only operators and potentials from the most recent run.
     static const GpwGeometry& geometry(const GpwDft& m);

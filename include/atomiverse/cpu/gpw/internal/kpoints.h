@@ -35,12 +35,14 @@
 #include <map>
 #include <span>
 #include <stdexcept>
+#include <variant>
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/cpu/gpw/gpw.h"           // internal::GpwAtom, GridBasisFunction
 #include "atomiverse/cpu/linalg/eigensolve.h" // eigh_hermitian
+#include "atomiverse/electronic/k_points.h"
 
 namespace ATV::cpu::gpw::internal
 {
@@ -82,21 +84,22 @@ struct KPoint
     double weight = 1.0;        ///< Σ w = 1 over the sampled set.
 };
 
-/// @brief Monkhorst-Pack mesh, optionally time-reversal folded. κ canonicalized
-///        to (−1/2, 1/2]. Weights sum to 1.
-/// @param mesh Per-axis subdivisions N_d ≥ 1.
-/// @param time_reversal Fold ±κ pairs (keep one, double its weight).
-/// @param gamma_centered Shift even subdivisions so the mesh contains Γ.
-/// @return Fractional reciprocal coordinates with normalized weights.
-/// @throws std::invalid_argument when any N_d < 1.
-std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal, bool gamma_centered = false);
+/// @brief The points of a regular mesh, canonicalized to (−1/2, 1/2].
+/// @param sampling Mesh, centering, and whether to keep one point of each
+///        pair ±k with the weight of both.
+/// @return Fractional reciprocal coordinates with weights that sum to 1.
+/// @throws std::invalid_argument when an axis has less than one point.
+std::vector<KPoint> sample_kpoints(const ATV::electronic::MonkhorstPack& sampling);
 
-void validate_k_sampling(const int mesh[3], std::span<const std::array<double, 3>> points,
-                         std::span<const double> weights, bool gamma_centered = false);
+/// @brief The points of an explicit list, in its order.
+/// @param list Finite points and one finite weight each, with a nonzero total.
+/// @return The points with weights that sum to 1.
+/// @throws std::invalid_argument for any other list.
+std::vector<KPoint> sample_kpoints(const ATV::electronic::KPointList& list);
 
-/// Explicit points retain their order and their weights are normalized to unity.
-std::vector<KPoint> sample_kpoints(const int mesh[3], bool time_reversal, std::span<const std::array<double, 3>> points,
-                                   std::span<const double> weights, bool gamma_centered = false);
+/// @brief The points of either kind of sampling.
+std::vector<KPoint> sample_kpoints(
+    const std::variant<ATV::electronic::MonkhorstPack, ATV::electronic::KPointList>& sampling);
 
 /// Energy-weighted density from flattened occupied Bloch orbitals.
 CplxMatrix energy_weighted_from_occ(const std::vector<std::complex<double>>& C_occ, const std::vector<double>& eps,

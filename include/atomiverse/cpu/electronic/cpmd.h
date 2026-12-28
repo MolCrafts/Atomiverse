@@ -69,7 +69,7 @@
 /// Method-agnostic electronic-DOF propagation on `cpu/linalg` matrices: the
 /// only inputs are the KS matrix \(H\), the overlap \(S\) and the occupied
 /// coefficients, so any mean-field method can drive it. Consumed today by
-/// `cpu::gpw::GPWEvaluator` (`cpmd = true`): Γ RKS/UKS via `Cpmd`; multi-k
+/// `cpu::gpw::GPWEvaluator` in `CarParrinello`: Γ RKS/UKS via `Cpmd`; multi-k
 /// RKS/UKS via a vector of `CpmdCplx`, one per (k, σ) channel.
 #pragma once
 

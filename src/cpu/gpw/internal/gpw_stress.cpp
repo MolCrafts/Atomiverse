@@ -42,23 +42,19 @@
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 #include "atomiverse/cpu/gpw/internal/core_overlap.h"
 #include "atomiverse/cpu/gpw/internal/dft_plus_u.h"
-#include "atomiverse/cpu/gpw/internal/dftd3.h"
+#include "atomiverse/cpu/gpw/internal/geometry_dispersion.h"
 #include "atomiverse/cpu/gpw/internal/gpw_forces.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/gpw/internal/local_pp.h"
-#include "atomiverse/cpu/gpw/internal/mbd_dispersion.h"
 #include "atomiverse/cpu/gpw/internal/mt_poisson.h"
 #include "atomiverse/cpu/gpw/internal/multigrid.h"
 #include "atomiverse/cpu/gpw/internal/one_electron.h"
 #include "atomiverse/cpu/gpw/internal/periodic.h"
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h"
-#include "atomiverse/cpu/gpw/internal/ts_dispersion.h"
 #include "atomiverse/cpu/gpw/internal/vdw_df.h"
 #include "atomiverse/cpu/gpw/internal/xc_grid.h"
 #include "atomiverse/cpu/gpw/internal/xc_grid_gga.h"
-#include "atomiverse/cpu/gpw/internal/xdm_dispersion.h"
 #include "atomiverse/cpu/linalg/matrix.h"
-#include "atomiverse/cpu/scf/dftd4.h"
 
 namespace ATV::cpu::gpw
 {
@@ -95,18 +91,11 @@ std::vector<GpwAtom> scale_axis(const std::vector<GpwAtom>& atoms, int ax, doubl
 
 double core_self_energy(const GpwAtom& a) { return a.z_val * a.z_val / (2.0 * a.rloc * std::sqrt(M_PI)); }
 
-bool uses_kpath(const GpwDft& cfg)
-{
-    // Match SCF dispatch: metallic smear always uses the Bloch path.
-    return !cfg.k_points.empty() || cfg.k_mesh[0] != 1 || cfg.k_mesh[1] != 1 || cfg.k_mesh[2] != 1 ||
-           cfg.smearing != ATV::electronic::Smearing::none;
-}
-
 double scf_energy_ha(const std::vector<GpwAtom>& atoms, const GpwDft& method, const GpwResult& reference)
 {
     GpwDft solver = GpwDftAccess::clone(method);
     GpwDftAccess::build(solver, atoms);
-    const bool kpath = uses_kpath(method);
+    const bool kpath = method.uses_kpath();
     const bool uks = method.is_uks();
     const GpwResult& r = GpwDftAccess::run(
         solver, atoms, nullptr, kpath ? nullptr : &reference.P, !kpath && uks ? &reference.P_beta : nullptr,
@@ -125,7 +114,6 @@ using internal::collocate_density_k;
 using internal::CplxMatrix;
 using internal::energy_weighted_from_frac;
 using internal::KPoint;
-using internal::monkhorst_pack;
 
 double ctrace_re(const CplxMatrix& P, const CplxMatrix& M, int nb)
 {
@@ -204,26 +192,18 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg, const st
         throw std::invalid_argument("gpw_stress analytic k: UKS requires Pa_k and Pb_k");
     if (!uks && cfg.is_uks())
         throw std::invalid_argument("gpw_stress analytic k: UKS requires spin densities Pa_k/Pb_k");
-    if (cfg.nonperiodic)
+    if (cfg.nonperiodic())
         throw std::invalid_argument("gpw_stress analytic k: nonperiodic not supported");
     // Spin XC path matches multi-k UKS SCF / forces and Γ-UKS stress
     // (PADE LSD + pure GGA spin: PBE / PBEsol / RevPBE / RPBE / BLYP / OptB88).
-    if (uks && cfg.xc != xc::XCType::PADE && cfg.xc != xc::XCType::PBE && cfg.xc != xc::XCType::PBEsol &&
-        cfg.xc != xc::XCType::RevPBE && cfg.xc != xc::XCType::RPBE && cfg.xc != xc::XCType::BLYP &&
-        cfg.xc != xc::XCType::OptB88VdW)
+    if (uks && cfg.xc() != xc::XCType::PADE && cfg.xc() != xc::XCType::PBE && cfg.xc() != xc::XCType::PBEsol &&
+        cfg.xc() != xc::XCType::RevPBE && cfg.xc() != xc::XCType::RPBE && cfg.xc() != xc::XCType::BLYP &&
+        cfg.xc() != xc::XCType::OptB88VdW)
     {
         throw std::invalid_argument("gpw_stress analytic k UKS: xc::XCType must be PADE, PBE, PBEsol, "
                                     "RevPBE, RPBE, BLYP, or OptB88VdW");
     }
-    const int n_disp = (cfg.d3 ? 1 : 0) + (cfg.d3bj ? 1 : 0) + (cfg.d4 ? 1 : 0) + (cfg.ts ? 1 : 0) + (cfg.xdm ? 1 : 0) +
-                       (cfg.mbd ? 1 : 0);
-    if (n_disp > 1)
-    {
-        throw std::invalid_argument("gpw_stress analytic k: d3, d3bj, d4, ts, xdm, and mbd are "
-                                    "mutually exclusive");
-    }
-
-    const double eps = cfg.eps_default;
+    const double eps = cfg.eps_default();
     const auto& atoms = geometry.atoms;
     const auto& cell = geometry.cell;
     const auto& kpts = geometry.kpoints;
@@ -241,11 +221,11 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg, const st
     std::vector<CplxMatrix> S_k;
     std::vector<CplxMatrix> T_k;
     build_overlap_kinetic_k(basis, radii, cell.data(), mimg, kBuildScreen, kpts, S_k, T_k,
-                            cfg.local_pp_on_grid ? 0 : eps);
+                            cfg.local_pp_on_grid() ? 0 : eps);
     std::vector<CplxMatrix> Vnl_k(static_cast<std::size_t>(nk), CplxMatrix(xt::zeros<Cplx>({nb, nb})));
     add_nonlocal_kb_k(Vnl_k, basis, atoms, radii, cell.data(), mimg, kBuildScreen, kpts,
-                      cfg.local_pp_on_grid ? 0 : eps);
-    if (!cfg.local_pp_on_grid)
+                      cfg.local_pp_on_grid() ? 0 : eps);
+    if (!cfg.local_pp_on_grid())
         internal::add_local_k(Vnl_k, basis, atoms, cell.data(), kpts, eps);
 
     double e_kin = 0.0;
@@ -294,7 +274,7 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg, const st
 
     // Ionic core density n_c (min-image; matches SCF / forces).
     std::vector<double> v_locsr;
-    const auto n_ion = ionic_density(grid, atoms, true, cfg.local_pp_on_grid ? &v_locsr : nullptr);
+    const auto n_ion = ionic_density(grid, atoms, true, cfg.local_pp_on_grid() ? &v_locsr : nullptr);
     double e_self = 0.0;
     for (const auto& a : atoms)
         e_self += core_self_energy(a);
@@ -304,10 +284,10 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg, const st
 
     const PoissonResult es = solve_poisson(grid, n_tot);
     // Fixed-P Lagrangian energies do not request V_xc or its divergence FFTs.
-    const double e_xc = cfg.xc == xc::XCType::PADE
+    const double e_xc = cfg.xc() == xc::XCType::PADE
                             ? (uks ? xc_grid_pade_lsd(grid, rho_a, rho_b).e_xc : xc_grid_pade(grid, rho).e_xc)
-                            : (uks ? xc_grid_gga_spin(grid, rho_a, rho_b, cfg.xc, electronic::XcOrder::Energy).e_xc
-                                   : xc_grid_gga(grid, rho, cfg.xc, electronic::XcOrder::Energy).e_xc);
+                            : (uks ? xc_grid_gga_spin(grid, rho_a, rho_b, cfg.xc(), electronic::XcOrder::Energy).e_xc
+                                   : xc_grid_gga(grid, rho, cfg.xc(), electronic::XcOrder::Energy).e_xc);
 
     double e_locgrid = 0.0;
     for (std::size_t g = 0; g < v_locsr.size(); ++g)
@@ -316,74 +296,22 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg, const st
 
     const double e_es = es.e_hartree - e_self + core_overlap_energy(atoms, cell.data(), true);
 
-    double e_disp = 0.0;
-    if (cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10)
-    {
-        // Density-dependent nonlocal correlation at fixed ρ_P on the strained
-        // cell (Hellmann–Feynman fixed-P; matches multi-SCF FD of E_nl).
-        e_disp = nonlocal_vdw_on_grid(grid, rho, cfg.vdw_df, cfg.vdw_df2, cfg.rvv10, /*potential=*/false).energy;
-    }
-    else if (cfg.d3 || cfg.d3bj || cfg.d4 || cfg.ts || cfg.xdm || cfg.mbd)
-    {
-        const int na = static_cast<int>(atoms.size());
-        std::vector<int> Z(static_cast<std::size_t>(na));
-        std::vector<std::array<double, 3>> pos(static_cast<std::size_t>(na));
-        for (int i = 0; i < na; ++i)
-        {
-            Z[static_cast<std::size_t>(i)] = atoms[static_cast<std::size_t>(i)].z;
-            pos[static_cast<std::size_t>(i)] = {atoms[static_cast<std::size_t>(i)].pos[0],
-                                                atoms[static_cast<std::size_t>(i)].pos[1],
-                                                atoms[static_cast<std::size_t>(i)].pos[2]};
-        }
-        if (cfg.mbd)
-        {
-            // Geometry-only MBD@rsSCS, rebuilt at the strained cell exactly
-            // as on the Gamma path (energy_fixed_P). The k path is already
-            // periodic-only, so no nonperiodic guard is needed here;
-            // mbd_k_mesh all-zero selects isolated free-atom MBD, non-zero
-            // the Ewald + MBD k-mesh lattice sum.
-            const bool mbd_per = cfg.mbd_k_mesh[0] > 0 || cfg.mbd_k_mesh[1] > 0 || cfg.mbd_k_mesh[2] > 0;
-            e_disp = mbd_rsscs_energy(Z, pos, cell.data(), mbd_per, 0.83, 6.0, {}, mbd_per ? cfg.mbd_k_mesh : nullptr);
-        }
-        else if (cfg.xdm)
-        {
-            constexpr double kRcutXdm = 50.0 * kDispersionAngstromInBohr;
-            e_disp = xdm_pbe(Z, pos, cell.data(), /*periodic=*/true, kRcutXdm).energy;
-        }
-        else if (cfg.ts)
-        {
-            constexpr double kRcutTs = 50.0 * kDispersionAngstromInBohr;
-            e_disp = ts_pbe(Z, pos, cell.data(), /*periodic=*/true, kRcutTs, 0.94, 20.0).energy;
-        }
-        else if (cfg.d4)
-        {
-            const double s9 = cfg.d4_atm ? 1.0 : 0.0;
-            e_disp = cpu::scf::dftd4_energy(Z, pos, cell.data(), /*periodic=*/true, /*s6=*/1.0,
-                                            /*s8=*/0.95948085, /*a1=*/0.38574991, /*a2=*/4.80688534,
-                                            /*ga=*/3.0, /*gc=*/2.0, /*wf=*/6.0, /*charge=*/0.0,
-                                            /*cn_cut=*/30.0, /*disp2_cut=*/60.0, s9);
-        }
-        else
-        {
-            const D3Result d3 =
-                cfg.d3 ? dftd3_pbe(Z, pos, cell.data(), true, dispersion::D3Params{}, cfg.d3_rcut_bohr, cfg.d3_atm)
-                       : dftd3_pbe_bj(Z, pos, cell.data(), true, dispersion::D3Params{}, cfg.d3_rcut_bohr, 1.0, 0.7875,
-                                      0.4289, 4.4407,
-                                      /*tanh_cn=*/true, cfg.d3_atm);
-            e_disp = d3.energy;
-        }
-    }
+    // Nonlocal correlation at the fixed density on the strained cell, or the
+    // dispersion of the strained atoms.
+    const auto nonlocal = nonlocal_correlation(cfg.dispersion());
+    const double e_disp = nonlocal ? nonlocal_vdw_on_grid(grid, rho, *nonlocal, /*potential=*/false).energy
+                                   : geometry_dispersion_energy(atoms, cell, /*periodic=*/true, cfg.dispersion());
 
     // Dudarev DFT+U at fixed spin densities and strained S_k (BZ-averaged
     // Mulliken n({P_k},{S_k})). Serial: all k, no MPI allreduce on occ.
     double e_dftu = 0.0;
-    if (!cfg.plus_u.empty())
+    if (!cfg.plus_u().empty())
     {
         std::vector<int> z_keys;
         std::vector<PlusUHa> slots;
-        z_keys.reserve(cfg.plus_u.size());
-        slots.reserve(cfg.plus_u.size());
-        for (const auto& pu : cfg.plus_u)
+        z_keys.reserve(cfg.plus_u().size());
+        slots.reserve(cfg.plus_u().size());
+        for (const auto& pu : cfg.plus_u())
         {
             if (!(pu.u_minus_j_ev > 0.0) || pu.l < 0)
                 continue;
@@ -462,14 +390,6 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg, const st
 double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg, const RealMatrix& P, const RealMatrix& W,
                       const RealMatrix* P_beta = nullptr, const RealMatrix* W_beta = nullptr)
 {
-    const int n_disp = (cfg.d3 ? 1 : 0) + (cfg.d3bj ? 1 : 0) + (cfg.d4 ? 1 : 0) + (cfg.ts ? 1 : 0) + (cfg.mbd ? 1 : 0) +
-                       (cfg.xdm ? 1 : 0);
-    if (n_disp > 1)
-    {
-        throw std::invalid_argument("gpw_stress analytic: d3, d3bj, d4, ts, xdm, and mbd are mutually "
-                                    "exclusive");
-    }
-
     const bool uks = P_beta != nullptr;
     if (uks && W_beta == nullptr)
         throw std::invalid_argument("gpw_stress analytic: UKS requires W_beta with P_beta");
@@ -487,9 +407,9 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg, const Real
                 static_cast<int>(W_beta->shape(0)) != nb || static_cast<int>(W_beta->shape(1)) != nb))
         throw std::invalid_argument("gpw_stress analytic: P_beta/W_beta shape does not match basis");
 
-    const bool periodic = !cfg.nonperiodic;
-    const double eps = cfg.eps_default;
-    const bool analytic_loc = !cfg.local_pp_on_grid;
+    const bool periodic = !cfg.nonperiodic();
+    const double eps = cfg.eps_default();
+    const bool analytic_loc = !cfg.local_pp_on_grid();
 
     const auto& radii = geometry.ao.radii;
     const auto* mimg = geometry.ao.mimg;
@@ -500,7 +420,7 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg, const Real
     // RKS: Ptot = P (closed-shell total), Wtot = W.
     // UKS: Ptot = Pα+Pβ, Wtot = Wα+Wβ (factor-1 energy-weighted densities).
     // Also assemble S for Dudarev Mulliken occupations when plus_u is on.
-    const bool do_dftu = !cfg.plus_u.empty();
+    const bool do_dftu = !cfg.plus_u().empty();
     RealMatrix Smat = do_dftu ? RealMatrix(xt::zeros<double>({nb, nb})) : RealMatrix();
     double e_kin = 0.0;
     double e_pp = 0.0;
@@ -586,13 +506,13 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg, const Real
     for (std::size_t g = 0; g < rho.size(); ++g)
         n_tot[g] = rho[g] - n_ion[g];
 
-    const PoissonResult es = cfg.nonperiodic ? solve_poisson_mt(grid, n_tot) : solve_poisson(grid, n_tot);
+    const PoissonResult es = cfg.nonperiodic() ? solve_poisson_mt(grid, n_tot) : solve_poisson(grid, n_tot);
 
     // Fixed-P Lagrangian energies do not request V_xc or its divergence FFTs.
-    const double e_xc = cfg.xc == xc::XCType::PADE
+    const double e_xc = cfg.xc() == xc::XCType::PADE
                             ? (uks ? xc_grid_pade_lsd(grid, rho_a, rho_b).e_xc : xc_grid_pade(grid, rho).e_xc)
-                            : (uks ? xc_grid_gga_spin(grid, rho_a, rho_b, cfg.xc, electronic::XcOrder::Energy).e_xc
-                                   : xc_grid_gga(grid, rho, cfg.xc, electronic::XcOrder::Energy).e_xc);
+                            : (uks ? xc_grid_gga_spin(grid, rho_a, rho_b, cfg.xc(), electronic::XcOrder::Energy).e_xc
+                                   : xc_grid_gga(grid, rho, cfg.xc(), electronic::XcOrder::Energy).e_xc);
 
     double e_locgrid = 0.0;
     if (!analytic_loc)
@@ -604,58 +524,11 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg, const Real
 
     const double e_es = es.e_hartree - e_self + core_overlap_energy(atoms, cell.data(), periodic);
 
-    double e_disp = 0.0;
-    if (cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10)
-    {
-        e_disp = nonlocal_vdw_on_grid(grid, rho, cfg.vdw_df, cfg.vdw_df2, cfg.rvv10, /*potential=*/false).energy;
-    }
-    else if (cfg.d3 || cfg.d3bj || cfg.d4 || cfg.ts || cfg.xdm || cfg.mbd)
-    {
-        const int na = static_cast<int>(atoms.size());
-        std::vector<int> Z(static_cast<std::size_t>(na));
-        std::vector<std::array<double, 3>> pos(static_cast<std::size_t>(na));
-        for (int i = 0; i < na; ++i)
-        {
-            Z[static_cast<std::size_t>(i)] = atoms[static_cast<std::size_t>(i)].z;
-            pos[static_cast<std::size_t>(i)] = {atoms[static_cast<std::size_t>(i)].pos[0],
-                                                atoms[static_cast<std::size_t>(i)].pos[1],
-                                                atoms[static_cast<std::size_t>(i)].pos[2]};
-        }
-        if (cfg.mbd)
-        {
-            const bool mbd_per = cfg.mbd_k_mesh[0] > 0 || cfg.mbd_k_mesh[1] > 0 || cfg.mbd_k_mesh[2] > 0;
-            if (mbd_per && cfg.nonperiodic)
-                throw std::runtime_error("gpw_stress MBD: mbd_k_mesh requires a periodic cell");
-            e_disp = mbd_rsscs_energy(Z, pos, cell.data(), mbd_per, 0.83, 6.0, {}, mbd_per ? cfg.mbd_k_mesh : nullptr);
-        }
-        else if (cfg.xdm)
-        {
-            constexpr double kRcutXdm = 50.0 * kDispersionAngstromInBohr;
-            e_disp = xdm_pbe(Z, pos, cell.data(), periodic, kRcutXdm).energy;
-        }
-        else if (cfg.ts)
-        {
-            constexpr double kRcutTs = 50.0 * kDispersionAngstromInBohr;
-            e_disp = ts_pbe(Z, pos, cell.data(), periodic, kRcutTs, 0.94, 20.0).energy;
-        }
-        else if (cfg.d4)
-        {
-            const double s9 = cfg.d4_atm ? 1.0 : 0.0;
-            e_disp = cpu::scf::dftd4_energy(Z, pos, cell.data(), periodic, /*s6=*/1.0,
-                                            /*s8=*/0.95948085,
-                                            /*a1=*/0.38574991, /*a2=*/4.80688534, /*ga=*/3.0, /*gc=*/2.0,
-                                            /*wf=*/6.0, /*charge=*/0.0, /*cn_cut=*/30.0, /*disp2_cut=*/60.0, s9);
-        }
-        else
-        {
-            const D3Result d3 =
-                cfg.d3 ? dftd3_pbe(Z, pos, cell.data(), periodic, dispersion::D3Params{}, cfg.d3_rcut_bohr, cfg.d3_atm)
-                       : dftd3_pbe_bj(Z, pos, cell.data(), periodic, dispersion::D3Params{}, cfg.d3_rcut_bohr, 1.0,
-                                      0.7875, 0.4289, 4.4407,
-                                      /*tanh_cn=*/true, cfg.d3_atm);
-            e_disp = d3.energy;
-        }
-    }
+    // Nonlocal correlation at the fixed density on the strained cell, or the
+    // dispersion of the strained atoms.
+    const auto nonlocal = nonlocal_correlation(cfg.dispersion());
+    const double e_disp = nonlocal ? nonlocal_vdw_on_grid(grid, rho, *nonlocal, /*potential=*/false).energy
+                                   : geometry_dispersion_energy(atoms, cell, periodic, cfg.dispersion());
 
     // Dudarev DFT+U at fixed spin density and strained S (Mulliken n(P,S)).
     double e_dftu = 0.0;
@@ -663,9 +536,9 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg, const Real
     {
         std::vector<int> z_keys;
         std::vector<PlusUHa> slots;
-        z_keys.reserve(cfg.plus_u.size());
-        slots.reserve(cfg.plus_u.size());
-        for (const auto& pu : cfg.plus_u)
+        z_keys.reserve(cfg.plus_u().size());
+        slots.reserve(cfg.plus_u().size());
+        for (const auto& pu : cfg.plus_u())
         {
             if (!(pu.u_minus_j_ev > 0.0) || pu.l < 0)
                 continue;
@@ -720,7 +593,7 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg, const Real
 
 void validate_stress_projector(const GpwDft& method)
 {
-    for (const auto& pu : method.plus_u)
+    for (const auto& pu : method.plus_u())
     {
         if (pu.projector == PlusUProjector::NetMulliken)
             throw std::invalid_argument("Net Mulliken image strain is unsupported");
@@ -731,18 +604,13 @@ void validate_stress_args(const std::vector<GpwAtom>& atoms, double h, const std
 {
     if (atoms.empty())
         throw std::invalid_argument(std::string(tag) + ": empty atom list");
-    validate_stress_probe(h, axes, tag);
-}
-
-} // namespace
-
-void validate_stress_probe(double h, const std::array<bool, 3>& axes, const char* tag)
-{
     if (!(h > 0.0) || !(h < 0.1))
         throw std::invalid_argument(std::string(tag) + ": strain step h out of range");
     if (!axes[0] && !axes[1] && !axes[2])
         throw std::invalid_argument(std::string(tag) + ": all axes masked");
 }
+
+} // namespace
 
 std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, const GpwDft& method, const GpwResult& scf,
                                                const GpwWorkspace& workspace, double h, const std::array<bool, 3>& axes)
@@ -755,11 +623,7 @@ std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, cons
     const double vol = cell[0] * cell[1] * cell[2];
     if (!(vol > 0.0))
         throw std::invalid_argument("gpw_stress: non-positive cell volume");
-    if (method.hirshfeld && (method.ts || method.mbd))
-    {
-        throw std::invalid_argument("GPW: Hirshfeld-scaled TS and MBD give an energy only. Turn "
-                                    "hirshfeld off for the analytic stress");
-    }
+    require_fixed_volumes(method.dispersion());
     if (!scf.converged)
     {
         throw std::invalid_argument("gpw_stress: supplied state is not a stationary payload "
@@ -769,10 +633,10 @@ std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, cons
 
     const bool kpath = !geometry.kpoints.empty();
     const bool uks = method.is_uks();
-    const int n_occ = method.n_occ;
+    const int n_occ = method.n_occ();
     if (!uks && n_occ <= 0)
         throw std::invalid_argument("gpw_stress analytic: n_occ must be positive for RKS");
-    if (uks && method.n_alpha + method.n_beta < 1)
+    if (uks && method.n_alpha() + method.n_beta() < 1)
         throw std::invalid_argument("gpw_stress analytic: UKS requires n_alpha+n_beta >= 1");
 
     const auto& P_gamma = scf.P;
@@ -800,8 +664,8 @@ std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, cons
         if (static_cast<int>(kpts.size()) != static_cast<int>(scf.C_occ_k.size()))
             throw std::runtime_error("gpw_stress analytic k: k-point count mismatch vs C_occ_k");
         const int nk = static_cast<int>(kpts.size());
-        const int n_occ_a = uks ? method.n_alpha : n_occ;
-        const int n_occ_b = uks ? method.n_beta : 0;
+        const int n_occ_a = uks ? method.n_alpha() : n_occ;
+        const int n_occ_b = uks ? method.n_beta() : 0;
         // Metallic free-energy: full C_k + fractional f_k (same as forces).
         const bool frac = !scf.f_k.empty() && static_cast<int>(scf.f_k.size()) == nk;
         if (frac)
@@ -981,18 +845,18 @@ std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, cons
         if (scf.P.size() == 0 || scf.P_beta.size() == 0)
             throw std::runtime_error("gpw_stress analytic UKS: missing P_alpha / P_beta");
         const int nb = static_cast<int>(P_gamma.shape(0));
-        if (static_cast<int>(scf.C.shape(0)) != nb || static_cast<int>(scf.C.shape(1)) < method.n_alpha ||
-            static_cast<int>(scf.eps.size()) < method.n_alpha)
+        if (static_cast<int>(scf.C.shape(0)) != nb || static_cast<int>(scf.C.shape(1)) < method.n_alpha() ||
+            static_cast<int>(scf.eps.size()) < method.n_alpha())
             throw std::runtime_error("gpw_stress analytic UKS: converged C/eps (α) missing for W");
-        if (method.n_beta > 0 &&
-            (static_cast<int>(scf.C_beta.shape(0)) != nb || static_cast<int>(scf.C_beta.shape(1)) < method.n_beta ||
-             static_cast<int>(scf.eps_beta.size()) < method.n_beta))
+        if (method.n_beta() > 0 &&
+            (static_cast<int>(scf.C_beta.shape(0)) != nb || static_cast<int>(scf.C_beta.shape(1)) < method.n_beta() ||
+             static_cast<int>(scf.eps_beta.size()) < method.n_beta()))
             throw std::runtime_error("gpw_stress analytic UKS: converged C/eps (β) missing for W");
         // Factor-1 energy-weighted densities (matches gpw_forces UKS).
-        W_gamma = energy_weighted_gamma(scf.C, scf.eps, method.n_alpha, /*occ=*/1.0);
-        if (method.n_beta > 0)
+        W_gamma = energy_weighted_gamma(scf.C, scf.eps, method.n_alpha(), /*occ=*/1.0);
+        if (method.n_beta() > 0)
         {
-            W_beta = energy_weighted_gamma(scf.C_beta, scf.eps_beta, method.n_beta, /*occ=*/1.0);
+            W_beta = energy_weighted_gamma(scf.C_beta, scf.eps_beta, method.n_beta(), /*occ=*/1.0);
         }
         else
         {
@@ -1031,15 +895,15 @@ std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, cons
         if (kpath)
         {
             const auto& hierarchy = geometry.product_grid.levels;
-            const auto tables = !method.local_pp_on_grid ? GpwGridTables::screened_products
-                                : hierarchy.empty()      ? GpwGridTables::none
-                                                         : GpwGridTables::products;
+            const auto tables = !method.local_pp_on_grid() ? GpwGridTables::screened_products
+                                : hierarchy.empty()        ? GpwGridTables::none
+                                                           : GpwGridTables::products;
             auto sample = [&](std::vector<GpwAtom> atoms_at_strain, const std::array<double, 3>& cell_at_strain) {
-                GpwGeometry strained(std::move(atoms_at_strain), cell_at_strain, method.cutoff_ry, method.eps_default,
-                                     /*periodic=*/true, tables, static_cast<int>(hierarchy.size()),
-                                     geometry.product_rel_cutoff, method.progression_factor, method.subgrid_cutoffs_ry,
-                                     method.commensurate);
-                strained.assemble_bloch_grid(kpts, method.eps_default);
+                GpwGeometry strained(
+                    std::move(atoms_at_strain), cell_at_strain, method.cutoff_ry(), method.eps_default(),
+                    /*periodic=*/true, tables, static_cast<int>(hierarchy.size()), geometry.product_rel_cutoff,
+                    method.progression_factor(), method.subgrid_cutoffs_ry(), method.commensurate());
+                strained.assemble_bloch_grid(kpts, method.eps_default());
                 return energy_fixed_P_k(strained, method, P_k, W_k, Pa_k_ptr, Pb_k_ptr);
             };
             ep = sample(std::move(plus), cell_plus);
@@ -1053,10 +917,10 @@ std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, cons
             const auto tables = geometry.cbg.npts > 0 ? GpwGridTables::compact : GpwGridTables::products;
             const int levels = static_cast<int>(geometry.product_grid.levels.size());
             auto sample = [&](std::vector<GpwAtom> atoms_at_strain, const std::array<double, 3>& cell_at_strain) {
-                const GpwGeometry strained(std::move(atoms_at_strain), cell_at_strain, method.cutoff_ry,
-                                           method.eps_default, !method.nonperiodic, tables, levels,
-                                           geometry.product_rel_cutoff, method.progression_factor,
-                                           method.subgrid_cutoffs_ry, method.commensurate, method.mt_wrap_products);
+                const GpwGeometry strained(
+                    std::move(atoms_at_strain), cell_at_strain, method.cutoff_ry(), method.eps_default(),
+                    !method.nonperiodic(), tables, levels, geometry.product_rel_cutoff, method.progression_factor(),
+                    method.subgrid_cutoffs_ry(), method.commensurate(), method.mt_wrap_products());
                 return energy_fixed_P(strained, method, P_gamma, W_gamma, P_beta_ptr, W_beta_ptr);
             };
             ep = sample(std::move(plus), cell_plus);
@@ -1164,7 +1028,6 @@ std::array<double, 6> GpwDft::calc_stress(Frame& frame)
             v = scale(v);
         return result;
     }
-    internal::validate_stress_probe(stress_strain_h, stress_axes, "GpwDft::calc_stress");
     const GpwResult& scf = calc_energy(std::as_const(frame));
     if (!scf.converged)
     {
@@ -1174,7 +1037,7 @@ std::array<double, 6> GpwDft::calc_stress(Frame& frame)
                                  "anything");
     }
     std::array<double, 6> sigma = internal::gpw_stress_at_state_impl(internal::GpwDftAccess::geometry(*this), *this,
-                                                                     scf, workspace_, stress_strain_h, stress_axes);
+                                                                     scf, workspace_, stress_strain_h(), stress_axes());
     // kStress is the extensive virial W = σΩ [eV] (core/frame_schema.h).
     const double vol = frame.box.volume();
     auto& st = frame.meta.get(kStress);

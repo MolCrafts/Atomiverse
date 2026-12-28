@@ -21,6 +21,7 @@
 #include <array>
 #include <vector>
 
+#include "atomiverse/core/gpw/dispersion.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
 namespace ATV::cpu::gpw
@@ -87,17 +88,14 @@ struct NonlocalVdwOnGrid
 
 /// @brief Evaluate nonlocal vdW (DRSLL / LMKLL / rVV10) energy and optional V_nl.
 ///
-/// Exactly one of `vdw_df`, `vdw_df2`, `rvv10` must be true (caller-validated).
 /// Spectral |\nablaρ|² is computed inside from `rho`.
 ///
 /// @param grid       Uniform grid (Bohr).
 /// @param rho        Total density.
-/// @param vdw_df     DRSLL.
-/// @param vdw_df2    LMKLL.
-/// @param rvv10      rVV10.
+/// @param functional Nonlocal correlation functional.
 /// @param potential  If true, fill `v_r`.
 /// @return Energy [Ha] and optional real-space potential.
-NonlocalVdwOnGrid nonlocal_vdw_on_grid(const UniformGrid& grid, const std::vector<double>& rho, bool vdw_df,
-                                       bool vdw_df2, bool rvv10, bool potential);
+NonlocalVdwOnGrid nonlocal_vdw_on_grid(const UniformGrid& grid, const std::vector<double>& rho,
+                                       ATV::gpw::NonlocalCorrelation functional, bool potential);
 
 } // namespace ATV::cpu::gpw

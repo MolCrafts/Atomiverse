@@ -38,13 +38,13 @@
 #include "atomiverse/cpu/gpw/internal/dft_plus_u.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cpu/gpw/internal/fft_cache.h"
+#include "atomiverse/cpu/gpw/internal/geometry_dispersion.h"
 #include "atomiverse/cpu/gpw/internal/gpw_forces.h"
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 #include "atomiverse/cpu/gpw/internal/gpw_stress.h"
 #include "atomiverse/cpu/gpw/internal/grid_fft.h"
 #include "atomiverse/cpu/gpw/internal/gth_integrals.h"
 #include "atomiverse/cpu/gpw/internal/hartree_grid.h"
-#include "atomiverse/cpu/gpw/internal/hirshfeld_volumes.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/gpw/internal/ks_grid_build.h"
 #include "atomiverse/cpu/gpw/internal/local_pp.h"
@@ -727,7 +727,7 @@ void assemble_gamma(const internal::GpwAoBasis& ao, const std::vector<GpwAtom>& 
                 S(i, j) = overlap(basis[i], basis[j], cell, mimg, reach);
             }
             if (Vpp != nullptr && !grid_loc)
-            {   // analytic local PP only when
+            { // analytic local PP only when
                 // the grid route is disabled
                 (*Vpp)(i, j) = gth_matrix_element(basis[i], basis[j], atoms, acells, rmax_pp, cell, mimg, reach);
             }
@@ -739,15 +739,25 @@ void assemble_gamma(const internal::GpwAoBasis& ao, const std::vector<GpwAtom>& 
         add_nonlocal_kb(*Vpp, basis, atoms, radii, cell, mimg, bcells);
 }
 
-// True when this configuration solves on the k-point path (any non-Γ mesh,
-// explicit k list, or metallic smearing — occupations live on the multi-k
-// path, including effective Γ via k_mesh = {1,1,1}). Shared by
-// `run_gpw_scf_impl` and the standalone overlap entry points, which are the
-// Γ / k halves of the same split.
-bool uses_kpath(const GpwDft& cfg)
+/// Complete a result of the k-point path with the dispersion of its density:
+/// nonlocal correlation, volume-scaled TS or MBD, or the energy
+/// @p e_geometry of the atoms alone.
+/// @param density Evaluates the total density of the result on `grid`.
+template <class Density>
+void fold_dispersion_k(const GpwDft& cfg, const UniformGrid& grid, const std::vector<GpwAtom>& atoms, double e_geometry,
+                       Density density, GpwResult& out)
 {
-    return !cfg.k_points.empty() || cfg.k_mesh[0] != 1 || cfg.k_mesh[1] != 1 || cfg.k_mesh[2] != 1 ||
-           cfg.smearing != ATV::electronic::Smearing::none;
+    out.e_disp = e_geometry;
+    if (const auto nonlocal = internal::nonlocal_correlation(cfg.dispersion()))
+    {
+        out.e_disp = nonlocal_vdw_on_grid(grid, density(), *nonlocal, /*potential=*/false).energy;
+    }
+    else if (internal::needs_volumes(cfg.dispersion()))
+    {
+        out.e_disp = internal::hirshfeld_dispersion_energy(grid, density(), atoms, !cfg.nonperiodic(), cfg.dispersion(),
+                                                           out.volume_ratios);
+    }
+    out.e_total += out.e_disp;
 }
 
 // Analytic Hartree self-energy of one normalized Gaussian core of charge z and
@@ -1118,13 +1128,13 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
     std::vector<CplxMatrix> S_k;
     std::vector<CplxMatrix> T_k;
     internal::build_overlap_kinetic_k(basis, radii, cfg.cell_bohr().data(), mimg, kBuildScreen, kpts, S_k, T_k,
-                                      cfg.local_pp_on_grid ? 0 : cfg.eps_default);
+                                      cfg.local_pp_on_grid() ? 0 : cfg.eps_default());
     k_setup_mark_early("ST_k");
     std::vector<CplxMatrix> Vnl_k(static_cast<std::size_t>(nk), CplxMatrix(xt::zeros<Cplx>({nb, nb})));
     internal::add_nonlocal_kb_k(Vnl_k, basis, atoms, radii, cfg.cell_bohr().data(), mimg, kBuildScreen, kpts,
-                                cfg.local_pp_on_grid ? 0 : cfg.eps_default);
-    if (!cfg.local_pp_on_grid)
-        internal::add_local_k(Vnl_k, basis, atoms, cfg.cell_bohr().data(), kpts, cfg.eps_default);
+                                cfg.local_pp_on_grid() ? 0 : cfg.eps_default());
+    if (!cfg.local_pp_on_grid())
+        internal::add_local_k(Vnl_k, basis, atoms, cfg.cell_bohr().data(), kpts, cfg.eps_default());
     k_setup_mark_early("Vnl_k");
 
     // Canonical orthogonalization per k (drops near-null Bloch directions).
@@ -1133,7 +1143,7 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
     int m_min = 0;
     for (int ik = 0; ik < nk; ++ik)
     {
-        orth.emplace_back(S_k[static_cast<std::size_t>(ik)], cfg.lindep_threshold);
+        orth.emplace_back(S_k[static_cast<std::size_t>(ik)], cfg.lindep_threshold());
         const int m = static_cast<int>(orth.back().X.shape(1));
         if (ik == 0)
         {
@@ -1143,9 +1153,9 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
         {
             m_min = std::min(m_min, m);
         }
-        if (cfg.n_occ > m)
+        if (cfg.n_occ() > m)
         {
-            throw std::runtime_error("GPW kpoints: n_occ=" + std::to_string(cfg.n_occ) + " exceeds the " +
+            throw std::runtime_error("GPW kpoints: n_occ=" + std::to_string(cfg.n_occ()) + " exceeds the " +
                                      std::to_string(m) + " independent basis directions at k #" + std::to_string(ik) +
                                      " (no-fallback rule)");
         }
@@ -1154,20 +1164,20 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
 
     // Metallic smearing (FD / MP) — shared μ over all k, Mermin free energy.
     // Occupation math is `cpu::pw::internal` (unit-tested); units: Ha inside.
-    const bool use_smear = (cfg.smearing != ATV::electronic::Smearing::none);
-    const double n_elec = 2.0 * static_cast<double>(cfg.n_occ);
-    const double degauss_ha = use_smear ? cfg.degauss * 0.5 : 0.0; // Ry → Ha (1 Ry = 0.5 Ha)
+    const bool use_smear = (cfg.smearing() != ATV::electronic::Smearing::none);
+    const double n_elec = 2.0 * static_cast<double>(cfg.n_occ());
+    const double degauss_ha = use_smear ? cfg.degauss() * 0.5 : 0.0; // Ry → Ha (1 Ry = 0.5 Ha)
     ATV::electronic::Smearing smear_kind = ATV::electronic::Smearing::fermi_dirac;
-    if (cfg.smearing == ATV::electronic::Smearing::methfessel_paxton)
+    if (cfg.smearing() == ATV::electronic::Smearing::methfessel_paxton)
         smear_kind = ATV::electronic::Smearing::methfessel_paxton;
-    const int mp_order = cfg.mp_order;
-    if (use_smear && m_min < cfg.n_occ + std::max(cfg.extra_bands, 0) && std::getenv("ATV_GPW_TRACE") &&
+    const int mp_order = cfg.mp_order();
+    if (use_smear && m_min < cfg.n_occ() + std::max(cfg.extra_bands(), 0) && std::getenv("ATV_GPW_TRACE") &&
         layout.rank == 0)
     {
         std::fprintf(stderr,
                      "[gpw k] smear: m_min=%d n_occ=%d extra_bands=%d "
                      "(full AO spectrum used)\n",
-                     m_min, cfg.n_occ, cfg.extra_bands);
+                     m_min, cfg.n_occ(), cfg.extra_bands());
     }
 
     std::vector<double> weights(static_cast<std::size_t>(nk));
@@ -1179,10 +1189,10 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
     const bool use_mg = !mg.levels.empty();
     auto mg_density = [&](const std::vector<CplxMatrix>& Pk) {
         return multigrid_collocate_rho_cells(mg, products, nb, gpw_product_density_stack(geometry, Pk, layout),
-                                             cfg.eps_default);
+                                             cfg.eps_default());
     };
     auto mg_vt_stack = [&](const std::vector<double>& veff) {
-        return multigrid_integrate_veff_cells(mg, products, nb, veff, cfg.eps_default);
+        return multigrid_integrate_veff_cells(mg, products, nb, veff, cfg.eps_default());
     };
 
     // Density from band occupations f_b ∈ [0, 2] (closed-shell band form).
@@ -1270,7 +1280,7 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
         (void)energies;
 #endif
     };
-    const bool thermal_start = use_smear && !cfg.use_ot && (guess_P_k == nullptr);
+    const bool thermal_start = use_smear && !cfg.use_ot() && (guess_P_k == nullptr);
     std::vector<std::vector<double>> initial_energies(thermal_start ? nk : 0);
     // XL / SGCP multi-k warm start: replace P_k with the propagated /
     // predicted density when guess_P_k is provided. OT + guess: purify each
@@ -1289,12 +1299,12 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
             P_k[ik] = std::move(C0k);
             return;
         }
-        if (cfg.use_ot)
+        if (cfg.use_ot())
         {
-            CplxMatrix Cocc = xt::zeros<Cplx>({nb, cfg.n_occ});
+            CplxMatrix Cocc = xt::zeros<Cplx>({nb, cfg.n_occ()});
             for (int mu = 0; mu < nb; ++mu)
             {
-                for (int o = 0; o < cfg.n_occ; ++o)
+                for (int o = 0; o < cfg.n_occ(); ++o)
                     Cocc(mu, o) = C0k(mu, o);
             }
             Cocc = linalg::lowdin_orthonormalize_k(Cocc, S_k[static_cast<std::size_t>(ik)]);
@@ -1303,7 +1313,7 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
         if (guess_P_k != nullptr)
         {
             P_k[static_cast<std::size_t>(ik)] = CplxMatrix((*guess_P_k)[static_cast<std::size_t>(ik)]);
-            if (cfg.use_ot)
+            if (cfg.use_ot())
             {
                 // Natural orbitals of the guess density solve P S c = n c,
                 // i.e. (S P S) c = n S c: eigenvalues of X† (S P S) X
@@ -1314,16 +1324,16 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
                                                  orth[static_cast<std::size_t>(ik)]);
                 (void)n_occ_vals;
                 const int m = static_cast<int>(Cnat.shape(1));
-                if (m < cfg.n_occ)
+                if (m < cfg.n_occ())
                 {
                     throw std::runtime_error("GPW kpoints OT: natural-orbital warm start needs at "
                                              "least n_occ kept orthogonal directions (m=" +
-                                             std::to_string(m) + ", n_occ=" + std::to_string(cfg.n_occ) + ")");
+                                             std::to_string(m) + ", n_occ=" + std::to_string(cfg.n_occ()) + ")");
                 }
-                CplxMatrix Cw = xt::zeros<Cplx>({nb, cfg.n_occ});
-                for (int i = 0; i < cfg.n_occ; ++i)
+                CplxMatrix Cw = xt::zeros<Cplx>({nb, cfg.n_occ()});
+                for (int i = 0; i < cfg.n_occ(); ++i)
                 {
-                    const int src = m - cfg.n_occ + i;
+                    const int src = m - cfg.n_occ() + i;
                     for (int mu = 0; mu < nb; ++mu)
                         Cw(mu, i) = Cnat(mu, src);
                 }
@@ -1333,7 +1343,7 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
         }
         else
         {
-            P_k[static_cast<std::size_t>(ik)] = density_from_fixed(C0k, cfg.n_occ);
+            P_k[static_cast<std::size_t>(ik)] = density_from_fixed(C0k, cfg.n_occ());
         }
     });
 
@@ -1358,11 +1368,11 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
     GpwResult res;
     res.n_kpts = nk;
     res.n_kpts_local = n_kpts_local;
-    const bool use_diis = cfg.diis_depth > 0;
-    internal::KDiis diis(use_diis ? cfg.diis_depth : 1, weights,
+    const bool use_diis = cfg.diis_history() > 0;
+    internal::KDiis diis(use_diis ? cfg.diis_history() : 1, weights,
                          [layout](double* values, int count) { layout.sum_history(values, count); });
     double e_prev = 0.0;
-    const bool periodic_cell = !cfg.nonperiodic;
+    const bool periodic_cell = !cfg.nonperiodic();
 
     // k-summed real density on the fine grid from {P_k}: multigrid products or
     // the pre-summed χ^k path. Every rank returns the GLOBAL (reduced) density.
@@ -1384,63 +1394,10 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
         return rho;
     };
 
-    // Fold nonlocal vdW (DRSLL/LMKLL/rVV10), free-atom e_d3, or
-    // Hirshfeld-scaled TS/MBD from the final k-summed density (post-SCF).
-    // Mirrors Γ `fold_dispersion` (incl. multigrid product density via
-    // `collocate_rho_k`).
-    auto fold_dispersion_k = [&](GpwResult& out, const std::vector<CplxMatrix>& Pk) {
-        // Final nonlocal E_c^nl on the (self-consistent) k-summed total
-        // density. V_nl was already applied every SCF iteration inside
-        // build_k_energy; this mirrors the Γ runner's post-SCF evaluation.
-        if (cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10)
-        {
-            const std::vector<double> rho = collocate_rho_k(Pk);
-            out.e_disp = nonlocal_vdw_on_grid(grid, rho, cfg.vdw_df, cfg.vdw_df2, cfg.rvv10,
-                                              /*potential=*/false)
-                             .energy;
-            out.e_total += out.e_disp;
-            return;
-        }
-        if (cfg.hirshfeld && (cfg.ts || cfg.mbd))
-        {
-            const std::vector<double> rho = collocate_rho_k(Pk);
-            std::vector<int> Z(atoms.size());
-            std::vector<std::array<double, 3>> pos(Z.size());
-            for (std::size_t i = 0; i < Z.size(); ++i)
-            {
-                Z[i] = atoms[i].z;
-                pos[i] = {atoms[i].pos[0], atoms[i].pos[1], atoms[i].pos[2]};
-            }
-            out.volume_ratios = hirshfeld_volume_ratios(grid, rho, Z, pos, periodic_cell);
-            if (cfg.mbd)
-            {
-                const bool mbd_per = cfg.mbd_k_mesh[0] > 0 || cfg.mbd_k_mesh[1] > 0 || cfg.mbd_k_mesh[2] > 0;
-                if (mbd_per && cfg.nonperiodic)
-                {
-                    throw std::runtime_error("GPW MBD: mbd_k_mesh requires a periodic cell "
-                                             "(!nonperiodic)");
-                }
-                out.e_disp = internal::mbd_rsscs_energy(Z, pos, cfg.cell_bohr().data(), mbd_per, 0.83, 6.0,
-                                                        out.volume_ratios, mbd_per ? cfg.mbd_k_mesh : nullptr);
-            }
-            else
-            {
-                constexpr double kRcutBohr = 50.0 * kDispersionAngstromInBohr;
-                out.e_disp =
-                    ts_pbe(Z, pos, cfg.cell_bohr().data(), periodic_cell, kRcutBohr, 0.94, 20.0, out.volume_ratios)
-                        .energy;
-            }
-            out.e_total += out.e_disp;
-            return;
-        }
-        out.e_disp = e_d3;
-        out.e_total += e_d3;
-    };
-
     // Dudarev multi-k setup (empty plus_u → no-op).
     std::vector<int> plus_u_z;
     std::vector<internal::PlusUHa> plus_u_slots;
-    pack_plus_u(cfg.plus_u, plus_u_z, plus_u_slots);
+    pack_plus_u(cfg.plus_u(), plus_u_z, plus_u_slots);
     const bool do_dftu = !plus_u_slots.empty();
     const std::vector<internal::AoShellTag> ao_tags = global_ao_tags(atoms);
     std::vector<int> z_of_atom(atoms.size());
@@ -1529,11 +1486,11 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
             const CplxMatrix& C = C_store[static_cast<std::size_t>(ik)];
             // Integer C_occ_k (n_occ columns) kept for fixed-occ force/stress
             // and OT consumers; free-energy forces use C_k + f_k.
-            std::vector<Cplx> occ(static_cast<std::size_t>(nb) * static_cast<std::size_t>(cfg.n_occ));
+            std::vector<Cplx> occ(static_cast<std::size_t>(nb) * static_cast<std::size_t>(cfg.n_occ()));
             for (int mu = 0; mu < nb; ++mu)
             {
-                for (int o = 0; o < cfg.n_occ; ++o)
-                    occ[static_cast<std::size_t>(mu) * cfg.n_occ + static_cast<std::size_t>(o)] = C(mu, o);
+                for (int o = 0; o < cfg.n_occ(); ++o)
+                    occ[static_cast<std::size_t>(mu) * cfg.n_occ() + static_cast<std::size_t>(o)] = C(mu, o);
             }
             res.C_occ_k[static_cast<std::size_t>(ik)] = std::move(occ);
             if (use_smear)
@@ -1545,7 +1502,7 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
             {
                 // XL-BOMD payload: P_k from final MOs (occ = 2) so the
                 // auxiliary tracks the SCF fixed point, not mixed DIIS dens.
-                res.P_k[static_cast<std::size_t>(ik)] = density_from_fixed(C, cfg.n_occ);
+                res.P_k[static_cast<std::size_t>(ik)] = density_from_fixed(C, cfg.n_occ());
             }
         }
     };
@@ -1568,8 +1525,9 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
         const std::vector<double> rho = collocate_rho_k(Pk);
         auto t1p = KProfClk::now();
         // Shared ρ→Poisson→XC→V_eff (k path is always periodic Poisson).
-        const internal::KsGridRks ks = internal::ks_grid_build_rks(
-            grid, rho, n_ion, v_locsr, cfg.xc, /*nonperiodic=*/false, cfg.vdw_df, cfg.vdw_df2, cfg.rvv10);
+        const internal::KsGridRks ks =
+            internal::ks_grid_build_rks(grid, rho, n_ion, v_locsr, cfg.xc(), /*nonperiodic=*/false,
+                                        internal::nonlocal_correlation(cfg.dispersion()));
         auto t3p = KProfClk::now();
         auto t2p = t1p; // poisson+xc folded into ks_grid_build (prof bucket)
         (void)t2p;
@@ -1639,17 +1597,17 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
     // max_iter == 0: one collocate→Poisson→XC→integrate at the supplied
     // {P_k}; no diagonalization, no mixing, no orbital update. Populates
     // H_ks_k / S_k for the complex electronic EOM (multi-k CPMD).
-    if (cfg.max_iter == 0)
+    if (cfg.max_iter() == 0)
     {
         if (guess_P_k == nullptr)
         {
             throw std::invalid_argument("GpwDft: multi-k max_iter==0 (fixed-density) requires "
                                         "guess_P_k (the Car–Parrinello density per k)");
         }
-        if (cfg.use_ot)
+        if (cfg.use_ot())
         {
             throw std::invalid_argument("GpwDft: multi-k fixed-density eval is incompatible with "
-                                        "use_ot");
+                                        "OT");
         }
         // Ensure every rank holds the full {P_k} (init loop only fills local k).
         for (int ik = 0; ik < nk; ++ik)
@@ -1676,7 +1634,7 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
         }
         res.converged = true;
         res.iters = 0;
-        fold_dispersion_k(res, P_k);
+        fold_dispersion_k(cfg, grid, atoms, e_d3, [&] { return collocate_rho_k(P_k); }, res);
         return res;
     }
 
@@ -1688,9 +1646,9 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
     // (FD/MP), with or without PLUS_U: joint PR+ Armijo on the free energy;
     // build_k_energy already folds V_U / E_U when plus_u is set (product:
     // OT+U+smear ≡ DIIS+U+smear fixed point).
-    if (cfg.use_ot)
+    if (cfg.use_ot())
     {
-        auto dens_from_cocc_int = [&](const CplxMatrix& C) { return density_from_fixed(C, cfg.n_occ); };
+        auto dens_from_cocc_int = [&](const CplxMatrix& C) { return density_from_fixed(C, cfg.n_occ()); };
 
         // ── OUTER_SCF + fixed-H OT for multi-k OT+DFT+U (integer occ) ────
         if (do_dftu && !use_smear)
@@ -1733,10 +1691,10 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
 
                     return false;
                 },
-                cfg.max_iter, res);
+                cfg.max_iter(), res);
             if (!last_veff.empty())
                 store_k_payload(rebuild_all_H(last_veff));
-            fold_dispersion_k(res, P_k);
+            fold_dispersion_k(cfg, grid, atoms, e_d3, [&] { return collocate_rho_k(P_k); }, res);
             res.n_elec_occ = n_elec;
             return res;
         }
@@ -1746,7 +1704,7 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
         // metallic smear uses the full AO spectrum (same as DIIS + smear) so
         // the free-energy fixed point matches; extra_bands remains API parity.
         // PLUS_U + smear rides this path (V_U via build_k_energy).
-        const int n_active = use_smear ? m_min : cfg.n_occ;
+        const int n_active = use_smear ? m_min : cfg.n_occ();
         if (n_active < 1)
             throw std::runtime_error("GPW kpoints OT: n_active < 1 (n_occ / basis)");
         // Expand cold-start Cocc to the active manifold when smearing.
@@ -1767,7 +1725,7 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
                 Cocc = linalg::lowdin_orthonormalize_k(Cocc, S_k[static_cast<std::size_t>(ik)]);
                 Cocc_k[static_cast<std::size_t>(ik)] = Cocc;
                 // Cold density: integer fill of n_occ (smear re-fills after H).
-                P_k[static_cast<std::size_t>(ik)] = density_from_fixed(C0k, cfg.n_occ);
+                P_k[static_cast<std::size_t>(ik)] = density_from_fixed(C0k, cfg.n_occ());
             }
         }
         constexpr double kOtGradTolK = 1e-5;
@@ -1793,7 +1751,7 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
         auto dens_from_cocc = [&](const CplxMatrix& C, int ik) {
             if (use_smear)
                 return internal::occupied_density_k(C, occ_k[static_cast<std::size_t>(ik)]);
-            return density_from_fixed(C, cfg.n_occ);
+            return density_from_fixed(C, cfg.n_occ());
         };
         // Subspace-canonicalize C† H C → (ε, U), C ← C U; fill metallic f.
         auto refresh_occupations = [&] {
@@ -2127,11 +2085,11 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
 
                 return false;
             },
-            cfg.max_iter, res);
+            cfg.max_iter(), res);
         // Budget exhausted: last_veff from final trial (or last outer build).
         if (!last_veff.empty())
             store_k_payload(rebuild_all_H(last_veff));
-        fold_dispersion_k(res, P_k);
+        fold_dispersion_k(cfg, grid, atoms, e_d3, [&] { return collocate_rho_k(P_k); }, res);
         res.e_fermi = use_smear ? last_mu : 0.0;
         res.e_entropy = use_smear ? (-degauss_ha * last_entropy) : 0.0;
         res.n_elec_occ = use_smear ? last_n_elec : n_elec;
@@ -2206,7 +2164,7 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
                     {
                         if (do_dftu)
                         {
-                            const double a = std::min(std::max(cfg.mix, 0.15), 0.6);
+                            const double a = std::min(std::max(cfg.mix_beta(), 0.15), 0.6);
                             P_k[static_cast<std::size_t>(ik)] =
                                 (1.0 - a) * P_k[static_cast<std::size_t>(ik)] + a * P_new;
                         }
@@ -2218,7 +2176,7 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
                     else
                     {
                         P_k[static_cast<std::size_t>(ik)] =
-                            (1.0 - cfg.mix) * P_k[static_cast<std::size_t>(ik)] + cfg.mix * P_new;
+                            (1.0 - cfg.mix_beta()) * P_k[static_cast<std::size_t>(ik)] + cfg.mix_beta() * P_new;
                     }
                 };
                 if (use_smear)
@@ -2232,18 +2190,18 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
                 else
                 {
                     internal::for_each_k(layout.rank, nk, layout.nprocs, [&](int ik) {
-                        mix_density(ik, density_from_fixed((*C_k_local)[static_cast<std::size_t>(ik)], cfg.n_occ));
+                        mix_density(ik, density_from_fixed((*C_k_local)[static_cast<std::size_t>(ik)], cfg.n_occ()));
                     });
                 }
             };
             return std::make_tuple(std::move(ks), std::move(mix_op), std::move(diag_op), std::move(dens_op));
         },
-        cfg.max_iter, res);
+        cfg.max_iter(), res);
 
     if (conv)
     {
         store_k_payload(rebuild_all_H(last_veff));
-        fold_dispersion_k(res, P_k);
+        fold_dispersion_k(cfg, grid, atoms, e_d3, [&] { return collocate_rho_k(P_k); }, res);
         res.e_fermi = use_smear ? last_mu : 0.0;
         res.e_entropy = use_smear ? (-degauss_ha * last_entropy) : 0.0;
         res.n_elec_occ = use_smear ? last_n_elec : n_elec;
@@ -2252,7 +2210,7 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
     // Budget exhausted: report the last state (converged stays false).
     if (!last_veff.empty())
         store_k_payload(rebuild_all_H(last_veff));
-    fold_dispersion_k(res, P_k);
+    fold_dispersion_k(cfg, grid, atoms, e_d3, [&] { return collocate_rho_k(P_k); }, res);
     res.e_fermi = use_smear ? last_mu : 0.0;
     res.e_entropy = use_smear ? (-degauss_ha * last_entropy) : 0.0;
     res.n_elec_occ = use_smear ? last_n_elec : n_elec;
@@ -2282,8 +2240,8 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
     const auto& kbg = geometry.kbg;
     const int nb = geometry.ao.nb();
     const int nk = static_cast<int>(kpts.size());
-    const int n_a = cfg.n_alpha;
-    const int n_b = cfg.n_beta;
+    const int n_a = cfg.n_alpha();
+    const int n_b = cfg.n_beta();
 
     // Dual-spin multi-k density guess (XL-BOMD): both or neither; shapes
     // match AO basis. Partial guesses would cold-start one channel silently.
@@ -2320,12 +2278,12 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
     std::vector<CplxMatrix> S_k;
     std::vector<CplxMatrix> T_k;
     internal::build_overlap_kinetic_k(basis, radii, cfg.cell_bohr().data(), mimg, kBuildScreen, kpts, S_k, T_k,
-                                      cfg.local_pp_on_grid ? 0 : cfg.eps_default);
+                                      cfg.local_pp_on_grid() ? 0 : cfg.eps_default());
     std::vector<CplxMatrix> Vnl_k(static_cast<std::size_t>(nk), CplxMatrix(xt::zeros<Cplx>({nb, nb})));
     internal::add_nonlocal_kb_k(Vnl_k, basis, atoms, radii, cfg.cell_bohr().data(), mimg, kBuildScreen, kpts,
-                                cfg.local_pp_on_grid ? 0 : cfg.eps_default);
-    if (!cfg.local_pp_on_grid)
-        internal::add_local_k(Vnl_k, basis, atoms, cfg.cell_bohr().data(), kpts, cfg.eps_default);
+                                cfg.local_pp_on_grid() ? 0 : cfg.eps_default());
+    if (!cfg.local_pp_on_grid())
+        internal::add_local_k(Vnl_k, basis, atoms, cfg.cell_bohr().data(), kpts, cfg.eps_default());
 
     std::vector<internal::KOrth> orth;
     orth.reserve(static_cast<std::size_t>(nk));
@@ -2333,7 +2291,7 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
     int m_min = nb;
     for (int ik = 0; ik < nk; ++ik)
     {
-        orth.emplace_back(S_k[static_cast<std::size_t>(ik)], cfg.lindep_threshold);
+        orth.emplace_back(S_k[static_cast<std::size_t>(ik)], cfg.lindep_threshold());
         const int m = static_cast<int>(orth.back().X.shape(1));
         m_min = std::min(m_min, m);
         if (n_need > m)
@@ -2346,19 +2304,20 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
 
     // Metallic smearing (FD / MP) — shared μ over α+β spin-orbitals at all k.
     // Occupation math is `cpu::pw::internal` with spin_degen=1; units: Ha.
-    const bool use_smear = (cfg.smearing != ATV::electronic::Smearing::none);
+    const bool use_smear = (cfg.smearing() != ATV::electronic::Smearing::none);
     const double n_elec = static_cast<double>(n_a) + static_cast<double>(n_b);
-    const double degauss_ha = use_smear ? cfg.degauss * 0.5 : 0.0; // Ry → Ha
+    const double degauss_ha = use_smear ? cfg.degauss() * 0.5 : 0.0; // Ry → Ha
     ATV::electronic::Smearing smear_kind = ATV::electronic::Smearing::fermi_dirac;
-    if (cfg.smearing == ATV::electronic::Smearing::methfessel_paxton)
+    if (cfg.smearing() == ATV::electronic::Smearing::methfessel_paxton)
         smear_kind = ATV::electronic::Smearing::methfessel_paxton;
-    const int mp_order = cfg.mp_order;
-    if (use_smear && m_min < n_need + std::max(cfg.extra_bands, 0) && std::getenv("ATV_GPW_TRACE") && layout.rank == 0)
+    const int mp_order = cfg.mp_order();
+    if (use_smear && m_min < n_need + std::max(cfg.extra_bands(), 0) && std::getenv("ATV_GPW_TRACE") &&
+        layout.rank == 0)
     {
         std::fprintf(stderr,
                      "[gpw k-UKS] smear: m_min=%d n_need=%d extra_bands=%d "
                      "(full AO spectrum used)\n",
-                     m_min, n_need, cfg.extra_bands);
+                     m_min, n_need, cfg.extra_bands());
     }
 
     // Spin density from spinor occupations f_b ∈ [0, 1] (factor 1, not 2).
@@ -2376,10 +2335,10 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
     const bool use_mg = !mg.levels.empty();
     auto mg_density = [&](const std::vector<CplxMatrix>& Pk) {
         return multigrid_collocate_rho_cells(mg, products, nb, gpw_product_density_stack(geometry, Pk, layout),
-                                             cfg.eps_default);
+                                             cfg.eps_default());
     };
     auto mg_vt_stack = [&](const std::vector<double>& veff) {
-        return multigrid_integrate_veff_cells(mg, products, nb, veff, cfg.eps_default);
+        return multigrid_integrate_veff_cells(mg, products, nb, veff, cfg.eps_default());
     };
 
     // Dense χ^k path only when multigrid is off — products replace it.
@@ -2493,17 +2452,17 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
     GpwResult res;
     res.n_kpts = nk;
     res.n_kpts_local = n_kpts_local;
-    const bool use_diis = cfg.diis_depth > 0;
-    internal::KDiis diis_a(use_diis ? cfg.diis_depth : 1, weights,
+    const bool use_diis = cfg.diis_history() > 0;
+    internal::KDiis diis_a(use_diis ? cfg.diis_history() : 1, weights,
                            [layout](double* values, int count) { layout.sum_history(values, count); });
-    internal::KDiis diis_b(use_diis ? cfg.diis_depth : 1, weights,
+    internal::KDiis diis_b(use_diis ? cfg.diis_history() : 1, weights,
                            [layout](double* values, int count) { layout.sum_history(values, count); });
     double e_prev = 0.0;
 
     // Dudarev multi-k setup (empty plus_u → no-op).
     std::vector<int> plus_u_z;
     std::vector<internal::PlusUHa> plus_u_slots;
-    pack_plus_u(cfg.plus_u, plus_u_z, plus_u_slots);
+    pack_plus_u(cfg.plus_u(), plus_u_z, plus_u_slots);
     const bool do_dftu = !plus_u_slots.empty();
     const std::vector<internal::AoShellTag> ao_tags = global_ao_tags(atoms);
     std::vector<int> z_of_atom(atoms.size());
@@ -2643,67 +2602,15 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
         }
     };
 
-    // Fold nonlocal vdW (DRSLL/LMKLL/rVV10), free-atom e_d3, or
-    // Hirshfeld-scaled TS/MBD from k-summed total density ρ = ρα + ρβ
-    // (post-SCF). Mirrors RKS `fold_dispersion_k` (multigrid product density
-    // via collocate_rho_spin_k) and Γ UKS `fold_dispersion`.
-    const bool periodic_cell_uks = !cfg.nonperiodic;
     auto fold_dispersion_k_uks = [&](GpwResult& out) {
-        // Final nonlocal E_c^nl on the (self-consistent) k-summed total
-        // density. V_nl was already applied every SCF iteration inside
-        // build_uks_k_energy / the DIIS twin; this mirrors the multi-k RKS
-        // post-SCF evaluation (gpw-vdw-kpoints) and Γ UKS e_disp fold.
-        if (cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10)
-        {
-            const std::vector<double> ra = collocate_rho_spin_k(Pa_k);
-            const std::vector<double> rb = collocate_rho_spin_k(Pb_k);
-            std::vector<double> rho(ra.size());
+        const auto total_density = [&] {
+            std::vector<double> rho = collocate_rho_spin_k(Pa_k);
+            const std::vector<double> beta = collocate_rho_spin_k(Pb_k);
             for (std::size_t g = 0; g < rho.size(); ++g)
-                rho[g] = ra[g] + rb[g];
-            out.e_disp = nonlocal_vdw_on_grid(grid, rho, cfg.vdw_df, cfg.vdw_df2, cfg.rvv10,
-                                              /*potential=*/false)
-                             .energy;
-            out.e_total += out.e_disp;
-            return;
-        }
-        if (cfg.hirshfeld && (cfg.ts || cfg.mbd))
-        {
-            const std::vector<double> ra = collocate_rho_spin_k(Pa_k);
-            const std::vector<double> rb = collocate_rho_spin_k(Pb_k);
-            std::vector<double> rho(ra.size());
-            for (std::size_t g = 0; g < rho.size(); ++g)
-                rho[g] = ra[g] + rb[g];
-            std::vector<int> Z(atoms.size());
-            std::vector<std::array<double, 3>> pos(Z.size());
-            for (std::size_t i = 0; i < Z.size(); ++i)
-            {
-                Z[i] = atoms[i].z;
-                pos[i] = {atoms[i].pos[0], atoms[i].pos[1], atoms[i].pos[2]};
-            }
-            out.volume_ratios = hirshfeld_volume_ratios(grid, rho, Z, pos, periodic_cell_uks);
-            if (cfg.mbd)
-            {
-                const bool mbd_per = cfg.mbd_k_mesh[0] > 0 || cfg.mbd_k_mesh[1] > 0 || cfg.mbd_k_mesh[2] > 0;
-                if (mbd_per && cfg.nonperiodic)
-                {
-                    throw std::runtime_error("GPW MBD: mbd_k_mesh requires a periodic cell "
-                                             "(!nonperiodic)");
-                }
-                out.e_disp = internal::mbd_rsscs_energy(Z, pos, cfg.cell_bohr().data(), mbd_per, 0.83, 6.0,
-                                                        out.volume_ratios, mbd_per ? cfg.mbd_k_mesh : nullptr);
-            }
-            else
-            {
-                constexpr double kRcutBohr = 50.0 * kDispersionAngstromInBohr;
-                out.e_disp =
-                    ts_pbe(Z, pos, cfg.cell_bohr().data(), periodic_cell_uks, kRcutBohr, 0.94, 20.0, out.volume_ratios)
-                        .energy;
-            }
-            out.e_total += out.e_disp;
-            return;
-        }
-        out.e_disp = e_d3;
-        out.e_total += e_d3;
+                rho[g] += beta[g];
+            return rho;
+        };
+        fold_dispersion_k(cfg, grid, atoms, e_d3, total_density, out);
     };
 
     std::vector<CplxMatrix> Ha_k(static_cast<std::size_t>(nk));
@@ -2715,8 +2622,8 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
     auto build_uks_k_energy = [&](const std::vector<CplxMatrix>& Pak, const std::vector<CplxMatrix>& Pbk) -> double {
         const std::vector<double> rho_a = collocate_rho_spin_k(Pak);
         const std::vector<double> rho_b = collocate_rho_spin_k(Pbk);
-        auto ks = internal::ks_grid_build_uks(grid, rho_a, rho_b, n_ion, v_locsr, cfg.xc, /*nonperiodic=*/false,
-                                              cfg.vdw_df, cfg.vdw_df2, cfg.rvv10);
+        auto ks = internal::ks_grid_build_uks(grid, rho_a, rho_b, n_ion, v_locsr, cfg.xc(), /*nonperiodic=*/false,
+                                              internal::nonlocal_correlation(cfg.dispersion()));
         const double e_locgrid = ks.e_locgrid;
         const std::vector<double>& veff_a = ks.veff_a;
         const std::vector<double>& veff_b = ks.veff_b;
@@ -2782,15 +2689,15 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
     // supplied {P_k^α, P_k^β}; no diagonalization, no mixing, no orbital
     // update. Populates H_ks_k (α) / H_ks_k_beta (β) / S_k — the dual-spin
     // sibling of the multi-k RKS branch in run_gpw_scf_kpoints.
-    if (cfg.max_iter == 0)
+    if (cfg.max_iter() == 0)
     {
         if (guess_Pa_k == nullptr || guess_Pb_k == nullptr)
         {
             throw std::invalid_argument("GPW k-UKS: max_iter==0 (fixed-density) requires the dual "
                                         "guess_P_k / guess_P_k_beta densities");
         }
-        if (cfg.use_ot)
-            throw std::invalid_argument("GPW k-UKS: fixed-density eval is incompatible with use_ot");
+        if (cfg.use_ot())
+            throw std::invalid_argument("GPW k-UKS: fixed-density eval is incompatible with OT");
         if (use_smear)
         {
             throw std::invalid_argument("GPW k-UKS: fixed-density eval with metallic smearing is not "
@@ -2845,7 +2752,7 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
     // minimize per (k, σ). Metallic smear with or without PLUS_U: joint
     // free-energy PR+ Armijo (build_uks_k_energy folds V_U / E_U when plus_u is
     // set). Same fixed point as multi-k UKS DIIS (+smear / +U / +U+smear).
-    if (cfg.use_ot)
+    if (cfg.use_ot())
     {
         constexpr double kOtGradTolK = 1e-5;
         // Active manifold: integer keeps n_a / n_b; smear uses full spectrum.
@@ -3124,7 +3031,7 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
 
                     return false;
                 },
-                cfg.max_iter, res);
+                cfg.max_iter(), res);
             if (!ws.veff_a.empty())
             {
                 auto [Ha_full, Hb_full] = rebuild_all_H();
@@ -3524,7 +3431,7 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
 
                 return false;
             },
-            cfg.max_iter, res);
+            cfg.max_iter(), res);
         // Budget exhausted: workspace potentials from final trial.
         if (!ws.veff_a.empty())
         {
@@ -3643,7 +3550,7 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
                     {
                         if (do_dftu)
                         {
-                            const double a = std::min(std::max(cfg.mix, 0.15), 0.6);
+                            const double a = std::min(std::max(cfg.mix_beta(), 0.15), 0.6);
                             Pa_k[static_cast<std::size_t>(ik)] =
                                 (1.0 - a) * Pa_k[static_cast<std::size_t>(ik)] + a * Pa_new;
                             Pb_k[static_cast<std::size_t>(ik)] =
@@ -3658,9 +3565,9 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
                     else
                     {
                         Pa_k[static_cast<std::size_t>(ik)] =
-                            (1.0 - cfg.mix) * Pa_k[static_cast<std::size_t>(ik)] + cfg.mix * Pa_new;
+                            (1.0 - cfg.mix_beta()) * Pa_k[static_cast<std::size_t>(ik)] + cfg.mix_beta() * Pa_new;
                         Pb_k[static_cast<std::size_t>(ik)] =
-                            (1.0 - cfg.mix) * Pb_k[static_cast<std::size_t>(ik)] + cfg.mix * Pb_new;
+                            (1.0 - cfg.mix_beta()) * Pb_k[static_cast<std::size_t>(ik)] + cfg.mix_beta() * Pb_new;
                     }
                 };
                 if (use_smear)
@@ -3686,7 +3593,7 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
             };
             return std::make_tuple(std::move(ks), std::move(mix_op), std::move(diag_op), std::move(dens_op));
         },
-        cfg.max_iter, res);
+        cfg.max_iter(), res);
 
     if (conv)
     {
@@ -3727,8 +3634,8 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
                             const std::vector<linalg::CplxMatrix>* guess_P_k_beta)
 {
     const GpwDft& cfg = *this;
-    const bool periodic = !cfg.nonperiodic;
-    const double eps_default = cfg.eps_default;
+    const bool periodic = !cfg.nonperiodic();
+    const double eps_default = cfg.eps_default();
     const auto& atoms = geometry.atoms;
     const auto& setup = geometry.ao;
     const int nb = setup.nb();
@@ -3740,125 +3647,25 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
         z_of_atom[i] = atoms[i].z;
     std::vector<int> plus_u_z;
     std::vector<internal::PlusUHa> plus_u_slots;
-    pack_plus_u(cfg.plus_u, plus_u_z, plus_u_slots);
+    pack_plus_u(cfg.plus_u(), plus_u_z, plus_u_slots);
     const bool do_dftu = !plus_u_slots.empty();
     const auto& grid = geometry.grid;
     // GGA spectral grad/div goes through howmany=3 plans whose 3×-sized real and
     // complex buffers are allocated lazily on the first many_* call. Warm them
     // during setup so the first KS (esp. OT water with cold multi-out) does not
     // bury that allocation in the SCF wall.
-    if (is_gga(cfg.xc))
+    if (is_gga(cfg.xc()))
         R2cFft::for_shape(grid.n[0], grid.n[1], grid.n[2]).ensure_many_plans();
 
     // k-point RKS branch selector.
     // (Configuration conflicts are rejected fail-fast in GpwDft::build.)
-    const bool use_kpath = uses_kpath(cfg);
+    const bool use_kpath = cfg.uses_kpath();
 
-    // Dispersion — free-atom TS/MBD/XDM/D3/D4 are geometry-only (pre-SCF).
-    // Hirshfeld-scaled TS/MBD and density-dependent vdw_df / vdw_df2 / rvv10
-    // are deferred to post-SCF (`fold_dispersion` / k-path density fold) for
-    // RKS and UKS (total density ρ=ρα+ρβ). `d3`, `d3bj`, `d4`, `ts`, `mbd`,
-    // `xdm`, `vdw_df`, `vdw_df2`, and `rvv10` are pairwise mutually exclusive.
-    double e_d3 = 0.0;
-    if (cfg.hirshfeld)
-    {
-        if (!(cfg.ts || cfg.mbd))
-            throw std::runtime_error("GPW: hirshfeld requires ts or mbd (no standalone Hirshfeld)");
-        if (cfg.d3 || cfg.d3bj || cfg.d4 || cfg.xdm || cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10)
-        {
-            throw std::runtime_error("GPW: hirshfeld applies only to ts/mbd, not "
-                                     "d3/d3bj/d4/xdm/vdw_df/vdw_df2/rvv10");
-        }
-        // RKS and UKS (Γ + multi-k): volumes from total valence density.
-    }
-    if (cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10)
-    {
-        const char* tag = cfg.rvv10 ? "rvv10" : cfg.vdw_df2 ? "vdw_df2" : "vdw_df";
-        if (!periodic)
-            throw std::runtime_error(std::string("GPW ") + tag + ": periodic cell required (RPS nonlocal kernel)");
-        if (cfg.nonperiodic)
-            throw std::runtime_error(std::string("GPW ") + tag + ": incompatible with nonperiodic (MT) Poisson");
-        // Energy is evaluated post-SCF on the final density (below).
-    }
-    else if (cfg.d3 || cfg.d3bj || cfg.d4 || cfg.ts || cfg.xdm || cfg.mbd)
-    {
-        std::vector<int> Z(atoms.size());
-        std::vector<std::array<double, 3>> pos(Z.size());
-        for (std::size_t i = 0; i < Z.size(); ++i)
-        {
-            Z[i] = atoms[i].z;
-            pos[i] = {atoms[i].pos[0], atoms[i].pos[1], atoms[i].pos[2]};
-        }
-        if (cfg.mbd)
-        {
-            // MBD@rsSCS: free-atom isolated when mbd_k_mesh is all-zero;
-            // periodic Ewald + k-mesh when any component is set.
-            // Deferred when hirshfeld=true (post-SCF volume scaling).
-            if (!cfg.hirshfeld)
-            {
-                const bool mbd_per = cfg.mbd_k_mesh[0] > 0 || cfg.mbd_k_mesh[1] > 0 || cfg.mbd_k_mesh[2] > 0;
-                if (mbd_per && cfg.nonperiodic)
-                {
-                    throw std::runtime_error("GPW MBD: mbd_k_mesh requires a periodic cell "
-                                             "(!nonperiodic)");
-                }
-                e_d3 = internal::mbd_rsscs_energy(Z, pos, cfg.cell_bohr().data(), mbd_per, 0.83, 6.0, {},
-                                                  mbd_per ? cfg.mbd_k_mesh : nullptr);
-            }
-        }
-        else if (cfg.xdm)
-        {
-            constexpr double kRcutBohr = 50.0 * kDispersionAngstromInBohr;
-            e_d3 = xdm_pbe(Z, pos, cfg.cell_bohr().data(), periodic, kRcutBohr).energy;
-        }
-        else if (cfg.ts)
-        {
-            // Free-atom TS (volume ratio = 1). Deferred when hirshfeld=true.
-            if (!cfg.hirshfeld)
-            {
-                constexpr double kRcutBohr = 50.0 * kDispersionAngstromInBohr;
-                e_d3 = ts_pbe(Z, pos, cfg.cell_bohr().data(), periodic, kRcutBohr).energy;
-            }
-        }
-        else if (cfg.d4)
-        {
-            const double s9 = cfg.d4_atm ? 1.0 : 0.0;
-            e_d3 = cpu::scf::dftd4_energy(Z, pos, cfg.cell_bohr().data(), periodic,
-                                          /*s6=*/1.0, /*s8=*/0.95948085,
-                                          /*a1=*/0.38574991, /*a2=*/4.80688534,
-                                          /*ga=*/3.0, /*gc=*/2.0, /*wf=*/6.0,
-                                          /*charge=*/0.0, /*cn_cut=*/30.0,
-                                          /*disp2_cut=*/60.0, s9);
-        }
-        else
-        {
-            // In-tree D3 tables only (core/dispersion/dftd3_tables.h).
-            for (int z : Z)
-            {
-                if (!dispersion::D3Params::supports_element(z))
-                {
-                    throw std::runtime_error("GPW D3: element Z=" + std::to_string(z) +
-                                             " is not in the in-tree D3 table (no fallback)");
-                }
-            }
-            // Both damping variants use the one configured 2 × R_CUTOFF pair
-            // cutoff (cfg.d3_rcut_bohr) so energy, force and stress all
-            // differentiate the same functional.
-            if (cfg.d3)
-            {
-                e_d3 = dftd3_pbe(Z, pos, cfg.cell_bohr().data(), periodic, dispersion::D3Params{}, cfg.d3_rcut_bohr,
-                                 cfg.d3_atm)
-                           .energy;
-            }
-            else
-            {
-                e_d3 = dftd3_pbe_bj(Z, pos, cfg.cell_bohr().data(), periodic, dispersion::D3Params{}, cfg.d3_rcut_bohr,
-                                    1.0, 0.7875, 0.4289, 4.4407,
-                                    /*tanh_cn=*/true, cfg.d3_atm)
-                           .energy;
-            }
-        }
-    }
+    // Dispersion of the atoms alone. The terms that follow the density wait
+    // for it: `fold_dispersion` and `fold_dispersion_k`.
+    double e_d3 = internal::needs_volumes(cfg.dispersion())
+                      ? 0.0
+                      : internal::geometry_dispersion_energy(atoms, cfg.cell_bohr(), periodic, cfg.dispersion());
 
     // Geometry-fixed matrices.
     RealMatrix S = xt::zeros<double>({nb, nb});
@@ -3884,7 +3691,7 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
     // gpw_forces_from_scf reads the SAME flag — the gradient must be taken of the
     // functional the SCF actually converged, or the two disagree by the grid
     // discretization error of V_loc^SR (see internal/local_pp.h).
-    const bool grid_loc = cfg.local_pp_on_grid;
+    const bool grid_loc = cfg.local_pp_on_grid();
     // The Γ real S/T/Vpp lattice sums serve the Γ paths only; the k-point
     // branch builds its own phased (complex) matrices per k.
     if (!use_kpath)
@@ -3894,7 +3701,8 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
 
     // Geometry-fixed ionic density and the constant self-energy to remove.
     std::vector<double> v_locsr;
-    const auto n_ion = cpu::gpw::internal::ionic_density(grid, atoms, !cfg.nonperiodic, grid_loc ? &v_locsr : nullptr);
+    const auto n_ion =
+        cpu::gpw::internal::ionic_density(grid, atoms, !cfg.nonperiodic(), grid_loc ? &v_locsr : nullptr);
     double e_self = 0.0;
     for (const auto& a : atoms)
         e_self += core_self_energy(a);
@@ -3914,14 +3722,14 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
                                         "density per k); real guess_P / guess_P_beta are Γ-only");
         }
         auto ot_stage_drive = [this, &cfg](OtMeasure measure, OtUpdate update, int max_iter, GpwResult& r) {
-            return drive_path_ot_(std::move(measure), std::move(update), cfg.tol, max_iter, r);
+            return drive_path_ot_(std::move(measure), std::move(update), cfg.tol(), max_iter, r);
         };
         if (cfg.is_uks())
         {
             // Dual-spin multi-k XL: both channels or neither (partial
             // validated inside run_gpw_scf_kpoints_uks).
             auto stage_drive = [this, &cfg](PathOpFactoryFn factory, int max_iter, GpwResult& r) {
-                return drive_path_diis_(std::move(factory), cfg.tol, cfg.residual_tol, max_iter, r);
+                return drive_path_diis_(std::move(factory), cfg.tol(), cfg.residual_tol(), max_iter, r);
             };
             auto result = run_gpw_scf_kpoints_uks(geometry, cfg, n_ion, v_locsr, e_self, e_core_overlap, e_d3, ws,
                                                   stage_drive, ot_stage_drive, guess_P_k, guess_P_k_beta);
@@ -3940,7 +3748,7 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
                                         "(closed-shell multi-k RKS takes total density on guess_P_k)");
         }
         auto stage_drive = [this, &cfg](PathOpFactoryFn factory, int max_iter, GpwResult& r) {
-            return drive_path_diis_(std::move(factory), cfg.tol, cfg.residual_tol, max_iter, r);
+            return drive_path_diis_(std::move(factory), cfg.tol(), cfg.residual_tol(), max_iter, r);
         };
         return run_gpw_scf_kpoints(geometry, cfg, n_ion, v_locsr, e_self, e_core_overlap, e_d3, ws, stage_drive,
                                    ot_stage_drive, guess_P_k);
@@ -3968,7 +3776,7 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
     auto orth = [&]() -> const linalg::CanonicalOrth& {
         if (!orth_cache)
         {
-            orth_cache.emplace(S, cfg.lindep_threshold);
+            orth_cache.emplace(S, cfg.lindep_threshold());
             const int m = static_cast<int>(orth_cache->X.shape(1));
 
             // An overlap matrix is positive definite BY CONSTRUCTION, so a negative
@@ -4002,9 +3810,9 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
                 spdlog::warn("GPW: basis is near-linearly-dependent — dropped {} of {} "
                              "overlap directions (s_min={:.3e} < "
                              "lindep_threshold={:.1e})",
-                             orth_cache->n_dropped, nb, orth_cache->s_min, cfg.lindep_threshold);
+                             orth_cache->n_dropped, nb, orth_cache->s_min, cfg.lindep_threshold());
             }
-            const int n_need = cfg.is_uks() ? std::max(cfg.n_alpha, cfg.n_beta) : cfg.n_occ;
+            const int n_need = cfg.is_uks() ? std::max(cfg.n_alpha(), cfg.n_beta()) : cfg.n_occ();
             if (n_need > m)
             {
                 throw std::runtime_error("GPW: occupation=" + std::to_string(n_need) + " exceeds the " +
@@ -4033,30 +3841,30 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
     RealMatrix P;
     if (uks)
     {
-        P = linalg::build_density_matrix(C0, cfg.n_alpha, nb, 1.0) +
-            linalg::build_density_matrix(C0, cfg.n_beta, nb, 1.0);
+        P = linalg::build_density_matrix(C0, cfg.n_alpha(), nb, 1.0) +
+            linalg::build_density_matrix(C0, cfg.n_beta(), nb, 1.0);
     }
     else
     {
-        P = linalg::build_density_matrix(C0, cfg.n_occ, nb, 2.0);
+        P = linalg::build_density_matrix(C0, cfg.n_occ(), nb, 2.0);
     }
     RealMatrix C_prev = C0; // level-shift needs the previous occupied space
     RealMatrix Ca_prev = C0;
     RealMatrix Cb_prev = C0;
-    RealMatrix Pa = uks ? linalg::build_density_matrix(C0, cfg.n_alpha, nb, 1.0) : RealMatrix{};
-    RealMatrix Pb = uks ? linalg::build_density_matrix(C0, cfg.n_beta, nb, 1.0) : RealMatrix{};
+    RealMatrix Pa = uks ? linalg::build_density_matrix(C0, cfg.n_alpha(), nb, 1.0) : RealMatrix{};
+    RealMatrix Pb = uks ? linalg::build_density_matrix(C0, cfg.n_beta(), nb, 1.0) : RealMatrix{};
     // AFM/FM cold-start bias: scale per-atom spin density on the diagonal of
     // Pa/Pb using atom_spin_guess (units-free). Does not alter Tr(P) much when
     // guesses cancel; breaks spin symmetry for AFM NiO.
-    if (uks && !cfg.atom_spin_guess.empty())
+    if (uks && !cfg.atom_spin_guess().empty())
     {
-        if (static_cast<int>(cfg.atom_spin_guess.size()) != static_cast<int>(atoms.size()))
+        if (static_cast<int>(cfg.atom_spin_guess().size()) != static_cast<int>(atoms.size()))
             throw std::invalid_argument("GpwDft: atom_spin_guess size must be 0 or n_atoms");
         constexpr double kBias = 0.15; // fraction of local diagonal shift
         for (int i = 0; i < nb; ++i)
         {
             const int ia = ao_tags[static_cast<std::size_t>(i)].atom;
-            const double g = cfg.atom_spin_guess[static_cast<std::size_t>(ia)];
+            const double g = cfg.atom_spin_guess()[static_cast<std::size_t>(ia)];
             if (g == 0.0)
                 continue;
             const double d = kBias * g * 0.5 * (Pa(i, i) + Pb(i, i));
@@ -4111,9 +3919,9 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
         // largest occupations occupy the last of the m kept columns.
         // RKS: total P → C0. UKS: dual Pα/Pβ → Ca_prev / Cb_prev (UKS OT
         // seeds from those; second-gen-cpmd-uks-ot).
-        if (cfg.use_ot && !uks)
+        if (cfg.use_ot() && !uks)
         {
-            if (cfg.n_occ < 1)
+            if (cfg.n_occ() < 1)
             {
                 throw std::invalid_argument("GpwDft::calc_energy: RKS OT density "
                                             "warm-start requires n_occ >= 1");
@@ -4122,17 +3930,17 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
             (void)n_occ_vals;
             const int m = static_cast<int>(Cnat.shape(1));
             C0 = xt::zeros<double>({static_cast<std::size_t>(nb), static_cast<std::size_t>(nb)});
-            for (int i = 0; i < cfg.n_occ; ++i)
+            for (int i = 0; i < cfg.n_occ(); ++i)
             {
-                const int src = m - cfg.n_occ + i;
+                const int src = m - cfg.n_occ() + i;
                 for (int u = 0; u < nb; ++u)
                     C0(u, i) = Cnat(u, src);
             }
             C_prev = C0;
         }
-        else if (cfg.use_ot && uks)
+        else if (cfg.use_ot() && uks)
         {
-            if (cfg.n_alpha < 1 && cfg.n_beta < 1)
+            if (cfg.n_alpha() < 1 && cfg.n_beta() < 1)
             {
                 throw std::invalid_argument("GpwDft::calc_energy: UKS OT density warm-start requires "
                                             "n_alpha+n_beta >= 1");
@@ -4144,15 +3952,15 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
             const int m = static_cast<int>(Cnat_a.shape(1));
             Ca_prev = xt::zeros<double>({static_cast<std::size_t>(nb), static_cast<std::size_t>(nb)});
             Cb_prev = xt::zeros<double>({static_cast<std::size_t>(nb), static_cast<std::size_t>(nb)});
-            for (int i = 0; i < cfg.n_alpha; ++i)
+            for (int i = 0; i < cfg.n_alpha(); ++i)
             {
-                const int src = m - cfg.n_alpha + i;
+                const int src = m - cfg.n_alpha() + i;
                 for (int u = 0; u < nb; ++u)
                     Ca_prev(u, i) = Cnat_a(u, src);
             }
-            for (int i = 0; i < cfg.n_beta; ++i)
+            for (int i = 0; i < cfg.n_beta(); ++i)
             {
-                const int src = m - cfg.n_beta + i;
+                const int src = m - cfg.n_beta() + i;
                 for (int u = 0; u < nb; ++u)
                     Cb_prev(u, i) = Cnat_b(u, src);
             }
@@ -4184,35 +3992,10 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
 
     // Fold free-atom e_d3, or Hirshfeld-scaled TS/MBD from the final density.
     auto fold_dispersion = [&](GpwResult& out, const RealMatrix& Pmat) {
-        if (cfg.hirshfeld && (cfg.ts || cfg.mbd))
+        if (internal::needs_volumes(cfg.dispersion()))
         {
-            const std::vector<double> Pvec = mat_to_vec(Pmat, nb);
-            std::vector<double> rho = collocate_rho_fine(Pvec);
-            std::vector<int> Z(atoms.size());
-            std::vector<std::array<double, 3>> pos(Z.size());
-            for (std::size_t i = 0; i < Z.size(); ++i)
-            {
-                Z[i] = atoms[i].z;
-                pos[i] = {atoms[i].pos[0], atoms[i].pos[1], atoms[i].pos[2]};
-            }
-            out.volume_ratios = hirshfeld_volume_ratios(grid, rho, Z, pos, periodic);
-            if (cfg.mbd)
-            {
-                const bool mbd_per = cfg.mbd_k_mesh[0] > 0 || cfg.mbd_k_mesh[1] > 0 || cfg.mbd_k_mesh[2] > 0;
-                if (mbd_per && cfg.nonperiodic)
-                {
-                    throw std::runtime_error("GPW MBD: mbd_k_mesh requires a periodic cell "
-                                             "(!nonperiodic)");
-                }
-                out.e_disp = internal::mbd_rsscs_energy(Z, pos, cfg.cell_bohr().data(), mbd_per, 0.83, 6.0,
-                                                        out.volume_ratios, mbd_per ? cfg.mbd_k_mesh : nullptr);
-            }
-            else
-            {
-                constexpr double kRcutBohr = 50.0 * kDispersionAngstromInBohr;
-                out.e_disp =
-                    ts_pbe(Z, pos, cfg.cell_bohr().data(), periodic, kRcutBohr, 0.94, 20.0, out.volume_ratios).energy;
-            }
+            out.e_disp = internal::hirshfeld_dispersion_energy(grid, collocate_rho_fine(mat_to_vec(Pmat, nb)), atoms,
+                                                               periodic, cfg.dispersion(), out.volume_ratios);
             out.e_total += out.e_disp;
             return;
         }
@@ -4227,13 +4010,13 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
     // we fall back to the legacy linear density mixing. DIIS converges
     // transition-metal / semicore systems (Zn-q12, Na-q9) that linear mixing
     // stalls on, and is the prerequisite for scaling to large cells.
-    const bool use_diis = cfg.diis_depth > 0;
+    const bool use_diis = cfg.diis_history() > 0;
 
-    linalg::internal::DIISMixer diis(use_diis ? cfg.diis_depth : 1);
+    linalg::internal::DIISMixer diis(use_diis ? cfg.diis_history() : 1);
     // DIIS commutator-residual threshold: a converged step must have both a
     // stable energy and a near-zero [H,P]_S residual (guards against declaring
     // convergence on an energy plateau before self-consistency).
-    const double kDiisErrTol = cfg.residual_tol;
+    const double kDiisErrTol = cfg.residual_tol();
     // OT convergence: max element of the projected gradient (the SCF error
     // vector). Paired with the energy-stability test for a tight fixed point.
     // Matched to multi-k kOtGradTolK (1e-5): Γ OT often plateaus ~2.7e-6, so
@@ -4267,12 +4050,12 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
             qe *= grid.weight();
             std::fprintf(stderr, "[gpw mg] int rho_fine = %.10f (Tr(P S) check)\n", qe);
         }
-        const internal::KsGridRks ks = internal::ks_grid_build_rks(grid, rho, n_ion, v_locsr, cfg.xc, cfg.nonperiodic,
-                                                                   cfg.vdw_df, cfg.vdw_df2, cfg.rvv10);
+        const internal::KsGridRks ks = internal::ks_grid_build_rks(
+            grid, rho, n_ion, v_locsr, cfg.xc(), cfg.nonperiodic(), internal::nonlocal_correlation(cfg.dispersion()));
         auto t3p = ProfClk::now();
         auto t2p = t1p;
         (void)t2p;
-        if (cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10)
+        if (internal::nonlocal_correlation(cfg.dispersion()))
             e_d3 = ks.e_nl_vdw; // fold_dispersion reports SC E_c^nl
         // Force path reuses this V_eff / V_es (same functional as the SCF).
         ws.veff = ks.veff;
@@ -4318,7 +4101,7 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
     // H_ks (+ H_ks_beta for UKS) and S for the electronic EOM. Γ RKS only
     // here — multi-k fixed-density lives in run_gpw_scf_kpoints; UKS
     // fixed-density is inside the UKS block below (reuses build_uks_H).
-    if (cfg.max_iter == 0 && !uks)
+    if (cfg.max_iter() == 0 && !uks)
     {
         if (use_kpath)
         {
@@ -4330,8 +4113,8 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
             throw std::invalid_argument("GpwDft: max_iter==0 (fixed-density eval) requires guess_P "
                                         "(the Car–Parrinello density)");
         }
-        if (cfg.use_ot)
-            throw std::invalid_argument("GpwDft: fixed-density eval is incompatible with use_ot");
+        if (cfg.use_ot())
+            throw std::invalid_argument("GpwDft: fixed-density eval is incompatible with OT");
         // P was already replaced by guess_P above when non-null.
         auto [H, e_total] = build_H_and_energy(P);
         res.e_total = e_total;
@@ -4372,7 +4155,7 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
             return std::chrono::duration<double, std::milli>(b - a).count();
         };
         std::vector<internal::NetMullikenBlock> net;
-        if (do_dftu && cfg.plus_u.front().projector == PlusUProjector::NetMulliken)
+        if (do_dftu && cfg.plus_u().front().projector == PlusUProjector::NetMulliken)
         {
             for (int atom = 0; atom < static_cast<int>(atoms.size()); ++atom)
             {
@@ -4418,14 +4201,15 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
                 std::fprintf(stderr,
                              "[gpw uks mg] int rho_fine = %.10f "
                              "(expect ~%d valence e)\n",
-                             qe, cfg.n_alpha + cfg.n_beta);
+                             qe, cfg.n_alpha() + cfg.n_beta());
             }
-            const internal::KsGridUks ks = internal::ks_grid_build_uks(
-                grid, rho_a, rho_b, n_ion, v_locsr, cfg.xc, cfg.nonperiodic, cfg.vdw_df, cfg.vdw_df2, cfg.rvv10);
+            const internal::KsGridUks ks =
+                internal::ks_grid_build_uks(grid, rho_a, rho_b, n_ion, v_locsr, cfg.xc(), cfg.nonperiodic(),
+                                            internal::nonlocal_correlation(cfg.dispersion()));
             auto t3p = UksProfClk::now();
             auto t2p = t1p;
             (void)t2p;
-            if (cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10)
+            if (internal::nonlocal_correlation(cfg.dispersion()))
                 e_d3 = ks.e_nl_vdw;
             // Force path reuses dual V_eff + V_es.
             ws.veff_a = ks.veff_a;
@@ -4490,15 +4274,15 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
         // max_iter == 0: one dual-KS build at the supplied (Pa, Pb); no
         // diagonalization / mixing / orbital update. Populates H_ks (α),
         // H_ks_beta (β), and S for the dual electronic EOMs.
-        if (cfg.max_iter == 0)
+        if (cfg.max_iter() == 0)
         {
             if (guess_P == nullptr || guess_P_beta == nullptr)
             {
                 throw std::invalid_argument("GpwDft: max_iter==0 UKS fixed-density eval requires "
                                             "guess_P (alpha) and guess_P_beta");
             }
-            if (cfg.use_ot)
-                throw std::invalid_argument("GpwDft: fixed-density eval is incompatible with use_ot");
+            if (cfg.use_ot())
+                throw std::invalid_argument("GpwDft: fixed-density eval is incompatible with OT");
             // Pa/Pb already loaded from guesses above.
             auto [Ha, Hb, e_total] = build_uks_H(Pa, Pb);
             res.e_total = e_total;
@@ -4519,10 +4303,10 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
         // plateau (dual-spin DIIS alone plateaus ~1e-4 on O₂). Precond rebuilds
         // every OUTER without wiping DIIS history; DIIS reset only on CG switch
         // / periodic re-seed.
-        if (cfg.use_ot)
+        if (cfg.use_ot())
         {
-            const int na = cfg.n_alpha;
-            const int nb_spin = cfg.n_beta;
+            const int na = cfg.n_alpha();
+            const int nb_spin = cfg.n_beta();
             RealMatrix Cocc_a =
                 na > 0 ? linalg::lowdin_orthonormalize(RealMatrix(xt::view(Ca_prev, xt::all(), xt::range(0, na))), S)
                        : RealMatrix(xt::zeros<double>({nb, 0}));
@@ -4839,7 +4623,7 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
 
                     return false;
                 },
-                cfg.tol, cfg.max_iter, res);
+                cfg.tol(), cfg.max_iter(), res);
             {
                 Pa = na > 0 ? linalg::build_density_matrix(Cocc_a, na, nb, 1.0)
                             : RealMatrix(xt::zeros<double>({nb, nb}));
@@ -4856,13 +4640,14 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
 
         // Γ UKS DIIS / linear-mix — Driver stages (gpw::Phase).
         {
-            const bool conv = drive_gamma_uks_diis_(Pa, Pb, Ca_prev, Cb_prev, S, orth().X, cfg.n_alpha, cfg.n_beta, nb,
-                                                    use_diis, cfg.mix, cfg.level_shift, cfg.max_iter, cfg.tol,
-                                                    kDiisErrTol, cfg.diis_depth, do_dftu, build_uks_H, res);
+            const bool conv =
+                drive_gamma_uks_diis_(Pa, Pb, Ca_prev, Cb_prev, S, orth().X, cfg.n_alpha(), cfg.n_beta(), nb, use_diis,
+                                      cfg.mix_beta(), cfg.level_shift(), cfg.max_iter(), cfg.tol(), kDiisErrTol,
+                                      cfg.diis_history(), do_dftu, build_uks_H, res);
             // On exhaustion the last mix has no corresponding raw Hamiltonian.
             if (!conv)
                 std::tie(loop_H_, loop_H_ext_, res.e_total) = build_uks_H(Pa, Pb);
-            store_converged_state_uks(res, loop_H_, loop_H_ext_, orth().X, S, cfg.n_alpha, cfg.n_beta, nb);
+            store_converged_state_uks(res, loop_H_, loop_H_ext_, orth().X, S, cfg.n_alpha(), cfg.n_beta(), nb);
             // Publish net occupations and all energy channels at the returned
             // density, even for partial SCF. Preserve the driver's verdict.
             if (!net.empty())
@@ -4882,10 +4667,10 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
     // fixed-step geodesic (1 KS/outer), DIIS descent check, PR+ CG fallback on
     // energy-ascent streak. The outer loop hands residual SCF to Pulay DIIS on
     // H (closes energy+err without Roothaan thrash).
-    if (cfg.use_ot)
+    if (cfg.use_ot())
     {
         RealMatrix Cocc =
-            linalg::lowdin_orthonormalize(RealMatrix(xt::view(C0, xt::all(), xt::range(0, cfg.n_occ))), S);
+            linalg::lowdin_orthonormalize(RealMatrix(xt::view(C0, xt::all(), xt::range(0, cfg.n_occ()))), S);
         auto frob = [](const RealMatrix& a, const RealMatrix& b) { return xt::sum(a * b)(); };
         constexpr double kEnergyGap = 0.08;
         constexpr int kDiisM = 7;
@@ -4951,7 +4736,7 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
                 tA = Clk::now();
                 if (iter == 0)
                 {
-                    P = linalg::build_density_matrix(Cocc, cfg.n_occ, nb, 2.0);
+                    P = linalg::build_density_matrix(Cocc, cfg.n_occ(), nb, 2.0);
                     auto he0 = build_H_and_energy(P);
                     H = std::move(he0.first);
                     e_total = he0.second;
@@ -4977,13 +4762,13 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
                 {
                     polishing = true;
                     polish_start = iter;
-                    const int cap = nested_budget_ < 0 ? cfg.max_iter : std::min(cfg.max_iter, nested_budget_);
+                    const int cap = nested_budget_ < 0 ? cfg.max_iter() : std::min(cfg.max_iter(), nested_budget_);
                     polish_budget = std::min(30, cap - iter);
-                    P = linalg::build_density_matrix(Cocc, cfg.n_occ, nb, 2.0);
+                    P = linalg::build_density_matrix(Cocc, cfg.n_occ(), nb, 2.0);
                     C_prev_pol = xt::zeros<double>({nb, nb});
                     for (int u = 0; u < nb; ++u)
                     {
-                        for (int i = 0; i < cfg.n_occ; ++i)
+                        for (int i = 0; i < cfg.n_occ(); ++i)
                             C_prev_pol(u, i) = Cocc(u, i);
                     }
                     polish_err = linalg::diis_error(H, P, S, orth().X);
@@ -4995,23 +4780,23 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
                     {
                         const RealMatrix H_ext = diis.step(H, polish_err);
                         auto [eig, C] =
-                            diagonalize_fock_shifted(H_ext, orth().X, S, C_prev_pol, cfg.n_occ, cfg.level_shift);
+                            diagonalize_fock_shifted(H_ext, orth().X, S, C_prev_pol, cfg.n_occ(), cfg.level_shift());
                         (void)eig;
                         C_prev_pol = C;
                         Cocc = linalg::lowdin_orthonormalize(
-                            RealMatrix(xt::view(C, xt::all(), xt::range(0, cfg.n_occ))), S);
-                        P = linalg::build_density_matrix(Cocc, cfg.n_occ, nb, 2.0);
+                            RealMatrix(xt::view(C, xt::all(), xt::range(0, cfg.n_occ()))), S);
+                        P = linalg::build_density_matrix(Cocc, cfg.n_occ(), nb, 2.0);
                     }
                     else
                     {
-                        Cocc = internal::occupied_eigenvectors(H, S, cfg.n_occ);
-                        const RealMatrix P_new = linalg::build_density_matrix(Cocc, cfg.n_occ, nb, 2.0);
+                        Cocc = internal::occupied_eigenvectors(H, S, cfg.n_occ());
+                        const RealMatrix P_new = linalg::build_density_matrix(Cocc, cfg.n_occ(), nb, 2.0);
                         P = (1.0 - kPolishMix) * P + kPolishMix * P_new;
                     }
 
                     if (iter - polish_start + 1 >= polish_budget)
                     {
-                        store_converged_state(res, H, orth().X, cfg.n_occ, nb);
+                        store_converged_state(res, H, orth().X, cfg.n_occ(), nb);
                         res.H_ks = H;
                         res.S = S;
                         res.e_total = e_total;
@@ -5100,7 +4885,7 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
                     alpha = std::min(alpha, amax);
                 }
                 RealMatrix Cnew = linalg::lowdin_orthonormalize(internal::ot_parameterize(Cocc, alpha * d, S), S);
-                auto trial = build_H_and_energy(linalg::build_density_matrix(Cnew, cfg.n_occ, nb, 2.0));
+                auto trial = build_H_and_energy(linalg::build_density_matrix(Cnew, cfg.n_occ(), nb, 2.0));
                 const int ls_rebuilds = 1;
                 if (trial.second <= e_total + 1e-8)
                 {
@@ -5153,10 +4938,10 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
 
                 return false;
             },
-            cfg.tol, cfg.max_iter, res);
+            cfg.tol(), cfg.max_iter(), res);
         if (converged)
         {
-            store_converged_state(res, H, orth().X, cfg.n_occ, nb);
+            store_converged_state(res, H, orth().X, cfg.n_occ(), nb);
             res.H_ks = H;
         }
         if (static_cast<int>(res.C.shape(0)) != nb)
@@ -5164,19 +4949,19 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
             res.C = xt::zeros<double>({nb, nb});
             for (int u = 0; u < nb; ++u)
             {
-                for (int i = 0; i < cfg.n_occ; ++i)
+                for (int i = 0; i < cfg.n_occ(); ++i)
                     res.C(u, i) = Cocc(u, i);
             }
         }
         {
-            const RealMatrix P_final = linalg::build_density_matrix(Cocc, cfg.n_occ, nb, 2.0);
+            const RealMatrix P_final = linalg::build_density_matrix(Cocc, cfg.n_occ(), nb, 2.0);
             res.P = P_final;
             if (res.H_ks.size() == 0)
             {
                 res.H_ks = std::move(H);
                 res.e_total = e_total;
                 if (res.eps.empty())
-                    store_converged_state(res, res.H_ks, orth().X, cfg.n_occ, nb);
+                    store_converged_state(res, res.H_ks, orth().X, cfg.n_occ(), nb);
             }
             res.S = S;
             fold_dispersion(res, P_final);
@@ -5194,14 +4979,14 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
             // build_H_and_energy writes them via the shared lambdas.
             res.e_total = eout;
         };
-        const bool conv =
-            drive_gamma_rks_diis_(std::move(P), S, orth().X, std::move(C_prev), cfg.n_occ, nb, use_diis, cfg.mix,
-                                  cfg.level_shift, cfg.max_iter, cfg.tol, kDiisErrTol, cfg.diis_depth, build_H, res);
+        const bool conv = drive_gamma_rks_diis_(std::move(P), S, orth().X, std::move(C_prev), cfg.n_occ(), nb, use_diis,
+                                                cfg.mix_beta(), cfg.level_shift(), cfg.max_iter(), cfg.tol(),
+                                                kDiisErrTol, cfg.diis_history(), build_H, res);
         P = loop_P_;
         C_prev = loop_C_;
         if (conv)
         {
-            store_converged_state(res, loop_H_, orth().X, cfg.n_occ, nb);
+            store_converged_state(res, loop_H_, orth().X, cfg.n_occ(), nb);
             res.H_ks = loop_H_;
             res.S = S;
             res.e_total = loop_e_total_;
@@ -5215,19 +5000,19 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
     {
         const auto [H_final, e_final] = build_H_and_energy(P);
         res.e_total = e_final;
-        store_converged_state(res, H_final, orth().X, cfg.n_occ, nb);
+        store_converged_state(res, H_final, orth().X, cfg.n_occ(), nb);
         res.H_ks = H_final;
         res.S = S;
         // res.converged remains false — honest partial SCF.
     }
     // Final nonlocal E_c^{nl} on the (self-consistent) total density. V_nl was
     // already applied every SCF iteration; this sets e_disp for fold_dispersion.
-    if (cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10)
+    if (const auto nonlocal = internal::nonlocal_correlation(cfg.dispersion()))
     {
         const RealMatrix& Pfinal = (res.P.size() > 0) ? res.P : P;
         const std::vector<double> Pvec = mat_to_vec(Pfinal, nb);
         const std::vector<double> rho = collocate_rho_fine(Pvec);
-        e_d3 = nonlocal_vdw_on_grid(grid, rho, cfg.vdw_df, cfg.vdw_df2, cfg.rvv10, /*potential=*/false).energy;
+        e_d3 = nonlocal_vdw_on_grid(grid, rho, *nonlocal, /*potential=*/false).energy;
     }
     fold_dispersion(res, (res.P.size() > 0) ? res.P : P);
     return res;
@@ -5243,207 +5028,48 @@ void internal::GpwWorkspace::apply_d2(pw::internal::DispersionTerm term, GpwResu
     d2_virial = term.virial_ha;
 }
 
-static void validate_gpw_dispersion(const GpwDft& cfg)
-{
-    if (cfg.d2)
-    {
-        pw::internal::validate_dispersion(*cfg.d2, cfg.xc);
-        if (cfg.nonperiodic)
-            throw std::invalid_argument("GPW D2 requires periodic boundaries");
-    }
-    const int n_disp_flags = static_cast<int>(cfg.d2.has_value()) + (cfg.d3 ? 1 : 0) + (cfg.d3bj ? 1 : 0) +
-                             (cfg.d4 ? 1 : 0) + (cfg.ts ? 1 : 0) + (cfg.xdm ? 1 : 0) + (cfg.mbd ? 1 : 0) +
-                             (cfg.vdw_df ? 1 : 0) + (cfg.vdw_df2 ? 1 : 0) + (cfg.rvv10 ? 1 : 0);
-    if (n_disp_flags > 1)
-    {
-        throw std::runtime_error("GPW: d2, d3, d3bj, d4, ts, xdm, mbd, vdw_df, "
-                                 "vdw_df2, and rvv10 are "
-                                 "mutually exclusive — set only one");
-    }
-}
-
 void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference)
 {
-    require_gpw_xc(xc);
-    if (mt_wrap_products && !nonperiodic)
-        throw std::invalid_argument("GpwDft::build: mt_wrap_products requires nonperiodic=true");
-    if (d2)
-        validate_gpw_dispersion(*this);
-    if (ngrids < 1)
-        throw std::invalid_argument("GpwDft::build: ngrids must be >= 1");
-    if (ngrids > 1 && !std::isfinite(rel_cutoff))
-    {
-        throw std::invalid_argument("GpwDft::build: multigrid requires finite "
-                                    "rel_cutoff [Ry]");
-    }
-    if (smearing == electronic::Smearing::gaussian)
-        throw std::invalid_argument("GpwDft: gaussian smearing is not implemented");
     if (reference.empty())
         throw std::invalid_argument("GpwDft::build: empty atom set (nothing to solve)");
-    if (is_uks())
+    validate_combination();
+    require_plus_u_shells(reference);
+    derive_occupation(reference);
+    for (std::size_t d = 0; d < 3; ++d)
     {
-        if (n_alpha < 0 || n_beta < 0 || n_alpha + n_beta < 1)
+        if (!(cell_[d] > 0.0))
         {
-            throw std::invalid_argument("GpwDft::build: UKS needs n_alpha,n_beta >= 0 with "
-                                        "n_alpha+n_beta >= 1 (got n_alpha=" +
-                                        std::to_string(n_alpha) + " n_beta=" + std::to_string(n_beta) + ")");
-        }
-        // Nonlocal vdW (vdw_df / vdw_df2 / rvv10) is wired for Γ UKS and
-        // multi-k UKS: V_nl on the total density lands in both spin
-        // potentials each SCF iteration (build_uks_H / build_uks_k_energy)
-        // and E_c^nl is folded onto e_disp at every UKS exit
-        // (fold_dispersion / fold_dispersion_k_uks). Closed-shell multi-k
-        // RKS nonlocal is product via gpw-vdw-kpoints.
-    }
-    else if (n_occ < 1)
-    {
-        throw std::invalid_argument("GpwDft::build: n_occ must be >= 1 for closed-shell RKS (got " +
-                                    std::to_string(n_occ) + "); or set n_alpha/n_beta for UKS");
-    }
-    if (smearing != ATV::electronic::Smearing::none)
-    {
-        // Multi-k RKS (DIIS and OT, with or without PLUS_U) + multi-k
-        // collinear UKS (DIIS and OT, with or without PLUS_U) productized.
-        if (!(degauss > 0.0) || !std::isfinite(degauss))
-        {
-            throw std::invalid_argument("GpwDft::build: degauss must be finite and > 0 [Ry] when "
-                                        "smearing is enabled (got " +
-                                        std::to_string(degauss) + ")");
-        }
-        if (smearing == ATV::electronic::Smearing::methfessel_paxton && mp_order < 1)
-            throw std::invalid_argument("GpwDft::build: mp_order must be >= 1 for Methfessel-Paxton");
-        if (extra_bands < 0)
-            throw std::invalid_argument("GpwDft::build: extra_bands must be >= 0");
-    }
-    if (!nonperiodic)
-    {
-        for (int d = 0; d < 3; ++d)
-        {
-            if (!(cell_[d] > 0.0))
-            {
-                throw std::invalid_argument("GpwDft::build: periodic cell edge " + std::to_string(d) +
-                                            " must be > 0 Bohr (got " + std::to_string(cell_[d]) + ")");
-            }
+            throw std::invalid_argument("GpwDft::build: cell edge " + std::to_string(d) + " must be > 0 Bohr (got " +
+                                        std::to_string(cell_[d]) + ")");
         }
     }
-    else
+    if (nonperiodic())
     {
-        // Martyna-Tuckerman cluster boundaries assume the charge density is
-        // *contained* in the cell: the collocation does not wrap in this mode,
-        // so a Gaussian centred near a face is clipped, the energy stops being
-        // translation invariant, and the ionic forces acquire a huge spurious
-        // boundary term (Sum_A F_A != 0). Energy still looks plausible, which
-        // makes this a silent-wrong-answer trap: it cost one full worker shift
-        // on gpw-fd-phonon-si, where an atom sat exactly at (0,0,0).
-        //
-        // Require every nucleus to keep one margin from each face. The margin
-        // is a fixed fraction of the edge rather than a basis-tail estimate so
-        // the check cannot itself depend on the basis being loaded.
+        // Martyna-Tuckerman boundaries assume that the cell contains the
+        // charge density. The collocation does not wrap in this mode: it clips
+        // a Gaussian centred near a face, and the forces get a large spurious
+        // boundary term while the energy still looks plausible. The margin is
+        // a fraction of the edge, so that the check does not depend on the
+        // basis.
         constexpr double kMtMarginFraction = 0.15;
-        for (int d = 0; d < 3; ++d)
+        for (std::size_t d = 0; d < 3; ++d)
         {
-            if (!(cell_[d] > 0.0))
-            {
-                throw std::invalid_argument("GpwDft::build: nonperiodic (MT) cell edge " + std::to_string(d) +
-                                            " must be > 0 Bohr (got " + std::to_string(cell_[d]) + ")");
-            }
             const double margin = kMtMarginFraction * cell_[d];
             for (std::size_t a = 0; a < reference.size(); ++a)
             {
                 const double p = reference[a].pos[d];
                 if (p < margin || p > cell_[d] - margin)
                 {
-                    throw std::invalid_argument("GpwDft::build: nonperiodic (Martyna-Tuckerman) "
-                                                "boundaries require the system to sit inside the cell, "
-                                                "but atom " +
-                                                std::to_string(a) + " has axis " + std::to_string(d) + " coordinate " +
-                                                std::to_string(p) + " Bohr, outside the allowed [" +
-                                                std::to_string(margin) + ", " + std::to_string(cell_[d] - margin) +
-                                                "] Bohr window (cell edge " + std::to_string(cell_[d]) +
-                                                " Bohr). Centre the molecule in the cell (or enlarge "
-                                                "the cell); an isolated system's absolute position "
-                                                "is "
-                                                "physically irrelevant, but the cluster boundary "
-                                                "condition is not translation invariant and off-"
-                                                "centre placement silently corrupts the forces.");
+                    throw std::invalid_argument(
+                        "GpwDft::build: nonperiodic (Martyna-Tuckerman) boundaries require the system to sit inside "
+                        "the cell, but atom " +
+                        std::to_string(a) + " has axis " + std::to_string(d) + " coordinate " + std::to_string(p) +
+                        " Bohr, outside the allowed [" + std::to_string(margin) + ", " +
+                        std::to_string(cell_[d] - margin) + "] Bohr window (cell edge " + std::to_string(cell_[d]) +
+                        " Bohr). Centre the molecule in the cell or enlarge the cell");
                 }
             }
         }
-    }
-    internal::validate_k_sampling(k_mesh, k_points, k_point_weights, k_gamma_centered);
-    // Match run_gpw_scf_impl: metallic smear always takes the k-point path
-    // (including effective Γ via k_mesh = {1,1,1}).
-    const bool kpath = !k_points.empty() || k_mesh[0] != 1 || k_mesh[1] != 1 || k_mesh[2] != 1 ||
-                       smearing != ATV::electronic::Smearing::none;
-    for (const auto& pu : plus_u)
-    {
-        if (pu.projector != PlusUProjector::NetMulliken)
-            continue;
-        if (kpath || !is_uks() || use_ot)
-            throw std::invalid_argument("Net Mulliken requires Γ UKS without OT or smearing");
-        if (pu.l < 0 || !std::isfinite(pu.u_minus_j_ev) || pu.u_minus_j_ev < 0)
-        {
-            throw std::invalid_argument("Net Mulliken requires nonnegative L "
-                                        "and finite nonnegative U-J");
-        }
-        if (std::ranges::any_of(plus_u, [&](const auto& other) {
-                return other.projector != pu.projector ||
-                       (&other != &pu && other.element == pu.element && other.l == pu.l);
-            }))
-            throw std::invalid_argument("Use one projector and one U per element and shell");
-        if (std::ranges::none_of(reference, [&](const auto& atom) {
-                return atom.z == static_cast<int>(pu.element) &&
-                       std::find(atom.basis_l.begin(), atom.basis_l.end(), pu.l) != atom.basis_l.end();
-            }))
-            throw std::invalid_argument("Net Mulliken shell absent from Frame basis");
-    }
-    if (!kpath && !is_uks())
-    {
-        // The Γ-point closed-shell RKS SCF has no +U fold — reject instead of
-        // silently ignoring an active plus_u entry (no-fallback rule).
-        for (const auto& pu : plus_u)
-        {
-            if (pu.u_minus_j_ev > 0.0 && pu.l >= 0)
-            {
-                throw std::invalid_argument("GpwDft::build: Dudarev plus_u is not supported on the "
-                                            "Γ-point closed-shell RKS path (it would be silently "
-                                            "ignored) — use collinear UKS (n_alpha/n_beta) or "
-                                            "k-point sampling (k_mesh / k_points)");
-            }
-        }
-    }
-    if (kpath)
-    {
-        // Both local GTH representations support periodic RKS and collinear UKS.
-        auto reject = [](const std::string& what) {
-            throw std::invalid_argument("GpwDft::build: k-point sampling does not support " + what +
-                                        " (k-point RKS/UKS path; no fallback)");
-        };
-        // Multi-k OT is product for closed-shell RKS (integer and metallic
-        // FD/MP occupations, with or without Dudarev DFT+U) and collinear
-        // UKS (integer occupations and metallic FD/MP, with or without
-        // Dudarev DFT+U — including the joint UKS OT+U+smear free-energy
-        // path). Multi-k Dudarev DFT+U (PLUS_U) is supported for energy SCF
-        // on DIIS and OT paths (RKS + collinear UKS), for the fixed-P
-        // analytic stress, and for analytic ionic forces (occupation-matrix
-        // W-fold in gpw_forces.cpp). REL_CUTOFF multigrid product
-        // collocation (ngrids > 1) is supported for
-        // closed-shell multi-k RKS (gpw-multigrid-kpoints) and collinear
-        // multi-k UKS (gpw-uks-multigrid-kpoints; per-spin Bloch D/V stacks).
-        if (nonperiodic)
-            reject("nonperiodic (Martyna-Tuckerman) boundaries");
-
-        if (level_shift != 0.0)
-            reject("level shifting");
-        // Nonlocal vdW (vdw_df / vdw_df2 / rvv10) is product on closed-shell
-        // multi-k RKS (SCF V_nl in build_k_energy + post-SCF E_c^nl in
-        // fold_dispersion_k; single-grid and REL_CUTOFF multigrid —
-        // gpw-vdw-kpoints) and collinear multi-k UKS (V_nl of the total
-        // density added to both spin potentials in build_uks_k_energy /
-        // DIIS twin + post-SCF E_c^nl in fold_dispersion_k_uks —
-        // single-grid gpw-vdw-uks-kpoints; REL_CUTOFF multigrid product
-        // gpw-vdw-uks-kpoint-multigrid; Γ UKS product via gpw-vdw-uks /
-        // gpw-vdw-uks-multigrid).
     }
     built_ = true;
 }
@@ -5467,17 +5093,16 @@ std::vector<std::size_t> GpwResult::fixed_rks_columns() const
     return counts;
 }
 
-GpwDft::GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc, std::vector<double> subgrid_cutoffs,
-               std::optional<ATV::pw::D2> dispersion)
-    : kinds(std::move(kinds)), subgrid_cutoffs_ry(std::move(subgrid_cutoffs)), cutoff_ry(cutoff_ry), xc(xc),
-      ngrids(1 + static_cast<int>(subgrid_cutoffs_ry.size())), d2(std::move(dispersion))
+GpwDft::GpwDft(std::vector<Kind> kinds, xc::XCType xc) : GpwParameters(std::move(kinds), 280.0, xc, {}, 4) {}
+
+GpwDft::GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc, std::vector<double> subgrid_cutoffs_ry)
+    : GpwParameters(std::move(kinds), cutoff_ry, xc, std::move(subgrid_cutoffs_ry))
 {
 }
 
-GpwDft::GpwDft(std::vector<Kind> species, xc::XCType functional, std::optional<ATV::pw::D2> dispersion)
-    : GpwDft(std::move(species), 280.0, functional, {}, std::move(dispersion))
+GpwDft::GpwDft(const GpwParameters& parameters, const std::array<double, 3>& cell)
+    : GpwParameters(parameters), cell_(cell)
 {
-    ngrids = 4;
 }
 
 GpwDft::~GpwDft() = default;
@@ -5496,14 +5121,14 @@ GpwResult& GpwDft::run_atoms_(const Frame* source_frame, std::vector<GpwAtom> at
         explicit SolveScope(bool& value) : active(value) { active = true; }
         ~SolveScope() { active = false; }
     } solve_scope(solving_);
-    validate_gpw_dispersion(*this);
     if (!built_)
     {
         throw std::logic_error("GpwDft::calc_energy called before build() — validate the "
                                "configuration first (no silent auto-build)");
     }
-    if (!(residual_tol > 0) || !std::isfinite(residual_tol))
-        throw std::invalid_argument("GpwDft: residual_tol must be finite and positive [Hartree]");
+    validate_combination();
+    require_plus_u_shells(atoms);
+    derive_occupation(atoms);
     if (guess_P != nullptr || guess_P_beta != nullptr)
     {
         // Density guess: DIIS replaces P; OT purifies density → natural
@@ -5547,15 +5172,15 @@ GpwResult& GpwDft::run_atoms_(const Frame* source_frame, std::vector<GpwAtom> at
         throw std::invalid_argument("GpwDft::calc_energy: multi-k UKS density guess requires both "
                                     "guess_P_k (alpha) and guess_P_k_beta (no partial spin guess)");
     }
-    const bool kpath = uses_kpath(*this);
-    const bool multigrid = ngrids > 1;
+    const bool kpath = uses_kpath();
+    const bool multigrid = ngrids() > 1;
     using internal::GpwGridTables;
     auto tables = GpwGridTables::none;
-    if (kpath && !local_pp_on_grid)
+    if (kpath && !local_pp_on_grid())
     {
         tables = GpwGridTables::screened_products;
     }
-    else if (multigrid || nonperiodic)
+    else if (multigrid || nonperiodic())
     {
         tables = GpwGridTables::products;
     }
@@ -5564,22 +5189,22 @@ GpwResult& GpwDft::run_atoms_(const Frame* source_frame, std::vector<GpwAtom> at
         tables = is_uks() ? GpwGridTables::compact : GpwGridTables::panels;
     }
     auto geometry = std::make_unique<internal::GpwGeometry>(
-        std::move(atoms), cell_, cutoff_ry, eps_default, !nonperiodic, tables, multigrid ? ngrids : 1,
-        multigrid ? rel_cutoff : cutoff_ry, progression_factor, subgrid_cutoffs_ry, commensurate, mt_wrap_products);
+        std::move(atoms), cell_, cutoff_ry(), eps_default(), !nonperiodic(), tables, multigrid ? ngrids() : 1,
+        multigrid ? rel_cutoff() : cutoff_ry(), progression_factor(), subgrid_cutoffs_ry(), commensurate(),
+        mt_wrap_products());
     if (kpath)
     {
-        geometry->assemble_bloch_grid(
-            internal::sample_kpoints(k_mesh, k_time_reversal, k_points, k_point_weights, k_gamma_centered),
-            eps_default);
+        geometry->assemble_bloch_grid(internal::sample_kpoints(k_points()), eps_default());
     }
     internal::GpwWorkspace workspace;
     auto result = run_impl_(*geometry, workspace, guess_C, guess_P, guess_P_beta, guess_P_k, guess_P_k_beta);
-    if (d2 && source_frame)
+    const auto* d2 = std::get_if<ATV::pw::D2>(&dispersion());
+    if (d2 != nullptr && source_frame != nullptr)
     {
         // A round trip through Bohr can move a pair across the inclusive cutoff.
         workspace.apply_d2(internal::periodic_d2(*source_frame, *d2), result);
     }
-    else if (d2)
+    else if (d2 != nullptr)
     {
         // Finite-difference probes supply displaced atoms directly in Bohr.
         Frame sites(static_cast<int>(geometry->atoms.size()));
@@ -5596,6 +5221,7 @@ GpwResult& GpwDft::run_atoms_(const Frame* source_frame, std::vector<GpwAtom> at
         workspace.apply_d2(internal::periodic_d2(sites, *d2), result);
     }
     result_ = std::move(result);
+    solved_revision_ = revision();
     workspace_ = std::move(workspace);
     geometry_ = std::move(geometry);
     return result_;
@@ -5608,21 +5234,19 @@ RealMatrix GpwDft::overlap_atoms_(const std::vector<GpwAtom>& atoms) const
         throw std::logic_error("GpwDft::overlap called before build() — validate the "
                                "configuration first (no silent auto-build)");
     }
-    if (uses_kpath(*this))
+    if (uses_kpath())
     {
         throw std::invalid_argument("GpwDft::overlap: this configuration solves on the k-point path "
-                                    "(k_mesh / k_points / smearing) and has no real Γ overlap — use "
-                                    "the "
-                                    "multi-k overlap instead");
+                                    "and has no real Γ overlap — use overlap_k instead");
     }
-    const bool periodic = !nonperiodic;
+    const bool periodic = !nonperiodic();
     // Same setup + same assembly routine run_gpw_scf_impl uses; T and Vpp are
     // simply not requested, which leaves S bit-identical (every element is an
     // independent screened pair contraction).
-    const internal::GpwAoBasis setup(atoms, cell_.data(), periodic, eps_default);
+    const internal::GpwAoBasis setup(atoms, cell_.data(), periodic, eps_default());
     const int nb = setup.nb();
     RealMatrix S = xt::zeros<double>({nb, nb});
-    assemble_gamma(setup, atoms, cell_.data(), periodic, local_pp_on_grid, S,
+    assemble_gamma(setup, atoms, cell_.data(), periodic, local_pp_on_grid(), S,
                    /*T=*/nullptr,
                    /*Vpp=*/nullptr);
     return S;
@@ -5635,22 +5259,21 @@ std::vector<linalg::CplxMatrix> GpwDft::overlap_k_atoms_(const std::vector<GpwAt
         throw std::logic_error("GpwDft::overlap_k called before build() — validate the "
                                "configuration first (no silent auto-build)");
     }
-    if (!uses_kpath(*this))
+    if (!uses_kpath())
     {
-        throw std::invalid_argument("GpwDft::overlap_k: this configuration solves at Γ (no k_mesh / "
-                                    "k_points / smearing) — use the Γ overlap instead");
+        throw std::invalid_argument("GpwDft::overlap_k: this configuration solves at Γ — "
+                                    "use the Γ overlap instead");
     }
-    const bool periodic = !nonperiodic;
-    const internal::GpwAoBasis setup(atoms, cell_.data(), periodic, eps_default);
+    const bool periodic = !nonperiodic();
+    const internal::GpwAoBasis setup(atoms, cell_.data(), periodic, eps_default());
     // internal::build_overlap_kinetic_k is the one phased S_k/T_k image sweep
     // the multi-k SCF branches call; T_k is built with S_k in that sweep and
     // discarded here.
     std::vector<linalg::CplxMatrix> S_k;
     std::vector<linalg::CplxMatrix> T_k;
-    internal::build_overlap_kinetic_k(
-        setup.basis, setup.radii, cell_.data(), setup.mimg, kBuildScreen,
-        internal::sample_kpoints(k_mesh, k_time_reversal, k_points, k_point_weights, k_gamma_centered), S_k, T_k,
-        local_pp_on_grid ? 0 : eps_default);
+    internal::build_overlap_kinetic_k(setup.basis, setup.radii, cell_.data(), setup.mimg, kBuildScreen,
+                                      internal::sample_kpoints(k_points()), S_k, T_k,
+                                      local_pp_on_grid() ? 0 : eps_default());
     return S_k;
 }
 
@@ -5669,22 +5292,6 @@ void GpwDft::build(const Frame& reference)
 
     cell_ = internal::cell_from_box(reference.box);
     const std::vector<GpwAtom> atoms = internal::GpwDftAccess::atoms_from_frame(*this, reference);
-    if (!is_uks() && n_occ == 0)
-    {
-        double z_val = 0.0;
-        for (const GpwAtom& a : atoms)
-            z_val += a.z_val;
-        const long n_elec = std::lround(z_val);
-        if (n_elec % 2 != 0)
-        {
-            throw std::invalid_argument("GpwDft::build: closed-shell RKS needs an even valence "
-                                        "electron count, but the Frame carries " +
-                                        std::to_string(n_elec) +
-                                        " — set n_alpha/n_beta for an open-shell (UKS) run, or "
-                                        "n_occ explicitly");
-        }
-        n_occ = static_cast<int>(n_elec / 2);
-    }
     build_atoms_(atoms);
 }
 
@@ -5700,8 +5307,6 @@ GpwResult& GpwDft::calc_energy(const Frame& frame)
         throw std::logic_error("GpwDft: reentrant SCF execution is forbidden");
     if (host_runtime_)
         throw std::logic_error("GpwDft: standalone entry while mounted on a parent Runtime");
-    if (smearing == electronic::Smearing::gaussian)
-        throw std::invalid_argument("GpwDft: gaussian smearing is not implemented");
     if (!built_)
     {
         throw std::logic_error("GpwDft::calc_energy called before build(frame) — validate the "
@@ -5790,7 +5395,7 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
     if (!host_runtime_ || ctx.exec.runtime != host_runtime_ || !host_runtime_->has_frame() ||
         &host_runtime_->frame() != &frame)
         throw std::logic_error("GpwDft: nested entry requires its matching parent Runtime/Frame");
-    if (budget == 0 && max_iter != 0)
+    if (budget == 0 && max_iter() != 0)
     {
         throw std::invalid_argument("GpwDft: zero nested budget requires max_iter==0 warm "
                                     "fixed-density mode");
@@ -5801,14 +5406,13 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
                                  "multi-rank MPI are unsupported; GPW "
                                  "collective execution uses MPI_COMM_WORLD");
     }
-    const bool warm_start = std::exchange(result_.converged, false);
+    const bool warm_start = has_reference_();
+    result_.converged = false;
     // Variable-cell paths write the cell between launches; re-read it.
     cell_ = internal::cell_from_box(frame.box);
     const std::vector<GpwAtom> atoms = internal::GpwDftAccess::atoms_from_frame(*this, frame);
     const bool want_stress =
         ctx.exec.stress_requested && (ctx.exec.runtime != nullptr) && ctx.exec.runtime->stress_consumed();
-    if (want_stress)
-        internal::validate_stress_probe(stress_strain_h, stress_axes, "GpwDft nested stress");
 
     // Warm start from the previous converged density. The guesses are copied:
     // the run overwrites `result_` in place.
@@ -5869,8 +5473,8 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
     }
     const GpwResult& res = result_;
     // A smaller budget than max_iter asks for the truncated energy.
-    if (budget < 0 || budget >= max_iter)
-        internal::require_converged(res, max_iter);
+    if (budget < 0 || budget >= max_iter())
+        internal::require_converged(res, max_iter());
     // Prepare every requested derivative before publishing any Frame channel.
     // A truncated solve never triggers a second SCF to manufacture a payload.
     std::vector<std::array<double, 3>> forces;
@@ -5891,7 +5495,8 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
     {
         if (!res.converged)
             throw std::runtime_error("GpwDft: stress requested at an unconverged density");
-        sigma = internal::gpw_stress_at_state_impl(*geometry_, *this, res, workspace_, stress_strain_h, stress_axes);
+        sigma =
+            internal::gpw_stress_at_state_impl(*geometry_, *this, res, workspace_, stress_strain_h(), stress_axes());
     }
     // The hosting phase owns zeroing, so every write is `+=`.
     frame.meta.get(kEnergy) += res.e_total * units::kHartreeInEv;
@@ -5935,8 +5540,8 @@ void require_converged(const GpwResult& result, int max_iter)
     {
         throw std::runtime_error("GPW: the SCF did not converge in " + std::to_string(max_iter) +
                                  " iterations, so its energy and gradient are not usable by a "
-                                 "parent loop. Raise max_iter, loosen tol or residual_tol, or "
-                                 "change the mixing (mix, level_shift, smearing)");
+                                 "parent loop. Raise max_iter, loosen set_convergence, or "
+                                 "change the mixing, level shift or smearing");
     }
 }
 
@@ -5971,6 +5576,19 @@ std::array<double, 3> cell_from_box(const Box& box)
 
 void GpwDftAccess::invalidate_reference(GpwDft& m) { m.result_.converged = false; }
 
+int GpwDftAccess::exchange_max_iter(GpwDft& m, int max_iter) noexcept { return std::exchange(m.max_iter_, max_iter); }
+
+KSampling GpwDftAccess::exchange_k_points(GpwDft& m, KSampling sampling)
+{
+    return std::exchange(m.k_points_, std::move(sampling));
+}
+
+void GpwDftAccess::require_built(const GpwDft& m, const char* caller)
+{
+    if (!m.built_)
+        throw std::logic_error(std::string(caller) + ": the method is used before build(frame)");
+}
+
 void GpwDftAccess::set_cell(GpwDft& m, const std::array<double, 3>& cell_bohr) { m.cell_ = cell_bohr; }
 
 void GpwDftAccess::build(GpwDft& m, const std::vector<GpwAtom>& reference) { m.build_atoms_(reference); }
@@ -5990,70 +5608,14 @@ std::vector<linalg::CplxMatrix> GpwDftAccess::overlap_k(const GpwDft& m, const s
     return m.overlap_k_atoms_(atoms);
 }
 
-GpwDft GpwDftAccess::clone(const GpwDft& m)
+GpwDft GpwDftAccess::clone(const GpwDft& m) { return {m, m.cell_}; }
+
+GpwDft GpwDftAccess::with_parameters(const GpwParameters& parameters, const std::array<double, 3>& cell_bohr)
 {
-    // Every public parameter, the kinds and the cell — the one copy of the
-    // method's configuration (reconverged FD oracles and
-    // the analytic-force cold solve all go through here, so a new member is
-    // added in exactly one place).
-    GpwDft p(m.kinds, m.cutoff_ry, m.xc, m.subgrid_cutoffs_ry, m.d2);
-    p.cell_ = m.cell_;
-    p.ngrids = m.ngrids;
-    p.rel_cutoff = m.rel_cutoff;
-    p.progression_factor = m.progression_factor;
-    p.commensurate = m.commensurate;
-    p.n_occ = m.n_occ;
-    p.n_alpha = m.n_alpha;
-    p.n_beta = m.n_beta;
-    p.max_iter = m.max_iter;
-    p.tol = m.tol;
-    p.residual_tol = m.residual_tol;
-    p.eps_default = m.eps_default;
-    p.mix = m.mix;
-    p.diis_depth = m.diis_depth;
-    p.lindep_threshold = m.lindep_threshold;
-    p.level_shift = m.level_shift;
-    p.nonperiodic = m.nonperiodic;
-    p.mt_wrap_products = m.mt_wrap_products;
-    p.local_pp_on_grid = m.local_pp_on_grid;
-    p.d3 = m.d3;
-    p.d3bj = m.d3bj;
-    p.d3_atm = m.d3_atm;
-    p.d3_rcut_bohr = m.d3_rcut_bohr;
-    p.d4 = m.d4;
-    p.d4_atm = m.d4_atm;
-    p.ts = m.ts;
-    p.xdm = m.xdm;
-    p.mbd = m.mbd;
-    for (int d = 0; d < 3; ++d)
-        p.mbd_k_mesh[d] = m.mbd_k_mesh[d];
-    p.vdw_df = m.vdw_df;
-    p.vdw_df2 = m.vdw_df2;
-    p.rvv10 = m.rvv10;
-    p.hirshfeld = m.hirshfeld;
-    p.use_ot = m.use_ot;
-    for (int d = 0; d < 3; ++d)
-        p.k_mesh[d] = m.k_mesh[d];
-    p.k_time_reversal = m.k_time_reversal;
-    p.k_gamma_centered = m.k_gamma_centered;
-    p.k_points = m.k_points;
-    p.k_point_weights = m.k_point_weights;
-    p.plus_u = m.plus_u;
-    p.mp2_n_virt = m.mp2_n_virt;
-    p.mp2_ri = m.mp2_ri;
-    p.mp2_os_scale = m.mp2_os_scale;
-    p.mp2_ss_scale = m.mp2_ss_scale;
-    p.atom_spin_guess = m.atom_spin_guess;
-    p.smearing = m.smearing;
-    p.degauss = m.degauss;
-    p.mp_order = m.mp_order;
-    p.extra_bands = m.extra_bands;
-    p.stress_strain_h = m.stress_strain_h;
-    p.stress_axes = m.stress_axes;
-    return p;
+    return {parameters, cell_bohr};
 }
 
-std::vector<GpwAtom> GpwDftAccess::atoms_from_frame(const GpwDft& m, const Frame& frame)
+std::vector<GpwAtom> GpwDftAccess::atoms_from_frame(const GpwParameters& m, const Frame& frame)
 {
     const int n = frame.nlocal();
     if (n < 1)
@@ -6071,7 +5633,7 @@ std::vector<GpwAtom> GpwDftAccess::atoms_from_frame(const GpwDft& m, const Frame
     {
         const int z = sp_type[i];
         const Kind* kind = nullptr;
-        for (const Kind& k : m.kinds)
+        for (const Kind& k : m.kinds())
         {
             if (static_cast<int>(k.element) == z)
             {
@@ -6084,7 +5646,7 @@ std::vector<GpwAtom> GpwDftAccess::atoms_from_frame(const GpwDft& m, const Frame
             throw std::invalid_argument("GpwDft: atom " + std::to_string(i) + " has Z=" + std::to_string(z) +
                                         " but no Kind is configured for it — add "
                                         "Kind{element, GaussianBasis(element, \"<basis>\"), "
-                                        "GthPotential(element, \"<pp>\")} to GpwDft::kinds");
+                                        "GthPotential(element, \"<pp>\")} to the kinds of the method");
         }
         const double pos[3] = {sp_x[i] * units::kAngstromInBohr, sp_y[i] * units::kAngstromInBohr,
                                sp_z[i] * units::kAngstromInBohr};
@@ -6375,7 +5937,7 @@ bool GpwDft::drive_gamma_rks_diis_(
 
     // DIIS history lives in the mix Op (reset via MixStage::set_reset).
     auto diis = std::make_shared<linalg::internal::DIISMixer>(
-        use_diis ? diis_depth : 1, ngrids > 1 ? ATV::gpw::internal::multigrid_diis_shift : 0.);
+        use_diis ? diis_depth : 1, ngrids() > 1 ? ATV::gpw::internal::multigrid_diis_shift : 0.);
 
     const bool conv = drive_path_diis_(
         [&, build_H = std::move(build_H), diis, level_shift, use_diis, mix, n_occ,

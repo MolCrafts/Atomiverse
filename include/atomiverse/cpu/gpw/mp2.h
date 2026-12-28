@@ -8,10 +8,10 @@
 /// - **UKS:** Γ unrestricted MP2 (UMP2) on α/β orbitals **and multi-k UMP2**
 ///   with optional Grimme SCS scales (regression `gpw/periodic-mp2`).
 ///
-/// Product default (`mp2_ri = true`) is the RI-GPW plane-wave
+/// The default is the RI-GPW plane-wave
 /// resolution-of-identity assembly of \((ia|jb)\) (Del Ben, Hutter,
 /// VandeVondele, J. Chem. Theory Comput. 8, 4177 (2012)). Γ foothold Poisson
-/// path remains with `mp2_ri = false`. Pair densities are neutral
+/// path remains with `ri = false`. Pair densities are neutral
 /// (\(S_{ia}=0\)), so the G=0-dropped periodic Coulomb is divergence-free.
 ///
 /// This header exposes only the `Mp2Result` value type; kernels live in

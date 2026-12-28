@@ -46,43 +46,33 @@ std::vector<Kind> si_kinds()
 BerryPolarization x_string_request()
 {
     BerryPolarization berry;
-    berry.k_perp = 1;
-    berry.k_string = 2;
-    berry.directions = {true, false, false};
+    berry.set_strings(1, 2);
+    berry.set_directions({true, false, false});
     return berry;
 }
 } // namespace
+
+TEST(BerryPolarization, SetStringsRejectsShortStrings)
+{
+    BerryPolarization berry;
+    EXPECT_THROW(berry.set_strings(0, 4), std::invalid_argument);
+    EXPECT_THROW(berry.set_strings(2, 1), std::invalid_argument);
+    EXPECT_EQ(berry.k_perp(), 2);
+    EXPECT_EQ(berry.k_string(), 4);
+}
+
+TEST(BerryPolarization, ComputeRejectsUnbuiltMethod)
+{
+    ATV::cpu::Frame atoms = si_frame();
+    GpwDft method{si_kinds(), /*cutoff_ry=*/50.0, ATV::cpu::xc::XCType::PADE};
+    EXPECT_THROW((void)x_string_request().compute(method, atoms), std::logic_error);
+}
 
 TEST(BerryPolarization, ComputeRejectsSmearing)
 {
     ATV::cpu::Frame atoms = si_frame();
     GpwDft method{si_kinds(), /*cutoff_ry=*/50.0, ATV::cpu::xc::XCType::PADE};
-    method.n_occ = 2;
     method.build(atoms);
-    const BerryPolarization berry = x_string_request();
-
-    method.smearing = ATV::electronic::Smearing::fermi_dirac;
-    method.degauss = 0.02;
-    EXPECT_THROW(berry.compute(method, atoms), std::invalid_argument);
-}
-
-TEST(BerryPolarization, ComputeRejectsEmptyOccupiedManifold)
-{
-    ATV::cpu::Frame atoms = si_frame();
-    GpwDft method{si_kinds(), /*cutoff_ry=*/50.0, ATV::cpu::xc::XCType::PADE};
-    method.n_occ = 2;
-    method.build(atoms);
-    const BerryPolarization berry = x_string_request();
-
-    method.smearing = ATV::electronic::Smearing::none;
-    method.n_occ = 0;
-    // rebuild validation for empty occ is on compute, not build if already built
-    EXPECT_THROW(berry.compute(method, atoms), std::invalid_argument);
-
-    // Collinear UKS empty manifold (n_alpha + n_beta == 0) is also rejected.
-    method.n_alpha = 0;
-    method.n_beta = 0;
-    method.n_occ = 0;
-    EXPECT_THROW(berry.compute(method, atoms), std::invalid_argument);
-    EXPECT_FALSE(method.is_uks());
+    method.set_smearing(ATV::electronic::Smearing::fermi_dirac);
+    EXPECT_THROW((void)x_string_request().compute(method, atoms), std::invalid_argument);
 }

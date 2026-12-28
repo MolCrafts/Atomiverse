@@ -42,7 +42,7 @@ std::vector<double> mo_on_grid(const CompactBasisGrid& cbg, const linalg::RealMa
 /// V_ia(r); then (ia|jb) = Σ_g w V_ia(g) ρ_jb(g). Uses the (ia|jb)=(jb|ia)
 /// symmetry — n_occ·n_virt Poisson solves total. G=0 is dropped by the
 /// periodic solver (neutral pair densities, S_ia = 0). Canonical foothold
-/// path (`mp2_ri = false`); product path uses `mo_eri_ovov_ri`.
+/// path (`ri = false`); product path uses `mo_eri_ovov_ri`.
 /// @param grid     Uniform density grid (as in the SCF).
 /// @param psi_occ  Occupied MO values, row-major (n_occ × npts) [mo_on_grid].
 /// @param n_occ    Occupied count.

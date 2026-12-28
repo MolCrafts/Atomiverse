@@ -4,6 +4,8 @@
 #include "atomiverse/cpu/gpw/periodic_wannier.h"
 
 #include <cmath>
+#include <limits>
+#include <optional>
 #include <stdexcept>
 
 #include <gtest/gtest.h>
@@ -34,24 +36,28 @@ TEST(PeriodicWannier, DiamondBctBondMidpointsLieHalfwayBetweenAtoms)
     EXPECT_THROW(diamond_bct_bond_midpoints(-1), std::invalid_argument);
 }
 
-TEST(PeriodicWannier, ComputeRejectsMetalAndBadParameters)
+TEST(PeriodicWannier, SettersRejectValuesOutsideTheirRange)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    PeriodicWannier wannier;
+    EXPECT_THROW(wannier.set_k_mesh(1), std::invalid_argument);
+    EXPECT_THROW(wannier.set_max_iter(-1), std::invalid_argument);
+    EXPECT_THROW(wannier.set_convergence(0), std::invalid_argument);
+    EXPECT_THROW(wannier.set_convergence(nan), std::invalid_argument);
+    EXPECT_THROW(wannier.set_step(0), std::invalid_argument);
+    EXPECT_THROW(wannier.set_projection(ATV::cpu::electronic::GaussianProjection{0.0, {}}), std::invalid_argument);
+    EXPECT_TRUE(wannier.projection().has_value());
+    wannier.set_projection(std::nullopt);
+    EXPECT_FALSE(wannier.projection().has_value());
+}
+
+TEST(PeriodicWannier, ComputeRejectsMetal)
 {
     GpwDft method{{Kind{molrs::Element::H, GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
                         GthPotential(molrs::Element::H, "GTH-PADE-q1")}},
                   50.0,
                   ATV::cpu::xc::XCType::PADE};
-    method.n_occ = 1;
+    method.set_smearing(ATV::electronic::Smearing::fermi_dirac);
     ATV::cpu::Frame frame(2);
-    const auto rejects = [&](auto change) {
-        PeriodicWannier wannier;
-        change(wannier);
-        EXPECT_THROW(wannier.compute(method, frame), std::invalid_argument);
-    };
-    rejects([](auto& w) { w.k_mesh = 0; });
-    rejects([](auto& w) { w.max_iter = -1; });
-    rejects([](auto& w) { w.tol = 0; });
-    rejects([](auto& w) { w.step = 0; });
-    rejects([](auto& w) { w.proj_alpha_ang = 0; });
-    method.smearing = ATV::electronic::Smearing::fermi_dirac;
-    rejects([](auto&) {});
+    EXPECT_THROW((void)PeriodicWannier{}.compute(method, frame), std::invalid_argument);
 }

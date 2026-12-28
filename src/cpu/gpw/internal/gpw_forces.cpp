@@ -30,24 +30,19 @@
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 #include "atomiverse/cpu/gpw/internal/core_overlap.h"
 #include "atomiverse/cpu/gpw/internal/dft_plus_u.h"
-#include "atomiverse/cpu/gpw/internal/dftd3.h"
+#include "atomiverse/cpu/gpw/internal/geometry_dispersion.h"
 #include "atomiverse/cpu/gpw/internal/gth_integrals.h"
-#include "atomiverse/cpu/gpw/internal/hirshfeld_volumes.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/gpw/internal/local_pp.h"
-#include "atomiverse/cpu/gpw/internal/mbd_dispersion.h"
 #include "atomiverse/cpu/gpw/internal/mt_poisson.h"
 #include "atomiverse/cpu/gpw/internal/multigrid.h"
 #include "atomiverse/cpu/gpw/internal/one_electron.h"
 #include "atomiverse/cpu/gpw/internal/periodic.h"
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h"
-#include "atomiverse/cpu/gpw/internal/ts_dispersion.h"
 #include "atomiverse/cpu/gpw/internal/vdw_df.h"
 #include "atomiverse/cpu/gpw/internal/xc_grid.h"
 #include "atomiverse/cpu/gpw/internal/xc_grid_gga.h"
-#include "atomiverse/cpu/gpw/internal/xdm_dispersion.h"
 #include "atomiverse/cpu/linalg/matrix.h"
-#include "atomiverse/cpu/scf/dftd4.h"
 
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/views/xview.hpp>
@@ -58,26 +53,7 @@ namespace ATV::cpu::gpw::internal
 namespace
 {
 
-bool uses_kpath(const GpwDft& cfg)
-{
-    // Match SCF dispatch: metallic smear always rides the Bloch path
-    // (including effective Γ via k_mesh = {1,1,1}).
-    return !cfg.k_points.empty() || cfg.k_mesh[0] != 1 || cfg.k_mesh[1] != 1 || cfg.k_mesh[2] != 1 ||
-           cfg.smearing != ATV::electronic::Smearing::none;
-}
-
-/// The ratios move with the atoms and the density, and that response is not
-/// implemented: a force that leaves it out is not the slope of the energy.
-void require_fixed_volumes(const GpwDft& cfg)
-{
-    if (cfg.hirshfeld && (cfg.ts || cfg.mbd))
-    {
-        throw std::invalid_argument("GPW: Hirshfeld-scaled TS and MBD give an energy only. Turn "
-                                    "hirshfeld off for forces");
-    }
-}
-
-// Solver-side (Z, ℓ, U_ha) tables + per-AO shell tags for cfg.plus_u.
+// Solver-side (Z, ℓ, U_ha) tables + per-AO shell tags for cfg.plus_u().
 // Mirrors gpw.cpp / gpw_stress.cpp — a shared extraction is blocked
 // by layering (internal/dft_plus_u.h cannot include gpw.h).
 // Returns false when no entry is active (U ≤ 0 everywhere).
@@ -87,7 +63,7 @@ bool pack_plus_u_tables(const std::vector<GpwAtom>& atoms, const GpwDft& cfg, in
 {
     slots.clear();
     z_keys.clear();
-    for (const auto& pu : cfg.plus_u)
+    for (const auto& pu : cfg.plus_u())
     {
         if (pu.projector == PlusUProjector::NetMulliken)
             continue; // Both centers move together. Keep the ordinary Pulay term.
@@ -171,7 +147,7 @@ GridBasisFunction deriv_bf(const GridBasisFunction& bf, int k)
 // taken at its nearest image to the bra·ket product center. Matches the energy's
 // gth_matrix_element convention so the force derivative is consistent.
 /// @param with_local Include the analytic per-pair V_loc^SR. Must be false when
-///        the SCF put V_loc^SR on the grid (cfg.local_pp_on_grid): the grid
+///        the SCF put V_loc^SR on the grid (cfg.local_pp_on_grid()): the grid
 ///        V_eff term then already carries its basis-derivative part, and
 ///        `add_ionic_grid_forces` carries the operator-center part. Including it
 ///        here as well double-counts and differentiates the wrong functional.
@@ -252,7 +228,7 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
                                                        const RealMatrix* P_beta, const GpwWorkspace* scf_potentials)
 {
     const auto& atoms = geometry.atoms;
-    require_gpw_xc(cfg.xc);
+    require_gpw_xc(cfg.xc());
     const bool profile = std::getenv("ATV_GPW_PROF") != nullptr;
     using ForceClock = std::chrono::steady_clock;
     const auto force_start = profile ? ForceClock::now() : ForceClock::time_point{};
@@ -266,8 +242,8 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
     const bool uks = P_beta != nullptr;
     if (uks && (static_cast<int>(P_beta->shape(0)) != nb || static_cast<int>(P_beta->shape(1)) != nb))
         throw std::invalid_argument("gpw_forces: P_beta shape does not match the AO basis");
-    const bool periodic = !cfg.nonperiodic;
-    const double eps = cfg.eps_default;
+    const bool periodic = !cfg.nonperiodic();
+    const double eps = cfg.eps_default();
 
     // Total density for spin-independent one-electron / ionic terms.
     RealMatrix Ptot = P;
@@ -402,7 +378,7 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
 
     // Accepted product-grid forces use the potentials of the same solve.
     // An independent shadow density has no accepted potentials to borrow.
-    const bool analytic_loc = !cfg.local_pp_on_grid;
+    const bool analytic_loc = !cfg.local_pp_on_grid();
     const auto npts = static_cast<std::size_t>(ng);
     const bool reuse = (scf_potentials != nullptr) && scf_potentials->v_es.size() == npts &&
                        (uks ? scf_potentials->veff_a.size() == npts && scf_potentials->veff_b.size() == npts
@@ -419,29 +395,29 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
         for (std::size_t g = 0; g < rho.size(); ++g)
             n_tot[g] = rho[g] - n_ion[g];
 
-        const PoissonResult es = cfg.nonperiodic ? solve_poisson_mt(grid, n_tot) : solve_poisson(grid, n_tot);
+        const PoissonResult es = cfg.nonperiodic() ? solve_poisson_mt(grid, n_tot) : solve_poisson(grid, n_tot);
 
         if (uks)
         {
-            if (cfg.xc != xc::XCType::PADE && cfg.xc != xc::XCType::PBE && cfg.xc != xc::XCType::PBEsol &&
-                cfg.xc != xc::XCType::RevPBE && cfg.xc != xc::XCType::RPBE && cfg.xc != xc::XCType::BLYP &&
-                cfg.xc != xc::XCType::OptB88VdW)
+            if (cfg.xc() != xc::XCType::PADE && cfg.xc() != xc::XCType::PBE && cfg.xc() != xc::XCType::PBEsol &&
+                cfg.xc() != xc::XCType::RevPBE && cfg.xc() != xc::XCType::RPBE && cfg.xc() != xc::XCType::BLYP &&
+                cfg.xc() != xc::XCType::OptB88VdW)
             {
                 throw std::runtime_error("GPW UKS forces: xc::XCType must be "
                                          "PADE, PBE, PBEsol, RevPBE, "
                                          "RPBE, BLYP, or OptB88VdW");
             }
-            const XcOnGridSpin xc = cfg.xc == xc::XCType::PBE
+            const XcOnGridSpin xc = cfg.xc() == xc::XCType::PBE
                                         ? xc_grid_pbe_spin(grid, rho_a, rho_b)
-                                        : (cfg.xc == xc::XCType::PBEsol
+                                        : (cfg.xc() == xc::XCType::PBEsol
                                                ? xc_grid_pbesol_spin(grid, rho_a, rho_b)
-                                               : (cfg.xc == xc::XCType::RevPBE
+                                               : (cfg.xc() == xc::XCType::RevPBE
                                                       ? xc_grid_revpbe_spin(grid, rho_a, rho_b)
-                                                      : (cfg.xc == xc::XCType::RPBE
+                                                      : (cfg.xc() == xc::XCType::RPBE
                                                              ? xc_grid_rpbe_spin(grid, rho_a, rho_b)
-                                                             : (cfg.xc == xc::XCType::BLYP
+                                                             : (cfg.xc() == xc::XCType::BLYP
                                                                     ? xc_grid_blyp_spin(grid, rho_a, rho_b)
-                                                                    : (cfg.xc == xc::XCType::OptB88VdW
+                                                                    : (cfg.xc() == xc::XCType::OptB88VdW
                                                                            ? xc_grid_optb88_vdw_spin(grid, rho_a, rho_b)
                                                                            : xc_grid_pade_lsd(grid, rho_a, rho_b))))));
             rebuilt.veff_a.resize(rho.size());
@@ -456,18 +432,18 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
         else
         {
             const XcOnGrid xc =
-                cfg.xc == xc::XCType::PBE
+                cfg.xc() == xc::XCType::PBE
                     ? xc_grid_pbe(grid, rho)
-                    : (cfg.xc == xc::XCType::PBEsol
+                    : (cfg.xc() == xc::XCType::PBEsol
                            ? xc_grid_pbesol(grid, rho)
-                           : (cfg.xc == xc::XCType::RevPBE
+                           : (cfg.xc() == xc::XCType::RevPBE
                                   ? xc_grid_revpbe(grid, rho)
-                                  : (cfg.xc == xc::XCType::RPBE
+                                  : (cfg.xc() == xc::XCType::RPBE
                                          ? xc_grid_rpbe(grid, rho)
-                                         : (cfg.xc == xc::XCType::BLYP
+                                         : (cfg.xc() == xc::XCType::BLYP
                                                 ? xc_grid_blyp(grid, rho)
-                                                : (cfg.xc == xc::XCType::OptB88VdW ? xc_grid_optb88_vdw(grid, rho)
-                                                                                   : xc_grid_pade(grid, rho))))));
+                                                : (cfg.xc() == xc::XCType::OptB88VdW ? xc_grid_optb88_vdw(grid, rho)
+                                                                                     : xc_grid_pade(grid, rho))))));
             rebuilt.veff.resize(rho.size());
             for (std::size_t g = 0; g < rho.size(); ++g)
             {
@@ -477,10 +453,9 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
             }
         }
         // SC nonlocal vdW potential on total density (both spins share V_nl).
-        if (cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10)
+        if (const auto nonlocal = nonlocal_correlation(cfg.dispersion()))
         {
-            NonlocalVdwOnGrid nl =
-                nonlocal_vdw_on_grid(grid, rho, cfg.vdw_df, cfg.vdw_df2, cfg.rvv10, /*potential=*/true);
+            const NonlocalVdwOnGrid nl = nonlocal_vdw_on_grid(grid, rho, *nonlocal, /*potential=*/true);
             if (uks)
             {
                 for (std::size_t g = 0; g < rho.size(); ++g)
@@ -675,89 +650,8 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
     const auto core_overlap = make_core_overlap_model(atoms, geometry.cell.data(), periodic);
     add_core_overlap_forces(core_overlap, forces);
 
-    // Dispersion forces (additive, geometry-only). D3/BJ, D4, TS, XDM, and
-    // MBD@rsSCS are product paths (mutually exclusive).
-    const int n_disp = (cfg.d3 ? 1 : 0) + (cfg.d3bj ? 1 : 0) + (cfg.d4 ? 1 : 0) + (cfg.ts ? 1 : 0) + (cfg.xdm ? 1 : 0) +
-                       (cfg.mbd ? 1 : 0);
-    require_fixed_volumes(cfg);
-    if (n_disp > 1)
-    {
-        throw std::runtime_error("GPW forces: d3, d3bj, d4, ts, xdm, and mbd "
-                                 "are mutually exclusive");
-    }
-    if (cfg.d3 || cfg.d3bj || cfg.d4 || cfg.ts || cfg.xdm || cfg.mbd)
-    {
-        std::vector<int> Z(static_cast<std::size_t>(na));
-        std::vector<std::array<double, 3>> pos(static_cast<std::size_t>(na));
-        for (int i = 0; i < na; ++i)
-        {
-            Z[static_cast<std::size_t>(i)] = atoms[static_cast<std::size_t>(i)].z;
-            pos[static_cast<std::size_t>(i)] = {atoms[static_cast<std::size_t>(i)].pos[0],
-                                                atoms[static_cast<std::size_t>(i)].pos[1],
-                                                atoms[static_cast<std::size_t>(i)].pos[2]};
-        }
-        if (cfg.mbd)
-        {
-            // Same isolated / periodic switch as fold_dispersion (mbd_k_mesh).
-            const bool mbd_per = cfg.mbd_k_mesh[0] > 0 || cfg.mbd_k_mesh[1] > 0 || cfg.mbd_k_mesh[2] > 0;
-            if (mbd_per && cfg.nonperiodic)
-                throw std::runtime_error("GPW forces MBD: mbd_k_mesh requires a periodic cell");
-            const MbdResult mbd =
-                mbd_rsscs_pbe(Z, pos, geometry.cell.data(), mbd_per, 0.83, 6.0, {}, mbd_per ? cfg.mbd_k_mesh : nullptr);
-            for (int i = 0; i < na; ++i)
-            {
-                for (int k = 0; k < 3; ++k)
-                    forces[i][k] += mbd.forces[static_cast<std::size_t>(i)][k];
-            }
-        }
-        else if (cfg.xdm)
-        {
-            constexpr double kRcutXdm = 50.0 * kDispersionAngstromInBohr;
-            const XdmResult xdm = xdm_pbe(Z, pos, geometry.cell.data(), periodic, kRcutXdm);
-            for (int i = 0; i < na; ++i)
-            {
-                for (int k = 0; k < 3; ++k)
-                    forces[i][k] += xdm.forces[static_cast<std::size_t>(i)][k];
-            }
-        }
-        else if (cfg.ts)
-        {
-            constexpr double kRcutTs = 50.0 * kDispersionAngstromInBohr;
-            const TsResult ts = ts_pbe(Z, pos, geometry.cell.data(), periodic, kRcutTs, 0.94, 20.0);
-            for (int i = 0; i < na; ++i)
-            {
-                for (int k = 0; k < 3; ++k)
-                    forces[i][k] += ts.forces[static_cast<std::size_t>(i)][k];
-            }
-        }
-        else if (cfg.d4)
-        {
-            const double s9 = cfg.d4_atm ? 1.0 : 0.0;
-            const cpu::scf::D4Result d4 = cpu::scf::dftd4(Z, pos, geometry.cell.data(), periodic, /*s6=*/1.0,
-                                                          /*s8=*/0.95948085, /*a1=*/0.38574991,
-                                                          /*a2=*/4.80688534, /*ga=*/3.0, /*gc=*/2.0,
-                                                          /*wf=*/6.0, /*charge=*/0.0, /*cn_cut=*/30.0,
-                                                          /*disp2_cut=*/60.0, s9);
-            for (int i = 0; i < na; ++i)
-            {
-                for (int k = 0; k < 3; ++k)
-                    forces[i][k] += d4.forces[static_cast<std::size_t>(i)][k];
-            }
-        }
-        else
-        {
-            const D3Result d3 = cfg.d3 ? dftd3_pbe(Z, pos, geometry.cell.data(), periodic, dispersion::D3Params{},
-                                                   cfg.d3_rcut_bohr, cfg.d3_atm)
-                                       : dftd3_pbe_bj(Z, pos, geometry.cell.data(), periodic, dispersion::D3Params{},
-                                                      cfg.d3_rcut_bohr, 1.0, 0.7875, 0.4289, 4.4407,
-                                                      /*tanh_cn=*/true, cfg.d3_atm);
-            for (int i = 0; i < na; ++i)
-            {
-                for (int k = 0; k < 3; ++k)
-                    forces[i][k] += d3.forces[static_cast<std::size_t>(i)][k];
-            }
-        }
-    }
+    require_fixed_volumes(cfg.dispersion());
+    add_geometry_dispersion_forces(atoms, geometry.cell, periodic, cfg.dispersion(), forces);
     if (profile)
     {
         const auto end = ForceClock::now();
@@ -901,14 +795,14 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
                                                                const GpwResult& scf, const GpwWorkspace& workspace)
 {
     const auto& atoms = geometry.atoms;
-    require_gpw_xc(cfg.xc);
+    require_gpw_xc(cfg.xc());
     const auto& basis = geometry.ao.basis;
     const int nb = static_cast<int>(basis.size());
     const int na = static_cast<int>(atoms.size());
     const bool uks = cfg.is_uks();
-    const bool metallic = (cfg.smearing != ATV::electronic::Smearing::none);
-    const int n_occ_a = uks ? cfg.n_alpha : cfg.n_occ;
-    const int n_occ_b = uks ? cfg.n_beta : 0;
+    const bool metallic = (cfg.smearing() != ATV::electronic::Smearing::none);
+    const int n_occ_a = uks ? cfg.n_alpha() : cfg.n_occ();
+    const int n_occ_b = uks ? cfg.n_beta() : 0;
     const auto& kpts = geometry.kpoints;
     const int nk = static_cast<int>(kpts.size());
     if (nk < 1 || scf.n_kpts != nk || static_cast<int>(scf.eps_k.size()) != nk)
@@ -940,11 +834,11 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
                                      "/ eps_k_beta for UKS");
         }
     }
-    if (cfg.nonperiodic)
+    if (cfg.nonperiodic())
         throw std::runtime_error("gpw_forces kpoints: nonperiodic not supported on k-path");
-    if (uks && cfg.xc != xc::XCType::PADE && cfg.xc != xc::XCType::PBE && cfg.xc != xc::XCType::PBEsol &&
-        cfg.xc != xc::XCType::RevPBE && cfg.xc != xc::XCType::RPBE && cfg.xc != xc::XCType::BLYP &&
-        cfg.xc != xc::XCType::OptB88VdW)
+    if (uks && cfg.xc() != xc::XCType::PADE && cfg.xc() != xc::XCType::PBE && cfg.xc() != xc::XCType::PBEsol &&
+        cfg.xc() != xc::XCType::RevPBE && cfg.xc() != xc::XCType::RPBE && cfg.xc() != xc::XCType::BLYP &&
+        cfg.xc() != xc::XCType::OptB88VdW)
     {
         throw std::runtime_error("gpw_forces kpoints UKS: xc::XCType must be "
                                  "PADE, PBE, PBEsol, RevPBE, "
@@ -1068,7 +962,7 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
             owner[u] = a;
     }
 
-    const double eps = cfg.eps_default;
+    const double eps = cfg.eps_default();
     const auto& radii = geometry.ao.radii;
     const double rmax = geometry.ao.rmax;
     std::vector<std::array<GridBasisFunction, 3>> dphi(nb);
@@ -1101,7 +995,7 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
             std::vector<CplxMatrix> S_k;
             std::vector<CplxMatrix> T_k;
             internal::build_overlap_kinetic_k(basis, radii, geometry.cell.data(), mimg, kBuildScreen, kpts, S_k, T_k,
-                                              cfg.local_pp_on_grid ? 0 : eps);
+                                              cfg.local_pp_on_grid() ? 0 : eps);
             std::vector<double> weights(static_cast<std::size_t>(nk));
             for (int ik = 0; ik < nk; ++ik)
                 weights[static_cast<std::size_t>(ik)] = kpts[static_cast<std::size_t>(ik)].weight;
@@ -1180,17 +1074,17 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
         const PoissonResult es = solve_poisson(grid, n_tot);
         if (uks)
         {
-            const XcOnGridSpin xc = cfg.xc == xc::XCType::PBE
+            const XcOnGridSpin xc = cfg.xc() == xc::XCType::PBE
                                         ? xc_grid_pbe_spin(grid, rho_a, rho_b)
-                                        : (cfg.xc == xc::XCType::PBEsol
+                                        : (cfg.xc() == xc::XCType::PBEsol
                                                ? xc_grid_pbesol_spin(grid, rho_a, rho_b)
-                                               : (cfg.xc == xc::XCType::RevPBE
+                                               : (cfg.xc() == xc::XCType::RevPBE
                                                       ? xc_grid_revpbe_spin(grid, rho_a, rho_b)
-                                                      : (cfg.xc == xc::XCType::RPBE
+                                                      : (cfg.xc() == xc::XCType::RPBE
                                                              ? xc_grid_rpbe_spin(grid, rho_a, rho_b)
-                                                             : (cfg.xc == xc::XCType::BLYP
+                                                             : (cfg.xc() == xc::XCType::BLYP
                                                                     ? xc_grid_blyp_spin(grid, rho_a, rho_b)
-                                                                    : (cfg.xc == xc::XCType::OptB88VdW
+                                                                    : (cfg.xc() == xc::XCType::OptB88VdW
                                                                            ? xc_grid_optb88_vdw_spin(grid, rho_a, rho_b)
                                                                            : xc_grid_pade_lsd(grid, rho_a, rho_b))))));
             rebuilt.veff_a.resize(rho.size());
@@ -1204,26 +1098,25 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
         else
         {
             const XcOnGrid xc =
-                cfg.xc == xc::XCType::PBE
+                cfg.xc() == xc::XCType::PBE
                     ? xc_grid_pbe(grid, rho)
-                    : (cfg.xc == xc::XCType::PBEsol
+                    : (cfg.xc() == xc::XCType::PBEsol
                            ? xc_grid_pbesol(grid, rho)
-                           : (cfg.xc == xc::XCType::RevPBE
+                           : (cfg.xc() == xc::XCType::RevPBE
                                   ? xc_grid_revpbe(grid, rho)
-                                  : (cfg.xc == xc::XCType::RPBE
+                                  : (cfg.xc() == xc::XCType::RPBE
                                          ? xc_grid_rpbe(grid, rho)
-                                         : (cfg.xc == xc::XCType::BLYP
+                                         : (cfg.xc() == xc::XCType::BLYP
                                                 ? xc_grid_blyp(grid, rho)
-                                                : (cfg.xc == xc::XCType::OptB88VdW ? xc_grid_optb88_vdw(grid, rho)
-                                                                                   : xc_grid_pade(grid, rho))))));
+                                                : (cfg.xc() == xc::XCType::OptB88VdW ? xc_grid_optb88_vdw(grid, rho)
+                                                                                     : xc_grid_pade(grid, rho))))));
             rebuilt.veff.resize(rho.size());
             for (std::size_t g = 0; g < rho.size(); ++g)
                 rebuilt.veff[g] = es.v_r[g] + xc.vxc_r[g] + v_locsr[g];
         }
-        if (cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10)
+        if (const auto nonlocal = nonlocal_correlation(cfg.dispersion()))
         {
-            NonlocalVdwOnGrid nl =
-                nonlocal_vdw_on_grid(grid, rho, cfg.vdw_df, cfg.vdw_df2, cfg.rvv10, /*potential=*/true);
+            const NonlocalVdwOnGrid nl = nonlocal_vdw_on_grid(grid, rho, *nonlocal, /*potential=*/true);
             if (uks)
             {
                 for (std::size_t g = 0; g < rho.size(); ++g)
@@ -1250,9 +1143,9 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
 
     // Overlap and kinetic Pulay terms. Nonlocal force uses the same
     // separable Bloch projector overlaps as the SCF operator.
-    const double orbital_eps = cfg.local_pp_on_grid ? 0 : eps;
+    const double orbital_eps = cfg.local_pp_on_grid() ? 0 : eps;
     const OrbitalSupport support(basis, orbital_eps);
-    if (!cfg.local_pp_on_grid)
+    if (!cfg.local_pp_on_grid())
         add_local_k_forces(geometry, dphi, owner, P_k, eps, forces);
     internal::add_nonlocal_kb_k_forces(geometry, dphi, owner, std::span(P_k),
                                        /*screen=*/1e-12, forces, orbital_eps);
@@ -1269,7 +1162,7 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
             {
                 const int A = owner[static_cast<std::size_t>(mu)];
                 const GridBasisFunction& dmu = dphi[mu][k];
-                const double rdmu = cfg.local_pp_on_grid ? drad[mu][k] : radii[mu];
+                const double rdmu = cfg.local_pp_on_grid() ? drad[mu][k] : radii[mu];
                 double f = 0.0;
                 for (int nu = 0; nu < nb; ++nu)
                 {
@@ -1415,102 +1308,13 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
         }
     }
 
-    add_ionic_grid_forces(grid, atoms, true, v_es, cfg.local_pp_on_grid ? &rho : nullptr, forces);
+    add_ionic_grid_forces(grid, atoms, true, v_es, cfg.local_pp_on_grid() ? &rho : nullptr, forces);
 
     const auto core_overlap = make_core_overlap_model(atoms, geometry.cell.data(), true);
     add_core_overlap_forces(core_overlap, forces);
 
-    // Geometry-only dispersion (same as Γ assemble_gpw_forces).
-    // MBD was previously counted for mutual exclusion but not folded in —
-    // multi-k product path must match Γ for d3/d3bj/d4/ts/xdm/mbd.
-    {
-        const bool periodic = true;
-        const int na = static_cast<int>(atoms.size());
-        const int n_disp = (cfg.d3 ? 1 : 0) + (cfg.d3bj ? 1 : 0) + (cfg.d4 ? 1 : 0) + (cfg.ts ? 1 : 0) +
-                           (cfg.xdm ? 1 : 0) + (cfg.mbd ? 1 : 0);
-        require_fixed_volumes(cfg);
-        if (n_disp > 1)
-        {
-            throw std::runtime_error("GPW k-forces: d3, d3bj, d4, ts, xdm, and mbd are mutually "
-                                     "exclusive");
-        }
-        if (cfg.d3 || cfg.d3bj || cfg.d4 || cfg.ts || cfg.xdm || cfg.mbd)
-        {
-            std::vector<int> Z(static_cast<std::size_t>(na));
-            std::vector<std::array<double, 3>> pos(static_cast<std::size_t>(na));
-            for (int i = 0; i < na; ++i)
-            {
-                Z[static_cast<std::size_t>(i)] = atoms[static_cast<std::size_t>(i)].z;
-                pos[static_cast<std::size_t>(i)] = {atoms[static_cast<std::size_t>(i)].pos[0],
-                                                    atoms[static_cast<std::size_t>(i)].pos[1],
-                                                    atoms[static_cast<std::size_t>(i)].pos[2]};
-            }
-            if (cfg.mbd)
-            {
-                // Same isolated / periodic switch as Γ + fold_dispersion.
-                const bool mbd_per = cfg.mbd_k_mesh[0] > 0 || cfg.mbd_k_mesh[1] > 0 || cfg.mbd_k_mesh[2] > 0;
-                if (mbd_per && cfg.nonperiodic)
-                {
-                    throw std::runtime_error("GPW k-forces MBD: mbd_k_mesh "
-                                             "requires a periodic cell");
-                }
-                const MbdResult mbd = mbd_rsscs_pbe(Z, pos, geometry.cell.data(), mbd_per, 0.83, 6.0, {},
-                                                    mbd_per ? cfg.mbd_k_mesh : nullptr);
-                for (int i = 0; i < na; ++i)
-                {
-                    for (int k = 0; k < 3; ++k)
-                        forces[i][k] += mbd.forces[static_cast<std::size_t>(i)][k];
-                }
-            }
-            else if (cfg.xdm)
-            {
-                constexpr double kRcutXdm = 50.0 * kDispersionAngstromInBohr;
-                const XdmResult xdm = xdm_pbe(Z, pos, geometry.cell.data(), periodic, kRcutXdm);
-                for (int i = 0; i < na; ++i)
-                {
-                    for (int k = 0; k < 3; ++k)
-                        forces[i][k] += xdm.forces[static_cast<std::size_t>(i)][k];
-                }
-            }
-            else if (cfg.ts)
-            {
-                constexpr double kRcutTs = 50.0 * kDispersionAngstromInBohr;
-                const TsResult ts = ts_pbe(Z, pos, geometry.cell.data(), periodic, kRcutTs, 0.94, 20.0);
-                for (int i = 0; i < na; ++i)
-                {
-                    for (int k = 0; k < 3; ++k)
-                        forces[i][k] += ts.forces[static_cast<std::size_t>(i)][k];
-                }
-            }
-            else if (cfg.d4)
-            {
-                const double s9 = cfg.d4_atm ? 1.0 : 0.0;
-                const cpu::scf::D4Result d4 = cpu::scf::dftd4(Z, pos, geometry.cell.data(), periodic, /*s6=*/1.0,
-                                                              /*s8=*/0.95948085, /*a1=*/0.38574991, /*a2=*/4.80688534,
-                                                              /*ga=*/3.0, /*gc=*/2.0, /*wf=*/6.0, /*charge=*/0.0,
-                                                              /*cn_cut=*/30.0, /*disp2_cut=*/60.0, s9);
-                for (int i = 0; i < na; ++i)
-                {
-                    for (int k = 0; k < 3; ++k)
-                        forces[i][k] += d4.forces[static_cast<std::size_t>(i)][k];
-                }
-            }
-            else
-            {
-                const D3Result d3 = cfg.d3
-                                        ? dftd3_pbe(Z, pos, geometry.cell.data(), periodic, dispersion::D3Params{},
-                                                    cfg.d3_rcut_bohr, cfg.d3_atm)
-                                        : dftd3_pbe_bj(Z, pos, geometry.cell.data(), periodic, dispersion::D3Params{},
-                                                       cfg.d3_rcut_bohr, 1.0, 0.7875, 0.4289, 4.4407,
-                                                       /*tanh_cn=*/true, cfg.d3_atm);
-                for (int i = 0; i < na; ++i)
-                {
-                    for (int k = 0; k < 3; ++k)
-                        forces[i][k] += d3.forces[static_cast<std::size_t>(i)][k];
-                }
-            }
-        }
-    }
+    require_fixed_volumes(cfg.dispersion());
+    add_geometry_dispersion_forces(atoms, geometry.cell, /*periodic=*/true, cfg.dispersion(), forces);
 
     workspace.add_d2_forces(forces);
     return forces;
@@ -1562,7 +1366,7 @@ std::vector<std::array<double, 3>> gpw_forces_from_scf(const GpwGeometry& geomet
     // Multi-k payload is C_occ_k / eps_k (not Γ P/C/eps). Branch first so
     // product evaluators can reuse one SCF on the k-path (gpw-mbd-kpoint-forces)
     // and so a k-path result is never rejected for missing Γ orbitals.
-    if (uses_kpath(cfg) || scf.n_kpts > 0)
+    if (cfg.uses_kpath() || scf.n_kpts > 0)
         return assemble_gpw_forces_kpoints(geometry, cfg, scf, workspace);
 
     if (scf.P.size() == 0 || scf.C.size() == 0 || scf.eps.empty())
@@ -1571,21 +1375,21 @@ std::vector<std::array<double, 3>> gpw_forces_from_scf(const GpwGeometry& geomet
     if (cfg.is_uks())
     {
         // W = Wα + Wβ with occupancy 1 per spin orbital.
-        RealMatrix W = energy_weighted_gamma(scf.C, scf.eps, cfg.n_alpha, 1.0);
-        if (cfg.n_beta > 0)
+        RealMatrix W = energy_weighted_gamma(scf.C, scf.eps, cfg.n_alpha(), 1.0);
+        if (cfg.n_beta() > 0)
         {
             if (scf.C_beta.size() == 0 || scf.eps_beta.empty() || scf.P_beta.size() == 0)
             {
                 throw std::runtime_error("gpw_forces_from_scf: UKS result "
                                          "missing β orbitals/density");
             }
-            W += energy_weighted_gamma(scf.C_beta, scf.eps_beta, cfg.n_beta, 1.0);
+            W += energy_weighted_gamma(scf.C_beta, scf.eps_beta, cfg.n_beta(), 1.0);
         }
         return assemble_gpw_forces(geometry, cfg, scf.P, W, &scf.P_beta, &workspace);
     }
 
     // Closed-shell RKS: W_μν = Σ_i 2 ε_i C_μi C_νi (occupied).
-    const int n_occ = cfg.n_occ > 0 ? cfg.n_occ : static_cast<int>(scf.eps.size());
+    const int n_occ = cfg.n_occ() > 0 ? cfg.n_occ() : static_cast<int>(scf.eps.size());
     RealMatrix W = energy_weighted_gamma(scf.C, scf.eps, n_occ, 2.0);
     return assemble_gpw_forces(geometry, cfg, scf.P, W, nullptr, &workspace);
 }
@@ -1656,9 +1460,9 @@ std::vector<std::array<double, 3>> gpw_forces_at_density(const GpwGeometry& geom
         throw std::invalid_argument("gpw_forces_at_density (UKS): C_a rows must equal nb");
     if (C_b.size() > 0 && static_cast<int>(C_b.shape(0)) != nb)
         throw std::invalid_argument("gpw_forces_at_density (UKS): C_b rows must equal nb");
-    if (cfg.n_alpha > 0 && (C_a.size() == 0 || static_cast<int>(C_a.shape(1)) != cfg.n_alpha))
+    if (cfg.n_alpha() > 0 && (C_a.size() == 0 || static_cast<int>(C_a.shape(1)) != cfg.n_alpha()))
         throw std::invalid_argument("gpw_forces_at_density (UKS): C_a must be nb × n_alpha");
-    if (cfg.n_beta > 0 && (C_b.size() == 0 || static_cast<int>(C_b.shape(1)) != cfg.n_beta))
+    if (cfg.n_beta() > 0 && (C_b.size() == 0 || static_cast<int>(C_b.shape(1)) != cfg.n_beta()))
         throw std::invalid_argument("gpw_forces_at_density (UKS): C_b must be nb × n_beta");
 
     RealMatrix W = energy_weighted_fixed(C_a, H_a, nb);

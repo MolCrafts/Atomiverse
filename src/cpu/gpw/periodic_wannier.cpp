@@ -134,8 +134,8 @@ std::vector<std::array<double, 3>> resolve_trials(const std::vector<std::array<d
     if (static_cast<int>(trial_centers.size()) != n_wann)
     {
         throw std::invalid_argument("PeriodicWannier::compute: give one trial centre per Wannier "
-                                    "function of each spin channel in trial_centers, or set "
-                                    "use_projection = false");
+                                    "function of each spin channel, or start from the bands "
+                                    "with set_projection(std::nullopt)");
     }
     return trial_centers;
 }
@@ -244,40 +244,60 @@ std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang)
 
 // ── Main compute ──────────────────────────────────────────────────────────
 
+void PeriodicWannier::set_k_mesh(int points)
+{
+    if (points < 2)
+        throw std::invalid_argument("gpw::PeriodicWannier: k_mesh must be >= 2 (got " + std::to_string(points) + ")");
+    k_mesh_ = points;
+}
+
+void PeriodicWannier::set_convergence(double tol)
+{
+    if (!(tol > 0) || !std::isfinite(tol))
+        throw std::invalid_argument("gpw::PeriodicWannier: tol must be finite and > 0");
+    tol_ = tol;
+}
+
+void PeriodicWannier::set_max_iter(int max_iter)
+{
+    if (max_iter < 0)
+    {
+        throw std::invalid_argument("gpw::PeriodicWannier: max_iter must be >= 0 (got " + std::to_string(max_iter) +
+                                    ")");
+    }
+    max_iter_ = max_iter;
+}
+
+void PeriodicWannier::set_step(double step)
+{
+    if (!(step > 0) || !std::isfinite(step))
+        throw std::invalid_argument("gpw::PeriodicWannier: step must be finite and > 0");
+    step_ = step;
+}
+
+void PeriodicWannier::set_projection(std::optional<electronic::GaussianProjection> projection)
+{
+    if (projection && (!(projection->alpha_ang > 0) || !std::isfinite(projection->alpha_ang)))
+        throw std::invalid_argument("gpw::PeriodicWannier: the projection alpha_ang must be finite and > 0");
+    projection_ = std::move(projection);
+}
+
 PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) const
 {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) { return compute(method, native); });
-    if (method.smearing != ATV::electronic::Smearing::none)
+    if (method.smearing() != ATV::electronic::Smearing::none)
     {
         throw std::invalid_argument("PeriodicWannier::compute: requires an insulator (no metallic "
                                     "smearing)");
     }
+    internal::GpwDftAccess::require_built(method, "gpw::PeriodicWannier::compute");
     const bool uks = method.is_uks();
-    if (!uks && method.n_occ < 1)
-        throw std::invalid_argument("PeriodicWannier::compute: n_occ must be >= 1");
-    if (uks && method.n_alpha + method.n_beta < 1)
-        throw std::invalid_argument("PeriodicWannier::compute: n_alpha + n_beta must be >= 1");
-    if (k_mesh < 1)
-        throw std::invalid_argument("PeriodicWannier::compute: k_mesh must be >= 1");
-    if (max_iter < 0)
-        throw std::invalid_argument("PeriodicWannier::compute: max_iter must be >= 0");
-    if (!(tol > 0.0))
-        throw std::invalid_argument("PeriodicWannier::compute: tol must be > 0");
-    if (!(step > 0.0))
-        throw std::invalid_argument("PeriodicWannier::compute: step must be > 0");
-    if (!(proj_alpha_ang > 0.0))
-        throw std::invalid_argument("PeriodicWannier::compute: proj_alpha_ang must be > 0");
-    if (method.nonperiodic)
+    if (method.nonperiodic())
         throw std::invalid_argument("PeriodicWannier::compute: requires a periodic cell");
 
-    const int N = k_mesh;
-    method.k_mesh[0] = N;
-    method.k_mesh[1] = N;
-    method.k_mesh[2] = N;
-    method.k_time_reversal = false;
-    method.k_points.clear();
-    method.k_point_weights.clear();
+    const int N = k_mesh_;
+    method.set_k_points(ATV::electronic::MonkhorstPack{{N, N, N}, /*gamma_centered=*/false, /*time_reversal=*/false});
 
     const GpwResult& res = method.calc_energy(frame);
     PeriodicWannierResult out;
@@ -290,8 +310,7 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
     }
     if (res.n_kpts < 1 || res.k_frac.empty())
     {
-        throw std::runtime_error("PeriodicWannier::compute: multi-k payload missing after run "
-                                 "(need k_mesh > 1 or explicit k list)");
+        throw std::runtime_error("PeriodicWannier::compute: multi-k payload missing after run");
     }
     if (res.n_kpts != N * N * N)
     {
@@ -299,11 +318,9 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
                                  std::to_string(res.n_kpts));
     }
 
-    const int n_up = uks ? method.n_alpha : method.n_occ;
-    const int n_dn = uks ? method.n_beta : 0;
+    const int n_up = uks ? method.n_alpha() : method.n_occ();
+    const int n_dn = uks ? method.n_beta() : 0;
     const int n_total = n_up + n_dn;
-    if (n_total < 1)
-        throw std::invalid_argument("PeriodicWannier::compute: empty occupied manifold");
 
     const auto& geometry = internal::GpwDftAccess::geometry(method);
     const double a0 = units::kBohrInAngstrom;
@@ -318,7 +335,7 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
         const auto& b = mesh.star[link.star].b_cart;
         steps.push_back({link.from, link.to, {b[0] * a0, b[1] * a0, b[2] * a0}});
     }
-    const internal::OccupiedLinks links(geometry, res.k_frac, std::move(steps), method.eps_default);
+    const internal::OccupiedLinks links(geometry, res.k_frac, std::move(steps), method.eps_default());
 
     out.converged = true;
     out.n_wann_up = uks ? n_up : 0;
@@ -331,13 +348,13 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
             continue;
         const auto& orbitals = s == 0 ? res.C_k : res.C_k_beta;
         auto gauge = std::vector<CplxMatrix>(res.n_kpts, CplxMatrix(xt::eye<Cdouble>(n)));
-        if (use_projection)
+        if (projection_)
         {
-            gauge = projection_gauge(geometry, res.k_frac, orbitals, resolve_trials(trial_centers, n, geometry),
-                                     proj_alpha_ang);
+            gauge = projection_gauge(geometry, res.k_frac, orbitals, resolve_trials(projection_->centers, n, geometry),
+                                     projection_->alpha_ang);
         }
         const auto channel =
-            electronic::localize_wannier(mesh, links.overlaps(orbitals, n), std::move(gauge), max_iter, tol, step);
+            electronic::localize_wannier(mesh, links.overlaps(orbitals, n), std::move(gauge), max_iter_, tol_, step_);
         for (int w = 0; w < n; ++w)
         {
             out.centers.push_back(channel.spread.centers[w]);

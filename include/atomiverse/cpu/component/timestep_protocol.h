@@ -44,7 +44,7 @@ class TimestepProvider
 /// @brief Demand side: a component/method that must know the nuclear dt.
 ///
 /// Implemented by methods whose internal propagation shares the nuclear
-/// clock (e.g. `cpu::gpw::GPWEvaluator` under `cpmd = true`).
+/// clock (e.g. `cpu::gpw::GPWEvaluator` in `CarParrinello`).
 class TimestepConsumer
 {
   public:
