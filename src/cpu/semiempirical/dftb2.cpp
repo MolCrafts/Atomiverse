@@ -1297,6 +1297,41 @@ struct Scc3obResult {
 struct DFTB2::Workspace {
     using Base = cpu::Driver<ATV::scc::Phase>;
     DFTB2* owner;
+    gpw::AtmWorkspace atm;
+    const dispersion::D3Params* dispersion_params = nullptr;
+    void prepare_dispersion(const Frame& frame) {
+        if (!owner->d3)
+            return;
+        // The compact CP2K table lacks C and N. Complete the ordered SK
+        // pairs once from the in-tree simple-dftd3 reference states.
+        static const auto params = [] {
+            dispersion::D3Params p;
+            const auto& ref = gpw::d3_molecular_reference();
+            for (int a : {1, 6, 7, 8}) {
+                p.rcov[a] = ref.rcov[a];
+                p.r2r4[a] = ref.r2r4[a];
+                for (int b : {1, 6, 7, 8}) {
+                    auto& pairs = p.c6ab[a][b];
+                    pairs.clear();
+                    for (int i = 0; i < ref.reference_count[a]; ++i)
+                        for (int j = 0; j < ref.reference_count[b]; ++j)
+                            pairs.push_back({ref.c6[a][b][7 * i + j],
+                                             ref.reference_cn[a][i],
+                                             ref.reference_cn[b][j]});
+                }
+            }
+            return p;
+        }();
+        dispersion_params = &params;
+        if (owner->d3_atm) {
+            double cell[3]{};
+            if (owner->d3_periodic)
+                for (int a = 0; a < 3; ++a)
+                    cell[a] = frame.box.length(a) * units::kAngstromInBohr;
+            atm.resize(frame.nlocal(), owner->d3_periodic ? cell : nullptr);
+        }
+    }
+
     std::optional<internal::Gfn1Filling> filling;
     std::vector<double> scaled;
     int pairs = -1;
@@ -2757,11 +2792,13 @@ DFTB2& DFTB2::predictor(int order) & {
 void DFTB2::reset_predictor() { workspace_->recorded = workspace_->next = 0; }
 
 void DFTB2::build_on(Runtime& rt) {
+    workspace_->prepare_dispersion(rt.frame());
     workspace_->prepare_spin(rt.frame());
     cpu::Driver<ATV::scc::Phase>::build_on(rt);
 }
 
 void DFTB2::prepare(const BuildContext& ctx) {
+    workspace_->prepare_dispersion(ctx.frame);
     workspace_->prepare_spin(ctx.frame);
     cpu::Driver<ATV::scc::Phase>::build();
 }
@@ -2780,6 +2817,7 @@ void DFTB2::destroy(const DestroyContext& ctx) {
 }
 
 void DFTB2::run(const Frame& frame) {
+    workspace_->prepare_dispersion(frame);
     compute(frame, false, false, true, nullptr);
 }
 
@@ -2789,6 +2827,7 @@ void DFTB2::run(Frame& frame) {
                            [&](Frame& native) { run(native); });
         return;
     }
+    workspace_->prepare_dispersion(frame);
     compute(frame, false, false, true, nullptr);
     publish(frame, false, false, false);
 }
@@ -2799,6 +2838,7 @@ void DFTB2::forces(Frame& frame) {
                            [&](Frame& native) { forces(native); });
         return;
     }
+    workspace_->prepare_dispersion(frame);
     compute(frame, true, false, true, nullptr);
     publish(frame, true, false, false);
 }
@@ -2819,6 +2859,7 @@ std::array<double, 6> DFTB2::stress(Frame& frame) {
         return result;
     }
     workspace_->prepare_force_3ob(frame);
+    workspace_->prepare_dispersion(frame);
     compute(frame, false, true, true, nullptr);
     publish(frame, false, true, false);
     auto result = last_stress_;
@@ -3176,26 +3217,6 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
     // Optional Grimme D3(BJ): geometry-only additive correction (no SCC re-entry).
     e_disp_ = 0.0;
     if (d3) {
-        // The compact CP2K table lacks C and N. Complete the ordered SK
-        // pairs once from the in-tree simple-dftd3 reference states.
-        static const auto params = [] {
-            dispersion::D3Params p;
-            const auto& ref = gpw::d3_molecular_reference();
-            for (int a : {1, 6, 7, 8}) {
-                p.rcov[a] = ref.rcov[a];
-                p.r2r4[a] = ref.r2r4[a];
-                for (int b : {1, 6, 7, 8}) {
-                    auto& pairs = p.c6ab[a][b];
-                    pairs.clear();
-                    for (int i = 0; i < ref.reference_count[a]; ++i)
-                        for (int j = 0; j < ref.reference_count[b]; ++j)
-                            pairs.push_back({ref.c6[a][b][7 * i + j],
-                                             ref.reference_cn[a][i],
-                                             ref.reference_cn[b][j]});
-                }
-            }
-            return p;
-        }();
         const int n_at = f.nlocal();
         const int* type = f.span(kAtom_atomic_number).data();
         const StorageReal* x = f.span(kAtom_x);
@@ -3231,10 +3252,13 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         if (!(d3_cutoff > 0.0) || !std::isfinite(d3_cutoff))
             throw std::runtime_error(
                 "DFTB2 D3: d3_cutoff must be positive and finite");
+        if (!workspace_->dispersion_params)
+            throw std::runtime_error(
+                "D3 was enabled after setup, rebuild DFTB2");
         const gpw::D3Result res = gpw::dftd3_pbe_bj(
-            Z, pos, cell, periodic, params, d3_cutoff * units::kAngstromInBohr,
-            d3_s6, d3_s8, d3_a1, d3_a2,
-            /*cp2k_cn=*/false, d3_atm);
+            Z, pos, cell, periodic, *workspace_->dispersion_params,
+            d3_cutoff * units::kAngstromInBohr, d3_s6, d3_s8, d3_a1, d3_a2,
+            /*cp2k_cn=*/false, d3_atm, &workspace_->atm);
 
         e_disp_ = res.energy * units::kHartreeInEv;
         energy_ += e_disp_;

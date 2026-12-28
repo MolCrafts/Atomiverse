@@ -1584,8 +1584,9 @@ Each edge contributes its squared-distance derivative to the image
 virial and forces, and its logarithmic derivative of √C6 to the existing
 coordination chain. CP2K uses a different coordination function and
 ties s9 to s6. DFTB2 keeps s9 at one independently of BJ scaling.
-Caching the pair coefficients and forward images costs O(N² + Σ mᵢ)
-storage for mᵢ images per anchor. Testing closing edges costs O(Σ mᵢ²).
+For N atoms and T threads, setup reserves O(N² M + TN)
+storage, where M bounds the images per pair in the 80 Bohr bounding box.
+Testing closing edges costs O(Σ mᵢ²) for mᵢ actual images at anchor i.
 
 Absolute gates for totals and on-minus-off differences are 1e-6 eV
 for energy and dispersion, 1e-8 eV for additive accounting, 1e-5 and

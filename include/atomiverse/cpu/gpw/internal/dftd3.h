@@ -63,6 +63,30 @@ struct D3Result {
     double virial[6] = {0, 0, 0, 0, 0, 0};
 };
 
+/// @brief Grimme ATM storage sized at method setup.
+struct AtmWorkspace {
+    // Logarithmic derivatives of sqrt(C6) multiply the whole triangle energy.
+    struct AtmPair {
+        double root, radius, left, right;
+    };
+    struct AtmImage {
+        int atom;
+        double squared;
+        std::array<double, 3> displacement;
+    };
+
+    struct Partial {
+        D3Result result;
+        std::vector<double> cn;
+    };
+    std::vector<AtmPair> pairs;
+    std::vector<std::vector<AtmImage>> images;
+    std::vector<Partial> partials;
+    /// @brief Reserve forward images and reduction buffers.
+    /// @param n Atom count. @param cell Periodic lengths [Bohr], null for molecules.
+    void resize(int n, const double* cell);
+};
+
 /// @brief Largest atomic number of the complete simple-dftd3 reference set.
 inline constexpr int kD3MolecularMaxElem = 103;
 
@@ -182,6 +206,7 @@ D3Result dftd3_pbe(const std::vector<int>& Z,
 /// @param cp2k_cn   Use CP2K coordination-number form (GPW parity).
 /// @param calculate_c9 Include ATM with s9 = s6 for CP2K or s9 = 1 and
 ///        a 40 Bohr cap on coordination and triple edges for Grimme CN.
+/// @param workspace Prepared Grimme ATM storage for mounted calculations.
 /// @return Energy [Hartree] and forces [Hartree/Bohr].
 D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                       const std::vector<std::array<double, 3>>& pos_bohr,
@@ -190,7 +215,8 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                       double rcut_bohr = 94.2, double s6 = 1.0,
                       double s8 = 0.7875, double a1 = 0.4289,
                       double a2 = 4.4407, bool cp2k_cn = false,
-                      bool calculate_c9 = false);
+                      bool calculate_c9 = false,
+                      AtmWorkspace* workspace = nullptr);
 
 } // namespace gpw
 } // namespace cpu

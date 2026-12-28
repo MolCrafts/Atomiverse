@@ -10,6 +10,9 @@
 
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -597,34 +600,33 @@ void cnparam_grimme(double rab, double rcovab, double& cnab, double& dcnab) {
     dcnab = -ff * ff * kK1 * rr / rab * ee;
 }
 
-// Logarithmic derivatives of sqrt(C6) multiply the whole triangle energy.
-struct AtmPair {
-    double root, radius, left, right;
-};
-struct AtmImage {
-    int atom;
-    double squared;
-    std::array<double, 3> displacement;
-};
 std::size_t pair_slot(int i, int j) {
     return static_cast<std::size_t>(j) * (j + 1) / 2 + i; // i <= j
 }
 
 // simple-dftd3 1.7.0 damping/atm.f90, get_atm_dispersion_derivs.
 // The BJ traversal already visits each forward image within the common cutoff.
-void accumulate_grimme_atm(const std::vector<std::vector<AtmImage>>& images,
-                           const std::vector<AtmPair>& pairs, double cutoff2,
-                           double& energy, D3Result& result,
-                           std::vector<double>& adjoint) {
+void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, double& energy,
+                           D3Result& result, std::vector<double>& adjoint) {
+    const auto& images = work.images;
+    const auto& pairs = work.pairs;
     const int n = static_cast<int>(images.size());
 #ifdef _OPENMP
-#pragma omp parallel if (n > 8)
+#pragma omp parallel if (n > 8) num_threads(work.partials.size())
 #endif
     {
-        D3Result local;
-        local.forces.resize(n);
-        std::vector<double> cn(n);
-        auto edge = [&](int i, int j, const AtmPair& pair,
+        int thread = 0;
+#ifdef _OPENMP
+        thread = omp_get_thread_num();
+#endif
+        auto& local = work.partials[thread].result;
+        auto& cn = work.partials[thread].cn;
+        local.energy = 0;
+        std::fill_n(local.virial, 6, 0.);
+        std::fill(local.forces.begin(), local.forces.end(),
+                  std::array<double, 3>{});
+        std::fill(cn.begin(), cn.end(), 0.);
+        auto edge = [&](int i, int j, const AtmWorkspace::AtmPair& pair,
                         const std::array<double, 3>& d, double slope,
                         double e) {
             cn[i] += e * pair.left;
@@ -697,12 +699,38 @@ void accumulate_grimme_atm(const std::vector<std::vector<AtmImage>>& images,
 }
 } // namespace
 
+void AtmWorkspace::resize(int n, const double* cell) {
+    pairs.resize(pair_slot(0, n));
+    images.resize(n);
+    // Each axis spans an interval of at most 80 Bohr, independent of origin.
+    std::size_t copies = 1;
+    if (cell)
+        for (int a = 0; a < 3; ++a) {
+            if (!(cell[a] > 0))
+                throw std::invalid_argument(
+                    "ATM requires positive cell lengths");
+            copies *= 1 + static_cast<std::size_t>(80 / cell[a]);
+        }
+    for (int i = 0; i < n; ++i)
+        images[i].reserve((n - i) * copies);
+    int threads = 1;
+#ifdef _OPENMP
+    if (n > 8)
+        threads = std::min(n, omp_get_max_threads());
+#endif
+    partials.resize(threads);
+    for (auto& part : partials) {
+        part.result.forces.resize(n);
+        part.cn.resize(n);
+    }
+}
+
 D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                       const std::vector<std::array<double, 3>>& pos_bohr,
                       const double cell_bohr[3], bool periodic,
                       const dispersion::D3Params& params, double rcut_bohr,
                       double s6, double s8, double a1, double a2, bool cp2k_cn,
-                      bool calculate_c9) {
+                      bool calculate_c9, AtmWorkspace* workspace) {
     const int n = static_cast<int>(Z.size());
     D3Result res;
     res.forces.assign(n, {0.0, 0.0, 0.0});
@@ -757,8 +785,17 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
     std::vector<double> dEdCN(n, 0.0);
     double energy = 0.0;
     const bool grimme_atm = calculate_c9 && !cp2k_cn;
-    std::vector<AtmPair> pairs(grimme_atm ? pair_slot(0, n) : 0);
-    std::vector<std::vector<AtmImage>> images(grimme_atm ? n : 0);
+    AtmWorkspace standalone;
+    if (grimme_atm) {
+        if (!workspace) {
+            standalone.resize(n, periodic ? cell_bohr : nullptr);
+            workspace = &standalone;
+        }
+        if (workspace->images.size() != Z.size())
+            throw std::runtime_error("ATM atom count changed, rebuild DFTB2");
+        for (auto& list : workspace->images)
+            list.clear();
+    }
 
     for (int i = 0; i < n; ++i) {
         const int za = Z[i];
@@ -772,8 +809,9 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
             if (c6 <= 0.0)
                 continue;
             if (grimme_atm)
-                pairs[pair_slot(i, j)] = {std::sqrt(c6), params.r0ab[za][zb],
-                                          dc6a / (2 * c6), dc6b / (2 * c6)};
+                workspace->pairs[pair_slot(i, j)] = {
+                    std::sqrt(c6), params.r0ab[za][zb], dc6a / (2 * c6),
+                    dc6b / (2 * c6)};
             const double r2r4ab = params.r2r4[za] * params.r2r4[zb];
             const double c8 = 3.0 * c6 * r2r4ab;
             const double dc8a = 3.0 * dc6a * r2r4ab;
@@ -800,8 +838,14 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                         const double r2 = rx * rx + ry * ry + rz * rz;
                         if (r2 > rcut2 || r2 <= 1.0e-6)
                             continue;
-                        if (grimme_atm && r2 <= cn2)
-                            images[i].push_back({j, r2, {-rx, -ry, -rz}});
+                        if (grimme_atm && r2 <= cn2) {
+                            auto& list = workspace->images[i];
+                            if (list.size() == list.capacity())
+                                throw std::runtime_error(
+                                    "ATM cell contracted beyond image "
+                                    "capacity, rebuild DFTB2");
+                            list.push_back({j, r2, {-rx, -ry, -rz}});
+                        }
                         const double dr = std::sqrt(r2);
                         const double r6 = r2 * r2 * r2;
                         const double r8 = r6 * r2;
@@ -859,7 +903,7 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
     }
 
     if (grimme_atm) {
-        accumulate_grimme_atm(images, pairs, cn2, energy, res, dEdCN);
+        accumulate_grimme_atm(*workspace, cn2, energy, res, dEdCN);
     } else if (calculate_c9) {
         // D3 ATM uses s9 = s6 (CP2K qs_dispersion_d3), independent of BJ s8.
         accumulate_atm_c9(Z, pos_bohr, cell_bohr, periodic, params, cn, rcut,

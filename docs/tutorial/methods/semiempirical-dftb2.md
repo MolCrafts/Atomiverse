@@ -85,6 +85,8 @@ and all three triangle edges. These have an additional 40 Bohr cap. Match `Cutof
 DFTB+ to the pair distance in Bohr and set `CutoffCN` to the capped value. The default is about 49.85 Å.
 Check cutoff convergence carefully because the number of candidate triples
 grows quadratically with the number of images inside the cutoff.
+Configure dispersion before mounting the method. Rebuild after changing the
+atom count or if cell contraction exhausts the reserved image storage.
 
 The BJ defaults are `d3_s6 = 1`, `d3_s8 = 0.5883`, `d3_a1 = 0.5719`
 and `d3_a2 = 3.6017` Bohr. Changing them leaves the ATM scale at one.
