@@ -35,7 +35,7 @@ Layout layout()
 #endif
     return out;
 }
-void synchronize_error(const std::exception_ptr& error)
+void synchronize_error([[maybe_unused]] const Layout& mpi, const std::exception_ptr& error)
 {
     int failed = error ? 1 : 0;
 #ifdef ATV_HAS_MPI
@@ -52,7 +52,8 @@ void synchronize_error(const std::exception_ptr& error)
 }
 // One existing admission MAX also checks typed declaration agreement,
 // including a Gamma rank with no local blocks; no extra collective is added.
-void synchronize_admission(const std::exception_ptr& error, const std::optional<FixedSpinOccupations>& fixed)
+void synchronize_admission([[maybe_unused]] const Layout& mpi, const std::exception_ptr& error,
+                           const std::optional<FixedSpinOccupations>& fixed)
 {
     const long long kind = fixed ? 1 : 0;
     const long long na = fixed ? fixed->n_alpha : -1;
@@ -297,7 +298,7 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(const PWIons& ions, con
     {
         error = std::current_exception();
     }
-    synchronize_admission(error, bands.fixed_spin_occupations);
+    synchronize_admission(mpi, error, bands.fixed_spin_occupations);
     FrozenFunctionalVirial out;
     out.density_mismatch_l2 = bands.density_mismatch_l2;
     AccReal electrons = 0;
@@ -345,7 +346,7 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(const PWIons& ions, con
     {
         error = std::current_exception();
     }
-    synchronize_error(error);
+    synchronize_error(mpi, error);
     sum_band_terms(out.kinetic, out.nonlocal, electrons, mpi);
     require(std::isfinite(electrons) && std::abs(electrons - ions.n_elec) < 1e-8,
             "PW frozen functional: collective occupations disagree with reference");
@@ -405,7 +406,7 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(const PWIons& ions, con
     {
         error = std::current_exception();
     }
-    synchronize_error(error);
+    synchronize_error(mpi, error);
     for (const auto* term : {&out.kinetic, &out.hartree, &out.local, &out.nonlocal, &out.xc, &out.ionic})
         add(out.total, *term);
     for (int a = 0; a < 3; ++a)
