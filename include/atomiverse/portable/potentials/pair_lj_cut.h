@@ -32,7 +32,7 @@ struct HalfNeighborList {
 /// @brief Lennard-Jones 12-6 with a shifted cutoff, serial execution space.
 ///
 /// V(r) = 4ε[(σ/r)¹² − (σ/r)⁶] − V(rc)
-/// The force multiplier matches `PairLJCutKokkos::compute_fpair`:
+/// The force multiplier is
 /// `fpair = r6inv * (lj1 * r6inv − lj2) * r2inv` with
 /// `lj1 = 48 ε σ¹²`, `lj2 = 24 ε σ⁶`.
 ///

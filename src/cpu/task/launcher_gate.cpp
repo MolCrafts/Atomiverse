@@ -20,7 +20,7 @@ namespace cpu {
 namespace task {
 
 namespace {
-// fprintf, not ATV_WARN: this ctor is noexcept and spdlog may allocate.
+// fprintf, not ATV_WARN: this ctor is noexcept and the logger may allocate.
 std::once_flag g_inconsistent_host_warning;
 } // namespace
 

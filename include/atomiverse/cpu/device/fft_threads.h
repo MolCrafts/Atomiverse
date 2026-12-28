@@ -6,8 +6,8 @@
 /// `ensure_fft_threads` with its grid size just before planning (GPW grids,
 /// PPPM/PME meshes, pencil FFTs, plane-wave boxes). Built with
 /// `ATV_FFT_THREADS` when the threaded FFT library is linked; otherwise plans
-/// stay single-threaded. Include only from translation units that already
-/// include <fftw3.h>.
+/// stay single-threaded. Include only from translation units that plan
+/// transforms themselves.
 #pragma once
 
 #include <cstdint>

@@ -38,6 +38,11 @@ repos:
 
   - repo: local
     hooks:
+      - id: program-names
+        name: no program names or notices in the source
+        entry: tools/check_program_names.py
+        language: script
+        files: ^(src|include|python/src)/
       - id: roadmap
         name: roadmap
         entry: molci roadmap verify

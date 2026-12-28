@@ -1,5 +1,5 @@
 /// @file core/mat3.h
-/// @brief Mat3 — 3x3 matrix OOP class with xtensor_fixed storage.
+/// @brief Mat3 — 3x3 matrix OOP class with fixed-size storage.
 #pragma once
 
 #include "atomiverse/core/precision.h"

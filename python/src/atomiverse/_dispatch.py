@@ -64,7 +64,7 @@ if has_domain("pw"):
 
 #: Borrowed native methods with multiple inheritance in C++: their Component /
 #: DriverNode base sits at a nonzero offset, so each is bound through its own
-#: concrete setter rather than a nanobind base cast. Only the names this
+#: concrete setter rather than a base-class cast. Only the names this
 #: extension carries.
 CONCRETE_METHOD_TYPES: tuple[type, ...] = tuple(
     getattr(_cpp, name)

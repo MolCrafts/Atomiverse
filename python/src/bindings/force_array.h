@@ -17,7 +17,7 @@
 ///
 /// This is deliberately *not* in `molpy_frame_bridge.h`, whose charter is the
 /// molpy.Frame capsule boundary; a numpy return currency is a different
-/// concern with a different dependency (`nanobind/ndarray.h`).
+/// concern with a different dependency (the array bindings).
 #pragma once
 
 #include "owned_buffer.h"
