@@ -17,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <vector>
 
@@ -331,6 +332,19 @@ TEST(Collocate, PeriodicBasisPanelsPreserveDensityAndAdjointOnPartialTiles) {
     const auto expected = integrate_potential(csr, 3, ref);
     for (int i = 0; i < 9; ++i)
         EXPECT_NEAR(V[i], expected[i], 1e-13);
+}
+
+TEST(Collocate, CollocateDensitySumsBothTrianglesAcrossColumnBlocks) {
+    constexpr int n = 49; // First column beyond the 48-column block.
+    CompactBasisGrid grid;
+    grid.npts = 1;
+    grid.tiles.push_back({{0}, std::vector<int>(n), std::vector<double>(n, 1)});
+    auto& functions = grid.tiles.front().functions;
+    std::iota(functions.begin(), functions.end(), 0);
+    std::vector<double> P(n * n);
+    P[48] = 2;
+    P[48 * n] = 3;
+    EXPECT_EQ(collocate_density(grid, n, P), std::vector<double>{5});
 }
 
 TEST(Collocate, IntegratePotentialMatchesSignedGridAcrossColumnBlocks) {
