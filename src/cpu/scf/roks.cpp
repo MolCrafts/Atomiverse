@@ -24,7 +24,7 @@ ROKS::ROKS(BasisSet basis_in, int na, int nb, xc::XCType xc_in, int charge_in)
     xc_type_ = xc_in;
     init_guess = InitGuess::MINAO;
     damping_factor = 0.5;
-    grid_level = GridLevel::MatchPySCF;
+    grid_level = GridLevel::Fine;
     diis_max_vectors = 6;
     diis_start_iter = 1;
     tol = 1e-8;

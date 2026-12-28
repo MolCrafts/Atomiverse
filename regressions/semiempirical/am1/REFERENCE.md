@@ -832,7 +832,7 @@ python -B regressions/semiempirical/am1/python_bomd.py \
 ```
 
 The first command checks the two fixed-duration trajectories above. The last
-command uses `AM1(sqm=True)` and `MD.run(frame, 0)` to recompute energies
+command uses `AM1(sto6g=True)` and `MD.run(frame, 0)` to recompute energies
 and forces at the native trajectory coordinates. It checks the same 42 sample times
 and positions (1e-10 Å coordinate tolerance), all nine force components
 (1e-5 eV/Å each) and the potential changes from the common origin (1e-6 eV).

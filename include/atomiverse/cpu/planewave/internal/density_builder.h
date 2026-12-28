@@ -81,9 +81,9 @@ class DensityBuilder {
     std::vector<std::complex<AccReal>> packed_;
     xt::xarray<std::complex<AccReal>> spin_input_;
     xt::xarray<std::complex<AccReal>> spin_output_;
-    FFTWBuffer<AccReal> rho_r_accum_;
-    FFTWBuffer<fftw_complex> psi_cc_;
-    FFTWBuffer<fftw_complex> rho_g_full_;
+    FftBuffer<AccReal> rho_r_accum_;
+    FftBuffer<fftw_complex> psi_cc_;
+    FftBuffer<fftw_complex> rho_g_full_;
 };
 
 } // namespace internal

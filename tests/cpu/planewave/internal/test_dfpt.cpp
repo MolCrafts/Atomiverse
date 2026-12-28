@@ -41,7 +41,7 @@ TEST(Dfpt, SternheimerCgAcceptsAlreadySolvedProjectedInitialGuess) {
     const Cx occupied[] = {{1, 0}, {0, 0}, {0, 0}};
     const Cx rhs[] = {{7, 3}, {.5, -.25}, {-1, .75}};
     Cx solution[] = {{9, 2}, {.5, -.25}, {-.5, .375}};
-    FFTWBuffer<fftw_complex> work(ws.nr);
+    FftBuffer<fftw_complex> work(ws.nr);
     EXPECT_EQ(sternheimer_cg(ws, occupied, 1, 0, rhs, solution, 1e-12, 10,
                              work.data()),
               0);
@@ -62,7 +62,7 @@ TEST(Dfpt, SternheimerCgReportsIndefiniteOperatorAsFailure) {
     ws.V_eff_r = xt::zeros<AccReal>({1});
     const Cx rhs = 1;
     Cx solution = 0;
-    FFTWBuffer<fftw_complex> work(ws.nr);
+    FftBuffer<fftw_complex> work(ws.nr);
     EXPECT_GT(sternheimer_cg(ws, nullptr, 0, 1, &rhs, &solution, 1e-12, 10,
                              work.data()),
               10);

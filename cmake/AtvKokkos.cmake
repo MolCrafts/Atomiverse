@@ -78,7 +78,7 @@ if(NOT TARGET Kokkos::kokkos)
 endif()
 
 add_library(atomiverse_kokkos STATIC
-    src/kokkos/potentials/pair_lj_cut.cpp)
+    src/portable/potentials/pair_lj_cut.cpp)
 target_compile_features(atomiverse_kokkos PUBLIC cxx_std_20)
 target_include_directories(atomiverse_kokkos PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/include>")

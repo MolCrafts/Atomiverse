@@ -363,14 +363,14 @@ coincide for real MOs, so the Hermitian Casida reduction applies (same path as
 `es.tda == false`, `es.alda == true`. Pure LSDA only — no hybrid UKS full-LR.
 
 The section uses ROKS → UKS (`XCType::LSDA`, `grid_level =
-GridLevel::MatchPySCF` on both) in place of the ROHF → UHF warm-start shown in
+GridLevel::Fine` on both) in place of the ROHF → UHF warm-start shown in
 Common setup:
 
 ```cpp
 cpu::scf::UKS uks(cpu::scf::BasisSet::STO3G, 9, 7, cpu::scf::XCType::LSDA);
 uks.tol = 1e-12;
 uks.max_iter = 200;
-uks.grid_level = cpu::scf::GridLevel::MatchPySCF;
+uks.grid_level = cpu::scf::GridLevel::Fine;
 uks.run(frame, &guess);                     // guess from ROKS/LSDA
 const cpu::scf::ExcitedStatesResult es = cpu::scf::TDDFT<cpu::scf::UKS>{uks}.run(5);
 ```

@@ -1,4 +1,4 @@
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/compat/cub/cub.cuh"
 #include "atomiverse/cuda/device/error.cuh"
@@ -407,7 +407,7 @@ TsDispersion::TsDispersion(const cpu::Frame& frame,
     m.dv = ions.vol_bohr / grid;
     m.reduced = ions.vol_bohr;
     m.tolerance = tolerance;
-    constexpr double bohr = cpu::pw::qe_units::angstrom_to_bohr;
+    constexpr double bohr = cpu::pw::rounded_units::angstrom_to_bohr;
     m.height = INFINITY;
     for (int k = 0; k < 3; ++k) {
         m.reduced /= (m.dims[k] + 1) / 2;

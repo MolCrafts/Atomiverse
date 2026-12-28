@@ -7,7 +7,7 @@
 namespace ATV::electronic {
 
 /// @brief Spin PBE point convention, independent of caller density projection.
-enum class PbeEndpoint { Native, Libxc722Analytic };
+enum class PbeEndpoint { Native, LowDensity };
 
 /// @brief Exchange enhancement law paired with PW92-based correlation.
 enum class ExchangeEnhancement { Rational, Exponential, PW86 };
@@ -52,7 +52,7 @@ inline constexpr double kSpinExchangeDensityFloor = 0.5e-12;
 // (rational, exponential, PW86), with rho13 supplied by the caller so the
 // CPU can reuse the cube root from correlation. Differentiate in t = s²,
 // never in |∇ρ|. Molecular batches retain the analytic PW86 derivative.
-template <bool qe_mask = true>
+template <bool small_gradient_mask = true>
 #ifdef __CUDACC__
 __host__ __device__
 #endif
@@ -76,7 +76,7 @@ __host__ __device__
     if (params.enhancement == ExchangeEnhancement::PW86) {
         // PW86: at low density or gradient, mask only the gradient correction,
         // keeping Slater exchange.
-        if (qe_mask && (rho <= 1e-10 || sigma <= 1e-20)) {
+        if (small_gradient_mask && (rho <= 1e-10 || sigma <= 1e-20)) {
             value = 1.0;
             derivative = 0.0;
         } else {

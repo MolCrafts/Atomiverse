@@ -9,7 +9,7 @@
 #include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -270,7 +270,7 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g) {
-    FFTWBuffer<fftw_complex> buf(static_cast<std::size_t>(ws.nr));
+    FftBuffer<fftw_complex> buf(static_cast<std::size_t>(ws.nr));
     pw_apply_h(ws, psi_g, hpsi_g, buf.data());
 }
 
@@ -571,7 +571,8 @@ void DavidsonSolver::step(PWWorkspace& ws,
                         // Preconditioner on the kinetic diagonal. The smooth
                         // positive denominator stays finite at T = ε and
                         // approaches T - ε for high-energy modes.
-                        constexpr AccReal ry = qe_units::rydberg_to_hartree;
+                        constexpr AccReal ry =
+                            rounded_units::rydberg_to_hartree;
                         for (int ig = 0; ig < ng; ++ig) {
                             const AccReal x = ws.gvec->ekin[ig] - sub_eig[b];
                             const AccReal d = x - ry;

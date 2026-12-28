@@ -57,7 +57,7 @@ Same geometry as `gpw-d3-atm` / `gpw-d4-forces`:
 | Cutoff | 300 Ry (CP2K `CUTOFF 300`, `REL_CUTOFF 40`, `NGRIDS 4`) |
 | SCF | `EPS_SCF 1e-7` / Atomiverse `tol = 1e-7` |
 
-Pair cutoff: `kD3Cp2kPairCutoffBohr` = 2 × `R_CUTOFF 20.0` Å = 75.589 Bohr.
+Pair cutoff: `kD3SumCutoffBohr` = 2 × `R_CUTOFF 20.0` Å = 75.589 Bohr.
 For this isolated cluster no lattice images are summed, so the value does not
 affect the pin (verified: 40 and 75.589 Bohr give identical E_disp here) — but
 it does affect periodic cells, which is how the old hard-coded 40 Bohr was
@@ -180,7 +180,7 @@ the oracle with a dedicated **periodic** D3-zero CP2K run
 | **75.589 (= 2 × `R_CUTOFF`)** | −8.20894743608e−04 | **6.7e−11** |
 | 150 | −8.20959128511e−04 | 6.4e−08 |
 
-All five sites now share `kD3Cp2kPairCutoffBohr` (`internal/dftd3.h`), so
+All five sites now share `kD3SumCutoffBohr` (`internal/dftd3.h`), so
 energy, force and stress differentiate the same functional — the failure mode
 that previously shipped as a 0.53 Ha/Bohr ZnO force error.
 
@@ -208,7 +208,7 @@ that previously shipped as a 0.53 Ha/Bohr ZnO force error.
    fractional coordinates, with geometry-only
    \(E_{\mathrm{disp}}^{\mathrm{D3}}(\{\mathbf{R}\},\mathbf{h})\)
    rebuilt at each strained cell (same `dftd3_pbe` sum as the energy path,
-   `kD3Cp2kPairCutoffBohr` = 2 × CP2K `R_CUTOFF 20.0` Å lattice-image cutoff).
+   `kD3SumCutoffBohr` = 2 × CP2K `R_CUTOFF 20.0` Å lattice-image cutoff).
 3. \(\sigma_{aa}=-\Omega^{-1}\partial E_L/\partial\varepsilon_{aa}\)
    (CP2K `STRESS_TENSOR` sign; E Hartree, \(\Omega\) Bohr³).
 
@@ -247,7 +247,7 @@ Same geometry as `gpw-d3-forces` (periodic twin) / `gpw-d4-stress`:
 | PP | O `GTH-PBE-q6`, H `GTH-PBE-q1` → **16** valence e⁻ (`n_occ=8`) |
 | XC | PBE |
 | Dispersion | DFT-D3 zero damping, PBE: \(s_6=1.0\), \(s_8=0.722\), \(s_{r,6}=1.217\), \(s_{r,8}=1.0\); ATM off |
-| Pair cutoff | `kD3Cp2kPairCutoffBohr` = 2 × `R_CUTOFF 20.0` Å = 75.589 Bohr (periodic — the convention **does** move this pin; see gpw-d3-forces "Cutoff convention") |
+| Pair cutoff | `kD3SumCutoffBohr` = 2 × `R_CUTOFF 20.0` Å = 75.589 Bohr (periodic — the convention **does** move this pin; see gpw-d3-forces "Cutoff convention") |
 | Cutoff | 200 Ry (ATV single grid; CP2K `CUTOFF 200, REL_CUTOFF 40, NGRIDS 4`) — `gpw-d4-stress` cost family. E_disp and Δσ_disp are geometry-only ⇒ cutoff-independent |
 | SCF | CP2K `EPS_SCF 1e-7`; Atomiverse `tol = 1e-7` |
 | Stress | CP2K `STRESS_TENSOR NUMERICAL`; ATV analytic fixed-P `h=2e-3` |
@@ -685,7 +685,7 @@ folded into the **cell stress**.
 This regression also ships the configurable **`d3_rcut_bohr`** member
 (`GpwDft` / `GPWEvaluator`): CP2K's `&PAIR_POTENTIAL R_CUTOFF` (doubled
 convention, stored in Bohr; default = CP2K default 20 Å → 75.59 Bohr =
-`kD3Cp2kPairCutoffBohr`). The pinned twin uses `R_CUTOFF 10.0` → 37.79 Bohr,
+`kD3SumCutoffBohr`). The pinned twin uses `R_CUTOFF 10.0` → 37.79 Bohr,
 so the product path folds **exactly** the oracle's functional; energy, force
 and stress all read the one member.
 
@@ -909,8 +909,8 @@ electronic force cancels.
 | Basis | `DZVP-MOLOPT-SR-GTH` |
 | PP | O `GTH-PBE-q6`, H `GTH-PBE-q1` → **16** valence e⁻ (`n_occ = 8`) |
 | XC | PBE |
-| Dispersion | DFT-D3(BJ), PBE: \(s_6=1.0\), \(s_8=0.7875\), \(a_1=0.4289\), \(a_2=4.4407\) Bohr; CP2K CN form (`cp2k_cn = true`); ATM off |
-| Pair cutoff | `kD3Cp2kPairCutoffBohr` = 2 × `R_CUTOFF 20.0` Å = 75.589 Bohr |
+| Dispersion | DFT-D3(BJ), PBE: \(s_6=1.0\), \(s_8=0.7875\), \(a_1=0.4289\), \(a_2=4.4407\) Bohr; CP2K CN form (`tanh_cn = true`); ATM off |
+| Pair cutoff | `kD3SumCutoffBohr` = 2 × `R_CUTOFF 20.0` Å = 75.589 Bohr |
 | Cutoff | 300 Ry (CP2K `CUTOFF 300`, `REL_CUTOFF 40`, `NGRIDS 4`) |
 | SCF | `EPS_SCF 1e-7` / Atomiverse `tol = 1e-7` |
 
@@ -1009,7 +1009,7 @@ reproduces it to **1.21E−06 Ha/Bohr**.
 - Sibling dispersion-force products: `gpw-d3-forces` (isolated, zero damping),
   `gpw-d4-forces` (periodic, D4/BJ).
 - Sibling D3(BJ) energy product: `gpw-pbe-d3bj-ice`.
-- The shared `kD3Cp2kPairCutoffBohr` constant (`internal/dftd3.h`) was
+- The shared `kD3SumCutoffBohr` constant (`internal/dftd3.h`) was
   introduced with this pin: the zero-damping path previously used a hard-coded
   40 Bohr, which disagreed with CP2K by 3.9e−7 Ha on a periodic cell. Verified
   against an offline periodic D3-zero CP2K run (`E_disp = −8.20894676620e−04`;
@@ -1074,7 +1074,7 @@ Verbatim the shipped `gpw-d3bj-forces` twin geometry:
 | PP | O `GTH-PBE-q6`, H `GTH-PBE-q1` → 16 valence e⁻ (`n_occ = 8`) |
 | XC | PBE |
 | Dispersion | DFT-D3(BJ), PBE: \(s_6=1.0\), \(s_8=0.7875\), \(a_1=0.4289\), \(a_2=4.4407\) Bohr; CP2K CN form; ATM off |
-| Pair cutoff | `kD3Cp2kPairCutoffBohr` = 2 × `R_CUTOFF 20.0` Å = 75.589 Bohr |
+| Pair cutoff | `kD3SumCutoffBohr` = 2 × `R_CUTOFF 20.0` Å = 75.589 Bohr |
 | CP2K cutoff | 300 Ry (`CUTOFF 300`, `REL_CUTOFF 40`, `NGRIDS 4`) |
 | ATV cutoff | 200 Ry (both dispersion gates are geometry-only ⇒ cutoff-independent; the dual gate is grid-consistent by construction) |
 | SCF | CP2K `EPS_SCF 1e-8` (tightened vs the 1e-7 forces twin — lowers the FD-difference noise floor); ATV `tol = 1e-6` |

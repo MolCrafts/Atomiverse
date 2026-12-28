@@ -25,7 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
-KCAL_PER_EV = 23.060547830619026  # same factor as cpu/io/lammps_real.h
+KCAL_PER_EV = 23.060547830619026  # same factor as cpu/io/real_to_metal.h
 KB_KCAL = 0.0019872043  # kcal/mol/K
 
 

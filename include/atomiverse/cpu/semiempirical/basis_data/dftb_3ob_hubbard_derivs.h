@@ -11,7 +11,6 @@
 ///   * Source artifact: DFTB.org **3ob-3-1** parameter-release README,
 ///     "List of all atomic Hubbard derivatives (atomic units)",
 ///     https://github.com/dftbparams/3ob (not a journal table number).
-///   * License / attribution: CC-BY-SA-4.0, (c) 2017 M. Elstner (KIT).
 ///   * Method paper (DFTB3): M. Gaus, Q. Cui, M. Elstner, *J. Chem. Theory
 ///     Comput.* **7**, 931–948 (2011), DOI 10.1021/ct100684s.
 ///   * Parameter-set paper (3OB): M. Gaus, A. Goez, M. Elstner, *J. Chem.

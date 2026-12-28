@@ -15,7 +15,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/bands_dos.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "harness/registry.h"
 
@@ -216,7 +216,7 @@ int run() {
     const double e_v_g_b = eg_b[static_cast<std::size_t>(kNOcc - 1)];
     const double e_c_x_b = ex_b[static_cast<std::size_t>(kNOcc)];
 
-    const double gap_gx_ev = (e_c_x_a - e_v_g_a) * qe_units::rydberg_to_ev;
+    const double gap_gx_ev = (e_c_x_a - e_v_g_a) * rounded_units::rydberg_to_ev;
     if (!(gap_gx_ev >= kGapLoEv && gap_gx_ev <= kGapHiEv)) {
         std::printf("FAIL: Gamma->X gap_ev (α) got=%.6f want [%.2f, %.2f] eV "
                     "(Yin–Cohen LDA ~0.45 eV; see REFERENCE.md)\n",

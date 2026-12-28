@@ -30,6 +30,7 @@
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/frozen_functional_virial.h"
 #include "atomiverse/cpu/planewave/internal/g_vector.h"
+#include "atomiverse/cpu/planewave/internal/mp1_fill.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/periodic_d2.h"
 #include "atomiverse/cpu/planewave/internal/periodic_d3.h"
@@ -39,14 +40,13 @@
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_stress.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
-#include "atomiverse/cpu/planewave/internal/qe_mp1.h"
 #include "atomiverse/cpu/planewave/internal/restricted_bands.h"
 #include "atomiverse/cpu/planewave/internal/scf_loop.h"
 #include "atomiverse/cpu/planewave/internal/solve_key.h"
 #include "atomiverse/cpu/planewave/internal/ts_dispersion.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/electronic/smearing.h"
 
 #ifdef ATV_HAS_MPI
@@ -106,14 +106,14 @@ PW::PW(std::vector<
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            pp,
        double ecut, int k, cpu::xc::XCType xc_in,
-       ATV::pw::Dispersion dispersion_in, bool qe_pw92_in,
+       ATV::pw::Dispersion dispersion_in, bool rounded_pw92_in,
        std::optional<double> rho)
     : potentials(std::move(pp)), ecut_ry(ecut),
       ecutrho_ry(internal::resolve_ecutrho_ry(ecut, rho)), k_mesh(k), xc(xc_in),
-      dispersion(dispersion_in), qe_pw92(qe_pw92_in) {
-    if (qe_pw92 && !cpu::xc::has_pbe_correlation(xc))
+      dispersion(dispersion_in), rounded_pw92(rounded_pw92_in) {
+    if (rounded_pw92 && !cpu::xc::has_pbe_correlation(xc))
         throw std::invalid_argument(
-            "PW: qe_pw92 requires PBE-family correlation");
+            "PW: rounded_pw92 requires PBE-family correlation");
     internal::validate_dispersion(dispersion, xc);
     internal::validate_nc_providers(potentials, "PW");
 }
@@ -264,7 +264,7 @@ void PW::build(const cpu::Frame& reference) {
     internal::assign_nc_species(reference, potentials);
     if (!poisson_) {
         poisson_ = std::make_unique<internal::PoissonSolver>();
-        xc_ = std::make_unique<internal::XCBuilder>(qe_pw92);
+        xc_ = std::make_unique<internal::XCBuilder>(rounded_pw92);
         veff_ = std::make_unique<internal::VeffBuilder>();
         density_ = std::make_unique<internal::DensityBuilder>();
     }
@@ -419,7 +419,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
             n_bands_eff = std::max(n_bands_eff, n_bands_r);
     }
     const AccReal degauss_ha =
-        AccReal(degauss) * AccReal(qe_units::rydberg_to_hartree);
+        AccReal(degauss) * AccReal(rounded_units::rydberg_to_hartree);
     ATV::electronic::Smearing smear_kind =
         ATV::electronic::Smearing::fermi_dirac;
     if (smearing == ATV::electronic::Smearing::fermi_dirac)
@@ -717,14 +717,14 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                 result_.n_dn = n_dn;
                 result_.magnetization = static_cast<double>(n_up - n_dn);
                 result_.n_elec_occ = static_cast<double>(n_occ);
-                result_.e_fermi =
-                    static_cast<double>(mu_ha) / qe_units::rydberg_to_hartree;
+                result_.e_fermi = static_cast<double>(mu_ha)
+                                  / rounded_units::rydberg_to_hartree;
 
                 result_.energy_ha = static_cast<double>(terms.total);
                 result_.energy =
-                    result_.energy_ha / qe_units::rydberg_to_hartree;
+                    result_.energy_ha / rounded_units::rydberg_to_hartree;
                 result_.e_entropy = static_cast<double>(e_ent_ha)
-                                    / qe_units::rydberg_to_hartree;
+                                    / rounded_units::rydberg_to_hartree;
                 internal::log_iteration_energy(terms, ws, prob.ions.ew_total,
                                                iter_log);
                 ++iter_log;
@@ -960,7 +960,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
 
                 result_.energy_ha = static_cast<double>(terms.total);
                 result_.energy =
-                    result_.energy_ha / qe_units::rydberg_to_hartree;
+                    result_.energy_ha / rounded_units::rydberg_to_hartree;
                 internal::log_iteration_energy(terms, ws, prob.ions.ew_total,
                                                iter_log);
                 ++iter_log;
@@ -1063,7 +1063,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                 publish_metrics(terms.total, residual, iter_log);
                 result_.energy_ha = static_cast<double>(terms.total);
                 result_.energy =
-                    result_.energy_ha / qe_units::rydberg_to_hartree;
+                    result_.energy_ha / rounded_units::rydberg_to_hartree;
                 internal::log_iteration_energy(terms, ws, prob.ions.ew_total,
                                                iter_log);
                 ++iter_log;
@@ -1115,7 +1115,7 @@ PWResult& PW::run(Frame& frame) {
             [&](Frame& native) -> PWResult& { return run(native); });
 
     PWResult& res = run(std::as_const(frame));
-    frame.meta.get(kEnergy) = res.energy * qe_units::rydberg_to_ev;
+    frame.meta.get(kEnergy) = res.energy * rounded_units::rydberg_to_ev;
     return res;
 }
 
@@ -1159,7 +1159,7 @@ int PW::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
         && forces.size() != static_cast<std::size_t>(frame.nlocal()))
         throw std::runtime_error("PW: force count mismatch");
     // The hosting phase owns zeroing, so every write is `+=`.
-    const double energy = result_.energy * qe_units::rydberg_to_ev;
+    const double energy = result_.energy * rounded_units::rydberg_to_ev;
     frame.meta.get(kEnergy) += energy;
     frame.meta.get(kEnergyElectronic) += energy;
     if (want_forces) {
@@ -1271,7 +1271,7 @@ void PW::electronic_derivatives_(const Frame& frame,
                             frame.span(kAtom_z)[i]};
         const internal::EwaldSummation ionic(
             positions, setup_->ions.ionic_charges, frame.box);
-        internal::XCBuilder xc_scratch(qe_pw92);
+        internal::XCBuilder xc_scratch(rounded_pw92);
         xc_scratch.configure_spin(*this);
         std::vector<Vec3> local_kb(forces_out ? positions.size() : 0);
         const auto tensor = internal::assemble_frozen_functional_virial(
@@ -1370,7 +1370,7 @@ pw_forces_fd(const cpu::Frame& frame, const PW& method, double h_ang) {
     std::vector<std::array<double, 3>> forces(static_cast<std::size_t>(n),
                                               {0.0, 0.0, 0.0});
     // Energy is in Ry; convert dE/dR to eV/Å for the Frame force convention.
-    const double ry_to_ev = qe_units::rydberg_to_ev;
+    const double ry_to_ev = rounded_units::rydberg_to_ev;
 
     for (int a = 0; a < n; ++a) {
         for (int k = 0; k < 3; ++k) {

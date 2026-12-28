@@ -28,12 +28,12 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 #include "atomiverse/cpu/planewave/internal/dispersion_term.h"
+#include "atomiverse/cpu/planewave/internal/mp1_fill.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
-#include "atomiverse/cpu/planewave/internal/qe_mp1.h"
 #include "atomiverse/cpu/planewave/internal/restricted_bands.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
@@ -522,7 +522,7 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
     else if (smearing == ATV::electronic::Smearing::gaussian)
         smear_kind = ATV::electronic::Smearing::gaussian;
     const AccReal degauss_ha =
-        AccReal(degauss) * AccReal(cpu::pw::qe_units::rydberg_to_hartree);
+        AccReal(degauss) * AccReal(cpu::pw::rounded_units::rydberg_to_hartree);
 
     // No MPI k-point distribution on this backend: every rank owns every k.
     result_.n_kpts = n_kpts;
@@ -590,7 +590,7 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
         den.ts = ts.get();
     }
     auto publish_scf = [&](const internal::FermiState& final) {
-        constexpr double ry = cpu::pw::qe_units::rydberg_to_hartree;
+        constexpr double ry = cpu::pw::rounded_units::rydberg_to_hartree;
         if (ts)
             ts->publish(result_);
         result_.iterations = final.iterations;
@@ -727,14 +727,14 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
             result_.iterations = iter + 1;
             result_.energy_ha = static_cast<double>(terms.total);
             result_.energy =
-                result_.energy_ha / cpu::pw::qe_units::rydberg_to_hartree;
+                result_.energy_ha / cpu::pw::rounded_units::rydberg_to_hartree;
             result_.magnetization = static_cast<double>(n_up - n_dn);
             result_.n_elec_occ = static_cast<double>(n_up + n_dn);
             result_.n_dn = n_dn;
             result_.e_fermi = static_cast<double>(mu_ha)
-                              / cpu::pw::qe_units::rydberg_to_hartree;
+                              / cpu::pw::rounded_units::rydberg_to_hartree;
             result_.e_entropy = static_cast<double>(e_ent_ha)
-                                / cpu::pw::qe_units::rydberg_to_hartree;
+                                / cpu::pw::rounded_units::rydberg_to_hartree;
             this->metrics_.residual = s.resid;
             loop_->gate = conv.step(AccReal(s.resid));
         };
@@ -787,7 +787,7 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
             result_.iterations = iter + 1;
             result_.energy_ha = static_cast<double>(terms.total);
             result_.energy =
-                result_.energy_ha / cpu::pw::qe_units::rydberg_to_hartree;
+                result_.energy_ha / cpu::pw::rounded_units::rydberg_to_hartree;
 
             this->metrics_.residual = s.resid;
             loop_->gate = conv.step(AccReal(s.resid));
@@ -902,7 +902,7 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
             result_.iterations = iter + 1;
             result_.energy_ha = static_cast<double>(terms.total);
             result_.energy =
-                result_.energy_ha / cpu::pw::qe_units::rydberg_to_hartree;
+                result_.energy_ha / cpu::pw::rounded_units::rydberg_to_hartree;
 
             this->metrics_.residual = s.resid;
             loop_->gate = conv.step(AccReal(s.resid));
@@ -1050,7 +1050,8 @@ PWResult& PW::run(cpu::Frame& frame) {
             frame, "electronic",
             [&](cpu::Frame& native) -> PWResult& { return run(native); });
     PWResult& res = evaluate_(frame, nullptr, nullptr);
-    frame.meta.get(kEnergy) = res.energy * cpu::pw::qe_units::rydberg_to_ev;
+    frame.meta.get(kEnergy) =
+        res.energy * cpu::pw::rounded_units::rydberg_to_ev;
     return res;
 }
 PWResult& PW::forces(cpu::Frame& frame) {
@@ -1103,7 +1104,7 @@ int PW::run_nested_erased(cuda::Context& ctx, cuda::Frame& device, int budget) {
             "cuda::pw::PW: parent Frame has no scalars");
     if (publication != DerivativePublication::device_committed) {
         ScalarPublication value{};
-        value.energy = result_.energy * cpu::pw::qe_units::rydberg_to_ev;
+        value.energy = result_.energy * cpu::pw::rounded_units::rydberg_to_ev;
         for (int k = 0; k < 6; ++k)
             value.virial[k] = sigma[k] * geometry.box.volume();
         accumulate_scalars<<<1, 1, 0, stream>>>(device.scalars, value,

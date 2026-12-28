@@ -507,9 +507,9 @@ auto lj_gaff = cpu::PairLJCut{eps, sigma, cutoff}
 ```
 
 Scales are true weights: `0` drops the pair, values in `(0,1]` multiply
-pair energy and force. Charged GAFF stacks also need `load_lammps_data`
+pair energy and force. Charged GAFF stacks also need `load_molecular_data`
 with **atom_style full** (partial charges) — see
-`gaff_peo_fragment` and `cpu/io/lammps_real.h` for
+`gaff_peo_fragment` and `cpu/io/real_to_metal.h` for
 kcal/mol → eV helpers. If you forget specials when topology is present,
 bonded atoms clash through the nonbonded wall and the trajectory will
 explode.

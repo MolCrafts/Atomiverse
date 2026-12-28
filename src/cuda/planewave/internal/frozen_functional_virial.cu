@@ -4,7 +4,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
@@ -69,8 +69,8 @@ __global__ void publish_candidate(cuda::Frame target, const double* F,
     }
     if (i == 0) {
         target.scalars->energy +=
-            scf ? scf->energy / cpu::pw::qe_units::rydberg_to_hartree
-                      * cpu::pw::qe_units::rydberg_to_ev
+            scf ? scf->energy / cpu::pw::rounded_units::rydberg_to_hartree
+                      * cpu::pw::rounded_units::rydberg_to_ev
                 : physical_energy_ev;
         if (stress) {
             const int a[6] = {0, 1, 2, 0, 0, 1}, b[6] = {0, 1, 2, 1, 2, 2};
@@ -1042,7 +1042,7 @@ struct FrozenFunctionalWorkspace::Impl {
                               std::span<const AccReal> occupations) {
         require(!used, "derivative workspace already consumed");
         const double physical_energy_ev =
-            reference.energy * cpu::pw::qe_units::rydberg_to_ev;
+            reference.energy * cpu::pw::rounded_units::rydberg_to_ev;
         require(std::isfinite(physical_energy_ev)
                     && std::isfinite(reference.energy_ha),
                 "nonfinite physical reference energy");
@@ -1180,7 +1180,7 @@ struct FrozenFunctionalWorkspace::Impl {
                 "fallback requires finite unsupported uncommitted candidate");
         require(den.stream() == stream, "fallback borrowed stream mismatch");
         const double energy_ev =
-            reference.energy * cpu::pw::qe_units::rydberg_to_ev;
+            reference.energy * cpu::pw::rounded_units::rydberg_to_ev;
         const double conversion = units::kHartreePerBohrInEvPerAngstrom;
         const double volume = frame.box.volume();
         require(std::isfinite(energy_ev) && std::isfinite(reference.energy_ha)

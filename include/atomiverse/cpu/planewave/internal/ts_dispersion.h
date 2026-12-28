@@ -53,8 +53,8 @@ class TsDispersion : private TsGeometry {
     };
     std::vector<Moment> moments_;
     std::vector<double> radius_, adjoint_;
-    FFTWBuffer<fftw_complex> spectrum_;
-    FFTWBuffer<AccReal> density_, potential_;
+    FftBuffer<fftw_complex> spectrum_;
+    FftBuffer<AccReal> density_, potential_;
     void sum_images(const PWResult& result);
 
   public:

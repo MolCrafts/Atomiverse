@@ -728,7 +728,7 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                       const std::vector<std::array<double, 3>>& pos_bohr,
                       const double cell_bohr[3], bool periodic,
                       const dispersion::D3Params& params, double rcut_bohr,
-                      double s6, double s8, double a1, double a2, bool cp2k_cn,
+                      double s6, double s8, double a1, double a2, bool tanh_cn,
                       bool calculate_c9, AtmWorkspace* workspace,
                       bool energy_only) {
     const int n = static_cast<int>(Z.size());
@@ -740,7 +740,7 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
     const double rcut = rcut_bohr;
     const double rcut2 = rcut * rcut;
     // Coordination and ATM edges are limited to 40 Bohr.
-    const double cn2 = cp2k_cn ? rcut2 : std::min(rcut2, 1600.0);
+    const double cn2 = tanh_cn ? rcut2 : std::min(rcut2, 1600.0);
 
     // Pair lattice sum: extra image shell so |R_i−R_j−T| ≤ rcut is complete.
     int m[3] = {0, 0, 0};
@@ -770,11 +770,11 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                             continue;
                         const double rab = std::sqrt(r2);
                         double cnab, dcnab;
-                        if (cp2k_cn)
+                        if (tanh_cn)
                             cnparam_d3(rab, rcovab, cnab, dcnab);
                         else
                             cnparam_grimme(rab, rcovab, cnab, dcnab);
-                        if (cp2k_cn && cnab <= kEpsCn)
+                        if (tanh_cn && cnab <= kEpsCn)
                             continue;
                         cn[i] += cnab;
                         dcn[i].push_back({j, dcnab, {dx, dy, dz}});
@@ -784,7 +784,7 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
 
     std::vector<double> dEdCN(n, 0.0);
     double energy = 0.0;
-    const bool grimme_atm = calculate_c9 && !cp2k_cn;
+    const bool grimme_atm = calculate_c9 && !tanh_cn;
     AtmWorkspace standalone;
     if (grimme_atm) {
         if (!workspace) {

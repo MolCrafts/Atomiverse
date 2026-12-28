@@ -36,7 +36,7 @@ struct D3 {
 ///        (2006)).
 inline constexpr double kD2PbeScale = 0.75;
 /// @brief Default pair-image cutoff [Bohr].
-inline constexpr double kD2QeCutoffBohr = 200;
+inline constexpr double kD2DefaultCutoffBohr = 200;
 
 /// @brief Grimme DFT-D2.
 ///

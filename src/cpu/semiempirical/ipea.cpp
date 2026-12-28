@@ -1007,7 +1007,7 @@ void IPEA::launch(const LaunchContext& ctx) {
     if (multiplicity != 1)
         throw std::runtime_error(
             "IPEA: open shell (multiplicity!=1) is not a product path; "
-            "closed-shell only (see queue spin-gfn-xtb). VIP/VEA start from "
+            "closed-shell only. VIP/VEA start from "
             "a closed-shell N-electron state (set compute_vip/compute_vea)");
     const auto type = f.span(kAtom_atomic_number);
     const StorageReal* x = f.span(kAtom_x);

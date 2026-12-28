@@ -31,7 +31,7 @@ for pin in map(json.loads, pins):
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(50.0)
     mf = UKS("STO-3G", alpha, beta, xc="LSDA", charge=pin["charge"], tol=1e-12)
-    mf.grid = "MatchPySCF"
+    mf.grid = "Fine"
     mf.run(frame)
     assert mf.converged()
     result = UKSTDA(mf).run(5)

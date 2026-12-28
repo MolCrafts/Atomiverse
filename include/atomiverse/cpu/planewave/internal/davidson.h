@@ -89,7 +89,7 @@ class DavidsonSolver {
     AccReal tol_;
     int max_iter_ = 50;
     bool adaptive_restart_;
-    FFTWBuffer<fftw_complex> work_buf_;
+    FftBuffer<fftw_complex> work_buf_;
     WaveFFT wave_fft_;
     ProjectorPanel panel_;
     std::vector<int> bands_, dropped_;

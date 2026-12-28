@@ -640,7 +640,7 @@ TEST(XcPbe, XcPbeSpinGridRejectsUnsupportedFunctionalBeforeDeviceAccess) {
 }
 
 TEST(XcPbe, XcPbeSpinGridLibxc722MasksOnlyProjectedLocalPotential) {
-    constexpr auto analytic = ATV::electronic::PbeEndpoint::Libxc722Analytic;
+    constexpr auto analytic = ATV::electronic::PbeEndpoint::LowDensity;
     std::vector<RawSpinPoint> points = {{.2, 0, .1, 0, 0, 0, 0, 0},
                                         {1e-13, 0},
                                         {.2, -.01, .1, 0, 0, 0, 0, 0},

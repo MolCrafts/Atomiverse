@@ -1,11 +1,11 @@
-/// @file cpu/device/fftw_threads.h
+/// @file cpu/device/fft_threads.h
 /// @brief OpenMP threading for every CPU FFT plan, sized to its grid.
 ///
 /// The plan thread count is a process-global setting that applies to plans
-/// created after it, so every plan site locks `fftw_planner_mutex()` and calls
-/// `ensure_fftw_threads` with its grid size just before planning (GPW grids,
+/// created after it, so every plan site locks `fft_planner_mutex()` and calls
+/// `ensure_fft_threads` with its grid size just before planning (GPW grids,
 /// PPPM/PME meshes, pencil FFTs, plane-wave boxes). Built with
-/// `ATV_FFTW_THREADS` when the threaded FFT library is linked; otherwise plans
+/// `ATV_FFT_THREADS` when the threaded FFT library is linked; otherwise plans
 /// stay single-threaded. Include only from translation units that already
 /// include <fftw3.h>.
 #pragma once
@@ -31,11 +31,11 @@ inline constexpr std::int64_t kFftPointsPerThread = 32768;
 /// Plan creation, plan destruction and the plan thread count share global
 /// planner state and are not thread-safe; executing an existing plan is. Every
 /// CPU plan site (GPW, plane-wave, PME, PPPM, pencil FFT) holds this lock
-/// around `ensure_fftw_threads` + planning and around plan destruction, so
+/// around `ensure_fft_threads` + planning and around plan destruction, so
 /// concurrent planners can neither corrupt the planner nor overwrite each
 /// other's thread count. Non-recursive.
 /// @return The shared planner mutex.
-inline std::mutex& fftw_planner_mutex() {
+inline std::mutex& fft_planner_mutex() {
     static std::mutex planner;
     return planner;
 }
@@ -45,8 +45,8 @@ inline std::mutex& fftw_planner_mutex() {
 ///        one thread below (`team_for`). Call before creating a plan, under the
 ///        same lock as the planner; a no-op in builds without the threaded FFT
 ///        library.
-inline void ensure_fftw_threads([[maybe_unused]] std::int64_t points) {
-#ifdef ATV_FFTW_THREADS
+inline void ensure_fft_threads([[maybe_unused]] std::int64_t points) {
+#ifdef ATV_FFT_THREADS
     static std::once_flag once;
     static bool threaded = false;
     std::call_once(once, [] { threaded = fftw_init_threads() != 0; });

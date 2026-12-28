@@ -3,7 +3,7 @@
 
 #include "atomiverse/cpu/gpw/internal/fft_cache.h"
 
-#include "atomiverse/cpu/device/fftw_threads.h"
+#include "atomiverse/cpu/device/fft_threads.h"
 
 #include <map>
 #include <memory>
@@ -20,7 +20,7 @@ namespace gpw {
 namespace {
 
 // The planner is process-global and not thread-safe. Guard create/destroy only,
-// with the planner lock shared by every CPU FFT (fftw_threads.h); execute of
+// with the planner lock shared by every CPU FFT (fft_threads.h); execute of
 // MEASURE plans is fine concurrently (and under threaded transforms).
 
 using ShapeKey = std::tuple<int, int, int>;
@@ -50,8 +50,8 @@ R2cFft::R2cFft(int n0, int n1, int n2)
     c_.resize(static_cast<std::size_t>(ncplx_));
     // Forward-only auxiliary MT grids never need a backward plan. The latter
     // and GGA howmany=3 plans are created only when their transforms are used.
-    std::lock_guard<std::mutex> lock(device::fftw_planner_mutex());
-    device::ensure_fftw_threads(ntot_);
+    std::lock_guard<std::mutex> lock(device::fft_planner_mutex());
+    device::ensure_fft_threads(ntot_);
     fwd_ = fftw_plan_dft_r2c_3d(n0_, n1_, n2_, r(), c(), kPlanFlags);
     if (!fwd_)
         throw std::runtime_error("R2cFft: fftw_plan_dft_r2c_3d failed");
@@ -63,12 +63,12 @@ void R2cFft::ensure_backward_plan() {
     // MEASURE may destroy both arrays. A caller can already have populated
     // primary, alternate or external buffers, so none may be planning scratch.
     // Execution always uses the new-array call after these buffers are freed.
-    FftwBuffer<double> planning_r(static_cast<std::size_t>(ntot_));
-    FftwBuffer<fftw_complex> planning_c(static_cast<std::size_t>(ncplx_));
-    std::lock_guard<std::mutex> lock(device::fftw_planner_mutex());
+    FftBuffer<double> planning_r(static_cast<std::size_t>(ntot_));
+    FftBuffer<fftw_complex> planning_c(static_cast<std::size_t>(ncplx_));
+    std::lock_guard<std::mutex> lock(device::fft_planner_mutex());
     if (bwd_)
         return;
-    device::ensure_fftw_threads(ntot_);
+    device::ensure_fft_threads(ntot_);
     bwd_ = fftw_plan_dft_c2r_3d(n0_, n1_, n2_, planning_c.data(),
                                 planning_r.data(), kPlanFlags);
     if (!bwd_)
@@ -81,10 +81,10 @@ void R2cFft::ensure_many_plans() {
         return;
     r_many_.resize(static_cast<std::size_t>(3 * ntot_));
     c_many_.resize(static_cast<std::size_t>(3 * ncplx_));
-    std::lock_guard<std::mutex> lock(device::fftw_planner_mutex());
+    std::lock_guard<std::mutex> lock(device::fft_planner_mutex());
     if (many_fwd_ && many_bwd_)
         return; // another caller won the race under the lock
-    device::ensure_fftw_threads(ntot_);
+    device::ensure_fft_threads(ntot_);
     const int n[3] = {n0_, n1_, n2_};
     // Use raw buffer pointers — never r_many()/c_many() here: those call
     // ensure_many_plans() and would re-enter the planner mutex (non-recursive).
@@ -113,7 +113,7 @@ void R2cFft::ensure_many_plans() {
 }
 
 R2cFft::~R2cFft() {
-    std::lock_guard<std::mutex> lock(device::fftw_planner_mutex());
+    std::lock_guard<std::mutex> lock(device::fft_planner_mutex());
     if (fwd_)
         fftw_destroy_plan(fwd_);
     if (bwd_)
@@ -187,8 +187,8 @@ C2cFft::C2cFft(int n0, int n1, int n2)
         throw std::invalid_argument("C2cFft: non-positive grid shape");
     in_.resize(static_cast<std::size_t>(ntot_));
     out_.resize(static_cast<std::size_t>(ntot_));
-    std::lock_guard<std::mutex> lock(device::fftw_planner_mutex());
-    device::ensure_fftw_threads(ntot_);
+    std::lock_guard<std::mutex> lock(device::fft_planner_mutex());
+    device::ensure_fft_threads(ntot_);
     fwd_ =
         fftw_plan_dft_3d(n0_, n1_, n2_, in(), out(), FFTW_FORWARD, kPlanFlags);
     bwd_ =
@@ -204,7 +204,7 @@ C2cFft::C2cFft(int n0, int n1, int n2)
 }
 
 C2cFft::~C2cFft() {
-    std::lock_guard<std::mutex> lock(device::fftw_planner_mutex());
+    std::lock_guard<std::mutex> lock(device::fft_planner_mutex());
     if (fwd_)
         fftw_destroy_plan(fwd_);
     if (bwd_)

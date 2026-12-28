@@ -601,7 +601,7 @@ class TestUHF:
 def test_pbe0_forces_match_pyscf(cls, frame_factory, spin, energy, forces):
     """PySCF 2.15.1 STO-3G pins from regressions/scf/pbe0, with symmetry zeros."""
     method = cls(basis="STO-3G", xc="PBE0", tol=1e-12, max_iter=200, **spin)
-    method.grid = "MatchPySCF"
+    method.grid = "Fine"
     method.conv_tol_grad = 1e-8
     assert method.xc == "PBE0"
     actual = (
@@ -652,14 +652,14 @@ class TestRKS:
     def test_optb88_molecular_selector(self) -> None:
         method = RKS(basis="STO-3G", xc="OptB88VdW")
         assert method.xc == "OptB88VdW"
-        assert method.grid == "MatchPySCF"
+        assert method.grid == "Fine"
 
     def test_pw86pbe_molecular_dispatch(self) -> None:
         assert RKS(basis="STO-3G", xc="PW86PBE").xc == "PW86PBE"
 
     def test_grid_results_require_convergence(self) -> None:
         method = RKS(basis="STO-3G", xc="LSDA")
-        assert method.grid == "MatchPySCF"
+        assert method.grid == "Fine"
         for read in (method.grid_electrons, method.grid_xc_energy):
             with pytest.raises(RuntimeError, match="converged result"):
                 read()
@@ -693,9 +693,9 @@ class TestUKS:
     def test_optb88_molecular_selector(self) -> None:
         method = UKS(basis="STO-3G", xc="OptB88VdW", n_alpha=9, n_beta=7)
         assert method.grid == "SG0"
-        method.grid = "MatchPySCF"
+        method.grid = "Fine"
         assert method.xc == "OptB88VdW"
-        assert method.grid == "MatchPySCF"
+        assert method.grid == "Fine"
 
     def test_pw86pbe_molecular_dispatch(self) -> None:
         solver = UKS(basis="STO-3G", n_alpha=9, n_beta=7, xc="PW86PBE")
@@ -1257,7 +1257,7 @@ class TestTDDFT:
         mf = UKS("STO-3G", 9, 7, "LSDA", tol=1e-12, max_iter=200)
         td = response_type(mf=mf)
         mf.init_guess = "minao"
-        mf.grid = "MatchPySCF"
+        mf.grid = "Fine"
         mf.run(_o2_frame())
         assert mf.converged()
         del mf
@@ -1302,7 +1302,7 @@ class TestTDDFT:
         from atomiverse.scf import TDDFT
 
         mf = RKS("STO-3G", "PBE", tol=1e-12)
-        mf.grid = "MatchPySCF"
+        mf.grid = "Fine"
         mf.run(_make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (0, 0, 0.74)]))
         return TDDFT(mf)
 
@@ -1526,7 +1526,7 @@ class TestD4:
 def test_uks_delta_scf_recovers_after_invalid_target():
     frame = _h2o_pyscf_frame()
     method = UKS("STO-3G", 5, 5, "LSDA", tol=1e-12, max_iter=200)
-    method.grid = "MatchPySCF"
+    method.grid = "Fine"
     method.init_guess = "minao"
     method.damping = 0.0
     first = method.delta_scf(frame, from_mo=4, to_mo=5)

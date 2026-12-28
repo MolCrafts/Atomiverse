@@ -2,7 +2,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
 #include "atomiverse/cuda/planewave/pw_solver.cuh"
 #endif
@@ -42,7 +42,7 @@ void energy(const auto& method, const cpu::Frame& frame) {
                      nc_example::energy_tol_ha, "QE Mermin F [Ha]");
     nc_example::near(frame.meta.get(kEnergy),
                      method.last_result().energy
-                         * cpu::pw::qe_units::rydberg_to_ev,
+                         * cpu::pw::rounded_units::rydberg_to_ev,
                      1e-11, "Frame energy publication [eV]");
 }
 void force(const auto& method, const cpu::Frame& frame) {

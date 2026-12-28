@@ -276,8 +276,8 @@ set(ATOMIVERSE_SRCS
     # DFTB2 SCC extrapolates its Mulliken charges with it in SE-only
     # builds where ATV_BUILD_HF is OFF, so it cannot live behind HF.
     src/cpu/electronic/aspc_predictor.cpp
-    src/cpu/io/lammps_data.cpp
-    src/cpu/io/lammps_coeffs.cpp
+    src/cpu/io/molecular_data.cpp
+    src/cpu/io/forcefield_coeffs.cpp
     # molpy-backed IO / ANALYSIS / exchange — gated below (ATV_BUILD_*)
     src/cpu/record/thermo.cpp
     src/cpu/record/profile_report.cpp
@@ -1295,7 +1295,7 @@ endif()
 
 # Optional FFTW3 OpenMP threading for every CPU FFT (GPW grids, PPPM/PME
 # meshes). fftw_plan_with_nthreads is global, so the one
-# `cpu::device::ensure_fftw_threads()` before the first plan threads all
+# `cpu::device::ensure_fft_threads()` before the first plan threads all
 # of them. Link libfftw3_omp if present.
 if(TARGET fftw3_stub)
     find_library(FFTW3_OMP_LIB fftw3_omp HINTS
@@ -1305,7 +1305,7 @@ if(TARGET fftw3_stub)
         target_link_libraries(atomiverse PUBLIC
             $<BUILD_INTERFACE:${FFTW3_OMP_LIB}>
             $<INSTALL_INTERFACE:Atomiverse::fftw_omp> OpenMP::OpenMP_CXX)
-        target_compile_definitions(atomiverse PUBLIC ATV_FFTW_THREADS)
+        target_compile_definitions(atomiverse PUBLIC ATV_FFT_THREADS)
         message(STATUS "FFTW3 OpenMP threading enabled (${FFTW3_OMP_LIB})")
     endif()
 endif()
@@ -1848,7 +1848,7 @@ endif()
 # Kokkos unit test. Kept out of tests/CMakeLists.txt so an OFF build
 # adds no Kokkos test target. Uses the same GTest as the CPU units.
 if(ATV_BUILD_TESTS AND ATV_BUILD_KOKKOS)
-    add_subdirectory(tests/kokkos)
+    add_subdirectory(tests/portable)
 endif()
 
 if(ATV_BUILD_BENCHMARKS)

@@ -148,6 +148,6 @@
 ::: ATV::pw::Dispersion
 ::: ATV::pw::TS
 ::: ATV::pw::kD2PbeScale
-::: ATV::pw::kD2QeCutoffBohr
+::: ATV::pw::kD2DefaultCutoffBohr
 ::: ATV::scf::RTSample
 ::: ATV::scf::RTTrajectory

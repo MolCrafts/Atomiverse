@@ -15,7 +15,7 @@ from rks_response import check_response, frame_for
 def replay(pin):
     frame = frame_for(pin)
     mf = RKS(pin["basis"].upper(), pin["xc"].upper(), tol=pin["conv_tol"])
-    mf.grid = "MatchPySCF"
+    mf.grid = "Fine"
     mf.conv_tol_grad = pin["conv_tol_grad"]
     channel = ExcitationChannel[pin["channel"]]
     n = len(pin["pairs"])

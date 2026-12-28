@@ -19,7 +19,7 @@
 #include "atomiverse/cpu/planewave/internal/scf_loop.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/electronic/smearing.h"
 
 #include <algorithm>
@@ -93,7 +93,7 @@ void nscf_evals_ry(const internal::PWKMesh& mesh,
             // than occupied SCF bands. Converged pairs still exit immediately.
             DavidsonSolver davidson(n_bands, final_band_solve_target(dav_tol),
                                     100);
-            FFTWBuffer<fftw_complex> work(static_cast<std::size_t>(ws.nr));
+            FftBuffer<fftw_complex> work(static_cast<std::size_t>(ws.nr));
             std::vector<std::complex<AccReal>> hpsi;
             davidson.prepare(ws);
 
@@ -147,7 +147,7 @@ void nscf_evals_ry(const internal::PWKMesh& mesh,
                     // Davidson eigenvalues are Hartree; report Ry.
                     const double e_ha = static_cast<double>(ws.eigenvalues[b]);
                     row[static_cast<std::size_t>(b)] =
-                        e_ha / qe_units::rydberg_to_hartree;
+                        e_ha / rounded_units::rydberg_to_hartree;
                 }
             };
 
@@ -456,7 +456,7 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const {
             const int n_scf_bands =
                 n_valence_est + std::max(method.extra_bands, 0);
             internal::PoissonSolver poisson;
-            internal::XCBuilder xc(method.qe_pw92);
+            internal::XCBuilder xc(method.rounded_pw92);
             internal::VeffBuilder veff;
             internal::DensityBuilder density;
             internal::DavidsonSolver davidson(n_scf_bands, residual, 40);

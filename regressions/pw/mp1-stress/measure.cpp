@@ -2,7 +2,7 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include <cmath>
 #include <iomanip>
 #include <iostream>
@@ -47,7 +47,7 @@ void check_shells(const cpu::Frame& frame, const cpu::pw::PW& method,
                         strained(col, axis) += step * cell(row, axis);
                     for (int dim = 0; dim < 3; ++dim)
                         strained(dim, axis) *=
-                            cpu::pw::qe_units::angstrom_to_bohr;
+                            cpu::pw::rounded_units::angstrom_to_bohr;
                 }
                 cpu::Box box;
                 box.set_cell(strained);

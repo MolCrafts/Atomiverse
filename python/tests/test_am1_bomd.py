@@ -28,8 +28,8 @@ def translating_h2(request):
         }
     )
     frame.meta["units_style"] = "metal"
-    method = av.AM1(device="cpu", sqm=request.param)
-    assert method.sqm is request.param
+    method = av.AM1(device="cpu", sto6g=request.param)
+    assert method.sto6g is request.param
     md = av.MD(device="cpu", units="metal")
     md.set_evaluator(method)
     md.set_integrator(av.VelocityVerlet(0.1 / 1000))

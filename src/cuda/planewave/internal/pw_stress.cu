@@ -12,7 +12,7 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
 #include "atomiverse/electronic/smearing.h"
@@ -128,7 +128,7 @@ double nscf_energy_ry(
             const auto kind = to_smear_kind(smearing);
             const AccReal width =
                 AccReal(degauss)
-                * AccReal(cpu::pw::qe_units::rydberg_to_hartree);
+                * AccReal(cpu::pw::rounded_units::rydberg_to_hartree);
             std::vector<std::vector<AccReal>> spectra(2 * n_kpts);
             std::vector<AccReal> all_evals, all_weights;
             for (int spin = 0; spin < 2; ++spin) {
@@ -168,7 +168,7 @@ double nscf_energy_ry(
             const AccReal energy = e_one + AccReal(red.e_h) + AccReal(red.e_xc)
                                    + prob.ions.ew_total - width * entropy;
             return static_cast<double>(energy)
-                   / cpu::pw::qe_units::rydberg_to_hartree;
+                   / cpu::pw::rounded_units::rydberg_to_hartree;
         }
 
         const int n_occ[2] = {n_alpha, n_beta};
@@ -195,7 +195,7 @@ double nscf_energy_ry(
         terms.total =
             terms.e_one + AccReal(s.e_h) + AccReal(s.e_xc) + prob.ions.ew_total;
         return static_cast<double>(terms.total)
-               / cpu::pw::qe_units::rydberg_to_hartree;
+               / cpu::pw::rounded_units::rydberg_to_hartree;
     }
 
     den.load_rho_r_scaled(rho_r0.data(), static_cast<int>(rho_r0.size()),
@@ -210,7 +210,8 @@ double nscf_energy_ry(
     if (use_smear) {
         const ATV::electronic::Smearing smear_kind = to_smear_kind(smearing);
         const AccReal degauss_ha =
-            AccReal(degauss) * AccReal(cpu::pw::qe_units::rydberg_to_hartree);
+            AccReal(degauss)
+            * AccReal(cpu::pw::rounded_units::rydberg_to_hartree);
 
         std::vector<std::vector<AccReal>> evals_k(
             static_cast<std::size_t>(n_kpts));
@@ -264,7 +265,7 @@ double nscf_energy_ry(
             AccReal(s.e_xc), prob.ions.ew_total);
         const AccReal e_ha = terms.total + (-degauss_ha * entropy_sum);
         return static_cast<double>(e_ha)
-               / cpu::pw::qe_units::rydberg_to_hartree;
+               / cpu::pw::rounded_units::rydberg_to_hartree;
     }
 
     for (int ik = 0; ik < n_kpts; ++ik) {
@@ -280,7 +281,7 @@ double nscf_energy_ry(
         e_band, AccReal(s.e_h), AccReal(s.e_xc_int), AccReal(s.e_loc),
         AccReal(s.e_xc), prob.ions.ew_total);
     return static_cast<double>(terms.total)
-           / cpu::pw::qe_units::rydberg_to_hartree;
+           / cpu::pw::rounded_units::rydberg_to_hartree;
 }
 
 } // namespace
@@ -319,7 +320,7 @@ pw_stress_from_state(const cpu::Frame& frame, const PW& method,
     // Same step as CPU `pw_stress_analytic_impl`.
     constexpr double h = 2e-3;
     const double vol = static_cast<double>(frame.box.volume());
-    const double ry_to_ev = cpu::pw::qe_units::rydberg_to_ev;
+    const double ry_to_ev = cpu::pw::rounded_units::rydberg_to_ev;
 
     std::array<double, 6> stress{};
     for (int v = 0; v < 6; ++v) {

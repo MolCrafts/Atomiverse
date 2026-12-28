@@ -24,7 +24,7 @@ class VeffBuilder {
     void step(PWWorkspace& ws, PWWorkspace* bands = nullptr);
 
   private:
-    FFTWBuffer<fftw_complex> vg_;
+    FftBuffer<fftw_complex> vg_;
 };
 
 } // namespace internal

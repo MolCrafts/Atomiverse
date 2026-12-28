@@ -135,7 +135,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     const ATV::pw::Dispersion dispersion;
     /// @brief Use the rounded PW92 coefficients in PBE correlation. Gaussian
     /// spin smearing then uses the signed spin endpoint.
-    const bool qe_pw92;
+    const bool rounded_pw92;
 
     // ── Knobs ──────────────────────────────────────────────────────────
     /// @brief Even FFT dimensions (x, y, z) for density and XC in grid points,
@@ -180,7 +180,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// @param xc Exchange-correlation functional.
     /// @param dispersion Dispersion term; default none.
     /// @param ecutrho_ry Charge cutoff [Ry], default and minimum 4 * ecut_ry.
-    /// @param qe_pw92 Select the rounded PW92 coefficients for PBE-family
+    /// @param rounded_pw92 Select the rounded PW92 coefficients for PBE-family
     /// functionals.
     /// @throws std::invalid_argument for an incompatible PW92 selection, a null potential, for D3 with a
     ///         functional other than PBE, or for invalid D2 parameters.
@@ -188,7 +188,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            potentials,
        double ecut_ry, int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
-       ATV::pw::Dispersion dispersion = {}, bool qe_pw92 = false,
+       ATV::pw::Dispersion dispersion = {}, bool rounded_pw92 = false,
        std::optional<double> ecutrho_ry = {});
 
     ~PW();
@@ -388,7 +388,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
 ///
 /// Central differences of the SCF total energy in each Cartesian coordinate:
 /// \(F_{i\alpha} = -[E(R_{i\alpha}+h) - E(R_{i\alpha}-h)] / 2h\), with \(E\)
-/// converted from the solver's Ry to eV by `qe_units::rydberg_to_ev` so the
+/// converted from the solver's Ry to eV by `rounded_units::rydberg_to_ev` so the
 /// result is in the engine's eV/Å. That is \(6N\) full SCF solves for \(N\)
 /// atoms, so this is the correctness oracle for `PW::forces`, never
 /// the production path.

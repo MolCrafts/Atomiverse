@@ -143,11 +143,11 @@ int run() {
     }
     const double cell_b[3] = {L * kAng2Bohr, L * kAng2Bohr, L * kAng2Bohr};
     // PBE-D3(BJ): s6=1, s8=0.7875, a1=0.4289, a2=4.4407 Bohr; CP2K CN form and
-    // CP2K's 2 x R_CUTOFF pair cutoff (kD3Cp2kPairCutoffBohr).
+    // CP2K's 2 x R_CUTOFF pair cutoff (kD3SumCutoffBohr).
     const cpu::gpw::D3Result d3 = cpu::gpw::dftd3_pbe_bj(
         Zv, pos_bohr, cell_b, /*periodic=*/true, dispersion::D3Params{},
-        cpu::gpw::kD3Cp2kPairCutoffBohr, /*s6=*/1.0, /*s8=*/0.7875,
-        /*a1=*/0.4289, /*a2=*/4.4407, /*cp2k_cn=*/true,
+        cpu::gpw::kD3SumCutoffBohr, /*s6=*/1.0, /*s8=*/0.7875,
+        /*a1=*/0.4289, /*a2=*/4.4407, /*tanh_cn=*/true,
         /*calculate_c9=*/false);
 
     if (!std::isfinite(d3.energy)

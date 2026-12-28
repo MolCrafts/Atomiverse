@@ -72,8 +72,8 @@ enum class DftbBoundary {
 /// spin population m = Nα−Nβ.
 ///
 /// - `sk_set = MioSketch`: full mio-1-1 H/C/N/O SK + repulsive
-///   (`basis_data/dftb_mio_sk_tables.h`; pins in
-///   `regressions/semiempirical/{dftb2-dftbplus-energy-pin,h2o_dftb2_mio}/`).
+///   (`basis_data/dftb_mio_sk_tables.h`; pins under
+///   `regressions/semiempirical/`).
 ///   **Γ-point PBC** (`boundary = lattice`): lattice-summed H⁰/S and
 ///   repulsive within the SK cutoffs, and an **Ewald-summed** γ — the 1/R
 ///   half of the SCC kernel is only conditionally convergent, so truncating it

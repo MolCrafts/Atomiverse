@@ -18,7 +18,7 @@
 ///
 /// `* Type Labels` and `* Coeffs` sections are skipped on purpose: numeric
 /// type ids in the rows are authoritative, and parameters come from the
-/// force-field components (e.g. `load_lammps_coeffs`), never from the data
+/// force-field components (e.g. `load_forcefield_coeffs`), never from the data
 /// file. Any other unknown section, a triclinic tilt, or a section with more
 /// or fewer rows than the header declares throws.
 ///
@@ -39,12 +39,12 @@ class Frame;
 /// @return A populated `cpu::Frame` with topology and (for full) charges.
 /// @throws std::runtime_error if the file cannot be opened, the header is
 ///         inconsistent, a section is unsupported, or a row is malformed.
-Frame load_lammps_data(const std::string& path);
+Frame load_molecular_data(const std::string& path);
 
 /// Explicit source-unit declaration for files without unit metadata. A
 /// conflicting declaration in the file is rejected; numbers are unchanged.
-Frame load_lammps_data(const std::string& path,
-                       std::string_view source_profile);
+Frame load_molecular_data(const std::string& path,
+                          std::string_view source_profile);
 
 } // namespace cpu
 } // namespace ATV

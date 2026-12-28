@@ -382,7 +382,7 @@ at .002 Ry. Tightening the Atomiverse density threshold to 1e−11 does
 not resolve those discrepancies. For the level comparison use
 `diago_full_acc=.true.` and `conv_thr=1d-16` so that unoccupied states
 also converge. The maximum minority error across the matched solutions
-is 2.55e−7 Ha. The Gaussian .002 Ry control uses `qe_pw92=True` to
+is 2.55e−7 Ha. The Gaussian .002 Ry control uses `rounded_pw92=True` to
 evaluate QE spin potentials even for an exactly empty minority.
 
 For H on the mesh at .025 Ry retain the original `diago_thr_init=1d-12`.

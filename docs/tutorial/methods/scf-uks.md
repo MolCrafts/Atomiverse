@@ -40,7 +40,7 @@ for axis, name in enumerate("xyz"):
 atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
 frame["atoms"] = atoms
 method = UKS("STO-3G", 5, 5, "LSDA", tol=1e-12, max_iter=200)
-method.grid = "MatchPySCF"
+method.grid = "Fine"
 method.init_guess = "minao"
 method.damping = 0.0
 method.diis_space = 8
@@ -69,7 +69,7 @@ determinant can mix spin states. Use `method.spin_square()` to check it.
 `OptB88VdW` selects optB88 exchange and original PW92 local correlation
 (LibXC 139 and 12). The molecular energy excludes nonlocal vdW-DF
 correlation, dispersion corrections and exact exchange. Choose
-`MatchPySCF` explicitly for the level-3 grid.
+`Fine` explicitly for the level-3 grid.
 
 The SCF energy change compares successive energies evaluated with a
 consistent density for the core, Coulomb and exchange-correlation terms.
@@ -90,7 +90,7 @@ for axis, name in enumerate("xyz"):
 atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
 frame["atoms"] = atoms
 method = UKS(basis="STO-3G", xc="OptB88VdW", n_alpha=9, n_beta=7, tol=1e-12, max_iter=200)
-method.grid = "MatchPySCF"
+method.grid = "Fine"
 method.init_guess = "minao"
 method.damping = 0.0
 method.diis_space = 8
@@ -126,7 +126,7 @@ atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
 frame["atoms"] = atoms
 
 ks = scf.UKS("STO-3G", 9, 7, "LSDA", tol=1e-12, max_iter=200)
-ks.grid = "MatchPySCF"
+ks.grid = "Fine"
 ks.init_guess = "minao"
 ks.conv_tol_grad = 1e-8
 ks.level_shift = 0.2  # Hartree
@@ -165,7 +165,7 @@ Hessian via FD).
 ### Method
 
 **Energy.** LSDA = Slater exchange + VWN5 correlation. XC is integrated on a
-molecular grid (`GridLevel::MatchPySCF` for PySCF-parity gates).
+molecular grid (`GridLevel::Fine` for PySCF-parity gates).
 
 **Forces.** Analytic nuclear gradient from the unrestricted KS Lagrangian /
 energy-weighted density path, including semi-local XC and Becke grid-response
@@ -205,7 +205,7 @@ ROKS warm-start → UKS Hessian:
 ATV::cpu::scf::ROKS roks{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7, ATV::cpu::scf::XCType::LSDA};
 roks.tol = 1e-12;
 roks.max_iter = 200;
-roks.grid_level = ATV::cpu::scf::GridLevel::MatchPySCF;
+roks.grid_level = ATV::cpu::scf::GridLevel::Fine;
 roks.run(frame);
 
 using Spin = ATV::cpu::scf::SlaterDeterminant::Spin;
@@ -218,7 +218,7 @@ guess.has_beta = true;
 ATV::cpu::scf::UKS uks{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7, ATV::cpu::scf::XCType::LSDA};
 uks.tol = 1e-12;
 uks.max_iter = 200;
-uks.grid_level = ATV::cpu::scf::GridLevel::MatchPySCF;
+uks.grid_level = ATV::cpu::scf::GridLevel::Fine;
 
 const ATV::cpu::vib::HessianResult res =
     ATV::cpu::scf::Hessian<ATV::cpu::scf::UKS>{uks}.run(frame, &guess);
@@ -252,7 +252,7 @@ imports PySCF.
 | Basis | STO-3G |
 | Angular | PySCF pin: `cart=True` (s/p only; cart ≡ spherical for this basis) |
 | SCF | UKS, `xc = "LDA,VWN"`, `conv_tol = 1e-12` |
-| Grid | ATV `MatchPySCF` vs PySCF level=3 (not bit-identical) |
+| Grid | ATV `Fine` vs PySCF level=3 (not bit-identical) |
 | Warm-start | ROKS densities → `SCFInitialGuess` for UKS |
 | \(E_{\mathrm{UKS}}\) | −147.193805922283 Ha (checked to 1e-6 Ha) |
 | Tol | **2e-2 eV/Å²** on nine gated elements; off-axis \(\lvert H_{ij}\rvert < 10^{-2}\) |
@@ -307,7 +307,7 @@ comparison is informative only. Twin command:
 
 - **Algorithm:** FD of analytic forces, not analytic UCPKS;
   \(O(N_{\mathrm{atoms}})\) SCFs dominate cost.
-- **Grid parity:** ATV `MatchPySCF` vs PySCF level=3 leaves ~1e-3 eV/Å force
+- **Grid parity:** ATV `Fine` vs PySCF level=3 leaves ~1e-3 eV/Å force
   residual → tol 2e-2 eV/Å² (not 1e-5).
 - **Multi-minima:** cold UKS on O₂ needs a ROKS (or equivalent) density
   warm-start to hit the pin minimum.

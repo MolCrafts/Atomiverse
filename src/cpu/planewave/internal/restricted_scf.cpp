@@ -10,7 +10,7 @@
 #include "atomiverse/cpu/planewave/internal/poisson.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/electronic/smearing.h"
 
 #include <algorithm>
@@ -41,7 +41,7 @@ PWResult run_restricted_scf(const cpu::Frame& frame, const PW& method,
     ws.pulay_depth = method.pulay_depth;
 
     PoissonSolver poisson;
-    XCBuilder xc(method.qe_pw92);
+    XCBuilder xc(method.rounded_pw92);
     VeffBuilder veff;
     DensityBuilder density;
     DavidsonSolver davidson(n_bands_occ, band_residual_target(method.tol), 40);
@@ -80,7 +80,7 @@ PWResult run_restricted_scf(const cpu::Frame& frame, const PW& method,
         const AccReal residual = density.finish(ws);
         result.iterations = iter + 1;
         result.energy_ha = static_cast<double>(terms.total);
-        result.energy = result.energy_ha / qe_units::rydberg_to_hartree;
+        result.energy = result.energy_ha / rounded_units::rydberg_to_hartree;
         log_iteration_energy(terms, ws, prob.ions.ew_total, iter);
 
         if (convergence.step(residual)) {
@@ -154,7 +154,7 @@ PWResult run_collinear_scf(const cpu::Frame& frame, const PW& method,
     }
 
     PoissonSolver poisson;
-    XCBuilder xc(method.qe_pw92);
+    XCBuilder xc(method.rounded_pw92);
     VeffBuilder veff;
     DensityBuilder density;
     DavidsonSolver davidson(n_bands, band_residual_target(method.tol), 40);
@@ -204,7 +204,7 @@ PWResult run_collinear_scf(const cpu::Frame& frame, const PW& method,
         const AccReal residual = density.mix_spin(ws, rho_out[0], rho_out[1]);
         result.iterations = iter + 1;
         result.energy_ha = static_cast<double>(terms.total);
-        result.energy = result.energy_ha / qe_units::rydberg_to_hartree;
+        result.energy = result.energy_ha / rounded_units::rydberg_to_hartree;
         result.magnetization = static_cast<double>(n_alpha - n_beta);
         if (residual < AccReal(method.tol)) {
             result.converged = true;
@@ -272,7 +272,7 @@ PWResult run_collinear_smear_scf(const cpu::Frame& frame, const PW& method,
         smear_kind = ATV::electronic::Smearing::gaussian;
     const int mp_order = method.mp_order;
     const AccReal degauss_ha =
-        AccReal(method.degauss) * AccReal(qe_units::rydberg_to_hartree);
+        AccReal(method.degauss) * AccReal(rounded_units::rydberg_to_hartree);
 
     const AccReal vol_bohr = prob.ions.vol_bohr;
     const int ng0 = gv0.count();
@@ -301,7 +301,7 @@ PWResult run_collinear_smear_scf(const cpu::Frame& frame, const PW& method,
     }
 
     PoissonSolver poisson;
-    XCBuilder xc(method.qe_pw92);
+    XCBuilder xc(method.rounded_pw92);
     xc.configure_spin(method);
     VeffBuilder veff;
     DensityBuilder density;
@@ -430,14 +430,14 @@ PWResult run_collinear_smear_scf(const cpu::Frame& frame, const PW& method,
         result.magnetization = static_cast<double>(n_up - n_dn);
         result.n_elec_occ = static_cast<double>(n_occ);
         result.e_fermi =
-            static_cast<double>(mu_ha) / qe_units::rydberg_to_hartree;
+            static_cast<double>(mu_ha) / rounded_units::rydberg_to_hartree;
 
         const AccReal e_ent_ha = -degauss_ha * entropy_sum;
         terms.total += e_ent_ha;
         result.energy_ha = static_cast<double>(terms.total);
-        result.energy = result.energy_ha / qe_units::rydberg_to_hartree;
+        result.energy = result.energy_ha / rounded_units::rydberg_to_hartree;
         result.e_entropy =
-            static_cast<double>(e_ent_ha) / qe_units::rydberg_to_hartree;
+            static_cast<double>(e_ent_ha) / rounded_units::rydberg_to_hartree;
 
         if (residual < AccReal(method.tol)) {
             result.converged = true;

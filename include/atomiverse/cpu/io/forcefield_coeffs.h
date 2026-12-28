@@ -32,7 +32,7 @@ namespace cpu {
 /// dihedral types: a type owned by another style gets exact-zero
 /// coefficients (K = 0 / Cn = {0} / no terms), which contributes zero energy
 /// and force, so every component can be registered over the full topology.
-struct LammpsCoeffs {
+struct ForceFieldCoeffs {
     std::string pair_style;      ///< e.g. "lj/cut/coul/long", "lj/cut"
     double pair_cut_lj = 0.0;    ///< global LJ cutoff [Å] (0 = not given)
     double pair_cut_coul = 0.0;  ///< Coulomb cutoff [Å] (0 = same as LJ)
@@ -95,18 +95,18 @@ struct LammpsCoeffs {
 ///         member other than charmm / multi/harmonic / fourier, charmm
 ///         weight ≠ 0, an improper style other than cvff, a mixing rule
 ///         other than arithmetic)
-LammpsCoeffs load_lammps_coeffs(const std::string& path);
+ForceFieldCoeffs load_forcefield_coeffs(const std::string& path);
 /// Declare the file's source units and prepare all coefficients for a run.
-LammpsCoeffs load_lammps_coeffs(const std::string& path,
-                                const units::PhysicalUnits& source,
-                                const units::PhysicalUnits& target);
+ForceFieldCoeffs load_forcefield_coeffs(const std::string& path,
+                                        const units::PhysicalUnits& source,
+                                        const units::PhysicalUnits& target);
 
 } // namespace cpu
 } // namespace ATV
 
 namespace ATV::units {
 /// Transform typed coefficient data without changing the source object.
-cpu::LammpsCoeffs convert(cpu::LammpsCoeffs coefficients,
-                          const PhysicalUnits& source,
-                          const PhysicalUnits& target);
+cpu::ForceFieldCoeffs convert(cpu::ForceFieldCoeffs coefficients,
+                              const PhysicalUnits& source,
+                              const PhysicalUnits& target);
 } // namespace ATV::units

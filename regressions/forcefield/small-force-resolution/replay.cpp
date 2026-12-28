@@ -3,8 +3,8 @@
 #include <string>
 #include <utility>
 
-#include "atomiverse/cpu/io/lammps_coeffs.h"
-#include "atomiverse/cpu/io/lammps_data.h"
+#include "atomiverse/cpu/io/forcefield_coeffs.h"
+#include "atomiverse/cpu/io/molecular_data.h"
 #ifdef SMALL_FORCE_CUDA
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
@@ -53,10 +53,10 @@ int main() {
             backend::AngleCosine{{0.051703999572000003}});
 
     const std::string dir = "tests/data/gaff_fourier_cvff/";
-    const auto ff = cpu::load_lammps_coeffs(dir + "torsion.ff");
+    const auto ff = cpu::load_forcefield_coeffs(dir + "torsion.ff");
     // The reader maps consecutive file IDs and type numbers to zero-based indices.
     for (int interaction : {56, 57, 8}) {
-        auto frame = cpu::load_lammps_data(dir + "system.data", "real");
+        auto frame = cpu::load_molecular_data(dir + "system.data", "real");
         for (int i = 0; i < frame.nlocal(); ++i) {
             frame.span(kAtom_num_dihedral)[i] = 0;
             frame.span(kAtom_num_improper)[i] = 0;
@@ -75,7 +75,7 @@ int main() {
                     "real", backend::DihedralFourier(ff.dihedral_fourier));
         }
     }
-    auto frame = cpu::load_lammps_data(dir + "system.data", "real");
+    auto frame = cpu::load_molecular_data(dir + "system.data", "real");
     measure(frame, "fourier", "real",
             backend::DihedralFourier(ff.dihedral_fourier));
     measure(frame, "cvff", "real",
@@ -88,8 +88,8 @@ int main() {
         "tools/lammps_oracle/inputs/small_force_resolution/";
     for (const char* name : {"cvff-plane", "cvff-chains"}) {
         const auto path = controls + name;
-        auto control = cpu::load_lammps_data(path + ".data", "real");
-        const auto coeffs = cpu::load_lammps_coeffs(path + ".ff");
+        auto control = cpu::load_molecular_data(path + ".data", "real");
+        const auto coeffs = cpu::load_forcefield_coeffs(path + ".ff");
         measure(control, name, "real",
                 backend::ImproperCvff(coeffs.improper_K, coeffs.improper_d,
                                       coeffs.improper_n));

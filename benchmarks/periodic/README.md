@@ -156,10 +156,10 @@ The first command runs every row in the
 including the PBE and PW86PBE controls for Si₂ and H₃ and the displaced
 NC-UPF Si₂ case. The second measures a separate 16-atom displaced diamond cell with 40 bands.
 The third repeats that cell along y with 80 bands. The client passes
-`qe_pw92=True` to `PW` to match QE 7.6's rounding of the PW92 correlation
+`rounded_pw92=True` to `PW` to match QE 7.6's rounding of the PW92 correlation
 coefficients. The default uses native LibXC-compatible values except for
 spin-polarized first-order Methfessel–Paxton (MP1) with PBE, PBEsol,
-RevPBE or RPBE, which uses QE rounding regardless of `qe_pw92`.
+RevPBE or RPBE, which uses QE rounding regardless of `rounded_pw92`.
 The client stops before timing if the independent energy check fails.
 All three commands use the explicit QE grids. For collinear spin calculations, QE uses
 two channels (`nspin=2`). The initial electron imbalance sets the PW
@@ -183,7 +183,7 @@ python -m benchmarks.periodic.pw_python --blyp --bulk 32
 ```
 
 The first command alternates Si₂ and magnetic H₃ BLYP cases with their
-PBE controls. Only the controls use `qe_pw92=True`. The second command
+PBE controls. Only the controls use `rounded_pw92=True`. The second command
 uses displaced Si₃₂ with 80 bands. Both compare every component with the
 archived and live QE results.
 

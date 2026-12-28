@@ -15,7 +15,7 @@ from tools.qe_oracle.pin_periodic_dispersion import digest
 
 ROOT = Path(__file__).resolve().parent
 CASES = {"rks-on", "rks-off", "uks-on", "uks-off"}
-FRAME_RY_EV = 13.605693  # cpu/planewave/qe_units.h, used for Frame publication
+FRAME_RY_EV = 13.605693  # cpu/planewave/rounded_units.h, used for Frame publication
 
 
 def complete(path):

@@ -7,7 +7,7 @@
 /// Rappoport and Furche, JCP 133, 134105 (2010). All shells have one
 /// contraction.
 /// g shells are retained even where the orbital engine rejects them.
-/// Shared def2-ECP rows match gto.basis.load_ecp('def2-svp', Z).
+/// The shared def2 ECP rows are in ecp_def2.h.
 ///
 /// Supported elements: H, He, Li, Be, B, C, N, O, F, Ne, Na, Mg, Al, Si, P, S, Cl, Ar, K, Ca, Sc, Ti, V, Cr, Mn, Fe, Co, Ni, Cu, Zn, Ga, Ge, As, Se, Br, Kr, Rb, Sr, Y, Zr, Nb, Mo, Tc, Ru, Rh, Pd, Ag, Cd, In, Sn, Sb, Te, I, Xe, Cs, Ba, La, Hf, Ta, W, Re, Os, Ir, Pt, Au, Hg, Tl, Pb, Bi, Po, At, Rn.
 ///

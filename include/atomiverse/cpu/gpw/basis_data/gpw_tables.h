@@ -6,7 +6,7 @@
 /// time. Provenance: GTH-PBE — Krack, TCA 114, 145 (2005); GTH-PADE —
 /// Goedecker-Teter-Hutter, PRB 54, 1703 (1996) / Hartwigsen et al., PRB 58,
 /// 3641 (1998); MOLOPT bases — VandeVondele & Hutter, JCP 127, 114105 (2007);
-/// GTH-PADE bases — of the same papers. Consumed by the GthPotential /
+/// GTH-PADE bases — the same papers. Consumed by the GthPotential /
 /// GaussianBasis lookup constructors only.
 #pragma once
 

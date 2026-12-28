@@ -2,7 +2,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/cpu/units/frame.h"
 
 #include <array>
@@ -60,7 +60,7 @@ class Derivatives {
             }
         }
         native.meta.get(kEnergy) =
-            method.last_result().energy * qe_units::rydberg_to_ev;
+            method.last_result().energy * rounded_units::rydberg_to_ev;
         if (want_stress) {
             auto& virial = native.meta.get(kStress);
             const double volume = native.box.volume();

@@ -1,6 +1,6 @@
 /// Public PW replay for the QE XML and dos.x pins. Arguments: case, density tolerance.
 #include "atomiverse/cpu/planewave/bands_dos.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/electronic/smearing.h"
 
 #include <cmath>
@@ -60,8 +60,8 @@ int main(int argc, char** argv) {
     cpu::pw::Dos dos;
     dos.n_bins = 801;
     dos.sigma_ry = 0.05;
-    dos.e_min_ry = -15 / cpu::pw::qe_units::rydberg_to_ev;
-    dos.e_max_ry = 25 / cpu::pw::qe_units::rydberg_to_ev;
+    dos.e_min_ry = -15 / cpu::pw::rounded_units::rydberg_to_ev;
+    dos.e_max_ry = 25 / cpu::pw::rounded_units::rydberg_to_ev;
     const auto result = dos.compute(method, frame);
     if (!path.scf_converged || !mesh.scf_converged || !result.scf_converged)
         throw std::runtime_error("SCF failed to converge");

@@ -163,7 +163,7 @@ NDDOOneCenterIntegralBuilder::build(const NDDOAtom& atom) const {
     }
     if (atom.n_orbitals > 4) {
         throw std::runtime_error(
-            "AM1 d-orbital one-center integrals are not ported yet");
+            "AM1 d-orbital one-center integrals are not implemented yet");
     }
 
     NDDOOneCenterIntegrals out;

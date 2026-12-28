@@ -44,7 +44,7 @@ namespace gpw {
 /// differentiate different functionals. On a periodic water dimer 40 Bohr
 /// instead would change the energy by 3.9e-7 Ha (see
 /// regressions/gpw/d3/REFERENCE.md).
-inline constexpr double kD3Cp2kPairCutoffBohr = 2.0 * 20.0 / 0.52917720859;
+inline constexpr double kD3SumCutoffBohr = 2.0 * 20.0 / 0.52917720859;
 
 /// @brief Result of a DFT-D3 evaluation.
 struct D3Result {
@@ -179,7 +179,7 @@ D3Result dftd3_pbe(const std::vector<int>& Z,
 /// PBE-D3(BJ) defaults (Grimme et al., J. Comput. Chem. 32, 1456 (2011)):
 /// s6 = 1.0, s8 = 0.7875, a1 = 0.4289, a2 = 4.4407 Bohr.
 ///
-/// Coordination numbers: when `cp2k_cn` is false (default), use the original
+/// Coordination numbers: when `tanh_cn` is false (default), use the original
 /// Grimme form. When true, use the form with an extra long-range tanh factor,
 /// which periodic GPW uses.
 ///
@@ -193,7 +193,7 @@ D3Result dftd3_pbe(const std::vector<int>& Z,
 /// @param s8        C8 scale (default 0.7875 for PBE-BJ).
 /// @param a1        BJ steepness (default 0.4289 for PBE).
 /// @param a2        BJ offset [Bohr] (default 4.4407 for PBE).
-/// @param cp2k_cn Use the coordination-number form with the long-range tanh
+/// @param tanh_cn Use the coordination-number form with the long-range tanh
 /// factor.
 /// @param calculate_c9 Include ATM with s9 = s6 for the tanh form or s9 = 1 and
 ///        a 40 Bohr cap on coordination and triple edges for Grimme CN.
@@ -206,7 +206,7 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                       const dispersion::D3Params& params,
                       double rcut_bohr = 94.2, double s6 = 1.0,
                       double s8 = 0.7875, double a1 = 0.4289,
-                      double a2 = 4.4407, bool cp2k_cn = false,
+                      double a2 = 4.4407, bool tanh_cn = false,
                       bool calculate_c9 = false,
                       AtmWorkspace* workspace = nullptr,
                       bool energy_only = false);

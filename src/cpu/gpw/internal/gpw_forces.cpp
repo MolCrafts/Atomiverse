@@ -739,7 +739,7 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
                        : dftd3_pbe_bj(Z, pos, geometry.cell.data(), periodic,
                                       dispersion::D3Params{}, cfg.d3_rcut_bohr,
                                       1.0, 0.7875, 0.4289, 4.4407,
-                                      /*cp2k_cn=*/true, cfg.d3_atm);
+                                      /*tanh_cn=*/true, cfg.d3_atm);
             for (int i = 0; i < na; ++i)
                 for (int k = 0; k < 3; ++k)
                     forces[i][k] += d3.forces[static_cast<std::size_t>(i)][k];
@@ -1479,7 +1479,7 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
                         : dftd3_pbe_bj(Z, pos, geometry.cell.data(), periodic,
                                        dispersion::D3Params{}, cfg.d3_rcut_bohr,
                                        1.0, 0.7875, 0.4289, 4.4407,
-                                       /*cp2k_cn=*/true, cfg.d3_atm);
+                                       /*tanh_cn=*/true, cfg.d3_atm);
                 for (int i = 0; i < na; ++i)
                     for (int k = 0; k < 3; ++k)
                         forces[i][k] +=

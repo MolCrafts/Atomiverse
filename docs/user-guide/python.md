@@ -1514,7 +1514,7 @@ atoms.insert("z", np.array([0.0, 1.2075]))
 frame["atoms"] = atoms
 
 mf = av.UKS("STO-3G", 9, 7, xc="LSDA", charge=0, tol=1e-12)
-mf.grid = "MatchPySCF"
+mf.grid = "Fine"
 mf.run(frame)
 if not mf.converged():
     raise RuntimeError("UKS did not converge")
@@ -1596,7 +1596,7 @@ atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 
 mf = RKS("STO-3G", "PBE", tol=1e-12)
-mf.grid = "MatchPySCF"
+mf.grid = "Fine"
 mf.run(frame)
 tda = TDA(mf)
 print(tda.run(1).energy_ev, tda.run(1, ExcitationChannel.triplet).energy_ev)
@@ -1619,7 +1619,7 @@ and triplet with short- and long-range exchange included.
 
 ```python
 cam = RKS("STO-3G", "CAMB3LYP", tol=1e-10)
-cam.grid = "MatchPySCF"
+cam.grid = "Fine"
 cam.run(frame)
 response = TDA(cam)
 print(response.run(1).energy_ev)
@@ -1661,7 +1661,7 @@ frame["atoms"] = atoms
 
 mf = UKS("STO-3G", 9, 7, "LSDA", tol=1e-12, max_iter=200)
 mf.init_guess = "minao"
-mf.grid = "MatchPySCF"
+mf.grid = "Fine"
 mf.run(frame)
 assert mf.converged()
 result = scf.UKSTDDFT(mf).run(5)
@@ -1693,7 +1693,7 @@ for method in (
     RKS("def2-TZVPPD", xc="WB97M", tol=1e-12, max_iter=200),
     UKS("def2-TZVPPD", 5, 4, xc="WB97M", charge=1, tol=1e-12, max_iter=200),
 ):
-    method.grid = "MatchPySCF"
+    method.grid = "Fine"
     method.init_guess = "minao"
     method.damping = 0.0
     method.conv_tol_grad = 1e-8
@@ -4128,7 +4128,7 @@ validation records are listed in the [DFT roadmap](../roadmap/dft.md).
 
 Note the unit split: `PWResult` keeps the solver's Rydberg — 1 Ry = ½
 Hartree, spelled 1 Ry = 13.605693 eV in the engine
-(`cpu::pw::qe_units::rydberg_to_ev`, the Quantum ESPRESSO-rounded value) —
+(`cpu::pw::rounded_units::rydberg_to_ev`, the Quantum ESPRESSO-rounded value) —
 while Frame energies use eV, forces use eV/Å, and the Frame's extensive
 virial uses eV. Divide that virial by the cell volume [Å³] to obtain stress
 [eV/Å³]. Molecular SCF and GPW result energies use Hartree; these method

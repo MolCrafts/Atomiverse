@@ -9,7 +9,7 @@ function(atv_install_headers target)
         list(APPEND excluded "^cuda/" "^cpu/frame/transfer\\.h$")
     endif()
     if(NOT ATV_BUILD_KOKKOS)
-        list(APPEND excluded "^kokkos/")
+        list(APPEND excluded "^portable/")
     endif()
     if(NOT ATV_BUILD_MD)
         list(APPEND excluded "^(cpu|cuda)/dynamics/" "^cpu/electrodes/"

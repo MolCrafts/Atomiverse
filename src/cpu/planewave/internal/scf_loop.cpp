@@ -10,7 +10,7 @@
 #include "atomiverse/cpu/planewave/internal/poisson.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/electronic/smearing.h"
 
 #include <xtensor/containers/xarray.hpp>
@@ -66,7 +66,7 @@ void require_secondary_scf(const PW& method) {
 
 PW copy_pw_params(const PW& m) {
     // Share immutable potential physics; never share electronic solve state.
-    PW p(m.potentials, m.ecut_ry, m.k_mesh, m.xc, m.dispersion, m.qe_pw92,
+    PW p(m.potentials, m.ecut_ry, m.k_mesh, m.xc, m.dispersion, m.rounded_pw92,
          m.ecutrho_ry);
     // SCF control
     p.tol = m.tol;
@@ -146,7 +146,7 @@ PWResult run_scf_fixed_occ(const cpu::Frame& frame, const PW& method,
         const AccReal residual = density.finish(ws);
         result.iterations = iter + 1;
         result.energy_ha = static_cast<double>(terms.total);
-        result.energy = result.energy_ha / qe_units::rydberg_to_hartree;
+        result.energy = result.energy_ha / rounded_units::rydberg_to_hartree;
 
         if (convergence.step(residual)) {
             result.converged = true;
@@ -342,11 +342,11 @@ PWResult run_scf_smear_restricted(const cpu::Frame& frame, const PW& method,
         const AccReal e_ent_ha = -degauss_ha * entropy_sum;
         const AccReal e_free_ha = terms.total + e_ent_ha;
         result.energy_ha = static_cast<double>(e_free_ha);
-        result.energy = result.energy_ha / qe_units::rydberg_to_hartree;
+        result.energy = result.energy_ha / rounded_units::rydberg_to_hartree;
         result.e_fermi =
-            static_cast<double>(mu_ha) / qe_units::rydberg_to_hartree;
+            static_cast<double>(mu_ha) / rounded_units::rydberg_to_hartree;
         result.e_entropy =
-            static_cast<double>(e_ent_ha) / qe_units::rydberg_to_hartree;
+            static_cast<double>(e_ent_ha) / rounded_units::rydberg_to_hartree;
         result.n_elec_occ = static_cast<double>(n_occ);
 
         if (convergence.step(residual)) {

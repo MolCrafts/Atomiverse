@@ -17,8 +17,8 @@
 namespace ATV::cuda::md::nlist {
 
 /// @brief Atoms per cluster (Eastman–Pande tile width). Locked equal to public
-/// `cuda::kOpenmmClusterSize`.
-inline constexpr int kClusterSize = kOpenmmClusterSize;
+/// `cuda::kNeighborClusterSize`.
+inline constexpr int kClusterSize = kNeighborClusterSize;
 static_assert(kClusterSize == warp::kSubgroupSize,
               "One GPU subgroup processes each atom cluster");
 

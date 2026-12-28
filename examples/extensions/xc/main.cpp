@@ -42,7 +42,7 @@ int main(int argc, char** argv) {
         auto check = [&](auto& method) {
             method.tol = 1e-12;
             method.max_iter = 150;
-            method.grid_level = cpu::scf::GridLevel::MatchPySCF;
+            method.grid_level = cpu::scf::GridLevel::Fine;
             const double want =
                 water ? xc_example::water_energy : xc_example::h2plus_energy;
             auto verify = [&](bool with_forces = true) {
@@ -179,7 +179,7 @@ int main(int argc, char** argv) {
                     return cpu::scf::UKS(cpu::scf::BasisSet::STO3G, 1, 0, xc,
                                          1);
             }();
-            peer.grid_level = cpu::scf::GridLevel::MatchPySCF;
+            peer.grid_level = cpu::scf::GridLevel::Fine;
             peer.tol = 1e-12;
             peer.max_iter = 150;
             peer.run(frame);

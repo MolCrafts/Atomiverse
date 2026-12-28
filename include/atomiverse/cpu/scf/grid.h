@@ -49,11 +49,11 @@ struct RadialPoint {
 ///                   radial (50 points), 5-region Lebedev pruning with
 ///                   orders {6, 38, 86, 194, 86}, Becke size-adjusted
 ///                   atomic radii. Design accuracy ~0.2 kcal/mol.
-///   - `MatchPySCF`: high-accuracy grid: Treutler-Ahlrichs M4 radial with
+///   - `Fine`: high-accuracy grid: Treutler-Ahlrichs M4 radial with
 ///                   per-element (n_rad) counts and angular pruning in five
 ///                   radial regions, bounded by a per-period maximum order (302
 ///                   for Z <= 10, 434 for Z > 10).
-enum class GridLevel { SG0, SG1, MatchPySCF };
+enum class GridLevel { SG0, SG1, Fine };
 
 /// @brief Molecular integration grid: atom-centered DFT quadrature points.
 struct MolecularGrid {
@@ -71,7 +71,7 @@ struct MolecularGrid {
     /// Level-aware grid builder: selects the radial scheme and the
     /// per-radial-shell angular Lebedev order from `level` (see
     /// ::GridLevel). For `GridLevel::SG0` uses the supplied `n_radial` /
-    /// `n_angular`. For `SG1` / `MatchPySCF` the `n_radial` / `n_angular`
+    /// `n_angular`. For `SG1` / `Fine` the `n_radial` / `n_angular`
     /// arguments are ignored in favour of the level's own constants.
     ///
     /// @param atoms Array of atom descriptors (Z, position in Bohr).
@@ -87,7 +87,7 @@ struct MolecularGrid {
 ///
 /// Implements the per-shell angular pruning for::GridLevel::SG1 (the 5-region
 /// alpha-quadruple table of Gill-Johnson-Pople) and
-/// ::GridLevel::MatchPySCF (angular pruning bounded by the per-element maximum
+/// ::GridLevel::Fine (angular pruning bounded by the per-element maximum
 /// order). For::GridLevel::SG0 it always returns the uniform order requested by
 /// the caller.
 ///
@@ -150,7 +150,7 @@ void becke_partition_weights_for_test(const native::Atom* atoms, int natm,
 /// The size-adjustment `a_ij` uses the same atomic-radii table and clamping
 /// as the production partition, selected by `level`:
 /// `GridLevel::SG0` / `SG1` use the original Becke-1988 heteronuclear
-/// adjustment, `GridLevel::MatchPySCF` uses the Treutler-Ahlrichs adjustment.
+/// adjustment, `GridLevel::Fine` uses the Treutler-Ahlrichs adjustment.
 ///
 /// @param atoms   Array of atom descriptors (Z, position in Bohr).
 /// @param natm    Number of atoms.

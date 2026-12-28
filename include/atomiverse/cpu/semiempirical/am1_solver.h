@@ -42,7 +42,7 @@ class AM1 : public NddoMethod, public cpu::QmEngine {
     double energy_tol = 1.0e-10;
 
     /// @brief Use STO-6G overlaps and rounded electrostatic constants (CHNO).
-    const bool sqm;
+    const bool sto6g;
 
     /// @brief Construct with SCF parameters assigned immediately.
     /// @param charge Total molecular charge [e].
@@ -51,11 +51,11 @@ class AM1 : public NddoMethod, public cpu::QmEngine {
     /// @param max_iter SCF iteration cap (dimensionless).
     /// @param density_tol Density residual tolerance (dimensionless).
     /// @param energy_tol Energy residual tolerance [eV].
-    /// @param sqm Select STO-6G conventions in place of analytic Slater
+    /// @param sto6g Select STO-6G conventions in place of analytic Slater
     /// overlaps.
     explicit AM1(int charge = 0, int multiplicity = 1, int max_iter = 200,
                  double density_tol = 1.0e-8, double energy_tol = 1.0e-10,
-                 bool sqm = false);
+                 bool sto6g = false);
     ~AM1();
     AM1(AM1&&);
     AM1& operator=(AM1&&) = delete;

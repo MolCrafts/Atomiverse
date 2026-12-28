@@ -75,7 +75,7 @@ else:
         ecut_ry=26,
         k_mesh=1,
         xc="PBE",
-        qe_pw92=True,
+        rounded_pw92=True,
     )
     pw.fft_grid = [36, 36, 72]
     pw.tol = 1e-12

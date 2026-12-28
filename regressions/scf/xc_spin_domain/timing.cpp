@@ -31,7 +31,7 @@ int main(int argc, char** argv) {
     for (int trial = 0; trial < 5; ++trial) {
         auto start = clock::now();
         spin_grid::cpu(data.data(), cpu.data(), n,
-                       ATV::electronic::PbeEndpoint::Libxc722Analytic);
+                       ATV::electronic::PbeEndpoint::LowDensity);
         double host = elapsed(start);
         start = clock::now();
         constexpr int batch = 512;

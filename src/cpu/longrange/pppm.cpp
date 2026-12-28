@@ -18,7 +18,7 @@
 #include "internal/periodicity.h"
 
 #include "atomiverse/cpu/device/chunked_range.h"
-#include "atomiverse/cpu/device/fftw_threads.h"
+#include "atomiverse/cpu/device/fft_threads.h"
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -356,7 +356,7 @@ void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build) {
 
     if (shape_changed) {
         {
-            std::lock_guard<std::mutex> planner(device::fftw_planner_mutex());
+            std::lock_guard<std::mutex> planner(device::fft_planner_mutex());
             if (plan_fwd_)
                 fftw_destroy_plan(static_cast<fftw_plan>(plan_fwd_));
             if (plan_bwd_)
@@ -385,10 +385,10 @@ void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build) {
         // are estimated: a measured plan is picked by timing, so two processes
         // could run different FFT algorithms and round differently; a
         // minimization then followed a different path from identical input.
-        // Threaded only for a grid that repays the team (fftw_threads.h).
+        // Threaded only for a grid that repays the team (fft_threads.h).
         {
-            std::lock_guard<std::mutex> planner(device::fftw_planner_mutex());
-            device::ensure_fftw_threads(std::int64_t{K_[0]} * K_[1] * K_[2]);
+            std::lock_guard<std::mutex> planner(device::fft_planner_mutex());
+            device::ensure_fft_threads(std::int64_t{K_[0]} * K_[1] * K_[2]);
             plan_fwd_ = fftw_plan_dft_r2c_3d(
                 K_[0], K_[1], K_[2], dens_full_.data(),
                 reinterpret_cast<fftw_complex*>(work_.data()), FFTW_ESTIMATE);
@@ -1339,7 +1339,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
 
 void KSpacePPPM::release_storage() noexcept {
     {
-        std::lock_guard<std::mutex> planner(device::fftw_planner_mutex());
+        std::lock_guard<std::mutex> planner(device::fft_planner_mutex());
         if (plan_fwd_)
             fftw_destroy_plan(static_cast<fftw_plan>(plan_fwd_));
         if (plan_bwd_)

@@ -9,7 +9,7 @@ One case; every section below is run by `atv_regressions --case forcefield/gaff`
 
 A hand-built 8-atom C–C–O–C fragment with:
 
-- multi-type LJ (Lorentz–Berthelot) from GAFF-like ε/σ (kcal/mol → eV via `lammps_real.h`)
+- multi-type LJ (Lorentz–Berthelot) from GAFF-like ε/σ (kcal/mol → eV via `real_to_metal.h`)
 - cut Coulomb with **Amber specials** `(0, 0, 0.5)`
 - harmonic bond/angle + single-term CHARMM dihedral (Fourier m=1 map)
 

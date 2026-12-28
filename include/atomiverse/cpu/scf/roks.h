@@ -45,7 +45,7 @@ class ROKS : public MeanFieldMethod<ROKS> {
         n_beta; ///< Beta (spin-down) electrons; requires n_alpha ≥ n_beta.
     const xc::XCType xc; ///< Exchange–correlation functional.
 
-    /// @brief Construct ROKS (MINAO guess, MatchPySCF grid, 0.5 damping,
+    /// @brief Construct ROKS (MINAO guess, Fine grid, 0.5 damping,
     ///        DIIS 6 vectors from iteration 1, energy tolerance 1e-8 Ha).
     /// @param basis Basis set.
     /// @param n_alpha Spin-up electrons.

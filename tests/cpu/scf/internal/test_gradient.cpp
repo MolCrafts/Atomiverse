@@ -180,7 +180,7 @@ void check(bool restricted) {
     internal::ScfGradient engine(
         MeanFieldType::KS,
         restricted ? SpinType::Restricted : SpinType::Unrestricted,
-        cpu::xc::XCType::WB97M, GridLevel::MatchPySCF, 0, 0, false, false);
+        cpu::xc::XCType::WB97M, GridLevel::Fine, 0, 0, false, false);
     const auto gradient = engine.xc_contribution(ints.view(), pa, pb);
     double max_error = 0;
     for (int d = 0; d < 3; ++d) {
@@ -223,8 +223,8 @@ TEST(ScfGradient, XcContributionPreservesInversionAcrossScreenedBlocks) {
     density(0, 0) = density(3, 3) = 0.7;
     density(1, 1) = density(2, 2) = 0.3;
     internal::ScfGradient engine(MeanFieldType::KS, SpinType::Restricted,
-                                 cpu::xc::XCType::PBE0, GridLevel::MatchPySCF,
-                                 0, 0, false, false);
+                                 cpu::xc::XCType::PBE0, GridLevel::Fine, 0, 0,
+                                 false, false);
     const auto grad = engine.xc_contribution(ints.view(), density, density);
     EXPECT_GT(std::abs(grad(0, 0)), 1e-5);
     for (int a = 0; a < 2; ++a)

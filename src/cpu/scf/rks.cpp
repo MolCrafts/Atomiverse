@@ -26,7 +26,7 @@ RKS::RKS(BasisSet basis_in,
     xc_type_ = xc;
     init_guess = InitGuess::MINAO;
     damping_factor = 0.0;
-    grid_level = GridLevel::MatchPySCF;
+    grid_level = GridLevel::Fine;
     diis_max_vectors = 8;
     diis_start_iter = 1;
     tol = 1e-9;

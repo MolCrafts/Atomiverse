@@ -185,7 +185,7 @@ Scalar electron_nuclear_value(const CoreTerms<Scalar>& core,
     }
     if (local_i >= 4 || local_j >= 4) {
         throw std::runtime_error(
-            "AM1 d-orbital electron-nuclear integrals are not ported yet");
+            "AM1 d-orbital electron-nuclear integrals are not implemented yet");
     }
     if (local_j == 0) {
         return rot.sp[0][local_i - 1] * core[1][side];
@@ -347,8 +347,8 @@ NDDOHCoreResult NDDOHCoreBuilder::build(const NDDOSystem& system,
     for (std::size_t i = 0; i < system.atoms.size(); ++i) {
         const auto& atom_i = system.atoms[i];
         if (atom_i.n_orbitals > 4) {
-            throw std::runtime_error(
-                "AM1 d-orbital two-center Hcore integrals are not ported yet");
+            throw std::runtime_error("AM1 d-orbital two-center Hcore integrals "
+                                     "are not implemented yet");
         }
         const auto* pi = atom_i.params;
         if (pi == nullptr) {
@@ -359,9 +359,9 @@ NDDOHCoreResult NDDOHCoreBuilder::build(const NDDOSystem& system,
         for (std::size_t j = 0; j < i; ++j) {
             const auto& atom_j = system.atoms[j];
             if (atom_j.n_orbitals > 4) {
-                throw std::runtime_error(
-                    "AM1 d-orbital two-center Hcore integrals are not ported "
-                    "yet");
+                throw std::runtime_error("AM1 d-orbital two-center Hcore "
+                                         "integrals are not implemented "
+                                         "yet");
             }
             const auto* pj = atom_j.params;
             if (pj == nullptr) {

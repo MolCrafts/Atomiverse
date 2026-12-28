@@ -48,7 +48,7 @@ int run() {
     f.box = cpu::Box::cubic(20.0);
 
     // PySCF 2.14.0 pin (REFERENCE.md; def2-SVP spherical, conv_tol=1e-12,
-    // default DFT grid; ATV default RKS grid is MatchPySCF).
+    // default DFT grid; ATV default RKS grid is Fine).
     constexpr double kEB3lypHa = -76.35814183099154; // Ha
     constexpr double kTolHa = 1e-6;                  // Ha
 

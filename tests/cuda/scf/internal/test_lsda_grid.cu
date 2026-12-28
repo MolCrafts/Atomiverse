@@ -6,7 +6,7 @@ namespace {
 TEST(LsdaGrid, IntegrateMatchesRestrictedCpuWithSignedWeightsAndPartialTile) {
     using namespace ATV::cpu::scf;
     native::Atom atom{8, {}};
-    MolecularGrid grid(&atom, 1, GridLevel::MatchPySCF);
+    MolecularGrid grid(&atom, 1, GridLevel::Fine);
     double alpha = 0.8, coeff = 0.7;
     std::vector<native::Shell> shells{{1, &alpha, &coeff, {}, 0, 0},
                                       {1, &alpha, &coeff, {}, 1, 2}};

@@ -42,11 +42,12 @@ namespace internal {
 /// allocated in `prepare()`; `step()` performs no heap allocation beyond
 /// workspace array resizes already owned by `PWWorkspace`.
 class XCBuilder {
-    bool qe_pw92_;
+    bool rounded_pw92_;
 
   public:
     /// @brief Select the PW92 coefficients for all quadratures and responses.
-    explicit XCBuilder(bool qe_pw92 = false) : qe_pw92_(qe_pw92) {}
+    explicit XCBuilder(bool rounded_pw92 = false)
+        : rounded_pw92_(rounded_pw92) {}
 
     /// @brief Reserve fixed LDA/GGA XC quadrature plans and shared scratch (idempotent).
     /// @param ws Plane-wave workspace (grid dims must be final).
@@ -76,7 +77,7 @@ class XCBuilder {
     /// @param ws Plane-wave workspace [ρ_σ in Bohr⁻³, V/E in Hartree].
     /// @param xc Functional selector (default true GGA PBE).
     /// @param endpoint PBE point convention before local masking. Explicit
-    ///        Libxc722Analytic overrides the signed MP1 prescription.
+    ///        LowDensity overrides the signed MP1 prescription.
     void step_spin(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
                    ATV::electronic::PbeEndpoint endpoint =
                        ATV::electronic::PbeEndpoint::Native);
@@ -100,14 +101,14 @@ class XCBuilder {
     const std::array<AccReal, 6>& virial_ha() const { return virial_ha_; }
 
   private:
-    bool qe_spin_ = false;
+    bool signed_spin_ = false;
     std::array<AccReal, 6> virial_ha_{};
     /// Shape-only pruned plans: only density-sphere modes enter or leave a
     /// quadrature grid, so the y/z passes skip empty columns and sticks.
     /// Physical G vectors and cell volume are read each call.
     std::unique_ptr<PrunedFFT3D> local_quadrature_fft_;
     std::unique_ptr<PrunedFFT3D> gradient_quadrature_fft_;
-    FFTWBuffer<AccReal> restricted_vxc_r_;
+    FftBuffer<AccReal> restricted_vxc_r_;
     void check_prepared(const PWWorkspace& ws) const;
     void project_to_base(const PWWorkspace& ws,
                          const xt::xarray<std::complex<AccReal>>& potential,
@@ -121,32 +122,32 @@ class XCBuilder {
     std::array<std::vector<std::complex<AccReal>>, 2> response_reference_;
     std::vector<int> response_h_, response_k_, response_l_;
     std::vector<Vec3> response_metric_;
-    std::array<FFTWBuffer<AccReal>, 2> response_density_;
-    std::array<std::array<FFTWBuffer<AccReal>, 3>, 2> response_gradient_;
+    std::array<FftBuffer<AccReal>, 2> response_density_;
+    std::array<std::array<FftBuffer<AccReal>, 3>, 2> response_gradient_;
     std::array<xt::xarray<std::complex<AccReal>>, 2> response_potential_G_;
-    std::array<FFTWBuffer<fftw_complex>, 4> field_half_;
-    FFTWBuffer<AccReal> rho_r_;
-    FFTWBuffer<AccReal> point_energy_; // per-point e_xc before the sum
+    std::array<FftBuffer<fftw_complex>, 4> field_half_;
+    FftBuffer<AccReal> rho_r_;
+    FftBuffer<AccReal> point_energy_; // per-point e_xc before the sum
     // GGA scratch (sized in prepare; unused for pure LDA).
     // Restricted step + spin-up channel of step_spin reuse these three.
-    FFTWBuffer<AccReal> grad_x_;
-    FFTWBuffer<AccReal> grad_y_;
-    FFTWBuffer<AccReal> grad_z_;
-    FFTWBuffer<AccReal> flux_x_;
-    FFTWBuffer<AccReal> flux_y_;
-    FFTWBuffer<AccReal> flux_z_;
+    FftBuffer<AccReal> grad_x_;
+    FftBuffer<AccReal> grad_y_;
+    FftBuffer<AccReal> grad_z_;
+    FftBuffer<AccReal> flux_x_;
+    FftBuffer<AccReal> flux_y_;
+    FftBuffer<AccReal> flux_z_;
     // Collinear spin real-space densities / potentials.
-    FFTWBuffer<AccReal> rho_up_r_;
-    FFTWBuffer<AccReal> rho_dn_r_;
-    FFTWBuffer<AccReal> vxc_up_r_;
-    FFTWBuffer<AccReal> vxc_dn_r_;
+    FftBuffer<AccReal> rho_up_r_;
+    FftBuffer<AccReal> rho_dn_r_;
+    FftBuffer<AccReal> vxc_up_r_;
+    FftBuffer<AccReal> vxc_dn_r_;
     // Spin-GGA: down-channel gradients and both-channel fluxes for div.
-    FFTWBuffer<AccReal> grad_dn_x_;
-    FFTWBuffer<AccReal> grad_dn_y_;
-    FFTWBuffer<AccReal> grad_dn_z_;
-    FFTWBuffer<AccReal> flux_dn_x_;
-    FFTWBuffer<AccReal> flux_dn_y_;
-    FFTWBuffer<AccReal> flux_dn_z_;
+    FftBuffer<AccReal> grad_dn_x_;
+    FftBuffer<AccReal> grad_dn_y_;
+    FftBuffer<AccReal> grad_dn_z_;
+    FftBuffer<AccReal> flux_dn_x_;
+    FftBuffer<AccReal> flux_dn_y_;
+    FftBuffer<AccReal> flux_dn_z_;
 };
 
 /// @brief Smaller-grid PBE predictor for the non-accepting sweeps of a

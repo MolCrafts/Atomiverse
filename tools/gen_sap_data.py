@@ -81,15 +81,12 @@ def main():
     w("""/// @file cpu/scf/internal/sap_data.h
 /// @brief Static SAP (superposition of atomic potentials) atomic-potential
 ///        table: Lehtola's exchange-only LDA effective atomic radial
-///        potentials in the Gaussian-fitted error-function expansion form,
-///        Z = 1..%d, transcribed once from PySCF 2.14.0
-///        `pyscf/gto/basis/sap_grasp_large.dat` (Basis Set Exchange entry
-///        "sap_grasp_large", data from S. Lehtola). GENERATED FILE -- edit
+///        potentials in the Gaussian-fitted error-function expansion form, Z =
+///        1..%d (data set "sap_grasp_large"). GENERATED FILE -- edit
 ///        tools/gen_sap_data.py, not this header. Regenerate with:
 ///
-///          python3 tools/gen_sap_data.py \\
-///            <pyscf>/gto/basis/sap_grasp_large.dat \\
-///            > include/atomiverse/cpu/scf/internal/sap_data.h
+///          python3 tools/gen_sap_data.py sap_grasp_large.dat \\
+///                     > include/atomiverse/cpu/scf/internal/sap_data.h
 ///
 /// Each element's expansion lists unit-normalized Gaussian charge
 /// distributions (exponent alpha_k [Bohr^-2], coefficient c_k [e], with

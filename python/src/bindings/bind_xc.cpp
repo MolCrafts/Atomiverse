@@ -9,7 +9,7 @@ void bind_xc(nb::module_& m) {
     using ATV::electronic::PbeEndpoint;
     nb::enum_<PbeEndpoint>(m, "PbeEndpoint")
         .value("Native", PbeEndpoint::Native)
-        .value("Libxc722Analytic", PbeEndpoint::Libxc722Analytic);
+        .value("LowDensity", PbeEndpoint::LowDensity);
     m.def(
         "evaluate_xc",
         [](const std::string& xc, double a, double b, double aa, double ab,
@@ -25,5 +25,5 @@ void bind_xc(nb::module_& m) {
         "Evaluate a spin point in atomic units. Return energy per volume, "
         "two local potentials and aa, ab, bb Gram derivatives. PW92 returns "
         "the PW92 LDA correlation alone. PW86PBE masks small exchange "
-        "gradients. Libxc722Analytic requires PBE.");
+        "gradients. LowDensity requires PBE.");
 }

@@ -12,7 +12,7 @@ and strain derivative are added to the analytic ionic forces and cell stress.
 The switches are members of `cpu::gpw::GpwDft` (no `*Config` bag): `d3`
 (zero damping), `d3bj` (BJ damping), `d3_atm` (C9 on top of whichever
 two-body flag is set; ignored when neither is), and `d3_rcut_bohr` (pair /
-triple hard cutoff, default `kD3Cp2kPairCutoffBohr`). `d3` and `d3bj` are
+triple hard cutoff, default `kD3SumCutoffBohr`). `d3` and `d3bj` are
 mutually exclusive with each other and with `d4` / `ts` / `mbd` / `xdm`; any
 two set throws at run. Energies come from `gpw.build(frame)` +
 `gpw.run(frame)`; forces from `GpwDft::forces(frame)` or
@@ -113,7 +113,7 @@ fixed-\(P\) stress path rebuilds the energy under strain instead.
   matches offline `TYPE DFTD3` / `TYPE DFTD3(BJ)`. Molecular `cpu::scf::D3BJ`
   keeps the original Grimme CN (PySCF / simple-dftd3 twin) — do not mix the
   two when comparing to PySCF.
-- **Pair / triple cutoff.** `kD3Cp2kPairCutoffBohr` = 2 × `R_CUTOFF 20` Å =
+- **Pair / triple cutoff.** `kD3SumCutoffBohr` = 2 × `R_CUTOFF 20` Å =
   75.589 Bohr (≈ 75.59; CP2K prints `Cutoff Radius [Bohr]: 37.79` for
   `R_CUTOFF 20`). A periodic D3-zero CP2K run fixes the convention: 75.589
   Bohr reproduces CP2K's `E_disp` to 6.7e−11 Ha, a 40 Bohr cutoff misses by
@@ -227,7 +227,7 @@ ATV::cpu::gpw::GPWEvaluator eval(std::move(dft));
 | ---- | ---- |
 | `gpw_solver.h` | `GpwDft`, `GpwResult::e_disp`, `d3`, `d3bj`, `d3_atm`, `d3_rcut_bohr`, `GpwDft::stress` / `gpw_stress_fd` |
 | `gpw_evaluator.h` | `GPWEvaluator` (`compute_forces`, `compute_stress`, `last_stress_ha_bohr3`) |
-| `dftd3.h` | `dftd3_pbe(..., calculate_c9)`, `dftd3_pbe_bj`, `kD3Cp2kPairCutoffBohr` (private) |
+| `dftd3.h` | `dftd3_pbe(..., calculate_c9)`, `dftd3_pbe_bj`, `kD3SumCutoffBohr` (private) |
 | `core/dispersion/dftd3_parameters.h` | In-tree D3 tables shared with PW (`dispersion::D3Params{}`) |
 | `src/cpu/gpw/internal/dftd3.cpp` | `accumulate_atm_c9` (CASE 1/2/3 image triples, pbc anchoring) |
 | `src/cpu/gpw/internal/gpw_stress.cpp` | Fixed-\(P\)+Pulay Lagrangian; D3 / D3(BJ) / ATM rebuilt under strain |
@@ -337,7 +337,7 @@ plain SCF that only the wiring gate needs.
 Fixed-\(P\) orthorhombic cell stress on Γ-point GPW PBE with two-body D3 zero
 damping (`CALCULATE_C9_TERM .FALSE.`) on the 12 Å periodic water dimer (same
 cell as the [gpw-d4-stress](gpw-d4.md#gpw-d4-stress) dimer). Lattice sums run
-to `kD3Cp2kPairCutoffBohr` = 75.589 Bohr — on this periodic cell the cutoff
+to `kD3SumCutoffBohr` = 75.589 Bohr — on this periodic cell the cutoff
 convention moves the pin. CP2K runs `TYPE DFTD3`, so the gate is a real CP2K
 `STRESS_TENSOR NUMERICAL` difference pin (`water_dimer_d3_stress.inp` −
 `water_dimer_plain_stress.inp`); the decisive internal residual is product

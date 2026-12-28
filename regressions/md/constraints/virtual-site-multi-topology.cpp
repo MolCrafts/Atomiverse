@@ -10,7 +10,7 @@
 #include "atomiverse/cpu/dynamics/virtual_sites.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/io/lammps_real.h"
+#include "atomiverse/cpu/io/real_to_metal.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"

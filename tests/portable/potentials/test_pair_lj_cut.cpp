@@ -1,6 +1,6 @@
-/// @file tests/kokkos/potentials/test_pair_lj_cut.cpp
-/// @brief Unit tests of kokkos/potentials/pair_lj_cut.h: the class
-///        `kokkos::PairLJCut` (constructor, `evaluate` over a
+/// @file tests/portable/potentials/test_pair_lj_cut.cpp
+/// @brief Unit tests of portable/potentials/pair_lj_cut.h: the class
+///        `portable::PairLJCut` (constructor, `evaluate` over a
 ///        `HalfNeighborList`) on the Kokkos Serial backend, against the CPU
 ///        PairLJCut analytic value.
 ///
@@ -14,7 +14,7 @@
 
 #include <gtest/gtest.h>
 
-#include "atomiverse/kokkos/potentials/pair_lj_cut.h"
+#include "atomiverse/portable/potentials/pair_lj_cut.h"
 
 namespace {
 
@@ -40,8 +40,10 @@ double fpair_cpu(double eps, double sigma, double r) {
 } // namespace
 
 TEST(PairLJCut, ConstructorRejectsNonPositiveSigmaOrCutoff) {
-    EXPECT_THROW(ATV::kokkos::PairLJCut(0.5, 0.0, 8.0), std::invalid_argument);
-    EXPECT_THROW(ATV::kokkos::PairLJCut(0.5, 3.0, 0.0), std::invalid_argument);
+    EXPECT_THROW(ATV::portable::PairLJCut(0.5, 0.0, 8.0),
+                 std::invalid_argument);
+    EXPECT_THROW(ATV::portable::PairLJCut(0.5, 3.0, 0.0),
+                 std::invalid_argument);
 }
 
 TEST(PairLJCut, EvaluateAtSigmaMatchesCpuAnalyticEnergyAndForce) {
@@ -49,7 +51,7 @@ TEST(PairLJCut, EvaluateAtSigmaMatchesCpuAnalyticEnergyAndForce) {
     const double eps = 0.5;
     const double sigma = 3.0;
     const double rcut = 8.0;
-    ATV::kokkos::PairLJCut lj(eps, sigma, rcut);
+    ATV::portable::PairLJCut lj(eps, sigma, rcut);
 
     std::vector<double> x{0.0, sigma};
     std::vector<double> y{0.0, 0.0};
@@ -59,7 +61,7 @@ TEST(PairLJCut, EvaluateAtSigmaMatchesCpuAnalyticEnergyAndForce) {
     std::vector<int> neighbors{1};
     std::vector<double> fx(2), fy(2), fz(2);
 
-    ATV::kokkos::HalfNeighborList neigh{counts, offsets, neighbors};
+    ATV::portable::HalfNeighborList neigh{counts, offsets, neighbors};
     const double energy = lj.evaluate(x, y, z, neigh, fx, fy, fz);
 
     const double expected = -v_shift(eps, sigma, rcut);
@@ -79,7 +81,7 @@ TEST(PairLJCut, EvaluateSumsEachHalfListPairOnce) {
     const double eps = 0.5;
     const double sigma = 3.0;
     const double rcut = 8.0;
-    ATV::kokkos::PairLJCut lj(eps, sigma, rcut);
+    ATV::portable::PairLJCut lj(eps, sigma, rcut);
 
     // 0—1 and 1—2, each separated by σ. Pair stored once on the lower index.
     std::vector<double> x{0.0, sigma, 2.0 * sigma};
@@ -90,7 +92,7 @@ TEST(PairLJCut, EvaluateSumsEachHalfListPairOnce) {
     std::vector<int> neighbors{1, 2};
     std::vector<double> fx(3), fy(3), fz(3);
 
-    ATV::kokkos::HalfNeighborList neigh{counts, offsets, neighbors};
+    ATV::portable::HalfNeighborList neigh{counts, offsets, neighbors};
     const double energy = lj.evaluate(x, y, z, neigh, fx, fy, fz);
 
     const double one = -v_shift(eps, sigma, rcut);
@@ -106,7 +108,7 @@ TEST(PairLJCut, EvaluateZeroesPairsOutsideCutoff) {
     const double eps = 0.5;
     const double sigma = 3.0;
     const double rcut = 8.0;
-    ATV::kokkos::PairLJCut lj(eps, sigma, rcut);
+    ATV::portable::PairLJCut lj(eps, sigma, rcut);
 
     std::vector<double> x{0.0, rcut + 1.0};
     std::vector<double> y{0.0, 0.0};
@@ -118,7 +120,7 @@ TEST(PairLJCut, EvaluateZeroesPairsOutsideCutoff) {
     std::vector<double> fy{1.0, 1.0};
     std::vector<double> fz{1.0, 1.0};
 
-    ATV::kokkos::HalfNeighborList neigh{counts, offsets, neighbors};
+    ATV::portable::HalfNeighborList neigh{counts, offsets, neighbors};
     const double energy = lj.evaluate(x, y, z, neigh, fx, fy, fz);
     EXPECT_DOUBLE_EQ(energy, 0.0);
     EXPECT_DOUBLE_EQ(fx[0], 0.0);
@@ -128,7 +130,7 @@ TEST(PairLJCut, EvaluateZeroesPairsOutsideCutoff) {
 }
 
 TEST(PairLJCut, EvaluateRejectsSelfPair) {
-    ATV::kokkos::PairLJCut lj(0.5, 3.0, 8.0);
+    ATV::portable::PairLJCut lj(0.5, 3.0, 8.0);
     std::vector<double> x{0.0};
     std::vector<double> y{0.0};
     std::vector<double> z{0.0};
@@ -136,7 +138,7 @@ TEST(PairLJCut, EvaluateRejectsSelfPair) {
     std::vector<int> offsets{0};
     std::vector<int> neighbors{0};
     std::vector<double> fx(1), fy(1), fz(1);
-    ATV::kokkos::HalfNeighborList neigh{counts, offsets, neighbors};
+    ATV::portable::HalfNeighborList neigh{counts, offsets, neighbors};
     EXPECT_THROW(lj.evaluate(x, y, z, neigh, fx, fy, fz),
                  std::invalid_argument);
 }

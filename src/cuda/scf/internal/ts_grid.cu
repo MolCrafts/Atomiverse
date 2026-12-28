@@ -283,7 +283,7 @@ TsGrid::TsGrid(const cpu::Frame& frame, double sr, double damping)
     }
     neutral = views;
     free_atoms = free;
-    BeckeGrid grid(atoms.data(), atoms.size(), cpu::scf::GridLevel::MatchPySCF);
+    BeckeGrid grid(atoms.data(), atoms.size(), cpu::scf::GridLevel::Fine);
     // Only H, C and O have neutral tables. Cache the species adjustments.
     std::vector<double> adjust(9 * 9);
     for (auto& pair : grid.pairs()) {

@@ -127,7 +127,7 @@ the initial guess uses the core Hamiltonian.
 
 Constructing `RKS` with a hybrid `XCType` presets a production-grade
 closed-shell configuration — restricted KS, the PySCF-matching
-`GridLevel::MatchPySCF` integration grid, MINAO initial guess, `tol = 1e-9`,
+`GridLevel::Fine` integration grid, MINAO initial guess, `tol = 1e-9`,
 DIIS on — the two hybrids differ only in the functional:
 
 ```cpp
@@ -217,7 +217,7 @@ before using it as a validation target.
 
 For a closed-shell molecule at a sensible geometry, a hybrid SCF should
 converge in a modest number of DIIS iterations (the MINAO guess and
-`GridLevel::MatchPySCF` grid are chosen for reliable convergence), and the
+`GridLevel::Fine` grid are chosen for reliable convergence), and the
 analytic forces should reproduce PySCF's `grad.RKS` component by component.
 As a concrete anchor, B3LYP/6-31G* on water yields forces on the order of a
 few times $10^{-3}$ Ha/Bohr with the correct symmetry (the two O–H forces

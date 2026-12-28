@@ -1,4 +1,4 @@
-#include "atomiverse/cpu/planewave/internal/qe_spin_gga.h"
+#include "atomiverse/cpu/planewave/internal/signed_spin_gga.h"
 #include <gtest/gtest.h>
 
 namespace ATV::cpu::pw::internal {
@@ -9,14 +9,14 @@ TEST(QeSpinGga, QeSpinGgaSeparatesExteriorAndRegularizedEndpoint) {
         input.rho[s] = .05;
         input.rho[1 - s] = -.01;
         input.gradient[1 - s][1] = .01;
-        auto point = qe_spin_gga(input, electronic::kPbeParameters);
+        auto point = signed_spin_gga(input, electronic::kPbeParameters);
         EXPECT_NEAR(point.energy, -.013726600509598378, 1e-14);
         EXPECT_NEAR(point.potential[s], -.45276250200344215, 1e-13);
         EXPECT_NEAR(point.potential[1 - s], -.19279332738966373, 1e-13);
         EXPECT_EQ(point.flux[1 - s][1], 0);
         input.rho[s] = .04;
         input.rho[1 - s] = 0;
-        point = qe_spin_gga(input, electronic::kPbeParameters);
+        point = signed_spin_gga(input, electronic::kPbeParameters);
         EXPECT_NEAR(point.energy, -.013702503528684837, 1e-14);
         EXPECT_NEAR(point.potential[s], -.45353857613770654, 1e-13);
         EXPECT_NEAR(point.potential[1 - s], -.14149084572202716, 1e-12);
@@ -26,7 +26,7 @@ TEST(QeSpinGga, QeSpinGgaSeparatesExteriorAndRegularizedEndpoint) {
             input.rho[1 - s] = b;
             input.rho[s] = .04 - b;
             EXPECT_NEAR(
-                qe_spin_gga(input, electronic::kPbeParameters).flux[s][1],
+                signed_spin_gga(input, electronic::kPbeParameters).flux[s][1],
                 b < 0 ? 0. : point.flux[s][1], 1e-14);
         }
     }
@@ -37,7 +37,7 @@ TEST(QeSpinGga, QeSpinGgaMasksVacuumAndIndependentGradientThresholds) {
     const auto sample = [&](double n, double g) {
         input.rho[0] = n;
         input.gradient[0][0] = g;
-        return qe_spin_gga(input, electronic::kPbeParameters);
+        return signed_spin_gga(input, electronic::kPbeParameters);
     };
     EXPECT_EQ(sample(1e-10, .01).energy, 0);
     EXPECT_EQ(sample(.04, 1e-10).flux[0][0], 0);
@@ -54,14 +54,14 @@ TEST(QeSpinGga, QeSpinGgaMatchesEnergyVariationsInBothSpinChannels) {
     for (auto parameters :
          {electronic::kPbeParameters, electronic::kPbeSolParameters,
           electronic::kRevPbeParameters, electronic::kRpbeParameters}) {
-        const auto point = qe_spin_gga(input, parameters);
+        const auto point = signed_spin_gga(input, parameters);
         const auto derivative = [&](double& value) {
             constexpr double step = 1e-7;
             const double original = value;
             value = original + step;
-            const auto plus = qe_spin_gga(input, parameters).energy;
+            const auto plus = signed_spin_gga(input, parameters).energy;
             value = original - step;
-            const auto minus = qe_spin_gga(input, parameters).energy;
+            const auto minus = signed_spin_gga(input, parameters).energy;
             value = original;
             return (plus - minus) / (2 * step);
         };

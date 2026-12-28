@@ -133,7 +133,7 @@ and reject a sign-reversed matrix. The benchmark row
 **2e-2 eV/Å² per gated element.** Atomiverse and the oracle share the same
 algorithm class (FD of analytic UKS gradients/forces, \(h = 10^{-4}\) Bohr),
 but the KS integration grids are not bit-identical (Atomiverse
-`MatchPySCF` vs PySCF `level=3`). That residual is visible on the analytic
+`Fine` vs PySCF `level=3`). That residual is visible on the analytic
 forces and propagates through the FD step into \(\sim 10^{-2}\) eV/Å² on
 Hessian elements — the same floor as `rks-hessian-h2o-sto3g`. The product
 gate is set at \(2\cdot 10^{-2}\) (2× that floor) so it still catches
@@ -176,7 +176,7 @@ Release build; median of 3 runs):
 ### What is checked
 
 `cpu::scf::UKS{9,7,XCType::LSDA}` with ROKS warm-start, `basis = STO3G`,
-`tol = 1e-12`, `grid_level = MatchPySCF` → `uks.hessian(frame, &guess)`
+`tol = 1e-12`, `grid_level = Fine` → `uks.hessian(frame, &guess)`
 returns a 6×6 Hessian in eV/Å². Product gate: the nine Cartesian-diagonal /
 stretch elements above within **2e-2 eV/Å²** of the pinned PySCF FD twin;
 failure prints got / want / tol and exits non-zero. ≤ 60 s, single node.

@@ -54,7 +54,7 @@ using xc_mgga_out_params = mgga_out<real_t>;
 using double_double::cbrt, double_double::erf, double_double::exp,
     double_double::expm1, double_double::hypot, double_double::log,
     double_double::log1p, double_double::pow, double_double::sqrt;
-static inline real_t libxc_cbrt(real_t x) { return cbrt(x); }
+static inline real_t system_cbrt(real_t x) { return cbrt(x); }
 #include "kernels.inc"
 } // namespace extended
 

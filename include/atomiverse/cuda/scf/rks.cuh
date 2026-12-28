@@ -5,7 +5,7 @@
 #include "atomiverse/cuda/driver/driver.cuh"
 
 namespace ATV::cuda::scf {
-/// @brief Closed-shell molecular LSDA energy on the MatchPySCF grid.
+/// @brief Closed-shell molecular LSDA energy on the Fine grid.
 class RKS : public cuda::Driver<ATV::scf::Phase> {
   public:
     /// @brief Select the molecular Hamiltonian.

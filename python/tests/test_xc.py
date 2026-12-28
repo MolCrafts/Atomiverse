@@ -8,7 +8,7 @@ from atomiverse._binding import _cpp, extension_available
 if extension_available() and hasattr(_cpp, "evaluate_xc"):
     from atomiverse import xc
 
-    analytic = xc.PbeEndpoint.Libxc722Analytic
+    analytic = xc.PbeEndpoint.LowDensity
 
     # PySCF 2.15.1 / LibXC 7.2.2, regressions/scf/pw92/pins.jsonl
     @pytest.mark.parametrize(

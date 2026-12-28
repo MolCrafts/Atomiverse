@@ -1,7 +1,7 @@
 /// @brief Periodic Tkatchenko–Scheffler dispersion for PBE. See
 /// regressions/pw/ts-dispersion for the sparse chain rule and units.
 #include "atomiverse/cpu/planewave/internal/ts_dispersion.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include <algorithm>
 #include <numbers>
 
@@ -132,13 +132,14 @@ TsRadial::CutoffBox TsRadial::cutoff_box(const Box& cell,
                                          const Vec3& position_bohr,
                                          const int (&dims)[3]) const {
     const auto pos =
-        cell.to_fractional(position_bohr / qe_units::angstrom_to_bohr);
+        cell.to_fractional(position_bohr / rounded_units::angstrom_to_bohr);
     CutoffBox box;
     for (int k = 0; k < 3; ++k) {
         const double x = pos[k] - std::floor(pos[k]);
         box.pos[k] = x;
         const double range = std::min(
-            0.5, cutoff / (cell.face_height(k) * qe_units::angstrom_to_bohr));
+            0.5,
+            cutoff / (cell.face_height(k) * rounded_units::angstrom_to_bohr));
         // Include both cutoff faces, but visit each periodic point only once.
         box.lo[k] = int(std::ceil((x - range) * dims[k]));
         const int hi = int(std::floor((x + range) * dims[k]));
@@ -149,7 +150,7 @@ TsRadial::CutoffBox TsRadial::cutoff_box(const Box& cell,
 
 TsGeometry::TsGeometry(const Frame& frame, const PWSetup& setup,
                        double tolerance)
-    : cell_(frame.box.cell() * qe_units::angstrom_to_bohr),
+    : cell_(frame.box.cell() * rounded_units::angstrom_to_bohr),
       tolerance_(tolerance) {
     const auto& ions = setup.ions;
     const int count = frame.nlocal();
@@ -237,7 +238,7 @@ TsDispersion::TsDispersion(const Frame& frame, const PWSetup& setup,
     // storage using free C6. This sizes a cache, never truncates the sum.
     min_height_ = std::min({frame.box.face_height(0), frame.box.face_height(1),
                             frame.box.face_height(2)})
-                  * qe_units::angstrom_to_bohr;
+                  * rounded_units::angstrom_to_bohr;
     double strength = 0;
     for (const auto& pair : pairs_)
         strength += pair.c6;

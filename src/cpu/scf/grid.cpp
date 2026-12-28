@@ -160,13 +160,13 @@ static double treutler_ahlrichs_xi(int Z, GridLevel level) {
         1.5,  1.5,  1.5,  1.5,  1.5,  1.5, 1.5,  1.5, 1.5};
     static_assert(sizeof(xi) / sizeof(*xi) == 87);
     // The legacy uniform grid used an unscaled transform beyond Kr.
-    return Z > 36 && level != GridLevel::MatchPySCF ? 1.0 : xi[Z];
+    return Z > 36 && level != GridLevel::Fine ? 1.0 : xi[Z];
 }
 
 // Entries not listed here use the same Angstrom values as the table above. The
 // Bohr conversion of this table is fixed, because the absolute radius sets the
 // pruning boundaries.
-static double pyscf_bragg_radius(int Z) {
+static double bragg_radius(int Z) {
     constexpr double angstrom_in_bohr = 1.0 / 0.52917721092;
     switch (Z) {
     case 54:
@@ -192,7 +192,7 @@ static double pyscf_bragg_radius(int Z) {
 //
 // The returned RadialPoint.w already includes the r² Jacobian, so the
 // 3D-space integral of f(r) over the radial axis is sum_i w_i * f(r_i) after
-// inserting the solid angle. MatchPySCF includes 4*pi here, and keeps the
+// inserting the solid angle. Fine includes 4*pi here, and keeps the
 // multiplication order.
 static std::vector<RadialPoint> radial_grid_treutler_ahlrichs(int n, int Z,
                                                               GridLevel level) {
@@ -221,8 +221,8 @@ static std::vector<RadialPoint> radial_grid_treutler_ahlrichs(int n, int Z,
         const double dr = step * sin_angle * ln2 * pow_term
                           * (-0.6 / one_plus_x * log_term + 1.0 / one_minus_x);
         const double r2 = point.r * point.r;
-        point.w = level == GridLevel::MatchPySCF ? (4.0 * units::pi * r2) * dr
-                                                 : r2 * dr;
+        point.w =
+            level == GridLevel::Fine ? (4.0 * units::pi * r2) * dr : r2 * dr;
     }
     return pts;
 }
@@ -286,7 +286,7 @@ std::vector<RadialPoint> radial_grid_euler_maclaurin(int n, double R) {
 //     adjustment of the Domain basis: chi = R_A/R_B, u = (chi-1)/(chi+1),
 //     a = u/(u^2-1), clamped to |a| <= 1/2. (Audited against the spec
 //     formula -- no discrepancy; SG0 stays bit-for-bit identical.)
-//   - GridLevel::MatchPySCF uses the Treutler-Ahlrichs adjustment (JCP 102, 346
+//   - GridLevel::Fine uses the Treutler-Ahlrichs adjustment (JCP 102, 346
 //     (1995)): with rad = sqrt(BRAGG_RADII[Z]), a_ij = (1/4)(rad_j/rad_i -
 //     rad_i/rad_j), clamped to |a| <= 1/2.
 // In all cases the adjustment is nu = mu + a (1 - mu^2).
@@ -300,10 +300,10 @@ V becke_step(V mu) {
 // Both partition and response use the same level-dependent size adjustment.
 static double becke_size_adjust(int Z_a, int Z_b, GridLevel level) {
     double a;
-    if (level == GridLevel::MatchPySCF) {
+    if (level == GridLevel::Fine) {
         // Treutler-Ahlrichs adjustment.
-        const double rad_a = std::sqrt(pyscf_bragg_radius(Z_a));
-        const double rad_b = std::sqrt(pyscf_bragg_radius(Z_b));
+        const double rad_a = std::sqrt(bragg_radius(Z_a));
+        const double rad_b = std::sqrt(bragg_radius(Z_b));
         a = 0.25 * (rad_b * (1.0 / rad_a) - rad_a * (1.0 / rad_b));
     } else {
         // Original Becke-1988 heteronuclear adjustment.
@@ -314,7 +314,7 @@ static double becke_size_adjust(int Z_a, int Z_b, GridLevel level) {
     return std::max(-0.5, std::min(0.5, a));
 }
 
-// Becke cell weights at r. MatchPySCF returns the raw cell products and
+// Becke cell weights at r. Fine returns the raw cell products and
 // reciprocal sum separately to preserve the rounding of the weights. The legacy
 // grids normalize in place and return 1.
 static double becke_raw_weights(const native::Atom* atoms, int natm, double rx,
@@ -342,10 +342,10 @@ static double becke_raw_weights(const native::Atom* atoms, int natm, double rx,
     for (int a = 0; a < natm; ++a)
         weights[a] = 1.0;
 
-    const bool match_pyscf = level == GridLevel::MatchPySCF;
+    const bool fine_level = level == GridLevel::Fine;
     for (int a = 0; a < natm; ++a) {
-        const int first = match_pyscf ? 0 : a + 1;
-        const int last = match_pyscf ? a : natm;
+        const int first = fine_level ? 0 : a + 1;
+        const int last = fine_level ? a : natm;
         for (int b = first; b < last; ++b) {
             double dx = atoms[a].pos[0] - atoms[b].pos[0];
             double dy = atoms[a].pos[1] - atoms[b].pos[1];
@@ -356,10 +356,10 @@ static double becke_raw_weights(const native::Atom* atoms, int natm, double rx,
                 continue;
 
             const double dr = dist[a] - dist[b];
-            double mu = match_pyscf ? dr * (1.0 / R_AB) : dr / R_AB;
+            double mu = fine_level ? dr * (1.0 / R_AB) : dr / R_AB;
             mu += becke_size_adjust(atoms[a].Z, atoms[b].Z, level)
                   * (1.0 - mu * mu);
-            if (match_pyscf) {
+            if (fine_level) {
                 const double s = 0.5 * becke_step(becke_step(becke_step(mu)));
                 weights[a] *= 0.5 - s;
                 weights[b] *= 0.5 + s;
@@ -375,7 +375,7 @@ static double becke_raw_weights(const native::Atom* atoms, int natm, double rx,
     double total = 0;
     for (int a = 0; a < natm; ++a)
         total += weights[a];
-    if (!match_pyscf) {
+    if (!fine_level) {
         if (total > 1e-30)
             for (int a = 0; a < natm; ++a)
                 weights[a] /= total;
@@ -479,7 +479,7 @@ int lebedev_order_for_shell(GridLevel level, int Z, double r, double R,
         return 86;
     }
 
-    // MatchPySCF: angular pruning in five radial regions.
+    // Fine: angular pruning in five radial regions.
     //
     //   leb_ngrid = LEBEDEV_NGRID[4:] = {38,50,74,86,110,146,170,194,
     //                                    230,266,302,350,434,590,770,...}
@@ -540,15 +540,14 @@ int radial_count(GridLevel level, int z, int uniform_count) {
 std::vector<GridPoint> atomic_points(GridLevel level, int z, int n_radial,
                                      int n_angular) {
     const int nr = radial_count(level, z, n_radial);
-    const double radius = level == GridLevel::SG1 ? sg1_atom_radius(z)
-                          : level == GridLevel::MatchPySCF
-                              ? pyscf_bragg_radius(z)
-                              : bragg_slater_radius(z);
+    const double radius = level == GridLevel::SG1    ? sg1_atom_radius(z)
+                          : level == GridLevel::Fine ? bragg_radius(z)
+                                                     : bragg_slater_radius(z);
     const auto radial = level == GridLevel::SG1
                             ? radial_grid_euler_maclaurin(nr, radius)
                             : radial_grid_treutler_ahlrichs(nr, z, level);
     std::vector<GridPoint> points;
-    points.reserve(nr * (level == GridLevel::MatchPySCF ? 434 : n_angular));
+    points.reserve(nr * (level == GridLevel::Fine ? 434 : n_angular));
     for (int ir = 0; ir < nr; ++ir) {
         const auto& r = radial[ir];
         const int order =
@@ -559,8 +558,7 @@ std::vector<GridPoint> atomic_points(GridLevel level, int z, int n_radial,
         for (int ia = 0; ia < na; ++ia) {
             const auto& p = angular[ia];
             const double volume =
-                (level == GridLevel::MatchPySCF ? r.w : 4.0 * units::pi * r.w)
-                * p.w;
+                (level == GridLevel::Fine ? r.w : 4.0 * units::pi * r.w) * p.w;
             points.push_back({r.r * p.x, r.r * p.y, r.r * p.z, 0.0, 0, volume});
         }
     }
@@ -746,7 +744,7 @@ std::vector<GridPoint> internal::BeckeGrid::raw_points(int n_radial,
                                       static_cast<int>(a), p.volume};
         }
     }
-    if (level_ == GridLevel::MatchPySCF)
+    if (level_ == GridLevel::Fine)
         partition(result.data(), result.size());
     else {
         // Preserve legacy pair orientation and division/reduction arithmetic.
@@ -907,7 +905,7 @@ MolecularGrid::MolecularGrid(const native::Atom* atoms, int natm,
     this->n_radial = radial_count(level, natm > 0 ? atoms[0].Z : 1, n_radial);
     this->n_angular = n_angular;
 
-    if (level == GridLevel::MatchPySCF) {
+    if (level == GridLevel::Fine) {
         points = internal::BeckeGrid(atoms, natm, level)
                      .raw_points(n_radial, n_angular);
         points.erase(std::remove_if(points.begin(), points.end(),

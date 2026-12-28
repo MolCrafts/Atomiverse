@@ -36,7 +36,7 @@ def solve(case, reverse=False, collapse=False):
     atoms.insert("pw_species", np.array(slots, dtype=np.uint64) * (0 if collapse else 1))
     frame["atoms"] = atoms
     pw = PW(potentials=[UpfPseudopotential(str(ROOT / "nc-f-projectors" / p)) for p in paths],
-            ecut_ry=26, k_mesh=1, xc="PBE", qe_pw92=True)
+            ecut_ry=26, k_mesh=1, xc="PBE", rounded_pw92=True)
     pw.fft_grid = [36] * 3
     pw.tol = 1e-12
     pw.mix_beta = 0.5

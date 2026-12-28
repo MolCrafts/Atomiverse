@@ -80,7 +80,7 @@ TEST(PeriodicDispersion, WaitMatchesHostD2ForSkewCellsAndSelfImages) {
     lone.box = cpu::Box::cubic(3.);
     lone.span(kAtom_atomic_number)[0] = 8;
     // Tabulated H/O, and replaced ones with a short and a long cutoff.
-    const pw::D2 models[] = {{pw::kD2PbeScale, pw::kD2QeCutoffBohr, {}},
+    const pw::D2 models[] = {{pw::kD2PbeScale, pw::kD2DefaultCutoffBohr, {}},
                              {0.82, 9.4, {{1, {6, 2.1}}, {8, {48, 2.7}}}},
                              {0.82, 22.7, {{1, {0, 2.1}}, {8, {48, 2.7}}}}};
     for (const auto& frame :

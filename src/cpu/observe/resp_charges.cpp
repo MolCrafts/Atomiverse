@@ -150,8 +150,8 @@ RESPCharges::fit_potential(const std::vector<double>& values,
             throw std::runtime_error("Singular RESP system");
     }
 
-    // Amber resp.F matbld/rstran/charge_opt, with an exact zero in the
-    // multiplier corner. Keep the unmodified lower triangle across solves.
+    // Restrained normal equations with an exact zero in the multiplier
+    // corner. Keep the unmodified lower triangle across solves.
     std::vector<double> kkt(size), rhs(dim), q(n);
     std::vector<xt::blas_index_t> pivots(dim);
     for (int iteration = 0; iteration <= 24; ++iteration) {

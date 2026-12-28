@@ -75,7 +75,7 @@ TEST(WaveFFT, ApplyLocalMatchesFullTransformForNarrowAndWideSpheres) {
         GVectorList modes;
         sphere_problem(ws, modes, k_lo, k_hi);
         const auto psi = band(ws.n_g);
-        FFTWBuffer<fftw_complex> grid(ws.nr);
+        FftBuffer<fftw_complex> grid(ws.nr);
         std::vector<Complex> expected(ws.n_g), actual(ws.n_g);
         WaveFFT{}.apply_local(ws, psi.data(), expected.data(), grid.data());
         WaveFFT pruned;
@@ -92,7 +92,7 @@ TEST(WaveFFT, BindKeepsDensityOfTranslatedInverse) {
     GVectorList modes;
     sphere_problem(ws, modes, -2, 1);
     const auto psi = band(ws.n_g);
-    FFTWBuffer<fftw_complex> full(ws.nr), shifted(ws.nr);
+    FftBuffer<fftw_complex> full(ws.nr), shifted(ws.nr);
     WaveFFT{}.inverse(ws, psi.data(), full.data());
     WaveFFT pruned;
     pruned.prepare(ws);

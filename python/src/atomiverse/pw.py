@@ -17,7 +17,7 @@ Compute forces and stress for a periodic silicon pair at Gamma::
     frame["atoms"] = atoms
 
     potential = GthPseudopotential(14, "GTH-PBE-q4")
-    pw = PW(potentials=[potential], ecut_ry=12.0, k_mesh=1, xc="PBEsol", qe_pw92=True)
+    pw = PW(potentials=[potential], ecut_ry=12.0, k_mesh=1, xc="PBEsol", rounded_pw92=True)
     pw.fft_grid = (40, 40, 40)
     pw.smearing = "fermi_dirac"
     pw.degauss = 0.02  # Ry
@@ -31,12 +31,12 @@ Compute forces and stress for a periodic silicon pair at Gamma::
     stress = pw.stress(frame)
     print(pw.last_result.energy_ha, forces, stress)
 
-Set ``qe_pw92=True`` at construction for the published
+Set ``rounded_pw92=True`` at construction for the published
 rounding of PW92 correlation in the PBE family and ``xc="PW86PBE"``.
 The default uses higher-precision coefficients except for
 spin-polarized first-order Methfessel–Paxton (MP1) calculations with
 PBE, PBEsol, RevPBE or RPBE. Those use the published rounding regardless of
-``qe_pw92``. Other functionals reject this option.
+``rounded_pw92``. Other functionals reject this option.
 
 With unchanged geometry and settings these calls share one SCF. Use
 ``pw.run(frame)`` for energy alone. The energy includes the entropy term

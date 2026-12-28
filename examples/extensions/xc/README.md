@@ -69,7 +69,7 @@ corresponding existing method regressions. The RKS regression additionally
 injects a callback failure and pins the successful same-object retry.
 Tolerances fixed before the Atomiverse run: 1e-6 Ha energy and 2e-5 Ha/Bohr
 force. The latter allows the independently known molecular Becke-grid
-response difference between MatchPySCF and PySCF level 3 (the integration
+response difference between Fine and PySCF level 3 (the integration
 grids have slightly different pruning), while catching sign/spin factors.
 Nonfinite values fail. CTest pins are sections of `scf/rks` and `scf/uks`,
 not new method cases.

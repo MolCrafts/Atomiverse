@@ -17,18 +17,18 @@ namespace pw {
 namespace internal {
 
 /// @brief Deleter that destroys a plan under the shared planner mutex.
-struct DestroyFFTWPlan {
+struct DestroyFftPlan {
     /// @brief Destroy @p plan (the planner is not thread-safe).
     /// @param plan Plan to destroy; null is ignored.
     void operator()(fftw_plan plan) const;
 };
 /// @brief Owning plan handle.
-using FFTWPlan =
-    std::unique_ptr<std::remove_pointer_t<fftw_plan>, DestroyFFTWPlan>;
+using FftPlan =
+    std::unique_ptr<std::remove_pointer_t<fftw_plan>, DestroyFftPlan>;
 
 /// @brief One 3D plan set (r2c, c2r, in-place c2c) for an nx·ny·nz grid.
 ///
-/// Plans are created and destroyed under `device::fftw_planner_mutex()`.
+/// Plans are created and destroyed under `device::fft_planner_mutex()`.
 /// Executions use the new-array interface on caller arrays: an array without
 /// SIMD alignment is staged through the plan's own buffers for r2c/c2r, and
 /// rejected for c2c (which has no staging buffer).
@@ -68,11 +68,11 @@ class FFTPlan3D {
     void c2r_consume(fftw_complex* scratch, AccReal* out);
     /// @brief Unnormalized in-place forward complex transform.
     /// @param inout Full complex grid of nr() entries, `fftw_malloc`-aligned
-    ///        (e.g. an FFTWBuffer); throws std::invalid_argument otherwise.
+    ///        (e.g. an FftBuffer); throws std::invalid_argument otherwise.
     void c2c_fwd(fftw_complex* inout);
     /// @brief Unnormalized in-place backward complex transform.
     /// @param inout Full complex grid of nr() entries, `fftw_malloc`-aligned
-    ///        (e.g. an FFTWBuffer); throws std::invalid_argument otherwise.
+    ///        (e.g. an FftBuffer); throws std::invalid_argument otherwise.
     void c2c_bwd(fftw_complex* inout);
     int nx() const { return nx_; }
     int ny() const { return ny_; }
@@ -122,7 +122,7 @@ inline int half_complex_index(int h, int k, int l, int nx, int ny, int nz,
 /// write only modes inside them (and zero the input before a backward pass).
 /// A mirrored window that would overlap itself falls back to all y rows.
 /// Plans use FFTW_ESTIMATE and are created and destroyed under
-/// `device::fftw_planner_mutex()` with threads sized by the grid.
+/// `device::fft_planner_mutex()` with threads sized by the grid.
 class PrunedFFT3D {
   public:
     /// @brief Storage of the transformed grid.
@@ -175,7 +175,7 @@ class PrunedFFT3D {
   private:
     Layout layout_;
     int nx_, ny_, nz_;
-    std::array<FFTWPlan, 3> forward_, backward_; // x, y, z passes
+    std::array<FftPlan, 3> forward_, backward_; // x, y, z passes
 };
 
 /// @brief RAII `fftw_malloc` buffer (SIMD-aligned), for pre-allocated
@@ -184,24 +184,24 @@ class PrunedFFT3D {
 ///        reallocating when the grid is unchanged.
 /// @tparam T Element type (`AccReal` or `fftw_complex`).
 template <typename T>
-class FFTWBuffer {
+class FftBuffer {
     T* p_ = nullptr;
     std::size_t n_ = 0;
 
   public:
-    FFTWBuffer() = default;
-    explicit FFTWBuffer(std::size_t n) { resize(n); }
-    ~FFTWBuffer() {
+    FftBuffer() = default;
+    explicit FftBuffer(std::size_t n) { resize(n); }
+    ~FftBuffer() {
         if (p_)
             fftw_free(p_);
     }
-    FFTWBuffer(const FFTWBuffer&) = delete;
-    FFTWBuffer& operator=(const FFTWBuffer&) = delete;
-    FFTWBuffer(FFTWBuffer&& o) noexcept : p_(o.p_), n_(o.n_) {
+    FftBuffer(const FftBuffer&) = delete;
+    FftBuffer& operator=(const FftBuffer&) = delete;
+    FftBuffer(FftBuffer&& o) noexcept : p_(o.p_), n_(o.n_) {
         o.p_ = nullptr;
         o.n_ = 0;
     }
-    FFTWBuffer& operator=(FFTWBuffer&& o) noexcept {
+    FftBuffer& operator=(FftBuffer&& o) noexcept {
         if (this != &o) {
             if (p_)
                 fftw_free(p_);

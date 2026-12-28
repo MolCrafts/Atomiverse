@@ -13,9 +13,9 @@ namespace cpu {
 namespace semiempirical {
 
 AM1::AM1(int charge_, int multiplicity_, int max_iter_, double density_tol_,
-         double energy_tol_, bool sqm_)
+         double energy_tol_, bool sto6g_)
     : charge(charge_), multiplicity(multiplicity_), max_iter(max_iter_),
-      density_tol(density_tol_), energy_tol(energy_tol_), sqm(sqm_) {}
+      density_tol(density_tol_), energy_tol(energy_tol_), sto6g(sto6g_) {}
 
 AM1::~AM1() = default;
 
@@ -23,18 +23,18 @@ AM1::AM1(AM1&& other)
     : NddoMethod(std::move(other)), charge(other.charge),
       multiplicity(other.multiplicity), max_iter(other.max_iter),
       density_tol(other.density_tol), energy_tol(other.energy_tol),
-      sqm(other.sqm), engine_(std::move(other.engine_)) {}
+      sto6g(other.sto6g), engine_(std::move(other.engine_)) {}
 
 AM1::AM1(const AM1& other)
     : NddoMethod(), charge(other.charge), multiplicity(other.multiplicity),
       max_iter(other.max_iter), density_tol(other.density_tol),
-      energy_tol(other.energy_tol), sqm(other.sqm) {}
+      energy_tol(other.energy_tol), sto6g(other.sto6g) {}
 
 void AM1::sync_engine_() {
     discard_evaluation();
     NDDOConfig c;
     c.method = ATV::semiempirical::SemiEmpiricalMethod::AM1;
-    c.sqm = sqm;
+    c.sto6g = sto6g;
     c.charge = charge;
     c.multiplicity = multiplicity;
     c.max_iter = max_iter;

@@ -27,7 +27,7 @@ struct NDDOConfig {
     int max_iter = 200;
     double density_tol = 1.0e-8;
     double energy_tol = 1.0e-10;
-    bool sqm = false;
+    bool sto6g = false;
 };
 
 struct NDDOScfState {

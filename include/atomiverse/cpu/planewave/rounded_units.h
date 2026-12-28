@@ -1,8 +1,8 @@
-/// @file cpu/planewave/qe_units.h
+/// @file cpu/planewave/rounded_units.h
 /// @brief Rounded unit factors of the PW method.
 #pragma once
 
-namespace ATV::cpu::pw::qe_units {
+namespace ATV::cpu::pw::rounded_units {
 
 /// 1 Bohr = 0.5291772083 Angstrom.
 inline constexpr double angstrom_to_bohr = 1.8897259886;
@@ -13,4 +13,4 @@ inline constexpr double rydberg_to_hartree = 0.5;
 /// Rounded Rydberg-to-eV factor.
 inline constexpr double rydberg_to_ev = 13.605693;
 
-} // namespace ATV::cpu::pw::qe_units
+} // namespace ATV::cpu::pw::rounded_units

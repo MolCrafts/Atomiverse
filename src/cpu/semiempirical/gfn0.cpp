@@ -45,7 +45,7 @@ using basis_data::kGfn0SrbPrefactor;
 using basis_data::kGfn0SrbShift;
 
 constexpr double kSqrtPi = 1.7724538509055160273;
-// Match the XYZ coordinates in the xTB 6.8.0 gradient file. The fitted
+// Bohr radius of the reference gradient coordinates. The fitted
 // Hamiltonian still uses its own kGfn0EvToAu energy scale.
 constexpr double kAatoau = units::kAngstromInBohr;
 

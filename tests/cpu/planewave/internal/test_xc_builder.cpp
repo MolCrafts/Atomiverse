@@ -907,8 +907,7 @@ TEST(XCBuilder, StepSpinContractsSignedMp1GgaWithOriginalValence) {
         EXPECT_NEAR(builder.virial_ha()[0] / ws.omega, integral - energy,
                     1e-13);
         if (type == cpu::xc::XCType::PBE) {
-            builder.step_spin(ws, type,
-                              electronic::PbeEndpoint::Libxc722Analytic);
+            builder.step_spin(ws, type, electronic::PbeEndpoint::LowDensity);
             EXPECT_EQ(ws.V_xc_spin_G[1][0].real(), 0);
         }
         method.mp_order = 2;
@@ -1241,7 +1240,7 @@ TEST(XCBuilder, StepSpinProjectsBeforeLibxc722Screening) {
     ws.rho_G = ws.rho_spin_G[0] + ws.rho_spin_G[1];
     XCBuilder builder;
     builder.prepare(ws);
-    constexpr auto analytic = ATV::electronic::PbeEndpoint::Libxc722Analytic;
+    constexpr auto analytic = ATV::electronic::PbeEndpoint::LowDensity;
     builder.step_spin(ws, cpu::xc::XCType::PBE, analytic);
     EXPECT_LT(ws.E_xc, 0);
     EXPECT_LT(ws.V_xc_spin_G[0][0].real(), 0);

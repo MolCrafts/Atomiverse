@@ -13,7 +13,7 @@
 
 #include <fftw3.h>
 
-#include "atomiverse/cpu/device/fftw_threads.h"
+#include "atomiverse/cpu/device/fft_threads.h"
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/longrange_math.h"
@@ -89,7 +89,7 @@ void KSpacePME::ensure_grid(const cpu::Frame& frame, bool initial_build) {
     }
 
     if (shape_changed) {
-        std::lock_guard<std::mutex> planner(device::fftw_planner_mutex());
+        std::lock_guard<std::mutex> planner(device::fft_planner_mutex());
         if (plan_fwd_)
             fftw_destroy_plan(static_cast<fftw_plan>(plan_fwd_));
         if (plan_bwd_)
@@ -105,7 +105,7 @@ void KSpacePME::ensure_grid(const cpu::Frame& frame, bool initial_build) {
         grid_.assign(static_cast<std::size_t>(ntot),
                      std::complex<double>(0, 0));
         auto* data = reinterpret_cast<fftw_complex*>(grid_.data());
-        device::ensure_fftw_threads(ntot);
+        device::ensure_fft_threads(ntot);
         // FFTW_ESTIMATE: a timed (MEASURE) plan can differ between processes
         // and change the rounding, so identical inputs would not reproduce.
         // Plans bind to this array.
@@ -267,7 +267,7 @@ void KSpacePME::compute(const LaunchContext& ctx) {
 
 void KSpacePME::release_storage() noexcept {
     {
-        std::lock_guard<std::mutex> planner(device::fftw_planner_mutex());
+        std::lock_guard<std::mutex> planner(device::fft_planner_mutex());
         if (plan_fwd_)
             fftw_destroy_plan(static_cast<fftw_plan>(plan_fwd_));
         if (plan_bwd_)

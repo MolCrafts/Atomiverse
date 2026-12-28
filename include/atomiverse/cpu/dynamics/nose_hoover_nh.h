@@ -106,7 +106,7 @@ namespace md {
 ///     delta    = (step − nfirst) / (nlast − nfirst)   ∈ [0,1]
 ///     T_target = T_start + delta·(T_stop − T_start)
 ///
-/// exactly as `fix_nh.cpp::compute_temp_target()`. With `T_stop ==
+/// With `T_stop ==
 /// T_target` (the default) the ramp is the constant `T_start`, i.e. no
 /// behavioural change for existing callers.
 ///
@@ -116,7 +116,7 @@ namespace md {
 /// output bound at `end_of_step @ > -40` reads the post-NPT value.
 class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
   public:
-    /// @brief Construct the FixNH integrator (parameters assigned immediately).
+    /// @brief Construct the integrator (parameters assigned immediately).
     /// @param T_target Target temperature [run temperature units] (also ramp
     ///                 start). With `tau_T == 0`: the barostat reference
     ///                 temperature; <= 0 takes the starting temperature.

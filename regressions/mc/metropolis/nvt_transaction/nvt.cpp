@@ -232,8 +232,8 @@ struct SlotReader final : ATV::cuda::Component {
                 "state[0].energy_pair");
         require(list != nullptr, "list");
         require(list->num_clusters == 1, "list->num_clusters");
-        int rows[ATV::cuda::kOpenmmClusterSize];
-        ATV::cuda::pos_t x[ATV::cuda::kOpenmmClusterSize];
+        int rows[ATV::cuda::kNeighborClusterSize];
+        ATV::cuda::pos_t x[ATV::cuda::kNeighborClusterSize];
         ATV_CUDA_CHECK(cudaMemcpy(rows, list->cl_orig_index, sizeof(rows),
                                   cudaMemcpyDeviceToHost));
         ATV_CUDA_CHECK(

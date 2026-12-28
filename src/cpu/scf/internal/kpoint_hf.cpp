@@ -377,7 +377,7 @@ std::array<int, 3> fft_mesh_orthorhombic(const double L_bohr[3],
     double ecut = 0.0;
     for (int i = 0; i < nprim; ++i)
         ecut = std::max(ecut, estimate_ke_one(prims[i].alpha, prims[i].l,
-                                              std::abs(prims[i].c_libcint),
+                                              std::abs(prims[i].c_scaled),
                                               precision));
     std::array<int, 3> mesh{1, 1, 1};
     const double gcut = std::sqrt(2.0 * ecut);
@@ -396,9 +396,9 @@ std::array<int, 3> fft_mesh_orthorhombic(const double L_bohr[3],
 double lattice_rcut(const PgtoSpec* prims, int nprim, double precision) {
     double r = 0.0;
     for (int i = 0; i < nprim; ++i)
-        r = std::max(r, estimate_rcut_one(prims[i].alpha, prims[i].l,
-                                          std::abs(prims[i].c_libcint),
-                                          precision));
+        r = std::max(r,
+                     estimate_rcut_one(prims[i].alpha, prims[i].l,
+                                       std::abs(prims[i].c_scaled), precision));
     return r;
 }
 
@@ -804,7 +804,7 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
             PgtoSpec spec;
             spec.l = 0;
             spec.alpha = sh.alpha[p];
-            spec.c_libcint = std::abs(sh.coeff[p]) * std::sqrt(4.0 * kPi);
+            spec.c_scaled = std::abs(sh.coeff[p]) * std::sqrt(4.0 * kPi);
             prims.push_back(spec);
         }
     }

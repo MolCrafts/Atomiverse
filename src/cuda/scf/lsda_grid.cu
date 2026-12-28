@@ -153,7 +153,7 @@ __global__ void assemble(int n, int count, const int* inverse,
 void LsdaGrid::build(const cpu::scf::native::Atom* atoms,
                      const SCFWorkspace& ws, cudaStream_t stream) {
     n_ = ws.n;
-    BeckeGrid grid(atoms, ws.natm, GridLevel::MatchPySCF);
+    BeckeGrid grid(atoms, ws.natm, GridLevel::Fine);
     const auto atomic = grid.atomic_templates();
     std::array<int, atomic.size()> offsets{};
     std::vector<GridPoint> templates;

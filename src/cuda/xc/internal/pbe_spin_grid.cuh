@@ -3,7 +3,7 @@
 #pragma once
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
-#include "atomiverse/electronic/internal/pbe_libxc722.h"
+#include "atomiverse/electronic/internal/pbe_low_density.h"
 
 namespace ATV::cuda::xc::internal {
 template <SpinDensityPolicy Policy, class Pbe>
@@ -91,6 +91,6 @@ struct PbeSpinGrid {
             throw std::invalid_argument(
                 "xc_pbe_spin_grid: unsupported density policy");
     }
-    void launch_libxc722() const;
+    void launch_low_density() const;
 };
 } // namespace ATV::cuda::xc::internal

@@ -278,7 +278,7 @@ functional.
 Molecular ``xc="OptB88VdW"`` combines optB88 exchange with original PW92
 local correlation. It includes no nonlocal vdW-DF
 correlation, dispersion correction or exact exchange. Set
-``method.grid = "MatchPySCF"`` for the level-3 molecular reference grid.
+``method.grid = "Fine"`` for the level-3 molecular grid.
 
 For molecular RKS and UKS, ``xc="PW86PBE"`` pairs original PW86 exchange
 with PBE correlation. Use ``forces(frame)`` for analytic forces including

@@ -50,7 +50,7 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
         reference = next(p for p in item.participants if p.id == item.reference)
         assert reference.required and reference.role == "oracle"
         assert reference.entrypoint == "benchmarks.scf.dft:pyscf_adapter"
-        assert item.model["grid"] == "MatchPySCF"
+        assert item.model["grid"] == "Fine"
         assert item.model["pyscf_grid_level"] == 3
         assert item.model["pyscf_xc"] == PYSCF_XC[item.model["xc"]]
         assert item.checks[0].atol == 1e-8

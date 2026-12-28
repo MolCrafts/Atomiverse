@@ -150,7 +150,7 @@ __global__ void multiply(Work w, PairList list, Box geometry, double k,
                          double rc2, bool check) {
     if (!check && !w.c->active[0] && !w.c->active[1])
         return;
-    constexpr int width = kOpenmmClusterSize;
+    constexpr int width = kNeighborClusterSize;
     const int slot = blockIdx.x * blockDim.x + threadIdx.x;
     const int ci = slot / width;
     Vec dot{};
@@ -404,7 +404,7 @@ __global__ void compact(Geometry g, PairList list, Work w, Edges edges,
     for (int e = list.cl_row_ptr[ci]; e < list.cl_row_ptr[ci + 1]; ++e) {
         // The inflated search mask excludes padding and self. Recheck
         // candidates in Frame precision at the physical cutoff.
-        unsigned candidates = openmm_mask_jbits(list.cl_mask, e, slot % 32);
+        unsigned candidates = cluster_mask_jbits(list.cl_mask, e, slot % 32);
         if (!candidates)
             continue;
         int j = list.cl_orig_index[list.cl_col_idx[e] * 32 + lane];
@@ -770,7 +770,7 @@ void QEq::build(const BuildContext& ctx) {
     auto& w = s.w;
     w.n = n;
     const size_t cap = ctx.frame.capacity();
-    s.blocks = grid_size(md.pair_list->num_clusters * kOpenmmClusterSize);
+    s.blocks = grid_size(md.pair_list->num_clusters * kNeighborClusterSize);
     s.allocate(s.params, cap);
     md.dynamic_charges = true;
 }

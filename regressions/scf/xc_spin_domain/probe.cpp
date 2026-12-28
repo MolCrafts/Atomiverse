@@ -1,7 +1,7 @@
 // Offline public point replay. The second tuple isolates exchange for diagnosis.
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
-#include "atomiverse/electronic/internal/pbe_libxc722.h"
+#include "atomiverse/electronic/internal/pbe_low_density.h"
 #include <cmath>
 #include <complex>
 #include <iomanip>
@@ -16,7 +16,7 @@ int main(int argc, char** argv) {
     if (argc > 2 || (argc == 2 && std::string(argv[1]) != "native"))
         return 2;
     const auto endpoint = argc == 2 ? electronic::PbeEndpoint::Native
-                                    : electronic::PbeEndpoint::Libxc722Analytic;
+                                    : electronic::PbeEndpoint::LowDensity;
     std::cout << "policy " << (argc == 2 ? "native" : "analytic") << '\n';
     std::string label;
     double a, b, aa, ab, bb;
@@ -26,9 +26,9 @@ int main(int argc, char** argv) {
             return 1;
         auto p = evaluate_xc(XCType::PBE, a, b, aa, ab, bb, false, endpoint);
         double ea = 0, eb = 0, va = 0, vb = 0, sa = 0, sb = 0;
-        if (endpoint == electronic::PbeEndpoint::Libxc722Analytic) {
+        if (endpoint == electronic::PbeEndpoint::LowDensity) {
             electronic::internal::PbeSpinValue x;
-            electronic::internal::pbe_libxc722(a, b, aa, ab, bb, &x);
+            electronic::internal::pbe_low_density(a, b, aa, ab, bb, &x);
             ea = (a + b) * x.epsilon;
             va = x.va;
             vb = x.vb;

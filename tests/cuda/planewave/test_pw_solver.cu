@@ -149,7 +149,7 @@ TEST(PW, BuildOnRejectsNestedTsBeforeBorrowingBackend) {
 
 TEST(PW, ConstructorRejectsInvalidD2) {
     const auto potentials = make_supported().potentials;
-    const pw::D2 d2{pw::kD2PbeScale, pw::kD2QeCutoffBohr, {}};
+    const pw::D2 d2{pw::kD2PbeScale, pw::kD2DefaultCutoffBohr, {}};
     cuda::pw::PW method(potentials, 30.0, 1, cpu::xc::XCType::LSDA, d2);
     cuda::pw::PW moved(std::move(method));
     EXPECT_TRUE(std::holds_alternative<pw::D2>(moved.dispersion));

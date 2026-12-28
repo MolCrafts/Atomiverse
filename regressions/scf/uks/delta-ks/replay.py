@@ -25,7 +25,7 @@ def solve(pin, **metadata):
         tol=1e-12,
         max_iter=200,
     )
-    method.grid = "MatchPySCF"
+    method.grid = "Fine"
     method.init_guess = "minao"
     method.damping = 0.0
     method.diis_space = 8

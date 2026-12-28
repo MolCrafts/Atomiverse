@@ -54,7 +54,7 @@ int run() {
     cpu::scf::ROKS roks(cpu::scf::BasisSet::STO3G, 9, 7, cpu::xc::XCType::LSDA);
     roks.tol = 1e-12;
     roks.max_iter = 200;
-    roks.grid_level = cpu::scf::GridLevel::MatchPySCF;
+    roks.grid_level = cpu::scf::GridLevel::Fine;
     roks.run(frame);
     if (!roks.converged()) {
         std::fprintf(stderr, "FAIL: ROKS warm-start did not converge\n");
@@ -71,7 +71,7 @@ int run() {
     cpu::scf::UKS uks(cpu::scf::BasisSet::STO3G, 9, 7, cpu::xc::XCType::LSDA);
     uks.tol = 1e-12;
     uks.max_iter = 200;
-    uks.grid_level = cpu::scf::GridLevel::MatchPySCF;
+    uks.grid_level = cpu::scf::GridLevel::Fine;
     uks.run(frame, &guess);
     if (!uks.converged()) {
         std::fprintf(stderr, "FAIL: UKS/LSDA did not converge\n");

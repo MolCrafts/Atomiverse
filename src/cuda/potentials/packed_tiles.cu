@@ -28,7 +28,7 @@ constexpr int kClustersPerBlock = kPackBlock / kClusterSize;
 __device__ unsigned upper_mask(const PairList& source, int p, int ci,
                                int lane) {
     const int cj = source.cl_col_idx[p];
-    unsigned bits = openmm_mask_jbits(source.cl_mask, p, lane);
+    unsigned bits = cluster_mask_jbits(source.cl_mask, p, lane);
     if (cj < ci)
         return 0;
     if (cj == ci)

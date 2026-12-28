@@ -235,7 +235,7 @@ True-metal free energies are [pw-smearing-al](pw-smearing.md#pw-smearing-al) /
 | \(n_\mathrm{elec}\) | `DosResult::n_elec_to_vbm` (to VBM, or to \(E_F\) under smear) | electrons/cell |
 | \(E_\mathrm{SCF}\) / \(F\) | `BandsResult::energy_ry` / `DosResult::scf_energy_ry` | Ry |
 
-Conversion: `cpu/planewave/qe_units.h` (`rydberg_to_ev = 13.605693`).
+Conversion: `cpu/planewave/rounded_units.h` (`rydberg_to_ev = 13.605693`).
 Implementation `src/cpu/planewave/bands_dos.cpp` (SCF → freeze
 \(V_{\mathrm{eff},\sigma}\) → NSCF Davidson on path / DOS mesh → \(\mu\) +
 Gaussian DOS). The occupation functions are declared in

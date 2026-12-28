@@ -5,7 +5,7 @@
 /// (never from Atomiverse); the engine inputs are under this directory.
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "qe_pins.h"
 #ifdef ATV_HAS_CUDA
 #include "atomiverse/cuda/planewave/pw_solver.cuh"
@@ -110,8 +110,9 @@ void run_case(const pbe_periodic_qe::Pin& pin, const char* backend) {
                 std::max(force_peak, std::abs(pin.forces_ha_bohr[i][d]));
         }
     require(force_peak > 1e-3, "independent force pin must be nontrivial");
-    close(f.meta.get(kEnergy), result.energy * cpu::pw::qe_units::rydberg_to_ev,
-          1e-9, "public energy publication");
+    close(f.meta.get(kEnergy),
+          result.energy * cpu::pw::rounded_units::rydberg_to_ev, 1e-9,
+          "public energy publication");
     close(result.n_elec_occ, pin.spin ? 3. : 8., 1e-8,
           "correct thermally occupied electron count");
     require(std::isfinite(result.e_entropy) && result.e_entropy < -1e-5,

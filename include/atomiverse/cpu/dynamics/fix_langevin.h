@@ -50,7 +50,7 @@ namespace md {
 ///     delta    = clamp((step − nfirst) / (nlast − nfirst), 0, 1)
 ///     T_live   = T_start + delta·(T_stop − T_start)
 ///
-/// exactly as `fix_langevin.cpp::compute_target()`. With `T_stop ==
+/// With `T_stop ==
 /// T_start` (the default) the ramp is the constant `T_start`, i.e. no
 /// behavioural change for existing callers.
 ///

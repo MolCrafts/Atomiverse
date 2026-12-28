@@ -30,16 +30,16 @@ namespace cuda {
 
 /// @brief Cluster tile width (atoms per cluster). Must match
 ///        `md::nlist::kClusterSize` in the neighbor implementation.
-inline constexpr int kOpenmmClusterSize = 32;
+inline constexpr int kNeighborClusterSize = 32;
 
 /// @brief uint64 words of interaction mask per CSR cluster-pair (32×32 bits).
-inline constexpr int kOpenmmMaskWords = 16;
+inline constexpr int kClusterMaskWords = 16;
 
 /// @brief Read the 32-bit j-interaction flags for i_slot of CSR pair p.
 __host__ __device__ inline std::uint32_t
-openmm_mask_jbits(const std::uint64_t* mask, int pair_idx, int i_slot) {
+cluster_mask_jbits(const std::uint64_t* mask, int pair_idx, int i_slot) {
     const auto* rows = reinterpret_cast<const std::uint32_t*>(
-        mask + static_cast<std::size_t>(pair_idx) * kOpenmmMaskWords);
+        mask + static_cast<std::size_t>(pair_idx) * kClusterMaskWords);
     return rows[i_slot];
 }
 
@@ -105,11 +105,11 @@ struct PairList {
     const int* cl_row_ptr = nullptr;    ///< [num_clusters+1] CSR row offsets.
     const int* cl_col_idx = nullptr;    ///< neighbor cluster indices (full).
     const int* cl_orig_index = nullptr; ///< cluster slot -> global atom index.
-    /// Per-CSR-entry multi-word interaction mask: `kOpenmmMaskWords` uint64s
-    /// per entry (32×32 bitflags). See `openmm_mask_jbits`. Null until rebuild.
+    /// Per-CSR-entry multi-word interaction mask: `kClusterMaskWords` uint64s
+    /// per entry (32×32 bitflags). See `cluster_mask_jbits`. Null until rebuild.
     const uint64_t* cl_mask = nullptr;
     /// Live cluster-slot positions (Å, the primary coordinate), length
-    /// `num_clusters * kOpenmmClusterSize`. Every `launch()` refreshes them:
+    /// `num_clusters * kNeighborClusterSize`. Every `launch()` refreshes them:
     /// the skin gate reads each slot's atom once and stores it here (and a
     /// rebuild re-sorts them), so force kernels read their tiles coalesced
     /// without a gather of their own. Pad slots hold 1e30.

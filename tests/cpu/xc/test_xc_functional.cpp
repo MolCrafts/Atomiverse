@@ -416,7 +416,7 @@ TEST(XcFunctional, EvaluateXcUsesQePw92OnlyOnRequest) {
     const auto qe = evaluate_xc(XCType::PBE, rho / 2, rho / 2, 0, 0, 0, true);
     EXPECT_NEAR((qe.energy_density - exchange.energy_density) / rho,
                 -0.044759590030785945, 1e-12);
-    constexpr auto analytic = ATV::electronic::PbeEndpoint::Libxc722Analytic;
+    constexpr auto analytic = ATV::electronic::PbeEndpoint::LowDensity;
     EXPECT_EQ(
         evaluate_xc(XCType::PBE, rho, 0, 0, 0, 0, true, analytic).vrho_beta,
         evaluate_xc(XCType::PBE, rho, 0, 0, 0, 0, false, analytic).vrho_beta);
@@ -933,7 +933,7 @@ TEST(BuiltinXc, ConstructorSelectsPw86PbeGga) {
 
 TEST(XcFunctional, EvaluateXcLibxc722ScreensBeforeFlooringAndSwapsSpins) {
     using ATV::electronic::PbeEndpoint;
-    constexpr auto analytic = PbeEndpoint::Libxc722Analytic;
+    constexpr auto analytic = PbeEndpoint::LowDensity;
     auto point = [&](double a, double b, double aa = 0, double bb = 0) {
         return evaluate_xc(XCType::PBE, a, b, aa, 0, bb, false, analytic);
     };
@@ -955,7 +955,7 @@ TEST(XcFunctional, EvaluateXcLibxc722ScreensBeforeFlooringAndSwapsSpins) {
 TEST(XcFunctional, EvaluateXcRejectsUnsupportedEndpoint) {
     using ATV::electronic::PbeEndpoint;
     EXPECT_THROW(evaluate_xc(XCType::PBEsol, .2, 0, 0, 0, 0, false,
-                             PbeEndpoint::Libxc722Analytic),
+                             PbeEndpoint::LowDensity),
                  std::invalid_argument);
     EXPECT_THROW(evaluate_xc(XCType::PBE, .2, 0, 0, 0, 0, false,
                              static_cast<PbeEndpoint>(99)),

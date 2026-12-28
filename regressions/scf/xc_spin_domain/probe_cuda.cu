@@ -3,7 +3,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
-#include "atomiverse/electronic/internal/pbe_libxc722.h"
+#include "atomiverse/electronic/internal/pbe_low_density.h"
 #include "grid.h"
 #include <array>
 #include <chrono>
@@ -19,7 +19,7 @@ namespace {
 using namespace ATV;
 using cpu::xc::XCType;
 using electronic::internal::PbeSpinValue;
-constexpr auto analytic = electronic::PbeEndpoint::Libxc722Analytic;
+constexpr auto analytic = electronic::PbeEndpoint::LowDensity;
 
 __global__ void evaluate(const double* input, double* output, int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -27,7 +27,7 @@ __global__ void evaluate(const double* input, double* output, int n) {
         return;
     const double a = input[i], b = input[i + n];
     PbeSpinValue exchange;
-    const auto total = electronic::internal::pbe_libxc722(
+    const auto total = electronic::internal::pbe_low_density(
         a, b, input[i + 2 * n], input[i + 3 * n], input[i + 4 * n], &exchange);
     const auto store = [=](double* dst, PbeSpinValue v) {
         dst[i] = (a + b) * v.epsilon;

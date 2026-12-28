@@ -3,12 +3,12 @@
 
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
+#include "atomiverse/cpu/planewave/internal/mp1_fill.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
-#include "atomiverse/cpu/planewave/internal/qe_mp1.h"
 #include "atomiverse/cpu/planewave/internal/restricted_bands.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/electronic/smearing.h"
 
 #include <algorithm>
@@ -157,7 +157,7 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
             result.reference_spin_density_G.push_back(copy(channel));
     PWWorkspace ws, compact;
     PoissonSolver poisson;
-    XCBuilder xc(method.qe_pw92);
+    XCBuilder xc(method.rounded_pw92);
     xc.configure_spin(method);
     VeffBuilder veff;
     // The independent recheck below rejects any band above `target`; solve
@@ -186,7 +186,7 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
         // Fixed closed shells certify against the requested density grid.
         // Other paths reuse the alias-free orbital grid for the scalar FFT.
         auto& check = !spin && !smear ? ws : orbitals;
-        FFTWBuffer<fftw_complex> residual_work(
+        FftBuffer<fftw_complex> residual_work(
             static_cast<std::size_t>(check.nr));
         for (int s = 0; s < ns; ++s) {
             ws.bind({grid.modes});
@@ -300,7 +300,8 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
             for (int ik = 0; ik < nk; ++ik)
                 std::fill_n(weights.begin() + (s * nk + ik) * bands, bands,
                             mesh.kg.weights[ik]);
-        const AccReal width = method.degauss * qe_units::rydberg_to_hartree;
+        const AccReal width =
+            method.degauss * rounded_units::rydberg_to_hartree;
         const AccReal degeneracy = spin ? 1 : 2;
         result.auxiliary_mu_ha = electronic::find_fermi_level(
             spectrum, weights, AccReal(ions.n_elec), width, method.smearing,

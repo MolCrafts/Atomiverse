@@ -42,7 +42,7 @@ namespace md {
 ///     delta    = clamp((step − nfirst) / (nlast − nfirst), 0, 1)
 ///     T_live   = T_start + delta·(T_stop − T_start)
 ///
-/// exactly as `fix_nh.cpp::compute_temp_target()`. With `T_stop ==
+/// With `T_stop ==
 /// T_start` (the default) the ramp is the constant `T_start` — no
 /// behavioural change for existing callers. `set_T_target` is retained
 /// for the segmented-run idiom (retune the setpoint between `run()`

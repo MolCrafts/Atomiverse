@@ -7,7 +7,7 @@
 #include <cmath>
 #include <stdexcept>
 
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 
 namespace ATV::cpu::pw::internal {
 
@@ -38,7 +38,7 @@ D2Species::D2Species(const Frame& frame, const ATV::pw::D2& model) {
             const int sum = ea + eb;
             const double fraction = std::sqrt(std::ldexp(fa * fb, sum % 2));
             const double c6 =
-                std::ldexp(scale * fraction * qe_units::rydberg_to_hartree,
+                std::ldexp(scale * fraction * rounded_units::rydberg_to_hartree,
                            scale_exponent + sum / 2);
             const double radius = a.radius_bohr + b.radius_bohr;
             if (!std::isfinite(c6) || (c6 == 0 && scale && fraction)

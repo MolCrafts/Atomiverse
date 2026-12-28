@@ -123,10 +123,10 @@ def solve(row, system, *, energy_only=False, ecutrho_ry=None, automatic_grid=Fal
         else UpfPseudopotential(str(ROOT / name))
         for z, kind, name in model["nc_potentials"]
     ]
-    qe_pw92 = model["xc"] != "BLYP"
+    rounded_pw92 = model["xc"] != "BLYP"
     pw = PW(
         potentials=potentials, ecut_ry=model["cutoff_ry"], k_mesh=k_mesh,
-        xc=model["xc"], qe_pw92=qe_pw92, ecutrho_ry=ecutrho_ry,
+        xc=model["xc"], rounded_pw92=rounded_pw92, ecutrho_ry=ecutrho_ry,
     )
     if automatic_grid:
         settings["fft_grid"] = [0, 0, 0]
@@ -156,7 +156,7 @@ def solve(row, system, *, energy_only=False, ecutrho_ry=None, automatic_grid=Fal
         if (
             not result.converged
             or result.n_kpts != k_mesh**3
-            or pw.qe_pw92 != qe_pw92
+            or pw.rounded_pw92 != rounded_pw92
             or pw.xc.lower() != model["xc"].lower()
         ):
             raise ScientificFailure(f"{row.id}: unexpected PW state {result}")

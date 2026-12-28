@@ -651,7 +651,7 @@ The water 3→5 negative control must reject both ground-state arrays.
 PySCF 2.15.1, Cartesian STO-3G, distances in Å along z from the origin.
 The first atom of OH is oxygen. These commands use MINAO except for the
 stretched H₂ core guess. UKS uses Slater exchange and VWN5 correlation on
-the default PySCF level-3 grid. Set `grid = "MatchPySCF"` with `xc="LSDA"`
+the default PySCF level-3 grid. Set `grid = "Fine"` with `xc="LSDA"`
 for the corresponding Atomiverse calculation.
 
 ```bash

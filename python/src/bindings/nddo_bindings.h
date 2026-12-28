@@ -14,11 +14,11 @@ template <class Method>
 void bind_nddo_method(nb::module_& m, const char* name, const char* device,
                       bool local_forces_in_launcher = false) {
     nb::class_<Method> cls(m, name);
-    if constexpr (requires { &Method::sqm; }) {
+    if constexpr (requires { &Method::sto6g; }) {
         cls.def(nb::init<int, int, int, double, double, bool>(),
                 nb::arg("charge"), nb::arg("multiplicity"), nb::arg("max_iter"),
-                nb::arg("density_tol"), nb::arg("energy_tol"), nb::arg("sqm"))
-            .def_ro("sqm", &Method::sqm);
+                nb::arg("density_tol"), nb::arg("energy_tol"), nb::arg("sto6g"))
+            .def_ro("sto6g", &Method::sto6g);
     }
     cls.def(nb::init<int, int, int, double, double>(), nb::arg("charge") = 0,
             nb::arg("multiplicity") = 1, nb::arg("max_iter") = 200,

@@ -474,7 +474,7 @@ Complete-method solves stay outside unit tests: archived cases go to
   energy, every force and the three diagonal stresses against CP2K 2026.2.
   Three-grid H₃ has a CPU result and remains open on CUDA.
 - [x] `xc-spin-domain-derivatives` — On CPU and CUDA the opt-in PBE
-  endpoint `PbeEndpoint::Libxc722Analytic` matches LibXC 7.2.2 for all
+  endpoint `PbeEndpoint::LowDensity` matches LibXC 7.2.2 for all
   56 points in both threshold modes and both projected Fourier fields in
   `regressions/scf/xc_spin_domain/`. Each component passes at 1e-12
   absolute or relative error with exact structural zeros. The default
@@ -990,7 +990,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | Periodic dispersion | ◐ | ◐ | See §3: method-dependent E/F/σ evidence; PW D3 and D2 run on CPU and CUDA; GPW D2 covers standalone CPU and CUDA Γ solves; GPW XDM oracle and public-consumer gaps remain — Python CPU PW accepts D2 and reproduces nine QE 7.6 decks. [evidence](../../regressions/pw/d2-dispersion) |
 | Periodic RI-MP2 / SCS-MP2 (Γ) | ✓ | ○ | [gpw/periodic-mp2][gpw-mp2]: CP2K correlation-energy pins; declared CPU sections rechecked |
 | PW signed MP1 forces from an empty minority seed | ✓ | ○ | PBE and PBEsol H at Γ and 2×2×2, plus PBE H₂ on the mesh. Ten polarized QE 7.6 pins, including signed .002 Ry tails. Stress remains numerical. [evidence](../../regressions/pw/empty-spin) |
-| PW post-force collinear minority eigenvalues and occupations | ✓ | ○ | PBE spin levels after forces against QE 7.6 for H and H₂ with signed MP1 and H with a zero Gaussian minority (qe_pw92=True). [evidence](../../regressions/pw/empty-spin) |
+| PW post-force collinear minority eigenvalues and occupations | ✓ | ○ | PBE spin levels after forces against QE 7.6 for H and H₂ with signed MP1 and H with a zero Gaussian minority (rounded_pw92=True). [evidence](../../regressions/pw/empty-spin) |
 | PW PBE fixed empty-spin mesh energy and forces | ✓ | ○ | The 4.20 Å triplet H₂ mesh in regressions/pw/empty-spin passes against a fully polarized QE 7.6 start on CPU. The original cold start misses both limits. No stress qualification. |
 | PW same-element species | ✓ | ○ | [evidence](../../regressions/pw/same-element-species) |
 | PW BLYP RKS and UKS Fermi–Dirac stress | ✓ | ○ | Γ Si₂, magnetic skew H₃ and Si₃₂ against QE 7.6, including free energy, forces and all six analytic stress components. [evidence](../../regressions/pw/blyp) |

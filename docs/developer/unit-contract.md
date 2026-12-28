@@ -101,7 +101,7 @@ units are independent of force-field parameter units. C++ coefficient imports
 have the same explicit boundary:
 
 ```cpp
-auto coefficients = cpu::load_lammps_coeffs(path,
+auto coefficients = cpu::load_forcefield_coeffs(path,
     units::PhysicalUnits::from_style(units::Style::real),
     units::PhysicalUnits::from_style(units::Style::metal));
 ```

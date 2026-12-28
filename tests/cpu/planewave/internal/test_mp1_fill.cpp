@@ -1,4 +1,4 @@
-#include "atomiverse/cpu/planewave/internal/qe_mp1.h"
+#include "atomiverse/cpu/planewave/internal/mp1_fill.h"
 #include "pw_mp1_qe_pins.h"
 #include <gtest/gtest.h>
 #include <numbers>

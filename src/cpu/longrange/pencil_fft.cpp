@@ -10,7 +10,7 @@
 
 #include <fftw3.h>
 
-#include "atomiverse/cpu/device/fftw_threads.h"
+#include "atomiverse/cpu/device/fft_threads.h"
 
 namespace ATV::longrange {
 namespace {
@@ -137,8 +137,8 @@ PencilFft::PencilFft(MPI_Comm comm, const std::array<int, 3>& mesh,
 
     // Estimated plans: a measured plan could differ between ranks and runs and
     // round differently.
-    std::lock_guard<std::mutex> planner(cpu::device::fftw_planner_mutex());
-    cpu::device::ensure_fftw_threads(static_cast<std::int64_t>(real_size_));
+    std::lock_guard<std::mutex> planner(cpu::device::fft_planner_mutex());
+    cpu::device::ensure_fft_threads(static_cast<std::int64_t>(real_size_));
     if (real_size_ > 0) {
         const int lines = static_cast<int>(real_size_ / K2);
         auto* half = reinterpret_cast<fftw_complex*>(half_);
@@ -178,7 +178,7 @@ PencilFft::PencilFft(MPI_Comm comm, const std::array<int, 3>& mesh,
 }
 
 PencilFft::~PencilFft() {
-    std::lock_guard<std::mutex> planner(cpu::device::fftw_planner_mutex());
+    std::lock_guard<std::mutex> planner(cpu::device::fft_planner_mutex());
     for (void* p : {plan_z_r2c_, plan_z_c2r_, plan_y_fwd_, plan_y_bwd_,
                     plan_x_fwd_, plan_x_bwd_})
         if (p)

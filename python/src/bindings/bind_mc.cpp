@@ -95,7 +95,7 @@ Verb verb_from_name(std::string_view name) {
 /// @param n Number of rows to copy.
 /// @return A 1-D numpy array of length `n` holding its own buffer.
 template <typename Out, typename In>
-nb::object numpy_column(const In* src, std::size_t n) {
+nb::object array_column(const In* src, std::size_t n) {
     using Column = nb::ndarray<nb::numpy, Out, nb::ndim<1>>;
     return to_owned_array<Column>(std::span<const In>(src, n), {n}).cast();
 }
@@ -328,9 +328,9 @@ struct McHandle {
         }
         auto bonds = frame_obj["bonds"].attr("copy")();
         bonds.attr("insert")(
-            "atomi", numpy_column<std::uint32_t>(from.data(), from.size()));
+            "atomi", array_column<std::uint32_t>(from.data(), from.size()));
         bonds.attr("insert")("atomj",
-                             numpy_column<std::uint32_t>(to.data(), to.size()));
+                             array_column<std::uint32_t>(to.data(), to.size()));
         frame_obj["bonds"] = std::move(bonds);
         const auto angles = work_.span(kAtom_num_angle);
         const auto ends = work_.span(kAtom_angle_atom);
@@ -347,11 +347,11 @@ struct McHandle {
             return;
         auto block = frame_obj["angles"].attr("copy")();
         block.attr("insert")(
-            "atomi", numpy_column<std::uint32_t>(from.data(), from.size()));
-        block.attr("insert")("atomj", numpy_column<std::uint32_t>(
+            "atomi", array_column<std::uint32_t>(from.data(), from.size()));
+        block.attr("insert")("atomj", array_column<std::uint32_t>(
                                           centers.data(), centers.size()));
         block.attr("insert")("atomk",
-                             numpy_column<std::uint32_t>(to.data(), to.size()));
+                             array_column<std::uint32_t>(to.data(), to.size()));
         frame_obj["angles"] = std::move(block);
     }
 
@@ -372,26 +372,26 @@ struct McHandle {
         const auto n = static_cast<std::size_t>(work_.nlocal());
         nb::object block = nb::module_::import_("molpy").attr("Block")();
         nb::object insert = block.attr("insert");
-        insert("x", numpy_column<double>(work_.span(kAtom_x).data(), n));
-        insert("y", numpy_column<double>(work_.span(kAtom_y).data(), n));
-        insert("z", numpy_column<double>(work_.span(kAtom_z).data(), n));
-        insert("vx", numpy_column<double>(work_.span(kAtom_vx).data(), n));
-        insert("vy", numpy_column<double>(work_.span(kAtom_vy).data(), n));
-        insert("vz", numpy_column<double>(work_.span(kAtom_vz).data(), n));
-        insert("fx", numpy_column<double>(work_.span(kAtom_fx).data(), n));
-        insert("fy", numpy_column<double>(work_.span(kAtom_fy).data(), n));
-        insert("fz", numpy_column<double>(work_.span(kAtom_fz).data(), n));
+        insert("x", array_column<double>(work_.span(kAtom_x).data(), n));
+        insert("y", array_column<double>(work_.span(kAtom_y).data(), n));
+        insert("z", array_column<double>(work_.span(kAtom_z).data(), n));
+        insert("vx", array_column<double>(work_.span(kAtom_vx).data(), n));
+        insert("vy", array_column<double>(work_.span(kAtom_vy).data(), n));
+        insert("vz", array_column<double>(work_.span(kAtom_vz).data(), n));
+        insert("fx", array_column<double>(work_.span(kAtom_fx).data(), n));
+        insert("fy", array_column<double>(work_.span(kAtom_fy).data(), n));
+        insert("fz", array_column<double>(work_.span(kAtom_fz).data(), n));
         insert("charge",
-               numpy_column<double>(work_.span(kAtom_charge).data(), n));
-        insert("mass", numpy_column<double>(work_.span(kAtom_mass).data(), n));
+               array_column<double>(work_.span(kAtom_charge).data(), n));
+        insert("mass", array_column<double>(work_.span(kAtom_mass).data(), n));
         // One molpy column per Frame column: species Z <-> atomic_number,
         // force-field type <-> type_id, each only when the Frame carries it.
         if (work_.has("atoms", kAtom_atomic_number.key))
             insert("atomic_number",
-                   numpy_column<std::uint32_t>(
+                   array_column<std::uint32_t>(
                        work_.span(kAtom_atomic_number).data(), n));
         if (work_.has("atoms", kAtom_type.key))
-            insert("type_id", numpy_column<std::uint32_t>(
+            insert("type_id", array_column<std::uint32_t>(
                                   work_.span(kAtom_type).data(), n));
         frame_obj["atoms"] = block;
     }

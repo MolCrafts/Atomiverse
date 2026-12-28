@@ -58,7 +58,7 @@ bool factorable(int n) {
 
 // The restricted-triclinic box of a cell (core/pppm_ik.h pppm_reduced_box) with
 // its inverse and the transposed maps.
-struct LammpsBox {
+struct ReducedBox {
     double h[6] = {};
     double h_inv[6] = {};
     bool triclinic = false;
@@ -79,10 +79,10 @@ struct LammpsBox {
     }
 };
 
-LammpsBox lammps_box(const double* cell) {
-    LammpsBox box;
+ReducedBox reduced_box(const double* cell) {
+    ReducedBox box;
     double* h = box.h;
-    pppm_lammps_box(cell, h);
+    pppm_reduced_box(cell, h);
     if (!(h[0] > 0) || !(h[1] > 0) || !(h[2] > 0))
         throw std::invalid_argument(
             "pppm_from_accuracy: cell must have a positive volume");
@@ -101,7 +101,7 @@ LammpsBox lammps_box(const double* cell) {
 // The state carried between the mesh choice, the α adjustment and the final
 // estimate.
 struct Solver {
-    LammpsBox box;
+    ReducedBox box;
     int order = 6;
     long long natoms = 0;
     double q2 = 0.0;       // qsqsum · qqrd2e [eV·Å]
@@ -287,7 +287,7 @@ PppmAccuracyResult pppm_from_accuracy(const PppmAccuracyRequest& req) {
     const bool gewaldflag = req.alpha > 0.0;
 
     Solver s;
-    s.box = lammps_box(req.cell);
+    s.box = reduced_box(req.cell);
     s.order = req.order;
     s.natoms = req.natoms;
     s.cutoff = req.cutoff;

@@ -40,8 +40,8 @@
 #include "atomiverse/cpu/dynamics/nve_limit.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/io/lammps_coeffs.h"
-#include "atomiverse/cpu/io/lammps_data.h"
+#include "atomiverse/cpu/io/forcefield_coeffs.h"
+#include "atomiverse/cpu/io/molecular_data.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
@@ -163,16 +163,17 @@ struct System {
     std::string style;
     units::UnitSystem u;
     cpu::Frame frame{0};
-    cpu::LammpsCoeffs ff;
+    cpu::ForceFieldCoeffs ff;
 };
 
 System load(const std::string& style) {
     System s;
     s.style = style;
     s.u = units::from_style(style);
-    s.frame =
-        cpu::load_lammps_data((data_dir(style) / "data.lmp").string(), style);
-    s.ff = cpu::load_lammps_coeffs((data_dir(style) / "system.ff").string());
+    s.frame = cpu::load_molecular_data((data_dir(style) / "data.lmp").string(),
+                                       style);
+    s.ff =
+        cpu::load_forcefield_coeffs((data_dir(style) / "system.ff").string());
     return s;
 }
 

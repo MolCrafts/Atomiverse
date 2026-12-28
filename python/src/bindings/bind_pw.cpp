@@ -23,7 +23,7 @@
 ///
 /// Units are the solver's on `PWResult` (Rydberg, the plane-wave convention:
 /// 1 Ry = ½ Hartree, and 1 Ry = 13.605693 eV exactly as this engine spells it
-/// — `cpu::pw::qe_units::rydberg_to_ev`, a rounded value)
+/// — `cpu::pw::rounded_units::rydberg_to_ev`, a rounded value)
 /// and the engine's everywhere else (eV, Å) — forces in eV/Å, stress in
 /// eV/Å³, `frame.meta['energy']` in eV.
 ///
@@ -71,7 +71,7 @@
 #include "atomiverse/cpu/planewave/berry_polarization.h"
 #include "atomiverse/cpu/planewave/dfpt_phonon.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #ifdef ATV_HAS_CUDA
 #include "atomiverse/cuda/device/compat/cuda_runtime.h"
 #include "atomiverse/cuda/planewave/pw_solver.cuh"
@@ -309,21 +309,22 @@ void bind_method(nb::module_& m, const char* name) {
                 "__init__",
                 [dispersion_model](
                     PW* self, Potentials potentials, double ecut_ry, int k_mesh,
-                    const std::string& xc, nb::object dispersion, bool qe_pw92,
-                    std::optional<double> ecutrho_ry) {
-                    new (self)
-                        PW(std::move(potentials), ecut_ry, k_mesh,
-                           xc_from_name(xc, scope),
-                           dispersion_model(dispersion), qe_pw92, ecutrho_ry);
+                    const std::string& xc, nb::object dispersion,
+                    bool rounded_pw92, std::optional<double> ecutrho_ry) {
+                    new (self) PW(std::move(potentials), ecut_ry, k_mesh,
+                                  xc_from_name(xc, scope),
+                                  dispersion_model(dispersion), rounded_pw92,
+                                  ecutrho_ry);
                 },
                 nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"),
                 nb::arg("k_mesh"), nb::arg("xc") = "PBE",
-                nb::arg("dispersion") = nb::none(), nb::arg("qe_pw92") = false,
+                nb::arg("dispersion") = nb::none(),
+                nb::arg("rounded_pw92") = false,
                 nb::arg("ecutrho_ry") = nb::none(), init_doc)
             .def_ro("ecutrho_ry", &PW::ecutrho_ry,
                     "Density cutoff in Ry (default and minimum 4 * ecut_ry).")
             .def_ro(
-                "qe_pw92", &PW::qe_pw92,
+                "rounded_pw92", &PW::rounded_pw92,
                 "Use the published PW92 rounding in PBE-family correlation "
                 "(default False). Spin-polarized MP1 with PBE, PBEsol, "
                 "RevPBE or RPBE always uses it. With Gaussian spin smearing, "
@@ -677,7 +678,7 @@ void bind_pw(nb::module_& m) {
                 new (self) D2(std::move(model));
             },
             nb::kw_only(), nb::arg("scale") = ATV::pw::kD2PbeScale,
-            nb::arg("cutoff_bohr") = ATV::pw::kD2QeCutoffBohr,
+            nb::arg("cutoff_bohr") = ATV::pw::kD2DefaultCutoffBohr,
             nb::arg("elements") = Elements{})
         .def_ro("scale", &D2::scale, "Dimensionless s6 (default for PBE).")
         .def_ro("cutoff_bohr", &D2::cutoff_bohr,

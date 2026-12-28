@@ -22,7 +22,7 @@ int run() {
     frame.box = cpu::Box::cubic(20);
     auto xc = std::make_shared<const xc_example::ScaledSlater>();
     UKS method(BasisSet::STO3G, 1, 0, xc, 1);
-    method.grid_level = GridLevel::MatchPySCF;
+    method.grid_level = GridLevel::Fine;
     method.tol = 1e-12;
     method.max_iter = 150;
     // Energy-only geometry changes must not publish DIIS-extrapolated orbital

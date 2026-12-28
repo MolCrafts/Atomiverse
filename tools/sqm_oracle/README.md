@@ -40,7 +40,7 @@ The target is method/capability coverage with modern numerical algorithms,
 not reproduction of historical SQM arithmetic. Explain these differences with
 controlled comparisons; do not use a broad tolerance to conceal them.
 
-For the separate 42-snapshot water comparison with `AM1(sqm=True)`, see
+For the separate 42-snapshot water comparison with `AM1(sto6g=True)`, see
 [the AM1 trajectory replay](../../regressions/semiempirical/am1/REFERENCE.md#sqm-compatibility-check).
 
 Source reference:

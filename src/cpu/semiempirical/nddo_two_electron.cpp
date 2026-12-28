@@ -449,9 +449,9 @@ void integral_block(const NDDOSystem& system, const std::array<Scalar, 3>& xi,
                         break;
                     }
                     default:
-                        throw std::runtime_error(
-                            "AM1 d-orbital two-center transform is not ported "
-                            "yet");
+                        throw std::runtime_error("AM1 d-orbital two-center "
+                                                 "transform is not implemented "
+                                                 "yet");
                     }
                 }
             }
@@ -511,9 +511,9 @@ void integral_block(const NDDOSystem& system, const std::array<Scalar, 3>& xi,
                         break;
                     }
                     default:
-                        throw std::runtime_error(
-                            "AM1 d-orbital two-center transform is not ported "
-                            "yet");
+                        throw std::runtime_error("AM1 d-orbital two-center "
+                                                 "transform is not implemented "
+                                                 "yet");
                     }
                 }
             }

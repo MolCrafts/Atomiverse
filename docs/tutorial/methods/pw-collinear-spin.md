@@ -120,7 +120,7 @@ unoccupied levels. Their spin, k point and band order matches
 The two lists are empty before band extraction, after a new SCF run,
 and for fixed or restricted calculations. Cached forces reuse the arrays.
 
-For a Gaussian-smeared PBE spin calculation, pass `qe_pw92=True` to
+For a Gaussian-smeared PBE spin calculation, pass `rounded_pw92=True` to
 `PW` to use QE 7.6 signed spin potentials at full polarization.
 The minority potential affects empty levels even when their total
 occupation is exactly zero. The default Gaussian convention is unchanged.

@@ -21,7 +21,7 @@ namespace ATV::cuda::scf {
 namespace {
 constexpr int elements = cpu::gpw::kD3MolecularMaxElem + 1;
 constexpr int threads = 128;
-constexpr int width = kOpenmmClusterSize;
+constexpr int width = kNeighborClusterSize;
 static_assert(width == warp::kSubgroupSize);
 
 struct Element {

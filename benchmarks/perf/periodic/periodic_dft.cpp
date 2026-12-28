@@ -6,7 +6,7 @@
 #include <xtensor-blas/xlinalg.hpp>
 #endif
 #include "atomiverse/cpu/planewave/pw_solver.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #ifdef ATV_HAS_CUDA
 #include "atomiverse/cuda/planewave/pw_solver.cuh"
 #ifdef ATV_HAS_GPW
@@ -399,7 +399,7 @@ int main() {
                 method.mix_beta = mix_beta;
                 measure(
                     method, frame, [](const auto& r) { return r.energy_ha; },
-                    2 * cpu::pw::qe_units::rydberg_to_ev, 6, spin,
+                    2 * cpu::pw::rounded_units::rydberg_to_ev, 6, spin,
                     expected_electrons);
             };
             if (representation == "pw") {

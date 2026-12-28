@@ -9,7 +9,7 @@
 ///   v_σ = vrho_σ − div[ 2 vσ_σσ ∇ρ_σ + vσ_αβ ∇ρ_σ̄ ].
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
 #include "atomiverse/cpu/device/team.h"
-#include "atomiverse/cpu/planewave/internal/qe_spin_gga.h"
+#include "atomiverse/cpu/planewave/internal/signed_spin_gga.h"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
@@ -50,7 +50,7 @@ void pack_sphere_to_half(const GVectorList& gv, int ng, int nx, int ny, int nz,
     }
 }
 
-using SpectralFields = std::array<FFTWBuffer<fftw_complex>, 4>;
+using SpectralFields = std::array<FftBuffer<fftw_complex>, 4>;
 using Spectrum = xt::xarray<std::complex<AccReal>>;
 
 // ρ(r) and, for GGA, the spectral ∇ρ(r) = IFFT[iGρ(G)] on a quadrature grid.
@@ -118,7 +118,7 @@ void project_potential(const PrunedFFT3D& fft, const GVectorList& modes,
 // One point prescription for ordinary XC and its finite-difference response.
 // Gradients retain their spectral definition when a density sample is clipped.
 XcPointOutput evaluate_point(
-    cpu::xc::XCType xc, bool gga, const XcPointInput& input, bool qe_pw92,
+    cpu::xc::XCType xc, bool gga, const XcPointInput& input, bool rounded_pw92,
     electronic::PbeEndpoint endpoint = electronic::PbeEndpoint::Native) {
     XcPointOutput result;
     const electronic::internal::ProjectedSpinDensity density(input.rho[0],
@@ -146,7 +146,7 @@ XcPointOutput evaluate_point(
             bb += input.gradient[1][d] * input.gradient[1][d];
         }
     const auto point =
-        cpu::xc::evaluate_xc(xc, ra, rb, aa, ab, bb, qe_pw92, endpoint);
+        cpu::xc::evaluate_xc(xc, ra, rb, aa, ab, bb, rounded_pw92, endpoint);
     result.energy = static_cast<AccReal>(point.energy_density);
     result.potential[0] =
         input.rho[0] > 0 ? static_cast<AccReal>(point.vrho_alpha) : AccReal(0);
@@ -167,7 +167,7 @@ XcPointOutput evaluate_point(
 // (a-b)/|a+b| is clipped. Opposite signs saturate the polarization. Two
 // negative channels exchange roles at positive |a+b|. Only the energy per
 // particle is integrated against the signed total.
-XcPointOutput qe_lsda_point(double a, double b) {
+XcPointOutput mp1_lsda_point(double a, double b) {
     const double n = a + b;
     constexpr double vacuum = 1e-10; // XClib rho_threshold_lda [Bohr^-3]
     const double magnitude = std::abs(n);
@@ -468,7 +468,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc,
                 index += cpu::xc::restricted_pbe_batches(
                     end - begin, rho_r + begin, block_gradients,
                     point_energy + begin, vxc_r + begin, block_fluxes,
-                    qe_pw92_);
+                    rounded_pw92_);
                 for (int batch = begin; batch < index; ++batch) {
                     XcPointInput input;
                     XcPointOutput point;
@@ -492,7 +492,8 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc,
                     for (int axis = 0; axis < 3; ++axis)
                         input.gradient[0][axis] = input.gradient[1][axis] =
                             static_cast<double>(gradients[axis][index]) / 2;
-                const auto point = evaluate_point(xc, gga, input, qe_pw92_);
+                const auto point =
+                    evaluate_point(xc, gga, input, rounded_pw92_);
                 add_point_virial(input, point, dV, block_virial);
                 vxc_r[index] = point.potential[0];
                 point_energy[index] = point.energy;
@@ -513,16 +514,16 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc,
 }
 
 void XCBuilder::configure_spin(const PW& method) {
-    qe_spin_ =
+    signed_spin_ =
         (method.smearing == electronic::Smearing::methfessel_paxton
          && method.mp_order == 1)
-        || (qe_pw92_ && method.smearing == electronic::Smearing::gaussian);
+        || (rounded_pw92_ && method.smearing == electronic::Smearing::gaussian);
 }
 
 void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc,
                           electronic::PbeEndpoint endpoint) {
     if (!cpu::xc::internal::supports_endpoint(xc, endpoint))
-        throw std::invalid_argument("PW XC: Libxc722Analytic requires PBE");
+        throw std::invalid_argument("PW XC: LowDensity requires PBE");
     int ng = ws.n_g;
     if (!ws.fft || ws.nr <= 0 || ws.nspin != 2 || ws.rho_spin_G.size() != 2) {
         for (int i = 0; i < ng; ++i)
@@ -536,12 +537,12 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc,
     require_builtin(xc);
     const bool gga = cpu::xc::is_gga(xc);
     check_prepared(ws);
-    const bool use_qe_lsda = qe_spin_ && xc == cpu::xc::XCType::LSDA;
-    const bool use_qe_gga = qe_spin_
-                            && endpoint == electronic::PbeEndpoint::Native
-                            && cpu::xc::is_pbe_family(xc);
+    const bool use_mp1_lsda = signed_spin_ && xc == cpu::xc::XCType::LSDA;
+    const bool use_mp1_gga = signed_spin_
+                             && endpoint == electronic::PbeEndpoint::Native
+                             && cpu::xc::is_pbe_family(xc);
     const auto params =
-        use_qe_gga ? cpu::xc::pbe_parameters(xc) : electronic::PbeParameters{};
+        use_mp1_gga ? cpu::xc::pbe_parameters(xc) : electronic::PbeParameters{};
     for (const auto& channel : ws.rho_spin_G)
         if (channel.size() != static_cast<std::size_t>(ng))
             throw std::invalid_argument(
@@ -600,10 +601,10 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc,
                             input.gradient[spin][d] =
                                 static_cast<double>(gradients[spin][d][i]);
                 const auto point =
-                    use_qe_gga ? qe_spin_gga(input, params)
-                    : use_qe_lsda
-                        ? qe_lsda_point(input.rho[0], input.rho[1])
-                        : evaluate_point(xc, gga, input, qe_pw92_, endpoint);
+                    use_mp1_gga    ? signed_spin_gga(input, params)
+                    : use_mp1_lsda ? mp1_lsda_point(input.rho[0], input.rho[1])
+                                   : evaluate_point(xc, gga, input,
+                                                    rounded_pw92_, endpoint);
                 add_point_virial(input, point, dV, block_virial);
                 vxc_up[i] = point.potential[0];
                 vxc_dn[i] = point.potential[1];
@@ -763,8 +764,8 @@ void XCBuilder::response(const PWWorkspace& ws, cpu::xc::XCType xc,
                     minus.gradient[s][d] = weight * (g0 - dg);
                 }
         }
-        const auto positive = evaluate_point(xc, gga, plus, qe_pw92_);
-        const auto negative = evaluate_point(xc, gga, minus, qe_pw92_);
+        const auto positive = evaluate_point(xc, gga, plus, rounded_pw92_);
+        const auto negative = evaluate_point(xc, gga, minus, rounded_pw92_);
         for (std::size_t s = 0; s < channels.size(); ++s) {
             potential_delta[s][i] =
                 (positive.potential[s] - negative.potential[s]) * inverse;

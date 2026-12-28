@@ -52,7 +52,7 @@ int run() {
     frame.box = cpu::Box::cubic(20);
     auto xc = std::make_shared<const FailsOnce>();
     RKS method(BasisSet::STO3G, xc);
-    method.grid_level = GridLevel::MatchPySCF;
+    method.grid_level = GridLevel::Fine;
     method.tol = 1e-12;
     method.max_iter = 150;
     frame.meta.get(kEnergy) = 123;

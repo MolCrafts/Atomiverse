@@ -30,15 +30,15 @@
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
 #include "atomiverse/cpu/planewave/internal/fft.h"
+#include "atomiverse/cpu/planewave/internal/mp1_fill.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
-#include "atomiverse/cpu/planewave/internal/qe_mp1.h"
 #include "atomiverse/cpu/planewave/internal/restricted_scf.h"
 #include "atomiverse/cpu/planewave/internal/scf_loop.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/electronic/smearing.h"
 
@@ -245,8 +245,8 @@ double nscf_energy_spin_ry(const cpu::Frame& frame, const PW& method,
         else if (method.smearing
                  == ATV::electronic::Smearing::methfessel_paxton)
             kind = ATV::electronic::Smearing::methfessel_paxton;
-        const AccReal width =
-            AccReal(method.degauss) * AccReal(qe_units::rydberg_to_hartree);
+        const AccReal width = AccReal(method.degauss)
+                              * AccReal(rounded_units::rydberg_to_hartree);
         std::vector<AccReal> weights(spectrum.size());
         for (int s = 0; s < 2; ++s)
             for (int ik = 0; ik < n_kpts; ++ik)
@@ -275,8 +275,9 @@ double nscf_energy_spin_ry(const cpu::Frame& frame, const PW& method,
     terms.total = terms.e_one + terms.e_h + ws.E_xc + prob.ions.ew_total;
     if (use_smear)
         terms.total -= AccReal(method.degauss)
-                       * AccReal(qe_units::rydberg_to_hartree) * entropy_sum;
-    return static_cast<double>(terms.total) / qe_units::rydberg_to_hartree;
+                       * AccReal(rounded_units::rydberg_to_hartree)
+                       * entropy_sum;
+    return static_cast<double>(terms.total) / rounded_units::rydberg_to_hartree;
 }
 
 /// Non-self-consistent free / total energy [Ry] at `frame` with remapped
@@ -436,7 +437,7 @@ double nscf_energy_ry(const cpu::Frame& frame, const PW& method,
             static_cast<AccReal>(method.degauss) * AccReal(0.5);
         e_ha += -degauss_ha * entropy_sum;
     }
-    return static_cast<double>(e_ha) / qe_units::rydberg_to_hartree;
+    return static_cast<double>(e_ha) / rounded_units::rydberg_to_hartree;
 }
 
 } // namespace
@@ -480,7 +481,7 @@ std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame,
     };
 
     const double vol = static_cast<double>(frame.box.volume());
-    const double ry_to_ev = qe_units::rydberg_to_ev;
+    const double ry_to_ev = rounded_units::rydberg_to_ev;
 
     std::array<double, 6> stress{};
     for (int v = 0; v < 6; ++v) {
@@ -552,7 +553,7 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame,
     }
 
     PoissonSolver poisson;
-    XCBuilder xc(method.qe_pw92);
+    XCBuilder xc(method.rounded_pw92);
     xc.configure_spin(method);
     VeffBuilder veff;
     DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
@@ -572,7 +573,7 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame,
     // Hellmann–Feynman strain-FD of the NSCF free / total energy (one SCF).
     const double h = 2e-3;
     const double vol = static_cast<double>(frame.box.volume());
-    const double ry_to_ev = qe_units::rydberg_to_ev;
+    const double ry_to_ev = rounded_units::rydberg_to_ev;
 
     std::array<double, 6> stress{};
     for (int v = 0; v < 6; ++v) {

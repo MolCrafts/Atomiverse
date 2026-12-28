@@ -21,7 +21,7 @@ def replay(pin):
     if h2:
         tol = 1e-9 if xc == "LSDA" else 1e-10
     mf = RKS(pin["basis"].upper(), xc, tol=tol)
-    mf.grid = "SG0" if h2 else "MatchPySCF"
+    mf.grid = "SG0" if h2 else "Fine"
     mf.run(frame_for(pin))
     assert mf.converged()
     channel = ExcitationChannel[pin["channel"]]

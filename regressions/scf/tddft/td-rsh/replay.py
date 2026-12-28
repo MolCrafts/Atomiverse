@@ -9,7 +9,7 @@ from atomiverse import ExcitationChannel, RKS, RKSTDA
 for line in Path(__file__).with_name("td-rsh.jsonl").read_text().splitlines():
     pin = json.loads(line)
     mf = RKS("STO-3G", "CAMB3LYP", tol=pin["conv_tol"])
-    mf.grid = "MatchPySCF"
+    mf.grid = "Fine"
     mf.run(frame_for(pin))
     assert mf.converged()
     channel = ExcitationChannel[pin["channel"]]

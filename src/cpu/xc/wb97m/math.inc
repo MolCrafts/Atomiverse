@@ -18,7 +18,7 @@ static inline real_t xc_powi(real_t x, int n) {
 // Rust's static runtime can interpose a hidden weak cbrt with different
 // rounding. Where the C library has a binary64 alias for its own routine, use
 // that alias.
-static inline double libxc_cbrt(double x) {
+static inline double system_cbrt(double x) {
 #if defined(__GLIBC_PREREQ) && defined(_GNU_SOURCE)
 #if __GLIBC_PREREQ(2, 27)
   return ::cbrtf64(x);
@@ -35,9 +35,9 @@ static inline real_t xc_powr(real_t x, int p, int q) {
   switch (q) {
   case 1:  return xc_powi(x, p);
   case 2:  root = sqrt(x);            break;
-  case 3:  root = libxc_cbrt(x);            break;
+  case 3:  root = system_cbrt(x);            break;
   case 4:  root = sqrt(sqrt(x));      break;
-  case 6:  root = sqrt(libxc_cbrt(x));      break;
+  case 6:  root = sqrt(system_cbrt(x));      break;
   default: return pow(x, (double)p / (double)q);
   }
   /* One root, applied once, and at most one division. */

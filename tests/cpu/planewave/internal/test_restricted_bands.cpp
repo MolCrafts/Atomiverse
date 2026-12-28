@@ -3,7 +3,7 @@
 ///        (cpu/planewave/internal/restricted_bands.h).
 #include "atomiverse/cpu/planewave/internal/restricted_bands.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include <array>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -99,7 +99,7 @@ TEST(RestrictedBands, PublishAddsSmearingTermAndConvertsToRydberg) {
     ATV::cpu::pw::PWResult result;
     constexpr AccReal ks = -7.25;
     bands.publish(result, ks);
-    namespace qe = ATV::cpu::pw::qe_units;
+    namespace qe = ATV::cpu::pw::rounded_units;
     // −TS is nonpositive for Fermi–Dirac and is added to the KS energy.
     EXPECT_LE(result.e_entropy, 0);
     EXPECT_NEAR(result.energy_ha,

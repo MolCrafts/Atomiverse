@@ -29,7 +29,7 @@ namespace internal {
 struct PgtoSpec {
     int l = 0;
     double alpha = 0.0;
-    double c_libcint = 0.0;
+    double c_scaled = 0.0;
 };
 
 /// @brief FFT mesh for an orthorhombic cell. The kinetic cutoff is estimated

@@ -24,7 +24,7 @@
 // build against any other BLAS still links. A weak undefined symbol does that
 // on ELF and is rejected by the Mach-O linker. See configure_threads().
 namespace {
-int openblas_thread_count() {
+int blas_thread_count() {
     using Fn = int (*)();
     static Fn fn = nullptr;
     static bool resolved = false;
@@ -75,7 +75,7 @@ void DeviceRuntime::configure_threads(Context& ctx) {
     // unambiguously wrong: several OpenMP threads while BLAS runs on one.
     static bool s_threading_warned = false;
     if (!s_threading_warned && ctx.n_threads > 1) {
-        const int blas_threads = openblas_thread_count();
+        const int blas_threads = blas_thread_count();
         if (blas_threads == 1) {
             int my_rank = 0;
 #ifdef ATV_HAS_MPI

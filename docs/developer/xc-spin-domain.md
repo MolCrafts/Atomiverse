@@ -8,10 +8,10 @@ qualification from CPU/CUDA parity or ordinary positive-density tests.
 
 ## Choosing the PBE endpoint convention
 
-Use `ATV::electronic::PbeEndpoint::Libxc722Analytic` to evaluate polarized
+Use `ATV::electronic::PbeEndpoint::LowDensity` to evaluate polarized
 PBE at nonnegative spin densities with a physical gradient Gram matrix.
 The default `Native` convention preserves existing calculations, including
-GPW. The C++ `qe_pw92` flag affects only native evaluation. The analytic
+GPW. The C++ `rounded_pw92` flag affects only native evaluation. The analytic
 selector always uses LibXC’s PW92 coefficients. Other functionals reject
 the analytic selector. No LibXC installation
 is required for evaluation.
@@ -23,7 +23,7 @@ is required for evaluation.
 int main() {
     using namespace ATV::cpu::xc;
     const auto point = evaluate_xc(XCType::PBE, 0.2, 0, 0.02, 0, 0, false,
-        ATV::electronic::PbeEndpoint::Libxc722Analytic);
+        ATV::electronic::PbeEndpoint::LowDensity);
     std::cout << point.vrho_beta << '\n'; // about 118.179 Ha
 }
 ```
@@ -153,7 +153,7 @@ in Ha and three Gram derivatives in Ha·Bohr⁵, ordered aa, ab, bb.
 ```python
 from atomiverse import xc
 
-policy = xc.PbeEndpoint.Libxc722Analytic
+policy = xc.PbeEndpoint.LowDensity
 f, va, vb, saa, sab, sbb = xc.evaluate_xc("PBE", 0.2, 0.0, endpoint=policy)
 print(vb)  # about -0.247975889 Ha
 ```
@@ -173,7 +173,7 @@ from atomiverse import xc
 grid = np.zeros((8, 64))
 grid[0] = 0.2
 grid[5] = 0.004
-result = xc.xc_pbe_spin_grid("PBE", grid, endpoint=xc.PbeEndpoint.Libxc722Analytic)
+result = xc.xc_pbe_spin_grid("PBE", grid, endpoint=xc.PbeEndpoint.LowDensity)
 qa, qb = result[:3], result[3:6]
 va, vb, epsilon = result[6:]
 ```

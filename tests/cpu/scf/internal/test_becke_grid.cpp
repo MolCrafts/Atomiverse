@@ -63,10 +63,9 @@ void check_spice_grid(bool moving) {
             atom.Z = z;
             ASSERT_TRUE(read_grid_pin(pin, atom.pos));
         }
-        const internal::BeckeGrid engine(atoms.data(), natm,
-                                         GridLevel::MatchPySCF);
+        const internal::BeckeGrid engine(atoms.data(), natm, GridLevel::Fine);
         const auto raw = engine.raw_points();
-        const MolecularGrid grid(atoms.data(), natm, GridLevel::MatchPySCF);
+        const MolecularGrid grid(atoms.data(), natm, GridLevel::Fine);
         std::vector<double> dw(moving ? raw.size() * natm * 3 : 0);
         if (moving)
             engine.response(raw.data(), raw.size(), dw.data());
@@ -158,10 +157,10 @@ void check_spice_grid(bool moving) {
                 auto displaced = atoms;
                 displaced[k / 3].pos[k % 3] += h;
                 const MolecularGrid plus(displaced.data(), natm,
-                                         GridLevel::MatchPySCF);
+                                         GridLevel::Fine);
                 displaced[k / 3].pos[k % 3] -= 2 * h;
                 const MolecularGrid minus(displaced.data(), natm,
-                                          GridLevel::MatchPySCF);
+                                          GridLevel::Fine);
                 for (std::size_t parent = 0; parent < natm; ++parent) {
                     const auto& p = grid.points[fd_indices[parent]];
                     double xyz[3] = {p.x, p.y, p.z};
@@ -202,7 +201,7 @@ TEST(BeckeGrid, ResponseMatchesPySCFSpiceLevel3MovingWeights) {
 TEST(BeckeGrid, ResponseTileTailsAndThreadsAreDeterministic) {
     const native::Atom atoms[] = {
         {8, {0, 0, 0}}, {1, {0, 1.43, 1.1}}, {1, {0, -1.43, 1.1}}};
-    const internal::BeckeGrid engine(atoms, 3, GridLevel::MatchPySCF);
+    const internal::BeckeGrid engine(atoms, 3, GridLevel::Fine);
     const int old_threads = omp_get_max_threads();
     omp_set_num_threads(1);
     const auto raw = engine.raw_points();
@@ -235,7 +234,7 @@ TEST(BeckeGrid, ResponseTileTailsAndThreadsAreDeterministic) {
             double scalar[9];
             const auto& p = raw[i];
             becke_weight_derivative(atoms, 3, p.x, p.y, p.z, p.parent_atom,
-                                    GridLevel::MatchPySCF, scalar);
+                                    GridLevel::Fine, scalar);
             for (int k = 0; k < 9; ++k)
                 EXPECT_NEAR(prefix[1 + i * 9 + k], scalar[k] * p.volume, 1e-12);
         }
@@ -289,14 +288,12 @@ TEST(BeckeGrid, RawPointsMatchLegacyLevelsAndSingleAtom) {
             }
     }
     double dw[3] = {9, 9, 9};
-    EXPECT_EQ(becke_weight_derivative(atoms, 1, 0, 0, 0, 0,
-                                      GridLevel::MatchPySCF, dw),
-              1);
+    EXPECT_EQ(
+        becke_weight_derivative(atoms, 1, 0, 0, 0, 0, GridLevel::Fine, dw), 1);
     for (double v : dw)
         EXPECT_EQ(v, 0);
-    EXPECT_TRUE(internal::BeckeGrid(nullptr, 0, GridLevel::MatchPySCF)
-                    .raw_points()
-                    .empty());
+    EXPECT_TRUE(
+        internal::BeckeGrid(nullptr, 0, GridLevel::Fine).raw_points().empty());
 }
 
 #endif // ATV_HAS_HF

@@ -115,7 +115,8 @@ TEST(DispersionTerm, ValidateDispersionRequiresPbeForD3) {
 }
 
 TEST(DispersionTerm, ValidateDispersionRejectsInvalidD2Parameters) {
-    const pw::D2 valid{pw::kD2PbeScale, pw::kD2QeCutoffBohr, {{1, {6, 2.1}}}};
+    const pw::D2 valid{
+        pw::kD2PbeScale, pw::kD2DefaultCutoffBohr, {{1, {6, 2.1}}}};
     // D2 carries no functional-specific table: any functional is accepted.
     EXPECT_NO_THROW(validate_dispersion(valid, cpu::xc::XCType::LSDA));
     auto invalid = [&](auto edit) {

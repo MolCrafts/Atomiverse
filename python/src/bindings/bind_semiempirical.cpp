@@ -351,7 +351,7 @@ void bind_semiempirical(nb::module_& m) {
             // (energy [eV] + charges [e]) come back through the Frame;
             // NOTE the borrowed method's last_result() is NOT populated on
             // this path — the solve ran inside the per-rank materializers.
-            if (method.sqm)
+            if (method.sto6g)
                 throw std::runtime_error("AM1 with STO-6G overlaps requires "
                                          "a local run");
             cpu::task::AM1Params p{};

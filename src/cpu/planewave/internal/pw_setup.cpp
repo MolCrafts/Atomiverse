@@ -15,7 +15,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
 
 #ifdef ATV_HAS_MPI
@@ -933,7 +933,7 @@ void log_iteration_energy(const PWEnergyTerms& terms, const PWWorkspace& ws,
     ATV_DEBUG("[pw] iter={} one_e={:.6f} hartree={:.6f} xc={:.6f} "
               "ewald={:.6f} total_ha={:.8f} ({:.8f} Ry)",
               iter + 1, terms.e_one, terms.e_h, ws.E_xc, ew_total, terms.total,
-              terms.total / qe_units::rydberg_to_hartree);
+              terms.total / rounded_units::rydberg_to_hartree);
 }
 
 } // namespace internal

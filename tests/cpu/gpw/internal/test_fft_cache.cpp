@@ -10,7 +10,7 @@
 
 #include "atomiverse/cpu/gpw/internal/fft_cache.h"
 
-using ATV::cpu::gpw::FftwBuffer;
+using ATV::cpu::gpw::FftBuffer;
 using ATV::cpu::gpw::R2cFft;
 
 // Analytic inverse transform, without a forward-transform twin. The first c2r
@@ -51,8 +51,8 @@ TEST(R2cFft, ExecuteC2rPreservesLiveBuffersAndMatchesAnalyticMode) {
         fill_complex(fft.c(), 17.0, -19.0);
         std::fill_n(fft.r2(), nr, 23.0);
         fill_complex(fft.c2(), 29.0, -31.0);
-        FftwBuffer<double> external_r(static_cast<std::size_t>(nr));
-        FftwBuffer<fftw_complex> external_c(static_cast<std::size_t>(nc));
+        FftBuffer<double> external_r(static_cast<std::size_t>(nr));
+        FftBuffer<fftw_complex> external_c(static_cast<std::size_t>(nc));
         double* output = path == 0   ? fft.r()
                          : path == 1 ? fft.r2()
                                      : external_r.data();

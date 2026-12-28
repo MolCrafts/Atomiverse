@@ -40,7 +40,7 @@ if __name__ == "__main__":
 
     mf = UKS(full["basis"].upper(), 9, 7, "LSDA", tol=full["conv_tol"], max_iter=200)
     mf.init_guess = "minao"
-    mf.grid = "MatchPySCF"
+    mf.grid = "Fine"
     mf.run(frame)
     assert mf.converged() and abs(mf.energy() - full["e_tot_ha"]) <= 1e-4
     assert mf.n_alpha - mf.n_beta == 2 and abs(mf.spin_square() - full["s2"]) <= 1e-4

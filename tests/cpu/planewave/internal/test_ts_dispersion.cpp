@@ -1,5 +1,5 @@
 #include "atomiverse/cpu/planewave/internal/ts_dispersion.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include <gtest/gtest.h>
 #include <numbers>
 
@@ -25,7 +25,8 @@ TEST(TsRadial, CutoffBoxWrapsSitesAndCountsPeriodicFacesOnce) {
     const auto cell = cpu::Box::cubic(1);
     const int dims[] = {8, 7, 6};
     const auto box = profile.cutoff_box(
-        cell, Vec3{-0.25, 1, 0.5} * cpu::pw::qe_units::angstrom_to_bohr, dims);
+        cell, Vec3{-0.25, 1, 0.5} * cpu::pw::rounded_units::angstrom_to_bohr,
+        dims);
     EXPECT_DOUBLE_EQ(box.pos[0], 0.75);
     EXPECT_DOUBLE_EQ(box.pos[1], 0);
     EXPECT_EQ(box.lo[0], 2);
@@ -82,7 +83,8 @@ TEST(TsDispersion, EvaluateIncludesSelfImagesAndSkewOverlap) {
     // volume response. The first self-image shell has 3, 6 and 4 pairs
     // at distances L, sqrt(2)L and sqrt(3)L. Damping is saturated.
     cpu::Frame single(1);
-    single.box.set_cell(Mat3::cubic(8 / cpu::pw::qe_units::angstrom_to_bohr));
+    single.box.set_cell(
+        Mat3::cubic(8 / cpu::pw::rounded_units::angstrom_to_bohr));
     setup.ions.positions = {{1, 0, 0}};
     setup.ions.atom_species = {0};
     TsDispersion images(single, setup, 1);

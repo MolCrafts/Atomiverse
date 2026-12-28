@@ -962,7 +962,7 @@ DfptGammaOutput dfpt_gamma_spin_impl(const cpu::Frame& frame, const PW& method,
     }
 
     PoissonSolver poisson;
-    XCBuilder xc(method.qe_pw92);
+    XCBuilder xc(method.rounded_pw92);
     VeffBuilder veff;
     DensityBuilder density;
     DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
@@ -1072,8 +1072,8 @@ DfptGammaOutput dfpt_gamma_spin_impl(const cpu::Frame& frame, const PW& method,
     }
     std::vector<AccReal> rho_up_r(static_cast<std::size_t>(nr));
     std::vector<AccReal> rho_dn_r(static_cast<std::size_t>(nr));
-    FFTWBuffer<fftw_complex> work_buf(static_cast<std::size_t>(nr));
-    FFTWBuffer<fftw_complex> work_buf2(static_cast<std::size_t>(nr));
+    FftBuffer<fftw_complex> work_buf(static_cast<std::size_t>(nr));
+    FftBuffer<fftw_complex> work_buf2(static_cast<std::size_t>(nr));
     sphere_to_real(ws, gv0, rho0_spin[0].data(), rho_up_r.data(),
                    work_buf.data());
     sphere_to_real(ws, gv0, rho0_spin[1].data(), rho_dn_r.data(),
@@ -1726,7 +1726,7 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
     constexpr AccReal kOccThr = AccReal(1e-8);
 
     PoissonSolver poisson;
-    XCBuilder xc(method.qe_pw92);
+    XCBuilder xc(method.rounded_pw92);
     VeffBuilder veff;
     DensityBuilder density;
     DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
@@ -1754,7 +1754,7 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
     const AccReal omega = ws.omega;
     const AccReal dV = omega / AccReal(nr);
 
-    FFTWBuffer<fftw_complex> work_buf(static_cast<std::size_t>(nr));
+    FftBuffer<fftw_complex> work_buf(static_cast<std::size_t>(nr));
 
     // ── Freeze the ground-state H: V_eff from the final mixed density ──
     poisson.step(ws);
@@ -1962,9 +1962,9 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
     // and Pulay history on the worker that owns the column.
     const int workers = std::min(dim, device::max_team());
     auto solve_columns = [&](int worker, PWWorkspace& ws, XCBuilder& xc,
-                             FFTWBuffer<fftw_complex>& work_buf) {
+                             FftBuffer<fftw_complex>& work_buf) {
         bool success = true;
-        FFTWBuffer<fftw_complex> work_buf2(static_cast<std::size_t>(nr));
+        FftBuffer<fftw_complex> work_buf2(static_cast<std::size_t>(nr));
         // Persistent Δψ storage: per (k, band) for the current μ.
         std::vector<std::vector<Cx>> dpsi(static_cast<std::size_t>(n_kpts)
                                           * static_cast<std::size_t>(n_bands));
@@ -2320,10 +2320,10 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
             local.fft =
                 std::make_unique<FFTPlan3D>(ws.fft_nx, ws.fft_ny, ws.fft_nz);
             local.V_eff_r = ws.V_eff_r;
-            XCBuilder kernel(method.qe_pw92);
+            XCBuilder kernel(method.rounded_pw92);
             if (use_gga)
                 kernel.prepare(local);
-            FFTWBuffer<fftw_complex> grid(static_cast<std::size_t>(nr));
+            FftBuffer<fftw_complex> grid(static_cast<std::size_t>(nr));
             all_responses_converged &=
                 solve_columns(worker, local, kernel, grid);
         } catch (...) {
@@ -2487,7 +2487,7 @@ DfptQOutput dfpt_q_spin_impl(const cpu::Frame& frame, const PW& method,
     }
 
     PoissonSolver poisson;
-    XCBuilder xc(method.qe_pw92);
+    XCBuilder xc(method.rounded_pw92);
     VeffBuilder veff;
     DensityBuilder density;
     DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
@@ -2588,8 +2588,8 @@ DfptQOutput dfpt_q_spin_impl(const cpu::Frame& frame, const PW& method,
             rho0_spin[s][static_cast<std::size_t>(ig)] = ws.rho_spin_G[s][ig];
     }
 
-    FFTWBuffer<fftw_complex> work_buf(static_cast<std::size_t>(nr));
-    FFTWBuffer<fftw_complex> work_buf2(static_cast<std::size_t>(nr));
+    FftBuffer<fftw_complex> work_buf(static_cast<std::size_t>(nr));
+    FftBuffer<fftw_complex> work_buf2(static_cast<std::size_t>(nr));
 
     std::vector<AccReal> rho_up_r(static_cast<std::size_t>(nr));
     std::vector<AccReal> rho_dn_r(static_cast<std::size_t>(nr));
@@ -3318,7 +3318,7 @@ DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method,
     constexpr AccReal kOccThr = AccReal(1e-8);
 
     PoissonSolver poisson;
-    XCBuilder xc(method.qe_pw92);
+    XCBuilder xc(method.rounded_pw92);
     VeffBuilder veff;
     DensityBuilder density;
     DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
@@ -3357,8 +3357,8 @@ DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method,
                       recip(2, 0) * q_frac[0] + recip(2, 1) * q_frac[1]
                           + recip(2, 2) * q_frac[2]};
 
-    FFTWBuffer<fftw_complex> work_buf(static_cast<std::size_t>(nr));
-    FFTWBuffer<fftw_complex> work_buf2(static_cast<std::size_t>(nr));
+    FftBuffer<fftw_complex> work_buf(static_cast<std::size_t>(nr));
+    FftBuffer<fftw_complex> work_buf2(static_cast<std::size_t>(nr));
 
     poisson.step(ws);
     xc.step(ws, method.xc);

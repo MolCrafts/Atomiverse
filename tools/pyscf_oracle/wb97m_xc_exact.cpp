@@ -32,7 +32,7 @@ inline real_t log1p(real_t x) { return log1pq(x); }
 inline real_t pow(real_t x, real_t y) { return powq(x, y); }
 inline real_t erf(real_t x) { return erfq(x); }
 inline real_t hypot(real_t x, real_t y) { return hypotq(x, y); }
-static inline real_t libxc_cbrt(real_t x) { return cbrtq(x); }
+static inline real_t system_cbrt(real_t x) { return cbrtq(x); }
 #include "../../src/cpu/xc/wb97m/kernels.inc"
 } // namespace binary128
 

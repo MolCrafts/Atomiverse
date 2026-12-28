@@ -14,7 +14,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/bands_dos.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "harness/registry.h"
 
@@ -122,7 +122,7 @@ int run() {
     for (const auto& row : br.eigenvalues_ry) {
         const double lg = (row[static_cast<std::size_t>(kNOcc)]
                            - row[static_cast<std::size_t>(kNOcc - 1)])
-                          * qe_units::rydberg_to_ev;
+                          * rounded_units::rydberg_to_ev;
         if (lg < min_local_ev)
             min_local_ev = lg;
     }
@@ -152,9 +152,9 @@ int run() {
     const double e_v_g = eg[static_cast<std::size_t>(kNOcc - 1)];
     const double e_c_g = eg[static_cast<std::size_t>(kNOcc)];
     const double e_c_x = ex[static_cast<std::size_t>(kNOcc)];
-    const double direct_g_ev = (e_c_g - e_v_g) * qe_units::rydberg_to_ev;
+    const double direct_g_ev = (e_c_g - e_v_g) * rounded_units::rydberg_to_ev;
     // Textbook Si indirect transition (Γ valence → X conduction).
-    const double gap_gx_ev = (e_c_x - e_v_g) * qe_units::rydberg_to_ev;
+    const double gap_gx_ev = (e_c_x - e_v_g) * rounded_units::rydberg_to_ev;
 
     if (!(gap_gx_ev >= kGapLoEv && gap_gx_ev <= kGapHiEv)) {
         std::printf("FAIL: Gamma->X gap_ev got=%.6f want [%.2f, %.2f] eV "

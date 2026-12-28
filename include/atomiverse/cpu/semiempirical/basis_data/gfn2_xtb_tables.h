@@ -33,8 +33,8 @@ struct Gfn2ElementRow {
     double mpvcn = 0;     ///< AES valence CN.
     double en = 0;        ///< Pauling electronegativity.
     double rcov = 0;      ///< Pyykkö covalent radius [Å] (CN', ×4/3).
-    /// H⁰ polynomial radius [Å] from mctc-lib atomicrad, distinct from
-    /// the CN radius for O and F.
+    /// H⁰ polynomial radius [Å]; differs from the CN radius for O
+    /// and F.
     double rpoly = 0;
 };
 

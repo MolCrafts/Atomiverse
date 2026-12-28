@@ -526,8 +526,8 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls) {
                 return "SG0";
             case GridLevel::SG1:
                 return "SG1";
-            case GridLevel::MatchPySCF:
-                return "MatchPySCF";
+            case GridLevel::Fine:
+                return "Fine";
             }
             throw std::logic_error("unknown Kohn-Sham grid policy");
         },
@@ -536,14 +536,13 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls) {
                 self.method.grid_level = GridLevel::SG0;
             else if (value == "SG1")
                 self.method.grid_level = GridLevel::SG1;
-            else if (value == "MatchPySCF")
-                self.method.grid_level = GridLevel::MatchPySCF;
+            else if (value == "Fine")
+                self.method.grid_level = GridLevel::Fine;
             else
-                throw std::invalid_argument(
-                    "grid must be SG0, SG1 or MatchPySCF");
+                throw std::invalid_argument("grid must be SG0, SG1 or Fine");
         },
         "Atom-centered XC quadrature for subsequent run()/forces() calls: "
-        "SG0, SG1 or MatchPySCF (level-3 grid with angular pruning and the "
+        "SG0, SG1 or Fine (level-3 grid with angular pruning and the "
         "Treutler radial/partition policy). Native defaults are preserved.");
 }
 
@@ -2185,7 +2184,7 @@ void bind_scf(nb::module_& m) {
     nb::class_<MethodHandle<ROKS>, ATV::cpu::DriverNode> roks(
         m, "ROKS",
         "Restricted open-shell Kohn-Sham DFT with shared spatial orbitals. "
-        "Requires n_alpha >= n_beta. The default grid is MatchPySCF.");
+        "Requires n_alpha >= n_beta. The default grid is Fine.");
     bind_open_shell_ks<XCScope::Shared>(roks);
     roks.def(
         "spin_contamination",

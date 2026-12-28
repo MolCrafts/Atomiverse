@@ -105,8 +105,8 @@ int run() {
     // ── (1) Standalone D3(BJ): E_disp vs the CP2K printed pin ─────────────
     const cpu::gpw::D3Result d3 = cpu::gpw::dftd3_pbe_bj(
         Zv, pos_bohr, cell_b, /*periodic=*/true, dispersion::D3Params{},
-        cpu::gpw::kD3Cp2kPairCutoffBohr, kS6, kS8, kA1, kA2,
-        /*cp2k_cn=*/true, /*calculate_c9=*/false);
+        cpu::gpw::kD3SumCutoffBohr, kS6, kS8, kA1, kA2,
+        /*tanh_cn=*/true, /*calculate_c9=*/false);
     if (std::abs(d3.energy - kEDispCp2k) > kEDispTol) {
         std::printf("FAIL: |E_disp-pin|=%.3e Ha  got=%.14e  want=%.14e\n",
                     std::abs(d3.energy - kEDispCp2k), d3.energy, kEDispCp2k);
@@ -132,9 +132,9 @@ int run() {
                 p[static_cast<std::size_t>(a)] *= (1.0 + eps);
             e_pm[sgn] = cpu::gpw::dftd3_pbe_bj(
                             Zv, pos_s, cell_s, /*periodic=*/true,
-                            dispersion::D3Params{},
-                            cpu::gpw::kD3Cp2kPairCutoffBohr, kS6, kS8, kA1, kA2,
-                            /*cp2k_cn=*/true, /*calculate_c9=*/false)
+                            dispersion::D3Params{}, cpu::gpw::kD3SumCutoffBohr,
+                            kS6, kS8, kA1, kA2,
+                            /*tanh_cn=*/true, /*calculate_c9=*/false)
                             .energy;
         }
         sigma_disp[a] = -(e_pm[0] - e_pm[1]) / (2.0 * hd) / vol;

@@ -271,9 +271,9 @@ Rvv10Result rvv10_energy(const UniformGrid& grid,
     const long ncplx = static_cast<long>(n0) * n1 * n2c;
     const int nalpha = kNAlpha;
 
-    FftwBuffer<double> real_storage(static_cast<std::size_t>(ntot) * nalpha);
-    FftwBuffer<fftw_complex> complex_storage(static_cast<std::size_t>(ncplx)
-                                             * nalpha);
+    FftBuffer<double> real_storage(static_cast<std::size_t>(ntot) * nalpha);
+    FftBuffer<fftw_complex> complex_storage(static_cast<std::size_t>(ncplx)
+                                            * nalpha);
     double* rbuf = real_storage.data();
     fftw_complex* cbuf = complex_storage.data();
 

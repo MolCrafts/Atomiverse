@@ -16,7 +16,7 @@ functional on that constrained RO density. It is the KS analogue of
 Use nine alpha and seven beta electrons for neutral triplet O₂. The counts
 must sum to the nuclear charge minus the molecular charge, with at least as
 many alpha as beta electrons. The default functional is LSDA and the default
-grid is `MatchPySCF`.
+grid is `Fine`.
 
 ```python
 import molpy

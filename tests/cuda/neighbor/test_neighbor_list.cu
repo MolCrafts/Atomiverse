@@ -86,8 +86,8 @@ struct HostPairList {
     std::vector<std::uint64_t> masks;
 
     explicit HostPairList(const ATV::cuda::PairList& pl) : nc(pl.num_clusters) {
-        const int CS = ATV::cuda::kOpenmmClusterSize;
-        const int MW = ATV::cuda::kOpenmmMaskWords;
+        const int CS = ATV::cuda::kNeighborClusterSize;
+        const int MW = ATV::cuda::kClusterMaskWords;
         row_ptr.resize(nc + 1);
         cudaMemcpy(row_ptr.data(), pl.cl_row_ptr, (nc + 1) * sizeof(int),
                    cudaMemcpyDeviceToHost);
@@ -105,14 +105,14 @@ struct HostPairList {
 
     /// @return Every (i, j) carried by a set mask bit, i < j.
     std::vector<std::pair<int, int>> pairs() const {
-        const int CS = ATV::cuda::kOpenmmClusterSize;
+        const int CS = ATV::cuda::kNeighborClusterSize;
         std::vector<std::pair<int, int>> out;
         for (int ci = 0; ci < nc; ++ci)
             for (int p = row_ptr[ci]; p < row_ptr[ci + 1]; ++p)
                 for (int si = 0; si < CS; ++si) {
                     const int ai = orig[ci * CS + si];
                     const std::uint32_t bits =
-                        ATV::cuda::openmm_mask_jbits(masks.data(), p, si);
+                        ATV::cuda::cluster_mask_jbits(masks.data(), p, si);
                     for (int sj = 0; sj < CS; ++sj) {
                         const int aj = orig[col[p] * CS + sj];
                         if (ai >= 0 && aj >= 0 && ai != aj
@@ -195,8 +195,8 @@ TEST(NeighborList, LaunchMasksCoverSearchRadiusAndClearFarBits) {
     ASSERT_GT(pl->num_clusters, 0);
 
     const int nc = pl->num_clusters;
-    const int CS = ATV::cuda::kOpenmmClusterSize;
-    const int MW = ATV::cuda::kOpenmmMaskWords;
+    const int CS = ATV::cuda::kNeighborClusterSize;
+    const int MW = ATV::cuda::kClusterMaskWords;
 
     std::vector<int> row_ptr(nc + 1);
     cudaMemcpy(row_ptr.data(), pl->cl_row_ptr, (nc + 1) * sizeof(int),
@@ -258,7 +258,7 @@ TEST(NeighborList, LaunchMasksCoverSearchRadiusAndClearFarBits) {
                     if (orig[cj * CS + sj] != aj)
                         continue;
                     std::uint32_t bits =
-                        ATV::cuda::openmm_mask_jbits(masks.data(), p, si);
+                        ATV::cuda::cluster_mask_jbits(masks.data(), p, si);
                     if (bits & (1u << sj))
                         return true;
                 }

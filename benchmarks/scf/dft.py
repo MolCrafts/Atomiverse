@@ -91,7 +91,7 @@ def row(
         "basis": basis,
         "cartesian": basis in {"STO-3G", "6-31G", "6-31G*"},
         "comparison_class": "matched_accuracy",
-        "grid": "MatchPySCF",
+        "grid": "Fine",
         "pyscf_grid_level": 3,
         "grid_response": True,
         "small_rho_cutoff": 0.0,

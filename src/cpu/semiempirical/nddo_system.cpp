@@ -31,13 +31,13 @@ double am1_core_charge(int z) noexcept {
 namespace {
 // Dipole and quadrupole screening roots at 27.21 eV/Hartree (same five secant
 // updates as tests/semiempirical/calpar_helpers.h).
-const ATV::semiempirical::AM1Parameter& sqm_parameter(int z) {
+const ATV::semiempirical::AM1Parameter& sto6g_parameter(int z) {
     static const auto table = [] {
         std::array<ATV::semiempirical::AM1Parameter, 9> rows{};
         auto set = [&](int number, double ad, double aq) {
             auto& p = rows[number];
             p = *ATV::semiempirical::am1_parameter(number);
-            p.sqm = true;
+            p.sto6g = true;
             p.am = p.gss / p.hartree_ev();
             p.ad = ad;
             p.aq = aq;
@@ -48,7 +48,7 @@ const ATV::semiempirical::AM1Parameter& sqm_parameter(int z) {
         set(8, 0.9961066340133592, 0.9065222677054328);
         return rows;
     }();
-    if (z < 0 || z >= static_cast<int>(table.size()) || !table[z].sqm)
+    if (z < 0 || z >= static_cast<int>(table.size()) || !table[z].sto6g)
         throw std::invalid_argument("AM1 with STO-6G overlaps supports H, C, "
                                     "N and O only");
     return table[z];
@@ -57,7 +57,7 @@ const ATV::semiempirical::AM1Parameter& sqm_parameter(int z) {
 
 NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
                        ATV::semiempirical::SemiEmpiricalMethod method_in,
-                       bool sqm) {
+                       bool sto6g) {
     if (multiplicity < 1) {
         throw std::runtime_error("NDDO multiplicity must be positive");
     }
@@ -73,7 +73,8 @@ NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
     const int* __restrict sp_type = frame.span(kAtom_atomic_number);
     for (int i = 0; i < frame.nlocal(); ++i) {
         const int z = sp_type[i];
-        const auto* p = sqm ? &sqm_parameter(z)
+        const auto* p = sto6g
+                            ? &sto6g_parameter(z)
                             : ATV::semiempirical::nddo_parameter(method_in, z);
         if (p == nullptr) {
             throw std::runtime_error(

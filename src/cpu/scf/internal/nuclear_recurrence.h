@@ -37,8 +37,8 @@ inline double dj(const double v[levels][levels], int i, int j, double b) {
     return (j ? j * v[i][j - 1] : 0.) - 2 * b * v[i][j + 1];
 }
 inline double lapj(const double v[levels][levels], int i, int j, double b) {
-    // grad1.c g2=D_J(g0), g3=D_J(g2), evaluated lazily from the
-    // shared g0 table, with exactly the source derivative operator twice.
+    // g2 = D_J(g0), g3 = D_J(g2): the same derivative operator applied twice,
+    // evaluated lazily from the shared g0 table.
     return (j ? j * dj(v, i, j - 1, b) : 0.) - 2 * b * dj(v, i, j + 1, b);
 }
 inline double lapi(const double v[levels][levels], int i, int j, double a) {

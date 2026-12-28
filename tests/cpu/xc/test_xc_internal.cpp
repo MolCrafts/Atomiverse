@@ -147,7 +147,7 @@ void expect_close(double actual, double expected, const char* what, int i) {
 } // namespace
 
 TEST(XcInternal, RestrictedPbeBatchesMatchesScalarClosedShellPbe) {
-    for (bool qe_pw92 : {false, true}) {
+    for (bool rounded_pw92 : {false, true}) {
         const auto p = closed_shell_points();
         const int n = static_cast<int>(p.rho.size());
         std::vector<double> energy(n, -1), potential(n, -1), fx(n), fy(n),
@@ -156,7 +156,7 @@ TEST(XcInternal, RestrictedPbeBatchesMatchesScalarClosedShellPbe) {
         double* flux[3] = {fx.data(), fy.data(), fz.data()};
         const int done =
             restricted_pbe_batches(n, p.rho.data(), grad, energy.data(),
-                                   potential.data(), flux, qe_pw92);
+                                   potential.data(), flux, rounded_pw92);
         ASSERT_GT(done, 0);
         ASSERT_LE(done, n);
         ASSERT_LT(n - done, 8) << "only the tail is left to the caller";
@@ -165,7 +165,7 @@ TEST(XcInternal, RestrictedPbeBatchesMatchesScalarClosedShellPbe) {
                 p.gx[i] * p.gx[i] + p.gy[i] * p.gy[i] + p.gz[i] * p.gz[i];
             const double half = p.rho[i] / 2, quarter = sigma / 4;
             const auto scalar = evaluate_xc(XCType::PBE, half, half, quarter,
-                                            quarter, quarter, qe_pw92);
+                                            quarter, quarter, rounded_pw92);
             expect_close(energy[i], scalar.energy_density, "energy", i);
             expect_close(potential[i], scalar.vrho_alpha, "potential", i);
             // Per-channel flux 2 vσ_αα ∇ρ_α + vσ_αβ ∇ρ_β with ∇ρ_σ = ∇ρ/2.

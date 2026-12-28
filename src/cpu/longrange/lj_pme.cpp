@@ -3,7 +3,7 @@
 #include "atomiverse/cpu/longrange/lj_pme.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/chunked_range.h"
-#include "atomiverse/cpu/device/fftw_threads.h"
+#include "atomiverse/cpu/device/fft_threads.h"
 #include "atomiverse/cpu/longrange/pme_spline.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 #include "atomiverse/cpu/potentials/special_scale.h"
@@ -60,7 +60,7 @@ struct PairLJPME::State {
     std::vector<std::complex<double>> rho, gradient;
     fftw_plan forward = nullptr, inverse = nullptr;
     ~State() {
-        std::lock_guard lock(device::fftw_planner_mutex());
+        std::lock_guard lock(device::fft_planner_mutex());
         if (forward)
             fftw_destroy_plan(forward);
         if (inverse)
@@ -76,8 +76,8 @@ struct PairLJPME::State {
         field.resize(3 * batch * points);
         rho.resize(batch * modes);
         gradient.resize(3 * batch * modes);
-        std::lock_guard lock(device::fftw_planner_mutex());
-        device::ensure_fftw_threads(points);
+        std::lock_guard lock(device::fft_planner_mutex());
+        device::ensure_fft_threads(points);
         forward = fftw_plan_many_dft_r2c(
             3, mesh.data(), channels, field.data(), nullptr, 1, points,
             reinterpret_cast<fftw_complex*>(rho.data()), nullptr, 1, modes,

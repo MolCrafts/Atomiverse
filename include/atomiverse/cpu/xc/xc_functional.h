@@ -199,7 +199,7 @@ struct XCOutput {
 /// Signed inputs have no variational guarantee.
 ///
 /// PW92 screens totals below 1e-15 electrons/Bohr^3 before spin floors.
-/// For PBE, Native screens totals below 1e-12. Libxc722Analytic screens below
+/// For PBE, Native screens totals below 1e-12. LowDensity screens below
 /// 1e-15. PW86PBE masks small gradients here. Molecular BuiltinXc batches
 /// retain the analytic PW86 derivative even at zero gradient.
 ///
@@ -210,13 +210,13 @@ struct XCOutput {
 /// @param sigma_aa |grad rho_alpha|^2 (GGA only, ignored for local functionals).
 /// @param sigma_ab grad rho_alpha . grad rho_beta (GGA only).
 /// @param sigma_bb |grad rho_beta|^2 (GGA only).
-/// @param qe_pw92 Use rounded PW92 coefficients for native PBE-family
+/// @param rounded_pw92 Use rounded PW92 coefficients for native PBE-family
 /// correlation.
-/// @param endpoint Analytic convention. Only PBE accepts Libxc722Analytic.
+/// @param endpoint Analytic convention. Only PBE accepts LowDensity.
 /// @return XCOutput with energy density and potential derivatives.
 XCOutput evaluate_xc(XCType type, double rho_a, double rho_b,
                      double sigma_aa = 0, double sigma_ab = 0,
-                     double sigma_bb = 0, bool qe_pw92 = false,
+                     double sigma_bb = 0, bool rounded_pw92 = false,
                      ATV::electronic::PbeEndpoint endpoint =
                          ATV::electronic::PbeEndpoint::Native);
 

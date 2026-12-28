@@ -58,7 +58,7 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
     }
     /// @return The constructor `dt` [fs].
     double timestep() const override { return dt_; }
-    /// @brief Construct the FixNH integrator for temperature or pressure coupling.
+    /// @brief Construct the integrator for temperature or pressure coupling.
     /// @param T_target Target or barostat reference temperature [run temperature units].
     /// @param tau_T Thermostat damping time [run time units], zero for NPH.
     /// @param P_target Target pressure [run pressure units].

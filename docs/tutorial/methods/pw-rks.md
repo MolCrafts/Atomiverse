@@ -52,7 +52,7 @@ Pulay mix → residual. Ion–ion energy is 3D Ewald. Core electrons are replace
 a **norm-conserving** pseudopotential (UPF). Spin-unpolarized, fixed
 closed-shell occupations (`Smearing::none`); uniform Monkhorst–Pack mesh of
 size `k_mesh`³. Total energy is in Rydberg on `PWResult`; the Frame gets eV with
-\(E[\mathrm{eV}] = E[\mathrm{Ry}]\times 13.605693\) (`cpu/planewave/qe_units.h`).
+\(E[\mathrm{eV}] = E[\mathrm{Ry}]\times 13.605693\) (`cpu/planewave/rounded_units.h`).
 
 `PW`'s XC default may be GGA-PBE; pure LDA (Slater + PW92,
 `cpu::scf::XCType::LSDA`) must be passed to the constructor. Each section passes its in-tree UPF in the list of element providers.
@@ -173,7 +173,7 @@ SCF tol \(10^{-6}\) (density change), `max_iter` 50.
 | \(E_\mathrm{min}\) (converged PP) | — | **−16.916316 Ry** | literature pin | PseudoDojo / ABINIT-class |
 | \(E_\mathrm{tot}\) | band gate | same \(E_\mathrm{min}\) | \([-16.916316,\,-15.416316]\) Ry | \(E_\mathrm{min} \le E_\mathrm{ATV} \le E_\mathrm{min}+1.50\) Ry |
 | Measured (informative) | **≈ −15.670898 Ry** (5 iters) | — | inside band (~1.25 Ry above \(E_\mathrm{min}\)) | Release, 16 OMP |
-| Frame \(E\) [eV] | \(E_\mathrm{Ry}\times 13.605693\) | engine conversion | \(10^{-4}\) eV | `qe_units.h` |
+| Frame \(E\) [eV] | \(E_\mathrm{Ry}\times 13.605693\) | engine conversion | \(10^{-4}\) eV | `rounded_units.h` |
 | SCF | `converged == true` | — | — | |
 
 ### Performance
@@ -187,7 +187,7 @@ Energy only; forces / stress / GGA are the other sections.
 ## BLYP free energy and analytic stress
 
 Select `xc="BLYP"` for Becke 88 exchange and Lee–Yang–Parr correlation.
-Leave `qe_pw92` off because LYP has no PW92 term. This displaced silicon
+Leave `rounded_pw92` off because LYP has no PW92 term. This displaced silicon
 pair uses the same GTH-PBE pseudopotential as its PBE control so that
 only the functional changes.
 

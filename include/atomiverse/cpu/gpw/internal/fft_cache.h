@@ -4,7 +4,7 @@
 /// GPW Poisson / GGA / multigrid would otherwise plan and allocate on every
 /// transform. Geometry is fixed for a `run()`, and SCF reuses the same few grid
 /// shapes (primary + multigrid levels). This cache mirrors the plane-wave
-/// `FFTPlan3D` / `FFTWBuffer` pattern without a public API: one r2c/c2r (or
+/// `FFTPlan3D` / `FftBuffer` pattern without a public API: one r2c/c2r (or
 /// c2c) plan pair per thread per `(n0,n1,n2)`, with reusable aligned scratch.
 /// Plan creation is mutex-guarded (the planner is not thread-safe); execute
 /// uses the new-array calls so multi-alpha callers can point at their own
@@ -28,24 +28,24 @@ namespace gpw {
 /// @brief RAII `fftw_malloc` buffer (SIMD-aligned). Idempotent `resize`.
 /// @tparam T Element type (`double` or `fftw_complex`).
 template <typename T>
-class FftwBuffer {
+class FftBuffer {
     T* p_ = nullptr;
     std::size_t n_ = 0;
 
   public:
-    FftwBuffer() = default;
-    explicit FftwBuffer(std::size_t n) { resize(n); }
-    ~FftwBuffer() {
+    FftBuffer() = default;
+    explicit FftBuffer(std::size_t n) { resize(n); }
+    ~FftBuffer() {
         if (p_)
             fftw_free(p_);
     }
-    FftwBuffer(const FftwBuffer&) = delete;
-    FftwBuffer& operator=(const FftwBuffer&) = delete;
-    FftwBuffer(FftwBuffer&& o) noexcept : p_(o.p_), n_(o.n_) {
+    FftBuffer(const FftBuffer&) = delete;
+    FftBuffer& operator=(const FftBuffer&) = delete;
+    FftBuffer(FftBuffer&& o) noexcept : p_(o.p_), n_(o.n_) {
         o.p_ = nullptr;
         o.n_ = 0;
     }
-    FftwBuffer& operator=(FftwBuffer&& o) noexcept {
+    FftBuffer& operator=(FftBuffer&& o) noexcept {
         if (this != &o) {
             if (p_)
                 fftw_free(p_);
@@ -146,12 +146,12 @@ class R2cFft {
     fftw_plan bwd_ = nullptr;
     fftw_plan many_fwd_ = nullptr;
     fftw_plan many_bwd_ = nullptr;
-    FftwBuffer<double> r_;
-    FftwBuffer<fftw_complex> c_;
-    FftwBuffer<double> r2_;
-    FftwBuffer<fftw_complex> c2_;
-    FftwBuffer<double> r_many_;
-    FftwBuffer<fftw_complex> c_many_;
+    FftBuffer<double> r_;
+    FftBuffer<fftw_complex> c_;
+    FftBuffer<double> r2_;
+    FftBuffer<fftw_complex> c2_;
+    FftBuffer<double> r_many_;
+    FftBuffer<fftw_complex> c_many_;
 };
 
 /// @brief Cached out-of-place c2c forward/backward plans for multigrid DFT.
@@ -183,8 +183,8 @@ class C2cFft {
     long ntot_ = 0;
     fftw_plan fwd_ = nullptr;
     fftw_plan bwd_ = nullptr;
-    FftwBuffer<fftw_complex> in_;
-    FftwBuffer<fftw_complex> out_;
+    FftBuffer<fftw_complex> in_;
+    FftBuffer<fftw_complex> out_;
 };
 
 } // namespace gpw

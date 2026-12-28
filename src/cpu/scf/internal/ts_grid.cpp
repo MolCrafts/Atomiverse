@@ -9,7 +9,7 @@ namespace ATV::cpu::scf::internal {
 TsGrid::TsGrid(IntegralView ints, const RealMatrix& density)
     : ints_(ints), density_(density),
       grid_(ints.atoms.data(), static_cast<int>(ints.atoms.size()),
-            GridLevel::MatchPySCF),
+            GridLevel::Fine),
       points_(grid_.raw_points()) {
     for (const auto& atom : ints.atoms) {
         auto& ref = neutral_.emplace_back(atom.Z);

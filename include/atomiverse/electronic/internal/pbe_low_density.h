@@ -1,4 +1,4 @@
-/// @file electronic/internal/pbe_libxc722.h
+/// @file electronic/internal/pbe_low_density.h
 /// @brief Polarized PBE first partials at sanitized arguments.
 #pragma once
 #include "atomiverse/electronic/pbe_parameters.h"
@@ -189,9 +189,9 @@ struct PbeSpinValue {
 
 // PBE exchange and correlation. Derivatives are of n epsilon at sanitized
 // inputs, without the outer Jacobian.
-ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
-                                            double ab, double bb,
-                                            PbeSpinValue* exchange = nullptr) {
+ATV_PBE_HD inline PbeSpinValue
+pbe_low_density(double a, double b, double aa, double ab, double bb,
+                PbeSpinValue* exchange = nullptr) {
     constexpr double d = kSpinDensityFloor, s = 1.0000000000000027e-20;
     if (a + b < d) {
         if (exchange)

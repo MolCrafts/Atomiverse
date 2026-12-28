@@ -180,7 +180,7 @@ ATV_PPPM_HD inline double pppm_gf_denom_scalar(const double* gf_b, int order,
 /// upper-triangular H with a positive diagonal is read directly.
 /// @param cell Row-major cell H [Å], lattice vectors in columns.
 /// @param[out] h (lx, ly, lz, yz, xz, xy) [Å].
-ATV_PPPM_HD inline void pppm_lammps_box(const double* cell, double h[6]) {
+ATV_PPPM_HD inline void pppm_reduced_box(const double* cell, double h[6]) {
     if (cell[3] == 0.0 && cell[6] == 0.0 && cell[7] == 0.0 && cell[0] > 0.0
         && cell[4] > 0.0 && cell[8] > 0.0) {
         h[0] = cell[0];
@@ -269,7 +269,7 @@ ATV_PPPM_HD inline double pppm_green_ik(int h0, int h1, int h2,
     for (int d = 0; d < 3; ++d)
         tmp[d] = (alpha / (pi * static_cast<double>(K[d]))) * hoc;
     double lbox[6];
-    pppm_lammps_box(cell, lbox);
+    pppm_reduced_box(cell, lbox);
     const double bound[3] = {
         lbox[0] * tmp[0], ::fabs(lbox[5]) * tmp[0] + lbox[1] * tmp[1],
         ::fabs(lbox[4]) * tmp[0] + ::fabs(lbox[3]) * tmp[1] + lbox[2] * tmp[2]};

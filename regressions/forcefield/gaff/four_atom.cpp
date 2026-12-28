@@ -5,8 +5,8 @@
 #include <string>
 #include <vector>
 
-#include "atomiverse/cpu/io/lammps_coeffs.h"
-#include "atomiverse/cpu/io/lammps_data.h"
+#include "atomiverse/cpu/io/forcefield_coeffs.h"
+#include "atomiverse/cpu/io/molecular_data.h"
 #ifdef FOUR_ATOM_CUDA
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/potentials/improper_harmonic.cuh"
@@ -110,8 +110,8 @@ int main() {
         }
     }
     const std::string dir = "tests/data/gaff_fourier_cvff/";
-    auto frame = cpu::load_lammps_data(dir + "system.data", "real");
-    const auto ff = cpu::load_lammps_coeffs(dir + "torsion.ff");
+    auto frame = cpu::load_molecular_data(dir + "system.data", "real");
+    const auto ff = cpu::load_forcefield_coeffs(dir + "torsion.ff");
     measure(frame, "gaff_fourier_cvff", 0,
             backend::DihedralFourier(ff.dihedral_fourier),
             backend::ImproperCvff(ff.improper_K, ff.improper_d, ff.improper_n));

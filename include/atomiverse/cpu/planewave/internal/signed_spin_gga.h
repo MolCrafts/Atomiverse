@@ -1,4 +1,4 @@
-/// @file cpu/planewave/internal/qe_spin_gga.h
+/// @file cpu/planewave/internal/signed_spin_gga.h
 /// @brief Signed collinear MP1 grid samples in Hartree and Bohr.
 #pragma once
 #include "atomiverse/core/precision.h"
@@ -20,8 +20,8 @@ struct XcPointOutput {
 // These rounded PW92 coefficients and the exact endpoint differ from the
 // modified PW92 parameters. Compute all radial terms once, even when the
 // gradient correction caps the polarization.
-inline XcPointOutput qe_spin_gga(const XcPointInput& input,
-                                 electronic::PbeParameters params) {
+inline XcPointOutput signed_spin_gga(const XcPointInput& input,
+                                     electronic::PbeParameters params) {
     using namespace electronic::internal;
     XcPointOutput out;
     const double a = input.rho[0], b = input.rho[1], n = a + b;

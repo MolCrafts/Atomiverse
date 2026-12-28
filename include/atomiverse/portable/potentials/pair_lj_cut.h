@@ -1,4 +1,4 @@
-/// @file kokkos/potentials/pair_lj_cut.h
+/// @file portable/potentials/pair_lj_cut.h
 /// @brief Shifted LJ 12-6 on a serial (CPU) execution space.
 ///
 /// One half-list kernel, no ghost exchange, no device execution space. Public
@@ -12,7 +12,7 @@
 #include <span>
 
 namespace ATV {
-namespace kokkos {
+namespace portable {
 
 /// @brief Half neighbor list: each interacting pair stored once.
 ///
@@ -79,5 +79,5 @@ class PairLJCut {
     double cutsq_;
 };
 
-} // namespace kokkos
+} // namespace portable
 } // namespace ATV

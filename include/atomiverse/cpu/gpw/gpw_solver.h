@@ -45,7 +45,7 @@
 #include "atomiverse/cpu/gpw/g0w0.h"           // G0W0Result
 #include "atomiverse/cpu/gpw/gaussian_basis.h" // GaussianBasis
 #include "atomiverse/cpu/gpw/gth_potential.h" // GthPotential, GthNonlocalChannel
-#include "atomiverse/cpu/gpw/internal/dftd3.h"    // kD3Cp2kPairCutoffBohr
+#include "atomiverse/cpu/gpw/internal/dftd3.h"    // kD3SumCutoffBohr
 #include "atomiverse/cpu/gpw/internal/gpw_atom.h" // internal::GpwAtom
 #include "atomiverse/cpu/gpw/internal/gpw_workspace.h"
 #include "atomiverse/cpu/gpw/mp2.h" // Mp2Result
@@ -376,7 +376,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     ///        distance; the default is 2 × 20 Å = 75.59 Bohr
     ///        (`kD3SumCutoffBohr`). Energy, forces and stress all fold the same
     ///        value. Applies to `d3` / `d3bj` only.
-    double d3_rcut_bohr = kD3Cp2kPairCutoffBohr;
+    double d3_rcut_bohr = kD3SumCutoffBohr;
     /// @brief Grimme DFT-D4 BJ damping (PBE params; periodic EEQ).
     /// Mutually exclusive with `d3` / `d3bj` / `ts` / `mbd` / `xdm`.
     /// Two-body only unless `d4_atm` is also set.

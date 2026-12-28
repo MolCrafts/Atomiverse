@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/gfn2.cpp
-/// GFN2-xTB energy (H/C/N/O/F): native static tables, no libxtb.
+/// GFN2-xTB energy (H/C/N/O/F): native static tables.
 #include "atomiverse/cpu/semiempirical/gfn2.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -571,7 +571,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
     if (n_elec < 0 || std::fabs(n_elec - std::round(n_elec)) > 1e-9
         || static_cast<int>(std::lround(n_elec)) % 2 != 0)
         throw std::runtime_error(
-            "GFN2: odd/non-integer valence count not supported (spin-gfn-xtb)");
+            "GFN2: odd/non-integer valence count not supported");
     const int n_occ = static_cast<int>(std::lround(n_elec)) / 2;
 
     std::vector<std::array<double, 3>> xyz(static_cast<std::size_t>(n_at));

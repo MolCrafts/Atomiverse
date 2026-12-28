@@ -76,7 +76,7 @@ struct DestroyContext {
 ///
 /// Deliberately NOT a `ForwardPacker`. The extra-field forward path is
 /// self-initiated — a plugin calls `ctx.md.comm->forward_comm(*this)` when
-/// it has dirtied owned rows (`fix_settle.cpp`, `fix_rattle.cpp`,
+/// it has dirtied owned rows (the SETTLE and RATTLE constraints,
 /// `ChargePacker::forward`) — so nothing in the engine scans for a packer
 /// and no probe accessor is needed. Inheriting it here put three empty
 /// virtuals in every component's vtable for the benefit of three classes.

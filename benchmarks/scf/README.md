@@ -276,8 +276,8 @@ for water (asymmetric for forces), H₂⁺ and triplet O₂. This semilocal pair
 excludes nonlocal correlation, dispersion corrections and exact exchange.
 See the [point and molecular pins](../../regressions/scf/optb88-molecular/REFERENCE.md).
 Both engines use the declared
-MatchPySCF/level-3 quadrature. Native `RKS.grid` and `UKS.grid` accept `SG0`,
-`SG1` and `MatchPySCF`; this benchmark explicitly selects `MatchPySCF` rather
+Fine/level-3 quadrature. Native `RKS.grid` and `UKS.grid` accept `SG0`,
+`SG1` and `Fine`; this benchmark explicitly selects `Fine` rather
 than relying on their different defaults. PySCF forces include moving-grid
 response, and every force component is compared at 1e-6 Ha/Bohr, alongside
 the 1e-8 Ha energy gate. Spherical def2-SVP PBE/PBE0/CAM rows cover the Cartesian

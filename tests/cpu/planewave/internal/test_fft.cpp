@@ -15,8 +15,8 @@ using namespace ATV::cpu::pw::internal;
 
 TEST(FFTPlan3D, C2rConsumeTransformsDisposableSpectrumIntoOffsetOutput) {
     FFTPlan3D plan(8, 6, 4);
-    FFTWBuffer<fftw_complex> spectrum(plan.nc());
-    FFTWBuffer<AccReal> samples(plan.nr() + 1);
+    FftBuffer<fftw_complex> spectrum(plan.nc());
+    FftBuffer<AccReal> samples(plan.nr() + 1);
     std::fill_n(samples.data(), plan.nr() + 1, 0.25);
     plan.r2c(samples.data(), spectrum.data());
     for (int point = 0; point < plan.nr(); ++point)
@@ -30,7 +30,7 @@ TEST(FFTPlan3D, C2rConsumeTransformsDisposableSpectrumIntoOffsetOutput) {
 TEST(FFTPlan3D, C2cFwdReusesPlanAcrossIndependentComplexGrids) {
     FFTPlan3D plan(48, 40, 36);
     for (double amplitude : {1.0, -0.5}) {
-        FFTWBuffer<fftw_complex> grid(plan.nr());
+        FftBuffer<fftw_complex> grid(plan.nr());
         for (int point = 0; point < plan.nr(); ++point) {
             grid.data()[point][0] = 0;
             grid.data()[point][1] = point == 1 ? amplitude : 0;
@@ -113,7 +113,7 @@ TEST(PrunedFFT3D, ForwardMatchesFullTransformInsideWindow) {
     constexpr int nx = 8, ny = 6, nz = 5, ax = 4, ay = 3;
     FFTPlan3D full(nx, ny, nz);
     PrunedFFT3D pruned(PrunedFFT3D::Layout::complex, nx, ny, nz, ax, ay, false);
-    FFTWBuffer<fftw_complex> a(full.nr()), b(full.nr());
+    FftBuffer<fftw_complex> a(full.nr()), b(full.nr());
     for (int i = 0; i < full.nr(); ++i) {
         a.data()[i][0] = b.data()[i][0] = sample(i, 1);
         a.data()[i][1] = b.data()[i][1] = sample(i, 2);
@@ -129,7 +129,7 @@ TEST(PrunedFFT3D, ForwardMatchesFullTransformInsideWindow) {
                 EXPECT_NEAR(b.data()[i][0], a.data()[i][0], 1e-12) << i;
                 EXPECT_NEAR(b.data()[i][1], a.data()[i][1], 1e-12) << i;
             }
-    FFTWBuffer<AccReal> field(full.nr());
+    FftBuffer<AccReal> field(full.nr());
     EXPECT_THROW(pruned.r2c(field.data(), b.data()), std::invalid_argument);
 }
 
@@ -137,7 +137,7 @@ TEST(PrunedFFT3D, BackwardMatchesFullTransformOfWindowedModes) {
     constexpr int nx = 8, ny = 6, nz = 5, ax = 4, ay = 3;
     FFTPlan3D full(nx, ny, nz);
     PrunedFFT3D pruned(PrunedFFT3D::Layout::complex, nx, ny, nz, ax, ay, false);
-    FFTWBuffer<fftw_complex> a(full.nr()), b(full.nr());
+    FftBuffer<fftw_complex> a(full.nr()), b(full.nr());
     for (int z = 0; z < nz; ++z)
         for (int y = 0; y < ny; ++y)
             for (int x = 0; x < nx; ++x) {
@@ -164,10 +164,10 @@ TEST(PrunedFFT3D, R2cMatchesFullTransformInsideMirroredWindow) {
         PrunedFFT3D pruned(PrunedFFT3D::Layout::half_complex, nx, ny, nz, ax,
                            ay, true);
         ASSERT_EQ(pruned.nc(), full.nc());
-        FFTWBuffer<AccReal> field(full.nr());
+        FftBuffer<AccReal> field(full.nr());
         for (int i = 0; i < full.nr(); ++i)
             field.data()[i] = sample(i, 5);
-        FFTWBuffer<fftw_complex> a(full.nc()), b(full.nc());
+        FftBuffer<fftw_complex> a(full.nc()), b(full.nc());
         full.r2c(field.data(), a.data());
         pruned.r2c(field.data(), b.data());
         const int pitch = nx / 2 + 1;
@@ -194,11 +194,10 @@ TEST(PrunedFFT3D, C2rConsumeMatchesFullTransformOfWindowedModes) {
     // Keep |k_y| < ay only (rows ny - ay + 1 … ny - 1 and 0 … ay - 1): a
     // ±k-symmetric set, so the truncated spectrum of a real field stays
     // Hermitian and both inverses are well defined.
-    FFTWBuffer<AccReal> field(full.nr()), expected(full.nr()),
-        actual(full.nr());
+    FftBuffer<AccReal> field(full.nr()), expected(full.nr()), actual(full.nr());
     for (int i = 0; i < full.nr(); ++i)
         field.data()[i] = sample(i, 6);
-    FFTWBuffer<fftw_complex> a(full.nc()), b(full.nc());
+    FftBuffer<fftw_complex> a(full.nc()), b(full.nc());
     full.r2c(field.data(), a.data());
     const int pitch = nx / 2 + 1;
     for (int z = 0; z < nz; ++z)

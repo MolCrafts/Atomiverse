@@ -14,13 +14,13 @@ namespace scf {
 ///        non-interacting orbital reference plus an exchange–correlation
 ///        functional that supplies the many-body effects) in its closed-shell
 ///        form, with spin-up (α) and spin-down (β) electrons sharing one set of
-///        spatial orbitals. Defaults to the PBE functional on the MatchPySCF
+///        spatial orbitals. Defaults to the PBE functional on the Fine
 ///        integration grid.
 class RKS : public MeanFieldMethod<RKS> {
   public:
     const xc::XCType xc; ///< Exchange–correlation functional.
 
-    /// @brief Construct RKS (MINAO guess, no damping, MatchPySCF grid,
+    /// @brief Construct RKS (MINAO guess, no damping, Fine grid,
     ///        energy tolerance 1e-9 Ha).
     /// @param basis Basis set.
     /// @param xc Functional (e.g. LSDA, PBE, BLYP, B3LYP, PBE0, CAMB3LYP,

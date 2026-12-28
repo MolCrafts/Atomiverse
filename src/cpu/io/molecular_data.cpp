@@ -11,7 +11,7 @@
 /// "known next sections", so a section this reader skips can never be read
 /// as rows of the one before it.
 
-#include "atomiverse/cpu/io/lammps_data.h"
+#include "atomiverse/cpu/io/molecular_data.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -63,7 +63,7 @@ bool is_numeric_row(const std::string& s) {
 }
 
 [[noreturn]] void die(const std::string& path, const std::string& msg) {
-    throw std::runtime_error("load_lammps_data(" + path + "): " + msg);
+    throw std::runtime_error("load_molecular_data(" + path + "): " + msg);
 }
 
 /// Line reader that hands back non-blank lines with comments stripped.
@@ -243,7 +243,7 @@ void read_atoms(DataReader& in, const std::string& path, Frame& frame,
 
 } // namespace
 
-static Frame read_lammps_data(const std::string& path) {
+static Frame read_data_file(const std::string& path) {
     DataReader in(path);
     std::string line;
     const Header h = read_header(in, path, line);
@@ -351,7 +351,7 @@ static Frame read_lammps_data(const std::string& path) {
         } else if (ends_with(section, "Type Labels")
                    || ends_with(section, "Coeffs")) {
             // Numeric type ids are authoritative here; parameters come from
-            // the force-field components (e.g. load_lammps_coeffs), never
+            // the force-field components (e.g. load_forcefield_coeffs), never
             // from the data file.
             in.skip_section(line);
             continue;
@@ -378,21 +378,22 @@ static Frame read_lammps_data(const std::string& path) {
     return frame;
 }
 
-Frame load_lammps_data(const std::string& path) {
-    auto frame = read_lammps_data(path);
-    throw std::runtime_error("load_lammps_data: a data file has no units; pass "
-                             "the source style explicitly");
+Frame load_molecular_data(const std::string& path) {
+    auto frame = read_data_file(path);
+    throw std::runtime_error(
+        "load_molecular_data: a data file has no units; pass "
+        "the source style explicitly");
 }
 
-Frame load_lammps_data(const std::string& path,
-                       std::string_view source_profile) {
+Frame load_molecular_data(const std::string& path,
+                          std::string_view source_profile) {
     if (source_profile != "electronic")
         (void)units::parse_style(source_profile);
-    auto frame = read_lammps_data(path);
+    auto frame = read_data_file(path);
     if (ATV::units::has_frame_units(frame)
         && ATV::units::frame_profile(frame) != source_profile)
         throw std::invalid_argument(
-            "load_lammps_data: source units conflict with file metadata");
+            "load_molecular_data: source units conflict with file metadata");
     ATV::units::annotate(frame, source_profile);
     return frame;
 }

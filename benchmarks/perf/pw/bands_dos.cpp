@@ -1,6 +1,6 @@
 /// Public PW silicon path and mesh, including the SCF in each call.
 #include "atomiverse/cpu/planewave/bands_dos.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "si_supercell.h"
 
 namespace {
@@ -41,8 +41,8 @@ ATV_PERF_CASE(s, {"pw.si2-bands-dos-cpu",
     cpu::pw::Dos dos;
     dos.n_bins = 801;
     dos.sigma_ry = 0.05;
-    dos.e_min_ry = -15 / cpu::pw::qe_units::rydberg_to_ev;
-    dos.e_max_ry = 25 / cpu::pw::qe_units::rydberg_to_ev;
+    dos.e_min_ry = -15 / cpu::pw::rounded_units::rydberg_to_ev;
+    dos.e_max_ry = 25 / cpu::pw::rounded_units::rydberg_to_ev;
     const bool path = s.variant() == "bands";
     double gap = 0;
     auto sample = [&] {

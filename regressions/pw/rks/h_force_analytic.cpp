@@ -12,7 +12,7 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "harness/registry.h"
 
 namespace atv_reg_pw_h_force_analytic {
@@ -88,7 +88,8 @@ int run() {
 
     const auto same_result = [&]() {
         return std::abs(frame.meta.get(kEnergy)
-                        - pwe.last_result().energy * qe_units::rydberg_to_ev)
+                        - pwe.last_result().energy
+                              * rounded_units::rydberg_to_ev)
                < 1e-12;
     };
     if (!same_result()) {
@@ -164,7 +165,7 @@ int run() {
         }
         if (!(std::abs(metallic.meta.get(kEnergy)
                        - metallic_eval.last_result().energy
-                             * qe_units::rydberg_to_ev)
+                             * rounded_units::rydberg_to_ev)
               < 1e-12)) {
             std::printf("FAIL: metallic spin=%d result ownership\n", spin);
             return 1;

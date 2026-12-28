@@ -106,7 +106,7 @@ def compare(rows, path, pin, device):
         frame = frame_for(pin)
         frame.meta["units_style"] = "metal"
         frame["atoms"]["mass"][:] = [16.0, 1.0, 1.0]
-        method = av.AM1(device=device, sqm=True, max_iter=400,
+        method = av.AM1(device=device, sto6g=True, max_iter=400,
                         density_tol=1e-10, energy_tol=1e-12)
         md = av.MD(device=device, units="metal")
         md.set_integrator(av.VelocityVerlet(0.0001))

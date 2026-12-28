@@ -132,7 +132,7 @@ and does not enter the isolated-molecule SCF).
 ### Convergence
 
 - Ground-state SCF: `conv_tol = 1e-12` (oracle); Atomiverse uses
-  `tol = 1e-10` with default MatchPySCF grid.
+  `tol = 1e-10` with default Fine grid.
 
 ### Oracle: PySCF 2.14.0 (offline — nothing in CMake/ctest imports PySCF)
 
@@ -164,7 +164,7 @@ Interpreter: `~/work/.x86_64/bin/python` (pyscf **2.14.0**).
 ### Tolerance and its rationale
 
 **1 × 10⁻⁶ Ha.** Job gate for this pure-GGA total-energy case: with the
-MatchPySCF grid and the same geometry/basis, Atomiverse's native B88+LYP
+Fine grid and the same geometry/basis, Atomiverse's native B88+LYP
 path is expected to track the PySCF total energy to micro-Hartree. The
 window is the regression acceptance band, not a claim of machine-precision
 identity of every intermediate.
@@ -241,7 +241,7 @@ PySCF oracle preset `water` from `tools/pyscf_oracle/pin_scf.py` [Å]:
 ### Convergence / grid
 
 - Oracle SCF: `conv_tol = 1e-12`
-- Atomiverse: `tol = 1e-10`, default RKS grid **MatchPySCF** (reproduces
+- Atomiverse: `tol = 1e-10`, default RKS grid **Fine** (reproduces
   PySCF's default DFT grid, level = 3).
 
 ### Oracle: PySCF 2.14.0 (offline — nothing in CMake/ctest imports PySCF)
@@ -302,7 +302,7 @@ EOF
 
 **|E − (−76.35814183099154)| ≤ 1 × 10⁻⁶ Ha** (ac-006).
 
-Rationale: with the MatchPySCF grid and the same geometry / basis / functional,
+Rationale: with the Fine grid and the same geometry / basis / functional,
 Atomiverse tracks the PySCF B3LYP total energy to **micro-Hartree** — the pure
 HF def2-SVP link already matches PySCF to 1e-8 Ha (`h2o_rhf_def2svp_sph`), and
 the B3LYP grid XC term adds no cross-code drift beyond machine noise on this
@@ -447,7 +447,7 @@ PySCF oracle preset `water` from `tools/pyscf_oracle/pin_scf.py` [Å]:
 ### Convergence
 
 - Oracle SCF: `conv_tol = 1e-12`
-- Atomiverse: `tol = 1e-10`, default MatchPySCF grid
+- Atomiverse: `tol = 1e-10`, default Fine grid
 
 ### Oracle: PySCF 2.14.0 (offline — nothing in CMake/ctest imports PySCF)
 
@@ -500,7 +500,7 @@ the correlated total in eV.
 ### Tolerance and its rationale
 
 **1 × 10⁻⁶ Ha** on e_ks, e_mp2 (unscaled), a_c·E_MP2, and e_tot. Job gate for
-this double-hybrid total-energy case: with the MatchPySCF grid and the same
+this double-hybrid total-energy case: with the Fine grid and the same
 geometry/basis, Atomiverse is expected to track the composed PySCF B2PLYP
 energy to micro-Hartree.
 
@@ -664,7 +664,7 @@ and reject a sign-reversed matrix. The benchmark row
 **2e-2 eV/Å² per gated element.** Atomiverse and the oracle share the same
 algorithm class (FD of analytic RKS gradients/forces, \(h = 10^{-4}\) Bohr),
 but the KS integration grids are not bit-identical: Atomiverse
-`MatchPySCF` builds 33632 points on this water/STO-3G case while PySCF
+`Fine` builds 33632 points on this water/STO-3G case while PySCF
 `level=3` builds 33704. That residual is visible as \(\sim 2\cdot 10^{-3}\)
 eV/Å on the analytic forces and propagates through the FD step into
 \(\sim 10^{-2}\) eV/Å² on Hessian elements. The product gate is set at

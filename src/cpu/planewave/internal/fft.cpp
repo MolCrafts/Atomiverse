@@ -2,7 +2,7 @@
 /// @brief FFT wrapper implementation.
 
 #include "atomiverse/cpu/planewave/internal/fft.h"
-#include "atomiverse/cpu/device/fftw_threads.h"
+#include "atomiverse/cpu/device/fft_threads.h"
 #include <cstring>
 #include <mutex>
 #include <stdexcept>
@@ -20,17 +20,17 @@ bool plan_aligned(const void* data) {
 }
 } // namespace
 
-void DestroyFFTWPlan::operator()(fftw_plan plan) const {
+void DestroyFftPlan::operator()(fftw_plan plan) const {
     if (!plan)
         return;
-    std::lock_guard lock(device::fftw_planner_mutex());
+    std::lock_guard lock(device::fft_planner_mutex());
     fftw_destroy_plan(plan);
 }
 
 FFTPlan3D::FFTPlan3D(int nx, int ny, int nz) : nx_(nx), ny_(ny), nz_(nz) {
     nr_ = nx * ny * nz;
     nc_ = (nx / 2 + 1) * ny * nz;
-    FFTWBuffer<fftw_complex> planning_grid(static_cast<size_t>(nr_));
+    FftBuffer<fftw_complex> planning_grid(static_cast<size_t>(nr_));
     rbuf_ = fftw_alloc_real(static_cast<size_t>(nr_));
     cbuf_ = fftw_alloc_complex(static_cast<size_t>(nc_));
     if (!rbuf_ || !cbuf_) {
@@ -40,8 +40,8 @@ FFTPlan3D::FFTPlan3D(int nx, int ny, int nz) : nx_(nx), ny_(ny), nz_(nz) {
             fftw_free(cbuf_);
         throw std::runtime_error("FFTPlan3D: allocation failed");
     }
-    std::lock_guard lock(device::fftw_planner_mutex());
-    device::ensure_fftw_threads(nr_);
+    std::lock_guard lock(device::fft_planner_mutex());
+    device::ensure_fft_threads(nr_);
     fwd_ = fftw_plan_dft_r2c_3d(nz, ny, nx, rbuf_, cbuf_,
                                 FFTW_ESTIMATE | FFTW_PRESERVE_INPUT);
     bwd_ = fftw_plan_dft_c2r_3d(nz, ny, nx, cbuf_, rbuf_, FFTW_ESTIMATE);
@@ -53,7 +53,7 @@ FFTPlan3D::FFTPlan3D(int nx, int ny, int nz) : nx_(nx), ny_(ny), nz_(nz) {
 }
 
 FFTPlan3D::~FFTPlan3D() {
-    std::lock_guard lock(device::fftw_planner_mutex());
+    std::lock_guard lock(device::fft_planner_mutex());
     if (fwd_)
         fftw_destroy_plan(fwd_);
     if (bwd_)
@@ -131,8 +131,8 @@ PrunedFFT3D::PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x,
         mirrored_y = false;
     }
     const int plane = pitch * ny;
-    FFTWBuffer<AccReal> field{complex ? 0 : std::size_t(nr())};
-    FFTWBuffer<fftw_complex> modes{std::size_t(nc())};
+    FftBuffer<AccReal> field{complex ? 0 : std::size_t(nr())};
+    FftBuffer<fftw_complex> modes{std::size_t(nc())};
     auto* g = modes.data();
     auto* r = field.data();
     const fftw_iodim y{ny, pitch, pitch}, z{nz, plane, plane};
@@ -140,8 +140,8 @@ PrunedFFT3D::PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x,
     const int wrap = (ny - active_y) * pitch;
     const fftw_iodim sticks[] = {
         {active_x, 1, 1}, {active_y, pitch, pitch}, {2, wrap, wrap}};
-    std::lock_guard lock(device::fftw_planner_mutex());
-    device::ensure_fftw_threads(nr());
+    std::lock_guard lock(device::fft_planner_mutex());
+    device::ensure_fft_threads(nr());
     for (int sign : {FFTW_FORWARD, FFTW_BACKWARD}) {
         auto& plans = sign == FFTW_FORWARD ? forward_ : backward_;
         if (complex)

@@ -89,7 +89,7 @@ in 5 iterations to \(E \approx -15.670898\) Ry (~1.25 Ry above \(E_\mathrm{min}\
 wall ≈ 7–8 s — inside the band and well under 60 s.
 
 Frame energy must match \(E_\mathrm{Ry} \times 13.605693\) eV within \(10^{-4}\) eV
-(engine conversion constant in `qe_units.h`).
+(engine conversion constant in `rounded_units.h`).
 
 ### CP2K note (absolute energy)
 

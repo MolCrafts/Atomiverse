@@ -33,7 +33,7 @@ Case: `ctest -R '^scf/rks$'` — sources and oracle record in [`regressions/scf/
 `OptB88VdW` selects optB88 exchange and original PW92 local correlation
 (LibXC 139 and 12). The molecular energy excludes nonlocal vdW-DF
 correlation, dispersion corrections and exact exchange. Choose
-`MatchPySCF` explicitly for the level-3 grid.
+`Fine` explicitly for the level-3 grid.
 
 The SCF energy change compares successive energies evaluated with a
 consistent density for the core, Coulomb and exchange-correlation terms.
@@ -54,7 +54,7 @@ for axis, name in enumerate("xyz"):
 atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
 frame["atoms"] = atoms
 method = RKS(basis="STO-3G", xc="OptB88VdW", tol=1e-12, max_iter=200)
-method.grid = "MatchPySCF"
+method.grid = "Fine"
 method.init_guess = "minao"
 method.damping = 0.0
 method.diis_space = 8
@@ -159,7 +159,7 @@ E_{\mathrm{tot}} = E_{\mathrm{KS}} + E_{\mathrm{corr}}.
 **Key approximations / exclusions.**
 
 - Canonical \(O(N^5)\) RMP2 (no RI, no frozen core: `ri=false`, `frozen=0`).
-- MatchPySCF quadrature for the hybrid-KS semi-local part.
+- Fine quadrature for the hybrid-KS semi-local part.
 - No B2PLYP analytic forces, Hessian, TDDFT, or open-shell (UKS/ROKS) double
   hybrid.
 - No other double hybrids (B2GP-PLYP, DSD-*, ωB97X-2, SCS-DH) — roadmap rows ○.
@@ -204,7 +204,7 @@ Functional metadata (no bag type):
 | Item | Value |
 | ---- | ----- |
 | Oracle SCF | `conv_tol = 1e-12` |
-| Atomiverse SCF | `tol = 1e-10`, MatchPySCF grid |
+| Atomiverse SCF | `tol = 1e-10`, Fine grid |
 | PySCF XC string | `0.53*HF + 0.47*GGA_X_B88 + 0.73*GGA_C_LYP` |
 | Tol | **1×10⁻⁶ Ha** on e_ks, unscaled MP2, PT2, e_tot |
 
@@ -291,7 +291,7 @@ atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
 frame["atoms"] = atoms
 
 ks = scf.RKS("STO-3G", "LSDA", tol=1e-12, max_iter=200)
-ks.grid = "MatchPySCF"
+ks.grid = "Fine"
 ks.init_guess = "minao"
 ks.conv_tol_grad = 1e-8
 ks.level_shift = 0.2  # Hartree
@@ -322,7 +322,7 @@ gradients (same algorithm class). Fair wall vs the FD twin: \(r = 3.08\)
 ### Method
 
 **Energy.** LSDA = Slater exchange + VWN5 correlation, integrated on a
-molecular grid (`GridLevel::MatchPySCF` for PySCF-parity gates).
+molecular grid (`GridLevel::Fine` for PySCF-parity gates).
 
 **Forces.** Analytic nuclear gradient from the KS Lagrangian /
 energy-weighted density path, including semi-local XC and Becke grid-response
@@ -356,7 +356,7 @@ offline oracle and as `Hessian<ROHF>`.
 ATV::cpu::scf::RKS rks{ATV::cpu::scf::BasisSet::STO3G, ATV::cpu::scf::XCType::LSDA};
 rks.tol = 1e-12;
 rks.max_iter = 200;
-rks.grid_level = ATV::cpu::scf::GridLevel::MatchPySCF;
+rks.grid_level = ATV::cpu::scf::GridLevel::Fine;
 
 const ATV::cpu::vib::HessianResult res =
     ATV::cpu::scf::Hessian<ATV::cpu::scf::RKS>{rks}.run(frame);
@@ -383,7 +383,7 @@ eV/Å²).
 | Item | Value |
 | ---- | ----- |
 | SCF | RKS, `xc = "LDA,VWN"`, `conv_tol = 1e-12` |
-| Grid | ATV `MatchPySCF` (33632 pts) vs PySCF level=3 (33704 pts) |
+| Grid | ATV `Fine` (33632 pts) vs PySCF level=3 (33704 pts) |
 | \(E_{\mathrm{RKS}}\) | −74.732038853874 Ha (checked to 1e-6 Ha) |
 | Tol | **2e-2 eV/Å²** on fourteen gated elements |
 
@@ -437,7 +437,7 @@ comparison is informative only. Twin command:
 
 - **Algorithm:** FD of analytic forces, not analytic CPKS;
   \(O(N_{\mathrm{atoms}})\) SCFs dominate cost.
-- **Grid parity:** ATV `MatchPySCF` vs PySCF level=3 leaves ~2e-3 eV/Å force
+- **Grid parity:** ATV `Fine` vs PySCF level=3 leaves ~2e-3 eV/Å force
   residual → tol 2e-2 eV/Å² (not 1e-5).
 - **Scope gaps:** no RI Hessian; no frequencies/IR from this path; hybrids not
   gated (LSDA only).
@@ -479,7 +479,7 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 
 ks = RKS("STO-3G", xc="PW86PBE", tol=1e-12, max_iter=200)
-ks.grid = "MatchPySCF"
+ks.grid = "Fine"
 ks.conv_tol_grad = 1e-8
 forces = ks.forces(frame)
 print(ks.xc, ks.energy())  # Hartree
@@ -502,7 +502,7 @@ With the water Frame from the preceding example, run
 
 ```python
 ks = RKS("STO-3G", xc="PW92", tol=1e-12, max_iter=200)
-ks.grid = "MatchPySCF"
+ks.grid = "Fine"
 ks.conv_tol_grad = 1e-8
 ks.run(frame)
 print(ks.energy())       # Hartree

@@ -11,7 +11,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_constants.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 
 namespace ATV::cpu::pw::internal {
 
@@ -92,7 +92,7 @@ void validate_dispersion(const ATV::pw::Dispersion& dispersion, xc::XCType xc) {
                                     ">= 0 (pw::kD2PbeScale for PBE)");
     if (!std::isfinite(d2->cutoff_bohr) || d2->cutoff_bohr <= 0)
         throw std::invalid_argument("PW D2: the cutoff must be finite and > "
-                                    "0 Bohr (pw::kD2QeCutoffBohr is the "
+                                    "0 Bohr (pw::kD2DefaultCutoffBohr is the "
                                     "default)");
     for (const auto& [z, element] : d2->elements)
         if (z < 1 || z > dispersion::kD2MaxElement
@@ -105,7 +105,7 @@ void validate_dispersion(const ATV::pw::Dispersion& dispersion, xc::XCType xc) {
 
 void add_dispersion_energy(double energy_ha, PWResult& result) {
     result.energy_ha += energy_ha;
-    result.energy = result.energy_ha / qe_units::rydberg_to_hartree;
+    result.energy = result.energy_ha / rounded_units::rydberg_to_hartree;
 }
 
 void add_dispersion_derivatives(double volume_ang3,

@@ -826,7 +826,7 @@ void GFN1::launch(const LaunchContext& ctx) {
     if (multiplicity != 1)
         throw std::runtime_error(
             "GFN1: open shell (multiplicity!=1) is not a product path; "
-            "closed-shell only (see queue spin-gfn-xtb)");
+            "closed-shell only");
     AccReal* fx = f.span(kAtom_fx);
     AccReal* fy = f.span(kAtom_fy);
     AccReal* fz = f.span(kAtom_fz);

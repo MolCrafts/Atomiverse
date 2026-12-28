@@ -47,14 +47,14 @@ int run() {
     cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, cpu::xc::XCType::LSDA);
     rks.tol = 1e-12;
     rks.max_iter = 200;
-    rks.grid_level = cpu::scf::GridLevel::MatchPySCF;
+    rks.grid_level = cpu::scf::GridLevel::Fine;
 
     const cpu::vib::HessianResult res =
         cpu::scf::Hessian<cpu::scf::RKS>{rks}.run(frame);
 
     // PySCF 2.14.0 FD-of-grad pins — see REFERENCE.md (never live PySCF).
     constexpr double want_e = -74.732038853874;
-    // Cross-engine residual: ATV MatchPySCF grid (33632 pts) vs PySCF
+    // Cross-engine residual: ATV Fine grid (33632 pts) vs PySCF
     // level=3 (33704 pts) leaves ~2e-3 eV/Å on forces; that propagates
     // through h=1e-4 Bohr FD to ~1e-2 eV/Å² on Hessian elements. 2e-2
     // is 2× that floor and still catches sign/factor errors (stiff blocks

@@ -26,8 +26,8 @@ class D3BJ final : public cpu::Potential {
     /// @param s8 C8 scale, dimensionless.
     /// @param a1 BJ scale, dimensionless.
     /// @param a2 BJ offset [Bohr].
-    /// @param cn_cutoff Coordination-number cutoff [Bohr], upstream default 40.
-    /// @param pair_cutoff Two-body cutoff [Bohr], upstream default 60.
+    /// @param cn_cutoff Coordination-number cutoff [Bohr], default 40.
+    /// @param pair_cutoff Two-body cutoff [Bohr], default 60.
     D3BJ(double s6 = 1.0, double s8 = 0.7875, double a1 = 0.4289,
          double a2 = 4.4407, double cn_cutoff = 40.0,
          double pair_cutoff = 60.0);

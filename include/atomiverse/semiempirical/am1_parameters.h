@@ -55,14 +55,14 @@ struct AM1Parameter {
     std::array<double, 4> guess2{};
     std::array<double, 4> guess3{};
     /// @brief STO-6G overlap and legacy electrostatic units.
-    bool sqm = false;
+    bool sto6g = false;
     /// @brief Length of one Bohr in Å for two-center integrals.
     constexpr double bohr_angstrom() const {
-        return sqm ? 0.529177249 : 0.529177210903;
+        return sto6g ? 0.529177249 : 0.529177210903;
     }
     /// @brief Hartree in eV for two-center integrals.
     constexpr double hartree_ev() const {
-        return sqm ? 27.21 : 27.211386245988;
+        return sto6g ? 27.21 : 27.211386245988;
     }
 };
 

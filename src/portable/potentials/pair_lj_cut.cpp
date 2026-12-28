@@ -1,7 +1,7 @@
-/// @file kokkos/potentials/pair_lj_cut.cpp
+/// @file portable/potentials/pair_lj_cut.cpp
 /// @brief Shifted LJ 12-6 pair kernel on a serial execution space.
 
-#include "atomiverse/kokkos/potentials/pair_lj_cut.h"
+#include "atomiverse/portable/potentials/pair_lj_cut.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -13,7 +13,7 @@
 #include <string>
 
 namespace ATV {
-namespace kokkos {
+namespace portable {
 namespace {
 
 /// Pair force divided by r.
@@ -32,7 +32,7 @@ KOKKOS_INLINE_FUNCTION double compute_evdwl(double rsq, double lj3, double lj4,
     return Kokkos::fma(r6inv, Kokkos::fma(lj3, r6inv, -lj4), -offset);
 }
 
-void ensure_kokkos() {
+void ensure_runtime() {
     static std::once_flag once;
     std::call_once(once, [] {
         if (!Kokkos::is_initialized()) {
@@ -46,7 +46,7 @@ void ensure_kokkos() {
 }
 
 [[noreturn]] void bad(const std::string& how) {
-    throw std::invalid_argument("kokkos::PairLJCut: " + how);
+    throw std::invalid_argument("portable::PairLJCut: " + how);
 }
 
 } // namespace
@@ -113,7 +113,7 @@ double PairLJCut::evaluate(std::span<const double> x, std::span<const double> y,
         }
     }
 
-    ensure_kokkos();
+    ensure_runtime();
 
     // Caller-side clear. The half-list kernel then accumulates; it does not
     // zero inside the atom loop.
@@ -185,5 +185,5 @@ double PairLJCut::evaluate(std::span<const double> x, std::span<const double> y,
     return energy;
 }
 
-} // namespace kokkos
+} // namespace portable
 } // namespace ATV

@@ -916,7 +916,7 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method,
         }
 
         internal::PoissonSolver poisson;
-        internal::XCBuilder xc(method.qe_pw92);
+        internal::XCBuilder xc(method.rounded_pw92);
         internal::VeffBuilder veff;
         internal::DensityBuilder density;
         DavidsonSolver davidson(n_bands,

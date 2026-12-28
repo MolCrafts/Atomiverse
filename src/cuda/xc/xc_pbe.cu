@@ -481,7 +481,7 @@ void xc_pbe_spin_grid(cpu::xc::XCType type, const double* d_rho_a,
     using electronic::PbeEndpoint;
     if (!cpu::xc::internal::supports_endpoint(type, endpoint))
         throw std::invalid_argument(
-            "xc_pbe_spin_grid: Libxc722Analytic requires PBE");
+            "xc_pbe_spin_grid: LowDensity requires PBE");
     const auto parameters = cpu::xc::pbe_parameters(type);
     if (nr <= 0)
         return;
@@ -491,7 +491,7 @@ void xc_pbe_spin_grid(cpu::xc::XCType type, const double* d_rho_a,
     if (endpoint == PbeEndpoint::Native)
         grid.launch(NativeSpinPbe{parameters});
     else
-        grid.launch_libxc722();
+        grid.launch_low_density();
 }
 
 } // namespace xc

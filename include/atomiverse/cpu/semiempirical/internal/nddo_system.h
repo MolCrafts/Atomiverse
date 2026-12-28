@@ -49,11 +49,11 @@ struct NDDOSystem {
     /// @param charge        Molecular charge.
     /// @param multiplicity  Spin multiplicity M = 2S + 1 (>= 1).
     /// @param method        NDDO parameter table.
-    /// @param sqm Use STO-6G conventions for AM1 on H, C, N and O.
+    /// @param sto6g Use STO-6G conventions for AM1 on H, C, N and O.
     NDDOSystem(const cpu::Frame& frame, int charge, int multiplicity,
                ATV::semiempirical::SemiEmpiricalMethod method =
                    ATV::semiempirical::SemiEmpiricalMethod::AM1,
-               bool sqm = false);
+               bool sto6g = false);
 };
 
 /// @brief Number of AM1 valence orbitals for atomic number `z`.

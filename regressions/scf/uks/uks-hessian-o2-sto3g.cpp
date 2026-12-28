@@ -45,7 +45,7 @@ int run() {
     cpu::scf::ROKS roks(cpu::scf::BasisSet::STO3G, 9, 7, cpu::xc::XCType::LSDA);
     roks.tol = 1e-12;
     roks.max_iter = 200;
-    roks.grid_level = cpu::scf::GridLevel::MatchPySCF;
+    roks.grid_level = cpu::scf::GridLevel::Fine;
     roks.run(frame);
     if (!roks.converged()) {
         std::printf("FAIL: ROKS warm-start did not converge\n");
@@ -62,14 +62,14 @@ int run() {
     cpu::scf::UKS uks(cpu::scf::BasisSet::STO3G, 9, 7, cpu::xc::XCType::LSDA);
     uks.tol = 1e-12;
     uks.max_iter = 200;
-    uks.grid_level = cpu::scf::GridLevel::MatchPySCF;
+    uks.grid_level = cpu::scf::GridLevel::Fine;
 
     const cpu::vib::HessianResult res =
         cpu::scf::Hessian<cpu::scf::UKS>{uks}.run(frame, &guess);
 
     // PySCF 2.14.0 FD-of-grad pins — see REFERENCE.md (never live PySCF).
     constexpr double want_e = -147.193805922283;
-    // Cross-engine residual: ATV MatchPySCF grid vs PySCF level=3 leaves
+    // Cross-engine residual: ATV Fine grid vs PySCF level=3 leaves
     // ~1e-3 eV/Å on forces; that propagates through h=1e-4 Bohr FD to
     // ~1e-2 eV/Å² on Hessian elements. Product gate 2e-2 (2× that floor)
     // still catches sign/factor errors on stiff stretch blocks (~10² eV/Å²).

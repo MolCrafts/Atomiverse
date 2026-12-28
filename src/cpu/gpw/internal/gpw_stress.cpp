@@ -394,7 +394,7 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg,
                        : dftd3_pbe_bj(Z, pos, cell.data(), true,
                                       dispersion::D3Params{}, cfg.d3_rcut_bohr,
                                       1.0, 0.7875, 0.4289, 4.4407,
-                                      /*cp2k_cn=*/true, cfg.d3_atm);
+                                      /*tanh_cn=*/true, cfg.d3_atm);
             e_disp = d3.energy;
         }
     }
@@ -708,7 +708,7 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg,
                        : dftd3_pbe_bj(Z, pos, cell.data(), periodic,
                                       dispersion::D3Params{}, cfg.d3_rcut_bohr,
                                       1.0, 0.7875, 0.4289, 4.4407,
-                                      /*cp2k_cn=*/true, cfg.d3_atm);
+                                      /*tanh_cn=*/true, cfg.d3_atm);
             e_disp = d3.energy;
         }
     }

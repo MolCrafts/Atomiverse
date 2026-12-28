@@ -1519,7 +1519,7 @@ With Atomiverse and molpy installed, run
 `small_rho_cutoff=0`. Map `lda,vwn` to LSDA. For H₂ at 0.74 Å, retain the
 SG0 checks against the archived PySCF 2.14.0 singlets (26.44300291 eV
 for LSDA and 25.928364822972 eV for B3LYP) and require absolute errors
-below 0.05 eV against both versions. Use MatchPySCF and less than 1e-4 eV
+below 0.05 eV against both versions. Use Fine and less than 1e-4 eV
 absolute error per ordered root for methane (all 20 per spin and functional)
 and benzene (LSDA first singlet, 5.402168391636374 eV). Triplets are dark.
 

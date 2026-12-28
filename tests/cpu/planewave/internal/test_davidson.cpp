@@ -638,7 +638,7 @@ TEST(Davidson, PwApplyHMatchesAnalyticGaussianKbHamiltonian) {
         modes.ekin.resize(4);
         const std::vector<Cx> psi{{.3, -.2}, {.4, .1}, {-.1, .7}, {.2, -.3}};
         std::vector<Cx> result(4);
-        FFTWBuffer<fftw_complex> work(ws.nr);
+        FftBuffer<fftw_complex> work(ws.nr);
         // Same shapes, different cell metric, Bloch k and atomic geometry.
         for (int geometry = 0; geometry < 2; ++geometry) {
             SCOPED_TRACE(l);

@@ -2,7 +2,7 @@
 /// @brief RestrictedBands: one Fermi level across the restricted k mesh.
 #include "atomiverse/cpu/planewave/internal/restricted_bands.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -88,10 +88,10 @@ RestrictedBands::occupation_row(std::size_t point) const {
 
 void RestrictedBands::publish(PWResult& result, AccReal ks_energy_ha) const {
     result.energy_ha = ks_energy_ha + entropy_energy_ha_;
-    result.energy = result.energy_ha / qe_units::rydberg_to_hartree;
-    result.e_fermi = mu_ha_ / qe_units::rydberg_to_hartree;
+    result.energy = result.energy_ha / rounded_units::rydberg_to_hartree;
+    result.e_fermi = mu_ha_ / rounded_units::rydberg_to_hartree;
     result.n_elec_occ = n_occ_;
-    result.e_entropy = entropy_energy_ha_ / qe_units::rydberg_to_hartree;
+    result.e_entropy = entropy_energy_ha_ / rounded_units::rydberg_to_hartree;
 }
 
 } // namespace internal

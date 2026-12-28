@@ -27,8 +27,7 @@ constexpr bool supports_endpoint(XCType type,
                                  electronic::PbeEndpoint endpoint) {
     using electronic::PbeEndpoint;
     return endpoint == PbeEndpoint::Native
-           || (endpoint == PbeEndpoint::Libxc722Analytic
-               && type == XCType::PBE);
+           || (endpoint == PbeEndpoint::LowDensity && type == XCType::PBE);
 }
 } // namespace internal
 
@@ -39,12 +38,12 @@ constexpr bool supports_endpoint(XCType type,
 /// @param energy Energy density [Ha/Bohr^3].
 /// @param potential Density derivative [Ha].
 /// @param flux Cartesian gradient derivatives [Ha Bohr].
-/// @param qe_pw92 Use rounded PW92 coefficients.
+/// @param rounded_pw92 Use rounded PW92 coefficients.
 /// @return Points written, leaving the scalar tail to the caller.
 int restricted_pbe_batches(int n, const double* rho,
                            const double* const grad[3], double* energy,
                            double* potential, double* const flux[3],
-                           bool qe_pw92 = false);
+                           bool rounded_pw92 = false);
 
 /// @brief RPA-parametrized Vosko-Wilk-Nusair LDA correlation, spin-polarized.
 ///

@@ -13,7 +13,7 @@
 #include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "harness/registry.h"
 
 namespace atv_reg_pw_pw_lda_si {
@@ -84,7 +84,7 @@ int run() {
     }
 
     const double e_ev = frame.meta.get(kEnergy);
-    const double e_ev_from_ry = r.energy * qe_units::rydberg_to_ev;
+    const double e_ev_from_ry = r.energy * rounded_units::rydberg_to_ev;
     const double tol_ev = 1e-4;
     if (!std::isfinite(e_ev) || std::abs(e_ev - e_ev_from_ry) > tol_ev) {
         std::printf("FAIL: Frame E_eV got=%.8f want=%.8f (from Ry) tol=%.1e\n",

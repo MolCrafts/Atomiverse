@@ -11,7 +11,7 @@ from atomiverse import ExcitationChannel, RKS, TDDFT
 def replay(pin):
     n = pin["nstates"]
     mf = RKS(pin["basis"].upper(), pin["xc"].upper(), tol=pin["conv_tol"])
-    mf.grid = "MatchPySCF"
+    mf.grid = "Fine"
     mf.run(frame_for(pin))
     assert mf.converged() and abs(mf.energy() - pin["e_tot_ha"]) < 1e-4
     channel = ExcitationChannel[pin["channel"]]

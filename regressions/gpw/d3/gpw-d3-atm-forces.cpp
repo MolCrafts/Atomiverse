@@ -170,10 +170,10 @@ int run() {
                                 kLIso * kAng2Bohr};
     const cpu::gpw::D3Result iso_on = cpu::gpw::dftd3_pbe(
         Zv, pos_iso, cell_iso, /*periodic=*/false, dispersion::D3Params{},
-        cpu::gpw::kD3Cp2kPairCutoffBohr, /*calculate_c9=*/true);
+        cpu::gpw::kD3SumCutoffBohr, /*calculate_c9=*/true);
     const cpu::gpw::D3Result iso_off = cpu::gpw::dftd3_pbe(
         Zv, pos_iso, cell_iso, /*periodic=*/false, dispersion::D3Params{},
-        cpu::gpw::kD3Cp2kPairCutoffBohr, /*calculate_c9=*/false);
+        cpu::gpw::kD3SumCutoffBohr, /*calculate_c9=*/false);
 
     if (!std::isfinite(iso_on.energy)
         || std::abs(iso_on.energy - kEDispAtmIso) > kEDispTol) {
