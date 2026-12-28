@@ -56,7 +56,7 @@ void PairLJSoft::compute(const LaunchContext& ctx)
     const auto& pairs = *ctx.runtime.md.pair_list;
 
     const LJSoftKernel kernel{
-        cutoff_ * cutoff_, coeffs_.sigma6, coeffs_.eps4, coeffs_.shift, {lambda, coeffs_.alpha_sigma6, coeffs_.power}};
+        cutoff_ * cutoff_, coeffs_.sigma6, coeffs_.eps4, coeffs_.shift, {lambda_, coeffs_.alpha_sigma6, coeffs_.power}};
     const md::PairTotals sums = loop_.run(ctx, md::PairRows::of(pairs), kernel);
     sums.flush_to(ctx);
     dU_dlambda_ = sums.extra;

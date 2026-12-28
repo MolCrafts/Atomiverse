@@ -101,9 +101,7 @@ void PairLJCutTip4pCut::build(const BuildContext& ctx)
 {
     filtered_source_ = nullptr;
 
-    special_.s12 = s12_;
-    special_.s13 = s13_;
-    special_.s14 = s14_;
+    special_.set_weights({s12_, s13_, s14_});
     any_special_ = special_.active();
     special_.clear();
     if (any_special_)
@@ -118,9 +116,7 @@ void PairLJCutTip4pCut::build(const BuildContext& ctx)
 void PairLJCutTip4pCut::rebuild_filtered_list_(const Frame& f, const md::PairList& pairs)
 {
     const int n = pairs.inum;
-    special_.s12 = s12_;
-    special_.s13 = s13_;
-    special_.s14 = s14_;
+    special_.set_weights({s12_, s13_, s14_});
     special_.rebuild(f, n);
 
     filtered_inum_ = n;

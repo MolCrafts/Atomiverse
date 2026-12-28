@@ -290,10 +290,10 @@ def test_ljcut_replays_fractional_shift_and_tail(device, driver, shift, form):
 def test_soft_lambda_validation(style, args):
     pair = style(*args, p=0.5, lambda_=0.25)
     for bad in (-0.01, 1.01, math.nan, math.inf, -math.inf, 1):
-        with pytest.raises(ValueError, match="lambda_"):
+        with pytest.raises(ValueError, match="lambda"):
             style(*args, p=0.5, lambda_=bad)
-        with pytest.raises(ValueError, match="lambda_"):
-            pair.lambda_ = bad
+        with pytest.raises(ValueError, match="lambda"):
+            pair.set_lambda(bad)
         assert pair.lambda_ == 0.25
 
 
@@ -334,8 +334,8 @@ def test_soft_derivatives_follow_each_mounted_coupling(device, driver, power):
     frame = _frame([(0, 0, 0), (1, 0, 0)], [0, 0], [1, -1])
     args = (frame, 0) if driver is MD else (frame,)
     for coupling in (0, 0.25, 0.5, 0.75, 1, 0.25):
-        lj.lambda_ = coupling
-        coul.lambda_ = 1 - coupling
+        lj.set_lambda(coupling)
+        coul.set_lambda(1 - coupling)
         sim.run(*args)
         s = 1 + 0.5 * (1 - coupling) ** power
         t = 1 + 0.5 * coupling**power
@@ -363,11 +363,11 @@ def test_soft_derivative_lifetime(device, driver):
     xyz = [(0, 0, 0), (1, 0, 0)]
     frame = _frame(xyz, [0, 0], [0, -1])
     sim.run(frame, *steps)
-    with pytest.raises(ValueError, match="lambda_ must be finite"):
-        pair.lambda_ = math.nan
+    with pytest.raises(ValueError, match="lambda must be in"):
+        pair.set_lambda(math.nan)
     assert pair.dU_dlambda() == 0
-    pair.lambda_ = 0
-    pair.lambda_ = 1
+    pair.set_lambda(0)
+    pair.set_lambda(1)
     with pytest.raises(RuntimeError):
         pair.dU_dlambda()
     sim.run(frame, *steps)
@@ -393,9 +393,9 @@ def test_soft_lambda_refreshes_first_verlet_kick(device):
         sim.build()
         frame = _frame([(0, 0, 0), (1, 0, 0)], [0, 0], None)
         if change:
-            pair.lambda_ = 0
+            pair.set_lambda(0)
             sim.run(frame, 0)
-            pair.lambda_ = 1
+            pair.set_lambda(1)
         sim.run(frame, 0)
         assert frame["atoms"]["fx"][0] == pytest.approx(-24, rel=1e-9)
         sim.run(frame, 1)
@@ -418,7 +418,7 @@ def test_soft_verlet_replays_changed_couplings(device, style, args):
         expected = style(*args, p=2, lambda_=coupling)
         cpu = _soft_driver(MD, "cpu", expected)
         cpu.run(reference, 4)
-        pair.lambda_ = coupling
+        pair.set_lambda(coupling)
         sim.run(frame, 4)
         for key in ("x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz"):
             np.testing.assert_allclose(frame["atoms"][key], reference["atoms"][key], rtol=1e-9, atol=0)

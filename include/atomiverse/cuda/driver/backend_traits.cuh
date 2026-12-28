@@ -66,10 +66,10 @@ struct backend_traits<cuda::device_tag>
     {
         struct Slot : component_type
         {
-            cuda::unit_boundary::ElectronicFrame unit_adapter;
-            std::unique_ptr<cuda::DriverNode> owned_node;
-            Node* node = nullptr;
-            int budget = 0;
+            Slot(std::unique_ptr<Node> owned, Node* borrowed, int cap)
+                : owned_node_(std::move(owned)), node_(borrowed), budget_(cap)
+            {
+            }
 
             std::string name() const override { return "nested_driver"; }
             ProfileCategory profile_category() const override
@@ -80,41 +80,41 @@ struct backend_traits<cuda::device_tag>
                     return ProfileCategory::electronic;
                 return ProfileCategory::other;
             }
-            bool provides_energy() const override { return backend_traits::node_outputs(*node).first; }
-            bool provides_force() const override { return backend_traits::node_outputs(*node).second; }
+            bool provides_energy() const override { return backend_traits::node_outputs(*node_).first; }
+            bool provides_force() const override { return backend_traits::node_outputs(*node_).second; }
             bool updates_owned_charges() const override
             {
-                if constexpr (requires { node->updates_owned_charges(); })
-                    return node->updates_owned_charges();
+                if constexpr (requires { node_->updates_owned_charges(); })
+                    return node_->updates_owned_charges();
                 return false;
             }
             bool provides_system_stress() const override
             {
-                if constexpr (requires { node->provides_system_stress(); })
-                    return node->provides_system_stress();
+                if constexpr (requires { node_->provides_system_stress(); })
+                    return node_->provides_system_stress();
                 return false;
             }
             bool requires_system_stress() const override
             {
-                if constexpr (requires { node->requires_system_stress(); })
-                    return node->requires_system_stress();
+                if constexpr (requires { node_->requires_system_stress(); })
+                    return node_->requires_system_stress();
                 return false;
             }
             bool supports_input_changes(InputChange changes) const override
             {
-                return node->supports_input_changes(changes);
+                return node_->supports_input_changes(changes);
             }
             void invalidate_inputs(InputChange changes, const cuda::BuildContext& ctx) override
             {
-                cuda::unit_boundary::ElectronicFrame::Scope units(unit_adapter, ctx.runtime, ctx.frame);
-                node->invalidate_inputs(changes, ctx.runtime, units.frame());
+                cuda::unit_boundary::ElectronicFrame::Scope units(unit_adapter_, ctx.runtime, ctx.frame);
+                node_->invalidate_inputs(changes, ctx.runtime, units.frame());
             }
             void build(const cuda::BuildContext& ctx) override
             {
-                unit_adapter.configure(ctx.runtime, ctx.frame,
-                                       static_cast<const cuda::DriverNode&>(*node).uses_electronic_frame());
-                cuda::unit_boundary::ElectronicFrame::Scope units(unit_adapter, ctx.runtime, ctx.frame);
-                node->build_on(ctx.runtime, units.frame());
+                unit_adapter_.configure(ctx.runtime, ctx.frame,
+                                        static_cast<const cuda::DriverNode&>(*node_).uses_electronic_frame());
+                cuda::unit_boundary::ElectronicFrame::Scope units(unit_adapter_, ctx.runtime, ctx.frame);
+                node_->build_on(ctx.runtime, units.frame());
             }
             void launch(const cuda::LaunchContext& ctx) override
             {
@@ -134,8 +134,8 @@ struct backend_traits<cuda::device_tag>
                 exec.stress_requested &= ctx.stress_requested && provides_system_stress();
                 exec.initializing_forces |= ctx.initializing_forces;
                 exec.trial_evaluation |= ctx.trial_evaluation;
-                cuda::unit_boundary::ElectronicFrame::Scope units(unit_adapter, ctx.runtime, ctx.frame);
-                const int iterations = node->run_nested_erased(ctx.runtime, units.frame(), budget);
+                cuda::unit_boundary::ElectronicFrame::Scope units(unit_adapter_, ctx.runtime, ctx.frame);
+                const int iterations = node_->run_nested_erased(ctx.runtime, units.frame(), budget_);
                 units.publish();
                 // The nested loop's iterations (SCF cycles of an electronic
                 // node) on this slot's site, the one running now.
@@ -144,20 +144,22 @@ struct backend_traits<cuda::device_tag>
             }
             void on_retrieve(const cuda::BuildContext& ctx) override
             {
-                static_cast<cuda::DriverNode&>(*node).retrieve_nested(ctx.runtime);
+                static_cast<cuda::DriverNode&>(*node_).retrieve_nested(ctx.runtime);
             }
             void destroy(const cuda::DestroyContext& ctx) override
             {
-                cuda::unit_boundary::ElectronicFrame::Scope units(unit_adapter, ctx.runtime, ctx.frame, false);
-                node->destroy_on(ctx.runtime, units.frame());
+                cuda::unit_boundary::ElectronicFrame::Scope units(unit_adapter_, ctx.runtime, ctx.frame, false);
+                node_->destroy_on(ctx.runtime, units.frame());
             }
+
+          private:
+            cuda::unit_boundary::ElectronicFrame unit_adapter_;
+            std::unique_ptr<cuda::DriverNode> owned_node_;
+            Node* node_;
+            int budget_;
         };
 
-        auto slot = std::make_unique<Slot>();
-        slot->owned_node = std::move(owned);
-        slot->node = node;
-        slot->budget = cap;
-        return slot;
+        return std::make_unique<Slot>(std::move(owned), node, cap);
     }
 };
 

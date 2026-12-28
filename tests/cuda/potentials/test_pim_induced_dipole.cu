@@ -5,6 +5,8 @@
 #include "atomiverse/cuda/potentials/pim_induced_dipole.cuh"
 #include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
+#include <optional>
+#include <vector>
 
 namespace
 {
@@ -27,28 +29,25 @@ void populate(cpu::Frame& f)
     f.add_bond(3, 2, 0);
 }
 
-TEST(PimInducedDipole, BuildRejectsInvalidDamping)
+TEST(PimInducedDipole, SetDampingRejectsInvalidValues)
 {
     ATV::cuda::PimInducedDipole device(6, {1, 1.5});
-    device.tt_b = NAN;
-    ATV::cuda::Evaluate eval;
-    eval.set_neighbor(ATV::cuda::NeighborList{6, 0.5});
-    eval.set_evaluator_ref(device);
-    eval.build();
-    cpu::Frame frame(3);
-    populate(frame);
-    EXPECT_THROW(eval.run(frame), std::invalid_argument);
+    EXPECT_THROW(device.set_damping(0.39, NAN), std::invalid_argument);
+    EXPECT_THROW(device.set_damping(-1), std::invalid_argument);
+    EXPECT_EQ(device.thole_a(), 0.39);
+    EXPECT_FALSE(device.tt_b().has_value());
 }
 
 TEST(PimInducedDipole, LaunchMatchesCpu)
 {
-    for (double b : {0., 1.5})
+    for (const std::optional<double> b : {std::optional<double>{}, std::optional<double>{1.5}})
     {
         cpu::PimInducedDipole host(6, {1, 1.5});
         ATV::cuda::PimInducedDipole device(6, {1, 1.5});
-        host.tt_b = device.tt_b = b;
-        host.mu_guess.assign(9, 0.125);
-        device.mu_guess = host.mu_guess;
+        host.set_damping(0.39, b);
+        device.set_damping(0.39, b);
+        host.set_initial_dipoles(std::vector<double>(9, 0.125));
+        device.set_initial_dipoles(std::vector<double>(9, 0.125));
         cpu::Evaluate cpu_eval;
         ATV::cuda::Evaluate gpu_eval;
         cpu_eval.set_units("real");
@@ -68,7 +67,6 @@ TEST(PimInducedDipole, LaunchMatchesCpu)
         };
         ASSERT_TRUE(device.last_pol_converged());
         EXPECT_EQ(host.last_pol_iters(), device.last_pol_iters());
-        EXPECT_TRUE(device.mu_guess.empty());
         check(host.last_pol_energy(), device.last_pol_energy());
         check(a.meta.get(kEnergy), g.meta.get(kEnergy));
         check(a.meta.get(kEnergyPair), g.meta.get(kEnergyPair));
@@ -92,7 +90,10 @@ TEST(PimInducedDipole, LaunchStopsAtFirstStrictlyConvergedUpdate)
 {
     for (double tol : {0.25, 0.26})
     {
-        ATV::cuda::PimInducedDipole device(6, {0, 1}, 0, tol, 1000000000);
+        ATV::cuda::PimInducedDipole device(6, {0, 1});
+        device.set_damping(std::nullopt);
+        device.set_convergence(tol);
+        device.set_max_iter(1000000000);
         ATV::cuda::Evaluate eval;
         eval.set_neighbor(ATV::cuda::NeighborList{6, 0.5});
         eval.set_evaluator_ref(device);
@@ -116,7 +117,7 @@ TEST(PimInducedDipole, LaunchStopsAtFirstStrictlyConvergedUpdate)
 TEST(PimInducedDipole, OnRetrieveReportsNonfiniteSeed)
 {
     ATV::cuda::PimInducedDipole device(6, {1, 1.5});
-    device.mu_guess.assign(9, NAN);
+    device.set_initial_dipoles(std::vector<double>(9, NAN));
     ATV::cuda::Evaluate eval;
     eval.set_neighbor(ATV::cuda::NeighborList{6, 0.5});
     eval.set_evaluator_ref(device);
@@ -131,7 +132,9 @@ TEST(PimInducedDipole, OnRetrieveReportsNonfiniteSeed)
 
 TEST(PimInducedDipole, OnRetrieveReportsExhaustion)
 {
-    ATV::cuda::PimInducedDipole device(6, {1, 1.5}, 0.39, 1e-12, 1);
+    ATV::cuda::PimInducedDipole device(6, {1, 1.5});
+    device.set_convergence(1e-12);
+    device.set_max_iter(1);
     ATV::cuda::Evaluate eval;
     eval.set_units("real");
     eval.set_neighbor(ATV::cuda::NeighborList{6, 0.5});

@@ -15,17 +15,14 @@ namespace ATV::cpu
 {
 using potentials::internal::pim_damping;
 
-PimInducedDipole::PimInducedDipole(double cutoff_, std::vector<double> alpha_by_type_, double thole_a_, double pol_tol_,
-                                   int pol_max_iter_)
-    : cutoff(cutoff_), thole_a(thole_a_), pol_tol(pol_tol_), pol_max_iter(pol_max_iter_),
-      alpha_by_type(std::move(alpha_by_type_))
+PimInducedDipole::PimInducedDipole(double cutoff, std::vector<double> alpha_by_type)
+    : cutoff_(cutoff), alpha_by_type_(std::move(alpha_by_type))
 {
-    potentials::internal::validate_pim(*this);
+    potentials::internal::check_pim_model(cutoff_, alpha_by_type_);
 }
 
 void PimInducedDipole::build(const BuildContext& ctx)
 {
-    potentials::internal::validate_pim(*this);
     // Match Frame::grow's initial allocation for small, growing systems.
     const auto capacity = static_cast<std::size_t>(std::max(64, ctx.frame.capacity()));
     alpha_.resize(capacity);
@@ -43,7 +40,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
     {
         e_pol_ = 0;
         last_mu_.clear();
-        mu_guess.clear();
+        guess_.clear();
         last_pol_iters_ = 0;
         last_pol_converged_ = true;
         return;
@@ -64,11 +61,14 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
         throw std::runtime_error("PimInducedDipole: rebuild after growing the "
                                  "Frame beyond the SCC workspace");
     }
+    // A factor of zero turns either damping off in the kernel.
+    const double thole_a = thole_a_.value_or(0);
+    const double tt_b = tt_b_.value_or(0);
     const double a3 = thole_a * thole_a * thole_a;
     bool any_pol = false;
     for (int i = 0; i < n; ++i)
     {
-        const auto site = potentials::internal::pim_site(type[i], alpha_by_type.data(), alpha_by_type.size());
+        const auto site = potentials::internal::pim_site(type[i], alpha_by_type_.data(), alpha_by_type_.size());
         alpha_[i] = site.alpha;
         inv_root_[i] = site.inv_root;
         any_pol |= site.alpha > 0;
@@ -78,13 +78,13 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
     {
         e_pol_ = 0;
         last_mu_.assign(3 * count, 0.0);
-        mu_guess.clear();
+        guess_.clear();
         last_pol_iters_ = 0;
         last_pol_converged_ = true;
         return;
     }
 
-    const double rc2 = cutoff * cutoff;
+    const double rc2 = cutoff_ * cutoff_;
     const double k = ctx.runtime.units.coulomb_constant();
 
     // Permanent field E^perm [e/Å²] (Gaussian electrostatics, damped).
@@ -115,22 +115,22 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
         }
     }
 
-    // SCC: μ = α (E^perm + T·μ) — warm-started from mu_guess when supplied
+    // SCC: μ = α (E^perm + T·μ) — warm-started from guess_ when supplied
     // (extended-Lagrangian / predictor owners), cold from μ = 0 otherwise.
-    if (mu_guess.size() == 3 * count)
+    if (guess_.size() == 3 * count)
     {
-        last_mu_ = mu_guess;
+        last_mu_ = guess_;
     }
     else
     {
         last_mu_.assign(3 * count, 0.0);
     }
-    mu_guess.clear();
+    guess_.clear();
     next_mu_.resize(3 * count);
 
     int it = 0;
     bool ok = false;
-    for (; it < pol_max_iter; ++it)
+    for (; it < max_iter_; ++it)
     {
         std::copy_n(e_perm_.begin(), 3 * count, next_mu_.begin());
 
@@ -189,7 +189,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
             }
         }
         last_mu_.swap(next_mu_);
-        if (dmax < pol_tol)
+        if (dmax < tol_)
         {
             ok = true;
             ++it;

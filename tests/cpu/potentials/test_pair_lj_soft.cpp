@@ -89,7 +89,7 @@ double energy_at_lambda(double lam, cpu::Frame f, cpu::md::PairList& pairs)
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     cpu::PairLJSoft soft(0.5, 3.0, 8.0, 0.5, 1.0);
-    soft.lambda = lam;
+    soft.set_lambda(lam);
     soft.build({ctx, f});
     soft.launch({ctx, f, 0, 0});
     soft.destroy({ctx, f});
@@ -107,7 +107,18 @@ TEST(PairLJSoft, NameIsLjSoft)
 TEST(PairLJSoft, ConstructorDefaultsLambdaToOne)
 {
     cpu::PairLJSoft soft(0.5, 3.0, 8.0);
-    EXPECT_DOUBLE_EQ(soft.lambda, 1.0);
+    EXPECT_DOUBLE_EQ(soft.lambda(), 1.0);
+}
+
+TEST(PairLJSoft, SetLambdaRejectsValuesOutsideItsRange)
+{
+    cpu::PairLJSoft soft(0.5, 3.0, 8.0);
+    for (double bad : {-0.01, 1.01, std::nan("")})
+        EXPECT_THROW(soft.set_lambda(bad), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(soft.lambda(), 1.0);
+    // dU/dλ diverges at λ = 1 when p < 1.
+    cpu::PairLJSoft shallow(0.5, 3.0, 8.0, 0.5, 0.5);
+    EXPECT_THROW(shallow.set_lambda(1.0), std::invalid_argument);
 }
 
 TEST(PairLJSoft, PairCutoffReturnsConstructorCutoff)
@@ -138,7 +149,7 @@ TEST(PairLJSoft, LaunchAtLambdaOneMatchesPairLJCut)
     hard.destroy({ctx, f_hard});
 
     cpu::PairLJSoft soft(eps, sigma, rc);
-    soft.lambda = 1.0;
+    soft.set_lambda(1.0);
     soft.build({ctx, f_soft});
     soft.launch({ctx, f_soft, 0, 0});
     soft.destroy({ctx, f_soft});
@@ -164,7 +175,7 @@ TEST(PairLJSoft, LaunchGivesFiniteClosedFormEnergyNearContact)
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     cpu::PairLJSoft soft(eps, sigma, rc, alpha, p);
-    soft.lambda = lam;
+    soft.set_lambda(lam);
     soft.build({ctx, f});
     soft.launch({ctx, f, 0, 0});
     soft.destroy({ctx, f});
@@ -188,7 +199,7 @@ TEST(PairLJSoft, LaunchAtLambdaZeroGivesZeroEnergyAndForce)
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     cpu::PairLJSoft soft(eps, sigma, rc);
-    soft.lambda = 0.0;
+    soft.set_lambda(0.0);
     soft.build({ctx, f});
     soft.launch({ctx, f, 0, 0});
     soft.destroy({ctx, f});
@@ -216,7 +227,7 @@ TEST(PairLJSoft, LaunchForceMatchesFiniteDifference)
         cpu::Context ctx;
         ctx.md.pair_list = &pairs;
         cpu::PairLJSoft soft(eps, sigma, rc, alpha, p);
-        soft.lambda = lam;
+        soft.set_lambda(lam);
         soft.build({ctx, f});
         soft.launch({ctx, f, 0, 0});
         soft.destroy({ctx, f});
@@ -228,7 +239,7 @@ TEST(PairLJSoft, LaunchForceMatchesFiniteDifference)
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     cpu::PairLJSoft soft(eps, sigma, rc, alpha, p);
-    soft.lambda = lam;
+    soft.set_lambda(lam);
     soft.build({ctx, f});
     soft.launch({ctx, f, 0, 0});
     soft.destroy({ctx, f});
@@ -255,7 +266,7 @@ TEST(PairLJSoft, DUDlambdaMatchesFiniteDifference)
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     cpu::PairLJSoft soft(0.5, 3.0, 8.0, 0.5, 1.0);
-    soft.lambda = 0.5;
+    soft.set_lambda(0.5);
     soft.build({ctx, f});
     soft.launch({ctx, f, 0, 0});
     const double dU = soft.dU_dlambda();
@@ -286,7 +297,7 @@ TEST(PairLJSoft, DUDlambdaIntegratesToEnergyDifference)
         cpu::Context ctx;
         ctx.md.pair_list = &pairs;
         cpu::PairLJSoft soft(0.5, 3.0, 8.0, 0.5, 1.0);
-        soft.lambda = lam;
+        soft.set_lambda(lam);
         soft.build({ctx, f});
         soft.launch({ctx, f, 0, 0});
         const double w = (i == 0 || i == N) ? 0.5 : 1.0;

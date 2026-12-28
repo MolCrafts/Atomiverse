@@ -62,9 +62,7 @@ void CoulLong::build(const BuildContext& ctx)
     if (md::ChunkForces* arena = ctx.runtime.md.chunk_forces)
         arena->reserve(n_threads, ctx.frame.capacity());
 
-    special_.s12 = s12_;
-    special_.s13 = s13_;
-    special_.s14 = s14_;
+    special_.set_weights({s12_, s13_, s14_});
     any_special_ = special_.active();
     special_.clear();
     special_version_ = 0;
@@ -140,9 +138,7 @@ void CoulLong::launch(const LaunchContext& ctx)
 
     if (any_special_ && pairs.version != special_version_)
     {
-        special_.s12 = s12_;
-        special_.s13 = s13_;
-        special_.s14 = s14_;
+        special_.set_weights({s12_, s13_, s14_});
         special_.rebuild(f, pairs.inum);
         special_version_ = pairs.version;
     }

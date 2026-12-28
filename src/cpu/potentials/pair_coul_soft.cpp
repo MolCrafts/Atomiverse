@@ -70,7 +70,7 @@ void PairCoulSoft::compute(const LaunchContext& ctx)
                                 cutoff_ * cutoff_,
                                 coeffs_.inv_rc,
                                 ctx.runtime.units.coulomb_constant(),
-                                {lambda, coeffs_.alpha_sigma6, coeffs_.power}};
+                                {lambda_, coeffs_.alpha_sigma6, coeffs_.power}};
     const md::PairTotals sums = loop_.run(ctx, md::PairRows::of(pairs), kernel);
     sums.flush_to(ctx);
     dU_dlambda_ = sums.extra;

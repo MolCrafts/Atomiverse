@@ -86,7 +86,7 @@ class Evaluate:
     """
 
     def __init__(self, device: str = "cpu", units: str | None = None) -> None:
-        self.device = device
+        self._device = device
         self._gasteiger = None
         self._qeq = None
         self._has_terms = False
@@ -101,6 +101,11 @@ class Evaluate:
         self._cpp = backend_type(device, "_Evaluate", "_CudaEvaluate")()
         self._cpp.set_units(_resolve_units(units))
         self._built = False
+
+    @property
+    def device(self) -> str:
+        """Backend of this driver, ``"cpu"`` or ``"cuda"``."""
+        return self._device
 
     def set_units(self, style: str):
         """Set the unit style of this run (before the first ``run``)."""

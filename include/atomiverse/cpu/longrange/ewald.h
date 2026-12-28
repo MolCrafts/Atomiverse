@@ -19,13 +19,14 @@
 /// Citation: P. P. Ewald, *Ann. Phys.* **369**, 253 (1921).
 /// DOI: 10.1002/andp.19213690304.
 ///
-/// **Slab (quasi-2D).** Set public member #slab_factor to \(f>1\) for a slab
+/// **Slab (quasi-2D).** Call `set_slab_factor` with \(f>1\) for a slab
 /// geometry: reciprocal sum on extended period \(L_z' = f L_z\) plus
 /// Yeh–Berkowitz \(k=0\) dipole correction (J. Chem. Phys. **111**, 3155).
-/// Default `0` keeps pure 3D Ewald.
+/// Without it the sum is pure 3D Ewald.
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -60,12 +61,15 @@ class KSpaceEwald : public cpu::KSpace, public cpu::CurvatureSource
     /// @brief Recommended α for a real-space cutoff and accuracy.
     static double recommend_alpha(double cutoff, double accuracy = 1e-5);
 
-    /// @brief Slab volume factor \(f\).
+    /// @brief Treat the cell as a slab open along z.
     ///
-    /// When \(f > 1\), reciprocal space uses volume \(V' = L_x L_y (f L_z)\)
-    /// and the Yeh–Berkowitz correction is applied. Values \(\le 1\) (and the
-    /// default `0`) disable slab mode — pure 3D Ewald.
-    double slab_factor = 0.0;
+    /// Reciprocal space uses the volume \(V' = L_x L_y (f L_z)\) and the
+    /// Yeh–Berkowitz correction is applied.
+    /// @param factor Volume factor \(f > 1\); `std::nullopt`, the default, is pure 3D Ewald.
+    /// @throws std::invalid_argument if a given factor is not finite and above 1.
+    void set_slab_factor(std::optional<double> factor);
+    /// @return The slab volume factor, empty for pure 3D Ewald.
+    [[nodiscard]] std::optional<double> slab_factor() const { return slab_factor_; }
 
     [[nodiscard]] std::string name() const override { return "ewald"; }
     [[nodiscard]] LongRangeContract long_range_contract() const override
@@ -91,15 +95,14 @@ class KSpaceEwald : public cpu::KSpace, public cpu::CurvatureSource
     /// @brief Rebuild the reciprocal-vector tables if the cell / slab changed.
     void ensure_kvectors(const cpu::Frame& frame, bool initial_build);
 
-    /// @return true when slab volume factor is active (\(f > 1\)).
-    [[nodiscard]] bool slab_active() const noexcept { return slab_factor > 1.0; }
+    [[nodiscard]] bool slab_active() const noexcept { return slab_factor_.has_value(); }
 
     longrange::EwaldSum sum_;
 
     // Canonical Box mutation revision used to detect NPT/deform changes.
     const cpu::Box* box_identity_ = nullptr;
     std::uint64_t cell_revision_ = 0;
-    double cached_slab_factor_ = 0.0;
+    std::optional<double> slab_factor_;
     bool have_kvectors_ = false;
 
     // Per-atom phase factors of the current positions, built once per

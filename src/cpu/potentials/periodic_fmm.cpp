@@ -80,9 +80,7 @@ PeriodicFMM::PeriodicFMM(int order, int shells, Point special, int capacity)
         if (!std::isfinite(s))
             throw std::invalid_argument("PeriodicFMM: provide finite special scales");
     }
-    special_.s12 = special[0];
-    special_.s13 = special[1];
-    special_.s14 = special[2];
+    special_.set_weights(special);
 }
 
 // Radix-two butterflies across leaf boxes, with all harmonic channels
@@ -164,7 +162,7 @@ void PeriodicFMM::build(const BuildContext& ctx)
         }
     }
     special_.rebuild(f, count_);
-    if (special_.active() && special_.tag_to_owner.size() != static_cast<size_t>(count_))
+    if (special_.active() && special_.tag_count() != static_cast<size_t>(count_))
         throw std::invalid_argument("PeriodicFMM: provide unique tags");
     if (special_.active())
     {
@@ -172,9 +170,9 @@ void PeriodicFMM::build(const BuildContext& ctx)
         tags_.assign(tags, tags + count_);
         for (int i = 0; i < count_; ++i)
         {
-            for (auto [partner, scale] : special_.by_owner[i])
+            for (auto [partner, scale] : special_.partners(i))
             {
-                if (!special_.tag_to_owner.contains(partner) || special_.scale(partner, tags[i]) != scale)
+                if (!special_.contains(partner) || special_.scale(partner, tags[i]) != scale)
                     throw std::invalid_argument("PeriodicFMM: provide symmetric owned special pairs");
             }
         }
@@ -582,26 +580,18 @@ void PeriodicFMM::launch(const LaunchContext& ctx)
     if (special_.active())
     {
         const TagInt* tags = std::as_const(f).span(kAtom_tag);
-        for (auto& entry : special_.tag_to_owner)
-            entry.second = -1;
-        for (int i = 0; i < count_; ++i)
-        {
-            auto it = special_.tag_to_owner.find(tags[i]);
-            if (it == special_.tag_to_owner.end() || it->second != -1)
-                throw std::invalid_argument("PeriodicFMM: rebuild after changing tags");
-            it->second = i;
-        }
+        if (!special_.follow_rows({tags, static_cast<std::size_t>(count_)}))
+            throw std::invalid_argument("PeriodicFMM: rebuild after changing tags");
         const auto counts = f.span(kAtom_nspecial);
         const auto partners = f.span(kAtom_special);
         for (int i = 0; i < count_; ++i)
         {
-            const int current = special_.tag_to_owner.at(tags_[i]);
+            const int current = special_.row_of(tags_[i]);
             size_t matches = 0;
             for (int k = 0; k < counts(current, 2); ++k)
             {
-                double weight = k < counts(current, 0)   ? special_.s12
-                                : k < counts(current, 1) ? special_.s13
-                                                         : special_.s14;
+                const int tier = k < counts(current, 0) ? 0 : k < counts(current, 1) ? 1 : 2;
+                const double weight = special_.weights()[tier];
                 if (weight != 1.)
                 {
                     if (special_.scale_owner(i, partners(current, k)) != weight)
@@ -609,17 +599,17 @@ void PeriodicFMM::launch(const LaunchContext& ctx)
                     ++matches;
                 }
             }
-            if (matches != special_.by_owner[i].size())
+            if (matches != special_.partners(i).size())
                 throw std::runtime_error("PeriodicFMM: rebuild after topology change");
         }
         for (int i = 0; i < count_; ++i)
         {
-            for (auto [tag, s] : special_.by_owner[i])
+            for (auto [tag, s] : special_.partners(i))
             {
                 if (tags_[i] >= tag)
                     continue;
-                int row = special_.tag_to_owner.at(tags_[i]);
-                int j = special_.tag_to_owner.at(tag);
+                int row = special_.row_of(tags_[i]);
+                int j = special_.row_of(tag);
                 Point delta{};
                 double rr = 0;
                 for (int d = 0; d < 3; ++d)

@@ -282,11 +282,9 @@ void PairLJPME::build(const BuildContext& ctx)
     {
         if (auto* arena = ctx.runtime.md.chunk_forces)
             arena->reserve(device::max_team(), f.capacity());
-        s.special.s12 = special_[0];
-        s.special.s13 = special_[1];
-        s.special.s14 = special_[2];
+        s.special.set_weights(special_);
         s.special.rebuild(f, f.nlocal());
-        if (s.special.active() && s.special.tag_to_owner.size() != static_cast<std::size_t>(f.nlocal()))
+        if (s.special.active() && s.special.tag_count() != static_cast<std::size_t>(f.nlocal()))
             throw std::invalid_argument("PairLJPME: special weights require unique atom tags");
     }
     if (part_ != longrange::LJPart::real)

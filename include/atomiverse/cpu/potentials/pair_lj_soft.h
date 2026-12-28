@@ -27,16 +27,23 @@ namespace ATV::cpu
 /// @brief Soft-core Lennard-Jones 12-6 pair Potential (single-type, CPU).
 ///
 /// Construct with (ε, σ, cutoff); optional soft-core α and p (defaults 0.5, 1).
-/// Mutate public `lambda` ∈ [0,1] between Evaluate/MD runs for one-leg FEP.
+/// Change the coupling with `set_lambda` between Evaluate/MD runs for one-leg FEP.
 class PairLJSoft : public Pair
 {
   public:
-    /// @brief Alchemical coupling (dimensionless). Default 1 = hard LJ limit.
-    double lambda = 1.0;
+    /// @brief Set the alchemical coupling, used from the next launch on.
+    /// @param lambda Dimensionless, in [0, 1]; below 1 when the soft-core power p < 1.
+    /// @throws std::invalid_argument outside that range.
+    void set_lambda(double lambda)
+    {
+        lambda_ = potentials::internal::checked_coupling("PairLJSoft", lambda, coeffs_.power);
+    }
+    /// @return The alchemical coupling; 1, the default, is the hard limit.
+    [[nodiscard]] double lambda() const { return lambda_; }
 
     /// @brief Invalidate the initial force when the coupling changes.
     /// @return The bit representation of the dimensionless coupling.
-    [[nodiscard]] std::uint64_t force_revision() const override { return std::bit_cast<std::uint64_t>(lambda); }
+    [[nodiscard]] std::uint64_t force_revision() const override { return std::bit_cast<std::uint64_t>(lambda_); }
 
     /// @param epsilon Well depth [eV].
     /// @param sigma   Length scale [Å].
@@ -58,6 +65,7 @@ class PairLJSoft : public Pair
 
   private:
     potentials::internal::LJSoftCoefficients coeffs_;
+    double lambda_ = 1;
     double dU_dlambda_ = 0;
 
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)

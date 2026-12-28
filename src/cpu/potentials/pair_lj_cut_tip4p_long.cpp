@@ -28,9 +28,7 @@ PairLJCutTip4pLong::PairLJCutTip4pLong(int oxygen, int hydrogen, double d, doubl
             if (!(v >= 0 && v <= 1))
                 throw std::invalid_argument("special weights must lie in [0,1]");
         }
-        table.s12 = w[0];
-        table.s13 = w[1];
-        table.s14 = w[2];
+        table.set_weights(w);
     };
     set(lj_scale_, lw);
     set(coul_scale_, cw);
@@ -72,8 +70,8 @@ void PairLJCutTip4pLong::launch(const LaunchContext& ctx)
     {
         const int i = p.ilist[ii];
         // Domain sorting changes rows after build. Resolve each owner once.
-        const int li = lj_scale_.active() ? lj_scale_.tag_to_owner.at(tag[i]) : i;
-        const int ci = coul_scale_.active() ? coul_scale_.tag_to_owner.at(tag[i]) : i;
+        const int li = lj_scale_.active() ? lj_scale_.row_of(tag[i]) : i;
+        const int ci = coul_scale_.active() ? coul_scale_.row_of(tag[i]) : i;
         for (int k = p.firstneigh[i], end = k + p.numneigh[i]; k < end; ++k)
         {
             const int j = p.neighbors[k];

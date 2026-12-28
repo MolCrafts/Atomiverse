@@ -1,28 +1,43 @@
 #pragma once
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <stdexcept>
+#include <vector>
 
 namespace ATV::potentials::internal
 {
-inline void validate_pim(const auto& pim)
+inline void check_pim_model(double cutoff, const std::vector<double>& alpha_by_type)
 {
-    if (!std::isfinite(pim.cutoff) || pim.cutoff <= 0)
+    if (!std::isfinite(cutoff) || cutoff <= 0)
         throw std::invalid_argument("PimInducedDipole: cutoff must be finite and > 0");
-    if (!std::isfinite(pim.thole_a) || pim.thole_a < 0)
-        throw std::invalid_argument("PimInducedDipole: thole_a must be finite and >= 0");
-    if (!std::isfinite(pim.tt_b) || pim.tt_b < 0)
-        throw std::invalid_argument("PimInducedDipole: tt_b must be finite and >= 0");
-    if (!std::isfinite(pim.pol_tol) || pim.pol_tol <= 0 || pim.pol_max_iter < 1)
-        throw std::invalid_argument("PimInducedDipole: invalid SCC params");
-    for (double a : pim.alpha_by_type)
+    for (const double alpha : alpha_by_type)
     {
-        if (!std::isfinite(a) || a < 0)
-        {
-            throw std::invalid_argument("PimInducedDipole: alpha_by_type "
-                                        "entries must be finite and >= 0");
-        }
+        if (!std::isfinite(alpha) || alpha < 0)
+            throw std::invalid_argument("PimInducedDipole: alpha_by_type entries must be finite and >= 0");
     }
+}
+
+inline void check_pim_damping(const std::optional<double>& thole_a, const std::optional<double>& tt_b)
+{
+    if (thole_a && !(std::isfinite(*thole_a) && *thole_a > 0))
+        throw std::invalid_argument("PimInducedDipole: thole_a must be finite and > 0, or std::nullopt for no damping");
+    if (tt_b && !(std::isfinite(*tt_b) && *tt_b > 0))
+        throw std::invalid_argument("PimInducedDipole: tt_b must be finite and > 0, or std::nullopt for no damping");
+}
+
+inline double checked_pim_tol(double tol)
+{
+    if (!(std::isfinite(tol) && tol > 0))
+        throw std::invalid_argument("PimInducedDipole: tol must be finite and > 0");
+    return tol;
+}
+
+inline int checked_pim_max_iter(int max_iter)
+{
+    if (max_iter < 1)
+        throw std::invalid_argument("PimInducedDipole: max_iter must be >= 1");
+    return max_iter;
 }
 
 struct PimSite

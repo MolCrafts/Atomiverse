@@ -10,7 +10,9 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -22,36 +24,44 @@ namespace ATV::cpu::md
 {
 
 /// @brief Per-owner special-bond weight lookup.
-struct SpecialScaleTable
+class SpecialScaleTable
 {
-    double s12 = 1.0;
-    double s13 = 1.0;
-    double s14 = 1.0;
+  public:
+    /// @brief Partners of one owner whose weight is not 1, as (tag, weight) sorted by tag.
+    using Partners = std::vector<std::pair<std::int64_t, double>>;
 
-    /// by_owner[i] = sorted (partner_tag, scale) for scale != 1.
-    std::vector<std::vector<std::pair<std::int64_t, double>>> by_owner;
-    /// tag → local owner index (for scale(ti,tj) without local i).
-    std::unordered_map<std::int64_t, int> tag_to_owner;
+    /// @brief Set the weights of 1-2, 1-3 and 1-4 neighbours. The table follows at the next `rebuild`.
+    /// @param weights Dimensionless factors of the pair term.
+    void set_weights(const std::array<double, 3>& weights) { weights_ = weights; }
+    /// @return The weights of 1-2, 1-3 and 1-4 neighbours.
+    [[nodiscard]] const std::array<double, 3>& weights() const { return weights_; }
 
     void clear()
     {
-        by_owner.clear();
-        tag_to_owner.clear();
+        by_owner_.clear();
+        tag_to_owner_.clear();
     }
 
-    bool active() const { return s12 != 1.0 || s13 != 1.0 || s14 != 1.0; }
+    /// @return True when some weight differs from 1.
+    [[nodiscard]] bool active() const { return weights_ != std::array<double, 3>{1.0, 1.0, 1.0}; }
 
-    int n_owners() const { return static_cast<int>(by_owner.size()); }
+    /// @return Different tags in the table: fewer than the rows it was built from when a tag repeats.
+    [[nodiscard]] std::size_t tag_count() const { return tag_to_owner_.size(); }
+    [[nodiscard]] bool contains(std::int64_t tag) const { return tag_to_owner_.contains(tag); }
+    /// @return The row that owns the tag.
+    /// @throws std::out_of_range for a tag that is not in the table.
+    [[nodiscard]] int row_of(std::int64_t tag) const { return tag_to_owner_.at(tag); }
+    /// @param i Row at the last `rebuild`.
+    [[nodiscard]] const Partners& partners(int i) const { return by_owner_[static_cast<std::size_t>(i)]; }
 
     /// @brief Rebuild from topology of owner rows [0, n_owners).
     void rebuild(const Frame& f, int n_owners)
     {
-        by_owner.clear();
-        tag_to_owner.clear();
+        clear();
         if (!active() || n_owners <= 0)
             return;
-        by_owner.resize(static_cast<std::size_t>(n_owners));
-        tag_to_owner.reserve(static_cast<std::size_t>(n_owners) * 2);
+        by_owner_.resize(static_cast<std::size_t>(n_owners));
+        tag_to_owner_.reserve(static_cast<std::size_t>(n_owners) * 2);
 
         const auto nspecial = f.span(kAtom_nspecial);
         const auto special = f.span(kAtom_special);
@@ -59,8 +69,8 @@ struct SpecialScaleTable
 
         for (int i = 0; i < n_owners; ++i)
         {
-            tag_to_owner[tag[i]] = i;
-            auto& list = by_owner[static_cast<std::size_t>(i)];
+            tag_to_owner_[tag[i]] = i;
+            auto& list = by_owner_[static_cast<std::size_t>(i)];
             list.clear();
             const int n12 = nspecial(i, 0);
             const int n13 = nspecial(i, 1);
@@ -74,11 +84,11 @@ struct SpecialScaleTable
                 list.emplace_back(tj, scale);
             };
             for (int s = 0; s < n12; ++s)
-                push(s, s12);
+                push(s, weights_[0]);
             for (int s = n12; s < n13; ++s)
-                push(s, s13);
+                push(s, weights_[1]);
             for (int s = n13; s < n14; ++s)
-                push(s, s14);
+                push(s, weights_[2]);
 
             if (list.size() < 2)
                 continue;
@@ -94,12 +104,29 @@ struct SpecialScaleTable
         }
     }
 
-    /// @brief Scale for owner local index i and partner tag tj (default 1).
-    double scale_owner(int i, std::int64_t tj) const noexcept
+    /// @brief Follow a reordering of the owned rows without rebuilding the partner lists.
+    /// @param tags Tag of every current row.
+    /// @return False when a tag is new or repeated.
+    [[nodiscard]] bool follow_rows(std::span<const TagInt> tags)
     {
-        if (static_cast<std::size_t>(i) >= by_owner.size())
+        for (auto& entry : tag_to_owner_)
+            entry.second = -1;
+        for (std::size_t i = 0; i < tags.size(); ++i)
+        {
+            const auto it = tag_to_owner_.find(tags[i]);
+            if (it == tag_to_owner_.end() || it->second != -1)
+                return false;
+            it->second = static_cast<int>(i);
+        }
+        return true;
+    }
+
+    /// @brief Scale for owner local index i and partner tag tj (default 1).
+    [[nodiscard]] double scale_owner(int i, std::int64_t tj) const noexcept
+    {
+        if (static_cast<std::size_t>(i) >= by_owner_.size())
             return 1.0;
-        const auto& list = by_owner[static_cast<std::size_t>(i)];
+        const auto& list = by_owner_[static_cast<std::size_t>(i)];
         if (list.empty())
             return 1.0;
         // Linear scan for tiny k (typical ≲ 12) beats lower_bound overhead.
@@ -119,13 +146,18 @@ struct SpecialScaleTable
     }
 
     /// @brief Scale for pair tags (ti,tj); default 1.0 when not special.
-    double scale(std::int64_t ti, std::int64_t tj) const
+    [[nodiscard]] double scale(std::int64_t ti, std::int64_t tj) const
     {
-        auto it = tag_to_owner.find(ti);
-        if (it == tag_to_owner.end())
+        auto it = tag_to_owner_.find(ti);
+        if (it == tag_to_owner_.end())
             return 1.0;
         return scale_owner(it->second, tj);
     }
+
+  private:
+    std::array<double, 3> weights_{1.0, 1.0, 1.0};
+    std::vector<Partners> by_owner_;
+    std::unordered_map<std::int64_t, int> tag_to_owner_;
 };
 
 } // namespace ATV::cpu::md

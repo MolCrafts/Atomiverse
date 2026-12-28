@@ -549,10 +549,10 @@ void bind_potentials(nb::module_& m)
             p.mounted.reset();
             return p;
         });
-        cls.def_prop_rw(
-               "lambda_", [](const Params& p) { return p.coupling; },
-               [](Params& p, double value) { p.set_lambda(value); },
-               "Dimensionless coupling in [0, 1]. Change between runs.")
+        cls.def_prop_ro(
+               "lambda_", [](const Params& p) { return p.coupling; }, "Dimensionless coupling in [0, 1].")
+            .def("set_lambda", &Params::set_lambda, nb::arg("lambda_"),
+                 "Set the dimensionless coupling, in [0, 1] and below 1 when p < 1, between runs.")
             .def(
                 "dU_dlambda", [](const Params& p) { return p.derivative(); },
                 "Extensive derivative in run energy units after a successful "

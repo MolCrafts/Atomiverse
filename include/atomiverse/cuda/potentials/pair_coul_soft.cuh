@@ -1,6 +1,7 @@
 /// @file cuda/potentials/pair_coul_soft.cuh
 #pragma once
 
+#include "atomiverse/core/pair_kernel.h"
 #include "atomiverse/cuda/potentials/pair.cuh"
 #include <memory>
 #include <string>
@@ -28,8 +29,12 @@ class PairCoulSoft : public Pair
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext&) override;
 
-    /// @brief Dimensionless coupling, clamped to [0,1] at launch.
-    double lambda = 1.0;
+    /// @brief Set the alchemical coupling, used from the next launch on.
+    /// @param lambda Dimensionless, in [0, 1]; below 1 when the soft-core power p < 1.
+    /// @throws std::invalid_argument outside that range.
+    void set_lambda(double lambda) { lambda_ = potentials::internal::checked_coupling("PairCoulSoft", lambda, p_); }
+    /// @return The alchemical coupling; 1, the default, is the hard limit.
+    [[nodiscard]] double lambda() const { return lambda_; }
     /// @brief Last retrieved derivative with respect to coupling.
     /// @return Extensive derivative in run energy units.
     double dU_dlambda() const { return derivative_; }
@@ -41,7 +46,7 @@ class PairCoulSoft : public Pair
     void compute(const LaunchContext& ctx) override;
 
   private:
-    double alpha_sigma6_, p_, derivative_ = 0;
+    double alpha_sigma6_, p_, lambda_ = 1, derivative_ = 0;
     struct State;
     std::unique_ptr<State> state_;
 };

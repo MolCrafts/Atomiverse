@@ -43,13 +43,13 @@ void PairCoulSoft::invalidate_inputs(InputChange changes, const BuildContext& ct
 
 void PairCoulSoft::destroy(const DestroyContext&) { state_->tiles.destroy(); }
 
-std::uint64_t PairCoulSoft::graph_epoch() const { return std::bit_cast<std::uint64_t>(lambda); }
+std::uint64_t PairCoulSoft::graph_epoch() const { return std::bit_cast<std::uint64_t>(lambda_); }
 
 void PairCoulSoft::on_retrieve(const BuildContext&) { derivative_ = state_->tiles.derivative(); }
 
 void PairCoulSoft::compute(const LaunchContext& ctx)
 {
-    state_->tiles.set_law({lambda, alpha_sigma6_, p_});
+    state_->tiles.set_law({lambda_, alpha_sigma6_, p_});
     state_->tiles.compute(ctx, force_t(cutoff_) * force_t(cutoff_));
 }
 

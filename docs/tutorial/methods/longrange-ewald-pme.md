@@ -4,9 +4,9 @@ Point-charge Coulomb in periodic cells by the Ewald split: a short-range erfc
 real-space pair style (`cpu::CoulLong`) plus a reciprocal-space solver
 (`cpu::KSpaceEwald` over `longrange::EwaldSum`), bound as the matched
 long-range pair on `cpu::Evaluate` or `cpu::md::MD`. For planar geometries the
-reciprocal solver carries the public member `cpu::KSpaceEwald::slab_factor`,
-which switches on the Yeh–Berkowitz quasi-2D correction (LAMMPS
-`kspace_modify slab f`); `slab_factor ≤ 1` (default `0`) keeps pure 3D Ewald.
+call `cpu::KSpaceEwald::set_slab_factor(f)` switches on the Yeh–Berkowitz
+quasi-2D correction (LAMMPS `kspace_modify slab f`); without it the sum is pure
+3D Ewald.
 
 ## A periodic single point in Python
 
@@ -102,7 +102,7 @@ ratio \(T_{\mathrm{ATV}}/T_{\mathrm{LAMMPS}} \approx 6.49\) (within 10×).
 
 ### Method
 
-When `slab_factor` \(f > 1\), the reciprocal sum uses the extended period
+With a slab factor \(f > 1\), the reciprocal sum uses the extended period
 \(L_z' = f L_z\) and volume \(V' = L_x L_y L_z'\), and the \(k=0\) slab
 correction of Yeh & Berkowitz is applied (LAMMPS `Ewald::slabcorr`):
 
@@ -151,7 +151,7 @@ cpu::Evaluate eval;
 eval.set_evaluator(cpu::CoulLong{alpha, cutoff});
 {
     cpu::KSpaceEwald recip(alpha, accuracy);
-    recip.slab_factor = slab_factor;   // LAMMPS kspace_modify slab 3.0
+    recip.set_slab_factor(slab_factor);   // LAMMPS kspace_modify slab 3.0
     eval.set_evaluator(std::move(recip));
 }
 eval.set_neighbor(cpu::md::NeighborList<>{cutoff, /*skin=*/0.5});
@@ -161,7 +161,7 @@ eval.run(frame);
 ```
 
 Headers: `coul_long.h` (real-space long Coulomb), `ewald.h` (`KSpaceEwald` +
-`slab_factor`), `slab_corr.h` (Yeh–Berkowitz helpers), `evaluate.h`,
+`set_slab_factor`), `slab_corr.h` (Yeh–Berkowitz helpers), `evaluate.h`,
 `neighbor_list.h`. On classical MD the same components bind via
 `cpu::md::MD::set_evaluator` / default force-phase bindings (`CoulLong` +
 `KSpaceEwald` as the matched long-range pair).
@@ -178,7 +178,7 @@ Twin: `run 0`, `units metal`, `pair_style coul/long 5.9`, `kspace_style ewald
 | mean \(F_z\) (− plane) | hard-coded match | **−2.51351 eV/Å** | \(10^{-3}\) eV/Å | four \(-e\) atoms at \(z=15\) |
 | \(E(f=3)-E(f=0)\) | \(|\Delta E| > 1\) eV | — | guard | no-op slab implementation fails |
 
-Unit tests for `slab_factor` live in `tests/cpu/longrange/test_slab_corr.cpp`.
+Unit tests for the slab factor live in `tests/cpu/longrange/test_slab_corr.cpp`.
 
 ### Performance
 
