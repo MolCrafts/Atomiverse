@@ -16,6 +16,7 @@
 ::: ATV::cpu::Ewald2D
 ::: ATV::cpu::GbObc1
 ::: ATV::cpu::GbObc2
+::: ATV::cpu::ImproperUmbrella
 ::: ATV::cpu::mc::ConRotMove
 ::: ATV::cpu::mc::CBMCMove
 ::: ATV::cpu::mc::ExtendedCBMCMove

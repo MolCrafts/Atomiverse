@@ -2530,6 +2530,48 @@ own.
 | `set_record` | `XYZ(filename, freq=1)` | XYZ trajectory — one frame whenever the completed-step count is a multiple of `freq`, the frame being the state after that many steps (LAMMPS `dump`). A run writes the initial state (step 0) and then the end of every `freq`-th step, so 10 steps at `freq=5` write 3 frames (steps 0, 5 and 10). A recorder truncates the file on its first write and appends afterwards, so give a second run its own `XYZ(...)` |
 | `set_record` | `MrecRecorder(path, every=1, flush_every=0, durable=True)` | molrec trajectory at end_of_step, same cadence rule as `XYZ`; CPU and `MD(device="cuda")`. Path must end in `.mrec`; replaced on the first frame |
 
+#### Ordered umbrella impropers
+
+Use `ImproperUmbrella(K, w0)` with local `Evaluate` or `MD`. Supply equally
+long nonempty lists of finite energies and angles in radians, indexed by
+the raw improper `type_id`. Enter parameters directly. The MPI task wire
+and force-field importer do not carry this style.
+
+For ordered I,J,K,L the plane is IJK and the fourth arm is IL. Use
+distinct atoms with a well-defined plane. The three arms from I use
+minimum images. Each row contributes once, without permutation averaging.
+The cosine s of the out-of-plane angle is negative when IL projects
+positively onto the sum of the unit IJ and IK directions. As in LAMMPS,
+the plane normal length, IL length and |s| have floors of 0.001.
+Zero w0 gives `K (1 − s)`. Otherwise the energy is
+`K (s − cos(w0))² / (2 sin²(w0))`. Nonzero multiples of π are singular.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+xyz = np.array([[4., 4., 4.], [5., 4., 4.], [4., 5., 4.], [7., 4., 8.]])
+for name, values in zip("xyz", xyz.T):
+    atoms.insert(name, values.copy())
+atoms.insert("mass", np.full(4, 12.0))
+atoms.insert("type_id", np.ones(4, dtype=np.uint64))
+frame["atoms"] = atoms
+terms = molpy.Block()
+for row, key in enumerate(("atomi", "atomj", "atomk", "atoml")):
+    terms.insert(key, np.array([row], dtype=np.uint64))
+terms.insert("type_id", np.array([0], dtype=np.uint64))
+frame["impropers"] = terms
+driver = av.Evaluate(units="metal")
+driver.set_evaluator(av.ImproperUmbrella(K=[2.0], w0=[0.0]))
+driver.run(frame)
+print(frame.meta["energy_improper"])  # 3.2 eV
+```
+
 #### Harmonic angles
 
 Pass `atomiverse.potentials.angle.Harmonic(K, theta0)` to
