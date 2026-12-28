@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include <array>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -64,7 +65,7 @@ struct PWStrainReference {
 /// the independent PWWorkspace owns all writable SCF buffers.
 struct PWSetup {
     PWIons ions;
-    GVectorList gv0; ///< Γ-centred density sphere at four times the PW cutoff.
+    GVectorList gv0; ///< Γ-centred density sphere at the resolved cutoff.
     std::vector<std::complex<AccReal>> V_loc_G;
     PWKMesh mesh;
     int n_bands = 0;
@@ -142,6 +143,9 @@ void seed_strained_spin_density(const PWSetup& reference, PWDensityView density,
 void seed_gth_spin_density(const PWSetup& setup, NcProviders potentials,
                            PWWorkspace& ws);
 
+/// Resolve and validate the density cutoff in Ry for a fresh basis.
+double resolve_ecutrho_ry(double ecut, std::optional<double> rho);
+
 /// @brief Assemble the complete SCF problem from a Frame: Ewald energy,
 ///        G-vectors, k-mesh, FFT grids, V_loc, KB projectors,
 ///        atomic wavefunctions and the initial density.
@@ -156,10 +160,12 @@ void seed_gth_spin_density(const PWSetup& setup, NcProviders potentials,
 /// @param k_mesh    Monkhorst-Pack mesh size per dimension.
 /// @param out       Operator data to assemble (must outlive the workspace).
 /// @param workspace Mutable SCF state seeded on the density sphere.
+/// @param ecutrho_ry Charge cutoff [Ry], default four times the orbital cutoff.
 /// @param fft_grid Base FFT dimensions in points, or all zeros for automatic sizing.
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,
                       double ecut_ry, int k_mesh, PWSetup& out,
-                      PWWorkspace& workspace, std::array<int, 3> fft_grid = {});
+                      PWWorkspace& workspace, std::array<int, 3> fft_grid = {},
+                      std::optional<double> ecutrho_ry = {});
 
 /// @brief Rebuild geometry-dependent operators at a fixed reference PW basis.
 ///

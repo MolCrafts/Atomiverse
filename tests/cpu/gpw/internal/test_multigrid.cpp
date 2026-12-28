@@ -202,7 +202,7 @@ TEST(Multigrid, MultigridDensityCenterGradientRetainsWrappedDensityTails) {
         for (int levels : {1, 2}) {
             const auto mg = make_multigrid(cell, 100, levels, 5);
             const auto products =
-                build_products(mg, basis, cell, 20, 1e-12, false);
+                build_products(mg, basis, cell, 20, 1e-12, false, false, true);
             const auto& grid = mg.levels[0];
             std::vector<double> potential(grid.npts());
             for (long i = 0; i < grid.npts(); ++i) {
@@ -222,6 +222,30 @@ TEST(Multigrid, MultigridDensityCenterGradientRetainsWrappedDensityTails) {
             EXPECT_NEAR(gradient[0][2], 0, 1e-9);
         }
     }
+}
+
+TEST(Multigrid, MultigridDensityCenterGradientClipsIsolatedTail) {
+    using namespace ATV::cpu::gpw;
+    const double cell[3] = {4, 4, 4};
+    const auto mg = make_multigrid(cell, 50, 1);
+    const auto products =
+        build_products(mg, {s_gauss(0.5, 0.2, 2, 2)}, cell, 50, 1e-12, false);
+    ASSERT_EQ(products.cells.size(), 1u);
+    ASSERT_FALSE(products.by_level.front().empty());
+    EXPECT_FALSE(products.by_level.front().front().periodic);
+    const auto& grid = mg.levels.front();
+    std::vector<double> potential(grid.npts());
+    double expected = 0;
+    for (long i = 0; i < grid.npts(); ++i) {
+        double r[3];
+        grid.point(i, r);
+        double x = r[0] - 0.2, y = r[1] - 2, z = r[2] - 2;
+        potential[i] = r[0];
+        expected += potential[i] * 2 * x * std::exp(-x * x - y * y - z * z);
+    }
+    const auto gradient = internal::multigrid_density_center_gradient(
+        mg, products, 1, {1}, potential, {0}, 1, 1e-12);
+    EXPECT_NEAR(gradient[0][0], expected * grid.weight(), 1e-12);
 }
 
 TEST(Multigrid, MultigridDensityCenterGradientRejectsInvalidShapesAndOwners) {

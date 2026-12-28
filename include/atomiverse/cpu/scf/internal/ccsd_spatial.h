@@ -43,6 +43,7 @@ struct CcsdSpatialCycle {
     /// @param e_scf_ha SCF total energy [Hartree].
     /// @param diis_on When true, `mix` extrapolates; when false it copies
     ///        the Jacobi amplitudes (same fixed point).
+    /// @param frozen Number of lowest occupied orbitals excluded from correlation.
     /// @param cc2_on When true, the doubles residual is `rccsd.update_amps`
     ///        with `cc.cc2`. When false, the residual is full CCSD.
     /// @throws std::invalid_argument on open-shell / missing ERI / non-aufbau
@@ -50,7 +51,11 @@ struct CcsdSpatialCycle {
     ///         zero-correlation state.
     CcsdSpatialCycle(const internal::IntegralView& ints,
                      const SlaterDeterminant& det, double e_scf_ha,
-                     bool diis_on, bool cc2_on = false);
+                     bool diis_on, bool cc2_on = false, int frozen = 0);
+
+    /// @brief Canonical restricted perturbative triples.
+    /// @return Energy increment [Hartree].
+    double triples() const;
 
     /// @brief One `rccsd.update_amps` step. Stores the Jacobi increment.
     ///        Doubles follow `if cc.cc2` when `cc2` is set.

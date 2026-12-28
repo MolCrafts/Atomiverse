@@ -3,11 +3,11 @@
 import molpy
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_PATH")
 
+import atomiverse.path
 from atomiverse import BondHarmonic
 from atomiverse.path import NEB
 
@@ -178,3 +178,85 @@ def test_string_run_rejects_inconsistent_endpoints():
         end["atoms"][key] = np.array([1, 2], dtype=np.uint32)
         with pytest.raises(ValueError, match="identities"):
             string.run(start, end)
+
+
+string_methods = pytest.mark.parametrize(
+    "method",
+    [atomiverse.path.StringMethod]
+    + (
+        [atomiverse.path.CudaStringMethod]
+        if hasattr(atomiverse.path, "CudaStringMethod")
+        else []
+    ),
+)
+
+
+@string_methods
+def test_string_run_stops_early_with_large_budget(method):
+    string = method(3, max_iter=2**32)
+    string.use_double_well()
+    assert string.run(endpoint(-1.0), endpoint(1.0)) == 1
+    assert string.converged
+
+
+@string_methods
+def test_string_projected_force_is_an_interior_snapshot(method):
+    string = method(3, step=0.125, max_iter=1)
+    string.use_double_well()
+    with pytest.raises(RuntimeError, match="run first"):
+        string.projected_force(1)
+    start, end = endpoint(-1.0), endpoint(1.0)
+    for frame in (start, end):
+        frame["atoms"]["y"] = np.array([0.5, 1.0])
+    string.run(start, end)
+    for i in (-1, 0, 2):
+        with pytest.raises(IndexError):
+            string.projected_force(i)
+    snapshot = string.projected_force(1)
+    snapshot[1] = 0
+    assert string.projected_force(1) == [0, -0.5, 0, 0, -1, 0]
+    np.testing.assert_array_equal(string.image(1)["atoms"]["fy"], [-0.4375, -0.875])
+    for frame in (start, end):
+        np.testing.assert_array_equal(frame["atoms"]["y"], [0.5, 1.0])
+    string.run(endpoint(-1.0), endpoint(1.0))
+    assert string.projected_force(1) == [0] * 6
+
+
+@string_methods
+def test_string_use_double_well_updates_neighbor_force(method):
+    string = method(3, max_iter=1)
+    frame = endpoint(0.5)
+    for stiffness in (0.0, 0.5, 1.0):
+        string.use_double_well(coupling=stiffness)
+        string.run(frame, frame)
+        np.testing.assert_allclose(
+            string.image(0)["atoms"]["fx"],
+            [0.5 * stiffness, 1.5 - 0.5 * stiffness],
+            atol=0,
+            rtol=1e-12,
+        )
+    for invalid in (-1, np.inf, np.nan):
+        with pytest.raises(ValueError, match="coupling"):
+            string.use_double_well(invalid)
+
+
+@string_methods
+def test_string_projected_force_retains_small_tangent_contribution(method):
+    # All y chords are one. Opposing large forces in different tiles
+    # leave a dot product of -2**-30, divided by 1024 in the projection.
+    frames = []
+    for offset in (-0.5, 0.5):
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "metal"
+        atoms = molpy.Block()
+        y = np.zeros(1024)
+        y[[0, 256, 512]] = [2**26, 2**-30, -(2**26)]
+        atoms.insert("x", np.zeros_like(y))
+        atoms.insert("y", y + offset)
+        atoms.insert("z", np.zeros_like(y))
+        frame["atoms"] = atoms
+        frames.append(frame)
+    string = method(3, max_iter=1)
+    string.use_double_well()
+    string.run(*frames)
+    assert string.projected_force(1)[-2] == 2**-40

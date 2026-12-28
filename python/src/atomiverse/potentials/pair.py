@@ -85,6 +85,7 @@ LJCutCoulLong = _cpp.PairLJCutCoulLong
 
 #: Implicit M site for local Evaluate. See PairLJCutTip4pCut for tag requirements.
 LJCutTip4pCut = _cpp.PairLJCutTip4pCut
+LJCutTip4pLong = _cpp.PairLJCutTip4pLong
 #: LJ at r − delta, with physical cutoff cutoff + delta.
 LJExpand = _cpp.PairLJExpand
 
@@ -153,6 +154,8 @@ Born = _cpp.PairBorn
 #: colloid / screened-plasma model rather than an electrostatic one. For real
 #: charges use :data:`CoulCut` or :mod:`atomiverse.longrange`.
 Yukawa = _cpp.PairYukawa
+#: Screened nuclear repulsion. ZBL(inner, outer) reads atoms.atomic_number.
+ZBL = _cpp.PairZBL
 
 #: Weeks-Chandler-Andersen — LJ 12-6 cut and shifted at r_c = 2^{1/6}σ, so
 #: U(r_c) = F(r_c) = 0 and the style is purely repulsive.
@@ -180,6 +183,7 @@ __all__ = [
     "LJCut",
     "LJCutCoulLong",
     "LJCutTip4pCut",
+    "LJCutTip4pLong",
     "LJExpand",
     "CoulDSF",
     "CoulWolf",
@@ -190,6 +194,7 @@ __all__ = [
     "Buck",
     "Born",
     "Yukawa",
+    "ZBL",
     "SDK",
     "Table",
     "WCA",

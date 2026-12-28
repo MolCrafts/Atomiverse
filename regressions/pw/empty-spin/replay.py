@@ -45,16 +45,31 @@ if __name__ == "__main__":
     rows = np.fromstring(geometry, sep=" ").reshape(-1, 3)
     pw, frame = hydrogen_cell(rows[:3], rows[3:], *controls)
     result = pw.run(frame)
+    alpha, beta = pin["populations"]
+    population_ok = np.sign(result.n_dn) == np.sign(beta)
+    occupation_error = 0.
+    if controls[5] != "fixed":
+        expected = np.array([state["occupations"] for state in pin["states"]])
+        expected = expected.reshape(-1, 2, controls[1]).transpose(1, 0, 2)
+        actual = np.asarray(result.scf_occupations).reshape(expected.shape)
+        occupation_error = float(np.max(abs(actual - expected)))
+        population_ok &= np.array_equal(np.sign(actual[1]), np.sign(expected[1]))
+    else:
+        population_ok &= not result.scf_occupations
+    entropy = pin["entropy_energy_ry"] if controls[5] != "fixed" else 0.
     forces = np.asarray(pw.forces(frame)) / (27.211386245988 * 1.8897261245650618)
     stress = np.asarray(pw.stress(frame))
-    alpha, beta = pin["populations"]
-    errors = dict(energy_ha=abs(result.energy_ha - pin["energy_ha"]),
+    errors = dict(occupation=occupation_error, population=abs(result.n_dn - beta),
+                  entropy_ry=abs(result.e_entropy - entropy),
+                  energy_ha=abs(result.energy_ha - pin["energy_ha"]),
                   magnetization=abs(result.magnetization - (alpha - beta)),
                   force_ha_bohr=float(np.max(abs(forces - pin["forces_ha_bohr"]))),
                   stress_ev_ang3=float(np.max(abs(stress - pin["stress_voigt_ev_ang3"]))))
-    passed = (result.converged and abs(result.n_elec_occ - len(forces)) <= 1e-7
+    passed = (bool(population_ok) and errors["occupation"] <= 1e-4
+              and errors["population"] <= 1e-4 and errors["entropy_ry"] <= 2e-5
+              and result.converged and abs(result.n_elec_occ - len(forces)) <= 1e-7
               and errors["energy_ha"] <= 1e-5 and errors["magnetization"] <= 1e-4
               and errors["force_ha_bohr"] <= 1e-4 and errors["stress_ev_ang3"] <= 2e-3)
-    print(json.dumps(dict(case=pin["case"], engine=pin["engine"], **errors,
+    print(json.dumps(dict(case=pin["case"], engine=pin["engine"], beta=result.n_dn, **errors,
                           public_observables_passed=passed), allow_nan=False))
     sys.exit(not passed)

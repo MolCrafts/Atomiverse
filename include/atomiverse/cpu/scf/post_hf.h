@@ -338,7 +338,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     /// @param mf Mean-field method (not copied).
     /// @param diis_in Amplitude DIIS. False = Jacobi, same fixed point.
     /// @param frozen_in Frozen core count. UHF and RHF gradients require
-    ///        zero. RHF energies correlate all orbitals regardless of this flag.
+    ///        zero. RHF energies exclude the lowest frozen occupied MOs.
     /// @param tol_in Dimensionless amplitude tolerance, max|Δt| on RHF
     ///        and packed L2 on UHF. UHF also requires |ΔE| < 1e-12 Ha.
     /// @param max_iter_in Amplitude iteration cap [dimensionless].
@@ -355,7 +355,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
 
     /// @brief Amplitude DIIS. Fixed at construction.
     const bool diis;
-    /// @brief Frozen-core gate for `forces` (0 = correlate every occupied MO).
+    /// @brief Frozen occupied count (0 = correlate every occupied MO).
     const int frozen;
     /// @brief Amplitude tolerance [dimensionless].
     const double tol;
@@ -406,9 +406,10 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     /// @return Correlation and total energy [Hartree].
     CCSDResult run(const Frame& frame);
 
-    /// @brief (T) correction. Mirrors `pyscf.cc.ccsd.CCSD.ccsd_t`.
-    /// @param frame Geometry [Å].
-    /// @return CCSD(T) correlation pieces [Hartree].
+    /// @brief Run fresh RHF, configured spatial CCSD and canonical triples.
+    /// @param frame Geometry [Å]. Receives the corrected total in run units.
+    /// @return CCSD(T) energy components [Hartree]. The cached CCSD result
+    ///         excludes triples. At least one occupied orbital must remain.
     CCSDTResult ccsd_t(Frame& frame);
 
     /// @brief Nuclear forces on E_HF + E_CCSD [eV/Å].

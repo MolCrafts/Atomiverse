@@ -38,6 +38,7 @@ struct CandidateEnergy : cpu::Potential {
     void launch(const cpu::LaunchContext& ctx) override {
         ++calls;
         EXPECT_TRUE(ctx.runtime.exec.trial_evaluation);
+        EXPECT_GE(ctx.runtime.mc.proposal->patch().capacity(), 1);
         EXPECT_FALSE(ctx.forces_requested);
         if (fail)
             throw std::runtime_error("candidate score failed");
@@ -79,6 +80,22 @@ TEST(TorsionMove, LaunchPreservesCrossBoundaryBondLengthsAndRollsBack) {
             EXPECT_EQ(frame.span(kAtom_image)(i, d),
                       before.span(kAtom_image)(i, d));
     }
+}
+
+TEST(PolymerClosureMove, ConstructorRejectsWrongPathLengths) {
+    struct CustomClosure : cpu::mc::PolymerClosureMove {
+        CustomClosure(std::vector<TagInt> path, bool parallel)
+            : PolymerClosureMove({path}, 0.2, parallel, true) {}
+    };
+
+    EXPECT_THROW(CustomClosure({11, 12, 13, 14, 15, 16, 17, 18, 19}, false),
+                 std::invalid_argument);
+    EXPECT_THROW(CustomClosure({11, 12, 13, 14, 15, 16, 17}, false),
+                 std::invalid_argument);
+    EXPECT_THROW(CustomClosure({11, 12, 13, 14, 15, 16, 17}, true),
+                 std::invalid_argument);
+    EXPECT_THROW(CustomClosure({11, 12, 13, 14, 15}, true),
+                 std::invalid_argument);
 }
 
 TEST(ConRotMove, LaunchClosesAnchorsAndPreservesBondsAndAngles) {
@@ -417,6 +434,14 @@ TEST(ExtendedCBMCMove, LaunchScoresOnlyMovingCoordinatesAndRestoresImages) {
     atv_test::montecarlo::check_cbmc_coordinates(bridge, 12);
 }
 
+TEST(CBMCMove, LaunchTranslatesOnlySinglyAttachedTrees) {
+    atv_test::montecarlo::check_cbmc_trees<cpu::mc::CBMCMove>(false);
+}
+
+TEST(ExtendedCBMCMove, LaunchTranslatesOnlySinglyAttachedTrees) {
+    atv_test::montecarlo::check_cbmc_trees<cpu::mc::ExtendedCBMCMove>(true);
+}
+
 TEST(CBMCMove, LaunchRejectsForksChordsAndDuplicateEdges) {
     atv_test::montecarlo::check_cbmc_invalid_edges<cpu::mc::CBMCMove>();
 }
@@ -426,16 +451,22 @@ TEST(ExtendedCBMCMove, LaunchRejectsForksChordsAndDuplicateEdges) {
 }
 
 TEST(ConRotMove, LaunchWeightsBothLocalRoots) {
-    check_local_closure<cpu::mc::ConRotMove, 8>(false);
+    check_closure<cpu::mc::ConRotMove, 8>(false);
 }
 TEST(ParallelRotationMove, LaunchWeightsBothLocalRoots) {
-    check_local_closure<cpu::mc::ParallelRotationMove, 6>(false);
+    check_closure<cpu::mc::ParallelRotationMove, 6>(false);
+}
+TEST(ConRotMove, LaunchIncludesUnequalRootCountsInBothDirections) {
+    check_closure<cpu::mc::ConRotMove, 8>(false, true);
+}
+TEST(ParallelRotationMove, LaunchSamplesBothDirectionsWithRigidTail) {
+    check_closure<cpu::mc::ParallelRotationMove, 6>(false, true);
 }
 TEST(ConRotMove, LaunchRejectsSingularPlanarChain) {
-    check_local_closure<cpu::mc::ConRotMove, 8>(true);
+    check_closure<cpu::mc::ConRotMove, 8>(true);
 }
 TEST(ParallelRotationMove, LaunchRejectsSingularPlanarChain) {
-    check_local_closure<cpu::mc::ParallelRotationMove, 6>(true);
+    check_closure<cpu::mc::ParallelRotationMove, 6>(true);
 }
 
 TEST(GeneralizedReptationMove, BuildRejectsRingsAndInvalidBendingTopology) {

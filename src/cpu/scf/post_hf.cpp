@@ -314,7 +314,7 @@ MP2Result MP2<Method>::run(Frame& frame, const SCFInitialGuess* guess) {
     } else if (mf.spin_ == SpinType::RestrictedOpen) {
         result = romp2_energy(mf.integral_view_(), mf.determinant(),
                               mf.F_alpha_uncoupled_, mf.F_beta_uncoupled_,
-                              mf.energy(), os_scale, ss_scale);
+                              mf.energy(), os_scale, ss_scale, cached_jk);
     } else if (mf.spin_ == SpinType::Unrestricted) {
         result = ump2_energy(mf.integral_view_(), mf.determinant(), mf.energy(),
                              os_scale, ss_scale, cached_jk);
@@ -823,10 +823,15 @@ struct CCSD<Method>::Loop {
         Loop* loop = nullptr;
 
         Hold(Loop& loop_in, const internal::IntegralView& ints,
-             const SlaterDeterminant& det, double e_scf_ha, bool use_diis)
+             const SlaterDeterminant& det, double e_scf_ha, bool use_diis,
+             int frozen_count = 0)
             : loop(&loop_in) {
-            loop->cycle =
-                std::make_unique<Cycle>(ints, det, e_scf_ha, use_diis);
+            if constexpr (!std::is_same_v<Method, UHF>)
+                loop->cycle = std::make_unique<Cycle>(
+                    ints, det, e_scf_ha, use_diis, false, frozen_count);
+            else
+                loop->cycle =
+                    std::make_unique<Cycle>(ints, det, e_scf_ha, use_diis);
         }
 
         ~Hold() {
@@ -949,7 +954,7 @@ CCSDResult CCSD<Method>::solve_amplitudes(Frame& frame, Write write,
             "CCSD: tol must be positive and max_iter >= 1");
     Method& mf = *mf_;
     typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
-                             mf.energy(), diis);
+                             mf.energy(), diis, frozen);
     if (nested) {
         const int executed =
             cpu::Driver<ATV::cc::Phase>::run_nested(*nested, frame, cap);
@@ -1216,6 +1221,9 @@ CCSDTResult CCSD<Method>::ccsd_t(Frame& frame) {
         return units::evaluate_in(
             frame, "electronic", [&](Frame& native) { return ccsd_t(native); });
     Method& mf = *mf_;
+    if (!(tol > 0) || !std::isfinite(tol) || max_iter < 1)
+        throw std::invalid_argument(
+            "CCSD: invalid tolerance or iteration limit");
     refuse_ks(mf.method_, "CCSD::ccsd_t");
     if (mf.spin_ != SpinType::Restricted)
         throw std::invalid_argument(
@@ -1223,7 +1231,17 @@ CCSDTResult CCSD<Method>::ccsd_t(Frame& frame) {
             "CCSD(T) is not implemented (no fallback). Use RHF.");
     drive_converged(mf, frame, nullptr, "CCSD::ccsd_t");
     mf.materialize_eri_();
-    return ccsd_t_energy(mf.integral_view_(), mf.determinant(), mf.energy());
+    if constexpr (!std::is_same_v<Method, UHF>) {
+        typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
+                                 mf.energy(), diis, frozen);
+        const auto cc = walk_amplitudes(frame, Write::None, {}, max_iter);
+        const double t = loop_->cycle->triples();
+        store_energy(frame, (cc.e_tot + t) * units::kHartreeInEv,
+                     Write::Overwrite, {});
+        return {cc.e_corr + t, cc.e_tot + t, cc.e_corr, t,
+                cc.iterations, cc.converged};
+    } else
+        throw std::invalid_argument("CCSD(T) requires RHF");
 }
 
 template <typename Method>

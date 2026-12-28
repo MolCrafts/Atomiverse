@@ -375,6 +375,7 @@ second command with Atomiverse and molpy installed.
 
 ```sh
 mpiexec -n 2 python tools/lammps_oracle/pin_settle.py > regressions/md/constraints/settle_lammps.jsonl
+mpiexec -n 2 python tools/lammps_oracle/pin_settle.py --slow-oh > regressions/md/constraints/settle_slow_oh.jsonl
 python regressions/md/constraints/settle_python.py
 ```
 
@@ -425,11 +426,22 @@ relative to oxygen to avoid cancellation far from the box origin.
 The position impulse lies in the reference plane. Remove roundoff along
 its normal before dividing the displacement by the timestep. At the
 roundoff scale of this operation (16 double epsilons times the O–H length divided by the timestep), reconstruct coincident
-velocities together before adding the common translation. For an unresolved
-H–H difference the two equal masses share the normal component of the
-mean O–H projection, the only direction perpendicular to both bonds.
-Round its scalar speed using the velocity component with the largest
-absolute contribution to the oxygen velocity along the normal. Keep the
+velocities together before adding the common translation. For a single unresolved
+edge $ij$, both remaining differences are orthogonal to two independent
+bonds and must lie along the plane normal. Minimizing the mass-weighted
+squared correction at fixed momentum gives the axial velocity minus the
+third site's velocity as $s n$, where
+
+$$
+s = n \cdot \frac{m_i(v_i-v_k)+m_j(v_j-v_k)}{m_i+m_j}.
+$$
+
+The shared velocity is the centre-of-mass velocity plus $m_k s n/M$.
+Evaluate this relative to site $i$ and round once. Two unresolved edges
+imply pure translation. For equal hydrogen masses the formula reduces to
+the average of the two normal projections. Round the speed using the
+largest absolute component contribution to the shared velocity along
+the normal. Keep the
 original speed if that would change it by more than machine epsilon
 times the magnitude of that component.
 The relative bond-direction check uses the stored velocities of all three
@@ -450,6 +462,22 @@ to the initial cross product with and without the same drift. The normal
 turns by only 1e-10 radians. Allow 1e-8 relative error plus one spacing of
 the largest drift component for storage rounding. The two stored hydrogen
 velocities must agree exactly.
+
+For each O–H axis repeat every prefix of ten 1 fs steps on a fresh
+frame at each origin with and without drift. The initial velocity follows
+the rigid-body construction in LAMMPS `FixRigid::set_xv`, with angular
+speed 1e-11 rad/fs. Although this axis need not be principal, the change
+in relative velocity over ten steps is of order $\omega^2 t d_{OH}$.
+Require exact axial equality, the same vector and tangency bounds as above
+and absolute distance errors at most 1e-10 Å.
+
+The separate two-rank pin places each rotating water across the periodic
+face and also runs two interacting oblique waters. Compare tag-ordered
+positions and velocities at steps 0, 1 and 10. At step 10 remove RATTLE
+and evaluate the frozen coordinates with zero steps in both engines.
+Multiply LAMMPS `compute pressure NULL pair` by the box volume and divide
+by 68568.415 to obtain the six virials in kcal/mol. Compare these, shifted
+pair energy and every force component at 1e-8 relative with exact zeros.
 
 The aligned pair starts at rest with oxygens 3 or 4 Å apart along the two
 bisectors. The oxygen-only forces have zero torque about each centre of

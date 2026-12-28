@@ -407,6 +407,10 @@ void bind_single_point(
                         || !std::isfinite(method.energy()))
                         throw std::runtime_error(
                             "Löwdin analysis requires a converged solve");
+                    if (observe == &Analysis::charge
+                        && !method.ghost_atoms.empty())
+                        throw std::invalid_argument(
+                            "Löwdin charges do not support ghost atoms");
                     auto ref = borrow_molpy_frame(frame);
                     auto work = ATV::cpu::from_molpy(*ref);
                     if (!self.lowdin)
@@ -427,7 +431,8 @@ void bind_single_point(
             "Return ordinary Löwdin charges in Frame charge units as a "
             "fresh float64 array in atom order. ECP centers use the retained "
             "effective nuclear charge. Pass the same geometry "
-            "and species as the latest converged solve.");
+            "and species as the latest converged solve. Ghost atoms raise "
+            "ValueError.");
         bind_lowdin(
             "lowdin_spin", &Analysis::spin,
             "Return ordinary Löwdin alpha minus beta populations in "
@@ -729,6 +734,54 @@ void bind_scf(nb::module_& m) {
     rhf.def_prop_ro(
         "x2c", [](const MethodHandle<RHF>& self) { return self.method.x2c; },
         "Whether the core Hamiltonian uses spin-free X2C-1e.");
+    rhf.def_prop_rw(
+        "ghost_atoms",
+        [](const MethodHandle<RHF>& self) { return self.method.ghost_atoms; },
+        [](MethodHandle<RHF>& self, std::vector<int> indices) {
+            self.completed = false;
+            self.method.ghost_atoms = std::move(indices);
+        },
+        "Zero-based basis-only atom indices. Read returns a copy.");
+
+    using ATV::cpu::scf::Counterpoise;
+    using ATV::cpu::scf::CounterpoiseResult;
+    nb::class_<CounterpoiseResult>(
+        m, "CounterpoiseResult",
+        "Fixed-geometry Boys–Bernardi energies in Hartree.")
+        .def_ro("e_dimer", &CounterpoiseResult::e_dimer,
+                "Dimer energy [Hartree].")
+        .def_ro("e_a", &CounterpoiseResult::e_a, "Free A energy [Hartree].")
+        .def_ro("e_b", &CounterpoiseResult::e_b, "Free B energy [Hartree].")
+        .def_ro("e_a_ghost", &CounterpoiseResult::e_a_ghost,
+                "A in dimer basis [Hartree].")
+        .def_ro("e_b_ghost", &CounterpoiseResult::e_b_ghost,
+                "B in dimer basis [Hartree].")
+        .def_ro("e_int_raw", &CounterpoiseResult::e_int_raw,
+                "Raw interaction [Hartree].")
+        .def_ro("e_int_cp", &CounterpoiseResult::e_int_cp,
+                "Corrected interaction [Hartree].")
+        .def_ro("bsse", &CounterpoiseResult::bsse,
+                "Signed basis-set superposition error [Hartree].")
+        .def_ro("iterations", &CounterpoiseResult::iterations,
+                "Cycles for AB, A, B, A with ghost B, B with ghost A.");
+    nb::class_<Counterpoise>(m, "Counterpoise",
+                             "Neutral closed-shell counterpoise correction.")
+        .def(nb::init<>())
+        .def(
+            "run",
+            [](const Counterpoise& cp, nb::object frame,
+               MethodHandle<RHF>& rhf) {
+                rhf.completed = false;
+                auto ref = borrow_molpy_frame(frame);
+                const auto work = ATV::cpu::from_molpy(*ref);
+                nb::gil_scoped_release release;
+                return cp.run(work, rhf.method);
+            },
+            nb::arg("frame"), nb::arg("rhf"),
+            "Set atoms.group_mask to 1 for A or 2 for B. Return Hartree "
+            "energies without changing frame. Restore ghost_atoms on exit. RHF "
+            "diagnostics describe the last attempted leg.");
+
     bind_single_point(rhf);
     bind_npa<ATV::cpu::scf::NPA>(rhf);
     rhf.def_prop_rw(
@@ -856,6 +909,9 @@ void bind_scf(nb::module_& m) {
                         || !rhf.method.has_result())
                         throw std::runtime_error(
                             "ESP fit requires a completed, converged RHF run");
+                    if (!rhf.method.ghost_atoms.empty())
+                        throw std::invalid_argument(
+                            "ESP fits do not support ghost atoms");
                     auto ref = borrow_molpy_frame(frame);
                     auto work = ATV::cpu::from_molpy(*ref);
                     auto outputs = rhf.method.result_handle();
@@ -865,7 +921,8 @@ void bind_scf(nb::module_& m) {
                 nb::arg("rhf"), nb::arg("frame"),
                 "Fit charges in Frame order and charge units from the latest "
                 "converged RHF density. Supply the same geometry, species and "
-                "atom order as the solve. This is not checked.");
+                "atom order as the solve. This is not checked. Ghost atoms "
+                "raise ValueError.");
     };
     bind_esp.operator()<ATV::cpu::MKCharges>(
         "MKCharges", "Merz-Kollman ESP fit on nested Bondi shells.");
@@ -1108,7 +1165,7 @@ void bind_scf(nb::module_& m) {
              "RHF.");
 
     nb::class_<MP2Result>(m, "MP2Result",
-                          "Canonical or fitted RMP2 energies in Hartree.")
+                          "Canonical or fitted MP2 energies in Hartree.")
         .def_ro("e_tot", &MP2Result::e_tot)
         .def_ro("e_corr", &MP2Result::e_corr)
         .def_ro("e_corr_os", &MP2Result::e_corr_os)
@@ -1617,6 +1674,15 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_tot", &CCSDResult::e_tot)
         .def_ro("iterations", &CCSDResult::iterations)
         .def_ro("converged", &CCSDResult::converged);
+    using ATV::cpu::scf::CCSDTResult;
+    nb::class_<CCSDTResult>(m, "CCSDTResult",
+                            "Restricted CCSD(T) energies in Hartree.")
+        .def_ro("e_t", &CCSDTResult::e_t)
+        .def_ro("e_corr_ccsd", &CCSDTResult::e_corr_ccsd)
+        .def_ro("e_corr", &CCSDTResult::e_corr)
+        .def_ro("e_tot", &CCSDTResult::e_tot)
+        .def_ro("iterations", &CCSDTResult::iterations)
+        .def_ro("converged", &CCSDTResult::converged);
     using ATV::cpu::scf::EOMIPCCSDResult;
     nb::class_<EOMIPCCSDResult>(m, "EOMIPCCSDResult")
         .def_ro("energy_ev", &EOMIPCCSDResult::energy_ev)
@@ -1629,15 +1695,30 @@ void bind_scf(nb::module_& m) {
         ReferenceRun<ATV::cpu::scf::CCSD<RHF>, MethodHandle<RHF>>;
     nb::class_<RestrictedCCSD>(
         m, "CCSD",
-        "All-electron closed-shell CCSD. Disable DIIS for Jacobi updates.")
+        "Closed-shell CCSD. Freeze the lowest occupied orbitals in correlation "
+        "only. Disable DIIS for Jacobi updates.")
         .def(
             "__init__",
             [](RestrictedCCSD* self, MethodHandle<RHF>& rhf, bool diis,
-               double tol, int max_iter) {
-                new (self) RestrictedCCSD(rhf, diis, 0, tol, max_iter);
+               double tol, int max_iter, int frozen) {
+                new (self) RestrictedCCSD(rhf, diis, frozen, tol, max_iter);
             },
             nb::arg("rhf"), nb::arg("diis") = true, nb::arg("tol") = 1e-10,
-            nb::arg("max_iter") = 100, nb::keep_alive<1, 2>())
+            nb::arg("max_iter") = 100, nb::arg("frozen") = 0,
+            nb::keep_alive<1, 2>())
+        .def_prop_ro(
+            "frozen",
+            [](const RestrictedCCSD& self) { return self.solver.frozen; })
+        .def(
+            "ccsd_t",
+            [](RestrictedCCSD& self, nb::object frame) {
+                return self.invoke(frame, [&](auto& work) {
+                    return self.solver.ccsd_t(work);
+                });
+            },
+            nb::arg("frame"),
+            "Run fresh RHF and CCSD(T), publish the corrected Frame energy and "
+            "return energies in Hartree.")
         .def_prop_ro(
             "diis", [](const RestrictedCCSD& self) { return self.solver.diis; })
         .def_prop_ro("tol",
@@ -1670,12 +1751,15 @@ void bind_scf(nb::module_& m) {
     nb::class_<DeltaScfResult>(
         m, "DeltaScfResult", nb::dynamic_attr(),
         "Ground and excited energies [Ha], gap [eV], excited convergence and "
-        "iteration count. lowdin_charge and lowdin_spin are owned arrays or "
-        "None.")
+        "iteration counts. UKS reports particle and hole projections. UHF "
+        "adds lowdin_charge and lowdin_spin arrays or None.")
         .def_ro("e_ground", &DeltaScfResult::e_ground)
         .def_ro("e_excited", &DeltaScfResult::e_excited)
         .def_ro("delta_e_ev", &DeltaScfResult::delta_e_ev)
         .def_ro("converged", &DeltaScfResult::converged)
+        .def_ro("ground_iterations", &DeltaScfResult::ground_iterations)
+        .def_ro("particle_character", &DeltaScfResult::particle_character)
+        .def_ro("hole_character", &DeltaScfResult::hole_character)
         .def_ro("iterations", &DeltaScfResult::iterations);
     uhf.def(
         "delta_scf",
@@ -1763,6 +1847,11 @@ void bind_scf(nb::module_& m) {
             return self.method.n_beta;
         });
     bind_single_point(rohf);
+
+    bind_restricted_mp<ATV::cpu::scf::MP2<UHF>, MethodHandle<UHF>>(
+        m, "UMP2", "All-electron MP2 on a UHF reference.", "uhf");
+    bind_restricted_mp<ATV::cpu::scf::MP2<ROHF>, MethodHandle<ROHF>>(
+        m, "ROMP2", "ROHF MP2 with diagonal spin-Fock denominators.", "rohf");
 
     using ATV::cpu::scf::GHF;
     nb::class_<MethodHandle<GHF>, ATV::cpu::DriverNode> ghf(
@@ -2003,6 +2092,41 @@ void bind_scf(nb::module_& m) {
         "PW92 selects LDA_C_PW correlation alone without exchange. "
         "WB97M excludes VV10 and dispersion corrections.");
     bind_open_shell_ks<XCScope::CpuMolecular>(uks);
+    uks.def(
+        "delta_scf",
+        [](MethodHandle<UKS>& self, nb::object frame, int from, int to) {
+            self.completed = false;
+            auto fref = borrow_molpy_frame(frame);
+            auto work = ATV::cpu::from_molpy(*fref);
+            DeltaScfResult result;
+            {
+                nb::gil_scoped_release release;
+                result = self.method.delta_scf(work, from, to);
+            }
+            self.mark_completed();
+            ATV::cpu::to_molpy(work, *fref);
+            return result;
+        },
+        nb::arg("frame"), nb::arg("from_mo"), nb::arg("to_mo"),
+        "Promote an occupied alpha MO to a virtual MO (zero-based) with "
+        "frozen IMOM. Return energies in Ha and a vertical gap in eV.");
+    using SpinChannel = ATV::cpu::scf::SlaterDeterminant::Spin;
+    for (auto [name, spin] :
+         {std::pair{"occupations_alpha", SpinChannel::alpha},
+          std::pair{"occupations_beta", SpinChannel::beta}}) {
+        uks.def_prop_ro(
+            name,
+            [spin](const MethodHandle<UKS>& self) {
+                if (!self.completed || !self.method.has_result()
+                    || !self.method.converged())
+                    throw std::runtime_error(
+                        "UKS occupations require a converged result");
+                const auto& f = self.method.determinant().occupations(spin);
+                return to_vector_array({f.data(), f.size()});
+            },
+            nb::rv_policy::move,
+            "Snapshot of the converged spin occupations in MO order.");
+    }
 
     using ROKS = ATV::cpu::scf::ROKS;
     nb::class_<MethodHandle<ROKS>, ATV::cpu::DriverNode> roks(
@@ -2057,6 +2181,16 @@ void bind_scf(nb::module_& m) {
 
     struct Response {
         std::variant<MethodHandle<RKS>*, MethodHandle<UKS>*> reference;
+
+        const RKS& restricted() const {
+            auto rks = std::get_if<MethodHandle<RKS>*>(&reference);
+            if (!rks)
+                throw std::invalid_argument("Selected TDDFT requires RKS");
+            if (!(*rks)->completed)
+                throw std::runtime_error(
+                    "Selected TDDFT requires a completed RKS solve");
+            return (*rks)->method;
+        }
     };
     nb::class_<Response>(
         m, "TDDFT",
@@ -2075,6 +2209,30 @@ void bind_scf(nb::module_& m) {
                 new (self) Response{&mf};
             },
             nb::arg("mf"), nb::keep_alive<1, 2>())
+        .def(
+            "cvs",
+            [](const Response& self, int n_states, int n_core,
+               ExcitationChannel channel) {
+                return ATV::cpu::scf::TDDFT<RKS>(self.restricted())
+                    .cvs(n_states, n_core, channel);
+            },
+            nb::arg("n_states"), nb::arg("n_core"),
+            nb::arg("channel") = ExcitationChannel::singlet,
+            nb::call_guard<nb::gil_scoped_release>(),
+            "Dense RKS response from the lowest n_core occupied spatial "
+            "orbitals to all virtuals.")
+        .def(
+            "rew",
+            [](const Response& self, int n_states, double min_ev, double max_ev,
+               ExcitationChannel channel) {
+                return ATV::cpu::scf::TDDFT<RKS>(self.restricted())
+                    .rew(n_states, min_ev, max_ev, channel);
+            },
+            nb::arg("n_states"), nb::arg("min_ev"), nb::arg("max_ev"),
+            nb::arg("channel") = ExcitationChannel::singlet,
+            nb::call_guard<nb::gil_scoped_release>(),
+            "Dense RKS response retaining orbital gaps in the inclusive "
+            "interval [min_ev, max_ev] in eV.")
         .def(
             "run",
             [](const Response& self, int n_states, ExcitationChannel channel) {
