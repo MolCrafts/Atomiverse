@@ -5,10 +5,17 @@
 
 namespace ATV::cpu::path::internal {
 void swap_configurations(Frame& fi, Frame& fj);
+// REST2 has already matched both replicas by tag.
+void swap_configurations(Frame& fi, Frame& fj, const TagIndex& row_of_j);
 
 // Empty for aligned rows. Otherwise validate the permutation on a copy,
 // keeping the live replica's MD row layout intact.
 std::vector<Replica> ordered_output(const ReplicaSet& band, const Frame& out);
+
+inline double exchange_probability(double beta, double delta) {
+    const double arg = -beta * delta;
+    return arg >= 0 ? 1.0 : std::exp(arg);
+}
 
 template <class Draw, class Refresh>
 void hremd_exchange_round(ReplicaSet& band, double beta, bool even,
@@ -23,8 +30,9 @@ void hremd_exchange_round(ReplicaSet& band, double beta, bool even,
         const double Uj_xj = energy(fj, lj, user);
         const double Ui_xj = energy(fj, li, user);
         const double Uj_xi = energy(fi, lj, user);
-        const double arg = -beta * ((Ui_xj + Uj_xi) - (Ui_xi + Uj_xj));
-        if (draw() < (arg >= 0 ? 1.0 : std::exp(arg))) {
+        const double probability =
+            exchange_probability(beta, (Ui_xj + Uj_xi) - (Ui_xi + Uj_xj));
+        if (draw() < probability) {
             swap_configurations(fi, fj);
             // Re-evaluate each slot on its incoming coordinates and velocities.
             // The CSVR heat belongs to the bath and stays in that slot.

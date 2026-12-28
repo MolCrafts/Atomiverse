@@ -1,0 +1,372 @@
+// Periodic table convention from LAMMPS stable_22Jul2025_update4
+// src/MOLECULE/dihedral_table.cpp (spline_table, compute_table) and .h (uf_lookup).
+#include "atomiverse/cpu/potentials/dihedral_table.h"
+#include "atomiverse/core/dihedral_geom.h"
+#include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/potentials/force_scratch.h"
+#include "atomiverse/cpu/potentials/resolve_view.h"
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <limits>
+#include <numbers>
+#include <stdexcept>
+
+namespace ATV::cpu {
+namespace {
+constexpr double turn = 2 * std::numbers::pi;
+
+// Eliminate the first n-1 unknowns, retaining the last column as a
+// border. The periodic spline matrix is symmetric positive definite.
+std::vector<double> curvatures(const std::vector<double>& h,
+                               const std::vector<double>& y) {
+    const auto n = y.size(), last = n - 1;
+    std::vector<double> d(n), rhs(n), border(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto p = (i + n - 1) % n;
+        d[i] = 2 * (h[p] + h[i]);
+        rhs[i] = 6 * ((y[(i + 1) % n] - y[i]) / h[i] - (y[i] - y[p]) / h[p]);
+    }
+    border[0] = h[last];
+    border[last - 1] += h[last - 1];
+    for (std::size_t i = 0; i < last; ++i) {
+        const double b = border[i] / d[i];
+        d[last] -= b * border[i];
+        rhs[last] -= b * rhs[i];
+        if (i + 1 < last) {
+            const double a = h[i] / d[i];
+            d[i + 1] -= a * h[i];
+            rhs[i + 1] -= a * rhs[i];
+            border[i + 1] -= a * border[i];
+        }
+    }
+    rhs[last] /= d[last];
+    for (auto i = last; i-- > 0;) {
+        rhs[i] -= border[i] * rhs[last];
+        if (i + 1 < last)
+            rhs[i] -= h[i] * rhs[i + 1];
+        rhs[i] /= d[i];
+    }
+    return rhs;
+}
+} // namespace
+
+DihedralTable::DihedralTable(Samples angles, const Samples& energies,
+                             const Samples& torques, int points, bool spline)
+    : points_(points), inv_step_(points / turn) {
+    if (points < 3 || angles.empty() || angles.size() != energies.size()
+        || angles.size() != torques.size()
+        || angles.size()
+               > (spline ? cubic_.max_size() : grid_.max_size()) / points_)
+        throw std::invalid_argument("DihedralTable: supply matching type rows "
+                                    "and at least three grid points");
+    if (spline)
+        cubic_.reserve(angles.size() * points_);
+    else
+        grid_.reserve(angles.size() * points_);
+    std::vector<Entry> row(points_);
+    for (std::size_t t = 0; t < angles.size(); ++t) {
+        auto& x = angles[t];
+        const auto& e = energies[t];
+        const auto& f = torques[t];
+        const auto n = x.size();
+        if (n < 2 || n != e.size() || (!f.empty() && n != f.size()))
+            throw std::invalid_argument(
+                "DihedralTable: supply at least two matching samples per type "
+                "or an empty torque row");
+        for (std::size_t i = 0; i < n; ++i)
+            if (!std::isfinite(x[i]) || !std::isfinite(e[i])
+                || (!f.empty() && !std::isfinite(f[i]))
+                || (i && x[i] <= x[i - 1]) || x[i] - x.front() >= turn)
+                throw std::invalid_argument(
+                    "DihedralTable: supply finite samples at increasing angles "
+                    "spanning less than one turn");
+
+        // Center knots and grid on zero. Shifting a tiny negative knot
+        // by a full turn can round it to the same value as zero.
+        for (auto& a : x)
+            a = std::remainder(a, turn);
+        const std::size_t first =
+            std::min_element(x.begin(), x.end()) - x.begin();
+        std::vector<double> widths(spline ? n : 0);
+        std::size_t bad = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto prev = (i + n - 1) % n, next = (i + 1) % n;
+            const double left = x[i] - (x[prev] - (i == first ? turn : 0));
+            const double right = (x[next] + (next == first ? turn : 0)) - x[i];
+            if (left <= 0 || right <= 0)
+                throw std::invalid_argument(
+                    "DihedralTable: indistinguishable periodic knots");
+            if (spline)
+                widths[i] = right;
+            if (f.empty() || f[i] == 0)
+                continue;
+            // LAMMPS weights each adjacent slope by its own interval.
+            const double estimate = (e[prev] - e[next]) / (left + right);
+            const double ratio = estimate / f[i];
+            if (estimate != 0 && (ratio < 0.5 || ratio > 2))
+                ++bad;
+        }
+        if (bad > 2 && bad > n / 2)
+            throw std::invalid_argument(
+                "DihedralTable: inconsistent torques and energies");
+
+        std::vector<double> ec, tc;
+        if (spline) {
+            ec = curvatures(widths, e);
+            if (!f.empty())
+                tc = curvatures(widths, f);
+        }
+        // Walk the sorted knots once, retaining the original column indices.
+        std::size_t cursor = first;
+        for (int j = -points / 2; j < points - points / 2; ++j) {
+            const double phi = j / inv_step_;
+            while (cursor < first + n && x[cursor % n] <= phi)
+                ++cursor;
+            const auto hi = cursor % n, lo = (hi + n - 1) % n;
+            const double a = x[lo] - (cursor == first ? turn : 0);
+            const double b = x[hi] + (cursor == first + n ? turn : 0);
+            const double fraction = (phi - a) / (b - a);
+            auto& entry = row[j < 0 ? j + points : j];
+            entry.energy = std::lerp(e[lo], e[hi], fraction);
+            if (!f.empty())
+                entry.torque = std::lerp(f[lo], f[hi], fraction);
+            if (spline) {
+                const double r = fraction, l = 1 - r,
+                             scale = (b - a) * (b - a) / 6;
+                const double left = (l * l * l - l) * scale,
+                             right = (r * r * r - r) * scale;
+                entry.energy += left * ec[lo] + right * ec[hi];
+                if (!f.empty())
+                    entry.torque += left * tc[lo] + right * tc[hi];
+            }
+        }
+        if (spline) {
+            // Unit grid spacing makes curvatures derivatives in bin coordinates.
+            widths.assign(points_, 1);
+            std::vector<double> values(points_);
+            for (std::size_t j = 0; j < points_; ++j)
+                values[j] = row[j].energy;
+            ec = curvatures(widths, values);
+            if (!f.empty()) {
+                for (std::size_t j = 0; j < points_; ++j)
+                    values[j] = row[j].torque;
+                tc = curvatures(widths, values);
+            }
+        }
+        if (!spline && f.empty())
+            for (std::size_t j = 0; j < points_; ++j)
+                row[j].torque = (row[(j + points_ - 1) % points_].energy
+                                 - row[(j + 1) % points_].energy)
+                                * (0.5 * inv_step_);
+        for (std::size_t j = 0; j < points_; ++j) {
+            const auto& next = row[(j + 1) % points_];
+            row[j].de = next.energy - row[j].energy;
+            row[j].dt = next.torque - row[j].torque;
+            if (spline) {
+                const auto k = (j + 1) % points_;
+                auto& c = cubic_.emplace_back();
+                c.e2 = ec[j] / 2;
+                c.e3 = (ec[k] - ec[j]) / 6;
+                row[j].de -= c.e2 + c.e3;
+                if (f.empty()) {
+                    row[j].torque = -inv_step_ * row[j].de;
+                    row[j].dt = -2 * inv_step_ * c.e2;
+                    c.t2 = -3 * inv_step_ * c.e3;
+                    c.t3 = 0;
+                } else {
+                    c.t2 = tc[j] / 2;
+                    c.t3 = (tc[k] - tc[j]) / 6;
+                    row[j].dt -= c.t2 + c.t3;
+                }
+                if (!std::isfinite(c.e2) || !std::isfinite(c.e3)
+                    || !std::isfinite(c.t2) || !std::isfinite(c.t3)
+                    || !std::isfinite(row[j].torque))
+                    throw std::invalid_argument(
+                        "DihedralTable: cubic coefficient overflow");
+                c.entry = row[j];
+            } else {
+                grid_.push_back(row[j]);
+            }
+            if (!std::isfinite(row[j].de) || !std::isfinite(row[j].dt))
+                throw std::invalid_argument(
+                    "DihedralTable: grid difference overflow");
+        }
+    }
+}
+
+void DihedralTable::build(const BuildContext& ctx) {
+    const std::size_t width = ctx.frame.meta.get(kDihedralPerAtom);
+    const std::size_t capacity = ctx.frame.capacity();
+    if (capacity && width > std::numeric_limits<int>::max() / 5 / capacity)
+        throw std::length_error("DihedralTable: too many tuples");
+    cache_.flat.reserve(5 * capacity * width);
+    if (auto* arena = ctx.runtime.md.chunk_forces)
+        arena->reserve(device::max_team(), ctx.frame.capacity());
+}
+
+void DihedralTable::launch(const LaunchContext& ctx) {
+    if (cubic_.empty())
+        accumulate<false>(ctx);
+    else
+        accumulate<true>(ctx);
+}
+
+template <bool Spline>
+void DihedralTable::accumulate(const LaunchContext& ctx) {
+    auto& f = ctx.frame;
+    const bool rebuild = cache_.stale(ctx);
+    std::string_view issue;
+    if (rebuild) {
+        const auto count = f.span(kAtom_num_dihedral);
+        const auto atom = f.span(kAtom_dihedral_atom);
+        const auto type = f.span(kAtom_dihedral_type);
+        const md::ResolveView rv(ctx);
+        cache_.flat.clear();
+        cache_.dropped_at_build = 0;
+        cache_.rows = 0;
+        for (int j = 0; j < rv.n_local(); ++j) {
+            if (count[j] < 0 || count[j] > f.meta.get(kDihedralPerAtom)
+                || std::size_t(count[j])
+                       > (cache_.flat.capacity() - cache_.flat.size()) / 5) {
+                issue =
+                    "invalid tuple count or topology exceeds setup capacity";
+                continue;
+            }
+            for (int m = 0; m < count[j]; ++m) {
+                const int t = type(j, m);
+                if (t < 0
+                    || std::size_t(t) >= (Spline ? cubic_.size() : grid_.size())
+                                             / points_) {
+                    issue = "supply a table for every zero-based dihedral type";
+                    continue;
+                }
+                const int i = rv.resolve(atom(j, 3 * m));
+                const int k = rv.resolve(atom(j, 3 * m + 1));
+                const int l = rv.resolve(atom(j, 3 * m + 2));
+                if (i < 0 || k < 0 || l < 0) {
+                    ++cache_.dropped_at_build;
+                    continue;
+                }
+                cache_.flat.insert(cache_.flat.end(), {i, j, k, l, t});
+                cache_.rows =
+                    std::max({cache_.rows, i + 1, j + 1, k + 1, l + 1});
+            }
+        }
+    }
+    cache_.require_complete(ctx, "DihedralTable", issue);
+    if (rebuild)
+        cache_.mark_built(ctx);
+    const int n_tuples = static_cast<int>(cache_.flat.size()) / 5;
+    std::atomic<bool> invalid{false};
+    const int* __restrict tup = cache_.flat.data();
+
+    const StorageReal* __restrict x_ptr = f.span(kAtom_x);
+    const StorageReal* __restrict y_ptr = f.span(kAtom_y);
+    const StorageReal* __restrict z_ptr = f.span(kAtom_z);
+
+    md::ForcePass forces(ctx);
+
+    // Each chunk keeps its own energy and virial and stores them once;
+    // ForcePass sums the chunks in order (deterministic per thread count).
+    forces.for_each_chunk(
+        n_tuples, cache_.rows, md::ForcePass::kMinTermsPerThread,
+        [&](int, int) { return std::pair{0, cache_.rows}; },
+        [&](int c, int t_begin, int t_end, md::ForceRows tf) {
+            double energy_total = 0;
+            md::Voigt6 vir_local;
+
+            // Hot loop over pre-resolved tuples: atom `i2` (2nd of the
+            // i-j-k-l quadruple) owns the dihedral; partners may be ghosts.
+            for (int t = t_begin; t < t_end; ++t) {
+                const int i1 = tup[5 * t + 0];
+                const int i2 = tup[5 * t + 1];
+                const int i3 = tup[5 * t + 2];
+                const int i4 = tup[5 * t + 3];
+                const int type = tup[5 * t + 4];
+                dihedral_geom::Geometry g;
+                const bool ok = dihedral_geom::fill(
+                    x_ptr[i1], y_ptr[i1], z_ptr[i1], x_ptr[i2], y_ptr[i2],
+                    z_ptr[i2], x_ptr[i3], y_ptr[i3], z_ptr[i3], x_ptr[i4],
+                    y_ptr[i4], z_ptr[i4],
+                    [&](double& ax, double& ay, double& az) {
+                        f.box.min_image(ax, ay, az);
+                    },
+                    g);
+                if (!ok)
+                    continue;
+
+                double u = std::atan2(g.sin_phi, g.cos_phi) * inv_step_;
+                if (!std::isfinite(u)) {
+                    invalid.store(true, std::memory_order_relaxed);
+                    continue;
+                }
+                if (u < 0)
+                    u += points_;
+                if (u >= points_)
+                    u = 0;
+                const auto index = static_cast<std::size_t>(u);
+                const double fraction = u - index;
+                const auto bin = type * points_ + index;
+                const auto& entry = Spline ? cubic_[bin].entry : grid_[bin];
+                double de = entry.de, dt = entry.dt;
+                if constexpr (Spline) {
+                    const auto& coeff = cubic_[bin];
+                    de += fraction * (coeff.e2 + fraction * coeff.e3);
+                    dt += fraction * (coeff.t2 + fraction * coeff.t3);
+                }
+                energy_total += entry.energy + fraction * de;
+                if (!ctx.forces_requested && !ctx.stress_requested)
+                    continue;
+                const double torque = entry.torque + fraction * dt;
+                double f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y,
+                    f4z;
+                dihedral_geom::forces_from_dE_dphi(g, -torque, f1x, f1y, f1z,
+                                                   f2x, f2y, f2z, f3x, f3y, f3z,
+                                                   f4x, f4y, f4z);
+
+                if (ctx.forces_requested) {
+                    tf.fx[i1] += f1x;
+                    tf.fy[i1] += f1y;
+                    tf.fz[i1] += f1z;
+                    tf.fx[i2] += f2x;
+                    tf.fy[i2] += f2y;
+                    tf.fz[i2] += f2z;
+                    tf.fx[i3] += f3x;
+                    tf.fy[i3] += f3y;
+                    tf.fz[i3] += f3z;
+                    tf.fx[i4] += f4x;
+                    tf.fy[i4] += f4y;
+                    tf.fz[i4] += f4z;
+                }
+
+                if (ctx.stress_requested) {
+                    // Virial: (-b1)⊗F1 + b2⊗(F3+F4) + b3⊗F4.
+                    vir_local.add_pair(-g.b1x, -g.b1y, -g.b1z, f1x, f1y, f1z);
+                    vir_local.add_pair(g.b2x, g.b2y, g.b2z, f3x + f4x,
+                                       f3y + f4y, f3z + f4z);
+                    vir_local.add_pair(g.b3x, g.b3y, g.b3z, f4x, f4y, f4z);
+                }
+            }
+            forces.store(c, energy_total, vir_local);
+        });
+    // Empty ranks also participate in the geometry verdict.
+    int bad = invalid.load(std::memory_order_relaxed);
+#ifdef ATV_HAS_MPI
+    if (multi_rank_dd(ctx.runtime))
+        MPI_Allreduce(MPI_IN_PLACE, &bad, 1, MPI_INT, MPI_MAX,
+                      ctx.runtime.md.dd->cart_comm);
+#endif
+    if (bad)
+        throw std::runtime_error("DihedralTable: nonfinite torsion angle");
+    const double energy_total = forces.energy();
+    const md::Voigt6 vir = forces.virial();
+
+    f.meta.get(kEnergy) += energy_total;
+    f.meta.get(kEnergyDihedral) += energy_total;
+    if (ctx.stress_requested)
+        vir.flush_to(f.meta.get(kStress));
+}
+
+void DihedralTable::destroy(const DestroyContext&) { cache_.clear(); }
+} // namespace ATV::cpu

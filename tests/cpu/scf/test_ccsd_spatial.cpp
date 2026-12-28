@@ -11,6 +11,16 @@
 namespace {
 using namespace ATV::cpu::scf;
 
+TEST(CcsdSpatialCycle, ConstructorRejectsInvalidFrozenCount) {
+    internal::IntegralWorkspace ints;
+    ints.ERI = xt::zeros<double>({2, 2, 2, 2});
+    SlaterDeterminant det(xt::eye<double>(2), {-1, 1}, {1, 0}, 1);
+    for (int frozen : {-1, 1, 2})
+        EXPECT_THROW(
+            CcsdSpatialCycle(ints.view(), det, 0., false, false, frozen),
+            std::invalid_argument);
+}
+
 TEST(CcsdSpatialCycle, UpdateContractsCC2SinglesAndDoubles) {
     internal::IntegralWorkspace ints;
     // Separable ERIs (pq|rs) = M_pq M_rs give a closed-form numerator

@@ -355,6 +355,7 @@ class TestScfSurface:
         expected = {
             *_SCF_METHODS,
             "CCSDResult",
+            "CCSDTResult",
             "ChelpgCharges",
             "DeltaScfResult",
             "Hessian",

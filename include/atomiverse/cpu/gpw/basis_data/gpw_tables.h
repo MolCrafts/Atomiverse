@@ -527,20 +527,50 @@ inline constexpr GaussianBasisSetRow kBas_Si_DZVP_MOLOPT_GTH_sets[] = {
 inline constexpr GaussianBasisRow kBas_Si_DZVP_MOLOPT_GTH = {
     14, "Si", "DZVP-MOLOPT-GTH", kBas_Si_DZVP_MOLOPT_GTH_sets, 1};
 
+// CP2K BASIS_MOLOPT and GTH_POTENTIALS (GPL-2.0-or-later), Al q3.
+inline constexpr double kAlLocal[] = {-7.55476126};
+inline constexpr double kAlS[] = {6.95993832, -1.88883584, -1.88883584,
+                                  2.43847659};
+inline constexpr double kAlP[] = {1.86529857};
+inline constexpr GthChannelRow kAlChannels[] = {{0, 0.48743529, 2, kAlS, 4},
+                                                {1, 0.56218949, 1, kAlP, 1}};
+inline constexpr GthPotentialRow kPotAl = {
+    13, "Al", "GTH-PBE-q3", 3, 0.45, kAlLocal, 1, kAlChannels, 2};
+inline constexpr double kAlExp[] = {1.212902319099, 0.454181446881,
+                                    0.242418503788, 0.078268495175};
+inline constexpr int kAlShells[] = {2, 2, 1};
+inline constexpr double kAlCoef[] = {
+    0.095248915182,  -0.230241641025, 0.017523273525,  -0.081919506975,
+    0.359233701644,  0.238368062117,  -0.662191771394, 0.031530615904,
+    0.059600622511,  0.610925184385,  -0.551005849330, 1.692156327298,
+    -0.395233201731, 1.076271205166,  1.758688383246,  -0.241350820340,
+    -1.648320060523, -0.270737591969, -1.208390139070, 0.735529744423};
+inline constexpr GaussianBasisSetRow kAlSets[] = {
+    {2, 0, 2, 5, kAlExp, 4, kAlShells, 3, kAlCoef, 20}};
+inline constexpr GaussianBasisRow kBasAl = {13, "Al", "DZVP-MOLOPT-SR-GTH",
+                                            kAlSets, 1};
+
 inline constexpr const GthPotentialRow* kGthPotentials[] = {
     &kPot_H_GTH_PBE_q1,   &kPot_O_GTH_PBE_q6,    &kPot_Na_GTH_PBE_q9,
     &kPot_Cl_GTH_PBE_q7,  &kPot_Zn_GTH_PBE_q12,  &kPot_H_GTH_PADE_q1,
     &kPot_Ar_GTH_PADE_q8, &kPot_Ni_GTH_PADE_q18, &kPot_O_GTH_PADE_q6,
-    &kPot_Si_GTH_PBE_q4,  &kPot_C_GTH_PBE_q4,
+    &kPot_Si_GTH_PBE_q4,  &kPot_C_GTH_PBE_q4,    &kPotAl,
 };
 
 inline constexpr const GaussianBasisRow* kGaussianBases[] = {
-    &kBas_H_DZVP_MOLOPT_SR_GTH,  &kBas_O_DZVP_MOLOPT_SR_GTH,
-    &kBas_Na_DZVP_MOLOPT_SR_GTH, &kBas_Cl_DZVP_MOLOPT_SR_GTH,
-    &kBas_Zn_DZVP_MOLOPT_SR_GTH, &kBas_H_DZVP_MOLOPT_GTH,
-    &kBas_O_DZVP_MOLOPT_GTH,     &kBas_H_DZV_GTH_PADE,
-    &kBas_Ar_DZVP_GTH_PADE,      &kBas_Ni_SZV_GTH_PADE_q18,
-    &kBas_O_SZV_GTH_PADE,        &kBas_Si_DZVP_MOLOPT_GTH,
+    &kBas_H_DZVP_MOLOPT_SR_GTH,
+    &kBas_O_DZVP_MOLOPT_SR_GTH,
+    &kBas_Na_DZVP_MOLOPT_SR_GTH,
+    &kBas_Cl_DZVP_MOLOPT_SR_GTH,
+    &kBas_Zn_DZVP_MOLOPT_SR_GTH,
+    &kBas_H_DZVP_MOLOPT_GTH,
+    &kBas_O_DZVP_MOLOPT_GTH,
+    &kBas_H_DZV_GTH_PADE,
+    &kBas_Ar_DZVP_GTH_PADE,
+    &kBas_Ni_SZV_GTH_PADE_q18,
+    &kBas_O_SZV_GTH_PADE,
+    &kBas_Si_DZVP_MOLOPT_GTH,
+    &kBasAl,
 };
 
 } // namespace basis_data

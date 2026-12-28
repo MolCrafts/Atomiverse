@@ -31,7 +31,7 @@ PWResult run_restricted_scf(const cpu::Frame& frame, const PW& method,
     PWResult result{};
 
     setup_pw_problem(frame, method.potentials, method.ecut_ry, method.k_mesh,
-                     prob, ws, method.fft_grid);
+                     prob, ws, method.fft_grid, method.ecutrho_ry);
     require_closed_shell(prob.ions.n_elec, "run_restricted_scf");
 
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
@@ -112,7 +112,7 @@ PWResult run_collinear_scf(const cpu::Frame& frame, const PW& method,
 
     PWResult result{};
     setup_pw_problem(frame, method.potentials, method.ecut_ry, method.k_mesh,
-                     prob, ws, method.fft_grid);
+                     prob, ws, method.fft_grid, method.ecutrho_ry);
 
     auto& gv0 = prob.gv0;
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
@@ -245,7 +245,7 @@ PWResult run_collinear_smear_scf(const cpu::Frame& frame, const PW& method,
 
     PWResult result{};
     setup_pw_problem(frame, method.potentials, method.ecut_ry, method.k_mesh,
-                     prob, ws, method.fft_grid);
+                     prob, ws, method.fft_grid, method.ecutrho_ry);
 
     auto& gv0 = prob.gv0;
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());

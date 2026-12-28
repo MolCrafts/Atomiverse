@@ -24,6 +24,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -81,6 +82,11 @@ struct PWResult {
     double n_dn = 0; ///< Spin-down electrons (half the count if restricted).
     std::vector<double>
         scf_occupations; ///< Last smeared collinear SCF, spin/k/band order, unweighted. Empty otherwise.
+    /// @brief Certified smeared collinear levels [Ha] in spin/k/band order.
+    /// Empty until derivative band extraction, or for other fillings.
+    std::vector<double> final_eigenvalues_ha;
+    /// @brief Unweighted signed occupations aligned with final_eigenvalues_ha.
+    std::vector<double> final_occupations;
     double e_entropy = 0; ///< \(-TS\) contribution included in energy [Ry].
     /// @brief Total Monkhorst–Pack k-points of this run (`k_mesh`³ set).
     int n_kpts = 0;
@@ -117,6 +123,8 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
         potentials;
     /// @brief Wavefunction cutoff [Ry].
     const double ecut_ry;
+    /// @brief Resolved charge-density cutoff [Ry].
+    const double ecutrho_ry;
     /// @brief Monkhorst-Pack mesh size per dimension (dimensionless).
     const int k_mesh;
     /// @brief Exchange–correlation functional. `XCType::PBE` uses spectral
@@ -127,6 +135,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// TS contributes to the SCF potential. D3 and TS require PBE.
     const ATV::pw::Dispersion dispersion;
     /// @brief Use Quantum ESPRESSO 7.6 PW92 coefficients in PBE correlation.
+    /// Gaussian spin smearing then uses the QE signed spin endpoint.
     const bool qe_pw92;
 
     // ── Knobs ──────────────────────────────────────────────────────────
@@ -171,6 +180,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// @param k_mesh Monkhorst-Pack mesh per dimension (dimensionless).
     /// @param xc Exchange-correlation functional.
     /// @param dispersion Dispersion term; default none.
+    /// @param ecutrho_ry Charge cutoff [Ry], default and minimum 4 * ecut_ry.
     /// @param qe_pw92 Select QE 7.6 PW92 rounding for PBE-family functionals.
     /// @throws std::invalid_argument for an incompatible PW92 selection, a null potential, for D3 with a
     ///         functional other than PBE, or for invalid D2 parameters.
@@ -178,7 +188,8 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            potentials,
        double ecut_ry, int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
-       ATV::pw::Dispersion dispersion = {}, bool qe_pw92 = false);
+       ATV::pw::Dispersion dispersion = {}, bool qe_pw92 = false,
+       std::optional<double> ecutrho_ry = {});
 
     ~PW();
     PW(PW&&);

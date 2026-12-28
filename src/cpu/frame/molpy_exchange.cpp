@@ -53,13 +53,16 @@ Columns
 validate_columns(const molrs::FrameRef& src, const char* block,
                  std::initializer_list<std::string_view> allowed,
                  internal::FixedAtoms fixed = internal::FixedAtoms::reject,
-                 bool qm_mask = false, bool intermediate = false) {
+                 bool qm_mask = false, bool intermediate = false,
+                 const ColKey<int>* mask = nullptr) {
     if (!molrs::frame_has_block(src, block))
         return {};
     auto columns = molrs::frame_block_columns(src, block);
     for (const rust::String& raw : columns) {
         const std::string column = as_string(raw);
         if (fixed == internal::FixedAtoms::import_mask && column == "fixed")
+            continue;
+        if (mask && column == mask->key)
             continue;
         if (!(intermediate && column == "qm_intermediate")
             && !(qm_mask && column == "qm") && !contains(column, allowed))
@@ -72,7 +75,7 @@ validate_columns(const molrs::FrameRef& src, const char* block,
 Columns validate_exchange_schema(const molrs::FrameRef& src,
                                  std::span<const std::string_view> elsewhere,
                                  internal::FixedAtoms fixed, bool qm_mask,
-                                 bool intermediate) {
+                                 bool intermediate, const ColKey<int>* mask) {
     for (const rust::String& raw : molrs::frame_block_names(src)) {
         const std::string block = as_string(raw);
         if (!contains(block,
@@ -100,7 +103,7 @@ Columns validate_exchange_schema(const molrs::FrameRef& src,
                        "type_id", "type",        "element",    "formal_charge",
                        "h_count", "is_aromatic", "tag",        "ix",
                        "iy",      "iz",          "group_mask", "pw_species"},
-        fixed, qm_mask, intermediate);
+        fixed, qm_mask, intermediate, mask);
     validate_columns(
         src, "bonds",
         {"atomi", "atomj", "type_id", "type", "bond_type", "bond_number"});
@@ -191,20 +194,6 @@ std::vector<TagInt> endpoint_tags(const molrs::FrameRef& src, const char* block,
     for (auto row : rows)
         result.push_back(tags[row]);
     return result;
-}
-
-template <typename T>
-void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
-    const auto size = static_cast<std::size_t>(n);
-    if constexpr (std::is_same_v<T, double>) {
-        molrs::frame_set_column_f64(dst, "atoms", key,
-                                    ::rust::Slice<const double>(source, size));
-    } else {
-        const std::vector<double> values(source, source + n);
-        molrs::frame_set_column_f64(
-            dst, "atoms", key,
-            ::rust::Slice<const double>(values.data(), size));
-    }
 }
 
 std::span<const std::int32_t> read_i32(const molrs::FrameRef& src,
@@ -327,8 +316,8 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame,
 
 void internal::refresh_geometry(const molrs::FrameRef& src, Frame& frame,
                                 std::span<StorageReal> staging) try {
-    const auto columns =
-        validate_exchange_schema(src, {}, FixedAtoms::reject, false, false);
+    const auto columns = validate_exchange_schema(src, {}, FixedAtoms::reject,
+                                                  false, false, nullptr);
     if (molrs::frame_block_n_rows(src, "atoms")
         != static_cast<std::size_t>(frame.nlocal()))
         throw std::runtime_error("cpu::from_molpy: atom count changed");
@@ -349,9 +338,10 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                             FixedAtoms fixed, SpecialList special, bool qm_mask,
                             const AtomViews& views,
                             std::span<const TagInt> indexed_tags,
-                            std::array<bool, 3> reflecting) try {
+                            std::array<bool, 3> reflecting,
+                            const ColKey<int>* mask) try {
     const auto columns = validate_exchange_schema(
-        src, elsewhere, fixed, qm_mask, views.qm_intermediate);
+        src, elsewhere, fixed, qm_mask, views.qm_intermediate, mask);
     const std::size_t count = molrs::frame_block_n_rows(src, "atoms");
     const int n = checked_int(count, "atom count");
     auto* storage = views.storage;
@@ -412,6 +402,17 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
             frame.span(kAtom_type), n))
         frame.block("atoms").erase(kAtom_type.key);
 
+    if (mask) {
+        if (!has_column(columns, "tag") || !has_column(columns, "charge"))
+            throw std::invalid_argument(
+                "Supply atoms.tag and atoms.charge with solute membership");
+        frame.block("atoms").insert(
+            mask->key,
+            {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+        if (!copy_identity(src, columns, mask->key, 1, frame.span(*mask), n))
+            throw std::invalid_argument("Supply binary atoms."
+                                        + std::string(mask->key));
+    }
     if (has_column(columns, "pw_species")) {
         frame.block("atoms").insert(kAtomPwSpecies.key,
                                     ColumnSpec{ColDType::Int, 1, ColGroup::Core,
@@ -549,13 +550,32 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
     }
     if (nd > 0) {
         auto atomi = endpoint_tags(src, "dihedrals", "atomi", nd, tags);
-        auto atomj = endpoint_tags(src, "dihedrals", "atomj", nd, tags);
+        const auto owners = topology_column(src, "dihedrals", "atomj", nd);
+        check_endpoints({owners.data(), owners.size()}, "dihedrals", "atomj",
+                        count);
         auto atomk = endpoint_tags(src, "dihedrals", "atomk", nd, tags);
         auto atoml = endpoint_tags(src, "dihedrals", "atoml", nd, tags);
         auto kind = topology_column(src, "dihedrals", "type_id", nd);
-        for (int k = 0; k < nd; ++k)
-            frame.add_dihedral(atomi[k], atomj[k], atomk[k], atoml[k],
-                               checked_int(kind[k], "topology type_id"));
+        // As for bonds, molpy supplies owner rows directly. Count first so
+        // every quartet can be scattered in input order with one restride.
+        auto degrees = frame.span(kAtom_num_dihedral);
+        int width = 0;
+        for (auto row : owners)
+            width = std::max(width, ++degrees[row]);
+        checked_int(3ULL * width, "dihedral partner stride");
+        frame.grow_dihedral_per_atom(width);
+        auto counts = frame.span(kAtom_num_dihedral);
+        std::fill_n(counts.data(), n, 0);
+        auto atoms = frame.span(kAtom_dihedral_atom);
+        auto types = frame.span(kAtom_dihedral_type);
+        for (int k = 0; k < nd; ++k) {
+            const int row = static_cast<int>(owners[k]);
+            const int slot = counts[row]++;
+            atoms(row, 3 * slot) = atomi[k];
+            atoms(row, 3 * slot + 1) = atomk[k];
+            atoms(row, 3 * slot + 2) = atoml[k];
+            types(row, slot) = checked_int(kind[k], "topology type_id");
+        }
     }
     if (ni > 0) {
         auto atomi = endpoint_tags(src, "impropers", "atomi", ni, tags);
@@ -598,107 +618,6 @@ Frame from_molpy_for_run(const molrs::FrameRef& src,
         src, internal::EmptyHost::reject, {}, target_profile, elsewhere,
         internal::FixedAtoms::reject, internal::SpecialList::build, false, {},
         {}, reflecting);
-}
-
-void to_molpy(const Frame& src, molrs::FrameRef& dst,
-              bool restore_original_units) {
-    internal::write_back(src, dst, restore_original_units, {});
-}
-
-void internal::write_back(const Frame& src, molrs::FrameRef& dst,
-                          bool restore_original_units, const AtomViews& views) {
-    if (restore_original_units && ATV::units::has_frame_units(src)) {
-        Frame destination;
-        internal::decode_molpy_meta(dst, destination.meta);
-        if (ATV::units::has_frame_units(destination)) {
-            const auto target = ATV::units::frame_profile(destination);
-            const auto reference =
-                target == "lj" ? ATV::units::reduced_reference(destination)
-                               : std::optional<units::ReducedReference>{};
-            if (target == "lj" && ATV::units::frame_profile(src) == "lj"
-                && ATV::units::reduced_reference(src) != reference
-                && !reference)
-                throw std::invalid_argument(
-                    "to_molpy: destination LJ Frame has no reference identity");
-            if (ATV::units::frame_profile(src) != target
-                || (target == "lj"
-                    && ATV::units::reduced_reference(src) != reference)) {
-                const auto converted =
-                    ATV::units::convert(src, target, reference);
-                to_molpy(converted, dst);
-                return;
-            }
-        }
-    }
-    const int n = src.nlocal();
-    for (const auto& col : src.block("atoms").resolve_columns(kColWriteBack)) {
-        if (col.cols != 1)
-            throw std::runtime_error(
-                "to_molpy: kColWriteBack column must be scalar");
-        const std::string key{col.key};
-        if (views.direct_bonded && views.real.contains(key)
-            && contains(key, {"x", "y", "z", "vx", "vy", "vz", "charge"}))
-            continue;
-        if (col.dtype == ColDType::Storage)
-            write_f64(dst, key.c_str(),
-                      static_cast<const StorageReal*>(col.read_data), n);
-        else if (col.dtype == ColDType::Acc)
-            write_f64(dst, key.c_str(),
-                      static_cast<const AccReal*>(col.read_data), n);
-        else
-            throw std::runtime_error(
-                "to_molpy: kColWriteBack column has unsupported dtype");
-    }
-
-    const auto* image = src.span(kAtom_image).data();
-    const TagInt* tags = src.span(kAtom_tag).data();
-    // The bridge copies each slice synchronously. Reuse one staging
-    // column for strided images and for checked narrowing of wide tags.
-    const auto size = static_cast<std::size_t>(n);
-    auto values = std::make_unique_for_overwrite<std::int32_t[]>(size);
-    const auto set_i32 = [&](const char* key, const std::int32_t* data) {
-        molrs::frame_set_column_i32(
-            dst, "atoms", key, ::rust::Slice<const std::int32_t>(data, size));
-    };
-    if (!views.direct_bonded || !views.integer.contains("tag")) {
-        for (int i = 0; i < n; ++i) {
-            if (!std::in_range<std::int32_t>(tags[i]))
-                throw std::runtime_error("to_molpy: atom tag does not fit i32");
-            values[i] = static_cast<std::int32_t>(tags[i]);
-        }
-        set_i32("tag", values.get());
-    }
-    const char* axes[] = {"ix", "iy", "iz"};
-    for (int d = 0; d < 3; ++d) {
-        if (views.direct_bonded && views.integer.contains(axes[d]))
-            continue;
-        for (std::size_t i = 0; i < size; ++i)
-            values[i] = image[3 * i + d];
-        set_i32(axes[d], values.get());
-    }
-
-    // The cell is an OUTPUT of a run under a barostat / cell relaxation, so
-    // it crosses back in the same molpy row-major H order the read side uses
-    // (h[i * 3 + j] == cell(i, j)). A degenerate cell (default-constructed
-    // Box, det == 0) describes no periodic system and molpy rejects it as a
-    // singular matrix, so it is skipped rather than pushed across.
-    if (src.box.volume() > 0.0) {
-        const Mat3& cell = src.box.cell();
-        std::array<double, 9> h{};
-        for (int i = 0; i < 3; ++i)
-            for (int j = 0; j < 3; ++j)
-                h[static_cast<std::size_t>(i * 3 + j)] =
-                    static_cast<double>(cell(i, j));
-        molrs::frame_set_box(
-            dst, ::rust::Slice<const double>(h.data(), h.size()),
-            ::rust::Slice<const double>(
-                std::array<double, 3>{0.0, 0.0, 0.0}.data(), 3),
-            ::rust::Slice<const bool>(src.box.periodic().data(), 3));
-    }
-
-    auto entries = internal::encode_molpy_meta(src.meta);
-    for (auto& entry : entries)
-        molrs::frame_set_meta(dst, std::move(entry));
 }
 
 } // namespace cpu

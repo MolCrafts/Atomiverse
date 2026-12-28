@@ -258,7 +258,7 @@ EOF
 ## H2O CCSD(T)/STO-3G — correlation + total energy pin
 
 Closed-shell **CCSD(T)** on H₂O / STO-3G. Product API: `CCSD{mf}.ccsd_t(frame)`
-(drives a fresh RHF, spin-orbital Gauss–Stanton CCSD, then non-iterative (T)).
+(drives a fresh RHF, spatial CCSD, then non-iterative (T)).
 
 Literature / theory:
 
@@ -370,9 +370,9 @@ must also match the offline PySCF `cc.CCSD` pin.
 
 1. **Spatial-orbital + amplitude DIIS** — `CCSD{mf}.run(frame)` (closed-shell default
    uses `CcsdSpatialCycle`, n_o²·n_v² storage, `CcAmplitudeDiis`) → `E_corr_spatial`.
-2. **Spin-orbital oracle** — `CCSD{mf}.ccsd_t(frame)` keeps the spin-orbital Gauss–Stanton
-   kernel (spec out-of-scope; `(T)` still consumes the `CCSDSolution` SO blocks). Its
-   `e_corr_ccsd` field is the SO CCSD-only correlation → `E_corr_so`.
+2. **Spin-orbital oracle** uses `ccsd_t_energy` with an independently built
+   integral workspace and the RHF determinant. Its `e_corr_ccsd` is the
+   spin-orbital CCSD correlation energy.
 3. **Plain Jacobi (DIIS off)** — `CCSD{mf, false}.run(frame)` → `E_corr_jacobi`.
 
 Invariants (permanent gates, both paths converged to `max|Δt| < 1e-8`):
@@ -758,3 +758,37 @@ UHF and UCCSD each submit four iterations per chunk with at most two
 chunks outstanding. A stream callback publishes the completed chunk's
 stop state from pinned storage. The device retains the first accepted
 iteration even if another chunk has already been submitted.
+
+## Public restricted triples with frozen occupied orbitals
+
+PySCF 2.15.1, Cartesian STO-3G, water preset in Å, closed shell.
+Run the following for both frozen counts. RHF and CCSD energy thresholds
+were 1e-12 Ha, the amplitude norm threshold was 1e-10. Both calculations
+converged in 8 RHF and 36 CCSD cycles.
+
+```bash
+for f in 0 1; do
+    python tools/pyscf_oracle/pin_scf.py ccsd-t --geom water --basis sto-3g --conv-tol 1e-12 --frozen "$f"
+done
+python regressions/scf/coupled-cluster/ccsd-python.py
+```
+
+| Frozen | RHF (Ha) | CCSD correlation (Ha) | (T) (Ha) | Total (Ha) |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | -74.96302313846287 | -0.0494385630308926 | -6.740968415450504e-05 | -75.01252911117793 |
+| 1 | -74.96302313846287 | -0.04936022397001492 | -6.748571270198778e-05 | -75.01245084814559 |
+
+Gate the increment and total independently at 1e-7 Ha absolute and
+both energy identities at 1e-12 Ha. The PySCF 2.14.0 all-electron pin
+remains −0.000067409682944 Ha and −75.012529111177841 Ha.
+
+The spatial contraction follows PySCF cc/ccsd_t_slow.py get_w, get_v
+and r3. For each ordered virtual triple a ≥ b ≥ c, sum simultaneous
+permutations of W = (ia|fb)t(kj,cf) − (ia|jm)t(mk,bc) and
+V = (ia|jb)t(k,c)/2. Canonical RHF has zero occupied–virtual Fock block.
+Contract W with the occupied permutation projector (4 identity, +1 each
+cycle, −2 each swap) applied to W+V, divided by the sum of three
+occupied-minus-virtual energy differences. Restricted spin gives factor
+2, halved for a repeated pair. Three identical virtuals vanish by Pauli
+exclusion. The two matrix products cost O(o³v⁴ + o⁴v³) overall and each
+worker uses O(o³) scratch.

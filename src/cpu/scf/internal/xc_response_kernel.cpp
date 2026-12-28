@@ -95,10 +95,9 @@ XcResponseKernel::XcResponseKernel(const SlaterDeterminant& det,
     }
     basis_.build(grid_, pack.shells, static_cast<int>(n),
                  (static_cast<unsigned>(functional_.ingredients()) & 2u) != 0);
-    // For density-only functionals, store one scalar derivative per point
-    // alongside the orbitals. Gradient blocks stay streamed in dense().
-    if (!basis_.gga
-        && (static_cast<unsigned>(functional_.ingredients()) & 4u) == 0) {
+    // Cache Q's orbital factors and the weighted local Hessian for
+    // repeated Davidson products. Tau-dependent kernels use AO differences.
+    if ((static_cast<unsigned>(functional_.ingredients()) & 4u) == 0) {
         local_.resize(basis_.blocks.size());
 #pragma omp parallel
         {
@@ -109,6 +108,9 @@ XcResponseKernel::XcResponseKernel(const SlaterDeterminant& det,
                 if (!block.ao.empty() && block.ng)
                     linearize(block, coeff, local_[b]);
                 block.phi = RealMatrix{}; // Replaced by the cached orbitals.
+                block.dx = RealMatrix{};
+                block.dy = RealMatrix{};
+                block.dz = RealMatrix{};
             }
         }
     } else {
@@ -197,15 +199,56 @@ RealVector XcResponseKernel::apply(const RealVector& v) const {
 #pragma omp parallel
         {
             RealVector partial = xt::zeros<double>({nov});
-            std::vector<double> tmp(XCGridBasis::kBlockSize * nv_);
+            const int fields = basis_.gga ? 4 : 1;
+            std::vector<double> tmp(fields * XCGridBasis::kBlockSize * nv_);
             std::array<double, XCGridBasis::kBlockSize> rho;
 #pragma omp for
             for (const auto& block : local_) {
-                const int ng = static_cast<int>(block.hessian.size());
+                const int ng =
+                    static_cast<int>(block.hessian.size()) / (fields * fields);
                 if (!ng)
                     continue;
                 const double* occ = block.mo.data();
-                const double* virt = occ + ng * no_;
+                const int rows = fields * ng;
+                const double* virt = occ + rows * no_;
+                if (basis_.gga) {
+                    // U = O X, with the three derivatives stacked below O.
+                    // QX = sum_a U_a V_a and its product-rule derivatives.
+                    gemm('N', 'N', rows, nv_, no_, 1, occ, rows, v.data(), no_,
+                         0, tmp.data(), rows);
+                    // Keep grid points contiguous through the product rule
+                    // and its adjoint, as in the scalar-density path below.
+                    std::array<decltype(rho), 4> q{}, w{};
+                    for (int a = 0; a < nv_; ++a) {
+                        const auto* u = tmp.data() + a * rows;
+                        const auto* y = virt + a * rows;
+                        for (int g = 0; g < ng; ++g) {
+                            q[0][g] += u[g] * y[g];
+                            for (int d = 1; d < 4; ++d)
+                                q[d][g] +=
+                                    u[g] * y[d * ng + g] + u[d * ng + g] * y[g];
+                        }
+                    }
+                    for (int c = 0; c < 4; ++c)
+                        for (int d = 0; d < 4; ++d)
+                            for (int g = 0; g < ng; ++g)
+                                w[c][g] += block.hessian[(4 * c + d) * ng + g]
+                                           * q[d][g];
+                    for (int a = 0; a < nv_; ++a) {
+                        auto* u = tmp.data() + a * rows;
+                        const auto* y = virt + a * rows;
+                        for (int g = 0; g < ng; ++g) {
+                            u[g] = w[0][g] * y[g];
+                            for (int d = 1; d < 4; ++d) {
+                                u[g] += w[d][g] * y[d * ng + g];
+                                u[d * ng + g] = w[d][g] * y[g];
+                            }
+                        }
+                    }
+                    gemm('T', 'N', no_, nv_, rows, 1, occ, rows, tmp.data(),
+                         rows, 1, partial.data(), no_);
+                    continue;
+                }
                 gemm('N', 'N', ng, nv_, no_, 1, occ, ng, v.data(), no_, 0,
                      tmp.data(), ng);
                 std::fill_n(rho.data(), ng, 0.0);

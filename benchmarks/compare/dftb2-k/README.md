@@ -47,3 +47,9 @@ OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 python benchmarks/compare/dftb2-k/run.p
 
 The stress error compares the nine mechanical tensor entries in eV/Å³.
 The three off-diagonal values returned by `last_stress()` fill both triangles.
+
+Use `--water --gamma --atm` for the same polar cell with DFTB3-D3(BJ)
+parameters and ATM. The pair, coordination and three-body cutoffs are
+40 Bohr. The GEN writer matches lengths in Bohr as for carbon. For this
+case, if the first measured pair differs by more than a factor of three,
+the driver reports that pair and stops.

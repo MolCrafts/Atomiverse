@@ -10,6 +10,7 @@
 #include "atomiverse/cpu/observe/internal/mulliken.h"
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/basis_set.h"
+#include "atomiverse/cpu/scf/counterpoise.h"
 #include "atomiverse/cpu/scf/dftd4.h"
 #include "atomiverse/cpu/scf/d3_zero.h"
 #include "atomiverse/cpu/scf/ecp_potential.h"

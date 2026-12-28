@@ -432,7 +432,8 @@ double product_radius(double gw, double p, int Ltot, double eps) {
 ProductSet build_products(const MultiGrid& mg,
                           const std::vector<GridBasisFunction>& basis,
                           const double L[3], double rel_cutoff, double eps,
-                          bool periodic, bool screen_orbitals) {
+                          bool periodic, bool screen_orbitals,
+                          bool mt_wrap_products) {
     const double orbital_eps = std::sqrt(eps);
     const double density_eps = eps;
     eps *= kProductMassMargin; // whole-product drops discard integrated mass
@@ -781,6 +782,7 @@ ProductSet build_products(const MultiGrid& mg,
                 const PrimRef& A = ps.prims[static_cast<std::size_t>(ua)];
                 const PrimRef& B = ps.prims[static_cast<std::size_t>(ub)];
                 GridProduct& prod = dst[w++];
+                prod.periodic = periodic || mt_wrap_products;
                 prod.p = b.p;
                 prod.k = b.k;
                 prod.ua = ua;
@@ -1287,15 +1289,14 @@ namespace {
 inline double v_at_product_center(const UniformGrid& grid,
                                   const std::vector<double>& V_level,
                                   const GridProduct& prod) {
-    const long n0 = grid.n[0], n1 = grid.n[1], n2 = grid.n[2];
-    auto wrap = [](long i, long n) { return ((i % n) + n) % n; };
-    long ix =
-        wrap(static_cast<long>(std::floor(prod.pc[0] / (grid.L[0] / n0))), n0);
-    long iy =
-        wrap(static_cast<long>(std::floor(prod.pc[1] / (grid.L[1] / n1))), n1);
-    long iz =
-        wrap(static_cast<long>(std::floor(prod.pc[2] / (grid.L[2] / n2))), n2);
-    const std::size_t g = static_cast<std::size_t>((ix * n1 + iy) * n2 + iz);
+    std::size_t g = 0;
+    for (int d = 0; d < 3; ++d) {
+        const long n = grid.n[d];
+        const long i = static_cast<long>(
+            std::floor((prod.pc[d] - grid.origin[d]) / (grid.L[d] / n)));
+        g = g * n
+            + (prod.periodic ? (i % n + n) % n : std::clamp(i, 0L, n - 1));
+    }
     return std::abs(V_level[g]);
 }
 
@@ -1499,25 +1500,32 @@ std::vector<std::vector<double>> integrate_products_cells(
     static thread_local FlatChunkPool pool;
     auto& g_ks_cell_scatter = pool;
     g_ks_cell_scatter.prepare_zeroed(nc, nnall);
+    // Shell integrals own disjoint product ranges. Let the full team gather
+    // them before the memory-limited image scatter, keeping its summation order.
+    std::vector<double> integrals(prods.size());
+#pragma omp parallel for schedule(dynamic, 8)
+    for (long g = 0; g < nt; ++g) {
+        const CollintTask& task = tasks[static_cast<std::size_t>(g)];
+        if (task.end <= task.beg || task.transposed)
+            continue;
+        const double mag = integrate_window_mag(
+            grid, V_level, prods[static_cast<std::size_t>(task.beg)],
+            task.geom_mag);
+        if (task.radius < 0 && mag < eps_drop)
+            continue;
+        internal::collint_integrate_group(
+            grid, prods.data() + task.beg, task.end - task.beg, mag, eps_win,
+            V_level.data(), integrals.data() + task.beg, task.radius);
+    }
 #pragma omp parallel for schedule(dynamic, 1)
     for (long c = 0; c < nc; ++c) {
         double* Vloc = g_ks_cell_scatter.chunk(c);
-        std::vector<double> gacc;
-        gacc.reserve(64);
         for (long g = c; g < nt; g += nc) {
             const CollintTask& task = tasks[static_cast<std::size_t>(g)];
             const int n = task.end - task.beg;
             if (n <= 0 || task.transposed)
                 continue;
-            const double mag = integrate_window_mag(
-                grid, V_level, prods[static_cast<std::size_t>(task.beg)],
-                task.geom_mag);
-            if (task.radius < 0 && mag < eps_drop)
-                continue;
-            gacc.resize(static_cast<std::size_t>(n));
-            internal::collint_integrate_group(grid, prods.data() + task.beg, n,
-                                              mag, eps_win, V_level.data(),
-                                              gacc.data(), task.radius);
+            const double* gacc = integrals.data() + task.beg;
             for (int gi = 0; gi < n; ++gi) {
                 const GridProduct& prod =
                     prods[static_cast<std::size_t>(task.beg + gi)];

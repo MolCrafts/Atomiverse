@@ -27,12 +27,12 @@ def test_run_requires_converged_reference():
         response.run(1)
 
 
-def test_run_rejects_range_separation():
-    with pytest.raises(ValueError, match="range-separated"):
+def test_run_requires_cam_reference():
+    with pytest.raises(RuntimeError, match="no SCF result"):
         av.RKSTDA(av.RKS("STO-3G", "CAMB3LYP")).run(1)
 
 
-@pytest.fixture(scope="module", params=["LSDA", "B3LYP"])
+@pytest.fixture(scope="module", params=["LSDA", "B3LYP", "CAMB3LYP"])
 def response(request):
     mf = av.RKS("STO-3G", request.param)
     mf.run(h2_frame())
@@ -64,3 +64,11 @@ def test_run_retains_reference_and_returns_owned_arrays(response):
     assert dark.tda and dark.alda == (xc == "LSDA")
     assert not dark.transition_dipole_au.any() and not dark.oscillator_strength.any()
     assert 0 < dark.energy_ev[0] < energy[0]
+
+
+def test_full_response_rejects_converged_cam():
+    mf = av.RKS("STO-3G", "CAMB3LYP")
+    mf.run(h2_frame())
+    assert mf.converged()
+    with pytest.raises(ValueError, match="range-separated"):
+        scf.TDDFT(mf).run(1)

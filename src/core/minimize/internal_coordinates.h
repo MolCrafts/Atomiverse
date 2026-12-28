@@ -42,6 +42,11 @@ struct Primitive {
 using Vector = std::vector<double>;
 
 inline double norm(std::span<const double> x) {
+    // Use scaled accumulation when squares overflow or lose precision.
+    const double squared =
+        std::inner_product(x.begin(), x.end(), x.begin(), 0.);
+    if (std::isnormal(squared))
+        return std::sqrt(squared);
     double scale = 0, sum = 0;
     for (double v : x) {
         double a = std::abs(v);
@@ -68,6 +73,85 @@ class WilsonMatrix {
     std::vector<Entry> incidence_;
     Vector workspace_;
     double scale_ = 0;
+    Vector band_, null_;
+    size_t width_ = 0;
+    bool factored_ = false;
+
+    // Upper Cholesky factor, with reciprocal diagonal. A single missing
+    // pivot can represent free rotation around the line of fixed atoms.
+    void backsolve(std::span<double> y) const {
+        for (size_t i = y.size(); i-- > 0;) {
+            const double* row = band_.data() + i * width_;
+            for (size_t j = 1; j < std::min(width_, y.size() - i); ++j)
+                y[i] -= row[j] * y[i + j];
+            y[i] *= row[0];
+        }
+    }
+
+    bool factor(double cutoff, std::span<double> check) {
+        const size_t n = null_.size();
+        std::fill(band_.begin(), band_.end(), 0.);
+        for (const auto& row : rows)
+            for (int a = 0; a < row.count; ++a)
+                for (int b = 0; b < row.count; ++b) {
+                    if (row.atom[b] < row.atom[a])
+                        continue;
+                    // Each atom pair contributes a 3x3 outer product. In band
+                    // storage successive Cartesian rows start width_ - 1 apart.
+                    const size_t i = 3 * row.atom[a], j = 3 * row.atom[b];
+                    double* block = band_.data() + i * width_ + (j - i);
+                    const auto& left = row.gradient[a];
+                    const auto& right = row.gradient[b];
+                    const size_t stride = width_ - 1;
+                    if (i == j) {
+                        for (int d = 0; d < 3; ++d)
+                            for (int e = d; e < 3; ++e)
+                                block[d * stride + e] += left[d] * right[e];
+                    } else {
+                        for (int d = 0; d < 3; ++d)
+                            for (int e = 0; e < 3; ++e)
+                                block[d * stride + e] += left[d] * right[e];
+                    }
+                }
+        size_t missing = n;
+        for (size_t i = 0; i < n; ++i) {
+            double* row = band_.data() + i * width_;
+            if (offsets_[i / 3] == offsets_[i / 3 + 1]) {
+                row[0] = 1;
+                continue;
+            }
+            size_t end = std::min(width_, n - i);
+            if (!(row[0] > cutoff * scale_)) {
+                if (missing != n)
+                    return false;
+                missing = i;
+                std::fill_n(row, end, 0.);
+                row[0] = 1;
+                continue;
+            }
+            row[0] = 1 / std::sqrt(row[0]);
+            for (size_t j = 1; j < end; ++j)
+                row[j] *= row[0];
+            for (size_t j = 1; j < end; ++j) {
+                double* next = row + j * width_;
+                for (size_t k = j; k < end; ++k)
+                    next[k - j] -= row[j] * row[k];
+            }
+        }
+        std::fill(null_.begin(), null_.end(), 0.);
+        if (missing != n) {
+            null_[missing] = 1;
+            backsolve(null_);
+            double length = norm(null_);
+            for (double& z : null_)
+                z /= length;
+            apply(false, null_, check);
+            if (!(norm(check) <= cutoff))
+                return false;
+            band_[missing * width_] = 0;
+        }
+        return true;
+    }
 
   public:
     std::vector<Primitive> rows;
@@ -88,11 +172,30 @@ class WilsonMatrix {
                 if (!fixed[a])
                     incidence_[next[a]++] = {i, j};
             }
+        // Keep storage linear and avoid factoring structurally deficient systems.
+        size_t mobile = 0;
+        for (size_t a = 0; a < fixed.size(); ++a)
+            if (offsets_[a] != offsets_[a + 1])
+                mobile += 3;
+        width_ = 0;
+        if (rows.size() + 1 >= mobile && mobile > 0) {
+            for (const auto& row : rows) {
+                auto [lo, hi] = std::minmax_element(
+                    row.atom.begin(), row.atom.begin() + row.count);
+                width_ = std::max(width_, size_t(3 * (*hi - *lo + 1)));
+            }
+            // Bound triangular storage by the sparse incidence storage budget.
+            if (width_ * fixed.size() > 3 * incidence_.size())
+                width_ = 0;
+        }
+        band_.resize(width_ * 3 * fixed.size());
+        null_.resize(width_ ? 3 * fixed.size() : 0);
         workspace_.resize(wilson_workspace(3 * fixed.size(), rows.size()));
     }
 
     template <class Image>
     bool update(const Vector& x, Image image, Vector& q) {
+        factored_ = false;
         scale_ = 0;
         for (int i = 0; i < int(rows.size()); ++i) {
             auto& row = rows[i];
@@ -162,6 +265,38 @@ class WilsonMatrix {
         if (beta == 0 || scale_ == 0)
             return true;
         const double cutoff = 1e-12 * scale_, tolerance = cutoff * beta;
+        if (width_ && (factored_ || factor(cutoff, transpose ? v : u))) {
+            factored_ = true;
+            auto y = transpose ? u : v;
+            if (transpose) {
+                double projection =
+                    std::inner_product(b.begin(), b.end(), null_.begin(), 0.);
+                for (size_t i = 0; i < b.size(); ++i)
+                    y[i] = b[i] - projection * null_[i];
+            } else {
+                apply(true, b, y);
+            }
+            for (size_t i = 0; i < y.size(); ++i) {
+                const double* row = band_.data() + i * width_;
+                y[i] *= row[0];
+                for (size_t j = 1; j < std::min(width_, y.size() - i); ++j)
+                    y[i + j] -= row[j] * y[i];
+            }
+            backsolve(y);
+            if (transpose) {
+                apply(false, y, x);
+            } else {
+                double projection =
+                    std::inner_product(y.begin(), y.end(), null_.begin(), 0.);
+                for (size_t i = 0; i < x.size(); ++i)
+                    x[i] = y[i] - projection * null_[i];
+            }
+            apply(transpose, x, r, b, 1);
+            apply(!transpose, r, normal);
+            if (norm(normal) <= tolerance)
+                return true;
+            std::fill(x.begin(), x.end(), 0.);
+        }
         for (size_t i = 0; i < u.size(); ++i)
             u[i] = b[i] / beta;
         apply(!transpose, u, v);
@@ -171,7 +306,8 @@ class WilsonMatrix {
         for (size_t i = 0; i < v.size(); ++i)
             w[i] = v[i] /= alpha;
         double phi = beta, rho = alpha;
-        for (int k = 0; k < 256; ++k) {
+        constexpr int limit = 256;
+        for (int k = 0; k < limit; ++k) {
             ++iterations;
             auto advance = [&](bool t, auto from, auto to, double a) {
                 apply(t, from, to, to, a);
@@ -193,6 +329,11 @@ class WilsonMatrix {
                 w[i] = v[i] - s * alpha / h * w[i];
             }
             phi *= s;
+            // LSQR estimates ||A^T r|| as alpha * |c * phi|. Only the
+            // explicit residual below can accept a solve. Always check the
+            // last iterate, including when the recurrence loses accuracy.
+            if (k + 1 < limit && alpha * std::abs(c * phi) > tolerance)
+                continue;
             apply(transpose, x, r, b, 1);
             apply(!transpose, r, normal);
             if (norm(normal) <= tolerance)

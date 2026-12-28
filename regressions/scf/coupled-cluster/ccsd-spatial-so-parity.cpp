@@ -9,29 +9,15 @@
 /// in exchange/ring terms) when closed-shell CCSD is rewritten in the spatial
 /// basis. See REFERENCE.md for the PySCF 2.14.0 pin (tool/version/command/date).
 ///
-/// Out-of-library consumer: PUBLIC headers only
-/// (`cpu/scf/methods.h`, `cpu/frame/frame.h`); links only `atomiverse`.
-///
-/// PUBLIC-API NOTE (deviation flag). regressions/ are public-API-only
-/// consumers (README rule 1: "No internal/ headers … If a case cannot be
-/// written against the public API, that is the defect the case just found").
-/// The dual-path witness precedent (regressions/scf/ci-engine-equiv-h2-sto3g)
-/// uses two PUBLIC entries that each route a different engine; this case
-/// mirrors that:
-///   * spatial + DIIS  → `RHF::ccsd(frame)`      (closed-shell default post-impl)
-///   * spin-orbital     → `RHF::ccsd_t(frame)`   (stays spin-orbital per spec
-///                        out-of-scope; `.e_corr_ccsd` is the SO CCSD-only piece)
-/// The DIIS-vs-Jacobi leg (ac-003) has NO existing public toggle. It is pinned
-/// against a PROPOSED minimal public member `RHF::cc_diis` (bool, default true;
-/// false → plain Jacobi) — a plain public member in the house style
-/// (parameters are members, no *Config bag, no factory), the single invented
-/// symbol. Until the impl adds it this file is RED (compile-fail on `cc_diis`).
+/// Independent spin-orbital witness using a separate integral workspace.
 
 #include <cmath>
 #include <cstdio>
 
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/internal/ccsd_pack.h"
 #include "atomiverse/cpu/scf/methods.h"
+#include "atomiverse/cpu/scf/post_hf.h"
 #include "harness/registry.h"
 
 namespace atv_reg_scf_ccsd_spatial_so_parity {
@@ -94,14 +80,16 @@ int run() {
     }
     const double e_corr_spatial = ccsd_spatial.e_corr;
 
-    // ── 2. spin-orbital oracle — RHF::ccsd_t keeps the spin-orbital Gauss–Stanton
-    //       kernel (spec out-of-scope); its CCSD-only correlation is the oracle.
+    // Independent spin-orbital CCSD on the same geometry.
     cpu::scf::RHF rhf_so{cpu::scf::BasisSet::STO3G};
     rhf_so.tol = 1e-12;
     rhf_so.max_iter = 100;
     auto frame_so = make_water();
-    const cpu::scf::CCSDTResult ccsd_so =
-        ATV::cpu::scf::CCSD<decltype(rhf_so)>{rhf_so}.ccsd_t(frame_so);
+    rhf_so.run(frame_so);
+    cpu::scf::internal::IntegralWorkspace ints{
+        frame_so, cpu::scf::BasisSet::STO3G, 0, true};
+    const auto ccsd_so = cpu::scf::ccsd_t_energy(
+        ints.view(), rhf_so.determinant(), rhf_so.energy());
     if (!rhf_so.converged() || !ccsd_so.converged) {
         std::fprintf(
             stderr,

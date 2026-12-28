@@ -55,3 +55,17 @@ for name in ("he", "h2", "water"):
             assert short_ref.converged() and not short.converged()
         else:
             raise AssertionError(f"{name} converged early with cap {n - 1}")
+    if name == "water":
+        # PySCF 2.15.1, see REFERENCE.md. Test the small increment separately.
+        for frozen, increment, total in (
+            (0, -6.740968415450504e-05, -75.01252911117793),
+            (1, -6.748571270198778e-05, -75.01245084814559),
+        ):
+            mf = scf.RHF("STO-3G", tol=1e-12)
+            ct = scf.CCSD(mf, frozen=frozen).ccsd_t(frame)
+            print(json.dumps(dict(frozen=frozen, e_t=ct.e_t, e_tot=ct.e_tot)))
+            assert ct.converged
+            assert abs(ct.e_tot - total) <= 1e-7
+            assert abs(ct.e_t - increment) <= 1e-7
+            assert abs(ct.e_corr - ct.e_corr_ccsd - ct.e_t) <= 1e-12
+            assert abs(ct.e_tot - mf.energy() - ct.e_corr) <= 1e-12

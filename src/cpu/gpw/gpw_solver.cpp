@@ -874,7 +874,7 @@ internal::GpwGeometry::GpwGeometry(std::vector<GpwAtom> geometry_atoms,
                                    GpwGridTables tables, int product_levels,
                                    double rel_cutoff, double progression_factor,
                                    std::span<const double> subgrid_cutoffs_ry,
-                                   bool commensurate)
+                                   bool commensurate, bool mt_wrap_products)
     : atoms(std::move(geometry_atoms)), cell(edges),
       ao(atoms, cell.data(), periodic, eps) {
     if (!subgrid_cutoffs_ry.empty() && product_levels == 1)
@@ -889,7 +889,8 @@ internal::GpwGeometry::GpwGeometry(std::vector<GpwAtom> geometry_atoms,
         product_rel_cutoff = rel_cutoff;
         products = build_products(product_grid, ao.basis, cell.data(),
                                   product_rel_cutoff, eps, periodic,
-                                  tables == GpwGridTables::screened_products);
+                                  tables == GpwGridTables::screened_products,
+                                  mt_wrap_products);
         grid = product_grid.levels.front();
     } else {
         grid = make_uniform_grid(cell.data(), cutoff_ry);
@@ -5464,6 +5465,9 @@ static void validate_gpw_dispersion(const GpwDft& cfg) {
 
 void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
     require_gpw_xc(xc);
+    if (mt_wrap_products && !nonperiodic)
+        throw std::invalid_argument(
+            "GpwDft::build: mt_wrap_products requires nonperiodic=true");
     if (d2)
         validate_gpw_dispersion(*this);
     if (ngrids < 1)
@@ -5744,7 +5748,7 @@ GpwDft::run_atoms_(const Frame* source_frame, std::vector<GpwAtom> atoms,
     auto geometry = std::make_unique<internal::GpwGeometry>(
         std::move(atoms), cell_, cutoff_ry, eps_default, !nonperiodic, tables,
         multigrid ? ngrids : 1, multigrid ? rel_cutoff : cutoff_ry,
-        progression_factor, subgrid_cutoffs_ry, commensurate);
+        progression_factor, subgrid_cutoffs_ry, commensurate, mt_wrap_products);
     if (kpath)
         geometry->assemble_bloch_grid(
             internal::sample_kpoints(k_mesh, k_time_reversal, k_points,
@@ -5869,6 +5873,8 @@ gpw_forces_fd(const Frame& frame, const GpwDft& method, double h) {
 // ── GpwDft — Frame entries ──────────────────────────────────────────────────
 
 void GpwDft::build(const Frame& reference) {
+    // A previous SCF cannot qualify a newly built reference for correlation.
+    internal::GpwDftAccess::invalidate_reference(*this);
     if (units::needs_conversion(reference, "electronic")) {
         const auto native = units::convert(reference, "electronic");
         build(native);
@@ -5913,6 +5919,8 @@ GpwResult& GpwDft::run(const Frame& frame) {
         throw std::logic_error(
             "GpwDft::run called before build(frame) — validate the "
             "configuration first (no silent auto-build)");
+    // A failed solve must not leave old orbitals usable with the new cell.
+    internal::GpwDftAccess::invalidate_reference(*this);
     cell_ = internal::cell_from_box(frame.box);
     return run_atoms_(&frame,
                       internal::GpwDftAccess::atoms_from_frame(*this, frame));
@@ -5993,6 +6001,7 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
         throw std::runtime_error("GpwDft: independent serial replicas under "
                                  "multi-rank MPI are unsupported; GPW "
                                  "collective execution uses MPI_COMM_WORLD");
+    const bool warm_start = std::exchange(result_.converged, false);
     // Variable-cell paths write the cell between launches; re-read it.
     cell_ = internal::cell_from_box(frame.box);
     const std::vector<GpwAtom> atoms =
@@ -6017,7 +6026,7 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
         guess_C = result_.C;
         pC = &guess_C;
     }
-    if (result_.converged && result_.n_kpts == 0 && result_.P.size() > 0
+    if (warm_start && result_.n_kpts == 0 && result_.P.size() > 0
         && (!uks || result_.P_beta.size() > 0)) {
         guess_P = result_.P;
         pP = &guess_P;
@@ -6026,7 +6035,7 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
             pPb = &guess_P_beta;
         }
     }
-    if (result_.converged && result_.n_kpts > 0
+    if (warm_start && result_.n_kpts > 0
         && static_cast<int>(result_.P_k.size()) == result_.n_kpts
         && (!uks
             || static_cast<int>(result_.P_k_beta.size()) == result_.n_kpts)) {
@@ -6137,6 +6146,10 @@ std::array<double, 3> cell_from_box(const Box& box) {
             box.length(2) * units::kAngstromInBohr};
 }
 
+void GpwDftAccess::invalidate_reference(GpwDft& m) {
+    m.result_.converged = false;
+}
+
 void GpwDftAccess::set_cell(GpwDft& m, const std::array<double, 3>& cell_bohr) {
     m.cell_ = cell_bohr;
 }
@@ -6188,6 +6201,7 @@ GpwDft GpwDftAccess::clone(const GpwDft& m) {
     p.lindep_threshold = m.lindep_threshold;
     p.level_shift = m.level_shift;
     p.nonperiodic = m.nonperiodic;
+    p.mt_wrap_products = m.mt_wrap_products;
     p.local_pp_on_grid = m.local_pp_on_grid;
     p.d3 = m.d3;
     p.d3bj = m.d3bj;
