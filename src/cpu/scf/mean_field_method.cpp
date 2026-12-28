@@ -6,6 +6,7 @@
 ///        resolve_occupation live in rhf/uhf/rks/uks.cpp.
 
 #include "atomiverse/cpu/scf/methods.h"
+#include "atomiverse/cpu/scf/stages/rohf_occupation_stage.h"
 #include "atomiverse/cpu/units/frame.h"
 
 #include <algorithm>
@@ -346,6 +347,12 @@ void MeanFieldMethod<D>::ensure_driver_built_() {
                      /*order=*/-1);
     this->on(ATV::scf::Phase::mix).add_ref(*mix_stage_);
     this->on(ATV::scf::Phase::diagonalize).add_ref(*diag_stage_);
+    if (rohf && is_hf_)
+        this->on(ATV::scf::Phase::diagonalize)
+            .add(RohfOccupationStage(n_basis_, n_alpha_, n_beta_,
+                                     F_alpha_uncoupled_, C_alpha_, C_beta_,
+                                     eig_alpha_, eig_beta_),
+                 +1);
     this->on(ATV::scf::Phase::density).add_ref(*density_stage_);
     this->add_criterion_ref(*converged_stage_);
 

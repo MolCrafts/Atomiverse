@@ -28,6 +28,50 @@ environment `buildenv-gcc/2026.03-mpich`, see the repository build notes).
 Pins are offline PySCF **2.14.0** runs; nothing in ctest imports PySCF.
 Roadmap row: `docs/roadmap/hartree-fock.md`.
 
+## Choosing the open orbitals
+
+ROHF fills the lowest effective orbitals with pairs first. It selects
+the remaining single occupations by the expectation of the physical
+alpha Fock before DIIS mixing. The common orbitals are stored closed,
+open, then virtual, in effective energy order within each group.
+At equal alpha scores the earlier effective orbital wins.
+
+For triplet oxygen beside four waters, eight DIIS vectors can leave the
+residual above the requested threshold after 200 iterations. Use twelve
+for this example, run from the repository root with the HF package installed.
+
+```python
+import json
+from pathlib import Path
+
+import molpy
+import numpy as np
+from atomiverse.scf import ROHF
+
+deck = json.loads(Path("benchmarks/systems/hf.json").read_text())["o2_water4"]
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for key, values in zip("xyz", np.array(deck["positions_angstrom"], dtype=float).T):
+    atoms.insert(key, values.copy())
+z = np.array(deck["atomic_numbers"], dtype=np.uint32)
+atoms.insert("atomic_number", z)
+atoms.insert("mass", np.where(z == 8, 15.999, 1.008))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+method = ROHF(basis="def2-SVP", n_alpha=29, n_beta=27, tol=1e-12, max_iter=200)
+method.init_guess = "minao"
+method.damping = 0.0
+method.diis_start_cycle = 1
+method.diis_space = 12
+method.conv_tol_grad = 1e-8
+forces = method.forces(frame)
+if not method.converged():
+    raise RuntimeError("ROHF did not converge")
+print(method.energy(), forces)  # Hartree and eV/Å
+```
+
 ## References
 
 - C. C. J. Roothaan, *Rev. Mod. Phys.* **32**, 179 (1960) — ROHF.

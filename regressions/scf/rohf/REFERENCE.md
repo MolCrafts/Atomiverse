@@ -344,3 +344,64 @@ forces in Ha/Bohr, in the order above.
 ```json
 [[0.0000032643781033847574,0.0000018846890079693424,0.11708971274958024],[0.0000032643780971675085,0.000001884689000863915,-0.11708971274953939],[-0.0000032643780931707056,0.00000188468900930161,0.1170897127496282],[-0.000003264378092282527,0.0000018846890013080042,-0.11708971274964419],[4.764058333617313e-16,-0.0000037693780559067136,0.11708971274909707],[-1.8785658753356556e-15,-0.000003769378056794892,-0.11708971274908286]]
 ```
+
+## Solvated triplet oxygen, spherical def2-SVP
+
+Use the neutral `o2_water4` entry of `benchmarks/systems/hf.json` in
+the two def2-SVP rows. O₂ is at x = −4 Å beside the first four waters
+of water_chain16. The 56 electrons occupy 27 closed and two open orbitals.
+Run `python tools/pyscf_oracle/pin_rohf_solvated.py` with PySCF 2.15.1.
+Both methods use MINAO, zero damping and shift, CDIIS from cycle 1,
+200 cycles, 1e-12 Ha energy change and 1e-8 residual. Use **12** vectors
+for these rows. With eight both programs exhausted 200 iterations and
+PySCF retained open indices 27 and 28 throughout (zero based).
+
+PySCF measures the Euclidean orbital gradient and reports the Frobenius
+norm of successive spin density differences. Cycle 24 gave 6.02175e-9
+and 2.03531e-8 respectively before the extra unshifted diagonalization.
+Atomiverse measures the Frobenius norm of the orthogonalized effective
+Fock commutator with total density. Compare both public Frame energies
+within 1e-8 Ha and every negative force within 1e-6 Ha/Bohr of this
+final PySCF nuclear gradient in deck order.
+
+```text
+E (Ha) = -453.30894886409817
+-0.00024966910681523125 2.33033051002543e-16 -0.11754790647202107
+2.8354106479833163e-05 -2.675711800341499e-16 0.11753284707222988
+0.0011715690582032035 -2.1552521483254637e-15 0.018846022388565142
+-0.00019112810237494407 0.01118391829117682 -0.009418720198786756
+-0.00019112810237516958 -0.011183918291169714 -0.009418720198781427
+7.914128433228473e-05 -3.3796748937538394e-15 0.019629560476138064
+-2.053767595777342e-05 0.011281408863175635 -0.009811779293963596
+-2.0537675957756074e-05 -0.011281408863169418 -0.009811779293948275
+-6.133463763591251e-05 2.951857747073389e-15 0.01963262386425857
+1.3117467193624055e-05 0.011281793186923128 -0.009814328761553748
+1.31174671935963e-05 -0.011281793186918687 -0.009814328761557745
+-0.0009443810679177211 2.96191511662927e-15 0.018920810120641285
+0.00018670849280666424 0.011178287886382421 -0.009462150470503694
+0.00018670849280666424 -0.011178287886371319 -0.009462150470503916
+```
+
+Compile `solvated.cpp` against Atomiverse with HF enabled. Pass an output
+filename and feed its standard input one row of Z x y z per atom in Å.
+Pass that file to the pin script as its sole argument. Both programs use
+the same normalized spherical AO order. Each singular value of Crefᵀ S C
+must equal one within 1e-8 separately for closed and open spaces, allowing
+sign changes and rotations within each space.
+
+After diagonalization the first 27 effective eigenvectors are closed.
+Following PySCF scf/rohf.py get_occ and _fill_rohf_occ, select the two
+lowest physical alpha expectations among the remaining columns. A single
+Fα C panel product and column dot products cost O(n² (r − nβ)) at AO size
+n and retained rank r. The crossing unit isolates this rule since this
+deck alone cannot distinguish the orderings.
+
+For the common Fock, write Δ = (Fα − Fβ)/2 and Fc = (Fα + Fβ)/2.
+In PySCF's six projector terms and their transposes, replacing both spin
+Focks by Fc gives (Pc + Po + Pv)ᵀ Fc (Pc + Po + Pv) = Fc. The two
+corrections combine into A = Poᵀ Δ (Pv − Pc), so the effective Fock is
+Fc + A + Aᵀ. Form Po = (Dα − Dβ) S and Pv − Pc = I − (Dα + Dβ) S
+directly. This takes four dense matrix products per cycle instead of
+fifteen, with O(n³) work and two O(n²) scratch matrices. The sum identity
+also holds for fractional initial densities because it requires no
+idempotency.

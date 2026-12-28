@@ -1401,6 +1401,19 @@ def test_casci_rejects_odd_active_electron_count_without_frame_write():
     assert frame.meta["energy"] == -314.15
 
 
+def test_rohf_triplet_energy_matches_spherical_oxygen_pin():
+    frame = diatomic_frame(1.2075, element=8, mass=15.999)
+    method = scf.ROHF(basis="def2-SVP", n_alpha=9, n_beta=7, tol=1e-12, max_iter=200)
+    method.init_guess = "minao"
+    method.conv_tol_grad = 1e-8
+    method.diis_space = 12
+    method.diis_start_cycle = 1
+    method.damping = 0.0
+    method.run(frame)
+    assert method.converged()
+    assert frame.meta["energy"] / 27.211386245988 == pytest.approx(-149.47044122458985, abs=1e-8)
+
+
 def test_cpu_ccsd_t_publishes_corrected_total():
     frame = water_frame()
     mf = scf.RHF("STO-3G", tol=1e-12)
