@@ -64,3 +64,11 @@ def test_run_retains_reference_and_returns_owned_arrays(response):
     assert dark.tda and dark.alda == (xc == "LSDA")
     assert not dark.transition_dipole_au.any() and not dark.oscillator_strength.any()
     assert 0 < dark.energy_ev[0] < energy[0]
+
+
+def test_full_response_rejects_converged_cam():
+    mf = av.RKS("STO-3G", "CAMB3LYP")
+    mf.run(h2_frame())
+    assert mf.converged()
+    with pytest.raises(ValueError, match="range-separated"):
+        scf.TDDFT(mf).run(1)

@@ -1485,8 +1485,21 @@ On RKS, `TDA(mf)` selects `RKSTDA` and solves the excitation block alone (`tda=T
 includes de-excitations. Both retain the reference and raise `RuntimeError`
 if its latest RKS run has yet to converge. For RHF references use `TDA(rhf)`.
 Use a stable closed shell and a supported local, GGA or global hybrid
-functional such as LSDA, PBE or B3LYP. Range-separated hybrids and custom
-providers without a response kernel raise `ValueError`.
+functional such as LSDA, PBE or B3LYP. TDA also accepts CAM-B3LYP in both
+spin channels. Full TDDFT rejects range-separated hybrids. Both methods
+raise `ValueError` for custom providers without a response kernel.
+
+Using the hydrogen frame above, request the lowest CAM-B3LYP singlet
+and triplet with short- and long-range exchange included.
+
+```python
+cam = RKS("STO-3G", "CAMB3LYP", tol=1e-10)
+cam.grid = "MatchPySCF"
+cam.run(frame)
+response = TDA(cam)
+print(response.run(1).energy_ev)
+print(response.run(1, ExcitationChannel.triplet).energy_ev)
+```
 
 Request from one through the number of occupied orbitals times the number
 of virtual orbitals. Counts outside this interval raise `ValueError`.
