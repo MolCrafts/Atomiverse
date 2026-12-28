@@ -9,6 +9,7 @@
 #include "atomiverse/cuda/device/event_ring.cuh"
 #include "atomiverse/cuda/device/nvtx.cuh"
 
+#include "atomiverse/cpu/dynamics/internal/masses.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/dynamics/nve_limit.cuh"
@@ -1081,6 +1082,7 @@ void MultiGpu::destroy_frames() {
 
 void MultiGpu::partition(const cpu::Frame& global, double ghost_headroom,
                          double migrate_headroom) {
+    cpu::md::internal::require_masses(global, 0, "MultiGpu::partition");
     destroy_frames();
     if (!(ghost_headroom >= 0.0) || !(migrate_headroom >= 0.0))
         throw std::invalid_argument(

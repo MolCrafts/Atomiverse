@@ -79,6 +79,11 @@ class NvtSllod : public cuda::Integrator, public cuda::TimestepProvider {
         return (kicked_ ? 1u : 0u) | (measured_ ? 2u : 0u);
     }
 
+    /// @brief Refuse atoms without a usable mass before the upload.
+    /// @throws std::invalid_argument naming the first offending atom.
+    void check_frame(const cpu::Frame& frame,
+                     int massless_sites) const override;
+
     void build(const BuildContext& ctx) override;
     /// @brief Host strain clock and edge-positivity check (no device work).
     void before_launch(const LaunchContext& ctx) override;

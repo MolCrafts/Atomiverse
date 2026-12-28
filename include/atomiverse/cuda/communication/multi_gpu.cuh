@@ -101,6 +101,8 @@ class MultiGpu {
     /// @param migrate_headroom Rows one subdomain may send another in one
     ///        migration, as a fraction of the largest owned count (at least
     ///        64).
+    /// @throws std::invalid_argument for an atom without a positive mass: the
+    ///         subdomains integrate their atoms.
     void partition(const cpu::Frame& global, double ghost_headroom = 0.5,
                    double migrate_headroom = 0.1);
 

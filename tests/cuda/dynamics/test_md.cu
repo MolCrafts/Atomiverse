@@ -1,11 +1,16 @@
 /// @file tests/cuda/dynamics/test_md.cu
 /// @brief Unit tests of `cuda::md::MD` (cuda/dynamics/md.cuh): the preset's
-///        `install_defaults` attaches no termination criterion.
+///        `install_defaults` attaches no termination criterion, and `run`
+///        checks the masses before the upload and returns the whole state.
 #include <gtest/gtest.h>
 
+#include <stdexcept>
 #include <string>
+#include <utility>
 
+#include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
+#include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/component/potential.cuh"
 #include "atomiverse/cuda/dynamics/md.cuh"
@@ -51,4 +56,53 @@ TEST(MD, SetRespaStoresValidatedLevelSchedule) {
         .set_level(ATV::md::RespaTerm::pair, 1);
     EXPECT_THROW(driver.set_respa(invalid), std::invalid_argument);
     EXPECT_EQ(driver.respa()->loop(0), 4);
+}
+
+namespace {
+
+/// Two free atoms whose Frame came without the listed state columns.
+ATV::cpu::Frame bare_frame() {
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(20.0);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_x)[i] = 5.0 + 5.0 * i;
+        frame.span(kAtom_mass)[i] = 12.0;
+    }
+    for (const char* key :
+         {"vx", "vy", "vz", "fx", "fy", "fz", "tag", "charge", "image"})
+        frame.block("atoms").mark_unset(key);
+    return frame;
+}
+
+} // namespace
+
+TEST(MD, RunReturnsTheStateALaterRunContinuesFrom) {
+    using namespace ATV;
+    auto frame = bare_frame();
+    cuda::md::MD sim;
+    sim.set_integrator(cuda::md::VelocityVerlet{1.0});
+    sim.on(md::Phase::force).add(StubForceEvaluator{});
+    sim.build();
+    sim.run(frame, 1);
+    const auto& atoms = frame.block("atoms");
+    for (const char* key : {"vx", "vy", "vz", "fx", "fy", "fz", "tag", "image"})
+        EXPECT_FALSE(atoms.unset(key)) << key;
+    EXPECT_TRUE(atoms.unset("charge"));
+}
+
+TEST(MD, RunRefusesAZeroMassAtEveryRunBoundary) {
+    using namespace ATV;
+    auto frame = bare_frame();
+    cuda::md::MD sim;
+    sim.set_integrator(cuda::md::VelocityVerlet{1.0});
+    sim.on(md::Phase::force).add(StubForceEvaluator{});
+    sim.build();
+    frame.span(kAtom_mass)[1] = 0;
+    EXPECT_THROW(sim.run(frame, 1), std::invalid_argument);
+    EXPECT_TRUE(std::as_const(frame).block("atoms").unset("vx"));
+    frame.span(kAtom_mass)[1] = 12.0;
+    EXPECT_NO_THROW(sim.run(frame, 1));
+    frame.span(kAtom_mass)[1] = 0;
+    EXPECT_THROW(sim.run(frame, 1), std::invalid_argument);
 }

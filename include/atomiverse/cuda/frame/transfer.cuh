@@ -20,6 +20,10 @@ namespace cuda {
 /// Copies positions, velocities, forces, energy, kinetic energy, stress,
 /// and box from device to host.
 ///
+/// Velocities, tags and charges that the caller's Frame did not have stay
+/// `cpu::Column::unset`, and so do image counts while they are all zero: a
+/// caller that computed them ends that state with a mutable `span`.
+///
 /// Coordinates are reconstructed from primary + correction, forces decoded
 /// from fixed point. A recorded `ForceFault` throws before anything is
 /// copied: the device state is then invalid.

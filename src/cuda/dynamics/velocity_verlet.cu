@@ -2,6 +2,7 @@
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/dynamics/internal/masses.h"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
@@ -33,6 +34,7 @@ __global__ void initial_integrate(
         return;
     box = box.current();
     int i = blockIdx.x * blockDim.x + threadIdx.x;
+    // Zero mass: a virtual site, placed from its parents (`check_frame`).
     if (i >= n || mass[i] == 0)
         return;
     const mixed_t scale = mixed_t(0.5) * dt * ftm2v / mass[i];
@@ -63,6 +65,7 @@ final_integrate(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
     if (!forces_consumable(fault, tag, step_ptr, step))
         return;
     int i = blockIdx.x * blockDim.x + threadIdx.x;
+    // Zero mass: a virtual site, placed from its parents (`check_frame`).
     if (i >= n || mass[i] == 0)
         return;
     const mixed_t scale = mixed_t(0.5) * dt * ftm2v / mass[i];
@@ -72,6 +75,11 @@ final_integrate(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
 }
 
 } // anonymous namespace
+
+void VelocityVerlet::check_frame(const cpu::Frame& frame,
+                                 int massless_sites) const {
+    cpu::md::internal::require_masses(frame, massless_sites, "VelocityVerlet");
+}
 
 void VelocityVerlet::launch(const LaunchContext& ctx) {
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);

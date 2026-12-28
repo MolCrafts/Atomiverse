@@ -116,10 +116,6 @@ class DensityRecorder : public AsyncRecorder {
         const auto grid = cpu::eval_density_grid(
             species_, hx_, hy_, hz_, reinterpret_cast<const double*>(v.payload),
             n_basis_, nx_, ny_, nz_, padding_);
-        if (grid.empty())
-            throw std::runtime_error(
-                "cuda::DensityRecorder: atomic numbers / AO count are not "
-                "covered by the STO-3G density evaluator");
         cpu::Frame geometry(v.n_atoms);
         auto z_col = geometry.span(kAtom_atomic_number);
         auto gx = geometry.span(kAtom_x);

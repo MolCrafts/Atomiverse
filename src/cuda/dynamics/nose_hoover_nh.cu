@@ -3,6 +3,7 @@
 ///        thermostat, or NVT. Scalar NHC laws are shared with CPU.
 #include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/dynamics/internal/masses.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/dynamics/distance_constraints.cuh"
@@ -448,6 +449,11 @@ NoseHooverNH::NoseHooverNH(double temperature, double tau_t, double pressure,
 NoseHooverNH::~NoseHooverNH() = default;
 NoseHooverNH::NoseHooverNH(NoseHooverNH&&) noexcept = default;
 NoseHooverNH& NoseHooverNH::operator=(NoseHooverNH&&) noexcept = default;
+
+void NoseHooverNH::check_frame(const cpu::Frame& frame,
+                               int /*massless_sites*/) const {
+    cpu::md::internal::require_masses(frame, 0, "NoseHooverNH");
+}
 
 void NoseHooverNH::build(const BuildContext& ctx) {
     if (!ctx.runtime.host_box.ortho)

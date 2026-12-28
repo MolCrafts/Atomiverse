@@ -81,6 +81,11 @@ struct backend_traits<cuda::device_tag> {
             bool provides_force() const override {
                 return backend_traits::node_outputs(*node).second;
             }
+            bool updates_owned_charges() const override {
+                if constexpr (requires { node->updates_owned_charges(); })
+                    return node->updates_owned_charges();
+                return false;
+            }
             bool provides_system_stress() const override {
                 if constexpr (requires { node->provides_system_stress(); })
                     return node->provides_system_stress();

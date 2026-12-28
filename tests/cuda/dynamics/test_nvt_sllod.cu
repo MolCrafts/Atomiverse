@@ -27,6 +27,7 @@
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/dynamics/nvt_sllod.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "cuda/dynamics/mass_check.h"
 #include "cuda/dynamics/md_parity_helpers.h"
 #include "cuda/precision_helpers.h"
 
@@ -324,4 +325,10 @@ TEST(NvtSllod, LaunchMatchesReusedCpuListAcrossEarlierAndCoincidentCrossings) {
         EXPECT_EQ(device.span(kAtom_image)(kN, 1), 1);
         expect_same_state(device, reference, kTol);
     }
+}
+
+TEST(NvtSllod, CheckFrameRefusesUnusableMass) {
+    atv_test::dynamics::expect_mass_check(
+        ATV::cuda::md::NvtSllod{300.0, 100.0, 1.0, 0.0, 3},
+        /*accepts_sites=*/false);
 }

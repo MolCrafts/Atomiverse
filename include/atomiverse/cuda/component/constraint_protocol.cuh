@@ -42,6 +42,12 @@ class ConstraintProvider {
     virtual void
     count_constraints_by_type(const cpu::Frame& frame,
                               std::vector<BigInt>& by_type) const = 0;
+
+    /// @brief Zero-mass atoms this component places from other atoms: the
+    ///        only atoms an integrator may skip instead of moving. Mirrors
+    ///        `cpu::ConstraintProvider::n_massless_sites`.
+    /// @return Count of placed sites.
+    virtual int n_massless_sites() const { return 0; }
 };
 
 } // namespace cuda

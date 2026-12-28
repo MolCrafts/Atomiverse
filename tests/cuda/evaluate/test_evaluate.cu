@@ -3,12 +3,13 @@
 ///        a failed build or launch discards the pass's results, tears the
 ///        device state down and leaves the same component retryable; a
 ///        failing destroy does not stop the cleanup of the others and does
-///        not mask the launch error.
+///        not mask the launch error; a pass adds only the columns it computed.
 
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include <gtest/gtest.h>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace {
@@ -81,6 +82,43 @@ std::uint64_t site_calls(const Profile& profile, const std::string& component) {
 
 /// @brief Parameter: true = the build fails, false = the launch fails.
 class Evaluate : public ::testing::TestWithParam<bool> {};
+
+/// Provides an energy and, on request, declares that it assigns charges.
+class ColumnSource final : public cuda::Component {
+  public:
+    explicit ColumnSource(bool updates) : updates_(updates) {}
+    std::string name() const override { return "column_source"; }
+    bool provides_energy() const override { return true; }
+    bool updates_owned_charges() const override { return updates_; }
+    void launch(const cuda::LaunchContext&) override {}
+
+  private:
+    bool updates_;
+};
+
+TEST(Evaluate, RunAddsOnlyTheColumnsItComputed) {
+    const char* const optional[] = {"vx", "vy",  "vz",     "fx",   "fy",
+                                    "fz", "tag", "charge", "image"};
+    const auto run = [&](bool forces, bool charges) {
+        cpu::Frame frame(2);
+        frame.span(kAtom_x)[1] = 3;
+        for (const char* key : optional)
+            frame.block("atoms").mark_unset(key);
+        cuda::Evaluate eval(forces);
+        eval.set_evaluator(ColumnSource{charges});
+        eval.build();
+        eval.run(frame);
+        std::string added;
+        for (const char* key : optional)
+            if (!frame.block("atoms").unset(key))
+                added += std::string(key) + " ";
+        return added;
+    };
+    EXPECT_EQ(run(false, false), "");
+    EXPECT_EQ(run(true, false), "fx fy fz ");
+    // Also when every assigned charge is zero.
+    EXPECT_EQ(run(false, true), "charge ");
+}
 
 TEST(Evaluate, RunRejectsDeviceFaultBeforePublishingResults) {
     FailingEvaluator component;

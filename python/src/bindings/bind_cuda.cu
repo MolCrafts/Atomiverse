@@ -184,7 +184,8 @@ struct ElectrodeBoundary {
     static void prepare(cuda::ElectrodeChargeObserver& observer,
                         cpu::Frame& frame) {
         if constexpr (std::is_same_v<cuda::force_t, float>)
-            observer.fixed_input_ = frame.span(kAtom_charge).data();
+            observer.fixed_input_ =
+                std::as_const(frame).span(kAtom_charge).data();
     }
 };
 } // namespace ATV::python

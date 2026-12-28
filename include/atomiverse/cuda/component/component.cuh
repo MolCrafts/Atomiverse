@@ -31,6 +31,9 @@
 #include "atomiverse/cuda/frame/frame.cuh"
 
 namespace ATV {
+namespace cpu {
+class Frame;
+} // namespace cpu
 namespace cuda {
 
 class NeighborConsumer; // opt-in neighbor protocols (neighbor_protocol.cuh)
@@ -171,6 +174,16 @@ class Component {
 
     virtual bool requires_system_stress() const { return false; }
     virtual bool provides_system_stress() const { return false; }
+
+    /// @brief Refuse a host Frame this component cannot run on. The backend
+    ///        asks every component before it uploads anything, because
+    ///        `build()` sees only device columns.
+    /// @param frame Host Frame about to be uploaded.
+    /// @param massless_sites Zero-mass atoms the loaded plan places
+    ///        (`ConstraintProvider::n_massless_sites`).
+    /// @throws std::invalid_argument saying what to correct.
+    virtual void check_frame(const cpu::Frame& /*frame*/,
+                             int /*massless_sites*/) const {}
 
     /// @brief True when this plugin contributes a system energy term.
     /// @return Dimensionless predicate. Default false; energy kinds override.

@@ -59,6 +59,7 @@ class NddoMethod : public cuda::Driver<ATV::nddo::Phase>,
     bool built() const noexcept;
     bool provides_energy() const { return true; }
     bool provides_force() const { return true; }
+    bool updates_owned_charges() const { return true; }
     bool provides_system_stress() const { return false; }
     int default_budget() const override { return -1; }
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override;

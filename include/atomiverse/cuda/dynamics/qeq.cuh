@@ -61,6 +61,7 @@ class QEq : public Component, public NeighborConsumer {
     int n_solved() const { return static_cast<int>(charges_.size()); }
 
     std::string name() const override { return "qeq"; }
+    bool updates_owned_charges() const override { return true; }
     ProfileCategory profile_category() const override {
         return ProfileCategory::modify;
     }

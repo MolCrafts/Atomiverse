@@ -127,6 +127,11 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
     bool graph_capturable() const override { return true; }
     std::uint64_t graph_epoch() const override { return epoch_; }
     void initialize_forces(const LaunchContext& ctx) override;
+    /// @brief Refuse atoms without a usable mass before the upload.
+    /// @throws std::invalid_argument naming the first offending atom.
+    void check_frame(const cpu::Frame& frame,
+                     int massless_sites) const override;
+
     void build(const BuildContext& ctx) override;
     /// @brief Host mirror of the ramped target (`T_target()`).
     void before_launch(const LaunchContext& ctx) override;
