@@ -115,4 +115,5 @@ def test_cuda_polarizability_converges_on_parallel_waters(waters):
     actual = gpu.polarizability(frame)
     assert gpu.last_scf_on_device()
     assert gpu.energy() == pytest.approx(cpu.energy(), rel=1e-9)
-    np.testing.assert_allclose(actual, expected, rtol=1e-9, atol=1e-12)
+    # Zero by symmetry off the diagonal, next to diagonal elements up to 82.
+    np.testing.assert_allclose(actual, expected, rtol=1e-9, atol=1e-11)

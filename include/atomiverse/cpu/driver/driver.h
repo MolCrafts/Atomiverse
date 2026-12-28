@@ -544,6 +544,9 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// Resets outer_status before the run so a stale flag from a prior
     /// invocation cannot leak into this one.
     void setup_pass(cpu::Frame& frame) {
+        // An uncompiled component would be skipped without a word.
+        if (!this->is_built())
+            build();
         if (!units::has_frame_units(frame))
             units::annotate(frame, uses_electronic_frame()
                                        ? "electronic"
@@ -656,6 +659,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
                 publish_dof_(frame, this->backend_->context());
             return false;
         }
+        if (!this->is_built())
+            build();
         // A borrowed force source can change after build() or between
         // independent Frames. Stamp the parameters used by the first kick.
         if constexpr (std::is_same_v<PhaseEnum, ATV::md::Phase>)

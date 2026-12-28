@@ -91,6 +91,23 @@ TEST(MD, RunReturnsTheStateALaterRunContinuesFrom) {
     EXPECT_TRUE(atoms.unset("charge"));
 }
 
+TEST(MD, RunCompilesComponentsMountedWithoutABuild) {
+    using namespace ATV;
+    auto frame = bare_frame();
+    for (const auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
+        frame.span(key)[0] = frame.span(key)[1] = 0.01;
+    cuda::md::MD sim;
+    sim.set_integrator(cuda::md::VelocityVerlet{1.0});
+    sim.on(md::Phase::force).add(StubForceEvaluator{});
+    sim.run(frame, 1);
+    EXPECT_TRUE(sim.is_built());
+    EXPECT_NE(frame.span(kAtom_x)[0], 5.0);
+
+    cuda::md::MD empty;
+    auto other = bare_frame();
+    EXPECT_THROW(empty.run(other, 1), std::runtime_error);
+}
+
 TEST(MD, RunRefusesAZeroMassAtEveryRunBoundary) {
     using namespace ATV;
     auto frame = bare_frame();

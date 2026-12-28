@@ -11,6 +11,7 @@
 /// inherit `Component`.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
@@ -300,6 +301,20 @@ class Driver {
         plan_ = builder.build(ATV::slot_count<PhaseEnum>());
         plan_.kind = kind_of(PhaseEnum{});
         plan_.phase_names = phase_names(PhaseEnum{});
+    }
+
+    /// @brief Whether `build()` has compiled every mounted component.
+    bool is_built() const {
+        return !plan_.slots.empty()
+               && std::all_of(
+                   pending_.begin(), pending_.end(), [this](const auto& pb) {
+                       const auto phase = static_cast<std::size_t>(pb.phase);
+                       const auto& ops = plan_.slots[phase].ops;
+                       return std::any_of(
+                           ops.begin(), ops.end(), [&](const auto& op) {
+                               return op.component == pb.component;
+                           });
+                   });
     }
 
     /// @brief Live mount table (survives `build()`).

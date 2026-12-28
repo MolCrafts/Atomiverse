@@ -368,6 +368,9 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     virtual void publish_schedule_(cuda::Context&) {}
 
     void setup_pass(cpu::Frame& frame) {
+        // An uncompiled component would be skipped without a word.
+        if (!this->is_built())
+            build();
         if (!units::has_frame_units(frame))
             units::annotate(frame, uses_electronic_frame()
                                        ? "electronic"

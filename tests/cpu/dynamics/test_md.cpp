@@ -231,6 +231,29 @@ TEST(MD, RunWithoutCriterionSpendsFullBudget) {
     EXPECT_EQ(integ.step_count, 5);
 }
 
+TEST(MD, RunCompilesComponentsMountedAfterTheLastBuild) {
+    using namespace ATV;
+    StubIntegrator integ;
+    StubForceEvaluator force;
+    StopAtStep stop(1);
+    cpu::md::MD d;
+    d.on(md::Phase::initial_integrate).add_ref(integ);
+    d.on(md::Phase::force).add_ref(force);
+    EXPECT_FALSE(d.is_built());
+    d.build();
+    EXPECT_TRUE(d.is_built());
+    d.on(md::Phase::end_of_step).add_ref(stop);
+    EXPECT_FALSE(d.is_built());
+    auto frame = make_trivial_frame();
+    d.run(frame, 5);
+    EXPECT_TRUE(d.is_built());
+    EXPECT_EQ(integ.step_count, 2);
+
+    cpu::md::MD empty;
+    auto other = make_trivial_frame();
+    EXPECT_THROW(empty.run(other, 1), std::runtime_error);
+}
+
 TEST(MD, RunReservesHistoryForEveryBindingOfTheSameBias) {
     using namespace ATV;
     struct CountingBias : cpu::Bias {
