@@ -625,6 +625,45 @@ included in `frame.meta["energy"]` without a spring virial. This example
 covers constant stiffness and single-rank Verlet runs. Restart files,
 variable stiffness, minimization and rRESPA are outside this interface.
 
+## Replace individual force components
+
+Use `FixSetForce` to prescribe finite forces in the run's units from the
+first Verlet kick. Pass `None` to keep an axis unchanged. Here the second
+atom keeps its incoming y force, loses its x force and receives a z force
+of −0.1. Its velocity is free to evolve.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import FixSetForce
+from atomiverse.md import MD, FixGravity
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+atoms.insert("x", np.array([3.0, 6.0]))
+for key in ("y", "z", "vx", "vy", "vz"):
+    atoms.insert(key, np.zeros(2))
+frame["atoms"] = atoms
+md = MD(device="cpu", units="lj", dt=0.002)
+md.set_evaluator(FixGravity(2, 1, 0, 0))
+fix = FixSetForce(0, None, -0.1, type_id=2)
+md.set_evaluator(fix)
+md.run(frame, 1)
+np.testing.assert_allclose(fix.original_force, [2, 0, 0])
+np.testing.assert_allclose(frame["atoms"]["fx"], [2, 0])
+```
+
+Omit `type_id` to select all owned atoms. A positive selector reads the
+current type at every evaluation. The read-only `original_force` sums
+all incoming components over those atoms, including unchanged axes,
+and is zero for an empty selection. Setting all forces to zero preserves
+drift. This single-rank Verlet operation adds no energy or virial and
+accepts no variables, regions, minimization or rRESPA callbacks.
+
 ## Project forces onto a line or a plane
 
 Use `FixLineForce(dx, dy, dz)` to keep only the force along a direction.

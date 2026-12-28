@@ -1,0 +1,7 @@
+chapter = "molecular-dynamics.md"
+label = "Constant force replacement (LAMMPS fix setforce)"
+scope = "Single-rank Verlet with constant or unchanged axes on all atoms or a current type."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public MD replay of LAMMPS 20250722 in regressions/md/setforce."

@@ -618,6 +618,9 @@ class MD:
         raises ``TypeError`` listing the accepted types, including both LJ
         wall styles.
 
+        ``FixSetForce`` replaces selected axes before each Verlet kick. Use
+        None to preserve a component and read original_force for the incoming sum.
+
         In single-rank CPU Verlet runs, ``FixLineForce`` keeps the component
         of the accumulated force along its direction. ``FixPlaneForce`` removes
         that component. Both modify forces in place after loads such as gravity
