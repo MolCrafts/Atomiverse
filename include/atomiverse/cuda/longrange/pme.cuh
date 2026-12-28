@@ -71,6 +71,8 @@ class KSpacePME : public KSpace
     explicit KSpacePME(double alpha, double grid_spacing = 1.0, int order = 6,
                        ReciprocalKind kind = ReciprocalKind::Spme);
     ~KSpacePME() override;
+    KSpacePME(const KSpacePME&) = delete;
+    KSpacePME& operator=(const KSpacePME&) = delete;
     KSpacePME(KSpacePME&&) noexcept = default;
     KSpacePME& operator=(KSpacePME&&) noexcept = default;
 
@@ -105,6 +107,8 @@ class KSpacePME : public KSpace
 
   private:
     void enqueue_(const LaunchContext& ctx, bool want_energy, bool want_virial);
+    /// Capture `enqueue_` once per combination of its requests.
+    void capture_graphs_(const BuildContext& ctx);
     /// Graph per (eflag | vflag << 1), captured and instantiated in build.
     GraphRing graph_exec_[4];
     void* graphs_[4] = {}; ///< cudaGraph_t of each variant (for splicing).
