@@ -11,7 +11,7 @@
 /
 &ELECTRONS
  conv_thr=1.0d-16, electron_maxstep=250, mixing_beta=0.35,
- diago_full_acc=.true., diagonalization='david', diago_thr_init=1.0d-16
+ diago_full_acc=.true., diagonalization='david', diago_thr_init=1.0d-12
 /
 ATOMIC_SPECIES
 H 1.008 H_GTH_PBE_q1.gth
