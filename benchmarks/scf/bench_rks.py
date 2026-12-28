@@ -43,13 +43,10 @@ SPEC = Method(
                 "RKS",
                 xc,
                 task,
-                ["water", "water_asymmetric"]
-                if task == "forces"
-                else {
-                    "PBEsol": ["water", "water_chain12", "water_chain16"],
-                    "PBE0": ["water", "water_chain16"],
-                }.get(xc, ["water"]),
-                basis="def2-SVP",
+                ["water"]
+                + (["water_asymmetric"] if task == "forces" else [])
+                + (["water_chain12", "water_chain16"] if xc == "PBEsol" else [])
+                + (["water_chain16"] if (xc, task) == ("PBE0", "energy") else []),
             )
             for xc in ["PBE", "PBEsol", "RevPBE", "RPBE", "PBE0", "CAMB3LYP"]
             for task in ["energy", "forces"]

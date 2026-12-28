@@ -15,8 +15,8 @@ if __name__ == "__main__":
         and row.model["xc"] in {"PBEsol", "RevPBE", "RPBE"}
     ]
     cases = {(row.id, system.id) for row in rows for system in row.systems}
-    if len({row.id for row in rows}) != 12 or len(cases) != 25:
-        raise ValueError("Expected 12 distinct rows with 25 molecular GGA observations")
+    if len({row.id for row in rows}) != 12 or len(cases) != 27:
+        raise ValueError("Expected 12 distinct rows with 27 molecular GGA observations")
     for row in rows:
         oracle = next(p for p in row.participants if p.id == row.reference)
         for system in row.systems:

@@ -38,6 +38,12 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
     } == {
         "rks.pbe0.def2svp.energy": ["water", "water_chain16"],
         "rks.pbesol.def2svp.energy": ["water", "water_chain12", "water_chain16"],
+        "rks.pbesol.def2svp.forces": [
+            "water",
+            "water_asymmetric",
+            "water_chain12",
+            "water_chain16",
+        ],
         "rks.pw92.def2svp.energy": ["water", "water_chain16"],
     }
     for item in rows:
@@ -180,10 +186,10 @@ def test_spherical_gga_family(spec, task, xc, ingredients):
             assert chain.positions_angstrom == parent.positions_angstrom[:23]
     elif task == "forces":
         expected.append(("water_asymmetric", 0, 0))
-    elif xc == "PBEsol":
-        assert item.systems[1:] == systems("water_chain12", "water_chain16")
+    if spec is RKS and xc == "PBEsol":
+        assert item.systems[-2:] == systems("water_chain12", "water_chain16")
         parent = systems("water_chain16")[0]
-        for waters, chain in zip((12, 16), item.systems[1:], strict=True):
+        for waters, chain in zip((12, 16), item.systems[-2:], strict=True):
             expected.append((f"water_chain{waters}", 0, 0))
             assert chain.atomic_numbers == [8, 1, 1] * waters
             assert chain.positions_angstrom == parent.positions_angstrom[: 3 * waters]

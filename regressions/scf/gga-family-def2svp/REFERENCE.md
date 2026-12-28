@@ -34,8 +34,8 @@ error in the energy change near self-consistency. The traces cost O(N²) for
 N basis functions and accumulate in extended precision where available.
 
 [Replay the public comparison](../../../benchmarks/scf/README.md#molecular-density-functional-theory)
-with zero relative tolerance. All 25 energies must agree within 1e-8 Ha and
-each Cartesian component of the 13 force arrays within 1e-6 Ha/Bohr.
+with zero relative tolerance. All 27 energies must agree within 1e-8 Ha and
+each Cartesian component of the 15 force arrays within 1e-6 Ha/Bohr.
 The adapter first checks the Frame energy within 1e-10 Ha and the returned
 forces against the Frame columns within 1e-8 eV/Å.
 
@@ -45,6 +45,8 @@ The first 12 and all 16 waters of the canonical HF fixture
 `water_chain16` in `benchmarks/systems/hf.json` have 60 and 80 doubly occupied orbitals. Start each neutral
 singlet from MINAO with eight-vector CDIIS and no damping. Require convergence
 within 200 cycles at 1e-12 Ha in energy and 1e-8 in orbital gradient norm.
+The force rows repeat SCF on fresh Frames and compare all 108 and 144
+components with the negative PySCF gradient including grid response.
 
 | Waters | Spherical AOs | PySCF 2.15.1 total (Ha) | Main cycle | ΔE (Ha) | Main gradient norm | Extra-cycle norm |
 | --- | --- | --- | --- | --- | --- | --- |

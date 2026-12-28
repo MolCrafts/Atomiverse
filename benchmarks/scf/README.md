@@ -306,12 +306,12 @@ The PySCF records also give occupations and frontier energies in α, β order.
 A missing frontier level (for example the β HOMO of H₂⁺) is null.
 
 For a larger closed-shell convergence check, select the performance tier of
-`rks.pbesol.def2svp.energy`. The 12-water system uses the first 36 atoms of
+`rks.pbesol.def2svp.energy` or `rks.pbesol.def2svp.forces`. The 12-water system uses the first 36 atoms of
 `water_chain16`. Both systems use the same spherical basis and level-3 grid
 as the water monomer. PySCF reports the main iteration count, energy change
 and orbital gradient norm separately from the extra-cycle gradient norm.
 
-To compare these 25 def2-SVP calculations with the
+To compare these 27 def2-SVP calculations with the
 [archived PySCF results](../../regressions/scf/gga-family-def2svp/REFERENCE.md),
 run the following from the repository root with the HF-enabled Python package
 and benchmark dependencies installed.
