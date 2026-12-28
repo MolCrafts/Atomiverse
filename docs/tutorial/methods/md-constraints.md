@@ -93,8 +93,7 @@ about bulk MD throughput. Neither section is perf-exempt; gate
 
 **Shared limitations.** Rigid two-water footholds, not a production water
 library (no parameter database, no automatic molecule templates) and not bulk
-aqueous or electrode–water production MD. No long-range TIP4P
-(`lj/cut/tip4p/long`, PME/PPPM), TIP4P/2005 or TIP4P/Ice. No rigid
+aqueous or electrode–water production MD. For periodic single points see [implicit TIP4P with PPPM](../../user-guide/python.md#implicit-tip4p-with-periodic-pppm). These examples omit TIP4P/2005 and TIP4P/Ice. No rigid
 SETTLE/SHAKE/RATTLE constraints coupled to sites here. Parameters are
 constructor arguments; no Config bag.
 

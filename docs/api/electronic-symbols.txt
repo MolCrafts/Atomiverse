@@ -41,12 +41,16 @@
 ::: ATV::cpu::scf::CASSCFResult
 ::: ATV::cpu::scf::CCSD
 ::: ATV::cpu::scf::CCSDResult
+::: ATV::cpu::scf::Counterpoise
+::: ATV::cpu::scf::CounterpoiseResult
+::: ATV::cpu::scf::CCSDTResult
 ::: ATV::cpu::scf::D3BJ
 ::: ATV::cpu::scf::D3Zero
 ::: ATV::cpu::scf::D4
 ::: ATV::cpu::scf::DirectRPA
 ::: ATV::cpu::scf::DirectRPAResult
 ::: ATV::cpu::scf::EAADC2Result
+::: ATV::cpu::scf::EOMEACCSDResult
 ::: ATV::cpu::scf::EOMIPCCSDResult
 ::: ATV::cpu::scf::FCI
 ::: ATV::cpu::scf::FCIResult

@@ -4,7 +4,7 @@
 namespace ATV::cpu::scf::internal {
 enum class D4Reference { EEQ, GFN2 };
 
-// Same units as dftd4_fixed_charges. GFN2 reference systems cover H/C/N/O.
+// Same units as dftd4_fixed_charges. GFN2 reference systems cover H/C/N/O/F.
 D4Result
 fixed_charge_dispersion(D4Reference model, const std::vector<int>& Z,
                         const std::vector<std::array<double, 3>>& pos_bohr,

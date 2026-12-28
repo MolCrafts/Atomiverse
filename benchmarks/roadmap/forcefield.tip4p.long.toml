@@ -1,0 +1,7 @@
+chapter = "force-fields.md"
+label = "Implicit TIP4P with screened Coulomb and ik PPPM"
+scope = "Local periodic Evaluate with independent LJ and Coulomb shell weights and an explicit charge mesh."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "LAMMPS 20250722 split snapshots in regressions/longrange/tip4p-long and the --long-range option in benchmarks/compare/tip4p-cut."

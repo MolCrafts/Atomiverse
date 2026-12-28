@@ -186,7 +186,7 @@ DFTB3 = _cpp.DFTB3
 #: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
 k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
 
-#: Closed-shell GFN2-xTB for isolated H/C/N/O molecules. Set
+#: Closed-shell GFN2-xTB for isolated H/C/N/O/F molecules. Set
 #: ``method.with_forces = True`` before ``single_point(frame, method)``
 #: to publish analytic forces alongside energy and Mulliken charges.
 GFN2 = _cpp.GFN2

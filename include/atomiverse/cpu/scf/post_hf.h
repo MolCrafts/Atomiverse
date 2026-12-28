@@ -16,6 +16,7 @@
 /// `ROHF`, `RKS`, …) and drives `run` itself. `MeanFieldMethod` keeps SCF
 /// `run` / `forces` only.
 #pragma once
+#include <optional>
 
 #include <memory>
 
@@ -158,10 +159,12 @@ class CASCI {
 /// @brief Closed-shell CASSCF. Mirrors `pyscf.mcscf.CASSCF(mf, ncas, nelecas)`.
 ///
 /// The orbital macro-iteration is `cpu::Driver<mc::Phase>` (`rotate →
-/// casci → gradient → check`), the same preset shape as `cpu::md::MD`:
-/// stages are mounted with `on(phase).add` in the constructor, max |g|
-/// is published on `ConvergenceMetrics`, and `OrbitalGradientConverged`
-/// decides. This type does not assign convergence.
+/// casci → gradient → check`). The constructor mounts the stages with
+/// `on(phase).add`. `OrbitalGradientConverged` requires
+/// `ConvergenceMetrics::residual` to be below `orb_tol`. Ordinary CASSCF
+/// publishes max |g_pq|, where g_pq = 2(F_pq - F_qp). Weighted CASSCF
+/// publishes the Euclidean norm of the packed antisymmetric generalized
+/// Fock matrix F - F^T, counting each nonredundant orbital pair once.
 ///
 /// PySCF 2.14.0: `pyscf/mcscf/__init__.py` `CASSCF` and
 /// `pyscf/mcscf/mc1step.py` `kernel` / `casci` / `gen_g_hop` / `rotate_mo`.
@@ -195,6 +198,17 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     CASSCF(Method& mf, int ncas_in, int nelecas_in, double orb_tol_in,
            int max_macro_in);
 
+    /// @brief Optimize common orbitals for the lowest Ms=0 roots.
+    /// @param mf Borrowed closed-shell RHF reference.
+    /// @param ncas_in Active spatial orbitals.
+    /// @param nelecas_in Even number of active electrons.
+    /// @param weights Nonnegative root weights summing to one (dimensionless).
+    /// @param orb_tol_in Tolerance on the Euclidean norm of the packed
+    ///        antisymmetric generalized Fock matrix [Hartree].
+    /// @param max_macro_in Maximum orbital iterations.
+    CASSCF(Method& mf, int ncas_in, int nelecas_in, std::vector<double> weights,
+           double orb_tol_in = 1e-8, int max_macro_in = 500);
+
     /// @brief Drop the orbital plan while its stage storage is alive.
     ~CASSCF() override;
 
@@ -207,7 +221,9 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     const int ncas;
     /// @brief Active electrons (even, closed-shell). Fixed at construction.
     const int nelecas;
-    /// @brief max |g_pq| tolerance [Hartree].
+    /// @brief Residual tolerance [Hartree] for max |g_pq| in ordinary CASSCF
+    ///        or the Euclidean norm of the packed antisymmetric generalized
+    ///        Fock matrix in weighted CASSCF.
     const double orb_tol;
     /// @brief Macro-iteration cap [dimensionless].
     const int max_macro;
@@ -291,6 +307,7 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
                         const PriorEnergy& prior);
 
     Method* mf_ = nullptr;
+    std::vector<double> weights_;
     std::unique_ptr<Loop> loop_;
     int executed_ = 0;
 };
@@ -338,7 +355,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     /// @param mf Mean-field method (not copied).
     /// @param diis_in Amplitude DIIS. False = Jacobi, same fixed point.
     /// @param frozen_in Frozen core count. UHF and RHF gradients require
-    ///        zero. RHF energies correlate all orbitals regardless of this flag.
+    ///        zero. RHF energies exclude the lowest frozen occupied MOs.
     /// @param tol_in Dimensionless amplitude tolerance, max|Δt| on RHF
     ///        and packed L2 on UHF. UHF also requires |ΔE| < 1e-12 Ha.
     /// @param max_iter_in Amplitude iteration cap [dimensionless].
@@ -355,7 +372,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
 
     /// @brief Amplitude DIIS. Fixed at construction.
     const bool diis;
-    /// @brief Frozen-core gate for `forces` (0 = correlate every occupied MO).
+    /// @brief Frozen occupied count (0 = correlate every occupied MO).
     const int frozen;
     /// @brief Amplitude tolerance [dimensionless].
     const double tol;
@@ -406,9 +423,10 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     /// @return Correlation and total energy [Hartree].
     CCSDResult run(const Frame& frame);
 
-    /// @brief (T) correction. Mirrors `pyscf.cc.ccsd.CCSD.ccsd_t`.
-    /// @param frame Geometry [Å].
-    /// @return CCSD(T) correlation pieces [Hartree].
+    /// @brief Run fresh RHF, configured spatial CCSD and canonical triples.
+    /// @param frame Geometry [Å]. Receives the corrected total in run units.
+    /// @return CCSD(T) energy components [Hartree]. The cached CCSD result
+    ///         excludes triples. At least one occupied orbital must remain.
     CCSDTResult ccsd_t(Frame& frame);
 
     /// @brief Nuclear forces on E_HF + E_CCSD [eV/Å].
@@ -426,14 +444,10 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     ///         virtuals, a non-converged SCF or CCSD, or n_states out of range.
     EOMEECCSDResult eom_ee_ccsd(Frame& frame, int n_states = 1);
 
-    /// @brief EOM-IP-CCSD ionization potentials. Mirrors
-    ///        `pyscf.cc.ccsd.CCSD.ipccsd` (`eom_gccsd.EOMIP`). Not a member
-    ///        of `RHF`.
-    /// @param frame Geometry [Å]. Drives a fresh SCF, then CCSD, then EOM.
-    /// @param n_states Number of lowest unique ionization roots (≥ 1).
-    /// @return Ionization ω [eV] plus CCSD energetics [Hartree].
-    /// @throws std::invalid_argument on a non-restricted reference, a
-    ///         non-converged SCF or CCSD, or n_states out of range.
+    /// @brief Restricted all-electron EOM-IP with spatial multiplicities.
+    /// @param frame Geometry in run units, receives the neutral CCSD total.
+    /// @param n_states Lowest real roots, from 1 through o + o²v for o occupied and v virtual orbitals.
+    /// @return E(N−1) − E(N) [eV], neutral energies and right residuals [Ha].
     EOMIPCCSDResult eom_ip_ccsd(Frame& frame, int n_states = 1);
 
     /// @brief All-electron restricted CVS-IP with spatial multiplicities.
@@ -444,14 +458,10 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     EOMIPCCSDResult cvs_eom_ip_ccsd(Frame& frame, int n_core, int n_states = 1)
         requires std::is_same_v<Method, RHF>;
 
-    /// @brief EOM-EA-CCSD electron-attachment energies. Mirrors
-    ///        `pyscf.cc.ccsd.CCSD.eaccsd` (`eom_gccsd.EOMEA`). Not a member
-    ///        of `RHF`.
-    /// @param frame Geometry [Å]. Drives a fresh SCF, then CCSD, then EOM.
-    /// @param n_states Number of lowest unique attachment roots (≥ 1).
-    /// @return Attachment ω [eV] plus CCSD energetics [Hartree].
-    /// @throws std::invalid_argument on a non-restricted reference, a
-    ///         non-converged SCF or CCSD, or n_states out of range.
+    /// @brief Restricted all-electron EOM-EA with spatial multiplicities.
+    /// @param frame Geometry in run units, receives the neutral CCSD total.
+    /// @param n_states Lowest real roots, from 1 through v + ov² for o occupied and v virtual orbitals.
+    /// @return E(N+1) − E(N) [eV], neutral energies and right residuals [Ha].
     EOMEACCSDResult eom_ea_ccsd(Frame& frame, int n_states = 1);
 
     /// @brief EOM-SF-CCSD spin-flip excitations. Mirrors
@@ -482,6 +492,8 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
 
   private:
     enum class Write { None, Overwrite, Accumulate };
+    template <class Result>
+    Result charged(Frame& frame, int n_states, std::optional<int> core);
     struct Loop;
     struct PriorEnergy {
         bool energy = false;

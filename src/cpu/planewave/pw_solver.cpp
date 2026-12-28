@@ -1259,6 +1259,9 @@ void PW::electronic_derivatives_(const Frame& frame,
         final_state_->bands = internal::extract_final_bands(
             grid, setup.ions, setup.mesh, ws.density(), ws.wfc, *this, result_,
             0, ws.wfc_k);
+        auto& extracted = *final_state_->bands;
+        result_.final_eigenvalues_ha = std::move(extracted.eigenvalues_ha);
+        result_.final_occupations = std::move(extracted.occupations);
     }
     const auto& bands = *final_state_->bands;
     if (closed_form) {

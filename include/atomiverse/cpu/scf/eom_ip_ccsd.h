@@ -2,10 +2,10 @@
 /// @brief EOM-IP-CCSD ionization potentials (public API).
 ///
 /// User path: `CCSD<RHF>{rhf}.eom_ip_ccsd(frame, n_states)` — drives closed-shell RHF,
-/// spin-orbital Gauss–Stanton CCSD, then EOM-IP on the similarity-transformed
+/// restricted spatial CCSD, then EOM-IP on the similarity-transformed
 /// Hamiltonian (Stanton & Bartlett, J. Chem. Phys. **98**, 7029 (1993);
 /// Tu, Wang & Li, J. Chem. Phys. **136**, 174102 (2012)). Matches PySCF
-/// `cc.CCSD(...).ipccsd()` / `eom_gccsd.EOMIP` on the same RHF reference.
+/// `cc.CCSD(...).ipccsd()` / `eom_rccsd.EOMIP` on the same RHF reference.
 #pragma once
 
 #include <vector>
@@ -18,8 +18,7 @@ namespace scf {
 ///        RHF → CCSD reference.
 struct EOMIPCCSDResult {
     /// @brief Ionization potentials ω = E(N−1) − E_CCSD(N) [eV], ascending
-    ///        with spatial multiplicities for CVS. The ordinary spin-orbital
-    ///        solve removes spin duplicates.
+    ///        with spatial multiplicities retained.
     std::vector<double> energy_ev;
 
     /// @brief CCSD correlation energy E_CCSD − E_HF [Hartree].
@@ -30,7 +29,7 @@ struct EOMIPCCSDResult {
     int ccsd_iterations = 0;
     /// @brief True when CCSD amplitudes converged and EOM roots were obtained.
     bool converged = false;
-    /// @brief Normalized projected right residuals [Ha], empty for ordinary IP.
+    /// @brief Normalized right residuals [Ha], projected for CVS.
     std::vector<double> residual_norm_ha;
 };
 

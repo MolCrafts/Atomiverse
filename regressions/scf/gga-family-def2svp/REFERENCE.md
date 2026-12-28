@@ -6,14 +6,15 @@ with PySCF, Pydantic and threadpoolctl installed.
 
 ```sh
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
-  python -m tools.pyscf_oracle.pin_gga_family > pyscf.jsonl
+  python -m tools.pyscf_oracle.pin_gga_family > regressions/scf/gga-family-def2svp/pyscf.jsonl
 ```
 
 The selector reads the RKS and UKS declarations in `benchmarks/scf` and calls
 `benchmarks.scf.dft.pyscf_adapter`. Each record gives the nuclear charges,
 coordinates in Å, molecular charge, spin (Nα − Nβ), explicit LibXC ingredients,
 requested model, resolved grid, AO count and SCF settings. The systems are water,
-distorted water, doublet H₂⁺, triplet O₂ and the water–OH doublet (PBEsol only). The asymmetric geometry tests all
+distorted water, doublet H₂⁺ and triplet O₂. PBEsol adds two closed-shell
+water chains and the water–OH doublet. The asymmetric geometry tests all
 nine Cartesian force components away from zero.
 
 PySCF's `scf.hf.kernel` uses the RKS or UKS `get_veff` and `energy_elec`
@@ -33,10 +34,32 @@ error in the energy change near self-consistency. The traces cost O(N²) for
 N basis functions and accumulate in extended precision where available.
 
 [Replay the public comparison](../../../benchmarks/scf/README.md#molecular-density-functional-theory)
-with zero relative tolerance. All 23 energies must agree within 1e-8 Ha and
-each Cartesian component of the 13 force arrays within 1e-6 Ha/Bohr.
+with zero relative tolerance. All 27 energies must agree within 1e-8 Ha and
+each Cartesian component of the 15 force arrays within 1e-6 Ha/Bohr.
 The adapter first checks the Frame energy within 1e-10 Ha and the returned
 forces against the Frame columns within 1e-8 eV/Å.
+
+## Restricted PBEsol water chains
+
+The first 12 and all 16 waters of the canonical HF fixture
+`water_chain16` in `benchmarks/systems/hf.json` have 60 and 80 doubly occupied orbitals. Start each neutral
+singlet from MINAO with eight-vector CDIIS and no damping. Require convergence
+within 200 cycles at 1e-12 Ha in energy and 1e-8 in orbital gradient norm.
+The force rows repeat SCF on fresh Frames and compare all 108 and 144
+components with the negative PySCF gradient including grid response.
+
+| Waters | Spherical AOs | PySCF 2.15.1 total (Ha) | Main cycle | ΔE (Ha) | Main gradient norm | Extra-cycle norm |
+| --- | --- | --- | --- | --- | --- | --- |
+| 12 | 288 | −912.1421299612932 | 13 | −9.095e-13 | 3.545e-9 | 3.601e-9 |
+| 16 | 384 | −1216.1888628230279 | 13 | −9.095e-13 | 4.060e-9 | 3.917e-9 |
+
+PySCF’s `scf.hf.get_grad` measures the occupied–virtual block 2 Cvirᵀ F Cocc.
+The callback observes the last main cycle before the extra diagonalization
+of the physical Fock. The total energy and `final_gradient_norm` include
+that extra cycle. Atomiverse checks the full orthogonalized commutator.
+For a closed-shell projector its two off-diagonal blocks give a norm √2
+times the occupied–virtual norm. Both programs retain their own stopping
+tests, so iteration counts can differ.
 
 ## PBEsol doublet on seven waters and OH
 
