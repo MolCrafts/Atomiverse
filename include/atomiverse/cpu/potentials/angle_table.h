@@ -53,10 +53,10 @@ class AngleTable final : public Potential {
     bool trial_invariant() const override { return true; }
 
   private:
-    struct Interval {
+    struct alignas(64) Interval {
         std::array<double, 4> energy, force;
     };
-    std::vector<std::vector<Interval>> grids_;
+    std::vector<Interval> intervals_;
     std::vector<double> knots_;
     double step_;
     bool spline_;

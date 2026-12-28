@@ -30,6 +30,10 @@ AngleTable::AngleTable(
     step_ = step;
     // Form the fraction first to preserve the exact midpoint on odd grids.
     knots_.resize(points);
+    // Each type occupies one contiguous run of cache-line-sized polynomials.
+    if (types > intervals_.max_size() / points)
+        throw std::length_error("AngleTable: lookup grid too large");
+    intervals_.resize(types * points);
     for (int k = 0; k < points; ++k)
         knots_[k] = (double(k) / (points - 1)) * units::pi;
     for (std::size_t t = 0; t < types; ++t) {
@@ -71,9 +75,9 @@ AngleTable::AngleTable(
                                      -force.back());
             dq = internal::curvature(knots_, force, slopes[0], slopes[1]);
         }
-        auto& grid = grids_.emplace_back(points);
+        auto* grid = intervals_.data() + t * points;
         // A constant final entry avoids cancellation at the straight angle.
-        grid.back() = {{e.back()}, {q.back()}};
+        grid[points - 1] = {{e.back()}, {q.back()}};
         for (int k = 0; k < points - 1; ++k) {
             // Expand the clamped cubic in the fractional interval coordinate.
             auto coefficients = [&](const auto& y, const auto& d) {
@@ -102,9 +106,9 @@ void AngleTable::launch(const LaunchContext& ctx) {
     const double inv_step = 1 / step_;
     auto evaluate = [&]<bool Spline>() {
         internal::angle_loop(
-            ctx, cache_, drops_, grids_.size(), "AngleTable",
-            [&]<bool Gradient>(int type, double cosine) {
-                const auto& grid = grids_[type];
+            ctx, cache_, drops_, intervals_.size() / knots_.size(),
+            "AngleTable", [&]<bool Gradient>(int type, double cosine) {
+                const auto* grid = intervals_.data() + type * knots_.size();
                 const double theta = std::acos(cosine);
                 // Measure from the nearest knot in radians. Scaling theta
                 // directly can round a nearby angle onto the knot.
