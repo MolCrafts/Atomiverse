@@ -298,11 +298,16 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
                                 f.span(kAtom_z)};
     const int g = grid_, cells = g * g * g, size = solid_ncoef(p_);
     std::fill(start_.begin(), start_.end(), 0);
-    double charge = 0, norm = 0;
+    double charge = 0, correction = 0, norm = 0;
     std::fill(moments_.begin(), moments_.end(), C{});
     for (int i = 0; i < count_; ++i) {
-        charge += q[i];
-        norm += std::abs(q[i]);
+        // Neumaier compensation preserves cancellation across groups of like charges.
+        const double qi = q[i];
+        const double next = charge + qi;
+        correction += std::abs(charge) >= std::abs(qi) ? (charge - next) + qi
+                                                       : (qi - next) + charge;
+        charge = next;
+        norm += std::abs(qi);
         Point r{};
         int bin = 0, stride = 1;
         for (int d = 0; d < 3; ++d) {
@@ -320,6 +325,9 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
         bin_[i] = bin;
         ++start_[bin];
     }
+    if (!std::isfinite(norm) || std::abs(charge + correction) > 1e-13 * norm)
+        throw std::invalid_argument(
+            "PeriodicFMM: provide finite neutral charges");
     for (int h = 1; h <= cells; ++h)
         start_[h] += start_[h - 1];
     for (int i = count_ - 1; i >= 0; --i) {
@@ -330,9 +338,6 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
         y_[row] = offsets_[i][1];
         z_[row] = offsets_[i][2];
     }
-    if (!std::isfinite(norm) || std::abs(charge) > 1e-13 * norm)
-        throw std::invalid_argument(
-            "PeriodicFMM: provide finite neutral charges");
     md::PairTotals totals;
 #ifdef _OPENMP
 #pragma omp parallel for
