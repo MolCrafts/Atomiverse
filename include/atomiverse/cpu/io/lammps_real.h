@@ -1,8 +1,8 @@
-/// @file cpu/io/lammps_real.h
-/// @brief Converters from LAMMPS `units real` coefficients to `units metal`.
+/// @file cpu/io/real_to_metal.h
+/// @brief Converters from real-unit coefficients to metal units.
 ///
-/// Real units: energy kcal/mol, length Å, angle degree (coeffs). A run
-/// takes its parameters in its own LAMMPS style and converts nothing
+/// Real units: energy kcal/mol, length Å, angle degree (coeffs). A run takes
+/// its parameters in its own unit style and converts nothing
 /// (`Driver::set_units`): coefficients read in real units feed a
 /// `units real` run directly. These helpers exist only for a driver that was
 /// set to `units metal` (eV, Å) and must take kcal/mol inputs; angles are
@@ -33,7 +33,7 @@ inline double degree_to_rad(double deg) {
     return deg * ATV::units::kDegreeInRad;
 }
 
-/// @brief Single-term LAMMPS `dihedral_style fourier` → Charmm parameters.
+/// @brief Single-term Fourier dihedral → Charmm parameters.
 ///
 /// Fourier: E = Σ_i K_i (1 + cos(n_i φ − d_i)) with d in degrees.
 /// For m=1 this is identical to `DihedralCharmm` after converting K to eV

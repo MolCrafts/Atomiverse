@@ -334,10 +334,10 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
             lr = search();
             accepted = lr.ok || lr.sufficient_decrease;
             if (!accepted && !steepest_) {
-                // As LAMMPS/ASE recover: the curvature history produced a
-                // direction the search cannot descend along (noise in the
-                // energy, a stale pair). Drop the history and search once
-                // more along steepest descent from the same origin.
+                // The curvature history produced a direction the search cannot
+                // descend along (noise in the energy, a stale pair). Drop the
+                // history and search once more along steepest descent from the
+                // same origin.
                 restore_origin();
                 hist_->reset();
                 ++ls_recoveries_;

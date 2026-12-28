@@ -1,9 +1,9 @@
 /// @file cpu/electrodes/charge_aspc.cpp
 /// @brief Kolafa ASPC predictor for electrode charges (CG warm start).
 ///
-/// `order` K here counts K+1 history vectors (MetalWalls' convention, i.e.
-/// Kolafa order K−1). The weights are `electronic::kolafa_aspc_weights(K+1)`
-/// (Kolafa, J. Comput. Chem. 25, 335 (2004)):
+/// `order` K here counts K+1 history vectors (Kolafa order K−1). The weights
+/// are `electronic::kolafa_aspc_weights(K+1)` (Kolafa, J. Comput. Chem. 25, 335
+/// (2004)):
 ///
 ///   Q_pred(n+1) = sum_{j=1}^{K+1} B_j Q(n+1-j)
 ///
@@ -16,11 +16,7 @@
 /// pair; plain Lagrange extrapolation is exactly the scheme that paper shows
 /// to be unstable in a self-consistent loop.
 ///
-/// Oracle: MetalWalls (git c8ad175d, release 20.05) hard-codes the K=5 row of
-/// this family in `src/electrode_charge.F90:572-577` —
-/// B = {22/7, -55/14, 55/21, -22/21, 5/21, -1/42} — and applies it to the six
-/// stored electrode-charge vectors (`QATOMS_NUM_STEPS = 7`,
-/// `src/system.F90:107`) as the CG warm start.
+/// For K=5 the weights are B = {22/7, -55/14, 55/21, -22/21, 5/21, -1/42}.
 
 #include "atomiverse/cpu/electrodes/charge_aspc.h"
 

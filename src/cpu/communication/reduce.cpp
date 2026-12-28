@@ -31,18 +31,17 @@ void Reduce::launch(const cpu::LaunchContext& ctx) {
         return;
 
     // Cadence gate (see Reduce doc): with every_ > 1, fire only after every
-    // every_-th completed step (ctx.step + 1, LAMMPS `update->ntimestep`; the
-    // step a thermo / recorder of the same cadence writes) and on the final
-    // step of the run. Force initialization (the setup the initial thermo
-    // line and frame read) always reduces, including a live refresh between
-    // cadence steps. Gated on the all-ranks-identical ctx.step / is_last_step
-    // so the collective is still entered in lockstep — no rank-divergent
-    // skip, hence no deadlock.
-    // every_ == 1 (default) reduces every step, byte-identical to before; the
-    // larger cadence is opt-in via MD::set_scalar_reduce_every. Always firing
-    // on the last step keeps the globally-reduced scalars valid for the common
-    // "read Frame metadata after run()" pattern, so the cadence is safe whenever
-    // no *per-step* consumer reads them.
+    // every_-th completed step (ctx.step + 1; the step a thermo / recorder of
+    // the same cadence writes) and on the final step of the run. Force
+    // initialization (the setup the initial thermo line and frame read) always
+    // reduces, including a live refresh between cadence steps. Gated on the
+    // all-ranks-identical ctx.step / is_last_step so the collective is still
+    // entered in lockstep — no rank-divergent skip, hence no deadlock. every_
+    // == 1 (default) reduces every step, byte-identical to before; the larger
+    // cadence is opt-in via MD::set_scalar_reduce_every. Always firing on the
+    // last step keeps the globally-reduced scalars valid for the common "read
+    // Frame metadata after run()" pattern, so the cadence is safe whenever no
+    // *per-step* consumer reads them.
     if (!ctx.runtime.exec.initializing_forces && every_ > 1
         && !ctx.runtime.md.is_last_step && ((ctx.step + 1) % every_) != 0)
         return;

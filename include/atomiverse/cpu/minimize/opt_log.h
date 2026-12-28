@@ -30,13 +30,12 @@ namespace minimizer {
 /// so it works with any force evaluator (classical, SCF-based, ...).
 /// Computes step_norm = ||x - x_prev|| between successive launches.
 ///
-/// **Step convention (LAMMPS `minimize` + `thermo 1`).** The `step` column
-/// is the number of completed optimizer iterations and the row is the state
-/// after exactly that many (LAMMPS `update->ntimestep`): row 0 is the
-/// initial state written at setup (LAMMPS `Min::setup` → `Output::setup`),
-/// iteration `ctx.step` writes row `ctx.step + 1`, a minimization stopped
-/// before its budget ends on its final iteration, and no step is written
-/// twice. step_norm of row s is |x_s − x_{s−1}| (0 for row 0).
+/// **Step convention.** The `step` column is the number of completed optimizer
+/// iterations and the row is the state after exactly that many: row 0 is the
+/// initial state written at setup, iteration `ctx.step` writes row
+/// `ctx.step + 1`, a minimization stopped before its budget ends on its final
+/// iteration, and no step is written twice. step_norm of row s is |x_s −
+/// x_{s−1}| (0 for row 0).
 ///
 /// MPI-aware: every rank computes owned-row partials and joins the
 /// cross-rank reduction (the launch is collective under multi-rank);
@@ -79,7 +78,7 @@ class OptLog : public cpu::Recorder {
     int n_rows_ = 0;
     /// @brief Last observed `dd->neighbor_generation` (row-reshuffle signal).
     std::uint64_t last_generation_ = ~std::uint64_t{0};
-    BigInt last_step_ = -1; ///< last row written (LAMMPS `last_thermo`)
+    BigInt last_step_ = -1; ///< last row written
 
     /// @brief One collective row for the state after `step` iterations.
     void row_(const cpu::LaunchContext& ctx, BigInt step);

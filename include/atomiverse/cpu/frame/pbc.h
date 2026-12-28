@@ -24,13 +24,12 @@ namespace md {
 /// @brief Wrap owned Cartesian positions into the primary periodic cell and
 ///        count each lattice translation into the image flags.
 ///
-/// LAMMPS `Domain::pbc`: a row moved by \(-H\mathbf n\) gains \(\mathbf n\)
-/// in `kAtom_image`, so the unwrapped position \(\mathbf r + H\,\mathrm{image}\)
-/// is unchanged by the wrap (unwrapped-coordinate consumers: `FixEfield`
-/// energy, transport). The bookkeeping is `Box::wrap_into`'s, exact for any
-/// cell shape. Ghost rows retain their halo-selected images. Runtime invokes
-/// this only at a communication/neighbor rebuild, never during ordinary
-/// integration.
+/// A row moved by \(-H\mathbf n\) gains \(\mathbf n\) in `kAtom_image`, so the
+/// unwrapped position \(\mathbf r + H\,\mathrm{image}\) is unchanged by the
+/// wrap (unwrapped-coordinate consumers: `FixEfield` energy, transport). The
+/// bookkeeping is `Box::wrap_into`'s, exact for any cell shape. Ghost rows
+/// retain their halo-selected images. Runtime invokes this only at a
+/// communication/neighbor rebuild, never during ordinary integration.
 /// @param frame   Frame whose owned rows are wrapped.
 /// @param n_owned Owned row count.
 inline void wrap_owned(cpu::Frame& frame, int n_owned) {

@@ -20,12 +20,11 @@ namespace minimizer {
 ///
 /// `kStress` is the **extensive Voigt virial [eV]** for every producer
 /// (core/frame_schema.h), so the per-axis pressure is σ_dd/V
-/// unconditionally. Axes may
-/// be masked out (`relax_x/y/z`) for constrained variable-cell runs
-/// (CP2K `CELL_OPT` `CONSTRAINT` twin): a masked axis is never scaled and
-/// never enters the residual. Use StressConverged with the same axis mask for
-/// termination. Published force/displacement metrics retain eV/Å and Å units;
-/// this optimizer does not minimize non-affine atomic forces.
+/// unconditionally. Axes may be masked out (`relax_x/y/z`) for constrained
+/// variable-cell runs: a masked axis is never scaled and never enters the
+/// residual. Use StressConverged with the same axis mask for termination.
+/// Published force/displacement metrics retain eV/Å and Å units; this optimizer
+/// does not minimize non-affine atomic forces.
 class AnisotropicCellRelax : public Optimizer {
   public:
     double P_target = 0.0;   ///< Target pressure [style pressure].

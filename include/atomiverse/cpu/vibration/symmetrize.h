@@ -4,10 +4,10 @@
 /// Bound at `vib::Phase::diagonalize` with order `-1` (runs on the final
 /// finalize pass, ahead of any future diagonalizer). The row-wise
 /// finite-difference Hessian is only approximately symmetric because
-/// each row carries independent gradient noise. The standard treatment
-/// (Gaussian, PySCF, ASE) is the orthogonal projection onto the
-/// symmetric subspace — the least-squares-optimal symmetric
-/// approximation of a noisy near-symmetric matrix:
+/// each row carries independent gradient noise. The standard treatment is the
+/// orthogonal projection onto the symmetric subspace — the
+/// least-squares-optimal symmetric approximation of a noisy near-symmetric
+/// matrix:
 ///
 /// @code
 ///   H <- (H + H^T) / 2

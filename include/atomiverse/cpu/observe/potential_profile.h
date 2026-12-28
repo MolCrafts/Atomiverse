@@ -20,9 +20,8 @@
 /// Does **not** solve constant-potential charges — it measures whatever is
 /// already on the Frame. Axis is \(z\) only in this foothold.
 ///
-/// Refs: Jackson Classical Electrodynamics (planar Poisson); MetalWalls JOSS
-/// 5, 2373 (2020) potential-profile analysis tools; Scalfi et al. PCCP 22,
-/// 10480 (2020) EDL profiles.
+/// Refs: Jackson Classical Electrodynamics (planar Poisson); Marin-Laflèche et
+/// al., JOSS 5, 2373 (2020); Scalfi et al. PCCP 22, 10480 (2020) EDL profiles.
 #pragma once
 
 #include <cmath>

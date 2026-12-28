@@ -10,8 +10,8 @@
 ///
 /// Single responsibility (docs/developer/project-contract.md): this component performs I/O only.
 /// The eigenvectors are taken from the shared workspace; un-mass-
-/// weighting (`dx_i = mode_i / sqrt(m_i)`) is the only arithmetic, and
-/// is the standard Cartesian-displacement form PySCF `norm_mode` uses.
+/// weighting (`dx_i = mode_i / sqrt(m_i)`) is the only arithmetic, and is the
+/// standard Cartesian-displacement form.
 ///
 /// An **empty prefix disables the animations**: `launch()` returns without
 /// opening anything, rather than concatenating to `"_mode<k>.xyz"` in the

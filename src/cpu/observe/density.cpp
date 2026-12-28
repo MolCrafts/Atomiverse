@@ -3,10 +3,10 @@
 ///        rho(r) = sum_{mu,nu} P_{mu,nu} phi_mu(r) phi_nu(r).
 ///
 /// Basis data comes from the canonical auto-generated STO-3G table
-/// (`scf/basis_data/sto3g.h`, PySCF bit-for-bit) resolved through the
-/// shared builder `scf::build_shell_list`, and grid-point evaluation
-/// uses the shared `scf::eval_basis` (`scf/basis_eval.h`) -- the same
-/// path the cube writers use. No basis constants are duplicated here.
+/// (`scf/basis_data/sto3g.h`) resolved through the shared builder
+/// `scf::build_shell_list`, and grid-point evaluation uses the shared
+/// `scf::eval_basis` (`scf/basis_eval.h`) -- the same path the cube writers
+/// use. No basis constants are duplicated here.
 
 #include "atomiverse/cpu/observe/density.h"
 

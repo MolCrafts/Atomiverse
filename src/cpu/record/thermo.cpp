@@ -13,24 +13,18 @@ Thermo::Thermo(int freq, std::vector<std::string> keywords)
     : freq_(freq),
       style_(keywords.empty() ? ThermoStyle{} : ThermoStyle{keywords}) {}
 
-// LAMMPS src/output.cpp Output::setup / Output::write, src/verlet.cpp
-// Verlet::run and src/min.cpp Min::run, e8c4c278a8. Copyright (2003) Sandia
-// Corporation. GPL-2.0-only. `update->ntimestep` is incremented at the top
-// of every step, so the end-of-step line at timestep N reports the state
-// after N steps. Setup prints the header and the current timestep at the
-// start of every run (`thermo->header(); thermo->compute(0)`); the loop
-// prints when the timestep is a multiple of `thermo_every` and on the run's
-// last step (`next_thermo = MIN(next_thermo, update->laststep)`; with
-// `thermo_every == 0` only the last step); a minimization stopped early
-// prints its final step; `last_thermo` keeps a step from printing twice
-// within a run.
+// The line at step N reports the state after N steps. Setup prints the header
+// and the current step at the start of every run; the loop prints when the step
+// is a multiple of `every` and on the run's last step (with `every == 0` only
+// the last step); a minimization stopped early prints its final step; no step
+// is printed twice within a run.
 
 void Thermo::setup_output(const cpu::LaunchContext& ctx) {
     print_(ctx, ctx.step, /*header=*/true);
 }
 
 void Thermo::launch(const cpu::LaunchContext& ctx) {
-    // A single pass (Evaluate, LAMMPS `run 0`) is its own setup output.
+    // A single pass (Evaluate) is its own setup output.
     const bool single = single_pass_output(ctx);
     const BigInt step = loop_output_step(ctx);
     const bool on_cadence = freq_ > 0 && (step % freq_) == 0;

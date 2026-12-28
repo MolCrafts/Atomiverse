@@ -7,8 +7,7 @@
 /// measures whatever is already on the Frame (fixed charges or a prior
 /// const-pot Component).
 ///
-/// Refs: MetalWalls electrode charge diagnostics (JOSS 10.21105/joss.02373);
-/// LAMMPS `compute reduce sum` on group charge (oracle twin for fixed-q).
+/// Ref: Marin-Laflèche et al., JOSS 5, 2373 (2020), DOI 10.21105/joss.02373.
 #pragma once
 
 #include <cstddef>

@@ -34,7 +34,7 @@ inline constexpr const MetaKey<double>* kEnergyAccumulators[] = {
 /// own phase. Ghost rows are zeroed by `CommBrick` when it (re)populates them.
 class ZeroForces : public cpu::Component {
   public:
-    /// @brief rRESPA: clears on every level (LAMMPS `Respa::force_clear`).
+    /// @brief rRESPA: clears on every level.
     bool supports_respa() const override { return true; }
     bool supports_input_changes(InputChange) const override { return true; }
     bool trial_invariant() const override { return true; }
@@ -47,7 +47,7 @@ class ZeroForces : public cpu::Component {
 /// Phase-agnostic — driver binds to its own phase.
 class ZeroEnergy : public cpu::Component {
   public:
-    /// @brief rRESPA: clears on every level (LAMMPS `Respa::force_clear`).
+    /// @brief rRESPA: clears on every level.
     bool supports_respa() const override { return true; }
     bool supports_input_changes(InputChange) const override { return true; }
     bool trial_invariant() const override { return true; }
@@ -62,7 +62,7 @@ class ZeroEnergy : public cpu::Component {
 /// virials) requires a clean baseline at the start of each step.
 class ZeroStress : public cpu::Component {
   public:
-    /// @brief rRESPA: clears on every level (LAMMPS `Respa::force_clear`).
+    /// @brief rRESPA: clears on every level.
     bool supports_respa() const override { return true; }
     bool supports_input_changes(InputChange) const override { return true; }
     bool trial_invariant() const override { return true; }

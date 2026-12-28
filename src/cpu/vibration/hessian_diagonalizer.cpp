@@ -1,10 +1,8 @@
 /// @file cpu/vibration/hessian_diagonalizer.cpp
-/// @brief cpu::vib::HessianDiagonalizer — based on PySCF
-///        `pyscf/hessian/thermo.py::harmonic_analysis`.
+/// @brief cpu::vib::HessianDiagonalizer implementation.
 ///
-/// Reproduces `_get_TR`, `_get_rotor_type`, `rotation_const`, the QR
-/// translation/rotation projector, the projected diagonalization, and
-/// the `freq_au -> cm^-1` conversion. A Cartesian Rayleigh quotient
+/// Rotor classification, the QR translation/rotation projector, the projected
+/// diagonalization, and the conversion to cm^-1. A Cartesian Rayleigh quotient
 /// refines soft eigenvalues before conversion.
 
 #include "atomiverse/cpu/vibration/hessian_diagonalizer.h"
@@ -34,8 +32,8 @@ internal::Rotor::Rotor(const std::vector<double>& mass,
                        const std::vector<double>& r0) {
     const int n = static_cast<int>(mass.size());
     const int dim = 3 * n;
-    // Mass-centered atomic coordinates in Bohr (PySCF works in Bohr).
-    // r0 is the equilibrium geometry in Angstrom (link 1).
+    // Mass-centered atomic coordinates in Bohr (in Bohr). r0 is the equilibrium
+    // geometry in Angstrom (link 1).
     for (int i = 0; i < n; ++i)
         mass_sum += mass[i];
     double center[3] = {0.0, 0.0, 0.0};
@@ -64,7 +62,7 @@ internal::Rotor::Rotor(const std::vector<double>& mass,
             im(r, s) = (r == s ? tr : 0.0) - im(r, s);
 
     auto [moments, vectors] = xt::linalg::eigh(im);
-    // PySCF _get_TR places the smallest moment on the z-axis.
+    // The smallest moment lies on the z-axis.
     for (int r = 0; r < 3; ++r)
         for (int c = 0; c < 3; ++c)
             axes[3 * r + c] = vectors(r, 2 - c);
@@ -81,7 +79,7 @@ internal::Rotor::Rotor(const std::vector<double>& mass,
             constants[i] = std::numeric_limits<double>::infinity();
     }
 
-    // PySCF _get_rotor_type thresholds in GHz.
+    // Rotor classification thresholds in GHz.
     if (constants[0] > 1e8 && constants[1] > 1e8 && constants[2] > 1e8)
         rank = 3;
     else if (constants[0] > 1e8 && constants[1] - constants[2] < 1e-3)

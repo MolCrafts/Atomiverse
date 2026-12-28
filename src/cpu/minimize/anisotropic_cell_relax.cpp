@@ -57,7 +57,7 @@ void AnisotropicCellRelax::launch(const LaunchContext& ctx) {
             invalid = 1;
     double pressures[3]{}, ds[3]{}, residual = 0;
     for (int d = 0; d < 3; ++d) {
-        // In the run's pressure unit (LAMMPS fix box/relax: × nktv2p).
+        // In the run's pressure unit (× nktv2p).
         pressures[d] =
             invalid ? 0.0 : stress[d] / V * ctx.runtime.units.pressure.scale();
         if (relaxed[d]) {

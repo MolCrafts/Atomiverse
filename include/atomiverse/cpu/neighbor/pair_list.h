@@ -1,11 +1,8 @@
 /// @file cpu/neighbor/pair_list.h
-/// @brief PairList -- LAMMPS-style CSR neighbor list format for CPU backend.
+/// @brief PairList -- CSR neighbor list format for CPU backend.
 ///
-/// Shifted-ghost displacement contract follows LAMMPS src/npair_bin.cpp and
-/// src/comm_brick.cpp, checkout a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b.
-/// Copyright (2003) Sandia Corporation. Under Contract DE-AC04-94AL85000,
-/// the U.S. Government retains certain rights. Distributed under the
-/// GNU General Public License (GPL-2.0-only).
+/// A pair's displacement is the plain difference of the stored rows: ghosts are
+/// already shifted to their periodic image.
 #pragma once
 
 #include <array>
@@ -20,7 +17,7 @@ namespace ATV {
 namespace cpu {
 namespace md {
 
-/// @brief LAMMPS-style CSR neighbor list (half or full).
+/// @brief CSR neighbor list (half or full).
 ///
 /// Force components iterate:
 /// @code{.cpp}

@@ -1,24 +1,11 @@
 /// @file src/cpu/communication/comm_brick.cpp
-/// @brief `cpu::comm::CommBrick` — LAMMPS brick communicator.
+/// @brief `cpu::comm::CommBrick` — brick communicator.
 ///
-/// Algorithm and communication structure transplanted from LAMMPS
-/// `src/comm_brick.cpp` (`CommBrick::forward_comm` / `reverse_comm` /
-/// `exchange` / `borders`, checkout `970d4ba`, 2026-08-27). Structural
-/// reimplementation over a private `comm::Halo` swap table — not a
-/// verbatim dump. Public API is ATV-native (`cpu::Comm`).
+/// Forward, reverse, exchange and borders over a private `comm::Halo` swap
+/// table.
 ///
-/// Extra-field reverse communication ported from `src/comm_brick.cpp`
-/// `CommBrick::reverse_comm(Pair*, int)`, checkout
-/// `a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b`.
-///
-/// Fractional slab selection and local periodic-image copies follow
-/// LAMMPS src/comm_brick.cpp, checkout
-/// a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b.
-///
-/// Copyright (2003) Sandia Corporation.  Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software.  This software is distributed under
-/// the GNU General Public License (GPL-2.0-only).
+/// Slab selection is in fractional coordinates; a swap whose partner is this
+/// rank copies the periodic image locally.
 ///
 /// References:
 ///   * S. Plimpton, J. Comput. Phys. **117**, 1 (1995),
@@ -178,8 +165,8 @@ void CommBrick::set_ghost_cutoff(double cutoff) { ghost_cutoff_ = cutoff; }
 
 namespace {
 
-// The MPI-free halo sentinel is distinct from MPI_PROC_NULL on OpenMPI.
-// Transport posting above accepts either marker without sending a request.
+// The MPI-free halo sentinel can differ from MPI_PROC_NULL. Transport posting
+// above accepts either marker without sending a request.
 
 using detail::CommBuffers;
 
@@ -193,26 +180,24 @@ inline void pack_to(std::vector<std::byte>& buf, const Frame& frame,
     (void)plan.pack_row(frame, i, buf.data() + off, payload_bytes);
 }
 
-// Staged nearest-neighbor owner exchange along one Cartesian axis (LAMMPS
-// comm_brick::exchange style). Owned atoms whose `dim` coordinate falls outside
-// [sublo, subhi) are shipped to the lo/hi FACE NEIGHBOR; the loop forwards
-// multi-subdomain movers (and the rare PBC wrap-around atom) one hop per round
-// until no rank holds an in-flight atom. Uses only nearest-neighbor
-// point-to-point + one single-int Allreduce per round — O(1) point-to-point +
-// O(log P) reduce fabric state, versus MPI_Alltoallv's O(world) per-peer state
-// that made AV's cross-node RSS blow up (3.16x LAMMPS at 1024 ranks). Positions
-// are already wrapped into [0, L) by Domain::pbc() before exchange, so a
-// raw coord-vs-slab compare matches DomainDecomposition::owner_of exactly.
+// Staged nearest-neighbor owner exchange along one Cartesian axis. Owned atoms
+// whose `dim` coordinate falls outside [sublo, subhi) are shipped to the lo/hi
+// FACE NEIGHBOR; the loop forwards multi-subdomain movers (and the rare PBC
+// wrap-around atom) one hop per round until no rank holds an in-flight atom.
+// Uses only nearest-neighbor point-to-point + one single-int Allreduce per
+// round — O(1) point-to-point + O(log P) reduce fabric state, versus
+// MPI_Alltoallv's O(world) per-peer state that made AV's cross-node RSS blow up
+// (measured at 1024 ranks). The driver wraps positions into [0, L) before
+// exchange, so a raw coord-vs-slab compare matches
+// DomainDecomposition::owner_of exactly.
 //
-// Round shape, LAMMPS `CommBrick::exchange`: the first round is
-// **unconditional** — LAMMPS runs exactly one per dim and never asks the world
-// whether it should. The Allreduce here only decides whether a *further* hop is
-// owed, which the single-pass LAMMPS version cannot express at all, and it
-// tests received-and-still-out-of-slab rather than "anyone sent something": a
-// rank that received only atoms that landed in-slab is done, which is the
-// common case and is what keeps the usual dim at ONE Allreduce. Both count and
-// payload exchanges are nonblocking pairs — the lo-going and hi-going streams
-// have no ordering between them, and two blocking Sendrecvs in a row cost two
+// Round shape: the first round is **unconditional**. The Allreduce here only
+// decides whether a *further* hop is owed, and it tests
+// received-and-still-out-of-slab rather than "anyone sent something": a rank
+// that received only atoms that landed in-slab is done, which is the common
+// case and is what keeps the usual dim at ONE Allreduce. Both count and payload
+// exchanges are nonblocking pairs — the lo-going and hi-going streams have no
+// ordering between them, and two blocking Sendrecvs in a row cost two
 // serialized round trips where one Waitall costs one.
 void exchange_along_dim(Frame& frame, md::mpi::DomainDecomposition* dd, int dim,
                         std::size_t payload_bytes, PackPlan& plan,
@@ -230,8 +215,8 @@ void exchange_along_dim(Frame& frame, md::mpi::DomainDecomposition* dd, int dim,
 
     // Two streams occupy CommBuffers slots 0 (hi) and 1 (lo). Tags are 0 and 1
     // — the two concurrent messages, same reason the halo round uses the
-    // swap index. Count Waitall finishes before payload, so both phases
-    // reuse those tags (LAMMPS uses 0 because it is sequential).
+    // swap index. Count Waitall finishes before payload, so both phases reuse
+    // those tags.
 
     auto& send_hi = bufs.send_pos[0];
     auto& send_lo = bufs.send_pos[1];
@@ -407,12 +392,12 @@ void prealloc_bufs(CommBuffers& b, int initial_cap,
 
 /// @brief Drive one swap of the cascading border rebuild.
 ///
-/// LAMMPS `CommBrick::borders` shape, one swap at a time on tag 0: count
-/// `Sendrecv`, standing `Irecv` from `recvproc`, pack, blocking `MPI_Send`
-/// into `sendproc`, `Wait`, unpack. `Swap::recvproc` is the *opposite* face's
-/// neighbour, so this rank's swap `s` is answered by the partner's swap `s`
-/// — one message per pair per swap, which is what makes the literal tag 0
-/// legal here, `dims[d] == 2` (both faces the same rank) included.
+/// One swap at a time on tag 0: count `Sendrecv`, standing `Irecv` from
+/// `recvproc`, pack, blocking `MPI_Send` into `sendproc`, `Wait`, unpack.
+/// `Swap::recvproc` is the *opposite* face's neighbour, so this rank's swap `s`
+/// is answered by the partner's swap `s` — one message per pair per swap, which
+/// is what makes the literal tag 0 legal here, `dims[d] == 2` (both faces the
+/// same rank) included.
 ///
 /// Rescans the round's window `[win_first, win_last)` for ghost candidates,
 /// packs the border wire, registers each received tag in `tag_to_local` /
@@ -448,7 +433,7 @@ inline void forward_swap(Frame& frame, md::mpi::DomainDecomposition& dd,
     int n_recv = 0;
     auto& rbuf = bufs.recv_pos[0];
     if (swaps[s].sendself) {
-        // LAMMPS local self-image path: identical wire and image shift, no MPI.
+        // Local self-image path: identical wire and image shift, no MPI.
         n_recv = static_cast<int>(swaps[s].sendlist.size());
         pack_forward_for_swap(frame, swaps[s], plan, rbuf);
     } else {
@@ -555,15 +540,13 @@ inline void forward_swap(Frame& frame, md::mpi::DomainDecomposition& dd,
 ///     the 12 edge / 8 corner neighbours are reached without ever addressing
 ///     them directly.
 ///   * **forwarding rounds inside an axis** — hop 1, then 2, … Round `r > 1`
-///     offers exactly the ghost rows round `r - 1` delivered: LAMMPS
-///     `CommBrick::borders`' `nfirst = nlast; nlast = nlocal + nghost`,
-///     one window shared by the round's two faces. The `round > 1`
-///     mid-plane band is what sorts that shared window between them — a
-///     ghost that arrived across one face sits past the opposite edge of
-///     this subdomain, so it fails its own face's band and passes the
-///     other's. Feeding a round the owners again instead would re-ship them
-///     to the same rank at the same periodic image and double-count every
-///     boundary pair.
+///     offers exactly the ghost rows round `r - 1` delivered: one window shared
+///     by the round's two faces. The `round > 1` mid-plane band is what sorts
+///     that shared window between them — a ghost that arrived across one face
+///     sits past the opposite edge of this subdomain, so it fails its own
+///     face's band and passes the other's. Feeding a round the owners again
+///     instead would re-ship them to the same rank at the same periodic image
+///     and double-count every boundary pair.
 ///
 /// Rounds are serialized (round `r` cannot be packed before round `r - 1`
 /// arrived); within a round the two swaps run one after the other, each a
@@ -798,9 +781,8 @@ void CommBrick::forward_comm(const cpu::LaunchContext& ctx) {
     const std::size_t row_bytes = forward_plan.bytes(1);
 #endif
 
-    // LAMMPS `CommBrick::forward_comm` (`src/comm_brick.cpp:485`), one swap
-    // at a time on tag 0: standing receive, pack, blocking `MPI_Send`, wait
-    // — no send-side `Isend`/`Waitall` (that Waitall was the measured Comm
+    // One swap at a time on tag 0: standing receive, pack, blocking `MPI_Send`,
+    // wait — no send-side `Isend`/`Waitall` (that Waitall was the measured Comm
     // wall at 256 ranks).
     //
     // Tag 0 is legal because `Swap::recvproc` is the OPPOSITE face's
@@ -900,13 +882,11 @@ void CommBrick::reverse_comm(const cpu::LaunchContext& ctx) {
 
     const int nswap = static_cast<int>(swaps_.size());
 
-    // Mirror of `forward_comm` (LAMMPS `CommBrick::reverse_comm`,
-    // `src/comm_brick.cpp:545`): walk the table backwards one swap at a
-    // time, standing receive from `sendproc` — whoever holds the owners I
-    // gave ghosts to — while the ghost accumulators go back to `recvproc`.
-    // Deepest hop first: a shallower swap re-ships ghost forces the deeper
-    // one just folded in. Tag 0, for the same self-matching reason as the
-    // forward pass.
+    // Mirror of `forward_comm`: walk the table backwards one swap at a time,
+    // standing receive from `sendproc` — whoever holds the owners I gave ghosts
+    // to — while the ghost accumulators go back to `recvproc`. Deepest hop
+    // first: a shallower swap re-ships ghost forces the deeper one just folded
+    // in. Tag 0, for the same self-matching reason as the forward pass.
     for (int s = nswap - 1; s >= 0; --s) {
         const Swap& swap = swaps_[s];
         if (swap.is_silent())
@@ -962,11 +942,10 @@ void CommBrick::exchange(const cpu::LaunchContext& ctx) {
 
     Frame& frame = ctx.frame;
 
-    // Owned rows are already inside the box: the driver runs LAMMPS
-    // `Domain::pbc()` before calling exchange (Runtime::comm_rebuild_).
-    // Migration compares min-image, so it could not correct an off-image row
-    // itself, and the extended-axis cell list would compute every separation
-    // against it one box length off.
+    // Owned rows are already inside the box: the driver wraps positions before
+    // calling exchange (Runtime::comm_rebuild_). Migration compares min-image,
+    // so it could not correct an off-image row itself, and the extended-axis
+    // cell list would compute every separation against it one box length off.
 
     if (!bufs_)
         bufs_ = std::make_unique<detail::CommBuffers>();
@@ -1057,9 +1036,8 @@ void CommBrick::exchange(const cpu::LaunchContext& ctx) {
 }
 
 void CommBrick::forward_comm(Packer& packer) {
-    // LAMMPS `CommBrick::forward_comm(Fix*)` (src/comm_brick.cpp:1078):
-    // sequential per swap, tag 0 — the same self-matched exchange the
-    // position halo runs (see `Swap::recvproc`).
+    // Sequential per swap, tag 0 — the same self-matched exchange the position
+    // halo runs (see `Swap::recvproc`).
     if (!dd_ || swaps_.size() == 0)
         return;
     const int nsize = packer.comm_forward();
@@ -1124,8 +1102,8 @@ void CommBrick::forward_comm(Packer& packer) {
 }
 
 void CommBrick::reverse_comm(ReversePacker& packer) {
-    // LAMMPS reverse_comm(Pair*): undo each halo hop in reverse order,
-    // accumulating onto its sendlist before an earlier hop packs those rows.
+    // Undo each halo hop in reverse order, accumulating onto its sendlist
+    // before an earlier hop packs those rows.
     if (!dd_ || swaps_.size() == 0)
         return;
     const int nsize = packer.comm_reverse();

@@ -6,7 +6,7 @@
 /// `IntegralView` of method-owned fields; user code uses RHF/observers,
 /// never constructs freestanding integral bags.
 ///
-/// Pure C++/xtensor implementation; no FFI.
+/// Pure C++ implementation; no FFI.
 #pragma once
 
 #include <vector>

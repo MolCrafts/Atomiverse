@@ -18,13 +18,9 @@
 /// see disagreeing destinations and lose atoms. The `MPI_Allreduce` plus
 /// purely-deterministic post-processing guarantees this by construction.
 ///
-/// Algorithm transplanted from LAMMPS `src/balance.cpp` (`balance dynamic xyz`,
-/// checkout `78a7ddf`).
+/// Cut planes move along each axis until the per-slab atom counts balance.
 ///
-/// Fractional triclinic histogram coordinates follow LAMMPS src/balance.cpp,
-/// checkout a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b.
-///
-/// Copyright (2003) Sandia Corporation. GPL-2.0-only.
+/// Triclinic cells are histogrammed in fractional coordinates.
 
 #include "atomiverse/cpu/communication/rebalance.h"
 

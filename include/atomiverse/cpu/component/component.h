@@ -228,9 +228,9 @@ class Component {
     virtual std::optional<ATV::md::RespaTerm> respa_term() const {
         return std::nullopt;
     }
-    /// @brief Whether this component runs correctly under `run_style respa`
-    ///        (LAMMPS `*_respa` hooks). It then reads `ctx.md.respa_level` /
-    ///        `respa_loop`; the rule is `ATV::md::respa_op_levels`.
+    /// @brief Whether this component runs correctly under rRESPA. It then reads
+    ///        `ctx.md.respa_level` / `respa_loop`; the rule is
+    ///        `ATV::md::respa_op_levels`.
     /// @return True when the component implements the required level hooks.
     virtual bool supports_respa() const { return false; }
 
@@ -241,9 +241,8 @@ class Component {
     ///        being the zero-based index of the step in progress.
     ///
     /// Default 0 (steps 0, N, 2N, …). End-of-step output keyed on the
-    /// completed-step count (LAMMPS `update->ntimestep`, incremented at the
-    /// top of `Verlet::run`) returns `N - 1`, so it fires after steps
-    /// N, 2N, ….
+    /// completed-step count (incremented at the top of every step or iteration)
+    /// returns `N - 1`, so it fires after steps N, 2N, ….
     virtual int frequency_phase() const { return 0; }
 
     /// @brief Identify mutable force parameters between runs on one Frame.
@@ -300,27 +299,24 @@ class Component {
     /// use launch() with runtime.exec.initializing_forces set.
     /// Opt in only to establish forces at the current configuration.
     virtual void initialize_forces(const LaunchContext& ctx) { (void)ctx; }
-    /// @brief Output of the current state at the start of a run (LAMMPS
-    ///        `Output::setup`, src/output.cpp).
+    /// @brief Output of the current state at the start of a run.
     ///
     /// The MD and minimizer drivers call it once per `run()` — fresh or
-    /// continued — after the setup force evaluation and before the first
-    /// step (LAMMPS `Min::setup` ends with `output->setup` too), on every
-    /// rank in lockstep, with `ctx.step` = the steps / iterations completed
-    /// so far (LAMMPS `update->ntimestep`; 0 on a fresh run). Default: nothing. Recorders
+    /// continued — after the setup force evaluation and before the first step,
+    /// on every rank in lockstep, with `ctx.step` = the steps / iterations
+    /// completed so far (0 on a fresh run). Default: nothing. Recorders
     /// override it to write the initial state; their in-loop end_of_step
     /// writes are labelled with the completed-step count `ctx.step + 1`, so
     /// a frame labelled `s` is always the state after `s` steps.
     virtual void setup_output(const LaunchContext& ctx) { (void)ctx; }
-    /// @brief Forced output of the final state when a minimization stops
-    ///        before its iteration budget (LAMMPS `Min::run`, src/min.cpp:
-    ///        on any stop condition but MAXITER, `output->write` runs at the
-    ///        final `update->ntimestep` with every dump and thermo due).
+    /// @brief Forced output of the final state when a minimization stops before
+    ///        its iteration budget (on any stop condition but the iteration
+    ///        limit, the final step is written with every dump and thermo due).
     ///
     /// `cpu::minimizer::Minimize` calls it once after its loop, on every
     /// rank in lockstep, with `ctx.step` = iterations completed. Recorders
-    /// write the current state unless that step was already written
-    /// (LAMMPS `last_dump` / `last_thermo`). Default: nothing.
+    /// write the current state unless that step was already written. Default:
+    /// nothing.
     virtual void final_output(const LaunchContext& ctx) { (void)ctx; }
     virtual void destroy(const DestroyContext& ctx) { (void)ctx; }
 

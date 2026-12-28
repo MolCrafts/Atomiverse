@@ -15,12 +15,9 @@ TrajectoryWriter::TrajectoryWriter(std::string filename, int stride)
     : filename_(std::move(filename)), stride_(stride < 1 ? 1 : stride),
       writer_(filename_) {}
 
-// LAMMPS src/min.cpp Min::setup / Min::run, src/min_cg.cpp MinCG::iterate
-// and src/output.cpp Output::setup / Output::write, e8c4c278a8. Copyright
-// (2003) Sandia Corporation. GPL-2.0-only. Setup dumps the initial state as
-// step 0; iteration s ends at `ntimestep = ++update->ntimestep` (completed
-// iteration s + 1) and dumps when that is a multiple of `every`; a stop
-// before MAXITER dumps the final state; `last_dump` writes no step twice.
+// Setup writes the initial state as step 0; iteration s ends at completed
+// iteration s + 1 and is written when that is a multiple of `every`; an early
+// stop writes the final state; no step is written twice.
 
 void TrajectoryWriter::setup_output(const cpu::LaunchContext& ctx) {
     if ((ctx.step % stride_) != 0 || ctx.step == last_step_)

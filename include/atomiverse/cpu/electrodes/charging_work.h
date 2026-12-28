@@ -1,10 +1,10 @@
 /// @file cpu/electrodes/charging_work.h
 /// @brief ChargingWork — electrode charging-work energy \(-\sum_i \Psi_i Q_i\).
 ///
-/// MetalWalls total energy under constant potential (JOSS 5, 2373 (2020) eq. 6):
-/// \(V(Q) = V_c(Q) - \sum_i \Psi_i Q_i\). This Component books the second term
-/// only. It does **not** solve for electrode charges (const-pot Component) and
-/// writes no nuclear forces.
+/// Total energy under constant potential (Marin-Laflèche et al., JOSS 5, 2373
+/// (2020), eq. 6): \(V(Q) = V_c(Q) - \sum_i \Psi_i Q_i\). This Component books
+/// the second term only. It does **not** solve for electrode charges (const-pot
+/// Component) and writes no nuclear forces.
 ///
 /// Applied potentials use the run potential unit. Work is in run energy units.
 #pragma once

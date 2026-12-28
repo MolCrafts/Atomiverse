@@ -1,7 +1,7 @@
 /// @file cpu/observe/classical_polarization.h
 /// @brief Classical polarization density from Frame charges and positions.
 ///
-/// MetalWalls / Dufils finite-field observable:
+/// Finite-field observable of Dufils et al.:
 /// \[
 ///   \mathbf{P} = \frac{1}{V}\sum_i q_i\,\mathbf{r}_i^{\mathrm{u}}
 ///   \quad [e/\mathrm{Å}^2]

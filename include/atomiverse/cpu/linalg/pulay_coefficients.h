@@ -1,5 +1,5 @@
 /// @file cpu/linalg/pulay_coefficients.h
-/// @brief Row-major Pulay coefficient solve, without an xtensor argument.
+/// @brief Row-major Pulay coefficient solve, without an array-library argument.
 ///
 /// Same bordered system as `pulay_coefficients`. Callers that keep their own
 /// history (plane-wave density mixing, GPW AO-DIIS) use this entry so a

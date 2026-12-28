@@ -110,7 +110,7 @@ struct GatheredFrame {
 /// (i.e. the I/O output is independent of how atoms were partitioned across
 /// ranks).
 ///
-/// Single-rank and non-MPI builds sort by `tag` as well: `atom_modify sort`
+/// Single-rank and non-MPI builds sort by `tag` as well: the spatial sort
 /// reorders owned rows at every rank count, and the gathered frame is the
 /// tag-ordered view, never the row layout.
 ///

@@ -1,5 +1,5 @@
-/// @file cpu/io/lammps_data.h
-/// @brief LAMMPS data-file loader for atom_style full and molecular.
+/// @file cpu/io/molecular_data.h
+/// @brief Loader for sectioned molecular data files (`Atoms`, `Bonds`, …).
 ///
 /// Self-contained C++ reader (does not go through molpy auto-detection).
 /// Emits a fully populated `cpu::Frame`: positions, masses, force-field types
@@ -22,7 +22,7 @@
 /// file. Any other unknown section, a triclinic tilt, or a section with more
 /// or fewer rows than the header declares throws.
 ///
-/// Indices in the returned Frame are 0-indexed (LAMMPS files are 1-indexed).
+/// Indices in the returned Frame are 0-indexed (the files are 1-indexed).
 #pragma once
 
 #include <string>
@@ -33,9 +33,9 @@ namespace cpu {
 
 class Frame;
 
-/// @brief Read a LAMMPS data file (`atom_style full` or `molecular`).
+/// @brief Read a molecular data file with full or molecular `Atoms` rows.
 ///
-/// @param path Filesystem path to the LAMMPS data file.
+/// @param path Filesystem path to the data file.
 /// @return A populated `cpu::Frame` with topology and (for full) charges.
 /// @throws std::runtime_error if the file cannot be opened, the header is
 ///         inconsistent, a section is unsupported, or a row is malformed.

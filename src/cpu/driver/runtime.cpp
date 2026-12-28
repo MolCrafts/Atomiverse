@@ -1,10 +1,6 @@
 /// @file cpu/driver/runtime.cpp
 /// @brief cpu::Runtime implementation. Plan dispatch + component lifecycle;
 ///        DD / device / analysis state lives in the composed sub-runtimes.
-// Communication/sort scheduling follows LAMMPS src/verlet.cpp,
-// a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b. Copyright (2003) Sandia
-// Corporation. Under Contract DE-AC04-94AL85000, the U.S. Government retains
-// certain rights. Distributed under the GNU General Public License.
 
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/component/recorder.h"
@@ -76,13 +72,10 @@ inline void timed(Profile& profile, SiteId site, Fn&& fn) {
                       steady_ns(t1) - profile.trace_origin_ns());
 }
 
-/// LAMMPS `Neighbor::check_distance` ends in an
-/// `MPI_Allreduce(&flag, &flagall, 1, MPI_INT, MPI_MAX, world)`
-/// (`src/neighbor.cpp`): the reneighbour decision is collective, because
-/// the displacement trigger is a per-rank quantity. A rank-local flag
-/// deadlocks the step — the ranks that decided `true` enter
-/// exchange/borders while the rest post the refresh pattern, and the two
-/// message shapes never match.
+/// The reneighbour decision is collective, because the displacement trigger is
+/// a per-rank quantity. A rank-local flag deadlocks the step — the ranks that
+/// decided `true` enter exchange/borders while the rest post the refresh
+/// pattern, and the two message shapes never match.
 void sync_reneighbor_flag(cpu::Context& context) {
 #ifdef ATV_HAS_MPI
     if (context.mpi_size <= 1 || context.md.dd == nullptr
@@ -97,8 +90,8 @@ void sync_reneighbor_flag(cpu::Context& context) {
 #endif
 }
 
-/// @brief The one force slot a linear (non-Verlet) physical plan wraps in
-///        LAMMPS `Min::energy_force` communication, or -1 for none.
+/// @brief The one force slot a linear (non-Verlet) physical plan wraps in halo
+///        communication, or -1 for none.
 ///
 /// Every classical force kernel reads raw Cartesian differences to explicit
 /// periodic image rows, so any plan that evaluates such a kernel needs the
@@ -356,8 +349,8 @@ void Runtime::refresh_plan_(BigInt step_idx) {
                 op.component));
     }
     ATV_INFO("all components built");
-    // Runtime-driven communication is the LAMMPS Comm section: without its
-    // own sites the breakdown under-reports Comm by the whole halo.
+    // Runtime-driven communication is the Comm section: without its own sites
+    // the breakdown under-reports Comm by the whole halo.
     const auto runtime_site = [&](const char* name, ProfileCategory category) {
         return profile.register_site(
             ProfileKey{node, "runtime", category, name, ""});
@@ -648,11 +641,11 @@ void Runtime::decide_neighbor_() {
     // force on several ranks still needs migration and a fresh halo.
     // MC proposals/rollbacks are discontinuous changes, not MD drift. Their
     // energy phase always rebuilds, independent of the MD delay/every cadence.
-    // LAMMPS Min::init drops delay/every/check for a minimization; only an MD
-    // plan runs the cadence.
+    // A minimization ignores delay/every/check; only an MD plan runs the
+    // cadence.
     const bool md_cadence = plan_ && plan_->kind == PhaseKind::MD;
-    // LAMMPS Neighbor::decide: a fix's next_reneighbor is honoured before
-    // the delay/every/check cadence (src/neighbor.cpp, SHA e8c4c278a8).
+    // A component's own reneighbor request is honoured before the
+    // delay/every/check cadence.
     const bool requested = context_.md.reneighbor_requested;
     context_.md.reneighbor_requested = false;
     context_.md.reneighbor =
@@ -670,13 +663,11 @@ void Runtime::comm_rebuild_(int exchange_slot, int borders_slot, BigInt step) {
     // including orthorhombic-to-triclinic transitions.
     if (context_.md.dd)
         context_.md.dd->compute_sublo_subhi(frame_->box);
-    // LAMMPS Domain::pbc before Comm::exchange (src/verlet.cpp,
-    // a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b). Copyright (2003)
-    // Sandia Corporation. GPL-2.0-only. Migration and explicit periodic
-    // ghost construction require owned rows in the primary cell. CellList
-    // then bins Cartesian owner/image rows without applying another image.
-    // Without either consumer, preserve molecular cluster coordinates.
-    // Line-search trials retain the optimizer's coordinates.
+    // Wrap positions before the exchange. Migration and explicit periodic ghost
+    // construction require owned rows in the primary cell. CellList then bins
+    // Cartesian owner/image rows without applying another image. Without either
+    // consumer, preserve molecular cluster coordinates. Line-search trials
+    // retain the optimizer's coordinates.
     if (!context_.opt.line_search_trial
         && (multi_rank_dd(context_) || verlet_.neighbor_comp != nullptr))
         md::wrap_owned(*frame_, owned_count(comm_ctx));
@@ -691,9 +682,9 @@ void Runtime::comm_rebuild_(int exchange_slot, int borders_slot, BigInt step) {
     }
     if (comm)
         timed(reg, comm_handle_exch_, [&] { comm->exchange(comm_ctx); });
-    // LAMMPS Verlet::run: exchange -> atom->sort -> borders -> neighbor.
-    // Sorting owns no communication policy; every rank count follows this
-    // one boundary, before borders replaces all row-indexed send lists.
+    // Order: exchange -> sort -> borders -> neighbor. Sorting owns no
+    // communication policy; every rank count follows this one boundary, before
+    // borders replaces all row-indexed send lists.
     if (auto* sort = context_.md.atom_sort) {
         sort->step = step;
         if (sort->due()) {
@@ -737,10 +728,9 @@ void Runtime::comm_after_force_(int slot, BigInt step_idx) {
 }
 
 void Runtime::setup_verlet_comm_(BigInt step_idx) {
-    // LAMMPS Verlet::setup (src/verlet.cpp): pbc + exchange + borders +
-    // neighbor->build before the run loop, on every rank count, so the first
-    // force sees wrapped owned rows and the first nflag==0 step can
-    // forward_comm. Copyright (2003) Sandia Corporation. GPL-2.0-only.
+    // Setup: pbc + exchange + borders + neighbor->build before the run loop, on
+    // every rank count, so the first force sees wrapped owned rows and the
+    // first nflag==0 step can forward_comm.
     if (verlet_setup_done_)
         return;
     // Setup is outside the measured step loop: keep the level and the
@@ -771,8 +761,7 @@ void Runtime::step_linear_(BigInt step_idx) {
         return;
     }
 
-    // LAMMPS Min::energy_force (src/min.cpp): nflag XOR on comm around
-    // the force evaluation; reverse_comm if newton. GPL-2.0-only.
+    // Halo refresh or rebuild around the force evaluation; then reverse_comm.
 
     // Trial-force reuse (see OptimizeServices::forces_current): published per
     // step for THIS plan and put back on exit, so a nested linear plan run
@@ -810,10 +799,9 @@ void Runtime::step_linear_(BigInt step_idx) {
 }
 
 void Runtime::step_verlet_(BigInt step_idx) {
-    // Structural copy of LAMMPS Verlet::run (src/verlet.cpp) communication
-    // block on ctx.md.comm: nflag = neighbor->decide(); if 0: forward_comm;
-    // else exchange + borders + neighbor->build; reverse_comm if newton.
-    // Copyright (2003) Sandia Corporation. GPL-2.0-only.
+    // Communication block of one MD step on ctx.md.comm: without a reneighbor,
+    // forward_comm; else exchange + borders + neighbor build; then
+    // reverse_comm.
     using P = ATV::md::Phase;
     walk_slot_(ATV::slot_of(P::initial_integrate), step_idx, true);
     walk_slot_(ATV::slot_of(P::post_integrate), step_idx, true);
@@ -834,10 +822,10 @@ void Runtime::step_verlet_(BigInt step_idx) {
     walk_slot_(ATV::slot_of(P::post_force), step_idx, true);
     walk_slot_(ATV::slot_of(P::final_integrate), step_idx, true);
     walk_slot_(ATV::slot_of(P::end_of_step), step_idx, true);
-    // Stamp after end_of_step: a barostat or Deform rescaling the cell there
-    // is the loop's own update (LAMMPS fix press/berendsen integrates the next
-    // step on the forces it has), while a cell edit between `run()` calls
-    // still differs from this stamp and re-initializes forces in prepare_run.
+    // Stamp after end_of_step: a barostat or Deform rescaling the cell there is
+    // the loop's own update (the next step integrates on the forces it has),
+    // while a cell edit between `run()` calls still differs from this stamp and
+    // re-initializes forces in prepare_run.
     force_box_revision_ = frame_->box.revision();
 }
 
@@ -902,8 +890,8 @@ void Runtime::prepare_run(BigInt step_idx) {
     // Setup is outside the measured step loop: keep the level and the
     // accumulated samples, including when initialization throws.
     Profile::Suspension suspend_profile(device_.profile());
-    // LAMMPS src/verlet.cpp::setup, a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b.
-    // Copyright (2003) Sandia Corporation. GPL-2.0-only.
+    // Initial forces: wrap, exchange, borders, neighbor build, then one force
+    // pass.
     const bool saved = context_.exec.initializing_forces;
     struct Restore {
         bool& flag;
@@ -920,8 +908,8 @@ void Runtime::prepare_run(BigInt step_idx) {
     } restore{context_.exec.initializing_forces, saved, forces_ready_,
               contracts_ready_};
     context_.exec.initializing_forces = true;
-    // One setup phase: `launch` the force phase, `initialize_forces` the
-    // rest; under rRESPA only the ops of `level` (LAMMPS Respa::setup).
+    // One setup phase: `launch` the force phase, `initialize_forces` the rest;
+    // under rRESPA only the ops of `level`.
     auto setup_phase = [&](int phase, int level) {
         const auto& slot = plan_->slots[phase];
         const int saved_slot = active_slot_;
@@ -972,8 +960,8 @@ void Runtime::prepare_run(BigInt step_idx) {
     };
     using P = ATV::md::Phase;
     if (const auto* respa = context_.md.respa) {
-        // LAMMPS Respa::setup: every level's forces from a clean start,
-        // stored per level, then summed for the setup consumers.
+        // Every level's forces from a clean start, stored per level, then
+        // summed for the setup consumers.
         struct RestoreLevel {
             Context& context;
             ~RestoreLevel() {
@@ -1051,20 +1039,16 @@ bool single_pass_output(const LaunchContext& ctx) {
 }
 
 void Runtime::setup_output(BigInt step_idx) {
-    // LAMMPS src/output.cpp Output::setup, e8c4c278a8. Copyright (2003)
-    // Sandia Corporation. GPL-2.0-only. Called by Run::command at the start
-    // of every run — after Verlet::setup on a fresh one, alone (`run N pre
-    // no`) on a continued one — and by Min::setup, to write dumps and thermo
-    // for the current `update->ntimestep`. Each component applies its own
-    // cadence and the `last_dump` never-twice rule.
+    // Runs at the start of every run — after the force setup on a fresh one,
+    // alone on a continued one — and of every minimization, to write
+    // trajectories and thermo for the current step. Each component applies its
+    // own cadence and never writes a step twice.
     output_pass_(step_idx, /*final=*/false);
 }
 
 void Runtime::final_output(BigInt step_idx) {
-    // LAMMPS src/min.cpp Min::run, e8c4c278a8. Copyright (2003) Sandia
-    // Corporation. GPL-2.0-only. A minimization that stops before MAXITER
-    // sets next_dump / next_thermo to the current timestep and calls
-    // output->write: the final state is written once (never twice).
+    // A minimization that stops before its iteration budget writes its final
+    // state once (never twice).
     output_pass_(step_idx, /*final=*/true);
 }
 
@@ -1565,12 +1549,8 @@ void Runtime::shutdown() {
 
 // ── rRESPA ──────────────────────────────────────────────────────────────
 //
-// Structural port of LAMMPS src/respa.cpp (Respa::setup, Respa::run,
-// Respa::recurse, copy_flevel_f, copy_f_flevel, sum_flevel_f),
-// e8c4c278a8599165a0321ebfcb4e4046ef79ad79. Copyright (2003) Sandia
-// Corporation. GPL-2.0-only. LAMMPS keeps each style's energy and virial in
-// the style; Atomiverse force components accumulate into the Frame, so a
-// level stores its energy terms and virial next to its forces.
+// Force components accumulate into the Frame, so a level stores its energy
+// terms and virial next to its forces.
 
 void Runtime::compile_respa_() {
     respa_op_level_.clear();
@@ -1594,7 +1574,7 @@ bool Runtime::respa_columns_ready_() const {
 }
 
 void Runtime::respa_add_columns_() {
-    // LAMMPS fix RESPA: per-atom level forces that travel with the atom.
+    // Per-atom level forces that travel with the atom.
     auto& atoms = frame_->block("atoms");
     for (const auto& key : respa_force_keys_)
         if (!atoms.contains(key))

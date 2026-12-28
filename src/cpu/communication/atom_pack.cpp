@@ -1,12 +1,7 @@
 /// @file src/cpu/communication/atom_pack.cpp
 /// @brief Native-dtype schema-compiled Frame row packing.
 ///
-/// The forward and border gather/scatter follow LAMMPS AtomVec
-/// (src/atom_vec.cpp, e8c4c278a8), adapted to Atomiverse's column storage.
-/// Copyright (2003) Sandia Corporation. Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software. Distributed under the GNU General
-/// Public License (GPL-2.0-only).
+/// Forward and border gather/scatter over the Frame's column storage.
 
 #include "atomiverse/cpu/communication/atom_pack.h"
 

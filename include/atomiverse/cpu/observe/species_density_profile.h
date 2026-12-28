@@ -13,8 +13,9 @@
 /// Window coordinates, widths and centers use the run length unit. Number
 /// densities use its inverse cube. In metal units these are Å and Å⁻³.
 ///
-/// Refs: MetalWalls EDL diagnostics (JOSS 10.21105/joss.02373); Merlet et
-/// al., JPCC 115, 16613 (2011) (graphite + CG IL interfacial profiles).
+/// Refs: Marin-Laflèche et al., JOSS 5, 2373 (2020), DOI 10.21105/joss.02373;
+/// Merlet et al., JPCC 115, 16613 (2011) (graphite + CG IL interfacial
+/// profiles).
 #pragma once
 
 #include <algorithm>

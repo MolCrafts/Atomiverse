@@ -1,19 +1,11 @@
 /// @file cpu/communication/comm_brick.h
-/// @brief `cpu::comm::CommBrick` — LAMMPS brick (6-way stencil) communicator.
+/// @brief `cpu::comm::CommBrick` — brick (6-way stencil) communicator.
 ///
-/// Algorithm and communication structure transplanted from LAMMPS
-/// `src/comm_brick.cpp` (checkout `78a7ddf`, 2026-08-25). Structural
-/// reimplementation of `CommBrick::forward_comm` / `reverse_comm` /
-/// `exchange` / `borders` over a private `comm::Halo` swap table — not a
-/// verbatim dump. Public API is ATV-native (`cpu::Comm`).
+/// Forward, reverse, exchange and borders over a private `comm::Halo` swap
+/// table.
 ///
-/// Extra-field reverse protocol follows LAMMPS `src/comm_brick.h`, checkout
-/// `a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b`.
-///
-/// Copyright (2003) Sandia Corporation.  Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software.  This software is distributed under
-/// the GNU General Public License (GPL-2.0-only).
+/// Extra per-atom fields are summed back to their owners by the same table in
+/// reverse.
 ///
 /// The constructor is private: `communication::DomainRuntime` is the sole
 /// owner and publishes the instance as `ctx.md.comm`. There is no

@@ -49,7 +49,7 @@ class Remd {
   public:
     /// @brief Strictly increasing temperature ladder [style temperature], size ≥ 2.
     std::vector<double> temperatures;
-    /// @brief LAMMPS `units` of every replica program (default lj); the
+    /// @brief Unit style of every replica program (default lj); the
     ///        temperatures, `dt` and the exchange test are in this style.
     units::UnitSystem units = units::UnitSystem::lj();
     /// @brief Nested MD timestep [style time].

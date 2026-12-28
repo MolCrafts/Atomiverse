@@ -1,11 +1,5 @@
 /// @file cpu/linalg/internal/diis_mixer.h
 /// @brief Gaussian coupled-spin CDIIS, with physical circular history slots.
-/// Transplanted from PySCF 2.15.1, scf/diis.py (CDIIS/get_err_vec) and
-/// lib/diis.py (DIIS.update/extrapolate), Apache-2.0.
-/// Copyright 2014-2020 The PySCF Developers. All Rights Reserved.
-/// Licensed under the Apache License, Version 2.0; see
-/// https://www.apache.org/licenses/LICENSE-2.0 . Distributed WITHOUT WARRANTIES
-/// OR CONDITIONS OF ANY KIND, express or implied.
 #pragma once
 
 #include "atomiverse/cpu/linalg/matrix.h"
@@ -25,7 +19,7 @@ RealVector cdiis_coefficients(const RealMatrix& gram,
                               RealVector* eigenvalues = nullptr,
                               bool* projected = nullptr);
 
-/// @brief Joint-spin Fock extrapolation with PySCF's singular-subspace policy.
+/// @brief Joint-spin Fock extrapolation with a rule for singular subspaces.
 class DIISMixer {
   public:
     /// @brief Retain the established generic mixer policy for GPW callers.

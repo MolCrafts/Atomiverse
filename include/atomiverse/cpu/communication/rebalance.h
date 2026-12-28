@@ -25,16 +25,8 @@
 ///
 /// **Topology constraint.** This is a non-uniform *brick* balance, not full
 /// recursive coordinate bisection (which would produce irregular subdomains
-/// incompatible with the existing 6-face halo). The simpler axis-aligned
-/// scheme matches LAMMPS's `balance dynamic xyz`.
-///
-/// Algorithm and communication structure transplanted from LAMMPS
-/// `src/balance.cpp` (`balance dynamic xyz`, checkout `78a7ddf`).
-///
-/// Copyright (2003) Sandia Corporation.  Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software.  This software is distributed under
-/// the GNU General Public License (GPL-2.0-only).
+/// incompatible with the existing 6-face halo). The axis-aligned scheme moves
+/// the cut planes of each axis separately.
 #pragma once
 
 #include <string>

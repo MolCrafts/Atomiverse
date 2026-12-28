@@ -1,17 +1,12 @@
 /// @file cpu/neighbor/cell_list.h
-/// @brief CellList -- LAMMPS-style linked-cell spatial index for CPU backend.
+/// @brief CellList -- linked-cell spatial index for CPU backend.
 ///
 /// Cartesian bins and distance-pruned stencils over explicit Frame rows.
 /// Comm supplies periodic ghost coordinates; the index never wraps coordinates
 /// or manufactures images. Owned rows are centres, ghosts are neighbours.
 /// DD subdomain bounds are fractional; the grid is their Cartesian bounding
 /// box padded by the greater of neighbor reach and communication shell.
-// Thread-owned row arenas and full-to-half derivation follow LAMMPS
-// src/OPENMP/npair_bin_omp.cpp, src/npair_halffull.cpp,
-// src/nbin_standard.cpp, src/nstencil_bin.cpp and src/npair_bin.cpp,
-// e8c4c278a8. Copyright (2003) Sandia
-// Corporation. Under Contract DE-AC04-94AL85000, the U.S. Government retains
-// certain rights. Distributed under the GNU General Public License.
+// Each thread owns its row arena; full lists can be reduced to half lists.
 #pragma once
 
 #include <vector>
@@ -28,7 +23,7 @@ namespace mpi {
 struct DomainDecomposition;
 } // namespace mpi
 
-/// @brief Cell list spatial index -- LAMMPS bin style.
+/// @brief Cell list spatial index.
 ///
 /// Algorithm:
 /// 1. Bin raw atom/image rows into cells of approximately half the reach
@@ -37,12 +32,12 @@ struct DomainDecomposition;
 class CellList {
   public:
     /// @param cutoff Interaction cutoff [Angstrom].
-    /// @param skin Verlet skin width [length]. Negative = the LAMMPS default
-    ///        of the run's `units` (lj 0.3 until a driver applies its style
-    ///        through `set_skin`).
+    /// @param skin Verlet skin width [length]. Negative = the default of the
+    ///        run's unit style (lj 0.3 until a driver applies its style through
+    ///        `set_skin`).
     explicit CellList(double cutoff, double skin = -1.0);
 
-    /// @brief Replace the skin (the driver's LAMMPS `units` default).
+    /// @brief Replace the skin (the driver's `units` default).
     void set_skin(double skin);
 
     /// Prepare bins around the complete fractional cell plus reach. Input
@@ -78,17 +73,16 @@ class CellList {
     ///
     /// A cell rescaling whose lattice vectors moved by at most `skin()`
     /// returns false. NPT updates the box every step; treating that as a
-    /// stale grid forced a full binning, halo, and pair-list rebuild on
-    /// every step and disabled `neigh_modify delay/check`. Halo-pad and
-    /// subdomain changes still return true. `build()` consults
-    /// `grid_stale()` and resizes the bins whenever a rebuild does run.
+    /// stale grid forced a full binning, halo, and pair-list rebuild on every
+    /// step and disabled the delay/check cadence. Halo-pad and subdomain
+    /// changes still return true. `build()` consults `grid_stale()` and resizes
+    /// the bins whenever a rebuild does run.
     bool geometry_forces_rebuild(const cpu::Frame& frame) const;
 
-    /// @brief Produce LAMMPS-style half-neighbor list (CSR) into a fresh
-    /// `PairList`. Newton on. Thin wrapper around `refresh_half` for
-    /// one-shot callers; steady-state rebuilds should use `refresh_half`
-    /// directly so their `PairList`'s amortized buffer capacity is
-    /// preserved across calls.
+    /// @brief Produce a half-neighbor list (CSR) into a fresh `PairList`.
+    /// Newton on. Thin wrapper around `refresh_half` for one-shot callers;
+    /// steady-state rebuilds should use `refresh_half` directly so their
+    /// `PairList`'s amortized buffer capacity is preserved across calls.
     /// @param frame Frame for distance evaluation.
     /// @param n_active Outer-loop / array-size bound; `-1` = `frame.n_total()`.
     ///        Caller (e.g. `NeighborList`) typically trims `inum = n_local` after.
@@ -102,11 +96,11 @@ class CellList {
 
     /// @brief Rebuild the half-neighbor list **in place** into an existing
     /// `PairList`. Reuses `out.ilist / numneigh / firstneigh / neighbors`
-    /// allocations: the xtensor arrays are sized to `max(n_active, prior
-    /// capacity)` via xtensor's resize semantics (never shrinks); the
-    /// `std::vector<int>` neighbors arena grows via `resize()` with the
-    /// standard amortized-O(1) reallocation policy, so steady-state calls
-    /// are allocation-free once a typical neighbor count has been reached.
+    /// allocations: the index arrays are sized to
+    /// `max(n_active, prior capacity)` (never shrink); the `std::vector<int>`
+    /// neighbors arena grows via `resize()` with the standard amortized-O(1)
+    /// reallocation policy, so steady-state calls are allocation-free once a
+    /// typical neighbor count has been reached.
     /// @param frame Frame for distance evaluation.
     /// @param n_active Number of i-atoms this rebuild should cover.
     /// @param out PairList whose buffers are overwritten in place.
@@ -126,7 +120,7 @@ class CellList {
                       int n_rows = -1) const;
 
     /// @brief Derive Newton-on half rows from an existing full list, without
-    /// revisiting spatial bins (LAMMPS NPairHalffull).
+    /// revisiting spatial bins.
     /// @param frame Coordinates used to select the owner of a ghost pair.
     /// @param n_active Number of owned and ghost atoms in the spatial index.
     /// @param full Full list covering every owned centre at the same reach.
@@ -222,7 +216,7 @@ class CellList {
         int di;
         int dj;
         int dk;
-        int flat;    // LAMMPS ibin + stencil[k], for interior Cartesian rows
+        int flat;    // flat bin + stencil offset, for interior Cartesian rows
         int run = 1; // consecutive bins with the same pair ownership rule
     };
     std::vector<StencilOffset> half_stencil_;
@@ -245,9 +239,9 @@ class CellList {
     /// monotonically in `bin_atoms` itself; the contents are
     /// overwritten from `cell_offset_` at the start of each call so
     /// the per-cell scatter offsets stay in lockstep with the prefix
-    /// sum. Replaces the per-call `auto write_ptr = cell_offset_;`
-    /// xtensor copy that previously leaked one heap allocation per
-    /// neighbor-list rebuild into the MD hot loop.
+    /// sum. Replaces the per-call `auto write_ptr = cell_offset_;` array copy
+    /// that previously leaked one heap allocation per neighbor-list rebuild
+    /// into the MD hot loop.
     std::vector<int> bin_write_ptr_;
 
     void compute_grid(const cpu::Frame& frame);

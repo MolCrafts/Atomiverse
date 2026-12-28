@@ -37,7 +37,7 @@
 ///   sim.add_criterion(StopWhenTooHot{2000.0});
 /// @endcode
 ///
-/// This is LAMMPS's `fix halt`, written from OUTSIDE the library.
+/// This is a halt condition written from OUTSIDE the library.
 #pragma once
 
 #include <algorithm>
@@ -119,15 +119,15 @@ class ForceConverged : public Criterion {
 /// as (xx, yy, zz, xy, xz, yz). That key is **extensive**: it holds a
 /// whole-cell energy \(W_{ab}\) in the style's energy unit, not a stress, for
 /// every producer (`core/frame_schema.h`). The pressure is therefore its trace
-/// over three times the cell volume \(V\), in the run's pressure unit
-/// (LAMMPS `compute pressure`: × nktv2p; real atm, metal bar),
+/// over three times the cell volume \(V\), in the run's pressure unit (×
+/// nktv2p; real atm, metal bar),
 ///
 /// \[ P = \frac{W_{xx}+W_{yy}+W_{zz}}{3V}\,\texttt{nktv2p}, \]
 ///
 /// and this criterion returns `Converged` once \(|P - P_{\mathrm{target}}|\)
-/// drops below `ptol`. Sign convention is LAMMPS's, compression-positive.
-/// The default `ptol` is 1e-5 eV/Å³ (16 bar, 15.8 atm) in the run's style
-/// (`units::kStyleDefault`, resolved per run; 1e-5 in lj).
+/// drops below `ptol`. Compression is positive. The default `ptol` is 1e-5
+/// eV/Å³ (16 bar, 15.8 atm) in the run's style (`units::kStyleDefault`,
+/// resolved per run; 1e-5 in lj).
 ///
 /// The kinetic (ideal-gas) term is deliberately not included — it lives on
 /// its own key `kStressKinetic` — which is what makes this the right test for
@@ -180,7 +180,7 @@ class PressureConverged : public Criterion {
         if (!std::isfinite(V) || !(V > 0.0))
             return Verdict::Stop;
         const auto& st = s.frame.meta.get(kStress);
-        // In the run's pressure unit (LAMMPS: virial / V · nktv2p).
+        // In the run's pressure unit (virial / V · nktv2p).
         const double P = (st[0] / V + st[1] / V + st[2] / V) / 3.0
                          * s.runtime.units.pressure.scale();
         if (!std::isfinite(P))
@@ -218,7 +218,7 @@ class PressureConverged : public Criterion {
 /// Per-axis maskable: pair the mask with `AnisotropicCellRelax::relax_*` so a
 /// constrained axis's reaction stress — the stress the frozen axis pushes back
 /// with, which no cell step is driving to the target — cannot block
-/// convergence (CP2K `CELL_OPT` `CONSTRAINT` twin).
+/// convergence.
 class StressConverged : public Criterion {
   public:
     /// @brief Reads the system stress (kStress) every iteration.

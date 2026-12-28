@@ -39,8 +39,7 @@ void NormalModeWriter::launch(const cpu::LaunchContext& ctx) {
         symbol[i] = element_symbol(sp_type[i]);
 
     // Per-atom inverse-sqrt mass: the workspace eigenvectors are
-    // mass-weighted, so the Cartesian displacement is dx_i = q_i /
-    // sqrt(m_i) (the standard PySCF `norm_mode` form).
+    // mass-weighted, so the Cartesian displacement is dx_i = q_i / sqrt(m_i).
     std::vector<double> inv_sqrt_m(n);
     for (int i = 0; i < n; ++i)
         inv_sqrt_m[i] = 1.0 / std::sqrt(ws_->mass_amu[i]);

@@ -17,7 +17,7 @@
 /// minimum images use a cached reduced lattice and exact sphere search, since rounding
 /// fractional coordinates alone does not select the nearest Cartesian image.
 ///
-/// @see include/atomiverse/cpu/frame/box_simd.h for the xsimd batch overload
+/// @see include/atomiverse/cpu/frame/box_simd.h for the SIMD batch overload
 /// @see include/atomiverse/cuda/frame/box.cuh for the GPU mirror
 #pragma once
 
@@ -142,7 +142,7 @@ class Box {
     double face_height(int d) const noexcept { return face_heights_[d]; }
 
     /// @brief Cartesian bounds of a fractional parallelepiped, including tilt.
-    /// Derived from the eight corners, as in LAMMPS Domain::bbox.
+    /// Derived from the eight corners.
     /// @param lo Lower fractional bounds (dimensionless).
     /// @param hi Upper fractional bounds (dimensionless).
     /// @return Cartesian lower and upper bounds [Angstrom].
@@ -203,13 +203,12 @@ class Box {
     /// Open axes retain both their coordinates and their image counters,
     /// even when the axis length is positive.
     ///
-    /// LAMMPS `Domain::pbc` bookkeeping, mirrored by CUDA
-    /// `BoxGeometry::wrap_position`: the point moves by \(-H\mathbf n\) and
-    /// `image[d] += n_d`, so the unwrapped position \(\mathbf r +
-    /// H\,\mathrm{image}\) is unchanged. The translation is recovered as the
-    /// rounded fractional displacement, exact for any cell shape and for the
-    /// boundary corrections below. A zero-length orthorhombic axis is left
-    /// unwrapped (n = 0).
+    /// Image bookkeeping, mirrored by CUDA `BoxGeometry::wrap_position`: the
+    /// point moves by \(-H\mathbf n\) and `image[d] += n_d`, so the unwrapped
+    /// position \(\mathbf r + H\,\mathrm{image}\) is unchanged. The translation
+    /// is recovered as the rounded fractional displacement, exact for any cell
+    /// shape and for the boundary corrections below. A zero-length orthorhombic
+    /// axis is left unwrapped (n = 0).
     /// @param x Cartesian x [Å], wrapped in place.
     /// @param y Cartesian y [Å], wrapped in place.
     /// @param z Cartesian z [Å], wrapped in place.
@@ -252,12 +251,13 @@ class Box {
                     static_cast<ImageInt>(image[d] + std::lround(s0[d] - s[d]));
     }
 
-    /// @brief xsimd-batched orthorhombic minimum-image. **Defined in box_simd.h.**
+    /// @brief SIMD-batched orthorhombic minimum-image. **Defined in
+    /// box_simd.h.**
     ///
     /// Precondition: `is_orthorhombic()`. Triclinic batch is intentionally
     /// unsupported (no-fallback rule). Debug builds assert; release is UB.
     ///
-    /// @tparam B xsimd batch type (e.g. `xsimd::batch<double>`).
+    /// @tparam B SIMD batch type (e.g. `xsimd::batch<double>`).
     /// @param bdx Batch of x displacements, modified in place.
     /// @param bdy Batch of y displacements, modified in place.
     /// @param bdz Batch of z displacements, modified in place.

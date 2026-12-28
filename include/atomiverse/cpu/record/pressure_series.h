@@ -1,9 +1,8 @@
 /// @file cpu/record/pressure_series.h
-/// @brief One reduced-pressure row, LAMMPS thermo sign, salamander column order.
+/// @brief One reduced-pressure row, positive under compression.
 ///
 /// Extensive virial and kinetic tensors are eV, Voigt xx yy zz xy xz yz.
-/// P* = (virial + kinetic) / V / ε with σ = 1 Å. The printed columns are
-/// −P*, the same sign salamander writes as `-pxx`.
+/// P* = (virial + kinetic) / V / ε with σ = 1 Å. The printed columns are −P*.
 #pragma once
 
 #include <cmath>

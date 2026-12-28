@@ -1,16 +1,9 @@
 /// @file cpu/neighbor/cell_list.cpp
-/// @brief CellList implementation -- LAMMPS-style linked-cell neighbor list.
+/// @brief CellList implementation -- linked-cell neighbor list.
 ///
-/// Global-bin / local-window indexing adapted from LAMMPS src/nbin.cpp
-/// NBin::coord2bin and src/nbin_standard.cpp. Thread-owned neighbor rows
-/// follow src/OPENMP/npair_bin_omp.cpp and src/OPENMP/npair_omp.h;
-/// flat stencil offsets, triclinic full stencils and tag ownership follow src/nstencil_bin.cpp and
-/// src/npair_bin.cpp; full-to-half assembly follows src/npair_halffull.cpp
-/// (e8c4c278a8).
-/// Copyright (2003) Sandia Corporation. Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software. Distributed under the GNU General
-/// Public License; this adaptation is GPL-2.0-only.
+/// Bins are indexed on the global lattice and stored in a window local to the
+/// rank. Each thread owns its neighbor rows; triclinic cells use full stencils
+/// with tag ownership, and half lists can be assembled from full ones.
 
 #include "atomiverse/cpu/neighbor/cell_list.h"
 #include "atomiverse/core/log.h"
@@ -125,20 +118,18 @@ void CellList::compute_grid(const cpu::Frame& frame) {
     // whole-cell window uses the same padding and raw-coordinate rule.
     //
     // CRITICAL: the local window is a slice of the GLOBAL bin lattice —
-    // the cell size comes from the global box edge and the origin snaps
-    // to an integer multiple of it (LAMMPS Neighbor::setup_bins does the
-    // same). The owner-ghost Newton dedup in refresh_half classifies a
-    // pair as home-cell (tag tie-break on both ranks) or forward-cell
-    // (exactly one rank scans it) from CELL INDices; that classification
-    // is only rank-symmetric when cell boundaries coincide across ranks.
-    // A free-floating origin (sublo - cutoff_skin, not lattice-aligned)
-    // lets the same boundary pair land home-cell on one rank and
-    // forward-cell on the other → double-counted or dropped pair forces
+    // the cell size comes from the global box edge and the origin snaps to an
+    // integer multiple of it. The owner-ghost Newton dedup in refresh_half
+    // classifies a pair as home-cell (tag tie-break on both ranks) or
+    // forward-cell (exactly one rank scans it) from CELL INDices; that
+    // classification is only rank-symmetric when cell boundaries coincide
+    // across ranks. A free-floating origin (sublo - cutoff_skin, not
+    // lattice-aligned) lets the same boundary pair land home-cell on one rank
+    // and forward-cell on the other → double-counted or dropped pair forces
     // (measured: +2.5% step-1 pressure error on the 8-rank NPT gate).
     // Compute the global bin FIRST and subtract an integer window offset.
     // Subtracting a rank-dependent floating origin before division can round
     // an exact boundary into different bins on the owner and ghost ranks.
-    // This follows LAMMPS NBin::coord2bin's global-to-local indexing.
     //
     // The margin widens with the halo's ghost shell but the CELL EDGE does
     // not: it stays `L / floor(L / (0.5 * cutoff_skin))`, derived from the GLOBAL
@@ -149,12 +140,11 @@ void CellList::compute_grid(const cpu::Frame& frame) {
     const double pad = halo_pad_();
     for (int d = 0; d < 3; ++d) {
         const double L = bbox_extent_[d];
-        // LAMMPS `Neighbor::setup_bins`: bins are HALF the neighbor reach
-        // (binsize = 0.5 * cutoff+skin), searched with a multi-cell
-        // distance-pruned stencil. Half-reach bins cut the candidate
-        // volume per atom by ~1.8x against one-reach bins — the stencil
-        // covers the reach exactly instead of rounding it up to whole
-        // fat cells.
+        // Bins are HALF the neighbor reach (binsize = 0.5 * cutoff+skin),
+        // searched with a multi-cell distance-pruned stencil. Half-reach bins
+        // cut the candidate volume per atom by ~1.8x against one-reach bins —
+        // the stencil covers the reach exactly instead of rounding it up to
+        // whole fat cells.
         const int nc_global = std::max(
             int(1), static_cast<int>(std::floor(L / (0.5 * cutoff_skin_))));
         global_bins_[d] = nc_global;
@@ -256,9 +246,9 @@ void CellList::build_stencil() {
     stencil_reach_[2] = rz;
 
     const double rc_sq = cutoff_skin_ * cutoff_skin_;
-    // Minimum distance between any two points of the home cell and the
-    // offset cell (LAMMPS `Neighbor::bin_distance`): cells farther apart
-    // than the reach can never hold a pair and are pruned outright.
+    // Minimum distance between any two points of the home cell and the offset
+    // cell: cells farther apart than the reach can never hold a pair and are
+    // pruned outright.
     auto min_dist_sq = [&](int di, int dj, int dk) {
         const double ddx =
             di > 0 ? (di - 1) * csx_ : (di < 0 ? (di + 1) * csx_ : 0.0);
@@ -330,9 +320,9 @@ void CellList::bin_atoms(const cpu::Frame& frame, int n_active) {
     const StorageReal* __restrict sp_y = frame.span(kAtom_y);
     const StorageReal* __restrict sp_z = frame.span(kAtom_z);
 
-    // LAMMPS NBin::coord2bin: distinguish the canonical box from its
-    // images. A coordinate strictly below L must stay in the last box bin
-    // even when division rounds to nbin; x == L starts the upper image.
+    // Distinguish the canonical box from its images. A coordinate strictly
+    // below L must stay in the last box bin even when division rounds to nbin;
+    // x == L starts the upper image.
     const auto global_bin = [](double x, double length, double size,
                                int count) {
         if (x >= length)
@@ -373,11 +363,11 @@ void CellList::bin_atoms(const cpu::Frame& frame, int n_active) {
         cell_offset_[c] = cell_offset_[c - 1] + cell_count_[c - 1];
 
     // Scatter atoms into bins. `bin_write_ptr_` is member state sized
-    // once in `compute_grid()` to match `cell_offset_`; copying through
-    // it avoids the per-call `auto write_ptr = cell_offset_;` xtensor
-    // allocation that otherwise leaks ~1 heap allocation into the MD
-    // hot loop per neighbor-list rebuild (violating docs/developer/project-contract.md's
-    // "no allocation in launch()" contract).
+    // once in `compute_grid()` to match `cell_offset_`; copying through it
+    // avoids the per-call `auto write_ptr = cell_offset_;` array allocation
+    // that otherwise leaks ~1 heap allocation into the MD hot loop per
+    // neighbor-list rebuild (violating docs/developer/project-contract.md's "no
+    // allocation in launch()" contract).
     if (bin_write_ptr_.size() < static_cast<std::size_t>(total_cells_))
         bin_write_ptr_.resize(static_cast<std::size_t>(total_cells_));
     for (int c = 0; c < total_cells_; ++c)
@@ -398,13 +388,12 @@ void CellList::build(const cpu::Frame& frame, int n_active) {
     // past the stale grid extent get their cell index clamped into the
     // boundary row (`bin_atoms` clamps to `[0, ncx_-1]`), so real
     // neighbour pairs land in cells the stale stencil never visits and
-    // are silently dropped — the pair virial then decays toward zero
-    // and an NPT run inflates without bound (see
-    // tests/cpu/md/test_lammps_npt_parity.cpp). Resize the grid
-    // whenever the box edge has moved since the last build — and, for the
-    // subdomain-local multi-rank grid, whenever this rank's sublo/subhi
-    // moved (RCB rebalance, or NPT rescale propagated through
-    // compute_sublo_subhi).
+    // are silently dropped — the pair virial then decays toward zero and an NPT
+    // run inflates without bound (covered by the NPT parity test in
+    // tests/cpu/md). Resize the grid whenever the box edge has moved since the
+    // last build — and, for the subdomain-local multi-rank grid, whenever this
+    // rank's sublo/subhi moved (RCB rebalance, or NPT rescale propagated
+    // through compute_sublo_subhi).
     if (grid_stale(frame)) {
         compute_grid(frame);
         build_stencil();
@@ -449,7 +438,7 @@ int list_team(int rows, std::size_t stencil_cells, int n_binned,
 void CellList::refresh_half(const cpu::Frame& frame, int n_active,
                             PairList& result, int n_local) const {
     const int n = (n_active < 0) ? static_cast<int>(frame.n_total()) : n_active;
-    // Ghost ownership follows LAMMPS Newton-on, independent of rank count.
+    // Ghost ownership follows the Newton-on rule, independent of rank count.
     if (n_local < 0)
         n_local = frame.nlocal();
     const TagInt* __restrict tag_ptr = frame.span(kAtom_tag);
@@ -483,8 +472,8 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
         list_team(n_owned_rows, stencil.size(), n, cell_count_.size());
 
     // One row traversal for serial CSR and thread-private buffers. The
-    // LAMMPS half/Newton stencil selects forward cells; only the home cell
-    // requires the symmetric coordinate/index tie-break.
+    // half/Newton stencil selects forward cells; only the home cell requires
+    // the symmetric coordinate/index tie-break.
     const auto enumerate_row = [&](int i, const auto& append) {
         const int ci = atom_cell_ptr[i];
         const int cz0 = ci % ncz_;
@@ -532,8 +521,7 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
                 // the smaller tag adds this pair. Without this, the
                 // same owner-ghost pair gets added on BOTH ranks (each
                 // sees its own atom as having the smaller local row),
-                // double-counting LJ energy + virial. Matches LAMMPS
-                // `npair_half_bin_newton::build` newton-on path.
+                // double-counting LJ energy + virial.
                 //
                 // Gated by `reject_le_i`: the tie-break applies only where
                 // both ranks scan the pair symmetrically -- every cell in
@@ -600,10 +588,10 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
         return;
     }
 
-    // ── Multi-thread path ───────────────────────────────────────────
-    // LAMMPS NPairBinOmp writes complete rows into each thread's own page.
-    // Retain contiguous j-only arenas here, then bulk-copy them to the public
-    // CSR. Prefix only thread totals; no pair-wise scatter or repeated i.
+    // ── Multi-thread path ─────────────────────────────────────────── Each
+    // thread writes complete rows into its own contiguous j-only arena; then
+    // bulk-copy them to the public CSR. Prefix only thread totals; no pair-wise
+    // scatter or repeated i.
     //
     // `thread_neighbors_` is member state: grow it
     // to the current OMP team size if needed, clear the inner vectors

@@ -1,12 +1,10 @@
 /// @file cpu/vibration/nist_constants.h
 /// @brief CODATA-2014 fundamental constants for vibrational analysis.
 ///
-/// Mirrors `pyscf/data/nist.py` verbatim (CODATA-2014). The reference-port
-/// fidelity rule applies: the raw constants below are the exact literals
-/// PySCF uses, and the derived quantities (`HARTREE2J`, `au2hz`, the
-/// `freq_au -> cm^-1` factor) are composed from them at compile time —
-/// never a rounded magic literal. Any rounding drift in a constant shifts
-/// computed frequencies by ~0.1 cm^-1, so the verbatim mirror is mandatory.
+/// The raw constants below are the published literals, and the derived
+/// quantities (`HARTREE2J`, `au2hz`, the `freq_au -> cm^-1` factor) are
+/// composed from them at compile time — never a rounded magic literal. Any
+/// rounding drift in a constant shifts computed frequencies by ~0.1 cm^-1.
 ///
 /// Reference: Mohr, Newell, Taylor, *Rev. Mod. Phys.* 88 (2016) 035009,
 /// DOI 10.1103/RevModPhys.88.035009.
@@ -19,7 +17,7 @@ namespace cpu {
 namespace vib {
 namespace nist {
 
-/// @brief Pi to double precision (matches PySCF's literal in nist.py HBAR).
+/// @brief Pi to double precision.
 inline constexpr double PI = 3.141592653589793;
 
 /// @brief Planck constant [J*s] — CODATA-2014.
@@ -45,8 +43,8 @@ inline constexpr double BOHR_SI = BOHR * 1.0e-10;
 
 /// @brief Hartree energy in joules, `HBAR^2 / (E_MASS * BOHR_SI^2)` [J].
 ///
-/// Composed exactly as PySCF's `nist.HARTREE2J`, not the tabulated
-/// `4.359744650e-18` literal, so derived quantities stay self-consistent.
+/// Composed from the constants above, not the tabulated `4.359744650e-18`
+/// literal, so derived quantities stay self-consistent.
 inline constexpr double HARTREE2J = HBAR * HBAR / (E_MASS * BOHR_SI * BOHR_SI);
 
 /// @brief Speed of light [m/s] — exact (CODATA-2014).
@@ -74,9 +72,8 @@ inline constexpr double BOLTZMANN = 1.38064852e-23;
 
 /// @brief Atomic-unit angular-frequency-to-Hz factor.
 ///
-/// `au2hz = sqrt(HARTREE2J / (ATOMIC_MASS * BOHR_SI^2)) / (2*pi)` — PySCF's
-/// exact two-factor form in `harmonic_analysis`. `std::sqrt` is not
-/// `constexpr` before C++26, so this is an `inline` accessor function
+/// `au2hz = sqrt(HARTREE2J / (ATOMIC_MASS * BOHR_SI^2)) / (2*pi)`. `std::sqrt`
+/// is not `constexpr` before C++26, so this is an `inline` accessor function
 /// rather than a `constexpr` variable.
 /// @return The au-frequency-to-Hz conversion factor.
 inline double au2hz() {
@@ -86,9 +83,8 @@ inline double au2hz() {
 
 /// @brief Conversion factor: a unit `freq_au` -> wavenumber [cm^-1].
 ///
-/// `freq_wavenumber = freq_au * au2hz / LIGHT_SPEED_SI * 1e-2` — the
-/// scalar factor `au2hz / LIGHT_SPEED_SI * 1e-2` as PySCF
-/// `harmonic_analysis` computes it. It is always derived here from the
+/// `freq_wavenumber = freq_au * au2hz / LIGHT_SPEED_SI * 1e-2` — the scalar
+/// factor `au2hz / LIGHT_SPEED_SI * 1e-2`. It is always derived here from the
 /// CODATA-2014 constants above, never written as a magic literal.
 /// @return The freq_au-to-wavenumber conversion factor [cm^-1].
 inline double au2wavenumber() { return au2hz() / LIGHT_SPEED_SI * 1.0e-2; }

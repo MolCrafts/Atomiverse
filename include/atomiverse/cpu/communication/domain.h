@@ -83,10 +83,7 @@ struct DomainDecomposition {
     /// @brief Rank owning grid cell (cx, cy, cz): x-slowest row-major brick
     /// (periodic wrap NOT applied — caller wraps). The single source of
     /// truth for the rank ↔ coords convention; `dest_rank_for` and the
-    /// benchmark-side ownership pre-filters use it. (A LAMMPS-twolevel
-    /// node-aware mapping was evaluated here and measured indistinguishable
-    /// from row-major on this fabric at 1024 ranks — latency-bound, not
-    /// inter-node-bandwidth-bound — so the simple mapping stays.)
+    /// benchmark-side ownership pre-filters use it. (A two-level node
     int rank_of(int cx, int cy, int cz) const noexcept {
         return cx * (dims[1] * dims[2]) + cy * dims[2] + cz;
     }
@@ -115,9 +112,9 @@ struct DomainDecomposition {
     /// halo-list consumers rebuild when they observe a bump.
     std::uint64_t neighbor_generation = 0;
 
-    /// @brief Set by `Rebalance` after cut planes change. `NeighborList::
-    ///        decide_reneighbor` ORs this into nflag so the next Verlet
-    ///        step runs `exchange` + `borders`. Cleared at the start of
+    /// @brief Set by `Rebalance` after cut planes change.
+    ///        `NeighborList:: decide_reneighbor` ORs this into nflag so the
+    ///        next MD step runs `exchange` + `borders`. Cleared at the start of
     ///        `CommBrick::exchange`. Not `neighbor_generation`: exchange
     ///        itself bumps that counter, so keying nflag on it would
     ///        reneighbor every subsequent step.
@@ -202,7 +199,7 @@ struct DomainDecomposition {
 #ifdef ATV_HAS_MPI
     /// @brief Release the Cartesian sub-communicator if still alive.
     ///
-    /// Called by `Backend::shutdown()` before `MPI_Finalize` so OpenMPI
+    /// Called by `Backend::shutdown()` before `MPI_Finalize` so the MPI library
     /// does not segfault trying to clean up a user comm that outlived the
     /// runtime. Safe to call when `cart_comm == MPI_COMM_NULL`.
     /// @param mpi_is_finalizing If true, the MPI runtime is shutting
@@ -258,12 +255,11 @@ struct DomainDecomposition {
 
     /// @brief Pick the processor grid `dims_out[3]` (product == world_size)
     /// that minimizes the per-rank halo surface for a box of edge lengths
-    /// `lx, ly, lz` — LAMMPS ProcMap-style: more cuts along longer axes.
-    /// With `MPI_Dims_create`-style blind factorization an anisotropic box
-    /// (e.g. the PE melt at 1:1:4) gets its finest cuts on the SHORTEST
-    /// axis, producing sub-cutoff-thin slabs whose ghost shells dominate
-    /// the step at high rank counts (measured: PE strong-1024 Comm 63% of
-    /// the loop, negative 512→1024 scaling).
+    /// `lx, ly, lz`: more cuts along longer axes. With `MPI_Dims_create`-style
+    /// blind factorization an anisotropic box (e.g. the PE melt at 1:1:4) gets
+    /// its finest cuts on the SHORTEST axis, producing sub-cutoff-thin slabs
+    /// whose ghost shells dominate the step at high rank counts (measured: PE
+    /// strong-1024 Comm 63% of the loop, negative 512→1024 scaling).
     ///
     /// Honors the `ATV_FORCE_DIMS=Nx,Ny,Nz` env override (shared by every
     /// caller so builder-side pre-filtering and the DD always agree).

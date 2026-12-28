@@ -32,8 +32,8 @@ namespace minimizer {
 
 /// @brief Bitzek FIRE 1.0 geometry Optimizer (unit mass).
 ///
-/// Algorithm knobs are public members with ASE-aligned FIRE-1.0 defaults.
-/// Mutate them before `opt.build()`. No `*Config` bag and no factory.
+/// Algorithm knobs are public members with the FIRE-1.0 defaults. Mutate them
+/// before `opt.build()`. No `*Config` bag and no factory.
 ///
 /// The pseudo-timestep is not a time in the run's units: the update is
 /// unit-mass with no unit factor (`v += dt·F`, `Δx = dt·v`), so `dt²` is a
@@ -49,7 +49,7 @@ class FIRE : public cpu::Optimizer {
     double f_alpha = 0.99; ///< α decay factor when accelerating.
     double max_step = 0.2; ///< Max per-atom |Δx| per step [Å].
 
-    /// @brief Construct with ASE-aligned FIRE 1.0 defaults (see members).
+    /// @brief Construct with the FIRE 1.0 defaults (see members).
     FIRE() = default;
 
     std::string name() const override { return "fire"; }

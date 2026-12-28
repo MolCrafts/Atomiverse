@@ -7,11 +7,10 @@
 /// force/displacement/energy metrics onto `ConvergenceMetrics`, until a criterion
 /// judges them converged or `max_iter` is reached.
 ///
-/// Exposes the same LAMMPS-shaped categorical setter API as
-/// `cpu::md::MD` (minus the time-evolution setters): set_evaluator,
-/// set_evaluator, set_angle, set_dihedral, set_neighbor, set_optimizer,
-/// set_observer, set_record, set_thermo — all except set_optimizer
-/// are inherited from Driver.
+/// Exposes the same categorical setter API as `cpu::md::MD` (minus the
+/// time-evolution setters): set_evaluator, set_evaluator, set_angle,
+/// set_dihedral, set_neighbor, set_optimizer, set_observer, set_record,
+/// set_thermo — all except set_optimizer are inherited from Driver.
 ///
 /// `add()` and `on(phase).add()` from the underlying `Driver<>`
 /// remain public for user-defined hooks.
@@ -151,7 +150,7 @@ class Minimize : public Driver<ATV::minimizer::Phase> {
     // set_evaluator, set_evaluator, set_angle, set_dihedral, set_neighbor,
     // set_observer, set_record, set_thermo are inherited from Driver.
 
-    /// @brief Configure the optimization algorithm (LAMMPS `min_style`).
+    /// @brief Configure the optimization algorithm.
     template <typename O>
         requires(!std::is_lvalue_reference_v<O>)
     Minimize& set_optimizer(O&& o) {
@@ -182,7 +181,7 @@ class Minimize : public Driver<ATV::minimizer::Phase> {
         // driver + criterion" means in practice: the class contributes a default, not a
         // category.
         //
-        // Textbook LAMMPS/ASE-ish defaults; override wholesale with
+        // Textbook defaults; override wholesale with
         // `opt.add_criterion(cpu::ForceConverged{ftol, ...})` before build().
         if (!this->has_convergence_criterion())
             this->add_criterion(cpu::ForceConverged{});
@@ -203,12 +202,10 @@ class Minimize : public Driver<ATV::minimizer::Phase> {
         this->throw_if_missing_neighbor_list_(
             s, "Minimize",
             "Add `opt.set_neighbor(cpu::md::NeighborList<>{cutoff, skin})`.");
-        // LAMMPS carries its per-atom minimizer vectors through FixMinimize
-        // when `atom_modify sort` fires inside Min::energy_force. CG / L-BFGS
-        // here keep row-indexed histories (x_prev, g_prev, s/y pairs), so a
-        // sort at a rebuild or a line-search replay would silently scramble
-        // the search direction. Drop sorting for this provider's life, as MC
-        // does for its row transactions.
+        // CG / L-BFGS keep row-indexed histories (x_prev, g_prev, s/y pairs),
+        // so a sort at a rebuild or a line-search replay would silently
+        // scramble the search direction. Drop sorting for this provider's life,
+        // as MC does for its row transactions.
         this->for_each_pending_mut([](cpu::Component& c) {
             if (cpu::NeighborProvider* np = c.neighbor_provider())
                 np->forbid_row_reordering();
@@ -254,18 +251,16 @@ class Minimize : public Driver<ATV::minimizer::Phase> {
             [this](bool /*need_grad*/) {
                 this->backend_->run_stage(Traits::eval_phase, /*step_idx=*/0);
             };
-        // LAMMPS src/min.cpp Min::setup → Output::setup, e8c4c278a8
-        // (Copyright (2003) Sandia Corporation, GPL-2.0-only): the initial
-        // state is written as step 0; iteration s then ends at completed
-        // iteration s + 1 (`ntimestep = ++update->ntimestep` in iterate()).
+        // The initial state is written as step 0; iteration s then ends at
+        // completed iteration s + 1.
         this->backend_->setup_output(0);
         auto& md_ctx = this->backend_->context().md;
         BigInt iters = 0;
         bool stopped = false;
         for (BigInt s = 0; s < max_iter; ++s) {
             mutable_outer_status().reset();
-            // The budget's last iteration is LAMMPS `update->laststep`:
-            // thermo prints it whatever the cadence.
+            // The budget's last iteration is the last step of the run: thermo
+            // prints it whatever the cadence.
             md_ctx.is_last_step = (s == max_iter - 1);
             step_once(s);
             ++iters;
@@ -276,8 +271,8 @@ class Minimize : public Driver<ATV::minimizer::Phase> {
             }
         }
         md_ctx.is_last_step = false;
-        // LAMMPS Min::run: a stop before MAXITER forces output of the final
-        // state (dumps and thermo, each unless that step is already written).
+        // A stop before the iteration budget forces output of the final state
+        // (dumps and thermo, each unless that step is already written).
         if (stopped)
             this->backend_->final_output(iters);
 

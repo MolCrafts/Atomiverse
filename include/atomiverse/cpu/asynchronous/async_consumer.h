@@ -8,16 +8,14 @@
 /// throwing. Capture is lossless: every step on the consumer's cadence is
 /// delivered; a full buffer makes the run wait, never skips a step.
 ///
-/// **Step convention (LAMMPS `dump` / `fix ave/correlate`).** A snapshot's
-/// `step` is the number of completed steps (LAMMPS `update->ntimestep`) and
-/// the snapshot is the state after exactly that many steps. With
+/// **Step convention.** A snapshot's `step` is the number of completed steps
+/// and the snapshot is the state after exactly that many steps. With
 /// `frequency() = N` the consumer receives the run's initial state when its
-/// step is a multiple of N (`setup_output`, LAMMPS `Output::setup`), then the
-/// state after every N-th completed step; N = 0 means every step. A step is
-/// never delivered twice (LAMMPS `last_dump`), so continued runs extend one
-/// series. Under a minimizer a step is an iteration, and a minimization that
-/// stops early also delivers its final state (`final_output`, LAMMPS
-/// `Min::run`).
+/// step is a multiple of N (`setup_output`), then the state after every N-th
+/// completed step; N = 0 means every step. A step is never delivered twice, so
+/// continued runs extend one series. Under a minimizer a step is an iteration,
+/// and a minimization that stops early also delivers its final state
+/// (`final_output`).
 ///
 /// Subclass contract:
 ///   - `capture_columns()` — the per-atom columns `on_snapshot` reads.
@@ -97,7 +95,7 @@ class AsyncConsumer : public cpu::Component, public CaptureSink {
     void capture_(const LaunchContext& ctx, BigInt step, CaptureKind kind);
 
     CaptureBuffer* buffer_ = nullptr;
-    BigInt last_step_ = -1; ///< LAMMPS `last_dump`: last step delivered.
+    BigInt last_step_ = -1; ///< last step delivered.
 };
 
 } // namespace cpu

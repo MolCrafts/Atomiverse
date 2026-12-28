@@ -6,8 +6,8 @@
 /// MD cannot carry a minimizer phase and Minimize cannot carry an MD phase.
 /// There is one byte layout and no compatibility decoder.
 ///
-/// Units: every classical MD / Minimize quantity below is in the run's LAMMPS
-/// `units` style (the task's `units` byte, `core/unit_system.h`) and is never
+/// Units: every classical MD / Minimize quantity below is in the run's unit
+/// style (the task's `units` byte, `core/unit_system.h`) and is never
 /// converted: [energy] is kcal/mol in real and eV in metal, [time] fs / ps,
 /// [temperature] K, [pressure] atm / bar, [length] Å.
 #pragma once
@@ -84,19 +84,17 @@ inline bool same_rows(const std::vector<R4TypeCoeff>& a,
 /// @brief Wire mirror of both `cpu::PairLJCut` constructors.
 ///
 /// Empty `coeffs`: the single-type `PairLJCut(epsilon, sigma, cutoff)`.
-/// Non-empty `coeffs`: the per-type `PairLJCut(coeffs, cutoff)` (LAMMPS
-/// `init_one` mixing and per-pair cutoffs, `core/lj_type_table.h`); then
-/// `epsilon` and `sigma` must both be 0 — the materializer refuses a payload
-/// that states both a system-wide pair and a table. `r4` mirrors
-/// `set_r4_attraction` and needs `coeffs`. The codec writes the six scalars,
-/// then the LJ rows, then the r⁻⁴ rows, then the tail and energy-shift
-/// bytes.
+/// Non-empty `coeffs`: the per-type `PairLJCut(coeffs, cutoff)` (mixing and
+/// per-pair cutoffs, `core/lj_type_table.h`); then `epsilon` and `sigma` must
+/// both be 0 — the materializer refuses a payload that states both a
+/// system-wide pair and a table. `r4` mirrors `set_r4_attraction` and needs
+/// `coeffs`. The codec writes the six scalars, then the LJ rows, then the r⁻⁴
+/// rows, then the tail and energy-shift bytes.
 struct PairLJCutParams {
     double epsilon; ///< Single-type well depth [energy]; 0 with a table.
     double sigma;   ///< Single-type length [length]; 0 with a table.
     double cutoff;  ///< Cutoff [length]; the global LJ cutoff with a table.
-    /// 1-2 / 1-3 / 1-4 pair weights (LAMMPS special_bonds). Default 1 keeps
-    /// every pair.
+    /// 1-2 / 1-3 / 1-4 pair weights. Default 1 keeps every pair.
     double s12 = 1.0;
     double s13 = 1.0;
     double s14 = 1.0;
@@ -104,10 +102,10 @@ struct PairLJCutParams {
     std::vector<LJTypeCoeff> coeffs = {};
     /// r⁻⁴ attraction rows (S [energy], σ [length], r_c [length]).
     std::vector<R4TypeCoeff> r4 = {};
-    /// LAMMPS `pair_modify tail yes` (`set_tail_correction`).
+    /// Analytic tail correction (`set_tail_correction`).
     bool tail = false;
-    /// LAMMPS `pair_modify shift` (`set_energy_shift`): subtract V(r_c) per
-    /// pair. Default on, the historical behaviour of `cpu::PairLJCut`.
+    /// Energy shift (`set_energy_shift`): subtract V(r_c) per pair. Default on,
+    /// the historical behaviour of `cpu::PairLJCut`.
     bool energy_shift = true;
 
     /// @brief Which constructor this mirror selects (one rule for every
@@ -152,11 +150,11 @@ struct PairLJCutCoulLongParams {
     double lj12 = 0.0, lj13 = 0.0, lj14 = 0.5;
     /// Coulomb special weights of 1-2 / 1-3 / 1-4 pairs [dimensionless].
     double c12 = 0.0, c13 = 0.0, c14 = 5.0 / 6.0;
-    /// LAMMPS `pair_modify shift` of every pair at its own LJ cutoff.
+    /// Energy shift of every pair at its own LJ cutoff.
     bool energy_shift = true;
     /// r⁻⁴ attraction rows (S [energy], σ [length], r_c [length]).
     std::vector<R4TypeCoeff> r4 = {};
-    /// LAMMPS `pair_modify tail yes` (`set_tail_correction`).
+    /// Analytic tail correction (`set_tail_correction`).
     bool tail = false;
     double switch_inner =
         0; ///< Start of the LJ force switch [Å], zero disables it.
@@ -280,10 +278,10 @@ inline bool operator==(const XyzRecorderParams& a, const XyzRecorderParams& b) {
 /// and decodable; `TaskMaterializer` refuses it with a how-to on a build
 /// without the molpy streaming trajectory writer. Under the MPI launcher
 /// the CPU recorder gathers every rank's owned rows to rank 0 in tag order
-/// (`md::mpi::gather_for_root_io`, the LAMMPS `dump` gather) and only rank 0
-/// writes. Plain aggregate: the recorder constructors validate. The CUDA
-/// recorder's frames go through the driver's shared capture buffer, sized
-/// per driver (`MDTask::capture_buffer_bytes`), not per recorder.
+/// (`md::mpi::gather_for_root_io`) and only rank 0 writes. Plain aggregate: the
+/// recorder constructors validate. The CUDA recorder's frames go through the
+/// driver's shared capture buffer, sized per driver
+/// (`MDTask::capture_buffer_bytes`), not per recorder.
 struct MrecRecorderParams {
     std::string path;              ///< Output store [`*.mrec`].
     int every = 1;                 ///< Write cadence [steps; >= 1].
@@ -356,27 +354,26 @@ inline ATV::md::TemperatureBias csvr_bias(std::uint8_t value) {
 struct NoseHooverNhParams {
     /// Thermostat setpoint, and the start value of the optional ramp [temperature].
     double T_target;
-    /// Thermostat coupling time [time] (LAMMPS `Tdamp`) — the timescale on
-    /// which the thermostat pulls the kinetic temperature to `T_target`.
+    /// Thermostat coupling time [time] — the timescale on which the thermostat
+    /// pulls the kinetic temperature to `T_target`.
     double tau_T;
-    /// Barostat setpoint [style pressure: real atm, metal bar], LAMMPS sign (positive ⇔ compressive).
+    /// Barostat setpoint [style pressure: real atm, metal bar], positive ⇔
+    /// compressive.
     double P_target;
-    /// Barostat coupling time [time] (LAMMPS `Pdamp`).
+    /// Barostat coupling time [time].
     double tau_P;
     /// Timestep [time].
     double dt;
-    /// Empirical extra damping of the Nose-Hoover chain momenta (LAMMPS
-    /// `drag`); dimensionless, 0 disables it.
+    /// Empirical extra damping of the Nose-Hoover chain momenta; dimensionless,
+    /// 0 disables it.
     double drag;
     /// Length of the atom thermostat's Nose-Hoover chain — a chain of
-    /// thermostat variables, each one thermostatting the previous
-    /// [count; LAMMPS `mtchain`].
+    /// thermostat variables, each one thermostatting the previous [count].
     int mtchain;
-    /// Length of the barostat's own Nose-Hoover chain
-    /// [count; LAMMPS `mpchain`].
+    /// Length of the barostat's own Nose-Hoover chain [count].
     int mpchain;
-    /// Per-axis barostat enable `{x, y, z}` (LAMMPS `p_flag`). A `false`
-    /// axis keeps its cell edge rigid, i.e. that direction stays NVT.
+    /// Per-axis barostat enable `{x, y, z}`. A `false` axis keeps its cell edge
+    /// rigid, i.e. that direction stays NVT.
     std::array<bool, 3> couple_axis;
     /// End temperature of the linear setpoint ramp [temperature]. A negative value
     /// folds to `T_target` in the constructor, i.e. no ramp.
@@ -409,12 +406,12 @@ inline bool operator==(const NoseHooverNhParams& a,
 struct ParrinelloRahmanNptParams {
     /// Thermostat setpoint [temperature].
     double T_target;
-    /// Target hydrostatic pressure [style pressure: real atm, metal bar], LAMMPS sign (positive ⇔
-    /// compressive).
+    /// Target hydrostatic pressure [style pressure: real atm, metal bar],
+    /// positive ⇔ compressive.
     double P_target;
-    /// Thermostat coupling time [time] (LAMMPS `Tdamp`).
+    /// Thermostat coupling time [time].
     double tau_T;
-    /// Barostat coupling time [time] (LAMMPS `Pdamp`).
+    /// Barostat coupling time [time].
     double tau_P;
     /// Timestep [time].
     double dt;
@@ -435,19 +432,19 @@ inline bool operator==(const ParrinelloRahmanNptParams& a,
 /// them, so it is materialized through `MD::set_barostat`.
 ///
 /// No field is defaulted here: every wire payload states `bulk_modulus`
-/// explicitly. The C++ default of 10.0 (LAMMPS) is supplied by whoever
-/// builds this struct (e.g. the Python binding), not by the wire layer.
+/// explicitly. The C++ default of 10.0 is supplied by whoever builds this
+/// struct (e.g. the Python binding), not by the wire layer.
 struct BerendsenBarostatParams {
-    /// Target pressure [style pressure: real atm, metal bar], LAMMPS sign
-    /// (positive ⇔ compressive).
+    /// Target pressure [style pressure: real atm, metal bar], positive ⇔
+    /// compressive.
     double P_target;
-    /// Barostat coupling time [style time] (LAMMPS `Pdamp`).
+    /// Barostat coupling time [style time].
     double tau_P;
     /// Timestep [style time].
     double dt;
-    /// Tunable modulus β [style pressure] (LAMMPS `modulus`, default 10).
-    /// It divides the per-step rescale, so a larger β means a gentler box
-    /// change and slower pressure relaxation.
+    /// Tunable modulus β [style pressure] (default 10). It divides the per-step
+    /// rescale, so a larger β means a gentler box change and slower pressure
+    /// relaxation.
     double bulk_modulus;
 };
 inline bool operator==(const BerendsenBarostatParams& a,
@@ -458,17 +455,16 @@ inline bool operator==(const BerendsenBarostatParams& a,
 
 /// @brief Wire mirror of `cpu::PairCoulCut(cutoff)` — truncated Coulomb.
 ///
-/// LAMMPS `pair_style coul/cut`: the bare `q_i q_j / r_ij` sum over the
-/// neighbor list, hard-cut at `cutoff`. Self-contained — unlike
-/// `CoulLongParams` it takes no reciprocal-space partner, so it is the whole
-/// electrostatic model of the task that names it.
+/// The bare `q_i q_j / r_ij` sum over the neighbor list, hard-cut at `cutoff`.
+/// Self-contained — unlike `CoulLongParams` it takes no reciprocal-space
+/// partner, so it is the whole electrostatic model of the task that names it.
 ///
 /// Charges are Frame data, not a parameter: the style reads the per-atom
 /// `charge` column [e] of the Frame it is launched on.
 ///
-/// `s12` / `s13` / `s14` mirror `set_special_bonds` (the per-pair scale
-/// factors LAMMPS applies to atoms one, two or three bonds apart) and
-/// `coulomb` mirrors `set_coulomb_constant`.
+/// `s12` / `s13` / `s14` mirror `set_special_bonds` (the per-pair scale factors
+/// of atoms one, two or three bonds apart) and `coulomb` mirrors
+/// `set_coulomb_constant`.
 struct PairCoulCutParams {
     /// Real-space cutoff [length]. The neighbor list must be built with a cutoff
     /// ≥ this value.
@@ -494,23 +490,22 @@ inline bool operator==(const PairCoulCutParams& a, const PairCoulCutParams& b) {
 /// part that converges quickly in reciprocal (Fourier) space. The splitting
 /// parameter α [1/Å] sets where the boundary between the two falls.
 ///
-/// This mirror is the short-range half: `q_i q_j · erfc(α r_ij) / r_ij`
-/// summed over the neighbor list (LAMMPS `pair_style coul/long`), where
-/// `erfc` is the complementary error function — 1 at r = 0, decaying to 0
-/// as α r grows. The complementary smooth part is summed by the matching
-/// `KSpacePmeParams` entry of the same task. α is therefore not this
-/// component's private knob: it must equal the reciprocal partner's α, and
-/// the driver enforces the matched real/reciprocal pair at `build()`
-/// (`Driver::validate_long_range_contract_`). A payload naming only this
-/// half fails loudly there instead of running half an electrostatic model.
+/// This mirror is the short-range half: `q_i q_j · erfc(α r_ij) / r_ij` summed
+/// over the neighbor list, where `erfc` is the complementary error function — 1
+/// at r = 0, decaying to 0 as α r grows. The complementary smooth part is
+/// summed by the matching `KSpacePmeParams` entry of the same task. α is
+/// therefore not this component's private knob: it must equal the reciprocal
+/// partner's α, and the driver enforces the matched real/reciprocal pair at
+/// `build()` (`Driver::validate_long_range_contract_`). A payload naming only
+/// this half fails loudly there instead of running half an electrostatic model.
 ///
 /// Charges are Frame data: the per-atom `charge` column [e] of the Frame.
 struct CoulLongParams {
     /// Ewald splitting parameter α [1/Å]. Larger α screens the real-space
     /// term harder, moving work out of the neighbor-list sum into the
-    /// reciprocal one. The LAMMPS rule of thumb is α ≈ 3.5 / cutoff, at
-    /// which the screened pair term has fallen to erfc(3.5) ≈ 7e-7 of the
-    /// bare one at the cutoff (`regressions/md/npt/REFERENCE.md`).
+    /// reciprocal one. A rule of thumb is α ≈ 3.5 / cutoff, at which the
+    /// screened pair term has fallen to erfc(3.5) ≈ 7e-7 of the bare one at the
+    /// cutoff (`regressions/md/npt/REFERENCE.md`).
     double alpha;
     /// Real-space cutoff [length]. The neighbor list must be built with a cutoff
     /// ≥ this value.
@@ -535,10 +530,10 @@ struct CoulLongParams {
 /// α and the spline order — and transformed back. That is O(N log N)
 /// instead of O(N²).
 ///
-/// The solver needs `ATV_BUILD_KSPACE` (FFTW3), but this mirror does not:
-/// the wire layer is always compiled, so a payload naming PME stays
-/// decodable on a build without the solver and is rejected with a how-to
-/// when `TaskMaterializer` tries to construct it.
+/// The solver needs `ATV_BUILD_KSPACE`, but this mirror does not: the wire
+/// layer is always compiled, so a payload naming PME stays decodable on a build
+/// without the solver and is rejected with a how-to when `TaskMaterializer`
+/// tries to construct it.
 ///
 /// No field is defaulted here: every wire payload states `grid_spacing` and
 /// `order` explicitly. The C++ defaults (1.0 Å, order 6) are supplied by
@@ -574,8 +569,8 @@ struct KSpacePppmParams {
     /// Charge-assignment order [count]. Python supplies 6, the C++ default of
     /// both backends.
     int order;
-    /// Explicit mesh (LAMMPS `kspace_modify mesh`, the solvers' mesh
-    /// constructor); all zero = derive it from `grid_spacing`.
+    /// Explicit mesh (the solvers' mesh constructor); all zero = derive it from
+    /// `grid_spacing`.
     std::array<int, 3> mesh{0, 0, 0};
 
     template <typename Solver>
@@ -670,11 +665,11 @@ struct PWPotentialInput {
 /// carries explicit built-in data identity; arbitrary local providers are
 /// not serialized. Python mounts the original method through a borrowed node.
 ///
-/// The solver itself needs `ATV_BUILD_PW` (FFTW3 + the plane-wave sources),
-/// but this mirror does not: the wire layer is always compiled, so a payload
-/// naming PW stays decodable on a build without the solver and is refused
-/// with a how-to when `TaskMaterializer` tries to construct it — exactly the
-/// `KSpacePmeParams` / `XyzRecorderParams` arrangement.
+/// The solver itself needs `ATV_BUILD_PW`, but this mirror does not: the wire
+/// layer is always compiled, so a payload naming PW stays decodable on a build
+/// without the solver and is refused with a how-to when `TaskMaterializer`
+/// tries to construct it — exactly the `KSpacePmeParams` / `XyzRecorderParams`
+/// arrangement.
 ///
 /// Two members cross the wire as plain `int` rather than as their C++ enums
 /// (`cpu::xc::XCType`, `ATV::electronic::Smearing`): those enums live in headers
@@ -700,7 +695,7 @@ struct PWParams {
     double tol = 1e-6;
     /// @brief Maximum SCF iterations (dimensionless count).
     int max_iter = 50;
-    /// @brief Density mixing parameter (QE `mixing_beta`, dimensionless).
+    /// @brief Density mixing parameter (dimensionless).
     double mix_beta = 0.7;
     /// @brief Pulay mixing history window (dimensionless count).
     int pulay_depth = 5;
@@ -715,8 +710,7 @@ struct PWParams {
     ///        `ATV::electronic::Smearing` (0 = none = fixed occupations, 1 =
     ///        Fermi-Dirac, 2 = Methfessel-Paxton, 3 = Gaussian).
     int smearing = 0;
-    /// @brief Smearing width [Ry] (QE `degauss`); must be > 0 when smearing
-    ///        is on.
+    /// @brief Smearing width [Ry]; must be > 0 when smearing is on.
     double degauss = 0.02;
     /// @brief Methfessel-Paxton order N, read only by that smearing arm
     ///        (dimensionless).
@@ -764,8 +758,7 @@ inline bool operator==(const PairMorseParams& a, const PairMorseParams& b) {
 
 /// @brief Wire mirror of `cpu::PairBuck(A, rho, C, cutoff)`.
 ///
-/// Buckingham \(U(r)=A e^{-r/\rho}-C/r^{6}\), shifted at the cutoff (LAMMPS
-/// `pair_style buck` with `pair_modify shift yes`).
+/// Buckingham \(U(r)=A e^{-r/\rho}-C/r^{6}\), shifted at the cutoff.
 ///
 /// The two terms are the two physical effects of a closed-shell pair. The
 /// *Born-Mayer* exponential is Pauli repulsion — the energy cost of forcing two
@@ -833,11 +826,10 @@ struct PairBornParams {
     std::vector<double> D;
     /// @brief Interaction cutoff [length] (> 0), shared by every row.
     double cutoff = 0.0;
-    /// @brief LAMMPS `pair_modify shift` (`set_energy_shift`): subtract
-    ///        U(r_c) per pair. Default on.
+    /// @brief Energy shift (`set_energy_shift`): subtract U(r_c) per pair.
+    ///        Default on.
     bool energy_shift = true;
-    /// @brief LAMMPS `pair_modify tail yes` (`set_tail_correction`). Default
-    ///        off.
+    /// @brief Analytic tail correction (`set_tail_correction`). Default off.
     bool tail = false;
 };
 inline bool operator==(const PairBornParams& a, const PairBornParams& b) {
@@ -1005,9 +997,8 @@ inline bool operator==(const DihedralCharmmParams& a,
 
 /// @brief Wire mirror of `cpu::ImproperHarmonic(K, chi0)`.
 ///
-/// \(V = K(\chi - \chi_0)^2\) over the improper 4-tuples of the frame
-/// (LAMMPS `improper_style harmonic`), χ being the angle between the two
-/// planes of the tuple.
+/// \(V = K(\chi - \chi_0)^2\) over the improper 4-tuples of the frame, χ being
+/// the angle between the two planes of the tuple.
 ///
 /// An *improper* is a 4-tuple that is not a chain, unlike a proper dihedral:
 /// it measures how far a centre has buckled out of the plane of its three
@@ -1028,7 +1019,7 @@ inline bool operator==(const ImproperHarmonicParams& a,
     return a.K == b.K && a.chi0 == b.chi0;
 }
 
-/// @brief Wire mirror of `cpu::AngleCosine(K)` — LAMMPS `angle_style cosine`.
+/// @brief Wire mirror of `cpu::AngleCosine(K)`.
 ///
 /// \(V = K(1 + \cos\theta)\) over the angle 3-tuples of the frame, minimum at
 /// \(\theta = \pi\): the bending stiffness of a semiflexible Kremer–Grest
@@ -1043,16 +1034,16 @@ inline bool operator==(const AngleCosineParams& a, const AngleCosineParams& b) {
     return a.K == b.K;
 }
 
-/// @brief Wire mirror of `cpu::md::FixEfield(Ex, Ey, Ez)` — LAMMPS
-///        `fix efield` with a constant uniform field.
+/// @brief Wire mirror of `cpu::md::FixEfield(Ex, Ey, Ez)`, a constant uniform
+///        field.
 ///
 /// \(\mathbf F_i \mathrel{+}= q_i\,\texttt{qe2f}\,\mathbf E\) on every owned
 /// atom, and \(U \mathrel{+}= -\sum_i q_i\,\texttt{qe2f}\,\mathbf E\cdot
 /// \mathbf r_i^{\mathrm u}\) with unwrapped coordinates
 /// \(\mathbf r^{\mathrm u} = \mathbf r + H\,\mathbf n\) (image flags
-/// \(\mathbf n\)). Field, charge, force and energy follow the run unit
-/// profile; `qe2f` is its `electric_field` conversion. No virial: LAMMPS adds
-/// one only under `fix_modify virial yes`. Reads the per-atom charge column.
+/// \(\mathbf n\)). Field, charge, force and energy follow the run unit profile;
+/// `qe2f` is its `electric_field` conversion. The field adds no virial. Reads
+/// the per-atom charge column.
 struct FixEfieldParams {
     double Ex = 0.0; ///< Field x-component [run electric field].
     double Ey = 0.0; ///< Field y-component [run electric field].
@@ -1119,10 +1110,10 @@ inline bool operator==(const CGParams& a, const CGParams& b) {
 /// the force direction by α, grows the pseudo-timestep while the power `F·v`
 /// stays positive, and zeroes the velocity outright when it turns negative.
 ///
-/// `FIRE` has NO constructor arguments — every knob is a public member with an
-/// ASE-aligned FIRE-1.0 default — so the field order here is the member
-/// DECLARATION order of `cpu/minimize/fire.h`, which is also what `task_codec`
-/// writes and what `task_materializer` assigns.
+/// `FIRE` has NO constructor arguments — every knob is a public member with a
+/// FIRE-1.0 default — so the field order here is the member DECLARATION order
+/// of `cpu/minimize/fire.h`, which is also what `task_codec` writes and what
+/// `task_materializer` assigns.
 struct FIREParams {
     /// @brief Initial pseudo-timestep [time].
     double dt0 = 0.1;
@@ -1193,9 +1184,9 @@ inline bool operator==(const IsotropicCellRelaxParams& a,
 /// changes shape as well as volume. The tilt factors stay put — shear is
 /// `TriclinicCellRelaxParams`.
 ///
-/// The per-axis mask is the CP2K `CELL_OPT` / `CONSTRAINT` twin: a `false`
-/// axis is never scaled and never enters the residual, so a constrained
-/// direction's reaction stress cannot block convergence.
+/// The per-axis mask constrains the cell: a `false` axis is never scaled and
+/// never enters the residual, so a constrained direction's reaction stress
+/// cannot block convergence.
 struct AnisotropicCellRelaxParams {
     /// @brief Target pressure [style pressure], the same on every relaxed axis.
     double P_target = 0.0;
@@ -1338,7 +1329,7 @@ inline bool operator==(const PressureConvergedParams& a,
 /// `sigma_target`, which is what pairs it with
 /// `AnisotropicCellRelaxParams::relax_*` — mask the same
 /// axes on both and a constrained direction's reaction stress cannot block
-/// convergence (the CP2K `CELL_OPT` `CONSTRAINT` twin).
+/// convergence.
 ///
 /// Two invariants, both `cpu::StressConverged`'s own and both mirrored at
 /// `TaskSpec` construction: `stol > 0`, and at least one axis judged — an
@@ -1777,8 +1768,8 @@ struct MDTask {
     /// (`Driver::set_capture_buffer_bytes`) [bytes; >= 1, checked when the
     /// task is materialized]. Default `ATV_CAPTURE_BUFFER_BYTES`.
     std::uint64_t capture_buffer_bytes = kCaptureBufferBytes;
-    /// LAMMPS `units` style of the run (`Driver::set_units`); every
-    /// parameter of `entries` and the Frame are in this style.
+    /// unit style of the run (`Driver::set_units`); every parameter of
+    /// `entries` and the Frame are in this style.
     units::Style units = units::Style::lj;
 };
 inline bool operator==(const MDTask& a, const MDTask& b) {
@@ -1807,7 +1798,7 @@ struct MinimizeTask {
     /// The single stop policy of this run. A variant: a fixed-cell
     /// run judges forces, a variable-cell run judges pressure or stress.
     MinimizeCriterionParams convergence;
-    /// LAMMPS `units` style of the run (`Driver::set_units`).
+    /// unit style of the run (`Driver::set_units`).
     units::Style units = units::Style::lj;
 };
 inline bool operator==(const MinimizeTask& a, const MinimizeTask& b) {

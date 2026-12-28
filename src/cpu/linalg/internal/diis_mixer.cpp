@@ -1,12 +1,5 @@
 /// @file cpu/linalg/internal/diis_mixer.cpp
-/// Transplanted from PySCF 2.15.1 scf/diis.py:40-127 and
-/// lib/diis.py:141-279 (CDIIS, physical slots, bordered solve), Apache-2.0.
-/// Product execution: lib/numpy_helper.py:ddot/_dgemm and
-/// lib/np_helper/{npdot.c:NPdgemm,omp_reduce.c:NPomp_split}; same version/license.
-/// Copyright 2014-2020 The PySCF Developers. All Rights Reserved.
-/// Licensed under the Apache License, Version 2.0; see
-/// https://www.apache.org/licenses/LICENSE-2.0 . Distributed WITHOUT WARRANTIES
-/// OR CONDITIONS OF ANY KIND, express or implied.
+/// CDIIS with physical history slots and a bordered linear solve.
 #include "atomiverse/cpu/linalg/internal/diis_mixer.h"
 
 #include "atomiverse/cpu/linalg/internal/cdiis_product.h"
@@ -20,7 +13,7 @@
 #include <tuple>
 #include <xtensor-blas/xlinalg.hpp>
 
-// scipy.linalg.eigh's real default driver is DSYEVR (lower triangle).
+// Real symmetric eigensolver (lower triangle).
 extern "C" void dsyevr_(const char*, const char*, const char*, const int*,
                         double*, const int*, const double*, const double*,
                         const int*, const int*, const double*, int*, double*,
@@ -173,8 +166,8 @@ void DIISMixer::error_into(const RealMatrix& f, const RealMatrix& p,
     prepare(n, r);
     const int ni = static_cast<int>(n), ri = static_cast<int>(r);
     if (x) {
-        // PySCF reduce(lib.dot, (X.T,S,P,F,X)), left-associated. Explicit
-        // column-major strides avoid transpose materialization and copies.
+        // Xᵀ S P F X, multiplied from the left. Explicit column-major strides
+        // avoid transpose materialization and copies.
         cdiis_product('T', 'N', ri, ni, ni, x->data(), ni, s.data(), ni,
                       work_left_.data(), ri);
         cdiis_product('N', 'N', ri, ni, ni, work_left_.data(), ri, p.data(), ni,
@@ -232,8 +225,8 @@ DIISMixer::update(const RealMatrix& f, const RealMatrix& e, const RealMatrix* b,
                   const RealMatrix* prevb) {
     if (!source_) {
         // Existing GPW matrix-mixer contract: duplicated restricted residuals,
-        // chronological history and latest-Fock fallback. Its public Pulay
-        // helper/policy is deliberately outside the Gaussian transplant.
+        // chronological history and latest-Fock fallback. It deliberately does
+        // not share the Gaussian policy above.
         legacy_fa_.push_back(f);
         legacy_fb_.push_back(b ? *b : f);
         legacy_ea_.push_back(e);

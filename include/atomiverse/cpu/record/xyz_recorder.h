@@ -7,10 +7,10 @@
 /// file — what visualisers and downstream analysis tools read.
 ///
 /// This is the MD-phase trajectory sink: a `Recorder` — the Component kind
-/// whose only job is writing outside the process (LAMMPS `dump`) — that binds
-/// by default to `md::Phase::end_of_step` (the phase the driver runs once the
-/// step's integration is complete) and writes one frame every `freq` steps.
-/// Compose it on any other phase through `on(phase).add()`.
+/// whose only job is writing outside the process — that binds by default to
+/// `md::Phase::end_of_step` (the phase the driver runs once the step's
+/// integration is complete) and writes one frame every `freq` steps. Compose it
+/// on any other phase through `on(phase).add()`.
 ///
 /// Usage:
 /// @code
@@ -40,29 +40,26 @@ namespace cpu {
 /// constructed recorder therefore always starts its own trajectory rather
 /// than extending a previous run's.
 ///
-/// **Step convention (LAMMPS `dump`).** A frame's step (the `step` meta in
-/// its comment line) is the number of completed MD steps and the frame holds
-/// the state after exactly that many steps (LAMMPS `update->ntimestep`,
-/// src/verlet.cpp `Verlet::run`). At the start of every run `setup_output`
-/// writes the current state when its step is a multiple of `freq` (LAMMPS
-/// `Output::setup`); the end_of_step launch of the step with zero-based
-/// index `ctx.step` writes step `ctx.step + 1` when that is a multiple of
-/// `freq` (LAMMPS `Output::write`); a step is never written twice (LAMMPS
-/// `last_dump`). The completed-step count is cumulative across chunked
-/// `run(frame, …)` calls on the same frame, which continue one trajectory
-/// (@see cpu::md::MD::run). So a fresh `n`-step run at
-/// `freq` writes the steps `0, freq, 2*freq, …` up to and including `n` —
-/// a 10-step run at freq 5 writes 3 frames (steps 0, 5 and 10).
-/// `cpu::minimizer::Minimize` follows the same convention per iteration
-/// and also writes the final state, off cadence, when a criterion stops it
-/// early (`final_output`, LAMMPS `Min::run`). In a single-pass
-/// `cpu::Evaluate` (LAMMPS `run 0`) the pass writes its state as step
-/// `ctx.step` whatever the cadence.
+/// **Step convention.** A frame's step (the `step` meta in its comment line) is
+/// the number of completed MD steps and the frame holds the state after exactly
+/// that many steps. At the start of every run `setup_output` writes the current
+/// state when its step is a multiple of `freq`; the end_of_step launch of the
+/// step with zero-based index `ctx.step` writes step `ctx.step + 1` when that
+/// is a multiple of `freq`; a step is never written twice. The completed-step
+/// count is cumulative across chunked `run(frame, …)` calls on the same frame,
+/// which continue one trajectory (@see cpu::md::MD::run). So a fresh `n`-step
+/// run at `freq` writes the steps `0, freq, 2*freq, …` up to and including `n`
+/// — a 10-step run at freq 5 writes 3 frames (steps 0, 5 and 10).
+/// `cpu::minimizer::Minimize` follows the same convention per iteration and
+/// also writes the final state, off cadence, when a criterion stops it early
+/// (`final_output`). In a single-pass `cpu::Evaluate` the pass writes its state
+/// as step `ctx.step` whatever the cadence.
 ///
 /// Each atom's element symbol comes from its species `kAtom_atomic_number`
 /// (Z = 18 is written as `Ar`, Z = 0 as the wildcard). The force-field type
 /// is never written as an element: a frame without a species column (a
-/// coarse-grained model, a LAMMPS data file) is refused with the how-to.
+/// coarse-grained model, a data file without elements) is refused with the
+/// how-to.
 ///
 /// MPI-aware: the gate is evaluated on the identical step on every
 /// rank, so all ranks enter the collective owner gather
@@ -90,22 +87,21 @@ class XyzRecorder : public cpu::Recorder {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +10)};
     }
 
-    /// @brief Start of a run (LAMMPS `Output::setup`): write the current
-    ///        state as step `ctx.step` when it is a multiple of `freq` and
-    ///        was not already written.
+    /// @brief Start of a run: write the current state as step `ctx.step` when
+    ///        it is a multiple of `freq` and was not already written.
     /// @param ctx Launch context — `ctx.step` is the completed-step count.
     void setup_output(const cpu::LaunchContext& ctx) override;
 
-    /// @brief End of a step (LAMMPS `Output::write`): write the state as
-    ///        step `ctx.step + 1` when that is a multiple of `freq`.
+    /// @brief End of a step: write the state as step `ctx.step + 1` when that
+    ///        is a multiple of `freq`.
     /// @param ctx Launch context — supplies the zero-based index of the step
     ///            just integrated, the frame to persist [Angstrom] and the
     ///            MPI runtime.
     void launch(const cpu::LaunchContext& ctx) override;
 
-    /// @brief Minimization stopped before its budget (LAMMPS `Min::run`):
-    ///        write the final state as step `ctx.step` (iterations
-    ///        completed), off cadence, unless that step is already written.
+    /// @brief Minimization stopped before its budget: write the final state as
+    ///        step `ctx.step` (iterations completed), off cadence, unless that
+    ///        step is already written.
     void final_output(const cpu::LaunchContext& ctx) override;
 
     /// @brief Number of frames written so far [count]. Rank 0 only; other
@@ -123,7 +119,7 @@ class XyzRecorder : public cpu::Recorder {
     cpu::Frame gathered_{0}; ///< multi-rank gather scratch (rank 0 only)
     int n_written_ = 0;
     bool truncated_ = false;
-    BigInt last_step_ = -1; ///< LAMMPS `last_dump`: last step written
+    BigInt last_step_ = -1; ///< last step written
 
     /// @brief Gather and write the current geometry labelled `step`
     ///        [completed steps]; collective, rank 0 writes.

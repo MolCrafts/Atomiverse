@@ -31,9 +31,8 @@ class NptMetropolis : public OutcomePolicy {
   public:
     /// @brief Construct the NPT acceptance test.
     /// @param temperature Ensemble temperature [temperature] (must be > 0).
-    /// @param pressure External pressure in the run's pressure unit
-    ///        (LAMMPS-standard sign: positive = compressive; the unit of the
-    ///        MD barostats and of thermo `press`).
+    /// @param pressure External pressure in the run's pressure unit (positive =
+    ///        compressive; the unit of the MD barostats and of thermo `press`).
     /// @param rng The run's single RNG stream (shared with the Movers so one
     ///        seed reproduces one trajectory). Must outlive this policy.
     /// @throws std::invalid_argument if `temperature <= 0`.

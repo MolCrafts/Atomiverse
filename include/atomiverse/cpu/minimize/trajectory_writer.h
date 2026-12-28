@@ -36,15 +36,13 @@ namespace minimizer {
 /// are members, reused across launches (no allocation on the steady-state
 /// path).
 ///
-/// **Step convention (LAMMPS `minimize` + `dump`).** A frame's `step` meta
-/// is the number of completed optimizer iterations and the frame is the
-/// geometry after exactly that many (LAMMPS `update->ntimestep`). The run's
-/// setup writes the initial geometry as step 0 (LAMMPS `Min::setup` →
-/// `Output::setup`); iteration `ctx.step` writes step `ctx.step + 1` when
-/// that is a multiple of `stride`; a minimization stopped by a criterion
-/// before its budget writes its final geometry even off cadence (LAMMPS
-/// `Min::run`); no step is written twice (LAMMPS `last_dump`). So a run that
-/// converges after 7 iterations at stride 3 writes steps 0, 3, 6, 7.
+/// **Step convention.** A frame's `step` meta is the number of completed
+/// optimizer iterations and the frame is the geometry after exactly that many.
+/// The run's setup writes the initial geometry as step 0; iteration `ctx.step`
+/// writes step `ctx.step + 1` when that is a multiple of `stride`; a
+/// minimization stopped by a criterion before its budget writes its final
+/// geometry even off cadence; no step is written twice. So a run that converges
+/// after 7 iterations at stride 3 writes steps 0, 3, 6, 7.
 ///
 /// MPI-aware: under multi-rank every rank joins a collective owner gather
 /// (`md::mpi::gather_for_root_io`, which enters `gather_to_root` tag-ordered)
@@ -91,7 +89,7 @@ class TrajectoryWriter : public cpu::Recorder {
     cpu::Frame gathered_{0}; ///< multi-rank gather scratch (rank 0 only)
     int n_written_ = 0;
     bool truncated_ = false;
-    BigInt last_step_ = -1; ///< LAMMPS `last_dump`
+    BigInt last_step_ = -1; ///< last step written
 
     /// @brief Gather and write the geometry labelled `step` [iterations].
     void write_(const cpu::LaunchContext& ctx, BigInt step);

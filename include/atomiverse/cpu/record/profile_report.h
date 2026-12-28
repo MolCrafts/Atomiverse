@@ -1,7 +1,7 @@
 /// @file cpu/record/profile_report.h
 /// @brief Cross-rank reduction of an `ATV::Profile` over the driver's domain
-///        communicator, and the LAMMPS-style end-of-run time and memory
-///        tables rendered from it.
+///        communicator, and the end-of-run time and memory tables rendered from
+///        it.
 ///
 /// Machine output is the profile's JSON (`Profile::json()`); these tables
 /// are the human summary. Output goes through the log module
@@ -36,10 +36,10 @@ struct Context;
 ///         rank-independent component names).
 Profile reduce_profile(const Profile& local, const Context& ctx);
 
-/// @brief Emit the LAMMPS-style section table (one row per category, then
-///        the loop), the load-balance line, the per-component table (max over
-///        ranks) and the scope table (rank-0 values). The report logger
-///        renders on rank 0 only.
+/// @brief Emit the section table (one row per category, then the loop), the
+///        load-balance line, the per-component table (max over ranks) and the
+///        scope table (rank-0 values). The report logger renders on rank 0
+///        only.
 /// @param reduced Output of `reduce_profile`.
 /// @param stage Label of the run, e.g. "md".
 void emit_profile_table(const Profile& reduced, std::string_view stage);

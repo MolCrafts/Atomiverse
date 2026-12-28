@@ -94,7 +94,7 @@ class ForceField {
         s.types[std::move(type_name)] = std::move(params);
     }
 
-    /// @brief LAMMPS-style 1-2 / 1-3 / 1-4 scales (lj and coul shared in v1).
+    /// @brief 1-2 / 1-3 / 1-4 scales (lj and coul shared in v1).
     void set_special_bonds(double s12, double s13, double s14) {
         special_[0] = s12;
         special_[1] = s13;

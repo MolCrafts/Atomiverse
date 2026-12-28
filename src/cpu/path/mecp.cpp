@@ -419,8 +419,8 @@ BigInt MECP::run(Frame& frame, BigInt max_iter) {
     Frame work(frame);
     minimizer::Minimize loop;
     if (units::has_frame_units(work)) {
-        // Electronic units share metal's energy and length. Only the
-        // driver copy needs a LAMMPS style, not the callback snapshots.
+        // Electronic units share metal's energy and length. Only the driver
+        // copy needs a unit style, not the callback snapshots.
         if (units::frame_profile(work) == "electronic")
             units::annotate(work, "metal");
         loop.set_units(units::frame_profile(work));

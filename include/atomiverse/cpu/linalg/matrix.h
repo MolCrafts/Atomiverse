@@ -1,9 +1,9 @@
 /// @file cpu/linalg/matrix.h
 /// @brief Shared dense matrix/vector types for AO-basis electronic structure.
 ///
-/// Column-major for LAPACK compatibility via xtensor-blas. Used by both
-/// `cpu::scf` and `cpu::gpw`; the operations on these types live in the sibling
-/// `eigensolve.h` / `density.h`.
+/// Column-major for LAPACK compatibility. Used by both `cpu::scf` and
+/// `cpu::gpw`; the operations on these types live in the sibling `eigensolve.h`
+/// / `density.h`.
 #pragma once
 
 #include <complex>

@@ -1021,7 +1021,7 @@ void read_header(Reader& r, const char (&magic)[4]) {
         throw std::runtime_error("task_codec: bad magic");
 }
 
-/// LAMMPS `units` style byte (`units::Style`).
+/// unit style byte (`units::Style`).
 units::Style read_units(Reader& r) {
     const std::uint8_t raw = r.u8();
     if (raw >= units::kStyleCount)

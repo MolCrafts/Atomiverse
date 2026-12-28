@@ -21,7 +21,7 @@ namespace cpu {
 
 /// @brief Read-only view of one captured frame (locally owned atoms).
 struct FrameSnapshot {
-    /// Step label [completed steps / iterations] (LAMMPS `ntimestep`).
+    /// Step label [completed steps / iterations].
     BigInt step = 0;
     CaptureKind kind = CaptureKind::step; ///< Why it was captured.
     int n_owned = 0;                      ///< Atoms captured.

@@ -142,14 +142,13 @@ class Runtime {
     void step_stage(int slot, BigInt step_idx);
     /// Establish initial MD forces once, without advancing the clock.
     void prepare_run(BigInt step_idx = 0);
-    /// Per-run output of the current state (LAMMPS `Output::setup`): calls
-    /// `setup_output` on every component of the MD or minimizer plan with
-    /// `ctx.step` = `step_idx`, the steps / iterations completed so far.
-    /// No-op for other plans.
+    /// Per-run output of the current state: calls `setup_output` on every
+    /// component of the MD or minimizer plan with `ctx.step` = `step_idx`, the
+    /// steps / iterations completed so far. No-op for other plans.
     void setup_output(BigInt step_idx);
-    /// Forced output of a minimization's final state (LAMMPS `Min::run` on a
-    /// stop before MAXITER): calls `final_output` on every component of the
-    /// minimizer (or MD) plan with `ctx.step` = `step_idx`.
+    /// Forced output of a minimization's final state: calls `final_output` on
+    /// every component of the minimizer (or MD) plan with `ctx.step` =
+    /// `step_idx`.
     void final_output(BigInt step_idx);
     /// Workflow of the plan executing now (the nested plan inside a
     /// `ScopedPlan`); `Evaluate` when none is bound.
@@ -294,23 +293,23 @@ class Runtime {
     /// (a string by value) is built only when the window overran and the
     /// budget error names it.
     void end_window_(const cpu::Component* component) const;
-    /// @brief LAMMPS Verlet::setup: `comm->exchange` then `borders` then
-    ///        neighbor build (MPI only). Ghost positions in Å.
+    /// @brief Setup: `exchange` then `borders` then neighbor build (MPI only).
+    ///        Ghost positions in Å.
     void setup_verlet_comm_(BigInt step_idx = 0);
     /// @brief Evaluate/Minimize: Comm around force/evaluate (Å positions,
     ///        reverse of ghost forces [eV/Å]); skip `verlet_engine` adapters.
     void step_linear_(BigInt step_idx);
-    /// @brief LAMMPS Verlet::run comm on `ctx.md.comm`. `nflag==0` →
+    /// @brief Per-step communication on `ctx.md.comm`. `nflag==0` →
     ///        `forward_comm` (ghost positions [Å]); else exchange + borders +
     ///        neighbor build. `reverse_comm` every step (newton-on, [eV/Å]).
     void step_verlet_(BigInt step_idx);
-    /// LAMMPS Verlet::run neighbor block: decide, then forward comm or
-    /// exchange + sort + borders + neighbor build. Shared by both styles.
+    /// Neighbor block: decide, then forward comm or exchange + sort + borders +
+    /// neighbor build. Shared by both styles.
     /// @param forward_if_kept Forward comm when the list is kept (Verlet);
     ///        rRESPA leaves that to its innermost level.
     void neighbor_pass_(BigInt step_idx, bool forward_if_kept);
 
-    // ── rRESPA (LAMMPS src/respa.cpp) ─────────────────────────────────
+    // ── rRESPA ─────────────────────────────────
     /// Level of every op of every slot under `context_.md.respa`: -1 runs
     /// on every level, k >= 0 only on level k. Compiled and validated by
     /// `compile_respa_()` with the plan.
@@ -406,9 +405,9 @@ class Runtime {
     NestedSites& nested_sites_for_(const Plan<cpu::Component>& plan);
 
     /// Runtime-level comm timing handles (forward / exchange / borders /
-    /// reverse). LAMMPS's `Comm` section covers exactly these calls; they
-    /// are Runtime-driven rather than plan ops, so without their own
-    /// handles the breakdown table under-reports Comm by the whole halo.
+    /// reverse). The `Comm` section covers exactly these calls; they are
+    /// Runtime-driven rather than plan ops, so without their own handles the
+    /// breakdown table under-reports Comm by the whole halo.
     SiteId comm_handle_fwd_ = kNoSite;
     SiteId comm_handle_exch_ = kNoSite;
     SiteId comm_handle_bord_ = kNoSite;

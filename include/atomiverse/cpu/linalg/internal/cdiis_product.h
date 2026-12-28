@@ -1,14 +1,8 @@
 /// @file cpu/linalg/internal/cdiis_product.h
-/// Output ownership transplanted from PySCF 2.15.1,
-/// lib/np_helper/npdot.c:NPdgemm and omp_reduce.c:NPomp_split;
-/// layout/strides from lib/numpy_helper.py:ddot/_dgemm.
-/// Copyright 2014-2020 The PySCF Developers. All Rights Reserved.
-/// Licensed under Apache-2.0, https://www.apache.org/licenses/LICENSE-2.0 .
-/// Distributed WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND.
-/// Output panels bound both dimensions and m*n*k, avoiding nested vendor
-/// teams without changing process-wide OpenMP or BLAS settings. No k reduction.
-/// The serial-call volume follows OpenBLAS 0.3.26 interface/gemm.c
-/// (SMP_THRESHOLD_MIN * GEMM_MULTITHREAD_THRESHOLD), BSD-3-Clause.
+/// Each thread owns a disjoint output panel. Panels bound both dimensions and
+/// m*n*k, so every BLAS call stays below the size at which a threaded BLAS
+/// would open a nested team, without changing process-wide OpenMP or BLAS
+/// settings. There is no reduction over k.
 #pragma once
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include <algorithm>

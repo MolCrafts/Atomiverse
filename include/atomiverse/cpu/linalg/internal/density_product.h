@@ -1,10 +1,7 @@
 /// @file cpu/linalg/internal/density_product.h
-/// Output-column ownership transplanted from PySCF 2.15.1,
-/// pyscf/lib/np_helper/npdot.c:121-136 (NPdgemm) and
-/// pyscf/lib/np_helper/omp_reduce.c:25-41 (NPomp_split).
-/// Copyright 2014-2018 The PySCF Developers. Apache-2.0.
-/// Each owner's columns are further blocked to keep individual BLAS calls
-/// small. Outputs are disjoint; there are no private matrices or reductions.
+/// Each thread owns a range of output columns, blocked further to keep
+/// individual BLAS calls small. Outputs are disjoint; there are no private
+/// matrices or reductions.
 #pragma once
 
 #include "atomiverse/cpu/linalg/internal/blas.h"

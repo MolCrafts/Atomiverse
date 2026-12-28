@@ -107,9 +107,8 @@ template <typename PhaseEnum>
 struct PhaseTraits;
 
 /// `neighbor_phase` is where the neighbor-list rebuild binds. MD has a
-/// dedicated `neighbor` phase (LAMMPS-granular skeleton); the other workflows
-/// have no separate phase, so it folds into `eval_phase` just before the
-/// force evaluators (order -10).
+/// dedicated `neighbor` phase; the other workflows have no separate phase, so
+/// it folds into `eval_phase` just before the force evaluators (order -10).
 template <>
 struct PhaseTraits<ATV::md::Phase> {
     static constexpr auto eval_phase = ATV::md::Phase::force;
@@ -277,8 +276,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     void build() {
         this->require_mutable_();
         install_defaults();
-        // LAMMPS `units` resets `neighbor->skin`: a list without an explicit
-        // skin takes the run style's default before anything validates it.
+        // The skin follows the unit style: a list without an explicit skin
+        // takes the run style's default before anything validates it.
         this->for_each_pending_mut([&](cpu::Component& c) {
             if (cpu::NeighborProvider* np = c.neighbor_provider())
                 np->apply_default_skin(this->units_.skin);
@@ -335,7 +334,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         this->backend_->set_threads(n);
     }
 
-    /// @brief Unmount one plugin by `name()` (LAMMPS `unfix`).
+    /// @brief Unmount one plugin by `name()`.
     ///
     /// Destroys the node if it has been built, drops it from the live table,
     /// recompiles the Plan, and re-runs the same closure as `build()`.
@@ -382,8 +381,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// toward validation.
     virtual bool uses_electronic_frame() const { return false; }
     virtual void install_defaults() {}
-    /// @brief Subclass hook — publish the run's integration schedule (MD:
-    /// `run_style respa`) on the Context before any component builds.
+    /// @brief Subclass hook — publish the run's integration schedule (MD: the
+    /// rRESPA levels) on the Context before any component builds.
     virtual void publish_schedule_(cpu::Context&) {}
 
     /// @brief Subclass hook — validate the component set and throw on
@@ -562,8 +561,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         this->backend_->enable_driver_unwind();
         try {
             this->backend_->init();
-            // LAMMPS `units`: one style for the run, on the Context before
-            // any component builds (components read it in build()/launch()).
+            // One unit style for the run, on the Context before any component
+            // builds (components read it in build()/launch()).
             this->backend_->context().units =
                 uses_electronic_frame() ? units::UnitSystem::electronic()
                                         : units::for_frame(this->units_, frame);
@@ -738,10 +737,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         outcome_->on_start(st);
     }
 
-    /// @brief Emit the built-in end-of-run summary — the LAMMPS-style time +
-    /// memory breakdown every driver reports. Called by the preset's `run()`
-    /// after the loop (all ranks, in lockstep — the reduction is collective).
-    /// Default no-op; a preset overrides it to render its own stage breakdown.
+    /// @brief Emit the built-in end-of-run summary — the time + memory
+    /// breakdown every driver reports. Called by the preset's `run()` after the
+    /// loop (all ranks, in lockstep — the reduction is collective). Default
+    /// no-op; a preset overrides it to render its own stage breakdown.
     /// @see cpu/record/profile_report.h
     virtual void emit_run_summary(std::string_view /*stage*/) {}
 
@@ -1013,8 +1012,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         if (this->plan_.kind == PhaseKind::MD)
             publish_dof_(frame, ctx);
         runtime->prepare_run(continuous ? step_counter_ : 0);
-        // A nested MD run or minimization is a LAMMPS `run` / `minimize`
-        // too: Output::setup first (no-op for other plan kinds).
+        // A nested MD run or minimization is a run of its own: its output setup
+        // comes first (no-op for other plan kinds).
         const bool minimizer = this->plan_.kind == PhaseKind::Minimizer;
         if (continuous || minimizer)
             runtime->setup_output(continuous ? step_counter_ : 0);
@@ -1035,8 +1034,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         }
         // The enclosing loop's own last-step flag comes back.
         ctx.md.is_last_step = parent_last_step;
-        // LAMMPS Min::run: a minimization stopped before its budget writes
-        // its final state (once).
+        // A minimization stopped before its budget writes its final state
+        // (once).
         if (minimizer && stopped)
             runtime->final_output(iters);
 
@@ -1046,10 +1045,9 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
 
     // ─── Categorical setter API ─────────────────────────────────────
     //
-    // These are the LAMMPS-shaped setters shared across MD, Minimize,
-    // and Evaluate. Each concrete driver inherits them; driver-specific
-    // additions (set_integrator, set_optimizer, etc.) are declared in
-    // the concrete class.
+    // These are the setters shared across MD, Minimize, and Evaluate. Each
+    // concrete driver inherits them; driver-specific additions (set_integrator,
+    // set_optimizer, etc.) are declared in the concrete class.
 
     /// @brief Register an energy/force source at the driver's eval/force phase.
     ///
@@ -1072,11 +1070,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     template <typename E>
     void set_evaluator(E&) = delete;
 
-    /// @brief Configure the neighbor list (LAMMPS `neighbor` + `neigh_modify`).
-    /// Bound at the driver's `neighbor_phase` @ -10: for MD that is the
-    /// dedicated `neighbor` phase (runs after ghost build, before `force`); for
-    /// the other drivers it folds into `eval_phase` just ahead of the force
-    /// evaluators.
+    /// @brief Configure the neighbor list. Bound at the driver's
+    /// `neighbor_phase` @ -10: for MD that is the dedicated `neighbor` phase
+    /// (runs after ghost build, before `force`); for the other drivers it folds
+    /// into `eval_phase` just ahead of the force evaluators.
     template <typename N>
         requires(!std::is_lvalue_reference_v<N>)
     void set_neighbor(N&& n_comp) {
@@ -1093,7 +1090,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     template <typename N>
     void set_neighbor(N&) = delete;
 
-    /// @brief Add a derived-quantity observer (LAMMPS `compute`). Plural.
+    /// @brief Add a derived-quantity observer. Plural.
     template <typename Obs>
         requires(!std::is_lvalue_reference_v<Obs>)
     void set_observer(Obs&& obs) {
@@ -1108,7 +1105,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     template <typename Obs>
     void set_observer(Obs&) = delete;
 
-    /// @brief Add a recorder / I/O sink (LAMMPS `dump`). Plural.
+    /// @brief Add a recorder / I/O sink. Plural.
     template <typename R>
         requires(!std::is_lvalue_reference_v<R>)
     void set_record(R&& r) {
@@ -1223,15 +1220,14 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// @brief Which criterion ended the loop (empty if it simply ran out of budget).
     const std::string& stop_reason() const { return status_.reason; }
 
-    /// @brief Configure thermo output (LAMMPS `thermo N` +
-    ///        `thermo_style custom`). Singular: a re-call with a different
+    /// @brief Configure thermo output. Singular: a re-call with a different
     ///        cadence or keyword list throws.
     /// Binds `cpu::Thermo{every, keywords}` at the driver's end-of-step
     /// phase @ +20.
-    /// @param every Print cadence [steps]; 0 prints the first and last step
-    ///        of each run only (LAMMPS `thermo 0`).
-    /// @param keywords `thermo_style custom` keywords; empty selects the
-    ///        LAMMPS default `step temp pe ke etotal`.
+    /// @param every Print cadence [steps]; 0 prints the first and last step of
+    ///        each run only.
+    /// @param keywords column keywords; empty selects the default
+    ///        `step temp pe ke etotal`.
     void set_thermo(int every, std::vector<std::string> keywords = {}) {
         if (thermo_every_) {
             if (*thermo_every_ == every && thermo_keywords_ == keywords)
@@ -1253,8 +1249,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     // ─── Singular-setter helpers (used by the categorical setters above) ──
     //
     // A singular slot holds one component. A re-call with a component of the
-    // same name replaces the mounted one (LAMMPS `fix ID style args` with an
-    // existing ID of the same style); another name is refused.
+    // same name replaces the mounted one; another name is refused.
 
     /// @brief Backend side of unmounting `c`: destroy it if a live run built
     ///        it, and drop it as a criterion.

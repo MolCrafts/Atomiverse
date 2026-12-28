@@ -3,7 +3,7 @@
 #include <vector>
 
 namespace ATV::cpu::vib::internal {
-/// Principal axes and rotational constants for PySCF rotor classification.
+/// Principal axes and rotational constants for the rotor classification.
 struct Rotor {
     Rotor(const std::vector<double>& mass, const std::vector<double>& r0);
     double mass_sum = 0.0;           // amu

@@ -119,7 +119,7 @@ class CorrelatorAccumulator {
 /// @brief Time origins of an `MSD`.
 enum class MsdOrigins {
     All,   ///< average every origin τ — the windowed estimator (default)
-    First, ///< measure from frame 0 only (LAMMPS `compute msd`)
+    First, ///< measure from frame 0 only
 };
 
 /// @brief Mean squared displacement `MSD(t) = ⟨|r_i(τ+t) − r_i(τ)|²⟩` over

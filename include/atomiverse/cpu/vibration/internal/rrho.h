@@ -12,7 +12,7 @@ namespace ATV::cpu::vib::internal {
 #define ATV_RRHO_HD
 #endif
 
-// PySCF hessian/thermo.py::thermo. The same nine fields form the
+// Rigid-rotor harmonic-oscillator terms. The same nine fields form the
 // contiguous CUDA result and the CPU workspace update.
 struct Rrho {
     enum ThermalField {

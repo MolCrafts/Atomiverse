@@ -1,8 +1,8 @@
 /// @file cpu/frame/box_simd.h
-/// @brief xsimd batch overload for `cpu::Box::min_image_batch`.
+/// @brief SIMD batch overload for `cpu::Box::min_image_batch`.
 ///
-/// Split out from `cpu/frame/box.h` so that xsimd-unaware consumers can use
-/// Box without pulling in `<xsimd/xsimd.hpp>`.
+/// Split out from `cpu/frame/box.h` so that other consumers can use Box without
+/// pulling in the SIMD headers.
 ///
 /// Uses the same nearest-integer reduction as scalar Box::min_image,
 /// including displacements spanning multiple cell lengths.

@@ -14,12 +14,11 @@ namespace {
 
 constexpr AccReal kSqrtPi = AccReal(1.77245385090551602729);
 
-// Fermi–Dirac cutoffs of QE 7.6: Modules/wgauss.f90 returns the occupation
-// limits beyond |x| = maxarg = 200, and Modules/w1gauss.f90 sets the entropy
-// term to zero beyond |x| = 36.
+// Fermi–Dirac cutoffs: the occupation is at its limits beyond |x| = 200, and
+// the entropy term is zero beyond |x| = 36.
 constexpr AccReal kFermiDiracOccupationCutoff = AccReal(200);
 constexpr AccReal kFermiDiracEntropyCutoff = AccReal(36);
-// QE 7.6 PW/src/efermig.f90: bisection stops at |N(mu) - N| < eps = 1e-10
+// Bisection stops at |N(mu) - N| < 1e-10 within 300 steps.
 // within maxiter = 300 steps.
 constexpr AccReal kFermiCountTolerance = AccReal(1e-10);
 constexpr int kFermiBisectionSteps = 300;
@@ -141,8 +140,8 @@ AccReal smear_entropy_band(AccReal eig, AccReal mu, AccReal degauss,
         if (mp_order < 1)
             throw std::invalid_argument(
                 "smear_entropy_band: mp_order must be >= 1");
-        // s_spinless=.5*A_N*H_(2N)*exp(-x^2); band degeneracy is two.
-        // This is -2*QE w1gauss(-x,N), and satisfies s'=x f'.
+        // s_spinless=.5*A_N*H_(2N)*exp(-x^2); band degeneracy is two. It
+        // satisfies s'=x f'.
         return mp_terms(x, mp_order).even_last;
     }
     }
@@ -248,8 +247,8 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals,
     if (kind != Smearing::methfessel_paxton)
         return bisect(kind);
 
-    // MP N(mu) need not be monotone. QE first obtains a Gaussian root,
-    // accepts an already-correct plateau, then minimizes [N(mu)-Ntarget]^2.
+    // MP N(mu) need not be monotone. First obtain a Gaussian root, accept an
+    // already-correct plateau, then minimize [N(mu)-Ntarget]^2.
     AccReal mu = bisect(Smearing::gaussian);
     AccReal residual = count(mu, kind) - n_elec;
     for (int it = 0; it < kFermiNewtonSteps; ++it) {

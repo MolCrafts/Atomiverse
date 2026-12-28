@@ -11,10 +11,7 @@
 /// `Component` and overrides the matching `as_*` accessor to return
 /// `this`; the driver infrastructure scan probes those typed accessors —
 /// no `dynamic_cast`, no `name()` matching.
-// Per-consumer half/full requests follow LAMMPS src/neigh_request.h,
-// a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b. Copyright (2003) Sandia
-// Corporation. Under Contract DE-AC04-94AL85000, the U.S. Government retains
-// certain rights. Distributed under the GNU General Public License.
+// Consumers request half or full lists.
 #pragma once
 
 #include <cmath>
@@ -96,7 +93,7 @@ class NeighborProvider {
     }
 
     /// @brief Forbid the spatial reorder of owned rows for the rest of this
-    ///        provider's life (LAMMPS `atom_modify sort`).
+    ///        provider's life.
     ///
     /// **Monte Carlo requires this.** An MC trial move is a transaction whose
     /// changeset is a set of frame ROWS (`mc::Transaction` records "row `r`
@@ -122,10 +119,10 @@ class NeighborProvider {
     /// @return Enumeration radius [Å], at least supported_cutoff().
     virtual AccReal neighbor_reach() const = 0;
 
-    /// @brief LAMMPS `units` resets `neighbor->skin`: the driver hands the
-    ///        style's default skin [length] before it validates or builds.
-    ///        A provider constructed with an explicit skin (or without a
-    ///        skin of its own) keeps what it has.
+    /// @brief The skin follows the unit style: the driver hands the style's
+    ///        default skin [length] before it validates or builds. A provider
+    ///        constructed with an explicit skin (or without a skin of its own)
+    ///        keeps what it has.
     virtual void apply_default_skin(double skin) { (void)skin; }
 
     /// @brief Validate the radii and return the allowed relative displacement.
@@ -157,7 +154,7 @@ class NeighborProvider {
                 + "; the Verlet skin is not interaction coverage");
     }
 
-    /// @brief LAMMPS `Neighbor::decide()` — one `nflag` for the whole step.
+    /// @brief Reneighbor decision — one `nflag` for the whole step.
     ///
     /// Verlet calls this *before* exchange/borders so migrate, halo full
     /// rebuild, and the neighbor CSR rebuild share one gate. Default `true`
@@ -168,9 +165,9 @@ class NeighborProvider {
     ///        (the caller stores the bool on `rt.md.reneighbor`).
     /// @param frame Positions for the optional skin displacement test.
     /// @param md_cadence `true` under MD, where `delay` / `every` / `check`
-    ///        apply. `false` for linear workflows: LAMMPS `Min::init` runs
-    ///        every minimization pass at `every 1 delay 0 check yes`, so a
-    ///        large line-search step cannot hide inside the delay window.
+    ///        apply. `false` for linear workflows: a minimization checks
+    ///        displacements on every pass, so a large line-search step cannot
+    ///        hide inside the delay window.
     /// @return `true` if this step should exchange + borders + rebuild.
     virtual bool decide_reneighbor(Context& rt, Frame& frame, bool md_cadence) {
         (void)rt;

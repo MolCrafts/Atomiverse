@@ -123,27 +123,25 @@ struct DynamicsServices {
     const int* image_owner = nullptr;
     int image_owner_rows = 0;
 
-    /// @brief LAMMPS `neighbor->skin` [Å]: the relative displacement the
-    ///        active `NeighborProvider` tolerates between reneighbourings
+    /// @brief Neighbor skin [Å]: the relative displacement the active
+    ///        `NeighborProvider` tolerates between reneighbourings
     ///        (`NeighborProvider::validated_skin()`).
     ///
     /// Published by the Runtime with the provider's views, before any
     /// component runs. An owned atom lies at most `skin / 2` outside its
     /// subdomain until the next exchange, which is what a consumer that
-    /// sizes per-rank storage from atom positions (KSpacePPPM's ghost
-    /// brick, LAMMPS `Grid3d::set_distance`) must allow for. 0 without a
-    /// provider: every step then reneighbours and exchanges.
+    /// sizes per-rank storage from atom positions (KSpacePPPM's ghost brick)
+    /// must allow for. 0 without a provider: every step then reneighbours and
+    /// exchanges.
     double neighbor_skin = 0.0;
 
-    /// @brief The run's rRESPA schedule (LAMMPS `run_style respa`), null
-    ///        for velocity Verlet. Published by the Runtime before any
-    ///        component builds.
+    /// @brief The run's rRESPA schedule, null for velocity Verlet. Published by
+    ///        the Runtime before any component builds.
     const ATV::md::Respa* respa = nullptr;
-    /// @brief 0-based level the Runtime is stepping (LAMMPS `ilevel` of the
-    ///        `*_respa` hooks); -1 outside a RESPA step.
+    /// @brief 0-based level the Runtime is stepping; -1 outside a RESPA step.
     int respa_level = -1;
-    /// @brief Iteration of `respa_level` within the next level out (LAMMPS
-    ///        `iloop`); -1 outside a RESPA step.
+    /// @brief Iteration of `respa_level` within the next level out; -1 outside
+    ///        a RESPA step.
     int respa_loop = -1;
 
     /// @brief Global degrees of freedom, `3N - 3 - n_constraints`.
@@ -188,7 +186,7 @@ struct DynamicsServices {
     /// guarantee globally-reduced scalars are valid when `run()` returns.
     bool is_last_step = false;
 
-    /// @brief LAMMPS `Neighbor::decide()` result (`nflag`) for this step.
+    /// @brief Reneighbor decision (`nflag`) for this step.
     ///
     /// MD Verlet (`Runtime::step` when `Plan::kind == PhaseKind::MD`)
     /// branches on this: `false` → `forward_comm` only; `true` →
@@ -196,9 +194,8 @@ struct DynamicsServices {
     /// linear drivers that never call decide still rebuild ghosts.
     bool reneighbor = true;
 
-    /// @brief A fix forces the next step to reneighbor (LAMMPS
-    ///        `Fix::force_reneighbor` / `next_reneighbor`, honoured first in
-    ///        `Neighbor::decide`).
+    /// @brief A fix forces the next step to reneighbor (honoured before the
+    ///        displacement check).
     ///
     /// Set by a component whose next `pre_exchange` must run (NvtSllod after
     /// deciding a box flip); MD Verlet consumes and clears it in the next
@@ -357,8 +354,8 @@ struct Context {
     int mpi_rank = 0;  ///< MPI rank within communicator (0 if no MPI).
     int mpi_size = 1;  ///< MPI communicator size (1 if no MPI).
 
-    /// @brief The run's LAMMPS `units` style (publisher: the Driver, before
-    ///        any component builds; default lj as in LAMMPS).
+    /// @brief The run's unit style (publisher: the Driver, before any component
+    ///        builds; default lj).
     ///
     /// Every classical factor (`boltz`, `mvv2e`, `ftm2v`, `qqrd2e`,
     /// `nktv2p`, ...) a component multiplies comes from here. One value for

@@ -31,7 +31,7 @@ class Pimd {
     int n_beads = 4;
     /// @brief Temperature in run units (> 0).
     double temperature = 300.0;
-    /// @brief LAMMPS `units` of every bead program (default lj).
+    /// @brief Unit style of every bead program (default lj).
     units::UnitSystem units = units::UnitSystem::lj();
     /// @brief Timestep in run units (> 0).
     double dt = 0.5;

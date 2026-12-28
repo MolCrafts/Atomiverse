@@ -83,12 +83,10 @@ struct HessianResult {
 
     // ── Thermochemistry link (phase4-vibrations-03) ────────────────────
     //
-    // Populated by `cpu::vib::Thermochem` during the `thermochem` pass,
-    // a faithful port of PySCF `pyscf/hessian/thermo.py::thermo()`. All
-    // quantities are reported in Hartree (Eh) / Eh/K, exactly as PySCF
-    // `thermo()` does. Zero until the thermochemistry link runs, and zero
-    // for good on the `Hessian::run_from_cartesian` path, which never runs
-    // that pass.
+    // Populated by `cpu::vib::Thermochem` during the `thermochem` pass. All
+    // quantities are reported in Hartree (Eh) / Eh/K. Zero until the
+    // thermochemistry link runs, and zero for good on the
+    // `Hessian::run_from_cartesian` path, which never runs that pass.
     //
     // THE ELECTRONIC ENERGY E0 IS CARRIED AS ZERO (`thermochem.cpp`): this
     // driver never adds the potential energy of the equilibrium geometry.
@@ -134,11 +132,11 @@ struct HessianResult {
     double g_tot = 0.0;
 
     /// @brief Thermal correction to the Gibbs free energy `G_tot - E0`
-    ///        [Hartree]. Independent of the electronic energy — this is
-    ///        the quantity the acceptance test compares against PySCF. It
-    ///        is numerically `g_tot` (E0 is carried as zero) and is
-    ///        published under its own name because the correction, not the
-    ///        absolute G, is what compares across codes.
+    ///        [Hartree]. Independent of the electronic energy — this is the
+    ///        quantity the acceptance test compares. It is numerically `g_tot`
+    ///        (E0 is carried as zero) and is published under its own name
+    ///        because the correction, not the absolute G, is what compares
+    ///        across codes.
     double g_thermal = 0.0;
 };
 

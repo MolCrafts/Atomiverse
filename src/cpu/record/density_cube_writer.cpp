@@ -31,12 +31,10 @@ DensityCubeWriter::DensityCubeWriter(scf::MeanFieldOutputs handle,
         throw std::invalid_argument("DensityCubeWriter: null MeanFieldOutputs");
 }
 
-// LAMMPS src/min.cpp Min::setup / Min::run and src/output.cpp
-// Output::setup / Output::write, e8c4c278a8. Copyright (2003) Sandia
-// Corporation. GPL-2.0-only. Step = completed iterations: setup writes the
-// initial state (step 0), iteration s writes step s + 1 when on stride, an
-// early stop writes the final state, and no step is written twice
-// (`last_dump`) — so the file left behind is the final state's.
+// Step = completed iterations: setup writes the initial state (step 0),
+// iteration s writes step s + 1 when on stride, an early stop writes the final
+// state, and no step is written twice — so the file left behind is the final
+// state's.
 
 void DensityCubeWriter::setup_output(const cpu::LaunchContext& ctx) {
     if ((ctx.step % stride_) != 0)

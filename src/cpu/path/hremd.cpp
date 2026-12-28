@@ -111,12 +111,11 @@ void internal::swap_configurations(Frame& fi, Frame& fj) {
             "HRemd: replicas hold different atom counts — an exchange "
             "swaps one configuration for another, so the two must be "
             "the same system");
-    // Pair the atoms by TAG, not by row. Each replica runs its own MD
-    // program with its own neighbour list, and `atom_modify sort`
-    // spatially reorders owned rows at its own cadence in each — so
-    // two replicas that started identical do not stay row-aligned. A
-    // row-wise swap would then hand replica i atom 7's coordinates
-    // under atom 3's tag. (Same defect, same fix, as `Remd`.)
+    // Pair the atoms by TAG, not by row. Each replica runs its own MD program
+    // with its own neighbour list, and the atom sort spatially reorders owned
+    // rows at its own cadence in each — so two replicas that started identical
+    // do not stay row-aligned. A row-wise swap would then hand replica i atom
+    // 7's coordinates under atom 3's tag. (Same defect, same fix, as `Remd`.)
     const auto tag_j = fj.span(kAtom_tag);
     TagIndex row_of_j;
     row_of_j.reserve(static_cast<std::size_t>(nloc));

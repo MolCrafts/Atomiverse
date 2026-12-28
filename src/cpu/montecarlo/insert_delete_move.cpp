@@ -77,9 +77,9 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx) {
         txn->log_proposal_ratio = 0.0;
         txn->exchange_mass = mass_;
         const int nlocal = ctx.frame.nlocal();
-        // The new owner row takes the first ghost slot (LAMMPS
-        // AtomVec::create_atom); the trial's own exchange/borders rebuild the
-        // shell behind it, but `set_nlocal` still checks owners + ghosts.
+        // The new owner row takes the first ghost slot; the trial's own
+        // exchange/borders rebuild the shell behind it, but `set_nlocal` still
+        // checks owners + ghosts.
         if (ctx.frame.n_total() + 1 > ctx.frame.capacity())
             ctx.frame.grow(ctx.frame.n_total() + 1);
         // Resolved AFTER grow() -- grow() invalidates any span/pointer taken

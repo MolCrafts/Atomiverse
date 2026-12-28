@@ -1,5 +1,5 @@
-/// @file cpu/io/lammps_data.cpp
-/// @brief Self-contained C++ reader for LAMMPS atom_style full and molecular.
+/// @file cpu/io/molecular_data.cpp
+/// @brief Self-contained C++ reader for sectioned molecular data files.
 ///
 /// We parse the file directly rather than going through molpy because molpy's
 /// atom-style auto-detection misclassifies molecular 6-column lines (third
@@ -159,9 +159,9 @@ Header read_header(DataReader& in, const std::string& path, std::string& line) {
                     h.hi[d] = std::stod(tok[1]);
                     axis = true;
                 }
-            // Remaining header lines ("N atom types", "N extra bond per
-            // atom", ...) size LAMMPS arrays; topology rows carry their own
-            // type ids and the Frame grows per atom, so they are not needed.
+            // Remaining header lines ("N atom types", "N extra bond per atom",
+            // ...) are array sizes; topology rows carry their own type ids and
+            // the Frame grows per atom, so they are not needed.
         }
     }
     line.clear();
@@ -216,17 +216,18 @@ void read_atoms(DataReader& in, const std::string& path, Frame& frame,
         if (!id_to_idx.emplace(id, next_idx).second)
             die(path, "duplicate atom id " + std::to_string(id));
         const int idx = next_idx++;
-        // ATV's box spans [0, L) per axis; LAMMPS positions live in [lo, hi).
+        // ATV's box spans [0, L) per axis; positions in the file live in [lo,
+        // hi).
         sp_x[idx] = static_cast<StorageReal>(v[p] - h.lo[0]);
         sp_y[idx] = static_cast<StorageReal>(v[p + 1] - h.lo[1]);
         sp_z[idx] = static_cast<StorageReal>(v[p + 2] - h.lo[2]);
         sp_type[idx] = atype - 1; // 0-indexed
         sp_q[idx] = static_cast<StorageReal>(q);
         sp_mass[idx] = static_cast<StorageReal>(mass->second);
-        // Trailing `ix iy iz` (LAMMPS Atom::data_atoms): the unwrapped
-        // position is x + H·image, so dropping them would silently reset
-        // every unwrapped consumer (MSD, FixEfield energy) to the wrapped
-        // start. Flags must be integers in the ImageInt range.
+        // Trailing `ix iy iz`: the unwrapped position is x + H·image, so
+        // dropping them would silently reset every unwrapped consumer (MSD,
+        // FixEfield energy) to the wrapped start. Flags must be integers in the
+        // ImageInt range.
         if (v.size() == want + 3)
             for (int d = 0; d < 3; ++d) {
                 const double flag = v[want + static_cast<std::size_t>(d)];
@@ -260,8 +261,8 @@ static Frame read_lammps_data(const std::string& path) {
     id_to_idx.reserve(static_cast<std::size_t>(h.atoms));
     bool have_atoms = false;
 
-    // LAMMPS atom id → 0-indexed row; the row IS the global tag (the Frame
-    // ctor sets tag[i] == i), and `add_*` route each tuple to its owner atom.
+    // File atom id → 0-indexed row; the row IS the global tag (the Frame ctor
+    // sets tag[i] == i), and `add_*` route each tuple to its owner atom.
     auto tag_of = [&](long long id, const char* what) -> TagInt {
         if (!have_atoms)
             die(path, std::string(what) + " section before Atoms");
@@ -313,7 +314,7 @@ static Frame read_lammps_data(const std::string& path) {
         } else if (section == "Velocities") {
             if (!have_atoms)
                 die(path, "Velocities section before Atoms");
-            // LAMMPS `units real` velocity is Å/fs, identical to ATV units.
+            // A real-unit velocity is Å/fs, identical to ATV units.
             StorageReal* __restrict vx = frame.span(kAtom_vx);
             StorageReal* __restrict vy = frame.span(kAtom_vy);
             StorageReal* __restrict vz = frame.span(kAtom_vz);

@@ -1,9 +1,9 @@
 /// @file cpu/observe/voronoi_volume.h
 /// @brief Periodic Voronoi cell volumes — Thomas–Fermi site-volume companion.
 ///
-/// MetalWalls' Thomas–Fermi electrode metallicity (Scalfi et al., J. Chem.
-/// Phys. 153, 174704 (2020)) takes a per-species `voronoi_volume` next to
-/// `thomas_fermi_length`: the TF hardness is
+/// Thomas–Fermi electrode metallicity (Scalfi et al., J. Chem. Phys. 153,
+/// 174704 (2020)) needs a volume per electrode site next to the Thomas–Fermi
+/// length: the TF hardness is
 /// \(A_{ii}\mathrel{+}= 4\pi k_e l_{\mathrm{TF}}^2 / v_i\) with \(v_i\) the
 /// Voronoi volume of the electrode site. `VoronoiVolume` computes those
 /// volumes from geometry (typically on a bulk electrode crystal frame);

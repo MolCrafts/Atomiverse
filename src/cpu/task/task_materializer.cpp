@@ -76,8 +76,8 @@ namespace {
 /// @brief Reject a `KSpacePmeParams` entry in a build without the PME solver.
 ///
 /// PME is smooth Particle-Mesh Ewald, the reciprocal-space half of the
-/// Ewald-split Coulomb sum; its solver needs FFTW3 and is therefore behind
-/// the `ATV_BUILD_KSPACE` build flag, while the wire mirror
+/// Ewald-split Coulomb sum; its solver needs an FFT library and is therefore
+/// behind the `ATV_BUILD_KSPACE` build flag, while the wire mirror
 /// `KSpacePmeParams` is compiled unconditionally. A payload naming PME
 /// therefore still *decodes* on a build without the solver and has to be
 /// refused here, at the point where the component would be constructed.
@@ -138,8 +138,8 @@ cpu::MrecRecorder mrec_recorder(const MrecRecorderParams& p) {
 /// @brief Reject a `PWParams` entry in a build without the solver.
 ///
 /// `cpu::pw::PW` is plane-wave density-functional theory — the electronic
-/// structure is expanded in plane waves, which needs FFTW3, so the whole
-/// domain sits behind the `ATV_BUILD_PW` build flag while the wire mirror
+/// structure is expanded in plane waves, which needs an FFT library, so the
+/// whole domain sits behind the `ATV_BUILD_PW` build flag while the wire mirror
 /// `PWParams` and its component ID are compiled unconditionally. A
 /// payload naming PW therefore still *decodes* on a PW-less build and has to
 /// be refused here, at the point where the component would be constructed:
@@ -213,12 +213,11 @@ cpu::MrecRecorder mrec_recorder(const MrecRecorderParams& p) {
 /// @brief Build a `FixLangevin` with its temperature-ramp span installed.
 ///
 /// A *temperature ramp* moves the thermostat setpoint linearly from
-/// `T_start` to `T_stop` over a *run span* — the first and last MD step
-/// index of the run, which is what LAMMPS reads from
-/// `update->beginstep`/`endstep`. The component cannot know that span from
-/// its constructor arguments, so whoever owns the step budget installs it:
-/// this materializer on the launcher path, `MdHandle::run` on the Python
-/// path, and the caller itself in hand-written C++.
+/// `T_start` to `T_stop` over a *run span* — the first and last MD step index
+/// of the run. The component cannot know that span from its constructor
+/// arguments, so whoever owns the step budget installs it: this materializer on
+/// the launcher path, `MdHandle::run` on the Python path, and the caller itself
+/// in hand-written C++.
 ///
 /// The span is installed unconditionally: `T_stop < 0` folds to `T_start` in
 /// the constructor, so a span on a component that was never asked to ramp
@@ -327,7 +326,7 @@ cpu::pw::PW pw_method(const PWParams& p) {
     pw.degauss = p.degauss;
     pw.mp_order = p.mp_order;
     pw.extra_bands = p.extra_bands;
-    // `PW` is move-only (it owns FFTW plans and SCF workspaces).
+    // `PW` is move-only (it owns FFT plans and SCF workspaces).
     return pw;
 }
 #endif
@@ -352,8 +351,7 @@ cpu::pw::PW pw_method(const PWParams& p) {
 /// @param driver  Target MD driver.
 /// @param entry   Typed params + optional explicit phase binding.
 /// @param n_steps Step budget of the owning MDTask — the ramp span
-///                `[0, n_steps]` handed to the temperature-ramping
-///                components (LAMMPS `update->beginstep`/`endstep`).
+///                `[0, n_steps]` handed to the temperature-ramping components.
 void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
                        std::int64_t n_steps) {
     std::visit(
@@ -416,8 +414,8 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
                     bind(internal::make_pair_lj_cut_coul_long(p));
                 else if constexpr (std::is_same_v<P, KSpacePmeParams>) {
 #ifdef ATV_HAS_KSPACE
-                    // Move-only (it owns FFTW plans): the prvalue goes
-                    // straight into the sink, no named local to move from.
+                    // Move-only (it owns FFT plans): the prvalue goes straight
+                    // into the sink, no named local to move from.
                     bind(cpu::KSpacePME{p.alpha, p.grid_spacing, p.order});
 #else
                     throw_kspace_not_built();
@@ -535,8 +533,8 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
                 driver.set_evaluator(internal::make_pair_lj_cut_coul_long(p));
             else if constexpr (std::is_same_v<P, KSpacePmeParams>) {
 #ifdef ATV_HAS_KSPACE
-                // Move-only (it owns FFTW plans): the prvalue goes straight
-                // into the owning setter, no named local to move from.
+                // Move-only (it owns FFT plans): the prvalue goes straight into
+                // the owning setter, no named local to move from.
                 driver.set_evaluator(
                     cpu::KSpacePME{p.alpha, p.grid_spacing, p.order});
 #else

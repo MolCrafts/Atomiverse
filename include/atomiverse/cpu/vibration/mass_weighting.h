@@ -12,8 +12,7 @@
 /// `atomic_masses.h`, looked up from each atom's atomic number
 /// (`frame.span(kAtom_atomic_number)`) — see `cpu::vib::mass_amu`.
 ///
-/// Verbatim port of the `mass_hess` line of PySCF
-/// `pyscf/hessian/thermo.py::harmonic_analysis`:
+/// The weighted Hessian is
 /// @code
 ///   mass_hess = einsum('pqxy,p,q->pqxy', hess, mass**-.5, mass**-.5)
 /// @endcode

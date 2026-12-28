@@ -6,11 +6,10 @@
 /// exactly once on the current `cpu::Frame` and returns. One pass IS the
 /// termination: no time advance, no minimization loop.
 ///
-/// Single-point energy / force / property workflows go here. Exposes
-/// the same LAMMPS-shaped categorical setter API as `cpu::md::MD`
-/// (minus the time-evolution and optimizer setters): set_evaluator,
-/// set_evaluator, set_angle, set_dihedral, set_neighbor, set_observer,
-/// set_record — all inherited from Driver.
+/// Single-point energy / force / property workflows go here. Exposes the same
+/// categorical setter API as `cpu::md::MD` (minus the time-evolution and
+/// optimizer setters): set_evaluator, set_evaluator, set_angle, set_dihedral,
+/// set_neighbor, set_observer, set_record — all inherited from Driver.
 ///
 /// Auto-adds ZeroForces and ZeroEnergy at `evaluate::Phase::prepare`
 /// (orders -1000 / -999) so frame fields start clean before evaluators
@@ -56,8 +55,7 @@
 ///   eval.build();
 ///   eval.run(frame);
 ///
-///   // Force-field force evaluation (LAMMPS-shaped)
-///   cpu::Evaluate eval2;
+///   // Force-field force evaluation cpu::Evaluate eval2;
 ///   eval2.set_evaluator(cpu::PairLJCut{eps, sigma, cutoff});
 ///   eval2.set_neighbor(cpu::md::NeighborList<>{cutoff, skin});
 ///   eval2.build();

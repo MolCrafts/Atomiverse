@@ -46,7 +46,7 @@ class HRemd {
     std::vector<double> lambdas;
     /// @brief Fixed T [K] for all replicas.
     double temperature = 300.0;
-    /// @brief LAMMPS `units` of every replica program (default lj); the
+    /// @brief Unit style of every replica program (default lj); the
     ///        temperatures, `dt` and the exchange test are in this style.
     units::UnitSystem units = units::UnitSystem::lj();
     /// @brief Nested MD timestep [style time].

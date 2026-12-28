@@ -27,7 +27,7 @@ namespace {
 constexpr std::size_t kCategories =
     static_cast<std::size_t>(ProfileCategory::kCount);
 
-/// LAMMPS section label of a category ("Pair", "Bond", ..., "Electronic").
+/// Section label of a category ("Pair", "Bond", ..., "Electronic").
 std::string section_label(ProfileCategory category) {
     if (category == ProfileCategory::kspace)
         return "Kspace";

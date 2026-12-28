@@ -88,7 +88,7 @@ class Frame {
     /// columns without republishing the index is not tracked.
     std::uint64_t row_revision() const noexcept { return row_revision_; }
 
-    /// LAMMPS-shaped chunked capacity growth over the canonical atoms Block.
+    /// Chunked capacity growth over the canonical atoms Block.
     void grow(int target_capacity);
     void set_capacity(int new_capacity);
     void copy_row(int dst, int src);
@@ -122,7 +122,7 @@ class Frame {
     void add_bond(TagInt ti, TagInt tj, int type);
     void add_angle(TagInt ti, TagInt tj, TagInt tk, int type);
     void add_dihedral(TagInt ti, TagInt tj, TagInt tk, TagInt tl, int type);
-    /// @brief Append one improper owned by atom `tj` (LAMMPS central atom).
+    /// @brief Append one improper owned by atom `tj` (central atom).
     void add_improper(TagInt ti, TagInt tj, TagInt tk, TagInt tl, int type);
     void build_special_list();
     void reshuffle_topology_to_tags();

@@ -1,5 +1,5 @@
-/// @file cpu/io/lammps_coeffs.cpp
-/// @brief LAMMPS coefficient-file parser (values in the file's own units).
+/// @file cpu/io/forcefield_coeffs.cpp
+/// @brief Coefficient-file parser (values in the file's own units).
 
 #include "atomiverse/cpu/io/lammps_coeffs.h"
 #include "atomiverse/core/units.h"
@@ -20,9 +20,9 @@ namespace {
     throw std::runtime_error("load_lammps_coeffs(" + path + "): " + msg);
 }
 
-/// LAMMPS takes angles in degrees and works in radians (`angle_coeff`,
-/// `dihedral_coeff` phases); this is that internal conversion, not a unit
-/// style conversion.
+/// The file gives angles in degrees (`angle_coeff`, `dihedral_coeff` phases)
+/// and the tables hold radians; this is that conversion, not a unit style
+/// conversion.
 double deg2rad(double deg) { return deg * ATV::units::kDegreeInRad; }
 
 /// Split one line into whitespace tokens, dropping `#` comments.

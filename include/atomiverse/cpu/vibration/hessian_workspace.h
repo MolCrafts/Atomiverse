@@ -88,7 +88,7 @@ struct HessianWorkspace {
     //
     // Written by `cpu::vib::Thermochem` during the `thermochem` pass;
     // `cpu::vib::Hessian::run()` copies them into `HessianResult`. All in
-    // Hartree / Hartree-per-Kelvin, matching PySCF `thermo()`.
+    // Hartree / Hartree-per-Kelvin.
 
     /// @brief Harmonic zero-point energy [Hartree].
     double zpe = 0.0;

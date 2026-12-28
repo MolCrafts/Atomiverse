@@ -60,7 +60,7 @@ class GcmcMetropolis : public OutcomePolicy {
     /// @brief Seed the reference energy from the initial configuration.
     void on_start(const cpu::LoopState& s) override {
         e_cur_ = s.frame.meta.get(kEnergy);
-        // Λ in the run's units (LAMMPS fix gcmc: hplanck, boltz, mvv2e).
+        // Λ in the run's units (hplanck, boltz, mvv2e).
         const double lam = units::lambda_thermal(
             mass_, static_cast<double>(temperature_), s.runtime.units);
         lambda3_ = lam * lam * lam;

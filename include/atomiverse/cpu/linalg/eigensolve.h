@@ -44,10 +44,10 @@
 
 extern "C" {
 // Direct LAPACK binding for the generalized symmetric eigensolver. We do NOT go
-// through xt::linalg::eigh(F, S): its workspace query (LWORK=-1) is broken in the
-// LAPACK 3.12.1 bundled with OpenBLAS 0.3.32 (xSYGVD writes WORK(1)=0 on query,
-// so the follow-up call aborts with "parameter number 11 had an illegal value").
-// Passing the documented workspace sizes explicitly sidesteps the query entirely.
+// through xt::linalg::eigh(F, S): its workspace query (LWORK=-1) is broken in
+// some LAPACK builds (xSYGVD writes WORK(1)=0 on query, so the follow-up call
+// aborts with "parameter number 11 had an illegal value"). Passing the
+// documented workspace sizes explicitly sidesteps the query entirely.
 void dsygvd_(const int* itype, const char* jobz, const char* uplo, const int* n,
              double* a, const int* lda, double* b, const int* ldb, double* w,
              double* work, const int* lwork, int* iwork, const int* liwork,
@@ -71,14 +71,13 @@ void dgeev_(const char* jobvl, const char* jobvr, const int* n, double* a,
 // workspace is passed explicitly and no query is ever issued.
 //
 // The COMPLEX*16 arrays A and WORK are spelled `double*`, not
-// `std::complex<double>*`, so this declaration is type-identical to the one
-// xtensor-blas's bundled cxxlapack emits from the same header we include above
-// (`xflens/cxxlapack/netlib/interface/lapack.in.h`: `DOUBLE_COMPLEX *A` with
+// `std::complex<double>*`, so this declaration is type-identical to the one the
+// array library's LAPACK header above emits (`DOUBLE_COMPLEX *A` with
 // `typedef double DOUBLE_COMPLEX`). C language linkage makes the two the same
 // entity across namespaces, so any spelling difference is a conflicting
 // declaration — which is exactly why the dsygvd_/dgeev_ bindings above spell
-// their parameters in cxxlapack's char/int/double vocabulary too. Callers pass
-// `reinterpret_cast<double*>(z)`, which is well-defined: a
+// their parameters in that header's char/int/double vocabulary too. Callers
+// pass `reinterpret_cast<double*>(z)`, which is well-defined: a
 // std::complex<double> array is layout-compatible with interleaved re/im
 // doubles, i.e. Fortran's COMPLEX*16 storage.
 void zheevd_(const char* jobz, const char* uplo, const int* n, double* a,
@@ -159,8 +158,8 @@ struct CanonicalOrth {
     /// @param S   Symmetric overlap matrix (dimensionless), n × n. Read-only.
     /// @param tau Keep-threshold on the raw S eigenvalues (dimensionless);
     ///            s_i >= tau is kept. tau <= 0 disables filtering (all n
-    ///            columns kept). PySCF >= 2.13 uses 1e-6 on S eigenvalues;
-    ///            Atomiverse's SCF default is 1e-8 (mean-field lindep_threshold).
+    ///            columns kept). The SCF default is 1e-8 (mean-field
+    ///            lindep_threshold).
     /// @throws std::runtime_error when every column would be dropped
     ///         (no fallback values).
     CanonicalOrth(const RealMatrix& S, double tau) {
@@ -280,7 +279,7 @@ class GeneralizedEigenSolver {
                 throw std::invalid_argument(
                     "GeneralizedEigenSolver: non-finite matrix");
         }
-        // RealMatrix owns contiguous column-major storage. Default xtensor
+        // RealMatrix owns contiguous column-major storage. Default array
         // iterators traverse rows, striding across columns on both sides.
         std::copy_n(S.data(), S.size(), B_.data());
         if (F.data() != C_.data())

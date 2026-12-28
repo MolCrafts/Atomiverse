@@ -1,12 +1,13 @@
 /// @file cpu/device/fftw_threads.h
-/// @brief FFTW OpenMP threading for every CPU FFT plan, sized to its grid.
+/// @brief OpenMP threading for every CPU FFT plan, sized to its grid.
 ///
-/// `fftw_plan_with_nthreads` is a process-global setting that applies to
-/// plans created after it, so every plan site locks `fftw_planner_mutex()`
-/// and calls `ensure_fftw_threads` with its grid size just before planning
-/// (GPW grids, PPPM/PME meshes, pencil FFTs, plane-wave boxes). Built with `ATV_FFTW_THREADS` when libfftw3_omp is
-/// linked; otherwise plans stay single-threaded.
-/// Include only from translation units that already include <fftw3.h>.
+/// The plan thread count is a process-global setting that applies to plans
+/// created after it, so every plan site locks `fftw_planner_mutex()` and calls
+/// `ensure_fftw_threads` with its grid size just before planning (GPW grids,
+/// PPPM/PME meshes, pencil FFTs, plane-wave boxes). Built with
+/// `ATV_FFTW_THREADS` when the threaded FFT library is linked; otherwise plans
+/// stay single-threaded. Include only from translation units that already
+/// include <fftw3.h>.
 #pragma once
 
 #include <cstdint>
@@ -25,25 +26,25 @@ namespace device {
 /// even and 48^3 runs 6x faster threaded.
 inline constexpr std::int64_t kFftPointsPerThread = 32768;
 
-/// @brief The one process-wide lock for the FFTW planner.
+/// @brief The one process-wide lock for the FFT planner.
 ///
-/// FFTW plan creation and destruction and `fftw_plan_with_nthreads` share
-/// global planner state and are not thread-safe; executing an existing plan
-/// is. Every CPU plan site (GPW, plane-wave, PME, PPPM, pencil FFT) holds
-/// this lock around `ensure_fftw_threads` + planning and around
-/// `fftw_destroy_plan`, so concurrent planners can neither corrupt the
-/// planner nor overwrite each other's thread count. Non-recursive.
+/// Plan creation, plan destruction and the plan thread count share global
+/// planner state and are not thread-safe; executing an existing plan is. Every
+/// CPU plan site (GPW, plane-wave, PME, PPPM, pencil FFT) holds this lock
+/// around `ensure_fftw_threads` + planning and around plan destruction, so
+/// concurrent planners can neither corrupt the planner nor overwrite each
+/// other's thread count. Non-recursive.
 /// @return The shared planner mutex.
 inline std::mutex& fftw_planner_mutex() {
     static std::mutex planner;
     return planner;
 }
 
-/// @brief Initialise FFTW threads once, then size the next plans: the whole
-///        OpenMP team for a grid of at least `2 * kFftPointsPerThread`
-///        points, one thread below (`team_for`). Call before creating a
-///        plan, under the same lock as the planner; a no-op in builds
-///        without libfftw3_omp.
+/// @brief Initialise FFT threads once, then size the next plans: the whole
+///        OpenMP team for a grid of at least `2 * kFftPointsPerThread` points,
+///        one thread below (`team_for`). Call before creating a plan, under the
+///        same lock as the planner; a no-op in builds without the threaded FFT
+///        library.
 inline void ensure_fftw_threads([[maybe_unused]] std::int64_t points) {
 #ifdef ATV_FFTW_THREADS
     static std::once_flag once;

@@ -51,14 +51,12 @@ class OrbitalCubeWriter : public cpu::Component {
 
     std::string name() const override { return "orbital_cube_writer"; }
 
-    /// @brief Start of the run (LAMMPS `Output::setup`): the initial state
-    ///        as step 0.
+    /// @brief Start of the run: the initial state as step 0.
     void setup_output(const cpu::LaunchContext& ctx) override;
     /// @brief End of iteration `ctx.step`: step `ctx.step + 1` when on
     ///        stride.
     void launch(const cpu::LaunchContext& ctx) override;
-    /// @brief Early stop (LAMMPS `Min::run`): the final state unless that
-    ///        step is already written.
+    /// @brief Early stop: the final state unless that step is already written.
     void final_output(const cpu::LaunchContext& ctx) override;
 
     /// @brief Completed iterations of the state in the file now [count];
@@ -79,7 +77,7 @@ class OrbitalCubeWriter : public cpu::Component {
     double spacing_;
     int stride_;
     int n_writes_ = 0;
-    BigInt last_step_ = -1; ///< LAMMPS `last_dump` (rank 0)
+    BigInt last_step_ = -1; ///< last step written (rank 0)
 
     /// @brief Overwrite the cube with the state labelled `step`; rank 0.
     void write_(const cpu::LaunchContext& ctx, BigInt step);

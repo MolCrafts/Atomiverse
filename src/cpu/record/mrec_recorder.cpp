@@ -42,12 +42,9 @@ void MrecRecorder::set_timestep(double dt_fs) {
     dt_fs_ = dt_fs;
 }
 
-// LAMMPS src/output.cpp Output::setup / Output::write and src/verlet.cpp
-// Verlet::run, e8c4c278a8. Copyright (2003) Sandia Corporation.
-// GPL-2.0-only. `update->ntimestep` is incremented at the top of every step,
-// so an end-of-step dump at timestep N holds the state after N steps; setup
-// writes the current timestep when it is a multiple of `every`, and
-// `last_dump` keeps a timestep from being written twice across runs.
+// An end-of-step record at step N holds the state after N steps; setup writes
+// the current step when it is a multiple of `every`, and no step is written
+// twice across runs.
 
 void MrecRecorder::setup_output(const cpu::LaunchContext& ctx) {
     // ctx.step = steps completed so far (identical on every rank).
@@ -67,8 +64,8 @@ void MrecRecorder::launch(const cpu::LaunchContext& ctx) {
 }
 
 void MrecRecorder::final_output(const cpu::LaunchContext& ctx) {
-    // LAMMPS Min::run: a minimization that stops early writes its final
-    // state at the final timestep, unless already written (`last_dump`).
+    // A minimization that stops early writes its final state at the final step,
+    // unless already written.
     if (ctx.step == last_step_)
         return;
     write_(ctx, ctx.step);

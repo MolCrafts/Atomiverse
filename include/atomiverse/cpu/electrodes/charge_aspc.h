@@ -1,18 +1,17 @@
 /// @file cpu/electrodes/charge_aspc.h
 /// @brief Kolafa ASPC predictor for electrode charge vectors (CG warm start).
 ///
-/// MetalWalls warm-starts the iterative (CG) electrode charge solve from a
-/// short history of prior \(Q\) vectors, using Kolafa's ASPC predictor
-/// (J. Comput. Chem. 25, 335 (2004), Eq. 10) applied to flat charge vectors
-/// rather than density matrices. MetalWalls c8ad175d hard-codes the \(K=5\)
-/// row (six history vectors, `src/electrode_charge.F90:572-577`); here the
-/// order is a constructor argument and \(K=5\) reproduces it exactly.
+/// The iterative (CG) electrode charge solve is warm-started from a short
+/// history of prior \(Q\) vectors, using Kolafa's ASPC predictor (J. Comput.
+/// Chem. 25, 335 (2004), Eq. 10) applied to flat charge vectors rather than
+/// density matrices. The order is a constructor argument; \(K=5\) uses six
+/// history vectors.
 ///
 /// The predictor is **not** Lagrange polynomial extrapolation: ASPC is exact
 /// only through degree 1, trading higher-order accuracy for stability. The
 /// weights come from `electronic::kolafa_aspc_weights` (shared with the SCF
-/// density predictor); here `order` K uses K+1 vectors, MetalWalls' convention.
-/// The converged charges are recorded as-is: MetalWalls applies no corrector.
+/// density predictor); here `order` K uses K+1 vectors. The converged charges
+/// are recorded as-is, without a corrector.
 ///
 /// No public `*Config` bag; order is a constructor argument.
 #pragma once
@@ -44,7 +43,7 @@ class ChargeASPC {
   public:
     /// @brief Construct with Kolafa ASPC order \(K\).
     /// @param order Order \(K \ge 0\). Needs \(K+1\) history points to predict;
-    ///              \(K=5\) is MetalWalls' production choice.
+    ///              \(K=5\) is a common production choice.
     explicit ChargeASPC(int order = 2);
 
     /// @brief Record a converged electrode charge vector into history.

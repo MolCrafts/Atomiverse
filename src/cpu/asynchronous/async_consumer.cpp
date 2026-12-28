@@ -1,7 +1,7 @@
 /// @file cpu/asynchronous/async_consumer.cpp
-/// @brief cpu::AsyncConsumer: cadence + LAMMPS step labels on the stepping
-///        thread, capture-once through the driver's CaptureBuffer, delivery
-///        on the consumer's worker thread.
+/// @brief cpu::AsyncConsumer: cadence + step labels on the stepping thread,
+///        capture-once through the driver's CaptureBuffer, delivery on the
+///        consumer's worker thread.
 
 #include "atomiverse/cpu/asynchronous/async_consumer.h"
 
@@ -39,7 +39,7 @@ void AsyncConsumer::capture_(const LaunchContext& ctx, BigInt step,
 void AsyncConsumer::launch(const LaunchContext& ctx) {
     // The Runtime's cadence gate passed (`frequency()` / `frequency_phase()`):
     // the end of the step with zero-based index ctx.step, labelled with the
-    // completed-step count (LAMMPS `update->ntimestep`).
+    // completed-step count.
     const BigInt step = loop_output_step(ctx);
     if (step == last_step_)
         return;
@@ -47,9 +47,7 @@ void AsyncConsumer::launch(const LaunchContext& ctx) {
 }
 
 void AsyncConsumer::setup_output(const LaunchContext& ctx) {
-    // LAMMPS src/output.cpp Output::setup, e8c4c278a8. Copyright (2003)
-    // Sandia Corporation. GPL-2.0-only: the current state when its step is
-    // on cadence, never a step twice (`last_dump`).
+    // Setup writes the current step when it is on the cadence, never twice.
     const int every = frequency();
     if (every > 0 && ctx.step % every != 0)
         return;
@@ -59,8 +57,8 @@ void AsyncConsumer::setup_output(const LaunchContext& ctx) {
 }
 
 void AsyncConsumer::final_output(const LaunchContext& ctx) {
-    // LAMMPS src/min.cpp Min::run, e8c4c278a8: a minimization stopped
-    // before MAXITER outputs its final state, unless already written.
+    // A minimization stopped before its iteration budget outputs its final
+    // state, unless already written.
     if (ctx.step == last_step_)
         return;
     capture_(ctx, ctx.step, CaptureKind::final_state);

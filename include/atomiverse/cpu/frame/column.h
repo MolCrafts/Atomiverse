@@ -185,9 +185,9 @@ struct ColumnBuffer {
     xt::xtensor<T, 2> values;
 };
 
-/// One owning CPU column.  All columns are rank-2 `[capacity, cols]`; a scalar
-/// column simply has `cols == 1`.  That uniform layout makes structural
-/// traversal independent of a named C++ member or xtensor rank.
+/// One owning CPU column. All columns are rank-2 `[capacity, cols]`; a scalar
+/// column simply has `cols == 1`. That uniform layout makes structural
+/// traversal independent of a named C++ member or array rank.
 class Column {
   public:
     using Storage = std::variant<ColumnBuffer<StorageReal, ColDType::Storage>,

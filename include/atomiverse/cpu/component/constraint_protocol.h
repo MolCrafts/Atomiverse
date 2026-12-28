@@ -72,12 +72,11 @@ class ConstraintProvider {
     ///        constraint — the row holding the bond, the angle centre, the
     ///        water oxygen, the frozen atom.
     ///
-    /// A group thermostat counts its degrees of freedom as LAMMPS
-    /// `FixShake::dof(igroup)` does: a constraint belongs to a group when
-    /// its owning (central) atom does. Only OWNED rows are scanned and
-    /// `by_type` is grown as needed; the driver sums the ranks once
-    /// (`ctx.md.n_constraints_by_type`), so the per-type total equals
-    /// `n_constraints` summed over the types.
+    /// A group thermostat counts its degrees of freedom as follows: a
+    /// constraint belongs to a group when its owning (central) atom does. Only
+    /// OWNED rows are scanned and `by_type` is grown as needed; the driver sums
+    /// the ranks once (`ctx.md.n_constraints_by_type`), so the per-type total
+    /// equals `n_constraints` summed over the types.
     /// @param ctx Execution context.
     /// @param frame The bound system state.
     /// @param by_type Per-type counts, indexed by type id; accumulated into.

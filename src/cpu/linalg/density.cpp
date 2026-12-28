@@ -1,6 +1,5 @@
 /// @file cpu/linalg/density.cpp
-/// Density product adapted from PySCF 2.15.1, pyscf/scf/hf.py:879-892,
-/// make_rdm1; Copyright PySCF Developers, Apache-2.0.
+/// Density matrices from orbital coefficients.
 #include "atomiverse/cpu/linalg/density.h"
 
 #include <algorithm>

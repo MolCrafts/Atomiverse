@@ -40,11 +40,8 @@ void OptLog::build(const cpu::BuildContext& ctx) {
                     "rms_F", "|dx|");
 }
 
-// LAMMPS src/min.cpp Min::setup / Min::run and src/output.cpp
-// Output::setup / Output::write (thermo every iteration), e8c4c278a8.
-// Copyright (2003) Sandia Corporation. GPL-2.0-only. Row 0 is the initial
-// state; iteration s ends at completed iteration s + 1; an early stop
-// writes the final iteration unless already written (`last_thermo`).
+// Row 0 is the initial state; iteration s ends at completed iteration s + 1; an
+// early stop writes the final iteration unless already written.
 
 void OptLog::setup_output(const cpu::LaunchContext& ctx) {
     if (ctx.step == last_step_)

@@ -1,17 +1,5 @@
 /// @file cpu/communication/halo.h
-/// @brief `Swap` / `Halo` — the LAMMPS CommBrick swap table of the CPU halo.
-///
-/// Algorithm and communication structure transplanted from LAMMPS
-/// `src/comm_brick.cpp` sendlist (checkout `970d4ba`, 2026-08-27).
-/// Structural reimplementation of the swap-table derivation (`maxneed`,
-/// `sendlist`, `firstrecv`, `sendself`) — not a verbatim dump. Public API
-/// is ATV-native (`comm::Halo`). Triclinic slab and self-image extensions
-/// follow src/comm_brick.cpp at a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b.
-///
-/// Copyright (2003) Sandia Corporation.  Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software.  This software is distributed under
-/// the GNU General Public License (GPL-2.0-only).
+/// @brief `Swap` / `Halo` — the swap table of the CPU halo.
 ///
 /// A `Halo` is the ordered table of face exchanges a rank performs to
 /// grow its ghost shell: derived **once per full halo rebuild** from the
@@ -28,8 +16,8 @@
 ///   * S. Plimpton, J. Comput. Phys. **117**, 1 (1995),
 ///     DOI 10.1006/jcph.1995.1039 — the original swap-list forward/reverse
 ///     comm (`maxneed`, `sendlist`, `firstrecv`, `sendself`).
-///   * A. P. Thompson et al., Comput. Phys. Commun. **271**, 108171 (2022),
-///     DOI 10.1016/j.cpc.2021.108171 — modern LAMMPS borders/forward/reverse.
+///   * A. P. Thompson et al., Comput. Phys. Commun. **271**, 108171 (2022), DOI
+///     10.1016/j.cpc.2021.108171 — borders/forward/reverse.
 #pragma once
 
 #include <array>
@@ -81,15 +69,13 @@ struct Swap {
     /// @brief Rank whose ghosts land in `[firstrecv, firstrecv + nrecv)`.
     ///
     /// The **opposite** face's neighbour,
-    /// `face_neighbors[2 * dim + (sign < 0)]` — LAMMPS `CommBrick::setup`'s
-    /// `sendproc = procneigh[dim][0], recvproc = procneigh[dim][1]` pairing
-    /// (send west, hear back from east). That is what makes swap `s`
-    /// self-matching: the table is rank-uniform and every rank walks it in
-    /// the same order, so the message this rank sends on swap `s` is the one
-    /// its partner unpacks on **its** swap `s`. Exactly one message per pair
-    /// per swap, so every post keys on tag 0 and the **swap**, not the
-    /// round, is the transport unit — including at `dims[dim] == 2`, where
-    /// both faces address the same rank.
+    /// `face_neighbors[2 * dim + (sign < 0)]` — send west, hear back from east.
+    /// That is what makes swap `s` self-matching: the table is rank-uniform and
+    /// every rank walks it in the same order, so the message this rank sends on
+    /// swap `s` is the one its partner unpacks on **its** swap `s`. Exactly one
+    /// message per pair per swap, so every post keys on tag 0 and the **swap**,
+    /// not the round, is the transport unit — including at `dims[dim] == 2`,
+    /// where both faces address the same rank.
     ///
     /// The mirrored convention (`sendproc == recvproc`: this rank's band out
     /// and the partner's band across the same plane back) moves the
@@ -130,26 +116,25 @@ struct Swap {
     /// and `subhi[dim] - halo_cutoff` the low side of a high-face swap; the
     /// outward side carries a `±1e30` sentinel, far outside any physical
     /// box. The band is **inclusive on both edges** — a row qualifies for
-    /// `slablo <= q <= slabhi` — matching LAMMPS `CommBrick::borders`: an
-    /// extra ghost on the edge is free, a missing one is a lost pair, and a
-    /// coordinate that crossed a periodic boundary can land exactly on the
-    /// edge by round-off.
+    /// `slablo <= q <= slabhi`: an extra ghost on the edge is free, a missing
+    /// one is a lost pair, and a coordinate that crossed a periodic boundary
+    /// can land exactly on the edge by round-off.
     ///
-    /// **Rounds 2 and deeper** carry the LAMMPS `ineed >= 2` band — a
-    /// low-face swap takes `(mid, sublo[dim] + halo_cutoff)` and a
-    /// high-face swap `(subhi[dim] - halo_cutoff, mid)`, where `mid` is
-    /// this rank's own mid-plane. *Which* rows are offered is the caller's
-    /// scan window — everything the previous round of this axis delivered,
-    /// both faces at once, never the owners round 1 already shipped. The
-    /// **mid-plane edge is what separates the two faces inside that shared
-    /// window**: ghosts a face received sit past the opposite edge of the
-    /// subdomain, so they fail their own face's band and pass the other's.
-    /// The far edge clips **depth**: a forwarded row only matters to the
-    /// partner while it is inside the partner's shell, whose far edge is
-    /// `sublo[dim] + halo_cutoff` for the low face — the chain is still
-    /// complete because the next hop clips at a strictly lower bound
-    /// again. Leaving it open forwards the whole slab instead of the part
-    /// still in reach, and the surplus compounds once per hop.
+    /// **Rounds 2 and deeper** carry a mid-plane band — a low-face swap takes
+    /// `(mid, sublo[dim] + halo_cutoff)` and a high-face swap
+    /// `(subhi[dim] - halo_cutoff, mid)`, where `mid` is this rank's own
+    /// mid-plane. *Which* rows are offered is the caller's scan window —
+    /// everything the previous round of this axis delivered, both faces at
+    /// once, never the owners round 1 already shipped. The **mid-plane edge is
+    /// what separates the two faces inside that shared window**: ghosts a face
+    /// received sit past the opposite edge of the subdomain, so they fail their
+    /// own face's band and pass the other's. The far edge clips **depth**: a
+    /// forwarded row only matters to the partner while it is inside the
+    /// partner's shell, whose far edge is `sublo[dim] + halo_cutoff` for the
+    /// low face — the chain is still complete because the next hop clips at a
+    /// strictly lower bound again. Leaving it open forwards the whole slab
+    /// instead of the part still in reach, and the surplus compounds once per
+    /// hop.
     double slablo = 0.0;
 
     /// @brief High edge of the eligibility band along `dim`.
@@ -274,12 +259,11 @@ class Halo {
     /// `[0, last)`. The lower bound is what a **forwarding round** needs:
     /// round `r > 1` of an axis offers exactly the ghost rows round `r - 1`
     /// delivered — one contiguous slot range covering both of that round's
-    /// faces, LAMMPS `CommBrick::borders`' `[nfirst, nlast)` — and must not
-    /// re-ship the owners round 1 already sent, which would land the same
-    /// atom twice at the same periodic image on the partner. The window
-    /// picks *which* rows are offered; the `round > 1` band then both clips
-    /// how deep they may be and sorts the shared window between the two
-    /// faces at the mid-plane (see `Swap::slablo`).
+    /// faces — and must not re-ship the owners round 1 already sent, which
+    /// would land the same atom twice at the same periodic image on the
+    /// partner. The window picks *which* rows are offered; the `round > 1` band
+    /// then both clips how deep they may be and sorts the shared window between
+    /// the two faces at the mid-plane (see `Swap::slablo`).
     ///
     /// @param iswap Swap index in `[0, size())`.
     /// @param frame Frame holding the positions [Angstrom] to scan.
@@ -356,10 +340,10 @@ class Halo {
     /// `begin`: the `(lo, hi)` pair of one hop of one axis.
     ///
     /// The round is the **forwarding** unit, not the transport unit: its two
-    /// swaps share one scan window (everything the previous round of this
-    /// axis delivered, LAMMPS's `nfirst`/`nlast`), and consecutive rounds
-    /// are strictly serialized because round `r` ships what round `r - 1`
-    /// received. Transport is per swap — see `Swap::recvproc`.
+    /// swaps share one scan window (everything the previous round of this axis
+    /// delivered), and consecutive rounds are strictly serialized because round
+    /// `r` ships what round `r - 1` received. Transport is per swap — see
+    /// `Swap::recvproc`.
     /// @param begin First swap of the round.
     /// @return One past the round's last swap.
     int round_end(int begin) const;

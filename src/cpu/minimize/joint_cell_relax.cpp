@@ -64,7 +64,7 @@ void JointIsotropicRelax::launch(const LaunchContext& ctx) {
     for (double stress : f.meta.get(kStress))
         if (!std::isfinite(stress))
             invalid = 1;
-    // In the run's pressure unit (LAMMPS fix box/relax: × nktv2p).
+    // In the run's pressure unit (× nktv2p).
     const double pressure =
         invalid ? 0.0
                 : pressure_from_frame_(f) * ctx.runtime.units.pressure.scale();

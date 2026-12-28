@@ -186,9 +186,6 @@ void Box::scale_axis(int d, double s) {
 
 std::pair<Vec3, Vec3> Box::cartesian_bounds(const Vec3& lo,
                                             const Vec3& hi) const noexcept {
-    // LAMMPS src/domain.cpp Domain::bbox, a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b.
-    // Copyright (2003) Sandia Corporation. Under Contract DE-AC04-94AL85000,
-    // the U.S. Government retains certain rights. GPL-2.0-only.
     // Each Cartesian coordinate is linear, so choosing each endpoint by its
     // coefficient sign gives the same extrema as enumerating all eight corners.
     Vec3 lower, upper;

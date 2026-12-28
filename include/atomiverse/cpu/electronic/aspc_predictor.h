@@ -63,12 +63,11 @@ namespace electronic {
 
 /// @brief Kolafa's ASPC predictor weights for `n_vectors` stored snapshots.
 ///
-/// B_j = (-1)^(j+1) · j · C(2n, n−j) / C(2n−2, n−1),  j = 1 (newest) … n,
+/// B_j = (-1)^(j+1) · j · C(2n, n−j) / C(2n−2, n−1), j = 1 (newest) … n,
 /// with n = `n_vectors` = k+2 for ASPC order k (Kolafa, J. Comput. Chem. 25,
-/// 335 (2004); the same expression as CP2K qs_wf_history_methods.F,
-/// `wfi_aspc_nr`). The weights sum to 1 and reproduce a linear trend exactly;
-/// they are deliberately *not* Lagrange extrapolation weights, which are
-/// unstable in a self-consistent predictor-corrector loop.
+/// 335 (2004)). The weights sum to 1 and reproduce a linear trend exactly; they
+/// are deliberately *not* Lagrange extrapolation weights, which are unstable in
+/// a self-consistent predictor-corrector loop.
 /// @param n_vectors Number of snapshots, ≥ 1 (1 gives the plain warm start).
 /// @return B_1 … B_n, newest snapshot first (dimensionless).
 /// @throws std::invalid_argument when n_vectors < 1;

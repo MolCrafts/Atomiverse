@@ -81,10 +81,10 @@ void TranslateMove::launch(const cpu::LaunchContext& ctx) {
     // (a displacement perpendicular to a pair bond is ΔE=0 and always accepted),
     // which eventually drives an atom outside the box and blows up the cell
     // list. Energy is unaffected: the evaluator uses the minimum image. A
-    // degenerate (zero-length) box is left as-is (wrap_axis is a no-op).
-    // The lattice translation is counted into the row's image flags (LAMMPS
-    // Domain::pbc), so r + H·image follows the physical displacement; the
-    // row snapshot above includes `image`, so a rejected move restores it.
+    // degenerate (zero-length) box is left as-is (wrap_axis is a no-op). The
+    // lattice translation is counted into the row's image flags, so r + H·image
+    // follows the physical displacement; the row snapshot above includes
+    // `image`, so a rejected move restores it.
     ctx.frame.box.wrap_into(nx, ny, nz,
                             sp_image + 3 * static_cast<std::size_t>(i));
 

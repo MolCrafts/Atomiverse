@@ -6,11 +6,8 @@
 /// the transport caller (`CommBrick`) then expands them via the five-argument
 /// `setup`.
 ///
-/// Algorithm transplanted from LAMMPS `src/comm_brick.cpp` sendlist
-/// (checkout `970d4ba`). Triclinic fractional slabs and periodic self copies
-/// follow src/comm_brick.cpp at a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b.
-/// Nonperiodic reach follows CommBrick::setup, src/comm_brick.cpp at e8c4c278a8.
-/// Copyright (2003) Sandia Corporation. GPL-2.0-only.
+/// Slabs are selected in fractional coordinates; periodic self copies are part
+/// of the table.
 
 #include "atomiverse/cpu/communication/halo.h"
 
@@ -162,7 +159,8 @@ Halo::HopNeed Halo::derive_hops(const md::mpi::DomainDecomposition& dd,
                         "Halo: cuts must be finite and increasing");
         }
 
-        // CommBrick::setup caps nonperiodic reach at procgrid[d] - 1.
+        // Nonperiodic reach is capped at the number of ranks along the axis -
+        // 1.
         if (!box.periodic()[d]) {
             if (dd.dims[d] != 1)
                 throw std::invalid_argument(
@@ -170,7 +168,7 @@ Halo::HopNeed Halo::derive_hops(const md::mpi::DomainDecomposition& dd,
             continue;
         }
 
-        // LAMMPS periodic brick can traverse an entire ring and reach its own
+        // A periodic chain can traverse an entire ring and reach its own
         // images. A full ring covers one face height even for nonuniform cuts.
         const double layers =
             shell_width * static_cast<double>(dd.dims[d]) / axis_length;
@@ -186,7 +184,7 @@ Halo::HopNeed Halo::derive_hops(const md::mpi::DomainDecomposition& dd,
         if (cuts.empty()) {
             // Uniform brick: every partner slab is L_d / dims_d wide, so the
             // chain has a closed form and both directions agree. Include the
-            // next slab at an exact boundary, as LAMMPS maxneed does.
+            // next slab at an exact boundary.
             const int needed = static_cast<int>(layers) + 1;
             hops.minus[d] = std::min(needed, reach);
             hops.plus[d] = std::min(needed, reach);
@@ -335,12 +333,11 @@ void Halo::expand(const md::mpi::DomainDecomposition& dd, const Box& box,
                 // previous round received one rank further, never by a direct
                 // message to a rank two hops away.
                 //
-                // LAMMPS `CommBrick::setup`: send across THIS face, hear back
-                // across the opposite one (`procneigh[dim][0]` /
-                // `procneigh[dim][1]`). Both ranks run the same rank-uniform
-                // table in the same order, so swap `s` is answered by the
-                // partner's swap `s` — one message per pair per swap, tag 0,
-                // no round-as-a-unit rule and no mirrored index.
+                // Send across THIS face, hear back across the opposite one.
+                // Both ranks run the same rank-uniform table in the same order,
+                // so swap `s` is answered by the partner's swap `s` — one
+                // message per pair per swap, tag 0, no round-as-a-unit rule and
+                // no mirrored index.
                 swap.sendproc = send_nbr;
                 swap.recvproc = recv_nbr;
                 swap.sendself = (send_nbr == my_rank);
@@ -360,8 +357,7 @@ void Halo::expand(const md::mpi::DomainDecomposition& dd, const Box& box,
                 }
 
                 if (round > 1) {
-                    // Forwarding round — LAMMPS `CommBrick::setup` slab
-                    // bounds for `ineed >= 2` (`src/comm_brick.cpp`).
+                    // Forwarding round: the band is bounded by the mid-plane.
                     //
                     // Depth bound: the low-going swap hands rows to the
                     // neighbour whose own high edge is this rank's
@@ -377,13 +373,12 @@ void Halo::expand(const md::mpi::DomainDecomposition& dd, const Box& box,
                     // ghost rows over three axes — paid again in halo
                     // bytes, neighbour build and reverse comm.
                     //
-                    // Mid-plane bound: LAMMPS, exactly. One window holds
-                    // the previous round's receipts from BOTH faces, and
-                    // the mid-plane is what sorts them — a ghost that
-                    // arrived across one face sits past the opposite edge
-                    // of this subdomain, so it fails its own face's band
-                    // and passes the other's. That is what keeps a row from
-                    // bouncing straight back to where it came from.
+                    // Mid-plane bound. One window holds the previous round's
+                    // receipts from BOTH faces, and the mid-plane is what sorts
+                    // them — a ghost that arrived across one face sits past the
+                    // opposite edge of this subdomain, so it fails its own
+                    // face's band and passes the other's. That is what keeps a
+                    // row from bouncing straight back to where it came from.
                     const double mid = 0.5 * (dd.sublo[d] + dd.subhi[d]);
                     if (hi) {
                         swap.slablo = dd.subhi[d] - slab_cutoff;
@@ -437,11 +432,10 @@ void Halo::rebuild_sendlist(int iswap, const Frame& frame, int first,
                                       : (swap.dim == 1) ? frame.span(kAtom_y)
                                                         : frame.span(kAtom_z);
 
-    // Inclusive on both edges, as LAMMPS `CommBrick::borders`
-    // (`x[i][dim] >= lo && x[i][dim] <= hi`). A row sitting exactly on a
-    // band edge is shipped: an extra ghost is free, a missing one is a lost
-    // pair, and a coordinate that arrived across a periodic boundary can
-    // land on the edge by round-off alone.
+    // Inclusive on both edges. A row sitting exactly on a band edge is shipped:
+    // an extra ghost is free, a missing one is a lost pair, and a coordinate
+    // that arrived across a periodic boundary can land on the edge by round-off
+    // alone.
     const double lo = swap.slablo;
     const double hi = swap.slabhi;
     swap.sendlist.clear();

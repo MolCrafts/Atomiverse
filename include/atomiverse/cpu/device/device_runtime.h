@@ -20,7 +20,7 @@ namespace device {
 class DeviceRuntime {
   public:
     /// @brief A profile at the CPU default level, `ProfileLevel::components`
-    ///        (it feeds the end-of-run LAMMPS-style summary).
+    ///        (it feeds the end-of-run summary).
     DeviceRuntime();
 
     /// @brief Apply the OpenMP thread count (honouring `ctx.n_threads` when set,

@@ -38,7 +38,7 @@ void MassWeighting::launch(const cpu::LaunchContext& ctx) {
     for (int i = 0; i < n; ++i)
         ws_->mass_amu[i] = vib::mass_amu(sp_type[i]);
 
-    // Per-atom inverse-sqrt mass (PySCF's `mass**-.5`).
+    // Per-atom inverse-sqrt mass (`mass**-.5`).
     std::vector<double> inv_sqrt_m(n);
     for (int i = 0; i < n; ++i)
         inv_sqrt_m[i] = 1.0 / std::sqrt(ws_->mass_amu[i]);

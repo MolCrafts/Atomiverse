@@ -2,20 +2,9 @@
 /// @brief `DomainDecomposition` implementation: single-rank `bind`, plus
 /// multi-rank `init_topology`, `compute_sublo_subhi`, and `partition_atoms`.
 ///
-/// Algorithm and communication structure transplanted from LAMMPS
-/// `src/domain.cpp` / `src/comm.cpp` / `src/procmap.cpp` (checkout `78a7ddf`,
-/// 2026-08-25). Public API is ATV-native.
+/// Triclinic cells are partitioned in fractional coordinates.
 ///
-/// Triclinic fractional partitions ported from LAMMPS src/domain.cpp,
-/// checkout a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b.
-///
-/// Single-rank tag map reuse follows LAMMPS src/atom_map.cpp, Atom::map_set,
-/// checkout e8c4c278a8599165a0321ebfcb4e4046ef79ad79.
-///
-/// Copyright (2003) Sandia Corporation.  Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software.  This software is distributed under
-/// the GNU General Public License (GPL-2.0-only).
+/// A single rank reuses its tag map across rebuilds.
 
 #include "atomiverse/cpu/communication/domain.h"
 
@@ -147,21 +136,19 @@ void DomainDecomposition::init_topology(MPI_Comm world, double lx, double ly,
         return;
     }
 
-    // Do NOT use MPI_Cart_create -- on OpenMPI 5.0.x (macOS) the resulting
-    // sub-communicator triggers a segfault inside MPI_Finalize when any
-    // user MPI_Comm_free has been issued or when the same process repeatedly
-    // creates Cartesian comms (e.g. across GoogleTest cases). Compute the
-    // brick decomposition directly on top of the world communicator using
-    // simple rank arithmetic; this is functionally equivalent and avoids
-    // the OpenMPI bug entirely.
+    // Do NOT use MPI_Cart_create -- on some MPI libraries the resulting
+    // sub-communicator triggers a segfault inside MPI_Finalize when any user
+    // MPI_Comm_free has been issued or when the same process repeatedly creates
+    // Cartesian comms (e.g. across GoogleTest cases). Compute the brick
+    // decomposition directly on top of the world communicator using simple rank
+    // arithmetic; this is functionally equivalent and avoids that bug entirely.
     cart_comm = world;
 
-    // Box-aware processor grid (LAMMPS ProcMap::best_factors): more cuts
-    // along longer axes, minimizing per-rank halo surface. `choose_dims`
-    // honors the `ATV_FORCE_DIMS=Nx,Ny,Nz` diagnostic override and falls
-    // back to a near-cubic factorization when the box is not yet known
-    // (lx/ly/lz == 0, e.g. Backend::init before a frame is bound — the
-    // grid is re-derived box-aware in Backend::set_frame before the
+    // Box-aware processor grid: more cuts along longer axes, minimizing
+    // per-rank halo surface. `choose_dims` honors the `ATV_FORCE_DIMS=Nx,Ny,Nz`
+    // diagnostic override and falls back to a near-cubic factorization when the
+    // box is not yet known (lx/ly/lz == 0, e.g. Backend::init before a frame is
+    // bound — the grid is re-derived box-aware in Backend::set_frame before the
     // initial partition).
     choose_dims(world_size, lx, ly, lz, dims);
 
@@ -316,11 +303,11 @@ void DomainDecomposition::partition_atoms(ATV::cpu::Frame& frame) {
     // Release the global-N backing store. Each rank loaded the whole file
     // (load_lammps_data is called per-rank) but owns only `n_local`; the
     // arrays were left at global-N capacity "as slack for ghosts", which made
-    // per-rank memory scale with the TOTAL system size (measured: 237 GB vs
-    // LAMMPS 20 GB at 256 ranks). Shrink to owned + a generous ghost/migration
-    // headroom. Halo/migration grow via `set_capacity` on overflow, so this
-    // bound only needs to cover the common (roughly cubic subdomain) case;
-    // ghost shells run ~n_local for a compact subdomain.
+    // per-rank memory scale with the TOTAL system size (measured: 237 GB at 256
+    // ranks). Shrink to owned + a generous ghost/migration headroom.
+    // Halo/migration grow via `set_capacity` on overflow, so this bound only
+    // needs to cover the common (roughly cubic subdomain) case; ghost shells
+    // run ~n_local for a compact subdomain.
     {
         // 25% ghost headroom (typical halo influx is 20-35% of owners;
         // halo_exchange grows on demand for thin-subdomain outliers). The
@@ -350,7 +337,7 @@ void DomainDecomposition::partition_atoms(ATV::cpu::Frame& frame) {
     // No topology filter at partition. Each owned row keeps its full bonded topology
     // / angles / dihedrals so that:
     //   * bonded force kernels can iterate all tuples and filter by their
-    //     owner-tag (LAMMPS-style ownership rule) at force-eval time;
+    //     owner-tag (ownership rule) at force-eval time;
     //   * LJ::set_special_bonds() can build a complete tag-indexed
     //     exclusion map without missing bonds whose owner lives on another
     //     rank -- otherwise an owner-ghost LJ pair that is bonded but

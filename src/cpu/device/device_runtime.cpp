@@ -20,7 +20,7 @@
 #include <mpi.h>
 #endif
 
-// Optional: OpenBLAS exposes its own thread count. Look it up at run time so a
+// Optional: a BLAS may expose its own thread count. Look it up at run time so a
 // build against any other BLAS still links. A weak undefined symbol does that
 // on ELF and is rejected by the Mach-O linker. See configure_threads().
 namespace {
@@ -64,10 +64,9 @@ void DeviceRuntime::configure_threads(Context& ctx) {
     //     walks) want pinned threads — migration costs NUMA and cache.
     //   * BLAS/LAPACK-bound paths (SCF, GPW, plane-wave, and the DFTB SCC,
     //     whose cost is one dense generalized eigenproblem per iteration) can
-    //     lose an order of magnitude: an OpenBLAS built `USE_OPENMP` collapses
-    //     to a single thread as soon as **any** OpenMP affinity is requested.
-    //     Measured on OpenBLAS 0.3.32 (ZEN, USE_OPENMP): with
-    //     OMP_NUM_THREADS=16, `openblas_get_num_threads()` returns 16 with no
+    //     lose an order of magnitude: an OpenMP-threaded BLAS can collapse to a
+    //     single thread as soon as **any** OpenMP affinity is requested.
+    //     Measured with OMP_NUM_THREADS=16: the BLAS reports 16 threads with no
     //     affinity set and 1 under `OMP_PROC_BIND=close`, `=spread`, `=true`,
     //     or any `OMP_PLACES` — dgemm 807 → 106 GFLOP/s, and a 2432² dsygvd
     //     0.52 s → 9.7 s.

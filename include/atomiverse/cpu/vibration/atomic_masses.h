@@ -1,9 +1,8 @@
 /// @file cpu/vibration/atomic_masses.h
 /// @brief IUPAC-2013 standard atomic weights for vibrational analysis.
 ///
-/// Mirrors `pyscf/data/elements.py::MASSES` (IUPAC-2013, isotope-averaged
-/// standard atomic weights). A mass mismatch shifts every frequency
-/// (`nu ~ m^(-1/2)`) — using 12.000 for carbon costs ~0.7 cm^-1 at
+/// Isotope-averaged standard atomic weights. A mass mismatch shifts every
+/// frequency (`nu ~ m^(-1/2)`) — using 12.000 for carbon costs ~0.7 cm^-1 at
 /// 1500 cm^-1 — so the exact IUPAC-2013 values are mandatory.
 ///
 /// The table is keyed by atomic number `Z`. `mass_amu(Z)` throws on an
@@ -28,10 +27,9 @@ namespace vib {
 
 /// @brief Standard atomic weight of element `Z` in amu (IUPAC-2013).
 ///
-/// Values copied verbatim from PySCF `elements.MASSES`. Covers `Z = 1..18`
-/// (H..Ar) — the range required by the vibrational test molecules and
-/// typical organic chemistry. Extend the switch when heavier elements
-/// are needed.
+/// Covers `Z = 1..18` (H..Ar) — the range required by the vibrational test
+/// molecules and typical organic chemistry. Extend the switch when heavier
+/// elements are needed.
 ///
 /// @param Z Atomic number (1 = H, 6 = C, ...).
 /// @return Isotope-averaged standard atomic weight [amu].

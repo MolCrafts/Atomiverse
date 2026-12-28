@@ -43,7 +43,7 @@ namespace mpi {
 /// lockstep (no rank-divergent skip → no deadlock). That is safe ONLY for runs
 /// whose global scalars are pure diagnostics sampled at a known cadence — plain
 /// NVE / per-atom Langevin (the throughput stage) — where it elides the
-/// per-step latency-bound collective LAMMPS likewise avoids until thermo output.
+/// per-step latency-bound collective until thermo output.
 class Reduce : public cpu::Component {
   public:
     bool supports_input_changes(InputChange) const override { return true; }

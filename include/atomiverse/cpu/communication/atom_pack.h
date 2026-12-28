@@ -110,9 +110,8 @@ struct PackPlan {
     void unpack(Frame& frame, int n, int first, const std::byte* data,
                 std::size_t size) const;
 
-    /// @brief A self swap's `pack` + `unpack` without the wire (LAMMPS
-    ///        `CommBrick::forward_comm` packing straight into
-    ///        `x[firstrecv]`): rows `rows[k]` land on rows `first + k`.
+    /// @brief A self swap's `pack` + `unpack` without the wire (packed straight
+    ///        into `x[firstrecv]`): rows `rows[k]` land on rows `first + k`.
     /// @param frame Frame this plan was compiled from; must be writable.
     /// @param rows Source rows, `n` entries, none in `[first, first + n)`.
     /// @param n Row count.
@@ -231,9 +230,8 @@ std::size_t checked_mul(std::size_t a, std::size_t b, const char* operation);
 
 /// @brief Bytes of an extra-field packer payload: `n_atoms * nsize` doubles.
 ///
-/// `ForwardPacker::comm_forward()` is doubles per atom; the MPI post must
-/// use this product, not `n_atoms` alone. LAMMPS `CommBrick::forward_comm(Fix*)`
-/// posts `nsize * recvnum` MPI_DOUBLE.
+/// `ForwardPacker::comm_forward()` is doubles per atom; the MPI post must use
+/// this product, not `n_atoms` alone.
 /// @param n_atoms Atom count on this swap.
 /// @param nsize Doubles per atom (`Packer::comm_forward()`).
 /// @return Payload size [bytes].

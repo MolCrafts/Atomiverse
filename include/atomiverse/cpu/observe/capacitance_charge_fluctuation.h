@@ -22,9 +22,9 @@
 /// left wall). Units: \(Q\) [e], \(T\) [K], \(\Psi\) [V], \(k_B\) from
 /// boltz so \(k_B T\) [eV] and \(1\,e\cdot 1\,\mathrm{V}=1\,\mathrm{eV}\).
 ///
-/// Refs: Limmer et al., J. Chem. Phys. 139, 184704 (2013); Scalfi et al.,
-/// Phys. Chem. Chem. Phys. 22, 10480 (2020); MetalWalls JOSS 5, 2373 (2020)
-/// charge-fluctuation analysis tools.
+/// Refs: Limmer et al., J. Chem. Phys. 139, 184704 (2013); Scalfi et al., Phys.
+/// Chem. Chem. Phys. 22, 10480 (2020); Marin-Laflèche et al., JOSS 5, 2373
+/// (2020).
 #pragma once
 
 #include <cstddef>

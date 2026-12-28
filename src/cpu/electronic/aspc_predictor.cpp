@@ -5,8 +5,7 @@
 /// (`kolafa_aspc_weights(K+2)`) and blends the corrector result with
 /// (K+2)/(2K+3).
 ///
-/// Reference: Kolafa, J. Comput. Chem. 25, 335 (2004); CP2K
-///            qs_wf_history_methods.F (wfi_aspc_nr)
+/// Reference: Kolafa, J. Comput. Chem. 25, 335 (2004).
 
 #include "atomiverse/cpu/electronic/aspc_predictor.h"
 
@@ -43,8 +42,8 @@ std::vector<double> kolafa_aspc_weights(int n_vectors) {
         throw std::invalid_argument(
             "kolafa_aspc_weights: n_vectors must be >= 1");
     const int n = n_vectors;
-    // One division per weight keeps exact rationals bit-identical
-    // (e.g. 792/252 == 22/7 for the six-vector MetalWalls row).
+    // One division per weight keeps exact rationals bit-identical (e.g. 792/252
+    // == 22/7 for the six-vector row).
     const double denom = static_cast<double>(binomial(2 * n - 2, n - 1));
     std::vector<double> w(static_cast<std::size_t>(n));
     for (int j = 1; j <= n; ++j) {

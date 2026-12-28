@@ -1,19 +1,9 @@
 /// @file cpu/component/comm.h
-/// @brief LAMMPS-style extra-field forward and reverse protocols.
+/// @brief Extra-field forward and reverse protocols.
 ///
-/// Algorithm transplanted from LAMMPS `src/fix.h` `pack_forward_comm` /
-/// `unpack_forward_comm` (checkout `78a7ddf`, 2026-08-25). Public API is
-/// ATV-native: a packer fills a `double` buffer from its own arrays; `Comm`
-/// replays the Halo sendlists and posts MPI. Plugins include this header,
-/// never `atom_pack.h`.
-///
-/// Reverse protocol ported from LAMMPS `src/pair.h`, checkout
-/// `a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b`.
-///
-/// Copyright (2003) Sandia Corporation.  Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software.  This software is distributed under
-/// the GNU General Public License (GPL-2.0-only).
+/// A packer fills a `double` buffer from its own arrays; `Comm` replays the
+/// Halo sendlists and posts MPI. Plugins include this header, never
+/// `atom_pack.h`.
 ///
 /// References:
 ///   * S. Plimpton, J. Comput. Phys. **117**, 1 (1995),

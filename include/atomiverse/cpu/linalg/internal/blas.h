@@ -1,11 +1,11 @@
 /// @file cpu/linalg/internal/blas.h
 /// @brief **PRIVATE** Fortran BLAS bindings on raw column-major
-///        buffers, for contractions whose operands are reinterpreted slices
-///        of larger tensors (no xtensor view can express them without a copy).
+///        buffers, for contractions whose operands are reinterpreted slices of
+///        larger tensors (no array view can express them without a copy).
 ///
-/// Thread model: called outside OpenMP regions the OpenMP-flavour OpenBLAS
-/// threads internally; called inside a region it runs on the calling thread.
-/// Never set OMP_PROC_BIND / OMP_PLACES around these.
+/// Thread model: called outside OpenMP regions an OpenMP-flavour BLAS threads
+/// internally; called inside a region it runs on the calling thread. Never set
+/// OMP_PROC_BIND / OMP_PLACES around these.
 #pragma once
 
 extern "C" {

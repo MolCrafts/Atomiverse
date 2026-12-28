@@ -1,21 +1,18 @@
 /// @file cpu/vibration/thermochem.h
 /// @brief cpu::vib::Thermochem — harmonic-oscillator / rigid-rotor
-///        thermochemistry, a faithful port of PySCF
-///        `pyscf/hessian/thermo.py::thermo()`.
+///        thermochemistry.
 ///
 /// Bound at `vib::Phase::thermochem`, after `HessianDiagonalizer` (which runs at
 /// `vib::Phase::diagonalize`) has populated the normal-mode frequencies.
 /// On the finalize pass it computes the electronic / translational /
 /// rotational / vibrational contributions to the zero-point energy,
-/// internal energy U, enthalpy H, entropy S and Gibbs free energy G,
-/// each component separately (mirroring PySCF's component-wise `dict`),
-/// then aggregates the totals.
+/// internal energy U, enthalpy H, entropy S and Gibbs free energy G, each
+/// component separately, then aggregates the totals.
 ///
-/// All thermodynamic quantities are reported in Hartree (Eh) and Eh/K,
-/// consistent with PySCF `thermo()`. The acceptance compares the
-/// electronic-energy-independent thermal Gibbs correction `G_tot - E0`,
-/// so the component reports U/H/G with the electronic energy set to
-/// zero — `g_thermal` is exactly that correction.
+/// All thermodynamic quantities are reported in Hartree (Eh) and Eh/K. The
+/// acceptance compares the electronic-energy-independent thermal Gibbs
+/// correction `G_tot - E0`, so the component reports U/H/G with the electronic
+/// energy set to zero — `g_thermal` is exactly that correction.
 ///
 /// The rotational symmetry number sigma is **supplied** per molecule as a
 /// member (`symmetry_number`) — point-group / sigma auto-detection is
