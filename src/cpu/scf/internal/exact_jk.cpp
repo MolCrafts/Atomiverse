@@ -82,13 +82,13 @@ void visit_quartets(const ShellBlockPairList& pairs, int left, Consume&& consume
         {
             const int size = A.n_cart * B.n_cart * C.n_cart * D.n_cart;
             std::fill_n(block, size, 0.0);
-            if (omega > 0)
+            if (!products.empty())
+            {
+                products[left].accumulate(products[right], block, omega);
+            }
+            else if (omega > 0)
             {
                 native::rys_eri_erf_block(A, B, C, D, omega, block);
-            }
-            else if (!products.empty())
-            {
-                products[left].accumulate(products[right], block);
             }
             else
             {
@@ -289,7 +289,8 @@ void contract_packed_rows(int n, int rank, int ranks, const double* eri, int mj,
 
 } // namespace
 
-void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, double omega, double threshold)
+void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, double omega, double threshold,
+                      bool reserve_lr_cache)
 {
     if (!std::isfinite(threshold) || threshold < 0)
         throw std::invalid_argument("Schwarz cutoff must be finite and nonnegative");
@@ -360,7 +361,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
     {
         if (ints.shells.empty())
             throw std::invalid_argument("ExactJK requires shells or ERIs");
-        pairs_ = ShellBlockPairList(ints, threshold);
+        pairs_ = ShellBlockPairList(ints, threshold, omega_);
     }
     // Admission: nbf**4 / 1e6 + current memory < 0.95 * budget, in MB. Use
     // actual s8 bytes as well, since n**4 underestimates tiny s8 arrays.
@@ -396,7 +397,8 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
         n_ = ints.n_ao_cart();
         if (ints.spherical())
             c2s_ = ints.c2s;
-        prepare_direct((.95 * memory_mb - resident_mb()) * 1e6);
+        const double available = (.95 * memory_mb - resident_mb()) * 1e6;
+        prepare_direct(reserve_lr_cache ? .5 * available : available);
     }
     ATV_INFO("[exact_jk] cache_bytes={} build_ms={:.3f} mpi_ranks={} omega={}", cache_bytes(), elapsed_ms(start),
              ranks_, omega_);

@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
+#include "atomiverse/cpu/scf/rys_eri.h"
 
 #include <algorithm>
 #include <cmath>
@@ -26,7 +27,7 @@ std::vector<native::ShellBlock> blocks_from_shells(const std::vector<native::She
     return blocks;
 }
 
-ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints, double thr)
+ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints, double thr, double omega)
 {
     const int n = ints.n_ao_cart(); // Cartesian engine dimension
     const int n_raw_shells = static_cast<int>(ints.shells.size());
@@ -60,7 +61,7 @@ ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints, doubl
 
     // ── Step 2: Canonical block pairs + Schwarz bounds ────────────────
     // For each canonical pair (si >= sj), compute the block-level Schwarz
-    // bound Q_{AB} = sqrt(max_{ia,ib} |(ia ib|ia ib)|) using eri_block().
+    // bound Q_{AB} = sqrt(max_{ia,ib} |(ia ib|ia ib)|) for the requested operator.
     sbl.pairs.reserve(static_cast<std::size_t>(n_blocks * (n_blocks + 1) / 2));
     int n_screened = 0;
 
@@ -80,7 +81,14 @@ ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints, doubl
             const int buf_size = na * nb * na * nb;
             for (int k = 0; k < buf_size; ++k)
                 blk_buf[k] = 0.0;
-            native::eri_block(Bsi, Bsj, Bsi, Bsj, blk_buf);
+            if (omega > 0.)
+            {
+                native::rys_eri_erf_block(Bsi, Bsj, Bsi, Bsj, omega, blk_buf);
+            }
+            else
+            {
+                native::eri_block(Bsi, Bsj, Bsi, Bsj, blk_buf);
+            }
 
             // Block-level Schwarz bound: sqrt(max_{ia,ib} blk[ia,ib,ia,ib])
             double max_sq = 0.0;

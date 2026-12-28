@@ -424,7 +424,7 @@ void g_shift_ij(double* gaxis, const RysEnv& runtime_env, double rirj_d)
 thread_local std::vector<double> tls_g_buf;
 
 // Each index is an absolute offset in the three-axis recurrence buffer.
-// Bound all supported layouts, including the uncached f/g-shell fallback.
+// Bound all supported layouts, including the uncached g-shell fallback.
 constexpr int kMaxRysAxisWidth = 2 * kRysMaxL + 2;
 constexpr int kMaxRysShiftWidth = kRysMaxL + 2;
 static_assert(3 * kRysMaxRoots * kMaxRysAxisWidth * kMaxRysAxisWidth * kMaxRysShiftWidth * kMaxRysShiftWidth <=
@@ -435,7 +435,7 @@ struct AngIdx
 };
 thread_local std::vector<AngIdx> tls_ang_idx;
 
-// Reuse an immutable layout table for s/p/d shells across geometries and
+// Reuse an immutable layout table for s/p/d/f shells across geometries and
 // threads. Each entry maps the canonical recurrence to the quartet's AO order.
 constexpr void fill_ang_indices(const RysEnv& env, AngIdx* ang_idx, bool swap_ab = false, bool swap_cd = false)
 {
@@ -481,13 +481,13 @@ constexpr void fill_ang_indices(const RysEnv& env, AngIdx* ang_idx, bool swap_ab
     }
 }
 
-constexpr int kCachedAngularKinds = 3;
+constexpr int kCachedAngularKinds = 4;
 constexpr int angular_key(int a, int b, int c, int d)
 {
     return ((a * kCachedAngularKinds + b) * kCachedAngularKinds + c) * kCachedAngularKinds + d;
 }
 
-constexpr auto angular_layouts = [] {
+const auto angular_layouts = [] {
     constexpr int kinds = kCachedAngularKinds;
     constexpr auto pair_width = [] {
         int sum = 0;
@@ -1760,14 +1760,11 @@ void rys_eri_dispatch(const ShellBlock& A, const ShellBlock& B, const ShellBlock
     const ShellBlock& De = swap_cd ? C : D;
 
     // The layout table maps canonical recurrence offsets to the original
-    // output order for s/p/d, so these blocks can accumulate directly.
-    if constexpr (!Attenuated)
+    // output order for s/p/d/f, so these blocks can accumulate directly.
+    if (Ae.l < kCachedAngularKinds && Ce.l < kCachedAngularKinds)
     {
-        if (Ae.l < kCachedAngularKinds && Ce.l < kCachedAngularKinds)
-        {
-            const int key = angular_key(A.l, B.l, C.l, D.l);
-            return rys_eri_block_canonical<Attenuated, Roots>(Ae, Be, Ce, De, omega, out, products, key);
-        }
+        const int key = angular_key(A.l, B.l, C.l, D.l);
+        return rys_eri_block_canonical<Attenuated, Roots>(Ae, Be, Ce, De, omega, out, products, key);
     }
 
     const int nae = Ae.n_cart;
@@ -1807,27 +1804,36 @@ void rys_eri_dispatch(const ShellBlock& A, const ShellBlock& B, const ShellBlock
     }
 }
 
+template <bool Attenuated = false>
 void coulomb_block(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D, double* out,
-                   Products products)
+                   Products products, double omega = 0.)
 {
     // A fixed root count lets the compiler unroll the short recurrence
     // and contraction loops without changing quadrature or summation order.
     switch ((A.l + B.l + C.l + D.l) / 2 + 1)
     {
     case 1: {
-        rys_eri_dispatch<false, 1>(A, B, C, D, 0.0, out, products);
+        rys_eri_dispatch<Attenuated, 1>(A, B, C, D, omega, out, products);
         return;
     }
     case 2: {
-        rys_eri_dispatch<false, 2>(A, B, C, D, 0.0, out, products);
+        rys_eri_dispatch<Attenuated, 2>(A, B, C, D, omega, out, products);
         return;
     }
     case 3: {
-        rys_eri_dispatch<false, 3>(A, B, C, D, 0.0, out, products);
+        rys_eri_dispatch<Attenuated, 3>(A, B, C, D, omega, out, products);
+        return;
+    }
+    case 4: {
+        rys_eri_dispatch<Attenuated, 4>(A, B, C, D, omega, out, products);
+        return;
+    }
+    case 5: {
+        rys_eri_dispatch<Attenuated, 5>(A, B, C, D, omega, out, products);
         return;
     }
     default: {
-        rys_eri_dispatch<false>(A, B, C, D, 0.0, out, products);
+        rys_eri_dispatch<Attenuated>(A, B, C, D, omega, out, products);
         return;
     }
     }
@@ -1898,8 +1904,13 @@ RysPair::RysPair(const native::ShellBlock& first, const native::ShellBlock& seco
     });
 }
 
-void RysPair::accumulate(const RysPair& ket, double* out) const
+void RysPair::accumulate(const RysPair& ket, double* out, double omega) const
 {
+    if (omega > 0.)
+    {
+        native::coulomb_block<true>(a, b, ket.a, ket.b, out, {&products, &ket.products}, omega);
+        return;
+    }
     if (!(a.l | b.l | ket.a.l | ket.b.l))
     {
         native::eri_block(a, b, ket.a, ket.b, out);

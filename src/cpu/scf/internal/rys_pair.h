@@ -18,7 +18,7 @@ struct RysPair
     std::vector<Primitive> products;
 
     RysPair(const native::ShellBlock& first, const native::ShellBlock& second, double schwarz);
-    void accumulate(const RysPair& ket, double* out) const;
+    void accumulate(const RysPair& ket, double* out, double omega) const;
 };
 
 // Both cached and streamed Coulomb builds index this workspace in the
@@ -29,11 +29,10 @@ struct RysProducts
 
     RysProducts(const ShellBlockPairList& shells, double omega)
     {
-        if (omega > 0.)
-            return;
+        // Preserve every primitive in the attenuated evaluator.
         pairs.reserve(shells.pairs.size());
         for (const auto& pair : shells.pairs)
-            pairs.emplace_back(shells.blocks[pair.si], shells.blocks[pair.sj], pair.schwarz);
+            pairs.emplace_back(shells.blocks[pair.si], shells.blocks[pair.sj], omega > 0. ? 0. : pair.schwarz);
     }
 };
 
