@@ -45,8 +45,8 @@ class KpointCollocateDevice {
     /// matvec matching host `collocate_density_k`. No host loop over g.
     ///
     /// @param ik     k index.
-    /// @param P_host Host Hermitian density, row-major nb×nb
-    ///               (`CplxMatrix` / xtensor default).
+    /// @param P_host Host Hermitian density, row-major nb×nb (`CplxMatrix`
+    ///               default).
     /// @param wk     k-point quadrature weight.
     /// @param d_rho  Device density, length npts (accumulated).
     /// @note Prefer `collocate_k_device_cm` mid-SCF (no H2D of P).

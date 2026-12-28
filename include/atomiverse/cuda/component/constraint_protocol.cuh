@@ -33,10 +33,10 @@ class ConstraintProvider {
     virtual BigInt n_constraints(const cpu::Frame& frame) const = 0;
 
     /// @brief Add the constraints to `by_type`, keyed by the force-field
-    ///        type of the atom owning each one (bond owner row, angle
-    ///        centre, water oxygen) — LAMMPS `FixShake::dof(igroup)`: a
-    ///        constraint belongs to a group when its central atom does.
-    ///        Mirrors `cpu::ConstraintProvider::count_constraints_by_type`.
+    ///        type of the atom owning each one (bond owner row, angle centre,
+    ///        water oxygen): a constraint belongs to a group when its central
+    ///        atom does. Mirrors
+    ///        `cpu::ConstraintProvider::count_constraints_by_type`.
     /// @param frame The host frame being materialized.
     /// @param by_type Per-type counts, indexed by type id; grown as needed.
     virtual void

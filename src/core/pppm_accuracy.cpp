@@ -86,7 +86,7 @@ LammpsBox lammps_box(const double* cell) {
     if (!(h[0] > 0) || !(h[1] > 0) || !(h[2] > 0))
         throw std::invalid_argument(
             "pppm_from_accuracy: cell must have a positive volume");
-    // Domain::set_global_box h_inv.
+    // Inverse of the upper-triangular cell matrix.
     double* hi = box.h_inv;
     hi[0] = 1.0 / h[0];
     hi[1] = 1.0 / h[1];
@@ -117,7 +117,7 @@ struct Solver {
         return pppm_estimate_ik_error(hd, prd, natoms, q2, g_ewald, order);
     }
 
-    // PPPM::compute_df_kspace (ik branch).
+    // Reciprocal-space force error estimate for ik differentiation.
     double df_kspace() const {
         const double lprx = estimate(h[0], box.prd(0));
         const double lpry = estimate(h[1], box.prd(1));
@@ -131,12 +131,12 @@ struct Solver {
                / std::sqrt(static_cast<double>(natoms) * cutoff * volume());
     }
 
-    // PPPM::newton_raphson_f.
+    // Real-space minus reciprocal-space error, the function whose root is α.
     double newton_raphson_f() const { return df_rspace() - df_kspace(); }
 
-    // PPPM::derivf uses [f(g + step) - f(g)] / step. Evaluate the
-    // increments before subtracting the real and reciprocal errors: direct
-    // subtraction of rounded errors amplifies cell-rotation roundoff.
+    // Forward difference [f(g + step) - f(g)] / step. Evaluate the increments
+    // before subtracting the real and reciprocal errors: direct subtraction of
+    // rounded errors amplifies cell-rotation roundoff.
     double derivf() const {
         constexpr double step = 1e-6;
         const double upper = g_ewald + step;
@@ -173,7 +173,7 @@ struct Solver {
         return (real_change - mesh_change) / step;
     }
 
-    // PPPM::adjust_gewald.
+    // Newton iteration for the α that balances the two errors.
     void adjust_gewald() {
         for (int i = 0; i < kLarge; ++i) {
             const double dfx = derivf();
@@ -191,7 +191,8 @@ struct Solver {
             "adjust_gewald)");
     }
 
-    // PPPM::set_grid_global, ik branch, slab_volfactor = 1.
+    // Smallest mesh that meets the accuracy, for ik differentiation of a fully
+    // periodic cell.
     void set_grid_global(bool gridflag) {
         const double xprd = box.prd(0), yprd = box.prd(1), zprd = box.prd(2);
         if (!gridflag) {
@@ -292,7 +293,7 @@ PppmAccuracyResult pppm_from_accuracy(const PppmAccuracyRequest& req) {
     s.order = req.order;
     s.natoms = req.natoms;
     s.cutoff = req.cutoff;
-    // KSpace::two_charge and PPPM::qsum_qsq for the request's units row.
+    // Unit force between two charges and Σq² in the request's units.
     const units::UnitSystem& us = req.unit_system;
     const double two_charge_force = us.two_charge_force();
     if (!(two_charge_force > 0.0) || !(us.coulomb_constant() > 0.0))
@@ -302,7 +303,7 @@ PppmAccuracyResult pppm_from_accuracy(const PppmAccuracyRequest& req) {
     s.q2 = req.qsqsum * us.coulomb_constant();
     s.accuracy = req.accuracy * two_charge_force;
 
-    // PPPM::init: initial α estimate.
+    // Initial α estimate.
     if (!gewaldflag) {
         if (s.q2 == 0.0)
             throw std::invalid_argument(
@@ -335,7 +336,8 @@ PppmAccuracyResult pppm_from_accuracy(const PppmAccuracyRequest& req) {
     out.order = s.order;
     out.df_kspace = s.df_kspace();
     out.df_real = s.df_rspace();
-    // PPPM::final_accuracy without the table term (pair_modify table 0).
+    // Final error estimate; the real-space part is evaluated analytically, so
+    // it adds no table term.
     out.accuracy_absolute =
         std::sqrt(out.df_kspace * out.df_kspace + out.df_real * out.df_real);
     out.accuracy_relative = out.accuracy_absolute / two_charge_force;

@@ -79,7 +79,7 @@ __device__ __forceinline__ void pw92_G_paramagnetic(double rs, double& G,
 /// paramagnetic channel: ε_c = G_P(r_s), v_c = ε_c − (r_s/3) G_P'(r_s).
 __device__ __forceinline__ void
 pw92_correlation_zeta0(double rho_a, double rho_b, double& ec, double& vc_a) {
-    // Per-spin density floor matching libxc work_lda clamping (CPU parity).
+    // Per-spin density floor as on the CPU.
     rho_a = fmax(rho_a, kSpinDensMin);
     rho_b = fmax(rho_b, kSpinDensMin);
 

@@ -1,7 +1,5 @@
 /// @file cuda/potentials/pair_lj_cut.cuh
-/// @brief LAMMPS-style PairLJCut — 12-6 with optional energy shift (CUDA).
-///
-/// Was `ATV::cuda::LJ` before the LAMMPS-naming refactor.
+/// @brief PairLJCut — 12-6 with optional energy shift (CUDA).
 #pragma once
 
 #include <memory>
@@ -36,13 +34,12 @@ class PairLJCut : public Pair {
     /// @brief Per-type constructor, the CUDA twin of
     ///        `cpu::PairLJCut(std::vector<LJTypeCoeff>, double)`.
     ///
-    /// The table is completed with LAMMPS `PairLJCut::init_one` semantics
-    /// (`core/lj_type_table.h`): unlisted pairs mix from the diagonals
-    /// (geometric ε, arithmetic σ and cutoff), a row's own `cutoff` is that
-    /// pair's cutoff (unset = `cutoff`), a type with no diagonal has no LJ
-    /// site. By default each pair is shifted at its own cutoff. It reads its
-    /// record from a read-only device table; the reported neighbor cutoff
-    /// is the largest per-pair cutoff.
+    /// The table is completed by the rules of `core/lj_type_table.h`: unlisted
+    /// pairs mix from the diagonals (geometric ε, arithmetic σ and cutoff), a
+    /// row's own `cutoff` is that pair's cutoff (unset = `cutoff`), a type with
+    /// no diagonal has no LJ site. By default each pair is shifted at its own
+    /// cutoff. It reads its record from a read-only device table; the reported
+    /// neighbor cutoff is the largest per-pair cutoff.
     ///
     /// @param coeffs Type-pair coefficients; must not be empty.
     /// @param cutoff Global LJ cutoff [Å] for rows that name none.
@@ -68,13 +65,13 @@ class PairLJCut : public Pair {
     PairLJCut& set_type_coeff(const LJTypeCoeff& row) &;
     PairLJCut set_type_coeff(const LJTypeCoeff& row) &&;
 
-    /// @brief Select LAMMPS `pair_modify shift` at the next build.
+    /// @brief Select the energy shift at the next build.
     /// @param on Subtract V(r_c) before special-bond weighting (default true).
     /// @return `*this` (lvalue) or the moved evaluator (rvalue).
     PairLJCut& set_energy_shift(bool on) &;
     PairLJCut set_energy_shift(bool on) &&;
 
-    /// @brief LAMMPS `pair_modify tail yes`, the CUDA twin of
+    /// @brief Analytic tail correction, the CUDA twin of
     ///        `cpu::PairLJCut::set_tail_correction`.
     ///
     /// Per-type counts are taken at `build()` (every atom one type on the
@@ -104,12 +101,10 @@ class PairLJCut : public Pair {
     std::string name() const override { return "lj"; }
     bool graph_capturable() const override { return true; }
 
-    /// @brief Enable LAMMPS-style `special_bonds` 1-2 / 1-3 / 1-4
-    ///        pair exclusions.
+    /// @brief Set the special-bond weights of 1-2 / 1-3 / 1-4 pairs.
     ///
-    /// Mirrors LAMMPS `special_bonds lj/coul s12 s13 s14` semantics, with
-    /// the same fractional weights as `cpu::PairLJCut` (e.g. Amber
-    /// `(0, 0, 0.5)`). The nearest shell wins when one pair has two
+    /// The weights are the same fractional weights as `cpu::PairLJCut` (e.g.
+    /// Amber `(0, 0, 0.5)`). The nearest shell wins when one pair has two
     /// topological distances. Every pair whose shell weight is not 1 leaves
     /// the tiles (the neighbor list bakes it out of the masks); a weight
     /// other than 0 and 1 is then restored by a sparse exception pass
@@ -147,9 +142,9 @@ class PairLJCut : public Pair {
     /// Disabling it selects a kernel template that skips the 6 inner-loop
     /// virial products AND frees their registers (relieving the spill the
     /// `__launch_bounds__(256,4)` budget otherwise forces) and drops the
-    /// per-block stress reduction. A veto on top of the per-step demand
-    /// (LAMMPS `vflag`): the virial is computed only on steps whose
-    /// consumers ask for it. Forces are unaffected. Default: enabled.
+    /// per-block stress reduction. A veto on top of the per-step demand: the
+    /// virial is computed only on steps whose consumers ask for it. Forces are
+    /// unaffected. Default: enabled.
     PairLJCut& set_compute_stress(bool on) &;
     PairLJCut set_compute_stress(bool on) &&;
 
@@ -194,9 +189,9 @@ class PairLJCut : public Pair {
     bool tail_ = false;
     LJTail tail_pref_{}; ///< Prefactors from the build-time type counts.
 
-    /// When false, the force kernel skips the 6-component pair virial and
-    /// the stress reduction (LAMMPS-style vflag gating). Forces/energy are
-    /// unchanged. Default true to preserve behavior for pressure/NPT runs.
+    /// When false, the force kernel skips the 6-component pair virial and the
+    /// stress reduction (computed only when the virial is due). Forces/energy
+    /// are unchanged. Default true to preserve behavior for pressure/NPT runs.
     bool compute_stress_ = true;
 
     // Device CSR — d_excl_offsets_[n_atoms+1], d_excl_partners_[n_excl_total_].

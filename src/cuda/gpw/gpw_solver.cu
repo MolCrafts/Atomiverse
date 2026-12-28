@@ -2252,7 +2252,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
         } else if (final && host_mg) {
             // Optional host collocation at the final payload boundary only.
             RealMatrix P_host = xt::zeros<double>({nb, nb});
-            // d_P is column-major (xtensor RealMatrix / AoDiis).
+            // d_P is column-major (RealMatrix / AoDiis).
             check_cuda(cudaMemcpyAsync(P_host.data(), d_P_use, mat_bytes,
                                        cudaMemcpyDeviceToHost, stream),
                        "D2H P for host MG KS");

@@ -29,7 +29,7 @@ __device__ Diagonal diagonal(double x, double y, double delta) {
     const double dv = (y - x) * k
                       + (x > DBL_EPSILON ? w * (delta - 11) / 72 : 0)
                       - (y > DBL_EPSILON ? Y / 2 : 0);
-    // Preserve libxc's floored numerator even when the denominator is smaller.
+    // Preserve the floored numerator even when the denominator is smaller.
     const double ratio = X / x;
     const double scale = ratio * ratio * cbrt(ratio * ratio);
     return {scale * v, scale * (dv - (x <= DBL_EPSILON ? (8. / 3) * v / x : 0)),

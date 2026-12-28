@@ -1,11 +1,11 @@
 #pragma once
 
 /// @file cuda/neighbor/nlist_data.cuh
-/// @brief GPU data structures for the OpenMM-style cluster neighbor list.
+/// @brief GPU data structures for the cluster neighbor list.
 ///
 /// Canonical CUDA MD neighbor representation: kClusterSize=32 tiles, FULL CSR
 /// of neighboring clusters, multi-word interaction masks (32×32 bit flags per
-/// CSR entry). See cuda-openmm-md chain / docs/developer/project-contract.md OpenMM engine rule.
+/// CSR entry). See docs/developer/project-contract.md.
 
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
@@ -16,8 +16,8 @@
 
 namespace ATV::cuda::md::nlist {
 
-/// @brief Atoms per cluster (OpenMM Eastman–Pande tile width).
-/// Locked equal to public `cuda::kOpenmmClusterSize`.
+/// @brief Atoms per cluster (Eastman–Pande tile width). Locked equal to public
+/// `cuda::kOpenmmClusterSize`.
 inline constexpr int kClusterSize = kOpenmmClusterSize;
 static_assert(kClusterSize == warp::kSubgroupSize,
               "One GPU subgroup processes each OpenMM cluster");

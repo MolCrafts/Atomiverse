@@ -1,5 +1,5 @@
 /// @file cuda/potentials/dihedral_multi_harmonic.cuh
-/// @brief LAMMPS-style DihedralMultiHarmonic — V = Σₙ Cₙ cosⁿ(φ) (CUDA).
+/// @brief DihedralMultiHarmonic — V = Σₙ Cₙ cosⁿ(φ) (CUDA).
 #pragma once
 
 #include <array>

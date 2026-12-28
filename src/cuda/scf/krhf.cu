@@ -124,8 +124,8 @@ __device__ void integrate(Z value, Z* out) {
 #ifndef ATV_GPU_HIP
 constexpr double pi = 3.14159265358979323846;
 
-// PySCF get_coulG. Each k pair has its own wrapped reciprocal grid.
-// Only the zero-shift slice also writes real coordinates and nuclear V(G).
+// Each k pair has its own wrapped reciprocal grid. Only the zero-shift slice
+// also writes real coordinates and nuclear V(G).
 __global__ void k_grid(double* coords, double* cj, double* ck, Z* nuclear,
                        const double* points, const double* positions,
                        const double* charges, int atoms, int nk, int ng,

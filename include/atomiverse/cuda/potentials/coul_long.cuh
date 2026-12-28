@@ -1,5 +1,5 @@
 /// @file cuda/potentials/coul_long.cuh
-/// @brief Real-space screened Coulomb (LAMMPS `pair_style coul/long`) — CUDA.
+/// @brief Real-space screened Coulomb — CUDA.
 ///
 /// Short-range half of an Ewald/PME split: `erfc(αr)/r` on the cluster-tile
 /// engine shared with `PairLJCut` and `PairLJCutCoulLong`. Must share α with

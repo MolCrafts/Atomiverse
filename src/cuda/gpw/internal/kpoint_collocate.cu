@@ -25,8 +25,8 @@ void check_cuda(cudaError_t e, const char* what) {
 
 /// @brief ρ(g) += wk · Re[ Σ_u v_u · (P · conj(v))_u ] with v = χ^k(g).
 ///
-/// One thread per grid point. P is row-major nb×nb (matches host
-/// `CplxMatrix` / xtensor). chi_k points at the ik slice of the packed χ.
+/// One thread per grid point. P is row-major nb×nb (matches host `CplxMatrix`).
+/// chi_k points at the ik slice of the packed χ.
 __global__ void collocate_density_k_kernel(const double2* __restrict__ chi_k,
                                            const double2* __restrict__ P,
                                            int nb, long npts, double wk,

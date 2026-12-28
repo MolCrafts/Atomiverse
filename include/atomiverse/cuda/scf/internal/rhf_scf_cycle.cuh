@@ -3,9 +3,8 @@
 ///
 /// Owned **only** by `cuda::scf::RHF`. Not a Driver and not a loop: the
 /// SCF iteration is `cuda::Driver<scf::Phase>` (`fock → mix → diagonalize
-/// → density → check`). This type builds the device workspace and runs
-/// exactly one stage per call. PySCF `scf.hf.kernel` is the loop shape;
-/// `scf.diis.CDIIS.update` is the mix stage (device CDIIS).
+/// → density → check`). This type builds the device workspace and runs exactly
+/// one stage per call. The mix stage is a device CDIIS.
 #pragma once
 #include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
 

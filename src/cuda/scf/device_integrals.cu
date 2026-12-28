@@ -59,7 +59,7 @@ __device__ __forceinline__ void cart_ang_device(int L, int cart, int ang[3]) {
         else
             ang[2] = 1;
     } else if (L == 2) {
-        // libcint / fill_cart_comps: xx, xy, xz, yy, yz, zz.
+        // fill_cart_comps: xx, xy, xz, yy, yz, zz.
         if (cart == 0)
             ang[0] = 2;
         else if (cart == 1) {
@@ -571,7 +571,7 @@ __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
     return prefactor * eri_val;
 }
 
-/// Primitive ERI (ab|cd) for l≤1 — port of CPU eri_prim_md.
+/// Primitive ERI (ab|cd) for l≤1 — as CPU eri_prim_md.
 __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
                                      const int c_ang[3], const int d_ang[3],
                                      work_t alpha_a, const work_t A[3],
@@ -2648,12 +2648,10 @@ void launch_uhf_forces_sp(double* fx, double* fy, double* fz,
 
 // ── Cartesian l ≤ 3, ragged n_prim (hf-cuda-lgt1) ────────────────────
 //
-// PySCF `scf.hf.get_jk` calls `scf._vhf.direct` with `intor='int2e_cart'`
-// (`pyscf/scf/hf.py` get_veff = J − ½K). One McMurchie–Davidson quartet
-// (`native::eri_prim` / libcint `int2e_cart`). Every angular order reuses
-// the shared stable Boys sequence: upward recurrence alone is unstable
-// at small arguments even for s/p quartets. No second primitive loop and
-// no host ERI fill.
+// J − ½K over Cartesian integrals. One McMurchie–Davidson quartet
+// (`native::eri_prim`). Every angular order reuses the shared stable Boys
+// sequence: upward recurrence alone is unstable at small arguments even for s/p
+// quartets. No second primitive loop and no host ERI fill.
 
 static constexpr int kL3E = 7;        // E coeff, ai+bj ≤ 6
 static constexpr int kL3I = 5;        // E recurrence rows, ai ≤ 4

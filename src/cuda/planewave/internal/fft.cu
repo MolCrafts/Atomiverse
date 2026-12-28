@@ -1,6 +1,6 @@
 /// @file cuda/planewave/internal/fft.cu
-/// @brief cuFFT wrapper implementation — CUDA mirror of the FFTW3 plane-wave
-///        FFT. Built only with ATV_BUILD_PW && ATV_BUILD_CUDA.
+/// @brief cuFFT wrapper implementation — CUDA mirror of the CPU plane-wave FFT.
+///        Built only with ATV_BUILD_PW && ATV_BUILD_CUDA.
 
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/planewave/internal/fft.cuh"
@@ -32,8 +32,8 @@ FFTPlan3D::FFTPlan3D(int nx, int ny, int nz, cudaStream_t stream)
     nc_ = (nx / 2 + 1) * ny * nz;
 
     // cuFFT takes dims slowest-first; pass (nz, ny, nx) so the contiguous axis
-    // is x — matching FFTW's fftw_plan_dft_*_3d(nz, ny, nx, ...) in the CPU
-    // class and the `ix + nx*(iy + ny*iz)` indexing used throughout pw_solver.
+    // is x — matching the plans of the CPU class and the `ix + nx*(iy + ny*iz)`
+    // indexing used throughout pw_solver.
     try {
         check_cufft(cufftPlan3d(&r2c_, nz, ny, nx, CUFFT_D2Z),
                     "cufftPlan3d D2Z");

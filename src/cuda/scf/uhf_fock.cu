@@ -1,9 +1,9 @@
 /// @file cuda/scf/uhf_fock.cu
 /// @brief Device UHF Fock: s/p integrals + V^σ = J[Pα+Pβ] − K[P^σ].
 ///
-/// PySCF `scf.uhf.get_veff`. The (ik|jl) index matches `build_G_kernel` in
-/// rhf_fock.cu so the closed-shell reduction is the RHF factor
-/// ½ Pij Pkl − ¼ Pik Pjl when Pα = Pβ = P/2.
+/// The (ik|jl) index matches `build_G_kernel` in rhf_fock.cu so the
+/// closed-shell reduction is the RHF factor ½ Pij Pkl − ¼ Pik Pjl when Pα =
+/// Pβ = P/2.
 
 #ifdef ATV_HAS_HF
 

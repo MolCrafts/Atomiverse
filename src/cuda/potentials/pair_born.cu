@@ -1,8 +1,8 @@
 /// @file cuda/potentials/pair_born.cu
 /// @brief CUDA PairBorn — per-type Born–Mayer–Huggins on the cluster-tile
 ///        engine (`internal/cluster_tile.cuh`, term `tile::TypedBorn`), with
-///        the LAMMPS `pair_modify tail` correction and the curvature walk
-///        of the configurational temperature. Mirrors `cpu::PairBorn`.
+///        the tail correction and the curvature walk of the configurational
+///        temperature. Mirrors `cpu::PairBorn`.
 #include "atomiverse/cuda/device/allocation.cuh"
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -150,8 +150,8 @@ void PairBorn::build(const BuildContext& ctx) {
         host[static_cast<std::size_t>(c.type_i) * nt + c.type_j] = e;
         host[static_cast<std::size_t>(c.type_j) * nt + c.type_i] = e;
     }
-    // LAMMPS init_one tail over ordered type pairs with the type counts of
-    // this build; a later row for the same pair replaced the earlier one.
+    // Tail over ordered type pairs with the type counts of this build; a later
+    // row for the same pair replaced the earlier one.
     etail_pref_ = ptail_pref_ = 0.0;
     if (tail_) {
         std::vector<const BornTypeCoeff*> row(nt * nt, nullptr);
@@ -201,7 +201,7 @@ void PairBorn::compute(const LaunchContext& ctx) {
         state_->tiles.reduce<E, V>(
             ctx, energy_term(frame.scalars, EnergyKind::Pair, E), stress);
     };
-    // Per-step LAMMPS eflag/vflag (the step's consumers decide).
+    // Per-step energy and virial requests (the step's consumers decide).
     using T = std::true_type;
     using F = std::false_type;
     if (energy && virial)

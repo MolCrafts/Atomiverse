@@ -14,8 +14,8 @@
 /// | `reduce(vol)`             | `ConvergenceCheck::step` + `iteration_energy`|
 ///
 /// See the NUMERICAL PARITY CONTRACT block in device_density.cuh: the algebra
-/// matches the CPU term for term, but cuFFT vs FFTW butterfly order, tree vs
-/// serial reduction, and libdevice vs libm transcendentals put the two
+/// matches the CPU term for term, but the butterfly order of the two FFTs, tree
+/// vs serial reduction, and libdevice vs libm transcendentals put the two
 /// backends ~1e-15 relative apart. Every device reduction here uses a FIXED
 /// launch geometry, so it is bitwise reproducible run-to-run.
 ///

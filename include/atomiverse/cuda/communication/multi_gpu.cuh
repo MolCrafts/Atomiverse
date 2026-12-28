@@ -75,16 +75,16 @@ class MultiGpu {
     MultiGpu(const MultiGpu&) = delete;
     MultiGpu& operator=(const MultiGpu&) = delete;
 
-    /// @brief LAMMPS `units <style>` of this engine (default lj). Every
-    ///        factor its integrators and force fields use (ftm2v, qqrd2e,
-    ///        boltz, ...) is read from it; set it before `partition`.
+    /// @brief Unit style of this engine (default lj). Every factor its
+    ///        integrators and force fields use (ftm2v, qqrd2e, boltz, ...) is
+    ///        read from it; set it before `partition`.
     /// @throws std::invalid_argument on an unknown style.
     void set_units(std::string_view style) {
         units_ = units::from_style(style);
         for (auto& c : ctx_)
             c.units = units_;
     }
-    /// @brief The engine's LAMMPS units style.
+    /// @brief The engine's unit style.
     const units::UnitSystem& units() const noexcept { return units_; }
 
     int count() const { return dm_.count(); }
@@ -276,8 +276,8 @@ class MultiGpu {
                        double sigma, double skin = -1.0,
                        int reneigh_every = 10);
 
-    /// Velocity-Verlet NVE (LAMMPS `fix nve/limit 0.05`) using the combined
-    /// pair + bonded force path (compute_forces). Requires setup_force_engine
+    /// Velocity-Verlet NVE using the combined pair + bonded force path
+    /// (compute_forces). Requires setup_force_engine
     /// + setup_bonded (and, for a physical PE run, enable_special_bonds)
     /// first. Every `reneigh_every` steps does a full migrate + halo +
     /// topology re-materialize + neighbor rebuild; intervening steps

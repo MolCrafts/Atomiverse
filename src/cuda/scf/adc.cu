@@ -39,8 +39,8 @@ void check_blas(cublasStatus_t status) {
                                  + std::to_string(status));
 }
 
-// Layout [a,j,b,i] with a fast. X_i=(2g_iajb-g_ibja)/denom.
-// Half of X^T g plus its transpose is the PySCF radc_ip.get_imds correction.
+// Layout [a,j,b,i] with a fast. X_i=(2g_iajb-g_ibja)/denom. Half of X^T g plus
+// its transpose is the second-order correction.
 __global__ void amplitudes(int o, int v, const double* eps, const double* g,
                            double* x, double* terms, int* error) {
     int t = blockIdx.x * blockDim.x + threadIdx.x;

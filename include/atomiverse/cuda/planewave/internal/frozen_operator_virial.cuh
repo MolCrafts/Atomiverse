@@ -94,9 +94,9 @@ void local_potential_frozen_virial(FrozenReciprocalView G,
                                    const cufftDoubleComplex* rho, double omega,
                                    FrozenLocalDeviceView geometry,
                                    FrozenOperatorVirial* output, cudaStream_t);
-/// @brief NLCC core strain term W_ab += Ω Σ_G Re[V*(G) s(G)] G_a G_b [Ha]
-///        (CPU `CoreCorrection::add_virial`, QE stres_cc); energy lane 0.
-///        The core volume term already sits in the augmented XC virial.
+/// @brief NLCC core strain term W_ab += Ω Σ_G Re[V*(G) s(G)] G_a G_b [Ha] (CPU
+///        `CoreCorrection::add_virial`); energy lane 0. The core volume term
+///        already sits in the augmented XC virial.
 /// @param G Density sphere.
 /// @param potential Final XC potential V_xc(G) [Ha] (spin average).
 /// @param slope_over_g Σ_a e^{−iG·R_a} f′_s(|G|)/|G| [Bohr⁻¹], 0 at G = 0.

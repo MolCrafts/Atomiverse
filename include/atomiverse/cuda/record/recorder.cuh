@@ -33,10 +33,10 @@ namespace cuda {
 /// frame without a species column (a coarse-grained model) is refused at
 /// build — a force-field type is never written as an element.
 ///
-/// Step convention (LAMMPS `dump`, @see AsyncConsumer): a frame is the
-/// state after a whole number of completed steps; a fresh `n`-step run at
-/// `every` writes the states after steps 0, every, 2·every, …, up to and
-/// including `n`, and a continued run never repeats the boundary state.
+/// Step convention (@see AsyncConsumer): a frame is the state after a whole
+/// number of completed steps; a fresh `n`-step run at `every` writes the states
+/// after steps 0, every, 2·every, …, up to and including `n`, and a continued
+/// run never repeats the boundary state.
 ///
 /// @code{.cpp}
 /// sim.on(md::Phase::end_of_step).add(XyzRecorder{"traj.xyz", 10});

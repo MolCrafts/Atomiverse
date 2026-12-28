@@ -1,5 +1,5 @@
 /// @file cuda/potentials/angle_harmonic.cuh
-/// @brief LAMMPS-style AngleHarmonic — V = K(θ − θ₀)² (CUDA).
+/// @brief AngleHarmonic — V = K(θ − θ₀)² (CUDA).
 #pragma once
 
 #include <memory>

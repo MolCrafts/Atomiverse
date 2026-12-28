@@ -1,9 +1,8 @@
 /// @file cuda/potentials/angle_cosine.cuh
-/// @brief LAMMPS-style AngleCosine — V = K(1 + cos θ) (CUDA).
+/// @brief AngleCosine — V = K(1 + cos θ) (CUDA).
 ///
-/// Port of LAMMPS `src/MOLECULE/angle_cosine.cpp` (Sandia, GPL; checkout
-/// SHA e8c4c278a8). Same per-tuple law as `cpu::AngleCosine`
-/// (`core/angle_cosine.h`). CUDA-free header.
+/// Same per-tuple law as `cpu::AngleCosine` (`core/angle_cosine.h`). CUDA-free
+/// header.
 #pragma once
 
 #include <memory>

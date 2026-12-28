@@ -1,10 +1,8 @@
 /// @file cuda/potentials/angle_cosine.cu
 /// @brief CUDA AngleCosine — V = K(1 + cos θ) (kernel + class).
 ///
-/// Port of LAMMPS `src/MOLECULE/angle_cosine.cpp` (`AngleCosine::compute`),
-/// checkout SHA e8c4c278a8. LAMMPS: Copyright (2003) Sandia Corporation,
-/// GNU General Public License. Launch shape, fixed-point force deposit and
-/// the energy/virial block reduction follow `cuda::AngleHarmonic`.
+/// Launch shape, fixed-point force deposit and the energy/virial block
+/// reduction follow `cuda::AngleHarmonic`.
 
 #include "atomiverse/core/angle_cosine.h"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -62,7 +60,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void cosine_angle_k(
 
     if (idx < n_angles && idx < *live) {
         const int i = ai[idx], j = aj[idx], k = ak[idx];
-        // LAMMPS delx1 = x[i1] - x[i2], delx2 = x[i3] - x[i2] (i2 = centre).
+        // delx1 = x[i1] - x[i2], delx2 = x[i3] - x[i2] (i2 = centre).
         force_t d1[3] = {x[i] - x[j], y[i] - y[j], z[i] - z[j]};
         force_t d2[3] = {x[k] - x[j], y[k] - y[j], z[k] - z[j]};
         box.min_image(d1[0], d1[1], d1[2]);
@@ -82,7 +80,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void cosine_angle_k(
         adds.add(7, fy, j, -(term.f1[1] + term.f3[1]), fault);
         adds.add(8, fz, j, -(term.f1[2] + term.f3[2]), fault);
 
-        // LAMMPS ev_tally: v_ab = d1_a F1_b + d2_a F3_b, Voigt xx yy zz xy xz yz.
+        // Virial tally: v_ab = d1_a F1_b + d2_a F3_b, Voigt xx yy zz xy xz yz.
         my_v[0] = acc_t(d1[0] * term.f1[0] + d2[0] * term.f3[0]);
         my_v[1] = acc_t(d1[1] * term.f1[1] + d2[1] * term.f3[1]);
         my_v[2] = acc_t(d1[2] * term.f1[2] + d2[2] * term.f3[2]);
@@ -93,8 +91,8 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void cosine_angle_k(
 
     ::cuda::std::array<acc_t, 7> my_vals = {v,       my_v[0], my_v[1], my_v[2],
                                             my_v[3], my_v[4], my_v[5]};
-    // Null energy/stress: the step has no eflag/vflag (LAMMPS ev_set). The
-    // pointers are uniform, so skipping the collective is safe.
+    // Null energy/stress: the step has no eflag/vflag. The pointers are
+    // uniform, so skipping the collective is safe.
     if (energy || stress != nullptr) {
         using Reduce =
             cub::BlockReduce<::cuda::std::array<acc_t, 7>, kDefaultBlock>;

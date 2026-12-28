@@ -1,9 +1,8 @@
 /// @file cuda/scf/internal/uhf_fock.cuh
 /// @brief internal::UHFFockDevice — device 1e/ERI and unrestricted Fock.
 ///
-/// F^σ = Hcore + J[Pα+Pβ] − K[P^σ], PySCF `scf.uhf.get_veff`.
-/// Integrals are `launch_1e_integrals_sp` / `launch_eri_sp` (l ≤ 1).
-/// No host ERI. Owned by `UhfScfCycle` only.
+/// F^σ = Hcore + J[Pα+Pβ] − K[P^σ]. Integrals are `launch_1e_integrals_sp` /
+/// `launch_eri_sp` (l ≤ 1). No host ERI. Owned by `UhfScfCycle` only.
 #pragma once
 #include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
 

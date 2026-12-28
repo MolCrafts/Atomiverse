@@ -8,10 +8,10 @@
 /// `SystemScalars::stress`. Python `run()` cannot sample this by chunks: a
 /// new build restarts the strain clock.
 ///
-/// Step convention (LAMMPS `dump`, @see AsyncConsumer): the `step` column is
-/// the completed-step count and the row is the state after that many steps.
-/// A run writes the initial state (step 0, strain 0) at setup and then a row
-/// after completed steps every, 2·every, ….
+/// Step convention (@see AsyncConsumer): the `step` column is the
+/// completed-step count and the row is the state after that many steps. A run
+/// writes the initial state (step 0, strain 0) at setup and then a row after
+/// completed steps every, 2·every, ….
 #pragma once
 
 #include "atomiverse/cuda/asynchronous/async_consumer.cuh"

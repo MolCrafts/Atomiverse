@@ -89,8 +89,8 @@ struct FinalBandStatus {
 ///     den.collect(); den.mix(iter); den.reduce(vol);
 /// @endcode
 ///
-/// Internally all math is double precision (matching the CPU path, which
-/// runs FFTW in double regardless of ATV_REAL).
+/// Internally all math is double precision (matching the CPU path, which runs
+/// its FFT in double regardless of ATV_REAL).
 class DeviceBandSolver {
   public:
     /// @param fft_nx,fft_ny,fft_nz Dense c2c FFT grid dims (ws.fft_n*).

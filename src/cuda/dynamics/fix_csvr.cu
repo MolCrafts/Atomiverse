@@ -1,6 +1,5 @@
 /// @file cuda/dynamics/fix_csvr.cu
-/// @brief CUDA CSVR (Bussi) thermostat (LAMMPS `fix temp/csvr`, port
-///        reference e8c4c278a8; Sandia notice in the header).
+/// @brief CUDA CSVR (Bussi) thermostat.
 
 #include "atomiverse/core/csvr.h"
 #include "atomiverse/core/dynamics_math.h"
@@ -136,7 +135,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock) void reduce_and_resample(
         st->shift[1] = shift * s.p[1] / s.mass;
         st->shift[2] = shift * s.p[2] / s.mass;
     }
-    // Bussi Eq. 15 / LAMMPS `energy += ekin_old (1 − λ²)`.
+    // Bussi Eq. 15: the conserved energy gains ekin_old (1 − λ²).
     const double dk = (alpha2 - 1.0) * ke;
     st->bath -= dk;
     scalars->thermostat_energy -= dk;
@@ -263,8 +262,8 @@ void FixCSVR::before_launch(const LaunchContext& ctx) {
 }
 
 void FixCSVR::launch(const LaunchContext& ctx) {
-    // LAMMPS: "nothing to do, if there are no degrees of freedom". N_f is a
-    // build-time host value, never device state.
+    // Nothing to do without degrees of freedom. N_f is a build-time host value,
+    // never device state.
     if (n_dof_ < 1)
         return;
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);

@@ -1,5 +1,5 @@
 /// @file cuda/potentials/class2/bond_class2.cuh
-/// @brief LAMMPS `bond_style class2` on CUDA (single GPU): the law of
+/// @brief Class2 bond on CUDA (single GPU): the law of
 ///        `potentials/class2/terms.h`, one thread per tuple.
 #pragma once
 

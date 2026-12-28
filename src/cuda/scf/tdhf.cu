@@ -24,8 +24,8 @@ struct Orbitals {
     int count;
 };
 
-// PySCF tdscf/uhf.py:get_ab/add_hf_. Each thread owns one lower entry.
-// Coulomb initializes it (including the gap), then exchange subtracts.
+// Each thread owns one lower entry. Coulomb initializes it (including the gap),
+// then exchange subtracts.
 __global__ void scatter(double* matrix, int d, const double* block, Spin row,
                         Spin col, bool exchange) {
     const int p = blockIdx.x * blockDim.x + threadIdx.x;

@@ -3,10 +3,10 @@
 ///
 /// Mirror of `cpu::KSpace`. A first-class force *family*, sibling to
 /// `cuda::Pair` / `cuda::Bond` / `cuda::Angle` / `cuda::Dihedral`: the force
-/// engine composes one KSpace alongside them (LAMMPS `Force::kspace`,
-/// `src/force.h:95`). Concrete styles (`KSpaceEwald`, `KSpacePME`) implement
-/// only the reciprocal-space `compute()`; the short-range real-space coulomb is
-/// a `Pair` (`cuda::CoulLong`). The two share the Ewald splitting parameter α.
+/// engine composes one KSpace alongside them. Concrete styles (`KSpaceEwald`,
+/// `KSpacePME`) implement only the reciprocal-space `compute()`; the
+/// short-range real-space coulomb is a `Pair` (`cuda::CoulLong`). The two share
+/// the Ewald splitting parameter α.
 ///
 /// The reciprocal sum needs a *global* structure factor `S(k) = Σ_i q_i e^{ik·r_i}`,
 /// so a multi-GPU KSpace requires a cross-device reduction distinct from the
@@ -29,7 +29,7 @@ class KSpace : public cuda::Potential, public LongRangeParticipant {
     ProfileCategory profile_category() const override {
         return ProfileCategory::kspace;
     }
-    /// @brief rRESPA: computes on the `kspace` level (LAMMPS `level_kspace`).
+    /// @brief rRESPA: computes on the `kspace` level.
     std::optional<ATV::md::RespaTerm> respa_term() const override {
         return ATV::md::RespaTerm::kspace;
     }

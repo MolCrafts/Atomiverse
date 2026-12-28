@@ -1,5 +1,5 @@
 /// @file cuda/gpw/internal/periodic_d2.cu
-/// @brief Periodic image tiles for CP2K calculate_dispersion_d2_pairpot.
+/// @brief Periodic image tiles of the D2 pair sum.
 #include "atomiverse/cuda/gpw/internal/periodic_d2.cuh"
 
 #include "atomiverse/cpu/gpw/internal/periodic_d2.h"

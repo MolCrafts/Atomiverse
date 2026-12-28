@@ -1,5 +1,5 @@
 /// @file cuda/potentials/angle.cuh
-/// @brief LAMMPS-style abstract base for bonded 3-body styles (CUDA).
+/// @brief Abstract base for bonded 3-body styles (CUDA).
 #pragma once
 
 #include "atomiverse/core/role.h"
@@ -21,7 +21,7 @@ class Angle : public cuda::Potential {
     ProfileCategory profile_category() const override {
         return ProfileCategory::bond;
     }
-    /// @brief rRESPA: computes on the `angle` level (LAMMPS `level_angle`).
+    /// @brief rRESPA: computes on the `angle` level.
     std::optional<ATV::md::RespaTerm> respa_term() const override {
         return ATV::md::RespaTerm::angle;
     }

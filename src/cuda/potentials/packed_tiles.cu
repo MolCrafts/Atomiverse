@@ -1,8 +1,6 @@
 /// @file cuda/potentials/packed_tiles.cu
 /// @brief Packed-J tiles from the baked cluster CSR masks (the rebuild-time
 ///        half of the cluster-tile engine, `internal/cluster_tile.cuh`).
-/// Algorithm reference: OpenMM findInteractingBlocks.cu, commit
-/// 3a2326d0dd091229eaa4c0d7b5ad1001d5fe376e; implementation ATV-native.
 
 #include <atomiverse/cuda/device/compat/cub/device/device_scan.cuh>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -24,9 +22,9 @@ constexpr int kPackBlock = 128;
 static_assert(kPackBlock % kClusterSize == 0);
 constexpr int kClustersPerBlock = kPackBlock / kClusterSize;
 
-// OpenMM packs only J atoms that interact with an I cluster, crossing the
-// original J-cluster boundaries. Here the exact baked masks are the input;
-// no geometry or exclusion decision is repeated by the packer.
+// Only J atoms that interact with an I cluster are packed, crossing the
+// original J-cluster boundaries. The exact baked masks are the input; no
+// geometry or exclusion decision is repeated by the packer.
 __device__ unsigned upper_mask(const PairList& source, int p, int ci,
                                int lane) {
     const int cj = source.cl_col_idx[p];

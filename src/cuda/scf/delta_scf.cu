@@ -1,6 +1,6 @@
 /// @file cuda/scf/delta_scf.cu
-/// @brief Device MOM/IMOM selection (PySCF scf/addons.py:mom_occ_) and
-/// first accepted canonical UHF state for each side of a vertical promotion.
+/// @brief Device MOM/IMOM selection and first accepted canonical UHF state for
+/// each side of a vertical promotion.
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 #include "atomiverse/cpu/scf/spin_analysis.h"

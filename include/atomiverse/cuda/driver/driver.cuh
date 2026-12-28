@@ -242,7 +242,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     /// @brief Which handler ended the loop (empty if it simply ran out of budget).
     const std::string& stop_reason() const { return status_.reason; }
 
-    /// @brief Unmount one plugin by `name()` (LAMMPS `unfix`).
+    /// @brief Unmount one plugin by `name()`.
     ///
     /// Destroys the node if it has been built, drops it from the live table,
     /// recompiles the Plan, and re-runs `validate_components()`.
@@ -387,8 +387,8 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
             this->backend_->init_pass_();
         else
             this->backend_->init();
-        // LAMMPS `units`: one style for the run, on the Context before any
-        // component builds.
+        // One unit style for the run, on the Context before any component
+        // builds.
         this->backend_->context().units =
             uses_electronic_frame() ? units::UnitSystem::electronic()
                                     : units::for_frame(this->units_, frame);
@@ -855,8 +855,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     }
 
     // A singular slot holds one component. A re-call with a component of the
-    // same name replaces the mounted one (LAMMPS `fix ID style args` with an
-    // existing ID of the same style); another name is refused. Same rule as
+    // same name replaces the mounted one; another name is refused. Same rule as
     // `cpu::Driver::mount_singular_`.
 
     /// @brief Mount a singular component named `n` with `mount()`, replacing

@@ -1,7 +1,5 @@
-/// Dispersion PPPM after LAMMPS src/KSPACE/pppm_disp.cpp (poisson_ik,
-/// fieldforce) and pair_lj_long_coul_long.cpp (compute),
-/// c7ae612a9497437412cb787b78769570f48653dd.
-/// LAMMPS: Copyright (2003) Sandia Corporation. GPL-2.0-only.
+/// Dispersion PPPM: r⁻⁶ mesh sum with ik differentiation, and its real-space
+/// pair partner.
 #include "../potentials/internal/screened_pair.cuh"
 #include "atomiverse/cuda/longrange/lj_pme.cuh"
 #include "pme_stencil.cuh"

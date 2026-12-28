@@ -1,31 +1,13 @@
 /// @file cuda/potentials/pair_lj_cut_coul_long.cu
-/// @brief lj/cut/coul/long on the cluster-tile engine, plus the sparse
-///        Ewald special-bond exception correction.
-/// Algorithm reference: OpenMM nonbonded.cu, findInteractingBlocks.cu and
-/// nonbondedExceptions.cc,
-/// commit 3a2326d0dd091229eaa4c0d7b5ad1001d5fe376e. Uses the published ideas
-/// of parameter fusion, warp data exchange and a separate exception pass;
-/// implementation is ATV-native, with no copied OpenMM source.
-/// Typed LJ follows LAMMPS `lj/cut/coul/long` `init_one` semantics through
-/// the shared `core/lj_type_table.h` (provenance there); each typed pair reads
-/// its record from a read-only device table (LAMMPS `lib/gpu` keeps per-type
-/// lj1..lj4 / cutsq / offset the same way). The exception pass applies the
-/// LAMMPS `PairLJCutCoulLong::compute` cutoffs (`src/KSPACE/
-/// pair_lj_cut_coul_long.cpp`, checkout `e8c4c278a8`): LJ only for
-/// r² < cut_ljsq(i, j), Coulomb including the −(1 − factor_coul) qq/r
-/// correction only for r² < cut_coulsq. The LJ tail correction is the LAMMPS
-/// `init_one` etail/ptail (`core/lj_type_table.h`) applied as in
-/// `src/compute_pe.cpp` (etail/V) and `ComputePressure::virial_compute`
-/// (`src/compute_pressure.cpp`, ptail/V on the diagonal):
-///
-///   LAMMPS - Large-scale Atomic/Molecular Massively Parallel Simulator
-///   https://www.lammps.org/, Sandia National Laboratories
-///   LAMMPS development team: developers@lammps.org
-///
-///   Copyright (2003) Sandia Corporation.  Under the terms of Contract
-///   DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-///   certain rights in this software.  This software is distributed under
-///   the GNU General Public License.
+/// @brief LJ and Ewald real-space Coulomb on the cluster-tile engine, plus the
+///        sparse Ewald special-bond exception correction.
+/// A few atom parameters are fused per slot, a warp exchanges its J data by
+/// rotation, and special-bond exceptions run in a separate pass. Each typed
+/// pair reads its record (`core/lj_type_table.h`) from a read-only device
+/// table. The exception pass applies the pair cutoffs: LJ only for r² <
+/// cut_ljsq(i, j), Coulomb including the −(1 − factor_coul) qq/r correction
+/// only for r² < cut_coulsq. The LJ tail correction adds etail/V to the energy
+/// and ptail/V to the diagonal of the virial.
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/internal/lj_force_switch.h"
@@ -123,12 +105,12 @@ PairLJCutCoulLong&
 PairLJCutCoulLong::operator=(PairLJCutCoulLong&&) noexcept = default;
 
 void PairLJCutCoulLong::refresh_cutoff_() {
-    // LAMMPS init_one returns max(cut_lj[i][j], cut_coul); the neighbor list
-    // and the tile cutoff test cover the largest of those.
+    // The pair cutoff is max(cut_lj[i][j], cut_coul); the neighbor list and the
+    // tile cutoff test cover the largest of those.
     cutoff_ = std::max(cut_coul_, table_.max_cutoff());
 }
 PairLJCutCoulLong& PairLJCutCoulLong::set_special_bonds_amber() & {
-    // LAMMPS `special_bonds amber`
+    // AMBER 1-4 scales.
     return set_special_bonds(0.0, 0.0, 0.5, 0.0, 0.0, 5.0 / 6.0);
 }
 PairLJCutCoulLong PairLJCutCoulLong::set_special_bonds_amber() && {
@@ -210,15 +192,15 @@ void PairLJCutCoulLong::build(const BuildContext& ctx) {
     state_ = std::make_unique<State>();
     auto& s = *state_;
     const int n = f.n_atoms();
-    // LAMMPS init_one over every type the Frame carries; a type no row
-    // names has no LJ site.
+    // Table over every type the Frame carries; a type no row names has no LJ
+    // site.
     const bool switched = switch_inner_ > 0;
     if (switched && tail_)
         throw std::invalid_argument("cuda::PairLJCutCoulLong: LJ tail "
                                     "correction requires a hard cutoff");
     table_.build(internal::type_span(types), shift_ && !switched);
     const int nt = table_.n_types();
-    // LAMMPS init_one tail over this build's global type counts.
+    // Tail over this build's global type counts.
     tail_pref_ =
         tail_ ? table_.tail(internal::type_counts(types, nt)) : LJTail{};
     // The per-atom (sigma/2, 2 sqrt(eps)) tile form reproduces the table

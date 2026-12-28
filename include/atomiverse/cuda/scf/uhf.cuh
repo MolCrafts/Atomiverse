@@ -10,16 +10,10 @@
 /// Anything else throws and names the missing kernel (`launch_eri_sp` /
 /// `launch_uhf_forces_sp`). There is no host-ERI fill.
 ///
-/// PySCF sources read for this type: `scf/uhf.py` (`make_rdm1`, `get_veff`,
-/// `energy_elec`, `get_fock`, `get_occ`, `init_guess_by_minao`), `scf/hf.py`
-/// (`init_guess_by_minao`, `kernel`), `grad/uhf.py` (`grad_elec`, `get_veff`,
-/// `make_rdm1e`). The device loop starts from the spin-averaged MINAO density
-/// (open-shell `_break_dm_spin_symm` is a no-op). Overlap projection of that
-/// guess uses device overlap integrals and a device Cholesky solve. Only
-/// geometry-independent element constants are uploaded at setup. An element
-/// without a MINAO table keeps the core-Hamiltonian start.
-/// `scf/dhf.py`, `pbc/scf/khf.py`, `x2c/sfx2c1e_grad.py`, `df/df_jk.py`, and
-/// `hessian/rhf.py` are different products and are not members.
+/// The device loop starts from the spin-averaged MINAO density. Overlap
+/// projection of that guess uses device overlap integrals and a device Cholesky
+/// solve. Only geometry-independent element constants are uploaded at setup. An
+/// element without a MINAO table keeps the core-Hamiltonian start.
 ///
 /// ΔSCF uses a promoted alpha determinant and independent spin selectors. `Hessian<UHF>`,
 /// `SfTDA<UHF>`, and `CCSD<UHF>` are not members.

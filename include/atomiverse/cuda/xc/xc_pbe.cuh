@@ -19,14 +19,14 @@ namespace xc {
 /// ρ/2, σ/4, σ/4, σ/4)` with σ = |∇ρ|² — PBE exchange (κ = 0.804,
 /// μ = 0.21951…) over a PW92 LSDA correlation base plus the PBE H gradient
 /// correction. PBEsol changes mu/beta, revPBE changes kappa and RPBE uses
-/// exponential exchange. PW86PBE uses original PW86 exchange, including
-/// the QE small-density and small-gradient masks.
-/// The `ρ < 1e-12` cutoff zeroes every output.
-/// Spin-unpolarized (ζ = 0 exactly, since ρ_α = ρ_β = ρ/2 bitwise): the spin
-/// interpolation f(ζ), its derivative, ζ⁴ and dφ/dρ_σ all vanish identically
-/// in IEEE arithmetic, so only the paramagnetic PW92 channel and the φ = 1
-/// PBE correlation survive — the same exact collapse the ζ = 0 VWN5 kernel
-/// documents in xc_lda.cuh, applied to the CPU's PBE branch term for term.
+/// exponential exchange. PW86PBE uses original PW86 exchange, including the
+/// small-density and small-gradient masks. The `ρ < 1e-12` cutoff zeroes every
+/// output. Spin-unpolarized (ζ = 0 exactly, since ρ_α = ρ_β = ρ/2 bitwise): the
+/// spin interpolation f(ζ), its derivative, ζ⁴ and dφ/dρ_σ all vanish
+/// identically in IEEE arithmetic, so only the paramagnetic PW92 channel and
+/// the φ = 1 PBE correlation survive — the same exact collapse the ζ = 0 VWN5
+/// kernel documents in xc_lda.cuh, applied to the CPU's PBE branch term for
+/// term.
 ///
 /// The kernel fuses the two per-point pieces of `XCBuilder::step`'s GGA grid
 /// loop: the `evaluate_xc` call and the flux assembly
@@ -55,8 +55,9 @@ void xc_pbe_grid(cpu::xc::XCType type, const double* d_rho_r, double* d_gx_r,
                  double* d_exc_r, int nr, cudaStream_t stream = nullptr);
 
 /// PW differentiates the positive part of each spin density. RawFunctional
-/// evaluates the supplied densities directly and returns both local derivatives.
-/// GPW supplies CP2K-prepared point densities and gradients of the physical fields.
+/// evaluates the supplied densities directly and returns both local
+/// derivatives. GPW supplies prepared point densities and gradients of the
+/// physical fields.
 enum class SpinDensityPolicy { PositivePart, RawFunctional };
 
 /// @brief Collinear spin-GGA PBE family on ρ_α(r), ρ_β(r) and spectral ∇ρ_σ.

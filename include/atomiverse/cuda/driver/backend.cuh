@@ -116,16 +116,16 @@ class Backend {
     /// Establish force/scalar readiness without advancing the trajectory.
     void prepare_run(BigInt step_idx = 0);
 
-    /// @brief Per-run output of the current state (LAMMPS `Output::setup`):
-    ///        calls `setup_output` on every component of the MD plan with
-    ///        `ctx.step` = `step_idx`, the steps completed so far. Eager,
-    ///        device work only (no sync). No-op for other plans.
+    /// @brief Per-run output of the current state: calls `setup_output` on
+    ///        every component of the MD plan with `ctx.step` = `step_idx`, the
+    ///        steps completed so far. Eager, device work only (no sync). No-op
+    ///        for other plans.
     void setup_output(BigInt step_idx);
 
-    /// @brief Forced output of a minimization's final state (LAMMPS
-    ///        `Min::run` on a stop before MAXITER): calls `final_output` on
-    ///        every component of the minimizer plan with `ctx.step` =
-    ///        `step_idx` (iterations completed). Eager, device work only.
+    /// @brief Forced output of a minimization's final state: calls
+    ///        `final_output` on every component of the minimizer plan with
+    ///        `ctx.step` = `step_idx` (iterations completed). Eager, device
+    ///        work only.
     void final_output(BigInt step_idx);
 
     /// @brief Execute one simulation step (launch all components by phase).
@@ -212,9 +212,9 @@ class Backend {
     enum class Builtin : std::uint8_t {
         none,
         advance_step, ///< The device step counter.
-        respa_load,   ///< LAMMPS `copy_flevel_f`.
-        respa_store,  ///< LAMMPS `copy_f_flevel` (+ energy terms, virial).
-        respa_sum,    ///< LAMMPS `sum_flevel_f` (+ energy terms, virial).
+        respa_load,   ///< Load a level's forces into the Frame.
+        respa_store,  ///< Store the Frame's forces, energies, virial.
+        respa_sum,    ///< Sum forces, energies, virial over levels.
     };
     void walk_begin_(BigInt step_idx, bool graphed);
     /// Every op of `phase` that runs on rRESPA `level` (-1: every op), with
@@ -234,7 +234,7 @@ class Backend {
     bool walk_graphed_ = false;
     std::size_t walk_ordinal_ = 0;
 
-    // ── rRESPA (LAMMPS src/respa.cpp), single GPU ──
+    // ── rRESPA, single GPU ──
     /// Level of every op (`ATV::md::respa_op_levels`), the step's events
     /// and the per-level device stores; compiled at component build.
     void compile_respa_();

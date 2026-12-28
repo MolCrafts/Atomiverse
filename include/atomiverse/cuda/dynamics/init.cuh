@@ -19,11 +19,9 @@ namespace md {
 /// @brief Removes net linear COM momentum every `freq` steps.
 ///
 /// CUDA sibling of `cpu::md::ZeroLinearMomentum` (`cpu::md::ZeroMomentum`
-/// alias). Mirrors LAMMPS `fix momentum N linear 1 1 1`
-/// (`velocity.cpp:738`): subtracts `P_cm / M_tot` from every atom's
-/// velocity so the net translational drift stays zero — required on
-/// stages 2/3/4 of the MSU PE protocol where Langevin + NPT coupling
-/// otherwise lets the COM walk away.
+/// alias). Subtracts `P_cm / M_tot` from every atom's velocity so the net
+/// translational drift stays zero — required on stages 2/3/4 of the MSU PE
+/// protocol where Langevin + NPT coupling otherwise lets the COM walk away.
 ///
 /// Auto-binds to `end_of_step @ +25` (same slot as the CPU sibling, so
 /// it runs after `KineticEnergy(-100)`, `NoseHooverNH(-40)`, the
@@ -43,8 +41,8 @@ namespace md {
 class ZeroMomentum : public Component {
   public:
     /// @brief Construct momentum-removal component.
-    /// @param freq Subtract every `freq` `end_of_step` invocations
-    ///        (LAMMPS default 1). `freq=0` is treated as 1.
+    /// @param freq Subtract every `freq` `end_of_step` invocations (default 1).
+    ///        `freq=0` is treated as 1.
     explicit ZeroMomentum(int freq = 1) : freq_(freq <= 0 ? 1 : freq) {}
 
     /// @brief Component name.
@@ -80,7 +78,7 @@ class ZeroMomentum : public Component {
     /// @param ctx Destroy context.
     void destroy(const DestroyContext& ctx) override;
 
-    /// @brief Removal frequency (LAMMPS `fix momentum N`).
+    /// @brief Removal frequency.
     /// @return Integer frequency (always >= 1).
     int frequency_steps() const { return freq_; }
 
@@ -93,7 +91,7 @@ class ZeroMomentum : public Component {
     void* d_scratch_ = nullptr; // acc_t[4]
 };
 
-/// @brief Maxwell-Boltzmann velocity initialization (LAMMPS `velocity create`).
+/// @brief Maxwell-Boltzmann velocity initialization.
 ///
 /// Generates Gaussian-distributed velocities at the target temperature
 /// and removes center-of-mass velocity (zero total momentum).
@@ -118,11 +116,9 @@ class ZeroMomentum : public Component {
 /// @code{.cpp}
 /// sim.set_observer(md::InitVelocity{300.0, 42});  // 300 K, seed 42
 /// @endcode
-///
-/// @see LAMMPS velocity create: https://docs.lammps.org/velocity.html
 class InitVelocity : public Component {
   public:
-    /// @brief A LAMMPS fix-like step reports under Modify.
+    /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
     ProfileCategory profile_category() const override {
         return ProfileCategory::modify;

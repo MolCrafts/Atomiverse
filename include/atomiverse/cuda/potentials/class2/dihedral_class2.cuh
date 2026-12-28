@@ -1,5 +1,5 @@
 /// @file cuda/potentials/class2/dihedral_class2.cuh
-/// @brief LAMMPS `dihedral_style class2` on CUDA (single GPU): the law of
+/// @brief Class2 dihedral on CUDA (single GPU): the law of
 ///        `potentials/class2/terms.h`, one thread per tuple.
 #pragma once
 

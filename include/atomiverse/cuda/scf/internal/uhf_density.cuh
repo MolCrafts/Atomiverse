@@ -1,7 +1,7 @@
 /// @file cuda/scf/internal/uhf_density.cuh
 /// @brief internal::UHFDensity — back-transform, P^σ, UHF energy.
 ///
-/// PySCF `uhf.make_rdm1` (occupation 1) and `uhf.energy_elec`:
+/// Density (occupation 1) and electronic energy:
 ///   E = ½ Tr[(H+Fα)Pα] + ½ Tr[(H+Fβ)Pβ] + V_nuc
 /// which equals e1 + e2 for F^σ = H + V^σ. Fully on device.
 #pragma once

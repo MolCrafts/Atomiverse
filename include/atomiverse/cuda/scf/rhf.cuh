@@ -3,12 +3,9 @@
 ///
 /// Mirror of `cpu::scf::RHF`: **constructor arguments** for parameters,
 /// **Frame** as the only public I/O. The SCF iteration is
-/// `cuda::Driver<scf::Phase>` (`fock → mix → diagonalize → density →
-/// check`), the same stage order as `MeanFieldMethod`. PySCF
-/// `scf.hf.kernel` is that loop (`get_fock` / `eig` / `make_rdm1` /
-/// `energy_tot` / convergence). `energy_elec` is the electronic piece
-/// (½ Tr((H+F)P)); `energy_tot` adds the nuclear repulsion.
-/// `scf.diis.CDIIS.update` is the mix stage.
+/// `cuda::Driver<scf::Phase>` (`fock → mix → diagonalize → density → check`),
+/// the same stage order as `MeanFieldMethod`. The electronic energy is ½
+/// Tr((H+F)P); the total adds the nuclear repulsion. The mix stage is CDIIS.
 ///
 /// Not a Component. Outer `cuda::Evaluate` / `cuda::md::MD` nest it with
 /// `set_evaluator` / `on(phase).add`, which mounts a private slot.
@@ -180,9 +177,8 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
 
     /// @brief One-shot SCF on a host Frame (H2D → staged SCF → D2H).
     ///
-    /// PySCF `scf.hf.kernel`. The total is `energy_elec` + nuclear
-    /// repulsion (`energy_tot`). Overwrites `kEnergy` [eV]. Hartree
-    /// stays on `energy()`.
+    /// The total is the electronic energy plus the nuclear repulsion.
+    /// Overwrites `kEnergy` [eV]. Hartree stays on `energy()`.
     /// @param frame System state [Å, Z]; energy written back [eV on meta].
     void run(cpu::Frame& frame);
 

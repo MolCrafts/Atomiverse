@@ -5,9 +5,8 @@
 /// order, for ik differentiation without staggered meshes, a 3-d periodic cell
 /// and point charges. `two_charge_force` and `q2 = Σq² · qqrd2e` come from
 /// `request.unit_system`. The default system is lj, where both factors are 1.
-/// The mesh this returns is `PPPM::init`. A later cell change refreshes the
-/// Green's function at those counts (`PPPM::setup`) and does not re-run
-/// `set_grid_global`.
+/// The mesh is chosen once, for the initial cell. A later cell change refreshes
+/// the Green's function at those counts and does not choose them again.
 ///
 /// Deviations, each deliberate:
 ///  * The Atomiverse stencil wraps one period, so a mesh axis is never below
@@ -44,10 +43,10 @@ struct PppmAccuracyRequest {
     long long natoms = 0;
     /// Σ q_i² over every atom [e²].
     double qsqsum = 0.0;
-    /// Fixed α [1/Å] (`kspace_modify gewald`); ≤ 0 derives it.
+    /// Fixed α [1/Å]; ≤ 0 derives it.
     double alpha = 0.0;
-    /// Fixed mesh (`kspace_modify mesh`); all three > 0 fixes it, all zero
-    /// derives it. Raised to 2·3·5 sizes.
+    /// Fixed mesh; all three > 0 fixes it, all zero derives it. Raised to 2·3·5
+    /// sizes.
     int mesh[3] = {0, 0, 0};
     /// `units` row for `two_charge` and `qqrd2e`. Default lj.
     units::UnitSystem unit_system = units::UnitSystem::lj();

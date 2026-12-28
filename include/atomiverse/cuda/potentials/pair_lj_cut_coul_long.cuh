@@ -11,28 +11,26 @@
 
 namespace ATV::cuda {
 
-/// @brief Single-GPU typed LJ + screened Coulomb tile evaluator — the CUDA
-///        twin of `cpu::PairLJCutCoulLong` (LAMMPS `lj/cut/coul/long`).
+/// @brief Single-GPU typed LJ + screened Coulomb tile evaluator — the CUDA twin
+///        of `cpu::PairLJCutCoulLong`.
 ///
-/// The LJ table is completed with LAMMPS `init_one` semantics
-/// (`core/lj_type_table.h`), identically to the CPU style: unlisted pairs
-/// mix from the diagonals (geometric ε, arithmetic σ and cutoff), a row's
-/// own cutoff is that pair's LJ cutoff, a type with no diagonal has no LJ
-/// site. Coulomb uses the global cutoff. When the resolved table is pure
-/// Lorentz–Berthelot at one cutoff without r⁻⁴ or switching, the tile kernel uses
-/// per-atom (σ/2, 2√ε) parameters (the OpenMM-benchmarked path); otherwise
-/// each pair reads its record from a device type table.
+/// The LJ table is completed by the rules of `core/lj_type_table.h`,
+/// identically to the CPU style: unlisted pairs mix from the diagonals
+/// (geometric ε, arithmetic σ and cutoff), a row's own cutoff is that pair's LJ
+/// cutoff, a type with no diagonal has no LJ site. Coulomb uses the global
+/// cutoff. When the resolved table is pure Lorentz–Berthelot at one cutoff
+/// without r⁻⁴ or switching, the tile kernel uses per-atom (σ/2, 2√ε)
+/// parameters; otherwise each pair reads its record from a device type table.
 ///
 /// Special bonds: bond-graph distances 1, 2 and 3 carry LJ / Coulomb
 /// weights. With switching every listed pair is an exception. Otherwise
 /// a pair whose nearest shell has weights ≠ (1, 1) is an
 /// exception: it is masked out of the tiles and evaluated by a sparse pass
-/// (minimum image) with the LAMMPS `PairLJCutCoulLong::compute` cutoffs, as
-/// factor_lj · (LJ − offset) inside the pair's LJ cutoff, factor_lj · r⁻⁴
-/// inside its r⁻⁴ cutoff, and the Ewald correction
-/// qq (factor_coul − erf(αr)) / r inside the Coulomb cutoff only (a bonded
-/// pair beyond it keeps its full reciprocal-space share, as on the CPU and
-/// in LAMMPS). Reciprocal PME is a separate component.
+/// (minimum image) as factor_lj · (LJ − offset) inside the pair's LJ cutoff,
+/// factor_lj · r⁻⁴ inside its r⁻⁴ cutoff, and the Ewald correction qq
+/// (factor_coul − erf(αr)) / r inside the Coulomb cutoff only (a bonded pair
+/// beyond it keeps its full reciprocal-space share, as on the CPU). Reciprocal
+/// PME is a separate component.
 class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
   public:
     /// @brief Construct from LJ type rows.
@@ -66,7 +64,7 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
     /// @brief Set Amber exceptions on a temporary evaluator.
     /// @return The configured evaluator by value.
     PairLJCutCoulLong set_special_bonds_amber() &&;
-    /// @brief LAMMPS `special_bonds lj a b c coul d e f`.
+    /// @brief Separate LJ and Coulomb special-bond weights.
     /// @param lj12 LJ weight of 1-2 pairs [dimensionless].
     /// @param lj13 LJ weight of 1-3 pairs [dimensionless].
     /// @param lj14 LJ weight of 1-4 pairs [dimensionless].
@@ -78,20 +76,18 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
                                          double c12, double c13, double c14) &;
     PairLJCutCoulLong set_special_bonds(double lj12, double lj13, double lj14,
                                         double c12, double c13, double c14) &&;
-    /// @brief LAMMPS `pair_modify shift`: subtract each pair's LJ energy at
-    ///        its own LJ cutoff. Default on, as on the CPU style. OpenMM
-    ///        comparisons run it off.
+    /// @brief Energy shift: subtract each pair's LJ energy at its own LJ
+    ///        cutoff. Default on, as on the CPU style.
     /// @param on Whether LJ energies are shifted.
     /// @return This evaluator (lvalue) or the moved evaluator (rvalue).
     PairLJCutCoulLong& set_energy_shift(bool on) &;
     PairLJCutCoulLong set_energy_shift(bool on) &&;
-    /// @brief GROMACS `vdw-modifier = force-switch`: from `inner` to each
-    ///        pair's LJ cutoff the r⁻¹² and r⁻⁶ forces gain a quadratic and
-    ///        cubic term so force and its derivative vanish at the cutoff;
-    ///        the energy is the matching integral, zero at the cutoff
-    ///        (`set_energy_shift` is then moot). Bonded pairs (any
-    ///        special tier) keep the unswitched LJ, as GROMACS listed pairs
-    ///        do. Incompatible with `set_tail_correction`.
+    /// @brief Force switch: from `inner` to each pair's LJ cutoff the r⁻¹² and
+    ///        r⁻⁶ forces gain a quadratic and cubic term so force and its
+    ///        derivative vanish at the cutoff; the energy is the matching
+    ///        integral, zero at the cutoff (`set_energy_shift` is then moot).
+    ///        Bonded pairs (any special tier) keep the unswitched LJ.
+    ///        Incompatible with `set_tail_correction`.
     /// @param inner Switch radius r₁ [Å]; 0 (default) disables the switch.
     ///        `build()` throws unless r₁ is below every active LJ cutoff.
     /// @return `*this` (lvalue) or the moved evaluator (rvalue).
@@ -99,7 +95,7 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
     PairLJCutCoulLong& set_force_switch(double inner) &;
     PairLJCutCoulLong set_force_switch(double inner) &&;
 
-    /// @brief LAMMPS `pair_modify tail yes`, the CUDA twin of
+    /// @brief Analytic tail correction, the CUDA twin of
     ///        `cpu::PairLJCutCoulLong::set_tail_correction`: per-type counts
     ///        at `build()`; each step whose energy or virial is requested
     ///        adds E = etail/V and ptail/V on each diagonal virial component

@@ -3,12 +3,11 @@
 ///
 /// Replaces `VelocityVerlet` and thermostats peculiar velocities itself.
 /// The flow (cell, strain clock, flip decision) and the Nosé–Hoover chain
-/// live in device memory: end_of_step deforms the cell and decides a box
-/// flip on the device; the next pre_exchange executes it on the device
-/// (LAMMPS `fix deform` `flip yes`), and the cell motion makes the neighbor
-/// gate rebuild. The host never reads the cell back during a run.
-/// `changes_box` is true at `end_of_step` and, when a flip is possible, at
-/// `pre_exchange`. CUDA-free header.
+/// live in device memory: end_of_step deforms the cell and decides a box flip
+/// on the device; the next pre_exchange executes it on the device, and the cell
+/// motion makes the neighbor gate rebuild. The host never reads the cell back
+/// during a run. `changes_box` is true at `end_of_step` and, when a flip is
+/// possible, at `pre_exchange`. CUDA-free header.
 #pragma once
 
 #include "atomiverse/cuda/component/integrator.cuh"
@@ -27,15 +26,14 @@ namespace ATV {
 namespace cuda {
 namespace md {
 
-/// @brief NVT SLLOD with one ERATE direction and `remap v`.
-/// Supply peculiar velocities on input. After integration the Frame holds
-/// laboratory velocities. Shear follows LAMMPS stable_22Jul2025.
-/// Extension uses the reversible split drift.
+/// @brief NVT SLLOD with one strain-rate direction and velocity remap. Supply
+/// peculiar velocities on input. After integration the Frame holds laboratory
+/// velocities. Shear couples through the original peculiar velocity. Extension
+/// uses the reversible split drift.
 ///
 /// Parameters as `cpu::md::NvtSllod`: temperature [K], `Tdamp` [fs],
 /// timestep [fs], engineering rate [1/fs], Voigt direction 0..5
-/// (`x y z yz xz xy`) and the Nosé–Hoover chain length `tchain`
-/// (LAMMPS `fix nvt/sllod` default 1).
+/// (`x y z yz xz xy`) and the Nosé–Hoover chain length `tchain` (default 1).
 class NvtSllod : public cuda::Integrator, public cuda::TimestepProvider {
   public:
     /// @brief Publishes the step to `cuda::md::MD` (timestep protocol).
@@ -45,11 +43,11 @@ class NvtSllod : public cuda::Integrator, public cuda::TimestepProvider {
     /// @return The constructor `dt_fs` [fs].
     double timestep() const override { return dt_; }
     /// @param temperature_K Target temperature [K].
-    /// @param tau_fs Thermostat damping time (LAMMPS `Tdamp`) [fs].
+    /// @param tau_fs Thermostat damping time [fs].
     /// @param dt_fs Timestep [fs].
     /// @param rate_per_fs Engineering strain rate [1/fs].
     /// @param direction Voigt index 0..5: x y z yz xz xy.
-    /// @param tchain Nosé–Hoover chain length (>= 1; LAMMPS `tchain`).
+    /// @param tchain Nosé–Hoover chain length (>= 1).
     NvtSllod(double temperature_K, double tau_fs, double dt_fs,
              double rate_per_fs, int direction, int tchain = 1);
     ~NvtSllod() override;
@@ -87,7 +85,7 @@ class NvtSllod : public cuda::Integrator, public cuda::TimestepProvider {
     void launch(const LaunchContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
 
-    /// @brief Current Nosé–Hoover chain (LAMMPS `eta`, `eta_dot`).
+    /// @brief Current Nosé–Hoover chain.
     ///
     /// Diagnostic: synchronizes the device and copies the chain back, so it
     /// is for after a run (or tests), never inside a step.

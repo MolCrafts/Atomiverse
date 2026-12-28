@@ -1,5 +1,5 @@
 /// @file cuda/scf/ccsd.cu
-/// @brief Spatial RCCSD, following PySCF cc/rccsd.py and cc/rintermediates.py.
+/// @brief Spatial RCCSD.
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"

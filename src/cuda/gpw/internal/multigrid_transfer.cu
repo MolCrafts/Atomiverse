@@ -2,9 +2,9 @@
 /// @brief Device spectral prolong / restrict (see header).
 ///
 /// Convention matches `cpu::gpw::prolong_fft` / `restrict_fft`: unnormalized
-/// c2c forward/backward (cuFFT Z2Z ≡ FFTW c2c), mode embedding by signed
-/// frequency with Nyquist half/half split, prolong spectral scale Nf/Nc,
-/// both paths inverse-normalize by 1/Nf.
+/// c2c forward/backward (cuFFT Z2Z), mode embedding by signed frequency with
+/// Nyquist half/half split, prolong spectral scale Nf/Nc, both paths
+/// inverse-normalize by 1/Nf.
 
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/multigrid_transfer.cuh"

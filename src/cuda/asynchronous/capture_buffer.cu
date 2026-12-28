@@ -521,9 +521,9 @@ void AsyncConsumer::build(const BuildContext& ctx) {
 
 void AsyncConsumer::before_launch(const LaunchContext& ctx) {
     // In-loop: the end of the step with zero-based index ctx.step, labelled
-    // with the completed-step count (LAMMPS `update->ntimestep`). In-loop
-    // labels strictly increase, so every in-loop execution is admitted —
-    // replayed or eager — and launch() enqueues it.
+    // with the completed-step count. In-loop labels strictly increase, so every
+    // in-loop execution is admitted — replayed or eager — and launch() enqueues
+    // it.
     admitted_ = false;
     if (!buffer_)
         throw std::logic_error(capture_name() + ": capture before build()");
@@ -560,8 +560,7 @@ void AsyncConsumer::capture_now(const LaunchContext& ctx, BigInt step,
 }
 
 void AsyncConsumer::setup_output(const LaunchContext& ctx) {
-    // LAMMPS src/output.cpp Output::setup, e8c4c278a8. Copyright (2003)
-    // Sandia Corporation. GPL-2.0-only.
+    // Setup captures the current step for every consumer on cadence.
     const int every = frequency();
     if (every > 0 && ctx.step % every != 0)
         return;
@@ -571,8 +570,7 @@ void AsyncConsumer::setup_output(const LaunchContext& ctx) {
 }
 
 void AsyncConsumer::final_output(const LaunchContext& ctx) {
-    // LAMMPS src/min.cpp Min::run, e8c4c278a8: the final state of a
-    // minimization stopped early, unless already written.
+    // The final state of a minimization stopped early, unless already written.
     // Bounded submission drains the ledger before this call, so the
     // worker's last valid delivery is visible even after invalid tickets.
     if (ctx.runtime.opt.batch)

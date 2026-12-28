@@ -1,5 +1,5 @@
 /// @file cuda/potentials/bond.cuh
-/// @brief LAMMPS-style abstract base for bonded 2-body styles (CUDA).
+/// @brief Abstract base for bonded 2-body styles (CUDA).
 ///
 /// Mirror of `cpu::Bond` shape. No multi-rank DD on the CUDA backend
 /// today; `select_owned_tuples` is a shim returning `0..n_bonds-1`
@@ -25,7 +25,7 @@ class Bond : public cuda::Potential {
     ProfileCategory profile_category() const override {
         return ProfileCategory::bond;
     }
-    /// @brief rRESPA: computes on the `bond` level (LAMMPS `level_bond`).
+    /// @brief rRESPA: computes on the `bond` level.
     std::optional<ATV::md::RespaTerm> respa_term() const override {
         return ATV::md::RespaTerm::bond;
     }

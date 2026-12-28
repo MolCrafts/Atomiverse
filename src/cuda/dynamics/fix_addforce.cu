@@ -1,6 +1,6 @@
 /// @file cuda/dynamics/fix_addforce.cu
-/// @brief Constant path of LAMMPS stable_22Jul2025 src/fix_addforce.cpp,
-/// FixAddForce::post_force, with orthorhombic Domain::unmap.
+/// @brief Constant added force, with its energy from unwrapped coordinates in
+///        an orthorhombic cell.
 #include "atomiverse/cuda/dynamics/fix_addforce.cuh"
 
 #include <stdexcept>

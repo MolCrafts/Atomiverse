@@ -190,9 +190,9 @@ class RhfConverged : public cuda::Criterion {
     ATV::Verdict verdict(const cuda::LoopState& state) override {
         if (!slot_ || !slot_->cycle)
             return ATV::Verdict::Continue;
-        // PySCF kernel: stop when |ΔE| and the orbital gradient are inside
-        // tolerance. This path judges the density residual the check stage
-        // wrote (device flag or host `workspace.converged`).
+        // Stop when |ΔE| and the orbital gradient are inside tolerance. This
+        // path judges the density residual the check stage wrote (device flag
+        // or host `workspace.converged`).
         if (slot_->cycle->poll_converged(state.runtime.stream, state.iteration))
             return ATV::Verdict::Converged;
         return ATV::Verdict::Continue;

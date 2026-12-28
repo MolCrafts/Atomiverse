@@ -1,5 +1,4 @@
 /// Gauss–Stanton spin-orbital equations, as in cpu/scf/internal/uccsd_cycle.cpp.
-/// PySCF cc/uccsd.py: update_amps, energy, amplitudes_to_vector.
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/component/context.cuh"

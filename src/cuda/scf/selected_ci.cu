@@ -1,5 +1,5 @@
-// PySCF 2.15.1 selected_ci.enlarge_space, kernel_float_space and
-// lib/mcscf/select_ci.c SCIselect_strs. See regressions/scf/selected-ci.
+// Selected-CI space enlargement and iterative solution. See
+// regressions/scf/selected-ci.
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
 #include "atomiverse/cpu/scf/internal/selected_ci.h"
 #include "atomiverse/cpu/units/frame.h"

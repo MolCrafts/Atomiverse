@@ -9,15 +9,15 @@
 /// with CPU. The SEMANTIC field set mirrors `cpu::Frame`
 /// (same physical quantities), but the topology REPRESENTATION is
 /// deliberately dual on this backend: the single-GPU path uses the flat
-/// `BondList/AngleList/DihedralList` device arrays (transfer-friendly;
-/// the CUDA kernels have not been ported to per-atom topology, so
-/// `cpu::to_cuda` re-flattens from the CPU per-atom layout on every
-/// H2D transfer), while the multi-GPU domain-decomposition path carries
-/// the per-atom SoA (global-tag partners) needed for migration. CPU is
-/// blocks+meta+box with per-atom topology columns only. Per the
-/// docs/developer/project-contract.md Frame purity rule the frame carries only fundamental physical
-/// quantities: method-specific scratch (the SCF workspace, the neighbor
-/// pair list) is owned by the components that compute it, not by the frame.
+/// `BondList/AngleList/DihedralList` device arrays (transfer-friendly; the CUDA
+/// kernels do not read per-atom topology, so `cpu::to_cuda` re-flattens from
+/// the CPU per-atom layout on every H2D transfer), while the multi-GPU
+/// domain-decomposition path carries the per-atom SoA (global-tag partners)
+/// needed for migration. CPU is blocks+meta+box with per-atom topology columns
+/// only. Per the docs/developer/project-contract.md Frame purity rule the frame
+/// carries only fundamental physical quantities: method-specific scratch (the
+/// SCF workspace, the neighbor pair list) is owned by the components that
+/// compute it, not by the frame.
 ///
 /// @see cpu::Frame for the host-side counterpart
 /// @see core/system_scalars.h for the shared system-scalar bundle

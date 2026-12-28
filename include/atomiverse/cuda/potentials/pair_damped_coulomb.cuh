@@ -65,7 +65,7 @@ class DampedPair final : public Potential, public NeighborConsumer {
     std::unique_ptr<State> state_;
 };
 } // namespace internal
-/// @brief Damped shifted force Coulomb with LAMMPS polynomial screening.
+/// @brief Damped shifted force Coulomb with polynomial screening.
 using PairCoulDSF = internal::DampedPair<true>;
 /// @brief Wolf Coulomb with independent energy and force shifts.
 using PairCoulWolf = internal::DampedPair<false>;

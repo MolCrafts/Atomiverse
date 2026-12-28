@@ -30,8 +30,8 @@
 /// `VeffBuilder`, `DensityBuilder::finish`, `pulay_mix`, `ConvergenceCheck`,
 /// `iteration_energy`), including every cutoff, floor and G = 0 special case.
 /// It is deliberately NOT bit-exact against the CPU:
-///   * cuFFT and FFTW use different butterfly orders, so ρ(r) / V_eff(r) and
-///     everything downstream differ at the ~1e-15 relative level.
+///   * cuFFT and the CPU FFT use different butterfly orders, so ρ(r) / V_eff(r)
+///     and everything downstream differ at the ~1e-15 relative level.
 ///   * Reductions here are fixed-geometry trees; the CPU sums serially. Tree
 ///     summation carries √N·ε error against the CPU's N·ε, i.e. the device is
 ///     slightly MORE accurate, not less.
@@ -154,9 +154,9 @@ class DeviceDensity {
         const cufftDoubleComplex* potential;
     };
 
-    /// @brief XC of a final orbital density for NLCC derivatives (QE
-    ///        force_cc / stres_cc). Overwrites this object's XC outputs;
-    ///        the SCF densities are untouched. Stream-ordered, no sync.
+    /// @brief XC of a final orbital density for NLCC derivatives. Overwrites
+    ///        this object's XC outputs; the SCF densities are untouched.
+    ///        Stream-ordered, no sync.
     /// @param up Orbital density ρ(G) (restricted) or ρ↑(G), ng0 entries.
     /// @param down ρ↓(G) on the spin path, null when restricted.
     /// @return Augmented densities and the potential on the device.

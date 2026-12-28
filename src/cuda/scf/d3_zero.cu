@@ -1,6 +1,6 @@
 /// @file cuda/scf/d3_zero.cu
-/// @brief Directed cluster evaluation of simple-dftd3 1.7.0 molecular
-/// ncoord.f90, model.f90 and damping/{zero,rational}.f90. See the molecular D3 pins.
+/// @brief Directed cluster evaluation of the molecular D3 coordination numbers,
+///        C6 model and zero/rational damping. See the molecular D3 pins.
 #include "atomiverse/core/dispersion/internal/d3_zero.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cuda/device/allocation.cuh"

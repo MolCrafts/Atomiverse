@@ -73,7 +73,6 @@ void b88_exchange_spin(double rho_s, double sigma_ss, double& ex_s,
                        double& vrho_s, double& vsigma_ss, double beta,
                        double gamma) {
     // Empty spin channel: exact zero on every channel.
-    // dens_threshold early-return for B88 exchange.
     if (rho_s <= kRhoMin) {
         ex_s = 0.0;
         vrho_s = 0.0;

@@ -264,8 +264,7 @@ __global__ void pairs(View data, D3Damping damping) {
 }
 
 /// D2 pair sum: one (left <= right) pair per block row, its translations
-/// strided over `gridDim.x` blocks (QE `energy_london`, `force_london`,
-/// `stres_london`).
+/// strided over `gridDim.x` blocks.
 __global__ void london_pairs(View data, const london::D2Pair* tables,
                              double cutoff2) {
     const int left = blockIdx.z, right = blockIdx.y;

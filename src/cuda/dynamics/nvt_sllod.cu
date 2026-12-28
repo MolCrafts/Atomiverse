@@ -1,15 +1,9 @@
 /// @file cuda/dynamics/nvt_sllod.cu
 /// @brief Device NVT SLLOD. Scalar laws are `core/sllod_flow.h`.
 ///
-/// Step structure ported from LAMMPS `src/fix_nh.cpp` (FixNH
-/// initial/final_integrate, nhc_temp_integrate, nh_v_temp),
-/// `src/fix_nvt_sllod.cpp` and `src/fix_deform.cpp` (end_of_step,
-/// pre_exchange flip), SHA e8c4c278a8599165a0321ebfcb4e4046ef79ad79.
-/// Shear: stable_22Jul2025 FixNVTSllod::nh_v_temp, FixNH::nve_x and
-/// Domain::remap_all, SHA c7ae612a9497437412cb787b78769570f48653dd.
-/// Copyright (2003) Sandia Corporation. Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software. GPL-2.0-only.
+/// One step is a chain half-step, a peculiar kick, the drift with the flow, the
+/// second kick and chain half-step, then the deformation of the cell and, when
+/// due, its flip.
 ///
 /// Every control decision of a step (thermostat scale, deformed cell, box
 /// flip) is made on the device from device-resident state; the host only
@@ -59,11 +53,11 @@ struct ChainArgs {
     double kT;     ///< [energy].
     double dt;
     bool active;  ///< N_f > 0 and Q_0 > 0.
-    double ftm2v; ///< The run's LAMMPS `force->ftm2v`.
-    double mvv2e; ///< The run's LAMMPS `force->mvv2e`.
+    double ftm2v; ///< The run's force-to-acceleration factor.
+    double mvv2e; ///< The run's mass·velocity²-to-energy factor.
 };
 
-// LAMMPS Domain::pbc / image_flip image bookkeeping for one row.
+// Image bookkeeping of a wrap or a flip for one row.
 __device__ __forceinline__ void add_image_shift(ImageInt* image, int i,
                                                 const int shift[3]) {
     if (image == nullptr)
@@ -129,10 +123,9 @@ kick_bias(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
     vz[i] = static_cast<mixed_t>(uz);
 }
 
-// Peculiar KE (LAMMPS ComputeTempDeform::compute_scalar), optionally after
-// the final half kick (FixNH::final_integrate nve_v fused in), and the last
-// block's chain half-step on the fresh value. A frozen run (or one whose
-// forces are not consumable) returns from every block, so no ticket moves.
+// Peculiar KE, optionally after the final half kick (fused in), and the last
+// block's chain half-step on the fresh value. A frozen run (or one whose forces
+// are not consumable) returns from every block, so no ticket moves.
 template <bool Kick>
 __global__ void measure_thermostat(
     mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
@@ -262,9 +255,8 @@ nve_x(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
     vz[i] = static_cast<mixed_t>(uz);
 }
 
-// FixDeform::pre_exchange on the device: when end_of_step decided a flip,
-// every owned row gets Domain::image_flip and the remap into the flipped
-// cell (position only); the last block then installs the
+// When end_of_step decided a flip, every owned row gets new image flags and the
+// remap into the flipped cell (position only); the last block then installs the
 // flipped tilts in the flow and the cell and clears the decision. Without
 // a pending flip every block returns before the ticket.
 __global__ void flip_box(pos_t* __restrict__ x, pos_t* __restrict__ y,
@@ -288,7 +280,8 @@ __global__ void flip_box(pos_t* __restrict__ x, pos_t* __restrict__ y,
         double px = load_position(x, xc, i);
         double py = load_position(y, yc, i);
         double pz = load_position(z, zc, i);
-        // Null h_rate suppresses the velocity jump for Domain::remap_all.
+        // Null h_rate suppresses the velocity jump: the flip moves positions
+        // only.
         double ux = 0, uy = 0, uz = 0;
         int shift[3];
         ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flipped.h, flipped.h_inv,
@@ -312,9 +305,9 @@ __global__ void flip_box(pos_t* __restrict__ x, pos_t* __restrict__ y,
     }
 }
 
-// FixDeform::end_of_step on the device: advance the strain clock, write the
-// deformed cell and decide the flip (sllod_advance_box). The host checked
-// the deterministic edge positivity before enqueueing.
+// On the device: advance the strain clock, write the deformed cell and decide
+// the flip (sllod_advance_box). The host checked the deterministic edge
+// positivity before enqueueing.
 __global__ void advance_box(geom_t* __restrict__ box, Device* d,
                             const ForceFault* fault) {
     if (state_frozen(fault))
@@ -533,7 +526,7 @@ void NvtSllod::launch(const LaunchContext& ctx) {
             kicked_ = true;
         }
         if (!measured_) {
-            // FixNH::setup: the first half-step measures the temperature.
+            // The first half-step measures the temperature.
             measure_thermostat<false><<<grid, block, 0, stream>>>(
                 a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.x, a.y, a.z, a.x_corr,
                 a.y_corr, a.z_corr, a.mass, d, chain, n, frame.force_fault,

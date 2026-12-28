@@ -963,9 +963,9 @@ struct FrozenFunctionalWorkspace::Impl {
         value.fixed_spin_prefix_exact = fixed_spin.has_value();
     }
     // Force and virial terms of the final orbital ensemble, all enqueued on
-    // the stream: local, nonlocal per k-point, kinetic, Hartree and XC.
-    // NLCC: XC of the orbital density plus the core (QE force_cc,
-    // stres_cc) feeds the core force, the XC virial and the core strain term.
+    // the stream: local, nonlocal per k-point, kinetic, Hartree and XC. NLCC:
+    // XC of the orbital density plus the core feeds the core force, the XC
+    // virial and the core strain term.
     void enqueue_derivatives(DeviceDensity& den, DeviceBandSolver& solver) {
         if (need_stress)
             ATV_CUDA_CHECK(cudaMemsetAsync(

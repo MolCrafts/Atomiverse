@@ -26,9 +26,9 @@ __device__ unsigned long long g_mask_generation = 0;
 } // namespace
 
 // ---------------------------------------------------------------------------
-// CSR interaction masks at SEARCH radius (rc+skin) — production OpenMM path.
-// Geometry assigns one warp per CSR tile; exclusion baking then clears
-// exception bits in the existing multi-word masks.
+// CSR interaction masks at SEARCH radius (rc+skin) — production path. Geometry
+// assigns one warp per CSR tile; exclusion baking then clears exception bits in
+// the existing multi-word masks.
 // ---------------------------------------------------------------------------
 // One thread per cluster slot owns that slot's mask rows. It looks up the tile
 // and bit of each excluded partner (a CSR row lists its clusters in ascending
@@ -95,12 +95,8 @@ bool launch_bake_csr_exclusions(const int* row_ptr, const int* col_idx,
     return true;
 }
 
-// A warp owns one CSR tile, matching the OpenMM warp/tile work partition
-// (platforms/cuda/src/kernels/nonbonded.cu, SHA
-// 3a2326d0dd091229eaa4c0d7b5ad1001d5fe376e). The geometric predicate and
-// mask layout remain ATV-native; no OpenMM source is copied. The live entry
-// count is read on the device and the grid strides over it, so a rebuild
-// never reports its size to the host.
+// A warp owns one CSR tile. The live entry count is read on the device and the
+// grid strides over it, so a rebuild never reports its size to the host.
 template <bool Ortho, typename T>
 __global__ __launch_bounds__(128) void compute_csr_masks_k(
     const pos_t* __restrict__ cluster_x, const pos_t* __restrict__ cluster_y,
@@ -200,12 +196,8 @@ void launch_compute_csr_masks(const pos_t* cluster_x, const pos_t* cluster_y,
 // block (ticket counter) consumes motion and the forced flag, publishes the
 // decision and selects the conditional rebuild body. No host read.
 //
-// Box change follows LAMMPS Neighbor::check_distance (src/neighbor.cpp,
-// SHA e8c4c278a8599165a0321ebfcb4e4046ef79ad79; Copyright (2003) Sandia
-// Corporation, GPL-2.0-only): the half-skin trigger shrinks by the motion
-// of the cell corners since the reference build (`core/neighbor_check.h`),
-// and a cell change that alone consumes the skin rebuilds. A changing cell
-// therefore no longer rebuilds on every step.
+// A box change shrinks the trigger by the motion of the cell corners, so a
+// changing cell does not rebuild on every step.
 // ---------------------------------------------------------------------------
 // The trigger is computed once per block in FP64 from the FP64 cells; the
 // motion test runs on the primary coordinates against a cell narrowed once
@@ -215,9 +207,9 @@ constexpr T kInfinity = std::numeric_limits<T>::infinity();
 template <typename T>
 constexpr T kEpsilon = std::numeric_limits<T>::epsilon();
 
-// OpenMM's singlePeriodicCopy criterion from one cluster's live coordinates
-// (one warp = one cluster; every lane participates, pad lanes as `live =
-// false`). A reused Hilbert cluster then needs no assumption about its
+// Whether one periodic copy serves the whole cluster, from one cluster's live
+// coordinates (one warp = one cluster; every lane participates, pad lanes as
+// `live = false`). A reused Hilbert cluster then needs no assumption about its
 // motion within the skin; wide clusters keep the per-pair minimum image.
 template <typename T>
 __device__ __forceinline__ void
@@ -253,13 +245,13 @@ publish_cluster_image(bool live, T x, T y, T z, const BoxGeometry<T>& box,
 
 // One thread per cluster slot: read the slot's atom once, publish it as the
 // live cluster position and fold it into its cluster's image. With `Gate`
-// the same read drives the skin test against the slot-ordered reference of
-// the last rebuild — every block reduces "an atom moved more than the LAMMPS
-// check_distance trigger (`core/neighbor_check.h`; a cell change that alone
-// consumes the skin rebuilds)" and the last block sets the conditional
-// rebuild handle. The trigger is computed once per block in FP64 from the
-// FP64 cells; the motion test runs on the primary coordinates against a
-// cell narrowed once to the scratch type.
+// the same read drives the skin test against the slot-ordered reference of the
+// last rebuild — every block reduces "an atom moved more than the displacement
+// trigger (`core/neighbor_check.h`; a cell change that alone consumes the skin
+// rebuilds)" and the last block sets the conditional rebuild handle. The
+// trigger is computed once per block in FP64 from the FP64 cells; the motion
+// test runs on the primary coordinates against a cell narrowed once to the
+// scratch type.
 #ifdef ATV_GPU_HIP
 struct SkinGateHandle {};
 #else

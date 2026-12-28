@@ -283,12 +283,9 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
             const int phase = slot_of(ATV::minimizer::Phase::force);
             this->backend_->execute_phases(0, phase, phase + 1);
         };
-        // LAMMPS src/min.cpp Min::setup → Output::setup, e8c4c278a8
-        // (Copyright (2003) Sandia Corporation, GPL-2.0-only): the
-        // initial state is written as step 0; iteration s ends at
-        // completed iteration s + 1 (`++update->ntimestep`). The
-        // budget's last iteration is `update->laststep`: thermo prints
-        // it whatever the cadence (`samples_final_step`).
+        // The initial state is written as step 0; iteration s ends at completed
+        // iteration s + 1. Thermo prints the budget's last iteration whatever
+        // the cadence (`samples_final_step`).
         this->backend_->setup_output(0);
         this->backend_->set_report_step(max_iter - 1);
         BigInt iters = 0;
@@ -363,10 +360,9 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
         if (projected)
             projected->finish(frame, {context, backend_->frame()});
         this->backend_->set_report_step(-1);
-        // LAMMPS Min::run: a stop before MAXITER forces output of the
-        // final state (dumps and thermo, each unless already written).
-        // The verdict is host-side already; this enqueues device work
-        // and reads nothing back.
+        // A stop before the iteration budget forces output of the final state
+        // (dumps and thermo, each unless already written). The verdict is
+        // host-side already; this enqueues device work and reads nothing back.
         if (stopped)
             this->backend_->final_output(iters);
         opt.batch = nullptr;

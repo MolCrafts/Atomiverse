@@ -1,5 +1,5 @@
 /// @file kokkos/potentials/pair_lj_cut.cpp
-/// @brief Serial execution-space port of LAMMPS `lj/cut/kk` pair kernel.
+/// @brief Shifted LJ 12-6 pair kernel on a serial execution space.
 
 #include "atomiverse/kokkos/potentials/pair_lj_cut.h"
 
@@ -16,7 +16,7 @@ namespace ATV {
 namespace kokkos {
 namespace {
 
-/// LAMMPS `PairLJCutKokkos::compute_fpair` (STACKPARAMS arithmetic).
+/// Pair force divided by r.
 KOKKOS_INLINE_FUNCTION double compute_fpair(double rsq, double lj1,
                                             double lj2) {
     const double r2inv = 1.0 / rsq;
@@ -24,7 +24,7 @@ KOKKOS_INLINE_FUNCTION double compute_fpair(double rsq, double lj1,
     return r6inv * Kokkos::fma(lj1, r6inv, -lj2) * r2inv;
 }
 
-/// LAMMPS `PairLJCutKokkos::compute_evdwl`.
+/// Pair energy.
 KOKKOS_INLINE_FUNCTION double compute_evdwl(double rsq, double lj3, double lj4,
                                             double offset) {
     const double r2inv = 1.0 / rsq;
@@ -115,8 +115,8 @@ double PairLJCut::evaluate(std::span<const double> x, std::span<const double> y,
 
     ensure_kokkos();
 
-    // Caller-side clear, same role as LAMMPS force clear before pair_compute.
-    // The HALF kernel then accumulates; it does not zero inside the atom loop.
+    // Caller-side clear. The half-list kernel then accumulates; it does not
+    // zero inside the atom loop.
     std::fill(fx.begin(), fx.end(), 0.0);
     std::fill(fy.begin(), fy.end(), 0.0);
     std::fill(fz.begin(), fz.end(), 0.0);
@@ -143,9 +143,8 @@ double PairLJCut::evaluate(std::span<const double> x, std::span<const double> y,
     const double offset = offset_;
     const double cutsq = cutsq_;
 
-    // Host path of pair_compute: parallel_reduce over local atoms, not the
-    // GPU TeamPolicy. Kokkos::Serial is the CPU execution space of this
-    // foothold (HALF newton scatter is not atomic).
+    // One reduction over local atoms on the serial execution space: the
+    // half-list scatter is not atomic.
     double energy = 0.0;
     Kokkos::parallel_reduce(
         Kokkos::RangePolicy<Kokkos::Serial>(0, n_int),

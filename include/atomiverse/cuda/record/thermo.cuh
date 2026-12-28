@@ -2,7 +2,7 @@
 /// @brief Thermo -- header-only thermodynamic output recorder (an
 ///        asynchronous consumer of the shared capture buffer).
 ///
-/// @see ATV::ThermoStyle for the shared LAMMPS keyword set and format
+/// @see ATV::ThermoStyle for the shared keyword set and format
 #pragma once
 
 #include <cmath>
@@ -20,24 +20,22 @@
 namespace ATV {
 namespace cuda {
 
-/// @brief Thermodynamic output (LAMMPS `thermo N` + `thermo_style custom`).
+/// @brief Thermodynamic output.
 ///
 /// Reads the system scalars and the cell of each captured step from the
 /// driver's shared capture buffer (`cuda::CaptureBuffer`), frozen on the
 /// compute stream at the end of that step, so the line printed for step N is
 /// the step-N state. The keywords decide what the force field evaluates on
 /// those steps (`demand()`): `pe`, `etotal` and `econserve` need the energy,
-/// the pressure keywords the virial. Like LAMMPS, the last step of every run
-/// is printed too.
+/// the pressure keywords the virial. The last step of every run is printed too.
 ///
-/// **Step convention (LAMMPS `thermo`).** The `step` column is the number of
-/// completed MD steps and the line reports the state after exactly that many
-/// steps (LAMMPS `update->ntimestep`). At the start of every run
-/// `setup_output` prints the header and the current state (LAMMPS
-/// `Output::setup`: step 0 on a fresh run; a continued run repeats the
-/// previous run's last step under a new header, as LAMMPS does). The loop
-/// prints after completed steps every, 2·every, … and on the run's last
-/// step, so `run(frame, 1000)` at every 100 prints steps 0, 100, …, 1000.
+/// **Step convention.** The `step` column is the number of completed MD steps
+/// and the line reports the state after exactly that many steps. At the start
+/// of every run `setup_output` prints the header and the current state (step 0
+/// on a fresh run; a continued run repeats the previous run's last step under a
+/// new header). The loop prints after completed steps every, 2·every, … and on
+/// the run's last step, so `run(frame, 1000)` at every 100 prints steps 0, 100,
+/// …, 1000.
 ///
 /// @code{.cpp}
 /// sim.on(md::Phase::end_of_step).add(Thermo{100});                // default
@@ -46,10 +44,10 @@ namespace cuda {
 /// @endcode
 class Thermo : public AsyncRecorder {
   public:
-    /// @param every Print cadence [steps]; 0 prints the first and last step
-    ///        of each run only (LAMMPS `thermo 0`).
-    /// @param keywords `thermo_style custom` keywords; empty selects the
-    ///        LAMMPS default `step temp pe ke etotal`.
+    /// @param every Print cadence [steps]; 0 prints the first and last step of
+    ///        each run only.
+    /// @param keywords column keywords; empty selects the default
+    ///        `step temp pe ke etotal`.
     /// @param filename Optional second sink for the same lines.
     explicit Thermo(int every = 1, std::vector<std::string> keywords = {},
                     std::string filename = "")
@@ -63,7 +61,7 @@ class Thermo : public AsyncRecorder {
     std::string name() const override { return "thermo"; }
     /// @brief Fires after completed steps every, 2·every, …; with every 0
     ///        never on cadence (a phase no step matches), so only the setup
-    ///        line and the run's last step print (LAMMPS `thermo 0`).
+    ///        line and the run's last step print.
     int frequency() const override { return every_ > 0 ? every_ : 1; }
     int frequency_phase() const override {
         return every_ > 0 ? every_ - 1 : -1;
@@ -79,8 +77,7 @@ class Thermo : public AsyncRecorder {
     CaptureColumns capture_columns() const override { return {}; }
 
     /// @brief Start of every run: header + the current state's line,
-    ///        unconditionally (LAMMPS `Output::setup` calls
-    ///        `thermo->header(); thermo->compute(0)` on every run).
+    ///        unconditionally (header and first row on every run).
     void setup_output(const LaunchContext& ctx) override {
         capture_now(ctx, ctx.step, CaptureKind::setup);
     }
@@ -120,7 +117,7 @@ class Thermo : public AsyncRecorder {
         sample.ndof = runtime_->md.n_dof_global;
         sample.boltz = boltz_;
         sample.nktv2p = pressure_scale_;
-        // The setup line opens a run (LAMMPS prints the header per run).
+        // The setup line opens a run (one header per run).
         if (v.kind == CaptureKind::setup || !header_printed_) {
             ATV_INFO("{}", style_.header());
             header_printed_ = true;

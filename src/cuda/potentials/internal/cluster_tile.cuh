@@ -3,10 +3,8 @@
 ///        kernel over a `cuda::tile` term (`cuda/potentials/pair_kernel.cuh`),
 ///        shared by every short-range pair style.
 ///
-/// Algorithm reference: OpenMM nonbonded.cu and findInteractingBlocks.cu,
-/// commit 3a2326d0dd091229eaa4c0d7b5ad1001d5fe376e (packed J atoms, warp data
-/// exchange, single periodic copy). The implementation is ATV-native, with
-/// no copied OpenMM source.
+/// J atoms are packed, a warp exchanges its data by rotation, and a cluster
+/// whose extent allows it uses a single periodic copy.
 ///
 /// Per neighbor rebuild (a hook inside the list's rebuild body): the baked
 /// CSR masks are packed into upper-triangle tiles of one 32-atom I cluster
@@ -80,9 +78,9 @@ __global__ void gather_tile_params(
 template <class Term>
 inline constexpr bool soft_term = requires(Term term) { term.law.lambda; };
 
-// Like OpenMM's nonbonded energy buffer, each producer writes a disjoint
-// partial; a separate reduction avoids serializing every force block on one
-// system energy/stress address. The caller supplies its block size to CUB.
+// Each producer writes a disjoint partial; a separate reduction avoids
+// serializing every force block on one system energy/stress address. The caller
+// supplies its block size to CUB.
 template <bool Virial, int BlockSize, bool Derivative = false>
 __device__ void tally(acc_t e, const acc_t* v, acc_t* partial,
                       int partial_stride, int slot, acc_t derivative = 0) {

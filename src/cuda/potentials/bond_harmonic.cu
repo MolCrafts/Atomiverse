@@ -56,7 +56,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_bond_k(
             const force_t r = sqrt(rr);
             const force_t dr = r - r0[t];
             v = acc_t(K[t] * dr * dr);
-            // At coincidence LAMMPS keeps the energy but applies no force.
+            // At coincidence the energy is kept but no force is applied.
             f_over_r = r > 0 ? f_over_r * dr / r : 0;
         }
         force_t f_x = f_over_r * dx;
@@ -84,8 +84,8 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_bond_k(
     ::cuda::std::array<acc_t, 7> my_vals = {v,       my_v[0], my_v[1], my_v[2],
                                             my_v[3], my_v[4], my_v[5]};
 
-    // Null energy/stress: the step has no eflag/vflag (LAMMPS ev_set). The
-    // pointers are uniform, so skipping the collective is safe.
+    // Null energy/stress: the step has no eflag/vflag. The pointers are
+    // uniform, so skipping the collective is safe.
     if (energy || stress != nullptr) {
         using Reduce =
             cub::BlockReduce<::cuda::std::array<acc_t, 7>, kDefaultBlock>;

@@ -365,9 +365,9 @@ void KSpaceEwald::compute(const LaunchContext& ctx) {
     const double self_pref = longrange::self_energy_prefactor(alpha_, qqrd2e);
     const double inv4a2 = 1.0 / (4.0 * alpha_ * alpha_);
     auto* tables = static_cast<EwaldTables*>(d_tables_);
-    // Per-step LAMMPS eflag/vflag.
-    // Self, reciprocal and background energy are pair energy, as on CPU
-    // (LAMMPS `epair` includes `elong`).
+    // Per-step energy and virial requests. Self, reciprocal and background
+    // energy are pair energy, as on CPU (the pair column includes the
+    // long-range part).
     const EnergyTerm energy =
         energy_term(frame.scalars, EnergyKind::Pair, ctx.energy_requested);
     acc_t* stress = frame.scalars->stress;

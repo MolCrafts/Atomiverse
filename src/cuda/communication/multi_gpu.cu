@@ -2037,7 +2037,7 @@ void MultiGpu::compute_forces(bool read_energy) {
             angle_[s]->launch(lc);
         if (dihedral_[s])
             dihedral_[s]->launch(lc);
-        // Reciprocal-space (LAMMPS order: pair → bonded → kspace).
+        // Reciprocal-space (order: pair → bonded → kspace).
         if (kspace_[s])
             kspace_[s]->launch(lc);
     }
@@ -2194,9 +2194,9 @@ void MultiGpu::run_nve_pe(int steps, double dt, int reneigh_every) {
     compute_forces(/*read_energy=*/false); // initial pair + bonded force
     const mixed_t dtw = static_cast<mixed_t>(dt);
     // The MSU PE stage-1 deck integrates the UNRELAXED amorphous start-state
-    // with LAMMPS `fix nve/limit 0.05`, a per-step displacement cap that
-    // tames the severe initial atom overlap (plain velocity Verlet diverges
-    // within a few steps there). Å, == `fix nve/limit 0.05`.
+    // with a per-step displacement cap that tames the severe initial atom
+    // overlap (plain velocity Verlet diverges within a few steps there). Unit:
+    // Å.
     constexpr mixed_t kNveLimitXmax = mixed_t(0.05);
     if (reneigh_every < 1)
         reneigh_every = 1;

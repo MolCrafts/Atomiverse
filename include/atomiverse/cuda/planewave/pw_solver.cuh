@@ -115,7 +115,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     double tol = 1e-6;
     /// @brief Maximum SCF iterations (dimensionless).
     int max_iter = 50;
-    /// @brief Density mixing parameter (QE mixing_beta, dimensionless).
+    /// @brief Density mixing parameter (dimensionless).
     double mix_beta = 0.7;
     /// @brief Pulay mixing history window (dimensionless).
     int pulay_depth = 5;
@@ -128,8 +128,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @brief Metallic smearing kind. Restricted and collinear UKS use a
     ///        shared chemical potential over the occupied spin orbitals.
     ATV::electronic::Smearing smearing = ATV::electronic::Smearing::none;
-    /// @brief Smearing width [Ry] (QE `degauss`). Required > 0 when
-    ///        `smearing != none`.
+    /// @brief Smearing width [Ry]. Required > 0 when `smearing != none`.
     double degauss = 0.02;
     /// @brief Methfessel–Paxton order \(N \ge 1\) (ignored for FD/Gaussian).
     int mp_order = 1;

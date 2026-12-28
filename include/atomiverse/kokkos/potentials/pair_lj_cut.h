@@ -1,25 +1,12 @@
 /// @file kokkos/potentials/pair_lj_cut.h
-/// @brief Shifted LJ 12-6 on the Kokkos Serial (CPU) execution space.
+/// @brief Shifted LJ 12-6 on a serial (CPU) execution space.
 ///
-/// Algorithm and launch transplanted from LAMMPS
-/// `src/KOKKOS/pair_lj_cut_kokkos.cpp` (`compute_fpair`, `compute_evdwl`,
-/// coefficient pack in `init_one` via `src/pair_lj_cut.cpp`) and the host
-/// path of `pair_compute` in `src/KOKKOS/pair_kokkos.h`
-/// (`Kokkos::parallel_reduce(inum, ...)`, `NEIGHFLAG=HALF`, newton on).
-/// Checkout `e8c4c278` (2026-09-22), read at
-/// `/nobackup/proj/disk/teoroo/personal/jicli594/work/lammps/src/src/KOKKOS/`.
-/// Not a verbatim dump: one half-list kernel, no ghost exchange, no device
-/// execution space. Public API is ATV-native.
+/// One half-list kernel, no ghost exchange, no device execution space. Public
+/// API is ATV-native.
 ///
-/// Copyright (2003) Sandia Corporation.  Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software.  This software is distributed under
-/// the GNU General Public License (GPL-2.0-only).
-///
-/// This is not a `Component` and it is not wired into `cpu::md::MD`.
-/// Positions are used as given: the LAMMPS pair kernel does not apply
-/// the minimum image; that is the neighbor list's job, and this foothold
-/// does not build one.
+/// This is not a `Component` and it is not wired into `cpu::md::MD`. Positions
+/// are used as given: the pair kernel does not apply the minimum image; that is
+/// the neighbor list's job, and this foothold does not build one.
 #pragma once
 
 #include <span>
@@ -42,16 +29,16 @@ struct HalfNeighborList {
     std::span<const int> neighbors;
 };
 
-/// @brief Lennard-Jones 12-6 with the LAMMPS shifted cutoff, Kokkos Serial.
+/// @brief Lennard-Jones 12-6 with a shifted cutoff, serial execution space.
 ///
 /// V(r) = 4ε[(σ/r)¹² − (σ/r)⁶] − V(rc)
 /// The force multiplier matches `PairLJCutKokkos::compute_fpair`:
 /// `fpair = r6inv * (lj1 * r6inv − lj2) * r2inv` with
 /// `lj1 = 48 ε σ¹²`, `lj2 = 24 ε σ⁶`.
 ///
-/// Execution space is `Kokkos::Serial` only. The `j` scatter is the
-/// LAMMPS `HALF` newton path and is not atomic; Serial is what makes
-/// that scatter race-free.
+/// The execution space is serial only. The `j` scatter uses Newton's third law
+/// on a half list and is not atomic; serial execution is what makes that
+/// scatter race-free.
 class PairLJCut {
   public:
     /// @brief Pack lj1..lj4, the energy offset, and `cutsq`.
@@ -61,11 +48,11 @@ class PairLJCut {
     /// @throws std::invalid_argument if `sigma` or `cutoff` is not positive.
     PairLJCut(double epsilon, double sigma, double cutoff);
 
-    /// @brief Half-list energy and forces on `Kokkos::Serial`.
+    /// @brief Half-list energy and forces on the serial execution space.
     ///
     /// Overwrites `fx`/`fy`/`fz`. Pairs with `rsq >= cutoff²` contribute
-    /// nothing. One pair stored once contributes its full energy (LAMMPS
-    /// HALF + newton scale of 1).
+    /// nothing. One pair stored once contributes its full energy (half list,
+    /// Newton's third law: scale of 1).
     ///
     /// @param x Positions x [Å], length n.
     /// @param y Positions y [Å], length n.

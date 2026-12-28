@@ -64,7 +64,7 @@ __global__ void brownian_integrate_kernel(
         nx = brownian_wrap(nx, Lx);
         ny = brownian_wrap(ny, Ly);
         nz = brownian_wrap(nz, Lz);
-        // LAMMPS Domain::pbc image bookkeeping: count the whole-edge shifts.
+        // Image bookkeeping: count the whole-edge shifts.
         if (image != nullptr) {
             const mixed_t wrapped[3] = {nx, ny, nz};
             const mixed_t L[3] = {Lx, Ly, Lz};

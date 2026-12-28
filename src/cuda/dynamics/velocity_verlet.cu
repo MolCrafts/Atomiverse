@@ -45,8 +45,8 @@ __global__ void initial_integrate(
     mixed_t px = load_position(x, xc, i) + dt * ux;
     mixed_t py = load_position(y, yc, i) + dt * uy;
     mixed_t pz = load_position(z, zc, i) + dt * uz;
-    // PBC wrap by whole lattice vectors (cached inverse cell, no division);
-    // the translation is counted into the image flags (LAMMPS Domain::pbc).
+    // PBC wrap by whole lattice vectors (cached inverse cell, no division); the
+    // translation is counted into the image flags.
     box.wrap_position(px, py, pz, image ? image + 3 * i : nullptr);
     store_position(x, xc, i, px);
     store_position(y, yc, i, py);
@@ -80,8 +80,8 @@ void VelocityVerlet::launch(const LaunchContext& ctx) {
     int block = cuda::kDefaultBlock;
     int grid = cuda::grid_size(static_cast<int>(n));
     const auto& a = frame.atoms;
-    // LAMMPS FixNVE::initial_integrate_respa / final_integrate_respa: each
-    // level kicks with its own step; only the innermost level drifts.
+    // Under rRESPA each level kicks with its own step; only the innermost level
+    // drifts.
     const int level = ctx.runtime.md.respa_level;
     const auto* respa = level >= 0 ? ctx.runtime.md.respa : nullptr;
     const double dt = respa ? respa->step(level, dt_) : dt_;

@@ -2,7 +2,7 @@
 /// @brief Thin CUDA foothold: collocate product Gaussians onto a uniform grid.
 ///
 /// Mirrors the continuous product density that CPU `collint_collocate_product`
-/// (CP2K collint) samples on `UniformGrid`:
+/// samples on `UniformGrid`:
 ///   shape(r) = weight · (r−ra)^{la} (r−rb)^{lb} · exp(−p |r−pc|²)
 /// Periodic orthorhombic cells use a **sphere-window** collocate matching CPU
 /// `collocate_one` / collint wrap: evaluate at unwrapped r near the product

@@ -1,7 +1,7 @@
 /// @file cuda/gpw/internal/spectral_fft.cuh
 /// @brief Device spectral gradient / divergence on the GPW uniform grid.
 ///
-/// Mirrors `cpu::gpw::gradient` / `cpu::gpw::divergence` (FFTW r2c last-axis
+/// Mirrors `cpu::gpw::gradient` / `cpu::gpw::divergence` (r2c last-axis
 /// Hermitian, G_d = 2π m_d / L_d, Nyquist of odd derivatives zeroed, c2r / N).
 /// Used by the closed-shell PBE path of `KsChainDevice`. Not a full GPW product.
 #pragma once

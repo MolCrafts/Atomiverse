@@ -4,24 +4,17 @@
 /// Owned only by `cuda::scf::UHF`. Not a Driver and not a loop: the SCF
 /// iteration is `cuda::Driver<scf::Phase>`. One stage per call.
 ///
-/// Transplanted from PySCF (read, not re-derived):
-///   - `pyscf.scf.hf.kernel` — stage order get_fock / eig / make_rdm1 /
-///     energy_tot / convergence
-///   - `pyscf.scf.uhf.make_rdm1` — P^σ = C_occ^σ (C_occ^σ)^T (occupation 1)
-///   - `pyscf.scf.uhf.get_veff` — V^σ = J[Pα+Pβ] − K[P^σ]
-///   - `pyscf.scf.uhf.energy_elec` — e1 = Tr(h Pα)+Tr(h Pβ),
-///     e2 = ½ Tr(Vα Pα)+½ Tr(Vβ Pβ)
-///   - `pyscf.scf.uhf.get_occ` — lowest n_α / n_β eigenvectors
-///   - `pyscf.scf.uhf.get_fock` — per-spin level shift after DIIS
-///   - `pyscf.scf.uhf.UHF.init_guess_by_minao` — dma = dmb = ½ P_MINAO
-///     (open shell: `_break_dm_spin_symm` is a no-op). Hcore is the fallback
-///     when an element has no MINAO table.
-///   - `pyscf.scf.diis.CDIIS.update` — one Pulay solve for both spin errors
-///   - `pyscf.grad.uhf.grad_elec` / `get_veff` / `make_rdm1e` — forces
+/// The stages are:
+///   - density: P^σ = C_occ^σ (C_occ^σ)^T (occupation 1)
+///   - potential: V^σ = J[Pα+Pβ] − K[P^σ]
+///   - energy: e1 = Tr(h Pα)+Tr(h Pβ), e2 = ½ Tr(Vα Pα)+½ Tr(Vβ Pβ)
+///   - occupation: lowest n_α / n_β eigenvectors
+///   - level shift: per spin, after DIIS
+///   - guess: ½ P_MINAO for each spin; Hcore when an element has no MINAO table
+///   - DIIS: one Pulay solve for both spin errors
 ///
-/// Not this type: `pyscf.scf.dhf` (Dirac), `pyscf.pbc.scf.khf` (k-point),
-/// `pyscf.x2c.sfx2c1e_grad` (x2c-1e forces), `pyscf.df.df_jk.density_fit`
-/// (RI JK selector), `pyscf.hessian.rhf.Hessian` (CPHF; `Hessian<UHF>`).
+/// k-points, relativistic Hamiltonians, density fitting and the Hessian are not
+/// members of this type.
 #pragma once
 #include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
 

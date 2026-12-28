@@ -18,7 +18,7 @@ namespace internal {
 /// (logical index `ix + nx*(iy + ny*iz)`), the real grid holds `nr = nx*ny*nz`
 /// points, and the Hermitian half-complex grid holds `nc = (nx/2+1)*ny*nz`.
 /// Transforms are **unnormalized** (a forward+backward round trip scales by
-/// `nr`), identical to FFTW and cuFFT defaults; callers divide by `nr`.
+/// `nr`), the cuFFT default; callers divide by `nr`.
 ///
 /// Unlike the CPU class, every entry point takes **device** pointers — data
 /// stays resident on the GPU between transforms per the no-implicit-transfer

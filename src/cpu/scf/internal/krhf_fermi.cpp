@@ -15,7 +15,6 @@ void require_krhf_width(double sigma_ha) {
 }
 
 // Fermi–Dirac occupation, chemical potential and entropy over all k-points.
-// scf/smearing.py _fermi_smearing_occ, _smearing_optimize, _get_entropy.
 void krhf_fermi(const std::vector<std::vector<double>>& eps, int pairs,
                 double sigma, std::vector<double>& spectrum,
                 KrhfFilling& result) {

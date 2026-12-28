@@ -1,5 +1,5 @@
 /// @file cuda/potentials/class2/improper_class2.cuh
-/// @brief LAMMPS `improper_style class2` on CUDA (single GPU): the law of
+/// @brief Class2 improper on CUDA (single GPU): the law of
 ///        `potentials/class2/terms.h`, one thread per tuple.
 ///        A 4-body style on the Dihedral kind (as `PeriodicTorsion` for
 ///        impropers); its energy is `energy_improper`.
@@ -17,7 +17,7 @@ namespace ATV::cuda {
 /// @brief Evaluate the class2 improper energy, forces and virial.
 class ImproperClass2 final : public Dihedral {
   public:
-    /// @brief rRESPA: computes on the `improper` level (LAMMPS `level_improper`).
+    /// @brief rRESPA: computes on the `improper` level.
     std::optional<ATV::md::RespaTerm> respa_term() const override {
         return ATV::md::RespaTerm::improper;
     }

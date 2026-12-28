@@ -16,7 +16,7 @@
 /// Untyped LJ and real-space Coulomb are `potentials::LJKernel` and
 /// `potentials::CoulKernel` themselves; the typed table and the per-atom
 /// Lorentz–Berthelot form add only their parameter lookup. `Sum` composes two
-/// terms into one tile walk (LAMMPS `lj/cut/coul/long`).
+/// terms into one tile walk.
 ///
 /// nvcc only (warp shuffles).
 #pragma once
@@ -99,24 +99,24 @@ struct RadialCurvature {
     force_t d1, d2, lap, dlap;
 };
 
-/// One resolved (type_i, type_j) record of `LJTypeTable` in force_t
-/// (LAMMPS lj1..lj4, cut_ljsq, offset; the ATV r^-4 constants).
+/// One resolved (type_i, type_j) record of `LJTypeTable` in force_t (lj1..lj4,
+/// squared cutoff, offset, and the r^-4 constants).
 struct TypedPairCoeff {
     force_t lj1, lj2, lj3, lj4, cut_ljsq, offset;
     force_t r4_a, r4_cutsq, r4_rc5inv, r4_e0;
 };
 
-/// @brief The repulsive power of a typed LJ form over the r⁻⁶ factor:
-///        LAMMPS lj/cut 12-6 is r⁻⁶ again; `potentials::class2::Repulsion`
-///        gives the lj/class2 9-6 (r⁻³).
+/// @brief The repulsive power of a typed LJ form over the r⁻⁶ factor: 12-6 is
+///        r⁻⁶ again; `potentials::class2::Repulsion` gives the class2 9-6
+///        (r⁻³).
 struct Repulsion126 {
     __device__ force_t operator()(force_t r6inv) const { return r6inv; }
 };
 
-/// @brief Typed LJ + r⁻⁴ of one record, scaled by `scale`: LAMMPS
-///        forcelj = r6inv (lj1 rep − lj2) and evdwl = r6inv (lj3 rep − lj4)
-///        − offset inside cut_ljsq, the r⁻⁴ term inside its own cutoff.
-///        Shared with the special-bond passes.
+/// @brief Typed LJ + r⁻⁴ of one record, scaled by `scale`: forcelj = r6inv (lj1
+///        rep − lj2) and evdwl = r6inv (lj3 rep − lj4) − offset inside
+///        cut_ljsq, the r⁻⁴ term inside its own cutoff. Shared with the
+///        special-bond passes.
 template <class Repulsion = Repulsion126>
 __device__ __forceinline__ Contribution typed_lj(const TypedPairCoeff* c,
                                                  force_t r2, force_t scale) {
@@ -187,9 +187,9 @@ struct TypedLJForm {
 };
 using TypedLJ = TypedLJForm<Repulsion126>;
 
-/// @brief Lorentz–Berthelot LJ from per-atom halves at one cutoff (the
-///        OpenMM-benchmarked parameter fusion): σ_ij = σ_i/2 + σ_j/2,
-///        4ε_ij = (2√ε_i)(2√ε_j), optionally shifted at the cutoff.
+/// @brief Lorentz–Berthelot LJ from per-atom halves at one cutoff: σ_ij =
+///        σ_i/2 + σ_j/2, 4ε_ij = (2√ε_i)(2√ε_j), optionally shifted at the
+///        cutoff.
 struct LorentzBerthelotLJ {
     const force_t* sigma_half = nullptr;   ///< Per frame row (rebuild gather).
     const force_t* epsilon_root = nullptr; ///< Per frame row: 2√ε.
@@ -212,7 +212,7 @@ struct LorentzBerthelotLJ {
         const force_t sr2 = sig * sig * inv2, sr6 = sr2 * sr2 * sr2;
         Contribution out{eps * (12 * sr6 - 6) * sr6 * inv2,
                          eps * sr6 * (sr6 - 1)};
-        if (shift) { // LAMMPS offset at the common cutoff
+        if (shift) { // offset at the common cutoff
             const force_t sc2 = sig * sig * inv_rc2, sc6 = sc2 * sc2 * sc2;
             out.energy -= eps * sc6 * (sc6 - 1);
         }
@@ -269,9 +269,8 @@ struct BornPairCoeff {
     int set;
 };
 
-/// @brief Born–Mayer–Huggins pair per type pair (LAMMPS `pair_style born`,
-///        `cpu::PairBorn`): U = A e^{(σ−r)/ρ} − C/r⁶ + D/r⁸ − offset inside
-///        the engine's outer cutoff.
+/// @brief Born–Mayer–Huggins pair per type pair (`cpu::PairBorn`): U = A
+///        e^{(σ−r)/ρ} − C/r⁶ + D/r⁸ − offset inside the engine's outer cutoff.
 struct TypedBorn {
     const BornPairCoeff* table = nullptr;
     int n_types = 0;

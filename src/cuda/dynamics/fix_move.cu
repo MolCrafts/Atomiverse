@@ -1,6 +1,5 @@
 /// @file cuda/dynamics/fix_move.cu
-/// LAMMPS stable_22Jul2025 FixMove::initial_integrate (linear, all axes)
-/// and FixSetForce::post_force (zero force).
+/// A type group moves at constant velocity and its force is set to zero.
 #include "atomiverse/cuda/dynamics/fix_move.cuh"
 
 #include <atomiverse/cuda/device/compat/thrust/binary_search.h>

@@ -56,7 +56,7 @@ struct NListBuffers {
     DeviceVector<int> pair_counts; // [num_clusters] per-cluster pair count
     DeviceVector<int> row_ptr;     // [num_clusters + 1]
     DeviceVector<int> col_idx;     // [num_pairs]
-    /// [num_pairs * kMaskWords] OpenMM multi-word interaction masks.
+    /// [num_pairs * kMaskWords] Multi-word interaction masks.
     DeviceVector<uint64_t> interaction_mask;
     DeviceVector<char> prefix_temp;
 
@@ -235,12 +235,12 @@ struct ClusterSlots {
 /// Current-step skin gate, one thread per cluster slot. Each slot's atom is
 /// read once: stored as the live cluster position, folded into its
 /// cluster's single-copy image, and tested against the slot's reference
-/// position. Every block reduces "an atom moved more than the LAMMPS
-/// check_distance trigger (half the skin less the reference-cell corner
-/// motion), or the cell motion alone consumed the skin"; the last block
-/// folds in the forced flag, publishes `control->rebuilt`, advances the
-/// rebuild count and mask generation, and sets the conditional rebuild
-/// handle. Must run inside the graph that owns `handle`.
+/// position. Every block reduces "an atom moved more than the displacement
+/// trigger (half the skin less the reference-cell corner motion), or the cell
+/// motion alone consumed the skin"; the last block folds in the forced flag,
+/// publishes `control->rebuilt`, advances the rebuild count and mask
+/// generation, and sets the conditional rebuild handle. Must run inside the
+/// graph that owns `handle`.
 #ifdef ATV_GPU_HIP
 void launch_hip_skin_gate(const ClusterSlots& slots, const pos_t* x,
                           const pos_t* y, const pos_t* z, double skin, Box box,

@@ -74,8 +74,8 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fene_bond_k(
 
     ::cuda::std::array<acc_t, 7> my_vals = {v,       my_v[0], my_v[1], my_v[2],
                                             my_v[3], my_v[4], my_v[5]};
-    // Null energy/stress: the step has no eflag/vflag (LAMMPS ev_set). The
-    // pointers are uniform, so skipping the collective is safe.
+    // Null energy/stress: the step has no eflag/vflag. The pointers are
+    // uniform, so skipping the collective is safe.
     if (energy || stress != nullptr) {
         using Reduce =
             cub::BlockReduce<::cuda::std::array<acc_t, 7>, kDefaultBlock>;

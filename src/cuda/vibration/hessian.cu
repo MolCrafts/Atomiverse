@@ -150,8 +150,8 @@ __global__ void refine(const Curvature* parts, int count, double* values,
 
 using cpu::vib::internal::Rrho;
 
-// Convert each eigenvalue once and accumulate the positive-mode terms
-// of PySCF hessian/thermo.py::thermo in the same pass.
+// Convert each eigenvalue once and accumulate the positive-mode thermochemistry
+// terms in the same pass.
 __global__ void wavenumbers(double* values, int m, double scale, int* count,
                             double temperature, double* sums) {
     using Terms = ::cuda::std::array<double, 3>;

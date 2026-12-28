@@ -6,9 +6,9 @@
 /// it belongs to (`kEnergyPair`, `kEnergyBond`, …), so `energy` equals the
 /// sum of the terms. A CUDA force kernel takes one `EnergyTerm` by value and
 /// adds each block's reduced energy to both device scalars, which keeps the
-/// same per-term breakdown in `cuda::to_cpu` and every recorder. A step
-/// without eflag (LAMMPS `ev_set`) passes an empty sink: both pointers null,
-/// uniform across the grid, so the reduction is skipped.
+/// same per-term breakdown in `cuda::to_cpu` and every recorder. A step without
+/// eflag passes an empty sink: both pointers null, uniform across the grid, so
+/// the reduction is skipped.
 #pragma once
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -19,10 +19,8 @@
 namespace ATV {
 namespace cuda {
 
-/// @brief Which `SystemScalars` per-term field a force-field style feeds
-///        (LAMMPS thermo keywords `epair`, `ebond`, `eangle`, `edihed`,
-///        `eimp`). Reciprocal-space and tail energies count as `Pair`, as on
-///        CPU and in LAMMPS `epair`.
+/// @brief Which `SystemScalars` per-term field a force-field style feeds.
+///        Reciprocal-space and tail energies count as `Pair`, as on CPU.
 enum class EnergyKind { Pair, Bond, Angle, Dihedral, Improper, ChargingWork };
 
 /// @brief Device sink of one style's energy: total + term [eV].

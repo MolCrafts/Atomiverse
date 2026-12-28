@@ -4,8 +4,8 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 namespace ATV::cuda::semiempirical::internal {
-// Each supported atom has two consecutive shells. Gamma3 is per atom,
-// already negated from xtb for electron excess q. All matrices are symmetric.
+// Each supported atom has two consecutive shells. Gamma3 is per atom, already
+// negated for electron excess q. All matrices are symmetric.
 class Gfn1Scc {
   public:
     Gfn1Scc(int atoms, int orbitals);

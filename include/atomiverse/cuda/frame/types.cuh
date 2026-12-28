@@ -2,10 +2,8 @@
 /// @brief CUDA backend precision contract: one type per physical role.
 ///
 /// `ATV_CUDA_PREC_MODE` (double | mixed | single) selects the mode at configure
-/// time; there is no other precision knob. Classical MD follows OpenMM's mixed
-/// strategy (reference: openmm `platforms/common/src/kernels/verlet.cc`,
-/// commit 3a2326d0dd091229eaa4c0d7b5ad1001d5fe376e); bit identity with OpenMM is
-/// not a goal.
+/// time; there is no other precision knob. Mixed keeps forces in float and
+/// coordinates, accumulation and integration in higher precision.
 ///
 /// | role | type | double | mixed | single |
 /// |------|------|--------|-------|--------|

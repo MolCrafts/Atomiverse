@@ -2,7 +2,7 @@
 /// @brief cuLogs callback implementation -- compiled by host compiler (not nvcc).
 ///
 /// Registers a callback with cuLogsRegisterCallback (CUDA Driver API, 12.8+)
-/// that forwards CUDA internal log/error messages to spdlog.
+/// that forwards CUDA internal log/error messages to the log.
 /// Guarded by CUDA_VERSION; compiles to no-ops on older toolkits.
 
 #include "atomiverse/cuda/device/log_callback.h"

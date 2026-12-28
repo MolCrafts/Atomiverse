@@ -1,8 +1,4 @@
-/// Port of LAMMPS src/MOLECULE/angle_charmm.cpp and src/angle.cpp
-/// (e8c4c278a8). Copyright (2003) Sandia Corporation. GNU GPL.
-/// Harmonic bend from LAMMPS src/MOLECULE/angle_harmonic.cpp (e8c4c278a8).
-/// Squared cosine derivative from LAMMPS src/MOLECULE/angle_cosine_squared.cpp
-/// (c7ae612a9497437412cb787b78769570f48653dd).
+/// Harmonic bend in θ or in cos θ.
 #pragma once
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -73,7 +69,7 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
                 const force_t dtheta = acos(cos_theta) - theta0[type];
                 const force_t kd = K[type] * dtheta;
                 v = acc_t(kd * dtheta);
-                // LAMMPS floors only the harmonic bend denominator.
+                // Only the harmonic bend denominator is floored.
                 const force_t sine = fmax(
                     force_t(0.001), sqrt(force_t(1) - cos_theta * cos_theta));
                 a = -force_t(2) * kd / sine;
@@ -118,7 +114,7 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
             adds.add(7, fy, j, -(fi_y + fk_y), fault);
             adds.add(8, fz, j, -(fi_z + fk_z), fault);
 
-            // Angle virial (LAMMPS ev_tally convention):
+            // Angle virial:
             //   v_ab = r_ij_a·F_i_b + r_kj_a·F_k_b  (atom j contributes
             //   nothing extra thanks to translation invariance.)
             my_v[0] = acc_t(rij_x * fi_x + rkj_x * fk_x);
@@ -134,8 +130,8 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
     ::cuda::std::array<acc_t, 7> my_vals = {v,       my_v[0], my_v[1], my_v[2],
                                             my_v[3], my_v[4], my_v[5]};
 
-    // Null energy/stress: the step has no eflag/vflag (LAMMPS ev_set). The
-    // pointers are uniform, so skipping the collective is safe.
+    // Null energy/stress: the step has no eflag/vflag. The pointers are
+    // uniform, so skipping the collective is safe.
     if (energy || stress != nullptr) {
         using Reduce =
             cub::BlockReduce<::cuda::std::array<acc_t, 7>, kAngleBlock>;

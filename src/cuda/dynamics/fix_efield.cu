@@ -1,9 +1,7 @@
 /// @file cuda/dynamics/fix_efield.cu
-/// @brief CUDA constant and oscillating uniform electric field (LAMMPS `fix efield`).
+/// @brief CUDA constant and oscillating uniform electric field.
 ///
-/// Port of the constant-field charge term of LAMMPS `src/fix_efield.cpp`
-/// (`FixEfield::post_force`: `f += q E qe2f`, `fsum[0] -= F · unwrap`), checkout
-/// SHA e8c4c278a8. LAMMPS: Copyright (2003) Sandia Corporation, GNU GPL.
+/// Force q E qe2f per atom; the energy is −F · r with the unwrapped position.
 
 #include "atomiverse/cuda/dynamics/fix_efield.cuh"
 #include "atomiverse/cuda/dynamics/fix_oscillating_efield.cuh"
@@ -50,8 +48,8 @@ efield_k(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
          acc_t* __restrict__ energy, cuda::Box box_arg, double ex, double ey,
          double ez, bool forces, int n, Schedule schedule) {
     if constexpr (std::is_same_v<Schedule, Cosine>) {
-        // LAMMPS FixEfield::update_efield_variables, specialized to one
-        // equal-style cosine. All lanes participate, including a tail block.
+        // The field amplitude follows one cosine in time. All lanes
+        // participate, including a tail block.
         __shared__ double wave;
         if (threadIdx.x == 0) {
             const auto step = current_step(schedule.device_step, schedule.step)
@@ -77,8 +75,8 @@ efield_k(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
             add_force_owned(fz, i, fzi, fault);
         }
         if (energy != nullptr) {
-            // LAMMPS Domain::unmap: r^u = r + H n (lattice vectors in the
-            // columns of the row-major cell).
+            // Unwrapped position: r^u = r + H n (lattice vectors in the columns
+            // of the row-major cell).
             const Box box = box_arg.current();
             const double r[3] = {static_cast<double>(load_position(x, xc, i)),
                                  static_cast<double>(load_position(y, yc, i)),
@@ -95,7 +93,7 @@ efield_k(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
             u = -(fxi * ru[0] + fyi * ru[1] + fzi * ru[2]);
         }
     }
-    // Null energy: no eflag this step (LAMMPS ev_set); the pointer is uniform.
+    // Null energy: no eflag this step; the pointer is uniform.
     if (energy != nullptr) {
         using Reduce = cub::BlockReduce<acc_t, kDefaultBlock>;
         __shared__ typename Reduce::TempStorage reduction;

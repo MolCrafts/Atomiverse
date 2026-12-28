@@ -1,5 +1,6 @@
 /// @file cuda/dynamics/md.cuh
-/// @brief cuda::md::MD -- molecular dynamics preset with LAMMPS-style phases.
+/// @brief cuda::md::MD -- molecular dynamics preset with a fixed phase
+/// sequence.
 ///
 /// `MD` is the CUDA molecular-dynamics preset: a `cuda::Driver<md::Phase>` that owns
 /// a continuable `run(frame, n_steps)` and a build-time `validate_components()` contract
@@ -23,7 +24,7 @@
 ///
 /// ## Execution model (shared with the CPU backend)
 ///
-/// `MD` walks the same LAMMPS-granular `md::Phase` skeleton documented in
+/// `MD` walks the same `md::Phase` skeleton documented in
 /// `docs/developer/md-execution-model.md` — every phase is always walked,
 /// even when empty. This single-GPU driver binds work to `neighbor`
 /// (NeighborList), `pre_force` (Zero*), `force` (pair/bonded),
@@ -36,7 +37,7 @@
 /// exist as documented "nothing happens here" slots, ready for a
 /// future multi-GPU arm without a phase-skeleton change.
 ///
-/// ## LAMMPS-shaped categorical setter API
+/// ## Categorical setter API
 ///
 /// `MD` exposes the same 11-method categorical surface as
 /// `cpu::md::MD` (chain link `msu-pe-cuda-components-02`, Phase G.4):
@@ -81,7 +82,7 @@
 /// @endcode
 ///
 /// @see cuda::Driver for the loop primitives + the handler slot
-/// @see md::Phase for the LAMMPS-style phase sequence
+/// @see md::Phase for the phase sequence
 /// @see cpu::md::MD for the CPU sibling driver with the same API surface
 #pragma once
 
@@ -108,8 +109,8 @@ namespace ATV {
 namespace cuda {
 namespace md {
 
-/// @brief CUDA MD preset — a `cuda::Driver<md::Phase>` with the LAMMPS-style
-///        phase sequence and the 11-method categorical setter API that mirrors
+/// @brief CUDA MD preset — a `cuda::Driver<md::Phase>` with the MD phase
+///        sequence and the 11-method categorical setter API that mirrors
 ///        `cpu::md::MD`.
 ///
 /// The constructor binds the zeroing and kinetic-energy infrastructure components, then
@@ -142,9 +143,8 @@ class MD : public cuda::Driver<ATV::md::Phase> {
     ///   - `NoseHoover`/`NoseHooverNH` extended variables persist.
     ///   - Recorder cadence keys (modulo `frequency`) stay continuous, and a
     ///     recorder's step axis continues: each run first writes the current
-    ///     state (LAMMPS `Output::setup`) unless that step was already
-    ///     written, then labels each end-of-step write with the completed
-    ///     step count.
+    ///     state unless that step was already written, then labels each
+    ///     end-of-step write with the completed step count.
     /// A different `frame` ⇒ genuinely independent simulation: tear the previous run
     /// down and restart the counter.
     ///
@@ -185,9 +185,9 @@ class MD : public cuda::Driver<ATV::md::Phase> {
                 this->backend_->refresh_inputs(frame);
             }
             this->backend_->prepare_run(step_counter_);
-            // LAMMPS Run::command → Output::setup: every run writes the
-            // current state first (recorders on cadence, never a step
-            // twice), so a recorder's frame `s` is the state after `s` steps.
+            // Every run writes the current state first (recorders on cadence,
+            // never a step twice), so a recorder's frame `s` is the state after
+            // `s` steps.
             this->backend_->setup_output(step_counter_);
             // The final step evaluates the energy the retrieved Frame reports.
             this->backend_->set_report_step(step_counter_ + n_steps - 1);
@@ -242,13 +242,13 @@ class MD : public cuda::Driver<ATV::md::Phase> {
         }
     }
 
-    // ─── Categorical setter API (LAMMPS-shaped) ─────────────────────
+    // ─── Categorical setter API ─────────────────────
     //
     // set_evaluator / set_neighbor / set_observer / set_record come from
     // cuda::Driver (PhaseTraits<md::Phase>).
 
-    /// @brief Configure the bond force evaluator (LAMMPS `bond_style`).
-    ///        Bound at `md::Phase::force @ 0`.
+    /// @brief Configure the bond force evaluator. Bound at
+    ///        `md::Phase::force @ 0`.
     template <typename B>
     MD& set_bond(B&& b) {
         set_singular_at_(std::forward<B>(b), bond_set_, "set_bond",
@@ -256,8 +256,8 @@ class MD : public cuda::Driver<ATV::md::Phase> {
         return *this;
     }
 
-    /// @brief Configure the angle force evaluator (LAMMPS
-    ///        `angle_style`). Bound at `md::Phase::force @ 0`.
+    /// @brief Configure the angle force evaluator. Bound at
+    ///        `md::Phase::force @ 0`.
     template <typename A>
     MD& set_angle(A&& a) {
         set_singular_at_(std::forward<A>(a), angle_set_, "set_angle",
@@ -265,8 +265,8 @@ class MD : public cuda::Driver<ATV::md::Phase> {
         return *this;
     }
 
-    /// @brief Configure the dihedral force evaluator (LAMMPS
-    ///        `dihedral_style`). Bound at `md::Phase::force @ 0`.
+    /// @brief Configure the dihedral force evaluator. Bound at
+    ///        `md::Phase::force @ 0`.
     template <typename D>
     MD& set_dihedral(D&& d) {
         set_singular_at_(std::forward<D>(d), dihedral_set_, "set_dihedral",
@@ -274,8 +274,8 @@ class MD : public cuda::Driver<ATV::md::Phase> {
         return *this;
     }
 
-    /// @brief Configure the time integrator (LAMMPS `fix … nve|nvt|npt`).
-    ///        Bound via the integrator's own `default_bindings()`.
+    /// @brief Configure the time integrator. Bound via the integrator's own
+    ///        `default_bindings()`.
     template <typename I>
     MD& set_integrator(I&& integ) {
         set_singular_default_(std::forward<I>(integ), integrator_set_,
@@ -294,8 +294,8 @@ class MD : public cuda::Driver<ATV::md::Phase> {
         return *this;
     }
 
-    /// @brief Add a thermostat (LAMMPS `fix … langevin / temp/berendsen`).
-    /// Plural: each call appends; insertion order preserved.
+    /// @brief Add a thermostat. Plural: each call appends; insertion order
+    /// preserved.
     template <typename T>
     MD& set_thermostat(T&& t) {
         this->bind_defaults(std::forward<T>(t));
@@ -311,24 +311,23 @@ class MD : public cuda::Driver<ATV::md::Phase> {
         return *this;
     }
 
-    /// @brief Add a barostat (LAMMPS `fix … press/berendsen`). Plural.
-    /// Its `requires_system_stress()` demands the virial every step;
-    /// `KineticEnergy` writes the kinetic stress every step regardless.
+    /// @brief Add a barostat. Plural. Its `requires_system_stress()` demands
+    /// the virial every step; `KineticEnergy` writes the kinetic stress every
+    /// step regardless.
     template <typename Bs>
     MD& set_barostat(Bs&& b) {
         this->bind_defaults(std::forward<Bs>(b));
         return *this;
     }
 
-    /// @brief Configure thermo output (LAMMPS `thermo N` +
-    ///        `thermo_style custom`). Singular: a re-call with a different
+    /// @brief Configure thermo output. Singular: a re-call with a different
     ///        cadence or keyword list throws.
     /// Binds `cuda::Thermo{every, keywords}` at `end_of_step @ +20`; its
     /// keywords decide which steps evaluate the energy and the virial.
-    /// @param every Print cadence [steps]. `0` prints the first and last
-    ///        step of each run only (LAMMPS `thermo 0`).
-    /// @param keywords `thermo_style custom` keywords; empty selects the
-    ///        LAMMPS default `step temp pe ke etotal`.
+    /// @param every Print cadence [steps]. `0` prints the first and last step
+    ///        of each run only.
+    /// @param keywords column keywords; empty selects the default
+    ///        `step temp pe ke etotal`.
     MD& set_thermo(int every, std::vector<std::string> keywords = {}) {
         if (thermo_every_) {
             if (*thermo_every_ == every && thermo_keywords_ == keywords)
@@ -345,9 +344,9 @@ class MD : public cuda::Driver<ATV::md::Phase> {
         return *this;
     }
 
-    /// @brief LAMMPS `run_style respa N n1 ... n(N-1) [term level ...]`:
-    ///        integrate with the multiple-timestep rRESPA scheme instead of
-    ///        velocity Verlet (single GPU). Same schedule and rules as
+    /// @brief Integrate with the multiple-timestep rRESPA scheme instead of
+    ///        velocity Verlet (single GPU); the specification is
+    ///        `N n1 ... n(N-1) [term level ...]`. Same schedule and rules as
     ///        `cpu::md::MD::set_respa`.
     /// @param schedule Levels, loop counts and term levels; checked here.
     /// @return `*this`.
@@ -391,8 +390,8 @@ class MD : public cuda::Driver<ATV::md::Phase> {
     void install_defaults() override {
         const auto s = this->scan_pending_infra_();
 
-        // Energy and virial are evaluated per step on demand (each
-        // component's `demand()`, LAMMPS ev_set); no build-time gating.
+        // Energy and virial are evaluated per step on demand (each component's
+        // `demand()`); no build-time gating.
 
         this->throw_if_missing_neighbor_list_(
             s, "cuda::md::MD",

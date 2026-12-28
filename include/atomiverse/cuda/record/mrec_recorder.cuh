@@ -76,15 +76,14 @@ namespace cuda {
 ///        `freq` steps; frames cross to the host asynchronously, never
 ///        dropped.
 ///
-/// **Columns** (identical to `cpu::MrecRecorder`), all in the run's LAMMPS
-/// units and never converted (real: Å, Å/fs, kcal/mol/Å, g/mol, kcal/mol;
-/// metal: Å, Å/ps, eV/Å, g/mol, eV): positions (primary + correction
-/// reconstructed in FP64), velocities, forces (fixed point decoded), charges,
-/// images (int32 per component, so unwrapped coordinates are
-/// `x + ix·a + iy·b + iz·c`), tags, mass,
-/// the cell, the serializable system scalars (energies, kinetic, conserved,
-/// virial tensors) and `step`, plus each identity column the device frame
-/// carries — force-field type as `type_id`, species Z as `atomic_number`
+/// **Columns** (identical to `cpu::MrecRecorder`), all in the run's units and
+/// never converted (real: Å, Å/fs, kcal/mol/Å, g/mol, kcal/mol; metal: Å, Å/ps,
+/// eV/Å, g/mol, eV): positions (primary + correction reconstructed in FP64),
+/// velocities, forces (fixed point decoded), charges, images (int32 per
+/// component, so unwrapped coordinates are `x + ix·a + iy·b + iz·c`), tags,
+/// mass, the cell, the serializable system scalars (energies, kinetic,
+/// conserved, virial tensors) and `step`, plus each identity column the device
+/// frame carries — force-field type as `type_id`, species Z as `atomic_number`
 /// (a coarse-grained run has the first only, a QM geometry the second); an
 /// absent column is absent from the store, never zero-filled, and a type is
 /// never written as a species. Both are static for the run and copied once
@@ -92,20 +91,17 @@ namespace cuda {
 /// both backends. `time = step · dt` [style time] when an integrator published a dt;
 /// a run without one records steps only.
 ///
-/// **Step convention (LAMMPS `dump`)**, exactly as on CPU: a frame's `step`
-/// is the number of completed MD steps and the frame holds the state after
-/// exactly that many steps (LAMMPS `update->ntimestep`); `time = step · dt`.
-/// At the start of every run `setup_output` captures the current state when
-/// its step is a multiple of `freq` (LAMMPS `Output::setup`); the in-loop
-/// capture at the end of the step with zero-based index `k` is labelled
-/// `k + 1` and fires when that is a multiple of `freq` (LAMMPS
-/// `Output::write`). The completed-step count is cumulative over continued
-/// `run()` calls, and a step is never written twice (LAMMPS `last_dump`),
-/// so `run(frame, 4); run(frame, 4)` at freq 2 records steps 0, 2, 4, 6, 8
-/// with step 4 once. The cadence is decided by the host step counter
-/// (`frequency()` / `frequency_phase()`, no device read). Under
-/// `cuda::minimizer::Minimize` a step is an optimizer iteration (LAMMPS
-/// `Min::setup` / `Min::run`): the initial state is step 0 and a criterion
+/// **Step convention**, exactly as on CPU: a frame's `step` is the number of
+/// completed MD steps and the frame holds the state after exactly that many
+/// steps; `time = step · dt`. At the start of every run `setup_output` captures
+/// the current state when its step is a multiple of `freq`; the in-loop capture
+/// at the end of the step with zero-based index `k` is labelled `k + 1` and
+/// fires when that is a multiple of `freq`. The completed-step count is
+/// cumulative over continued `run()` calls, and a step is never written twice,
+/// so `run(frame, 4); run(frame, 4)` at freq 2 records steps 0, 2, 4, 6, 8 with
+/// step 4 once. The cadence is decided by the host step counter (`frequency()`
+/// / `frequency_phase()`, no device read). Under `cuda::minimizer::Minimize` a
+/// step is an optimizer iteration: the initial state is step 0 and a criterion
 /// stop before the budget also captures the final state off cadence
 /// (`final_output`). The recorder asks the force field for the energy and
 /// the virial on its steps (`demand()`; the CPU engine evaluates both every

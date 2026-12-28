@@ -1,5 +1,5 @@
 /// @file cuda/potentials/pair_born.cuh
-/// @brief Born–Mayer–Huggins pair potential (LAMMPS `pair_style born`) — CUDA.
+/// @brief Born–Mayer–Huggins pair potential — CUDA.
 ///
 /// The CUDA twin of `cpu::PairBorn` (per-type table form):
 /// \f[
@@ -51,14 +51,13 @@ class PairBorn : public Pair, public CurvatureSource {
     std::string name() const override { return "born"; }
     bool graph_capturable() const override { return true; }
 
-    /// @brief LAMMPS `pair_modify shift`: subtract U(r_c) per pair
-    ///        (default on).
+    /// @brief Energy shift: subtract U(r_c) per pair (default on).
     PairBorn& set_energy_shift(bool on) &;
     PairBorn set_energy_shift(bool on) &&;
 
-    /// @brief LAMMPS `pair_modify tail yes`: the homogeneous energy and
-    ///        pressure tail beyond the cutoff from the build-time type
-    ///        counts and the live cell volume (default off). Single GPU.
+    /// @brief Tail correction: the homogeneous energy and pressure tail beyond
+    ///        the cutoff from the build-time type counts and the live cell
+    ///        volume (default off). Single GPU.
     PairBorn& set_tail_correction(bool on) &;
     PairBorn set_tail_correction(bool on) &&;
 

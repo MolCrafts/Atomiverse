@@ -48,9 +48,9 @@ namespace cuda {
 
 /// @brief Cell matrix, cached inverse and orthorhombic scalars in precision T.
 ///
-/// Row-major 3×3 storage matching `triclinic.cuh`. Lattice vectors are the
-/// cell **columns** (molpy/LAMMPS H, upper triangular for tilted cells):
-/// r = cell · s, fractional s = inv_cell · r.
+/// Row-major 3×3 storage matching `triclinic.cuh`. Lattice vectors are the cell
+/// **columns** (molpy H, upper triangular for tilted cells): r = cell · s,
+/// fractional s = inv_cell · r.
 template <typename T>
 struct BoxGeometry {
     T cell[9] = {};
@@ -109,9 +109,9 @@ struct BoxGeometry {
         }
     }
 
-    /// @brief Map a position into the primary cell by a lattice translation
-    ///        and count it into one atom's image flags (LAMMPS `Domain::pbc`
-    ///        bookkeeping; CPU mirror `cpu::Box::wrap_into`).
+    /// @brief Map a position into the primary cell by a lattice translation and
+    ///        count it into one atom's image flags (CPU mirror
+    ///        `cpu::Box::wrap_into`).
     ///
     /// Orthorhombic cells wrap each axis independently. Skew cells wrap the
     /// fractional coordinates s = cell⁻¹·r into [0, 1) (lattice vectors are

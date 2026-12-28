@@ -1,6 +1,5 @@
 /// @file cuda/dynamics/nve_limit.cuh
-/// @brief CUDA Velocity-Verlet integrator with a per-step displacement cap
-///        (LAMMPS-equivalent `fix nve/limit`).
+/// @brief CUDA Velocity-Verlet integrator with a per-step displacement cap.
 #pragma once
 
 #include "atomiverse/cuda/component/integrator.cuh"
@@ -25,16 +24,16 @@ namespace md {
 /// Raw launch wrappers for the NVE/limit half-steps, callable outside the
 /// Component/LaunchContext path (used by the multi-GPU PE driver, which owns
 /// raw per-subdomain SoA pointers rather than a single Frame). `xmax` is the
-/// per-step displacement cap [Å]; `vmax = xmax/dt` is computed internally.
-/// These mirror LAMMPS `fix nve/limit` exactly (ftm2v units, Euclidean speed
-/// cap, orthorhombic PBC wrap on the position update).
+/// per-step displacement cap [Å]; `vmax = xmax/dt` is computed internally. They
+/// use the run's ftm2v, a Euclidean speed cap and an orthorhombic PBC wrap on
+/// the position update.
 /// @brief First NVE/limit half-step on rows [0, n) of `frame`.
 /// @param frame Device frame (positions, velocities, fixed-point forces);
 ///        with `row_counts` set the rows stop at its device owned count.
 /// @param n Number of integrated (owned) rows, or their bound.
 /// @param box Cell kernel argument (resolved in stream order).
 /// @param dt Time step [fs].
-/// @param ftm2v The run's LAMMPS `force->ftm2v`.
+/// @param ftm2v The run's `ftm2v`.
 /// @param xmax Maximum displacement per step [Angstrom].
 /// @param step Step index stamped on a force fault.
 /// @param stream CUDA stream.
@@ -48,7 +47,7 @@ void launch_nve_limit_initial(Frame& frame, int n, const cuda::Box& box,
 ///        `row_counts` set the rows stop at its device owned count.
 /// @param n Number of integrated (owned) rows, or their bound.
 /// @param dt Time step [fs].
-/// @param ftm2v The run's LAMMPS `force->ftm2v`.
+/// @param ftm2v The run's `ftm2v`.
 /// @param xmax Maximum displacement per step [Angstrom].
 /// @param step Step index stamped on a force fault.
 /// @param stream CUDA stream.

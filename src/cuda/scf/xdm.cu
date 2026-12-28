@@ -1,5 +1,4 @@
-// Molecular two-body XDM. See postg meshmod.f90 genmesh and wfnmod.f90
-// propts, bhole, evalwfn, edisp and the molecular-xdm regression notes.
+// Molecular two-body XDM. See the molecular-xdm regression notes.
 #include "atomiverse/core/dispersion/internal/xdm.h"
 #include "atomiverse/cpu/scf/internal/xdm.h"
 #include "atomiverse/cpu/scf/lebedev_data.h"
@@ -191,8 +190,8 @@ __global__ void weights(Grid g, int first, int count, int n, const Node* nodes,
     }
 }
 
-// The five panels of each AO are stacked along the contiguous GEMM
-// dimension. As in postg, screen each primitive before taking the trace.
+// The five panels of each AO are stacked along the contiguous GEMM dimension.
+// Screen each primitive before taking the trace.
 __global__ void gaussian(Grid g, const Center* centers, Basis basis, int pitch,
                          double* ao) {
     const int p = blockIdx.x * lanes + threadIdx.x;

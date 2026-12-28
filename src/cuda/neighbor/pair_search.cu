@@ -55,13 +55,10 @@ __device__ T min_aabb_dist_sq(T ci_min_x, T ci_min_y, T ci_min_z, T ci_max_x,
     return gx * gx + gy * gy + gz * gz;
 }
 
-// Algorithm reference: OpenMM platforms/cuda/src/kernels/findInteractingBlocks.cu
-// at 3a2326d0dd091229eaa4c0d7b5ad1001d5fe376e, sortBoxData and
-// findBlocksWithInteractions: coarse AABBs over 32 blocks, followed by
-// warp-parallel block AABB rejection. This ATV implementation reuses its own
-// AABB predicate and CSR count/fill primitives; no OpenMM source is copied.
-// A centroid grid with an atom-cutoff stencil is not conservative: a cluster
-// can extend outside its center's cell by arbitrarily many bins.
+// Coarse AABBs over 32 blocks reject most candidates, followed by warp-parallel
+// block AABB rejection. A centroid grid with an atom-cutoff stencil is not
+// conservative: a cluster can extend outside its center's cell by arbitrarily
+// many bins.
 
 __global__ void large_cluster_bounds_k(
     ClusterBounds b, int num_clusters,

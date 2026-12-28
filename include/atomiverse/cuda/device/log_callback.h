@@ -2,7 +2,7 @@
 /// @brief CUDA Driver API log callback -- CUDA-free header.
 ///
 /// Registers a callback via cuLogsRegisterCallback (CUDA 12.8+) that
-/// forwards CUDA internal messages to spdlog.
+/// forwards CUDA internal messages to the log.
 /// Implementation in src/cuda/device/log_callback.cpp (compiled by host compiler).
 #pragma once
 

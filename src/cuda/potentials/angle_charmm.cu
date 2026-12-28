@@ -1,5 +1,3 @@
-/// Port of LAMMPS src/MOLECULE/angle_charmm.cpp and src/angle.cpp
-/// (e8c4c278a8). Copyright (2003) Sandia Corporation. GNU GPL.
 #include "atomiverse/core/internal/angle_charmm.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/potentials/angle_charmm.cuh"

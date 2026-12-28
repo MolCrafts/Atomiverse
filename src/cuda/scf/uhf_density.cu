@@ -1,9 +1,8 @@
 /// @file cuda/scf/uhf_density.cu
 /// @brief UHF density and energy on device.
 ///
-/// `pyscf.scf.uhf.make_rdm1`: P^σ = C_occ^σ (C_occ^σ)^T.
-/// `pyscf.scf.uhf.energy_elec`: E = e1 + e2 + V_nuc with
-/// e1 + e2 = ½ Σ_σ Tr[(H + F^σ) P^σ].
+/// Density: P^σ = C_occ^σ (C_occ^σ)^T.
+/// Energy: E = e1 + e2 + V_nuc with e1 + e2 = ½ Σ_σ Tr[(H + F^σ) P^σ].
 
 #ifdef ATV_HAS_HF
 

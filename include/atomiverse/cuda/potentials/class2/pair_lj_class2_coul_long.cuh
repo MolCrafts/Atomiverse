@@ -13,8 +13,8 @@
 
 namespace ATV::cuda {
 
-/// @brief Single-GPU LAMMPS `lj/class2/coul/long`, the CUDA twin of
-///        `cpu::PairLJClass2CoulLong` (same constructor arguments).
+/// @brief Single-GPU class2 9-6 pair with Ewald real-space Coulomb, the CUDA
+///        twin of `cpu::PairLJClass2CoulLong` (same constructor arguments).
 ///
 /// Every pair reads its record from a device copy of
 /// `LJClass2TypeTable` (sixthpower mixing, explicit IJ rows win). A pair
@@ -24,7 +24,7 @@ namespace ATV::cuda {
 /// Reciprocal space is a separate component at the same α.
 class PairLJClass2CoulLong final : public Pair, public LongRangeParticipant {
   public:
-    /// @brief Construct a LAMMPS lj/class2/coul/long pair.
+    /// @brief Construct a class2 9-6 pair with Ewald real-space Coulomb.
     /// @param rows Diagonal and optional explicit IJ rows (ε [energy], σ at
     ///        the minimum [length], optional LJ cutoff [length]).
     /// @param alpha Ewald splitting parameter [inverse length].

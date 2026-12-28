@@ -18,8 +18,8 @@ namespace ATV::cuda {
 /// @brief kJ/mol/nm per eV/Angstrom (CODATA 2018 eV in kJ/mol, times 10).
 inline constexpr double kKjPerMolNmPerEvPerAngstrom = 964.8533212331002;
 
-/// @brief Fixed-point force scale [1 / (eV/Angstrom)]: OpenMM's 2^32 per
-///        kJ/mol/nm expressed in ATV force units.
+/// @brief Fixed-point force scale [1 / (eV/Angstrom)]: 2^32 per kJ/mol/nm
+///        expressed in ATV force units.
 inline constexpr double kForceFixedScale =
     4294967296.0 * kKjPerMolNmPerEvPerAngstrom;
 

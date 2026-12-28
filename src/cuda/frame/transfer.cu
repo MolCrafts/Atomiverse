@@ -9,11 +9,11 @@
 /// per-frame scalars are gathered from / scattered to typed meta through the
 /// device-resident SystemScalars bundle, and the cell is frame.box.
 
-// NOTE (topology representation): CUDA kernels have not been ported to
-// per-atom topology — the single-GPU path consumes the flat
-// BondList/AngleList/DihedralList, so cpu::to_cuda re-flattens from the
-// CPU per-atom layout on every transfer. The multi-GPU path additionally
-// carries the per-atom SoA for migration. See cuda/frame/frame.cuh.
+// NOTE (topology representation): CUDA kernels do not read per-atom topology —
+// the single-GPU path consumes the flat BondList/AngleList/DihedralList, so
+// cpu::to_cuda re-flattens from the CPU per-atom layout on every transfer. The
+// multi-GPU path additionally carries the per-atom SoA for migration. See
+// cuda/frame/frame.cuh.
 
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/device/allocation.cuh"

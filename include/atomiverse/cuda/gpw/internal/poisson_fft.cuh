@@ -3,9 +3,9 @@
 ///
 /// Thin CUDA foothold mirroring `cpu::gpw::solve_poisson`: r2c → V(G)=4πρ(G)/|G|²
 /// (G=0 zeroed) → c2r / N, plus Hartree energy 0.5 w Σ ρ V. Layout matches the
-/// CPU FFTW plan `fftw_plan_dft_r2c_3d(n0,n1,n2)` (last axis contiguous /
-/// Hermitian-halved). All scientific work stays on device; host only owns the
-/// plan object and optional final D2H of results.
+/// CPU r2c plan of (n0,n1,n2) (last axis contiguous / Hermitian-halved). All
+/// scientific work stays on device; host only owns the plan object and optional
+/// final D2H of results.
 #pragma once
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>

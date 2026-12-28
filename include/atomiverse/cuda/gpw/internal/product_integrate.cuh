@@ -2,8 +2,8 @@
 /// @brief Thin CUDA foothold: integrate V against product Gaussian shapes.
 ///
 /// Transpose of product collocation. Mirrors the continuous product that CPU
-/// `collint_integrate_product` (CP2K collint) contracts against a real-space
-/// potential on `UniformGrid`:
+/// `collint_integrate_product` contracts against a real-space potential on
+/// `UniformGrid`:
 ///   shape(r) = (r−ra)^{la} (r−rb)^{lb} · exp(−p |r−pc|²)
 ///   acc_q    = Σ_g V_g · shape_q(r_g)
 /// (no `DeviceProduct.weight`, no grid weight — matches collint; caller folds

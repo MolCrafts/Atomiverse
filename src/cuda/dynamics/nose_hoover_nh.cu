@@ -1,10 +1,6 @@
 /// @file cuda/dynamics/nose_hoover_nh.cu
-/// @brief Device-resident FixNH: fix npt, or fix nph without the atom
-///        thermostat. Scalar NHC laws are shared with CPU.
-/// Ported from LAMMPS src/KOKKOS/fix_nh_kokkos.cpp and src/fix_nh.cpp,
-/// e8c4c278a8599165a0321ebfcb4e4046ef79ad79. Copyright (2003) Sandia Corporation.
-/// Under Contract DE-AC04-94AL85000 the U.S. Government retains certain rights.
-/// GPL-2.0-only.
+/// @brief Device-resident Nosé–Hoover integrator: NPT, NPH without the atom
+///        thermostat, or NVT. Scalar NHC laws are shared with CPU.
 #include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/error.cuh"
@@ -27,9 +23,9 @@ struct NptParameters {
     bool coupled[3];
     // A faulted run keeps every chain, cell and atom at the faulting step.
     const ForceFault* fault;
-    // The run's LAMMPS `units` factors.
+    // The run's unit factors.
     double boltz, mvv2e, ftm2v;
-    // LAMMPS `tstat_flag`; false is `fix nph` (`temperature` is then t0).
+    // False is NPH (`temperature` is then t0).
     bool thermostat;
 };
 
@@ -46,7 +42,7 @@ __global__ void initialize_history(NptHistory* history, NptParameters p,
     auto& h = *history;
     h.reference_volume = cell[0] * cell[4] * cell[8];
     h.kt = p.boltz * p.temperature;
-    // fix nvt (tau_P = 0) has no barostat mass.
+    // NVT (tau_P = 0) has no barostat mass.
     h.mass = p.tau_p > 0 ? ((double(p.atoms) + 1.0) * h.kt)
                                / ((1.0 / p.tau_p) * (1.0 / p.tau_p))
                          : 0.0;
@@ -232,8 +228,8 @@ __global__ void initial_barostat(NptHistory* history, NptParameters p,
     clear_kinetic(ke);
 }
 
-/// The P6 cell of one drift over `dt`: the run step, or the innermost
-/// rRESPA step (LAMMPS `remap` with `dto` = dt/2, before and after `nve_x`).
+/// The P6 cell of one drift over `dt`: the run step, or the innermost rRESPA
+/// step (with dt/2, before and after the position update).
 __global__ void drift_cell(NptHistory* history, NptParameters p,
                            const geom_t* cell, Box seed, double dt) {
     if (state_frozen(p.fault))
@@ -394,8 +390,8 @@ __global__ void propagate_positions(pos_t* x, pos_t* y, pos_t* z, pos_t* xc,
         const mixed_t shift =
             floor(value[a] * mixed_t(drift->next_box.inv_l[a]));
         value[a] -= mixed_t(drift->next_box.cell[4 * a]) * shift;
-        // LAMMPS Domain::pbc: the wrapped lattice translation joins the
-        // image flags, keeping x + L·image continuous.
+        // The wrapped lattice translation joins the image flags, keeping x +
+        // L·image continuous.
         if (image != nullptr)
             image[3 * i + a] = static_cast<ImageInt>(image[3 * i + a]
                                                      + static_cast<int>(shift));
@@ -434,8 +430,7 @@ NoseHooverNH::NoseHooverNH(double temperature, double tau_t, double pressure,
     if (!thermostat_ && !barostat_)
         throw std::invalid_argument(
             "NoseHooverNH: tau_T = tau_P = 0 is fix nve; use VelocityVerlet");
-    // LAMMPS `fix nvt` is FixNH with `pstat_flag = 0`: no barostat axis and
-    // no barostat chain.
+    // NVT (tau_P = 0) has no barostat axis and no barostat chain.
     if (!barostat_) {
         couple_axis_ = {false, false, false};
         mpchain_ = 0;
@@ -465,8 +460,8 @@ void NoseHooverNH::build(const BuildContext& ctx) {
     auto& s = *state_;
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const auto& a = ctx.frame.atoms;
-    // FixNH::setup: without a thermostat the masses use t0, set once from
-    // ptemp or the current temperature (one readback, outside the loop).
+    // Without a thermostat the masses use t0, set once from the given reference
+    // or the current temperature (one readback, outside the loop).
     if (!thermostat_ && t0_ == 0) {
         t0_ = T_target_;
         if (!(t0_ > 0)) {
@@ -500,7 +495,7 @@ void NoseHooverNH::build(const BuildContext& ctx) {
                     T_stop_,
                     tau_T_,
                     tau_P_,
-                    // LAMMPS `p_target / nktv2p`: energy/volume.
+                    // Target pressure as energy/volume.
                     P_target_ / ctx.runtime.units.pressure.scale(),
                     dt_,
                     drag_,
@@ -570,10 +565,9 @@ void NoseHooverNH::launch(const LaunchContext& ctx) {
     const long long* step_ptr = ctx.runtime.device_step;
     const long long step = static_cast<long long>(ctx.step);
     const auto& a = f.atoms;
-    // LAMMPS FixNH::initial_integrate_respa / final_integrate_respa: chains
-    // and barostat on the outermost level, a kick with the level's own step
-    // on every level, remap and drift on the innermost level. Under Verlet
-    // the one level is both.
+    // Under rRESPA: chains and barostat on the outermost level, a kick with the
+    // level's own step on every level, remap and drift on the innermost level.
+    // Under Verlet the one level is both.
     const int level = ctx.runtime.md.respa_level;
     const auto* respa = level >= 0 ? ctx.runtime.md.respa : nullptr;
     const bool outermost = !respa || level == respa->outermost();
@@ -589,8 +583,8 @@ void NoseHooverNH::launch(const LaunchContext& ctx) {
             initial_chains<<<1, 1, 0, stream>>>(history, p, ke, step_ptr,
                                                 step); // P1-2
             if (!barostat_) {
-                // fix nvt: P2 scales the velocities; no pressure, so no
-                // pressure tensor reduction and no P3-4.
+                // NVT: P2 scales the velocities; no pressure, so no pressure
+                // tensor reduction and no P3-4.
                 scale_reduce<true, false><<<blocks, kDefaultBlock, 0, stream>>>(
                     a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
                 scale_kick<false><<<blocks, kDefaultBlock, 0, stream>>>(
@@ -598,8 +592,7 @@ void NoseHooverNH::launch(const LaunchContext& ctx) {
                     f.force_fault, a.tag, step_ptr, step,
                     mixed_t(0.5 * level_dt), mixed_t(p.ftm2v), n); // P5
             } else {
-                // fix nph: no atom chain, so P2 leaves the velocities
-                // unscaled.
+                // NPH: no atom chain, so P2 leaves the velocities unscaled.
                 if (thermostat_)
                     scale_reduce<true, true>
                         <<<blocks, kDefaultBlock, 0, stream>>>(
@@ -642,7 +635,7 @@ void NoseHooverNH::launch(const LaunchContext& ctx) {
     } else if (ctx.at(ATV::md::Phase::end_of_step)) {
         scale_reduce<false, true><<<blocks, kDefaultBlock, 0, stream>>>(
             a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
-        // fix nvt: P8 only publishes the kinetic energy (unit scale).
+        // NVT: P8 only publishes the kinetic energy (unit scale).
         final_barostat<<<1, 1, 0, stream>>>(history, p, ke, f.scalars); // P8
         if (barostat_)
             scale_reduce<true, true, true>

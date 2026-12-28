@@ -1,6 +1,4 @@
 /// @brief Fourier bending on two minimum-image legs.
-/// Port of LAMMPS src/EXTRA-MOLECULE/angle_fourier.cpp and src/angle.cpp
-/// (c7ae612a9497437412cb787b78769570f48653dd). Copyright (2003) Sandia Corporation. GNU GPL.
 #include "atomiverse/core/internal/angle_fourier.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
@@ -77,7 +75,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fourier_angle_k(
 
     if (idx < n_angles && idx < *live) {
         const int i = ai[idx], j = aj[idx], k = ak[idx];
-        // LAMMPS delx1 = x[i1] - x[i2], delx2 = x[i3] - x[i2] (i2 = centre).
+        // delx1 = x[i1] - x[i2], delx2 = x[i3] - x[i2] (i2 = centre).
         force_t d1[3] = {x[i] - x[j], y[i] - y[j], z[i] - z[j]};
         force_t d2[3] = {x[k] - x[j], y[k] - y[j], z[k] - z[j]};
         box.min_image(d1[0], d1[1], d1[2]);
@@ -112,7 +110,8 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fourier_angle_k(
             adds.add(7, fy, j, -(f1[1] + f3[1]), fault);
             adds.add(8, fz, j, -(f1[2] + f3[2]), fault);
 
-            // LAMMPS ev_tally: v_ab = d1_a F1_b + d2_a F3_b, Voigt xx yy zz xy xz yz.
+            // Virial tally: v_ab = d1_a F1_b + d2_a F3_b, Voigt xx yy zz xy xz
+            // yz.
             my_v[0] = acc_t(d1[0] * f1[0] + d2[0] * f3[0]);
             my_v[1] = acc_t(d1[1] * f1[1] + d2[1] * f3[1]);
             my_v[2] = acc_t(d1[2] * f1[2] + d2[2] * f3[2]);
@@ -123,8 +122,8 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fourier_angle_k(
     }
     ::cuda::std::array<acc_t, 7> my_vals = {v,       my_v[0], my_v[1], my_v[2],
                                             my_v[3], my_v[4], my_v[5]};
-    // Null energy/stress: the step has no eflag/vflag (LAMMPS ev_set). The
-    // pointers are uniform, so skipping the collective is safe.
+    // Null energy/stress: the step has no eflag/vflag. The pointers are
+    // uniform, so skipping the collective is safe.
     if (energy || stress != nullptr) {
         using Reduce =
             cub::BlockReduce<::cuda::std::array<acc_t, 7>, kDefaultBlock>;

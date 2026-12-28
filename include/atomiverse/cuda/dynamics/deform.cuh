@@ -1,9 +1,8 @@
 /// @file cuda/dynamics/deform.cuh
 /// @brief Deform -- uniaxial strain deformation component (`remap x`).
 ///
-/// Same API and step as `cpu::md::Deform` (LAMMPS `fix deform` `erate` /
-/// `trate` on one axis): the deformed axis's cell row and every row's
-/// coordinate along that axis scale by `L_target / L_current`, so
+/// Same API and step as `cpu::md::Deform`: the deformed axis's cell row and
+/// every row's coordinate along that axis scale by `L_target / L_current`, so
 /// fractional coordinates are preserved for tilted cells too. The reference
 /// length is snapshotted from the live device cell on the first launch and
 /// the scale is computed on the device from the current cell; the device step
@@ -30,16 +29,16 @@ namespace md {
 /// Bound at `initial_integrate @ +200`, after the integrator's drift.
 class Deform : public Component, public TimestepConsumer {
   public:
-    /// @brief A LAMMPS fix-like step reports under Modify.
+    /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
     ProfileCategory profile_category() const override {
         return ProfileCategory::modify;
     }
-    /// @brief Per-axis strain mode -- LAMMPS `fix deform` keywords.
+    /// @brief Per-axis strain mode.
     enum class Mode {
-        /// Engineering strain `L = L0 (1 + R t)` (LAMMPS `erate`).
+        /// Engineering strain `L = L0 (1 + R t)`.
         erate,
-        /// True strain `L = L0 exp(R t)` (LAMMPS `trate`).
+        /// True strain `L = L0 exp(R t)`.
         trate,
     };
 

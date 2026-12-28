@@ -82,14 +82,14 @@ struct LaunchContext {
     int stage;   ///< Current Plan slot index (erased — compare via `at()`).
     BigInt step; ///< Current simulation step index (0-based).
     bool initializing_forces = runtime.exec.initializing_forces;
-    /// Set only by the minimizer's `final_output` pass (LAMMPS `Min::run`
-    /// forced output): `step` is then the completed-iteration count itself.
+    /// Set only by the minimizer's `final_output` pass: `step` is then the
+    /// completed-iteration count itself.
     bool forced_final = false;
     bool forces_requested = runtime.exec.forces_requested;
-    /// Potential energy wanted this step (LAMMPS `eflag_global`). An MD
-    /// step clears it unless a consumer's demand falls on the step.
+    /// Potential energy wanted this step. An MD step clears it unless a
+    /// consumer's demand falls on the step.
     bool energy_requested = runtime.exec.energy_requested;
-    /// Virial wanted this step (LAMMPS `vflag_global`), same rule.
+    /// Virial wanted this step, same rule.
     bool stress_requested = runtime.exec.stress_requested;
     bool trial_evaluation = runtime.exec.trial_evaluation;
 
@@ -185,8 +185,7 @@ class Component {
     /// @return Dimensionless predicate. Default false.
     virtual bool provides_hessian() const { return false; }
 
-    /// @brief What this component consumes from the force field, and how
-    ///        often (LAMMPS `Integrate::ev_setup` / `ev_set`).
+    /// @brief What this component consumes from the force field, and how often.
     ///
     /// The backend ORs the demands whose cadence hits a step into that
     /// step's `energy_requested` / `stress_requested`; producers skip the
@@ -272,11 +271,10 @@ class Component {
     ///        step counter — the gate never reads the device).
     ///
     /// Default 0 (steps 0, N, 2N, …). End-of-step output keyed on the
-    /// completed-step count (LAMMPS `update->ntimestep`, incremented at the
-    /// top of `Verlet::run`) returns `N - 1`, so it fires after steps
-    /// N, 2N, …. A phase outside `[0, N)` matches no step: the component
-    /// then runs only where the driver forces it (`samples_final_step`,
-    /// `setup_output`) — LAMMPS `thermo 0`.
+    /// completed-step count (incremented at the top of every step or iteration)
+    /// returns `N - 1`, so it fires after steps N, 2N, …. A phase outside
+    /// `[0, N)` matches no step: the component then runs only where the driver
+    /// forces it (`samples_final_step`, `setup_output`).
     virtual int frequency_phase() const { return 0; }
 
     /// @brief launch() may be captured once into a step graph and replayed.
@@ -296,9 +294,9 @@ class Component {
     virtual std::optional<ATV::md::RespaTerm> respa_term() const {
         return std::nullopt;
     }
-    /// @brief Whether this component runs correctly under `run_style respa`
-    ///        (LAMMPS `*_respa` hooks). It then reads `ctx.runtime.md.
-    ///        respa_level`; the rule is `ATV::md::respa_op_levels`.
+    /// @brief Whether this component runs correctly under rRESPA. It then reads
+    ///        `ctx.runtime.md. respa_level`; the rule is
+    ///        `ATV::md::respa_op_levels`.
     /// @return True when the component implements the required level hooks.
     virtual bool supports_respa() const { return false; }
 
@@ -306,8 +304,8 @@ class Component {
     ///        (active count, attached hooks). Part of the step-graph key.
     virtual std::uint64_t graph_epoch() const { return 0; }
 
-    /// @brief Also run on the last step of every run, off cadence (LAMMPS
-    ///        prints thermo on the final step). Default false.
+    /// @brief Also run on the last step of every run, off cadence (thermo
+    ///        prints on the final step). Default false.
     virtual bool samples_final_step() const { return false; }
 
     /// @brief Default stage bindings. Empty = must bind explicitly via on().add().
@@ -360,33 +358,28 @@ class Component {
     /// Opt in to the force-preparation schedule without advancing history.
     virtual void initialize_forces(const LaunchContext& ctx) {}
 
-    /// @brief Output of the current state at the start of a run (LAMMPS
-    ///        `Output::setup`, src/output.cpp).
+    /// @brief Output of the current state at the start of a run.
     ///
     /// The MD and minimizer drivers call it once per `run()` — fresh or
     /// continued — after the setup force evaluation and before the first
-    /// step, eagerly (never inside a step graph), with `ctx.step` = the
-    /// steps / iterations completed so far (LAMMPS `update->ntimestep`; 0 on
-    /// a fresh run) and
-    /// `ctx.initializing_forces` set (LAMMPS `update->setupflag`). The same
-    /// purity rule as `launch()` applies: device work only, no D2H, no sync.
-    /// Default: nothing. Recorders override it to write the initial state;
-    /// their in-loop end_of_step writes are labelled with the completed-step
-    /// count `ctx.step + 1`, so a frame labelled `s` is always the state
-    /// after `s` steps.
+    /// step, eagerly (never inside a step graph), with `ctx.step` = the steps /
+    /// iterations completed so far (0 on a fresh run) and
+    /// `ctx.initializing_forces` set. The same purity rule as `launch()`
+    /// applies: device work only, no D2H, no sync. Default: nothing. Recorders
+    /// override it to write the initial state; their in-loop end_of_step writes
+    /// are labelled with the completed-step count `ctx.step + 1`, so a frame
+    /// labelled `s` is always the state after `s` steps.
     virtual void setup_output(const LaunchContext& ctx) {}
 
-    /// @brief Forced output of the final state when a minimization stops
-    ///        before its iteration budget (LAMMPS `Min::run`, src/min.cpp:
-    ///        on any stop condition but MAXITER, `output->write` runs at the
-    ///        final `update->ntimestep` with every dump and thermo due).
+    /// @brief Forced output of the final state when a minimization stops before
+    ///        its iteration budget (on any stop condition but the iteration
+    ///        limit, the final step is written with every dump and thermo due).
     ///
     /// `cuda::minimizer::Minimize` calls it once after its loop — the stop
     /// is already host-visible there, so no device read is added — eagerly,
     /// with `ctx.step` = iterations completed and `ctx.forced_final` set.
-    /// Recorders write the current state unless that step was already
-    /// written (LAMMPS `last_dump` / `last_thermo`). Same purity rule as
-    /// `launch()`. Default: nothing.
+    /// Recorders write the current state unless that step was already written.
+    /// Same purity rule as `launch()`. Default: nothing.
     virtual void final_output(const LaunchContext& ctx) {}
 
     /// @brief Event: the end-of-run retrieve has synchronized the device and

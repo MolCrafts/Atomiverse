@@ -1,8 +1,8 @@
 /// @file cuda/scf/rhf_scf_cycle.cu
 /// @brief internal::RhfScfCycle — one-stage RHF helpers for cuda::scf::RHF.
 ///
-/// The iteration loop lives on `cuda::Driver<scf::Phase>`. Each `step_*`
-/// is one phase. Mix is PySCF `scf.diis.CDIIS.update` (device CDIIS).
+/// The iteration loop lives on `cuda::Driver<scf::Phase>`. Each `step_*` is one
+/// phase. Mix is a device CDIIS.
 
 #include "atomiverse/cuda/scf/internal/rhf_scf_cycle.cuh"
 

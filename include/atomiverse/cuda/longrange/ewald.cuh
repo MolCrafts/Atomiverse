@@ -1,5 +1,5 @@
 /// @file cuda/longrange/ewald.cuh
-/// @brief Reciprocal-space Ewald summation (LAMMPS `kspace_style ewald`) — CUDA.
+/// @brief Reciprocal-space Ewald summation — CUDA.
 ///
 /// GPU mirror of `cpu::KSpaceEwald`. Adds the long-range reciprocal sum, the
 /// self-energy and the neutralizing background of a charged cell on top of

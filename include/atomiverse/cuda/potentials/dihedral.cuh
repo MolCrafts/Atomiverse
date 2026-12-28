@@ -1,5 +1,5 @@
 /// @file cuda/potentials/dihedral.cuh
-/// @brief LAMMPS-style abstract base for bonded 4-body styles (CUDA).
+/// @brief Abstract base for bonded 4-body styles (CUDA).
 #pragma once
 
 #include "atomiverse/core/role.h"
@@ -21,7 +21,7 @@ class Dihedral : public cuda::Potential {
     ProfileCategory profile_category() const override {
         return ProfileCategory::bond;
     }
-    /// @brief rRESPA: computes on the `dihedral` level (LAMMPS `level_dihedral`).
+    /// @brief rRESPA: computes on the `dihedral` level.
     std::optional<ATV::md::RespaTerm> respa_term() const override {
         return ATV::md::RespaTerm::dihedral;
     }

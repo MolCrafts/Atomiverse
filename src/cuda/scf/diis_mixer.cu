@@ -346,7 +346,7 @@ void DIISMixer::finish_(const SolverContext& ctx, SCFWorkspace& scf) {
 
     // ── Level shift on F′ only (energy keeps unshifted F in work) ────
     // F′ += λ(I − P′_occ), P′_occ = C′_occ C′_occᵀ from previous diagonalize.
-    // Skipped on step 0 (no C′) and |λ| ≤ 1e-4 (PySCF threshold).
+    // Skipped on step 0 (no C′) and |λ| ≤ 1e-4 (threshold).
     if (std::abs(level_shift_) > 1e-4 && iter > 0 && scf.C_prime
         && scf.n_occ > 0) {
         const prec_t lambda = static_cast<prec_t>(level_shift_);

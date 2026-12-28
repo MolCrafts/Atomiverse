@@ -5,10 +5,10 @@
 /// build():   allocates PairList + internal buffers + device control words;
 ///            pre-sizes CUB sort/scan temps so no rebuild allocates.
 /// launch(): one graph launch per step. A skin-gate kernel decides on the
-///            device whether the current positions and cell (LAMMPS
-///            check_distance box-corner shrink) need a rebuild and sets
-///            a conditional node whose body is the full Hilbert → CSR →
-///            mask pipeline. No host readback (iron law 10).
+///            device whether the current positions and cell (reduced by the
+///            box-corner motion) need a rebuild and sets a conditional node
+///            whose body is the full Hilbert → CSR → mask pipeline. No host
+///            readback (iron law 10).
 /// destroy(): frees PairList, graph and buffers.
 
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
@@ -134,8 +134,7 @@ struct NeighborList::State {
 // ============================================================================
 
 void NeighborList::build(const BuildContext& ctx) {
-    // LAMMPS `units` resets `neighbor->skin`: no explicit skin takes the run
-    // style's default.
+    // A list without an explicit skin takes the run style's default.
     if (!skin_explicit_)
         skin_ = ctx.runtime.units.skin;
     state_ = std::make_unique<State>();
@@ -191,7 +190,7 @@ void NeighborList::build(const BuildContext& ctx) {
             dense_limit, static_cast<long long>(cluster_pair_capacity_));
     s.pair_capacity = static_cast<int>(cluster_cap_ll);
 
-    // OpenMM cluster pipeline is the CUDA neighbor source of truth.
+    // The cluster pipeline is the CUDA neighbor source of truth.
     s.buf.resize_cluster_csr(n, nc);
     // The skin gate of the forced first rebuild reads the slot map before
     // that rebuild writes it: start with every slot a pad slot.
@@ -271,8 +270,8 @@ void NeighborList::build(const BuildContext& ctx) {
     }
     s.buf.resize_pairs(std::max(s.pair_capacity, 1));
 
-    // Publish OpenMM cluster CSR (force source of truth). Contents filled on
-    // first rebuild in launch(); addresses stable for the run.
+    // Publish the cluster CSR (force source of truth). Contents filled on first
+    // rebuild in launch(); addresses stable for the run.
     pairs_.cutoff = cutoff_;
     pairs_.skin = skin_;
     pairs_.cl_row_ptr = s.buf.row_ptr.data();
@@ -480,9 +479,9 @@ void NeighborList::launch(const LaunchContext& ctx) {
         throw std::runtime_error(
             "NeighborList: active atoms exceed build capacity");
 
-    // rRESPA level 0 (LAMMPS comm->forward_comm after each innermost drift):
-    // republish the slot positions; the skin decision is the outermost
-    // level's, once per step.
+    // rRESPA level 0 (ghosts refreshed after each innermost drift): republish
+    // the slot positions; the skin decision is the outermost level's, once per
+    // step.
     if (ctx.runtime.md.respa_level >= 0) {
         launch_refresh_clusters<force_t>(
             cluster_slots(s.buf, nc, cutoff_), frame.atoms.x, frame.atoms.y,
@@ -670,11 +669,10 @@ void NeighborList::launch(const LaunchContext& ctx) {
 // rebuild_issue() — multi-GPU concurrent reneighbor
 // ============================================================================
 //
-// OpenMM cluster rebuild (same pipeline as the single-GPU graph body) on the
-// multi-GPU driver's cadence. Nothing is read back: the CSR capacity verdict
-// stays on the device (an outgrown reserve empties the CSR and raises
-// ForceFault::kCapacity, freezing the run), and the live row count comes from
-// `Frame::row_counts`.
+// Cluster rebuild (same pipeline as the single-GPU graph body) on the multi-GPU
+// driver's cadence. Nothing is read back: the CSR capacity verdict stays on the
+// device (an outgrown reserve empties the CSR and raises ForceFault::kCapacity,
+// freezing the run), and the live row count comes from `Frame::row_counts`.
 
 void NeighborList::rebuild_issue(const LaunchContext& ctx) {
     auto& s = *state_;

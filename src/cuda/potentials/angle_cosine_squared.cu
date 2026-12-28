@@ -1,5 +1,3 @@
-/// Port of LAMMPS src/MOLECULE/angle_cosine_squared.cpp and src/angle.cpp
-/// (c7ae612a9497437412cb787b78769570f48653dd). Copyright (2003) Sandia Corporation. GNU GPL.
 #include "atomiverse/core/internal/angle_cosine_squared.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine_squared.cuh"

@@ -6,7 +6,7 @@
 /// Wave 4: `launch_1e_integrals_sp` / `launch_eri_sp` — Cartesian s+p (l≤1)
 /// via McMurchie–Davidson / Obara–Saika on device; matrices indexed by AO.
 ///
-/// Validated against CPU native integrals (ground truth: libcint / PySCF).
+/// Validated against CPU native integrals.
 #pragma once
 
 namespace ATV {
@@ -175,13 +175,13 @@ void launch_rhf_forces_sp(double* fx, double* fy, double* fz, const double* P,
 void launch_build_W_rhf(double* W, const double* C, const double* eig, int n_ao,
                         int n_occ, void* stream);
 
-/// @brief Build W^σ = Σ_i ε_i C[:,i] C[:,i]ᵀ (occupation 1, PySCF make_rdm1e).
+/// @brief Build W^σ = Σ_i ε_i C[:,i] C[:,i]ᵀ (occupation 1).
 void launch_build_W_uhf(double* W, const double* C, const double* eig, int n_ao,
                         int n_occ, void* stream);
 
 /// @brief s+p UHF analytic forces. Ptot = Pα+Pβ, Wtot = Wα+Wβ.
 ///
-/// 2e prefactor is PySCF `grad.uhf.grad_elec`:
+/// 2e prefactor:
 ///   ½ Ptot_ij Ptot_kl − ½ (Pα_ik Pα_jl + Pβ_ik Pβ_jl)
 /// on ∂(ij|kl)/∂R. Output is −∂E/∂R [eV/Å].
 void launch_uhf_forces_sp(double* fx, double* fy, double* fz,
@@ -222,10 +222,9 @@ void launch_1e_integrals_lgt1(double* S, double* T, double* V,
 
 /// @brief Cartesian ERI tensor for shells with l ≤ 3 (ragged n_prim).
 ///
-/// Writes the full n_ao^4 tensor consumed by the RHF G build
-/// (PySCF `get_veff`: J − ½K). Shell quartets with every l ≤ 2 use the
-/// l ≤ 2 McMurchie–Davidson kernels. Quartets that touch l = 3 use the
-/// same recurrence with a stable Boys function (libcint `gamma_inc_like`).
+/// Writes the full n_ao^4 tensor consumed by the RHF G build (J − ½K). Shell
+/// quartets with every l ≤ 2 use the l ≤ 2 McMurchie–Davidson kernels. Quartets
+/// that touch l = 3 use the same recurrence with a stable Boys function.
 /// @param ERI [n_ao^4, col-major] device.
 /// @param shell_ao_start First AO of each shell [n_shells].
 /// @param n_shells Shell count. @param n_ao AO count.

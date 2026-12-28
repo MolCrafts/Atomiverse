@@ -1,5 +1,5 @@
 /// @file cuda/xc/internal/pbe_spin_grid.cu
-/// @brief Instantiate only the LibXC grid with separate multiply and add.
+/// @brief Instantiate only the molecular grid with separate multiply and add.
 #include "pbe_spin_grid.cuh"
 
 namespace ATV::cuda::xc::internal {

@@ -1,11 +1,6 @@
 /// @file cuda/dynamics/fix_csvr.cuh
-/// @brief CUDA CSVR (Bussi) thermostat — LAMMPS `fix temp/csvr`, optionally
-///        on a type group and with the `temp/com` bias. CUDA-free header.
-///
-/// Port reference: LAMMPS `src/EXTRA-FIX/fix_temp_csvr.cpp` and
-/// `src/compute_temp_com.cpp`, e8c4c278a8.
-/// Copyright (2003) Sandia Corporation. Under Contract DE-AC04-94AL85000,
-/// the U.S. Government retains certain rights. GPL-2.0-only.
+/// @brief CUDA CSVR (Bussi) thermostat, optionally on a type group and with the
+///        center-of-mass velocity removed. CUDA-free header.
 #pragma once
 
 #include "atomiverse/core/csvr.h"
@@ -38,13 +33,12 @@ namespace md {
 /// steps whose energy was evaluated — the steps a thermo or recorder reads).
 ///
 /// `N_f` is fixed at `build()`: the whole system's `n_dof_global`, or for a
-/// type group `3 N_g − 3 − Σ_{t∈g} n_constraints_by_type[t]` (LAMMPS
-/// `compute temp(/com)::dof_compute`, `FixShake::dof(igroup)`). Single GPU.
+/// type group `3 N_g − 3 − Σ_{t∈g} n_constraints_by_type[t]`. Single GPU.
 class FixCSVR : public cuda::Thermostat, public cuda::TimestepConsumer {
   public:
     /// @brief Whole-system thermostat, no bias.
     /// @param T_start Target / ramp-start temperature [K].
-    /// @param tau     Coupling time constant [fs] (LAMMPS `Tdamp`).
+    /// @param tau Coupling time constant [fs].
     /// @param dt      Time step [fs]; replaced by the integrator's dt.
     /// @param seed    RNG seed.
     FixCSVR(double T_start, double tau, double dt, std::uint32_t seed);

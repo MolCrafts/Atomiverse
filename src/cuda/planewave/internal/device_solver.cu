@@ -860,7 +860,7 @@ DeviceBandSolver::DeviceBandSolver(int fft_nx, int fft_ny, int fft_nz,
             ATV_CUDA_CHECK(cudaStreamCreate(&stream_));
             owns_stream_ = true;
         }
-        // FFTW plans in fft.cpp are (nz, ny, nx) with x fastest; match exactly.
+        // CPU plans in fft.cpp are (nz, ny, nx) with x fastest; match exactly.
         int shape[]{nz_, ny_, nx_};
         size_t workspace = 0;
         for (auto* plan : {&fft_plan_, &panel_plan_}) {

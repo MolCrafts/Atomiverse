@@ -1,5 +1,5 @@
 /// @file cuda/potentials/bond_harmonic.cuh
-/// @brief LAMMPS-style BondHarmonic — V = K(r − r₀)² (CUDA).
+/// @brief BondHarmonic — V = K(r − r₀)² (CUDA).
 #pragma once
 
 #include <memory>

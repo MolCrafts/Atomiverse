@@ -99,11 +99,12 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
 
     // ── Knobs ──────────────────────────────────────────────────────────
     int ngrids = 1; ///< multigrid levels (≥1).
-    /// @brief CP2K REL_CUTOFF [Ry]. Nonpositive values select the coarsest grid.
+    /// @brief Relative cutoff [Ry]. Nonpositive values select the coarsest
+    ///        grid.
     double rel_cutoff = 40.0;
     /// @brief Ratio of successive cutoffs (dimensionless, > 1 for multiple levels).
     double progression_factor = 3.0;
-    /// @brief Use CP2K commensurate FFTSG grids with a cutoff ratio of four.
+    /// @brief Use commensurate grids with a cutoff ratio of four.
     bool commensurate = false;
     int n_occ = 0;      ///< RKS: doubly-occupied orbitals (N_elec / 2).
     int n_alpha = 0;    ///< UKS α occupations (with `n_beta`; 0 ⇒ RKS).
@@ -121,8 +122,8 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     bool nonperiodic = false;       ///< MT Poisson — not on device (throws).
     bool local_pp_on_grid = true;   ///< collocate GTH local SR PP on grid.
     bool use_ot = false;            ///< OT — not on device product (throws).
-    /// @brief Monkhorst–Pack subdivisions (CP2K convention). `{1,1,1}` is Γ
-    ///        product path; any \(N_d>1\) selects multi-k DIIS.
+    /// @brief Monkhorst–Pack subdivisions. `{1,1,1}` is Γ product path; any
+    ///        \(N_d>1\) selects multi-k DIIS.
     int k_mesh[3] = {1, 1, 1};
     /// @brief Explicit fractional k list (overrides `k_mesh` when non-empty).
     std::vector<std::array<double, 3>> k_points;
@@ -130,15 +131,15 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     std::vector<double> k_point_weights;
     /// @brief Time-reversal fold of the Monkhorst–Pack mesh (CPU twin default).
     bool k_time_reversal = true;
-    /// @brief Center generated Monkhorst–Pack meshes on Γ (CP2K GAMMA_CENTERED).
-    /// Use this option with k_mesh only.
+    /// @brief Center generated Monkhorst–Pack meshes on Γ. Use this option with
+    /// k_mesh only.
     bool k_gamma_centered = false;
     /// @brief Dimensionless central strain step used by `stress()` (fixed P).
     double stress_strain_h = 2e-3;
     /// @brief Per-axis stress mask (x,y,z); masked entries report zero.
     std::array<bool, 3> stress_axes = {true, true, true};
 
-    /// @brief GPW method with CP2K MGRID defaults (280 Ry and four levels).
+    /// @brief GPW method with four grid levels at 280 Ry by default.
     /// @param kinds One basis and GTH potential per element.
     /// @param xc Exchange–correlation functional.
     GpwDft(std::vector<cpu::gpw::Kind> kinds, cpu::xc::XCType xc);

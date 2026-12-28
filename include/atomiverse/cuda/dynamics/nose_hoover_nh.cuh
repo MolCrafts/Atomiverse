@@ -1,16 +1,14 @@
 /// @file cuda/dynamics/nose_hoover_nh.cuh
-/// @brief CUDA port of LAMMPS FixNH: `fix npt`, `fix nph` (`tau_T == 0`,
-///        thermostat off) or `fix nvt` (`tau_P == 0`, barostat off).
+/// @brief CUDA Nosé–Hoover integrator: NPT, NPH (`tau_T == 0`, thermostat off)
+///        or NVT (`tau_P == 0`, barostat off).
 ///
 /// CUDA sibling of `cpu::md::NoseHooverNH`. Same algorithm (Tuckerman
-/// 2006 / Shinoda 2004 MTK) and Trotter ordering (P1–P11), same
-/// LAMMPS-aligned `mtk_term1` / `mtk_term2`. The barostat is a single
-/// chain over the active `ε̇_α` set with per-axis `couple_axis[]`
-/// guards; non-coupled axes have `ε̇_α ≡ 0`. Pressure-coupling convention
-/// matches LAMMPS `fix npt`: positive ⇔ compressive; per-axis driving
-/// pressure `P_α = (σ_αα + 2·KE_α)/V` averaged over coupled axes when
-/// `pdim==3` (the legacy isotropic case is bit-identical at
-/// equipartition).
+/// 2006 / Shinoda 2004 MTK) and Trotter ordering (P1–P11), same `mtk_term1` /
+/// `mtk_term2`. The barostat is a single chain over the active `ε̇_α` set with
+/// per-axis `couple_axis[]` guards; non-coupled axes have `ε̇_α ≡ 0`. Pressure
+/// is positive ⇔ compressive; per-axis driving pressure
+/// `P_α = (σ_αα + 2·KE_α)/V` averaged over coupled axes when `pdim==3` (the
+/// legacy isotropic case is bit-identical at equipartition).
 ///
 /// **Replaces (do not add alongside)** `cuda::md::VelocityVerlet` +
 /// `cuda::md::NoseHoover` + `cuda::md::Barostat`. Rewrites
@@ -18,9 +16,9 @@
 /// `end_of_step` so downstream observers (`Thermo`, recorders) see
 /// post-NPT values.
 ///
-/// Single-GPU scope (`msu-pe-validation` fixed-scope #1). Pressure-sign
-/// is LAMMPS-standard (same as `frame.scalars->stress` and Berendsen). Trotter ordering across the three
-/// MD phases mirrors `cpu::md::NoseHooverNH::launch`:
+/// Single-GPU scope (`msu-pe-validation` fixed-scope #1). The pressure sign is
+/// the one of `frame.scalars->stress` and Berendsen. Trotter ordering across
+/// the three MD phases mirrors `cpu::md::NoseHooverNH::launch`:
 ///
 /// - `initial_integrate` (P1–P6): nhc_baro_half → nhc_atoms_half →
 ///   update_eps_dot → scale_v_by_baro → kick_v_by_force → propagate_x.
@@ -31,7 +29,6 @@
 ///
 /// @see cpu::md::NoseHooverNH for the CPU reference + full algorithm
 ///      documentation block.
-/// @see LAMMPS `fix_nh.cpp` lines 2541-2569 (`mtk_term1` / `mtk_term2`).
 #pragma once
 
 #include "atomiverse/cuda/component/integrator.cuh"
@@ -50,9 +47,9 @@ namespace ATV {
 namespace cuda {
 namespace md {
 
-/// @brief CUDA FixNH integrator. Same parameters, `fix nph` rule (t0 from
-///        `T_target` or the starting temperature, kept across runs) and
-///        Trotter ordering as `cpu::md::NoseHooverNH`.
+/// @brief CUDA Nosé–Hoover integrator. Same parameters, NPH rule (t0 from
+///        `T_target` or the starting temperature, kept across runs) and Trotter
+///        ordering as `cpu::md::NoseHooverNH`.
 class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
   public:
     /// @brief Publishes the step to `cuda::md::MD` (timestep protocol).
@@ -91,7 +88,7 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
     /// @brief Whether the atom thermostat runs (`tau_T > 0`).
     /// @return True when temperature coupling is enabled.
     bool thermostat() const noexcept { return thermostat_; }
-    /// @brief Whether the barostat runs (`tau_P > 0`; 0 is `fix nvt`).
+    /// @brief Whether the barostat runs (`tau_P > 0`; 0 is NVT).
     /// @return True when pressure coupling is enabled.
     bool barostat() const noexcept { return barostat_; }
     /// @brief Reference temperature [K]: the live setpoint with a
@@ -105,12 +102,12 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
         return barostat_ && stage == slot_of(ATV::md::Phase::initial_integrate);
     }
     std::string name() const override { return "nose_hoover_nh"; }
-    /// @brief LAMMPS FixNH rRESPA hooks (chains and barostat outermost,
-    ///        kicks on every level, remap and drift innermost).
+    /// @brief rRESPA hooks (chains and barostat outermost, kicks on every
+    ///        level, remap and drift innermost).
     bool supports_respa() const override { return true; }
     /// @brief Pair/bonded virial must be on for the barostat — otherwise
-    ///        P = 2KE/V only and the cell explodes (GH200 1335298, +28% in
-    ///        80 steps). `fix nvt` does not read it.
+    ///        P = 2KE/V only and the cell explodes (GH200 1335298, +28% in 80
+    ///        steps). NVT does not read it.
     bool requires_system_stress() const override { return barostat_; }
     /* role via Integrator base */
     /// @brief Write-set: MTK: propagates x and v, and scales the cell.
@@ -140,11 +137,12 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
     // Configuration
     double T_target_, T_stop_;
     double tau_T_, P_target_, tau_P_, dt_, drag_;
-    /// @brief LAMMPS `tstat_flag`: false for `tau_T == 0` (`fix nph`).
+    /// @brief Whether the thermostat runs: false for `tau_T == 0` (NPH).
     bool thermostat_;
-    /// @brief LAMMPS `pstat_flag`: false for `tau_P == 0` (`fix nvt`).
+    /// @brief Whether the barostat runs: false for `tau_P == 0` (NVT).
     bool barostat_;
-    /// @brief LAMMPS `t0` [K] without a thermostat; 0 until the first build.
+    /// @brief Reference temperature [K] without a thermostat; 0 until the first
+    /// build.
     double t0_ = 0;
     int mtchain_, mpchain_, pdim_ = 3;
     std::array<bool, 3> couple_axis_;

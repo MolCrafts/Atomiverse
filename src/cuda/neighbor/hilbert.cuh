@@ -1,9 +1,7 @@
 /// @file cuda/neighbor/hilbert.cuh
 /// @brief 3D Hilbert spatial keys for compact CUDA atom clusters.
 /// Global Gray transform: J. Skilling, AIP Conf. Proc. 707, 381 (2004),
-/// doi:10.1063/1.1751381. OpenMM ComputeContext.cpp uses Hilbert ordering
-/// for large molecules (SHA 3a2326d0dd091229eaa4c0d7b5ad1001d5fe376e).
-/// This bit transform is implemented independently; no OpenMM code is copied.
+/// doi:10.1063/1.1751381.
 #pragma once
 #include "morton.cuh"
 

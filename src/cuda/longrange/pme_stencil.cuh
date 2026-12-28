@@ -1,5 +1,4 @@
-/// Centered PPPM mapping after LAMMPS src/KSPACE/pppm.cpp (e8c4c278a8).
-/// LAMMPS: Copyright (2003) Sandia Corporation. GPL-2.0-only.
+/// Centred PPPM mapping of an atom to its stencil.
 #pragma once
 #include "atomiverse/core/pppm_ik.h"
 #include "atomiverse/cuda/frame/types.cuh"
@@ -48,8 +47,8 @@ __device__ __forceinline__ int wrap_idx(int v, int K) {
 
 /// @brief B-spline weights of one axis and the first grid point they belong to.
 ///
-/// Pppm: LAMMPS centred stencil — θ[a] at nx + nlower + a (core/pppm_ik.h).
-/// Otherwise the Essmann one-sided stencil — θ[a] at ⌊u⌋ − (n−1) + a.
+/// Pppm: centred stencil — θ[a] at nx + nlower + a (core/pppm_ik.h). Otherwise
+/// the Essmann one-sided stencil — θ[a] at ⌊u⌋ − (n−1) + a.
 template <int Order, bool Pppm>
 __device__ __forceinline__ int mesh_stencil(double u, int n, force_t* theta,
                                             force_t* dtheta) {

@@ -1,8 +1,8 @@
 /// @file cuda/gpw/internal/poisson_fft.cu
 /// @brief Device Γ-point periodic Poisson (cuFFT r2c / Coulomb / c2r).
 ///
-/// Mirrors `cpu::gpw::solve_poisson` (FFTW r2c last-axis Hermitian). All
-/// scientific loops are device kernels — no host loops over grid points.
+/// Mirrors `cpu::gpw::solve_poisson` (r2c last-axis Hermitian). All scientific
+/// loops are device kernels — no host loops over grid points.
 
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/poisson_fft.cuh"
@@ -127,7 +127,7 @@ PoissonFftDevice::PoissonFftDevice(const GpwGridDesc& grid, cudaStream_t stream)
     gz_unit_ = kTwoPi / L_[2];
 
     // cufftPlan3d(nx,ny,nz): nz is contiguous / Hermitian-halved for D2Z —
-    // matches FFTW fftw_plan_dft_r2c_3d(n0,n1,n2) used by cpu::gpw::R2cFft.
+    // matches the plan of (n0,n1,n2) used by cpu::gpw::R2cFft.
     try {
         check_cufft(cufftPlan3d(&r2c_, n0_, n1_, n2_, CUFFT_D2Z),
                     "cufftPlan3d D2Z");

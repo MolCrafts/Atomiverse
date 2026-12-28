@@ -1,17 +1,5 @@
 /// @file cuda/potentials/class2/bond_class2.cu
-/// @brief Port of LAMMPS src/CLASS2/bond_class2.cpp (e8c4c278a8),
-///        BondClass2::compute, through the shared tuple kernel.
-/* ----------------------------------------------------------------------
-   LAMMPS - Large-scale Atomic/Molecular Massively Parallel Simulator
-   https://www.lammps.org/, Sandia National Laboratories
-   LAMMPS development team: developers@lammps.org
-
-   Copyright (2003) Sandia Corporation. Under the terms of Contract
-   DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-   certain rights in this software. This software is distributed under
-   the GNU General Public License.
-   Contributing author: Eric Simon (Cray)
-------------------------------------------------------------------------- */
+/// @brief Class2 bond through the shared tuple kernel.
 
 #include "atomiverse/cuda/potentials/class2/bond_class2.cuh"
 #include "class2_tuples.cuh"

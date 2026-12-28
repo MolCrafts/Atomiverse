@@ -40,8 +40,8 @@ class EventRing;
 ///        split live here because they belong to the same
 ///        publish-consume chain as `pair_list`.
 ///
-/// CUDA MD nonbonded path is the **OpenMM cluster/tile engine** only
-/// (see docs/developer/project-contract.md + `cuda-openmm-md` specs). There is no style enum.
+/// CUDA MD nonbonded path is the **cluster/tile engine** only (see
+/// docs/developer/project-contract.md). There is no style enum.
 struct DynamicsServices {
     /// Global thermal DOF, published by the backend before component build.
     BigInt n_dof_global = 0;
@@ -84,9 +84,9 @@ struct DynamicsServices {
     double s_excl = 1.0;
     bool exclusions_baked = false; ///< Current tile masks contain exclusions.
 
-    /// @brief rRESPA schedule of the run (LAMMPS `run_style respa`), or
-    ///        null under velocity Verlet. Published by the MD driver before
-    ///        component build; host memory, read on the host only.
+    /// @brief rRESPA schedule of the run, or null under velocity Verlet.
+    ///        Published by the MD driver before component build; host memory,
+    ///        read on the host only.
     const ATV::md::Respa* respa = nullptr;
     /// @brief 0-based level of the launch in flight, -1 outside a level
     ///        (setup, neighbor and end-of-step phases, Verlet).
@@ -152,10 +152,10 @@ struct OptimizationServices {
 struct Context {
     void* stream = nullptr; ///< Main CUDA stream (cast to cudaStream_t in .cu).
 
-    /// @brief The run's LAMMPS `units` style (publisher: the Driver, before
-    ///        any component builds; default lj). Host-side: a component reads
-    ///        the factors it needs here and passes them to its kernels as
-    ///        launch arguments. @see cpu::Context::units
+    /// @brief The run's unit style (publisher: the Driver, before any component
+    ///        builds; default lj). Host-side: a component reads the factors it
+    ///        needs here and passes them to its kernels as launch arguments.
+    ///        @see cpu::Context::units
     units::UnitSystem units = units::UnitSystem::lj();
     void* defer_stream =
         nullptr; ///< Secondary stream for deferrable operations.

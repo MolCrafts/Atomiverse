@@ -19,7 +19,6 @@ constexpr AccReal kSqrtPi = AccReal(1.77245385090551602729);
 constexpr AccReal kFermiDiracOccupationCutoff = AccReal(200);
 constexpr AccReal kFermiDiracEntropyCutoff = AccReal(36);
 // Bisection stops at |N(mu) - N| < 1e-10 within 300 steps.
-// within maxiter = 300 steps.
 constexpr AccReal kFermiCountTolerance = AccReal(1e-10);
 constexpr int kFermiBisectionSteps = 300;
 // Signed MP1 counts can need more damped Newton steps than a nonnegative

@@ -348,9 +348,9 @@ pw_stress_from_state(const cpu::Frame& frame, const PW& method,
             degauss, mp_order, extra_bands, spin_polarized, n_alpha, n_beta,
             rho, rho_a, rho_b, omega0, band_tolerance, stream);
         const double dE_dev = (ep_ry - em_ry) * ry_to_ev / (2.0 * h);
-        // Mechanical / CP2K: σ = −(1/Ω) ∂E/∂ε (E = F under smear).
-        // A symmetric off-diagonal probe varies epsilon_ab AND epsilon_ba.
-        // Divide that derivative by two to publish the physical tensor entry.
+        // Mechanical sign: σ = −(1/Ω) ∂E/∂ε (E = F under smear). A symmetric
+        // off-diagonal probe varies epsilon_ab AND epsilon_ba. Divide that
+        // derivative by two to publish the physical tensor entry.
         stress[static_cast<std::size_t>(v)] =
             -dE_dev / (vol * (a == b ? 1.0 : 2.0));
     }

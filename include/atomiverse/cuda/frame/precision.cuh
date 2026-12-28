@@ -4,8 +4,7 @@
 ///
 /// Coordinates: `load_position` reconstructs the integration value from the
 /// stored primary + correction pair, `store_position` splits it again
-/// (`hi = round(v)`, `lo = round(v - hi)`), exactly OpenMM's mixed-precision
-/// position update.
+/// (`hi = round(v)`, `lo = round(v - hi)`).
 ///
 /// Requires nvcc (atomics); host-only conversions are `__host__ __device__`.
 #pragma once

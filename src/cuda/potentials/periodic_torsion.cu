@@ -133,7 +133,7 @@ __global__ __launch_bounds__(kTorsionBlock, 4) void torsion_k(
             adds.add(11, fz, i4, f4z, fault);
         }
     }
-    // Null energy/stress: the step has no eflag/vflag (LAMMPS ev_set).
+    // Null energy/stress: the step has no eflag/vflag.
     if (energy || stress != nullptr) {
         constexpr int N = Weighted ? 8 : 7;
         ::cuda::std::array<acc_t, N> my_vals = {

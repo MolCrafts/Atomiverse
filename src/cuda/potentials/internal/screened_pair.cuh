@@ -6,16 +6,12 @@
 ///        tile engine. `Repulsion` selects the LJ form (`tile::typed_lj`).
 ///
 /// A pair whose nearest bond-graph shell (1, 2, 3) has weights ≠ (1, 1)
-/// (or any weights when the ordinary LJ interaction is switched)
-/// leaves the tiles and is evaluated here, with minimum image, as LAMMPS
-/// `PairLJCutCoulLong::compute` / `PairLJClass2CoulLong::compute` do with a
-/// kspace partner (`src/KSPACE/pair_lj_cut_coul_long.cpp`,
-/// `src/CLASS2/pair_lj_class2_coul_long.cpp`, checkout `e8c4c278a8`):
-/// factor_lj · LJ inside the pair's LJ cutoff and, inside the Coulomb cutoff
-/// only, qq (factor_coul − erf(αr))/r — the unscaled erfc part minus the
-/// (1 − factor_coul) plain share the reciprocal sum added. A bonded pair
-/// beyond every cutoff contributes nothing, as on the CPU, whose neighbor
-/// list never offers it.
+/// (or any weights when the ordinary LJ interaction is switched) leaves the
+/// tiles and is evaluated here, with minimum image: factor_lj · LJ inside the
+/// pair's LJ cutoff and, inside the Coulomb cutoff only, qq (factor_coul −
+/// erf(αr))/r — the unscaled erfc part minus the (1 − factor_coul) plain share
+/// the reciprocal sum added. A bonded pair beyond every cutoff contributes
+/// nothing, as on the CPU, whose neighbor list never offers it.
 #pragma once
 
 #include "atomiverse/core/frame_schema.h"
@@ -303,7 +299,7 @@ inline int type_span(const std::vector<int>& types) {
     return max_type + 1;
 }
 
-/// @brief Global atom count of each type, for the LAMMPS init_one tail.
+/// @brief Global atom count of each type, for the tail correction.
 inline std::vector<double> type_counts(const std::vector<int>& types,
                                        int n_types) {
     std::vector<double> counts(static_cast<std::size_t>(n_types), 0.0);

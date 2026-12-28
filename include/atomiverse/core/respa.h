@@ -19,7 +19,7 @@
 namespace ATV {
 namespace md {
 
-/// @brief Force kinds a `run_style respa` keyword places on a level.
+/// @brief Force kinds that can be placed on a level.
 enum class RespaTerm : int { bond, angle, dihedral, improper, pair, kspace };
 
 /// @brief One action of a rRESPA step, in recursion order.
@@ -38,7 +38,7 @@ struct RespaEvent {
     int iloop; ///< Pass of this level within one pass of the next level out.
 };
 
-/// @brief `run_style respa N n1 ... n(N-1) [keyword level ...]`.
+/// @brief Parse the level specification `N n1 ... n(N-1) [keyword level ...]`.
 ///
 /// Levels are numbered from 1 (innermost) to N (outermost) at the interface;
 /// `level()` and `loop()` answer in 0-based indices for the driver.

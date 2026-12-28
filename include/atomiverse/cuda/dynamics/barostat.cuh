@@ -28,7 +28,7 @@ class Barostat : public cuda::Barostat {
     /// @param P_target Target pressure [style pressure].
     /// @param tau_p    Pressure coupling time [style time].
     /// @param dt       Time step [style time].
-    /// @param bulk_modulus LAMMPS `modulus` [style pressure], default 10.
+    /// @param bulk_modulus Bulk modulus [style pressure], default 10.
     Barostat(double P_target, double tau_p, double dt,
              double bulk_modulus = 10.0);
     ~Barostat() override;

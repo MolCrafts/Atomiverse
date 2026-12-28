@@ -1,25 +1,12 @@
 /// @file cuda/potentials/pair_lj_cut.cu
 /// @brief CUDA PairLJCut — Lennard-Jones 12-6 on the cluster-tile
 ///        engine (`internal/cluster_tile.cuh`, terms `tile::LJ` =
-///        `potentials::LJKernel` and `tile::TypedLJ`), with LAMMPS-style
-///        `special_bonds` 1-2/1-3/1-4 exclusions.
+///        `potentials::LJKernel` and `tile::TypedLJ`), with 1-2/1-3/1-4
+///        special-bond weights.
 ///
-/// Fractional special-bond weights follow LAMMPS `PairLJCut::compute`
-/// (`src/pair_lj_cut.cpp`: factor_lj · forcelj and factor_lj · (evdwl −
-/// offset) inside cutsq[itype][jtype]); the tail correction follows
-/// `PairLJCut::init_one` (etail_ij / ptail_ij, `core/lj_type_table.h`),
-/// `src/compute_pe.cpp` (etail/V) and `ComputePressure::virial_compute`
-/// (`src/compute_pressure.cpp`, ptail/V on the diagonal). LAMMPS checkout
-/// `e8c4c278a8`:
-///
-///   LAMMPS - Large-scale Atomic/Molecular Massively Parallel Simulator
-///   https://www.lammps.org/, Sandia National Laboratories
-///   LAMMPS development team: developers@lammps.org
-///
-///   Copyright (2003) Sandia Corporation.  Under the terms of Contract
-///   DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-///   certain rights in this software.  This software is distributed under
-///   the GNU General Public License.
+/// A weighted pair contributes factor_lj · force and factor_lj · (energy −
+/// offset) inside its own cutoff; the tail correction (`core/lj_type_table.h`)
+/// adds etail/V to the energy and ptail/V to the diagonal of the virial.
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/lj_type_table.h"
@@ -59,13 +46,13 @@ namespace kernels {
 /// One fractional special-bond pair (i < j) and its table record.
 struct LJException {
     int i, j, ab;  ///< Atom rows and table index of (type_i, type_j).
-    force_t scale; ///< LAMMPS factor_lj of the pair's nearest shell.
+    force_t scale; ///< factor_lj of the pair's nearest shell.
 };
 
-/// @brief Sparse pass over fractional special-bond pairs (LAMMPS
-///        `factor_lj`): w · (LJ − offset) inside the pair's LJ cutoff and
-///        w · r⁻⁴ inside its r⁻⁴ cutoff, minimum image. The tiles excluded
-///        these pairs, so each is evaluated exactly once here.
+/// @brief Sparse pass over fractional special-bond pairs: w · (LJ − offset)
+///        inside the pair's LJ cutoff and w · r⁻⁴ inside its r⁻⁴ cutoff,
+///        minimum image. The tiles excluded these pairs, so each is evaluated
+///        exactly once here.
 template <bool Energy, bool Virial>
 __global__ void
 lj_exceptions(const LJException* __restrict__ pairs, int count,
@@ -123,7 +110,7 @@ lj_exceptions(const LJException* __restrict__ pairs, int count,
     }
 }
 
-/// LAMMPS `pair_modify tail yes`: etail/V and ptail/V from the live cell.
+/// Tail correction: etail/V and ptail/V from the live cell.
 __global__ void lj_tail(cuda::Box box_arg, double etail, double ptail,
                         EnergyTerm energy, acc_t* stress, const int* enabled) {
     if (enabled && !*enabled)
@@ -289,8 +276,8 @@ void PairLJCut::build(const BuildContext& ctx) {
                                : 0.0;
     std::vector<int> types;
     if (table_) {
-        // LAMMPS init_one over every type the Frame rows carry (owned and,
-        // on the multi-GPU path, ghost); a type no row names has no LJ site.
+        // Table over every type the Frame rows carry (owned and, on the
+        // multi-GPU path, ghost); a type no row names has no LJ site.
         auto& fr = ctx.frame;
         const int rows = std::max(fr.n_atoms(), fr.n_all());
         if (rows > 0 && !fr.atoms.type)
@@ -340,7 +327,7 @@ void PairLJCut::build(const BuildContext& ctx) {
             tile::LJ{{epsilon_, sigma_ * sigma_, cutoff_ * cutoff_, v_shift}},
             /*extra_partials=*/0);
     }
-    // LAMMPS init_one tail over the global type counts of this build.
+    // Tail over the global type counts of this build.
     tail_pref_ = LJTail{};
     if (tail_) {
         const int n = ctx.frame.n_atoms();
@@ -626,7 +613,8 @@ void PairLJCut::compute(const LaunchContext& ctx) {
     const force_t cutoff_sq =
         static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_);
     cuda::Box box = ctx.runtime.host_box;
-    // Per-step LAMMPS eflag/vflag; set_compute_stress(false) vetoes the virial.
+    // Per-step energy and virial requests; set_compute_stress(false) vetoes the
+    // virial.
     const bool energy = ctx.energy_requested;
     const bool virial = compute_stress_ && ctx.stress_requested;
     acc_t* stress_ptr = virial ? &frame.scalars->stress[0] : nullptr;

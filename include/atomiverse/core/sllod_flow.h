@@ -4,23 +4,6 @@
 /// Host and device share these functions so the two backends cannot drift.
 /// The existing `Deform` component stays remap-x; this header is only the
 /// flow used by `NvtSllod`.
-///
-/// Ported from LAMMPS (https://www.lammps.org/, Sandia National Laboratories),
-/// SHA e8c4c278a8599165a0321ebfcb4e4046ef79ad79.
-///   * `MathExtra::multiply_shape_shape` (`src/math_extra.h`)
-///   * `Domain::set_global_box` h_inv, `Domain::x2lamda` / `lamda2x`
-///   * `FixDeform::init` ERATE `h_rate` / `h_ratelo` (`src/fix_deform.cpp`)
-///   * `FixDeform::update_domain` tilt continuity and the `flip yes` box
-///     flip decision, `FixDeform::pre_exchange` (`src/fix_deform.cpp`)
-///   * Shear uses stable_22Jul2025 (c7ae612a9497437412cb787b78769570f48653dd)
-///     FixNVTSllod::nh_v_temp and FixNH::nve_x.
-///   * `Domain::image_flip`, `Domain::remap_all` (positions only)
-///     (`src/domain.cpp`)
-///   * `FixNVTSllod::nve_x` (`src/fix_nvt_sllod.cpp`), psllod = 0
-///   * `ComputeTempDeform::{remove,apply}_deform_bias`
-///   * `Domain::pbc` deform_vremap image signs
-///   * `FixNH::nhc_temp_integrate` (`src/fix_nh.cpp`): `sllod_nhc_half` is
-///     its nc_tchain = 1, drag = 0 half-step for any `tchain`
 #pragma once
 
 #include "atomiverse/core/dynamics_math.h"
@@ -192,9 +175,9 @@ ATV_MD_HD inline void sllod_deform_bias(double x, double y, double z,
     bz = h_rate[2] * lam2 + h_ratelo[2];
 }
 
-/// FixNVTSllod::nh_v_temp (psllod no). For shear G is strictly upper
-/// triangular. Form Gc from the original peculiar velocity, before scaling.
-/// Edge flow retains its reversible split in the drift.
+/// Plain SLLOD velocity coupling. For shear G is strictly upper triangular.
+/// Form Gc from the original peculiar velocity, before scaling. Edge flow
+/// retains its reversible split in the drift.
 template <class T>
 ATV_MD_HD inline void sllod_velocity_half(const SllodFlow& flow, double scale,
                                           double x, double y, double z, T& vx,
@@ -227,9 +210,9 @@ ATV_MD_HD inline void sllod_apply_bias(double& vx, double& vy, double& vz,
     vz += (z - xmid2) * grad_u[2];
 }
 
-/// One atom of `FixNVTSllod::nve_x` with psllod = 0 and boxlo = 0.
-/// Velocities on entry and exit are peculiar. The caller removes the bias
-/// before this call and applies it again afterwards.
+/// One atom of the SLLOD position drift, box origin at zero. Velocities on
+/// entry and exit are peculiar. The caller removes the bias before this call
+/// and applies it again afterwards.
 ATV_MD_HD inline void sllod_nve_x(double& x, double& y, double& z, double& vx,
                                   double& vy, double& vz, const double* h,
                                   const double* grad_u, double dt) {
@@ -275,7 +258,7 @@ ATV_MD_HD inline void sllod_nve_x(double& x, double& y, double& z, double& vx,
     vy -= dthalf * grad_u[3] * vz;
 }
 
-/// Drift in laboratory coordinates for shear (FixNH::nve_x).
+/// Drift in laboratory coordinates for shear.
 ATV_MD_HD inline void sllod_drift(const SllodFlow& flow, double& x, double& y,
                                   double& z, double& vx, double& vy,
                                   double& vz) {
@@ -295,12 +278,13 @@ ATV_MD_HD inline void sllod_drift(const SllodFlow& flow, double& x, double& y,
     sllod_apply_bias(vx, vy, vz, x, y, z, flow.h, flow.grad_u, flow.dt);
 }
 
-/// Pass null h_rate for Domain::remap_all (flip), otherwise apply
-/// lambda PBC plus the `deform_vremap` velocity jump. One path for
-/// orthorhombic and triclinic cells whose lower triangle is zero. `floor` of a
-/// tiny negative wraps a full image. `shift` (nullable) receives the lattice
-/// translation n removed from the position; the caller adds it to the image
-/// flags (image bookkeeping), so x + H·image is unchanged by the wrap.
+/// Wrap a fractional position. With a null h_rate (after a flip) only the
+/// position is wrapped; otherwise the velocity also jumps by the flow velocity
+/// of the image crossed. One path for orthorhombic and triclinic cells whose
+/// lower triangle is zero. `floor` of a tiny negative wraps a full image.
+/// `shift` (nullable) receives the lattice translation n removed from the
+/// position; the caller adds it to the image flags (image bookkeeping), so x +
+/// H·image is unchanged by the wrap.
 ATV_MD_HD inline void sllod_pbc(double& x, double& y, double& z, double& vx,
                                 double& vy, double& vz, const double* h,
                                 const double* h_inv, const double* h_rate,
@@ -334,9 +318,9 @@ ATV_MD_HD inline bool sllod_flip_pending(const SllodFlow& flow) {
     return flow.flip[0] != 0 || flow.flip[1] != 0 || flow.flip[2] != 0;
 }
 
-/// `FixDeform::end_of_step` for the one ERATE direction of an NvtSllod run
-/// at strain clock `step`: new box into `flow.h` (the caller refreshes
-/// `h_inv` / `grad_u` with `sllod_refresh`) and the `flip yes` decision.
+/// Advance the box along the one deformation direction of an NvtSllod run to
+/// strain clock `step`: the new box goes into `flow.h` (the caller refreshes
+/// `h_inv` / `grad_u` with `sllod_refresh`) and the flip decision is made.
 ///
 /// Undeformed components keep their current value. The deformed tilt follows
 /// the linear ERATE path shifted by whole box lengths to the value closest to
@@ -415,19 +399,18 @@ ATV_MD_HD inline double sllod_advance_box(SllodFlow& flow, long long step) {
     return shift;
 }
 
-/// `FixDeform::pre_exchange` box half: install the flipped tilts. The
-/// caller refreshes `h_inv` / `grad_u`, then applies `sllod_image_flip` and
-/// `sllod_pbc` to every owned atom (`image_flip` before `remap_all`), and
-/// finally clears `flow.flip`. ERATE `h_rate` is constant, so the flip
-/// leaves it unchanged (only ERATERS recomputes it there).
+/// Install the flipped tilts. The caller refreshes `h_inv` / `grad_u`, then
+/// applies `sllod_image_flip` and then `sllod_pbc` to every owned atom, and
+/// finally clears `flow.flip`. The strain rate is constant, so the flip leaves
+/// `h_rate` unchanged.
 ATV_MD_HD inline void sllod_apply_flip(SllodFlow& flow) {
     for (int k = 3; k < 6; ++k)
         flow.h[k] = flow.h_flip[k];
 }
 
-/// `Domain::image_flip(m, n, p)` for one atom, with `flip = {m, n, p}` =
-/// {flipxy, flipxz, flipyz}: the unwrapped position r + H·image is the same
-/// before and after the flip changes H.
+/// Image flags of one atom after a flip `{m, n, p}` = {flipxy, flipxz, flipyz}:
+/// the unwrapped position r + H·image is the same before and after the flip
+/// changes H.
 ATV_MD_HD inline void sllod_image_flip(int& xbox, int& ybox, int zbox,
                                        const int* flip) {
     ybox -= flip[2] * zbox;
@@ -442,10 +425,10 @@ ATV_MD_HD inline void sllod_chain_masses(double* mass, int length, double ndof,
         mass[k] = (k == 0 ? ndof : 1.0) * kT * tau * tau;
 }
 
-/// `FixNH::nhc_temp_integrate` with nc_tchain = 1 and drag = 0 over a
-/// chain of `length` links (`tchain`). `kinetic` is the peculiar KE [eV]
-/// (`0.5 Σ m v²` as energy) and leaves scaled by the returned factor squared,
-/// which is what the next half-step starts from.
+/// One Nosé–Hoover chain half-step, without sub-cycling or drag, over a chain
+/// of `length` links. `kinetic` is the peculiar KE [eV] (`0.5 Σ m v²` as
+/// energy) and leaves scaled by the returned factor squared, which is what the
+/// next half-step starts from.
 /// @return The peculiar-velocity scale `factor_eta`.
 ATV_MD_HD inline double sllod_nhc_half(double* eta, double* eta_dot,
                                        const double* mass, int length,

@@ -305,8 +305,8 @@ void RHFFock::build(const SolverContext& ctx, SCFWorkspace& ws) {
     cudaMemsetAsync(scf.P, 0, nn * sizeof(prec_t), stream);
     cudaMemsetAsync(scf.P_old, 0, nn * sizeof(prec_t), stream);
 
-    // Upload Hcore (row-major xtensor -> column-major device)
-    // For symmetric matrices, row-major == column-major, so direct copy works.
+    // Upload Hcore (row-major host -> column-major device) For symmetric
+    // matrices, row-major == column-major, so direct copy works.
     std::vector<work_t> buf(nn);
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j)
@@ -320,7 +320,7 @@ void RHFFock::build(const SolverContext& ctx, SCFWorkspace& ws) {
             buf[i + j * n] = S_(i, j);
     cudaMemcpy(scf.S, buf.data(), nn * sizeof(prec_t), cudaMemcpyHostToDevice);
 
-    // Upload ERI (row-major 4D xtensor -> column-major 4D device)
+    // Upload ERI (row-major 4D host -> column-major 4D device)
     std::vector<work_t> eri_buf(n4);
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j)
@@ -330,7 +330,7 @@ void RHFFock::build(const SolverContext& ctx, SCFWorkspace& ws) {
     cudaMemcpy(scf.ERI, eri_buf.data(), n4 * sizeof(prec_t),
                cudaMemcpyHostToDevice);
 
-    // Compute X = S^{-1/2} on host using xtensor-blas
+    // Compute X = S^{-1/2} on host
     auto [s_eig, U] = xt::linalg::eigh(S_);
     xt::xtensor<work_t, 2> s_inv_sqrt = xt::zeros<work_t>({n, n});
     for (int i = 0; i < n; ++i)

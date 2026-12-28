@@ -29,7 +29,7 @@ class PairMieCut final : public Potential, public NeighborConsumer {
     /// @param coeffs (i,j) to ε [energy], σ [length], n, m and optional
     /// radius [length]. Supply diagonals for types 0 through the largest id.
     /// @param cutoff Default radius [length].
-    /// @param mix geometric, arithmetic or sixthpower (LAMMPS conventions).
+    /// @param mix geometric, arithmetic or sixthpower.
     /// @param shift Subtract each pair's cutoff energy.
     /// @param special Dimensionless 1-2, 1-3 and 1-4 weights.
     PairMieCut(const std::map<std::pair<int, int>, std::vector<double>>& coeffs,

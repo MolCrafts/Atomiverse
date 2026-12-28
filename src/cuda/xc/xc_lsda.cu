@@ -41,9 +41,9 @@ constexpr double kSpinDensMin = electronic::internal::kSpinDensityFloor;
 // Slater exchange constant C_x = (3/4)(3/π)^{1/3}.
 constexpr double kCx = electronic::internal::kSlaterExchange;
 
-// Both grids use the paramagnetic VWN5 channel. Plane waves project
-// vacuum first. Restricted molecular batches follow libxc's separate
-// thresholds for total density (VWN) and half density (Slater).
+// Both grids use the paramagnetic VWN5 channel. Plane waves project vacuum
+// first. Restricted molecular batches use separate thresholds for total density
+// (VWN) and half density (Slater).
 __global__ void xc_lsda_kernel(const double* __restrict__ rho_r,
                                double* __restrict__ vxc_r,
                                double* __restrict__ exc_r, int nr,

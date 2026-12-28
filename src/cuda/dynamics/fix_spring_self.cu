@@ -1,4 +1,4 @@
-// LAMMPS stable_22Jul2025 fix_spring_self.cpp, FixSpringSelf::post_force.
+// Each tethered atom is pulled to its own anchor by a harmonic spring.
 #include "atomiverse/core/internal/spring_self.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"

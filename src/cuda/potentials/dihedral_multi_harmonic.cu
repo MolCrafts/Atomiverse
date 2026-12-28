@@ -130,8 +130,9 @@ __global__ __launch_bounds__(kDihedralBlock, 4) void multi_harmonic_dihedral_k(
                       * (force_t(2) * Cn[2]
                          + cp * (force_t(3) * Cn[3] + cp * force_t(4) * Cn[4]));
 
-            // ─── Force decomposition (verbatim port of cpu::DihedralMultiHarmonic;
-            //     FD-verified by tests/cpu/md/test_pe_fd_force.cpp) ───────────
+            // ─── Force decomposition (same algebra as
+            //     cpu::DihedralMultiHarmonic; FD-verified by
+            //     tests/cpu/md/test_pe_fd_force.cpp) ───────────
             //
             // Define unit normals n1_hat, n2_hat, then
             //   ∂cos_phi/∂n1 = (n2_hat - cos_phi·n1_hat) / |n1|   ≡ fh1
@@ -146,15 +147,12 @@ __global__ __launch_bounds__(kDihedralBlock, 4) void multi_harmonic_dihedral_k(
             //   F_j = -F_i + dV/dcos · ∂cos/∂b2
             //   F_k = -dV/dcos · ∂cos/∂b2 - F_l
             //
-            // Note: this matches LAMMPS dihedral_multi_harmonic.cpp algebraically
-            // (LAMMPS pre-multiplies dV/dcos into the working `c`/`s12` and
-            // builds aₘₙ scalars; this form keeps dv_dcos as a single outer
-            // factor for clarity). The previous CUDA kernel used a wrong
-            // textbook decomposition `F_i = a11·n1_hat` that was missing the
-            // b2-direction component of ∂cos/∂b1 entirely — the force vector
-            // had no projection along the dihedral's central bond, so each
-            // dihedral pumped net momentum into the system and stage-1 PE
-            // simulations failed to thermalise.
+            // Note: dv_dcos stays a single outer factor for clarity. The
+            // previous CUDA kernel used a wrong textbook decomposition
+            // `F_i = a11·n1_hat` that was missing the b2-direction component of
+            // ∂cos/∂b1 entirely — the force vector had no projection along the
+            // dihedral's central bond, so each dihedral pumped net momentum
+            // into the system and stage-1 PE simulations failed to thermalise.
             const force_t n1h_x = n1x, n1h_y = n1y,
                           n1h_z = n1z; // already normalized
             const force_t n2h_x = n2x, n2h_y = n2y, n2h_z = n2z;
@@ -218,9 +216,9 @@ __global__ __launch_bounds__(kDihedralBlock, 4) void multi_harmonic_dihedral_k(
             adds.add(10, fy, l, fly, fault);
             adds.add(11, fz, l, flz, fault);
 
-            // Dihedral virial (LAMMPS ev_tally convention) — use translation-
-            // invariant form r_i · F_i + r_l · F_l + r_k · F_k with j as origin.
-            // r_i = -b1, r_k = b2, r_l = b2 + b3 (relative to j).
+            // Dihedral virial — use translation- invariant form r_i · F_i + r_l
+            // · F_l + r_k · F_k with j as origin. r_i = -b1, r_k = b2, r_l =
+            // b2 + b3 (relative to j).
             force_t r_lx = b2x + b3x, r_ly = b2y + b3y, r_lz = b2z + b3z;
             my_v[0] = acc_t(-b1x * fix + b2x * fkx + r_lx * flx); // xx
             my_v[1] = acc_t(-b1y * fiy + b2y * fky + r_ly * fly); // yy
@@ -235,8 +233,8 @@ __global__ __launch_bounds__(kDihedralBlock, 4) void multi_harmonic_dihedral_k(
     ::cuda::std::array<acc_t, 7> my_vals = {v,       my_v[0], my_v[1], my_v[2],
                                             my_v[3], my_v[4], my_v[5]};
 
-    // Null energy/stress: the step has no eflag/vflag (LAMMPS ev_set). The
-    // pointers are uniform, so skipping the collective is safe.
+    // Null energy/stress: the step has no eflag/vflag. The pointers are
+    // uniform, so skipping the collective is safe.
     if (energy || stress != nullptr) {
         using Reduce =
             cub::BlockReduce<::cuda::std::array<acc_t, 7>, kDihedralBlock>;

@@ -5,9 +5,9 @@
 ///
 /// | Style | Terms per type | Topology |
 /// |---|---|---|
-/// | `DihedralCharmm` (LAMMPS `dihedral_style charmm`) | one | dihedrals |
-/// | `DihedralFourier` (LAMMPS `dihedral_style fourier`) | m | dihedrals |
-/// | `ImproperCvff` (LAMMPS `improper_style cvff`) | one, δ ∈ {0, π} | impropers |
+/// | `DihedralCharmm` | one | dihedrals |
+/// | `DihedralFourier` | m | dihedrals |
+/// | `ImproperCvff` | one, δ ∈ {0, π} | impropers |
 ///
 /// The term table, the multiple-angle sum and the geometry/force map are the
 /// shared `core/periodic_torsion.h` and `core/dihedral_geom.h` (FP64).
@@ -55,7 +55,7 @@ class PeriodicTorsionSet {
     std::unique_ptr<State> state_;
 };
 
-/// @brief LAMMPS `dihedral_style charmm`: V = K (1 + cos(nφ − δ)).
+/// @brief CHARMM dihedral: V = K (1 + cos(nφ − δ)).
 class DihedralCharmm : public Potential {
   public:
     /// @brief A bonded style reports under Bond.
@@ -63,7 +63,7 @@ class DihedralCharmm : public Potential {
     ProfileCategory profile_category() const override {
         return ProfileCategory::bond;
     }
-    /// @brief rRESPA: computes on the `dihedral` level (LAMMPS `level_dihedral`).
+    /// @brief rRESPA: computes on the `dihedral` level.
     std::optional<ATV::md::RespaTerm> respa_term() const override {
         return ATV::md::RespaTerm::dihedral;
     }
@@ -96,7 +96,7 @@ class DihedralCharmm : public Potential {
     PeriodicTorsionSet set_;
 };
 
-/// @brief LAMMPS `dihedral_style fourier`: Σ_m K_m (1 + cos(n_m φ − δ_m)).
+/// @brief Fourier dihedral: Σ_m K_m (1 + cos(n_m φ − δ_m)).
 class DihedralFourier : public Potential {
   public:
     /// @brief A bonded style reports under Bond.
@@ -104,7 +104,7 @@ class DihedralFourier : public Potential {
     ProfileCategory profile_category() const override {
         return ProfileCategory::bond;
     }
-    /// @brief rRESPA: computes on the `dihedral` level (LAMMPS `level_dihedral`).
+    /// @brief rRESPA: computes on the `dihedral` level.
     std::optional<ATV::md::RespaTerm> respa_term() const override {
         return ATV::md::RespaTerm::dihedral;
     }
@@ -120,7 +120,7 @@ class DihedralFourier : public Potential {
     PeriodicTorsionSet set_;
 };
 
-/// @brief LAMMPS `improper_style cvff`: V = K (1 + d cos(n φ)), d = ±1.
+/// @brief CVFF improper: V = K (1 + d cos(n φ)), d = ±1.
 class ImproperCvff : public Potential {
   public:
     /// @brief A bonded style reports under Bond.
@@ -128,7 +128,7 @@ class ImproperCvff : public Potential {
     ProfileCategory profile_category() const override {
         return ProfileCategory::bond;
     }
-    /// @brief rRESPA: computes on the `improper` level (LAMMPS `level_improper`).
+    /// @brief rRESPA: computes on the `improper` level.
     std::optional<ATV::md::RespaTerm> respa_term() const override {
         return ATV::md::RespaTerm::improper;
     }

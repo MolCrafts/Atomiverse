@@ -63,7 +63,7 @@ __host__ __device__ __forceinline__ bool bd_finite(T v) {
 /// @brief Mobility μ = D / (boltz T) [length²/time / energy].
 /// @param D Diffusion constant [length²/time].
 /// @param temperature Temperature [temperature].
-/// @param boltz The run's Boltzmann constant (LAMMPS `force->boltz`).
+/// @param boltz The run's Boltzmann constant.
 /// @return μ such that μ F Δt is a length.
 template <typename T>
 __host__ __device__ __forceinline__ T brownian_mobility(T D, T temperature,

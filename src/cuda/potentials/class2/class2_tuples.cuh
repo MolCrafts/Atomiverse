@@ -30,7 +30,7 @@
 namespace ATV::cuda::internal {
 namespace {
 
-/// @brief Device tuple columns of one style: atoms in LAMMPS order and the
+/// @brief Device tuple columns of one style: atoms in tuple order and the
 ///        topology type.
 template <class Row>
 struct TupleArrays {

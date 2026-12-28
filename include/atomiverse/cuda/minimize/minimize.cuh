@@ -105,7 +105,7 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
     /// set_evaluator / set_neighbor / set_observer / set_record come from
     /// cuda::Driver.
 
-    /// @brief Configure the optimization algorithm (LAMMPS `min_style`).
+    /// @brief Configure the optimization algorithm.
     template <typename O,
               std::enable_if_t<!std::is_lvalue_reference_v<O>, int> = 0>
     Minimize& set_optimizer(O&& o) {
@@ -133,8 +133,8 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
     /// @brief Attach the default termination policy, if the user attached none.
     ///
     /// A Minimize with no handler would never stop early — the optimizer publishes
-    /// metrics and nobody judges them. So the PRESET supplies the policy it is a preset
-    /// for. It contributes a default, not a semantics: textbook LAMMPS/ASE-ish
+    /// metrics and nobody judges them. So the PRESET supplies the policy it is
+    /// a preset for. It contributes a default, not a semantics: textbook
     /// tolerances, overridden wholesale with
     /// `min.add_criterion(cuda::ForceConverged{ftol, …})` before `build()`. Same rule and
     /// same defaults as `cpu::minimizer::Minimize`.

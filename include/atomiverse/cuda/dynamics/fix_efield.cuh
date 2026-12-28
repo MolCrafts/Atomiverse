@@ -1,10 +1,6 @@
 /// @file cuda/dynamics/fix_efield.cuh
-/// @brief CUDA uniform external electric field — LAMMPS `fix efield`
-///        constant-field path. CUDA-free header.
-///
-/// Port of the constant-field charge term of LAMMPS `src/fix_efield.cpp`
-/// (`FixEfield::post_force`), checkout SHA e8c4c278a8. LAMMPS: Copyright
-/// (2003) Sandia Corporation, GNU General Public License.
+/// @brief CUDA uniform external electric field, constant in time. CUDA-free
+///        header.
 #pragma once
 #include "atomiverse/core/unit_system.h"
 
@@ -36,10 +32,9 @@ namespace md {
 /// device cell (lattice vectors in
 /// columns, any shape) and \(\mathbf n\) the device image flags, which the
 /// CUDA integrators advance on every wrap. Same energy convention as the CPU
-/// class (LAMMPS `fsum[0]`, `fix_modify energy yes`): unbounded under PBC,
-/// drifting by the work the field does on migrating ions. **No virial**
-/// (LAMMPS `fix_modify virial` is off by default), so `SystemScalars::stress`
-/// excludes the field.
+/// class (its energy enters the potential energy): unbounded under PBC,
+/// drifting by the work the field does on migrating ions. **No virial** (off by
+/// default), so `SystemScalars::stress` excludes the field.
 ///
 /// Device-only and graph-capturable: one thread per owned atom, a fixed-point
 /// owned force add, and an FP64 block reduction of the energy on steps that
@@ -62,8 +57,8 @@ class FixEfield : public cuda::Potential, public cuda::ExternalDrive {
     double Ez = 0.0;
 
     std::string name() const override { return "fix_efield"; }
-    /// @brief LAMMPS `FixEfield::post_force_respa`: the field force is
-    ///        added on the outermost rRESPA level only.
+    /// @brief Under rRESPA the field force is added on the outermost rRESPA
+    ///        level only.
     bool supports_respa() const override { return true; }
     bool graph_capturable() const override { return true; }
     /// @brief Track edits to the captured arguments and cached initial force.

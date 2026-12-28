@@ -1,5 +1,5 @@
 /// @file cuda/dynamics/fix_langevin.cuh
-/// @brief CUDA Langevin thermostat — LAMMPS-equivalent `fix langevin`.
+/// @brief CUDA Langevin thermostat.
 #pragma once
 
 #include "atomiverse/core/langevin.h"
@@ -21,7 +21,6 @@ namespace md {
 
 /// @brief CUDA sibling of `cpu::md::FixLangevin` — Schneider-Stoll
 ///        Langevin thermostat applied as an additive `post_force` kick.
-///        Mirrors LAMMPS `fix langevin Tstart Tstop damp seed`.
 ///
 /// Two forces are added per atom each step:
 ///
@@ -30,10 +29,9 @@ namespace md {
 ///    `F_rand = sqrt(2 m kB T_live / (damp · dt · mvv2e)) / ftm2v · ξ`,
 ///    `ξ ~ N(0, 1)` per Cartesian component, per atom, per step.
 ///
-/// Live setpoint `T_live = T_start + clamp((step-nfirst)/(nlast-nfirst),
-/// 0, 1) · (T_stop - T_start)` (LAMMPS `fix_langevin.cpp::compute_target`
-/// lines 794–802, 661). With the default `T_stop < 0` sentinel the
-/// ramp folds to `T_start` (constant-T thermostat).
+/// Live setpoint `T_live = T_start + clamp((step-nfirst)/(nlast-nfirst), 0, 1)
+/// · (T_stop - T_start)`. With the default `T_stop < 0` sentinel the ramp folds
+/// to `T_start` (constant-T thermostat).
 ///
 /// RNG uses NVIDIA cuRAND Philox, with the user seed, global atom tag as
 /// subsequence, and eight 32-bit outputs per MD step in its own 2^62-output
@@ -45,8 +43,7 @@ namespace md {
 /// Bound at `post_force @ +500` — after all physical-force evaluators
 /// have accumulated, before any user-defined post-force corrections.
 ///
-/// @see cpu::md::FixLangevin for the CPU reference + LAMMPS audit
-///      verdict table.
+/// @see cpu::md::FixLangevin for the CPU reference.
 class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer {
   public:
     cuda::TimestepConsumer* as_timestep_consumer() override { return this; }
@@ -73,9 +70,8 @@ class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer {
         : ramp_(T_start, T_stop), damp_(damp), dt_(dt), seed_(seed),
           T_live_(T_start) {}
 
-    /// @brief Set the temperature-ramp run span `[nfirst, nlast]`
-    ///        (MD-step indices), mirroring LAMMPS
-    ///        `update->beginstep / endstep`.
+    /// @brief Set the temperature-ramp run span `[nfirst, nlast]` (MD-step
+    ///        indices).
     /// @param nfirst First MD step index of the run.
     /// @param nlast  Last MD step index of the run.
     /// @return `*this`, chainable.

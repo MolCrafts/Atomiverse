@@ -1,5 +1,5 @@
 /// @file cuda/potentials/pair.cuh
-/// @brief LAMMPS-style abstract base for non-bonded pair styles (CUDA).
+/// @brief Abstract base for non-bonded pair styles (CUDA).
 ///
 /// Mirror of `cpu::Pair`. Independent hierarchy — no shared ancestor
 /// between CPU and CUDA potential layers; only the names match.
@@ -17,7 +17,7 @@ namespace cuda {
 /// @brief Abstract base for non-bonded pair styles (CUDA backend).
 class Pair : public cuda::Potential, public NeighborConsumer {
   public:
-    /// @brief rRESPA: computes on the `pair` level (LAMMPS `level_pair`).
+    /// @brief rRESPA: computes on the `pair` level.
     std::optional<ATV::md::RespaTerm> respa_term() const override {
         return ATV::md::RespaTerm::pair;
     }

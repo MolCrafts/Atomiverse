@@ -42,14 +42,13 @@ struct NhDrift {
 /// clusters. RATTLE colors disjoint bonds above 32 constraints and uses one
 /// thread per smaller cluster. SHAKE uses one thread per cluster.
 ///
-/// SHAKE predicts constraint forces at post_force, as in LAMMPS
-/// src/RIGID/fix_shake.cpp (FixShake::setmask, e8c4c278a8).
-/// Before Verlet it corrects residual drift from velocity changes.
-/// RATTLE also snapshots the reference bonds before the drift, projects
-/// positions after it and removes bond-direction velocities after the kick.
-/// A cluster that does not converge within `max_iter` sweeps raises
-/// `ForceFault::kConstraint` (the CPU twin throws): the run freezes at that
-/// step and its retrieve throws. Graph-capturable.
+/// SHAKE predicts constraint forces at post_force. Before the first step it
+/// corrects residual drift from velocity changes. RATTLE also snapshots the
+/// reference bonds before the drift, projects positions after it and removes
+/// bond-direction velocities after the kick. A cluster that does not converge
+/// within `max_iter` sweeps raises `ForceFault::kConstraint` (the CPU twin
+/// throws): the run freezes at that step and its retrieve throws.
+/// Graph-capturable.
 class DistanceConstraints : public cuda::Constraint,
                             public cuda::ConstraintProvider,
                             public cuda::TimestepConsumer {

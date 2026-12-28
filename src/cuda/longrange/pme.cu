@@ -2,12 +2,10 @@
 /// @brief Smooth Particle-Mesh Ewald reciprocal sum — CUDA (cuFFT).
 ///        Built only with ATV_BUILD_KSPACE.
 ///
-/// Compile-time spline order and bounded stencil-index wrapping follow the
-/// OpenMM PME kernel architecture, platforms/common/src/kernels/pme.cc,
-/// SHA 3a2326d0dd091229eaa4c0d7b5ad1001d5fe376e. The Essmann recurrence
-/// and FFT normalization remain ATV-native; no source is copied. Splines,
-/// mesh and FFT run in force_t; fractional coordinates, influence and energy
-/// stay FP64; forces are added to the fixed-point Frame columns.
+/// The spline order is a compile-time constant and stencil indices wrap by a
+/// bounded correction. Splines, mesh and FFT run in force_t; fractional
+/// coordinates, influence and energy stay FP64; forces are added to the
+/// fixed-point Frame columns.
 ///
 /// Every kernel reads the published device Box (`Box::current()`); the
 /// influence/virial coefficient tables remember the Box revision they were
@@ -15,14 +13,12 @@
 /// the published revision differs. Reciprocal virial: Essmann et
 /// al., J. Chem. Phys. 103, 8577 (1995), eq. 2.11, evaluated on the discrete
 /// mesh energy for both conjugate half-spectrum indices. Lattice vectors are
-/// the cell columns (molpy/LAMMPS H): s = cell⁻¹ · r and the wave vector of
-/// mode m is Σ_d m_d (row d of cell⁻¹).
+/// the cell columns (molpy H): s = cell⁻¹ · r and the wave vector of mode m is
+/// Σ_d m_d (row d of cell⁻¹).
 ///
-/// The PPPM setting (`ReciprocalKind::PppmIk`) spreads and gathers on
-/// LAMMPS's centred stencil, `src/KSPACE/pppm.cpp` `particle_map` /
-/// `make_rho` / `fieldforce_ik` at checkout e8c4c278a8 (Copyright (2003)
-/// Sandia Corporation, GPL-2.0-only), through `core/pppm_ik.h`; smooth PME
-/// keeps the one-sided Essmann stencil.
+/// The PPPM setting (`ReciprocalKind::PppmIk`) spreads and gathers on the
+/// centred stencil of `core/pppm_ik.h`; smooth PME keeps the one-sided Essmann
+/// stencil.
 #include "atomiverse/cuda/device/allocation.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cufft.h>
@@ -59,7 +55,7 @@ using PmeComplex = std::conditional_t<std::is_same_v<force_t, double>,
 struct PmeGeom {
     int K[3];
     int order;
-    double qqrd2e; ///< The run's Coulomb constant (LAMMPS `force->qqrd2e`).
+    double qqrd2e; ///< The run's Coulomb constant.
 };
 
 // Bookkeeping of the cell-dependent coefficient tables (fixed device
@@ -125,9 +121,9 @@ pme_spread(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
         start[d] = mesh_stencil<Order, Pppm>(u, n, th[d], dth[d]);
     }
     const int K0 = g.K[0], K1 = g.K[1], K2 = g.K[2];
-    // As in OpenMM spreadCharge, adjacent threads write consecutive z
-    // stencil sites. Each issues n*n atomics instead of n*n*n serial atomics.
-    // Keep the existing (q*theta_x)*theta_y*theta_z multiplication order.
+    // Adjacent threads write consecutive z stencil sites. Each issues n*n
+    // atomics instead of n*n*n serial atomics. Keep the existing
+    // (q*theta_x)*theta_y*theta_z multiplication order.
     const int g2 = wrap_idx(start[2] + c, K2);
     const force_t wz = pick(th[2], c);
     for (int a = 0; a < n; ++a) {
@@ -348,8 +344,8 @@ pme_interp(fixed_t* __restrict__ fx, fixed_t* __restrict__ fy,
 ///
 /// One thread per r2c mode: the energy weight, the three ik planes and the
 /// six virial planes, each mode folded with its conjugate partner so the
-/// half-spectrum sums equal LAMMPS's full complex mesh (Nyquist planes of an
-/// even mesh included). Virial slots hold G·(δ_ab + vt·m_a·m_b), m = k/(2π).
+/// half-spectrum sums equal those of the full complex mesh (Nyquist planes of
+/// an even mesh included). Virial slots hold G·(δ_ab + vt·m_a·m_b), m = k/(2π).
 template <bool Virial>
 __global__ void
 pppm_refresh_influence(const PmeTables* __restrict__ tables, Box box_arg,
@@ -430,7 +426,7 @@ __global__ void pppm_energy(const PmeComplex* __restrict__ density,
 ///
 /// Batch `a` starts at `spectrum + a·nhalf` and is the cuFFT input for
 /// ∂V/∂r_a; `ik` holds the folded coefficients (pppm_half_mode), so the c2r
-/// transform is LAMMPS's real part of its complex ik transform.
+/// transform is the real part of the complex ik transform.
 __global__ void pppm_ik_fields(const PmeComplex* __restrict__ potential,
                                const double* __restrict__ ik,
                                PmeComplex* __restrict__ spectrum, int nhalf) {
@@ -800,8 +796,8 @@ void KSpacePME::build(const BuildContext& ctx) {
         throw std::runtime_error(pppm ? "KSpacePPPM: FFT build warmup failed"
                                       : "KSpacePME: FFT build warmup failed");
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-    // One replayable graph per (eflag, vflag) combination; a step picks the
-    // one its consumers asked for (LAMMPS ev_set).
+    // One replayable graph per (eflag, vflag) combination; a step picks the one
+    // its consumers asked for.
     for (int variant = 0; variant < 4; ++variant) {
         cudaGraph_t graph = nullptr;
         ATV_CUDA_CHECK(
@@ -874,8 +870,8 @@ void KSpacePME::enqueue_(const LaunchContext& ctx, bool want_energy,
     const double inv_pi2_a2 =
         ATV::units::pi * ATV::units::pi / (alpha_ * alpha_);
     const int blk = kDefaultBlock;
-    // Self, reciprocal and background energy are pair energy, as on CPU
-    // (LAMMPS `epair` includes `elong`).
+    // Self, reciprocal and background energy are pair energy, as on CPU (the
+    // pair column includes the long-range part).
     const EnergyTerm energy =
         energy_term(frame.scalars, EnergyKind::Pair, want_energy);
     acc_t* stress = frame.scalars->stress;
@@ -906,7 +902,7 @@ void KSpacePME::enqueue_(const LaunchContext& ctx, bool want_energy,
     }
     ATV_CUDA_CHECK(
         cudaMemsetAsync(grid, 0, std::size_t(ntot_) * sizeof(force_t), stream));
-    // PPPM spreads on the LAMMPS centred stencil, SPME on Essmann's.
+    // PPPM spreads on the centred stencil, SPME on Essmann's.
     auto spread = [&]<int Order, bool Pppm>() {
         kernels::pme_spread<Order, Pppm>
             <<<grid_size(n * order_), blk, 0, stream>>>(

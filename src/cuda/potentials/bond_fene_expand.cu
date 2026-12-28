@@ -38,8 +38,8 @@ fene_expand_k(Frame::Atoms a, BondList bonds, int count, int capacity,
             } else if (fabs(s) >= c.max_extension) {
                 raise_force_fault(fault, ForceFault::kFeneExpandStretch, i);
             } else {
-                // LAMMPS BondFENEExpand::compute clamps the denominator,
-                // preserving the signed force even where energy is constant.
+                // Clamp the denominator, preserving the signed force even where
+                // energy is constant.
                 const double s2 = s * s;
                 double q = 1 - s2 * c.inv_r02;
                 if (q < 0.1) {

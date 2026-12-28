@@ -1,7 +1,7 @@
 /// @file cuda/dynamics/deform.cu
-/// @brief Deform -- uniaxial constant-strain-rate deformation, the device
-///        twin of `cpu::md::Deform` (LAMMPS `fix deform` erate / trate,
-///        `remap x`; `src/fix_deform.cpp` FixDeform::init / apply_strain).
+/// @brief Deform -- uniaxial constant-strain-rate deformation, the device twin
+///        of `cpu::md::Deform` (true or engineering strain rate, positions
+///        remapped).
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -28,11 +28,10 @@ struct DeviceState {
     int armed = 0;
 };
 
-// One thread: snapshot L0 on the first launch (FixDeform::init lo_start /
-// hi_start), set this step's scale from the live cell and scale the cell's
-// `axis` row (r = H s keeps s when row `axis` of H and r scale together).
-// The elapsed time comes from the device step: after the launch at step s
-// the box reflects s - origin + 1 steps.
+// One thread: snapshot L0 on the first launch, set this step's scale from the
+// live cell and scale the cell's `axis` row (r = H s keeps s when row `axis` of
+// H and r scale together). The elapsed time comes from the device step: after
+// the launch at step s the box reflects s - origin + 1 steps.
 __global__ void deform_box(geom_t* __restrict__ box, DeviceState* s, int axis,
                            int trate, double rate, double dt,
                            const long long* step_ptr, long long host_step,
@@ -105,8 +104,7 @@ std::vector<DefaultBinding> Deform::default_bindings() const {
 }
 
 void Deform::build(const BuildContext&) {
-    // Re-arm the activation snapshot: L0 is taken on the next launch, as
-    // LAMMPS re-issuing `fix deform` re-snapshots lo_start / hi_start.
+    // Re-arm the activation snapshot: L0 is taken on the next launch.
     state_->release();
     ATV_CUDA_CHECK(
         ATV::cuda::device_malloc(&state_->device, sizeof(DeviceState)));

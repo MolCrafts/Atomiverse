@@ -114,8 +114,8 @@ LJTail lj_tail_pair(double epsilon, double sigma, double cut_lj, double n_i,
 ///   arithmetic;
 /// - a type with no diagonal row has no LJ site: every unlisted pair it is
 ///   in has ε = 0 and cutoff 0;
-/// - lj1..lj4, cut_ljsq and (when shifted) offset as in LAMMPS.
-/// r⁻⁴ rows land on their own pairs only. Later rows override earlier ones.
+/// - lj1..lj4, cut_ljsq and, when shifted, offset. r⁻⁴ rows land on their own
+/// pairs only. Later rows override earlier ones.
 class LJTypeTable {
   public:
     /// @brief Validate and store the LJ rows.

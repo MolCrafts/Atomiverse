@@ -12,8 +12,7 @@ namespace xc {
 
 namespace {
 
-// ── Padé coefficients (verbatim from pade.cpp / CP2K xc_pade.F) ──────────
-// Paramagnetic set.
+// ── Padé coefficients ────────── Paramagnetic set.
 __device__ constexpr double a0 = 0.4581652932831429e+0;
 __device__ constexpr double a1 = 0.2217058676663745e+1;
 __device__ constexpr double a2 = 0.7405551735357053e+0;
@@ -38,7 +37,7 @@ __device__ constexpr double f43 = 4.0 / 3.0;
 __device__ constexpr double kRhoMin = 1.0e-12;
 __device__ constexpr double kPi = 3.14159265358979323846;
 
-/// @brief Spin-interpolation f(x), df/dx (CP2K calc_fx / cpu pade spin_function).
+/// @brief Spin-interpolation f(x), df/dx.
 __device__ __forceinline__ void spin_function(double x, double& f, double& df) {
     const double fxfac = 1.0 / (pow(2.0, f43) - 2.0);
     if (x <= -1.0) {

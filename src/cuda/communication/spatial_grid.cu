@@ -21,7 +21,7 @@ void factor3d(int n, const double L[3], int dims[3]) {
     // Iterate factors DESCENDING so that, among equal-surface splits (e.g. a
     // cubic box where the axis is arbitrary), the first found — and thus chosen
     // by the strict `<` — is the x-heavy, non-increasing one (dims[0] >=
-    // dims[1] >= dims[2]), matching MPI_Dims_create / LAMMPS convention.
+    // dims[1] >= dims[2]), matching the MPI_Dims_create convention.
     for (int a = n; a >= 1; --a) {
         if (n % a)
             continue;

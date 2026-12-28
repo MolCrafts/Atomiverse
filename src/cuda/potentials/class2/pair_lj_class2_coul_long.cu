@@ -1,21 +1,8 @@
 /// @file cuda/potentials/class2/pair_lj_class2_coul_long.cu
-/// @brief Port of `PairLJClass2CoulLong::compute` (LAMMPS
-///        src/CLASS2/pair_lj_class2_coul_long.cpp at e8c4c278a8) onto the
-///        typed screened pair of `internal/screened_pair.cuh` with the 9-6
-///        repulsion of `potentials/class2/terms.h`; init_one is
+/// @brief Class2 9-6 pair on the typed screened pair of
+///        `internal/screened_pair.cuh`, with the repulsion of
+///        `potentials/class2/terms.h`; the type table is
 ///        `potentials/class2/lj_class2_table.cpp`.
-/* ----------------------------------------------------------------------
-   LAMMPS - Large-scale Atomic/Molecular Massively Parallel Simulator
-   https://www.lammps.org/, Sandia National Laboratories
-   LAMMPS development team: developers@lammps.org
-
-   Copyright (2003) Sandia Corporation.  Under the terms of Contract
-   DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-   certain rights in this software.  This software is distributed under
-   the GNU General Public License.
-
-   See the README file in the top-level LAMMPS directory.
-------------------------------------------------------------------------- */
 
 #include "../internal/lj_tail.cuh"
 #include "../internal/screened_pair.cuh"

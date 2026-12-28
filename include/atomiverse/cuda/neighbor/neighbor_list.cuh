@@ -28,7 +28,7 @@
 namespace ATV {
 namespace cuda {
 
-/// @brief OpenMM cluster tile width (atoms per cluster). Must match
+/// @brief Cluster tile width (atoms per cluster). Must match
 ///        `md::nlist::kClusterSize` in the neighbor implementation.
 inline constexpr int kOpenmmClusterSize = 32;
 
@@ -58,8 +58,8 @@ openmm_mask_jbits(const std::uint64_t* mask, int pair_idx, int i_slot) {
 /// per-rebuild state (packed tiles) runs exactly when the list changes,
 /// without a separate device decision or launch. Owners remove their hook
 /// before they are destroyed.
-/// @brief Single periodic copy of one cluster for the step (OpenMM
-///        `singlePeriodicCopy`), from its live coordinates.
+/// @brief Single periodic copy of one cluster for the step, from its live
+///        coordinates.
 ///
 /// `single` = 1 when every atom within the list cutoff of any cluster atom
 /// lies strictly inside the half cell centred at `center`: wrapping both the
@@ -96,12 +96,12 @@ struct RebuildHooks {
 struct PairList {
     double cutoff = 0; ///< Physical interaction radius in run length units.
     double skin = 0; ///< Resolved additional search radius in run length units.
-    // ── OpenMM cluster neighbor CSR (CUDA MD force source of truth) ──────
-    // FULL neighbor: every neighboring cluster in both directions. Force
-    // kernels (tile / cluster) consume these only — not vl_*. Addresses are
-    // stable across the run; rebuilt in place on each skin-gated rebuild.
-    // orig_index maps (cluster * kClusterSize + slot) → atom index; pad slots
-    // hold a negative sentinel. Null until the first rebuild publishes them.
+    // ── Cluster neighbor CSR (CUDA MD force source of truth) ────── FULL
+    // neighbor: every neighboring cluster in both directions. Force kernels
+    // (tile / cluster) consume these only — not vl_*. Addresses are stable
+    // across the run; rebuilt in place on each skin-gated rebuild. orig_index
+    // maps (cluster * kClusterSize + slot) → atom index; pad slots hold a
+    // negative sentinel. Null until the first rebuild publishes them.
     const int* cl_row_ptr = nullptr;    ///< [num_clusters+1] CSR row offsets.
     const int* cl_col_idx = nullptr;    ///< neighbor cluster indices (full).
     const int* cl_orig_index = nullptr; ///< cluster slot -> global atom index.
@@ -147,9 +147,8 @@ class NeighborList : public Component, public NeighborProvider {
     }
     /// @brief Construct with cutoff and optional skin width.
     /// @param cutoff Interaction cutoff [Angstrom].
-    /// @param skin   Verlet skin width [length]. Negative = the LAMMPS default
-    ///        of the run's `units` style (`units::UnitSystem::skin`),
-    ///        resolved at build.
+    /// @param skin Verlet skin width [length]. Negative = the default of the
+    ///        run's unit style (`units::UnitSystem::skin`), resolved at build.
     /// @param cluster_pair_capacity Reserved directed cluster-pair entries;
     ///        zero measures the initial list and adds density-based headroom.
     ///        A rebuild that outgrows it raises `ForceFault::kCapacity`.

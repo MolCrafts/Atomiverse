@@ -1,6 +1,6 @@
 /// @file cuda/potentials/internal/lj_tail.cuh
 /// @brief Private LJ tail-correction launch shared by `cuda::PairLJCut` and
-///        `cuda::PairLJCutCoulLong` (LAMMPS `pair_modify tail yes`).
+///        `cuda::PairLJCutCoulLong`.
 #pragma once
 
 #include <atomiverse/cuda/device/compat/cuda_runtime_api.h>

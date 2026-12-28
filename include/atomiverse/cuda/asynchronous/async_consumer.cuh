@@ -17,16 +17,14 @@
 /// the device step), and the frame reaches the host through pinned mapped
 /// memory polled off the stepping thread.
 ///
-/// **Step convention (LAMMPS `dump`).** A capture's step is the number of
-/// completed steps (LAMMPS `update->ntimestep`) and the frame is the state
-/// after exactly that many steps. With `frequency() = N` a consumer
-/// receives the run's initial state when its step is a multiple of N
-/// (`setup_output`, LAMMPS `Output::setup`) and the state after every N-th
-/// completed step; a step is never delivered twice (LAMMPS `last_dump`), so
-/// `run(frame, 4); run(frame, 4)` at N = 2 delivers 0, 2, 4, 6, 8. Under
-/// `cuda::minimizer::Minimize` a step is an iteration and a minimization that
-/// stops early also delivers its final state (`final_output`, LAMMPS
-/// `Min::run`). LAMMPS src/output.cpp / src/min.cpp, e8c4c278a8.
+/// **Step convention.** A capture's step is the number of completed steps and
+/// the frame is the state after exactly that many steps. With `frequency() = N`
+/// a consumer receives the run's initial state when its step is a multiple of N
+/// (`setup_output`) and the state after every N-th completed step; a step is
+/// never delivered twice, so `run(frame, 4); run(frame, 4)` at N = 2 delivers
+/// 0, 2, 4, 6, 8. Under `cuda::minimizer::Minimize` a step is an iteration and
+/// a minimization that stops early also delivers its final state
+/// (`final_output`).
 #pragma once
 
 #include <cstdint>
@@ -81,7 +79,7 @@ class AsyncConsumer : public Component, public CaptureSink {
     /// @brief Enqueue the capture (device work only).
     void launch(const LaunchContext& ctx) final;
     /// @brief Start of a run: the current state when on cadence and not yet
-    ///        delivered. `Thermo` overrides it (LAMMPS prints every setup).
+    ///        delivered. `Thermo` overrides it (every setup prints).
     void setup_output(const LaunchContext& ctx) override;
     /// @brief Minimization stopped early: the final state unless delivered.
     void final_output(const LaunchContext& ctx) override;
@@ -128,7 +126,7 @@ class AsyncConsumer : public Component, public CaptureSink {
     ///        (setup / final passes).
     void capture_now(const LaunchContext& ctx, BigInt step, CaptureKind kind);
 
-    /// @brief Last step delivered (LAMMPS `last_dump`); -1 before any.
+    /// @brief Last step delivered; -1 before any.
     BigInt last_step() const noexcept { return last_step_; }
 
     friend class CaptureBuffer;

@@ -252,8 +252,8 @@ void Backend::publish_dof_(const cpu::Frame& frame) {
             + std::to_string(frame.nlocal()) + " atoms)");
     context_.md.n_dof_global = ndof;
 
-    // Per-type attribution for group thermostats (LAMMPS
-    // `FixShake::dof(igroup)`); needs the `type` column to key on.
+    // Per-type attribution for group thermostats (the constrained count); needs
+    // the `type` column to key on.
     constraints_by_type_.clear();
     const bool typed = frame.has("atoms", "type");
     if (typed && plan_)
@@ -325,8 +325,8 @@ void Backend::load(const Plan<Component>& plan) {
     // The one baked input a reload can change outside those keys is the
     // by-value cell shape (`host_box.ortho`), checked below.
     const bool was_ortho = context_.host_box.ortho;
-    // MD evaluates energy/virial only on steps a consumer asked for (LAMMPS
-    // Integrate::ev_setup). Other plans keep their inherited requests.
+    // MD evaluates energy/virial only on steps a consumer asked for. Other
+    // plans keep their inherited requests.
     demands_.clear();
     gate_evaluation_ = plan.kind == PhaseKind::MD;
 #ifdef ATV_GPU_HIP
@@ -353,9 +353,9 @@ void Backend::load(const Plan<Component>& plan) {
         }
 }
 
-// LAMMPS Integrate::ev_set: a quantity is evaluated on a step when some
-// consumer's cadence falls on it; the reported final step always evaluates
-// the energy, and the virial when anyone uses it.
+// A quantity is evaluated on a step when some consumer's cadence falls on it;
+// the reported final step always evaluates the energy, and the virial when
+// anyone uses it.
 void Backend::apply_demand_(LaunchContext& ctx, BigInt step) const {
     if (!gate_evaluation_)
         return;
@@ -457,8 +457,8 @@ void Backend::prepare_run(BigInt step_idx) {
     if (respa_events_.empty()) {
         plan_->prepare_forces([](int) {}, visit);
     } else {
-        // LAMMPS Respa::setup: every level's forces from a clean start,
-        // stored per level, then summed for the setup consumers.
+        // Every level's forces from a clean start, stored per level, then
+        // summed for the setup consumers.
         using P = ATV::md::Phase;
         struct RestoreLevel {
             DynamicsServices& md;
@@ -497,21 +497,17 @@ void Backend::prepare_run(BigInt step_idx) {
 }
 
 void Backend::setup_output(BigInt step_idx) {
-    // LAMMPS src/output.cpp Output::setup, e8c4c278a8. Copyright (2003)
-    // Sandia Corporation. GPL-2.0-only. Called by Run::command at the start
-    // of every run — after Verlet::setup on a fresh one, alone (`run N pre
-    // no`) on a continued one — and by Min::setup, to write dumps and thermo
-    // for the current `update->ntimestep`. Each component applies its own
-    // cadence and the `last_dump` never-twice rule; the launches are eager
+    // Runs at the start of every run — after the force setup on a fresh one,
+    // alone on a continued one — and of every minimization, to write
+    // trajectories and thermo for the current step. Each component applies its
+    // own cadence and never writes a step twice; the launches are eager
     // (outside every step graph) and enqueue device work only.
     output_pass_(step_idx, /*final=*/false);
 }
 
 void Backend::final_output(BigInt step_idx) {
-    // LAMMPS src/min.cpp Min::run, e8c4c278a8. Copyright (2003) Sandia
-    // Corporation. GPL-2.0-only. A minimization that stops before MAXITER
-    // sets next_dump / next_thermo to the current timestep and calls
-    // output->write: the final state is written once (never twice).
+    // A minimization that stops before its iteration budget writes its final
+    // state once (never twice).
     if (context_.opt.batch) {
         // Speculative slots after a terminal vote did not advance the device.
         loop_steps_ = device_step_next_ = step_idx;
@@ -541,7 +537,7 @@ void Backend::output_pass_(BigInt step_idx, bool final) {
             ctx.forced_final = true;
             component->final_output(ctx);
         } else {
-            ctx.initializing_forces = true; // LAMMPS update->setupflag
+            ctx.initializing_forces = true;
             component->setup_output(ctx);
         }
     }
@@ -980,15 +976,11 @@ void Backend::flush_segment_(BigInt step_idx) {
 
 // ── rRESPA ──────────────────────────────────────────────────────────────
 //
-// Structural port of LAMMPS src/respa.cpp (Respa::setup, Respa::run,
-// Respa::recurse, copy_flevel_f, copy_f_flevel, sum_flevel_f),
-// e8c4c278a8599165a0321ebfcb4e4046ef79ad79. Copyright (2003) Sandia
-// Corporation. GPL-2.0-only. The step's events come from
-// `ATV::md::Respa::step_events`, the op levels from `respa_op_levels`, as on
-// the CPU. Forces are fixed point, so the level sum is exact. A level
-// also stores its energy terms and virial: force kernels accumulate into the
-// Frame's scalars, which `force_clear` resets on every level. Single GPU:
-// rows never move and there are no ghost atoms to refresh.
+// The step's events come from `ATV::md::Respa::step_events`, the op levels from
+// `respa_op_levels`, as on the CPU. Forces are fixed point, so the level sum is
+// exact. A level also stores its energy terms and virial: force kernels
+// accumulate into the Frame's scalars, which `force_clear` resets on every
+// level. Single GPU: rows never move and there are no ghost atoms to refresh.
 
 namespace {
 
@@ -1135,8 +1127,8 @@ void Backend::execute_step_respa_(BigInt step_idx, bool graphed) {
             walk(P::neighbor, -1, -1);
             break;
         case K::refresh:
-            // LAMMPS comm->forward_comm at level 0: the neighbor list
-            // republishes the drifted positions the pair kernels read.
+            // At level 0 the neighbor list republishes the drifted positions
+            // the pair kernels read.
             walk(P::neighbor, e.level, e.iloop);
             break;
         case K::force:
