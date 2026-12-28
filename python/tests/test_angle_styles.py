@@ -57,8 +57,10 @@ def test_evaluate_rejects_bad_coefficients(bend, angles, error, message):
 
 @pytest.mark.parametrize(
     "device",
-    ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(
-        not hasattr(_cpp, "_CudaMD"), reason="needs ATV_BUILD_CUDA"))],
+    [
+        "cpu",
+        pytest.param("cuda", marks=pytest.mark.skipif(not hasattr(_cpp, "_CudaMD"), reason="needs ATV_BUILD_CUDA")),
+    ],
 )
 def test_cosine_squared_right_angle(bend, device):
     driver = Evaluate(device=device, units="metal")

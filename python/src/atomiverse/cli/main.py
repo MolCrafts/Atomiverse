@@ -161,10 +161,14 @@ def config_cmd(
         help="global: ATV_ID_SIZE",
     ),
     cuda: bool = typer.Option(
-        False, "--cuda", help="enable CUDA (ATV_BUILD_CUDA); combines with --hf and --mpi",
+        False,
+        "--cuda",
+        help="enable CUDA (ATV_BUILD_CUDA); combines with --hf and --mpi",
     ),
     hip: bool = typer.Option(
-        False, "--hip", help="enable AMD HIP (ATV_BUILD_HIP)",
+        False,
+        "--hip",
+        help="enable AMD HIP (ATV_BUILD_HIP)",
     ),
     hf: bool = typer.Option(
         False,
@@ -239,9 +243,7 @@ def config_cmd(
         if define:
             merge_unbound_cli(cfg, define)
         if src is None:
-            raise ConfigError(
-                "config requires --src /path/to/Atomiverse (a source checkout)"
-            )
+            raise ConfigError("config requires --src /path/to/Atomiverse (a source checkout)")
         source = resolve_source(str(src))
         code = run_config(
             cfg,

@@ -1,4 +1,5 @@
 """Public PW provider slots in a displaced diamond cell."""
+
 from pathlib import Path
 
 import molpy
@@ -7,9 +8,7 @@ import pytest
 
 from atomiverse._binding import _cpp, extension_available
 
-pytestmark = pytest.mark.skipif(
-    not extension_available() or not hasattr(_cpp, "PW"), reason="requires PW"
-)
+pytestmark = pytest.mark.skipif(not extension_available() or not hasattr(_cpp, "PW"), reason="requires PW")
 DATA = Path(__file__).resolve().parents[2] / "tests/data/pw"
 # Species and position [bohr]: diamond with its second atom displaced.
 SITES = [
@@ -45,16 +44,21 @@ def solve(case, reverse=False, collapse=False):
     atoms.insert("atomic_number", np.full(len(rows), 14, dtype=np.uint32))
     atoms.insert("pw_species", np.array(slots, dtype=np.uint64) * (0 if collapse else 1))
     frame["atoms"] = atoms
-    pw = PW(potentials=[UpfPseudopotential(str(DATA / p)) for p in paths],
-            ecut_ry=26, k_mesh=1, xc="PBE", rounded_pw92=True)
+    pw = PW(
+        potentials=[UpfPseudopotential(str(DATA / p)) for p in paths], ecut_ry=26, k_mesh=1, xc="PBE", rounded_pw92=True
+    )
     pw.fft_grid = [36] * 3
     pw.tol = 1e-12
     pw.mix_beta = 0.5
     pw.max_iter = 200
     forces = np.asarray(pw.calc_forces(frame)) * BOHR / 27.211386245988
     assert pw.last_result.converged
-    return dict(energy=pw.last_result.energy_ha, forces=forces.ravel().tolist(),
-                stress=list(pw.calc_stress(frame)), iterations=pw.last_result.iterations)
+    return dict(
+        energy=pw.last_result.energy_ha,
+        forces=forces.ravel().tolist(),
+        stress=list(pw.calc_stress(frame)),
+        iterations=pw.last_result.iterations,
+    )
 
 
 def test_provider_and_atom_permutations():

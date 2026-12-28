@@ -33,9 +33,7 @@ def test_run_keeps_temporary_alive_across_continuation():
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     atoms = molpy.Block()
-    for name, value in zip(
-        ("x", "y", "z", "vx", "vy", "vz", "mass"), (2, 2, 2, 3, 4, 0, 1)
-    ):
+    for name, value in zip(("x", "y", "z", "vx", "vy", "vz", "mass"), (2, 2, 2, 3, 4, 0, 1)):
         atoms.insert(name, np.array([value], dtype=float))
     atoms.insert("type_id", np.ones(1, dtype=np.uint32))
     frame["atoms"] = atoms

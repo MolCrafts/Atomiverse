@@ -47,9 +47,7 @@ def test_run_refreshes_first_kick_after_edits(device, argon_frame, n_atoms):
     sim.run(argon_frame, 1)
     fresh.run(control, 1)
     for name in ("vx", "vy", "vz", "fx", "fy", "fz"):
-        np.testing.assert_allclose(
-            argon_frame["atoms"][name], control["atoms"][name], rtol=1e-9, atol=1e-12
-        )
+        np.testing.assert_allclose(argon_frame["atoms"][name], control["atoms"][name], rtol=1e-9, atol=1e-12)
     assert field.last_energy == pytest.approx(argon_frame.meta["energy"], abs=1e-12)
     assert field.last_Ez == pytest.approx(0.5 - 4 * np.pi * field.last_Pz, abs=1e-12)
 

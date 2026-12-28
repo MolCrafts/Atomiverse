@@ -249,20 +249,20 @@ from atomiverse.neighbor import NeighborList
 from atomiverse.md import MD, FixOscillatingEfield
 
 atoms = molpy.Block()
-atoms.insert("x", np.array([5., 12.]))
+atoms.insert("x", np.array([5.0, 12.0]))
 for key in ("y", "z"):
-    atoms.insert(key, np.full(2, 8.))
-atoms.insert("mass", np.full(2, 40.))
+    atoms.insert(key, np.full(2, 8.0))
+atoms.insert("mass", np.full(2, 40.0))
 atoms.insert("type_id", np.ones(2, dtype=np.uint32))
-atoms.insert("charge", np.array([1., -1.]))
+atoms.insert("charge", np.array([1.0, -1.0]))
 frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
-frame.box = molpy.Box.cube(20.)
+frame.box = molpy.Box.cube(20.0)
 frame["atoms"] = atoms
 
 field = FixOscillatingEfield(0.1, -0.05, 0.2, period=0.008, dt=0.001, phase=0.37)
 sim = MD(dt=0.001, units="metal")
-sim.set_neighbor(NeighborList(3., 0.5))
+sim.set_neighbor(NeighborList(3.0, 0.5))
 sim.set_evaluator(field)
 sim.run(frame, 3)
 field.phase = -0.21
@@ -514,11 +514,12 @@ Offline repro:
 
 ```python
 import math
+
 coulomb = 14.399645
 eta, Ez, z, L = 2.0, 0.1, 10.0, 20.0
 Aii = coulomb * eta * math.sqrt(2 / math.pi)
 Q = (Ez * z) / Aii
-Pz = Q * z / (L ** 3)
+Pz = Q * z / (L**3)
 print(Aii, Q, Pz)
 # 22.978508853084353  0.04351892485250505  5.439865606563132e-05
 ```
@@ -650,18 +651,18 @@ frame.box = molpy.Box.cube(10.0)
 atoms = molpy.Block()
 atoms.insert("type_id", np.ones(2, dtype=np.uint32))
 atoms.insert("mass", np.ones(2))
-atoms.insert("charge", np.array([1., -1.]))
-atoms.insert("x", np.full(2, 5.))
-atoms.insert("y", np.full(2, 5.))
-atoms.insert("z", np.array([6., 4.]))
+atoms.insert("charge", np.array([1.0, -1.0]))
+atoms.insert("x", np.full(2, 5.0))
+atoms.insert("y", np.full(2, 5.0))
+atoms.insert("z", np.array([6.0, 4.0]))
 frame["atoms"] = atoms
 field = FixDfield(0, 0, 0.5, polarization_feedback=True, device=device)
 sim = MD(dt=0.0001, units="metal", device=device)
-sim.set_neighbor(NeighborList(2., 0.5))
+sim.set_neighbor(NeighborList(2.0, 0.5))
 sim.set_evaluator(field)
 sim.run(frame, 0)
 print(field.last_Pz, field.last_Ez, field.last_energy)
-field.Dz = 0.
+field.Dz = 0.0
 sim.run(frame, 266)
 ```
 

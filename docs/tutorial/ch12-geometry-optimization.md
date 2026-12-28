@@ -115,10 +115,10 @@ frame["atoms"] = atoms
 def double_well(image):
     a = image["atoms"]
     x, y, z = (a[key][0] for key in "xyz")
-    image.meta["energy"] = float((x*x - 1)**2 + y*y + 1.5*z*z)
-    a["fx"][0] = 4*x*(1 - x*x)
-    a["fy"][0] = -2*y
-    a["fz"][0] = -3*z
+    image.meta["energy"] = float((x * x - 1) ** 2 + y * y + 1.5 * z * z)
+    a["fx"][0] = 4 * x * (1 - x * x)
+    a["fy"][0] = -2 * y
+    a["fz"][0] = -3 * z
 
 
 search = EigenvectorFollowing(initial_mode=2)
@@ -455,7 +455,7 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(20.0)
 atoms = molpy.Block()
-for axis, values in zip("xyz", ([0., 1.2], [0., 0.], [0., 0.])):
+for axis, values in zip("xyz", ([0.0, 1.2], [0.0, 0.0], [0.0, 0.0])):
     atoms.insert(axis, np.array(values))
 atoms.insert("mass", np.full(2, 12.0))
 atoms.insert("type_id", np.zeros(2, dtype=np.uint32))
@@ -473,7 +473,7 @@ driver.set_evaluator(atv.potentials.bond.Harmonic([0.5], [1.0]))
 driver.add_criterion(atv.minimizer.ForceConverged(1e-8, 1e-8, 1e-8, 1e-8, 1e-12))
 result = driver.run(frame, 100)
 assert result.converged
-np.testing.assert_allclose(frame["atoms"]["x"], [0., 1.], atol=1e-8)
+np.testing.assert_allclose(frame["atoms"]["x"], [0.0, 1.0], atol=1e-8)
 print(result.iterations, optimizer.inner_iterations)
 ```
 
@@ -658,8 +658,7 @@ local.add_criterion(atv.minimizer.ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
 local.set_neighbor(atv.neighbor.NeighborList(1.5, 0.3))
 local.set_evaluator(atv.potentials.pair.LJCut(1.0, (19 / 40) ** (1 / 6), 1.5, s12=1.0))
 local.set_evaluator(atv.potentials.bond.Harmonic([57 / 200], [2.0]))
-search = atv.minimizer.BasinHopping(local, temperature=9252.379273311378,
-                         displacement=0.85, seed=3, max_iter=250)
+search = atv.minimizer.BasinHopping(local, temperature=9252.379273311378, displacement=0.85, seed=3, max_iter=250)
 accepted = search.run(frame, hops=1)
 print(accepted, search.current_energy, search.best_energy)
 ```
@@ -702,6 +701,7 @@ import atomiverse as atv
 import molpy
 import numpy as np
 
+
 def dimer(speed):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
@@ -719,10 +719,11 @@ def dimer(speed):
     frame["bonds"] = bonds
     return frame
 
+
 local = atv.minimizer.Minimize(units="metal")
 local.set_optimizer(atv.minimizer.LBFGS(memory=5, alpha0=1.0, max_ls=40))
 local.add_criterion(atv.minimizer.ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
-local.set_evaluator(atv.potentials.bond.Class2([atv.potentials.bond.Class2Coeff(1, 1., 18., -32., 15.)]))
+local.set_evaluator(atv.potentials.bond.Class2([atv.potentials.bond.Class2Coeff(1, 1.0, 18.0, -32.0, 15.0)]))
 search = atv.minimizer.MinimaHopping(local, timestep=0.00002, escape_energy=1.8, threshold=0.99)
 frame = dimer(0)
 assert search.run(frame, 2, [dimer(1), dimer(1)]) == 1
@@ -847,10 +848,10 @@ def surface(sign):
     def evaluate(point):
         a = point["atoms"]
         x, y, z = (float(a[k][0]) for k in "xyz")
-        point.meta["energy"] = x*x + y*y + z*z + sign*(x-1)/2
-        a["fx"] = np.array([-2*x - sign/2])
-        a["fy"] = np.array([-2*y])
-        a["fz"] = np.array([-2*z])
+        point.meta["energy"] = x * x + y * y + z * z + sign * (x - 1) / 2
+        a["fx"] = np.array([-2 * x - sign / 2])
+        a["fy"] = np.array([-2 * y])
+        a["fz"] = np.array([-2 * z])
 
     return evaluate
 

@@ -11,7 +11,6 @@ import atomiverse as atv
 from _domains import needs
 
 
-
 @pytest.fixture
 def tagged(argon_frame):
     argon_frame["atoms"].insert("tag", np.arange(10, 18, dtype=np.int32))
@@ -262,6 +261,4 @@ def test_rmsd_uniform_dilation_with_unselected_endpoints():
     atv.Evaluate(units="metal").set_evaluator(window).run(current)
     assert window.last_bias_energy() == pytest.approx(0.5 * np.sum(xyz**2))
     for axis, expected in zip("xyz", xyz.T, strict=True):
-        np.testing.assert_allclose(
-            current["atoms"]["f" + axis], np.pad(-expected, 1), atol=1e-12, rtol=1e-12
-        )
+        np.testing.assert_allclose(current["atoms"]["f" + axis], np.pad(-expected, 1), atol=1e-12, rtol=1e-12)

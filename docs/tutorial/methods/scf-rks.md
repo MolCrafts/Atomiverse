@@ -282,7 +282,7 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 frame.box = molpy.Box.cube(20.0)
 atoms = molpy.Block()
-xyz = np.array([[0., 0., 0.1173], [0., 0.7572, -0.4692], [0., -0.7572, -0.4692]])
+xyz = np.array([[0.0, 0.0, 0.1173], [0.0, 0.7572, -0.4692], [0.0, -0.7572, -0.4692]])
 for axis, name in enumerate("xyz"):
     atoms.insert(name, xyz[:, axis].copy())
 atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
@@ -481,7 +481,7 @@ ks.grid = "Fine"
 ks.conv_tol_grad = 1e-8
 forces = ks.calc_forces(frame)
 print(ks.xc, ks.energy())  # Hartree
-print(forces)             # eV/Å
+print(forces)  # eV/Å
 ```
 
 For an open shell, pass the same functional name to `UKS` and specify
@@ -503,7 +503,7 @@ ks = RKS("STO-3G", xc="PW92", tol=1e-12, max_iter=200)
 ks.grid = "Fine"
 ks.conv_tol_grad = 1e-8
 ks.calc_energy(frame)
-print(ks.energy())       # Hartree
+print(ks.energy())  # Hartree
 print(ks.calc_forces(frame))  # eV/Å
 ```
 

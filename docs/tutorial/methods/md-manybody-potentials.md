@@ -51,7 +51,7 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(12)
 atoms = molpy.Block()
-xyz = np.array([[4., 4., 4.], [5.7, 4.4, 4.3], [3.5, 6.1, 4.7]])
+xyz = np.array([[4.0, 4.0, 4.0], [5.7, 4.4, 4.3], [3.5, 6.1, 4.7]])
 for key, column in zip("xyz", xyz.T):
     atoms.insert(key, column.copy())
 atoms.insert("tag", np.arange(3, dtype=np.int32))
@@ -101,7 +101,7 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(12)
 atoms = molpy.Block()
-xyz = np.array([[4., 4., 4.], [6., 4., 4.], [4.3, 6.1, 4.5]])
+xyz = np.array([[4.0, 4.0, 4.0], [6.0, 4.0, 4.0], [4.3, 6.1, 4.5]])
 for key, column in zip("xyz", xyz.T):
     atoms.insert(key, column.copy())
 atoms.insert("tag", np.arange(1, 4, dtype=np.int32))

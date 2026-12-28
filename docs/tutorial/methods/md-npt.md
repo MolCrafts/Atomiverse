@@ -29,7 +29,7 @@ frame.meta["units_style"] = "lj"
 frame.box = molpy.Box.cube(6.0)
 atoms = molpy.Block()
 for axis, x, v in zip("xyz", [1.2, 0.2, 0.2], [0.4, -0.3, 0.1]):
-    atoms.insert(axis, np.array([2., 2. + x]))
+    atoms.insert(axis, np.array([2.0, 2.0 + x]))
     atoms.insert("v" + axis, np.array([v, -v]))
 atoms.insert("mass", np.ones(2))
 atoms.insert("type_id", np.ones(2, dtype=np.uint32))
@@ -37,11 +37,19 @@ frame["atoms"] = atoms
 
 md = atv.md.MD(device="cpu", units="lj")
 md.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
-md.set_evaluator(atv.potentials.pair.LJCut(1., 1., 2.5, energy_shift=False))
-md.set_integrator(atv.md.integrator.NoseHooverNH(
-    1., 0.05, 0.005, 0.1, 0.002,  # T, damping time, P, damping time, dt
-    mtchain=3, mpchain=1, couple_axis=(True, False, True),
-))
+md.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5, energy_shift=False))
+md.set_integrator(
+    atv.md.integrator.NoseHooverNH(
+        1.0,
+        0.05,
+        0.005,
+        0.1,
+        0.002,  # T, damping time, P, damping time, dt
+        mtchain=3,
+        mpchain=1,
+        couple_axis=(True, False, True),
+    )
+)
 md.run(frame, 0)
 md.run(frame, 1)
 md.run(frame, 19)

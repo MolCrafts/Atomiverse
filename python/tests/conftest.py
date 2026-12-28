@@ -140,9 +140,7 @@ def bonded_frame() -> "molpy.Frame":
     n = len(_BONDED_XYZ)
     atoms = molpy.Block()
     for axis, name in enumerate(("x", "y", "z")):
-        atoms.insert(
-            name, np.array([site[axis] for site in _BONDED_XYZ], dtype=np.float64)
-        )
+        atoms.insert(name, np.array([site[axis] for site in _BONDED_XYZ], dtype=np.float64))
     atoms.insert("mass", np.full(n, 12.011, dtype=np.float64))
     atoms.insert("atomic_number", np.full(n, 6, dtype=np.uint32))
 

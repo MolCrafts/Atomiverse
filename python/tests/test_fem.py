@@ -94,9 +94,7 @@ def _assert_hooke(frame: molpy.Frame) -> None:
 
 class TestStaticProblem:
     @pytest.mark.parametrize("element", _ELEMENTS)
-    @pytest.mark.parametrize(
-        "linear_solver", [BandCholesky(), ConjugateGradient(tol=1e-13, max_iter=1000)]
-    )
+    @pytest.mark.parametrize("linear_solver", [BandCholesky(), ConjugateGradient(tol=1e-13, max_iter=1000)])
     def test_run_writes_hookes_law_to_the_frame(self, element, linear_solver) -> None:
         frame = _pulled_cube(element())
         assert _problem(element(), linear_solver).run(frame) < 1e-10
@@ -112,9 +110,7 @@ class TestStaticProblem:
 
     def test_run_keeps_loads_and_mesh(self) -> None:
         frame = _pulled_cube(LinearTetrahedron())
-        before = {
-            key: np.array(frame["nodes"][key]) for key in ("x", "ux_load", "ux_held")
-        }
+        before = {key: np.array(frame["nodes"][key]) for key in ("x", "ux_load", "ux_held")}
         _problem(LinearTetrahedron()).run(frame)
         for key, values in before.items():
             np.testing.assert_array_equal(frame["nodes"][key], values)
@@ -183,9 +179,5 @@ def test_hexahedron_stretches_and_narrows() -> None:
     problem.set_linear_solver(BandCholesky())
     problem.run(frame)
     strain = force / youngs
-    for d, (axis, exact) in enumerate(
-        zip("xyz", (strain, -poisson * strain, -poisson * strain), strict=True)
-    ):
-        np.testing.assert_allclose(
-            frame["nodes"][f"u{axis}"], exact * position[:, d], atol=1e-14
-        )
+    for d, (axis, exact) in enumerate(zip("xyz", (strain, -poisson * strain, -poisson * strain), strict=True)):
+        np.testing.assert_allclose(frame["nodes"][f"u{axis}"], exact * position[:, d], atol=1e-14)

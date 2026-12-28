@@ -117,10 +117,7 @@ def main() -> int:
     if not np.isfinite(energy_ev):
         failures.append(f"total energy is not finite: {energy_ev!r} eV")
     if not abs(charges.sum()) < _TOL_NEUTRALITY:
-        failures.append(
-            f"Mulliken charges of neutral CH4 sum to {charges.sum()!r} e, "
-            f"not 0 within {_TOL_NEUTRALITY} e"
-        )
+        failures.append(f"Mulliken charges of neutral CH4 sum to {charges.sum()!r} e, not 0 within {_TOL_NEUTRALITY} e")
     if not charges[0] < 0.0:
         # Carbon is the more electronegative partner in a C-H bond, so it
         # takes the negative end of the four bond dipoles.

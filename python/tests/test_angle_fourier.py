@@ -19,9 +19,7 @@ def test_constructor_checks_table_lengths():
         Fourier([1], [2], [3, 4], [5])
 
 
-@pytest.mark.parametrize(
-    "device", ["cpu"] + (["cuda"] if hasattr(_cpp, "_CudaEvaluate") else [])
-)
+@pytest.mark.parametrize("device", ["cpu"] + (["cuda"] if hasattr(_cpp, "_CudaEvaluate") else []))
 def test_evaluate_right_angle(device):
     frame = molpy.Frame()
     frame.box = molpy.Box.cube(20.0)

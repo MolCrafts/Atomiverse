@@ -34,9 +34,7 @@ def test_set_evaluator_retains_temporary_and_uses_ace_default():
     driver.run(frame)
     explicit = GbObc1([1.5], [0.8], gamma=28.3919551 / (4 * math.pi))
     atv.single_point(_frame(), explicit)
-    assert frame.meta["energy"] == pytest.approx(
-        explicit.polar_energy + explicit.ace_energy, rel=1e-13
-    )
+    assert frame.meta["energy"] == pytest.approx(explicit.polar_energy + explicit.ace_energy, rel=1e-13)
 
 
 def test_run_excludes_boundary_and_copies_tagged_radii():

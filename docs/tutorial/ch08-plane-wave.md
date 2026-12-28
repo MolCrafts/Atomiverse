@@ -105,9 +105,7 @@ from atomiverse.pw import PW, UpfPseudopotential
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
-frame.box = molpy.Box(molpy.core.Cell.matrix(
-    [[5.7, 0.3, 0.2], [0, 5.5, 0.1], [0, 0, 5.3]]
-))
+frame.box = molpy.Box(molpy.core.Cell.matrix([[5.7, 0.3, 0.2], [0, 5.5, 0.1], [0, 0, 5.3]]))
 atoms = molpy.Block()
 atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
 atoms.insert("mass", np.full(2, 28.0855))
@@ -230,9 +228,7 @@ from atomiverse.pw import GthPseudopotential, PW
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
-frame.box = molpy.Box(molpy.core.Cell.matrix(
-    [[4.21, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]
-))
+frame.box = molpy.Box(molpy.core.Cell.matrix([[4.21, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]))
 atoms = molpy.Block()
 for key, value in zip("xyz", (1.2, 1.1, 1.0)):
     atoms.insert(key, np.array([value]))
@@ -240,8 +236,7 @@ atoms.insert("mass", np.array([1.008]))
 atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
 frame["atoms"] = atoms
 
-pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")],
-        ecut_ry=6.0, k_mesh=1, xc="PBE")
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6.0, k_mesh=1, xc="PBE")
 pw.spin_polarized = True
 pw.multiplicity = 2
 pw.smearing = "methfessel_paxton"
@@ -331,8 +326,7 @@ atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(6.0)
 
-pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")],
-        ecut_ry=5.0, k_mesh=1, xc="PZ81")
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=5.0, k_mesh=1, xc="PZ81")
 pw.spin_polarized = True
 pw.multiplicity = 2
 pw.mix_beta = 0.5
@@ -359,8 +353,7 @@ D2 force on the atom.
 ```python
 from atomiverse.pw import D2, GthPseudopotential, PW
 
-pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")],
-        ecut_ry=5.0, k_mesh=1, xc="PBE", dispersion=D2())
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=5.0, k_mesh=1, xc="PBE", dispersion=D2())
 pw.spin_polarized = True
 pw.multiplicity = 2
 pw.mix_beta = 0.5
@@ -426,16 +419,14 @@ import numpy as np
 from atomiverse.pw import PW, UpfPseudopotential
 
 root = Path("tests/data/pw")
-providers = [UpfPseudopotential(str(root / name))
-             for name in ("Si_f.upf", "Si_no_f.upf")]
+providers = [UpfPseudopotential(str(root / name)) for name in ("Si_f.upf", "Si_no_f.upf")]
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 a = 5.43
-frame.box = molpy.Box(molpy.core.Cell.matrix(
-    ((np.ones((3, 3)) - np.eye(3)) * a / 2).tolist()))
+frame.box = molpy.Box(molpy.core.Cell.matrix(((np.ones((3, 3)) - np.eye(3)) * a / 2).tolist()))
 atoms = molpy.Block()
 for axis in "xyz":
-    atoms.insert(axis, np.array([0., a / 4 + (0.08 if axis == "x" else 0.)]))
+    atoms.insert(axis, np.array([0.0, a / 4 + (0.08 if axis == "x" else 0.0)]))
 atoms.insert("atomic_number", np.array([14, 14], dtype=np.uint32))
 atoms.insert("pw_species", np.array([0, 1], dtype=np.uint64))
 frame["atoms"] = atoms
@@ -486,9 +477,7 @@ from atomiverse.pw import PW, TS, UpfPseudopotential
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
-frame.box = molpy.Box(molpy.core.Cell.matrix(
-    [[5.7, 0.3, 0.2], [0, 5.5, 0.1], [0, 0, 5.3]]
-))
+frame.box = molpy.Box(molpy.core.Cell.matrix([[5.7, 0.3, 0.2], [0, 5.5, 0.1], [0, 0, 5.3]]))
 xyz = np.array([[1.4, 1.25, 1.1], [3.2, 2.45, 2.1], [2.19, 3.93, 3.72]])
 atoms = molpy.Block()
 atoms.insert("atomic_number", np.full(3, 14, dtype=np.uint32))
@@ -497,8 +486,13 @@ for axis, column in zip("xyz", xyz.T):
     atoms.insert(axis, column.copy())
 frame["atoms"] = atoms
 
-pw = PW(potentials=[UpfPseudopotential("tests/data/pw/Si_nlcc.upf")],
-        ecut_ry=12, k_mesh=1, xc="PBE", dispersion=TS(shell_tolerance_ha=1e-8))
+pw = PW(
+    potentials=[UpfPseudopotential("tests/data/pw/Si_nlcc.upf")],
+    ecut_ry=12,
+    k_mesh=1,
+    xc="PBE",
+    dispersion=TS(shell_tolerance_ha=1e-8),
+)
 pw.fft_grid = [48] * 3
 pw.smearing, pw.degauss, pw.extra_bands = "fermi_dirac", 0.02, 4
 pw.mix_beta, pw.tol, pw.max_iter = 0.25, 1e-10, 250
@@ -582,9 +576,7 @@ atoms.insert("z", np.array([1.0, 1.6]))
 atoms.insert("mass", np.full(2, 1.008))
 atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
 frame["atoms"] = atoms
-frame.box = molpy.Box(molpy.core.Cell.matrix(
-    [[4.2, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]
-))
+frame.box = molpy.Box(molpy.core.Cell.matrix([[4.2, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]))
 pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6, k_mesh=2, xc="PBE")
 pw.spin_polarized = True
 pw.multiplicity = 3

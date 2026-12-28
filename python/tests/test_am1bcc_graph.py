@@ -77,9 +77,7 @@ def test_methane_charges_follow_graph_order_without_modifying_chemistry(correcti
 def test_charged_graph_keeps_formal_and_existing_partial_charges(correction):
     mol = _tetrahedron(7, formal_charge=1)
     before = _snapshot(mol)
-    model = atv.semiempirical.AM1BCCCharges(
-        method=atv.semiempirical.AM1(charge=1, device="cpu"), correction=correction
-    )
+    model = atv.semiempirical.AM1BCCCharges(method=atv.semiempirical.AM1(charge=1, device="cpu"), correction=correction)
 
     charges = model.assign(mol)
 
@@ -165,9 +163,9 @@ def test_charge_model_converts_declared_geometry_and_charge_units():
     native = atv.semiempirical.AM1BCCCharges().assign(molecule)
     for atom in molecule.atoms:
         for axis in ("x", "y", "z"):
-            atom[axis] *= 1.e-10
+            atom[axis] *= 1.0e-10
     si = atv.semiempirical.AM1BCCCharges().assign(molecule, units="si")
-    np.testing.assert_allclose(si / 1.602176634e-19, native, rtol=1.e-10, atol=1.e-12)
+    np.testing.assert_allclose(si / 1.602176634e-19, native, rtol=1.0e-10, atol=1.0e-12)
 
 
 @pytest.mark.parametrize("correction", ["bcc", "abcg2"])
@@ -226,9 +224,7 @@ def test_cuda_assignment_matches_cpu_without_graph_mutation(species, charge, cor
     np.testing.assert_allclose(gpu.assign(mol), cpu.assign(mol), atol=0, rtol=1e-9)
     raw = gpu.last_am1_result()
     assert raw.converged and "CUDA" in raw.reference
-    np.testing.assert_allclose(
-        raw.mulliken_charges, cpu.last_am1_result().mulliken_charges, atol=0, rtol=1e-9
-    )
+    np.testing.assert_allclose(raw.mulliken_charges, cpu.last_am1_result().mulliken_charges, atol=0, rtol=1e-9)
     assert _snapshot(mol) == before
 
 
@@ -238,9 +234,7 @@ def test_cuda_assignment_matches_cpu_without_graph_mutation(species, charge, cor
 def test_cuda_assignment_resolves_small_catalogue_charges(name, correction):
     import molpy.io
 
-    frame = molpy.io.read_mol2(
-        Path(__file__).resolve().parents[2] / f"tests/data/{name}.mol2"
-    )
+    frame = molpy.io.read_mol2(Path(__file__).resolve().parents[2] / f"tests/data/{name}.mol2")
     mp.Element.fill_atomic_numbers(frame)
     mol = mp.Atomistic.from_frame(frame)
     method = atv.semiempirical.AM1(charge={"acetate": -1, "pyridine": 0}[name], density_tol=1e-10, energy_tol=1e-10)

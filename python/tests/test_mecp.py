@@ -188,9 +188,7 @@ def test_run_reuses_separate_surface_frames(frame, search):
     def linear(point):
         a.append(point)
         atoms = point["atoms"]
-        storage.append(
-            tuple(atoms[k].ctypes.data for k in ("x", "y", "z", "fx", "fy", "fz"))
-        )
+        storage.append(tuple(atoms[k].ctypes.data for k in ("x", "y", "z", "fx", "fy", "fz")))
         assert np.isnan(point.meta["energy"])
         assert np.isnan(point["atoms"]["fx"][0])
         point.meta["energy"] = float(atoms["x"][0] - 1)

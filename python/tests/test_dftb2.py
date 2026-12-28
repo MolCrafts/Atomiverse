@@ -104,9 +104,7 @@ def test_thermal_electronic_energy_excludes_d3(hydrogen):
     d.d3 = True
     d.calc_energy(hydrogen)
     assert d.last_e_disp() != 0
-    assert d.last_internal_energy() - d.last_e_rep() - d.last_e_disp() == pytest.approx(
-        electronic, abs=1e-12
-    )
+    assert d.last_internal_energy() - d.last_e_rep() - d.last_e_disp() == pytest.approx(electronic, abs=1e-12)
 
 
 def test_d3_options():

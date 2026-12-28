@@ -1,4 +1,5 @@
 """Public HF binding contracts; tiny frames exercise bridges, not new oracles."""
+
 from __future__ import annotations
 
 import atomiverse as atv
@@ -48,9 +49,15 @@ def test_cpu_backend_info_reports_compiler_and_observed_team():
     assert info["openmp"] and info["openmp_version"] > 0
 
 
-@pytest.mark.parametrize("name,args", [("RHF", {}), ("UHF", {"n_alpha": 1, "n_beta": 1}),
-                                      ("ROHF", {"n_alpha": 1, "n_beta": 1}),
-                                      ("GHF", {"n_electrons": 2})])
+@pytest.mark.parametrize(
+    "name,args",
+    [
+        ("RHF", {}),
+        ("UHF", {"n_alpha": 1, "n_beta": 1}),
+        ("ROHF", {"n_alpha": 1, "n_beta": 1}),
+        ("GHF", {"n_electrons": 2}),
+    ],
+)
 def test_cpu_hf_public_methods_and_energy_only_frame_roundtrip(name, args):
     cls = getattr(scf, name)
     method = cls(basis="STO-3G", tol=1e-10, max_iter=200, **args)
@@ -259,7 +266,6 @@ def test_mp2_reference_dispatch():
     assert isinstance(scf.MP2(rhf=scf.RHF("STO-3G")), scf.MP2)
     with pytest.raises(TypeError, match="requires"):
         scf.MP2(scf.GHF("STO-3G", 2))
-
 
 
 def test_cpu_mp3_publishes_correlated_total_and_retains_rhf_energy():
@@ -477,10 +483,13 @@ def shifted_water(basis, shift, cycles):
 
 
 # PySCF 2.15.1
-@pytest.mark.parametrize("basis, reference", [
-    ("STO-3G", -74.96302313846289),
-    ("6-31G", -75.98397447272188),
-])
+@pytest.mark.parametrize(
+    "basis, reference",
+    [
+        ("STO-3G", -74.96302313846289),
+        ("6-31G", -75.98397447272188),
+    ],
+)
 def test_rhf_level_shift_preserves_physical_energy(basis, reference):
     energies = []
     for shift in (0.0, 0.5, 2.0):
@@ -491,10 +500,13 @@ def test_rhf_level_shift_preserves_physical_energy(basis, reference):
     assert max(energies) - min(energies) < 1e-9
 
 
-@pytest.mark.parametrize("basis, first", [
-    ("STO-3G", [-74.94578796107844, -74.79911550040602, -74.06075985372465]),
-    ("6-31G", [-70.82779716915411, -73.53958112325125, -74.98557329804144]),
-])
+@pytest.mark.parametrize(
+    "basis, first",
+    [
+        ("STO-3G", [-74.94578796107844, -74.79911550040602, -74.06075985372465]),
+        ("6-31G", [-70.82779716915411, -73.53958112325125, -74.98557329804144]),
+    ],
+)
 def test_rhf_level_shift_changes_first_update(basis, first):
     # Iteration one evaluates the core guess. Two evaluates its successor.
     for shift, reference in zip((0.0, 0.5, 2.0), first, strict=True):
@@ -528,10 +540,13 @@ def test_rhf_run_refreshes_diis_controls(space, start, budget):
 
 
 @pytest.mark.parametrize("diis", [True, False])
-@pytest.mark.parametrize("geometry,hf,corr,total", [
-    (h2_frame, -1.1167593073964255, -0.013138073589533015, -1.1298973809859585),
-    (water_frame, -74.96302313846289, -0.035668770408161674, -74.99869190887105),
-])
+@pytest.mark.parametrize(
+    "geometry,hf,corr,total",
+    [
+        (h2_frame, -1.1167593073964255, -0.013138073589533015, -1.1298973809859585),
+        (water_frame, -74.96302313846289, -0.035668770408161674, -74.99869190887105),
+    ],
+)
 def test_cpu_cc2_run_publishes_correlated_energy(geometry, hf, corr, total, diis):
     frame = geometry()
     rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
@@ -564,11 +579,14 @@ def test_cpu_cc2_keeps_reference_and_recomputes_geometry():
         first.e_tot = 0.0
 
 
-@pytest.mark.parametrize("controls,reason", [
-    ({"max_iter": 1}, "amplitudes did not converge"),
-    ({"max_iter": 0}, "max_iter"),
-    ({"tol": 0.0}, "tol"),
-])
+@pytest.mark.parametrize(
+    "controls,reason",
+    [
+        ({"max_iter": 1}, "amplitudes did not converge"),
+        ({"max_iter": 0}, "max_iter"),
+        ({"tol": 0.0}, "tol"),
+    ],
+)
 def test_cpu_cc2_failed_run_preserves_frame(controls, reason):
     frame = water_frame()
     frame.meta["energy"] = -314.15
@@ -639,8 +657,10 @@ def test_rhf_damping_preserves_capped_h2_forces(damping):
     assert method.converged()
     assert abs(method.energy() + 1.1057376273113817) < 1e-8
     gradient = -forces * (0.52917721092 / 27.211386245988)
-    expected = [[-0.08676094356965053, -0.028920314523216806, -0.014460157261608403],
-                [0.08676094356965042, 0.028920314523216833, 0.014460157261608403]]
+    expected = [
+        [-0.08676094356965053, -0.028920314523216806, -0.014460157261608403],
+        [0.08676094356965042, 0.028920314523216833, 0.014460157261608403],
+    ]
     np.testing.assert_allclose(gradient, expected, atol=1e-6, rtol=0)
     assert np.linalg.norm(gradient.sum(axis=0)) < 1e-8
     for axis, key in enumerate(("fx", "fy", "fz")):
@@ -760,11 +780,14 @@ def test_cpu_fci_requires_closed_shell_rhf():
         scf.FCI(scf.RHF("STO-3G"), frozen=1)
 
 
-@pytest.mark.parametrize(("basis", "cycles", "reason"), [
-    ("STO-3G", 1, "SCF reference did not converge"),
-    ("6-31G", 200, "N_det=1656369"),
-    ("6-31G*", 200, "ncas=19"),
-])
+@pytest.mark.parametrize(
+    ("basis", "cycles", "reason"),
+    [
+        ("STO-3G", 1, "SCF reference did not converge"),
+        ("6-31G", 200, "N_det=1656369"),
+        ("6-31G*", 200, "ncas=19"),
+    ],
+)
 def test_cpu_fci_failure_does_not_publish_reference(basis, cycles, reason):
     frame = water_frame()
     frame.meta["energy"] = -314.15

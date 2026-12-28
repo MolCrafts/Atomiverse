@@ -160,9 +160,7 @@ def load_toml_config(path: Path | str) -> InstallConfig:
     # allow only the unbound sub-table
     extra_cmake = set(cmake_tbl.keys()) - {"unbound"}
     if extra_cmake:
-        raise ConfigError(
-            f"[cmake] only supports [cmake.unbound], not {sorted(extra_cmake)}"
-        )
+        raise ConfigError(f"[cmake] only supports [cmake.unbound], not {sorted(extra_cmake)}")
     if not isinstance(unbound_tbl, Mapping):
         raise ConfigError("[cmake.unbound] must be a table")
     for key, value in unbound_tbl.items():
@@ -183,10 +181,7 @@ def load_toml_config(path: Path | str) -> InstallConfig:
         for key, value in body.items():
             key_s = str(key)
             if key_s in GLOBAL_OPTION_KEYS:
-                raise ConfigError(
-                    f"{key_s!r} is a global option — put it under [global], "
-                    f"not [{section}]"
-                )
+                raise ConfigError(f"{key_s!r} is a global option — put it under [global], not [{section}]")
             _set_bound_option(cfg, key_s, value, where=f"[{section}]")
 
     return cfg
@@ -200,14 +195,10 @@ def _stringify_cmake_value(value: Any) -> str:
 
 def _set_bound_option(cfg: InstallConfig, key: str, value: Any, *, where: str) -> None:
     if key not in BINDING_TABLE:
-        raise ConfigError(
-            f"unknown bound key {key!r} in {where}; known keys: {sorted(BINDING_TABLE)}"
-        )
+        raise ConfigError(f"unknown bound key {key!r} in {where}; known keys: {sorted(BINDING_TABLE)}")
     # module names used as options are not valid under [global]/module]
     if key in MODULE_TO_DEFINE:
-        raise ConfigError(
-            f"{key!r} is a module flag, not an option key (set it under [modules])"
-        )
+        raise ConfigError(f"{key!r} is a module flag, not an option key (set it under [modules])")
     if isinstance(value, str):
         b = parse_bool(value)
         cfg.options[key] = b if b is not None else value
@@ -225,9 +216,7 @@ def _set_unbound(cfg: InstallConfig, key: str, value: Any) -> None:
     # Also reject if someone passes the friendly name that maps to a define
     for friendly, define in BINDING_TABLE.items():
         if key == define or key == friendly:
-            raise ConfigError(
-                f"bound key {key!r} cannot be passed as cmake.unbound / -D"
-            )
+            raise ConfigError(f"bound key {key!r} cannot be passed as cmake.unbound / -D")
     cfg.unbound[key] = _stringify_cmake_value(value)
 
 
@@ -252,9 +241,7 @@ def apply_cli_modules(
         if not name:
             continue
         if name not in MODULE_TO_DEFINE:
-            raise ConfigError(
-                f"unknown module {name!r}; known: {sorted(MODULE_TO_DEFINE)}"
-            )
+            raise ConfigError(f"unknown module {name!r}; known: {sorted(MODULE_TO_DEFINE)}")
         cfg.modules[name] = True
     if options:
         for key, value in options.items():
@@ -301,10 +288,7 @@ def resolve_defines(cfg: InstallConfig) -> Dict[str, str]:
 
     enabled = apply_auto_enable(modules)
     if not enabled:
-        raise ConfigError(
-            "empty install: enable at least one module "
-            "(e.g. `config md`, or [modules] in --config)"
-        )
+        raise ConfigError("empty install: enable at least one module (e.g. `config md`, or [modules] in --config)")
 
     defines: Dict[str, str] = {}
     for name in PRODUCT_MODULES:
@@ -322,9 +306,7 @@ def resolve_defines(cfg: InstallConfig) -> Dict[str, str]:
 
     for key, value in cfg.unbound.items():
         if key in BOUND_DEFINES or key in BINDING_TABLE:
-            raise ConfigError(
-                f"bound key {key!r} cannot be passed as cmake.unbound / -D"
-            )
+            raise ConfigError(f"bound key {key!r} cannot be passed as cmake.unbound / -D")
         defines[key] = value
 
     return defines
@@ -373,13 +355,11 @@ def validate_mode(
         mod_list.append("hf")
     if config_path and mod_list:
         raise ConfigError(
-            "mutual exclusion: use either --config PATH.toml or CLI modules "
-            "(e.g. `config md pw`), not both"
+            "mutual exclusion: use either --config PATH.toml or CLI modules (e.g. `config md pw`), not both"
         )
     if not config_path and not mod_list:
         raise ConfigError(
-            "empty config: pass --config PATH.toml or at least one module "
-            "(e.g. `config md` or `config md pw --mpi`)"
+            "empty config: pass --config PATH.toml or at least one module (e.g. `config md` or `config md pw --mpi`)"
         )
     # has_cli_options alone is insufficient — already covered when no modules
     # and no config_path above. Keep the parameter for call-site clarity.

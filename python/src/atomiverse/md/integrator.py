@@ -49,6 +49,7 @@ ParrinelloRahmanNPT = _cpp.ParrinelloRahmanNPT
 #: add another thermostat. The MPI launcher cannot carry this integrator.
 NvtSllod = _cpp.NvtSllod
 
+
 def GearPC(dt: float, thermostat: object = None, *, device: str = "cpu"):
     """Fifth-order Gear predictor-corrector on the first-order equations of motion.
 

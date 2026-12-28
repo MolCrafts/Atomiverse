@@ -149,9 +149,7 @@ def test_tilted_cell_rejected(widom):
     assert w.n_insertions == 0
 
 
-@pytest.mark.parametrize(
-    "field", ["temperature", "epsilon", "sigma", "cutoff", "n_trials"]
-)
+@pytest.mark.parametrize("field", ["temperature", "epsilon", "sigma", "cutoff", "n_trials"])
 def test_invalid_lj_parameters(widom, field):
     args = {
         "temperature": 1.0,

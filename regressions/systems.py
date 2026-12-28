@@ -30,7 +30,9 @@ class System:
         atoms.insert("atomic_number", np.asarray(self.numbers, dtype=np.uint32))
         atoms.insert("mass", np.array([MASS[z] for z in self.numbers]))
         atoms.insert("tag", np.arange(1, n + 1, dtype=np.int32))
-        atoms.insert("type_id", np.zeros(n, dtype=np.uint64) if self.types is None else np.asarray(self.types, dtype=np.uint64))
+        atoms.insert(
+            "type_id", np.zeros(n, dtype=np.uint64) if self.types is None else np.asarray(self.types, dtype=np.uint64)
+        )
         for k, column in zip("xyz", self.xyz.T):
             atoms.insert(k, column.copy())
             atoms.insert("v" + k, np.zeros(n))
@@ -130,7 +132,13 @@ def silicon() -> System:
 def salt() -> System:
     xyz = _lattice(2, np.vstack([_FCC, _FCC + [0.5, 0, 0]])) * 5.64
     numbers = np.tile([11] * 4 + [17] * 4, 8)
-    return System(numbers, _jiggled(xyz, 0.1), np.eye(3) * 2 * 5.64, "metal", columns={"charge": np.where(numbers == 11, 1.0, -1.0)})
+    return System(
+        numbers,
+        _jiggled(xyz, 0.1),
+        np.eye(3) * 2 * 5.64,
+        "metal",
+        columns={"charge": np.where(numbers == 11, 1.0, -1.0)},
+    )
 
 
 def salt_film() -> System:
@@ -165,7 +173,9 @@ def water() -> System:
 
 
 def polar_water() -> System:
-    return replace(water(), units="metal", types=np.array([0, 1, 1]), columns={"charge": np.array([-0.834, 0.417, 0.417])})
+    return replace(
+        water(), units="metal", types=np.array([0, 1, 1]), columns={"charge": np.array([-0.834, 0.417, 0.417])}
+    )
 
 
 def water_pair() -> System:

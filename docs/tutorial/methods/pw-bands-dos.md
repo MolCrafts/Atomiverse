@@ -61,9 +61,7 @@ for axis in "xyz":
 atoms.insert("mass", np.full(2, 28.0855))
 atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
 frame["atoms"] = atoms
-frame.box = molpy.Box(molpy.core.Cell.matrix(
-    [[0, 2.715, 2.715], [2.715, 0, 2.715], [2.715, 2.715, 0]]
-))
+frame.box = molpy.Box(molpy.core.Cell.matrix([[0, 2.715, 2.715], [2.715, 0, 2.715], [2.715, 2.715, 0]]))
 si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
 pw = PW(potentials=[si], ecut_ry=15, k_mesh=2, xc="LSDA")
 pw.fft_grid = [32, 32, 32]

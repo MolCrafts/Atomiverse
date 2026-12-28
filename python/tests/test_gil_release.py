@@ -60,9 +60,7 @@ def _alkane_frame(n_carbon: int) -> "molpy.Frame":
             hydrogen.append(c + 1.09 * np.array([0, side * np.cos(half), z * np.sin(half)]))
     for end, inner, outward in ((0, 1, -1), (-1, -2, 1)):
         side = np.sign(carbon[inner, 1] - carbon[end, 1])
-        hydrogen.append(
-            carbon[end] + 1.09 * np.array([outward * np.sin(half), side * np.cos(half), 0])
-        )
+        hydrogen.append(carbon[end] + 1.09 * np.array([outward * np.sin(half), side * np.cos(half), 0]))
     xyz = np.vstack([carbon, hydrogen])
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
@@ -125,8 +123,7 @@ def test_minimize_lets_other_python_threads_run() -> None:
     from atomiverse.potentials.pair import LJCut
 
     opt = Minimize()
-    opt.add_criterion(ForceConverged(ftol=0.05, rms_ftol=0.03, max_dtol=0.002,
-                                     rms_dtol=0.001, etol=1e-5))
+    opt.add_criterion(ForceConverged(ftol=0.05, rms_ftol=0.03, max_dtol=0.002, rms_dtol=0.001, etol=1e-5))
     opt.set_optimizer(LBFGS(memory=5, alpha0=0.01, max_ls=10))
     opt.set_neighbor(NeighborList(8.5, 0.3))
     opt.set_evaluator(LJCut(0.0104, 3.4, 8.5))

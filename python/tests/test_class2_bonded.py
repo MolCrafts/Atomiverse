@@ -51,14 +51,10 @@ Angles
     ff = molpy.ff.forcefield.ForceField("triad", units="real")
     atom = ff.def_style("atom", "full").def_type("1", mass=12.0)
     bond = ff.def_style("bond", "class2")
-    bond.def_type(
-        "long", atom, atom, lammps_type_id=17, r0=1.0, k2=1.0, k3=-2.0, k4=3.0
-    )
+    bond.def_type("long", atom, atom, lammps_type_id=17, r0=1.0, k2=1.0, k3=-2.0, k4=3.0)
     bond.def_type("short", atom, atom, lammps_type_id=3, r0=1.6, k2=4.0, k3=5.0, k4=6.0)
     if harmonic_angle:
-        ff.def_style("angle", "harmonic").def_type(
-            "bend", atom, atom, atom, k=2, theta0=70
-        )
+        ff.def_style("angle", "harmonic").def_type("bend", atom, atom, atom, k=2, theta0=70)
         frame["angles"].insert("type", np.array(["bend"]))
         return ff, frame
     angle = ff.def_style("angle", "class2")
@@ -96,19 +92,20 @@ def test_compile_class2_bond_angle_source_ids(units):
     for row, expected in zip(bonds.rows, [(1.6, 4, 5, 6), (1.0, 1, -2, 3)], strict=True):
         assert row.r0 == expected[0]
         np.testing.assert_allclose([row.k2, row.k3, row.k4], np.array(expected[1:]) * factor, rtol=1e-8)
-    angle, = next(t for t in result.evaluators if isinstance(t, atv.potentials.angle.Class2)).rows
+    (angle,) = next(t for t in result.evaluators if isinstance(t, atv.potentials.angle.Class2)).rows
     assert angle.theta0 == pytest.approx(math.radians(70))
     assert (angle.bb_r1, angle.bb_r2, angle.ba_r1, angle.ba_r2) == (1.3, 0.9, 1.1, 1.7)
-    np.testing.assert_allclose([angle.k2, angle.k3, angle.k4, angle.bb_m, angle.ba_n1, angle.ba_n2],
-                               np.array([2, -1, 3, -4, 1.4, -2.3]) * factor, rtol=1e-8)
+    np.testing.assert_allclose(
+        [angle.k2, angle.k3, angle.k4, angle.bb_m, angle.ba_n1, angle.ba_n2],
+        np.array([2, -1, 3, -4, 1.4, -2.3]) * factor,
+        rtol=1e-8,
+    )
 
 
 def test_compile_class2_missing_bond_type():
     ff, frame = _system()
     ff.get_style("bond", "class2").del_type("long")
-    with pytest.raises(
-        forcefield.ForceFieldError, match=r"bonds: missing class2 coefficients.*17"
-    ):
+    with pytest.raises(forcefield.ForceFieldError, match=r"bonds: missing class2 coefficients.*17"):
         forcefield.compile(ff, frame, units="real")
 
 
@@ -120,6 +117,7 @@ def test_compile_class2_bond_with_labelled_angle_and_mass_table():
     assert list(result.frame["bonds"]["type_id"]) == [17, 3]
     assert list(result.frame["angles"]["type_id"]) == [0]
     assert "mass" not in frame["atoms"]
+
 
 @pytest.mark.parametrize("units", ["real", "metal"])
 def test_compile_class2_dihedral_source_id_and_angles(units):
@@ -175,8 +173,13 @@ Dihedrals
     factor = 1.0 if units == "real" else 1.0 / 23.060547830619
     np.testing.assert_allclose(row.k, np.array([1.5, -2.3, 0.3]) * factor, rtol=1e-8)
     np.testing.assert_allclose(row.phase, np.radians([-30, 21, -44]), atol=1e-15, rtol=0)
-    np.testing.assert_allclose([row.at_d[0], row.at_e[0], row.aat_m, row.bb13_n],
-                               np.array([3.1, -2.3, 0.75, 1.8]) * factor, rtol=1e-8)
-    np.testing.assert_allclose([row.at_theta1, row.at_theta2, row.aat_theta1, row.aat_theta2],
-                               np.radians([87, 103, 75, 122]), atol=1e-15, rtol=0)
+    np.testing.assert_allclose(
+        [row.at_d[0], row.at_e[0], row.aat_m, row.bb13_n], np.array([3.1, -2.3, 0.75, 1.8]) * factor, rtol=1e-8
+    )
+    np.testing.assert_allclose(
+        [row.at_theta1, row.at_theta2, row.aat_theta1, row.aat_theta2],
+        np.radians([87, 103, 75, 122]),
+        atol=1e-15,
+        rtol=0,
+    )
     assert (row.bb13_r1, row.bb13_r3) == (1.12, 1.56)

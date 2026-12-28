@@ -612,9 +612,9 @@ frame.box = molpy.Box.cube(20.0)
 atoms = molpy.Block()
 atoms.insert("atomic_number", np.array([6, 1, 1, 1, 1], dtype=np.uint32))
 s = 0.629311793417  # Å
-atoms.insert("x", np.array([0., s, s, -s, -s]))
-atoms.insert("y", np.array([0., s, -s, s, -s]))
-atoms.insert("z", np.array([0., s, -s, -s, s]))
+atoms.insert("x", np.array([0.0, s, s, -s, -s]))
+atoms.insert("y", np.array([0.0, s, -s, s, -s]))
+atoms.insert("z", np.array([0.0, s, -s, -s, s]))
 frame["atoms"] = atoms
 
 driver = atv.vibration.Hessian()

@@ -67,9 +67,7 @@ def test_run_rejects_invalid_windows_before_evaluation(device, argon_frame):
 
 
 def test_run_recovers_after_missing_charges(device, argon_frame, n_atoms):
-    window = SoftCorePerturbation(
-        CoulSoft(4, 3), NeighborList(4, 0.3), units="lj", device=device
-    )
+    window = SoftCorePerturbation(CoulSoft(4, 3), NeighborList(4, 0.3), units="lj", device=device)
     with pytest.raises(RuntimeError, match="charge"):
         window.run(argon_frame, 0, 1)
     argon_frame["atoms"].insert("charge", np.ones(n_atoms))
@@ -120,9 +118,7 @@ def test_run_coincident_sites_require_softening(device, argon_frame, n_atoms, ch
 
 
 def test_run_rebuilds_for_new_neighbors(device, argon_frame):
-    window = SoftCorePerturbation(
-        LJSoft(1, 1, 2), NeighborList(2, 0.3), units="lj", device=device
-    )
+    window = SoftCorePerturbation(LJSoft(1, 1, 2), NeighborList(2, 0.3), units="lj", device=device)
     assert window.run(argon_frame, 0.2, 0.7) == (0,) * 5
     atoms = argon_frame["atoms"]
     for axis in "xyz":

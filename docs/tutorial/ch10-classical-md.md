@@ -538,17 +538,17 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "lj"
 frame.box = molpy.Box.cube(16.0)
 atoms = molpy.Block()
-atoms.insert("x", np.array([3., 5.]))
+atoms.insert("x", np.array([3.0, 5.0]))
 atoms.insert("group_mask", np.array([2, 3], dtype=np.uint64))
 for axis in "yz":
-    atoms.insert(axis, np.array([4., 4.]))
-atoms.insert("mass", np.array([1., 3.]))
+    atoms.insert(axis, np.array([4.0, 4.0]))
+atoms.insert("mass", np.array([1.0, 3.0]))
 atoms.insert("type_id", np.ones(2, dtype=np.uint64))
 frame["atoms"] = atoms
 
 sim = MD(device="cpu", units="lj")
 sim.set_integrator(VelocityVerlet(0.01))
-pull = FixSMD(mode="cvel", group_mask=2, K=2.5, velocity=0.4, anchor=(1., None, None), r0=0.75)
+pull = FixSMD(mode="cvel", group_mask=2, K=2.5, velocity=0.4, anchor=(1.0, None, None), r0=0.75)
 sim.set_evaluator(pull)
 sim.run(frame, 0)
 print(pull.com, pull.force, pull.current_target, pull.next_target)

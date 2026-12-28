@@ -246,15 +246,14 @@ frame, atoms = molpy.Frame(), molpy.Block()
 frame.meta["units_style"] = "metal"  # Å, eV
 atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
 atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
-atoms.insert("x", np.array([0., .96, -.24]))
-atoms.insert("y", np.array([0., 0., .93]))
-atoms.insert("z", np.array([0., 0., .10]))
+atoms.insert("x", np.array([0.0, 0.96, -0.24]))
+atoms.insert("y", np.array([0.0, 0.0, 0.93]))
+atoms.insert("z", np.array([0.0, 0.0, 0.10]))
 frame["atoms"] = atoms
 
-method = atv.semiempirical.AM1(device="cuda", max_iter=1000,
-                density_tol=1e-10, energy_tol=1e-12)
+method = atv.semiempirical.AM1(device="cuda", max_iter=1000, density_tol=1e-10, energy_tol=1e-12)
 force = method.calc_forces(frame)  # owned (N, 3) array; also writes E/q/F to frame
-method.calc_energy(frame)            # returns None; overwrites E/q, preserves frame forces
+method.calc_energy(frame)  # returns None; overwrites E/q, preserves frame forces
 energy_ev = frame.meta["energy"]
 
 evaluation = atv.Evaluate(device="cuda", units="metal").set_evaluator(method)
@@ -299,16 +298,20 @@ import atomiverse as atv
 import molpy
 import numpy as np
 
-frame = molpy.Frame({"atoms": {
-    "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
-    "mass": np.array([16., 1., 1.]),
-    "x": np.array([0., .96, -.24]),
-    "y": np.array([0., 0., .93]),
-    "z": np.array([0., 0., .1]),
-    "vx": np.array([-7./16, 10., -3.]),
-    "vy": np.array([-10./16, 2., 8.]),
-    "vz": np.array([-1./16, 0., 1.]),
-}})
+frame = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
+            "mass": np.array([16.0, 1.0, 1.0]),
+            "x": np.array([0.0, 0.96, -0.24]),
+            "y": np.array([0.0, 0.0, 0.93]),
+            "z": np.array([0.0, 0.0, 0.1]),
+            "vx": np.array([-7.0 / 16, 10.0, -3.0]),
+            "vy": np.array([-10.0 / 16, 2.0, 8.0]),
+            "vz": np.array([-1.0 / 16, 0.0, 1.0]),
+        }
+    }
+)
 frame.meta["units_style"] = "metal"
 method = atv.semiempirical.AM1(device="cpu", max_iter=400, density_tol=1e-10, energy_tol=1e-12)
 md = atv.md.MD(device="cpu", units="metal")

@@ -70,9 +70,7 @@ def read_active_build_dir() -> Path:
     """Resolve the active build dir from the environment pointer."""
     path = active_build_pointer_path()
     if not path.is_file():
-        raise ConfigError(
-            "no active build — run `python -m atomiverse config … --src …` first"
-        )
+        raise ConfigError("no active build — run `python -m atomiverse config … --src …` first")
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         bdir = Path(data["build_dir"])
@@ -107,14 +105,9 @@ class BuildState:
 
     @classmethod
     def load(cls, path: Optional[Path] = None) -> "BuildState":
-        p = Path(path) if path is not None else state_file_in_build(
-            read_active_build_dir()
-        )
+        p = Path(path) if path is not None else state_file_in_build(read_active_build_dir())
         if not p.is_file():
-            raise ConfigError(
-                "no build state — run `python -m atomiverse config …` first "
-                f"(looked for {p})"
-            )
+            raise ConfigError(f"no build state — run `python -m atomiverse config …` first (looked for {p})")
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
@@ -186,9 +179,7 @@ def molpy_target_dir(build_dir: Path) -> Path:
     return build_dir / "molpy-target"
 
 
-def build_install_command(
-    wheels: Sequence[Path], *, python: Optional[str] = None
-) -> List[str]:
+def build_install_command(wheels: Sequence[Path], *, python: Optional[str] = None) -> List[str]:
     """``pip install`` of the native and molpy wheels.
 
     ``--force-reinstall`` because the pure and native wheels share a
@@ -207,16 +198,10 @@ def build_install_command(
 
 
 def _require_native_build_deps() -> None:
-    missing = [
-        req
-        for mod, req in _NATIVE_REQUIRES.items()
-        if importlib.util.find_spec(mod) is None
-    ]
+    missing = [req for mod, req in _NATIVE_REQUIRES.items() if importlib.util.find_spec(mod) is None]
     if missing:
         raise ConfigError(
-            "native build needs "
-            + ", ".join(missing)
-            + " in this environment — run `pip install 'atomiverse[native]'`"
+            "native build needs " + ", ".join(missing) + " in this environment — run `pip install 'atomiverse[native]'`"
         )
 
 
@@ -264,11 +249,7 @@ def run_config(
     defines["ATV_MOLPY_PATH"] = str(molpy_source_root(source.root))
     fp = define_fingerprint(defines)
     modules = enabled_modules_from_defines(defines)
-    bdir = (
-        build_dir.expanduser().resolve()
-        if build_dir is not None
-        else default_build_dir(source.root)
-    )
+    bdir = build_dir.expanduser().resolve() if build_dir is not None else default_build_dir(source.root)
 
     print("atomiverse config", flush=True)
     print(f"  version:     {source.version}", flush=True)
@@ -302,9 +283,7 @@ def run_config(
     print(f"  state:  {state.save()}", flush=True)
     pointer = active_build_pointer_path()
     pointer.parent.mkdir(parents=True, exist_ok=True)
-    pointer.write_text(
-        json.dumps({"build_dir": str(bdir)}, indent=2) + "\n", encoding="utf-8"
-    )
+    pointer.write_text(json.dumps({"build_dir": str(bdir)}, indent=2) + "\n", encoding="utf-8")
     print(f"  active: {pointer}", flush=True)
     print("config complete", flush=True)
     return 0
@@ -380,9 +359,7 @@ def run_install_stage(
     if not all(w and Path(w).is_file() for w in wheels):
         if not dry_run:
             raise ConfigError("no compiled wheels — run `atomiverse compile` first")
-    cmd = build_install_command(
-        [Path(state.wheel or "<wheel>"), Path(state.molpy_wheel or "<molpy-wheel>")]
-    )
+    cmd = build_install_command([Path(state.wheel or "<wheel>"), Path(state.molpy_wheel or "<molpy-wheel>")])
 
     print("atomiverse install", flush=True)
     print(f"  wheel:   {state.wheel or '(not compiled yet)'}", flush=True)

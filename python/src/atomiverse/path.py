@@ -56,12 +56,8 @@ if has_domain("md"):
             self._lambdas = tuple(lambdas)
             if self._replicas or self._lambdas:
                 if not self._replicas or len(self._lambdas) != len(self._replicas) + 1:
-                    raise ValueError(
-                        "Supply at least two slots and one lambda per slot"
-                    )
-                if not all(
-                    math.isfinite(value) and value > 0 for value in self._lambdas
-                ):
+                    raise ValueError("Supply at least two slots and one lambda per slot")
+                if not all(math.isfinite(value) and value > 0 for value in self._lambdas):
                     raise ValueError("Rest2 requires positive finite lambdas")
                 if len(set(self._lambdas)) != len(self._lambdas):
                     raise ValueError("Rest2 requires distinct lambdas")
@@ -109,9 +105,7 @@ if has_domain("md"):
                         if draws is None
                         else draws[len(trace) : len(trace) + len(pairs)]
                     )
-                    decisions = self._attempt_round(
-                        slots[start:stop], self._lambdas[start:stop], uniforms
-                    )
+                    decisions = self._attempt_round(slots[start:stop], self._lambdas[start:stop], uniforms)
                 except Exception:
                     if state is not None:
                         self._rng.setstate(state)

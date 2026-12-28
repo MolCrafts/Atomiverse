@@ -22,13 +22,13 @@ cell = 2.715 * (np.ones((3, 3)) - np.eye(3))
 frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
 atoms = molpy.Block()
 for axis, value in zip("xyz", cell @ [0.25, 0.25, 0.26]):
-    atoms.insert(axis, np.array([0., value]))
+    atoms.insert(axis, np.array([0.0, value]))
 atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
 atoms.insert("mass", np.full(2, 28.0855))
 frame["atoms"] = atoms
 
 si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
-method = PW(potentials=[si], ecut_ry=15., k_mesh=2, xc="LSDA")
+method = PW(potentials=[si], ecut_ry=15.0, k_mesh=2, xc="LSDA")
 method.fft_grid = [24, 24, 24]
 method.mix_beta = 0.3
 berry = BerryPolarization()

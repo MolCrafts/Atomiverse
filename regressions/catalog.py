@@ -220,7 +220,9 @@ def _tied_atoms(frame, want):
     solid = atv.multiscale.ElasticSolid(1.5)
     solid.set_element(segment)
     solid.set_weak_form(atv.finite_element.AxialBar(8.0))
-    _start(frame, atv.potentials.pair.LJCut(0.0, 1.0, 5.0), units="lj", observers=(solid, atv.multiscale.ContinuumTie(5.0)))
+    _start(
+        frame, atv.potentials.pair.LJCut(0.0, 1.0, 5.0), units="lj", observers=(solid, atv.multiscale.ContinuumTie(5.0))
+    )
 
 
 def _pw(frame, want):

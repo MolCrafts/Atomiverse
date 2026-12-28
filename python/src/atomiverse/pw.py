@@ -91,8 +91,10 @@ SCF controls remain writable on the method. Mount the method with
 The C++ public NC interface also supports independent third-party providers;
 Python subclass callbacks are outside this implementation slice.
 """
+
 from __future__ import annotations
 from atomiverse._binding import _cpp, require_domain
+
 require_domain(__name__, "pw")
 D2 = _cpp.D2
 TS = _cpp.TS
@@ -112,11 +114,23 @@ BandsResult = _cpp.BandsResult
 Dos = _cpp.Dos
 DosResult = _cpp.DosResult
 __all__ = [
-    "Bands", "BandsResult", "Dos", "DosResult",
-    "D2", "TS", "PW", "PWResult", "DfptPhonon", "DfptPhononResult",
-    "PeriodicWannier", "PeriodicWannierResult",
-    "BerryPolarization", "BerryPolarizationResult",
-    "NormConservingPotential", "GthPseudopotential", "UpfPseudopotential",
+    "Bands",
+    "BandsResult",
+    "Dos",
+    "DosResult",
+    "D2",
+    "TS",
+    "PW",
+    "PWResult",
+    "DfptPhonon",
+    "DfptPhononResult",
+    "PeriodicWannier",
+    "PeriodicWannierResult",
+    "BerryPolarization",
+    "BerryPolarizationResult",
+    "NormConservingPotential",
+    "GthPseudopotential",
+    "UpfPseudopotential",
 ]
 if hasattr(_cpp, "CudaPW"):
     CudaPW = _cpp.CudaPW

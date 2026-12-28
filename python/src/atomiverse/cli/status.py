@@ -67,9 +67,7 @@ def format_status(
 
     if active is None:
         lines.append("  build:     (none — run `atomiverse config …` first)")
-        lines.append(
-            "  hint: python -m atomiverse config md --src /path/to/Atomiverse"
-        )
+        lines.append("  hint: python -m atomiverse config md --src /path/to/Atomiverse")
         return "\n".join(lines)
     lines.append(f"  build:     {active.get('build_dir', '?')}")
     lines.append(f"    source:  {active.get('source_root', '?')}")

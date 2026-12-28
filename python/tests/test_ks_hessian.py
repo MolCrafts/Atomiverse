@@ -30,21 +30,12 @@ if extension_available() and hasattr(_cpp, "RKS"):
 
     @pytest.mark.parametrize("unrestricted", [False, True])
     def test_hessian_owns_matrix_and_only_publishes_energy(molecule, unrestricted):
-        method = (
-            UKS("STO-3G", 1, 0, "LSDA", charge=1)
-            if unrestricted
-            else RKS("STO-3G", "LSDA")
-        )
-        columns = {
-            key: np.array(molecule["atoms"][key])
-            for key in ("x", "y", "z", "fx", "fy", "fz")
-        }
+        method = UKS("STO-3G", 1, 0, "LSDA", charge=1) if unrestricted else RKS("STO-3G", "LSDA")
+        columns = {key: np.array(molecule["atoms"][key]) for key in ("x", "y", "z", "fx", "fy", "fz")}
         driver = Hessian(method)
         matrix = driver.run(molecule)
         assert method.converged()
-        assert molecule.meta["energy"] == pytest.approx(
-            method.energy() * 27.211386245988
-        )
+        assert molecule.meta["energy"] == pytest.approx(method.energy() * 27.211386245988)
         for key, values in columns.items():
             np.testing.assert_array_equal(molecule["atoms"][key], values)
         snapshot = matrix.copy()
@@ -60,9 +51,7 @@ if extension_available() and hasattr(_cpp, "RKS"):
 
     @pytest.mark.parametrize("unrestricted", [False, True])
     def test_hessian_respects_zero_eri_cache_budget(molecule, unrestricted, capfd):
-        method = (
-            UKS("STO-3G", 1, 1, "PBE0") if unrestricted else RKS("STO-3G", "PBE0")
-        )
+        method = UKS("STO-3G", 1, 1, "PBE0") if unrestricted else RKS("STO-3G", "PBE0")
         method.max_memory_mb = 0
         Hessian(method).run(molecule)
         log = capfd.readouterr()

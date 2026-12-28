@@ -283,18 +283,14 @@ class Widom(_cpp.Widom):
         super().__init__(*args, **kwargs)
 
 
-def NptMC(
-    temperature: float, pressure: float, seed: int, units: str | None = None
-) -> MC:
+def NptMC(temperature: float, pressure: float, seed: int, units: str | None = None) -> MC:
     """Construct an MC driver configured for isothermal-isobaric sampling."""
     driver = MC(seed=seed, units=units)
     driver.set_npt(temperature, pressure)
     return driver
 
 
-def GCMC(
-    temperature: float, mu: float, mass: float, seed: int, units: str | None = None
-) -> MC:
+def GCMC(temperature: float, mu: float, mass: float, seed: int, units: str | None = None) -> MC:
     """Construct an MC driver configured for grand-canonical sampling."""
     driver = MC(seed=seed, units=units)
     driver.set_gcmc(temperature, mu, mass)

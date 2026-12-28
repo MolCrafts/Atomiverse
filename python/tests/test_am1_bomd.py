@@ -51,6 +51,4 @@ def test_run_continues_transverse_motion_in_picoseconds(translating_h2):
     # The bond force acts along z only. Each 0.1 fs adds 0.001 Å along x.
     for step in (1, 2):
         md.run(frame, 1)
-        np.testing.assert_allclose(
-            np.asarray(frame["atoms"]["x"]), step * 0.001, atol=1e-12, rtol=0
-        )
+        np.testing.assert_allclose(np.asarray(frame["atoms"]["x"]), step * 0.001, atol=1e-12, rtol=0)

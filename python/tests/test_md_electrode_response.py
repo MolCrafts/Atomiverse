@@ -95,9 +95,7 @@ def test_registration_releases_solver_with_driver():
         (1, ValueError, "duplicate electrode type 1"),
     ],
 )
-def test_run_requires_distinct_present_electrode_types(
-    fixed_charge, second_type, error, message
-):
+def test_run_requires_distinct_present_electrode_types(fixed_charge, second_type, error, message):
     sim = MD(units="metal")
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
@@ -177,7 +175,5 @@ def test_run_rejects_conflicting_electrode_controls(charge_first):
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
     sim.set_observer(bo)
-    with pytest.raises(
-        ValueError, match="duplicate electrode type 1.*register each type once"
-    ):
+    with pytest.raises(ValueError, match="duplicate electrode type 1.*register each type once"):
         sim.run(cell(), 0)

@@ -23,16 +23,15 @@ from atomiverse import scf
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 atoms = molpy.Block()
-atoms.insert("x", np.array([0., 1., 0.5]))
-atoms.insert("y", np.array([0., 0., np.sqrt(3) / 2]))
+atoms.insert("x", np.array([0.0, 1.0, 0.5]))
+atoms.insert("y", np.array([0.0, 0.0, np.sqrt(3) / 2]))
 atoms.insert("z", np.zeros(3))
 atoms.insert("mass", np.full(3, 1.008))
 atoms.insert("atomic_number", np.ones(3, dtype=np.uint32))
 frame["atoms"] = atoms
-frame.box = molpy.Box.cube(20.)
+frame.box = molpy.Box.cube(20.0)
 
-ghf = scf.GHF("STO-3G", n_electrons=3, spin_rotation=2*np.pi/3,
-              tol=1e-12, max_iter=200)
+ghf = scf.GHF("STO-3G", n_electrons=3, spin_rotation=2 * np.pi / 3, tol=1e-12, max_iter=200)
 ghf.init_guess = "hcore"
 ghf.conv_tol_grad = 1e-8
 ghf.damping = 0.7

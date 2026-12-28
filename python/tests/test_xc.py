@@ -38,9 +38,7 @@ if extension_available() and hasattr(_cpp, "evaluate_xc"):
         ],
     )
     def test_evaluate_xc_pw92(a, b, energy, va, vb):
-        assert xc.evaluate_xc("PW92", a, b) == pytest.approx(
-            (energy, va, vb, 0, 0, 0), abs=1e-12
-        )
+        assert xc.evaluate_xc("PW92", a, b) == pytest.approx((energy, va, vb, 0, 0, 0), abs=1e-12)
 
     # LibXC 7.2.2 GGA_C_PBE
     @pytest.mark.parametrize(
@@ -66,15 +64,9 @@ if extension_available() and hasattr(_cpp, "evaluate_xc"):
 
     def test_evaluate_xc_endpoint():
         point = ("PBE", 0.2, 0.0)
-        assert xc.evaluate_xc(*point) == xc.evaluate_xc(
-            *point, endpoint=xc.PbeEndpoint.Native
-        )
-        assert xc.evaluate_xc(*point, endpoint=analytic)[2] == pytest.approx(
-            -0.24797588864295025, rel=1e-12
-        )
-        assert xc.evaluate_xc(*point, 0.02, endpoint=analytic)[2] == pytest.approx(
-            118.17896142791409, rel=1e-12
-        )
+        assert xc.evaluate_xc(*point) == xc.evaluate_xc(*point, endpoint=xc.PbeEndpoint.Native)
+        assert xc.evaluate_xc(*point, endpoint=analytic)[2] == pytest.approx(-0.24797588864295025, rel=1e-12)
+        assert xc.evaluate_xc(*point, 0.02, endpoint=analytic)[2] == pytest.approx(118.17896142791409, rel=1e-12)
         dilute = xc.evaluate_xc("PBE", 0.0, 6e-7, endpoint=analytic)
         assert dilute[5] == pytest.approx(0.9314616895280778, abs=1e-12)
         with pytest.raises(ValueError):
@@ -101,9 +93,7 @@ if extension_available() and hasattr(_cpp, "xc_pbe_spin_grid"):
         for i, column in enumerate(grid.T):
             a, b = np.maximum(column[:2], 0)
             ga, gb = column[2:5], column[5:]
-            f, va, vb, aa, ab, bb = xc.evaluate_xc(
-                "PBE", a, b, ga @ ga, ga @ gb, gb @ gb, analytic
-            )
+            f, va, vb, aa, ab, bb = xc.evaluate_xc("PBE", a, b, ga @ ga, ga @ gb, gb @ gb, analytic)
             expected = np.r_[
                 2 * aa * ga + ab * gb,
                 2 * bb * gb + ab * ga,
@@ -113,17 +103,13 @@ if extension_available() and hasattr(_cpp, "xc_pbe_spin_grid"):
             ]
             np.testing.assert_allclose(out[:, i], expected, rtol=1e-9, atol=0)
         grid[1, 0] = 0
-        raw = xc.xc_pbe_spin_grid(
-            "PBE", grid, xc.SpinDensityPolicy.RawFunctional, analytic
-        )
+        raw = xc.xc_pbe_spin_grid("PBE", grid, xc.SpinDensityPolicy.RawFunctional, analytic)
         assert raw[7, 0] != 0
         np.testing.assert_array_equal(raw[:6], out[:6])
 
     def test_spin_grid_raw_minority_potential():
         grid = np.zeros((8, 2))
         grid[0] = [2.4, 0.5]
-        raw = xc.xc_pbe_spin_grid(
-            "PBE", grid, xc.SpinDensityPolicy.RawFunctional, analytic
-        )
+        raw = xc.xc_pbe_spin_grid("PBE", grid, xc.SpinDensityPolicy.RawFunctional, analytic)
         assert raw[7, 0] == pytest.approx(-0.345873482951379, abs=1e-12)
         assert raw[7, 1] == pytest.approx(-0.28238133842994895, abs=1e-12)

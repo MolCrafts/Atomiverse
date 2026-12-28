@@ -75,9 +75,7 @@ def test_constructor(h):
 def test_build_requires_cell_and_mapped_species(h):
     method = GpwDft([h], 80, "PBE")
     skew = hydrogen()
-    skew.box = molpy.Box(
-        molpy.core.Cell.matrix([[6.0, 0.1, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]])
-    )
+    skew.box = molpy.Box(molpy.core.Cell.matrix([[6.0, 0.1, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]]))
     for frame, reason in [
         (hydrogen(box=False), "box"),
         (skew, "orthorhombic"),
@@ -124,14 +122,10 @@ def test_run_signed_spin_snapshot(h, alpha, beta):
     atoms = molpy.Block()
     atoms.insert("atomic_number", np.ones(3, dtype=np.uint32))
     atoms.insert("mass", np.full(3, 1.008))
-    for axis, values in zip(
-        "xyz", ([1.2, 2.1, 1.6], [1.1, 1.6, 2.25], [1.0, 1.3, 1.8])
-    ):
+    for axis, values in zip("xyz", ([1.2, 2.1, 1.6], [1.1, 1.6, 2.25], [1.0, 1.3, 1.8])):
         atoms.insert(axis, np.array(values))
     frame["atoms"] = atoms
-    method = GpwDft(
-        [h], 80, "PBE", n_alpha=alpha, n_beta=beta, tol=1e-10, eps_default=1e-10
-    )
+    method = GpwDft([h], 80, "PBE", n_alpha=alpha, n_beta=beta, tol=1e-10, eps_default=1e-10)
     method.build(frame)
     snapshot = method.calc_energy(frame)
     spin = snapshot.mulliken_spin
@@ -168,9 +162,7 @@ def test_forces_publishes_and_owns_array(h):
     forces = method.calc_forces(frame)
     saved = forces.copy()
     assert forces.shape == (2, 3)
-    assert frame.meta["energy"] == pytest.approx(
-        method.last_result.e_total * 27.211386245988
-    )
+    assert frame.meta["energy"] == pytest.approx(method.last_result.e_total * 27.211386245988)
     for i, axis in enumerate("xyz"):
         np.testing.assert_allclose(frame["atoms"]["f" + axis], forces[:, i])
     np.testing.assert_allclose(frame["atoms"]["x"], [2.8, 3.5])
@@ -230,19 +222,13 @@ def test_stress_publishes_virial_and_owns_array(h):
     repeated = method.calc_stress(frame)
     np.testing.assert_allclose(repeated, saved)
     np.testing.assert_allclose(frame.meta["stress"], repeated * frame.box.volume())
-    assert frame.meta["energy"] == pytest.approx(
-        method.last_result.e_total * 27.211386245988
-    )
+    assert frame.meta["energy"] == pytest.approx(method.last_result.e_total * 27.211386245988)
     real = hydrogen()
     real.meta["units_style"] = "real"
     np.testing.assert_allclose(method.calc_stress(real), saved)
     kcal_per_mol_per_ev = 23.060547830619
-    assert real.meta["energy"] == pytest.approx(
-        frame.meta["energy"] * kcal_per_mol_per_ev
-    )
-    np.testing.assert_allclose(
-        real.meta["stress"], np.asarray(frame.meta["stress"]) * kcal_per_mol_per_ev
-    )
+    assert real.meta["energy"] == pytest.approx(frame.meta["energy"] * kcal_per_mol_per_ev)
+    np.testing.assert_allclose(real.meta["stress"], np.asarray(frame.meta["stress"]) * kcal_per_mol_per_ev)
     assert not np.allclose(method.calc_stress(hydrogen(shift=0.1)), saved)
     np.testing.assert_array_equal(sigma, saved)
 
@@ -289,9 +275,7 @@ def test_forces_nonconvergence_does_not_publish(h):
         np.testing.assert_array_equal(frame["atoms"]["f" + axis], [7.0, 7.0])
 
 
-@pytest.mark.parametrize(
-    "options", [{}, {"k_mesh": (2, 1, 1), "local_pp_on_grid": False}]
-)
+@pytest.mark.parametrize("options", [{}, {"k_mesh": (2, 1, 1), "local_pp_on_grid": False}])
 def test_concurrent_run_and_forces_match_serial(h, options):
     frame = hydrogen()
     method = GpwDft([h], 80, "PBE", max_iter=20, **options)
@@ -318,12 +302,8 @@ def test_concurrent_run_and_forces_match_serial(h, options):
         list(pool.map(solve, [False, True] * 9))
 
 
-@pytest.mark.parametrize(
-    "method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else [])
-)
-@pytest.mark.parametrize(
-    "scale,c6", [(0.75, 5), (0.75e-160, 5e160), (0.75e160, 5e-160)]
-)
+@pytest.mark.parametrize("method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else []))
+@pytest.mark.parametrize("scale,c6", [(0.75, 5), (0.75e-160, 5e160), (0.75e160, 5e-160)])
 def test_run_d2_includes_translated_cutoff_pair(h, method_type, scale, c6):
     from atomiverse.pw import D2
 
@@ -341,9 +321,7 @@ def test_run_d2_includes_translated_cutoff_pair(h, method_type, scale, c6):
         assert result.e_disp == pytest.approx(-1.7707651014483483e-6, rel=1e-12)
 
 
-@pytest.mark.parametrize(
-    "method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else [])
-)
+@pytest.mark.parametrize("method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else []))
 def test_run_d2_rejects_frame_overflow(h, method_type):
     from atomiverse.pw import D2
 
@@ -357,9 +335,7 @@ def test_run_d2_rejects_frame_overflow(h, method_type):
     assert frame.meta["energy"] == 42.0
 
 
-@pytest.mark.parametrize(
-    "method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else [])
-)
+@pytest.mark.parametrize("method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else []))
 def test_stress_d2_mask_and_dispersion_snapshot(h, method_type):
     """CP2K 2026.2 on and off, in atomic units."""
     from atomiverse.pw import D2
@@ -375,9 +351,7 @@ def test_stress_d2_mask_and_dispersion_snapshot(h, method_type):
     off = bare.calc_energy(frame)
     assert off.converged and off.e_disp == 0
     model = D2(scale=0.75, cutoff_bohr=16, elements={1: (5, 1.9)})
-    method = method_type(
-        [h], 80, "PBEsol", dispersion=model, stress_axes=(True, False, False), **opts
-    )
+    method = method_type([h], 80, "PBEsol", dispersion=model, stress_axes=(True, False, False), **opts)
     method.build(frame)
     result = method.calc_energy(frame)
     assert result.converged
@@ -432,9 +406,7 @@ def test_spectral_inputs(h):
 def test_mesh_input_conflicts(h):
     with pytest.raises(TypeError):
         GpwDft([h], 80, "PBE", k_mesh=(1, 2))
-    method = GpwDft(
-        [h], 80, "PBE", k_gamma_centered=True, k_points=[(0, 0, 0)], k_point_weights=[1]
-    )
+    method = GpwDft([h], 80, "PBE", k_gamma_centered=True, k_points=[(0, 0, 0)], k_point_weights=[1])
     with pytest.raises(ValueError, match="requires a generated k_mesh"):
         method.build(hydrogen())
 

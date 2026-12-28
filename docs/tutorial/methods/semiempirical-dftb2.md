@@ -62,13 +62,17 @@ import atomiverse as atv
 import molpy
 import numpy as np
 
-frame = molpy.Frame({"atoms": {
-    "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
-    "x": np.array([0., 0.757, -0.757]),
-    "y": np.zeros(3),
-    "z": np.array([0., 0.586, 0.586]),
-}})
-frame.box = molpy.Box.cube(20.)
+frame = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
+            "x": np.array([0.0, 0.757, -0.757]),
+            "y": np.zeros(3),
+            "z": np.array([0.0, 0.586, 0.586]),
+        }
+    }
+)
+frame.box = molpy.Box.cube(20.0)
 frame.meta["units_style"] = "electronic"
 d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, d3_atm=True)
 d.boundary = atv.semiempirical.DftbBoundary.cluster
@@ -111,8 +115,8 @@ frame.meta["units_style"] = "metal"
 atoms = molpy.Block()
 atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
 atoms.insert("mass", np.array([15.9994, 1.00794, 1.00794]))
-atoms.insert("x", np.array([0., 0.96, -0.24]))
-atoms.insert("y", np.array([0., 0., 0.93]))
+atoms.insert("x", np.array([0.0, 0.96, -0.24]))
+atoms.insert("y", np.array([0.0, 0.0, 0.93]))
 atoms.insert("z", np.zeros(3))
 atoms.insert("vx", np.array([0.2, 1.1, -0.6]))
 atoms.insert("vy", np.array([-0.1, 0.4, 0.8]))
@@ -622,12 +626,16 @@ import atomiverse as atv
 import molpy
 import numpy as np
 
-frame = molpy.Frame({"atoms": {
-    "atomic_number": np.array([7, 8], dtype=np.uint32),
-    "x": np.array([0.0, 1.20]),
-    "y": np.zeros(2),
-    "z": np.zeros(2),
-}})
+frame = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([7, 8], dtype=np.uint32),
+            "x": np.array([0.0, 1.20]),
+            "y": np.zeros(2),
+            "z": np.zeros(2),
+        }
+    }
+)
 frame.box = molpy.Box.cube(20.0)
 frame.meta["units_style"] = "metal"
 
@@ -899,13 +907,19 @@ import atomiverse as atv
 import molpy
 import numpy as np
 
-frame = molpy.Frame({"atoms": {
-    "atomic_number": np.ones(2, dtype=np.uint32),
-    "x": np.array([0., 2.1]), "y": np.zeros(2), "z": np.zeros(2),
-}})
-frame.box = molpy.Box.cube(20.)
+frame = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.ones(2, dtype=np.uint32),
+            "x": np.array([0.0, 2.1]),
+            "y": np.zeros(2),
+            "z": np.zeros(2),
+        }
+    }
+)
+frame.box = molpy.Box.cube(20.0)
 frame.meta["units_style"] = "electronic"
-d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=3000.)
+d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=3000.0)
 d.boundary = atv.semiempirical.DftbBoundary.cluster
 d.scc_tol = 1e-12
 forces = d.calc_forces(frame)

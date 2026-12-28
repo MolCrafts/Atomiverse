@@ -89,10 +89,7 @@ def test_bead_keeps_original_inputs_after_centroid_edits():
 
 
 def test_run_uses_common_lj_reference():
-    refs = [
-        units.ReducedReference("Ar", 6.6335209e-26, 3.4e-10, energy)
-        for energy in (1.654017e-21, 6.616068e-21)
-    ]
+    refs = [units.ReducedReference("Ar", 6.6335209e-26, 3.4e-10, energy) for energy in (1.654017e-21, 6.616068e-21)]
     frames = [pair(x) for x in (0.0, -0.2, 0.2)]
     springs = []
     for ref in refs:
@@ -290,6 +287,4 @@ def test_periodic_ring_sums_the_forces_of_every_term():
     single.run(f)
     assert ring.potential == pytest.approx(3 * f.meta["energy"], rel=1e-12)
     for axis in ("fx", "fy", "fz"):
-        np.testing.assert_allclose(
-            ring.bead(2)["atoms"][axis], f["atoms"][axis], rtol=0, atol=1e-11
-        )
+        np.testing.assert_allclose(ring.bead(2)["atoms"][axis], f["atoms"][axis], rtol=0, atol=1e-11)

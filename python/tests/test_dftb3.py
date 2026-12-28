@@ -53,9 +53,7 @@ def test_forces_overwrite_and_run_preserves_force_columns(water):
 
 @pytest.mark.parametrize("units", ["metal", "real"])
 @pytest.mark.parametrize("boundary", [atv.semiempirical.DftbBoundary.cluster, atv.semiempirical.DftbBoundary.lattice])
-def test_evaluate_publishes_energy_charges_and_forces_for_six_waters(
-    water, units, boundary
-):
+def test_evaluate_publishes_energy_charges_and_forces_for_six_waters(water, units, boundary):
     atoms = molpy.Block()
     for key in ("atomic_number", "x", "y", "z"):
         values = np.tile(water["atoms"][key], 6)
@@ -79,7 +77,9 @@ def test_evaluate_publishes_energy_charges_and_forces_for_six_waters(
 
 
 def test_constructor_selects_boundary():
-    assert atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob).boundary == atv.semiempirical.DftbBoundary.cluster
+    assert (
+        atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob).boundary == atv.semiempirical.DftbBoundary.cluster
+    )
     assert atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.mio).boundary == atv.semiempirical.DftbBoundary.lattice
     with pytest.raises(ValueError, match="boundary"):
         atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.mio, boundary=atv.semiempirical.DftbBoundary.cluster)
@@ -88,8 +88,6 @@ def test_constructor_selects_boundary():
 def test_run_rejects_coincident_images(water):
     method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob, atv.semiempirical.DftbBoundary.lattice)
     method.hubbard_du_ha = atv.semiempirical.k3obHubbardDerivsHa
-    water.box = molpy.Box(
-        molpy.core.Cell.matrix([[0.98, 0, 0], [0.02, 8, 0], [-0.03, 0, 8]])
-    )
+    water.box = molpy.Box(molpy.core.Cell.matrix([[0.98, 0, 0], [0.02, 8, 0], [-0.03, 0, 8]]))
     with pytest.raises(ValueError, match="coincident"):
         method.calc_energy(water)

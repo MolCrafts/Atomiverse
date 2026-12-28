@@ -224,7 +224,7 @@ frame.meta["units_style"] = "electronic"
 frame.box = molpy.Box.cube(30.0)
 atoms = molpy.Block()
 atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
-xyz = np.array([[0., 0., 0.], [0.92, 0.12, 0.25], [-0.34, 0.81, 0.39]])
+xyz = np.array([[0.0, 0.0, 0.0], [0.92, 0.12, 0.25], [-0.34, 0.81, 0.39]])
 for key, column in zip("xyz", xyz.T):
     atoms.insert(key, column.copy())
 frame["atoms"] = atoms

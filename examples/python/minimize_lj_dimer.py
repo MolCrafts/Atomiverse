@@ -102,10 +102,7 @@ def separation(frame: "molpy.Frame") -> float:
     """
     atoms = frame["atoms"]
     delta = np.array(
-        [
-            np.diff(np.asarray(atoms[key], dtype=np.float64))[0]
-            for key in ("x", "y", "z")
-        ],
+        [np.diff(np.asarray(atoms[key], dtype=np.float64))[0] for key in ("x", "y", "z")],
         dtype=np.float64,
     )
     return float(np.linalg.norm(delta))
@@ -119,11 +116,7 @@ def main() -> int:
     opt.set_optimizer(atv.minimizer.LBFGS(memory=10, alpha0=0.05, max_ls=20))
     # Tolerances belong to the criterion, never to the optimizer: all five
     # must hold at once (max/RMS force [eV/Å], max/RMS step [Å], ΔE [eV]).
-    opt.add_criterion(
-        atv.minimizer.ForceConverged(
-            ftol=0.01, rms_ftol=0.005, max_dtol=0.05, rms_dtol=0.02, etol=1e-6
-        )
-    )
+    opt.add_criterion(atv.minimizer.ForceConverged(ftol=0.01, rms_ftol=0.005, max_dtol=0.05, rms_dtol=0.02, etol=1e-6))
     opt.set_neighbor(atv.neighbor.NeighborList(_CUTOFF, _SKIN))
     opt.set_evaluator(atv.potentials.pair.LJCut(_EPS, _SIGMA, _CUTOFF))
 
@@ -132,10 +125,7 @@ def main() -> int:
     r = separation(frame)
     energy = frame.meta["energy"]  # [eV]
     forces = np.stack(
-        [
-            np.asarray(frame["atoms"][key], dtype=np.float64)
-            for key in ("fx", "fy", "fz")
-        ],
+        [np.asarray(frame["atoms"][key], dtype=np.float64) for key in ("fx", "fy", "fz")],
         axis=1,
     )
     max_force = float(np.max(np.linalg.norm(forces, axis=1)))  # [eV/Å]
@@ -147,17 +137,11 @@ def main() -> int:
     # little above -epsilon rather than exactly on it.
     print(f"energy           : {energy:12.8f} eV  (-ε = {-_EPS:.8f} eV)")
     print(f"max |F|          : {max_force:12.3e} eV/Å")
-    print(
-        f"iterations       : {result.iterations}  "
-        f"converged={result.converged}  reason={result.stop_reason}"
-    )
+    print(f"iterations       : {result.iterations}  converged={result.converged}  reason={result.stop_reason}")
 
     failures: list[str] = []
     if not abs(r - _R_STAR) < _R_TOL:
-        failures.append(
-            f"optimized bond length {r!r} Å is not the analytic minimum "
-            f"{_R_STAR!r} Å within {_R_TOL} Å"
-        )
+        failures.append(f"optimized bond length {r!r} Å is not the analytic minimum {_R_STAR!r} Å within {_R_TOL} Å")
     if not result.converged:
         failures.append(
             f"the criterion never fired: stopped after {result.iterations} "

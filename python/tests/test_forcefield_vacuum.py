@@ -39,8 +39,7 @@ SKIN = 1.0
 #: Every periodic image is >= BOX - extent > CUTOFF + SKIN away.
 BOX = 80.0
 LAMMPS = json.loads(
-    (Path(__file__).resolve().parents[2]
-     / "tests/data/reference/gaff2_benzyl_alcohol_vacuum_lammps.json").read_text()
+    (Path(__file__).resolve().parents[2] / "tests/data/reference/gaff2_benzyl_alcohol_vacuum_lammps.json").read_text()
 )
 
 

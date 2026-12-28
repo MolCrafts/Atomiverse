@@ -38,12 +38,7 @@ def test_td_casida_default_result_preserves_frame(water):
     assert result.coupling_scale == 1
     assert (result.n_atoms, result.n_pair) == (3, 8)
     assert len(result.pair_occ) == len(result.pair_virt) == 8
-    assert (
-        len(result.energy_ev)
-        == len(result.ks_gap_ev)
-        == len(result.oscillator_strength)
-        == 2
-    )
+    assert len(result.energy_ev) == len(result.ks_gap_ev) == len(result.oscillator_strength) == 2
     assert len(result.transition_dipole) == 6
     assert len(result.transition_charge) == 24
     assert len(result.casida_ev2) == 64
@@ -79,9 +74,7 @@ def test_td_casida_triplet_requires_spin_constants(water):
 
 def test_td_casida_uncoupled_window(water):
     method, frame = water
-    result = method.td_casida(
-        frame, 2, n_occ_window=2, n_virt_window=1, coupling_scale=0
-    )
+    result = method.td_casida(frame, 2, n_occ_window=2, n_virt_window=1, coupling_scale=0)
     assert result.pair_occ == [2, 3]
     assert result.pair_virt == [4, 4]
     np.testing.assert_allclose(result.energy_ev, result.ks_gap_ev, atol=1e-10, rtol=0)
@@ -119,9 +112,7 @@ def test_td_casida_cluster_ignores_box(cluster, spin):
         frame.box = molpy.Box.cube(length)
         result = method.td_casida(frame, 2, channel)
         for field in ("energy_ev", "ks_gap_ev", "oscillator_strength", "casida_ev2"):
-            np.testing.assert_allclose(
-                getattr(result, field), getattr(reference, field), atol=1e-10, rtol=0
-            )
+            np.testing.assert_allclose(getattr(result, field), getattr(reference, field), atol=1e-10, rtol=0)
 
 
 def test_run_cluster_ignores_box(cluster):

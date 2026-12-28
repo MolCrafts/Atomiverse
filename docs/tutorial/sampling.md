@@ -75,8 +75,9 @@ for axis in "xyz":
     atoms.insert(axis, np.array([4.0, 6.0 if axis == "x" else 4.0]))
     atoms.insert("v" + axis, np.zeros(2))
 frame["atoms"] = atoms
-bias = atv.bias.Metadynamics1D(atv.bias.DistanceCV(1, 2), height=0.1, sigma=0.2,
-                          temperature=300, bias_factor=10, pace=2)
+bias = atv.bias.Metadynamics1D(
+    atv.bias.DistanceCV(1, 2), height=0.1, sigma=0.2, temperature=300, bias_factor=10, pace=2
+)
 md = atv.md.MD(units="metal")
 md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
 md.set_evaluator(bias)
@@ -143,9 +144,9 @@ atoms.insert("tag", np.array([17, 4, 81, 39], dtype=np.int32))
 atoms.insert("mass", np.full(4, 12.0))
 atoms.insert("atomic_number", np.full(4, 6, dtype=np.uint64))
 atoms.insert("type_id", np.zeros(4, dtype=np.uint64))
-atoms.insert("x", np.array([2., 2., 3., 3.]))
-atoms.insert("y", np.array([3., 2., 2., 2.]))
-atoms.insert("z", np.array([2., 2., 2., 3.]))
+atoms.insert("x", np.array([2.0, 2.0, 3.0, 3.0]))
+atoms.insert("y", np.array([3.0, 2.0, 2.0, 2.0]))
+atoms.insert("z", np.array([2.0, 2.0, 2.0, 3.0]))
 frame["atoms"] = atoms
 
 cv = atv.bias.DihedralCV(17, 4, 81, 39)
@@ -236,7 +237,7 @@ atoms = molpy.Block()
 atoms.insert("tag", np.array([7, 31], dtype=np.int32))
 atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
 atoms.insert("mass", np.ones(2))
-for axis, values in zip("xyz", ([1.25, 0.25], [4., 4.5], [4., 4.25])):
+for axis, values in zip("xyz", ([1.25, 0.25], [4.0, 4.5], [4.0, 4.25])):
     atoms.insert(axis, np.array(values))
     atoms.insert("i" + axis, np.zeros(2, dtype=np.int32))
 frame["atoms"] = atoms
@@ -269,9 +270,7 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(10.0)
 atoms = molpy.Block()
-for key, values in dict(
-    x=[1, 2, 2], y=[1, 1, 2], z=[1, 1, 1], charge=[1, 0, 0], mass=[1, 1, 1]
-).items():
+for key, values in dict(x=[1, 2, 2], y=[1, 1, 2], z=[1, 1, 1], charge=[1, 0, 0], mass=[1, 1, 1]).items():
     atoms.insert(key, np.array(values, dtype=float))
 for key in ("ix", "iy", "iz"):
     atoms.insert(key, np.zeros(3, dtype=np.int32))
@@ -396,8 +395,8 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "lj"
 frame.box = molpy.Box.cube(12.0)
 atoms = molpy.Block()
-atoms.insert("x", np.array([3., 4., 5., 6., 4.]))
-atoms.insert("y", np.array([4., 4., 4., 4., 5.]))
+atoms.insert("x", np.array([3.0, 4.0, 5.0, 6.0, 4.0]))
+atoms.insert("y", np.array([4.0, 4.0, 4.0, 4.0, 5.0]))
 atoms.insert("z", np.full(5, 4.0))
 atoms.insert("mass", np.ones(5))
 frame["atoms"] = atoms
@@ -483,8 +482,7 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "lj"
 frame.box = molpy.Box.cube(30.0)
 atoms = molpy.Block()
-xyz = np.array([[29.8, 5, 6], [0.7, 5, 6], [1.4, 6, 6],
-                [8, 29.7, 6], [9, 29.4, 6]])
+xyz = np.array([[29.8, 5, 6], [0.7, 5, 6], [1.4, 6, 6], [8, 29.7, 6], [9, 29.4, 6]])
 for key, values in zip("xyz", xyz.T):
     atoms.insert(key, values.copy())
 atoms.insert("mass", np.ones(5))
@@ -528,10 +526,19 @@ import atomiverse as atv
 import molpy
 import numpy as np
 
-xyz = np.array([
-    [4, 4, 4], [5, 4, 4], [5, 5, 4.125], [6, 5, 4],
-    [6, 6, 4], [6, 6, 5], [7, 6, 5], [7, 7, 5],
-], dtype=float)
+xyz = np.array(
+    [
+        [4, 4, 4],
+        [5, 4, 4],
+        [5, 5, 4.125],
+        [6, 5, 4],
+        [6, 6, 4],
+        [6, 6, 5],
+        [7, 6, 5],
+        [7, 7, 5],
+    ],
+    dtype=float,
+)
 atoms = molpy.Block()
 for axis, values in zip("xyz", xyz.T):
     atoms.insert(axis, values.copy())
@@ -596,10 +603,10 @@ frame.box = molpy.Box.cube(16.0)
 frame.meta["units_style"] = "metal"
 atoms = molpy.Block()
 atoms.insert("tag", np.array([17, 41, 83], dtype=np.int32))
-atoms.insert("mass", np.array([1., 12., 2.]))
-atoms.insert("x", np.array([2., 4., 5.]))
-atoms.insert("y", np.full(3, 4.))
-atoms.insert("z", np.full(3, 4.))
+atoms.insert("mass", np.array([1.0, 12.0, 2.0]))
+atoms.insert("x", np.array([2.0, 4.0, 5.0]))
+atoms.insert("y", np.full(3, 4.0))
+atoms.insert("z", np.full(3, 4.0))
 frame["atoms"] = atoms
 bonds = molpy.Block()
 bonds.insert("atomi", np.array([0, 1], dtype=np.uint32))
@@ -607,11 +614,11 @@ bonds.insert("atomj", np.array([1, 2], dtype=np.uint32))
 bonds.insert("type_id", np.zeros(2, dtype=np.uint32))
 frame["bonds"] = bonds
 
-mc = atv.montecarlo.MC(300., 42, units="metal")
+mc = atv.montecarlo.MC(300.0, 42, units="metal")
 mc.set_mover(atv.montecarlo.AtomIdentityExchangeMove(pairs=[(17, 83)]))
-mc.set_evaluator(atv.potentials.bond.Harmonic([2.], [1.]))
+mc.set_evaluator(atv.potentials.bond.Harmonic([2.0], [1.0]))
 mc.run(frame, 1)
-assert list(frame["atoms"]["x"]) == [5., 4., 2.]
+assert list(frame["atoms"]["x"]) == [5.0, 4.0, 2.0]
 ```
 
 ## Measure bidirectional work
@@ -661,8 +668,8 @@ samples_a = [(0, frame)]
 samples_b = [(0, other)]
 device = "cpu"
 
-a = Evaluate(device, units="real").set_evaluator(atv.potentials.bond.Harmonic([0., 0.5], [0., 0.]))
-b = Evaluate(device, units="real").set_evaluator(atv.potentials.bond.Harmonic([0., 1.0], [0., 0.]))
+a = Evaluate(device, units="real").set_evaluator(atv.potentials.bond.Harmonic([0.0, 0.5], [0.0, 0.0]))
+b = Evaluate(device, units="real").set_evaluator(atv.potentials.bond.Harmonic([0.0, 1.0], [0.0, 0.0]))
 
 for record in bidirectional_work(a, b, samples_a, samples_b, temperature=300.0):
     print(record.source, record.snapshot_id, record.energy_a, record.energy_b, record.work)
@@ -701,9 +708,14 @@ for axis in "xyz":
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(12.0)
 
-w = atv.montecarlo.Widom(temperature=298.15, diameter=2.0, n_trials=500_000,
-             seed=20260723, potential=atv.montecarlo.WidomPotential.hard_sphere,
-             device="cpu")
+w = atv.montecarlo.Widom(
+    temperature=298.15,
+    diameter=2.0,
+    n_trials=500_000,
+    seed=20260723,
+    potential=atv.montecarlo.WidomPotential.hard_sphere,
+    device="cpu",
+)
 w.sample(frame)
 print(w.n_insertions, w.boltzmann_avg, w.mu_ex)
 ```
@@ -767,8 +779,7 @@ for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
     bonds.insert(key, np.array([value], dtype=np.uint32))
 frame["bonds"] = bonds
 
-run = atv.md.Remd([200, 600, 1800, 5400], dt=0.001, steps_per_exchange=800,
-              seed=7, thermostat_tau=0.1, units="metal")
+run = atv.md.Remd([200, 600, 1800, 5400], dt=0.001, steps_per_exchange=800, seed=7, thermostat_tau=0.1, units="metal")
 run.set_evaluator(atv.potentials.bond.Harmonic([2.5], [4.0]))
 run.run(frame, n_exchanges=4)
 assert run.exchange_attempts == 6

@@ -30,9 +30,7 @@ _default = "lj"
 
 def _check(style: str) -> str:
     if style not in STYLES:
-        raise ValueError(
-            f"units: unknown style {style!r} ({', '.join(STYLES)})"
-        )
+        raise ValueError(f"units: unknown style {style!r} ({', '.join(STYLES)})")
     return style
 
 

@@ -127,9 +127,7 @@ def test_main_stub_runs_without_extension() -> None:
 
 
 def _is_package_module(key: str) -> bool:
-    return key == "atomiverse" or (
-        key.startswith("atomiverse.") and key != "atomiverse._atomiverse"
-    )
+    return key == "atomiverse" or (key.startswith("atomiverse.") and key != "atomiverse._atomiverse")
 
 
 @pytest.fixture

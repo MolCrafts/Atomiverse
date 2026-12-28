@@ -161,10 +161,7 @@ def main() -> int:
     if not kinetic > 0.0:
         failures.append(f"kinetic energy is not positive: {kinetic!r} eV")
     if not displacement > _MIN_DISPLACEMENT:
-        failures.append(
-            f"atoms did not move: max displacement {displacement!r} Å "
-            f"<= {_MIN_DISPLACEMENT} Å"
-        )
+        failures.append(f"atoms did not move: max displacement {displacement!r} Å <= {_MIN_DISPLACEMENT} Å")
 
     for failure in failures:
         print(f"FAIL: {failure}", file=sys.stderr)

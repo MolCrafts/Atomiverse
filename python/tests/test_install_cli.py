@@ -119,9 +119,7 @@ def test_toml_module_requires_boolean(tmp_path: Path, value: str) -> None:
 @pytest.mark.parametrize("enabled", [True, False])
 def test_toml_module_boolean(tmp_path: Path, enabled: bool) -> None:
     config = tmp_path / "valid.toml"
-    config.write_text(
-        f"[modules]\nmd = {str(enabled).lower()}\n", encoding="utf-8"
-    )
+    config.write_text(f"[modules]\nmd = {str(enabled).lower()}\n", encoding="utf-8")
     assert load_toml_config(config).modules["md"] is enabled
 
 
@@ -174,9 +172,7 @@ def test_bound_D_rejected() -> None:
 
 def test_wheel_command_shape() -> None:
     defines = resolve_defines(InstallConfig(modules={"md": True, "pw": True}))
-    cmd = build_wheel_command(
-        Path("/repo/python"), Path("/b"), defines, python="/usr/bin/python"
-    )
+    cmd = build_wheel_command(Path("/repo/python"), Path("/b"), defines, python="/usr/bin/python")
     assert cmd[:4] == ["/usr/bin/python", "-m", "pip", "wheel"]
     assert str(Path("/repo/python")) in cmd
     assert "--no-build-isolation" in cmd and "--no-deps" in cmd
@@ -206,9 +202,7 @@ def test_molpy_wheel_command_builds_local_checkout(tmp_path: Path, monkeypatch) 
 
 
 def test_install_command_shape() -> None:
-    cmd = build_install_command(
-        [Path("/b/dist/x.whl"), Path("/b/dist/m.whl")], python="/usr/bin/python"
-    )
+    cmd = build_install_command([Path("/b/dist/x.whl"), Path("/b/dist/m.whl")], python="/usr/bin/python")
     assert cmd == [
         "/usr/bin/python",
         "-m",
@@ -313,10 +307,8 @@ def test_status_nothing() -> None:
 
 
 def test_status_installed_and_active() -> None:
-    installed = {"defines": {"ATV_BUILD_MD": "ON", "ATV_BUILD_PW": "OFF",
-                             "ATV_USE_MPI": "ON"}}
-    active = {"build_dir": "/b", "source_root": "/repo", "modules": ["md"],
-              "wheel": "/b/dist/x.whl", "installed": True}
+    installed = {"defines": {"ATV_BUILD_MD": "ON", "ATV_BUILD_PW": "OFF", "ATV_USE_MPI": "ON"}}
+    active = {"build_dir": "/b", "source_root": "/repo", "modules": ["md"], "wheel": "/b/dist/x.whl", "installed": True}
     text = format_status(installed, active, extension=True)
     assert "modules:   md" in text
     assert "ATV_USE_MPI=ON" in text
@@ -357,9 +349,7 @@ def test_cli_import_no_extension() -> None:
         print("OK")
         """
     )
-    proc = subprocess.run(
-        [sys.executable, "-c", script], capture_output=True, text=True, check=False
-    )
+    proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
     assert "OK" in proc.stdout
 
@@ -412,17 +402,20 @@ def test_local_molpy_override_is_shared_by_wheel_build(tmp_path: Path, monkeypat
     assert str(other / "molpy") in command
 
 
-@pytest.mark.parametrize('flags,mpi,cuda', [
-    (['--hf'], 'OFF', 'OFF'),
-    (['--hf', '--mpi'], 'ON', 'OFF'),
-    (['--hf', '--cuda'], 'OFF', 'ON'),
-    (['--hf', '--cuda', '--mpi'], 'ON', 'ON'),
-    (['hf', 'cuda', '--mpi'], 'ON', 'ON'),
-])
+@pytest.mark.parametrize(
+    "flags,mpi,cuda",
+    [
+        (["--hf"], "OFF", "OFF"),
+        (["--hf", "--mpi"], "ON", "OFF"),
+        (["--hf", "--cuda"], "OFF", "ON"),
+        (["--hf", "--cuda", "--mpi"], "ON", "ON"),
+        (["hf", "cuda", "--mpi"], "ON", "ON"),
+    ],
+)
 def test_hf_accelerators_compose(flags, mpi, cuda, capsys, tmp_path):
     root = _fake_checkout(tmp_path, package_version())
-    assert main(['config', *flags, '--src', str(root), '--dry-run']) == 0
+    assert main(["config", *flags, "--src", str(root), "--dry-run"]) == 0
     output = capsys.readouterr().out
-    for key, value in [('ATV_BUILD_HF', 'ON'), ('ATV_BUILD_CUDA', cuda), ('ATV_USE_MPI', mpi)]:
-        assert f'cmake.define.{key}={value}' in output
-    assert 'cmake.define.ATV_BUILD_MD=OFF' in output
+    for key, value in [("ATV_BUILD_HF", "ON"), ("ATV_BUILD_CUDA", cuda), ("ATV_USE_MPI", mpi)]:
+        assert f"cmake.define.{key}={value}" in output
+    assert "cmake.define.ATV_BUILD_MD=OFF" in output

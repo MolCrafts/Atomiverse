@@ -43,9 +43,7 @@ from atomiverse.potentials.pair import LJCut
 _HAS_CUDA_MD: bool = extension_available() and hasattr(_cpp, "_CudaMD")
 _HAS_KSPACE: bool = extension_available() and hasattr(_cpp, "KSpacePPPM")
 needs_cuda = pytest.mark.skipif(not _HAS_CUDA_MD, reason="needs ATV_BUILD_CUDA")
-needs_kspace = pytest.mark.skipif(
-    not _HAS_KSPACE, reason="needs ATV_BUILD_KSPACE"
-)
+needs_kspace = pytest.mark.skipif(not _HAS_KSPACE, reason="needs ATV_BUILD_KSPACE")
 
 #: LAMMPS ``units metal`` (eV, Å, ps, amu, K), the style every MD here
 #: runs in: k_B [eV/K] and 1 amu·Å²/ps² in eV (CODATA 2018).
@@ -201,9 +199,7 @@ def test_set_run_span_spans_chunked_runs(device: str) -> None:
     assert _temperature(long_frame) < _temperature(short_frame)
     long_span.run(long_frame, 25)  # continuation finishes the span
     npt_md().run(once_frame, 50)
-    np.testing.assert_allclose(
-        _velocities(long_frame), _velocities(once_frame), rtol=0, atol=1e-10
-    )
+    np.testing.assert_allclose(_velocities(long_frame), _velocities(once_frame), rtol=0, atol=1e-10)
 
 
 def _seeded_md(device: str) -> MD:
@@ -237,9 +233,7 @@ def test_same_seed_draws_the_same_velocities_on_both_devices() -> None:
         frame = _resting_frame()
         _seeded_md(device).run(frame, 0)
         v[device] = _velocities(frame)
-    np.testing.assert_allclose(
-        v["cuda"], v["cpu"], rtol=0, atol=1e-12 * np.abs(v["cpu"]).max()
-    )
+    np.testing.assert_allclose(v["cuda"], v["cpu"], rtol=0, atol=1e-12 * np.abs(v["cpu"]).max())
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda"])
@@ -253,9 +247,7 @@ def test_the_draw_follows_the_tags_not_the_rows(device: str) -> None:
     _seeded_md(device).run(ordered, 0)
     _seeded_md(device).run(shuffled, 0)
     want = _velocities(ordered)  # the COM sum order differs: rounding
-    np.testing.assert_allclose(
-        _velocities(shuffled), want, rtol=0, atol=1e-13 * np.abs(want).max()
-    )
+    np.testing.assert_allclose(_velocities(shuffled), want, rtol=0, atol=1e-13 * np.abs(want).max())
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda"])
@@ -281,9 +273,7 @@ def test_a_frame_in_other_units_continues_its_trajectory(device: str) -> None:
         sim.run(chunked, 10)
     nvt_md().run(once, 40)
     assert chunked.meta["units_style"] == "real"
-    np.testing.assert_allclose(
-        _velocities(chunked), _velocities(once), rtol=0, atol=1e-13
-    )
+    np.testing.assert_allclose(_velocities(chunked), _velocities(once), rtol=0, atol=1e-13)
 
     for key in ("vx", "vy", "vz"):
         chunked["atoms"][key] = 0.5 * _columns(chunked, key)
@@ -304,9 +294,7 @@ def test_velocities_are_drawn_once_per_trajectory(device: str) -> None:
     sim.run(chunked, 10)
     sim.run(chunked, 10)
     _seeded_md(device).run(once, 20)
-    np.testing.assert_allclose(
-        _velocities(chunked), _velocities(once), rtol=0, atol=1e-12
-    )
+    np.testing.assert_allclose(_velocities(chunked), _velocities(once), rtol=0, atol=1e-12)
 
     for key in ("vx", "vy", "vz"):
         chunked["atoms"][key] = 0.5 * _columns(chunked, key)
@@ -334,11 +322,7 @@ class TestCudaNoseHooverNh:
         lz = float(np.asarray(frame.box.lengths)[2])
         lx = float(np.asarray(frame.box.lengths)[0])
         sim = _lj_md("cuda")
-        sim.set_integrator(
-            NoseHooverNH(
-                50.0, 0.1, 0.0, 0.5, 0.002, couple_axis=(True, True, False)
-            )
-        )
+        sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.5, 0.002, couple_axis=(True, True, False)))
         sim.run(frame, 50)
         lengths = np.asarray(frame.box.lengths, dtype=np.float64)
         assert lengths[2] == lz
@@ -355,12 +339,8 @@ _ATOL_V = 1e-9  # [Å/ps]
 
 
 def _assert_same_state(cpu_frame, cuda_frame, *, box: bool) -> None:
-    np.testing.assert_allclose(
-        _unwrapped(cuda_frame), _unwrapped(cpu_frame), rtol=_RTOL, atol=_ATOL_X
-    )
-    np.testing.assert_allclose(
-        _velocities(cuda_frame), _velocities(cpu_frame), rtol=_RTOL, atol=_ATOL_V
-    )
+    np.testing.assert_allclose(_unwrapped(cuda_frame), _unwrapped(cpu_frame), rtol=_RTOL, atol=_ATOL_X)
+    np.testing.assert_allclose(_velocities(cuda_frame), _velocities(cpu_frame), rtol=_RTOL, atol=_ATOL_V)
     if box:
         np.testing.assert_allclose(
             np.asarray(cuda_frame.box.lengths),
@@ -421,9 +401,7 @@ class TestCudaCsvr:
                 velocity = _velocities(frame)
                 if group:
                     np.testing.assert_array_equal(velocity[::2], initial[::2])
-                    np.testing.assert_allclose(
-                        _group_momentum(frame, 2), momentum, rtol=1e-9, atol=0
-                    )
+                    np.testing.assert_allclose(_group_momentum(frame, 2), momentum, rtol=1e-9, atol=0)
                 for key in ("fx", "fy", "fz"):
                     np.testing.assert_array_equal(_columns(frame, key), 0)
                 np.testing.assert_array_equal(frame.meta["stress"], 0)
@@ -496,14 +474,11 @@ class TestCudaCsvr:
             sim.run(frame, 1)
             momenta[label] = (_group_momentum(frame, 2), _group_momentum(frame, 1))
             momenta[label + "_v"] = _velocities(frame)
-        np.testing.assert_allclose(
-            momenta["csvr"][0], momenta["nve"][0], rtol=1e-10, atol=1e-10
-        )
+        np.testing.assert_allclose(momenta["csvr"][0], momenta["nve"][0], rtol=1e-10, atol=1e-10)
         # The other species is not touched at all.
-        np.testing.assert_allclose(
-            momenta["csvr"][1], momenta["nve"][1], rtol=1e-12, atol=1e-12
-        )
+        np.testing.assert_allclose(momenta["csvr"][1], momenta["nve"][1], rtol=1e-12, atol=1e-12)
         assert not np.allclose(momenta["csvr_v"], momenta["nve_v"])
+
 
 @needs_cuda
 class TestCpuCudaParity:
@@ -529,9 +504,7 @@ class TestCpuCudaParity:
         for device in ("cpu", "cuda"):
             frame = _ar_frame(3.5, 50.0)
             sim = _lj_md(device)
-            sim.set_integrator(
-                NoseHooverNH(50.0, 0.1, 0.0, 0.2, 0.002, drag=0.1, mtchain=4)
-            )
+            sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.2, 0.002, drag=0.1, mtchain=4))
             sim.run(frame, steps)
             frames[device] = frame
         v0 = _ar_frame(3.5, 50.0).box.volume()
@@ -560,12 +533,8 @@ class TestCpuCudaParity:
             sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.2, 0.002))
             sim.run(frame, 1)
             frames[device] = frame
-        np.testing.assert_allclose(
-            _unwrapped(frames["cuda"]), _unwrapped(frames["cpu"]), rtol=0, atol=1e-8
-        )
-        np.testing.assert_allclose(
-            _velocities(frames["cuda"]), _velocities(frames["cpu"]), rtol=0, atol=1e-9
-        )
+        np.testing.assert_allclose(_unwrapped(frames["cuda"]), _unwrapped(frames["cpu"]), rtol=0, atol=1e-8)
+        np.testing.assert_allclose(_velocities(frames["cuda"]), _velocities(frames["cpu"]), rtol=0, atol=1e-9)
         np.testing.assert_allclose(
             np.asarray(frames["cuda"].box.lengths),
             np.asarray(frames["cpu"].box.lengths),

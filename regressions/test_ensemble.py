@@ -78,7 +78,9 @@ def _rigid_group():
     pairs = np.stack([first, first + turns / np.linalg.norm(turns, axis=1)[:, None]], axis=1).reshape(-1, 3)
     bonds = np.arange(16).reshape(8, 2)
     xyz = np.vstack([pairs, rng.uniform(0, 8, (16, 3))])
-    frame = System(np.full(32, 18), xyz, np.eye(3) * 8.0, "lj", types=np.repeat([1, 2], 16), topology={"bonds": bonds}).frame()
+    frame = System(
+        np.full(32, 18), xyz, np.eye(3) * 8.0, "lj", types=np.repeat([1, 2], 16), topology={"bonds": bonds}
+    ).frame()
     driver = atv.md.MD(units="lj")
     driver.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
     driver.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
@@ -98,7 +100,13 @@ def _rigid_group():
 
 def _pair_on_a_spring():
     """U = r^2 between two atoms."""
-    return System(np.array([18, 18]), np.array([[9.0, 9, 9], [9.5, 9, 9]]), np.eye(3) * 20, "lj", topology={"bonds": np.array([[0, 1]])}).frame()
+    return System(
+        np.array([18, 18]),
+        np.array([[9.0, 9, 9], [9.5, 9, 9]]),
+        np.eye(3) * 20,
+        "lj",
+        topology={"bonds": np.array([[0, 1]])},
+    ).frame()
 
 
 def _spring():
@@ -130,7 +138,9 @@ def _open_gas():
     frame = _gas(20, volume ** (1 / 3))
     frame.meta["units_style"] = "metal"
     wavelength = 4.135667696e-3 / np.sqrt(2 * np.pi * mass * 1.0364269e-4 * KB * temperature)  # h [eV ps]
-    chain = atv.montecarlo.GCMC(temperature, KB * temperature * np.log(20 / volume * wavelength**3), mass, 29, units="metal")
+    chain = atv.montecarlo.GCMC(
+        temperature, KB * temperature * np.log(20 / volume * wavelength**3), mass, 29, units="metal"
+    )
     chain.set_mover(atv.montecarlo.InsertDeleteMove(1, 18, mass))
     chain.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 5.0))
     chain.set_neighbor(atv.neighbor.NeighborList(5.0, 0.5))
@@ -165,7 +175,9 @@ def _configurational():
     frame, temperature = argon(3).frame(), 300.0
     observer = atv.md.ConfigurationalTemperature()
     driver = atv.md.MD(units="metal")
-    driver.set_integrator(atv.md.integrator.GearPC(0.002, atv.md.thermostat.ConfigurationalThermostat(temperature, 1e-3)))
+    driver.set_integrator(
+        atv.md.integrator.GearPC(0.002, atv.md.thermostat.ConfigurationalThermostat(temperature, 1e-3))
+    )
     driver.set_neighbor(atv.neighbor.NeighborList(4.8, 0.4))
     driver.set_evaluator(atv.potentials.pair.Born([0], [0], [0.02], [0.35], [3.4], [0.0], [0.0], 4.8))
     driver.set_observer(atv.md.InitVelocity(temperature, 5))
@@ -209,7 +221,9 @@ def _exchange():
     frame = System(np.full(count + 1, 18), xyz, np.eye(3) * 60, "lj", topology={"bonds": bonds}).frame()
     while True:
         seed += 1
-        ladder = atv.md.Remd([1.0, 1.5], 0.1, 20, seed, 0.5, units="lj")  # every run starts both replicas from the frame
+        ladder = atv.md.Remd(
+            [1.0, 1.5], 0.1, 20, seed, 0.5, units="lj"
+        )  # every run starts both replicas from the frame
         ladder.set_evaluator(atv.potentials.bond.Harmonic([0.0, STIFFNESS], [0.0, 1.0]))
         ladder.run(frame, 50)
         arms = np.diff(np.column_stack([frame["atoms"][k] for k in "xyz"]), axis=0)

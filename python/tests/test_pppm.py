@@ -37,9 +37,7 @@ def ions():
     ],
 )
 def test_from_accuracy_resolves_fixed_mesh(ions, requested, resolved):
-    p = KSpacePPPM.from_accuracy(
-        ions, 1e-4, 3.4, units="lj", order=5, alpha=0.62, mesh=requested
-    )
+    p = KSpacePPPM.from_accuracy(ions, 1e-4, 3.4, units="lj", order=5, alpha=0.62, mesh=requested)
     assert (p.order, p.alpha, tuple(p.mesh)) == (5, 0.62, resolved)
 
 
@@ -55,8 +53,6 @@ def test_deform_continues_with_selected_grid(ions):
         md.set_deform("erate", 1.0, 0.001, axis=0)
         for steps in chunks:
             md.run(frame, steps)
-        np.testing.assert_allclose(
-            frame.box.matrix[0], np.array([12, 2.1, -1.7]) * 1.002, rtol=1e-12
-        )
+        np.testing.assert_allclose(frame.box.matrix[0], np.array([12, 2.1, -1.7]) * 1.002, rtol=1e-12)
         energies.append(frame.meta["energy"])
     assert energies[1] == pytest.approx(energies[0], rel=1e-12, abs=0)

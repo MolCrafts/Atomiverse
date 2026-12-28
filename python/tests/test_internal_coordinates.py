@@ -16,9 +16,7 @@ def test_constructor_defaults_and_counter():
         optimizer.inner_iterations = 1
 
 
-@pytest.mark.parametrize(
-    "inverse, cap", [(0, 1), (1, -1), (float("inf"), 1), (1, float("nan"))]
-)
+@pytest.mark.parametrize("inverse, cap", [(0, 1), (1, -1), (float("inf"), 1), (1, float("nan"))])
 def test_constructor_rejects_invalid_metric(inverse, cap):
     with pytest.raises(ValueError, match="finite positive"):
         InternalCoordinates(inverse_curvature=inverse, max_step=cap)

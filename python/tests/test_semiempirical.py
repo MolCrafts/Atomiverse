@@ -187,8 +187,20 @@ def _dftb3():
 _METHODS = [
     pytest.param(make, id=name)
     for name, make in {
-        **{m.__name__: m for m in (atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3)},
-        **{m.__name__: m for m in (atv.semiempirical.DFTB0, atv.semiempirical.GFN0, atv.semiempirical.GFN1, atv.semiempirical.GFN2, atv.semiempirical.IPEA)},
+        **{
+            m.__name__: m
+            for m in (atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3)
+        },
+        **{
+            m.__name__: m
+            for m in (
+                atv.semiempirical.DFTB0,
+                atv.semiempirical.GFN0,
+                atv.semiempirical.GFN1,
+                atv.semiempirical.GFN2,
+                atv.semiempirical.IPEA,
+            )
+        },
         "DFTB2": _dftb2,
         "DFTB3": _dftb3,
     }.items()
@@ -280,7 +292,9 @@ class TestAM1:
         assert m.density_tol == pytest.approx(1e-6)
         assert m.energy_tol == pytest.approx(1e-8)
 
-    @pytest.mark.parametrize("factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3])
+    @pytest.mark.parametrize(
+        "factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3]
+    )
     def test_identity_and_live_controls(self, factory) -> None:
         """Identity is fixed; numerical controls belong to the mounted method."""
         from atomiverse._binding import _cpp
@@ -297,9 +311,16 @@ class TestAM1:
         assert (m.max_iter, m.density_tol, m.energy_tol) == (300, 1e-9, 1e-11)
         assert callable(m.calc_energy) and callable(m.calc_forces)
         assert not m.has_density()
-        assert atv.semiempirical.AM1Result is atv.semiempirical.RM1Result is atv.semiempirical.MNDOResult is atv.semiempirical.PM3Result
+        assert (
+            atv.semiempirical.AM1Result
+            is atv.semiempirical.RM1Result
+            is atv.semiempirical.MNDOResult
+            is atv.semiempirical.PM3Result
+        )
 
-    @pytest.mark.parametrize("factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3])
+    @pytest.mark.parametrize(
+        "factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3]
+    )
     def test_borrowed_evaluate_keeps_method_alive(self, factory) -> None:
         """Mounting adds an owning Python reference without cloning controls."""
         import sys
@@ -313,7 +334,9 @@ class TestAM1:
         del evaluation
         assert sys.getrefcount(method) == before
 
-    @pytest.mark.parametrize("factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3])
+    @pytest.mark.parametrize(
+        "factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3]
+    )
     @pytest.mark.parametrize("driver_name", ["MD", "Minimize"])
     def test_loop_mount_keeps_native_method(self, factory, driver_name) -> None:
         import sys
@@ -323,14 +346,18 @@ class TestAM1:
             pytest.skip(f"{driver_name} binding not built")
         method = factory()
         count = sys.getrefcount(method)
-        driver = {"MD": lambda: atv.md.MD, "Minimize": lambda: atv.minimizer.Minimize}[driver_name]()().set_evaluator(method)
+        driver = {"MD": lambda: atv.md.MD, "Minimize": lambda: atv.minimizer.Minimize}[driver_name]()().set_evaluator(
+            method
+        )
         assert sys.getrefcount(method) > count
         method.max_iter = 11
         assert not method.has_density()
         del driver
         assert sys.getrefcount(method) == count
 
-    @pytest.mark.parametrize("factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3])
+    @pytest.mark.parametrize(
+        "factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3]
+    )
     def test_backend_selection_is_explicit(self, factory) -> None:
         from atomiverse._binding import _cpp
 
@@ -348,9 +375,7 @@ class TestAM1:
 
     @pytest.mark.parametrize("factory", [atv.semiempirical.MNDO, atv.semiempirical.PM3])
     @pytest.mark.parametrize("identity", [{"charge": 1}, {"multiplicity": 3}])
-    def test_cpu_new_method_identity_rejected_before_scf(
-        self, factory, identity
-    ) -> None:
+    def test_cpu_new_method_identity_rejected_before_scf(self, factory, identity) -> None:
         """CPU stores identity in the ctor, then rejects unsupported preparation."""
         method = factory(**identity)
         for key, value in identity.items():
@@ -365,9 +390,7 @@ class TestAM1:
 
     @pytest.mark.parametrize("factory", [atv.semiempirical.MNDO, atv.semiempirical.PM3])
     @pytest.mark.parametrize("identity", [{"charge": 1}, {"multiplicity": 3}])
-    def test_cuda_new_method_identity_rejected_at_construction(
-        self, factory, identity
-    ) -> None:
+    def test_cuda_new_method_identity_rejected_at_construction(self, factory, identity) -> None:
         from atomiverse._binding import _cpp
 
         if not hasattr(_cpp, "_Cuda" + factory.__name__):
@@ -398,9 +421,7 @@ class TestAM1SinglePointCH4:
         assert charges.shape == (5,)
         assert charges[0] == pytest.approx(_ORACLE_C, abs=_TOL_FRAME_CHARGE)
         for i in range(1, 5):
-            assert charges[i] == pytest.approx(_ORACLE_H, abs=_TOL_FRAME_CHARGE), (
-                f"atom {i}"
-            )
+            assert charges[i] == pytest.approx(_ORACLE_H, abs=_TOL_FRAME_CHARGE), f"atom {i}"
 
     def test_last_charges_match_oracle(self, am1_ch4) -> None:
         """last_charges() (always double) match the pinned oracle at the C++
@@ -437,9 +458,7 @@ class TestAM1Forces:
     @staticmethod
     def water_optimum() -> tuple["molpy.Frame", "np.ndarray"]:
         """AM1 forces at MOPAC's published AM1 optimum for water."""
-        frame = _make_water_frame(
-            _c2v_water_coords(_R_OH_MOPAC, _HOH_MOPAC_DEG), _BOX_MOPAC
-        )
+        frame = _make_water_frame(_c2v_water_coords(_R_OH_MOPAC, _HOH_MOPAC_DEG), _BOX_MOPAC)
         forces = np.asarray(atv.semiempirical.AM1().calc_forces(frame), dtype=np.float64)
         return frame, forces
 
@@ -478,9 +497,7 @@ class TestAM1Forces:
         _, forces, _ = ch4_forces
         assert forces.shape == (5, 3)
 
-    def test_forces_finite(
-        self, ch4_forces: tuple["molpy.Frame", "np.ndarray", "atv.semiempirical.AM1"]
-    ) -> None:
+    def test_forces_finite(self, ch4_forces: tuple["molpy.Frame", "np.ndarray", "atv.semiempirical.AM1"]) -> None:
         _, forces, _ = ch4_forces
         assert np.all(np.isfinite(forces))
 
@@ -495,9 +512,7 @@ class TestAM1Forces:
 
     # ── Physics: stationarity, non-triviality, displacement response ──
 
-    def test_forces_stationary_at_mopac_optimum(
-        self, water_optimum: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
+    def test_forces_stationary_at_mopac_optimum(self, water_optimum: tuple["molpy.Frame", "np.ndarray"]) -> None:
         """MOPAC's AM1 optimum is stationary on ATV's AM1 surface too.
 
         Gate: 5e-3 eV/Å. If ATV's AM1 is the
@@ -511,9 +526,7 @@ class TestAM1Forces:
             f"C++ case's stationarity gate {_TOL_STATIONARY_EV_A!r}"
         )
 
-    def test_forces_do_not_vanish_off_optimum(
-        self, water_distorted: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
+    def test_forces_do_not_vanish_off_optimum(self, water_distorted: tuple["molpy.Frame", "np.ndarray"]) -> None:
         """The distorted fixture keeps the stationarity gate honest.
 
         Non-triviality gate: sum of
@@ -523,13 +536,9 @@ class TestAM1Forces:
         """
         _, forces = water_distorted
         force_sq = float(np.sum(forces**2))
-        assert force_sq >= _MIN_FORCE_SQ_EV_A, (
-            f"forces vanished on distorted water (sum|F|² = {force_sq!r})"
-        )
+        assert force_sq >= _MIN_FORCE_SQ_EV_A, f"forces vanished on distorted water (sum|F|² = {force_sq!r})"
 
-    def test_distorted_forces_translation_invariance(
-        self, water_distorted: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
+    def test_distorted_forces_translation_invariance(self, water_distorted: tuple["molpy.Frame", "np.ndarray"]) -> None:
         """Σ_A F_A = 0 on the distorted fixture — this is exactly the check
         same 1e-5 eV/Å gate."""
         _, forces = water_distorted
@@ -566,8 +575,7 @@ class TestAM1Forces:
         _, forces = water_stretched
         projection = float(forces[1, 0])
         assert projection < -_TOL_STATIONARY_EV_A, (
-            f"F_x(H1) = {projection!r} eV/Å does not restore the stretched "
-            f"O-H bond (expected clearly negative)"
+            f"F_x(H1) = {projection!r} eV/Å does not restore the stretched O-H bond (expected clearly negative)"
         )
 
 
@@ -607,15 +615,15 @@ def _ch4_with_stray_carbon() -> "molpy.Frame":
     grown = molpy.Block()
     for key, extra in (("x", 0.0), ("y", 0.0), ("z", _STRAY_C_Z), ("mass", 12.011)):
         grown.insert(key, np.append(np.asarray(atoms[key], dtype=np.float64), extra))
-    grown.insert(
-        "atomic_number", np.append(np.asarray(atoms["atomic_number"]), 6).astype(np.uint32)
-    )
+    grown.insert("atomic_number", np.append(np.asarray(atoms["atomic_number"]), 6).astype(np.uint32))
     frame["atoms"] = grown
     return frame
 
 
 class TestImpossibleGeometry:
-    @pytest.mark.parametrize("factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3])
+    @pytest.mark.parametrize(
+        "factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3]
+    )
     def test_overlap_refused_before_scf_with_pair_named(self, factory) -> None:
         method = factory()
         with pytest.raises(ValueError) as excinfo:
@@ -830,9 +838,7 @@ class TestAM1BCCCharges:
         ("correction", "expected"),
         [("bcc", _ACETATE_BCC), ("abcg2", _ACETATE_ABCG2)],
     )
-    def test_acetate_matches_antechamber(
-        self, correction: str, expected: list[float]
-    ) -> None:
+    def test_acetate_matches_antechamber(self, correction: str, expected: list[float]) -> None:
         """Equivalent atoms share one charge and the total is the net charge."""
         molecule = molpy.Atomistic.from_frame(_make_acetate_frame())
         model = atv.semiempirical.AM1BCCCharges(
@@ -842,8 +848,10 @@ class TestAM1BCCCharges:
         q = model.assign(molecule)
         raw = model.last_am1_result().mulliken_charges
         np.testing.assert_allclose(
-            raw, [-0.272, 0.319, -0.596, -0.596, 0.048, 0.049, 0.049],
-            atol=_TOL_BCC, rtol=0.0,
+            raw,
+            [-0.272, 0.319, -0.596, -0.596, 0.048, 0.049, 0.049],
+            atol=_TOL_BCC,
+            rtol=0.0,
         )
         np.testing.assert_allclose(q, expected, atol=_TOL_BCC, rtol=0.0)
         assert q[2] == q[3] and q[4] == q[5] == q[6]
@@ -1047,14 +1055,11 @@ class TestIPEA:
 
 
 _GFN1_OPEN_SHELL = [
-    json.loads(line)
-    for line in (Path(__file__).parent / "data/gfn1_open_shell.jsonl").read_text().splitlines()
+    json.loads(line) for line in (Path(__file__).parent / "data/gfn1_open_shell.jsonl").read_text().splitlines()
 ]
 
 
-@pytest.mark.parametrize(
-    "pin", _GFN1_OPEN_SHELL, ids=lambda p: f"{p['case']}-{p['temperature_K']:g}K"
-)
+@pytest.mark.parametrize("pin", _GFN1_OPEN_SHELL, ids=lambda p: f"{p['case']}-{p['temperature_K']:g}K")
 def test_gfn1_open_shell(pin):
     """Energy, forces, occupations and charges of xtb 6.8.0."""
     hartree, bohr = 27.211386245988, 1 / 1.8897261245650618  # eV, Å
@@ -1085,9 +1090,7 @@ def test_gfn1_open_shell(pin):
     assert method.last_electron_count() == pytest.approx(sum(pin["occupations"]), abs=1e-9)
     if kelvin == 0:
         pairs = np.count_nonzero(occupations == 2)
-        assert occupations.tolist() == [2] * pairs + [1] * unpaired + [0] * (
-            len(occupations) - pairs - unpaired
-        )
+        assert occupations.tolist() == [2] * pairs + [1] * unpaired + [0] * (len(occupations) - pairs - unpaired)
         assert method.last_entropy() == 0
     # The reference code's own Boltzmann constant [Hartree/K].
     ts = 3.166808578545117e-6 * hartree * kelvin * method.last_entropy()
@@ -1104,8 +1107,7 @@ def test_gfn1_thermal_water():
     cpu.scc_tol = 1e-11
     cpu.calc_forces(frame)
     # xtb 6.8.0
-    assert frame.meta["energy"] == pytest.approx(-5.769281985371722 * 27.211386245988,
-                                                 abs=1e-4)
+    assert frame.meta["energy"] == pytest.approx(-5.769281985371722 * 27.211386245988, abs=1e-4)
     assert cpu.last_electron_count() == pytest.approx(8, abs=1e-10)
     assert cpu.last_entropy() > 0
     assert cpu.last_internal_energy() > cpu.last_energy()
@@ -1134,7 +1136,7 @@ def test_gfn1_borrowed_evaluate_retry():
     from atomiverse._binding import _cpp
 
     xyz = np.array([[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0]])
-    for device in (["cpu", "cuda"] if hasattr(_cpp, "_CudaGFN1") else ["cpu"]):
+    for device in ["cpu", "cuda"] if hasattr(_cpp, "_CudaGFN1") else ["cpu"]:
         frame = _make_water_frame(xyz, 30)
         frame.meta["units_style"] = "metal"
         method = atv.semiempirical.GFN1(electronic_temperature=10000, device=device)
@@ -1164,6 +1166,5 @@ def test_gfn1_borrowed_evaluate_retry():
             method.max_scc = 250
         del method
         driver.run(frame)
-        assert frame.meta["energy"] == pytest.approx(-5.769281985371722 * 27.211386245988,
-                                                     abs=1e-4)
+        assert frame.meta["energy"] == pytest.approx(-5.769281985371722 * 27.211386245988, abs=1e-4)
         np.testing.assert_array_equal(frame["atoms"]["x"], xyz[:, 0])

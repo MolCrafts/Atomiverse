@@ -58,15 +58,11 @@ def test_run_tracks_unwrapped_charge_moment(frame, sim, split):
 
     sim.run(frame, 1 if split else 2)
     assert pol.dipole == pytest.approx([14.5, -15.5, 20.5], abs=1e-14, rel=0)
-    assert pol.polarization == pytest.approx(
-        [29 / 1920, -31 / 1920, 41 / 1920], abs=1e-14, rel=0
-    )
+    assert pol.polarization == pytest.approx([29 / 1920, -31 / 1920, 41 / 1920], abs=1e-14, rel=0)
     assert [pol.px, pol.py, pol.pz] == list(pol.polarization)
     if split:
         assert first[0] == pytest.approx([13.5, -14.5, 19.5], abs=1e-14, rel=0)
-        assert first[1] == pytest.approx(
-            [9 / 640, -29 / 1920, 13 / 640], abs=1e-14, rel=0
-        )
+        assert first[1] == pytest.approx([9 / 640, -29 / 1920, 13 / 640], abs=1e-14, rel=0)
 
 
 def test_run_requires_explicit_charges(frame, sim):
@@ -91,9 +87,7 @@ def test_run_unwraps_tilted_cell(frame, sim):
     frame.box = molpy.Box.from_lengths_tilts([8, 10, 12], [2, -1, 2])
     atoms = frame["atoms"]
     atoms.insert("charge", np.array([1.0, -1.0]))
-    for axis, a, b, v in zip(
-        "xyz", (107 / 16, 2.5, 11.25), (4.5, 6, 6), (5 / 8, -1, 1.5)
-    ):
+    for axis, a, b, v in zip("xyz", (107 / 16, 2.5, 11.25), (4.5, 6, 6), (5 / 8, -1, 1.5)):
         atoms.insert(axis, np.array([a, b]))
         atoms.insert("v" + axis, np.array([v, 0.0]))
     pol = ClassicalPolarization(device=sim.device)
@@ -104,9 +98,7 @@ def test_run_unwraps_tilted_cell(frame, sim):
     for axis, sign in zip("xyz", (1, -1, 1)):
         np.testing.assert_array_equal(atoms["i" + axis][order], [sign, -sign])
     assert pol.dipole == pytest.approx([125 / 16, -12.5, 18.75], abs=1e-14, rel=0)
-    assert pol.polarization == pytest.approx(
-        [25 / 3072, -5 / 384, 5 / 256], abs=1e-14, rel=0
-    )
+    assert pol.polarization == pytest.approx([25 / 3072, -5 / 384, 5 / 256], abs=1e-14, rel=0)
 
 
 def test_set_observer_checks_device(sim):

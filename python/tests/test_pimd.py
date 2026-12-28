@@ -15,9 +15,7 @@ def test_run_centroid_and_continuation(argon_frame):
     polymer = Pimd(5, 1.5, 0.05, 2, seed=29, k_external=39.948, units="lj")
     for n in (1, 2):
         polymer.run(argon_frame, n_blocks=1)
-        np.testing.assert_allclose(
-            argon_frame["atoms"]["x"], x * np.cos(0.1 * n), atol=1e-14
-        )
+        np.testing.assert_allclose(argon_frame["atoms"]["x"], x * np.cos(0.1 * n), atol=1e-14)
         assert polymer.n_beads_count() == 5
         assert polymer.radius_of_gyration_sq() == polymer.mean_bead_spread() > 0
         assert polymer.spring_constant() == pytest.approx(39.948 * 5 * (3 * np.pi) ** 2)
@@ -92,10 +90,7 @@ def test_local_pile_continues_same_stream(argon_frame):
             polymer.run(argon_frame, count)
         with pytest.raises(RuntimeError, match="before run"):
             polymer.set_local_pile(1)
-        return np.r_[
-            tuple(argon_frame["atoms"][k] for k in "xyz")
-            + (polymer.radius_of_gyration_sq(),)
-        ]
+        return np.r_[tuple(argon_frame["atoms"][k] for k in "xyz") + (polymer.radius_of_gyration_sq(),)]
 
     whole = trajectory(29, [3])
     np.testing.assert_array_equal(whole, trajectory(29, [1, 2]))

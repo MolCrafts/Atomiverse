@@ -10,9 +10,7 @@ skip_module_unless("ATV_BUILD_MINIMIZER")
 import atomiverse as atv
 from atomiverse._binding import _cpp
 
-pytestmark = pytest.mark.parametrize(
-    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"]
-)
+pytestmark = pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"])
 
 
 @pytest.mark.parametrize(
@@ -62,9 +60,7 @@ def test_constructor_rejects_invalid_steps(device, bad):
         atv.minimizer.SteepestDescent(device=device, max_step=bad)
 
 
-@pytest.mark.parametrize(
-    "mask,mass,error", [(2, 1, "fixed"), (0, 0, "mass"), (0, np.nan, "mass")]
-)
+@pytest.mark.parametrize("mask,mass,error", [(2, 1, "fixed"), (0, 0, "mass"), (0, np.nan, "mass")])
 def test_run_rejects_invalid_mask_or_mobile_mass(device, mask, mass, error):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"

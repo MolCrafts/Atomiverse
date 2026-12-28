@@ -2,6 +2,7 @@
 
 A one-dimensional partner of the same protocol: one node, y = z = 0.
 """
+
 import math
 import subprocess
 import sys
@@ -28,10 +29,9 @@ def setup(dt, steps):
 
 def coupled(exe, dt):
     steps = round(4 / dt)
-    x, v = [0., 0., 0.], [.1, 0., 0.]
-    face = velocity = work = drift = prev = last_face = last_b = 0.
-    with subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          text=True) as md:
+    x, v = [0.0, 0.0, 0.0], [0.1, 0.0, 0.0]
+    face = velocity = work = drift = prev = last_face = last_b = 0.0
+    with subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as md:
         print(setup(dt, steps), file=md.stdin, flush=True)
         check(md.stdout.readline().split() == ["ATV-SOLID-READY", "1", "lj", "3"])
         for step in range(steps + 1):
@@ -46,9 +46,9 @@ def coupled(exe, dt):
                 velocity += dt * acc / 2
                 work += (prev + force) * (face - last_face - b + last_b) / 2
             check(abs(work + force**2 / 2) < 1e-12)
-            energy = (va**2 + velocity**2)/4 + (vb**2 + (b-a)**2 + force**2 + face**2)/2
-            drift = max(drift, abs(energy - .0025))
-            error = [a-x[0], b-x[1], face-x[2], va-v[0], vb-v[1], velocity-v[2]]
+            energy = (va**2 + velocity**2) / 4 + (vb**2 + (b - a) ** 2 + force**2 + face**2) / 2
+            drift = max(drift, abs(energy - 0.0025))
+            error = [a - x[0], b - x[1], face - x[2], va - v[0], vb - v[1], velocity - v[2]]
             check(all(math.isfinite(e) and abs(e) < 1e-10 for e in error))
             prev, last_face, last_b = force, face, b
             velocity += dt * acc / 2
@@ -56,16 +56,16 @@ def coupled(exe, dt):
             # Independent monolithic mass-lumped system, including the clamp.
             for half in range(2):
                 p, q, r = x
-                f = (2*(q-p), p-2*q+r, 2*(q-2*r))
-                v = [u + dt*g/2 for u, g in zip(v, f)]
+                f = (2 * (q - p), p - 2 * q + r, 2 * (q - 2 * r))
+                v = [u + dt * g / 2 for u, g in zip(v, f)]
                 if not half:
-                    x = [y + dt*u for y, u in zip(x, v)]
+                    x = [y + dt * u for y, u in zip(x, v)]
         check(md.wait(timeout=3) == 0)
     return drift
 
 
 if __name__ == "__main__":
     exe = sys.argv[1]
-    coarse, fine = (coupled(exe, h) for h in (.04, .02))
-    check(3.8 < coarse/fine < 4.2 and fine < 2e-6)
+    coarse, fine = (coupled(exe, h) for h in (0.04, 0.02))
+    check(3.8 < coarse / fine < 4.2 and fine < 2e-6)
     print("peak energy errors", coarse, fine)

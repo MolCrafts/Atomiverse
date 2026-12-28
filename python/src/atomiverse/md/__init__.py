@@ -78,17 +78,11 @@ def _device_types(cpu_name: str, cuda_name: str) -> dict[type, str]:
 
 
 #: Components that couple the atoms to a solid; absent from a build without FEM.
-_SOLID_TYPES = tuple(
-    getattr(_cpp, name)
-    for name in ("ContinuumTie", "ElasticSolid")
-    if hasattr(_cpp, name)
-)
+_SOLID_TYPES = tuple(getattr(_cpp, name) for name in ("ContinuumTie", "ElasticSolid") if hasattr(_cpp, name))
 
 #: The live (borrowed) components of thermostatted NEMD, by device.
 _GEAR_PC_TYPES = _device_types("GearPC", "_CudaGearPC")
-_CONFIGURATIONAL_TEMPERATURE_TYPES = _device_types(
-    "ConfigurationalTemperature", "_CudaConfigurationalTemperature"
-)
+_CONFIGURATIONAL_TEMPERATURE_TYPES = _device_types("ConfigurationalTemperature", "_CudaConfigurationalTemperature")
 
 _SITE_AND_WALL_TYPES = {
     **_device_types("VirtualSites", "_CudaVirtualSites"),
@@ -111,7 +105,6 @@ _PHASE_DISPATCH: dict[type, str] = {
 }
 
 
-
 class PhaseBuilder:
     """Fluent builder returned by :meth:`MD.on` (escape hatch).
 
@@ -127,10 +120,7 @@ class PhaseBuilder:
         method_name = _PHASE_DISPATCH.get(type(component))
         if method_name is None:
             supported = ", ".join(t.__name__ for t in _PHASE_DISPATCH)
-            raise TypeError(
-                f"Cannot add {type(component).__name__} to a phase. "
-                f"Supported: {supported}"
-            )
+            raise TypeError(f"Cannot add {type(component).__name__} to a phase. Supported: {supported}")
         add = getattr(self._cpp, method_name, None)
         if add is None:
             raise TypeError("CUDA MD.on supports only FixEfield at post_force")
@@ -210,10 +200,7 @@ class MD:
         self._built = False
         if capture_buffer_bytes is not None:
             if int(capture_buffer_bytes) < 1:
-                raise ValueError(
-                    "capture_buffer_bytes must be >= 1 byte, got "
-                    f"{capture_buffer_bytes}"
-                )
+                raise ValueError(f"capture_buffer_bytes must be >= 1 byte, got {capture_buffer_bytes}")
             self._cpp.set_capture_buffer_bytes(int(capture_buffer_bytes))
         if dt is not None:
             self.set_integrator(_cpp.VelocityVerlet(dt))
@@ -299,9 +286,7 @@ class MD:
                 "run ParrinelloRahmanNPT with device='cpu'"
             )
         if type(component) is _cpp.NvtSllod and getattr(self, "_thermostatted", False):
-            raise ValueError(
-                "NvtSllod already thermostats; do not also set a thermostat"
-            )
+            raise ValueError("NvtSllod already thermostats; do not also set a thermostat")
         if gear_pc and getattr(self, "_thermostatted", False):
             raise ValueError(
                 "GearPC carries its own thermostat (GaussThermostat or "
@@ -366,9 +351,7 @@ class MD:
         Its constructor ``dt`` applies only if no component publishes a timestep.
         """
         if getattr(self, "_nvt_sllod", False):
-            raise ValueError(
-                "NvtSllod already thermostats; do not also set a thermostat"
-            )
+            raise ValueError("NvtSllod already thermostats; do not also set a thermostat")
         if getattr(self, "_gear_pc", False):
             raise ValueError(
                 "GearPC carries its own thermostat (GaussThermostat or "
@@ -382,10 +365,7 @@ class MD:
                 "NoseHooverNH with tau_T = 0 for NPH)"
             )
         if type(component) not in (_cpp.NoseHoover, _cpp.Langevin, _cpp.CSVR):
-            raise TypeError(
-                f"set_thermostat expects NoseHoover, Langevin, or CSVR, got "
-                f"{type(component).__name__}"
-            )
+            raise TypeError(f"set_thermostat expects NoseHoover, Langevin, or CSVR, got {type(component).__name__}")
         self._thermostatted = True
         self._cpp.set_thermostat(component)
         self._built = False
@@ -461,10 +441,7 @@ class MD:
         real: atm; positive means compressive).
         """
         if type(component) not in (_cpp.BerendsenBarostat,):
-            raise TypeError(
-                f"set_barostat expects BerendsenBarostat, got "
-                f"{type(component).__name__}"
-            )
+            raise TypeError(f"set_barostat expects BerendsenBarostat, got {type(component).__name__}")
         if self._deforming:
             raise ValueError("set_deform already controls the box")
         if getattr(self, "_integrator_barostats", False):
@@ -574,13 +551,18 @@ class MD:
             _cpp.ElastanceObserver,
         ):
             self._require_same_device(type(component).__name__, "cpu")
-        elif not local and not configurational and type(component) not in (
-            _cpp.InitVelocity,
-            _cpp.ZeroMomentum,
-            _cpp.FixShake,
-            _cpp.FixRattle,
-            _cpp.FixLincs,
-            *_SOLID_TYPES,
+        elif (
+            not local
+            and not configurational
+            and type(component)
+            not in (
+                _cpp.InitVelocity,
+                _cpp.ZeroMomentum,
+                _cpp.FixShake,
+                _cpp.FixRattle,
+                _cpp.FixLincs,
+                *_SOLID_TYPES,
+            )
         ):
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
@@ -594,8 +576,7 @@ class MD:
             )
         if self.device == "cuda" and type(component) is _cpp.FixLincs:
             raise ValueError(
-                "FixLincs is implemented on device='cpu' only; use FixShake "
-                "or FixRattle with device='cuda'"
+                "FixLincs is implemented on device='cpu' only; use FixShake or FixRattle with device='cuda'"
             )
         if isinstance(component, _cpp.ZeroMomentum):
             self._require_same_device("ZeroMomentum", "cpu")
@@ -701,16 +682,12 @@ class MD:
     def set_neighbor(self, component: object) -> MD:
         """Install the neighbor list (``Driver::set_neighbor``)."""
         if type(component) is not _cpp.NeighborList:
-            raise TypeError(
-                f"set_neighbor expects NeighborList, got {type(component).__name__}"
-            )
+            raise TypeError(f"set_neighbor expects NeighborList, got {type(component).__name__}")
         self._cpp.set_neighbor(component)
         self._built = False
         return self
 
-    def set_pressure_series(
-        self, path: str, every: int, epsilon_ev: float, direction: int
-    ) -> MD:
+    def set_pressure_series(self, path: str, every: int, epsilon_ev: float, direction: int) -> MD:
         """Record −P* during one continuous CUDA run.
 
         ``NvtSllod`` restarts its strain clock when the driver is built
@@ -782,17 +759,14 @@ class MD:
         An unsupported component raises ``TypeError`` naming the
         supported ones for this device.
         """
-        supported_types = (
-            _CUDA_RECORDER_TYPES if self.device == "cuda" else _RECORDER_TYPES
-        )
+        supported_types = _CUDA_RECORDER_TYPES if self.device == "cuda" else _RECORDER_TYPES
         if type(component) in supported_types:
             self._cpp.set_record(component)
             self._built = False
             return self
         supported = ", ".join(t.__name__ for t in supported_types) or "none"
         raise TypeError(
-            f"set_record on device {self.device!r} does not support "
-            f"{type(component).__name__}. Supported: {supported}"
+            f"set_record on device {self.device!r} does not support {type(component).__name__}. Supported: {supported}"
         )
 
     def on(self, phase: str) -> PhaseBuilder:
@@ -947,6 +921,7 @@ _MD_EVALUATORS = (
 if has_domain("kspace"):
     _MD_EVALUATORS += (_cpp.KSpacePPPMTip4p, _cpp.PairLJPME)
 
+
 def ClassicalPolarization(*, device: str = "cpu"):
     """Measure the itinerant dipole and polarization after each local MD step.
 
@@ -980,9 +955,7 @@ def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     average ``mean_temperature`` = <N>/(k_B <D>) on it. The CUDA observer
     keeps its sums on the device and publishes them when ``run`` returns.
     """
-    return backend_type(
-        device, "ConfigurationalTemperature", "_CudaConfigurationalTemperature"
-    )(every)
+    return backend_type(device, "ConfigurationalTemperature", "_CudaConfigurationalTemperature")(every)
 
 
 __all__ = [

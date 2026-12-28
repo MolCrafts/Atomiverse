@@ -82,7 +82,7 @@ from atomiverse import units
 from atomiverse.md import MD, FixEfield
 from atomiverse.md.integrator import VelocityVerlet
 
-units.annotate(frame, "real")       # existing data: Angstrom, fs, amu, e
+units.annotate(frame, "real")  # existing data: Angstrom, fs, amu, e
 sim = MD(units="real")
 sim.set_integrator(VelocityVerlet(0.5))
 sim.set_evaluator(FixEfield(0.02, 0.0, 0.0))  # V/Angstrom

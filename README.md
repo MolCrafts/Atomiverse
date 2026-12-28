@@ -34,11 +34,13 @@ import molpy as mp
 import atomiverse as atv
 from atomiverse.pw import PW, GthPseudopotential
 
-silicon = mp.io.read_xyz(mp.io.Text("""2
+silicon = mp.io.read_xyz(
+    mp.io.Text("""2
 Lattice="0 2.715 2.715 2.715 0 2.715 2.715 2.715 0"
 Si 0       0       0
 Si 1.4375  1.3575  1.3575
-"""))
+""")
+)
 silicon.meta["units_style"] = "metal"
 mp.Element.fill_atomic_numbers(silicon)
 mp.Element.fill_masses(silicon)

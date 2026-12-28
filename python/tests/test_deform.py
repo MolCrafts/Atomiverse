@@ -56,9 +56,7 @@ def test_set_deform_preserves_fractional_positions(device, mode, axis, rate, til
             np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=0)
             order = np.argsort(sample["atoms"]["tag"])
             xyz = np.stack([sample["atoms"][k] for k in "xyz"])[:, order]
-            np.testing.assert_allclose(
-                np.linalg.solve(actual, xyz), fractional, rtol=1e-12
-            )
+            np.testing.assert_allclose(np.linalg.solve(actual, xyz), fractional, rtol=1e-12)
 
 
 @pytest.mark.parametrize(
@@ -139,6 +137,4 @@ def test_set_deform_returns_requested_virial_after_compression(device, tmp_path,
     np.testing.assert_allclose(np.ptp(frame["atoms"]["x"]), distance, rtol=1e-12)
     inv6 = distance**-6
     xx = 24 * inv6 * (2 * inv6 - 1)
-    np.testing.assert_allclose(
-        frame.meta["stress"], [xx, 0, 0, 0, 0, 0], rtol=1e-9, atol=1e-12
-    )
+    np.testing.assert_allclose(frame.meta["stress"], [xx, 0, 0, 0, 0, 0], rtol=1e-9, atol=1e-12)

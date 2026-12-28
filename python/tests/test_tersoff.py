@@ -62,9 +62,7 @@ def test_run_requires_metal_units():
 
 def test_run_requires_positive_shifted_distance():
     term = Tersoff(TEXT, {14: "Si"}, shift=-2)
-    driver = atv.Evaluate(units="metal").set_neighbor(
-        atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3)
-    )
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
     with pytest.raises(ValueError, match="positive"):
         driver.set_evaluator(term).run(_dimer())
 

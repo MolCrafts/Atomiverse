@@ -82,8 +82,7 @@ def _run(term, frame, device):
 
 def _cuda(name, *flags):
     """Marks of a row that needs the CUDA class ``name``."""
-    return [*(needs(f) for f in flags),
-            pytest.mark.skipif(not hasattr(_cpp, name), reason="needs ATV_BUILD_CUDA")]
+    return [*(needs(f) for f in flags), pytest.mark.skipif(not hasattr(_cpp, name), reason="needs ATV_BUILD_CUDA")]
 
 
 def _cuda_gb(name):
@@ -118,12 +117,13 @@ def _cuda_rks(frame):
         pytest.param(lambda f: _run(atv.scf.RHF("STO-3G"), f, "cpu"), id="RHF-cpu", marks=_HF),
         pytest.param(lambda f: _run(atv.semiempirical.GFN0(), f, "cpu"), id="GFN0-cpu", marks=_SQM),
         pytest.param(lambda f: _run(atv.semiempirical.GFN1(), f, "cpu"), id="GFN1-cpu", marks=_SQM),
-        pytest.param(lambda f: _run(_cuda_gb("GbObc1"), f, "cuda"), id="GbObc1-cuda",
-                     marks=_cuda("_CudaGbObc1")),
-        pytest.param(lambda f: _run(_cuda_gb("GbObc2"), f, "cuda"), id="GbObc2-cuda",
-                     marks=_cuda("_CudaGbObc2")),
-        pytest.param(lambda f: _run(atv.semiempirical.GFN1(device="cuda"), f, "cuda"), id="GFN1-cuda",
-                     marks=_cuda("_CudaGFN1", "ATV_BUILD_SEMIEMPIRICAL")),
+        pytest.param(lambda f: _run(_cuda_gb("GbObc1"), f, "cuda"), id="GbObc1-cuda", marks=_cuda("_CudaGbObc1")),
+        pytest.param(lambda f: _run(_cuda_gb("GbObc2"), f, "cuda"), id="GbObc2-cuda", marks=_cuda("_CudaGbObc2")),
+        pytest.param(
+            lambda f: _run(atv.semiempirical.GFN1(device="cuda"), f, "cuda"),
+            id="GFN1-cuda",
+            marks=_cuda("_CudaGFN1", "ATV_BUILD_SEMIEMPIRICAL"),
+        ),
         pytest.param(_cuda_rhf, id="RHF-cuda", marks=_cuda("CudaRHF", "ATV_BUILD_HF")),
         pytest.param(_cuda_rks, id="RKS-cuda", marks=_cuda("CudaRKS", "ATV_BUILD_HF")),
     ],

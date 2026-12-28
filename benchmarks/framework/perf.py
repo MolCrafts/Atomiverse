@@ -48,15 +48,30 @@ SEED = 20261223
 # nvidia-smi clocks_event_reasons bits. Idle, the application-clock setting
 # and the display-clock setting are configuration, not contamination.
 EVENT_REASONS = {
-    0x1: "gpu_idle", 0x2: "applications_clocks_setting", 0x4: "sw_power_cap",
-    0x8: "hw_slowdown", 0x10: "sync_boost", 0x20: "sw_thermal_slowdown",
-    0x40: "hw_thermal_slowdown", 0x80: "hw_power_brake_slowdown",
+    0x1: "gpu_idle",
+    0x2: "applications_clocks_setting",
+    0x4: "sw_power_cap",
+    0x8: "hw_slowdown",
+    0x10: "sync_boost",
+    0x20: "sw_thermal_slowdown",
+    0x40: "hw_thermal_slowdown",
+    0x80: "hw_power_brake_slowdown",
     0x100: "display_clock_setting",
 }
 BENIGN_REASONS = 0x1 | 0x2 | 0x100
-SMI_FIELDS = ("name", "uuid", "compute_cap", "clocks.sm", "clocks.max.sm", "clocks.mem",
-              "power.limit", "persistence_mode", "temperature.gpu",
-              "clocks_event_reasons.active", "utilization.gpu")
+SMI_FIELDS = (
+    "name",
+    "uuid",
+    "compute_cap",
+    "clocks.sm",
+    "clocks.max.sm",
+    "clocks.mem",
+    "power.limit",
+    "persistence_mode",
+    "temperature.gpu",
+    "clocks_event_reasons.active",
+    "utilization.gpu",
+)
 
 
 class Strict(BaseModel):
@@ -152,6 +167,7 @@ class Build(Strict):
 
 class GpuSnapshot(Strict):
     """One nvidia-smi row; None where the driver reports N/A."""
+
     time: float
     name: str
     uuid: str
@@ -187,6 +203,7 @@ class Statistics(Strict):
 
 class PerfResult(Strict):
     """One case and variant: the raw atv_perf object plus what Python adds."""
+
     schema_: Literal["atomiverse.perf-result/1"] = Field(alias="schema")
     case: CaseRef
     status: Literal["ok", "wrong_answer", "error"]
@@ -212,8 +229,16 @@ class PerfResult(Strict):
 
     def key(self) -> tuple:
         p = self.case.params
-        return (self.case.id, self.case.variant, self.case.backend, p.size, p.steps, p.warmup,
-                p.threads, tuple(sorted(p.options.items())))
+        return (
+            self.case.id,
+            self.case.variant,
+            self.case.backend,
+            p.size,
+            p.steps,
+            p.warmup,
+            p.threads,
+            tuple(sorted(p.options.items())),
+        )
 
     def dump(self) -> dict:
         return self.model_dump(mode="json", by_alias=True)
@@ -241,8 +266,7 @@ class ComparisonRow(Strict):
 
 
 class PerfComparison(Strict):
-    schema_: Literal["atomiverse.perf-comparison/1"] = Field(alias="schema",
-                                                            default=COMPARISON_SCHEMA)
+    schema_: Literal["atomiverse.perf-comparison/1"] = Field(alias="schema", default=COMPARISON_SCHEMA)
     a: list[str]
     b: list[str]
     seed: int
@@ -253,6 +277,7 @@ class PerfComparison(Strict):
 
 # ───────────────────────────────────────────────────────────── statistics ──
 
+
 def _percentile(sorted_values: list[float], q: float) -> float:
     """Linear interpolation between closest ranks (numpy's default)."""
     pos = (len(sorted_values) - 1) * q
@@ -261,20 +286,21 @@ def _percentile(sorted_values: list[float], q: float) -> float:
     return sorted_values[lo] + (sorted_values[hi] - sorted_values[lo]) * (pos - lo)
 
 
-def bootstrap_median_ci(values: list[float], seed: int = SEED,
-                        draws: int = BOOTSTRAP_DRAWS) -> tuple[float, float]:
+def bootstrap_median_ci(values: list[float], seed: int = SEED, draws: int = BOOTSTRAP_DRAWS) -> tuple[float, float]:
     rng = random.Random(seed)
     n = len(values)
     meds = sorted(stats.median(rng.choices(values, k=n)) for _ in range(draws))
     return _percentile(meds, 0.025), _percentile(meds, 0.975)
 
 
-def bootstrap_ratio_ci(a: list[float], b: list[float], seed: int = SEED,
-                       draws: int = BOOTSTRAP_DRAWS) -> tuple[float, float]:
+def bootstrap_ratio_ci(
+    a: list[float], b: list[float], seed: int = SEED, draws: int = BOOTSTRAP_DRAWS
+) -> tuple[float, float]:
     """95% CI of median(B) / median(A), resampling both sets."""
     rng = random.Random(seed)
-    ratios = sorted(stats.median(rng.choices(b, k=len(b))) / stats.median(rng.choices(a, k=len(a)))
-                    for _ in range(draws))
+    ratios = sorted(
+        stats.median(rng.choices(b, k=len(b))) / stats.median(rng.choices(a, k=len(a))) for _ in range(draws)
+    )
     return _percentile(ratios, 0.025), _percentile(ratios, 0.975)
 
 
@@ -287,13 +313,22 @@ def summarize(samples: list[Sample], seed: int = SEED) -> Statistics:
         raise ValueError("samples of one result must cover the same units")
     med = stats.median(seconds)
     ci = bootstrap_median_ci(seconds, seed) if len(seconds) > 1 else (None, None)
-    return Statistics(n=len(seconds), unit=samples[0].unit, units_per_sample=samples[0].units,
-                      median_s=med, mad_s=stats.median(abs(x - med) for x in seconds),
-                      min_s=min(seconds), max_s=max(seconds), ci_low_s=ci[0], ci_high_s=ci[1],
-                      median_per_unit_s=med / samples[0].units)
+    return Statistics(
+        n=len(seconds),
+        unit=samples[0].unit,
+        units_per_sample=samples[0].units,
+        median_s=med,
+        mad_s=stats.median(abs(x - med) for x in seconds),
+        min_s=min(seconds),
+        max_s=max(seconds),
+        ci_low_s=ci[0],
+        ci_high_s=ci[1],
+        median_per_unit_s=med / samples[0].units,
+    )
 
 
 # ─────────────────────────────────────────────────────────── eligibility ──
+
 
 def reasons_named(bits: int) -> list[str]:
     return [name for bit, name in EVENT_REASONS.items() if bits & bit] or [f"0x{bits:x}"]
@@ -304,9 +339,14 @@ def loaded_samples(r: PerfResult) -> list[GpuSnapshot]:
     idle. The sampler watches the whole process; setup (context creation, CPU
     twin, warm-up) and, after a merge, the other side's rounds are not what
     the samples measured. Back-to-back samples make their intervals contiguous."""
-    return [s for s in r.gpu_clocks.during
-            if any(x.start_unix_s <= s.time <= x.end_unix_s for x in r.samples)
-            and s.event_reasons is not None and not s.event_reasons & 0x1 and s.clocks_sm]
+    return [
+        s
+        for s in r.gpu_clocks.during
+        if any(x.start_unix_s <= s.time <= x.end_unix_s for x in r.samples)
+        and s.event_reasons is not None
+        and not s.event_reasons & 0x1
+        and s.clocks_sm
+    ]
 
 
 def clock_problems(r: PerfResult) -> tuple[list[str], float | None]:
@@ -319,8 +359,12 @@ def clock_problems(r: PerfResult) -> tuple[list[str], float | None]:
         return ["no samples"], None
     loaded = loaded_samples(r)
     if not loaded:
-        return [("no GPU clock reading inside the timed samples (raise --steps or --repeats "
-                 "past the 100 ms nvidia-smi period)")], None
+        return [
+            (
+                "no GPU clock reading inside the timed samples (raise --steps or --repeats "
+                "past the 100 ms nvidia-smi period)"
+            )
+        ], None
     problems = []
     sm = [s.clocks_sm for s in loaded]
     if max(sm) > (1 + CLOCK_TOLERANCE) * min(sm):
@@ -372,24 +416,41 @@ def verified(r: PerfResult) -> bool:
     return any(c.kind in ("cpu_twin", "oracle") for c in r.checks)
 
 
-def compare(a: PerfResult, b: PerfResult, *, threshold: float | None = None,
-            floor_seconds: float | None = None, seed: int = SEED) -> ComparisonRow:
+def compare(
+    a: PerfResult,
+    b: PerfResult,
+    *,
+    threshold: float | None = None,
+    floor_seconds: float | None = None,
+    seed: int = SEED,
+) -> ComparisonRow:
     if a.key() != b.key():
         raise ValueError(f"cannot pair {a.key()} with {b.key()}")
     t = threshold if threshold is not None else a.case.threshold
     floor = floor_seconds if floor_seconds is not None else a.case.floor_seconds
-    row = {"case": a.case.id, "variant": a.case.variant, "backend": a.case.backend,
-               "params": a.case.params.model_dump(), "threshold": t, "floor_seconds": floor,
-               "n_a": len(a.samples), "n_b": len(b.samples), "median_a_s": None, "median_b_s": None,
-               "ratio": None, "ci_low": None, "ci_high": None, "reason": None}
+    row = {
+        "case": a.case.id,
+        "variant": a.case.variant,
+        "backend": a.case.backend,
+        "params": a.case.params.model_dump(),
+        "threshold": t,
+        "floor_seconds": floor,
+        "n_a": len(a.samples),
+        "n_b": len(b.samples),
+        "median_a_s": None,
+        "median_b_s": None,
+        "ratio": None,
+        "ci_low": None,
+        "ci_high": None,
+        "reason": None,
+    }
     problems = ineligibility(a, b)
     if problems:
         return ComparisonRow(**row | {"verdict": "ineligible", "reason": "; ".join(problems)})
     sa, sb = [s.seconds for s in a.samples], [s.seconds for s in b.samples]
     row |= {"median_a_s": stats.median(sa), "median_b_s": stats.median(sb)}
     if not (verified(a) and verified(b)):
-        return ComparisonRow(**row | {"verdict": "unverified",
-                                      "reason": "no cpu_twin or oracle check: raw times only"})
+        return ComparisonRow(**row | {"verdict": "unverified", "reason": "no cpu_twin or oracle check: raw times only"})
     lo, hi = bootstrap_ratio_ci(sa, sb, seed)
     material = abs(row["median_b_s"] - row["median_a_s"]) > floor
     if lo > 1 + t and material:
@@ -400,11 +461,13 @@ def compare(a: PerfResult, b: PerfResult, *, threshold: float | None = None,
         verdict = "unchanged"
     else:
         verdict = "inconclusive"
-    return ComparisonRow(**row | {"verdict": verdict, "ratio": row["median_b_s"] / row["median_a_s"],
-                                  "ci_low": lo, "ci_high": hi})
+    return ComparisonRow(
+        **row | {"verdict": verdict, "ratio": row["median_b_s"] / row["median_a_s"], "ci_low": lo, "ci_high": hi}
+    )
 
 
 # ──────────────────────────────────────────────────────────────── files ──
+
 
 def load_results(path: Path) -> list[PerfResult]:
     """A result file, or every *.json result in a directory."""
@@ -421,46 +484,54 @@ def load_results(path: Path) -> list[PerfResult]:
     return out
 
 
-def compare_paths(a: Path, b: Path, *, threshold: float | None = None,
-                  floor_seconds: float | None = None, seed: int = SEED) -> PerfComparison:
+def compare_paths(
+    a: Path, b: Path, *, threshold: float | None = None, floor_seconds: float | None = None, seed: int = SEED
+) -> PerfComparison:
     left = {r.key(): r for r in load_results(a)}
     right = {r.key(): r for r in load_results(b)}
     common = [k for k in left if k in right]
     if not common:
         raise ValueError("no result in A pairs with one in B (case, variant, backend, params)")
-    rows = [compare(left[k], right[k], threshold=threshold, floor_seconds=floor_seconds, seed=seed)
-            for k in common]
+    rows = [compare(left[k], right[k], threshold=threshold, floor_seconds=floor_seconds, seed=seed) for k in common]
     return PerfComparison(a=[str(a)], b=[str(b)], seed=seed, rows=rows)
 
 
 def comparison_table(c: PerfComparison) -> str:
-    lines = ["| case | variant | n A/B | median A | median B | ratio [95% CI] | verdict |",
-             "| --- | --- | --- | --- | --- | --- | --- |"]
+    lines = [
+        "| case | variant | n A/B | median A | median B | ratio [95% CI] | verdict |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
     for r in c.rows:
-        ratio = (f"{r.ratio:.4f} [{r.ci_low:.4f}, {r.ci_high:.4f}]" if r.ratio is not None else "-")
-        med = (lambda v: f"{v * 1e3:.4f} ms" if v is not None else "-")
+        ratio = f"{r.ratio:.4f} [{r.ci_low:.4f}, {r.ci_high:.4f}]" if r.ratio is not None else "-"
+        med = lambda v: f"{v * 1e3:.4f} ms" if v is not None else "-"
         verdict = r.verdict + (f" ({r.reason})" if r.reason else "")
-        lines.append(f"| {r.case} | {r.variant} | {r.n_a}/{r.n_b} | {med(r.median_a_s)} | "
-                     f"{med(r.median_b_s)} | {ratio} | {verdict} |")
+        lines.append(
+            f"| {r.case} | {r.variant} | {r.n_a}/{r.n_b} | {med(r.median_a_s)} | "
+            f"{med(r.median_b_s)} | {ratio} | {verdict} |"
+        )
     return "\n".join(lines) + "\n"
 
 
 def results_table(results: list[PerfResult]) -> str:
-    lines = ["| case | variant | status | n | median / unit | MAD | checks |",
-             "| --- | --- | --- | --- | --- | --- | --- |"]
+    lines = [
+        "| case | variant | status | n | median / unit | MAD | checks |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
     for r in results:
         s = r.statistics
         checks = f"{sum(c.passed for c in r.checks)}/{len(r.checks)}"
         if not verified(r):
             checks += " (unverified)"
-        lines.append(f"| {r.case.id} | {r.case.variant} | {r.status} | {s.n if s else 0} | "
-                     + (f"{s.median_per_unit_s * 1e6:.3f} us/{s.unit} | {s.mad_s / s.median_s:.2%} | "
-                        if s else "- | - | ")
-                     + f"{checks} |")
+        lines.append(
+            f"| {r.case.id} | {r.case.variant} | {r.status} | {s.n if s else 0} | "
+            + (f"{s.median_per_unit_s * 1e6:.3f} us/{s.unit} | {s.mad_s / s.median_s:.2%} | " if s else "- | - | ")
+            + f"{checks} |"
+        )
     return "\n".join(lines) + "\n"
 
 
 # ──────────────────────────────────────────────────────────── execution ──
+
 
 def _float(text: str) -> float | None:
     try:
@@ -476,19 +547,24 @@ def parse_smi_row(line: str, when: float) -> GpuSnapshot:
     v = dict(zip(SMI_FIELDS, cells))
     reasons = v["clocks_event_reasons.active"]
     na = ("[N/A]", "N/A", "[Not Supported]", "")
-    return GpuSnapshot(time=when, name=v["name"], uuid=v["uuid"],
-                       compute_cap=None if v["compute_cap"] in na else v["compute_cap"],
-                       clocks_sm=_float(v["clocks.sm"]), clocks_max_sm=_float(v["clocks.max.sm"]),
-                       clocks_mem=_float(v["clocks.mem"]), power_limit=_float(v["power.limit"]),
-                       persistence_mode=None if v["persistence_mode"] in na else v["persistence_mode"],
-                       temperature=_float(v["temperature.gpu"]),
-                       event_reasons=None if reasons in na else int(reasons, 16),
-                       utilization=_float(v["utilization.gpu"]))
+    return GpuSnapshot(
+        time=when,
+        name=v["name"],
+        uuid=v["uuid"],
+        compute_cap=None if v["compute_cap"] in na else v["compute_cap"],
+        clocks_sm=_float(v["clocks.sm"]),
+        clocks_max_sm=_float(v["clocks.max.sm"]),
+        clocks_mem=_float(v["clocks.mem"]),
+        power_limit=_float(v["power.limit"]),
+        persistence_mode=None if v["persistence_mode"] in na else v["persistence_mode"],
+        temperature=_float(v["temperature.gpu"]),
+        event_reasons=None if reasons in na else int(reasons, 16),
+        utilization=_float(v["utilization.gpu"]),
+    )
 
 
 def smi_argv(gpu: str, period_ms: int | None = None) -> list[str]:
-    argv = ["nvidia-smi", "-i", gpu, f"--query-gpu={','.join(SMI_FIELDS)}",
-            "--format=csv,noheader,nounits"]
+    argv = ["nvidia-smi", "-i", gpu, f"--query-gpu={','.join(SMI_FIELDS)}", "--format=csv,noheader,nounits"]
     return argv + ([f"-lms={period_ms}"] if period_ms else [])
 
 
@@ -517,8 +593,9 @@ class GpuSampler:
     def __enter__(self) -> Self:
         self.before = smi_snapshot(self.gpu)
         self.log = tempfile.TemporaryFile("w+")
-        self.proc = subprocess.Popen(smi_argv(self.gpu, self.period_ms), stdout=self.log,
-                                     stderr=subprocess.DEVNULL, text=True)
+        self.proc = subprocess.Popen(
+            smi_argv(self.gpu, self.period_ms), stdout=self.log, stderr=subprocess.DEVNULL, text=True
+        )
         self.start = time.time()
         return self
 
@@ -558,17 +635,46 @@ def harness_env(threads: int) -> dict[str, str]:
     return env
 
 
-def run_harness(binary: Path, case: str, variant: str, *, size: int | None = None,
-                steps: int | None = None, repeats: int = 5, warmup: int = 1, threads: int = 1,
-                device: int = 0, timing: str = "off", artifacts: Path | None = None,
-                backend: str = "cuda", source: dict | None = None,
-                params: tuple[str, ...] = ()) -> tuple[int, list[PerfResult], str]:
+def run_harness(
+    binary: Path,
+    case: str,
+    variant: str,
+    *,
+    size: int | None = None,
+    steps: int | None = None,
+    repeats: int = 5,
+    warmup: int = 1,
+    threads: int = 1,
+    device: int = 0,
+    timing: str = "off",
+    artifacts: Path | None = None,
+    backend: str = "cuda",
+    source: dict | None = None,
+    params: tuple[str, ...] = (),
+) -> tuple[int, list[PerfResult], str]:
     """One atv_perf process for one case and variant, with GPU observation."""
     with tempfile.TemporaryDirectory() as tmp:
         raw = Path(tmp) / "raw.json"
-        argv = [str(binary), "run", "--case", case, "--variant", variant, "--repeats", str(repeats),
-                "--warmup", str(warmup), "--threads", str(threads), "--device", str(device),
-                "--timing", timing, "--json", str(raw)]
+        argv = [
+            str(binary),
+            "run",
+            "--case",
+            case,
+            "--variant",
+            variant,
+            "--repeats",
+            str(repeats),
+            "--warmup",
+            str(warmup),
+            "--threads",
+            str(threads),
+            "--device",
+            str(device),
+            "--timing",
+            timing,
+            "--json",
+            str(raw),
+        ]
         argv += ["--size", str(size)] if size is not None else []
         argv += ["--steps", str(steps)] if steps is not None else []
         argv += ["--artifacts", str(artifacts)] if artifacts is not None else []
@@ -635,13 +741,22 @@ def selected(binary: Path, case: str, variant: str | None) -> list[tuple[dict, s
     return jobs
 
 
-def perf_run(binary: Path, case: str, variant: str | None, out: Path, *, root: Path,
-             source_manifest: Path | None = None, **options) -> tuple[int, list[PerfResult]]:
+def perf_run(
+    binary: Path,
+    case: str,
+    variant: str | None,
+    out: Path,
+    *,
+    root: Path,
+    source_manifest: Path | None = None,
+    **options,
+) -> tuple[int, list[PerfResult]]:
     code, results = 0, []
     source = source_identity(root, source_manifest)
     for desc, v in selected(binary, case, variant):
-        rc, rs, log = run_harness(binary, desc["id"], v, backend=desc["backend"], source=source,
-                                  artifacts=out / "artifacts", **options)
+        rc, rs, log = run_harness(
+            binary, desc["id"], v, backend=desc["backend"], source=source, artifacts=out / "artifacts", **options
+        )
         print(log, end="")
         code = max(code, rc)
         for r in rs:
@@ -659,8 +774,11 @@ def merge(rounds: list[PerfResult]) -> PerfResult:
     worst = max(rounds, key=lambda r: order[r.status])
     clocks = None
     if all(r.gpu_clocks for r in rounds):
-        clocks = GpuClocks(before=rounds[0].gpu_clocks.before, after=rounds[-1].gpu_clocks.after,
-                           during=[s for r in rounds for s in r.gpu_clocks.during])
+        clocks = GpuClocks(
+            before=rounds[0].gpu_clocks.before,
+            after=rounds[-1].gpu_clocks.after,
+            during=[s for r in rounds for s in r.gpu_clocks.during],
+        )
     merged = first.model_copy(deep=True)
     merged.status, merged.reason = worst.status, worst.reason
     merged.samples = [s for r in rounds for s in r.samples]
@@ -673,10 +791,20 @@ def merge(rounds: list[PerfResult]) -> PerfResult:
     return merged
 
 
-def perf_ab(binary_a: Path, binary_b: Path, case: str, variant: str | None, out: Path, *,
-            rounds: int, root: Path, threshold: float | None = None,
-            floor_seconds: float | None = None, source_manifest: Path | None = None,
-            **options) -> PerfComparison:
+def perf_ab(
+    binary_a: Path,
+    binary_b: Path,
+    case: str,
+    variant: str | None,
+    out: Path,
+    *,
+    rounds: int,
+    root: Path,
+    threshold: float | None = None,
+    floor_seconds: float | None = None,
+    source_manifest: Path | None = None,
+    **options,
+) -> PerfComparison:
     """Interleave A and B (ABBA order) on one device; pool each side's samples."""
     if rounds < 1:
         raise ValueError("--rounds must be positive")
@@ -688,10 +816,9 @@ def perf_ab(binary_a: Path, binary_b: Path, case: str, variant: str | None, out:
     for desc, v in jobs_a:
         sides: dict[str, list[PerfResult]] = {"a": [], "b": []}
         for k in range(rounds):
-            for side in (("a", "b") if k % 2 == 0 else ("b", "a")):
+            for side in ("a", "b") if k % 2 == 0 else ("b", "a"):
                 binary = binary_a if side == "a" else binary_b
-                _, rs, log = run_harness(binary, desc["id"], v, backend=desc["backend"],
-                                         source=source, **options)
+                _, rs, log = run_harness(binary, desc["id"], v, backend=desc["backend"], source=source, **options)
                 print(f"[round {k + 1} {side.upper()}] {log}", end="")
                 sides[side] += rs
         a, b = merge(sides["a"]), merge(sides["b"])

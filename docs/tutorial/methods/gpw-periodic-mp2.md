@@ -45,8 +45,7 @@ atoms.insert("mass", np.full(len(xyz), 1.008))
 for axis, values in zip("xyz", xyz.T):
     atoms.insert(axis, values * bohr)
 frame["atoms"] = atoms
-method = GpwDft([Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 320, "PBE",
-                tol=1e-11, residual_tol=1e-11, eps_default=1e-10)
+method = GpwDft([Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 320, "PBE", tol=1e-11, residual_tol=1e-11, eps_default=1e-10)
 method.build(frame)
 if not method.calc_energy(frame).converged:
     raise RuntimeError("PBE did not converge")

@@ -44,8 +44,10 @@ def test_ineligible_on_gpu_mismatch():
 
 
 def test_wrong_answer_never_gets_a_ratio():
-    for a, b in ((result(BASE, status="wrong_answer"), result(BASE)),
-                 (result(BASE), result(BASE, status="wrong_answer"))):
+    for a, b in (
+        (result(BASE, status="wrong_answer"), result(BASE)),
+        (result(BASE), result(BASE, status="wrong_answer")),
+    ):
         row = compare(a, b)
         assert row.verdict == "ineligible" and "wrong_answer" in row.reason
         assert row.ratio is None and row.ci_low is None and row.median_a_s is None

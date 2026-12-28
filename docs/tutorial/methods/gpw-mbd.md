@@ -254,7 +254,7 @@ Offline re-pin (human only):
 ```python
 # coords Å→Bohr with ATV factor; lattice diag(12*kA2B); free-atom alpha_0, C6, R_vdw
 # k_grid=(2,2,2); beta=0.83
-mbd_energy(coords, alpha_0, C6, R_vdw, beta=0.83, lattice=lattice, k_grid=(2,2,2))
+mbd_energy(coords, alpha_0, C6, R_vdw, beta=0.83, lattice=lattice, k_grid=(2, 2, 2))
 # → -1.4965720704989138e-03 Ha
 ```
 

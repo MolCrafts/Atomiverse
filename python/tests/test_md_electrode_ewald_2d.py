@@ -41,8 +41,6 @@ def test_run_keeps_diagnostics_after_driver_release():
     q = np.asarray(frame["atoms"]["charge"])
     assert q[0] < 0 < q[1]
     matrix = np.reshape(bo.last_matrix, (2, 2))
-    np.testing.assert_allclose(
-        matrix @ q, np.array([0, 1]) + bo.potential_offset, atol=1e-12, rtol=0
-    )
+    np.testing.assert_allclose(matrix @ q, np.array([0, 1]) + bo.potential_offset, atol=1e-12, rtol=0)
     assert bo.constrained_residual < 1e-12
     assert frame.meta["energy"] == pytest.approx(q @ matrix @ q / 2, rel=1e-12)

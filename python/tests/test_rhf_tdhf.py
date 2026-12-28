@@ -50,16 +50,12 @@ def test_run_retains_reference_and_returns_owned_arrays(response):
     assert dipole.shape == (1, 3)
     assert 0 < triplet.energy_ev[0] < energy[0]
     assert strength[0] > 0 and np.linalg.norm(dipole) > 0
-    np.testing.assert_array_equal(
-        response.solve(1, atv.scf.ExcitationChannel.singlet).energy_ev, energy
-    )
+    np.testing.assert_array_equal(response.solve(1, atv.scf.ExcitationChannel.singlet).energy_ev, energy)
 
 
 def test_run_rejects_unstable_triplet():
     rhf = atv.scf.RHF("STO-3G")
     rhf.calc_energy(h2_frame(1.5))
     assert rhf.converged()
-    with pytest.raises(
-        RuntimeError, match=r"triplet \(A \+ B\) block of the reference is unstable"
-    ):
+    with pytest.raises(RuntimeError, match=r"triplet \(A \+ B\) block of the reference is unstable"):
         atv.scf.TDHF(rhf).solve(1, atv.scf.ExcitationChannel.triplet)

@@ -20,13 +20,16 @@ def test_raw_harness_object_validates_and_round_trips():
     assert PerfResult.model_validate(dumped) == r
 
 
-@pytest.mark.parametrize("path,value", [
-    (("status",), "fast"),
-    (("schema",), "atomiverse.perf-result/2"),
-    (("case", "scope"), "whole_program"),
-    (("checks", 0, "kind"), "self_consistency"),
-    (("samples", 0, "units"), 0),
-])
+@pytest.mark.parametrize(
+    "path,value",
+    [
+        (("status",), "fast"),
+        (("schema",), "atomiverse.perf-result/2"),
+        (("case", "scope"), "whole_program"),
+        (("checks", 0, "kind"), "self_consistency"),
+        (("samples", 0, "units"), 0),
+    ],
+)
 def test_contract_violations_are_rejected(path, value):
     raw = copy.deepcopy(RAW)
     target = raw
@@ -50,7 +53,9 @@ def test_cpu_result_has_no_device():
 
 
 def test_statistics_are_seeded_and_robust():
-    samples = [Sample(seconds=s, units=400, unit="step", start_unix_s=0, end_unix_s=s) for s in (1.0, 1.1, 0.9, 1.05, 5.0)]
+    samples = [
+        Sample(seconds=s, units=400, unit="step", start_unix_s=0, end_unix_s=s) for s in (1.0, 1.1, 0.9, 1.05, 5.0)
+    ]
     s = summarize(samples)
     assert s.n == 5 and s.median_s == 1.05 and s.min_s == 0.9 and s.max_s == 5.0
     assert s.mad_s == pytest.approx(0.05)
@@ -61,4 +66,9 @@ def test_statistics_are_seeded_and_robust():
 
 def test_statistics_refuse_mixed_units():
     with pytest.raises(ValueError):
-        summarize([Sample(seconds=1, units=400, unit="step", start_unix_s=0, end_unix_s=1), Sample(seconds=1, units=200, unit="step", start_unix_s=1, end_unix_s=2)])
+        summarize(
+            [
+                Sample(seconds=1, units=400, unit="step", start_unix_s=0, end_unix_s=1),
+                Sample(seconds=1, units=200, unit="step", start_unix_s=1, end_unix_s=2),
+            ]
+        )

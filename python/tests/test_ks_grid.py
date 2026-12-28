@@ -9,11 +9,14 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest.mark.parametrize("method,kwargs,default", [
-    ("RKS", {"basis": "STO-3G", "xc": "PBE"}, "Fine"),
-    ("ROKS", {"basis": "STO-3G", "n_alpha": 1, "n_beta": 0}, "Fine"),
-    ("UKS", {"basis": "STO-3G", "n_alpha": 1, "n_beta": 0}, "SG0"),
-])
+@pytest.mark.parametrize(
+    "method,kwargs,default",
+    [
+        ("RKS", {"basis": "STO-3G", "xc": "PBE"}, "Fine"),
+        ("ROKS", {"basis": "STO-3G", "n_alpha": 1, "n_beta": 0}, "Fine"),
+        ("UKS", {"basis": "STO-3G", "n_alpha": 1, "n_beta": 0}, "SG0"),
+    ],
+)
 def test_ks_grid_policy(method, kwargs, default):
     solver = getattr(_cpp, method)(**kwargs)
     assert solver.grid == default

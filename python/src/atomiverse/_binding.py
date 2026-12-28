@@ -121,9 +121,7 @@ def require_cpp() -> ModuleType:
     if _ext is not None:
         return _ext
     if _load_error is not None:
-        raise ImportError(
-            f"The Atomiverse C++ extension failed to load: {_load_error}"
-        ) from _load_error
+        raise ImportError(f"The Atomiverse C++ extension failed to load: {_load_error}") from _load_error
     raise ImportError(INSTALL_HINT)
 
 

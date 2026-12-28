@@ -348,19 +348,13 @@ class TestNvtMc:
         """Override the conftest default (8) — 27 gives L = 10.2 Å."""
         return _NVT_N_ATOMS
 
-    def test_acceptance_ratio_matches_the_tallies(
-        self, argon_frame: "molpy.Frame"
-    ) -> None:
+    def test_acceptance_ratio_matches_the_tallies(self, argon_frame: "molpy.Frame") -> None:
         """``acceptance_ratio()`` is exactly accepts/attempts."""
         sim = _nvt_handle()
         sim.run(argon_frame, _NVT_TRIALS)
-        assert sim.acceptance_ratio() == pytest.approx(
-            sim.accepts() / sim.attempts(), abs=1.0e-12
-        )
+        assert sim.acceptance_ratio() == pytest.approx(sim.accepts() / sim.attempts(), abs=1.0e-12)
 
-    def test_displace_verb_carries_every_trial(
-        self, argon_frame: "molpy.Frame"
-    ) -> None:
+    def test_displace_verb_carries_every_trial(self, argon_frame: "molpy.Frame") -> None:
         """A translate-only ensemble tallies every trial under
         ``"displace"``, and the verb-less call is the aggregate."""
         sim = _nvt_handle()
@@ -369,9 +363,7 @@ class TestNvtMc:
         assert sim.attempts("displace") == sim.attempts()
         assert sim.accepts("displace") == sim.accepts()
 
-    def test_frame_meta_energy_is_the_chain_energy(
-        self, argon_frame: "molpy.Frame"
-    ) -> None:
+    def test_frame_meta_energy_is_the_chain_energy(self, argon_frame: "molpy.Frame") -> None:
         """The molpy Frame carries the LAST ACCEPTED energy, bit-identical
         to the handle's own bookkeeping — a rejected trial's energy must
         never survive the write-back."""
@@ -388,9 +380,7 @@ class TestNvtMc:
         sim.run(argon_frame, _NVT_TRIALS)
         assert sim.accepts() > 0, "frozen chain: nothing could have moved"
         x_after = np.asarray(argon_frame["atoms"]["x"])
-        assert not np.allclose(x_before, x_after), (
-            "accepted trial moves must change the positions in the frame"
-        )
+        assert not np.allclose(x_before, x_after), "accepted trial moves must change the positions in the frame"
 
     def test_atom_count_is_conserved(self, argon_frame: "molpy.Frame") -> None:
         """NVT is fixed-N: nothing is inserted or deleted."""
@@ -430,9 +420,7 @@ class TestChainContinuation:
         first = sim.attempts()
         sim.run(argon_frame, _NVT_TRIALS // 2)
         assert first == _NVT_TRIALS // 2
-        assert sim.attempts() == _NVT_TRIALS, (
-            "run() must continue the chain, not restart it"
-        )
+        assert sim.attempts() == _NVT_TRIALS, "run() must continue the chain, not restart it"
 
     def test_accepts_accumulate_across_runs(self, argon_frame: "molpy.Frame") -> None:
         sim = _nvt_handle()
@@ -458,11 +446,7 @@ def _npt_handle() -> "NptMC":
     sim = NptMC(_T_MC_K, pressure, _NPT_SEED)
     sim.set_evaluator(_lj(_NPT_CUTOFF_A))
     sim.set_neighbor(NeighborList(_NPT_CUTOFF_A, _NPT_SKIN_A))
-    sim.set_mover(
-        MoveSelector()
-        .add(TranslateMove(_NPT_DELTA_A), 0.5)
-        .add(VolumeMove(_NPT_DV_MAX_A3), 0.5)
-    )
+    sim.set_mover(MoveSelector().add(TranslateMove(_NPT_DELTA_A), 0.5).add(VolumeMove(_NPT_DV_MAX_A3), 0.5))
     return sim
 
 
@@ -499,9 +483,7 @@ class TestNptMc:
         )
         assert volume_after == pytest.approx(sim.current_volume(), rel=1.0e-10)
 
-    def test_run_continues_accepted_box_and_counts(
-        self, npt_frame: "molpy.Frame"
-    ) -> None:
+    def test_run_continues_accepted_box_and_counts(self, npt_frame: "molpy.Frame") -> None:
         split = _npt_handle()
         whole = _npt_handle()
         reference = _cubic_lattice_frame(_NPT_N_ATOMS, _npt_box_length())
@@ -509,18 +491,14 @@ class TestNptMc:
         assert split.run(npt_frame, 40) == 40
         assert split.attempts() == 40
         assert split.accepts("box") > 0
-        assert npt_frame.box.volume() == pytest.approx(
-            split.current_volume(), rel=1e-10
-        )
+        assert npt_frame.box.volume() == pytest.approx(split.current_volume(), rel=1e-10)
         assert split.run(npt_frame, 60) == 60
         assert split.attempts() == 100
         for verb in ("displace", "box"):
             assert split.attempts(verb) == whole.attempts(verb)
             assert split.accepts(verb) == whole.accepts(verb)
         assert split.current_energy() == whole.current_energy()
-        assert npt_frame.box.volume() == pytest.approx(
-            reference.box.volume(), rel=1e-10
-        )
+        assert npt_frame.box.volume() == pytest.approx(reference.box.volume(), rel=1e-10)
 
     def test_no_grand_canonical_verbs(self, npt_frame: "molpy.Frame") -> None:
         """Insert/delete belong to μVT — NPT never proposes them."""
@@ -540,9 +518,7 @@ def _gcmc_handle() -> "GCMC":
     sim.set_evaluator(_lj(_GCMC_CUTOFF_A))
     sim.set_neighbor(NeighborList(_GCMC_CUTOFF_A, _GCMC_SKIN_A))
     sim.set_mover(
-        MoveSelector()
-        .add(TranslateMove(0.4 * _SIGMA_A), 0.5)
-        .add(InsertDeleteMove(1, _Z_ARGON, _MASS_AMU), 0.5)
+        MoveSelector().add(TranslateMove(0.4 * _SIGMA_A), 0.5).add(InsertDeleteMove(1, _Z_ARGON, _MASS_AMU), 0.5)
     )
     return sim
 
@@ -557,9 +533,7 @@ def gcmc_frame() -> "molpy.Frame":
 class TestGcmc:
     """μVT: variable N and the atoms-block rebuild on write-back."""
 
-    def test_atoms_block_rebuilt_at_the_new_population(
-        self, gcmc_frame: "molpy.Frame"
-    ) -> None:
+    def test_atoms_block_rebuilt_at_the_new_population(self, gcmc_frame: "molpy.Frame") -> None:
         """Write-back contract (spec py-mc DECIDED #2): ``to_molpy``
         rejects a changed row count, so the binding rebuilds the molpy
         ``atoms`` block. Every column must come back at the new N.
@@ -579,16 +553,11 @@ class TestGcmc:
             atoms = gcmc_frame["atoms"]
             for column in ("x", "y", "z", "mass"):
                 assert len(np.asarray(atoms[column])) == n_now, (
-                    f"column '{column}' was not rebuilt at the new "
-                    f"population N = {n_now}"
+                    f"column '{column}' was not rebuilt at the new population N = {n_now}"
                 )
-        assert seen != {_GCMC_N_START}, (
-            "fixture drift: this case needs a chain that changed N"
-        )
+        assert seen != {_GCMC_N_START}, "fixture drift: this case needs a chain that changed N"
 
-    def test_inserted_atoms_carry_the_configured_species(
-        self, gcmc_frame: "molpy.Frame"
-    ) -> None:
+    def test_inserted_atoms_carry_the_configured_species(self, gcmc_frame: "molpy.Frame") -> None:
         """``InsertDeleteMove(type, atomic_number, mass)`` stamps the
         configured identity onto every inserted row — the mass MUST be the
         one GCMC built Λ from."""
@@ -603,9 +572,7 @@ class TestGcmc:
         sim = _gcmc_handle()
         sim.run(gcmc_frame, _GCMC_EQUILIBRATE)
         assert np.isfinite(sim.current_energy())
-        assert float(gcmc_frame.meta["energy"]) == pytest.approx(
-            sim.current_energy(), abs=_TOL_ENERGY_EV
-        )
+        assert float(gcmc_frame.meta["energy"]) == pytest.approx(sim.current_energy(), abs=_TOL_ENERGY_EV)
 
 
 # ── 6. Build gates ──────────────────────────────────────────────────
@@ -635,9 +602,7 @@ class TestMcErrors:
         with pytest.raises(RuntimeError, match="energy source"):
             sim.run(argon_frame, 1)
 
-    def test_pair_evaluator_without_neighbor_raises(
-        self, argon_frame: "molpy.Frame"
-    ) -> None:
+    def test_pair_evaluator_without_neighbor_raises(self, argon_frame: "molpy.Frame") -> None:
         """A pair style is a NeighborConsumer; the error names the setter
         that fixes it."""
         sim = MC(_NVT_T_K, _NVT_SEED)
@@ -799,9 +764,7 @@ def test_complete_closure_reports_only_valid_proposals(parallel):
 def test_python_polymer_movers_compose_with_bonded_evaluator():
     from atomiverse.montecarlo import CBMCMove, TorsionMove
 
-    frame = _linear_polymer_frame(
-        [[(4, 5, 6), (5, 5, 6), (5, 6, 6), (6, 6, 7)]]
-    )
+    frame = _linear_polymer_frame([[(4, 5, 6), (5, 5, 6), (5, 6, 6), (6, 6, 7)]])
     mc = MC(1.0, 6203)
     mc.set_evaluator(atv.potentials.bond.Harmonic([0.75], [1.0]))
     mc.set_mover(
@@ -825,9 +788,7 @@ def test_python_polymer_movers_compose_with_bonded_evaluator():
 def test_generalized_reptation_writes_accepted_bonds_back():
     from atomiverse.montecarlo import GeneralizedReptationMove
 
-    frame = _linear_polymer_frame(
-        [[(4, 5, 6), (5, 5, 6), (6, 5, 6)], [(4, 8, 6), (5, 8, 6), (6, 8, 6)]]
-    )
+    frame = _linear_polymer_frame([[(4, 5, 6), (5, 5, 6), (6, 5, 6)], [(4, 8, 6), (5, 8, 6), (6, 8, 6)]])
     mc = MC(1.0, 755)
     # With U(b)=0.5|b|^2 and sigma=1 at k_B T=1 LJ, the proposal
     # density cancels the Boltzmann ratio for every admissible transfer.
@@ -893,7 +854,7 @@ def test_cbmc_path_and_branch_displacements(bridge, accept, move_branches):
     driver.set_neighbor(NeighborList(2.5, 0.4))
     mover = ExtendedCBMCMove if bridge else CBMCMove
     options = {"move_branches": True} if move_branches else {}
-    move = mover([tags[:4 if bridge else 3]], 2, 0.6, 0.1, **options)
+    move = mover([tags[: 4 if bridge else 3]], 2, 0.6, 0.1, **options)
     assert move.last_proposal is None
     driver.set_mover(move)
     driver.run(frame, 0)
@@ -993,9 +954,7 @@ def test_generalized_reptation_roundtrips_centered_angles(stiff):
     import molpy
     from atomiverse.montecarlo import GeneralizedReptationMove
 
-    frame = _linear_polymer_frame(
-        [[(29, 5, 6), (0, 5, 6), (0, 6, 6)], [(4, 8, 6), (5, 8, 6)]]
-    )
+    frame = _linear_polymer_frame([[(29, 5, 6), (0, 5, 6), (0, 6, 6)], [(4, 8, 6), (5, 8, 6)]])
     tags = np.array([71, 5, 11, 49, 2], dtype=np.int32)
     atoms = frame["atoms"].copy()
     atoms.insert("tag", tags)
@@ -1012,9 +971,7 @@ def test_generalized_reptation_roundtrips_centered_angles(stiff):
         driver.set_evaluator(atv.potentials.angle.Harmonic([stiffness], [np.pi / 2]))
         driver.set_mover(GeneralizedReptationMove(1.0))
         old = {
-            (name, key): frame[name][key].copy()
-            for name in ("atoms", "bonds", "angles")
-            for key in frame[name].keys()
+            (name, key): frame[name][key].copy() for name in ("atoms", "bonds", "angles") for key in frame[name].keys()
         }
         driver.run(frame, 1)
         accepts += driver.accepts()
@@ -1043,9 +1000,7 @@ def test_generalized_reptation_rejects_nonuniform_angle_annotations():
     import molpy
     from atomiverse.montecarlo import GeneralizedReptationMove
 
-    frame = _linear_polymer_frame(
-        [[(1, 2, 3), (2, 2, 3), (3, 3, 3)], [(1, 5, 3), (2, 5, 3), (3, 6, 3)]]
-    )
+    frame = _linear_polymer_frame([[(1, 2, 3), (2, 2, 3), (3, 3, 3)], [(1, 5, 3), (2, 5, 3), (3, 6, 3)]])
     angles = molpy.Block()
     for key, values in {
         "atomi": [0, 3],

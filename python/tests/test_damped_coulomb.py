@@ -66,17 +66,12 @@ def test_run_requires_charges(style, driver, bonded_frame):
         sim.run(bonded_frame, *(() if driver == "Evaluate" else (1,)))
 
 
-@pytest.mark.skipif(
-    not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR"
-)
+@pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 def test_run_reuses_parameters_and_refreshes_self_energy(style, bonded_frame):
     # The only charged bond has length exactly one, at the cutoff.
     term = style(alpha=0, cutoff=1, coulomb=2)
     first, second = [
-        atv.Evaluate(units="lj")
-        .set_neighbor(atv.neighbor.NeighborList(1, 0.5))
-        .set_evaluator(term)
-        for _ in range(2)
+        atv.Evaluate(units="lj").set_neighbor(atv.neighbor.NeighborList(1, 0.5)).set_evaluator(term) for _ in range(2)
     ]
     del term
     for sim, q in ((first, 1.0), (second, 2.0), (first, 3.0)):
@@ -87,9 +82,7 @@ def test_run_reuses_parameters_and_refreshes_self_energy(style, bonded_frame):
         np.testing.assert_array_equal(bonded_frame["atoms"]["fx"], 0)
 
 
-@pytest.mark.skipif(
-    not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR"
-)
+@pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 def test_run_excludes_only_bare_coulomb(style, bonded_frame):
     bonded_frame["atoms"].insert("charge", np.array([1.0, -1.0, 0.0, 0.0]))
     energies = []
@@ -120,9 +113,7 @@ def test_cuda_requires_charges(style, cuda_driver, bonded_frame):
 
 @pytest.mark.skipif(not hasattr(_cpp, "_CudaMD"), reason="needs ATV_BUILD_CUDA and MD")
 @pytest.mark.parametrize("shell", [1, 2, 3])
-def test_cuda_owns_shell_weights_and_refreshes_charges(
-    style, cuda_driver, bonded_frame, shell
-):
+def test_cuda_owns_shell_weights_and_refreshes_charges(style, cuda_driver, bonded_frame, shell):
     sim, steps = cuda_driver
     # In the right-angled chain, site j is sqrt(j) from site zero.
     bonds = molpy.Block()

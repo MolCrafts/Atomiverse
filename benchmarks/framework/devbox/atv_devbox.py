@@ -62,8 +62,17 @@ EXCLUDE_MOUNTS = ["/mdata", "/mdata_ec", "/WillRawData4"]
 PROXY = "http://172.169.24.13:18119"
 NO_PROXY = "localhost,127.0.0.1,::1,.will,.wq"
 SYNC_EXCLUDES = (
-    "/build*/", "/.venv/", "/dist/", "/site/", "/target/", "node_modules/",
-    "__pycache__/", "*.pyc", ".pytest_cache/", ".ruff_cache/", "/benchmarks/**/results/",
+    "/build*/",
+    "/.venv/",
+    "/dist/",
+    "/site/",
+    "/target/",
+    "node_modules/",
+    "__pycache__/",
+    "*.pyc",
+    ".pytest_cache/",
+    ".ruff_cache/",
+    "/benchmarks/**/results/",
 )
 
 
@@ -74,10 +83,15 @@ class Failure(SystemExit):
         super().__init__(f"atv-devbox: {message}")
 
 
-def run(argv: list[str], *, capture: bool = True, check: bool = True,
-        env: dict[str, str] | None = None, stdin: str | None = None) -> subprocess.CompletedProcess:
-    proc = subprocess.run(argv, text=True, capture_output=capture, input=stdin,
-                          env={**os.environ, **(env or {})})
+def run(
+    argv: list[str],
+    *,
+    capture: bool = True,
+    check: bool = True,
+    env: dict[str, str] | None = None,
+    stdin: str | None = None,
+) -> subprocess.CompletedProcess:
+    proc = subprocess.run(argv, text=True, capture_output=capture, input=stdin, env={**os.environ, **(env or {})})
     if check and proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()[-2000:] if capture else ""
         raise Failure(f"{shlex.join(argv[:4])}... exited {proc.returncode}\n{detail}")
@@ -105,6 +119,7 @@ def molq(*args: str, check: bool = True) -> dict:
 
 # ----------------------------------------------------------------- state ---
 
+
 def state_path(name: str) -> Path:
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}", name):
         raise Failure("NAME must be lowercase letters, digits and '-' (max 31)")
@@ -129,9 +144,12 @@ def alias(name: str) -> str:
 
 # ---------------------------------------------------------------- lavas ---
 
+
 def allocation(pool: str) -> dict | None:
-    proc = run(["lavas", "resource-group", "allocation", "--user-group", USER_GROUP,
-                "--resource-group", pool, "--json"], check=False)
+    proc = run(
+        ["lavas", "resource-group", "allocation", "--user-group", USER_GROUP, "--resource-group", pool, "--json"],
+        check=False,
+    )
     try:
         return json.loads(proc.stdout)
     except ValueError:
@@ -141,14 +159,19 @@ def allocation(pool: str) -> dict | None:
 def usable_gpus(report: dict, need: int) -> int:
     """GPUs a PROTECTED request can get now: free node capacity capped by the
     group min quota and the user min/max quotas."""
+
     def gpu(block: dict | None) -> float:
         block = block or {}
         return float((block.get("Resources") or block).get("Gpu") or 0)
 
-    nodes = next((v for v in report.values() if isinstance(v, list) and v
-                  and isinstance(v[0], dict) and "NodeName" in v[0]), [])
-    free = sum(int(n["RemainResources"]["Gpu"]) for n in nodes
-               if n.get("State") == "available" and (n.get("RemainResources") or {}).get("Gpu", 0) >= need)
+    nodes = next(
+        (v for v in report.values() if isinstance(v, list) and v and isinstance(v[0], dict) and "NodeName" in v[0]), []
+    )
+    free = sum(
+        int(n["RemainResources"]["Gpu"])
+        for n in nodes
+        if n.get("State") == "available" and (n.get("RemainResources") or {}).get("Gpu", 0) >= need
+    )
     free = min(free, gpu(report.get("GroupQuotaMin")) - gpu(report.get("GroupQuotaMinUsed")))
     if report.get("UserQuotaMin") is not None:
         free = min(free, gpu(report["UserQuotaMin"]) - gpu(report.get("UserQuotaMinUsed")))
@@ -190,6 +213,7 @@ def image_tag() -> str:
 
 # ------------------------------------------------------------------ ssh ---
 
+
 def ensure_key() -> str:
     SSH_DIR.mkdir(mode=0o700, exist_ok=True)
     if not KEY.exists():
@@ -199,11 +223,13 @@ def ensure_key() -> str:
 
 def write_ssh_alias(name: str, host: str, port: int) -> None:
     begin, end = f"# >>> {alias(name)} (atv_devbox.py)", f"# <<< {alias(name)}"
-    block = (f"{begin}\nHost {alias(name)}\n  HostName {host}\n  Port {port}\n  User root\n"
-             f"  IdentityFile {KEY}\n  IdentitiesOnly yes\n  StrictHostKeyChecking accept-new\n"
-             f"  UserKnownHostsFile {SSH_DIR / 'known_hosts_atv_devbox'}\n  ServerAliveInterval 30\n"
-             f"  ControlMaster auto\n  ControlPath ~/.ssh/cm-%C\n  ControlPersist 10m\n"
-             f"  SendEnv -LC_* -LANG\n  SetEnv LANG=C.UTF-8\n{end}\n")
+    block = (
+        f"{begin}\nHost {alias(name)}\n  HostName {host}\n  Port {port}\n  User root\n"
+        f"  IdentityFile {KEY}\n  IdentitiesOnly yes\n  StrictHostKeyChecking accept-new\n"
+        f"  UserKnownHostsFile {SSH_DIR / 'known_hosts_atv_devbox'}\n  ServerAliveInterval 30\n"
+        f"  ControlMaster auto\n  ControlPath ~/.ssh/cm-%C\n  ControlPersist 10m\n"
+        f"  SendEnv -LC_* -LANG\n  SetEnv LANG=C.UTF-8\n{end}\n"
+    )
     text = SSH_CONFIG.read_text() if SSH_CONFIG.exists() else ""
     text = re.sub(rf"{re.escape(begin)}.*?{re.escape(end)}\n", "", text, flags=re.S)
     SSH_CONFIG.write_text(block + text)
@@ -213,8 +239,9 @@ def write_ssh_alias(name: str, host: str, port: int) -> None:
 def drop_ssh_alias(name: str) -> None:
     if SSH_CONFIG.exists():
         begin, end = f"# >>> {alias(name)} (atv_devbox.py)", f"# <<< {alias(name)}"
-        SSH_CONFIG.write_text(re.sub(rf"{re.escape(begin)}.*?{re.escape(end)}\n", "",
-                                     SSH_CONFIG.read_text(), flags=re.S))
+        SSH_CONFIG.write_text(
+            re.sub(rf"{re.escape(begin)}.*?{re.escape(end)}\n", "", SSH_CONFIG.read_text(), flags=re.S)
+        )
 
 
 def install_key(host: str, port: int, secret: str, public: str) -> None:
@@ -223,13 +250,30 @@ def install_key(host: str, port: int, secret: str, public: str) -> None:
         askpass = Path(tmp) / "askpass"
         askpass.write_text(f"#!/bin/sh\nprintf '%s\\n' {shlex.quote(secret)}\n")
         askpass.chmod(0o700)
-        remote = ("umask 077; mkdir -p ~/.ssh; touch ~/.ssh/authorized_keys; "
-                  f"grep -qxF {shlex.quote(public)} ~/.ssh/authorized_keys || "
-                  f"echo {shlex.quote(public)} >> ~/.ssh/authorized_keys")
-        argv = ["setsid", "-w", "ssh", "-p", str(port), "-o", "StrictHostKeyChecking=accept-new",
-                "-o", f"UserKnownHostsFile={SSH_DIR / 'known_hosts_atv_devbox'}",
-                "-o", "PubkeyAuthentication=no", "-o", "NumberOfPasswordPrompts=1",
-                "-o", "ConnectTimeout=15", f"root@{host}", remote]
+        remote = (
+            "umask 077; mkdir -p ~/.ssh; touch ~/.ssh/authorized_keys; "
+            f"grep -qxF {shlex.quote(public)} ~/.ssh/authorized_keys || "
+            f"echo {shlex.quote(public)} >> ~/.ssh/authorized_keys"
+        )
+        argv = [
+            "setsid",
+            "-w",
+            "ssh",
+            "-p",
+            str(port),
+            "-o",
+            "StrictHostKeyChecking=accept-new",
+            "-o",
+            f"UserKnownHostsFile={SSH_DIR / 'known_hosts_atv_devbox'}",
+            "-o",
+            "PubkeyAuthentication=no",
+            "-o",
+            "NumberOfPasswordPrompts=1",
+            "-o",
+            "ConnectTimeout=15",
+            f"root@{host}",
+            remote,
+        ]
         env = {"SSH_ASKPASS": str(askpass), "SSH_ASKPASS_REQUIRE": "force", "DISPLAY": ":0"}
         for attempt in range(20):  # sshd starts a little after RUNNING
             if run(argv, check=False, env=env).returncode == 0:
@@ -240,6 +284,7 @@ def install_key(host: str, port: int, secret: str, public: str) -> None:
 
 # ------------------------------------------------------------- commands ---
 
+
 def cmd_image(args: argparse.Namespace) -> None:
     cluster = os.environ.get("LAVAS_CLUSTER_FILE")
     if not cluster:
@@ -247,8 +292,19 @@ def cmd_image(args: argparse.Namespace) -> None:
     target = json.loads(Path(cluster).read_text())["name"]
     profile = json.dumps({"context": str(IMAGE_CONTEXT), "family": "atomiverse-devbox"})
     image_cli = Path(sys.executable).with_name("molq-image")
-    proc = run([str(image_cli if image_cli.exists() else "molq-image"), "prepare",
-                "--preparer", "lavas", "--target", target, "--profile", profile], capture=True)
+    proc = run(
+        [
+            str(image_cli if image_cli.exists() else "molq-image"),
+            "prepare",
+            "--preparer",
+            "lavas",
+            "--target",
+            target,
+            "--profile",
+            profile,
+        ],
+        capture=True,
+    )
     print(json.loads(proc.stdout)["result"]["reference"])
 
 
@@ -270,9 +326,17 @@ def cmd_up(args: argparse.Namespace) -> None:
     public = ensure_key()
     spec = {
         "name": alias(name),
-        "containerSpec": {"image": args.image or image_tag(), "env": {
-            "https_proxy": PROXY, "http_proxy": PROXY, "HTTPS_PROXY": PROXY, "HTTP_PROXY": PROXY,
-            "no_proxy": NO_PROXY, "NO_PROXY": NO_PROXY}},
+        "containerSpec": {
+            "image": args.image or image_tag(),
+            "env": {
+                "https_proxy": PROXY,
+                "http_proxy": PROXY,
+                "HTTPS_PROXY": PROXY,
+                "HTTP_PROXY": PROXY,
+                "no_proxy": NO_PROXY,
+                "NO_PROXY": NO_PROXY,
+            },
+        },
         "priority": 10,
         "mode": "MODE_WORKSPACE",
         "resourceGroup": [pool],
@@ -290,8 +354,14 @@ def cmd_up(args: argparse.Namespace) -> None:
     match = re.search(r"llm-devbox-[a-z0-9]+", created)
     if not match:
         raise Failure(f"devbox create gave no id:\n{created}")
-    record = {"name": name, "id": match.group(0), "pool": pool, "gpus": args.gpus,
-              "cluster": alias(name), "created": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    record = {
+        "name": name,
+        "id": match.group(0),
+        "pool": pool,
+        "gpus": args.gpus,
+        "cluster": alias(name),
+        "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }
     save(name, record)
     print(f"created {record['id']} in {pool}; waiting for RUNNING ...", flush=True)
     deadline = time.time() + args.wait
@@ -308,11 +378,16 @@ def cmd_up(args: argparse.Namespace) -> None:
     save(name, record)
     install_key(host, int(port), field(text, "Secret") or "", public)
     write_ssh_alias(name, host, int(port))
-    gpu = run(["ssh", alias(name), "nvidia-smi --query-gpu=name,compute_cap,memory.total --format=csv,noheader"]).stdout.strip()
+    gpu = run(
+        ["ssh", alias(name), "nvidia-smi --query-gpu=name,compute_cap,memory.total --format=csv,noheader"]
+    ).stdout.strip()
     record["gpu"] = gpu
-    molq("cluster", "register", "--definition", json.dumps({
-        "name": alias(name), "scheduler": "shell",
-        "transport": {"kind": "ssh", "alias": alias(name)}}))
+    molq(
+        "cluster",
+        "register",
+        "--definition",
+        json.dumps({"name": alias(name), "scheduler": "shell", "transport": {"kind": "ssh", "alias": alias(name)}}),
+    )
     run(["ssh", alias(name), f"mkdir -p {REMOTE_ROOT}"])
     save(name, record)
     print(f"{alias(name)}: {gpu} on {record['node']} ({pool}); molq cluster {alias(name)} registered")
@@ -334,12 +409,20 @@ def cmd_sync(args: argparse.Namespace) -> None:
                 rules = Path(tmp) / "source.rules"
                 rules.write_text(source_file_rules(source))
                 options += [f"--filter=merge {rules}", "--filter=:- .gitignore"]
-            reply = molq("transfer", "--transfer-deadline", str(args.deadline), *options,
-                         f"{source}/", f"{record['cluster']}:{REMOTE_ROOT}/{dest}/")
+            reply = molq(
+                "transfer",
+                "--transfer-deadline",
+                str(args.deadline),
+                *options,
+                f"{source}/",
+                f"{record['cluster']}:{REMOTE_ROOT}/{dest}/",
+            )
         stats = (reply.get("result") or {}).get("output", "")
         sent = re.search(r"Total transferred file size: ([\d,]+)", stats)
-        print(f"{dest}: synced to {record['cluster']}:{REMOTE_ROOT}/{dest}"
-              + (f" ({sent.group(1)} bytes transferred)" if sent else ""))
+        print(
+            f"{dest}: synced to {record['cluster']}:{REMOTE_ROOT}/{dest}"
+            + (f" ({sent.group(1)} bytes transferred)" if sent else "")
+        )
     send_source_manifest(record, args.deadline)
 
 
@@ -348,8 +431,7 @@ def source_file_rules(source: Path) -> str:
     (tracked, plus untracked and not ignored: the source manifest's list),
     with their parent directories. rsync's `:- .gitignore` reading drops
     tracked files a pattern matches and misreads `!` re-includes."""
-    listed = run(["git", "-C", str(source), "ls-files", "-z", "--cached", "--others",
-                  "--exclude-standard"]).stdout
+    listed = run(["git", "-C", str(source), "ls-files", "-z", "--cached", "--others", "--exclude-standard"]).stdout
     rules: list[str] = []
     for name in filter(None, listed.split("\0")):
         parts = PurePosixPath(name).parts
@@ -377,8 +459,14 @@ def send_source_manifest(record: dict, deadline: int) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / SOURCE_MANIFEST
         path.write_text(json.dumps(source_manifest()))
-        molq("transfer", "--transfer-deadline", str(deadline), "-a", str(path),
-             f"{record['cluster']}:{REMOTE_ROOT}/{SOURCE_MANIFEST}")
+        molq(
+            "transfer",
+            "--transfer-deadline",
+            str(deadline),
+            "-a",
+            str(path),
+            f"{record['cluster']}:{REMOTE_ROOT}/{SOURCE_MANIFEST}",
+        )
     print(f"source manifest: {record['cluster']}:{REMOTE_ROOT}/{SOURCE_MANIFEST}")
 
 
@@ -389,12 +477,21 @@ def cmd_pull(args: argparse.Namespace) -> None:
         raise Failure("REMOTE is a path inside the synced Atomiverse tree, e.g. build/perf/run1")
     local = Path(args.local).resolve()
     local.mkdir(parents=True, exist_ok=True)
-    reply = molq("transfer", "--transfer-deadline", str(args.deadline), "-a", "--info=stats1",
-                 f"{record['cluster']}:{REMOTE_ROOT}/Atomiverse/{remote}/", f"{local}/")
+    reply = molq(
+        "transfer",
+        "--transfer-deadline",
+        str(args.deadline),
+        "-a",
+        "--info=stats1",
+        f"{record['cluster']}:{REMOTE_ROOT}/Atomiverse/{remote}/",
+        f"{local}/",
+    )
     stats = (reply.get("result") or {}).get("output", "")
     sent = re.search(r"Total transferred file size: ([\d,]+)", stats)
-    print(f"{record['cluster']}:{REMOTE_ROOT}/Atomiverse/{remote} pulled to {local}"
-          + (f" ({sent.group(1)} bytes transferred)" if sent else ""))
+    print(
+        f"{record['cluster']}:{REMOTE_ROOT}/Atomiverse/{remote} pulled to {local}"
+        + (f" ({sent.group(1)} bytes transferred)" if sent else "")
+    )
 
 
 GPU_LOCK = "/tmp/atv-gpu.lock"
@@ -413,10 +510,10 @@ def cmd_run(args: argparse.Namespace) -> None:
         command = shlex.join(["flock", GPU_LOCK, "bash", "-lc", command])
     script = f"cd {REMOTE_ROOT}/Atomiverse && {command}"
     # The shell scheduler takes no scheduling block: a devbox is one machine.
-    spec = {"execution": {"units": [{"id": "main", "command": {"kind": "argv",
-            "argv": ["bash", "-lc", script]}}]}}
-    reply = molq("job", "submit", record["cluster"], "--project-root", f"{REMOTE_ROOT}/Atomiverse",
-                 "--spec", json.dumps(spec))
+    spec = {"execution": {"units": [{"id": "main", "command": {"kind": "argv", "argv": ["bash", "-lc", script]}}]}}
+    reply = molq(
+        "job", "submit", record["cluster"], "--project-root", f"{REMOTE_ROOT}/Atomiverse", "--spec", json.dumps(spec)
+    )
     ref = json.dumps(reply["result"]["ref"])
     print(f"submitted {reply['result']['ref']['run_id']} on {record['cluster']}", file=sys.stderr, flush=True)
     if args.detach:
@@ -427,8 +524,12 @@ def cmd_run(args: argparse.Namespace) -> None:
     for stream in ("stdout", "stderr"):
         offset = 0
         while True:
-            chunk = molq("job", "logs", "--ref", ref, "--stream", stream,
-                         "--offset", str(offset), check=False).get("result") or {}
+            chunk = (
+                molq("job", "logs", "--ref", ref, "--stream", stream, "--offset", str(offset), check=False).get(
+                    "result"
+                )
+                or {}
+            )
             text = chunk.get("text") or ""
             (sys.stdout if stream == "stdout" else sys.stderr).write(text)
             if not chunk.get("bytes_read"):
@@ -447,8 +548,10 @@ def cmd_list(args: argparse.Namespace) -> None:
     for path in sorted(STATE.glob("*.json")) if STATE.exists() else []:
         record = json.loads(path.read_text())
         state = field(devbox_get(record["id"]), "State") or "?"
-        print(f"{record['name']:12s} {state:10s} {record.get('gpu', '-'):40s} "
-              f"{record['pool']:14s} {record['id']}  ssh {record['cluster']}")
+        print(
+            f"{record['name']:12s} {state:10s} {record.get('gpu', '-'):40s} "
+            f"{record['pool']:14s} {record['id']}  ssh {record['cluster']}"
+        )
 
 
 def cmd_down(args: argparse.Namespace) -> None:
@@ -463,31 +566,49 @@ def cmd_down(args: argparse.Namespace) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="atv_devbox.py", description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        prog="atv_devbox.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("image").set_defaults(func=cmd_image)
-    p = sub.add_parser("pools"); p.add_argument("--gpus", type=int, default=1); p.set_defaults(func=cmd_pools)
+    p = sub.add_parser("pools")
+    p.add_argument("--gpus", type=int, default=1)
+    p.set_defaults(func=cmd_pools)
     p = sub.add_parser("up")
-    p.add_argument("name"); p.add_argument("--pool", default="auto")
-    p.add_argument("--gpus", type=int, default=1); p.add_argument("--cpus", type=int, default=32)
+    p.add_argument("name")
+    p.add_argument("--pool", default="auto")
+    p.add_argument("--gpus", type=int, default=1)
+    p.add_argument("--cpus", type=int, default=32)
     p.add_argument("--memory", type=int, default=192, help="GiB")
     p.add_argument("--image", help="repo:tag (default: newest built devbox image)")
     p.add_argument("--wait", type=int, default=1800, help="seconds to wait for RUNNING")
     p.set_defaults(func=cmd_up)
-    p = sub.add_parser("sync"); p.add_argument("name"); p.add_argument("--no-molpy", action="store_true")
-    p.add_argument("--deadline", type=int, default=1800); p.set_defaults(func=cmd_sync)
-    p = sub.add_parser("pull"); p.add_argument("name"); p.add_argument("remote"); p.add_argument("local")
-    p.add_argument("--deadline", type=int, default=1800); p.set_defaults(func=cmd_pull)
-    p = sub.add_parser("run"); p.add_argument("name"); p.add_argument("--detach", action="store_true")
+    p = sub.add_parser("sync")
+    p.add_argument("name")
+    p.add_argument("--no-molpy", action="store_true")
+    p.add_argument("--deadline", type=int, default=1800)
+    p.set_defaults(func=cmd_sync)
+    p = sub.add_parser("pull")
+    p.add_argument("name")
+    p.add_argument("remote")
+    p.add_argument("local")
+    p.add_argument("--deadline", type=int, default=1800)
+    p.set_defaults(func=cmd_pull)
+    p = sub.add_parser("run")
+    p.add_argument("name")
+    p.add_argument("--detach", action="store_true")
     p.add_argument("--gpu-lock", action="store_true", help=f"run the command under flock {GPU_LOCK}")
     p.add_argument("--timeout", type=int, default=86400, help="seconds to wait for the job")
     p.add_argument("command", nargs="*", help="after --")
     p.set_defaults(func=cmd_run)
-    p = sub.add_parser("ssh"); p.add_argument("name"); p.add_argument("command", nargs=argparse.REMAINDER)
+    p = sub.add_parser("ssh")
+    p.add_argument("name")
+    p.add_argument("command", nargs=argparse.REMAINDER)
     p.set_defaults(func=cmd_ssh)
     sub.add_parser("list").set_defaults(func=cmd_list)
-    p = sub.add_parser("down"); p.add_argument("name"); p.set_defaults(func=cmd_down)
+    p = sub.add_parser("down")
+    p.add_argument("name")
+    p.set_defaults(func=cmd_down)
     args = parser.parse_args(argv)
     if getattr(args, "command", None) and args.command[:1] == ["--"]:
         args.command = args.command[1:]

@@ -51,9 +51,7 @@ def beam_theory() -> float:
     area, inertia = WIDTH**2, WIDTH**4 / 12
     shear = YOUNGS_MODULUS / (2 * (1 + POISSON_RATIO))
     kappa = 10 * (1 + POISSON_RATIO) / (12 + 11 * POISSON_RATIO)
-    return FORCE * LENGTH**3 / (3 * YOUNGS_MODULUS * inertia) + FORCE * LENGTH / (
-        kappa * shear * area
-    )
+    return FORCE * LENGTH**3 / (3 * YOUNGS_MODULUS * inertia) + FORCE * LENGTH / (kappa * shear * area)
 
 
 def cells(element) -> np.ndarray:
@@ -137,9 +135,7 @@ def main() -> int:
         for across in (1, 2, 4):
             count, end = deflection(element, across)
             error = end / exact - 1
-            print(
-                f"{type(element).__name__:<22} {count:>8} {1e3 * end:>10.4f} mm {error:>+9.2%}"
-            )
+            print(f"{type(element).__name__:<22} {count:>8} {1e3 * end:>10.4f} mm {error:>+9.2%}")
         passed = passed and (element.order() == 1 or abs(error) < 1e-3)
     return 0 if passed else 1
 

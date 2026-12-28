@@ -58,8 +58,11 @@ require_domain(__name__, "am1")
 
 
 def GFN1(
-    charge: int = 0, multiplicity: int = 1, electronic_temperature: float = 0,
-    *, device: str = "cpu",
+    charge: int = 0,
+    multiplicity: int = 1,
+    electronic_temperature: float = 0,
+    *,
+    device: str = "cpu",
 ):
     """GFN1-xTB for isolated H/C/N/O molecules.
 
@@ -73,16 +76,21 @@ def GFN1(
     Drivers borrow this instance.
     CUDA needs dense matrices that fit device memory and 32-bit indexing.
     """
-    return backend_type(device, "GFN1", "_CudaGFN1")(
-        charge, multiplicity, electronic_temperature
-    )
+    return backend_type(device, "GFN1", "_CudaGFN1")(charge, multiplicity, electronic_temperature)
 
 
 #: Concrete AM1 method — parameters assigned in the constructor
 #: (``charge``, ``multiplicity``, ``max_iter``, ``density_tol``, ``energy_tol``).
-def AM1(charge: int = 0, multiplicity: int = 1, max_iter: int = 200,
-        density_tol: float = 1e-8, energy_tol: float = 1e-10, *, device: str = "cpu",
-        sto6g: bool = False):
+def AM1(
+    charge: int = 0,
+    multiplicity: int = 1,
+    max_iter: int = 200,
+    density_tol: float = 1e-8,
+    energy_tol: float = 1e-10,
+    *,
+    device: str = "cpu",
+    sto6g: bool = False,
+):
     """Construct AM1 with spin multiplicity 2S+1.
 
     Use multiplicity=2 for a doublet or 3 for a triplet. Standalone run
@@ -98,29 +106,46 @@ def AM1(charge: int = 0, multiplicity: int = 1, max_iter: int = 200,
         if device != "cpu":
             raise ValueError("AM1 with STO-6G overlaps requires a local CPU calculation")
         return _cpp.AM1(charge, multiplicity, max_iter, density_tol, energy_tol, sto6g)
-    return backend_type(device, "AM1", "_CudaAM1")(
-        charge, multiplicity, max_iter, density_tol, energy_tol)
+    return backend_type(device, "AM1", "_CudaAM1")(charge, multiplicity, max_iter, density_tol, energy_tol)
 
 
-def RM1(charge: int = 0, multiplicity: int = 1, max_iter: int = 200,
-        density_tol: float = 1e-8, energy_tol: float = 1e-10, *, device: str = "cpu"):
+def RM1(
+    charge: int = 0,
+    multiplicity: int = 1,
+    max_iter: int = 200,
+    density_tol: float = 1e-8,
+    energy_tol: float = 1e-10,
+    *,
+    device: str = "cpu",
+):
     """Construct native RM1 with the same Frame/results contract as AM1."""
-    return backend_type(device, "RM1", "_CudaRM1")(
-        charge, multiplicity, max_iter, density_tol, energy_tol)
+    return backend_type(device, "RM1", "_CudaRM1")(charge, multiplicity, max_iter, density_tol, energy_tol)
 
 
-def MNDO(charge: int = 0, multiplicity: int = 1, max_iter: int = 200,
-         density_tol: float = 1e-8, energy_tol: float = 1e-10, *, device: str = "cpu"):
+def MNDO(
+    charge: int = 0,
+    multiplicity: int = 1,
+    max_iter: int = 200,
+    density_tol: float = 1e-8,
+    energy_tol: float = 1e-10,
+    *,
+    device: str = "cpu",
+):
     """Construct native MNDO; CUDA supports neutral closed-shell CHNO."""
-    return backend_type(device, "MNDO", "_CudaMNDO")(
-        charge, multiplicity, max_iter, density_tol, energy_tol)
+    return backend_type(device, "MNDO", "_CudaMNDO")(charge, multiplicity, max_iter, density_tol, energy_tol)
 
 
-def PM3(charge: int = 0, multiplicity: int = 1, max_iter: int = 200,
-        density_tol: float = 1e-8, energy_tol: float = 1e-10, *, device: str = "cpu"):
+def PM3(
+    charge: int = 0,
+    multiplicity: int = 1,
+    max_iter: int = 200,
+    density_tol: float = 1e-8,
+    energy_tol: float = 1e-10,
+    *,
+    device: str = "cpu",
+):
     """Construct native PM3 with the same Frame/results contract as MNDO."""
-    return backend_type(device, "PM3", "_CudaPM3")(
-        charge, multiplicity, max_iter, density_tol, energy_tol)
+    return backend_type(device, "PM3", "_CudaPM3")(charge, multiplicity, max_iter, density_tol, energy_tol)
 
 
 #: Uncorrected NDDO results of the charge models (``last_am1_result()``):
@@ -129,6 +154,7 @@ AM1Result = _cpp.AM1Result
 RM1Result = _cpp.RM1Result
 MNDOResult = _cpp.MNDOResult
 PM3Result = _cpp.PM3Result
+
 
 #: AM1-BCC / ABCG2 partial charges — the GAFF / GAFF2 charge model, at the frame's
 #: geometry. The molecule is a molpy.Atomistic chemical graph::
@@ -150,8 +176,7 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
     if device != "cpu" and getattr(method, "sto6g", False):
         raise ValueError("AM1 with STO-6G overlaps requires a local CPU calculation")
     if isinstance(method, getattr(_cpp, "_CudaAM1", ())):
-        method = AM1(method.charge, method.multiplicity, method.max_iter,
-                     method.density_tol, method.energy_tol)
+        method = AM1(method.charge, method.multiplicity, method.max_iter, method.density_tol, method.energy_tol)
     return backend_type(device, "AM1BCCCharges", "_CudaAM1BCCCharges")(method, correction)
 
 

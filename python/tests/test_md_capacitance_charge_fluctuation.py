@@ -59,9 +59,7 @@ def test_set_observer_keeps_temporary_alive_without_integral():
 
 def test_reset_clears_history_and_preserves_registration():
     frame = cell([1, 2], [0.5, -0.5])
-    obs = CapacitanceChargeFluctuation(
-        electrode_types=[2, 1], temperature_K=300, delta_psi_V=2
-    )
+    obs = CapacitanceChargeFluctuation(electrode_types=[2, 1], temperature_K=300, delta_psi_V=2)
     sim = MD(units="metal").set_observer(obs)
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))

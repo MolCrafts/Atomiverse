@@ -12,6 +12,4 @@ def FixSpringSelf(K, direction="xyz", type_id=None, *, device: str = "cpu"):
     MD.set_evaluator on the same device. Continued runs on the same Frame
     keep origins by tag. Read last_energy in run units after MD.run.
     """
-    return backend_type(device, "FixSpringSelf", "_CudaFixSpringSelf")(
-        K, direction, type_id
-    )
+    return backend_type(device, "FixSpringSelf", "_CudaFixSpringSelf")(K, direction, type_id)

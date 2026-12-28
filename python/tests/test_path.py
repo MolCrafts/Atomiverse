@@ -221,11 +221,7 @@ def test_string_projected_force_is_an_interior_snapshot():
 @pytest.mark.parametrize(
     "method",
     [atomiverse.path.StringMethod]
-    + (
-        [atomiverse.path.CudaStringMethod]
-        if hasattr(atomiverse.path, "CudaStringMethod")
-        else []
-    ),
+    + ([atomiverse.path.CudaStringMethod] if hasattr(atomiverse.path, "CudaStringMethod") else []),
 )
 def test_string_takes_bond_evaluator(method):
     string = method(3, max_iter=1)

@@ -52,9 +52,7 @@ def test_volumes_follow_input_rows():
 
 def test_volumes_periodic_images_in_nanometers():
     frame = snapshot([[1, 0, 0], [0.2, -0.4, 0], [0.5, 0, 0.4]], [1, 0.4, 0.4], "nano")
-    np.testing.assert_allclose(
-        VoronoiVolume().volumes(frame), [56, 40, 64], rtol=0, atol=1e-9
-    )
+    np.testing.assert_allclose(VoronoiVolume().volumes(frame), [56, 40, 64], rtol=0, atol=1e-9)
     assert frame.meta["units_style"] == "nano"
     np.testing.assert_array_equal(np.asarray(frame["atoms"]["x"]), [1, 0.2, 0.5])
     np.testing.assert_allclose(frame.box.lengths, [1, 0.4, 0.4])

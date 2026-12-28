@@ -155,9 +155,7 @@ class TestFileOutputs:
         stray = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*"))
         assert stray == [], f"default Hessian() littered the CWD: {stray}"
 
-    def test_frequency_tsv_written_when_path_given(
-        self, ar_dimer_frame: "molpy.Frame", tmp_path: Path
-    ) -> None:
+    def test_frequency_tsv_written_when_path_given(self, ar_dimer_frame: "molpy.Frame", tmp_path: Path) -> None:
         """A non-empty ``frequency_tsv`` writes the TSV, and it parses with
         the header + one row per mode + ``#`` trailer that
         ``src/cpu/vibration/frequency_report.cpp:29-49`` emits."""
@@ -171,23 +169,15 @@ class TestFileOutputs:
         rows = [ln.split("\t") for ln in lines[1:] if not ln.startswith("#")]
         assert len(rows) == int(result.frequencies.size)
         assert rows[0][0] == "0"
-        assert float(rows[0][1]) == pytest.approx(
-            float(result.frequencies[0]), rel=1.0e-12
-        )
+        assert float(rows[0][1]) == pytest.approx(float(result.frequencies[0]), rel=1.0e-12)
         assert rows[0][2] == "real"
 
-        trailer = {
-            ln[1:].split("\t")[0].strip(): ln[1:].split("\t")[1]
-            for ln in lines
-            if ln.startswith("#")
-        }
+        trailer = {ln[1:].split("\t")[0].strip(): ln[1:].split("\t")[1] for ln in lines if ln.startswith("#")}
         assert int(trailer["n_modes"]) == int(result.frequencies.size)
         assert int(trailer["n_imaginary"]) == result.n_imaginary
         assert float(trailer["zpe_hartree"]) == pytest.approx(result.zpe, rel=1.0e-12)
 
-    def test_one_mode_xyz_per_real_mode(
-        self, ar_dimer_frame: "molpy.Frame", tmp_path: Path
-    ) -> None:
+    def test_one_mode_xyz_per_real_mode(self, ar_dimer_frame: "molpy.Frame", tmp_path: Path) -> None:
         """A non-empty ``mode_xyz_prefix`` writes one animation per REAL
         mode, named ``<prefix>_mode<k>.xyz``
         (``normal_mode_writer.h:75-77``; imaginary modes are skipped)."""
@@ -200,9 +190,7 @@ class TestFileOutputs:
         assert len(written) == n_real
 
         # Valid multi-frame XYZ: every frame starts with the atom count.
-        first_line = (
-            (tmp_path / "m_mode0.xyz").read_text(encoding="utf-8").splitlines()[0]
-        )
+        first_line = (tmp_path / "m_mode0.xyz").read_text(encoding="utf-8").splitlines()[0]
         assert int(first_line.strip()) == 2
 
 
@@ -238,9 +226,7 @@ def test_hessian_device_preserves_frame(device: str, ar_dimer_frame: molpy.Frame
     assert result.n_atoms == 2 and result.is_linear and result.n_imaginary == 0
     assert result.normal_modes.shape == (6, 1)
     # Zero-point energy hc nu~/2 [Hartree]; 1 cm^-1 is 4.556335252767e-6 Hartree.
-    assert result.zpe == pytest.approx(
-        0.5 * result.frequencies[0] * 4.556335252767e-6, abs=1e-9
-    )
+    assert result.zpe == pytest.approx(0.5 * result.frequencies[0] * 4.556335252767e-6, abs=1e-9)
     np.testing.assert_array_equal(driver.last_result().hessian, result.hessian)
     np.testing.assert_array_equal(ar_dimer_frame["atoms"]["z"], [0.0, _R_MIN_A])
     assert ar_dimer_frame.meta["units_style"] == "electronic"

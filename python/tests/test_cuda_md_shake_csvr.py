@@ -106,6 +106,4 @@ def test_shake_with_species_csvr_matches_the_cpu() -> None:
     cpu, cuda = _run("cpu"), _run("cuda")
     np.testing.assert_allclose(_bond_lengths(cuda), _BOND, rtol=0, atol=1e-6)
     np.testing.assert_allclose(cuda.meta["kinetic"], cpu.meta["kinetic"], rtol=1e-6)
-    np.testing.assert_allclose(
-        cuda.meta["thermostat_energy"], cpu.meta["thermostat_energy"], rtol=1e-6
-    )
+    np.testing.assert_allclose(cuda.meta["thermostat_energy"], cpu.meta["thermostat_energy"], rtol=1e-6)

@@ -74,9 +74,7 @@ def test_run_rejects_cutoff_consuming_skin():
     sw = StillingerWeber("Si")
     driver = atv.Evaluate(units="metal").set_evaluator(sw)
     with pytest.raises(RuntimeError, match="interaction cutoff"):
-        driver.set_neighbor(atv.neighbor.NeighborList(sw.neighbor_cutoff - 0.01, 0.3)).run(
-            _trimer()
-        )
+        driver.set_neighbor(atv.neighbor.NeighborList(sw.neighbor_cutoff - 0.01, 0.3)).run(_trimer())
 
 
 def test_run_preserves_gan_atom_identity():

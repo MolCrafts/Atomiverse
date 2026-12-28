@@ -187,7 +187,7 @@ import numpy as np
 frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
 atoms = molpy.Block()
-atoms.insert("x", np.array([0., 3.8, 0.78]))
+atoms.insert("x", np.array([0.0, 3.8, 0.78]))
 for axis in "yz":
     atoms.insert(axis, np.zeros(3))
 atoms.insert("atomic_number", np.array([1, 18, 1], np.uint64))
@@ -267,8 +267,7 @@ import numpy as np
 frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
 atoms = molpy.Block()
-xyz = np.array([[0., 0., 0.], [-2.8, 1.7, 1.2], [1.2, 0.4, 0.2],
-                [3.8, 1.2, -0.8], [4.9, 0.8, -0.4]])
+xyz = np.array([[0.0, 0.0, 0.0], [-2.8, 1.7, 1.2], [1.2, 0.4, 0.2], [3.8, 1.2, -0.8], [4.9, 0.8, -0.4]])
 for axis, values in zip("xyz", xyz.T):
     atoms.insert(axis, values.copy())
 atoms.insert("atomic_number", np.array([1, 18, 1, 1, 1], np.uint64))

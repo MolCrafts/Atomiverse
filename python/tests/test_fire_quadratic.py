@@ -104,9 +104,7 @@ def test_run_fire_quadratic(device, cap, budget, steps, dt_max, initial, offsets
 
     right = -4 * np.array([1, 4][: len(offsets)]) * offsets
     stored = right if precision == "double" else _stored_force(right)
-    np.testing.assert_allclose(
-        frame.meta["energy"], -right @ offsets, rtol=1e-9, atol=0
-    )
+    np.testing.assert_allclose(frame.meta["energy"], -right @ offsets, rtol=1e-9, atol=0)
     np.testing.assert_allclose(
         frame["atoms"]["fx"],
         np.column_stack((-stored, stored)).ravel(),

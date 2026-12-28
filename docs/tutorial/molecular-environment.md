@@ -209,9 +209,7 @@ import numpy as np
 frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
 atoms = molpy.Block()
-for key, values in {
-    "x": [0., 3.], "y": [0., 0.], "z": [0., 0.], "charge": [0.2, -0.2]
-}.items():
+for key, values in {"x": [0.0, 3.0], "y": [0.0, 0.0], "z": [0.0, 0.0], "charge": [0.2, -0.2]}.items():
     atoms.insert(key, np.array(values))
 atoms.insert("atomic_number", np.array([2, 2], dtype=np.uint64))
 atoms.insert("type_id", np.array([1, 1], dtype=np.uint64))
@@ -376,15 +374,16 @@ import numpy as np
 frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
 atoms = molpy.Block()
-for name, values in dict(x=[0., 0., 0., 4.], y=[0., .76, -.76, .2],
-                         z=[.12, -.47, -.47, .1], charge=[-.6, .3, .3, 0.]).items():
+for name, values in dict(
+    x=[0.0, 0.0, 0.0, 4.0], y=[0.0, 0.76, -0.76, 0.2], z=[0.12, -0.47, -0.47, 0.1], charge=[-0.6, 0.3, 0.3, 0.0]
+).items():
     atoms.insert(name, np.array(values))
 atoms.insert("atomic_number", np.array([8, 1, 1, 2], np.uint64))
 atoms.insert("type_id", np.array([1, 2, 2, 3], np.uint64))
 atoms.insert("qm", np.array([1, 1, 1, 0], np.uint64))
 atoms.insert("fixed", np.array([0, 0, 0, 1], np.int32))
 frame["atoms"] = atoms
-term = atv.scf.QmmmMechanical([atv.potentials.pair.LJTypeCoeff(1, 3, .001, 2.5)], 6.)
+term = atv.scf.QmmmMechanical([atv.potentials.pair.LJTypeCoeff(1, 3, 0.001, 2.5)], 6.0)
 term.set_evaluator(atv.scf.RHF("STO-3G", tol=1e-12))
 opt = Minimize(units="metal", convergence=ForceConverged())
 opt.set_optimizer(LBFGS())

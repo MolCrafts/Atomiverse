@@ -45,9 +45,7 @@ class SoftCorePerturbation:
         self._driver.set_evaluator(term)
         self._term = term
 
-    def run(
-        self, frame: object, lambda_a: float, lambda_b: float
-    ) -> PerturbationResult:
+    def run(self, frame: object, lambda_a: float, lambda_b: float) -> PerturbationResult:
         """Evaluate A then B without integration, leaving energy, forces and stress at B.
 
         Both couplings must lie in [0, 1], excluding 1 for powers below 1.

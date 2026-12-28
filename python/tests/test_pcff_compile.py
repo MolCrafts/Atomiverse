@@ -27,19 +27,36 @@ def test_pcff_compiles_all_five_styles():
     frame = molpy.io.read_lammps_data(data)
     frame.meta["units_style"] = "real"
     ff = molpy.io.lammps.LammpsForcefieldReader().read_data_coeffs(
-        frame, units="real", cutoff=9.5, special_lj=(0, 0, 1),
-        special_coul=(0, 0, 1), tail=True,
+        frame,
+        units="real",
+        cutoff=9.5,
+        special_lj=(0, 0, 1),
+        special_coul=(0, 0, 1),
+        tail=True,
     )
-    styles = {"pair": "PairLJClass2CoulLong", "bond": "BondClass2", "angle": "AngleClass2",
-              "dihedral": "DihedralClass2", "improper": "ImproperClass2"}
+    styles = {
+        "pair": "PairLJClass2CoulLong",
+        "bond": "BondClass2",
+        "angle": "AngleClass2",
+        "dihedral": "DihedralClass2",
+        "improper": "ImproperClass2",
+    }
     classes = {kind: getattr(_cpp, name) for kind, name in styles.items()}
     # Observe the actual constructor arguments, including rows unused in the
     # topology. Every call still constructs the production native component.
     with ExitStack() as stack:
-        calls = {kind: stack.enter_context(patch.object(_cpp, name, wraps=classes[kind]))
-                 for kind, name in styles.items()}
-        system = forcefield.compile(ff, frame, units="real", kspace_accuracy=1e-4,
-                                   kspace_order=5, kspace_mesh=(20, 20, 20), kspace_alpha=0.27389933)
+        calls = {
+            kind: stack.enter_context(patch.object(_cpp, name, wraps=classes[kind])) for kind, name in styles.items()
+        }
+        system = forcefield.compile(
+            ff,
+            frame,
+            units="real",
+            kspace_accuracy=1e-4,
+            kspace_order=5,
+            kspace_mesh=(20, 20, 20),
+            kspace_alpha=0.27389933,
+        )
     assert len(system.evaluators) == 6
     assert {type(t) for t in system.evaluators} == {*classes.values(), KSpacePPPM}
     pair, pppm = system.evaluators[:2]
@@ -56,8 +73,7 @@ def test_pcff_compiles_all_five_styles():
             assert sorted(r.type_id for r in rows) == list(range(1, 101))
             block = kind + "s"
             np.testing.assert_array_equal(system.frame[block]["type_id"], frame[block]["type_id"])
-    source = {int(row.params["lammps_type_id"]): row.params
-              for row in ff.get_style("improper", "class2").get_types()}
+    source = {int(row.params["lammps_type_id"]): row.params for row in ff.get_style("improper", "class2").get_types()}
     for row in calls["improper"].call_args.args[0]:
         params = source[row.type_id]
         for field in ("k", "aa_k1", "aa_k2", "aa_k3"):

@@ -46,7 +46,12 @@ def _cutoff():
         yield f"{cutoff} Ry", _run(method, silicon_cell())
 
 
-ROWS = [("basis", _basis, "ATV_BUILD_HF"), ("configurations", _configurations, "ATV_BUILD_HF"), ("spin", _spin, "ATV_BUILD_HF"), ("cutoff", _cutoff, "ATV_BUILD_PW")]
+ROWS = [
+    ("basis", _basis, "ATV_BUILD_HF"),
+    ("configurations", _configurations, "ATV_BUILD_HF"),
+    ("spin", _spin, "ATV_BUILD_HF"),
+    ("cutoff", _cutoff, "ATV_BUILD_PW"),
+]
 
 
 @pytest.mark.parametrize("ladder", [pytest.param(f, id=name, marks=needs(flag)) for name, f, flag in ROWS])

@@ -15,14 +15,52 @@ from collections.abc import Iterable
 ROOTS = ("src/", "include/", "python/src/")
 
 # Programs and libraries, wherever they stand, also inside an identifier.
-PROGRAMS = re.compile("|".join((
-    "abinit", "ambertools", "antechamber", "castep", "cp2k", "espresso", "fdlibm", "fftw",
-    "glibc", "gromacs", "kokkos", "lammps", "libcint", "libvdwxc", "libxc", "metalwalls",
-    "molpro", "mopac", "multicharge", "nanobind", "nwchem", "openblas", "openmm", "plumed",
-    "psi4", "pwscf", "pyscf", "pytorch", "q-chem", "quickstep", "s-dftd3", "scipy",
-    "simple-dftd3", "spdlog", "tblite", "terachem", "turbomole", "wannier90", "xsimd",
-    "xtensor",
-)))
+PROGRAMS = re.compile(
+    "|".join(
+        (
+            "abinit",
+            "ambertools",
+            "antechamber",
+            "castep",
+            "cp2k",
+            "espresso",
+            "fdlibm",
+            "fftw",
+            "glibc",
+            "gromacs",
+            "kokkos",
+            "lammps",
+            "libcint",
+            "libvdwxc",
+            "libxc",
+            "metalwalls",
+            "molpro",
+            "mopac",
+            "multicharge",
+            "nanobind",
+            "nwchem",
+            "openblas",
+            "openmm",
+            "plumed",
+            "psi4",
+            "pwscf",
+            "pyscf",
+            "pytorch",
+            "q-chem",
+            "quickstep",
+            "s-dftd3",
+            "scipy",
+            "simple-dftd3",
+            "spdlog",
+            "tblite",
+            "terachem",
+            "turbomole",
+            "wannier90",
+            "xsimd",
+            "xtensor",
+        )
+    )
+)
 # Short names as a word of their own, and notices. DFTB+U is a method, GFN2-xTB too.
 WORDS = re.compile(
     r"DFTB\+(?!U)|\bQE\b|\bqe_|\b(?:GAMESS|MKL|ORCA|SQM|VASP|mkl|postg|sqm)\b|(?<![-/\w])xtb\b"
@@ -103,9 +141,12 @@ def main() -> int:
         if bool(findings(path, [line])) != reported:
             print(f"This check is broken: {path}: {line!r} must{'' if reported else ' not'} be reported.")
             return 1
-    paths = sys.argv[1:] or subprocess.run(
-        ["git", "ls-files", "--", *ROOTS], check=True, capture_output=True, text=True
-    ).stdout.splitlines()
+    paths = (
+        sys.argv[1:]
+        or subprocess.run(
+            ["git", "ls-files", "--", *ROOTS], check=True, capture_output=True, text=True
+        ).stdout.splitlines()
+    )
     found = [line for path in paths if path.startswith(ROOTS) for line in check(path)]
     if found:
         print("\n".join(found))

@@ -17,9 +17,7 @@ def _frame(numbers, xyz):
     atoms = dict(zip("xyz", np.asarray(xyz, dtype=float).T, strict=True))
     if numbers is not None:
         atoms["atomic_number"] = np.asarray(numbers, dtype=np.uint32)
-    return molpy.Frame(
-        {"atoms": atoms}, meta={"units_style": "metal"}, box=molpy.Box.cube(100)
-    )
+    return molpy.Frame({"atoms": atoms}, meta={"units_style": "metal"}, box=molpy.Box.cube(100))
 
 
 def test_set_evaluator_retains_temporary_and_returns_dimer_forces():
@@ -52,13 +50,9 @@ def test_set_evaluator_retains_temporary_and_returns_dimer_forces():
     for shift in (0, 1.25):
         np.asarray(frame["atoms"]["y"])[:] += shift
         driver.run(frame)
-        assert frame.meta["energy"] / 27.211386245988 == pytest.approx(
-            -0.0007451081249327047, abs=1e-8
-        )
+        assert frame.meta["energy"] / 27.211386245988 == pytest.approx(-0.0007451081249327047, abs=1e-8)
         forces = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
-        np.testing.assert_allclose(
-            -forces / 27.211386245988 / 1.8897261245650618, gradient, atol=1e-6, rtol=0
-        )
+        np.testing.assert_allclose(-forces / 27.211386245988 / 1.8897261245650618, gradient, atol=1e-6, rtol=0)
 
 
 @pytest.mark.parametrize("numbers", [[10], [6, 8]])

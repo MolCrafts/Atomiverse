@@ -107,12 +107,14 @@ import molpy
 import molpy.io
 from atomiverse.scf import D4
 
-frame = molpy.io.read_xyz(molpy.io.Text("""3
+frame = molpy.io.read_xyz(
+    molpy.io.Text("""3
 water
 O 0 0 0.1173
 H 0 0.7572 -0.4692
 H 0 -0.7572 -0.4692
-"""))
+""")
+)
 frame.meta["units_style"] = "electronic"  # coordinates in Å
 molpy.Element.fill_atomic_numbers(frame)
 d4 = D4(charge=0, s9=1)

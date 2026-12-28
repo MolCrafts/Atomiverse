@@ -45,8 +45,7 @@ from atomiverse.scf import ROHF
 
 # Triplet O₂ beside four waters, in Å.
 water = np.array([[0, 0, 0.1173], [0, 0.7572, -0.4692], [0, -0.7572, -0.4692]])
-xyz = np.vstack([[[-4, 0, 0], [-4, 0, 1.2075]],
-                 *(water + [4 * i, 0, 0] for i in range(4))])
+xyz = np.vstack([[[-4, 0, 0], [-4, 0, 1.2075]], *(water + [4 * i, 0, 0] for i in range(4))])
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 atoms = molpy.Block()

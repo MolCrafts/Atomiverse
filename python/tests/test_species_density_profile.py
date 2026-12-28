@@ -102,9 +102,7 @@ def test_set_observer_rejects_cuda(sim):
         sim.set_observer(SpeciesDensityProfile([7], 4, 2, 10))
 
 
-@pytest.mark.parametrize(
-    "args", [([], 1, 0, 1), ([2, 2], 1, 0, 1), ([7], 1, 0, np.inf)]
-)
+@pytest.mark.parametrize("args", [([], 1, 0, 1), ([2, 2], 1, 0, 1), ([7], 1, 0, np.inf)])
 def test_constructor_rejects_invalid_input(args):
     with pytest.raises(ValueError, match="SpeciesDensityProfile"):
         SpeciesDensityProfile(*args)
