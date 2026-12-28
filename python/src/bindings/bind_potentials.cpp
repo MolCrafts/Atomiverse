@@ -1037,7 +1037,8 @@ void bind_potentials(nb::module_& m) {
              nb::arg("rows"), nb::arg("cutoff"), nb::arg("alpha"),
              nb::arg("mesh"), nb::arg("order") = 5,
              nb::arg("mix") = LJMix::geometric, nb::arg("part") = LJPart::full,
-             nb::arg("special") = std::array<double, 3>{1, 1, 1});
+             nb::arg("special") = std::array<double, 3>{1, 1, 1},
+             nb::arg("leaf_capacity") = 96);
     nb::class_<cpu::task::KSpacePmeParams>(
         m, "KSpacePME",
         "Reciprocal-space half of the same Ewald/PME split — smooth "
@@ -1186,9 +1187,10 @@ void bind_potentials(nb::module_& m) {
         m, "PeriodicFMM",
         "Complete neutral periodic Coulomb interaction. Use once without other "
         "Coulomb terms.")
-        .def(nb::init<int, int, std::array<double, 3>>(), nb::arg("order") = 32,
-             nb::arg("shells") = 4,
-             nb::arg("special") = std::array<double, 3>{1, 1, 1})
+        .def(nb::init<int, int, std::array<double, 3>, int>(),
+             nb::arg("order") = 32, nb::arg("shells") = 4,
+             nb::arg("special") = std::array<double, 3>{1, 1, 1},
+             nb::arg("leaf_capacity") = 96)
         .def_prop_ro("device", [](const cpu::PeriodicFMM&) { return "cpu"; });
     nb::class_<cpu::Ewald2D>(
         m, "Ewald2D",

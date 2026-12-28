@@ -8,7 +8,7 @@ import molpy
 import numpy as np
 
 
-def run(case, md, scale, order=32, shells=4):
+def run(case, md, scale, order=32, shells=4, capacity=96):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.from_lengths_tilts(case["lengths"], [0, 0, 0])
@@ -28,7 +28,7 @@ def run(case, md, scale, order=32, shells=4):
         bonds.insert(name, np.array([value], dtype=np.uint64))
     frame["bonds"] = bonds
     driver = (av.MD if md else av.Evaluate)(units="lj")
-    driver.set_evaluator(av.PeriodicFMM(order, shells, [scale, 1, 1]))
+    driver.set_evaluator(av.PeriodicFMM(order, shells, [scale, 1, 1], capacity))
     if md:
         driver.set_integrator(av.VelocityVerlet(0.001))
         driver.set_thermo(1)
@@ -45,7 +45,7 @@ if __name__ == "__main__":
     for case in map(json.loads, pins.read_text().splitlines()):
         ref = np.r_[case["energy"], case["forces"], case["virial"]]
         for md in (False, True):
-            values = run(case, md, case["scale"])
+            values = run(case, md, case["scale"], capacity=1 if md else 96)
             error = np.abs(values / ref - 1)
             print(json.dumps(dict(md=md, scale=case["scale"], error=error.max(), values=values.tolist())))
             np.testing.assert_allclose(values, ref, rtol=1e-8, atol=0)

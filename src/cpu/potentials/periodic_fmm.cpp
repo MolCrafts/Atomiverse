@@ -55,8 +55,11 @@ double lower(double s, double x) {
 }
 } // namespace
 
-PeriodicFMM::PeriodicFMM(int order, int shells, Point special)
-    : p_(order), shells_(shells) {
+PeriodicFMM::PeriodicFMM(int order, int shells, Point special, int capacity)
+    : p_(order), shells_(shells), capacity_(capacity) {
+    if (capacity < 1)
+        throw std::invalid_argument(
+            "PeriodicFMM: positive leaf capacity required");
     if (p_ < 8 || p_ > 36 || shells_ < 2 || shells_ > 6)
         throw std::invalid_argument(
             "PeriodicFMM: use order 8..36 and shells 2..6");
@@ -67,6 +70,49 @@ PeriodicFMM::PeriodicFMM(int order, int shells, Point special)
     special_.s12 = special[0];
     special_.s13 = special[1];
     special_.s14 = special[2];
+}
+
+// Radix-two butterflies across leaf boxes, with all harmonic channels
+// contiguous. The same ordering applies to seven-channel strain panels.
+void PeriodicFMM::transform(C* data, int width, bool inverse) const {
+    const int g = grid_;
+    if (g == 1)
+        return;
+    for (int stride : {1, g, g * g}) {
+#ifdef _OPENMP
+#pragma omp parallel for
+#endif
+        for (int row = 0; row < g * g; ++row) {
+            auto at = [&](int i) {
+                return data
+                       + size_t((row / stride) * stride * g + row % stride
+                                + i * stride)
+                             * width;
+            };
+            for (int i = 1, j = 0; i < g; ++i) {
+                int bit = g / 2;
+                for (; j & bit; bit /= 2)
+                    j ^= bit;
+                j ^= bit;
+                if (i < j)
+                    std::swap_ranges(at(i), at(i) + width, at(j));
+            }
+            for (int half = 1; half < g; half *= 2)
+                for (int i = 0; i < g; i += 2 * half)
+                    for (int j = 0; j < half; ++j) {
+                        C w = roots_[j * (g / (2 * half))];
+                        if (inverse)
+                            w = std::conj(w);
+                        C* left = at(i + j);
+                        C* right = at(i + j + half);
+                        for (int k = 0; k < width; ++k) {
+                            C z = right[k] * w;
+                            right[k] = left[k] - z;
+                            left[k] += z;
+                        }
+                    }
+        }
+    }
 }
 
 void PeriodicFMM::build(const BuildContext& ctx) {
@@ -95,87 +141,119 @@ void PeriodicFMM::build(const BuildContext& ctx) {
     positions_.resize(count_);
     forces_.resize(count_);
     const int size = solid_ncoef(p_);
-    lattice_.assign(size, {});
-    local_.resize(size);
-    moments_.resize(size);
-    basis_.resize(size);
-    // Work in units of the shortest side. The split is held fixed under strain.
+    grid_ = 1;
+    while (1LL * capacity_ * grid_ * grid_ * grid_ < count_)
+        grid_ *= 2;
+    const int g = grid_, cells = g * g * g;
+    roots_.resize(g);
+    for (int j = 0; j < g; ++j)
+        roots_[j] = std::polar(1., -2 * pi * j / g);
+    bin_.resize(count_);
+    start_.resize(cells + 1);
+    rows_.resize(count_);
+    offsets_.resize(count_);
+    charges_.resize(count_);
+    lattice_.assign(size_t(cells) * size * 7, {});
+    local_.resize(size_t(cells) * size);
+    moments_.resize(local_.size());
+    basis_.resize(local_.size());
     const double alpha = 1.6,
                  vol = box_[0] * box_[1] * box_[2] / (length * length * length);
-    for (bool reciprocal : {false, true}) {
-        const int limit = reciprocal ? 9 : std::max(shells_, 6);
-        for (int i = -limit; i <= limit; ++i)
-            for (int j = -limit; j <= limit; ++j)
-                for (int k = -limit; k <= limit; ++k) {
-                    const int shell =
-                        std::max({std::abs(i), std::abs(j), std::abs(k)});
-                    if (!shell)
-                        continue;
-                    Point r{double(i), double(j), double(k)};
-                    double rr = 0;
-                    for (int d = 0; d < 3; ++d) {
-                        r[d] *= reciprocal ? 2 * pi * length / box_[d]
-                                           : box_[d] / length;
-                        rr += r[d] * r[d];
-                    }
-                    const double x = reciprocal ? rr / (4 * alpha * alpha)
-                                                : alpha * alpha * rr;
-                    if (x > 100 && (reciprocal || shell > shells_))
-                        continue;
-                    regular(p_, r, basis_.data());
-                    double odd = 1;
-                    // Neutrality eliminates degree zero. Inversion eliminates odd degrees.
-                    for (int n = 2; n <= p_; n += 2) {
-                        odd *= (2 * n - 1) * (2 * n - 3);
-                        double w, dw;
-                        if (reciprocal) {
-                            w = sign(n / 2) * 4 * pi * std::exp(-x)
-                                / (vol * rr * odd);
-                            dw = -2 * (1 + x) * w / rr;
-                        } else {
-                            double s = n + .5, inv = std::pow(rr, -s);
-                            double q = std::erfc(std::sqrt(x)),
-                                   term = 2 * std::sqrt(x / pi) * std::exp(-x);
-                            for (int l = 0; l < n; ++l) {
-                                q += term;
-                                term *= x / (l + 1.5);
-                            }
-                            w = inv
-                                * (shell > shells_
-                                       ? q
-                                       : (x < s ? -lower(s, x) : q - 1));
-                            dw = -2 * s * (w + inv * term) / rr;
+#ifdef _OPENMP
+#pragma omp parallel for
+#endif
+    for (int cell = 0; cell < cells; ++cell) {
+        C* basis = basis_.data() + cell * size;
+        C* kernel = lattice_.data() + size_t(cell) * 7 * size;
+        const int shift[] = {cell % g, (cell / g) % g, cell / (g * g)};
+        // Central self limit and zero-mean constant. The latter cancels
+        // in a neutral system. Keep its strain derivative for completeness.
+        kernel[0] = -pi / (alpha * alpha * vol)
+                    - (cell == 0 ? 2 * alpha / std::sqrt(pi) : 0);
+        for (int h = 0; h < 3; ++h)
+            kernel[1 + h] = pi / (alpha * alpha * vol);
+        for (bool reciprocal : {false, true}) {
+            const int limit = reciprocal ? 9 : std::max(shells_, 6);
+            for (int i = -limit; i <= limit; ++i)
+                for (int j = -limit; j <= limit; ++j)
+                    for (int k = -limit; k <= limit; ++k) {
+                        Point r{double(i), double(j), double(k)};
+                        double rr = 0, phase = 0;
+                        bool near = true;
+                        for (int d = 0; d < 3; ++d) {
+                            phase += 2 * pi * r[d] * shift[d] / g;
+                            near = near
+                                   && std::abs(r[d] * g + shift[d]) <= shells_;
+                            r[d] = reciprocal ? r[d] * 2 * pi * length / box_[d]
+                                              : (r[d] + double(shift[d]) / g)
+                                                    * box_[d] / length;
+                            rr += r[d] * r[d];
                         }
-                        double factorial =
-                            std::tgamma(n + 1) * std::tgamma(n + 1);
-                        for (int m = 0; m <= n; ++m) {
-                            if (m)
-                                factorial *= double(n + m) / (n - m + 1);
-                            int index = solid_index(n, m);
-                            C v = basis_[index] * factorial;
-                            auto grad = gradient(basis_.data(), n, m);
-                            auto& entry = lattice_[index];
-                            entry[0] += w * v;
-                            for (int h = 0; h < 6; ++h) {
-                                int u = reciprocal ? a[h] : b[h],
-                                    t = reciprocal ? b[h] : a[h];
-                                C derivative =
-                                    (w * factorial * grad[u] + dw * r[u] * v)
-                                    * r[t];
-                                entry[h + 1] +=
-                                    reciprocal
-                                        ? -derivative - (h < 3 ? w * v : C{})
-                                        : derivative;
+                        if (rr == 0)
+                            continue;
+                        double x = reciprocal ? rr / (4 * alpha * alpha)
+                                              : alpha * alpha * rr;
+                        if (x > 90 && (reciprocal || !near))
+                            continue;
+                        regular(p_, r, basis);
+                        const double trig[] = {std::cos(phase),
+                                               std::sin(phase)};
+                        double odd = 1;
+                        for (int n = 0; n <= p_; ++n) {
+                            if (n)
+                                odd *= 2 * n - 1;
+                            double w, dw;
+                            if (reciprocal) {
+                                w = trig[n % 2] * sign(n / 2) * 4 * pi
+                                    * std::exp(-x) / (vol * rr * odd);
+                                dw = -2 * (1 + x) * w / rr;
+                            } else {
+                                double s = n + .5, inv = std::pow(rr, -s);
+                                double q = std::erfc(std::sqrt(x)),
+                                       term =
+                                           2 * std::sqrt(x / pi) * std::exp(-x);
+                                for (int l = 0; l < n; ++l) {
+                                    q += term;
+                                    term *= x / (l + 1.5);
+                                }
+                                w = inv
+                                    * (!near ? q
+                                             : (x < s ? -lower(s, x) : q - 1));
+                                dw = -2 * s * (w + inv * term) / rr;
+                            }
+                            double factorial =
+                                std::tgamma(n + 1) * std::tgamma(n + 1);
+                            for (int m = 0; m <= n; ++m) {
+                                if (m)
+                                    factorial *= double(n + m) / (n - m + 1);
+                                int index = solid_index(n, m);
+                                C v = basis[index] * factorial;
+                                auto grad = gradient(basis, n, m);
+                                auto entry = kernel + 7 * index;
+                                entry[0] += w * v;
+                                for (int h = 0; h < 6; ++h) {
+                                    int u = reciprocal ? a[h] : b[h],
+                                        t = reciprocal ? b[h] : a[h];
+                                    C derivative = (w * factorial * grad[u]
+                                                    + dw * r[u] * v)
+                                                   * r[t];
+                                    entry[h + 1] +=
+                                        reciprocal ? -derivative
+                                                         - (h < 3 ? w * v : C{})
+                                                   : derivative;
+                                }
                             }
                         }
                     }
-                }
+        }
+        for (int n = 1; n <= p_; ++n)
+            for (int m = 1; m <= n; ++m)
+                for (int h = 0; h < 7; ++h)
+                    kernel[7 * solid_index(n, -m) + h] =
+                        sign(m) * std::conj(kernel[7 * solid_index(n, m) + h]);
     }
-    for (int n = 2; n <= p_; n += 2)
-        for (int m = 1; m <= n; ++m)
-            for (int h = 0; h < 7; ++h)
-                lattice_[solid_index(n, -m)][h] =
-                    sign(m) * std::conj(lattice_[solid_index(n, m)][h]);
+    // Source minus target offsets require the positive-sign transform.
+    transform(lattice_.data(), 7 * size, true);
 }
 
 void PeriodicFMM::launch(const LaunchContext& ctx) {
@@ -194,107 +272,171 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
     const StorageReal* q = f.span(kAtom_charge);
     const StorageReal* xyz[] = {f.span(kAtom_x), f.span(kAtom_y),
                                 f.span(kAtom_z)};
+    const int g = grid_, cells = g * g * g, size = solid_ncoef(p_);
+    std::fill(start_.begin(), start_.end(), 0);
     double charge = 0, norm = 0;
     std::fill(moments_.begin(), moments_.end(), C{});
     for (int i = 0; i < count_; ++i) {
         charge += q[i];
         norm += std::abs(q[i]);
         auto& r = positions_[i];
+        int bin = 0, stride = 1;
         for (int d = 0; d < 3; ++d) {
             double s = xyz[d][i] / box_[d];
             if (!std::isfinite(s))
                 throw std::invalid_argument(
                     "PeriodicFMM: provide finite positions");
             r[d] = (s - std::floor(s) - .5) * side[d];
-            dipole[d] += q[i] * r[d];
+            int idx = std::min(g - 1, int((s - std::floor(s)) * g));
+            bin += stride * idx;
+            stride *= g;
+            offsets_[i][d] = r[d] - ((idx + .5) / g - .5) * side[d];
+            dipole[d] += q[i] * offsets_[i][d];
         }
-        regular(p_, r, basis_.data());
-        for (int n = 1; n < p_; ++n)
-            for (int m = -n; m <= n; ++m)
-                moments_[solid_index(n, m)] +=
-                    double(q[i]) * basis_[solid_index(n, -m)];
+        bin_[i] = bin;
+        ++start_[bin];
+    }
+    for (int h = 1; h <= cells; ++h)
+        start_[h] += start_[h - 1];
+    for (int i = count_ - 1; i >= 0; --i) {
+        int row = --start_[bin_[i]];
+        rows_[row] = i;
+        charges_[row] = q[i];
+        positions_[row] = offsets_[i];
     }
     if (!std::isfinite(norm) || std::abs(charge) > 1e-13 * norm)
         throw std::invalid_argument(
             "PeriodicFMM: provide finite neutral charges");
     md::PairTotals totals;
-    std::fill(local_.begin(), local_.end(), C{});
-    for (int j = 1; j < p_; ++j)
-        for (int k = -j; k <= j; ++k) {
-            auto& l = local_[solid_index(j, k)];
-            for (int n = 1; n + j <= p_; ++n) {
-                if ((n + j) % 2)
-                    continue;
-                for (int m = -n; m <= n; ++m) {
-                    const auto& kernel = lattice_[solid_index(n + j, m - k)];
-                    C factor = sign(n + m + k) * moments_[solid_index(n, m)];
-                    l += factor * kernel[0];
-                    if (ctx.stress_requested) {
-                        C pair =
-                            .5 * ke * factor * moments_[solid_index(j, -k)];
-                        for (int h = 0; h < 6; ++h)
-                            totals.virial.v[h] -=
-                                std::real(pair * kernel[h + 1]);
-                    }
-                }
-            }
-            totals.energy +=
-                .5 * ke * std::real(l * moments_[solid_index(j, -k)]);
+#ifdef _OPENMP
+#pragma omp parallel for
+#endif
+    for (int cell = 0; cell < cells; ++cell) {
+        C* basis = basis_.data() + size * cell;
+        C* moment = moments_.data() + size * cell;
+        for (int row = start_[cell]; row < start_[cell + 1]; ++row) {
+            regular(p_, positions_[row], basis);
+            for (int n = 0; n <= p_; ++n)
+                for (int m = -n; m <= n; ++m)
+                    moment[solid_index(n, m)] +=
+                        charges_[row] * basis[solid_index(n, -m)];
         }
+    }
+    transform(moments_.data(), size, false);
+    double energy = 0, w[6] = {};
+#ifdef _OPENMP
+#pragma omp parallel for reduction(+ : energy, w[ : 6])
+#endif
+    for (int cell = 0; cell < cells; ++cell) {
+        const C* moment = moments_.data() + size * cell;
+        const C* kernel = lattice_.data() + size_t(cell) * size * 7;
+        C* local = local_.data() + size * cell;
+        for (int j = 0; j <= p_; ++j)
+            for (int k = -j; k <= j; ++k) {
+                C l{}, strain[6] = {};
+                for (int n = 0; n + j <= p_; ++n)
+                    for (int m = -n; m <= n; ++m) {
+                        const C* entry = kernel + 7 * solid_index(n + j, m - k);
+                        C factor = sign(n + m + k) * moment[solid_index(n, m)];
+                        l += factor * entry[0];
+                        if (ctx.stress_requested)
+                            for (int h = 0; h < 6; ++h)
+                                strain[h] += factor * entry[1 + h];
+                    }
+                local[solid_index(j, k)] = l / double(cells);
+                C weight = .5 * ke * sign(k)
+                           * std::conj(moment[solid_index(j, k)])
+                           / double(cells);
+                energy += std::real(weight * l);
+                for (int h = 0; h < 6; ++h)
+                    w[h] -= std::real(weight * strain[h]);
+            }
+    }
+    transform(local_.data(), size, true);
     const double c = 2 * pi * ke / (3 * side[0] * side[1] * side[2]);
     for (double d : dipole) {
         totals.energy -= c * d * d;
         for (int h = 0; h < 3; ++h)
             totals.virial.v[h] -= c * d * d;
     }
-    for (int i = 0; i < count_; ++i) {
-        auto& force = forces_[i];
-        auto r = positions_[i];
-        regular(p_, r, basis_.data());
-        for (int d = 0; d < 3; ++d)
-            force[d] = 2 * c * q[i] * dipole[d];
-        for (int n = 1; n < p_; ++n)
-            for (int m = -n; m <= n; ++m) {
-                auto g = gradient(basis_.data(), n, m);
-                for (int d = 0; d < 3; ++d)
-                    force[d] -=
-                        ke * q[i] * std::real(local_[solid_index(n, m)] * g[d]);
-            }
-        totals.virial.add_pair(r[0], r[1], r[2], force[0], force[1], force[2]);
+#ifdef _OPENMP
+#pragma omp parallel for reduction(+ : w[ : 6])
+#endif
+    for (int cell = 0; cell < cells; ++cell) {
+        C* basis = basis_.data() + size * cell;
+        for (int row = start_[cell]; row < start_[cell + 1]; ++row) {
+            int i = rows_[row];
+            auto& force = forces_[i];
+            auto r = positions_[row];
+            regular(p_, r, basis);
+            for (int d = 0; d < 3; ++d)
+                force[d] = 2 * c * q[i] * dipole[d];
+            for (int n = 1; n <= p_; ++n)
+                for (int m = -n; m <= n; ++m) {
+                    auto g = gradient(basis, n, m);
+                    for (int d = 0; d < 3; ++d)
+                        force[d] -=
+                            ke * q[i]
+                            * std::real(local_[size * cell + solid_index(n, m)]
+                                        * g[d]);
+                }
+            for (int h = 0; h < 6; ++h)
+                w[h] += r[a[h]] * force[b[h]];
+        }
     }
-
-    // Directed near-field sum, retaining self images.
-    double energy = 0, w[6] = {};
+    // Directed near-field sum. Wrap bins, keeping each image displacement.
 #ifdef _OPENMP
 #pragma omp parallel for reduction(+ : energy, w[ : 6])
 #endif
-    for (int i = 0; i < count_; ++i) {
+    for (int row = 0; row < count_; ++row) {
+        int i = rows_[row], cell = bin_[i];
         auto& force = forces_[i];
         for (int u = -shells_; u <= shells_; ++u)
             for (int v = -shells_; v <= shells_; ++v)
                 for (int t = -shells_; t <= shells_; ++t) {
-                    const double x = positions_[i][0] + u * side[0],
-                                 y = positions_[i][1] + v * side[1],
-                                 z = positions_[i][2] + t * side[2];
-                    for (int j = 0; j < count_; ++j) {
-                        if (i == j && !u && !v && !t)
+                    int other = ((cell + u) & (g - 1))
+                                + g * ((cell / g + v) & (g - 1))
+                                + g * g * ((cell / (g * g) + t) & (g - 1));
+                    double x = positions_[row][0] - u * side[0] / g,
+                           y = positions_[row][1] - v * side[1] / g,
+                           z = positions_[row][2] - t * side[2] / g;
+                    double fx = 0, fy = 0, fz = 0, e = 0, xx = 0, yy = 0,
+                           zz = 0, xy = 0, xz = 0, yz = 0;
+                    const bool central = !u && !v && !t;
+#ifdef _OPENMP
+#pragma omp simd reduction(+ : fx, fy, fz, e, xx, yy, zz, xy, xz, yz)
+#endif
+                    for (int j = start_[other]; j < start_[other + 1]; ++j) {
+                        if (central && row == j)
                             continue;
-                        const double dx = x - positions_[j][0],
-                                     dy = y - positions_[j][1],
-                                     dz = z - positions_[j][2];
-                        const double rr = dx * dx + dy * dy + dz * dz;
-                        double e = ke * q[i] * q[j] / std::sqrt(rr), g = e / rr;
-                        energy += .5 * e;
-                        force[0] += g * dx;
-                        force[1] += g * dy;
-                        force[2] += g * dz;
-                        w[0] += .5 * g * dx * dx;
-                        w[1] += .5 * g * dy * dy;
-                        w[2] += .5 * g * dz * dz;
-                        w[3] += .5 * g * dx * dy;
-                        w[4] += .5 * g * dx * dz;
-                        w[5] += .5 * g * dy * dz;
+                        double dx = x - positions_[j][0],
+                               dy = y - positions_[j][1],
+                               dz = z - positions_[j][2];
+                        double rr = dx * dx + dy * dy + dz * dz,
+                               inv = 1 / std::sqrt(rr);
+                        double pair = ke * q[i] * charges_[j] * inv,
+                               h = pair * inv * inv;
+                        e += pair;
+                        fx += h * dx;
+                        fy += h * dy;
+                        fz += h * dz;
+                        xx += h * dx * dx;
+                        yy += h * dy * dy;
+                        zz += h * dz * dz;
+                        xy += h * dx * dy;
+                        xz += h * dx * dz;
+                        yz += h * dy * dz;
                     }
+                    force[0] += fx;
+                    force[1] += fy;
+                    force[2] += fz;
+                    energy += .5 * e;
+                    w[0] += .5 * xx;
+                    w[1] += .5 * yy;
+                    w[2] += .5 * zz;
+                    w[3] += .5 * xy;
+                    w[4] += .5 * xz;
+                    w[5] += .5 * yz;
                 }
     }
     if (!std::isfinite(energy))
@@ -316,7 +458,7 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
                 double rr = 0;
                 for (int d = 0; d < 3; ++d) {
                     delta[d] = std::remainder(
-                        positions_[row][d] - positions_[j][d], side[d]);
+                        double(xyz[d][row] - xyz[d][j]) / length, side[d]);
                     rr += delta[d] * delta[d];
                 }
                 double e = ke * (s - 1) * q[row] * q[j] / std::sqrt(rr);

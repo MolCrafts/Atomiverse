@@ -13,8 +13,10 @@ class PeriodicFMM final : public Potential {
     /// @param order Maximum total harmonic degree (8 through 36).
     /// @param shells Number of explicit image layers per axis (2 through 6).
     /// @param special Dimensionless 1-2, 1-3 and 1-4 Coulomb scales.
+    /// @param leaf_capacity Target maximum mean particles per leaf.
     PeriodicFMM(int order = 32, int shells = 4,
-                std::array<double, 3> special = {1, 1, 1});
+                std::array<double, 3> special = {1, 1, 1},
+                int leaf_capacity = 96);
     /// @brief Identify this interaction.
     /// @return Component name.
     std::string name() const override { return "periodic/fmm"; }
@@ -27,11 +29,16 @@ class PeriodicFMM final : public Potential {
 
   private:
     using Complex = std::complex<double>;
-    int p_, shells_, count_ = 0;
+    int p_, shells_, capacity_, count_ = 0, grid_ = 1;
+    std::vector<int> bin_, start_, rows_;
+    std::vector<std::array<double, 3>> offsets_;
+    std::vector<double> charges_;
+    std::vector<Complex> roots_;
+    void transform(Complex* data, int width, bool inverse) const;
     std::array<double, 3> box_{};
     md::SpecialScaleTable special_;
     std::vector<TagInt> tags_;
-    std::vector<std::array<Complex, 7>> lattice_;
+    std::vector<Complex> lattice_;
     std::vector<Complex> moments_, local_, basis_;
     std::vector<std::array<double, 3>> positions_, forces_;
 };
