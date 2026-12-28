@@ -61,7 +61,7 @@ namespace ATV::cpu::semiempirical
 /// @code
 ///   cpu::semiempirical::DFTB3 dftb3{cpu::semiempirical::DftbSkSet::MioSketch};
 ///   dftb3.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
-///   dftb3.forces(frame);
+///   dftb3.calc_forces(frame);
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(dftb3));
 /// @endcode
 class DFTB3 : public cpu::Semiempirical, public ATV::semiempirical::SccControls

@@ -32,8 +32,8 @@
 ///   // m.set_spin(7, 5);           // UKS; without it a closed shell
 ///   m.build(frame);                // cell from frame.box, Z → kinds
 ///   const auto& res = m.calc_energy(frame); // kEnergy [eV]; result in Hartree
-///   m.forces(frame);               // kAtom_f* [eV/Å]
-///   auto sigma = m.stress(frame);  // eV/Å³; kStress = sigma * volume [eV]
+///   m.calc_forces(frame);          // kAtom_f* [eV/Å]
+///   auto sigma = m.calc_stress(frame);  // eV/Å³; kStress = sigma * volume [eV]
 /// @endcode
 #pragma once
 

@@ -28,7 +28,7 @@ namespace ATV::cpu::semiempirical
 ///
 /// @code
 ///   cpu::semiempirical::DFTB0 dftb0;
-///   dftb0.forces(frame);
+///   dftb0.calc_forces(frame);
 ///   eval.on(evaluate::Phase::evaluate).add_ref(dftb0);
 /// @endcode
 class DFTB0 : public cpu::Semiempirical

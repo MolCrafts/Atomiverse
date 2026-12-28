@@ -24,7 +24,7 @@
 ///   cuda::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1,
 ///                      /*n_beta=*/0, /*charge=*/1};
 ///   uhf.calc_energy(frame);
-///   uhf.forces(frame);
+///   uhf.calc_forces(frame);
 /// @endcode
 #pragma once
 

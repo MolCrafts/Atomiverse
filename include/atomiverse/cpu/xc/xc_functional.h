@@ -162,7 +162,7 @@ double hybrid_exchange_fraction(XCType type);
 /// single-hybrid functional. When non-zero, the total double-hybrid energy
 /// is \(E_{\mathrm{KS}} + a_c\,E_{\mathrm{MP2}}\) on the converged KS
 /// orbitals; callers set `MP2::os_scale = MP2::ss_scale = a_c` and
-/// `MP2{rks}.run(frame)`.
+/// `MP2{rks}.calc_energy(frame)`.
 ///
 /// @param type XC functional type.
 /// @return a_c, the dimensionless PT2 coefficient in [0, 1].

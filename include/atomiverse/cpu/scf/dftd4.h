@@ -9,7 +9,7 @@
 ///
 /// @code
 ///   cpu::scf::D4 d4;                   // PBE-D4 defaults (isolated, ATM off)
-///   double e_disp = d4.energy(frame);  // [Hartree]
+///   double e_disp = d4.calc_energy(frame);  // [Hartree]
 ///
 ///   // Periodic (orthorhombic) from Bohr positions — GPW path:
 ///   double ed = cpu::scf::dftd4_energy(Z, pos_bohr, cell, /*periodic=*/true);

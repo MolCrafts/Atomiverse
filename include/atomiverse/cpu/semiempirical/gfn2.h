@@ -32,7 +32,7 @@ namespace ATV::cpu::semiempirical
 ///
 /// @code
 ///   cpu::semiempirical::GFN2 gfn2;
-///   gfn2.forces(frame);
+///   gfn2.calc_forces(frame);
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(gfn2));
 ///   // FD Hessian of the analytic G: cpu::vib::Hessian + on(vib::Phase::force).
 /// @endcode

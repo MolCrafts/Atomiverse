@@ -35,7 +35,7 @@ namespace ATV::cpu::semiempirical
 ///
 /// @code
 ///   cpu::semiempirical::IPEA ipea;
-///   ipea.forces(frame);
+///   ipea.calc_forces(frame);
 /// @endcode
 class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::semiempirical::SccControls
 {

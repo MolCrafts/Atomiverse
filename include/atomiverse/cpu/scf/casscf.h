@@ -1,6 +1,6 @@
 /// @file cpu/scf/casscf.h
 /// @brief Complete active-space SCF (CASSCF) result. The product type is
-///        `CASSCF` in `post_hf.h` (`Driver<mc::Phase>`): `CASSCF{rhf, ncas, nelecas}.run(frame)`.
+///        `CASSCF` in `post_hf.h` (`Driver<mc::Phase>`): `CASSCF{rhf, ncas, nelecas}.calc_energy(frame)`.
 ///
 /// Closed-shell CASSCF on a converged RHF reference: frozen core is doubly
 /// occupied; full CI is solved in the active spatial orbitals; orbitals are

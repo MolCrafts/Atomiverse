@@ -38,7 +38,7 @@ class MKCharges
     /// After success, method.energy() [Hartree] and method.iterations() describe
     /// this fit. The fit clears prior Löwdin populations and the RHF reference.
     /// method.result_handle() throws even if you enabled set_lowdin().
-    /// Run method.run(frame) separately to retain a reference, or call
+    /// Run method.calc_energy(frame) separately to retain a reference, or call
     /// method.set_lowdin() and method.calc_energy(frame) to retain populations as well.
     /// @param method RHF method with basis, molecular charge [e] and convergence settings.
     /// @param frame Geometry in Frame units with atomic numbers.
@@ -92,7 +92,7 @@ class ChelpgCharges
     /// After success, method.energy() [Hartree] and method.iterations() describe
     /// this fit. The fit clears prior Löwdin populations and the RHF reference.
     /// method.result_handle() throws even if you enabled set_lowdin().
-    /// Run method.run(frame) separately to retain a reference, or call
+    /// Run method.calc_energy(frame) separately to retain a reference, or call
     /// method.set_lowdin() and method.calc_energy(frame) to retain populations as well.
     /// @param method RHF method with basis, molecular charge [e] and convergence settings.
     /// @param frame Geometry in Frame units with atomic numbers.

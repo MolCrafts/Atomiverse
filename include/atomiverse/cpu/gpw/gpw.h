@@ -219,8 +219,8 @@ struct GpwResult
 ///                    cpu::gpw::GthPotential(element, "GTH-PADE-q1"));
 /// cpu::gpw::GpwDft dft(kinds, /*cutoff_ry=*/280.0, cpu::xc::XCType::PADE);
 /// dft.build(frame);                  // fail-fast validation
-/// dft.calc_energy(frame);                    // eV on frame.meta[kEnergy]
-/// dft.forces(frame);                 // eV/Å on kAtom_f*, eV on kEnergy
+/// dft.calc_energy(frame);            // eV on frame.meta[kEnergy]
+/// dft.calc_forces(frame);            // eV/Å on kAtom_f*, eV on kEnergy
 /// @endcode
 ///
 /// Geometry (positions [Å], Z in `kAtom_atomic_number`, orthorhombic `box`) comes from
