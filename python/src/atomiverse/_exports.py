@@ -214,6 +214,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "PairZBL": ("atomiverse.potentials.pair", "ZBL", "cpu::PairZBL"),
     "ParallelRotationMove": ("atomiverse.montecarlo", "ParallelRotationMove", "cpu::mc::ParallelRotationMove"),
     "ParrinelloRahmanNPT": ("atomiverse.md.integrator", "ParrinelloRahmanNPT", "cpu::md::ParrinelloRahmanNPT"),
+    "PeriodicFMM": ("atomiverse.longrange", "PeriodicFMM", "cpu::PeriodicFMM"),
     "PbSphere": ("atomiverse.potentials", "PbSphere", "cpu::PbSphere"),
     "Phonon": ("atomiverse.vibration", "Phonon", "cpu::vib::Phonon"),
     "PhononDispersion": ("atomiverse.vibration", "PhononDispersion", "cpu::vib::PhononDispersion"),

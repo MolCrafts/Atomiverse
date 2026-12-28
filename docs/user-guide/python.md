@@ -592,6 +592,44 @@ the nearest-neighbour spacing. The Python gate is 5e-4 relative, which is
 the PME discretization budget at 0.5 Å / order 6; the equivalent C++ case
 `npt_pme_nacl` measures 3.8e-8 on the same settings.
 
+### Conducting periodic multipoles
+
+Use `PeriodicFMM` once for all Coulomb interactions in a neutral, fully
+periodic orthorhombic box. The longest side may be at most 1.5 times
+the shortest. Use one rank and keep the cell, atom count and topology
+fixed. The evaluator bins its own particles. Omit the neighbor list
+unless another interaction needs one. Omit all other Coulomb terms.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(2.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.array([1.0, -1.0]))
+for axis in "xyz":
+    atoms.insert(axis, np.array([0.25, 1.25]))
+frame["atoms"] = atoms
+sim = av.Evaluate(units="lj")
+sim.set_evaluator(av.PeriodicFMM(order=32, shells=4, leaf_capacity=96))
+sim.run(frame)
+print(frame.meta["energy"])  # CsCl Madelung energy, about -1.01768
+```
+
+The same evaluator works with `MD.set_evaluator`. Supply unique tags and
+bonds for `special=[s12, s13, s14]` to scale the nearest bonded image
+(defaults are all one). Other images retain their full interaction.
+`order` (8–36) limits total harmonic degree. `shells` (2–6) counts
+direct layers of leaf boxes per axis. Increase them independently to
+check convergence. Smaller positive `leaf_capacity` reduces mean
+occupancy and increases storage for translations. The power-of-two
+grid controls mean occupancy, so individual boxes can hold more atoms.
+
 ### A slab periodic in x and y
 
 Use `av.Ewald2D` once for the complete Coulomb interaction of a neutral

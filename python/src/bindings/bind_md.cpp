@@ -2254,6 +2254,12 @@ void bind_md(nb::module_& m) {
             self.set_local_evaluator(slab, "ewald/2d", true);
         },
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::PeriodicFMM& fmm) {
+            self.set_local_evaluator(fmm, "periodic/fmm", true);
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
     bind_evaluator_setters(
         md,
         // set_evaluator_pw — the MD reading of the same component.
