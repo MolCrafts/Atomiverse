@@ -35,6 +35,7 @@
 ::: ATV::cpu::md::FixLincs
 ::: ATV::cpu::md::FixLineForce
 ::: ATV::cpu::md::FixPlaneForce
+::: ATV::cpu::md::FixSetForce
 ::: ATV::cpu::md::FixSettle
 ::: ATV::cpu::md::FixMove
 ::: ATV::cpu::md::FixOscillatingEfield

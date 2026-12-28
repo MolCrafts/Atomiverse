@@ -21,6 +21,7 @@ FixLincs = _cpp.FixLincs
 FixLineForce = _cpp.FixLineForce
 FixOscillatingEfield = _cpp.FixOscillatingEfield
 FixPlaneForce = _cpp.FixPlaneForce
+FixSetForce = _cpp.FixSetForce
 FixRattle = _cpp.FixRattle
 FixSettle = _cpp.FixSettle
 FixShake = _cpp.FixShake

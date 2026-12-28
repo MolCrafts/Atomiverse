@@ -106,6 +106,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "FixGravity": ("atomiverse.md", "FixGravity"),
     "FixLineForce": ("atomiverse.md", "FixLineForce"),
     "FixPlaneForce": ("atomiverse.md", "FixPlaneForce"),
+    "FixSetForce": ("atomiverse.md", "FixSetForce"),
     "FixWallReflect": ("atomiverse.md", "FixWallReflect"),
     "FixViscous": ("atomiverse.md", "FixViscous"),
     "ForceConverged": ("atomiverse.minimizer", "ForceConverged"),
