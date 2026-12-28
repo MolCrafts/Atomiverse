@@ -43,6 +43,11 @@ UKS::UKS(BasisSet basis_in, int na, int nb,
     diis_start_iter = 1;
     tol = 1e-8;
 }
+double UKS::nonlocal_energy() const {
+    if (!has_result())
+        throw std::logic_error("VV10 requires a converged result");
+    return e_nlc_;
+}
 void UKS::resolve_occupation(int) {
     xc_type_ = xc;
     n_alpha_ = n_alpha;

@@ -7,6 +7,7 @@
 /// + ownership of the precomputed shell-pair lists and integration grid.
 /// Owned by the concrete method; `prepare()` runs once per geometry and `step()` is reused across all SCF iterations.
 #pragma once
+#include "atomiverse/cpu/scf/internal/vv10.h"
 
 #include <memory>
 #include <span>
@@ -29,9 +30,10 @@ namespace scf {
 namespace internal {
 
 struct FockResult {
-    RealMatrix F_alpha;     ///< α-channel Fock matrix [n × n].
-    RealMatrix F_beta;      ///< β-channel Fock matrix [n × n].
-    RealMatrix J;           ///< Coulomb J built from the total density.
+    RealMatrix F_alpha; ///< α-channel Fock matrix [n × n].
+    RealMatrix F_beta;  ///< β-channel Fock matrix [n × n].
+    RealMatrix J;       ///< Coulomb J built from the total density.
+    double E_nlc = 0;
     double E_xc_grid = 0;   ///< Grid-integrated E_xc (KS only) [Hartree].
     double int_n_alpha = 0; ///< Grid-integrated α electron count (KS only).
     double int_n_beta = 0;  ///< Grid-integrated β electron count (KS only).
@@ -45,6 +47,7 @@ struct FockResult {
 
 class HamiltonianBuilder {
   public:
+    bool vv10 = false;
     HamiltonianBuilder() = default;
 
     /// @brief One-time setup from discrete method parameters — the entry used
@@ -116,9 +119,11 @@ class HamiltonianBuilder {
     bool is_hf_ = true;
     xc::XCType xc_type_ = xc::XCType::LSDA;
     xc::RshExchangeParams exchange_;
-    ExactJK exact_;      ///< Bare Coulomb and exchange.
-    ExactJK exact_lr_;   ///< Attenuated exchange for range-separated hybrids.
-    bool mpi_ = false;   ///< ExactJK MPI distribution from prepare().
+    ExactJK exact_;    ///< Bare Coulomb and exchange.
+    ExactJK exact_lr_; ///< Attenuated exchange for range-separated hybrids.
+    bool mpi_ = false; ///< ExactJK MPI distribution from prepare().
+    VV10 nlc_;
+    RealMatrix potential_;
     MolecularGrid grid_; ///< KS XC grid (empty for HF).
     /// Geometry-fixed, block-compacted AO-on-grid basis (values, and
     /// gradients for GGA), rebuilt only per geometry: `prepare()` invalidates

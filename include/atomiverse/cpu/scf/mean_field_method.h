@@ -834,8 +834,9 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     double e_total_ = 0;           ///< Total SCF energy [Hartree].
     double e_one_ = 0;             ///< One-electron energy [Hartree].
     double e_coulomb_ = 0;         ///< Coulomb (J) energy [Hartree].
-    double e_xc_grid_ = 0;         ///< Grid XC energy [Hartree].
-    double e_exact_exchange_ = 0;  ///< Hybrid exact-exchange energy [Hartree].
+    double e_nlc_ = 0;
+    double e_xc_grid_ = 0;        ///< Grid XC energy [Hartree].
+    double e_exact_exchange_ = 0; ///< Hybrid exact-exchange energy [Hartree].
     /// Bound by `WithSolvent` only. Vacuum is eps 0.
     double solvent_eps_ = 0.0;
     double solvent_radii_scale_ = 1.2;

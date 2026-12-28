@@ -128,6 +128,7 @@ void FockStage::build_physical_fock_() {
     F_alpha_ = result.F_alpha;
     F_beta_ = result.F_beta;
     J_ = result.J;
+    e_nlc_ = result.E_nlc;
     e_xc_grid_ = result.E_xc_grid;
     e_exact_exchange_ = result.E_exact_exchange;
     int_n_alpha_ = result.int_n_alpha;

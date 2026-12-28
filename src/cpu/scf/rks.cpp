@@ -41,9 +41,14 @@ double RKS::grid_electrons() const {
 double RKS::grid_xc_energy() const {
     if (!has_result())
         throw std::logic_error("RKS grid energy requires a converged result");
-    return e_xc_grid_;
+    return e_xc_grid_ - e_nlc_;
 }
 
+double RKS::nonlocal_energy() const {
+    if (!has_result())
+        throw std::logic_error("VV10 requires a converged result");
+    return e_nlc_;
+}
 void RKS::resolve_occupation(int n_electrons) {
     xc_type_ = xc;
     n_alpha_ = n_electrons / 2;

@@ -116,6 +116,11 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals,
             ATV_INFO("[scf] grid build done points={} ms={:.1f}",
                      grid_.points.size(), elapsed_ms(t_grid));
         }
+        if (vv10) {
+            const int n = integrals.n_ao_cart();
+            nlc_.prepare(grid_.points.size(), n);
+            potential_.resize({n, n});
+        }
     }
 }
 
@@ -279,6 +284,13 @@ FockResult HamiltonianBuilder::step(
         evaluate_xc_batched(xc_basis_, grid_, Pa_xc, Pb_xc, *functional,
                             restricted ? ATV::electronic::XcSpin::Restricted
                                        : ATV::electronic::XcSpin::Collinear);
+    if (vv10) {
+        potential_.fill(0.);
+        out.E_nlc = nlc_.add(xc_basis_, grid_, Pa_xc, Pb_xc, potential_);
+        xc.Vxc_alpha += potential_;
+        if (!restricted)
+            xc.Vxc_beta += potential_;
+    }
     if (restricted) {
         out.F_alpha += to_ao(xc.Vxc_alpha);
         out.F_beta = out.F_alpha;
@@ -286,7 +298,7 @@ FockResult HamiltonianBuilder::step(
         out.F_alpha += to_ao(xc.Vxc_alpha);
         out.F_beta += to_ao(xc.Vxc_beta);
     }
-    out.E_xc_grid = xc.E_xc;
+    out.E_xc_grid = xc.E_xc + out.E_nlc;
     out.int_n_alpha = xc.n_alpha_integrated;
     out.int_n_beta = xc.n_beta_integrated;
     return out;

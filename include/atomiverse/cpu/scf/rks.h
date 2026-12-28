@@ -18,6 +18,11 @@ namespace scf {
 ///        integration grid.
 class RKS : public MeanFieldMethod<RKS> {
   public:
+    /// @brief Include self-consistent VV10 in standalone WB97M energies.
+    bool vv10 = false;
+    /// @brief Read the last converged nonlocal contribution.
+    /// @return VV10 energy in Hartree, zero when disabled.
+    double nonlocal_energy() const;
     const xc::XCType xc; ///< Exchange–correlation functional.
 
     /// @brief Construct RKS (MINAO guess, no damping, MatchPySCF grid,

@@ -1873,7 +1873,20 @@ void bind_scf(nb::module_& m) {
         "set of spatial orbitals. With B2PLYP, energy() is the hybrid KS "
         "reference energy. Use b2plyp(frame) for the correlated total. "
         "PW92 selects LDA_C_PW correlation alone without exchange. "
-        "WB97M excludes VV10 and dispersion corrections.");
+        "WB97M omits VV10 by default. Set vv10=True for WB97M-V energies.");
+    rks.def_prop_rw(
+           "vv10",
+           [](const MethodHandle<RKS>& self) { return self.method.vv10; },
+           [](MethodHandle<RKS>& self, bool enabled) {
+               self.method.vv10 = enabled;
+           },
+           "Include VV10 for standalone WB97M energies only.")
+        .def(
+            "nonlocal_energy",
+            [](const MethodHandle<RKS>& self) {
+                return self.method.nonlocal_energy();
+            },
+            "Last converged VV10 energy in Hartree.");
     rks.def(
            "__init__",
            [](MethodHandle<RKS>* self, const std::string& basis,
@@ -2009,7 +2022,20 @@ void bind_scf(nb::module_& m) {
         "method computes the hybrid KS reference, without the separate "
         "scaled MP2 correlation correction. "
         "PW92 selects LDA_C_PW correlation alone without exchange. "
-        "WB97M excludes VV10 and dispersion corrections.");
+        "WB97M omits VV10 by default. Set vv10=True for WB97M-V energies.");
+    uks.def_prop_rw(
+           "vv10",
+           [](const MethodHandle<UKS>& self) { return self.method.vv10; },
+           [](MethodHandle<UKS>& self, bool enabled) {
+               self.method.vv10 = enabled;
+           },
+           "Include VV10 for standalone WB97M energies only.")
+        .def(
+            "nonlocal_energy",
+            [](const MethodHandle<UKS>& self) {
+                return self.method.nonlocal_energy();
+            },
+            "Last converged VV10 energy in Hartree.");
     bind_open_shell_ks<XCScope::CpuMolecular>(uks);
     uks.def(
         "delta_scf",

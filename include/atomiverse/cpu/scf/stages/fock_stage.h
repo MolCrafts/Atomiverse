@@ -169,6 +169,7 @@ class FockStage : public cpu::Component {
     double& e_solvent_;
     double& e_pcm_fock_half_;
 
+    double e_nlc_ = 0;
     internal::HamiltonianBuilder hamiltonian_;
 };
 

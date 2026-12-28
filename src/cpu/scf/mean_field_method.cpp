@@ -540,6 +540,16 @@ void MeanFieldMethod<D>::drive_scf_(Frame& frame, const SCFInitialGuess* guess,
                                     const DriveOpts& opts) {
     // A failed/retried solve must not expose an accepted result.
     *has_result_sp_ = false;
+    e_nlc_ = 0;
+    if constexpr (std::is_same_v<D, RKS> || std::is_same_v<D, UKS>) {
+        if (static_cast<D&>(*this).vv10
+            && (xc_type_ != xc::XCType::WB97M || opts.forces || opts.nested
+                || pcm_ || soscf || cpmd || mom != MomStyle::Off
+                || hybrid_alpha_override > 0))
+            throw std::invalid_argument(
+                "VV10 requires standalone WB97M ground-state energy without "
+                "solvent, SOSCF or exchange override");
+    }
     if (units::needs_conversion(frame, "electronic")) {
         units::evaluate_in(frame, "electronic", [&](Frame& native) {
             std::optional<Runtime::ScopedFrame> binding;
@@ -1330,6 +1340,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     if (requested_threads_ > 0)
         cpu::Driver<ATV::scf::Phase>::set_threads(requested_threads_);
 
+    if constexpr (std::is_same_v<D, RKS> || std::is_same_v<D, UKS>)
+        fock_stage_->hamiltonian_.vv10 = static_cast<D&>(*this).vv10;
     fock_stage_->max_memory_mb_ = max_memory_mb;
     fock_stage_->mpi_ = mpi;
 
@@ -1439,10 +1451,12 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     // DensityStage advances P after the last physical build. Reuse the
     // prepared grid and J engine so the standalone LSDA total, moments and
     // semicanonical orbitals all refer to that accepted density.
-    if constexpr (std::is_same_v<D, RKS>) {
+    if constexpr (std::is_same_v<D, RKS> || std::is_same_v<D, UKS>) {
         if (did_converge && !opts.nested && !opts.forces && !pcm_
-            && xc_type_ == xc::XCType::LSDA) {
+            && ((std::is_same_v<D, RKS> && xc_type_ == xc::XCType::LSDA)
+                || fock_stage_->hamiltonian_.vv10)) {
             fock_stage_->build_physical_fock_();
+            e_nlc_ = fock_stage_->e_nlc_;
             const auto e = internal::mean_field_energy_at_density(
                 restricted, is_hf, Hcore_, F_alpha_, F_beta_, J_, P_alpha_,
                 P_beta_, e_xc_grid_, e_exact_exchange_, v_nuc_, e_solvent_,
@@ -1472,6 +1486,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         // Same ri/aux as the loop's Fock build: the de-shifted orbital
         // energies must diagonalize the SAME (possibly fitted) Fock the
         // SCF converged, or ε would carry the fit error as an artifact.
+        deshift.vv10 = fock_stage_->hamiltonian_.vv10;
         deshift.prepare(ints, is_hf, xc_type_, hybrid_alpha_override,
                         grid_level, n_radial, n_angular, fixed_grid, ri,
                         aux_basis, coulomb, cfmm_order, cfmm_threshold,

@@ -849,6 +849,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/hueckel_guess.cpp
         src/cpu/scf/internal/sap_guess.cpp
         src/cpu/scf/internal/hamiltonian_builder.cpp
+        src/cpu/scf/internal/vv10.cpp
         src/cpu/scf/internal/exact_jk.cpp
         src/cpu/scf/internal/exact_jk_direct.cpp
         src/cpu/scf/internal/exact_jk_screened_cache.cpp
