@@ -5,10 +5,10 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 from atomiverse._binding import _cpp
-from atomiverse.md import MD, FixLincs, FixShake, FixRattle, FixSettle
+from atomiverse.md import MD, FixLincs, FixRattle, FixSettle, FixShake
 from atomiverse.md.integrator import VelocityVerlet
-from atomiverse.potentials.pair import LJCut
 from atomiverse.neighbor import NeighborList
+from atomiverse.potentials.pair import LJCut
 
 
 @pytest.mark.parametrize("constraint", [FixShake, FixRattle, FixLincs])

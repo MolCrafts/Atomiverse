@@ -24,7 +24,7 @@ Harmonic = _cpp.ImproperHarmonic
 #: not carried by the MPI task wire.
 Cvff = _cpp.ImproperCvff
 
-__all__ = ["Harmonic", "Cvff"]
+__all__ = ["Cvff", "Harmonic"]
 
 if hasattr(_cpp, "ImproperClass2"):
     Class2 = _cpp.ImproperClass2

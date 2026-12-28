@@ -3,11 +3,10 @@
 import gc
 import math
 
+import atomiverse as atv
 import numpy as np
 import pytest
 from _domains import skip_module_unless
-
-import atomiverse as atv
 from atomiverse._binding import _cpp
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
@@ -16,7 +15,6 @@ if not (hasattr(_cpp, "_CudaGbObc1") and hasattr(_cpp, "_CudaGbObc2")):
 
 from atomiverse.potentials import cuda
 from gb_obc_helpers import _frame
-
 
 needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._CudaEvaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 

@@ -48,22 +48,20 @@ an extension without it ``atomiverse.scf`` does not import.
 
 from __future__ import annotations
 
-import atomiverse as atv
 import gc
 import importlib
 import math
 
+import atomiverse as atv
+import molpy
 import numpy as np
 import pytest
-import molpy
-
 from atomiverse._binding import _cpp, extension_available
 
 _HAS_HF: bool = extension_available() and hasattr(_cpp, "RHF")
 
 if _HAS_HF:
-    from atomiverse.scf import ExcitationChannel, ExcitedStatesResult, TDDFT, UKSTDDFT
-    from atomiverse.scf import RHF, RKS, ROKS, UHF, UKS, UKSTDA
+    from atomiverse.scf import RHF, RKS, ROKS, TDDFT, UHF, UKS, UKSTDA, UKSTDDFT, ExcitationChannel, ExcitedStatesResult
 else:  # capability-gated wheel: names resolve to nothing, classes skip
     RHF = RKS = ROKS = UHF = UKS = UKSTDA = TDDFT = UKSTDDFT = None  # type: ignore[misc, assignment]
 
@@ -112,7 +110,7 @@ def _make_frame(
     atomic_numbers: list[int],
     masses: list[float],
     xyz: list[tuple[float, float, float]],
-) -> "molpy.Frame":
+) -> molpy.Frame:
     """Build a gas-phase molecular ``molpy.Frame`` in a 20 Å cubic cell.
 
     @param atomic_numbers: Nuclear charge Z per atom (the SCF species column).
@@ -134,7 +132,7 @@ def _make_frame(
     return frame
 
 
-def _h2o_libretexts_frame() -> "molpy.Frame":
+def _h2o_libretexts_frame() -> molpy.Frame:
     """Water at R(O–H) = 0.95 Å / ∠HOH = 104.5° (LibreTexts pin geometry)."""
     return _make_frame(
         [8, 1, 1],
@@ -143,7 +141,7 @@ def _h2o_libretexts_frame() -> "molpy.Frame":
     )
 
 
-def _h2o_pyscf_frame() -> "molpy.Frame":
+def _h2o_pyscf_frame() -> molpy.Frame:
     """Water at the geometry of the PySCF values."""
     return _make_frame(
         [8, 1, 1],
@@ -156,18 +154,18 @@ def _h2o_pyscf_frame() -> "molpy.Frame":
     )
 
 
-def _n2_frame() -> "molpy.Frame":
+def _n2_frame() -> molpy.Frame:
     """N₂ at the experimental bond length 1.0977 Å (n2_ionization geometry)."""
     return _make_frame([7, 7], [14.007, 14.007], [(0.0, 0.0, 0.0), (0.0, 0.0, 1.0977)])
 
 
-def _o2_frame() -> "molpy.Frame":
+def _o2_frame() -> molpy.Frame:
     """O₂ at 1.2075 Å — the triplet ground state, an open-shell UKS smoke."""
     return _make_frame([8, 8], [15.999, 15.999], [(0.0, 0.0, 0.0), (0.0, 0.0, 1.2075)])
 
 
 @pytest.fixture
-def n2_frame() -> "molpy.Frame":
+def n2_frame() -> molpy.Frame:
     return _n2_frame()
 
 
@@ -189,7 +187,7 @@ class TestRHF:
 
     @pytest.fixture(scope="class")
     @staticmethod
-    def rhf_h2o() -> tuple["molpy.Frame", "RHF"]:
+    def rhf_h2o() -> tuple[molpy.Frame, RHF]:
         """One RHF/STO-3G water single point, shared read-only below.
 
         Constructor arguments only (iron law 3): ``RHF(basis="STO-3G")``
@@ -201,17 +199,17 @@ class TestRHF:
         method.calc_energy(frame)
         return frame, method
 
-    def test_converged(self, rhf_h2o: tuple["molpy.Frame", "RHF"]) -> None:
+    def test_converged(self, rhf_h2o: tuple[molpy.Frame, RHF]) -> None:
         """The SCF loop reports convergence (no silent non-stationary read)."""
         _, method = rhf_h2o
         assert method.converged() is True
 
-    def test_iterations_positive(self, rhf_h2o: tuple["molpy.Frame", "RHF"]) -> None:
+    def test_iterations_positive(self, rhf_h2o: tuple[molpy.Frame, RHF]) -> None:
         """``iterations()`` reports the loop count of the last run."""
         _, method = rhf_h2o
         assert method.iterations() > 0
 
-    def test_frame_meta_energy_matches_libretexts_pin(self, rhf_h2o: tuple["molpy.Frame", "RHF"]) -> None:
+    def test_frame_meta_energy_matches_libretexts_pin(self, rhf_h2o: tuple[molpy.Frame, RHF]) -> None:
         """``calc_energy()`` writes the total energy [eV] to ``frame.meta["energy"]``;
         converted to Hartree it reproduces the −74.961754 Ha pin
         within its 1e-3 Ha window."""
@@ -222,13 +220,13 @@ class TestRHF:
         energy_ha = energy_ev / _HARTREE_IN_EV
         assert energy_ha == pytest.approx(_E_RHF_H2O_STO3G_HA, abs=_TOL_RHF_H2O_HA)
 
-    def test_energy_accessor_is_hartree(self, rhf_h2o: tuple["molpy.Frame", "RHF"]) -> None:
+    def test_energy_accessor_is_hartree(self, rhf_h2o: tuple[molpy.Frame, RHF]) -> None:
         """``energy()`` is the same total energy in **Hartree** (the C++
         ``MeanFieldMethod::energy()`` currency), not eV."""
         _, method = rhf_h2o
         assert method.energy() == pytest.approx(_E_RHF_H2O_STO3G_HA, abs=_TOL_RHF_H2O_HA)
 
-    def test_no_result_blocks_on_frame(self, rhf_h2o: tuple["molpy.Frame", "RHF"]) -> None:
+    def test_no_result_blocks_on_frame(self, rhf_h2o: tuple[molpy.Frame, RHF]) -> None:
         """Global results ride typed meta — no invented result block."""
         frame, _ = rhf_h2o
         assert "scalars" not in frame.keys()
@@ -529,17 +527,17 @@ class TestUHF:
 
     @pytest.fixture(scope="class")
     @staticmethod
-    def uhf_n2_cation() -> "UHF":
+    def uhf_n2_cation() -> UHF:
         """N₂⁺ doublet: N_e = ΣZ − charge = 13 and M = 2 give α/β = 7/6."""
         frame = _n2_frame()
         method = UHF(basis="6-31G*", n_alpha=7, n_beta=6, charge=1, tol=1e-12, max_iter=400)
         method.calc_energy(frame)
         return method
 
-    def test_converged(self, uhf_n2_cation: "UHF") -> None:
+    def test_converged(self, uhf_n2_cation: UHF) -> None:
         assert uhf_n2_cation.converged() is True
 
-    def test_energy_matches_pyscf_pin(self, uhf_n2_cation: "UHF") -> None:
+    def test_energy_matches_pyscf_pin(self, uhf_n2_cation: UHF) -> None:
         """E_UHF(N₂⁺) reproduces the −108.365971102534 Ha PySCF 2.14.0 pin
         within 1e-4 Ha."""
         assert uhf_n2_cation.energy() == pytest.approx(_E_UHF_N2_CATION_HA, abs=_TOL_UHF_N2_HA)
@@ -634,17 +632,17 @@ class TestRKS:
 
     @pytest.fixture(scope="class")
     @staticmethod
-    def rks_b3lyp_h2o() -> "RKS":
+    def rks_b3lyp_h2o() -> RKS:
         """B3LYP/def2-SVP water — the spherical-d hybrid path."""
         frame = _h2o_pyscf_frame()
         method = RKS(basis="def2-SVP", xc="B3LYP", tol=1e-10, max_iter=200)
         method.calc_energy(frame)
         return method
 
-    def test_converged(self, rks_b3lyp_h2o: "RKS") -> None:
+    def test_converged(self, rks_b3lyp_h2o: RKS) -> None:
         assert rks_b3lyp_h2o.converged() is True
 
-    def test_energy_matches_pyscf_pin(self, rks_b3lyp_h2o: "RKS") -> None:
+    def test_energy_matches_pyscf_pin(self, rks_b3lyp_h2o: RKS) -> None:
         """E_B3LYP/def2-SVP(H₂O) reproduces the −76.35814183099154 Ha PySCF
         2.14.0 pin within 1e-6 Ha."""
         assert rks_b3lyp_h2o.energy() == pytest.approx(_E_RKS_B3LYP_H2O_DEF2SVP_HA, abs=_TOL_RKS_B3LYP_HA)
@@ -670,7 +668,7 @@ class TestUKS:
 
     @pytest.fixture(scope="class")
     @staticmethod
-    def uks_o2_triplet() -> tuple["molpy.Frame", "UKS"]:
+    def uks_o2_triplet() -> tuple[molpy.Frame, UKS]:
         """Triplet O₂ / LSDA / STO-3G."""
         frame = _o2_frame()
         # N_e = 16, M = 3 ⇒ α/β = 9/7.
@@ -678,17 +676,17 @@ class TestUKS:
         method.calc_energy(frame)
         return frame, method
 
-    def test_converged(self, uks_o2_triplet: tuple["molpy.Frame", "UKS"]) -> None:
+    def test_converged(self, uks_o2_triplet: tuple[molpy.Frame, UKS]) -> None:
         _, method = uks_o2_triplet
         assert method.converged() is True
 
-    def test_energy_finite_and_negative(self, uks_o2_triplet: tuple["molpy.Frame", "UKS"]) -> None:
+    def test_energy_finite_and_negative(self, uks_o2_triplet: tuple[molpy.Frame, UKS]) -> None:
         _, method = uks_o2_triplet
         energy = method.energy()
         assert np.isfinite(energy)
         assert energy < 0.0
 
-    def test_frame_meta_energy_written(self, uks_o2_triplet: tuple["molpy.Frame", "UKS"]) -> None:
+    def test_frame_meta_energy_written(self, uks_o2_triplet: tuple[molpy.Frame, UKS]) -> None:
         """Open-shell KS writes the same typed meta channel [eV] as RHF."""
         frame, method = uks_o2_triplet
         energy_ev = frame.meta["energy"]
@@ -836,7 +834,7 @@ class TestScfFailsLoud:
         with pytest.raises(ValueError, match="supported: .*B3LYP.*WB97M"):
             method("STO-3G", *args, xc=name, charge=int(method is UKS))
 
-    def test_bad_occupation_raises_at_run(self, n2_frame: "molpy.Frame") -> None:
+    def test_bad_occupation_raises_at_run(self, n2_frame: molpy.Frame) -> None:
         """An α/β split that does not sum to the electron count is only
         detectable once N_e = ΣZ − charge is known, so it fails at ``run``:
         neutral N₂ has 14 electrons, not 7 + 6."""

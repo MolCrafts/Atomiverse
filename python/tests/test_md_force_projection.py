@@ -2,13 +2,11 @@
 
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-from atomiverse.md import FixLineForce, FixPlaneForce
-from atomiverse.md import MD, FixGravity
+from atomiverse.md import MD, FixGravity, FixLineForce, FixPlaneForce
 
 
 @pytest.mark.parametrize("fix", [FixLineForce, FixPlaneForce])

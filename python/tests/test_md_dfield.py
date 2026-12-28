@@ -4,14 +4,13 @@ import gc
 
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-from atomiverse.neighbor import NeighborList
 from atomiverse._binding import _cpp
-from atomiverse.md import FixDfield, MD
+from atomiverse.md import MD, FixDfield
+from atomiverse.neighbor import NeighborList
 
 
 @pytest.fixture(params=["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])

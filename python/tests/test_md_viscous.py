@@ -2,13 +2,11 @@
 
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-from atomiverse.md import FixViscous
-from atomiverse.md import MD
+from atomiverse.md import MD, FixViscous
 
 
 def test_constructor():

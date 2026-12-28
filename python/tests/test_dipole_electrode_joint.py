@@ -7,8 +7,7 @@ import pytest
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
-from atomiverse.md import DipoleElectrodeJoint
-from atomiverse.md import MD, ConstPotBO
+from atomiverse.md import MD, ConstPotBO, DipoleElectrodeJoint
 from atomiverse.md.integrator import VelocityVerlet
 from test_md_electrode_response import cell
 

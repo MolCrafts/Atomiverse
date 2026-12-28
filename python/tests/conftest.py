@@ -8,10 +8,9 @@ truth per spec python-api-namespaces-am1); the top-level convenience
 re-exports are exercised separately in test_md.py / test_namespaces.py.
 """
 
+import molpy
 import numpy as np
 import pytest
-import molpy
-
 from atomiverse._binding import _cpp, extension_available
 
 # Compute imports only when the native extension is present and carries MD.

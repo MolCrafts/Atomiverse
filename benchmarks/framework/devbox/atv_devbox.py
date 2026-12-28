@@ -196,7 +196,7 @@ def devbox_get(devbox_id: str) -> str:
 
 
 def field(text: str, label: str) -> str | None:
-    match = re.search(rf"^\s*{re.escape(label)}:\s*(\S.*)$", text, re.M)
+    match = re.search(rf"^\s*{re.escape(label)}:\s*(\S.*)$", text, re.MULTILINE)
     return match.group(1).strip() if match else None
 
 
@@ -231,7 +231,7 @@ def write_ssh_alias(name: str, host: str, port: int) -> None:
         f"  SendEnv -LC_* -LANG\n  SetEnv LANG=C.UTF-8\n{end}\n"
     )
     text = SSH_CONFIG.read_text() if SSH_CONFIG.exists() else ""
-    text = re.sub(rf"{re.escape(begin)}.*?{re.escape(end)}\n", "", text, flags=re.S)
+    text = re.sub(rf"{re.escape(begin)}.*?{re.escape(end)}\n", "", text, flags=re.DOTALL)
     SSH_CONFIG.write_text(block + text)
     SSH_CONFIG.chmod(0o600)
 
@@ -240,7 +240,7 @@ def drop_ssh_alias(name: str) -> None:
     if SSH_CONFIG.exists():
         begin, end = f"# >>> {alias(name)} (atv_devbox.py)", f"# <<< {alias(name)}"
         SSH_CONFIG.write_text(
-            re.sub(rf"{re.escape(begin)}.*?{re.escape(end)}\n", "", SSH_CONFIG.read_text(), flags=re.S)
+            re.sub(rf"{re.escape(begin)}.*?{re.escape(end)}\n", "", SSH_CONFIG.read_text(), flags=re.DOTALL)
         )
 
 

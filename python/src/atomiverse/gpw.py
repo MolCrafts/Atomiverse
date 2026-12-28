@@ -13,14 +13,14 @@ Dos = _cpp.GpwDos
 DosResult = _cpp.GpwDosResult
 integrate_dos_to = _cpp.integrate_gpw_dos_to
 __all__ = [
-    "Kind",
-    "GpwDft",
-    "GpwResult",
-    "GpwRpaResult",
     "Bands",
     "BandsResult",
     "Dos",
     "DosResult",
+    "GpwDft",
+    "GpwResult",
+    "GpwRpaResult",
+    "Kind",
     "integrate_dos_to",
 ]
 if hasattr(_cpp, "CudaGpwDft"):

@@ -3,11 +3,10 @@
 import gc
 from math import pi
 
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
-
-import atomiverse as atv
 from _domains import needs
 
 

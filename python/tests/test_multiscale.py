@@ -8,11 +8,10 @@ in numpy: one atom, a spring, and a bar with one free node.
 
 from __future__ import annotations
 
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
-
-import atomiverse as atv
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_FEM", "ATV_BUILD_MD", "ATV_BUILD_POTENTIALS")

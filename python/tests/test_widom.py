@@ -3,10 +3,10 @@
 import math
 
 import atomiverse as atv
-from atomiverse._binding import _cpp
 import molpy
 import numpy as np
 import pytest
+from atomiverse._binding import _cpp
 
 
 @pytest.fixture(params=["cpu", "cuda"] if hasattr(_cpp, "_CudaWidom") else ["cpu"])

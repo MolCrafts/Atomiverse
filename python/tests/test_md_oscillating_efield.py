@@ -5,13 +5,12 @@ import math
 
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-from atomiverse.neighbor import NeighborList
 from atomiverse.md import MD, FixOscillatingEfield
+from atomiverse.neighbor import NeighborList
 
 
 def test_requires_charge_and_keeps_field_alive(argon_frame, n_atoms):

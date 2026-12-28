@@ -17,13 +17,12 @@ compressive); μ [eV]; mass [amu]; lengths [Å]; volumes [Å³]; energies [eV].
 
 from __future__ import annotations
 
-import atomiverse as atv
 import math
 
+import atomiverse as atv
+import molpy
 import numpy as np
 import pytest
-import molpy
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MC", "ATV_BUILD_POTENTIALS")
@@ -118,7 +117,7 @@ _GCMC_SEED: int = 97
 # ── Helpers ─────────────────────────────────────────────────────────
 
 
-def _cubic_lattice_frame(n_atoms: int, box_len: float) -> "molpy.Frame":
+def _cubic_lattice_frame(n_atoms: int, box_len: float) -> molpy.Frame:
     """Simple-cubic Ar ``molpy.Frame``: *n_atoms* rows in a cubic cell.
 
     A lattice start (never a random one) is deliberate: random placement can overlap
@@ -155,7 +154,7 @@ def _cubic_lattice_frame(n_atoms: int, box_len: float) -> "molpy.Frame":
     return frame
 
 
-def _lj(cutoff: float) -> "LJCut":
+def _lj(cutoff: float) -> LJCut:
     """The argon LJ pair style at *cutoff* [Å]."""
     return LJCut(_EPS_EV, _SIGMA_A, cutoff)
 
@@ -330,7 +329,7 @@ class TestMcConstruction:
 # ── 2. Canonical (NVT) sampling ─────────────────────────────────────
 
 
-def _nvt_handle() -> "MC":
+def _nvt_handle() -> MC:
     """NVT Metropolis on the conftest Ar lattice, ready to ``run``."""
     sim = MC(_NVT_T_K, _NVT_SEED)
     sim.set_evaluator(_lj(_NVT_CUTOFF_A))
@@ -348,13 +347,13 @@ class TestNvtMc:
         """Override the conftest default (8) — 27 gives L = 10.2 Å."""
         return _NVT_N_ATOMS
 
-    def test_acceptance_ratio_matches_the_tallies(self, argon_frame: "molpy.Frame") -> None:
+    def test_acceptance_ratio_matches_the_tallies(self, argon_frame: molpy.Frame) -> None:
         """``acceptance_ratio()`` is exactly accepts/attempts."""
         sim = _nvt_handle()
         sim.run(argon_frame, _NVT_TRIALS)
         assert sim.acceptance_ratio() == pytest.approx(sim.accepts() / sim.attempts(), abs=1.0e-12)
 
-    def test_displace_verb_carries_every_trial(self, argon_frame: "molpy.Frame") -> None:
+    def test_displace_verb_carries_every_trial(self, argon_frame: molpy.Frame) -> None:
         """A translate-only ensemble tallies every trial under
         ``"displace"``, and the verb-less call is the aggregate."""
         sim = _nvt_handle()
@@ -363,7 +362,7 @@ class TestNvtMc:
         assert sim.attempts("displace") == sim.attempts()
         assert sim.accepts("displace") == sim.accepts()
 
-    def test_frame_meta_energy_is_the_chain_energy(self, argon_frame: "molpy.Frame") -> None:
+    def test_frame_meta_energy_is_the_chain_energy(self, argon_frame: molpy.Frame) -> None:
         """The molpy Frame carries the LAST ACCEPTED energy, bit-identical
         to the handle's own bookkeeping — a rejected trial's energy must
         never survive the write-back."""
@@ -373,7 +372,7 @@ class TestNvtMc:
         assert np.isfinite(meta_energy)
         assert meta_energy == pytest.approx(sim.current_energy(), abs=_TOL_ENERGY_EV)
 
-    def test_positions_written_back(self, argon_frame: "molpy.Frame") -> None:
+    def test_positions_written_back(self, argon_frame: molpy.Frame) -> None:
         """Accepted displacements land in the SAME molpy.Frame."""
         x_before = np.asarray(argon_frame["atoms"]["x"]).copy()
         sim = _nvt_handle()
@@ -382,7 +381,7 @@ class TestNvtMc:
         x_after = np.asarray(argon_frame["atoms"]["x"])
         assert not np.allclose(x_before, x_after), "accepted trial moves must change the positions in the frame"
 
-    def test_atom_count_is_conserved(self, argon_frame: "molpy.Frame") -> None:
+    def test_atom_count_is_conserved(self, argon_frame: molpy.Frame) -> None:
         """NVT is fixed-N: nothing is inserted or deleted."""
         sim = _nvt_handle()
         sim.run(argon_frame, _NVT_TRIALS)
@@ -404,7 +403,7 @@ class TestChainContinuation:
     def n_atoms(self) -> int:
         return _NVT_N_ATOMS
 
-    def test_zero_trials_republish_chain_after_frame_edit(self, argon_frame: "molpy.Frame") -> None:
+    def test_zero_trials_republish_chain_after_frame_edit(self, argon_frame: molpy.Frame) -> None:
         sim = _nvt_handle()
         sim.run(argon_frame, 0)
         original = np.array(argon_frame["atoms"]["x"], copy=True)
@@ -414,7 +413,7 @@ class TestChainContinuation:
         np.testing.assert_array_equal(argon_frame["atoms"]["x"], original)
         assert sim.attempts() == sim.accepts() == 0
 
-    def test_attempts_accumulate_across_runs(self, argon_frame: "molpy.Frame") -> None:
+    def test_attempts_accumulate_across_runs(self, argon_frame: molpy.Frame) -> None:
         sim = _nvt_handle()
         sim.run(argon_frame, _NVT_TRIALS // 2)
         first = sim.attempts()
@@ -422,7 +421,7 @@ class TestChainContinuation:
         assert first == _NVT_TRIALS // 2
         assert sim.attempts() == _NVT_TRIALS, "run() must continue the chain, not restart it"
 
-    def test_accepts_accumulate_across_runs(self, argon_frame: "molpy.Frame") -> None:
+    def test_accepts_accumulate_across_runs(self, argon_frame: molpy.Frame) -> None:
         sim = _nvt_handle()
         sim.run(argon_frame, _NVT_TRIALS // 2)
         first_accepts = sim.accepts()
@@ -440,7 +439,7 @@ def _npt_box_length() -> float:
     return volume ** (1.0 / 3.0)
 
 
-def _npt_handle() -> "NptMC":
+def _npt_handle() -> NptMC:
     """NPT-MC with a 50/50 translate + volume move mix."""
     pressure = _NPT_P_RED * _EPS_EV / _SIGMA_A**3  # [eV/Å³]
     sim = NptMC(_T_MC_K, pressure, _NPT_SEED)
@@ -451,7 +450,7 @@ def _npt_handle() -> "NptMC":
 
 
 @pytest.fixture
-def npt_frame() -> "molpy.Frame":
+def npt_frame() -> molpy.Frame:
     """125 Ar atoms on a 5³ lattice at ρσ³ = 0.6."""
     return _cubic_lattice_frame(_NPT_N_ATOMS, _npt_box_length())
 
@@ -459,7 +458,7 @@ def npt_frame() -> "molpy.Frame":
 class TestNptMc:
     """The volume degree of freedom is sampled and written back."""
 
-    def test_both_verbs_are_attempted(self, npt_frame: "molpy.Frame") -> None:
+    def test_both_verbs_are_attempted(self, npt_frame: molpy.Frame) -> None:
         """The MoveSelector fires exactly one child per trial, and both
         children are drawn — registering two movers side by side would
         instead fire BOTH every trial."""
@@ -470,7 +469,7 @@ class TestNptMc:
         assert sim.attempts("displace") + sim.attempts("box") == _NPT_TRIALS
         assert sim.attempts() == _NPT_TRIALS
 
-    def test_box_written_back(self, npt_frame: "molpy.Frame") -> None:
+    def test_box_written_back(self, npt_frame: molpy.Frame) -> None:
         """The accepted box lands in the molpy Frame, not only in the
         handle's bookkeeping."""
         volume_before = npt_frame.box.volume()
@@ -483,7 +482,7 @@ class TestNptMc:
         )
         assert volume_after == pytest.approx(sim.current_volume(), rel=1.0e-10)
 
-    def test_run_continues_accepted_box_and_counts(self, npt_frame: "molpy.Frame") -> None:
+    def test_run_continues_accepted_box_and_counts(self, npt_frame: molpy.Frame) -> None:
         split = _npt_handle()
         whole = _npt_handle()
         reference = _cubic_lattice_frame(_NPT_N_ATOMS, _npt_box_length())
@@ -500,7 +499,7 @@ class TestNptMc:
         assert split.current_energy() == whole.current_energy()
         assert npt_frame.box.volume() == pytest.approx(reference.box.volume(), rel=1e-10)
 
-    def test_no_grand_canonical_verbs(self, npt_frame: "molpy.Frame") -> None:
+    def test_no_grand_canonical_verbs(self, npt_frame: molpy.Frame) -> None:
         """Insert/delete belong to μVT — NPT never proposes them."""
         sim = _npt_handle()
         sim.run(npt_frame, _NPT_TRIALS)
@@ -512,7 +511,7 @@ class TestNptMc:
 # ── 5. Grand-canonical (μVT) sampling ───────────────────────────────
 
 
-def _gcmc_handle() -> "GCMC":
+def _gcmc_handle() -> GCMC:
     """μVT sampler at the pinned μ, 50/50 translate + insert/delete."""
     sim = GCMC(_T_MC_K, _GCMC_MU_EV, _MASS_AMU, _GCMC_SEED)
     sim.set_evaluator(_lj(_GCMC_CUTOFF_A))
@@ -524,7 +523,7 @@ def _gcmc_handle() -> "GCMC":
 
 
 @pytest.fixture
-def gcmc_frame() -> "molpy.Frame":
+def gcmc_frame() -> molpy.Frame:
     """8 well-separated Ar atoms in the 6σ cell — BELOW ⟨N⟩ ≈ 10.8, so the
     chain must climb to the answer and a frozen chain cannot fake a pass."""
     return _cubic_lattice_frame(_GCMC_N_START, _GCMC_BOX_A)
@@ -533,7 +532,7 @@ def gcmc_frame() -> "molpy.Frame":
 class TestGcmc:
     """μVT: variable N and the atoms-block rebuild on write-back."""
 
-    def test_atoms_block_rebuilt_at_the_new_population(self, gcmc_frame: "molpy.Frame") -> None:
+    def test_atoms_block_rebuilt_at_the_new_population(self, gcmc_frame: molpy.Frame) -> None:
         """Write-back contract (spec py-mc DECIDED #2): ``to_molpy``
         rejects a changed row count, so the binding rebuilds the molpy
         ``atoms`` block. Every column must come back at the new N.
@@ -557,7 +556,7 @@ class TestGcmc:
                 )
         assert seen != {_GCMC_N_START}, "fixture drift: this case needs a chain that changed N"
 
-    def test_inserted_atoms_carry_the_configured_species(self, gcmc_frame: "molpy.Frame") -> None:
+    def test_inserted_atoms_carry_the_configured_species(self, gcmc_frame: molpy.Frame) -> None:
         """``InsertDeleteMove(type, atomic_number, mass)`` stamps the
         configured identity onto every inserted row — the mass MUST be the
         one GCMC built Λ from."""
@@ -568,7 +567,7 @@ class TestGcmc:
         assert masses.size > 0, "the chain emptied the cell — nothing to check"
         assert masses == pytest.approx(np.full(sim.n_atoms(), _MASS_AMU), abs=1.0e-6)
 
-    def test_current_energy_is_finite(self, gcmc_frame: "molpy.Frame") -> None:
+    def test_current_energy_is_finite(self, gcmc_frame: molpy.Frame) -> None:
         sim = _gcmc_handle()
         sim.run(gcmc_frame, _GCMC_EQUILIBRATE)
         assert np.isfinite(sim.current_energy())
@@ -585,7 +584,7 @@ class TestMcErrors:
     def n_atoms(self) -> int:
         return _NVT_N_ATOMS
 
-    def test_no_mover_raises(self, argon_frame: "molpy.Frame") -> None:
+    def test_no_mover_raises(self, argon_frame: molpy.Frame) -> None:
         """There is no default trial move — without a Mover the loop has
         nothing to propose."""
         sim = MC(_NVT_T_K, _NVT_SEED)
@@ -594,7 +593,7 @@ class TestMcErrors:
         with pytest.raises(RuntimeError, match="(?i)mover"):
             sim.run(argon_frame, 1)
 
-    def test_no_evaluator_raises(self, argon_frame: "molpy.Frame") -> None:
+    def test_no_evaluator_raises(self, argon_frame: molpy.Frame) -> None:
         """Metropolis scores an energy; with no energy source there is
         nothing to score."""
         sim = MC(_NVT_T_K, _NVT_SEED)
@@ -602,7 +601,7 @@ class TestMcErrors:
         with pytest.raises(RuntimeError, match="energy source"):
             sim.run(argon_frame, 1)
 
-    def test_pair_evaluator_without_neighbor_raises(self, argon_frame: "molpy.Frame") -> None:
+    def test_pair_evaluator_without_neighbor_raises(self, argon_frame: molpy.Frame) -> None:
         """A pair style is a NeighborConsumer; the error names the setter
         that fixes it."""
         sim = MC(_NVT_T_K, _NVT_SEED)
@@ -611,21 +610,21 @@ class TestMcErrors:
         with pytest.raises(RuntimeError, match="set_neighbor"):
             sim.run(argon_frame, 1)
 
-    def test_npt_no_mover_raises(self, npt_frame: "molpy.Frame") -> None:
+    def test_npt_no_mover_raises(self, npt_frame: molpy.Frame) -> None:
         sim = NptMC(_T_MC_K, _NPT_P_RED * _EPS_EV / _SIGMA_A**3, _NPT_SEED)
         sim.set_evaluator(_lj(_NPT_CUTOFF_A))
         sim.set_neighbor(NeighborList(_NPT_CUTOFF_A, _NPT_SKIN_A))
         with pytest.raises(RuntimeError, match="(?i)mover"):
             sim.run(npt_frame, 1)
 
-    def test_gcmc_no_mover_raises(self, gcmc_frame: "molpy.Frame") -> None:
+    def test_gcmc_no_mover_raises(self, gcmc_frame: molpy.Frame) -> None:
         sim = GCMC(_T_MC_K, _GCMC_MU_EV, _MASS_AMU, _GCMC_SEED)
         sim.set_evaluator(_lj(_GCMC_CUTOFF_A))
         sim.set_neighbor(NeighborList(_GCMC_CUTOFF_A, _GCMC_SKIN_A))
         with pytest.raises(RuntimeError, match="(?i)mover"):
             sim.run(gcmc_frame, 1)
 
-    def test_unknown_verb_raises(self, argon_frame: "molpy.Frame") -> None:
+    def test_unknown_verb_raises(self, argon_frame: molpy.Frame) -> None:
         """The statistics accessors take a verb name, not free text."""
         sim = _nvt_handle()
         sim.run(argon_frame, 1)
@@ -663,8 +662,8 @@ def _linear_polymer_frame(chains, extra_bonds=()):
 
 @pytest.mark.parametrize("stiffness, accepted", [(0.0, True), (1e6, False)])
 def test_pivot_moves_second_tag_fragment_or_restores_it(stiffness, accepted):
-    from atomiverse.montecarlo import PivotMove
     import molpy
+    from atomiverse.montecarlo import PivotMove
 
     frame = _linear_polymer_frame([[(28, 5, 5), (29, 5, 5), (0, 5, 5), (1, 5, 5)]])
     atoms = frame["atoms"]

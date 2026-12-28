@@ -10,8 +10,8 @@ skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_PATH")
 import atomiverse as atv
 from atomiverse import units
 from atomiverse.neighbor import NeighborList
-from atomiverse.semiempirical import AM1
 from atomiverse.path import Rpmd
+from atomiverse.semiempirical import AM1
 
 
 def pair(offset):

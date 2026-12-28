@@ -40,10 +40,9 @@ from __future__ import annotations
 
 import sys
 
+import atomiverse as atv
 import molpy
 import numpy as np
-
-import atomiverse as atv
 
 # ── Lennard-Jones argon ──
 _EPS: float = 0.0104  # well depth [eV]
@@ -68,7 +67,7 @@ _MAX_ITER: int = 200
 _R_TOL: float = 0.01  # [Å]
 
 
-def build_dimer_frame(separation: float) -> "molpy.Frame":
+def build_dimer_frame(separation: float) -> molpy.Frame:
     """Two argon atoms *separation* Å apart along x, as a ``molpy.Frame``.
 
     Geometry optimization needs no velocities: the driver evaluates the
@@ -91,7 +90,7 @@ def build_dimer_frame(separation: float) -> "molpy.Frame":
     return frame
 
 
-def separation(frame: "molpy.Frame") -> float:
+def separation(frame: molpy.Frame) -> float:
     """Distance between the two atoms of a dimer frame [Å].
 
     Plain Euclidean, no minimum image: the dimer sits at ~4 Å inside a

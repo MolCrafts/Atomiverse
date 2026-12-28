@@ -13,15 +13,14 @@ failure.
 
 from __future__ import annotations
 
-import atomiverse as atv
 import faulthandler
 import gc
 from pathlib import Path
 
+import atomiverse as atv
+import molpy
 import numpy as np
 import pytest
-import molpy
-
 from atomiverse._binding import _cpp, extension_available
 
 # The recorders are bound with the MD driver (ATV_BUILD_MD).
@@ -48,7 +47,7 @@ _FLOAT_COLUMNS = ("x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz", "mass", "ch
 _INT_COLUMNS = ("ix", "iy", "iz", "tag", "atomic_number")
 
 
-def _argon_frame() -> "molpy.Frame":
+def _argon_frame() -> molpy.Frame:
     """64 Ar on a slightly perturbed simple-cubic lattice in a 20 Å cell,
     with a deterministic velocity field (no RNG on either device)."""
     side, a = 4, 20.0 / 4
@@ -73,7 +72,7 @@ def _argon_frame() -> "molpy.Frame":
     return frame
 
 
-def _lj_md(device: str, recorder: object, capture_buffer_bytes: int | None = None) -> "MD":
+def _lj_md(device: str, recorder: object, capture_buffer_bytes: int | None = None) -> MD:
     sim = MD(device=device, capture_buffer_bytes=capture_buffer_bytes)
     sim.set_integrator(VelocityVerlet(_DT))
     sim.set_neighbor(NeighborList(_CUTOFF, _SKIN))
@@ -120,7 +119,7 @@ class TestMrecRecorderSurface:
             sim.set_record(MrecRecorder(path, every))
 
 
-def _identity_frame(which: str) -> "molpy.Frame":
+def _identity_frame(which: str) -> molpy.Frame:
     """The argon fixture with only the identity columns ``which`` names:
     ``"type"`` (coarse-grained: ``type_id`` only), ``"species"`` (QM:
     ``atomic_number`` only) or ``"both"``. Single-type LJ reads neither."""
@@ -340,7 +339,7 @@ class TestMrecRecorderCuda:
 # many steps on a fresh copy of the fixture.
 
 
-def _state_after(device: str, steps: int) -> "molpy.Frame":
+def _state_after(device: str, steps: int) -> molpy.Frame:
     """The fixture after exactly ``steps`` steps of a fresh MD with no
     recorder (``steps == 0``: the initial state)."""
     frame = _argon_frame()
@@ -353,7 +352,7 @@ def _state_after(device: str, steps: int) -> "molpy.Frame":
     return frame
 
 
-def _assert_frame_is(recorded: "molpy.Frame", oracle: "molpy.Frame", atol: float) -> None:
+def _assert_frame_is(recorded: molpy.Frame, oracle: molpy.Frame, atol: float) -> None:
     for col in ("x", "y", "z", "vx", "vy", "vz"):
         np.testing.assert_allclose(
             np.asarray(recorded["atoms"][col]),

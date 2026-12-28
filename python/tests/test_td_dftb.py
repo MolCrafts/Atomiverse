@@ -1,12 +1,11 @@
 """Public DFTB2.td_casida query and result contract."""
 
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
-
-import atomiverse as atv
-from atomiverse import units
 from _domains import needs
+from atomiverse import units
 
 pytestmark = needs("ATV_BUILD_SEMIEMPIRICAL")
 

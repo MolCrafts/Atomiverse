@@ -5,7 +5,6 @@ import math
 import molpy
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_CLASS2")

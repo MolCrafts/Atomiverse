@@ -3,11 +3,10 @@
 import gc
 import sys
 
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
-
-import atomiverse as atv
 from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL", "ATV_BUILD_POTENTIALS")

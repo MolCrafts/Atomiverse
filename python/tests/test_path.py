@@ -7,8 +7,8 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_PATH")
 
-import atomiverse.path
 import atomiverse as atv
+import atomiverse.path
 from atomiverse.path import NEB
 
 

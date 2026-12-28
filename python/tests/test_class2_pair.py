@@ -4,15 +4,14 @@ from unittest.mock import patch
 
 import molpy
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_CLASS2", "ATV_BUILD_KSPACE")
 
 import atomiverse as atv
 from atomiverse import forcefield
-from atomiverse.longrange import KSpacePPPM
 from atomiverse._binding import _cpp
+from atomiverse.longrange import KSpacePPPM
 
 
 def _dimer(coefficients, tail):

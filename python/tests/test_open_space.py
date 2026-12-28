@@ -1,10 +1,9 @@
 """Methods for a molecule in open space keep it whole when a pair list wraps its atoms into the cell."""
 
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
-
-import atomiverse as atv
 from _domains import needs
 from atomiverse._binding import _cpp
 

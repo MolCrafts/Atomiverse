@@ -23,20 +23,17 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from atomiverse._binding import _cpp, has_domain, require_domain, backend_type
+from atomiverse._binding import _cpp, backend_type, has_domain, require_domain
 
 require_domain(__name__, "md")
-from atomiverse._dispatch import (
-    EVALUATOR_DISPATCH as _EVALUATOR_DISPATCH,  # noqa: F401  (tests compare the facades)
-    bind_evaluator as _bind_evaluator,
-)
+from atomiverse._dispatch import EVALUATOR_DISPATCH as _EVALUATOR_DISPATCH  # noqa: F401  (tests compare the facades)
+from atomiverse._dispatch import bind_evaluator as _bind_evaluator
 from atomiverse._units import resolve as _resolve_units
-from atomiverse._units import set_units as set_units, units_style as units_style
-from atomiverse.md import (
-    barostat as barostat,
-    integrator as integrator,
-    thermostat as thermostat,
-)
+from atomiverse._units import set_units as set_units
+from atomiverse._units import units_style as units_style
+from atomiverse.md import barostat as barostat
+from atomiverse.md import integrator as integrator
+from atomiverse.md import thermostat as thermostat
 
 # ---------------------------------------------------------------------------
 # Phase name → C++ enum (escape hatch for on(phase).add)
@@ -959,11 +956,11 @@ def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
 
 
 __all__ = [
+    "MD",
     "ClassicalPolarization",
     "ConfigurationalTemperature",
     "ElectrodeChargeObserver",
     "FixEfield",
-    "MD",
     "PhaseBuilder",
 ]
 __all__ += [name for name in vars(_names) if not name.startswith("_")]

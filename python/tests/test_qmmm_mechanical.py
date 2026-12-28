@@ -2,11 +2,10 @@
 
 import gc
 
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
-
-import atomiverse as atv
 from _domains import needs
 
 pytestmark = needs("ATV_BUILD_HF", "ATV_BUILD_SEMIEMPIRICAL", "ATV_BUILD_POTENTIALS")

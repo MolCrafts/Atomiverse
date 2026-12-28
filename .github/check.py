@@ -158,8 +158,7 @@ def native(kind: str = "cpu") -> Path:
         ]
         os.environ["CMAKE_PREFIX_PATH"] = os.pathsep.join(prefixes)
     molpy_wheel()
-    from atomiverse.cli.build import build_env, build_wheel_command, run_config
-    from atomiverse.cli.build import BuildState, state_file_in_build
+    from atomiverse.cli.build import BuildState, build_env, build_wheel_command, run_config, state_file_in_build
     from atomiverse.cli.config import PRODUCT_MODULES, InstallConfig
     from atomiverse.cli.source import resolve_source
 

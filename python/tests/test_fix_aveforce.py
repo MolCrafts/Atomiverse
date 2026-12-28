@@ -4,13 +4,11 @@ import gc
 
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-from atomiverse.md import FixAveForce
-from atomiverse.md import MD, FixGravity
+from atomiverse.md import MD, FixAveForce, FixGravity
 
 
 def test_group_sum_and_initial_kick(argon_frame):

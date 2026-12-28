@@ -19,9 +19,9 @@ from __future__ import annotations
 
 import runpy
 import sys
+from collections.abc import Sequence
 from enum import Enum
 from pathlib import Path
-from typing import List, Optional, Sequence
 
 import typer
 
@@ -86,10 +86,10 @@ def _print_banner() -> None:
 
 
 def _global_options(
-    mpi: Optional[bool],
-    real_storage: Optional[RealPrecision],
-    real_work: Optional[RealPrecision],
-    id_size: Optional[IdSize],
+    mpi: bool | None,
+    real_storage: RealPrecision | None,
+    real_work: RealPrecision | None,
+    id_size: IdSize | None,
 ) -> dict:
     return {
         "mpi": mpi,
@@ -125,7 +125,7 @@ def _root(
 
 @app.command("config")
 def config_cmd(
-    modules: Optional[List[str]] = typer.Argument(
+    modules: list[str] | None = typer.Argument(
         None,
         help=(
             "product modules to enable: md, minimize, mc, evaluate, vib, path, "
@@ -133,29 +133,29 @@ def config_cmd(
         ),
         metavar="MODULE",
     ),
-    config: Optional[Path] = typer.Option(
+    config: Path | None = typer.Option(
         None,
         "--config",
         help="unified TOML recipe (XOR with positional modules)",
         exists=False,
         dir_okay=False,
     ),
-    mpi: Optional[bool] = typer.Option(
+    mpi: bool | None = typer.Option(
         None,
         "--mpi/--no-mpi",
         help="global: enable MPI (ATV_USE_MPI) — not a per-module option",
     ),
-    real_storage: Optional[RealPrecision] = typer.Option(
+    real_storage: RealPrecision | None = typer.Option(
         None,
         "--real-storage",
         help="global: ATV_REAL_STORAGE",
     ),
-    real_work: Optional[RealPrecision] = typer.Option(
+    real_work: RealPrecision | None = typer.Option(
         None,
         "--real-work",
         help="global: ATV_REAL_WORK",
     ),
-    id_size: Optional[IdSize] = typer.Option(
+    id_size: IdSize | None = typer.Option(
         None,
         "--id-size",
         help="global: ATV_ID_SIZE",
@@ -178,7 +178,7 @@ def config_cmd(
             "ATV_BUILD_HF; the flag spelling of the `hf` module"
         ),
     ),
-    src: Optional[Path] = typer.Option(
+    src: Path | None = typer.Option(
         None,
         "--src",
         help="Atomiverse checkout root (with a local molpy checkout)",
@@ -186,13 +186,13 @@ def config_cmd(
         file_okay=False,
         dir_okay=True,
     ),
-    define: Optional[List[str]] = typer.Option(
+    define: list[str] | None = typer.Option(
         None,
         "-D",
         "--define",
         help="unbound CMake -D KEY=VALUE (bound keys rejected)",
     ),
-    build_dir: Optional[Path] = typer.Option(
+    build_dir: Path | None = typer.Option(
         None,
         "--build-dir",
         help="build directory (default: <src>/build-python)",
@@ -260,7 +260,7 @@ def config_cmd(
 
 @app.command("compile")
 def compile_cmd(
-    jobs: Optional[int] = typer.Option(
+    jobs: int | None = typer.Option(
         None,
         "-j",
         "--jobs",
@@ -331,7 +331,7 @@ def run_user_script(script: str, extra: Sequence[str]) -> int:
 @app.command("run")
 def run_cmd(
     script: Path = typer.Argument(..., exists=True, dir_okay=False, readable=True),
-    extra: Optional[List[str]] = typer.Argument(
+    extra: list[str] | None = typer.Argument(
         None,
         help="arguments forwarded to the script as sys.argv[1:]",
     ),
@@ -342,7 +342,7 @@ def run_cmd(
         raise typer.Exit(code)
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point for tests and ``python -m atomiverse``."""
     args = list(sys.argv[1:] if argv is None else argv)
     if args and not args[0].startswith("-") and args[0] not in _BUILD_COMMANDS:

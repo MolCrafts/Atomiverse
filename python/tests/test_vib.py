@@ -39,12 +39,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import molpy
 import numpy as np
 import pytest
-import molpy
-
-from atomiverse._binding import _cpp, extension_available
 from _domains import skip_module_unless
+from atomiverse._binding import _cpp, extension_available
 
 skip_module_unless("ATV_BUILD_VIB", "ATV_BUILD_POTENTIALS")
 
@@ -89,7 +88,7 @@ _TOL_FREQ_REL: float = 1.0e-3
 # ── Fixtures ──────────────────────────────────────────────────────────
 
 
-def _ar_dimer_frame(atomic_number: int = _Z_AR) -> "molpy.Frame":
+def _ar_dimer_frame(atomic_number: int = _Z_AR) -> molpy.Frame:
     """Two Ar atoms on the z axis at exactly the LJ minimum separation.
 
     @param atomic_number Z written to the ``atomic_number`` column (the
@@ -112,12 +111,12 @@ def _ar_dimer_frame(atomic_number: int = _Z_AR) -> "molpy.Frame":
 
 
 @pytest.fixture
-def ar_dimer_frame() -> "molpy.Frame":
+def ar_dimer_frame() -> molpy.Frame:
     """Ar2 at r_min — the analytic-frequency fixture."""
     return _ar_dimer_frame()
 
 
-def _lj_hessian(**kwargs: str) -> "Hessian":
+def _lj_hessian(**kwargs: str) -> Hessian:
     """Hessian driver wired to the conftest LJ evaluator + neighbor list.
 
     @param kwargs Forwarded to ``Hessian`` (``frequency_tsv`` /
@@ -136,7 +135,7 @@ def _lj_hessian(**kwargs: str) -> "Hessian":
 class TestFileOutputs:
     def test_no_files_written_by_default(
         self,
-        ar_dimer_frame: "molpy.Frame",
+        ar_dimer_frame: molpy.Frame,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -155,7 +154,7 @@ class TestFileOutputs:
         stray = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*"))
         assert stray == [], f"default Hessian() littered the CWD: {stray}"
 
-    def test_frequency_tsv_written_when_path_given(self, ar_dimer_frame: "molpy.Frame", tmp_path: Path) -> None:
+    def test_frequency_tsv_written_when_path_given(self, ar_dimer_frame: molpy.Frame, tmp_path: Path) -> None:
         """A non-empty ``frequency_tsv`` writes the TSV, and it parses with
         the header + one row per mode + ``#`` trailer that
         ``src/cpu/vibration/frequency_report.cpp:29-49`` emits."""
@@ -177,7 +176,7 @@ class TestFileOutputs:
         assert int(trailer["n_imaginary"]) == result.n_imaginary
         assert float(trailer["zpe_hartree"]) == pytest.approx(result.zpe, rel=1.0e-12)
 
-    def test_one_mode_xyz_per_real_mode(self, ar_dimer_frame: "molpy.Frame", tmp_path: Path) -> None:
+    def test_one_mode_xyz_per_real_mode(self, ar_dimer_frame: molpy.Frame, tmp_path: Path) -> None:
         """A non-empty ``mode_xyz_prefix`` writes one animation per REAL
         mode, named ``<prefix>_mode<k>.xyz``
         (``normal_mode_writer.h:75-77``; imaginary modes are skipped)."""

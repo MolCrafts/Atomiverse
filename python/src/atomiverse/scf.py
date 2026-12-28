@@ -390,8 +390,8 @@ if hasattr(_cpp, "CudaRHF"):
         "CudaRHF",
         "CudaRKS",
         "CudaRTTDHF",
-        "CudaUHF",
         "CudaUCCSD",
+        "CudaUHF",
         "cuda_backend_info",
         "cuda_synchronize",
     ]

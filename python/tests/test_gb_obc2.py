@@ -10,8 +10,6 @@ skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
 from atomiverse.potentials import GbObc2
-
-
 from gb_obc_helpers import _frame
 
 

@@ -10,8 +10,8 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 from atomiverse import units
-from atomiverse.md import ElectrodeChargeObserver
 from atomiverse._binding import _cpp
+from atomiverse.md import ElectrodeChargeObserver
 
 devices = pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
 from atomiverse.md import MD, FixEfield

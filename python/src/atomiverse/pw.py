@@ -93,6 +93,7 @@ Python subclass callbacks are outside this implementation slice.
 """
 
 from __future__ import annotations
+
 from atomiverse._binding import _cpp, require_domain
 
 require_domain(__name__, "pw")
@@ -114,22 +115,22 @@ BandsResult = _cpp.BandsResult
 Dos = _cpp.Dos
 DosResult = _cpp.DosResult
 __all__ = [
+    "D2",
+    "PW",
+    "TS",
     "Bands",
     "BandsResult",
-    "Dos",
-    "DosResult",
-    "D2",
-    "TS",
-    "PW",
-    "PWResult",
-    "DfptPhonon",
-    "DfptPhononResult",
-    "PeriodicWannier",
-    "PeriodicWannierResult",
     "BerryPolarization",
     "BerryPolarizationResult",
-    "NormConservingPotential",
+    "DfptPhonon",
+    "DfptPhononResult",
+    "Dos",
+    "DosResult",
     "GthPseudopotential",
+    "NormConservingPotential",
+    "PWResult",
+    "PeriodicWannier",
+    "PeriodicWannierResult",
     "UpfPseudopotential",
 ]
 if hasattr(_cpp, "CudaPW"):

@@ -1,9 +1,8 @@
 """Reference lifetime and spectrum ownership for unrestricted CIS."""
 
+import atomiverse as atv
 import numpy as np
 import pytest
-
-import atomiverse as atv
 from test_hf_bindings import scf
 from test_scf import _o2_frame
 

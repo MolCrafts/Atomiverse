@@ -4,13 +4,12 @@ import gc
 
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
 from atomiverse._binding import _cpp
-from atomiverse.md import FixSpringSelf, MD
+from atomiverse.md import MD, FixSpringSelf
 from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.neighbor import NeighborList
 

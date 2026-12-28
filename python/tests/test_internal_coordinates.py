@@ -2,9 +2,8 @@
 
 import gc
 
-import pytest
-
 import atomiverse as atv
+import pytest
 from atomiverse.minimizer import InternalCoordinates
 
 

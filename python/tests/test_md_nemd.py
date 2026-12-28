@@ -17,16 +17,14 @@ from __future__ import annotations
 
 import math
 
+import molpy
 import numpy as np
 import pytest
-import molpy
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
 from atomiverse._binding import _cpp
-
 from atomiverse.longrange import CoulLong, KSpaceEwald
 from atomiverse.md import MD, ConfigurationalTemperature, FixEfield
 from atomiverse.md.integrator import GearPC, VelocityVerlet

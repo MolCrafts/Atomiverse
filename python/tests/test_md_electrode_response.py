@@ -57,7 +57,7 @@ def test_run_keeps_live_solver_and_observers():
     for count in (1, 1, 2, 2, 3, 3, 3):
         sim.run(frame, 1)
         assert corr.n_samples == count
-        assert corr.C0 == pytest.approx(0, abs=1e-12)
+        assert pytest.approx(0, abs=1e-12) == corr.C0
     assert obs.last_condition == pytest.approx(1.944092713109559, rel=1e-9, abs=0)
     assert obs.last_capacitance == pytest.approx(0.04646120690863767, rel=1e-9, abs=0)
 

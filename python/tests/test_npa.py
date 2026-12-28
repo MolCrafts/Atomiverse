@@ -3,7 +3,6 @@
 import molpy
 import numpy as np
 import pytest
-
 from atomiverse._binding import _cpp, extension_available
 
 pytestmark = pytest.mark.skipif(not extension_available() or not hasattr(_cpp, "RHF"), reason="requires HF")

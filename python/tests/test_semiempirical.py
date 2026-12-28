@@ -46,10 +46,9 @@ import math
 import re
 from pathlib import Path
 
+import molpy
 import numpy as np
 import pytest
-import molpy
-
 from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
@@ -66,7 +65,7 @@ _TOL_FRAME_CHARGE = 2.5e-3  # [e] float-storage wheel tolerance
 _TOL_RESULT_CHARGE = 5.0e-5  # [e] mirrors the C++ EXPECT_NEAR tolerance
 
 
-def _make_ch4_frame() -> "molpy.Frame":
+def _make_ch4_frame() -> molpy.Frame:
     """Tetrahedral CH4 molpy.Frame (type = atomic number Z; C at origin,
     H along the body diagonals) — the geometry the MOPAC pin was taken at."""
     frame = molpy.Frame()
@@ -86,7 +85,7 @@ def _make_ch4_frame() -> "molpy.Frame":
 
 
 @pytest.fixture
-def ch4_frame() -> "molpy.Frame":
+def ch4_frame() -> molpy.Frame:
     return _make_ch4_frame()
 
 
@@ -117,7 +116,7 @@ _TOL_ENERGY_EV = 1.0e-10  # [eV]
 _STRETCH_A = 0.01  # [Å]
 
 
-def _c2v_water_coords(oh_angstrom: float, hoh_degrees: float) -> "np.ndarray":
+def _c2v_water_coords(oh_angstrom: float, hoh_degrees: float) -> np.ndarray:
     """Water Cartesians in MOPAC's C2v frame [Å].
 
     O at the
@@ -140,7 +139,7 @@ def _c2v_water_coords(oh_angstrom: float, hoh_degrees: float) -> "np.ndarray":
     )
 
 
-def _make_water_frame(coords: "np.ndarray", box_angstrom: float) -> "molpy.Frame":
+def _make_water_frame(coords: np.ndarray, box_angstrom: float) -> molpy.Frame:
     """Water molpy.Frame (O, H, H) at *coords* in a cubic cell.
 
     @param coords: (3, 3) positions [Å]; row 0 = O, rows 1-2 = H.
@@ -160,7 +159,7 @@ def _make_water_frame(coords: "np.ndarray", box_angstrom: float) -> "molpy.Frame
 
 
 @pytest.fixture(scope="module")
-def am1_ch4() -> tuple["molpy.Frame", "atv.semiempirical.AM1"]:
+def am1_ch4() -> tuple[molpy.Frame, atv.semiempirical.AM1]:
     """One converged AM1 CH4 single point, shared read-only by the
     oracle assertions below."""
     frame = _make_ch4_frame()
@@ -211,7 +210,7 @@ _METHODS = [
 class TestContract:
     XYZ = np.array([[0.0, 0.0, 0.0], [1.05, 0.02, 0.1], [-0.26, 0.95, -0.03]])
 
-    def frame(self, units: str = "electronic") -> "molpy.Frame":
+    def frame(self, units: str = "electronic") -> molpy.Frame:
         frame = _make_water_frame(self.XYZ, _BOX_MOPAC)
         frame.meta["units_style"] = units
         return frame
@@ -340,6 +339,7 @@ class TestAM1:
     @pytest.mark.parametrize("driver_name", ["MD", "Minimize"])
     def test_loop_mount_keeps_native_method(self, factory, driver_name) -> None:
         import sys
+
         from atomiverse._binding import _cpp
 
         if not hasattr(_cpp, driver_name):
@@ -447,7 +447,7 @@ class TestAM1Forces:
 
     @pytest.fixture(scope="class")
     @staticmethod
-    def ch4_forces() -> tuple["molpy.Frame", "np.ndarray", "atv.semiempirical.AM1"]:
+    def ch4_forces() -> tuple[molpy.Frame, np.ndarray, atv.semiempirical.AM1]:
         """One AM1 force evaluation on the pinned CH4 geometry."""
         frame = _make_ch4_frame()
         method = atv.semiempirical.AM1()
@@ -456,7 +456,7 @@ class TestAM1Forces:
 
     @pytest.fixture(scope="class")
     @staticmethod
-    def water_optimum() -> tuple["molpy.Frame", "np.ndarray"]:
+    def water_optimum() -> tuple[molpy.Frame, np.ndarray]:
         """AM1 forces at MOPAC's published AM1 optimum for water."""
         frame = _make_water_frame(_c2v_water_coords(_R_OH_MOPAC, _HOH_MOPAC_DEG), _BOX_MOPAC)
         forces = np.asarray(atv.semiempirical.AM1().calc_forces(frame), dtype=np.float64)
@@ -464,7 +464,7 @@ class TestAM1Forces:
 
     @pytest.fixture(scope="class")
     @staticmethod
-    def water_stretched() -> tuple["molpy.Frame", "np.ndarray"]:
+    def water_stretched() -> tuple[molpy.Frame, np.ndarray]:
         """The same optimum with H1 pushed +0.01 Å along its own O-H axis.
 
         H1 sits on +x with O at the origin, so the O->H1 unit vector IS +x
@@ -479,7 +479,7 @@ class TestAM1Forces:
 
     @pytest.fixture(scope="class")
     @staticmethod
-    def water_distorted() -> tuple["molpy.Frame", "np.ndarray"]:
+    def water_distorted() -> tuple[molpy.Frame, np.ndarray]:
         """The distorted fixture."""
         coords = np.array(
             [[0.0, 0.0, 0.0], [1.05, 0.0, 0.0], [-0.26, 1.0, 0.0]],
@@ -491,18 +491,16 @@ class TestAM1Forces:
 
     # ── shape / finiteness / write-back ──
 
-    def test_returns_n_by_three_array(
-        self, ch4_forces: tuple["molpy.Frame", "np.ndarray", "atv.semiempirical.AM1"]
-    ) -> None:
+    def test_returns_n_by_three_array(self, ch4_forces: tuple[molpy.Frame, np.ndarray, atv.semiempirical.AM1]) -> None:
         _, forces, _ = ch4_forces
         assert forces.shape == (5, 3)
 
-    def test_forces_finite(self, ch4_forces: tuple["molpy.Frame", "np.ndarray", "atv.semiempirical.AM1"]) -> None:
+    def test_forces_finite(self, ch4_forces: tuple[molpy.Frame, np.ndarray, atv.semiempirical.AM1]) -> None:
         _, forces, _ = ch4_forces
         assert np.all(np.isfinite(forces))
 
     def test_forces_translation_invariance(
-        self, ch4_forces: tuple["molpy.Frame", "np.ndarray", "atv.semiempirical.AM1"]
+        self, ch4_forces: tuple[molpy.Frame, np.ndarray, atv.semiempirical.AM1]
     ) -> None:
         """Σ_A F_A = 0 per component, at the C++ case's own net-force gate
         (1e-5 eV/Å): a rigid translation of an
@@ -512,7 +510,7 @@ class TestAM1Forces:
 
     # ── Physics: stationarity, non-triviality, displacement response ──
 
-    def test_forces_stationary_at_mopac_optimum(self, water_optimum: tuple["molpy.Frame", "np.ndarray"]) -> None:
+    def test_forces_stationary_at_mopac_optimum(self, water_optimum: tuple[molpy.Frame, np.ndarray]) -> None:
         """MOPAC's AM1 optimum is stationary on ATV's AM1 surface too.
 
         Gate: 5e-3 eV/Å. If ATV's AM1 is the
@@ -526,7 +524,7 @@ class TestAM1Forces:
             f"C++ case's stationarity gate {_TOL_STATIONARY_EV_A!r}"
         )
 
-    def test_forces_do_not_vanish_off_optimum(self, water_distorted: tuple["molpy.Frame", "np.ndarray"]) -> None:
+    def test_forces_do_not_vanish_off_optimum(self, water_distorted: tuple[molpy.Frame, np.ndarray]) -> None:
         """The distorted fixture keeps the stationarity gate honest.
 
         Non-triviality gate: sum of
@@ -538,7 +536,7 @@ class TestAM1Forces:
         force_sq = float(np.sum(forces**2))
         assert force_sq >= _MIN_FORCE_SQ_EV_A, f"forces vanished on distorted water (sum|F|² = {force_sq!r})"
 
-    def test_distorted_forces_translation_invariance(self, water_distorted: tuple["molpy.Frame", "np.ndarray"]) -> None:
+    def test_distorted_forces_translation_invariance(self, water_distorted: tuple[molpy.Frame, np.ndarray]) -> None:
         """Σ_A F_A = 0 on the distorted fixture — this is exactly the check
         same 1e-5 eV/Å gate."""
         _, forces = water_distorted
@@ -546,8 +544,8 @@ class TestAM1Forces:
 
     def test_stretched_bond_raises_energy(
         self,
-        water_optimum: tuple["molpy.Frame", "np.ndarray"],
-        water_stretched: tuple["molpy.Frame", "np.ndarray"],
+        water_optimum: tuple[molpy.Frame, np.ndarray],
+        water_stretched: tuple[molpy.Frame, np.ndarray],
     ) -> None:
         """E(optimum + 0.01 Å O-H stretch) > E(optimum).
 
@@ -561,9 +559,7 @@ class TestAM1Forces:
         stretched_frame, _ = water_stretched
         assert stretched_frame.meta["energy"] > optimum_frame.meta["energy"]
 
-    def test_stretched_bond_force_points_back_at_oxygen(
-        self, water_stretched: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
+    def test_stretched_bond_force_points_back_at_oxygen(self, water_stretched: tuple[molpy.Frame, np.ndarray]) -> None:
         """The stretched H is pulled back toward O: F(H1)·d̂ < 0.
 
         d̂ = +x is the O->H1 direction (O is at the origin, H1 on +x), so a
@@ -609,7 +605,7 @@ class TestUnsupportedElement:
 _STRAY_C_Z = 0.64  # [Å]
 
 
-def _ch4_with_stray_carbon() -> "molpy.Frame":
+def _ch4_with_stray_carbon() -> molpy.Frame:
     frame = _make_ch4_frame()
     atoms = frame["atoms"]
     grown = molpy.Block()
@@ -762,7 +758,7 @@ _SQM_MONOMER = [
 ]
 
 
-def _sqm_monomer() -> tuple["molpy.Frame", "np.ndarray"]:
+def _sqm_monomer() -> tuple[molpy.Frame, np.ndarray]:
     table = np.array(_SQM_MONOMER)
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
@@ -812,7 +808,7 @@ _ACETATE_ABCG2 = [
 _TOL_BCC = 6.0e-4  # [e]
 
 
-def _make_acetate_frame(with_bonds: bool = True) -> "molpy.Frame":
+def _make_acetate_frame(with_bonds: bool = True) -> molpy.Frame:
     """Acetate molpy.Frame: atomic numbers, positions [Å] and, unless
     *with_bonds* is False, the bonds block AM1-BCC types from."""
     xyz = np.array(_ACETATE_XYZ, dtype=np.float64)

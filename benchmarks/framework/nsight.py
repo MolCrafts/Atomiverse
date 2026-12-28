@@ -809,7 +809,7 @@ def parse_ncu_raw(text: str) -> list[dict]:
     scale = 1.0
     if NCU_METRICS["duration_ns"] in col:
         unit = units[col[NCU_METRICS["duration_ns"]]]
-        scale = {"nsecond": 1.0, "ns": 1.0, "usecond": 1e3, "us": 1e3, "msecond": 1e6, "ms": 1e6}.get(unit, None)
+        scale = {"nsecond": 1.0, "ns": 1.0, "usecond": 1e3, "us": 1e3, "msecond": 1e6, "ms": 1e6}.get(unit)
         if scale is None:
             raise ValueError(f"unknown ncu duration unit {unit!r}")
     acc: dict[str, dict] = {}

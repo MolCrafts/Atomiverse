@@ -1,7 +1,6 @@
 """State-averaged CASSCF constructor and owned result fields."""
 
 import pytest
-
 from test_hf_bindings import h2_frame, scf
 
 

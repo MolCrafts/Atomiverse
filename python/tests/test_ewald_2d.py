@@ -13,7 +13,6 @@ import molpy
 from atomiverse._binding import _cpp
 from atomiverse.longrange import Ewald2D
 
-
 DEVICES = ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"]
 DRIVERS = [atv.Evaluate] + ([atv.md.MD] if built("ATV_BUILD_MD") else [])
 

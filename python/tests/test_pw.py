@@ -22,21 +22,29 @@ extensive virial in eV.
 
 from __future__ import annotations
 
-import atomiverse as atv
 import json
 from pathlib import Path
 
+import atomiverse as atv
+import molpy
 import numpy as np
 import pytest
-import molpy
-
 from atomiverse._binding import _cpp, extension_available
 
 _HAS_PW: bool = extension_available() and hasattr(_cpp, "PW")
 
 if _HAS_PW:
-    from atomiverse.pw import D2, TS, PW, PWResult, GthPseudopotential, BerryPolarization, BerryPolarizationResult
-    from atomiverse.pw import PeriodicWannier, PeriodicWannierResult
+    from atomiverse.pw import (
+        D2,
+        PW,
+        TS,
+        BerryPolarization,
+        BerryPolarizationResult,
+        GthPseudopotential,
+        PeriodicWannier,
+        PeriodicWannierResult,
+        PWResult,
+    )
 
 
 # ── Fixture geometry / settings ──────
@@ -99,7 +107,7 @@ _SMEARING_NAMES: tuple[str, ...] = (
 # ── Frame / method builders ──────────────────────────────────────────
 
 
-def _si2_frame(stretch: float, with_box: bool = True, *, a3: float = 0.0) -> "molpy.Frame":
+def _si2_frame(stretch: float, with_box: bool = True, *, a3: float = 0.0) -> molpy.Frame:
     """Two-atom Si fcc primitive cell as a ``molpy.Frame``.
 
     Same cell and basis as reg_cuda-pw-forces.cu:60-83: rows
@@ -130,7 +138,7 @@ def _si2_frame(stretch: float, with_box: bool = True, *, a3: float = 0.0) -> "mo
     return frame
 
 
-def _si2_method(xc: str = "PBE") -> "PW":
+def _si2_method(xc: str = "PBE") -> PW:
     """``PW`` carrying the pinned Si2 settings: identity as constructor
     arguments, knobs as members (no config bag).
 
@@ -143,7 +151,7 @@ def _si2_method(xc: str = "PBE") -> "PW":
     return pw
 
 
-def _si2_bomd_method() -> "PW":
+def _si2_bomd_method() -> PW:
     """The same method at the BOMD speed settings (tol 1e-4, max_iter 12) — a step must stay ~0.3 s."""
     pw = _si2_method()
     pw.tol = _BOMD_TOL
@@ -151,7 +159,7 @@ def _si2_bomd_method() -> "PW":
     return pw
 
 
-def _h_atom_frame() -> "molpy.Frame":
+def _h_atom_frame() -> molpy.Frame:
     """One H atom at the origin of a 6 Å cube."""
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
@@ -444,7 +452,7 @@ class TestPwResultFields:
 
     @pytest.fixture(scope="class")
     @staticmethod
-    def si2_result() -> "PWResult":
+    def si2_result() -> PWResult:
         """One restricted, fixed-occupation SCF on the stretched cell."""
         frame = _si2_frame(_STRETCH)
         pw = _si2_method()
@@ -479,27 +487,27 @@ class TestPwResultFields:
                 assert result.scf_occupations == []
                 assert result.n_dn == pytest.approx(3 if spin else 4, abs=1e-12)
 
-    def test_n_kpts_is_one_at_gamma(self, si2_result: "PWResult") -> None:
+    def test_n_kpts_is_one_at_gamma(self, si2_result: PWResult) -> None:
         """k_mesh = 1 is the Γ point only, so the Monkhorst-Pack set has a
         single member (pw.h:65-66)."""
         assert si2_result.n_kpts == 1
 
-    def test_e_fermi_finite(self, si2_result: "PWResult") -> None:
+    def test_e_fermi_finite(self, si2_result: PWResult) -> None:
         """Documented as 0 with fixed occupations (pw.h:62); the gate
         here is only that the channel exists and carries a real number."""
         assert np.isfinite(si2_result.e_fermi)
 
-    def test_n_elec_occ_fixed(self, si2_result: "PWResult") -> None:
+    def test_n_elec_occ_fixed(self, si2_result: PWResult) -> None:
         """Two Si GTH-PBE-q4 atoms supply eight valence electrons."""
         assert si2_result.n_elec_occ == pytest.approx(8, abs=1e-8, rel=0)
 
-    def test_magnetization_zero_when_restricted(self, si2_result: "PWResult") -> None:
+    def test_magnetization_zero_when_restricted(self, si2_result: PWResult) -> None:
         """Exactly zero when ``spin_polarized == false`` (pw.h:57-59)."""
         assert si2_result.n_dn == si2_result.n_elec_occ / 2
         assert not si2_result.scf_occupations
         assert si2_result.magnetization == pytest.approx(0.0, abs=_TOL_MAGNETIZATION)
 
-    def test_entropy_zero_without_smearing(self, si2_result: "PWResult") -> None:
+    def test_entropy_zero_without_smearing(self, si2_result: PWResult) -> None:
         """−TS enters the energy only with metallic smearing
         (pw.h:64); this run has ``smearing = none``."""
         assert si2_result.e_entropy == pytest.approx(0.0, abs=1e-12)
@@ -593,7 +601,7 @@ class TestPwSpinPolarized:
 
     @pytest.fixture(scope="class")
     @staticmethod
-    def h_atom_result() -> "PWResult":
+    def h_atom_result() -> PWResult:
         """Spin-polarized doublet H in the pw-bomd-h cell."""
         frame = _h_atom_frame()
         pw = PW(potentials=[GthPseudopotential(1, _GTH_H)], ecut_ry=_H_ECUT_RY, k_mesh=_K_MESH)
@@ -605,15 +613,15 @@ class TestPwSpinPolarized:
         pw.build(frame)
         return pw.calc_energy(frame)
 
-    def test_converges(self, h_atom_result: "PWResult") -> None:
+    def test_converges(self, h_atom_result: PWResult) -> None:
         assert h_atom_result.converged is True
 
-    def test_energy_finite_and_bound(self, h_atom_result: "PWResult") -> None:
+    def test_energy_finite_and_bound(self, h_atom_result: PWResult) -> None:
         """Total energy [Ry] of a bound H atom is finite and negative."""
         assert np.isfinite(h_atom_result.energy)
         assert h_atom_result.energy < 0.0
 
-    def test_magnetization_is_one_unpaired_electron(self, h_atom_result: "PWResult") -> None:
+    def test_magnetization_is_one_unpaired_electron(self, h_atom_result: PWResult) -> None:
         """Fixed occupations set N↑ − N↓ = multiplicity − 1 exactly
         (pw.h:57-60), i.e. 1 electron for a doublet."""
         assert h_atom_result.magnetization == pytest.approx(_PIN_H_MAGNETIZATION, abs=_TOL_MAGNETIZATION)
@@ -629,7 +637,7 @@ class TestPwFailsLoud:
     the box."""
 
     @staticmethod
-    def _boxless_case() -> tuple["molpy.Frame", "PW"]:
+    def _boxless_case() -> tuple[molpy.Frame, PW]:
         """The Si2 basis with ``frame.box`` left unset. ``max_iter`` is cut
         to 2 so that a binding which does *not* guard fails fast (today it
         runs the SCF anyway and reports a NaN energy)."""

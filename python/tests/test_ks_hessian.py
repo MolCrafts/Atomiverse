@@ -8,7 +8,7 @@ import pytest
 from atomiverse._binding import _cpp, extension_available
 
 if extension_available() and hasattr(_cpp, "RKS"):
-    from atomiverse.scf import Hessian, RKS, UKS
+    from atomiverse.scf import RKS, UKS, Hessian
 
     @pytest.fixture
     def molecule():

@@ -6,11 +6,10 @@ import importlib
 import subprocess
 import sys
 
-import pytest
-
 import atomiverse as atv
-from atomiverse._binding import MissingDomainError, _cpp, extension_available
+import pytest
 from _domains import built, needs
+from atomiverse._binding import MissingDomainError, _cpp, extension_available
 
 # The build flag each module needs to import.
 _MODULE_FLAGS: dict[str, tuple[str, ...]] = {

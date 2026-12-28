@@ -3,7 +3,6 @@
 import gc
 
 import pytest
-
 from test_hf_bindings import h2_frame, scf
 
 

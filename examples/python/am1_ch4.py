@@ -43,10 +43,9 @@ from __future__ import annotations
 
 import sys
 
+import atomiverse as atv
 import molpy
 import numpy as np
-
-import atomiverse as atv
 
 #: Tetrahedral CH4: carbon at the origin, the four hydrogens along the
 #: body diagonals at ±_H per axis, giving C-H = sqrt(3)·_H = 1.0897 Å.
@@ -66,7 +65,7 @@ _BOX: float = 20.0  # [Å]
 _TOL_NEUTRALITY: float = 1e-6  # [e]
 
 
-def build_ch4_frame() -> "molpy.Frame":
+def build_ch4_frame() -> molpy.Frame:
     """Tetrahedral methane as a ``molpy.Frame``.
 
     The ``atomic_number`` column [Z] is how the method knows which

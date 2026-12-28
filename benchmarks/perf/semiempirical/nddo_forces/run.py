@@ -17,9 +17,9 @@ import sys
 import time
 from pathlib import Path
 
-import numpy as np
-import molpy
 import atomiverse as atv
+import molpy
+import numpy as np
 
 METHODS = ("AM1", "RM1", "MNDO", "PM3")
 THREAD_KEYS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS")

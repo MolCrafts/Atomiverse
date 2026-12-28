@@ -19,13 +19,11 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_MINIMIZER", "ATV_BUILD_POTENTIALS")
 
 import molpy  # noqa: E402
-
 from atomiverse import forcefield as avff  # noqa: E402
 from atomiverse.md import MD  # noqa: E402
 from atomiverse.md.integrator import VelocityVerlet  # noqa: E402

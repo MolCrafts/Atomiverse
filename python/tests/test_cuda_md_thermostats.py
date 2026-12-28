@@ -18,12 +18,11 @@ from __future__ import annotations
 
 import math
 
+import molpy
 import numpy as np
 import pytest
-import molpy
-
-from atomiverse._binding import _cpp, extension_available
 from _domains import skip_module_unless
+from atomiverse._binding import _cpp, extension_available
 
 skip_module_unless("ATV_BUILD_MD")
 
@@ -65,7 +64,7 @@ def _ar_frame(
     seed: int = 7,
     charge: float = 0.0,
     tilt: float = 0.0,
-) -> "molpy.Frame":
+) -> molpy.Frame:
     """Simple-cubic Ar with Maxwell-Boltzmann velocities at ``temperature``.
 
     @param spacing: Lattice spacing [Å]; the cubic cell edge is 6·spacing.
@@ -106,11 +105,11 @@ def _ar_frame(
     return frame
 
 
-def _columns(frame: "molpy.Frame", key: str) -> np.ndarray:
+def _columns(frame: molpy.Frame, key: str) -> np.ndarray:
     return np.asarray(frame["atoms"][key], dtype=np.float64)
 
 
-def _temperature(frame: "molpy.Frame") -> float:
+def _temperature(frame: molpy.Frame) -> float:
     """Kinetic temperature [K] from the velocity columns, 3N-3 DOF."""
     m = _columns(frame, "mass")
     v2 = sum(_columns(frame, k) ** 2 for k in ("vx", "vy", "vz"))
@@ -124,12 +123,12 @@ def _lj_md(device: str) -> MD:
     return sim
 
 
-def _by_tag(frame: "molpy.Frame") -> np.ndarray:
+def _by_tag(frame: molpy.Frame) -> np.ndarray:
     atoms = frame["atoms"]
     return np.argsort(np.asarray(atoms["tag"])) if "tag" in atoms.keys() else slice(None)
 
 
-def _unwrapped(frame: "molpy.Frame") -> np.ndarray:
+def _unwrapped(frame: molpy.Frame) -> np.ndarray:
     lengths = np.asarray(frame.box.lengths, dtype=np.float64)
     cols = []
     for d, (k, img) in enumerate((("x", "ix"), ("y", "iy"), ("z", "iz"))):
@@ -140,7 +139,7 @@ def _unwrapped(frame: "molpy.Frame") -> np.ndarray:
     return np.stack(cols, axis=1)[_by_tag(frame)]
 
 
-def _velocities(frame: "molpy.Frame") -> np.ndarray:
+def _velocities(frame: molpy.Frame) -> np.ndarray:
     v = np.stack([_columns(frame, k) for k in ("vx", "vy", "vz")], axis=1)
     return v[_by_tag(frame)]
 
@@ -209,7 +208,7 @@ def _seeded_md(device: str) -> MD:
     return sim
 
 
-def _resting_frame(order: np.ndarray | None = None) -> "molpy.Frame":
+def _resting_frame(order: np.ndarray | None = None) -> molpy.Frame:
     """The 3.8 Å Ar box at rest; with ``order``, rows permuted and tagged
     so that tag ``k + 1`` is the same lattice site in every order."""
     frame = _ar_frame(3.8, 1.0)
@@ -264,7 +263,7 @@ def test_a_frame_in_other_units_continues_its_trajectory(device: str) -> None:
         sim.set_thermostat(NoseHoover(50.0, 0.05, 0.004))
         return sim
 
-    def real_frame() -> "molpy.Frame":
+    def real_frame() -> molpy.Frame:
         return units.convert(_ar_frame(3.8, 200.0), "real")
 
     chunked, once = real_frame(), real_frame()
@@ -349,7 +348,7 @@ def _assert_same_state(cpu_frame, cuda_frame, *, box: bool) -> None:
         )
 
 
-def _two_species(frame: "molpy.Frame") -> "molpy.Frame":
+def _two_species(frame: molpy.Frame) -> molpy.Frame:
     """Relabel every other atom type 2 (same LJ), so a group is a strict
     subset; the type-2 atoms get a drift along x so a COM bias matters."""
     old = frame["atoms"]
@@ -369,7 +368,7 @@ def _two_species(frame: "molpy.Frame") -> "molpy.Frame":
     return frame
 
 
-def _group_momentum(frame: "molpy.Frame", t: int) -> np.ndarray:
+def _group_momentum(frame: molpy.Frame, t: int) -> np.ndarray:
     atoms = frame["atoms"]
     sel = np.asarray(atoms["type_id"]) == t
     m = _columns(frame, "mass")[sel]

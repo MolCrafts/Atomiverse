@@ -169,6 +169,7 @@ def test_extension_present_path_still_loads(fresh_package: None) -> None:
 
 def test_single_point_uses_public_method_entry(monkeypatch) -> None:
     from unittest.mock import Mock
+
     import atomiverse.driver as driver
 
     require = Mock()
@@ -183,6 +184,7 @@ def test_single_point_uses_public_method_entry(monkeypatch) -> None:
 def test_single_point_rejects_non_evaluator(monkeypatch) -> None:
     from types import SimpleNamespace
     from unittest.mock import Mock
+
     import atomiverse.driver as driver
 
     monkeypatch.setattr(driver, "require_cpp", Mock())

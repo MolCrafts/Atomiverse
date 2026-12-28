@@ -2,8 +2,8 @@
 
 import gc
 
-import pytest
 import atomiverse as atv
+import pytest
 from atomiverse.driver import Evaluate
 from atomiverse.md import MD
 from atomiverse.md.integrator import VelocityVerlet

@@ -13,7 +13,6 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 from atomiverse.cli.config import ConfigError
 
@@ -76,7 +75,7 @@ def read_source_version(python_dir: Path) -> str:
     return match.group(1)
 
 
-def resolve_source(src: str, *, version: Optional[str] = None) -> SourceSpec:
+def resolve_source(src: str, *, version: str | None = None) -> SourceSpec:
     """Resolve and version-check a local checkout.
 
     @param src: Checkout root (or its ``python/`` directory).

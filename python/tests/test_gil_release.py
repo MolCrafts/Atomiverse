@@ -10,13 +10,12 @@ would have no note from the middle of the call.
 
 from __future__ import annotations
 
-import atomiverse as atv
 import threading
 import time
 
+import atomiverse as atv
 import molpy
 import numpy as np
-
 from _domains import needs
 
 
@@ -48,7 +47,7 @@ def _assert_releases_gil(work) -> None:
     )
 
 
-def _alkane_frame(n_carbon: int) -> "molpy.Frame":
+def _alkane_frame(n_carbon: int) -> molpy.Frame:
     """All-trans CnH2n+2: tetrahedral angles, 1.53 Å C–C, 1.09 Å C–H."""
     half = np.arccos(-1 / 3) / 2
     dx, dy = 1.53 * np.sin(half), 1.53 * np.cos(half)
@@ -75,7 +74,7 @@ def _alkane_frame(n_carbon: int) -> "molpy.Frame":
     return frame
 
 
-def _argon_frame(side: int, jitter: float = 0.25, spacing: float = 3.6) -> "molpy.Frame":
+def _argon_frame(side: int, jitter: float = 0.25, spacing: float = 3.6) -> molpy.Frame:
     """Perturbed simple-cubic argon, side³ atoms."""
     rng = np.random.default_rng(7)
     grid = np.arange(side) * spacing

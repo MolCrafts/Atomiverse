@@ -73,15 +73,15 @@ ConjugateGradient = _cpp.ConjugateGradient
 BandCholesky = _cpp.BandCholesky
 
 __all__ = [
-    "StaticProblem",
-    "LinearSegment",
-    "LinearTetrahedron",
-    "QuadraticTetrahedron",
-    "LinearHexahedron",
-    "QuadraticHexahedron",
     "AxialBar",
-    "Elasticity",
+    "BandCholesky",
     "Conduction",
     "ConjugateGradient",
-    "BandCholesky",
+    "Elasticity",
+    "LinearHexahedron",
+    "LinearSegment",
+    "LinearTetrahedron",
+    "QuadraticHexahedron",
+    "QuadraticTetrahedron",
+    "StaticProblem",
 ]

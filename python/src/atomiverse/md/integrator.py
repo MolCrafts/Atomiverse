@@ -70,11 +70,11 @@ def GearPC(dt: float, thermostat: object = None, *, device: str = "cpu"):
 
 
 __all__ = [
-    "VelocityVerlet",
     "Brownian",
+    "GearPC",
     "NVELimit",
     "NoseHooverNH",
-    "ParrinelloRahmanNPT",
     "NvtSllod",
-    "GearPC",
+    "ParrinelloRahmanNPT",
+    "VelocityVerlet",
 ]

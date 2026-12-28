@@ -2,7 +2,6 @@
 
 import numpy as np
 import pytest
-
 from test_hf_bindings import h2_frame, scf, water_frame
 
 

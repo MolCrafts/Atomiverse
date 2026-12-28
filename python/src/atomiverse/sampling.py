@@ -96,7 +96,7 @@ def bidirectional_work(
     ):
         seen = set()
         for key, frame in samples:
-            if type(key) not in (str, int) or isinstance(key, str) and not key.strip():
+            if type(key) not in (str, int) or (isinstance(key, str) and not key.strip()):
                 raise ValueError("provide a nonempty string or integer snapshot ID")
             if key in seen:
                 raise ValueError(f"duplicate snapshot ID {key!r} for {source}")

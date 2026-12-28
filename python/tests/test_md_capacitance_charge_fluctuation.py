@@ -8,8 +8,7 @@ import pytest
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
-from atomiverse.md import CapacitanceChargeFluctuation
-from atomiverse.md import MD, FixEfield
+from atomiverse.md import MD, CapacitanceChargeFluctuation, FixEfield
 from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.pair import LJCut

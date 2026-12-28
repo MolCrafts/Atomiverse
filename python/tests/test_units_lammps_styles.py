@@ -20,12 +20,11 @@ from __future__ import annotations
 
 import math
 
+import molpy
 import numpy as np
 import pytest
-import molpy
-
-from atomiverse._binding import _cpp, extension_available
 from _domains import skip_module_unless
+from atomiverse._binding import _cpp, extension_available
 
 skip_module_unless("ATV_BUILD_MD")
 
@@ -88,14 +87,14 @@ SCALE = {
 }
 
 
-def _block(columns: dict) -> "molpy.Block":
+def _block(columns: dict) -> molpy.Block:
     block = molpy.Block()
     for key, value in columns.items():
         block.insert(key, np.ascontiguousarray(value))
     return block
 
 
-def _atoms_frame(pos, mass, box, *, style: str, vel=None, charge=None, types=None) -> "molpy.Frame":
+def _atoms_frame(pos, mass, box, *, style: str, vel=None, charge=None, types=None) -> molpy.Frame:
     pos = np.asarray(pos, dtype=np.float64)
     n = len(pos)
     vel = np.zeros_like(pos) if vel is None else np.asarray(vel, dtype=np.float64)
@@ -270,7 +269,7 @@ _AR_SIGMA = 3.405  # [Å]
 _AR_CUT = 8.5  # [Å]
 
 
-def _argon(style: str, cells: int = 4, a: float = 5.6) -> "molpy.Frame":
+def _argon(style: str, cells: int = 4, a: float = 5.6) -> molpy.Frame:
     """fcc argon, 4 cells³ (256 atoms) at 5.6 Å — a dense liquid at 120 K."""
     basis = np.array([[0, 0, 0], [0.5, 0.5, 0], [0.5, 0, 0.5], [0, 0.5, 0.5]])
     pts = [
@@ -324,7 +323,7 @@ _CHAIN_Q = (0.25, -0.4, 0.3, -0.4, 0.25)  # neutral 5-site chain [e]
 _DIMER_R0 = 1.1  # [Å]
 
 
-def _molecules() -> "molpy.Frame":
+def _molecules() -> molpy.Frame:
     """8 five-site chains (bonds, angles, dihedrals; bond type 1), 8 rigid
     dimers (bond type 2, SHAKE) and 16 ±0.6 e ions; velocities in Å/fs."""
     rng = np.random.default_rng(2027)
@@ -377,7 +376,7 @@ def _molecules() -> "molpy.Frame":
     return frame
 
 
-def _in_style(frame, style: str) -> "molpy.Frame":
+def _in_style(frame, style: str) -> molpy.Frame:
     """The same (real) state with velocities in the style's unit."""
     frame.meta["units_style"] = style
     a = frame["atoms"]

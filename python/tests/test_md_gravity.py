@@ -4,13 +4,12 @@ import gc
 
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-from atomiverse.neighbor import NeighborList
 from atomiverse.md import MD, FixGravity
+from atomiverse.neighbor import NeighborList
 
 
 def test_gravity_lifetime_and_continuation(argon_frame):

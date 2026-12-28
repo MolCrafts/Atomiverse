@@ -28,7 +28,6 @@ import sys
 
 import molpy
 import numpy as np
-
 from atomiverse.finite_element import (
     BandCholesky,
     Elasticity,

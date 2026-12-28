@@ -1,9 +1,8 @@
 """Temperature replica exchange on public molpy frames."""
 
+import atomiverse as atv
 import numpy as np
 import pytest
-
-import atomiverse as atv
 from _domains import needs
 
 pytestmark = needs("ATV_BUILD_MD", "ATV_BUILD_PATH")

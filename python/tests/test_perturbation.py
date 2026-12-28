@@ -6,9 +6,9 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
+from atomiverse._binding import _cpp
 from atomiverse.neighbor import NeighborList
 from atomiverse.perturbation import SoftCorePerturbation
-from atomiverse._binding import _cpp
 from atomiverse.potentials.pair import CoulSoft, LJSoft
 
 

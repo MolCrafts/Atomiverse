@@ -10,7 +10,6 @@ skip_module_unless("ATV_BUILD_POTENTIALS")
 import atomiverse as atv
 from atomiverse._binding import _cpp
 
-
 # Looked up when a test runs: a build may lack a module.
 _DRIVERS = {
     "Evaluate": lambda: atv.Evaluate,

@@ -31,18 +31,16 @@ regressions, cited per case.
 
 from __future__ import annotations
 
-
+import molpy
 import numpy as np
 import pytest
-import molpy
-
-from atomiverse._binding import _cpp
 from _domains import needs, skip_module_unless
+from atomiverse._binding import _cpp
 
 skip_module_unless("ATV_BUILD_MINIMIZER")
 
 import atomiverse as atv
-from atomiverse.minimizer import ForceConverged, LBFGS, Minimize, MinimizeResult
+from atomiverse.minimizer import LBFGS, ForceConverged, Minimize, MinimizeResult
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.bond import Harmonic as BondHarmonic
 from atomiverse.potentials.pair import CoulCut, LJCut
@@ -122,7 +120,7 @@ _DIMER_BOX: float = 40.0  # [A]
 _R_TOL: float = 0.01  # [A]
 
 
-def _dimer_frame(separation: float, box_length: float = _DIMER_BOX) -> "molpy.Frame":
+def _dimer_frame(separation: float, box_length: float = _DIMER_BOX) -> molpy.Frame:
     """Two Ar atoms *separation* A apart along x in a cubic cell.
 
     Column set matches the conftest Ar fixture (x/y/z/mass/atomic_number):
@@ -146,7 +144,7 @@ def _dimer_frame(separation: float, box_length: float = _DIMER_BOX) -> "molpy.Fr
     return frame
 
 
-def _separation(frame: "molpy.Frame") -> float:
+def _separation(frame: molpy.Frame) -> float:
     """Distance between the two atoms of a dimer frame [A].
 
     Plain Euclidean, no minimum image: the dimer sits at ~4 A inside a
@@ -481,7 +479,7 @@ _CELL_MIN_EXPANSION: float = 0.05  # [A]
 _CELL_MAX_ABS_P: float = 5e-2  # [eV/A^3]
 
 
-def _compressed_cell_frame() -> "molpy.Frame":
+def _compressed_cell_frame() -> molpy.Frame:
     """The starting state: 2 Ar atoms in a 6 A cube.
 
     @return A two-atom molpy.Frame under compressive virial pressure.
@@ -489,7 +487,7 @@ def _compressed_cell_frame() -> "molpy.Frame":
     return _dimer_frame(_CELL_DX, box_length=_CELL_L0)
 
 
-def _pressure(frame: "molpy.Frame") -> float:
+def _pressure(frame: molpy.Frame) -> float:
     """Isotropic virial pressure P = tr(sigma) / (3V) [eV/A^3].
 
     ``kStress`` is the EXTENSIVE Voigt virial [eV] for every classical
@@ -752,7 +750,7 @@ def test_set_evaluator_still_rejects_unknown_type() -> None:
 class TestMinimizeFailsLoud:
     """Minimize refuses setups whose silence would look like a result."""
 
-    def test_coulomb_minimize_missing_charge_raises(self, argon_frame: "molpy.Frame") -> None:
+    def test_coulomb_minimize_missing_charge_raises(self, argon_frame: molpy.Frame) -> None:
         """A Coulomb evaluator on a chargeless frame must not optimize.
 
         Twin of test_md.py::TestCoulombPme::test_coul_cut_missing_charge_raises,

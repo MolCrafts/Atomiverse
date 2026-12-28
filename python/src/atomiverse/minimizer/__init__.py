@@ -119,14 +119,12 @@ re-optimizes from the frame's current state.
 
 from __future__ import annotations
 
-from atomiverse._binding import _cpp, require_domain, backend_type
+from atomiverse._binding import _cpp, backend_type, require_domain
 from atomiverse._units import resolve as _resolve_units
 
 require_domain(__name__, "minimize")
-from atomiverse._dispatch import (
-    EVALUATOR_DISPATCH as _EVALUATOR_DISPATCH,  # noqa: F401  (tests compare the facades)
-    bind_evaluator as _bind_evaluator,
-)
+from atomiverse._dispatch import EVALUATOR_DISPATCH as _EVALUATOR_DISPATCH  # noqa: F401  (tests compare the facades)
+from atomiverse._dispatch import bind_evaluator as _bind_evaluator
 
 _PHASE_MAP: dict[str, object] = {
     "search_direction": _cpp.MinimizePhase.search_direction,
@@ -439,22 +437,22 @@ class BasinHopping(_cpp.BasinHopping):
 
 
 __all__ = [
-    "Minimize",
-    "BasinHopping",
-    "SteepestDescent",
-    "InternalCoordinates",
-    "LBFGS",
     "CG",
     "FIRE",
-    "IsotropicCellRelax",
+    "LBFGS",
     "AnisotropicCellRelax",
-    "TriclinicCellRelax",
-    "JointIsotropicRelax",
+    "BasinHopping",
     "ForceConverged",
-    "PressureConverged",
-    "StressConverged",
+    "InternalCoordinates",
+    "IsotropicCellRelax",
+    "JointIsotropicRelax",
+    "Minimize",
     "MinimizeResult",
     "PhaseBuilder",
+    "PressureConverged",
+    "SteepestDescent",
+    "StressConverged",
+    "TriclinicCellRelax",
 ]
 
 if hasattr(_cpp, "MinimaHopping"):

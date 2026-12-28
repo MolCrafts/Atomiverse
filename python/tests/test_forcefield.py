@@ -15,13 +15,11 @@ import math
 
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
 import molpy  # noqa: E402
-
 from atomiverse import forcefield as avff  # noqa: E402
 from atomiverse._binding import _cpp  # noqa: E402
 from atomiverse.driver import Evaluate  # noqa: E402

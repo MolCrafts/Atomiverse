@@ -7,7 +7,6 @@ from atomiverse._binding import _cpp
 from atomiverse.minimizer import FIRE, ForceConverged, Minimize
 from atomiverse.potentials.bond import Harmonic
 
-
 # Keep the irrational checkpoint on every FP64 backend. Also run the
 # binary fractions on CPU so both sets of reference values are checked.
 fp64 = [
