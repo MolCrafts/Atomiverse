@@ -222,6 +222,49 @@ def test_mp2_publishes_correlated_total_and_retains_rhf_energy(prefix):
     assert real.meta["energy"] == pytest.approx(first * 27.211386245988 * 23.060547830619, abs=1e-8)
 
 
+@pytest.mark.parametrize(
+    "reference, constructor",
+    [(scf.UHF, scf.UMP2), (scf.ROHF, scf.ROMP2), (scf.UHF, scf.MP2), (scf.ROHF, scf.MP2)],
+)
+def test_mp2_open_shell_retains_reference_and_recomputes_energy(reference, constructor):
+    mf = reference("STO-3G", 9, 7, tol=1e-12, max_iter=200)
+    mf.init_guess = "minao"
+    mf.conv_tol_grad = 1e-11
+    mf.diis_space = 12
+    method = constructor(mf)
+    frame = diatomic_frame(1.2075, element=8, mass=15.999)
+    result = method.run(frame)
+    assert isinstance(result, scf.MP2Result)
+    assert method.frozen == result.frozen == 0 and not result.ri
+    assert mf.converged() and result.e_corr_ss < 0 and result.e_corr_os < 0
+    assert result.e_corr == pytest.approx(result.e_corr_os + result.e_corr_ss, abs=1e-12)
+    assert result.e_tot == pytest.approx(mf.energy() + result.e_corr, abs=1e-12)
+    assert frame.meta["energy"] / 27.211386245988 == pytest.approx(result.e_tot, abs=1e-12)
+    del mf
+    gc.collect()
+    stretched = diatomic_frame(1.25, element=8, mass=15.999)
+    assert method.run(stretched).e_tot != pytest.approx(result.e_tot)
+    assert method.run(frame).e_tot == pytest.approx(result.e_tot, abs=1e-10)
+
+
+@pytest.mark.parametrize("reference", [scf.UHF, scf.ROHF])
+def test_mp2_open_shell_rejects_frozen_core_and_scaling(reference):
+    mf = reference("STO-3G", 1, 1)
+    with pytest.raises(ValueError, match="nonnegative"):
+        scf.MP2(mf, frozen=-1)
+    with pytest.raises(ValueError, match="frozen-core"):
+        scf.MP2(mf, frozen=1).run(h2_frame())
+    with pytest.raises(ValueError, match="CPU RHF"):
+        scf.MP2(mf, ss_scale=0.0)
+
+
+def test_mp2_reference_dispatch():
+    assert isinstance(scf.MP2(rhf=scf.RHF("STO-3G")), scf.MP2)
+    with pytest.raises(TypeError, match="requires"):
+        scf.MP2(scf.GHF("STO-3G", 2))
+
+
+
 def test_cpu_mp3_publishes_correlated_total_and_retains_rhf_energy():
     frame = h2_frame()
     rhf = scf.RHF("STO-3G", tol=1e-12)
@@ -345,7 +388,16 @@ def test_cpu_casscf_keeps_reference_alive_and_recomputes_geometry():
     method = scf.CASSCF(scf.RHF("STO-3G", tol=1e-12), ncas=2, nelecas=2)
     gc.collect()
     first = method.run(h2_frame())
+    density = first.density
     second = method.run(h2_frame(1.1))
+    assert density.shape == (2, 2)
+    np.testing.assert_allclose(density, density.T, atol=1e-14, rtol=0)
+    np.testing.assert_array_equal(density, first.density)
+    assert not np.allclose(density, second.density)
+    density.fill(0)
+    assert first.density[0, 0] > 0
+    with pytest.raises(AttributeError):
+        first.density = density
     assert isinstance(first, scf.CASSCFResult)
     assert first.converged and first.iterations == 1
     assert (first.ncore, first.ncas, first.nelecas) == (0, 2, 2)
@@ -362,6 +414,8 @@ def test_cpu_casscf_writes_optimized_total_in_frame_units(style, ev_factor):
     rhf = scf.RHF("STO-3G", tol=1e-12)
     result = scf.CASSCF(rhf, 2, 2).run(frame)
     assert result.converged and result.iterations >= 2
+    assert result.density.shape == (7, 7)
+    np.testing.assert_allclose(result.density, result.density.T, atol=1e-14, rtol=0)
     assert (result.ncore, result.ncas, result.nelecas) == (4, 2, 2)
     assert result.e_corr < 0
     assert result.e_casscf == pytest.approx(rhf.energy() + result.e_corr, abs=1e-12)
@@ -574,6 +628,28 @@ def test_rhf_damping_rejects_invalid_fractions_without_changing_state():
         with pytest.raises(ValueError, match="damping"):
             method.damping = invalid
         assert method.damping == 0.4
+
+
+@pytest.mark.parametrize("damping", [0.0, 0.1])
+def test_rhf_damping_preserves_capped_h2_forces(damping):
+    # PySCF 2.15.1, oniom_three/pin.jsonl, neutral equal masks, electronic[1].
+    frame = h2_frame(0.13)
+    frame["atoms"]["x"][1] = 0.78
+    frame["atoms"]["y"][1] = 0.26
+    method = scf.RHF("STO-3G", tol=1e-12, max_iter=100)
+    method.init_guess = "minao"
+    method.conv_tol_grad = 1e-9
+    method.damping = damping
+    forces = np.asarray(method.forces(frame))
+    assert method.converged()
+    assert abs(method.energy() + 1.1057376273113817) < 1e-8
+    gradient = -forces * (0.52917721092 / 27.211386245988)
+    expected = [[-0.08676094356965053, -0.028920314523216806, -0.014460157261608403],
+                [0.08676094356965042, 0.028920314523216833, 0.014460157261608403]]
+    np.testing.assert_allclose(gradient, expected, atol=1e-6, rtol=0)
+    assert np.linalg.norm(gradient.sum(axis=0)) < 1e-8
+    for axis, key in enumerate(("fx", "fy", "fz")):
+        np.testing.assert_array_equal(frame["atoms"][key], forces[:, axis])
 
 
 def test_rhf_damping_changes_early_density_but_preserves_water_energy():
@@ -1283,11 +1359,10 @@ def test_cpu_ccsd_keeps_reference_alive_and_publishes_total():
                 setattr(obj, field, getattr(obj, field))
 
 
-def test_cpu_ccsd_requires_all_electron_rhf():
+def test_cpu_ccsd_requires_rhf():
     with pytest.raises(TypeError):
         scf.CCSD(scf.UHF("STO-3G", n_alpha=1, n_beta=1))
-    with pytest.raises(TypeError):
-        scf.CCSD(scf.RHF("STO-3G"), frozen=1)
+    assert scf.CCSD(scf.RHF("STO-3G"), True, 1e-10, 100).frozen == 0
 
 
 def test_cpu_ccsd_reports_amplitude_failure():
@@ -1324,3 +1399,31 @@ def test_casci_rejects_odd_active_electron_count_without_frame_write():
     with pytest.raises(ValueError, match="even nelecas"):
         scf.CASCI(scf.RHF(basis="STO-3G")).run(frame, 2, 1)
     assert frame.meta["energy"] == -314.15
+
+
+def test_cpu_ccsd_t_publishes_corrected_total():
+    frame = water_frame()
+    mf = scf.RHF("STO-3G", tol=1e-12)
+    method = scf.CCSD(mf, frozen=1)
+    result = method.ccsd_t(frame)
+    assert isinstance(result, scf.CCSDTResult)
+    assert method.frozen == 1 and method.converged() and result.converged
+    assert result.iterations > 0 and result.e_t < 0
+    assert abs(result.e_corr - result.e_corr_ccsd - result.e_t) < 1e-12
+    assert abs(result.e_tot - mf.energy() - result.e_corr) < 1e-12
+    assert abs(frame.meta["energy"] - result.e_tot * 27.211386245988) < 1e-8
+    # Match the initial SCF density instead of restarting from the previous solution.
+    independent = scf.CCSD(scf.RHF("STO-3G", tol=1e-12), frozen=1)
+    assert abs(independent.run(water_frame()).e_corr - result.e_corr_ccsd) < 1e-12
+    with pytest.raises(AttributeError):
+        method.frozen = 0
+    for key in ("e_t", "e_corr_ccsd", "e_corr", "e_tot", "iterations", "converged"):
+        with pytest.raises(AttributeError):
+            setattr(result, key, getattr(result, key))
+
+
+def test_cpu_ccsd_t_requires_converged_amplitudes():
+    method = scf.CCSD(scf.RHF("STO-3G"), False, 1e-11, 1)
+    with pytest.raises(ValueError, match="amplitudes did not converge"):
+        method.ccsd_t(water_frame())
+    assert not method.converged()

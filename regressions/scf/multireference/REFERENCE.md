@@ -712,10 +712,11 @@ For \(m\) independent rotations, update the inverse Hessian with the
 accepted generator \(s\) and derivative difference \(y\) in MO pair
 coordinates. The inverse BFGS formula
 \(B'=(I-\rho s y^T)B(I-\rho y s^T)+\rho ss^T\), with
-\(\rho=1/(s^Ty)\), costs \(O(m^2)\) time and storage. Skip nonpositive
-or numerically unresolved curvature. Scale the direction to at most
-0.5 rad per component and halve uphill steps from the last accepted
-orbitals. The original orbital gradient still determines convergence.
+\(\rho=1/(s^Ty)\), costs \(O(m^2)\) time and storage. Use this update for resolved positive
+curvature. In descent mode, cap rotations at 0.5 rad per component
+and halve uphill trials from the accepted orbitals. Rejected trials
+consume the macroiteration budget and cannot satisfy convergence.
+Small negative-curvature steps enter the local model described below.
 
 The 13-atom STO-3G CAS(6,6) calculation is sensitive to the orbital
 step size. The original PySCF 2.15.1 run took 30 macroiterations. With
@@ -940,3 +941,194 @@ The two successive pair transforms contract each AO index with the retained
 coefficients. Pair symmetry avoids recomputing the other permutations.
 This avoids rebuilding the dense AO tensor. A calculation without a cache
 uses the materialized integrals instead.
+
+### Water dimer CAS(4,4)
+
+Run from the repository root. The [PySCF 2.15.1 record](water-dimer.jsonl)
+includes the geometry, both CI settings, every macro residual, AO labels,
+overlaps, spin-summed densities and natural occupations.
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+    python -B tools/pyscf_oracle/pin_casscf_water_dimer.py
+```
+
+Use the first six atoms of `benchmarks/systems/hf.json`'s `water_chain16`,
+neutral singlet, Cartesian STO-3G, no orbital reordering. RHF uses the
+one-electron guess, DIIS space 8 from cycle 1, zero damping, 200 cycles,
+1e-12 Ha energy tolerance and 1e-8 gradient tolerance. PySCF took nine
+RHF cycles. Both CASSCF runs use eight core orbitals, four active orbitals,
+two virtuals, 36 determinants, 500 macroiterations at most and the default
+0.02 rad step scheduler. Both required four macroiterations.
+
+| PySCF 2.15.1 | RHF (Ha) | Total (Ha) | Correlation (Ha) |
+| --- | ---: | ---: | ---: |
+| Default CI | -149.92487753901557 | -149.92739078163308 | -0.002513242617510514 |
+| Density-resolved CI | -149.92487753901557 | -149.92739078163328 | -0.0025132426177094658 |
+
+The default total repeats the historical -149.92739078163308 Ha exactly.
+Keep that pin for the energy checks. For the density, match Atomiverse's
+dense eigensolve by tightening PySCF's inner Davidson energy tolerance
+to 1e-13 Ha, residual to 1e-11 and linear-dependence cutoff to 1e-24.
+The default inner solve repeats the same active density on its last two
+steps despite a 3.26e-7 difference from the resolved AO density. Energy
+agreement alone cannot resolve the CI vector. The orbital controls and
+all comparison bounds are unchanged. PySCF's `mcscf/mc1step.py:kernel`
+requires absolute energy change below 1e-12 Ha, initial gradient norm
+below 1e-8, active density change below 3e-8 and maximum off-diagonal
+rotation below 0.01. The resolved run ended at 2.84e-14 Ha, 2.56e-9,
+1.48e-9 and 1.49e-7 respectively, with spin squared 5.62e-25.
+
+#### Following the canonical state
+
+PySCF's `gen_g_hop` and `rotate_orb_cc` solve for a stationary orbital
+gradient. The gradient packed here is the negative derivative, twice
+the magnitude of PySCF's half-gradient. A positive inverse alone can
+descend past the target. At the dimer seed all core-active fixed-CI
+diagonals are nonnegative. After relaxing the CI, a small step gives
+\(s^T y < 0\), where \(y=g_{old}-g_{new}\) uses accepted gradients.
+If \(\|s\|_2\le 0.02\) rad and
+\(s^Ty < -\sqrt{\epsilon}\|s\|_2\|y\|_2\), switch to the inverse
+symmetric rank-one update for the remaining steps. The radius uses the
+PySCF step scale to exclude large initial symmetry-breaking rotations.
+
+\[
+r=s-By,\qquad B'=B+rr^T/(r^Ty).
+\]
+
+This enforces \(B'y=s\) with either curvature sign. Skip the correction
+when \(|r^Ty|\le\sqrt{\epsilon}\|r\|_2\|y\|_2\) for double precision.
+Bound each component of \(B'g\) at 0.02 rad by uniform scaling. Allow
+uphill steps in this mode because a stationary state can be a saddle.
+The update reuses the inverse and secant buffers in \(O(m^2)\) time and
+storage for \(m\) rotations. Each macroiteration still solves CI once.
+Disabling the signed update gives -149.9466739151645 Ha and a density
+error of 0.02794, a different state. Standalone convergence uses the
+maximum gradient component below 1e-8 Ha. On this case the last accepted
+step gave 5.71e-9 Ha, an energy change of 5.68e-14 Ha and an active
+density change of 1.02e-9.
+
+#### Density and energy replay
+
+As in PySCF's `make_rdm1`, form \(P=2 C_c C_c^T+C_a\gamma C_a^T\)
+using the final optimized orbitals and spin-summed active density from
+`make_rdm12`. For \(n\) AOs and \(c,a\) core and active orbitals, the
+products cost \(O(n^2(c+a)+na^2)\) once per result. Both programs use
+O 1s, 2s, 2px, 2py, 2pz and H 1s in atom order. The native RHF basis
+normalizes primitives. PySCF additionally normalizes contractions.
+The second overlap in the pin comes from PySCF with `NORMALIZE_GTO=False`.
+Use the diagonal scale verified below and compare the full density in
+an orthonormal basis, independent of rotations within the active space.
+
+```python
+import json
+from pathlib import Path
+
+import molpy
+import numpy as np
+from atomiverse import scf
+
+pin = json.loads(Path("regressions/scf/multireference/water-dimer.jsonl").read_text())
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+z, xyz = zip(*pin["atoms"])
+atoms.insert("atomic_number", np.array(z, dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008] * 2))
+for key, column in zip("xyz", np.array(xyz).T):
+    atoms.insert(key, column.copy())
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+rhf.init_guess = "hcore"
+rhf.conv_tol_grad = 1e-8
+rhf.damping = 0.0
+rhf.diis_space = 8
+rhf.diis_start_cycle = 1
+rhf.max_memory_mb = 4000.0
+r = scf.CASSCF(rhf, 4, 4, orb_tol=1e-8, max_macro=500).run(frame)
+assert r.converged and 1 <= r.iterations <= 500 and r.ncore == 8
+for ref in (pin["default_ci"], pin["dense_accuracy"]):
+    assert abs(rhf.energy() - ref["e_hf_ha"]) < 1e-8
+    assert abs(r.e_casscf - ref["e_tot_ha"]) < 1e-8
+    assert abs(r.e_corr - ref["e_corr_ha"]) < 1e-8
+assert abs(r.e_casscf - rhf.energy() - r.e_corr) < 1e-12
+assert abs(frame.meta["energy"] - 27.211386245988 * r.e_casscf) < 1e-8
+
+ref = pin["dense_accuracy"]
+S = np.array(pin["overlap"])
+native = np.array(pin["native_overlap"])
+d = np.sqrt(native.diagonal() / S.diagonal())
+assert np.max(abs(native - d[:, None] * S * d)) < 1e-12
+P = d[:, None] * r.density * d
+values, U = np.linalg.eigh(S)
+X = (U * np.sqrt(values)) @ U.T
+assert abs(np.trace(P @ S) - 20) < 1e-12
+assert np.linalg.norm(X @ (P - ref["density"]) @ X) < 3e-8
+occupations = np.linalg.eigvalsh(X @ P @ X)[::-1][8:12]
+assert max(abs(occupations - ref["active_occupations"])) < 3e-8
+```
+
+## State-averaged CASSCF
+
+The absolute gates for each total root energy and the weighted total are
+1e-8 Ha. Require both solvers to converge, the weighted identity and electron
+trace to within 1e-12, and the overlap-metric density error defined above
+below 3e-8. The packed norm of F − Fᵀ must be below 1e-8 Ha, with accepted
+energy and active density changes below 1e-12 Ha and 3e-8 respectively.
+For a full active space these changes vanish by construction. PySCF
+`mc1step.gen_g_hop` packs the antisymmetric generalized Fock once per pair.
+The rotation derivative includes both bra and ket and equals twice that
+quantity up to orientation. For a one-electron coupling h to a virtual
+orbital from an orbital of occupation n these magnitudes are n|h| and 2n|h|.
+
+Generate and replay the [PySCF 2.15.1 records](sa-casscf.jsonl) from the
+repository root with one thread in each environment.
+
+```bash
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+python tools/pyscf_oracle/pin_sa_casscf.py > regressions/scf/multireference/sa-casscf.jsonl
+python regressions/scf/multireference/sa-casscf.py
+```
+
+The input uses Cartesian STO-3G, the one-electron guess and no symmetry.
+The first H of water and of the four-water chain moves +0.18 Å along y.
+PySCF `mcscf.addons.state_average_` wraps `direct_spin1` before
+`mc1step.kernel`. The roots have spin squared near 0 and 2.
+The inner augmented-Hessian Davidson solve uses `ah_lindep=1e-24` and
+`ah_conv_tol=1e-22` (residual target 1e-11). A trial with 1e-14 for
+the latter left a 3.79e-8 density error on the equal-weight chain even
+though both gradients passed. The outer tolerances are unchanged.
+
+For determinant dimension D, one dense O(D³) diagonalization returns all
+eigenvectors. Accumulate the spin-summed one- and two-body RDMs of the
+requested eigenvectors separately with their weights. This costs one RDM
+contraction per populated root and only one extra set of scratch matrices.
+Stationarity of each CI solution removes its coefficient derivative, so
+one generalized Fock contraction with the averaged RDMs gives the weighted
+orbital gradient. A bounded inverse BFGS step uses the weighted energy to
+reject uphill trials. For the density check, add twice the Frobenius norm
+of the accepted rotation generator to the active density change. This
+bounds orbital motion since the eigenvalues of the one-body density lie
+between zero and two. The live benchmark extends the displaced chain to
+16 waters and checks both root energies as well as the weighted total.
+
+### Three lowest roots of stretched nitrogen
+
+Run `python tools/pyscf_oracle/pin_sa_cas.py > regressions/scf/multireference/sa-cas.jsonl`
+with PySCF 2.15.1 and one BLAS thread. Replay with
+`python regressions/scf/multireference/sa-casscf.py`. The Cartesian STO-3G
+CAS(6,6) sector has 400 determinants. PySCF direct_spin1.pspace supplies
+the full Hamiltonian at the optimized orbitals to check the three reported
+eigenvalues within 1e-10 Ha. Each total and each ordered root must agree
+within 1e-7 Ha and both refreshed gradient norms must be at most 1e-8 Ha.
+
+At 1.10 and 1.40 Å roots three and four coincide to roundoff. Within such a
+tie an eigensolver can return a different basis on every call. To project
+the previous accepted coefficient vector onto the tied subspace, take its
+overlaps a and b with columns v and u and replace the pair by
+(av + bu, au − bv) / hypot(a,b) for nonzero overlap. Each rotation costs
+linear work in the determinant count, preserves orthogonality and eliminates
+the overlap with u. This fixes the arbitrary basis without changing the
+ordered spectrum. The density of one member of a degenerate pair is not
+unique, so this deck compares energies and stationarity.

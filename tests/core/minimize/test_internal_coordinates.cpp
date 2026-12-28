@@ -8,6 +8,11 @@ using namespace ATV::minimizer::internal;
 constexpr auto open = [](double&, double&, double&) {};
 const Vector chain = {0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1};
 
+TEST(InternalCoordinates, NormPreservesExtremeMagnitudes) {
+    for (double scale : {1e-200, 1., 1e200})
+        EXPECT_DOUBLE_EQ(norm(Vector{3 * scale, 4 * scale}), 5 * scale);
+}
+
 TEST(WilsonMatrix, ApplySatisfiesAdjointAndCosineLaw) {
     WilsonMatrix b;
     b.rows = {{2, {0, 1}},
@@ -95,6 +100,23 @@ TEST(WilsonMatrix, SolveProjectsDuplicateRowsWithFixedEndpoint) {
     ASSERT_TRUE(b.solve(true, x, q));
     for (double v : q)
         EXPECT_NEAR(v, 1, 1e-14);
+}
+
+TEST(WilsonMatrix, SolveRemovesFreeRotationBetweenAnchors) {
+    WilsonMatrix b;
+    for (int i = 0; i < 4; ++i) {
+        b.rows.push_back({2, {0, 1}});
+        b.rows.push_back({2, {1, 2}});
+    }
+    b.prepare(std::array{1, 0, 1});
+    Vector q(8), x(9);
+    ASSERT_TRUE(b.update(chain, open, q));
+    ASSERT_TRUE(b.solve(false, {1, 2, 1, 2, 1, 2, 1, 2}, x));
+    EXPECT_EQ(x, (Vector{0, 0, 0, -2, -1, 0, 0, 0, 0}));
+    x[5] = 3;
+    ASSERT_TRUE(b.solve(true, x, q));
+    EXPECT_EQ(q, (Vector{0.25, 0.5, 0.25, 0.5, 0.25, 0.5, 0.25, 0.5}));
+    EXPECT_EQ(b.iterations, 0);
 }
 
 TEST(WilsonMatrix, UpdateRejectsSingularGeometry) {

@@ -1,5 +1,73 @@
 # semiempirical/gfn2-xtb
 
+## Fluorine
+
+```text
+oracle: tblite
+oracle_version: 0.8.0
+```
+
+From the repository root, generate [the pins](tblite-fluorine.jsonl) with
+the tblite Python package, then run the comparison with Atomiverse installed.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python tools/tb_oracle/pin_gfn2_tblite.py \
+  tools/tb_oracle/inputs/tblite/gfn2-fluorine.jsonl \
+  > regressions/semiempirical/gfn2-xtb/tblite-fluorine.jsonl
+python regressions/semiempirical/gfn2-xtb/public.py
+```
+
+The input covers stretched and oblique HF in opposite atom orders,
+asymmetric CH3F, distorted CF4, carbamoyl fluoride and Gly53 aldehyde
+with the first alpha carbon's positive-z hydrogen replaced by F
+(373 atoms, 1012 orbitals). All are isolated neutral singlets.
+`Calculator.singlepoint` uses SAD, zero electronic temperature,
+accuracy 0.0005 and at most 250 iterations. Only 0 and 2 occupations
+are accepted. The archive records the SCC count, energy in Eh, atomic
+Mulliken charges in e and gradient in Eh/Bohr in input order.
+
+The public comparison uses the default 1e-8 SCC residual limit and the
+same iteration cap. Multiply energy by 27.211386245988 and gradients by
+−27.211386245988 × 1.8897261245650618. Absolute limits are 1e-6 eV for
+total energy, 1e-6 e per atom for both Frame and method charges and
+1e-5 eV/Å per signed force component. Substituting the 0.64 Å CN radius
+for the 0.60 Å polynomial radius fails the stretched HF check.
+
+The additional [XYZ pins](tblite-f.jsonl) cover distorted HF, asymmetric
+CH₃F and a 194-atom C₆₄H₁₂₈F₂ chain with one terminal F displaced by
+0.12 Å out of the carbon plane. Regenerate with tblite 0.8.0 in Bash.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python tools/tb_oracle/pin_gfn2_f.py \
+  tools/tb_oracle/inputs/xtb/{hf,ch3f,difluoroalkane}_gfn2_grad \
+  > regressions/semiempirical/gfn2-xtb/tblite-f.jsonl
+```
+
+These runs use accuracy 0.001, 250 cycles maximum, temperature 1e-6 Eh
+and annealing off. The recorded occupations are exactly 0 or 2, matching
+the integer filling in GFN2. The same public replay and error limits apply.
+
+With both packages installed, run
+`python benchmarks/compare/gfn2-fluorine/compare.py` for a neutral,
+closed-shell all-trans F(CH₂)ₙF chain. The default n = 167 is the largest
+that fits the 1012-orbital reference workload (6n + 8 orbitals). Pass a
+carbon count to scale it. Each fresh single point includes the gradient
+and self-consistent D4 at zero electronic temperature with the SCC settings
+above. The script checks the same error limits, excludes one warm-up pair
+and reports the best of five alternating single-threaded calls per program.
+
+GFN2 follows Bannwarth, Ehlert and Grimme, JCTC (2019),
+[doi:10.1021/acs.jctc.8b01176](https://doi.org/10.1021/acs.jctc.8b01176).
+The F row uses tblite 0.8.0 `xtb/gfn2.f90` (`new_gfn2_calculator`,
+`get_reference_occ`), xtb 6.8.0 `param_gfn2-xtb.txt` Z=9 and mctc-lib
+0.7.0 `atomicrad`, `covrad` and `paulingen`. The existing two-shell
+solver includes F without a change to the SCC equations. In tblite,
+`xtb/singlepoint.f90:xtb_singlepoint` and `scf/iterator.f90:next_scf`
+use the charge response from `disp/d4.f90:get_potential`. For this term
+the GFN2 selector pairs F and HF atom and hydrogen reference charges
+from dftd4 4.3.1 `src/dftd4/reference.inc` (refq/refh) with the existing
+polarizabilities. EEQ uses its own reference charges.
+
 ## Complete GFN2 gradient from Python
 
 Run `python regressions/semiempirical/gfn2-xtb/public.py` from the repository
@@ -18,7 +86,7 @@ python tools/tb_oracle/pin_gfn2.py "$x/h2o_gfn2" "$x/h2o_gfn2_offeq_grad" \
     "$x/h2o_gfn2_rotated_grad" "$x/formamide_gfn2_grad"
 ```
 
-Each directory supplies `mol.xyz` for a fresh
+Each of the four directories above supplies `mol.xyz` for a fresh
 `xtb mol.xyz --gfn 2 --chrg 0 --uhf 0 --acc 0.01 --grad --norestart --json`.
 Require convergence and occupations of 0 or 2. Compare every component
 including zeros using F = −gradient × 27.211386245988 × 1.8897261245650618.
@@ -31,9 +99,11 @@ The absolute limit is 0.001 eV/Å per component. The energy limit is
 | h2o_gfn2_offeq_grad | −5.058625060526 | 1.461e-11 | 2.210e-6 | 2.757e-7 |
 | h2o_gfn2_rotated_grad | −5.058625060526 | 1.464e-11 | 2.001e-6 | 2.773e-7 |
 | formamide_gfn2_grad | −10.639349255772 | 6.850e-11 | 2.136e-7 | 2.168e-8 |
+| gly24_gfn2_grad | −308.348465261643 | 1.310e-10 | 2.640e-7 | 4.239e-8 |
+| gly53_gfn2_grad | −679.797929548996 | 3.784e-10 | 3.641e-7 | 4.959e-8 |
 
 Compare each Frame charge and each `last_mulliken_dq` value separately
-in XYZ order, with an absolute tolerance of 1e-5 e. At this accuracy xtb
+in XYZ order, with an absolute tolerance of 1e-5 e. At accuracy 0.01 xtb
 prints a wavefunction convergence threshold of 2e-7 e. Allow one decimal
 order for residual-to-population response and up to four valence AOs per
 atom, then round the resulting 8e-6 e up to one significant decade to
@@ -43,6 +113,54 @@ comparison budget, not a mathematical bound on the SCC error.
 The same replay checks repeated geometries and basis changes, rigid
 rotation, net force, two central differences, electron conservation at
 loose convergence and empty and full H₂ orbital spaces.
+
+### Neutral glycine aldehyde chains
+
+Generate the last two lines from the repository root using the same environment.
+
+```bash
+python - <<'PY'
+import json
+from pathlib import Path
+from tools.tb_oracle.pin_gfn2 import pin
+
+for n in (24, 53):
+    case = Path(f"tools/tb_oracle/inputs/xtb/gly{n}_gfn2_grad")
+    print(json.dumps(pin(case, accuracy=0.0005, etemp=1), allow_nan=False))
+PY
+```
+
+The gradient calculation uses `--chrg 0 --uhf 0 --etemp 1 --acc 0.0005 --iterations 250`.
+Gly24 has 170 atoms, 458 orbitals and 530 electrons.
+Gly53 has 373 atoms, 1009 orbitals and 1168 electrons. At 1 K every
+occupation is zero or two. Use the gradient coordinates for both public
+energy-only and force evaluations. The 0.0005 eV limit applies to the whole
+molecule, independent of length.
+
+xtb 6.8.0 converged in 17 steps for each chain. Its final energy changes
+were −6.25e-13 and 1.11e-11 Eh (limit 5e-10 Eh), and RMS population
+residuals were 6.14e-9 and 5.18e-9 e (limit 1e-8 e). Atomiverse used
+23 and 22 steps with maximum population and multipole residuals of
+3.30e-9 and 5.45e-9 (limit 1e-8). Tightening the maximum to 1e-10 changed
+either total by less than 3e-10 eV. At xtb accuracy 0.0001 the totals
+were −308.348465261643 and −679.797929549006 Eh.
+
+The dispersion convention follows xtb 6.8.0 `src/disp/cutoff.f90`
+(`smooth_cutoff`) and `src/disp/dftd4.F90` (`build_wdispmat`,
+`disp_gradient_latp`, `atm_gradient_latp`, `switch_atm_triple`).
+For cutoff C and distance R in Bohr let x = clamp((C − R)/0.05, 0, 1).
+The weight is w = x³(10 − 15x + 6x²), with radial derivative
+−30x²(1 − x)²/0.05. Apply it at 50 Bohr to each pair and at 25 Bohr
+to each edge of a neutral ATM triple. The product of the edge weights
+multiplies the triple energy and its C6 derivatives. Differentiate the
+product for explicit forces, retaining the charge and coordination response
+in the same pair and triple traversals. The additional work is constant
+per accepted interaction.
+
+On Gly53 the original hard ranges gave −0.317778106926 Eh for dispersion.
+Switching gives −0.317475901370 Eh against the xtb printed dispersion
+of −0.317475901406 Eh. Repulsion agrees at 7.094554169380 Eh.
+Restoring the original ranges fails the energy limit on both chains.
 
 ### Orientation and independent derivatives
 

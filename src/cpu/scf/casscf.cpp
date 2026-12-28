@@ -15,8 +15,7 @@
 /// - `casci` is the active-space CI
 /// - `gen_g_hop` is the orbital gradient (antisymmetric generalized Fock)
 /// - `rotate_mo` applies the stored rotation
-/// The generator itself is an inverse BFGS step, not
-/// `rotate_orb_cc`. The product iteration is `CASSCF` (`Driver<mc::Phase>`).
+/// The generator uses inverse BFGS and local symmetric rank-one updates. The product iteration is `CASSCF` (`Driver<mc::Phase>`).
 
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
 
@@ -354,7 +353,8 @@ void internal::casscf_core_active_curvature(const CasscfIntegrals& mo,
 CasscfCycle::CasscfCycle(const internal::IntegralView& view,
                          const SlaterDeterminant& det, double e_scf_ha,
                          int ncas_in, int nelecas_in,
-                         CasscfCycle::Source source)
+                         CasscfCycle::Source source,
+                         std::span<const double> fractions)
     : ints(view), e_scf(e_scf_ha), ncas(ncas_in), nelecas(nelecas_in) {
     using Spin = SlaterDeterminant::Spin;
     const auto* cache = std::get_if<const internal::ExactJK*>(&source);
@@ -401,6 +401,11 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
             + " exceeds n_mo - ncore=" + std::to_string(n_mo - ncore));
     }
     ci.prepare(ncas, n_act, n_act);
+    weights = fractions;
+    if (weights.size() > ci.ground.c.size())
+        throw std::invalid_argument(
+            "CASSCF: more weights than active determinants");
+    root_energies.resize(weights.empty() ? 1 : weights.size());
     C = coefficients;
     const int nvirt = n_mo - ncore - ncas;
     const auto a = static_cast<std::size_t>(ncas);
@@ -425,7 +430,17 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
     g_act.resize({a, a, a, a});
     h_mo.resize({n, n});
     grad.resize(pairs.size());
-    if (!pairs.empty()) {
+    if (!weights.empty()) {
+        if (!pairs.empty() && ci.ground.c.size() > 1)
+            accepted_ci.resize(weights.size() * ci.ground.c.size());
+        accepted_density.resize({a, a});
+        if (weights.size() > 1) {
+            root = ci.ground;
+            root_density.resize({a, a});
+            root_pair_density.resize({a, a, a, a});
+        }
+    }
+    if (!pairs.empty() || !weights.empty()) {
         active_density.resize({a, a});
         active_pair_density.resize({a, a, a, a});
         fock.resize({n, n});
@@ -482,8 +497,9 @@ void CasscfCycle::rotate() {
     double norm2 = 0;
     for (double x : K)
         norm2 += x * x;
+    rotation_norm = std::sqrt(norm2);
     int scale = 0;
-    for (double norm = std::sqrt(norm2); norm > 0.25 && scale < 60; norm *= 0.5)
+    for (double norm = rotation_norm; norm > 0.25 && scale < 60; norm *= 0.5)
         ++scale;
     double* term = first.data();
     double* next = second.data();
@@ -609,7 +625,79 @@ void CasscfCycle::casci() {
     }
     ci.assemble(h_eff, g_act, e_core);
     ci.diagonalize();
-    e_cas = ci.ground.energy;
+    root_energies[0] = e_cas = ci.ground.energy;
+    if (weights.empty())
+        return;
+
+    const auto dim = ci.ground.c.size();
+    // At a degenerate boundary LAPACK can rotate a selected state into
+    // an unselected one on every solve. Align each tied column with its
+    // last accepted coefficients by orthogonal rotations in the remaining
+    // eigenspace. Never permute distinct energies or mix their densities.
+    if (have_accepted && !accepted_ci.empty()) {
+        for (std::size_t r = 0; r < weights.size(); ++r) {
+            const double gap = 64 * std::numeric_limits<double>::epsilon()
+                               * std::max(1.0, std::abs(ci.eigenvalues[r]));
+            auto* v = ci.matrix.data() + r * dim;
+            const auto* prev = accepted_ci.data() + r * dim;
+            for (std::size_t j = r + 1; j < dim; ++j) {
+                if (ci.eigenvalues[j] - ci.eigenvalues[r] > gap)
+                    break;
+                auto* u = ci.matrix.data() + j * dim;
+                const double a = std::inner_product(v, v + dim, prev, 0.0);
+                const double b = std::inner_product(u, u + dim, prev, 0.0);
+                const double norm = std::hypot(a, b);
+                if (norm == 0)
+                    continue;
+                for (std::size_t i = 0; i < dim; ++i) {
+                    const double x = v[i];
+                    v[i] = (a * x + b * u[i]) / norm;
+                    u[i] = (a * u[i] - b * x) / norm;
+                }
+            }
+        }
+        std::copy_n(ci.matrix.data(), dim, ci.ground.c.data());
+    }
+    // DSYEVD leaves each eigenvector contiguous. Contract each independently
+    // so that the ensemble contains no transition density terms.
+    make_rdm12(ci.ground, ncas, active_density, active_pair_density);
+    e_cas *= weights[0];
+    active_density *= weights[0];
+    active_pair_density *= weights[0];
+    for (std::size_t r = 1; r < weights.size(); ++r) {
+        root_energies[r] = ci.eigenvalues[r];
+        if (!weights[r])
+            continue;
+        e_cas += weights[r] * root_energies[r];
+        std::copy_n(ci.matrix.data() + r * dim, dim, root.c.data());
+        make_rdm12(root, ncas, root_density, root_pair_density);
+        for (std::size_t i = 0; i < root_density.size(); ++i)
+            active_density.data()[i] += weights[r] * root_density.data()[i];
+        for (std::size_t i = 0; i < root_pair_density.size(); ++i)
+            active_pair_density.data()[i] +=
+                weights[r] * root_pair_density.data()[i];
+    }
+}
+
+xt::xtensor<double, 2> CasscfCycle::ao_density() {
+    // Full active space skips the orbital gradient and its RDM construction.
+    if (pairs.empty() && weights.empty())
+        make_rdm12(ci.ground, ncas, active_density, active_pair_density);
+    using linalg::internal::gemm;
+    const int ao = static_cast<int>(C.shape(0));
+    auto result = xt::xtensor<double, 2>::from_shape({C.shape(0), C.shape(0)});
+    // BLAS sees the row-major coefficients as C^T. Reuse the rotation
+    // workspace for gamma C_active^T after the final macroiteration.
+    first.resize(C.size());
+    const double* active = C.data() + ncore;
+    gemm('N', 'N', ncas, ao, ncas, 1, active_density.data(), ncas, active, n_mo,
+         0, first.data(), ncas);
+    gemm('T', 'N', ao, ao, ncas, 1, active, n_mo, first.data(), ncas, 0,
+         result.data(), ao);
+    if (ncore)
+        gemm('T', 'N', ao, ao, ncore, 2, C.data(), n_mo, C.data(), n_mo, 1,
+             result.data(), ao);
+    return result;
 }
 
 void CasscfCycle::gradient() {
@@ -621,7 +709,8 @@ void CasscfCycle::gradient() {
         return;
     }
 
-    make_rdm12(ci.ground, ncas, active_density, active_pair_density);
+    if (weights.empty())
+        make_rdm12(ci.ground, ncas, active_density, active_pair_density);
     if (mo) {
         internal::casscf_fock(*mo, active_density, active_pair_density, ncore,
                               integrals, packed_density, fock);
@@ -642,6 +731,10 @@ void CasscfCycle::gradient() {
         gmax = std::max(gmax, std::abs(grad[k]));
     }
 
+    // PySCF packs F - F^T, half of the rotation derivative used here.
+    orbital_gradient_norm = 0.5
+                            * std::sqrt(std::inner_product(
+                                grad.begin(), grad.end(), grad.begin(), 0.0));
     if (bfgs) {
         bfgs->update(*this);
         have_step = true;
@@ -657,14 +750,36 @@ void CasscfCycle::gradient() {
     // Retry uphill steps from the last accepted orbitals. Keep each trial
     // visible to the driver's macroiteration budget. Ignore energy changes
     // at roundoff, where only the gradient resolves progress.
+    constexpr double local_limit = 0.02; // PySCF mc1step default, radians
     const auto m = pairs.size();
-    if (have_accepted
+    rejected = false;
+    if (have_accepted && !signed_model
         && e_cas > accepted_energy
                        + 64 * std::numeric_limits<double>::epsilon()
                              * std::max(1.0, std::abs(accepted_energy))) {
+        rejected = true;
         K *= 0.5;
         have_step = true;
         return;
+    }
+    if (!weights.empty()) {
+        if (have_accepted) {
+            energy_change = std::abs(e_cas - accepted_energy);
+            double delta2 = 0;
+            for (std::size_t i = 0; i < active_density.size(); ++i) {
+                const double d =
+                    active_density.data()[i] - accepted_density.data()[i];
+                delta2 += d * d;
+            }
+            // Bound the full density movement in the orthonormal MO basis.
+            // Occupations lie in [0,2], so ||[K,D]||_F <= 2 ||K||_F.
+            density_change = std::sqrt(delta2) + 2 * rotation_norm;
+        }
+        if (!accepted_ci.empty())
+            std::copy_n(ci.matrix.data(), accepted_ci.size(),
+                        accepted_ci.data());
+        std::copy_n(active_density.data(), active_density.size(),
+                    accepted_density.data());
     }
     std::size_t unstable = m;
     if (!have_accepted) {
@@ -700,10 +815,32 @@ void CasscfCycle::gradient() {
             std::inner_product(step.begin(), step.end(), step.begin(), 0.0);
         const double yy =
             std::inner_product(y.begin(), y.end(), y.begin(), 0.0);
-        if (sy > std::sqrt(std::numeric_limits<double>::epsilon() * ss * yy)) {
+        // A small step can resolve a negative mode of the relaxed CI
+        // surface even with positive fixed-CI diagonal curvatures. Follow
+        // that stationary point with symmetric rank-one secants. Exclude
+        // large symmetry-breaking rotations from this local model.
+        const double eps = std::numeric_limits<double>::epsilon();
+        const double noise = std::sqrt(eps * ss * yy);
+        if (weights.empty() && ss <= local_limit * local_limit && sy < -noise)
+            signed_model = true;
+        if (signed_model || sy > noise) {
             for (std::size_t k = 0; k < m; ++k)
                 by[k] = std::inner_product(y.begin(), y.end(),
                                            &inverse_hessian(k, 0), 0.0);
+        }
+        if (signed_model) {
+            // r = s - B y. SR1 enforces B' y = s even for uphill steps.
+            for (std::size_t k = 0; k < m; ++k)
+                by[k] = step[k] - by[k];
+            const double ry =
+                std::inner_product(by.begin(), by.end(), y.begin(), 0.0);
+            const double rr =
+                std::inner_product(by.begin(), by.end(), by.begin(), 0.0);
+            if (std::abs(ry) > std::sqrt(eps * rr * yy))
+                for (std::size_t i = 0; i < m; ++i)
+                    for (std::size_t j = 0; j < m; ++j)
+                        inverse_hessian(i, j) += by[i] * by[j] / ry;
+        } else if (sy > noise) {
             const double scale =
                 1
                 + std::inner_product(y.begin(), y.end(), by.begin(), 0.0) / sy;
@@ -729,8 +866,11 @@ void CasscfCycle::gradient() {
         K.fill(0);
         K(q, i) = std::copysign(0.5, grad[unstable]);
         K(i, q) = -K(q, i);
-    } else if (largest > 0.5)
-        K *= 0.5 / largest;
+    } else {
+        const double limit = signed_model ? local_limit : 0.5;
+        if (largest > limit)
+            K *= limit / largest;
+    }
     std::copy_n(C.data(), C.size(), accepted_C.data());
     accepted_energy = e_cas;
     previous_gradient.swap(grad);

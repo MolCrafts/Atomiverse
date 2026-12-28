@@ -74,7 +74,8 @@ def test_settle_device_guard_rejects_cuda(monkeypatch):
         sim.set_observer(FixSettle(1))
 
 
-def test_settle_run_owns_tag_snapshot():
+@pytest.mark.parametrize("moving", [None, 42, 25])
+def test_settle_run_owns_tag_snapshot(moving):
     import molpy
     import numpy as np
 
@@ -90,7 +91,10 @@ def test_settle_run_owns_tag_snapshot():
     atoms.insert("y", np.array([5, 5 + np.sqrt(0.9572**2 - half**2), 5]))
     atoms.insert("z", np.full(3, 5.0))
     for axis in "xyz":
-        atoms.insert("v" + axis, np.full(3, 0.002))
+        velocity = np.full(3, 0.002)
+        if axis == "z" and moving is not None:
+            velocity[np.asarray(atoms["tag"]) == moving] += 1e-11
+        atoms.insert("v" + axis, velocity)
     frame["atoms"] = atoms
     sim = MD(device="cpu", units="real")
     sim.set_integrator(VelocityVerlet(1))
@@ -102,10 +106,20 @@ def test_settle_run_owns_tag_snapshot():
     fix.add_water(4, 5, 6)
     del fix
     sim.run(frame, 1)
-    np.testing.assert_allclose(frame["atoms"]["z"], 5.002, atol=1e-12, rtol=0)
+    if moving is None:
+        np.testing.assert_allclose(frame["atoms"]["z"], 5.002, atol=1e-12, rtol=0)
+    else:
+        atoms = frame["atoms"]
+        active = np.asarray(atoms["tag"]) == moving
+        for key in ("vx", "vy", "vz"):
+            a, b = np.asarray(atoms[key])[~active]
+            assert a == b
+        vz = np.asarray(atoms["vz"])
+        assert vz[active][0] - vz[~active][0] == pytest.approx(1e-11, abs=5e-19)
 
 
-def test_rattle_projects_before_forces_and_continues(bonded_frame):
+@pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
+def test_rattle_projects_before_forces_and_continues(bonded_frame, device):
     import numpy as np
 
     atoms = bonded_frame["atoms"]
@@ -113,11 +127,19 @@ def test_rattle_projects_before_forces_and_continues(bonded_frame):
     atoms.insert("vx", np.array([0., .2, 0., 0.]))
     for key in ("vy", "vz"):
         atoms.insert(key, np.zeros(4))
-    md = MD(device="cpu", units="lj")
+    md = MD(device=device, units="lj")
     md.set_integrator(VelocityVerlet(.001))
     md.set_neighbor(NeighborList(2.5, .3))
     md.set_evaluator(LJCut(1., 1., 2.5, s12=0.))
-    fix = FixRattle(.001, tolerance=1e-12)
+    single = device == "cuda" and _cpp._CudaMD._integration_epsilon == np.finfo(np.float32).eps
+    if single:
+        with pytest.raises(ValueError, match="integration precision floor"):
+            md.set_observer(FixRattle(.001, tolerance=1e-12))
+        fix = FixRattle(.001)
+        tolerance = 64 * _cpp._CudaMD._integration_epsilon
+    else:
+        tolerance = 1e-12
+        fix = FixRattle(.001, tolerance=tolerance)
     fix.constrain_bond(0, .98)
     md.set_observer(fix)
     for steps in (0, 2, 3):
@@ -127,10 +149,16 @@ def test_rattle_projects_before_forces_and_continues(bonded_frame):
         x, v = (np.column_stack([atoms[p+d] for d in "xyz"])[order] for p in ("", "v"))
         r = x[1] - x[0]
         r -= 20 * np.rint(r / 20)
-        assert abs(r @ r - .98**2) <= 1e-12 * .98**2
-        assert abs(r @ (v[1]-v[0])) <= 1e-12 * .98**2
+        assert abs(r @ r - .98**2) <= tolerance * .98**2
+        assert abs(r @ (v[1]-v[0])) <= tolerance * .98**2
         if steps == 0:
-            np.testing.assert_allclose(v[:2, 0], .1, atol=1e-13, rtol=0)
+            np.testing.assert_allclose(v[:2, 0], .1, atol=np.spacing(np.float32(.1)) if single else 1e-13, rtol=0)
             # Only atoms 2 and 3 act on row 1, both at dx = -0.01.
-            expected = sum(-.24 * (2 / q**7 - 1 / q**4) for q in (1.0001, 2.0001))
-            assert np.asarray(atoms["fx"])[order[1]] == pytest.approx(expected, rel=1e-10)
+            dx, force_rtol = -.01, 1e-10
+            if device == "cuda" and _cpp._CudaMD._force_epsilon == np.finfo(np.float32).eps:
+                # Force kernels see only the primary FP32 coordinate, even in
+                # mixed mode. Allow for rounding in the LJ powers and sum.
+                dx = float(np.float32(x[1, 0])) - 1.
+                force_rtol = 32 * _cpp._CudaMD._force_epsilon
+            expected = sum(24 * dx * (2 / q**7 - 1 / q**4) for q in (1 + dx**2, 2 + dx**2))
+            assert np.asarray(atoms["fx"])[order[1]] == pytest.approx(expected, rel=force_rtol)

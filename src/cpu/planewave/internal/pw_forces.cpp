@@ -8,6 +8,7 @@
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
@@ -28,8 +29,6 @@
 #include <span>
 #include <stdexcept>
 #include <vector>
-#include <xtensor-blas/xblas.hpp>
-#include <xtensor/containers/xarray.hpp>
 
 namespace ATV {
 namespace cpu {
@@ -113,56 +112,53 @@ void accumulate_nl_forces_k(const GVectorList& modes,
         return;
 
     using Complex = std::complex<AccReal>;
-    using Index = xt::blas_index_t;
-    const Index ng = modes.count();
-    const Index nb = static_cast<Index>(bands.occupations.size());
+    const int ng = modes.count();
+    const int nb = static_cast<int>(bands.occupations.size());
     if (projectors.size() != F_ha_bohr.size() || ng <= 0)
         throw std::invalid_argument("PW forces: inconsistent KB geometry");
-    std::vector<Complex> derivative, weighted, gradient;
+    if (nb == 0)
+        return;
+    constexpr double one[] = {1, 0}, zero[] = {0, 0};
+    const auto* psi =
+        reinterpret_cast<const double*>(bands.coefficients.data());
+    std::vector<Complex> weighted, adjoint;
     for (std::size_t atom = 0; atom < projectors.size(); ++atom) {
         for (const auto& projector : projectors[atom]) {
             if (projector.d == 0)
                 continue;
-            const Index channels = n_m_for_l(projector.l);
+            const int channels = n_m_for_l(projector.l);
             const auto& beta = projector.beta_G;
             if (projector.l < 0 || projector.l > kMaxProjectorAngular
                 || beta.dimension() != 2
                 || beta.shape(0) != static_cast<std::size_t>(channels)
                 || beta.shape(1) != static_cast<std::size_t>(ng))
                 throw std::invalid_argument("PW forces: unprepared KB panel");
-            derivative.resize(beta.size());
             weighted.resize(channels * nb);
-            gradient.resize(channels * nb);
-            const auto overlaps = [&](const Complex* panel, Complex* result) {
-                cxxblas::gemm<Index>(
-                    cxxblas::ColMajor, cxxblas::ConjTrans, cxxblas::NoTrans,
-                    channels, nb, ng, Complex{1}, panel, ng,
-                    bands.coefficients.data(), ng, Complex{}, result, channels);
-            };
-            overlaps(beta.data(), weighted.data());
-            for (Index band = 0; band < nb; ++band) {
+            adjoint.resize(beta.size());
+            zgemm_("C", "N", &channels, &nb, &ng, one,
+                   reinterpret_cast<const double*>(beta.data()), &ng, psi, &ng,
+                   zero, reinterpret_cast<double*>(weighted.data()), &channels);
+            for (int band = 0; band < nb; ++band) {
                 const AccReal scale =
-                    -2 * bands.k_weight * bands.occupations[band] * projector.d;
-                for (Index channel = 0; channel < channels; ++channel)
+                    2 * bands.k_weight * bands.occupations[band] * projector.d;
+                for (int channel = 0; channel < channels; ++channel)
                     weighted[band * channels + channel] *= scale;
             }
-            // One derivative panel is rebuilt per axis (O(channels·ng), cheap
-            // next to its GEMM) so the scratch stays one panel, not three.
-            for (int axis = 0; axis < 3; ++axis) {
-                for (Index channel = 0; channel < channels; ++channel)
-                    for (Index mode = 0; mode < ng; ++mode) {
-                        const auto offset = channel * ng + mode;
-                        const auto momentum =
-                            modes.g[mode][axis] + modes.kvec[axis];
-                        derivative[offset] =
-                            Complex(0, -momentum) * beta.data()[offset];
-                    }
-                overlaps(derivative.data(), gradient.data());
-                AccReal force = 0;
-                for (std::size_t lane = 0; lane < weighted.size(); ++lane)
-                    force +=
-                        std::real(std::conj(gradient[lane]) * weighted[lane]);
-                F_ha_bohr[atom][axis] += force;
+            // As in nonlocal_frozen_virial, sum over bands before taking
+            // moments. Each q contributes q Im[β* (Ψ weighted†)] to all axes.
+            zgemm_("N", "C", &ng, &channels, &nb, one, psi, &ng,
+                   reinterpret_cast<const double*>(weighted.data()), &channels,
+                   zero, reinterpret_cast<double*>(adjoint.data()), &ng);
+            for (int mode = 0; mode < ng; ++mode) {
+                AccReal moment = 0;
+                for (int channel = 0; channel < channels; ++channel) {
+                    const auto offset =
+                        static_cast<std::size_t>(channel) * ng + mode;
+                    moment += std::imag(std::conj(beta.data()[offset])
+                                        * adjoint[offset]);
+                }
+                const auto q = modes.g[mode] + modes.kvec;
+                F_ha_bohr[atom] = F_ha_bohr[atom] + q * moment;
             }
         }
     }

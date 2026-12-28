@@ -31,6 +31,7 @@
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
+#include "atomiverse/cpu/planewave/internal/qe_mp1.h"
 #include "atomiverse/cpu/planewave/internal/restricted_bands.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/cuda/device/error.cuh"
@@ -597,6 +598,9 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
         result_.energy = final.energy / ry;
         result_.n_elec_occ = final.charge;
         result_.magnetization = final.magnetization;
+        result_.n_dn = spin_polarized ? final.beta : final.charge / 2;
+        const auto occupations = solver.spin_occupations();
+        result_.scf_occupations.assign(occupations.begin(), occupations.end());
         result_.e_fermi = final.mu / ry;
         result_.e_entropy = final.entropy_energy / ry;
         this->metrics_.residual = final.residual;
@@ -668,7 +672,11 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
                 mp_order, AccReal(1));
 
             e_band = 0;
-            entropy_sum = 0;
+            auto fill = cpu::pw::internal::fill_pw_spectrum(
+                all_evals, all_weights, mu_ha, degauss_ha, smear_kind, mp_order,
+                AccReal(1), n_elec);
+            entropy_sum = fill.entropy;
+            std::size_t offset = 0;
             n_up = 0;
             n_dn = 0;
             for (int s = 0; s < 2; ++s) {
@@ -681,27 +689,23 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
                         prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
                     const auto& ev =
                         evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
-                    std::vector<AccReal> w_one(ev.size(), w);
-                    auto fill = ATV::electronic::fill_occupations(
-                        ev, w_one, mu_ha, degauss_ha, smear_kind, mp_order,
-                        AccReal(1));
-                    entropy_sum += fill.entropy;
+                    const auto* occ = fill.occ.data() + offset;
                     AccReal n_s = 0;
-                    const int nb = static_cast<int>(fill.occ.size());
-                    for (int b = 0; b < nb; ++b) {
-                        e_band += w * ev[static_cast<std::size_t>(b)]
-                                  * fill.occ[static_cast<std::size_t>(b)];
-                        n_s += w * fill.occ[static_cast<std::size_t>(b)];
+                    for (std::size_t b = 0; b < ev.size(); ++b) {
+                        e_band += w * ev[b] * occ[b];
+                        n_s += w * occ[b];
                     }
                     if (s == 0)
                         n_up += n_s;
                     else
                         n_dn += n_s;
-                    solver.accumulate_density(w, omega_bohr, fill.occ.data(),
-                                              nb);
+                    solver.accumulate_density(w, omega_bohr, occ,
+                                              static_cast<int>(ev.size()));
+                    offset += ev.size();
                 }
                 den.collect_spin_out(s);
             }
+            result_.scf_occupations = std::move(fill.occ);
         };
         // Spin outputs are collected inside each spin's shared accumulator
         // lane above; no separate extraction is needed at this phase.
@@ -726,6 +730,7 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
                 result_.energy_ha / cpu::pw::qe_units::rydberg_to_hartree;
             result_.magnetization = static_cast<double>(n_up - n_dn);
             result_.n_elec_occ = static_cast<double>(n_up + n_dn);
+            result_.n_dn = n_dn;
             result_.e_fermi = static_cast<double>(mu_ha)
                               / cpu::pw::qe_units::rydberg_to_hartree;
             result_.e_entropy = static_cast<double>(e_ent_ha)
@@ -907,6 +912,8 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
 
     if (!use_smear && result_.iterations > 0)
         result_.n_elec_occ = n_elec;
+    if (!resident && result_.iterations > 0 && (!spin_polarized || !use_smear))
+        result_.n_dn = spin_polarized ? n_beta : result_.n_elec_occ / 2;
 
     if (frozen) {
         const auto status = frozen->finish(

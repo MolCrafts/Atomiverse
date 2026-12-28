@@ -22,6 +22,7 @@
 
 #include <gtest/gtest.h>
 #include <xtensor/containers/xtensor.hpp>
+#include <xtensor/views/xview.hpp>
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
@@ -189,6 +190,47 @@ TEST(OrbitalHessian, ConstructorTransformsPackedPairsLikeDenseEri) {
                     1e-12);
 }
 
+TEST(OrbitalHessian, ConstructorValidatesAttenuatedOperator) {
+    auto ref = make_h2_reference(0.735);
+    IntegralWorkspace pack{make_h2(0.735), cpu::scf::BasisSet::STO3G, 0, false};
+    cpu::scf::internal::ExactJK lr;
+    lr.prepare(pack.view(), 4000, false, 0.33);
+    EXPECT_THROW(
+        (OrbitalHessian{ref.det, ref.eri, nullptr, nullptr, 0.46, 0.33}),
+        std::invalid_argument);
+    EXPECT_THROW((OrbitalHessian{ref.det, ref.eri, nullptr, &lr, 0.46, 0.3}),
+                 std::invalid_argument);
+    EXPECT_THROW((OrbitalHessian{ref.det, ref.eri, &lr}),
+                 std::invalid_argument);
+}
+
+TEST(OrbitalHessian, SigmaASubtractsErfExchangeInBothChannels) {
+    auto ref = make_h2_reference(0.735);
+    IntegralWorkspace pack{make_h2(0.735), cpu::scf::BasisSet::STO3G, 0, false};
+    cpu::scf::internal::ExactJK lr, direct;
+    lr.prepare(pack.view(), 4000, false, 0.33);
+    direct.prepare(pack.view(), 0, false, 0.33);
+    ASSERT_TRUE(lr.cached());
+    ASSERT_FALSE(direct.cached());
+    const OrbitalHessian bare{ref.det, ref.eri, nullptr, &lr, 0, 0.33};
+    const OrbitalHessian cam{ref.det, ref.eri, nullptr, &lr, 0.46, 0.33};
+    const OrbitalHessian streamed{ref.det, ref.eri, nullptr,
+                                  &direct, 0.46,    0.33};
+    RealMatrix v = xt::ones<double>({1, 1}), w = xt::zeros<double>({1, 1});
+    for (auto ch : {Channel::singlet, Channel::triplet}) {
+        const double shift =
+            cam.dense_A(ch, 0)(0, 0) - bare.dense_A(ch, 0)(0, 0);
+        EXPECT_LT(shift, 0);
+        EXPECT_NEAR(cam.tda_diagonal(ch, 0.19)(0)
+                        - bare.tda_diagonal(ch, 0.19)(0),
+                    shift, 1e-12);
+        const double expected = bare.dense_A(ch, 0.19)(0, 0) + shift;
+        cam.sigma_A(v, w, 0, 1, ch, 0.19);
+        EXPECT_NEAR(w(0, 0), expected, 1e-12);
+        EXPECT_NEAR(streamed.dense_A(ch, 0.19)(0, 0), expected, 1e-12);
+    }
+}
+
 TEST(OrbitalHessian, NOvCountsOneOccupiedVirtualPairOfH2) {
     auto ref = make_h2_reference(0.735);
     OrbitalHessian h{ref.det, ref.eri};
@@ -261,22 +303,35 @@ TEST(OrbitalHessian, DensePlusAndMinusGiveTripletABFormulaOnH2) {
 }
 
 TEST(OrbitalHessian, SigmaAMatchesDenseA) {
-    auto syn = make_synthetic(8, 3, 7);
+    auto syn = make_synthetic(13, 5, 7);
     OrbitalHessian h{syn.det, syn.eri};
-    const RealVector v = random_vector(h.n_ov(), 42);
+    RealMatrix V = xt::zeros<double>({h.n_ov(), 5}), W = V;
+    for (int j = 1; j < 5; ++j)
+        xt::view(V, xt::all(), j) = random_vector(h.n_ov(), 42 + j);
     for (Channel ch : {Channel::singlet, Channel::triplet})
-        for (double alpha : {0.0, 0.25, 1.0})
-            EXPECT_LE(max_abs_diff(dense_times(h.dense_A(ch, alpha), v),
-                                   h.sigma_A(v, ch, alpha)),
-                      1e-12);
+        for (double alpha : {0.0, 0.25, 1.0}) {
+            const RealMatrix A = h.dense_A(ch, alpha);
+            for (int end : {2, 5}) {
+                W.fill(3.);
+                h.sigma_A(V, W, 1, end, ch, alpha);
+                for (int j = 1; j < end; ++j)
+                    EXPECT_LE(
+                        max_abs_diff(dense_times(A, xt::view(V, xt::all(), j)),
+                                     xt::view(W, xt::all(), j)),
+                        1e-12);
+                EXPECT_EQ(W(0, 0), 3.);
+                if (end < 5)
+                    EXPECT_EQ(W(0, end), 3.);
+            }
+        }
 }
 
 TEST(OrbitalHessian, SigmaARejectsWrongSize) {
     auto syn = make_synthetic(8, 3, 7);
     OrbitalHessian h{syn.det, syn.eri};
-    EXPECT_THROW(
-        h.sigma_A(random_vector(h.n_ov() - 1, 42), Channel::singlet, 1.0),
-        std::invalid_argument);
+    RealMatrix V = xt::zeros<double>({h.n_ov() - 1, 1}), W = V;
+    EXPECT_THROW(h.sigma_A(V, W, 0, 1, Channel::singlet, 1.),
+                 std::invalid_argument);
 }
 
 // H2/STO-3G (n_ov = 1) and a synthetic n_ov = 3 × 5 = 15 system (non-trivial

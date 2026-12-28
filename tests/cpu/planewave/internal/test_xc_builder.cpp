@@ -758,6 +758,16 @@ TEST(XCBuilder, StepSpinUsesCurrentMetricAndModeOrderAtSameShape) {
     expect_energy_adjoint(ws, builder);
 }
 
+TEST(XCBuilder, StepRejectsMolecularPw92) {
+    GVectorList modes;
+    PWWorkspace ws;
+    configure(ws, modes, 1);
+    XCBuilder builder;
+    builder.prepare(ws);
+    EXPECT_THROW(builder.step(ws, cpu::xc::XCType::PW92),
+                 std::invalid_argument);
+}
+
 TEST(XCBuilder, StepRejectsAliasedNyquistModes) {
     GVectorList modes;
     PWWorkspace ws;
@@ -905,6 +915,12 @@ TEST(XCBuilder, StepSpinContractsSignedMp1GgaWithOriginalValence) {
         builder.configure_spin(method);
         builder.step_spin(ws, type);
         EXPECT_EQ(ws.V_xc_spin_G[1][0].real(), 0);
+        method.smearing = electronic::Smearing::gaussian;
+        XCBuilder qe(true);
+        qe.prepare(ws);
+        qe.configure_spin(method);
+        qe.step_spin(ws, type);
+        EXPECT_NEAR(ws.V_xc_spin_G[1][0].real(), -.19279332738966373, 1e-13);
     }
 }
 
@@ -1136,6 +1152,8 @@ TEST(XCBuilder, ResponseRejectsInvalidCallBeforeChangingOutput) {
          {ws.rho_G.data(), ws.rho_G.size()},
          output}};
     EXPECT_THROW(response.response(ws, cpu::xc::XCType::PBE, channels, 0),
+                 std::invalid_argument);
+    EXPECT_THROW(response.response(ws, cpu::xc::XCType::PW92, channels, 1e-4),
                  std::invalid_argument);
     for (const auto value : output)
         EXPECT_EQ(value, 7);

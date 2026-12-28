@@ -23,3 +23,6 @@ __all__ = [
     "DosResult",
     "integrate_dos_to",
 ]
+if hasattr(_cpp, "CudaGpwDft"):
+    CudaGpwDft = _cpp.CudaGpwDft
+    __all__.append("CudaGpwDft")

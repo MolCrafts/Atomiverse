@@ -184,6 +184,33 @@ TEST(KpointDiisEigenDevice, EigenToHostMatchesHostDiagonalizeKAndDensity) {
     cudaStreamDestroy(stream);
 }
 
+TEST(KpointDiisEigenDevice, EigenToHostResolvesOddRankHermitianChain) {
+    constexpr int n = 257;
+    CplxMatrix identity = xt::zeros<Cplx>({n, n});
+    for (int i = 0; i < n; ++i)
+        identity(i, i) = 1.;
+    CplxMatrix h = xt::zeros<Cplx>({n, n});
+    for (int i = 1; i < n; ++i) {
+        h(i, i - 1) = {0.3, 0.4};
+        h(i - 1, i) = std::conj(h(i, i - 1));
+    }
+    KOrth orth(identity, 1e-10);
+    const auto [ref, coeff] = diagonalize_k(h, orth);
+    KpointDiisEigenDevice dev;
+    dev.build(nullptr, 1, n, n, 0, 1, 2., {1.});
+    dev.upload_SX_k(0, identity.data(), orth.X.data(), n);
+    std::vector<double> levels(n);
+    CplxMatrix c = xt::zeros<Cplx>({n, n});
+    dev.eigen_to_host(0, h.data(), levels.data(), c.data());
+    for (int j = 0; j < n; ++j) {
+        ASSERT_NEAR(levels[j], ref[j], 1e-12);
+        Cplx overlap{};
+        for (int i = 0; i < n; ++i)
+            overlap += std::conj(coeff(i, j)) * c(i, j);
+        ASSERT_NEAR(std::abs(overlap), 1., 1e-12);
+    }
+}
+
 TEST(KpointDiisEigenDevice, AdvanceGivesHostDensityOnWarmUpStepForTwoK) {
     // Smoke: two identical k weights, residual+advance does not throw and
     // updates P (history depth 4, two steps).
@@ -256,6 +283,31 @@ TEST(KpointDiisEigenDevice, AdvanceMinimizesSquaredResidualsForSignedWeights) {
     }
 }
 
+TEST(KpointDiisEigenDevice, AdvanceKeepsLatestHamiltonianForSmallPivot) {
+    const CplxMatrix identity = {{1.0, 0.0}, {0.0, 1.0}};
+    const CplxMatrix seed = {{1.0, 0.0}, {0.0, 0.0}};
+    const CplxMatrix first = {{1.0, 0.0}, {0.0, -1.0}};
+    const CplxMatrix latest = {{-1.0, 1e-8}, {1e-8, 1.0}};
+    KpointDiisEigenDevice diis;
+    diis.build(nullptr, 2, 2, 2, 2, 1, 1.0, {1.0, 0.0});
+    for (int k = 0; k < 2; ++k) {
+        diis.upload_SX_k(k, identity.data(), identity.data(), 2);
+        diis.upload_P_k(k, seed.data());
+    }
+    diis.residual({first.data(), first.data()});
+    diis.advance();
+    for (int k = 0; k < 2; ++k)
+        diis.upload_P_k(k, seed.data());
+    // The second pivot is 2e-16. Extrapolating would select the first
+    // Hamiltonian (zero residual), reversing the occupied orbital.
+    diis.residual({latest.data(), first.data()});
+    diis.advance();
+    CplxMatrix actual = xt::zeros<Cplx>({2, 2});
+    diis.download_P_k(0, actual.data());
+    EXPECT_NEAR(actual(0, 0).real(), 1.0, 1e-14);
+    EXPECT_NEAR(actual(0, 1).real(), -5e-9, 1e-14);
+}
+
 TEST(KpointDiisEigenDevice, ResidualFromDeviceMatchesHostResidual) {
     // cuda-gpw-kpoint-h-residency: device RM H → ingest → residual_from_device
     // must match host residual(H) path (no full H D2H required in product).
@@ -304,7 +356,11 @@ TEST(KpointDiisEigenDevice, ResidualFromDeviceMatchesHostResidual) {
         dev_path.ingest_H_k_device_rm(ik, d_Hrm[ik]);
     }
     ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
-    const double err_dev = dev_path.residual_from_device();
+    double err_dev;
+    ASSERT_EQ(cudaSuccess,
+              cudaMemcpyAsync(&err_dev, dev_path.residual_from_device(),
+                              sizeof(double), cudaMemcpyDeviceToHost, stream));
+    ASSERT_EQ(cudaSuccess, cudaStreamSynchronize(stream));
 
     EXPECT_NEAR(err_dev, err_host, 1e-12)
         << "residual_from_device vs residual(host) |derr|="
@@ -436,7 +492,11 @@ TEST(KpointDiisEigenDevice, IngestHKDeviceRmAcceptsKpointIntegrateLayout) {
     }
     check_cuda(cudaStreamSynchronize(stream), "sync assemble/ingest");
 
-    const double err_dev = kdiis_dev.residual_from_device();
+    double err_dev;
+    ASSERT_EQ(cudaSuccess,
+              cudaMemcpyAsync(&err_dev, kdiis_dev.residual_from_device(),
+                              sizeof(double), cudaMemcpyDeviceToHost, stream));
+    ASSERT_EQ(cudaSuccess, cudaStreamSynchronize(stream));
     const double err_host = kdiis_host.residual(H_ptrs);
     EXPECT_NEAR(err_dev, err_host, 1e-10)
         << "device residual vs host residual after download_H |d|="

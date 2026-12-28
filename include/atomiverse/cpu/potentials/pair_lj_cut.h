@@ -225,6 +225,8 @@ class PairLJCut : public Pair {
     std::vector<std::array<int, 2>> short_pairs_;
     std::vector<std::pair<std::size_t, int>> offsets_;
     std::vector<int> full_rows_;
+    md::PairList inner_;
+    std::array<std::vector<StorageReal>, 3> reference_;
     const md::PairList* split_source_ = nullptr;
     unsigned long long split_version_ = 0;
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)

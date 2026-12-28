@@ -32,6 +32,11 @@ from atomiverse._dispatch import (
 )
 from atomiverse._units import resolve as _resolve_units
 from atomiverse._units import set_units as set_units, units_style as units_style
+from atomiverse.md import (
+    barostat as barostat,
+    integrator as integrator,
+    thermostat as thermostat,
+)
 
 # ---------------------------------------------------------------------------
 # Phase name → C++ enum (escape hatch for on(phase).add)
@@ -91,6 +96,7 @@ _SITE_AND_WALL_TYPES = {
     **_device_types("FixWallLJ126", "_CudaFixWallLJ126"),
 }
 
+_POLARIZATION_TYPES = _device_types("ClassicalPolarization", "_CudaClassicalPolarization")
 _ELECTRODE_TYPES = _device_types("ElectrodeChargeObserver", "_CudaElectrodeChargeObserver")
 
 # Escape-hatch phase builder dispatch
@@ -144,7 +150,7 @@ class MD:
         Timestep in the run's time unit. If provided, calls ``set_integrator(VelocityVerlet(dt))``.
     device : str, optional
         Execution backend: ``"cpu"`` or ``"cuda"``. CUDA binds the same
-        pair, FENE and harmonic bond, harmonic and cosine angle,
+        pair, FENE and harmonic bond, harmonic, CHARMM, cosine and Fourier angle,
         multi-harmonic, CHARMM and Fourier dihedral, CVFF and harmonic
         improper, Coulomb/PME/PPPM, uniform
         electric field (``FixEfield``), neighbor list, Langevin,
@@ -497,8 +503,8 @@ class MD:
         Construct the table and LJ93 or LJ126 walls with the driver's device.
         LJ1043 requires a local CPU driver.
 
-        ``ClassicalPolarization()`` uses signed ``ix``, ``iy``, ``iz`` images in
-        an orthorhombic box. Read ``dipole`` and ``polarization`` after a step.
+        ``ClassicalPolarization(device=self.device)`` uses signed ``ix``, ``iy``, ``iz`` images in
+        a periodic cell. Read ``dipole`` and ``polarization`` after a step.
         ``PotentialProfile(n_bins, z_min, z_max)`` reads ``atoms.charge`` at
         each step on either local device and publishes the last edge drop
         in ``frame.meta["potential_drop"]``. Read
@@ -507,7 +513,7 @@ class MD:
         ``atoms.type_id`` in the half-open window at step end. Read
         ``binned_counts``, ``density`` and ``mean_density`` in type order.
         Register each density profile instance only once per driver.
-        Classical polarization and species density require a local CPU driver.
+        Species density requires a local CPU driver.
         Register one FixWallReflect per nonperiodic face for specular reflection after drift.
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
@@ -543,7 +549,6 @@ class MD:
             (
                 _cpp.FixWallLJ1043,
                 _cpp.FixWallReflect,
-                _cpp.ClassicalPolarization,
                 _cpp.SpeciesDensityProfile,
                 _cpp.FixSettle,
             ),
@@ -558,12 +563,15 @@ class MD:
             )
             local = True
         configurational = type(component) in _CONFIGURATIONAL_TEMPERATURE_TYPES
-        if type(component) in _ELECTRODE_TYPES:
+        if type(component) in _POLARIZATION_TYPES:
+            self._require_same_device("ClassicalPolarization", _POLARIZATION_TYPES[type(component)])
+        elif type(component) in _ELECTRODE_TYPES:
             self._require_same_device("ElectrodeChargeObserver", _ELECTRODE_TYPES[type(component)])
         elif type(component) in (
             _cpp.CapacitanceChargeFluctuation,
             _cpp.ChargeChargeAutocorr,
             _cpp.ConstPotBO,
+            _cpp.DipoleElectrodeJoint,
             _cpp.ElastanceObserver,
         ):
             self._require_same_device(type(component).__name__, "cpu")
@@ -579,7 +587,7 @@ class MD:
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
                 "VirtualSites, ClassicalPolarization, PotentialProfile, "
                 "SpeciesDensityProfile, a fixed LJ wall, FixWallReflect, "
-                "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
+                "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, DipoleElectrodeJoint, "
                 "CapacitanceChargeFluctuation, ChargeChargeAutocorr, "
                 "ElastanceObserver, ElectrodeChargeObserver, "
                 "ElasticSolid or ContinuumTie, got "
@@ -611,6 +619,9 @@ class MD:
         raises ``TypeError`` listing the accepted types, including both LJ
         wall styles.
 
+        ``FixSetForce`` replaces selected axes before each Verlet kick. Use
+        None to preserve a component and read original_force for the incoming sum.
+
         In single-rank CPU Verlet runs, ``FixLineForce`` keeps the component
         of the accumulated force along its direction. ``FixPlaneForce`` removes
         that component. Both modify forces in place after loads such as gravity
@@ -619,7 +630,8 @@ class MD:
         the first half-kick. Omit ``type_id`` to project all owned atoms or
         supply a positive value to select atoms by their current ``type_id``.
 
-        Register one ``FixWallLJ93`` or ``FixWallLJ126`` per plane. MD keeps
+        Register one ``FixWallLJ93``, ``FixWallLJ126`` or ``FixWallMorse``
+        per plane. MD keeps
         each face alive, applies it before the first kick and after each
         force evaluation, and updates its signed ``last_reaction`` in run
         force units. Run without the MPI launcher.
@@ -648,6 +660,10 @@ class MD:
         step costs one SCF solve (forces reuse its density), so size the
         cell, ``ecut_ry`` and ``max_iter`` for the number of steps you
         actually want.
+
+        For implicit TIP4P water, register both ``PairLJCutTip4pLong`` and
+        ``longrange.KSpacePPPMTip4p`` with local CPU MD. Use the pair's
+        ``neighbor_cutoff()`` to cover the displaced charge sites.
 
         For a neutral slab, register ``Ewald2D(device=...)`` once on the same
         device with a neighbor list covering the cutoff (half list on CPU).
@@ -711,8 +727,12 @@ class MD:
         self._built = False
         return self
 
-    def set_thermo(self, every: int) -> MD:
+    def set_thermo(self, every: int, *, keywords: list[str] | None = None) -> MD:
         """Set thermo print cadence (``Driver::set_thermo(N)``).
+
+        Local runs can select thermo columns with ``keywords``. Request
+        ``["pe", "press"]`` for energy and virial evaluation. Omit the list
+        or pass an empty list for the default output and MPI support.
 
         Both backends: CPU ``cpu::md::MD::set_thermo``, CUDA
         ``cuda::md::MD::set_thermo`` (lines printed by a worker thread from
@@ -726,7 +746,7 @@ class MD:
         ``every=0`` prints the first and last step of each run only
         (LAMMPS ``thermo 0``).
         """
-        self._cpp.set_thermo(int(every))
+        self._cpp.set_thermo(int(every), [] if keywords is None else keywords)
         self._built = False
         return self
 
@@ -904,32 +924,52 @@ FixEfield = _cpp.FixEfield
 _MD_EVALUATORS = (
     _cpp.ChargingWork,
     _cpp.Ewald2D,
+    _cpp.PeriodicFMM,
+    _cpp.FixAveForce,
     _cpp.FixDfield,
     _cpp.FixGravity,
     _cpp.FixLineForce,
     _cpp.FixOscillatingEfield,
     _cpp.FixPlaneForce,
+    _cpp.FixSetForce,
+    _cpp.FixSMD,
     _cpp.FixSpringSelf,
     _cpp.FixViscous,
     _cpp.FixWallLJ126,
     _cpp.FixWallLJ93,
+    _cpp.FixWallMorse,
     _cpp.PairCoulSoft,
+    _cpp.PairLJCutTip4pLong,
     _cpp.PairLJSoft,
     _cpp.PairMieCut,
+    _cpp.PairZBL,
+    _cpp.PairSDK,
     _cpp.Tersoff,
 )
 if has_domain("kspace"):
-    _MD_EVALUATORS += (_cpp.PairLJPME,)
+    _MD_EVALUATORS += (_cpp.KSpacePPPMTip4p, _cpp.PairLJPME)
 
-def ElectrodeChargeObserver(electrode_types, *, device: str = "cpu"):
+def ClassicalPolarization(*, device: str = "cpu"):
+    """Measure the itinerant dipole and polarization after each local MD step.
+
+    Match the MD device and supply atoms.charge. Signed images unwrap positions
+    in the current orthorhombic or triclinic cell. After run returns, read
+    dipole (charge times length) and polarization (charge per area) in run units.
+    """
+    return backend_type(device, "ClassicalPolarization", "_CudaClassicalPolarization")()
+
+
+def ElectrodeChargeObserver(electrode_types, *, capture_every: int = 0, device: str = "cpu"):
     """Sum charges for distinct type IDs at the end of each local MD step.
 
     Match the MD device. Read total_charges in run units after run returns.
-    CUDA Python MD supports fixed charges on one GPU.
+    Positive capture_every retains steps 0, stride, ... in sample_steps and
+    corresponding rows in sample_charges. Changing Frame resets the history.
+    Zero (default) keeps only the latest totals.
+    With capture enabled, attach the observer to only one live MD driver.
     """
-    return backend_type(device, "ElectrodeChargeObserver", "_CudaElectrodeChargeObserver")(
-        electrode_types
-    )
+    cls = backend_type(device, "ElectrodeChargeObserver", "_CudaElectrodeChargeObserver")
+    return cls(electrode_types, capture_every=capture_every)
 
 
 def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
@@ -947,7 +987,14 @@ def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     )(every)
 
 
-__all__ = ["ConfigurationalTemperature", "ElectrodeChargeObserver", "FixEfield", "MD", "PhaseBuilder"]
+__all__ = [
+    "ClassicalPolarization",
+    "ConfigurationalTemperature",
+    "ElectrodeChargeObserver",
+    "FixEfield",
+    "MD",
+    "PhaseBuilder",
+]
 __all__ += [name for name in vars(_names) if not name.startswith("_")]
 
 if hasattr(_cpp, "Remd"):

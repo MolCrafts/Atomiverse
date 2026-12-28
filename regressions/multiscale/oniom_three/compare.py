@@ -14,7 +14,7 @@ SIGNS = np.array([1, -1, 1, -1, 1])
 
 
 def evaluate(
-    deck, model, region, basis, bonds, charged, three=True, *, model_diis_space=8
+    deck, model, region, basis, bonds, charged, three=True, *, model_diis_space=8, damping=0.0
 ):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
@@ -44,6 +44,7 @@ def evaluate(
     )
     term.link_scale = deck["g"]
     engines = [av.RHF(basis, tol=deck["tol_Ha"])]
+    engines[0].damping = damping
     term.set_engine(engines[0])
     if three:
         engines.extend(av.RHF("STO-3G", tol=deck["tol_Ha"]) for _ in range(2))
@@ -52,6 +53,7 @@ def evaluate(
     for engine in engines:
         engine.conv_tol_grad = deck["grad_tol"]
     av.Evaluate(units="metal").set_evaluator(term).run(frame)
+    assert engines[0].converged()
     for key, part in selected.items():
         np.testing.assert_array_equal(frame["atoms"][key], np.isin(rows, part["rows"]))
     assert term.last_n_links() == len(model["caps"])
@@ -153,6 +155,22 @@ def check(pin):
         assert other_cycles[1] > 0 and other_cycles[2] > 0
         assert abs(other_e - ref_e) <= bound
         assert np.all(abs(other_f - ref_f) <= budget)
+    if pin["case"] == "equal" and not charged:
+        # Promote the independent middle STO-3G observation to the high
+        # layer. The equal masks give it the same cap Jacobian and low model.
+        two_terms = expected[[1, 3, 4]]
+        two_f = parts[1] - parts[3] + parts[4]
+        for damping in (0.0, 0.1):
+            e, f, components, steps = evaluate(
+                deck, model, region, pin["electronic"][1]["basis"],
+                pin["bonds"], charged, three=False, damping=damping,
+            )
+            print(json.dumps(dict(case="equal_two", damping=damping, cycles=steps,
+                                  energy=e, terms=components.tolist(), forces=f.tolist(),
+                                  pyscf=pin["pyscf"], openmm=pin["openmm"])))
+            np.testing.assert_allclose(components[[0, 3, 4]], two_terms, atol=0, rtol=1e-8)
+            np.testing.assert_allclose(e, two_terms @ [1, -1, 1], atol=0, rtol=1e-8)
+            np.testing.assert_allclose(f, two_f, atol=0, rtol=1e-8)
     if pin["case"] == "cut":
         # Zero classical coefficients isolate each projected quantum force,
         # including exact zeros on nonparticipants. No cap may reach L.

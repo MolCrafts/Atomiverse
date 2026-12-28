@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/pw_species.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
@@ -302,6 +303,48 @@ TEST(PwSetup, SetupKbProjectorsMatchesCartesianJetsWithFullCoupling) {
     }
 }
 
+TEST(PwSetup, SetupPwProblemExpandsOnlyDensitySphere) {
+    const std::shared_ptr<const electronic::NormConservingPotential> provider =
+        std::make_shared<pwt::SampledNc>();
+    cpu::Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 2;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] =
+        0;
+    auto cell = cpu::Box::cubic(4).cell();
+    cell(0, 1) = 0.4;
+    frame.box = cpu::Box(cell);
+    PWSetup base, same, dense;
+    PWWorkspace ws, same_ws, dense_ws;
+    const auto providers = std::span{&provider, 1};
+    setup_pw_problem(frame, providers, 5, 2, base, ws);
+    setup_pw_problem(frame, providers, 5, 2, same, same_ws, {}, 20);
+    setup_pw_problem(frame, providers, 5, 2, dense, dense_ws, {}, 40);
+    EXPECT_EQ(base.gv0.ekin, same.gv0.ekin);
+    EXPECT_GT(dense.gv0.count(), base.gv0.count());
+    EXPECT_EQ(dense_ws.n_g, dense.gv0.count());
+    EXPECT_EQ(dense_ws.rho_G.size(), dense.gv0.g.size());
+    EXPECT_EQ(dense_ws.nr, dense.gv0.nx * dense.gv0.ny * dense.gv0.nz);
+    EXPECT_EQ(dense_ws.nc,
+              (dense.gv0.nx / 2 + 1) * dense.gv0.ny * dense.gv0.nz);
+    ASSERT_EQ(base.mesh.gv_k.size(), dense.mesh.gv_k.size());
+    for (std::size_t i = 0; i < base.mesh.gv_k.size(); ++i) {
+        const auto& a = base.mesh.gv_k[i];
+        const auto& b = dense.mesh.gv_k[i];
+        EXPECT_EQ(a.h, b.h);
+        EXPECT_EQ(a.k, b.k);
+        EXPECT_EQ(a.l, b.l);
+        EXPECT_EQ(a.ekin, b.ekin);
+    }
+    std::array grid{base.gv0.nx, base.gv0.ny, base.gv0.nz};
+    EXPECT_THROW(
+        setup_pw_problem(frame, providers, 5, 2, same, same_ws, grid, 40),
+        std::invalid_argument);
+    for (double cutoff : {40000., std::numeric_limits<double>::max()})
+        EXPECT_THROW(
+            setup_pw_problem(frame, providers, 5, 2, same, same_ws, {}, cutoff),
+            std::invalid_argument);
+}
+
 TEST(PwSetup, SetupPwProblemRejectsInvalidExplicitGrid) {
     const std::shared_ptr<const electronic::NormConservingPotential> provider =
         std::make_shared<pwt::SampledNc>();
@@ -404,13 +447,21 @@ TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
     const std::shared_ptr<const electronic::NormConservingPotential> nc =
         provider;
     cpu::Frame frame(1);
+    frame.block("atoms").insert(
+        kAtomPwSpecies.key, cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0,
+                                            kColNone, kDynamicFieldId});
+    frame.span(kAtomPwSpecies)[0] = 1;
     frame.span(kAtom_atomic_number)[0] = 2;
     frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] =
         0;
     frame.box = cpu::Box::cubic(4);
     PWSetup reference;
     PWWorkspace reference_ws;
-    setup_pw_problem(frame, std::span{&nc, 1}, 5, 1, reference, reference_ws);
+    const std::array providers{
+        std::shared_ptr<const electronic::NormConservingPotential>(
+            std::make_shared<pwt::SampledNc>()),
+        nc};
+    setup_pw_problem(frame, providers, 5, 1, reference, reference_ws);
     ASSERT_EQ(provider->local_calls, 1);
     ASSERT_EQ(provider->projector_calls, 1);
 
@@ -426,6 +477,7 @@ TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
     EXPECT_EQ(provider->local_calls, 1);
     EXPECT_EQ(provider->projector_calls, 1);
     EXPECT_EQ(sample.ions.species, reference.ions.species);
+    EXPECT_EQ(sample.ions.atom_species, (std::vector<std::size_t>{1}));
     EXPECT_EQ(sample.ions.n_elec, reference.ions.n_elec);
     EXPECT_NEAR(sample_ws.omega / reference_ws.omega, std::pow(4.1 / 4, 3),
                 1e-13);

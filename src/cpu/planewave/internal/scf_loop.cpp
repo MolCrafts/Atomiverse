@@ -66,7 +66,8 @@ void require_secondary_scf(const PW& method) {
 
 PW copy_pw_params(const PW& m) {
     // Share immutable potential physics; never share electronic solve state.
-    PW p(m.potentials, m.ecut_ry, m.k_mesh, m.xc, m.dispersion, m.qe_pw92);
+    PW p(m.potentials, m.ecut_ry, m.k_mesh, m.xc, m.dispersion, m.qe_pw92,
+         m.ecutrho_ry);
     // SCF control
     p.tol = m.tol;
     p.max_iter = m.max_iter;
@@ -93,7 +94,7 @@ PWResult run_scf_fixed_occ(const cpu::Frame& frame, const PW& method,
     const auto layout = mpi_layout();
 
     setup_pw_problem(frame, method.potentials, method.ecut_ry, method.k_mesh,
-                     prob, ws, method.fft_grid);
+                     prob, ws, method.fft_grid, method.ecutrho_ry);
 
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
     const int n_bands = prob.n_bands;
@@ -186,7 +187,7 @@ PWResult run_scf_smear_restricted(const cpu::Frame& frame, const PW& method,
     const auto layout = mpi_layout();
 
     setup_pw_problem(frame, method.potentials, method.ecut_ry, method.k_mesh,
-                     prob, ws, method.fft_grid);
+                     prob, ws, method.fft_grid, method.ecutrho_ry);
 
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
     const AccReal vol_bohr = prob.ions.vol_bohr;

@@ -75,6 +75,15 @@ TEST(CASSCF, ConstructorRejectsEmptyActiveSpace) {
     EXPECT_THROW(Casscf(rhf, /*ncas=*/0, /*nelecas=*/2), std::invalid_argument);
 }
 
+TEST(CASSCF, ConstructorChecksEnsembleWeights) {
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    for (const auto& w : std::vector<std::vector<double>>{
+             {}, {1.1, -0.1}, {0.5}, {NAN}, {INFINITY}})
+        EXPECT_THROW(Casscf(rhf, 2, 2, w), std::invalid_argument);
+    EXPECT_NO_THROW(Casscf(rhf, 2, 2, {1., 0.}));
+    EXPECT_NO_THROW(Casscf(rhf, 2, 2, {1.}));
+}
+
 TEST(CASSCF, ProvidesEnergyIsTrue) {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     Casscf mc{rhf, /*ncas=*/2, /*nelecas=*/4, /*orb_tol=*/1e-6,

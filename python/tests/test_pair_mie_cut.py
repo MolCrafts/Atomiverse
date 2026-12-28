@@ -16,3 +16,8 @@ def test_mie_cut_registration():
 def test_mie_cut_rejects_unknown_mixing():
     with pytest.raises(ValueError, match="mix"):
         MieCut({(0, 0): [1, 1, 12, 6]}, 3, mix="other")
+
+
+def test_mie_cut_rejects_nonfinite_shell_weight():
+    with pytest.raises(ValueError, match="special weights"):
+        MieCut({(0, 0): [1, 1, 12, 6]}, 3, special=(0.25, float("nan"), 0.75))

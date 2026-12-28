@@ -4,11 +4,15 @@ scope = "Closed-shell RHF density damping before DIIS extrapolation on water and
 rows = [
     "rhf.sto3g.damping.zero",
     "rhf.sto3g.damping.nonzero",
+    "rhf.sto3g.damping.forces.zero",
+    "rhf.sto3g.damping.forces.nonzero",
 ]
 cpu_rows = [
     "rhf.sto3g.damping.zero",
     "rhf.sto3g.damping.nonzero",
+    "rhf.sto3g.damping.forces.zero",
+    "rhf.sto3g.damping.forces.nonzero",
 ]
 cpu = "implemented"
 cuda = "not_implemented"
-reason = "Live PySCF energy comparisons and early density response at damping 0 and 0.4."
+reason = "Live PySCF energy and analytic force comparisons at damping 0 and 0.1, plus early density response at 0.4."

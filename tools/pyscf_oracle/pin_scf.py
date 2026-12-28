@@ -116,6 +116,14 @@ H  0.000000  0.000000  1.000000
 O  0.000000  0.000000  0.000000
 O  0.000000  0.000000  1.207500
 """,
+        **{
+            f"oh{count}": [
+                (symbol, (i * spacing, 0, z))
+                for i in range(count)
+                for symbol, z in (("O", 0), ("H", 0.96966))
+            ]
+            for count, spacing in ((5, 1.5), (16, 3.5))
+        },
         "oh": """
 O  0.000000  0.000000  0.000000
 H  0.000000  0.000000  0.969660
@@ -1070,6 +1078,9 @@ def main() -> int:
         mf.conv_tol_grad = 1e-8
         mf.max_cycle = 200
         mf.diis_space = 8
+    if m in ("eom-ip-ccsd", "eom-ea-ccsd"):
+        mf.conv_tol_grad = 1e-10
+        mf.max_cycle = 300
     if m == "uhf-tda":
         mf.init_guess = "minao"
         mf.conv_tol_grad = 1e-10
@@ -1304,9 +1315,20 @@ def main() -> int:
             g = m2.nuc_grad_method().kernel()
             out["grad_ha_bohr"] = g.tolist()
     elif m == "romp2":
-        # ROHF reference → PySCF converts to UHF view + UMP2 (semi-canonical
-        # spin-Fock diagonal denominators). No separate mp.ROMP2 class.
-        m2 = mp.UMP2(mf).run()
+        if not mf.converged:
+            raise RuntimeError("ROHF did not converge")
+        # Match the archived 2.14 diagonal spin-Fock denominators. Newer
+        # PySCF defaults to iterative amplitudes for noncanonical orbitals.
+        m2 = mp.UMP2(mf)
+        if hasattr(m2, "exclude_t1"):
+            default = mp.UMP2(mf)
+            default.kernel(with_t2=False)
+            out["default_ump2_corr_ha"] = float(default.e_corr)
+            out["default_ump2_total_ha"] = float(default.e_tot)
+            m2.exclude_t1 = True
+        out["denominators"] = "diagonal spin Fock"
+        out["exclude_t1"] = getattr(m2, "exclude_t1", None)
+        m2.kernel(with_t2=False)
         out["e_hf_ha"] = float(e)
         out["e_corr_ha"] = float(m2.e_corr)
         out["e_tot_mp2_ha"] = float(m2.e_tot)
@@ -1725,9 +1747,17 @@ def main() -> int:
         # Closed-shell CCSD(T): CCSD + non-iterative (T) (PySCF cc.CCSD.ccsd_t).
         import numpy as _np
 
-        mycc = pyscf_cc.CCSD(mf)
+        if not mf.converged or mol.spin:
+            raise ValueError("CCSD(T) requires converged closed-shell RHF")
+        mycc = pyscf_cc.CCSD(mf, frozen=args.frozen or 0)
         mycc.conv_tol = min(args.conv_tol, 1e-10)
+        mycc.conv_tol_normt = 1e-10
+        mycc.max_cycle = 100
         e_corr_ccsd, t1, t2 = mycc.kernel()
+        if not mycc.converged:
+            raise ValueError("CCSD amplitudes did not converge")
+        out.update(frozen=mycc.frozen, scf_cycles=mf.cycles, ccsd_cycles=mycc.cycles,
+                   ccsd_tol=mycc.conv_tol, norm_tol=mycc.conv_tol_normt)
         e_t = float(mycc.ccsd_t())
         e_corr = float(e_corr_ccsd) + e_t
         out["e_hf_ha"] = float(e)
@@ -1812,60 +1842,56 @@ def main() -> int:
         out["omega0_ev"] = float(e_eom[0] * _HA_TO_EV)
         out["nstates"] = int(args.nstates)
         out["oracle"] = "pyscf_rccsd_cc2_eomee_singlet"
-    elif m == "eom-ea-ccsd":
-        # EOM-EA-CCSD attachment energies on closed-shell CCSD (PySCF eaccsd).
-        import numpy as _np
+    elif m in ("eom-ip-ccsd", "eom-ea-ccsd"):
+        import numpy as np
+        from pyscf.cc import eom_rccsd
+        from scipy.linalg import eig
 
+        channel = m.split("-")[1]
         mycc = pyscf_cc.CCSD(mf)
         mycc.conv_tol = min(args.conv_tol, 1e-10)
-        e_corr, _t1, _t2 = mycc.kernel()
-        e_eom, _v = mycc.eaccsd(nroots=args.nstates)
-        e_eom = _np.atleast_1d(_np.asarray(e_eom, dtype=float))
-        e_sorted = _np.sort(e_eom)
-        uniq = []
-        for w in e_sorted:
-            if not uniq or abs(uniq[-1] - float(w)) > 1e-8:
-                uniq.append(float(w))
-        e_uniq = _np.asarray(uniq[: int(args.nstates)], dtype=float)
-        out["e_hf_ha"] = float(e)
-        out["e_corr_ha"] = float(e_corr)
-        out["e_tot_ccsd_ha"] = float(mycc.e_tot)
-        out["e_tot_ha"] = float(mycc.e_tot)
-        out["ccsd_converged"] = bool(mycc.converged)
-        out["ea_ha"] = e_uniq.tolist()
-        out["ea_ev"] = (e_uniq * _HA_TO_EV).tolist()
-        out["ea0_ev"] = float(e_uniq[0] * _HA_TO_EV)
-        out["omega_ha"] = e_uniq.tolist()
-        out["omega_ev"] = (e_uniq * _HA_TO_EV).tolist()
-        out["omega0_ev"] = float(e_uniq[0] * _HA_TO_EV)
-        out["nstates"] = int(args.nstates)
-    elif m == "eom-ip-ccsd":
-        # EOM-IP-CCSD ionization potentials on closed-shell CCSD (PySCF ipccsd).
-        import numpy as _np
+        mycc.conv_tol_normt = 1e-11
+        mycc.max_cycle = 300
+        mycc.kernel()
+        solver = (eom_rccsd.EOMIP if channel == "ip" else eom_rccsd.EOMEA)(mycc)
+        imds = solver.make_imds()
+        energies, vectors = solver.kernel(nroots=args.nstates, imds=imds)
+        energies = np.atleast_1d(energies)
+        vectors = np.atleast_2d(vectors)
 
-        mycc = pyscf_cc.CCSD(mf)
-        mycc.conv_tol = min(args.conv_tol, 1e-10)
-        e_corr, _t1, _t2 = mycc.kernel()
-        e_eom, _v = mycc.ipccsd(nroots=args.nstates)
-        e_eom = _np.atleast_1d(_np.asarray(e_eom, dtype=float))
-        e_sorted = _np.sort(e_eom)
-        uniq = []
-        for w in e_sorted:
-            if not uniq or abs(uniq[-1] - float(w)) > 1e-8:
-                uniq.append(float(w))
-        e_uniq = _np.asarray(uniq[: int(args.nstates)], dtype=float)
-        out["e_hf_ha"] = float(e)
-        out["e_corr_ha"] = float(e_corr)
-        out["e_tot_ccsd_ha"] = float(mycc.e_tot)
-        out["e_tot_ha"] = float(mycc.e_tot)
-        out["ccsd_converged"] = bool(mycc.converged)
-        out["ip_ha"] = e_uniq.tolist()
-        out["ip_ev"] = (e_uniq * _HA_TO_EV).tolist()
-        out["ip0_ev"] = float(e_uniq[0] * _HA_TO_EV)
-        out["omega_ha"] = e_uniq.tolist()
-        out["omega_ev"] = (e_uniq * _HA_TO_EV).tolist()
-        out["omega0_ev"] = float(e_uniq[0] * _HA_TO_EV)
-        out["nstates"] = int(args.nstates)
+        def residual(w, x):
+            x = x / np.linalg.norm(x)
+            return float(np.linalg.norm(solver.matvec(x, imds) - w * x))
+
+        order = np.argsort(energies)
+        out.update(
+            iterative_ha=energies[order].tolist(),
+            iterative_residual_ha=[residual(energies[i], vectors[i]) for i in order],
+            iterative_converged=np.atleast_1d(solver.converged)[order].tolist(),
+        )
+        # Independent lowest-root selection for small decks, including ties.
+        size = solver.vector_size()
+        if size <= 512:
+            jac = np.column_stack([solver.matvec(x, imds) for x in np.eye(size)])
+            values, right = eig(jac)
+            real = np.flatnonzero(abs(values.imag) < 1e-12)
+            order = real[np.argsort(values.real[real])[:args.nstates]]
+            energies, vectors = values.real, right.real.T
+        roots = energies[order]
+        norms = [residual(energies[i], vectors[i]) for i in order]
+        out.update(
+            e_hf_ha=float(e), e_corr_ha=float(mycc.e_corr),
+            e_tot_ha=float(mycc.e_tot), e_tot_ccsd_ha=float(mycc.e_tot),
+            rhf_converged=bool(mf.converged), ccsd_converged=bool(mycc.converged),
+            rhf_cycles=mf.cycles, ccsd_cycles=mycc.cycles,
+            eom_converged=len(roots) == args.nstates and max(norms) <= 1e-9,
+            nstates=args.nstates, actual_count=len(roots), residual_norm_ha=norms,
+            dense=bool(size <= 512), angstrom="; ".join(mol.atom.strip().splitlines()),
+        )
+        for key in (channel, "omega"):
+            out[key + "_ha"] = roots.tolist()
+            out[key + "_ev"] = (roots * _HA_TO_EV).tolist()
+            out[key + "0_ev"] = float(roots[0] * _HA_TO_EV)
     elif m in ("ip-adc2", "ea-adc2"):
         # Strict ADC(2) charged excitations. PySCF reports convergence only in the log.
         import io

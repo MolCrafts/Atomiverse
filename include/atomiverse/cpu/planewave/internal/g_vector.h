@@ -6,6 +6,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/frame/box.h"
+#include <limits>
 #include <vector>
 
 namespace ATV {
@@ -30,8 +31,9 @@ struct GVectorList {
     int count() const { return static_cast<int>(g.size()); }
 };
 
-GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut,
-                                const Vec3& k);
+GVectorList
+enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut, const Vec3& k,
+                    int max_points = std::numeric_limits<int>::max());
 
 } // namespace internal
 } // namespace pw

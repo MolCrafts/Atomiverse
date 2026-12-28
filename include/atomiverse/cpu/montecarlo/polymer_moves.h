@@ -3,9 +3,11 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <vector>
 
 #include "atomiverse/core/precision.h"
+#include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/component/mover.h"
 
 namespace ATV::cpu::mc {
@@ -83,10 +85,13 @@ class ReptationMove : public Mover {
     double bond_sigma_;
 };
 
-/// Transfer a terminal bead between two linear homopolymers with identical
-/// bead and bond parameters. The ensemble allows chain lengths to fluctuate.
+/// @brief Transfer a terminal bead between equivalent linear homopolymers.
+/// Each chain retains at least two beads. Optional uniform bending angles
+/// must cover every interior bead. Dihedrals and impropers are unsupported.
 class GeneralizedReptationMove : public Mover {
   public:
+    /// @brief Construct an isotropic Cartesian transfer proposal.
+    /// @param bond_sigma Positive standard deviation per axis [run length].
     explicit GeneralizedReptationMove(double bond_sigma);
     std::string name() const override { return "generalized_reptation"; }
     std::vector<DefaultBinding> default_bindings() const override;
@@ -97,10 +102,11 @@ class GeneralizedReptationMove : public Mover {
     void launch(const LaunchContext& ctx) override;
 
   private:
+    std::vector<int> endpoints_;
     double bond_sigma_;
 };
 
-/// Local reversible closure branch of a concerted or parallel rotation.
+/// @brief Local or uniformly sampled complete closure branch of a concerted or parallel rotation.
 class PolymerClosureMove : public Mover {
   public:
     std::string name() const override;
@@ -108,30 +114,50 @@ class PolymerClosureMove : public Mover {
     bool requires_full_frame() const override { return true; }
     void launch(const LaunchContext& ctx) override;
 
+    /// @brief Number of choices on the last forward proposal.
+    /// @return Count (one in local mode), absent for an invalid trial.
+    std::optional<int> forward_count() const { return forward_; }
+    /// @brief Number of choices on the last reverse proposal.
+    /// @return Count (one in local mode), absent for an invalid trial.
+    std::optional<int> reverse_count() const { return reverse_; }
+    /// @brief Last proposal correction before the energy term.
+    /// @return Dimensionless log ratio, absent for an invalid trial.
+    std::optional<double> log_proposal_ratio() const { return ratio_; }
+
   protected:
     PolymerClosureMove(std::vector<std::vector<TagInt>> paths, double max_angle,
-                       bool parallel);
+                       bool parallel, bool all_roots = false);
 
   private:
     std::vector<std::vector<TagInt>> paths_;
     double max_angle_;
-    bool parallel_;
+    bool parallel_, all_roots_;
+    std::optional<int> forward_, reverse_;
+    std::optional<double> ratio_;
 };
 
-/// Change one driver torsion and solve five dependent torsions. A path has
+/// @brief Change one driver torsion and solve five dependent torsions. A path has
 /// eight atoms. Its first two and last two atoms remain fixed.
 class ConRotMove : public PolymerClosureMove {
   public:
+    /// @brief Select one path and rotate its driver bond.
+    /// @param paths Ordered bonded atom tags.
+    /// @param max_angle Maximum absolute driver rotation in radians.
+    /// @param all_roots Draw uniformly among admissible roots instead of following the local branch.
     ConRotMove(const std::vector<std::array<TagInt, 8>>& paths,
-               double max_angle);
+               double max_angle, bool all_roots = false);
 };
 
-/// Change one driver torsion and solve three dependent torsions. Each
+/// @brief Change one driver torsion and solve three dependent torsions. Each
 /// six-atom path ends with two bonds fixing the moving tail's orientation.
 class ParallelRotationMove : public PolymerClosureMove {
   public:
+    /// @brief Select one path and rotate its driver bond.
+    /// @param paths Ordered bonded atom tags.
+    /// @param max_angle Maximum absolute driver rotation in radians.
+    /// @param all_roots Draw uniformly among admissible roots instead of following the local branch.
     ParallelRotationMove(const std::vector<std::array<TagInt, 6>>& paths,
-                         double max_angle);
+                         double max_angle, bool all_roots = false);
 };
 
 /// @brief Swap positions and periodic images while preserving identity and topology.
@@ -153,7 +179,7 @@ class AtomIdentityExchangeMove : public Mover {
     std::vector<std::array<TagInt, 2>> pairs_;
 };
 
-/// @brief Grow a bonded path from its first tag, leaving side branches fixed.
+/// @brief Grow a bonded path from its first tag.
 /// Only consecutive path tags may share a bond. Each bond must be unique.
 class CBMCMove : public Mover {
   public:
@@ -162,16 +188,34 @@ class CBMCMove : public Mover {
     /// @param trials Candidate count per moving bead.
     /// @param bond_sigma Cartesian Gaussian width in run length units.
     /// @param bias_beta Selection bias in inverse run energy units.
+    /// @param move_branches Translate singly attached trees with moving tags.
     CBMCMove(std::vector<std::vector<TagInt>> paths, int trials,
-             double bond_sigma, double bias_beta);
+             double bond_sigma, double bias_beta, bool move_branches = false);
     std::string name() const override;
     std::vector<DefaultBinding> default_bindings() const override;
     bool requires_full_frame() const override { return true; }
     void launch(const LaunchContext& ctx) override;
 
+    /// @brief Dimensionless statistics of a completed proposal, in growth order.
+    struct Proposal {
+        std::vector<double> forward, reverse; ///< Stage-major probabilities.
+        std::vector<int>
+            chosen; ///< Zero-based forward indices. Reverse uses zero.
+        std::vector<double> log_forward, log_reverse; ///< Log sums of weights.
+        double log_ratio; ///< Log reverse over forward proposal density.
+    };
+
+    /// @brief Inspect the latest attempt until the next launch.
+    /// @return Proposal even on Metropolis rejection, or null if incomplete.
+    const Proposal* last_proposal() const {
+        return complete_ ? &proposal_ : nullptr;
+    }
+
   protected:
+    enum class Endpoint { Free, Fixed };
     CBMCMove(std::vector<std::vector<TagInt>> paths, int trials,
-             double bond_sigma, double bias_beta, bool fixed_endpoint);
+             double bond_sigma, double bias_beta, bool move_branches,
+             Endpoint endpoint);
 
   private:
     std::vector<std::vector<TagInt>> paths_;
@@ -179,9 +223,18 @@ class CBMCMove : public Mover {
     double bond_sigma_;
     double bias_beta_;
     bool fixed_endpoint_;
+    bool move_branches_;
+    void build(const BuildContext& ctx) override;
+    std::vector<int> parent_, moving_;
+    std::vector<Vec3> deltas_, original_;
+    std::vector<std::array<ImageInt, 3>> original_images_;
+    std::vector<std::size_t> offsets_;
+    std::vector<double> log_weights_;
+    Proposal proposal_{};
+    bool complete_ = false;
 };
 
-/// @brief Regrow a bonded path interior with fixed endpoints and side branches.
+/// @brief Regrow a bonded path interior with fixed endpoints.
 /// Conditional Gaussian trials account for the fixed endpoint at every step.
 class ExtendedCBMCMove : public CBMCMove {
   public:
@@ -190,8 +243,10 @@ class ExtendedCBMCMove : public CBMCMove {
     /// @param trials Candidate count per moving bead.
     /// @param bond_sigma Cartesian Gaussian width in run length units.
     /// @param bias_beta Selection bias in inverse run energy units.
+    /// @param move_branches Translate singly attached trees with moving tags.
     ExtendedCBMCMove(std::vector<std::vector<TagInt>> paths, int trials,
-                     double bond_sigma, double bias_beta);
+                     double bond_sigma, double bias_beta,
+                     bool move_branches = false);
 };
 
 } // namespace ATV::cpu::mc

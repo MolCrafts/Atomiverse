@@ -1,0 +1,84 @@
+#include "atomiverse/cpu/scf/counterpoise.h"
+#include <gtest/gtest.h>
+
+namespace ATV::cpu {
+namespace {
+struct Probe {
+    int charge = 0;
+    std::vector<int> ghost_atoms{7};
+    std::vector<std::vector<int>> ghosts;
+    int fail = 0;
+    bool history = true;
+    void reset_history() { history = false; }
+    void run(const Frame& f) {
+        EXPECT_FALSE(history);
+        history = true;
+        ghosts.push_back(ghost_atoms);
+        EXPECT_EQ(f.nlocal(), iterations() == 2 || iterations() == 3 ? 2 : 4);
+        if (iterations() == -fail)
+            throw std::runtime_error("probe");
+    }
+    int iterations() const { return static_cast<int>(ghosts.size()); }
+    bool converged() const { return iterations() != fail; }
+    double energy() const {
+        constexpr double e[]{-12, -5, -4, -6, -4.5};
+        return e[iterations() - 1];
+    }
+};
+
+class Counterpoise : public testing::Test {
+  protected:
+    Frame frame{4};
+    Probe method;
+    scf::Counterpoise cp;
+    void SetUp() override {
+        frame.block("atoms").insert(kAtomGroupMask.key,
+                                    ColumnSpec{ColDType::Int, 1, ColGroup::Core,
+                                               0, kColNone, kDynamicFieldId});
+        for (int i = 0; i < 4; ++i) {
+            frame.span(kAtomGroupMask)[i] = 1 + i % 2;
+            frame.span(kAtom_atomic_number)[i] = 1;
+        }
+    }
+};
+TEST_F(Counterpoise, RunUsesComplementaryGhostsAndRestoresCaller) {
+    const auto r = cp.run(frame, method);
+    EXPECT_EQ(method.ghosts,
+              (std::vector<std::vector<int>>{{}, {}, {}, {1, 3}, {0, 2}}));
+    EXPECT_FALSE(method.history);
+    EXPECT_EQ(method.ghost_atoms, std::vector<int>{7});
+    EXPECT_DOUBLE_EQ(r.e_int_raw, -3);
+    EXPECT_DOUBLE_EQ(r.e_int_cp, -1.5);
+    EXPECT_DOUBLE_EQ(r.bsse, -1.5);
+    EXPECT_EQ(r.iterations, (std::array<int, 5>{1, 2, 3, 4, 5}));
+}
+TEST_F(Counterpoise, RunRestoresOnThrowOrNonconvergence) {
+    for (int fail : {-4, -5, 1, 2, 3, 4, 5}) {
+        method.fail = fail;
+        method.ghosts.clear();
+        EXPECT_THROW(cp.run(frame, method), std::runtime_error);
+        EXPECT_EQ(method.iterations(), std::abs(fail));
+        EXPECT_FALSE(method.history);
+        EXPECT_EQ(method.ghost_atoms, std::vector<int>{7});
+    }
+}
+TEST_F(Counterpoise, RunRejectsInvalidPartitionBeforeScf) {
+    EXPECT_THROW(cp.run(Frame(4), method), std::invalid_argument);
+    auto mask = frame.span(kAtomGroupMask);
+    for (int bad : {0, 3, 4, 5, 6, -2}) {
+        mask[0] = bad;
+        EXPECT_THROW(cp.run(frame, method), std::invalid_argument);
+    }
+    mask[0] = 1;
+    for (int bad : {0, 119, 2}) {
+        frame.span(kAtom_atomic_number)[0] = bad;
+        EXPECT_THROW(cp.run(frame, method), std::invalid_argument);
+    }
+    frame.span(kAtom_atomic_number)[0] = 1;
+    for (int i = 0; i < 4; ++i)
+        mask[i] = 1;
+    EXPECT_THROW(cp.run(frame, method), std::invalid_argument);
+    EXPECT_TRUE(method.ghosts.empty());
+}
+} // namespace
+} // namespace ATV::cpu

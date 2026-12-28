@@ -1,6 +1,7 @@
 /// @file src/cpu/electronic/smearing.cpp
 /// @brief Metallic occupation smearing implementations.
 #include "atomiverse/electronic/smearing.h"
+#include "atomiverse/electronic/internal/smearing_derivative.h"
 
 #include <algorithm>
 #include <cmath>
@@ -67,6 +68,11 @@ AccReal fd_entropy(AccReal f) {
 }
 
 } // namespace
+
+AccReal internal::gaussian_band_derivative(AccReal x, AccReal width,
+                                           int order) {
+    return 2 * mp_terms(x, order).delta / width;
+}
 
 AccReal smear_f_spinless(AccReal x, Smearing kind, int mp_order) {
     switch (kind) {

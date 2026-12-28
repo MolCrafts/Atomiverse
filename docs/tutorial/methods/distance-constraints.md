@@ -53,9 +53,18 @@ rejected.
 
 Register all rules that share an atom on one `FixRattle` so they are solved
 together. Separate RATTLE observers must constrain disjoint sets of atoms.
+A nonfinite position or velocity residual fails the projection, even if
+every other constraint is within tolerance.
+
+For an open chain, register each bond type once. Bonds may appear in any
+order and either orientation. Choose `max_iter` for both projection stages.
+Allow at least two iterations for a correction and a check of every bond
+against `tolerance`. Long chains may need more iterations. See the
+[SHAKE / RATTLE roadmap entry](../../roadmap/molecular-dynamics.md#3-constraints-and-virtual-sites)
+for solver details.
 
 This example starts an unequal-mass dimer with a slightly stretched bond
-and a radial velocity. With a complete frame on one CPU rank, the first
+and a radial velocity. With a complete frame on one CPU rank or one GPU, the first
 `run(frame, 0)` repairs the positions before the neighbor list and physical
 forces are computed. It removes relative radial velocity while preserving
 linear momentum. There is no drift impulse for this initial repair.
@@ -223,11 +232,16 @@ is perpendicular to the water plane. In the H–H rotation test, the
 hydrogens retain equal velocities at 1e-11 rad/fs with uniform translation.
 Motion below the floating-point resolution of the drift can be lost.
 
-At the same angular speed, rotation about either O–H bond can cause
-`MD.run` to raise a velocity constraint error, even without translation.
-SETTLE checks the component of the stored relative velocity along each
-bond. When two sites move together, even a small rounding error can be
-large compared with their relative speed.
+For slow rotation around either O–H bond, SETTLE stores the same velocity
+for oxygen and the hydrogen on the axis when their relative motion is
+below the projection resolution. The other hydrogen moves relative to
+them along the water plane normal. For example, with oxygen at the
+origin and the first O–H bond along x, set the second hydrogen's
+additional z velocity to its y coordinate times 1e-11 rad/fs.
+Use the same registration and timestep as above. An O–H bond is generally
+not a principal axis, so this describes the initial motion. SETTLE still
+checks the stored velocity along each bond and raises an error if rounding
+leaves a relative directional residual of 1e-8 or greater.
 
 Register every water before `set_observer`, which copies the current list.
 Use a local CPU run without the MPI launcher. SETTLE supplies the constraints

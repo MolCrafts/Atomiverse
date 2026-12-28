@@ -256,6 +256,9 @@ AccReal compensated_xc_energy(const AccReal* point_energy, int nr, AccReal dV) {
 // Built-in functionals only; checked before the OpenMP point loops because
 // an exception thrown inside them would terminate.
 void require_builtin(cpu::xc::XCType xc) {
+    if (xc == cpu::xc::XCType::PW92)
+        throw std::invalid_argument(
+            "PW XC: PW92 correlation alone is molecular only");
     if (xc < cpu::xc::XCType::LSDA || xc >= cpu::xc::XCType::Custom)
         throw std::invalid_argument("PW XC: expected a built-in functional");
 }
@@ -510,8 +513,10 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc,
 }
 
 void XCBuilder::configure_spin(const PW& method) {
-    mp1_ = method.smearing == electronic::Smearing::methfessel_paxton
-           && method.mp_order == 1;
+    qe_spin_ =
+        (method.smearing == electronic::Smearing::methfessel_paxton
+         && method.mp_order == 1)
+        || (qe_pw92_ && method.smearing == electronic::Smearing::gaussian);
 }
 
 void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc,
@@ -531,8 +536,9 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc,
     require_builtin(xc);
     const bool gga = cpu::xc::is_gga(xc);
     check_prepared(ws);
-    const bool use_qe_lsda = mp1_ && xc == cpu::xc::XCType::LSDA;
-    const bool use_qe_gga = mp1_ && endpoint == electronic::PbeEndpoint::Native
+    const bool use_qe_lsda = qe_spin_ && xc == cpu::xc::XCType::LSDA;
+    const bool use_qe_gga = qe_spin_
+                            && endpoint == electronic::PbeEndpoint::Native
                             && cpu::xc::is_pbe_family(xc);
     const auto params =
         use_qe_gga ? cpu::xc::pbe_parameters(xc) : electronic::PbeParameters{};
@@ -695,6 +701,7 @@ void XCBuilder::cache_response_reference(
 void XCBuilder::response(const PWWorkspace& ws, cpu::xc::XCType xc,
                          std::span<const ResponseChannel> channels,
                          AccReal epsilon) {
+    require_builtin(xc);
     validate_density_modes(ws);
     check_prepared(ws);
     if ((channels.size() != 1 && channels.size() != 2)

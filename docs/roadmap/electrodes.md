@@ -19,6 +19,7 @@ under `md`.
 | Const-pot CG | ✓ | ○ | Large electrodes |
 | MaZe (symplectic / adiabatic) | ✓ | ○ | |
 | Per-electrode Ψ + η | ✓ | ✓ | Unequal widths and an off-axis ion |
+| Full 2D-PBC Ewald electrochemical cell | ✓ | ○ | Dense neutral ConstPotBO with open z. [evidence](../../regressions/md/electrode-ewald-2d) |
 | Constant charge (conq) | ✓ | ✓ | Prescribed totals, mixed control and solved potentials. [Python evidence](../../regressions/md/constant-charge) |
 | Electroneutrality (electrode / global) | ✓ | ✓ | Zero and nonzero targets, superseded by conq |
 | Gaussian electrode charge | ✓ | ✓ | Fixed charges via `PairGaussianCoul`, with optional self energy (E2). Single-GPU C++ Evaluate client in `regressions/md/constant-potential/gaussian-coul-tiles.cpp` and CPU Python Evaluate replay in `regressions/md/constant-potential/gaussian-coul-python.py`. Pass `cuda` to that replay for one GPU or `both` to compare directly with CPU, including the five-site plate. |
@@ -46,24 +47,24 @@ General E-fields: [MD § Nonequilibrium](molecular-dynamics.md#4-nonequilibrium)
 | ---------- | :-: | :--: | ----- |
 | PIM self-consistent dipoles | ✓ | ✓ | `PimInducedDipole` via C++ Evaluate and MD (single GPU), including Thole and Tang–Toennies damping. See `regressions/md/polarizable/REFERENCE.md`. |
 | XL dipoles | ✓ | ○ | |
-| Dipole ⊕ electrode joint SCF | ✓ | ○ | No Ewald yet |
+| Dipole ⊕ electrode joint SCF | ✓ | ○ | Minimum images or neutral 3D conducting Ewald including forces, virial and work. [evidence](../../regressions/md/joint-ewald) |
 | AIM / DAIM | ○ | ○ | Blocked |
 
 ## 4. Observers
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Electrode Q(t) | ✓ | ✓ | [evidence](../../regressions/md/electrode-observables) |
+| Electrode Q(t) | ✓ | ✓ | [evidence](../../regressions/md/electrode-observables) Latest totals on both backends. CPU capture_every retains ordered step histories for molpy covariance and fluctuation capacitance. Local MD capture_every retains ordered histories for molpy covariance and fluctuation capacitance. CUDA Python supports fixed charges on one GPU. |
 | Capacitance from ⟨δQ²⟩ | ✓ | ○ | Limmer closed form [evidence](../../regressions/md/electrode-observables) |
 | Potential profile Ψ(z) | ✓ | ✓ | Python `md.PotentialProfile` via local `MD.set_observer`, planar Poisson E10 [evidence](../../regressions/md/electrode-observables) |
 | Species density profile ρ_s(z) | ✓ | ○ | Python `md.SpeciesDensityProfile` via local `MD.set_observer`, exact layer populations at two volumes [evidence](../../regressions/md/electrode-observables) |
-| Voronoi volume / classical P | ✓ | ○ | [evidence](../../regressions/md/thomas-fermi) Python `md.ClassicalPolarization` via local `MD.set_observer` [evidence](../../regressions/md/classical-polarization) |
+| Voronoi volume / classical P | ✓ | ◐ | [evidence](../../regressions/md/thomas-fermi) Python `md.ClassicalPolarization` via local `MD.set_observer` [evidence](../../regressions/md/classical-polarization) Local Python MD measures classical polarization in orthorhombic and tilted cells on both devices. CUDA Voronoi volume remains open. |
 | C_QQ(τ) / elastance | ✓ | ○ | Local Python MD with ConstPotBO, retained group-zero charge covariance, spectral condition and integral capacitance [evidence](../../regressions/md/electrode-observables) |
 
 ## Gaps / out of scope
 
 | Item | Status |
 | ---- | ------ |
-| Full 2D-PBC Ewald electrochemical cell | ○ Gaussian constant-potential electrodes remain open. The separate [point-charge evaluator](force-fields.md#2-nonbonded) covers fixed charges only. |
+| Full 2D-PBC Ewald electrochemical cell | ◐ CUDA remains open. See Charge solvers above. [evidence](../../regressions/md/electrode-ewald-2d) |
 | ML heterogeneous electrodes | Blocked |
 | PLUMED bridge | In-tree `cpu/bias/` instead |

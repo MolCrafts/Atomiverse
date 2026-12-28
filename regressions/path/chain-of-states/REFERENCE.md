@@ -157,3 +157,98 @@ and caps the largest displacement by scaling the entire direction. The
 coupled force need not be conservative, so there is no energy line search.
 For M images, N atoms and history length m, projection costs O(MN) and
 the two-loop update costs O(mMN) time and storage.
+
+## OpenMM samples and closed-form string updates
+
+Run from the repository root with OpenMM 8.6.1 and a PATH-enabled Python build.
+
+```sh
+python -B tools/openmm_oracle/pin_string_method.py tools/openmm_oracle/inputs/string_method.json > regressions/path/chain-of-states/string_openmm.jsonl
+python -B regressions/path/chain-of-states/replay_string_openmm.py
+python -B regressions/path/chain-of-states/replay_string_muller_brown.py
+```
+
+OpenMM Reference supplies physical energies and forces at prescribed
+coordinates. The printed records include its full version. In
+[OpenMM 8.6.1](https://github.com/openmm/openmm/tree/8.6.1),
+`CustomExternalForceImpl::calcForcesAndEnergy` dispatches to
+`ReferenceCalcCustomExternalForceKernel` in
+`platforms/reference/src/ReferenceKernels.cpp`. Its initialization compiles
+the expression and its Lepton derivatives. At execution,
+`ReferenceCustomExternalIxn::calculateForce` subtracts derivatives from the
+forces. One model length maps numerically to one nm, one energy to one
+kJ/mol, and one step to one nm² mol/kJ. The model ignores the exchange
+label on the Frame.
+
+The path reference is the projected evolution above. OpenMM supplies no
+string optimizer. For each particle the double well has
+$V=(x^2-1)^2+(y^2+z^2)/2$ and $F=(4x(1-x^2),-y,-z)$. The input deck gives
+the initial bands and explicit post-update probes for the following cases.
+
+- The five images from $(-1,0,0)$ to $(1,0,0)$ have spacing $1/2$ and
+  exactly zero normal force. One update meets the stop test. The saddle
+  energy and forward barrier must each be within $10^{-9}$ of one.
+- At endpoint height one, each interior projection is $(0,-1,0)$.
+  Equality with the threshold one exhausts the one-update budget.
+  After a step of $1/8$, the two outer segments have length
+  $a=\sqrt{17}/8$ and the inner segments length $1/2$. The first
+  quarter target lies a fraction $(2a+1)/(4a)$ along the first segment.
+  Reflect it about $x=0$ for the third quarter. The center is $(0,7/8,0)$.
+  Equal arc targets need not yield equal straight chords across bends.
+- For two particles the midpoint x forces are $(0,1.5)$ and the x chord
+  is $(2,1)$. Removing $1.5/5$ times that chord gives $(-0.6,1.2)$.
+  The y and z forces are unchanged. The displacement is orthogonal to the
+  chord and below the cap, so both new segments have the same length and
+  redistribution leaves the moved midpoint in place.
+
+Check each sampled energy, force component, coordinate and last projection
+to $10^{-10}$ absolute, with exact symmetry zeros on the straight band.
+The Müller–Brown samples cover both endpoints. The companion analytic
+replay checks all 21 returned images with the bounds above. Reaching 80
+updates does not imply convergence. As a negative control, zero the
+tangent dot product before projection in `StringMethod::evolve_once_`,
+rebuild and rerun the OpenMM replay. The straight band must fail because
+the longitudinal forces at the quarter images survive.
+
+### Native CUDA string
+
+Run the same replay with the additional argument `--cuda`. The native
+surfaces share the analytic derivatives in `core/path/internal/string_surface.h`.
+Each tile sums over a disjoint atom range of one image. Block sums accumulate
+the squared chord length and force dot chord, so subtracting the chord times
+their ratio removes the tangent component. A zero chord keeps the full force.
+The step is capped at one quarter chord length. A prefix sum of distances
+between evolved images gives the arc coordinates. Each target finds its first
+upper knot by binary search before interpolation into the original band.
+For M images of N particles each update costs O(MN + M log M) work and
+O(MN) storage. Physical results are evaluated again after the last update.
+
+### Coupled double well and interior parity
+
+The chain adds a zero-rest-length harmonic bond between consecutive rows,
+as in OpenMM's `HarmonicBondForce`. For each particle gather
+$k(r_j-r_i)$ from each neighbor and count the energy only for $j=i+1$.
+This costs linear work per image and requires no force scatter. In the
+two-row chain pin the spring adds opposite y forces of magnitude 0.25.
+The midpoint projection therefore moves only row two, by −0.125 along y.
+
+For a larger check use 32 images, 20 updates, step 0.002, zero stop
+tolerance and $k=0.5$. Add $0.03\sin(1.7i)$ to each component of
+$(-0.9,0.25,-0.5)$ and $(0.8,0.375,-0.5)$ for rows 0 through 1023.
+Compare every returned energy and physical force against OpenMM at
+the same positions to the absolute bound above.
+Compare each interior projected force component to CPU at relative
+tolerance $10^{-9}$ across repeated runs. Both backends carry rounding
+residuals in the force dot chord, squared chord and squared segment length.
+CUDA reduces pairs of doubles per tile. Each tile uses the previous value
+returned by the atomic addition to recover the rounding error and adds
+that error and its local residual to a second accumulator. The next kernel
+combines both parts before division or square root.
+
+The CUDA replay also compares every interior Müller–Brown coordinate,
+physical force and last projection to CPU at relative tolerance $10^{-9}$.
+Repeated projection on the steep surface amplifies rounding. Both paths
+use the squared chord directly, fused multiply-adds and compensated
+arc lengths. The parallel prefix scan carries a two-term sum. For the
+Gaussian terms, range reduction by multiples of log 2 leaves a residual
+of magnitude at most 0.347 for the degree-14 exponential series.

@@ -18,7 +18,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | Gasteiger–Marsili (PEOE) | ✓ | ✓ | `GasteigerCharges.assign` and `Evaluate.run(frame)` match AmberTools 26.0 (`antechamber -c gas -eq 0`) on eight connected explicit-hydrogen graphs, including acetate and methylammonium. GAS labels match exactly and per-atom charges agree within 5 × 10⁻⁷ e. Use `device="cuda"` on a GPU with cooperative launch support. CUDA accepts one connected molecule with distinct bonds and at most 1,073,741,823 bonds (two directed entries per bond). |
 | Hirshfeld (Gaussian proatoms) | ✓ | ✓ | `hirshfeld_charge` partitions a sampled molecular density with explicit species exponents. [Example](../tutorial/ch20-hf-properties-environment.md#hirshfeld-charges-from-a-density-grid) and analytic and PySCF checks in `regressions/multiscale/hirshfeld`. |
 | Single-stage RESP from supplied potentials | ✓ | ○ | Independent charges with one molecular constraint, checked against AmberTools 26.0. [evidence](../../regressions/scf/properties/resp) |
-| QEq (population analysis) | ✓ | ○ | Classical QEq MD: [Force Fields](force-fields.md) · [Fixed-geometry charges and full QEq energy](../tutorial/ch20-hf-properties-environment.md#qeq-charges-at-fixed-geometry) [evidence](../../regressions/multiscale/qeq_population) |
+| QEq (population analysis) | ✓ | ✓ | Classical QEq MD: [Force Fields](force-fields.md) · [Fixed-geometry charges and full QEq energy](../tutorial/ch20-hf-properties-environment.md#qeq-charges-at-fixed-geometry) [evidence](../../regressions/multiscale/qeq_population) |
 
 ## 2. Implicit solvent
 
@@ -28,6 +28,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | C-PCM free-energy forces | ✓ | ○ | |
 | OBC-II generalized Born with ACE | ✓ | ✓ | Single-rank, single-device `GbObc2` via C++ `Evaluate`, checked against OpenMM Reference with and without a cutoff (including periodic images). CPU Python `Evaluate` also preserves shuffled molpy rows across repeated calls. [evidence](../../regressions/multiscale/gb_obc2) Single-device CUDA Python `Evaluate` also matches the pins after repeated calls with shuffled rows. |
 | OBC-I generalized Born with ACE | ✓ | ✓ | Single-rank zero-salt `GbObc1` through Python `Evaluate`, checked against OpenMM Reference with and without cutoffs, including periodic images. [evidence](../../regressions/multiscale/gb_obc1) Single-device CUDA Python `Evaluate` also matches the pins after repeated calls with shuffled rows. |
+| Linearized Poisson–Boltzmann reaction in a fixed sphere | ✓ | ○ | PbSphere through Evaluate and single_point, checked against the spherical Green function. [evidence](../../regressions/multiscale/pb_sphere) |
 | SMD / other GB models / PB / nonequilibrium PCM | ○ | ○ | |
 
 ## 3. QM/MM
@@ -46,7 +47,7 @@ link cuts derived from mask × bonds.
 | Two-layer ONIOM (subtractive) | ✓ | ○ | `QmmmOniom` QmmmOniom with vacuum RHF and classical subtraction [evidence](../../regressions/multiscale/oniom) |
 | Link atoms | ✓ | ○ | |
 | QM/MM MD | ✓ | ○ | Same composition as AIMD |
-| QM/MM geometry opt | ◐ | ○ | Same composition as Minimize; no external pin, self-pinned case removed |
+| QM/MM geometry opt | ✓ | ○ | Mechanical RHF with Minimize and independent PySCF and OpenMM gradients [evidence](../../regressions/multiscale/qmmm_opt) |
 | 3-layer ONIOM / periodic / PME QM/MM | ○ | ○ | Periodic and PME coupling remain open. See Three-layer mechanical ONIOM for the nonperiodic case. |
 | Excited-state QM/MM | ○ | ○ | |
 
@@ -65,7 +66,7 @@ link cuts derived from mask × bonds.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Counterpoise correction | ✓ | ○ | |
+| Counterpoise correction | ✓ | ○ | [evidence](../../regressions/scf/rhf) |
 | SAPT / EDA families | ○ | ○ | |
 
 ## 6. Atoms and continuum

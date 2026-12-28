@@ -121,6 +121,9 @@ def test_cp2k_uses_unstrained_energy_and_every_force_row():
 """
     version, data = cp2k_observables(output, system, stress_kind="Numerical")
     assert version == "2026.2"
+    restricted = system.model_copy(update={"spin": 0})
+    _, forces_only = cp2k_observables(output, restricted, stress_kind=None)
+    assert forces_only["forces_hartree_per_bohr"] == data["forces_hartree_per_bohr"]
     assert data["energy_hartree"] == -2
     assert data["forces_hartree_per_bohr"] == [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
     xx, yy, zz = data["stress"]
@@ -403,6 +406,10 @@ def test_pw_rows_take_the_deck_grid_only_where_declared():
     assert kb.model["cutoff_ry"] == 48.0
     assert kb.model["nc_potentials"] == [(14, "upf", "tests/data/pw/Si_lda_nc.upf")]
     for row_id, row in rows.items():
+        if row.capability == "dft.pw.blyp":
+            assert [p.id for p in row.participants] == ["atv.cpu", "qe.cpu"]
+            assert row.model["fft_grid"] == ([72] * 3 if row.systems[0].spin else [40] * 3)
+            continue
         if row.capability == "dft.pw.pz81":
             assert row.model["fft_grid"] == [72, 72, 72]
             assert [p.id for p in row.participants] == ["atv.cpu", "atv.cuda", "qe.cpu"]
@@ -421,6 +428,30 @@ def test_qe_local_functionals_require_matching_names_and_ids(suffix):
                         valid.split("(")[0] + "(" + swapped.split("(")[1]):
             with pytest.raises(ScientificFailure):
                 adapters.check_qe_xc(invalid, name)
+
+
+def test_blyp_controls_match_inputs_and_select_distinct_xc():
+    from benchmarks.periodic.pw_python import catalogue, deck_settings
+
+    pairs = list(catalogue(blyp=True))
+    assert [r.id for r, _ in pairs[::2]] == ["pw.si2-rks.blyp", "pw.h3-uks.blyp"]
+    for (row, system), (pbe, control) in zip(pairs[::2], pairs[1::2], strict=True):
+        assert system == control
+        assert row.model["xc"] == "BLYP" and pbe.model["xc"] == "PBE"
+        assert row.model["oracle_assets"] == pbe.model["oracle_assets"]
+        assert deck_settings(row, system) == deck_settings(pbe, control)
+
+
+@pytest.mark.parametrize("suffix", ["", " 0"])
+def test_check_qe_xc_requires_final_blyp_ids(suffix):
+    report = f"Exchange-correlation= BLYP (1 3 1 3 0 0{suffix})"
+    assert adapters.check_qe_xc(report, "BLYP")
+    for invalid in (
+        report.split("(")[0], report.replace("3 1 3", "4 3 4"),
+        report.replace("3", "3x"), report + "\nExchange-correlation= PBE",
+    ):
+        with pytest.raises(ScientificFailure):
+            adapters.check_qe_xc(invalid, "BLYP")
 
 
 def test_pw_pz81_controls_match_geometry_and_occupations():
@@ -527,3 +558,23 @@ def test_cp2k_h3_plus_u_requires_complete_restored_spin_tables():
                     output.replace("spin 2", "spin 1"), output.replace("-1.0", "-1.1", 1)):
         with pytest.raises(ScientificFailure):
             adapters.cp2k_h3_plus_u(invalid, "SZV-GTH-PADE")
+
+
+def test_gpw_mt_acceptance_covers_isolated_water_decks():
+    rows = {
+        Path(row.model["oracle_input"]).stem: row
+        for row in SPEC.rows
+        if row.systems[0].id == "gpw-mt-product-boundary"
+    }
+    assert set(rows) == {"h2o_forces_mt", "lower", "upper", "corner", "padded", "cluster"}
+    for name, row in rows.items():
+        system = row.systems[0]
+        assert "acceptance" in system.tiers and "smoke" not in system.tiers
+        assert system.atomic_numbers == [8, 1, 1] * (4 if name == "cluster" else 1)
+        assert row.model["cell_vectors_angstrom"][0][0] == (12 if name in {"cluster", "padded"} else 10)
+        assert row.model["nonperiodic"] and row.model["stress_kind"] is None
+        assert {p.id for p in row.participants if p.required} == {"atv.cpu", "cp2k.cpu"}
+        assert {c.observable: c.atol for c in row.checks} == {
+            "energy_hartree": 1e-3, "forces_hartree_per_bohr": 1e-3,
+        }
+    assert rows["corner"].systems[0].positions_angstrom[0] == [2.5] * 3

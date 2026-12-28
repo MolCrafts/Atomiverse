@@ -10,11 +10,11 @@ Response and many-body methods on HF/KS references. Legend:
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | ΔSCF / MOM / IMOM | ✓ | ✓ | `UHF::delta_scf` with frozen (IMOM) or updated (MOM) occupied orbitals. Both backends match PySCF 2.15.1 for N₂ and water in STO-3G. |
-| CIS / TDA (RHF) | ✓ | ◐ | CUDA supports dense Cartesian spaces up to 512 orbital pairs. `TDA<RHF>::run` after `RHF::run`. Singlet and triplet energies, transition dipoles and strengths verified for Cartesian CH₂O/6-31G* and CH₄/STO-3G against PySCF 2.15.1 in double, mixed and single modes with FP64 electronic arithmetic. The `regressions/scf/tddft/cis` replay checks complete methane multiplets and exact triplet darkness [evidence](../../regressions/scf/tddft/cis/cis.py) CPU Python exposes both channels through `TDA(rhf).run(n_states, channel)`. |
+| CIS / TDA (RHF) | ✓ | ◐ | CUDA supports dense Cartesian spaces up to 512 orbital pairs. `TDA<RHF>::run` after `RHF::run`. Singlet and triplet energies, transition dipoles and strengths verified for Cartesian CH₂O/6-31G* and CH₄/STO-3G against PySCF 2.15.1 in double, mixed and single modes with FP64 electronic arithmetic. The `regressions/scf/tddft/cis` replay checks complete methane multiplets and exact triplet darkness [evidence](../../regressions/scf/tddft/cis/cis.py) CPU Python exposes both channels through `TDA(rhf).run(n_states, channel)`. CPU restarted Davidson matches PySCF 2.15.1 for the eight lowest singlets and triplets on 8- and 16-water chains in Cartesian STO-3G. [evidence](../../regressions/scf/tddft/cis/chains.jsonl) |
 | Spin-conserving CIS / TDA (UHF) | ✓ | ✓ | `TDA<UHF>::run` after `UHF::run`. PySCF 2.15.1, Cartesian STO-3G, triplet O₂ and doublet H₂O⁺, all 30 and 22 roots. Dense limit 512 singles across both spins. CPU Python `UHFTDA(mf).run(n_states)` also matches PySCF 2.15.1 on all 511 roots of H32⁺. [evidence](../../regressions/scf/tddft/uhf-tda-h32.json) |
 | TDHF / RPA (RHF) | ✓ | ◐ | `TDHF<RHF>::run` after `RHF::run`. CUDA supports Cartesian RHF up to 215 basis functions, with dense response storage. Both spin channels match PySCF 2.15.1 for CH₂O (eight roots, 6-31G*), CH₄ (20 roots, STO-3G) and a water trimer (first root, 6-31G*) in double, mixed and single modes with FP64 electronic arithmetic. Debug logs include metric and residual norms. [evidence](../../regressions/scf/tddft/tdhf) Python exposes both channels through `TDHF(rhf).run(n_states, channel)`. [evidence](../../regressions/scf/tddft/tdhf/tdhf.py) |
 | CIS(D) | ✓ | ○ | `CISD<RHF>::run` after `RHF::run`. Not an `RHF` member |
-| TDA-TDDFT (RKS) | ✓ | ○ | `TDA<RKS>::run` (`pyscf.tdscf.rks.TDA`). LDA/GGA/global hybrids, singlet + triplet; range-separated hybrids throw a ValueError in Python. `RKSTDA(mf).run` reproduces PySCF LSDA and B3LYP roots in both spin channels. [evidence](../../regressions/scf/tddft/rks-tda.jsonl) |
+| TDA-TDDFT (RKS) | ✓ | ○ | Restricted TDA singlets and triplets with LDA, GGA, global hybrids and CAM-B3LYP. RKSTDA reproduces PySCF roots for both channels. [LSDA and B3LYP](../../regressions/scf/tddft/rks-tda.jsonl) [CAM-B3LYP](../../regressions/scf/tddft/td-rsh/td-rsh.jsonl) |
 | TDA-TDDFT (UKS) | ✓ | ○ | `TDA<UKS>::run` (`pyscf.tdscf.uks.TDA`). Spin-conserving LSDA through Python `UKSTDA(mf).run(n_states)` against PySCF 2.15.1 (O₂ and H₂O⁺). [evidence](../../regressions/scf/tddft) |
 | Full LR-TDDFT (RKS) | ✓ | ○ | `TDDFT<RKS>::run` (`pyscf.tdscf.rks.TDDFT`). Casida A/B, singlet + triplet; range-separated hybrids throw a ValueError in Python. `TDDFT(mf).run` reproduces PySCF PBE and B3LYP spectra. [evidence](../../regressions/scf/tddft/rks-tddft.jsonl) |
 | Full LR-TDDFT (UKS) | ✓ | ○ | `TDDFT<UKS>::run` (`pyscf.tdscf.uks.TDDFT`). Pure LSDA via Python `TDDFT(mf).run`. The PySCF pin uses `tdscf.TDDFT`, which selects `CasidaTDDFT` for LSDA. [evidence](../../regressions/scf/tddft/uks-tddft.jsonl) |
@@ -23,8 +23,8 @@ Response and many-body methods on HF/KS references. Legend:
 | TDA NAC vectors | ✓ | ○ | `TDA<RHF>::nac_vectors`. No FSSH consumer yet. RHF singlet vectors and norms through TDA.nac_vectors and TDA.nac_strength. PySCF 2.15.1 spin determinant overlaps for water and formaldehyde. [evidence](../../regressions/scf/tddft/tda-nac) |
 | Real-time TDHF (RHF) | ◐ | ◐ | `RTTDHF::run(frame)` with fixed nuclei and an electric impulse. Frozen and self-consistent evolution. CUDA requires conditional graphs, unshifted molecular RHF through g and a dense ERI tensor with at most 215 Cartesian orbitals. H₂ and water STO-3G pins in `regressions/scf/rt-td`. |
 | Real-time TDDFT | ○ | ○ | |
-| CVS TDDFT | ○ | ○ | |
-| REW TDDFT | ○ | ○ | |
+| CVS TDDFT | ✓ | ○ | [evidence](../../regressions/scf/tddft/cvs-rew) |
+| REW TDDFT | ✓ | ○ | [evidence](../../regressions/scf/tddft/cvs-rew) |
 
 ## 2. ADC
 
@@ -42,10 +42,11 @@ Response and many-body methods on HF/KS references. Legend:
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | EOM-EE-CCSD | ✓ | ○ | `CCSD<RHF>::eom_ee_ccsd` (singlet). Not an `RHF` member |
-| EOM-IP / EA-CCSD | ✓ | ○ | `CCSD<RHF>::eom_ip_ccsd` / `eom_ea_ccsd` |
+| EOM-IP / EA-CCSD | ✓ | ○ | `CCSD<RHF>::eom_ip_ccsd` / `eom_ea_ccsd` CCSD.eom_ip_ccsd and CCSD.eom_ea_ccsd return spatial roots and right residuals. [evidence](../../regressions/scf/eom-cc/charged) |
+| CVS-EOM-IP-CCSD | ✓ | ○ | Restricted core-hole ionization with all-electron CCSD amplitudes. [evidence](../../regressions/scf/eom-cc/cvs-ip) |
 | EOM-SF-CCSD | ✓ | ○ | `CCSD<UHF>::eom_sf_ccsd` |
 | EOM-CC2 | ✓ | ○ | `CC2<RHF>::eom_cc2` |
-| EOM-DIP / DEA / CVS / STEOM / gradients | ○ | ○ | |
+| EOM-DIP / DEA / other CVS channels / STEOM / gradients | ○ | ○ |  |
 
 ## 4. Simplified / tight-binding response
 

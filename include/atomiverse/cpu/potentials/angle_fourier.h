@@ -3,6 +3,7 @@
 /// (c7ae612a9497437412cb787b78769570f48653dd). Copyright (2003) Sandia Corporation. GNU GPL.
 #pragma once
 
+#include "atomiverse/core/internal/angle_fourier.h"
 #include <string>
 #include <vector>
 
@@ -25,6 +26,10 @@ class AngleFourier : public Potential {
     /// @throws std::invalid_argument for empty, unequal or nonfinite tables.
     AngleFourier(const std::vector<double>& K, const std::vector<double>& C0,
                  const std::vector<double>& C1, const std::vector<double>& C2);
+    /// @brief Inspect the validated coefficients in zero-based angle type order.
+    /// @return Borrowed rows with scale in run energy units and dimensionless c0, c1, c2.
+    const auto& rows() const noexcept { return coeffs_; }
+
     /// @brief Identify the component.
     /// @return Style name.
     std::string name() const override { return "fourier_angle"; }
@@ -57,10 +62,7 @@ class AngleFourier : public Potential {
     void launch(const LaunchContext& ctx) final;
 
   private:
-    struct Coefficients {
-        double scale, c0, c1, c2;
-    };
-    std::vector<Coefficients> coeffs_;
+    std::vector<ATV::internal::FourierRow> coeffs_;
     md::DropTally drops_;
     /// @brief Resolved-tuple cache; rebuilt on migration / halo full rebuild.
     md::BondedTupleCache cache_;

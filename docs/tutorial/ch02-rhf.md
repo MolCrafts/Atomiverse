@@ -250,6 +250,28 @@ for depth, start in [(2, 1), (8, 4)]:
     print(depth, start, rhf.converged(), rhf.iterations(), rhf.energy())  # Ha
 ```
 
+For a converged molecular RHF ground state, damping can change the number
+of cycles. The force at the same occupied subspace should stay the same.
+DIIS can still change the orbital energies used in the last diagonalization.
+For the overlap derivative, Atomiverse projects the physical Fock matrix
+into the occupied subspace. This keeps the force consistent with the
+converged density.
+
+Using the water Frame above, compare the signed forces in eV/Å. Each
+call also writes the three force columns `fx`, `fy`, and `fz` on the Frame.
+
+```python
+for damping in (0.0, 0.1):
+    method = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+    method.init_guess = "hcore"
+    method.damping = damping
+    method.diis_start_cycle = 5
+    method.conv_tol_grad = 1e-8
+    forces = method.forces(frame)
+    assert method.converged()
+    print(damping, method.iterations(), forces)
+```
+
 **Level shift** (Saunders & Hillier, *Int. J. Quantum Chem.* **7**, 699
 (1973), DOI [10.1002/qua.560070407](https://doi.org/10.1002/qua.560070407))
 attacks the oscillation mechanism directly. Shifting the Fock matrix by
