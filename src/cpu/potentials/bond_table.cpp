@@ -1,6 +1,7 @@
+#include "atomiverse/cpu/potentials/internal/clamped_spline.h"
 // Linear lookup convention from LAMMPS stable_22Jul2025 MOLECULE/bond_table.cpp.
-#include "atomiverse/cpu/potentials/bond_table.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/potentials/bond_table.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 #include <algorithm>
@@ -10,33 +11,6 @@
 #include <string_view>
 
 namespace ATV::cpu {
-namespace {
-// Clamped cubic spline. Eliminate the lower diagonal, then solve for
-// second derivatives from right to left.
-std::vector<double> curvature(const std::vector<double>& x,
-                              const std::vector<double>& y, double left,
-                              double right) {
-    const auto n = x.size();
-    std::vector<double> upper(n), rhs(n);
-    auto slope = [&](std::size_t i) {
-        return (y[i + 1] - y[i]) / (x[i + 1] - x[i]);
-    };
-    upper[0] = 0.5;
-    rhs[0] = 3 * (slope(0) - left) / (x[1] - x[0]);
-    for (std::size_t i = 1; i + 1 < n; ++i) {
-        double a = x[i] - x[i - 1], b = x[i + 1] - x[i];
-        double diag = 2 * (a + b) - a * upper[i - 1];
-        upper[i] = b / diag;
-        rhs[i] = (6 * (slope(i) - slope(i - 1)) - a * rhs[i - 1]) / diag;
-    }
-    rhs.back() =
-        (6 * (right - slope(n - 2)) / (x.back() - x[n - 2]) - rhs[n - 2])
-        / (2 - upper[n - 2]);
-    for (std::size_t i = n - 1; i > 0; --i)
-        rhs[i - 1] -= upper[i - 1] * rhs[i];
-    return rhs;
-}
-} // namespace
 BondTable::BondTable(
     const std::vector<std::vector<double>>& radii,
     const std::vector<std::vector<double>>& energies,
@@ -71,8 +45,8 @@ BondTable::BondTable(
         if (!std::isfinite(slopes[0]) || !std::isfinite(slopes[1]))
             throw std::invalid_argument(
                 "BondTable: use finite endpoint derivatives");
-        auto de = curvature(x, e, -f.front(), -f.back()),
-             df = curvature(x, f, slopes[0], slopes[1]);
+        auto de = internal::curvature(x, e, -f.front(), -f.back()),
+             df = internal::curvature(x, f, slopes[0], slopes[1]);
         Grid grid{x.front(),       step,
                   1 / step,        std::max(0., x.front() - step),
                   x.back() + step, {}};
@@ -80,17 +54,9 @@ BondTable::BondTable(
         v.resize(points);
         std::size_t i = 0;
         for (int k = 0; k < points; ++k) {
-            double r = grid.lo + k * step;
-            while (i + 2 < n && x[i + 1] < r)
-                ++i;
-            double h = x[i + 1] - x[i], a = (x[i + 1] - r) / h,
-                   b = (r - x[i]) / h;
-            auto sample = [&](const auto& y, const auto& d) {
-                return a * y[i] + b * y[i + 1]
-                       + ((a * a * a - a) * d[i] + (b * b * b - b) * d[i + 1])
-                             * h * h / 6;
-            };
-            v[k] = {sample(e, de), sample(f, df), 0, 0};
+            const auto [energy, force] =
+                internal::sample_spline(x, e, f, de, df, grid.lo + k * step, i);
+            v[k] = {energy, force, 0, 0};
             if (k) {
                 v[k - 1].de = v[k].energy - v[k - 1].energy;
                 v[k - 1].df = v[k].force - v[k - 1].force;

@@ -1360,6 +1360,18 @@ void bind_potentials(nb::module_& m) {
                       std::vector<double>, std::vector<double>>(),
              nb::arg("K"), nb::arg("C0"), nb::arg("C1"), nb::arg("C2"));
 
+    nb::class_<cpu::AngleTable, cpu::Component>(
+        m, "AngleTable",
+        "Tabulated bending for local Evaluate and MD. Supply one row per "
+        "zero-based angle type, from 0 to 180 degrees, energy in run units "
+        "and signed force in energy/degree. Optional fp pairs give force "
+        "slopes in energy/degree² (None uses secants). Clamped splines "
+        "resample each column before linear or spline lookup.")
+        .def(nb::init<Samples, Samples, Samples, int, std::string, Slopes>(),
+             nb::arg("angles_deg"), nb::arg("energies"),
+             nb::arg("forces_per_degree"), nb::arg("points"),
+             nb::arg("interpolation") = "linear", nb::arg("fp") = Slopes{});
+
     nb::class_<cpu::task::AngleCosineParams>(
         m, "AngleCosine",
         "Cosine angle potential V = K(1 + cos theta) (LAMMPS `angle_style "

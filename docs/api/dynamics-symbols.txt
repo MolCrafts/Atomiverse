@@ -1,5 +1,6 @@
 ::: ATV::cpu::AngleCharmm
 ::: ATV::cpu::AngleFourier
+::: ATV::cpu::AngleTable
 ::: ATV::cpu::bias::AngleCV
 ::: ATV::cpu::bias::DihedralCV
 ::: ATV::cpu::bias::DistanceCV

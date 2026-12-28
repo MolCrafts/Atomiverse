@@ -522,6 +522,7 @@ NB_MODULE(_atomiverse, m) {
                                    || dynamic_cast<const BondMorse*>(c)
                                    || dynamic_cast<const BondTable*>(c)
                                    || dynamic_cast<const Angle*>(c)
+                                   || dynamic_cast<const AngleTable*>(c)
                                    || standard_stage(c);
                         }))
                     special = SpecialList::omit;
