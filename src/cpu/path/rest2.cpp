@@ -32,6 +32,27 @@ struct alignas(64) Trial {
         forces[j][1] -= fy;
         forces[j][2] -= fz;
     }
+    static void reduce(const std::vector<Trial>& trials, Frame& out,
+                       const TagIndex* rows = nullptr) {
+        auto fx = out.span(kAtom_fx), fy = out.span(kAtom_fy),
+             fz = out.span(kAtom_fz);
+        auto& stress = out.meta.get(kStress);
+        stress = {};
+        for (const auto& t : trials)
+            t.virial.flush_to(stress);
+        const auto tags = out.span(kAtom_tag);
+        const int n = out.nlocal();
+        for (int i = 0; i < n; ++i) {
+            const int j = rows ? rows->at(tags[i]) : i;
+            std::array<double, 3> sum{};
+            for (const auto& t : trials)
+                for (int d = 0; d < 3; ++d)
+                    sum[d] += t.forces[j][d];
+            fx[i] = sum[0];
+            fy[i] = sum[1];
+            fz[i] = sum[2];
+        }
+    }
 };
 // Visit the second configuration without a physical time step. The normal
 // Verlet displacement check decides whether the half list is still valid.
@@ -340,21 +361,7 @@ struct Rest2::State {
         if (singular)
             throw std::runtime_error(
                 "singular pair interaction at coincident sites");
-        auto fx = f.span(kAtom_fx), fy = f.span(kAtom_fy),
-             fz = f.span(kAtom_fz);
-        auto& stress = f.meta.get(kStress);
-        stress = {};
-        for (auto& t : current)
-            t.virial.flush_to(stress);
-        for (int i = 0; i < n; ++i) {
-            Channels sum{};
-            for (auto& t : current)
-                for (int d = 0; d < 3; ++d)
-                    sum[d] += t.forces[i][d];
-            fx[i] = sum[0];
-            fy[i] = sum[1];
-            fz[i] = sum[2];
-        }
+        Trial::reduce(current, f);
         finish(h, w, other);
     }
     void run(const Rest2& h, Channels w, Channels other = {},
@@ -460,25 +467,7 @@ struct Rest2::State {
         f.meta.get(kEnergyBond) = bond_energy;
     }
     void receive(Frame& out, double u) const {
-        const auto& rows = f.meta.get(kTagIndex);
-        auto tags = out.span(kAtom_tag);
-        auto fx = out.span(kAtom_fx), fy = out.span(kAtom_fy),
-             fz = out.span(kAtom_fz);
-        const int n = out.nlocal();
-        for (int i = 0; i < n; ++i) {
-            int j = rows.at(tags[i]);
-            std::array<double, 3> v{};
-            for (const auto& t : pairs.trial)
-                for (int k = 0; k < 3; ++k)
-                    v[k] += t.forces[j][k];
-            fx[i] = v[0];
-            fy[i] = v[1];
-            fz[i] = v[2];
-        }
-        auto& stress = out.meta.get(kStress);
-        stress = {};
-        for (const auto& t : pairs.trial)
-            t.virial.flush_to(stress);
+        Trial::reduce(pairs.trial, out, &f.meta.get(kTagIndex));
         out.meta.get(kEnergy) = u;
         out.meta.get(kEnergyPair) = other_pair;
         out.meta.get(kEnergyBond) = other_bond;
