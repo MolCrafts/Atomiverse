@@ -187,7 +187,7 @@ class TestPwKnobDefaults:
                 method = _cpp.CudaPW(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY,
                                      k_mesh=mesh)
                 method.smearing = filling
-                for solve in (method.run, method.forces, method.stress):
+                for solve in (method.calc_energy, method.calc_forces, method.calc_stress):
                     with pytest.raises(ValueError, match="CudaPW requires"):
                         solve(frame)
 

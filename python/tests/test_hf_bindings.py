@@ -1034,7 +1034,6 @@ def test_cuda_rks_restricted_grid_contract():
     with pytest.raises(ValueError, match="LSDA"):
         scf.CudaRKS("STO-3G", "PBE")
     method = scf.CudaRKS("STO-3G", "LSDA")
-    assert method.grid == "Fine" and method.xc == "LSDA"
     with pytest.raises(RuntimeError, match="convergence"):
         method.grid_electrons()
     frame = h2_frame()

@@ -4381,5 +4381,5 @@ module) and writes `ethanol.mol2` / `ethanol.frcmod` to the working directory.
 ## Next steps
 
 - **Benchmarks** — `python -m benchmarks` (see `benchmarks/README.md`).
-- **Tests** — `python/tests/test_surface.py` documents the exact exported
-  surface and its fail-loud contract.
+- **Tests** — `python/tests` shows every class in use; `regressions` checks the
+  physical principles.

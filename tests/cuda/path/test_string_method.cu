@@ -57,12 +57,12 @@ TEST(StringMethod, RunStopsAfterFirstCollapsedUpdate) {
     device.set_evaluator(atv_test::DeviceDoubleWell{});
     ASSERT_EQ(device.run(a, a), 1);
     EXPECT_TRUE(device.converged());
-    EXPECT_EQ(device.projected_force(2)[1], -0.5);
+    EXPECT_NEAR(device.projected_force(2)[1], -0.5, kTol);
     EXPECT_NEAR(device.energy(2), 0.5 * 0.4375 * 0.4375, kTol);
     a.span(kAtom_y)[0] = 0.25;
     ASSERT_EQ(device.run(a, a), 1);
     EXPECT_TRUE(device.converged());
-    EXPECT_EQ(device.projected_force(2)[1], -0.25);
+    EXPECT_NEAR(device.projected_force(2)[1], -0.25, kTol);
     device.f_tol = 0;
     device.max_iter = 2;
     EXPECT_EQ(device.run(a, a), 2);

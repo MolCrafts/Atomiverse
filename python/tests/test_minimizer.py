@@ -380,7 +380,7 @@ if hasattr(_cpp, "_CudaMinimize") and hasattr(_cpp, "_CudaAM1"):
         from atomiverse.minimizer import SteepestDescent
 
         opt = Minimize(device="cuda")
-        electronic = getattr(atv.scf if hasattr(atv.scf, method) else atv.gpw, method)(device="cuda")
+        electronic = getattr(atv.semiempirical, method)(device="cuda")
         if optimizer_first:
             opt.set_optimizer(optimizer)
             with pytest.raises(ValueError, match="CUDA CG and FIRE require harmonic"):

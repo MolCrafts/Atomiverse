@@ -372,7 +372,7 @@ class TestAM1:
 
         if not hasattr(_cpp, "_Cuda" + factory.__name__):
             pytest.skip("CUDA binding not built")
-        with pytest.raises(ValueError, match="neutral closed-shell"):
+        with pytest.raises(ValueError, match="zero charge|closed-shell molecules only"):
             factory(device="cuda", **identity)
 
 
