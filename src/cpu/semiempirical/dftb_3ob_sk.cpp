@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 #include <algorithm>
@@ -7,13 +8,6 @@
 // library for the same reason `eigensolve.h` declares its LAPACK entry points
 // by hand: these are rank-k updates on raw buffers in the SCC inner loop, and
 // they must not go through an expression-template temporary.
-extern "C" {
-void dgemm_(const char* transa, const char* transb, const int* m, const int* n,
-            const int* k, const double* alpha, const double* a, const int* lda,
-            const double* b, const int* ldb, const double* beta, double* c,
-            const int* ldc);
-}
-
 namespace ATV::cpu::semiempirical::internal {
 using basis_data::kDftb3obElements;
 using basis_data::kDftb3obNElements;

@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/semiempirical/gfn2.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "xtb_basis.h"
 
 #include <algorithm>
 #include <array>
@@ -69,7 +70,7 @@ using basis_data::kGfn2NElements;
 using basis_data::kGfn2Rexp;
 using basis_data::kGfn2Wexp;
 
-constexpr double kPi = 3.14159265358979323846;
+using internal::basis::kPi;
 constexpr double kBohr = units::kAngstromInBohr;
 
 const Gfn2ElementRow& element_row(int z) {
@@ -88,48 +89,6 @@ int n_ao_of(const Gfn2ElementRow& e) {
     for (int s = 0; s < e.n_shell; ++s)
         n += 2 * e.l[s] + 1;
     return n;
-}
-
-// Stewart STO-nG. 1s n=3; 2s/2p n=4.
-void sto_ng(int n_prim, int pqn, int l, double zeta, double* alpha,
-            double* coeff) {
-    const double z2 = zeta * zeta;
-    if (n_prim == 3 && pqn == 1 && l == 0) {
-        alpha[0] = 2.227660584 * z2;
-        alpha[1] = 0.4057711562 * z2;
-        alpha[2] = 0.1098175104 * z2;
-        coeff[0] = 0.1543289673;
-        coeff[1] = 0.5353281423;
-        coeff[2] = 0.4446345422;
-    } else if (n_prim == 4 && pqn == 2 && l == 0) {
-        alpha[0] = 11.61525551 * z2;
-        alpha[1] = 2.000243111 * z2;
-        alpha[2] = 0.1607280687 * z2;
-        alpha[3] = 0.06125744532 * z2;
-        coeff[0] = -0.01198411747;
-        coeff[1] = -0.05472052539;
-        coeff[2] = 0.5805587176;
-        coeff[3] = 0.4770079976;
-    } else if (n_prim == 4 && pqn == 2 && l == 1) {
-        alpha[0] = 1.798260992 * z2;
-        alpha[1] = 0.4662622228 * z2;
-        alpha[2] = 0.1643718620 * z2;
-        alpha[3] = 0.06543927065 * z2;
-        coeff[0] = 0.05713170255;
-        coeff[1] = 0.2857455515;
-        coeff[2] = 0.5517873105;
-        coeff[3] = 0.2632314924;
-    } else {
-        throw std::runtime_error("GFN2: STO-nG expansion not tabulated for "
-                                 "this (n_prim,pqn,l)");
-    }
-    const double top = 2.0 / kPi;
-    const double dfact = (l == 0) ? 1.0 : 1.0; // (2l-1)!! ; l=0,1 → 1
-    for (int p = 0; p < n_prim; ++p) {
-        const double a = alpha[p];
-        coeff[p] *= std::pow(top * a, 0.75) * std::pow(std::sqrt(4.0 * a), l)
-                    / std::sqrt(dfact);
-    }
 }
 
 struct Shell {
@@ -596,7 +555,8 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
             sh.ao0 = iao;
             sh.partner_begin = iao;
             sh.zeta = e.zeta[s];
-            sto_ng(sh.n_prim, e.pqn[s], sh.l, sh.zeta, sh.alpha, sh.coeff);
+            internal::basis::sto_ng(sh.n_prim, e.pqn[s], sh.l, sh.zeta,
+                                    sh.alpha, sh.coeff);
             sh.min_alpha = *std::min_element(sh.alpha, sh.alpha + sh.n_prim);
             shells[static_cast<std::size_t>(ish)] = sh;
             const int nao = 2 * sh.l + 1;

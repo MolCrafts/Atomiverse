@@ -11,17 +11,11 @@
 
 #include <xtensor-blas/xlinalg.hpp>
 
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
 
 extern "C" {
 // Fortran BLAS/LAPACK, the vocabulary of cpu/linalg/orbital_tangent.cpp.
-void dgemm_(const char* transa, const char* transb, const int* m, const int* n,
-            const int* k, const double* alpha, const double* a, const int* lda,
-            const double* b, const int* ldb, const double* beta, double* c,
-            const int* ldc);
-void dsyrk_(const char* uplo, const char* trans, const int* n, const int* k,
-            const double* alpha, const double* a, const int* lda,
-            const double* beta, double* c, const int* ldc);
 void dpotrf_(const char* uplo, const int* n, double* a, const int* lda,
              int* info);
 void dtrsm_(const char* side, const char* uplo, const char* transa,

@@ -16,6 +16,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/pulay_coefficients.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_derivative.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
@@ -27,14 +28,6 @@
 #include "atomiverse/semiempirical/nddo_geometry.h"
 #include "atomiverse/semiempirical/nddo_parameters.h"
 #include "atomiverse/semiempirical/rm1_parameters.h"
-
-extern "C" {
-// Fortran BLAS, the vocabulary of cpu/linalg/orbital_tangent.cpp's zgemm_.
-void dgemm_(const char* transa, const char* transb, const int* m, const int* n,
-            const int* k, const double* alpha, const double* a, const int* lda,
-            const double* b, const int* ldb, const double* beta, double* c,
-            const int* ldc);
-}
 
 namespace ATV {
 namespace cpu {

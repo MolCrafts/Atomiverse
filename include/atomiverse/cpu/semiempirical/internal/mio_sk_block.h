@@ -37,16 +37,14 @@ namespace internal {
 /// S dimensionless, derivatives per Å.
 class MioSketchPair {
   public:
-    /// @brief Bind one ordered element pair and its static SK row.
+    /// @brief Bind one ordered element pair.
     /// @param a Element row of atom A (the block's row atom).
     /// @param b Element row of atom B (the block's column atom).
-    /// @param sk Legacy sketch row; ignored — radial data come from MioSkTable.
     /// @note Holds references to `constexpr` static table rows — construct at
     ///       the use site, do not outlive the caller's frame.
     MioSketchPair(const basis_data::DftbElementRow& a,
-                  const basis_data::DftbElementRow& b,
-                  const basis_data::DftbPairSkRow& sk)
-        : a_(a), b_(b), sk_(sk) {}
+                  const basis_data::DftbElementRow& b)
+        : a_(a), b_(b) {}
 
     /// @brief Accumulate the directed A→B \f$H^0\f$ / \f$S\f$ block.
     /// @param dx Bond x component \f$R_{Bx}-R_{Ax}\f$ [Å].
@@ -83,7 +81,6 @@ class MioSketchPair {
   private:
     const basis_data::DftbElementRow& a_;
     const basis_data::DftbElementRow& b_;
-    const basis_data::DftbPairSkRow& sk_;
 };
 
 } // namespace internal

@@ -20,6 +20,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_block.h"
@@ -28,24 +29,14 @@
 
 // Column-major GEMM, same binding as the DFTB2 density build: a rank-n_occ
 // update on raw buffers, not an expression-template temporary.
-extern "C" {
-void dgemm_(const char* transa, const char* transb, const int* m, const int* n,
-            const int* k, const double* alpha, const double* a, const int* lda,
-            const double* b, const int* ldb, const double* beta, double* c,
-            const int* ldc);
-}
-
 namespace ATV {
 namespace cpu {
 namespace semiempirical {
 namespace {
 
 using basis_data::DftbElementRow;
-using basis_data::DftbPairSkRow;
 using basis_data::kDftbElements;
 using basis_data::kDftbNElements;
-using basis_data::kDftbNPairSk;
-using basis_data::kDftbPairSk;
 
 const DftbElementRow& element_row(int z) {
     for (std::size_t i = 0; i < kDftbNElements; ++i)
@@ -53,14 +44,6 @@ const DftbElementRow& element_row(int z) {
             return kDftbElements[i];
     throw std::runtime_error("DFTB0: unsupported element Z=" + std::to_string(z)
                              + " (static mio-1-1 tables cover H/C/N/O only)");
-}
-
-const DftbPairSkRow& pair_sk(int za, int zb) {
-    for (std::size_t i = 0; i < kDftbNPairSk; ++i)
-        if (kDftbPairSk[i].z_a == za && kDftbPairSk[i].z_b == zb)
-            return kDftbPairSk[i];
-    throw std::runtime_error("DFTB0: no SK table for pair Z="
-                             + std::to_string(za) + "-" + std::to_string(zb));
 }
 
 } // namespace
@@ -178,12 +161,10 @@ void DFTB0::Workspace::assemble(const Frame& f) {
             if (r > rcut)
                 continue;
             const int ib = ao0[static_cast<std::size_t>(b)];
-            const auto& sk_ab = pair_sk(type[a], type[b]);
-            const auto& sk_ba = pair_sk(type[b], type[a]);
-            internal::MioSketchPair{ea, eb, sk_ab}.add_block(dx, dy, dz, r, H0,
-                                                             S, ia, ib);
-            internal::MioSketchPair{eb, ea, sk_ba}.add_block(-dx, -dy, -dz, r,
-                                                             H0, S, ib, ia);
+            internal::MioSketchPair{ea, eb}.add_block(dx, dy, dz, r, H0, S, ia,
+                                                      ib);
+            internal::MioSketchPair{eb, ea}.add_block(-dx, -dy, -dz, r, H0, S,
+                                                      ib, ia);
         }
     }
 
@@ -347,8 +328,7 @@ void DFTB0::Workspace::analytic_forces(const Frame& f) {
 
             const double rcut = internal::MioSkTable{ea.z, eb.z}.cutoff();
             if (r <= rcut) {
-                const auto& sk = pair_sk(type[a], type[b]);
-                internal::MioSketchPair{ea, eb, sk}.set_block_derivative(
+                internal::MioSketchPair{ea, eb}.set_block_derivative(
                     dx, dy, dz, r, dH0, dS, 0, 0);
                 for (int k = 0; k < 3; ++k) {
                     double acc = 0;

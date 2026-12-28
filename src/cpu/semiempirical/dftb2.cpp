@@ -73,11 +73,8 @@ constexpr const char* kDftbSpinHowto =
 
 using basis_data::Dftb3obElement;
 using basis_data::DftbElementRow;
-using basis_data::DftbPairSkRow;
 using basis_data::kDftbElements;
 using basis_data::kDftbNElements;
-using basis_data::kDftbNPairSk;
-using basis_data::kDftbPairSk;
 using internal::analytic_forces_3ob;
 using internal::build_density;
 using internal::element_3ob;
@@ -99,14 +96,6 @@ const DftbElementRow& element_row(int z) {
             return kDftbElements[i];
     throw std::runtime_error("DFTB2: unsupported element Z=" + std::to_string(z)
                              + " (static mio-style tables cover H/C/N/O only)");
-}
-
-const DftbPairSkRow& pair_sk(int za, int zb) {
-    for (std::size_t i = 0; i < kDftbNPairSk; ++i)
-        if (kDftbPairSk[i].z_a == za && kDftbPairSk[i].z_b == zb)
-            return kDftbPairSk[i];
-    throw std::runtime_error("DFTB2: no SK table for pair Z="
-                             + std::to_string(za) + "-" + std::to_string(zb));
 }
 
 /// Retained iterates in the Anderson charge mixer (dimensionless).
@@ -352,7 +341,6 @@ void build_h0_s(int n_at, int n_ao,
             const double yb = static_cast<double>(y[b]);
             const double zb = static_cast<double>(z[b]);
             const double rcut = pair_rcut_A(ea, eb, type[a], type[b]);
-            const auto& sk = pair_sk(type[a], type[b]);
             for (const auto& T : images) {
                 const double dx = xb + T.tx - xa;
                 const double dy = yb + T.ty - ya;
@@ -360,8 +348,8 @@ void build_h0_s(int n_at, int n_ao,
                 const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
                 if (r < 1e-12 || r > rcut)
                     continue;
-                internal::MioSketchPair{ea, eb, sk}.add_block(dx, dy, dz, r, H0,
-                                                              S, ia, ib);
+                internal::MioSketchPair{ea, eb}.add_block(dx, dy, dz, r, H0, S,
+                                                          ia, ib);
             }
         }
     }
@@ -479,9 +467,9 @@ Cplx bloch_phase(const double kappa[3], int n0, int n1, int n2) {
 
 /// Write directed real SK block scaled by complex phase into H0/S.
 void fill_sk_block_phased(const DftbElementRow& ea, const DftbElementRow& eb,
-                          const DftbPairSkRow& sk, double dx, double dy,
-                          double dz, double r, const Cplx& phase,
-                          CplxMatrix& H0, CplxMatrix& S, int ia0, int ib0) {
+                          double dx, double dy, double dz, double r,
+                          const Cplx& phase, CplxMatrix& H0, CplxMatrix& S,
+                          int ia0, int ib0) {
     // Stage into a tiny real scratch via the shared MioSketchPair kernel
     // (transcribed mio-1-1), then phase-multiply into complex H0/S.
     if (r < 1e-12)
@@ -491,8 +479,8 @@ void fill_sk_block_phased(const DftbElementRow& ea, const DftbElementRow& eb,
     linalg::RealMatrix h_scratch = xt::zeros<double>({na, nb});
     linalg::RealMatrix s_scratch = xt::zeros<double>({na, nb});
     // add_block indexes (ia0+i, ib0+j); stage at origin of the scratch.
-    internal::MioSketchPair{ea, eb, sk}.add_block(dx, dy, dz, r, h_scratch,
-                                                  s_scratch, 0, 0);
+    internal::MioSketchPair{ea, eb}.add_block(dx, dy, dz, r, h_scratch,
+                                              s_scratch, 0, 0);
     for (int i = 0; i < na; ++i)
         for (int j = 0; j < nb; ++j) {
             H0(ia0 + i, ib0 + j) += phase * h_scratch(i, j);
@@ -549,7 +537,6 @@ void build_h0_s_k(int n_at, int n_ao,
             const double yb = static_cast<double>(y[b]);
             const double zb = static_cast<double>(z[b]);
             const double rcut = pair_rcut_A(ea, eb, type[a], type[b]);
-            const auto& sk = pair_sk(type[a], type[b]);
             for (const auto& T : images) {
                 const double dx = xb + T.tx - xa;
                 const double dy = yb + T.ty - ya;
@@ -558,8 +545,8 @@ void build_h0_s_k(int n_at, int n_ao,
                 if (r < 1e-12 || r > rcut)
                     continue;
                 const Cplx phase = bloch_phase(kappa, T.n0, T.n1, T.n2);
-                fill_sk_block_phased(ea, eb, sk, dx, dy, dz, r, phase, H0, S,
-                                     ia, ib);
+                fill_sk_block_phased(ea, eb, dx, dy, dz, r, phase, H0, S, ia,
+                                     ib);
             }
         }
     }
@@ -783,7 +770,6 @@ void analytic_forces_stress(
             const double yb = static_cast<double>(y[b]);
             const double zb = static_cast<double>(z[b]);
             const double rcut = pair_rcut_A(ea, eb, type[a], type[b]);
-            const auto& sk = pair_sk(type[a], type[b]);
             const double shift_a = 0.5
                                    * (eps_at_a[static_cast<std::size_t>(a)]
                                       + eps_at_a[static_cast<std::size_t>(b)]);
@@ -805,7 +791,7 @@ void analytic_forces_stress(
                 double F_a[3] = {0, 0, 0};
 
                 if (r <= rcut) {
-                    internal::MioSketchPair{ea, eb, sk}.set_block_derivative(
+                    internal::MioSketchPair{ea, eb}.set_block_derivative(
                         dx, dy, dz, r, dH0, dS, 0, 0);
                     for (int k = 0; k < 3; ++k) {
                         double acc = 0;
@@ -875,7 +861,6 @@ void analytic_forces_stress(
             const int ia = ao0[static_cast<std::size_t>(a)];
             const int na = ea.n_ao;
             const double rcut = pair_rcut_A(ea, ea, type[a], type[a]);
-            const auto& sk = pair_sk(type[a], type[a]);
             // ½(V_A + V_A) — the same Mulliken split as the a<b blocks.
             // ½(ε_A + ε_A) = ε_A — the same Mulliken split as the a<b
             // blocks, spin-resolved like them.
@@ -887,7 +872,7 @@ void analytic_forces_stress(
                 if (r < 1e-12 || r > rcut)
                     continue;
                 const double dir[3] = {T.tx / r, T.ty / r, T.tz / r};
-                internal::MioSketchPair{ea, ea, sk}.set_block_derivative(
+                internal::MioSketchPair{ea, ea}.set_block_derivative(
                     T.tx, T.ty, T.tz, r, dH0, dS, 0, 0);
                 // Factor 1: the image walk already visits both T and −T, and
                 // the (a,a) block is contracted whole, not upper-triangle only.
@@ -1067,7 +1052,6 @@ void analytic_forces_restricted_kmesh(
             const double yb = static_cast<double>(y[b]);
             const double zb = static_cast<double>(z[b]);
             const double rcut = pair_rcut_A(ea, eb, type[a], type[b]);
-            const auto& sk = pair_sk(type[a], type[b]);
             const double shift = 0.5
                                  * (dV[static_cast<std::size_t>(a)]
                                     + dV[static_cast<std::size_t>(b)]);
@@ -1098,7 +1082,7 @@ void analytic_forces_restricted_kmesh(
                     conj_phase[ik] =
                         std::conj(bloch_phase(kpts[ik].frac, T.n0, T.n1, T.n2));
 
-                internal::MioSketchPair{ea, eb, sk}.set_block_derivative(
+                internal::MioSketchPair{ea, eb}.set_block_derivative(
                     dx, dy, dz, r, dH0, dS, 0, 0);
 
                 double acc[3] = {0, 0, 0};
@@ -1192,7 +1176,6 @@ void analytic_forces_restricted_kmesh(
             const int ia = ao0[static_cast<std::size_t>(a)];
             const int na = ea.n_ao;
             const double rcut = pair_rcut_A(ea, ea, type[a], type[a]);
-            const auto& sk = pair_sk(type[a], type[a]);
             const double shift = dV[static_cast<std::size_t>(a)];
             for (const auto& T : images) {
                 const double r =
@@ -1203,7 +1186,7 @@ void analytic_forces_restricted_kmesh(
                 for (std::size_t ik = 0; ik < nk; ++ik)
                     conj_phase[ik] =
                         std::conj(bloch_phase(kpts[ik].frac, T.n0, T.n1, T.n2));
-                internal::MioSketchPair{ea, ea, sk}.set_block_derivative(
+                internal::MioSketchPair{ea, ea}.set_block_derivative(
                     T.tx, T.ty, T.tz, r, dH0, dS, 0, 0);
 
                 // Factor 1: the image walk already visits both T and −T, and

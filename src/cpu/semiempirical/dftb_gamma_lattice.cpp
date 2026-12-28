@@ -9,6 +9,7 @@
 #include <string>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/longrange/ewald_sum.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 
@@ -16,13 +17,6 @@
 // library for the same reason `eigensolve.h` spells out its LAPACK bindings by
 // hand: this is one call on raw buffers and it must accumulate (beta = 1)
 // straight into γ instead of materialising an N×N temporary.
-extern "C" {
-void dgemm_(const char* transa, const char* transb, const int* m, const int* n,
-            const int* k, const double* alpha, const double* a, const int* lda,
-            const double* b, const int* ldb, const double* beta, double* c,
-            const int* ldc);
-}
-
 namespace ATV {
 namespace cpu {
 namespace semiempirical {

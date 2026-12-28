@@ -71,7 +71,6 @@ void MioSketchPair::add_block(double dx, double dy, double dz, double r,
             }
         }
     }
-    (void)sk_;
 }
 
 void MioSketchPair::set_block_derivative(double dx, double dy, double dz,
@@ -153,7 +152,6 @@ void MioSketchPair::set_block_derivative(double dx, double dy, double dz,
             }
         }
     }
-    (void)sk_;
 }
 
 } // namespace internal

@@ -6,15 +6,8 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
-
-extern "C" {
-// Fortran BLAS rank-k update, the vocabulary of the zgemm_ binding in
-// cpu/linalg/orbital_tangent.cpp; no header declares dsyrk_.
-void dsyrk_(const char* uplo, const char* trans, const int* n, const int* k,
-            const double* alpha, const double* a, const int* lda,
-            const double* beta, double* c, const int* ldc);
-}
 
 namespace ATV {
 namespace cpu {

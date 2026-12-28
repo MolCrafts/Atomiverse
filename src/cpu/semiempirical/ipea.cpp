@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/semiempirical/ipea.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "xtb_system.h"
 
 #include <algorithm>
 #include <array>
@@ -28,6 +29,10 @@ namespace ATV {
 namespace cpu {
 namespace semiempirical {
 namespace {
+using ATV::electronic::internal::kPairRangeBohr;
+using ATV::electronic::internal::kShortRangeBohr;
+using ATV::electronic::internal::kSwitchWidthBohr;
+using internal::basis::Shell;
 
 using basis_data::IpeaElement;
 using basis_data::kIpeaD3a1;
@@ -47,8 +52,6 @@ using basis_data::kIpeaNElements;
 using basis_data::kIpeaRepKExp;
 using basis_data::kIpeaShiftEv;
 
-constexpr double kPi = 3.14159265358979323846;
-constexpr double kA2Bohr = units::kAngstromInBohr;
 constexpr double kHa2eV = units::kHartreeInEv;
 
 const IpeaElement& element_row(int z) {
@@ -60,23 +63,6 @@ const IpeaElement& element_row(int z) {
         + " (static organic tables cover H/C/N/O only; add a row to "
           "basis_data/ipea_tables.h)");
 }
-
-double pyykko_rcov_A(int z) {
-    switch (z) {
-    case 1:
-        return 0.32;
-    case 6:
-        return 0.75;
-    case 7:
-        return 0.71;
-    case 8:
-        return 0.63;
-    default:
-        throw std::runtime_error("IPEA: no D3 rcov for Z=" + std::to_string(z));
-    }
-}
-
-double d3_rcov_bohr(int z) { return (4.0 / 3.0) * pyykko_rcov_A(z) * kA2Bohr; }
 
 double kshell(int la, int lb) {
     if ((la == 0 && lb == 1) || (la == 1 && lb == 0))
@@ -103,257 +89,16 @@ double hscale_pair(const IpeaElement& ea, int ish, const IpeaElement& eb,
     return kIpeaKdiff;
 }
 
-// Stewart STO-nG (JCP 52, 431 (1970)).
-void sto_ng(int ng, int n, int l, double zeta, std::vector<double>& alpha,
-            std::vector<double>& coeff) {
-    alpha.assign(static_cast<std::size_t>(ng), 0.0);
-    coeff.assign(static_cast<std::size_t>(ng), 0.0);
-    if (ng == 4 && n == 1 && l == 0) {
-        alpha = {5.216844534, 9.546182760e-1, 2.652034102e-1, 8.801862774e-2};
-        coeff = {5.675242080e-2, 2.601413550e-1, 5.328461143e-1,
-                 2.916254405e-1};
-    } else if (ng == 3 && n == 2 && l == 0) {
-        alpha = {2.581578398, 1.567622104e-1, 6.018332272e-2};
-        coeff = {-5.994474934e-2, 5.960385398e-1, 4.581786291e-1};
-    } else if (ng == 3 && n == 3 && l == 0) {
-        alpha = {5.641487709e-1, 6.924421391e-2, 3.269529097e-2};
-        coeff = {-1.782577972e-1, 8.612761663e-1, 2.261841969e-1};
-    } else if (ng == 6 && n == 2 && l == 0) {
-        alpha = {2.768496241e+1, 5.077140627,    1.426786050,
-                 2.040335729e-1, 9.260298399e-2, 4.416183978e-2};
-        coeff = {-4.151277819e-3, -2.067024148e-2, -5.150303337e-2,
-                 3.346271174e-1,  5.621061301e-1,  1.712994697e-1};
-    } else if (ng == 6 && n == 2 && l == 1) {
-        alpha = {5.868285913,    1.530329631,    5.475665231e-1,
-                 2.288932733e-1, 1.046655969e-1, 4.948220127e-2};
-        coeff = {7.924233646e-3, 5.144104825e-2, 1.898400060e-1,
-                 4.049863191e-1, 4.012362861e-1, 1.051855189e-1};
-    } else {
-        throw std::runtime_error("IPEA: no Stewart STO-nG for n="
-                                 + std::to_string(n) + " l=" + std::to_string(l)
-                                 + " ng=" + std::to_string(ng));
-    }
-    const double z2 = zeta * zeta;
-    for (int i = 0; i < ng; ++i) {
-        alpha[static_cast<std::size_t>(i)] *= z2;
-        const double a = alpha[static_cast<std::size_t>(i)];
-        const double nrm =
-            std::pow(2.0 * a / kPi, 0.75) * std::pow(4.0 * a, 0.5 * l);
-        coeff[static_cast<std::size_t>(i)] *= nrm;
-    }
-}
-
-struct Prim {
-    double a = 0;
-    double c = 0;
-};
-
-struct Shell {
-    int atom = 0;
-    int l = 0;
-    int ao0 = 0;
-    int nao = 1;
-    bool valence = true;
-    double h = 0;        ///< CN-shifted onsite [Hartree].
-    double kcn = 0;      ///< dh/dCN = −kcn [Hartree].
-    double shpoly = 0;   ///< k_poly.
-    double hardness = 0; ///< η_l [Hartree].
-    double n0 = 0;
-    double gam3 = 0; ///< Atomic Γ (same on every shell of the atom).
-    double rad = 0;
-    std::vector<Prim> prim;
-};
-
-double ov1d(int la, int lb, double alpha, double beta, double Aa, double Ba) {
-    const double gamma = alpha + beta;
-    const double P = (alpha * Aa + beta * Ba) / gamma;
-    const double mu = alpha * beta / gamma;
-    const double dx = Aa - Ba;
-    const double I00 = std::sqrt(kPi / gamma) * std::exp(-mu * dx * dx);
-    if (la == 0 && lb == 0)
-        return I00;
-    const double I10 = (P - Aa) * I00;
-    const double I01 = (P - Ba) * I00;
-    if (la == 1 && lb == 0)
-        return I10;
-    if (la == 0 && lb == 1)
-        return I01;
-    return (P - Aa) * I01 + 0.5 / gamma * I00;
-}
-
-double ov3d(int lxa, int lya, int lza, double alpha, const double A[3], int lxb,
-            int lyb, int lzb, double beta, const double B[3]) {
-    return ov1d(lxa, lxb, alpha, beta, A[0], B[0])
-           * ov1d(lya, lyb, alpha, beta, A[1], B[1])
-           * ov1d(lza, lzb, alpha, beta, A[2], B[2]);
-}
-
-void cart_pow(int l, int m, int pows[3][3]) {
-    pows[m][0] = pows[m][1] = pows[m][2] = 0;
-    if (l == 1)
-        pows[m][m] = 1;
-}
-
-double self_overlap(const std::vector<Prim>& prim, int l) {
-    double s = 0;
-    const double A[3] = {0, 0, 0};
-    const int nao = (l == 0) ? 1 : 3;
-    for (int ia = 0; ia < nao; ++ia) {
-        int pa[3][3] = {};
-        cart_pow(l, ia, pa);
-        for (const auto& p : prim)
-            for (const auto& q : prim)
-                s += p.c * q.c
-                     * ov3d(pa[ia][0], pa[ia][1], pa[ia][2], p.a, A, pa[ia][0],
-                            pa[ia][1], pa[ia][2], q.a, A);
-    }
-    return s / static_cast<double>(nao);
-}
-
-void renormalize(std::vector<Prim>& prim, int l) {
-    const double s = self_overlap(prim, l);
-    if (s <= 0)
-        throw std::runtime_error("IPEA: non-positive shell self-overlap");
-    const double nrm = 1.0 / std::sqrt(s);
-    for (auto& p : prim)
-        p.c *= nrm;
-}
-
-double ss_overlap(const std::vector<Prim>& a, const std::vector<Prim>& b) {
-    double s = 0;
-    const double A[3] = {0, 0, 0};
-    for (const auto& p : a)
-        for (const auto& q : b)
-            s += p.c * q.c * ov3d(0, 0, 0, p.a, A, 0, 0, 0, q.a, A);
-    return s;
-}
-
-void orthogonalize_s(std::vector<Prim>& target, const std::vector<Prim>& ref) {
-    const double s = ss_overlap(ref, target);
-    for (const auto& p : ref)
-        target.push_back({p.a, -s * p.c});
-    renormalize(target, 0);
-}
-
-void fill_shell_prims(Shell& sh, const IpeaElement& el, int ish,
-                      const Shell* ortho_against) {
-    std::vector<double> alpha, coeff;
-    sto_ng(el.nprim[ish], el.pqn[ish], el.ang[ish], el.zeta[ish], alpha, coeff);
-    sh.prim.resize(alpha.size());
-    for (std::size_t i = 0; i < alpha.size(); ++i)
-        sh.prim[i] = {alpha[i], coeff[i]};
-    if (ortho_against)
-        orthogonalize_s(sh.prim, ortho_against->prim);
-}
-
-// Integral cutoff of the published default accuracy. Use the same primitive
-// pairs for the overlap and its derivative.
-bool screened(double a, double b, double r2) {
-    return a * b * r2 > 25. * (a + b);
-}
-
-// With D = A - B, the Gaussian product centre has offsets -beta D/g
-// and alpha D/g from A and B. Contract the radial factors once per shell
-// pair. A p-p pair also has a diagonal term from the variance 1/(2g).
-struct ShellOverlap {
-    double radial = 0, diagonal = 0;
-    double d_radial = 0, d_diagonal = 0; // twice the derivatives w.r.t. |D|²
-
-    ShellOverlap(const Shell& a, const Shell& b, double r2) {
-        for (const auto& p : a.prim) {
-            for (const auto& q : b.prim) {
-                if (screened(p.a, q.a, r2))
-                    continue;
-                const double g = p.a + q.a;
-                const double mu = p.a * q.a / g;
-                const double volume = kPi / g;
-                double term =
-                    p.c * q.c * volume * std::sqrt(volume) * std::exp(-mu * r2);
-                if (a.l && b.l) {
-                    const double variance = term * (0.5 / g);
-                    diagonal += variance;
-                    d_diagonal -= 2 * mu * variance;
-                }
-                if (a.l)
-                    term *= -q.a / g;
-                if (b.l)
-                    term *= p.a / g;
-                radial += term;
-                d_radial -= 2 * mu * term;
-            }
-        }
-    }
-
-    double value(int i, int j, const double d[3],
-                 double* grad = nullptr) const {
-        // An s orbital has no Cartesian factor.
-        const double x = i < 0 ? 1. : d[i];
-        const double y = j < 0 ? 1. : d[j];
-        const bool same_axis = i >= 0 && i == j;
-        if (grad) {
-            const double slope =
-                d_radial * x * y + (same_axis ? d_diagonal : 0.);
-            for (int k = 0; k < 3; ++k)
-                grad[k] = slope * d[k];
-            if (i >= 0)
-                grad[i] += radial * y;
-            if (j >= 0)
-                grad[j] += radial * x;
-        }
-        return radial * x * y + (same_axis ? diagonal : 0.);
-    }
-};
-
-void add_shell_block(const Shell& a, const double A[3], const Shell& b,
-                     const double B[3], linalg::RealMatrix& S,
-                     linalg::RealMatrix& H, double hij) {
-    const double d[3] = {A[0] - B[0], A[1] - B[1], A[2] - B[2]};
-    const ShellOverlap overlap(a, b, d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-    for (int ia = 0; ia < a.nao; ++ia) {
-        for (int ib = 0; ib < b.nao; ++ib) {
-            const double sij = overlap.value(a.l ? ia : -1, b.l ? ib : -1, d);
-            const int mu = a.ao0 + ia;
-            const int nu = b.ao0 + ib;
-            S(nu, mu) = S(mu, nu) = sij;
-            H(nu, mu) = H(mu, nu) = sij * hij;
-        }
-    }
-}
-
-double gamma_ko(double r, double eta_a, double eta_b) {
-    // Harmonic-mean hardness; Klopman–Ohno with gexp = 1 (IPEA alphaj).
-    const double eta = 2.0 / (1.0 / eta_a + 1.0 / eta_b);
-    const double g = kIpeaGExp;
-    return 1.0 / std::pow(std::pow(r, g) + std::pow(eta, -g), 1.0 / g);
-}
-
-double d3_cn(double r, double rcovab) {
-    if (r < 1e-14 || r > 25)
-        return 0;
-    const double ee = std::exp(-kIpeaD3k1 * (rcovab / r - 1.0));
-    return 1.0 / (1.0 + ee);
-}
-
-struct IpeaSystem {
-    int n_at = 0;
-    int n_ao = 0;
-    int n_sh = 0;
+struct IpeaSystem : internal::ShellSystem<IpeaElement> {
     int n_elec = 0;
-    std::vector<const IpeaElement*> el;
-    std::vector<std::array<double, 3>> xyz; // Bohr
-    std::vector<double> cn;
-    std::vector<Shell> sh;
-    std::vector<int> atom_sh0;
-    std::vector<int> atom_nsh;
-    linalg::RealMatrix S;
-    linalg::RealMatrix H0;
-    std::vector<double> gamma;
 };
+
+constexpr internal::PairTerms kPairTerms{
+    kIpeaGExp, kIpeaD3k1, kIpeaRepKExp,
+    std::numeric_limits<double>::infinity()};
 
 void prepare_basis(IpeaSystem& sys, const int* type, int n_at, int charge) {
-    sys.n_at = n_at;
     sys.el.resize(static_cast<std::size_t>(n_at));
-    sys.xyz.resize(static_cast<std::size_t>(n_at));
     double n_elec = -static_cast<double>(charge);
     for (int a = 0; a < n_at; ++a) {
         sys.el[static_cast<std::size_t>(a)] = &element_row(type[a]);
@@ -364,222 +109,13 @@ void prepare_basis(IpeaSystem& sys, const int* type, int n_at, int charge) {
             "IPEA: non-integer valence electron count not supported");
     sys.n_elec = static_cast<int>(std::lround(n_elec));
 
-    sys.atom_sh0.resize(static_cast<std::size_t>(n_at) + 1, 0);
-    sys.atom_nsh.resize(static_cast<std::size_t>(n_at), 0);
-    int ao = 0;
-    for (int a = 0; a < n_at; ++a) {
-        const auto& ea = *sys.el[static_cast<std::size_t>(a)];
-        sys.atom_sh0[static_cast<std::size_t>(a)] =
-            static_cast<int>(sys.sh.size());
-        for (int ish = 0; ish < ea.n_shell; ++ish) {
-            Shell sh;
-            sh.atom = a;
-            sh.l = ea.ang[ish];
-            sh.nao = (sh.l == 0) ? 1 : 3;
-            sh.ao0 = ao;
-            sh.valence = ea.valence[ish];
-            sh.kcn = ea.kcn[ish];
-            sh.shpoly = ea.shpoly[ish];
-            sh.hardness = ea.gam * ea.lgam[ish];
-            sh.n0 = ea.refocc[ish];
-            sh.gam3 = ea.gam3;
-            sh.rad = ea.rad;
-            fill_shell_prims(sh, ea, ish, nullptr);
-            ao += sh.nao;
-            sys.sh.push_back(std::move(sh));
-            ++sys.atom_nsh[static_cast<std::size_t>(a)];
-        }
-    }
-    sys.atom_sh0[static_cast<std::size_t>(n_at)] =
-        static_cast<int>(sys.sh.size());
-    sys.n_sh = static_cast<int>(sys.sh.size());
-    sys.n_ao = ao;
-
-    // Extra (n+1)s is Gram–Schmidt against the atom's valence s. Redo after the
-    // vector is stable.
-    for (int a = 0; a < n_at; ++a) {
-        const int s0 = sys.atom_sh0[static_cast<std::size_t>(a)];
-        const int ns = sys.atom_nsh[static_cast<std::size_t>(a)];
-        const Shell* val_s = nullptr;
-        for (int i = 0; i < ns; ++i) {
-            Shell& sh = sys.sh[static_cast<std::size_t>(s0 + i)];
-            if (sh.l == 0 && sh.valence)
-                val_s = &sh;
-        }
-        for (int i = 0; i < ns; ++i) {
-            Shell& sh = sys.sh[static_cast<std::size_t>(s0 + i)];
-            if (sh.l == 0 && !sh.valence && val_s) {
-                const auto& ea = *sys.el[static_cast<std::size_t>(a)];
-                fill_shell_prims(sh, ea, i, val_s);
-            }
-        }
-    }
-
-    sys.S = xt::zeros<double>({sys.n_ao, sys.n_ao});
-    sys.H0 = xt::zeros<double>({sys.n_ao, sys.n_ao});
-    sys.gamma.resize(static_cast<std::size_t>(sys.n_sh) * sys.n_sh);
-    sys.cn.resize(n_at);
-}
-
-double pair_hscale(const IpeaSystem& sys, int i, int j) {
-    const Shell& si = sys.sh[static_cast<std::size_t>(i)];
-    const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
-    if (si.atom == sj.atom)
-        return 1.0;
-    const auto& Ai = sys.xyz[static_cast<std::size_t>(si.atom)];
-    const auto& Bj = sys.xyz[static_cast<std::size_t>(sj.atom)];
-    const double dx = Ai[0] - Bj[0];
-    const double dy = Ai[1] - Bj[1];
-    const double dz = Ai[2] - Bj[2];
-    const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-    const double rr = std::sqrt(r / ((si.rad + sj.rad) * kA2Bohr));
-    const double pi = 1.0 + si.shpoly * rr;
-    const double pj = 1.0 + sj.shpoly * rr;
-    const auto& ea = *sys.el[static_cast<std::size_t>(si.atom)];
-    const auto& eb = *sys.el[static_cast<std::size_t>(sj.atom)];
-    const int ish = i - sys.atom_sh0[static_cast<std::size_t>(si.atom)];
-    const int jsh = j - sys.atom_sh0[static_cast<std::size_t>(sj.atom)];
-    return hscale_pair(ea, ish, eb, jsh) * pi * pj;
+    place_shells(sys);
 }
 
 void update_geometry(IpeaSystem& sys, const StorageReal* x,
                      const StorageReal* y, const StorageReal* z,
                      const int* type) {
-    const int n_at = sys.n_at;
-    for (int a = 0; a < n_at; ++a) {
-        sys.xyz[static_cast<std::size_t>(a)] = {
-            static_cast<double>(x[a]) * kA2Bohr,
-            static_cast<double>(y[a]) * kA2Bohr,
-            static_cast<double>(z[a]) * kA2Bohr};
-    }
-    std::fill(sys.cn.begin(), sys.cn.end(), 0.);
-    for (int a = 0; a < n_at; ++a) {
-        const double ra = d3_rcov_bohr(type[a]);
-        for (int b = 0; b < n_at; ++b) {
-            if (a == b)
-                continue;
-            const double dx = sys.xyz[static_cast<std::size_t>(a)][0]
-                              - sys.xyz[static_cast<std::size_t>(b)][0];
-            const double dy = sys.xyz[static_cast<std::size_t>(a)][1]
-                              - sys.xyz[static_cast<std::size_t>(b)][1];
-            const double dz = sys.xyz[static_cast<std::size_t>(a)][2]
-                              - sys.xyz[static_cast<std::size_t>(b)][2];
-            const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-            const double rb = d3_rcov_bohr(type[b]);
-            sys.cn[static_cast<std::size_t>(a)] += d3_cn(r, ra + rb);
-        }
-    }
-
-    for (int i = 0; i < sys.n_sh; ++i) {
-        Shell& sh = sys.sh[i];
-        const int a = sh.atom;
-        sh.h = sys.el[a]->level[i - sys.atom_sh0[a]] - sh.kcn * sys.cn[a];
-    }
-    sys.S.fill(0.);
-    sys.H0.fill(0.);
-#ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic) if (sys.n_sh > 64)
-#endif
-    for (int i = 0; i < sys.n_sh; ++i) {
-        const Shell& si = sys.sh[static_cast<std::size_t>(i)];
-        const double* Ai = sys.xyz[static_cast<std::size_t>(si.atom)].data();
-        for (int j = 0; j <= i; ++j) {
-            const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
-            const double* Bj =
-                sys.xyz[static_cast<std::size_t>(sj.atom)].data();
-            const double hij = 0.5 * (si.h + sj.h) * pair_hscale(sys, i, j);
-            add_shell_block(si, Ai, sj, Bj, sys.S, sys.H0, hij);
-        }
-    }
-
-    for (int i = 0; i < sys.n_sh; ++i) {
-        const Shell& si = sys.sh[static_cast<std::size_t>(i)];
-        const auto& Ai = sys.xyz[static_cast<std::size_t>(si.atom)];
-        for (int j = 0; j < sys.n_sh; ++j) {
-            const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
-            const auto& Bj = sys.xyz[static_cast<std::size_t>(sj.atom)];
-            const double dx = Ai[0] - Bj[0];
-            const double dy = Ai[1] - Bj[1];
-            const double dz = Ai[2] - Bj[2];
-            const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-            sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)] =
-                gamma_ko(r, si.hardness, sj.hardness);
-        }
-    }
-}
-
-// Smooth cutoff. The shared workspace takes a hard cutoff. Leave only the
-// switching interval to this contraction, using its normalized C6 weights and
-// their CN derivatives.
-constexpr double pair_cutoff = 50., switch_width = .05;
-double switched_dispersion(const gpw::D3MolecularWorkspace& d3,
-                           std::vector<std::array<double, 3>>& forces,
-                           std::vector<double>& dedcn) {
-    const auto& ref = gpw::d3_molecular_reference();
-    double energy = 0;
-    for (std::size_t i = 0; i < d3.z.size(); ++i)
-        for (std::size_t j = 0; j < i; ++j) {
-            std::array<double, 3> delta;
-            double r2 = 0;
-            for (int k = 0; k < 3; ++k) {
-                delta[k] = d3.pos[i][k] - d3.pos[j][k];
-                r2 += delta[k] * delta[k];
-            }
-            constexpr double inner = pair_cutoff - switch_width;
-            if (r2 <= inner * inner || r2 >= pair_cutoff * pair_cutoff)
-                continue;
-            const double r = std::sqrt(r2),
-                         x = (pair_cutoff - r) / switch_width;
-            const double w = x * x * x * (10 + x * (-15 + 6 * x));
-            const double dw = -30 * x * x * (1 - x) * (1 - x) / switch_width;
-            const int a = d3.z[i], b = d3.z[j];
-            double c6 = 0, di = 0, dj = 0;
-            for (int u = 0; u < ref.reference_count[a]; ++u)
-                for (int v = 0; v < ref.reference_count[b]; ++v) {
-                    const double c = ref.c6[a][b][7 * u + v];
-                    c6 += c * d3.weight[i][u] * d3.weight[j][v];
-                    di += c * d3.derivative[i][u] * d3.weight[j][v];
-                    dj += c * d3.weight[i][u] * d3.derivative[j][v];
-                }
-            const double rr = 3 * ref.r2r4[a] * ref.r2r4[b];
-            const double r0 = kIpeaD3a1 * std::sqrt(rr) + kIpeaD3a2;
-            const double t6 = 1 / (std::pow(r, 6) + std::pow(r0, 6));
-            const double t8 = 1 / (std::pow(r, 8) + std::pow(r0, 8));
-            const double bj = kIpeaD3s6 * t6 + kIpeaD3s8 * rr * t8;
-            const double dbj = -6 * kIpeaD3s6 * std::pow(r, 5) * t6 * t6
-                               - 8 * kIpeaD3s8 * rr * std::pow(r, 7) * t8 * t8;
-            energy -= c6 * w * bj;
-            dedcn[i] -= di * w * bj;
-            dedcn[j] -= dj * w * bj;
-            for (int k = 0; k < 3; ++k) {
-                const double f = c6 * (dw * bj + w * dbj) * delta[k] / r;
-                forces[i][k] += f;
-                forces[j][k] -= f;
-            }
-        }
-    return energy;
-}
-
-double repulsive_e(const IpeaSystem& sys) {
-    double e = 0;
-    for (int a = 0; a < sys.n_at; ++a) {
-        const auto& ea = *sys.el[static_cast<std::size_t>(a)];
-        const auto& A = sys.xyz[static_cast<std::size_t>(a)];
-        for (int b = a + 1; b < sys.n_at; ++b) {
-            const auto& eb = *sys.el[static_cast<std::size_t>(b)];
-            const auto& B = sys.xyz[static_cast<std::size_t>(b)];
-            const double dx = A[0] - B[0];
-            const double dy = A[1] - B[1];
-            const double dz = A[2] - B[2];
-            const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-            if (r < 1e-12)
-                continue;
-            const double kexp =
-                std::sqrt(ea.alpha * eb.alpha) * std::pow(r, kIpeaRepKExp);
-            e += ea.zeff * eb.zeff / r * std::exp(-kexp);
-        }
-    }
-    return e;
+    place_atoms(sys, x, y, z, type, 1., kPairTerms, hscale_pair);
 }
 
 /// Aufbau (kT=0) or degenerate-shell sharing (ionized ΔSCC).
@@ -784,162 +320,6 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha,
     return out.energy_eh;
 }
 
-namespace {
-
-double dgamma_ko_dr(double r, double eta_a, double eta_b) {
-    if (r < 1e-14)
-        return 0;
-    const double g = kIpeaGExp;
-    const double eta = 2.0 / (1.0 / eta_a + 1.0 / eta_b);
-    const double u = std::pow(r, g) + std::pow(eta, -g);
-    const double gam = 1.0 / std::pow(u, 1.0 / g);
-    return -std::pow(r, g - 1.0) * std::pow(gam, g + 1.0);
-}
-
-// dE/dR [Hartree/Bohr] of the IPEA energy at frozen SCC density.
-void nuclear_gradient(const IpeaSystem& sys, const SccOut& scc, const int* type,
-                      std::vector<double>& dEdcn,
-                      std::vector<std::array<double, 3>>& g) {
-    const int n_at = sys.n_at;
-    std::fill(g.begin(), g.end(), std::array<double, 3>{});
-    const auto& P = scc.P;
-    const auto& W = scc.W;
-    const auto& q = scc.q;
-
-    for (int i = 0; i < sys.n_sh; ++i) {
-        double dEdh = 0;
-        const Shell& si = sys.sh[static_cast<std::size_t>(i)];
-        for (int j = 0; j < sys.n_sh; ++j) {
-            const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
-            const double scale = pair_hscale(sys, i, j);
-            for (int ia = 0; ia < si.nao; ++ia)
-                for (int ja = 0; ja < sj.nao; ++ja)
-                    dEdh += P(si.ao0 + ia, sj.ao0 + ja) * scale
-                            * sys.S(si.ao0 + ia, sj.ao0 + ja);
-        }
-        dEdcn[si.atom] -= dEdh * si.kcn;
-    }
-
-    for (int i = 0; i < sys.n_sh; ++i) {
-        const Shell& si = sys.sh[static_cast<std::size_t>(i)];
-        const int a = si.atom;
-        const double* A = sys.xyz[static_cast<std::size_t>(a)].data();
-        for (int j = 0; j < sys.n_sh; ++j) {
-            const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
-            const int b = sj.atom;
-            if (a >= b)
-                continue;
-            const double* B = sys.xyz[static_cast<std::size_t>(b)].data();
-            const double dx = A[0] - B[0];
-            const double dy = A[1] - B[1];
-            const double dz = A[2] - B[2];
-            const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-            if (r < 1e-14)
-                continue;
-            const double dir[3] = {dx / r, dy / r, dz / r};
-            const double radsum = (si.rad + sj.rad) * kA2Bohr;
-            const double rr = std::sqrt(r / radsum);
-            const double pi = 1.0 + si.shpoly * rr;
-            const double pj = 1.0 + sj.shpoly * rr;
-            const auto& ea = *sys.el[static_cast<std::size_t>(a)];
-            const auto& eb = *sys.el[static_cast<std::size_t>(b)];
-            const int ish = i - sys.atom_sh0[static_cast<std::size_t>(a)];
-            const int jsh = j - sys.atom_sh0[static_cast<std::size_t>(b)];
-            const double hs = hscale_pair(ea, ish, eb, jsh);
-            const double scale = hs * pi * pj;
-            const double drr_dr = 0.5 * rr / r;
-            const double dscale_dr =
-                hs * (si.shpoly * pj + sj.shpoly * pi) * drr_dr;
-            const double havg = 0.5 * (si.h + sj.h);
-            const double vij = 0.5
-                               * (scc.V[static_cast<std::size_t>(i)]
-                                  + scc.V[static_cast<std::size_t>(j)]);
-            const double dgdR = dgamma_ko_dr(r, si.hardness, sj.hardness);
-            const double qg = q[static_cast<std::size_t>(i)]
-                              * q[static_cast<std::size_t>(j)] * dgdR;
-
-            const double d[3] = {dx, dy, dz};
-            const ShellOverlap overlap(si, sj, dx * dx + dy * dy + dz * dz);
-            for (int ia = 0; ia < si.nao; ++ia) {
-                for (int ib = 0; ib < sj.nao; ++ib) {
-                    double ds[3];
-                    const double sij =
-                        overlap.value(si.l ? ia : -1, sj.l ? ib : -1, d, ds);
-                    const int mu = si.ao0 + ia;
-                    const int nu = sj.ao0 + ib;
-                    const double Pmn = P(mu, nu);
-                    const double Wmn = W(mu, nu);
-                    for (int k = 0; k < 3; ++k) {
-                        const double dH0 =
-                            havg * (dscale_dr * dir[k] * sij + scale * ds[k]);
-                        const double dE =
-                            2.0 * (Pmn * dH0 + (vij * Pmn - Wmn) * ds[k]);
-                        g[static_cast<std::size_t>(a)]
-                         [static_cast<std::size_t>(k)] += dE;
-                        g[static_cast<std::size_t>(b)]
-                         [static_cast<std::size_t>(k)] -= dE;
-                    }
-                }
-            }
-            for (int k = 0; k < 3; ++k) {
-                const double t = qg * dir[k];
-                g[static_cast<std::size_t>(a)][static_cast<std::size_t>(k)] +=
-                    t;
-                g[static_cast<std::size_t>(b)][static_cast<std::size_t>(k)] -=
-                    t;
-            }
-        }
-    }
-
-    for (int a = 0; a < n_at; ++a) {
-        const double ra = d3_rcov_bohr(type[a]);
-        const auto& A = sys.xyz[static_cast<std::size_t>(a)];
-        for (int b = a + 1; b < n_at; ++b) {
-            const double rb = d3_rcov_bohr(type[b]);
-            const auto& B = sys.xyz[static_cast<std::size_t>(b)];
-            const double dx = A[0] - B[0];
-            const double dy = A[1] - B[1];
-            const double dz = A[2] - B[2];
-            const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-            if (r < 1e-14)
-                continue;
-            const double dir[3] = {dx / r, dy / r, dz / r};
-            const double rcov = ra + rb;
-            const double f = d3_cn(r, rcov);
-            const double dfdr = f * (1.0 - f) * (-kIpeaD3k1 * rcov / (r * r));
-            const double chain = (dEdcn[static_cast<std::size_t>(a)]
-                                  + dEdcn[static_cast<std::size_t>(b)])
-                                 * dfdr;
-            for (int k = 0; k < 3; ++k) {
-                const double t = chain * dir[k];
-                g[static_cast<std::size_t>(a)][static_cast<std::size_t>(k)] +=
-                    t;
-                g[static_cast<std::size_t>(b)][static_cast<std::size_t>(k)] -=
-                    t;
-            }
-
-            const auto& ea = *sys.el[static_cast<std::size_t>(a)];
-            const auto& eb = *sys.el[static_cast<std::size_t>(b)];
-            const double kpre = std::sqrt(ea.alpha * eb.alpha);
-            const double kexp = kpre * std::pow(r, kIpeaRepKExp);
-            const double epair = ea.zeff * eb.zeff / r * std::exp(-kexp);
-            const double dEdr =
-                epair
-                * (-1.0 / r
-                   - kIpeaRepKExp * kpre * std::pow(r, kIpeaRepKExp - 1.0));
-            for (int k = 0; k < 3; ++k) {
-                const double t = dEdr * dir[k];
-                g[static_cast<std::size_t>(a)][static_cast<std::size_t>(k)] +=
-                    t;
-                g[static_cast<std::size_t>(b)][static_cast<std::size_t>(k)] -=
-                    t;
-            }
-        }
-    }
-}
-
-} // namespace
-
 IPEA::IPEA(int charge, int multiplicity)
     : charge(charge), multiplicity(multiplicity) {}
 IPEA::~IPEA() = default;
@@ -1039,10 +419,10 @@ void IPEA::launch(const LaunchContext& ctx) {
     d3.pos = sys.xyz;
     double dispersion = 0;
     d3.evaluate(gpw::d3_molecular_reference(), kIpeaD3s6, kIpeaD3s8, kIpeaD3a1,
-                kIpeaD3a2, 25., pair_cutoff - switch_width, dispersion, forces);
-    std::fill(d3.dedcn.begin(), d3.dedcn.end(), 0.);
-    dispersion += switched_dispersion(d3, forces, d3.dedcn);
-    energy_ = (neutral + repulsive_e(sys) + dispersion) * kHa2eV;
+                kIpeaD3a2, kShortRangeBohr, kPairRangeBohr, dispersion, forces,
+                nullptr, kSwitchWidthBohr);
+    energy_ =
+        (neutral + repulsive_energy(sys, kPairTerms) + dispersion) * kHa2eV;
     scc_residual_ = w.out.residual;
     scc_iterations_ = w.out.iterations;
     f.meta.get(kEnergy) += energy_;
@@ -1055,7 +435,8 @@ void IPEA::launch(const LaunchContext& ctx) {
 
     // Consume the neutral density before reusing the SCC buffers for ions.
     if (do_f)
-        nuclear_gradient(sys, w.out, type, d3.dedcn, w.gradient);
+        nuclear_gradient(sys, w.out.P, w.out.W, w.out.V, w.out.q, type,
+                         kPairTerms, hscale_pair, w.gradient);
     // Geometry-only repulsion and D3 cancel in both vertical differences.
     const double kt = units::kB_ev_per_k * kIpeaEtempK / kHa2eV;
     if (compute_vip)
