@@ -48,7 +48,7 @@ solves one symmetric eigenvalue problem in O(N³). The energy sum must
 close within 1e-12 Ha. Replacing 4 by 2 only in M leaves the SCF gate
 intact and fails both correlation gates.
 
-## Water Γ diagnostic (refinement pending)
+## Water Γ at fixed 600 Ry SCF cutoff
 
 Run the following from the repository root with CP2K 2026.2 on PATH,
 CP2K_DATA_DIR set to its data directory and the GPW Python extension installed.
@@ -72,9 +72,7 @@ Total energy: -17.21922621274631
 RI-RPA energy = -0.29833154506935
 ```
 
-The 600 Ry calculation misses the 1e-6 Ha absolute correlation limit.
-The independent grid, auxiliary, SCF and quadrature refinements to below
-1e-7 Ha remain open. Do not use this case to claim validated water accuracy.
+The original auxiliary basis misses the 1e-6 Ha absolute correlation limit.
 
 The replay above now extends the CP2K data in scratch. To reproduce the
 original failure substitute RI_63_7_7_7_0_0_0_0_4.6e-07 for RI_63_FG and
@@ -90,6 +88,20 @@ RI-RPA energy  = -0.29833890653640
 Adding f and g shells on H and h and i shells on O changes the fitted
 energy by 7.36146705e-6 Ha at fixed grid and SCF energy. This reduces the
 absolute difference from the periodic Poisson result to 8.645564e-7 Ha.
-The fixed-grid comparison meets 1e-6 Ha, but the fit is still unproven
-at 1e-7 Ha. The Poisson result also changes by 6.25e-7 Ha between 800
-and 1000 Ry. Neither change justifies a converged-limit claim.
+The absolute limit is 1e-6 Ha. Each independent CP2K refinement below
+must change correlation by less than 1e-7 Ha. Start each run from the
+512-function deck above and change only the indicated setting.
+
+| Change | SCF iterations | RI-RPA energy (Ha) | Absolute change (Ha) |
+| --- | ---: | ---: | ---: |
+| EPS_SCF 1e-12 | 26 | −0.29833890653639 | 1e-14 |
+| QUADRATURE_POINTS 64 | 24 | −0.29833890653639 | 1e-14 |
+| WFC_GPW CUTOFF 800 Ry | 24 | −0.29833890593981 | 5.9659e-10 |
+| 543 auxiliary functions | 24 | −0.29833893595725 | 2.942085e-8 |
+
+For 543 functions append exponent 4.95 to the H g shells and 9.0 to
+the O i shells in the pin script, using the same unit coefficients.
+These tests establish stability along the specified refinements at
+fixed MGRID. Changing the SCF grid also changes the orbitals. In
+particular the Poisson result shifts by 6.25e-7 Ha from 800 to 1000 Ry.
+This comparison does not establish a complete-grid limit.

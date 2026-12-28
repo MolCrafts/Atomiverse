@@ -981,7 +981,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | PW signed MP1 forces from an empty minority seed | ✓ | ○ | PBE and PBEsol H at Γ and 2×2×2, plus PBE H₂ on the mesh. Ten polarized QE 7.6 pins, including signed .002 Ry tails. Stress remains numerical. [evidence](../../regressions/pw/empty-spin) |
 | PW PBE fixed empty-spin mesh energy and forces | ✓ | ○ | The 4.20 Å triplet H₂ mesh in regressions/pw/empty-spin passes against a fully polarized QE 7.6 start on CPU. The original cold start misses both limits. No stress qualification. |
 | Periodic UMP2 / multi-k MP2 | ◐ | ○ | GPW; no external pin, self-pinned cases removed |
-| Periodic dRPA / URPA | ◐ | ○ | Restricted Γ PBE H₂ and H₄ pinned to CP2K 2026.2 RI-RPA. URPA, multi-k and finite-q validation remains open. [evidence](../../regressions/gpw/periodic-rpa) |
+| Periodic dRPA / URPA | ◐ | ○ | Restricted Γ PBE H₂ and H₄ pinned to CP2K 2026.2 RI-RPA. URPA, multi-k and finite-q validation remains open. [evidence](../../regressions/gpw/periodic-rpa) Restricted Γ PBE H₂, H₄ and water pinned to CP2K 2026.2 RI-RPA. URPA, multi-k and finite-q validation remains open. |
 | Periodic G0W0 / UGW | ◐ | ○ | Γ, multi-k, finite-q reachable; no external pin, self-pinned cases removed |
 | Periodic GPW Python energy and forces | ✓ | ○ | [evidence](../../regressions/gpw/pbe-family) Python energy and forces for H₂ and displaced Si₄, including full and folded ordinary and Γ-centered meshes against CP2K 2026.2. |
 | GAPW / PAW / USPP | ○ | ○ | NC-UPF or GTH only |

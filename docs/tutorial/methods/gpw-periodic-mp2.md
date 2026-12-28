@@ -56,6 +56,11 @@ rpa = method.direct_rpa()
 print(rpa.e_scf, rpa.e_corr, rpa.e_total, rpa.omega_ha)
 ```
 
+For water, run `python3 regressions/gpw/periodic-rpa/water.py` from the
+repository root. It checks four occupied and 19 virtual orbitals against
+CP2K RI-RPA within 1e-6 Ha at 600 Ry. Keep the SCF grid fixed when
+refining the correlation grid to avoid changing the reference orbitals.
+
 After changing the cell, rebuild and rerun the SCF before calling
 `direct_rpa()`. Use fixed occupations throughout. A smeared reference
 requires a fresh fixed-occupation solve even if smearing is later disabled.
