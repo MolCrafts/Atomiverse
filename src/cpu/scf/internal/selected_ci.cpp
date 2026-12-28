@@ -19,10 +19,9 @@ SelectedSpace::SelectedSpace(const SelectedCI& method, const xt::xtensor<double,
     if (n < 1 || n > selected_ci_max_orbitals || occ < 1 || occ > n || h.shape(1) != h.shape(0) ||
         !std::all_of(g.shape().begin(), g.shape().end(), [&](auto d) { return d == h.shape(0); }))
         throw std::invalid_argument("SelectedCI: invalid orbital or electron dimensions");
-    validate_selected_ci(options, selected_ci_cpu_width);
-    capacity = std::min<long long>(options.max_strings, choose(n, occ));
+    capacity = std::min<long long>(options.max_strings(), choose(n, occ));
     const int size = capacity * capacity;
-    width = std::min(options.max_space, size);
+    width = std::min(options.max_space(), size);
     for (auto* spin : {&alpha, &beta})
     {
         spin->strings.reserve(capacity);
@@ -84,7 +83,7 @@ void SelectedSpace::select(Spin& spin, int stride, int count, int step)
     {
         const double weight = cblas_dnrm2(count, coefficients.data() + k * stride, step);
         spin.remap[k] = -1;
-        if (weight <= options.ci_coeff_cutoff)
+        if (weight <= options.ci_coeff_cutoff())
             continue;
         spin.remap[k] = 0;
         const Mask s = spin.strings[k];
@@ -94,7 +93,7 @@ void SelectedSpace::select(Spin& spin, int stride, int count, int step)
             const int i = std::countr_zero(holes);
             for (int a = 0; a < n; ++a)
             {
-                if ((s >> a) & 1 || maxima[a * n + i] * weight <= options.select_cutoff)
+                if ((s >> a) & 1 || maxima[a * n + i] * weight <= options.select_cutoff())
                     continue;
                 const Mask single = s ^ (Mask{1} << i) ^ (Mask{1} << a);
                 add(single);
@@ -106,7 +105,7 @@ void SelectedSpace::select(Spin& spin, int stride, int count, int step)
                     {
                         for (int b = a + 1; b < n; ++b)
                         {
-                            if (!((s >> b) & 1) && 0.5 * std::abs(g(a, i, b, j)) * weight > options.select_cutoff)
+                            if (!((s >> b) & 1) && 0.5 * std::abs(g(a, i, b, j)) * weight > options.select_cutoff())
                                 add(single ^ (Mask{1} << j) ^ (Mask{1} << b));
                         }
                     }
@@ -276,7 +275,7 @@ void SelectedSpace::precondition(std::span<double> direction, double eigenvalue)
 {
     for (std::size_t i = 0; i < direction.size(); ++i)
     {
-        const double d = diag[i] - eigenvalue + options.level_shift;
+        const double d = diag[i] - eigenvalue + options.level_shift();
         direction[i] /= std::copysign(std::max(std::abs(d), 1e-12), d);
     }
 }
@@ -290,7 +289,7 @@ void SelectedSpace::solve(double tolerance)
     const int lwork = work.size();
     int k = 0;
     double previous = 0;
-    for (int iteration = 0; iteration < options.max_cycle; ++iteration)
+    for (int iteration = 0; iteration < options.max_iter(); ++iteration)
     {
         double* v = basis.data() + static_cast<std::size_t>(k) * size;
         double* hv = images.data() + static_cast<std::size_t>(k) * size;
@@ -359,14 +358,14 @@ class SelectionStep : public Component
     const long long full;
     double tolerance, change = 0;
     SelectionStep(SelectedSpace& s, const SelectedCI& method, long long count)
-        : space(s), options(method), full(count), tolerance(method.start_tol)
+        : space(s), options(method), full(count), tolerance(method.start_tol())
     {
     }
     [[nodiscard]] std::string name() const override { return "ci_solve"; }
     void launch(const LaunchContext& /*ctx*/) override
     {
         const double previous = space.energy;
-        tolerance = std::max(tolerance * options.tol_decay_rate, 100 * options.tol);
+        tolerance = std::max(tolerance * options.tol_decay_rate(), 100 * options.tol());
         space.solve(tolerance);
         ++space.cycles;
         change = std::abs(space.energy - previous);
@@ -386,7 +385,7 @@ class SelectionCheck : public Criterion
         auto& space = step.space;
         const double na = space.alphas().size();
         const double nb = space.betas().size();
-        if ((na != step.full || nb != step.full) && step.change >= 1000 * step.options.tol)
+        if ((na != step.full || nb != step.full) && step.change >= 1000 * step.options.tol())
             space.enlarge();
         ctx.runtime.loop.metrics->residual =
             std::max(std::abs(space.alphas().size() - na) / na, std::abs(space.betas().size() - nb) / nb);
@@ -446,6 +445,6 @@ void SelectedSpace::adapt(Frame& frame)
     SelectionCheck check(step);
     SelectionLoop loop(step, check);
     loop.run(frame, n);
-    solve(options.tol);
+    solve(options.tol());
 }
 } // namespace ATV::cpu::scf::internal

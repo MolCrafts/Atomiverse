@@ -2,11 +2,11 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_data/ts_neutral.h"
 #include "atomiverse/cpu/scf/internal/becke_grid.h"
+#include "atomiverse/cpu/scf/tkatchenko_scheffler.h"
 #include "atomiverse/cuda/scf/internal/ts_pairs.cuh"
 #include "atomiverse/cuda/scf/internal/ts_response.cuh"
 namespace ATV::cuda::scf
 {
-class TkatchenkoScheffler;
 namespace internal
 {
 class TsGrid
@@ -16,7 +16,7 @@ class TsGrid
     ~TsGrid();
     void prepare(const SCFWorkspace&, cudaStream_t);
     void evaluate(const SCFWorkspace&);
-    void retrieve(TkatchenkoScheffler&) const;
+    cpu::scf::TkatchenkoScheffler::Correction retrieve() const;
 
   private:
     using Neutral = cpu::scf::internal::NeutralAtom;

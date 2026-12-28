@@ -68,7 +68,7 @@ cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
 rhf.tol = 1e-10;
 rhf.calc_energy(frame);   // closed-shell water, H2, …
 
-cpu::scf::WannierCenters wb;   // members: max_sweeps, tol
+cpu::scf::WannierCenters wb;   // set_max_iter, set_convergence
 auto r = wb.compute(rhf.result_handle(), frame);
 
 // r.centers[i]  — Wannier center of occupied orbital i [Å]

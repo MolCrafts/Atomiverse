@@ -19,12 +19,14 @@ class TkatchenkoScheffler
     cpu::scf::GradientResult calc_forces(cpu::Frame& frame);
     /// @brief Results for one atom in Frame order, in atomic units.
     using Atom = cpu::scf::TkatchenkoScheffler::Atom;
-    std::size_t grid_points = 0;         ///< Signed quadrature size before screening.
-    std::vector<Atom> atoms;             ///< Scaled parameters of the last calculation.
-    cpu::scf::GradientResult correction; ///< TS alone [eV and eV/Å].
-    xt::xtensor<double, 2> fixed_forces; ///< Fixed-volume TS forces [Ha/Bohr].
+    /// @brief The dispersion part of one calculation.
+    using Correction = cpu::scf::TkatchenkoScheffler::Correction;
+    /// @brief The dispersion part of the last `calc_forces`.
+    const Correction& correction() const { return correction_; }
+
   private:
     RHF& hf_;
     double sr_, damping_;
+    Correction correction_;
 };
 } // namespace ATV::cuda::scf

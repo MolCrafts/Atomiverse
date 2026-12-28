@@ -135,9 +135,9 @@ TEST(Component, ProvidesEnergyAndForceMatchesTheClass)
     expect_provides("KUHF", KUHF{basis, {2, 1, 1}, 3, 1, 0, 1e-9, 40}, true, false);
     expect_provides("DHF", DHF{basis, 0, 1e-10, 80}, true, false);
     expect_provides("ComplexGHF", ComplexGHF{basis, 0, 1e-10, 80, true}, true, false);
-    expect_provides("CASSCF", CASSCF<RHF>{rhf, 2, 4, 1e-6, 12}, true, false);
-    expect_provides("CCSD", CCSD<RHF>{rhf, false, 1, 1e-8, 40}, true, true);
-    expect_provides("CC2", CC2<RHF>{rhf, false, 1e-8, 40}, true, false);
+    expect_provides("CASSCF", CASSCF<RHF>{rhf, 2, 4}, true, false);
+    expect_provides("CCSD", CCSD<RHF>{rhf}, true, true);
+    expect_provides("CC2", CC2<RHF>{rhf}, true, false);
 #endif
 }
 

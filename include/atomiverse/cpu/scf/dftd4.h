@@ -26,6 +26,8 @@
 #pragma once
 
 #include <array>
+#include <cmath>
+#include <stdexcept>
 #include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
@@ -97,26 +99,99 @@ D4Result dftd4_fixed_charges(const std::vector<int>& Z, const std::vector<std::a
                              const std::vector<double>& q, double s6, double s8, double a1, double a2, double s9,
                              std::vector<double>& dEdq);
 
+namespace internal
+{
+
+/// @brief Parameters of the molecular D4 model, for the CPU and the CUDA class.
+///        The defaults are those of PBE without three-body terms.
+class D4Parameters
+{
+  public:
+    /// @brief Set the Becke–Johnson damping that belongs to one functional.
+    /// @param s6 C6 scale (dimensionless, default 1).
+    /// @param s8 C8 scale (dimensionless, default 0.95948085).
+    /// @param a1 Slope of the damping radius (dimensionless, default 0.38574991).
+    /// @param a2 Offset of the damping radius [Bohr] (default 4.80688534).
+    void set_damping(double s6, double s8, double a1, double a2)
+    {
+        if (!std::isfinite(s6) || !std::isfinite(s8) || !std::isfinite(a1) || !std::isfinite(a2))
+            throw std::invalid_argument("D4: s6, s8, a1 and a2 must be finite");
+        s6_ = s6;
+        s8_ = s8;
+        a1_ = a1;
+        a2_ = a2;
+    }
+    /// @brief Scale the Axilrod–Teller–Muto triples.
+    /// @param s9 Scale (finite, dimensionless). 0 leaves them out (default), 1 is D4-ATM.
+    void set_three_body(double s9)
+    {
+        if (!std::isfinite(s9))
+            throw std::invalid_argument("D4: s9 must be finite");
+        s9_ = s9;
+    }
+    /// @brief Set the molecular charge that the EEQ charges sum to.
+    /// @param charge Total charge [e] (finite, default 0).
+    void set_charge(double charge)
+    {
+        if (!std::isfinite(charge))
+            throw std::invalid_argument("D4: charge must be finite");
+        charge_ = charge;
+    }
+    /// @brief Set how the reference systems of an atom are weighted.
+    /// @param ga Height of the charge scaling (>= 0, dimensionless, default 3).
+    /// @param gc Steepness of the charge scaling (>= 0, dimensionless, default 2).
+    /// @param wf Width factor of the coordination Gaussians (> 0, dimensionless, default 6).
+    void set_reference_weighting(double ga, double gc, double wf)
+    {
+        if (!(ga >= 0) || !(gc >= 0) || !(wf > 0) || !std::isfinite(ga) || !std::isfinite(gc) || !std::isfinite(wf))
+            throw std::invalid_argument("D4: ga and gc must be finite and >= 0, wf finite and > 0");
+        ga_ = ga;
+        gc_ = gc;
+        wf_ = wf;
+    }
+
+    /// @brief C6 scale (dimensionless).
+    [[nodiscard]] double s6() const { return s6_; }
+    /// @brief C8 scale (dimensionless).
+    [[nodiscard]] double s8() const { return s8_; }
+    /// @brief Slope of the damping radius (dimensionless).
+    [[nodiscard]] double a1() const { return a1_; }
+    /// @brief Offset of the damping radius [Bohr].
+    [[nodiscard]] double a2() const { return a2_; }
+    /// @brief Scale of the three-body term (dimensionless).
+    [[nodiscard]] double s9() const { return s9_; }
+    /// @brief Molecular charge [e].
+    [[nodiscard]] double charge() const { return charge_; }
+    /// @brief Height of the charge scaling (dimensionless).
+    [[nodiscard]] double ga() const { return ga_; }
+    /// @brief Steepness of the charge scaling (dimensionless).
+    [[nodiscard]] double gc() const { return gc_; }
+    /// @brief Width factor of the coordination Gaussians (dimensionless).
+    [[nodiscard]] double wf() const { return wf_; }
+
+  private:
+    double s6_ = 1.0;
+    double s8_ = 0.95948085;
+    double a1_ = 0.38574991;
+    double a2_ = 4.80688534;
+    double s9_ = 0.0;
+    double charge_ = 0.0;
+    double ga_ = 3.0;
+    double gc_ = 2.0;
+    double wf_ = 6.0;
+};
+
+} // namespace internal
+
 /// @brief Molecular Grimme DFT-D4 with Becke–Johnson (rational) damping.
 ///
 /// Default parameters are the PBE-D4 set of Caldeweyher et al. (SAW190103
 /// BJ+ATM fit; two-body only by default): s6 = 1, s8 = 0.95948085,
-/// a1 = 0.38574991, a2 = 4.80688534 Bohr. Set `s9 = 1` for ATM. Charge model
+/// a1 = 0.38574991, a2 = 4.80688534 Bohr. `set_three_body(1)` adds ATM. Charge model
 /// is EEQ2019; ga = 3, gc = 2, wf = 6. Tables are in-tree (Z ≤ 94).
-class D4
+class D4 : public internal::D4Parameters
 {
   public:
-    double s6 = 1.0;        ///< C6 scale (dimensionless; PBE = 1).
-    double s8 = 0.95948085; ///< C8 scale (dimensionless; PBE-D4).
-    double a1 = 0.38574991; ///< BJ steepness (dimensionless; PBE).
-    double a2 = 4.80688534; ///< BJ offset [Bohr]; PBE.
-    double ga = 3.0;        ///< Charge-scaling height.
-    double gc = 2.0;        ///< Charge-scaling steepness.
-    double wf = 6.0;        ///< CN Gaussian weight factor.
-    double charge = 0.0;    ///< Molecular charge for EEQ (electrons).
-    /// @brief ATM three-body scale (0 = off; PBE-D4-ATM default = 1).
-    double s9 = 0.0;
-
     /// @brief Dispersion energy for the Frame geometry.
     ///
     /// Reads `kAtom_atomic_number` (atomic number Z) and `kAtom_x/y/z` [Å]. Isolated
@@ -133,7 +208,7 @@ class D4
     ///
     /// Delegates to the free `dftd4()` gradient: analytic \(-\nabla E\) of the
     /// geometry-only D4 energy (BJ pair + CN\(_\mathrm{d4}\) chain + EEQ charge
-    /// adjoint; analytic ATM triples when `s9 ≠ 0`). Same members, same
+    /// adjoint; analytic ATM triples when `s9 ≠ 0`). Same parameters, same
     /// isolated evaluation, same tables as `energy()`, so the pair is
     /// conservative. One pass — never 6N energy evaluations. Unsupported Z
     /// throws.

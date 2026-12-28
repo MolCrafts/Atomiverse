@@ -19,8 +19,8 @@ cpu::scf::GradientResult TkatchenkoScheffler::calc_forces(cpu::Frame& frame)
     const auto& reference = hf_.reference_();
     grid.prepare(reference, nullptr);
     grid.evaluate(reference);
-    grid.retrieve(*this);
-    cpu::scf::internal::apply_ts_correction(frame, result, correction);
+    correction_ = grid.retrieve();
+    cpu::scf::internal::apply_ts_correction(frame, result, correction_.total);
     return result;
 }
 } // namespace ATV::cuda::scf

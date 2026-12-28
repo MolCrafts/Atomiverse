@@ -3,6 +3,7 @@
 
 #ifdef ATV_HAS_HF
 
+#include <cmath>
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/scf/rhf.h"
@@ -42,6 +43,17 @@ cpu::scf::WithSolvent<cpu::scf::RHF> in_water(cpu::scf::SolventModel model)
 
 } // namespace
 
+TEST(WithSolvent, ConstructorAndSettersRejectNonpositiveCavityValues)
+{
+    using namespace cpu::scf;
+    for (double bad : {0., -1., static_cast<double>(NAN), static_cast<double>(INFINITY)})
+    {
+        EXPECT_THROW(WithSolvent<RHF>(RHF{BasisSet::STO3G}, SolventModel::CPCM, bad), std::invalid_argument);
+        EXPECT_THROW(in_water(SolventModel::CPCM).set_radii_scale(bad), std::invalid_argument);
+    }
+    EXPECT_THROW(in_water(SolventModel::COSMO).set_screening(-1), std::invalid_argument);
+}
+
 TEST(WithSolvent, CalcForcesIsTheNegativeEnergySlope)
 {
     for (auto model : {cpu::scf::SolventModel::CPCM, cpu::scf::SolventModel::IEFPCM})
@@ -70,11 +82,11 @@ TEST(WithSolvent, CalcEnergyOfAConstFrameGivesTheSameEnergy)
     auto method = in_water(cpu::scf::SolventModel::CPCM);
     auto frame = hydroxide(0.95);
     method.calc_energy(frame);
-    const double total = method.mf.energy();
+    const double total = method.mf().energy();
     const double solvent = method.e_solvent();
     const auto& geometry = frame;
     method.calc_energy(geometry);
-    EXPECT_NEAR(method.mf.energy(), total, 1e-9);
+    EXPECT_NEAR(method.mf().energy(), total, 1e-9);
     EXPECT_NEAR(method.e_solvent(), solvent, 1e-9);
 }
 

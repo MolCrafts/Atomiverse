@@ -1,3 +1,4 @@
+#include "atomiverse/cpu/scf/internal/correlation_controls.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 /// @file cuda/scf/mp2.cu
@@ -369,19 +370,35 @@ cpu::scf::MP2Result MP2Device::result(cudaStream_t stream, double& reference_ene
 namespace ATV::cuda::scf
 {
 
-MP2::MP2(RHF& mf, std::size_t budget) : workspace_budget_bytes(budget), mf_(&mf) {}
+MP2::MP2(RHF& mf, std::size_t budget) : workspace_budget_bytes_(budget), mf_(&mf) {}
 
-MP2::MP2(UHF& mf, std::size_t budget) : workspace_budget_bytes(budget), uhf_(&mf) {}
+MP2::MP2(UHF& mf, std::size_t budget) : workspace_budget_bytes_(budget), uhf_(&mf) {}
 
 MP2::~MP2() = default;
 
 MP2::MP2(MP2&& other) noexcept
-    : frozen(other.frozen), os_scale(other.os_scale), ss_scale(other.ss_scale),
-      workspace_budget_bytes(other.workspace_budget_bytes), uhf_(other.uhf_), mf_(other.mf_),
+    : frozen_(other.frozen_), os_scale_(other.os_scale_), ss_scale_(other.ss_scale_),
+      workspace_budget_bytes_(other.workspace_budget_bytes_), uhf_(other.uhf_), mf_(other.mf_),
       device_(std::move(other.device_)), result_(other.result_)
 {
     other.uhf_ = nullptr;
     other.mf_ = nullptr;
+}
+
+// A nested solve keeps its scratch, sized and filled for the old parameters.
+void MP2::set_frozen(int frozen)
+{
+    cpu::scf::internal::check_frozen("MP2", frozen);
+    frozen_ = frozen;
+    device_.reset();
+}
+
+void MP2::set_spin_scaling(double opposite, double same)
+{
+    cpu::scf::internal::check_spin_scaling("MP2", opposite, same);
+    os_scale_ = opposite;
+    ss_scale_ = same;
+    device_.reset();
 }
 
 int MP2::default_budget() const { return uhf_ ? uhf_->max_iter : (mf_ ? mf_->max_iter : 0); }
@@ -429,7 +446,7 @@ void MP2::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Fram
     if (!device_)
     {
         auto device = std::make_unique<internal::MP2Device>();
-        device->build(ws, frozen, os_scale, ss_scale, workspace_budget_bytes, frame, stream);
+        device->build(ws, frozen_, os_scale_, ss_scale_, workspace_budget_bytes_, frame, stream);
         device_ = std::move(device);
     }
     device_->begin(frame, accumulate, stream);

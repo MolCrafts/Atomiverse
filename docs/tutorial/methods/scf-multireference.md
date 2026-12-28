@@ -104,8 +104,8 @@ The standalone `calc_forces(frame)` call returns the negative analytic energy gr
 in eV/Å and writes the total energy and force columns in Frame units. It
 requires an isolated, nonrelativistic all-electron molecule, Cartesian
 orbitals and one unweighted ground-state CI root. A residual above 1e-8 Ha
-raises `ValueError` even with a looser orbital tolerance. Tighten `orb_tol`
-and increase `max_macro` if needed. Nested evaluation remains energy-only.
+raises `ValueError` even with a looser orbital tolerance. Tighten it with
+`set_convergence` and raise the limit with `set_max_iter` if needed. Nested evaluation remains energy-only.
 
 Python keeps the closed-shell RHF reference alive. Each call solves RHF
 again. When RHF caches Coulomb integrals, CASSCF reuses them with the
@@ -137,9 +137,8 @@ optimization buffers. A full space such as H₂/STO-3G with two active electrons
 and both orbitals needs just one CI pass.
 
 The orbital gradient threshold defaults to `max(rhf.tol, 1e-8)` Ha and
-the limit to 50 macroiterations. Supply both to change them, for example
-`scf.CASSCF(rhf, 2, 2, orb_tol=1e-9, max_macro=80)` with an RHF object
-named `rhf`. Invalid dimensions or exhaustion of the macroiteration
+the limit to 50 macroiterations. Change them with `set_convergence(1e-9)`
+and `set_max_iter(80)`. Invalid dimensions or exhaustion of the macroiteration
 budget raise `ValueError` and leave the Python Frame unchanged.
 
 ### State-averaged CASSCF
@@ -148,7 +147,7 @@ Use the same water Frame and RHF object from the Python example above to
 optimize one set of orbitals for two states.
 
 ```python
-sa = scf.CASSCF(rhf, 2, 2, weights=[0.75, 0.25], orb_tol=1e-8, max_macro=500)
+sa = scf.CASSCF(rhf, 2, 2, weights=[0.75, 0.25])
 ensemble = sa.calc_energy(frame)
 print(ensemble.root_energies)  # total energies in Hartree, lowest first
 print(ensemble.e_casscf, ensemble.orbital_gradient_norm)
@@ -168,7 +167,7 @@ The objective is \(\bar E=\sum_r w_r E_r\). The same weights combine
 the individual density matrices. `e_casscf` and the Frame energy report
 the weighted total in Hartree and Frame units respectively. `e_corr` is
 the weighted total minus RHF in Hartree. `density` includes the common core.
-The weighted overload defaults to `max_macro=500` and `orb_tol=1e-8` Ha.
+With weights the defaults are 500 macroiterations and a tolerance of 1e-8 Ha.
 When there are nonredundant orbital rotations, convergence also requires
 an energy change below 1e-12 Ha and a density change below three times
 the orbital tolerance.
@@ -180,7 +179,7 @@ The optimizer retries uphill steps with a smaller rotation. Omitting
 `cpu::scf::CASSCF<RHF>` is `cpu::Driver<mc::Phase>`, the same preset shape as
 `cpu::md::MD`. The constructor mounts `rotate`, `casci`, `gradient`, and
 `check` with `on(phase).add`. `OrbitalGradientConverged` requires
-`ConvergenceMetrics::residual` to be below `orb_tol` in Hartree.
+`ConvergenceMetrics::residual` to be below `tol()` in Hartree.
 
 - Without `weights`, the residual is the largest absolute orbital gradient
   component, \(\max_{pq}|g_{pq}|\), where \(g_{pq}=2(F_{pq}-F_{qp})\).
@@ -188,15 +187,14 @@ The optimizer retries uphill steps with a smaller rotation. Omitting
   of the packed antisymmetric generalized Fock matrix \(F-F^T\). Each
   nonredundant orbital pair contributes once.
 
-`ncas`, `nelecas`, `orb_tol`, and `max_macro` are fixed at construction.
+`ncas`, `nelecas` and `weights` are fixed at construction.
 For active spaces with multiple electrons of the same spin, the orbital
 gradient includes both orderings of each electron pair in the two-electron
 density matrix. This affects CASSCF orbital optimization and the NEVPT2
 reference energy.
 
-`CASSCF{mf, ncas, nelecas}` sets `orb_tol` to `max(mf.tol, 1e-8)` [Hartree]
-and `max_macro` to 50. The explicit overload is
-`CASSCF{mf, ncas, nelecas, orb_tol, max_macro}`. The reference is not owned
+Until `set_convergence(tol)` is called, the tolerance follows the reference
+as the larger of its tolerance and 1e-8 Ha. The reference is not owned
 and must outlive the CASSCF object. There is no `HF` tag and no CUDA path.
 Closed-shell RHF only. The standalone `calc_forces(Frame&)` returns a `GradientResult`.
 
@@ -212,7 +210,7 @@ force request.
 cpu::Frame frame = /* positions [Å], species in kAtom_atomic_number */;
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-12};
 cpu::scf::CASSCF<cpu::scf::RHF> cas{rhf, /*ncas=*/2, /*nelecas=*/2};
-// orb_tol = max(rhf.tol, 1e-8) [Hartree], max_macro = 50
+// orbital gradient below 1e-8 Hartree, at most 50 macroiterations
 const cpu::scf::CASSCFResult energy = cas.calc_energy(frame); // overwrite kEnergy [eV]
 double e_ev = frame.meta.get(kEnergy);                 // correlated total [eV]
 double e_ha = energy.e_casscf;                         // Hartree
@@ -328,7 +326,8 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 
 rhf = RHF("STO-3G", tol=1e-12)
-ci = SelectedCI(rhf, select_cutoff=1e-3, ci_coeff_cutoff=1e-4)
+ci = SelectedCI(rhf)
+ci.set_selection(select_cutoff=1e-3, ci_coeff_cutoff=1e-4)  # the defaults
 state = ci.calc_energy(frame)
 print(state.e_tot, state.e_corr, state.residual)  # Hartree
 print(state.alpha, state.beta, state.coefficients)
@@ -343,14 +342,14 @@ with masks `alpha[i]` and `beta[j]`. Bit zero represents the lowest MO.
 Selection compares weighted integrals to `select_cutoff` in Hartree.
 Pruning compares the row or column norm to `ci_coeff_cutoff`. Lowering
 both can enlarge the space. The limit is 56 spatial orbitals and
-`max_strings` per spin (default 512, range 1–4096). Increasing this
+`set_max_strings(n)` per spin (default 512, range 1–4096). Increasing this
 capacity costs quadratic storage. Exceeding it raises an error.
 
-The adaptive tolerance starts at `start_tol=3e-4` Ha and decays by
-`tol_decay_rate=0.3`. The final Davidson solve uses `tol=1e-12` Ha,
-with a residual target of its square root. The denominator shift
-`level_shift` defaults to 0.001 Ha. Each solve uses up to `max_space=12`
-basis vectors and `max_cycle=100` iterations by default. Inspect
+The adaptive tolerance starts at 3e-4 Ha and decays by a factor 0.3
+(`set_start_tolerance`). The final Davidson solve uses 1e-12 Ha
+(`set_convergence`), with a residual target of its square root. Each solve
+uses up to 12 basis vectors and a denominator shift of 0.001 Ha
+(`set_davidson`), and at most 100 iterations (`set_max_iter`). Inspect
 `macrocycles`, `matvecs` and `workspace_bytes` to track the work.
 
 ## cisd-h2co-sto3g — CIS(D), H₂CO / STO-3G {#cisd-h2co-sto3g}
@@ -417,7 +416,7 @@ single root. The macro iteration is `cpu::Driver<mc::Phase>` (`rotate →
 casci → gradient → check`); `OrbitalGradientConverged` decides.
 The first step checks for negative core–active curvature even when symmetry
 zeros a gradient component. Inverse BFGS retries uphill trials at half
-the rotation. Every trial counts against `max_macro`. When a rotation
+the rotation. Every trial counts against `max_iter()`. When a rotation
 of norm at most 0.02 rad resolves negative curvature, the optimizer
 switches to symmetric rank-one updates. These allow uphill steps and
 limit each rotation component to 0.02 rad. Different starting orbitals

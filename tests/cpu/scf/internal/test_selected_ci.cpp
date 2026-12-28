@@ -15,15 +15,13 @@ class SelectedSpace : public testing::Test
     xt::xtensor<double, 4> g = xt::zeros<double>({4, 4, 4, 4});
 };
 
-TEST_F(SelectedSpace, ConstructorRejectsInvalidSectorAndBounds)
+TEST_F(SelectedSpace, ConstructorRejectsInvalidSector)
 {
     EXPECT_THROW(internal::SelectedSpace(method, h, g, 5), std::invalid_argument);
-    method.max_space = 1;
-    EXPECT_THROW(internal::SelectedSpace(method, h, g, 2), std::invalid_argument);
 }
 TEST_F(SelectedSpace, EnlargeUsesStrictHalfScaledOrderedDoubles)
 {
-    method.select_cutoff = 0.5;
+    method.set_selection(0.5, method.ci_coeff_cutoff());
     g(2, 1, 3, 0) = 1;
     g(3, 1, 2, 0) = 2;
     internal::SelectedSpace space(method, h, g, 2);
@@ -42,7 +40,7 @@ TEST_F(SelectedSpace, EnlargeUsesStrictHalfScaledOrderedDoubles)
 TEST_F(SelectedSpace, EnlargeRemapsRetainedIntersectionAndDeduplicates)
 {
     h.fill(1);
-    method.ci_coeff_cutoff = 0.1;
+    method.set_selection(method.select_cutoff(), 0.1);
     internal::SelectedSpace space(method, h, g, 1);
     space.enlarge();
     ASSERT_EQ(space.coefficients.size(), 16u);
@@ -86,7 +84,7 @@ TEST_F(SelectedSpace, PreconditionShiftsDiagonalAndBoundsZeroDenominator)
     double direction[] = {2.};
     space.precondition(direction, -2.);
     EXPECT_DOUBLE_EQ(direction[0], 2000.);
-    space.precondition(direction, -2. + method.level_shift);
+    space.precondition(direction, -2. + method.level_shift());
     EXPECT_NEAR(std::abs(direction[0]), 2e15, 1.);
 }
 
@@ -97,7 +95,7 @@ TEST_F(SelectedSpace, EnlargeShrinksBothSpinSpaces)
     space.enlarge();
     space.coefficients[0] = 0;
     space.coefficients[6] = 1;
-    method.select_cutoff = 1;
+    method.set_selection(1, method.ci_coeff_cutoff());
     space.enlarge();
     EXPECT_EQ(space.alphas(), (std::vector<std::uint64_t>{2}));
     EXPECT_EQ(space.betas(), (std::vector<std::uint64_t>{4}));
@@ -107,7 +105,7 @@ TEST_F(SelectedSpace, EnlargeShrinksBothSpinSpaces)
 TEST_F(SelectedSpace, EnlargeThrowsWhenCapacityExhausted)
 {
     h.fill(1);
-    method.max_strings = 2;
+    method.set_max_strings(2);
     internal::SelectedSpace space(method, h, g, 2);
     EXPECT_THROW(space.enlarge(), std::length_error);
 }

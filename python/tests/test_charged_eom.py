@@ -9,7 +9,9 @@ from test_hf_bindings import h2_frame, scf
 @pytest.mark.parametrize("channel", ["ip", "ea"])
 def test_charged_roots(channel):
     frame = h2_frame()
-    cc = scf.CCSD(scf.RHF("STO-3G"), diis=False, max_iter=300)
+    cc = scf.CCSD(scf.RHF("STO-3G"))
+    cc.set_diis(0)
+    cc.set_max_iter(300)
     gc.collect()
     run = getattr(cc, f"eom_{channel}_ccsd")
     first = run(frame)
@@ -42,7 +44,9 @@ def test_charged_roots(channel):
 def test_charged_failure_preserves_frame(channel):
     frame = h2_frame()
     rhf = scf.RHF("STO-3G")
-    run = getattr(scf.CCSD(rhf, max_iter=1), f"eom_{channel}_ccsd")
+    cc = scf.CCSD(rhf)
+    cc.set_max_iter(1)
+    run = getattr(cc, f"eom_{channel}_ccsd")
     for count in (-1, 0, 3):
         with pytest.raises(ValueError, match=r"counts|Too many"):
             run(frame, count)

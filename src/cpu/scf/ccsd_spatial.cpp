@@ -29,19 +29,19 @@ namespace ATV::cpu::scf
 {
 
 CcsdSpatialCycle::CcsdSpatialCycle(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
-                                   bool diis_on, bool cc2_on, int frozen)
+                                   int diis_history, bool cc2_on, int frozen)
 {
     using Spin = SlaterDeterminant::Spin;
     if (!std::isfinite(e_scf_ha))
         throw std::invalid_argument("ccsd_energy_spatial: nonfinite reference energy.");
     e_scf = e_scf_ha;
-    use_diis = diis_on;
+    if (diis_history > 0)
+        diis.emplace(diis_history);
     cc2 = cc2_on;
     trivial = false;
     e_corr = 0.0;
     dt1 = 0.0;
     dt2 = 0.0;
-    diis.reset();
     if (ints.ERI.size() == 0)
     {
         throw std::invalid_argument("ccsd_energy_spatial: ERI is not materialized; need "
@@ -622,9 +622,9 @@ void CcsdSpatialCycle::mix()
         return;
     // Extrapolate, or keep the Jacobi amplitudes when DIIS is off (same fixed
     // point).
-    if (use_diis)
+    if (diis)
     {
-        const std::vector<double> ext = diis.step(amp, err);
+        const std::vector<double> ext = diis->step(amp, err);
         std::copy_n(ext.data(), t1.size(), t1.data());
         std::copy_n(ext.data() + t1.size(), t2.size(), t2.data());
     }

@@ -397,7 +397,7 @@ void TsGrid::evaluate(const SCFWorkspace& w)
     download(contributions, terms);
     ATV_CUDA_CHECK(cudaEventRecord(ready, stream));
 }
-void TsGrid::retrieve(TkatchenkoScheffler& ts) const
+cpu::scf::TkatchenkoScheffler::Correction TsGrid::retrieve() const
 {
     ATV_CUDA_CHECK(cudaEventSynchronize(ready));
     response.check();
@@ -406,6 +406,7 @@ void TsGrid::retrieve(TkatchenkoScheffler& ts) const
     int n = volumes.size();
     const auto *v = output, *g = output + n;
     const auto* t = contributions;
+    cpu::scf::TkatchenkoScheffler::Correction ts;
     ts.grid_points = points.size();
     ts.atoms.resize(n);
     ts.fixed_forces.resize({size_t(n), size_t(3)});
@@ -425,6 +426,7 @@ void TsGrid::retrieve(TkatchenkoScheffler& ts) const
                 throw std::runtime_error("Nonfinite TS force");
         }
     }
-    ts.correction = {cpu::scf::FromHartreeBohr{}, grad, energy};
+    ts.total = {cpu::scf::FromHartreeBohr{}, grad, energy};
+    return ts;
 }
 } // namespace ATV::cuda::scf::internal

@@ -28,6 +28,7 @@
 #include "atomiverse/cpu/scf/eom_sf_ccsd.h"
 #include "atomiverse/cpu/scf/fci.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
+#include "atomiverse/cpu/scf/internal/correlation_controls.h"
 #include "atomiverse/cpu/scf/mp2.h"
 #include "atomiverse/cpu/scf/mp3.h"
 #include "atomiverse/cpu/scf/mp4.h"
@@ -42,7 +43,7 @@ class UHF;
 
 /// @brief Canonical MP2 on a mean-field reference.
 ///
-/// `frozen` and the Grimme OS/SS scales are parameters of this object.
+/// `set_frozen` and `set_spin_scaling` choose what the correlation sum counts.
 /// Closed-shell `RHF`/`RKS` → RMP2 or RI-MP2; `UHF` → UMP2; `ROHF` → ROMP2.
 /// `forces` is the nuclear gradient of E_HF + E_corr.
 /// @tparam Method Concrete mean-field type (`RHF`, `UHF`, `ROHF`, `RKS`, …).
@@ -54,17 +55,32 @@ class MP2
     /// @param mf Mean-field method (not copied).
     explicit MP2(Method& mf);
 
-    /// @brief Lowest occupied spatial MOs excluded from the correlation sum.
-    ///        0 = correlate every occupied MO.
-    int frozen = 0;
+    /// @brief Exclude the lowest occupied orbitals from the correlation sum.
+    /// @param frozen Spatial orbitals (>= 0, default 0). Open shells and forces need 0.
+    void set_frozen(int frozen)
+    {
+        internal::check_frozen("MP2", frozen);
+        frozen_ = frozen;
+    }
 
-    /// @brief Opposite-spin scale (dimensionless). 1 = plain MP2; SCS = 1.2;
-    ///        SOS = 1.3; B2PLYP = `xc::hybrid_pt2_fraction`.
-    double os_scale = 1.0;
+    /// @brief Scale the two spin channels of the correlation energy.
+    ///        SCS is (1.2, 1/3), SOS is (1.3, 0), a double hybrid takes
+    ///        `xc::hybrid_pt2_fraction` for both. Forces need (1, 1).
+    /// @param opposite Opposite-spin scale (finite, dimensionless, default 1).
+    /// @param same Same-spin scale (finite, dimensionless, default 1).
+    void set_spin_scaling(double opposite, double same)
+    {
+        internal::check_spin_scaling("MP2", opposite, same);
+        os_scale_ = opposite;
+        ss_scale_ = same;
+    }
 
-    /// @brief Same-spin scale (dimensionless). 1 = plain MP2; SCS = 1/3;
-    ///        SOS = 0; B2PLYP = `xc::hybrid_pt2_fraction`.
-    double ss_scale = 1.0;
+    /// @brief Frozen occupied spatial orbitals.
+    [[nodiscard]] int frozen() const { return frozen_; }
+    /// @brief Opposite-spin scale (dimensionless).
+    [[nodiscard]] double os_scale() const { return os_scale_; }
+    /// @brief Same-spin scale (dimensionless).
+    [[nodiscard]] double ss_scale() const { return ss_scale_; }
 
     /// @brief Fresh SCF on `mf`, then MP2; writes correlated Frame energy [eV].
     ///        The bound mean-field method retains its reference energy [Hartree].
@@ -83,6 +99,9 @@ class MP2
     template <typename>
     friend class Hessian;
     Method* mf_ = nullptr;
+    int frozen_ = 0;
+    double os_scale_ = 1.0;
+    double ss_scale_ = 1.0;
 };
 
 /// @brief Closed-shell MP3. Mirrors a post-HF object on an RHF reference (the
@@ -92,8 +111,15 @@ class MP3
 {
   public:
     explicit MP3(Method& mf);
-    /// @brief Frozen occupied spatial MOs (0 = full). Same convention as `MP2`.
-    int frozen = 0;
+    /// @brief Exclude the lowest occupied orbitals from the correlation sum.
+    /// @param frozen Spatial orbitals (>= 0, default 0).
+    void set_frozen(int frozen)
+    {
+        internal::check_frozen("MP3", frozen);
+        frozen_ = frozen;
+    }
+    /// @brief Frozen occupied spatial orbitals.
+    [[nodiscard]] int frozen() const { return frozen_; }
     /// @param frame Geometry [Å].
     /// @param guess Optional density guess for the reference SCF.
     /// @return MP3 correlation pieces [Hartree].
@@ -101,6 +127,7 @@ class MP3
 
   private:
     Method* mf_ = nullptr;
+    int frozen_ = 0;
 };
 
 /// @brief Closed-shell MP4(SDTQ) on an RHF reference.
@@ -109,8 +136,15 @@ class MP4
 {
   public:
     explicit MP4(Method& mf);
-    /// @brief Frozen occupied spatial MOs (0 = full).
-    int frozen = 0;
+    /// @brief Exclude the lowest occupied orbitals from the correlation sum.
+    /// @param frozen Spatial orbitals (>= 0, default 0).
+    void set_frozen(int frozen)
+    {
+        internal::check_frozen("MP4", frozen);
+        frozen_ = frozen;
+    }
+    /// @brief Frozen occupied spatial orbitals.
+    [[nodiscard]] int frozen() const { return frozen_; }
     /// @param frame Geometry [Å].
     /// @param guess Optional density guess for the reference SCF.
     /// @return MP4 correlation pieces [Hartree].
@@ -118,6 +152,7 @@ class MP4
 
   private:
     Method* mf_ = nullptr;
+    int frozen_ = 0;
 };
 
 /// @brief Tiny full CI on an RHF reference.
@@ -158,7 +193,7 @@ class CASCI
 /// The orbital macro-iteration is `cpu::Driver<mc::Phase>` (`rotate →
 /// casci → gradient → check`). The constructor mounts the stages with
 /// `on(phase).add`. `OrbitalGradientConverged` requires
-/// `ConvergenceMetrics::residual` to be below `orb_tol`. Ordinary CASSCF
+/// `ConvergenceMetrics::residual` to be below `tol()`. Ordinary CASSCF
 /// publishes max |g_pq|, where g_pq = 2(F_pq - F_qp). Weighted CASSCF
 /// publishes the Euclidean norm of the packed antisymmetric generalized
 /// Fock matrix F - F^T, counting each nonredundant orbital pair once.
@@ -166,7 +201,7 @@ class CASCI
 /// Orbital rotations use inverse BFGS with a local symmetric rank-one update
 /// for resolved negative curvature.
 ///
-/// Parameters are constructor arguments, fixed after construction.
+/// The active space and the root weights are constructor arguments.
 /// `calc_energy(Frame&)` drives the reference SCF, then overwrites `kEnergy`
 /// with the correlated total [eV]. Hartree stays on `CASSCFResult`.
 /// Standalone forces require a stationary single root.
@@ -177,32 +212,18 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
 {
   public:
     bool uses_electronic_frame() const override { return true; }
-    /// @brief Bind a mean-field reference. `orb_tol` is
-    ///        `max(mf.tol, 1e-8)` [Hartree] and the macro cap is 50.
+    /// @brief Bind a mean-field reference and an active space.
     /// @param mf Mean-field method (not copied).
-    /// @param ncas_in Active spatial orbitals.
-    /// @param nelecas_in Active electrons (even, closed-shell).
-    explicit CASSCF(Method& mf, int ncas_in, int nelecas_in);
-
-    /// @brief Bind a mean-field reference with an explicit gradient
-    ///        tolerance and macro-iteration cap.
-    /// @param mf Mean-field method (not copied).
-    /// @param ncas_in Active spatial orbitals.
-    /// @param nelecas_in Active electrons (even, closed-shell).
-    /// @param orb_tol_in max |g_pq| tolerance [Hartree].
-    /// @param max_macro_in Macro-iteration cap [dimensionless].
-    CASSCF(Method& mf, int ncas_in, int nelecas_in, double orb_tol_in, int max_macro_in);
+    /// @param ncas Active spatial orbitals.
+    /// @param nelecas Active electrons (even, closed-shell).
+    explicit CASSCF(Method& mf, int ncas, int nelecas);
 
     /// @brief Optimize common orbitals for the lowest Ms=0 roots.
     /// @param mf Borrowed closed-shell RHF reference.
-    /// @param ncas_in Active spatial orbitals.
-    /// @param nelecas_in Even number of active electrons.
+    /// @param ncas Active spatial orbitals.
+    /// @param nelecas Even number of active electrons.
     /// @param weights Nonnegative root weights summing to one (dimensionless).
-    /// @param orb_tol_in Tolerance on the Euclidean norm of the packed
-    ///        antisymmetric generalized Fock matrix [Hartree].
-    /// @param max_macro_in Maximum orbital iterations.
-    CASSCF(Method& mf, int ncas_in, int nelecas_in, std::vector<double> weights, double orb_tol_in = 1e-8,
-           int max_macro_in = 500);
+    CASSCF(Method& mf, int ncas, int nelecas, std::vector<double> weights);
 
     /// @brief Drop the orbital plan while its stage storage is alive.
     ~CASSCF() override;
@@ -212,16 +233,25 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
     CASSCF(CASSCF&&) = delete;
     CASSCF& operator=(CASSCF&&) = delete;
 
-    /// @brief Active spatial orbitals. Fixed at construction.
-    const int ncas;
-    /// @brief Active electrons (even, closed-shell). Fixed at construction.
-    const int nelecas;
-    /// @brief Residual tolerance [Hartree] for max |g_pq| in ordinary CASSCF
-    ///        or the Euclidean norm of the packed antisymmetric generalized
-    ///        Fock matrix in weighted CASSCF.
-    const double orb_tol;
-    /// @brief Macro-iteration cap [dimensionless].
-    const int max_macro;
+    /// @brief Set the tolerance on the orbital gradient.
+    /// @param tol Bound [Hartree] (> 0) on max |g_pq|, or on the Euclidean norm
+    ///        of the packed antisymmetric generalized Fock matrix of a weighted
+    ///        average. Not set, it is `max(mf.tol, 1e-8)`, or 1e-8 with weights.
+    void set_convergence(double tol);
+    /// @brief Set the macro-iteration cap.
+    /// @param max_iter Cap (>= 1). Not set, it is 50, or 500 with weights.
+    void set_max_iter(int max_iter);
+
+    /// @brief Active spatial orbitals.
+    [[nodiscard]] int ncas() const { return ncas_; }
+    /// @brief Active electrons (even, closed-shell).
+    [[nodiscard]] int nelecas() const { return nelecas_; }
+    /// @brief Root weights, empty for a single root.
+    [[nodiscard]] const std::vector<double>& weights() const { return weights_; }
+    /// @brief Orbital-gradient tolerance [Hartree].
+    [[nodiscard]] double tol() const;
+    /// @brief Macro-iteration cap.
+    [[nodiscard]] int max_iter() const { return max_iter_.value_or(weights_.empty() ? 50 : 500); }
 
     /// @brief This product contributes a total energy.
     bool provides_energy() const override { return true; }
@@ -233,8 +263,8 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
     bool requires_full_frame() const override { return true; }
 
     /// @brief Nested budget is the macro-iteration cap.
-    /// @return `max_macro` [dimensionless].
-    int default_budget() const override { return max_macro; }
+    /// @return `max_iter()` [dimensionless].
+    int default_budget() const override { return max_iter(); }
 
     /// @brief Orbital stages do not assemble nuclear forces.
     /// @return False.
@@ -245,7 +275,7 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
     /// @return Total and correlation energy [Hartree].
     /// @throws std::invalid_argument if the reference is not closed-shell
     ///         RHF, the SCF did not converge, or the orbital gradient did
-    ///         not fall under `orb_tol`.
+    ///         not fall under `tol()`.
     CASSCFResult calc_energy(Frame& frame);
 
     /// @brief Same solve, without writing `frame`.
@@ -263,7 +293,7 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
     /// forces is refused: only standalone gradients are supported.
     /// @param ctx Parent context. Loop status is restored on exit.
     /// @param frame Parent frame.
-    /// @param budget Macro iterations; `<= 0` uses `max_macro`.
+    /// @param budget Macro iterations; `<= 0` uses `max_iter()`.
     /// @return Iterations the orbital driver walked.
     int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
 
@@ -308,7 +338,11 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
     CASSCFResult finish(Frame& frame, int executed, int cap, Write write, const PriorEnergy& prior);
 
     Method* mf_ = nullptr;
+    int ncas_;
+    int nelecas_;
     std::vector<double> weights_;
+    std::optional<double> tol_;
+    std::optional<int> max_iter_;
     std::unique_ptr<Loop> loop_;
     int executed_ = 0;
 };
@@ -342,25 +376,19 @@ class NEVPT2
 ///
 /// `ccsd_t` adds the (T) correction. EOM entries stay methods of this object.
 ///
-/// Parameters are constructor arguments, fixed after construction.
+/// `set_convergence`, `set_max_iter` and `set_diis` control the iteration.
 /// `calc_energy(Frame&)` drives the reference SCF, then overwrites `kEnergy` with
 /// the correlated total [eV]. Hartree stays on `CCSDResult`.
 /// @tparam Method Concrete mean-field type (`RHF`, …). The reference is not
 ///         owned and must outlive `*this`.
 template <typename Method>
-class CCSD : public cpu::Driver<ATV::cc::Phase>
+class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeIteration
 {
   public:
     bool uses_electronic_frame() const override { return true; }
     /// @brief Bind a mean-field reference.
     /// @param mf Mean-field method (not copied).
-    /// @param diis_in Amplitude DIIS. False = Jacobi, same fixed point.
-    /// @param frozen_in Frozen core count. UHF and RHF gradients require
-    ///        zero. RHF energies exclude the lowest frozen occupied MOs.
-    /// @param tol_in Dimensionless amplitude tolerance, max|Δt| on RHF
-    ///        and packed L2 on UHF. UHF also requires |ΔE| < 1e-12 Ha.
-    /// @param max_iter_in Amplitude iteration cap [dimensionless].
-    explicit CCSD(Method& mf, bool diis_in = true, int frozen_in = 0, double tol_in = 1e-10, int max_iter_in = 100);
+    explicit CCSD(Method& mf);
 
     /// @brief Drop the amplitude plan while its stage storage is alive.
     ~CCSD() override;
@@ -370,14 +398,16 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>
     CCSD(CCSD&&) = delete;
     CCSD& operator=(CCSD&&) = delete;
 
-    /// @brief Amplitude DIIS. Fixed at construction.
-    const bool diis;
-    /// @brief Frozen occupied count (0 = correlate every occupied MO).
-    const int frozen;
-    /// @brief Amplitude tolerance [dimensionless].
-    const double tol;
-    /// @brief Amplitude iteration cap [dimensionless].
-    const int max_iter;
+    /// @brief Exclude the lowest occupied orbitals from the correlation.
+    /// @param frozen Spatial orbitals (>= 0, default 0). Forces and EOM need 0.
+    void set_frozen(int frozen)
+        requires(!std::is_same_v<Method, UHF>)
+    {
+        internal::check_frozen("CCSD", frozen);
+        frozen_ = frozen;
+    }
+    /// @brief Frozen occupied spatial orbitals (always 0 on UHF).
+    [[nodiscard]] int frozen() const { return frozen_; }
 
     /// @brief This product contributes a total energy.
     bool provides_energy() const override { return true; }
@@ -404,8 +434,8 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>
     bool requires_full_frame() const override { return true; }
 
     /// @brief Nested budget is the amplitude iteration cap.
-    /// @return `max_iter` [dimensionless].
-    int default_budget() const override { return max_iter; }
+    /// @return `max_iter()` [dimensionless].
+    int default_budget() const override { return max_iter(); }
 
     /// @brief Amplitude stages do not assemble nuclear forces.
     /// @return False. `run_nested_erased` writes forces when the parent asks.
@@ -518,6 +548,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>
     GradientResult compute_forces(Frame& frame, Write write, cpu::Context* nested);
 
     Method* mf_ = nullptr;
+    int frozen_ = 0;
     std::unique_ptr<Loop> loop_;
     double l2_ = 0, maximum_ = 0;
     CCSDResult last_{};
@@ -535,23 +566,20 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>
 /// The optimized `ccsd.update_amps` raises on `cc2` and is not this residual.
 /// `eom_cc2` stays a method of this object.
 ///
-/// Parameters are constructor arguments, fixed after construction.
+/// `set_convergence`, `set_max_iter` and `set_diis` control the iteration.
 /// `calc_energy(Frame&)` drives the reference SCF, then overwrites `kEnergy` with
 /// the correlated total [eV]. Hartree stays on `CC2Result`. There is no
 /// `forces` entry.
 /// @tparam Method Concrete mean-field type (`RHF`, …). The reference is not
 ///         owned and must outlive `*this`.
 template <typename Method>
-class CC2 : public cpu::Driver<ATV::cc::Phase>
+class CC2 : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeIteration
 {
   public:
     bool uses_electronic_frame() const override { return true; }
     /// @brief Bind a mean-field reference.
     /// @param mf Mean-field method (not copied).
-    /// @param diis_in Amplitude DIIS. False = Jacobi, same fixed point.
-    /// @param tol_in Amplitude residual tolerance, max|Δt| [dimensionless].
-    /// @param max_iter_in Amplitude iteration cap [dimensionless].
-    explicit CC2(Method& mf, bool diis_in = true, double tol_in = 1e-10, int max_iter_in = 100);
+    explicit CC2(Method& mf);
 
     /// @brief Drop the amplitude plan while its stage storage is alive.
     ~CC2() override;
@@ -560,13 +588,6 @@ class CC2 : public cpu::Driver<ATV::cc::Phase>
     CC2& operator=(const CC2&) = delete;
     CC2(CC2&&) = delete;
     CC2& operator=(CC2&&) = delete;
-
-    /// @brief Amplitude DIIS. Fixed at construction.
-    const bool diis;
-    /// @brief max|Δt| tolerance [dimensionless].
-    const double tol;
-    /// @brief Amplitude iteration cap [dimensionless].
-    const int max_iter;
 
     /// @brief This product contributes a total energy.
     bool provides_energy() const override { return true; }
@@ -578,8 +599,8 @@ class CC2 : public cpu::Driver<ATV::cc::Phase>
     bool requires_full_frame() const override { return true; }
 
     /// @brief Nested budget is the amplitude iteration cap.
-    /// @return `max_iter` [dimensionless].
-    int default_budget() const override { return max_iter; }
+    /// @return `max_iter()` [dimensionless].
+    int default_budget() const override { return max_iter(); }
 
     /// @brief Amplitude stages do not assemble nuclear forces.
     /// @return False.

@@ -6,12 +6,13 @@ Hartree–Fock reference by Rayleigh–Schrödinger perturbation theory with
 post-HF objects that bind a concrete mean-field method and drive a fresh SCF
 on it (`cpu/scf/post_hf.h`, mirroring `pyscf.mp.MP2(mf)`):
 
-- `cpu::scf::MP2<Method>{mf}` — members `frozen`, `os_scale`, `ss_scale`;
+- `cpu::scf::MP2<Method>{mf}` — `set_frozen(n)`,
+  `set_spin_scaling(opposite, same)`;
   `calc_energy(frame, guess)` → `MP2Result` (`e_corr_os`, `e_corr_ss`, `e_corr`,
   `e_tot` [Ha], `frozen`, `ri`); `calc_forces(frame, guess)` → `GradientResult`
   [eV/Å] on \(E_{\mathrm{HF}}+E_{\mathrm{corr}}\). `RHF`/`RKS` → RMP2,
   `UHF` → UMP2, `ROHF` → ROMP2.
-- `cpu::scf::MP3<RHF>{rhf}` / `cpu::scf::MP4<RHF>{rhf}` — member `frozen`;
+- `cpu::scf::MP3<RHF>{rhf}` / `cpu::scf::MP4<RHF>{rhf}` — `set_frozen(n)`;
   `calc_energy(frame)` → `MP3Result` / `MP4Result`.
 
 See the [post-HF roadmap](../../roadmap/post-hf.md) for backend coverage.
@@ -60,8 +61,8 @@ for reference, method in ((scf.UHF, scf.UMP2), (scf.ROHF, scf.ROMP2)):
 ```
 
 Expect totals near −147.730340 Ha for UMP2 and −147.728886 Ha for ROMP2.
-The open-shell Python paths use all electrons (`frozen=0`), canonical
-integrals and unit spin scales. The two channels add to `e_corr`.
+The open-shell paths use all electrons and canonical integrals. With the
+default unit scales the two channels add to `e_corr`.
 ROHF uses the diagonal of each spin Fock matrix in the shared orbital
 basis for the unprojected doubles sum. To reproduce that choice in
 PySCF 2.15.1, use `mp.UMP2(rohf).set(exclude_t1=True)`. The default
@@ -142,7 +143,9 @@ rhf.conv_tol_grad = 1e-8
 rhf.init_guess = "hcore"
 rhf.ri = "JK"
 rhf.aux_basis = "def2-universal-jkfit"
-result = scf.MP2(rhf, frozen=1).calc_energy(frame)
+mp2 = scf.MP2(rhf)
+mp2.set_frozen(1)
+result = mp2.calc_energy(frame)
 print(rhf.energy(), result.e_corr_os, result.e_corr_ss, result.e_tot)  # Ha
 print(result.ri, result.frozen, frame.meta["energy"])  # True, 1, total in eV
 ```
@@ -155,15 +158,18 @@ RHF and computes both spin channels once.
 ```python
 rhf = scf.RHF("STO-3G", tol=1e-12)
 rhf.conv_tol_grad = 1e-8
-scs = scf.MP2(rhf, os_scale=1.2, ss_scale=1 / 3).calc_energy(frame)
-sos = scf.MP2(rhf, os_scale=1.3, ss_scale=0).calc_energy(frame)
+mp2 = scf.MP2(rhf)
+mp2.set_spin_scaling(os_scale=1.2, ss_scale=1 / 3)
+scs = mp2.calc_energy(frame)
+mp2.set_spin_scaling(os_scale=1.3, ss_scale=0)
+sos = mp2.calc_energy(frame)
 print(scs.e_corr, sos.e_corr)  # about -0.040896 and -0.043571 Ha
 print(sos.e_corr_os, sos.e_corr_ss, sos.e_tot)  # Ha
 print(frame.meta["energy"])  # SOS total in eV
 ```
 
-The keyword-only coefficients are finite, dimensionless and read-only.
-Both default to 1 for ordinary MP2. Combine them with `frozen=N` to exclude
+The coefficients are finite and dimensionless. Both default to 1 for
+ordinary MP2. Combine them with `set_frozen(N)` to exclude
 the N lowest occupied orbitals. The raw channels remain available even
 when a coefficient is zero. Grimme SCS and Jung SOS use the same formula,
 `e_corr = os_scale * e_corr_os + ss_scale * e_corr_ss`. The total adds
@@ -180,9 +186,7 @@ Keep the RHF reference alive for the lifetime of the correlation object.
 
 cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 200, 0.0, false};
 cuda::scf::MP2 correlation{rhf};
-correlation.frozen = 0;
-correlation.os_scale = 1.2;       // SCS; leave both scales at 1 for plain MP2
-correlation.ss_scale = 1.0 / 3.0;
+correlation.set_spin_scaling(1.2, 1.0 / 3.0);  // SCS; both are 1 for plain MP2
 const auto result = correlation.calc_energy(frame);
 ```
 
@@ -328,7 +332,7 @@ geometry/basis.
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs};  // 6-31G*
 rhf.tol = 1e-12;
 cpu::scf::MP2<cpu::scf::RHF> mp_corr{rhf};
-mp_corr.frozen = 1;   // freeze lowest occupied spatial MO (O 1s)
+mp_corr.set_frozen(1);   // freeze lowest occupied spatial MO (O 1s)
 const cpu::scf::MP2Result mp = mp_corr.calc_energy(frame);
 ```
 
@@ -371,8 +375,7 @@ amplitudes — no extra \(O(N^5)\) cost beyond RMP2.
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
 rhf.tol = 1e-12;
 cpu::scf::MP2<cpu::scf::RHF> mp_corr{rhf};
-mp_corr.os_scale = 1.2;
-mp_corr.ss_scale = 1.0 / 3.0;
+mp_corr.set_spin_scaling(1.2, 1.0 / 3.0);
 const cpu::scf::MP2Result mp = mp_corr.calc_energy(frame);
 ```
 
@@ -668,8 +671,8 @@ E_{\mathrm{corr}}^{\mathrm{MP3}}=E^{(2)}+E^{(3)},\qquad
 E_{\mathrm{tot}}=E_{\mathrm{RHF}}+E_{\mathrm{corr}}.
 $$
 
-The closed-shell H₂ example correlates both electrons. Set `MP3::frozen`
-to the number of occupied orbitals to freeze and check `MP3Result::frozen`
+The closed-shell H₂ example correlates both electrons. Pass the number
+of occupied orbitals to freeze to `MP3::set_frozen` and check `MP3Result::frozen`
 after the run. The pin uses `frozen=0`.
 
 The \(E^{(2)}\) of the oracle cross-checks `mp.MP2` to machine precision.
@@ -765,8 +768,8 @@ $$
 - **H₂ (2e) specialization:** \(n_{\mathrm{occ}}^{\mathrm{SO}}=2\), so true
   triples and connected quadruples vanish; \(E^{(4)}\) is carried by the
   doubles residual channel plus \(E_Q^{(4)}\).
-The closed-shell H₂ example correlates both electrons. Set `MP4::frozen`
-to the number of occupied orbitals to freeze and check `MP4Result::frozen`
+The closed-shell H₂ example correlates both electrons. Pass the number
+of occupied orbitals to freeze to `MP4::set_frozen` and check `MP4Result::frozen`
 after the run. The pin uses `frozen=0`.
 
 The oracle's \(E^{(2)}\) matches `mp.MP2` to machine precision and

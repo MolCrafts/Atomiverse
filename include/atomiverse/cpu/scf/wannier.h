@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/internal/correlation_controls.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
 namespace ATV::cpu::scf
@@ -55,13 +56,24 @@ struct WannierResult
 class WannierCenters
 {
   public:
-    /// @brief Maximum number of full occupied-pair Jacobi sweeps
-    ///        (dimensionless, default 200).
-    int max_sweeps = 200;
-    /// @brief Convergence: stop when the largest absolute pair angle
-    ///        \(\max|\gamma|\) in a sweep is below this value [rad]
-    ///        (default 1e-10).
-    double tol = 1e-10;
+    /// @brief Set the pair angle below which a sweep ends the localization.
+    /// @param tol Bound on \(\max|\gamma|\) of a sweep [rad] (> 0, default 1e-10).
+    void set_convergence(double tol)
+    {
+        internal::check_tolerance("WannierCenters", tol);
+        tol_ = tol;
+    }
+    /// @brief Set the largest number of sweeps over all occupied pairs.
+    /// @param max_iter Jacobi sweeps (>= 1, default 200).
+    void set_max_iter(int max_iter)
+    {
+        internal::check_max_iter("WannierCenters", max_iter);
+        max_iter_ = max_iter;
+    }
+    /// @brief Convergence bound on the pair angle [rad].
+    [[nodiscard]] double tol() const { return tol_; }
+    /// @brief Largest number of Jacobi sweeps.
+    [[nodiscard]] int max_iter() const { return max_iter_; }
 
     /// @brief Localize occupied MOs of a restricted mean-field result.
     /// @param outs  Shared view after `method.calc_energy(frame)` (must be ready,
@@ -70,9 +82,12 @@ class WannierCenters
     ///              enter via shells already stored on `outs`).
     /// @return Owned `WannierResult` with centers [Å] and spreads [Å²].
     /// @throws std::invalid_argument when `outs` is not ready, open-shell,
-    ///         generalized, or has no occupied orbitals; std::invalid_argument
-    ///         when `max_sweeps < 1` or `tol <= 0`.
+    ///         generalized, or has no occupied orbitals.
     [[nodiscard]] WannierResult compute(const MeanFieldOutputs& outs, const cpu::Frame& frame) const;
+
+  private:
+    double tol_ = 1e-10;
+    int max_iter_ = 200;
 };
 
 /// @brief Optimal Foster–Boys pair angle \(\gamma = \frac14\operatorname{atan2}(B,A)\)

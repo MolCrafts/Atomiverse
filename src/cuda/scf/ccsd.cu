@@ -367,7 +367,7 @@ void CCSD<RHF>::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda
         throw std::length_error("CCSD: fourth-power tensor exceeds int indexing");
     const int s = o * v, d = s * s, len = s + d;
 
-    const internal::CcWorkspace plan(n, o, diis);
+    const internal::CcWorkspace plan(n, o, diis_history() > 0);
 
     size_t max_bytes = 0, sum_bytes = 0;
     double* empty = nullptr;
@@ -407,7 +407,7 @@ void CCSD<RHF>::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx, cud
     auto blas = store.blas;
     auto max_bytes = store.max_bytes, sum_bytes = store.sum_bytes;
     const int n3 = n * n * n, s = o * v, d = s * s, len = s + d;
-    const internal::CcWorkspace plan(n, o, diis);
+    const internal::CcWorkspace plan(n, o, diis_history() > 0);
     auto* base = store.arena;
     double* rotation = base + plan.rotation;
     Contractions c{o,    v,     plan.capacity, base + plan.mo, base + plan.left, base + plan.right, base + plan.product,
@@ -416,8 +416,8 @@ void CCSD<RHF>::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx, cud
                  base + plan.foo, base + plan.fvv,   base + plan.fov,     base + plan.wo, base + plan.wv,
                  base + plan.x,   base + plan.y,     base + plan.u,       base + plan.p};
     double* denom = base + plan.denom;
-    double* history = diis ? base + plan.history : nullptr;
-    double* errors = diis ? base + plan.errors : nullptr;
+    double* history = diis_history() ? base + plan.history : nullptr;
+    double* errors = diis_history() ? base + plan.errors : nullptr;
     // Each A^T C moves the transformed fast index to the slow end. Four
     // rotations restore the original ordering (ERI reversal is symmetric).
     constexpr double one = 1, zero = 0;
@@ -451,11 +451,11 @@ void CCSD<RHF>::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx, cud
         a.update(c);
         increment<<<blocks(len), threads, 0, stream>>>(len, denom, a.trial, a.t, history, errors, state);
         ATV_CUDA_CHECK(cub::DeviceReduce::Max(store.scratch, max_bytes, a.trial, &state->residual, len, stream));
-        if (diis)
-            internal::mix_amplitudes(state, len, errors, history, a.t, stream);
+        if (diis_history())
+            internal::mix_amplitudes(state, diis_history(), len, errors, history, a.t, stream);
         energy_terms<<<blocks(d), threads, 0, stream>>>(o, v, a.t, a.g, a.trial);
         ATV_CUDA_CHECK(cub::DeviceReduce::Sum(store.scratch, sum_bytes, a.trial, &state->energy, d, stream));
-        criterion<<<1, 1, 0, stream>>>(state, scalars, tol, max_iter, handle);
+        criterion<<<1, 1, 0, stream>>>(state, scalars, tol(), max_iter(), handle);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
     catch (...)
@@ -486,12 +486,10 @@ double CCSD<RHF>::retrieve_result_(cuda::Context& ctx)
 #endif
 }
 
-CCSD<RHF>::CCSD(RHF& mf, bool use_diis, int core, double tolerance, int cap)
-    : diis(use_diis), frozen(core), tol(tolerance), max_iter(cap), mf_(mf)
+CCSD<RHF>::CCSD(RHF& mf) : AmplitudeIteration("CCSD"), mf_(mf)
 {
-    if (frozen != 0 || !(tol > 0) || !std::isfinite(tol) || max_iter < 1 || mf.level_shift != 0)
-        throw std::invalid_argument("CCSD requires an unshifted all-electron RHF, positive finite "
-                                    "tolerance and iteration cap");
+    if (mf.level_shift != 0)
+        throw std::invalid_argument("CCSD requires an RHF without a level shift");
 }
 
 cpu::scf::CCSDResult CCSD<RHF>::calc_energy(cpu::Frame& frame)

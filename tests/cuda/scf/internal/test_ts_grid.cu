@@ -39,8 +39,6 @@ TEST(TsGrid, EvaluateIntegratesSignedVolumeWithClippedUnitWeight)
     using thrust::device_vector;
     ATV::cpu::Frame frame(1);
     frame.span(ATV::kAtom_atomic_number)[0] = 1;
-    ATV::cuda::scf::RHF hf;
-    ATV::cuda::scf::TkatchenkoScheffler ts(hf, .94, 20);
     ATV::cuda::scf::internal::TsGrid grid(frame, .94, 20);
     ATV::cuda::scf::SCFWorkspace w{};
     w.n = 2;
@@ -68,11 +66,11 @@ TEST(TsGrid, EvaluateIntegratesSignedVolumeWithClippedUnitWeight)
     w.d_ao_shell = shell.data().get();
     grid.prepare(w, nullptr);
     grid.evaluate(w);
-    grid.retrieve(ts);
+    const auto ts = grid.retrieve();
     ASSERT_EQ(ts.atoms.size(), 1u);
     EXPECT_NEAR(ts.atoms[0].volume * NeutralAtom(1).moment, 4 * std::numbers::pi, 1e-7);
     for (int d = 0; d < 3; d++)
-        EXPECT_DOUBLE_EQ(ts.correction.forces(0, d), 0.);
+        EXPECT_DOUBLE_EQ(ts.total.forces(0, d), 0.);
 }
 TEST(TsGrid, PrepareRejectsNonSpWorkspace)
 {

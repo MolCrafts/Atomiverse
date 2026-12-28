@@ -519,9 +519,9 @@ void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream)
     d.n = n;
     d.occ = occ;
     d.full = cpu::scf::choose(n, occ);
-    int cap = d.cap = std::min<long long>(max_strings, d.full);
+    int cap = d.cap = std::min<long long>(max_strings(), d.full);
     int size = d.size = cap * cap;
-    int width = d.width = std::min(size, max_space);
+    int width = d.width = std::min(size, max_space());
     const int holes = occ * (n - occ);
     const int stride = 1 + holes + holes * (occ - 1) * (n - occ - 1) / 4;
     const int keys = cap * stride;
@@ -589,7 +589,7 @@ void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream)
     rotate(d.g, ping, n * square);
     rotate(ping, d.g, n * square);
     library(cublasSetPointerMode(w.blas, CUBLAS_POINTER_MODE_DEVICE), "cuBLAS scalars");
-    initialize<<<1, 1, 0, stream>>>(d, start_tol);
+    initialize<<<1, 1, 0, stream>>>(d, start_tol());
     pair_bounds<<<(square + threads - 1) / threads, threads, 0, stream>>>(d);
     ATV_CUDA_CHECK(cudaGetLastError());
 
@@ -602,10 +602,10 @@ void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream)
     w.begin(body, stream);
     for (int side = 0; side < 2; ++side)
     {
-        marginal<<<cap, threads, 0, stream>>>(d, side, ci_coeff_cutoff, weights, flags);
+        marginal<<<cap, threads, 0, stream>>>(d, side, ci_coeff_cutoff(), weights, flags);
         ATV_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(temp, scan, flags, offsets, cap, stream));
         ATV_CUDA_CHECK(cudaMemsetAsync(input, 0xff, keys * sizeof(Mask), stream));
-        candidates<<<cap, threads, 0, stream>>>(d, side, select_cutoff, weights, flags, offsets, stride, input);
+        candidates<<<cap, threads, 0, stream>>>(d, side, select_cutoff(), weights, flags, offsets, stride, input);
         ATV_CUDA_CHECK(cub::DeviceRadixSort::SortKeys(temp, sort, input, sorted, keys, 0, 64, stream));
         ATV_CUDA_CHECK(cub::DeviceSelect::Unique(temp, unique, sorted, input, c->next + side, keys, stream));
         validate_count<<<1, 1, 0, stream>>>(d, side, input);
@@ -613,7 +613,7 @@ void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream)
     }
     ATV_CUDA_CHECK(cudaMemsetAsync(d.direction, 0, size * sizeof(double), stream));
     scatter<<<blocks, threads, 0, stream>>>(d);
-    begin_solve<<<1, 1, 0, stream>>>(d, tol_decay_rate, tol);
+    begin_solve<<<1, 1, 0, stream>>>(d, tol_decay_rate(), tol());
     connect<<<dim3(cap, 2), 32, 0, stream>>>(d);
     diagonal<<<blocks, threads, 0, stream>>>(d);
     ATV_CUDA_CHECK(cudaMemsetAsync(d.basis, 0, vectors * sizeof(double), stream));
@@ -646,18 +646,18 @@ void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream)
     residual<<<blocks, threads, 0, stream>>>(d);
     norm(&c->norm);
     assess<<<1, 1, 0, stream>>>(d);
-    precondition<<<blocks, threads, 0, stream>>>(d, level_shift);
+    precondition<<<blocks, threads, 0, stream>>>(d, level_shift());
     for (int pass = 0; pass < 2; ++pass)
     {
         gemv(CUBLAS_OP_T, d.basis, d.direction, d.dots);
         gemv(CUBLAS_OP_N, d.basis, d.dots, d.direction, true);
     }
     norm(&c->length);
-    advance<<<1, 1, 0, stream>>>(d, max_cycle, inner);
+    advance<<<1, 1, 0, stream>>>(d, max_iter(), inner);
     restart<<<blocks, threads, 0, stream>>>(d);
     w.end();
     w.begin(body, stream, &iteration);
-    finish<<<1, 1, 0, stream>>>(d, tol, outer);
+    finish<<<1, 1, 0, stream>>>(d, tol(), outer);
     w.end();
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaGraphInstantiate(&w.exec, w.graph, 0));
@@ -713,7 +713,6 @@ cpu::scf::SelectedCIResult SelectedCI::calc_energy(cpu::Frame& frame)
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) { return calc_energy(native); });
     orbitals_.clear();
-    cpu::scf::internal::validate_selected_ci(*this, 32);
     rhf_.energy_available_ = false;
     rhf_.cache_host_types(frame);
     try

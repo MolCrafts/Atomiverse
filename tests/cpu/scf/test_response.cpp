@@ -56,12 +56,12 @@ TEST(Hessian, RunRejectsUnsupportedMP2ReferencesBeforeSCF)
     RHF rhf{BasisSet::STO3G};
     MP2 mp{rhf};
     Hessian h{mp};
-    mp.frozen = 1;
+    mp.set_frozen(1);
     EXPECT_THROW(h.run(frame), std::invalid_argument);
-    mp.frozen = 0;
-    mp.ss_scale = 0;
+    mp.set_frozen(0);
+    mp.set_spin_scaling(1, 0);
     EXPECT_THROW(h.run(frame), std::invalid_argument);
-    mp.ss_scale = 1;
+    mp.set_spin_scaling(1, 1);
     rhf.ri = RI::JK;
     EXPECT_THROW(h.run(frame), std::invalid_argument);
     rhf.ri = RI::None;
@@ -69,7 +69,7 @@ TEST(Hessian, RunRejectsUnsupportedMP2ReferencesBeforeSCF)
     EXPECT_THROW(h.run(frame), std::invalid_argument);
 
     WithSolvent<RHF> solvated{RHF{BasisSet::STO3G}, SolventModel::CPCM, 78.4};
-    MP2 mp_pcm{solvated.mf};
+    MP2 mp_pcm{solvated.mf()};
     try
     {
         Hessian{mp_pcm}.run(frame);

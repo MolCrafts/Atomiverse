@@ -57,7 +57,7 @@ print(result.e_tot, result.e_corr, cc.residual_l2, cc.residual_max)
 Both energies are in Hartree. The last two numbers are the L2 norm and
 largest absolute component of an unmixed amplitude update. A successful
 solve writes the total energy in eV to this Frame. Failure leaves its
-previous energy intact. Use `frozen=0`. See the
+previous energy intact. UCCSD correlates all electrons. See the
 [UCCSD roadmap](../roadmap/post-hf.md) for basis and backend limits.
 
 ## Coupled cluster

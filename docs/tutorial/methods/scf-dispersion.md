@@ -117,17 +117,19 @@ H 0 -0.7572 -0.4692
 )
 frame.meta["units_style"] = "electronic"  # coordinates in Å
 molpy.Element.fill_atomic_numbers(frame)
-d4 = D4(charge=0, s9=1)
+d4 = D4()
+d4.set_three_body(1)
 print(d4.calc_energy(frame))  # Ha
 print(d4.calc_forces(frame))  # Ha/Bohr, one xyz row per atom
 ```
 
-`atomiverse.scf.D4` is the same class. Its keyword arguments are read-only
-after construction. The BJ defaults below use PBE. The charge-scaling
-parameters are `ga=3` and `gc=2`, and `wf=6` sets the Gaussian weight
-for coordination numbers. Set the net molecular charge for EEQ in units
-of the elementary charge (default zero, `charge=1` for ammonium).
-The default `s9=0` omits ATM. Setting `s9=1` retains the same pair fit.
+`atomiverse.scf.D4` is the same class. The BJ defaults below use PBE, and
+`set_damping(s6, s8, a1, a2)` takes those of another functional.
+`set_reference_weighting(ga, gc, wf)` changes the charge scaling (`ga=3`,
+`gc=2`) and the Gaussian weight for coordination numbers (`wf=6`). Set the
+net molecular charge for EEQ in units of the elementary charge with
+`set_charge` (default zero, 1 for ammonium). The default omits ATM.
+`set_three_body(1)` adds it and retains the same pair fit.
 
 Supply a nonempty Frame with declared units, distinct atomic positions and unsigned
 `atomic_number` values with D4 reference states (Z = 1–94). The box is
@@ -173,7 +175,7 @@ here):
 ```cpp
 #include "atomiverse/cpu/scf/dftd4.h"
 
-const ATV::cpu::scf::D4 d4{};              // PBE-D4 defaults as members
+const ATV::cpu::scf::D4 d4{};              // PBE-D4 defaults
 const double e_disp = d4.calc_energy(frame);    // [Hartree]
 ```
 
@@ -253,7 +255,7 @@ int main() {
     ATV::cuda::scf::RHF hf(ATV::cpu::scf::BasisSet::STO3G, 0, 1e-13, 200);
     ATV::cuda::scf::TkatchenkoScheffler ts(hf, .94, 20.);
     auto total = ts.calc_energy(frame);
-    std::cout << total.energy << " " << ts.correction.energy << "\n";
+    std::cout << total.energy << " " << ts.correction().total.energy << "\n";
 }
 ```
 
@@ -264,9 +266,9 @@ To isolate the dispersion force by subtraction on CUDA, call
 For unchanged species and coordinates the correction uses the same
 RHF density and bare forces. Changing the geometry triggers a new solve.
 
-The returned total and `correction` use eV and eV/Å. The Frame receives
+The returned total and `correction().total` use eV and eV/Å. The Frame receives
 the total in run units. The relaxed force includes changes in the moving
-quadrature, Hirshfeld weights and RHF orbitals. Inspect `atoms` for scaled
-atomic parameters and `fixed_forces` for the pair forces at frozen volumes
+quadrature, Hirshfeld weights and RHF orbitals. Inspect `correction().atoms`
+for scaled atomic parameters and `correction().fixed_forces` for the pair forces at frozen volumes
 (Ha/Bohr). The CUDA response requires a stable RHF solution. It stops at a relative residual of 1e-12 and throws if it fails to converge within 400 iterations. The AO integral storage grows as the
 fourth power of the AO count. Point charges and periodic boxes are unsupported.

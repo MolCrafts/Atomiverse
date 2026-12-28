@@ -18,7 +18,7 @@ TEST(CcsdSpatialCycle, ConstructorRejectsInvalidFrozenCount)
     ints.ERI = xt::zeros<double>({2, 2, 2, 2});
     SlaterDeterminant det(xt::eye<double>(2), {-1, 1}, {1, 0}, 1);
     for (int frozen : {-1, 1, 2})
-        EXPECT_THROW(CcsdSpatialCycle(ints.view(), det, 0., false, false, frozen), std::invalid_argument);
+        EXPECT_THROW(CcsdSpatialCycle(ints.view(), det, 0., 0, false, frozen), std::invalid_argument);
 }
 
 TEST(CcsdSpatialCycle, UpdateContractsCC2SinglesAndDoubles)
@@ -40,7 +40,7 @@ TEST(CcsdSpatialCycle, UpdateContractsCC2SinglesAndDoubles)
         }
     }
     SlaterDeterminant det(xt::eye<double>(5), {-2, -1, 1, 2, 3}, {1, 1, 0, 0, 0}, 2);
-    CcsdSpatialCycle cycle(ints.view(), det, 0., false, true);
+    CcsdSpatialCycle cycle(ints.view(), det, 0., 0, true);
     cycle.t1 = {{0.25, 0., -0.5}, {0., 0.5, 0.25}};
     // X = [I t] M [-t; I].
     const RealMatrix x = {{3.0625, -1.25, 1.75}, {0.5, 2.625, 3.6875}};
@@ -70,7 +70,7 @@ TEST(CcsdSpatialCycle, EnergyRejectsNonfiniteCorrelationBeforeCaching)
     internal::IntegralWorkspace ints;
     ints.ERI = xt::ones<double>({2, 2, 2, 2});
     SlaterDeterminant det(xt::eye<double>(2), {-1, 1}, {1, 0}, 1);
-    CcsdSpatialCycle cycle(ints.view(), det, 0., false, true);
+    CcsdSpatialCycle cycle(ints.view(), det, 0., 0, true);
     const double previous = cycle.energy();
     cycle.t2(0, 0, 0, 0) = std::numeric_limits<double>::infinity();
     EXPECT_THROW(cycle.energy(), std::invalid_argument);

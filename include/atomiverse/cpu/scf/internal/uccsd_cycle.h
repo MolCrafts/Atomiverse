@@ -1,6 +1,7 @@
 #pragma once
 
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
+#include "atomiverse/cpu/scf/internal/correlation_controls.h"
 #include <array>
 
 namespace ATV::cpu::scf::internal
@@ -11,7 +12,7 @@ namespace ATV::cpu::scf::internal
 class UccsdCycle
 {
   public:
-    UccsdCycle(const IntegralView& /*ints*/, const SlaterDeterminant& /*det*/, double reference, bool diis);
+    UccsdCycle(const IntegralView& /*ints*/, const SlaterDeterminant& /*det*/, double reference, int diis_history);
     void update();
     void mix();
     void energy();
@@ -29,8 +30,8 @@ class UccsdCycle
     std::vector<Excitation> excitations;
     xt::xtensor<double, 2> Fvv, Foo, Fme;
     xt::xtensor<double, 4> tau, tau_h, Wmnij, Wabef, ladder, left, right, ring, interaction;
-    static constexpr int depth = 8;
-    bool use_diis;
+    static constexpr int depth = AmplitudeIteration::max_diis_history;
+    int history; ///< Vectors in the extrapolation, 1 without DIIS.
     int count = 0;
     std::array<std::vector<double>, depth> amplitudes, errors;
     double gram[depth][depth]{};

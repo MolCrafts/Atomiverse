@@ -1,24 +1,25 @@
 #include "atomiverse/cuda/scf/ccsd.cuh"
 #include <gtest/gtest.h>
-namespace
-{
-TEST(CCSD, ConstructorRejectsUnsupportedCoreAndInvalidIterationControls)
-{
-    ATV::cuda::scf::UHF mf{ATV::cpu::scf::BasisSet::STO3G, 1, 1};
-    using Method = ATV::cuda::scf::CCSD<ATV::cuda::scf::UHF>;
-    EXPECT_THROW(Method(mf, true, 1), std::invalid_argument);
-    EXPECT_THROW(Method(mf, true, 0, 0.), std::invalid_argument);
-    EXPECT_THROW(Method(mf, true, 0, 1e-10, 0), std::invalid_argument);
-}
-} // namespace
 
-TEST(CCSD, ConstructorRejectsUnsupportedReferenceAndInvalidControls)
+using namespace ATV;
+using cuda::scf::CCSD;
+
+TEST(CCSD, ConstructorRejectsShiftedReference)
 {
-    ATV::cuda::scf::RHF mf;
-    using ATV::cuda::scf::CCSD;
-    EXPECT_EQ(CCSD(mf, true, 0).frozen, 0);
-    EXPECT_THROW(CCSD(mf, true, -1), std::invalid_argument);
-    EXPECT_THROW(CCSD(mf, true, 1), std::invalid_argument);
-    EXPECT_THROW(CCSD(mf, true, 0, 0), std::invalid_argument);
-    EXPECT_THROW(CCSD(mf, true, 0, 1e-10, 0), std::invalid_argument);
+    cuda::scf::RHF mf;
+    EXPECT_NO_THROW(CCSD{mf});
+    mf.level_shift = 0.1;
+    EXPECT_THROW(CCSD{mf}, std::invalid_argument);
+}
+
+TEST(CCSD, SettersRejectInvalidIterationControls)
+{
+    cuda::scf::UHF mf{cpu::scf::BasisSet::STO3G, 1, 1};
+    CCSD method{mf};
+    EXPECT_THROW(method.set_convergence(0.), std::invalid_argument);
+    EXPECT_THROW(method.set_max_iter(0), std::invalid_argument);
+    EXPECT_THROW(method.set_diis(9), std::invalid_argument);
+    EXPECT_EQ(method.tol(), 1e-10);
+    EXPECT_EQ(method.max_iter(), 100);
+    EXPECT_EQ(method.diis_history(), 8);
 }

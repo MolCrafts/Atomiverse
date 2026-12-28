@@ -126,8 +126,8 @@ the cavity).
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs};
 cpu::scf::WithSolvent<cpu::scf::RHF> sol{std::move(rhf), cpu::scf::SolventModel::CPCM,
                                           /*eps=*/78.4};
-sol.radii_scale = 1.2;  // Bondi-radius multiplier
-sol.x = 0.0;            // 0 = C-PCM, 0.5 = COSMO
+sol.set_radii_scale(1.2);  // Bondi-radius multiplier
+sol.set_screening(0.0);    // 0 = C-PCM, 0.5 = COSMO
 sol.calc_energy(frame);
 double dg_kcal = sol.e_solvent() * 627.509474;
 // forces of G = E_HF + ΔG_el:
@@ -161,7 +161,8 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
 gas = scf.RHF("6-31G*", tol=1e-10, max_iter=100)
-sol = scf.CPCM("6-31G*", eps=78.4, radii_scale=1.2, tol=1e-10, max_iter=100)
+sol = scf.CPCM("6-31G*", eps=78.4, tol=1e-10, max_iter=100)
+sol.set_radii_scale(1.2)  # the default
 gas.calc_energy(frame)
 sol.calc_energy(frame)
 if not (gas.converged() and sol.converged()):

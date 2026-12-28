@@ -11,8 +11,8 @@
 
 namespace ATV::cpu::scf::internal
 {
-UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, double reference, bool diis)
-    : e_scf(reference), use_diis(diis)
+UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, double reference, int diis_history)
+    : e_scf(reference), history(std::max(diis_history, 1))
 {
     using Spin = SlaterDeterminant::Spin;
     if (ints.ERI.size() == 0)
@@ -247,7 +247,7 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
             }
         }
     }
-    for (int k = 0; k < (diis ? depth : 1); ++k)
+    for (int k = 0; k < history; ++k)
     {
         amplitudes[k].resize(excitations.size());
         errors[k].resize(excitations.size());
@@ -683,11 +683,11 @@ void UccsdCycle::mix()
             t2(j, i, a, b) = t2(i, j, b, a) = -value;
         }
     }
-    if (!use_diis)
+    if (history == 1)
     {
         count = 0;
     }
-    else if (count == depth)
+    else if (count == history)
     {
         drop();
     }

@@ -1701,7 +1701,7 @@ namespace
 /// the force it reports must be two readings of the same functional, or a mean
 /// field that folds E_disp into its total energy stops being conservative.
 /// @param frame        System geometry (Å, Z).
-/// @param m            The method whose members set the D4 parameters.
+/// @param m            The method that holds the D4 parameters.
 /// @param want_forces  Also fill `forces` (analytic, ATM included).
 /// @return Energy [Hartree]; forces [Hartree/Bohr] iff `want_forces`.
 D4Result evaluate_d4(const Frame& frame, const D4& m, bool want_forces)
@@ -1733,12 +1733,12 @@ D4Result evaluate_d4(const Frame& frame, const D4& m, bool want_forces)
     const double cell[3] = {0.0, 0.0, 0.0};
     if (!want_forces)
     {
-        res.energy = dftd4_energy(Z, pos, cell, /*periodic=*/false, m.s6, m.s8, m.a1, m.a2, m.ga, m.gc, m.wf, m.charge,
-                                  kCnCut, kDisp2Cut, m.s9);
+        res.energy = dftd4_energy(Z, pos, cell, /*periodic=*/false, m.s6(), m.s8(), m.a1(), m.a2(), m.ga(), m.gc(),
+                                  m.wf(), m.charge(), kCnCut, kDisp2Cut, m.s9());
         return res;
     }
-    return dftd4(Z, pos, cell, /*periodic=*/false, m.s6, m.s8, m.a1, m.a2, m.ga, m.gc, m.wf, m.charge, kCnCut,
-                 kDisp2Cut, m.s9);
+    return dftd4(Z, pos, cell, /*periodic=*/false, m.s6(), m.s8(), m.a1(), m.a2(), m.ga(), m.gc(), m.wf(), m.charge(),
+                 kCnCut, kDisp2Cut, m.s9());
 }
 
 } // namespace

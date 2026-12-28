@@ -25,12 +25,20 @@ class TkatchenkoScheffler
         double radius;  ///< Effective radius [Bohr].
         double adjoint; ///< Energy derivative with respect to volume ratio [Ha].
     };
-    std::size_t grid_points = 0; ///< Signed quadrature size before screening.
-    std::vector<Atom> atoms;     ///< Scaled parameters of the last calculation.
-    GradientResult correction;   ///< TS alone [eV and eV/Å].
-    RealMatrix fixed_forces;     ///< Fixed-volume TS forces [Ha/Bohr].
+    /// @brief The dispersion part of one calculation.
+    struct Correction
+    {
+        std::size_t grid_points = 0;         ///< Signed quadrature size before screening.
+        std::vector<Atom> atoms;             ///< Scaled parameters in Frame order.
+        GradientResult total;                ///< TS alone [eV and eV/Å].
+        xt::xtensor<double, 2> fixed_forces; ///< TS forces at fixed volumes [Ha/Bohr].
+    };
+    /// @brief The dispersion part of the last `calc_forces`.
+    [[nodiscard]] const Correction& correction() const { return correction_; }
+
   private:
     RHF& hf_;
     double sr_, damping_;
+    Correction correction_;
 };
 } // namespace ATV::cpu::scf
