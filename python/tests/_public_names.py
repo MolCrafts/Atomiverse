@@ -240,6 +240,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "RKSTDA": ("atomiverse.scf", "RKSTDA"),
     "RM1": ("atomiverse.semiempirical", "RM1"),
     "RM1Result": ("atomiverse.semiempirical", "RM1Result"),
+    "RmsdCV": ("atomiverse.bias", "RmsdCV"),
     "ROHF": ("atomiverse.scf", "ROHF"),
     "ROKS": ("atomiverse.scf", "ROKS"),
     "ROMP2": ("atomiverse.scf", "ROMP2"),

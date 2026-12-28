@@ -40,13 +40,17 @@ class RmsdCV final : public CollectiveVariable {
     friend class HarmonicBias;
     friend class ATV::cuda::bias::HarmonicBias;
     /// @endcond
+    double residuals(const Frame& frame, double* residual,
+                     bool packed = false) const;
     void resolve_tags(std::span<const TagInt> tags) const;
     void resolve(const Frame& frame) const;
 
     TagIndex selection_;
-    std::vector<std::array<double, 3>> reference_;
+    std::array<std::vector<double>, 3> reference_;
+    mutable bool contiguous_ = false;
     double reference_norm2_ = 0;
     mutable std::vector<int> rows_;
+    mutable std::vector<TagInt> resolved_tags_;
     mutable std::uint64_t revision_ = 0;
 };
 

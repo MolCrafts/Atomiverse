@@ -344,11 +344,43 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
         src, elsewhere, fixed, qm_mask, views.qm_intermediate, mask);
     const std::size_t count = molrs::frame_block_n_rows(src, "atoms");
     const int n = checked_int(count, "atom count");
-    Frame frame(n);
+    auto* storage = views.storage;
+    // Never retain topology, optional dynamic fields or unborrowed
+    // spectator data. All other imported values are overwritten below.
+    if (storage) {
+        storage->reusable = views.integer.contains("tag")
+                            && !has_column(columns, "group_mask")
+                            && !has_column(columns, "pw_species");
+        for (auto key : {"bonds", "angles", "dihedrals", "impropers"})
+            if (molrs::frame_has_block(src, key))
+                storage->reusable = false;
+        for (auto key : {"vx", "vy", "vz", "mass", "charge"})
+            if (has_column(columns, key) && !views.real.contains(key))
+                storage->reusable = false;
+        for (auto key : {"ix", "iy", "iz"})
+            if (has_column(columns, key) && !views.integer.contains(key))
+                storage->reusable = false;
+    }
+    const bool reuse = storage && storage->reusable && storage->frame
+                       && storage->frame->nlocal() == n
+                       && storage->frame->has("atoms", "atomic_number")
+                              == has_column(columns, "atomic_number")
+                       && storage->frame->has("atoms", "type")
+                              == has_column(columns, "type_id");
+    Frame frame = reuse ? std::move(*storage->frame) : Frame(n);
+    if (storage) {
+        storage->frame.reset();
+        if (reuse)
+            frame.meta = storage->defaults;
+        else if (storage->reusable)
+            storage->defaults = frame.meta;
+    }
     if (views.direct_bonded)
         internal::decode_molpy_meta(src, frame.meta);
     const bool direct = views.direct_bonded && run_profile
                         && ATV::units::frame_profile(frame) == *run_profile;
+    if (storage && !direct)
+        storage->reusable = false;
     copy_geometry(src, frame, columns, empty_host, views, {}, reflecting,
                   direct);
 
@@ -359,10 +391,12 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
     // with the how-to (`atom_field_how_to`) instead of reading a silent 0.
     // molpy converts element symbols only on request
     // (Element::fill_atomic_numbers); `element` alone is never read as Z.
-    if (!copy_identity(src, columns, "atomic_number", 118,
-                       frame.span(kAtom_atomic_number), n))
+    if ((!reuse || has_column(columns, "atomic_number"))
+        && !copy_identity(src, columns, "atomic_number", 118,
+                          frame.span(kAtom_atomic_number), n))
         frame.block("atoms").erase(kAtom_atomic_number.key);
-    if (!copy_identity(
+    if ((!reuse || has_column(columns, "type_id"))
+        && !copy_identity(
             src, columns, "type_id",
             static_cast<std::uint64_t>(std::numeric_limits<int>::max()),
             frame.span(kAtom_type), n))
@@ -436,10 +470,10 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
     const int ni = topology_rows(src, "impropers");
     const std::span<const TagInt> tags(frame.span(kAtom_tag).data(), count);
     // Strictly increasing tags prove uniqueness without a hash table. For
-    // topology-free QM/MM runs the runtime builds an index on demand if a
+    // topology-free runs the runtime builds an index on demand if a
     // mounted component requires one. Standalone imports keep their index.
     const bool topology = nb || na || nd || ni;
-    if (!qm_mask || topology
+    if ((!qm_mask && !views.defer_tag_index) || topology
         || std::adjacent_find(tags.begin(), tags.end(), std::greater_equal<>())
                != tags.end()) {
         // A match at every row also proves uniqueness. Never infer identity

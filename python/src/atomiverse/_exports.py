@@ -245,6 +245,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "RKSTDA": ("atomiverse.scf", "RKSTDA", "cpu::scf::TDA<RKS>"),
     "RM1": ("atomiverse.semiempirical", "RM1", "cpu::semiempirical::RM1"),
     "RM1Result": ("atomiverse.semiempirical", "RM1Result", "cpu::semiempirical::RM1Result"),
+    "RmsdCV": ("atomiverse.bias", "RmsdCV", "cpu::bias::RmsdCV"),
     "ROHF": ("atomiverse.scf", "ROHF", "cpu::scf::ROHF"),
     "ROKS": ("atomiverse.scf", "ROKS", "cpu::scf::ROKS"),
     "ROMP2": ("atomiverse.scf", "ROMP2", "cpu::scf::MP2<ROHF>"),
