@@ -29,7 +29,8 @@ cpu::Frame pressure_input()
     for (int i = 0; i < kN; ++i)
     {
         f.span(kAtom_y)[i] += 0.2 * (i % 5);
-        f.span(kAtom_z)[i] += 0.3 * (i % 5) + 0.4 * (i / 5);
+        const int row = i / 5;
+        f.span(kAtom_z)[i] += 0.3 * (i % 5) + 0.4 * row;
         f.span(kAtom_vx)[i] += 0.01 * (i % 5);
     }
     return f;

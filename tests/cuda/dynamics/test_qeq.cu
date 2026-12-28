@@ -16,7 +16,7 @@ namespace gpu = ATV::cuda;
 
 class QEq : public testing::Test
 {
-  protected:
+  public:
     // More than one warp, padded last cluster and periodic end neighbors.
     cpu::Frame frame{67};
     gpu::Backend backend;

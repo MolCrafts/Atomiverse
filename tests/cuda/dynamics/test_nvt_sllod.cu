@@ -73,7 +73,7 @@ constexpr md::Phase kStep[] = {md::Phase::initial_integrate, md::Phase::pre_exch
 md::SllodChainState cpu_run(cpu::Frame& f, int direction, double rate, int steps, int tchain, bool reuse = false)
 {
     cpu::Context ctx;
-    ctx.md.n_dof_global = md::degrees_of_freedom(f.nlocal());
+    ctx.md.n_dof_global = static_cast<int>(md::degrees_of_freedom(f.nlocal()));
     cpu::md::NvtSllod sllod(300.0, 50.0, 1.0, rate, direction, tchain);
     sllod.build({ctx, f});
     for (int s = 0; s < steps; ++s)

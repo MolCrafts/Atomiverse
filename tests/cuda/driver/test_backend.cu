@@ -229,8 +229,6 @@ class BorrowedProbe : public cuda::Component
     }
     int launches = 0;
     bool fail_launch = false;
-
-  private:
     std::string label_;
 };
 
@@ -257,6 +255,8 @@ struct Session
     cuda::Backend backend;
     Session() { backend.init(); }
     ~Session() { backend.shutdown(); }
+    Session(const Session&) = delete;
+    Session& operator=(const Session&) = delete;
 };
 
 // ── Input-refresh probe ─────────────────────────────────────────────────────

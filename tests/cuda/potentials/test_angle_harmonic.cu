@@ -57,6 +57,8 @@ struct DeviceInput
         }
     }
     ~DeviceInput() { ATV::cuda::destroy(frame); }
+    DeviceInput(const DeviceInput&) = delete;
+    DeviceInput& operator=(const DeviceInput&) = delete;
 };
 
 } // namespace

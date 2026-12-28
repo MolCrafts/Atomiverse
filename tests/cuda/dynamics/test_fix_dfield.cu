@@ -12,7 +12,7 @@ namespace
 {
 class FixDfield : public ::testing::Test
 {
-  protected:
+  public:
     static constexpr int n = 517;
     cpu::Frame host{n};
     ATV::cuda::Frame device;

@@ -15,10 +15,12 @@ using namespace ATV;
 
 // Dummy component for testing
 
+namespace
+{
 class DummyComponent : public cuda::Component
 {
   public:
-    DummyComponent(std::string n) : name_(std::move(n)) {}
+    explicit DummyComponent(std::string n) : name_(std::move(n)) {}
 
     [[nodiscard]] std::string name() const override { return name_; }
     void launch(const cuda::LaunchContext& /*ctx*/) override {}
@@ -26,6 +28,7 @@ class DummyComponent : public cuda::Component
   private:
     std::string name_;
 };
+} // namespace
 
 TEST(PlanBuilder, BuildPlacesOperationInItsSlotOnHost)
 {

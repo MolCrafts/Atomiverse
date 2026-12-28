@@ -31,7 +31,7 @@ TEST(GbObc1, LaunchScattersPartialClusterToOwnedRows)
     std::vector<int> ids(33);
     ASSERT_EQ(cudaMemcpy(ids.data(), list.pairs().cl_orig_index, 33 * sizeof(int), cudaMemcpyDeviceToHost),
               cudaSuccess);
-    EXPECT_FALSE(std::is_sorted(ids.begin(), ids.end()));
+    EXPECT_FALSE(std::ranges::is_sorted(ids));
     using Model = ATV::cuda::GbObc1;
     Model gb({1.5}, {0.8}, Model::Mode::CutoffNonPeriodic, 5);
     gb.build({runtime, device});

@@ -88,9 +88,11 @@ inline ATV::cpu::Frame chains_frame(int copies = 1)
 {
     using namespace ATV;
     constexpr int kPer = 5;
-    const int kChains = 3 * copies, n = kChains * kPer;
+    const int kChains = 3 * copies;
+    const int n = kChains * kPer;
     cpu::Frame f(n);
     for (int c = 0; c < kChains; ++c)
+    {
         for (int k = 0; k < kPer; ++k)
         {
             const int i = c * kPer + k;
@@ -101,6 +103,7 @@ inline ATV::cpu::Frame chains_frame(int copies = 1)
             // Bond lengths stay in 1.1–1.8 Å, inside both FENE R0.
             f.span(kAtom_z)[i] = 5.0 + 0.5 * std::sin(1.9 * k + shape);
         }
+    }
     for (int i = 0; i < n; ++i)
     {
         f.span(kAtom_tag)[i] = i;
@@ -138,6 +141,8 @@ struct ChainsDeviceInput
         context.host_box.assign_cell(cell);
     }
     ~ChainsDeviceInput() { ATV::cuda::destroy(frame); }
+    ChainsDeviceInput(const ChainsDeviceInput&) = delete;
+    ChainsDeviceInput& operator=(const ChainsDeviceInput&) = delete;
 };
 
 /// @brief Launch the CPU and the CUDA style once on `chains_frame()` and
@@ -194,8 +199,10 @@ void expect_torsion_parity(ATV::cpu::Frame& frame, CpuStyle ref, CudaStyle style
         const auto cpu_force = frame.span(axis);
         const auto gpu_force = result.span(axis);
         for (int i = 0; i < frame.nlocal(); ++i)
+        {
             EXPECT_NEAR(gpu_force[i], cpu_force[i], std::max(1e-9 * std::abs(cpu_force[i]), force_floor))
                 << "atom " << i;
+        }
     }
     for (int i = 0; i < 6; ++i)
     {

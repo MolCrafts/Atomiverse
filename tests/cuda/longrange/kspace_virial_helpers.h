@@ -55,9 +55,9 @@ struct Result
 
 // Ewald accuracy tight enough that a rebuild on a strained cell, which may
 // pick a slightly different mode set, agrees with the followed cell.
-inline cuda::KSpaceEwald make_solver(cuda::KSpaceEwald*) { return cuda::KSpaceEwald{kAlpha, 1.0e-12}; }
+inline cuda::KSpaceEwald make_solver(cuda::KSpaceEwald* /*kind*/) { return cuda::KSpaceEwald{kAlpha, 1.0e-12}; }
 #ifdef ATV_HAS_KSPACE
-inline cuda::KSpacePME make_solver(cuda::KSpacePME*) { return cuda::KSpacePME{kAlpha, 1.0, kOrder}; }
+inline cuda::KSpacePME make_solver(cuda::KSpacePME* /*kind*/) { return cuda::KSpacePME{kAlpha, 1.0, kOrder}; }
 #endif
 
 /// @brief One reciprocal solver driven directly, with a device-resident Box
@@ -96,12 +96,15 @@ class Harness
         cudaStreamDestroy(stream_);
         cuda::destroy(device_);
     }
+    Harness(const Harness&) = delete;
+    Harness& operator=(const Harness&) = delete;
 
     /// @brief Change the cell keeping fractional coordinates (no rebuild).
     void set_cell(const std::array<double, 9>& cell)
     {
         place(cell);
-        std::vector<cuda::pos_t> hi(kAtoms), lo(kAtoms);
+        std::vector<cuda::pos_t> hi(kAtoms);
+        std::vector<cuda::pos_t> lo(kAtoms);
         const ColKey<StorageReal>* keys[3] = {&kAtom_x, &kAtom_y, &kAtom_z};
         cuda::pos_t* primary[3] = {device_.atoms.x, device_.atoms.y, device_.atoms.z};
         cuda::pos_t* correction[3] = {device_.atoms.x_corr, device_.atoms.y_corr, device_.atoms.z_corr};
@@ -112,8 +115,10 @@ class Harness
             ASSERT_EQ(cudaMemcpy(primary[a], hi.data(), kAtoms * sizeof(cuda::pos_t), cudaMemcpyHostToDevice),
                       cudaSuccess);
             if (correction[a])
+            {
                 ASSERT_EQ(cudaMemcpy(correction[a], lo.data(), kAtoms * sizeof(cuda::pos_t), cudaMemcpyHostToDevice),
                           cudaSuccess);
+            }
         }
         publish(cell);
     }
@@ -143,12 +148,16 @@ class Harness
     }
 
     /// @brief Build-time discretisation that a rebuild must reproduce.
-    std::array<int, 3> mesh() const
+    [[nodiscard]] std::array<int, 3> mesh() const
     {
         if constexpr (std::is_same_v<Solver, cuda::KSpaceEwald>)
+        {
             return {0, 0, 0};
+        }
         else
+        {
             return solver_.mesh();
+        }
     }
 
   private:
@@ -156,13 +165,16 @@ class Harness
     {
         Mat3 m;
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 m(i, j) = c[3 * i + j];
+        }
         return m;
     }
     void place(const std::array<double, 9>& cell)
     {
         for (int i = 0; i < kAtoms; ++i)
+        {
             for (int a = 0; a < 3; ++a)
             {
                 double r = 0;
@@ -171,6 +183,7 @@ class Harness
                 const ColKey<StorageReal>& key = a == 0 ? kAtom_x : (a == 1 ? kAtom_y : kAtom_z);
                 host_.span(key)[i] = r;
             }
+        }
     }
     void publish(const std::array<double, 9>& cell)
     {
@@ -200,12 +213,14 @@ inline std::array<double, 9> strained(const std::array<double, 9>& cell, int a, 
         eps[b][a] += h;
     std::array<double, 9> out{};
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
         {
             out[3 * i + j] = cell[3 * i + j];
             for (int k = 0; k < 3; ++k)
                 out[3 * i + j] += eps[i][k] * cell[3 * k + j];
         }
+    }
     return out;
 }
 
@@ -228,7 +243,8 @@ void check_virial(const std::array<double, 9>& cell, bool neutral, const char* l
     const double tolerance = atv_test::tolerance<ATV::cuda::force_t>(1.0e-7, 80 / h) * scale;
     for (int k = 0; k < 6; ++k)
     {
-        const int a = pairs[k][0], b = pairs[k][1];
+        const int a = pairs[k][0];
+        const int b = pairs[k][1];
         auto energy = [&](double step) {
             solver.set_cell(strained(cell, a, b, step));
             return solver.evaluate().energy;
@@ -263,8 +279,10 @@ void check_changed_cell()
     auto expect_same = [&](const Result& a, const Result& b, const char* what) {
         EXPECT_NEAR(a.energy, b.energy, tol * std::abs(b.energy)) << what;
         for (int k = 0; k < 6; ++k)
+        {
             EXPECT_NEAR(a.virial[k], b.virial[k], tol * (std::abs(b.virial[k]) + std::abs(b.energy)))
                 << what << " virial " << k;
+        }
         for (std::size_t i = 0; i < a.force.size(); ++i)
             EXPECT_NEAR(a.force[i], b.force[i], tol * 10 + 1.0e-9) << what << " force " << i;
     };

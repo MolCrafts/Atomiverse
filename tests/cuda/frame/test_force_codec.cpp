@@ -39,7 +39,9 @@ TEST(ForceCodec, EncodeForcePreservesSignedSubTickRemainders)
         EXPECT_LT(std::abs(word.residual), kResidualScale);
         EXPECT_EQ(word.coarse, static_cast<long long>(x * kForceFixedScale));
         if (x != 0.)
+        {
             EXPECT_NEAR(decode_force<double>(word), x, 1e-9 * std::abs(x));
+        }
         EXPECT_NEAR(decode_force<double>(word), x,
                     kForceFixedResolution / kResidualScale + std::abs(x) * std::numeric_limits<double>::epsilon());
     }

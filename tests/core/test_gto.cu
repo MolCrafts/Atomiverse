@@ -20,7 +20,7 @@ namespace
 // consecutive outputs. No reduction or shared scratch is required.
 __global__ void evaluate_boys(const int* order, const double* x, double* value, int count)
 {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    const int i = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
     if (i < count)
         value[i] = ATV::boys_fn(order[i], x[i]);
 }
@@ -30,7 +30,7 @@ __global__ void evaluate_boys(const int* order, const double* x, double* value, 
 // contiguously, so the test covers downward and upward batch paths.
 __global__ void evaluate_boys_sequence(const int* order, const double* x, double* value, int count, int extra)
 {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    const int i = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
     if (i < count)
     {
         double sequence[32];

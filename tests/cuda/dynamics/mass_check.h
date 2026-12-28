@@ -29,9 +29,13 @@ inline void expect_mass_check(const ATV::cuda::Component& component, bool accept
     }
     frame.span(kAtom_mass)[1] = 0;
     if (accepts_sites)
+    {
         EXPECT_NO_THROW(component.check_frame(frame, 1));
+    }
     else
+    {
         EXPECT_THROW(component.check_frame(frame, 1), std::invalid_argument);
+    }
     frame.span(kAtom_mass)[1] = 2;
     EXPECT_NO_THROW(component.check_frame(frame, 0));
 }

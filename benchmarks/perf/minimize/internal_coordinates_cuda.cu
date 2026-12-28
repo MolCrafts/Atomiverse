@@ -39,7 +39,7 @@ ATV_PERF_CASE(s, {"minimize.internal_coordinates.cuda",
         cpu::Frame frame;
         gpu::minimizer::InternalCoordinates optimizer;
         gpu::minimizer::Minimize driver;
-        Sample(const cpu::Frame& f) : frame(f)
+        explicit Sample(cpu::Frame f) : frame(std::move(f))
         {
             driver.set_optimizer_ref(optimizer);
             driver.add_criterion(gpu::ForceConverged{0, 0, 0, 0, 0});

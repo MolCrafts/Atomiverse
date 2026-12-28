@@ -123,11 +123,11 @@ struct Style
     units::UnitSystem u;
     double t; ///< style time per lj time unit
 
-    double time(double x) const { return x * t; }
-    double rate(double x) const { return x / t; }
-    double T(double kT) const { return kT / u.boltzmann_constant(); }
-    double P(double energy_per_volume) const { return energy_per_volume * u.pressure.scale(); }
-    double q(double lj_charge) const { return lj_charge / std::sqrt(u.coulomb_constant()); }
+    [[nodiscard]] double time(double x) const { return x * t; }
+    [[nodiscard]] double rate(double x) const { return x / t; }
+    [[nodiscard]] double T(double kT) const { return kT / u.boltzmann_constant(); }
+    [[nodiscard]] double P(double energy_per_volume) const { return energy_per_volume * u.pressure.scale(); }
+    [[nodiscard]] double q(double lj_charge) const { return lj_charge / std::sqrt(u.coulomb_constant()); }
 };
 
 inline Style style(const char* name)
@@ -163,13 +163,17 @@ inline constexpr double kChainEps = 0.004, kChainSigma = 1.1, kChainCut = 4.0;
 /// zero total momentum. `ions` alternates +-0.5 e on two LJ types.
 inline cpu::Frame lattice(bool ions, const Style& u = lj_style())
 {
-    constexpr int side = 4, n = side * side * side;
-    constexpr double a = 3.9, L = side * a;
+    constexpr int side = 4;
+    constexpr int n = side * side * side;
+    constexpr double a = 3.9;
+    constexpr double L = side * a;
     cpu::Frame f(n);
     double p[3] = {};
     int i = 0;
     for (int x = 0; x < side; ++x)
+    {
         for (int y = 0; y < side; ++y)
+        {
             for (int z = 0; z < side; ++z, ++i)
             {
                 const double j = 0.12 * std::sin(1.7 * i + 0.3);
@@ -187,6 +191,8 @@ inline cpu::Frame lattice(bool ions, const Style& u = lj_style())
                 f.span(kAtom_type)[i] = ions ? (x + y + z) % 2 : 0;
                 f.span(kAtom_charge)[i] = ions ? u.q((x + y + z) % 2 ? -0.5 : 0.5) : 0.0;
             }
+        }
+    }
     for (int k = 0; k < n; ++k)
     {
         f.span(kAtom_vx)[k] -= p[0] / n;
@@ -204,16 +210,20 @@ inline cpu::Frame lattice(bool ions, const Style& u = lj_style())
 /// types) in a 16 Å box; chain 3 crosses the x face.
 inline cpu::Frame chains(const Style& u = lj_style())
 {
-    constexpr int kChains = 8, kPer = 6, n = kChains * kPer;
+    constexpr int kChains = 8;
+    constexpr int kPer = 6;
+    constexpr int n = kChains * kPer;
     constexpr double L = 16.0;
     cpu::Frame f(n);
     for (int c = 0; c < kChains; ++c)
+    {
         for (int k = 0; k < kPer; ++k)
         {
             const int i = c * kPer + k;
             const double x = 1.0 + 1.25 * k + (c == 3 ? 9.5 : 0.0) + 4.0 * (c % 2);
             f.span(kAtom_x)[i] = std::fmod(x, L);
-            f.span(kAtom_y)[i] = 1.5 + 3.8 * (c / 2) + 0.75 * (k % 2);
+            const int layer = c / 2;
+            f.span(kAtom_y)[i] = 1.5 + 3.8 * layer + 0.75 * (k % 2);
             f.span(kAtom_z)[i] = 2.0 + 7.0 * (c % 2) + 0.15 * std::sin(1.9 * k + c);
             f.span(kAtom_vx)[i] = 3e-3 * std::sin(1.1 * i) / u.t;
             f.span(kAtom_vy)[i] = 3e-3 * std::cos(0.9 * i) / u.t;
@@ -224,6 +234,7 @@ inline cpu::Frame chains(const Style& u = lj_style())
             f.span(kAtom_type)[i] = 0;
             f.span(kAtom_charge)[i] = 0.0;
         }
+    }
     f.box = cpu::Box::cubic(L);
     f.clear_tag_index();
     f.rebuild_tag_index(0, n);
@@ -284,23 +295,31 @@ inline std::array<double, 3> rotate(std::array<double, 3> v, double a, double b,
 /// O-H bonds and H-O-H angle carry no potential, only the exclusions.
 inline cpu::Frame water(const Style& u = lj_style())
 {
-    constexpr int side = 5, n_w = side * side * side, n = 3 * n_w;
-    constexpr double a = 3.1, L = side * a;
+    constexpr int side = 5;
+    constexpr int n_w = side * side * side;
+    constexpr int n = 3 * n_w;
+    constexpr double a = 3.1;
+    constexpr double L = side * a;
     const double half = 0.5 * kDHH;
     const double h = std::sqrt(kDOH * kDOH - half * half);
-    const double m_o = 15.9994, m_h = kMassH, m_t = m_o + 2 * m_h;
+    const double m_o = 15.9994;
+    const double m_h = kMassH;
+    const double m_t = m_o + 2 * m_h;
     // Body frame with the centre of mass at the origin.
     const double yo = 2 * m_h * h / m_t;
     const std::array<std::array<double, 3>, 3> body = {{{0.0, yo, 0.0}, {-half, yo - h, 0.0}, {half, yo - h, 0.0}}};
     cpu::Frame f(n);
     int w = 0;
     for (int x = 0; x < side; ++x)
+    {
         for (int y = 0; y < side; ++y)
+        {
             for (int z = 0; z < side; ++z, ++w)
             {
                 const std::array<double, 3> com = {(x + 0.5) * a, (y + 0.5) * a, (z + 0.5) * a};
-                const double ra = 0.3 * std::sin(1.3 * w), rb = 0.3 * std::cos(0.7 * w + 0.4),
-                             rc = 0.3 * std::sin(2.3 * w + 1.1);
+                const double ra = 0.3 * std::sin(1.3 * w);
+                const double rb = 0.3 * std::cos(0.7 * w + 0.4);
+                const double rc = 0.3 * std::sin(2.3 * w + 1.1);
                 const std::array<double, 3> vcom = {0.02 * std::sin(0.9 * w), 0.02 * std::cos(1.7 * w),
                                                     0.02 * std::sin(0.4 * w + 0.5)};
                 const std::array<double, 3> omega = {0.1 * std::cos(1.1 * w), 0.1 * std::sin(0.6 * w + 0.2),
@@ -321,6 +340,8 @@ inline cpu::Frame water(const Style& u = lj_style())
                     f.span(kAtom_charge)[i] = u.q((s == 0 ? -0.834 : 0.417) * kQ);
                 }
             }
+        }
+    }
     f.box = cpu::Box::cubic(L);
     f.clear_tag_index();
     f.rebuild_tag_index(0, n);
@@ -357,15 +378,20 @@ inline std::vector<LJTypeCoeff> ethane_lj()
 /// them). Tags equal rows: C1 C2 H1..H3 (on C1) H4..H6 (on C2).
 inline cpu::Frame ethane(const Style& u = lj_style())
 {
-    constexpr int side = kEthaneSide, n_m = side * side * side, per = kEthaneAtoms, n = per * n_m;
-    constexpr double a = kEthaneLattice, L = kEthaneBox;
+    constexpr int side = kEthaneSide;
+    constexpr int n_m = side * side * side;
+    constexpr int per = kEthaneAtoms;
+    constexpr int n = per * n_m;
+    constexpr double a = kEthaneLattice;
+    constexpr double L = kEthaneBox;
     const double tp = M_PI - kHCC; // H tilt from the -C-C axis
     std::array<std::array<double, 3>, per> body{};
     body[0] = {-0.5 * kCC, 0.0, 0.0};
     body[1] = {0.5 * kCC, 0.0, 0.0};
     for (int k = 0; k < 3; ++k)
     {
-        const double p1 = 2.0 * M_PI * k / 3.0, p2 = p1 + M_PI / 3.0;
+        const double p1 = 2.0 * M_PI * k / 3.0;
+        const double p2 = p1 + M_PI / 3.0;
         body[2 + k] = {-0.5 * kCC - kCH * std::cos(tp), kCH * std::sin(tp) * std::cos(p1),
                        kCH * std::sin(tp) * std::sin(p1)};
         body[5 + k] = {0.5 * kCC + kCH * std::cos(tp), kCH * std::sin(tp) * std::cos(p2),
@@ -374,12 +400,15 @@ inline cpu::Frame ethane(const Style& u = lj_style())
     cpu::Frame f(n);
     int m = 0;
     for (int x = 0; x < side; ++x)
+    {
         for (int y = 0; y < side; ++y)
+        {
             for (int z = 0; z < side; ++z, ++m)
             {
                 const std::array<double, 3> c = {(x + 0.5) * a, (y + 0.5) * a, (z + 0.5) * a};
-                const double ra = 1.1 * std::sin(1.3 * m), rb = 0.9 * std::cos(0.7 * m + 0.4),
-                             rc = 1.3 * std::sin(2.3 * m + 1.1);
+                const double ra = 1.1 * std::sin(1.3 * m);
+                const double rb = 0.9 * std::cos(0.7 * m + 0.4);
+                const double rc = 1.3 * std::sin(2.3 * m + 1.1);
                 for (int s = 0; s < per; ++s)
                 {
                     const int i = per * m + s;
@@ -396,6 +425,8 @@ inline cpu::Frame ethane(const Style& u = lj_style())
                     f.span(kAtom_charge)[i] = u.q((s < 2 ? -0.18 : 0.06) * kQ);
                 }
             }
+        }
+    }
     f.box = cpu::Box::cubic(L);
     f.clear_tag_index();
     f.rebuild_tag_index(0, n);
@@ -984,7 +1015,7 @@ inline std::map<std::int64_t, Row> rows(const cpu::Frame& f)
     const auto& h = f.box.cell();
     for (int i = 0; i < f.nlocal(); ++i)
     {
-        Row r;
+        Row r{};
         const double x[3] = {f.span(kAtom_x)[i], f.span(kAtom_y)[i], f.span(kAtom_z)[i]};
         for (int a = 0; a < 3; ++a)
         {
@@ -1003,8 +1034,10 @@ inline double scale_of(const std::map<std::int64_t, Row>& rows, std::array<doubl
 {
     double m = 0.0;
     for (const auto& [tag, r] : rows)
+    {
         for (double x : r.*field)
             m = std::max(m, std::abs(x));
+    }
     return m;
 }
 
@@ -1013,7 +1046,8 @@ inline double scale_of(const std::map<std::int64_t, Row>& rows, std::array<doubl
 inline void expect_same_state(const cpu::Frame& got, const cpu::Frame& want, double tol, double velocity_error,
                               double force_error, double virial_error)
 {
-    const auto g = rows(got), w = rows(want);
+    const auto g = rows(got);
+    const auto w = rows(want);
     ASSERT_EQ(g.size(), w.size());
     const double sx = 1.0 + scale_of(w, &Row::unwrapped);
     const double sv = 1.0 + scale_of(w, &Row::v);
@@ -1049,9 +1083,13 @@ inline void expect_same_state(const cpu::Frame& got, const cpu::Frame& want, dou
     for (int k = 0; k < 6; ++k)
         EXPECT_NEAR(sg[k], sw[k], tol * (1.0 + ss) + virial_error) << "virial " << k;
     for (int a = 0; a < 3; ++a)
+    {
         for (int b = 0; b < 3; ++b)
+        {
             EXPECT_NEAR(got.box.cell()(a, b), want.box.cell()(a, b), tol * (1.0 + std::abs(want.box.cell()(a, b))))
                 << "cell(" << a << "," << b << ")";
+        }
+    }
 }
 
 /// The case of `cases()` named `name`.
@@ -1059,14 +1097,16 @@ inline const Case& case_named(const std::string& name)
 {
     static const std::vector<Case> all = cases();
     for (const Case& c : all)
+    {
         if (c.name == name)
             return c;
+    }
     throw std::invalid_argument("no case " + name);
 }
 
 /// Run `steps` of a case on a caller-built frame (CPU or CUDA driver).
 template <typename Sim, typename Mount, typename Setup>
-void run_on(cpu::Frame& f, System s, Mount mount, Setup setup, int steps)
+void run_on(cpu::Frame& f, System s, Mount mount, const Setup& setup, int steps)
 {
     Sim sim;
     mount(sim, s);

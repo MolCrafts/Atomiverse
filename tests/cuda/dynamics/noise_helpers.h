@@ -34,7 +34,7 @@ struct StreamDeviceInput
 {
     ATV::cuda::Frame frame;
     ATV::cuda::Context context;
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     explicit StreamDeviceInput(const cpu::Frame& host) : frame(cpu::to_cuda(host))
     {
         ATV_CUDA_CHECK(cudaStreamCreate(&stream));
@@ -47,6 +47,8 @@ struct StreamDeviceInput
         ATV::cuda::destroy(frame);
         cudaStreamDestroy(stream);
     }
+    StreamDeviceInput(const StreamDeviceInput&) = delete;
+    StreamDeviceInput& operator=(const StreamDeviceInput&) = delete;
 };
 
 inline constexpr int kNoiseRows = 8195; // partial final warp and block
@@ -63,7 +65,7 @@ inline std::array<std::vector<double>, 3> sample_noise(bool langevin, int step, 
         const int tag_index = reversed ? n - 1 - i : i;
         // Adjacent identities share their low 32 bits. Truncating a tag
         // would give each pair identical noise and fail the correlation check.
-        host.span(kAtom_tag)[i] = (std::int64_t(1) << 40) * (1 + tag_index % 2) + 7 * (tag_index / 2);
+        host.span(kAtom_tag)[i] = (static_cast<std::int64_t>(1) << 40) * (1 + tag_index % 2) + 7 * (tag_index / 2);
         host.span(kAtom_mass)[i] = 1;
     }
     host.rebuild_tag_index(0, n);
@@ -108,8 +110,10 @@ inline void expect_noise_independent_of_row_order(bool langevin)
     const auto a = sample_noise(langevin, 7, false);
     const auto b = sample_noise(langevin, 7, true);
     for (int d = 0; d < 3; ++d)
+    {
         for (int i = 0; i < n; ++i)
             EXPECT_DOUBLE_EQ(a[d][i], b[d][i]);
+    }
 }
 
 /// @brief Zero mean, unit variance, and no correlation across axes, steps,
@@ -122,7 +126,12 @@ inline void expect_unit_normal_independent_noise(bool langevin)
     const auto other_seed = sample_noise(langevin, 7, false, 43);
     for (int d = 0; d < 3; ++d)
     {
-        double sum = 0, square = 0, axes = 0, steps = 0, seeds = 0, tags = 0;
+        double sum = 0;
+        double square = 0;
+        double axes = 0;
+        double steps = 0;
+        double seeds = 0;
+        double tags = 0;
         for (int i = 0; i < n; ++i)
         {
             ASSERT_TRUE(std::isfinite(a[d][i]));
@@ -139,7 +148,8 @@ inline void expect_unit_normal_independent_noise(bool langevin)
         EXPECT_NEAR(axes / n, 0, 0.06);
         EXPECT_NEAR(steps / n, 0, 0.06);
         EXPECT_NEAR(seeds / n, 0, 0.06);
-        EXPECT_NEAR(tags / (n / 2), 0, 0.08);
+        const int pairs = n / 2;
+        EXPECT_NEAR(tags / pairs, 0, 0.08);
     }
 }
 

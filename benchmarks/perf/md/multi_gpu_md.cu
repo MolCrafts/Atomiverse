@@ -103,8 +103,9 @@ ATV_PERF_CASE(s, {"md.multi-gpu-nve",
     mg.setup_force_engine(2.5, 1.0, 1.0, 0.3);
     mg.setup_bonded({100.0}, {1.2});
     mg.enable_special_bonds();
-    s.warmup([&] { mg.run_nve_pe(steps, 0.005, reneigh); });
-    s.measure(static_cast<double>(steps), "step", [&] { mg.run_nve_pe(steps, 0.005, reneigh); });
+    const auto sample = [&] { mg.run_nve_pe(static_cast<int>(steps), 0.005, reneigh); };
+    s.warmup(sample);
+    s.measure(static_cast<double>(steps), "step", sample);
     int owned = 0;
     for (int d = 0; d < mg.count(); ++d)
         owned += mg.n_local(d);

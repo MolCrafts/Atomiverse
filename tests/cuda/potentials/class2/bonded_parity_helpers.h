@@ -26,6 +26,7 @@
 
 using namespace ATV;
 
+// NOLINTNEXTLINE(misc-anonymous-namespace-in-header): every file that includes it compiles its own kernels.
 namespace
 {
 
@@ -40,9 +41,12 @@ constexpr int kTypeA = 3, kTypeB = 17; // sparse topology type IDs
 /// alternating between the two topology types.
 cpu::Frame chains()
 {
-    constexpr int kChains = 3, kPer = 5, n = kChains * kPer;
+    constexpr int kChains = 3;
+    constexpr int kPer = 5;
+    constexpr int n = kChains * kPer;
     cpu::Frame f(n);
     for (int c = 0; c < kChains; ++c)
+    {
         for (int k = 0; k < kPer; ++k)
         {
             const int i = c * kPer + k;
@@ -53,6 +57,7 @@ cpu::Frame chains()
             f.span(kAtom_tag)[i] = i;
             f.span(kAtom_mass)[i] = 1.0;
         }
+    }
     f.box = cpu::Box::cubic(kBox);
     f.clear_tag_index();
     f.rebuild_tag_index(0, n);
@@ -123,6 +128,8 @@ struct DeviceInput
         context.host_box.assign_cell(cell);
     }
     ~DeviceInput() { cuda::destroy(frame); }
+    DeviceInput(const DeviceInput&) = delete;
+    DeviceInput& operator=(const DeviceInput&) = delete;
 };
 
 template <class CpuStyle, class CudaStyle>
@@ -148,12 +155,16 @@ void expect_parity(CpuStyle cpu_style, CudaStyle cuda_style, const MetaKey<doubl
     EXPECT_NEAR(g.meta.get(kEnergy), c.meta.get(kEnergy), kParity * (1 + std::abs(e)));
     double fmax = 0;
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < c.nlocal(); ++i)
             fmax = std::max(fmax, std::abs(c.span(key)[i]));
+    }
     ASSERT_GT(fmax, 1e-3);
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < c.nlocal(); ++i)
             EXPECT_NEAR(g.span(key)[i], c.span(key)[i], kParity * (1 + fmax)) << "row " << i;
+    }
     double wmax = 0;
     for (int k = 0; k < 6; ++k)
         wmax = std::max(wmax, std::abs(c.meta.get(kStress)[k]));

@@ -53,6 +53,7 @@ cpu::Frame tilted_input()
 } // namespace
 
 // Engineering and true strain on each cell axis.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one comparison over every axis and strain.
 TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates)
 {
     // Cross the signed 32-bit boundary after activation. During replay

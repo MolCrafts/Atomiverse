@@ -131,11 +131,13 @@ inline std::map<std::int64_t, Atom> atoms(const cpu::Frame& f)
     const auto& h = f.box.cell();
     for (int i = 0; i < f.nlocal(); ++i)
     {
-        Atom a;
+        Atom a{};
         a.unwrapped = {f.span(kAtom_x)[i], f.span(kAtom_y)[i], f.span(kAtom_z)[i]};
         for (int d = 0; d < 3; ++d)
+        {
             for (int b = 0; b < 3; ++b)
                 a.unwrapped[d] += h(d, b) * static_cast<double>(f.span(kAtom_image)(i, b));
+        }
         a.v = {f.span(kAtom_vx)[i], f.span(kAtom_vy)[i], f.span(kAtom_vz)[i]};
         a.f = {f.span(kAtom_fx)[i], f.span(kAtom_fy)[i], f.span(kAtom_fz)[i]};
         out[f.span(kAtom_tag)[i]] = a;
@@ -148,7 +150,8 @@ inline std::map<std::int64_t, Atom> atoms(const cpu::Frame& f)
 inline double worst(const std::map<std::int64_t, Atom>& got, const std::map<std::int64_t, Atom>& want,
                     std::array<double, 3> Atom::* field, const char* what)
 {
-    double scale = 0.0, diff = 0.0;
+    double scale = 0.0;
+    double diff = 0.0;
     for (const auto& [tag, w] : want)
     {
         const Atom& g = got.at(tag);
@@ -212,7 +215,7 @@ inline Evaluation evaluate_cpu(const Terms& terms)
     const auto& a = observer.assembly();
     for (int i = 0; i < n; ++i)
     {
-        Curvature c;
+        Curvature c{};
         for (int d = 0; d < 3; ++d)
         {
             c.hf[d] = a.hessian_force()[d * n + i];
@@ -252,7 +255,7 @@ inline Evaluation evaluate_cuda(const Terms& terms)
     const std::vector<double> lap = download(r.lap, n);
     for (int i = 0; i < n; ++i)
     {
-        Curvature c;
+        Curvature c{};
         for (int d = 0; d < 3; ++d)
         {
             c.hf[d] = h[d][i];
@@ -272,7 +275,8 @@ inline Evaluation evaluate_cuda(const Terms& terms)
 template <class Get>
 double worst_row(const Evaluation& got, const Evaluation& want, Get get, const char* what)
 {
-    double scale = 0.0, diff = 0.0;
+    double scale = 0.0;
+    double diff = 0.0;
     for (const auto& [tag, w] : want.rows)
     {
         const Curvature& g = got.rows.at(tag);

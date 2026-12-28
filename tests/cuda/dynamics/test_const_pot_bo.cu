@@ -49,7 +49,7 @@ TEST(ConstPotBO, LaunchMatchesCpuConstrainedMinimum)
     ATV_CUDA_CHECK(cudaGraphGetNodes(graph, nodes.data(), &count));
     for (auto* node : nodes)
     {
-        cudaGraphNodeType type;
+        cudaGraphNodeType type = cudaGraphNodeTypeEmpty;
         ATV_CUDA_CHECK(cudaGraphNodeGetType(node, &type));
         EXPECT_NE(type, cudaGraphNodeTypeMemAlloc);
         EXPECT_NE(type, cudaGraphNodeTypeMemFree);
@@ -122,7 +122,7 @@ TEST(ConstPotBO, AddElectrodeChargeRejectsNonfiniteTarget)
 {
     ConstPotBO bo(2);
     EXPECT_THROW(bo.add_electrode_charge(1, std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
-    EXPECT_THROW(bo.electrode_potential(0), std::out_of_range);
+    EXPECT_THROW((void)bo.electrode_potential(0), std::out_of_range);
 }
 
 TEST(ConstPotBO, BuildRejectsAmbiguousOrUnmatchedTypes)

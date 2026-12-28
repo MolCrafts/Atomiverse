@@ -86,6 +86,8 @@ struct DeviceInput
         context.host_box.assign_cell(cell);
     }
     ~DeviceInput() { ATV::cuda::destroy(frame); }
+    DeviceInput(const DeviceInput&) = delete;
+    DeviceInput& operator=(const DeviceInput&) = delete;
 };
 
 constexpr double kEx = 0.1, kEy = -0.2, kEz = 0.05;

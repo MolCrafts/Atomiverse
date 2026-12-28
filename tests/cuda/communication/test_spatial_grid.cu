@@ -64,12 +64,15 @@ TEST(SpatialGrid, OwnerOfReturnsSlabContainingPoint)
 {
     DD dd(8, 12.0, 12.0, 12.0);
     // Every atom's owner slab must actually contain it.
-    for (double x = 0.5; x < 12; x += 2.0)
+    for (int ix = 0; ix < 6; ++ix)
     {
-        for (double y = 0.5; y < 12; y += 2.0)
+        const double x = 0.5 + 2.0 * ix;
+        for (int iy = 0; iy < 6; ++iy)
         {
-            for (double z = 0.5; z < 12; z += 2.0)
+            const double y = 0.5 + 2.0 * iy;
+            for (int iz = 0; iz < 6; ++iz)
             {
+                const double z = 0.5 + 2.0 * iz;
                 int s = dd.owner_of(x, y, z);
                 auto lo = dd.sublo(s);
                 auto hi = dd.subhi(s);

@@ -265,11 +265,10 @@ class BorrowedProbe : public cuda::Component
     cuda::Frame* frame = nullptr;
     cuda::ExecServices seen{};
     std::function<void()> callback;
-
-  private:
     std::string label_;
 };
 
+// NOLINTNEXTLINE(bugprone-exception-escape): a driver bound to a Runtime refuses to move.
 class BorrowedNode : public cuda::Driver<evaluate::Phase>, public cuda::DriverNode
 {
   public:
@@ -293,6 +292,8 @@ struct Session
     cuda::Backend backend;
     Session() { backend.init(); }
     ~Session() { backend.shutdown(); }
+    Session(const Session&) = delete;
+    Session& operator=(const Session&) = delete;
 };
 
 #if defined(ATV_HAS_EVALUATE) && defined(ATV_HAS_NEIGHBOR) && defined(ATV_HAS_POTENTIALS)
@@ -911,6 +912,7 @@ TEST(Driver, BuildBorrowedBindsDriverToOneParent)
     child.build_on(ctx, frame);
     EXPECT_THROW({ BorrowedNode moved(std::move(child)); }, std::logic_error);
     Session other;
+    // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move): the refused move leaves the driver intact.
     EXPECT_THROW(child.build_on(other.backend.context(), other.backend.frame()), std::logic_error);
     EXPECT_THROW(child.destroy_on(other.backend.context(), other.backend.frame()), std::logic_error);
     child.destroy_on(ctx, frame);

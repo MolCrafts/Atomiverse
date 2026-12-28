@@ -17,7 +17,7 @@ TEST(ConfigurationalTemperature, LaunchMatchesCpuCurvatureAndTemperature)
 {
     const struct
     {
-        const char* name;
+        const char* name = nullptr;
         Terms terms;
     } sets[] = {{"Born", {true, false, false, 0.0}},
                 {"BornTail", {true, false, true, 0.0}},

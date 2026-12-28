@@ -690,9 +690,9 @@ TEST(MultiGpu, ComputeLjNlistMatchesBruteforceOnSingleGpu)
     const auto& g = data.g;
     const auto& ref = data.ref;
     const int n = g.nlocal();
-    const double cut = data.cut;
-    const double eps = data.eps;
-    const double sig = data.sig;
+    const double cut = ClusterParityCase::cut;
+    const double eps = ClusterParityCase::eps;
+    const double sig = ClusterParityCase::sig;
     // Sanity: single-GPU brute force should roughly agree with the cluster path.
     cpu::Frame bf(n);
     for (int i = 0; i < n; ++i)
@@ -727,9 +727,9 @@ TEST(MultiGpu, ComputeLjNlistMatchesSingleGpuOnTwoGpus)
     const auto& g = data.g;
     const auto& ref = data.ref;
     const int n = g.nlocal();
-    const double cut = data.cut;
-    const double eps = data.eps;
-    const double sig = data.sig;
+    const double cut = ClusterParityCase::cut;
+    const double eps = ClusterParityCase::eps;
+    const double sig = ClusterParityCase::sig;
     mg.partition(g, 2.0);
     mg.setup_force_engine(cut, eps, sig);
     mg.reneighbor();

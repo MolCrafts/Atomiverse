@@ -63,7 +63,8 @@ inline cpu::Frame make_frame()
     for (int i = 0; i < kN; ++i)
     {
         frame.span(kAtom_x)[i] = 8.0 + 3.5 * static_cast<double>(i % 5);
-        frame.span(kAtom_y)[i] = 10.0 + 3.5 * static_cast<double>(i / 5);
+        const int row = i / 5;
+        frame.span(kAtom_y)[i] = 10.0 + 3.5 * static_cast<double>(row);
         frame.span(kAtom_z)[i] = 15.0;
         frame.span(kAtom_vx)[i] = 0.002 * static_cast<double>(i % 3 - 1);
         frame.span(kAtom_vy)[i] = 0.001 * static_cast<double>(i % 2);
@@ -71,7 +72,7 @@ inline cpu::Frame make_frame()
         frame.span(kAtom_mass)[i] = 39.948;
         frame.span(kAtom_type)[i] = 18;
         frame.span(kAtom_atomic_number)[i] = 18;
-        frame.span(kAtom_tag)[i] = static_cast<TagInt>(i + 1);
+        frame.span(kAtom_tag)[i] = static_cast<TagInt>(i) + 1;
     }
     frame.box = cpu::Box::cubic(kBox);
     return frame;
@@ -208,12 +209,14 @@ inline void expect_positions_are(const std::vector<std::array<double, 3>>& pos, 
 ///        consecutive steps far beyond every tolerance the tests use.
 inline void expect_oracle_separates_consecutive_steps()
 {
-    const cpu::Frame a = cuda_state_after(2), b = cuda_state_after(3);
+    const cpu::Frame a = cuda_state_after(2);
+    const cpu::Frame b = cuda_state_after(3);
     double dx = 0.0;
     for (int i = 0; i < kN; ++i)
         dx = std::max(dx, std::abs(a.span(kAtom_x)[i] - b.span(kAtom_x)[i]));
     EXPECT_GT(dx, 1e-4);
-    const double ka = a.meta.get(kKinetic), kb = b.meta.get(kKinetic);
+    const double ka = a.meta.get(kKinetic);
+    const double kb = b.meta.get(kKinetic);
     EXPECT_GT(std::abs(ka - kb), 1e-5 * std::abs(ka));
 }
 

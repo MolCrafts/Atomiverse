@@ -99,7 +99,7 @@ __global__ void project(WilsonStorage storage, Fragment f, bool solve)
 
 class WilsonBlock : public ::testing::Test
 {
-  protected:
+  public:
     Data data = chain();
     std::vector<double> rhs = {2, 1, 4, 6, 3, 8, -4}, v = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
     void run(bool solve)
@@ -127,9 +127,9 @@ TEST_F(WilsonBlock, ApplySatisfiesAdjointAndCosineLaw)
     double a = 0;
     double b = 0;
     for (int i = 0; i < 12; ++i)
-        a += v[i] * double(data.cartesian[24 + i]);
+        a += v[i] * static_cast<double>(data.cartesian[24 + i]);
     for (int i = 0; i < 7; ++i)
-        b += rhs[i] * double(data.primitive[7 + i]);
+        b += rhs[i] * static_cast<double>(data.primitive[7 + i]);
     EXPECT_NEAR(a, b, 1e-12);
     EXPECT_NEAR(double(data.primitive[13]),
                 (double(data.primitive[7]) + double(data.primitive[8]) + double(data.primitive[10])) / sqrt(2.), 1e-13);
@@ -147,7 +147,7 @@ TEST_F(WilsonBlock, SolveProjectsOntoRankSixSubspace)
     {
         double translation = 0;
         for (int i = 0; i < 4; ++i)
-            translation += double(data.cartesian[24 + 3 * i + d]);
+            translation += static_cast<double>(data.cartesian[24 + 3 * i + d]);
         EXPECT_NEAR(translation, 0, 1e-11);
     }
 }
@@ -312,7 +312,7 @@ struct TrialFrame
     ATV::cuda::Frame frame;
     thrust::device_vector<int> fixed{1, 0, 0};
     Box box{};
-    TrialFrame(bool bond = false)
+    explicit TrialFrame(bool bond = false)
     {
         using namespace ATV;
         host.box = cpu::Box::cubic(10);
@@ -343,6 +343,8 @@ struct TrialFrame
         ATV::cuda::store_forces(frame, fx.data().get(), zero.data().get(), zero.data().get(), 3, nullptr);
     }
     ~TrialFrame() { ATV::cuda::destroy(frame); }
+    TrialFrame(const TrialFrame&) = delete;
+    TrialFrame& operator=(const TrialFrame&) = delete;
     TrialState read(const WilsonTrials& trials)
     {
         TrialState state;

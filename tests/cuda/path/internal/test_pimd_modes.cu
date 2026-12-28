@@ -18,7 +18,7 @@ TEST(PimdModes, AdvanceMatchesPinnedImpulseAndReversesMatchedState)
     {
         f.span(kAtom_x)[0] = 1.25;
         f.span(kAtom_vx)[0] = .25;
-        const int p = pin.x.size();
+        const int p = static_cast<int>(pin.x.size());
         cpu::path::internal::PimdModes ref(f, p, pin.mass, pin.thermal, pin.spring, pin.trap, 1);
         ATV::cuda::path::internal::PimdModes gpu(f, p, pin.mass, pin.thermal, pin.spring, pin.trap, 1);
         for (int j = 1; j < p; ++j)

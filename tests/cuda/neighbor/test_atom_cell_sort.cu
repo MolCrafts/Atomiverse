@@ -262,8 +262,8 @@ TEST(AtomCellSort, CellSortOwnedPermutesEveryArrayConsistentlyAndSortsByCell)
         const cuda::pos_t* h_pos[3] = {h_x.data(), h_y.data(), h_z.data()};
         for (int axis = 0; axis < 3; ++axis)
         {
-            cuda::pos_t hi;
-            cuda::pos_t lo = cuda::pos_t(0);
+            cuda::pos_t hi = 0;
+            auto lo = static_cast<cuda::pos_t>(0);
             cuda::split_position(static_cast<cuda::mixed_t>(static_cast<StorageReal>(
                                      lattice_coord(static_cast<int>(orig), n_side, spacing, axis))),
                                  hi, lo);

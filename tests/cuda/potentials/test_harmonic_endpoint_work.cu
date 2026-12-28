@@ -19,7 +19,7 @@ TEST(HarmonicEndpointWork, RunRefreshesCoordinatesAndCellForFixedTags)
     EXPECT_EQ(work.run(f, a, b), (std::array<double, 2>{2, 0}));
     auto xyz = work.staging();
     ASSERT_EQ(xyz.size(), 6u);
-    std::fill(xyz.begin(), xyz.end(), 0);
+    std::ranges::fill(xyz, 0);
     xyz[1] = 7;
     EXPECT_EQ(work.run(f, a, b, xyz), (std::array<double, 2>{18, 12}));
     f.box = cpu::Box::cubic(12);
