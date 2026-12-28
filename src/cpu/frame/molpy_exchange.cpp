@@ -387,9 +387,9 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                       frame.span(kAtomPwSpecies), n);
     }
     if (has_column(columns, "group_mask")) {
-        frame.block("atoms").insert(kAtomGroupMask.key,
-                                    ColumnSpec{ColDType::Int, 1, ColGroup::Core,
-                                               0, kColNone, kDynamicFieldId});
+        frame.block("atoms").insert(
+            kAtomGroupMask.key, ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0,
+                                           kColMigrate, kDynamicFieldId});
         copy_identity(src, columns, "group_mask",
                       std::numeric_limits<int>::max(),
                       frame.span(kAtomGroupMask), n);
