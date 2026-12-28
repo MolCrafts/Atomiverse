@@ -147,23 +147,39 @@ TEST(FixSettle, LaunchFinalIntegrateRemovesBondVelocity) {
 
 TEST(FixSettle, LaunchFinalIntegrateKeepsSlowAxialSitesCoincident) {
     for (int h : {1, 2}) {
-        auto f = tip3p_ideal();
-        for (int i = 0; i < 3; ++i) {
-            f.span(kAtom_vx)[i] = 0.002;
-            f.span(kAtom_vy)[i] = -0.001;
-            f.span(kAtom_vz)[i] = 0.0015;
+        for (double drift : {0.0015, 0.0}) {
+            auto f = tip3p_ideal();
+            for (int i = 0; i < 3; ++i) {
+                f.span(kAtom_vx)[i] = 0.002;
+                f.span(kAtom_vy)[i] = -0.001;
+                f.span(kAtom_vz)[i] = drift;
+            }
+            auto vz = f.span(kAtom_vz);
+            vz[3 - h] += 1e-11;
+            if (drift == 0.0)
+                vz[h] = 1e-16;
+            const auto mass = f.span(kAtom_mass);
+            const double momentum = mass[h] * vz[h] + mass[3 - h] * vz[3 - h];
+            f.span(kAtom_vx)[h] += 1e-16;
+            cpu::md::FixSettle settle(1.0, kDOH, kDHH);
+            settle.add_water(1, 2, 3);
+            cpu::Context ctx;
+            settle.build({ctx, f});
+            settle.launch(
+                {ctx, f, ATV::slot_of(md::Phase::final_integrate), 0});
+            for (auto col : {kAtom_vx, kAtom_vy, kAtom_vz})
+                EXPECT_EQ(f.span(col)[0], f.span(col)[h]);
+            if (drift == 0.0) {
+                // Only the axial hydrogen received the sub-resolution kick.
+                EXPECT_NEAR(vz[0], mass[h] * 1e-16 / (mass[0] + mass[h]),
+                            1e-26);
+                EXPECT_NEAR((mass[0] + mass[h]) * vz[0]
+                                + mass[3 - h] * vz[3 - h],
+                            momentum, 1e-26);
+            } else {
+                EXPECT_NEAR(vz[3 - h] - vz[0], 1e-11, 3e-19);
+            }
         }
-        f.span(kAtom_vz)[3 - h] += 1e-11;
-        f.span(kAtom_vx)[h] += 1e-16;
-        cpu::md::FixSettle settle(1.0, kDOH, kDHH);
-        settle.add_water(1, 2, 3);
-        cpu::Context ctx;
-        settle.build({ctx, f});
-        settle.launch({ctx, f, ATV::slot_of(md::Phase::final_integrate), 0});
-        for (auto col : {kAtom_vx, kAtom_vy, kAtom_vz})
-            EXPECT_EQ(f.span(col)[0], f.span(col)[h]);
-        EXPECT_NEAR(f.span(kAtom_vz)[3 - h] - f.span(kAtom_vz)[0], 1e-11,
-                    3e-19);
     }
 }
 
