@@ -34,8 +34,8 @@ print(method.forces(frame))
 print(method.last_scc_iterations(), method.last_scc_residual())
 ```
 
-Frame values follow the run unit style. The diagnostics `last_energy()`,
-`last_e2()` and `last_e3()` always report eV. In this example energy is in eV, gross Mulliken charges in elementary charges and
+Frame values follow the run unit style, and so do `last_energy()`,
+`last_e2()` and `last_e3()`. In this example energy is in eV, gross Mulliken charges in elementary charges and
 forces in eV/Å. A positive charge denotes electron loss. Both calls
 replace energy and charges. Only `forces` replaces the three force columns
 and returns an array of shape `(N, 3)`. A driver launch adds energy and
@@ -99,7 +99,7 @@ Elstner \(\gamma\) kernel (\(\Gamma_{AB}=\partial\gamma_{AB}/\partial q_A\),
 on-site \(U^{\mathrm{d}}\)). The concrete method is
 `cpu::semiempirical::DFTB3{cpu::semiempirical::DftbSkSet::MioSketch}` with
 parameters as public members (`hubbard_du_ha`, `scc_tol`, `max_scc`,
-`mix_beta`, `with_forces`; no `*Config` bag, no `make_*` / `build_*`), bound
+`mix_beta`; no `*Config` bag, no `make_*` / `build_*`), bound
 into `cpu::Evaluate` at `evaluate::Phase::evaluate`. Diagnostics after a run:
 `last_scc_residual()`, `last_scc_iterations()`, `last_e3()`. SK, Hubbard
 \(U\) and repulsives are static in-tree transcribed mio-1-1 H/C/N/O tables
@@ -213,7 +213,7 @@ ParameterSet → SK → H/S → eigen → P → SCC(Hubbard, γ, Γ, Uᵈ) → r
 | Public energy unit | **eV** on `frame.meta.get(kEnergy)` |
 | SCC | `scc_tol = 1e-10`, `max_scc = 50`, `mix_beta = 0.3` (default) |
 | \(U^{\mathrm d}\) | `hubbard_du_ha = basis_data::k3obHubbardDerivsHa` |
-| Forces | **off** (`with_forces = false`) |
+| Forces | not requested (`run`) |
 | DFTB2 twin | same geometry, `DFTB2{MioSketch}`, `boundary = DftbBoundary::cluster`, `scc_tol = 1e-10` |
 
 ### Implementation
@@ -221,14 +221,10 @@ ParameterSet → SK → H/S → eigen → P → SCC(Hubbard, γ, Γ, Uᵈ) → r
 ```cpp
 cpu::Frame frame = make_water();   // geometry above, box cubic(20.0)
 
-cpu::Evaluate eval;
 cpu::semiempirical::DFTB3 dftb3{cpu::semiempirical::DftbSkSet::MioSketch};
 dftb3.hubbard_du_ha = cpu::semiempirical::basis_data::k3obHubbardDerivsHa;
-dftb3.with_forces = false;
 dftb3.scc_tol = 1e-10;
-eval.on(evaluate::Phase::evaluate).add_ref(dftb3);
-eval.build();
-eval.run(frame);
+dftb3.run(frame);
 
 const double E_eV = frame.meta.get(kEnergy);
 // dftb3.last_scc_residual() < 1e-10; dftb3.last_e3() for the ratio gate

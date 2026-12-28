@@ -2,9 +2,7 @@
 /// @brief Non-SCC DFTB (DFTB0) method — static in-tree SK tables, CPU.
 #pragma once
 
-#include <limits>
 #include <memory>
-#include <span>
 #include <string>
 
 #include "atomiverse/cpu/component/semiempirical.h"
@@ -26,8 +24,8 @@ namespace semiempirical {
 /// `MioSketchPair`). Supported Z: 1, 6, 7, 8; any other element throws.
 ///
 /// For a homonuclear diatomic the Mulliken fluctuations vanish by symmetry, so
-/// DFTB2 reduces to DFTB0 and both give the same energy. Units on the public surface:
-/// energy [eV], positions [Å], forces [eV/Å].
+/// DFTB2 reduces to DFTB0 and both give the same energy. Frame values and
+/// `last_energy()` use the units of the Frame [eV, Å without units].
 ///
 /// @code
 ///   cpu::semiempirical::DFTB0 dftb0;
@@ -48,21 +46,17 @@ class DFTB0 : public cpu::Semiempirical {
     /// @return This method.
     DFTB0& operator=(DFTB0&& other) noexcept;
 
-    /// @brief Overwrite energy [eV] and charges [e]; preserve existing forces.
+    /// @brief Overwrite energy and charges; preserve existing forces.
     /// @param frame Input geometry and result destination.
     void run(Frame& frame);
     /// @brief Evaluate energy and charges without modifying the input Frame.
     /// @param frame Input geometry; results remain on the method.
     void run(const Frame& frame);
-    /// @brief Overwrite energy [eV], charges [e] and analytic forces [eV/Å].
+    /// @brief Overwrite energy, charges and analytic forces.
     /// @param frame Input geometry and result destination.
     void forces(Frame& frame);
 
     std::string name() const override { return "dftb0"; }
-    /// @brief Declare the Mulliken charge publication to the parent Runtime.
-    /// @return True.
-    bool updates_owned_charges() const override { return true; }
-
     /// @brief Allocate or rebuild scratch for the Frame's atom identities.
     /// @param ctx Parent build context.
     void build(const BuildContext& ctx) override;
@@ -70,18 +64,9 @@ class DFTB0 : public cpu::Semiempirical {
     /// @param ctx Parent launch context.
     void launch(const LaunchContext& ctx) override;
 
-    /// @brief Last electronic+repulsive energy [eV]; NaN before success or after failure.
-    /// @return Total energy [eV].
-    double last_energy() const { return energy_; }
-
-    /// @brief Last successful Mulliken charges; empty before a solve or after failure.
-    /// @return Charges [e], in Frame atom order, valid until the next evaluation.
-    std::span<const double> last_charges() const;
-
   private:
     struct Workspace;
     std::unique_ptr<Workspace> workspace_;
-    double energy_ = std::numeric_limits<double>::quiet_NaN();
     void prepare(const Frame& frame);
     void evaluate(const Frame& frame, bool want_forces);
     void publish(Frame& frame, bool want_forces, bool accumulate) const;

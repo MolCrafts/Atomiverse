@@ -68,7 +68,10 @@ bool ChargeMixer::pulay_coefficients() {
     }
     rhs[m] = -1.0;
 
-    // Gaussian elimination with partial pivoting.
+    // Gaussian elimination with partial pivoting. linalg::pulay_coefficients
+    // rejects only an exactly singular system. The residuals of a symmetric
+    // molecule span fewer dimensions than the history, and weights solved from
+    // pivots at rounding level carry noise into the populations.
     for (std::size_t col = 0; col < dim; ++col) {
         std::size_t piv = col;
         for (std::size_t r = col + 1; r < dim; ++r)

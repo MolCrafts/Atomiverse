@@ -12,14 +12,16 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
 #include "atomiverse/cpu/units/frame.h"
-#include <numeric>
+#include "result_units.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <functional>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -71,11 +73,8 @@ constexpr const char* kDftbSpinHowto =
 
 using basis_data::Dftb3obElement;
 using basis_data::DftbElementRow;
-using basis_data::DftbPairSkRow;
 using basis_data::kDftbElements;
 using basis_data::kDftbNElements;
-using basis_data::kDftbNPairSk;
-using basis_data::kDftbPairSk;
 using internal::analytic_forces_3ob;
 using internal::build_density;
 using internal::element_3ob;
@@ -97,14 +96,6 @@ const DftbElementRow& element_row(int z) {
             return kDftbElements[i];
     throw std::runtime_error("DFTB2: unsupported element Z=" + std::to_string(z)
                              + " (static mio-style tables cover H/C/N/O only)");
-}
-
-const DftbPairSkRow& pair_sk(int za, int zb) {
-    for (std::size_t i = 0; i < kDftbNPairSk; ++i)
-        if (kDftbPairSk[i].z_a == za && kDftbPairSk[i].z_b == zb)
-            return kDftbPairSk[i];
-    throw std::runtime_error("DFTB2: no SK table for pair Z="
-                             + std::to_string(za) + "-" + std::to_string(zb));
 }
 
 /// Retained iterates in the Anderson charge mixer (dimensionless).
@@ -350,7 +341,6 @@ void build_h0_s(int n_at, int n_ao,
             const double yb = static_cast<double>(y[b]);
             const double zb = static_cast<double>(z[b]);
             const double rcut = pair_rcut_A(ea, eb, type[a], type[b]);
-            const auto& sk = pair_sk(type[a], type[b]);
             for (const auto& T : images) {
                 const double dx = xb + T.tx - xa;
                 const double dy = yb + T.ty - ya;
@@ -358,8 +348,8 @@ void build_h0_s(int n_at, int n_ao,
                 const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
                 if (r < 1e-12 || r > rcut)
                     continue;
-                internal::MioSketchPair{ea, eb, sk}.add_block(dx, dy, dz, r, H0,
-                                                              S, ia, ib);
+                internal::MioSketchPair{ea, eb}.add_block(dx, dy, dz, r, H0, S,
+                                                          ia, ib);
             }
         }
     }
@@ -477,9 +467,9 @@ Cplx bloch_phase(const double kappa[3], int n0, int n1, int n2) {
 
 /// Write directed real SK block scaled by complex phase into H0/S.
 void fill_sk_block_phased(const DftbElementRow& ea, const DftbElementRow& eb,
-                          const DftbPairSkRow& sk, double dx, double dy,
-                          double dz, double r, const Cplx& phase,
-                          CplxMatrix& H0, CplxMatrix& S, int ia0, int ib0) {
+                          double dx, double dy, double dz, double r,
+                          const Cplx& phase, CplxMatrix& H0, CplxMatrix& S,
+                          int ia0, int ib0) {
     // Stage into a tiny real scratch via the shared MioSketchPair kernel
     // (transcribed mio-1-1), then phase-multiply into complex H0/S.
     if (r < 1e-12)
@@ -489,8 +479,8 @@ void fill_sk_block_phased(const DftbElementRow& ea, const DftbElementRow& eb,
     linalg::RealMatrix h_scratch = xt::zeros<double>({na, nb});
     linalg::RealMatrix s_scratch = xt::zeros<double>({na, nb});
     // add_block indexes (ia0+i, ib0+j); stage at origin of the scratch.
-    internal::MioSketchPair{ea, eb, sk}.add_block(dx, dy, dz, r, h_scratch,
-                                                  s_scratch, 0, 0);
+    internal::MioSketchPair{ea, eb}.add_block(dx, dy, dz, r, h_scratch,
+                                              s_scratch, 0, 0);
     for (int i = 0; i < na; ++i)
         for (int j = 0; j < nb; ++j) {
             H0(ia0 + i, ib0 + j) += phase * h_scratch(i, j);
@@ -547,7 +537,6 @@ void build_h0_s_k(int n_at, int n_ao,
             const double yb = static_cast<double>(y[b]);
             const double zb = static_cast<double>(z[b]);
             const double rcut = pair_rcut_A(ea, eb, type[a], type[b]);
-            const auto& sk = pair_sk(type[a], type[b]);
             for (const auto& T : images) {
                 const double dx = xb + T.tx - xa;
                 const double dy = yb + T.ty - ya;
@@ -556,8 +545,8 @@ void build_h0_s_k(int n_at, int n_ao,
                 if (r < 1e-12 || r > rcut)
                     continue;
                 const Cplx phase = bloch_phase(kappa, T.n0, T.n1, T.n2);
-                fill_sk_block_phased(ea, eb, sk, dx, dy, dz, r, phase, H0, S,
-                                     ia, ib);
+                fill_sk_block_phased(ea, eb, dx, dy, dz, r, phase, H0, S, ia,
+                                     ib);
             }
         }
     }
@@ -781,7 +770,6 @@ void analytic_forces_stress(
             const double yb = static_cast<double>(y[b]);
             const double zb = static_cast<double>(z[b]);
             const double rcut = pair_rcut_A(ea, eb, type[a], type[b]);
-            const auto& sk = pair_sk(type[a], type[b]);
             const double shift_a = 0.5
                                    * (eps_at_a[static_cast<std::size_t>(a)]
                                       + eps_at_a[static_cast<std::size_t>(b)]);
@@ -803,7 +791,7 @@ void analytic_forces_stress(
                 double F_a[3] = {0, 0, 0};
 
                 if (r <= rcut) {
-                    internal::MioSketchPair{ea, eb, sk}.set_block_derivative(
+                    internal::MioSketchPair{ea, eb}.set_block_derivative(
                         dx, dy, dz, r, dH0, dS, 0, 0);
                     for (int k = 0; k < 3; ++k) {
                         double acc = 0;
@@ -873,7 +861,6 @@ void analytic_forces_stress(
             const int ia = ao0[static_cast<std::size_t>(a)];
             const int na = ea.n_ao;
             const double rcut = pair_rcut_A(ea, ea, type[a], type[a]);
-            const auto& sk = pair_sk(type[a], type[a]);
             // ½(V_A + V_A) — the same Mulliken split as the a<b blocks.
             // ½(ε_A + ε_A) = ε_A — the same Mulliken split as the a<b
             // blocks, spin-resolved like them.
@@ -885,7 +872,7 @@ void analytic_forces_stress(
                 if (r < 1e-12 || r > rcut)
                     continue;
                 const double dir[3] = {T.tx / r, T.ty / r, T.tz / r};
-                internal::MioSketchPair{ea, ea, sk}.set_block_derivative(
+                internal::MioSketchPair{ea, ea}.set_block_derivative(
                     T.tx, T.ty, T.tz, r, dH0, dS, 0, 0);
                 // Factor 1: the image walk already visits both T and −T, and
                 // the (a,a) block is contracted whole, not upper-triangle only.
@@ -1065,7 +1052,6 @@ void analytic_forces_restricted_kmesh(
             const double yb = static_cast<double>(y[b]);
             const double zb = static_cast<double>(z[b]);
             const double rcut = pair_rcut_A(ea, eb, type[a], type[b]);
-            const auto& sk = pair_sk(type[a], type[b]);
             const double shift = 0.5
                                  * (dV[static_cast<std::size_t>(a)]
                                     + dV[static_cast<std::size_t>(b)]);
@@ -1096,7 +1082,7 @@ void analytic_forces_restricted_kmesh(
                     conj_phase[ik] =
                         std::conj(bloch_phase(kpts[ik].frac, T.n0, T.n1, T.n2));
 
-                internal::MioSketchPair{ea, eb, sk}.set_block_derivative(
+                internal::MioSketchPair{ea, eb}.set_block_derivative(
                     dx, dy, dz, r, dH0, dS, 0, 0);
 
                 double acc[3] = {0, 0, 0};
@@ -1190,7 +1176,6 @@ void analytic_forces_restricted_kmesh(
             const int ia = ao0[static_cast<std::size_t>(a)];
             const int na = ea.n_ao;
             const double rcut = pair_rcut_A(ea, ea, type[a], type[a]);
-            const auto& sk = pair_sk(type[a], type[a]);
             const double shift = dV[static_cast<std::size_t>(a)];
             for (const auto& T : images) {
                 const double r =
@@ -1201,7 +1186,7 @@ void analytic_forces_restricted_kmesh(
                 for (std::size_t ik = 0; ik < nk; ++ik)
                     conj_phase[ik] =
                         std::conj(bloch_phase(kpts[ik].frac, T.n0, T.n1, T.n2));
-                internal::MioSketchPair{ea, ea, sk}.set_block_derivative(
+                internal::MioSketchPair{ea, ea}.set_block_derivative(
                     T.tx, T.ty, T.tz, r, dH0, dS, 0, 0);
 
                 // Factor 1: the image walk already visits both T and −T, and
@@ -2722,9 +2707,22 @@ DFTB2::DFTB2(DftbSkSet set, int net_charge, int spin_multiplicity,
     cpu::Driver<ATV::scc::Phase>::build();
 }
 
-double DFTB2::electron_count() const {
+double DFTB2::last_electron_count() const {
     return std::accumulate(occupations_.begin(), occupations_.end(), 0.);
 }
+
+std::array<double, 6> DFTB2::last_stress() const {
+    auto stress = last_stress_;
+    for (double& value : stress)
+        value *= stress_scale_;
+    return stress;
+}
+
+void DFTB2::accept_units(const Frame& frame) {
+    accept_results_(frame);
+    stress_scale_ = internal::pressure_per_ev_a3(frame);
+}
+
 DFTB2::~DFTB2() {
     if (attached_runtime_)
         destroy_on(*attached_runtime_);
@@ -2754,13 +2752,13 @@ DFTB2::DFTB2(DFTB2&& other)
       workspace_(std::move(other.workspace_)),
       occupations_(std::move(other.occupations_)), entropy_(other.entropy_),
       internal_energy_(other.internal_energy_),
-      energy_(std::move(other.energy_)), e_band_(std::move(other.e_band_)),
-      e_scc_(std::move(other.e_scc_)), e_rep_(std::move(other.e_rep_)),
-      e_disp_(std::move(other.e_disp_)), e_u_(std::move(other.e_u_)),
+      e_band_(std::move(other.e_band_)), e_scc_(std::move(other.e_scc_)),
+      e_rep_(std::move(other.e_rep_)), e_disp_(std::move(other.e_disp_)),
+      e_u_(std::move(other.e_u_)),
       scc_residual_(std::move(other.scc_residual_)),
       scc_iterations_(std::move(other.scc_iterations_)),
       last_stress_(std::move(other.last_stress_)),
-      last_dq_(std::move(other.last_dq_)),
+      stress_scale_(other.stress_scale_), last_dq_(std::move(other.last_dq_)),
       last_spin_(std::move(other.last_spin_)) {
     workspace_->owner = this;
 }
@@ -2823,6 +2821,7 @@ void DFTB2::run(Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
         units::evaluate_in(frame, "electronic",
                            [&](Frame& native) { run(native); });
+        accept_units(frame);
         return;
     }
     workspace_->prepare_dispersion(frame);
@@ -2834,6 +2833,7 @@ void DFTB2::forces(Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
         units::evaluate_in(frame, "electronic",
                            [&](Frame& native) { forces(native); });
+        accept_units(frame);
         return;
     }
     workspace_->prepare_dispersion(frame);
@@ -2843,33 +2843,16 @@ void DFTB2::forces(Frame& frame) {
 
 std::array<double, 6> DFTB2::stress(Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
-        const auto source = units::PhysicalUnits::from_style(
-            units::frame_profile(frame), units::reduced_reference(frame));
-        const auto native = units::PhysicalUnits::from_style("electronic");
-        auto result = units::evaluate_in(
-            frame, "electronic", [&](Frame& work) { return stress(work); });
-        const units::Conversion scale(
-            native.energy()
-                / (native.length() * native.length() * native.length()),
-            source.pressure());
-        for (auto& value : result)
-            value = scale(value);
-        return result;
+        units::evaluate_in(frame, "electronic",
+                           [&](Frame& native) { stress(native); });
+        accept_units(frame);
+        return last_stress();
     }
     workspace_->prepare_force_3ob(frame);
     workspace_->prepare_dispersion(frame);
     compute(frame, false, true, true, nullptr);
     publish(frame, false, true, false);
-    auto result = last_stress_;
-    if (units::has_frame_units(frame)) {
-        const auto source = units::PhysicalUnits::from_style(
-            units::frame_profile(frame), units::reduced_reference(frame));
-        const auto native = units::PhysicalUnits::from_style("electronic");
-        const units::Conversion pressure(native.pressure(), source.pressure());
-        for (auto& value : result)
-            value = pressure(value);
-    }
-    return result;
+    return last_stress();
 }
 
 bool DFTB2::provides_system_stress() const {
@@ -2886,6 +2869,7 @@ void DFTB2::launch(const LaunchContext& ctx) {
             launch({ctx.runtime, native, ctx.stage, ctx.step,
                     ctx.forces_requested, ctx.stress_requested});
         });
+        accept_units(ctx.frame);
         return;
     }
 
@@ -2906,7 +2890,7 @@ void DFTB2::publish(Frame& frame, bool forces, bool stress,
     electronic = (accumulate ? electronic : 0.0) + energy_ - e_disp_;
     auto charges = frame.span(kAtom_charge);
     for (int a = 0; a < frame.nlocal(); ++a)
-        charges[a] = -last_dq_[static_cast<std::size_t>(a)];
+        charges[a] = charges_[static_cast<std::size_t>(a)];
     if (forces) {
         const std::array output{frame.span(kAtom_fx), frame.span(kAtom_fy),
                                 frame.span(kAtom_fz)};
@@ -2933,6 +2917,7 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         if (host)
             binding.emplace(*host, native);
         compute(native, want_forces, want_stress, history_step, host);
+        accept_units(f);
         return;
     }
     occupations_.clear();
@@ -2940,7 +2925,7 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
     bool success = false;
     auto invalidate = [&] {
         if (!success) {
-            energy_ = std::numeric_limits<double>::quiet_NaN();
+            clear_results_();
             occupations_.clear();
             entropy_ = internal_energy_ = 0;
             last_dq_.clear();
@@ -3357,6 +3342,10 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         w.next = (w.next + 1) % depth;
     }
 
+    charges_.resize(last_dq_.size());
+    std::transform(last_dq_.begin(), last_dq_.end(), charges_.begin(),
+                   std::negate{});
+    accept_units(f);
     success = true;
 }
 

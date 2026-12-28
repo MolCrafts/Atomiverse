@@ -64,18 +64,6 @@ def classical(cutoff: float, *terms: Callable[[], object]):
 
 
 def evaluator(make: Callable[[], object]):
-    """A method that ``single_point`` runs."""
-
-    def solve(frame, want):
-        method = make()
-        if FORCE in want and hasattr(method, "with_forces"):
-            method.with_forces = True
-        av.single_point(frame, method)
-
-    return solve
-
-
-def solver(make: Callable[[], object]):
     """A method with its own ``run``, ``forces`` and ``stress``."""
 
     def solve(frame, want):
@@ -90,6 +78,13 @@ def solver(make: Callable[[], object]):
             method.stress(frame)
 
     return solve
+
+
+def dftb3():
+    method = av.DFTB3(av.DftbSkSet.threeob)
+    method.hubbard_du_ha = av.k3obHubbardDerivsHa
+    method.scc_tol = 1e-11
+    return method
 
 
 def dftb2(boundary: str):
@@ -132,18 +127,23 @@ METHODS = [
     ), _CRYSTAL, (_FF, "ATV_BUILD_KSPACE")),
     # semiempirical methods
     Method("am1", water, evaluator(lambda: av.AM1()), _ISOLATED, (_SQM,)),
-    Method("dftb2", water, solver(lambda: dftb2("cluster")), _ISOLATED, (_SQM,)),
-    Method("dftb2-periodic", water_box, solver(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
+    Method("rm1", water, evaluator(lambda: av.RM1()), _ISOLATED, (_SQM,)),
+    Method("mndo", water, evaluator(lambda: av.MNDO()), _ISOLATED, (_SQM,)),
+    Method("pm3", water, evaluator(lambda: av.PM3()), _ISOLATED, (_SQM,)),
+    Method("dftb0", water, evaluator(lambda: av.DFTB0()), _ISOLATED, (_SQM,)),
+    Method("dftb2", water, evaluator(lambda: dftb2("cluster")), _ISOLATED, (_SQM,)),
+    Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
+    Method("dftb3", water, evaluator(dftb3), _ISOLATED, (_SQM,)),
     Method("gfn0", water, evaluator(lambda: av.GFN0()), _ISOLATED, (_SQM,)),
-    Method("gfn1", water, solver(lambda: av.GFN1()), _ISOLATED, (_SQM,)),
+    Method("gfn1", water, evaluator(lambda: av.GFN1()), _ISOLATED, (_SQM,)),
     Method("gfn2", water, evaluator(lambda: av.GFN2()), _ISOLATED, (_SQM,)),
     Method("ipea", water, evaluator(lambda: av.IPEA()), _ISOLATED, (_SQM,)),
     # molecular orbitals and densities
-    Method("rhf", water, solver(lambda: av.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
-    Method("rks", water, solver(lambda: av.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("rhf", water, evaluator(lambda: av.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
+    Method("rks", water, evaluator(lambda: av.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     # plane waves
-    Method("pw", silicon_cell, solver(_pw), frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5),
-    Method("gpw", hydrogen_cell, solver(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, shear=False),
+    Method("pw", silicon_cell, evaluator(_pw), frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5),
+    Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, shear=False),
 ]
 
 

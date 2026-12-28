@@ -29,7 +29,7 @@ namespace semiempirical {
 ///
 /// @code
 ///   cpu::semiempirical::GFN0 gfn0;
-///   gfn0.with_forces = true;
+///   gfn0.forces(frame);
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(gfn0));
 ///   // FD Hessian of the analytic G: cpu::vib::Hessian + on(vib::Phase::force).
 /// @endcode
@@ -37,8 +37,6 @@ class GFN0 : public cpu::Semiempirical {
   public:
     /// @brief Molecular charge [e] (EEQ constraint).
     const int charge;
-    /// @brief When true, write analytic forces F=−∇E [eV/Å] on launch.
-    bool with_forces = false;
 
     /// @brief GFN0-xTB.
     /// @param charge Net molecular charge [e].
@@ -49,11 +47,7 @@ class GFN0 : public cpu::Semiempirical {
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
-    /// @brief Last electronic+classical energy [eV].
-    double last_energy() const { return energy_; }
-
   private:
-    double energy_ = 0;
     std::vector<double> eeq_lu_;
     std::vector<int> eeq_pivots_;
     std::vector<std::array<double, 3>> residual_derivative_;

@@ -12,12 +12,12 @@ GFN1, not GFN2, not DFTB3; the family oracle is xtb only.
 
 The concrete method is `cpu::semiempirical::IPEA{charge, multiplicity}`
 (defaults 0 and 1) with members `scc_tol` (1e-8), `max_scc` (250),
-`mix_beta`, `with_forces`, `compute_vip`, `compute_vea`, and results
-`last_vip()` / `last_vea()` [eV]; there is no public `*Config` and no
+`mix_beta`, `compute_vip`, `compute_vea`, and results
+`last_vip()` / `last_vea()` (Frame energy unit); there is no public `*Config` and no
 `make_*` / `build_*`. Native static H/C/N/O tables only — **no** `libxtb`.
 `IPEA` is mounted on `cpu::Evaluate` at `evaluate::Phase::evaluate` (energy on
 `kEnergy` [eV], forces on `kAtom_f*` [eV/Å], ΔSCC IP/EA on the result
-accessors) and, with `with_forces = true`, on `cpu::vib::Hessian` at
+accessors) and on `cpu::vib::Hessian` at
 `vib::Phase::force`. The sections cover the CPU closed-shell energy, analytic
 forces, vertical IP/EA, and the FD Hessian on methane. See also
 [Ch. 17 Semiempirical AM1](../ch17-semiempirical-am1.md) (SE product surface;
@@ -27,7 +27,8 @@ NDDO/AM1 is a different family with an OpenMOPAC oracle) and
 ## Python single point
 
 Use an isolated, even-electron singlet. Supply coordinates in Å and atomic
-numbers for H, C, N or O. Set `with_forces` to request signed analytic forces.
+numbers for H, C, N or O. `run(frame)` gives energy and charges; `forces(frame)`
+also gives the signed analytic forces.
 
 ```python
 import atomiverse as atv
@@ -45,22 +46,23 @@ atoms.insert("z", np.zeros(3))
 frame["atoms"] = atoms
 
 method = atv.IPEA(charge=0, multiplicity=1)
-method.with_forces = True
-atv.single_point(frame, method)
+forces = method.forces(frame)
 print(frame.meta["energy"])  # eV
-print(np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))  # eV/Å
+print(forces)  # eV/Å
 print(method.last_scc_iterations(), method.last_scc_residual())  # steps, e
 ```
 
 For vertical ionization energy or electron affinity, enable `compute_vip` or
-`compute_vea` before the call. Read `last_vip()` or `last_vea()` in eV.
+`compute_vea` before the call. Read `last_vip()` or `last_vea()`;
+each is NaN when its option was off.
 Each option adds a separate charged solve at the same geometry.
-`last_energy()` always reports the initial charge state's energy in eV.
+`last_energy()` always reports the initial charge state's energy. All three use
+the Frame's energy unit, eV here.
 
 ## Isolated Born–Oppenheimer dynamics
 
 For a neutral, closed-shell molecule containing only H, C, N and O, attach
-IPEA to the MD force slot. Enable analytic forces before the first call.
+IPEA to the MD force slot.
 Leave both ion calculations off. This water example runs four NVE steps
 of 0.1 fs each. The box keeps the molecule away from boundaries and the
 electronic calculation treats it as isolated.
@@ -85,7 +87,6 @@ atoms.insert("vz", np.array([0.3, -0.7, 0.5]))
 frame["atoms"] = atoms
 
 method = atv.IPEA()
-method.with_forces = True
 md = atv.MD(units="metal")
 md.set_integrator(atv.VelocityVerlet(0.0001))  # ps
 md.set_evaluator(method)
@@ -185,10 +186,10 @@ and tables in `basis_data/ipea_tables.h` (tblite `ipea1.f90` / xtb
 
 | Path | Role |
 | ---- | ---- |
-| `ipea.h` | Public `IPEA` (`scc_tol`, `max_scc`, `mix_beta`, `charge`, `multiplicity`, `with_forces`, `compute_vip`, `compute_vea`, `last_vip`, `last_vea`) |
+| `ipea.h` | Public `IPEA` (`scc_tol`, `max_scc`, `mix_beta`, `charge`, `multiplicity`, `compute_vip`, `compute_vea`, `last_vip`, `last_vea`) |
 | `ipea_tables.h` | Static IPEA H/C/N/O rows + global scales + `kIpeaShiftEv` / `kIpeaEtempK` |
 | `src/cpu/semiempirical/ipea.cpp` | Stewart overlap / extra 3s / EHT+SCC / rep / D3 / analytic \(\nabla E\); ionized ΔSCC + degenerate-shell occ (private) |
-| `tests/cpu/semiempirical/test_ipea.cpp` | Unit: tables, Z throw, finite H₂O \(E\), analytic-vs-FD (water) + net-force invariance, shift constant, finite CH₄ VIP/VEA, flags-off zeros |
+| `tests/cpu/semiempirical/test_ipea.cpp` | Unit: tables, Z throw, finite H₂O \(E\), analytic-vs-FD (water) + net-force invariance, shift constant, finite CH₄ VIP/VEA, NaN VIP/VEA when not requested |
 
 ## Common setup
 
@@ -329,13 +330,9 @@ Fair wall vs xtb: \(T_{\mathrm{ATV}}/T_{\mathrm{xtb}} = 2.0 \le 10\). xtb
 (see [`ipea-xtb-vip`](#ipea-xtb-vip)).
 
 ```cpp
-cpu::Evaluate eval;
 cpu::semiempirical::IPEA ipea;
-ipea.with_forces = false;
 ipea.scc_tol = 1e-8;                 // max_scc stays at the default 250
-eval.on(evaluate::Phase::evaluate).add_ref(ipea);
-eval.build();
-eval.run(frame);
+ipea.run(frame);
 const double e_eV = frame.meta.get(kEnergy);  // [eV]
 ```
 
@@ -427,7 +424,6 @@ defaults `scc_tol = 1e-8`, `max_scc = 250`; xtb `--acc 0.01` (SCF
 const double s = 0.629311793417;          // 1.09 / sqrt(3)
 const double h1 = s * (1.20 / 1.09);      // H1 at (h1, h1, h1)
 cpu::semiempirical::IPEA ipea;            // charge 0, multiplicity 1
-ipea.with_forces = true;
 cpu::Evaluate eval;
 eval.on(evaluate::Phase::evaluate).add_ref(ipea);
 eval.build();
@@ -550,15 +546,11 @@ Cation (7 e): occupations \(2.0000 + 1.6667\times 3\) (t2 hole). Anion (9 e):
 \(E(N-1)=\) **−4.014341473228 Eh**, \(E(N+1)=\) **−4.795043035470 Eh**.
 
 ```cpp
-cpu::Evaluate eval;
 cpu::semiempirical::IPEA ipea;
-ipea.with_forces = false;
 ipea.compute_vip = true;
 ipea.compute_vea = true;
 ipea.scc_tol = 1e-8;
-eval.on(evaluate::Phase::evaluate).add_ref(ipea);
-eval.build();
-eval.run(frame);
+ipea.run(frame);
 const double e_eV = frame.meta.get(kEnergy);  // N-electron [eV]
 const double vip = ipea.last_vip();          // IP_v [eV]
 const double vea = ipea.last_vea();          // EA_v [eV]
@@ -633,8 +625,7 @@ print(result.frequencies)  # nine modes in cm⁻¹
 ```
 
 Registration copies charge, multiplicity, `scc_tol`, `max_scc` and `mix_beta`.
-The driver enables analytic forces and disables vertical IP and EA for
-each displacement. Each run solves the ground state at the input geometry
+The driver disables vertical IP and EA for each displacement. Each run solves the ground state at the input geometry
 once to initialize the shell populations for both signs of every displacement.
 Each displaced calculation starts with fresh mixer history and must meet the
 same SCC thresholds. The supplied method's results stay unchanged.
@@ -680,7 +671,6 @@ Eh/\(a_0\), \(n_{\mathrm{imag}}=0\); all nine vibrational eigenvalues are real.
 
 ```cpp
 cpu::semiempirical::IPEA ipea;
-ipea.with_forces = true;
 // Empty recorder paths: do not write frequencies.tsv / mode_*.xyz.
 cpu::vib::Hessian hess(298.15, 1.01325, 1, 1, "", "");
 hess.set_evaluator(std::move(ipea));

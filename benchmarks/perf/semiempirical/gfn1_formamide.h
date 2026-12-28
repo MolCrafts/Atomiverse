@@ -23,7 +23,8 @@ void gfn1_formamide(Session& s) {
         f.span(kAtom_z)[i] = xyz[i % 6][2];
     }
     Method model{0, 1, 10000};
-    model.with_forces = true;
+    if constexpr (requires { model.with_forces; })
+        model.with_forces = true;
     model.scc_tol = 1e-11;
     model.max_scc = 500;
     Driver eval;

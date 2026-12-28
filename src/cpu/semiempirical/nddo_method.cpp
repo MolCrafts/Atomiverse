@@ -16,6 +16,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_solver.h"
 #include "atomiverse/cpu/semiempirical/stages/nddo_stages.h"
+#include "result_units.h"
 
 namespace ATV {
 namespace cpu {
@@ -142,7 +143,20 @@ NddoMethod::NddoMethod(NddoMethod&& other)
               throw std::logic_error("cannot move an active NDDO solve");
           return std::move(other);
       }()),
-      iterations_(other.iterations_), workspace_(std::move(other.workspace_)) {}
+      iterations_(other.iterations_), energy_(other.energy_),
+      heat_of_formation_(other.heat_of_formation_),
+      energy_scale_(other.energy_scale_), charges_(std::move(other.charges_)),
+      workspace_(std::move(other.workspace_)) {}
+
+void NddoMethod::clear_results_() {
+    energy_scale_ = std::numeric_limits<double>::quiet_NaN();
+    charges_.clear();
+}
+
+double NddoMethod::last_scc_residual() const {
+    return workspace_ ? workspace_->density_residual
+                      : std::numeric_limits<double>::infinity();
+}
 
 void NddoMethod::build_on(cpu::Runtime& rt) {
     validate_nested_();
@@ -228,7 +242,9 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver,
                                                    const cpu::Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
         const auto native = units::convert(frame, "electronic");
-        return drive_(solver, native);
+        auto& result = drive_(solver, native);
+        energy_scale_ = internal::energy_per_ev(frame);
+        return result;
     }
 
     if (!workspace_)
@@ -240,6 +256,7 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver,
     if (attached_runtime_ && !nested_active_)
         throw std::logic_error(
             "NddoMethod: a mounted method runs through its parent");
+    clear_results_();
     // Preparation and zero-budget failures happen before run_nested resets
     // its loop. No new solve may retain a prior successful Driver verdict.
     this->mutable_outer_status().reset();
@@ -304,6 +321,14 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver,
             throw std::runtime_error(nonconvergence_message(
                 solver, iterations_, work.density_residual,
                 work.energy_residual));
+        const auto& result = solver.result();
+        energy_ = result.total_energy_ev;
+        heat_of_formation_ = units::convert(
+            result.heat_of_formation_kcal_mol,
+            units::PhysicalUnits::from_style("real").energy(),
+            units::PhysicalUnits::from_style("electronic").energy());
+        charges_ = result.mulliken_charges;
+        energy_scale_ = internal::energy_per_ev(frame);
         return solver.result();
     } catch (...) {
         this->mutable_outer_status().reset();
@@ -327,12 +352,17 @@ void NddoMethod::publish_(NDDOSolver& solver, cpu::Frame& frame,
                 binding.emplace(*attached_runtime_, native);
             publish_(solver, native, forces_requested, accumulate);
         });
+        energy_scale_ = internal::energy_per_ev(frame);
         return;
     }
 
     auto& result = drive_(solver, frame);
-    if (forces_requested)
+    if (forces_requested) {
+        const double accepted = std::exchange(
+            energy_scale_, std::numeric_limits<double>::quiet_NaN());
         solver.compute_forces(frame);
+        energy_scale_ = accepted;
+    }
     if (accumulate) {
         frame.meta.get(kEnergy) += result.total_energy_ev;
         frame.meta.get(kEnergyElectronic) += result.total_energy_ev;

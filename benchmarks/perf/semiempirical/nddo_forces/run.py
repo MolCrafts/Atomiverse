@@ -54,19 +54,18 @@ def set_geometry(frame, original, step=0):
 
 def scientific_sample(method, forces, kind, repeat, seconds, atoms):
     """Extract after timing so diagnostics do not contaminate the call interval."""
-    result = method.last_result()
     forces = np.asarray(forces)
-    charges = np.asarray(result.mulliken_charges)
-    if (not result.converged or forces.shape != (atoms, 3)
+    charges = method.last_charges()
+    if (forces.shape != (atoms, 3)
             or charges.shape != (atoms,) or not np.isfinite(forces).all()
             or not np.isfinite(charges).all()
-            or not math.isfinite(result.total_energy_ev)
-            or not math.isfinite(result.heat_of_formation_kcal_mol)):
+            or not math.isfinite(method.last_energy())
+            or not math.isfinite(method.last_heat_of_formation())):
         raise RuntimeError(f'Invalid {type(method).__name__} {atoms}-atom {kind} result {repeat}')
     return dict(
-        kind=kind, repeat=repeat, seconds=seconds, iterations=result.iterations,
-        energy_ev=result.total_energy_ev,
-        heat_of_formation_kcal_mol=result.heat_of_formation_kcal_mol,
+        kind=kind, repeat=repeat, seconds=seconds, iterations=method.last_scc_iterations(),
+        energy_ev=method.last_energy(),
+        heat_of_formation_ev=method.last_heat_of_formation(),
         charges_e=charges.tolist(), forces_ev_a=forces.reshape(-1).tolist(),
         force_squared_sum=float(np.sum(forces * forces)),
     )
@@ -112,7 +111,7 @@ def main():
     rows = [measure(name, nwater) for name in names for nwater in (1, 4, 8, 16)]
     module = Path(av.require_cpp().__file__)
     Path(sys.argv[1]).write_text(json.dumps(dict(
-        schema_version=2,
+        schema_version=3,
         boundary='CPU public forces including Python/Frame conversion; zero cell; cold includes constructor; '
                  'Frame construction, geometry writes, destruction and serialization excluded',
         cold_calls=5, warmup_calls=5, warm_calls_per_mode=20,

@@ -49,20 +49,12 @@ TEST(DFTB3, BuildRejectsOddMolecularOccupation) {
         [&] { method.build({ctx, frame}); }, {"even electron count"});
 }
 
-TEST(DFTB3, ProvidesForceFollowsWithForces) {
-    DFTB3 three{DftbSkSet::Unset};
-    EXPECT_TRUE(three.provides_force());
-    three.with_forces = false;
-    EXPECT_FALSE(three.provides_force());
-}
-
 // ── launch(): Hubbard derivatives ──────────────────────────────────────
 
 TEST(DFTB3, LaunchRejectsUnsetHubbardDerivatives) {
     auto f = qm::make_water();
     cpu::Context ctx;
     DFTB3 d3{DftbSkSet::MioSketch};
-    d3.with_forces = false;
     d3.build({ctx, f});
     qm::expect_throw_has<std::invalid_argument>(
         [&] { d3.launch({ctx, f, 0, 0}); },
@@ -75,7 +67,6 @@ TEST(DFTB3, LaunchRejectsHubbardDerivativesMissingElement) {
     cpu::Context ctx;
     DFTB3 d3{DftbSkSet::MioSketch};
     d3.hubbard_du_ha = basis_data::k3obHubbardDerivsHa;
-    d3.with_forces = false;
     d3.build({ctx, f});
     qm::expect_throw_has<std::invalid_argument>(
         [&] { d3.launch({ctx, f, 0, 0}); }, {"hubbard_du_ha"});
@@ -89,7 +80,6 @@ TEST(DFTB3, LaunchRejectsUnsetSkSet) {
     DFTB3 d3{DftbSkSet::Unset};
     EXPECT_EQ(d3.sk_set, DftbSkSet::Unset);
     d3.hubbard_du_ha = basis_data::k3obHubbardDerivsHa;
-    d3.with_forces = false;
     d3.build({ctx, f});
     qm::expect_throw_has<std::invalid_argument>(
         [&] { d3.launch({ctx, f, 0, 0}); },
@@ -101,7 +91,6 @@ TEST(DFTB3, LaunchChecksSkSetBeforeHubbardDerivatives) {
     cpu::Context ctx;
     DFTB3 d3{DftbSkSet::Unset};
     EXPECT_EQ(d3.sk_set, DftbSkSet::Unset);
-    d3.with_forces = false;
     d3.build({ctx, f});
     qm::expect_throw_has<std::invalid_argument>(
         [&] { d3.launch({ctx, f, 0, 0}); },
@@ -122,7 +111,6 @@ TEST(DFTB3, LaunchWarnsOnceForMioSketchAndReturnsEnergy) {
     cpu::Context ctx;
     DFTB3 d3{DftbSkSet::MioSketch};
     d3.hubbard_du_ha = basis_data::k3obHubbardDerivsHa;
-    d3.with_forces = false;
 
     const std::string path = "atv_test_dftb3_sk_set.log";
     std::remove(path.c_str());

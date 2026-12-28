@@ -55,13 +55,13 @@ namespace semiempirical {
 /// forces (same shape as DFTB2 MioSketch). Closed shell only; no multi-k,
 /// no cell stress, no dispersion.
 ///
-/// Frame positions, energies, charges and forces follow the run unit style.
-/// The last_energy(), last_e2() and last_e3() diagnostics always use eV.
+/// Frame positions, energies, charges and forces follow the run unit style,
+/// and so do last_energy(), last_e2() and last_e3().
 ///
 /// @code
 ///   cpu::semiempirical::DFTB3 dftb3{cpu::semiempirical::DftbSkSet::MioSketch};
 ///   dftb3.hubbard_du_ha = basis_data::k3obHubbardDerivsHa;
-///   dftb3.with_forces = true;
+///   dftb3.forces(frame);
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(dftb3));
 /// @endcode
 class DFTB3 : public cpu::Semiempirical {
@@ -74,12 +74,6 @@ class DFTB3 : public cpu::Semiempirical {
     ///
     /// ThreeOb starts at 0.65 and MioSketch at 0.3.
     double mix_beta;
-    /// @brief When true, write forces F=−∇E in Frame units on launch (closed form).
-    bool with_forces = true;
-
-    /// @brief Whether the configured evaluator supplies nuclear forces.
-    bool provides_force() const override { return with_forces; }
-
     /// @brief Static SK parameter set. Sentinel `Unset` — DFTB3 will not pick
     ///        one. `launch()` throws `std::invalid_argument` if left `Unset`.
     ///        Declare `DftbSkSet::MioSketch` (a mixed set: 3ob
@@ -143,7 +137,7 @@ class DFTB3 : public cpu::Semiempirical {
 
     /// @brief One SCC-DFTB3 evaluation; adds `kEnergy` in Frame units.
     ///
-    /// Optional: `with_forces` writes \(F=-\nabla E\) in Frame units.
+    /// A force request also adds \(F=-\nabla E\) in Frame units.
     ///
     /// @param ctx Driver launch context (non-owning `frame` + services).
     /// @throws std::invalid_argument when `sk_set` is `Unset`, when
@@ -152,14 +146,12 @@ class DFTB3 : public cpu::Semiempirical {
     /// @throws std::runtime_error on SCC nonconvergence.
     void launch(const LaunchContext& ctx) override;
 
-    /// @brief Last electronic+repulsive energy [eV].
-    double last_energy() const { return energy_; }
+    /// @brief Last second-order SCC double-counting term \(E^{(2)}\) in the
+    ///        units of last_energy().
+    double last_e2() const { return e2_ * energy_scale_; }
 
-    /// @brief Last second-order SCC double-counting term \(E^{(2)}\) [eV].
-    double last_e2() const { return e2_; }
-
-    /// @brief Last third-order term \(E^{(3)}\) [eV].
-    double last_e3() const { return e3_; }
+    /// @brief Last third-order term \(E^{(3)}\) in the units of last_energy().
+    double last_e3() const { return e3_ * energy_scale_; }
 
     /// @brief SCC residual max|Δq_out − Δq_in| at exit [e]; below `scc_tol`
     ///        whenever `launch` returned (it throws otherwise).
@@ -173,7 +165,6 @@ class DFTB3 : public cpu::Semiempirical {
     std::shared_ptr<Molecular> workspace_;
     void evaluate(Frame&, bool, bool, Runtime*);
     double molecular(Frame&, bool, bool);
-    double energy_ = 0;
     double e2_ = 0;
     double e3_ = 0;
     double scc_residual_ = 0;

@@ -79,6 +79,7 @@ void RM1::evaluate(const cpu::LaunchContext& qm_ctx) {
 
 void RM1::reset_history() {
     discard_evaluation();
+    clear_results_();
     if (engine_)
         engine_->reset_history();
 }

@@ -37,11 +37,8 @@ namespace semiempirical {
 namespace {
 
 using basis_data::DftbElementRow;
-using basis_data::DftbPairSkRow;
 using basis_data::kDftbElements;
 using basis_data::kDftbNElements;
-using basis_data::kDftbNPairSk;
-using basis_data::kDftbPairSk;
 
 const DftbElementRow& element_row(int z) {
     for (std::size_t i = 0; i < kDftbNElements; ++i)
@@ -49,14 +46,6 @@ const DftbElementRow& element_row(int z) {
             return kDftbElements[i];
     throw std::runtime_error("DFTB3: unsupported element Z=" + std::to_string(z)
                              + " (static mio-style tables cover H/C/N/O only)");
-}
-
-const DftbPairSkRow& pair_sk(int za, int zb) {
-    for (std::size_t i = 0; i < kDftbNPairSk; ++i)
-        if (kDftbPairSk[i].z_a == za && kDftbPairSk[i].z_b == zb)
-            return kDftbPairSk[i];
-    throw std::runtime_error("DFTB3: no SK table for pair Z="
-                             + std::to_string(za) + "-" + std::to_string(zb));
 }
 
 /// mio-1-1 pair cutoff [Å] (SK grid + distFudge).
@@ -274,7 +263,6 @@ SccSolution solve_scc(const cpu::Frame& f, const int* type,
             const auto& eb = *el[static_cast<std::size_t>(b)];
             const int ib = ao0[static_cast<std::size_t>(b)];
             const double rcut = pair_rcut_A(ea, eb);
-            const auto& sk = pair_sk(type[a], type[b]);
             const double xb = static_cast<double>(x[b]);
             const double yb = static_cast<double>(y[b]);
             const double zb = static_cast<double>(z[b]);
@@ -289,8 +277,8 @@ SccSolution solve_scc(const cpu::Frame& f, const int* type,
                 rmin = std::min(rmin, r);
                 if (r > rcut)
                     continue;
-                internal::MioSketchPair{ea, eb, sk}.add_block(dx, dy, dz, r, H0,
-                                                              S, ia, ib);
+                internal::MioSketchPair{ea, eb}.add_block(dx, dy, dz, r, H0, S,
+                                                          ia, ib);
             }
             if (rmin < 1e299)
                 dist[static_cast<std::size_t>(a) * n
@@ -554,7 +542,6 @@ void analytic_forces(int n_at, int n_ao,
             const double udb = hubbard_du_ev[static_cast<std::size_t>(b)];
             const double dqb = sol.dq[static_cast<std::size_t>(b)];
             const double rcut = pair_rcut_A(ea, eb);
-            const auto& sk_ab = pair_sk(type[a], type[b]);
             const double xb = static_cast<double>(x[b]);
             const double yb = static_cast<double>(y[b]);
             const double zb = static_cast<double>(z[b]);
@@ -579,7 +566,7 @@ void analytic_forces(int n_at, int n_ao,
                     }
                     // Only the A→B directed block for this ordered (a,b,T).
                     // The (b,a,−T) image is visited separately in the a↔b walk.
-                    internal::MioSketchPair{ea, eb, sk_ab}.set_block_derivative(
+                    internal::MioSketchPair{ea, eb}.set_block_derivative(
                         dx, dy, dz, r, dH0, dS, ia, ib);
                     for (int k = 0; k < 3; ++k) {
                         double acc = 0;
@@ -637,8 +624,7 @@ constexpr const char* kDftbSkSetHowto =
 } // namespace
 
 void DFTB3::launch(const LaunchContext& ctx) {
-    evaluate(ctx.frame, with_forces && ctx.forces_requested, true,
-             ctx.runtime.exec.runtime);
+    evaluate(ctx.frame, ctx.forces_requested, true, ctx.runtime.exec.runtime);
 }
 
 void DFTB3::run(Frame& frame) { evaluate(frame, false, false, nullptr); }
@@ -654,8 +640,10 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate,
                 binding.emplace(*host, native);
             evaluate(native, want_forces, accumulate, host);
         });
+        accept_results_(f);
         return;
     }
+    clear_results_();
     if (max_scc < 1 || !std::isfinite(scc_tol) || scc_tol <= 0)
         throw std::invalid_argument(
             "DFTB3: require positive max_scc and finite positive scc_tol");
@@ -695,6 +683,7 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate,
     };
     if (sk_set == DftbSkSet::ThreeOb) {
         publish_energy(molecular(f, want_forces, accumulate));
+        accept_results_(f);
         return;
     }
 
@@ -749,9 +738,11 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate,
     // leaves a spurious Σ_A V_A q⁰_A that is linear in Δq.
     energy_ = sol.energy();
     publish_energy(energy_);
+    charges_.resize(static_cast<std::size_t>(n_at));
     auto charge = f.span(kAtom_charge);
     for (int a = 0; a < n_at; ++a)
-        charge[a] = -sol.dq[a];
+        charge[a] = charges_[a] = -sol.dq[a];
+    accept_results_(f);
     if (want_forces && !accumulate)
         for (auto col : {fx, fy, fz})
             std::fill_n(col, n_at, 0.);

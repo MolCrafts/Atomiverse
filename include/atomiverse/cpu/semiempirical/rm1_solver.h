@@ -44,7 +44,7 @@ class RM1 : public NddoMethod, public cpu::QmEngine {
 
     void build(const cpu::Frame& reference);
     RM1Result& run(const cpu::Frame& frame);
-    /// @brief Write total energy [eV] and Mulliken charges [e], preserving forces.
+    /// @brief Write total energy and Mulliken charges, preserving forces.
     /// @param frame Geometry [Å]; energy and charges out (overwritten).
     /// @return `last_result()`.
     /// @throws std::runtime_error if the SCF does not converge in `max_iter`.

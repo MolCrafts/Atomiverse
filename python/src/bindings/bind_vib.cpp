@@ -119,7 +119,6 @@ struct VibHandle final : python::HessianHandle<cpu::vib::Hessian> {
         evaluator.scc_tol = method.scc_tol;
         evaluator.max_scc = method.max_scc;
         evaluator.mix_beta = method.mix_beta;
-        evaluator.with_forces = true;
         driver.set_evaluator(std::move(evaluator));
     }
 #endif
