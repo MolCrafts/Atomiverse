@@ -1,0 +1,3 @@
+# Commits that only format. git config blame.ignoreRevsFile .git-blame-ignore-revs
+# The C++ and CUDA sources in the Microsoft style
+50f6e20e865098e35fc969271637b0ba078664e9
