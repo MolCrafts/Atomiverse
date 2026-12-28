@@ -54,7 +54,6 @@ struct Case
     }
 };
 
-/// `eri_derivatives` or `eri_derivatives_water`.
-inline std::vector<Case> load(const char* name) { return atv_test::Reference::load<std::vector<Case>>(name); }
+inline std::vector<Case> load() { return atv_test::Reference::load<std::vector<Case>>("eri_derivatives"); }
 
 } // namespace eri_derivative_fixture

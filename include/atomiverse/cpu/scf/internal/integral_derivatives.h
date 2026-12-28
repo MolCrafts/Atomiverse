@@ -46,7 +46,7 @@ struct IntegralDerivPack
     ///
     /// The returned dS / dT / dV tensors have the same n_basis dimension as
     /// `pack.S`, so gradient contractions align regardless of basis.
-    /// CoreDerivatives shares the Cartesian recurrence for overlap, kinetic
+    /// `core_derivative_pair` shares the Cartesian recurrence for overlap, kinetic
     /// and attraction derivatives for all orbital shells through kMaxL.
     ///
     /// For a spherical-convention pack (`pack.spherical()`, def2 family) the

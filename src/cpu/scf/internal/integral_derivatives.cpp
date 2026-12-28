@@ -445,7 +445,7 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) : n_ba
                 const int n = A.n_cart * B.n_cart;
                 core.resize((14 + std::size_t{3} * natm) * n);
                 overlap.resize(std::size_t{3} * n);
-                internal::CoreDerivatives::cartesian_pair(A, B, atoms, core.data(), overlap.data());
+                internal::core_derivative_pair(A, B, atoms, core.data(), overlap.data());
                 for (int u = 0; u < A.n_cart; ++u)
                 {
                     const int i = A.ao_start + u;

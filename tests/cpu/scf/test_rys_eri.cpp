@@ -1307,7 +1307,7 @@ namespace
 
 const std::vector<eri_derivative_fixture::Case>& derivative_cases()
 {
-    static const auto cases = eri_derivative_fixture::load("eri_derivatives");
+    static const auto cases = eri_derivative_fixture::load();
     return cases;
 }
 
