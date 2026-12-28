@@ -18,6 +18,7 @@
 /// real C++ components on each setter and records the mirror entry.
 
 #include "atomiverse/cpu/electrodes/charging_work.h"
+#include "bind_modules.h"
 #include "capture_stats.h"
 #include "deform_setter.h"
 #include "electrode_history.h"
@@ -802,7 +803,7 @@ struct MdPhaseBuilder
 
 } // namespace
 
-static void bind_md(nb::module_& m)
+void bind_md(nb::module_& m)
 {
     ATV::python::bind_virtual_sites<cpu::md::VirtualSites>(m, "VirtualSites");
 

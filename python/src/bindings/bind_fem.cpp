@@ -7,6 +7,7 @@
 
 #ifdef ATV_HAS_FEM
 
+#include "bind_modules.h"
 #include "molpy_frame_bridge.h"
 #include "result_array.h"
 
@@ -23,7 +24,7 @@
 
 namespace fem = ATV::cpu::fem;
 
-static void bind_fem(nb::module_& m)
+void bind_fem(nb::module_& m)
 {
     nb::class_<fem::Element>(m, "_Element")
         .def("order", &fem::Element::order, "Degree up to which every polynomial is reproduced.")

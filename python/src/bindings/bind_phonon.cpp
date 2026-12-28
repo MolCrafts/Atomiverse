@@ -1,5 +1,6 @@
 /// @file bind_phonon.cpp
 /// @brief Crystal finite displacements and reciprocal-space interpolation.
+#include "bind_modules.h"
 #include "molpy_frame_bridge.h"
 #include "result_array.h"
 
@@ -75,7 +76,7 @@ MatrixArray rows_array(const auto& rows, std::size_t columns)
 
 } // namespace
 
-static void bind_phonon(nb::module_& m)
+void bind_phonon(nb::module_& m)
 {
     using R = PhononResult;
     nb::class_<R>(m, "PhononResult", "Supercell Gamma spectrum with all 3N modes, including translations.")
