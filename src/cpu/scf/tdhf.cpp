@@ -92,6 +92,30 @@ double orthonormalize_against(RealVector& t, auto&& V) {
     return tn;
 }
 
+void append_direction(RealMatrix& V, int& m, RealVector& t) {
+    auto basis = std::views::iota(0, m) | std::views::transform([&](int j) {
+                     return xt::view(V, xt::all(), j);
+                 });
+    if (orthonormalize_against(t, basis) > 0.) {
+        xt::view(V, xt::all(), m) = t;
+        ++m;
+    }
+}
+
+void complete_xc_span(RealMatrix& V, int& m) {
+    const int n = int(V.shape(0));
+    const int first = m;
+    // A finite-difference XC residual can lie entirely in the span.
+    // Complete its symmetric projection with independent coordinates.
+
+    RealVector t = xt::zeros<double>({n});
+    for (int r = 0; r < n && m == first; ++r) {
+        t.fill(0.);
+        t(r) = 1.;
+        append_direction(V, m, t);
+    }
+}
+
 /// Deterministic Davidson seeds: coordinate vectors of the k smallest
 /// entries of `diag` (ties break to the lowest index).
 std::vector<int> seed_indices(const RealVector& diag, int k) {
@@ -411,16 +435,6 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
         first = m;
         // Try unpreconditioned residuals if the projected corrections
         // collapse. Each surviving direction joins both Gram-Schmidt passes.
-        auto append = [&](RealVector& t) {
-            auto basis =
-                std::views::iota(0, m) | std::views::transform([&](int j) {
-                    return xt::view(V, xt::all(), j);
-                });
-            if (orthonormalize_against(t, basis) > 0.) {
-                xt::view(V, xt::all(), m) = t;
-                ++m;
-            }
-        };
         for (bool precondition : {true, false}) {
             for (int s = 0; s < k && m < cap; ++s) {
                 if (norms[s] < kDavidsonResTol)
@@ -434,21 +448,13 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
                             denom = denom < 0.0 ? -1e-8 : 1e-8;
                         t(r) /= denom;
                     }
-                append(t);
+                append_direction(V, m, t);
             }
             if (m > first)
                 break;
         }
-        // A finite-difference XC residual can lie entirely in the span.
-        // Complete its symmetric projection with independent coordinates.
-        if (fxc_ && m == first && m < cap) {
-            RealVector t = xt::zeros<double>({n});
-            for (int r = 0; r < n && m == first; ++r) {
-                t.fill(0.);
-                t(r) = 1.;
-                append(t);
-            }
-        }
+        if (fxc_ && m == first && m < cap)
+            complete_xc_span(V, m);
         if (m == first)
             throw std::runtime_error("TDHFPack::tda: Davidson stagnated above "
                                      "residual tolerance at dimension "
@@ -664,18 +670,13 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const {
                                 denom = denom < 0. ? -1e-8 : 1e-8;
                             t(r) /= denom;
                         }
-                    auto basis = std::views::iota(0, m)
-                                 | std::views::transform([&](int j) {
-                                       return xt::view(V, xt::all(), j);
-                                   });
-                    if (orthonormalize_against(t, basis) > 0.) {
-                        xt::view(V, xt::all(), m) = t;
-                        ++m;
-                    }
+                    append_direction(V, m, t);
                 }
             if (m > first)
                 break;
         }
+        if (fxc_ && m == first && m < cap)
+            complete_xc_span(V, m);
         if (m == first)
             throw std::runtime_error("TDHFPack::rpa: unresolved residuals with "
                                      "no independent correction");

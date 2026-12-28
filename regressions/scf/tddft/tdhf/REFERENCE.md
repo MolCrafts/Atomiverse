@@ -168,3 +168,49 @@ formaldehyde run compares both channels against the complete PySCF pins
 the diagnostic order of the C++ replay. The second command checks the same
 spectra, moments, strengths, metrics and residuals as the native replay.
 It also checks the CIS energy ordering and rejects the stretched H₂ triplet.
+
+## Restarted water chains
+
+The archived `chains.jsonl` records one positive singlet per neutral chain
+from PySCF 2.15.1. Repeat the water at (0, 0, 0.1173) and
+(0, ±0.7572, −0.4692) Å at 4 Å intervals along x. The 20 and 24 waters
+give 4,000 and 5,760 occupied–virtual pairs in Cartesian STO-3G.
+Both RHF solves start from MINAO with energy and gradient tolerances of
+1e-12 and at most 200 cycles. Regenerate from the root with PySCF on PATH.
+
+```bash
+set -eo pipefail
+export OMP_NUM_THREADS=16 OPENBLAS_NUM_THREADS=1
+for n in 20 24; do
+    python tools/pyscf_oracle/pin_scf.py tdhf --geom water-chain$n \
+        --basis sto-3g --cart --spin 0 --conv-tol 1e-12 --nstates 1 \
+        --td-conv-tol 1e-10 --td-max-cycle 300 --channel singlet |
+        python -c 'import json,sys; print(json.dumps(json.load(sys.stdin), allow_nan=False))'
+done > regressions/scf/tddft/tdhf/chains.jsonl
+```
+
+PySCF's `tdscf/rhf.py` supplies the response and initial guesses.
+Its `tdscf/_lr_eig.py:real_eig` drops dependent corrections. The pin sets
+the squared dependence cutoff to 1e-26 because the default stopped with
+an unconverged root. The pin requires PySCF convergence and scales both
+amplitudes by √2 for a unit metric. With Atomiverse installed, run
+
+```bash
+ATV_LOG_LEVEL=debug python regressions/scf/tddft/tdhf/chains.py
+```
+
+Compare the first singlet within 1e-6 Ha after dividing the eV result by
+27.211386245988. Look for `RPA restart=` and the final independent metric
+and residual checks. The response tolerance is 1e-9 Ha on each equation.
+
+For a trial panel V, cache both products W± = (A±B)V. Write P and Q for
+their symmetric projections. If Q½ P Q½ z = ω² z, the coordinates of X+Y
+and X−Y are c = Q½ z / √ω and d = Q⁻½ z √ω. Expand several low modes
+together because a converged neighbour can hide a lower state. Before a
+correction block would overflow, orthogonalize the low c and d columns,
+then nearby modes, to form S. The new panels VS and W±S preserve both
+actions by linearity and preserve cᵀd because the retained span contains
+both coordinates. Rebuild both projections. For n pairs, m trial vectors
+and r retained columns this rotation costs O(nmr) and the panels use
+O(nm) storage. A block of b fresh products costs O(n²b), with integral
+loads shared between both signs and the b columns.
