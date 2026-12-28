@@ -11,39 +11,24 @@
 namespace ATV::cpu::semiempirical
 {
 
-AM1::AM1(int charge_, int multiplicity_, int max_iter_, double density_tol_, double energy_tol_, bool sto6g_)
-    : charge(charge_), multiplicity(multiplicity_), max_iter(max_iter_), density_tol(density_tol_),
-      energy_tol(energy_tol_), sto6g(sto6g_)
+AM1::AM1(int charge, int multiplicity, bool sto6g)
+    : NddoMethod(ATV::semiempirical::SemiEmpiricalMethod::AM1, charge, multiplicity), sto6g_(sto6g)
 {
 }
 
 AM1::~AM1() = default;
 
-AM1::AM1(AM1&& other)
-    : NddoMethod(std::move(other)), charge(other.charge), multiplicity(other.multiplicity), max_iter(other.max_iter),
-      density_tol(other.density_tol), energy_tol(other.energy_tol), sto6g(other.sto6g),
-      engine_(std::move(other.engine_))
-{
-}
+AM1::AM1(AM1&& other) : NddoMethod(std::move(other)), sto6g_(other.sto6g_), engine_(std::move(other.engine_)) {}
 
 AM1::AM1(const AM1& other)
-    : NddoMethod(), charge(other.charge), multiplicity(other.multiplicity), max_iter(other.max_iter),
-      density_tol(other.density_tol), energy_tol(other.energy_tol), sto6g(other.sto6g)
+    : NddoMethod(static_cast<const ATV::semiempirical::NddoControls&>(other)), sto6g_(other.sto6g_)
 {
 }
 
 void AM1::sync_engine_()
 {
     discard_evaluation();
-    NDDOConfig c;
-    c.method = ATV::semiempirical::SemiEmpiricalMethod::AM1;
-    c.sto6g = sto6g;
-    c.charge = charge;
-    c.multiplicity = multiplicity;
-    c.max_iter = max_iter;
-    c.density_tol = density_tol;
-    c.energy_tol = energy_tol;
-    engine_ = std::make_unique<NDDOSolver>(c);
+    engine_ = std::make_unique<NDDOSolver>(method(), charge(), multiplicity(), sto6g_);
 }
 
 void AM1::build(const cpu::Frame& reference)
@@ -62,7 +47,7 @@ AM1Result& AM1::calc_energy(const cpu::Frame& frame)
 {
     if (!engine_ || !engine_->built())
         build(frame);
-    engine_->set_scf_controls(max_iter, density_tol, energy_tol);
+    engine_->set_controls(*this);
     auto& result = drive_(*engine_, frame);
     engine_->commit_density();
     return result;
@@ -96,7 +81,7 @@ bool AM1::has_density() const noexcept { return engine_ && engine_->has_density(
 
 void AM1::validate_nested_() const
 {
-    if (multiplicity > 1)
+    if (multiplicity() > 1)
         throw std::invalid_argument("Unrestricted AM1 requires standalone calc_energy or calc_forces");
 }
 
@@ -113,7 +98,7 @@ void AM1::publish(cpu::Frame& frame, bool forces_requested, bool accumulate)
 {
     if (!engine_ || !engine_->built())
         build(frame);
-    engine_->set_scf_controls(max_iter, density_tol, energy_tol);
+    engine_->set_controls(*this);
     publish_(*engine_, frame, forces_requested, accumulate);
 }
 

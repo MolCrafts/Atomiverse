@@ -3,8 +3,8 @@
 ///        mixing. Users never construct this; Frame is the only I/O currency.
 ///
 /// Undamped Picard iteration of the SCC charge map is a period-2 limit cycle
-/// for polar systems: the residual never falls below `scc_tol`, the loop runs
-/// to `max_scc`, and the "converged" energy is selected by the parity of the
+/// for polar systems: the residual never falls below `tol`, the loop runs
+/// to `max_iter`, and the "converged" energy is selected by the parity of the
 /// iteration budget. Plain linear damping fixes that but needs 50–400
 /// iterations, so the shared mixer is Anderson (Pulay/DIIS on the charge
 /// residual) with linear damping as its relaxation.

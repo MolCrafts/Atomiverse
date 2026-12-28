@@ -54,7 +54,8 @@ nddo_water::Result cpu_twin(std::string_view method, cpu::Frame frame)
     nddo_water::Result out;
     nddo_water::with_method<cpu::semiempirical::AM1, cpu::semiempirical::RM1, cpu::semiempirical::MNDO,
                             cpu::semiempirical::PM3>(method, [&]<class M>() {
-        M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
+        M m(0, 1);
+        nddo_water::set_controls(m);
         out = m.calc_energy(frame);
     });
     return out;
@@ -101,7 +102,9 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.cold",
     ATV_CUDA_CHECK(cudaFree(nullptr));
     with_cuda_method(method, [&]<class M>() {
         auto fresh = [] {
-            return std::make_unique<M>(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
+            auto m = std::make_unique<M>(0, 1);
+            nddo_water::set_controls(*m);
+            return m;
         };
         s.warmup([&] { fresh()->calc_energy(frame); });
         std::vector<std::unique_ptr<M>> methods; // destruction is not timed
@@ -134,7 +137,8 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.warm",
     auto frame = nddo_water::water_cluster(waters);
     const auto method = nddo_water::method_of(s.variant());
     with_cuda_method(method, [&]<class M>() {
-        M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
+        M m(0, 1);
+        nddo_water::set_controls(m);
         s.warmup([&] {
             for (int i = 0; i < nddo_water::kWarmCalls; ++i)
                 m.calc_energy(frame);
@@ -218,7 +222,8 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.resident",
     const auto method = nddo_water::method_of(s.variant());
     auto frame = nddo_water::water_cluster(waters);
     with_cuda_method(method, [&]<class M>() {
-        M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
+        M m(0, 1);
+        nddo_water::set_controls(m);
         EnergyIntent intent;
         ResidentEvaluate outer;
         outer.set_units("metal"); // NDDO publishes eV

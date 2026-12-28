@@ -51,7 +51,8 @@ nddo_water::Result cpu_twin(std::string_view method, cpu::Frame frame)
     nddo_water::Result out;
     nddo_water::with_method<cpu::semiempirical::AM1, cpu::semiempirical::RM1, cpu::semiempirical::MNDO,
                             cpu::semiempirical::PM3>(method, [&]<class M>() {
-        M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
+        M m(0, 1);
+        nddo_water::set_controls(m);
         out = m.calc_forces(frame);
     });
     return out;
@@ -86,7 +87,9 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-forces.cold",
     const auto twin = cpu_twin(method, frame);
     with_cuda_method(method, [&]<class M>() {
         auto fresh = [] {
-            return std::make_unique<M>(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
+            auto m = std::make_unique<M>(0, 1);
+            nddo_water::set_controls(*m);
+            return m;
         };
         s.warmup([&] { fresh()->calc_forces(frame); });
         s.metric("device_free_before_bytes", free_device_bytes(), "bytes");
@@ -197,7 +200,8 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-forces.resident",
     s.metric("device_free_before_bytes", free_device_bytes(), "bytes");
     with_cuda_method(method, [&]<class M>() {
         MovingGeometry geometry;
-        M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
+        M m(0, 1);
+        nddo_water::set_controls(m);
         ResidentEvaluate outer;
         outer.set_units("metal"); // NDDO publishes eV and eV/Å
         if (move)

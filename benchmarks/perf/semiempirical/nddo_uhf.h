@@ -40,13 +40,19 @@ void measure(Session& s)
     atom(8, 15.999, groups * 1.252 + 1.17, groups % 2 ? .058 : .827, 0);
     if (peroxy)
         atom(8, 15.999, groups * 1.252 + 2.34, groups % 2 ? .885 : 0, 0);
-    cpu::semiempirical::AM1 reference(0, 2, 1000, 1e-10, 1e-12);
+    cpu::semiempirical::AM1 reference(0, 2);
+    reference.set_convergence(1e-10, 1e-12);
+    reference.set_max_iter(1000);
     const auto& twin = reference.calc_forces(frame);
     std::unique_ptr<Method> method;
     const bool cold = s.variant().ends_with("cold");
     auto call = [&] {
         if (cold || !method)
-            method = std::make_unique<Method>(0, 2, 1000, 1e-10, 1e-12);
+        {
+            method = std::make_unique<Method>(0, 2);
+            method->set_convergence(1e-10, 1e-12);
+            method->set_max_iter(1000);
+        }
         method->calc_forces(frame);
     };
     call();

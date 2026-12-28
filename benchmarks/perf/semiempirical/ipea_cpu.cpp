@@ -23,6 +23,6 @@ ATV_PERF_CASE(s, {"semiempirical.ipea-forces.cpu",
         for (BigInt i = 0; i < calls; ++i)
             run();
     });
-    s.check_invariant("scc", method.last_scc_residual(), method.scc_tol, "e", "shell population residual");
+    s.check_invariant("scc", method.last_scc_residual(), method.tol(), "e", "shell population residual");
 }
 } // namespace

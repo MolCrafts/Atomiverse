@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/rm1.h
-/// @brief RM1 concrete method — public members + Frame build/run.
+/// @brief RM1 concrete method.
 #pragma once
 
 #include <memory>
@@ -16,26 +16,15 @@ using RM1Result = ATV::semiempirical::NDDOResult;
 
 /// @brief RM1 concrete semiempirical method.
 ///
-/// Same public shape as `AM1`: parameters as members, `calc_energy` / `calc_forces` on a
-/// Frame, and `cpu::QmEvaluator` for multiscale couplings (no embedding path).
+/// Same public shape as `AM1`: `calc_energy` / `calc_forces` on a Frame, and `cpu::QmEvaluator` for multiscale couplings (no embedding path).
 /// The self-consistency loop is `NddoMethod`.
 class RM1 : public NddoMethod, public cpu::QmEvaluator
 {
   public:
-    const int charge;
-    const int multiplicity;
-    int max_iter = 200;
-    double density_tol = 1.0e-8;
-    double energy_tol = 1.0e-10;
-
-    /// @brief Construct with SCF parameters assigned immediately.
+    /// @brief RM1 for one charge and spin state.
     /// @param charge Total molecular charge [e].
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
-    /// @param max_iter SCF iteration cap (dimensionless).
-    /// @param density_tol Density residual tolerance (dimensionless).
-    /// @param energy_tol Energy residual tolerance [eV].
-    explicit RM1(int charge = 0, int multiplicity = 1, int max_iter = 200, double density_tol = 1.0e-8,
-                 double energy_tol = 1.0e-10);
+    explicit RM1(int charge = 0, int multiplicity = 1);
     ~RM1() override;
     RM1(RM1&& /*other*/);
     RM1& operator=(RM1&&) = delete;

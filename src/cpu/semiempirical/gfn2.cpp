@@ -516,7 +516,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx)
     std::vector<const Gfn2ElementRow*> el(static_cast<std::size_t>(n_at));
     std::vector<int> ao0(static_cast<std::size_t>(n_at) + 1, 0);
     std::vector<int> sh0(static_cast<std::size_t>(n_at) + 1, 0);
-    double n_elec = -static_cast<double>(charge);
+    double n_elec = -static_cast<double>(charge_);
     for (int a = 0; a < n_at; ++a)
     {
         el[static_cast<std::size_t>(a)] = &element_row(type[a]);
@@ -990,7 +990,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx)
         }
     };
 
-    internal::ChargeMixer mixer(mix_beta, 6);
+    internal::ChargeMixer mixer(mix_beta(), 6);
     // S = L L^T stays fixed throughout this SCC solve. Refresh it on each
     // launch because the geometry can change even at fixed basis size.
     const auto check = [](int info, const char* routine) {
@@ -1100,7 +1100,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx)
     // the new moments in `dn` / `mom`. Mixing that iterate would move the pin.
     SccDriver scc;
     const SccOutcome outcome = scc.solve(
-        ctx.runtime.exec.runtime, max_scc, scc_tol,
+        ctx.runtime.exec.runtime, max_iter(), tol(),
         [&] {
             unpack(x_in, dn_in, mom_in);
             shift(predicting);
@@ -1151,7 +1151,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx)
                 }
                 if (reference && eps_mo(n_occ) - eps_mo(n_occ - 1) > 0.01)
                 {
-                    refresh = std::max(scc_tol, residual * residual);
+                    refresh = std::max(tol(), residual * residual);
                     predicting = residual < local_residual;
                 }
                 previous = residual;
@@ -1162,8 +1162,9 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx)
     out.iterations = outcome.iterations;
     out.residual = outcome.residual;
     if (!outcome.converged)
-        throw std::runtime_error("GFN2: SCC did not converge in max_scc=" + std::to_string(max_scc) + " (residual=" +
-                                 std::to_string(out.residual) + "); increase max_scc or lower mix_beta");
+        throw std::runtime_error("GFN2: SCC did not converge in max_iter=" + std::to_string(max_iter()) +
+                                 " (residual=" + std::to_string(out.residual) +
+                                 "); increase max_iter or lower the mixing fraction");
 
     // Energy and potentials of the converged density.
     const double e_aes = aes_eval(mom, vq, vmu, vth);
@@ -1480,8 +1481,6 @@ void GFN2::launch(const LaunchContext& ctx)
     auto& f = ctx.frame;
     if (f.nlocal() < 1)
         throw std::invalid_argument("GFN2: empty frame");
-    if (!(mix_beta > 0.0) || mix_beta > 1.0)
-        throw std::invalid_argument("GFN2: mix_beta must be in (0, 1]");
 
     const auto out = solve(ctx);
     energy_ = out.energy_eh * units::kHartreeInEv;

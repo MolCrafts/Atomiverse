@@ -366,7 +366,9 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/semiempirical/mndo_parameters.cpp
         src/semiempirical/pm3_parameters.cpp
         src/semiempirical/nddo_parameters.cpp
+        src/semiempirical/nddo_controls.cpp
         src/semiempirical/nddo_geometry.cpp
+        src/semiempirical/scc_controls.cpp
         src/cpu/semiempirical/nddo_density.cpp
         src/cpu/semiempirical/nddo_fock.cpp
         src/cpu/semiempirical/nddo_hcore.cpp

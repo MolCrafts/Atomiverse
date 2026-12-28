@@ -13,21 +13,10 @@
 #include "atomiverse/cpu/semiempirical/nddo_fock.h"
 #include "atomiverse/cpu/semiempirical/nddo_hcore.h"
 #include "atomiverse/cpu/semiempirical/nddo_matrix.h"
-// internal only
+#include "atomiverse/semiempirical/nddo_controls.h"
 
 namespace ATV::cpu::semiempirical
 {
-
-struct NDDOConfig
-{
-    ATV::semiempirical::SemiEmpiricalMethod method = ATV::semiempirical::SemiEmpiricalMethod::AM1;
-    int charge = 0;
-    int multiplicity = 1;
-    int max_iter = 200;
-    double density_tol = 1.0e-8;
-    double energy_tol = 1.0e-10;
-    bool sto6g = false;
-};
 
 struct NDDOScfState
 {
@@ -57,19 +46,22 @@ struct NDDOScfState
 /// F P - P F) for the next diagonalization; energy and the density/energy
 /// convergence residuals always use the unextrapolated F(P).
 /// Forces feed Evaluate / MD / Minimize through `AM1` / `RM1`.
-class NDDOSolver
+class NDDOSolver : public ATV::semiempirical::NddoControls
 {
   public:
-    explicit NDDOSolver(NDDOConfig config);
+    /// @param method Parameter set.
+    /// @param charge Total molecular charge [e].
+    /// @param multiplicity Spin multiplicity 2S+1.
+    /// @param sto6g STO-6G overlaps and rounded electrostatic constants.
+    explicit NDDOSolver(ATV::semiempirical::SemiEmpiricalMethod method = ATV::semiempirical::SemiEmpiricalMethod::AM1,
+                        int charge = 0, int multiplicity = 1, bool sto6g = false);
 
     void build(const cpu::Frame& reference);
 
-    /// @brief Update numeric SCF controls without rebuilding method workspace.
-    /// @param max_iter Positive SCF iteration budget.
-    /// @param density_tol Positive finite packed-density residual tolerance [e].
-    /// @param energy_tol Positive finite energy-change tolerance [eV].
-    /// @throws std::invalid_argument if any supplied control is invalid.
-    void set_scf_controls(int max_iter, double density_tol, double energy_tol);
+    /// @brief Take the tolerances and the iteration cap of the owning method.
+    ///        The workspace stays.
+    /// @param method Owner of this solver.
+    void set_controls(const ATV::semiempirical::NddoControls& method);
 
     /// @brief Guess Fock and warm-start density for one SCF.
     /// @param frame Geometry [Å]. Not modified.
@@ -126,7 +118,6 @@ class NDDOSolver
     ATV::semiempirical::NDDOResult& compute_forces(cpu::Frame& frame);
 
     [[nodiscard]] const ATV::semiempirical::NDDOResult& last_result() const { return result_; }
-    [[nodiscard]] const NDDOConfig& config() const { return config_; }
     [[nodiscard]] const NDDOSystem& system() const { return system_; }
     [[nodiscard]] const NDDOScfState& state() const { return state_; }
     [[nodiscard]] bool built() const noexcept { return built_; }
@@ -154,7 +145,7 @@ class NDDOSolver
                                 const std::vector<double>& projector, NDDOSystem& pair,
                                 std::vector<double>& forces) const;
 
-    NDDOConfig config_;
+    bool sto6g_;
     bool built_ = false;
     bool has_density_ = false;
     int n_atoms_ = 0;

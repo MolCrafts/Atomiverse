@@ -8,6 +8,7 @@
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/semiempirical/scc_controls.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -27,7 +28,7 @@ namespace ATV::cpu::semiempirical
 /// chains, \(\partial\gamma/\partial R\), pair repulsion, D3). The nuclear
 /// Hessian is a 6N central FD of that analytic \(G\) via
 /// `cpu::vib::Hessian`. N-electron ground state is closed shell only.
-/// Vertical IP/EA (`compute_vip` / `compute_vea`) are ΔSCC energies at charge
+/// Vertical IP/EA (`set_compute_vip` / `set_compute_vea`) are ΔSCC energies at charge
 /// ±1 with degenerate-shell occupations (300 K Fermi occupation on a
 /// Td-degenerate t2) minus `kIpeaShiftEv`. Units on the public surface: energy
 /// [eV], positions [Å], forces [eV/Å], Hessian [eV/Å²], IP/EA [eV].
@@ -36,34 +37,40 @@ namespace ATV::cpu::semiempirical
 ///   cpu::semiempirical::IPEA ipea;
 ///   ipea.forces(frame);
 /// @endcode
-class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator
+class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::semiempirical::SccControls
 {
   public:
-    /// @brief SCC residual tolerance on max |Δq| over shells [e].
-    /// The energy change must also fall below 1e-8 Hartree.
-    double scc_tol = 1e-8;
-    /// @brief Maximum SCC iterations (dimensionless). Exhausting it throws.
-    int max_scc = 250;
-    /// @brief Anderson charge-mixing relaxation β ∈ (0,1] (dimensionless).
-    double mix_beta = 0.4;
-    /// @brief Net molecular charge [e] (subtracted from valence electron count).
-    const int charge;
-    /// @brief Spin multiplicity 2S+1. Only 1 (closed shell) is supported.
-    const int multiplicity;
-    /// @brief When true, run the N−1 electron SCC and store IP_v
-    ///        (`E(N-1)-E(N)` minus `kIpeaShiftEv`).
-    bool compute_vip = false;
-    /// @brief When true, run the N+1 electron SCC and store EA_v
-    ///        (`E(N)-E(N+1)` minus `kIpeaShiftEv`).
-    bool compute_vea = false;
-
     /// @brief IPEA-xTB.
     /// @param charge Net molecular charge [e].
-    /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
+    /// @param multiplicity Spin multiplicity 2S+1. Only 1 (closed shell) is supported.
+    /// @throws std::invalid_argument for another multiplicity.
     explicit IPEA(int charge = 0, int multiplicity = 1);
     ~IPEA() override;
     IPEA(const IPEA& /*m*/);
     IPEA(IPEA&&) noexcept;
+
+    /// @brief Net molecular charge, which is subtracted from the valence
+    ///        electron count.
+    /// @return Charge [e].
+    [[nodiscard]] int charge() const { return charge_; }
+    /// @brief Spin multiplicity.
+    /// @return 2S+1 (dimensionless).
+    [[nodiscard]] int multiplicity() const { return multiplicity_; }
+
+    /// @brief Also solve the N−1 electron ion for the vertical ionization
+    ///        potential, `E(N-1)-E(N)` minus `kIpeaShiftEv`.
+    /// @param enabled Default off.
+    void set_compute_vip(bool enabled) { compute_vip_ = enabled; }
+    /// @brief Whether launches compute the vertical ionization potential.
+    /// @return True when enabled.
+    [[nodiscard]] bool compute_vip() const { return compute_vip_; }
+    /// @brief Also solve the N+1 electron ion for the vertical electron
+    ///        affinity, `E(N)-E(N+1)` minus `kIpeaShiftEv`.
+    /// @param enabled Default off.
+    void set_compute_vea(bool enabled) { compute_vea_ = enabled; }
+    /// @brief Whether launches compute the vertical electron affinity.
+    /// @return True when enabled.
+    [[nodiscard]] bool compute_vea() const { return compute_vea_; }
 
     [[nodiscard]] std::string name() const override { return "ipea"; }
 
@@ -79,10 +86,10 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator
     /// @brief SCC iterations of the last N-electron solve.
     [[nodiscard]] int last_scc_iterations() const { return scc_iterations_; }
     /// @brief Last vertical IP in the units of last_energy() (NaN if
-    ///        `compute_vip` was false).
+    ///        `compute_vip()` is false).
     [[nodiscard]] double last_vip() const { return vip_ * energy_scale_; }
     /// @brief Last vertical EA in the units of last_energy() (NaN if
-    ///        `compute_vea` was false).
+    ///        `compute_vea()` is false).
     [[nodiscard]] double last_vea() const { return vea_ * energy_scale_; }
 
   private:
@@ -92,6 +99,10 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator
     int scc_iterations_ = 0;
     double vip_ = 0;
     double vea_ = 0;
+    int charge_;
+    int multiplicity_;
+    bool compute_vip_ = false;
+    bool compute_vea_ = false;
 };
 
 } // namespace ATV::cpu::semiempirical

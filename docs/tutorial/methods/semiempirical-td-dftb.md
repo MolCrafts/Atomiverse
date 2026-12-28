@@ -30,12 +30,11 @@ atoms.insert("z", np.zeros(3))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
-method.boundary = atv.semiempirical.DftbBoundary.cluster
-method.scc_tol = 1e-12
-method.max_scc = 120
+method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, boundary=atv.semiempirical.DftbBoundary.cluster)
+method.set_convergence(1e-12)
+method.set_max_iter(120)
 singlet = method.td_casida(frame, 2)
-method.spin_w_ha = atv.semiempirical.kDftbSpinConstantsPbeHa
+method.set_spin(atv.semiempirical.kDftbSpinConstantsPbeHa)
 triplet = method.td_casida(frame, 2, atv.semiempirical.TdDftbChannel.triplet)
 print(singlet.energy_ev, triplet.energy_ev)
 print(singlet.oscillator_strength)
@@ -48,7 +47,7 @@ coordinates fixed, replacing the example box with `molpy.Box.cube(4.0)`
 leaves the ground state and excitation spectrum unchanged. The default
 `atv.semiempirical.DftbBoundary.lattice` includes periodic images, so changing the box
 changes the physical system. Optional D3 dispersion has its own
-`d3_periodic` setting.
+`periodic` field in `DftbD3`.
 
 Expect singlets near 18.03938 and 19.91333 eV and triplets near 18.03938
 and 19.33511 eV. The lowest transition has zero Mulliken transition charge
@@ -94,11 +93,11 @@ K^{T}_{ia,jb} = \sum_{A} q^{ia}_A\,W_A\,q^{jb}_A
 — the singlet kernel is the **same** \(\gamma_{AB}\) the second-order SCC
 energy uses; the triplet magnetization kernel is on-site,
 \(\gamma^{m}_{AB}=\delta_{AB}W_A\), with \(W_A\) [eV] the highest-occupied
-atomic-orbital diagonal of `DFTB2::spin_w_ha` (Ha, converted with
-`units::kHartreeInEv`). Here `spin_w_ha = basis_data::kDftbSpinConstantsPbeHa`,
+atomic-orbital diagonal of the `DFTB2::set_spin` constants (Ha, converted with
+`units::kHartreeInEv`). Here these are `basis_data::kDftbSpinConstantsPbeHa`,
 the published PBE \(W_{\mathrm{ss}}(\mathrm{H})=-0.072\) Ha
-\(= -1.959219809711\) eV; the triplet channel throws when `spin_w_ha` is
-empty. The Hermitian Casida eigenproblem [eV²]
+\(= -1.959219809711\) eV; the triplet channel throws without
+spin constants. The Hermitian Casida eigenproblem [eV²]
 
 \[
 \Omega_{ia,jb} = \delta_{ij}\delta_{ab}(\varepsilon_a-\varepsilon_i)^2
@@ -128,16 +127,16 @@ whether or where `launch()` last ran. Cost is one extra SCC solve.
   matrix.
 - **H₂O** — O (0,0,0), H (1.05,0,0), H (−0.26,1.0,0) Å, cubic box 20 Å;
   n_ao = 6, n_occ = 4, n_virt = 2 ⇒ **8** pairs.
-- `scc_tol = 1e-12`, `max_scc = 120`, `charge = 0`, `multiplicity = 1`.
+- `tol = 1e-12`, `max_iter = 120`, `charge = 0`, `multiplicity = 1`.
 
 ### Implementation
 
 ```cpp
-cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch};
-dftb.boundary = cpu::semiempirical::DftbBoundary::cluster;
-dftb.scc_tol = 1e-12;
-dftb.max_scc = 120;
-dftb.spin_w_ha = cpu::semiempirical::basis_data::kDftbSpinConstantsPbeHa;
+cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch,
+                               cpu::semiempirical::DftbBoundary::cluster};
+dftb.set_convergence(1e-12);
+dftb.set_max_iter(120);
+dftb.set_spin(cpu::semiempirical::basis_data::kDftbSpinConstantsPbeHa);
 
 cpu::Frame h2 = make_h2(0.74);          // box = cpu::Box::cubic(20.0)
 const auto s = dftb.td_casida(h2, /*n_states=*/1);

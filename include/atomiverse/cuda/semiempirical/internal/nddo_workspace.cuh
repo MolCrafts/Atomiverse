@@ -99,10 +99,19 @@ class NddoConverged final : public cuda::Criterion
     {
         return density_delta <= dtol && energy_delta <= etol ? Verdict::Converged : Verdict::Continue;
     }
-    double density_tol = 1e-8, energy_tol = 1e-10;
+    /// @param density Largest accepted density change (dimensionless).
+    /// @param energy Largest accepted energy change [eV].
+    void set_tolerances(double density, double energy)
+    {
+        density_tol_ = density;
+        energy_tol_ = energy;
+    }
+    double density_tol() const { return density_tol_; }
+    double energy_tol() const { return energy_tol_; }
 
   private:
     NddoWorkspace& work_;
+    double density_tol_ = 1e-8, energy_tol_ = 1e-10;
 };
 
 // The graph owns fault precedence and the iteration budget.
@@ -232,7 +241,7 @@ struct NddoWorkspace
 #ifndef ATV_GPU_HIP
         try
         {
-            setup(frame, stream, method.plan(), method.max_iter, method.criteria_);
+            setup(frame, stream, method.plan(), method.max_iter(), method.criteria_);
         }
         catch (...)
         {

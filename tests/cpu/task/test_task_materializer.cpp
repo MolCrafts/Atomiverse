@@ -694,16 +694,16 @@ TaskSpec md_task_with(MDComponentParams params)
 #ifdef ATV_HAS_SEMIEMPIRICAL
 TEST(TaskMaterializer, ConstructorPassesEveryAm1Parameter)
 {
-    const AM1Params params{1, 2, 300, 1e-7, 1e-9};
+    const AM1Params params{1, 2, 300, 1e-14, 1e-9};
     for (const TaskSpec& spec : {TaskSpec(SinglePointTask{params}), md_task_with(params)})
     {
         const TaskMaterializer mat(spec);
         const auto& am1 = nested_method<cpu::semiempirical::AM1>(mat);
-        EXPECT_EQ(am1.charge, 1);
-        EXPECT_EQ(am1.multiplicity, 2);
-        EXPECT_EQ(am1.max_iter, 300);
-        EXPECT_EQ(am1.density_tol, 1e-7);
-        EXPECT_EQ(am1.energy_tol, 1e-9);
+        EXPECT_EQ(am1.charge(), 1);
+        EXPECT_EQ(am1.multiplicity(), 2);
+        EXPECT_EQ(am1.max_iter(), 300);
+        EXPECT_EQ(am1.density_tol(), 1e-14);
+        EXPECT_EQ(am1.energy_tol(), 1e-9);
     }
 }
 

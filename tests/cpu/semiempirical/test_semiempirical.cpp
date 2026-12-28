@@ -75,7 +75,7 @@ TEST(Semiempirical, FailedRunLeavesFrameAndDropsLastResults)
     EXPECT_TRUE(method.last_charges().empty());
     method.calc_energy(frame);
     const double energy = frame.meta.get(kEnergy);
-    method.max_scc = 1;
+    method.set_max_iter(1);
     EXPECT_THROW(method.calc_energy(frame), std::runtime_error);
     EXPECT_EQ(frame.meta.get(kEnergy), energy);
     EXPECT_TRUE(std::isnan(method.last_energy()));

@@ -33,15 +33,18 @@ constexpr bool kStandaloneFp64 =
     cuda::kPrecisionMode == cuda::PrecisionMode::Double && std::is_same_v<StorageReal, double>;
 } // namespace
 
-NddoMethod::NddoMethod(ATV::semiempirical::SemiEmpiricalMethod method, int q, int mult, int cap, double dtol,
-                       double etol)
-    : charge(q), multiplicity(mult), max_iter(cap), density_tol(dtol), energy_tol(etol),
-      workspace_(std::make_unique<internal::NddoWorkspace>(method))
+NddoMethod::NddoMethod(ATV::semiempirical::SemiEmpiricalMethod method, int charge, int multiplicity)
+    : NddoMethod(NddoControls(method, charge, multiplicity))
 {
-    const auto name = ATV::semiempirical::nddo_method_name(method);
-    if (q != 0 || mult < 1)
+}
+NddoMethod::NddoMethod(const NddoControls& controls)
+    : NddoControls(controls), workspace_(std::make_unique<internal::NddoWorkspace>(method()))
+{
+    const auto name = ATV::semiempirical::nddo_method_name(method());
+    const int mult = multiplicity();
+    if (charge() != 0 || mult < 1)
         throw std::invalid_argument(std::string("CUDA ") + name + " requires zero charge and positive multiplicity");
-    if (mult > 1 && method != ATV::semiempirical::SemiEmpiricalMethod::AM1)
+    if (mult > 1 && method() != ATV::semiempirical::SemiEmpiricalMethod::AM1)
         throw std::invalid_argument(std::string("CUDA ") + name +
                                     " supports closed-shell molecules only; use AM1 for an open "
                                     "shell");
@@ -58,14 +61,12 @@ NddoMethod::NddoMethod(ATV::semiempirical::SemiEmpiricalMethod method, int q, in
     cuda::Driver<ATV::nddo::Phase>::build();
 }
 NddoMethod::NddoMethod(const NddoMethod& o)
-    : NddoMethod(o.identity_(), o.charge, o.multiplicity, o.max_iter, o.density_tol, o.energy_tol)
+    : NddoMethod([&]() -> const NddoControls& {
+          if (!o.workspace_)
+              throw std::logic_error("Cannot copy a moved-from CUDA NDDO method");
+          return o;
+      }())
 {
-}
-ATV::semiempirical::SemiEmpiricalMethod NddoMethod::identity_() const
-{
-    if (!workspace_)
-        throw std::logic_error("Cannot copy a moved-from CUDA NDDO method");
-    return workspace_->method;
 }
 NddoMethod::NddoMethod(NddoMethod&& o)
     : cuda::Driver<ATV::nddo::Phase>([&]() -> NddoMethod&& {
@@ -76,8 +77,7 @@ NddoMethod::NddoMethod(NddoMethod&& o)
           o.release_backend_();
           return std::move(o);
       }()),
-      charge(o.charge), multiplicity(o.multiplicity), max_iter(o.max_iter), density_tol(o.density_tol),
-      energy_tol(o.energy_tol), workspace_(std::move(o.workspace_)), last_stream_(o.last_stream_),
+      NddoControls(o), workspace_(std::move(o.workspace_)), last_stream_(o.last_stream_),
       energy_scale_(o.energy_scale_), standalone_atoms_(o.standalone_atoms_)
 {
     if (this->backend_)
@@ -108,10 +108,6 @@ void NddoMethod::start_()
     workspace_->result.converged = false;
     workspace_->result.iterations = 0;
     workspace_->result.forces_ev_a.clear();
-    if (max_iter <= 0)
-        throw std::invalid_argument("CUDA NDDO requires a positive SCF iteration budget");
-    if (!std::isfinite(density_tol) || density_tol <= 0 || !std::isfinite(energy_tol) || energy_tol <= 0)
-        throw std::invalid_argument("CUDA NDDO requires positive finite SCF controls");
 }
 void NddoMethod::release_backend_()
 {
@@ -232,8 +228,8 @@ void NddoMethod::standalone_(const cpu::Frame& frame)
     workspace_->ensure(this->backend_->frame(), static_cast<cudaStream_t>(ctx.stream));
     this->build_borrowed_(ctx, this->backend_->frame());
 #ifndef ATV_GPU_HIP
-    if (multiplicity == 1)
-        workspace_->setup(this->backend_->frame(), static_cast<cudaStream_t>(ctx.stream), this->plan(), max_iter,
+    if (multiplicity() == 1)
+        workspace_->setup(this->backend_->frame(), static_cast<cudaStream_t>(ctx.stream), this->plan(), max_iter(),
                           this->criteria_);
 #endif
     last_stream_ = ctx.stream;
@@ -252,7 +248,7 @@ void NddoMethod::build(const cpu::Frame& frame)
 
 int NddoMethod::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool accumulate)
 {
-    const int cap = budget < 0 ? max_iter : std::min(max_iter, budget);
+    const int cap = budget < 0 ? max_iter() : std::min(max_iter(), budget);
     if (ctx.exec.stress_requested)
         throw std::invalid_argument("CUDA NDDO does not provide system stress");
     if (cap == 0)
@@ -277,10 +273,9 @@ int NddoMethod::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool 
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;
     last_stream_ = ctx.stream;
-    workspace_->criterion.density_tol = density_tol;
-    workspace_->criterion.energy_tol = energy_tol;
+    workspace_->criterion.set_tolerances(density_tol(), energy_tol());
 #ifndef ATV_GPU_HIP
-    if (multiplicity == 1)
+    if (multiplicity() == 1)
         return workspace_->solve(*this, ctx, frame, cap, accumulate);
 #endif
     const auto stream = static_cast<cudaStream_t>(ctx.stream);
@@ -292,7 +287,7 @@ int NddoMethod::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool 
             workspace_->compute_forces(frame, stream);
         workspace_->publish(frame, stream, accumulate);
     };
-    if (multiplicity > 1)
+    if (multiplicity() > 1)
     {
 #ifdef ATV_GPU_HIP
         // Stream order protects the pinned flags until their callback returns.
@@ -402,7 +397,7 @@ int NddoMethod::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool 
     }
     if (!this->converged())
         throw std::runtime_error("CUDA NDDO SCF did not converge or encountered invalid data");
-    if (multiplicity == 1)
+    if (multiplicity() == 1)
         publish();
     if (!accumulate && ctx.exec.forces_requested)
         cuda::throw_if_force_fault(frame);
@@ -545,7 +540,7 @@ void NddoMethod::invalidate_inputs(InputChange changes, cuda::Context& ctx, cuda
 #ifndef ATV_GPU_HIP
     const auto stream = static_cast<cudaStream_t>(ctx.stream);
     workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
-    workspace_->setup(frame, stream, this->plan(), max_iter, this->criteria_);
+    workspace_->setup(frame, stream, this->plan(), max_iter(), this->criteria_);
 #endif
     for (auto* component : this->plan_.components())
         component->invalidate_inputs(changes, {ctx, frame});
@@ -555,7 +550,7 @@ void NddoMethod::build_on(cuda::Context& ctx, cuda::Frame& frame)
 {
     if (!workspace_)
         throw std::logic_error("Moved-from CUDA NDDO");
-    if (multiplicity > 1)
+    if (multiplicity() > 1)
         throw std::invalid_argument("CUDA unrestricted NDDO requires "
                                     "standalone calc_energy or calc_forces");
     if (active_ || (attached_ && attached_ != &ctx))

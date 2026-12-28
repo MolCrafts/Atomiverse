@@ -35,12 +35,13 @@ namespace ATV::cpu::semiempirical
 class GFN0 : public cpu::Semiempirical
 {
   public:
-    /// @brief Molecular charge [e] (EEQ constraint).
-    const int charge;
-
     /// @brief GFN0-xTB.
     /// @param charge Net molecular charge [e].
-    explicit GFN0(int charge = 0) : charge(charge) {}
+    explicit GFN0(int charge = 0) : charge_(charge) {}
+
+    /// @brief Net molecular charge, the constraint of the charge equilibration.
+    /// @return Charge [e].
+    [[nodiscard]] int charge() const { return charge_; }
 
     [[nodiscard]] std::string name() const override { return "gfn0"; }
 
@@ -52,6 +53,7 @@ class GFN0 : public cpu::Semiempirical
     std::vector<int> eeq_pivots_;
     std::vector<std::array<double, 3>> residual_derivative_;
     std::vector<double> extent_, gradient_, cn_gradient_, lambda_;
+    int charge_;
 };
 
 } // namespace ATV::cpu::semiempirical

@@ -254,13 +254,13 @@ struct ThermalScc
                 mixer->reset(sys.n_sh, relaxation);
         }
     }
-    void solve(Runtime& host, int max_scc, double scc_tol, double mix_beta, bool want_grad)
+    void solve(Runtime& host, int max_iter, double tol, double mix_beta, bool want_grad)
     {
-        if (max_scc < 0 || !std::isfinite(scc_tol) || !(scc_tol > 0))
+        if (max_iter < 0 || !std::isfinite(tol) || !(tol > 0))
             throw std::invalid_argument("GFN1: invalid SCC budget or tolerance");
-        target = scc_tol;
+        target = tol;
         relaxation = mix_beta;
-        predictor.start(sys, max_scc);
+        predictor.start(sys, max_iter);
         auto& q = out.q;
         std::ranges::fill(q, 0.);
         mixer->reset(sys.n_sh, mix_beta);
@@ -283,12 +283,12 @@ struct ThermalScc
         if (overlap_band + 128 >= sys.n_ao / 2)
             overlap_band = sys.n_ao - 1;
         out.residual = 0;
-        out.iterations = scc.run_nested(host.context(), host.frame(), max_scc);
+        out.iterations = scc.run_nested(host.context(), host.frame(), max_iter);
         if (!scc.converged())
         {
             throw std::runtime_error(fmt::format("GFN1: SCC did not converge in {} iterations (residual {:.12e} "
-                                                 "e >= scc_tol {:.12e}); raise max_scc or lower mix_beta",
-                                                 max_scc, out.residual, scc_tol));
+                                                 "e >= tol {:.12e}); raise max_iter or lower the mixing fraction",
+                                                 max_iter, out.residual, tol));
         }
 
         // H0 and its derivatives can extend beyond nonzero overlaps.
@@ -351,7 +351,7 @@ struct GFN1::Workspace
             throw std::runtime_error("GFN1: rebuild after changing species");
         auto& sys = thermal.sys;
         update_geometry(sys, f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z), type, length);
-        thermal.solve(local ? *local : *ctx.runtime.exec.runtime, method.max_scc, method.scc_tol, method.mix_beta,
+        thermal.solve(local ? *local : *ctx.runtime.exec.runtime, method.max_iter(), method.tol(), method.mix_beta(),
                       want_grad);
         const double e_rep = repulsive_energy(sys, kPairTerms);
         // The compact table lacks C and N. Use the full molecular BJ
@@ -395,7 +395,7 @@ struct GFN1::Workspace
 };
 
 GFN1::GFN1(int charge, int multiplicity, double kelvin)
-    : charge(charge), multiplicity(multiplicity), electronic_temperature(kelvin)
+    : SccControls("GFN1", 250, 0.4), charge_(charge), multiplicity_(multiplicity), electronic_temperature_(kelvin)
 {
     electronic::internal::Gfn1Fermi::width(kelvin);
 }
@@ -413,8 +413,8 @@ void GFN1::build(const BuildContext& ctx)
     try
     {
         auto& sys = w.thermal.sys;
-        prepare_basis(sys, type, n, charge, multiplicity);
-        w.thermal.filling.emplace(sys.n_ao, sys.n_occ, electronic_temperature, sys.unpaired);
+        prepare_basis(sys, type, n, charge_, multiplicity_);
+        w.thermal.filling.emplace(sys.n_ao, sys.n_occ, electronic_temperature_, sys.unpaired);
     }
     catch (const std::logic_error&)
     {
@@ -471,8 +471,6 @@ void GFN1::launch(const LaunchContext& ctx)
         throw std::invalid_argument("GFN1: empty frame");
     if (!work_)
         throw std::logic_error("GFN1: build before launch");
-    if (!(mix_beta > 0.0) || mix_beta > 1.0)
-        throw std::invalid_argument("GFN1: mix_beta must be in (0, 1]");
     AccReal* fx = f.span(kAtom_fx);
     AccReal* fy = f.span(kAtom_fy);
     AccReal* fz = f.span(kAtom_fz);

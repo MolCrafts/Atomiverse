@@ -59,6 +59,6 @@ TEST(NddoMethod, LastEnergyUsesFrameUnits)
     EXPECT_GT(std::abs(method.last_energy() / ev), 20);
     ASSERT_EQ(method.last_charges().size(), 3u);
     EXPECT_GT(method.last_scc_iterations(), 0);
-    EXPECT_LE(method.last_scc_residual(), method.density_tol);
+    EXPECT_LE(method.last_scc_residual(), method.density_tol());
 }
 } // namespace

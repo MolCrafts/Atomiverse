@@ -638,15 +638,11 @@ struct GFN1::Workspace
         const int a = s.atoms = ctx.frame.n_atoms();
         if (a <= 0 || !ctx.frame.atoms.atomic_number)
             throw std::invalid_argument("GFN1 needs a nonempty Frame with atomic_number for H/C/N/O");
-        if (method.multiplicity != 1 || method.max_scc <= 0 || !(method.scc_tol > 0) ||
-            !std::isfinite(method.scc_tol) || !(method.mix_beta > 0 && method.mix_beta <= 1))
-            throw std::invalid_argument("GFN1 needs multiplicity 1, positive SCC budget and tolerance, "
-                                        "and mix_beta in (0,1]");
         std::vector<int> z(a);
         ATV_CUDA_CHECK(
             cudaMemcpyAsync(z.data(), ctx.frame.atoms.atomic_number, a * sizeof(int), cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-        long long electrons = -static_cast<long long>(method.charge);
+        long long electrons = -static_cast<long long>(method.charge());
         for (int number : z)
         {
             const auto& row = basis::element_row(number);
@@ -737,7 +733,7 @@ struct GFN1::Workspace
         metadata<<<grid_size(m), kDefaultBlock, 0, stream>>>(s, start);
         scales<<<grid_size(m * m), kDefaultBlock, 0, stream>>>(s);
         ATV_CUDA_CHECK(cudaGetLastError());
-        filling.emplace(n, electrons / 2, method.electronic_temperature);
+        filling.emplace(n, electrons / 2, method.electronic_temperature());
         scc.emplace(a, n);
         check(cublasCreate(&blas));
         check(cublasSetStream(blas, stream));
@@ -768,7 +764,7 @@ struct GFN1::Workspace
                                                      filling->density(blas, c, s.occ, nullptr, tmp, p, stream);
                                                  }});
         loop.on(Phase::charges)
-            .add(SccStage{"scc_charges", [this, stream, beta = method.mix_beta] {
+            .add(SccStage{"scc_charges", [this, stream, beta = method.mix_beta()] {
                               filling->excess(2 * s.atoms, s.offset, s.neutral, p, s.g.overlap, s.out, stream);
                               residual<<<grid_size(2 * s.atoms, shell_threads), shell_threads, 0, stream>>>(s, beta);
                           }});
@@ -777,8 +773,8 @@ struct GFN1::Workspace
                                              prepare_mix<<<1, 1, 0, stream>>>(s.state, s.depth);
                                              mix<<<grid_size(2 * s.atoms), kDefaultBlock, 0, stream>>>(s);
                                          }});
-        loop.add_criterion(internal::SccResidual{method.scc_tol});
-        loop.capture(ctx, method.max_scc);
+        loop.add_criterion(internal::SccResidual{method.tol()});
+        loop.capture(ctx, method.max_iter());
     }
     void evaluate(Frame frame, const Box& box, cudaStream_t stream, bool forces, double kelvin)
     {
@@ -808,12 +804,19 @@ struct GFN1::Workspace
 };
 
 GFN1::GFN1(int charge, int multiplicity, double kelvin)
-    : charge(charge), multiplicity(multiplicity), electronic_temperature(kelvin)
+    : SccControls("GFN1", 250, 0.4), charge_(charge), multiplicity_(multiplicity), electronic_temperature_(kelvin)
 {
+    if (multiplicity != 1)
+        throw std::invalid_argument("GFN1: the CUDA method needs multiplicity 1");
     electronic::internal::Gfn1Fermi::width(kelvin);
 }
 GFN1::GFN1(GFN1&&) noexcept = default;
 GFN1::~GFN1() = default;
+void GFN1::require_changeable_() const
+{
+    if (work_)
+        throw std::logic_error("GFN1: set the SCC controls before build; the device graph holds their values");
+}
 void GFN1::build(const BuildContext& ctx)
 {
     auto workspace = std::make_unique<Workspace>();
@@ -831,7 +834,7 @@ void GFN1::launch(const LaunchContext& ctx)
 {
     unit_boundary::ElectronicFrame::Scope scope(work_->native, ctx.runtime, ctx.frame);
     work_->evaluate(scope.frame(), ctx.runtime.host_box, static_cast<cudaStream_t>(ctx.runtime.stream),
-                    ctx.forces_requested, electronic_temperature);
+                    ctx.forces_requested, electronic_temperature_);
     scope.publish();
 }
 void GFN1::on_retrieve(const BuildContext& ctx)

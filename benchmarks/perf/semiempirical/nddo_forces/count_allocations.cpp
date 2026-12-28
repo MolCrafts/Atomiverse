@@ -234,7 +234,9 @@ void public_rows(std::FILE* output, bool& first, const char* name)
             allocation_count::Measurement counts;
             {
                 allocation_count::Scope measured(counts);
-                method.emplace(0, 1, 1000, 1e-10, 1e-12);
+                method.emplace(0, 1);
+                method->set_convergence(1e-10, 1e-12);
+                method->set_max_iter(1000);
                 method->calc_forces(frame);
             }
             write_result(output, first, name, 3 * waters, "cold", repeat, counts, method->last_result());
@@ -243,7 +245,9 @@ void public_rows(std::FILE* output, bool& first, const char* name)
         for (const char* kind : {"warm_fixed", "warm_moving"})
         {
             set_geometry(frame, waters);
-            method.emplace(0, 1, 1000, 1e-10, 1e-12);
+            method.emplace(0, 1);
+            method->set_convergence(1e-10, 1e-12);
+            method->set_max_iter(1000);
             for (int warm = 0; warm < 5; ++warm)
                 method->calc_forces(frame);
             for (int repeat = 0; repeat < 20; ++repeat)

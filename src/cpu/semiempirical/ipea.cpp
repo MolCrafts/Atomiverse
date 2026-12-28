@@ -215,9 +215,9 @@ struct IPEA::Workspace
 double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha, bool want_grad, Runtime* host)
 {
     const int n = sys.n_ao;
-    const double scc_tol = method.scc_tol;
-    const int max_scc = method.max_scc;
-    mixer.reset(sys.n_sh, method.mix_beta);
+    const double tol = method.tol();
+    const int max_iter = method.max_iter();
+    mixer.reset(sys.n_sh, method.mix_beta());
     auto& q = out.q;
     if (electrons == sys.n_elec && !equilibrium_q.empty())
     {
@@ -253,7 +253,7 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha, b
     SccDriver scc;
     scc.energy_tol_ = 1e-8; // Hartree
     const SccOutcome outcome = scc.solve(
-        host, max_scc, scc_tol,
+        host, max_iter, tol,
         [&] {
             electrostatic(q);
             std::copy_n(sys.H0.data(), sys.H0.size(), C.data());
@@ -322,9 +322,10 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha, b
     out.iterations = outcome.iterations;
     if (!outcome.converged)
     {
-        throw std::runtime_error("IPEA: SCC did not converge in " + std::to_string(max_scc) + " iterations (residual " +
-                                 std::to_string(out.residual) + " e, energy tolerance 1e-8 Eh, scc_tol " +
-                                 std::to_string(scc_tol) + "); raise max_scc or lower mix_beta");
+        throw std::runtime_error("IPEA: SCC did not converge in " + std::to_string(max_iter) +
+                                 " iterations (residual " + std::to_string(out.residual) +
+                                 " e, energy tolerance 1e-8 Eh, tol " + std::to_string(tol) +
+                                 "); raise max_iter or lower the mixing fraction");
     }
 
     if (want_grad)
@@ -339,14 +340,19 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha, b
     return out.energy_eh;
 }
 
-IPEA::IPEA(int charge, int multiplicity) : charge(charge), multiplicity(multiplicity) {}
+IPEA::IPEA(int charge, int multiplicity) : SccControls("IPEA", 250, 0.4), charge_(charge), multiplicity_(multiplicity)
+{
+    if (multiplicity != 1)
+        throw std::invalid_argument("IPEA: multiplicity must be 1; the ions of the vertical energies start from a "
+                                    "closed-shell state");
+}
 IPEA::~IPEA() = default;
 IPEA::IPEA(IPEA&&) noexcept = default;
 IPEA::IPEA(const IPEA& m)
-    : Semiempirical(m), QmEvaluator(m), scc_tol(m.scc_tol), max_scc(m.max_scc), mix_beta(m.mix_beta), charge(m.charge),
-      multiplicity(m.multiplicity), compute_vip(m.compute_vip), compute_vea(m.compute_vea),
+    : Semiempirical(m), QmEvaluator(m), SccControls(m),
       workspace_(m.workspace_ ? std::make_unique<Workspace>(*m.workspace_) : nullptr), scc_residual_(m.scc_residual_),
-      scc_iterations_(m.scc_iterations_), vip_(m.vip_), vea_(m.vea_)
+      scc_iterations_(m.scc_iterations_), vip_(m.vip_), vea_(m.vea_), charge_(m.charge_),
+      multiplicity_(m.multiplicity_), compute_vip_(m.compute_vip_), compute_vea_(m.compute_vea_)
 {
 }
 
@@ -357,15 +363,14 @@ void IPEA::build(const BuildContext& ctx)
         throw std::invalid_argument("IPEA: empty frame");
     const auto type = ctx.frame.span(kAtom_atomic_number);
     IpeaSystem basis;
-    prepare_basis(basis, type.data(), n, charge);
-    workspace_ = std::make_unique<Workspace>(std::move(basis), type.data(), mix_beta);
+    prepare_basis(basis, type.data(), n, charge_);
+    workspace_ = std::make_unique<Workspace>(std::move(basis), type.data(), mix_beta());
 
     // The vibration driver builds at R0 before displacing any coordinate.
     // Give both signs the same SCC seed, independent of traversal order.
     auto* host = ctx.runtime.exec.runtime;
     auto& w = *workspace_;
-    if (host && host->active_kind() == PhaseKind::Vib && multiplicity == 1 && w.sys.n_elec % 2 == 0 && mix_beta > 0 &&
-        mix_beta <= 1)
+    if (host && host->active_kind() == PhaseKind::Vib && w.sys.n_elec % 2 == 0)
     {
         auto seed = [&](Frame& frame) {
             update_geometry(w.sys, frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z), type.data());
@@ -406,14 +411,6 @@ void IPEA::launch(const LaunchContext& ctx)
     const int n_at = f.nlocal();
     if (n_at < 1)
         throw std::invalid_argument("IPEA: empty frame");
-    if (!(mix_beta > 0.0) || mix_beta > 1.0)
-        throw std::invalid_argument("IPEA: mix_beta must be in (0, 1]");
-    if (multiplicity != 1)
-    {
-        throw std::runtime_error("IPEA: open shell (multiplicity!=1) is not a product path; "
-                                 "closed-shell only. VIP/VEA start from "
-                                 "a closed-shell N-electron state (set compute_vip/compute_vea)");
-    }
     const auto type = f.span(kAtom_atomic_number);
     const StorageReal* x = f.span(kAtom_x);
     const StorageReal* y = f.span(kAtom_y);
@@ -456,9 +453,9 @@ void IPEA::launch(const LaunchContext& ctx)
         nuclear_gradient(sys, w.out.P, w.out.W, w.out.V, w.out.q, type, kPairTerms, hscale_pair, w.gradient);
     // Geometry-only repulsion and D3 cancel in both vertical differences.
     const double kt = units::kB_ev_per_k * kIpeaEtempK / kHa2eV;
-    if (compute_vip)
+    if (compute_vip_)
         vip_ = (w.solve(*this, sys.n_elec - 1, kt, false, host) - neutral) * kHa2eV - kIpeaShiftEv;
-    if (compute_vea)
+    if (compute_vea_)
         vea_ = (neutral - w.solve(*this, sys.n_elec + 1, kt, false, host)) * kHa2eV - kIpeaShiftEv;
     if (do_f)
     {

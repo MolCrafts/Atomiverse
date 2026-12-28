@@ -280,7 +280,10 @@ cpu::md::NoseHooverNH ramped_nose_hoover_nh(const NoseHooverNhParams& p, std::in
 #ifdef ATV_HAS_SEMIEMPIRICAL
 cpu::semiempirical::AM1 am1_method(const AM1Params& p)
 {
-    return cpu::semiempirical::AM1{p.charge, p.multiplicity, p.max_iter, p.density_tol, p.energy_tol};
+    cpu::semiempirical::AM1 method{p.charge, p.multiplicity};
+    method.set_convergence(p.density_tol, p.energy_tol);
+    method.set_max_iter(p.max_iter);
+    return method;
 }
 #endif
 
@@ -892,8 +895,7 @@ TaskMaterializer::TaskMaterializer(const TaskSpec& spec) : kind_(spec.kind())
         eval_.emplace();
         eval_->set_units(units::style_name(spec.single_point().units));
         eval_->set_serial_on_replica();
-        eval_->on(ATV::evaluate::Phase::evaluate)
-            .add(semiempirical::AM1{p.charge, p.multiplicity, p.max_iter, p.density_tol, p.energy_tol});
+        eval_->on(ATV::evaluate::Phase::evaluate).add(am1_method(p));
         eval_->build();
         return;
 #else

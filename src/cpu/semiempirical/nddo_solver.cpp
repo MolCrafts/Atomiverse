@@ -81,26 +81,18 @@ double max_abs_delta(const std::vector<double>& a, const std::vector<double>& b)
 
 } // namespace
 
-NDDOSolver::NDDOSolver(NDDOConfig config) : config_(config)
+NDDOSolver::NDDOSolver(ATV::semiempirical::SemiEmpiricalMethod method, int charge, int multiplicity, bool sto6g)
+    : NddoControls(method, charge, multiplicity), sto6g_(sto6g)
 {
-    set_scf_controls(config.max_iter, config.density_tol, config.energy_tol);
-    result_.method = config_.method;
-    result_.reference = std::string("Internal ") + ATV::semiempirical::nddo_method_name(config_.method) +
-                        (config_.sto6g ? "/STO-6G" : "/NDDO reference data");
+    result_.method = method;
+    result_.reference = std::string("Internal ") + ATV::semiempirical::nddo_method_name(method) +
+                        (sto6g ? "/STO-6G" : "/NDDO reference data");
 }
 
-void NDDOSolver::set_scf_controls(int max_iter, double density_tol, double energy_tol)
+void NDDOSolver::set_controls(const NddoControls& method)
 {
-    if (max_iter <= 0 || !(density_tol > 0.0) || !std::isfinite(density_tol) || !(energy_tol > 0.0) ||
-        !std::isfinite(energy_tol))
-    {
-        throw std::invalid_argument("NDDO requires a positive iteration budget "
-                                    "and positive finite SCF tolerances");
-    }
-    config_.max_iter = max_iter;
-    // The stage criterion and physical result must use the same threshold.
-    config_.density_tol = ATV::semiempirical::internal::nddo_density_tolerance(density_tol, config_.multiplicity > 1);
-    config_.energy_tol = energy_tol;
+    set_max_iter(method.max_iter());
+    set_convergence(method.density_tol(), method.energy_tol());
 }
 
 void NDDOSolver::build(const cpu::Frame& reference)
@@ -110,9 +102,9 @@ void NDDOSolver::build(const cpu::Frame& reference)
     result_.converged = false;
     validate_supported_atoms_(reference);
     fock_builder_.release_two_center();
-    system_ = NDDOSystem{reference, config_.charge, config_.multiplicity, config_.method, config_.sto6g};
+    system_ = NDDOSystem{reference, charge(), multiplicity(), method(), sto6g_};
     unrestricted_ = system_.n_alpha != system_.n_beta;
-    if (unrestricted_ && config_.method != ATV::semiempirical::SemiEmpiricalMethod::AM1)
+    if (unrestricted_ && method() != ATV::semiempirical::SemiEmpiricalMethod::AM1)
         throw std::runtime_error("Only AM1 supports unrestricted NDDO");
     state_.initial_diagonal_density = initial_diagonal_density_guess(system_);
     state_.initial_packed_density = packed_density_from_diagonal(state_.initial_diagonal_density);
@@ -438,7 +430,7 @@ void NDDOSolver::scf_check()
     result_.electronic_energy_hartree = total_ev * units::kEvInHartree;
     atomic_charges_from_packed_density(system_, scf_density_, result_.mulliken_charges);
     scf_energy_delta_ = energy_delta;
-    if (scf_delta_ <= config_.density_tol && energy_delta <= config_.energy_tol)
+    if (scf_delta_ <= density_tol() && energy_delta <= energy_tol())
     {
         // Heat of formation: (E_elec + E_nuc − Σ eisol)·(eV→kcal) + Σ atomic
         // ΔHf.
@@ -452,7 +444,7 @@ void NDDOSolver::scf_check()
                 throw std::runtime_error("NDDO parameters missing during heat-of-formation");
             }
             sum_eisol += p->eisol;
-            sum_atheat += ATV::semiempirical::nddo_atomic_heat_kcal_mol(config_.method, atom.atomic_number);
+            sum_atheat += ATV::semiempirical::nddo_atomic_heat_kcal_mol(method(), atom.atomic_number);
         }
         result_.heat_of_formation_kcal_mol = (total_ev - sum_eisol) * ATV::semiempirical::kAm1EvToKcalMol + sum_atheat;
         return;
@@ -732,16 +724,16 @@ void NDDOSolver::accumulate_pair_force_(int i, int j, const std::array<const Sto
 
 void NDDOSolver::validate_supported_atoms_(const cpu::Frame& frame) const
 {
-    if (config_.method != ATV::semiempirical::SemiEmpiricalMethod::AM1 &&
-        config_.method != ATV::semiempirical::SemiEmpiricalMethod::RM1 &&
-        config_.method != ATV::semiempirical::SemiEmpiricalMethod::MNDO &&
-        config_.method != ATV::semiempirical::SemiEmpiricalMethod::PM3)
+    if (method() != ATV::semiempirical::SemiEmpiricalMethod::AM1 &&
+        method() != ATV::semiempirical::SemiEmpiricalMethod::RM1 &&
+        method() != ATV::semiempirical::SemiEmpiricalMethod::MNDO &&
+        method() != ATV::semiempirical::SemiEmpiricalMethod::PM3)
     {
         throw std::runtime_error("NDDOSolver: unsupported semiempirical method");
     }
-    if ((config_.method == ATV::semiempirical::SemiEmpiricalMethod::MNDO ||
-         config_.method == ATV::semiempirical::SemiEmpiricalMethod::PM3) &&
-        (config_.charge != 0 || config_.multiplicity != 1))
+    if ((method() == ATV::semiempirical::SemiEmpiricalMethod::MNDO ||
+         method() == ATV::semiempirical::SemiEmpiricalMethod::PM3) &&
+        (charge() != 0 || multiplicity() != 1))
         throw std::invalid_argument("MNDO/PM3 currently require neutral closed-shell molecules");
     if (frame.nlocal() < 1)
         throw std::invalid_argument("NDDO requires at least one atom");
@@ -758,14 +750,14 @@ void NDDOSolver::validate_supported_atoms_(const cpu::Frame& frame) const
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         const int z = sp_type[i];
-        if (!ATV::semiempirical::nddo_has_parameter(config_.method, z))
+        if (!ATV::semiempirical::nddo_has_parameter(method(), z))
         {
             throw std::runtime_error("NDDO parameters unavailable for atomic number " + std::to_string(z));
         }
     }
     // Coincident and overlapping nuclei have no SCF solution: refuse them by
     // name here, before any integral or Fock work.
-    ATV::semiempirical::require_nddo_contacts(config_.method, static_cast<std::size_t>(frame.nlocal()), sp_type,
+    ATV::semiempirical::require_nddo_contacts(method(), static_cast<std::size_t>(frame.nlocal()), sp_type,
                                               coordinates[0], coordinates[1], coordinates[2]);
 }
 

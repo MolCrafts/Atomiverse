@@ -30,7 +30,6 @@ namespace
 std::string nonconvergence_message(const NDDOSolver& solver, int iterations, double density_residual,
                                    double energy_residual)
 {
-    const auto& config = solver.config();
     char buffer[480];
     std::snprintf(buffer, sizeof buffer,
                   "%s SCF did not converge in %d iteration(s): last "
@@ -38,8 +37,8 @@ std::string nonconvergence_message(const NDDOSolver& solver, int iterations, dou
                   "(energy_tol %.3e eV), max|FP-PF| = %.3e eV. Both "
                   "tolerances must be met. Check the geometry, charge and "
                   "multiplicity, or raise max_iter.",
-                  ATV::semiempirical::nddo_method_name(config.method), iterations, density_residual, config.density_tol,
-                  energy_residual, config.energy_tol, solver.commutator_residual());
+                  ATV::semiempirical::nddo_method_name(solver.method()), iterations, density_residual,
+                  solver.density_tol(), energy_residual, solver.energy_tol(), solver.commutator_residual());
     return buffer;
 }
 
@@ -83,7 +82,16 @@ struct NddoMethod::Workspace
     }
 };
 
-NddoMethod::NddoMethod() : workspace_(std::make_unique<Workspace>(*this)) { cpu::Driver<ATV::nddo::Phase>::build(); }
+NddoMethod::NddoMethod(ATV::semiempirical::SemiEmpiricalMethod method, int charge, int multiplicity)
+    : NddoMethod(NddoControls(method, charge, multiplicity))
+{
+}
+
+NddoMethod::NddoMethod(const NddoControls& controls)
+    : NddoControls(controls), workspace_(std::make_unique<Workspace>(*this))
+{
+    cpu::Driver<ATV::nddo::Phase>::build();
+}
 
 NddoMethod::NddoMethod(NddoMethod&& other)
     : cpu::Driver<ATV::nddo::Phase>([&]() -> NddoMethod&& {
@@ -91,8 +99,9 @@ NddoMethod::NddoMethod(NddoMethod&& other)
               throw std::logic_error("cannot move an active NDDO solve");
           return std::move(other);
       }()),
-      iterations_(other.iterations_), energy_(other.energy_), heat_of_formation_(other.heat_of_formation_),
-      energy_scale_(other.energy_scale_), charges_(std::move(other.charges_)), workspace_(std::move(other.workspace_))
+      NddoControls(other), iterations_(other.iterations_), energy_(other.energy_),
+      heat_of_formation_(other.heat_of_formation_), energy_scale_(other.energy_scale_),
+      charges_(std::move(other.charges_)), workspace_(std::move(other.workspace_))
 {
 }
 
@@ -222,8 +231,8 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver, const cpu
     iterations_ = 0;
     work.density_residual = std::numeric_limits<double>::infinity();
     work.energy_residual = std::numeric_limits<double>::infinity();
-    work.criterion.set_tolerances(solver.config().density_tol, solver.config().energy_tol);
-    const int max_iter = work.budget < 0 ? solver.config().max_iter : std::min(solver.config().max_iter, work.budget);
+    work.criterion.set_tolerances(solver.density_tol(), solver.energy_tol());
+    const int max_iter = work.budget < 0 ? solver.max_iter() : std::min(solver.max_iter(), work.budget);
     if (max_iter == 0)
     {
         solver.result().iterations = 0;

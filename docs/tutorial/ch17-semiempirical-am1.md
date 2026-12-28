@@ -128,7 +128,8 @@ atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
 atoms.insert("mass", np.array([1.008]))
 frame["atoms"] = atoms
 frame.meta["units_style"] = "electronic"
-method = atv.semiempirical.AM1(multiplicity=2, energy_tol=1e-12)
+method = atv.semiempirical.AM1(multiplicity=2)
+method.set_convergence(1e-8, 1e-12)  # density, energy [eV]
 method.calc_energy(frame)
 print(method.last_energy())  # -11.396427 eV
 print(method.calc_forces(frame))  # eV/Å
@@ -136,7 +137,7 @@ print(method.calc_forces(frame))  # eV/Å
 
 The second call reuses the converged spin densities. Both spins and the total
 density must meet the requested tolerance or 1e-13, whichever is tighter.
-If the SCF runs out of iterations, raise `method.max_iter` and retry.
+If the SCF runs out of iterations, raise the limit with `method.set_max_iter()` and retry.
 A failed trial never supplies a new warm start. Use `device="cuda"` for
 neutral isolated CHNO radicals in FP64 with at most 32 valence orbitals.
 Keep open shells on the standalone AM1 entry points.
@@ -251,7 +252,9 @@ atoms.insert("y", np.array([0.0, 0.0, 0.93]))
 atoms.insert("z", np.array([0.0, 0.0, 0.10]))
 frame["atoms"] = atoms
 
-method = atv.semiempirical.AM1(device="cuda", max_iter=1000, density_tol=1e-10, energy_tol=1e-12)
+method = atv.semiempirical.AM1(device="cuda")
+method.set_convergence(density_tol=1e-10, energy_tol=1e-12)
+method.set_max_iter(1000)
 force = method.calc_forces(frame)  # owned (N, 3) array; also writes E/q/F to frame
 method.calc_energy(frame)  # returns None; overwrites E/q, preserves frame forces
 energy_ev = frame.meta["energy"]
@@ -313,7 +316,9 @@ frame = molpy.Frame(
     }
 )
 frame.meta["units_style"] = "metal"
-method = atv.semiempirical.AM1(device="cpu", max_iter=400, density_tol=1e-10, energy_tol=1e-12)
+method = atv.semiempirical.AM1(device="cpu")
+method.set_convergence(density_tol=1e-10, energy_tol=1e-12)
+method.set_max_iter(400)
 md = atv.md.MD(device="cpu", units="metal")
 md.set_evaluator(method)
 md.set_integrator(atv.md.integrator.VelocityVerlet(0.1 / 1000))
@@ -330,8 +335,8 @@ points. The [water replay](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a6
 uses this convention because native AM1 evaluates analytic Slater overlaps.
 AmberTools SQM uses an STO-6G expansion and gives different water forces
 even at the starting geometry. To propagate with the SQM Hamiltonian,
-replace the method line above with
-`method = atv.semiempirical.AM1(device="cpu", sto6g=True, max_iter=400, density_tol=1e-10, energy_tol=1e-12)`.
+construct the method with
+`atv.semiempirical.AM1(device="cpu", sto6g=True)`.
 This local option accepts closed-shell molecules containing H, C, N and O.
 It changes both overlaps and electrostatic constants. Compare single points
 at identical coordinates because the two trajectories will separate.

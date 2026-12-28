@@ -38,6 +38,8 @@ TEST(IPEA, BuildRejectsUnsupportedElement)
     }
 }
 
+TEST(IPEA, ConstructorRejectsOpenShell) { EXPECT_THROW(IPEA(0, 3), std::invalid_argument); }
+
 TEST(IPEA, LaunchConvergesSccOnWater)
 {
     IPEA ipea;
@@ -51,7 +53,7 @@ TEST(IPEA, LaunchComputesVipVeaOnlyWhenRequested)
         IPEA ipea;
         auto f = qm::make_water();
         cpu::Context ctx;
-        ipea.scc_tol = 1e-8;
+        ipea.set_convergence(1e-8);
         ipea.build({ctx, f});
         ipea.launch({ctx, f, 0, 0});
         EXPECT_TRUE(std::isnan(ipea.last_vip()));
@@ -60,9 +62,9 @@ TEST(IPEA, LaunchComputesVipVeaOnlyWhenRequested)
     auto f = qm::make_ch4();
     cpu::Context ctx;
     IPEA ipea;
-    ipea.compute_vip = true;
-    ipea.compute_vea = true;
-    ipea.scc_tol = 1e-8;
+    ipea.set_compute_vip(true);
+    ipea.set_compute_vea(true);
+    ipea.set_convergence(1e-8);
     ipea.build({ctx, f});
     ipea.launch({ctx, f, 0, 0});
     EXPECT_TRUE(std::isfinite(ipea.last_vip()));
@@ -70,7 +72,7 @@ TEST(IPEA, LaunchComputesVipVeaOnlyWhenRequested)
     EXPECT_GT(ipea.last_vip(), 5.0);
     EXPECT_LT(ipea.last_vip(), 20.0);
     EXPECT_GT(std::fabs(ipea.last_vea()), 0.1);
-    EXPECT_LT(ipea.last_scc_residual(), ipea.scc_tol);
+    EXPECT_LT(ipea.last_scc_residual(), ipea.tol());
 }
 
 TEST(IPEA, LaunchRefreshesGeometryAndRetainsNeutralForcesAfterIonSolves)
@@ -85,7 +87,8 @@ TEST(IPEA, LaunchRefreshesGeometryAndRetainsNeutralForcesAfterIonSolves)
     auto displaced = qm::make_ch4();
     displaced.span(kAtom_x)[1] += 0.01;
     auto reference = displaced;
-    method.compute_vip = method.compute_vea = true;
+    method.set_compute_vip(true);
+    method.set_compute_vea(true);
     method.launch({ctx, displaced, 0, 1});
     IPEA fresh;
     fresh.build({ctx, reference});

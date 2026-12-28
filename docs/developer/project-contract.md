@@ -805,7 +805,7 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
         left errors of 1e-4 eV/Å in the forces); occupations from the electron
         count and the spin
   - [ ] `MeanFieldMethod` (38) and the methods that inherit from it
-  - [ ] `semiempirical::DFTB2` (19), then the other tight-binding and NDDO
+  - [x] `semiempirical::DFTB2` (19), then the other tight-binding and NDDO
         methods
   - [ ] `pw::PW` (13 on each backend), sharing the k-point, smearing and
         dispersion values with `GpwDft`

@@ -28,10 +28,10 @@ def molecule(z, distance):
 
 @pytest.fixture
 def triplet():
-    d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, charge=0, multiplicity=3)
-    d.boundary = atv.semiempirical.DftbBoundary.cluster
-    d.spin_w_ha = atv.semiempirical.kDftbSpinConstantsPbeHa
-    d.shell_resolved_spin = True
+    d = atv.semiempirical.DFTB2(
+        atv.semiempirical.DftbSkSet.mio, boundary=atv.semiempirical.DftbBoundary.cluster, multiplicity=3
+    )
+    d.set_spin(atv.semiempirical.kDftbSpinConstantsPbeHa, shell_resolved=True)
     return d
 
 
@@ -44,18 +44,20 @@ def test_run_triplet_oxygen_has_equal_atomic_spins(triplet):
 @pytest.mark.parametrize("entry", ["ss", "sp"])
 def test_shell_spin_uses_non_pp_constants(entry):
     frame = molecule(7, 1.20)
-    d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, charge=0, multiplicity=2).predictor(1)
-    d.boundary = atv.semiempirical.DftbBoundary.cluster
-    d.spin_w_ha = atv.semiempirical.kDftbSpinConstantsPbeHa
-    d.scc_tol = 1e-10
+    d = atv.semiempirical.DFTB2(
+        atv.semiempirical.DftbSkSet.mio, boundary=atv.semiempirical.DftbBoundary.cluster, multiplicity=2
+    )
+    d.set_predictor(1)
+    d.set_spin(atv.semiempirical.kDftbSpinConstantsPbeHa)
+    d.set_convergence(1e-10)
     d.calc_forces(frame)
     collapsed = d.last_energy()
-    d.shell_resolved_spin = True
+    d.set_spin(d.spin_w_ha, shell_resolved=True)
     f = d.calc_forces(frame).copy()
     energy = d.last_energy()
     assert abs(energy - collapsed) > 1e-7
     assert sum(d.last_mulliken_spin()) == pytest.approx(1, abs=1e-10)
-    assert d.last_scc_residual() <= d.scc_tol
+    assert d.last_scc_residual() <= d.tol
     table = d.spin_w_ha
     nitrogen = next(row for row in table if row.z == 7)
     (ss, sp), (_, pp) = nitrogen.w_ha
@@ -64,10 +66,10 @@ def test_shell_spin_uses_non_pp_constants(entry):
     else:
         sp += 0.005
     nitrogen.w_ha = [[ss, sp], [sp, pp]]
-    d.spin_w_ha = table
+    d.set_spin(table, shell_resolved=True)
     assert np.max(abs(d.calc_forces(frame) - f)) > 1e-9
     assert abs(d.last_energy() - energy) > 1e-9
-    d.shell_resolved_spin = False
+    d.set_spin(atv.semiempirical.kDftbSpinConstantsPbeHa)
     d.calc_forces(frame)
     assert d.last_energy() == pytest.approx(collapsed, abs=1e-10)
 
@@ -84,8 +86,8 @@ def test_cluster_forces_ignore_periodic_images(triplet):
 
 def test_residual_includes_shell_changes_at_zero_charge_transfer(triplet):
     d = triplet
-    d.scc_tol = 0.01
+    d.set_convergence(0.01)
     d.calc_energy(molecule(8, 1.21))
     assert d.last_scc_iterations() == 1
     assert np.abs(d.last_charges()).max() < 1e-12
-    assert 1e-5 < d.last_scc_residual() <= d.scc_tol
+    assert 1e-5 < d.last_scc_residual() <= d.tol

@@ -27,6 +27,15 @@ using Result = ATV::semiempirical::NDDOResult;
 /// SCF controls of every case: FP64, neutral closed shell.
 constexpr int kMaxIter = 1000;
 constexpr double kDensityTol = 1e-10, kEnergyTolEv = 1e-12;
+
+/// The SCF controls of every water benchmark.
+template <class Method>
+void set_controls(Method& method)
+{
+    method.set_convergence(kDensityTol, kEnergyTolEv);
+    method.set_max_iter(kMaxIter);
+}
+
 /// Untimed method calls before a reused method is measured.
 constexpr int kWarmCalls = 5;
 

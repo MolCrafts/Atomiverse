@@ -219,12 +219,12 @@ struct SccSolution
 /// The one DFTB3 self-consistency loop.
 ///
 /// Charges are Anderson-mixed (`internal::ChargeMixer`): undamped Picard is a
-/// period-2 limit cycle for polar systems and never meets `scc_tol`. Not
+/// period-2 limit cycle for polar systems and never meets `tol`. Not
 /// converging is an error, never a silently returned iterate.
 SccSolution solve_scc(const cpu::Frame& f, const int* type, const StorageReal* x, const StorageReal* y,
                       const StorageReal* z, const std::vector<const DftbElementRow*>& el,
                       const std::vector<double>& hubbard_du_ev, const std::vector<int>& ao0, int n_at, int n_ao,
-                      int n_occ, double scc_tol, int max_scc, double mix_beta, Runtime* host = nullptr)
+                      int n_occ, double tol, int max_iter, double mix_beta, Runtime* host = nullptr)
 {
     const auto n = static_cast<std::size_t>(n_at);
     const auto images = lattice_images_for(f.box, el);
@@ -340,7 +340,7 @@ SccSolution solve_scc(const cpu::Frame& f, const int* type, const StorageReal* x
     linalg::RealMatrix H;
     SccDriver scc_drv;
     const SccOutcome outcome = scc_drv.solve(
-        host, max_scc, scc_tol,
+        host, max_iter, tol,
         [&] {
             const std::vector<double> dV = potential_lat(dq);
             H = H0;
@@ -398,9 +398,9 @@ SccSolution solve_scc(const cpu::Frame& f, const int* type, const StorageReal* x
     out.residual = outcome.residual;
     if (!outcome.converged)
     {
-        throw std::runtime_error("DFTB3: SCC did not converge in " + std::to_string(max_scc) +
-                                 " iterations (residual " + std::to_string(out.residual) + " e > scc_tol " +
-                                 std::to_string(scc_tol) + "); raise max_scc or lower mix_beta");
+        throw std::runtime_error("DFTB3: SCC did not converge in " + std::to_string(max_iter) +
+                                 " iterations (residual " + std::to_string(out.residual) + " e > tol " +
+                                 std::to_string(tol) + "); raise max_iter or lower the mixing fraction");
     }
 
     for (int mu = 0; mu < n_ao; ++mu)
@@ -616,14 +616,12 @@ void analytic_forces(int n_at, int n_ao, const std::vector<const DftbElementRow*
 
 } // namespace
 
-namespace
+void DFTB3::set_hubbard_derivatives(const std::array<double, 96>& derivatives_ha)
 {
-
-constexpr const char* kDftbHubbardDerivHowto = "d3.hubbard_du_ha = basis_data::k3obHubbardDerivsHa;";
-constexpr const char* kDftbSkSetHowto = "DFTB3 will not pick an SK set for you — construct with "
-                                        "DFTB3{cpu::semiempirical::DftbSkSet::MioSketch}";
-
-} // namespace
+    if (!std::ranges::all_of(derivatives_ha, [](double value) { return std::isfinite(value); }))
+        throw std::invalid_argument("DFTB3: Hubbard derivatives must be finite");
+    hubbard_du_ha_ = derivatives_ha;
+}
 
 void DFTB3::launch(const LaunchContext& ctx)
 {
@@ -635,7 +633,7 @@ void DFTB3::calc_forces(Frame& frame) { evaluate(frame, true, false, nullptr); }
 
 void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate, Runtime* host)
 {
-    if (sk_set != DftbSkSet::ThreeOb && units::needs_conversion(f, "electronic"))
+    if (sk_set_ != DftbSkSet::ThreeOb && units::needs_conversion(f, "electronic"))
     {
         units::evaluate_in(f, "electronic", [&](Frame& native) {
             std::optional<Runtime::ScopedFrame> binding;
@@ -647,34 +645,20 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate, Runtime* host)
         return;
     }
     clear_results_();
-    if (max_scc < 1 || !std::isfinite(scc_tol) || scc_tol <= 0)
-        throw std::invalid_argument("DFTB3: require positive max_scc and finite positive scc_tol");
     const int n_at = f.nlocal();
     if (n_at < 1)
         throw std::invalid_argument("DFTB3: empty frame");
-    if (!(mix_beta > 0.0) || mix_beta > 1.0)
-        throw std::invalid_argument("DFTB3: mix_beta must be in (0, 1]");
-
-    switch (sk_set)
-    {
-    case DftbSkSet::Unset:
-        throw std::invalid_argument(std::string("DFTB3::launch: sk_set is unset — ") + kDftbSkSetHowto);
-    case DftbSkSet::ThreeOb:
-    case DftbSkSet::MioSketch:
-        break;
-    }
 
     const auto type = f.span(kAtom_atomic_number);
     // U^d completeness before element_row so unsupported Z (e.g. 9) still
-    // reports hubbard_du_ha rather than "unsupported element".
+    // reports the missing derivative rather than "unsupported element".
     for (int a = 0; a < n_at; ++a)
     {
         const int z = type[a];
-        if (z < 0 || z >= static_cast<int>(hubbard_du_ha.size()) || hubbard_du_ha[static_cast<std::size_t>(z)] == 0.0 ||
-            !std::isfinite(hubbard_du_ha[static_cast<std::size_t>(z)]))
+        if (z < 0 || z >= static_cast<int>(hubbard_du_ha_.size()) || hubbard_du_ha_[static_cast<std::size_t>(z)] == 0.0)
         {
-            throw std::invalid_argument(std::string("DFTB3::launch: hubbard_du_ha is unset for Z=") +
-                                        std::to_string(z) + " — " + kDftbHubbardDerivHowto);
+            throw std::invalid_argument(std::string("DFTB3: no Hubbard derivative for Z=") + std::to_string(z) +
+                                        "; call set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa)");
         }
     }
 
@@ -684,7 +668,7 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate, Runtime* host)
         energy = (accumulate ? energy : 0) + value;
         electronic = (accumulate ? electronic : 0) + value;
     };
-    if (sk_set == DftbSkSet::ThreeOb)
+    if (sk_set_ == DftbSkSet::ThreeOb)
     {
         publish_energy(molecular(f, want_forces, accumulate));
         accept_results_(f);
@@ -693,7 +677,7 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate, Runtime* host)
 
     std::vector<double> hubbard_du_ev(n_at);
     for (int a = 0; a < n_at; ++a)
-        hubbard_du_ev[a] = hubbard_du_ha[type[a]] * units::kHartreeInEv;
+        hubbard_du_ev[a] = hubbard_du_ha_[type[a]] * units::kHartreeInEv;
     if (!warned_mixed_set_)
     {
         ATV_WARN("[dftb3] 3ob-3-1 README: 3ob supersedes the MIO parameter "
@@ -727,8 +711,8 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate, Runtime* host)
         throw std::runtime_error("DFTB3: odd/non-integer valence electron count not supported");
     const int n_occ = static_cast<int>(std::lround(n_elec)) / 2;
 
-    const SccSolution sol =
-        solve_scc(f, type.data(), x, y, z, el, hubbard_du_ev, ao0, n_at, n_ao, n_occ, scc_tol, max_scc, mix_beta, host);
+    const SccSolution sol = solve_scc(f, type.data(), x, y, z, el, hubbard_du_ev, ao0, n_at, n_ao, n_occ, tol(),
+                                      max_iter(), mix_beta(), host);
     e2_ = sol.e2;
     e3_ = sol.e3;
     scc_residual_ = sol.residual;

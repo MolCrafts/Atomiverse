@@ -806,7 +806,7 @@ void NddoWorkspace::prepare(const cuda::Frame& frame, cudaStream_t stream, int c
 #ifndef ATV_GPU_HIP
     external = !policies.empty();
 #endif
-    prepare_metrics<<<1, 1, 0, stream>>>(metrics, cap, criterion.density_tol, criterion.energy_tol, external);
+    prepare_metrics<<<1, 1, 0, stream>>>(metrics, cap, criterion.density_tol(), criterion.energy_tol(), external);
     ATV_CUDA_CHECK(cudaGetLastError());
     // Positions stay fixed across SCF iterations, including warm starts
     // at a new geometry. Rebuild the pair table once for this geometry.
@@ -1241,7 +1241,7 @@ void NddoStep::launch(const cuda::LaunchContext& ctx)
 void NddoConverged::judge_spins(cudaStream_t stream) const
 {
     spin_verdict<<<1, 1, 0, stream>>>(
-        work_.metrics, ATV::semiempirical::internal::nddo_density_tolerance(density_tol, true), energy_tol);
+        work_.metrics, ATV::semiempirical::internal::nddo_density_tolerance(density_tol_, true), energy_tol_);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -1275,6 +1275,6 @@ Verdict NddoConverged::verdict(const cuda::LoopState& state)
     work_.record_energy(m.energy);
     if (work_.unpaired)
         return Verdict::Converged;
-    return judge(m.density_delta, m.energy_delta, density_tol, energy_tol);
+    return judge(m.density_delta, m.energy_delta, density_tol_, energy_tol_);
 }
 } // namespace ATV::cuda::semiempirical::internal

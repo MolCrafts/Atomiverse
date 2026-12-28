@@ -704,7 +704,7 @@ void GFN0::launch(const LaunchContext& ctx)
     const bool do_f = ctx.forces_requested;
     std::vector<Grad3> grad;
     const double e_ha =
-        energy_gfn0(charges_, x, y, z, type, n_at, charge, do_f, grad,
+        energy_gfn0(charges_, x, y, z, type, n_at, charge_, do_f, grad,
                     {eeq_lu_, eeq_pivots_, residual_derivative_, extent_, gradient_, cn_gradient_, lambda_});
     std::ranges::copy(charges_, f.span(kAtom_charge).data());
     energy_ = e_ha * units::kHartreeInEv;

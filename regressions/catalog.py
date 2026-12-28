@@ -105,8 +105,8 @@ def evaluator(make: Callable[[], object]):
 
 def dftb3():
     method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
-    method.hubbard_du_ha = atv.semiempirical.k3obHubbardDerivsHa
-    method.scc_tol = 1e-11
+    method.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
+    method.set_convergence(1e-11)
     return method
 
 
@@ -136,9 +136,11 @@ def energy_only(energy: Callable[[object], float]):
 
 
 def dftb2(boundary: str):
-    method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
-    method.boundary = getattr(atv.semiempirical.DftbBoundary, boundary)
-    method.scc_tol, method.max_scc = 1e-11, 200
+    method = atv.semiempirical.DFTB2(
+        atv.semiempirical.DftbSkSet.mio, boundary=getattr(atv.semiempirical.DftbBoundary, boundary)
+    )
+    method.set_convergence(1e-11)
+    method.set_max_iter(200)
     return method
 
 

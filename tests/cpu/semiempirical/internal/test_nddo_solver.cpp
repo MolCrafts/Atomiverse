@@ -41,18 +41,13 @@ TEST(NDDOSolver, BuildRejectsUnvalidatedChargeAndMultiplicityForMndoPm3)
     for (const auto method :
          {ATV::semiempirical::SemiEmpiricalMethod::MNDO, ATV::semiempirical::SemiEmpiricalMethod::PM3})
     {
-        NDDOConfig config;
-        config.method = method;
-        NDDOSolver supported{config};
+        NDDOSolver supported{method};
         EXPECT_NO_THROW(supported.build(frame));
         EXPECT_EQ(supported.result().method, method);
         EXPECT_FALSE(supported.result().converged);
-        config.charge = 1;
-        NDDOSolver charged{config};
+        NDDOSolver charged{method, /*charge=*/1};
         EXPECT_THROW(charged.build(frame), std::invalid_argument);
-        config.charge = 0;
-        config.multiplicity = 3;
-        NDDOSolver triplet{config};
+        NDDOSolver triplet{method, 0, /*multiplicity=*/3};
         EXPECT_THROW(triplet.build(frame), std::invalid_argument);
     }
 }
@@ -64,9 +59,7 @@ TEST(NDDOSolver, ScfPrepareRejectsUnvalidatedElementForMndoPm3)
     for (const auto method :
          {ATV::semiempirical::SemiEmpiricalMethod::MNDO, ATV::semiempirical::SemiEmpiricalMethod::PM3})
     {
-        NDDOConfig config;
-        config.method = method;
-        NDDOSolver supported{config};
+        NDDOSolver supported{method};
         ASSERT_NO_THROW(supported.build(frame));
         frame.span(kAtom_atomic_number)[0] = 16;
         EXPECT_THROW(supported.scf_prepare(frame), std::runtime_error);
@@ -80,7 +73,7 @@ TEST(NDDOSolver, ScfPrepareRebuildsElementIdentityAtUnchangedSize)
     cpu::Frame frame(1);
     frame.span(kAtom_atomic_number)[0] = 6;
     frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
-    NDDOSolver solver{NDDOConfig{}};
+    NDDOSolver solver;
     solver.build(frame);
     frame.span(kAtom_atomic_number)[0] = 8;
     solver.scf_prepare(frame);
@@ -95,7 +88,7 @@ TEST(NDDOSolver, ScfPrepareRebuildsAtomCount)
     cpu::Frame frame(1);
     frame.span(kAtom_atomic_number)[0] = 6;
     frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
-    NDDOSolver solver{NDDOConfig{}};
+    NDDOSolver solver;
     solver.build(frame);
     cpu::Frame hydrogen(2);
     for (int a = 0; a < 2; ++a)
@@ -119,7 +112,7 @@ TEST(NDDOSolver, ScfPrepareRejectsInvalidGeometryAndCanRetry)
         frame.span(kAtom_x)[a] = 0.74 * a;
         frame.span(kAtom_y)[a] = frame.span(kAtom_z)[a] = 0;
     }
-    NDDOSolver solver{NDDOConfig{}};
+    NDDOSolver solver;
     solver.build(frame);
     solver.result().converged = true;
     frame.span(kAtom_x)[1] = std::numeric_limits<StorageReal>::quiet_NaN();
@@ -138,7 +131,7 @@ TEST(NDDOSolver, ComputeForcesWithoutDensityClearsSuccessAndOldForces)
     cpu::Frame frame(1);
     frame.span(kAtom_atomic_number)[0] = 6;
     frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
-    NDDOSolver solver{NDDOConfig{}};
+    NDDOSolver solver;
     solver.build(frame);
     // A stale result flag must never bypass the converged-density precondition.
     solver.result().converged = true;
@@ -149,45 +142,24 @@ TEST(NDDOSolver, ComputeForcesWithoutDensityClearsSuccessAndOldForces)
     EXPECT_NO_THROW(solver.scf_prepare(frame));
 }
 
-TEST(NDDOSolver, SetScfControlsUpdatesWithoutRebuildingWorkspace)
+TEST(NDDOSolver, SetControlsUpdatesWithoutRebuildingWorkspace)
 {
     cpu::Frame frame(1);
     frame.span(kAtom_atomic_number)[0] = 6;
     frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
-    NDDOSolver solver{NDDOConfig{}};
+    NDDOSolver solver;
     solver.build(frame);
     const auto* const matrix = solver.state().packed_hcore.data();
     const auto hcore = solver.state().packed_hcore;
-    solver.set_scf_controls(700, 1e-11, 1e-13);
-    EXPECT_EQ(solver.config().max_iter, 700);
-    EXPECT_EQ(solver.config().density_tol, 1e-11);
-    EXPECT_EQ(solver.config().energy_tol, 1e-13);
+    ATV::semiempirical::NddoControls method(ATV::semiempirical::SemiEmpiricalMethod::AM1, 0, 1);
+    method.set_convergence(1e-11, 1e-13);
+    method.set_max_iter(700);
+    solver.set_controls(method);
+    EXPECT_EQ(solver.max_iter(), 700);
+    EXPECT_EQ(solver.density_tol(), 1e-11);
+    EXPECT_EQ(solver.energy_tol(), 1e-13);
     EXPECT_EQ(solver.state().packed_hcore.data(), matrix);
     EXPECT_EQ(solver.state().packed_hcore, hcore);
-}
-
-TEST(NDDOSolver, SetScfControlsRejectsInvalidValuesAndKeepsPrevious)
-{
-    cpu::Frame frame(1);
-    frame.span(kAtom_atomic_number)[0] = 6;
-    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
-    NDDOSolver solver{NDDOConfig{}};
-    solver.build(frame);
-    solver.set_scf_controls(700, 1e-11, 1e-13);
-    EXPECT_THROW(solver.set_scf_controls(0, 1e-8, 1e-10), std::invalid_argument);
-    EXPECT_THROW(solver.set_scf_controls(5, 0, 1e-10), std::invalid_argument);
-    EXPECT_THROW(solver.set_scf_controls(5, 1e-8, std::numeric_limits<double>::infinity()), std::invalid_argument);
-    EXPECT_THROW(solver.set_scf_controls(5, std::numeric_limits<double>::quiet_NaN(), 1e-10), std::invalid_argument);
-    EXPECT_EQ(solver.config().max_iter, 700);
-    EXPECT_EQ(solver.config().density_tol, 1e-11);
-    EXPECT_EQ(solver.config().energy_tol, 1e-13);
-}
-
-TEST(NDDOSolver, ConstructorRejectsNonPositiveMaxIter)
-{
-    NDDOConfig invalid;
-    invalid.max_iter = 0;
-    EXPECT_THROW((NDDOSolver{invalid}), std::invalid_argument);
 }
 
 TEST(NDDOSolver, ScfPrepareKeepsForceStorageReservedByBuild)
@@ -199,7 +171,7 @@ TEST(NDDOSolver, ScfPrepareKeepsForceStorageReservedByBuild)
         frame.span(kAtom_x)[i] = 0.74 * i;
         frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
     }
-    NDDOSolver solver{NDDOConfig{}};
+    NDDOSolver solver;
     solver.build(frame);
     EXPECT_TRUE(solver.result().forces_ev_a.empty());
     EXPECT_GE(solver.result().forces_ev_a.capacity(), 6u);
@@ -223,7 +195,7 @@ TEST(NDDOSolver, ScfPrepareKeepsForceStorageReservedByBuild)
 TEST(NDDOSolver, CommitDensityRejectsMissingDensity)
 {
     cpu::Frame frame = make_h2_frame();
-    NDDOSolver solver{NDDOConfig{}};
+    NDDOSolver solver;
     solver.build(frame);
     solver.scf_prepare(frame);
     EXPECT_THROW(solver.commit_density(), std::runtime_error);
@@ -238,9 +210,7 @@ TEST(NDDOSolver, BuildRefusesOverlappingGeometry)
          {ATV::semiempirical::SemiEmpiricalMethod::AM1, ATV::semiempirical::SemiEmpiricalMethod::RM1,
           ATV::semiempirical::SemiEmpiricalMethod::MNDO, ATV::semiempirical::SemiEmpiricalMethod::PM3})
     {
-        NDDOConfig config;
-        config.method = method;
-        NDDOSolver cold{config};
+        NDDOSolver cold{method};
         EXPECT_THROW(cold.build(frame), std::invalid_argument);
     }
 }
@@ -255,9 +225,7 @@ TEST(NDDOSolver, ScfPrepareRefusesOverlapBeforeScfAndCanRetry)
          {ATV::semiempirical::SemiEmpiricalMethod::AM1, ATV::semiempirical::SemiEmpiricalMethod::RM1,
           ATV::semiempirical::SemiEmpiricalMethod::MNDO, ATV::semiempirical::SemiEmpiricalMethod::PM3})
     {
-        NDDOConfig config;
-        config.method = method;
-        NDDOSolver solver{config};
+        NDDOSolver solver{method};
         solver.build(frame);
         frame.span(kAtom_x)[1] = 0.30;
         EXPECT_THROW(solver.scf_prepare(frame), std::invalid_argument);
@@ -272,11 +240,11 @@ TEST(NDDOSolver, BuildRejectsInvalidSpinOccupations)
     auto frame = make_h2_frame();
     for (int multiplicity : {0, 2, 5, std::numeric_limits<int>::max()})
     {
-        NDDOSolver solver{NDDOConfig{.multiplicity = multiplicity}};
+        NDDOSolver solver{ATV::semiempirical::SemiEmpiricalMethod::AM1, 0, multiplicity};
         EXPECT_THROW(solver.build(frame), std::runtime_error);
         EXPECT_FALSE(solver.built());
     }
-    NDDOSolver rm1{NDDOConfig{.method = ATV::semiempirical::SemiEmpiricalMethod::RM1, .multiplicity = 3}};
+    NDDOSolver rm1{ATV::semiempirical::SemiEmpiricalMethod::RM1, 0, 3};
     EXPECT_THROW(rm1.build(frame), std::runtime_error);
 }
 
@@ -285,7 +253,7 @@ TEST(NDDOSolver, BuildSeedsSeparateSpinTraces)
     auto frame = make_h2_frame();
     frame.span(kAtom_atomic_number)[0] = 6;
     frame.span(kAtom_x)[1] = 1.1;
-    NDDOSolver solver{NDDOConfig{.multiplicity = 2}};
+    NDDOSolver solver{ATV::semiempirical::SemiEmpiricalMethod::AM1, 0, 2};
     solver.build(frame);
     const auto& state = solver.state();
     double alpha = 0;
@@ -303,7 +271,7 @@ TEST(NDDOSolver, BuildSeedsSeparateSpinTraces)
 TEST(NDDOSolver, CommitStagedDensityHonorsDiscardAndFailedRebuild)
 {
     auto frame = make_h2_frame();
-    NDDOSolver solver{NDDOConfig{.multiplicity = 3}};
+    NDDOSolver solver{ATV::semiempirical::SemiEmpiricalMethod::AM1, 0, 3};
     solver.build(frame);
     solver.scf_prepare(frame);
     ASSERT_EQ(solver.system().n_beta, 0);
@@ -326,7 +294,7 @@ TEST(NDDOSolver, CommitStagedDensityHonorsDiscardAndFailedRebuild)
 TEST(NDDOSolver, StageDensityRejectsUnconvergedReplacement)
 {
     auto frame = make_h2_frame();
-    NDDOSolver solver{NDDOConfig{.multiplicity = 3}};
+    NDDOSolver solver{ATV::semiempirical::SemiEmpiricalMethod::AM1, 0, 3};
     solver.build(frame);
     solver.scf_prepare(frame);
     solver.result().converged = true;
@@ -343,7 +311,7 @@ TEST(NDDOSolver, ScfCheckCancelsOneElectronSelfInteraction)
     cpu::Frame atom(1);
     atom.span(kAtom_atomic_number)[0] = 1;
     atom.span(kAtom_x)[0] = atom.span(kAtom_y)[0] = atom.span(kAtom_z)[0] = 0;
-    NDDOSolver solver{NDDOConfig{.multiplicity = 2}};
+    NDDOSolver solver{ATV::semiempirical::SemiEmpiricalMethod::AM1, 0, 2};
     solver.build(atom);
     solver.scf_prepare(atom);
     // The initial projector is exact for a single 1s AO. No SCF loop.
@@ -361,7 +329,7 @@ TEST(NDDOSolver, ScfDensityIncludesReinforcingSpinChanges)
         chain.span(kAtom_x)[i] = 0.9 * i;
         chain.span(kAtom_y)[i] = chain.span(kAtom_z)[i] = 0;
     }
-    NDDOSolver solver{NDDOConfig{.multiplicity = 2}};
+    NDDOSolver solver{ATV::semiempirical::SemiEmpiricalMethod::AM1, 0, 2};
     solver.build(chain);
     solver.scf_prepare(chain);
     solver.scf_diagonalize();
@@ -370,14 +338,4 @@ TEST(NDDOSolver, ScfDensityIncludesReinforcingSpinChanges)
     // bounded by 1/2 and diagonal changes bounded by 2/3. Both spins
     // contribute to the nearest-neighbour bond in the total density.
     EXPECT_GT(solver.density_residual(), 2.0 / 3.0);
-}
-
-TEST(NDDOSolver, SetScfControlsCapsOnlyLooseOpenShellDensityTolerance)
-{
-    NDDOSolver solver{NDDOConfig{.multiplicity = 2}};
-    solver.set_scf_controls(200, 1e-10, 1e-12);
-    EXPECT_DOUBLE_EQ(solver.config().density_tol, 1e-13);
-    EXPECT_DOUBLE_EQ(solver.config().energy_tol, 1e-12);
-    solver.set_scf_controls(200, 1e-14, 1e-12);
-    EXPECT_DOUBLE_EQ(solver.config().density_tol, 1e-14);
 }

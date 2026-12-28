@@ -27,17 +27,21 @@ def hydrogen():
     return frame
 
 
-def test_invalid_subdivision(hydrogen):
+def _cluster(**identity):
+    return atv.semiempirical.DFTB2(
+        atv.semiempirical.DftbSkSet.mio, boundary=atv.semiempirical.DftbBoundary.cluster, **identity
+    )
+
+
+def test_invalid_subdivision():
     method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
-    method.k_mesh = (3, 0, 1)
-    with pytest.raises(ValueError, match="k_mesh subdivision"):
-        method.calc_energy(hydrogen)
+    with pytest.raises(ValueError, match="k mesh axis"):
+        method.set_k_points(atv.semiempirical.MonkhorstPack((3, 0, 1)))
 
 
 def test_periodic_results(hydrogen):
     method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
-    method.k_mesh = (3, 1, 1)
-    method.k_time_reversal = False
+    method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1), time_reversal=False))
     assert method.calc_forces(hydrogen).shape == (2, 3)
     stress = method.calc_stress(hydrogen)
     assert len(stress) == 6
@@ -61,12 +65,11 @@ def test_gamma_tensor_shear(hydrogen):
 
 
 def test_thermal_restrictions_and_failed_solve(hydrogen):
-    d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=30000)
+    with pytest.raises(ValueError, match="closed-shell cluster"):
+        atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=30000)
+    d = _cluster(electronic_temperature=30000)
     with pytest.raises(AttributeError):
         d.electronic_temperature = 0
-    with pytest.raises(ValueError, match="Fermi filling"):
-        d.calc_energy(hydrogen)
-    d.boundary = atv.semiempirical.DftbBoundary.cluster
     with pytest.raises(ValueError, match="zero electronic temperature"):
         d.td_casida(hydrogen, 1)
     d.calc_energy(hydrogen)
@@ -74,12 +77,11 @@ def test_thermal_restrictions_and_failed_solve(hydrogen):
     assert d.last_entropy() > 0
     assert d.last_electron_count() == pytest.approx(2)
     assert all(0 < n < 2 for n in d.last_occupations())
-    d.shell_resolved_spin = True
-    with pytest.raises(ValueError, match=r"Fermi filling.*shell_resolved_spin"):
-        d.calc_energy(hydrogen)
-    d.shell_resolved_spin = False
-    d.k_mesh = (2, 1, 1)
-    with pytest.raises(ValueError, match="Fermi filling"):
+    with pytest.raises(ValueError, match="shell-resolved spin"):
+        d.set_spin(shell_resolved=True)
+    d.set_max_iter(1)
+    hydrogen["atoms"]["atomic_number"] = np.array([6, 8], dtype=np.uint32)
+    with pytest.raises(RuntimeError, match="SCC did not converge"):
         d.calc_energy(hydrogen)
     assert len(d.last_occupations()) == len(d.last_charges()) == 0
     assert d.last_entropy() == 0
@@ -88,8 +90,7 @@ def test_thermal_restrictions_and_failed_solve(hydrogen):
 
 @pytest.mark.parametrize("charge", [-2, 2])
 def test_saturated_fermi_spectrum(hydrogen, charge):
-    d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, charge=charge, electronic_temperature=5000)
-    d.boundary = atv.semiempirical.DftbBoundary.cluster
+    d = _cluster(charge=charge, electronic_temperature=5000)
     assert np.isfinite(d.calc_forces(hydrogen)).all()
     assert d.last_occupations().tolist() == [1 - charge / 2] * 2
     assert d.last_entropy() == 0
@@ -97,11 +98,10 @@ def test_saturated_fermi_spectrum(hydrogen, charge):
 
 
 def test_thermal_electronic_energy_excludes_d3(hydrogen):
-    d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=3000)
-    d.boundary = atv.semiempirical.DftbBoundary.cluster
+    d = _cluster(electronic_temperature=3000)
     d.calc_energy(hydrogen)
     electronic = d.last_internal_energy() - d.last_e_rep()
-    d.d3 = True
+    d.set_dispersion(atv.semiempirical.DftbD3())
     d.calc_energy(hydrogen)
     assert d.last_e_disp() != 0
     assert d.last_internal_energy() - d.last_e_rep() - d.last_e_disp() == pytest.approx(electronic, abs=1e-12)
@@ -109,16 +109,15 @@ def test_thermal_electronic_energy_excludes_d3(hydrogen):
 
 def test_d3_options():
     d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
-    assert not d.d3_atm
-    assert (d.d3_s6, d.d3_s8, d.d3_a1, d.d3_a2) == (1, 0.5883, 0.5719, 3.6017)
-    d.d3_atm = True
-    assert d.d3_atm and not d.d3
-    d.d3_cutoff = 20.0
-    d.d3_s6, d.d3_s8, d.d3_a1, d.d3_a2 = 0, 1, 2, 3
-    assert (d.d3_cutoff, d.d3_s6, d.d3_s8, d.d3_a1, d.d3_a2) == (20, 0, 1, 2, 3)
-
-
-def test_atm_requires_dispersion(hydrogen):
-    d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, d3_atm=True)
-    with pytest.raises(ValueError, match="d3_atm requires d3"):
-        d.calc_energy(hydrogen)
+    assert d.dispersion is None
+    d3 = atv.semiempirical.DftbD3()
+    assert not d3.three_body and not d3.periodic
+    assert (d3.s6, d3.s8, d3.a1, d3.a2) == (1, 0.5883, 0.5719, 3.6017)
+    d.set_dispersion(atv.semiempirical.DftbD3(three_body=True, cutoff=20.0, s6=0, s8=1, a1=2, a2=3))
+    d3 = d.dispersion
+    assert d3.three_body
+    assert (d3.cutoff, d3.s6, d3.s8, d3.a1, d3.a2) == (20, 0, 1, 2, 3)
+    with pytest.raises(ValueError, match="D3 cutoff"):
+        d.set_dispersion(atv.semiempirical.DftbD3(cutoff=0))
+    d.set_dispersion(None)
+    assert d.dispersion is None
