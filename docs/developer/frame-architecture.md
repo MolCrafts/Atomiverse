@@ -35,7 +35,7 @@ Standard atomic state lives in the `"atoms"` Block:
 - the two identity columns (below) and topology counts use native `int`;
 - global identity uses the configurable `TagInt`;
 - images use one stride-3 `ImageInt` column (int32 per component in every
-  ID build; `core/precision.h` gives the LAMMPS `imageint` comparison);
+  ID build);
 - bonds, angles, dihedrals and special lists use per-row variable-width
   topology columns;
 - runtime columns are inserted straight into the Block, carrying their own
@@ -49,8 +49,8 @@ through `double`.
 
 ### Identity: force-field type and species are two columns
 
-An atom carries two independent identities, one column each (LAMMPS
-semantics: an atom type is independent of its element):
+An atom carries two independent identities, one column each (an
+atom type is independent of its element):
 
 | Column | Key | Meaning | Read by | molpy |
 | --- | --- | --- | --- | --- |

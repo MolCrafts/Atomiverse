@@ -16,25 +16,23 @@ are archived evidence, not runnable checks.
   released snapshot, advanced only by merging `dev` — never commit to it. When
   they diverge, `dev` describes current behaviour.
 
-## License & LAMMPS porting
+## Implementations and third-party material
 
-Atomiverse is **GPL-2.0-only** like LAMMPS (`LICENSE` is LAMMPS's GPLv2 text),
-so parallel machinery is **ported from LAMMPS, not independently derived**.
-
-- **Scope:** domain decomposition, halo/forward/reverse comm, pack/unpack,
-  k-space parallel FFT decomposition and remap, load balancing, neighbor-build
-  parallel structure. Read the LAMMPS implementation first and transplant its
-  algorithm and communication structure; do not invent an alternative and A/B it.
-- **Reference checkout:** `../../lammps/src` (full checkout; sources under
-  `src/`, GPU library under `lib/gpu/`), at `e8c4c278a8`. Deepen or re-clone
-  rather than trust memory; stamp the SHA you read into every header you
-  touch. Headers naming `78a7ddf` or `970d4ba` came from earlier checkouts —
-  do not rewrite them wholesale.
-- **Provenance headers are mandatory:** name the LAMMPS source file
-  (e.g. `src/comm_brick.cpp`) and keep the Sandia copyright notice.
-- ATV's laws still govern the *shape* of ported code; public API stays
-  ATV-native. Physics/serial kernels (SCF, GPW, TB, pair math) are outside the
-  mandate and retain their scientific oracle provenance.
+- Atomiverse is **GPL-2.0-only** (`LICENSE`).
+- Design every implementation for this project from the published method. No rule
+  asks for the algorithm, the code structure or the output format of another
+  program.
+- Other programs are numerical references only, in `tests/`, `regressions/`,
+  `benchmarks/` and `tools/`.
+- `src/`, `include/` and `python/src/` name the method, equation or paper, never a
+  program, and hold no copyright line or licence notice.
+  `tools/check_program_names.py` checks this at commit and lists the exceptions:
+  include paths and symbols of linked libraries, and names that are part of a
+  method (GFN2-xTB, DFTB).
+- Origin and licence of every file that contains third-party code or data are in
+  `THIRD_PARTY_NOTICES.md`. New third-party material is recorded there in the same
+  change, with its full notice, and only if its licence allows use in a
+  GPL-2.0-only project.
 
 ## Where things live
 
@@ -124,7 +122,7 @@ that needs its own link line); the suite runs in seconds. Forbidden there:
 - **End-to-end of any kind** — no full SCF/MD/vib/MC solve, convergence loop,
   timing, or external-engine comparison.
 - **Reading outside the repo** at build or test time. In-tree parameter data
-  (`basis_data/`, a future `data/`) is first-party code with provenance.
+  (`basis_data/`, a future `data/`) is part of the source; its origin is in `THIRD_PARTY_NOTICES.md`.
 - **Style / surface / architecture gates** — no grep scrubs, no scripts via
   `add_test`, no test reading the source tree for files or tokens.
 
@@ -294,7 +292,7 @@ feature lives in the same directory on every backend.
   per-pair / per-tuple laws as `__host__ __device__` functions. A backend
   style owns only its parallel walk and calls those laws; CUDA never inherits
   from or copies a CPU style.
-- Electrostatics splits LAMMPS-style: real-space pair styles in `potentials/`;
+- Electrostatics is split: real-space pair styles in `potentials/`;
   reciprocal solvers **and their math** in each backend's `longrange/`.
 - `core/` holds only scalar laws both backends call: `longrange_math.h` (Ewald
   self energy, neutralizing background), `dynamics_math.h` (NHC half-step,
@@ -306,7 +304,7 @@ feature lives in the same directory on every backend.
 
 ### Box and decomposition
 
-- **Box** stores lattice vectors in columns (`r = H s`, molpy/LAMMPS H) on both
+- **Box** stores lattice vectors in columns (`r = H s`, as molpy) on both
   backends; CellList, comm, PW, Ewald/PME/PPPM, DFTB lattice sums and
   vibrational supercells use that convention.
 - CPU Box: inverse/face-height/reduced-lattice caches, exact general-skew
@@ -396,14 +394,14 @@ Phase enums all start at 0, so an `int` phase is ambiguous. Typed entry points:
 
 ### CPU MD execution
 
-Binding summary; mechanism and LAMMPS source mapping in
-[cpu-lammps-alignment.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/cpu-lammps-alignment.md).
+Binding summary; the mechanism is in the archived
+[CPU execution note](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/cpu-lammps-alignment.md).
 
-- **One rebuild boundary** (LAMMPS `Verlet::setup`/`run`): wrap → exchange →
+- **One rebuild boundary** (setup and run): wrap → exchange →
   sort → borders → neighbor. Runtime does migration, borders and force reverse
   comm; `pre_exchange` / `pre_neighbor` / `post_force` are hooks.
 - Only MD applies the provider's delay/every/check; linear workflows rebuild at
-  their force slot with LAMMPS `Min::init` cadence; a plan without a
+  their force slot; a plan without a
   NeighborProvider migrates every step. Minimize, MC and Hessian/Phonon forbid
   row reordering; elsewhere rows move and consumers resolve atoms **by tag**.
 - **Neighbor requests:** consumers declare Half/Full and ghost-centred rows;
@@ -554,7 +552,7 @@ Boundary vocabulary: typed **blocks**, exact-dtype **meta**, **box**.
 | Frame | Representation | Topology |
 | --- | --- | --- |
 | `molpy.Frame` | flat typed Block columns + typed `MetaValue` map + box | flat bonds/angles/dihedrals |
-| `cpu::Frame` | exactly `BlockMap blocks; MetaMap meta; Box box;` | per-atom LAMMPS columns (`num_bond`/`bond_atom`, global-tag partners) |
+| `cpu::Frame` | exactly `BlockMap blocks; MetaMap meta; Box box;` | per-atom columns (`num_bond`/`bond_atom`, global-tag partners) |
 | `cuda::Frame` | raw device pointers + host-cached counts | single-GPU flat lists; multi-GPU per-atom SoA |
 
 - `from_molpy()` / `to_molpy()` — strict schema boundary, once per `run()`.
@@ -562,7 +560,7 @@ Boundary vocabulary: typed **blocks**, exact-dtype **meta**, **box**.
   `to_molpy` writes x/v/f, charge, image, tag (checked i32 narrowing), box and
   serializable meta; the identity columns, mass and topology are static
   inputs. `cpu::to_cuda()` / `cuda::to_cpu()` move host ⇄ device.
-- **Identity is two columns, one meaning each** (LAMMPS semantics):
+- **Identity is two columns, one meaning each**:
   `kAtom_type` = force-field type index (molpy `atoms.type_id`), read by
   every per-type table; `kAtom_atomic_number` = species Z (molpy
   `atoms.atomic_number`, 0 = no element), read by every element lookup.
@@ -573,7 +571,7 @@ Boundary vocabulary: typed **blocks**, exact-dtype **meta**, **box**.
 - **CPU precision:** `StorageReal` / `WorkReal` / `AccReal` (accumulators
   double).
 - **CUDA classical MD precision:** one type per role (`cuda/frame/types.cuh`,
-  OpenMM mixed strategy, knob `ATV_CUDA_PREC_MODE`): `force_t` force math,
+  mixed-precision strategy, knob `ATV_CUDA_PREC_MODE`): `force_t` force math,
   `pos_t` coordinates (+ FP32 correction column in mixed mode), `mixed_t`
   integration state, `geom_t` cell (FP64), `acc_t` reductions (FP64),
   `fixed_t` fixed-point forces (a 64-bit coarse sum plus a 64-bit residual in
@@ -582,7 +580,7 @@ Boundary vocabulary: typed **blocks**, exact-dtype **meta**, **box**.
   `cuda::to_cpu` reports tag and step). Every per-atom move (sort, migration,
   snapshot, transfer) carries correction and velocity columns untruncated.
   Gaussian SCF CUDA tiers `real_t` / `work_t` / `prec_t` are FP64 in every mode.
-- Integer IDs by LAMMPS role: `LocalInt`, `TagInt`, `ImageInt` (one int32
+- Integer IDs by role: `LocalInt`, `TagInt`, `ImageInt` (one int32
   counter per image component, unpacked, on both backends), `BigInt`
   (always 64-bit). Every wrap of atom state counts its lattice translation
   into the image (`cpu::Box::wrap_into` / `cuda::BoxGeometry::wrap_position`).
@@ -621,7 +619,7 @@ ghost: `read_stable` / `read_each_step`) or **data flow** (ghost → owner:
 - `Block::resolve_column(GhostField)` = the column a component asked for;
   `resolve_columns(flags)` = which columns belong on wire X (migration only).
   No third selector.
-- **CPU comm is LAMMPS `CommBrick`:** one swap at a time on tag 0 (standing
+- **CPU comm is `CommBrick`:** one swap at a time on tag 0 (standing
   `Irecv` → pack → blocking `Send` → `Wait`), `sendproc != recvproc` swap table,
   the round only as forwarding unit. Detail: [md-comm.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/md-comm.md).
 - **Only halo and migration compile a `PackPlan`** (`make_wire_plan`,
@@ -648,7 +646,8 @@ ghost: `read_stable` / `read_each_step`) or **data flow** (ghost → owner:
 - **Units:** eV, Å, fs, amu, eV/Å, K on the public surface (`core/units.h`);
   SCF/PW compute in Hartree/Ry and write eV to `kEnergy`.
 - **Precision:** state it or state the integer role — `Real`/`Int` do not exist.
-- **libxc:** when enabled, native XC must match libxc to 1e-12.
+- **Exchange–correlation:** native functionals must agree with the reference library
+  of the opt-in test (`ATV_BUILD_XC_ORACLE`) to 1e-12.
 - **SIMD = portable xsimd only** (11.2.0): single source, raw pointers/spans,
   scalar tail. Banned: arch intrinsics, per-arch kernels + dispatch, global
   `XTENSOR_USE_XSIMD` (breaks `reshape_view` in `xc_grid_engine.h`). Idioms:
@@ -661,12 +660,12 @@ ghost: `read_stable` / `read_each_step`) or **data flow** (ghost → owner:
   `on_*` = event; never mix (`on_every_step(field)` is wrong). `on(phase).add`
   is legal — a phase is an event. `declare_*` is a Component-author surface.
 
-## CUDA classical MD is an OpenMM engine
+## CUDA classical MD is a cluster/tile engine
 
-- Neighbor rebuild and nonbonded force are an **OpenMM cluster/tile engine**:
+- Neighbor rebuild and nonbonded force are a **cluster/tile engine**:
   spatial reorder → clusters (target 32) → AABB → cluster CSR + real
   interaction masks → tile/shared-memory force for LJ and real-space Coulomb.
-  LAMMPS names on the surface do not license per-atom Verlet. Forbidden: a
+  Pair-style names on the surface do not license per-atom Verlet. Forbidden: a
   `NonbondedStyle` dual architecture, per-atom Verlet as default force path,
   production `memset` all-ones masks.
 - PME (cuFFT) and Ewald stay in `longrange/` and follow a changing cell (mesh /
@@ -686,7 +685,7 @@ Architecture and shared algorithm shape before micro-perf; CPU before CUDA ES.
 1. **CPU architecture** — Driver/stage semantics, kill forked SCF copies,
    extract only at a second real call site.
 2. **CPU performance** — xsimd hot paths, OT economics, grid constants, MPI;
-   fair wall vs the external twin (CP2K for GPW, …).
+   fair wall time against an external reference.
 3. **CUDA ES by method slice** — device-only, tiling, minimal H2D;
    **same-settings CPU is the correctness oracle** (plus external pins); no
    giant dual-backend kernel source; mid-path device↔host exchange is a defect

@@ -138,7 +138,7 @@ worth a class hierarchy.
 ## Step ordering
 
 Each preset compiles its plan against a fixed, named **phase order**
-([`core/stage.hcpu::md::MD` the phase order matches LAMMPS:
+(`core/stage.h`). For `cpu::md::MD` the phase order is:
 
 ```text
 initial_integrate → pre_force → force → post_force → final_integrate → end_of_step
@@ -302,5 +302,5 @@ class StopWhenTooHot : public cpu::Criterion {
     double t_max_;
 };
 
-sim.add_criterion(StopWhenTooHot{2000.0});   // LAMMPS's `fix halt`, from outside the library
+sim.add_criterion(StopWhenTooHot{2000.0});   // a stop condition from outside the library
 ```

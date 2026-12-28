@@ -126,7 +126,7 @@ class StopWhenTooHot : public cpu::Criterion {
 sim.add_criterion(StopWhenTooHot{2000.0});
 ```
 
-This is LAMMPS's `fix halt`, and it was impossible to write before.
+This stops a run on a condition, and it was impossible to write before.
 
 Under MPI the driver all-reduces the verdict across ranks, once, before
 acting on it. Criterion authors write `verdict` as if the process

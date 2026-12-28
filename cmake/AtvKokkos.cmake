@@ -1,6 +1,6 @@
 # Kokkos backend foothold. OFF excludes the library and its test.
 # Kokkos itself is not vendored: find_package, or add_subdirectory an
-# external tree (the LAMMPS checkout's lib/kokkos). Never copy it in.
+# external tree. Never copy it in.
 
 if(NOT ATV_BUILD_KOKKOS)
     return()
@@ -26,8 +26,8 @@ else()
         if(DEFINED ENV{ATV_KOKKOS_SOURCE} AND NOT "$ENV{ATV_KOKKOS_SOURCE}" STREQUAL "")
             list(APPEND _atv_kokkos_candidates "$ENV{ATV_KOKKOS_SOURCE}")
         endif()
-        # docs/developer/project-contract.md names ../../lammps-src from the repo root. A worktree
-        # sits deeper, so walk parents for lib/kokkos (not copied in).
+        # A source checkout with lib/kokkos may lie beside a parent directory of
+        # the repository (deeper for a worktree), so walk the parents.
         set(_atv_walk "${CMAKE_SOURCE_DIR}")
         foreach(_up RANGE 0 8)
             foreach(_rel IN ITEMS

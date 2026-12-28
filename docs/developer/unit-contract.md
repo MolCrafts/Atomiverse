@@ -1,6 +1,6 @@
 # Units across the project
 
-A run chooses one LAMMPS style with `set_units` (Python: `units=`). Bare
+A run chooses one unit style with `set_units` (Python: `units=`). Bare
 component parameters use that style. Frame stores numeric data and serializable
 source-unit metadata; it has no unit algorithms or unit setters.
 
@@ -14,7 +14,7 @@ pressure, electric field, voltage and Coulomb coupling. There is no separate
 hand-maintained table of equation factors.
 
 Electric potential and electric field have independent declarations. In
-particular, LAMMPS `electron` uses V/cm for fields and V for potential. Pressure
+particular, `electron` uses V/cm for fields and V for potential. Pressure
 uses each style's declared pressure unit; Frame virial and kinetic stress remain
 extensive quantities with energy dimensions.
 
@@ -117,7 +117,7 @@ remain integer data. Unknown floating fields fail at conversion boundaries;
 new physical outputs must add an explicit schema declaration.
 
 Electronic kernels keep their documented native convention (`electronic`:
-Angstrom, eV, fs, amu, e), distinct from LAMMPS `electron` (Bohr, Hartree, fs).
+Angstrom, eV, fs, amu, e), distinct from the `electron` style (Bohr, Hartree, fs).
 Solver boundaries prepare native geometry and publish energies, forces, charges
 and extensive stress back in the outer run's units. Publication preserves parent
 array allocations and cached column handles. Molecular mean field, post-HF,

@@ -22,7 +22,7 @@ md/runtime/comm_forward         # Runtime-driven halo exchange
 | `component` | `Component::name()` |
 | `scope` | the literal of an `ATV_PROFILE_SCOPE` region, only on scope sites |
 
-Each site has a **category**, the LAMMPS section it reports under:
+Each site has a **category**, the section it reports under:
 `pair`, `bond`, `kspace`, `neigh`, `comm`, `output`, `modify`,
 `electronic`, `other`. It is declared by the component, never inferred from
 its name:
@@ -37,7 +37,7 @@ The Kind bases give the defaults: `Potential` → pair, `Recorder` and
 modify; `NeighborList` → neigh; `Semiempirical`, `PlaneWave`, `GPW` and the
 CUDA `SCF` → electronic. Bonded styles (the bond / angle / dihedral /
 improper bases) override to bond, `KSpace` to kspace, and the standalone
-LAMMPS-fix-like components (`Deform`, `FixMove`, `QEq`, `ConstPot*`,
+components (`Deform`, `FixMove`, `QEq`, `ConstPot*`,
 `InitVelocity`, ...) to modify. Anything else is `other`. A nested driver's
 slot is electronic when the nested loop is an HF node, else other.
 

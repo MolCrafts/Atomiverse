@@ -42,18 +42,16 @@ reproduce CI. molpy never imports Atomiverse. Capsule names come from the linked
 bridge (`molrs::frameref_capsule_name()`), are engine-private, and are never
 inferred from package names; capsule validation remains required.
 
-**License.** GPL-2.0-only, like LAMMPS, so parallel machinery (domain
-decomposition, halo/forward/reverse comm, pack/unpack, k-space parallel FFT
-decomposition and remap, load balancing, neighbor-build parallel structure)
-is **ported from LAMMPS, not independently derived**. Read the LAMMPS
-implementation first (`../../lammps/src`, at `e8c4c278a8`; deepen or
-re-clone rather than trust memory) and transplant its algorithm and
-communication structure; do not invent an alternative and A/B it. Every
-ported file carries a provenance header naming the LAMMPS source file and
-keeps the Sandia copyright notice; stamp the SHA you read into every header
-you touch, and do not wholesale rewrite headers naming the older `78a7ddf` or
-`970d4ba`. Public API stays ATV-native. Physics/serial kernels (SCF, GPW, TB,
-pair math) are outside the mandate.
+**Implementations and other programs.** Design every implementation for this project from
+the published method; no rule asks for the algorithm, the code structure or the
+output format of another program. Other programs are numerical references only, in
+`tests/`, `regressions/`, `benchmarks/` and `tools/`. `src/`, `include/` and
+`python/src/` name the method, equation or paper, never a program: no program name
+in a comment, message, identifier or file name, and no copyright line or licence
+notice. `tools/check_program_names.py` (a commit hook) holds the short list of
+exceptions. If code or data does come from elsewhere, record its origin and the full
+notice in `THIRD_PARTY_NOTICES.md` in the same change, and check that the licence
+allows use in a GPL-2.0-only project. Atomiverse is GPL-2.0-only.
 
 ## Design preferences
 
@@ -144,7 +142,7 @@ registered as tests.
   under `internal/` lives in the matching `internal` namespace.
 - **Extensions**: CPU `.h`/`.cpp`, CUDA `.cuh`/`.cu`, core `.h`; CUDA-free
   bridge headers under `cuda/` keep `.h`.
-- **Units** follow the run's LAMMPS style (`set_units` in C++, `units=` in
+- **Units** follow the run's unit style (`set_units` in C++, `units=` in
   Python). Frame results use the run style and electronic solvers convert at
   their native-unit boundaries. Public results with fixed units document them.
   See [`docs/developer/unit-contract.md`](docs/developer/unit-contract.md).
@@ -154,7 +152,8 @@ registered as tests.
 - **SIMD is portable xsimd only** (14.3.0): no arch intrinsics, per-arch
   kernels or global `XTENSOR_USE_XSIMD`. A vectorized reduction lands only
   with a stated tolerance; never behind a loop-invariant branch.
-- **libxc**, when enabled: native XC matches it to 1e-12.
+- **Exchange–correlation**: native functionals agree with the reference library of
+  the opt-in test (`ATV_BUILD_XC_ORACLE`) to 1e-12.
 - **API naming**: `declare_*` = structure, `require_*` = dependency, `on_*` =
   event; never mix. Hand-written `static_cast<int>` over a Phase enum is
   banned; use `ATV::slot_of(phase)` and `ATV::make_binding(phase, order)`.
@@ -206,7 +205,8 @@ nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
 - **No end-to-end of any kind** in `tests/`: no full SCF/MD/vib/MC solve,
   convergence loop, timing or external-engine comparison.
 - **No reading outside the repository** at build or test time. In-tree
-  parameter data (`basis_data/`) is first-party code with provenance.
+  parameter data (`basis_data/`) is part of the source; its origin is in
+  `THIRD_PARTY_NOTICES.md`.
 - **No style / surface / architecture gates**: no grep scrubs, no scripts via
   `add_test`, no test reading the source tree. No opt-in switch: if it is
   registered, it runs.
@@ -308,7 +308,7 @@ operation), **Frame** (state). `core/` holds only what both backends name.
   never zero-fill or derive one from the other — and the consumer throws.
   `from_molpy()` / `to_molpy()` are a strict schema boundary, once per run.
   No method scratch on the Frame.
-- **CUDA classical MD is an OpenMM cluster/tile engine**: no per-atom Verlet
+- **CUDA classical MD is a cluster/tile engine**: no per-atom Verlet
   default path, no `NonbondedStyle` dual architecture. Generic algorithms use
   CUB, Cooperative Groups, Thrust, cuRAND Philox and cuFFT directly — no
   handwritten twin, no forwarding wrapper.

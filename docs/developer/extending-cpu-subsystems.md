@@ -77,7 +77,7 @@ private:
 Two architectural choices to make consciously:
 
 1. **Default bindings or explicit?** If your integrator has an
-   unambiguous home in the LAMMPS phase order (`initial_integrate` and
+   unambiguous home in the phase order (`initial_integrate` and
    `final_integrate` for any predictor-corrector form), declare
    `default_bindings()`. The user then registers it with
    `sim.add(Beeman{dt})` and never has to think about phases. If your

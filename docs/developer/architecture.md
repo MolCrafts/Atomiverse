@@ -268,7 +268,7 @@ distinguished by its *termination rule* rather than its algorithm.
 
 ### Molecular dynamics
 
-`md::MD` defines a LAMMPS-like phase order. The full `ATV::md::Phase` enum has
+`md::MD` defines the phase order. The full `ATV::md::Phase` enum has
 ten phases:
 
 `initial_integrate -> post_integrate -> pre_exchange -> pre_neighbor -> neighbor -> pre_force -> force -> post_force -> final_integrate -> end_of_step`

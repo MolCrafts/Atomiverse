@@ -69,7 +69,7 @@ if(ATV_BUILD_CUDA)
 endif()
 
 # CUDA precision mode (cuda/frame/types.cuh): one knob, one type per
-# physical role. mixed follows OpenMM: FP32 force math and coordinates
+# physical role. mixed: FP32 force math and coordinates
 # plus an FP32 coordinate correction, FP64 integration and reductions,
 # 64-bit fixed-point force accumulation.
 set(ATV_CUDA_PREC_MODE "double" CACHE STRING
@@ -88,7 +88,7 @@ else()
 endif()
 message(STATUS "CUDA precision mode=${_atv_cuda_prec_mode}")
 
-# CPU/shared numerical precision — LAMMPS-style tiered control (see
+# CPU/shared numerical precision — tiered control (see
 # include/atomiverse/core/precision.h). Storage and kernel-work reals may be
 # lowered to float independently; accumulators stay double (never economized).
 # Replaces the former single-switch -DATV_REAL / -DATV_INT, which were never
@@ -101,7 +101,7 @@ set_property(CACHE ATV_REAL_WORK PROPERTY STRINGS float double)
 
 # Default bigbig (64-bit IDs) preserves the legacy always-int64 tag width, so
 # the default build is byte-identical to pre-migration. smallbig (32-bit IDs,
-# the LAMMPS default + molpy's on-disk tag width) is the memory-saving opt-in.
+# molpy's on-disk tag width) is the memory-saving opt-in.
 set(ATV_ID_SIZE "bigbig" CACHE STRING "Global-ID integer width: bigbig (64-bit IDs, default) or smallbig (32-bit IDs)")
 set_property(CACHE ATV_ID_SIZE PROPERTY STRINGS smallbig bigbig)
 
@@ -306,7 +306,7 @@ set(ATOMIVERSE_SRCS
     src/cpu/observe/elastance_observer.cpp
     src/cpu/observe/voronoi_volume.cpp
 
-    # CPU MPI communication subsystem (LAMMPS-shaped, ATV::cpu::comm::*)
+    # CPU MPI communication subsystem (ATV::cpu::comm::*)
     src/cpu/communication/atom_pack.cpp
     src/cpu/communication/bcast_frame.cpp
     src/cpu/communication/comm_brick.cpp
@@ -658,8 +658,8 @@ endif()
 if(ATV_BUILD_KSPACE)
     list(APPEND ATOMIVERSE_SRCS
         src/cpu/longrange/pme.cpp
-        src/cpu/longrange/grid_remap.cpp # LAMMPS remap_3d port (MPI)
-        src/cpu/longrange/pencil_fft.cpp # LAMMPS fft_3d port (MPI)
+        src/cpu/longrange/grid_remap.cpp # pencil remap (MPI)
+        src/cpu/longrange/pencil_fft.cpp # pencil FFT (MPI)
         src/cpu/longrange/lj_pme.cpp
         src/cpu/longrange/pppm.cpp) # true Hockney–Eastwood PPPM (r2c + HE green)
 
@@ -1035,7 +1035,7 @@ if(ATV_BUILD_HF)
             target_link_libraries(atomiverse PUBLIC CUDA::cufft)
         endif()
     endif()
-    # Preserve PySCF's separate operations at saturated Becke switches.
+    # Keep the separate operations at saturated Becke switches.
     set_property(SOURCE src/cpu/scf/grid.cpp APPEND PROPERTY
         COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>")
     target_compile_definitions(atomiverse PUBLIC ATV_HAS_HF)
@@ -1053,7 +1053,7 @@ if(ATV_BUILD_HF OR ATV_BUILD_PW)
         src/cpu/xc/wb97m/kernel.cpp
         src/cpu/xc/xc_gga.cpp
         src/cpu/xc/pade.cpp)
-    # Match the libxc oracle rounding at density/sigma/tau endpoints.
+    # Keep the reference rounding at density/sigma/tau endpoints.
     set_property(SOURCE src/cpu/xc/wb97m/kernel.cpp APPEND PROPERTY
         COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>")
 endif()
@@ -1068,8 +1068,8 @@ if(ATV_BUILD_GPW)
             "ATV_BUILD_GPW=ON requires ATV_BUILD_PW=ON (FFTW plane-wave stack).")
     endif()
     # GPW = Gaussian basis + density collocated on a uniform FFT grid +
-    # analytic GTH pseudopotentials, targeting CP2K Quickstep parity.
-    # Incremental build-out: the CP2K data-file readers come first
+    # analytic GTH pseudopotentials.
+    # Incremental build-out: the parameter-file readers come first
     # (dependency-free, std-only); grid collocation / GTH integrals / MT
     # Poisson / SCF land in later tasks.
     target_sources(atomiverse PRIVATE
@@ -1258,7 +1258,7 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/ts_dispersion.cu
             src/cuda/planewave/pw_solver.cu
         )
-        # Preserve the LibXC endpoint partials without changing native PBE.
+        # Keep the low-density endpoint partials without changing native PBE.
         set_property(SOURCE src/cuda/xc/internal/pbe_spin_grid.cu APPEND PROPERTY
             COMPILE_OPTIONS "$<$<CUDA_COMPILER_ID:NVIDIA>:--fmad=false>")
         if(ATV_BUILD_CUDA)
