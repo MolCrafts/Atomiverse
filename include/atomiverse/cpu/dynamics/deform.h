@@ -17,47 +17,25 @@ namespace ATV {
 namespace cpu {
 namespace md {
 
-/// @brief Uniaxial affine deformation -- aligned with LAMMPS `fix deform`.
+/// @brief Uniaxial affine deformation.
 ///
-/// `Deform` reproduces the per-axis strain control of LAMMPS
-/// `lammps/src/fix_deform.cpp` for the two uniaxial-tension modes
+/// `Deform` controls the strain of one axis in the two uniaxial-tension modes
 /// `erate` and `trate`. At each `initial_integrate` call it sets the
-/// chosen box edge to a target length and affinely remaps every owned
-/// atom's coordinate along that axis (= LAMMPS `remap x`, the default).
-/// Multi-rank: every rank applies the same deterministic scaling, so the
-/// box stays consistent across ranks without any explicit collective.
+/// chosen box edge to a target length and affinely remaps every owned atom's
+/// coordinate along that axis (the default). Multi-rank: every rank applies the
+/// same deterministic scaling, so the box stays consistent across ranks without
+/// any explicit collective.
 ///
-/// **Reference length `L0` (load-bearing).** LAMMPS `fix deform`
-/// snapshots the deformed box edge length at the time the fix is *issued*
-/// -- `set[i].lo_start` / `set[i].hi_start` are captured in
-/// `FixDeform::init()` from `domain->boxlo/boxhi`, NOT from the
-/// simulation-initial box. `Deform` mirrors this: it snapshots `L0` for
-/// the deformed axis on the *first* `launch()` (Deform activation) and
-/// records that step as the time origin. Strain is therefore referenced
-/// to the box at Deform activation, even if earlier MD stages (e.g. an
-/// NPT compression) changed the box edge first.
+/// **Reference length `L0` (load-bearing).** `Deform` snapshots `L0` for the
+/// deformed axis on the *first* `launch()` (Deform activation) and records that
+/// step as the time origin. Strain is therefore referenced to the box at Deform
+/// activation, even if earlier MD stages (e.g. an NPT compression) changed the
+/// box edge first.
 ///
-/// ### LAMMPS `fix deform` correspondence (audit verdict table)
-///
-/// Audited against `lammps/src/fix_deform.cpp` (fetched verbatim from
-/// the LAMMPS `stable` branch). Functions cited: `FixDeform::init()`
-/// (the `lo_start`/`hi_start` snapshot and ERATE/TRATE `lo_stop`/
-/// `hi_stop` setup) and `FixDeform::apply_strain()` (the per-step
-/// `lo_target`/`hi_target` update).
-///
-/// | Aspect              | LAMMPS `fix deform`                              | `cpu::md::Deform`                         | Verdict  |
-/// |---------------------|--------------------------------------------------|-------------------------------------------|----------|
-/// | Strain mode         | `erate` = engineering, `trate` = true strain     | `Mode::erate` / `Mode::trate` enum        | aligned  |
-/// | `erate` formula     | `L(t) = L0*(1 + R*t_elapsed)` (engineering)      | `L = L0*(1 + R*t_elapsed)`                | aligned  |
-/// | `trate` formula     | `L(t) = L0*exp(R*t_elapsed)` (true / log strain) | `L = L0*exp(R*t_elapsed)`                 | aligned  |
-/// | Reference length L0 | snapshotted at fix issue (`init()`)              | snapshotted at first `launch()`           | aligned  |
-/// | Time origin         | elapsed from fix-issue step                      | elapsed from activation step              | aligned  |
-/// | Sign convention     | `+R` = stretch, `-R` = compress                  | `+rate` = stretch, `-rate` = compress     | aligned  |
-/// | Axis selection      | per-axis `x`/`y`/`z` keywords                    | `int axis` (0 = x, 1 = y, 2 = z)          | aligned  |
-/// | Remap               | `remap x` (default) -- affine atom remap         | always affine remap (= `remap x`)         | aligned  |
-/// | `remap none` / `v`  | optional non-affine remap modes                  | not here; `NvtSllod` owns `remap v`       | gap      |
-/// | `vel`/`final`/`delta` modes | absolute-velocity / target-length modes  | not supported (deferred, out of scope)    | gap      |
-///
+/// A positive rate stretches, a negative one compresses. `axis` is 0 = x, 1 =
+///y, 2 = z. The remap of positions is always affine; the remap of velocities
+///lives in `NvtSllod`. Velocity, final-length and change-of-length modes are
+///not supported.
 /// `erate` and `trate` coincide only to first order in `R*t`; `trate`
 /// holds a constant *relative* rate `L_dot/L = R`.
 ///
@@ -65,7 +43,7 @@ namespace md {
 /// NoseHoover (+100).
 class Deform : public cpu::Component, public cpu::TimestepConsumer {
   public:
-    /// @brief A LAMMPS fix-like step reports under Modify.
+    /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
     ProfileCategory profile_category() const override {
         return ProfileCategory::modify;
@@ -80,13 +58,13 @@ class Deform : public cpu::Component, public cpu::TimestepConsumer {
         dt_ = timestep;
     }
 
-    /// @brief Per-axis strain mode -- mirrors LAMMPS `fix deform` keywords.
+    /// @brief Strain mode.
     enum class Mode {
         /// Engineering strain: target edge `L = L0*(1 + R*t_elapsed)`,
-        /// referenced to the activation-time length `L0`. LAMMPS `erate`.
+        /// referenced to the activation-time length `L0`.
         erate,
-        /// True (logarithmic) strain: target edge `L = L0*exp(R*t_elapsed)`,
-        /// a constant relative rate `L_dot/L = R`. LAMMPS `trate`.
+        /// True (logarithmic) strain: target edge `L = L0*exp(R*t_elapsed)`, a
+        /// constant relative rate `L_dot/L = R`.
         trate,
     };
 

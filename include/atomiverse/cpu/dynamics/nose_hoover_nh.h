@@ -1,7 +1,7 @@
 /// @file cpu/dynamics/nose_hoover_nh.h
-/// @brief CPU port of LAMMPS FixNH: `fix npt` (thermostat and barostat,
-///        optional temperature ramp), `fix nph` (barostat only) or
-///        `fix nvt` (thermostat only); the barostat isotropic or per-axis.
+/// @brief CPU Nosé-Hoover-chain integrator (Martyna-Tobias-Klein): NPT
+///        (thermostat and barostat, optional temperature ramp), NPH (barostat
+///        only) or NVT (thermostat only); the barostat isotropic or per-axis.
 #pragma once
 
 #include <array>
@@ -18,36 +18,29 @@ namespace ATV {
 namespace cpu {
 namespace md {
 
-/// @brief LAMMPS FixNH (Martyna-Tobias-Klein) with Nosé-Hoover chains.
+/// @brief Martyna-Tobias-Klein integrator with Nosé-Hoover chains.
 ///
-/// With `tau_T > 0` mirrors LAMMPS `fix npt temp T_target T_stop tau_T iso
-/// P_target P_target tau_P`. With `tau_T == 0` there is no atom thermostat
-/// and it mirrors `fix nph iso P_target P_target tau_P` (FixNH with
-/// `tstat_flag = 0`): the barostat and its chain run unchanged, and their
-/// masses use the reference temperature t0 — `T_target` when positive
-/// (LAMMPS `ptemp`), otherwise the temperature at the first build (LAMMPS
-/// default). t0 is fixed at the first build and kept across runs, as in
-/// `FixNH::setup`; without a thermostat `T_stop` must stay unset. With
-/// `tau_P == 0` there is no barostat and it mirrors `fix nvt temp T_target
-/// T_stop tau_T` (FixNH with `pstat_flag = 0`): the atom chain, kicks and
-/// drift run unchanged; the box, the barostat chain and the virial are not
-/// touched.
-/// Each of the two NHC objects (one for the atom
-/// KE, one for the barostat KE) is a **Nosé-Hoover chain of length M**
-/// (default `M = 3`, matching LAMMPS `mtchain`/`mpchain`). The chain
-/// provides natural damping of the innermost thermostat-momentum
-/// oscillation that a single-chain integrator cannot absorb, which is
-/// what keeps an over-compressed start-state (large `P_target − P_int`)
-/// from producing the 8000 K-then-freeze ringing an amorphous-polyethylene
-/// LAMMPS comparison exhibited under length-1 chains.
+/// With `tau_T > 0` and `tau_P > 0` it samples NPT. With `tau_T == 0` there is
+/// no atom thermostat (NPH): the barostat and its chain run unchanged, and
+/// their masses use the reference temperature t0 — `T_target` when positive,
+/// otherwise the temperature at the first build (default). t0 is fixed at the
+/// first build and kept across runs; without a thermostat `T_stop` must stay
+/// unset. With `tau_P == 0` there is no barostat (NVT): the atom chain, kicks
+/// and drift run unchanged; the box, the barostat chain and the virial are not
+/// touched. Each of the two NHC objects (one for the atom KE, one for the
+/// barostat KE) is a **Nosé-Hoover chain of length M** (default `M = 3`). The
+/// chain provides natural damping of the innermost thermostat-momentum
+/// oscillation that a single-chain integrator cannot absorb, which is what
+/// keeps an over-compressed start-state (large `P_target − P_int`) from
+/// ringing: amorphous polyethylene went to 8000 K and froze again under
+/// length-1 chains.
 ///
 /// Algorithm (Tuckerman 2006, *J. Phys. A* 39, 5629; Shinoda 2004,
 /// *Phys. Rev. B* 69, 134103):
 ///
 /// Trotter splitting per timestep `dt`. The outer-NHC pair runs
-/// baro-then-atoms on the front half and atoms-then-baro on the back
-/// half — required for symmetric Trotter and matches LAMMPS
-/// `fix_nh.cpp::initial_integrate` / `final_integrate` ordering:
+/// baro-then-atoms on the front half and atoms-then-baro on the back half —
+/// required for a symmetric Trotter step:
 ///
 ///     [P1] NHC-baro step       (dt/2)   updates η_b, η̇_b; scales ε̇
 ///     [P2] NHC-atom step       (dt/2)   updates η_t, η̇_t; scales v
@@ -67,13 +60,9 @@ namespace md {
 ///
 ///     G_ε = [V·(P_internal - P_target) + 2·KE/(3·N_atoms)] / axis_mass
 ///
-/// with `P_internal = (σ_xx + σ_yy + σ_zz) / (3V)` — the LAMMPS-standard
-/// pressure-tensor convention (positive trace ⇔ compressive). `P_target`
-/// uses the same sign convention as LAMMPS `fix npt iso`, so passing
-/// `P_target = 0` matches LAMMPS at the same setpoint. Since
-/// `lammps-api-align-04` this is the SAME sign convention used by
-/// `cpu::md::Barostat` (Berendsen) and LAMMPS `compute pressure`: a single positive-trace-is-compressive
-/// convention holds across every Atomiverse pressure component.
+/// with `P_internal = (σ_xx + σ_yy + σ_zz) / (3V)`, positive when compressive.
+/// `P_target` has the same sign, as has every other pressure component of the
+/// project, for example `cpu::md::Barostat` (Berendsen).
 ///
 /// Phase distribution:
 ///
@@ -83,55 +72,11 @@ namespace md {
 ///                                 (after `Reduce @ -50` so
 ///                                  pressure & KE are global)
 ///
-/// ── LAMMPS correspondence ───────────────────────────────────────────
-///
-/// Reference: LAMMPS `src/fix_nh.cpp` (github.com/lammps/lammps,
-/// release 22 Jul 2025). Atomiverse implements the same MTK scheme;
-/// each helper maps to a `FixNH` method:
-///
-///   | Atomiverse (this class)        | LAMMPS `FixNH` (`src/fix_nh.cpp`) |
-///   |--------------------------------|-----------------------------------|
-///   | `build()` (Q/W mass init)      | `FixNH::setup()`                  |
-///   | `launch()` initial_integrate   | `FixNH::initial_integrate()`      |
-///   | `launch()` final + end_of_step | `FixNH::final_integrate()`        |
-///   | `nhc_atoms_half()`             | `FixNH::nhc_temp_integrate()`     |
-///   | `nhc_baro_half()`              | `FixNH::nhc_press_integrate()`    |
-///   | `update_eps_dot()`             | `FixNH::nh_omega_dot()`           |
-///   | `scale_v_by_baro()`            | `FixNH::nh_v_press()`             |
-///   | `kick_v_by_force()`            | `FixNH::nve_v()` (+ `nve_x()`)    |
-///   | `propagate_x_and_box()`        | `FixNH::nve_x()` + `FixNH::remap()`|
-///
-/// ── Per-parameter audit (`lammps-api-align-04`) ──────────────────────
-///
-/// Every constructor parameter maps to a `fix npt` keyword. Audit verdict —
-/// each row checked against `src/fix_nh.cpp` (branch `stable`):
-///
-///   | Parameter        | LAMMPS `fix npt` keyword            | Verdict |
-///   |------------------|-------------------------------------|---------|
-///   | `T_target`       | `temp Tstart ...` (ramp start)      | aligned |
-///   | `T_stop`         | `temp ... Tstop ...` (ramp end)     | aligned |
-///   | `tau_T`          | `temp ... ... Tdamp`                | aligned |
-///   | `P_target`       | `iso Pstart Pstop` (here Pstart==Pstop) | aligned |
-///   | `tau_P`          | `iso ... ... Pdamp`                 | aligned |
-///   | `dt`             | `timestep` (global, not a fix arg)  | aligned |
-///   | `drag`           | `drag Df`                           | aligned |
-///   | `mtchain`        | `mtchain N` (thermostat NHC length) | aligned |
-///   | `mpchain`        | `mpchain N` (barostat NHC length)   | aligned |
-///   | `couple_axis`    | `x`/`y`/`z` per-axis `p_flag[]`     | aligned |
-///
-/// Pressure-sign verdict: `NoseHooverNH` already uses the LAMMPS
-/// `compute pressure` convention `P = +trace(σ)/(3V)`, positive ⇔
-/// compressive — no change. This is the reference sign for the whole
-/// `lammps-api-align-04` link. **Audit only — no code change here;**
-/// the MTK algorithm itself was aligned in `msu-pe-align-01-aniso-npt`.
-///
 /// ── Anisotropic per-axis barostat (msu-pe-align-01) ──────────────────
-///
 /// `couple_axis` (`std::array<bool,3>`, default `{true,true,true}`)
 /// selects which of x, y, z are barostatted. The barostat momentum is a
-/// per-axis vector `ε̇_α` (member `eps_dot_`), mirroring LAMMPS's per-axis
-/// `omega_dot[]` and `p_flag[]`. For each active axis α the driving force
-/// is the MTK per-axis form
+/// per-axis vector `ε̇_α` (member `eps_dot_`). For each active axis α the
+/// driving force is the MTK per-axis form
 ///
 ///     G_{ε,α} = [V·(P_α − P_target) + 2·KE_active/(pdim·N_atoms)] / axis_mass
 ///
@@ -140,10 +85,9 @@ namespace md {
 ///
 /// ── Couple xy + constant surface tension (surface-tension-coupling) ─
 ///
-/// `set_couple_xy(true)` mirrors LAMMPS `fix npt … couple xy`: average
-/// the lateral stresses \f$(P_{xx}+P_{yy})/2\f$, keep
-/// \f$\dot\varepsilon_x=\dot\varepsilon_y\f$, and leave \f$z\f$ independent
-/// (no full-ISO three-axis pressure average).
+/// `set_couple_xy(true)` couples x and y: average the lateral stresses
+/// \f$(P_{xx}+P_{yy})/2\f$, keep \f$\dot\varepsilon_x=\dot\varepsilon_y\f$, and
+/// leave \f$z\f$ independent (no full-ISO three-axis pressure average).
 ///
 /// `set_surface_tension(γ, n_surf)` enables couple-xy and the constant
 /// surface-tension (NPγT) lateral target
@@ -157,8 +101,7 @@ namespace md {
 ///
 /// `T_stop` (default folds to `T_target` when < 0) enables a linear thermostat
 /// setpoint ramp. With the run span `[nfirst, nlast]` supplied via
-/// `set_run_span()` (mirrors LAMMPS capturing `update->beginstep` /
-/// `endstep` at run setup), the live setpoint each step is
+/// `set_run_span()`, the live setpoint each step is
 ///
 ///     delta    = (step − nfirst) / (nlast − nfirst)   ∈ [0,1]
 ///     T_target = T_start + delta·(T_stop − T_start)
@@ -174,16 +117,16 @@ namespace md {
 class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
   public:
     /// @brief Construct the FixNH integrator (parameters assigned immediately).
-    /// @param T_target Target temperature [run temperature units] (also ramp start). With
-    ///                 `tau_T == 0`: the barostat reference temperature
-    ///                 (LAMMPS `ptemp`); <= 0 takes the starting temperature.
-    /// @param tau_T Thermostat coupling time [run time units] (LAMMPS Tdamp); 0 turns
-    ///              the atom thermostat off (`fix nph`).
-    /// @param P_target Target pressure [style pressure] (LAMMPS sign, positive compressive).
-    /// @param tau_P Barostat coupling time [run time units] (LAMMPS Pdamp); 0 turns
-    ///              the barostat off (`fix nvt`).
+    /// @param T_target Target temperature [run temperature units] (also ramp
+    ///                 start). With `tau_T == 0`: the barostat reference
+    ///                 temperature; <= 0 takes the starting temperature.
+    /// @param tau_T Thermostat coupling time [run time units]; 0 turns the atom
+    ///              thermostat off (NPH).
+    /// @param P_target Target pressure [style pressure] (positive compressive).
+    /// @param tau_P Barostat coupling time [run time units]; 0 turns the
+    ///              barostat off (NVT).
     /// @param dt Timestep [run time units].
-    /// @param drag Empirical NHC drag (LAMMPS drag); 0 disables.
+    /// @param drag Empirical NHC drag; 0 disables.
     /// @param mtchain Atom-NHC chain length (default 3).
     /// @param mpchain Baro-NHC chain length (default 3).
     /// @param couple_axis Per-axis barostat enable {x,y,z}.
@@ -193,9 +136,8 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
                  std::array<bool, 3> couple_axis = {true, true, true},
                  double T_stop = -1.0);
 
-    /// @brief Set the temperature-ramp run span `[nfirst, nlast]` (in MD
-    ///        step indices), mirroring LAMMPS `update->beginstep` /
-    ///        `update->endstep` captured at run setup.
+    /// @brief Set the temperature-ramp run span `[nfirst, nlast]` (in MD step
+    ///        indices), captured at run setup.
     ///
     /// Must be called before the driver's `run()` if a ramp
     /// (`T_stop != T_target`) is configured. With the default span
@@ -212,7 +154,7 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
         return *this;
     }
 
-    /// @brief Enable LAMMPS-style `couple xy` (lockstep \f$L_x,L_y\f$).
+    /// @brief Enable x-y coupling (lockstep \f$L_x,L_y\f$).
     /// @param on When true, average lateral pressures and force
     ///           \f$\dot\varepsilon_x=\dot\varepsilon_y\f$.
     /// @return `*this` for chaining.
@@ -241,11 +183,11 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     /// @brief Number of planar interfaces in the surface-tension formula.
     int n_surfaces() const { return n_surfaces_; }
 
-    /// @brief The barostat reads the virial; `fix nvt` does not.
+    /// @brief The barostat reads the virial; NVT does not.
     bool requires_system_stress() const override { return barostat_; }
     std::string name() const override { return "nose_hoover_nh"; }
-    /// @brief LAMMPS FixNH rRESPA hooks (chains and barostat outermost,
-    ///        kicks on every level, remap and drift innermost).
+    /// @brief rRESPA hooks (chains and barostat outermost, kicks on every
+    ///        level, remap and drift innermost).
     bool supports_respa() const override { return true; }
     /// @brief Whether the atom thermostat runs (`tau_T > 0`).
     /// @return True when temperature coupling is enabled.
@@ -288,14 +230,15 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
   private:
     double nktv2p_ = 1.0; ///< The run's nktv2p (pressure → energy/volume).
     // Configuration
-    double T_target_; ///< Ramp start temperature [K] (LAMMPS `t_start`).
-    double T_stop_;   ///< Ramp end temperature [K] (LAMMPS `t_stop`).
+    double T_target_; ///< Ramp start temperature [K].
+    double T_stop_;   ///< Ramp end temperature [K].
     double tau_T_;
-    /// @brief LAMMPS `tstat_flag`: false for `tau_T == 0` (`fix nph`).
+    /// @brief Whether atoms are thermostatted: false for `tau_T == 0` (NPH).
     bool thermostat_;
-    /// @brief LAMMPS `pstat_flag`: false for `tau_P == 0` (`fix nvt`).
+    /// @brief Whether the cell is barostatted: false for `tau_P == 0` (NVT).
     bool barostat_;
-    /// @brief LAMMPS `t0` [K] without a thermostat; 0 until the first build.
+    /// @brief Reference temperature t0 [K] without a thermostat; 0 until the
+    /// first build.
     double t0_ = 0.0;
     double P_target_;
     double tau_P_;
@@ -303,21 +246,22 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     double drag_;
     int mtchain_;
     int mpchain_;
-    /// @brief Per-axis barostat enable flags `{x,y,z}` — LAMMPS `p_flag`.
+    /// @brief Per-axis barostat enable flags `{x,y,z}`.
     std::array<bool, 3> couple_axis_;
-    /// @brief Count of `true` entries in `couple_axis_` — LAMMPS `pdim`.
+    /// @brief Count of `true` entries in `couple_axis_`.
     int pdim_ = 3;
     /// @brief Number of independent strain rates, which the barostat chain
     /// thermostats: one when all three edges move together.
     int strain_dof() const { return pdim_ == 3 && !couple_xy_ ? 1 : pdim_; }
-    /// @brief LAMMPS `couple xy`: lockstep lateral edges + average \f$P_{xx},P_{yy}\f$.
+    /// @brief x-y coupling: lockstep lateral edges + average
+    /// \f$P_{xx},P_{yy}\f$.
     bool couple_xy_ = false;
     /// @brief Target surface tension [eV/Å²]; 0 disables the \f$P_\perp\f$ offset.
     double gamma_ = 0.0;
     /// @brief Surfaces in \f$\gamma\f$ formula (default 2 for one slab + PBC).
     int n_surfaces_ = 2;
 
-    // Temperature-ramp run span (LAMMPS `update->beginstep` / `endstep`).
+    // Temperature-ramp run span.
     std::int64_t nfirst_ = 0; ///< First MD step of the run.
     std::int64_t nlast_ = 0;  ///< Last MD step of the run.
     /// @brief Live thermostat setpoint [K], interpolated each step from
@@ -335,7 +279,7 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     double boltz_ = 1.0;            ///< The run's boltz, cached at build().
     std::vector<double> Q_t_;       ///< Atom-NHC masses per chain link [eV·fs²]
     std::vector<double> Q_b_;       ///< Baro-NHC masses per chain link [eV·fs²]
-    double reference_volume_ = 0.0; ///< FixNH::vol0 at setup.
+    double reference_volume_ = 0.0; ///< Cell volume at setup.
     double axis_mass_ = 0.0;        ///< Barostat mass [eV·fs²]
 
     std::vector<double> eta_t_dotdot_, eta_b_dotdot_;
@@ -345,10 +289,10 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     std::vector<double> eta_t_;     ///< Atom-NHC positions
     std::vector<double> eta_b_dot_; ///< Baro-NHC momenta [1/fs]
     std::vector<double> eta_b_;     ///< Baro-NHC positions
-    /// @brief Per-axis box log-length momenta `ε̇_{x,y,z}` [1/fs] —
-    /// LAMMPS `omega_dot[0..2]`. An axis with `couple_axis_[α]==false`
-    /// stays exactly 0. For the all-axes-coupled case all three entries
-    /// are equal and the integrator reduces to the isotropic scheme.
+    /// @brief Per-axis box log-length momenta `ε̇_{x,y,z}` [1/fs]. An axis with
+    /// `couple_axis_[α]==false` stays exactly 0. For the all-axes-coupled case
+    /// all three entries are equal and the integrator reduces to the isotropic
+    /// scheme.
     std::array<double, 3> eps_dot_ = {0.0, 0.0, 0.0};
 
     // Cached global kinetic energy carried between phases
@@ -364,9 +308,8 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     ///        axis's driving pressure carries its own kinetic diagonal,
     ///        which is what keeps the per-axis Trotter split symplectic.
     std::array<double, 3> compute_axis_KE(const cpu::LaunchContext& ctx) const;
-    /// @brief Interpolate the live thermostat setpoint for `step`,
-    ///        mirroring LAMMPS `fix_nh.cpp::compute_temp_target()`.
-    ///        Updates `T_live_` and `kT_`.
+    /// @brief Interpolate the live thermostat setpoint for `step`. Updates
+    ///        `T_live_` and `kT_`.
     void compute_temp_target(BigInt step);
     void nhc_atoms_half(const cpu::LaunchContext& ctx, double half_dt);
     void nhc_baro_half(double half_dt);
@@ -376,8 +319,8 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     ///        follows in the same sweep. Zero for the kick alone.
     void kick_v_by_force(const cpu::LaunchContext& ctx, double half_dt,
                          double drift = 0.0);
-    /// @brief `FixNH::nve_x` inside the two half `remap`s: the barostat's
-    ///        drift (without one, `kick_v_by_force` drifts).
+    /// @brief The barostat's drift, inside the two half remaps of the cell
+    ///        (without one, `kick_v_by_force` drifts).
     /// @param dt Drift step: the run step, or the innermost rRESPA step.
     void propagate_x_and_box(const cpu::LaunchContext& ctx, double dt);
     /// @brief The conserved MTK extended Hamiltonian — written to

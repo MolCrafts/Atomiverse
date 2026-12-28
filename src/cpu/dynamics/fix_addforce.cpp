@@ -19,7 +19,7 @@ void FixAddForce::launch(const cpu::LaunchContext& ctx) {
     const double fz_add = Fz;
     const int tid = type_id;
 
-    // Unwrapped energy needs orthorhombic image · L (LAMMPS domain->unmap).
+    // Unwrapped energy needs orthorhombic image · L.
     if (!f.box.is_orthorhombic()) {
         throw std::runtime_error(
             "FixAddForce: triclinic boxes are not supported in this foothold "
@@ -58,7 +58,7 @@ void FixAddForce::launch(const cpu::LaunchContext& ctx) {
             static_cast<double>(y[i]) + static_cast<double>(image(i, 1)) * ly;
         const double zu =
             static_cast<double>(z[i]) + static_cast<double>(image(i, 2)) * lz;
-        // U += -F · r^u  (LAMMPS foriginal[0] constant path)
+        // U += -F · r^u (constant path)
         u -= fx_add * xu + fy_add * yu + fz_add * zu;
     }
 

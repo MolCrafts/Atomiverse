@@ -1,5 +1,5 @@
 /// @file cpu/dynamics/fix_addforce.h
-/// @brief CPU constant external force — LAMMPS-equivalent `fix addforce`.
+/// @brief CPU constant external force on the atoms of one type.
 #pragma once
 
 #include <string>
@@ -16,8 +16,7 @@ namespace md {
 
 /// @brief Add a constant force to atoms of one type (metal units).
 ///
-/// Mirrors LAMMPS `fix addforce fx fy fz` for the **constant** force path
-/// (`lammps/src/fix_addforce.cpp`, group = one atom type):
+/// For every selected atom:
 ///
 ///   \[
 ///     \mathbf{F}_i \mathrel{+}= \mathbf{F}^{\mathrm{add}},\qquad
@@ -29,17 +28,16 @@ namespace md {
 /// (\(\mathbf{r}^{\mathrm{u}} = \mathbf{r} + \mathrm{image}\cdot\mathbf{L}\));
 /// triclinic unwrap is not supported in this foothold (throws if non-ortho).
 ///
-/// Bound by default at `md::Phase::post_force` (LAMMPS POST_FORCE mask) so
-/// pair / bonded / kspace forces accumulate first. For single-point
-/// Evaluate, register explicitly:
+/// Bound by default at `md::Phase::post_force` so pair / bonded / kspace forces
+/// accumulate first. For single-point Evaluate, register explicitly:
 /// `eval.on(evaluate::Phase::evaluate).add(FixAddForce{Fx,Fy,Fz,type})`.
 ///
-/// ── Not in scope (see spec `constant-force-pull-ion`) ────────────────
-/// variable (`v_`) forces, region keyword, `energy v_…`, RESPA level,
-/// LAMMPS `fix smd` spring/CV path, virial tally for the added force.
+/// ── Not in scope (see spec `constant-force-pull-ion`) ──────────────── forces
+/// that vary in space or time, region selection, a user-defined energy, the
+/// RESPA level, a pulling spring, and a virial tally for the added force.
 class FixAddForce : public cpu::Bias {
   public:
-    /// @param Fx Force x-component [eV/Å] (LAMMPS metal units).
+    /// @param Fx Force x-component [eV/Å] (metal units).
     /// @param Fy Force y-component [eV/Å].
     /// @param Fz Force z-component [eV/Å].
     /// @param type_id Atom type to accelerate (matches `kAtom_type`).

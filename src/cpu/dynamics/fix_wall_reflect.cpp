@@ -31,7 +31,7 @@ void FixWallReflect::launch(const LaunchContext& ctx) {
     const int n = owned_count(ctx);
     const double c = plane_;
     [[maybe_unused]] const int team = device::team_for(n, 4096);
-    // LAMMPS FixWallReflect::wall_particle, specialized by face direction.
+    // One loop per face direction.
     auto reflect = [&]<bool low>() {
 #pragma omp parallel for simd schedule(static)                                 \
     num_threads(team) if (parallel : team > 1)

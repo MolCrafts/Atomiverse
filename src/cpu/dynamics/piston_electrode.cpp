@@ -122,8 +122,8 @@ void PistonElectrode::apply_forces_(cpu::Frame& f) {
 
     last_F_net_ = F_atoms + F_ext + F_damp;
 
-    // Instantaneous pressure from atom forces only (external load is the target).
-    // Reported in the run's pressure unit (LAMMPS: × nktv2p).
+    // Instantaneous pressure from atom forces only (external load is the
+    // target). Reported in the run's pressure unit (× nktv2p).
     last_P_z_ =
         ((side_ == Side::Upper) ? (F_atoms / A) : (-F_atoms / A)) * nktv2p_;
 

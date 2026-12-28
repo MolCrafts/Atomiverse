@@ -36,8 +36,8 @@ void FixGravity::launch(const LaunchContext& ctx) {
     const StorageReal* __restrict z = frame.span(kAtom_z);
     [[maybe_unused]] const int team = device::team_for(n, 4096);
     double energy = 0;
-    // LAMMPS FixGravity::post_force uses stored coordinates even across wraps.
-    // FP64 reduction order may vary with the team (relative gate 1e-8).
+    // The energy uses stored coordinates, even across wraps. FP64 reduction
+    // order may vary with the team (relative gate 1e-8).
     if (ctx.forces_requested) {
         AccReal* __restrict fx = frame.span(kAtom_fx);
         AccReal* __restrict fy = frame.span(kAtom_fy);

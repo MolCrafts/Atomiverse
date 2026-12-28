@@ -1,6 +1,6 @@
 /// @file cpu/dynamics/fix_dfield.h
-/// @brief Displacement-field finite-field MD (MetalWalls D-field):
-///        vacuum foothold and self-consistent constant-D ensemble.
+/// @brief Displacement-field finite-field MD (constant-D field): vacuum
+///        foothold and self-consistent constant-D ensemble.
 #pragma once
 
 #include <string>
@@ -19,8 +19,8 @@ namespace md {
 /// @brief Apply \(\mathbf{D}\) as an external field coupling \(U=-V\mathbf{D}\cdot\mathbf{P}\),
 ///        optionally with Zhang–Sprik constant-D polarization feedback along z.
 ///
-/// Fields are in the run's LAMMPS field unit (V/Å for real and metal), as
-/// for `FixEfield`, and every force is \(q\,E\,\texttt{qe2f}\) with the run's
+/// Fields are in the run's field unit (V/Å for real and metal), as for
+/// `FixEfield`, and every force is \(q\,E\,\texttt{qe2f}\) with the run's
 /// `qe2f`. Default (foothold, vacuum): treat \(\mathbf{E}\equiv\mathbf{D}\)
 /// for force \(F=q E\,\texttt{qe2f}\) on free charges, matching the finite-field electrolyte
 /// path when \(\varepsilon=1\). For const-pot walls compose with
@@ -35,9 +35,9 @@ namespace md {
 /// electric-enthalpy term \(U_D = V (\texttt{qe2f}\,E_z)^2 / (8\pi k_e)\)
 /// enters the energy so that
 /// \(F_{i,z} = -\partial U_D/\partial z_i = q_i\,\texttt{qe2f}\,E_z\) exactly
-/// (\(k_e =\) qqrd2e; \(4\pi k_e P/\texttt{qe2f}\) is a field).
-/// x,y keep the foothold coupling — MetalWalls applies \(D\) along the cell
-/// normal only. Berry-phase / electronic polarization is out of scope.
+/// (\(k_e =\) qqrd2e; \(4\pi k_e P/\texttt{qe2f}\) is a field). x,y keep the
+/// foothold coupling (\(D\) acts along the cell normal). Berry-phase /
+/// electronic polarization is out of scope.
 class FixDfield : public cpu::Bias {
   public:
     /// @param Dx Displacement field x [style field unit; V/Å real/metal]

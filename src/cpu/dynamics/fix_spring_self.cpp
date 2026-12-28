@@ -1,5 +1,6 @@
 /// @file cpu/dynamics/fix_spring_self.cpp
-/// @brief LAMMPS fix_spring_self.cpp (22 Jul 2025), constant stiffness.
+/// @brief Harmonic tether of each atom to its own start position, constant
+///        stiffness.
 #include "atomiverse/cpu/dynamics/fix_spring_self.h"
 
 #include "atomiverse/core/internal/spring_self.h"

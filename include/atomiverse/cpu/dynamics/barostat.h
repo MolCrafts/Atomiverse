@@ -19,49 +19,27 @@ namespace md {
 
 /// @brief Berendsen isotropic pressure coupling (Berendsen et al. 1984).
 ///
-/// LAMMPS-equivalent `fix press/berendsen iso P P Pdamp` (optionally
-/// `... modulus K`). At each call it computes the LAMMPS-standard
-/// pressure from the final kinetic tensor and force virial, before
-/// changing volume V. Positive pressure is compressive.
+/// At each call it computes the pressure from the final kinetic tensor and
+/// force virial, before changing volume V. Positive pressure is compressive.
 ///
-///     P = nktv2p · trace(stress + stress_kinetic) / (3 V)
-///     μ³ = clamp(1 + dt (P − P_target) / (Pdamp · bulk_modulus), 0.5, 2)
+///     P = nktv2p · trace(stress + stress_kinetic) / (3 V) μ³ = clamp(1 + dt (P
+///     − P_target) / (tau_P · bulk_modulus), 0.5, 2)
 ///
-/// The safety clamp limits extreme volume changes. Scaling positions
-/// about zero corresponds to subtracting the moving LAMMPS lower bound.
-/// Remapping preserves velocities and the force for the next half-kick.
+/// The safety clamp limits extreme volume changes. Positions are scaled about
+/// zero. Remapping preserves velocities and the force for the next half-kick.
 ///
 /// Bound at `end_of_step @ -45`, after `Reduce @ -50`. In multi-rank
 /// runs `frame.stress` is the globally-reduced virial after Reduce,
 /// so every rank computes the SAME `μ` and applies the SAME box update --
 /// the box stays consistent across ranks without any extra collective.
 ///
-/// ── LAMMPS correspondence (`src/fix_press_berendsen.cpp`) ────────────
+/// `bulk_modulus` defaults to 10.0, in the run's pressure unit like the target
+/// (real: atm, metal: bar). The earlier default of 1.0 dated from pressures in
+/// eV/Å³, where it meant ~1.6 Mbar; read in bar or atm it made the dilation
+/// ~10⁶ times more aggressive than intended.
 ///
-/// Reference: LAMMPS `src/fix_press_berendsen.cpp`, fetched verbatim
-/// (`github.com/lammps/lammps`, branch `stable`). Per-parameter audit:
-///
-///   | Aspect            | LAMMPS `fix press/berendsen`               | `Barostat` (this class)                        | Verdict   |
-///   |-------------------|--------------------------------------------|------------------------------------------------|-----------|
-///   | Pressure sign     | `P = +trace(σ)/(3V)` (`compute pressure`)  | `P = +trace(σ)/(3V)` — LAMMPS-standard         | aligned   |
-///   | `Pdamp`           | barostat coupling time constant [time]     | `tau_P` [style time]                           | aligned   |
-///   | `bulkmodulus` (β) | `modulus` keyword, default `10.0` (P units)| `bulk_modulus`, default `10.0` [style pressure]| aligned   |
-///   | Dilation formula  | `μ = (1 − dt/Pdamp·(P_t − P)/β)^(1/3)`     | volume factor bounded to [0.5, 2]              | guarded   |
-///   | Box+atom remap    | `remap()` rescales boxlo/hi + coords       | `box.scale_isotropic(μ)` + affine atom rescale | aligned   |
-///   | Parameter order   | `fix press/berendsen iso P P Pdamp`        | ctor `(P_target, tau_P, dt, bulk_modulus)`     | aligned   |
-///
-/// `bulk_modulus` defaults to LAMMPS's `bulkmodulus = 10.0`
-/// (`fix_press_berendsen.cpp:52`), in the run's pressure unit like the
-/// target (real: atm, metal: bar). The earlier default of 1.0 dated from
-/// pressures in eV/Å³, where it meant ~1.6 Mbar; read in bar or atm it made
-/// the dilation ~10⁶ times more aggressive than intended.
-///
-/// Sign-convention note: this `P = +trace/(3V)` matches `NoseHooverNH`
-/// and LAMMPS `compute pressure`. The link `lammps-api-align-04` flipped
-/// the previous `P = −trace/(3V)` here; because the dilation argument was
-/// re-derived together with the sign (`(P_target − P)` instead of
-/// `(P − P_target)`), `μ` is numerically unchanged for the same physical
-/// state — a representation change, not a behaviour change.
+/// Pressure sign: `P = +trace/(3V)`, positive when compressive, as in
+/// `NoseHooverNH`.
 class Barostat : public cpu::Barostat, public cpu::TimestepConsumer {
   public:
     /// @brief Consume the enclosing integrator's timestep [style time].
@@ -74,17 +52,15 @@ class Barostat : public cpu::Barostat, public cpu::TimestepConsumer {
         dt_ = timestep;
     }
 
-    /// @brief LAMMPS `fix press/berendsen`-equivalent isotropic barostat.
-    /// @param P_target     Target pressure [style pressure], LAMMPS-standard sign
-    ///                     (`+trace(σ)/(3V)`, positive ⇔ compressive).
-    ///                     Like LAMMPS, the run's pressure unit (metal: bar, real: atm).
-    /// @param tau_P        Barostat coupling time constant [style time]
-    ///                     (LAMMPS `Pdamp`).
+    /// @brief Isotropic Berendsen barostat.
+    /// @param P_target Target pressure [style pressure](`+trace (σ)/(3V)`,
+    ///                     positive ⇔ compressive). The run's pressure unit
+    ///                     (metal: bar, real: atm).
+    /// @param tau_P Barostat coupling time constant [style time].
     /// @param dt           MD step size [style time].
-    /// @param bulk_modulus Tunable modulus `β` [style pressure] (LAMMPS
-    ///                     `modulus`). Larger ⇒ smaller per-step
-    ///                     rescale ⇒ slower relaxation. Default `10.0`,
-    ///                     the LAMMPS default.
+    /// @param bulk_modulus Tunable modulus `β` [style pressure]. Larger ⇒
+    ///                     smaller per-step rescale ⇒ slower relaxation.
+    ///                     Default `10.0`.
     Barostat(double P_target, double tau_P, double dt,
              double bulk_modulus = 10.0);
 
@@ -108,7 +84,7 @@ class Barostat : public cpu::Barostat, public cpu::TimestepConsumer {
     void set_P_target(double P_target) noexcept { P_target_ = P_target; }
     double P_target() const noexcept { return P_target_; }
 
-    /// @brief Retune the modulus `β` (LAMMPS `bulkmodulus`) at runtime.
+    /// @brief Retune the modulus `β` at runtime.
     void set_bulk_modulus(double bulk_modulus) noexcept {
         bulk_modulus_ = bulk_modulus;
     }

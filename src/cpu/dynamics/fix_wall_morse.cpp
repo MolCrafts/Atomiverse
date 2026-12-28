@@ -4,7 +4,6 @@
 #include <stdexcept>
 
 namespace ATV::cpu::md {
-// LAMMPS stable_22Jul2025 FixWallMorse::precompute and wall_particle.
 FixWallMorse::FixWallMorse(int axis, int side, double wall_pos, double epsilon,
                            double alpha, double r0, double cutoff)
     : wall_{axis,    side,  wall_pos, cutoff,

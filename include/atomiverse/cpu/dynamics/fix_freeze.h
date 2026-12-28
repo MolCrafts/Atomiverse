@@ -1,5 +1,5 @@
 /// @file cpu/dynamics/fix_freeze.h
-/// @brief Immobile atom subset (electrode / wall freeze) — LAMMPS `fix setforce 0`.
+/// @brief Immobile atom subset (electrode / wall freeze).
 #pragma once
 
 #include <array>
@@ -19,26 +19,16 @@ namespace md {
 
 /// @brief Freeze atoms of one type: zero force, zero velocity, restore positions.
 ///
-/// ## LAMMPS correspondence — `fix setforce 0.0 0.0 0.0` (audit: ALIGNED)
+/// After forces are accumulated, selected atoms have \(F \leftarrow 0\). With
+/// zero initial velocities velocity-Verlet then leaves those atoms fixed.
 ///
-/// Mirrors LAMMPS `fix setforce fx fy fz` with all three components zero on a
-/// wall / electrode group (`lammps/src/fix_setforce.cpp`): after forces are
-/// accumulated, selected atoms have \(F \leftarrow 0\). Combined with initial
-/// `velocity wall set 0 0 0`, velocity-Verlet then leaves those atoms fixed.
-///
-/// Atomiverse additionally restores build-time positions after the position
+/// The component also restores build-time positions after the position
 /// half-step and re-zeros velocities after both integrate halves so residual
 /// round-off (or a thermostat force that landed before this component) cannot
-/// creep the wall. That is a strict *superset* of setforce-0 immobility and
-/// matches MetalWalls `mobile = false` electrode practice.
+/// creep the wall.
 ///
-/// | Aspect | LAMMPS | `FixFreeze` | Verdict |
-/// |---|---|---|---|
-/// | Selection | `group` (type/region/id) | single atom `type` ctor arg | ALIGNED for electrode type groups |
-/// | Force zero | `post_force`: \(F=0\) | `post_force @ +1000` | ALIGNED — after physical + Langevin (`+500`) |
-/// | Velocity | caller zeros once | zero after integrate halves + at build | superset (safe) |
-/// | Position | fixed if \(v=F=0\) | restore build-time \(x\) after drift | superset |
-/// | DOF | group does not auto-adjust Ndof | `ConstraintProvider`: 3 per frozen atom | needed for T |
+/// Selection is by one atom type. `ConstraintProvider` reports 3 constrained
+/// degrees of freedom per frozen atom, so the temperature stays right.
 ///
 /// Bindings:
 /// - `post_force @ +1000` — zero forces on frozen type

@@ -55,8 +55,8 @@ void KineticEnergy::launch(const cpu::LaunchContext& ctx) {
         s_yz += m * vy * vz;
     }
 
-    // mass·v² times the run's kinetic_energy scale is energy (LAMMPS compute ke and the
-    // kinetic part of compute pressure, both from the current velocities).
+    // mass·v² times the run's kinetic_energy scale is energy (both from the
+    // current velocities).
     const double mvv2e = ctx.runtime.units.kinetic_energy.scale();
     f.meta.get(kKinetic) = 0.5 * mvv2e * (s_xx + s_yy + s_zz);
     auto& stress = f.meta.get(kStressKinetic);
@@ -129,11 +129,10 @@ InitVelocity::InitVelocity(double temperature, unsigned seed,
     : temperature_(temperature), seed_(seed), dist_(dist) {}
 
 void InitVelocity::build(const cpu::BuildContext& ctx) {
-    // Mirrors LAMMPS `Velocity::create()` (velocity.cpp:160):
+    // Three steps:
     //   1. draw v from `dist` (uniform / gaussian), scale by 1/sqrt(m);
-    //   2. remove COM velocity (`zero_momentum()`, velocity.cpp:738);
-    //   3. rescale so the measured temperature equals the requested T
-    //      (`rescale(t, t_desired)`, velocity.cpp:368).
+    //   2. remove COM velocity;
+    //   3. rescale so the measured temperature equals the requested T.
     //
     // Draw on owned atoms, then remove the GLOBAL COM and rescale with
     // the published global DOF. Rank streams are distinct; initialization
@@ -148,11 +147,11 @@ void InitVelocity::build(const cpu::BuildContext& ctx) {
     StorageReal* __restrict sp_vy = f.span(kAtom_vy);
     StorageReal* __restrict sp_vz = f.span(kAtom_vz);
 
-    // ── 1. draw velocities from the chosen distribution ──────────────
-    // LAMMPS scales the raw draw by `1/sqrt(m)` (velocity.cpp:287-291);
-    // the absolute scale is then fixed by the temperature rescale in
-    // step 3, so the per-component prefactor only needs to be consistent.
-    // Keyed by tag (ATV::md::velocity_create_draws), the CUDA draw.
+    // ── 1. draw velocities from the chosen distribution ────────────── The raw
+    // draw is scaled by `1/sqrt(m)`; the absolute scale is then fixed by the
+    // temperature rescale in step 3, so the per-component prefactor only needs
+    // to be consistent. Keyed by tag (ATV::md::velocity_create_draws), the CUDA
+    // draw.
     std::mt19937 rng(seed_);
     if (multi_rank_dd(ctx.runtime)) {
         std::seed_seq sequence{seed_,
@@ -168,7 +167,7 @@ void InitVelocity::build(const cpu::BuildContext& ctx) {
         sp_vz[i] = draws[3 * i + 2] * s;
     }
 
-    // ── 2. global COM velocity removal (LAMMPS `mom yes` default) ─────
+    // ── 2. global COM velocity removal (the default) ─────
     double vcm_x = 0, vcm_y = 0, vcm_z = 0, mtot = 0;
     for (int i = 0; i < n; ++i) {
         vcm_x += sp_mass[i] * sp_vx[i];
@@ -201,9 +200,9 @@ void InitVelocity::build(const cpu::BuildContext& ctx) {
     }
 
     // ── 3. rescale so the measured temperature equals T exactly ──────
-    // LAMMPS `rescale(t_old, t_new)`: factor = sqrt(t_new / t_old).
-    // KE = 0.5 * mvv2e * sum(m v^2); T = 2*KE / (Ndof * kB) with
-    // Ndof = 3N - 3 (COM removed), matching `compute temp` extra_dof.
+    // factor = sqrt(t_new / t_old). KE = 0.5 * mvv2e * sum(m v^2); T = 2*KE /
+    // (Ndof * kB) with Ndof = 3N - 3 (COM removed), matching `compute temp`
+    // extra_dof.
     double sum_mv2 = 0.0;
     for (int i = 0; i < n; ++i) {
         const double v2 =

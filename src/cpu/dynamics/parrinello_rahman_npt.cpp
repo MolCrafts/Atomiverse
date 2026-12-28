@@ -1,8 +1,5 @@
 /// @file cpu/dynamics/parrinello_rahman_npt.cpp
 /// @brief Full-cell MTK / Parrinello–Rahman NPT integrator.
-/// Initial kinetic-energy setup follows LAMMPS src/fix_nh.cpp,
-/// a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b.
-/// Copyright (2003) Sandia Corporation. GPL-2.0-only.
 
 #include "atomiverse/cpu/dynamics/parrinello_rahman_npt.h"
 
@@ -317,7 +314,7 @@ void ParrinelloRahmanNPT::update_eps_dot(const cpu::LaunchContext& ctx,
 
     // Hydrostatic couple on the diagonal (isotropic target): average the
     // three diagonal pressures so the cubic path collapses to one volume DOF
-    // like NoseHooverNH pdim==3 / LAMMPS couple().
+    // like NoseHooverNH pdim==3.
     {
         const double ave = (1.0 / 3.0)
                            * (static_cast<double>(P_tens(0, 0))

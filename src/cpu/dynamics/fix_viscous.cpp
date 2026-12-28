@@ -1,4 +1,3 @@
-// LAMMPS stable_22Jul2025, src/fix_viscous.cpp, FixViscous::post_force.
 #include "atomiverse/cpu/dynamics/fix_viscous.h"
 
 #include <algorithm>

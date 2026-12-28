@@ -96,10 +96,9 @@ void Berendsen::launch(const cpu::LaunchContext& ctx) {
     // Berendsen 1984 Eq. 11: λ² = 1 + (Δt/τ)(T₀/T − 1).
     //
     // The bracket is unbounded below when T ≫ T₀ over a long coupling step, so
-    // λ² can go negative and the scaling would be imaginary. LAMMPS
-    // `fix_temp_berendsen.cpp` clamps λ to [0.8, 1.25] per step; the same
-    // clamp is applied here so a cold start or a bad initial geometry damps
-    // instead of exploding.
+    // λ² can go negative and the scaling would be imaginary. λ is clamped to
+    // [0.8, 1.25] per step; the same clamp is applied here so a cold start or a
+    // bad initial geometry damps instead of exploding.
     constexpr double kLambdaMin = 0.8;
     constexpr double kLambdaMax = 1.25;
     const double lambda2 = 1.0 + (dt_ / tau_) * (T_live_ / T - 1.0);
@@ -114,9 +113,8 @@ void Berendsen::launch(const cpu::LaunchContext& ctx) {
         sp_vz[i] *= lambda;
     }
 
-    // Cumulative thermostat work. Published to kConserved the way LAMMPS folds
-    // `ecouple` into `econserve` — a diagnostic sum, not a Hamiltonian
-    // invariant (see the class note).
+    // Cumulative thermostat work. Published to kConserved as a diagnostic sum,
+    // not a Hamiltonian invariant (see the class note).
     const double ke_after = lambda * lambda * ke;
     thermostat_energy_ += -(ke_after - ke);
     f.meta.get(kConserved) =

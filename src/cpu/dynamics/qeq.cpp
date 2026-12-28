@@ -1,5 +1,5 @@
 /// @file cpu/dynamics/qeq.cpp
-/// @brief QEq / fluctuating-charge equilibration (LAMMPS `fix qeq/point` twin).
+/// @brief QEq / fluctuating-charge equilibration.
 
 #include "atomiverse/cpu/dynamics/qeq.h"
 

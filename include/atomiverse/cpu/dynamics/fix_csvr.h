@@ -1,12 +1,7 @@
 /// @file cpu/dynamics/fix_csvr.h
-/// @brief CPU CSVR (Bussi) stochastic-velocity-rescaling thermostat —
-///        LAMMPS `fix temp/csvr`, optionally on a type group and with the
-///        `temp/com` bias.
-///
-/// Port reference: LAMMPS `src/EXTRA-FIX/fix_temp_csvr.cpp` and
-/// `src/compute_temp_com.cpp`, e8c4c278a8.
-/// Copyright (2003) Sandia Corporation. Under Contract DE-AC04-94AL85000,
-/// the U.S. Government retains certain rights. GPL-2.0-only.
+/// @brief CPU CSVR (Bussi) stochastic-velocity-rescaling thermostat, optionally
+///        on a type group and with the centre-of-mass velocity removed from the
+///        temperature.
 #pragma once
 
 #include "atomiverse/cpu/component/timestep_protocol.h"
@@ -30,7 +25,6 @@ namespace md {
 ///
 /// Bussi, Donadio, Parrinello, "Canonical sampling through velocity
 /// rescaling", J. Chem. Phys. **126**, 014101 (2007), DOI 10.1063/1.2408420.
-/// CP2K's `&THERMOSTAT TYPE CSVR`; LAMMPS `fix temp/csvr`.
 ///
 /// Once per MD step (end_of_step) the kinetic energy `K` of the thermostat
 /// group is stochastically driven toward `K̄ = ½ N_f k_B T` and the group's
@@ -40,18 +34,16 @@ namespace md {
 /// rank and to `cuda::md::FixCSVR`.
 ///
 /// **Group.** `types` selects the atoms whose force-field type
-/// (`kAtom_type`) is listed; empty = every atom. `N_f = 3 N_g − 3 −
-/// constraints owned by group atoms` (LAMMPS `compute temp` /
-/// `compute temp/com` `dof_compute` with `extra_dof = 3` and
-/// `FixShake::dof(igroup)`); for the whole system this is the driver's
+/// (`kAtom_type`) is listed; empty = every atom.
+/// `N_f = 3 N_g − 3 − constraints owned by group atoms` (three fewer than 3N,
+/// minus the constrained count); for the whole system this is the driver's
 /// `n_dof_global`.
 ///
 /// **Bias.** `TemperatureBias::Com` measures `K` from velocities relative
-/// to the group's centre-of-mass velocity and rescales only that peculiar
-/// part, `v ← v_cm + α (v − v_cm)`, so the group's momentum is untouched
-/// (LAMMPS `fix_modify <fix> temp <compute temp/com>`: `remove_bias`, scale,
-/// `restore_bias`). Several instances (e.g. one per species, each with its
-/// own seed) may be registered on one driver.
+/// to the group's centre-of-mass velocity and rescales only that peculiar part,
+/// `v ← v_cm + α (v − v_cm)`, so the group's momentum is untouched. Several
+/// instances (e.g. one per species, each with its own seed) may be registered
+/// on one driver.
 ///
 /// **Bookkeeping.** Each step adds `−ΔK` of its rescale to the Frame's
 /// persistent `kThermostatEnergy` (Bussi Eq. 15) and publishes
@@ -76,8 +68,7 @@ class FixCSVR : public cpu::Thermostat, public cpu::TimestepConsumer {
 
     /// @brief Whole-system thermostat, no bias.
     /// @param T_start Target / ramp-start temperature [K].
-    /// @param tau     Coupling time constant [fs] (CP2K `TIMECON`, LAMMPS
-    ///                `Tdamp`).
+    /// @param tau Coupling time constant [fs].
     /// @param dt      Timestep [fs].
     /// @param seed    RNG seed; reproducible across rank counts.
     FixCSVR(double T_start, double tau, double dt, std::uint32_t seed);

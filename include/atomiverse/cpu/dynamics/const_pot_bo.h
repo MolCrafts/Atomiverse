@@ -2,10 +2,9 @@
 /// @brief Constant-potential Born–Oppenheimer electrode charge solve (E1/E2).
 ///
 /// Gaussian elastance matrix \(A\), dense Cholesky **or** CG, optional
-/// electroneutrality (LAMMPS ELECTRODE `symm on` / MetalWalls BO), and
-/// optional Kolafa ASPC charge predictor for CG warm-start (MetalWalls E2).
-/// Component on `cpu::md::MD` at `pre_force`; writes electrode charges to
-/// `kAtom_charge`. Not a Driver category and not part of `KSpace*`.
+/// electroneutrality, and optional Kolafa ASPC charge predictor for CG
+/// warm-start. Component on `cpu::md::MD` at `pre_force`; writes electrode
+/// charges to `kAtom_charge`. Not a Driver category and not part of `KSpace*`.
 #pragma once
 
 #include <array>
@@ -28,7 +27,7 @@ namespace md {
 
 /// @brief One electrode group: all atoms of a given type, controlled either
 ///        at fixed applied potential \(\Psi\) [V] (const-Ψ, default) or at
-///        fixed total charge \(Q\) [e] (const-Q, LAMMPS `electrode/conq`).
+///        fixed total charge \(Q\) [e] (const-Q).
 struct ElectrodeGroup {
     int type = 0;     ///< Atom type (matches `kAtom_type`).
     double psi = 0.0; ///< Applied electrostatic potential [V] (const-Ψ).
@@ -58,10 +57,9 @@ struct ElectrodeGroup {
 /// sim.on(md::Phase::pre_force).add(std::move(conp));
 /// @endcode
 ///
-/// Constant-charge control (LAMMPS ELECTRODE `fix electrode/conq` twin):
-/// prescribe each electrode's **total charge** instead of its potential; the
-/// per-site distribution is solved self-consistently and the uniform group
-/// potential \(\Psi_e\) is the response:
+/// Constant-charge control: prescribe each electrode's **total charge** instead
+/// of its potential; the per-site distribution is solved self-consistently and
+/// the uniform group potential \(\Psi_e\) is the response:
 /// @code
 /// cpu::md::ConstPotBO conq(2.0);
 /// conq.add_electrode_charge(/*type=*/1, /*Q [e]=*/-0.5);
@@ -87,7 +85,7 @@ struct ElectrodeGroup {
 /// Set rebuild_matrix_every_step for moving electrodes or a changing cell.
 class ConstPotBO : public cpu::Component {
   public:
-    /// @brief A LAMMPS fix-like step reports under Modify.
+    /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
     ProfileCategory profile_category() const override {
         return ProfileCategory::modify;
@@ -123,8 +121,8 @@ class ConstPotBO : public cpu::Component {
     ConstPotBO add_electrode(int type, double psi) &&;
 
     /// @brief Register one electrode group with its **own** Gaussian width
-    ///        \(\eta_e\) (MetalWalls multi-electrode \(V,\eta\); dissimilar
-    ///        wall materials). Mixed pairs use
+    ///        \(\eta_e\) (several electrodes \(V,\eta\); dissimilar wall
+    ///        materials). Mixed pairs use
     ///        \(\eta_{ij}=\eta_i\eta_j/\sqrt{\eta_i^2+\eta_j^2}\).
     /// @param type Atom type of electrode sites.
     /// @param psi Applied potential [V].
@@ -132,15 +130,14 @@ class ConstPotBO : public cpu::Component {
     ConstPotBO& add_electrode(int type, double psi, double eta) &;
     ConstPotBO add_electrode(int type, double psi, double eta) &&;
 
-    /// @brief Register one **constant-charge** electrode group (LAMMPS
-    ///        ELECTRODE `fix electrode/conq` twin): the group's total charge
-    ///        is constrained to `q_total` and distributed self-consistently
-    ///        over the sites; the uniform group potential \(\Psi_e\) is the
-    ///        response (read via `electrode_potential`). When any const-Q
-    ///        group is registered the `electroneutrality` projection is
-    ///        skipped — the prescribed totals are the charge control (choose
-    ///        targets summing to \(-q_{\mathrm{elyt}}\) for global
-    ///        neutrality).
+    /// @brief Register one **constant-charge** electrode group: the group's
+    ///        total charge is constrained to `q_total` and distributed
+    ///        self-consistently over the sites; the uniform group potential
+    ///        \(\Psi_e\) is the response (read via `electrode_potential`). When
+    ///        any const-Q group is registered the `electroneutrality`
+    ///        projection is skipped — the prescribed totals are the charge
+    ///        control (choose targets summing to \(-q_{\mathrm{elyt}}\) for
+    ///        global neutrality).
     /// @param type Atom type of electrode sites.
     /// @param q_total Finite total charge on the group [e].
     ConstPotBO& add_electrode_charge(int type, double q_total) &;
@@ -227,8 +224,8 @@ class ConstPotBO : public cpu::Component {
     bool electroneutrality =
         true; ///< Project electrode net charge (see global_*).
     /// When true with `electroneutrality`, enforce global neutrality
-    /// \(\sum_i Q_i = -\sum_j q_j^{\mathrm{electrolyte}}\) (MetalWalls /
-    /// Scalfi). When false (default), enforce electrode-only \(\sum Q_i=0\).
+    /// \(\sum_i Q_i = -\sum_j q_j^{\mathrm{electrolyte}}\) (Scalfi). When false
+    /// (default), enforce electrode-only \(\sum Q_i=0\).
     bool global_electroneutrality = false;
     /// When true, after the charge solve accumulate Hellmann–Feynman-style
     /// forces on electrode atoms from electrolyte point charges (fixed-\(Q\)
@@ -236,12 +233,13 @@ class ConstPotBO : public cpu::Component {
     bool write_electrode_forces = false;
     /// Half-range \(R\) of the 2D \(xy\) image block summed directly into the
     /// elastance for planar PBC (0 = primary cell only, min-image), i.e. the
-    /// LAMMPS ELECTRODE madelung / plate_cap real-space image sum. This is a
+    /// real-space Madelung image sum of a plate capacitor. This is a
     /// **convergence knob**: the truncated square-image sum approaches the
-    /// exact 2D-periodic (Ewald / MetalWalls `num_pbc 2`) elastance only as
+    /// exact 2D-periodic elastance only as
     /// \(O(1/R)\), because each pair misses a lattice tail
     /// \(\simeq \pi z_{ij}^{2}/(R\,L\,A_{\mathrm{cell}})\). Required \(R\)
-    /// therefore grows with \((z/L)^2\). Measured against MetalWalls c8ad175d:
+    /// therefore grows with \((z/L)^2\). Measured against a converged
+    /// reference:
     /// - 20 Å electrode gap over a 4.07 Å lateral cell — \(R=200\) is still
     ///   ~1.2 % off, \(R=1280\) is 0.18 % off
     ///   (`regressions/md/thomas-fermi/REFERENCE.md`);
@@ -263,7 +261,7 @@ class ConstPotBO : public cpu::Component {
     double Ez = 0.0;
 
     /// @brief Use conjugate-gradient on \(A Q = \Psi-b\) instead of dense
-    ///        Cholesky (MetalWalls iterative path). Required for ASPC gain.
+    ///        Cholesky. Required for ASPC gain.
     bool use_cg = false;
     /// @brief CG residual tolerance on \(\lVert A Q - \mathrm{rhs}\rVert_2
     ///        / \lVert\mathrm{rhs}\rVert_2\).
@@ -271,22 +269,19 @@ class ConstPotBO : public cpu::Component {
     /// @brief Hard cap on CG iterations; throws if exceeded.
     int max_cg_iters = 500;
     /// @brief Kolafa ASPC order \(K\) for charge warm-start. `0` disables
-    ///        prediction (cold start every step). MetalWalls hard-codes
-    ///        \(K=5\) (six stored charge vectors); \(K=2\) is the cheapest
-    ///        useful setting.
+    ///        prediction (cold start every step). \(K=5\) stores six charge
+    ///        vectors; \(K=2\) is the cheapest useful setting.
     int predictor_order = 0;
     /// Thomas–Fermi screening length \(l_{\mathrm{TF}}\) [Å]. Zero recovers
-    /// perfect-metal BO (MetalWalls / Scalfi). Requires `site_density` > 0
-    /// when positive.
+    /// perfect-metal BO (Scalfi). Requires `site_density` > 0 when positive.
     double l_tf = 0.0;
     /// Electrode site number density \(d\) [1/Å³] for the TF hardness
     /// \(A_{ii}\mathrel{+}= 4\pi k_e l_{\mathrm{TF}}^{2} d\). Au FCC with
     /// \(a_0=4.07\) Å gives \(d = 4/a_0^3 \approx 0.0593\).
     double site_density = 0.0;
-    /// Per-site Voronoi / atomic volumes \(v_i\) [Å³] **indexed by frame
-    /// row** — the MetalWalls `voronoi_volume` companion (Scalfi et al.
-    /// 2020; typically from `cpu::VoronoiVolume` on the bulk electrode
-    /// crystal). When non-empty the TF hardness is per-site,
+    /// Per-site Voronoi / atomic volumes \(v_i\) [Å³] **indexed by frame row**
+    /// (Scalfi et al. 2020; typically from `cpu::VoronoiVolume` on the bulk
+    /// electrode crystal). When non-empty the TF hardness is per-site,
     /// \(A_{ii}\mathrel{+}= 4\pi k_e l_{\mathrm{TF}}^{2}/v_i\); size must
     /// equal the frame's `nlocal` and every electrode row needs \(v_i>0\)
     /// (non-electrode rows are ignored). Exactly one of `site_density` /

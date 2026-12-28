@@ -1,13 +1,12 @@
 /// @file cpu/dynamics/qeq.h
-/// @brief QEq / fluctuating-charge equilibration (LAMMPS `fix qeq/point` twin).
+/// @brief QEq / fluctuating-charge equilibration.
 ///
 /// Electronegativity-equalization charges for electrolyte / molecular systems
-/// (Rappé–Goddard 1991 QEq, MetalWalls capability map §2 "fluctuating-charge /
-/// QEq"). Deliberately **not** the constant-potential electrode solvers
-/// (`ConstPotBO` / `ConstPotCG` / `ConstPotMaZe` solve fixed-Ψ Gaussian
-/// electrodes); QEq equilibrates every parameterized atom against its own
-/// electronegativity. Component on `cpu::md::MD` at `pre_force` — never a
-/// Driver category, never inside `KSpace*`. Writes `kAtom_charge`.
+/// (Rappé–Goddard 1991 QEq). Deliberately **not** the constant-potential
+/// electrode solvers (`ConstPotBO` / `ConstPotCG` / `ConstPotMaZe` solve
+/// fixed-Ψ Gaussian electrodes); QEq equilibrates every parameterized atom
+/// against its own electronegativity. Component on `cpu::md::MD` at `pre_force`
+/// — never a Driver category, never inside `KSpace*`. Writes `kAtom_charge`.
 #pragma once
 
 #include <array>
@@ -46,7 +45,7 @@ namespace md {
 /// @endcode
 class QEq : public cpu::Component {
   public:
-    /// @brief A LAMMPS fix-like step reports under Modify.
+    /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
     ProfileCategory profile_category() const override {
         return ProfileCategory::modify;
@@ -74,7 +73,7 @@ class QEq : public cpu::Component {
     /// matrix must be positive definite. Only the charge column changes.
     /// @param frame Complete geometry with force-field types. Annotated
     /// frames receive charges in their original units.
-    /// @param style LAMMPS units of the parameters and result accessors.
+    /// @param style units of the parameters and result accessors.
     /// @return Nothing. Read charges() and qeq_energy() after the solve.
     void run(cpu::Frame& frame, std::string_view style);
 
@@ -82,7 +81,7 @@ class QEq : public cpu::Component {
     ///        Every type present in the frame must be registered (no
     ///        fallback — `build()` throws on an unparameterized type).
     /// @param type Atom type id (matches `kAtom_type`).
-    /// @param chi Electronegativity \(\chi\) [energy/charge] (LAMMPS qeq param file col 2).
+    /// @param chi Electronegativity \(\chi\) [energy/charge] (parameter-file column 2).
     /// @param eta Hardness \(\eta\) [energy/charge²] (> 0; param file col 3).
     /// @return This model for chaining.
     QEq& set_type(int type, double chi, double eta) &;
@@ -124,8 +123,8 @@ class QEq : public cpu::Component {
 
     // ── Public parameters (mutable after construction) ───────────────
     double cutoff = 10.0; ///< Coupling cutoff [length].
-    /// Constrained total charge \(q_{\mathrm{tot}}\) [charge]. LAMMPS `fix qeq`
-    /// always drives \(\sum q\to 0\); nonzero models a net-charged system.
+    /// Constrained total charge \(q_{\mathrm{tot}}\) [charge]. Zero for a
+    /// neutral system; nonzero models a net-charged one.
     double qtot = 0.0;
 
   private:

@@ -1,7 +1,5 @@
 /// @file src/cpu/dynamics/fix_efield.cpp
-/// @brief Constant-field path of LAMMPS `src/fix_efield.cpp`
-///        (`FixEfield::post_force`, charge term), checkout SHA e8c4c278a8.
-///        LAMMPS: Copyright (2003) Sandia Corporation, GNU GPL.
+/// @brief Force and energy of charges in a constant uniform field.
 #include "atomiverse/cpu/dynamics/fix_efield.h"
 
 #include "atomiverse/core/frame_schema.h"
@@ -19,8 +17,8 @@ void FixEfield::launch(const cpu::LaunchContext& ctx) {
     const double ey = field_units_(Ey);
     const double ez = field_units_(Ez);
 
-    // Unwrapped coordinates r^u = r + H n with H's columns the lattice
-    // vectors (LAMMPS Domain::unmap, orthorhombic and triclinic alike).
+    // Unwrapped coordinates r^u = r + H n with H's columns the lattice vectors
+    // (orthorhombic and triclinic alike).
     const auto& h = f.box.cell();
     const double h00 = h(0, 0), h01 = h(0, 1), h02 = h(0, 2);
     const double h10 = h(1, 0), h11 = h(1, 1), h12 = h(1, 2);
@@ -59,7 +57,7 @@ void FixEfield::launch(const cpu::LaunchContext& ctx) {
             static_cast<double>(y[i]) + h10 * n0 + h11 * n1 + h12 * n2;
         const double zu =
             static_cast<double>(z[i]) + h20 * n0 + h21 * n1 + h22 * n2;
-        // U += -F · r^u  (LAMMPS fsum[0]; energy unit = force · length)
+        // U += -F · r^u (energy unit = force · length)
         u -= fxi * xu + fyi * yu + fzi * zu;
     }
 

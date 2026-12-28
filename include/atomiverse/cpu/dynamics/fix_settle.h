@@ -49,10 +49,10 @@ namespace md {
 ///
 /// ## Rows are not stable
 ///
-/// Tags are the identity; rows are a per-rebuild accident (`atom_modify sort`
-/// spatially reorders owned atoms at reneighbour). Rows are therefore
-/// refreshed from the Frame tag index when the row revision changes,
-/// including before the final velocity projection.
+/// Tags are the identity; rows are a per-rebuild accident (the atom sort
+/// reorders owned atoms at reneighbour). Rows are therefore refreshed from the
+/// Frame tag index when the row revision changes, including before the final
+/// velocity projection.
 ///
 /// ## Assumptions
 ///
@@ -117,7 +117,8 @@ class FixSettle : public Constraint,
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
-    /// @brief LAMMPS RATTLE/SHAKE packer mode. XSHAKE adds the lattice translation H·pbc [Å].
+    /// @brief What the packer sends. XSHAKE adds the lattice translation H·pbc
+    /// [Å].
     enum class CommMode { XSHAKE, VP, V };
 
     /// @brief Select the packer mode.

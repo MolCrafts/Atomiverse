@@ -1,15 +1,5 @@
 /// @file cpu/dynamics/nvt_sllod.cpp
 /// @brief CPU NVT SLLOD. Formulas live in `core/sllod_flow.h`.
-///
-/// Step structure ported from LAMMPS `src/fix_nh.cpp` (FixNH
-/// initial/final_integrate, nhc_temp_integrate, nh_v_temp),
-/// `src/fix_nvt_sllod.cpp` and `src/fix_deform.cpp` (end_of_step,
-/// pre_exchange flip), SHA e8c4c278a8599165a0321ebfcb4e4046ef79ad79.
-/// Shear: stable_22Jul2025 FixNVTSllod::nh_v_temp, FixNH::nve_x and
-/// Domain::remap_all, SHA c7ae612a9497437412cb787b78769570f48653dd.
-/// Copyright (2003) Sandia Corporation. Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software. GPL-2.0-only.
 
 #include "atomiverse/cpu/dynamics/nvt_sllod.h"
 
@@ -117,8 +107,7 @@ void NvtSllod::capture_(const cpu::LaunchContext& ctx) {
     armed_ = true;
 }
 
-// LAMMPS ComputeTempDeform::compute_scalar: KE of the velocity relative to
-// the streaming profile at the current position.
+// KE of the velocity relative to the streaming profile at the current position.
 double NvtSllod::peculiar_ke_(const cpu::LaunchContext& ctx) const {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
@@ -154,10 +143,9 @@ double NvtSllod::peculiar_ke_(const cpu::LaunchContext& ctx) const {
     return ke;
 }
 
-// LAMMPS FixNH::nhc_temp_integrate + FixNVTSllod::nh_v_temp (temperature bias
-// removed and restored around the scaling). `measure` is final_integrate's
-// `t_current = temperature->compute_scalar()`; initial_integrate reuses the
-// value the previous half-step left scaled (FixNH::setup measures once).
+// The streaming velocity is removed before the scaling and restored after it.
+// `measure` computes the peculiar kinetic energy; initial_integrate reuses the
+// value the previous half-step left scaled.
 void NvtSllod::thermostat_(const cpu::LaunchContext& ctx, bool measure) {
     // Shear still accelerates a single atom without a thermostat.
     double scale = 1.0;
@@ -207,8 +195,8 @@ void NvtSllod::nve_v_(const cpu::LaunchContext& ctx) {
     }
 }
 
-// FixNH::nve_x for shear. Keep coordinates continuous for the
-// Verlet displacement check until a flip guarantees a rebuild.
+// Drift under shear. Keep coordinates continuous for the Verlet displacement
+// check until a flip guarantees a rebuild.
 void NvtSllod::nve_x_(const cpu::LaunchContext& ctx) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
@@ -247,9 +235,8 @@ void NvtSllod::nve_x_(const cpu::LaunchContext& ctx) {
     }
 }
 
-// FixDeform::pre_exchange (flip: new tilts, Domain::image_flip, then
-// remap_all) wraps without a velocity jump. Domain::pbc sees an
-// already wrapped atom on that step.
+// A flip (new tilts, image flip, remap) wraps without a velocity jump. The
+// later periodic wrap sees an already wrapped atom on that step.
 void NvtSllod::pre_exchange_(const cpu::LaunchContext& ctx) {
     const bool flip = ATV::md::sllod_flip_pending(flow_);
     if (flip) {
@@ -305,8 +292,8 @@ void NvtSllod::end_of_step_(const cpu::LaunchContext& ctx) {
     if (!ATV::md::sllod_refresh(flow_))
         throw std::invalid_argument("NvtSllod: box edge must be positive");
     write_upper(ctx.frame.box, flow_.h);
-    // LAMMPS next_reneighbor = ntimestep + 1: the flip runs in the next
-    // step's pre_exchange, before that step's neighbor build.
+    // The flip runs in the next step's pre_exchange, before that step's
+    // neighbor build.
     if (ATV::md::sllod_flip_pending(flow_))
         ctx.runtime.md.reneighbor_requested = true;
 

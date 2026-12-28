@@ -1,9 +1,6 @@
 /// @file cpu/dynamics/atom_sort.cpp
-/// @brief Spatial reordering of owned atoms (LAMMPS atom_modify sort).
-/// Triclinic Cartesian bounding bins follow src/atom.cpp Atom::setup_sort_bins,
-/// LAMMPS a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b.
-/// Copyright (2003) Sandia Corporation. Under Contract DE-AC04-94AL85000,
-/// the U.S. Government retains certain rights. GPL-2.0-only.
+/// @brief Spatial reordering of owned atoms.
+/// A triclinic cell is binned by the Cartesian box that bounds it.
 #include "atomiverse/cpu/dynamics/atom_sort.h"
 
 #include <algorithm>
@@ -28,7 +25,7 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize) {
     if (!(Lx > 0.0) || !(Ly > 0.0) || !(Lz > 0.0))
         return false;
 
-    // Number of bins per axis (at least 1). Match LAMMPS: box / binsize.
+    // Number of bins per axis (at least 1). box / binsize.
     auto nbins = [&](double L) -> int {
         int n = static_cast<int>(std::floor(L / binsize));
         return n < 1 ? 1 : n;

@@ -1,5 +1,5 @@
 /// @file cpu/dynamics/fix_langevin.h
-/// @brief CPU Langevin thermostat -- LAMMPS-equivalent `fix langevin`.
+/// @brief CPU Langevin thermostat.
 #pragma once
 
 #include "atomiverse/core/langevin.h"
@@ -20,52 +20,32 @@ namespace md {
 
 /// @brief Schneider-Stoll Langevin thermostat applied as an additive force.
 ///
-/// Mirrors LAMMPS `fix langevin Tstart Tstop damp seed`
-/// (`lammps/src/fix_langevin.cpp`). At every step, before the velocity
-/// update, two forces are added per atom:
+/// At every step, before the velocity update, two forces are added per atom:
 ///
 /// 1. Friction (Stokes drag):  F_drag = - m / (damp · ftm2v) · v
 /// 2. Random kick:              F_rand =   sqrt(2 m kB T / (damp · dt · mvv2e)) / ftm2v · ξ
 ///
-/// where `ξ ~ N(0, 1)` per Cartesian component per atom per step,
-/// `ftm2v` and `mvv2e` the run's LAMMPS `units` factors
-/// (`ctx.runtime.units`). The combined force satisfies the fluctuation-dissipation
-/// theorem so velocity-Verlet integration of `f_total = f_phys + F_drag
+/// where `ξ ~ N(0, 1)` per Cartesian component per atom per step, `ftm2v` and
+/// `mvv2e` the run's unit factors (`ctx.runtime.units`). The combined force
+/// satisfies the fluctuation-dissipation theorem so velocity-Verlet integration
+/// of `f_total = f_phys + F_drag
 /// + F_rand` produces the canonical NVT ensemble at the live setpoint.
 ///
-/// ── LAMMPS correspondence ───────────────────────────────────────────
+/// `damp` is the friction *time constant* (γ = 1/damp), not a rate. Per-type
+///friction scaling, a reservoir energy tally and rotational degrees of freedom
+///are not supported; `ZeroMomentum` removes the centre-of-mass drift.
 ///
-/// Reference: LAMMPS `src/fix_langevin.cpp`
-/// (github.com/lammps/lammps, branch `stable`, fetched 2026-05-20).
-/// Audit verdict per parameter (spec lammps-api-align-03-thermostats):
-///
-///   | Aspect            | LAMMPS `fix langevin`              | This class                          | Verdict |
-///   |-------------------|-----------------------------------|-------------------------------------|---------|
-///   | Argument order    | `Tstart Tstop damp seed`          | ctor `(T_start, T_stop, damp, dt, seed)` | aligned (fixed) |
-///   | Temperature spec  | `Tstart`/`Tstop` linear ramp      | `T_start`/`T_stop` + `set_run_span` ramp | aligned (fixed) |
-///   | `damp` meaning    | friction *time constant* [time]; γ = 1/damp; `gfactor1 = -m/t_period/ftm2v` (`fix_langevin.cpp:306`) | `damp` [fs], `gfactor1 = -m/(damp·ftm2v)` | aligned |
-///   | Ramp formula      | `compute_target()`: `delta = (ntimestep-beginstep)/(endstep-beginstep)`, `t_target = t_start + delta·(t_stop-t_start)`, random force ∝ `sqrt(t_target)` (`fix_langevin.cpp:794-802,661`) | identical; `delta` clamped to `[0,1]`; random force ∝ `sqrt(T_live)` | aligned |
-///   | `seed`            | seeds Marsaglia `RanMars`; positive int (`fix_langevin.cpp:78,84`) | `std::uint32_t` splitmix stream | divergence (RNG by design — see below) |
-///   | Force formula     | drag + FDT-consistent random kick | Schneider-Stoll drag + random, FDT-consistent | aligned |
-///   | `scale` keyword   | optional per-type friction scaling | not supported | deferred (spec out-of-scope) |
-///   | `tally` keyword   | reservoir energy tally             | not supported | deferred (spec out-of-scope) |
-///   | `zero` keyword    | COM-drift removal                  | not supported | deferred — overlaps `ZeroMomentum` |
-///   | `angmom`/`omega`  | rotational-DOF thermostatting      | not supported | deferred (spec out-of-scope) |
-///
-/// **RNG divergence (deliberate).** LAMMPS draws uniform samples from
-/// the Marsaglia-Tsang `RanMars` generator; Atomiverse draws Gaussian
-/// samples from a per-`(seed, step, atom-tag)` splitmix stream. The two
-/// are statistically equivalent in the many-particle limit -- ⟨T⟩ and
-/// the velocity distribution match -- but individual trajectories
-/// differ. Only ensemble averages are contracted to match LAMMPS.
+/// **Random numbers.** Gaussian samples come from a
+/// per-`(seed, step, atom-tag)` splitmix stream, so the draw of an atom does
+/// not depend on its row or rank. Results from another generator agree in
+/// ensemble averages, not trajectory by trajectory.
 ///
 /// ── Temperature ramp ────────────────────────────────────────────────
 ///
 /// `T_stop` (ctor arg 2, default sentinel `< 0` ⇒ folds to `T_start`)
 /// enables a linear thermostat-setpoint ramp. With the run span
-/// `[nfirst, nlast]` supplied via `set_run_span()` (mirrors LAMMPS
-/// capturing `update->beginstep` / `endstep` at run setup), the live
-/// setpoint each step is
+/// `[nfirst, nlast]` supplied via `set_run_span()`, the live setpoint each step
+/// is
 ///
 ///     delta    = clamp((step − nfirst) / (nlast − nfirst), 0, 1)
 ///     T_live   = T_start + delta·(T_stop − T_start)
@@ -89,12 +69,11 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer {
         dt_ = dt;
     }
 
-    /// @param T_start Ramp start temperature [K] (LAMMPS `Tstart`).
-    /// @param T_stop  Ramp end temperature [K] (LAMMPS `Tstop`). A
-    ///                negative value (the default) means "no ramp" —
-    ///                it folds to `T_start`, a constant-T thermostat.
-    /// @param damp    Damping time constant [fs] (LAMMPS `damp`).
-    ///                Effective friction γ = 1 / damp.
+    /// @param T_start Ramp start temperature [K].
+    /// @param T_stop Ramp end temperature [K]. A negative value (the default)
+    ///                means "no ramp" — it folds to `T_start`, a constant-T
+    ///                thermostat.
+    /// @param damp Damping time constant [fs]. Effective friction γ = 1 / damp.
     /// @param dt      Timestep in run time units if no component publishes one.
     ///                The integrator's published timestep overrides dt for the
     ///                random force (full VelocityVerlet step or outer rRESPA step).
@@ -102,9 +81,8 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer {
     FixLangevin(double T_start, double T_stop, double damp, double dt,
                 std::uint32_t seed);
 
-    /// @brief Set the temperature-ramp run span `[nfirst, nlast]` (in MD
-    ///        step indices), mirroring LAMMPS `update->beginstep` /
-    ///        `update->endstep` captured at run setup.
+    /// @brief Set the temperature-ramp run span `[nfirst, nlast]` (in MD step
+    ///        indices), captured at run setup.
     ///
     /// Must be called before the driver's `run()` if a ramp
     /// (`T_stop != T_start`) is configured. With the default span

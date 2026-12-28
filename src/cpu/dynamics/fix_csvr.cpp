@@ -1,7 +1,5 @@
 /// @file cpu/dynamics/fix_csvr.cpp
-/// @brief CPU CSVR (Bussi) thermostat implementation (LAMMPS
-///        `fix temp/csvr`, port reference e8c4c278a8; Sandia notice in the
-///        header).
+/// @brief CPU CSVR (Bussi) thermostat implementation.
 
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 
@@ -72,9 +70,9 @@ FixCSVR::FixCSVR(double T_start, double tau, double dt, std::uint32_t seed,
 void FixCSVR::build(const cpu::BuildContext& ctx) {
     const cpu::Context& rt = ctx.runtime;
     if (types_.empty()) {
-        // The driver publishes the constraint-aware global DOF before build;
-        // LAMMPS `compute temp` and `temp/com` on group all both give
-        // 3N − 3 − constraints.
+        // The driver publishes the constraint-aware global DOF before build; It
+        // is 3N − 3 − constraints for the whole system, with or without the
+        // centre-of-mass bias.
         n_dof_ = rt.md.n_dof_global;
         return;
     }
@@ -116,7 +114,7 @@ void FixCSVR::launch(const cpu::LaunchContext& ctx) {
     const int n = owned_count(ctx);
     if (types_.empty())
         n_dof_ = ctx.runtime.md.n_dof_global;
-    // LAMMPS: "nothing to do, if there are no degrees of freedom".
+    // Without degrees of freedom there is nothing to do.
     if (n_dof_ < 1)
         return;
 
@@ -221,7 +219,7 @@ void FixCSVR::launch(const cpu::LaunchContext& ctx) {
         });
     }
 
-    // Bussi Eq. 15 / LAMMPS `energy += ekin_old (1 − λ²)`.
+    // Bussi Eq. 15: the heat bath took ekin_old (1 − λ²).
     const double dk = (alpha2 - 1.0) * ke;
     thermostat_energy_ -= dk;
     if (!f.meta.contains(kThermostatEnergy.key))

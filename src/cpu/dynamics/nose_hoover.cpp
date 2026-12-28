@@ -1,6 +1,6 @@
 #include "atomiverse/core/dynamics_math.h"
 /// @file cpu/dynamics/nose_hoover.cpp
-/// @brief CPU Nose-Hoover thermostat implementation (LAMMPS `fix nvt`).
+/// @brief CPU Nose-Hoover thermostat implementation.
 
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
 
@@ -42,9 +42,9 @@ void NoseHoover::build(const cpu::BuildContext& ctx) {
     // Driver publishes the constraint-aware global DOF count before build.
     n_dof_global_ = ctx.runtime.md.n_dof_global;
     boltz_ = ctx.runtime.units.boltzmann_constant();
-    // Initial chain mass at the ramp anchor `T_start_`; `launch()`
-    // retunes it each step to the live setpoint (LAMMPS recomputes
-    // `eta_mass[0] = tdof·boltz·t_target/t_freq²` in nhc_temp_integrate).
+    // Initial chain mass at the ramp anchor `T_start_`; `launch()` retunes it
+    // each step to the live setpoint
+    // (`eta_mass[0] = tdof·boltz·t_target/t_freq²` is recomputed every call).
     Q_ = static_cast<double>(n_dof_global_) * boltz_ * T_start_ * tau_T_
          * tau_T_;
 }
@@ -69,14 +69,13 @@ void NoseHoover::set_T_target(double T_target, bool reset_chain) {
         xi_ = 0.0;
 }
 
-/// @see LAMMPS `FixNH::compute_temp_target()` (`src/fix_nh.cpp:2204`):
+/// Linear ramp of the target:
 ///
-///     double delta = update->ntimestep - update->beginstep;
-///     if (delta != 0.0) delta /= update->endstep - update->beginstep;
+///     delta = (step - nfirst) / (nlast - nfirst);
 ///     t_target = t_start + delta * (t_stop - t_start);
 ///
 /// Atomiverse uses the cumulative MD step index (`LaunchContext::step`,
-/// continuous across chunked `run()` calls) for `ntimestep`, and the
+/// continuous across chunked `run()` calls) for `step`, and the
 /// `[nfirst_, nlast_]` span supplied by `set_run_span()` for
 /// `beginstep`/`endstep`. `delta` is clamped to `[0,1]` so stepping
 /// past `nlast_` holds the setpoint at `T_stop_` instead of
@@ -111,9 +110,8 @@ void NoseHoover::launch(const cpu::LaunchContext& ctx) {
         StorageReal* __restrict sp_vz = f.span(kAtom_vz);
 
         // Live thermostat setpoint for this step (Tstart→Tstop ramp).
-        // `Q_` is retuned to the live temperature so the coupling
-        // frequency `ω = 1/tau_T` stays constant across the ramp,
-        // matching LAMMPS recomputing `eta_mass[0]` each NHC update.
+        // `Q_` is retuned to the live temperature so the coupling frequency
+        // `ω = 1/tau_T` stays constant across the ramp.
         T_live_ = compute_temp_target(ctx.step);
         Q_ = static_cast<double>(n_dof_global_) * boltz_ * T_live_ * tau_T_
              * tau_T_;

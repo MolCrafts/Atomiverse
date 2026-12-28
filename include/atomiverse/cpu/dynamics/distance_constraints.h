@@ -106,12 +106,12 @@ namespace md {
 /// iterates every cluster to convergence on its own, so a cluster solved
 /// redundantly on two ranks takes the same iterations from the same inputs,
 /// and clusters run in parallel under OpenMP. The local list (clusters with an
-/// owned atom, as LAMMPS `fix shake` lists them) is re-resolved only when rows
-/// move (migration, halo rebuild, sort).
+/// owned atom) is re-resolved only when rows move (migration, halo rebuild,
+/// sort).
 ///
 /// ## Multi-rank
 ///
-/// Works, by the LAMMPS route: **every rank holding any atom of a cluster solves that
+/// Works by redundancy: **every rank holding any atom of a cluster solves that
 /// cluster redundantly** and applies the corrections to its own rows. Identical inputs
 /// give identical Lagrange multipliers, so each owner ends up with exactly the
 /// correction its owning rank computed, and no reverse exchange is needed.
@@ -395,9 +395,9 @@ class DistanceConstraints : public cpu::Constraint,
     std::vector<int> cluster_offset_; ///< CSR over constraints_
     std::unordered_map<TagInt, int> cluster_of_tag_;
 
-    /// This rank's clusters (those with an OWNED atom, as LAMMPS fix shake
-    /// lists them), resolved to rows. CSR: local cluster c owns local
-    /// constraints [local_offset_[c], local_offset_[c+1]).
+    /// This rank's clusters (those with an OWNED atom), resolved to rows. CSR:
+    /// local cluster c owns local constraints [local_offset_[c],
+    /// local_offset_[c+1]).
     std::vector<int> local_offset_;
     std::vector<int> local_i_, local_j_;
     std::vector<double> local_d2_, local_imi_, local_imj_;

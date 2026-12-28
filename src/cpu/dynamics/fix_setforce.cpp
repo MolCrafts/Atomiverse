@@ -1,4 +1,3 @@
-// LAMMPS stable_22Jul2025 fix_setforce.cpp, constant post_force path.
 #include "atomiverse/cpu/dynamics/fix_setforce.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/team.h"

@@ -186,10 +186,10 @@ void VirtualSites::resolve_(Frame& f) {
                     "VirtualSites: parents must not be virtual sites");
         validated_ = true;
     }
-    // Resolve on every call: `atom_modify sort` renumbers owned rows at a
-    // reneighbor without changing the row count, so no cheap key detects it.
-    // The engine republishes the tag index after every reorder
-    // (`md::notify_sorted`); the lookup is O(sites).
+    // Resolve on every call: the atom sort renumbers owned rows at a reneighbor
+    // without changing the row count, so no cheap key detects it. The engine
+    // republishes the tag index after every reorder (`md::notify_sorted`); the
+    // lookup is O(sites).
     auto& index_mut = f.meta.get(kTagIndex);
     if (index_mut.empty())
         f.rebuild_tag_index(0, f.nlocal());
@@ -226,7 +226,7 @@ void VirtualSites::place_resolved_(Frame& f, bool preserve_image) {
 
     for (const auto& s : sites_) {
         const int i0 = s.i0, i1 = s.i1, i2 = s.i2, is = s.is;
-        // Closest-image parents relative to p0 (LAMMPS tip4p convention).
+        // Closest-image parents relative to p0.
         double d1x = static_cast<double>(x[i1]) - static_cast<double>(x[i0]);
         double d1y = static_cast<double>(y[i1]) - static_cast<double>(y[i0]);
         double d1z = static_cast<double>(z[i1]) - static_cast<double>(z[i0]);
@@ -305,7 +305,8 @@ void VirtualSites::redistribute_(Frame& f, bool stress_requested) {
             fy[i2] += static_cast<AccReal>(wh * Fsy);
             fz[i2] += static_cast<AccReal>(wh * Fsz);
         } else {
-            // Linear part + cross-term Jacobian (GROMACS vsite3OUT).
+            // Linear part + cross-term Jacobian (out-of-plane three-site
+            // construction).
             const double a = s.param[0], b = s.param[1], cc = s.param[2];
             double d1x =
                 static_cast<double>(x[i1]) - static_cast<double>(x[i0]);

@@ -37,7 +37,7 @@ namespace md {
 /// @endcode
 class ConstPotCG : public cpu::Component {
   public:
-    /// @brief A LAMMPS fix-like step reports under Modify.
+    /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
     ProfileCategory profile_category() const override {
         return ProfileCategory::modify;

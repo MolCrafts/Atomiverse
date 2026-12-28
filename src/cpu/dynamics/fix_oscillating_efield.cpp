@@ -27,7 +27,7 @@ void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx) {
     const double force_ey = field_units(last_Ey_);
     const double force_ez = field_units(last_Ez_);
 
-    // Unwrapped energy needs orthorhombic image · L (LAMMPS domain->unmap).
+    // Unwrapped energy needs orthorhombic image · L.
     if (!f.box.is_orthorhombic()) {
         throw std::runtime_error(
             "FixOscillatingEfield: triclinic boxes are not supported in this "

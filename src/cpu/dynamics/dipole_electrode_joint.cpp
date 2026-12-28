@@ -1,5 +1,5 @@
 /// @file cpu/dynamics/dipole_electrode_joint.cpp
-/// @brief Coupled PIM ⊕ ConstPot electrode joint solve (MetalWalls E5).
+/// @brief Coupled PIM ⊕ ConstPot electrode joint solve.
 
 #include "atomiverse/cpu/dynamics/dipole_electrode_joint.h"
 

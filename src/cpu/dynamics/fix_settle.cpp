@@ -96,10 +96,10 @@ void FixSettle::count_constraints_by_type(const cpu::Context& /*ctx*/,
 }
 
 bool FixSettle::try_resolve_rows_(const Frame& f) {
-    // Tags are the identity, rows are not: `atom_modify sort` spatially
-    // reorders owned atoms at reneighbour, so a row cached at build() points
-    // at a different atom a thousand steps later. Resolve through the Frame's
-    // tag index — O(1) per water and refreshed by the sort itself.
+    // Tags are the identity, rows are not: the atom sort reorders owned atoms
+    // at reneighbour, so a row cached at build() points at a different atom a
+    // thousand steps later. Resolve through the Frame's tag index — O(1) per
+    // water and refreshed by the sort itself.
     const TagIndex& tag_index = f.meta.get(kTagIndex);
     for (auto& w : waters_) {
         const auto io = tag_index.find(w.o);

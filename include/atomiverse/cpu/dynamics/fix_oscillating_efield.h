@@ -1,5 +1,5 @@
 /// @file cpu/dynamics/fix_oscillating_efield.h
-/// @brief CPU oscillating (AC) uniform external electric field — LAMMPS variable `fix efield`.
+/// @brief CPU oscillating (AC) uniform external electric field.
 #pragma once
 #include "atomiverse/core/internal/force_argument_revision.h"
 #include "atomiverse/core/oscillating_efield.h"
@@ -21,8 +21,7 @@ namespace md {
 
 /// @brief Apply a uniform **time-dependent** electric field to charged atoms.
 ///
-/// Mirrors LAMMPS `fix efield` with equal-style variable components
-/// (`lammps/src/fix_efield.cpp`, charge interactions):
+/// The field acts on charges only:
 ///
 ///   \[
 ///     \mathbf{E}(t) = \mathbf{E}_0\cos\!\bigl(2\pi\, t / T + \varphi\bigr),
@@ -41,13 +40,12 @@ namespace md {
 /// coordinates use orthorhombic image flags (triclinic throws).
 ///
 /// Instantaneous energy uses the constant-path formula with \(\mathbf{E}\)
-/// frozen at the step value (LAMMPS treats variable fields as constant over
-/// a timestep; pin energy via `potential` atom-style variable matching
-/// \(\phi=-\mathbf{E}\cdot\mathbf{r}\)).
+/// frozen at the step value, i.e. the potential
+/// \(\phi=-\mathbf{E}\cdot\mathbf{r}\) is constant over a timestep.
 ///
 /// Setup samples the current completed step. A Verlet force evaluation
-/// after drift samples the next step, including across continued runs.
-/// Bound by default at `md::Phase::post_force` (LAMMPS POST_FORCE mask).
+/// after drift samples the next step, including across continued runs. Bound by
+/// default at `md::Phase::post_force`.
 ///
 /// ── Not in scope (see spec `oscillating-efield-md`) ───────────────────
 /// atom-style spatial fields, region keyword, dipole torque, arbitrary

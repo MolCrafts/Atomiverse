@@ -24,11 +24,10 @@ namespace md {
 /// \(\mathbf{h}\leftarrow\exp(\dot{\varepsilon}\,dt)\,\mathbf{h}\), so shear
 /// (tilt) degrees of freedom evolve under the internal stress tensor.
 ///
-/// External stress is hydrostatic at `P_target` (LAMMPS-standard sign:
-/// positive \(\Leftrightarrow\) compressive). On a cubic isotropic start the
-/// three diagonal rates stay near-equal and shear rates remain noise-bounded —
-/// recovering the isotropic MTK limit of `NoseHooverNH` statistically at the
-/// same \((T,P,\tau)\).
+/// External stress is hydrostatic at `P_target` (positive \(\Leftrightarrow\)
+/// compressive). On a cubic isotropic start the three diagonal rates stay
+/// near-equal and shear rates remain noise-bounded — recovering the isotropic
+/// MTK limit of `NoseHooverNH` statistically at the same \((T,P,\tau)\).
 ///
 /// Phase binding matches `NoseHooverNH`:
 ///
@@ -47,30 +46,30 @@ class ParrinelloRahmanNPT : public cpu::Integrator,
   public:
     /// @brief Construct a flexible-cell MTK NPT integrator.
     /// @param T_target Target temperature [K].
-    /// @param P_target Target hydrostatic pressure [style pressure], LAMMPS-standard
-    ///                 sign (`+trace(σ)/(3V)`, positive ⇔ compressive).
-    ///                 Like LAMMPS, the run's pressure unit (metal: bar, real: atm).
-    /// @param tau_T    Thermostat coupling time [fs] (LAMMPS `Tdamp`).
-    /// @param tau_P    Barostat coupling time [fs] (LAMMPS `Pdamp`).
+    /// @param P_target Target hydrostatic pressure [style
+    ///                 pressure](`+trace (σ)/(3V)`, positive ⇔ compressive).
+    ///                 The run's pressure unit (metal: bar, real: atm).
+    /// @param tau_T Thermostat coupling time [fs].
+    /// @param tau_P Barostat coupling time [fs].
     /// @param dt       Timestep [fs].
     /// @param W_cell   Optional barostat mass \(W\) [eV·fs²]. If ≤0 (default),
     ///                 uses the MTK mass \((N_f+3)\,kT\,\tau_P^2\).
     ParrinelloRahmanNPT(double T_target, double P_target, double tau_T,
                         double tau_P, double dt, double W_cell = -1.0);
 
-    /// @brief Optional empirical drag on NHC momenta (LAMMPS `drag`).
+    /// @brief Optional empirical drag on NHC momenta.
     ParrinelloRahmanNPT& set_drag(double drag) {
         drag_ = drag;
         return *this;
     }
 
-    /// @brief Atom Nosé–Hoover chain length (LAMMPS `mtchain`, default 3).
+    /// @brief Atom Nosé–Hoover chain length (default 3).
     ParrinelloRahmanNPT& set_mtchain(int m) {
         mtchain_ = m;
         return *this;
     }
 
-    /// @brief Barostat Nosé–Hoover chain length (LAMMPS `mpchain`, default 3).
+    /// @brief Barostat Nosé–Hoover chain length (default 3).
     ParrinelloRahmanNPT& set_mpchain(int m) {
         mpchain_ = m;
         return *this;

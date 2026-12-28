@@ -1,14 +1,10 @@
 /// @file cpu/dynamics/nvt.h
-/// @brief cpu::md::NVT — LAMMPS `fix nvt`-style canonical-ensemble setup that
-///        bundles velocity-Verlet integration with a selectable thermostat.
+/// @brief cpu::md::NVT — canonical-ensemble setup that bundles velocity-Verlet
+///        integration with a selectable thermostat.
 ///
-/// In LAMMPS, `fix nvt` is a single user-facing fix that performs NVE time
-/// integration AND thermostatting, instead of requiring a separate `fix nve`
-/// + thermostat fix. `NVT` mirrors that ergonomic: one call,
-/// `sim.set_nvt(cpu::md::NVT{dt, T, tau, NVT::Thermostat::CSVR})`, configures
-/// the canonical ensemble — the user no longer wires `set_integrator` +
-/// `set_thermostat` separately, and CSVR is selected *under* NVT rather than as
-/// a free-floating component.
+/// One call, `sim.set_nvt(cpu::md::NVT{dt, T, tau, NVT::Thermostat::CSVR})`,
+/// configures the canonical ensemble; no separate `set_integrator` +
+/// `set_thermostat` is needed.
 ///
 /// `NVT` is a configuration carrier, not a component: `MD::set_nvt` expands it
 /// into the existing `VelocityVerlet` integrator + the chosen thermostat
@@ -19,13 +15,11 @@
 /// the integrator at order 0; a lone component sees only the phase, not the
 /// order, so it cannot drive integrator-then-thermostat within one phase).
 /// Composing the proven components keeps each thermostat's physics exactly as
-/// validated standalone, while presenting the bundled LAMMPS ergonomic.
+/// validated standalone.
 ///
-/// @note LAMMPS itself ships CSVR as the separate `fix temp/csvr` (layered on
-/// `fix nve`), not under `fix nvt`. `NVT` unifies both thermostat choices under
-/// one canonical abstraction by request — cleaner than the LAMMPS split, and
-/// the standalone `VelocityVerlet` / `NoseHoover` / `FixCSVR` components plus the
-/// `set_integrator` + `set_thermostat` model remain available unchanged.
+/// @note `NVT` holds both thermostat choices under one abstraction; the
+/// standalone `VelocityVerlet` / `NoseHoover` / `FixCSVR` components plus the
+/// `set_integrator` + `set_thermostat` model remain available.
 #pragma once
 
 #include <cstdint>
@@ -42,7 +36,7 @@ struct NVT {
 
     double dt;  ///< Timestep [fs].
     double T;   ///< Target temperature [K].
-    double tau; ///< Coupling time [fs] (CP2K TIMECON).
+    double tau; ///< Coupling time [fs].
     Thermostat thermo = Thermostat::CSVR; ///< Thermostat kind.
     std::uint32_t seed = 0u;              ///< RNG seed (CSVR; ignored by NH).
 

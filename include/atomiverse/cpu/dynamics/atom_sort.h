@@ -1,7 +1,7 @@
 /// @file cpu/dynamics/atom_sort.h
-/// @brief LAMMPS `atom_modify sort` — spatial reordering of **owned** atoms.
+/// @brief Spatial reordering of **owned** atoms.
 ///
-/// ## Placement (copy LAMMPS)
+/// ## Placement
 ///
 /// | Concern | Owns |
 /// |---|---|
@@ -9,13 +9,9 @@
 /// | **Spatial sort within a rank** | **this module**, triggered at **reneighbor** |
 /// | **Neighbor CSR construction** | `NeighborList` / `CellList` |
 ///
-/// LAMMPS `src/verlet.cpp` invokes `Atom::sort()` between exchange and borders
-/// at the first reneighbor after Nfreq steps (`atom_modify sort Nfreq binsize`).
-/// Runtime follows this ordering for serial and MPI. Reordering owned rows
-/// rebuilds tag maps and invalidates local-index caches before ghost creation.
-/// Port reference: a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b.
-/// Copyright (2003) Sandia Corporation. Under Contract DE-AC04-94AL85000,
-/// the U.S. Government retains certain rights. GPL-2.0-only.
+/// Runtime sorts between exchange and borders at the first reneighbor after
+/// `nfreq` steps, for serial and MPI. Reordering owned rows rebuilds tag maps
+/// and invalidates local-index caches before ghost creation.
 #pragma once
 
 #include "atomiverse/cpu/communication/domain.h"
@@ -29,7 +25,7 @@ namespace md {
 // DomainDecomposition lives in md::mpi (see domain.h).
 using DomainDecomposition = mpi::DomainDecomposition;
 
-/// @brief Runtime state for LAMMPS `atom_modify sort Nfreq binsize`.
+/// @brief Runtime state of the spatial atom sort.
 ///
 /// Owned by `NeighborList`, published non-owning as `ctx.md.atom_sort`.
 /// Runtime applies it between exchange and borders for every topology.
@@ -38,12 +34,12 @@ using DomainDecomposition = mpi::DomainDecomposition;
 /// line-search re-evaluates forces at a frozen step and must not walk
 /// the cadence.
 struct AtomSortState {
-    /// @brief Sort at the first reneighbor after this many MD steps.
-    ///        LAMMPS default is typically 1000; use 1 to sort every rebuild.
+    /// @brief Sort at the first reneighbor after this many MD steps. Use 1 to
+    ///        sort every rebuild.
     int nfreq = 1000;
-    /// @brief Bin edge [Å]. `≤ 0` → `0.5 * neighbor_cutoff` (LAMMPS auto).
+    /// @brief Bin edge [Å]. `≤ 0` → `0.5 * neighbor_cutoff` (automatic).
     double binsize = 0.0;
-    /// @brief Master enable (LAMMPS `atom_modify sort` vs no-sort).
+    /// @brief Master enable.
     bool enabled = true;
     /// @brief The loop's current step, stamped from `LaunchContext::step`.
     BigInt step = 0;
@@ -54,7 +50,7 @@ struct AtomSortState {
     double resolved_binsize(double neighbor_cutoff) const {
         if (binsize > 0.0)
             return binsize;
-        // LAMMPS: when binsize = 0.0, use 0.5 * neighbor cutoff.
+        // With binsize = 0.0, use 0.5 * neighbor cutoff.
         return 0.5 * neighbor_cutoff;
     }
 

@@ -1,8 +1,6 @@
 /// @file cpu/dynamics/nose_hoover_nh.cpp
-/// @brief LAMMPS FixNH with a barostat: fix npt (thermostat on) or fix nph.
-/// Initial kinetic-energy setup follows LAMMPS src/fix_nh.cpp,
-/// e8c4c278a8599165a0321ebfcb4e4046ef79ad79 (setup, initial_integrate, remap).
-/// Copyright (2003) Sandia Corporation. GPL-2.0-only.
+/// @brief Martyna-Tobias-Klein integrator with Nosé-Hoover chains (NPT, NPH,
+///        NVT).
 
 #include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 
@@ -37,27 +35,23 @@ NoseHooverNH::NoseHooverNH(double T_target, double tau_T, double P_target,
     : T_target_(T_target),
       // `T_stop` defaults to the -1 sentinel meaning "no ramp" — fold it
       // to `T_target` so `compute_temp_target` sees `T_start == T_stop`
-      // and the linear interpolation degenerates to the constant
-      // setpoint. This mirrors LAMMPS `fix_nh.cpp` ctor line
-      // `t_target = t_start` when only one temperature is given.
+      // and the linear interpolation degenerates to the constant setpoint.
       T_stop_(T_stop < 0.0 ? T_target : T_stop), tau_T_(tau_T),
       thermostat_(tau_T > 0.0), barostat_(tau_P > 0.0), P_target_(P_target),
       tau_P_(tau_P), dt_(dt), drag_(drag), mtchain_(mtchain), mpchain_(mpchain),
       couple_axis_(couple_axis) {
-    // LAMMPS `fix nvt` is FixNH with `pstat_flag = 0`: no barostat axis and
-    // no barostat chain.
+    // NVT has no barostat axis and no barostat chain.
     if (!barostat_) {
         couple_axis_ = {false, false, false};
         mpchain_ = 0;
     }
-    // `pdim` = number of barostatted axes (LAMMPS `fix_nh.cpp`
-    // `pdim = p_flag[0] + p_flag[1] + p_flag[2]`).
+    // `pdim` = number of barostatted axes (the number of barostatted axes).
     pdim_ = (couple_axis_[0] ? 1 : 0) + (couple_axis_[1] ? 1 : 0)
             + (couple_axis_[2] ? 1 : 0);
-    // LAMMPS sets `pstat_flag` only when some `p_flag` is set. With no
-    // barostatted axis the cell is fixed: take the NVT path, which drifts
-    // without rewriting the identical cell (a rewrite bumps the box revision
-    // and rebuilds everything keyed to it, such as k-space coefficients).
+    // With no barostatted axis the cell is fixed: take the NVT path, which
+    // drifts without rewriting the identical cell (a rewrite bumps the box
+    // revision and rebuilds everything keyed to it, such as k-space
+    // coefficients).
     if (pdim_ == 0) {
         barostat_ = false;
         mpchain_ = 0;
@@ -82,9 +76,7 @@ NoseHooverNH::NoseHooverNH(double T_target, double tau_T, double P_target,
     T_live_ = T_target_;
 }
 
-/// @see LAMMPS `FixNH::setup()` (`src/fix_nh.cpp`) — the barostat /
-///      thermostat mass initialisation (`eta_mass`, `omega_mass`,
-///      `etap_mass`).
+/// Sets the masses of the barostat and of both chains.
 void NoseHooverNH::build(const cpu::BuildContext& ctx) {
     // Driver publishes the constraint-aware global DOF count before build.
     n_dof_ = ctx.runtime.md.n_dof_global;
@@ -104,8 +96,8 @@ void NoseHooverNH::build(const cpu::BuildContext& ctx) {
     reference_volume_ = ctx.frame.box.volume();
     boltz_ = ctx.runtime.units.boltzmann_constant();
     nktv2p_ = ctx.runtime.units.pressure.scale();
-    // FixNH::setup: without a thermostat the masses use t0, set once from
-    // ptemp or the current temperature and kept across runs.
+    // Without a thermostat the masses use t0, set once from ptemp or the
+    // current temperature and kept across runs.
     if (!thermostat_ && t0_ == 0.0) {
         t0_ = T_target_;
         if (t0_ <= 0.0) {
@@ -144,24 +136,20 @@ void NoseHooverNH::build(const cpu::BuildContext& ctx) {
     for (int k = 1; k < mpchain_; ++k)
         Q_b_[static_cast<std::size_t>(k)] = kT_ * tau_P2;
 
-    // FixNH::setup assigns (natoms + 1) kT / p_freq² to each axis.
+    // Each axis has the mass (natoms + 1) kT / p_freq².
     axis_mass_ = barostat_ ? ((static_cast<double>(N) + 1.0) * kT_)
                                  / ((1.0 / tau_P_) * (1.0 / tau_P_))
                            : 0.0;
 
-    // LAMMPS-style empirical drag on *every* chain link of the backward
-    // sweep. Matches `FixNH::nhc_temp_integrate` (`src/fix_nh.cpp`):
+    // Empirical drag on *every* chain link of the backward sweep:
     //
-    //     tdrag_factor = 1 - drag * update->dt * t_freq / nc_tchain
-    //                  = 1 - drag * dt / tau_T   (with nc_tchain=1)
+    //     tdrag_factor = 1 - drag * dt / tau_T
     //
-    // and is multiplied into each `eta_dot[ich]` for `ich = mtchain-1 .. 0`
-    // after the accelerated-then-exp-scaled update. An early Atomiverse
-    // version applied `tdrag_factor` only to the innermost link with
-    // `half_dt`, which was ~6x weaker damping (fewer links × half the
-    // magnitude) and let chain oscillations ring on stiff-bond systems
-    // (amorphous PE Stage 2) until atoms overlapped. LAMMPS's per-link
-    // drag kills that mode.
+    // and is multiplied into each `eta_dot` after the
+    // accelerated-then-exp-scaled update. Applying it only to the innermost
+    // link with `half_dt` would be ~6x weaker damping (fewer links × half the
+    // magnitude) and lets chain oscillations ring on stiff-bond systems
+    // (amorphous PE Stage 2) until atoms overlap.
     tdrag_factor_ = thermostat_ ? 1.0 - drag_ * dt_ / tau_T_ : 1.0;
     pdrag_factor_ = barostat_ ? 1.0 - drag_ * dt_ / tau_P_ : 1.0;
 
@@ -170,14 +158,13 @@ void NoseHooverNH::build(const cpu::BuildContext& ctx) {
     KE_global_ = 0.5 * static_cast<double>(n_dof_) * kT_;
 }
 
-/// @see LAMMPS `FixNH::compute_temp_target()` (`src/fix_nh.cpp`):
+/// Linear ramp of the target:
 ///
-///     double delta = update->ntimestep - update->beginstep;
-///     if (delta != 0.0) delta /= update->endstep - update->beginstep;
+///     delta = (step - nfirst) / (nlast - nfirst);
 ///     t_target = t_start + delta * (t_stop - t_start);
 ///
 /// Atomiverse uses the cumulative MD step index (`LaunchContext::step`,
-/// continuous across chunked `run()` calls) for `ntimestep`, and the
+/// continuous across chunked `run()` calls) for `step`, and the
 /// `[nfirst_, nlast_]` span supplied by `set_run_span()` for
 /// `beginstep`/`endstep`. `delta` is clamped to `[0,1]` so stepping
 /// past `nlast_` (e.g. an over-long final `run()` chunk) holds the
@@ -249,7 +236,7 @@ NoseHooverNH::compute_axis_KE(const cpu::LaunchContext& ctx) const {
     return {ke[0], ke[1], ke[2]};
 }
 
-/// @see LAMMPS `FixNH::nhc_temp_integrate()` (`src/fix_nh.cpp`).
+/// Half step of the atom chain.
 void NoseHooverNH::nhc_atoms_half(const cpu::LaunchContext& ctx,
                                   double half_dt) {
     auto& f = ctx.frame;
@@ -271,10 +258,9 @@ void NoseHooverNH::nhc_atoms_half(const cpu::LaunchContext& ctx,
     }
 }
 
-/// @see LAMMPS `FixNH::nhc_press_integrate()` (`src/fix_nh.cpp`). The
-///      innermost-link force `(W·ε̇² - kT)/Q_b[0]` matches LAMMPS's
-///      `(kecurrent - lkt_press)/etap_mass[0]` with `lkt_press = kt`
-///      for `pstyle == ISO`.
+/// Half step of the barostat chain. The innermost link is driven by
+///      `(W·ε̇² - kT)/Q_b[0]`: for coupled axes the chain holds one degree of
+///      freedom.
 void NoseHooverNH::nhc_baro_half(double half_dt) {
     if (mpchain_ == 0)
         return;
@@ -291,23 +277,16 @@ void NoseHooverNH::nhc_baro_half(double half_dt) {
             eps_dot_[axis] *= scale;
 }
 
-/// @see LAMMPS `FixNH::nh_omega_dot()` + `FixNH::couple()` (`src/fix_nh.cpp`).
-///      Atomiverse integrates a per-axis `ε̇_α` for each barostatted
-///      axis, mirroring LAMMPS's per-axis `omega_dot[i]` loop guarded by
-///      `p_flag[i]`, and applies LAMMPS's `couple()` pressure-averaging
-///      rule.
+/// Half step of the per-axis barostat momentum `ε̇_α`.
 ///
-/// **Pressure coupling (mirrors `FixNH::couple()`).** When all three
-/// axes are barostatted (`pdim_ == 3` — LAMMPS `pstyle == ISO` /
-/// `pcouple == XYZ`), `couple()` sets every `p_current[i]` to the
-/// *averaged* pressure `trace(σ)/(3V)`; the three `omega_dot` are then
-/// driven by the identical force and stay equal — a single isotropic
-/// volume DOF. When only some axes are active, each uses its own
-/// diagonal stress `σ_αα/V`. Honouring this averaging is what makes the
-/// all-axes case reduce **bit-for-bit** to the legacy isotropic scalar
-/// `G_ε` (msu-pe-align-01 ac-004 regression guard) — driving the three
-/// axes from the slightly-unequal instantaneous per-axis stress would
-/// be a different (still valid) trajectory.
+/// **Pressure coupling.** When all three axes are barostatted (`pdim_ == 3`),
+/// every axis is driven by the *averaged* pressure `trace(σ)/(3V)`, so the
+/// three `ε̇_α` stay equal — a single isotropic volume DOF. When only some axes
+/// are active, each uses its own diagonal stress `σ_αα/V`. Honouring this
+/// averaging is what makes the all-axes case reduce **bit-for-bit** to the
+/// legacy isotropic scalar `G_ε` (msu-pe-align-01 ac-004 regression guard) —
+/// driving the three axes from the slightly-unequal instantaneous per-axis
+/// stress would be a different (still valid) trajectory.
 ///
 /// The MTK correction is twice the kinetic energy of the active axes
 /// divided by the product of the number of active axes and the atom count.
@@ -318,14 +297,13 @@ void NoseHooverNH::update_eps_dot(const cpu::LaunchContext& ctx,
     if (V <= 0.0)
         return;
 
-    // Standard MTK sign convention (Tuckerman 2006, LAMMPS `fix_nh.cpp`):
-    // pressure positive ⇔ compressive. `frame.meta.get(kStress)[0..2]` holds the
-    // per-axis pair-virial diagonal; the kinetic diagonal `2·KE_α` is
-    // computed fresh from the current velocities (NOT
-    // `frame.meta.get(kStressKinetic)`, which holds the previous step's
-    // end-of-step velocities, before `kick_v_by_force` / `scale_v_by_baro`
-    // — a stale kinetic part pumped a runaway box drift; see
-    // tests/cpu/md/test_lammps_npt_parity.cpp).
+    // Standard MTK sign convention (Tuckerman 2006): pressure positive ⇔
+    // compressive. `frame.meta.get(kStress)[0..2]` holds the per-axis
+    // pair-virial diagonal; the kinetic diagonal `2·KE_α` is computed fresh
+    // from the current velocities (NOT `frame.meta.get(kStressKinetic)`, which
+    // holds the previous step's end-of-step velocities, before
+    // `kick_v_by_force` / `scale_v_by_baro` — a stale kinetic part pumped a
+    // runaway box drift).
     //
     // Why a *fresh per-axis* kinetic diagonal: `scale_v_by_baro` scales
     // velocity component α by `exp(-ε̇_α·dt/2)`, removing `2·ε̇_α·KE_α`
@@ -340,7 +318,7 @@ void NoseHooverNH::update_eps_dot(const cpu::LaunchContext& ctx,
     // Reduce has published the global virial before the end-of-step NPT
     // update. The next initial_integrate reads the same global tensor.
     const auto& vir = f.meta.get(kStress);
-    // Per-axis virial + kinetic diagonal, with LAMMPS `couple()` averaging:
+    // Per-axis virial + kinetic diagonal, with the averaging of coupled axes:
     //   * couple_xy  → average (xx,yy) only; z independent (semi-isotropic)
     //   * pdim==3 and not couple_xy → full ISO average of all three
     //     (bit-identical to the legacy scalar G_ε)
@@ -359,7 +337,7 @@ void NoseHooverNH::update_eps_dot(const cpu::LaunchContext& ctx,
     //   P_⊥ = P_n − n_surf · γ / L_z
     // (P_n ≡ P_target_; z keeps P_n). When γ==0 this collapses to
     // semi-isotropic isobaric NPT under couple_xy.
-    // LAMMPS `p_target / nktv2p`: the target in energy/volume.
+    // The target pressure in energy/volume.
     const double P_n = P_target_ / nktv2p_;
     double P_tgt[3] = {P_n, P_n, P_n};
     if (couple_xy_ && gamma_ != 0.0) {
@@ -407,29 +385,22 @@ void NoseHooverNH::update_eps_dot(const cpu::LaunchContext& ctx,
     }
 }
 
-/// @see LAMMPS `FixNH::nh_v_press()` (`src/fix_nh.cpp`). LAMMPS scales
-///      velocity component α by `exp(-dt/2·(ω̇_α + mtk_term2))` (two
-///      `dt/4` applications); `mtk_term2 = Σ_active ω̇/(pdim·N)`.
-///
 /// Atomiverse generalises the legacy isotropic `exp(-(1+3/N_dof)·ε̇·dt/2)`
 /// to a per-axis factor: velocity component α scales by
 /// `exp(-(ε̇_α + mtk_term2)·dt/2)`. A rigid axis (`couple_axis_[α]==false`,
-/// `ε̇_α == 0`) still receives the global `mtk_term2` coupling — exactly
-/// LAMMPS, where `mtk_term2` is added to every component's factor.
+/// `ε̇_α == 0`) still receives the global `mtk_term2` coupling.
 ///
-/// LAMMPS-exact: `mtk_term2 = Σ_{α active} ω̇ / (pdim·N)`
-/// (`fix_nh.cpp:2564-2569`). For `pdim=3` with `Σ_active ε̇ = 3·ε̇` this
-/// reduces to `ε̇/N`, and combined with `n_dof ≈ 3N` the per-axis
-/// factor matches the legacy `exp(-(1+3/N_dof)·ε̇·dt/2)` at
-/// equipartition. For `pdim<3` it follows LAMMPS exactly, restoring
-/// anisotropic-NPT alignment under partial coupling.
+/// `mtk_term2 = Σ_{α active} ε̇_α / (pdim·N)`. For `pdim=3` with
+/// `Σ_active ε̇ = 3·ε̇` this reduces to `ε̇/N`, and combined with `n_dof ≈ 3N`
+/// the per-axis factor matches the legacy `exp(-(1+3/N_dof)·ε̇·dt/2)` at
+/// equipartition.
 void NoseHooverNH::scale_v_by_baro(const cpu::LaunchContext& ctx,
                                    double half_dt) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 
-    // MTK velocity-coupling term — LAMMPS-exact (`fix_nh.cpp:2564-2569`):
-    //   mtk_term2 = Σ_{α active} ω̇ / (pdim·N).
+    // MTK velocity-coupling term:
+    //   mtk_term2 = Σ_{α active} ε̇_α / (pdim·N).
     double sum_eps_dot = 0.0;
     for (int a = 0; a < 3; ++a)
         if (couple_axis_[a])
@@ -472,9 +443,8 @@ void NoseHooverNH::scale_v_by_baro(const cpu::LaunchContext& ctx,
     }
 }
 
-/// @see LAMMPS `FixNH::nve_v()` (`src/fix_nh.cpp`) — the half-step
-///      velocity kick `v += dtf·f/m` with `dtf = 0.5·dt·ftm2v`; with a
-///      `drift` step, `FixNH::nve_x()` in the same sweep.
+/// Half-step velocity kick `v += dtf·f/m` with `dtf = 0.5·dt·ftm2v`; with a
+///      `drift` step the positions move in the same sweep.
 void NoseHooverNH::kick_v_by_force(const cpu::LaunchContext& ctx,
                                    double half_dt, double drift) {
     auto& f = ctx.frame;
@@ -514,13 +484,13 @@ void NoseHooverNH::kick_v_by_force(const cpu::LaunchContext& ctx,
     // KE invalidated; will be recomputed at end_of_step.
 }
 
-/// @see LAMMPS FixNH::initial_integrate: remap, nve_x, remap.
-/// Frame positions are relative to the lower bounds of the changing cell.
+/// Half remap, drift, half remap. Frame positions are relative to the lower
+/// bounds of the changing cell.
 void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
                                        double dt) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
-    // LAMMPS remap: exp(dto * omega_dot) with dto = dt/2 of this level.
+    // Each half remap scales by exp(dt/2 * eps_dot) with this level's dt.
     double half[3];
     for (int d = 0; d < 3; ++d)
         half[d] = std::exp(0.5 * dt * eps_dot_[d]);
@@ -566,8 +536,8 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
             sp_z[i] = std::fma(sp_z[i], strain[2], sp_z[i]);
         }
     } else {
-        // FixNH::remap scales xy with y, and xz/yz with z. Frame stores
-        // lattice vectors in columns, so each column gets its own factor.
+        // xy scales with y, and xz/yz with z. Frame stores lattice vectors in
+        // columns, so each column gets its own factor.
         for (int j = 0; j < 3; ++j)
             for (int i = 0; i < 3; ++i)
                 cell(i, j) *= half[j];
@@ -608,10 +578,10 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
     // there). Forcing per-step reneighbor made the 8-rank run ~10×
     // slower for no correctness benefit: `Comm::exchange` (every_=10) and
     // `CommBrick` (every_=10 + position-only refresh in between,
-    // which already rescales ghosts as the box breathes) keep the halo
-    // valid on the standard LAMMPS-style cadence. Migration still fires
-    // promptly whenever an owner crosses a slab boundary because the
-    // refreshed `sublo/subhi` above feeds the next scheduled migration.
+    // which already rescales ghosts as the box breathes) keep the halo valid on
+    // the standard cadence. Migration still fires promptly whenever an owner
+    // crosses a slab boundary because the refreshed `sublo/subhi` above feeds
+    // the next scheduled migration.
     if (cpu::multi_rank_dd(ctx.runtime)) {
         ctx.runtime.md.dd->compute_sublo_subhi(f.box);
     }
@@ -620,9 +590,6 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
 /// @brief MTK extended (conserved) Hamiltonian — the quantity an exact
 ///        symplectic NPT integrator holds constant. Atom KE + PE +
 ///        barostat KE + both NHC chains' KE/PE + p·V.
-/// @see LAMMPS `FixNH::compute_scalar()` (`src/fix_nh.cpp`), which LAMMPS adds
-///      to PE+KE for its `econserve` thermo keyword; equal except for the
-///      barostat chain under `iso`.
 double NoseHooverNH::extended_hamiltonian(const cpu::LaunchContext& ctx) const {
     const auto& f = ctx.frame;
     // Atom kinetic + potential energy.
@@ -648,9 +615,9 @@ double NoseHooverNH::extended_hamiltonian(const cpu::LaunchContext& ctx) const {
         for (int k = 1; k < mtchain_; ++k)
             H += kT_ * eta_t_[static_cast<std::size_t>(k)];
     }
-    // The target of nhc_baro_half. FixNH::compute_scalar counts 3 kT for
-    // `iso` although FixNH::nhc_press_integrate drives the chain with 1 kT, so
-    // its `econserve` drifts by 2 kT eta_b[0] and differs from this value.
+    // The target of nhc_baro_half: one kT for coupled axes. Counting 3 kT here
+    // while the chain is driven with 1 kT would make this value drift by 2 kT
+    // eta_b[0].
     if (mpchain_ > 0)
         H += strain_dof() * kT_ * eta_b_[0];
     for (int k = 1; k < mpchain_; ++k)
@@ -660,11 +627,8 @@ double NoseHooverNH::extended_hamiltonian(const cpu::LaunchContext& ctx) const {
     return H;
 }
 
-/// @see LAMMPS `FixNH::initial_integrate()` (front-half P1-P6) and
-///      `FixNH::final_integrate()` (back-half P7-P11), `src/fix_nh.cpp`.
-///      Atomiverse splits LAMMPS's `final_integrate()` across the MD
-///      `final_integrate` phase (P7) and `end_of_step` (P8-P11) so the
-///      `Reduce` MPI all-reduce can run in between.
+/// One step: P1-P6 in `initial_integrate`, P7 in `final_integrate` and P8-P11
+///      in `end_of_step`, so the `Reduce` MPI all-reduce can run in between.
 void NoseHooverNH::launch(const cpu::LaunchContext& ctx) {
     if (n_dof_ != ctx.runtime.md.n_dof_global) {
         n_dof_ = ctx.runtime.md.n_dof_global;
@@ -672,20 +636,19 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx) {
     }
     const int n = owned_count(ctx);
     const double half_dt = 0.5 * dt_;
-    // LAMMPS FixNH::initial_integrate_respa / final_integrate_respa: the
-    // chains, barostat and nh_v_press run on the outermost level only; every
-    // level kicks with its own step; the innermost level remaps and drifts
-    // with its own step. Under Verlet the one level is both.
+    // Under rRESPA the chains, the barostat and its velocity scaling run on the
+    // outermost level only; every level kicks with its own step; the innermost
+    // level remaps and drifts with its own step. Under Verlet the one level is
+    // both.
     const int level = ctx.runtime.md.respa_level;
     const auto* respa = level >= 0 ? ctx.runtime.md.respa : nullptr;
     const bool outermost = !respa || level == respa->outermost();
     const bool innermost = !respa || level == 0;
     const double step = respa ? respa->step(level, dt_) : dt_;
-    // FixNH::initial_integrate without pstat_flag: nve_x right after nve_v
-    // and no remap, so one sweep does both and the box revision stays put
-    // (nothing keyed to the cell, such as the PPPM influence function, is
-    // rebuilt every step).
-    // SHAKE needs the kicked velocities before committing any positions.
+    // Without a barostat the drift follows the kick with no remap, so one sweep
+    // does both and the box revision stays put (nothing keyed to the cell, such
+    // as the PPPM influence function, is rebuilt every step). SHAKE needs the
+    // kicked velocities before committing any positions.
     const bool separate_drift =
         innermost && (barostat_ || ctx.runtime.md.shake);
     const double drift = innermost && !separate_drift ? step : 0.0;
@@ -697,15 +660,12 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx) {
     } else if (ctx.at(ATV::md::Phase::initial_integrate)) {
         // Read actual velocities, including changes between run segments.
         KE_global_ = compute_global_KE(ctx.runtime, ctx.frame, n);
-        // Interpolate the live thermostat setpoint for this step before
-        // the chain integrates, mirroring LAMMPS `FixNH::initial_integrate`
-        // calling `compute_temp_target()` ahead of `nhc_temp_integrate()`.
-        // `compute_temp_target` updates `kT_`; recompute the atom-NHC
-        // chain masses from it so the ramp preserves the chain
-        // frequency, exactly as LAMMPS recomputes `eta_mass` each step
-        // (`eta_mass_flag` is always set). With `T_stop == T_target`
-        // (no ramp) `kT_` is constant ⇒ `Q_t_` is recomputed to
-        // identical values, so the no-ramp path stays bit-stable.
+        // Interpolate the live thermostat setpoint for this step before the
+        // chain integrates. `compute_temp_target` updates `kT_`; recompute the
+        // atom-NHC chain masses from it so the ramp preserves the chain
+        // frequency. With `T_stop == T_target` (no ramp) `kT_` is constant ⇒
+        // `Q_t_` is recomputed to identical values, so the no-ramp path stays
+        // bit-stable.
         nhc_baro_half(half_dt);
         if (thermostat_) {
             compute_temp_target(ctx.step < nlast_ ? ctx.step + 1 : ctx.step);
@@ -715,12 +675,10 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx) {
                 Q_t_[static_cast<std::size_t>(k)] = kT_ * tau_T2;
         }
 
-        // First half of Trotter (P1 -- P6). Outer-NHC order matches
-        // LAMMPS `FixNH::initial_integrate` — `nhc_press_integrate()`
-        // is called before `nhc_temp_integrate()`: the baro chain
-        // is integrated *before* the atom chain so the velocity scaling
-        // applied by `nhc_atoms_half` sees an `eps_dot` that already
-        // reflects the baro-NHC update. Swapping these two breaks
+        // First half of Trotter (P1 -- P6). The barostat chain runs before the
+        // atom chain: the baro chain is integrated *before* the atom chain so
+        // the velocity scaling applied by `nhc_atoms_half` sees an `eps_dot`
+        // that already reflects the baro-NHC update. Swapping these two breaks
         // Trotter symmetry with `end_of_step` and pumps a sustained
         // positive drift into `eps_dot` (~3e-4 /fs) that inflates the
         // box without bound (see spec nose-hoover-npt-trotter-fix.md).
@@ -747,10 +705,8 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx) {
             scale_v_by_baro(ctx, half_dt); // P8
             update_eps_dot(ctx, half_dt);  // P9 -- new pressure
         }
-        // Outer-NHC order reverses to atoms-then-baro on the back-half
-        // to keep the full step symmetric Trotter. Matches LAMMPS
-        // `FixNH::final_integrate` — `nhc_temp_integrate()` then
-        // `nhc_press_integrate()`.
+        // Outer-NHC order reverses to atoms-then-baro on the back-half to keep
+        // the full step symmetric Trotter.
         if (thermostat_)
             nhc_atoms_half(ctx, half_dt); // P10
         nhc_baro_half(half_dt);           // P11

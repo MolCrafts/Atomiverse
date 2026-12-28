@@ -1,4 +1,3 @@
-// LAMMPS stable_22Jul2025: fix_lineforce.cpp and fix_planeforce.cpp, post_force.
 #include "atomiverse/cpu/dynamics/fix_force_projection.h"
 
 #include <algorithm>

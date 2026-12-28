@@ -1,14 +1,8 @@
 /// @file cpu/dynamics/charge_packer.h
 /// @brief `ChargePacker` — forward `kAtom_charge` [e] with no PBC shift.
 ///
-/// Shared by the six owned-charge solvers. Charge is a scalar; a periodic
-/// image flag must not translate it. LAMMPS twin: `fix_electrode_conp.cpp`
-/// `pack_forward_comm` (checkout `78a7ddf`).
-///
-/// Copyright (2003) Sandia Corporation.  Under the terms of Contract
-/// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-/// certain rights in this software.  This software is distributed under
-/// the GNU General Public License (GPL-2.0-only).
+/// Shared by the six owned-charge solvers. Charge is a scalar; a periodic image
+/// flag must not translate it.
 ///
 /// References:
 ///   * L. J. V. Ahrens-Iwers et al., J. Chem. Phys. **157**, 084801 (2022),

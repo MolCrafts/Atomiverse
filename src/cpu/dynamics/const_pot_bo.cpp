@@ -359,10 +359,10 @@ void ConstPotBO::build_matrix_(const cpu::Frame& frame) {
     }
 
     // Thomas–Fermi metallicity (Scalfi et al. JCP 153, 174704 (2020)):
-    // U_TF^(2) = Σ_i (l_TF² / (2 ε0 v_i)) Q_i²  ⇒  A_ii += l_TF² / (ε0 v_i)
+    // U_TF^(2) = Σ_i (l_TF² / (2 ε0 v_i)) Q_i² ⇒ A_ii += l_TF² / (ε0 v_i)
     // with 1/ε0 = 4π k_e and k_e = qqrd2e_ [eV·Å/e²]. The fixed-
-    // density foothold uses v_i = 1/site_density for every site; the
-    // MetalWalls `voronoi_volume` companion supplies per-site v_i.
+    // density foothold uses v_i = 1/site_density for every site; the Voronoi
+    // volumes supply per-site v_i.
     if (l_tf > 0.0) {
         constexpr double kPi = 3.14159265358979323846;
         const double pref = 4.0 * kPi * qqrd2e_ * l_tf * l_tf;

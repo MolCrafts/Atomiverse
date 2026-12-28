@@ -36,8 +36,7 @@ namespace {
 // Constraint rows are resolved by tag: across ranks a partner may be a ghost
 // row (dd->tag_to_local), so the stage re-sends what it reads. On one rank
 // the tag index covers owned rows only and the minimum image supplies the
-// periodic partner, so no ghost is ever read and the pass is skipped (LAMMPS
-// FixRattle guards its own passes with nprocs > 1 for the same reason).
+// periodic partner, so no ghost is ever read and the pass is skipped.
 cpu::Comm* halo_comm_(const cpu::LaunchContext& ctx) {
     return cpu::multi_rank_dd(ctx.runtime) ? ctx.runtime.md.comm : nullptr;
 }
@@ -128,7 +127,7 @@ DistanceConstraints::discover_local_(const cpu::Context& ctx,
     const auto angle_atom = frame.span(kAtom_angle_atom);
     const auto tag = frame.span(kAtom_tag);
 
-    // Only OWNED rows are scanned, and that is exactly right: LAMMPS bond ownership
+    // Only OWNED rows are scanned, and that is exactly right: bond ownership
     // gives every bond to its first endpoint, and every angle to its centre atom, so
     // summing the per-rank discoveries over all ranks yields each constraint exactly
     // once — no double counting, nothing missed.
@@ -552,7 +551,7 @@ int DistanceConstraints::pack_forward_comm(int n, const int* list, double* buf,
             dz = shift[2];
         }
         if (comm_mode_ == CommMode::PREDICTED) {
-            // LAMMPS FixShake::pack_forward_comm: the owner's xshake.
+            // The owner's xshake.
             for (int i = 0; i < n; ++i) {
                 const auto& p =
                     shake_predicted_[static_cast<std::size_t>(list[i])];
@@ -1227,7 +1226,7 @@ void DistanceConstraints::launch(const cpu::LaunchContext& ctx) {
     // the ghosts' x), cluster by cluster, so it takes identical iterations and
     // arrives at identical corrections. Ghost-row writes are local scratch,
     // discarded at the next refresh, while each owner ends up with exactly the
-    // correction its owning rank computed — LAMMPS's replicated-cluster route.
+    // correction its owning rank computed.
     if (ctx.at(ATV::md::Phase::post_integrate)) {
         comm_mode_ = CommMode::XSHAKE;
         if (cpu::Comm* comm = halo_comm_(ctx)) {

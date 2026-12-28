@@ -36,14 +36,14 @@ void FixWallLJ1043::launch(const cpu::LaunchContext& ctx) {
 
     // Lowest owned index found on or behind the wall; `n` means "none". A throw
     // cannot leave an OpenMP region, so the condition is collected with a `min`
-    // reduction (LAMMPS's `onflag` shape) and raised after the loop. `min` makes
-    // the reported atom independent of the thread count.
+    // reduction and raised after the loop. `min` makes the reported atom
+    // independent of the thread count.
     int on_wall_i = n;
 
 #pragma omp parallel for reduction(+ : u) reduction(min : on_wall_i)           \
     schedule(static)
     for (int i = 0; i < n; ++i) {
-        // delta = distance into the fluid half-space (LAMMPS wall_particle).
+        // delta = distance into the fluid half-space.
         const double xi = static_cast<double>(x[i]);
         const double delta = side * (wall_pos - xi);
 

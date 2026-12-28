@@ -1,5 +1,6 @@
 /// @file cpu/dynamics/fix_smd_cvel.cpp
-/// @brief LAMMPS 22 Jul 2025 EXTRA-FIX/fix_smd.cpp, FixSMD::smd_tether.
+/// @brief Constant-velocity steering of a group's centre of mass by a spring
+///        tethered to a moving point.
 #include "atomiverse/cpu/dynamics/fix_smd_cvel.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/team.h"
@@ -171,7 +172,7 @@ void FixSmdCvel::evaluate(const LaunchContext& ctx, BigInt step) {
         last_step_ = step;
     }
     if (ctx.stress_requested) {
-        // LAMMPS FixSMD tallies F_a x_b, summed here using the mass fractions.
+        // The virial is F_a x_b, summed here using the mass fractions.
         auto& w = f.meta.get(kStress);
         for (int j = 0; j < 3; ++j)
             w[j] += force_[j] * com_[j];

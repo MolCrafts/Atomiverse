@@ -36,18 +36,15 @@ void Barostat::launch(const cpu::LaunchContext& ctx) {
     if (V <= 0.0)
         return;
 
-    // LAMMPS-standard scalar pressure P = +trace(σ)/(3V), positive ⇔
-    // compressive — `compute pressure::compute_scalar()`:
+    // Scalar pressure P = +trace(σ)/(3V), positive ⇔ compressive:
     //   P = (2·KE + Σ virial) / (3·V).
     // `frame.meta.get(kStress)` holds the pair-virial part Σ r·F; the kinetic
     // part Σ m·v² (trace = 2·KE) lives in `frame.meta.get(kStressKinetic)`.
     // Berendsen runs at `end_of_step` @ -45, after `KineticEnergy` (@ -100)
-    // wrote the kinetic part from the step's final velocities (LAMMPS fix
-    // press/berendsen evaluates compute pressure at end_of_step). This `+trace/(3V)` convention is
-    // identical to `NoseHooverNH` and LAMMPS — the link
-    // `lammps-api-align-04` flipped the previous `−trace/(3V)`.
-    // In the run's pressure unit (× nktv2p), like P_target and the bulk
-    // modulus (LAMMPS fix press/berendsen works in pressure units).
+    // wrote the kinetic part from the step's final velocities (the pressure is
+    // evaluated at the end of the step). This `+trace/(3V)` convention is
+    // identical to `NoseHooverNH`. In the run's pressure unit (× nktv2p), like
+    // P_target and the bulk modulus (in pressure units).
     const double P =
         ATV::md::isotropic_pressure(f.meta.get(kStress).data(),
                                     f.meta.get(kStressKinetic).data(), V)
@@ -77,9 +74,8 @@ void Barostat::launch(const cpu::LaunchContext& ctx) {
     // CommBrick is skin-gated and may skip the refresh; if
     // ghosts retain their pre-scale absolute positions while the box
     // (and owner positions) have moved to the new scale, force
-    // evaluators see owner→ghost separations corrupted by
-    // `(μ-1)*pos`. LAMMPS remaps local atoms in
-    // FixPressBerendsen::remap. Here cached ghosts need the same dilation.
+    // evaluators see owner→ghost separations corrupted by `(μ-1)*pos`. So
+    // cached ghosts get the same dilation as owned atoms.
     const int n_total = force_count(ctx);
     if (n_total > n) {
 #pragma omp parallel for schedule(static)

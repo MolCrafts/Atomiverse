@@ -39,8 +39,8 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx) {
     const AccReal* __restrict sp_fx = f.span(kAtom_fx);
     const AccReal* __restrict sp_fy = f.span(kAtom_fy);
     const AccReal* __restrict sp_fz = f.span(kAtom_fz);
-    // LAMMPS FixNVE::initial_integrate_respa / final_integrate_respa: each
-    // level kicks with its own step; only the innermost level drifts.
+    // Under rRESPA each level kicks with its own step; only the innermost level
+    // drifts.
     const int level = ctx.runtime.md.respa_level;
     const auto* respa = level >= 0 ? ctx.runtime.md.respa : nullptr;
     const double dt = respa ? respa->step(level, dt_) : dt_;

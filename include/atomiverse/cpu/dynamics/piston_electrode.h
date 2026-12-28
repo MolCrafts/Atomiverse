@@ -1,7 +1,7 @@
 /// @file cpu/dynamics/piston_electrode.h
 /// @brief Rigid electrode piston for constant normal pressure \(P_z\) (E6).
 ///
-/// MetalWalls-class: treat one electrode type as a rigid body free only along
+/// Treats one electrode type as a rigid body free only along
 /// \(z\), with external force \(\pm P_{\mathrm{target}} A\). Component on
 /// `cpu::md::MD` — not a Driver category, not inside `KSpace*`.
 #pragma once
@@ -22,19 +22,14 @@ namespace md {
 
 /// @brief Rigid \(z\)-piston electrode at target pressure \(P_z\).
 ///
-/// ## MetalWalls correspondence
+/// Constant \(P_z\) by treating electrodes as **rigid pistons** (Marin-Laflèche
+/// et al., JOSS 2020, 10.21105/joss.02373); a rigid piston is not a generic
+/// barostat.
 ///
-/// MetalWalls JOSS (Marin-Laflèche et al., 2020, 10.21105/joss.02373): constant
-/// \(P_z\) by treating electrodes as **rigid pistons**. Map slice **E6** —
-/// electrode mechanics; *rigid piston ≠ generic barostat*.
-///
-/// | Aspect | MetalWalls / literature | `PistonElectrode` | Verdict |
-/// |---|---|---|---|
-/// | Selection | electrode group | single atom `type` | ALIGNED (textbook) |
-/// | Rigid body | wall translates as one | mass-weighted \(F_z\) + equal \(v_z\) | ALIGNED |
-/// | External force | \(P_z A\) on piston | \(\pm P_{\mathrm{target}} A\), sign by `Side` | ALIGNED |
-/// | Free axes | \(z\) only | \(F_x=F_y=0\), restore \(xy\) offsets | ALIGNED |
-/// | Charge solve | orthogonal (CG when movable) | does **not** solve \(Q\) | out of scope |
+/// The electrode is one atom type and moves as one body: mass-weighted \(F_z\)
+/// and equal \(v_z\), plus the external force \(\pm P_{\mathrm{target}} A\)
+/// with the sign of `Side`. \(F_x=F_y=0\) and the \(xy\) offsets are restored.
+/// The component does **not** solve for the electrode charges.
 ///
 /// Instantaneous diagnostic pressure (positive when fluid compresses the wall
 /// against the external load):
@@ -58,7 +53,7 @@ namespace md {
 /// @endcode
 class PistonElectrode : public cpu::Component {
   public:
-    /// @brief A LAMMPS fix-like step reports under Modify.
+    /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
     ProfileCategory profile_category() const override {
         return ProfileCategory::modify;
@@ -72,7 +67,8 @@ class PistonElectrode : public cpu::Component {
     };
 
     /// @param type_id Atom type of this electrode piston (matches `kAtom_type`).
-    /// @param P_target Target normal pressure [style pressure]. Like LAMMPS, the run's pressure unit (metal: bar, real: atm).
+    /// @param P_target Target normal pressure [style pressure]. The run's
+    /// pressure unit (metal: bar, real: atm).
     /// @param side Upper or lower wall (external-force sign).
     PistonElectrode(int type_id, double P_target, Side side);
 

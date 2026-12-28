@@ -1,9 +1,9 @@
 /// @file cpu/dynamics/nvt_sllod.h
-/// @brief NVT SLLOD integrator: LAMMPS `fix nvt/sllod` + `fix deform` ERATE.
+/// @brief NVT SLLOD integrator with a constant engineering strain rate.
 ///
-/// Replaces `VelocityVerlet`. The thermostat is inside the step, so do not
-/// add `NoseHoover` or `Langevin` beside it. `remap v` lives here; the
-/// existing `Deform` class stays `remap x`.
+/// Replaces `VelocityVerlet`. The thermostat is inside the step, so do not add
+/// `NoseHoover` or `Langevin` beside it. This class remaps velocities at the
+/// boundary; `Deform` remaps positions.
 #pragma once
 
 #include "atomiverse/core/sllod_flow.h"
@@ -20,41 +20,37 @@ namespace ATV {
 namespace cpu {
 namespace md {
 
-/// @brief NVT SLLOD with one ERATE direction and `remap v`.
-/// Supply peculiar velocities on input. After integration the Frame holds
-/// laboratory velocities. Shear follows LAMMPS stable_22Jul2025.
-/// Extension uses the reversible split drift.
+/// @brief NVT SLLOD with one strain-rate direction and velocity remap. Supply
+/// peculiar velocities on input. After integration the Frame holds laboratory
+/// velocities. Extension uses the reversible split drift.
 ///
-/// `temperature_K` is the thermostat target, `tau_fs` is LAMMPS `Tdamp`
-/// (100 fs in the mechanical protocol), `dt_fs` is the timestep, and
-/// `rate_per_fs` is the engineering rate. `direction` is the Voigt index
-/// 0..5 (`x y z yz xz xy`). `tchain` is the Nosé–Hoover chain length
-/// (LAMMPS `tchain`; `fix nvt/sllod` defaults it to 1, `fix_nvt_sllod.cpp`).
+/// `temperature_K` is the thermostat target, `tau_fs` is the coupling time (100
+/// fs in the mechanical protocol), `dt_fs` is the timestep, and `rate_per_fs`
+/// is the engineering rate. `direction` is the Voigt index 0..5
+/// (`x y z yz xz xy`). `tchain` is the Nosé–Hoover chain length (default 1).
 ///
-/// The step follows LAMMPS `FixNH` + `FixNVTSllod` + `FixDeform`:
-/// `initial_integrate` thermostats with the peculiar KE carried from the
-/// previous `final_integrate` (fresh only on the first step after `build()`,
-/// as `FixNH::setup`), kicks and moves; `final_integrate` kicks, measures
-/// the peculiar KE and thermostats; `end_of_step` deforms the cell and
-/// decides a box flip when a tilt passes half its box length (`flip yes`).
-/// A decided flip forces the next step to reneighbor; its `pre_exchange`
-/// installs the flipped tilts, flips the image flags and remaps.
-/// Ordinary rebuilds wrap with a velocity jump at `pre_exchange`. On a
-/// pending flip, the drift first accounts for crossings deferred during
-/// list reuse in the old basis. Crossings during that drift get only the
-/// position remap in the new basis. Between rebuilds coordinates remain
-/// continuous for the Verlet displacement check.
+/// One step: `initial_integrate` thermostats with the peculiar KE carried from
+/// the previous `final_integrate` (fresh only on the first step after
+/// `build()`), kicks and moves; `final_integrate` kicks, measures the peculiar
+/// KE and thermostats; `end_of_step` deforms the cell and decides a box flip
+/// when a tilt passes half its box length. A decided flip forces the next step
+/// to reneighbor; its `pre_exchange` installs the flipped tilts, flips the
+/// image flags and remaps. Ordinary rebuilds wrap with a velocity jump at
+/// `pre_exchange`. On a pending flip, the drift first accounts for crossings
+/// deferred during list reuse in the old basis. Crossings during that drift get
+/// only the position remap in the new basis. Between rebuilds coordinates
+/// remain continuous for the Verlet displacement check.
 ///
 /// The strain clock is an internal counter, snapshotted from the live cell
 /// on the first launch after `build()`. It is not `LaunchContext::step`.
 class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider {
   public:
     /// @param temperature_K Target temperature [K].
-    /// @param tau_fs Thermostat damping time (LAMMPS `Tdamp`) [fs].
+    /// @param tau_fs Thermostat damping time [fs].
     /// @param dt_fs Timestep [fs].
     /// @param rate_per_fs Engineering strain rate [1/fs].
     /// @param direction Voigt index 0..5: x y z yz xz xy.
-    /// @param tchain Nosé–Hoover chain length (>= 1; LAMMPS `tchain`).
+    /// @param tchain Nosé–Hoover chain length (>= 1).
     NvtSllod(double temperature_K, double tau_fs, double dt_fs,
              double rate_per_fs, int direction, int tchain = 1);
 
@@ -76,7 +72,7 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider {
     void build(const cpu::BuildContext& ctx) override;
     void launch(const cpu::LaunchContext& ctx) override;
 
-    /// @brief Current Nosé–Hoover chain (LAMMPS `eta`, `eta_dot`).
+    /// @brief Current Nosé–Hoover chain.
     /// @return Chain positions [1] and velocities [1/fs], innermost first.
     ATV::md::SllodChainState thermostat_chain() const {
         return {eta_, eta_dot_};
@@ -102,10 +98,10 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider {
     bool kicked_ = false;
     long long step_ = 0;
     ATV::md::SllodFlow flow_{};
-    std::vector<double> eta_;      ///< Chain positions (LAMMPS `eta`).
+    std::vector<double> eta_;      ///< Chain positions.
     std::vector<double> eta_dot_;  ///< Chain velocities [1/fs].
     std::vector<double> eta_mass_; ///< Chain masses [eV fs^2].
-    /// Peculiar KE [eV] carried between half-steps (LAMMPS `t_current`).
+    /// Peculiar KE [eV] carried between half-steps.
     double ke_current_ = 0;
     bool ke_valid_ = false;
 };

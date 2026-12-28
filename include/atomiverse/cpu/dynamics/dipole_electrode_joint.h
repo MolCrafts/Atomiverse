@@ -1,11 +1,11 @@
 /// @file cpu/dynamics/dipole_electrode_joint.h
 /// @brief Coupled PIM induced dipoles ⊕ constant-potential electrode \(Q\) (E5).
 ///
-/// MetalWalls main hardness (JCP 2022 / map E5): alternating BO electrode
-/// solve and Thole-damped induced-dipole SCC until joint residual converges.
-/// Component on `cpu::md::MD` at `pre_force` — **not** a Driver category and
-/// **not** inside `KSpace*`. Writes electrode charges to `kAtom_charge`.
-/// Parameters are ctor args / public members (no Config bag).
+/// Alternating BO electrode solve and Thole-damped induced-dipole SCC until
+/// joint residual converges. Component on `cpu::md::MD` at `pre_force` —
+/// **not** a Driver category and **not** inside `KSpace*`. Writes electrode
+/// charges to `kAtom_charge`. Parameters are ctor args / public members (no
+/// Config bag).
 #pragma once
 
 #include "atomiverse/cpu/longrange/ewald_sum.h"
@@ -40,7 +40,7 @@ namespace md {
 /// @endcode
 class DipoleElectrodeJoint : public cpu::Component {
   public:
-    /// @brief A LAMMPS fix-like step reports under Modify.
+    /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
     ProfileCategory profile_category() const override {
         return ProfileCategory::modify;

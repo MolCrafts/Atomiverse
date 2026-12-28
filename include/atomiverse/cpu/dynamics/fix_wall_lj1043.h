@@ -1,5 +1,5 @@
 /// @file cpu/dynamics/fix_wall_lj1043.h
-/// @brief CPU Steele 10-4-3 continuum wall — LAMMPS-equivalent `fix wall/lj1043`.
+/// @brief CPU Steele 10-4-3 continuum wall.
 #pragma once
 
 #include <string>
@@ -15,8 +15,7 @@ namespace md {
 
 /// @brief Planar Steele 10-4-3 wall potential (metal units).
 ///
-/// Mirrors LAMMPS `fix wall/lj1043` (`lammps/src/fix_wall_lj1043.cpp`):
-/// integrated LJ continuum wall (Steele, *Surf. Sci.* **36**, 317 (1973)).
+/// Integrated LJ continuum wall (Steele, *Surf. Sci.* **36**, 317 (1973)).
 ///
 /// \[
 /// V(r)=2\pi\varepsilon\left[
@@ -28,10 +27,10 @@ namespace md {
 /// with \(r\) the perpendicular distance from the wall plane to the atom on
 /// the fluid side. For \(0<r\le r_c\), \(U(r)=V(r)-V(r_c)\). At the cutoff
 /// the energy vanishes and the unshifted force remains. Both vanish beyond it.
-/// Force is \(-\nabla U\) along the wall normal with LAMMPS sign convention.
+/// Force is \(-\nabla U\) along the wall normal, positive away from the wall.
 ///
-/// Bound by default at `md::Phase::post_force` (LAMMPS POST_FORCE). For
-/// single-point Evaluate, register explicitly:
+/// Bound by default at `md::Phase::post_force`. For single-point Evaluate,
+/// register explicitly:
 /// `eval.on(evaluate::Phase::evaluate).add(FixWallLJ1043{…})`.
 ///
 /// The potential is defined only for \(r>0\): it diverges as
@@ -41,10 +40,7 @@ namespace md {
 /// position and the offending coordinate when any owned atom reaches \(r\le0\),
 /// before any of that launch's energy is written to the Frame.
 ///
-/// This deliberately diverges from LAMMPS's own `fix_wall_lj1043.cpp`, which
-/// skips such atoms silently — an inconsistency within LAMMPS, whose every
-/// other wall style raises "Particle on or inside fix wall surface" and whose
-/// documentation requires \(r>0\). We follow the documented contract.
+/// Skipping such atoms silently would hide a broken configuration.
 ///
 /// ── Not in scope ─────────────────────────────────────────────────────
 /// variable wall position, multi-wall in one object, `units lattice`,

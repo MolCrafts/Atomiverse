@@ -6,7 +6,7 @@
 /// and **not** welded into `KSpace*`. Writes electrode `kAtom_charge` each
 /// `pre_force` step; private \(A\), \(Q\), Cholesky workspace.
 ///
-/// Model (MetalWalls / Scalfi form):
+/// Model (Scalfi form):
 /// \[
 ///   U = \tfrac12 Q^{\mathsf T} A Q - Q^{\mathsf T}(\Psi - \Phi_{\mathrm{elec}})
 /// \]
@@ -40,7 +40,7 @@ namespace cpu {
 /// Default binding: `md::Phase::pre_force @ -500` (after Zero\*, before force).
 class ConstPotentialBO : public cpu::Component {
   public:
-    /// @brief A LAMMPS fix-like step reports under Modify.
+    /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
     ProfileCategory profile_category() const override {
         return ProfileCategory::modify;
@@ -48,7 +48,7 @@ class ConstPotentialBO : public cpu::Component {
     bool requires_full_frame() const override { return true; }
     /// @param electrode_types Atom type id per electrode (order = electrode index).
     /// @param potentials_V    Applied potential \(\Psi\) [V = eV/e] per electrode.
-    /// @param gaussian_width_A Gaussian charge width \(w\) [Å] (MetalWalls-class).
+    /// @param gaussian_width_A Gaussian charge width \(w\) [Å].
     ConstPotentialBO(std::vector<int> electrode_types,
                      std::vector<double> potentials_V,
                      double gaussian_width_A = 0.5);

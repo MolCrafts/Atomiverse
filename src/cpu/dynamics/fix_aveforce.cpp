@@ -1,4 +1,3 @@
-// LAMMPS stable_22Jul2025 src/fix_aveforce.cpp: post_force and compute_vector.
 #include "atomiverse/cpu/dynamics/fix_aveforce.h"
 
 #include <cmath>

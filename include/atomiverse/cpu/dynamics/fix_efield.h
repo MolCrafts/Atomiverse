@@ -1,5 +1,5 @@
 /// @file cpu/dynamics/fix_efield.h
-/// @brief CPU uniform external electric field — LAMMPS-equivalent `fix efield`.
+/// @brief CPU uniform external electric field.
 #pragma once
 #include "atomiverse/core/unit_system.h"
 
@@ -18,8 +18,7 @@ namespace md {
 
 /// @brief Apply a uniform electric field to charged atoms (run units).
 ///
-/// Mirrors LAMMPS `fix efield Ex Ey Ez` for the **constant** field path
-/// (`lammps/src/fix_efield.cpp`, charge interactions only):
+/// The field is constant and acts on charges only:
 ///
 ///   \[
 ///     \mathbf{F}_i \mathrel{+}= q_i \mathbf{E}\,\texttt{qe2f},\qquad
@@ -32,21 +31,19 @@ namespace md {
 /// is the run's `units.electric_field` conversion, prepared in `build()`.
 /// Unwrapped coordinates use the image flags on Frame,
 /// \(\mathbf{r}^{\mathrm{u}} = \mathbf{r} + H\mathbf{n}\) with the lattice
-/// vectors in the columns of \(H\) (LAMMPS `Domain::unmap`), so orthorhombic
-/// and triclinic cells are both supported.
+/// vectors in the columns of \(H\), so orthorhombic and triclinic cells are
+/// both supported.
 ///
-/// Under PBC the energy is the LAMMPS `fsum[0]` bookkeeping, not a bounded
-/// potential: it is continuous only while the image flags track every
-/// boundary crossing, and it drifts linearly as ions migrate along the field
-/// (that drift is the work the field does). It enters `kEnergy` like a
-/// `fix_modify energy yes` fix. **No virial** is tallied — LAMMPS adds
-/// \(F\otimes\mathbf r^{\mathrm u}\) only under `fix_modify virial yes`,
-/// which is off by default, so pressure / stress exclude the field.
+/// Under PBC the energy is a bookkeeping sum, not a bounded potential: it is
+/// continuous only while the image flags track every boundary crossing, and it
+/// drifts linearly as ions migrate along the field (that drift is the work the
+/// field does). It enters `kEnergy`. **No virial**
+/// (\(F\otimes\mathbf r^{\mathrm u}\)) is tallied, so pressure / stress exclude
+/// the field.
 ///
-/// `default_bindings()` is `md::Phase::post_force` (LAMMPS POST_FORCE mask)
-/// for `bind_defaults`; the categorical `set_evaluator` places it in the force
-/// phase, which gives the same total force. For single-point Evaluate,
-/// register explicitly:
+/// `default_bindings()` is `md::Phase::post_force` for `bind_defaults`; the
+/// categorical `set_evaluator` places it in the force phase, which gives the
+/// same total force. For single-point Evaluate, register explicitly:
 /// `eval.on(evaluate::Phase::evaluate).add(FixEfield{Ex,Ey,Ez})`.
 ///
 /// An `ExternalDrive`: the field is applied work, not part of the interaction
@@ -71,8 +68,7 @@ class FixEfield : public cpu::Bias, public cpu::ExternalDrive {
     double Ez = 0.0;
 
     std::string name() const override { return "fix_efield"; }
-    /// @brief LAMMPS `FixEfield::post_force_respa`: the field force is
-    ///        added on the outermost rRESPA level only.
+    /// @brief The field force is added on the outermost rRESPA level only.
     bool supports_respa() const override { return true; }
 
     std::vector<DefaultBinding> default_bindings() const override {

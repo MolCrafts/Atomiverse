@@ -2,9 +2,9 @@
 /// @brief General multi-topology virtual sites (TIP4P Weighted3 + TIP5P OutOfPlane3).
 ///
 /// Massless sites are Frame atoms. Positions are reconstructed each step from
-/// parents; forces on sites are redistributed (Feenstra / GROMACS-style) so
-/// total force is preserved. Pair styles stay ordinary (`PairLJCut`,
-/// `PairCoulCut`, …) — this is **not** a specialized tip4p pair.
+/// parents; forces on sites are redistributed so total force is preserved. Pair
+/// styles stay ordinary (`PairLJCut`, `PairCoulCut`, …) — this is **not** a
+/// specialized tip4p pair.
 ///
 /// Units: length Å, force eV/Å. No public Config bag; no factory free functions.
 #pragma once

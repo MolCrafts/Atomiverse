@@ -1,5 +1,5 @@
 /// @file cpu/dynamics/fix_langevin.cpp
-/// @brief LAMMPS-equivalent Langevin thermostat (force-additive form).
+/// @brief Langevin thermostat (force-additive form).
 
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/internal/gauss_stream.h"
@@ -38,11 +38,9 @@ void FixLangevin::launch(const cpu::LaunchContext& ctx) {
         static_cast<std::uint64_t>(seed_) * 0x9E3779B97F4A7C15ULL
         + counter * 0xBF58476D1CE4E5B9ULL;
 
-    // gfactor1 multiplies v -> drag force (temperature-independent, as
-    // LAMMPS `gfactor1`).
+    // gfactor1 multiplies v -> drag force (temperature-independent).
     // gfactor2_pre * sqrt(m) * gauss -> random force. The temperature
-    // enters as `sqrt(T_live_)`, recomputed every step so the ramp is
-    // honoured exactly like LAMMPS scaling `gfactor2` by `tsqrt`.
+    // enters as `sqrt(T_live_)`, recomputed every step so the ramp is honoured.
     const double inv_damp_ftm2v =
         1.0 / (damp_ * ctx.runtime.units.velocity_impulse.scale());
     const double gfactor2_pre =

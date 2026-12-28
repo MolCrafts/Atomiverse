@@ -1,5 +1,5 @@
 /// @file cpu/dynamics/fix_move.h
-/// @brief Constant-velocity SMD / LAMMPS-like `fix move` (linear foothold).
+/// @brief Constant-velocity SMD: atoms move along a straight line.
 #pragma once
 
 #include "atomiverse/cpu/component/timestep_protocol.h"
@@ -28,7 +28,7 @@ namespace md {
 /// interaction energy and virial intact. No pulling spring is applied.
 class FixMove : public cpu::Component, public cpu::TimestepConsumer {
   public:
-    /// @brief A LAMMPS fix-like step reports under Modify.
+    /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
     ProfileCategory profile_category() const override {
         return ProfileCategory::modify;

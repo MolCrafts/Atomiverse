@@ -21,9 +21,8 @@ namespace md {
 /// @brief Berendsen thermostat — weak coupling to an external bath.
 ///
 /// Berendsen, Postma, van Gunsteren, DiNola, Haak, "Molecular dynamics with
-/// coupling to an external bath", *J. Chem. Phys.* **81**, 3684 (1984),
-/// DOI [10.1063/1.448118](https://doi.org/10.1063/1.448118). LAMMPS
-/// `fix temp/berendsen`; DFTB+ `Thermostat = Berendsen`.
+/// coupling to an external bath", *J. Chem. Phys.* **81**, 3684 (1984), DOI
+/// [10.1063/1.448118](https://doi.org/10.1063/1.448118).
 ///
 /// Once per step every velocity is scaled by the single global factor
 ///
@@ -44,25 +43,24 @@ namespace md {
 /// quantity) and is the better choice for new work.
 ///
 /// This class exists because published protocols specify Berendsen and a
-/// reproduction has to run the thermostat the protocol names, not a better
-/// one — reproducing DFTB+ / CP2K trajectories, or the DFTB+ NPT/NVT
-/// equilibration in Hooven et al., *J. Chem. Theory Comput.* **22**, 6917
-/// (2026). Use it to match a protocol; do not use it to sample.
+/// reproduction has to run the thermostat the protocol names, not a better one
+/// — for instance the NPT/NVT equilibration in Hooven et al., *J. Chem. Theory
+/// Comput.* **22**, 6917 (2026). Use it to match a protocol; do not use it to
+/// sample.
 ///
 /// ## Units
 ///
 /// \f$\tau\f$ is [fs] on this surface, as everywhere else in `cpu/dynamics`.
-/// DFTB+ and CP2K spell the same quantity in **ps** — a DFTB+
-/// `Timescale [ps] = 0.1` is `tau = 100.0` here.
+/// Protocols that give the coupling time in **ps** convert first: 0.1 ps is
+/// `tau = 100.0` here.
 ///
 /// ## Bookkeeping
 ///
 /// The running \f$-\sum \Delta K\f$ is accumulated and published to
-/// `kConserved` alongside the potential and kinetic energy, matching what
-/// LAMMPS folds into `econserve`. Read it as the thermostat's cumulative work,
-/// **not** as a conserved quantity: Berendsen dynamics does not come from a
-/// Hamiltonian, so a flat sum here is a diagnostic, not evidence of a good
-/// ensemble.
+/// `kConserved` alongside the potential and kinetic energy. Read it as the
+/// thermostat's cumulative work, **not** as a conserved quantity: Berendsen
+/// dynamics does not come from a Hamiltonian, so a flat sum here is a
+/// diagnostic, not evidence of a good ensemble.
 class Berendsen : public cpu::Thermostat, public cpu::TimestepConsumer {
   public:
     /// @brief Consume the enclosing integrator's timestep [fs].
@@ -76,8 +74,8 @@ class Berendsen : public cpu::Thermostat, public cpu::TimestepConsumer {
     }
 
     /// @param T_start Target / ramp-start temperature [K]; must be > 0.
-    /// @param tau     Coupling time constant [fs]; must be > 0. (DFTB+ and
-    ///                CP2K quote this in ps.)
+    /// @param tau Coupling time constant [fs]; must be > 0. (Often quoted in
+    ///                ps.)
     /// @param dt      Timestep [fs]; must be > 0.
     /// @throws std::invalid_argument on a non-positive argument.
     Berendsen(double T_start, double tau, double dt);
