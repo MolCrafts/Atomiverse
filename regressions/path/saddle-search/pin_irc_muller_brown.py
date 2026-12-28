@@ -37,6 +37,7 @@ def stationary_path(coefficients):
                 (0, 0.12),
                 saddle + sign * kick * mode,
                 method="DOP853",
+                max_step=0.00025,
                 rtol=tolerance,
                 atol=tolerance * 0.01,
             )
