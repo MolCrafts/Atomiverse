@@ -1,5 +1,6 @@
 #pragma once
 #include "atomiverse/core/precision.h"
+#include "atomiverse/electronic/smearing.h"
 #include <complex>
 #include <span>
 #include <vector>
@@ -12,8 +13,9 @@ struct ChargeConstraint {
     AccReal shift() const;
 };
 
-/// Restricted Gaussian (order 0) or MP spectral derivative at one k point.
-/// Matrices are column major. Energies and width are in Hartree.
+/// Response of the density matrix within the computed bands of one k point,
+/// restricted spin. Matrices are column major. Energies and width are in
+/// Hartree.
 class MetallicResponse {
     using Cx = std::complex<AccReal>;
     int bands;
@@ -21,7 +23,8 @@ class MetallicResponse {
 
   public:
     MetallicResponse(std::span<const AccReal> eps, std::span<const AccReal> occ,
-                     AccReal mu, AccReal width, int order);
+                     AccReal mu, AccReal width, electronic::Smearing kind,
+                     int mp_order);
     /// Form U†VU, accumulating this k point's contribution to δμ.
     void project(int ng, const Cx* u, const Cx* vu, Cx* matrix, AccReal weight,
                  ChargeConstraint& charge) const;
