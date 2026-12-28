@@ -5,10 +5,12 @@
 #include "atomiverse/cpu/gpw/internal/correlation.h"
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/core/units.h"
@@ -73,7 +75,6 @@ CorrelationOrbitals<double> gamma_orbitals(const GpwDft& method, const OrbitalRe
     out.grid = make_uniform_grid(geometry.cell.data(), method.cutoff_ry());
     out.isolated = method.nonperiodic();
     out.k_frac = {{0.0, 0.0, 0.0}};
-    out.k_weights = {1.0};
     const CompactBasisGrid basis =
         build_compact_basis_grid(out.grid, geometry.ao.basis, !out.isolated, method.eps_default());
     const auto add = [&](int n_occ, const linalg::RealMatrix& C, const std::vector<double>& eps) {
@@ -98,10 +99,18 @@ CorrelationOrbitals<Cplx> bloch_orbitals(const GpwDft& method, const OrbitalRequ
 {
     const GpwResult& result = method.last_result();
     const internal::GpwGeometry& geometry = internal::GpwDftAccess::geometry(method);
+    // Momentum conservation needs both points of a pair ±k.
+    const auto equal = [&](double w) { return std::abs(w * static_cast<double>(result.k_frac.size()) - 1.0) < 1e-8; };
+    const auto* mesh = std::get_if<electronic::MonkhorstPack>(&method.k_points());
+    if (!std::ranges::all_of(result.k_weights, equal) ||
+        (mesh != nullptr && std::cmp_less(result.k_frac.size(), mesh->mesh[0] * mesh->mesh[1] * mesh->mesh[2])))
+    {
+        throw std::invalid_argument(std::string(request.caller) +
+                                    " needs all points of a uniform mesh with equal weights (time_reversal = false)");
+    }
     CorrelationOrbitals<Cplx> out;
     out.grid = make_uniform_grid(geometry.cell.data(), method.cutoff_ry());
     out.k_frac = result.k_frac;
-    out.k_weights = result.k_weights;
     std::vector<internal::KPoint> kpoints(result.k_frac.size());
     for (std::size_t k = 0; k < kpoints.size(); ++k)
     {
@@ -162,7 +171,7 @@ std::vector<double> occupied_density(const CorrelationOrbitals<T>& orbitals, con
     std::vector<double> rho(static_cast<std::size_t>(orbitals.grid.npts()), 0.0);
     for (int k = 0; k < orbitals.nk(); ++k)
     {
-        const double occupation = orbitals.degeneracy() * orbitals.k_weights[k];
+        const double occupation = orbitals.degeneracy() / orbitals.nk();
         for (int i = 0; i < channel.n_occ; ++i)
         {
             const T* psi = channel.orbital(k, i);

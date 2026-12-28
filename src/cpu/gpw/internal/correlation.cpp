@@ -14,6 +14,7 @@
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
 
+#include "atomiverse/cpu/gpw/internal/fft_cache.h"
 #include "atomiverse/cpu/gpw/internal/mt_poisson.h"
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
@@ -54,6 +55,8 @@ bool same_momentum(const Momentum& a, const Momentum& b)
     return true;
 }
 
+Momentum difference(const Momentum& a, const Momentum& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+
 /// All steps k_from → k_to of the mesh with one momentum transfer.
 struct Transfer
 {
@@ -69,13 +72,15 @@ std::vector<Transfer> momentum_transfers(const std::vector<Momentum>& k)
     {
         for (int to = 0; to < nk; ++to)
         {
-            const Momentum q{k[to][0] - k[from][0], k[to][1] - k[from][1], k[to][2] - k[from][2]};
+            const Momentum q = difference(k[to], k[from]);
             auto found = std::ranges::find_if(transfers, [&](const Transfer& t) { return same_momentum(t.q, q); });
             if (found == transfers.end())
                 found = transfers.insert(transfers.end(), {q, {}});
             found->steps.push_back({from, to});
         }
     }
+    if (std::ranges::any_of(transfers, [&](const Transfer& t) { return std::cmp_not_equal(t.steps.size(), nk); }))
+        throw std::invalid_argument("GPW correlation needs a uniform k mesh");
     return transfers;
 }
 
@@ -87,7 +92,7 @@ int conserved_momentum(const std::vector<Momentum>& k, int ki, int kj, int ka)
         wanted[d] = k[ki][d] + k[kj][d] - k[ka][d];
     const auto found = std::ranges::find_if(k, [&](const Momentum& kb) { return same_momentum(kb, wanted); });
     if (found == k.end())
-        throw std::runtime_error("GPW MP2: k_i + k_j - k_a is not on the k mesh; use a uniform mesh");
+        throw std::invalid_argument("GPW correlation needs a uniform k mesh");
     return static_cast<int>(found - k.begin());
 }
 
@@ -122,19 +127,78 @@ void append_pairs(const OrbitalChannel<T>& channel, int from, int to, std::vecto
     }
 }
 
-std::vector<double> coulomb_potential(const UniformGrid& grid, const std::vector<double>& rho, bool truncated)
+/// Coulomb potential of a density with momentum @p q.
+std::vector<double> coulomb_potential(const UniformGrid& grid, const std::vector<double>& rho, const Momentum& /*q*/)
 {
-    return (truncated ? solve_poisson_mt(grid, rho) : solve_poisson(grid, rho)).v_r;
+    return solve_poisson(grid, rho).v_r;
 }
 
-/// The Coulomb operator is real: the two parts are independent.
-std::vector<Cplx> coulomb_potential(const UniformGrid& grid, const std::vector<Cplx>& rho, bool truncated)
+/// The density is e^{iqr} times a periodic function u, and the potential is
+/// e^{iqr} Σ_G 4π / |q + G|² u_G e^{iGr}. The term q + G = 0 is left out.
+std::vector<Cplx> coulomb_potential(const UniformGrid& grid, const std::vector<Cplx>& rho, const Momentum& q)
+{
+    std::array<std::vector<Cplx>, 3> phase;   // e^{iqr} along each axis
+    std::array<std::vector<double>, 3> wave2; // (q + G)² along each axis
+    for (int d = 0; d < 3; ++d)
+    {
+        const int n = grid.n[d];
+        const double fraction = q[d] - std::round(q[d]);
+        for (int i = 0; i < n; ++i)
+        {
+            phase[d].push_back(std::polar(1.0, 2.0 * std::numbers::pi * fraction * i / n));
+            const double wave = 2.0 * std::numbers::pi / grid.L[d] * (fraction + (i > n / 2 ? i - n : i));
+            wave2[d].push_back(wave * wave);
+        }
+    }
+    const auto for_each_point = [&](const auto& visit) {
+        std::size_t g = 0;
+        for (int i = 0; i < grid.n[0]; ++i)
+        {
+            for (int j = 0; j < grid.n[1]; ++j)
+            {
+                for (int k = 0; k < grid.n[2]; ++k)
+                    visit(g++, i, j, k);
+            }
+        }
+    };
+
+    C2cFft& fft = C2cFft::for_shape(grid.n[0], grid.n[1], grid.n[2]);
+    fftw_complex* in = fft.in();
+    fftw_complex* out = fft.out();
+    for_each_point([&](std::size_t g, int i, int j, int k) {
+        const Cplx u = rho[g] * std::conj(phase[0][i] * phase[1][j] * phase[2][k]);
+        in[g][0] = u.real();
+        in[g][1] = u.imag();
+    });
+    fft.execute_fwd();
+    const double scale = 4.0 * std::numbers::pi / static_cast<double>(rho.size());
+    for_each_point([&](std::size_t g, int i, int j, int k) {
+        const double k2 = wave2[0][i] + wave2[1][j] + wave2[2][k];
+        const double kernel = k2 > 1e-12 ? scale / k2 : 0.0;
+        in[g][0] = kernel * out[g][0];
+        in[g][1] = kernel * out[g][1];
+    });
+    fft.execute_bwd();
+    std::vector<Cplx> v(rho.size());
+    for_each_point([&](std::size_t g, int i, int j, int k) {
+        v[g] = Cplx(out[g][0], out[g][1]) * (phase[0][i] * phase[1][j] * phase[2][k]);
+    });
+    return v;
+}
+
+std::vector<double> truncated_potential(const UniformGrid& grid, const std::vector<double>& rho)
+{
+    return solve_poisson_mt(grid, rho).v_r;
+}
+
+/// The operator is real: the two parts are independent.
+std::vector<Cplx> truncated_potential(const UniformGrid& grid, const std::vector<Cplx>& rho)
 {
     std::vector<double> part(rho.size());
     std::ranges::transform(rho, part.begin(), [](Cplx x) { return x.real(); });
-    const std::vector<double> real = coulomb_potential(grid, part, truncated);
+    const std::vector<double> real = truncated_potential(grid, part);
     std::ranges::transform(rho, part.begin(), [](Cplx x) { return x.imag(); });
-    const std::vector<double> imaginary = coulomb_potential(grid, part, truncated);
+    const std::vector<double> imaginary = truncated_potential(grid, part);
     std::vector<Cplx> v(rho.size());
     for (std::size_t g = 0; g < v.size(); ++g)
         v[g] = {real[g], imaginary[g]};
@@ -142,23 +206,31 @@ std::vector<Cplx> coulomb_potential(const UniformGrid& grid, const std::vector<C
 }
 
 template <class T>
-std::vector<T> pair_potential(const UniformGrid& grid, const Pair<T>& pair, bool truncated)
+std::vector<T> pair_potential(const CorrelationOrbitals<T>& orbitals, const Pair<T>& pair, const Momentum& q)
 {
-    std::vector<T> rho(static_cast<std::size_t>(grid.npts()));
-    pair.density(grid.npts(), rho.data());
-    return coulomb_potential(grid, rho, truncated);
+    std::vector<T> rho(static_cast<std::size_t>(orbitals.grid.npts()));
+    pair.density(orbitals.grid.npts(), rho.data());
+    return orbitals.isolated ? truncated_potential(orbitals.grid, rho) : coulomb_potential(orbitals.grid, rho, q);
 }
 
 /// Potentials of all pairs, pairs × grid points by rows.
 template <class T>
-std::vector<T> pair_potentials(const UniformGrid& grid, const std::vector<Pair<T>>& pairs, bool truncated)
+std::vector<T> pair_potentials(const CorrelationOrbitals<T>& orbitals, const std::vector<Pair<T>>& pairs,
+                               const Momentum& q)
 {
-    const auto npts = static_cast<std::ptrdiff_t>(grid.npts());
+    const auto npts = static_cast<std::ptrdiff_t>(orbitals.grid.npts());
     std::vector<T> all(pairs.size() * static_cast<std::size_t>(npts));
     for (std::size_t p = 0; p < pairs.size(); ++p)
-        std::ranges::copy(pair_potential(grid, pairs[p], truncated),
-                          all.begin() + static_cast<std::ptrdiff_t>(p) * npts);
+        std::ranges::copy(pair_potential(orbitals, pairs[p], q), all.begin() + static_cast<std::ptrdiff_t>(p) * npts);
     return all;
+}
+
+/// Quadrature weight of an integral of four orbitals. The orbitals are
+/// normalized in one cell, and the crystal of the mesh has nk cells.
+template <class T>
+double integral_weight(const CorrelationOrbitals<T>& orbitals)
+{
+    return orbitals.grid.weight() / orbitals.nk();
 }
 
 /// C = A B† with rows of n values, for matrices stored by rows.
@@ -185,11 +257,11 @@ void mirror(std::vector<T>& matrix, std::size_t n)
 /// @param potentials Potentials of the bras, by rows.
 /// @param hermitian Whether the bras are the kets: only a triangle is computed.
 template <class T>
-std::vector<T> repulsion(const UniformGrid& grid, const std::vector<T>& potentials, const std::vector<Pair<T>>& kets,
-                         bool hermitian)
+std::vector<T> repulsion(const CorrelationOrbitals<T>& orbitals, const std::vector<T>& potentials,
+                         const std::vector<Pair<T>>& kets, bool hermitian)
 {
     constexpr std::size_t kPanel = 32;
-    const auto npts = static_cast<std::size_t>(grid.npts());
+    const auto npts = static_cast<std::size_t>(orbitals.grid.npts());
     const std::size_t n_bra = potentials.size() / npts;
     std::vector<T> result(kets.size() * n_bra);
     std::vector<T> densities(std::min(kets.size(), kPanel) * npts);
@@ -197,11 +269,11 @@ std::vector<T> repulsion(const UniformGrid& grid, const std::vector<T>& potentia
     {
         const std::size_t count = std::min(kPanel, kets.size() - first);
         for (std::size_t p = 0; p < count; ++p)
-            kets[first + p].density(grid.npts(), densities.data() + p * npts);
+            kets[first + p].density(orbitals.grid.npts(), densities.data() + p * npts);
         const std::size_t columns = hermitian ? first + count : n_bra;
         multiply_adjoint(static_cast<std::ptrdiff_t>(count), static_cast<std::ptrdiff_t>(columns),
-                         static_cast<std::ptrdiff_t>(npts), grid.weight(), densities.data(), potentials.data(),
-                         result.data() + first * n_bra, static_cast<std::ptrdiff_t>(n_bra));
+                         static_cast<std::ptrdiff_t>(npts), integral_weight(orbitals), densities.data(),
+                         potentials.data(), result.data() + first * n_bra, static_cast<std::ptrdiff_t>(n_bra));
     }
     if (hermitian)
         mirror(result, n_bra);
@@ -210,15 +282,15 @@ std::vector<T> repulsion(const UniformGrid& grid, const std::vector<T>& potentia
 
 /// The same matrix with one stored potential.
 template <class T>
-std::vector<T> direct_repulsion(const UniformGrid& grid, const std::vector<Pair<T>>& bras,
-                                const std::vector<Pair<T>>& kets, bool truncated, bool hermitian)
+std::vector<T> direct_repulsion(const CorrelationOrbitals<T>& orbitals, const std::vector<Pair<T>>& bras,
+                                const Momentum& q, const std::vector<Pair<T>>& kets, bool hermitian)
 {
-    const long npts = grid.npts();
+    const long npts = orbitals.grid.npts();
     const auto n_ket = static_cast<std::ptrdiff_t>(kets.size());
     std::vector<T> result(kets.size() * bras.size());
     for (std::size_t bra = 0; bra < bras.size(); ++bra)
     {
-        const std::vector<T> v = pair_potential(grid, bras[bra], truncated);
+        const std::vector<T> v = pair_potential(orbitals, bras[bra], q);
 #pragma omp parallel for schedule(static)
         for (std::ptrdiff_t ket = hermitian ? static_cast<std::ptrdiff_t>(bra) : 0; ket < n_ket; ++ket)
         {
@@ -226,7 +298,7 @@ std::vector<T> direct_repulsion(const UniformGrid& grid, const std::vector<Pair<
             T sum(0.0);
             for (long g = 0; g < npts; ++g)
                 sum += conjugate(v[g]) * (conjugate(pair.left[g]) * pair.right[g]);
-            result[static_cast<std::size_t>(ket) * bras.size() + bra] = grid.weight() * sum;
+            result[static_cast<std::size_t>(ket) * bras.size() + bra] = integral_weight(orbitals) * sum;
         }
     }
     if (hermitian)
@@ -303,14 +375,16 @@ Mp2Energies pair_energies(const CorrelationOrbitals<T>& orbitals, const OrbitalC
         for (int ki = 0; ki < nk; ++ki)
         {
             for (int ka = 0; ka < nk; ++ka)
-                potentials.push_back(pair_potentials(orbitals.grid, conjugated(ki, ka), orbitals.isolated));
+                potentials.push_back(pair_potentials(orbitals, conjugated(ki, ka),
+                                                     difference(orbitals.k_frac[ki], orbitals.k_frac[ka])));
         }
     }
     const auto integrals = [&](int ki, int ka, int kj, int kb) {
         if (assembly == PairAssembly::stored)
-            return repulsion(orbitals.grid, potentials[static_cast<std::size_t>(ki) * nk + ka], pairs(two, kj, kb),
+            return repulsion(orbitals, potentials[static_cast<std::size_t>(ki) * nk + ka], pairs(two, kj, kb),
                              hermitian);
-        return direct_repulsion(orbitals.grid, conjugated(ki, ka), pairs(two, kj, kb), orbitals.isolated, hermitian);
+        return direct_repulsion(orbitals, conjugated(ki, ka), difference(orbitals.k_frac[ki], orbitals.k_frac[ka]),
+                                pairs(two, kj, kb), hermitian);
     };
 
     for (int ki = 0; ki < nk; ++ki)
@@ -324,13 +398,12 @@ Mp2Energies pair_energies(const CorrelationOrbitals<T>& orbitals, const OrbitalC
                 partner[ka] = conserved_momentum(orbitals.k_frac, ki, kj, ka);
                 blocks[ka] = integrals(ki, ka, kj, partner[ka]);
             }
-            const double weight = nk * orbitals.k_weights[ki] * orbitals.k_weights[kj];
             for (int ka = 0; ka < nk; ++ka)
             {
                 const int kb = partner[ka];
                 add_doubles<T>({pairs(one, ki, ka), pairs(two, kj, kb), &blocks[ka], same ? &blocks[kb] : nullptr,
                                 one.n_virt, two.n_virt},
-                               weight, e);
+                               1.0 / nk, e);
             }
         }
     }
@@ -463,9 +536,9 @@ void add_poles(const CorrelationOrbitals<T>& orbitals, const Transfer& transfer,
     const OrbitalChannel<T>& channel = orbitals.channels.front();
     const long npts = orbitals.grid.npts();
     const auto pairs = transitions(orbitals, transfer);
-    const auto potentials = pair_potentials(orbitals.grid, pairs, orbitals.isolated);
+    const auto potentials = pair_potentials(orbitals, pairs, transfer.q);
     const Excitations<T> excitations =
-        solve_response(pairs, repulsion(orbitals.grid, potentials, pairs, true), orbitals.degeneracy(), true);
+        solve_response(pairs, repulsion(orbitals, potentials, pairs, true), orbitals.degeneracy(), true);
     const int n_orb = static_cast<int>(channel.energies[0].size());
     const auto row = [&](std::vector<T>& matrix, int m) {
         return matrix.data() + static_cast<std::ptrdiff_t>(m) * npts;
@@ -494,7 +567,7 @@ void add_poles(const CorrelationOrbitals<T>& orbitals, const Transfer& transfer,
                 for (long g = 0; g < npts; ++g)
                     product[g] = screened[g] * orbital[g];
             }
-            multiply_adjoint(n_orb, n_orb, npts, orbitals.grid.weight(), products.data(), channel.orbital(to, 0),
+            multiply_adjoint(n_orb, n_orb, npts, integral_weight(orbitals), products.data(), channel.orbital(to, 0),
                              elements.data(), n_orb);
             for (int m = 0; m < n_orb; ++m)
             {
@@ -503,7 +576,7 @@ void add_poles(const CorrelationOrbitals<T>& orbitals, const Transfer& transfer,
                 for (int p = 0; p < n_orb; ++p)
                 {
                     const double strength = squared_norm(elements[static_cast<std::size_t>(m) * n_orb + p]);
-                    poles[to][p].push_back({energy, strength / orbitals.nk()});
+                    poles[to][p].push_back({energy, strength});
                 }
             }
         }
@@ -521,7 +594,7 @@ double exchange_diagonal(const UniformGrid& grid, const OrbitalChannel<T>& chann
     for (int i = 0; i < channel.n_occ; ++i)
     {
         Pair<T>{channel.orbital(k, p), channel.orbital(k, i), 0.0}.density(npts, rho.data());
-        const std::vector<T> v = coulomb_potential(grid, rho, true);
+        const std::vector<T> v = truncated_potential(grid, rho);
         double self_repulsion = 0.0;
         for (long g = 0; g < npts; ++g)
             self_repulsion += real_part(conjugate(rho[g]) * v[g]);
@@ -595,10 +668,9 @@ RpaEnergy rpa_energy(const CorrelationOrbitals<T>& orbitals, PairAssembly assemb
     for (const Transfer& transfer : momentum_transfers(orbitals.k_frac))
     {
         const auto pairs = transitions(orbitals, transfer);
-        const std::vector<T> v =
-            assembly == PairAssembly::stored
-                ? repulsion(orbitals.grid, pair_potentials(orbitals.grid, pairs, orbitals.isolated), pairs, true)
-                : direct_repulsion(orbitals.grid, pairs, pairs, orbitals.isolated, true);
+        const std::vector<T> v = assembly == PairAssembly::stored
+                                     ? repulsion(orbitals, pair_potentials(orbitals, pairs, transfer.q), pairs, true)
+                                     : direct_repulsion(orbitals, pairs, transfer.q, pairs, true);
         const std::vector<double> energies = solve_response(pairs, v, orbitals.degeneracy(), false).energies;
         double sum = 0.0;
         for (const double energy : energies)
@@ -606,7 +678,7 @@ RpaEnergy rpa_energy(const CorrelationOrbitals<T>& orbitals, PairAssembly assemb
         double trace = 0.0;
         for (std::size_t p = 0; p < pairs.size(); ++p)
             trace += pairs[p].gap + orbitals.degeneracy() * real_part(v[p * pairs.size() + p]);
-        const double weight = static_cast<double>(transfer.steps.size()) / (orbitals.nk() * orbitals.nk());
+        const double weight = 1.0 / orbitals.nk();
         out.correlation += weight * 0.5 * (sum - trace);
         out.trace += weight * trace;
         out.excitations.insert(out.excitations.end(), energies.begin(), energies.end());

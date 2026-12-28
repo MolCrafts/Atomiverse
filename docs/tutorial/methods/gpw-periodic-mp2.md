@@ -152,15 +152,15 @@ cap, or a vanishing (minimum) HOMO–LUMO gap \(< 10^{-6}\) Ha;
 `std::runtime_error` from `direct_rpa()` / `g0w0()` when the dRPA reduction is
 ill-conditioned. Build with `-DATV_BUILD_GPW=ON` (with HF + PW, FFTW3; CPU environment `buildenv-gcc/2026.03-mpich`). Correlation energies are reported in **Hartree** on the
 result objects (QP gaps, IP and EA in eV); public Frame single-point energies
-stay eV on `kEnergy`. Kernels are private (`cpu/gpw/internal/mp2_kernels.h`).
+stay eV on `kEnergy`. Kernels are private (`cpu/gpw/internal/correlation.h`).
 
 | Path | Role |
 | ---- | ---- |
 | `cpu/gpw/gpw.h` | `GpwDft::{mp2, direct_rpa, g0w0}` and the members above |
 | `cpu/gpw/mp2.h`, `rpa.h`, `g0w0.h` | `Mp2Result`, `RpaResult`, `G0W0Result` value types |
-| `src/cpu/gpw/mp2.cpp`, `rpa.cpp`, `g0w0.cpp` | dispatch (RI vs Poisson, Γ vs multi-k, RKS vs UKS) |
-| `src/cpu/gpw/internal/mp2_kernels.cpp` | MO-on-grid, RI-GPW \((ia|jb)\), doubles sums, plasmon and spectral kernels |
-| `tests/cpu/gpw/internal/test_mp2_kernels.cpp` | unit tier: multi-k G0W0 kernels invariant under Bloch-MO phases (no full SCF); restricted plasmon roots and RI/Poisson agreement |
+| `src/cpu/gpw/correlation.cpp` | orbitals on the grid, checks and results |
+| `src/cpu/gpw/internal/correlation.cpp` | pair densities and \((ia|jb)\), doubles sums, plasmon and spectral kernels for Γ and k points, one and two spins |
+| `tests/cpu/gpw/internal/test_correlation.cpp` | unit tier on model orbitals: a k mesh equals its supercell, equal spins equal the closed shell, phase invariance, plasmon roots, RI/Poisson agreement |
 
 ### Systems
 
@@ -221,8 +221,8 @@ Sampled points follow the CP2K `SCHEME MONKHORST-PACK` convention
 Γ-avoiding). The multi-k SCF stores complex Bloch coefficients
 `GpwResult::C_k` / `C_k_beta` and eigenvalues `eps_k` / `eps_k_beta`. On this
 deck the multi-k PBE SCF converges in 7 iterations to
-\(E_{\mathrm{SCF}} = -15.5751782413\) Ha (RKS and closed-shell UKS alike) with a
-minimum direct KS gap of 1.561168 eV.
+\(E_{\mathrm{SCF}} = -15.5751660198\) Ha (RKS and closed-shell UKS alike) with a
+minimum direct KS gap of 1.561055 eV.
 
 ### Shared physics
 
@@ -246,8 +246,14 @@ real-space quadrature \(\sum_g w\, V_{ia}(g)\,\rho_{jb}(g)\); three-index
 memory \(\mathcal O(n_{\mathrm{ov}} N_g)\)). This is the Del Ben–Hutter–
 VandeVondele layout (CP2K `&WF_CORRELATION` `METHOD MP2_GPW` + `&WFC_GPW`) with
 the plane-wave identity in place of a Gaussian cFIT / `RI_AUX` fit: accuracy is
-limited by the density-grid cutoff. Multi-k pair densities use a linear real
-Poisson solve on Re/Im. The Γ Poisson path (`ri = false`) solves
+limited by the density-grid cutoff. The pair density of two k points has the
+momentum \(q = k_a - k_i\): its periodic part \(e^{-iqr}\rho_{ia}\) is
+transformed, the kernel is \(4\pi/|\mathbf q+\mathbf G|^2\), and only
+\(\mathbf q + \mathbf G = 0\) is dropped. Orbitals are normalized in one cell,
+so an integral over the crystal of the mesh is \((ia|jb)_k / N_k\): the
+correlation energy per cell of an \(N_1\times N_2\times N_3\) mesh is that of
+Γ in the supercell. Correlation needs all points of a uniform mesh
+(`time_reversal = false`). The Γ Poisson path (`ri = false`) solves
 \(\hat\nabla^2 V_{ia} = -4\pi\rho_{ia}\) once per pair with the same kernel and
 agrees with RI-GPW to \(10^{-10}\) Ha.
 
@@ -278,17 +284,18 @@ UKS (URPA) uses the composite α→α ⊕ β→β space with spins explicit (no
 closed-shell factor 2). Multi-k uses one Casida block per momentum transfer
 \(q\) on the closed MP mesh (transitions \(i_k\to a_{k+q}\), Coulomb at \(q\),
 G=0 dropped only at \(q=0\)) and
-\(E_c = \sum_q w_q\,\tfrac12(\sum_s\Omega_{q,s} - \mathrm{Tr}\,A_q)\).
+\(E_c = N_k^{-1}\sum_q \tfrac12(\sum_s\Omega_{q,s} - \mathrm{Tr}\,A_q)\).
 
 **Spectral \(G_0W_0\)** (shared by the GW and UGW sections). One-shot: \(G\)
 and \(W\) from the converged KS solution, no self-consistency. \(W\) is the
 dRPA screening above; the diagonal correlation self-energy
 \(\mathrm{Re}\,\Sigma_c(\omega)\) is the frequency-exact sum over RPA poles and
 transition densities (same form as molecular `G0W0<RHF>::run` / PySCF
-`GWExact`), with spectral broadening \(\eta = 10^{-8}\) Ha (`kEta` in
-`src/cpu/gpw/g0w0.cpp`). Exact-exchange diagonals \(\Sigma_{x,p}\) use
+`GWExact`), with spectral broadening \(\eta = 10^{-8}\) Ha (`kBroadening` in
+`src/cpu/gpw/internal/correlation.cpp`). Exact-exchange diagonals \(\Sigma_{x,p}\) use
 **Martyna–Tuckerman truncated Coulomb**, so the path is G=0-safe without a
-periodic-HF operator; \(v_{\mathrm{xc},p}\) is the SCF functional's local
+periodic-HF operator; on a mesh they include the occupied orbitals of the same
+\(k\) only. \(v_{\mathrm{xc},p}\) is the SCF functional's local
 potential on the (BZ-weighted) density. Each MO is solved by Newton iteration
 (residual tol \(10^{-8}\) Ha), **not** the linearized \(Z\)-factor form:
 
@@ -342,15 +349,11 @@ carries `e_corr`, unscaled `e_corr_os` / `e_corr_ss`, `e_scf`, `e_total`,
 - **Fair wall** when a method-class-matched twin exists:
   \(r = T_{\mathrm{ATV}}/T_{\mathrm{CP2K}} \le 10\) on the same host and core
   count.
-- **Unit tier** (not e2e): closed-shell doubles sum ≡ explicit spin-orbital MP2
-  sum (\(10^{-12}\)); MO-on-grid ≡ Γ-image-summed AO contraction
-  (\(10^{-9}\)); \((pp|pp)\) ≡ \(2\times\) Poisson Hartree energy of the same
-  pair density (\(10^{-10}\)); `mo_on_grid_k` at \(\kappa=0\) ≡ real
-  `mo_on_grid`; complex OS/SS formula ≡ real `mp2_rhf_energy`; UMP2 ≡
-  spin-orbital sum and ≡ RMP2 on identical α=β tensors; cross-spin RI ≡
-  Poisson; plasmon kernel ≡ dense A/B path; multi-k kernels at \(N_k = 1\) ≡
-  the real Γ plasmon / spectral QP; `direct_rpa_uhf` ≡ `direct_rpa_rhf` on α=β
-  tensors; guard throws.
+- **Unit tier** (not e2e), on model orbitals: two k points ≡ Γ of the doubled
+  cell for MP2, dRPA and the \(G_0W_0\) screening (\(10^{-8}\) relative); two
+  equal spins ≡ closed shell; stored (RI) ≡ direct (Poisson) assembly; one pair
+  ≡ the plasmon formula; quasiparticle levels ≡ under orbital phases; guard
+  throws.
 
 ### Shared limitations
 
@@ -548,7 +551,8 @@ E^{(2)} = \frac{1}{N_k}\sum_{k_i k_j k_a}\sum_{ijab}
   = E_{\mathrm{OS}}+E_{\mathrm{SS}},
 \]
 
-with \(k_b\) fixed by crystal-momentum conservation from \((k_i,k_j,k_a)\).
+with \((ia|jb)_k\) the integral over the crystal (one cell and \(1/N_k\)) and
+\(k_b\) fixed by crystal-momentum conservation from \((k_i,k_j,k_a)\).
 Multi-k requires `ri = true` (no multi-k Poisson path). A vanishing
 minimum HOMO–LUMO gap on the mesh throws.
 
@@ -561,10 +565,10 @@ const Mp2Result& r = mk.mp2();   // r.ri && r.n_kpts == 2
 | Quantity | Atomiverse (OMP=4) | Tol | Notes |
 | -------- | -----------------: | --- | ----- |
 | \(n_{\mathrm{kpts}}\); \(n_{\mathrm{occ}}\) / \(n_{\mathrm{virt}}\) | 2; 8 / 2 | exact | `C_k.size() == n_kpts`; CP2K `ADDED_MOS 2` |
-| \(E_{\mathrm{SCF}}\) | −15.5751782413 Ha (7 iters) | setup | |
-| \(E_{\mathrm{corr}}\) | **−0.0657637511 Ha** | **1e-4** | frozen Atomiverse band; CP2K digits pending an offline run |
-| \(E_{\mathrm{corr}}^{\mathrm{OS}}\) / \(E_{\mathrm{corr}}^{\mathrm{SS}}\) | −0.0598553603 / −0.0059083908 Ha | 1e-12 identity | unscaled |
-| \(E_{\mathrm{total}}\) | −15.6409419924 Ha | 1e-12 | \(E_{\mathrm{SCF}}+E_c\) |
+| \(E_{\mathrm{SCF}}\) | −15.5751660198 Ha (7 iters) | setup | |
+| \(E_{\mathrm{corr}}\) | **−0.0177900575 Ha** | **1e-4** | frozen Atomiverse band; CP2K digits pending an offline run |
+| \(E_{\mathrm{corr}}^{\mathrm{OS}}\) / \(E_{\mathrm{corr}}^{\mathrm{SS}}\) | −0.0169817407 / −0.0008083169 Ha | 1e-12 identity | unscaled |
+| \(E_{\mathrm{total}}\) | −15.5929560773 Ha | 1e-12 | \(E_{\mathrm{SCF}}+E_c\) |
 | Wall (SCF + MP2) | **3.6 s** | ≤ 60 s | `perf_exempt` (no CP2K binary on host) |
 
 No UMP2 here ([periodic-ump2-kpoints](#periodic-ump2-kpoints)); absolute CP2K
@@ -642,7 +646,7 @@ E_{\mathrm{OS}} = \sum_{ijab}\frac{\lvert v_{i_\alpha a_\alpha j_\beta b_\beta}\
 \]
 
 (no exchange in OS). With \(C^\alpha \equiv C^\beta\) the channels recover
-multi-k RMP2. Kernel `mp2_uhf_energy_kpoints`; `max_virt = 2` per spin →
+multi-k RMP2. `max_virt = 2` per spin →
 reported `n_virt = 4`.
 
 ```cpp
@@ -654,10 +658,10 @@ const Mp2Result& r = mk.mp2();   // r.n_kpts == 2; r.ri
 
 | Quantity | Atomiverse (OMP=4) [Ha] | Tol | Notes |
 | -------- | ----------------------: | --- | ----- |
-| \(E_{\mathrm{SCF}}\) (2k UKS PBE) | −15.5751782413 | setup | 7 iters; matches RKS multi-k |
-| \(E_{\mathrm{corr}}\) | **−0.0657637511** | **2e-3** vs [periodic-mp2-kpoints](#periodic-mp2-kpoints) | equal to the RMP2 value |
-| \(E_{\mathrm{corr}}^{\mathrm{OS}}\) / \(E_{\mathrm{corr}}^{\mathrm{SS}}\) | −0.0598553603 / −0.0059083908 | 1e-12 identity | |
-| \(E_{\mathrm{total}}\) | −15.6409419924 | identity | |
+| \(E_{\mathrm{SCF}}\) (2k UKS PBE) | −15.5751660198 | setup | 7 iters; matches RKS multi-k |
+| \(E_{\mathrm{corr}}\) | **−0.0177900575** | **2e-3** vs [periodic-mp2-kpoints](#periodic-mp2-kpoints) | equal to the RMP2 value |
+| \(E_{\mathrm{corr}}^{\mathrm{OS}}\) / \(E_{\mathrm{corr}}^{\mathrm{SS}}\) | −0.0169817407 / −0.0008083169 | 1e-12 identity | |
+| \(E_{\mathrm{total}}\) | −15.5929560773 | identity | |
 | Counts | `n_occ = 16`, `n_virt = 4`, `n_kpts = 2`, `ri` | exact | `C_k.size() == C_k_beta.size() == n_kpts` |
 | Wall (SCF + UMP2) | **~3.7 s** | ≤ 60 s | `perf_exempt` |
 
@@ -697,39 +701,6 @@ CP2K twin deck: same geometry / basis / PP / cutoff / level shift with
 `&RI_RPA` (minimax, 8 quadrature points, Gaussian `RI_AUX`) and EXX
 total-energy assembly — diagnostic only.
 
-## periodic-rpa-kpoints — Multi-k k-diagonal direct RPA — bct Si₄, MP 2×1×1 {#periodic-rpa-kpoints}
-
-
-k-diagonal dRPA: each sampled \(k\) builds its own Casida block from
-**same-\(k\)** (vertical, \(q=0\)) pairs
-\(\rho_{ia}^{(k)} = \psi_i^{(k)}\psi_a^{(k)*}\),
-
-\[
-A_{ia,jb}(k) = (\varepsilon_{a k}-\varepsilon_{i k})\,\delta_{ij}\delta_{ab} + 2\,(ia|jb)_k,
-\qquad B_{ia,jb}(k) = 2\,(ia|jb)_k,
-\qquad
-E_c = \sum_k w_k\,\tfrac12\Bigl(\sum_s \Omega_{k,s} - \mathrm{Tr}\,A_k\Bigr),
-\]
-
-with spectrum size \(N_k\cdot n_{\mathrm{occ}}\cdot n_{\mathrm{virt}}\).
-`GpwDft::direct_rpa` on a multi-k reference runs the finite-\(q\) inter-\(k\)
-screening of [periodic-rpa-finite-q](#periodic-rpa-finite-q); no public member
-selects the k-diagonal approximation, so the values below are a record of that
-approximation on the multi-k deck, not a reproducible call.
-
-| Quantity | Value | Tol | Notes |
-| -------- | ----: | --- | ----- |
-| \(E_{\mathrm{SCF}}\) (2k, PBE, 80 Ry) | −15.5751782413 Ha | setup | 7 iters |
-| **\(E_c\)** (2k, \(n_{\mathrm{virt}}=2\)) | **≈ −0.0163 Ha** | **5×10⁻³ Ha** | band covers OMP orbital scatter of the multi-k SCF |
-| \(E_c\) (OMP=1, deterministic) | −0.0157519268 Ha | info | |
-| \(E_c\) (OMP=4, sample range) | −0.0154 … −0.0173 Ha | info | |
-| \(n_{\mathrm{occ}}\) / \(n_{\mathrm{virt}}\); \(N_k\) / `ri` | 8 / 2; 2 / true | exact | |
-| \(n_\Omega\) | \(2\cdot 8\cdot 2 = 32\) | exact | k-diagonal spectrum |
-| Wall (SCF + RPA) | ~3 s | ≤ 60 s | `perf_exempt` |
-
-The k-diagonal sum misses inter-\(k\) dielectric coupling; compare
-\(E_c = -0.0736273682\) Ha from the finite-\(q\) path on the same deck.
-
 ## periodic-rpa-finite-q — Finite-\(q\) inter-\(k\) RI-GPW dRPA — bct Si₄, MP 2×1×1 {#periodic-rpa-finite-q}
 
 
@@ -754,8 +725,8 @@ const RpaResult& r = mk.direct_rpa();   // r.e_corr, r.omega_ha, r.tr_A, r.n_kpt
 
 | Quantity | Atomiverse | Tol | Notes |
 | -------- | ---------: | --- | ----- |
-| \(E_{\mathrm{SCF}}\) (2k PBE, 80 Ry) | −15.5751782413 Ha (7 iters) | SCF gates | |
-| \(E_c\) (\(n_{\mathrm{virt}}=2\)) | **−0.0736273682 Ha** | **5e-3 Ha** | frozen Atomiverse band (covers OMP orbital scatter); not a CP2K digit |
+| \(E_{\mathrm{SCF}}\) (2k PBE, 80 Ry) | −15.5751660198 Ha (7 iters) | SCF gates | |
+| \(E_c\) (\(n_{\mathrm{virt}}=2\)) | **−0.0254642887 Ha** | **5e-3 Ha** | frozen Atomiverse band (covers OMP orbital scatter); not a CP2K digit |
 | \(E_{\mathrm{tot}}=E_{\mathrm{SCF}}+E_c\) | identity | **1e-12** | |
 | \(E_c\) | \(<0\), finite | hard | |
 | \(n_\Omega\) | **64** (\(=2\cdot2\cdot8\cdot2\)) | exact | |
@@ -771,10 +742,9 @@ CP2K twin deck: `MONKHORST-PACK 2 1 1`, `FULL_GRID`, `SYMMETRY .FALSE.`,
 
 Spin-conserving dRPA on a Γ UKS PBE reference with closed-shell occupations
 \(n_\alpha = n_\beta = 4\) (multiplicity 1). Same-spin OV tensors
-\(V^{\alpha\alpha}\), \(V^{\beta\beta}\) and cross-spin \(V^{\alpha\beta}\) come
-from `mo_eri_ovov{,_ri}` / `mo_eri_ovov_ab{,_ri}`; the Casida blocks span the
-composite α→α ⊕ β→β space with spins explicit, and `internal::direct_rpa_uhf`
-applies the Furche formula. When \(C^\alpha \approx C^\beta\), **URPA ≡ RKS
+\(V^{\alpha\alpha}\), \(V^{\beta\beta}\) and cross-spin \(V^{\alpha\beta}\) are
+blocks of the Casida matrices, which span the composite α→α ⊕ β→β space with
+spins explicit. When \(C^\alpha \approx C^\beta\), **URPA ≡ RKS
 dRPA** — the gate is a dual gate against [periodic-rpa-si](#periodic-rpa-si),
 not a high-spin open-shell pin. \(\mathrm{Tr}\,A\) is ≈ 2 × the RKS value when
 α=β; `omega_ha` has length \(n_{\mathrm{ov}}^\alpha+n_{\mathrm{ov}}^\beta\).
@@ -807,8 +777,7 @@ Wall (8 OpenMP, EPYC): SCF ≈ 14 s + RI-URPA ≈ 0.7 s + Poisson cross-check �
 Finite-\(q\) inter-\(k\) spin-conserving dRPA on the multi-k UKS reference
 (\(n_\alpha = n_\beta = 8\)): for each transfer \(q\), transitions
 \(i_k^\sigma \to a_{k+q}^\sigma\) over the composite α block then β block,
-Coulomb at \(q\) via RI-GPW, Furche-averaged over \(q\)
-(`internal::direct_rpa_uhf_energy_kpoints`). With
+Coulomb at \(q\) via RI-GPW, Furche-averaged over \(q\). With
 \(n_{\mathrm{ov}}^\alpha = n_{\mathrm{ov}}^\beta = 8\cdot 2 = 16\) (composite
 32) and roots concatenated over all ordered \((k,q)\) pairs,
 \(n_\Omega = N_k^2 \cdot 32 = 128\). When \(C^\alpha \approx C^\beta\) the
@@ -824,9 +793,9 @@ const RpaResult& r = mk.direct_rpa();   // multi-k URPA
 
 | Quantity | Atomiverse (OMP=8) | Tol | Notes |
 | -------- | -----------------: | --- | ----- |
-| \(E_{\mathrm{SCF}}\) (2k UKS-PBE) | −15.5751782413 Ha | setup | 7 iters; \(\langle S^2\rangle=8\) as recorded |
-| **\(E_c\)** (2k URPA, n_virt=2/spin) | **−0.0736273682 Ha** | **5e-3 Ha** vs multi-k RKS dRPA (same value) | dual gate |
-| Tr \(A\) (composite BZ average) | 17.508325 Ha | diagnostic | |
+| \(E_{\mathrm{SCF}}\) (2k UKS-PBE) | −15.5751660198 Ha | setup | 7 iters; \(\langle S^2\rangle=8\) as recorded |
+| **\(E_c\)** (2k URPA, n_virt=2/spin) | **−0.0254642887 Ha** | **5e-3 Ha** vs multi-k RKS dRPA (same value) | dual gate |
+| Tr \(A\) (composite BZ average) | 17.053934 Ha | diagnostic | |
 | \(n_{\mathrm{occ}}\) / \(n_{\mathrm{virt}}\) / \(n_\Omega\) | 16 / 4 / 128 | exact | spin-orbital counts |
 | Wall (SCF + URPA) | ~2.7 s | ≤ 60 s | `perf_exempt` |
 
@@ -869,37 +838,6 @@ CP2K twin deck: RI-G0W0 + minimax quadrature + Gaussian `RI_AUX` under
 ([excited-states roadmap](../../roadmap/excited-states.md) §5;
 periodic §10 in [dft.md](../../roadmap/dft.md)).
 
-## periodic-gw-kpoints — Multi-k k-diagonal spectral G0W0 — bct Si₄, MP 2×1×1 {#periodic-gw-kpoints}
-
-
-Spectral \(G_0W_0\)@PBE on the multi-k deck with **k-diagonal** screening:
-dRPA poles at each \(k\) from same-\(k\) pairs
-\(\rho_{ia}^{(k)} = \psi_i^{(k)}\psi_a^{(k)*}\) (RI-GPW Poisson on complex pair
-densities), \(\Sigma_{c,pp}^{(k)}(\omega)\) as the spectral sum over those poles,
-MT \(\Sigma_x^{(k)}\), PBE \(v_{\mathrm{xc}}\) on the BZ-weighted density, and
-the per-\(k\) Newton equation
-\(\omega = \varepsilon_p^{(k)} + \mathrm{Re}\,\Sigma_{c,p}^{(k)}(\omega) + \Sigma_{x,p}^{(k)} - v_{\mathrm{xc},p}^{(k)}\).
-Primary observable: minimum direct QP gap over the mesh. `GpwDft::g0w0` on a
-multi-k reference runs the finite-\(q\) screening of
-[periodic-gw-finite-q](#periodic-gw-finite-q); no public member selects the
-k-diagonal approximation, so the values below are a record of it, not a
-reproducible call.
-
-| Quantity | Value | Tol | Notes |
-| -------- | ----: | --- | ----- |
-| \(E_{\mathrm{SCF}}\) (2k, PBE, 80 Ry) | **−15.5751782413 Ha** | — | 7 iters |
-| KS min-direct gap | **1.561168 eV** | — | diagnostic |
-| **min-direct QP gap** | **8.009033 eV** | **0.5 eV** | primary band |
-| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{QP}}\) / \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{QP}}\) (report \(k\)) | **+0.167405** / **+0.461731 Ha** | — | MT \(x\) + tiny virt space shift absolute levels |
-| \(n_{\mathrm{occ}}\) / \(n_{\mathrm{virt}}\) / \(n_k\) | 8 / 2 / 2 | exact | |
-| Wall (SCF + G0W0, OMP=4, EPYC) | **~34 s** | ≤ 60 s | `perf_exempt` |
-
-Hard gates: SCF converged; `C_k.size()==n_kpts`; `n_kpts==2`; `ri`; Newton
-converged; finite positive min-direct QP/KS gaps; HOMO QP < LUMO QP. CP2K twin
-deck: PBE, 80 Ry, `MONKHORST-PACK 2 1 1`, `FULL_GRID .TRUE.` /
-`SYMMETRY .FALSE.`, `ADDED_MOS 2`, RI-G0W0 with `CORR_MOS_OCC 8` /
-`CORR_MOS_VIRT 2` (diagnostic only).
-
 ## periodic-gw-finite-q — Finite-\(q\) inter-\(k\) spectral G0W0 — bct Si₄, MP 2×1×1 {#periodic-gw-finite-q}
 
 
@@ -908,8 +846,7 @@ MP mesh as \(k\), the Coulomb-only Casida spectrum of transitions
 \(i_k\to a_{k+q}\) (RI-GPW Poisson, complex Bloch; the dielectric of
 [periodic-rpa-finite-q](#periodic-rpa-finite-q)) gives \(X+Y\) amplitudes and
 spectral transition potentials \(W_s^q\); the self-energy at target \(k\)
-contracts intermediate states at \(k-q\) with weight \(1/N_k\) (private kernel
-`spectral_g0w0_rhf_kpoints`). At \(N_k = 1\) with real-valued complex orbitals
+contracts intermediate states at \(k-q\) with weight \(1/N_k\). At \(N_k = 1\) with real-valued complex orbitals
 it recovers the real Γ spectral path (unit-tested).
 
 ```cpp
@@ -921,16 +858,15 @@ const G0W0Result& gw = mk.g0w0();   // gw.gap_ev, gw.mf_gap_ev, gw.ip_ev, gw.ea_
 | Quantity | Atomiverse | Tol | Notes |
 | -------- | ---------: | --- | ----- |
 | SCF | converged; `n_kpts = 2`; `C_k.size() = 2` | hard | |
-| \(E_{\mathrm{SCF}}\) | **−15.5751782413 Ha** (7 iters) | setup | |
-| KS min-direct gap | **1.561168 eV** | finite > 0 | |
-| **QP min-direct gap** | **7.529834 eV** | **0.5 eV** | frozen Atomiverse band; not a CP2K digit |
-| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{QP}}\) / \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{QP}}\) | +0.171486 / +0.448203 Ha | HOMO < LUMO | report \(k\) |
+| \(E_{\mathrm{SCF}}\) | **−15.5751660198 Ha** (7 iters) | setup | |
+| KS min-direct gap | **1.561055 eV** | finite > 0 | |
+| **QP min-direct gap** | **10.820328 eV** | **0.5 eV** | frozen Atomiverse band; not a CP2K digit |
+| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{QP}}\) / \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{QP}}\) | +0.047839 / +0.445479 Ha | HOMO < LUMO | report \(k\) |
 | Newton | `converged == true` | hard | all orbits, all \(k\) |
 | RI / counts | `ri == true`; `n_occ = 8`; `n_virt = 2` | hard | |
 | Wall (SCF + G0W0, OMP=4) | ~10 s | ≤ 60 s | `perf_exempt` |
 
-Finite-\(q\) \(W\) softens the gap relative to the k-diagonal approximation
-(~8.01 eV, [periodic-gw-kpoints](#periodic-gw-kpoints)). CP2K twin deck:
+CP2K twin deck:
 multi-k GPW RKS PBE, `MONKHORST-PACK 2 1 1`, `FULL_GRID` / no symmetry,
 `ADDED_MOS 2`, `&RI_G0W0` with `CORR_MOS_OCC 8` / `CORR_MOS_VIRT 2`
 (diagnostic only).
@@ -964,7 +900,7 @@ const G0W0Result& gw = m.g0w0();   // gw.n_occ == n_α; gw.n_virt == n_vα + n_v
 | UGW QP gap | **5.719564 eV** | \(\Delta\sim 2\times 10^{-5}\) eV | |
 | Newton / gap sign / order / `ri` / \(n_{\mathrm{occ}}=4\) | converged / > 0 / \(\varepsilon_H^{\mathrm{QP}} < \varepsilon_L^{\mathrm{QP}}\) / true | hard | |
 
-Unit tier: `direct_rpa_uhf` ≡ `direct_rpa_rhf` on α=β tensors; UKS unconverged
+Unit tier: two equal spins ≡ closed shell; UKS unconverged
 guard. CP2K twin deck: UKS `MULTIPLICITY 1` + `&RI_G0W0` (periodic HF in the
 GW step; diagnostic only). Wall ~14 s (SCF ≈ 13 + UGW ≈ 1; 8 OMP);
 `perf_exempt`.
@@ -987,10 +923,10 @@ const G0W0Result& gw = mk.g0w0();   // gw.n_kpts == 2; gw.gap_ev = min_k direct 
 
 | Quantity | Atomiverse (OMP=8) | Tol | Notes |
 | -------- | -----------------: | --- | ----- |
-| \(E_{\mathrm{SCF}}\) (2k UKS-PBE) | **−15.5751782413 Ha** | info | 7 iters; ≡ RKS multi-k |
-| KS min-direct gap α | **1.561168 eV** | > 0 | ≡ RKS multi-k |
-| **min-direct QP gap α** | **7.698404 eV** | \|gap − 7.529834\| ≤ **0.5 eV** | Δ vs RKS finite-\(q\) G0W0 ([periodic-gw-finite-q](#periodic-gw-finite-q)) ≈ 0.17 eV |
-| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{QP}}\) / \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{QP}}\) | +0.158037 / +0.440948 Ha | HOMO < LUMO | report \(k\) |
+| \(E_{\mathrm{SCF}}\) (2k UKS-PBE) | **−15.5751660198 Ha** | info | 7 iters; ≡ RKS multi-k |
+| KS min-direct gap α | **1.561055 eV** | > 0 | ≡ RKS multi-k |
+| **min-direct QP gap α** | **10.820328 eV** | \|gap − 10.820328\| ≤ **0.5 eV** | equal to the RKS value ([periodic-gw-finite-q](#periodic-gw-finite-q)) |
+| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{QP}}\) / \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{QP}}\) | +0.047839 / +0.445479 Ha | HOMO < LUMO | report \(k\) |
 | \(n_{\mathrm{occ}}\) / \(n_{\mathrm{virt}}\) / `n_kpts` / `ri` / Newton | 8 / 4 / 2 / true / converged | exact | `C_k.size()==C_k_beta.size()==n_kpts` |
 | Wall (SCF + UGW) | **~16 s** | ≤ 60 s | `perf_exempt` |
 

@@ -27,7 +27,6 @@ CorrelationOrbitals<Cplx> bloch_model()
     const double cell[3] = {7.0, 7.0, 7.0};
     model.grid = make_uniform_grid(cell, 12.0);
     model.k_frac = {{-0.25, 0.0, 0.0}, {0.25, 0.0, 0.0}};
-    model.k_weights = {0.5, 0.5};
     OrbitalChannel<Cplx> channel;
     channel.n_occ = 1;
     channel.n_virt = 1;
@@ -85,7 +84,6 @@ CorrelationOrbitals<double> gamma_model(int n_virt)
     const double cell[3] = {5.0, 5.0, 5.0};
     model.grid = make_uniform_grid(cell, 12.0);
     model.k_frac = {{0.0, 0.0, 0.0}};
-    model.k_weights = {1.0};
     const auto npts = static_cast<std::size_t>(model.grid.npts());
     OrbitalChannel<double> channel;
     channel.n_occ = 1;
@@ -101,6 +99,68 @@ CorrelationOrbitals<double> gamma_model(int n_virt)
     channel.values.push_back(std::move(values));
     channel.energies.push_back(std::move(energies));
     model.channels.push_back(std::move(channel));
+    return model;
+}
+
+/// The points k = 0 and 1/2 of a cell, and Γ of the cell doubled along x.
+struct Supercell
+{
+    CorrelationOrbitals<Cplx> mesh;
+    CorrelationOrbitals<double> doubled;
+};
+
+/// Real orbitals of a crystal: periodic at k = 0, antiperiodic at k = 1/2.
+Supercell supercell_model()
+{
+    constexpr double kLength = 6.0;
+    const double cell[3] = {kLength, kLength, kLength};
+    Supercell model;
+    model.mesh.grid = make_uniform_grid(cell, 40.0);
+    model.mesh.k_frac = {{0.0, 0.0, 0.0}, {0.5, 0.0, 0.0}};
+    model.doubled.grid = model.mesh.grid;
+    model.doubled.grid.n[0] *= 2;
+    model.doubled.grid.L[0] *= 2.0;
+    model.doubled.k_frac = {{0.0, 0.0, 0.0}};
+
+    const auto orbital = [&](int k, int p, const double r[3]) {
+        constexpr double kUnit = 2.0 * std::numbers::pi / kLength;
+        const double envelope = std::cos((k * 0.5 + p) * kUnit * r[0] + 0.3 * p + 0.2 * k);
+        return envelope * std::exp(std::cos(kUnit * (r[0] - 1.0)) + 0.4 * std::cos(kUnit * (r[1] - 0.3 * p))) *
+               (1.0 + 0.5 * p * std::sin(kUnit * r[2] + 0.1 * k)) / std::sqrt(kLength * kLength * kLength);
+    };
+    const auto energy = [](int k, int p) { return (p == 0 ? -0.4 : 0.2 + 0.3 * p) + 0.03 * k; };
+    constexpr int kOrbitals = 3;
+    OrbitalChannel<Cplx> mesh;
+    OrbitalChannel<double> doubled;
+    mesh.n_occ = 1;
+    mesh.n_virt = 2;
+    doubled.n_occ = 2;
+    doubled.n_virt = 4;
+    doubled.values.resize(1);
+    doubled.energies.resize(1);
+    mesh.values.resize(2);
+    mesh.energies.resize(2);
+    for (int p = 0; p < kOrbitals; ++p)
+    {
+        for (int k = 0; k < 2; ++k)
+        {
+            double r[3];
+            for (long g = 0; g < model.mesh.grid.npts(); ++g)
+            {
+                model.mesh.grid.point(g, r);
+                mesh.values[k].emplace_back(orbital(k, p, r));
+            }
+            for (long g = 0; g < model.doubled.grid.npts(); ++g)
+            {
+                model.doubled.grid.point(g, r);
+                doubled.values[0].push_back(orbital(k, p, r) / std::numbers::sqrt2);
+            }
+            mesh.energies[k].push_back(energy(k, p));
+            doubled.energies[0].push_back(energy(k, p));
+        }
+    }
+    model.mesh.channels.push_back(std::move(mesh));
+    model.doubled.channels.push_back(std::move(doubled));
     return model;
 }
 
@@ -148,6 +208,98 @@ TEST(Correlation, TwoEqualSpinsEqualTheClosedShell)
                 rpa_energy(closed, PairAssembly::stored).correlation, 1e-10);
     const std::vector<double> v_xc(closed.grid.npts(), -0.3);
     expect_near(quasiparticles(open, v_xc).energies, quasiparticles(closed, v_xc).energies);
+}
+
+/// Two k points of a cell are Γ of the doubled cell.
+TEST(Correlation, EnergyOfAMeshIsTheEnergyOfTheSupercellPerCell)
+{
+    const auto [mesh, doubled] = supercell_model();
+    const Mp2Energies mp2 = mp2_energies(mesh, PairAssembly::stored);
+    const Mp2Energies mp2_doubled = mp2_energies(doubled, PairAssembly::stored);
+    EXPECT_LT(mp2.opposite_spin, -1e-4);
+    EXPECT_LT(mp2.same_spin, -1e-6);
+    EXPECT_NEAR(mp2.opposite_spin / (0.5 * mp2_doubled.opposite_spin), 1.0, 1e-8);
+    EXPECT_NEAR(mp2.same_spin / (0.5 * mp2_doubled.same_spin), 1.0, 1e-8);
+    const RpaEnergy rpa = rpa_energy(mesh, PairAssembly::stored);
+    const RpaEnergy rpa_doubled = rpa_energy(doubled, PairAssembly::stored);
+    EXPECT_NEAR(rpa.correlation / (0.5 * rpa_doubled.correlation), 1.0, 1e-8);
+    ASSERT_EQ(rpa.excitations.size(), rpa_doubled.excitations.size());
+    for (std::size_t s = 0; s < rpa.excitations.size(); ++s)
+        EXPECT_NEAR(rpa.excitations[s], rpa_doubled.excitations[s], 1e-8);
+}
+
+/// The exchange of the two models differs, because the mesh leaves out pairs
+/// of different k points: a constant potential compensates it.
+TEST(Correlation, ScreeningOfAMeshIsTheScreeningOfTheSupercell)
+{
+    const auto [mesh, doubled] = supercell_model();
+    const std::vector<double> none(mesh.grid.npts(), 0.0);
+    const Quasiparticles levels = quasiparticles(mesh, none);
+    ASSERT_TRUE(levels.converged);
+    const std::vector<double> one(doubled.grid.npts(), 1.0);
+    const Quasiparticles bare = quasiparticles(doubled, one);
+    for (int k = 0; k < 2; ++k)
+    {
+        for (int p = 0; p < 3; ++p)
+        {
+            const int orbital = 2 * p + k;
+            const double shift = (bare.exchange[0][orbital] - levels.exchange[k][p]) / bare.xc[0][orbital];
+            const std::vector<double> compensation(doubled.grid.npts(), shift);
+            EXPECT_NEAR(quasiparticles(doubled, compensation).energies[0][orbital], levels.energies[k][p], 1e-6)
+                << "k " << k << ", orbital " << p;
+        }
+    }
+}
+
+TEST(Correlation, MeshWithMissingPointsIsRejected)
+{
+    auto model = bloch_model();
+    model.k_frac = {{0.0, 0.0, 0.0}, {0.25, 0.0, 0.0}};
+    EXPECT_THROW((void)mp2_energies(model, PairAssembly::stored), std::invalid_argument);
+    EXPECT_THROW((void)rpa_energy(model, PairAssembly::stored), std::invalid_argument);
+    const std::vector<double> v_xc(model.grid.npts(), 0.0);
+    EXPECT_THROW((void)quasiparticles(model, v_xc), std::invalid_argument);
+}
+
+/// The interaction of an isolated cell does not see the images.
+TEST(Correlation, ScreeningOfAnIsolatedCellIgnoresTheBoxSize)
+{
+    const auto levels = [](double length) {
+        CorrelationOrbitals<double> model;
+        const double cell[3] = {length, length, length};
+        model.grid = make_uniform_grid(cell, 60.0);
+        model.isolated = true;
+        model.k_frac = {{0.0, 0.0, 0.0}};
+        // An s and a p Gaussian: their pair density is a dipole.
+        OrbitalChannel<double> channel;
+        channel.n_occ = 1;
+        channel.n_virt = 1;
+        channel.energies = {{-0.5, 0.3}};
+        channel.values.resize(1);
+        for (int p = 0; p < 2; ++p)
+        {
+            for (long g = 0; g < model.grid.npts(); ++g)
+            {
+                double r[3];
+                model.grid.point(g, r);
+                double distance2 = 0.0;
+                for (double& x : r)
+                {
+                    x -= 0.5 * length;
+                    distance2 += x * x;
+                }
+                const double s = std::pow(std::numbers::pi, -0.75) * std::exp(-0.5 * distance2);
+                channel.values[0].push_back(p == 0 ? s : std::numbers::sqrt2 * r[0] * s);
+            }
+        }
+        model.channels.push_back(std::move(channel));
+        const std::vector<double> none(model.grid.npts(), 0.0);
+        return quasiparticles(model, none).energies[0];
+    };
+    const auto small = levels(9.0);
+    const auto large = levels(12.0);
+    EXPECT_NEAR(small[0], large[0], 1e-5);
+    EXPECT_NEAR(small[1], large[1], 1e-5);
 }
 
 TEST(Correlation, EmptySpinChannelAddsNothing)

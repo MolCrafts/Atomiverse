@@ -44,8 +44,7 @@ struct CorrelationOrbitals
     UniformGrid grid;
     bool isolated = false;                     ///< Truncated Coulomb interaction of an isolated cell.
     std::vector<OrbitalChannel<T>> channels;   ///< One for a closed shell, else α and β.
-    std::vector<std::array<double, 3>> k_frac; ///< Fractional k points.
-    std::vector<double> k_weights;             ///< Weights, which add up to 1.
+    std::vector<std::array<double, 3>> k_frac; ///< Uniform mesh of fractional k points with equal weights.
 
     [[nodiscard]] int nk() const { return static_cast<int>(k_frac.size()); }
     /// @brief Electrons per orbital.
@@ -77,7 +76,8 @@ struct Mp2Energies
 
 /// @brief Second-order energy, with momentum conservation
 ///        k_b = k_i + k_j − k_a.
-/// @throws std::runtime_error when the mesh does not contain k_b.
+/// @return Energy per cell.
+/// @throws std::invalid_argument when the mesh does not contain k_b.
 template <class T>
 Mp2Energies mp2_energies(const CorrelationOrbitals<T>& orbitals, PairAssembly assembly);
 
@@ -89,8 +89,9 @@ struct RpaEnergy
     std::vector<double> excitations; ///< Ω of every momentum transfer, ascending [Hartree].
 };
 
-/// @brief Direct RPA energy, averaged over the momentum transfers
+/// @brief Direct RPA energy per cell, averaged over the momentum transfers
 ///        q = k_a − k_i of the mesh.
+/// @throws std::invalid_argument for a mesh that is not uniform.
 /// @throws std::runtime_error for a vanishing gap or an unstable response.
 template <class T>
 RpaEnergy rpa_energy(const CorrelationOrbitals<T>& orbitals, PairAssembly assembly);

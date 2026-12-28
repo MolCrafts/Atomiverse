@@ -447,8 +447,9 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// @throws std::logic_error before `build()` or a converged `calc_energy()`,
     ///         or when UKS β orbitals are missing.
     /// @throws std::invalid_argument for smearing or OT, when multi-k `C_k` /
-    ///         `C_k_beta` is missing, when multi-k and `!ri`, when no
-    ///         virtuals remain, or for a vanishing HOMO–LUMO gap (< 1e-6 Ha).
+    ///         `C_k_beta` is missing, when multi-k and `!ri` or without all
+    ///         points of a uniform mesh, when no virtuals remain, or for a
+    ///         vanishing HOMO–LUMO gap (< 1e-6 Ha).
     /// @throws std::runtime_error when the dRPA reduction is ill-conditioned.
     const RpaResult& direct_rpa(std::optional<int> max_virt = {}, bool ri = true);
 
@@ -478,9 +479,9 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// @throws std::logic_error before `build()` or a converged `calc_energy()`,
     ///         or when UKS β orbitals are missing.
     /// @throws std::invalid_argument with OT, when multi-k `C_k` /
-    ///         `C_k_beta` is missing, when multi-k and `!ri`, when no
-    ///         virtuals remain, or for a vanishing HOMO–LUMO gap
-    ///         (< 1e-6 Ha).
+    ///         `C_k_beta` is missing, when multi-k and `!ri` or without all
+    ///         points of a uniform mesh, when no virtuals remain, or for a
+    ///         vanishing HOMO–LUMO gap (< 1e-6 Ha).
     /// @throws std::runtime_error when the dRPA reduction is ill-conditioned.
     const G0W0Result& g0w0(std::optional<int> max_virt = {}, bool ri = true);
 
