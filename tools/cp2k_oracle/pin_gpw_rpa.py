@@ -1,4 +1,4 @@
-"""Collect periodic H2 and H4 PBE and RI-RPA energies from CP2K 2026.2."""
+"""Collect periodic hydrogen and water PBE and RI-RPA energies from CP2K 2026.2."""
 
 import argparse
 import json
@@ -13,20 +13,49 @@ from tempfile import TemporaryDirectory
 def run(deck, cp2k):
     with TemporaryDirectory() as work:
         if "RI_63_F" in deck:
-            # Extend the local CP2K data in scratch only, with four f shells.
             source = Path(os.environ["CP2K_DATA_DIR"], "BASIS_RI_MOLOPT")
             lines = source.read_text().splitlines()
-            start = next(
-                i
-                for i, line in enumerate(lines)
-                if line.split() == ["H", "RI_63_7_7_7_0_0_0_0_4.6e-07"]
-            )
-            shells = lines[start + 2 : start + 44]
-            for i, exponent in enumerate((0.15, 0.4, 1.1, 3.0), 22):
-                shells.extend([f" {i} 3 3 1 1", f" {exponent} 1.0"])
-            Path(work, "extended").write_text(
-                "H RI_63_F\n 25\n" + "\n".join(shells) + "\n"
-            )
+            extensions = {
+                "H": (
+                    "RI_63_7_7_7_0_0_0_0_4.6e-07",
+                    "RI_63_F",
+                    {3: (0.15, 0.4, 1.1, 3.0)},
+                )
+            }
+            if "RI_63_FG" in deck:
+                extensions = {
+                    "H": (
+                        "RI_63_7_7_7_0_0_0_0_4.6e-07",
+                        "RI_63_FG",
+                        {3: (0.1, 0.23, 0.53, 1.2, 2.8, 6.4), 4: (0.18, 0.55, 1.65)},
+                    ),
+                    "O": (
+                        "RI_154_7_8_8_8_3_0_0_1.0e-08",
+                        "RI_154_HI",
+                        {5: (0.15, 0.4, 1.1, 3, 8), 6: (0.3, 1, 3)},
+                    ),
+                }
+            with Path(work, "extended").open("w") as basis:
+                for atom, (original, name, extra) in extensions.items():
+                    start = next(
+                        i
+                        for i, line in enumerate(lines)
+                        if line.split() == [atom, original]
+                    )
+                    count = int(lines[start + 1])
+                    # Both source bases have one primitive per shell.
+                    shells = lines[start + 2 : start + 2 + 2 * count]
+                    for angular, exponents in extra.items():
+                        for exponent in exponents:
+                            count += 1
+                            shells.extend(
+                                [
+                                    f" {count} {angular} {angular} 1 1",
+                                    f" {exponent} 1.0",
+                                ]
+                            )
+                    print(atom, name, file=basis)
+                    print(count, *shells, sep="\n", file=basis)
             deck = deck.replace("BASIS_RI_MOLOPT", "extended")
         Path(work, "input.inp").write_text(deck)
         result = subprocess.run(

@@ -31,5 +31,5 @@ rpa = method.direct_rpa()
 print(rpa.e_scf, rpa.e_corr, rpa.n_occ, rpa.n_virt)
 if (rpa.n_occ, rpa.n_virt) != (4, 19):
     raise ValueError("Expected all four occupied and 19 virtual orbitals")
-if not abs(rpa.e_corr - (-0.29833154506935)) <= 1e-6:
+if not abs(rpa.e_corr - (-0.29833890653640)) <= 1e-6:
     raise ValueError("Water correlation differs from CP2K 2026.2 by more than 1e-6 Ha")

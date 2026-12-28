@@ -48,7 +48,7 @@ solves one symmetric eigenvalue problem in O(N³). The energy sum must
 close within 1e-12 Ha. Replacing 4 by 2 only in M leaves the SCF gate
 intact and fails both correlation gates.
 
-## Water Γ diagnostic (unresolved)
+## Water Γ diagnostic (refinement pending)
 
 Run the following from the repository root with CP2K 2026.2 on PATH,
 CP2K_DATA_DIR set to its data directory and the GPW Python extension installed.
@@ -64,7 +64,7 @@ python3 regressions/gpw/periodic-rpa/water.py
 ```
 
 CP2K 2026.2 revision 9e9476c converged in 24 steps with four occupied
-and 19 virtual spatial orbitals and 280 auxiliary functions. The parser
+and 19 virtual spatial orbitals and the original 280 auxiliary functions. The parser
 extracted these values in Ha from the single successful calculation.
 
 ```text
@@ -75,3 +75,21 @@ RI-RPA energy = -0.29833154506935
 The 600 Ry calculation misses the 1e-6 Ha absolute correlation limit.
 The independent grid, auxiliary, SCF and quadrature refinements to below
 1e-7 Ha remain open. Do not use this case to claim validated water accuracy.
+
+The replay above now extends the CP2K data in scratch. To reproduce the
+original failure substitute RI_63_7_7_7_0_0_0_0_4.6e-07 for RI_63_FG and
+RI_154_7_8_8_8_3_0_0_1.0e-08 for RI_154_HI. The extended calculation
+used 16 MPI ranks with one thread each, 512 auxiliary functions and the
+same 24 SCF iterations. CP2K 2026.2 revision 9e9476c printed
+
+```text
+Total energy: -17.21922621274631
+RI-RPA energy  = -0.29833890653640
+```
+
+Adding f and g shells on H and h and i shells on O changes the fitted
+energy by 7.36146705e-6 Ha at fixed grid and SCF energy. This reduces the
+absolute difference from the periodic Poisson result to 8.645564e-7 Ha.
+The fixed-grid comparison meets 1e-6 Ha, but the fit is still unproven
+at 1e-7 Ha. The Poisson result also changes by 6.25e-7 Ha between 800
+and 1000 Ry. Neither change justifies a converged-limit claim.
