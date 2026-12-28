@@ -114,9 +114,6 @@ class ProductWeightPackDevice {
     void scatter_acc_add(const DeviceProductGeom* d_geom, const double* d_acc,
                          int nprod, double w_grid);
 
-    /// @brief Download the internal column-major V stack to host.
-    void download_V(double* V_host) const;
-
     /// @brief Frobenius ⟨P, M⟩ = Σ_ij P_ij M_ij (column-major device buffers).
     ///
     /// Used for mid-SCF e_kinetic / e_loc_sr without downloading P.

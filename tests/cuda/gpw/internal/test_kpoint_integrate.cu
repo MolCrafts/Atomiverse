@@ -137,7 +137,10 @@ TEST(KpointIntegrateDevice, IntegrateMatchesHostIntegratePotentialK) {
         const CplxMatrix Vhost = integrate_potential_k(kbg, ik, V);
         kint.integrate(d_V, kbg.weight, ik);
         CplxMatrix Vdev = xt::zeros<Cplx>({nb, nb});
-        kint.download_Vmat(Vdev.data());
+        check_cuda(cudaMemcpy(Vdev.data(), kint.d_Vmat(),
+                              Vdev.size() * sizeof(Cplx),
+                              cudaMemcpyDeviceToHost),
+                   "D2H Vmat");
 
         double max_abs = 0.0;
         double max_rel = 0.0;
@@ -234,7 +237,10 @@ TEST(KpointIntegrateDevice, AssembleHMatchesHostH0PlusVmat) {
         kint.integrate(d_V, kbg.weight, ik);
         kint.assemble_H(ik);
         CplxMatrix Hdev = xt::zeros<Cplx>({nb, nb});
-        kint.download_H(Hdev.data());
+        check_cuda(cudaMemcpy(Hdev.data(), kint.d_H(),
+                              Hdev.size() * sizeof(Cplx),
+                              cudaMemcpyDeviceToHost),
+                   "D2H H");
 
         double max_abs = 0.0;
         double max_rel = 0.0;

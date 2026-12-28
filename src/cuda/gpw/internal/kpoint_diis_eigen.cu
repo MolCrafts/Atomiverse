@@ -406,28 +406,6 @@ void KpointDiisEigenDevice::form_error_k_(int ik) {
                  "zgemm X†CX");
 }
 
-double
-KpointDiisEigenDevice::residual(const std::vector<const Cplx*>& H_hosts) {
-    ensure_built_();
-    if (static_cast<int>(H_hosts.size()) != nk_)
-        throw std::invalid_argument(
-            "KpointDiisEigenDevice::residual: H_hosts.size() must equal nk");
-    for (int ik = 0; ik < nk_; ++ik) {
-        if (!H_hosts[static_cast<size_t>(ik)])
-            throw std::invalid_argument(
-                "KpointDiisEigenDevice::residual: null H_hosts[ik]");
-        host_rm_to_dev_cm_(H_hosts[static_cast<size_t>(ik)],
-                           d_H_[static_cast<size_t>(ik)], n_, n_);
-    }
-    const double* residual = residual_from_device();
-    double host;
-    check_cuda(cudaMemcpyAsync(&host, residual, sizeof(double),
-                               cudaMemcpyDeviceToHost, stream_),
-               "retrieve residual");
-    check_cuda(cudaStreamSynchronize(stream_), "sync residual");
-    return host;
-}
-
 void KpointDiisEigenDevice::ingest_H_k_device_rm(int ik, const void* d_H_rm) {
     ensure_built_();
     ensure_ik_(ik);
@@ -560,39 +538,6 @@ void KpointDiisEigenDevice::advance(ScfControl* control) {
     diis_extrapolate_(control);
     for (int ik = 0; ik < nk_; ++ik)
         diagonalize_and_density_k_(ik, control);
-}
-
-double KpointDiisEigenDevice::step(const std::vector<const Cplx*>& H_hosts) {
-    const double err_norm = residual(H_hosts);
-    advance();
-    return err_norm;
-}
-
-void KpointDiisEigenDevice::error_to_host(int ik, const Cplx* H_host,
-                                          Cplx* e_host_mm) {
-    ensure_built_();
-    ensure_ik_(ik);
-    host_rm_to_dev_cm_(H_host, d_H_[static_cast<size_t>(ik)], n_, n_);
-    form_error_k_(ik);
-    const int m = m_k_[static_cast<size_t>(ik)];
-    // Device err is col-major m×m → host row-major.
-    dev_cm_to_host_rm_(d_err_[static_cast<size_t>(ik)], e_host_mm, m, m);
-}
-
-void KpointDiisEigenDevice::eigen_to_host(int ik, const Cplx* H_host,
-                                          double* eig_host, Cplx* C_host) {
-    ensure_built_();
-    ensure_ik_(ik);
-    host_rm_to_dev_cm_(H_host, d_H_[static_cast<size_t>(ik)], n_, n_);
-    diagonalize_and_density_k_(ik);
-    const int m = m_k_[static_cast<size_t>(ik)];
-    check_cuda(cudaMemcpyAsync(eig_host, d_eig_[static_cast<size_t>(ik)],
-                               static_cast<size_t>(m) * sizeof(double),
-                               cudaMemcpyDeviceToHost, stream_),
-               "D2H eig");
-    check_cuda(cudaStreamSynchronize(stream_), "sync eig");
-    // C is n×m col-major on device; host wants row-major n×m.
-    dev_cm_to_host_rm_(d_C_[static_cast<size_t>(ik)], C_host, n_, m);
 }
 
 } // namespace internal

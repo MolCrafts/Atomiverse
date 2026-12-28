@@ -277,14 +277,6 @@ void ProductWeightPackDevice::scatter_acc_add(const DeviceProductGeom* d_geom,
     scatter_acc_(d_geom, d_acc, nprod, w_grid, /*zero_first=*/false);
 }
 
-void ProductWeightPackDevice::download_V(double* V_host) const {
-    ensure_built_();
-    check_cuda(cudaMemcpyAsync(V_host, d_V_, v_bytes_, cudaMemcpyDeviceToHost,
-                               stream_),
-               "D2H V");
-    check_cuda(cudaStreamSynchronize(stream_), "sync D2H V");
-}
-
 void ProductWeightPackDevice::frobenius(const double* d_P, const double* d_M,
                                         double* d_out) const {
     ensure_built_();

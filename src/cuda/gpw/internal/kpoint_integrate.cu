@@ -183,32 +183,6 @@ void KpointIntegrateDevice::assemble_H(int ik) {
     check_cuda(cudaGetLastError(), "assemble_h_kernel");
 }
 
-void KpointIntegrateDevice::download_Vmat(std::complex<double>* out) const {
-    ensure_built_();
-    if (out == nullptr)
-        throw std::invalid_argument(
-            "KpointIntegrateDevice::download_Vmat: null out");
-    const size_t bytes =
-        static_cast<size_t>(nb_) * nb_ * sizeof(cuDoubleComplex);
-    check_cuda(
-        cudaMemcpyAsync(out, d_Vmat_, bytes, cudaMemcpyDeviceToHost, stream_),
-        "D2H Vmat");
-    check_cuda(cudaStreamSynchronize(stream_), "sync Vmat D2H");
-}
-
-void KpointIntegrateDevice::download_H(std::complex<double>* out) const {
-    ensure_built_();
-    if (out == nullptr)
-        throw std::invalid_argument(
-            "KpointIntegrateDevice::download_H: null out");
-    const size_t bytes =
-        static_cast<size_t>(nb_) * nb_ * sizeof(cuDoubleComplex);
-    check_cuda(
-        cudaMemcpyAsync(out, d_H_, bytes, cudaMemcpyDeviceToHost, stream_),
-        "D2H H");
-    check_cuda(cudaStreamSynchronize(stream_), "sync H D2H");
-}
-
 } // namespace internal
 } // namespace gpw
 } // namespace cuda

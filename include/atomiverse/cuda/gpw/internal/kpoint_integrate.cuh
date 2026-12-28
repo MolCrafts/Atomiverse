@@ -66,20 +66,10 @@ class KpointIntegrateDevice {
     /// @param ik  k index matching the last integrate.
     void assemble_H(int ik);
 
-    /// @brief Download last integrated Vmat (nb×nb row-major: out[u*nb+t]=V(u,t)).
-    ///
-    /// @param out  Host buffer length nb·nb.
-    void download_Vmat(std::complex<double>* out) const;
-
-    /// @brief Download last assembled H_k (nb×nb row-major).
-    ///
-    /// @param out  Host buffer length nb·nb.
-    void download_H(std::complex<double>* out) const;
-
-    /// @brief Device pointer to last Vmat (nb·nb complex), for advanced use.
+    /// @brief Last integrated Vmat (nb×nb complex row-major, V(u,t) at u·nb+t).
     const void* d_Vmat() const { return d_Vmat_; }
 
-    /// @brief Device pointer to last assembled H (nb·nb complex).
+    /// @brief Last assembled H_k (nb×nb complex row-major).
     const void* d_H() const { return d_H_; }
 
     int nb() const { return nb_; }

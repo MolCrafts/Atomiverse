@@ -199,7 +199,11 @@ TEST(ProductWeightPackDevice, ScatterAccMatchesHostScatter) {
 
     pack.scatter_acc(d_geom, d_acc, static_cast<int>(geom.size()), w_grid);
     std::vector<double> V_dev(8);
-    pack.download_V(V_dev.data());
+    check_cuda(cudaMemcpyAsync(V_dev.data(), pack.d_V(),
+                               V_dev.size() * sizeof(double),
+                               cudaMemcpyDeviceToHost, stream),
+               "D2H V");
+    check_cuda(cudaStreamSynchronize(stream), "sync V");
 
     for (int i = 0; i < 4; ++i)
         EXPECT_EQ(V_dev[i], 0.0);

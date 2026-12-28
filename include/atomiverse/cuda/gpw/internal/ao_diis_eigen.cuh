@@ -67,13 +67,6 @@ class AoDiisEigenDevice {
     /// @brief Clear DIIS history (call once per `GpwDft::run`).
     void reset();
 
-    /// @brief Upload H from **host** and form DIIS residual (tests / oracle).
-    ///
-    /// @param H_host Column-major KS matrix [Hartree], length n*n.
-    /// @return max |e_ij| of `e = Xᵀ (HPS−SPH) X` [Hartree].
-    /// @note Production mid-SCF must use `residual_device` (no H2D of H).
-    double residual(const double* H_host);
-
     /// @brief Form DIIS residual from a **device-resident** H (D2D into `d_H_`).
     ///
     /// CUDA-only iron law path: mid-SCF never H2Ds the KS matrix.
@@ -84,7 +77,7 @@ class AoDiisEigenDevice {
 
     /// @brief DIIS extrapolate current `d_H_` + eigen + rebuild density.
     ///
-    /// Call after `residual` when the SCF iteration is not yet converged.
+    /// Call after `residual_device` when the SCF iteration is not yet converged.
     /// Pushes (H, e) into history when DIIS is enabled.
     /// @param control Device verdict and SCF state, null for a standalone step.
     /// @param point_scatter True when individual grid points atomically update H.
@@ -99,9 +92,6 @@ class AoDiisEigenDevice {
     /// the two channels share a device Pulay solve.
     void advance_paired(AoDiisEigenDevice& other,
                         ScfControl* control = nullptr);
-
-    /// @brief residual() then advance() — convenience for tests.
-    double step(const double* H_host);
 
     /// @brief Free device memory and handles.
     void destroy();
@@ -135,19 +125,6 @@ class AoDiisEigenDevice {
     /// @return Device matrix in AO order after finalize_physical_force_state.
     const double* d_physical_P() const { return d_physical_P_; }
     const double* d_W() const { return d_W_; }
-
-    // ── Test / oracle surface (host ↔ device single-shot) ───────────────
-
-    /// @brief Device `e = Xᵀ (HPS−SPH) X` into host buffer (m×m col-major).
-    /// Requires `build` + `upload_SX` + live `d_P_` (via `upload_P`).
-    void error_to_host(const double* H_host, double* e_host_mm);
-
-    /// @brief Device eigen of F′ = Xᵀ H X (no DIIS, no level shift) → host.
-    ///
-    /// @param H_host  n×n column-major.
-    /// @param eig_host length m eigenvalues [Hartree] ascending.
-    /// @param C_host  n×m column-major MO coefficients in AO basis.
-    void eigen_to_host(const double* H_host, double* eig_host, double* C_host);
 
     /// @brief Device eigen of **device-resident** H (no DIIS, no level shift).
     ///

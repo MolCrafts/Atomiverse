@@ -64,12 +64,6 @@ class KpointDiisEigenDevice {
     /// @brief Clear DIIS history (call once per multi-k `run`).
     void reset();
 
-    /// @brief Upload all H_k (row-major host) and form DIIS residuals.
-    ///
-    /// @param H_hosts Length-nk pointers to n×n row-major KS matrices [Ha].
-    /// @return max |e_ij^k| over all k and elements [Hartree].
-    double residual(const std::vector<const std::complex<double>*>& H_hosts);
-
     /// @brief Ingest device-resident H_k (row-major, integrate layout) into
     ///        per-k DIIS column-major `d_H_[ik]` via device transpose (D2D).
     ///
@@ -83,20 +77,16 @@ class KpointDiisEigenDevice {
 
     /// @brief Form DIIS residuals from already-resident device H_k buffers.
     ///
-    /// Call after `ingest_H_k_device_rm` for every k (or after host
-    /// `residual` which also fills `d_H_`). No host H traffic.
+    /// Call after `ingest_H_k_device_rm` for every k. No host H traffic.
     ///
     /// @return Device maximum over active ranks [Ha], valid until advance().
     const double* residual_from_device();
 
     /// @brief DIIS extrapolate + eigen + rebuild density for every k.
     ///
-    /// Call after `residual` / `residual_from_device` when the SCF iteration
-    /// is not yet converged.
+    /// Call after `residual_from_device` when the SCF iteration is not yet
+    /// converged.
     void advance(ScfControl* control = nullptr);
-
-    /// @brief residual() then advance() — convenience for tests.
-    double step(const std::vector<const std::complex<double>*>& H_hosts);
 
     /// @brief Free device memory and handles.
     void destroy();
@@ -109,17 +99,8 @@ class KpointDiisEigenDevice {
     /// @brief Device pointer to current P_k (n×n col-major complex).
     const void* d_P(int ik) const;
 
-    // ── Test / oracle surface ────────────────────────────────────────────
-
-    /// @brief Device e^k into host buffer (m_k×m_k **row-major**).
-    void error_to_host(int ik, const std::complex<double>* H_host,
-                       std::complex<double>* e_host_mm);
-
-    /// @brief Device eigen of F' = X† H X (no DIIS) → host row-major C + ε.
-    void eigen_to_host(int ik, const std::complex<double>* H_host,
-                       double* eig_host, std::complex<double>* C_host);
-
   private:
+    friend struct KpointDiisProbe; // internal component-unit access only
     void ensure_built_() const;
     void ensure_ik_(int ik) const;
     void form_error_k_(int ik);
