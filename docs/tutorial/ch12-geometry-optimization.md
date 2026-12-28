@@ -812,6 +812,84 @@ even if the count equals the budget. The returned Frame holds the physical
 midpoint energy and forces, including after a final translation. Calling
 `run` again starts from that geometry with a fresh initial mode.
 
+## Finding a minimum-energy crossing
+
+Use `atomiverse.path.MECP` (also `atomiverse.MECP`) to minimize the mean
+energy of two smooth surfaces where their energies agree. The example
+uses $E_A=x^2+(x-1)/2$ and $E_B=x^2-(x-1)/2$ along the x axis, with
+quadratic confinement in y and z. Coordinates are in Å and energies in eV.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import MECP
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.zeros(1))
+frame["atoms"] = atoms
+
+
+def surface(sign):
+    def evaluate(point):
+        a = point["atoms"]
+        x, y, z = (float(a[k][0]) for k in "xyz")
+        point.meta["energy"] = x*x + y*y + z*z + sign*(x-1)/2
+        a["fx"] = np.array([-2*x - sign/2])
+        a["fy"] = np.array([-2*y])
+        a["fz"] = np.array([-2*z])
+
+    return evaluate
+
+
+search = MECP(gap_tol=1e-10, force_tol=1e-10, max_step=0.2, memory=8)
+search.set_surface_a(surface(1))
+search.set_surface_b(surface(-1))
+updates = search.run(frame, max_iter=20)
+assert search.converged
+print(updates, frame["atoms"]["x"][0], search.energy_a, search.energy_b)
+```
+
+Each surface receives its own isolated Frame at the same trial geometry.
+The search reuses that Frame during the run. Call `point.copy()` inside
+the callback to keep a particular trial.
+Write a fresh finite energy and all three physical force columns in the
+Frame units on every call. Keep the geometry, cell, tags, species, types
+and units unchanged. To freeze whole atoms insert an int32 `fixed` column
+in the atoms block before running. A one freezes all three coordinates,
+a zero leaves them mobile. For individual coordinates, add a `fixed_axes`
+block with int32 columns `tag`, `fixed_x`, `fixed_y`, and `fixed_z`. Each row
+matches a unique atom tag. Set a flag to one to freeze that coordinate
+or zero to leave it unchanged by this mask. Leave at least one axis free.
+
+The default gap and force tolerances are 1e-9 and 1e-7 in Frame units.
+Use `max_backtracks=0` to test a direction only at its capped step. The
+default allows 31 halvings per direction. If the quasi-Newton direction
+fails, the search can retry without history. Read `search.rejected_trials`
+for the total number of discarded trial geometries.
+
+The return value counts accepted updates. A zero budget evaluates the
+initial geometry. The `max_step` limit applies to the Euclidean norm of
+the combined mobile displacement. Convergence requires both the absolute
+value of `gap` (A minus B) within `gap_tol` and `projected_force_norm`
+within `force_tol`. The latter measures the mobile mean force tangent to
+the equality surface. At x = 1 in this example it vanishes even though the
+physical mean force is −2 eV/Å along x.
+
+Read `stop_reason` for `converged`, `max_iter`, `line_search_failed`, or
+`singular`. The last means that the mobile force difference cannot define
+a normal relative to the mobile mean force, so the projected norm is undefined.
+A trial callback error sets `trial_error` and propagates the exception after
+publishing the last accepted point. An error at the initial geometry leaves
+the input untouched and no result available.
+The Frame retains the last accepted geometry with mean energy
+and physical mean forces, including
+fixed-atom reactions. This local search checks first-order stationarity.
+It excludes conical intersections requiring derivative coupling.
+
 ## Related workflows
 
 The exact same recipe — `Minimize` driver, `RHF` at the force

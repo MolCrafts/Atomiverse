@@ -165,6 +165,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "LinearSegment": ("atomiverse.finite_element", "LinearSegment", "cpu::fem::LinearSegment"),
     "MC": ("atomiverse.montecarlo", "MC", "cpu::mc::MC"),
     "MD": ("atomiverse.md", "MD", "cpu::md::MD"),
+    "MECP": ("atomiverse.path", "MECP", "cpu::path::MECP"),
     "Metadynamics1D": ("atomiverse.bias", "Metadynamics1D", "cpu::bias::Metadynamics1D"),
     "MinimaHopping": ("atomiverse.minimizer", "MinimaHopping", "cpu::minimizer::MinimaHopping", "md"),
     "Minimize": ("atomiverse.minimizer", "Minimize", "cpu::minimizer::Minimize"),
