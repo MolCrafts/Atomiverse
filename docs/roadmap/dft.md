@@ -1094,7 +1094,7 @@ fixed-H optimizers remain internal numerical kernels. Keep
 | DFPT | ✓ | ○ | [response/dfpt][dfpt] Python Γ against QE 7.6 for fixed Si₂ and restricted Gaussian and MP1 Si₂ and Al₂. MP spin, higher orders and finite q remain open. [evidence](../../regressions/response/dfpt) |
 | FD phonons / ω(q) | ✓ | ○ | [response/phonons][phonons]: classical SW supercell/dispersion pins; isolated GPW Si₂ energy/full forces, stationary geometry and stretch pinned to actual CP2K 2026.2 outputs, with five unprojected near-zero modes [evidence](../../regressions/response/phonons) |
 | Berry polarization | ✓ | ○ | [pw/berry-phase][pw-berry], [gpw/berry-phase][gpw-berry]; spin PW Python restricted and collinear phases against QE 7.6 [evidence](../../regressions/pw/berry-phase) |
-| MLWF | ✓ | ○ | [pw/wannier][pw-wannier], [gpw/wannier][gpw-wannier]; spin |
+| MLWF | ✓ | ○ | [pw/wannier][pw-wannier], [gpw/wannier][gpw-wannier]; spin Restricted Python replay against QE 7.6 and Wannier90 3.1.0 [evidence](../../regressions/pw/wannier) |
 
 ## 6. Periodic infrastructure
 

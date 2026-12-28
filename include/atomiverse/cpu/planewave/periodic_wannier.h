@@ -43,6 +43,11 @@ namespace ATV {
 namespace cpu {
 namespace pw {
 
+namespace internal {
+/// Occupied dimension minus the squared Frobenius norm of a square link.
+double link_deficit(const std::vector<std::complex<double>>& link, int bands);
+} // namespace internal
+
 /// @brief Result of a periodic multi-k MLWF calculation.
 struct PeriodicWannierResult {
     /// Wannier centroids \(\langle\mathbf r\rangle_n\) [Å].
@@ -55,8 +60,12 @@ struct PeriodicWannierResult {
     std::vector<int> spin;
     /// \(\sum_n\Omega_n\) after localization [Å²] (all channels).
     double total_spread = 0.0;
+    /// Gauge-invariant spread summed over spin channels [Å²].
+    double invariant_spread = 0.0;
     /// \(\sum_n\Omega_n\) of the unrotated (identity-gauge) manifold [Å²].
     double total_spread_initial = 0.0;
+    /// Density SCF iterations before the frozen-potential solve.
+    int scf_iterations = 0;
     /// MV steepest-descent iterations executed (max over spin channels).
     int iterations = 0;
     /// Whether every spin channel's SD loop stopped with
@@ -64,7 +73,7 @@ struct PeriodicWannierResult {
     bool converged = false;
     /// Whether the preceding SCF converged.
     bool scf_converged = false;
-    /// SCF total energy [Ry] (0 if not evaluated on the spin foothold path).
+    /// SCF total energy including D2 or D3 [Ry] (0 on the spin path).
     double energy_ry = 0.0;
     /// Number of Wannier functions (restricted: occupied bands;
     /// spin: \(n_\uparrow+n_\downarrow\)).
@@ -94,8 +103,8 @@ class PeriodicWannier {
     /// @brief SD step length \(\alpha\) in \(U\leftarrow U\exp(-\alpha G)\)
     ///        (dimensionless).
     double step = 0.5;
-    /// @brief Gaussian width for projection trial orbitals [Å]
-    ///        (default 1.0 — order of a Si–Si bond half-length).
+    /// @brief Positive Gaussian exponent α [Å⁻²] in exp(−α|r−τ|²) for
+    ///        trial orbitals centered at τ (default 1.0).
     double proj_alpha_ang = 1.0;
     /// @brief If true (default), initialize \(U(\mathbf k)\) by projection onto
     ///        bond-centered Gaussians (diamond auto midpoints, or
@@ -104,7 +113,7 @@ class PeriodicWannier {
     /// @brief Optional explicit trial centers [Å] (length must equal n_wann
     ///        per spin channel when non-empty — same trials for both spins).
     ///        Empty → auto diamond bond midpoints for 2-atom Si-like
-    ///        cells with 4 WFs/spin, else crystal origin replicates.
+    ///        cells with 4 WFs/spin, otherwise projected runs require explicit centers.
     std::vector<std::array<double, 3>> trial_centers;
 
     /// @brief SCF + multi-k MLWF for the geometry in `frame`.

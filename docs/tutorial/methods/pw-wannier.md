@@ -16,10 +16,73 @@ for pins and tests. The sections cover restricted and collinear spin-polarized
 Foster–Boys path is a separate method,
 [wannier-centers](scf-properties.md#wannier-centers).
 
-Case: `ctest -R '^pw/wannier$'` — sources and oracle record in [`regressions/pw/wannier/`](../../../regressions/pw/wannier/). One section of the case per `##` heading below: `atv_regressions --case pw/wannier --section <name>`.
+## Localize silicon bonds in Python
 
-Roadmap: [dft.md](../../roadmap/dft.md) §11 MLWF. Requires `ATV_BUILD_PW=ON`
-(CPU build environment `buildenv-gcc/2026.03-mpich`).
+Run this example from the repository root with a PW-enabled installation.
+Use a restricted insulator with fixed occupations. Spin polarization and
+smearing are rejected by this Python entry point. No separate `PW.run` is
+needed. The input frame is unchanged.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import PW, PeriodicWannier, UpfPseudopotential
+
+a = 5.43
+cell = (np.ones((3, 3)) - np.eye(3)) * (a / 2)
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([0.0, a / 4]))
+atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
+atoms.insert("mass", np.full(2, 28.0855))
+frame["atoms"] = atoms
+
+si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
+method = PW(potentials=[si], ecut_ry=15, k_mesh=2, xc="LSDA")
+method.fft_grid = [24] * 3
+method.mix_beta = 0.3
+method.tol = 1e-6
+method.max_iter = 100
+
+mlwf = PeriodicWannier(k_mesh=2, max_iter=200, tol=1e-10, step=0.15)
+result = mlwf.compute(method, frame)
+print(result.scf_converged, result.energy_ry)
+print(result.iterations, result.converged, result.n_wann)
+print(result.invariant_spread, result.total_spread_initial, result.total_spread)
+for center, spread in zip(result.centers, result.spreads):
+    print(center, spread)
+```
+
+The result owns its data. Centers are Cartesian coordinates in Å and
+spreads are in Å². The initial spread uses the identity gauge before
+projection. For other structures supply `mlwf.trial_centers` as a list
+of distinct Cartesian triples in Å, one per occupied band. The automatic
+diamond trials assume the two-atom, four-band geometry above. Other projected runs require explicit centers. A rank-deficient projection raises
+`ValueError`. The six axial neighbors reproduce the Cartesian second moment
+for orthogonal cells. On skew cells the weights fit it approximately, so
+centers and spreads can differ from a complete Wannier90 shell.
+
+The gauge-invariant contribution `invariant_spread` uses the full occupied
+overlap matrix before projection. Compare it separately from `total_spread`,
+which depends on the localized orbitals. The cubic Si8 replay uses 16
+bond trials and requires both convergence flags. Doubling the cell along
+each axis gives Si64 with 128 trials. Reduce the descent step from 0.02
+to 0.005 because the axial weights quadruple. With this step the Si64
+replay converged in 128 localization iterations. Against QE 7.6 and
+Wannier90 3.1.0 the largest center error was 9.33 × 10⁻⁹ Bohr and
+the invariant spread differed by 7.31 × 10⁻⁷ Bohr².
+
+With `PW(dispersion=D2(), ...)`, `energy_ry` includes the D2 correction.
+It depends only on geometry and leaves the orbitals unchanged. The frozen
+potential workflow rejects self-consistent TS dispersion.
+
+Check `scf_converged` and `scf_iterations` first. A failed line search
+returns `converged=False`. With `max_iter=0` the projection alone counts
+as successful and no gradient test runs. Inspect the spread reduction and bond positions to assess
+localization. See the [roadmap](../../roadmap/dft.md) for backend coverage.
 
 ## Method
 
@@ -56,7 +119,9 @@ with Souza–Marzari–Vanderbilt (SMV) weights \(w_b = 3/(N_b b^2)\)
 (`total_spread_initial`, `total_spread`).
 
 **Initialization.** Default projection onto \(n_\mathrm{wann}\) real-space
-Gaussians of width `proj_alpha_ang` [Å] at the diamond Si–Si bond midpoints
+Gaussians \(\exp(-\alpha|\mathbf r-\boldsymbol\tau|^2)\). The positive exponent
+`proj_alpha_ang` [Å⁻²] defaults to 1.0. Increasing it narrows the orbital.
+The default centers \(\boldsymbol\tau\) are the diamond Si–Si bond midpoints
 (`diamond_bond_midpoints`, automatic for 2-atom Si-like cells with 4 WFs per
 spin; optional `trial_centers`). Identity gauge when `use_projection = false`.
 

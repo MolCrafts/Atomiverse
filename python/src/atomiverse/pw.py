@@ -100,6 +100,8 @@ DfptPhonon = _cpp.DfptPhonon
 DfptPhononResult = _cpp.DfptPhononResult
 PW = _cpp.PW
 PWResult = _cpp.PWResult
+PeriodicWannier = _cpp.PeriodicWannier
+PeriodicWannierResult = _cpp.PeriodicWannierResult
 BerryPolarization = _cpp.BerryPolarization
 BerryPolarizationResult = _cpp.BerryPolarizationResult
 NormConservingPotential = _cpp.NormConservingPotential
@@ -112,6 +114,7 @@ DosResult = _cpp.DosResult
 __all__ = [
     "Bands", "BandsResult", "Dos", "DosResult",
     "D2", "TS", "PW", "PWResult", "DfptPhonon", "DfptPhononResult",
+    "PeriodicWannier", "PeriodicWannierResult",
     "BerryPolarization", "BerryPolarizationResult",
     "NormConservingPotential", "GthPseudopotential", "UpfPseudopotential",
 ]
