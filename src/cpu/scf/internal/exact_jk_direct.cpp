@@ -44,11 +44,13 @@ constexpr std::array<std::array<int, 2>, 8> k_orientations{
 // the AO loops. Equal shells already contain both AO orientations; equal
 // shell pairs already contain their pair exchange. No density symmetry is
 // assumed, and every K transpose has its own density orientation.
-template <int MJ, int MK, bool AB, bool CD, bool Mirror, bool Symmetric>
+template <int MJ, int MK, bool AB, bool CD, bool Mirror, bool Symmetric,
+          int Width = 0>
 void digest(const double* eri, const std::array<int, 4>& dim,
             const TileView (&j)[4][4], const TileView (&k)[4][4],
             const DensityView (&pj)[4][4], const DensityView (&pk)[4][4],
             int mj, int mk, double* coulomb) {
+    const int width = Width ? Width : dim[3];
     if constexpr (MJ >= 0)
         mj = MJ;
     if constexpr (MK >= 0)
@@ -57,7 +59,7 @@ void digest(const double* eri, const std::array<int, 4>& dim,
     // touching its output. The common single-J request keeps the bra sum in
     // a register and the ket sums in reusable, shell-sized owner scratch.
     if constexpr (MJ == 1 && Mirror)
-        std::fill_n(coulomb, dim[2] * dim[3], 0.);
+        std::fill_n(coulomb, dim[2] * width, 0.);
     std::size_t index = 0;
     for (int a = 0; a < dim[0]; ++a)
         for (int b = 0; b < dim[1]; ++b) {
@@ -87,14 +89,14 @@ void digest(const double* eri, const std::array<int, 4>& dim,
                         fixed_p[3] = pk[2][0].at(c, a, MK);
                     }
                 }
-                for (int d = 0; d < dim[3]; ++d) {
+                for (int d = 0; d < width; ++d) {
                     const double v = eri[index++];
                     if constexpr (MJ == 1) {
                         sum_ab += v
                                   * (*pj[2][3].at(c, d, 1)
                                      + (CD ? *pj[3][2].at(d, c, 1) : 0.));
                         if constexpr (Mirror)
-                            coulomb[c * dim[3] + d] += v * density_ab;
+                            coulomb[c * width + d] += v * density_ab;
                     } else if (mj) {
                         const auto* pcd = pj[2][3].at(c, d, mj);
                         const auto* pdc = pj[3][2].at(d, c, mj);
@@ -175,10 +177,10 @@ void digest(const double* eri, const std::array<int, 4>& dim,
         }
     if constexpr (MJ == 1 && Mirror)
         for (int c = 0; c < dim[2]; ++c)
-            for (int d = 0; d < dim[3]; ++d) {
-                *j[2][3].at(c, d, 1) += coulomb[c * dim[3] + d];
+            for (int d = 0; d < width; ++d) {
+                *j[2][3].at(c, d, 1) += coulomb[c * width + d];
                 if constexpr (CD)
-                    *j[3][2].at(d, c, 1) += coulomb[c * dim[3] + d];
+                    *j[3][2].at(d, c, 1) += coulomb[c * width + d];
             }
 }
 template <int MJ, int MK, bool Symmetric = false>
@@ -189,6 +191,26 @@ void digest_shell(const double* eri, const std::array<int, 4>& dim,
                   double* coulomb) {
     const int symmetry = (sh[0] != sh[1]) | ((sh[2] != sh[3]) << 1)
                          | ((sh[0] != sh[2] || sh[1] != sh[3]) << 2);
+    // Expose the contiguous AO extent to the compiler for s through f
+    // shells in the fully distinct, symmetric single-density contraction.
+    if constexpr (Symmetric && MK == 1 && (MJ == 0 || MJ == 1)) {
+        if (symmetry == 7) {
+            switch (dim[3]) {
+            case 1:
+                return digest<MJ, MK, true, true, true, true, 1>(
+                    eri, dim, j, k, pj, pk, mj, mk, coulomb);
+            case 3:
+                return digest<MJ, MK, true, true, true, true, 3>(
+                    eri, dim, j, k, pj, pk, mj, mk, coulomb);
+            case 6:
+                return digest<MJ, MK, true, true, true, true, 6>(
+                    eri, dim, j, k, pj, pk, mj, mk, coulomb);
+            case 10:
+                return digest<MJ, MK, true, true, true, true, 10>(
+                    eri, dim, j, k, pj, pk, mj, mk, coulomb);
+            }
+        }
+    }
 #define DIGEST(S)                                                              \
     case S:                                                                    \
         return digest<MJ, MK, (S & 1) != 0, (S & 2) != 0, (S & 4) != 0,        \
