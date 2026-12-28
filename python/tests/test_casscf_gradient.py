@@ -23,7 +23,9 @@ def test_forces_full_active_space_and_frame_units(style, factor):
 def test_forces_reject_unstationary_orbitals_before_publication():
     frame = water_frame()
     frame.meta["energy"] = 123.0
-    method = scf.CASSCF(scf.RHF("STO-3G", tol=1e-12), 2, 2, 1.0, 1)
+    method = scf.CASSCF(scf.RHF("STO-3G", tol=1e-12), 2, 2)
+    method.set_convergence(1.0)
+    method.set_max_iter(1)
     with pytest.raises(ValueError, match="stationarity"):
         method.calc_forces(frame)
     assert frame.meta["energy"] == 123.0

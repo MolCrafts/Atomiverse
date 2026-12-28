@@ -40,6 +40,7 @@ RealMatrix TsGrid::reverse(std::span<const double> adjoints, RealMatrix& gradien
 }
 
 template <bool Reverse>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one pass over the grid batches, their points and the atoms
 void TsGrid::integrate(std::span<double> volumes, std::span<const double> adjoints, RealMatrix& gradient,
                        RealMatrix& potential) const
 {
@@ -47,8 +48,8 @@ void TsGrid::integrate(std::span<double> volumes, std::span<const double> adjoin
     const int n = ints_.n_basis;
     const int nat = static_cast<int>(neutral_.size());
     constexpr int batch = 56 * 8;
-    std::vector<double> ao(batch * n);
-    std::vector<double> product(batch * n);
+    std::vector<double> ao(static_cast<std::size_t>(batch) * n);
+    std::vector<double> product(static_cast<std::size_t>(batch) * n);
     std::vector<double> dw(Reverse ? batch * nat * 3 : 0);
     struct Site
     {
@@ -73,8 +74,8 @@ void TsGrid::integrate(std::span<double> volumes, std::span<const double> adjoin
         {
             const auto& x = points[g];
             const double pos[] = {x.x, x.y, x.z};
-            const auto* chi = ao.data() + g * n;
-            auto* b = product.data() + g * n;
+            const auto* chi = ao.data() + static_cast<std::ptrdiff_t>(g) * n;
+            auto* b = product.data() + static_cast<std::ptrdiff_t>(g) * n;
             const double rho = std::inner_product(chi, chi + n, b, 0.);
             double sum = 0;
             for (int a = 0; a < nat; ++a)

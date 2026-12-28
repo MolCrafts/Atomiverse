@@ -36,7 +36,7 @@ static __global__ void gram_row(CcDiis* state, int size, const double* errors)
 
 // Retry singular systems locally. Overflow during parallel application
 // invalidates the entire candidate, including otherwise finite blocks.
-static __global__ void solve_weights(CcDiis* state, bool first, cudaGraphConditionalHandle retry)
+static __global__ void solve_weights(CcDiis* state, int depth, bool first, cudaGraphConditionalHandle retry)
 {
     cudaGraphSetConditional(retry, 0);
     if (first)
@@ -47,7 +47,7 @@ static __global__ void solve_weights(CcDiis* state, bool first, cudaGraphConditi
             state->gram[slot * 8 + i] = state->gram[i * 8 + slot] = state->row[i];
             state->row[i] = 0;
         }
-        state->history = min(8, state->history + 1);
+        state->history = min(depth, state->history + 1);
     }
     else if (state->overflow)
     {
@@ -142,7 +142,8 @@ static __global__ void apply_weights(CcDiis* state, int size, const double* hist
         atomicExch(&state->overflow, 1);
 }
 
-inline void mix_amplitudes(CcDiis* state, int size, const double* errors, const double* history, double* t,
+/// @brief Extrapolate `t` from the last `depth` amplitude vectors (1 to 8) of the eight-slot ring.
+inline void mix_amplitudes(CcDiis* state, int depth, int size, const double* errors, const double* history, double* t,
                            cudaStream_t stream)
 {
     const int blocks = (size + 255) / 256;
@@ -154,7 +155,7 @@ inline void mix_amplitudes(CcDiis* state, int size, const double* errors, const 
     ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, &outer));
     cudaGraphConditionalHandle retry;
     ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&retry, outer, 0, cudaGraphCondAssignDefault));
-    solve_weights<<<1, 1, 0, stream>>>(state, true, retry);
+    solve_weights<<<1, 1, 0, stream>>>(state, depth, true, retry);
     const cudaGraphNode_t* tails;
     size_t count;
     ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, nullptr, &tails, nullptr, &count));
@@ -171,7 +172,7 @@ inline void mix_amplitudes(CcDiis* state, int size, const double* errors, const 
     cudaGraph_t body = params.conditional.phGraph_out[0];
     ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream, body, nullptr, nullptr, 0, cudaStreamCaptureModeThreadLocal));
     apply_weights<<<blocks, 256, 0, stream>>>(state, size, history, t);
-    solve_weights<<<1, 1, 0, stream>>>(state, false, retry);
+    solve_weights<<<1, 1, 0, stream>>>(state, depth, false, retry);
     ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &body));
     ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream, outer, &node, nullptr, 1, cudaStreamCaptureModeThreadLocal));
 }

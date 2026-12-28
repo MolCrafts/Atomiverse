@@ -29,19 +29,19 @@ namespace ATV::cpu::scf
 {
 
 CcsdSpatialCycle::CcsdSpatialCycle(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
-                                   bool diis_on, bool cc2_on, int frozen)
+                                   int diis_history, bool cc2_on, int frozen)
 {
     using Spin = SlaterDeterminant::Spin;
     if (!std::isfinite(e_scf_ha))
         throw std::invalid_argument("ccsd_energy_spatial: nonfinite reference energy.");
     e_scf = e_scf_ha;
-    use_diis = diis_on;
+    if (diis_history > 0)
+        diis.emplace(diis_history);
     cc2 = cc2_on;
     trivial = false;
     e_corr = 0.0;
     dt1 = 0.0;
     dt2 = 0.0;
-    diis.reset();
     if (ints.ERI.size() == 0)
     {
         throw std::invalid_argument("ccsd_energy_spatial: ERI is not materialized; need "
@@ -78,9 +78,9 @@ CcsdSpatialCycle::CcsdSpatialCycle(const internal::IntegralView& ints, const Sla
     std::vector<double> eo(No);
     std::vector<double> ev(Nv);
     for (int i = 0; i < no; ++i)
-        eo[static_cast<std::size_t>(i)] = eps(static_cast<std::size_t>(frozen + i));
+        eo[i] = eps(frozen + i);
     for (int a = 0; a < nv; ++a)
-        ev[static_cast<std::size_t>(a)] = eps(static_cast<std::size_t>(frozen + no + a));
+        ev[a] = eps(frozen + no + a);
 
     eia = xt::zeros<double>({No, Nv});
     for (int i = 0; i < no; ++i)
@@ -125,6 +125,11 @@ CcsdSpatialCycle::CcsdSpatialCycle(const internal::IntegralView& ints, const Sla
         }
     }
 
+    allocate_residuals();
+}
+
+void CcsdSpatialCycle::allocate_residuals()
+{
     // Pack spin-adapted ERIs once. The free MO p covers both the
     // Fock correction and the three-index terms of the T1 residual.
     const auto n = No + Nv;
@@ -164,6 +169,7 @@ CcsdSpatialCycle::CcsdSpatialCycle(const internal::IntegralView& ints, const Sla
     err.assign(nflat, 0.0);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
 void CcsdSpatialCycle::update()
 {
     if (trivial)
@@ -178,7 +184,8 @@ void CcsdSpatialCycle::update()
     // unfoldings of tau: (i,kcd) and (c,ikd), respectively.
     const int n = no + nv;
     const int ov = no * nv;
-    const int kcd = ov * nv, kld = ov * no;
+    const int kcd = ov * nv;
+    const int kld = ov * no;
 #pragma omp parallel for
     for (int i = 0; i < no; ++i)
     {
@@ -288,8 +295,7 @@ void CcsdSpatialCycle::update_cc2_doubles()
     using linalg::internal::gemm;
     const int n = no + nv;
     const int ov = no * nv;
-    const int workers = static_cast<int>(virtual_panel.shape(0));
-#pragma omp parallel for num_threads(workers)
+#pragma omp parallel for num_threads(static_cast<int>(virtual_panel.shape(0)))
     for (int p = 0; p < n; ++p)
     {
         const int thread = omp_get_thread_num();
@@ -299,13 +305,14 @@ void CcsdSpatialCycle::update_cc2_doubles()
         {
             // (pq|rb') then (pq|j'b'). BLAS sees the row-major transposes.
             for (int r = 0; r < n; ++r)
-                std::copy_n(&eri(p, q, r, no), nv, rb + r * nv);
+                std::copy_n(&eri(p, q, r, no), nv, rb + static_cast<std::ptrdiff_t>(r) * nv);
             gemm('N', 'N', nv, n, no, -1., t1.data(), nv, &eri(p, q, 0, 0), n, 1., rb, nv);
-            std::copy_n(rb, ov, qjb + q * ov);
-            gemm('N', 'N', nv, no, nv, 1., rb + ov, nv, t1.data(), nv, 1., qjb + q * ov, nv);
+            std::copy_n(rb, ov, qjb + static_cast<std::ptrdiff_t>(q) * ov);
+            gemm('N', 'N', nv, no, nv, 1., rb + ov, nv, t1.data(), nv, 1., qjb + static_cast<std::ptrdiff_t>(q) * ov,
+                 nv);
         }
         auto* ajb = &pajb(p, 0, 0, 0);
-        std::copy_n(qjb + no * ov, nv * ov, ajb);
+        std::copy_n(qjb + static_cast<std::ptrdiff_t>(no) * ov, nv * ov, ajb);
         gemm('N', 'T', ov, nv, no, -1., qjb, ov, t1.data(), nv, 1., ajb, ov);
     }
     const int width = nv * ov;
@@ -325,6 +332,7 @@ void CcsdSpatialCycle::update_cc2_doubles()
     }
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
 void CcsdSpatialCycle::update_ccsd_doubles(const xt::xtensor<double, 2>& Fvv, const xt::xtensor<double, 2>& Foo)
 {
     // Flatten adjacent index pairs. Row-major C = AB is Cᵀ = BᵀAᵀ in BLAS.
@@ -489,6 +497,7 @@ void CcsdSpatialCycle::update_ccsd_doubles(const xt::xtensor<double, 2>& Fvv, co
     // then stream along d, preserving the occupied sum order in each row.
     auto Wvvvv = xt::empty<double>({Nv, Nv, Nv, Nv});
 #pragma omp parallel
+    // NOLINTNEXTLINE(openmp-exception-escape): only an allocation can throw, and the run cannot go on without memory
     {
         auto packed = xt::empty<double>({No, Nv});
 #pragma omp for
@@ -622,9 +631,9 @@ void CcsdSpatialCycle::mix()
         return;
     // Extrapolate, or keep the Jacobi amplitudes when DIIS is off (same fixed
     // point).
-    if (use_diis)
+    if (diis)
     {
-        const std::vector<double> ext = diis.step(amp, err);
+        const std::vector<double> ext = diis->step(amp, err);
         std::copy_n(ext.data(), t1.size(), t1.data());
         std::copy_n(ext.data() + t1.size(), t2.size(), t2.data());
     }

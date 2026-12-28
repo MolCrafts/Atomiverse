@@ -28,11 +28,11 @@ void measure_rpa(Session& s, auto& hf, const auto& rpa)
     s.warmup(run);
     s.measure(1, "call", run);
     const auto& roots = last.omega_ha;
-    if (roots.size() != static_cast<std::size_t>(10 * waters * waters) || !std::isfinite(last.e_tot) ||
+    if (roots.size() != (std::size_t{10} * waters * waters) || !std::isfinite(last.e_tot) ||
         !std::ranges::is_sorted(roots) || roots.front() <= 0)
         throw std::runtime_error("invalid direct RPA result");
     // Avoid losing low bits in the reference sum of a large spectrum.
-    const double sum = std::accumulate(roots.begin(), roots.end(), 0.L);
+    const auto sum = static_cast<double>(std::accumulate(roots.begin(), roots.end(), 0.L));
     s.check_invariant("plasmon", std::abs(last.e_corr - 0.5 * (sum - last.tr_A)), 1e-12, "Ha",
                       "Furche plasmon identity");
     s.metric("occupied", 5 * waters, "count");

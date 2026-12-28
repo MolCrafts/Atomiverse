@@ -30,7 +30,7 @@ TEST(TsGrid, VolumesNormalizeTheStockholderAndScaleWithDensity)
     p *= 2;
     EXPECT_NEAR(grid.volumes()[0], 2 * v[0], 1e-12);
     p *= 0;
-    EXPECT_THROW(grid.volumes(), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(grid.volumes()), std::runtime_error);
 }
 TEST(TsGrid, ReverseContractsMovingGridAndDensityResponse)
 {

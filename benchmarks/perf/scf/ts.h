@@ -20,11 +20,11 @@ void measure_ts(Session& s, Refresh refresh)
     };
     s.warmup(run);
     s.measure(1, "call", run);
-    if (!std::isfinite(ts.correction.energy))
+    if (!std::isfinite(ts.correction().total.energy))
         throw std::runtime_error("nonfinite TS energy");
     s.metric("atoms", 3 * waters, "count");
     s.metric("iterations", hf.iterations(), "count");
-    s.metric("grid_points", ts.grid_points, "count");
+    s.metric("grid_points", ts.correction().grid_points, "count");
     s.metric("nao", 7 * waters, "count");
     s.metric("occupied_virtual", 10 * waters * waters, "count");
 }

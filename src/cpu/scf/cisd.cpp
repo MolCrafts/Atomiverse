@@ -32,6 +32,7 @@ namespace
 {
 
 /// CIS(D) correction U + V [Hartree] for one CIS root (spin-orbital).
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
 double cisd_correction_ha(const xt::xtensor<double, 4>& eri_mo, const RealVector& eps, int n_occ_sp, int n_mo,
                           const RealVector& X_spatial, // length n_occ*n_virt
                           double omega_ha)
@@ -40,8 +41,8 @@ double cisd_correction_ha(const xt::xtensor<double, 4>& eri_mo, const RealVector
     // Spin-orbitals: α-occ, β-occ, α-vir, β-vir
     std::vector<SpinOrbital> occ;
     std::vector<SpinOrbital> vir;
-    occ.reserve(static_cast<std::size_t>(2 * n_occ_sp));
-    vir.reserve(static_cast<std::size_t>(2 * n_vir_sp));
+    occ.reserve(std::size_t{2} * n_occ_sp);
+    vir.reserve(std::size_t{2} * n_vir_sp);
     for (int i = 0; i < n_occ_sp; ++i)
         occ.push_back(SpinOrbital{i, 0});
     for (int i = 0; i < n_occ_sp; ++i)
@@ -61,16 +62,16 @@ double cisd_correction_ha(const xt::xtensor<double, 4>& eri_mo, const RealVector
     {
         for (int a = 0; a < n_vir_sp; ++a)
         {
-            const double x = X_spatial(static_cast<std::size_t>(a * n_occ_sp + i));
+            const double x = X_spatial(static_cast<std::size_t>(a) * n_occ_sp + i);
             const double bs = x * inv_sqrt2;
             // α block: occ index i, vir index a
-            b[static_cast<std::size_t>(i * nv + a)] = bs;
+            b[static_cast<std::size_t>(i) * nv + a] = bs;
             // β block: occ index n_occ_sp+i, vir index n_vir_sp+a
-            b[static_cast<std::size_t>((n_occ_sp + i) * nv + (n_vir_sp + a))] = bs;
+            b[(static_cast<std::size_t>(n_occ_sp) + i) * nv + (n_vir_sp + a)] = bs;
         }
     }
 
-    auto b_at = [&](int ii, int aa) -> double { return b[static_cast<std::size_t>(ii * nv + aa)]; };
+    auto b_at = [&](int ii, int aa) -> double { return b[static_cast<std::size_t>(ii) * nv + aa]; };
     auto eps_so = [&](const SpinOrbital& o) -> double { return eps(static_cast<std::size_t>(o.spat)); };
 
     // MP2 doubles a_ij^ab = −⟨ab||ij⟩ / (ε_a + ε_b − ε_i − ε_j)

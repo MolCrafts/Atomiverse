@@ -24,6 +24,15 @@ class EaAdc
     [[nodiscard]] EAADC2Result solve(int count) const;
 
   private:
+    /// The same roots by diagonalization of the whole matrix.
+    [[nodiscard]] EAADC2Result solve_dense_(int count) const;
+    /// The first `count` doubles coordinates whose diagonal is below `cutoff`.
+    [[nodiscard]] std::vector<int> low_doubles_(double cutoff, int count) const;
+    /// Singles and the doubles below `cutoff` (`size` rows, lower triangle),
+    /// with the other doubles eliminated at `shift`. `scaled` receives their
+    /// coupling over D - shift.
+    [[nodiscard]] Matrix shifted_schur_(double shift, double cutoff, int size, Matrix& scaled) const;
+
     int o_, v_, n_;
     Matrix singles_, coupling_, occupied_, virtual_;
     std::vector<double> diagonal_;

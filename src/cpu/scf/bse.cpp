@@ -70,6 +70,68 @@ void symmetrize(RealMatrix& M)
     }
 }
 
+/// Static dRPA polarizability in the OV space:
+///   Π = 4 (D^{-1} − 4 v)^{-1},  D^{-1}_ia = ε_i − ε_a,  v_ia,jb = (ia|jb)
+/// @param eps Quasiparticle energies [Hartree].
+RealMatrix static_polarizability(const xt::xtensor<double, 4>& eri, const RealVector& eps, int n_occ, int n_vir)
+{
+    const int n_ov = n_occ * n_vir;
+    RealMatrix S = xt::zeros<double>({static_cast<std::size_t>(n_ov), static_cast<std::size_t>(n_ov)});
+    for (int a = 0; a < n_vir; ++a)
+    {
+        for (int i = 0; i < n_occ; ++i)
+        {
+            const int ia = ov(a, i, n_occ);
+            const int aa = n_occ + a;
+            S(static_cast<std::size_t>(ia), static_cast<std::size_t>(ia)) =
+                eps(static_cast<std::size_t>(i)) - eps(static_cast<std::size_t>(aa));
+            for (int b = 0; b < n_vir; ++b)
+            {
+                for (int j = 0; j < n_occ; ++j)
+                {
+                    const int jb = ov(b, j, n_occ);
+                    const int bb = n_occ + b;
+                    const double v = eri(static_cast<std::size_t>(i), static_cast<std::size_t>(aa),
+                                         static_cast<std::size_t>(j), static_cast<std::size_t>(bb));
+                    S(static_cast<std::size_t>(ia), static_cast<std::size_t>(jb)) -= 4.0 * v;
+                }
+            }
+        }
+    }
+    // Π = 4 S^{-1}
+    return 4.0 * xt::linalg::inv(S);
+}
+
+/// W_pqrs = (pq|rs) + Σ_ia,jb (pq|ia) Π_ia,jb (jb|rs)
+double screened_eri(const xt::xtensor<double, 4>& eri, const RealMatrix& Pi, int n_occ, int p, int q, int r, int s)
+{
+    const int n_vir = static_cast<int>(eri.shape(0)) - n_occ;
+    double acc = eri(static_cast<std::size_t>(p), static_cast<std::size_t>(q), static_cast<std::size_t>(r),
+                     static_cast<std::size_t>(s));
+    for (int a = 0; a < n_vir; ++a)
+    {
+        for (int i = 0; i < n_occ; ++i)
+        {
+            const int ia = ov(a, i, n_occ);
+            const int aa = n_occ + a;
+            const double v_pq_ia = eri(static_cast<std::size_t>(p), static_cast<std::size_t>(q),
+                                       static_cast<std::size_t>(i), static_cast<std::size_t>(aa));
+            for (int b = 0; b < n_vir; ++b)
+            {
+                for (int j = 0; j < n_occ; ++j)
+                {
+                    const int jb = ov(b, j, n_occ);
+                    const int bb = n_occ + b;
+                    const double v_jb_rs = eri(static_cast<std::size_t>(j), static_cast<std::size_t>(bb),
+                                               static_cast<std::size_t>(r), static_cast<std::size_t>(s));
+                    acc += v_pq_ia * Pi(static_cast<std::size_t>(ia), static_cast<std::size_t>(jb)) * v_jb_rs;
+                }
+            }
+        }
+    }
+    return acc;
+}
+
 } // namespace
 
 template <typename Method>
@@ -123,60 +185,7 @@ BSEResult BSE<Method>::solve(int n_states, bool tda) const
     for (int p = 0; p < n_mo; ++p)
         eps(static_cast<std::size_t>(p)) = gw.qp_energy_ha[static_cast<std::size_t>(p)];
 
-    // Static dRPA polarizability in the OV space:
-    //   Π = 4 (D^{-1} − 4 v)^{-1},  D^{-1}_ia = ε_i − ε_a,  v_ia,jb = (ia|jb)
-    RealMatrix S = xt::zeros<double>({static_cast<std::size_t>(n_ov), static_cast<std::size_t>(n_ov)});
-    for (int a = 0; a < n_vir; ++a)
-    {
-        for (int i = 0; i < n_occ; ++i)
-        {
-            const int ia = ov(a, i, n_occ);
-            const int aa = n_occ + a;
-            S(static_cast<std::size_t>(ia), static_cast<std::size_t>(ia)) =
-                eps(static_cast<std::size_t>(i)) - eps(static_cast<std::size_t>(aa));
-            for (int b = 0; b < n_vir; ++b)
-            {
-                for (int j = 0; j < n_occ; ++j)
-                {
-                    const int jb = ov(b, j, n_occ);
-                    const int bb = n_occ + b;
-                    const double v = eri(static_cast<std::size_t>(i), static_cast<std::size_t>(aa),
-                                         static_cast<std::size_t>(j), static_cast<std::size_t>(bb));
-                    S(static_cast<std::size_t>(ia), static_cast<std::size_t>(jb)) -= 4.0 * v;
-                }
-            }
-        }
-    }
-    // Π = 4 S^{-1}
-    RealMatrix Pi = 4.0 * xt::linalg::inv(S);
-
-    // W_pqrs = (pq|rs) + Σ_ia,jb (pq|ia) Π_ia,jb (jb|rs)
-    auto W_mo = [&](int p, int q, int r, int s) -> double {
-        double acc = eri(static_cast<std::size_t>(p), static_cast<std::size_t>(q), static_cast<std::size_t>(r),
-                         static_cast<std::size_t>(s));
-        for (int a = 0; a < n_vir; ++a)
-        {
-            for (int i = 0; i < n_occ; ++i)
-            {
-                const int ia = ov(a, i, n_occ);
-                const int aa = n_occ + a;
-                const double v_pq_ia = eri(static_cast<std::size_t>(p), static_cast<std::size_t>(q),
-                                           static_cast<std::size_t>(i), static_cast<std::size_t>(aa));
-                for (int b = 0; b < n_vir; ++b)
-                {
-                    for (int j = 0; j < n_occ; ++j)
-                    {
-                        const int jb = ov(b, j, n_occ);
-                        const int bb = n_occ + b;
-                        const double v_jb_rs = eri(static_cast<std::size_t>(j), static_cast<std::size_t>(bb),
-                                                   static_cast<std::size_t>(r), static_cast<std::size_t>(s));
-                        acc += v_pq_ia * Pi(static_cast<std::size_t>(ia), static_cast<std::size_t>(jb)) * v_jb_rs;
-                    }
-                }
-            }
-        }
-        return acc;
-    };
+    const RealMatrix Pi = static_polarizability(eri, eps, n_occ, n_vir);
 
     // Singlet BSE A/B.
     RealMatrix A = xt::zeros<double>({static_cast<std::size_t>(n_ov), static_cast<std::size_t>(n_ov)});
@@ -196,8 +205,8 @@ BSEResult BSE<Method>::solve(int n_states, bool tda) const
                     const double v_coul = eri(static_cast<std::size_t>(i), static_cast<std::size_t>(aa),
                                               static_cast<std::size_t>(j), static_cast<std::size_t>(bb));
                     // W_ij,ab and W_ib,aj
-                    const double W_ijab = W_mo(i, j, aa, bb);
-                    const double W_ibaj = W_mo(i, bb, aa, j);
+                    const double W_ijab = screened_eri(eri, Pi, n_occ, i, j, aa, bb);
+                    const double W_ibaj = screened_eri(eri, Pi, n_occ, i, bb, aa, j);
                     double aij = 2.0 * v_coul - W_ijab;
                     if (ia == jb)
                         aij += eps(static_cast<std::size_t>(aa)) - eps(static_cast<std::size_t>(i));

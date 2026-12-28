@@ -4,66 +4,134 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 namespace ATV::cpu::scf::internal
 {
+/// @brief Orthonormal Davidson basis with the image of each vector under one operator.
+template <class Action>
+class DavidsonBasis
+{
+  public:
+    using Vector = std::vector<double>;
+    explicit DavidsonBasis(Action& apply) : apply_(apply) {}
+    static double dot(const Vector& x, const Vector& y)
+    {
+        return std::inner_product(x.begin(), x.end(), y.begin(), 0.);
+    }
+    /// @brief Orthonormalize x and add it, unless it is linearly dependent.
+    void append(Vector x)
+    {
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            for (const auto& col : vectors_)
+            {
+                const double scale = dot(x, col);
+                for (std::size_t i = 0; i < x.size(); ++i)
+                    x[i] -= scale * col[i];
+            }
+        }
+        const double norm = std::sqrt(dot(x, x));
+        if (norm < 1e-12)
+            return;
+        for (auto& value : x)
+            value /= norm;
+        images_.push_back(apply_(x));
+        vectors_.push_back(std::move(x));
+    }
+    void clear()
+    {
+        vectors_.clear();
+        images_.clear();
+        cached_ = 0;
+    }
+    [[nodiscard]] int size() const { return static_cast<int>(vectors_.size()); }
+    /// @brief The vector with the given column of coefficients, and its image.
+    [[nodiscard]] std::pair<Vector, Vector> combine(const linalg::RealMatrix& coefficients, int column) const
+    {
+        Vector x(vectors_.front().size());
+        Vector image(x.size());
+        for (int j = 0; j < size(); ++j)
+        {
+            for (std::size_t i = 0; i < x.size(); ++i)
+            {
+                x[i] += coefficients(j, column) * vectors_[j][i];
+                image[i] += coefficients(j, column) * images_[j][i];
+            }
+        }
+        return {std::move(x), std::move(image)};
+    }
+    /// @brief The operator in this basis. Only new rows and columns are computed.
+    /// @param store Square buffer that holds them, at least `size()` wide.
+    linalg::RealMatrix project(linalg::RealMatrix& store)
+    {
+        const int m = size();
+        linalg::RealMatrix matrix = xt::zeros<double>({m, m});
+        for (int i = 0; i < m; ++i)
+        {
+            for (int j = 0; j < m; ++j)
+            {
+                if (i >= cached_ || j >= cached_)
+                    store(i, j) = dot(vectors_[i], images_[j]);
+                matrix(i, j) = store(i, j);
+            }
+        }
+        cached_ = m;
+        return matrix;
+    }
+
+  private:
+    Action& apply_;
+    std::vector<Vector> vectors_, images_;
+    int cached_ = 0;
+};
+
+/// @brief image - value x, in place.
+inline void subtract_scaled(std::vector<double>& image, double value, const std::vector<double>& x)
+{
+    for (std::size_t i = 0; i < x.size(); ++i)
+        image[i] -= value * x[i];
+}
+
+/// @brief Divide a residual by value - D, except where the gap vanishes.
+inline void precondition(std::vector<double>& residual, double value, const std::vector<double>& diagonal)
+{
+    for (std::size_t i = 0; i < residual.size(); ++i)
+    {
+        const double delta = value - diagonal[i];
+        if (std::abs(delta) > 1e-10)
+            residual[i] /= delta;
+    }
+}
+
 // Block Davidson with cached images. Both borders are independent for J != J^T.
 template <class Result, class Action>
 Result charged_davidson(const std::vector<double>& diagonal, int roots, Action apply)
 {
     using Vector = std::vector<double>;
-    const int n = diagonal.size();
+    const int n = static_cast<int>(diagonal.size());
     if (roots < 1 || roots > n)
         throw std::invalid_argument("Invalid charged EOM root count");
-    const int limit = std::min<long long>(n, std::max(48LL, 8LL * roots));
-    std::vector<Vector> basis;
-    std::vector<Vector> images;
-    auto dot = [](const Vector& x, const Vector& y) { return std::inner_product(x.begin(), x.end(), y.begin(), 0.); };
-    auto append = [&](Vector x) {
-        for (int pass = 0; pass < 2; ++pass)
-        {
-            for (const auto& col : basis)
-            {
-                double scale = dot(x, col);
-                for (int i = 0; i < n; ++i)
-                    x[i] -= scale * col[i];
-            }
-        }
-        double norm = std::sqrt(dot(x, x));
-        if (norm < 1e-12)
-            return;
-        for (auto& value : x)
-            value /= norm;
-        images.push_back(apply(x));
-        basis.push_back(std::move(x));
-    };
+    const int limit = static_cast<int>(std::min<long long>(n, std::max(48LL, 8LL * roots)));
+    DavidsonBasis<Action> basis(apply);
+    constexpr auto dot = DavidsonBasis<Action>::dot;
     std::vector<int> order(n);
     std::iota(order.begin(), order.end(), 0);
-    std::sort(order.begin(), order.end(), [&](int i, int j) { return diagonal[i] < diagonal[j]; });
-    const int guesses = n <= limit ? n : std::min<long long>(limit / 2, 2LL * roots + 8);
+    std::ranges::sort(order, [&](int i, int j) { return diagonal[i] < diagonal[j]; });
+    const int guesses = n <= limit ? n : static_cast<int>(std::min<long long>(limit / 2, 2LL * roots + 8));
     for (int k = 0; k < guesses; ++k)
     {
         Vector x(n);
         x[order[k]] = 1;
-        append(std::move(x));
+        basis.append(std::move(x));
     }
     linalg::RealMatrix projected = xt::zeros<double>({limit, limit});
-    int cached = 0;
     for (int step = 0; step < 150; ++step)
     {
-        int m = basis.size();
-        linalg::RealMatrix matrix = xt::zeros<double>({m, m});
+        const int m = basis.size();
+        const linalg::RealMatrix matrix = basis.project(projected);
         linalg::RealMatrix right;
-        for (int i = 0; i < m; ++i)
-        {
-            for (int j = 0; j < m; ++j)
-            {
-                if (i >= cached || j >= cached)
-                    projected(i, j) = dot(basis[i], images[j]);
-                matrix(i, j) = projected(i, j);
-            }
-        }
-        cached = m;
         linalg::RealVector wr;
         linalg::RealVector wi;
         linalg::eig_nonsymmetric(matrix, wr, wi, &right, "charged EOM");
@@ -73,7 +141,7 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
             if (wi(k) == 0)
                 real.push_back(k);
         }
-        std::sort(real.begin(), real.end(), [&](int i, int j) { return wr(i) < wr(j); });
+        std::ranges::sort(real, [&](int i, int j) { return wr(i) < wr(j); });
         if (static_cast<int>(real.size()) < roots)
             throw std::runtime_error("Insufficient real charged EOM roots");
         Result result;
@@ -81,19 +149,9 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
         std::vector<Vector> corrections;
         for (int r = 0; r < roots; ++r)
         {
-            int k = real[r];
-            Vector x(n);
-            Vector res(n);
-            for (int j = 0; j < m; ++j)
-            {
-                for (int i = 0; i < n; ++i)
-                {
-                    x[i] += right(j, k) * basis[j][i];
-                    res[i] += right(j, k) * images[j][i];
-                }
-            }
-            for (int i = 0; i < n; ++i)
-                res[i] -= wr(k) * x[i];
+            const int k = real[r];
+            auto [x, res] = basis.combine(right, k);
+            subtract_scaled(res, wr(k), x);
             double norm = std::sqrt(dot(res, res));
             if (norm <= 1e-9)
             {
@@ -101,8 +159,7 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
                 for (auto& value : x)
                     value /= length;
                 res = apply(x);
-                for (int i = 0; i < n; ++i)
-                    res[i] -= wr(k) * x[i];
+                subtract_scaled(res, wr(k), x);
                 norm = std::sqrt(dot(res, res));
             }
             if (!std::isfinite(norm))
@@ -112,12 +169,7 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
             keep.push_back(std::move(x));
             if (norm > 1e-9)
             {
-                for (int i = 0; i < n; ++i)
-                {
-                    double delta = wr(k) - diagonal[i];
-                    if (std::abs(delta) > 1e-10)
-                        res[i] /= delta;
-                }
+                precondition(res, wr(k), diagonal);
                 corrections.push_back(std::move(res));
             }
         }
@@ -130,15 +182,13 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
             break;
         if (m + corrections.size() > static_cast<size_t>(limit))
         {
-            cached = 0;
             basis.clear();
-            images.clear();
             for (auto& x : keep)
-                append(std::move(x));
+                basis.append(std::move(x));
         }
-        auto before = basis.size();
+        const int before = basis.size();
         for (auto& x : corrections)
-            append(std::move(x));
+            basis.append(std::move(x));
         if (basis.size() == before)
             break;
     }

@@ -7,7 +7,7 @@ exchange in the Fock build and double hybrids add scaled MP2 on the KS
 orbitals. The public method is `cpu::scf::RKS{basis, xc}` (`set_convergence`,
 `set_max_iter`, `set_grid`, …) with `calc_energy(frame)` and analytic `calc_forces(frame)`.
 Companion types bind it for the rest: `cpu::scf::MP2<cpu::scf::RKS>{rks}`
-(members `os_scale`, `ss_scale`; `calc_energy(frame)`) completes a double hybrid,
+(`set_spin_scaling`, `calc_energy(frame)`) completes a double hybrid,
 and `cpu::scf::Hessian<cpu::scf::RKS>{rks}.run(frame)` gives the nuclear
 Hessian (`cpu/scf/post_hf.h`, `cpu/scf/response.h`). Functional metadata are
 free lookups: `hybrid_exchange_fraction`, `hybrid_pt2_fraction`, `is_gga`,
@@ -119,7 +119,7 @@ The section also checks `hybrid_exchange_fraction(BLYP) == 0` and
 Restricted B2PLYP (Grimme 2006) total energy on water / STO-3G: hybrid KS
 (\(a_x=0.53\) HF + semi-local B88/LYP) plus scaled canonical RMP2 on the KS
 orbitals (\(a_c=0.27\)). The path is `RKS{basis, XCType::B2PLYP}` bound by
-`MP2<RKS>` with `os_scale = ss_scale = hybrid_pt2_fraction(B2PLYP)`; KS SCF
+`MP2<RKS>` with both spin scales equal to `hybrid_pt2_fraction(B2PLYP)`; KS SCF
 alone is not the double-hybrid total. The PySCF pin is composed as
 `0.53*HF + 0.47*B88 + 0.73*LYP` + \(a_c\cdot E_{\mathrm{MP2}}\) (hosted libxc
 often lacks a named B2PLYP composite). Roadmap: `docs/roadmap/dft.md` §7
@@ -171,8 +171,7 @@ rks.set_max_iter(100);
 
 const double a_c = ATV::cpu::xc::hybrid_pt2_fraction(XCType::B2PLYP); // 0.27
 ATV::cpu::scf::MP2<ATV::cpu::scf::RKS> mp_corr{rks};
-mp_corr.os_scale = a_c;
-mp_corr.ss_scale = a_c;
+mp_corr.set_spin_scaling(a_c, a_c);
 
 const ATV::cpu::scf::MP2Result dh = mp_corr.calc_energy(frame);
 // rks.energy()      [Ha] hybrid KS only
@@ -193,7 +192,7 @@ Functional metadata (no bag type):
 | ---- | ---- |
 | `rks.h` | `RKS` ctor / `XCType` latch |
 | `xc_functional.h` | `XCType::B2PLYP`, hybrid/PT2 fractions, `evaluate_xc` |
-| `post_hf.h` | `MP2<Method>`, `os_scale` / `ss_scale` |
+| `post_hf.h` | `MP2<Method>`, `set_spin_scaling` |
 | `src/cpu/xc/xc_functional.cpp` | B2PLYP semi-local grid + fraction tables |
 
 ### Validation (vs PySCF)

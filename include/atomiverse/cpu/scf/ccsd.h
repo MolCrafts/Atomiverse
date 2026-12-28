@@ -44,9 +44,4 @@ struct CCSDTResult
     bool converged = false;
 };
 
-namespace internal
-{
-void validate_uccsd(int frozen, double tol, int max_iter);
-} // namespace internal
-
 } // namespace ATV::cpu::scf

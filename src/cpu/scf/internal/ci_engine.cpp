@@ -208,9 +208,11 @@ long long ci_dimension(int n_mo, int n_alpha, int n_beta)
     return n_det;
 }
 
-static void fill_ci_matrix(xt::xtensor<double, 2>& matrix, const std::vector<std::uint64_t>& alphas,
-                           const std::vector<std::uint64_t>& betas, const xt::xtensor<double, 2>& h,
-                           const xt::xtensor<double, 4>& g, double v_shift)
+namespace
+{
+void fill_ci_matrix(xt::xtensor<double, 2>& matrix, const std::vector<std::uint64_t>& alphas,
+                    const std::vector<std::uint64_t>& betas, const xt::xtensor<double, 2>& h,
+                    const xt::xtensor<double, 4>& g, double v_shift)
 {
     const auto nb = betas.size();
     const auto nd = alphas.size() * nb;
@@ -224,6 +226,8 @@ static void fill_ci_matrix(xt::xtensor<double, 2>& matrix, const std::vector<std
         }
     }
 }
+
+} // namespace
 
 xt::xtensor<double, 2> ci_matrix(const std::vector<std::uint64_t>& alphas, const std::vector<std::uint64_t>& betas,
                                  const xt::xtensor<double, 2>& h, const xt::xtensor<double, 4>& g, double v_shift)
@@ -322,6 +326,7 @@ CiSolution dense_ci_solve(const xt::xtensor<double, 2>& h, const xt::xtensor<dou
     return std::move(workspace.ground);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the occupied and empty orbitals of each determinant pair
 void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, xt::xtensor<double, 4>& rdm2)
 {
     const auto na = static_cast<std::size_t>(ncas);

@@ -50,12 +50,12 @@ struct CasscfCycle
     /// @param e_scf_ha SCF total energy [Hartree], stored for `e_corr`.
     /// @param ncas_in Active spatial orbitals (dimensionless).
     /// @param nelecas_in Active electrons (even, closed-shell).
-    /// @param weights Root fractions in energy order, empty for ordinary CASSCF.
+    /// @param fractions Root fractions in energy order, empty for ordinary CASSCF.
     /// @param source Borrowed Coulomb cache or NEVPT2 pair rows [Ha].
     /// @throws std::invalid_argument on open-shell, missing ERI, or an
     ///         active space that does not fit the reference.
     CasscfCycle(const internal::IntegralView& view, const SlaterDeterminant& det, double e_scf_ha, int ncas_in,
-                int nelecas_in, Source source = nullptr, std::span<const double> weights = {});
+                int nelecas_in, Source source = nullptr, std::span<const double> fractions = {});
 
     /// @brief Apply the orbital step stored by the previous `gradient`.
     ///        The first call is the identity (`rotate_mo` with u = 1).
@@ -124,6 +124,21 @@ struct CasscfCycle
     bool have_accepted = false;
     double accepted_energy = 0;
     bool have_step = false;
+
+  private:
+    /// @brief Fill `h_eff` and `g_act` from the exact active-pair integrals.
+    /// @return Nuclear plus core energy [Ha].
+    double active_hamiltonian(internal::CasscfIntegrals& exact);
+    /// @brief Fill `h_eff` and `g_act` through the (pk|ij) transformation that NEVPT2 reuses.
+    /// @return Nuclear plus core energy [Ha].
+    double transformed_active_hamiltonian();
+    /// @brief Align the selected roots with the last accepted ones inside degenerate eigenspaces.
+    void follow_accepted_roots();
+    /// @brief Pair whose negative curvature exceeds every gradient at the RHF seed.
+    /// @return Index into `pairs`, or their number when there is none.
+    std::size_t seed_instability();
+    /// @brief Secant update of the inverse orbital Hessian from the last step.
+    void update_inverse_hessian();
 };
 
 } // namespace ATV::cpu::scf

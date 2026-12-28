@@ -11,8 +11,233 @@
 
 namespace ATV::cpu::scf::internal
 {
-UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, double reference, bool diis)
-    : e_scf(reference), use_diis(diis)
+namespace
+{
+/// @brief Antisymmetrized MO integrals over spin orbitals in the order occupied [α|β], virtual [α|β].
+///
+/// The spin pairs are read directly, so the antisymmetrization is inline rather than the single-tensor
+/// antisym_eri.
+class SpinOrbitalIntegrals
+{
+  public:
+    template <typename Coefficients>
+    SpinOrbitalIntegrals(const xt::xtensor<double, 4>& eri, const Coefficients& Ca, const Coefficients& Cb, int na,
+                         int nb)
+        : eri_aa_(ao2mo_full(eri, Ca, static_cast<int>(Ca.shape(1)))),
+          eri_bb_(ao2mo_full(eri, Cb, static_cast<int>(Cb.shape(1)))), eri_ab_(ao2mo_block(eri, Ca, Ca, Cb, Cb))
+    {
+        const int n_mo = static_cast<int>(Ca.shape(1));
+        const int no = na + nb;
+        const int nva = n_mo - na;
+        const int nvb = n_mo - nb;
+        so_.resize(static_cast<std::size_t>(no) + nva + nvb);
+        for (int i = 0; i < na; ++i)
+            so_[i] = SpinOrbital{i, 0};
+        for (int i = 0; i < nb; ++i)
+            so_[na + i] = SpinOrbital{i, 1};
+        for (int a = 0; a < nva; ++a)
+            so_[no + a] = SpinOrbital{na + a, 0};
+        for (int a = 0; a < nvb; ++a)
+            so_[no + nva + a] = SpinOrbital{nb + a, 1};
+    }
+    [[nodiscard]] const SpinOrbital& orbital(int p) const { return so_[p]; }
+    /// @brief ⟨pq||rs⟩ = (pr|qs) − (ps|qr)
+    double operator()(int p, int q, int r, int s) const
+    {
+        const SpinOrbital& P = so_[p];
+        const SpinOrbital& Q = so_[q];
+        const SpinOrbital& R = so_[r];
+        const SpinOrbital& S = so_[s];
+        double v = 0.0;
+        if (P.spin == R.spin && Q.spin == S.spin)
+            v += chemist(P, R, Q, S); // (pr|qs)
+        if (P.spin == S.spin && Q.spin == R.spin)
+            v -= chemist(P, S, Q, R); // (ps|qr)
+        return v;
+    }
+
+  private:
+    [[nodiscard]] double chemist(const SpinOrbital& p, const SpinOrbital& q, const SpinOrbital& r,
+                                 const SpinOrbital& s) const
+    {
+        // (pq|rs) with p,q same spin and r,s same spin.
+        if (p.spin != q.spin || r.spin != s.spin)
+            return 0.0;
+        if (p.spin == 0 && r.spin == 0)
+            return eri_aa_(p.spat, q.spat, r.spat, s.spat);
+        if (p.spin == 0 && r.spin == 1)
+            return eri_ab_(p.spat, q.spat, r.spat, s.spat);
+        if (p.spin == 1 && r.spin == 0)
+            return eri_ab_(r.spat, s.spat, p.spat, q.spat);
+        return eri_bb_(p.spat, q.spat, r.spat, s.spat);
+    }
+    // Chemist MO ERIs for spin pairs: eri_στ(p,q,r,s) = (p_σ q_σ | r_τ s_τ).
+    // ⟨pq‖rs⟩ needs (pr|qs) = eri_στ(p,r,q,s) when p,r ∈ σ and q,s ∈ τ.
+    xt::xtensor<double, 4> eri_aa_, eri_bb_, eri_ab_;
+    std::vector<SpinOrbital> so_;
+};
+
+/// @brief Fill the six independent occupied and virtual blocks.
+void gather_blocks(const SpinOrbitalIntegrals& g, CCSDSolution& solution)
+{
+    const int no = solution.no;
+    const int nv = solution.nv;
+    const auto No = static_cast<std::size_t>(no);
+    const auto Nv = static_cast<std::size_t>(nv);
+    auto& oooo = solution.oooo;
+    oooo = xt::zeros<double>({No, No, No, No});
+    auto& ooov = solution.ooov;
+    ooov = xt::zeros<double>({No, No, No, Nv});
+    auto& oovv = solution.oovv;
+    oovv = xt::zeros<double>({No, No, Nv, Nv});
+    auto& ovov = solution.ovov;
+    ovov = xt::zeros<double>({No, Nv, No, Nv});
+    auto& ovvv = solution.ovvv;
+    ovvv = xt::zeros<double>({No, Nv, Nv, Nv});
+    auto& vvvv = solution.vvvv;
+    vvvv = xt::zeros<double>({Nv, Nv, Nv, Nv});
+
+    for (int p = 0; p < no; ++p)
+    {
+        for (int q = 0; q < no; ++q)
+        {
+            for (int r = 0; r < no; ++r)
+            {
+                for (int s = 0; s < no; ++s)
+                    oooo(p, q, r, s) = g(p, q, r, s);
+                for (int s = 0; s < nv; ++s)
+                    ooov(p, q, r, s) = g(p, q, r, no + s);
+            }
+            for (int r = 0; r < nv; ++r)
+            {
+                for (int s = 0; s < nv; ++s)
+                    oovv(p, q, r, s) = g(p, q, no + r, no + s);
+            }
+        }
+    }
+    for (int p = 0; p < no; ++p)
+    {
+        for (int q = 0; q < nv; ++q)
+        {
+            for (int r = 0; r < no; ++r)
+            {
+                for (int s = 0; s < nv; ++s)
+                    ovov(p, q, r, s) = g(p, no + q, r, no + s);
+            }
+            for (int r = 0; r < nv; ++r)
+            {
+                for (int s = 0; s < nv; ++s)
+                    ovvv(p, q, r, s) = g(p, no + q, no + r, no + s);
+            }
+        }
+    }
+    for (int p = 0; p < nv; ++p)
+    {
+        for (int q = 0; q < nv; ++q)
+        {
+            for (int r = 0; r < nv; ++r)
+            {
+                for (int s = 0; s < nv; ++s)
+                    vvvv(p, q, r, s) = g(no + p, no + q, no + r, no + s);
+            }
+        }
+    }
+}
+
+/// @brief Physical Fock matrix of the accepted density.
+/// @param ha Bare Hamiltonian in the alpha orbitals [Ha], `hb` in the beta ones.
+void build_fock(const SpinOrbitalIntegrals& g, const xt::xtensor<double, 2>& ha, const xt::xtensor<double, 2>& hb,
+                CCSDSolution& solution)
+{
+    const int no = solution.no;
+    const int nv = solution.nv;
+    const auto No = static_cast<std::size_t>(no);
+    const auto Nv = static_cast<std::size_t>(nv);
+    auto fock = [&](int p, int q) {
+        const auto& P = g.orbital(p);
+        const auto& Q = g.orbital(q);
+        if (P.spin != Q.spin)
+            return 0.;
+        double value = (P.spin ? hb : ha)(P.spat, Q.spat);
+        for (int i = 0; i < no; ++i)
+            value += g(p, i, q, i);
+        return value;
+    };
+    solution.eps_so.resize(no + nv);
+    solution.foo.resize({No, No});
+    solution.fvv.resize({Nv, Nv});
+    solution.fov.resize({No, Nv});
+    for (int i = 0; i < no; ++i)
+    {
+        for (int j = 0; j < no; ++j)
+            solution.foo(i, j) = fock(i, j);
+        for (int a = 0; a < nv; ++a)
+            solution.fov(i, a) = fock(i, no + a);
+        solution.eps_so[i] = solution.foo(i, i);
+    }
+    for (int a = 0; a < nv; ++a)
+    {
+        for (int b = 0; b < nv; ++b)
+            solution.fvv(a, b) = fock(no + a, no + b);
+        solution.eps_so[no + a] = solution.fvv(a, a);
+    }
+}
+
+/// @brief Every independent single and double that conserves the spin, with its denominator.
+std::vector<UccsdCycle::Excitation> spin_conserving_excitations(const CCSDSolution& s)
+{
+    const int no = s.no;
+    const int na = s.n_alpha;
+    const int nb = s.n_beta;
+    const int nva = s.n_vir_a;
+    const int nvb = s.n_vir_b;
+    std::vector<UccsdCycle::Excitation> list;
+    auto gap = [&](int i, int a) {
+        const double d = s.eps_so[i] - s.eps_so[no + a];
+        if (!std::isfinite(d) || d >= 0)
+            throw std::invalid_argument("UCCSD: invalid spin-conserving denominator");
+        return d;
+    };
+    for (int spin = 0; spin < 2; ++spin)
+    {
+        int oi = spin ? na : 0;
+        int oe = spin ? na + nb : na;
+        int vi = spin ? nva : 0;
+        int ve = spin ? nva + nvb : nva;
+        for (int i = oi; i < oe; ++i)
+        {
+            for (int a = vi; a < ve; ++a)
+                list.push_back({i, -1, a, -1, gap(i, a)});
+        }
+        for (int i = oi; i < oe; ++i)
+        {
+            for (int j = oi; j < i; ++j)
+            {
+                for (int a = vi; a < ve; ++a)
+                {
+                    for (int b = vi; b < a; ++b)
+                        list.push_back({i, j, a, b, gap(i, a) + gap(j, b)});
+                }
+            }
+        }
+    }
+    for (int i = 0; i < na; ++i)
+    {
+        for (int j = na; j < na + nb; ++j)
+        {
+            for (int a = 0; a < nva; ++a)
+            {
+                for (int b = nva; b < nva + nvb; ++b)
+                    list.push_back({i, j, a, b, gap(i, a) + gap(j, b)});
+            }
+        }
+    }
+    return list;
+}
+} // namespace
+
+UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, double reference, int diis_history)
+    : e_scf(reference), history(std::max(diis_history, 1))
 {
     using Spin = SlaterDeterminant::Spin;
     if (ints.ERI.size() == 0)
@@ -73,181 +298,21 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     {
         return;
     }
-    // Chemist MO ERIs for spin pairs: eri_στ(p,q,r,s) = (p_σ q_σ | r_τ s_τ).
-    // ⟨pq‖rs⟩ needs (pr|qs) = eri_στ(p,r,q,s) when p,r ∈ σ and q,s ∈ τ.
-    const xt::xtensor<double, 4> eri_aa = ao2mo_full(ints.ERI, Ca, n_mo);
-    const xt::xtensor<double, 4> eri_bb = ao2mo_full(ints.ERI, Cb, n_mo);
-    const xt::xtensor<double, 4> eri_ab = ao2mo_block(ints.ERI, Ca, Ca, Cb, Cb); // (p_a q_a | r_b s_b)
-    // Spin-orbital list: occ [α|β], vir [α|β]. The block-spin gather below
-    // reads spin-pair ERIs directly, so it keeps its own inline
-    // antisymmetrization rather than the single-tensor antisym_eri.
+    const SpinOrbitalIntegrals g(ints.ERI, Ca, Cb, na, nb);
     const int no = na + nb;
     const int nv = nva + nvb;
-    std::vector<SpinOrbital> so(static_cast<std::size_t>(no + nv));
-    for (int i = 0; i < na; ++i)
-        so[static_cast<std::size_t>(i)] = SpinOrbital{i, 0};
-    for (int i = 0; i < nb; ++i)
-        so[static_cast<std::size_t>(na + i)] = SpinOrbital{i, 1};
-    for (int a = 0; a < nva; ++a)
-        so[static_cast<std::size_t>(no + a)] = SpinOrbital{na + a, 0};
-    for (int a = 0; a < nvb; ++a)
-        so[static_cast<std::size_t>(no + nva + a)] = SpinOrbital{nb + a, 1};
-
-    auto chemist = [&](const SpinOrbital& p, const SpinOrbital& q, const SpinOrbital& r,
-                       const SpinOrbital& s) -> double {
-        // (pq|rs) with p,q same spin and r,s same spin.
-        if (p.spin != q.spin || r.spin != s.spin)
-            return 0.0;
-        if (p.spin == 0 && r.spin == 0)
-            return eri_aa(p.spat, q.spat, r.spat, s.spat);
-        if (p.spin == 0 && r.spin == 1)
-            return eri_ab(p.spat, q.spat, r.spat, s.spat);
-        if (p.spin == 1 && r.spin == 0)
-            return eri_ab(r.spat, s.spat, p.spat, q.spat);
-        return eri_bb(p.spat, q.spat, r.spat, s.spat);
-    };
-
-    auto g = [&](int p, int q, int r, int s) -> double {
-        // ⟨pq||rs⟩ = (pr|qs) − (ps|qr)
-        const SpinOrbital& P = so[static_cast<std::size_t>(p)];
-        const SpinOrbital& Q = so[static_cast<std::size_t>(q)];
-        const SpinOrbital& R = so[static_cast<std::size_t>(r)];
-        const SpinOrbital& S = so[static_cast<std::size_t>(s)];
-        double v = 0.0;
-        if (P.spin == R.spin && Q.spin == S.spin)
-            v += chemist(P, R, Q, S); // (pr|qs)
-        if (P.spin == S.spin && Q.spin == R.spin)
-            v -= chemist(P, S, Q, R); // (ps|qr)
-        return v;
-    };
-
     const auto No = static_cast<std::size_t>(no);
     const auto Nv = static_cast<std::size_t>(nv);
-    xt::xtensor<double, 4> oooo = xt::zeros<double>({No, No, No, No});
-    xt::xtensor<double, 4> ooov = xt::zeros<double>({No, No, No, Nv});
-    xt::xtensor<double, 4> oovv = xt::zeros<double>({No, No, Nv, Nv});
-    xt::xtensor<double, 4> ovov = xt::zeros<double>({No, Nv, No, Nv});
-    xt::xtensor<double, 4> ovvv = xt::zeros<double>({No, Nv, Nv, Nv});
-    xt::xtensor<double, 4> vvvv = xt::zeros<double>({Nv, Nv, Nv, Nv});
-
-    for (int p = 0; p < no; ++p)
-    {
-        for (int q = 0; q < no; ++q)
-        {
-            for (int r = 0; r < no; ++r)
-            {
-                for (int s = 0; s < no; ++s)
-                    oooo(p, q, r, s) = g(p, q, r, s);
-                for (int s = 0; s < nv; ++s)
-                    ooov(p, q, r, s) = g(p, q, r, no + s);
-            }
-            for (int r = 0; r < nv; ++r)
-            {
-                for (int s = 0; s < nv; ++s)
-                    oovv(p, q, r, s) = g(p, q, no + r, no + s);
-            }
-        }
-    }
-    for (int p = 0; p < no; ++p)
-    {
-        for (int q = 0; q < nv; ++q)
-        {
-            for (int r = 0; r < no; ++r)
-            {
-                for (int s = 0; s < nv; ++s)
-                    ovov(p, q, r, s) = g(p, no + q, r, no + s);
-            }
-            for (int r = 0; r < nv; ++r)
-            {
-                for (int s = 0; s < nv; ++s)
-                    ovvv(p, q, r, s) = g(p, no + q, no + r, no + s);
-            }
-        }
-    }
-    for (int p = 0; p < nv; ++p)
-    {
-        for (int q = 0; q < nv; ++q)
-        {
-            for (int r = 0; r < nv; ++r)
-            {
-                for (int s = 0; s < nv; ++s)
-                    vvvv(p, q, r, s) = g(no + p, no + q, no + r, no + s);
-            }
-        }
-    }
+    gather_blocks(g, solution);
 
     // Use the physical Fock at the accepted density. A converged DIIS
     // extrapolate can have different eigenvalues even for the identical
     // occupied projector.
     const auto ha = mo_hcore(ints.Hcore, Ca, n_mo);
     const auto hb = mo_hcore(ints.Hcore, Cb, n_mo);
-    auto fock = [&](int p, int q) {
-        if (so[p].spin != so[q].spin)
-            return 0.;
-        double value = (so[p].spin ? hb : ha)(so[p].spat, so[q].spat);
-        for (int i = 0; i < no; ++i)
-            value += g(p, i, q, i);
-        return value;
-    };
-    solution.eps_so.resize(no + nv);
-    solution.foo.resize({No, No});
-    solution.fvv.resize({Nv, Nv});
-    solution.fov.resize({No, Nv});
-    for (int i = 0; i < no; ++i)
-    {
-        for (int j = 0; j < no; ++j)
-            solution.foo(i, j) = fock(i, j);
-        for (int a = 0; a < nv; ++a)
-            solution.fov(i, a) = fock(i, no + a);
-        solution.eps_so[i] = solution.foo(i, i);
-    }
-    for (int a = 0; a < nv; ++a)
-    {
-        for (int b = 0; b < nv; ++b)
-            solution.fvv(a, b) = fock(no + a, no + b);
-        solution.eps_so[no + a] = solution.fvv(a, a);
-    }
-    auto gap = [&](int i, int a) {
-        const double d = solution.eps_so[i] - solution.eps_so[no + a];
-        if (!std::isfinite(d) || d >= 0)
-            throw std::invalid_argument("UCCSD: invalid spin-conserving denominator");
-        return d;
-    };
-    for (int spin = 0; spin < 2; ++spin)
-    {
-        int oi = spin ? na : 0;
-        int oe = spin ? na + nb : na;
-        int vi = spin ? nva : 0;
-        int ve = spin ? nva + nvb : nva;
-        for (int i = oi; i < oe; ++i)
-        {
-            for (int a = vi; a < ve; ++a)
-                excitations.push_back({i, -1, a, -1, gap(i, a)});
-        }
-        for (int i = oi; i < oe; ++i)
-        {
-            for (int j = oi; j < i; ++j)
-            {
-                for (int a = vi; a < ve; ++a)
-                {
-                    for (int b = vi; b < a; ++b)
-                        excitations.push_back({i, j, a, b, gap(i, a) + gap(j, b)});
-                }
-            }
-        }
-    }
-    for (int i = 0; i < na; ++i)
-    {
-        for (int j = na; j < na + nb; ++j)
-        {
-            for (int a = 0; a < nva; ++a)
-            {
-                for (int b = nva; b < nva + nvb; ++b)
-                    excitations.push_back({i, j, a, b, gap(i, a) + gap(j, b)});
-            }
-        }
-    }
-    for (int k = 0; k < (diis ? depth : 1); ++k)
+    build_fock(g, ha, hb, solution);
+    excitations = spin_conserving_excitations(solution);
+    for (int k = 0; k < history; ++k)
     {
         amplitudes[k].resize(excitations.size());
         errors[k].resize(excitations.size());
@@ -259,10 +324,10 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     Fme.resize(solution.fov.shape());
     for (auto* block : {&tau, &tau_h, &ladder})
         block->resize(solution.t2.shape());
-    Wmnij.resize(oooo.shape());
-    Wabef.resize(vvvv.shape());
+    Wmnij.resize(solution.oooo.shape());
+    Wabef.resize(solution.vvvv.shape());
     for (auto* block : {&left, &right, &ring, &interaction})
-        block->resize(ovov.shape());
+        block->resize(solution.ovov.shape());
     for (int m = 0; m < no; ++m)
     {
         for (int e = 0; e < nv; ++e)
@@ -270,7 +335,7 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
             for (int n = 0; n < no; ++n)
             {
                 for (int f = 0; f < nv; ++f)
-                    interaction(m, e, n, f) = oovv(m, n, e, f);
+                    interaction(m, e, n, f) = solution.oovv(m, n, e, f);
             }
         }
     }
@@ -279,20 +344,15 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
         auto [i, j, a, b, d] = excitations[k];
         if (!std::isfinite(d))
             throw std::invalid_argument("UCCSD: nonfinite denominator");
-        amplitudes[0][k] = (j < 0 ? solution.fov(i, a) : oovv(i, j, a, b)) / d;
+        amplitudes[0][k] = (j < 0 ? solution.fov(i, a) : solution.oovv(i, j, a, b)) / d;
     }
-    solution.oooo = std::move(oooo);
-    solution.ooov = std::move(ooov);
-    solution.oovv = std::move(oovv);
-    solution.ovov = std::move(ovov);
-    solution.ovvv = std::move(ovvv);
-    solution.vvvv = std::move(vvvv);
 
     mix();
     count = 0;
     energy();
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
 void UccsdCycle::update()
 {
     if (trivial)
@@ -518,7 +578,7 @@ void UccsdCycle::update()
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, ov, ov, ov, 1., left.data(), ov, right.data(), ov, 1.,
                 ring.data(), ov);
     for (int a = 0; a < nv; ++a)
-        Fvv(a, a) -= eps_so[static_cast<std::size_t>(no + a)];
+        Fvv(a, a) -= eps_so[no + a];
     for (int i = 0; i < no; ++i)
         Foo(i, i) -= eps_so[static_cast<std::size_t>(i)];
 
@@ -683,11 +743,11 @@ void UccsdCycle::mix()
             t2(j, i, a, b) = t2(i, j, b, a) = -value;
         }
     }
-    if (!use_diis)
+    if (history == 1)
     {
         count = 0;
     }
-    else if (count == depth)
+    else if (count == history)
     {
         drop();
     }

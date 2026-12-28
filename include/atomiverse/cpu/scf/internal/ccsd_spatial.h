@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
@@ -38,16 +39,16 @@ struct CcsdSpatialCycle
     /// @param ints Integral pack with the dense ERI tensor materialized.
     /// @param det Converged closed-shell RHF determinant.
     /// @param e_scf_ha SCF total energy [Hartree].
-    /// @param diis_on When true, `mix` extrapolates; when false it copies
-    ///        the Jacobi amplitudes (same fixed point).
+    /// @param diis_history Vectors that `mix` extrapolates from. 0 copies the
+    ///        Jacobi amplitudes (same fixed point).
     /// @param frozen Number of lowest occupied orbitals excluded from correlation.
     /// @param cc2_on When true, the doubles residual is `rccsd.update_amps`
     ///        with `cc.cc2`. When false, the residual is full CCSD.
     /// @throws std::invalid_argument on open-shell / missing ERI / non-aufbau
     ///         denominators (no silent fallback). No virtuals is a trivial
     ///         zero-correlation state.
-    CcsdSpatialCycle(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha, bool diis_on,
-                     bool cc2_on = false, int frozen = 0);
+    CcsdSpatialCycle(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
+                     int diis_history, bool cc2_on = false, int frozen = 0);
 
     /// @brief Canonical restricted perturbative triples.
     /// @return Energy increment [Hartree].
@@ -76,7 +77,7 @@ struct CcsdSpatialCycle
     xt::xtensor<double, 4> t2new;
     xt::xtensor<double, 2> eia;
     xt::xtensor<double, 4> eijab;
-    internal::CcAmplitudeDiis diis{8};
+    std::optional<internal::CcAmplitudeDiis> diis; ///< Empty for plain Jacobi updates.
     std::vector<double> amp;
     std::vector<double> err;
     int no = 0;
@@ -89,19 +90,21 @@ struct CcsdSpatialCycle
     double e_corr = 0.0;
     double dt1 = 0.0;
     double dt2 = 0.0;
-    bool use_diis = true;
     /// @brief Doubles residual is the CC2 truncation of `update_amps`.
     bool cc2 = false;
     /// @brief True when the reference has no virtual orbitals.
     bool trivial = false;
 
-  private:
-    void update_cc2_doubles();
-    void update_ccsd_doubles(const xt::xtensor<double, 2>& Fvv, const xt::xtensor<double, 2>& Foo);
+    // Spin-adapted integrals and scratch of the residuals.
     xt::xtensor<double, 4> direct_exchange_kcd, direct_exchange_kld;
     xt::xtensor<double, 2> occupied_product, virtual_product;
     xt::xtensor<double, 4> pajb, iajb;
     xt::xtensor<double, 3> virtual_panel, occupied_panel;
+
+  private:
+    void allocate_residuals();
+    void update_cc2_doubles();
+    void update_ccsd_doubles(const xt::xtensor<double, 2>& Fvv, const xt::xtensor<double, 2>& Foo);
 
     [[nodiscard]] double OO(int i, int j, int k, int l) const { return eri(i, j, k, l); }
     [[nodiscard]] double OVOV(int i, int a, int j, int b) const { return eri(i, no + a, j, no + b); }

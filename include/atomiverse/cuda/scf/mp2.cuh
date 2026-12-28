@@ -56,14 +56,22 @@ class MP2 : public cuda::DriverNode
     MP2(const MP2&) = delete;
     MP2& operator=(const MP2&) = delete;
 
-    /// @brief Lowest occupied spatial orbitals excluded from correlation.
-    int frozen = 0;
-    /// @brief Opposite-spin energy scale [dimensionless]; SCS uses 1.2.
-    double os_scale = 1.0;
-    /// @brief Same-spin energy scale [dimensionless]; SCS uses 1/3.
-    double ss_scale = 1.0;
+    /// @brief Exclude the lowest occupied orbitals from the correlation sum.
+    /// @param frozen Spatial orbitals (>= 0, default 0). A UHF reference needs 0.
+    void set_frozen(int frozen);
+    /// @brief Scale the two spin channels of the correlation energy, SCS is (1.2, 1/3).
+    /// @param opposite Opposite-spin scale (finite, dimensionless, default 1).
+    /// @param same Same-spin scale (finite, dimensionless, default 1).
+    void set_spin_scaling(double opposite, double same);
+
+    /// @brief Frozen occupied spatial orbitals.
+    [[nodiscard]] int frozen() const { return frozen_; }
+    /// @brief Opposite-spin scale (dimensionless).
+    [[nodiscard]] double os_scale() const { return os_scale_; }
+    /// @brief Same-spin scale (dimensionless).
+    [[nodiscard]] double ss_scale() const { return ss_scale_; }
     /// @brief Maximum additional device correlation workspace [bytes].
-    const std::size_t workspace_budget_bytes;
+    [[nodiscard]] std::size_t workspace_budget_bytes() const { return workspace_budget_bytes_; }
 
     /// @brief Solve HF then MP2, overwriting Frame energy [eV].
     /// @param frame Geometry [Å], with nuclear atomic numbers in `kAtom_atomic_number`.
@@ -114,6 +122,10 @@ class MP2 : public cuda::DriverNode
     double retrieve_result_(cuda::Context& ctx);
     cpu::scf::MP2Result solve_(cpu::Frame& frame, bool write, const cpu::scf::SCFInitialGuess* guess = nullptr);
 
+    int frozen_ = 0;
+    double os_scale_ = 1.0;
+    double ss_scale_ = 1.0;
+    std::size_t workspace_budget_bytes_;
     UHF* uhf_ = nullptr;
     RHF* mf_ = nullptr;
     std::unique_ptr<internal::MP2Device> device_;

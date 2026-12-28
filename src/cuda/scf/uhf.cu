@@ -428,8 +428,8 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool ho
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     std::optional<internal::MP2Device> correlation;
     if (mp2)
-        correlation.emplace().build(ws, mp2->frozen, mp2->os_scale, mp2->ss_scale, mp2->workspace_budget_bytes, frame,
-                                    stream, &beta);
+        correlation.emplace().build(ws, mp2->frozen(), mp2->os_scale(), mp2->ss_scale(), mp2->workspace_budget_bytes(),
+                                    frame, stream, &beta);
     internal::Lowdin analysis;
     if (loop_->analyze)
         analysis.build(stream, ws, &beta);

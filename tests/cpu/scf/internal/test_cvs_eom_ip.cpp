@@ -21,7 +21,7 @@ TEST_F(CvsEomIp, ApplyRetainsBothMixedOrdersAndRepeatedCore)
 TEST_F(CvsEomIp, ApplyRejectsValenceOnlyCoordinate)
 {
     Operator op(eri, s, t, eps, 1);
-    EXPECT_THROW(op.apply({1, 2, 3, 4, 5}), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(op.apply({1, 2, 3, 4, 5})), std::invalid_argument);
 }
 TEST_F(CvsEomIp, SolvePreservesSpatialMultiplicity)
 {
@@ -55,7 +55,7 @@ TEST_F(CvsEomIp, SolveRejectsInsufficientRealRoots)
     eri(0, 1, 1, 0) = 1;
     eri(1, 0, 0, 1) = -1;
     Operator op(eri, s, t, eps, 1);
-    EXPECT_THROW(op.solve(4), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(op.solve(4)), std::runtime_error);
 }
 } // namespace
 } // namespace ATV::cpu::scf::internal

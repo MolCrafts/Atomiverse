@@ -15,6 +15,7 @@
 namespace ATV::cpu::scf
 {
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
 MP4Result mp4_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha, int n_frozen)
 {
     using Spin = SlaterDeterminant::Spin;

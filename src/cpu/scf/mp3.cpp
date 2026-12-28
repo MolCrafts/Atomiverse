@@ -109,7 +109,7 @@ MP3Evaluation evaluate_mp3(const xt::xtensor<double, 4>& g, const xt::xtensor<do
     const auto gram_dim = std::max(occupied.size(), virtuals.size());
     // A highly unequal occupied/virtual split can make a full Gram as
     // large as the MO integral tensor. Bound its storage by using panels.
-    constexpr std::size_t gram_budget = 32 * 1024 * 1024 / sizeof(double);
+    constexpr std::size_t gram_budget = std::size_t{32} * 1024 * 1024 / sizeof(double);
     auto gram = xt::xtensor<double, 1>::from_shape({std::min(gram_dim * gram_dim, std::max(gram_dim, gram_budget))});
     const std::span<double> scratch{gram.data(), gram.size()};
 
@@ -131,8 +131,8 @@ MP3Evaluation evaluate_mp3(const xt::xtensor<double, 4>& g, const xt::xtensor<do
     }
 
     double e3_error = 0.0;
-    const auto screened_gram = [&](const RealMatrix& t, bool transpose, const auto& interaction, double dt, double dv,
-                                   double weight) {
+    const auto screened_gram = [&](const RealMatrix& t, bool transpose, const auto& interaction,
+                                   [[maybe_unused]] double dt, [[maybe_unused]] double dv, double weight) {
         double v_squared = 0.0;
         const double energy = gram_energy(t, transpose, scratch, [&](int row, int col) {
             const double v = interaction(row, col);

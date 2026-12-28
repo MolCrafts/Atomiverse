@@ -8,10 +8,11 @@ namespace ATV::cpu::scf::internal
 {
 using linalg::internal::gemm;
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
 EomEa::EomEa(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s, const xt::xtensor<double, 4>& doubles,
              const xt::xtensor<double, 1>& eps)
-    : o(s.shape()[0]), v(s.shape()[1]), space(v, o, v), t(doubles), diag(space.dimension()),
-      direct({s.size(), s.size()}), exchange(direct.shape()), g(t.shape())
+    : o(static_cast<int>(s.shape()[0])), v(static_cast<int>(s.shape()[1])), space(v, o, v), t(doubles),
+      diag(space.dimension()), direct({s.size(), s.size()}), exchange(direct.shape()), g(t.shape())
 {
     ChargedIntermediates shared(e, s, t, eps);
     const int vv = v * v;
@@ -139,7 +140,10 @@ EomEa::Vector EomEa::apply(const Vector& x) const
     gemm('N', 'T', vv, o, o, -1, r, vv, loo.data(), o, 1, z, vv);
     gemm('T', 'N', v, width, v, 1, lvv.data(), v, r, v, 1, z, v);
     for (int j = 0; j < o; ++j)
-        gemm('N', 'N', v, v, v, 1, r + j * vv, v, lvv.data(), v, 1, z + j * vv, v);
+    {
+        gemm('N', 'N', v, v, v, 1, r + static_cast<std::ptrdiff_t>(j) * vv, v, lvv.data(), v, 1,
+             z + static_cast<std::ptrdiff_t>(j) * vv, v);
+    }
     // Columns share one spectator particle. Pack both orders once.
     for (int a = 0; a < v; ++a)
     {

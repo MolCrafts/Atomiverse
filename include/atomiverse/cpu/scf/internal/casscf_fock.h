@@ -16,19 +16,29 @@ class ExactJK;
 constexpr int casscf_row_width(int a) { return a + a * a * a; }
 
 /// @brief Inactive Fock matrix and the two active-pair ERI blocks [Ha].
-struct CasscfIntegrals
+class CasscfIntegrals
 {
-    CasscfIntegrals(const xt::xtensor<double, 4>& eri, int orbitals, int active, const ExactJK* cache = nullptr,
+  public:
+    CasscfIntegrals(const xt::xtensor<double, 4>& ao, int orbitals, int active, const ExactJK* cache = nullptr,
                     std::size_t nao = 0);
+    ~CasscfIntegrals() = default;
     CasscfIntegrals(const CasscfIntegrals&) = delete;
     CasscfIntegrals& operator=(const CasscfIntegrals&) = delete;
     /// Refresh the blocks for the current MO coefficients.
     void transform(const xt::xtensor<double, 2>& h, const xt::xtensor<double, 2>& C, int core);
-    double bare_core_trace = 0;
-    xt::xtensor<double, 2> inactive;
-    xt::xtensor<double, 4> coulomb, exchange; // (pq|uv), (pu|qv)
+    /// Sum of h_ii over the core orbitals.
+    [[nodiscard]] double bare_core_trace() const { return bare_core_trace_; }
+    /// Inactive Fock matrix.
+    [[nodiscard]] const xt::xtensor<double, 2>& inactive() const { return inactive_; }
+    /// (pq|uv)
+    [[nodiscard]] const xt::xtensor<double, 4>& coulomb() const { return coulomb_; }
+    /// (pu|qv)
+    [[nodiscard]] const xt::xtensor<double, 4>& exchange() const { return exchange_; }
 
   private:
+    double bare_core_trace_ = 0;
+    xt::xtensor<double, 2> inactive_;
+    xt::xtensor<double, 4> coulomb_, exchange_;
     // Dense input rows are borrowed. Cached rows are owned once per unordered pair.
     std::vector<std::vector<double>> rows;
     std::vector<std::vector<std::pair<int, const double*>>> partners;

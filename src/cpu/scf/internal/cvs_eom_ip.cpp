@@ -6,10 +6,11 @@
 #include "atomiverse/cpu/scf/internal/eom_ip_ccsd_pack.h"
 namespace ATV::cpu::scf::internal
 {
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
 CvsEomIp::CvsEomIp(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s,
                    const xt::xtensor<double, 4>& doubles, const xt::xtensor<double, 1>& eps, int core)
-    : space(s.shape()[0], s.shape()[1], core), t(doubles), o(space.occupied()), v(s.shape()[1]), c(core),
-      w({s.shape()[0], s.shape()[0], s.shape()[0], s.shape()[0]}),
+    : space(static_cast<int>(s.shape()[0]), static_cast<int>(s.shape()[1]), core), t(doubles), o(space.occupied()),
+      v(static_cast<int>(s.shape()[1])), c(core), w({s.shape()[0], s.shape()[0], s.shape()[0], s.shape()[0]}),
       q({static_cast<size_t>(c), s.shape()[1], s.shape()[0], s.shape()[0]}),
       g({static_cast<size_t>(space.dimension() - c), s.shape()[1]}), diagonal(space.dimension())
 {
@@ -137,8 +138,8 @@ CvsEomIp::Vector CvsEomIp::apply(const Vector& x) const
     // Pack all spectator holes of the same partner width together. Each
     // column contains both orientations, followed by the exchange combination.
     const int width = o * v;
-    Vector panel(3 * (n - c));
-    Vector out(2 * (n - c));
+    Vector panel(std::size_t{3} * (n - c));
+    Vector out(std::size_t{2} * (n - c));
     for (int first : {0, c})
     {
         const int count = first == 0 ? c : o - c;
@@ -159,8 +160,8 @@ CvsEomIp::Vector CvsEomIp::apply(const Vector& x) const
         }
         linalg::internal::gemm('T', 'N', size, 2 * count, size, -1, exchange.data(), width, panel.data(), size, 0,
                                out.data(), size);
-        linalg::internal::gemm('T', 'N', size, count, size, 1, direct.data(), width, panel.data() + 2 * block, size, 1,
-                               out.data(), size);
+        linalg::internal::gemm('T', 'N', size, count, size, 1, direct.data(), width,
+                               panel.data() + std::ptrdiff_t{2} * block, size, 1, out.data(), size);
         for (int p = 0; p < block; ++p)
         {
             int i = first + p / size;

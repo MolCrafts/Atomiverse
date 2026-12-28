@@ -50,7 +50,7 @@ TEST(SelectedCI, EmitCandidatesMatchesCpuAtWeightedDoubleCutoff)
     using namespace ATV::cpu::scf;
     RHF hf{BasisSet::STO3G};
     SelectedCI method{hf};
-    method.select_cutoff = 0.25;
+    method.set_selection(0.25, method.ci_coeff_cutoff());
     xt::xtensor<double, 2> h = xt::zeros<double>({4, 4});
     xt::xtensor<double, 4> g = xt::zeros<double>({4, 4, 4, 4});
     g(2, 1, 2, 0) = g(3, 1, 2, 0) = 2.;
@@ -61,13 +61,13 @@ TEST(SelectedCI, EmitCandidatesMatchesCpuAtWeightedDoubleCutoff)
         SCOPED_TRACE(integral);
         g(2, 1, 3, 0) = integral;
         internal::SelectedSpace cpu(method, h, g, 2);
-        cpu.coefficients[0] = weight;
+        cpu.coefficients()[0] = weight;
         cpu.enlarge();
 
         thrust::device_vector<double> eri(g.data(), g.data() + g.size());
         // One parent, four possible singles and one double.
         thrust::device_vector<std::uint64_t> keys(6, unused);
-        select_parent<<<1, 128>>>(thrust::raw_pointer_cast(eri.data()), weight, method.select_cutoff,
+        select_parent<<<1, 128>>>(thrust::raw_pointer_cast(eri.data()), weight, method.select_cutoff(),
                                   thrust::raw_pointer_cast(keys.data()));
         ASSERT_EQ(cudaGetLastError(), cudaSuccess);
         std::vector<std::uint64_t> emitted(keys.size());

@@ -55,6 +55,7 @@ xt::xtensor<double, 4> make_tau(const xt::xtensor<double, 4>& t2, const xt::xten
     return tau;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
 EomImds::EomImds(const CCSDSolution& sol)
 {
     const int no = sol.no;

@@ -3,10 +3,12 @@
 #include "atomiverse/cpu/scf/internal/eom_ip_ccsd_pack.h"
 namespace ATV::cpu::scf::internal
 {
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
 ChargedIntermediates::ChargedIntermediates(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s,
                                            const xt::xtensor<double, 4>& doubles, const xt::xtensor<double, 1>& eps)
-    : o(s.shape()[0]), v(s.shape()[1]), loo({s.shape()[0], s.shape()[0]}), lvv({s.shape()[1], s.shape()[1]}),
-      f(s.shape()), h({s.shape()[0], s.shape()[0], s.shape()[0], s.shape()[1]}), a(doubles.shape()), b(doubles.shape())
+    : o(static_cast<int>(s.shape()[0])), v(static_cast<int>(s.shape()[1])), loo({s.shape()[0], s.shape()[0]}),
+      lvv({s.shape()[1], s.shape()[1]}), f(s.shape()), h({s.shape()[0], s.shape()[0], s.shape()[0], s.shape()[1]}),
+      a(doubles.shape()), b(doubles.shape())
 {
     const auto& t = doubles;
     auto tau = [&](int i, int j, int d, int r) { return t(i, j, d, r) + s(i, d) * s(j, r); };

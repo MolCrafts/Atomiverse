@@ -47,7 +47,7 @@ void panels(const native::Shell& s, const Vec& point, double max_c, double* out)
         add(0, poly * g);
         for (int k = 0; k < 3; ++k)
         {
-            const double dp = (s.l != 0) && k == s.cart;
+            const double dp = s.l != 0 && k == s.cart ? 1.0 : 0.0;
             const double v = u * d[k];
             add(k + 1, (dp - v * poly) * g);
             add(4, ((v * v - u) * poly - 2 * v * dp) * g);
@@ -68,8 +68,8 @@ double neutral(const XDM::Reference& ref, double scale, double r)
 constexpr int angular = std::size(lebedev::grid_194);
 } // namespace
 
-XDM::XDM(BasisSet basis, double a1, double a2, std::vector<Reference> refs)
-    : basis_(basis), a1_(a1), a2_(a2), references_(std::move(refs))
+XDM::XDM(BasisSet basis, double a1, double a2, std::vector<Reference> references)
+    : basis_(basis), a1_(a1), a2_(a2), references_(std::move(references))
 {
     internal::validate_xdm(basis, a1, a2, references_);
 }
@@ -145,7 +145,7 @@ internal::XDMInput::XDMInput(const Frame& frame, const SlaterDeterminant& det, B
             continue;
         if (occ(j) != 1 || col >= no)
             throw std::invalid_argument("XDM requires integer occupations");
-        columns.push_back(j);
+        columns.push_back(static_cast<int>(j));
         ++col;
     }
     if (col != no)
@@ -155,7 +155,7 @@ internal::XDMQuadrature::XDMQuadrature(const XDMInput& input, const SlaterDeterm
 {
     const auto& [mol, shells, refs, columns, no] = input;
     const auto& centers = mol.atoms;
-    const int n = centers.size();
+    const int n = static_cast<int>(centers.size());
     const int nao = shells.n_basis;
     scale.resize(n);
     sep.resize(static_cast<std::size_t>(n) * n);
@@ -173,7 +173,7 @@ internal::XDMQuadrature::XDMQuadrature(const XDMInput& input, const SlaterDeterm
         const int nr = a.Z == 1 ? 40 : 60;
         for (int j = 1; j <= nr; ++j)
         {
-            const double q = double(j) / (nr + 1);
+            const double q = static_cast<double>(j) / (nr + 1);
             const double r = scale[i] * q / (1 - q);
             nodes.push_back({i, r, 4 * std::numbers::pi * r * r * scale[i] / ((nr + 1) * (1 - q) * (1 - q))});
         }
@@ -195,6 +195,7 @@ internal::XDMQuadrature::XDMQuadrature(const XDMInput& input, const SlaterDeterm
     det.validate(internal::IntegralWorkspace::overlap(shells));
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one pass over the radial shells, their points and the atom pairs
 double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
 {
     // The same image of each atom as in the SCF that made the determinant.
@@ -221,8 +222,8 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
     std::vector<Atom> partial(groups * n);
 #pragma omp parallel
     {
-        std::vector<double> ao(angular * 5 * nao);
-        std::vector<double> mo(angular * 5 * no);
+        std::vector<double> ao(static_cast<std::size_t>(angular) * 5 * nao);
+        std::vector<double> mo(static_cast<std::size_t>(angular) * 5 * no);
         std::vector<double> r(n);
         std::vector<double> partition(n);
         std::vector<double> density(n);
@@ -239,13 +240,16 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
                     const auto& p = lebedev::grid_194[g];
                     points[g] = {origin[0] + radius * p.x, origin[1] + radius * p.y, origin[2] + radius * p.z};
                     for (int i = 0; i < nao; ++i)
-                        panels(shells.shells[i], points[g], max_c[i], ao.data() + 5 * (i * angular + g));
+                    {
+                        panels(shells.shells[i], points[g], max_c[i],
+                               ao.data() + std::ptrdiff_t{5} * (i * angular + g));
+                    }
                 }
                 linalg::internal::gemm('N', 'T', no, 5 * angular, nao, 1, occupied.data(), no, ao.data(), 5 * angular,
                                        0, mo.data(), no);
                 for (int g = 0; g < angular; ++g)
                 {
-                    const double* psi = mo.data() + 5 * g * no;
+                    const double* psi = mo.data() + std::ptrdiff_t{5} * g * no;
                     double rho = 0;
                     double lap = 0;
                     Vec half_grad{};
@@ -322,18 +326,26 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
         a.volume += p.volume;
         a.population += p.population;
     }
+    return pair_energy_(std::move(result), input, quadrature);
+}
+
+double XDM::pair_energy_(std::vector<Atom> atoms, const internal::XDMInput& input,
+                         const internal::XDMQuadrature& quadrature)
+{
+    const auto& centers = input.mol.atoms;
+    const auto n = atoms.size();
     std::vector<Vec> forces(n);
     double energy = 0;
-    for (int i = 0; i < n; ++i)
+    for (std::size_t i = 0; i < n; ++i)
     {
-        auto& a = result[i];
-        a.alpha = a.volume * refs[i]->alpha / refs[i]->volume;
+        auto& a = atoms[i];
+        a.alpha = a.volume * input.refs[i]->alpha / input.refs[i]->volume;
         if (!(a.m1 > 0 && a.m2 > 0 && a.m3 > 0 && a.alpha > 0) || !std::isfinite(a.m1 + a.m2 + a.m3 + a.alpha))
             throw std::runtime_error("XDM invalid integrated atom or hole root");
-        for (int j = 0; j < i; ++j)
+        for (std::size_t j = 0; j < i; ++j)
         {
-            const auto p = math::xdm_pair<Pair>(a, result[j], a1_, a2_);
-            const double r = sep[i * n + j];
+            const auto p = math::xdm_pair<Pair>(a, atoms[j], a1_, a2_);
+            const double r = quadrature.sep[i * n + j];
             const auto [e, force] = math::damped_pair(p, r * r);
             energy += e;
             for (int k = 0; k < 3; ++k)
@@ -346,7 +358,7 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
     }
     if (!std::isfinite(energy))
         throw std::runtime_error("XDM nonfinite pair energy");
-    atoms_ = std::move(result);
+    atoms_ = std::move(atoms);
     forces_ = std::move(forces);
     return energy;
 }

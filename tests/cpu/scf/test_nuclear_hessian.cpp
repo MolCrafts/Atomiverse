@@ -49,9 +49,9 @@ std::function<cpu::scf::GradientResult(cpu::Frame&)> mock_forces(xt::xtensor<dou
         std::vector<double> R(static_cast<std::size_t>(n3));
         for (int a = 0; a < natm; ++a)
         {
-            R[static_cast<std::size_t>(3 * a + 0)] = static_cast<double>(x[a]);
-            R[static_cast<std::size_t>(3 * a + 1)] = static_cast<double>(y[a]);
-            R[static_cast<std::size_t>(3 * a + 2)] = static_cast<double>(z[a]);
+            R[static_cast<std::size_t>(3) * a] = static_cast<double>(x[a]);
+            R[static_cast<std::size_t>(3) * a + 1] = static_cast<double>(y[a]);
+            R[static_cast<std::size_t>(3) * a + 2] = static_cast<double>(z[a]);
         }
         xt::xtensor<double, 2> forces = xt::zeros<double>({natm, 3});
         for (int row = 0; row < n3; ++row)
@@ -76,9 +76,9 @@ cpu::Frame make_frame(const std::vector<double>& r0)
     for (int a = 0; a < natm; ++a)
     {
         f.span(kAtom_atomic_number)[a] = 1;
-        f.span(kAtom_x)[a] = static_cast<StorageReal>(r0[static_cast<std::size_t>(3 * a + 0)]);
-        f.span(kAtom_y)[a] = static_cast<StorageReal>(r0[static_cast<std::size_t>(3 * a + 1)]);
-        f.span(kAtom_z)[a] = static_cast<StorageReal>(r0[static_cast<std::size_t>(3 * a + 2)]);
+        f.span(kAtom_x)[a] = static_cast<StorageReal>(r0[static_cast<std::size_t>(3) * a]);
+        f.span(kAtom_y)[a] = static_cast<StorageReal>(r0[static_cast<std::size_t>(3) * a + 1]);
+        f.span(kAtom_z)[a] = static_cast<StorageReal>(r0[static_cast<std::size_t>(3) * a + 2]);
     }
     f.box = cpu::Box::cubic(20.0);
     return f;
@@ -157,9 +157,9 @@ TEST(NuclearHessian, CentralDifferenceNuclearHessianRestoresReferenceGeometry)
     auto z = frame.span(kAtom_z);
     for (int a = 0; a < 2; ++a)
     {
-        EXPECT_DOUBLE_EQ(static_cast<double>(x[a]), r0[static_cast<std::size_t>(3 * a + 0)]);
-        EXPECT_DOUBLE_EQ(static_cast<double>(y[a]), r0[static_cast<std::size_t>(3 * a + 1)]);
-        EXPECT_DOUBLE_EQ(static_cast<double>(z[a]), r0[static_cast<std::size_t>(3 * a + 2)]);
+        EXPECT_DOUBLE_EQ(static_cast<double>(x[a]), r0[static_cast<std::size_t>(3) * a]);
+        EXPECT_DOUBLE_EQ(static_cast<double>(y[a]), r0[static_cast<std::size_t>(3) * a + 1]);
+        EXPECT_DOUBLE_EQ(static_cast<double>(z[a]), r0[static_cast<std::size_t>(3) * a + 2]);
     }
 }
 

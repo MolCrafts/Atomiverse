@@ -399,8 +399,8 @@ struct D4::Workspace
     void setup(const D4& method, const int* z, int n, int current, bool atm)
     {
         device = current;
-        ga = method.ga;
-        gc = method.gc;
+        ga = method.ga();
+        gc = method.gc();
         v.n = n;
         const int m = n + 1;
         numbers.assign(z, z + n);
@@ -481,10 +481,7 @@ struct D4::Workspace
     }
 };
 
-D4::D4(double s6, double s8, double a1, double a2, double ga, double gc, double wf, double charge, double s9)
-    : s6(s6), s8(s8), a1(a1), a2(a2), ga(ga), gc(gc), wf(wf), charge(charge), s9(s9)
-{
-}
+D4::D4() = default;
 D4::~D4() = default;
 
 cpu::scf::D4Result D4::evaluate(const cpu::Frame& frame, bool forces) const
@@ -496,9 +493,9 @@ cpu::scf::D4Result D4::evaluate(const cpu::Frame& frame, bool forces) const
     int n = static_cast<int>(frame.nlocal()), device;
     ATV_CUDA_CHECK(cudaGetDevice(&device));
     auto z = frame.span(kAtom_atomic_number);
-    bool atm = fabs(s9) >= 1e-30;
-    if (!workspace_ || workspace_->device != device || workspace_->v.n != n || workspace_->ga != ga ||
-        workspace_->gc != gc || (workspace_->v.neutral != nullptr) != atm ||
+    bool atm = fabs(s9()) >= 1e-30;
+    if (!workspace_ || workspace_->device != device || workspace_->v.n != n || workspace_->ga != ga() ||
+        workspace_->gc != gc() || (workspace_->v.neutral != nullptr) != atm ||
         !std::equal(workspace_->numbers.begin(), workspace_->numbers.end(), z.data()))
     {
         auto next = std::make_unique<Workspace>();
@@ -516,7 +513,7 @@ cpu::scf::D4Result D4::evaluate(const cpu::Frame& frame, bool forces) const
         w.host[n + i] = y[i] * units::kAngstromInBohr;
         w.host[2 * n + i] = posz[i] * units::kAngstromInBohr;
     }
-    w.launch({s6, s8, a1, a2, ga, wf, charge, atm ? s9 : 0}, forces);
+    w.launch({s6(), s8(), a1(), a2(), ga(), wf(), charge(), atm ? s9() : 0}, forces);
     double* output = w.host + 3 * n;
     int count = forces ? 3 * n + 1 : 1;
     ATV_CUDA_CHECK(cudaMemcpyAsync(output, w.v.out, count * sizeof(double), cudaMemcpyDeviceToHost, w.stream));

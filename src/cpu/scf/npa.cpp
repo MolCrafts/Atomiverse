@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <span>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/views/xview.hpp>
@@ -112,8 +114,7 @@ NpaGroup& NpaBasis::group(GroupIndex& index, int atom, int l)
     auto& id = index.at(atom)[l];
     if (id)
         return groups[id - 1];
-    const auto* row =
-        std::ranges::lower_bound(counts, z, {}, &ShellCounts::last);
+    const auto* row = std::ranges::lower_bound(counts, z, {}, &ShellCounts::last);
     groups.push_back({atom, l, row->core[l], row->minimal[l], {}});
     id = static_cast<int>(groups.size());
     return groups.back();
@@ -163,70 +164,73 @@ void NpaBasis::update(const IntegralView& ints)
     *this = std::move(next);
 }
 
-std::vector<std::array<double, 2>> NpaBasis::populations(const RealMatrix& s, const SlaterDeterminant& det) const
+namespace
 {
-    const int n = dimension;
-    if (n <= 0 || s.shape(0) != static_cast<size_t>(n) || s.shape(1) != static_cast<size_t>(n))
-        throw std::invalid_argument("NPA: invalid overlap dimensions");
-    const RealMatrix alpha = occupied_overlap(s, det, Spin::alpha);
-    const RealMatrix beta = det.restricted() ? RealMatrix{} : occupied_overlap(s, det, Spin::beta);
-    // Keep the small radial eigenvectors until the three projected
-    // spaces are filled. No dense pre-NAO matrix or AO projector.
-    struct RadialColumn
+/// Angular average of the AO density and overlap over the radial shells of one
+/// (atom, l). An empty `beta` stands for a closed shell.
+struct ShellMatrices
+{
+    RealMatrix density, metric;
+};
+
+ShellMatrices shell_matrices(const NpaBasis& basis, const NpaGroup& group, const RealMatrix& s, const RealMatrix& alpha,
+                             const RealMatrix* beta)
+{
+    const int l = group.l;
+    const auto& radial = group.radial;
+    const int r = static_cast<int>(radial.size());
+    const int d = basis.spherical ? 2 * l + 1 : n_cart_of(l);
+    const auto& weights = NpaBasis::angular_weights(l);
+    RealMatrix p = xt::zeros<double>({r, r});
+    RealMatrix metric = p;
+    for (int i = 0; i < r; ++i)
     {
-        const NpaGroup& group;
-        RealVector coefficients;
-    };
-    std::array<std::vector<RadialColumn>, 3> spaces;
-    for (const auto& group : groups)
-    {
-        const auto& [atom, l, core, minimal, radial] = group;
-        const int r = static_cast<int>(radial.size());
-        const int d = spherical ? 2 * l + 1 : n_cart_of(l);
-        const auto& weights = angular_weights(l);
-        RealMatrix p = xt::zeros<double>({r, r});
-        RealMatrix metric = p;
-        for (int i = 0; i < r; ++i)
+        for (int j = 0; j <= i; ++j)
         {
-            for (int j = 0; j <= i; ++j)
+            for (int m = 0; m < d; ++m)
             {
-                for (int m = 0; m < d; ++m)
+                for (int k = 0; k < d; ++k)
                 {
-                    for (int k = 0; k < d; ++k)
-                    {
-                        const double w = (spherical ? static_cast<double>(m == k) : weights(m, k)) / (2 * l + 1);
-                        if (w == 0.0)
-                            continue;
-                        const int a = radial[i][m];
-                        const int b = radial[j][k];
-                        const auto entry = [&](const RealMatrix& sf) {
-                            double value = 0;
-                            for (size_t t = 0; t < sf.shape(1); ++t)
-                                value += sf(a, t) * sf(b, t);
-                            return value;
-                        };
-                        p(i, j) += w * (det.restricted() ? 2 * entry(alpha) : entry(alpha) + entry(beta));
-                        metric(i, j) += w * s(a, b);
-                    }
+                    const double w = (basis.spherical ? static_cast<double>(m == k) : weights(m, k)) / (2 * l + 1);
+                    if (w == 0.0)
+                        continue;
+                    const int a = radial[i][m];
+                    const int b = radial[j][k];
+                    const auto entry = [&](const RealMatrix& sf) {
+                        double value = 0;
+                        for (size_t t = 0; t < sf.shape(1); ++t)
+                            value += sf(a, t) * sf(b, t);
+                        return value;
+                    };
+                    p(i, j) += w * (beta ? entry(alpha) + entry(*beta) : 2 * entry(alpha));
+                    metric(i, j) += w * s(a, b);
                 }
-                p(j, i) = p(i, j);
-                metric(j, i) = metric(i, j);
             }
-        }
-        auto [occ, v] = linalg::diagonalize_fock_generalized(p, metric);
-        for (int cut : {core, minimal})
-        {
-            if (cut > 0 && cut < r && occ(r - cut) - occ(r - cut - 1) <= occupation_tolerance)
-                throw std::runtime_error("NPA: ambiguous occupation at shell partition");
-        }
-        for (int j = 0; j < r; ++j)
-        {
-            const int space = group.space(j);
-            // Scale before projection: (I-CC^T S) B W = V W.
-            const double scale = space == 1 ? occ(r - 1 - j) : 1;
-            spaces[space].push_back({group, scale * xt::view(v, xt::all(), r - 1 - j)});
+            p(j, i) = p(i, j);
+            metric(j, i) = metric(i, j);
         }
     }
+    return {std::move(p), std::move(metric)};
+}
+
+/// One radial eigenvector, repeated for every magnetic component.
+struct RadialColumn
+{
+    const NpaGroup& group;
+    RealVector coefficients;
+};
+
+/// Orthonormal natural orbitals and the atom of each.
+struct NaturalOrbitals
+{
+    RealMatrix c;
+    std::vector<int> atoms;
+};
+
+/// Orthogonalize the spaces in turn, each against the earlier ones.
+NaturalOrbitals natural_orbitals(std::span<const std::vector<RadialColumn>> spaces, const RealMatrix& s)
+{
+    const int n = static_cast<int>(s.shape(0));
     RealMatrix c = xt::zeros<double>({n, n});
     std::vector<int> atoms;
     atoms.reserve(n);
@@ -256,6 +260,39 @@ std::vector<std::array<double, 2>> NpaBasis::populations(const RealMatrix& s, co
         }
         xt::view(c, xt::all(), xt::range(first, atoms.size())) = orthogonalize(x, s);
     }
+    return {std::move(c), std::move(atoms)};
+}
+} // namespace
+
+std::vector<std::array<double, 2>> NpaBasis::populations(const RealMatrix& s, const SlaterDeterminant& det) const
+{
+    const int n = dimension;
+    if (n <= 0 || s.shape(0) != static_cast<size_t>(n) || s.shape(1) != static_cast<size_t>(n))
+        throw std::invalid_argument("NPA: invalid overlap dimensions");
+    const RealMatrix alpha = occupied_overlap(s, det, Spin::alpha);
+    const RealMatrix beta = det.restricted() ? RealMatrix{} : occupied_overlap(s, det, Spin::beta);
+    // Keep the small radial eigenvectors until the three projected
+    // spaces are filled. No dense pre-NAO matrix or AO projector.
+    std::array<std::vector<RadialColumn>, 3> spaces;
+    for (const auto& group : groups)
+    {
+        const int r = static_cast<int>(group.radial.size());
+        const auto [p, metric] = shell_matrices(*this, group, s, alpha, det.restricted() ? nullptr : &beta);
+        auto [occ, v] = linalg::diagonalize_fock_generalized(p, metric);
+        for (int cut : {group.core, group.minimal})
+        {
+            if (cut > 0 && cut < r && occ(r - cut) - occ(r - cut - 1) <= occupation_tolerance)
+                throw std::runtime_error("NPA: ambiguous occupation at shell partition");
+        }
+        for (int j = 0; j < r; ++j)
+        {
+            const int space = group.space(j);
+            // Scale before projection: (I-CC^T S) B W = V W.
+            const double scale = space == 1 ? occ(r - 1 - j) : 1;
+            spaces[space].push_back({group, scale * xt::view(v, xt::all(), r - 1 - j)});
+        }
+    }
+    const auto [c, atoms] = natural_orbitals(spaces, s);
     const RealMatrix error = dot(xt::transpose(c), dot(s, c)) - xt::eye<double>(n);
     if (!(xt::linalg::norm(error) < orthogonality_tolerance))
         throw std::runtime_error("NPA: nonorthogonal natural orbitals");

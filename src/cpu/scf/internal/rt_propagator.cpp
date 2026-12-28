@@ -19,11 +19,11 @@ using Complex = std::complex<double>;
 void product(RTMatrix& out, const RTMatrix& a, const RTMatrix& b, char left = 'N', char right = 'N',
              Complex scale = 1.0)
 {
-    const int m = out.shape()[0];
-    const int n = out.shape()[1];
-    const int k = a.shape()[left == 'N' ? 1 : 0];
-    const int lda = a.shape()[0];
-    const int ldb = b.shape()[0];
+    const int m = static_cast<int>(out.shape()[0]);
+    const int n = static_cast<int>(out.shape()[1]);
+    const int k = static_cast<int>(a.shape()[left == 'N' ? 1 : 0]);
+    const int lda = static_cast<int>(a.shape()[0]);
+    const int ldb = static_cast<int>(b.shape()[0]);
     constexpr double zero[2] = {};
     zgemm_(&left, &right, &m, &n, &k, reinterpret_cast<const double*>(&scale),
            reinterpret_cast<const double*>(a.data()), &lda, reinterpret_cast<const double*>(b.data()), &ldb, zero,
@@ -89,7 +89,7 @@ void RTPropagator::density(const RTMatrix& state)
 
 void RTPropagator::fock()
 {
-    const int n = p.shape()[0];
+    const int n = static_cast<int>(p.shape()[0]);
     // Each worker owns column i. For (ij|kl), add J_ji and K_ki.
     // Real ERIs cancel the imaginary Coulomb term by k,l symmetry.
 #pragma omp parallel for if (n >= 24)
@@ -105,7 +105,7 @@ void RTPropagator::fock()
             double coulomb = 0;
             for (int k = 0; k < n; ++k)
             {
-                const auto* g = row + k * n;
+                const auto* g = row + static_cast<std::ptrdiff_t>(k) * n;
                 // Column-major P and the last ERI index are contiguous.
                 // Reduction order may vary within the 1e-10 trajectory floor.
                 using V = xsimd::batch<double>;

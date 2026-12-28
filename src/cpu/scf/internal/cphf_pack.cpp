@@ -159,6 +159,13 @@ CphfPack::CphfPack(const SlaterDeterminant& det, const OrbitalHessian& oh, const
 
 RealVector CphfPack::apply_lhs(const RealVector& v) const { return oh_.sigma_plus(v, Channel::singlet); }
 
+void CphfPack::set_dense_threshold(int n_rotations)
+{
+    if (n_rotations < 0)
+        throw std::invalid_argument("CphfPack: dense_threshold must be >= 0");
+    dense_threshold_ = n_rotations;
+}
+
 void CphfPack::solve()
 {
     const int n3 = 3 * natm_;
@@ -170,7 +177,7 @@ void CphfPack::solve()
     // it once so PCG need not gather and combine three integral blocks
     // per matrix-vector product. Its storage is at most n_AO^4 / 16 doubles.
     const RealMatrix Aplus = oh_.dense_plus(Channel::singlet);
-    if (nov <= dense_threshold)
+    if (nov <= dense_threshold_)
     {
         // Dense direct solve: one factorization for all right-hand sides.
         RealMatrix rhs = xt::zeros<double>({nov, n3});
@@ -255,7 +262,7 @@ RealMatrix CphfPack::contract_density_response(const RealMatrix& potential) cons
     const RealMatrix vo =
         2.0 * xt::linalg::dot(xt::transpose(Cv_), vc + xt::linalg::dot(xt::transpose(potential), Co_));
     const RealVector g = xt::reshape_view(vo, {oh_.n_ov()});
-    const RealVector z = oh_.n_ov() <= dense_threshold
+    const RealVector z = oh_.n_ov() <= dense_threshold_
                              ? RealVector(xt::linalg::solve(oh_.dense_plus(Channel::singlet), g))
                              : linalg::solve_pcg([&](const RealVector& v) { return apply_lhs(v); },
                                                  oh_.diagonal_plus(Channel::singlet), g, cg_tol, cg_max_iter);

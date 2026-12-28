@@ -66,8 +66,9 @@ GradientResult TkatchenkoScheffler::calc_forces(Frame& frame)
     const auto density = det.density_total();
     const internal::TsGrid grid(pack, density);
     const auto v = grid.volumes();
-    grid_points = grid.size();
-    atoms.clear();
+    Correction ts;
+    ts.grid_points = grid.size();
+    auto& atoms = ts.atoms;
     atoms.reserve(n);
     for (int a = 0; a < n; ++a)
     {
@@ -97,7 +98,7 @@ GradientResult TkatchenkoScheffler::calc_forces(Frame& frame)
             }
         }
     }
-    fixed_forces = -grad;
+    ts.fixed_forces = -grad;
     for (int a = 0; a < n; ++a)
         atoms[a].adjoint = lambda[a];
     const auto potential = grid.reverse(lambda, grad);
@@ -112,8 +113,9 @@ GradientResult TkatchenkoScheffler::calc_forces(Frame& frame)
     accumulate_two_electron_fock_derivative(df, pack, density);
     internal::CphfPack cphf{det, oh, pack, eri, derivatives.dS, df};
     grad += cphf.contract_density_response(potential);
-    correction = GradientResult{FromHartreeBohr{}, grad, energy};
-    internal::apply_ts_correction(frame, result, correction);
+    ts.total = GradientResult{FromHartreeBohr{}, grad, energy};
+    correction_ = std::move(ts);
+    internal::apply_ts_correction(frame, result, correction_.total);
     return result;
 }
 } // namespace ATV::cpu::scf

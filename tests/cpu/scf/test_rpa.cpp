@@ -6,5 +6,5 @@ TEST(DirectRPA, RunRequiresConvergedReference)
 {
     using namespace ATV::cpu::scf;
     RHF hf{BasisSet::STO3G};
-    EXPECT_THROW(DirectRPA<RHF>{hf}.run(), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(DirectRPA<RHF>{hf}.run()), std::runtime_error);
 }

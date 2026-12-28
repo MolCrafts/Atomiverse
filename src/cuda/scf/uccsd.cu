@@ -288,7 +288,7 @@ __global__ void update(Cycle c, int slot, const double* contracted)
 }
 // History order is dynamic on device. A fixed-width cuBLAS Gram matrix
 // permits dropping singular prefixes without inspecting a pivot on host.
-__global__ void weights(Cycle c, int slot, const double* maximum, bool diis)
+__global__ void weights(Cycle c, int slot, const double* maximum, int diis_history)
 {
     if (c.stopped())
         return;
@@ -299,7 +299,7 @@ __global__ void weights(Cycle c, int slot, const double* maximum, bool diis)
         c.result->failed = 2;
         return;
     }
-    h.count = diis ? min(depth, h.count + 1) : 1;
+    h.count = min(max(diis_history, 1), h.count + 1);
     while (h.count > 1)
     {
         int n = h.count;
@@ -508,11 +508,7 @@ struct Resources
 int blocks(int n) { return (n + 255) / 256; }
 } // namespace
 
-CCSD<UHF>::CCSD(UHF& mf, bool mix, int core, double tolerance, int cap)
-    : diis(mix), frozen(core), tol(tolerance), max_iter(cap), mf_(mf)
-{
-    cpu::scf::internal::validate_uccsd(frozen, tol, max_iter);
-}
+CCSD<UHF>::CCSD(UHF& mf) : AmplitudeIteration("CCSD"), mf_(mf) {}
 cpu::scf::CCSDResult CCSD<UHF>::calc_energy(const cpu::Frame& frame)
 {
     cpu::Frame copy(frame);
@@ -683,13 +679,13 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame, internal::UhfScfCy
             gemm(depth, depth, length, c.errors, c.errors, c.history->gram, false, true);
             ATV_CUDA_CHECK(cub::DeviceReduce::Max(scratch.data().get(), bm, c.absolute, maximum, length, stream));
         };
-        AmplitudeDriver amplitudes(tol);
+        AmplitudeDriver amplitudes(tol());
         using Phase = ATV::cc::Phase;
         amplitudes.on(Phase::update).add(AmplitudeStage{"uccsd_update", [&](int step) {
                                                             if (!step)
                                                                 jacobi(0);
                                                             weights<<<1, 1, 0, stream>>>(c, step % depth, maximum,
-                                                                                         diis);
+                                                                                         diis_history());
                                                         }});
         amplitudes.on(Phase::mix).add(AmplitudeStage{"uccsd_mix", [&](int step) {
                                                          mix<<<blocks(length), 256, 0, stream>>>(c, step % depth);
@@ -700,7 +696,7 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame, internal::UhfScfCy
                                                            jacobi(next);
                                                            measure<<<1, 1, 0, stream>>>(c, next, maximum);
                                                        }});
-        amplitudes.run(ctx, frame, c, max_iter, cc, chunk);
+        amplitudes.run(ctx, frame, c, max_iter(), cc, chunk);
     }
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaMemcpyAsync(res.host, c.result, sizeof(Result), cudaMemcpyDeviceToHost, stream));

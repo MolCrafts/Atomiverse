@@ -9,7 +9,7 @@ void bind_npa(nb::class_<Handle, Bases...>& cls)
 {
     cls.def(
         "npa",
-        [](Handle& self, nb::object frame) {
+        [](Handle& self, const nb::object& frame) {
             if constexpr (requires { Handle::require_local(); })
                 Handle::require_local();
             if constexpr (requires { self.completed; })

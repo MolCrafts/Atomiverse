@@ -1,30 +1,11 @@
 #pragma once
 
 #include "atomiverse/cpu/scf/selected_ci.h"
-#include <climits>
-#include <cmath>
-#include <stdexcept>
 #include <xtensor/containers/xtensor.hpp>
 
 namespace ATV::cpu::scf::internal
 {
-inline constexpr int selected_ci_max_orbitals = 56;
-inline constexpr int selected_ci_cpu_width = 1024;
-
-template <typename Method>
-void validate_selected_ci(const Method& options, int max_width)
-{
-    // At most one adaptive solve per orbital plus the final solve share an int action counter.
-    if (!(options.select_cutoff >= 0 && std::isfinite(options.select_cutoff) && options.ci_coeff_cutoff >= 0 &&
-          options.ci_coeff_cutoff < 1 && options.tol > 0 && options.tol < 1 && options.start_tol > 0 &&
-          std::isfinite(options.start_tol) && options.tol_decay_rate > 0 && options.tol_decay_rate <= 1 &&
-          options.level_shift > 0 && std::isfinite(options.level_shift)) ||
-        options.max_space < 2 || options.max_space > max_width || options.max_cycle < 1 ||
-        options.max_cycle > INT_MAX / (selected_ci_max_orbitals + 1) || options.max_strings < 1 ||
-        options.max_strings > 4096)
-        throw std::invalid_argument("SelectedCI: invalid thresholds or workspace bounds");
-}
-
+/// @brief Strings, links and vectors of one adaptive CI state.
 class SelectedSpace
 {
     using Mask = std::uint64_t;
@@ -65,10 +46,25 @@ class SelectedSpace
     void precondition(std::span<double> direction, double eigenvalue) const;
     void solve(double tolerance);
     void adapt(Frame& frame);
-    std::vector<double> coefficients;
+    /// @brief Solve in the current space and count one macrocycle.
+    /// @return Change of the energy [Ha].
+    double macrocycle(double tolerance);
+    /// @brief CI vector with contiguous beta indices. The next `enlarge` selects from it.
+    [[nodiscard]] std::vector<double>& coefficients() { return coefficients_; }
     [[nodiscard]] const auto& alphas() const { return alpha.strings; }
     [[nodiscard]] const auto& betas() const { return beta.strings; }
-    double energy = 0, norm = 0;
-    int matvecs = 0, cycles = 0;
+    /// @brief Electronic energy of the last solve [Ha].
+    [[nodiscard]] double energy() const { return energy_; }
+    /// @brief Residual norm of the last solve [Ha].
+    [[nodiscard]] double residual_norm() const { return norm_; }
+    /// @brief Hamiltonian applications so far.
+    [[nodiscard]] int matvecs() const { return matvecs_; }
+    /// @brief Macrocycles so far.
+    [[nodiscard]] int cycles() const { return cycles_; }
+
+  private:
+    std::vector<double> coefficients_;
+    double energy_ = 0, norm_ = 0;
+    int matvecs_ = 0, cycles_ = 0;
 };
 } // namespace ATV::cpu::scf::internal

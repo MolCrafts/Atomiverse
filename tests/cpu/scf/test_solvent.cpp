@@ -3,6 +3,7 @@
 
 #ifdef ATV_HAS_HF
 
+#include <cmath>
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/scf/rhf.h"
@@ -41,6 +42,16 @@ cpu::scf::WithSolvent<cpu::scf::RHF> in_water(cpu::scf::SolventModel model)
 }
 
 } // namespace
+
+TEST(WithSolvent, ConstructorAndSettersRejectNonpositiveCavityValues)
+{
+    using namespace cpu::scf;
+    for (double bad : {0., -1., static_cast<double>(NAN), static_cast<double>(INFINITY)})
+    {
+        EXPECT_THROW(WithSolvent<RHF>(RHF{BasisSet::STO3G}, SolventModel::CPCM, bad), std::invalid_argument);
+        EXPECT_THROW(in_water(SolventModel::CPCM).set_radii_scale(bad), std::invalid_argument);
+    }
+}
 
 TEST(WithSolvent, CalcForcesIsTheNegativeEnergySlope)
 {

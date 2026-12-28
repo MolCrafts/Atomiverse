@@ -137,10 +137,6 @@ double boys_pair_angle(double A, double B)
 WannierResult WannierCenters::compute(const MeanFieldOutputs& outs, const cpu::Frame& frame) const
 {
     (void)frame;
-    if (max_sweeps < 1)
-        throw std::invalid_argument("WannierCenters: max_sweeps must be >= 1");
-    if (!(tol > 0.0))
-        throw std::invalid_argument("WannierCenters: tol must be > 0");
     if (!outs.ready || !*outs.ready)
     {
         throw std::invalid_argument("WannierCenters: mean-field result is not "
@@ -183,7 +179,7 @@ WannierResult WannierCenters::compute(const MeanFieldOutputs& outs, const cpu::F
 
     bool converged = false;
     int sweeps = 0;
-    for (int sw = 0; sw < max_sweeps; ++sw)
+    for (int sw = 0; sw < max_iter_; ++sw)
     {
         ++sweeps;
         double max_abs_gamma = 0.0;
@@ -225,7 +221,7 @@ WannierResult WannierCenters::compute(const MeanFieldOutputs& outs, const cpu::F
                 mo_first(Co, r_ao, R);
             }
         }
-        if (max_abs_gamma < tol)
+        if (max_abs_gamma < tol_)
         {
             converged = true;
             break;

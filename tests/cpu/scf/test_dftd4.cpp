@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
 #include <cmath>
 #include <gtest/gtest.h>
+#include <limits>
 
 namespace
 {
@@ -112,9 +113,25 @@ TEST(Dftd4, FixedChargeDispersionRejectsMissingGfn2References)
     }
 }
 
+TEST(D4, SettersStoreValuesAndRejectInvalidOnes)
+{
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    D4 method;
+    method.set_damping(1.0, 0.9, 0.4, 5.0);
+    EXPECT_EQ(method.s8(), 0.9);
+    EXPECT_EQ(method.a2(), 5.0);
+    EXPECT_THROW(method.set_damping(1.0, nan, 0.4, 5.0), std::invalid_argument);
+    EXPECT_THROW(method.set_three_body(nan), std::invalid_argument);
+    EXPECT_THROW(method.set_charge(nan), std::invalid_argument);
+    EXPECT_THROW(method.set_reference_weighting(3, 2, 0), std::invalid_argument);
+    EXPECT_EQ(method.s8(), 0.9);
+    EXPECT_EQ(method.wf(), 6.0);
+}
+
 TEST(D4, EnergyVanishesWithoutAnInteractingPair)
 {
-    const D4 method{.s9 = 1};
+    D4 method;
+    method.set_three_body(1);
     EXPECT_EQ(method.calc_energy(cpu::Frame(0)), 0);
     cpu::Frame atom(1);
     atom.span(kAtom_atomic_number)[0] = 8;
@@ -132,12 +149,13 @@ TEST(D4, EnergyRejectsUnsupportedSpecies)
 {
     cpu::Frame f(1);
     f.span(kAtom_atomic_number)[0] = 95;
-    EXPECT_THROW(D4{}.calc_energy(f), std::runtime_error);
+    EXPECT_THROW((void)D4{}.calc_energy(f), std::runtime_error);
 }
 
 TEST(D4, ForcesVanishWithoutAnInteractingPair)
 {
-    const D4 method{.s9 = 1};
+    D4 method;
+    method.set_three_body(1);
     EXPECT_TRUE(method.calc_forces(cpu::Frame(0)).empty());
     cpu::Frame atom(1);
     atom.span(kAtom_atomic_number)[0] = 8;
@@ -151,7 +169,7 @@ TEST(D4, ForcesRejectUnsupportedSpecies)
 {
     cpu::Frame f(1);
     f.span(kAtom_atomic_number)[0] = 0;
-    EXPECT_THROW(D4{}.calc_forces(f), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(D4{}.calc_forces(f)), std::runtime_error);
 }
 
 TEST(D4, ForcesDifferentiateChargeResponseAndNeutralTriples)
@@ -170,10 +188,11 @@ TEST(D4, ForcesDifferentiateChargeResponseAndNeutralTriples)
     double atm[2];
     for (int q : {0, 1})
     {
-        D4 method{.charge = static_cast<double>(q)};
+        D4 method;
+        method.set_charge(q);
         for (int s9 : {0, 1})
         {
-            method.s9 = s9;
+            method.set_three_body(s9);
             const auto forces = method.calc_forces(f);
             ASSERT_EQ(forces.size(), 3u);
             constexpr double h = 1e-4;
@@ -212,7 +231,8 @@ TEST(D4, ForcesFollowTranslatedAndPermutedAtoms)
         b.span(kAtom_x)[j] = i + 4;
         b.span(kAtom_y)[j] = i * i - 2;
     }
-    const D4 method{.s9 = 1};
+    D4 method;
+    method.set_three_body(1);
     const auto fa = method.calc_forces(a);
     const auto fb = method.calc_forces(b);
     ASSERT_EQ(fa.size(), 3u);

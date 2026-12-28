@@ -42,7 +42,7 @@ TEST(TDA, ForcesRejectsInvalidArgumentsBeforeReference)
 TEST(TDA, RunRejectsTauDependentRangeSeparatedHybrid)
 {
     cpu::scf::RKS method(cpu::scf::BasisSet::STO3G, cpu::xc::XCType::WB97M);
-    EXPECT_THROW((cpu::scf::TDA<cpu::scf::RKS>{method}.solve(1)), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(cpu::scf::TDA<cpu::scf::RKS>{method}.solve(1)), std::invalid_argument);
 }
 
 // ScaledSlater supports energy and first derivatives only: rejected before
@@ -50,23 +50,23 @@ TEST(TDA, RunRejectsTauDependentRangeSeparatedHybrid)
 TEST(TDA, RunRejectsProviderWithoutSecondOrderKernel)
 {
     cpu::scf::UKS uks(cpu::scf::BasisSet::STO3G, 9, 7, std::make_shared<xc_example::ScaledSlater>());
-    EXPECT_THROW((cpu::scf::TDA<cpu::scf::UKS>{uks}.solve(1)), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(cpu::scf::TDA<cpu::scf::UKS>{uks}.solve(1)), std::invalid_argument);
     cpu::scf::RKS method(cpu::scf::BasisSet::STO3G, std::make_shared<xc_example::ScaledSlater>());
-    EXPECT_THROW((cpu::scf::TDA<cpu::scf::RKS>{method}.solve(1)), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(cpu::scf::TDA<cpu::scf::RKS>{method}.solve(1)), std::invalid_argument);
 }
 
 TEST(TDA, RunRejectsReferenceThatHasNotRun)
 {
     cpu::scf::UKS uks(cpu::scf::BasisSet::STO3G, 9, 7);
-    EXPECT_THROW((cpu::scf::TDA<cpu::scf::UKS>{uks}.solve(1)), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(cpu::scf::TDA<cpu::scf::UKS>{uks}.solve(1)), std::runtime_error);
     cpu::scf::UHF uhf(cpu::scf::BasisSet::STO3G, 1, 0);
-    EXPECT_THROW((cpu::scf::TDA<cpu::scf::UHF>{uhf}.solve(1)), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(cpu::scf::TDA<cpu::scf::UHF>{uhf}.solve(1)), std::runtime_error);
     for (auto xc : {cpu::xc::XCType::PBE, cpu::xc::XCType::CAMB3LYP})
     {
         cpu::scf::RKS method(cpu::scf::BasisSet::STO3G, xc);
         using cpu::scf::ExcitationChannel;
         for (auto ch : {ExcitationChannel::singlet, ExcitationChannel::triplet})
-            EXPECT_THROW((cpu::scf::TDA<cpu::scf::RKS>{method}.solve(1, ch)), std::runtime_error);
+            EXPECT_THROW(static_cast<void>(cpu::scf::TDA<cpu::scf::RKS>{method}.solve(1, ch)), std::runtime_error);
     }
 }
 
@@ -76,26 +76,26 @@ TEST(TDDFT, RunRejectsRangeSeparatedHybridBeforeReference)
     using cpu::scf::ExcitationChannel;
     for (ExcitationChannel ch : {ExcitationChannel::singlet, ExcitationChannel::triplet})
     {
-        EXPECT_THROW((cpu::scf::TDDFT<cpu::scf::RKS>{method}.solve(1, ch)), std::invalid_argument);
+        EXPECT_THROW(static_cast<void>(cpu::scf::TDDFT<cpu::scf::RKS>{method}.solve(1, ch)), std::invalid_argument);
     }
 }
 
 TEST(TDDFT, RunRejectsProviderWithoutSecondOrderKernel)
 {
     cpu::scf::RKS method(cpu::scf::BasisSet::STO3G, std::make_shared<xc_example::ScaledSlater>());
-    EXPECT_THROW((cpu::scf::TDDFT<cpu::scf::RKS>{method}.solve(1)), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(cpu::scf::TDDFT<cpu::scf::RKS>{method}.solve(1)), std::invalid_argument);
 }
 
 TEST(TDDFT, CvsRequiresSolvedReference)
 {
     cpu::scf::RKS method(cpu::scf::BasisSet::STO3G, cpu::xc::XCType::PBE);
-    EXPECT_THROW((cpu::scf::TDDFT<cpu::scf::RKS>{method}.cvs(1, 1)), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(cpu::scf::TDDFT<cpu::scf::RKS>{method}.cvs(1, 1)), std::runtime_error);
 }
 
 TEST(TDDFT, RewRejectsRangeSeparatedHybridBeforeReference)
 {
     cpu::scf::RKS method(cpu::scf::BasisSet::STO3G, cpu::xc::XCType::CAMB3LYP);
-    EXPECT_THROW((cpu::scf::TDDFT<cpu::scf::RKS>{method}.rew(1, 0., 10.)), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(cpu::scf::TDDFT<cpu::scf::RKS>{method}.rew(1, 0., 10.)), std::invalid_argument);
 }
 
 #endif // ATV_HAS_HF

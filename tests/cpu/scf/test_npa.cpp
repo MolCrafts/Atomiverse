@@ -146,11 +146,11 @@ TEST(NpaBasis, PopulationsRejectInvalidMetricsAndAmbiguousPartitions)
 {
     NpaBasis basis{{1, 1}, {{0, 0, 0, 1, {{0}}}, {1, 0, 0, 1, {{1}}}}, 2};
     const SlaterDeterminant det{RealMatrix{{1.}, {0.}}, {0.}, {1.}, 1};
-    EXPECT_THROW(basis.populations(xt::eye<double>(3), det), std::invalid_argument);
-    EXPECT_THROW(basis.populations({{1, 1}, {1, 1}}, det), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(basis.populations(xt::eye<double>(3), det)), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(basis.populations({{1, 1}, {1, 1}}, det)), std::runtime_error);
     basis.groups = {{0, 0, 1, 2, {{0}, {1}}}};
     const SlaterDeterminant tied{xt::eye<double>(2), {0., 0.}, {1., 1.}, 2};
-    EXPECT_THROW(basis.populations(xt::eye<double>(2), tied), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(basis.populations(xt::eye<double>(2), tied)), std::runtime_error);
 }
 } // namespace internal
 } // namespace ATV::cpu::scf

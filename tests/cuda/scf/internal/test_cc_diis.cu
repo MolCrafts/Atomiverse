@@ -22,7 +22,7 @@ TEST(CcDiis, MixAmplitudesRetriesSingularityAndTailOverflowAcrossWrap)
     cudaGraphExec_t exec;
     ASSERT_EQ(cudaSuccess, cudaStreamCreate(&stream));
     ASSERT_EQ(cudaSuccess, cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
-    mix_amplitudes(&device->state, n, device->errors, device->history, device->out, stream);
+    mix_amplitudes(&device->state, 8, n, device->errors, device->history, device->out, stream);
     ASSERT_EQ(cudaSuccess, cudaStreamEndCapture(stream, &graph));
     ASSERT_EQ(cudaSuccess, cudaGraphInstantiate(&exec, graph, 0));
     for (bool overflow : {false, true})

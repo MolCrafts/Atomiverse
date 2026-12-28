@@ -21,14 +21,14 @@ using namespace ATV;
 TEST(Polarizability, RunRejectsReferenceThatHasNotRun)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    EXPECT_THROW(cpu::scf::Polarizability<cpu::scf::RHF>{rhf}.run(), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(cpu::scf::Polarizability<cpu::scf::RHF>{rhf}.run()), std::runtime_error);
 }
 
 TEST(Stability, RunRejectsReferenceThatHasNotRun)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     using Stab = cpu::scf::Stability<cpu::scf::RHF>;
-    EXPECT_THROW(Stab{rhf}.run(), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(Stab{rhf}.run()), std::runtime_error);
 }
 
 TEST(Hessian, RunRejectsDensityFittedRHFBeforeSCF)
@@ -58,12 +58,12 @@ TEST(Hessian, RunRejectsUnsupportedMP2ReferencesBeforeSCF)
     RHF rhf{BasisSet::STO3G};
     MP2 mp{rhf};
     Hessian h{mp};
-    mp.frozen = 1;
+    mp.set_frozen(1);
     EXPECT_THROW(h.run(frame), std::invalid_argument);
-    mp.frozen = 0;
-    mp.ss_scale = 0;
+    mp.set_frozen(0);
+    mp.set_spin_scaling(1, 0);
     EXPECT_THROW(h.run(frame), std::invalid_argument);
-    mp.ss_scale = 1;
+    mp.set_spin_scaling(1, 1);
     rhf.set_density_fitting(RI::JK);
     EXPECT_THROW(h.run(frame), std::invalid_argument);
     rhf.set_density_fitting(RI::None);

@@ -34,7 +34,7 @@ struct Amplitudes
                     for (int s = 0; s < 5; ++s)
                         ints.ERI(p, q, r, s) = m(p, q) * m(r, s);
         const SlaterDeterminant det(xt::eye<double>(5), eps, {1, 1, 0, 0, 0}, 2);
-        CcsdSpatialCycle cycle(ints.view(), det, -3.0, false);
+        CcsdSpatialCycle cycle(ints.view(), det, -3.0, 0);
         for (int step = 0; step < 2; ++step)
         {
             cycle.update();

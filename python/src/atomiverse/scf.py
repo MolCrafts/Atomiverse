@@ -78,9 +78,10 @@ Example::
 Constructors
 ------------
 
-``CPCM(basis, eps=78.4, radii_scale=1.2, charge=0, tol=1e-9, max_iter=100)``
+``CPCM(basis, eps=78.4, charge=0, tol=1e-9, max_iter=100)``
     Closed-shell molecular RHF with a self-consistent reaction field.
-    The dielectric and modified Bondi radius scale must be finite and positive.
+    ``set_radii_scale(1.2)`` scales the Bondi radii. It and ``eps`` must be
+    finite and positive.
     The cavity supports only H, He, C, N, O, F, Ne, P, S, Cl and Br.
     For any other element, ``calc_energy(frame)`` raises ``ValueError`` even if the
     basis set covers it. The basis must also cover every atom.
@@ -166,32 +167,32 @@ Constructors
     gives the lowest singlet and triplet roots in Hartree, stability flags
     and an owned alpha orbital seed in ``rotated_C``.
 
-``MP2(rhf, frozen=0, *, os_scale=1.0, ss_scale=1.0)`` / ``CudaMP2(rhf, frozen=0)``
+``MP2(rhf)`` / ``CudaMP2(rhf)``
     Pass an RHF, UHF, ROHF or CudaRHF reference to ``MP2``.
     For open shells, use ``UMP2(uhf)`` or ``ROMP2(rohf)`` directly.
-    Both require frozen=0 and unit scales. ROHF uses unprojected
+    Both correlate all electrons. ROHF uses unprojected
     doubles with diagonal spin-Fock denominators (no iterative singles).
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
     ``calc_energy(frame)`` performs fresh HF followed by MP2.
-    For RHF, finite coefficients weight the raw channels as
+    ``set_spin_scaling(os_scale, ss_scale)`` weights the raw channels as
     ``e_corr = os_scale * e_corr_os + ss_scale * e_corr_ss``.
-    Use (1.2, 1/3) for SCS or (1.3, 0) for SOS. CudaRHF requires both
-    coefficients to be 1 in this Python interface.
+    Use (1.2, 1/3) for SCS or (1.3, 0) for SOS.
     On CPU both fitted RHF modes reuse the same auxiliary basis for RI-MP2
     and set ``result.ri`` to true. The fit is rebuilt for each new geometry.
     The total, correlation, opposite-spin and same-spin energies in
     ``MP2Result`` and the reference energy from ``rhf.energy()`` are in Hartree.
     ``frame.meta["energy"]`` holds the correlated total in the Frame's declared
-    units (eV for ``electronic``, kcal/mol for ``real``). ``frozen`` excludes that many
-    of the lowest occupied orbitals from the correlation sum.
+    units (eV for ``electronic``, kcal/mol for ``real``). ``set_frozen(n)`` excludes the
+    ``n`` lowest occupied orbitals from the correlation sum.
 
 ``MP2Hessian(mp2).run(frame)``
     Differentiate canonical all-electron RHF-MP2 forces at ±0.0001 Bohr
     in a Cartesian basis. Return an unweighted (3N, 3N) matrix in eV/Å²
     and write the original geometry's total energy in Frame units.
 
-``SelectedCI(rhf, select_cutoff=1e-3, ci_coeff_cutoff=1e-4)``
+``SelectedCI(rhf)``
     Run fresh molecular RHF and one adaptive variational ground state.
+    ``set_selection(select_cutoff, ci_coeff_cutoff)`` sets the size of the space.
     The result holds Hartree energies, sorted spin masks and amplitudes.
 
 ``ADC(rhf)``
@@ -205,24 +206,28 @@ Constructors
     Use ``ea_adc2(n_states=1)`` for signed attachment energies and paired
     spin-summed pole strengths in ``EAADC2Result.spec_factor``.
 
-``CC2(rhf, diis=True, tol=1e-10, max_iter=100)``
+``CC2(rhf)``
     Each ``calc_energy(frame)`` repeats closed-shell RHF and returns a ``CC2Result``
     with ``e_corr`` and ``e_tot`` in Hartree, ``iterations`` and ``converged``.
     The Frame receives the total in its own units. No gradients are computed.
-    Set ``diis=False`` for Jacobi. Failure to converge raises ``ValueError``.
+    ``set_convergence(tol)``, ``set_max_iter(max_iter)`` and ``set_diis(history)``
+    tune the amplitude iteration, and ``set_diis(0)`` leaves plain Jacobi updates.
+    Failure to converge raises ``ValueError``.
 
-``MP3(rhf, frozen=0)``
+``MP3(rhf)``
     Canonical CPU MP3 on an ``RHF`` reference. Each ``calc_energy(frame)`` performs
     fresh RHF followed by MP3. It returns an ``MP3Result`` with total energy,
     total correlation energy and its second- and third-order contributions
     in Hartree. The correlated total is written to ``frame.meta["energy"]``
-    in eV. ``frozen`` excludes the lowest occupied orbitals as in ``MP2``.
+    in eV. ``set_frozen(n)`` excludes the lowest occupied orbitals as in ``MP2``.
 
-``CASSCF(rhf, ncas, nelecas[, orb_tol, max_macro])``
+``CASSCF(rhf, ncas, nelecas[, weights])``
     Optimize closed-shell orbitals and active-space CI coefficients.
     The method keeps the RHF reference alive and solves it afresh on each
     call. The read-only result reports ``e_casscf`` and ``e_corr`` in Hartree.
     The Frame receives the optimized total in its own units. Energy only.
+    ``set_convergence(tol)`` bounds the orbital gradient in Hartree and
+    ``set_max_iter(max_iter)`` the macro-iterations.
 
 ``DirectRPA(rhf)``
     Retains a closed-shell RHF reference. After a converged ``rhf.calc_energy(frame)``,
@@ -351,19 +356,17 @@ class TDA(_cpp.TDA):
 
 
 class MP2(_cpp.MP2):
-    """MP2 on RHF, UHF or ROHF. Open shells require all electrons and unit scales."""
+    """MP2 on RHF, UHF or ROHF. Open shells correlate all electrons."""
 
-    def __new__(cls, rhf, frozen=0, *, os_scale=1.0, ss_scale=1.0):
+    def __new__(cls, rhf):
         if isinstance(rhf, _cpp.RHF):
             return super().__new__(cls)
-        if os_scale != 1.0 or ss_scale != 1.0:
-            raise ValueError("Python MP2 spin scaling requires a CPU RHF reference")
         if isinstance(rhf, _cpp.UHF):
-            return _cpp.UMP2(rhf, frozen)
+            return _cpp.UMP2(rhf)
         if isinstance(rhf, _cpp.ROHF):
-            return _cpp.ROMP2(rhf, frozen)
+            return _cpp.ROMP2(rhf)
         if hasattr(_cpp, "CudaRHF") and isinstance(rhf, CudaRHF):
-            return CudaMP2(rhf, frozen=frozen)
+            return CudaMP2(rhf)
         raise TypeError("MP2 requires an RHF, UHF, ROHF or CudaRHF reference")
 
 

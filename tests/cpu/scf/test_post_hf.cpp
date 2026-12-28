@@ -52,30 +52,49 @@ TEST(MP2, RunPropagatesRefusalOfReferenceRun)
 
 // ── CASSCF ────────────────────────────────────────────────────────────────
 
-TEST(CASSCF, ConstructorDefaultsOrbitalToleranceAndMacroCap)
+TEST(CASSCF, ConstructorDerivesToleranceAndCapFromTheReference)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     rhf.set_convergence(1e-12);
-    Casscf loose{rhf, /*ncas=*/2, /*nelecas_in=*/2};
-    EXPECT_DOUBLE_EQ(loose.orb_tol, 1e-8);
-    EXPECT_EQ(loose.max_macro, 50);
+    Casscf single{rhf, /*ncas=*/2, /*nelecas=*/4};
+    EXPECT_EQ(single.ncas(), 2);
+    EXPECT_EQ(single.nelecas(), 4);
+    EXPECT_TRUE(single.weights().empty());
+    EXPECT_DOUBLE_EQ(single.tol(), 1e-8);
+    EXPECT_EQ(single.max_iter(), 50);
+    rhf.set_convergence(1e-6);
+    EXPECT_DOUBLE_EQ(single.tol(), 1e-6);
+    // An average of roots needs the tight gradient and many more steps.
+    const Casscf average{rhf, 2, 2, {0.5, 0.5}};
+    EXPECT_EQ(average.weights(), (std::vector<double>{0.5, 0.5}));
+    EXPECT_DOUBLE_EQ(average.tol(), 1e-8);
+    EXPECT_EQ(average.max_iter(), 500);
 }
 
-TEST(CASSCF, ConstructorStoresActiveSpaceToleranceAndMacroCap)
+TEST(CASSCF, SetConvergenceReplacesTheDerivedToleranceAndRejectsBadValues)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Casscf mc{rhf, /*ncas=*/2, /*nelecas_in=*/4, /*orb_tol_in=*/1e-6,
-              /*max_macro_in=*/12};
-    EXPECT_EQ(mc.ncas, 2);
-    EXPECT_EQ(mc.nelecas, 4);
-    EXPECT_DOUBLE_EQ(mc.orb_tol, 1e-6);
-    EXPECT_EQ(mc.max_macro, 12);
+    Casscf mc{rhf, 2, 2};
+    mc.set_convergence(1e-6);
+    EXPECT_DOUBLE_EQ(mc.tol(), 1e-6);
+    for (double tol : {0., -1., static_cast<double>(NAN), static_cast<double>(INFINITY)})
+        EXPECT_THROW(mc.set_convergence(tol), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(mc.tol(), 1e-6);
+}
+
+TEST(CASSCF, SetMaxIterReplacesTheDerivedCapAndRejectsZero)
+{
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    Casscf mc{rhf, 2, 2};
+    mc.set_max_iter(12);
+    EXPECT_EQ(mc.max_iter(), 12);
+    EXPECT_THROW(mc.set_max_iter(0), std::invalid_argument);
 }
 
 TEST(CASSCF, ConstructorRejectsEmptyActiveSpace)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    EXPECT_THROW(Casscf(rhf, /*ncas=*/0, /*nelecas_in=*/2), std::invalid_argument);
+    EXPECT_THROW(Casscf(rhf, /*ncas=*/0, /*nelecas=*/2), std::invalid_argument);
 }
 
 TEST(CASSCF, ConstructorChecksEnsembleWeights)
@@ -90,16 +109,14 @@ TEST(CASSCF, ConstructorChecksEnsembleWeights)
 TEST(CASSCF, DefaultBudgetIsMacroCap)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Casscf mc{rhf, /*ncas=*/2, /*nelecas_in=*/4, /*orb_tol_in=*/1e-6,
-              /*max_macro_in=*/12};
-    EXPECT_EQ(mc.default_budget(), mc.max_macro);
+    Casscf mc{rhf, /*ncas=*/2, /*nelecas=*/4};
+    EXPECT_EQ(mc.default_budget(), mc.max_iter());
 }
 
 TEST(CASSCF, ConvergedIsFalseBeforeRun)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Casscf mc{rhf, /*ncas=*/2, /*nelecas_in=*/4, /*orb_tol_in=*/1e-6,
-              /*max_macro_in=*/12};
+    Casscf mc{rhf, /*ncas=*/2, /*nelecas=*/4};
     EXPECT_FALSE(mc.converged());
 }
 
@@ -112,8 +129,7 @@ TEST(CASSCF, PlanHoldsOneStagePerMcPhaseAndOrbitalCriterion)
     static_assert(!std::is_base_of_v<cpu::Component, Casscf>, "cpu::scf::CASSCF must not be a Component");
 
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Casscf mc{rhf, /*ncas=*/2, /*nelecas_in=*/4, /*orb_tol_in=*/1e-6,
-              /*max_macro_in=*/12};
+    Casscf mc{rhf, /*ncas=*/2, /*nelecas=*/4};
     atv_test::scf::expect_plan_has_one_stage_per_phase(
         mc,
         std::array<ATV::mc::Phase, 4>{ATV::mc::Phase::rotate, ATV::mc::Phase::casci, ATV::mc::Phase::gradient,
@@ -124,30 +140,28 @@ TEST(CASSCF, PlanHoldsOneStagePerMcPhaseAndOrbitalCriterion)
 
 // ── CCSD ──────────────────────────────────────────────────────────────────
 
-TEST(CCSD, ConstructorStoresDiisFrozenCoreToleranceAndIterationCap)
+TEST(CCSD, SetFrozenRejectsNegativeCounts)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Ccsd ccsd{rhf, /*diis=*/false, /*frozen=*/1, /*tol=*/1e-8,
-              /*max_iter_in=*/40};
-    EXPECT_FALSE(ccsd.diis);
-    EXPECT_EQ(ccsd.frozen, 1);
-    EXPECT_DOUBLE_EQ(ccsd.tol, 1e-8);
-    EXPECT_EQ(ccsd.max_iter, 40);
+    Ccsd ccsd{rhf};
+    EXPECT_EQ(ccsd.frozen(), 0);
+    ccsd.set_frozen(1);
+    EXPECT_EQ(ccsd.frozen(), 1);
+    EXPECT_THROW(ccsd.set_frozen(-1), std::invalid_argument);
 }
 
 TEST(CCSD, DefaultBudgetIsIterationCap)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Ccsd ccsd{rhf, /*diis=*/false, /*frozen=*/1, /*tol=*/1e-8,
-              /*max_iter_in=*/40};
-    EXPECT_EQ(ccsd.default_budget(), ccsd.max_iter);
+    Ccsd ccsd{rhf};
+    ccsd.set_max_iter(40);
+    EXPECT_EQ(ccsd.default_budget(), 40);
 }
 
 TEST(CCSD, ConvergedIsFalseBeforeRun)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Ccsd ccsd{rhf, /*diis=*/false, /*frozen=*/1, /*tol=*/1e-8,
-              /*max_iter_in=*/40};
+    Ccsd ccsd{rhf};
     EXPECT_FALSE(ccsd.converged());
 }
 
@@ -160,8 +174,7 @@ TEST(CCSD, PlanHoldsOneStagePerCcPhaseAndAmplitudeCriterion)
     static_assert(!std::is_base_of_v<cpu::Component, Ccsd>, "cpu::scf::CCSD must not be a Component");
 
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Ccsd ccsd{rhf, /*diis=*/false, /*frozen=*/1, /*tol=*/1e-8,
-              /*max_iter_in=*/40};
+    Ccsd ccsd{rhf};
     atv_test::scf::expect_plan_has_one_stage_per_phase(
         ccsd,
         std::array<ATV::cc::Phase, 4>{ATV::cc::Phase::update, ATV::cc::Phase::mix, ATV::cc::Phase::energy,
@@ -172,7 +185,8 @@ TEST(CCSD, PlanHoldsOneStagePerCcPhaseAndAmplitudeCriterion)
 TEST(AmplitudeConverged, VerdictRequiresResidualStrictlyBelowTolerance)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Ccsd ccsd{rhf, true, 0, 1e-8};
+    Ccsd ccsd{rhf};
+    ccsd.set_convergence(1e-8);
     const auto& criteria = ccsd.plan().lifecycle_only;
     ASSERT_EQ(criteria.size(), 1u);
     auto* criterion = dynamic_cast<cpu::Criterion*>(criteria.front());
@@ -182,17 +196,17 @@ TEST(AmplitudeConverged, VerdictRequiresResidualStrictlyBelowTolerance)
     cpu::Context context;
     ConvergenceMetrics metrics;
     const cpu::LoopState state{0, frame, context, metrics};
-    metrics.residual = ccsd.tol;
+    metrics.residual = ccsd.tol();
     EXPECT_EQ(criterion->verdict(state), Verdict::Continue);
-    metrics.residual = std::nextafter(ccsd.tol, 0.0);
+    metrics.residual = std::nextafter(ccsd.tol(), 0.0);
     EXPECT_EQ(criterion->verdict(state), Verdict::Converged);
 }
 
 TEST(CCSD, ForcesRejectsFrozenCoreBeforeSolve)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Ccsd ccsd{rhf, /*diis=*/false, /*frozen=*/1, /*tol=*/1e-8,
-              /*max_iter_in=*/40};
+    Ccsd ccsd{rhf};
+    ccsd.set_frozen(1);
     cpu::Frame frame;
     try
     {
@@ -208,33 +222,26 @@ TEST(CCSD, ForcesRejectsFrozenCoreBeforeSolve)
 TEST(CCSD, EomEeCcsdRejectsFrozenCoreBeforeSolve)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Ccsd ccsd{rhf, /*diis=*/true, /*frozen=*/1};
+    Ccsd ccsd{rhf};
+    ccsd.set_frozen(1);
     cpu::Frame frame;
     EXPECT_THROW(ccsd.eom_ee_ccsd(frame), std::invalid_argument);
 }
 
 // ── CC2 ───────────────────────────────────────────────────────────────────
 
-TEST(CC2, ConstructorStoresDiisToleranceAndIterationCap)
-{
-    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Cc2 cc2{rhf, /*diis=*/false, /*tol=*/1e-8, /*max_iter_in=*/40};
-    EXPECT_FALSE(cc2.diis);
-    EXPECT_DOUBLE_EQ(cc2.tol, 1e-8);
-    EXPECT_EQ(cc2.max_iter, 40);
-}
-
 TEST(CC2, DefaultBudgetIsIterationCap)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Cc2 cc2{rhf, /*diis=*/false, /*tol=*/1e-8, /*max_iter_in=*/40};
-    EXPECT_EQ(cc2.default_budget(), cc2.max_iter);
+    Cc2 cc2{rhf};
+    cc2.set_max_iter(40);
+    EXPECT_EQ(cc2.default_budget(), 40);
 }
 
 TEST(CC2, ConvergedIsFalseBeforeRun)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Cc2 cc2{rhf, /*diis=*/false, /*tol=*/1e-8, /*max_iter_in=*/40};
+    Cc2 cc2{rhf};
     EXPECT_FALSE(cc2.converged());
 }
 
@@ -267,21 +274,12 @@ TEST(CC2, PlanHoldsOneStagePerCcPhaseAndAmplitudeCriterion)
     static_assert(!std::is_base_of_v<cpu::Component, Cc2>, "cpu::scf::CC2 must not be a Component");
 
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Cc2 cc2{rhf, /*diis=*/false, /*tol=*/1e-8, /*max_iter_in=*/40};
+    Cc2 cc2{rhf};
     atv_test::scf::expect_plan_has_one_stage_per_phase(
         cc2,
         std::array<ATV::cc::Phase, 4>{ATV::cc::Phase::update, ATV::cc::Phase::mix, ATV::cc::Phase::energy,
                                       ATV::cc::Phase::check},
         std::array<const char*, 4>{"cc2_update", "cc2_mix", "cc2_energy", "cc2_check"}, "cc2_amplitude");
-}
-
-TEST(CCSD, ConstructorRejectsUnrestrictedFrozenCoreAndInvalidBudget)
-{
-    cpu::scf::UHF mf{cpu::scf::BasisSet::STO3G, 5, 4};
-    using Method = cpu::scf::CCSD<cpu::scf::UHF>;
-    EXPECT_THROW((Method{mf, true, 1}), std::invalid_argument);
-    EXPECT_THROW((Method{mf, true, 0, 1e-10, 0}), std::invalid_argument);
-    EXPECT_THROW((Method{mf, true, 0, NAN}), std::invalid_argument);
 }
 
 TEST(CCSD, ForcesRefusesUhfBeforeReferenceSolve)

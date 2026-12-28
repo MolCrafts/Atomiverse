@@ -206,7 +206,9 @@ frame["atoms"] = atoms
 
 rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=300)
 rhf.set_convergence(rhf.tol, residual=1e-10)
-cc = scf.CCSD(rhf, tol=1e-12, max_iter=300)
+cc = scf.CCSD(rhf)
+cc.set_convergence(1e-12)
+cc.set_max_iter(300)
 ip = cc.eom_ip_ccsd(frame, n_states=3)
 ea = cc.eom_ea_ccsd(frame, n_states=2)
 for result in (ip, ea):

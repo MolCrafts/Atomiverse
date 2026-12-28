@@ -12,6 +12,7 @@ namespace ATV::cpu::scf
 // Canonical RHF form of the (T) triples. F_vo vanishes. Pack once so each
 // virtual triple needs only O(o^3) private storage, irrespective of the number
 // of virtuals.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
 double CcsdSpatialCycle::triples() const
 {
     if (no < 2 || nv < 2)
@@ -29,14 +30,14 @@ double CcsdSpatialCycle::triples() const
             for (int j = 0; j < no; ++j)
             {
                 for (int m = 0; m < no; ++m)
-                    ovoo[a * cube + (i * no + j) * no + m] = eri(i, no + a, j, m);
+                    ovoo[a * cube + (static_cast<std::size_t>(i) * no + j) * no + m] = eri(i, no + a, j, m);
             }
             for (int b = 0; b < nv; ++b)
             {
                 for (int f = 0; f < nv; ++f)
                     ovvv[((a * Nv + b) * No + i) * Nv + f] = eri(i, no + a, no + f, no + b);
                 for (int j = 0; j < no; ++j)
-                    doubles[(a * Nv + b) * oo + i * no + j] = t2(j, i, a, b);
+                    doubles[(a * Nv + b) * oo + static_cast<std::size_t>(i) * no + j] = t2(j, i, a, b);
             }
         }
     }
@@ -60,7 +61,9 @@ double CcsdSpatialCycle::triples() const
     double energy_t = 0.;
 #pragma omp parallel reduction(+ : energy_t)
     {
-        std::vector<double> w(cube), z(cube), tmp(cube);
+        std::vector<double> w(cube);
+        std::vector<double> z(cube);
+        std::vector<double> tmp(cube);
 #pragma omp for schedule(dynamic)
         for (int pair = 0; pair < nv * nv; ++pair)
         {

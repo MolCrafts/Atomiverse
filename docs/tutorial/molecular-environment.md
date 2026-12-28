@@ -160,7 +160,8 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
 gas = scf.RHF("6-31G*", tol=1e-10, max_iter=100)
-sol = scf.CPCM("6-31G*", eps=78.4, radii_scale=1.2, tol=1e-10, max_iter=100)
+sol = scf.CPCM("6-31G*", eps=78.4, tol=1e-10, max_iter=100)
+sol.set_radii_scale(1.2)  # the default
 gas.calc_energy(frame)
 sol.calc_energy(frame)
 if not (gas.converged() and sol.converged()):

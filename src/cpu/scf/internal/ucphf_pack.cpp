@@ -82,6 +82,21 @@ RealMatrix k_contraction(const xt::xtensor<double, 4>& eri, const RealMatrix& X)
     return K;
 }
 
+/// Coefficient columns and energies of the listed orbitals.
+void select_orbitals(const RealMatrix& C, const RealVector& eps, const std::vector<int>& orbitals, RealMatrix& C_out,
+                     RealVector& eps_out)
+{
+    const std::size_t n = C.shape(0);
+    C_out = xt::zeros<double>({n, orbitals.size()});
+    eps_out = xt::zeros<double>({orbitals.size()});
+    for (std::size_t p = 0; p < orbitals.size(); ++p)
+    {
+        eps_out(p) = eps(orbitals[p]);
+        for (std::size_t mu = 0; mu < n; ++mu)
+            C_out(mu, p) = C(mu, orbitals[p]);
+    }
+}
+
 } // namespace
 
 UCphfPack::UCphfPack(const SlaterDeterminant& det, const internal::IntegralView& pack,
@@ -142,38 +157,10 @@ UCphfPack::UCphfPack(const SlaterDeterminant& det, const internal::IntegralView&
 
     // Contiguous occ/virt columns (occupation order, not MO index order —
     // matches SOSCF/OrbitalHessian integer-occupation convention).
-    Co_a_ = xt::zeros<double>({n_, no_a_});
-    Cv_a_ = xt::zeros<double>({n_, nv_a_});
-    Co_b_ = xt::zeros<double>({n_, no_b_});
-    Cv_b_ = xt::zeros<double>({n_, nv_b_});
-    eps_oa_ = xt::zeros<double>({static_cast<std::size_t>(no_a_)});
-    eps_va_ = xt::zeros<double>({static_cast<std::size_t>(nv_a_)});
-    eps_ob_ = xt::zeros<double>({static_cast<std::size_t>(no_b_)});
-    eps_vb_ = xt::zeros<double>({static_cast<std::size_t>(nv_b_)});
-    for (int i = 0; i < no_a_; ++i)
-    {
-        eps_oa_(i) = ea(occ_a[static_cast<std::size_t>(i)]);
-        for (int mu = 0; mu < n_; ++mu)
-            Co_a_(mu, i) = Ca(mu, occ_a[static_cast<std::size_t>(i)]);
-    }
-    for (int a = 0; a < nv_a_; ++a)
-    {
-        eps_va_(a) = ea(virt_a[static_cast<std::size_t>(a)]);
-        for (int mu = 0; mu < n_; ++mu)
-            Cv_a_(mu, a) = Ca(mu, virt_a[static_cast<std::size_t>(a)]);
-    }
-    for (int i = 0; i < no_b_; ++i)
-    {
-        eps_ob_(i) = eb(occ_b[static_cast<std::size_t>(i)]);
-        for (int mu = 0; mu < n_; ++mu)
-            Co_b_(mu, i) = Cb(mu, occ_b[static_cast<std::size_t>(i)]);
-    }
-    for (int a = 0; a < nv_b_; ++a)
-    {
-        eps_vb_(a) = eb(virt_b[static_cast<std::size_t>(a)]);
-        for (int mu = 0; mu < n_; ++mu)
-            Cv_b_(mu, a) = Cb(mu, virt_b[static_cast<std::size_t>(a)]);
-    }
+    select_orbitals(Ca, ea, occ_a, Co_a_, eps_oa_);
+    select_orbitals(Ca, ea, virt_a, Cv_a_, eps_va_);
+    select_orbitals(Cb, eb, occ_b, Co_b_, eps_ob_);
+    select_orbitals(Cb, eb, virt_b, Cv_b_, eps_vb_);
 
     // MO-ERI blocks for (A+B) and for the RHS occ–occ contractions.
     ovov_aa_ = mo_transform(eri_, Cv_a_, Co_a_, Cv_a_, Co_a_); // (ai|bj)
@@ -215,44 +202,35 @@ UCphfPack::UCphfPack(const SlaterDeterminant& det, const internal::IntegralView&
             xt::view(S_vo_b_, x, xt::all(), xt::all()) = S_vo_b;
             xt::view(S_oo_b_, x, xt::all(), xt::all()) = S_oo_b;
 
-            // α RHS
-            for (int a = 0; a < nv_a_; ++a)
+            set_rhs_block_(x, 0, F_vo_a, S_vo_a, S_oo_a, S_oo_b, eps_oa_, vooo_aa_, vooo_ab_);
+            set_rhs_block_(x, rot_a_, F_vo_b, S_vo_b, S_oo_b, S_oo_a, eps_ob_, vooo_bb_, vooo_ba_);
+        }
+    }
+}
+
+void UCphfPack::set_rhs_block_(int x, int offset, const RealMatrix& F_vo, const RealMatrix& S_vo,
+                               const RealMatrix& S_same, const RealMatrix& S_other, const RealVector& eps_o,
+                               const xt::xtensor<double, 4>& vooo_same, const xt::xtensor<double, 4>& vooo_other)
+{
+    const int nv = static_cast<int>(F_vo.shape(0));
+    const int no = static_cast<int>(F_vo.shape(1));
+    const int no_other = static_cast<int>(S_other.shape(0));
+    for (int a = 0; a < nv; ++a)
+    {
+        for (int i = 0; i < no; ++i)
+        {
+            double b = F_vo(a, i) - eps_o(i) * S_vo(a, i);
+            for (int k = 0; k < no; ++k)
             {
-                for (int i = 0; i < no_a_; ++i)
-                {
-                    double b = F_vo_a(a, i) - eps_oa_(i) * S_vo_a(a, i);
-                    for (int k = 0; k < no_a_; ++k)
-                    {
-                        for (int l = 0; l < no_a_; ++l)
-                            b -= S_oo_a(k, l) * (vooo_aa_(a, i, k, l) - vooo_aa_(a, k, i, l));
-                    }
-                    for (int k = 0; k < no_b_; ++k)
-                    {
-                        for (int l = 0; l < no_b_; ++l)
-                            b -= S_oo_b(k, l) * vooo_ab_(a, i, k, l);
-                    }
-                    B_(x, a * no_a_ + i) = b;
-                }
+                for (int l = 0; l < no; ++l)
+                    b -= S_same(k, l) * (vooo_same(a, i, k, l) - vooo_same(a, k, i, l));
             }
-            // β RHS
-            for (int a = 0; a < nv_b_; ++a)
+            for (int k = 0; k < no_other; ++k)
             {
-                for (int i = 0; i < no_b_; ++i)
-                {
-                    double b = F_vo_b(a, i) - eps_ob_(i) * S_vo_b(a, i);
-                    for (int k = 0; k < no_b_; ++k)
-                    {
-                        for (int l = 0; l < no_b_; ++l)
-                            b -= S_oo_b(k, l) * (vooo_bb_(a, i, k, l) - vooo_bb_(a, k, i, l));
-                    }
-                    for (int k = 0; k < no_a_; ++k)
-                    {
-                        for (int l = 0; l < no_a_; ++l)
-                            b -= S_oo_a(k, l) * vooo_ba_(a, i, k, l);
-                    }
-                    B_(x, rot_a_ + a * no_b_ + i) = b;
-                }
+                for (int l = 0; l < no_other; ++l)
+                    b -= S_other(k, l) * vooo_other(a, i, k, l);
             }
+            B_(x, offset + a * no + i) = b;
         }
     }
 }
@@ -351,13 +329,20 @@ RealMatrix UCphfPack::dense_lhs_() const
     return A;
 }
 
+void UCphfPack::set_dense_threshold(int n_rotations)
+{
+    if (n_rotations < 0)
+        throw std::invalid_argument("UCphfPack: dense_threshold must be >= 0");
+    dense_threshold_ = n_rotations;
+}
+
 void UCphfPack::solve()
 {
     const int n3 = 3 * natm_;
     U_ = xt::zeros<double>({n3, n_rot_});
     iterations_ = 0;
 
-    if (n_rot_ <= dense_threshold)
+    if (n_rot_ <= dense_threshold_)
     {
         const RealMatrix Aplus = dense_lhs_();
         RealMatrix rhs = xt::zeros<double>({n_rot_, n3});

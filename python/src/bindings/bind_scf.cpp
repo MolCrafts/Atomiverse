@@ -56,6 +56,7 @@
 // The functional-name table is shared with the plane-wave binding (`PW.xc`),
 // so it lives in its own header rather than twice in this file.
 #include "basis_names.h"
+#include "bind_amplitude_iteration.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
@@ -629,24 +630,27 @@ void bind_scf(nb::module_& m)
     using ATV::cpu::scf::UKS;
 
     using ATV::cpu::scf::D4;
-    constexpr D4 defaults{};
     nb::class_<D4>(m, "D4",
-                   "Isolated D4 with BJ damping. Charge is in e, a2 in Bohr. "
-                   "Requires distinct atomic positions. PBE defaults with ATM off "
-                   "(s9=1 enables ATM).")
-        .def(nb::init<double, double, double, double, double, double, double, double, double>(), nb::kw_only(),
-             nb::arg("s6") = defaults.s6, nb::arg("s8") = defaults.s8, nb::arg("a1") = defaults.a1,
-             nb::arg("a2") = defaults.a2, nb::arg("ga") = defaults.ga, nb::arg("gc") = defaults.gc,
-             nb::arg("wf") = defaults.wf, nb::arg("charge") = defaults.charge, nb::arg("s9") = defaults.s9)
-        .def_ro("s6", &D4::s6)
-        .def_ro("s8", &D4::s8)
-        .def_ro("a1", &D4::a1)
-        .def_ro("a2", &D4::a2)
-        .def_ro("ga", &D4::ga)
-        .def_ro("gc", &D4::gc)
-        .def_ro("wf", &D4::wf)
-        .def_ro("charge", &D4::charge)
-        .def_ro("s9", &D4::s9)
+                   "Isolated D4 with BJ damping. Requires distinct atomic positions. "
+                   "Starts with the PBE parameters and without three-body terms.")
+        .def(nb::init<>())
+        .def("set_damping", &D4::set_damping, nb::arg("s6"), nb::arg("s8"), nb::arg("a1"), nb::arg("a2"),
+             "Set the damping of one functional: the C6 and C8 scales, the slope and the offset [Bohr].")
+        .def("set_three_body", &D4::set_three_body, nb::arg("s9"),
+             "Scale the three-body (ATM) term. 0 leaves it out, 1 is D4-ATM.")
+        .def("set_charge", &D4::set_charge, nb::arg("charge"), "Set the molecular charge [e].")
+        .def("set_reference_weighting", &D4::set_reference_weighting, nb::arg("ga"), nb::arg("gc"), nb::arg("wf"),
+             "Set the height and steepness of the charge scaling (>= 0) and "
+             "the width factor of the coordination Gaussians (> 0).")
+        .def_prop_ro("s6", &D4::s6)
+        .def_prop_ro("s8", &D4::s8)
+        .def_prop_ro("a1", &D4::a1)
+        .def_prop_ro("a2", &D4::a2)
+        .def_prop_ro("s9", &D4::s9)
+        .def_prop_ro("charge", &D4::charge)
+        .def_prop_ro("ga", &D4::ga)
+        .def_prop_ro("gc", &D4::gc)
+        .def_prop_ro("wf", &D4::wf)
         .def(
             "calc_energy",
             [](const D4& d4, const nb::object& frame) {
@@ -919,15 +923,19 @@ void bind_scf(nb::module_& m)
                      "Each scaled modified Bondi sphere starts with 302 Lebedev points.")
         .def(
             "__init__",
-            [](CPCM* self, const std::string& basis, double eps, double radii_scale, int charge, double tol,
-               int max_iter) {
-                CPCM solvated{
-                    {RHF{basis_from_name(basis), charge, tol, max_iter}, ATV::cpu::scf::SolventModel::CPCM, eps}};
-                solvated.solvent.set_radii_scale(radii_scale);
-                new (self) CPCM(std::move(solvated));
+            [](CPCM* self, const std::string& basis, double eps, int charge, double tol, int max_iter) {
+                new (self)
+                    CPCM{{RHF{basis_from_name(basis), charge, tol, max_iter}, ATV::cpu::scf::SolventModel::CPCM, eps}};
             },
-            nb::arg("basis"), nb::arg("eps") = 78.4, nb::arg("radii_scale") = 1.2, nb::arg("charge") = 0,
-            nb::arg("tol") = 1e-9, nb::arg("max_iter") = 100)
+            nb::arg("basis"), nb::arg("eps") = 78.4, nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
+            nb::arg("max_iter") = 100)
+        .def(
+            "set_radii_scale", [](CPCM& self, double radii_scale) { self.solvent.set_radii_scale(radii_scale); },
+            nb::arg("radii_scale"), "Scale the Bondi radii of the cavity (finite, > 0, 1.2).")
+        .def_prop_ro(
+            "eps", [](const CPCM& self) { return self.solvent.eps(); }, "Dielectric constant (dimensionless).")
+        .def_prop_ro(
+            "radii_scale", [](const CPCM& self) { return self.solvent.radii_scale(); }, "Scale of the Bondi radii.")
         .def(
             "calc_energy",
             [](CPCM& self, const nb::object& frame) {
@@ -1104,7 +1112,7 @@ void bind_scf(nb::module_& m)
         .def_ro("nao", &RTTrajectory::nao)
         .def_ro("samples", &RTTrajectory::samples);
     bind_rt_td<ATV::cpu::scf::RTTDHF, MethodHandle<RHF>>(m, "RTTDHF");
-    bind_restricted_mp<ATV::cpu::scf::MP2<RHF>, MethodHandle<RHF>, nullptr, true>(
+    bind_restricted_mp<ATV::cpu::scf::MP2<RHF>, MethodHandle<RHF>>(
         m, "MP2",
         "Closed-shell MP2. e_corr = os_scale * e_corr_os + ss_scale * "
         "e_corr_ss. Call rhf.set_density_fitting('J' or 'JK') to reuse the RHF fit for "
@@ -1187,20 +1195,9 @@ void bind_scf(nb::module_& m)
         .def_ro("e_tot", &CC2Result::e_tot)
         .def_ro("iterations", &CC2Result::iterations)
         .def_ro("converged", &CC2Result::converged);
-    nb::class_<CC2>(m, "CC2",
-                    "Closed-shell RHF CC2 energy without gradients. Set "
-                    "diis=False for Jacobi updates. "
-                    "tol bounds the largest absolute amplitude change.")
-        .def(
-            "__init__",
-            [](CC2* self, MethodHandle<RHF>& rhf, bool diis, double tol, int max_iter) {
-                new (self) CC2(rhf, diis, tol, max_iter);
-            },
-            nb::arg("rhf"), nb::arg("diis") = true, nb::arg("tol") = 1e-10, nb::arg("max_iter") = 100,
-            nb::keep_alive<1, 2>())
-        .def_prop_ro("diis", [](const CC2& self) { return self.solver.diis; })
-        .def_prop_ro("tol", [](const CC2& self) { return self.solver.tol; })
-        .def_prop_ro("max_iter", [](const CC2& self) { return self.solver.max_iter; })
+    nb::class_<CC2> cc2(m, "CC2", "Closed-shell RHF CC2 energy without gradients.");
+    bind_amplitude_iteration(cc2);
+    cc2.def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def("converged", [](const CC2& self) { return self.solver.converged(); })
         .def("calc_energy", &CC2::run<>, nb::arg("frame"),
              "Run fresh RHF and CC2. Return CC2Result in Hartree and write "
@@ -1277,15 +1274,27 @@ void bind_scf(nb::module_& m)
         .def_ro("iterations", &CASSCFResult::iterations)
         .def_ro("converged", &CASSCFResult::converged);
 
-    nb::class_<CasscfHandle>(m, "CASSCF",
-                             "Closed-shell orbital-optimized active-space energy. Keeps rhf alive. "
-                             "Without weights, orb_tol defaults to max(rhf.tol, 1e-8) Hartree and "
-                             "max_macro to 50. With weights, orb_tol defaults to 1e-8 Hartree "
-                             "and max_macro to 500.")
+    nb::class_<CasscfHandle>(m, "CASSCF", "Closed-shell orbital-optimized active-space energy. Keeps rhf alive.")
         .def(nb::init<MethodHandle<RHF>&, int, int>(), nb::arg("rhf"), nb::arg("ncas"), nb::arg("nelecas"),
              nb::keep_alive<1, 2>())
-        .def(nb::init<MethodHandle<RHF>&, int, int, double, int>(), nb::arg("rhf"), nb::arg("ncas"), nb::arg("nelecas"),
-             nb::arg("orb_tol"), nb::arg("max_macro"), nb::keep_alive<1, 2>())
+        .def(nb::init<MethodHandle<RHF>&, int, int, std::vector<double>>(), nb::arg("rhf"), nb::arg("ncas"),
+             nb::arg("nelecas"), nb::arg("weights"), nb::keep_alive<1, 2>(),
+             "Optimize a weighted average of the lowest Ms=0 roots (possibly "
+             "different spins). "
+             "Finite nonnegative weights must sum to one. Energies and packed "
+             "orbital gradient norm use Hartree.")
+        .def(
+            "set_convergence", [](CasscfHandle& self, double tol) { self.solver.set_convergence(tol); }, nb::arg("tol"),
+            "Set the tolerance on the orbital gradient [Hartree] (> 0). Not "
+            "set, it is max(rhf.tol, 1e-8), or 1e-8 with weights.")
+        .def(
+            "set_max_iter", [](CasscfHandle& self, int max_iter) { self.solver.set_max_iter(max_iter); },
+            nb::arg("max_iter"), "Set the macro-iteration cap (>= 1). Not set, it is 50, or 500 with weights.")
+        .def_prop_ro("ncas", [](const CasscfHandle& self) { return self.solver.ncas(); })
+        .def_prop_ro("nelecas", [](const CasscfHandle& self) { return self.solver.nelecas(); })
+        .def_prop_ro("weights", [](const CasscfHandle& self) { return self.solver.weights(); })
+        .def_prop_ro("tol", [](const CasscfHandle& self) { return self.solver.tol(); })
+        .def_prop_ro("max_iter", [](const CasscfHandle& self) { return self.solver.max_iter(); })
         .def(
             "calc_forces",
             [](CasscfHandle& self, const nb::object& frame) {
@@ -1295,13 +1304,6 @@ void bind_scf(nb::module_& m)
             nb::arg("frame"),
             "Stationary single-root nuclear forces (eV/Å), Cartesian RHF only. "
             "Writes energy and forces in Frame units.")
-        .def(nb::init<MethodHandle<RHF>&, int, int, std::vector<double>, double, int>(), nb::arg("rhf"),
-             nb::arg("ncas"), nb::arg("nelecas"), nb::arg("weights"), nb::arg("orb_tol") = 1e-8,
-             nb::arg("max_macro") = 500, nb::keep_alive<1, 2>(),
-             "Optimize a weighted average of the lowest Ms=0 roots (possibly "
-             "different spins). "
-             "Finite nonnegative weights must sum to one. Energies and packed "
-             "orbital gradient norm use Hartree.")
         .def("calc_energy", &CasscfHandle::run<>, nb::arg("frame"),
              "Solve RHF afresh and optimize the orbitals. Write the correlated "
              "total in Frame units and return CASSCFResult. RHF populations "
@@ -1323,53 +1325,54 @@ void bind_scf(nb::module_& m)
         .def_ro("workspace_bytes", &SelectedCIResult::workspace_bytes)
         .def_ro("converged", &SelectedCIResult::converged)
         .def_prop_ro(
-            "alpha", [](const SelectedCIResult& r) { return to_owned_array<Masks>(r.alpha(), {r.alpha().size()}); },
+            "alpha",
+            [](const SelectedCIResult& r) { return to_owned_array<Masks>(std::span(r.alpha), {r.alpha.size()}); },
             nb::rv_policy::move, "Sorted alpha masks. Bit zero is the lowest MO.")
         .def_prop_ro(
-            "beta", [](const SelectedCIResult& r) { return to_owned_array<Masks>(r.beta(), {r.beta().size()}); },
+            "beta", [](const SelectedCIResult& r) { return to_owned_array<Masks>(std::span(r.beta), {r.beta.size()}); },
             nb::rv_policy::move, "Sorted beta masks. Bit zero is the lowest MO.")
         .def_prop_ro(
             "coefficients",
-            [](const SelectedCIResult& r) {
-                return to_matrix_array(r.coefficients(), r.alpha().size(), r.beta().size());
-            },
+            [](const SelectedCIResult& r) { return to_matrix_array(r.coefficients, r.alpha.size(), r.beta.size()); },
             nb::rv_policy::move, "Normalized amplitudes with alpha rows and beta columns.");
 
     nb::class_<SelectedCI>(m, "SelectedCI",
                            "One variational ground state on molecular RHF. Selection, tolerances "
                            "and shift in Hartree. Pruning uses spin marginal norms.")
+        .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def(
-            "__init__",
-            [](SelectedCI* self, MethodHandle<RHF>& rhf, double select_cutoff, double ci_coeff_cutoff, double tol,
-               double start_tol, double tol_decay_rate, double level_shift, int max_space, int max_cycle,
-               int max_strings) {
-                SelectedCI handle(rhf);
-                auto& ci = handle.solver;
-                ci.select_cutoff = select_cutoff;
-                ci.ci_coeff_cutoff = ci_coeff_cutoff;
-                ci.tol = tol;
-                ci.start_tol = start_tol;
-                ci.tol_decay_rate = tol_decay_rate;
-                ci.level_shift = level_shift;
-                ci.max_space = max_space;
-                ci.max_cycle = max_cycle;
-                ci.max_strings = max_strings;
-                ATV::cpu::scf::internal::validate_selected_ci(ci, ATV::cpu::scf::internal::selected_ci_cpu_width);
-                new (self) SelectedCI(handle);
-            },
-            nb::arg("rhf"), nb::kw_only(), nb::arg("select_cutoff") = 1e-3, nb::arg("ci_coeff_cutoff") = 1e-4,
-            nb::arg("tol") = 1e-12, nb::arg("start_tol") = 3e-4, nb::arg("tol_decay_rate") = 0.3,
-            nb::arg("level_shift") = 1e-3, nb::arg("max_space") = 12, nb::arg("max_cycle") = 100,
-            nb::arg("max_strings") = 512, nb::keep_alive<1, 2>())
-        .def_prop_ro("select_cutoff", [](const SelectedCI& self) { return self.solver.select_cutoff; })
-        .def_prop_ro("ci_coeff_cutoff", [](const SelectedCI& self) { return self.solver.ci_coeff_cutoff; })
-        .def_prop_ro("tol", [](const SelectedCI& self) { return self.solver.tol; })
-        .def_prop_ro("start_tol", [](const SelectedCI& self) { return self.solver.start_tol; })
-        .def_prop_ro("tol_decay_rate", [](const SelectedCI& self) { return self.solver.tol_decay_rate; })
-        .def_prop_ro("level_shift", [](const SelectedCI& self) { return self.solver.level_shift; })
-        .def_prop_ro("max_space", [](const SelectedCI& self) { return self.solver.max_space; })
-        .def_prop_ro("max_cycle", [](const SelectedCI& self) { return self.solver.max_cycle; })
-        .def_prop_ro("max_strings", [](const SelectedCI& self) { return self.solver.max_strings; })
+            "set_selection",
+            [](SelectedCI& self, double select, double prune) { self.solver.set_selection(select, prune); },
+            nb::arg("select_cutoff"), nb::arg("ci_coeff_cutoff"),
+            "Set the integral threshold that adds determinants (>= 0, 1e-3) and "
+            "the spin norm that drops them ([0, 1), 1e-4).")
+        .def(
+            "set_convergence", [](SelectedCI& self, double tol) { self.solver.set_convergence(tol); }, nb::arg("tol"),
+            "Set the energy tolerance of the last solve ((0, 1), 1e-12).")
+        .def(
+            "set_start_tolerance",
+            [](SelectedCI& self, double start, double decay) { self.solver.set_start_tolerance(start, decay); },
+            nb::arg("start"), nb::arg("decay"),
+            "Set the tolerance before the first solve (> 0, 3e-4) and its factor per selection ((0, 1], 0.3).")
+        .def(
+            "set_davidson", [](SelectedCI& self, int space, double shift) { self.solver.set_davidson(space, shift); },
+            nb::arg("max_space"), nb::arg("level_shift"),
+            "Set the largest basis (2 to 1024, 12) and the denominator shift (> 0, 1e-3).")
+        .def(
+            "set_max_iter", [](SelectedCI& self, int max_iter) { self.solver.set_max_iter(max_iter); },
+            nb::arg("max_iter"), "Set the iteration cap of one diagonalization (>= 1, 100).")
+        .def(
+            "set_max_strings", [](SelectedCI& self, int strings) { self.solver.set_max_strings(strings); },
+            nb::arg("max_strings"), "Set the string capacity per spin (1 to 4096, 512).")
+        .def_prop_ro("select_cutoff", [](const SelectedCI& self) { return self.solver.select_cutoff(); })
+        .def_prop_ro("ci_coeff_cutoff", [](const SelectedCI& self) { return self.solver.ci_coeff_cutoff(); })
+        .def_prop_ro("tol", [](const SelectedCI& self) { return self.solver.tol(); })
+        .def_prop_ro("start_tol", [](const SelectedCI& self) { return self.solver.start_tol(); })
+        .def_prop_ro("tol_decay_rate", [](const SelectedCI& self) { return self.solver.tol_decay_rate(); })
+        .def_prop_ro("level_shift", [](const SelectedCI& self) { return self.solver.level_shift(); })
+        .def_prop_ro("max_space", [](const SelectedCI& self) { return self.solver.max_space(); })
+        .def_prop_ro("max_iter", [](const SelectedCI& self) { return self.solver.max_iter(); })
+        .def_prop_ro("max_strings", [](const SelectedCI& self) { return self.solver.max_strings(); })
         .def("calc_energy", &SelectedCI::run<>, nb::arg("frame"),
              "Run fresh RHF and adaptive CI. Return a SelectedCIResult and "
              "publish the total in Frame units.");
@@ -1525,17 +1528,13 @@ void bind_scf(nb::module_& m)
         .def_ro("ccsd_iterations", &EOMIPCCSDResult::ccsd_iterations)
         .def_ro("converged", &EOMIPCCSDResult::converged);
     using RestrictedCCSD = ReferenceRun<ATV::cpu::scf::CCSD<RHF>, MethodHandle<RHF>>;
-    nb::class_<RestrictedCCSD>(m, "CCSD",
-                               "Closed-shell CCSD. Freeze the lowest occupied orbitals in correlation "
-                               "only. Disable DIIS for Jacobi updates.")
+    nb::class_<RestrictedCCSD> ccsd(m, "CCSD", "Closed-shell CCSD.");
+    bind_amplitude_iteration(ccsd);
+    ccsd.def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def(
-            "__init__",
-            [](RestrictedCCSD* self, MethodHandle<RHF>& rhf, bool diis, double tol, int max_iter, int frozen) {
-                new (self) RestrictedCCSD(rhf, diis, frozen, tol, max_iter);
-            },
-            nb::arg("rhf"), nb::arg("diis") = true, nb::arg("tol") = 1e-10, nb::arg("max_iter") = 100,
-            nb::arg("frozen") = 0, nb::keep_alive<1, 2>())
-        .def_prop_ro("frozen", [](const RestrictedCCSD& self) { return self.solver.frozen; })
+            "set_frozen", [](RestrictedCCSD& self, int frozen) { self.solver.set_frozen(frozen); }, nb::arg("frozen"),
+            "Exclude the lowest occupied orbitals from the correlation (>= 0, 0). EOM needs 0.")
+        .def_prop_ro("frozen", [](const RestrictedCCSD& self) { return self.solver.frozen(); })
         .def(
             "ccsd_t",
             [](RestrictedCCSD& self, const nb::object& frame) {
@@ -1544,9 +1543,6 @@ void bind_scf(nb::module_& m)
             nb::arg("frame"),
             "Run fresh RHF and CCSD(T), publish the corrected Frame energy and "
             "return energies in Hartree.")
-        .def_prop_ro("diis", [](const RestrictedCCSD& self) { return self.solver.diis; })
-        .def_prop_ro("tol", [](const RestrictedCCSD& self) { return self.solver.tol; })
-        .def_prop_ro("max_iter", [](const RestrictedCCSD& self) { return self.solver.max_iter; })
         .def("converged", [](const RestrictedCCSD& self) { return self.solver.converged(); })
         .def(
             "eom_ea_ccsd",
@@ -1802,7 +1798,8 @@ void bind_scf(nb::module_& m)
             if (self.method.xc() != ATV::cpu::xc::XCType::B2PLYP)
                 throw std::invalid_argument("b2plyp requires RKS with xc='B2PLYP'");
             ReferenceRun<ATV::cpu::scf::MP2<RKS>, MethodHandle<RKS>> mp2(self);
-            mp2.solver.os_scale = mp2.solver.ss_scale = ATV::cpu::xc::hybrid_pt2_fraction(self.method.xc());
+            const double fraction = ATV::cpu::xc::hybrid_pt2_fraction(self.method.xc());
+            mp2.solver.set_spin_scaling(fraction, fraction);
             return mp2.run(frame);
         },
         nb::arg("frame"),

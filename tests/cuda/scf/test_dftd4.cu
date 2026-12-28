@@ -11,6 +11,15 @@ class D4 : public ::testing::Test
     cpu::Frame frame{5};
     cpu::scf::D4 cpu_method;
     ATV::cuda::scf::D4 gpu;
+    static cpu::scf::internal::D4Parameters* parameters(cpu::scf::internal::D4Parameters& method) { return &method; }
+    void set_both(double charge, double s9)
+    {
+        for (auto* method : {parameters(cpu_method), parameters(gpu)})
+        {
+            method->set_charge(charge);
+            method->set_three_body(s9);
+        }
+    }
     void SetUp() override
     {
         int numbers[] = {35, 17, 6, 8, 1};
@@ -29,8 +38,7 @@ TEST_F(D4, EnergyMatchesChargedAndNeutralCpu)
 {
     for (int j = 0; j < 4; ++j)
     {
-        gpu.charge = cpu_method.charge = j % 2;
-        gpu.s9 = cpu_method.s9 = j / 2;
+        set_both(j % 2, j / 2);
         frame.span(kAtom_x)[2] += 0.01;
         double ref = cpu_method.calc_energy(frame);
         EXPECT_NEAR(gpu.calc_energy(frame), ref, 1e-9 * std::abs(ref));
@@ -39,12 +47,12 @@ TEST_F(D4, EnergyMatchesChargedAndNeutralCpu)
 
 TEST_F(D4, ForcesMatchCpuAfterChangingSpeciesAndDamping)
 {
-    gpu.charge = cpu_method.charge = 1;
     for (int j = 0; j < 4; ++j)
     {
-        gpu.s9 = cpu_method.s9 = j / 2;
+        set_both(1, j / 2);
         frame.span(kAtom_atomic_number)[2] = 6 + j % 2;
-        gpu.ga = cpu_method.ga = 3 + 0.1 * j;
+        for (cpu::scf::internal::D4Parameters* method : {parameters(cpu_method), parameters(gpu)})
+            method->set_reference_weighting(3 + 0.1 * j, method->gc(), method->wf());
         auto ref = cpu_method.calc_forces(frame);
         auto got = gpu.calc_forces(frame);
         ASSERT_EQ(got.size(), ref.size());
@@ -66,7 +74,7 @@ TEST_F(D4, EnergyIncludesTrianglesAcrossScanBlocks)
         chain.span(kAtom_y)[i] = j % 2;
     }
     chain.box = cpu::Box::cubic(500);
-    gpu.s9 = cpu_method.s9 = 1;
+    set_both(0, 1);
     double ref = cpu_method.calc_energy(chain);
     EXPECT_NEAR(gpu.calc_energy(chain), ref, 1e-9 * std::abs(ref));
 }

@@ -14,11 +14,11 @@ E_{\mathrm{corr}} = E_{\mathrm{CCSD}} - E_{\mathrm{RHF}}.
 The public entry points are post-HF objects that bind a concrete RHF and drive
 a fresh SCF on it (`cpu/scf/post_hf.h`, mirroring `pyscf.cc.CCSD(mf)`):
 
-- `cpu::scf::CCSD<RHF>{rhf, diis, frozen, tol, max_iter}` —
+- `cpu::scf::CCSD<RHF>{rhf}` —
   `cpu::Driver<cc::Phase>` (`update → mix → energy → check`). See
   [Call](#call). The EOM members are documented in
   [scf-eom-cc.md](scf-eom-cc.md).
-- `cpu::scf::CC2<RHF>{rhf, diis, tol, max_iter}` —
+- `cpu::scf::CC2<RHF>{rhf}` —
   `cpu::Driver<cc::Phase>` (`update → mix → energy → check`). `eom_cc2`
   roots are [`eom-cc2-h2`](scf-eom-cc.md#eom-cc2-h2).
 
@@ -45,14 +45,15 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
 rhf = scf.RHF("STO-3G", tol=1e-12)
-method = scf.CCSD(rhf, diis=True, tol=1e-10, max_iter=100)
+method = scf.CCSD(rhf)
+method.set_convergence(1e-10)  # the default
 result = method.calc_energy(frame)
 print(rhf.energy(), result.e_corr, result.e_tot)  # Hartree
 print(result.iterations, method.converged(), frame.meta["energy"])  # total in eV
 ```
 
 Each call runs RHF afresh and publishes the correlated total (about
-−1.137284 Ha here) in Frame units. Set `diis=False` for Jacobi updates.
+−1.137284 Ha here) in Frame units. `set_diis(0)` leaves plain Jacobi updates.
 The amplitude tolerance bounds the largest absolute change before mixing.
 Exhausting the iteration cap raises `ValueError`. With no virtual orbitals,
 the correlation energy and amplitude iteration count are both zero.
@@ -63,11 +64,13 @@ the correlation energy and amplitude iteration count are both zero.
 `cpu::md::MD`. The constructor mounts `update`, `mix`, `energy`, and
 `check` with `on(phase).add`. max|Δt| is published on
 `ConvergenceMetrics::residual`. `AmplitudeConverged` decides. The method
-does not assign convergence. `diis`, `frozen`, `tol`, and `max_iter` are
-constructor arguments (`true`, `0`, `1e-10`, `100`) and are const after
-construction. `diis = false` is Jacobi, the same fixed point. The reference
+does not assign convergence. Set the iteration with `set_convergence(tol)`
+(default 1e-10), `set_max_iter(n)` (100) and `set_diis(history)` (8 vectors,
+at most 8). A history of 0 is Jacobi, the same fixed point. `set_frozen(n)`
+excludes the lowest occupied orbitals of a closed shell. The reference
 is not owned and must outlive the CCSD object. The restricted examples use a
-closed-shell RHF reference. Calling `forces` with `frozen != 0` throws.
+closed-shell RHF reference. `calc_forces` with
+frozen orbitals throws.
 
 Frame in is positions [Å] and species in `kAtom_atomic_number`. `calc_energy(Frame&)` drives
 the reference SCF, then overwrites `kEnergy` with the correlated total [eV].
@@ -81,7 +84,7 @@ mounts CCSD with `on(phase).add` accumulates `kEnergy`, and accumulates
 ```cpp
 cpu::Frame frame = /* positions [Å], species in kAtom_atomic_number */;
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-12};
-cpu::scf::CCSD<cpu::scf::RHF> ccsd{rhf}; // diis true, frozen 0, tol 1e-10, max_iter 100
+cpu::scf::CCSD<cpu::scf::RHF> ccsd{rhf}; // tol 1e-10, 100 iterations, DIIS of 8
 const cpu::scf::CCSDResult energy = ccsd.calc_energy(frame); // overwrite kEnergy [eV]
 double e_ev = frame.meta.get(kEnergy);               // correlated total [eV]
 double e_ha = energy.e_tot;                          // Hartree
@@ -237,7 +240,7 @@ python <pyscf pin> ccsd \
 The H₂ example uses a restricted reference. For open-shell ground-state
 energies, pass a UHF reference to CCSD as in the
 [triplet O₂ example](../../api/electronic.md#uccsd-ground-state-energy).
-UCCSD treats all electrons (`frozen=0`) and provides neither triples
+UCCSD treats all electrons and provides neither triples
 corrections nor gradients. The example does not compute λ amplitudes,
 a density or a Hessian.
 
@@ -279,7 +282,7 @@ FD vs analytic agreement on this system is \(\le 4\times 10^{-8}\) Ha/Bohr
 
 - No density-based analytic gradient (\(\Lambda\), Lagrangian 2-RDM,
   Z-vector) — the follow-up for performance / large \(N\).
-- No frozen core, no RI/DF-CCSD gradients (`frozen != 0` throws).
+- No frozen core, no RI/DF-CCSD gradients (frozen orbitals throw).
 - No CCSD(T) forces, no EOM-CCSD gradients, no Hessian.
 - Cartesian AO packs only; \(x\) components ~0 (yz-plane molecule).
 
@@ -400,7 +403,7 @@ A single occupied pair or a single virtual orbital gives zero correction.
 
 ### Frozen-core water in Python
 
-Set `frozen` to exclude that many lowest occupied orbitals from both CCSD and
+`set_frozen(n)` excludes the `n` lowest occupied orbitals from both CCSD and
 triples. RHF still uses all electrons. Leave at least one occupied orbital.
 The default is zero. Both `run` and `ccsd_t` honor the same DIIS, tolerance
 and iteration settings. A failed solve raises `ValueError`.
@@ -421,7 +424,9 @@ atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 rhf = scf.RHF("STO-3G", tol=1e-12)
-result = scf.CCSD(rhf, frozen=1).ccsd_t(frame)
+ccsd = scf.CCSD(rhf)
+ccsd.set_frozen(1)
+result = ccsd.ccsd_t(frame)
 print(result.e_corr_ccsd, result.e_t, result.e_tot)  # Hartree
 print(frame.meta["energy"])  # corrected total in eV
 ```
@@ -511,7 +516,8 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
 rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
-method = atv.scf.CC2(rhf, diis=True, tol=1e-12, max_iter=100)
+method = atv.scf.CC2(rhf)
+method.set_convergence(1e-12)
 result = method.calc_energy(frame)
 print(rhf.energy(), result.e_corr, result.e_tot)  # Hartree
 print(result.iterations, method.converged())
@@ -519,7 +525,7 @@ print(frame.meta["energy"])  # correlated total in eV
 ```
 
 The default amplitude tolerance is 1e-10 on the largest absolute update.
-Set `diis=False` for Jacobi iteration. Invalid controls, nonfinite amplitude
+`set_diis(0)` leaves plain Jacobi updates. Invalid controls, nonfinite amplitude
 updates or energies, and exhaustion of the iteration limit raise `ValueError`.
 The Python call leaves the input Frame unchanged on failure.
 CC2 accepts closed-shell RHF references and provides energies only.
@@ -557,7 +563,7 @@ with the CCSD energy expression once the amplitudes are known.
 - Iteration: `Driver<cc::Phase>` (`update → mix → energy → check`).
   max\(|\Delta t|\) is published on `ConvergenceMetrics::residual`.
   `AmplitudeConverged` decides. The method does not assign convergence.
-  `diis = false` is Jacobi, the same fixed point. The gate requires
+  `set_diis(0)` is Jacobi, the same fixed point. The gate requires
   `converged == true`.
 
 **Spin treatment.** Spatial-orbital residual (`CcsdSpatialCycle` with
@@ -576,7 +582,7 @@ On H₂/STO-3G CC2 \(E_{\mathrm{corr}}\) equals RMP2; full CCSD / FCI
 ```cpp
 cpu::Frame frame = /* positions [Å], species in kAtom_atomic_number */;
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-12};
-cpu::scf::CC2<cpu::scf::RHF> cc2{rhf}; // diis true, tol 1e-10, max_iter 100
+cpu::scf::CC2<cpu::scf::RHF> cc2{rhf}; // tol 1e-10, 100 iterations, DIIS of 8
 const cpu::scf::CC2Result energy = cc2.calc_energy(frame); // overwrite kEnergy [eV]
 double e_ev = frame.meta.get(kEnergy);             // correlated total [eV]
 double e_ha = energy.e_tot;                        // Hartree

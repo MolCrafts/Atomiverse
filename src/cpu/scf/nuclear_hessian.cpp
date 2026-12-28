@@ -48,7 +48,7 @@ vib::HessianResult central_difference_nuclear_hessian(Frame& reference,
     for (int A = 0; A < natm; ++A)
     {
         for (int d = 0; d < 3; ++d)
-            r0[static_cast<std::size_t>(3 * A + d)] = static_cast<double>(coord(A, d));
+            r0[std::size_t{3} * A + d] = static_cast<double>(coord(A, d));
     }
 
     xt::xtensor<double, 2> H = xt::zeros<double>({n3, n3});
@@ -61,7 +61,7 @@ vib::HessianResult central_difference_nuclear_hessian(Frame& reference,
             for (int B = 0; B < natm; ++B)
             {
                 for (int e = 0; e < 3; ++e)
-                    coord(B, e) = static_cast<StorageReal>(r0[static_cast<std::size_t>(3 * B + e)]);
+                    coord(B, e) = static_cast<StorageReal>(r0[std::size_t{3} * B + e]);
             }
             coord(A, d) = static_cast<StorageReal>(r0[static_cast<std::size_t>(col)] + h_ang);
             const GradientResult gp = forces_at(frame);

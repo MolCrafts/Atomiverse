@@ -65,11 +65,14 @@ class UCphfPack
               const xt::xtensor<double, 4>& dFb_ao);
 
     /// @brief Relative CG residual tolerance ‖r‖/max(1, ‖b‖).
-    double cg_tol = 1e-12;
+    static constexpr double cg_tol = 1e-12;
     /// @brief CG iteration budget per right-hand side.
-    int cg_max_iter = 400;
-    /// @brief Dense direct solve when n_rot ≤ this (0 forces CG).
-    int dense_threshold = 256;
+    static constexpr int cg_max_iter = 400;
+    /// @brief Set the size of the rotation space up to which a dense matrix is solved.
+    /// @param n_rotations Occupied-virtual pairs (>= 0, default 256); 0 always iterates.
+    void set_dense_threshold(int n_rotations);
+    /// @brief Largest rotation space solved with a dense matrix.
+    [[nodiscard]] int dense_threshold() const { return dense_threshold_; }
 
     /// @brief Apply the unrestricted (A+B) orbital Hessian to a trial
     ///        vector concatenated [α; β] of length n_rot.
@@ -113,6 +116,11 @@ class UCphfPack
     /// @brief AO Fock response F^{σ(x)} + G^σ[P^{α,x}, P^{β,x}].
     void fock_response_(int x, const RealMatrix& dPa, const RealMatrix& dPb, RealMatrix& dFa, RealMatrix& dFb) const;
 
+    /// @brief Right-hand side of coordinate x for one spin, written from `offset` on.
+    void set_rhs_block_(int x, int offset, const RealMatrix& F_vo, const RealMatrix& S_vo, const RealMatrix& S_same,
+                        const RealMatrix& S_other, const RealVector& eps_o, const xt::xtensor<double, 4>& vooo_same,
+                        const xt::xtensor<double, 4>& vooo_other);
+
     /// @brief Diagonal of (A+B) for CG preconditioning [Hartree].
     [[nodiscard]] RealVector diagonal_lhs_() const;
 
@@ -149,6 +157,7 @@ class UCphfPack
     xt::xtensor<double, 2> U_;
     bool solved_ = false;
     int iterations_ = 0; ///< RHS solved by the iterative PCG path.
+    int dense_threshold_ = 256;
 };
 
 } // namespace ATV::cpu::scf::internal

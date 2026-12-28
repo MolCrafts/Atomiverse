@@ -34,7 +34,7 @@ inline auto cation(Session& s)
     }
     if (s.variant() == "seeded")
     {
-        const auto n = static_cast<std::size_t>(7 * waters);
+        const auto n = std::size_t{7} * waters;
         cpu::scf::SCFInitialGuess guess;
         for (auto* density : {&guess.P_alpha, &guess.P_beta})
         {

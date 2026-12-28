@@ -20,10 +20,13 @@ class D3Zero final : public cpu::Potential
     /// @param rs8 Eighth-order radius scale (dimensionless).
     /// @param cn_cutoff Coordination cutoff [Bohr].
     /// @param pair_cutoff Two-body cutoff [Bohr].
-    D3Zero(double s6 = 1, double s8 = 0.722, double rs6 = 1.217, double rs8 = 1, double cn_cutoff = 40,
-           double pair_cutoff = 60);
+    explicit D3Zero(double s6 = 1, double s8 = 0.722, double rs6 = 1.217, double rs8 = 1, double cn_cutoff = 40,
+                    double pair_cutoff = 60);
     ~D3Zero() override;
     D3Zero(D3Zero&&) noexcept;
+    D3Zero& operator=(D3Zero&&) = delete;
+    D3Zero(const D3Zero&) = delete;
+    D3Zero& operator=(const D3Zero&) = delete;
 
     /// @brief Component name. @return "d3zero".
     [[nodiscard]] std::string name() const override { return "d3zero"; }

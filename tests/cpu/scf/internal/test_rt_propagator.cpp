@@ -6,9 +6,8 @@ namespace
 {
 using namespace ATV::cpu::scf;
 using Complex = std::complex<double>;
-class RTPropagator : public testing::Test
+struct RTPropagator : testing::Test
 {
-  protected:
     RealMatrix c = {{1., 0.}, {0., 1.}};
     xt::xtensor<double, 2> core = {{0., 1.}, {1., 0.}};
     xt::xtensor<double, 4> eri = xt::zeros<double>({2, 2, 2, 2});
@@ -57,7 +56,7 @@ TEST_F(RTPropagator, RequireMemoryRejectsUnbudgetedPairRows)
     internal::ExactJK cache;
     cache.prepare(ints.view());
     const double budget = (cache.cache_bytes() + 4 * sizeof(const double*) + 3 * sizeof(ATV::scf::RTSample) +
-                           27 * 4 * sizeof(Complex) + 3 * 4 * sizeof(double) - 1) /
+                           std::size_t{27} * 4 * sizeof(Complex) + std::size_t{3} * 4 * sizeof(double) - 1) /
                           1e6;
     EXPECT_THROW(internal::RTPropagator::require_memory(2, {1, 1}, 0., &cache, budget), std::length_error);
 }

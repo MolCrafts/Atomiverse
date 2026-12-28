@@ -1030,8 +1030,10 @@ class TestUCCSD:
         mf.set_init_guess("minao")
         frame = _o2_frame()
         frame.meta["energy"] = 42.0
+        method = UCCSD(mf)
+        method.set_max_iter(cc_cap)
         with pytest.raises(ValueError, match="did not converge"):
-            UCCSD(mf, max_iter=cc_cap).calc_energy(frame)
+            method.calc_energy(frame)
         assert frame.meta["energy"] == 42.0
 
 
@@ -1069,7 +1071,8 @@ class TestCudaUCCSD:
 
         frame = _o2_frame()
         frame.meta["energy"] = 42.0
-        method = CudaUCCSD(CudaUHF("STO-3G", 9, 7, max_iter=scf_cap), max_iter=cc_cap)
+        method = CudaUCCSD(CudaUHF("STO-3G", 9, 7, max_iter=scf_cap))
+        method.set_max_iter(cc_cap)
         with pytest.raises((RuntimeError, ValueError), match="did not converge"):
             method.calc_energy(frame)
         assert frame.meta["energy"] == 42.0
@@ -1220,13 +1223,17 @@ class TestTDDFT:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestCPCM:
-    @pytest.mark.parametrize("field", ["eps", "radii_scale"])
     @pytest.mark.parametrize("value", [0, -1, math.inf, math.nan])
-    def test_invalid_solvent(self, field, value):
+    def test_invalid_solvent(self, value):
         from atomiverse.scf import CPCM
 
-        with pytest.raises(ValueError, match=field):
-            CPCM("STO-3G", **{field: value})
+        with pytest.raises(ValueError, match="eps"):
+            CPCM("STO-3G", eps=value)
+        method = CPCM("STO-3G", eps=4.0)
+        with pytest.raises(ValueError, match="radii_scale"):
+            method.set_radii_scale(value)
+        method.set_radii_scale(1.1)
+        assert (method.eps, method.radii_scale) == (4.0, 1.1)
 
     def test_run_updates_frame_and_solvent(self):
         from atomiverse import scf
@@ -1337,7 +1344,11 @@ class TestD4:
             "charge": 0,
             "s9": 0,
         }
-        custom = D4(**{key: i for i, key in enumerate(params, 2)})
+        custom = D4()
+        custom.set_damping(s6=2, s8=3, a1=4, a2=5)
+        custom.set_reference_weighting(ga=6, gc=7, wf=8)
+        custom.set_charge(9)
+        custom.set_three_body(10)
         for i, (key, value) in enumerate(params.items(), 2):
             assert getattr(defaults, key) == value
             assert getattr(custom, key) == i
@@ -1349,7 +1360,8 @@ class TestD4:
 
         xyz = [(0, 0, 0), (0.76, 0, 0.59), (-0.75, 0, 0.58)]
         frame = _make_frame([8, 1, 1], [16, 1, 1], xyz)
-        d4 = D4(s9=1)
+        d4 = D4()
+        d4.set_three_body(1)
         assert d4.calc_energy(frame) < 0
         forces = d4.calc_forces(frame)
         assert forces.shape == (3, 3)

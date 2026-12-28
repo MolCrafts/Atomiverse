@@ -22,10 +22,10 @@ namespace ATV::cpu::scf
 /// Step h = 1e-4 Bohr. Column index is atom-major `col = 3A+d`. The
 /// displacement loop is serial. Geometry is restored to the entry coordinates.
 /// Symmetrizes `½(H+Hᵀ)`.
-/// @param frame Geometry [Å]; displacements use a private copy.
+/// @param reference Geometry [Å]; displacements use a private copy.
 /// @param forces_at Analytic forces at the frame's current geometry [eV/Å].
 /// @return Symmetric nuclear Hessian [eV/Å²].
-vib::HessianResult central_difference_nuclear_hessian(Frame& frame,
+vib::HessianResult central_difference_nuclear_hessian(Frame& reference,
                                                       const std::function<GradientResult(Frame&)>& forces_at);
 
 /// @brief Throw if a converged reference cannot support an analytic second

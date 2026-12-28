@@ -101,7 +101,7 @@ G0W0Result G0W0<Method>::run() const
     const auto pack = mf.integral_view_();
     auto eri = pack.ERI.size() ? ao2mo_full(pack.ERI, C, n_mo) : ao2mo_full(pack.eri_working(), C, n_mo);
     const int nov = n_occ * n_vir;
-    RealVector scale = RealVector::from_shape({std::size_t(nov)});
+    RealVector scale = RealVector::from_shape({static_cast<std::size_t>(nov)});
     for (int u = 0; u < nov; ++u)
     {
         const double gap = eps_raw(n_occ + u % n_vir) - eps_raw(u / n_vir);
@@ -109,7 +109,7 @@ G0W0Result G0W0<Method>::run() const
             throw std::runtime_error("G0W0::run: nonpositive dRPA gap");
         scale(u) = std::sqrt(gap);
     }
-    RealMatrix casida = RealMatrix::from_shape({std::size_t(nov), std::size_t(nov)});
+    RealMatrix casida = RealMatrix::from_shape({static_cast<std::size_t>(nov), static_cast<std::size_t>(nov)});
     for (int v = 0; v < nov; ++v)
     {
         for (int u = 0; u <= v; ++u)
@@ -140,8 +140,8 @@ G0W0Result G0W0<Method>::run() const
     // (ia|pm) = (ia|mp). Contract only m >= p and save each off-diagonal
     // result in the redundant lower triangle of the MO tensor. Once Casida
     // is built, its OV index can serve as the pole index in those slots.
-    RealMatrix pairs = RealMatrix::from_shape({std::size_t(n_mo), std::size_t(nov)});
-    RealMatrix tdm = RealMatrix::from_shape({std::size_t(n_mo), std::size_t(nov)});
+    RealMatrix pairs = RealMatrix::from_shape({static_cast<std::size_t>(n_mo), static_cast<std::size_t>(nov)});
+    RealMatrix tdm = RealMatrix::from_shape({static_cast<std::size_t>(n_mo), static_cast<std::size_t>(nov)});
     for (int p = 0; p < n_mo; ++p)
     {
         for (int u = 0; u < nov; ++u)

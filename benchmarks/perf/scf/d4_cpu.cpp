@@ -16,7 +16,8 @@ ATV_PERF_CASE(s, {"scf.d4-cpu",
     if (waters < 1)
         throw UsageError("--size must be positive");
     const auto frame = water_chain::make(waters);
-    const ATV::cpu::scf::D4 method{.s9 = s.variant() == "atm" ? 1.0 : 0.0};
+    ATV::cpu::scf::D4 method;
+    method.set_three_body(s.variant() == "atm" ? 1.0 : 0.0);
     double energy = 0.0;
     std::vector<std::array<double, 3>> forces;
     auto evaluate = [&] {
