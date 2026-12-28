@@ -619,6 +619,9 @@ class MD:
         raises ``TypeError`` listing the accepted types, including both LJ
         wall styles.
 
+        ``FixSetForce`` replaces selected axes before each Verlet kick. Use
+        None to preserve a component and read original_force for the incoming sum.
+
         In single-rank CPU Verlet runs, ``FixLineForce`` keeps the component
         of the accumulated force along its direction. ``FixPlaneForce`` removes
         that component. Both modify forces in place after loads such as gravity
@@ -657,6 +660,10 @@ class MD:
         step costs one SCF solve (forces reuse its density), so size the
         cell, ``ecut_ry`` and ``max_iter`` for the number of steps you
         actually want.
+
+        For implicit TIP4P water, register both ``PairLJCutTip4pLong`` and
+        ``longrange.KSpacePPPMTip4p`` with local CPU MD. Use the pair's
+        ``neighbor_cutoff()`` to cover the displaced charge sites.
 
         For a neutral slab, register ``Ewald2D(device=...)`` once on the same
         device with a neighbor list covering the cutoff (half list on CPU).
@@ -917,11 +924,13 @@ FixEfield = _cpp.FixEfield
 _MD_EVALUATORS = (
     _cpp.ChargingWork,
     _cpp.Ewald2D,
+    _cpp.FixAveForce,
     _cpp.FixDfield,
     _cpp.FixGravity,
     _cpp.FixLineForce,
     _cpp.FixOscillatingEfield,
     _cpp.FixPlaneForce,
+    _cpp.FixSetForce,
     _cpp.FixSMD,
     _cpp.FixSpringSelf,
     _cpp.FixViscous,
@@ -929,6 +938,7 @@ _MD_EVALUATORS = (
     _cpp.FixWallLJ93,
     _cpp.FixWallMorse,
     _cpp.PairCoulSoft,
+    _cpp.PairLJCutTip4pLong,
     _cpp.PairLJSoft,
     _cpp.PairMieCut,
     _cpp.PairZBL,
@@ -936,7 +946,7 @@ _MD_EVALUATORS = (
     _cpp.Tersoff,
 )
 if has_domain("kspace"):
-    _MD_EVALUATORS += (_cpp.PairLJPME,)
+    _MD_EVALUATORS += (_cpp.KSpacePPPMTip4p, _cpp.PairLJPME)
 
 def ClassicalPolarization(*, device: str = "cpu"):
     """Measure the itinerant dipole and polarization after each local MD step.

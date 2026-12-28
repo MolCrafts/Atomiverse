@@ -329,6 +329,7 @@ set(ATOMIVERSE_SRCS
 if(ATV_BUILD_MOLPY)
     list(APPEND ATOMIVERSE_SRCS
         src/cpu/frame/molpy_exchange.cpp
+        src/cpu/frame/molpy_writeback.cpp
     )
 endif()
 # Products own features; MOLPY is already derived (AtvProductModules).
@@ -449,6 +450,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_efield.cpp
         src/cpu/dynamics/fix_force_projection.cpp
         src/cpu/dynamics/fix_addforce.cpp
+        src/cpu/dynamics/fix_aveforce.cpp
         src/cpu/dynamics/fix_smd_cvel.cpp
         src/cpu/dynamics/fix_spring_self.cpp
         src/cpu/dynamics/fix_viscous.cpp
@@ -464,6 +466,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_csvr.cpp
         src/cpu/dynamics/fix_rattle.cpp
         src/cpu/dynamics/fix_lincs.cpp
+        src/cpu/dynamics/fix_setforce.cpp
         src/cpu/dynamics/fix_settle.cpp
         src/cpu/dynamics/virtual_sites.cpp
         src/cpu/dynamics/const_pot_bo.cpp
@@ -581,6 +584,8 @@ if(ATV_BUILD_PATH)
         src/cpu/path/remd.cpp
         src/cpu/path/hremd.cpp
         src/cpu/path/pimd.cpp
+        $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/rpmd.cpp>
+        $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/internal/rpmd_modes.cpp>
         src/cpu/path/internal/local_pile.cpp
         src/cpu/path/internal/pimd_modes.cpp
         src/cpu/path/ring_polymer_spring.cpp
@@ -1625,6 +1630,7 @@ if(ATV_BUILD_PYTHON)
         if(ATV_BUILD_PATH)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_remd.cpp)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pimd.cpp)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_rpmd.cpp)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_hremd.cpp)
         endif()
     endif()

@@ -28,7 +28,7 @@ int run() {
     const double Ef = irc.forward_final_energy();
     const double Eb = irc.backward_final_energy();
     std::printf("IRC MB: Ef=%.3f Eb=%.3f\n", Ef, Eb);
-    // Both wells deeper than −50 (literature minima ~ −146 and −108)
+    // Both wells deeper than −50 (adjacent minima A and C, ~ −146.7 and −80.8)
     if (!(Ef < -50.0 && Eb < -50.0)) {
         std::printf("FAIL\n");
         return 1;

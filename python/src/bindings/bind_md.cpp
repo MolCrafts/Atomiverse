@@ -62,6 +62,7 @@
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/dipole_electrode_joint.h"
+#include "atomiverse/cpu/dynamics/fix_aveforce.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_dfield.h"
 #include "atomiverse/cpu/dynamics/fix_efield.h"
@@ -71,6 +72,7 @@
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
+#include "atomiverse/cpu/dynamics/fix_setforce.h"
 #include "atomiverse/cpu/dynamics/fix_settle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/fix_smd_cvel.h"
@@ -1803,6 +1805,20 @@ void bind_md(nb::module_& m) {
              nb::arg("wall_pos"));
     md.def("set_observer", &MdHandle::set_local_observer_<Reflect>,
            nb::arg("comp"), nb::keep_alive<1, 2>());
+    using Ave = cpu::md::FixAveForce;
+    nb::class_<Ave>(m, "FixAveForce",
+                    "Single-rank Verlet group mean plus constant offsets in "
+                    "run force units. None preserves an axis. Omit type_id "
+                    "to select all atoms.")
+        .def(nb::init<std::optional<double>, std::optional<double>,
+                      std::optional<double>, std::optional<int>>(),
+             nb::arg("fx").none(), nb::arg("fy").none(), nb::arg("fz").none(),
+             nb::arg("type_id") = nb::none())
+        .def_prop_ro("last_original_force", &Ave::last_original_force,
+                     "XYZ group force sums before the latest replacement.")
+        .def_prop_ro("device", [](const Ave&) { return "cpu"; });
+    md.def("set_evaluator", &MdHandle::set_wall<Ave>, nb::arg("aveforce"),
+           nb::keep_alive<1, 2>());
     auto bind_projection = [&]<typename Fix>(const char* name,
                                              const char* doc) {
         nb::class_<Fix>(m, name, doc)
@@ -1823,6 +1839,19 @@ void bind_md(nb::module_& m) {
         "Remove force parallel to finite nonzero (dx, dy, dz) from the first "
         "kick. Optional positive type_id selects current rows. Dimensionless "
         "normal. Velocities are never projected.");
+    using SetForce = cpu::md::FixSetForce;
+    using Axis = std::optional<double>;
+    nb::class_<SetForce>(
+        m, "FixSetForce",
+        "Replace finite force components in run units from the first Verlet "
+        "kick. None preserves an axis. Optional positive type_id selects "
+        "current rows. original_force sums all incoming components.")
+        .def(nb::init<Axis, Axis, Axis, std::optional<int>>(), nb::arg("fx"),
+             nb::arg("fy"), nb::arg("fz"), nb::arg("type_id") = nb::none())
+        .def_prop_ro("device", [](const SetForce&) { return "cpu"; })
+        .def_prop_ro("original_force", &SetForce::original_force);
+    md.def("set_evaluator", &MdHandle::set_wall<SetForce>, nb::arg("fix"),
+           nb::keep_alive<1, 2>());
     using Viscous = cpu::md::FixViscous;
     nb::class_<Viscous>(
         m, "FixViscous",
@@ -2167,6 +2196,20 @@ void bind_md(nb::module_& m) {
             self.set_local_evaluator(pair, "lj/spica");
         },
         nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::PairLJCutTip4pLong& pair) {
+            self.set_local_evaluator(pair, "lj/cut/tip4p/long", true);
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+#ifdef ATV_HAS_KSPACE
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::KSpacePPPM& mesh) {
+            self.set_local_evaluator(mesh, "pppm/tip4p", true);
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+#endif
     md.def(
         "set_evaluator",
         [](MdHandle& self, cpu::electrodes::ChargingWork& work) {

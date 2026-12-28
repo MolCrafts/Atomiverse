@@ -55,6 +55,15 @@ def systems(*names: str) -> list[System]:
     canonical = json.loads(
         (Path(__file__).resolve().parents[1] / "systems/dft.json").read_text()
     )
+    if "water_chain12" in names:
+        chain = hf_systems("water_chain16")[0]
+        canonical["water_chain12"] = {
+            "id": "water_chain12",
+            "label": "12 parallel waters at 4 Angstrom intervals",
+            "tiers": ["performance"],
+            "atomic_numbers": chain.atomic_numbers[:36],
+            "positions_angstrom": chain.positions_angstrom[:36],
+        }
     return [
         System.model_validate(canonical[name])
         if name in canonical
@@ -481,22 +490,26 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     raise ScientificFailure("WB97M requires VV10 disabled")
                 solver.grids.alignment = row.model["alignment"]
                 solver.grids.build(sort_grids=row.model["sort_grids"])
-            spin_state = {}
-            if row.model["method"] == "UKS" and row.task in {"energy", "forces"}:
+            diagnostics = {}
+            if row.model["method"] in {"RKS", "UKS"} and row.task in {
+                "energy",
+                "forces",
+            }:
                 # Observe the physical Fock before and after PySCF's extra cycle
                 # without changing its convergence criterion or rebuilding J/XC.
-                solver.callback = lambda env: spin_state.update(
+                solver.callback = lambda env: diagnostics.update(
+                    cycle_density_change=float(env["norm_ddm"]),
                     cycle_gradient_norm=float(env["norm_gorb"]),
                     cycle_energy_change=float(env["e_tot"] - env["last_hf_e"]),
                 )
-                solver.post_kernel = lambda env: spin_state.update(
+                solver.post_kernel = lambda env: diagnostics.update(
                     final_gradient_norm=float(env["norm_gorb"])
                 )
             energy = float(solver.kernel())
             if not solver.converged or not np.isfinite(energy):
                 raise NotConverged("Independent PySCF KS did not converge")
-            if spin_state:
-                spin_state.update(
+            if diagnostics and row.model["method"] == "UKS":
+                diagnostics.update(
                     n_alpha=mol.nelec[0],
                     n_beta=mol.nelec[1],
                     spin_square=float(solver.spin_square()[0]),
@@ -583,7 +596,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     )
                 observables["forces_hartree_per_bohr"] = forces.tolist()
             resolved = {
-                **spin_state,
+                **diagnostics,
                 "xc": solver.xc,
                 "grid_level": solver.grids.level,
                 "alignment": solver.grids.alignment,
