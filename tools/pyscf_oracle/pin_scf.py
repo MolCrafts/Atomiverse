@@ -74,6 +74,14 @@ def _mol(geom: str, basis: str, charge: int, spin: int, cart: bool | None):
     from pyscf import gto
 
     presets = {
+        **{
+            f"water-chain{n}": [
+                (s, (4.0 * i, y, z))
+                for i in range(n)
+                for s, y, z in (("O", 0.0, 0.1173), ("H", 0.7572, -0.4692), ("H", -0.7572, -0.4692))
+            ]
+            for n in (20, 24)
+        },
         "benzene": [
             (symbol, (r * cos(i * pi / 3), r * sin(i * pi / 3), 0.0))
             for symbol, r in (("C", 1.397), ("H", 2.481))
@@ -1104,7 +1112,13 @@ def main() -> int:
     if m in ("ump2", "uhf", "uks", "tda"):
         mf.set(**controls)
         out.update(controls)
+    chain = m == "tdhf" and args.geom in ("water-chain20", "water-chain24")
+    if chain:
+        mf.conv_tol_grad = 1e-12
+        mf.max_cycle = 200
     e = mf.kernel()
+    if chain:
+        out.update(conv_tol_grad=mf.conv_tol_grad, max_cycle=mf.max_cycle, cycles=mf.cycles)
     if m in ("uhf", "uks"):
         if not mf.converged:
             raise RuntimeError(f"{m} did not converge")
