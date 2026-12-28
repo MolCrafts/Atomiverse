@@ -238,7 +238,15 @@ Pass a tagged reference Frame to `RmsdCV` and give the CV to `HarmonicBias`.
 The reference tags select the atoms to fit. Supply whole molecules in Cartesian
 coordinates. In metal units the center is in Å and the spring constant is in eV/Å².
 
-Both evaluators take ownership of a `std::unique_ptr<ATV::cpu::bias::RmsdCV>`.
+In Python, `av.RmsdCV(reference)` copies the unique `atoms.tag` values and
+centered coordinates of a nonempty `molpy.Frame`. Declare `units_style` on
+the reference. The import converts coordinates to Å, so use a driver with
+Å as its length unit. You can edit or discard the reference afterwards.
+Each `av.HarmonicBias(cv, k, center)` owns its own copy of the CV. Attach
+the window with `driver.set_evaluator(window)`. On one rank, each selected
+tag must occur once in the current Frame. Extra atoms receive no bias force.
+
+In C++, both evaluators take ownership of a `std::unique_ptr<ATV::cpu::bias::RmsdCV>`.
 Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 `last_bias_energy()` after `Evaluate::run` returns.
 
