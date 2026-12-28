@@ -7,7 +7,7 @@
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
-#include "internal/muller_brown.h"
+#include "atomiverse/core/path/internal/string_surface.h"
 
 namespace ATV {
 namespace cpu {
@@ -29,7 +29,18 @@ void Irc::validate_() const {
 }
 
 void Irc::set_force_fn(ForceFn fn) { force_ = std::move(fn); }
-void Irc::use_muller_brown() { force_ = internal::muller_brown_force; }
+void Irc::use_muller_brown() {
+    force_ = [](cpu::Frame& f) {
+        if (f.nlocal() != 1)
+            throw std::invalid_argument("Müller–Brown requires one particle");
+        const auto sample = ATV::path::internal::muller_brown(
+            f.span(kAtom_x)[0], f.span(kAtom_y)[0]);
+        f.meta.get(kEnergy) = sample.energy;
+        f.span(kAtom_fx)[0] = sample.fx;
+        f.span(kAtom_fy)[0] = sample.fy;
+        f.span(kAtom_fz)[0] = sample.fz;
+    };
+}
 
 const Irc::Result& Irc::result_() const {
     if (!result_data_)
@@ -61,7 +72,23 @@ void Irc::branch_(cpu::Frame f, double mx, double my, Branch& branch) const {
     f.span(kAtom_x)[0] += kick * mx;
     f.span(kAtom_y)[0] += kick * my;
     const double missing = std::numeric_limits<double>::quiet_NaN();
-    for (BigInt s = 0;; ++s) {
+    double distance = step, previous_norm = 0;
+    int retries = 0;
+    for (BigInt s = 0;;) {
+        if (s) {
+            const auto& prev = branch.samples[(s - 1) * n];
+            int j = 0;
+            bool moved = false;
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+                auto& coordinate = f.span(key)[0];
+                coordinate = prev[j] + distance * (prev[j + 3] / previous_norm);
+                moved |= coordinate != prev[j];
+                ++j;
+            }
+            if (!moved)
+                throw std::runtime_error(
+                    "Irc: displacement below coordinate resolution");
+        }
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
             if (!std::isfinite(f.span(key)[0]))
                 throw std::invalid_argument("Irc: nonfinite coordinate");
@@ -72,7 +99,30 @@ void Irc::branch_(cpu::Frame f, double mx, double my, Branch& branch) const {
         if (f.nlocal() != n || !std::isfinite(f.meta.get(kEnergy)))
             throw std::invalid_argument(
                 "Irc: evaluator must preserve rows and set finite energy");
-        branch.energies.push_back(f.meta.get(kEnergy));
+        const double fx = f.span(kAtom_fx)[0], fy = f.span(kAtom_fy)[0],
+                     fz = f.span(kAtom_fz)[0];
+        const double fn = std::hypot(fx, fy, fz);
+        if (!std::isfinite(fn))
+            throw std::invalid_argument("Irc: nonfinite force norm");
+        const double energy = f.meta.get(kEnergy);
+        if (s) {
+            const auto& prev = branch.samples[(s - 1) * n];
+            const double delta = energy - branch.energies.back();
+            const double noise = 32 * std::numeric_limits<double>::epsilon()
+                                 * std::max(1.0, std::abs(energy));
+            const double projection = fx * (prev[3] / previous_norm)
+                                      + fy * (prev[4] / previous_norm)
+                                      + fz * (prev[5] / previous_norm);
+            // Near a stationary point the energy change can round away.
+            if (projection < 0 || delta > noise
+                || (std::abs(delta) <= noise && fn >= previous_norm)) {
+                if (++retries > 64)
+                    throw std::runtime_error("Irc: downhill step stagnated");
+                distance *= 0.5;
+                continue;
+            }
+        }
+        branch.energies.push_back(energy);
         for (int a = 0; a < n; ++a) {
             auto& sample = branch.samples.emplace_back();
             sample = {f.span(kAtom_x)[a],  f.span(kAtom_y)[a],
@@ -83,17 +133,13 @@ void Irc::branch_(cpu::Frame f, double mx, double my, Branch& branch) const {
                     throw std::invalid_argument(
                         "Irc: expected finite coordinates and forces");
         }
-        const auto& point = branch.samples[s * n];
-        const double fx = point[3], fy = point[4], fz = point[5];
-        const double fn = std::hypot(fx, fy, fz);
-        if (!std::isfinite(fn))
-            throw std::invalid_argument("Irc: nonfinite force norm");
         branch.converged = fn < f_tol;
         if (branch.converged || s == max_steps)
             return;
-        f.span(kAtom_x)[0] += step * (fx / fn);
-        f.span(kAtom_y)[0] += step * (fy / fn);
-        f.span(kAtom_z)[0] += step * (fz / fn);
+        previous_norm = fn;
+        distance = std::min(step, 2 * distance);
+        retries = 0;
+        ++s;
     }
 }
 

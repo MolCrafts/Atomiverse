@@ -7,13 +7,40 @@
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
-#include "internal/muller_brown.h"
 
 namespace ATV {
 namespace cpu {
 namespace path {
 
 namespace {
+
+void muller_brown_force(cpu::Frame& f) {
+    if (f.nlocal() != 1)
+        throw std::invalid_argument("Müller–Brown requires one particle");
+    constexpr double kA[4] = {-200.0, -100.0, -170.0, 15.0};
+    constexpr double kAa[4] = {-1.0, -1.0, -6.5, 0.7};
+    constexpr double kBb[4] = {0.0, 0.0, 11.0, 0.6};
+    constexpr double kCc[4] = {-10.0, -10.0, -6.5, 0.7};
+    constexpr double kX0[4] = {1.0, 0.0, -0.5, -1.0};
+    constexpr double kY0[4] = {0.0, 0.5, 1.5, 1.0};
+    const double x = f.span(kAtom_x)[0];
+    const double y = f.span(kAtom_y)[0];
+    double v = 0, dvdx = 0, dvdy = 0;
+    for (int k = 0; k < 4; ++k) {
+        const double dx = x - kX0[k];
+        const double dy = y - kY0[k];
+        const double e =
+            kA[k]
+            * std::exp(kAa[k] * dx * dx + kBb[k] * dx * dy + kCc[k] * dy * dy);
+        v += e;
+        dvdx += e * (2.0 * kAa[k] * dx + kBb[k] * dy);
+        dvdy += e * (kBb[k] * dx + 2.0 * kCc[k] * dy);
+    }
+    f.meta.get(kEnergy) = v;
+    f.span(kAtom_fx)[0] = -dvdx;
+    f.span(kAtom_fy)[0] = -dvdy;
+    f.span(kAtom_fz)[0] = 0;
+}
 
 void interpolate(cpu::Frame& f, const cpu::Frame& a, const cpu::Frame& b,
                  double t) {
@@ -48,7 +75,7 @@ void StringMethod::validate_() const {
 
 void StringMethod::set_force_fn(ForceFn fn) { force_ = std::move(fn); }
 
-void StringMethod::use_muller_brown() { force_ = internal::muller_brown_force; }
+void StringMethod::use_muller_brown() { force_ = muller_brown_force; }
 
 double StringMethod::max_energy() const {
     if (!ready_)

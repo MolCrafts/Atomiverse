@@ -17,7 +17,7 @@ namespace path {
 /// Only the first particle moves. Its mass is taken as one.
 class Irc {
   public:
-    /// @brief SD step [coord units].
+    /// @brief Maximum SD step [coord units].
     double step = 0.01;
     /// @brief Max steps per branch.
     BigInt max_steps = 500;
@@ -27,7 +27,7 @@ class Irc {
     double kick = 0.05;
 
     /// @brief Configure both branches.
-    /// @param step SD step [coord units].
+    /// @param step Maximum SD step [coord units].
     /// @param max_steps Max steps per branch.
     /// @param f_tol Force magnitude stop threshold.
     /// @param kick Initial displacement along mode [coord].

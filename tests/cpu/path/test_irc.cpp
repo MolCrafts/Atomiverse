@@ -37,7 +37,7 @@ TEST(Irc, RunDescendsFromSaddleIntoBothWells) {
     };
     check_mono(irc.forward_energies());
     check_mono(irc.backward_energies());
-    // Both ends should be deep in a well (MB minima ~ −146 and −108)
+    // Both ends should be deep in a well (MB minima ~ −146 and −81)
     EXPECT_LT(irc.forward_final_energy(), -50.0);
     EXPECT_LT(irc.backward_final_energy(), -50.0);
 }
@@ -69,6 +69,12 @@ TEST(Irc, RunRejectsInvalidSaddleModeAndEvaluator) {
     EXPECT_THROW(irc.run(f), std::invalid_argument);
     f.span(kAtom_x)[0] = 0;
     irc.set_force_fn([](cpu::Frame& image) { image.meta.get(kEnergy) = 0; });
+    EXPECT_THROW(irc.run(f), std::invalid_argument);
+    irc.set_force_fn([](cpu::Frame& image) {
+        image.meta.get(kEnergy) = 0;
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            image.span(key)[0] = std::numeric_limits<double>::max();
+    });
     EXPECT_THROW(irc.run(f), std::invalid_argument);
     EXPECT_THROW(irc.forward_energies(), std::runtime_error);
 }

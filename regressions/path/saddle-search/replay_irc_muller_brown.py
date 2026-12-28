@@ -21,11 +21,11 @@ for key, value in zip(("x", "y", "z", "mass"), [*pin["saddle"], pin["mass"]]):
 saddle["atoms"] = atoms
 
 
-def replay(sign=1, **changes):
+def replay(sign=1, mode=pin["mode"], **changes):
     settings = controls | changes
     irc = Irc(**settings)
     irc.use_muller_brown()
-    irc.run(saddle, *(sign * v for v in pin["mode"]))
+    irc.run(saddle, *(sign * v for v in mode))
     histories = []
     max_error = 0.0
     for branch in ("forward", "backward"):
@@ -48,9 +48,11 @@ def replay(sign=1, **changes):
             max_error = max(max_error, de, df)
             if history:
                 prev, prev_f, _ = history[-1]
+                distance = math.dist(p, prev)
+                assert 0 < distance <= settings["step"] + tol["endpoint"]
+                assert energy <= history[-1][2] + tol["energy"]
                 target = [
-                    x + settings["step"] * v / math.hypot(*prev_f)
-                    for x, v in zip(prev, prev_f)
+                    x + distance * v / math.hypot(*prev_f) for x, v in zip(prev, prev_f)
                 ]
                 assert math.dist(p, target) <= tol["endpoint"]
             stopped = math.hypot(*f) < settings["f_tol"]
@@ -101,3 +103,27 @@ for h in replay(max_steps=200, f_tol=0.01, kick=0.1):
     assert all(b[2] <= a[2] + 1 for a, b in zip(h, h[1:]))
 assert all(len(h) == 1 for h in replay(f_tol=1e3))
 assert all(len(h) == 2 for h in replay(max_steps=1))
+
+ref = pin["refined"]
+for key, value in zip("xy", ref["saddle"]):
+    saddle["atoms"][key] = np.array([value])
+paths = replay(mode=ref["mode"], kick=ref["kick"], max_steps=2000, f_tol=1e-8)
+
+
+def check_roots(pair):
+    for h, well in zip(pair, ref["wells"], strict=True):
+        p, f, energy = h[-1]
+        assert math.hypot(*f) < 1e-8
+        assert math.dist(p[:2], well["position"]) <= tol["endpoint"], "wrong basin"
+        assert energy < -50 and abs(energy - well["energy"]) <= tol["energy"]
+
+
+check_roots(paths)
+try:
+    check_roots([paths[0], paths[0]])
+except AssertionError as error:
+    if str(error) != "wrong basin":
+        raise
+    print(json.dumps({"negative_control": str(error)}))
+else:
+    raise AssertionError("duplicate kick passed")

@@ -66,3 +66,17 @@ def test_normalized_mode_and_owned_snapshots(saddle):
     del irc
     assert kept.meta["energy"] == energies[0]
     assert kept["atoms"]["x"][0] == pytest.approx(-0.762)
+
+
+def test_mode_scale_and_budget(saddle):
+    irc = Irc(max_steps=1)
+    irc.use_muller_brown()
+    irc.run(saddle, 1, 1)
+    assert not irc.forward_converged and not irc.backward_converged
+    expected = irc.forward_energies, irc.backward_energies
+    for scale in (np.finfo(float).max, np.finfo(float).tiny):
+        irc.run(saddle, -scale, -scale)
+        assert (irc.backward_energies, irc.forward_energies) == expected
+    for bad in (np.nan, np.inf, -np.inf):
+        with pytest.raises(ValueError):
+            irc.run(saddle, bad, 1)
