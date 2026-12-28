@@ -3,6 +3,7 @@
 
 #include <nanobind/nanobind.h>
 
+#include "bind_modules.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 
@@ -23,7 +24,7 @@ static void init_bias(Bias* self, const CV& cv, Params... params)
     new (self) Bias(std::make_unique<CV>(cv), params...);
 }
 
-static void bind_bias(nb::module_& m)
+void bind_bias(nb::module_& m)
 {
     using ATV::TagInt;
     using namespace nb::literals;
