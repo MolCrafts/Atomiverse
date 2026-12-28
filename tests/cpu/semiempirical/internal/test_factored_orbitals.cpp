@@ -16,7 +16,11 @@ TEST(FactoredOrbitals, BacktransformRecoversOccupiedGeneralizedEigenpairs) {
         h(1, 1) += shift;
         auto c = h;
         const auto* storage = c.data();
-        solver.diagonalize(c, eps);
+        solver.diagonalize(c, eps, [](const auto& spectrum) {
+            EXPECT_EQ(spectrum.size(), 3u);
+            EXPECT_LT(spectrum[1], spectrum[2]);
+            return 2;
+        });
         solver.backtransform(c, 2);
         EXPECT_EQ(storage, c.data());
         for (int k = 0; k < 2; ++k) {

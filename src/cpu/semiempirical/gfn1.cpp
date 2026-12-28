@@ -408,8 +408,11 @@ struct ThermalScc {
                                                    out.P, out.W);
                                  return;
                              }
-                             orbitals->diagonalize(H, energies);
-                             filling->fill(energies);
+                             orbitals->diagonalize(
+                                 H, energies, [this](const auto& spectrum) {
+                                     filling->fill(spectrum);
+                                     return filling->active_columns();
+                                 });
                              orbitals->backtransform(H,
                                                      filling->active_columns());
                              filling->density(H, out.P, false);

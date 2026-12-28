@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
@@ -13,6 +15,13 @@ extern "C" {
 void dpotrf_(const char*, const int*, double*, const int*, int*);
 void dsygst_(const int*, const char*, const int*, double*, const int*,
              const double*, const int*, int*);
+void dsytrd_(const char*, const int*, double*, const int*, double*, double*,
+             double*, double*, const int*, int*);
+void dstedc_(const char*, const int*, double*, double*, double*, const int*,
+             double*, const int*, int*, const int*, int*);
+void dormtr_(const char*, const char*, const char*, const int*, const int*,
+             const double*, const int*, const double*, double*, const int*,
+             double*, const int*, int*);
 void dsyevd_(const char*, const char*, const int*, double*, const int*, double*,
              double*, const int*, int*, const int*, int*);
 void dtrsm_(const char*, const char*, const char*, const char*, const int*,
@@ -62,7 +71,9 @@ class FactoredOrbitals {
         }
     }
 
-    void diagonalize(linalg::RealMatrix& h, linalg::RealVector& energies) {
+    template <class Select = std::nullptr_t>
+    void diagonalize(linalg::RealMatrix& h, linalg::RealVector& energies,
+                     Select select = nullptr) {
         if (h.shape() != lower_.shape()
             || energies.size() != static_cast<std::size_t>(n_))
             throw std::invalid_argument(
@@ -112,8 +123,42 @@ class FactoredOrbitals {
                        &lower_(first, first), &n_, rhs, &n_);
             }
         }
-        dsyevd_("V", "L", &n_, h.data(), &n_, energies.data(), work_.data(),
-                &lw, iwork_.data(), &liw, &info);
+        if constexpr (std::is_same_v<Select, std::nullptr_t>) {
+            dsyevd_("V", "L", &n_, h.data(), &n_, energies.data(), work_.data(),
+                    &lw, iwork_.data(), &liw, &info);
+        } else {
+            // Split DSYEVD at the spectrum so thermal filling can select
+            // exactly the contributing columns before applying Q. Reuse its
+            // workspace for E, tau, tridiagonal eigenvectors and scratch.
+            double* e = work_.data();
+            double* tau = e + n_;
+            double* z = tau + n_;
+            double* scratch = z + n_ * n_;
+            const int available = lw - 2 * n_ - n_ * n_;
+            dsytrd_("L", &n_, h.data(), &n_, energies.data(), e, tau, scratch,
+                    &available, &info);
+            if (!info)
+                dstedc_("I", &n_, energies.data(), e, z, &n_, scratch,
+                        &available, iwork_.data(), &liw, &info);
+            if (info)
+                throw std::runtime_error(
+                    "FactoredOrbitals: tridiagonal solve failed");
+            for (double value : energies)
+                if (!std::isfinite(value))
+                    throw std::runtime_error(
+                        "FactoredOrbitals: nonfinite orbital energy");
+            const int count = select(energies);
+            if (count < 0 || count > n_)
+                throw std::invalid_argument(
+                    "FactoredOrbitals: invalid orbital count");
+            dormtr_("L", "L", "N", &n_, &count, h.data(), &n_, tau, z, &n_,
+                    scratch, &available, &info);
+            if (info)
+                throw std::runtime_error(
+                    "FactoredOrbitals: orbital transformation failed");
+            std::copy_n(z, count * n_, h.data());
+            return;
+        }
         if (info)
             throw std::runtime_error(
                 "FactoredOrbitals: diagonalization failed");
