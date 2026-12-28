@@ -26,8 +26,10 @@
 #include "atomiverse/cuda/scf/internal/dense_eri.h"
 #include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
+#include "primitive_quartet_helpers.h"
 
 using namespace ATV;
+using atv_test::scf::PrimitiveQuartet;
 
 static constexpr double kA2B = ATV::units::kAngstromInBohr;
 
@@ -238,87 +240,6 @@ TEST(DeviceIntegrals, LaunchEriMatchesCpu)
 
     cudaFree(d_ERI);
 }
-
-namespace
-{
-
-// Four noncollinear, single-primitive shells. The full Cartesian AO maps
-// exercise the production s/p launcher, without an SCF or a new test kernel.
-struct PrimitiveQuartet
-{
-    std::array<double, 4> alpha{0.43, 1.13, 0.71, 1.67}, coefficient{};
-    std::array<double, 12> center{0.13, -0.31, 0.27, 1.22, 0.48, -0.53, -0.76, 1.37, 0.64, 0.42, -0.91, 1.51};
-    std::array<int, 4> angular{}, start{};
-    std::vector<int> ao_shell, ao_cart;
-    std::vector<void*> owned;
-    cudaStream_t stream = nullptr;
-    int n = 0;
-    double *d_alpha, *d_coefficient, *d_center, *d_eri = nullptr;
-    int *d_angular, *d_start, *d_ao_shell, *d_ao_cart;
-
-    explicit PrimitiveQuartet(int mask)
-    {
-        ATV_CUDA_CHECK(cudaStreamCreate(&stream));
-        const double amplitude[4] = {0.83, -0.61, 1.21, 0.47};
-        for (int s = 0; s < 4; ++s)
-        {
-            angular[s] = (mask >> s) & 1;
-            start[s] = n;
-            coefficient[s] = amplitude[s] * (angular[s] ? cpu::scf::native::phys_norm_p(alpha[s])
-                                                        : cpu::scf::native::phys_norm(alpha[s]));
-            for (int cart = 0; cart < (angular[s] ? 3 : 1); ++cart)
-            {
-                ao_shell.push_back(s);
-                ao_cart.push_back(cart);
-                ++n;
-            }
-        }
-        d_alpha = copy(alpha);
-        d_coefficient = copy(coefficient);
-        d_center = copy(center);
-        d_angular = copy(angular);
-        d_start = copy(start);
-        d_ao_shell = copy(ao_shell);
-        d_ao_cart = copy(ao_cart);
-        allocate(d_eri, n * n * n * n);
-        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-    }
-
-    PrimitiveQuartet(const PrimitiveQuartet&) = delete;
-    PrimitiveQuartet& operator=(const PrimitiveQuartet&) = delete;
-    ~PrimitiveQuartet()
-    {
-        cudaStreamSynchronize(stream);
-        for (void* p : owned)
-            cudaFree(p);
-        cudaStreamDestroy(stream);
-    }
-
-    template <class T>
-    void allocate(T*& p, std::size_t count)
-    {
-        ATV_CUDA_CHECK(cudaMalloc(&p, count * sizeof(T)));
-        owned.push_back(p);
-    }
-
-    template <class Values>
-    auto copy(const Values& values) -> Values::value_type*
-    {
-        using T = Values::value_type;
-        T* p = nullptr;
-        allocate(p, values.size());
-        ATV_CUDA_CHECK(cudaMemcpyAsync(p, values.data(), values.size() * sizeof(T), cudaMemcpyHostToDevice, stream));
-        return p;
-    }
-
-    [[nodiscard]] cpu::scf::native::ShellBlock block(int s) const
-    {
-        return {1,          &alpha[s],          &coefficient[s], {center[s * 3], center[s * 3 + 1], center[s * 3 + 2]},
-                angular[s], angular[s] ? 3 : 1, start[s]};
-    }
-};
-
-} // namespace
 
 TEST(DeviceIntegrals, LaunchDipoleSpMatchesCpuMultipoles)
 {
@@ -690,88 +611,6 @@ TEST(DeviceIntegrals, LaunchEriSpPreservesScaledAndExceptionalQuartets)
         else
         {
             EXPECT_FALSE(std::isfinite(got));
-        }
-    }
-}
-
-TEST(DeviceIntegrals, LaunchRhfForcesSpMatchesCpuAtHermiteOrderFive)
-{
-    PrimitiveQuartet input(15);
-    const int n = input.n;
-    const int component[4] = {0, 1, 2, 0};
-    const double weight[4] = {0.7, -0.4, 0.9, 0.3};
-    std::vector<double> density(n * n, 0);
-    std::vector<double> zero(n * n, 0);
-    for (int i = 0; i < 4; ++i)
-    {
-        for (int j = 0; j < 4; ++j)
-            density[input.start[i] + component[i] + n * (input.start[j] + component[j])] = weight[i] * weight[j];
-    }
-    const std::array<int, 4> atom{0, 1, 2, 3};
-    const std::array<int, 4> nuclear_charge{};
-    int* d_atom = input.copy(atom);
-    int* d_charge = input.copy(nuclear_charge);
-    double* d_W = input.copy(zero);
-    double* d_P = input.copy(density);
-    double* d_force = nullptr;
-    input.allocate(d_force, 12);
-    std::array<double, 12> even_force{};
-    for (int sign : {1, -1})
-    {
-        std::vector<double> signed_density(density);
-        for (double& value : signed_density)
-            value *= sign;
-        ATV_CUDA_CHECK(cudaMemcpyAsync(d_P, signed_density.data(), signed_density.size() * sizeof(double),
-                                       cudaMemcpyHostToDevice, input.stream));
-        cuda::scf::launch_rhf_forces_sp(d_force, d_force + 4, d_force + 8, d_P, d_W, input.d_alpha, input.d_coefficient,
-                                        input.d_center, d_atom, input.d_angular, input.d_ao_shell, input.d_ao_cart,
-                                        d_charge, input.d_center, n, 1, 4, input.stream);
-        ATV_CUDA_CHECK(cudaGetLastError());
-        std::array<double, 12> got;
-        ATV_CUDA_CHECK(cudaMemcpyAsync(got.data(), d_force, sizeof(got), cudaMemcpyDeviceToHost, input.stream));
-        ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
-        // The 1e contribution is odd in P; averaging +/-P isolates the
-        // even 2e gradient without adding a special production launcher.
-        for (int a = 0; a < 4; ++a)
-        {
-            for (int axis = 0; axis < 3; ++axis)
-                even_force[a * 3 + axis] += 0.5 * got[a + axis * 4];
-        }
-    }
-    std::array<double, 12> gradient{};
-    for (int i = 0; i < 4; ++i)
-    {
-        for (int j = 0; j < 4; ++j)
-        {
-            for (int k = 0; k < 4; ++k)
-            {
-                for (int l = 0; l < 4; ++l)
-                {
-                    const int shell[4] = {i, j, k, l};
-                    const auto a = input.block(i);
-                    const auto b = input.block(j);
-                    const auto c = input.block(k);
-                    const auto d = input.block(l);
-                    const int index = ((component[i] * 3 + component[j]) * 3 + component[k]) * 3 + component[l];
-                    const double factor = 0.25 * weight[i] * weight[j] * weight[k] * weight[l];
-                    for (int which = 0; which < 4; ++which)
-                    {
-                        std::array<double, 3 * 81> derivative{};
-                        cpu::scf::native::rys_eri_block_deriv(a, b, c, d, which, derivative.data());
-                        for (int axis = 0; axis < 3; ++axis)
-                            gradient[shell[which] * 3 + axis] += factor * derivative[axis * 81 + index];
-                    }
-                }
-            }
-        }
-    }
-    for (int a = 0; a < 4; ++a)
-    {
-        for (int axis = 0; axis < 3; ++axis)
-        {
-            EXPECT_NEAR(even_force[a * 3 + axis],
-                        -gradient[a * 3 + axis] * units::kHartreeInEv * units::kAngstromInBohr, 2e-11)
-                << "raised p quartet atom=" << a << " axis=" << axis;
         }
     }
 }

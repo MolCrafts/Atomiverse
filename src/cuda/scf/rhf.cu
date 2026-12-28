@@ -45,7 +45,7 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/ccsd.cuh"
-#include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/device_forces.cuh"
 #include "atomiverse/cuda/scf/internal/ip_adc.cuh"
 #include "atomiverse/cuda/scf/internal/lowdin.cuh"
 #include "atomiverse/cuda/scf/internal/nuclear_charges.cuh"
