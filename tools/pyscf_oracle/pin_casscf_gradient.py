@@ -26,7 +26,12 @@ for name, atoms, a in [
     mc.conv_tol = 1e-12
     mc.conv_tol_grad = 1e-9
     mc.max_cycle_macro = 150
-    mc.fcisolver.conv_tol = 1e-13
+    # Resolve small orbital steps before the next exact CI solve.
+    mc.max_cycle_micro = 1
+    mc.ah_conv_tol = 1e-15
+    mc.ah_lindep = 1e-24
+    mc.ah_start_tol = 1e-10
+    mc.fcisolver.conv_tol = 1e-16
     mc.kernel()
     r = float(np.max(np.abs(mc.get_grad()), initial=0.0))
     assert mc.converged and r <= 1e-8
