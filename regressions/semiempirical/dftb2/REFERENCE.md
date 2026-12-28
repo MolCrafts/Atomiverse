@@ -829,10 +829,8 @@ reason — before it, the periodic sum could not be pinned against any external
 engine. Default behaviour is bit-identical to the previous hard-coded 94.2
 Bohr (gated in `test_dftb2_dispersion_d3.cpp`).
 
-The residual 2.2e−7 eV is the **coordination-number** cutoff: ATV drives CN
-and the pair sum from one radius, simple-dftd3 uses a separate 40 Bohr CN
-cutoff. CN enters only through the interpolated \(C_6(\mathrm{CN})\), so the
-effect is third-order small. See Gaps.
+The historical 2.2e−7 eV residual used a common radius for CN and pairs.
+The current Grimme path caps CN at 40 Bohr and retains every increment.
 
 ### Oracle
 
@@ -908,15 +906,8 @@ The oracle pin fixes the number; these fix the *structure* of the sum:
 
 1. **Orthorhombic only.** `d3_periodic` reads `box.length(d)` and throws on a
    triclinic cell. General-lattice image enumeration is owed.
-2. **One CN cutoff.** ATV drives the coordination number from the same radius
-   as the pair sum; simple-dftd3 uses a separate (40 Bohr) CN cutoff. Worth
-   2.2e-7 eV here. Splitting the two would close the pin to ~1e-12 like the
-   molecular case.
-3. **No ATM.** Three-body \(C_9\) is off on both sides (`s9 = 0`), so this
-   pins the two-body lattice sum only.
-4. **Not gated against a periodic DFTB+ run.** The dispersion model is pinned
-   against the engine DFTB+ itself calls, but no end-to-end DFTB+ periodic
-   DFTB2+D3 total energy is pinned — no `dftb+` binary exists on this host.
+The historical comparison isolates pairs. The ATM section below adds
+periodic total energies, forces and stress against DFTB+ 26.1.
 
 ### Perf
 
@@ -1603,3 +1594,24 @@ total and difference stress on all nine entries. Tagged stress has
 sufficient digits to use the analytic strain gate of 1e-8 eV/Å³ on
 the difference. The client also differentiates the ATM energy under
 xx strain at that tolerance and requires SCC residual at most 1e-11 e.
+
+For the 24-atom water cell the nearest image crosses the cutoff at
+9.85e-7 xx strain. Use ±2e-7 so the finite difference keeps the same
+neighbors. The analytic comparison checks every tensor component.
+
+The independent simple-dftd3 1.7.0 check uses the original water dimer
+decks and an idealized benzene lattice constructed for this case. Each
+planar regular hexagon has a 1.40 Å C–C side and radial 1.08 Å C–H bonds,
+with one ring per 8 × 8.5 × 4.2 Å cell. This is a synthetic geometry,
+not a measured crystal structure.
+
+```sh
+bash tools/tb_oracle/pin_atm.sh regressions/semiempirical/dftb2/atm-d3.jsonl
+python regressions/semiempirical/dftb2/atm_d3.py
+```
+
+The JSON records retain the printed gradient and virial. At 60 Bohr
+pair and 40 Bohr CN and ATM cutoffs, compare the dispersion energy,
+negative force increment and −V times the mechanical stress increment
+with 1e-7 Ha, 1e-6 Ha/Bohr and 1e-5 Ha absolute limits. Apply the same
+checks to the difference between enabled and disabled triples.

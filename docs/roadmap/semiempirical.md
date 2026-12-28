@@ -54,8 +54,8 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | Collinear spin-DFTB2 | ✓ | ○ | MioSketch HOAO (`ShellResolvedSpin = No`); ThreeOb open shell throws |
 | Shell-resolved collinear spin | ✓ | ○ | Molecular mio DFTB2 with full W matrices, atomic spin and analytic forces against DFTB+ 26.1 (O₂ and NO) [evidence](../../regressions/semiempirical/dftb2) |
 | DFTB+U | ✓ | ○ | Equal-filling energy; analytic F and per-shell \(U_\ell\) still ○ |
-| D3 dispersion (mol + Γ-PBC) | ✓ | ○ | DFTB2 two-body BJ, orthorhombic PBC. ATM, triclinic cells, and D4 are ○ |
-| DFTB-D3 three-body (ATM) | ○ | ○ | `calculate_c9=false`; DFTB+ / s-dftd3 ATM |
+| D3 dispersion (mol + Γ-PBC) | ✓ | ○ | DFTB2 BJ with optional ATM, orthorhombic PBC. Triclinic cells and D4 remain open [evidence](../../regressions/semiempirical/dftb2) |
+| DFTB-D3 three-body (ATM) | ✓ | ○ | DFTB2 d3_atm, molecular and orthorhombic energy, forces and strain against DFTB+ and simple-dftd3 [evidence](../../regressions/semiempirical/dftb2) |
 | DFTB-D3 triclinic cell | ○ | ○ | `d3_periodic` throws unless the box is orthorhombic |
 | SK beyond H/C/N/O | ○ | ○ | mio-1-1 ships P and S; in-tree tables are H/C/N/O and throw |
 | On-site correction | ○ | ○ | DFTB+ `OnSiteCorrection` |
@@ -241,8 +241,8 @@ and memory claims come from the force captures above.
   xtb's all-element tables; AM1 NDDO rows are broader).
 - Molecular DFTB3 uses DampXH (γ^h) with exponent 4. Periodic MioSketch
   still truncates γ at the Slater–Koster cutoff and needs Ewald summation.
-- D3 is two-body and orthorhombic; the ATM three-body term and a general
-  cell are still open. On-site correction (`OnSiteCorrection`) is open.
+- D3 supports orthorhombic cells. General cells and on-site correction
+  (`OnSiteCorrection`) remain open.
 - TD-DFTB Casida is closed-shell MioSketch at Γ; 3ob and a collinear
   reference are open.
 - Analytic (closed-form) Hessians anywhere in this chapter — all FD via

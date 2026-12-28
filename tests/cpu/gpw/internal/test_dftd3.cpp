@@ -29,12 +29,17 @@ TEST(Dftd3, Dftd3PbeBjGrimmeTriangles) {
 TEST(Dftd3, Dftd3PbeBjGrimmeCoordinationGradient) {
     const ATV::dispersion::D3Params params;
     const double cell[]{12, 12, 12};
-    const auto solve = [&](double x) {
-        return dftd3_pbe_bj({8, 1, 1}, {{0, 0, 0}, {x, 0, 0}, {-1, 3, 0}}, cell,
-                            false, params, 10, 0, 0, 0, 1, false, true);
+    const auto solve = [&](double x, double shear = 0) {
+        return dftd3_pbe_bj(
+            {8, 1, 1},
+            {{0, 0, 0}, {x, shear * x, 0}, {-1 + 3 * shear, 3 - shear, 0}},
+            cell, false, params, 10, 0, 0, 0, 1, false, true);
     };
     constexpr double h = 1e-5;
     EXPECT_NEAR(solve(2.5).forces[1][0],
                 (solve(2.5 - h).energy - solve(2.5 + h).energy) / (2 * h),
+                1e-13);
+    EXPECT_NEAR(solve(2.5).virial[3],
+                (solve(2.5, -h).energy - solve(2.5, h).energy) / (2 * h),
                 1e-13);
 }
