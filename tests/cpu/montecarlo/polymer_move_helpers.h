@@ -80,7 +80,7 @@ void check_cbmc_coordinates(Move& move, int expected_calls)
     {
         invalidate = true;
         move.launch(harness.launch());
-        EXPECT_EQ(txn.verb, cpu::mc::Transaction::Verb::None);
+        EXPECT_EQ(txn.verb(), cpu::mc::Transaction::Verb::None);
         EXPECT_EQ(frame.span(kAtom_image)(1, 0), 1);
         EXPECT_EQ(frame.span(kAtom_x)[1], before.span(kAtom_x)[1]);
     }
@@ -194,7 +194,7 @@ void check_cbmc_trees(bool bridge)
             invalid = true;
             move.launch(h.launch());
             EXPECT_EQ(move.last_proposal(), nullptr);
-            EXPECT_EQ(h.txn.verb, cpu::mc::Transaction::Verb::None);
+            EXPECT_EQ(h.txn.verb(), cpu::mc::Transaction::Verb::None);
             check(true);
         }
     }

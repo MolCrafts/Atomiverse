@@ -81,11 +81,13 @@ class Barostat : public cpu::Barostat, public cpu::TimestepConsumer
     [[nodiscard]] bool enabled() const noexcept { return enabled_; }
 
     /// @brief Retune the pressure setpoint between `Driver::run()` segments.
-    void set_P_target(double P_target) noexcept { P_target_ = P_target; }
+    /// @param P_target Finite target pressure [style pressure].
+    void set_P_target(double P_target);
     [[nodiscard]] double P_target() const noexcept { return P_target_; }
 
     /// @brief Retune the modulus `β` at runtime.
-    void set_bulk_modulus(double bulk_modulus) noexcept { bulk_modulus_ = bulk_modulus; }
+    /// @param bulk_modulus Modulus > 0 [style pressure].
+    void set_bulk_modulus(double bulk_modulus);
     [[nodiscard]] double bulk_modulus() const noexcept { return bulk_modulus_; }
 
   private:

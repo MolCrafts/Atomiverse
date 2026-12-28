@@ -29,12 +29,10 @@ namespace ATV::cpu::md
 {
 
 NoseHooverNH::NoseHooverNH(double T_target, double tau_T, double P_target, double tau_P, double dt, double drag,
-                           int mtchain, int mpchain, std::array<bool, 3> couple_axis, double T_stop)
+                           int mtchain, int mpchain, std::array<bool, 3> couple_axis, std::optional<double> T_stop)
     : T_target_(T_target),
-      // `T_stop` defaults to the -1 sentinel meaning "no ramp" — fold it
-      // to `T_target` so `compute_temp_target` sees `T_start == T_stop`
-      // and the linear interpolation degenerates to the constant setpoint.
-      T_stop_(T_stop < 0.0 ? T_target : T_stop), tau_T_(tau_T), thermostat_(tau_T > 0.0), barostat_(tau_P > 0.0),
+      // Equal ends turn the ramp of `compute_temp_target` into the constant setpoint.
+      T_stop_(T_stop.value_or(T_target)), tau_T_(tau_T), thermostat_(tau_T > 0.0), barostat_(tau_P > 0.0),
       P_target_(P_target), tau_P_(tau_P), dt_(dt), drag_(drag), mtchain_(mtchain), mpchain_(mpchain),
       couple_axis_(couple_axis)
 {
@@ -69,7 +67,9 @@ NoseHooverNH::NoseHooverNH(double T_target, double tau_T, double P_target, doubl
     }
     if (!thermostat_ && !barostat_)
         throw std::invalid_argument("NoseHooverNH: tau_T = tau_P = 0 is fix nve; use VelocityVerlet");
-    if (!thermostat_ && T_stop >= 0.0)
+    if (T_stop && (!(*T_stop >= 0.0) || !std::isfinite(*T_stop)))
+        throw std::invalid_argument("NoseHooverNH: T_stop must be finite and >= 0");
+    if (!thermostat_ && T_stop)
     {
         throw std::invalid_argument("NoseHooverNH: a temperature ramp (T_stop) needs a thermostat "
                                     "(tau_T > 0)");

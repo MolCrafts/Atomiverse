@@ -10,13 +10,24 @@
 namespace ATV::md::internal
 {
 
-inline void validate_oscillating_field(const auto& field)
+inline void validate_oscillating_amplitude(double Ex0, double Ey0, double Ez0)
 {
-    if (!std::isfinite(field.period) || field.period <= 0 || !std::isfinite(field.dt) || field.dt <= 0)
-        throw std::invalid_argument("FixOscillatingEfield: period and dt must be finite and positive");
-    if (!std::isfinite(field.Ex0) || !std::isfinite(field.Ey0) || !std::isfinite(field.Ez0) ||
-        !std::isfinite(field.phase))
-        throw std::invalid_argument("FixOscillatingEfield: amplitudes and phase must be finite");
+    if (!std::isfinite(Ex0) || !std::isfinite(Ey0) || !std::isfinite(Ez0))
+        throw std::invalid_argument("FixOscillatingEfield: amplitudes Ex0, Ey0, Ez0 must be finite");
+}
+
+inline void validate_oscillating_waveform(double period, double phase)
+{
+    if (!(period > 0.0) || !std::isfinite(period))
+        throw std::invalid_argument("FixOscillatingEfield: period must be finite and > 0");
+    if (!std::isfinite(phase))
+        throw std::invalid_argument("FixOscillatingEfield: phase must be finite [rad]");
+}
+
+inline void validate_oscillating_timestep(double timestep)
+{
+    if (!(timestep > 0.0) || !std::isfinite(timestep))
+        throw std::invalid_argument("FixOscillatingEfield: timestep must be finite and > 0");
 }
 
 // Verlet increments the counter after dispatch. Except during setup,

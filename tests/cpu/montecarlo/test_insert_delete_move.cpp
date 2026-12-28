@@ -35,7 +35,7 @@ TEST(InsertDeleteMove, LaunchRejectsMixedOrBondedFrameBeforeMutation)
     h.frame.span(kAtom_type)[1] = 2;
     EXPECT_THROW(mover.launch(h.launch()), std::invalid_argument);
     EXPECT_EQ(h.frame.nlocal(), 3);
-    EXPECT_EQ(h.txn.verb, Verb::None);
+    EXPECT_EQ(h.txn.verb(), Verb::None);
 
     h.frame.span(kAtom_type)[1] = 1;
     h.frame.ensure_bonded_storage();
@@ -52,7 +52,7 @@ TEST(InsertDeleteMove, LaunchInsertionAppendsZeroedRowInsideCell)
     {
         const int n_before = h.frame.nlocal();
         mv.launch(h.launch());
-        if (h.txn.verb == Verb::Insert)
+        if (h.txn.verb() == Verb::Insert)
         {
             const int slot = n_before;
             ASSERT_EQ(h.frame.nlocal(), n_before + 1);
@@ -83,7 +83,7 @@ TEST(InsertDeleteMove, LaunchInsertionStampsOnlyIdentityColumnsFrameCarries)
     {
         const int n_before = h.frame.nlocal();
         mv.launch(h.launch());
-        if (h.txn.verb == Verb::Insert)
+        if (h.txn.verb() == Verb::Insert)
         {
             EXPECT_EQ(h.frame.span(kAtom_type)[n_before], 1);
             EXPECT_FALSE(h.frame.has("atoms", "atomic_number"));
@@ -101,7 +101,7 @@ TEST(InsertDeleteMove, LaunchDeletionCompactsAndRollbackResurrects)
     while (true)
     {
         mv.launch(h.launch());
-        if (h.txn.verb == Verb::Delete)
+        if (h.txn.verb() == Verb::Delete)
         {
             EXPECT_EQ(h.frame.nlocal(), 3);
             h.txn.rollback(h.frame);
@@ -129,7 +129,7 @@ TEST(InsertDeleteMove, LaunchDeletionRollbackSurvivesGhostSlotOverwrite)
     while (deletions < 24)
     {
         mv.launch(h.launch());
-        if (h.txn.verb == Verb::Delete)
+        if (h.txn.verb() == Verb::Delete)
         {
             ++deletions;
             const int freed = h.frame.nlocal();
@@ -156,7 +156,7 @@ TEST(InsertDeleteMove, LaunchDeletionFromEmptyFrameProposesNothing)
     for (int k = 0; k < 40; ++k)
     {
         mv.launch(h.launch());
-        if (h.txn.verb == Verb::None)
+        if (h.txn.verb() == Verb::None)
         {
             ++none_seen; // the N = 0 deletion branch
         }

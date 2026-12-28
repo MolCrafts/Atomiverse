@@ -361,12 +361,12 @@ class MD : public cuda::Driver<ATV::md::Phase>
     ///        of each run only.
     /// @param keywords column keywords; empty selects the default
     ///        `step temp pe ke etotal`.
-    MD& set_thermo(int every, std::vector<std::string> keywords = {})
+    void set_thermo(int every, std::vector<std::string> keywords = {})
     {
         if (thermo_every_)
         {
             if (*thermo_every_ == every && thermo_keywords_ == keywords)
-                return *this;
+                return;
             throw std::invalid_argument("set_thermo already configured with cadence " + std::to_string(*thermo_every_) +
                                         "; rejected a re-call with a different cadence or style");
         }
@@ -374,7 +374,6 @@ class MD : public cuda::Driver<ATV::md::Phase>
         thermo_every_ = every;
         thermo_keywords_ = std::move(keywords);
         this->on(ATV::md::Phase::end_of_step).add(std::move(thermo), +20);
-        return *this;
     }
 
     /// @brief Integrate with the multiple-timestep rRESPA scheme instead of
@@ -382,14 +381,12 @@ class MD : public cuda::Driver<ATV::md::Phase>
     ///        `N n1 ... n(N-1) [term level ...]`. Same schedule and rules as
     ///        `cpu::md::MD::set_respa`.
     /// @param schedule Levels, loop counts and term levels; checked here.
-    /// @return `*this`.
-    MD& set_respa(ATV::md::Respa schedule)
+    void set_respa(ATV::md::Respa schedule)
     {
         if (live_)
             throw std::logic_error("run_style respa must be chosen before the first run()");
         schedule.check();
         respa_.emplace(std::move(schedule));
-        return *this;
     }
     /// @brief Inspect this driver’s integration schedule.
     /// @return The rRESPA schedule, or null for velocity Verlet.

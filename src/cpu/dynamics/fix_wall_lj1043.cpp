@@ -1,4 +1,7 @@
 /// @file src/cpu/dynamics/fix_wall_lj1043.cpp
+#include <cmath>
+#include <stdexcept>
+
 #include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
 
 #include "atomiverse/core/steele.h"
@@ -9,22 +12,23 @@
 namespace ATV::cpu::md
 {
 
-FixWallLJ1043::FixWallLJ1043(int axis_, int side_, double wall_pos_, double epsilon_, double sigma_, double cutoff_)
-    : axis(axis_), side(side_), wall_pos(wall_pos_), epsilon(epsilon_), sigma(sigma_), cutoff(cutoff_)
+FixWallLJ1043::FixWallLJ1043(int axis, int side, double wall_pos, double epsilon, double sigma, double cutoff)
+    : axis_(axis), side_(side), wall_pos_(wall_pos), epsilon_(epsilon), sigma_(sigma), cutoff_(cutoff)
 {
     ATV::md::internal::validate_steele(axis, side, epsilon, sigma, cutoff);
+    if (!std::isfinite(wall_pos))
+        throw std::invalid_argument("FixWallLJ1043: wall_pos must be finite [Å]");
 }
 
 void FixWallLJ1043::launch(const cpu::LaunchContext& ctx)
 {
-    ATV::md::internal::validate_steele(axis, side, epsilon, sigma, cutoff);
-    const ATV::md::internal::Steele wall(epsilon, sigma, cutoff);
+    const ATV::md::internal::Steele wall(epsilon_, sigma_, cutoff_);
 
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 
-    const StorageReal* __restrict x = (axis == 0) ? f.span(kAtom_x) : (axis == 1) ? f.span(kAtom_y) : f.span(kAtom_z);
-    AccReal* __restrict force = (axis == 0) ? f.span(kAtom_fx) : (axis == 1) ? f.span(kAtom_fy) : f.span(kAtom_fz);
+    const StorageReal* __restrict x = (axis_ == 0) ? f.span(kAtom_x) : (axis_ == 1) ? f.span(kAtom_y) : f.span(kAtom_z);
+    AccReal* __restrict force = (axis_ == 0) ? f.span(kAtom_fx) : (axis_ == 1) ? f.span(kAtom_fy) : f.span(kAtom_fz);
 
     double u = 0.0;
     const bool want_force = ctx.forces_requested;
@@ -40,7 +44,7 @@ void FixWallLJ1043::launch(const cpu::LaunchContext& ctx)
     {
         // delta = distance into the fluid half-space.
         const auto xi = static_cast<double>(x[i]);
-        const double delta = side * (wall_pos - xi);
+        const double delta = side_ * (wall_pos_ - xi);
 
         if (delta <= 0.0)
         {
@@ -51,10 +55,10 @@ void FixWallLJ1043::launch(const cpu::LaunchContext& ctx)
             on_wall_i = i < on_wall_i ? i : on_wall_i;
             continue;
         }
-        if (delta > cutoff)
+        if (delta > cutoff_)
             continue;
 
-        const auto point = wall.evaluate(delta, side, cutoff);
+        const auto point = wall.evaluate(delta, side_, cutoff_);
         if (want_force)
             force[i] += point.force;
         u += point.energy;
@@ -64,7 +68,7 @@ void FixWallLJ1043::launch(const cpu::LaunchContext& ctx)
     // configuration with no defined wall energy must not deposit a partial one.
     if (on_wall_i < n)
     {
-        ATV::md::internal::throw_steele_contact(on_wall_i, axis, side, wall_pos, x[on_wall_i]);
+        ATV::md::internal::throw_steele_contact(on_wall_i, axis_, side_, wall_pos_, x[on_wall_i]);
     }
 
     last_u_ = u;

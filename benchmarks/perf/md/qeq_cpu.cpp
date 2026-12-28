@@ -42,7 +42,9 @@ ATV_PERF_CASE(s, {"md.qeq-cpu",
     }
     const double k = units::from_style("metal").coulomb_constant();
     cpu::md::QEq qeq(10);
-    qeq.set_type(1, k * 5.343, k * 10.126).set_type(2, k * 8.741, k * 13.364).set_type(3, k * 4.528, k * 13.8904);
+    qeq.set_type(1, k * 5.343, k * 10.126);
+    qeq.set_type(2, k * 8.741, k * 13.364);
+    qeq.set_type(3, k * 4.528, k * 13.8904);
     cpu::md::MD sim;
     sim.set_units("metal");
     sim.set_neighbor(cpu::md::NeighborList<>{10, 2});

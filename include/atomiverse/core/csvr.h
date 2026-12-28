@@ -37,10 +37,9 @@ enum class TemperatureBias : std::uint8_t
 };
 
 /// @brief Counter-keyed random stream of one CSVR step.
-struct CsvrStream
+class CsvrStream
 {
-    std::uint64_t state;
-
+  public:
     /// @param seed Thermostat seed.
     /// @param step MD step index (global; never a rank-local counter).
     ATV_CSVR_HD CsvrStream(std::uint32_t seed, std::int64_t step)
@@ -49,13 +48,13 @@ struct CsvrStream
                           static_cast<std::uint64_t>(step) * 0xBF58476D1CE4E5B9ULL;
         s = (s ^ (s >> 30)) * 0xBF58476D1CE4E5B9ULL;
         s = (s ^ (s >> 27)) * 0x94D049BB133111EBULL;
-        state = s ^ (s >> 31);
+        state_ = s ^ (s >> 31);
     }
 
     /// @brief splitmix64 (Steele, Lea, Flood, OOPSLA 2014).
     ATV_CSVR_HD std::uint64_t next_u64()
     {
-        std::uint64_t z = (state += 0x9E3779B97F4A7C15ULL);
+        std::uint64_t z = (state_ += 0x9E3779B97F4A7C15ULL);
         z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
         z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
         return z ^ (z >> 31);
@@ -116,6 +115,9 @@ struct CsvrStream
         const double r = gaussian();
         return 2.0 * gamma(0.5 * static_cast<double>(n - 1)) + r * r;
     }
+
+  private:
+    std::uint64_t state_;
 };
 
 /// @brief The two randoms of one CSVR step.

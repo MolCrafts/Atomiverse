@@ -100,7 +100,14 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     /// @param enabled Master enable.
     NeighborList& set_atom_sort(int nfreq, double binsize = 0.0, bool enabled = true) &
     {
-        sort_state_.configure(nfreq, binsize, enabled);
+        if (enabled)
+        {
+            sort_state_.configure(nfreq, binsize > 0.0 ? std::optional(binsize) : std::nullopt);
+        }
+        else
+        {
+            sort_state_.disable();
+        }
         return *this;
     }
     NeighborList set_atom_sort(int nfreq, double binsize = 0.0, bool enabled = true) &&
@@ -204,7 +211,7 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     }
 
     /// @brief Drop the spatial sort permanently (see `NeighborProvider`).
-    void forbid_row_reordering() override { sort_state_.enabled = false; }
+    void forbid_row_reordering() override { sort_state_.disable(); }
 
     void build(const cpu::BuildContext& ctx) override
     {

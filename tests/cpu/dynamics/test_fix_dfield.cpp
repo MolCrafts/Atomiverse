@@ -3,6 +3,7 @@
 ///        `launch()` in the vacuum foothold (E ≡ D) and with the Zhang–Sprik
 ///        constant-D polarization feedback (E_z = D_z − 4πk_e P_z).
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include <gtest/gtest.h>
@@ -70,7 +71,7 @@ TEST(FixDfield, LaunchSwitchesOnlyAxialForceWithFeedback)
     auto f = charge_pair();
     cpu::md::FixDfield field(.25, -.5, .75);
     launch_once(field, f);
-    field.polarization_feedback = true;
+    field.set_polarization_feedback(true);
     launch_once(field, f);
     // Both launches add to the same force. Only the second sees Pz = 2/V.
     for (int i = 0; i < 2; ++i)
@@ -104,7 +105,7 @@ TEST(FixDfield, LaunchFeedbackPolarizationIsQdOverV)
 {
     auto f = charge_pair();
     cpu::md::FixDfield d(0.0, 0.0, 0.5);
-    d.polarization_feedback = true;
+    d.set_polarization_feedback(true);
     launch_once(d, f);
     EXPECT_NEAR(d.last_Pz(), 2.0e-3, 1e-18); // q*d/V = 1*2/1000
 }
@@ -113,7 +114,7 @@ TEST(FixDfield, LaunchFeedbackFieldIsDMinusFourPiKP)
 {
     auto f = charge_pair();
     cpu::md::FixDfield d(0.0, 0.0, 0.5);
-    d.polarization_feedback = true;
+    d.set_polarization_feedback(true);
     launch_once(d, f);
     EXPECT_NEAR(d.last_Ez(), 0.5 - kFourPiK * 2.0e-3, 1e-15);
 }
@@ -122,7 +123,7 @@ TEST(FixDfield, LaunchFeedbackForceIsQTimesE)
 {
     auto f = charge_pair();
     cpu::md::FixDfield d(0.0, 0.0, 0.5);
-    d.polarization_feedback = true;
+    d.set_polarization_feedback(true);
     launch_once(d, f);
     const double Ez = d.last_Ez();
     EXPECT_NEAR(double(f.span(kAtom_fz)[0]), Ez, 1e-15);
@@ -134,7 +135,7 @@ TEST(FixDfield, LaunchFeedbackEnergyIsElectricEnthalpy)
 {
     auto f = charge_pair();
     cpu::md::FixDfield d(0.0, 0.0, 0.5);
-    d.polarization_feedback = true;
+    d.set_polarization_feedback(true);
     const double U = launch_once(d, f);
     const double Ez = 0.5 - kFourPiK * 2.0e-3;
     const double U_want = 1000.0 * Ez * Ez / (8.0 * units::pi * units::UnitSystem::lj().coulomb_constant());
@@ -152,7 +153,8 @@ TEST(FixDfield, LaunchFeedbackForceIsMinusEnergyGradient)
     cpu::md::FixDfield dp(0.0, 0.0, 0.5);
     cpu::md::FixDfield dm(0.0, 0.0, 0.5);
     cpu::md::FixDfield d0(0.0, 0.0, 0.5);
-    dp.polarization_feedback = dm.polarization_feedback = d0.polarization_feedback = true;
+    for (auto* d : {&dp, &dm, &d0})
+        d->set_polarization_feedback(true);
     const double Up = launch_once(dp, fp);
     const double Um = launch_once(dm, fm);
     auto f0 = charge_pair();
@@ -166,7 +168,7 @@ TEST(FixDfield, LaunchFeedbackUsesUnwrappedZ)
     auto f = charge_pair();
     f.span(kAtom_image)[3 * 0 + 2] = 1; // +q one box up: z^u = 16
     cpu::md::FixDfield d(0.0, 0.0, 0.0);
-    d.polarization_feedback = true;
+    d.set_polarization_feedback(true);
     launch_once(d, f);
     EXPECT_NEAR(d.last_Pz(), (16.0 - 4.0) / 1000.0, 1e-16);
 }
@@ -184,7 +186,7 @@ TEST(FixDfield, LaunchFeedbackRejectsZeroVolume)
         f.span(kAtom_image)[d] = 0;
     f.meta.get(kEnergy) = 0.0; // box left default: V = 0
     cpu::md::FixDfield d(0.0, 0.0, 0.5);
-    d.polarization_feedback = true;
+    d.set_polarization_feedback(true);
     cpu::Context ctx;
     EXPECT_THROW(d.launch({ctx, f, 0, 0}), std::runtime_error);
 }
@@ -202,7 +204,7 @@ TEST(FixDfield, InitializeForcesAddsRealUnitFeedbackAndPreservesVirial)
     cpu::Context ctx;
     ctx.units = units::from_style(units::Style::real);
     cpu::md::FixDfield field(.25, 0, .5);
-    field.polarization_feedback = true;
+    field.set_polarization_feedback(true);
     field.initialize_forces({ctx, f, 0, 0});
 
     const double scale = ctx.units.electric_field(1);
@@ -233,15 +235,15 @@ TEST(FixDfield, ForceRevisionInvalidatesCachedKickWhenRestoringVacuum)
 {
     cpu::md::FixDfield field(0, 0, 0);
     const auto vacuum = field.force_revision();
-    field.polarization_feedback = true;
+    field.set_polarization_feedback(true);
     const auto feedback = field.force_revision();
     EXPECT_NE(feedback, vacuum);
-    field.Dz = .375;
+    field.set_field(0, 0, .375);
     const auto displaced = field.force_revision();
     EXPECT_NE(displaced, feedback);
     EXPECT_EQ(field.force_revision(), displaced);
-    field.Dz = 0;
-    field.polarization_feedback = false;
+    field.set_field(0, 0, 0);
+    field.set_polarization_feedback(false);
     EXPECT_NE(field.force_revision(), displaced);
 }
 
@@ -256,7 +258,16 @@ TEST(FixDfield, ForceRevisionTracksAssignmentToBorrowedField)
     field = same;
     EXPECT_EQ(field.force_revision(), changed);
     auto feedback = same;
-    feedback.polarization_feedback = true;
+    feedback.set_polarization_feedback(true);
     field = feedback;
     EXPECT_GT(field.force_revision(), changed);
+}
+
+TEST(FixDfield, SetFieldRejectsNonfiniteComponents)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    cpu::md::FixDfield field(1, 2, 3);
+    EXPECT_THROW(field.set_field(0, 0, nan), std::invalid_argument);
+    EXPECT_THROW(cpu::md::FixDfield(nan, 0, 0), std::invalid_argument);
+    EXPECT_EQ(field.Dz(), 3);
 }

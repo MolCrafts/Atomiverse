@@ -306,6 +306,21 @@ inline bool operator==(const MrecRecorderParams& a, const MrecRecorderParams& b)
     return a.path == b.path && a.every == b.every && a.flush_every == b.flush_every && a.durable == b.durable;
 }
 
+/// @brief End of a thermostat ramp. The wire format stores "no ramp" as a
+///        negative temperature.
+[[nodiscard]] inline std::optional<double> ramp_end(double T_stop)
+{
+    return T_stop < 0.0 ? std::nullopt : std::optional(T_stop);
+}
+
+/// @brief Wire value of an optional ramp end, the inverse of `ramp_end`.
+[[nodiscard]] inline double ramp_end_wire(std::optional<double> T_stop)
+{
+    if (T_stop && !(*T_stop >= 0.0))
+        throw std::invalid_argument("T_stop must be >= 0 [temperature]");
+    return T_stop.value_or(-1.0);
+}
+
 /// @brief Mirrors `cpu::md::FixLangevin(T_start, T_stop, damp, dt, seed)`.
 struct FixLangevinParams
 {
@@ -391,7 +406,7 @@ struct NoseHooverNhParams
     /// rigid, i.e. that direction stays NVT.
     std::array<bool, 3> couple_axis;
     /// End temperature of the linear setpoint ramp [temperature]. A negative value
-    /// folds to `T_target` in the constructor, i.e. no ramp.
+    /// means no ramp (`ramp_end`).
     double T_stop;
 };
 inline bool operator==(const NoseHooverNhParams& a, const NoseHooverNhParams& b)
@@ -415,7 +430,7 @@ inline bool operator==(const NoseHooverNhParams& a, const NoseHooverNhParams& b)
 ///
 /// Not mirrored (C++ defaults apply on the launcher path): the optional
 /// sixth constructor argument `W_cell` (barostat mass [energy·time²]) and the
-/// setters `set_drag` / `set_mtchain` / `set_mpchain`.
+/// setters `set_drag` / `set_chains`.
 struct ParrinelloRahmanNptParams
 {
     /// Thermostat setpoint [temperature].

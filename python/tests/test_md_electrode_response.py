@@ -41,7 +41,8 @@ def test_run_keeps_live_solver_and_observers():
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
     bo = ConstPotBO(1)
-    assert bo.add_electrode(1, 0).add_electrode(2, 1, 1.5) is bo
+    bo.add_electrode(1, 0)
+    bo.add_electrode(2, 1, 1.5)
     corr = ChargeChargeAutocorr(bo, every=2, max_lag=2)
     obs = ElastanceObserver(bo)
     sim.set_observer(bo).set_observer(corr).set_observer(obs)
@@ -99,7 +100,8 @@ def test_run_requires_distinct_present_electrode_types(fixed_charge, second_type
     sim = MD(units="metal")
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
-    bo = ConstPotBO(1).add_electrode(1, 0)
+    bo = ConstPotBO(1)
+    bo.add_electrode(1, 0)
     if fixed_charge:
         bo.add_electrode_charge(second_type, 1)
     else:
@@ -113,7 +115,9 @@ def test_run_requires_charge():
     sim = MD(units="metal")
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
-    sim.set_observer(ConstPotBO(1).add_electrode(1, 0))
+    bo = ConstPotBO(1)
+    bo.add_electrode(1, 0)
+    sim.set_observer(bo)
     with pytest.raises(RuntimeError, match="charge"):
         sim.run(cell(False), 0)
 
@@ -136,9 +140,19 @@ def test_add_electrode_charge_rejects_nonfinite_before_registration(q_total):
         bo.electrode_potential(0)
 
 
+def test_set_neutrality_accepts_named_modes():
+    bo = ConstPotBO(2)
+    assert bo.neutrality == "electrodes"
+    for mode in ("none", "system", "electrodes"):
+        bo.set_neutrality(mode)
+        assert bo.neutrality == mode
+    with pytest.raises(ValueError, match="neutrality"):
+        bo.set_neutrality("ions")
+
+
 def test_add_electrode_charge_with_fixed_potential():
     bo = ConstPotBO(2)
-    assert bo.add_electrode_charge(type=2, q_total=0.25) is bo
+    bo.add_electrode_charge(type=2, q_total=0.25)
     bo.add_electrode(1, -1)
     assert bo.electrode_potential(0) == 0
     assert bo.delta_psi == -1
@@ -168,9 +182,11 @@ def test_add_electrode_charge_with_fixed_potential():
 def test_run_rejects_conflicting_electrode_controls(charge_first):
     bo = ConstPotBO(2)
     if charge_first:
-        bo.add_electrode_charge(1, 0.25).add_electrode(1, 1)
+        bo.add_electrode_charge(1, 0.25)
+        bo.add_electrode(1, 1)
     else:
-        bo.add_electrode(1, 1).add_electrode_charge(1, 0.25)
+        bo.add_electrode(1, 1)
+        bo.add_electrode_charge(1, 0.25)
     sim = MD(units="metal")
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))

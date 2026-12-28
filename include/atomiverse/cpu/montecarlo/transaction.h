@@ -64,20 +64,35 @@ class Transaction
         Box
     };
 
-    /// @brief The trial verb recorded by the Mover for this proposal.
-    Verb verb = Verb::None;
+    /// @brief The trial verb stamped by `begin`.
+    [[nodiscard]] Verb verb() const noexcept { return verb_; }
 
-    /// Explicitly declare a symmetric proposal by setting zero, or supply
-    /// log(q_reverse/q_forward) plus the proposal's measure correction.
+    /// @brief Declare the proposal probabilities: 0 for a symmetric proposal,
+    ///        else log(q_reverse/q_forward) plus the measure correction of the
+    ///        proposal.
+    ///
     /// For Box/Insert/Delete, supply the correction relative to the reference
     /// move already assumed by the ensemble policy (uniform V, or equal
     /// insert/delete with uniform position/victim). Apply each factor once.
-    /// Negative infinity means the reverse proposal is impossible.
-    std::optional<double> log_proposal_ratio;
-    std::optional<double> exchange_mass; ///< Mass of the exchanged species.
-    bool connectivity_changed = false;   ///< Trial changed the bond graph.
-
+    /// @param ratio Finite, or negative infinity when the reverse proposal is
+    ///        impossible.
+    void set_log_proposal_ratio(double ratio);
+    /// @brief Declared ratio, empty until the Mover sets it.
+    [[nodiscard]] std::optional<double> log_proposal_ratio() const noexcept { return log_proposal_ratio_; }
+    /// @brief Declared ratio, required by the acceptance rules.
+    /// @throws std::logic_error when the Mover did not declare one.
     [[nodiscard]] double require_log_proposal_ratio() const;
+
+    /// @brief Name the species an Insert or Delete exchanges with the reservoir.
+    /// @param mass Mass > 0 of the exchanged atom.
+    void set_exchange_mass(double mass);
+    /// @brief Mass of the exchanged species, if any.
+    [[nodiscard]] std::optional<double> exchange_mass() const noexcept { return exchange_mass_; }
+
+    /// @brief Declare that the trial changed the bond graph.
+    void mark_connectivity_changed() noexcept { connectivity_changed_ = true; }
+    /// @brief Whether the trial changed the bond graph.
+    [[nodiscard]] bool connectivity_changed() const noexcept { return connectivity_changed_; }
 
     /// @brief Construct an empty changeset (the driver owns it; a Mover
     ///        fills it each `propose` phase).
@@ -131,6 +146,10 @@ class Transaction
     /// column memcpys.
     void prepare_patch_(const cpu::Frame& source, int required_rows);
 
+    Verb verb_ = Verb::None;
+    std::optional<double> log_proposal_ratio_;
+    std::optional<double> exchange_mass_;
+    bool connectivity_changed_ = false;
     cpu::Frame patch_{0};           ///< Original rows of touched atoms + box.
     std::vector<LocalInt> touched_; ///< Main-frame row of patch row k.
     int nlocal_before_ = -1;        ///< `nlocal` when `begin()` ran.

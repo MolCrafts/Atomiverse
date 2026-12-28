@@ -35,8 +35,7 @@ namespace md
 /// cpu::md::DipoleElectrodeJoint joint(/*eta=*/2.0, /*alpha=*/{0,0,0,1.0,1.5});
 /// joint.add_electrode(1, 0.0);
 /// joint.add_electrode(2, 1.0);
-/// joint.thole_a = 0.39;
-/// joint.electroneutrality = true;
+/// joint.set_thole(0.39);
 /// sim.on(md::Phase::pre_force).add(std::move(joint));
 /// @endcode
 class DipoleElectrodeJoint : public cpu::Component
@@ -67,8 +66,7 @@ class DipoleElectrodeJoint : public cpu::Component
     /// @brief Register one electrode group (type + applied potential).
     /// @param type Atom type of electrode sites.
     /// @param psi Applied potential [V].
-    DipoleElectrodeJoint& add_electrode(int type, double psi) &;
-    DipoleElectrodeJoint add_electrode(int type, double psi) &&;
+    void add_electrode(int type, double psi);
 
     [[nodiscard]] std::string name() const override { return "dipole_electrode_joint"; }
 
@@ -104,7 +102,7 @@ class DipoleElectrodeJoint : public cpu::Component
     /// @brief Outer joint iterations used on the last launch.
     [[nodiscard]] int last_joint_iters() const { return last_joint_iters_; }
 
-    /// @brief Whether the joint loop met `joint_tol` on the last launch.
+    /// @brief Whether the joint loop met `tol()` on the last launch.
     [[nodiscard]] bool last_joint_converged() const { return last_joint_converged_; }
 
     /// @brief Induced dipoles of the last launch (packed xyz, e·Å; full nlocal).
@@ -113,19 +111,71 @@ class DipoleElectrodeJoint : public cpu::Component
     /// @brief Number of electrode atoms in the last solve.
     [[nodiscard]] int n_electrode() const { return static_cast<int>(elec_atoms_.size()); }
 
-    // ── Public parameters ────────────────────────────────────────────
-    double eta = 1.979;            ///< Gaussian width [1/Å].
-    bool electroneutrality = true; ///< Project \(\sum Q_i = 0\).
-    int xy_image_range = 0;        ///< 2D \(xy\) lattice half-range (0 = min-image).
-    bool rebuild_matrix_every_step = false;
-    double thole_a = 0.39;             ///< Thole \(a\) (0 = undamped multipoles).
-    double pol_tol = 1e-10;            ///< Inner PIM SCC tol [e·Å].
-    int pol_max_iter = 100;            ///< Inner PIM SCC budget.
-    double joint_tol = 1e-10;          ///< Outer max |\(\Delta Q\)| [e] and |\(\Delta\mu\)| [e·Å].
-    int joint_max_iter = 50;           ///< Outer joint iteration budget.
-    std::vector<double> alpha_by_type; ///< \(\alpha\) [Å³] by type index.
+    /// @brief Gaussian width \(\eta\) of the electrode sites [1/Å].
+    [[nodiscard]] double eta() const noexcept { return eta_; }
+
+    /// @brief Isotropic polarizabilities [Å³] by type index.
+    [[nodiscard]] const std::vector<double>& alpha_by_type() const noexcept { return alpha_by_type_; }
+
+    /// @brief Project the electrode charges on \(\sum_i Q_i = 0\) (default) or not.
+    ///        The periodic solve is always neutral.
+    /// @param neutral Whether the projection runs.
+    void set_electroneutrality(bool neutral);
+    /// @brief Whether the electrode charges sum to zero.
+    [[nodiscard]] bool electroneutrality() const noexcept { return electroneutrality_; }
+
+    /// @brief Half-range of the explicit 2D \(xy\) image sum.
+    /// @param range Images on each side, 0 for the minimum image (default).
+    ///        The periodic solve accepts nothing else.
+    void set_xy_image_range(int range);
+    /// @brief Half-range of the explicit \(xy\) image sum.
+    [[nodiscard]] int xy_image_range() const noexcept { return xy_image_range_; }
+
+    /// @brief Build \(A\) again on every launch, for electrodes that move.
+    /// @param rebuild Default false: the electrodes are frozen.
+    void set_rebuild_matrix_every_step(bool rebuild) noexcept { rebuild_matrix_every_step_ = rebuild; }
+    /// @brief Whether every launch builds the matrix.
+    [[nodiscard]] bool rebuild_matrix_every_step() const noexcept { return rebuild_matrix_every_step_; }
+
+    /// @brief Thole damping of the interaction between polarizable sites.
+    /// @param a Dimensionless width \(a\) >= 0, 0 for undamped multipoles.
+    void set_thole(double a);
+    /// @brief Thole damping width.
+    [[nodiscard]] double thole_a() const noexcept { return thole_a_; }
+
+    /// @brief Convergence of the joint solve.
+    /// @param tol Bound on the last change of the charges [e] and of the
+    ///        dipoles [e·Å], > 0. In the periodic solve it bounds the
+    ///        stationarity errors.
+    /// @param dipole_tol Bound for the dipole iteration at fixed charges
+    ///        [e·Å], > 0. Follows `tol` when absent.
+    void set_convergence(double tol, std::optional<double> dipole_tol = {});
+    /// @brief Convergence bound of the joint loop.
+    [[nodiscard]] double tol() const noexcept { return tol_; }
+    /// @brief Convergence bound of the dipole iteration [e·Å].
+    [[nodiscard]] double dipole_tol() const noexcept { return dipole_tol_; }
+
+    /// @brief Limit the iterations. A solve that needs more throws.
+    /// @param max_iter Joint iterations, >= 1.
+    /// @param dipole_max_iter Dipole iterations in each of them, >= 1. Twice
+    ///        `max_iter` when absent.
+    void set_max_iter(int max_iter, std::optional<int> dipole_max_iter = {});
+    /// @brief Joint iteration limit.
+    [[nodiscard]] int max_iter() const noexcept { return max_iter_; }
+    /// @brief Iteration limit of the dipoles at fixed charges.
+    [[nodiscard]] int dipole_max_iter() const noexcept { return dipole_max_iter_; }
 
   private:
+    double eta_;
+    std::vector<double> alpha_by_type_;
+    bool electroneutrality_ = true;
+    int xy_image_range_ = 0;
+    bool rebuild_matrix_every_step_ = false;
+    double thole_a_ = 0.39;
+    double tol_ = 1e-10;
+    double dipole_tol_ = 1e-10;
+    int max_iter_ = 50;
+    int dipole_max_iter_ = 100;
     std::optional<longrange::EwaldSum> waves_;
     double beta_ = 0, cutoff_ = 0, permanent_ = 0, work_ = 0;
     std::array<double, 3> cell_{};

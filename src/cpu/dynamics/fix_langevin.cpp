@@ -16,9 +16,11 @@
 namespace ATV::cpu::md
 {
 
-FixLangevin::FixLangevin(double T_start, double T_stop, double damp, double dt, std::uint32_t seed)
+FixLangevin::FixLangevin(double T_start, std::optional<double> T_stop, double damp, double dt, std::uint32_t seed)
     : ramp_(T_start, T_stop), damp_(damp), dt_(dt), seed_(seed), T_live_(T_start)
 {
+    ATV::md::internal::validate_langevin_damping(damp);
+    ATV::md::internal::validate_langevin_timestep(dt);
 }
 
 void FixLangevin::launch(const cpu::LaunchContext& ctx)

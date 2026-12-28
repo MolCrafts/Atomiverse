@@ -18,6 +18,9 @@
 #include "atomiverse/cpu/communication/halo.h"
 #include "atomiverse/cpu/frame/frame.h"
 
+#include <cmath>
+#include <optional>
+#include <stdexcept>
 #include <utility>
 
 namespace ATV::cpu::md
@@ -34,50 +37,58 @@ using mpi::DomainDecomposition;
 /// counter incremented on every communication opportunity — Minimize
 /// line-search re-evaluates forces at a frozen step and must not walk
 /// the cadence.
-struct AtomSortState
+class AtomSortState
 {
-    /// @brief Sort at the first reneighbor after this many MD steps. Use 1 to
-    ///        sort every rebuild.
-    int nfreq = 1000;
-    /// @brief Bin edge [Å]. `≤ 0` → `0.5 * neighbor_cutoff` (automatic).
-    double binsize = 0.0;
-    /// @brief Master enable.
-    bool enabled = true;
-    /// @brief The loop's current step, stamped from `LaunchContext::step`.
-    BigInt step = 0;
-    /// @brief Next sort step; zero requests sorting during initial setup.
-    BigInt next_sort = 0;
+  public:
+    /// @brief Choose the cadence and request a sort at the next reneighbor.
+    /// @param nfreq Sort at the first reneighbor after this many steps, >= 1.
+    ///        1 sorts at every rebuild.
+    /// @param binsize Bin edge > 0 [Å]. Half the neighbor cutoff when absent.
+    void configure(int nfreq, std::optional<double> binsize = {})
+    {
+        if (nfreq < 1)
+            throw std::invalid_argument("AtomSortState: nfreq must be >= 1");
+        if (binsize && (!(*binsize > 0.0) || !std::isfinite(*binsize)))
+            throw std::invalid_argument("AtomSortState: binsize must be finite and > 0 [Å]");
+        nfreq_ = nfreq;
+        binsize_ = binsize;
+        enabled_ = true;
+        next_sort_ = 0;
+    }
 
-    /// @brief Resolve binsize (Å) from `binsize` + neighbor cutoff.
+    /// @brief Never reorder rows.
+    void disable() noexcept { enabled_ = false; }
+
+    /// @brief Steps between sorts.
+    [[nodiscard]] int nfreq() const noexcept { return nfreq_; }
+    /// @brief Chosen bin edge [Å], if any.
+    [[nodiscard]] std::optional<double> binsize() const noexcept { return binsize_; }
+    /// @brief Whether rows may be reordered.
+    [[nodiscard]] bool enabled() const noexcept { return enabled_; }
+
+    /// @brief Bin edge [Å] for a neighbor cutoff.
+    /// @param neighbor_cutoff Reach of the neighbor list [Å].
     [[nodiscard]] double resolved_binsize(double neighbor_cutoff) const
     {
-        if (binsize > 0.0)
-            return binsize;
-        // With binsize = 0.0, use 0.5 * neighbor cutoff.
-        return 0.5 * neighbor_cutoff;
+        return binsize_.value_or(0.5 * neighbor_cutoff);
     }
+
+    /// @brief Stamp the step of the loop.
+    /// @param step `LaunchContext::step`.
+    void advance_to(BigInt step) noexcept { step_ = step; }
 
     /// @brief True when this opportunity should run a spatial sort.
-    [[nodiscard]] bool due() const
-    {
-        if (!enabled || nfreq <= 0)
-            return false;
-        return step >= next_sort;
-    }
+    [[nodiscard]] bool due() const noexcept { return enabled_ && step_ >= next_sort_; }
 
-    void mark_sorted() { next_sort = step + (nfreq > 0 ? nfreq : 1); }
+    /// @brief Start the wait for the next sort at the stamped step.
+    void mark_sorted() noexcept { next_sort_ = step_ + nfreq_; }
 
-    /// @brief Apply cadence and request sorting during initial setup.
-    /// @param nfreq_ Sort at the first reneighbor after this many steps.
-    /// @param binsize_ Bin edge [Å]; `≤ 0` → auto from neighbor cutoff.
-    /// @param enabled_ Master enable.
-    void configure(int nfreq_, double binsize_ = 0.0, bool enabled_ = true)
-    {
-        nfreq = nfreq_;
-        binsize = binsize_;
-        enabled = enabled_;
-        next_sort = 0;
-    }
+  private:
+    int nfreq_ = 1000;
+    std::optional<double> binsize_;
+    bool enabled_ = true;
+    BigInt step_ = 0;
+    BigInt next_sort_ = 0; ///< Zero requests a sort during the initial setup.
 };
 
 /// @brief Spatially bin owned atoms `[0, n_local)` and reorder migrate columns.

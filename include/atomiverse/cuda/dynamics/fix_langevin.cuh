@@ -8,6 +8,8 @@
 
 #include "atomiverse/cuda/component/timestep_protocol.cuh"
 #include <cstdint>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -33,8 +35,8 @@ namespace md
 ///    `ξ ~ N(0, 1)` per Cartesian component, per atom, per step.
 ///
 /// Live setpoint `T_live = T_start + clamp((step-nfirst)/(nlast-nfirst), 0, 1)
-/// · (T_stop - T_start)`. With the default `T_stop < 0` sentinel the ramp folds
-/// to `T_start` (constant-T thermostat).
+/// · (T_stop - T_start)`. Without `T_stop` it is the constant
+/// `T_start`.
 ///
 /// RNG uses NVIDIA cuRAND Philox, with the user seed, global atom tag as
 /// subsequence, and eight 32-bit outputs per MD step in its own 2^62-output
@@ -64,28 +66,30 @@ class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer
 
     /// @brief Construct Langevin thermostat.
     /// @param T_start Ramp start temperature [K].
-    /// @param T_stop  Ramp end temperature [K]. `< 0` ⇒ no ramp,
-    ///                folds to `T_start`.
+    /// @param T_stop  Ramp end temperature [K]. `std::nullopt`
+    ///                keeps the setpoint at `T_start`.
     /// @param damp    Damping time constant [fs]. γ = 1/damp.
     /// @param dt      Timestep in run time units if no component publishes one.
     ///                The integrator's published timestep overrides dt for the
     ///                random force (full VelocityVerlet step or outer rRESPA step).
     /// @param seed    RNG seed (reproducible across rank counts).
-    FixLangevin(double T_start, double T_stop, double damp, double dt, std::uint32_t seed)
+    FixLangevin(double T_start, std::optional<double> T_stop, double damp, double dt, std::uint32_t seed)
         : ramp_(T_start, T_stop), damp_(damp), dt_(dt), seed_(seed), T_live_(T_start)
     {
+        ATV::md::internal::validate_langevin_damping(damp);
+        ATV::md::internal::validate_langevin_timestep(dt);
     }
 
     /// @brief Set the temperature-ramp run span `[nfirst, nlast]` (MD-step
     ///        indices).
     /// @param nfirst First MD step index of the run.
     /// @param nlast  Last MD step index of the run.
-    /// @return `*this`, chainable.
-    FixLangevin& set_run_span(std::int64_t nfirst, std::int64_t nlast)
+    void set_run_span(std::int64_t nfirst, std::int64_t nlast)
     {
+        if (nlast < nfirst)
+            throw std::invalid_argument("FixLangevin: the run span needs nlast >= nfirst");
         ramp_.set_run_span(nfirst, nlast);
         ++epoch_;
-        return *this;
     }
 
     /// @brief Setup uses the current step. Each Verlet or outer rRESPA

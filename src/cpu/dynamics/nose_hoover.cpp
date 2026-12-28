@@ -60,7 +60,7 @@ void NoseHoover::set_T_target(double T_target, bool reset_chain)
     T_start_ = T_target;
     // Moving the anchor also collapses any configured continuous ramp —
     // a `set_T_target` call is the segmented-run idiom, distinct from
-    // the `set_T_stop` + `set_run_span` continuous ramp.
+    // the continuous ramp of `set_ramp`.
     T_stop_ = T_target;
     T_live_ = T_target;
     // Rescale `Q_` to the new setpoint using the cached global DOF count.
@@ -78,7 +78,7 @@ void NoseHoover::set_T_target(double T_target, bool reset_chain)
 ///
 /// Atomiverse uses the cumulative MD step index (`LaunchContext::step`,
 /// continuous across chunked `run()` calls) for `step`, and the
-/// `[nfirst_, nlast_]` span supplied by `set_run_span()` for
+/// `[nfirst_, nlast_]` span of `set_ramp()` for
 /// `beginstep`/`endstep`. `delta` is clamped to `[0,1]` so stepping
 /// past `nlast_` holds the setpoint at `T_stop_` instead of
 /// extrapolating. With the default span (`nlast_ <= nfirst_`) or

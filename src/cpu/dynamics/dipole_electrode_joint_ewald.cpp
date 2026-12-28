@@ -31,18 +31,12 @@ DipoleElectrodeJoint::DipoleElectrodeJoint(double eta, std::vector<double> alpha
 void DipoleElectrodeJoint::prepare_periodic_(const BuildContext& ctx)
 {
     auto& frame = ctx.frame;
-    if (ctx.runtime.mpi_size != 1 || !electroneutrality || xy_image_range || !(eta > 0 && std::isfinite(eta)) ||
-        !(thole_a >= 0 && std::isfinite(thole_a)))
-        throw std::invalid_argument("joint Ewald requires local neutral mode, "
-                                    "finite widths and damping, no xy images");
-    for (double alpha : alpha_by_type)
-        if (!(alpha >= 0 && std::isfinite(alpha)))
-            throw std::invalid_argument("invalid joint Ewald polarizability");
+    if (ctx.runtime.mpi_size != 1)
+        throw std::invalid_argument("joint Ewald runs on a single process");
     for (size_t i = 0; i < groups_.size(); ++i)
     {
-        if (!std::isfinite(groups_[i].psi) || alpha_of_(groups_[i].type) != 0)
-            throw std::invalid_argument("joint Ewald requires nonpolarizable "
-                                        "electrodes and finite potentials");
+        if (alpha_of_(groups_[i].type) != 0)
+            throw std::invalid_argument("joint Ewald requires nonpolarizable electrodes");
         for (size_t j = 0; j < i; ++j)
             if (groups_[i].type == groups_[j].type)
                 throw std::invalid_argument("duplicate electrode type");
@@ -144,9 +138,9 @@ void DipoleElectrodeJoint::periodic_(const LaunchContext& ctx)
             for (int j = 0; j <= i; ++j)
             {
                 int e = (qi_[i] != fixed) + (qi_[j] != fixed);
-                double gamma = e ? eta / std::sqrt(static_cast<double>(e)) : 0;
+                double gamma = e ? eta_ / std::sqrt(static_cast<double>(e)) : 0;
                 double damp = mi_[i] >= 0 && mi_[j] >= 0
-                                  ? std::pow(thole_a, 3) / std::sqrt(alpha_of_(type[i]) * alpha_of_(type[j]))
+                                  ? std::pow(thole_a_, 3) / std::sqrt(alpha_of_(type[i]) * alpha_of_(type[j]))
                                   : 0;
                 Vec r = position(i), p = position(j);
                 int limit[3];
@@ -300,7 +294,7 @@ void DipoleElectrodeJoint::periodic_(const LaunchContext& ctx)
         else if (i < fixed)
             dipole_residual_ = std::max(dipole_residual_, std::abs(g));
     }
-    if (neutrality_residual() > 1e-12 || std::max(charge_residual_, dipole_residual_) > joint_tol)
+    if (neutrality_residual() > 1e-12 || std::max(charge_residual_, dipole_residual_) > tol_)
         throw std::runtime_error("joint Ewald stationarity check failed");
     totals.energy += work_;
     write_charges_({x, y, z, charge, type, n, &f.box});

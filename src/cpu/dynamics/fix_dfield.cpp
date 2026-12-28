@@ -31,7 +31,7 @@ void FixDfield::launch(const cpu::LaunchContext& ctx)
     const double Ly = f.box.length(1);
     const double Lz = f.box.length(2);
     const double V = f.box.volume();
-    if (polarization_feedback && !(V > 0.0))
+    if (polarization_feedback_ && !(V > 0.0))
     {
         throw std::runtime_error("FixDfield: polarization_feedback requires a periodic cell "
                                  "with positive volume (E_z = D_z - 4*pi*k_e*P_z is ill-defined)");
@@ -39,7 +39,7 @@ void FixDfield::launch(const cpu::LaunchContext& ctx)
 
     // A uniform field couples to the itinerant dipole. Unwrap each
     // coordinate once and use the same z moment for feedback and energy.
-    const ATV::internal::DisplacementField field(ctx.runtime.units, Dx, Dy, Dz, polarization_feedback);
+    const ATV::internal::DisplacementField field(ctx.runtime.units, Dx_, Dy_, Dz_, polarization_feedback_);
     // Only z has an independent polarization readout. A zero transverse
     // field contributes neither energy nor force along that axis.
     constexpr int kRowsPerThread = 4096;
@@ -62,13 +62,13 @@ void FixDfield::launch(const cpu::LaunchContext& ctx)
             fy[i] += static_cast<AccReal>(qi * field.y);
         }
         mz += qi * (z[i] + img(i, 2) * Lz);
-        if (!polarization_feedback)
+        if (!polarization_feedback_)
             fz[i] += static_cast<AccReal>(qi * field.z);
     }
     last_ = field.evaluate(mx, my, mz, V);
 
     // Only the feedback force along z needs the completed reduction.
-    if (polarization_feedback)
+    if (polarization_feedback_)
     {
 #pragma omp parallel for simd schedule(static) num_threads(team) if (parallel : team > 1)
         for (int i = 0; i < n; ++i)

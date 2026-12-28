@@ -50,7 +50,7 @@ __global__ void addforce_k(Frame::Atoms a, int n, Box box_arg, int type_id, doub
 
 } // namespace
 
-std::uint64_t FixAddForce::graph_epoch() const { return revision_.observe(Fx, Fy, Fz, type_id); }
+std::uint64_t FixAddForce::graph_epoch() const { return revision_.observe(Fx_, Fy_, Fz_, type_id_); }
 
 void FixAddForce::build(const BuildContext& ctx)
 {
@@ -74,7 +74,7 @@ void FixAddForce::launch(const LaunchContext& ctx)
     if (!n || (!ctx.forces_requested && !ctx.energy_requested))
         return;
     const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
-    addforce_k<<<grid_size(n), kDefaultBlock, 0, stream>>>(f.atoms, n, ctx.runtime.host_box, type_id, Fx, Fy, Fz,
+    addforce_k<<<grid_size(n), kDefaultBlock, 0, stream>>>(f.atoms, n, ctx.runtime.host_box, type_id_, Fx_, Fy_, Fz_,
                                                            f.force_fault, ctx.forces_requested,
                                                            ctx.energy_requested ? &f.scalars->energy : nullptr);
 }

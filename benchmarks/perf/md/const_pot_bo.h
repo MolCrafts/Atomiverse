@@ -38,8 +38,9 @@ ATV_PERF_CASE(s, {plate_backend == Backend::cpu ? "md.const-pot-bo-cpu" : "md.co
         f.span(kAtom_vy)[i] = f.span(kAtom_vz)[i] = 0;
     }
     backend::md::ConstPotBO bo(1.4);
-    bo.rebuild_matrix_every_step = moving;
-    bo.add_electrode(1, 0.5, 0.8).add_electrode(2, -0.5);
+    bo.set_rebuild_matrix_every_step(moving);
+    bo.add_electrode(1, 0.5, 0.8);
+    bo.add_electrode(2, -0.5);
     backend::md::MD sim;
     sim.set_units("metal");
     sim.set_neighbor(PlateList{cutoff, skin});
@@ -63,7 +64,7 @@ ATV_PERF_CASE(s, {plate_backend == Backend::cpu ? "md.const-pot-bo-cpu" : "md.co
     s.attach(sim);
     s.metric("electrodes", 2 * plate, "atoms");
     s.metric("electrolyte", n - 2 * plate, "atoms");
-    s.metric("image_range", bo.xy_image_range, "cells");
+    s.metric("image_range", bo.xy_image_range(), "cells");
     s.metric("cutoff", cutoff, "angstrom");
     s.metric("skin", skin, "angstrom");
     s.check_invariant("neutrality", bo.neutrality_residual(), 1e-12, "e", "Projected plate charge");

@@ -198,8 +198,7 @@ def _start(frame, *evaluators, units="metal", observers=()):
 
 
 def _displacement_field(frame, want):
-    field = atv.md.FixDfield(0.01, -0.02, 0.015)
-    field.polarization_feedback = True
+    field = atv.md.FixDfield(0.01, -0.02, 0.015, polarization_feedback=True)
     for k in "xyz":  # the dipole moment of the cell needs the unwrapped positions
         frame["atoms"].insert("i" + k, np.zeros(len(frame["atoms"]["x"]), dtype=np.int32))
     _start(frame, field)

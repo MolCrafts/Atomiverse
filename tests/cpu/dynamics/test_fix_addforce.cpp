@@ -3,6 +3,7 @@
 ///        one `launch()` adds a constant F, U = -F·r^u, with a type filter.
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 
 #include <gtest/gtest.h>
@@ -147,11 +148,17 @@ TEST(FixAddForce, LaunchRejectsTiltedBox)
     EXPECT_THROW(pull.launch({ctx, f, 0, 0}), std::runtime_error);
 }
 
-TEST(FixAddForce, ForceRevisionTracksComponentsAndType)
+TEST(FixAddForce, ForceRevisionTracksComponents)
 {
     cpu::md::FixAddForce fix{1, 2, 3, 1};
-    atv_test::check_force_revision(fix, fix.Fx, fix.Fy, fix.Fz);
-    const auto before = fix.force_revision();
-    fix.type_id = 2;
-    EXPECT_NE(before, fix.force_revision());
+    atv_test::check_force_revision(fix, {1, 2, 3}, [](auto& f, double x, double y, double z) { f.set_force(x, y, z); });
+}
+
+TEST(FixAddForce, SetForceRejectsNonfiniteComponents)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    cpu::md::FixAddForce fix{1, 2, 3, 1};
+    EXPECT_THROW(fix.set_force(nan, 0, 0), std::invalid_argument);
+    EXPECT_THROW(cpu::md::FixAddForce(0, 0, nan, 1), std::invalid_argument);
+    EXPECT_EQ(fix.Fx(), 1);
 }

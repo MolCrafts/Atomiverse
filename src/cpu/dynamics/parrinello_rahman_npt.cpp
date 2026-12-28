@@ -17,6 +17,7 @@
 #endif
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
+#include <stdexcept>
 #endif
 
 namespace ATV::cpu::md
@@ -70,9 +71,35 @@ inline Mat3 clamp_mat(const Mat3& A, double lim)
 } // namespace
 
 ParrinelloRahmanNPT::ParrinelloRahmanNPT(double T_target, double P_target, double tau_T, double tau_P, double dt,
-                                         double W_cell)
+                                         std::optional<double> W_cell)
     : T_target_(T_target), P_target_(P_target), tau_T_(tau_T), tau_P_(tau_P), dt_(dt), W_override_(W_cell)
 {
+    if (!(T_target > 0.0) || !std::isfinite(T_target) || !std::isfinite(P_target))
+        throw std::invalid_argument("ParrinelloRahmanNPT: T_target must be finite and > 0, P_target finite");
+    if (!(tau_T > 0.0) || !std::isfinite(tau_T) || !(tau_P > 0.0) || !std::isfinite(tau_P))
+        throw std::invalid_argument("ParrinelloRahmanNPT: tau_T and tau_P must be finite and > 0");
+    if (!(dt > 0.0) || !std::isfinite(dt))
+        throw std::invalid_argument("ParrinelloRahmanNPT: dt must be finite and > 0");
+    if (W_cell && (!(*W_cell > 0.0) || !std::isfinite(*W_cell)))
+        throw std::invalid_argument("ParrinelloRahmanNPT: W_cell must be finite and > 0");
+}
+
+void ParrinelloRahmanNPT::set_drag(double drag)
+{
+    if (!(drag >= 0.0) || !std::isfinite(drag))
+        throw std::invalid_argument("ParrinelloRahmanNPT: drag must be finite and >= 0");
+    drag_ = drag;
+}
+
+void ParrinelloRahmanNPT::set_chains(int mtchain, int mpchain)
+{
+    if (mtchain < 1 || mpchain < 1)
+        throw std::invalid_argument("ParrinelloRahmanNPT: mtchain and mpchain must be >= 1");
+    // The run indexes the chain momenta that build() allocates.
+    if (!Q_t_.empty())
+        throw std::logic_error("ParrinelloRahmanNPT: choose the chains before the first run");
+    mtchain_ = mtchain;
+    mpchain_ = mpchain;
 }
 
 void ParrinelloRahmanNPT::build(const cpu::BuildContext& ctx)
@@ -100,14 +127,7 @@ void ParrinelloRahmanNPT::build(const cpu::BuildContext& ctx)
     for (int k = 1; k < mpchain_; ++k)
         Q_b_[static_cast<std::size_t>(k)] = kT_ * tau_P2;
 
-    if (W_override_ > 0.0)
-    {
-        W_ = W_override_;
-    }
-    else
-    {
-        W_ = (static_cast<double>(n_dof_) + 3.0) * kT_ * tau_P2;
-    }
+    W_ = W_override_.value_or((static_cast<double>(n_dof_) + 3.0) * kT_ * tau_P2);
 
     tdrag_factor_ = 1.0 - drag_ * dt_ / tau_T_;
     pdrag_factor_ = 1.0 - drag_ * dt_ / tau_P_;

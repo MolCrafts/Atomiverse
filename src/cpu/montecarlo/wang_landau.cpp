@@ -115,13 +115,13 @@ Outcome WangLandau::after_stages(const LoopState& s)
     if (!mc.proposal || !mc.rng || current_ < 0)
         throw std::logic_error("WangLandau requires an initialized MC run");
     const auto& txn = *mc.proposal;
-    if (txn.verb != Transaction::Verb::None && txn.verb != Transaction::Verb::Displace)
+    if (txn.verb() != Transaction::Verb::None && txn.verb() != Transaction::Verb::Displace)
         throw std::invalid_argument("WangLandau supports only displacement trials");
     const double energy = s.frame.meta.get(kEnergy);
     if (std::isnan(energy))
         throw std::invalid_argument("WangLandau trial energy is NaN");
     Outcome result = Outcome::Rollback;
-    if (txn.verb == Transaction::Verb::Displace)
+    if (txn.verb() == Transaction::Verb::Displace)
     {
         const double correction = txn.require_log_proposal_ratio();
         const int trial = bin_(energy);

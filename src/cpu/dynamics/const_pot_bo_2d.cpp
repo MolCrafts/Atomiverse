@@ -16,7 +16,7 @@ ConstPotBO::ConstPotBO(double width, double alpha, double cutoff, double accurac
     alpha_ = alpha;
     cutoff_ = cutoff;
     accuracy_ = accuracy;
-    global_electroneutrality = true;
+    neutrality_ = ATV::md::ElectrodeNeutrality::System;
 }
 
 // H = I - vv^T/(m+sqrt(m)), v = ones + sqrt(m) e_last.
@@ -52,10 +52,6 @@ void ConstPotBO::project_slab_(double* matrix, double* scratch) const
 
 void ConstPotBO::prepare_slab_(const Frame& frame)
 {
-    if (!electroneutrality || !global_electroneutrality || !constrained_.empty() || use_cg || predictor_order ||
-        xy_image_range || write_electrode_forces || Ex || Ey || Ez || l_tf || site_density || !site_volume.empty())
-        throw std::invalid_argument("ConstPotBO: slab requires dense constant potential, global "
-                                    "neutrality and no finite-cell options");
     lx_ = frame.box.length(0);
     ly_ = frame.box.length(1);
     longrange::internal::validate_slab(frame.box.is_orthorhombic(), frame.nlocal(), lx_, ly_, frame.box.length(2), 0);
@@ -93,7 +89,7 @@ void ConstPotBO::refresh_slab_(const Frame& frame)
     std::fill(widths_.begin(), widths_.end(), 0);
     for (size_t i = 0; i < Q_.size(); ++i)
         widths_[elec_atoms_[i]] = eta_vec_[i];
-    bool rebuild = !matrix_ready_ || rebuild_matrix_every_step;
+    bool rebuild = !matrix_ready_ || rebuild_matrix_every_step_;
     neutrality_target_ = 0;
     for (int i = 0; i < frame.nlocal(); ++i)
     {

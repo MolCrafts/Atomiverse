@@ -1173,7 +1173,7 @@ void bind_cuda(nb::module_& m)
                 // address.
                 const bool had_npt = self.npt.has_value();
                 self.npt.emplace(p.T_target, p.tau_T, p.P_target, p.tau_P, p.dt, p.drag, p.mtchain, p.mpchain,
-                                 p.couple_axis, p.T_stop);
+                                 p.couple_axis, cpu::task::ramp_end(p.T_stop));
                 try
                 {
                     self.driver.set_integrator_ref(*self.npt);
@@ -1339,7 +1339,7 @@ void bind_cuda(nb::module_& m)
                 self.require_configurable();
                 if (self.langevin)
                     throw std::runtime_error("CUDA MD accepts one Langevin thermostat");
-                self.langevin.emplace(p.T_start, p.T_stop, p.damp, p.dt, p.seed);
+                self.langevin.emplace(p.T_start, cpu::task::ramp_end(p.T_stop), p.damp, p.dt, p.seed);
                 self.driver.set_thermostat_ref(*self.langevin);
             },
             nb::arg("thermostat"))

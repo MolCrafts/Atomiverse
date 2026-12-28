@@ -25,9 +25,9 @@ class MC : public Driver<ATV::sampling::Phase>
     MC(AccReal temperature_K, std::uint64_t seed);
     ~MC() override;
 
-    MC& set_nvt(AccReal temperature_K);
-    MC& set_npt(AccReal temperature_K, AccReal pressure);
-    MC& set_gcmc(AccReal temperature_K, AccReal mu, AccReal mass);
+    void set_nvt(AccReal temperature_K);
+    void set_npt(AccReal temperature_K, AccReal pressure);
+    void set_gcmc(AccReal temperature_K, AccReal mu, AccReal mass);
     /// @brief Inspect the installed Wang–Landau policy until replacement.
     /// @return Active policy, or throw if another ensemble is selected.
     const WangLandau& wang_landau() const;

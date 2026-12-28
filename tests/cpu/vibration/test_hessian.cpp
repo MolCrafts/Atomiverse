@@ -368,7 +368,7 @@ TEST(Hessian, BuildDisablesNeighborSortingForCartesianColumns)
     cpu::Context ctx;
     neighbors.activate(ctx);
     ASSERT_NE(ctx.md.atom_sort, nullptr);
-    EXPECT_FALSE(ctx.md.atom_sort->enabled);
+    EXPECT_FALSE(ctx.md.atom_sort->enabled());
 }
 #endif
 

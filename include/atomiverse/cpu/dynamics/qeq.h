@@ -35,7 +35,6 @@ namespace ATV::cpu::md
 /// minimum image. Paired Jacobi-PCG on a covering geometric half list,
 /// dense Cholesky otherwise. Both refresh distances on every launch.
 ///
-/// Parameters are constructor arguments and public members — no Config bag:
 /// @code
 /// cpu::md::QEq qeq(/*cutoff [length]=*/10.0);
 /// qeq.set_type(/*type=*/1, /*chi [energy/charge]=*/5.343, /*eta [energy/charge²]=*/10.126);
@@ -80,9 +79,7 @@ class QEq : public cpu::Component
     /// @param type Atom type id (matches `kAtom_type`).
     /// @param chi Electronegativity \(\chi\) [energy/charge] (parameter-file column 2).
     /// @param eta Hardness \(\eta\) [energy/charge²] (> 0; param file col 3).
-    /// @return This model for chaining.
-    QEq& set_type(int type, double chi, double eta) &;
-    QEq set_type(int type, double chi, double eta) &&;
+    void set_type(int type, double chi, double eta);
 
     [[nodiscard]] std::string name() const override { return "qeq"; }
 
@@ -119,13 +116,19 @@ class QEq : public cpu::Component
     /// @brief Number of atoms in the last solve.
     [[nodiscard]] int n_solved() const { return static_cast<int>(q_.size()); }
 
-    // ── Public parameters (mutable after construction) ───────────────
-    double cutoff = 10.0; ///< Coupling cutoff [length].
-    /// Constrained total charge \(q_{\mathrm{tot}}\) [charge]. Zero for a
-    /// neutral system; nonzero models a net-charged one.
-    double qtot = 0.0;
+    /// @return Coupling cutoff [length].
+    [[nodiscard]] double cutoff() const noexcept { return cutoff_; }
+
+    /// @brief Replace the constrained total charge.
+    /// @param qtot Finite target \(q_{\mathrm{tot}}\) [charge], nonzero for
+    ///        a net-charged system.
+    void set_total_charge(double qtot);
+    /// @return Constrained total charge [charge].
+    [[nodiscard]] double qtot() const noexcept { return qtot_; }
 
   private:
+    double cutoff_;
+    double qtot_;
     struct TypeParam
     {
         int type;
@@ -144,7 +147,6 @@ class QEq : public cpu::Component
     double coulomb_ = 1.0;
 
     void collect_params_(const cpu::Frame& frame);
-    void validate_() const;
     void prepare_(const cpu::Frame& frame);
     void dense_solve_(const cpu::Frame& frame, std::vector<double>& factor, units::Conversion length = {});
     using Pair = std::array<double, 2>;

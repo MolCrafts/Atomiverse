@@ -247,24 +247,22 @@ class MD : public Driver<ATV::md::Phase>
     /// before.
     ///
     /// @param cfg NVT configuration (dt, T, tau, thermostat kind, seed, ramp).
-    MD& set_nvt(const NVT& cfg)
+    void set_nvt(const NVT& cfg)
     {
-        this->set_integrator(VelocityVerlet{cfg.dt});
-        if (cfg.thermo == NVT::Thermostat::CSVR)
+        this->set_integrator(VelocityVerlet{cfg.dt()});
+        const auto bind = [&](auto thermostat) {
+            if (const auto& ramp = cfg.ramp())
+                thermostat.set_ramp(ramp->T_stop, ramp->first, ramp->last);
+            this->bind_defaults(std::move(thermostat));
+        };
+        if (cfg.thermostat() == NVT::Thermostat::CSVR)
         {
-            FixCSVR th{cfg.T, cfg.tau, cfg.dt, cfg.seed};
-            if (cfg.has_ramp())
-                th.set_T_stop(cfg.T_stop).set_run_span(cfg.ramp_first, cfg.ramp_last);
-            this->bind_defaults(std::move(th));
+            bind(FixCSVR{cfg.T(), cfg.tau(), cfg.dt(), cfg.seed()});
         }
         else
         {
-            NoseHoover th{cfg.T, cfg.tau, cfg.dt};
-            if (cfg.has_ramp())
-                th.set_T_stop(cfg.T_stop).set_run_span(cfg.ramp_first, cfg.ramp_last);
-            this->bind_defaults(std::move(th));
+            bind(NoseHoover{cfg.T(), cfg.tau(), cfg.dt()});
         }
-        return *this;
     }
 
     /// @brief Integrate with the multiple-timestep rRESPA scheme instead of
@@ -274,14 +272,12 @@ class MD : public Driver<ATV::md::Phase>
     /// Components that cannot take part are refused at the first run
     /// (`ATV::md::respa_op_levels`).
     /// @param schedule Levels, loop counts and term levels; checked here.
-    /// @return `*this`.
-    MD& set_respa(ATV::md::Respa schedule)
+    void set_respa(ATV::md::Respa schedule)
     {
         if (this->live_)
             throw std::logic_error("run_style respa must be chosen before the first run()");
         schedule.check();
         respa_.emplace(std::move(schedule));
-        return *this;
     }
     /// @brief Inspect this driver’s integration schedule.
     /// @return The rRESPA schedule, or null for velocity Verlet.
@@ -298,10 +294,12 @@ class MD : public Driver<ATV::md::Phase>
     /// barostat is active — those integrate the global temperature/pressure
     /// every step. Set N to align with the thermo / recorder sampling stride so
     /// sampled steps see globally-reduced scalars.
-    MD& set_scalar_reduce_every(int every)
+    /// @param every Steps between reductions, >= 1.
+    void set_scalar_reduce_every(int every)
     {
-        scalar_reduce_every_ = every < 1 ? 1 : every;
-        return *this;
+        if (every < 1)
+            throw std::invalid_argument("MD: scalar_reduce_every must be >= 1");
+        scalar_reduce_every_ = every;
     }
 
     /// @brief Hand off the spatial `DomainDecomposition` from a previously-

@@ -18,10 +18,24 @@ void Transaction::reserve_rows(const cpu::Frame& source, int rows)
     touched_.reserve(rows);
 }
 
+void Transaction::set_log_proposal_ratio(double ratio)
+{
+    if (std::isnan(ratio) || ratio == std::numeric_limits<double>::infinity())
+        throw std::invalid_argument("mc::Transaction: log_proposal_ratio must be finite or negative infinity");
+    log_proposal_ratio_ = ratio;
+}
+
+void Transaction::set_exchange_mass(double mass)
+{
+    if (!(mass > 0.0) || !std::isfinite(mass))
+        throw std::invalid_argument("mc::Transaction: exchange_mass must be finite and > 0");
+    exchange_mass_ = mass;
+}
+
 void Transaction::begin(Verb v, const cpu::Frame& f, int displacement_rows)
 {
     clear();
-    verb = v;
+    verb_ = v;
     nlocal_before_ = f.nlocal();
     source_frame_ = &f;
 
@@ -84,21 +98,21 @@ void Transaction::rollback(cpu::Frame& f)
 
 double Transaction::require_log_proposal_ratio() const
 {
-    if (!log_proposal_ratio || std::isnan(*log_proposal_ratio) ||
-        *log_proposal_ratio == std::numeric_limits<double>::infinity())
+    if (!log_proposal_ratio_ || std::isnan(*log_proposal_ratio_) ||
+        *log_proposal_ratio_ == std::numeric_limits<double>::infinity())
     {
         throw std::invalid_argument("MC proposal must declare a valid log proposal ratio (zero for the "
                                     "reference move)");
     }
-    return *log_proposal_ratio;
+    return *log_proposal_ratio_;
 }
 
 void Transaction::clear()
 {
-    verb = Verb::None;
-    log_proposal_ratio.reset();
-    exchange_mass.reset();
-    connectivity_changed = false;
+    verb_ = Verb::None;
+    log_proposal_ratio_.reset();
+    exchange_mass_.reset();
+    connectivity_changed_ = false;
     touched_.clear();
     patch_.set_nlocal(0);
     nlocal_before_ = -1;

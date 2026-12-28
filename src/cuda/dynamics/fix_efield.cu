@@ -149,36 +149,28 @@ void launch_field(const LaunchContext& ctx, double ex, double ey, double ez, Sch
 
 } // namespace
 
-std::uint64_t FixEfield::graph_epoch() const { return revision_.observe(Ex, Ey, Ez); }
+std::uint64_t FixEfield::graph_epoch() const { return revision_.observe(Ex_, Ey_, Ez_); }
 
 void FixEfield::launch(const LaunchContext& ctx)
 {
-    launch_field(ctx, field_units_(Ex), field_units_(Ey), field_units_(Ez), Constant{});
-}
-
-void FixOscillatingEfield::set_timestep(double timestep)
-{
-    if (!std::isfinite(timestep) || timestep <= 0)
-        throw std::invalid_argument("FixOscillatingEfield: timestep must be finite and positive");
-    dt = timestep;
+    launch_field(ctx, field_units_(Ex_), field_units_(Ey_), field_units_(Ez_), Constant{});
 }
 
 std::uint64_t FixOscillatingEfield::graph_epoch() const
 {
     // Rotate between parameters so two sign changes cannot simply cancel.
-    std::uint64_t h = bits_of(Ex0);
-    for (double value : {Ey0, Ez0, period, dt, phase})
+    std::uint64_t h = bits_of(Ex0_);
+    for (double value : {Ey0_, Ez0_, period_, timestep_, phase_})
         h = std::rotl(h, 17) * 0x9E3779B97F4A7C15ull ^ bits_of(value);
     return h;
 }
 
 void FixOscillatingEfield::launch(const LaunchContext& ctx)
 {
-    ATV::md::internal::validate_oscillating_field(*this);
     const bool advanced = ATV::md::internal::field_after_drift(ctx.stage, ctx.initializing_forces);
-    launch_field(
-        ctx, field_units_(Ex0), field_units_(Ey0), field_units_(Ez0),
-        Cosine{ctx.initializing_forces ? nullptr : ctx.runtime.device_step, ctx.step, advanced, dt, period, phase});
+    launch_field(ctx, field_units_(Ex0_), field_units_(Ey0_), field_units_(Ez0_),
+                 Cosine{ctx.initializing_forces ? nullptr : ctx.runtime.device_step, ctx.step, advanced, timestep_,
+                        period_, phase_});
 }
 
 void FixEfield::subtract_drive_force(const LaunchContext& ctx, int n, double* fx, double* fy, double* fz) const
@@ -186,7 +178,7 @@ void FixEfield::subtract_drive_force(const LaunchContext& ctx, int n, double* fx
     if (n == 0)
         return;
     efield_subtract_k<<<grid_size(n), kDefaultBlock, 0, static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
-        ctx.frame.atoms.charge, fx, fy, fz, field_units_(Ex), field_units_(Ey), field_units_(Ez), n);
+        ctx.frame.atoms.charge, fx, fy, fz, field_units_(Ex_), field_units_(Ey_), field_units_(Ez_), n);
 }
 
 } // namespace md

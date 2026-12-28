@@ -3,6 +3,8 @@
 ///        foothold and self-consistent constant-D ensemble.
 #pragma once
 
+#include <cmath>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -23,9 +25,9 @@ namespace ATV::cpu::md
 /// `qe2f`. Default (foothold, vacuum): treat \(\mathbf{E}\equiv\mathbf{D}\)
 /// for force \(F=q E\,\texttt{qe2f}\) on free charges, matching the finite-field electrolyte
 /// path when \(\varepsilon=1\). For const-pot walls compose with
-/// `ConstPotBO::Ex,Ey,Ez = Dx,Dy,Dz` so electrode \(Q\) sees the same field.
+/// `ConstPotBO::set_field(Dx, Dy, Dz)` so electrode \(Q\) sees the same field.
 ///
-/// With `polarization_feedback = true` the z axis runs the self-consistent
+/// With `set_polarization_feedback(true)` the z axis runs the self-consistent
 /// constant-\(D_z\) ensemble (Zhang & Sprik, Phys. Rev. B 93, 144201 (2016);
 /// Cox & Sprik, J. Chem. Phys. 151, 064506 (2019)): the Maxwell field
 /// responds to the instantaneous itinerant polarization,
@@ -43,14 +45,34 @@ class FixDfield : public cpu::Bias
     /// @param Dx Displacement field x [style field unit; V/Å real/metal]
     /// @param Dy Displacement field y [style field unit]
     /// @param Dz Displacement field z [style field unit]
-    FixDfield(double Dx, double Dy, double Dz) noexcept : Dx(Dx), Dy(Dy), Dz(Dz) {}
+    FixDfield(double Dx, double Dy, double Dz) { set_field(Dx, Dy, Dz); }
 
-    double Dx = 0.0, Dy = 0.0, Dz = 0.0;
+    /// @brief Replace the displacement field.
+    /// @param Dx Component along x [run electric field].
+    /// @param Dy Component along y [run electric field].
+    /// @param Dz Component along z [run electric field].
+    void set_field(double Dx, double Dy, double Dz)
+    {
+        if (!std::isfinite(Dx) || !std::isfinite(Dy) || !std::isfinite(Dz))
+            throw std::invalid_argument("FixDfield: field Dx, Dy, Dz must be finite [run electric field]");
+        Dx_ = Dx;
+        Dy_ = Dy;
+        Dz_ = Dz;
+    }
+    /// @return Field component along x [run electric field].
+    [[nodiscard]] double Dx() const noexcept { return Dx_; }
+    /// @return Field component along y [run electric field].
+    [[nodiscard]] double Dy() const noexcept { return Dy_; }
+    /// @return Field component along z [run electric field].
+    [[nodiscard]] double Dz() const noexcept { return Dz_; }
 
-    /// @brief Enable the self-consistent constant-\(D_z\) ensemble
-    ///        (\(E_z = D_z - 4\pi k_e P_z\)); default keeps the vacuum
-    ///        \(E\equiv D\) foothold.
-    bool polarization_feedback = false;
+    /// @brief Choose the self-consistent constant-\(D_z\) ensemble
+    ///        (\(E_z = D_z - 4\pi k_e P_z\)). By default \(E\equiv D\),
+    ///        the vacuum coupling.
+    /// @param feedback Whether the field along z responds to the polarization.
+    void set_polarization_feedback(bool feedback) noexcept { polarization_feedback_ = feedback; }
+    /// @return Whether the field along z responds to the polarization.
+    [[nodiscard]] bool polarization_feedback() const noexcept { return polarization_feedback_; }
 
     std::string name() const override { return "fix_dfield"; }
 
@@ -63,7 +85,7 @@ class FixDfield : public cpu::Bias
     /// @return Revision of the displacement vector and feedback flag.
     std::uint64_t force_revision() const override
     {
-        return revision_.observe(Dx, Dy, Dz, static_cast<int>(polarization_feedback));
+        return revision_.observe(Dx_, Dy_, Dz_, static_cast<int>(polarization_feedback_));
     }
 
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
@@ -79,6 +101,8 @@ class FixDfield : public cpu::Bias
     double last_Ez() const noexcept { return last_.reported_ez; }
 
   private:
+    double Dx_ = 0.0, Dy_ = 0.0, Dz_ = 0.0;
+    bool polarization_feedback_ = false;
     mutable ATV::internal::ForceArgumentRevision revision_;
     ATV::internal::DfieldSample last_{};
 };

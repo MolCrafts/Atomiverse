@@ -33,7 +33,7 @@ TEST(VolumeMove, LaunchRescalesBoxAndEveryCoordinateIsotropically)
     cpu::mc::VolumeMove mv{100.0};
     mv.launch(h.launch());
 
-    ASSERT_EQ(h.txn.verb, Verb::Box);
+    ASSERT_EQ(h.txn.verb(), Verb::Box);
     ASSERT_EQ(h.txn.size(), 3u);                                   // every row snapshotted
     const double s = h.frame.box.length(0) / before.box.length(0); // isotropic factor
     EXPECT_NEAR(h.frame.box.length(1), before.box.length(1) * s, 1e-12);
@@ -63,7 +63,7 @@ TEST(VolumeMove, LaunchProposesNothingWhenDrawClampsVolume)
     for (int k = 0; k < 50; ++k)
     {
         mv.launch(h.launch());
-        if (h.txn.verb == Verb::None)
+        if (h.txn.verb() == Verb::None)
         {
             ++none_seen;
         }

@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
@@ -130,10 +131,18 @@ TEST(Berendsen, SetTimestepReplacesConstructorTimestep)
         [](double dt) { return cpu::md::Berendsen(0.005, 100, dt); }, md::Phase::end_of_step);
 }
 
+TEST(Berendsen, SetRampRejectsInvalidStopOrSpan)
+{
+    cpu::md::Berendsen th(100.0, 50.0, 1.0);
+    EXPECT_THROW(th.set_ramp(0.0, 0, 10), std::invalid_argument);
+    EXPECT_THROW(th.set_ramp(std::numeric_limits<double>::quiet_NaN(), 0, 10), std::invalid_argument);
+    EXPECT_THROW(th.set_ramp(500.0, 10, 10), std::invalid_argument);
+}
+
 TEST(Berendsen, LaunchInterpolatesRampedSetpointOverRunSpan)
 {
     cpu::md::Berendsen th(100.0, 50.0, 1.0);
-    th.set_T_stop(500.0).set_run_span(0, 10);
+    th.set_ramp(500.0, 0, 10);
     cpu::Frame f = two_movers(1.0, 0.02);
     cpu::Context ctx = make_ctx(6);
     th.build({ctx, f});

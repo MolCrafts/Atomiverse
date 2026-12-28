@@ -91,19 +91,23 @@ double coupling(const cpu::Box& box, double dx, double dy, double dz, units::Con
 
 } // namespace
 
-QEq::QEq(double cutoff_in) : QEq(cutoff_in, 0.) {}
+QEq::QEq(double cutoff) : QEq(cutoff, 0.0) {}
 
-QEq::QEq(double cutoff_in, double target) : cutoff(cutoff_in), qtot(target) { validate_(); }
-
-void QEq::validate_() const
+QEq::QEq(double cutoff, double qtot) : cutoff_(cutoff), qtot_(qtot)
 {
-    if (!std::isfinite(qtot))
-        throw std::invalid_argument("QEq: total charge must be finite");
     if (!(cutoff > 0.0) || !std::isfinite(cutoff))
-        throw std::invalid_argument("QEq: cutoff must be > 0 [length]");
+        throw std::invalid_argument("QEq: cutoff must be finite and > 0 [length]");
+    set_total_charge(qtot);
 }
 
-QEq& QEq::set_type(int type, double chi, double eta) &
+void QEq::set_total_charge(double qtot)
+{
+    if (!std::isfinite(qtot))
+        throw std::invalid_argument("QEq: qtot must be finite [charge]");
+    qtot_ = qtot;
+}
+
+void QEq::set_type(int type, double chi, double eta)
 {
     if (!std::isfinite(chi))
         throw std::invalid_argument("QEq: chi must be finite");
@@ -115,27 +119,19 @@ QEq& QEq::set_type(int type, double chi, double eta) &
         {
             p.chi = chi;
             p.eta = eta;
-            return *this;
+            return;
         }
     }
     params_.push_back(TypeParam{type, chi, eta});
-    return *this;
-}
-
-QEq QEq::set_type(int type, double chi, double eta) &&
-{
-    set_type(type, chi, eta);
-    return std::move(*this);
 }
 
 void QEq::prepare_(const cpu::Frame& frame)
 {
     const std::size_t n = frame.nlocal();
-    if (!n && qtot != 0.)
+    if (!n && qtot_ != 0.)
         throw std::invalid_argument("QEq: nonzero target on an empty frame");
     if (n && params_.empty())
         throw std::runtime_error("QEq: register per-type parameters via set_type(type, chi, eta)");
-    validate_();
     chi_i_.resize(n);
     eta_i_.resize(n);
     s_.resize(n);
@@ -175,11 +171,11 @@ void QEq::build(const BuildContext& ctx)
     prepare_(ctx.frame);
     const std::size_t n = ctx.frame.nlocal();
     const auto* list = ctx.runtime.md.pair_list;
-    bool sparse = ctx.runtime.mpi_size == 1 && (list != nullptr) && list->cutoff >= cutoff;
+    bool sparse = ctx.runtime.mpi_size == 1 && (list != nullptr) && list->cutoff >= cutoff_;
     for (int d = 0; d < 3; ++d)
     {
         const double height = ctx.frame.box.face_height(d);
-        if (height > 0 && height <= 2 * cutoff)
+        if (height > 0 && height <= 2 * cutoff_)
             sparse = false;
     }
     factor_.resize(sparse ? 0 : n * n);
@@ -255,7 +251,7 @@ void QEq::dense_solve_(const cpu::Frame& frame, std::vector<double>& factor, uni
     auto y = frame.span(kAtom_y);
     auto z = frame.span(kAtom_z);
     const cpu::Box& box = frame.box;
-    const double rc_sq = cutoff * cutoff;
+    const double rc_sq = cutoff_ * cutoff_;
 
     for (int i = 0; i < n; ++i)
     {
@@ -290,7 +286,7 @@ bool QEq::periodic_solve_(const cpu::Frame& frame, units::Conversion length)
     std::array<int, 3> bins{};
     for (int d = 0; d < 3; ++d)
     {
-        const double reach = length(box.face_height(d)) / cutoff;
+        const double reach = length(box.face_height(d)) / cutoff_;
         if (!(reach > 0))
             return false;
         bins[d] = std::max(3, static_cast<int>(std::min<double>(limit, reach * (1. - 1e-10))));
@@ -332,7 +328,7 @@ bool QEq::periodic_solve_(const cpu::Frame& frame, units::Conversion length)
                     for (int j = head[a + b + c]; j >= 0; j = next[j])
                     {
                         const double w =
-                            coupling(box, x[j] - x[i], y[j] - y[i], z[j] - z[i], length, cutoff * cutoff, coulomb_);
+                            coupling(box, x[j] - x[i], y[j] - y[i], z[j] - z[i], length, cutoff_ * cutoff_, coulomb_);
                         if (w == 0.0)
                             continue;
                         row_sum[i] += w;
@@ -363,12 +359,12 @@ void QEq::sparse_solve_(const LaunchContext& ctx)
     const auto& f = ctx.frame;
     const int n = f.nlocal();
     const auto* list = ctx.runtime.md.pair_list;
-    if (!list || list->cutoff < cutoff || list->inum != n)
+    if (!list || list->cutoff < cutoff_ || list->inum != n)
         throw std::runtime_error("QEq: rebuild with a covering half list");
     for (int d = 0; d < 3; ++d)
     {
         const double h = f.box.face_height(d);
-        if (h > 0 && h <= 2 * cutoff)
+        if (h > 0 && h <= 2 * cutoff_)
             throw std::runtime_error("QEq: rebuild after losing unique periodic images");
     }
     const ResolveView owners(ctx);
@@ -384,7 +380,7 @@ void QEq::sparse_solve_(const LaunchContext& ctx)
             const double r2 = dx * dx + dy * dy + dz * dz;
             if (!(r2 > 0) || !std::isfinite(r2))
                 throw std::runtime_error("QEq: invalid pair distance");
-            if (r2 > cutoff * cutoff)
+            if (r2 > cutoff_ * cutoff_)
                 return;
             const int j = row < n ? row : owners.resolve(tag[row]);
             if (j < 0 || j >= n || j == i)
@@ -519,7 +515,7 @@ void QEq::write_(cpu::Frame& frame, units::Conversion restore)
     // For SPD H the denominator is -1ᵀ H⁻¹ 1 < 0 in every unit style.
     if (!(t_sum < 0) || !std::isfinite(t_sum))
         throw std::runtime_error("QEq: invalid charge constraint denominator");
-    const double u = (s_sum - qtot) / t_sum;
+    const double u = (s_sum - qtot_) / t_sum;
     double chi_q = 0.0;
     for (int i = 0; i < n; ++i)
     {
@@ -527,7 +523,7 @@ void QEq::write_(cpu::Frame& frame, units::Conversion restore)
         chi_q += chi_i_[i] * q_[i];
     }
     // Hq = -χ + u1, so the objective needs no second matrix traversal.
-    const double objective = 0.5 * (chi_q + u * qtot);
+    const double objective = 0.5 * (chi_q + u * qtot_);
     if (!std::isfinite(objective))
         throw std::runtime_error("QEq: nonfinite solution");
     energy_ = objective;

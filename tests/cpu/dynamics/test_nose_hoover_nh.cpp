@@ -297,3 +297,13 @@ TEST(NoseHooverNH, BuildRejectsZeroMass)
     ATV::cpu::md::NoseHooverNH npt(1, 1, 0, 1, 0.2);
     EXPECT_THROW(npt.build({context, frame}), std::invalid_argument);
 }
+
+TEST(NoseHooverNH, SettersRejectOutOfRangeValues)
+{
+    ATV::cpu::md::NoseHooverNH npt(300, 100, 0, 1000, 1);
+    EXPECT_THROW(npt.set_surface_tension(std::nan(""), 2), std::invalid_argument);
+    EXPECT_THROW(npt.set_surface_tension(0.1, 0), std::invalid_argument);
+    EXPECT_THROW(npt.set_run_span(10, 9), std::invalid_argument);
+    EXPECT_THROW(ATV::cpu::md::NoseHooverNH(300, 100, 0, 1000, 1, 0, 3, 3, {true, true, true}, -1),
+                 std::invalid_argument);
+}

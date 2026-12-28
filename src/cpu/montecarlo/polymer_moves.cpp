@@ -372,7 +372,7 @@ void PolymerRotationMove::launch(const LaunchContext& ctx)
     }
     auto& txn = *ctx.runtime.mc.proposal;
     displace(frame, txn, moving, topology.points, displacements);
-    txn.log_proposal_ratio = 0;
+    txn.set_log_proposal_ratio(0);
 }
 
 ReptationMove::ReptationMove(std::vector<Path> chains, double bond_sigma)
@@ -422,7 +422,7 @@ void ReptationMove::launch(const LaunchContext& ctx)
     bonds.push_back(added);
     auto& txn = *ctx.runtime.mc.proposal;
     displace(frame, txn, chain, topology.points, bonds);
-    txn.log_proposal_ratio = ratio;
+    txn.set_log_proposal_ratio(ratio);
 }
 
 GeneralizedReptationMove::GeneralizedReptationMove(double bond_sigma) : bond_sigma_(bond_sigma)
@@ -594,8 +594,8 @@ void GeneralizedReptationMove::launch(const LaunchContext& ctx)
         txn.record_touch(frame, old_rows[i]);
     for (int i = 0; i < new_size; ++i)
         txn.record_touch(frame, new_rows[i]);
-    txn.log_proposal_ratio = log_ratio;
-    txn.connectivity_changed = true;
+    txn.set_log_proposal_ratio(log_ratio);
+    txn.mark_connectivity_changed();
     const TagInt donor_tag = tags[donor];
     const TagInt recipient_tag = tags[recipient];
     const TagInt neighbor_tag = special(recipient, 0);
@@ -1058,7 +1058,7 @@ void PolymerClosureMove::launch(const LaunchContext& ctx)
     }
     auto& txn = *ctx.runtime.mc.proposal;
     displace(frame, txn, moving, topology.points, displacements);
-    txn.log_proposal_ratio = proposal.log_ratio;
+    txn.set_log_proposal_ratio(proposal.log_ratio);
     forward_ = proposal.forward;
     reverse_ = proposal.reverse;
     ratio_ = proposal.log_ratio;
@@ -1184,7 +1184,7 @@ void AtomIdentityExchangeMove::launch(const LaunchContext& ctx)
     txn.begin(Transaction::Verb::Displace, frame, 2);
     txn.record_touch(frame, a);
     txn.record_touch(frame, b);
-    txn.log_proposal_ratio = 0;
+    txn.set_log_proposal_ratio(0);
     auto x = frame.span(kAtom_x);
     auto y = frame.span(kAtom_y);
     auto z = frame.span(kAtom_z);
@@ -1450,7 +1450,7 @@ void CBMCMove::launch(const LaunchContext& ctx)
         return;
     }
     install(grown);
-    txn.log_proposal_ratio = log_ratio;
+    txn.set_log_proposal_ratio(log_ratio);
     proposal_.log_ratio = log_ratio;
     complete_ = true;
 }

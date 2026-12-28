@@ -29,10 +29,11 @@ TEST(ConstPotBO, LaunchMatchesCpuConstrainedMinimum)
     cpu::md::ConstPotBO ref(1.4);
     ConstPotBO device(1.4);
     auto setup = [](auto& bo) {
-        bo.add_electrode(1, .5, .8).add_electrode_charge(2, -.125);
-        bo.rebuild_matrix_every_step = true;
-        bo.Ez = .05;
-        bo.write_electrode_forces = true;
+        bo.add_electrode(1, .5, .8);
+        bo.add_electrode_charge(2, -.125);
+        bo.set_rebuild_matrix_every_step(true);
+        bo.set_field(0.0, 0.0, .05);
+        bo.set_write_electrode_forces(true);
     };
     setup(ref);
     setup(device);
@@ -106,7 +107,7 @@ TEST(ConstPotBO, LaunchProjectsGlobalChargeAcrossIonTiles)
     StreamDeviceInput input(f);
     ConstPotBO bo(1);
     bo.add_electrode(1, .5);
-    bo.global_electroneutrality = true;
+    bo.set_neutrality(ATV::md::ElectrodeNeutrality::System);
     bo.build({input.context, input.frame});
     for (int step = 0; step < 2; ++step)
         bo.launch({input.context, input.frame, 0, step});
@@ -173,7 +174,7 @@ TEST(ConstPotBO, OnRetrieveReportsFirstBadStepAndSuppressesPublication)
     StreamDeviceInput input(f);
     ConstPotBO bo(1);
     bo.add_electrode_charge(1, 1);
-    bo.rebuild_matrix_every_step = true;
+    bo.set_rebuild_matrix_every_step(true);
     bo.build({input.context, input.frame});
     auto& a = input.frame.atoms;
     ATV_CUDA_CHECK(cudaMemsetAsync(a.x + 1, 0, sizeof(*a.x), input.stream));

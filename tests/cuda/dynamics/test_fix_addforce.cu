@@ -66,17 +66,16 @@ TEST(FixAddForce, LaunchMatchesCpuAcrossBlocksAndRequestMasks)
     host.meta.get(kEnergy) = 7;
     host.meta.get(kStress) = {1, 2, 3, -4, -5, -6};
     cpu::Context cpu_ctx;
-    cpu::md::FixAddForce ref(.5, -.25, .125, 1);
     ATV::cuda::Context ctx;
     ATV::cuda::geom_t cell[] = {16, 0, 0, 0, 18, 0, 0, 0, 20};
     ctx.host_box.assign_cell(cell);
-    ATV::cuda::md::FixAddForce pull(.5, -.25, .125, 1);
     auto device = cpu::to_cuda(host);
-    pull.build({ctx, device});
     cpu::Frame result(n);
     for (auto [mask, type] : {std::pair{1, 1}, {2, 1}, {3, 1}, {0, 1}, {3, 99}})
     {
-        pull.type_id = ref.type_id = type;
+        cpu::md::FixAddForce ref(.5, -.25, .125, type);
+        ATV::cuda::md::FixAddForce pull(.5, -.25, .125, type);
+        pull.build({ctx, device});
         ATV::cuda::LaunchContext launch{ctx, device, 0, 0};
         launch.forces_requested = mask & 1;
         launch.energy_requested = mask & 2;
@@ -101,19 +100,14 @@ TEST(FixAddForce, GraphEpochTracksEveryLaunchParameter)
 {
     ATV::cuda::md::FixAddForce pull(.5, -.25, .125, 1);
     const auto epoch = pull.graph_epoch();
-    pull.Fx = -pull.Fx;
-    pull.Fy = -pull.Fy;
+    pull.set_force(-.5, .25, .125);
     const auto switched = pull.graph_epoch();
     EXPECT_NE(epoch, switched);
     EXPECT_EQ(switched, pull.graph_epoch());
-    for (auto* field : {&pull.Fx, &pull.Fy, &pull.Fz})
+    for (int k = 0; k < 3; ++k)
     {
         const auto before = pull.graph_epoch();
-        *field += 1;
+        pull.set_force(pull.Fx() + (k == 0), pull.Fy() + (k == 1), pull.Fz() + (k == 2));
         EXPECT_NE(before, pull.graph_epoch());
-        *field -= 1;
     }
-    const auto before = pull.graph_epoch();
-    pull.type_id = 2;
-    EXPECT_NE(before, pull.graph_epoch());
 }

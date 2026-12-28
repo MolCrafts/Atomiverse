@@ -45,13 +45,13 @@ __global__ void apply_field(Frame::Atoms atoms, int n, ForceFault* fault, double
 
 void FixDfield::launch(const LaunchContext& ctx)
 {
-    if (polarization_feedback)
+    if (polarization_feedback_)
         internal::require_positive_volume(ctx.runtime.host_box.volume());
-    const Displacement field{{ctx.runtime.units, Dx, Dy, Dz, polarization_feedback},
+    const Displacement field{{ctx.runtime.units, Dx_, Dy_, Dz_, polarization_feedback_},
                              ctx.energy_requested ? &ctx.frame.scalars->energy : nullptr};
     // Only feedback depends on the completed moment. Vacuum can apply
     // the force while the charge is already in a register.
-    if (!polarization_feedback && ctx.forces_requested)
+    if (!polarization_feedback_ && ctx.forces_requested)
     {
         moments_.reduce(ctx, field, FieldForce{ctx.frame.force_fault, field.x, field.y, field.z});
         return;

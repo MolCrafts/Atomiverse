@@ -13,15 +13,14 @@ namespace ATV::cpu::md
 
 void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx)
 {
-    ATV::md::internal::validate_oscillating_field(*this);
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 
     const bool advanced = ATV::md::internal::field_after_drift(ctx.stage, ctx.runtime.exec.initializing_forces);
     const double oscillation = std::cos(omega_t(ctx.step + static_cast<BigInt>(advanced)));
-    last_Ex_ = Ex0 * oscillation;
-    last_Ey_ = Ey0 * oscillation;
-    last_Ez_ = Ez0 * oscillation;
+    last_Ex_ = Ex0_ * oscillation;
+    last_Ey_ = Ey0_ * oscillation;
+    last_Ez_ = Ez0_ * oscillation;
     const auto& field_units = ctx.runtime.units.electric_field;
     const double force_ex = field_units(last_Ex_);
     const double force_ey = field_units(last_Ey_);

@@ -15,9 +15,9 @@ void FixEfield::launch(const cpu::LaunchContext& ctx)
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 
-    const double ex = field_units_(Ex);
-    const double ey = field_units_(Ey);
-    const double ez = field_units_(Ez);
+    const double ex = field_units_(Ex_);
+    const double ey = field_units_(Ey_);
+    const double ez = field_units_(Ez_);
 
     // Unwrapped coordinates r^u = r + H n with H's columns the lattice vectors
     // (orthorhombic and triclinic alike).
@@ -75,9 +75,9 @@ void FixEfield::launch(const cpu::LaunchContext& ctx)
 void FixEfield::subtract_drive_force(const cpu::LaunchContext& ctx, int n, double* fx, double* fy, double* fz) const
 {
     const StorageReal* q = std::as_const(ctx.frame).span(kAtom_charge).data();
-    const double ex = field_units_(Ex);
-    const double ey = field_units_(Ey);
-    const double ez = field_units_(Ez);
+    const double ex = field_units_(Ex_);
+    const double ey = field_units_(Ey_);
+    const double ez = field_units_(Ez_);
     for (int i = 0; i < n; ++i)
     {
         const auto qi = static_cast<double>(q[i]);

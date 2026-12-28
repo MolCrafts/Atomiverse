@@ -80,9 +80,9 @@ class GcmcMetropolis : public OutcomePolicy
         const auto mu = static_cast<double>(mu_);
         const double v = s.frame.box.volume();
 
-        if (txn->verb == Transaction::Verb::Insert || txn->verb == Transaction::Verb::Delete)
+        if (txn->verb() == Transaction::Verb::Insert || txn->verb() == Transaction::Verb::Delete)
         {
-            if (!txn->exchange_mass || *txn->exchange_mass != mass_)
+            if (!txn->exchange_mass() || *txn->exchange_mass() != mass_)
             {
                 throw std::invalid_argument("GCMC mover and acceptance policy "
                                             "must use the same exchange mass");
@@ -93,7 +93,7 @@ class GcmcMetropolis : public OutcomePolicy
 
         // Acceptance probability written as exp(-arg): arg = βΔE − ln(prefactor).
         double arg = 0.0;
-        switch (txn->verb)
+        switch (txn->verb())
         {
         case Transaction::Verb::None:
             // An empty proposal (e.g. a trial deletion from N = 0) is

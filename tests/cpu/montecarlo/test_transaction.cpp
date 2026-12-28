@@ -7,8 +7,10 @@
 ///        coordinates) — at a column-plan resolution cost independent of the
 ///        atom count.
 
+#include <cmath>
 #include <gtest/gtest.h>
 
+#include <limits>
 #include <stdexcept>
 
 #include "atomiverse/core/precision.h"
@@ -167,7 +169,7 @@ TEST(Transaction, RecordTouchCopiesOriginalRowsIntoPatch)
     t.record_touch(frame, 5);
 
     ASSERT_EQ(t.size(), 2u);
-    EXPECT_EQ(t.verb, cpu::mc::Transaction::Verb::Displace);
+    EXPECT_EQ(t.verb(), cpu::mc::Transaction::Verb::Displace);
     EXPECT_EQ(t.touched(0), LocalInt(2));
     EXPECT_EQ(t.touched(1), LocalInt(5));
     EXPECT_EQ(t.patch().nlocal(), 2);
@@ -191,7 +193,7 @@ TEST(Transaction, ClearResetsVerbRowsAndBeginState)
     ASSERT_EQ(t.size(), 1u);
     t.clear();
     EXPECT_EQ(t.size(), 0u);
-    EXPECT_EQ(t.verb, cpu::mc::Transaction::Verb::None);
+    EXPECT_EQ(t.verb(), cpu::mc::Transaction::Verb::None);
     EXPECT_THROW(t.rollback(frame), std::logic_error); // begin state gone too
 }
 
@@ -313,4 +315,33 @@ TEST(Transaction, RollbackResolvesNoColumnPlanAfterFrameGrows)
     t.rollback(frame);
     EXPECT_EQ(frame.resolution_count(), 0u);
     EXPECT_NO_THROW(frame.end_resolution_window("transaction_rollback_all"));
+}
+
+TEST(Transaction, SettersRejectInvalidRatioAndMass)
+{
+    cpu::Frame frame = make_frame(2);
+    cpu::mc::Transaction t;
+    t.begin(Verb::Insert, frame);
+    EXPECT_THROW(t.set_log_proposal_ratio(std::nan("")), std::invalid_argument);
+    EXPECT_THROW(t.set_log_proposal_ratio(std::numeric_limits<double>::infinity()), std::invalid_argument);
+    EXPECT_THROW((void)t.require_log_proposal_ratio(), std::invalid_argument);
+    t.set_log_proposal_ratio(-std::numeric_limits<double>::infinity());
+    EXPECT_EQ(t.require_log_proposal_ratio(), -std::numeric_limits<double>::infinity());
+    EXPECT_THROW(t.set_exchange_mass(0.0), std::invalid_argument);
+    EXPECT_FALSE(t.exchange_mass().has_value());
+}
+
+TEST(Transaction, BeginClearsWhatThePreviousTrialDeclared)
+{
+    cpu::Frame frame = make_frame(2);
+    cpu::mc::Transaction t;
+    t.begin(Verb::Insert, frame);
+    t.set_log_proposal_ratio(1.0);
+    t.set_exchange_mass(2.0);
+    t.mark_connectivity_changed();
+    t.begin(Verb::Displace, frame);
+    EXPECT_EQ(t.verb(), Verb::Displace);
+    EXPECT_FALSE(t.log_proposal_ratio().has_value());
+    EXPECT_FALSE(t.exchange_mass().has_value());
+    EXPECT_FALSE(t.connectivity_changed());
 }

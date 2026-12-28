@@ -31,7 +31,7 @@ class Frame;
 /// @code
 /// cpu::VoronoiVolume vv;
 /// std::vector<double> v = vv.volumes(bulk_gold);   // [Å³] per frame row
-/// conp.site_volume = v;                            // TF companion
+/// conp.set_thomas_fermi(/*l_tf=*/2.0, v); // Thomas–Fermi hardness
 /// @endcode
 class VoronoiVolume
 {

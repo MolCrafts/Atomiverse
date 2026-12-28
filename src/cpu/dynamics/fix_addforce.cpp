@@ -15,10 +15,10 @@ void FixAddForce::launch(const cpu::LaunchContext& ctx)
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 
-    const double fx_add = Fx;
-    const double fy_add = Fy;
-    const double fz_add = Fz;
-    const int tid = type_id;
+    const double fx_add = Fx_;
+    const double fy_add = Fy_;
+    const double fz_add = Fz_;
+    const int tid = type_id_;
 
     // Unwrapped energy needs orthorhombic image · L.
     if (!f.box.is_orthorhombic())

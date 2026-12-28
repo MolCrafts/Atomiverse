@@ -36,7 +36,8 @@ ATV_PERF_CASE(s, {qeq_backend == Backend::cpu ? "md.qeq-bulk-cpu" : "md.qeq-bulk
         f.span(kAtom_vx)[i] = f.span(kAtom_vy)[i] = f.span(kAtom_vz)[i] = 0;
     }
     backend::md::QEq qeq(2.5);
-    qeq.set_type(1, -2, 40).set_type(2, 2, 40);
+    qeq.set_type(1, -2, 40);
+    qeq.set_type(2, 2, 40);
     backend::md::MD sim;
     sim.set_units("lj");
     sim.set_neighbor(QEqList{2.5, 0.3});

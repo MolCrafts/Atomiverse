@@ -25,15 +25,17 @@ namespace ATV::cpu::md::internal
 /// `log / cos` entirely by switching to Marsaglia polar; keep the
 /// current form here so the statistical properties stay identical to
 /// the 12 existing Langevin tests.
-struct GaussStream
+class GaussStream
 {
-    std::uint64_t s{};
-    bool has_cached = false;
-    double cached = 0.0;
+  public:
+    GaussStream() = default;
+    /// @param seed Start of the splitmix64 sequence.
+    explicit GaussStream(std::uint64_t seed) : state_(seed) {}
+
     std::uint64_t next_u64()
     {
-        s += 0x9E3779B97F4A7C15ULL;
-        std::uint64_t z = s;
+        state_ += 0x9E3779B97F4A7C15ULL;
+        std::uint64_t z = state_;
         z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
         z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
         return z ^ (z >> 31);
@@ -45,19 +47,24 @@ struct GaussStream
     }
     double next()
     {
-        if (has_cached)
+        if (has_cached_)
         {
-            has_cached = false;
-            return cached;
+            has_cached_ = false;
+            return cached_;
         }
         const double u = next_u01();
         const double v = next_u01();
         const double r = std::sqrt(-2.0 * std::log(u > 1e-300 ? u : 1e-300));
         const double theta = 2.0 * ATV::units::pi * v;
-        cached = r * std::sin(theta);
-        has_cached = true;
+        cached_ = r * std::sin(theta);
+        has_cached_ = true;
         return r * std::cos(theta);
     }
+
+  private:
+    std::uint64_t state_ = 0;
+    bool has_cached_ = false;
+    double cached_ = 0.0;
 };
 
 } // namespace ATV::cpu::md::internal

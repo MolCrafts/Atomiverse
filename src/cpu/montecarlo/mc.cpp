@@ -25,22 +25,16 @@ MC::MC(AccReal temperature_K, std::uint64_t seed) : MC(seed) { set_nvt(temperatu
 
 MC::~MC() { this->flush_live_(); }
 
-MC& MC::set_nvt(AccReal temperature_K)
-{
-    this->set_outcome(cpu::Metropolis{temperature_K, rng_});
-    return *this;
-}
+void MC::set_nvt(AccReal temperature_K) { this->set_outcome(cpu::Metropolis{temperature_K, rng_}); }
 
-MC& MC::set_npt(AccReal temperature_K, AccReal pressure)
+void MC::set_npt(AccReal temperature_K, AccReal pressure)
 {
     this->set_outcome(NptMetropolis{temperature_K, pressure, rng_});
-    return *this;
 }
 
-MC& MC::set_gcmc(AccReal temperature_K, AccReal mu, AccReal mass)
+void MC::set_gcmc(AccReal temperature_K, AccReal mu, AccReal mass)
 {
     this->set_outcome(GcmcMetropolis{temperature_K, mu, mass, rng_});
-    return *this;
 }
 
 BigInt MC::run(cpu::Frame& frame, BigInt budget)
@@ -257,7 +251,7 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step)
         rollback();
         throw;
     }
-    const auto verb = static_cast<std::size_t>(proposal_.verb);
+    const auto verb = static_cast<std::size_t>(proposal_.verb());
     if (outcome == Outcome::Rollback)
     {
         rollback();
@@ -267,7 +261,7 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step)
     else
     {
         current_energy_ = frame.meta.get(kEnergy);
-        changed_connectivity_ |= proposal_.connectivity_changed;
+        changed_connectivity_ |= proposal_.connectivity_changed();
         ++accepts_[verb];
     }
     ++attempts_[verb];

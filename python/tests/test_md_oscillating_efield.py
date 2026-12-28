@@ -34,16 +34,16 @@ def test_live_schedule_and_integrator_clock(argon_frame, n_atoms):
     sim.set_neighbor(NeighborList(2.0, 0.5))
     sim.set_evaluator(field)
     sim.run(argon_frame, 3)
-    assert field.dt == 0.001
+    assert field.timestep == 0.001
     with pytest.raises(ValueError, match="positive"):
         field.set_timestep(0)
     field.set_timestep(0.003)
-    field.Ex0, field.Ey0, field.Ez0 = 0.03, 0.04, 0.05
-    field.period, field.phase = 0.013, -0.21
+    field.set_field(Ex0=0.03, Ey0=0.04, Ez0=0.05)
+    field.set_waveform(period=0.013, phase=-0.21)
     for step in (4, 5):
         before = np.asarray(argon_frame["atoms"]["vx"]).copy()
         sim.run(argon_frame, 1)
-        assert field.dt == 0.001
+        assert field.timestep == 0.001
         waves = [math.cos(2 * math.pi * n * 0.001 / 0.013 - 0.21) for n in (step - 1, step)]
         atoms = argon_frame["atoms"]
         for key, amplitude in zip(("fx", "fy", "fz"), (0.03, 0.04, 0.05), strict=True):
@@ -70,6 +70,6 @@ def test_shared_field_uses_active_driver_units(argon_frame, n_atoms):
     # A unit charge in 1 V/angstrom sees 1 eV/angstrom, converted to kcal/mol/angstrom.
     kcal_per_mol = 1.602176634e-19 * 6.02214076e23 / 4184
     np.testing.assert_allclose(real_frame["atoms"]["fx"], kcal_per_mol, rtol=0, atol=1e-12)
-    field.Ex0 = 2
+    field.set_field(2, 0, 0)
     metal.run(argon_frame, 0)
     np.testing.assert_allclose(argon_frame["atoms"]["fx"], 2, rtol=0, atol=1e-12)

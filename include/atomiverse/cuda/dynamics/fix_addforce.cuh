@@ -1,6 +1,9 @@
 /// @file cuda/dynamics/fix_addforce.cuh
 #pragma once
 
+#include <cmath>
+#include <stdexcept>
+
 #include "atomiverse/core/binding.h"
 #include "atomiverse/core/internal/force_argument_revision.h"
 #include "atomiverse/core/stage.h"
@@ -20,10 +23,28 @@ class FixAddForce : public cuda::Potential
     /// @param Fy Force along y [run force units].
     /// @param Fz Force along z [run force units].
     /// @param type_id Force-field type matching kAtom_type.
-    FixAddForce(double Fx, double Fy, double Fz, int type_id) noexcept : Fx(Fx), Fy(Fy), Fz(Fz), type_id(type_id) {}
+    FixAddForce(double Fx, double Fy, double Fz, int type_id) : type_id_(type_id) { set_force(Fx, Fy, Fz); }
 
-    double Fx, Fy, Fz; ///< Force components [run force units].
-    int type_id;       ///< Selected force-field type.
+    /// @brief Replace the added force.
+    /// @param Fx Component along x [run force units].
+    /// @param Fy Component along y [run force units].
+    /// @param Fz Component along z [run force units].
+    void set_force(double Fx, double Fy, double Fz)
+    {
+        if (!std::isfinite(Fx) || !std::isfinite(Fy) || !std::isfinite(Fz))
+            throw std::invalid_argument("FixAddForce: force Fx, Fy, Fz must be finite [run force units]");
+        Fx_ = Fx;
+        Fy_ = Fy;
+        Fz_ = Fz;
+    }
+    /// @return Force component along x [run force units].
+    [[nodiscard]] double Fx() const noexcept { return Fx_; }
+    /// @return Force component along y [run force units].
+    [[nodiscard]] double Fy() const noexcept { return Fy_; }
+    /// @return Force component along z [run force units].
+    [[nodiscard]] double Fz() const noexcept { return Fz_; }
+    /// @return Selected atom type.
+    [[nodiscard]] int type_id() const noexcept { return type_id_; }
 
     std::string name() const override { return "fix_addforce"; }
     std::vector<DefaultBinding> default_bindings() const override
@@ -43,6 +64,8 @@ class FixAddForce : public cuda::Potential
     void launch(const LaunchContext& ctx) override;
 
   private:
+    double Fx_ = 0.0, Fy_ = 0.0, Fz_ = 0.0;
+    int type_id_;
     mutable ATV::internal::ForceArgumentRevision revision_;
 };
 

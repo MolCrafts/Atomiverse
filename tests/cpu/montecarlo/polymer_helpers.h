@@ -70,7 +70,7 @@ void check_closure(bool singular, bool complete = false)
         if (singular)
         {
             EXPECT_FALSE(move.log_proposal_ratio());
-            EXPECT_EQ(h.txn.verb, cpu::mc::Transaction::Verb::None);
+            EXPECT_EQ(h.txn.verb(), cpu::mc::Transaction::Verb::None);
             EXPECT_EQ(h.txn.size(), 0u);
             for (int i = 0; i < h.frame.nlocal(); ++i)
                 EXPECT_EQ((polymer_point(h.frame, i) - points[i]).norm(), 0);

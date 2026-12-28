@@ -60,9 +60,11 @@ class QEq : public testing::Test
 TEST_F(QEq, RunMatchesCpuAcrossPeriodicTilesAndDenseFallback)
 {
     cpu::md::QEq reference(2, .5);
-    solver.qtot = .5;
-    reference.set_type(1, 3, 10).set_type(2, 5, 14);
-    solver.set_type(1, 3, 10).set_type(2, 5, 14);
+    solver.set_total_charge(.5);
+    reference.set_type(1, 3, 10);
+    reference.set_type(2, 5, 14);
+    solver.set_type(1, 3, 10);
+    solver.set_type(2, 5, 14);
     for (bool periodic : {true, false})
     {
         if (!periodic)
@@ -97,8 +99,10 @@ TEST_F(QEq, RunUsesNearestCartesianImageInSkewCell)
         pair.span(kAtom_z)[i] = 0;
     }
     cpu::md::QEq reference(2);
-    reference.set_type(1, 3, 10).set_type(2, 5, 14);
-    solver.set_type(1, 3, 10).set_type(2, 5, 14);
+    reference.set_type(1, 3, 10);
+    reference.set_type(2, 5, 14);
+    solver.set_type(1, 3, 10);
+    solver.set_type(2, 5, 14);
     reference.run(pair, "lj");
     solver.run(pair, "lj");
     EXPECT_NEAR(solver.charges()[0], 2. / (24. - 2. / 1.2), 1e-12);
@@ -127,9 +131,12 @@ TEST_F(QEq, LaunchMatchesCpuAcrossClustersAndInclusiveCutoff)
 {
     cpu::md::QEq reference(2);
     cpu::Context context;
-    reference.set_type(1, 3, 10).set_type(2, 5, 14);
-    solver.set_type(1, 3, 10).set_type(2, 5, 14);
-    solver.qtot = reference.qtot = 0.5;
+    reference.set_type(1, 3, 10);
+    reference.set_type(2, 5, 14);
+    solver.set_type(1, 3, 10);
+    solver.set_type(2, 5, 14);
+    solver.set_total_charge(0.5);
+    reference.set_total_charge(0.5);
     reference.build({context, frame});
     reference.launch({context, frame, 0, 0});
     // Exclude every pair in the force masks. QEq still needs every
@@ -168,8 +175,9 @@ TEST_F(QEq, LaunchMatchesCpuAcrossClustersAndInclusiveCutoff)
 
 TEST_F(QEq, LaunchHandlesZeroElectronegativity)
 {
-    solver.set_type(1, 0, 10).set_type(2, 0, 10);
-    solver.qtot = 1;
+    solver.set_type(1, 0, 10);
+    solver.set_type(2, 0, 10);
+    solver.set_total_charge(1);
     solve();
     for (double q : solver.charges())
         EXPECT_NEAR(q, 1. / 67, 1e-13);
@@ -180,16 +188,18 @@ TEST_F(QEq, BuildRejectsShortListAndMissingParameters)
     solver.set_type(1, 1, 10);
     gpu::BuildContext build{backend.context(), backend.frame()};
     EXPECT_THROW(solver.build(build), std::runtime_error);
-    solver.set_type(2, 0, 10);
-    solver.cutoff = 3;
-    EXPECT_THROW(solver.build(build), std::runtime_error);
+    gpu::md::QEq wide(3);
+    wide.set_type(1, 1, 10);
+    wide.set_type(2, 0, 10);
+    EXPECT_THROW(wide.build(build), std::runtime_error);
 }
 
 TEST_F(QEq, OnRetrieveRejectsOverflowBeforePublishing)
 {
     // Both PCG solutions and the multiplier are finite, but u * qtot overflows.
-    solver.set_type(1, 0, 10).set_type(2, 0, 10);
-    solver.qtot = 1e160;
+    solver.set_type(1, 0, 10);
+    solver.set_type(2, 0, 10);
+    solver.set_total_charge(1e160);
     EXPECT_THROW(solve(), std::runtime_error);
     std::vector<gpu::force_t> published(67);
     ASSERT_EQ(cudaSuccess, cudaMemcpy(published.data(), backend.frame().atoms.charge, 67 * sizeof(gpu::force_t),
@@ -200,13 +210,15 @@ TEST_F(QEq, OnRetrieveRejectsOverflowBeforePublishing)
 
 TEST_F(QEq, OnRetrieveReportsNonpositiveCurvature)
 {
-    solver.set_type(1, 1, 0.01).set_type(2, -1, 0.01);
+    solver.set_type(1, 1, 0.01);
+    solver.set_type(2, -1, 0.01);
     EXPECT_THROW(solve(), std::runtime_error);
 }
 
 TEST_F(QEq, LaunchRefreshesDistancesWithoutRebuild)
 {
-    solver.set_type(1, 3, 10).set_type(2, 5, 14);
+    solver.set_type(1, 3, 10);
+    solver.set_type(2, 5, 14);
     solve();
     // Move one site by less than half the skin, breaking one distance-2 edge.
     const gpu::pos_t moved = 0.125;
@@ -220,7 +232,8 @@ TEST_F(QEq, LaunchRefreshesDistancesWithoutRebuild)
     EXPECT_EQ(list.rebuild_count(), 1);
     cpu::md::QEq reference(2);
     cpu::Context host;
-    reference.set_type(1, 3, 10).set_type(2, 5, 14);
+    reference.set_type(1, 3, 10);
+    reference.set_type(2, 5, 14);
     reference.build({host, frame});
     reference.launch({host, frame, 0, 1});
     for (int i = 0; i < 67; ++i)
@@ -249,7 +262,8 @@ TEST_F(QEq, OnRetrieveRejectsIterationLimitWithoutPublishingAndRecovers)
     device.materialize(f);
     gpu::NeighborList neighbors{1.1, 0.25};
     gpu::md::QEq qeq(1.1);
-    qeq.set_type(1, 1, 2).set_type(2, -1, 2);
+    qeq.set_type(1, 1, 2);
+    qeq.set_type(2, -1, 2);
     gpu::BuildContext build{device.context(), device.frame()};
     gpu::LaunchContext ctx{device.context(), device.frame(), 0, 0};
     neighbors.build(build);
@@ -272,7 +286,12 @@ TEST_F(QEq, OnRetrieveRejectsIterationLimitWithoutPublishingAndRecovers)
         cudaSuccess);
     for (auto q : published)
         EXPECT_EQ(q, 0.25);
-    qeq.cutoff = 0.9;
+    // Lift every second atom beyond the cutoff. The matrix is then diagonal.
+    std::vector<gpu::pos_t> y(n);
+    for (int i = 0; i < n; ++i)
+        y[i] = i % 2 ? 4 : 1;
+    ASSERT_EQ(cudaMemcpy(device.frame().atoms.y, y.data(), n * sizeof(gpu::pos_t), cudaMemcpyHostToDevice),
+              cudaSuccess);
     qeq.launch(ctx);
     device.sync();
     qeq.on_retrieve(build);

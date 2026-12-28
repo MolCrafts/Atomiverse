@@ -129,7 +129,7 @@ struct TrialMover : cpu::Mover
     {
         auto& tx = *ctx.runtime.mc.proposal;
         tx.begin(cpu::mc::Transaction::Verb::Displace, ctx.frame);
-        tx.log_proposal_ratio = 0.0;
+        tx.set_log_proposal_ratio(0.0);
         tx.record_touch(ctx.frame, 0);
         ctx.frame.span(kAtom_x)[0] = 1.0;
         if (clear_index)
@@ -452,7 +452,7 @@ TEST(MC, BuildForbidsRowReorderingOnNeighborList)
     cpu::Context ctx;
     nl.activate(ctx);
     ASSERT_NE(ctx.md.atom_sort, nullptr);
-    EXPECT_FALSE(ctx.md.atom_sort->enabled);
+    EXPECT_FALSE(ctx.md.atom_sort->enabled());
     EXPECT_EQ(tag_column(f), before);
 }
 #endif // ATV_HAS_POTENTIALS && ATV_HAS_NEIGHBOR

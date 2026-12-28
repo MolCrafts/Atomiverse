@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <utility>
@@ -110,37 +111,74 @@ inline void thole_lambda(double u, double& l3, double& l5, double& l7)
 
 } // namespace
 
-DipoleElectrodeJoint::DipoleElectrodeJoint(double eta_in, std::vector<double> alpha_by_type_in)
-    : eta(eta_in), alpha_by_type(std::move(alpha_by_type_in))
+DipoleElectrodeJoint::DipoleElectrodeJoint(double eta, std::vector<double> alpha_by_type)
+    : eta_(eta), alpha_by_type_(std::move(alpha_by_type))
 {
-    if (!(eta > 0.0))
-        throw std::invalid_argument("DipoleElectrodeJoint: eta must be > 0 [1/Å]");
-    for (double a : alpha_by_type)
+    if (!(eta > 0.0) || !std::isfinite(eta))
+        throw std::invalid_argument("DipoleElectrodeJoint: eta must be finite and > 0 [1/Å]");
+    for (double a : alpha_by_type_)
     {
         if (!(a >= 0.0) || !std::isfinite(a))
-            throw std::invalid_argument("DipoleElectrodeJoint: alpha_by_type entries must be >= 0");
+            throw std::invalid_argument("DipoleElectrodeJoint: alpha_by_type entries must be finite and >= 0 [Å³]");
     }
-    if (!(thole_a >= 0.0) || !(pol_tol > 0.0) || pol_max_iter < 1 || !(joint_tol > 0.0) || joint_max_iter < 1)
-        throw std::invalid_argument("DipoleElectrodeJoint: invalid SCC / joint parameters");
 }
 
-DipoleElectrodeJoint& DipoleElectrodeJoint::add_electrode(int type, double psi) &
+void DipoleElectrodeJoint::add_electrode(int type, double psi)
 {
+    if (!std::isfinite(psi))
+        throw std::invalid_argument("DipoleElectrodeJoint: psi must be finite [V]");
     groups_.push_back(ElectrodeGroup{type, psi});
-    return *this;
 }
 
-DipoleElectrodeJoint DipoleElectrodeJoint::add_electrode(int type, double psi) &&
+void DipoleElectrodeJoint::set_electroneutrality(bool neutral)
 {
-    groups_.push_back(ElectrodeGroup{type, psi});
-    return std::move(*this);
+    if (!neutral && waves_)
+        throw std::invalid_argument("DipoleElectrodeJoint: the periodic solve needs electroneutrality");
+    electroneutrality_ = neutral;
+}
+
+void DipoleElectrodeJoint::set_xy_image_range(int range)
+{
+    if (range < 0)
+        throw std::invalid_argument("DipoleElectrodeJoint: xy_image_range must be >= 0");
+    if (range > 0 && waves_)
+        throw std::invalid_argument("DipoleElectrodeJoint: the periodic solve has no xy_image_range");
+    if (range != xy_image_range_)
+        matrix_ready_ = false;
+    xy_image_range_ = range;
+}
+
+void DipoleElectrodeJoint::set_thole(double a)
+{
+    if (!(a >= 0.0) || !std::isfinite(a))
+        throw std::invalid_argument("DipoleElectrodeJoint: thole_a must be finite and >= 0");
+    thole_a_ = a;
+}
+
+void DipoleElectrodeJoint::set_convergence(double tol, std::optional<double> dipole_tol)
+{
+    const double inner = dipole_tol.value_or(tol);
+    if (!(tol > 0.0) || !std::isfinite(tol) || !(inner > 0.0) || !std::isfinite(inner))
+        throw std::invalid_argument("DipoleElectrodeJoint: tol and dipole_tol must be finite and > 0");
+    tol_ = tol;
+    dipole_tol_ = inner;
+}
+
+void DipoleElectrodeJoint::set_max_iter(int max_iter, std::optional<int> dipole_max_iter)
+{
+    constexpr int largest = std::numeric_limits<int>::max() / 2;
+    const int inner = dipole_max_iter.value_or(max_iter <= largest ? 2 * max_iter : max_iter);
+    if (max_iter < 1 || inner < 1)
+        throw std::invalid_argument("DipoleElectrodeJoint: max_iter and dipole_max_iter must be >= 1");
+    max_iter_ = max_iter;
+    dipole_max_iter_ = inner;
 }
 
 double DipoleElectrodeJoint::alpha_of_(int type) const
 {
-    if (type < 0 || static_cast<std::size_t>(type) >= alpha_by_type.size())
+    if (type < 0 || static_cast<std::size_t>(type) >= alpha_by_type_.size())
         return 0.0;
-    return alpha_by_type[static_cast<std::size_t>(type)];
+    return alpha_by_type_[static_cast<std::size_t>(type)];
 }
 
 double DipoleElectrodeJoint::pair_A_(double r, double eta_i, double eta_j) const
@@ -200,13 +238,13 @@ void DipoleElectrodeJoint::build_matrix_(const cpu::Frame& frame)
     const cpu::Box& box = frame.box;
     const double Lx = box.length(0);
     const double Ly = box.length(1);
-    const int R = xy_image_range < 0 ? 0 : xy_image_range;
+    const int R = xy_image_range_;
 
     std::ranges::fill(A_, 0.0);
     for (int a = 0; a < m; ++a)
     {
         const int ia = elec_atoms_[static_cast<std::size_t>(a)];
-        A_[static_cast<std::size_t>(a) * m + a] = qqrd2e_ * eta * kSqrt2OverPi;
+        A_[static_cast<std::size_t>(a) * m + a] = qqrd2e_ * eta_ * kSqrt2OverPi;
 
         for (int b = a + 1; b < m; ++b)
         {
@@ -230,7 +268,7 @@ void DipoleElectrodeJoint::build_matrix_(const cpu::Frame& frame)
                     }
                     if (r < 1e-14)
                         continue;
-                    aij += pair_A_(r, eta, eta);
+                    aij += pair_A_(r, eta_, eta_);
                     if (R == 0)
                         break;
                 }
@@ -251,7 +289,7 @@ void DipoleElectrodeJoint::build_matrix_(const cpu::Frame& frame)
                     if (nx == 0 && ny == 0)
                         continue;
                     const double r = std::sqrt((nx * Lx) * (nx * Lx) + (ny * Ly) * (ny * Ly));
-                    self_img += qqrd2e_ * std::erf((eta / kSqrt2) * r) / r;
+                    self_img += qqrd2e_ * std::erf((eta_ / kSqrt2) * r) / r;
                 }
             }
             A_[static_cast<std::size_t>(a) * m + a] += self_img;
@@ -271,7 +309,7 @@ void DipoleElectrodeJoint::build_rhs_(const Spans& s, const std::vector<double>&
     const cpu::Box& box = *s.box;
     const double Lx = box.length(0);
     const double Ly = box.length(1);
-    const int R = xy_image_range < 0 ? 0 : xy_image_range;
+    const int R = xy_image_range_;
     const double k = qqrd2e_;
 
     std::ranges::fill(b_, 0.0);
@@ -304,7 +342,7 @@ void DipoleElectrodeJoint::build_rhs_(const Spans& s, const std::vector<double>&
                         const double dz = z[ia] - z[j];
                         r = std::sqrt(dx * dx + dy * dy + dz * dz);
                     }
-                    bi += pair_b_(r, qj, eta);
+                    bi += pair_b_(r, qj, eta_);
                     if (R == 0)
                         break;
                 }
@@ -379,7 +417,7 @@ void DipoleElectrodeJoint::solve_Q_()
     std::vector<double> Q_unconst = rhs;
     cholesky_solve(m, A_work_, Q_unconst);
 
-    if (electroneutrality && m >= 1)
+    if (electroneutrality_ && m >= 1)
     {
         std::vector<double> inv;
         invert_spd(m, A_, inv);
@@ -495,8 +533,8 @@ double DipoleElectrodeJoint::scc_mu_(const Spans& s)
             double l3 = 1.0;
             double l5 = 1.0;
             double l7 = 1.0;
-            if (thole_a > 0.0 && ai > 0.0 && aj > 0.0)
-                thole_lambda(thole_u(r, ai, aj, thole_a), l3, l5, l7);
+            if (thole_a_ > 0.0 && ai > 0.0 && aj > 0.0)
+                thole_lambda(thole_u(r, ai, aj, thole_a_), l3, l5, l7);
             (void)l5;
             (void)l7;
             const double fac = l3 * qj / (r2 * r);
@@ -524,7 +562,7 @@ double DipoleElectrodeJoint::scc_mu_(const Spans& s)
     std::vector<double> e_tot(static_cast<std::size_t>(3 * n), 0.0);
     double dmax = 0.0;
     bool ok = false;
-    for (int it = 0; it < pol_max_iter; ++it)
+    for (int it = 0; it < dipole_max_iter_; ++it)
     {
         std::ranges::copy(e_perm, e_tot.begin());
         for (int i = 0; i < n; ++i)
@@ -552,8 +590,8 @@ double DipoleElectrodeJoint::scc_mu_(const Spans& s)
                 double l3 = 1.0;
                 double l5 = 1.0;
                 double l7 = 1.0;
-                if (thole_a > 0.0)
-                    thole_lambda(thole_u(r, ai, aj, thole_a), l3, l5, l7);
+                if (thole_a_ > 0.0)
+                    thole_lambda(thole_u(r, ai, aj, thole_a_), l3, l5, l7);
                 (void)l7;
                 const double f3 = l3 / r3;
                 const double f5 = l5 / r5;
@@ -577,7 +615,7 @@ double DipoleElectrodeJoint::scc_mu_(const Spans& s)
             }
         }
         mu.swap(mu_new);
-        if (dmax < pol_tol)
+        if (dmax < dipole_tol_)
         {
             ok = true;
             break;
@@ -604,8 +642,6 @@ void DipoleElectrodeJoint::build(const BuildContext& ctx)
         throw std::runtime_error("DipoleElectrodeJoint: add at least one electrode via "
                                  "add_electrode(type, Psi)");
     }
-    if (!(joint_tol > 0.0) || joint_max_iter < 1)
-        throw std::invalid_argument("DipoleElectrodeJoint: invalid joint_tol / joint_max_iter");
     collect_electrodes_(ctx.frame);
     if (elec_atoms_.empty())
         throw std::runtime_error("DipoleElectrodeJoint: no atoms match registered electrode types");
@@ -630,7 +666,7 @@ void DipoleElectrodeJoint::launch(const LaunchContext& ctx)
         periodic_(ctx);
         return;
     }
-    if (!matrix_ready_ || rebuild_matrix_every_step)
+    if (!matrix_ready_ || rebuild_matrix_every_step_)
     {
         collect_electrodes_(ctx.frame);
         build_matrix_(ctx.frame);
@@ -668,7 +704,7 @@ void DipoleElectrodeJoint::launch(const LaunchContext& ctx)
     last_joint_converged_ = false;
     last_joint_iters_ = 0;
 
-    for (int outer = 0; outer < joint_max_iter; ++outer)
+    for (int outer = 0; outer < max_iter_; ++outer)
     {
         build_rhs_(s, last_mu_);
         Q_prev = Q_;
@@ -682,7 +718,7 @@ void DipoleElectrodeJoint::launch(const LaunchContext& ctx)
         const double dmu = scc_mu_(s);
         last_joint_iters_ = outer + 1;
 
-        if (dQ < joint_tol && dmu < joint_tol)
+        if (dQ < tol_ && dmu < tol_)
         {
             last_joint_converged_ = true;
             break;

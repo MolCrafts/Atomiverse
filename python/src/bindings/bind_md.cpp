@@ -140,9 +140,16 @@
 using namespace ATV;
 using cpu::task::MDBinding;
 using cpu::task::MDComponentEntry;
+using cpu::task::ramp_end;
+using cpu::task::ramp_end_wire;
 
 namespace
 {
+
+constexpr std::array<std::pair<const char*, ATV::md::ElectrodeNeutrality>, 3> kNeutralityNames{
+    {{"none", ATV::md::ElectrodeNeutrality::None},
+     {"electrodes", ATV::md::ElectrodeNeutrality::Electrodes},
+     {"system", ATV::md::ElectrodeNeutrality::System}}};
 
 /// The profile lives on this process's driver; under the MPI launcher each
 /// run() is a task on fresh rank drivers, which this handle cannot read.
@@ -915,16 +922,19 @@ void bind_md(nb::module_& m)
     using Wave = cpu::md::FixOscillatingEfield;
     nb::class_<Wave>(m, "FixOscillatingEfield",
                      "Uniform cosine field on charged atoms in an orthorhombic box. "
-                     "Edit amplitudes (run field units), period (run time) or phase "
-                     "(radians) between local CPU MD runs. The integrator supplies dt.")
+                     "Amplitudes use run field units, the period run time units and the phase radians. "
+                     "The setters may be called between local CPU MD runs. The integrator supplies dt.")
         .def(nb::init<double, double, double, double, double, double>(), nb::arg("Ex0"), nb::arg("Ey0"), nb::arg("Ez0"),
              nb::arg("period"), nb::arg("dt"), nb::arg("phase") = 0.)
-        .def_rw("Ex0", &Wave::Ex0)
-        .def_rw("Ey0", &Wave::Ey0)
-        .def_rw("Ez0", &Wave::Ez0)
-        .def_rw("period", &Wave::period)
-        .def_rw("phase", &Wave::phase)
-        .def_ro("dt", &Wave::dt, "Effective timestep in run time units.")
+        .def("set_field", &Wave::set_field, nb::arg("Ex0"), nb::arg("Ey0"), nb::arg("Ez0"), "Set the amplitudes.")
+        .def("set_waveform", &Wave::set_waveform, nb::arg("period"), nb::arg("phase") = 0.,
+             "Set the period > 0 and the phase.")
+        .def_prop_ro("Ex0", &Wave::Ex0)
+        .def_prop_ro("Ey0", &Wave::Ey0)
+        .def_prop_ro("Ez0", &Wave::Ez0)
+        .def_prop_ro("period", &Wave::period)
+        .def_prop_ro("phase", &Wave::phase)
+        .def_prop_ro("timestep", &Wave::timestep, "Effective timestep in run time units.")
         .def("set_timestep", &Wave::set_timestep, nb::arg("dt"),
              "Set a positive timestep when no integrator publishes one.");
 
@@ -1174,14 +1184,25 @@ void bind_md(nb::module_& m)
         .def(nb::init<double, std::vector<double>>(), nb::arg("eta"), nb::arg("alpha_by_type"))
         .def(nb::init<double, std::vector<double>, double, double, double>(), nb::arg("eta"), nb::arg("alpha_by_type"),
              nb::arg("beta"), nb::arg("cutoff"), nb::arg("accuracy"))
-        .def(
-            "add_electrode", [](Joint& j, int type, double psi) -> Joint& { return j.add_electrode(type, psi); },
-            nb::arg("type"), nb::arg("psi"), nb::rv_policy::reference_internal)
+        .def("add_electrode", &Joint::add_electrode, nb::arg("type"), nb::arg("psi"))
         .def("total_charge", &Joint::total_charge)
-        .def_rw("thole_a", &Joint::thole_a)
-        .def_rw("joint_tol", &Joint::joint_tol)
-        .def_rw("electroneutrality", &Joint::electroneutrality)
-        .def_rw("xy_image_range", &Joint::xy_image_range)
+        .def("set_thole", &Joint::set_thole, nb::arg("a"), "Set the dimensionless Thole damping > 0.")
+        .def("set_convergence", &Joint::set_convergence, nb::arg("tol"), nb::arg("dipole_tol") = nb::none(),
+             "Set the relative tolerance of the outer iteration. The dipole solve follows it unless dipole_tol is "
+             "given.")
+        .def("set_max_iter", &Joint::set_max_iter, nb::arg("max_iter"), nb::arg("dipole_max_iter") = nb::none(),
+             "Set the limit of the outer iteration. The dipole solve gets twice as many unless dipole_max_iter is "
+             "given.")
+        .def("set_electroneutrality", &Joint::set_electroneutrality, nb::arg("on"),
+             "Project the total electrode charge to zero.")
+        .def("set_xy_image_range", &Joint::set_xy_image_range, nb::arg("range"),
+             "Sum this many periodic images on each side along x and y.")
+        .def_prop_ro("thole_a", &Joint::thole_a)
+        .def_prop_ro("tol", &Joint::tol)
+        .def_prop_ro("dipole_tol", &Joint::dipole_tol)
+        .def_prop_ro("max_iter", &Joint::max_iter)
+        .def_prop_ro("electroneutrality", &Joint::electroneutrality)
+        .def_prop_ro("xy_image_range", &Joint::xy_image_range)
         .def_prop_ro("neutrality_residual", &Joint::neutrality_residual)
         .def_prop_ro("charge_residual", &Joint::charge_residual)
         .def_prop_ro("dipole_residual", &Joint::dipole_residual)
@@ -1210,21 +1231,13 @@ void bind_md(nb::module_& m)
         .def_prop_ro("potential_offset", &BO::potential_offset, "Common slab potential shift in run energy/charge.")
         .def_prop_ro("constrained_residual", &BO::constrained_residual,
                      "Maximum slab error after removing the shift, run energy/charge.")
-        .def(
-            "add_electrode", [](BO& bo, int type, double psi) -> BO& { return bo.add_electrode(type, psi); },
-            nb::arg("type"), nb::arg("psi"), nb::rv_policy::reference_internal,
-            "Add a Frame atom type at potential psi [V].")
-        .def(
-            "add_electrode",
-            [](BO& bo, int type, double psi, double eta) -> BO& { return bo.add_electrode(type, psi, eta); },
-            nb::arg("type"), nb::arg("psi"), nb::arg("eta"), nb::rv_policy::reference_internal,
-            "Add a type at psi [V] with its own width [1/Å].")
-        .def(
-            "add_electrode_charge",
-            [](BO& bo, int type, double q_total) -> BO& { return bo.add_electrode_charge(type, q_total); },
-            nb::arg("type"), nb::arg("q_total"), nb::rv_policy::reference_internal,
-            "Set a finite total charge [e] for this type and return self. "
-            "Any fixed charge takes precedence over neutrality projection.")
+        .def("add_electrode", nb::overload_cast<int, double>(&BO::add_electrode), nb::arg("type"), nb::arg("psi"),
+             "Add a Frame atom type at potential psi [V].")
+        .def("add_electrode", nb::overload_cast<int, double, double>(&BO::add_electrode), nb::arg("type"),
+             nb::arg("psi"), nb::arg("eta"), "Add a type at psi [V] with its own width [1/Å].")
+        .def("add_electrode_charge", &BO::add_electrode_charge, nb::arg("type"), nb::arg("q_total"),
+             "Set a finite total charge [e] for this type. "
+             "Any fixed charge takes precedence over neutrality projection.")
         .def("electrode_potential", &BO::electrode_potential, nb::arg("group"),
              "Potential [V] by zero-based registration order. A fixed-charge "
              "group reads zero until the first solve, then its floating "
@@ -1233,9 +1246,32 @@ void bind_md(nb::module_& m)
         .def_prop_ro("solve_residual", &BO::solve_residual,
                      "Infinity norm of the last AQ + b - Psi in run energy per "
                      "charge units.")
-        .def_rw("electroneutrality", &BO::electroneutrality, "Project total electrode charge to zero by default.")
-        .def_rw("global_electroneutrality", &BO::global_electroneutrality,
-                "Include the electrolyte in the neutrality target.")
+        .def(
+            "set_neutrality",
+            [](BO& bo, const std::string& mode) {
+                for (const auto& [name, value] : kNeutralityNames)
+                {
+                    if (mode == name)
+                    {
+                        bo.set_neutrality(value);
+                        return;
+                    }
+                }
+                throw std::invalid_argument("ConstPotBO: neutrality must be 'none', 'electrodes' or 'system', got '" +
+                                            mode + "'");
+            },
+            nb::arg("mode"),
+            "Choose which charge sum is held at zero: 'electrodes' (default), 'system' "
+            "(electrodes and electrolyte) or 'none'.")
+        .def_prop_ro("neutrality",
+                     [](const BO& bo) {
+                         for (const auto& [name, value] : kNeutralityNames)
+                         {
+                             if (bo.neutrality() == value)
+                                 return std::string(name);
+                         }
+                         throw std::logic_error("ConstPotBO: unnamed neutrality mode");
+                     })
         .def("total_charge", &BO::total_charge, nb::arg("group"), "Charge [e] by zero-based registration order.")
         .def_prop_ro("neutrality_residual", &BO::neutrality_residual,
                      "Absolute electrode charge sum (including ions for slabs) [e].")
@@ -1381,11 +1417,11 @@ void bind_md(nb::module_& m)
                                              "MD.set_run_span before splitting a ramp across runs.")
         .def(
             "__init__",
-            [](cpu::task::FixLangevinParams* p, double T_start, double T_stop, double damp, double dt, unsigned seed) {
-                new (p) cpu::task::FixLangevinParams{T_start, T_stop, damp, dt, seed};
-            },
-            nb::arg("T_start"), nb::arg("T_stop"), nb::arg("damp"), nb::arg("dt"), nb::arg("seed"),
-            "Construct with ramp temperatures T_start/T_stop [temperature], "
+            [](cpu::task::FixLangevinParams* p, double T_start, std::optional<double> T_stop, double damp, double dt,
+               unsigned seed) { new (p) cpu::task::FixLangevinParams{T_start, ramp_end_wire(T_stop), damp, dt, seed}; },
+            nb::arg("T_start"), nb::arg("T_stop").none(), nb::arg("damp"), nb::arg("dt"), nb::arg("seed"),
+            "Construct with ramp temperatures T_start/T_stop [temperature] "
+            "(T_stop=None keeps T_start), "
             "damping time damp [time], timestep dt [time], and RNG seed. On "
             "CPU and CUDA, the random force uses the integrator's published "
             "timestep (full VelocityVerlet step or outer rRESPA step). dt "
@@ -1445,13 +1481,14 @@ void bind_md(nb::module_& m)
         .def(
             "__init__",
             [](cpu::task::NoseHooverNhParams* p, double T_target, double tau_T, double P_target, double tau_P,
-               double dt, double drag, int mtchain, int mpchain, std::array<bool, 3> couple_axis, double T_stop) {
+               double dt, double drag, int mtchain, int mpchain, std::array<bool, 3> couple_axis,
+               std::optional<double> T_stop) {
                 new (p) cpu::task::NoseHooverNhParams{T_target, tau_T,   P_target, tau_P,       dt,
-                                                      drag,     mtchain, mpchain,  couple_axis, T_stop};
+                                                      drag,     mtchain, mpchain,  couple_axis, ramp_end_wire(T_stop)};
             },
             nb::arg("T_target"), nb::arg("tau_T"), nb::arg("P_target"), nb::arg("tau_P"), nb::arg("dt"),
             nb::arg("drag") = static_cast<double>(0), nb::arg("mtchain") = 3, nb::arg("mpchain") = 3,
-            nb::arg("couple_axis") = std::array<bool, 3>{true, true, true}, nb::arg("T_stop") = static_cast<double>(-1),
+            nb::arg("couple_axis") = std::array<bool, 3>{true, true, true}, nb::arg("T_stop") = nb::none(),
             "Construct with target temperature T_target [temperature], "
             "thermostat coupling time tau_T [time] (0 for NPH), target "
             "pressure P_target [pressure] (positive compressive; in the run's "
@@ -1469,9 +1506,8 @@ void bind_md(nb::module_& m)
             "frozen (its cell edge never rescales, so that direction stays "
             "NVT).\n"
             "  T_stop      end temperature [temperature] of a linear setpoint "
-            "ramp across the run span. Any value >= 0 is taken as the ramp "
-            "end (equal to T_target means a constant setpoint); < 0 folds to "
-            "T_target. The run span is MD.set_run_span's window, else the "
+            "ramp across the run span, >= 0. None (default) holds the setpoint "
+            "at T_target. The run span is MD.set_run_span's window, else the "
             "first run()'s [0, n_steps]; continued run() calls continue it.")
         .def_ro("tau_T", &cpu::task::NoseHooverNhParams::tau_T, "Atom-thermostat damping [time]; 0 is NPH.")
         .def_ro("tau_P", &cpu::task::NoseHooverNhParams::tau_P, "Barostat damping [time]; 0 is NVT.");
@@ -1490,8 +1526,8 @@ void bind_md(nb::module_& m)
         "integrator — install via set_integrator, not alongside "
         "VelocityVerlet.\n\n"
         "The C++ class also exposes a barostat-mass override and chain-"
-        "length setters (`W_cell`, `set_drag`, `set_mtchain`, "
-        "`set_mpchain`); those are not bound and stay at their defaults.")
+        "length setters (`W_cell`, `set_drag`, `set_chains`); "
+        "those are not bound and stay at their defaults.")
         .def(
             "__init__",
             [](cpu::task::ParrinelloRahmanNptParams* p, double T_target, double P_target, double tau_T, double tau_P,
@@ -1812,7 +1848,7 @@ void bind_md(nb::module_& m)
             [](MdHandle& self, const cpu::task::NoseHooverNhParams& p) {
                 self.set_categorical("set_integrator", p,
                                      cpu::md::NoseHooverNH{p.T_target, p.tau_T, p.P_target, p.tau_P, p.dt, p.drag,
-                                                           p.mtchain, p.mpchain, p.couple_axis, p.T_stop});
+                                                           p.mtchain, p.mpchain, p.couple_axis, ramp_end(p.T_stop)});
             },
             nb::arg("comp"),
             "Set the integrator. NoseHooverNH is integrator + thermostat + "
@@ -1857,7 +1893,7 @@ void bind_md(nb::module_& m)
             "set_thermostat",
             [](MdHandle& self, const cpu::task::FixLangevinParams& p) {
                 self.set_categorical("set_thermostat", p,
-                                     cpu::md::FixLangevin{p.T_start, p.T_stop, p.damp, p.dt, p.seed});
+                                     cpu::md::FixLangevin{p.T_start, ramp_end(p.T_stop), p.damp, p.dt, p.seed});
             },
             nb::arg("comp"), "Set the thermostat (Langevin).")
         .def(

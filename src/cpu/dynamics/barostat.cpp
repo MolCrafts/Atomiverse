@@ -14,6 +14,7 @@
 
 #ifdef _OPENMP
 #include <omp.h>
+#include <stdexcept>
 #endif
 
 namespace ATV::cpu::md
@@ -22,6 +23,26 @@ namespace ATV::cpu::md
 Barostat::Barostat(double P_target, double tau_P, double dt, double bulk_modulus)
     : P_target_(P_target), tau_P_(tau_P), dt_(dt), bulk_modulus_(bulk_modulus)
 {
+    if (!(tau_P > 0.0) || !std::isfinite(tau_P))
+        throw std::invalid_argument("Barostat: tau_P must be finite and > 0");
+    if (!(dt > 0.0) || !std::isfinite(dt))
+        throw std::invalid_argument("Barostat: dt must be finite and > 0");
+    set_P_target(P_target);
+    set_bulk_modulus(bulk_modulus);
+}
+
+void Barostat::set_P_target(double P_target)
+{
+    if (!std::isfinite(P_target))
+        throw std::invalid_argument("Barostat: P_target must be finite");
+    P_target_ = P_target;
+}
+
+void Barostat::set_bulk_modulus(double bulk_modulus)
+{
+    if (!(bulk_modulus > 0.0) || !std::isfinite(bulk_modulus))
+        throw std::invalid_argument("Barostat: bulk_modulus must be finite and > 0");
+    bulk_modulus_ = bulk_modulus;
 }
 
 void Barostat::launch(const cpu::LaunchContext& ctx)

@@ -48,20 +48,33 @@ double inf_norm(const std::vector<double>& v)
 ConstPotMaZe::ConstPotMaZe(double eta) : bo_(eta)
 {
     // Foothold-twin defaults (used only when symplectic == false).
-    bo_.use_cg = true;
-    bo_.predictor_order = 2;
-    bo_.electroneutrality = true;
+    bo_.set_solver(ConstPotBO::Solver::ConjugateGradient);
+    bo_.set_predictor(2);
 }
 
-ConstPotMaZe& ConstPotMaZe::add_electrode(int type, double psi) &
+void ConstPotMaZe::add_electrode(int type, double psi) { bo_.add_electrode(type, psi); }
+
+void ConstPotMaZe::set_symplectic(bool symplectic)
 {
-    bo_.add_electrode(type, psi);
-    return *this;
+    // The two schemes keep different charges in the history.
+    if (symplectic != symplectic_)
+        clear_history();
+    symplectic_ = symplectic;
 }
-ConstPotMaZe ConstPotMaZe::add_electrode(int type, double psi) &&
+
+void ConstPotMaZe::set_convergence(double tol)
 {
-    bo_.add_electrode(type, psi);
-    return std::move(*this);
+    if (!(tol > 0.0) || !std::isfinite(tol))
+        throw std::invalid_argument("ConstPotMaZe: tol must be finite and > 0 [V]");
+    tol_ = tol;
+    have_u_ = false; // solved to a fraction of the tolerance
+}
+
+void ConstPotMaZe::set_max_iter(int max_iter)
+{
+    if (max_iter < 1)
+        throw std::invalid_argument("ConstPotMaZe: max_iter must be >= 1");
+    max_iter_ = max_iter;
 }
 
 void ConstPotMaZe::clear_history()
@@ -74,10 +87,6 @@ void ConstPotMaZe::clear_history()
 
 void ConstPotMaZe::build(const BuildContext& ctx)
 {
-    if (!(maze_tol > 0.0))
-        throw std::invalid_argument("ConstPotMaZe: maze_tol must be > 0 [V]");
-    if (max_maze_iters <= 0)
-        throw std::invalid_argument("ConstPotMaZe: max_maze_iters must be > 0");
     bo_.build(ctx);
     clear_history();
     have_u_ = false;
@@ -87,7 +96,7 @@ void ConstPotMaZe::build(const BuildContext& ctx)
 
 void ConstPotMaZe::launch(const LaunchContext& ctx)
 {
-    if (symplectic)
+    if (symplectic_)
     {
         launch_symplectic_(ctx);
         return;
@@ -114,10 +123,10 @@ void ConstPotMaZe::ensure_u_()
         return;
     const int m = static_cast<int>(bo_.elec_atoms_.size());
     u_.assign(static_cast<std::size_t>(m), 0.0);
-    // CG on A u = 1 to well below maze_tol so the χ shift cannot pollute
+    // CG on A u = 1 to well below tol so the χ shift cannot pollute
     // the constraint residual. Solved once per elastance build.
-    // maze_tol is in V; the residual is energy per charge.
-    const double utol = bo_.potential_units_(maze_tol) * 1e-2;
+    // tol is in V; the residual is energy per charge.
+    const double utol = bo_.potential_units_(tol_) * 1e-2;
     std::vector<double> r(static_cast<std::size_t>(m), 1.0);
     std::vector<double> p = r;
     std::vector<double> Ap(static_cast<std::size_t>(m));
@@ -125,10 +134,10 @@ void ConstPotMaZe::ensure_u_()
     int it = 0;
     while (inf_norm(r) > utol)
     {
-        if (++it > max_maze_iters)
+        if (++it > max_iter_)
         {
             throw std::runtime_error("ConstPotMaZe: neutrality-direction CG (A u = 1) failed to "
-                                     "converge within max_maze_iters");
+                                     "converge within max_iter");
         }
         matvec(bo_.A_, m, p, Ap);
         const double pAp = dot(p, Ap);
@@ -154,14 +163,14 @@ int ConstPotMaZe::shake_cg_(std::vector<double>& Q, const std::vector<double>& r
     // SHAKE for the linear constant-potential constraint in the mass-zero
     // limit: corrections along constraint gradients, Q ← Q̃ + Aγ with
     // A²γ = rhs − AQ̃. The CG residual of that system is −σ(Q̃ + Aγ), so
-    // the stopping rule ‖r‖∞ ≤ maze_tol bounds the constraint directly.
+    // the stopping rule ‖r‖∞ ≤ tol bounds the constraint directly.
     const int m = static_cast<int>(bo_.elec_atoms_.size());
     std::vector<double> r(static_cast<std::size_t>(m));
     std::vector<double> tmp(static_cast<std::size_t>(m));
     matvec(bo_.A_, m, Q, tmp); // A Q̃
     for (int i = 0; i < m; ++i)
         r[static_cast<std::size_t>(i)] = rhs[static_cast<std::size_t>(i)] - tmp[static_cast<std::size_t>(i)];
-    if (inf_norm(r) <= bo_.potential_units_(maze_tol))
+    if (inf_norm(r) <= bo_.potential_units_(tol_))
         return 0; // Verlet guess already on the constraint manifold.
 
     std::vector<double> gamma(static_cast<std::size_t>(m), 0.0);
@@ -171,10 +180,10 @@ int ConstPotMaZe::shake_cg_(std::vector<double>& Q, const std::vector<double>& r
     int it = 0;
     for (;;)
     {
-        if (++it > max_maze_iters)
+        if (++it > max_iter_)
         {
             throw std::runtime_error("ConstPotMaZe: constraint CG failed to converge within "
-                                     "max_maze_iters");
+                                     "max_iter");
         }
         matvec(bo_.A_, m, p, tmp);  // A p
         matvec(bo_.A_, m, tmp, Bp); // A² p
@@ -187,7 +196,7 @@ int ConstPotMaZe::shake_cg_(std::vector<double>& Q, const std::vector<double>& r
             gamma[static_cast<std::size_t>(i)] += alpha * p[static_cast<std::size_t>(i)];
             r[static_cast<std::size_t>(i)] -= alpha * Bp[static_cast<std::size_t>(i)];
         }
-        if (inf_norm(r) <= bo_.potential_units_(maze_tol))
+        if (inf_norm(r) <= bo_.potential_units_(tol_))
             break;
         const double rsnew = dot(r, r);
         const double beta = rsnew / rs;
@@ -205,7 +214,7 @@ int ConstPotMaZe::shake_cg_(std::vector<double>& Q, const std::vector<double>& r
 void ConstPotMaZe::launch_symplectic_(const LaunchContext& ctx)
 {
     bo_.sites_.refresh(ctx, bo_.elec_atoms_, "ConstPotMaZe");
-    if (!bo_.matrix_ready_ || bo_.rebuild_matrix_every_step)
+    if (!bo_.matrix_ready_ || bo_.rebuild_matrix_every_step_)
     {
         bo_.build_matrix_(ctx.frame);
         bo_.matrix_ready_ = true;
@@ -222,7 +231,7 @@ void ConstPotMaZe::launch_symplectic_(const LaunchContext& ctx)
             bo_.psi_vec_[static_cast<std::size_t>(i)] - bo_.b_[static_cast<std::size_t>(i)];
     }
 
-    if (bo_.electroneutrality)
+    if (bo_.neutral_())
         ensure_u_();
 
     // Previous committed charges (for the Q(t) continuity metric) still
@@ -261,7 +270,7 @@ void ConstPotMaZe::launch_symplectic_(const LaunchContext& ctx)
     // along the cached u = A⁻¹1 (gradient of the neutrality constraint in
     // the KKT system), preserving A Q = rhs + χ·1.
     double chi = 0.0;
-    if (bo_.electroneutrality)
+    if (bo_.neutral_())
     {
         double eQ = 0.0;
         double eu = 0.0;
@@ -302,8 +311,8 @@ void ConstPotMaZe::launch_symplectic_(const LaunchContext& ctx)
     }
     bo_.write_charges_(ctx.frame);
     ChargePacker::forward(ctx);
-    if (bo_.write_electrode_forces)
-        bo_.write_electrode_forces_(ctx.frame);
+    if (bo_.write_electrode_forces_)
+        bo_.add_electrode_forces_(ctx.frame);
 
     if (ctx.runtime.exec.initializing_forces || ctx.runtime.exec.trial_evaluation)
         return;

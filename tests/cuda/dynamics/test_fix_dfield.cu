@@ -39,7 +39,7 @@ class FixDfield : public ::testing::Test
         host.meta.get(kEnergy) = 7;
         host.meta.get(kStress).fill(2);
         device = cpu::to_cuda(host);
-        field.polarization_feedback = true;
+        field.set_polarization_feedback(true);
         field.build({runtime, device});
     }
     void TearDown() override
@@ -53,8 +53,8 @@ class FixDfield : public ::testing::Test
 TEST_F(FixDfield, LaunchMatchesCpuFeedbackAcrossPartialBlocks)
 {
     cpu::Context ctx;
-    cpu::md::FixDfield ref(field.Dx, field.Dy, field.Dz);
-    ref.polarization_feedback = true;
+    cpu::md::FixDfield ref(field.Dx(), field.Dy(), field.Dz());
+    ref.set_polarization_feedback(true);
     ref.launch({ctx, host, 0, 0});
     field.launch({runtime, device, 0, 0});
     field.on_retrieve({runtime, device});
@@ -73,7 +73,7 @@ TEST_F(FixDfield, LaunchMatchesCpuFeedbackAcrossPartialBlocks)
 
 TEST_F(FixDfield, LaunchHonorsRequestsAndReportsVacuumEnergy)
 {
-    field.polarization_feedback = false;
+    field.set_polarization_feedback(false);
     ATV::cuda::LaunchContext ctx{runtime, device, 0, 0};
     ctx.energy_requested = ctx.forces_requested = false;
     field.launch(ctx);
@@ -81,7 +81,7 @@ TEST_F(FixDfield, LaunchHonorsRequestsAndReportsVacuumEnergy)
     ATV::cuda::to_cpu(device, host);
     EXPECT_EQ(host.meta.get(kEnergy), 7);
     EXPECT_EQ(host.span(kAtom_fx)[0], 0);
-    EXPECT_EQ(field.last_Ez(), field.Dz);
+    EXPECT_EQ(field.last_Ez(), field.Dz());
     EXPECT_NE(field.last_energy(), 0);
 }
 
@@ -89,7 +89,7 @@ TEST_F(FixDfield, InvalidateInputsRequiresVolumeOnlyWithFeedback)
 {
     runtime.host_box.cell[0] = 0;
     EXPECT_THROW(field.invalidate_inputs(InputChange::Cell, {runtime, device}), std::runtime_error);
-    field.polarization_feedback = false;
+    field.set_polarization_feedback(false);
     field.invalidate_inputs(InputChange::Cell, {runtime, device});
     runtime.host_box.ortho = false;
     EXPECT_THROW(field.invalidate_inputs(InputChange::Cell, {runtime, device}), std::runtime_error);
@@ -98,18 +98,18 @@ TEST_F(FixDfield, InvalidateInputsRequiresVolumeOnlyWithFeedback)
 TEST_F(FixDfield, InitializeForcesRejectsFeedbackWithoutVolume)
 {
     runtime.host_box.cell[0] = 0;
-    field.polarization_feedback = false;
+    field.set_polarization_feedback(false);
     field.build({runtime, device});
-    field.polarization_feedback = true;
+    field.set_polarization_feedback(true);
     EXPECT_THROW(field.initialize_forces({runtime, device, 0, 0}), std::runtime_error);
 }
 
 TEST_F(FixDfield, LaunchRejectsFeedbackWithoutVolume)
 {
     runtime.host_box.cell[0] = 0;
-    field.polarization_feedback = false;
+    field.set_polarization_feedback(false);
     field.build({runtime, device});
-    field.polarization_feedback = true;
+    field.set_polarization_feedback(true);
     EXPECT_THROW(field.launch({runtime, device, 0, 0}), std::runtime_error);
 }
 
@@ -120,7 +120,7 @@ TEST_F(FixDfield, LaunchReportsZeroPolarizationForVacuumWithoutVolume)
     const ATV::cuda::Box zero{};
     ASSERT_EQ(cudaMemcpy(resident, &zero, sizeof(zero), cudaMemcpyHostToDevice), cudaSuccess);
     runtime.host_box.resident = resident;
-    field.polarization_feedback = false;
+    field.set_polarization_feedback(false);
     field.launch({runtime, device, 0, 0});
     field.on_retrieve({runtime, device});
     EXPECT_EQ(field.last_Pz(), 0);
@@ -136,7 +136,7 @@ TEST_F(FixDfield, OnRetrieveReportsTransientVolumeFailureOnce)
     const ATV::cuda::Box zero{};
     ASSERT_EQ(cudaMemcpy(resident, &zero, sizeof(zero), cudaMemcpyHostToDevice), cudaSuccess);
     runtime.host_box.resident = resident;
-    field.polarization_feedback = true;
+    field.set_polarization_feedback(true);
     field.launch({runtime, device, 0, 0});
     runtime.host_box.resident = nullptr;
     field.launch({runtime, device, 0, 1});
@@ -155,7 +155,7 @@ TEST_F(FixDfield, OnRetrieveRejectsTransientTiltBeforeVacuumForce)
     ASSERT_EQ(cudaMalloc(&resident, sizeof(*resident)), cudaSuccess);
     ASSERT_EQ(cudaMemcpy(resident, &tilted, sizeof(tilted), cudaMemcpyHostToDevice), cudaSuccess);
     runtime.host_box.resident = resident;
-    field.polarization_feedback = false;
+    field.set_polarization_feedback(false);
     field.launch({runtime, device, 0, 0});
     runtime.host_box.resident = nullptr;
     field.launch({runtime, device, 0, 1});
@@ -174,8 +174,8 @@ TEST_F(FixDfield, LaunchPublishesEmptyCellEnthalpy)
     field.launch(ctx);
     field.on_retrieve({runtime, empty});
     EXPECT_EQ(field.last_Pz(), 0);
-    EXPECT_EQ(field.last_Ez(), field.Dz);
-    const double expected = 32768 * field.Dz * field.Dz / (8 * units::pi * runtime.units.coulomb_constant());
+    EXPECT_EQ(field.last_Ez(), field.Dz());
+    const double expected = 32768 * field.Dz() * field.Dz() / (8 * units::pi * runtime.units.coulomb_constant());
     EXPECT_NEAR(field.last_energy(), expected, 1e-9 * expected);
 }
 
@@ -189,7 +189,7 @@ TEST_F(FixDfield, GraphEpochTracksAssignmentToBorrowedField)
     field = same;
     EXPECT_EQ(field.graph_epoch(), changed);
     auto feedback = same;
-    feedback.polarization_feedback = true;
+    feedback.set_polarization_feedback(true);
     field = feedback;
     EXPECT_GT(field.graph_epoch(), changed);
 }
@@ -206,18 +206,17 @@ TEST_F(FixDfield, GraphEpochTracksFieldsAndFeedback)
 {
     const auto initial = field.graph_epoch();
     EXPECT_EQ(field.graph_epoch(), initial);
-    field.Dx = -field.Dx;
-    field.Dy = -field.Dy;
+    field.set_field(-.125, .25, .375);
     const auto reversed = field.graph_epoch();
     EXPECT_GT(reversed, initial);
     EXPECT_EQ(field.graph_epoch(), reversed);
-    for (double* d : {&field.Dx, &field.Dy, &field.Dz})
+    for (int k = 0; k < 3; ++k)
     {
         const auto key = field.graph_epoch();
-        *d += 1;
+        field.set_field(field.Dx() + (k == 0), field.Dy() + (k == 1), field.Dz() + (k == 2));
         EXPECT_NE(field.graph_epoch(), key);
     }
     const auto key = field.graph_epoch();
-    field.polarization_feedback = false;
+    field.set_polarization_feedback(false);
     EXPECT_NE(field.graph_epoch(), key);
 }

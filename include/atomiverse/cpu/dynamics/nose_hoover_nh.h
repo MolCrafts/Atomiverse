@@ -5,7 +5,10 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstdint>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -98,7 +101,7 @@ namespace ATV::cpu::md
 ///
 /// ── Continuous temperature ramp (msu-pe-align-01) ────────────────────
 ///
-/// `T_stop` (default folds to `T_target` when < 0) enables a linear thermostat
+/// `T_stop` enables a linear thermostat
 /// setpoint ramp. With the run span `[nfirst, nlast]` supplied via
 /// `set_run_span()`, the live setpoint each step is
 ///
@@ -130,10 +133,10 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider
     /// @param mtchain Atom-NHC chain length (default 3).
     /// @param mpchain Baro-NHC chain length (default 3).
     /// @param couple_axis Per-axis barostat enable {x,y,z}.
-    /// @param T_stop Ramp end T [run temperature units]; <0 folds to T_target (no ramp).
+    /// @param T_stop Ramp end T [run temperature units]. Constant setpoint when absent.
     NoseHooverNH(double T_target, double tau_T, double P_target, double tau_P, double dt, double drag = 0.0,
                  int mtchain = 3, int mpchain = 3, std::array<bool, 3> couple_axis = {true, true, true},
-                 double T_stop = -1.0);
+                 std::optional<double> T_stop = {});
 
     /// @brief Set the temperature-ramp run span `[nfirst, nlast]` (in MD step
     ///        indices), captured at run setup.
@@ -146,36 +149,33 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider
     ///
     /// @param nfirst First MD step index of the run.
     /// @param nlast  Last MD step index of the run.
-    /// @return `*this`, so the call can chain before `set_integrator`.
-    NoseHooverNH& set_run_span(std::int64_t nfirst, std::int64_t nlast)
+    void set_run_span(std::int64_t nfirst, std::int64_t nlast)
     {
+        if (nlast < nfirst)
+            throw std::invalid_argument("NoseHooverNH: the run span needs nlast >= nfirst");
         nfirst_ = nfirst;
         nlast_ = nlast;
-        return *this;
     }
 
     /// @brief Enable x-y coupling (lockstep \f$L_x,L_y\f$).
     /// @param on When true, average lateral pressures and force
     ///           \f$\dot\varepsilon_x=\dot\varepsilon_y\f$.
-    /// @return `*this` for chaining.
-    NoseHooverNH& set_couple_xy(bool on = true)
-    {
-        couple_xy_ = on;
-        return *this;
-    }
+    void set_couple_xy(bool on) noexcept { couple_xy_ = on; }
 
     /// @brief Constant surface-tension target (implies couple xy).
     /// @param gamma Surface tension \f$\gamma\f$ [energy/length², style units:
     ///              eV/Å² metal, kcal/mol/Å² real]; P_⊥ = P_n − n γ/L_z with
     ///              P_n/nktv2p in energy/volume.
-    /// @param n_surfaces Number of interfaces (default 2 for a PBC slab).
-    /// @return `*this` for chaining.
-    NoseHooverNH& set_surface_tension(double gamma, int n_surfaces = 2)
+    /// @param n_surfaces Number of interfaces >= 1 (default 2 for a PBC slab).
+    void set_surface_tension(double gamma, int n_surfaces = 2)
     {
+        if (!std::isfinite(gamma))
+            throw std::invalid_argument("NoseHooverNH: the surface tension must be finite");
+        if (n_surfaces < 1)
+            throw std::invalid_argument("NoseHooverNH: n_surfaces must be >= 1");
         gamma_ = gamma;
-        n_surfaces_ = n_surfaces > 0 ? n_surfaces : 2;
+        n_surfaces_ = n_surfaces;
         couple_xy_ = true;
-        return *this;
     }
 
     /// @brief Whether couple-xy lockstep is active.

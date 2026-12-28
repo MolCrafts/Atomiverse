@@ -49,7 +49,7 @@ TEST(TranslateMove, LaunchDisplacesOneAtomAndRecordsPatch)
 
     // Exactly one atom recorded, index in range, verb stamped.
     ASSERT_EQ(txn.size(), 1u);
-    EXPECT_EQ(txn.verb, cpu::mc::Transaction::Verb::Displace);
+    EXPECT_EQ(txn.verb(), cpu::mc::Transaction::Verb::Displace);
     const int i = txn.touched(0);
     ASSERT_GE(i, 0);
     ASSERT_LT(i, 3);
@@ -185,7 +185,7 @@ TEST(TranslateMove, LaunchProposesNothingOnEmptyFrame)
     // The driver reuses ONE Transaction across trials, so the verb read by the
     // policy is whatever the last trial left behind. Seed a stale `Displace` to
     // prove the guard actively stamps `None` rather than leaving the default.
-    txn.verb = cpu::mc::Transaction::Verb::Displace;
+    txn.begin(cpu::mc::Transaction::Verb::Displace, frame);
     cpu::Context ctx;
     ctx.mc.rng = &rng;
     ctx.mc.proposal = &txn;
@@ -194,7 +194,7 @@ TEST(TranslateMove, LaunchProposesNothingOnEmptyFrame)
     cpu::LaunchContext lctx{ctx, frame, /*stage=*/0, /*step=*/0};
     mv.launch(lctx);
 
-    EXPECT_EQ(txn.verb, cpu::mc::Transaction::Verb::None);
+    EXPECT_EQ(txn.verb(), cpu::mc::Transaction::Verb::None);
     EXPECT_EQ(txn.size(), 0u);    // nothing touched, nothing to roll back
     EXPECT_EQ(frame.nlocal(), 0); // and the population is untouched
 }
@@ -220,7 +220,7 @@ TEST(TranslateMove, LaunchProposesNothingOnEmptiedFrameWithSpareCapacity)
 
     std::mt19937_64 rng(11u);
     cpu::mc::Transaction txn;
-    txn.verb = cpu::mc::Transaction::Verb::Displace; // stale verb, as above
+    txn.begin(cpu::mc::Transaction::Verb::Displace, frame); // stale verb, as above
     cpu::Context ctx;
     ctx.mc.rng = &rng;
     ctx.mc.proposal = &txn;
@@ -229,7 +229,7 @@ TEST(TranslateMove, LaunchProposesNothingOnEmptiedFrameWithSpareCapacity)
     cpu::LaunchContext lctx{ctx, frame, /*stage=*/0, /*step=*/0};
     mv.launch(lctx);
 
-    EXPECT_EQ(txn.verb, cpu::mc::Transaction::Verb::None);
+    EXPECT_EQ(txn.verb(), cpu::mc::Transaction::Verb::None);
     EXPECT_EQ(txn.size(), 0u);
     EXPECT_EQ(frame.nlocal(), 0);
     // The out-of-system row must not have been touched either.

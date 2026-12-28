@@ -5,6 +5,8 @@
 /// in `timestep_helpers.h`.
 
 #include <gtest/gtest.h>
+#include <limits>
+#include <stdexcept>
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/dynamics/barostat.h"
@@ -15,6 +17,18 @@ TEST(Barostat, RequiresSystemStressIsTrue)
 {
     ATV::cpu::md::Barostat baro(/*P=*/0.0, 1000.0, /*dt=*/1.0);
     EXPECT_TRUE(baro.requires_system_stress());
+}
+
+TEST(Barostat, SettersRejectOutOfRangeValues)
+{
+    using ATV::cpu::md::Barostat;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(Barostat(nan, 100, 1), std::invalid_argument);
+    EXPECT_THROW(Barostat(0, 0, 1), std::invalid_argument);
+    EXPECT_THROW(Barostat(0, 100, 0), std::invalid_argument);
+    Barostat baro(0, 100, 1);
+    EXPECT_THROW(baro.set_P_target(nan), std::invalid_argument);
+    EXPECT_THROW(baro.set_bulk_modulus(0), std::invalid_argument);
 }
 
 TEST(Barostat, SetTimestepReplacesConstructorTimestep)

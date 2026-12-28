@@ -72,7 +72,7 @@ class NptMetropolis : public OutcomePolicy
         const auto dE = static_cast<double>(e_trial - e_cur_);
 
         double arg = 0.0; // exponent of the Boltzmann acceptance factor
-        switch (txn->verb)
+        switch (txn->verb())
         {
         case Transaction::Verb::None:
             // An empty proposal (e.g. a volume draw clamped at V ≤ 0) is

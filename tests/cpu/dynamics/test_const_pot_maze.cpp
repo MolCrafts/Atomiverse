@@ -17,6 +17,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 
 using namespace ATV;
+using md::ElectrodeNeutrality;
 
 namespace
 {
@@ -108,20 +109,14 @@ TEST(ConstPotMaZe, UpdatesOwnedChargesIsDeclared)
     EXPECT_TRUE(c.updates_owned_charges());
 }
 
-TEST(ConstPotMaZe, BuildRejectsNonPositiveToleranceOrIterationCap)
+TEST(ConstPotMaZe, SettersRejectNonPositiveToleranceOrIterationCap)
 {
-    auto f = plate_frame(2, 2);
-    cpu::Context ctx;
-    {
-        auto maze = make_maze();
-        maze.maze_tol = 0.0;
-        EXPECT_THROW(maze.build({ctx, f}), std::invalid_argument);
-    }
-    {
-        auto maze = make_maze();
-        maze.max_maze_iters = 0;
-        EXPECT_THROW(maze.build({ctx, f}), std::invalid_argument);
-    }
+    auto maze = make_maze();
+    EXPECT_THROW(maze.set_convergence(0.0), std::invalid_argument);
+    EXPECT_THROW(maze.set_convergence(std::nan("")), std::invalid_argument);
+    EXPECT_THROW(maze.set_max_iter(0), std::invalid_argument);
+    EXPECT_GT(maze.tol(), 0.0);
+    EXPECT_GE(maze.max_iter(), 1);
 }
 
 TEST(ConstPotMaZe, LaunchMatchesDenseSolverOnStaticFrame)
@@ -129,10 +124,11 @@ TEST(ConstPotMaZe, LaunchMatchesDenseSolverOnStaticFrame)
     auto f_m = plate_frame(2, 2);
     auto f_d = plate_frame(2, 2);
     auto maze = make_maze();
-    ASSERT_TRUE(maze.symplectic); // true MaZe is the default path
+    ASSERT_TRUE(maze.symplectic()); // true MaZe is the default path
     cpu::md::ConstPotBO dense(2.0);
-    dense.add_electrode(1, 0.0).add_electrode(2, 1.0);
-    dense.use_cg = false;
+    dense.add_electrode(1, 0.0);
+    dense.add_electrode(2, 1.0);
+    dense.set_solver(cpu::md::ConstPotBO::Solver::Cholesky);
 
     cpu::Context ctx;
     maze.build({ctx, f_m});
@@ -145,7 +141,7 @@ TEST(ConstPotMaZe, LaunchMatchesDenseSolverOnStaticFrame)
     ASSERT_EQ(Qm.size(), Qd.size());
     for (std::size_t i = 0; i < Qm.size(); ++i)
         EXPECT_NEAR(Qm[i], Qd[i], 1e-8) << "site " << i;
-    EXPECT_LE(maze.constraint_residual(), maze.maze_tol);
+    EXPECT_LE(maze.constraint_residual(), maze.tol());
 }
 
 TEST(ConstPotMaZe, LaunchHoldsNeutralityAndConstraintAsIonMoves)
@@ -160,7 +156,7 @@ TEST(ConstPotMaZe, LaunchHoldsNeutralityAndConstraintAsIonMoves)
         f.span(kAtom_z)[ion] = 9.0 + 0.05 * s;
         maze.launch({ctx, f, 0, s});
         EXPECT_LE(maze.solver().neutrality_residual(), 1e-10) << "step " << s;
-        EXPECT_LE(maze.constraint_residual(), maze.maze_tol) << "step " << s;
+        EXPECT_LE(maze.constraint_residual(), maze.tol()) << "step " << s;
     }
 }
 
@@ -171,7 +167,7 @@ TEST(ConstPotMaZe, LaunchGlobalNeutralityCancelsElectrolyteCharge)
     f.span(kAtom_charge)[f.nlocal() - 2] = 0.5;
     f.span(kAtom_charge)[f.nlocal() - 1] = -0.2;
     auto maze = make_maze();
-    maze.solver().global_electroneutrality = true;
+    maze.solver().set_neutrality(ElectrodeNeutrality::System);
     cpu::Context ctx;
     maze.build({ctx, f});
     maze.launch({ctx, f, 0, 0});
@@ -229,7 +225,7 @@ TEST(ConstPotMaZe, LaunchNonSymplecticPathUsesPredictorAndStaysNeutral)
 {
     auto f = plate_frame(2, 2);
     auto maze = make_maze();
-    maze.symplectic = false; // wave-4 adiabatic CG+ASPC twin
+    maze.set_symplectic(false); // wave-4 adiabatic CG+ASPC twin
     cpu::Context ctx;
     maze.build({ctx, f});
     for (int s = 0; s < 4; ++s)

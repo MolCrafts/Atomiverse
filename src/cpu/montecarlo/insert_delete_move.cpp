@@ -71,8 +71,8 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx)
     {
         // ── Insert at a uniform fractional position ─────────────────────
         txn->begin(Transaction::Verb::Insert, ctx.frame);
-        txn->log_proposal_ratio = 0.0;
-        txn->exchange_mass = mass_;
+        txn->set_log_proposal_ratio(0.0);
+        txn->set_exchange_mass(mass_);
         const int nlocal = ctx.frame.nlocal();
         // The new owner row takes the first ghost slot; the trial's own
         // exchange/borders rebuild the shell behind it, but `set_nlocal` still
@@ -155,8 +155,8 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx)
         std::uniform_int_distribution<int> pick(0, nlocal - 1);
         const int victim = pick(*rng);
         txn->begin(Transaction::Verb::Delete, ctx.frame);
-        txn->log_proposal_ratio = 0.0;
-        txn->exchange_mass = mass_;
+        txn->set_log_proposal_ratio(0.0);
+        txn->set_exchange_mass(mass_);
         txn->record_touch(ctx.frame, victim); // full row, topology included
         // The compaction survivor's source row becomes the first ghost slot
         // once nlocal drops, and the trial's borders overwrite it with a

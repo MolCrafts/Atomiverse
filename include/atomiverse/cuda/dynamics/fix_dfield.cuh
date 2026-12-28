@@ -5,7 +5,9 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/potential.cuh"
 #include "atomiverse/cuda/observe/internal/polarization.cuh"
+#include <cmath>
 #include <cstdint>
+#include <stdexcept>
 
 namespace ATV::cuda::md
 {
@@ -19,7 +21,7 @@ class FixDfield : public cuda::Potential
     /// @param Dx x field [V/Å in real and metal].
     /// @param Dy y field [V/Å in real and metal].
     /// @param Dz z field [V/Å in real and metal].
-    FixDfield(double Dx, double Dy, double Dz) noexcept : Dx(Dx), Dy(Dy), Dz(Dz) {}
+    FixDfield(double Dx, double Dy, double Dz) { set_field(Dx, Dy, Dz); }
     FixDfield(const FixDfield&) = default;
     FixDfield(FixDfield&&) noexcept = default;
 
@@ -29,28 +31,52 @@ class FixDfield : public cuda::Potential
     /// @return This fix.
     FixDfield& operator=(const FixDfield& other) noexcept
     {
-        Dx = other.Dx;
-        Dy = other.Dy;
-        Dz = other.Dz;
-        polarization_feedback = other.polarization_feedback;
+        Dx_ = other.Dx_;
+        Dy_ = other.Dy_;
+        Dz_ = other.Dz_;
+        polarization_feedback_ = other.polarization_feedback_;
         return *this;
     }
 
-    double Dx, Dy, Dz;                  ///< Displacement components in run field units.
-    bool polarization_feedback = false; ///< Enable constant-D feedback along z.
+    /// @brief Replace the displacement field.
+    /// @param Dx Component along x [run electric field].
+    /// @param Dy Component along y [run electric field].
+    /// @param Dz Component along z [run electric field].
+    void set_field(double Dx, double Dy, double Dz)
+    {
+        if (!std::isfinite(Dx) || !std::isfinite(Dy) || !std::isfinite(Dz))
+            throw std::invalid_argument("FixDfield: field Dx, Dy, Dz must be finite [run electric field]");
+        Dx_ = Dx;
+        Dy_ = Dy;
+        Dz_ = Dz;
+    }
+    /// @return Field component along x [run electric field].
+    [[nodiscard]] double Dx() const noexcept { return Dx_; }
+    /// @return Field component along y [run electric field].
+    [[nodiscard]] double Dy() const noexcept { return Dy_; }
+    /// @return Field component along z [run electric field].
+    [[nodiscard]] double Dz() const noexcept { return Dz_; }
+
+    /// @brief Choose the self-consistent constant-\(D_z\) ensemble
+    ///        (\(E_z = D_z - 4\pi k_e P_z\)). By default \(E\equiv D\),
+    ///        the vacuum coupling.
+    /// @param feedback Whether the field along z responds to the polarization.
+    void set_polarization_feedback(bool feedback) noexcept { polarization_feedback_ = feedback; }
+    /// @return Whether the field along z responds to the polarization.
+    [[nodiscard]] bool polarization_feedback() const noexcept { return polarization_feedback_; }
 
     std::string name() const override { return "fix_dfield"; }
     bool graph_capturable() const override { return true; }
-    std::uint64_t graph_epoch() const override { return revision_.observe(Dx, Dy, Dz, polarization_feedback); }
+    std::uint64_t graph_epoch() const override { return revision_.observe(Dx_, Dy_, Dz_, polarization_feedback_); }
     std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
-    void build(const BuildContext& ctx) override { moments_.prepare(ctx, polarization_feedback); }
+    void build(const BuildContext& ctx) override { moments_.prepare(ctx, polarization_feedback_); }
     bool supports_input_changes(InputChange) const override { return true; }
     void invalidate_inputs(InputChange, const BuildContext& ctx) override
     {
-        moments_.prepare(ctx, polarization_feedback);
+        moments_.prepare(ctx, polarization_feedback_);
     }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext& ctx) override;
@@ -68,6 +94,8 @@ class FixDfield : public cuda::Potential
     double last_Ez() const noexcept { return moments_.host.reported_ez; }
 
   private:
+    double Dx_ = 0.0, Dy_ = 0.0, Dz_ = 0.0;
+    bool polarization_feedback_ = false;
     mutable ATV::internal::ForceArgumentRevision revision_;
     internal::Polarization<ATV::internal::DfieldSample> moments_;
 };

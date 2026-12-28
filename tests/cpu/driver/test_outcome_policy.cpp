@@ -59,8 +59,8 @@ struct PolicyHarness
 
     void stamp(Verb v)
     {
-        txn.verb = v;
-        txn.log_proposal_ratio = 0.0;
+        txn.begin(v, frame);
+        txn.set_log_proposal_ratio(0.0);
     }
 };
 
@@ -181,14 +181,14 @@ TEST(Metropolis, AfterStagesRequiresAndAppliesProposalRatio)
     policy.on_start(h.state());
     h.stamp(Verb::Displace);
     h.frame.meta.set(kEnergy, 1000.0);
-    h.txn.log_proposal_ratio.reset();
+    h.txn.begin(Verb::Displace, h.frame);
     EXPECT_THROW(policy.after_stages(h.state()), std::invalid_argument);
 
     // The positive proposal correction outweighs the uphill energy change.
-    h.txn.log_proposal_ratio = 1001.0;
+    h.txn.set_log_proposal_ratio(1001.0);
     EXPECT_EQ(policy.after_stages(h.state()), Outcome::Commit);
 
     h.frame.meta.set(kEnergy, 0.0);
-    h.txn.log_proposal_ratio = -std::numeric_limits<double>::infinity();
+    h.txn.set_log_proposal_ratio(-std::numeric_limits<double>::infinity());
     EXPECT_EQ(policy.after_stages(h.state()), Outcome::Rollback);
 }
