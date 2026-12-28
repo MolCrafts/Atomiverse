@@ -82,6 +82,7 @@ void bind_md(nb::module_& m);
 void bind_hremd(nb::module_& m);
 void bind_remd(nb::module_& m);
 void bind_pimd(nb::module_& m);
+void bind_rpmd(nb::module_& m);
 #endif
 #endif
 #ifdef ATV_HAS_MC
@@ -709,6 +710,7 @@ NB_MODULE(_atomiverse, m) {
     bind_hremd(m);
     bind_remd(m);
     bind_pimd(m);
+    bind_rpmd(m);
 #endif
     evaluate.def(
         "set_evaluator",

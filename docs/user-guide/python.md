@@ -3627,6 +3627,96 @@ has no stationary distribution. Reuse the driver and unchanged Frame to
 preserve the modes and random streams. Local PILE supports free and
 harmonically trapped modes only and excludes custom bead programs.
 
+### Physical-mass ring-polymer dynamics
+
+Use `Pimd(mode="rpmd")` for a deterministic microcanonical trajectory. Temperature sets
+the cyclic spring frequency. It does not resample the velocities.
+The following two beads start on opposite sides of their centroid.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import Pimd
+
+
+def bead(x):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "lj"
+    atoms = molpy.Block()
+    for key, value in zip(("mass", "x", "y", "z", "vx", "vy", "vz"),
+                          (2., x, 0., 0., .1, 0., 0.)):
+        atoms.insert(key, np.array([value]))
+    frame["atoms"] = atoms
+    return frame
+
+
+centroid = bead(0.)
+ring = Pimd(mode="rpmd", steps_per_block=1, n_beads=2, temperature=.7, dt=.001, k_external=1., units="lj")
+ring.initialize([bead(-.2), bead(.2)])
+ring.run(centroid, 0)
+ring.run(centroid, 20)
+print(ring.steps, ring.total_energy, ring.bead(0)["atoms"]["x"])
+```
+
+Omit `initialize` to copy the input positions and velocities to every bead.
+Provide positive masses and matching tags, topology, units and
+boxes. Use the same row order except for periodic LJ, which matches by tag. Masses can differ between atoms. If you annotate the
+centroid with an LJ reference, use the same reference on every bead and
+throughout the run. Its mass, length and energy scales set the reduced
+Planck constant used for the springs. Continue on the same
+unchanged Frame. A zero-step call publishes the initial observables.
+The centroid receives mean positions, velocities, physical forces and potential
+energy. `bead(i)` returns a detached Frame with the physical force and potential
+at that copy. Later centroid edits leave bead inputs unchanged.
+`kinetic`, `spring`, `potential` and `total_energy` are sums
+over the ring in run energy units.
+
+The default is free motion. A positive `k_external` adds an isotropic
+potential K |r|²/2. Both cases use exact mode rotations. For a bonded system,
+leave `k_external` at zero, supply a bonds block on each Frame and call
+`ring.set_evaluator(atomiverse.BondHarmonic([K], [r0]))` before the first run
+for type zero. This uses K (r − r0)² and second-order splitting. Reduce
+`dt` to control energy drift. Constraints, thermostats and
+ring contraction are outside this method.
+
+`run(frame, n_blocks)` advances `n_blocks * steps_per_block` steps (default
+10 per block). The direct `Rpmd` entry point takes individual steps.
+For periodic free and Lennard-Jones rings, use an orthorhombic box, unique
+atom tags and all three velocities. Free rings wrap only along periodic axes. Either provide integer
+`ix`, `iy`, `iz` on every bead or omit all three everywhere. Explicit images
+preserve even long spring links. Without images, bead zero anchors each atom
+and successive links take the shortest displacement. Half-box ties and rings
+that wind around the box require explicit images. The output centroid and
+beads use wrapped positions and images. For example, using `bead` above,
+
+```python
+from atomiverse import PairLJCut
+from atomiverse.path import Rpmd
+
+copies = [bead(7.98), bead(.02)]
+for f in copies:
+    f.box = molpy.Box.ortho([8.] * 3)
+    f["atoms"].insert("tag", np.array([1], np.int32))
+    f["atoms"].insert("type_id", np.array([1], np.uint32))
+centroid = copies[0].copy()
+ring = Rpmd(2, .7, .001, units="lj")
+ring.set_evaluator(PairLJCut(1., 1., 2.5, energy_shift=False))
+ring.initialize(copies)
+ring.run(centroid, 10)
+a = ring.bead(1)["atoms"]
+print(a["x"] + 8 * a["ix"], ring.spring)
+```
+
+For periodic interactions use a fully periodic orthorhombic box with
+every edge longer than twice the cutoff. Set atom tags and type IDs and
+call `ring.set_evaluator(atomiverse.PairLJCut(0.996, 0.34, 0.85, energy_shift=False))`
+before starting a ring with zero trap stiffness. This uses a single species,
+minimum-image forces and a Verlet skin of 0.3 times sigma. The default
+energy shift subtracts the potential at the cutoff. Tail corrections, type
+tables and special bond weights are unsupported. Traps and harmonic bonds
+require nonperiodic Frames. See `benchmarks/compare/rpmd/compare.py` for
+a complete periodic example.
+
 ## Plane-wave DFT (`pw` module)
 
 ```python
