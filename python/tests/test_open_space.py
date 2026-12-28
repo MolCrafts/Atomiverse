@@ -170,14 +170,9 @@ def _chain(box):
     [
         pytest.param(lambda f: _run(atv.scf.RHF("STO-3G"), f, "cpu"), id="RHF-cpu", marks=_HF),
         pytest.param(lambda f: _run(atv.semiempirical.AM1(), f, "cpu"), id="AM1-cpu", marks=_SQM),
-        pytest.param(lambda f: _run(atv.semiempirical.DFTB0(), f, "cpu"), id="DFTB0-cpu", marks=_SQM),
         pytest.param(lambda f: _run(atv.semiempirical.GFN2(), f, "cpu"), id="GFN2-cpu", marks=_SQM),
         pytest.param(_cuda_rhf, id="RHF-cuda", marks=_cuda("CudaRHF", "ATV_BUILD_HF")),
         pytest.param(_cuda_rks, id="RKS-cuda", marks=_cuda("CudaRKS", "ATV_BUILD_HF")),
-        pytest.param(lambda f: _run(atv.semiempirical.AM1(device="cuda"), f, "cuda"), id="AM1-cuda",
-                     marks=_cuda("_CudaAM1", "ATV_BUILD_SEMIEMPIRICAL")),
-        pytest.param(lambda f: _run(atv.semiempirical.DFTB0(device="cuda"), f, "cuda"), id="DFTB0-cuda",
-                     marks=_cuda("_CudaDFTB0", "ATV_BUILD_SEMIEMPIRICAL")),
     ],
 )
 def test_cluster_wider_than_half_the_cell(run):

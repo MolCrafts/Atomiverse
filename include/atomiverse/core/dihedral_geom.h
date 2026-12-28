@@ -125,7 +125,7 @@ forces_from_dE_dphi(const Geometry& g, double derivative, double& f1x,
 
 /// @brief Map dV/dcos(φ) to Cartesian forces on the four dihedral atoms.
 ///
-/// Same chain rule as DihedralMultiHarmonic (see test_pe_fd_force.cpp).
+/// Same chain rule as DihedralMultiHarmonic.
 /// Output forces are F = −∇V (ready to accumulate into frame force arrays).
 ATV_GEOM_HD inline void
 forces_from_dV_dcos(const Geometry& g, double dV_dcos, double& f1x, double& f1y,

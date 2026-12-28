@@ -288,14 +288,6 @@ multiplicity — it is $2S = n_\alpha - n_\beta = M - 1$. A PySCF doublet is
 Hund's rule, not because $M=3$ is the only valid input), and it does not
 protect against spin contamination — that diagnostic is the next section.
 
-<!-- Every (charge, M, n_alpha, n_beta) tuple and every rejected combination
-     in this section is regression-locked by
-     tests/cpu/scf/test_methods_spin_resolution.cpp (test_cpu_scf_spin_resolution):
-     WorkedTableMatchesTutorialCh03, OhMinusChargeFoldsIntoElectronCount,
-     RejectsInvalidCombinations, FeedsUhfConfigRawCounts,
-     FeedsUksConfigRawCounts. Change one side only in lockstep with the
-     other. -->
-
 ## State-specific ionization
 
 The previous chapter's Koopmans section (see the Koopmans discussion in

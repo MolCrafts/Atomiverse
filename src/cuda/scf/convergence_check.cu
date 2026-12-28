@@ -34,6 +34,8 @@ void check_blas(cublasStatus_t status) {
                                  + std::to_string(static_cast<int>(status)));
 }
 
+constexpr prec_t kRounding = std::numeric_limits<prec_t>::epsilon();
+
 // Scalar control/history only: one thread owns this six-scalar state. All
 // matrix reductions feeding it are device-pointer cuBLAS nrm2 calls.
 __global__ void reset_hf_convergence(prec_t* metrics) {
@@ -45,17 +47,21 @@ __global__ void reset_hf_convergence(prec_t* metrics) {
 __global__ void update_hf_converged(int* flag, prec_t* residual,
                                     prec_t* metrics,
                                     const SystemScalars* scalars, prec_t tol,
-                                    prec_t orbital_limit, int step) {
+                                    prec_t density_tol, prec_t orbital_limit,
+                                    int step) {
     const prec_t energy_ev = scalars->energy;
     const prec_t delta_ha = fabs(energy_ev - metrics[0]) / units::kHartreeInEv;
     const prec_t density = hypot(metrics[1], metrics[2]);
     const prec_t orbital = hypot(metrics[3], metrics[4]);
+    // Two evaluations of the same density differ by a few roundings of |E|.
+    const prec_t energy_tol =
+        fmax(tol, 4 * kRounding * fabs(energy_ev) / units::kHartreeInEv);
     metrics[0] = energy_ev;
     metrics[5] = delta_ha;
     *residual = orbital;
     *flag = step > 0 && isfinite(energy_ev) && isfinite(delta_ha)
-            && isfinite(density) && isfinite(orbital) && density < tol
-            && delta_ha < tol && orbital < orbital_limit;
+            && isfinite(density) && isfinite(orbital) && density < density_tol
+            && delta_ha < energy_tol && orbital < orbital_limit;
 }
 
 } // namespace
@@ -140,10 +146,14 @@ void ConvergenceCheck::step(const SolverContext& ctx, SCFWorkspace& ws,
     else
         ATV_CUDA_CHECK(
             cudaMemsetAsync(d_metrics_ + 4, 0, sizeof(prec_t), stream));
+    // The eigensolver and C·Cᵀ leave each of the n² elements uncertain by some
+    // roundings, so the density cannot settle below their Frobenius norm.
+    const prec_t density_tol =
+        std::max(static_cast<prec_t>(tol_), 16 * kRounding * n_);
     update_hf_converged<<<1, 1, 0, stream>>>(
         ws.d_converged, ws.d_residual, d_metrics_, ctx.frame.scalars,
-        static_cast<prec_t>(tol_), static_cast<prec_t>(orbital_limit_),
-        ctx.step);
+        static_cast<prec_t>(tol_), density_tol,
+        static_cast<prec_t>(orbital_limit_), ctx.step);
     ATV_CUDA_CHECK(cudaGetLastError());
     check_blas(cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST));
 }

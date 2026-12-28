@@ -432,7 +432,7 @@ assert the molpy FFI round-trip and the observer plumbing:
   [`tests/cpu/observe/test_vacf.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/observe/test_vacf.cpp)
 - RDF: the g(r) histogram math lives in molpy, not in C++, so the check that
   matters is the accumulator-parity test
-  [`tests/cuda/observe/test_rdf_molpy.cu`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cuda/observe/test_rdf_molpy.cu)
+  [`tests/cuda/observe/test_rdf.cu`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cuda/observe/test_rdf.cu)
 
 Energy conservation and ensemble-level observable averages are physical
 regression and benchmark cases ([`md`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md),

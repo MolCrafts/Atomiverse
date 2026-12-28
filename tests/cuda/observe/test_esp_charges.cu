@@ -65,6 +65,8 @@ TEST(MKCharges, FitKeepsAMoleculeAcrossTheCellFaceWhole) {
     const MKCharges model;
     const auto whole = model.fit(method, f);
     f.span(kAtom_x)[1] += 32;
+    for (int k = 0; k < 6; ++k)
+        f.span(kAtom_image)[k] = k == 3 ? -1 : 0;
     const auto wrapped = model.fit(method, f);
     ASSERT_EQ(wrapped.size(), whole.size());
     for (size_t i = 0; i < whole.size(); ++i)

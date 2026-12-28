@@ -29,7 +29,7 @@ using Packer = ForwardPacker;
 ///
 /// This is a **contract and a test-double seam**, not a comm-style
 /// selection mechanism. Production has one implementation (`CommBrick`);
-/// `tests/cpu/driver/test_driver_verlet_comm.cpp`'s `SpyComm` is the second.
+/// the `SpyComm` of `tests/cpu/driver/test_runtime.cpp` is the second.
 /// Shared swap-table logic lives on `Halo` / `Swap` (MPI-free). If a
 /// second production communicator arrives, shared code goes there — not
 /// into this base, and not into a `CommTiled` sibling that repeats the

@@ -65,8 +65,8 @@ class RHFFockDevice {
     /// @brief Recompute the integrals and the orthogonalizer.
     ///
     /// Neither allocates nor waits for the device.
-    /// @param box Cell of the Frame; each atom is taken at its periodic image
-    ///        nearest to atom 0, so a molecule across a face stays whole.
+    /// @param box Cell of the Frame; the image flags of the atoms join a
+    ///        molecule that was wrapped across a face.
     /// @param positions_bohr Host positions [Bohr]; null reads the Frame.
     /// @param first_error Device word for the first overlap eigensolver error.
     void refresh(const SolverContext& ctx, const Box& box, SCFWorkspace& ws,

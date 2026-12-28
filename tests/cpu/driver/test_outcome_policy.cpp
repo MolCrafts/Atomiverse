@@ -3,8 +3,7 @@
 ///        (`include/atomiverse/cpu/driver/outcome_policy.h`).
 ///
 /// True unit tests: `after_stages()` is called directly against a hand-built
-/// `LoopState`, exactly as the sibling policies are exercised in
-/// tests/cpu/montecarlo/test_ensemble_policies.cpp. No driver run — a full
+/// `LoopState`. No driver run — a full
 /// `cpu::mc::MC::run()` is an end-to-end path and belongs to
 /// `regressions/`, not to this ms-scale suite.
 ///

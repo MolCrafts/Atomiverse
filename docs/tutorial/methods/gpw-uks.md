@@ -260,7 +260,7 @@ stresses.
   belongs to Gaussian SCF and the PySCF loop.
 - No MPI scaling claim. All pins are single-rank.
 - XC-kernel and grid unit tests live under `tests/cpu/gpw/`
-  (`internal/test_multigrid.cpp`, `test_cpu_gpw_xc_grid_gga.cpp`); UKS
+  (`internal/test_multigrid.cpp`); UKS
   analytic-vs-FD forces and stress have no unit test in the tree. End-to-end
   oracle parity lives only in the regression case.
 - Public parameters are constructor arguments and `GpwDft` / `GPWEvaluator`

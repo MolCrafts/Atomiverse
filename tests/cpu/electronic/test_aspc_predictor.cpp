@@ -4,9 +4,7 @@
 ///
 /// Mirrors include/atomiverse/cpu/electronic/aspc_predictor.h — pure dense
 /// algebra on the predictor class (record / predict / correct / reset), no SCF
-/// method driven here. The RHF-with-predictor integration guard lives in
-/// tests/cpu/scf/test_scf_evaluator.cpp; the DIIS / level-shift accelerators in
-/// tests/cpu/scf/test_accelerators.cpp. The free function
+/// method driven here. The free function
 /// `kolafa_aspc_weights` is tested under the file suite `AspcPredictor`.
 
 #include <complex>

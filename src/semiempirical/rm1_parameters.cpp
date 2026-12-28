@@ -8,8 +8,8 @@
 /// `ev = 27.211386245988` (2018 CODATA). Because RM1 rewrites the two-electron
 /// parameters (gss/gsp/gpp/gp2/hsp) as well as uss/upp, none of them can be
 /// obtained by perturbing the AM1 value — each is recomputed here from this
-/// table's own row. `tests/semiempirical/test_nddo_parameters_calpar_derived.cpp`
-/// re-derives all six for every AM1 and RM1 row and fails if they drift.
+/// table's own row. `tests/semiempirical/test_rm1_parameters.cpp`
+/// re-derives all six for every RM1 row and fails if they drift.
 #include "atomiverse/semiempirical/rm1_parameters.h"
 #include "atomiverse/semiempirical/am1_parameters.h"
 #include <stdexcept>

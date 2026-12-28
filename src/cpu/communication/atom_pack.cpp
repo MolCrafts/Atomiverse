@@ -587,7 +587,7 @@ void pack_reverse_wire(const PackPlan& plan, int first, int count,
     if (!plan_is_fxyz_reverse(plan)) {
         // General wire: row-major, columns in plan order. A plugin-declared
         // runtime column on the reverse pass rides this arm — exercised
-        // by tests/mpi/test_halo_exchange.cpp.
+        // by tests/mpi/communication/test_halo.cpp.
         std::size_t offset = 0;
         for (const ColumnRef& field : plan.fields) {
             for (int k = 0; k < count; ++k) {

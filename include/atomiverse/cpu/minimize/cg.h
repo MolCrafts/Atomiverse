@@ -14,10 +14,7 @@
 ///
 /// Convergence is not this class's business: `CG` and `LBFGS` publish the
 /// identical `ConvergenceMetrics`, and one `Criterion` (`cpu::ForceConverged`)
-/// judges both. That is what makes the optimizer hot-swap test
-/// (`tests/cpu/minimize/test_minimize_swap_optimizer.cpp`) meaningful — the two
-/// classes are judged by the same criterion component, not by two copies of the
-/// same five tolerances.
+/// judges both, not two copies of the same five tolerances.
 ///
 /// References:
 ///   Polak & Ribière, ESAIM Math. Modelling Numer. Anal. 3, 35 (1969)

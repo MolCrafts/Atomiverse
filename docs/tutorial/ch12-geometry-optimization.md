@@ -506,10 +506,8 @@ opt.set_optimizer(cpu::minimizer::CG{/*alpha0=*/0.01});
 ```
 
 The rest of the driver setup is unchanged. The hot-swap is exercised in
-[`tests/cpu/minimize/test_minimize_swap_optimizer.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/test_minimize_driver_swap_optimizer.cpp),
-which builds the same molecule twice and checks that both optimizers
-converge under the same criterion — the same `ForceConverged` object, not
-two copies of the same five numbers.
+[`python/tests/test_minimizer.py`](https://github.com/MolCrafts/Atomiverse/blob/master/python/tests/test_minimizer.py),
+which relaxes the same systems with each optimizer under the same criterion.
 
 In practice, L-BFGS converges in fewer iterations than CG on
 well-conditioned problems (rigid molecules near minimum), and the

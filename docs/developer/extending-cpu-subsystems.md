@@ -103,7 +103,7 @@ energy/force kind). Inheriting `cpu::Integrator` makes Beeman a valid
 replacement for `VelocityVerlet`. No driver-side change is needed.
 
 **Test recipe.** Add `tests/cpu/dynamics/test_beeman.cpp` that builds a small
-NVE system (typically the FCC Argon fixture used by `tests/cpu/dynamics/test_md_set_api.cpp`),
+NVE system (typically the FCC Argon fixture used by `tests/cpu/dynamics/test_md.cpp`),
 substitutes Beeman for VelocityVerlet, runs a few thousand steps, and
 asserts:
 
@@ -225,7 +225,7 @@ at least one `Optimizer` and at least one energy/force kind
 (`Potential`, `HF`, `Bias`, …). Inheriting `Optimizer` makes FIRE a
 valid drop-in for `LBFGS` / `CG`. The driver does not have to change.
 
-**Test recipe.** Extend `test_minimize_driver_swap_optimizer.cpp` to
+**Test recipe.** Extend `tests/cpu/minimize/test_minimize.cpp` to
 run the same aspirin / RHF problem with all three optimizers and
 assert each converges. Add a stand-alone test for FIRE-specific
 behavior (the freeze-and-restart on $P < 0$, the $\alpha$ decay, the

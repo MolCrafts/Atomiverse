@@ -174,13 +174,6 @@ $n_\mathrm{ao}$. The threshold acts on raw eigenvalues — a deliberately
 simpler convention than PySCF's normalized-overlap variant — and analytic
 nuclear gradients through the filtered subspace are not yet validated.
 
-<!-- Every number quoted in this section (3.5e-12, 1.1e-10, 0.126, 2 dropped
-     columns, n_mo = 4 of 6, the 1e-6 Ha PySCF agreement, and the pinned
-     clean-H2 energy -1.1267339671 Ha) is regression-locked by
-     tests/cpu/scf/test_scf_lindep.cpp (test_cpu_scf_lindep) and
-     tests/cpu/linalg/test_eigensolve_canonical_orthogonalization.cpp
-     (test_cpu_linalg_canonical_orth). Change one side only in lockstep. -->
-
 ## Convergence diagnostics
 
 **Concept.** The SCF fixed-point iteration has no built-in guarantee of
@@ -580,12 +573,6 @@ needs the unrestricted treatment of
 Multiplicity Conventions" gives the full $(N_e, M) \to (n_\alpha, n_\beta)$
 resolution rules.
 
-<!-- Every number and thrown case in this section is regression-locked by
-     tests/cpu/scf/test_methods_spin_resolution.cpp (test_cpu_scf_spin_resolution):
-     H2O+ via RHF throws (OddElectronRhfThrows); the neutral-H2O
-     baseline pin (1e-8 Ha) is NeutralH2ORhfEnergyMatchesBaseline. Change one
-     side only in lockstep with the other. -->
-
 ## Koopmans’ approximation
 
 **Concept.** So far the orbital energies $\varepsilon_i$ have been internal
@@ -697,13 +684,6 @@ feel the full $N$-electron potential rather than the $N$-electron one the extra
 electron would see. For quantitative IPs, use $\Delta$SCF (separate neutral and
 cation solves) or a correlated method — but as a zero-extra-cost readout of a
 number you already computed, Koopmans is hard to beat.
-
-<!-- Every −ε_HOMO value quoted in this section is transcribed from the pinned
-     PySCF 2.13.1 (cart=True, conv_tol=1e-12) table that is the single source
-     of truth in tests (Koopmans unit) / literature tables; the
-     eV columns are those Ha values × 27.211386245988. The anchors in
-     tests/cpu/scf/test_koopmans.cpp lock He/H2/H2O @ STO-3G + He @ 6-31G in
-     the default gate. Change one side only in lockstep with the others. -->
 
 ### Hands-on: Koopmans vs ΔSCF
 

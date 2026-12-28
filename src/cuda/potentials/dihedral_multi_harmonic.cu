@@ -131,8 +131,7 @@ __global__ __launch_bounds__(kDihedralBlock, 4) void multi_harmonic_dihedral_k(
                          + cp * (force_t(3) * Cn[3] + cp * force_t(4) * Cn[4]));
 
             // ─── Force decomposition (same algebra as
-            //     cpu::DihedralMultiHarmonic; FD-verified by
-            //     tests/cpu/md/test_pe_fd_force.cpp) ───────────
+            //     cpu::DihedralMultiHarmonic) ───────────
             //
             // Define unit normals n1_hat, n2_hat, then
             //   ∂cos_phi/∂n1 = (n2_hat - cos_phi·n1_hat) / |n1|   ≡ fh1

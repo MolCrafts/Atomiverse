@@ -16,8 +16,6 @@ from __future__ import annotations
 import atomiverse as atv
 import faulthandler
 import gc
-import os
-import stat
 from pathlib import Path
 
 import numpy as np
@@ -426,19 +424,6 @@ class TestMrecRecorderLammpsSteps:
 _ONE_FRAME_BUDGET = 10_000
 
 
-def _set_writable(root: Path, writable: bool) -> None:
-    """Add or remove write permission on ``root`` and everything below it."""
-    paths = [root]
-    for base, dirs, files in os.walk(root):
-        paths += [Path(base) / d for d in dirs] + [Path(base) / f for f in files]
-    for p in paths:
-        mode = p.stat().st_mode
-        if writable:
-            p.chmod(mode | stat.S_IWUSR)
-        else:
-            p.chmod(mode & ~(stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
-
-
 @pytest.mark.skipif(not _HAS_CUDA_MD, reason="needs ATV_BUILD_CUDA")
 class TestMrecRecorderCudaLossless:
     def test_one_frame_buffer_blocks_but_loses_nothing(self, tmp_path: Path) -> None:
@@ -474,10 +459,10 @@ class TestMrecRecorderCudaLossless:
         assert buffer["blocked_seconds"] > 0
 
     def test_write_failure_stops_the_run(self, tmp_path: Path) -> None:
-        """The store becomes read-only between two runs: the second run's
-        writer fails, and the run stops with RuntimeError naming the store
-        (bounded by a watchdog, so a hang fails); the store's status records
-        the failure."""
+        """A file takes the place of the store between two runs, which fails for
+        every user, unlike a missing write permission. The second run's writer
+        fails, and the run stops with RuntimeError naming the store (bounded by
+        a watchdog, so a hang fails); the store's status records the failure."""
         path = tmp_path / "gpu.mrec"
         frame = _argon_frame()
         sim = _lj_md(
@@ -487,7 +472,8 @@ class TestMrecRecorderCudaLossless:
         )
         sim.run(frame, 4)  # steps 0…4 land
         assert _read_all(path)[0] == [0, 1, 2, 3, 4]
-        _set_writable(path, False)
+        aside = path.rename(tmp_path / "aside.mrec")
+        path.touch()
         # A molpy.Frame cannot leave its thread, so the run stays here and a
         # hang is bounded by a watchdog that dumps the stacks and exits.
         faulthandler.dump_traceback_later(120, exit=True)
@@ -496,7 +482,8 @@ class TestMrecRecorderCudaLossless:
                 sim.run(frame, 2000)
         finally:
             faulthandler.cancel_dump_traceback_later()
-            _set_writable(path, True)
+            path.unlink()
+            aside.rename(path)
         assert str(path) in str(err.value)
         del err  # its traceback keeps `sim` alive
         del sim  # teardown commits what it can and writes the status

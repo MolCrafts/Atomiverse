@@ -105,9 +105,8 @@ In Python, request both moments from one all-electron RHF evaluator.
 The driver keeps the method alive. It clears previous moments on each call
 and publishes new values only after convergence. Ghost centres, explicit
 ECPs and bases with default ECPs are unsupported.
-RHF and the observer use the nearest image of each nucleus relative to the
-first atom. For an isolated molecule, choose a box large enough to keep the
-intended geometry within half a box length of that atom along each axis.
+RHF and the observer treat the molecule in open space, whatever the cell. The
+image flags `ix`, `iy`, `iz` join a molecule that a run wrapped across a face.
 
 ```python
 import atomiverse as atv

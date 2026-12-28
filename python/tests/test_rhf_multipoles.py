@@ -40,8 +40,11 @@ def test_run_refreshes_opt_in_metadata_and_clears_it_on_nonconvergence():
         xx, xy, xz, yy, yz, zz = frame.meta["quadrupole"]
         np.testing.assert_allclose([xy, xz, yz, xx - yy, xx + yy + zz], 0, atol=1e-12)
         assert zz > 0
-    # Move the second nucleus by one cell. RHF still sees the same molecule.
+    # Wrap the second nucleus into the next cell and count its image, as an MD
+    # run does. RHF still sees the same molecule.
     np.asarray(frame["atoms"]["z"])[1] += 20.0
+    for key, image in (("ix", [0, 0]), ("iy", [0, 0]), ("iz", [0, -1])):
+        frame["atoms"][key] = np.array(image, dtype=np.int32)
     previous = {key: frame.meta[key] for key in KEYS}
     driver.run(frame)
     for key in KEYS:

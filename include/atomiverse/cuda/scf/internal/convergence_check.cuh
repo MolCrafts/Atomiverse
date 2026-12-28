@@ -39,6 +39,8 @@ class ConvergenceCheck {
     /// X^T(FPS-SPF)X. Energy must change by less than tol [Hartree], the
     /// combined error norm by less than sqrt(tol) or the tighter RHF limit,
     /// and the density change must also remain below the CUDA density tol.
+    /// A tol below the rounding of the energy or of an n×n density counts as
+    /// that rounding.
     /// All measurements/history remain on device.
     void step(const SolverContext& ctx, SCFWorkspace& ws,
               const prec_t* error_alpha, const prec_t* error_beta = nullptr,

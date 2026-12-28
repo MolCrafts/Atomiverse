@@ -11,7 +11,7 @@ cpu-breadth-03 **ac-009** documentation.
 | Reciprocal solvers + their math | `longrange`, `src/cpu/longrange/` | `KSpaceEwald` / `KSpacePME` (complex c2c SPME) / **`KSpacePPPM` (real brick + r2c/c2r, Hockney–Eastwood ik G(k), centred stencil)**, together with `EwaldSum` and the PME B-spline / moduli / influence helpers; the PPPM stencil, G(k) and mesh-size laws both backends call are `core/pppm_ik.h` |
 | CUDA counterpart | `longrange`, `src/cuda/longrange/` | the same split on device (cuFFT); single-GPU only |
 | Build flag | `ATV_BUILD_KSPACE` | Gates FFTW3 / mesh reciprocal |
-| Science gate | `tests/cpu/longrange/test_pppm_coul.cpp` | Madelung, Ewald/PME parity, α-independence, FD forces, reference values on odd and even meshes |
+| Science gate | `tests/cpu/longrange/test_pppm.cpp` | Madelung, Ewald/PME parity, α-independence, FD forces, reference values on odd and even meshes |
 | Accuracy → (α, mesh) | `core/pppm_accuracy.h`, `src/core/pppm_accuracy.cpp` | mesh size and Ewald parameter from a relative accuracy (ik error estimate of Hockney and Eastwood), used by `cpu::KSpacePPPM::from_accuracy`, `cuda::KSpacePPPM::from_accuracy` and Python `KSpacePPPM.from_accuracy`; gate `tests/core/test_pppm_accuracy.cpp` (reference values) |
 
 Electrostatics is split: real-space pair styles live in
@@ -124,9 +124,8 @@ Cadence: first sort after `nfreq` steps (default 1000), not on step 0.
 
 | Consumer | Path |
 |---|---|
-| Core math | `tests/cpu/longrange/test_ewald_sum.cpp`, `test_pme_math.cpp` |
-| Unit + lifecycle | `tests/cpu/longrange/test_pme_coul.cpp` |
-| 1/2-rank parity | `tests/mpi/test_pme_nacl_parity.cpp` |
+| Core math | `tests/cpu/longrange/test_ewald_sum.cpp`, `test_pme_spline.cpp`, `test_pme_influence.cpp` |
+| Unit + lifecycle | `tests/cpu/longrange/test_pme.cpp` |
 | Literature regression | `npt_pme_nacl` |
 
 Build with `-DATV_BUILD_KSPACE=ON` (FFTW3). MPI tests also need `-DATV_USE_MPI=ON`.

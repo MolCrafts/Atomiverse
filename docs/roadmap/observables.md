@@ -130,9 +130,9 @@ write synchronously on the stepping thread and do not use it.
   samples steps 0, k, …, n.
 
 Tests: `tests/cpu/asynchronous/test_capture_buffer.cpp`,
-`tests/cpu/asynchronous/test_async_observer_lossless.cpp`,
+`tests/cpu/asynchronous/test_async_consumer.cpp`,
 `tests/cuda/asynchronous/test_capture_buffer.cu`,
-`tests/cuda/observe/test_rdf_molpy.cu` (`CurveIdenticalUnderBackpressure`),
+`tests/cuda/observe/test_rdf.cu` (`ConsumeLosesNoSampleUnderBackpressure`),
 `tests/cuda/record/test_mrec_recorder.cu`, `python/tests/test_mrec_recorder.py`.
 
 ## Claim gap

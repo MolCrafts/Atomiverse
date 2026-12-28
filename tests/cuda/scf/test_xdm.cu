@@ -65,6 +65,8 @@ TEST(XDM, RunKeepsAMoleculeAcrossTheCellFaceWhole) {
                               {{1, 1, 1, {{0, 0, 1, 0}}}});
     const double energy = model.calc_energy(frame, det);
     frame.span(kAtom_x)[1] += 32;
+    for (int k = 0; k < 6; ++k)
+        frame.span(kAtom_image)[k] = k == 3 ? -1 : 0;
     EXPECT_NEAR(model.calc_energy(frame, det), energy,
                 1e-12 * std::abs(energy));
 }

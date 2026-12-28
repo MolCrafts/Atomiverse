@@ -4,7 +4,7 @@
 ///        (test_pair_lj_cut.cpp) and `cpu::PairLJCutCoulLong`
 ///        (test_pair_lj_cut_coul_long.cpp).
 ///
-/// Mirrors `tests/cuda/potentials/test_pair_lj_cut_typed_cutoff.cu` assertion
+/// Mirrors `tests/cuda/potentials/test_pair_lj_cut.cu` assertion
 /// for assertion; the analytic references live in `core/typed_lj_cases.h`.
 ///
 /// Each check takes `make(rows)`, which builds the style under test from a

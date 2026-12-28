@@ -835,7 +835,7 @@ underlying BO machinery (electrode registration, eta, images, neutrality,
 `cg_tol`, `predictor_order`) is reached through `solver()`. Files:
 `const_pot_maze.h`, `src/cpu/dynamics/const_pot_maze.cpp` (Verlet
 extrapolation + SHAKE constraint CG + χ neutrality shift); unit tests in
-`tests/cpu/dynamics/test_const_pot_maze_symplectic.cpp` (dense-BO match per
+`tests/cpu/dynamics/test_const_pot_maze.cpp` (dense-BO match per
 site, neutrality, zero-iteration re-solve, warm start, adiabatic twin
 unchanged, validation).
 

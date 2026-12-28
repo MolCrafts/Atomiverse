@@ -362,7 +362,7 @@ The section needs `VIB` in addition to `SEMIEMPIRICAL`.
 | `hessian.h` | `cpu::vib::Hessian` FD preset |
 | `hessian_result.h` | `HessianResult` (\(H\), \(\omega\), \(n_{\mathrm{imag}}\)) |
 | `hessian_workspace.h` | \(h=10^{-3}\) Å (`kHessianStepAngstrom`) |
-| `tests/cpu/semiempirical/test_gfn0_hessian.cpp` | Unit: `Hessian::build` accepts GFN0 force kind (no `run`) |
+| `tests/cpu/vibration/test_hessian.cpp` | Unit: `Hessian::build` accepts GFN0 force kind (no `run`) |
 
 ### Validation (xtb)
 
