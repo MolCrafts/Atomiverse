@@ -174,6 +174,23 @@ bond-midpoint geometry is the shared scientific content. Offline input echo:
 | dmax → midpoints | 0.83 Å (< 0.90) |
 | ATV wall | ~8 s |
 
+### Historical performance requirement for Si₂ (CP2K)
+
+The exemption applied only to the original host. The current QE/Wannier90
+speed requirement applies independently.
+
+| Item | Value |
+| ---- | ----- |
+| `perf_exempt` | **true** |
+| Reason | No CP2K binary / module on the build host for a fair wall twin this shift |
+| ATV twin wall (informative) | ~8 s (Release, ecut 15 / k=2 SCF+MLWF) |
+| `ratio_atv_over_cp2k` | n/a (exempt) |
+| `within_10x` | n/a (exempt; correctness gate only) |
+
+When a CP2K binary is available: time the same geometry with the oracle
+input, append \(r = T_\mathrm{atv}/T_\mathrm{cp2k}\) here, require
+\(r \le 10\).
+
 ## Reference — Collinear spin-polarized multi-k MLWF (Marzari–Vanderbilt), bulk Si
 
 ### Method
