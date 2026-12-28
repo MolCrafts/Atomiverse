@@ -28,8 +28,9 @@ ARGV = [
 def test_plan_syncs_runs_under_the_gpu_lock_and_pulls():
     sync, run, pull = remote.plan("atv-a100", ARGV, "build/perf/demo", timeout=600, python="/opt/py")
     tool = [sys.executable, str(remote.DEVBOX)]
-    assert sync == tool + ["sync", "a100"]
-    assert run == tool + [
+    assert sync == [*tool, "sync", "a100"]
+    assert run == [
+        *tool,
         "run",
         "a100",
         "--gpu-lock",
@@ -41,7 +42,7 @@ def test_plan_syncs_runs_under_the_gpu_lock_and_pulls():
             "--out build/perf/demo --source-manifest ../Atomiverse.source.json"
         ),
     ]
-    assert pull == tool + ["pull", "a100", "build/perf/demo", str(remote.ROOT / "build/perf/demo")]
+    assert pull == [*tool, "pull", "a100", "build/perf/demo", str(remote.ROOT / "build/perf/demo")]
 
 
 def test_an_absolute_out_inside_the_repository_travels_relative():

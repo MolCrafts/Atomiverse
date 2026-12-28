@@ -116,7 +116,7 @@ def make_md(state: StatePoint, thermostat: str, device: str, field: float) -> MD
         law = ConfigurationalThermostat(state.temperature, CONFIGURATIONAL_Q)
     cutoff = 0.5 * state.length
     alpha = 1.8 * math.pi / state.length
-    columns = list(zip(*TOSI_FUMI))
+    columns = list(zip(*TOSI_FUMI, strict=True))
     sim = MD(units="metal", device=device)
     sim.set_integrator(GearPC(state.dt, law, device=device))
     sim.set_neighbor(NeighborList(cutoff, SKIN))
@@ -200,7 +200,7 @@ def run_pack(args: argparse.Namespace) -> None:
         base += [f"--{key}", str(getattr(args, key))]
     workers = [
         subprocess.Popen(
-            base + ["--barrier", "--core", str(cores[k]), "--seed", str(args.seed + k)],
+            [*base, "--barrier", "--core", str(cores[k]), "--seed", str(args.seed + k)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,

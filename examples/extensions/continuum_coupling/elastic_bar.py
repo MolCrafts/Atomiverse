@@ -57,9 +57,9 @@ def coupled(exe, dt):
             for half in range(2):
                 p, q, r = x
                 f = (2 * (q - p), p - 2 * q + r, 2 * (q - 2 * r))
-                v = [u + dt * g / 2 for u, g in zip(v, f)]
+                v = [u + dt * g / 2 for u, g in zip(v, f, strict=True)]
                 if not half:
-                    x = [y + dt * u for y, u in zip(x, v)]
+                    x = [y + dt * u for y, u in zip(x, v, strict=True)]
         check(md.wait(timeout=3) == 0)
     return drift
 

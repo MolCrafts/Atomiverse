@@ -126,8 +126,8 @@ def findings(path: str, lines: Iterable[str]) -> list[str]:
     for number, line in enumerate(lines, 1):
         if PROGRAMS.search(line.lower()) or WORDS.search(line):
             rest = allowed.sub("", line)
-            for m in (*PROGRAMS.finditer(rest.lower()), *WORDS.finditer(rest)):
-                out.append(f"{path}:{number}: '{m[0]}'")
+            found = (*PROGRAMS.finditer(rest.lower()), *WORDS.finditer(rest))
+            out.extend(f"{path}:{number}: '{m[0]}'" for m in found)
     return out
 
 

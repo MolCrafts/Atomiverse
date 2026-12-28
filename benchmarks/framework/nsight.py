@@ -523,15 +523,15 @@ def audit_residency(db, window: dict, steps: float) -> dict:
             else {}
         )
         loop_ids = {c["correlationId"]: c["api"] for c in loop}
-        for m in db.execute("SELECT bytes, copyKind, dstKind, correlationId FROM CUPTI_ACTIVITY_KIND_MEMCPY"):
-            if m["copyKind"] == 2 and m["correlationId"] in loop_ids:
-                d2h.append(
-                    {
-                        "bytes": m["bytes"],
-                        "dst": kinds.get(m["dstKind"], str(m["dstKind"])),
-                        "api": loop_ids[m["correlationId"]],
-                    }
-                )
+        d2h = [
+            {
+                "bytes": m["bytes"],
+                "dst": kinds.get(m["dstKind"], str(m["dstKind"])),
+                "api": loop_ids[m["correlationId"]],
+            }
+            for m in db.execute("SELECT bytes, copyKind, dstKind, correlationId FROM CUPTI_ACTIVITY_KIND_MEMCPY")
+            if m["copyKind"] == 2 and m["correlationId"] in loop_ids
+        ]
     unsafe = [c for c in d2h if c["api"] != "cudaMemcpyAsync" or "PINNED" not in c["dst"].upper()]
     errors = []
     if violations:
@@ -838,7 +838,10 @@ def ncu_markdown(rows_: list[dict]) -> str:
         "| kernel | launches | mean [us] | SM % | DRAM % | occupancy % | regs | smem [B] |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
-    fmt = lambda v, f: f.format(v) if v is not None else "-"
+
+    def fmt(v, f):
+        return f.format(v) if v is not None else "-"
+
     for r in rows_:
         smem = (
             None if r["static_shared_bytes"] is None else (r["static_shared_bytes"] + (r["dynamic_shared_bytes"] or 0))

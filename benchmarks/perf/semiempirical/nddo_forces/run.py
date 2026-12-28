@@ -23,12 +23,12 @@ import numpy as np
 
 METHODS = ("AM1", "RM1", "MNDO", "PM3")
 THREAD_KEYS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS")
-CONTROLS = dict(max_iter=1000, density_tol=1.0e-10, energy_tol=1.0e-12)
+CONTROLS = {"max_iter": 1000, "density_tol": 1.0e-10, "energy_tol": 1.0e-12}
 
 
 def make_frame(nwater):
     monomer = np.array([[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.1]])
-    xyz = np.concatenate([monomer + [4 * (i % 4), 4 * ((i // 4) % 4), 4 * (i // 16)] for i in range(nwater)])
+    xyz = np.concatenate([monomer + np.array([4 * (i % 4), 4 * ((i // 4) % 4), 4 * (i // 16)]) for i in range(nwater)])
     frame = molpy.Frame()  # Zero cell, matching the native isolated CUDA path.
     frame.meta["units_style"] = "electronic"
     block = molpy.Block()
@@ -63,17 +63,17 @@ def scientific_sample(method, forces, kind, repeat, seconds, atoms):
         or not math.isfinite(method.last_heat_of_formation())
     ):
         raise RuntimeError(f"Invalid {type(method).__name__} {atoms}-atom {kind} result {repeat}")
-    return dict(
-        kind=kind,
-        repeat=repeat,
-        seconds=seconds,
-        iterations=method.last_scc_iterations(),
-        energy_ev=method.last_energy(),
-        heat_of_formation_ev=method.last_heat_of_formation(),
-        charges_e=charges.tolist(),
-        forces_ev_a=forces.reshape(-1).tolist(),
-        force_squared_sum=float(np.sum(forces * forces)),
-    )
+    return {
+        "kind": kind,
+        "repeat": repeat,
+        "seconds": seconds,
+        "iterations": method.last_scc_iterations(),
+        "energy_ev": method.last_energy(),
+        "heat_of_formation_ev": method.last_heat_of_formation(),
+        "charges_e": charges.tolist(),
+        "forces_ev_a": forces.reshape(-1).tolist(),
+        "force_squared_sum": float(np.sum(forces * forces)),
+    }
 
 
 def measure(name, nwater):
@@ -100,15 +100,15 @@ def measure(name, nwater):
             elapsed = time.perf_counter() - start
             samples.append(scientific_sample(method, forces, kind, repeat, elapsed, len(original)))
         del method
-    return dict(
-        method=name,
-        atoms=len(original),
-        samples=samples,
-        median_seconds={
+    return {
+        "method": name,
+        "atoms": len(original),
+        "samples": samples,
+        "median_seconds": {
             kind: statistics.median(s["seconds"] for s in samples if s["kind"] == kind)
             for kind in ("cold", "warm_fixed", "warm_moving")
         },
-    )
+    }
 
 
 def main():
@@ -121,27 +121,27 @@ def main():
     module = Path(atv.require_cpp().__file__)
     Path(sys.argv[1]).write_text(
         json.dumps(
-            dict(
-                schema_version=3,
-                boundary="CPU public forces including Python/Frame conversion; zero cell; cold includes constructor; "
+            {
+                "schema_version": 3,
+                "boundary": "CPU public forces including Python/Frame conversion; zero cell; cold includes constructor; "
                 "Frame construction, geometry writes, destruction and serialization excluded",
-                cold_calls=5,
-                warmup_calls=5,
-                warm_calls_per_mode=20,
-                moving_geometry="step=repeat+1; from original coordinates: H1.x+=.002*sin(.2*step); "
+                "cold_calls": 5,
+                "warmup_calls": 5,
+                "warm_calls_per_mode": 20,
+                "moving_geometry": "step=repeat+1; from original coordinates: H1.x+=.002*sin(.2*step); "
                 "H2.y+=.002*sin(.17*step); H2.z+=.001*sin(.11*step) Angstrom",
-                platform=platform.platform(),
-                machine=platform.machine(),
-                python=sys.version,
-                threads={key: os.environ[key] for key in THREAD_KEYS},
-                module=str(module),
-                module_sha256=hashlib.sha256(module.read_bytes()).hexdigest(),
-                controls=CONTROLS,
-                process_peak_rss_bytes=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+                "platform": platform.platform(),
+                "machine": platform.machine(),
+                "python": sys.version,
+                "threads": {key: os.environ[key] for key in THREAD_KEYS},
+                "module": str(module),
+                "module_sha256": hashlib.sha256(module.read_bytes()).hexdigest(),
+                "controls": CONTROLS,
+                "process_peak_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
                 * (1 if sys.platform == "darwin" else 1024),
-                rss_scope="whole Python process high-water mark; includes imports/all cases; not per-call memory",
-                rows=rows,
-            ),
+                "rss_scope": "whole Python process high-water mark; includes imports/all cases; not per-call memory",
+                "rows": rows,
+            },
             indent=2,
             allow_nan=False,
         )

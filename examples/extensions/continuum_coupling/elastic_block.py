@@ -13,7 +13,7 @@ ATOMS = [0.5, 0.5, 0.0, 1.5, 0.5, 0.0, 1.5, 1.5, 0.0, 0.5, 1.5, 0.0, 0.5, 0.5, 1
 BONDS = [(0, 1), (1, 2), (2, 3), (3, 0), (0, 4)]
 MASS = [1.0, 2.0, 1.0, 1.0, 0.5]
 VELOCITY = [0.01, -0.02, 0.03] + [0.0] * 9 + [0.04, 0.05, -0.08]
-H = [(1 - (x + y) / 4, x / 4, y / 4) for x, y in zip(ATOMS[:12:3], ATOMS[1:12:3])]
+H = [(1 - (x + y) / 4, x / 4, y / 4) for x, y in zip(ATOMS[:12:3], ATOMS[1:12:3], strict=True)]
 
 
 def check(ok, message):
@@ -22,11 +22,11 @@ def check(ok, message):
 
 
 def dot(a, b):
-    return sum(x * y for x, y in zip(a, b))
+    return sum(x * y for x, y in zip(a, b, strict=True))
 
 
 def advance(a, rate, h):
-    return [x + h * y for x, y in zip(a, rate)]
+    return [x + h * y for x, y in zip(a, rate, strict=True)]
 
 
 def elastic(u):
@@ -93,17 +93,20 @@ def run(exe, dt, internal=elastic):
             vel = [a for i, a in enumerate(state) if i % 6 >= 3]
             force, expected, _, link = atom_forces(xr, advance(FACE, ur, 1.0))
             bonds = atom_forces(x, face)[2]
-            acc = [a / m for a, m in zip(force, masses)]
-            ref_acc = [4 * (a - b) / VOLUME for a, b in zip(expected, elastic(ur))]
+            acc = [a / m for a, m in zip(force, masses, strict=True)]
+            ref_acc = [4 * (a - b) / VOLUME for a, b in zip(expected, elastic(ur), strict=True)]
             restoring = internal(u)
-            fe_acc = [4 * (a - b) / VOLUME for a, b in zip(f, restoring)]
+            fe_acc = [4 * (a - b) / VOLUME for a, b in zip(f, restoring, strict=True)]
             if step:
                 vr = advance(vr, acc, dt / 2)
                 wr = advance(wr, ref_acc, dt / 2)
                 v = advance(v, fe_acc, dt / 2)
             error = max(
                 error,
-                max(abs(a - b) for a, b in zip(x + vel + f + u + v + [data[1]], xr + vr + expected + ur + wr + [link])),
+                *(
+                    abs(a - b)
+                    for a, b in zip(x + vel + f + u + v + [data[1]], xr + vr + expected + ur + wr + [link], strict=True)
+                ),
             )
             total = (
                 bonds

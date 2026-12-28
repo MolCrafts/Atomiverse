@@ -501,9 +501,12 @@ def comparison_table(c: PerfComparison) -> str:
         "| case | variant | n A/B | median A | median B | ratio [95% CI] | verdict |",
         "| --- | --- | --- | --- | --- | --- | --- |",
     ]
+
+    def med(v):
+        return f"{v * 1e3:.4f} ms" if v is not None else "-"
+
     for r in c.rows:
         ratio = f"{r.ratio:.4f} [{r.ci_low:.4f}, {r.ci_high:.4f}]" if r.ratio is not None else "-"
-        med = lambda v: f"{v * 1e3:.4f} ms" if v is not None else "-"
         verdict = r.verdict + (f" ({r.reason})" if r.reason else "")
         lines.append(
             f"| {r.case} | {r.variant} | {r.n_a}/{r.n_b} | {med(r.median_a_s)} | "
@@ -544,7 +547,7 @@ def parse_smi_row(line: str, when: float) -> GpuSnapshot:
     cells = [c.strip() for c in line.split(",")]
     if len(cells) != len(SMI_FIELDS):
         raise ValueError(f"unexpected nvidia-smi row: {line!r}")
-    v = dict(zip(SMI_FIELDS, cells))
+    v = dict(zip(SMI_FIELDS, cells, strict=True))
     reasons = v["clocks_event_reasons.active"]
     na = ("[N/A]", "N/A", "[Not Supported]", "")
     return GpuSnapshot(

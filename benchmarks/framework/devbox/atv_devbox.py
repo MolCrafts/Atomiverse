@@ -91,7 +91,9 @@ def run(
     env: dict[str, str] | None = None,
     stdin: str | None = None,
 ) -> subprocess.CompletedProcess:
-    proc = subprocess.run(argv, text=True, capture_output=capture, input=stdin, env={**os.environ, **(env or {})})
+    proc = subprocess.run(
+        argv, text=True, capture_output=capture, input=stdin, env={**os.environ, **(env or {})}, check=False
+    )
     if check and proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()[-2000:] if capture else ""
         raise Failure(f"{shlex.join(argv[:4])}... exited {proc.returncode}\n{detail}")
@@ -110,8 +112,10 @@ def molq(*args: str, check: bool = True) -> dict:
     proc = run([molq_bin(), "--json", *args], check=False)
     try:
         reply = json.loads(proc.stdout)
-    except ValueError:
-        raise Failure(f"molq {' '.join(args[:2])}: unreadable reply: {proc.stdout[-500:]}{proc.stderr[-500:]}")
+    except ValueError as error:
+        raise Failure(
+            f"molq {' '.join(args[:2])}: unreadable reply: {proc.stdout[-500:]}{proc.stderr[-500:]}"
+        ) from error
     if check and "error" in reply:
         raise Failure(f"molq {' '.join(args[:2])}: {json.dumps(reply['error'])[:1500]}")
     return reply
@@ -275,7 +279,7 @@ def install_key(host: str, port: int, secret: str, public: str) -> None:
             remote,
         ]
         env = {"SSH_ASKPASS": str(askpass), "SSH_ASKPASS_REQUIRE": "force", "DISPLAY": ":0"}
-        for attempt in range(20):  # sshd starts a little after RUNNING
+        for _ in range(20):  # sshd starts a little after RUNNING
             if run(argv, check=False, env=env).returncode == 0:
                 return
             time.sleep(10)

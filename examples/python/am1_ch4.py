@@ -108,7 +108,7 @@ def main() -> int:
     print(f"total energy     : {energy_ev:14.6f} eV")
     print(f"heat of formation: {method.last_heat_of_formation():14.6f} eV")
     print("Mulliken charges [e] (frame charge column):")
-    for symbol, charge in zip(_SYMBOLS, frame_charges):
+    for symbol, charge in zip(_SYMBOLS, frame_charges, strict=True):
         print(f"  {symbol:<2}  {charge:+.6f}")
     print(f"  sum {charges.sum():+.3e}")
 

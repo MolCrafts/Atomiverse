@@ -23,7 +23,7 @@ FRAME = " ".join(map(str, NODES))
 
 def moment(x, f):
     return [
-        sum(a * b - c * d for a, b, c, d in zip(x[i::3], f[j::3], x[j::3], f[i::3]))
+        sum(a * b - c * d for a, b, c, d in zip(x[i::3], f[j::3], x[j::3], f[i::3], strict=True))
         for i, j in ((1, 2), (2, 0), (0, 1))
     ]
 
@@ -39,13 +39,13 @@ def query(nodes):
 
 energy, force = query(NODES)
 sites = [dot(row, NODES[k::3]) for row in ROWS for k in range(3)]
-reaction = [3 * (a - b) for a, b in zip(ATOMS, sites)]
+reaction = [3 * (a - b) for a, b in zip(ATOMS, sites, strict=True)]
 check(abs(energy - dot(reaction, reaction) / 6) < 1e-13, "link energy")
 for k in range(3):
     check(abs(sum(force[k::3]) - sum(reaction[k::3])) < 1e-12, "resultant")
     check(abs(moment(NODES, force)[k] - moment(ATOMS, reaction)[k]) < 1e-12, "torque")
 direction = [math.sin(i + 0.3) for i in range(15)]
-lo, hi = [query([x + h * v for x, v in zip(NODES, direction)])[0] for h in (-1e-5, 1e-5)]
+lo, hi = [query([x + h * v for x, v in zip(NODES, direction, strict=True)])[0] for h in (-1e-5, 1e-5)]
 error = abs((hi - lo) / 2e-5 + dot(force, direction))
 check(error < 1e-9, "virtual work")
 print("virtual work error", error)
@@ -58,7 +58,7 @@ for bad in (
     INIT + "0 0 0",
     INIT + "1 " + FRAME,
 ):
-    result = subprocess.run([EXE], input=bad, text=True, capture_output=True, timeout=3)
+    result = subprocess.run([EXE], input=bad, text=True, capture_output=True, timeout=3, check=False)
     check(result.returncode == 1 and len(result.stdout.splitlines()) <= 1, "invalid input accepted")
 
 # A short line must fail while the writer is still waiting for the reply.
@@ -79,5 +79,5 @@ for request in (
     INIT + f"0 {FRAME} 1\n1 {FRAME}\n",
     INIT + frames.rstrip() + "bad\n",
 ):
-    result = subprocess.run([EXE], input=request, text=True, capture_output=True, timeout=3)
+    result = subprocess.run([EXE], input=request, text=True, capture_output=True, timeout=3, check=False)
     check(result.returncode == 1 and len(result.stdout.splitlines()) < 3, "record framing")
