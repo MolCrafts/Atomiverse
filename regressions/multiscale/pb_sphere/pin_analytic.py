@@ -95,7 +95,7 @@ def main():
                             name=name,
                             center=deck["center"],
                             radius=a,
-                            solute_dielectric=int(ei),
+                            solute_dielectric=deck["solute_dielectric"],
                             solvent_dielectric=eo,
                             kappa=kappa,
                             rows=rows,
