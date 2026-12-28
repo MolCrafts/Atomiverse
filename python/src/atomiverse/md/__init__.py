@@ -571,6 +571,7 @@ class MD:
             _cpp.CapacitanceChargeFluctuation,
             _cpp.ChargeChargeAutocorr,
             _cpp.ConstPotBO,
+            _cpp.DipoleElectrodeJoint,
             _cpp.ElastanceObserver,
         ):
             self._require_same_device(type(component).__name__, "cpu")
