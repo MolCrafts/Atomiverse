@@ -2225,3 +2225,29 @@ The arithmetic and storage orders are those given above. When the
 electrodes move, rebuilding both factors costs O(m³) per step. The
 Gaussian pair evaluator reads each charge from the current Frame row,
 including on steps that reuse neighbor tiles.
+
+### Python CG and ASPC, isolated neutral pair
+
+Run `python gaussian-pair-pin.py` then `python electrode-charge-predictor.py`
+from this directory with the installed package. The first deck uses only
+closed-form arithmetic and the MetalWalls table cited above. The second
+runs the public MD driver. For two sites at (20,20,18) and (20,20,22) Å
+with no ions or images, η = 1 Å⁻¹, Ψ = (0,1) V and
+k = 14.399645478487882 eV Å/e², the diagonal is d = kη√(2/π)
+and the mutual entry a = k erf(ηr/√2)/r. Subtract the equations to cancel
+the common shift. Neutrality gives Q₂ = −Q₁ = (Ψ₂−Ψ₁)/(2(d−a)).
+The periodic Ewald deck has different boundary conditions.
+
+Python 3.12.3 printed the following pin (charges in e, weights newest first
+from MetalWalls c8ad175d, src/electrode_charge.F90 lines 572–577).
+
+```text
+charge_e = [-0.06337479825781812, 0.06337479825781812]
+newest_first = [3.142857142857143, -3.9285714285714284, 2.619047619047619, -1.0476190476190477, 0.23809523809523808, -0.023809523809523808]
+```
+
+Require each signed charge within 1e−10 e absolute, each weight within
+both 1e−14 absolute and 1e−15 relative, and the sum within 1e−14 of unity.
+The 16-step drift uses zero field and constant ion velocities to reproduce
+the C++ deck's displacements. Both warm means over steps 7–16 must beat
+cold CG with neutrality error at most 1e−8 e throughout.

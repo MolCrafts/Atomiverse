@@ -16,7 +16,7 @@ under `md`.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Const-pot BO (Cholesky) | ✓ | ✓ | Cached elastance and constraint factors |
-| Const-pot CG | ✓ | ○ | Large electrodes |
+| Const-pot CG | ✓ | ○ | Large electrodes [evidence](../../regressions/md/constant-potential) |
 | MaZe (symplectic / adiabatic) | ✓ | ○ | |
 | Per-electrode Ψ + η | ✓ | ✓ | Unequal widths and an off-axis ion |
 | Full 2D-PBC Ewald electrochemical cell | ✓ | ○ | Dense neutral ConstPotBO with open z. [evidence](../../regressions/md/electrode-ewald-2d) |
@@ -24,7 +24,7 @@ under `md`.
 | Electroneutrality (electrode / global) | ✓ | ✓ | Zero and nonzero targets, superseded by conq |
 | Gaussian electrode charge | ✓ | ✓ | Fixed charges via `PairGaussianCoul`, with optional self energy (E2). Single-GPU C++ Evaluate client in `regressions/md/constant-potential/gaussian-coul-tiles.cpp` and CPU Python Evaluate replay in `regressions/md/constant-potential/gaussian-coul-python.py`. Pass `cuda` to that replay for one GPU or `both` to compare directly with CPU, including the five-site plate. |
 | Thomas–Fermi metallicity | ✓ | ○ | + Voronoi volumes |
-| Charge ASPC predictor | ✓ | ○ | |
+| Charge ASPC predictor | ✓ | ○ | [evidence](../../regressions/md/constant-potential) |
 | Electrode atom forces / charging work | ✓ | ✓ | Point-ion force and applied-potential work, checked separately from Gaussian pair forces. [Evidence](../../regressions/md/electrode-observables) |
 | Frozen electrode atoms | ✓ | ○ | |
 | QEq (bulk, ≠ electrode) | ✓ | ✓ | LAMMPS 22 Jul 2025 point charges, see [Force Fields](force-fields.md) |

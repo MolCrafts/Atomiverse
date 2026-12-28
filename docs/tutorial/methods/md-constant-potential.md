@@ -1242,6 +1242,63 @@ twin.
 
 ## electrode-charge-predictor — Kolafa ASPC warm-start for const-pot CG {#electrode-charge-predictor}
 
+For a finite cell, set `use_cg=True` on the one-argument `ConstPotBO`
+before running. The default is dense Cholesky. CG stops at relative
+residual `cg_tol` (default 1e-10) and raises on exhausting
+`max_cg_iters` (default 500). The slab constructor requires dense solving
+with prediction disabled.
+
+Set `predictor_order` to K to seed CG from K+1 unconstrained solutions.
+Changing K clears history. Zero (the default) disables prediction.
+Force initialization contributes no sample. In this stationary pair the
+seventh physical step starts with a converged guess. The read-only
+`last_iters` counts primary CG iterations only, excluding constraint
+solves. It is zero for a converged guess and for dense solves.
+`last_used_predictor` tells you whether the last solve used history.
+
+```python
+import molpy
+import numpy as np
+
+from atomiverse import ChargeASPC, ConstPotBO, units
+from atomiverse.md import MD, FixEfield
+from atomiverse.md.integrator import VelocityVerlet
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+for axis in "xy":
+    atoms.insert(axis, np.full(2, 20.0))
+atoms.insert("z", np.array([18.0, 22.0]))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint32))
+atoms.insert("charge", np.zeros(2))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+units.annotate(frame, "metal")
+
+bo = ConstPotBO(1).add_electrode(1, 0).add_electrode(2, 1)
+bo.use_cg = True
+bo.cg_tol = 1e-13
+bo.predictor_order = 5
+sim = MD(units="metal").set_integrator(VelocityVerlet(0.1))
+sim.set_evaluator(FixEfield(0, 0, 0)).set_observer(bo)
+sim.run(frame, 7)
+assert bo.last_used_predictor and bo.last_iters == 0
+print(bo.total_charge(0), bo.total_charge(1))
+
+history = ChargeASPC(order=2)
+assert history.predict() is None
+for n in range(3):
+    history.record([n, n * n])
+assert history.predict() == [3, 8]
+```
+
+`ChargeASPC` has its own history, independent of the solver. Record one
+vector per step in the same site order. `coefficient(0)` weights the oldest
+sample in the window and `coefficient(history.order)` the newest.
+`history_size` includes one spare slot and saturates at K+2.
+`reset()` clears the samples and allows a new vector length.
+
 The electrode charge vector \(Q(t)\) is re-solved every step as the
 electrolyte moves; over MD \(A\) is often quasi-static (frozen walls) while
 \(b\) changes smoothly. With iterative CG, cold-starting from zero (or a stale
