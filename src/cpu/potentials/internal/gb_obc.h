@@ -40,8 +40,8 @@ struct ObcWalk {
         constexpr auto name = obc1 ? "GbObc1" : "GbObc2";
         auto& f = ctx.frame;
         const int n = f.nlocal();
-        const auto* list =
-            self.model_.cutoff > 0 ? ctx.runtime.md.pair_list : nullptr;
+        const bool cut = self.model_.cutoff > 0;
+        const auto* list = cut ? ctx.runtime.md.pair_list : nullptr;
         if (self.model_.cutoff > 0 && !list)
             throw std::runtime_error(std::string(name)
                                      + ": install a half neighbor list");
@@ -63,10 +63,15 @@ struct ObcWalk {
                     "GbObc2: use a positive neighbor skin or a neighbor cutoff "
                     "larger than the OBC-II cutoff");
         }
-        // Without a cutoff the solute stands in open space.
+        // Without periodic images the solute stands in open space. The list
+        // was built from the wrapped atoms: once a wrap moved one, visit all
+        // pairs of the whole solute instead.
         std::optional<OpenPositions> open;
-        if (!list)
+        if (self.model_.mode != Mode::CutoffPeriodic) {
             open.emplace(f, OpenPositions::From::images);
+            if (open->moved())
+                list = nullptr;
+        }
         md::ForcePass pass(ctx);
         const int team =
             pass.team(list ? list->total_pairs : n, list ? 256 : 16);
@@ -105,7 +110,7 @@ struct ObcWalk {
                                              + ": image has no local owner");
             }
         }
-        const double inv_cutoff = list ? 1 / self.model_.cutoff : 0;
+        const double inv_cutoff = cut ? 1 / self.model_.cutoff : 0;
         bool coincident = false;
         pass.open(team, team, n);
 #pragma omp parallel num_threads(team) if (team > 1) reduction(|| : coincident)
@@ -145,7 +150,7 @@ struct ObcWalk {
                         }
                         const double rc2 =
                             self.model_.cutoff * self.model_.cutoff;
-                        if (list && (obc1 ? r2 >= rc2 : r2 > rc2))
+                        if (cut && (obc1 ? r2 >= rc2 : r2 > rc2))
                             continue;
                         const int j =
                             image < n ? image : owners->resolve(tag[image]);

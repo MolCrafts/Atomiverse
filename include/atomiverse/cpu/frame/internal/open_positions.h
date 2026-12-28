@@ -87,6 +87,9 @@ class OpenPositions {
             z[i] = r[2];
         }
     }
+    /// @brief Whether any atom stood in another periodic image.
+    bool moved() const { return !moved_.empty(); }
+
     OpenPositions(const OpenPositions&) = delete;
     OpenPositions& operator=(const OpenPositions&) = delete;
 

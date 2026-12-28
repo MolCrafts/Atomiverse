@@ -30,6 +30,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/scf/internal/dftd4_tables.h"
 #include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
 
@@ -1776,10 +1777,13 @@ D4Result evaluate_d4(const Frame& frame, const D4& m, bool want_forces) {
     if (n <= 0)
         return res;
 
-    const auto type = frame.span(kAtom_atomic_number);
-    const auto x = frame.span(kAtom_x);
-    const auto y = frame.span(kAtom_y);
-    const auto z = frame.span(kAtom_z);
+    Frame whole(frame);
+    const cpu::internal::OpenPositions open(
+        whole, cpu::internal::OpenPositions::From::images);
+    const auto type = whole.span(kAtom_atomic_number);
+    const auto x = whole.span(kAtom_x);
+    const auto y = whole.span(kAtom_y);
+    const auto z = whole.span(kAtom_z);
 
     std::vector<int> Z(static_cast<std::size_t>(n));
     std::vector<std::array<double, 3>> pos(static_cast<std::size_t>(n));

@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/scf/internal/xdm.h"
 #include "atomiverse/core/dispersion/internal/xdm.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/lebedev_data.h"
@@ -173,7 +174,11 @@ internal::XDMQuadrature::XDMQuadrature(const XDMInput& input,
 }
 
 double XDM::run(const Frame& frame, const SlaterDeterminant& det) {
-    const auto input = internal::XDMInput(frame, det, basis_, references_);
+    // The same image of each atom as in the SCF that made the determinant.
+    Frame whole(frame);
+    const cpu::internal::OpenPositions open(
+        whole, cpu::internal::OpenPositions::From::first_atom);
+    const auto input = internal::XDMInput(whole, det, basis_, references_);
     const auto quadrature = internal::XDMQuadrature(input, det);
     // Plain names: Apple clang cannot capture a structured binding in OpenMP.
     const auto& shells = input.shells;

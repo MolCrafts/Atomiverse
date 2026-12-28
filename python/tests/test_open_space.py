@@ -31,11 +31,17 @@ _HF, _SQM = needs("ATV_BUILD_HF"), needs("ATV_BUILD_SEMIEMPIRICAL")
 RADII, SCALES = [1.5, 1.2], [0.85, 0.85]
 
 
+def _gb_cutoff(model):
+    return model(RADII, SCALES, model.Mode.CutoffNonPeriodic, 5.0)
+
+
 @pytest.mark.parametrize(
     "term",
     [
         pytest.param(lambda: av.GbObc1(RADII, SCALES), id="GbObc1"),
         pytest.param(lambda: av.GbObc2(RADII, SCALES), id="GbObc2"),
+        pytest.param(lambda: _gb_cutoff(av.GbObc1), id="GbObc1-cutoff"),
+        pytest.param(lambda: _gb_cutoff(av.GbObc2), id="GbObc2-cutoff"),
         pytest.param(lambda: av.D3Zero(), id="D3Zero", marks=_HF),
         pytest.param(lambda: av.RHF("STO-3G"), id="RHF", marks=_HF),
         pytest.param(lambda: av.RKS("STO-3G", "PBE"), id="RKS", marks=_HF),
@@ -86,6 +92,11 @@ def _cuda_gb(name):
     return getattr(cuda, name)(RADII, SCALES)
 
 
+def _d4(frame):
+    method = av.scf.D4()
+    return method.energy(frame) * 27.2, method.forces(frame)
+
+
 def _cuda_rhf(frame):
     method = av.scf.CudaRHF("STO-3G")
     forces = method.forces(frame)
@@ -103,6 +114,7 @@ def _cuda_rks(frame):
         pytest.param(lambda f: _run(av.GbObc1(RADII, SCALES), f, "cpu"), id="GbObc1-cpu"),
         pytest.param(lambda f: _run(av.GbObc2(RADII, SCALES), f, "cpu"), id="GbObc2-cpu"),
         pytest.param(lambda f: _run(av.D3Zero(), f, "cpu"), id="D3Zero-cpu", marks=_HF),
+        pytest.param(_d4, id="D4-cpu", marks=_HF),
         pytest.param(lambda f: _run(av.RHF("STO-3G"), f, "cpu"), id="RHF-cpu", marks=_HF),
         pytest.param(lambda f: _run(av.GFN0(), f, "cpu"), id="GFN0-cpu", marks=_SQM),
         pytest.param(lambda f: _run(av.GFN1(), f, "cpu"), id="GFN1-cpu", marks=_SQM),

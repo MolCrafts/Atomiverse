@@ -15,6 +15,7 @@
 #include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/scf/internal/esp_integrals.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 
@@ -183,9 +184,13 @@ std::vector<double> fit_molecular(const Model& model,
             value = charge(value);
         return result;
     }
-    const EspSites sites{frame};
+    // The probes surround the same whole molecule that the SCF solved.
+    Frame whole(frame);
+    const cpu::internal::OpenPositions open(
+        whole, cpu::internal::OpenPositions::From::first_atom);
+    const EspSites sites{whole};
     const double q_tot = check_handle_q_tot(outputs, sites);
-    const auto g = model.grid(frame);
+    const auto g = model.grid(whole);
     const auto V = qm_esp(outputs, sites, g);
     return constrained_fit(V, g, sites, q_tot);
 }

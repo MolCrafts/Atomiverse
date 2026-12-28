@@ -128,7 +128,8 @@ class D4 {
     /// @brief Dispersion energy for the Frame geometry.
     ///
     /// Reads `kAtom_atomic_number` (atomic number Z) and `kAtom_x/y/z` [Å]. Isolated
-    /// (non-periodic) evaluation — the Frame box is ignored. Unsupported Z
+    /// (non-periodic) evaluation: the box only undoes the image flags of
+    /// wrapped atoms. Unsupported Z
     /// (outside the in-tree D4 table, Z > 94 or no reference states) throws.
     ///
     /// @param frame System geometry (Å, Z).
