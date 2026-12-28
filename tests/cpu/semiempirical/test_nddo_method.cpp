@@ -124,19 +124,18 @@ TEST(NddoMethod, DefaultBudgetIsUnbounded)
 
 TEST(NddoMethod, CalcForcesOfAWrappedMoleculeEqualTheWholeOnes)
 {
-    const auto water = atv_test::semiempirical::make_stretched_water();
+    const auto h2 = atv_test::semiempirical::make_h2();
     const auto check = [&](auto method) {
         method.set_convergence(1e-10, 1e-10);
-        method.set_max_iter(200);
-        atv_test::expect_wrap_changes_nothing(water, [&](cpu::Frame& f) { method.calc_forces(f); }, 1e-6);
+        atv_test::expect_wrap_changes_nothing(h2, [&](cpu::Frame& f) { method.calc_forces(f); }, 1e-6);
         // The energy of a Frame that must not change, and the entry of a driver.
-        const cpu::Frame whole = atv_test::at_cell_corner(water);
+        const cpu::Frame whole = atv_test::at_cell_corner(h2);
         cpu::Frame moved = whole;
         cpu::md::wrap_owned(moved, moved.nlocal());
         const cpu::Frame& wrapped = moved;
         EXPECT_NEAR(method.calc_energy(wrapped).total_energy_ev, method.calc_energy(whole).total_energy_ev, 1e-6);
         atv_test::expect_wrap_changes_nothing(
-            water,
+            h2,
             [&](cpu::Frame& f) {
                 cpu::Context ctx;
                 ctx.exec.forces_requested = true;

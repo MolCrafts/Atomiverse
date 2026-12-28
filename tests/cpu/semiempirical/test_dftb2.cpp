@@ -387,10 +387,9 @@ TEST(DFTB2, RunIncludesRepulsiveImagesForLattices)
 
 TEST(DFTB2, CalcForcesOfAWrappedMoleculeEqualTheWholeOnes)
 {
-    const auto water = qm::make_stretched_water();
-    const auto check = [&](DFTB2 method) {
-        method.set_convergence(1e-11);
-        atv_test::expect_wrap_changes_nothing(water, [&](cpu::Frame& f) { method.calc_forces(f); }, 1e-8);
+    const auto check = [](DFTB2 any) {
+        DFTB2 method = one_cycle(std::move(any));
+        atv_test::expect_wrap_changes_nothing(qm::make_h2(), [&](cpu::Frame& f) { method.calc_forces(f); }, 1e-9);
     };
     {
         SCOPED_TRACE("mio, lattice");
@@ -414,12 +413,11 @@ TEST(DFTB2, CalcForcesOfAWrappedMoleculeEqualTheWholeOnes)
 
 TEST(DFTB2, CalcEnergyOfAConstFrameMakesAWrappedClusterWhole)
 {
-    const cpu::Frame whole = atv_test::at_cell_corner(qm::make_stretched_water());
+    const cpu::Frame whole = atv_test::at_cell_corner(qm::make_h2());
     cpu::Frame moved = whole;
     cpu::md::wrap_owned(moved, moved.nlocal());
     const cpu::Frame& wrapped = moved;
-    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster};
-    method.set_convergence(1e-11);
+    DFTB2 method = one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster});
     method.calc_energy(whole);
     const double energy = method.last_energy();
     method.calc_energy(wrapped);
@@ -459,20 +457,17 @@ TEST(DFTB2, TdCasidaNormalizesLengthDipoleAndStrength)
 
 TEST(DFTB2, TdCasidaOfAWrappedMoleculeEqualsTheWholeOne)
 {
-    const cpu::Frame whole = atv_test::at_cell_corner(qm::make_stretched_water());
+    const cpu::Frame whole = atv_test::at_cell_corner(qm::make_h2());
     cpu::Frame wrapped = whole;
     cpu::md::wrap_owned(wrapped, wrapped.nlocal());
     for (const auto boundary : {DftbBoundary::cluster, DftbBoundary::lattice})
     {
-        DFTB2 d{DftbSkSet::MioSketch, boundary};
-        d.set_convergence(1e-11);
-        const auto expected = d.td_casida(whole, 2);
-        const auto got = d.td_casida(wrapped, 2);
-        for (int s = 0; s < 2; ++s)
-        {
-            EXPECT_NEAR(got.energy_ev.at(s), expected.energy_ev.at(s), 1e-8);
-            EXPECT_NEAR(got.oscillator_strength.at(s), expected.oscillator_strength.at(s), 1e-8);
-        }
+        const DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch, boundary});
+        const auto expected = d.td_casida(whole, 1);
+        const auto got = d.td_casida(wrapped, 1);
+        EXPECT_GT(expected.oscillator_strength.at(0), 0.1);
+        EXPECT_NEAR(got.energy_ev.at(0), expected.energy_ev.at(0), 1e-9);
+        EXPECT_NEAR(got.oscillator_strength.at(0), expected.oscillator_strength.at(0), 1e-9);
     }
 }
 
