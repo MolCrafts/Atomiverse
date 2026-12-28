@@ -644,6 +644,8 @@ internal::Channel internal_channel(ExcitationChannel ch) {
 /// functionals whose response kernel is not implemented. Checked before the
 /// SCF-result gate so an unsupported request fails without a reference.
 double rks_response_alpha(const RKS& mf, const char* entry) {
+    if (mf.vv10)
+        throw std::invalid_argument("VV10 response is unavailable");
     if (mf.xc == xc::XCType::Custom)
         throw std::invalid_argument("TDDFT/TDA: custom XC second-derivative "
                                     "kernels are not implemented");
@@ -1720,6 +1722,8 @@ ExcitedStatesResult TDA<UHF>::run(int n_states) {
 template <>
 ExcitedStatesResult TDA<UKS>::run(int n_states, ExcitationChannel) const {
     const UKS& mf = *mf_;
+    if (mf.vv10)
+        throw std::invalid_argument("VV10 response is unavailable");
     if (mf.xc == xc::XCType::Custom)
         throw std::invalid_argument("TDDFT/TDA: custom XC second-derivative "
                                     "kernels are not implemented");
@@ -1748,6 +1752,8 @@ ExcitedStatesResult TDA<UKS>::run(int n_states, ExcitationChannel) const {
 template <>
 ExcitedStatesResult TDDFT<UKS>::run(int n_states, ExcitationChannel) const {
     const UKS& mf = *mf_;
+    if (mf.vv10)
+        throw std::invalid_argument("VV10 response is unavailable");
     if (mf.xc == xc::XCType::Custom)
         throw std::invalid_argument("TDDFT/TDA: custom XC second-derivative "
                                     "kernels are not implemented");

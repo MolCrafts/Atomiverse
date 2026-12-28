@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+import numpy as np
+from pyscf.dft.numint import _vv10nlc
 import pyscf
 from pyscf import dft, gto
 
@@ -58,3 +60,20 @@ for charge in (0, 1):
             ),
             flush=True,
         )
+
+# Independent AO derivative on a two-point grid with a single basis function.
+coords = np.array([[0.0, 0.0, 0.0], [1.0, 2.0, -1.0]])
+weights = np.array([0.8, 1.3])
+phi = np.array([1.0, 0.7])
+dx = np.array([0.1, 0.3])
+rho = np.array([phi**2, 2 * phi * dx, np.zeros(2), np.zeros(2)])
+e, v = _vv10nlc(rho, coords, rho, weights, coords, (6.0, 0.01))
+print(
+    json.dumps(
+        dict(
+            version=pyscf.__version__,
+            energy=float(e @ (weights * rho[0])),
+            potential=float(weights @ (rho[0] * v[0] + 2 * rho[1] ** 2 * v[1])),
+        )
+    )
+)
