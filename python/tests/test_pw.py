@@ -182,7 +182,7 @@ class TestPwKnobDefaults:
     def test_cuda_rejects_host_stepped_scf(self) -> None:
         if hasattr(_cpp, "CudaPW"):
             frame = _si2_frame(0)
-            for mesh, filling in [(1, "none"), (1, "gaussian"), (2, "fermi_dirac")]:
+            for mesh, filling in [(1, "gaussian"), (2, "methfessel_paxton")]:
                 method = _cpp.CudaPW(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY,
                                      k_mesh=mesh)
                 method.smearing = filling

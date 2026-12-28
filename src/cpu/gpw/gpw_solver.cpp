@@ -87,7 +87,7 @@ namespace {
 using ATV::cpu::linalg::RealMatrix;
 using ATV::cpu::linalg::RealVector;
 
-/// @brief MPI layout for k-point round-robin (mirrors `cpu::pw` scf_loop).
+/// @brief MPI layout for k-point round-robin.
 struct GpwMpiLayout {
     int rank = 0;
     int nprocs = 1;

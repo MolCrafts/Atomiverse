@@ -175,8 +175,6 @@ class Dos {
     DosResult compute(GpwDft& method, Frame& frame) const;
 };
 
-using electronic::integrate_dos_to;
-
 } // namespace gpw
 } // namespace cpu
 } // namespace ATV

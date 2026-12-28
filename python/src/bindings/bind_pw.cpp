@@ -399,9 +399,8 @@ void bind_method(nb::module_& m, const char* name) {
                 "two agree.")
         .def_rw("max_iter", &PW::max_iter,
                 "Cap on SCF iterations (dimensionless count), default 50. "
-                "Check result.converged after run. On PW, forces, stress and a "
-                "nested evaluation raise RuntimeError for an unconverged SCF; "
-                "on CudaPW check last_result.converged after them as well.")
+                "Check result.converged after run. Forces, stress and a nested "
+                "evaluation raise RuntimeError for an unconverged SCF.")
         .def_rw("mix_beta", &PW::mix_beta,
                 "Linear density-mixing fraction (dimensionless), default 0.7. "
                 "Feeding the raw output density back would oscillate; a "
