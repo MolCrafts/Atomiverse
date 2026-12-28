@@ -15,8 +15,9 @@
 /// Screening is direct RPA (dRPA) on the same dielectric path as
 /// `GpwDft::direct_rpa` / UMP2 RI tensors; the correlation self-energy is
 /// the spectral (frequency-exact) sum over RPA poles. Exact-exchange
-/// diagonals use truncated (MT) Coulomb so the product is G=0-safe without
-/// a periodic-HF path.
+/// diagonals sum the occupied orbitals of all k points with the Coulomb
+/// interaction cut off at the boundary of the crystal of the mesh (MT kernel),
+/// which has no divergence at q + G = 0.
 ///
 /// Quasiparticle equation (Newton, orbit-by-orbit, per \(k\)):
 /// \f[

@@ -293,9 +293,11 @@ dRPA screening above; the diagonal correlation self-energy
 transition densities (same form as molecular `G0W0<RHF>::run` / PySCF
 `GWExact`), with spectral broadening \(\eta = 10^{-8}\) Ha (`kBroadening` in
 `src/cpu/gpw/internal/correlation.cpp`). Exact-exchange diagonals \(\Sigma_{x,p}\) use
-**Martyna–Tuckerman truncated Coulomb**, so the path is G=0-safe without a
-periodic-HF operator; on a mesh they include the occupied orbitals of the same
-\(k\) only. \(v_{\mathrm{xc},p}\) is the SCF functional's local
+the Coulomb interaction cut off at the boundary of the crystal of the mesh
+(\(N_1\times N_2\times N_3\) cells, Martyna–Tuckerman kernel), so
+\(q+G=0\) is finite and the sum converges fast with the mesh. They sum the
+occupied orbitals of all \(k\) points, which needs a mesh along the axes of the
+cell. \(v_{\mathrm{xc},p}\) is the SCF functional's local
 potential on the (BZ-weighted) density. Each MO is solved by Newton iteration
 (residual tol \(10^{-8}\) Ha), **not** the linearized \(Z\)-factor form:
 
@@ -350,7 +352,8 @@ carries `e_corr`, unscaled `e_corr_os` / `e_corr_ss`, `e_scf`, `e_total`,
   \(r = T_{\mathrm{ATV}}/T_{\mathrm{CP2K}} \le 10\) on the same host and core
   count.
 - **Unit tier** (not e2e), on model orbitals: two k points ≡ Γ of the doubled
-  cell for MP2, dRPA and the \(G_0W_0\) screening (\(10^{-8}\) relative); two
+  cell for MP2 and dRPA (\(10^{-8}\) relative) and for \(G_0W_0\) levels
+  (\(10^{-6}\) Ha); two
   equal spins ≡ closed shell; stored (RI) ≡ direct (Poisson) assembly; one pair
   ≡ the plasmon formula; quasiparticle levels ≡ under orbital phases; guard
   throws.

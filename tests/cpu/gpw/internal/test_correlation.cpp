@@ -227,27 +227,32 @@ TEST(Correlation, EnergyOfAMeshIsTheEnergyOfTheSupercellPerCell)
         EXPECT_NEAR(rpa.excitations[s], rpa_doubled.excitations[s], 1e-8);
 }
 
-/// The exchange of the two models differs, because the mesh leaves out pairs
-/// of different k points: a constant potential compensates it.
-TEST(Correlation, ScreeningOfAMeshIsTheScreeningOfTheSupercell)
+TEST(Correlation, QuasiparticlesOfAMeshAreThoseOfTheSupercell)
 {
     const auto [mesh, doubled] = supercell_model();
-    const std::vector<double> none(mesh.grid.npts(), 0.0);
-    const Quasiparticles levels = quasiparticles(mesh, none);
+    const Quasiparticles levels = quasiparticles(mesh, std::vector<double>(mesh.grid.npts(), -0.3));
+    const Quasiparticles expected = quasiparticles(doubled, std::vector<double>(doubled.grid.npts(), -0.3));
     ASSERT_TRUE(levels.converged);
-    const std::vector<double> one(doubled.grid.npts(), 1.0);
-    const Quasiparticles bare = quasiparticles(doubled, one);
+    ASSERT_TRUE(expected.converged);
     for (int k = 0; k < 2; ++k)
     {
         for (int p = 0; p < 3; ++p)
         {
             const int orbital = 2 * p + k;
-            const double shift = (bare.exchange[0][orbital] - levels.exchange[k][p]) / bare.xc[0][orbital];
-            const std::vector<double> compensation(doubled.grid.npts(), shift);
-            EXPECT_NEAR(quasiparticles(doubled, compensation).energies[0][orbital], levels.energies[k][p], 1e-6)
-                << "k " << k << ", orbital " << p;
+            EXPECT_LT(levels.exchange[k][p], -1e-3);
+            EXPECT_NEAR(levels.exchange[k][p], expected.exchange[0][orbital], 1e-10) << "k " << k << ", orbital " << p;
+            EXPECT_NEAR(levels.energies[k][p], expected.energies[0][orbital], 1e-6) << "k " << k << ", orbital " << p;
         }
     }
+}
+
+/// Its crystal is not a box: the exchange has no grid.
+TEST(Correlation, QuasiparticlesRejectAMeshAcrossTheAxes)
+{
+    auto model = bloch_model();
+    model.k_frac = {{0.0, 0.0, 0.0}, {0.5, 0.5, 0.0}};
+    const std::vector<double> v_xc(model.grid.npts(), 0.0);
+    EXPECT_THROW((void)quasiparticles(model, v_xc), std::invalid_argument);
 }
 
 TEST(Correlation, MeshWithMissingPointsIsRejected)

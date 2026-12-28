@@ -44,15 +44,15 @@ double squared_norm(Cplx x) { return std::norm(x); }
 
 using Momentum = std::array<double, 3>; // fractional
 
+bool same_component(double a, double b)
+{
+    const double difference = a - b;
+    return std::abs(difference - std::round(difference)) < 1e-8;
+}
+
 bool same_momentum(const Momentum& a, const Momentum& b)
 {
-    for (int d = 0; d < 3; ++d)
-    {
-        const double difference = a[d] - b[d];
-        if (std::abs(difference - std::round(difference)) >= 1e-8)
-            return false;
-    }
-    return true;
+    return same_component(a[0], b[0]) && same_component(a[1], b[1]) && same_component(a[2], b[2]);
 }
 
 Momentum difference(const Momentum& a, const Momentum& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
@@ -587,24 +587,129 @@ void add_poles(const CorrelationOrbitals<T>& orbitals, const Transfer& transfer,
     }
 }
 
-/// Diagonal of the exchange operator. The charge of ρ_pi needs the truncated
-/// interaction also in a periodic cell.
-template <class T>
-double exchange_diagonal(const UniformGrid& grid, const OrbitalChannel<T>& channel, int k, int p)
+/// The crystal of a k mesh along the axes of the cell: as many cells as points.
+UniformGrid crystal_grid(const UniformGrid& cell, const std::vector<Momentum>& k)
 {
-    const long npts = grid.npts();
+    UniformGrid crystal = cell;
+    int cells = 1;
+    for (int d = 0; d < 3; ++d)
+    {
+        std::vector<double> points; // different components of k along this axis
+        for (const Momentum& point : k)
+        {
+            const bool known = std::ranges::any_of(points, [&](double x) { return same_component(x, point[d]); });
+            if (!known)
+                points.push_back(point[d]);
+        }
+        const auto n = static_cast<int>(points.size());
+        crystal.n[d] *= n;
+        crystal.L[d] *= n;
+        cells *= n;
+    }
+    if (std::cmp_not_equal(cells, k.size()))
+        throw std::invalid_argument("GPW G0W0 needs a k mesh along the axes of the cell, such as MonkhorstPack");
+    return crystal;
+}
+
+/// Repulsion ∫ ρ* v[ρ] of pair densities with the interaction cut off at the
+/// boundary of the crystal of the k mesh. It has no divergence at q + G = 0 and
+/// converges fast with the mesh (Spencer, Alavi, Phys. Rev. B 77, 193110 (2008);
+/// Sundararaman, Arias, Phys. Rev. B 87, 165122 (2013)).
+class CrystalRepulsion
+{
+  public:
+    template <class T>
+    explicit CrystalRepulsion(const CorrelationOrbitals<T>& orbitals)
+        : cell_(orbitals.grid), crystal_(crystal_grid(orbitals.grid, orbitals.k_frac))
+    {
+        if constexpr (std::is_same_v<T, Cplx>)
+            kernel_ = mt_kernel(crystal_);
+    }
+
+    /// The crystal of real orbitals is the cell.
+    [[nodiscard]] double operator()(const std::vector<double>& rho, const Momentum& /*q*/) const
+    {
+        return 2.0 * solve_poisson_mt(cell_, rho).e_hartree;
+    }
+
+    /// A density of momentum @p q has the waves q + G of the cell, which are
+    /// waves of the crystal.
+    [[nodiscard]] double operator()(const std::vector<Cplx>& rho, const Momentum& q) const
+    {
+        std::array<std::vector<Cplx>, 3> phase;       // e^{-iqr} along each axis
+        std::array<std::vector<std::size_t>, 3> wave; // |q + G| along each axis in waves of the crystal
+        for (int d = 0; d < 3; ++d)
+        {
+            const int n = cell_.n[d];
+            const int cells = crystal_.n[d] / n;
+            for (int i = 0; i < n; ++i)
+            {
+                phase[d].push_back(std::polar(1.0, -2.0 * std::numbers::pi * q[d] * i / n));
+                const long m = std::lround(cells * (q[d] + i)) % crystal_.n[d];
+                const long positive = m < 0 ? m + crystal_.n[d] : m;
+                wave[d].push_back(static_cast<std::size_t>(std::min(positive, crystal_.n[d] - positive)));
+            }
+        }
+        C2cFft& fft = C2cFft::for_shape(cell_.n[0], cell_.n[1], cell_.n[2]);
+        std::size_t g = 0;
+        for (int i = 0; i < cell_.n[0]; ++i)
+        {
+            for (int j = 0; j < cell_.n[1]; ++j)
+            {
+                const Cplx plane = phase[0][i] * phase[1][j];
+                for (int k = 0; k < cell_.n[2]; ++k, ++g)
+                {
+                    const Cplx u = rho[g] * (plane * phase[2][k]);
+                    fft.in()[g][0] = u.real();
+                    fft.in()[g][1] = u.imag();
+                }
+            }
+        }
+        fft.execute_fwd();
+        const fftw_complex* u = fft.out();
+        const auto rows = static_cast<std::size_t>(crystal_.n[1]);
+        const auto columns = static_cast<std::size_t>(crystal_.n[2] / 2 + 1);
+        double sum = 0.0;
+        g = 0;
+        for (const std::size_t i : wave[0])
+        {
+            for (const std::size_t j : wave[1])
+            {
+                const double* kernel = kernel_.data() + (i * rows + j) * columns;
+                for (const std::size_t k : wave[2])
+                {
+                    sum += kernel[k] * (u[g][0] * u[g][0] + u[g][1] * u[g][1]);
+                    ++g;
+                }
+            }
+        }
+        return cell_.weight() * sum / static_cast<double>(cell_.npts());
+    }
+
+  private:
+    UniformGrid cell_;
+    UniformGrid crystal_;
+    std::vector<double> kernel_; ///< Half spectrum of the crystal.
+};
+
+/// Diagonal of the exchange operator of a channel at orbital p of point k.
+template <class T>
+double exchange_diagonal(const CorrelationOrbitals<T>& orbitals, const CrystalRepulsion& repulsion, int k, int p)
+{
+    const OrbitalChannel<T>& channel = orbitals.channels.front();
+    const long npts = orbitals.grid.npts();
     std::vector<T> rho(static_cast<std::size_t>(npts));
     double sum = 0.0;
-    for (int i = 0; i < channel.n_occ; ++i)
+    for (int from = 0; from < orbitals.nk(); ++from)
     {
-        Pair<T>{channel.orbital(k, p), channel.orbital(k, i), 0.0}.density(npts, rho.data());
-        const std::vector<T> v = truncated_potential(grid, rho);
-        double self_repulsion = 0.0;
-        for (long g = 0; g < npts; ++g)
-            self_repulsion += real_part(conjugate(rho[g]) * v[g]);
-        sum -= grid.weight() * self_repulsion;
+        const Momentum q = difference(orbitals.k_frac[from], orbitals.k_frac[k]);
+        for (int i = 0; i < channel.n_occ; ++i)
+        {
+            Pair<T>{channel.orbital(k, p), channel.orbital(from, i), 0.0}.density(npts, rho.data());
+            sum -= repulsion(rho, q);
+        }
     }
-    return sum;
+    return sum / orbitals.nk();
 }
 
 } // namespace
@@ -697,8 +802,10 @@ Quasiparticles quasiparticles(const CorrelationOrbitals<T>& orbitals, const std:
     const OrbitalChannel<T>& channel = orbitals.channels.front();
     const int nk = orbitals.nk();
     const std::size_t n_orb = channel.energies[0].size();
+    const std::vector<Transfer> transfers = momentum_transfers(orbitals.k_frac);
+    const CrystalRepulsion repulsion(orbitals);
     std::vector<std::vector<std::vector<Pole>>> poles(nk, std::vector<std::vector<Pole>>(n_orb));
-    for (const Transfer& transfer : momentum_transfers(orbitals.k_frac))
+    for (const Transfer& transfer : transfers)
         add_poles(orbitals, transfer, poles);
 
     Quasiparticles out;
@@ -714,7 +821,7 @@ Quasiparticles quasiparticles(const CorrelationOrbitals<T>& orbitals, const std:
             for (std::size_t g = 0; g < v_xc.size(); ++g)
                 xc += squared_norm(psi[g]) * v_xc[g];
             out.xc[k][p] = orbitals.grid.weight() * xc;
-            out.exchange[k][p] = exchange_diagonal(orbitals.grid, channel, k, p);
+            out.exchange[k][p] = exchange_diagonal(orbitals, repulsion, k, p);
             out.converged &= scf::internal::solve_quasiparticle(
                 channel.energies[k][p], out.exchange[k][p] - out.xc[k][p],
                 [&](double omega) { return correlation_self_energy(poles[k][p], omega); }, out.energies[k][p]);

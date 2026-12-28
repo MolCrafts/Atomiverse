@@ -460,7 +460,9 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// `direct_rpa` / `mp2` (product RI-GPW when `ri` and periodic;
     /// multi-k requires `ri`). Correlation self-energy is the
     /// spectral sum over finite-\(q\) RPA poles. Exact-exchange diagonals
-    /// use truncated (MT) Coulomb. Local \(v_{\mathrm{xc}}\) matches the SCF.
+    /// sum the occupied orbitals of all k points with the Coulomb interaction
+    /// cut off at the boundary of the crystal of the mesh. Local
+    /// \(v_{\mathrm{xc}}\) matches the SCF.
     ///
     /// **UKS (Γ and multi-k):** spin-conserving dRPA over α→α ⊕ β→β
     /// (Coulomb kernel, spins explicit), same-spin spectral
@@ -479,8 +481,8 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     ///         or when UKS β orbitals are missing.
     /// @throws std::invalid_argument with OT, when multi-k `C_k` /
     ///         `C_k_beta` is missing, when multi-k and `!ri` or without all
-    ///         points of a uniform mesh, when no virtuals remain, or for a
-    ///         vanishing HOMO–LUMO gap (< 1e-6 Ha).
+    ///         points of a uniform mesh along the axes of the cell, when no
+    ///         virtuals remain, or for a vanishing HOMO–LUMO gap (< 1e-6 Ha).
     /// @throws std::runtime_error when the dRPA reduction is ill-conditioned.
     const G0W0Result& g0w0(std::optional<int> max_virt = {}, bool ri = true);
 
