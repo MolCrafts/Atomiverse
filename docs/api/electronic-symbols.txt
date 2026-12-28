@@ -7,6 +7,7 @@
 ::: ATV::cpu::gpw::GpwResult
 ::: ATV::cpu::gpw::GpwResult::fixed_rks_columns
 ::: ATV::cpu::gpw::Kind
+::: ATV::cpu::gpw::RpaResult
 ::: ATV::cpu::gpw::PlusU
 ::: ATV::cpu::gpw::PlusUOccupation
 ::: ATV::cpu::gpw::PlusUProjector
@@ -23,6 +24,9 @@
 ::: ATV::cpu::pw::Dos
 ::: ATV::cpu::pw::DosResult
 ::: ATV::cpu::pw::PW
+::: ATV::cpu::pw::PWResult
+::: ATV::cpu::pw::PeriodicWannier
+::: ATV::cpu::pw::PeriodicWannierResult
 ::: ATV::cpu::NuclearSiteEngine
 ::: ATV::cpu::kAtomQmIntermediate
 ::: ATV::cpu::QmmmElectrostatic
@@ -37,15 +41,21 @@
 ::: ATV::cpu::scf::CASCI
 ::: ATV::cpu::scf::CASCIResult
 ::: ATV::cpu::scf::CASSCF
+::: ATV::cpu::scf::CASSCF::forces
 ::: ATV::cpu::scf::CASSCFResult
 ::: ATV::cpu::scf::CCSD
 ::: ATV::cpu::scf::CCSDResult
+::: ATV::cpu::scf::Counterpoise
+::: ATV::cpu::scf::CounterpoiseResult
+::: ATV::cpu::scf::CCSDTResult
 ::: ATV::cpu::scf::D3BJ
 ::: ATV::cpu::scf::D3Zero
 ::: ATV::cpu::scf::D4
 ::: ATV::cpu::scf::DirectRPA
 ::: ATV::cpu::scf::DirectRPAResult
 ::: ATV::cpu::scf::EAADC2Result
+::: ATV::cpu::scf::EOMEACCSDResult
+::: ATV::cpu::scf::EOMIPCCSDResult
 ::: ATV::cpu::scf::FCI
 ::: ATV::cpu::scf::FCIResult
 ::: ATV::cpu::scf::G0W0
@@ -133,6 +143,7 @@
 ::: ATV::electronic::ExchangeEnhancement
 ::: ATV::electronic::PbeEndpoint
 ::: ATV::electronic::XcFunctional
+::: ATV::kAtomPwSpecies
 ::: ATV::pw::D2
 ::: ATV::pw::D3
 ::: ATV::pw::D3Damping

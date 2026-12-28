@@ -16,7 +16,7 @@ loses energy for 0 < sAⱼⱼ < 2, alternates at 2 and grows above 2.
   give (3/4,1/4,1/4) then (9/16,1/8,1/16).
 - For A = I and s = 1 the isotropic and stationary cases both reach
   the exact center after one move.
-- The bounded CPU case uses A = I, s = 1, D = 1/4 Å. Starting one Å
+- The bounded case uses A = I, s = 1, D = 1/4 Å. Starting one Å
   along x leaves offsets 3/4 and 1/2 Å.
 - With A = I and s = 3 the same start gives offsets −2 and 4 Å.
   The energies are 1/2, 2 and 8 eV. Both uphill steps are accepted.
@@ -43,8 +43,8 @@ kJ/mol and one Å is 0.1 nm. The external well supplies no cell virial.
 Compile minimize.cpp as C++20 and as CUDA against atomiverse. Each
 budget starts with a fresh unit-mass Frame in metal units. The client
 divides the specified s by the metal acceleration conversion to set α.
-Compare case, step and coordinates exactly against the records in order,
-omitting bounded for CUDA. Require exact zeros and relative error ≤ 1e−9
+Compare case, step and coordinates exactly against the records in order.
+Require exact zeros and relative error ≤ 1e−9
 for each nonzero energy and force component against OpenMM and between
 backends in FP64. Changing the mass to 2 without changing α must fail
 at anisotropic step 1.
@@ -54,18 +54,19 @@ For reactions and all six virial components run the
 Both anchor systems use α = 9 and mass 12 in reduced units (s = 3/4).
 Apply the original fixed-atom tolerances and require force_converged.
 
-For the CPU executable named `sd`, check every printed state in order
+For either executable named `sd`, check every printed state in order
 from the repository root. The checker rejects missing and extra states.
 
 ```sh
 ./sd | python -B regressions/minimizer/sd/check.py
 ```
 
-With the Python package and molpy installed, run the public CPU replay
+With the Python package and molpy installed, run the public replay
 from the repository root.
 
 ```sh
 python -B regressions/minimizer/sd/replay.py
+python -B regressions/minimizer/sd/replay.py --device cuda
 ```
 
 Three unit-mass particles share a fixed anchor at the well center. Each
@@ -75,3 +76,24 @@ total energy in reduced units. Only x moves in the capped case, so clipping
 also matches the single-particle well. The replay checks the same trajectory
 records, then both coupled and independent anchor minima, including images,
 reaction forces and the extensive virial Σ rᵢ ⊗ Fᵢ from the pinned states.
+
+Both anchor decks run with and without a 1/32 displacement bound. For
+the separate stopping check, sA = 1 and the initial offset is either zero
+or one. A move removes min(1/32, offset). The energy change starts at
+1e30 and first vanishes on move 2 or 33 respectively. The latter crosses
+the 32-move submission boundary. The CUDA client checks the trace length
+and final completed move even with a budget of 100000.
+
+The CUDA update decodes force ticks, divides the vector by its largest
+absolute component p when p > 0, and computes c = D / |F/p|. If s > c/p,
+it uses c(F/p) before wrapping. This is the same projection without forming
+an overflowing displacement. Fixed atoms skip the update and retain their
+forces. Each thread handles one atom without an intermediate vector array.
+
+In the coupled deck two opposing bonds leave a force as small as
+2⁻⁵³. The [FP64 accumulator](../../forcefield/small-force-resolution/REFERENCE.md)
+uses 45 fractional bits per coarse tick. Two deposits cost at most one
+tick of rounding, 1/(2⁴⁵ × 2³² × 964.8533212331002) < 1e-25. This
+keeps the 1e-9 relative comparison even for the small residual. The
+signed fractional word can hold 2¹⁸ coarse ticks in magnitude, down
+from 2²⁵. Overflow checks and the physical force range are unchanged.

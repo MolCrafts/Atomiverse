@@ -238,7 +238,15 @@ Pass a tagged reference Frame to `RmsdCV` and give the CV to `HarmonicBias`.
 The reference tags select the atoms to fit. Supply whole molecules in Cartesian
 coordinates. In metal units the center is in Å and the spring constant is in eV/Å².
 
-Both evaluators take ownership of a `std::unique_ptr<ATV::cpu::bias::RmsdCV>`.
+In Python, `av.RmsdCV(reference)` copies the unique `atoms.tag` values and
+centered coordinates of a nonempty `molpy.Frame`. Declare `units_style` on
+the reference. The import converts coordinates to Å, so use a driver with
+Å as its length unit. You can edit or discard the reference afterwards.
+Each `av.HarmonicBias(cv, k, center)` owns its own copy of the CV. Attach
+the window with `driver.set_evaluator(window)`. On one rank, each selected
+tag must occur once in the current Frame. Extra atoms receive no bias force.
+
+In C++, both evaluators take ownership of a `std::unique_ptr<ATV::cpu::bias::RmsdCV>`.
 Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 `last_bias_energy()` after `Evaluate::run` returns.
 
@@ -405,15 +413,52 @@ for the outcome. See the [quartic bond example](../user-guide/methods.md#finding
 
 ::: ATV::cpu::path::BandLBFGS
 
+## Intrinsic reaction coordinate
+
+`atomiverse.path.Irc(step=0.01, max_steps=500, f_tol=0.001, kick=0.05)`
+traces the [one-particle Müller–Brown path](../user-guide/methods.md#following-an-intrinsic-reaction-coordinate).
+Call `use_muller_brown()` before `run(saddle, mode_x=0.0, mode_y=1.0)`.
+The saddle must contain one finite xyz row. The supplied planar mode must
+be finite and nonzero. The method assumes unit mass and leaves the input
+unchanged. Python exposes only this dimensionless surface.
+
+Use finite positive lengths for `kick` and `step`, a finite positive force
+threshold `f_tol` and an integer `max_steps` from 1 through 2147483646.
+If either kick leaves both coordinates unchanged after rounding, `run` raises
+`RuntimeError` and retains the previous successful result.
+Each branch moves along the unit force by at most `step`. Uphill moves and
+reversed directional forces trigger halving. Within energy roundoff the
+force norm must decrease. Stagnation raises after 64 halvings or when the
+coordinates cannot change. The branch stops when its force norm
+is strictly below `f_tol` or the branch exhausts its update budget.
+
+Read `forward_energies` (a tuple), `forward_final_energy`,
+`forward_final_force_norm`, `forward_updates`
+and `forward_converged` after a successful run. Replace `forward_` with
+`backward_` for the opposite direction. Each history starts at the kick and
+contains one more sample than the update count. `forward_image(i)` and
+`backward_image(i)` return independent Frames with positions, forces and
+energy for zero-based indices. A failed rerun preserves both prior results.
+
+::: ATV::cpu::path::Irc
+
 ## Fixed-image strings
 
 `atomiverse.path.StringMethod(n_images=12, step=0.01, max_iter=200, f_tol=0.05)`
+accepts a signed 64-bit update budget and returns the completed update count from `run`. It
 requires at least three images including the two endpoints, positive finite
 `step` (length/force), a positive iteration budget and finite nonnegative
 `f_tol` (force). Zero tolerance disables early stopping.
 
-Call `use_muller_brown()` for the dimensionless one-particle model or
-`set_force_fn(fn)` to retain a Python evaluator. At each evaluation, write
+Call `use_muller_brown()` for the dimensionless one-particle model.
+For any number of particles, `use_double_well()` sums
+$(x^2-1)^2+(y^2+z^2)/2$ over rows in dimensionless model units.
+For a chain, call `path.use_double_well(coupling=0.5)` before `run`.
+This adds $k|r_{i+1}-r_i|^2/2$ for each consecutive pair in Frame row
+order, with no wraparound. The finite nonnegative spring constant $k$
+defaults to zero. Both models ignore the Frame unit label when evaluating the surface.
+
+Use `set_force_fn(fn)` to retain a serial Python evaluator. At each evaluation, write
 finite `frame.meta["energy"]` and float64 columns `fx`, `fy`, `fz` in
 `frame["atoms"]` on the supplied snapshot. Use the same energy and length
 units throughout. The return value and other edits are ignored. Exceptions
@@ -429,7 +474,13 @@ exported images.
 Read `converged` for the force criterion and `n_images` for the fixed count.
 After a successful run, `image(i)` copies a final Frame with physical forces,
 `energy(i)` reads its energy and `max_energy()` returns the largest energy
-including both endpoints. Indices start at zero. See the
+including both endpoints. Indices start at zero.
+
+For an interior index `1 <= i < n_images - 1`, `projected_force(i)` returns a
+fresh flat list in atom-major xyz order. It records the force perpendicular
+to the neighbor chord **before the last update**, in evaluator force units.
+A zero chord retains the full force. This is the vector used for the stop
+test, before step limiting and redistribution. See the
 [string example](../user-guide/methods.md#following-a-fixed-image-string).
 
 ::: ATV::cpu::path::StringMethod

@@ -193,7 +193,7 @@ struct McHandle {
         auto fref = borrow_molpy_frame(frame_obj);
         if (!materialized_) {
             if (mover_ && mover_->changes_connectivity())
-                validate_bond_annotations_(frame_obj);
+                validate_annotations_(frame_obj);
             work_ = cpu::from_molpy_for_run(*fref, driver->units().name());
             materialized_ = true;
         }
@@ -281,40 +281,49 @@ struct McHandle {
             rebuild_atoms_block_(frame_obj);
         cpu::to_molpy(work_, fref);
         if (driver->changed_connectivity())
-            write_bonds_(frame_obj);
+            write_connectivity_(frame_obj);
     }
 
-    static void validate_bond_annotations_(const nb::object& frame_obj) {
+    static void validate_annotations_(const nb::object& frame_obj) {
         if (!nb::cast<bool>(
                 frame_obj.attr("keys")().attr("__contains__")("bonds")))
             throw std::invalid_argument(
                 "Connectivity-changing MC requires a bonds block");
-        const nb::object bonds = frame_obj["bonds"];
         const auto np = nb::module_::import_("numpy");
-        for (const auto& key : bonds.attr("keys")()) {
-            const auto name = nb::cast<std::string>(key);
-            if (name == "atomi" || name == "atomj")
-                continue;
-            const nb::object values = np.attr("asarray")(bonds[key]);
-            if (nb::len(values) > 1
+        for (const bool angular : {false, true}) {
+            const char* block = angular ? "angles" : "bonds";
+            if (angular
                 && !nb::cast<bool>(
-                    np.attr("all")(np.attr("equal")(values, values[0]))
-                        .attr("item")()))
-                throw std::invalid_argument("Connectivity-changing MC requires "
-                                            "uniform bond annotations");
+                    frame_obj.attr("keys")().attr("__contains__")(block)))
+                continue;
+            const nb::object topology = frame_obj[block];
+            for (const auto& key : topology.attr("keys")()) {
+                const auto name = nb::cast<std::string>(key);
+                if (name == "atomi" || name == "atomj"
+                    || (angular && name == "atomk"))
+                    continue;
+                const nb::object values = np.attr("asarray")(topology[key]);
+                if (nb::len(values) > 1
+                    && !nb::cast<bool>(
+                        np.attr("all")(np.attr("equal")(values, values[0]))
+                            .attr("item")()))
+                    throw std::invalid_argument(
+                        "Connectivity-changing MC requires "
+                        "uniform topology annotations");
+            }
         }
     }
 
-    void write_bonds_(nb::object& frame_obj) {
-        const auto tags = work_.span(kAtom_tag);
+    void write_connectivity_(nb::object& frame_obj) {
+        const auto& index = work_.meta.get(cpu::kTagIndex);
         const auto count = work_.span(kAtom_num_bond);
         const auto target = work_.span(kAtom_bond_atom);
         std::vector<std::uint32_t> from;
         std::vector<std::uint32_t> to;
         for (int row = 0; row < work_.nlocal(); ++row) {
             for (int col = 0; col < count[row]; ++col) {
-                from.push_back(static_cast<std::uint32_t>(tags[row]));
-                to.push_back(static_cast<std::uint32_t>(target(row, col)));
+                from.push_back(row);
+                to.push_back(index.at(target(row, col)));
             }
         }
         auto bonds = frame_obj["bonds"].attr("copy")();
@@ -323,6 +332,27 @@ struct McHandle {
         bonds.attr("insert")("atomj",
                              numpy_column<std::uint32_t>(to.data(), to.size()));
         frame_obj["bonds"] = std::move(bonds);
+        const auto angles = work_.span(kAtom_num_angle);
+        const auto ends = work_.span(kAtom_angle_atom);
+        from.clear();
+        to.clear();
+        std::vector<std::uint32_t> centers;
+        for (int row = 0; row < work_.nlocal(); ++row)
+            for (int col = 0; col < angles[row]; ++col) {
+                from.push_back(index.at(ends(row, 2 * col)));
+                centers.push_back(row);
+                to.push_back(index.at(ends(row, 2 * col + 1)));
+            }
+        if (centers.empty())
+            return;
+        auto block = frame_obj["angles"].attr("copy")();
+        block.attr("insert")(
+            "atomi", numpy_column<std::uint32_t>(from.data(), from.size()));
+        block.attr("insert")("atomj", numpy_column<std::uint32_t>(
+                                          centers.data(), centers.size()));
+        block.attr("insert")("atomk",
+                             numpy_column<std::uint32_t>(to.data(), to.size()));
+        frame_obj["angles"] = std::move(block);
     }
 
     /// @brief Replace the molpy `atoms` block with one at the chain's current
@@ -632,16 +662,35 @@ void bind_mc(nb::module_& m) {
         .def(nb::init<const std::vector<std::array<TagInt, 2>>&, double>(),
              nb::arg("paths"), nb::arg("max_angle"));
     nb::class_<cpu::mc::PolymerClosureMove, cpu::Mover>(m,
-                                                        "_PolymerClosureMove");
+                                                        "_PolymerClosureMove")
+        .def_prop_ro("forward_count",
+                     &cpu::mc::PolymerClosureMove::forward_count,
+                     "Forward choices on the last proposal, or None.")
+        .def_prop_ro("reverse_count",
+                     &cpu::mc::PolymerClosureMove::reverse_count,
+                     "Reverse choices on the last proposal, or None.")
+        .def_prop_ro("log_proposal_ratio",
+                     &cpu::mc::PolymerClosureMove::log_proposal_ratio,
+                     "Last log correction without energy, or None.");
     nb::class_<cpu::mc::ConRotMove, cpu::mc::PolymerClosureMove>(
         m, "ConRotMove",
-        "Local concerted rotation with fixed end positions and orientations.")
-        .def(nb::init<const std::vector<std::array<TagInt, 8>>&, double>(),
-             nb::arg("paths"), nb::arg("max_angle"));
+        "Concerted rotation with fixed end positions and orientations.")
+        .def(
+            nb::init<const std::vector<std::array<TagInt, 8>>&, double, bool>(),
+            nb::arg("paths"), nb::arg("max_angle"),
+            nb::arg("all_roots") = false,
+            "Rotate by up to max_angle radians. Set all_roots to sample all "
+            "admissible closures uniformly. The default follows one local "
+            "branch.");
     nb::class_<cpu::mc::ParallelRotationMove, cpu::mc::PolymerClosureMove>(
         m, "ParallelRotationMove", "Parallel rotation with a translating tail.")
-        .def(nb::init<const std::vector<std::array<TagInt, 6>>&, double>(),
-             nb::arg("paths"), nb::arg("max_angle"));
+        .def(
+            nb::init<const std::vector<std::array<TagInt, 6>>&, double, bool>(),
+            nb::arg("paths"), nb::arg("max_angle"),
+            nb::arg("all_roots") = false,
+            "Rotate by up to max_angle radians. Set all_roots to sample all "
+            "admissible closures uniformly. The default follows one local "
+            "branch.");
     nb::class_<cpu::mc::AtomIdentityExchangeMove, cpu::Mover>(
         m, "AtomIdentityExchangeMove",
         "Draw uniformly from fixed tag pairs and swap positions and images. "
@@ -657,19 +706,41 @@ void bind_mc(nb::module_& m) {
     nb::class_<cpu::mc::GeneralizedReptationMove, cpu::Mover>(
         m, "GeneralizedReptationMove",
         "Transfer a terminal bead between equivalent linear chains in a "
-        "variable-length ensemble.")
+        "variable-length ensemble. Supply uniform bonds and optionally one "
+        "uniform angle per interior bead. bond_sigma is the Cartesian Gaussian "
+        "width in run length units.")
         .def(nb::init<double>(), nb::arg("bond_sigma"));
     nb::class_<cpu::mc::CBMCMove, cpu::Mover>(
         m, "CBMCMove",
-        "Regrow a bonded path after its first tag. Side branches stay fixed.")
-        .def(nb::init<TagPaths, int, double, double>(), nb::arg("paths"),
-             nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"));
+        "Regrow a bonded path after its first tag. Set move_branches=True to "
+        "translate attached trees.")
+        .def(nb::init<TagPaths, int, double, double, bool>(), nb::arg("paths"),
+             nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"),
+             nb::arg("move_branches") = false)
+        .def_prop_ro(
+            "last_proposal",
+            [](const cpu::mc::CBMCMove& move) -> nb::object {
+                const auto* p = move.last_proposal();
+                if (!p)
+                    return nb::none();
+                nb::dict result;
+                result["forward"] = p->forward;
+                result["reverse"] = p->reverse;
+                result["chosen"] = p->chosen;
+                result["log_forward"] = p->log_forward;
+                result["log_reverse"] = p->log_reverse;
+                result["log_ratio"] = p->log_ratio;
+                return result;
+            },
+            "Last completed proposal statistics including stage-major pool "
+            "probabilities, or None on an incomplete attempt.");
     nb::class_<cpu::mc::ExtendedCBMCMove, cpu::mc::CBMCMove>(
         m, "ExtendedCBMCMove",
-        "Regrow a bonded path interior. Endpoints and side branches stay "
-        "fixed.")
-        .def(nb::init<TagPaths, int, double, double>(), nb::arg("paths"),
-             nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"));
+        "Regrow a bonded path interior. Endpoints stay fixed. Set "
+        "move_branches=True to translate attached trees.")
+        .def(nb::init<TagPaths, int, double, double, bool>(), nb::arg("paths"),
+             nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"),
+             nb::arg("move_branches") = false);
 
     nb::class_<cpu::mc::Event>(m, "_Event");
     nb::class_<cpu::mc::KineticSolver>(m, "_KineticSolver");

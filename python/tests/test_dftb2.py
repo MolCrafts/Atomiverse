@@ -58,3 +58,68 @@ def test_gamma_tensor_shear(hydrogen):
         rtol=0,
     )
     np.testing.assert_array_equal(stress, method.last_stress())
+
+
+def test_thermal_restrictions_and_failed_solve(hydrogen):
+    d = av.DFTB2(av.DftbSkSet.mio, electronic_temperature=30000)
+    with pytest.raises(AttributeError):
+        d.electronic_temperature = 0
+    with pytest.raises(ValueError, match="Fermi filling"):
+        d.run(hydrogen)
+    d.boundary = av.DftbBoundary.cluster
+    with pytest.raises(ValueError, match="zero electronic temperature"):
+        d.td_casida(hydrogen, 1)
+    d.run(hydrogen)
+    assert d.internal_energy > d.last_energy()
+    assert d.entropy > 0
+    assert d.electron_count == pytest.approx(2)
+    assert all(0 < n < 2 for n in d.occupations)
+    d.shell_resolved_spin = True
+    with pytest.raises(ValueError, match="Fermi filling.*shell_resolved_spin"):
+        d.run(hydrogen)
+    d.shell_resolved_spin = False
+    d.k_mesh = (2, 1, 1)
+    with pytest.raises(ValueError, match="Fermi filling"):
+        d.run(hydrogen)
+    assert not d.occupations
+    assert d.entropy == d.internal_energy == 0
+
+
+@pytest.mark.parametrize("charge", [-2, 2])
+def test_saturated_fermi_spectrum(hydrogen, charge):
+    d = av.DFTB2(av.DftbSkSet.mio, charge=charge, electronic_temperature=5000)
+    d.boundary = av.DftbBoundary.cluster
+    assert np.isfinite(d.forces(hydrogen)).all()
+    assert d.occupations == [1 - charge / 2] * 2
+    assert d.entropy == 0
+    assert d.internal_energy == d.last_energy()
+
+
+def test_thermal_electronic_energy_excludes_d3(hydrogen):
+    d = av.DFTB2(av.DftbSkSet.mio, electronic_temperature=3000)
+    d.boundary = av.DftbBoundary.cluster
+    d.run(hydrogen)
+    electronic = d.internal_energy - d.last_e_rep()
+    d.d3 = True
+    d.run(hydrogen)
+    assert d.last_e_disp() != 0
+    assert d.internal_energy - d.last_e_rep() - d.last_e_disp() == pytest.approx(
+        electronic, abs=1e-12
+    )
+
+
+def test_d3_options():
+    d = av.DFTB2(av.DftbSkSet.mio)
+    assert not d.d3_atm
+    assert (d.d3_s6, d.d3_s8, d.d3_a1, d.d3_a2) == (1, 0.5883, 0.5719, 3.6017)
+    d.d3_atm = True
+    assert d.d3_atm and not d.d3
+    d.d3_cutoff = 20.0
+    d.d3_s6, d.d3_s8, d.d3_a1, d.d3_a2 = 0, 1, 2, 3
+    assert (d.d3_cutoff, d.d3_s6, d.d3_s8, d.d3_a1, d.d3_a2) == (20, 0, 1, 2, 3)
+
+
+def test_atm_requires_dispersion(hydrogen):
+    d = av.DFTB2(av.DftbSkSet.mio, d3_atm=True)
+    with pytest.raises(ValueError, match="d3_atm requires d3"):
+        d.run(hydrogen)

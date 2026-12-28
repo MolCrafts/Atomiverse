@@ -121,6 +121,9 @@ def test_cp2k_uses_unstrained_energy_and_every_force_row():
 """
     version, data = cp2k_observables(output, system, stress_kind="Numerical")
     assert version == "2026.2"
+    restricted = system.model_copy(update={"spin": 0})
+    _, forces_only = cp2k_observables(output, restricted, stress_kind=None)
+    assert forces_only["forces_hartree_per_bohr"] == data["forces_hartree_per_bohr"]
     assert data["energy_hartree"] == -2
     assert data["forces_hartree_per_bohr"] == [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
     xx, yy, zz = data["stress"]
@@ -136,6 +139,14 @@ def test_cp2k_uses_unstrained_energy_and_every_force_row():
     with pytest.raises(ScientificFailure, match="all ordered atoms"):
         cp2k_observables(output.replace("FORCES|      2", "FORCES|      3"), system,
                          stress_kind="Numerical")
+
+
+@pytest.mark.parametrize("geometry", ["boundary", "moved"])
+def test_fixed_grid_geometry_limits(geometry):
+    row = next(r for r in SPEC.rows if r.id == f"gpw.h2-rks-{geometry}.pbesol")
+    limits = {"energy_hartree": 1e-6, "forces_hartree_per_bohr": 1e-5, "stress": 5e-5}
+    for check in row.checks:
+        assert check.atol == limits[check.observable.removeprefix("translated_")]
 
 
 def test_boundary_h2_has_cuda_and_reference_checks_for_both_images():
@@ -555,3 +566,38 @@ def test_cp2k_h3_plus_u_requires_complete_restored_spin_tables():
                     output.replace("spin 2", "spin 1"), output.replace("-1.0", "-1.1", 1)):
         with pytest.raises(ScientificFailure):
             adapters.cp2k_h3_plus_u(invalid, "SZV-GTH-PADE")
+
+
+def test_gpw_mt_acceptance_covers_isolated_water_decks():
+    rows = {
+        Path(row.model["oracle_input"]).stem: row
+        for row in SPEC.rows
+        if row.systems[0].id == "gpw-mt-product-boundary"
+    }
+    assert set(rows) == {"h2o_forces_mt", "lower", "upper", "corner", "padded", "cluster"}
+    for name, row in rows.items():
+        system = row.systems[0]
+        assert "acceptance" in system.tiers and "smoke" not in system.tiers
+        assert system.atomic_numbers == [8, 1, 1] * (4 if name == "cluster" else 1)
+        assert row.model["cell_vectors_angstrom"][0][0] == (12 if name in {"cluster", "padded"} else 10)
+        assert row.model["nonperiodic"] and row.model["stress_kind"] is None
+        assert {p.id for p in row.participants if p.required} == {"atv.cpu", "cp2k.cpu"}
+        assert {c.observable: c.atol for c in row.checks} == {
+            "energy_hartree": 1e-3, "forces_hartree_per_bohr": 1e-3,
+        }
+    assert rows["corner"].systems[0].positions_angstrom[0] == [2.5] * 3
+
+
+def test_periodic_water_uses_displaced_cp2k_geometry_after_build():
+    row, = (r for r in SPEC.rows if r.id == "gpw.water.pbesol")
+    system, = row.systems
+    assert system.id == "water" and system.tiers == ["performance"]
+    assert system.atomic_numbers == [8, 1, 1] * 8
+    assert {p.id for p in row.participants} == {"atv.cpu", "cp2k.cpu"}
+    assert row.model["stress_kind"] == "Numerical"
+    assert row.model["ngrids"] == 1 and row.model["cutoff_ry"] == 80
+    cell_x = row.model["cell_vectors_angstrom"][0][0]
+    target = system.positions_angstrom[0][0]
+    seed = target + row.model["first_atom_seed_shift_bohr"] * adapters.BOHR_IN_ANGSTROM
+    assert seed == pytest.approx(2 * adapters.BOHR_IN_ANGSTROM)
+    assert target + cell_x == pytest.approx(1.95 * adapters.BOHR_IN_ANGSTROM)

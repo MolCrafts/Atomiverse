@@ -1,0 +1,45 @@
+#pragma once
+#include "atomiverse/cpu/component/potential.h"
+#include "atomiverse/cpu/potentials/special_scale.h"
+#include <array>
+#include <complex>
+
+namespace ATV::cpu {
+/// @brief Complete conducting Coulomb interaction for fixed neutral periodic
+/// orthorhombic cells on one rank. Do not add another Coulomb term.
+class PeriodicFMM final : public Potential {
+  public:
+    /// @brief Select the harmonic truncation and explicit image region.
+    /// @param order Maximum total harmonic degree (8 through 36).
+    /// @param shells Number of explicit image layers per axis (2 through 6).
+    /// @param special Dimensionless 1-2, 1-3 and 1-4 Coulomb scales.
+    /// @param leaf_capacity Target maximum mean particles per leaf.
+    PeriodicFMM(int order = 32, int shells = 4,
+                std::array<double, 3> special = {1, 1, 1},
+                int leaf_capacity = 96);
+    /// @brief Identify this interaction.
+    /// @return Component name.
+    std::string name() const override { return "periodic/fmm"; }
+    /// @brief Cache the lattice translation and its cell derivatives.
+    /// @param ctx Driver build context.
+    void build(const BuildContext& ctx) override;
+    /// @brief Accumulate potential energy, forces and extensive virial.
+    /// @param ctx Driver launch context.
+    void launch(const LaunchContext& ctx) override;
+
+  private:
+    using Complex = std::complex<double>;
+    int p_, shells_, capacity_, count_ = 0, grid_ = 1;
+    std::vector<int> bin_, start_, rows_;
+    std::vector<std::array<double, 3>> offsets_;
+    std::vector<double> charges_, x_, y_, z_;
+    std::vector<Complex> roots_;
+    void transform(Complex* data, int width, bool inverse) const;
+    std::array<double, 3> box_{};
+    md::SpecialScaleTable special_;
+    std::vector<TagInt> tags_;
+    std::vector<Complex> lattice_;
+    std::vector<Complex> moments_, local_, basis_;
+    std::vector<std::array<double, 3>> forces_;
+};
+} // namespace ATV::cpu

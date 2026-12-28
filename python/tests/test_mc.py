@@ -987,6 +987,32 @@ def test_local_closure_transaction(parallel, s, seed, limit, accepted):
     assert frame.meta["energy"] == pytest.approx(energy, abs=1e-10)
 
 
+@pytest.mark.parametrize("parallel", [False, True])
+def test_complete_closure_reports_only_valid_proposals(parallel):
+    from atomiverse import BondHarmonic, ConRotMove, ParallelRotationMove
+
+    n = 6 if parallel else 8
+    cls = ParallelRotationMove if parallel else ConRotMove
+    move = cls([list(range(n))] * 2, 0.34201705474148597, all_roots=True)
+    assert move.log_proposal_ratio is None
+    points = [(4, 4, 4), (5, 4, 4), (5, 5, 4.125)]
+    if parallel:
+        points.extend([(6, 5, 4.125), (6, 6, 5.125), (6, 6, 6.125)])
+    else:
+        points.extend([(6, 5, 4), (6, 6, 4), (6, 6, 5), (7, 6, 5), (7, 7, 5)])
+    for valid in (True, False):
+        frame = _linear_polymer_frame([points if valid else [(i, 4, 4) for i in range(n)]])
+        mc = MC(1.0, 1, units="lj")
+        mc.set_evaluator(BondHarmonic([0.75], [1.0]))
+        mc.set_mover(move)
+        assert mc.run(frame, 1) == 1
+        if valid:
+            assert (move.forward_count, move.reverse_count) == ((2, 2) if parallel else (10, 8))
+            assert np.isfinite(move.log_proposal_ratio)
+        else:
+            assert move.forward_count is move.reverse_count is move.log_proposal_ratio is None
+
+
 def test_python_polymer_movers_compose_with_bonded_evaluator():
     from atomiverse import BondHarmonic, CBMCMove, TorsionMove
 
@@ -1062,7 +1088,8 @@ def test_single_candidate_cbmc_reference_density_cancels_matched_bond_energy(fix
 
 @pytest.mark.parametrize("bridge", [False, True])
 @pytest.mark.parametrize("accept", [False, True])
-def test_cbmc_moves_only_the_selected_backbone(bridge, accept):
+@pytest.mark.parametrize("move_branches", [False, True])
+def test_cbmc_path_and_branch_displacements(bridge, accept, move_branches):
     from atomiverse import BondHarmonic, CBMCMove, ExtendedCBMCMove
 
     backbone = [(29.8, 5, 5), (0.4, 5, 5), (1, 5, 5), (1.6, 5, 5)]
@@ -1082,12 +1109,28 @@ def test_cbmc_moves_only_the_selected_backbone(bridge, accept):
     driver.set_evaluator(LJCut(0.015, 0.24, 2.5))
     driver.set_neighbor(NeighborList(2.5, 0.4))
     mover = ExtendedCBMCMove if bridge else CBMCMove
-    driver.set_mover(mover([tags[:4 if bridge else 3]], 2, 0.6, 0.1))
+    options = {"move_branches": True} if move_branches else {}
+    move = mover([tags[:4 if bridge else 3]], 2, 0.6, 0.1, **options)
+    assert move.last_proposal is None
+    driver.set_mover(move)
     driver.run(frame, 0)
     initial = driver.current_energy()
     assert driver.run(frame, 1) == driver.attempts() == 1
     assert driver.accepts() == int(accept)
+    stats = move.last_proposal
+    for direction in ("forward", "reverse"):
+        pools = np.asarray(stats[direction]).reshape(2, 2)
+        np.testing.assert_allclose(pools.sum(axis=1), 1.0, atol=1e-10, rtol=0)
     fixed = [0, 3, 4, 5, 6] if accept else list(range(7))
+    if accept and move_branches:
+        fixed = [0, 3] if bridge else [0]
+        for key in "xyz":
+            image = "i" + key
+            delta = np.asarray(frame["atoms"][key]) - before[key]
+            delta += 30.0 * (np.asarray(frame["atoms"][image]) - before[image])
+            np.testing.assert_allclose(delta[[4, 5, 6]], delta[[1, 1, 2]], atol=1e-13, rtol=0)
+            if not bridge:
+                assert delta[3] == pytest.approx(delta[2], abs=1e-13)
     for key, values in before.items():
         np.testing.assert_array_equal(np.asarray(frame["atoms"][key])[fixed], values[fixed])
     if accept:
@@ -1161,3 +1204,78 @@ def test_identity_exchange_rejects_invalid_tag_pairs():
         with pytest.raises(ValueError, match=message):
             mc.run(frame, 1)
         assert list(frame["atoms"]["x"]) == [2, 4, 5]
+
+
+@pytest.mark.parametrize("stiff", [True, False])
+def test_generalized_reptation_roundtrips_centered_angles(stiff):
+    import molpy
+    from atomiverse import AngleHarmonic, BondHarmonic, GeneralizedReptationMove
+
+    frame = _linear_polymer_frame(
+        [[(29, 5, 6), (0, 5, 6), (0, 6, 6)], [(4, 8, 6), (5, 8, 6)]]
+    )
+    tags = np.array([71, 5, 11, 49, 2], dtype=np.int32)
+    atoms = frame["atoms"].copy()
+    atoms.insert("tag", tags)
+    frame["atoms"] = atoms
+    angles = molpy.Block()
+    for key, value in zip(("atomi", "atomj", "atomk", "type_id"), (0, 1, 2, 0)):
+        angles.insert(key, np.array([value], dtype=np.uint32))
+    frame["angles"] = angles
+    stiffness = 1e9 if stiff else 0.1
+    accepts = 0
+    for seed in range(24):
+        driver = MC(1.0, seed)
+        driver.set_evaluator(BondHarmonic([0.5], [0.0]))
+        driver.set_evaluator(AngleHarmonic([stiffness], [np.pi / 2]))
+        driver.set_mover(GeneralizedReptationMove(1.0))
+        old = {
+            (name, key): frame[name][key].copy()
+            for name in ("atoms", "bonds", "angles")
+            for key in frame[name].keys()
+        }
+        driver.run(frame, 1)
+        accepts += driver.accepts()
+        if not driver.accepts():
+            for (name, key), value in old.items():
+                np.testing.assert_array_equal(frame[name][key], value)
+        np.testing.assert_array_equal(frame["atoms"]["tag"], tags)
+        a, b, c = [int(frame["angles"]["atom" + key][0]) for key in "ijk"]
+        i, j = [frame["bonds"]["atom" + key] for key in "ij"]
+        edges = {frozenset(pair) for pair in zip(i, j)}
+        assert {frozenset((a, b)), frozenset((b, c))} <= edges
+        xyz = np.stack([frame["atoms"][key] for key in "xyz"], axis=1)
+
+        def delta(i, j):
+            v = xyz[i] - xyz[j]
+            return v - 30 * np.rint(v / 30)
+
+        u, v = delta(a, b), delta(c, b)
+        theta = np.arccos(u @ v / (np.linalg.norm(u) * np.linalg.norm(v)))
+        expected = 0.5 * np.sum(delta(i, j) ** 2) + stiffness * (theta - np.pi / 2) ** 2
+        assert driver.current_energy() == pytest.approx(expected, rel=1e-12)
+    assert accepts == 0 if stiff else accepts > 1
+
+
+def test_generalized_reptation_rejects_nonuniform_angle_annotations():
+    import molpy
+    from atomiverse import BondHarmonic, GeneralizedReptationMove
+
+    frame = _linear_polymer_frame(
+        [[(1, 2, 3), (2, 2, 3), (3, 3, 3)], [(1, 5, 3), (2, 5, 3), (3, 6, 3)]]
+    )
+    angles = molpy.Block()
+    for key, values in {
+        "atomi": [0, 3],
+        "atomj": [1, 4],
+        "atomk": [2, 5],
+        "type_id": [0, 0],
+        "label": [8, 9],
+    }.items():
+        angles.insert(key, np.array(values, dtype=np.uint32))
+    frame["angles"] = angles
+    driver = MC(1.0, 4)
+    driver.set_evaluator(BondHarmonic([0.5], [0.0]))
+    driver.set_mover(GeneralizedReptationMove(1.0))
+    with pytest.raises(ValueError, match="uniform topology annotations"):
+        driver.run(frame, 1)

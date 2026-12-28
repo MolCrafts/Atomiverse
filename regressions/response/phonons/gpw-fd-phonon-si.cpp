@@ -54,6 +54,7 @@ int run() {
     method.residual_tol = 1e-8;
     method.eps_default = 1e-10;
     method.nonperiodic = true;
+    method.mt_wrap_products = true; // CP2K collocates tails modulo the grid.
     method.n_alpha = 5;
     method.n_beta = 3;
 
@@ -97,6 +98,7 @@ int run() {
     constexpr double h = 5e-3;
     {
         cpu::Evaluate evaluate;
+        evaluate.set_units("metal");
         evaluate.on(evaluate::Phase::evaluate).add_ref(method);
         evaluate.enable_profiling(ATV::ProfileLevel::off);
         evaluate.build();

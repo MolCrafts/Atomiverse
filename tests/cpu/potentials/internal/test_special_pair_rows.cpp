@@ -30,4 +30,17 @@ TEST(SpecialPairRows, RowsReuseStorageAcrossListGrowthAndTagChanges) {
     EXPECT_EQ(moved.rows.neighbors[1], 2);
     EXPECT_EQ(moved.scales[1], 0.5);
 }
+
+TEST(SpecialPairRows, RowsResolveTagCollisionsBeforeExcludingNeighbors) {
+    auto frame = atv_test::potentials::four_atom_chain();
+    frame.span(kAtom_tag)[3] = 1025;
+    auto pairs = atv_test::potentials::only_14();
+    pairs.neighbors = {1, 3, 2};
+    pairs.total_pairs = pairs.numneigh[0] = 3;
+    cpu::internal::SpecialPairRows cache;
+    cache.build(frame, 0, 0, 1);
+    const auto view = cache.rows(frame, pairs);
+    ASSERT_EQ(view.rows.numneigh[0], 1);
+    EXPECT_EQ(view.rows.neighbors[0], 3);
+}
 } // namespace

@@ -44,6 +44,7 @@
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/map.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
@@ -69,6 +70,7 @@
 #include "atomiverse/cpu/planewave/bands_dos.h"
 #include "atomiverse/cpu/planewave/berry_polarization.h"
 #include "atomiverse/cpu/planewave/dfpt_phonon.h"
+#include "atomiverse/cpu/planewave/periodic_wannier.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #ifdef ATV_HAS_CUDA
@@ -293,7 +295,9 @@ void bind_method(nb::module_& m, const char* name) {
         return model;
     };
     constexpr const char* init_doc =
-        "Construct with one immutable NC potential per element, cutoff "
+        "Construct with ordered immutable NC potentials. Optional "
+        "atoms.pw_species (uint64) indexes potentials from zero and must match "
+        "atomic_number. Otherwise supply one per element. Pass cutoff "
         "[Ry] and k mesh. Pass dispersion=D2(...) for periodic Grimme D2, "
         "TS() for self-consistent restricted Gamma PBE dispersion, "
         "or leave it None to omit dispersion. For Slater exchange, select "
@@ -303,23 +307,27 @@ void bind_method(nb::module_& m, const char* name) {
         method
             .def(
                 "__init__",
-                [dispersion_model](PW* self, Potentials potentials,
-                                   double ecut_ry, int k_mesh,
-                                   const std::string& xc, nb::object dispersion,
-                                   bool qe_pw92) {
-                    new (self) PW(std::move(potentials), ecut_ry, k_mesh,
-                                  xc_from_name(xc, scope),
-                                  dispersion_model(dispersion), qe_pw92);
+                [dispersion_model](
+                    PW* self, Potentials potentials, double ecut_ry, int k_mesh,
+                    const std::string& xc, nb::object dispersion, bool qe_pw92,
+                    std::optional<double> ecutrho_ry) {
+                    new (self)
+                        PW(std::move(potentials), ecut_ry, k_mesh,
+                           xc_from_name(xc, scope),
+                           dispersion_model(dispersion), qe_pw92, ecutrho_ry);
                 },
                 nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"),
                 nb::arg("k_mesh"), nb::arg("xc") = "PBE",
                 nb::arg("dispersion") = nb::none(), nb::arg("qe_pw92") = false,
-                init_doc)
+                nb::arg("ecutrho_ry") = nb::none(), init_doc)
+            .def_ro("ecutrho_ry", &PW::ecutrho_ry,
+                    "Density cutoff in Ry (default and minimum 4 * ecut_ry).")
             .def_ro(
                 "qe_pw92", &PW::qe_pw92,
                 "Use QE 7.6 PW92 rounding in PBE-family correlation (default "
                 "False). Spin-polarized MP1 with PBE, PBEsol, RevPBE or RPBE "
-                "always uses QE rounding.");
+                "always uses QE rounding. With Gaussian spin smearing, True "
+                "also selects the QE signed spin endpoint.");
     } else {
         method.def(
             "__init__",
@@ -522,6 +530,75 @@ void bind_method(nb::module_& m, const char* name) {
 void bind_pw(nb::module_& m) {
 
 #ifdef ATV_HAS_PW
+    using ATV::cpu::pw::PeriodicWannier;
+    using ATV::cpu::pw::PeriodicWannierResult;
+    nb::class_<PeriodicWannierResult>(
+        m, "PeriodicWannierResult",
+        "Owned localization results for the occupied manifold.")
+        .def_ro("centers", &PeriodicWannierResult::centers,
+                "Cartesian centers [Å].")
+        .def_ro("spreads", &PeriodicWannierResult::spreads,
+                "Orbital spreads [Å²].")
+        .def_ro("invariant_spread", &PeriodicWannierResult::invariant_spread,
+                "Gauge-invariant spread in Å².")
+        .def_ro("spin", &PeriodicWannierResult::spin,
+                "Spin labels, empty for restricted calculations.")
+        .def_ro("n_wann_up", &PeriodicWannierResult::n_wann_up,
+                "Alpha count, zero for restricted calculations.")
+        .def_ro("n_wann_dn", &PeriodicWannierResult::n_wann_dn,
+                "Beta count, zero for restricted calculations.")
+        .def_ro("total_spread", &PeriodicWannierResult::total_spread,
+                "Best total spread [Å²].")
+        .def_ro("total_spread_initial",
+                &PeriodicWannierResult::total_spread_initial,
+                "Identity-gauge spread before projection [Å²].")
+        .def_ro("scf_iterations", &PeriodicWannierResult::scf_iterations,
+                "Number of density SCF iterations.")
+        .def_ro("iterations", &PeriodicWannierResult::iterations,
+                "Localization iterations.")
+        .def_ro("converged", &PeriodicWannierResult::converged,
+                "Localization stopping flag.")
+        .def_ro("scf_converged", &PeriodicWannierResult::scf_converged,
+                "Density SCF convergence.")
+        .def_ro("energy_ry", &PeriodicWannierResult::energy_ry,
+                "SCF total energy [Ry], including D2 when configured.")
+        .def_ro("n_wann", &PeriodicWannierResult::n_wann,
+                "Occupied band count.");
+    nb::class_<PeriodicWannier>(
+        m, "PeriodicWannier",
+        "Localize the occupied bands of a restricted insulator.")
+        .def(nb::init<int, int, double, double, double, bool,
+                      std::vector<std::array<double, 3>>>(),
+             nb::kw_only(), nb::arg("k_mesh") = 2, nb::arg("max_iter") = 200,
+             nb::arg("tol") = 1e-8, nb::arg("step") = 0.5,
+             nb::arg("proj_alpha_ang") = 1.0, nb::arg("use_projection") = true,
+             nb::arg("trial_centers") = std::vector<std::array<double, 3>>{})
+        .def_rw("k_mesh", &PeriodicWannier::k_mesh,
+                "Localization mesh per axis (2), independent of SCF.")
+        .def_rw("max_iter", &PeriodicWannier::max_iter,
+                "Maximum localization steps (200).")
+        .def_rw("tol", &PeriodicWannier::tol, "Gradient tolerance (1e-8).")
+        .def_rw("step", &PeriodicWannier::step, "Initial descent step (0.5).")
+        .def_rw("proj_alpha_ang", &PeriodicWannier::proj_alpha_ang,
+                "Positive exponent α [Å⁻²] in exp(−α|r−τ|²) (default 1.0).")
+        .def_rw("use_projection", &PeriodicWannier::use_projection,
+                "Start from Gaussian projections (True).")
+        .def_rw("trial_centers", &PeriodicWannier::trial_centers,
+                "Cartesian triples [Å], one per occupied band. Empty selects "
+                "automatic trials.")
+        .def(
+            "compute",
+            [](const PeriodicWannier& self, const PW& method,
+               nb::object frame) {
+                if (method.spin_polarized)
+                    throw std::invalid_argument(
+                        "PeriodicWannier requires spin_polarized=False");
+                return compute_spectrum(self, method, frame);
+            },
+            nb::arg("method"), nb::arg("frame"),
+            "Run SCF once and localize fixed occupations without changing "
+            "frame. Self-consistent TS dispersion is unsupported.");
+
     using ATV::cpu::pw::BerryPolarization;
     using ATV::cpu::pw::BerryPolarizationResult;
     nb::class_<BerryPolarizationResult>(
@@ -608,6 +685,18 @@ void bind_pw(nb::module_& m) {
             "n_elec_occ", [](const PWResult& r) { return r.n_elec_occ; },
             "Electron count sum(w f) recovered from the occupations of the "
             "last iteration, including fixed occupations.")
+        .def_ro("n_dn", &PWResult::n_dn,
+                "Spin-down electrons, fixed beta count for fixed spin, half "
+                "the total if restricted.")
+        .def_ro("final_eigenvalues_ha", &PWResult::final_eigenvalues_ha,
+                "Certified smeared collinear levels [Ha] in spin/k/band order. "
+                "Empty until derivative band extraction or for other fillings.")
+        .def_ro(
+            "final_occupations", &PWResult::final_occupations,
+            "Signed unweighted occupations aligned with final_eigenvalues_ha.")
+        .def_ro("scf_occupations", &PWResult::scf_occupations,
+                "Unweighted last SCF occupations in spin, k, band order for "
+                "smeared collinear runs. Empty otherwise.")
         .def_prop_ro(
             "e_entropy", [](const PWResult& r) { return r.e_entropy; },
             "The -TS term [Ry] already included in `energy`. Nonzero only "

@@ -95,6 +95,7 @@ class MC : public Driver<ATV::sampling::Phase> {
     bool phase_wants_forces(ATV::sampling::Phase phase) const override;
 
   private:
+    void publish_schedule_(cpu::Context& context) override;
     BigInt advance_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt budget);
     void score_(cpu::Runtime& runtime, BigInt step);
 

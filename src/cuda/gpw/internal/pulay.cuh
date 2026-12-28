@@ -62,19 +62,26 @@ __global__ void push_column(const History* ring, const ScfControl* control,
 // dot product. For complex input the interleaved dot equals Re(e_i† e_j).
 __global__ void gram_row(const History* ring, const ScfControl* control,
                          const double* history, int length, size_t stride,
-                         double* gram, int depth, double weight) {
+                         double* gram, int depth, double weight,
+                         double* partial, size_t pitch, size_t step) {
     if ((control && !control->updating()) || blockIdx.y >= ring->count)
         return;
     const int i = ring->latest, j = (ring->start + blockIdx.y) % depth;
     double sum = 0;
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
+    double* row = partial + blockIdx.y * pitch;
     if (k < length)
-        sum += history[i * stride + k] * history[j * stride + k];
+        sum = step ? row[k * step]
+                   : history[i * stride + k] * history[j * stride + k];
     using Reduction = cub::BlockReduce<double, kDefaultBlock>;
     __shared__ typename Reduction::TempStorage temp;
     sum = Reduction(temp).Sum(sum);
-    if (!threadIdx.x)
-        atomicAdd(gram + i * depth + j, weight * sum);
+    if (!threadIdx.x) {
+        if (gridDim.x == 1)
+            gram[i * depth + j] += weight * sum;
+        else
+            row[step ? k * step : blockIdx.x] = sum;
+    }
 }
 
 // Match cpu/linalg/pulay.h: unscaled bordered solve with partial pivoting.
@@ -176,8 +183,20 @@ struct Pulay {
                                                           nh, sh);
         push_column<<<(ne + 255) / 256, 256, 0, stream>>>(ring, control, e, eh,
                                                           ne, se);
-        gram_row<<<dim3(grid_size(ne), depth), kDefaultBlock, 0, stream>>>(
-            ring, control, eh, ne, se, gram, depth, weight);
+        // Reduce each history dot product as a tree. Uncompensated atomic
+        // sums perturb near-dependent Pulay coefficients enough to obscure
+        // small force increments between independent electronic solves.
+        auto* partial = reinterpret_cast<double*>(ring + 1);
+        const int pitch = grid_size(ne);
+        size_t step = 0;
+        do {
+            const int blocks = grid_size(ne);
+            gram_row<<<dim3(blocks, depth), kDefaultBlock, 0, stream>>>(
+                ring, control, eh, ne, se, gram, depth, weight, partial, pitch,
+                step);
+            ne = blocks;
+            step = step ? step * kDefaultBlock : 1;
+        } while (ne > 1);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
     void solve(double pivot_floor, double relative_shift = 0.) const {

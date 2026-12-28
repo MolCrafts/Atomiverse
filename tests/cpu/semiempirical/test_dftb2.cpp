@@ -10,6 +10,7 @@
 #include <exception>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -59,6 +60,7 @@ cpu::Frame make_o2(double r = 1.21) {
 TEST(DFTB2, ConstructorStoresSkSetChargeMultiplicity) {
     const DFTB2 d{DftbSkSet::MioSketch};
     EXPECT_EQ(d.sk_set, DftbSkSet::MioSketch);
+    EXPECT_EQ(d.electronic_temperature, 0);
     EXPECT_EQ(d.charge, 0);
     EXPECT_EQ(d.multiplicity, 1);
     const DFTB2 t{DftbSkSet::ThreeOb, /*charge=*/-1, /*multiplicity=*/2};
@@ -67,6 +69,20 @@ TEST(DFTB2, ConstructorStoresSkSetChargeMultiplicity) {
     EXPECT_EQ(t.multiplicity, 2);
 }
 
+TEST(DFTB2, ConstructorRejectsInvalidElectronicTemperature) {
+    for (double temperature : {-1., std::numeric_limits<double>::infinity(),
+                               std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, 0, 1, temperature),
+                     std::invalid_argument);
+    EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, 0, 3, 300), std::invalid_argument);
+}
+TEST(DFTB2, RunRejectsThermalOnSiteCorrection) {
+    DFTB2 method{DftbSkSet::MioSketch, 0, 1, 300};
+    method.boundary = DftbBoundary::cluster;
+    method.u_eff[8] = 1;
+    auto frame = make_o2();
+    EXPECT_THROW(method.run(frame), std::invalid_argument);
+}
 TEST(DFTB2, ProvidesForceIsTrue) {
     DFTB2 two{DftbSkSet::MioSketch};
     EXPECT_TRUE(two.provides_force());
@@ -440,4 +456,13 @@ TEST(DFTB2, RunRejectsMultiKCluster) {
     d.boundary = DftbBoundary::cluster;
     d.k_mesh = {1, 2, 1};
     EXPECT_THROW(d.run(f), std::runtime_error);
+}
+
+TEST(DFTB2, ConstructorMovesAtmOption) {
+    DFTB2 original{DftbSkSet::MioSketch};
+    EXPECT_FALSE(original.d3_atm);
+    original.d3_atm = true;
+    DFTB2 moved{std::move(original)};
+    EXPECT_TRUE(moved.d3_atm);
+    EXPECT_FALSE(moved.d3);
 }

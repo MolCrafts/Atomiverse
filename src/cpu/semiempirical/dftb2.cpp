@@ -10,7 +10,9 @@
 /// Optional additive Grimme D3(BJ) dispersion (molecular sum, analytic forces).
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
 #include "atomiverse/cpu/units/frame.h"
+#include <numeric>
 
 #include <algorithm>
 #include <array>
@@ -725,15 +727,13 @@ void add_gamma_gradient(const internal::GammaLattice& gam,
 
 template <class Density>
 void analytic_forces_stress(
-    int n_at, int n_ao, int n_alpha, int n_beta,
-    const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
-    const int* type, const StorageReal* x, const StorageReal* y,
-    const StorageReal* z, const cpu::Box& box,
+    int n_at, const std::vector<const DftbElementRow*>& el,
+    const std::vector<int>& ao0, const int* type, const StorageReal* x,
+    const StorageReal* y, const StorageReal* z, const cpu::Box& box,
     const internal::GammaLattice& gam, const std::vector<double>& dq,
     const std::vector<double>& mspin, const std::vector<double>& spin_w_ev,
-    const linalg::RealMatrix& Ca, const linalg::RealMatrix& Cb,
-    const linalg::RealVector& eps_a_orb, const linalg::RealVector& eps_b_orb,
-    AccReal* fx, AccReal* fy, AccReal* fz, bool want_forces,
+    const linalg::RealMatrix& Wa, const linalg::RealMatrix& Wb, AccReal* fx,
+    AccReal* fy, AccReal* fz, bool want_forces,
     double* stress_voigt /* nullable, length 6 */, const Density& Pa,
     const Density& Pb, const internal::ShellSpin* shells = nullptr) {
     // In resolved mode add ±(W m) at the two AO endpoints below.
@@ -749,14 +749,6 @@ void analytic_forces_stress(
                                        * mspin[static_cast<std::size_t>(a)];
         eps_at_a[static_cast<std::size_t>(a)] = shift + vs;
         eps_at_b[static_cast<std::size_t>(a)] = shift - vs;
-    }
-
-    linalg::RealMatrix Wa = xt::zeros<double>({n_ao, n_ao});
-    linalg::RealMatrix Wb = xt::zeros<double>({n_ao, n_ao});
-    {
-        std::vector<double> scaled;
-        weighted_density(Ca, eps_a_orb, n_ao, n_alpha, 1.0, Wa, scaled);
-        weighted_density(Cb, eps_b_orb, n_ao, n_beta, 1.0, Wb, scaled);
     }
 
     // One SK block spans at most 4×4 AOs (s + p). Sizing this scratch by the
@@ -1305,6 +1297,75 @@ struct Scc3obResult {
 struct DFTB2::Workspace {
     using Base = cpu::Driver<ATV::scc::Phase>;
     DFTB2* owner;
+    gpw::AtmWorkspace atm;
+    const dispersion::D3Params* dispersion_params = nullptr;
+    void prepare_dispersion(const Frame& frame) {
+        if (!owner->d3)
+            return;
+        // The compact CP2K table lacks C and N. Complete the ordered SK
+        // pairs once from the in-tree simple-dftd3 reference states.
+        static const auto params = [] {
+            dispersion::D3Params p;
+            const auto& ref = gpw::d3_molecular_reference();
+            for (int a : {1, 6, 7, 8}) {
+                p.rcov[a] = ref.rcov[a];
+                p.r2r4[a] = ref.r2r4[a];
+                for (int b : {1, 6, 7, 8}) {
+                    auto& pairs = p.c6ab[a][b];
+                    pairs.clear();
+                    for (int i = 0; i < ref.reference_count[a]; ++i)
+                        for (int j = 0; j < ref.reference_count[b]; ++j)
+                            pairs.push_back({ref.c6[a][b][7 * i + j],
+                                             ref.reference_cn[a][i],
+                                             ref.reference_cn[b][j]});
+                }
+            }
+            return p;
+        }();
+        dispersion_params = &params;
+        if (owner->d3_atm) {
+            double cell[3]{};
+            if (owner->d3_periodic)
+                for (int a = 0; a < 3; ++a)
+                    cell[a] = frame.box.length(a) * units::kAngstromInBohr;
+            atm.resize(frame.nlocal(), owner->d3_periodic ? cell : nullptr);
+        }
+    }
+
+    std::optional<internal::Gfn1Filling> filling;
+    std::vector<double> scaled;
+    int pairs = -1;
+    template <class Lookup>
+    void prepare_filling(const Frame& frame, Lookup lookup) {
+        int n = 0;
+        double electrons = -static_cast<double>(owner->charge);
+        const auto species = frame.span(kAtom_atomic_number);
+        for (int a = 0; a < frame.nlocal(); ++a) {
+            const auto& element = lookup(species[a]);
+            n += element.n_ao;
+            electrons += element.n_val;
+        }
+        const int occupied = resolve_occupancy(electrons, 1).n_alpha;
+        if (!filling || pairs != occupied
+            || filling->occ.size() != static_cast<std::size_t>(n)) {
+            filling.emplace(n, occupied,
+                            internal::Gfn1Filling::HartreeWidth{
+                                owner->electronic_temperature
+                                * units::kB_ev_per_k / kHa2eV});
+            pairs = occupied;
+        }
+    }
+    void restricted_density(int n, int occupied, double to_ha) {
+        if (filling) {
+            filling->fill(eps, to_ha);
+            eigen->backtransform(H, filling->active_columns());
+            filling->density(H, P, false);
+        } else {
+            // TD-DFTB consumes the virtual orbitals too.
+            eigen->backtransform(H, n);
+            build_density(H, n, occupied, 2., P);
+        }
+    }
     std::array<std::vector<AccReal>, 3> force;
     std::array<std::vector<StorageReal>, 3> probe_positions;
     std::vector<int> predictor_species;
@@ -1396,6 +1457,14 @@ struct DFTB2::Workspace {
         if (owner->multiplicity == 1 || !owner->shell_resolved_spin)
             shells.reset();
         if (owner->multiplicity == 1) {
+            // Both molecular SK sets have at most four orbitals per atom.
+            owner->occupations_.reserve(4 * static_cast<std::size_t>(n));
+            if (owner->electronic_temperature > 0 && n > 0) {
+                if (owner->sk_set == DftbSkSet::ThreeOb)
+                    prepare_filling(frame, element_3ob);
+                else if (owner->sk_set == DftbSkSet::MioSketch)
+                    prepare_filling(frame, element_row);
+            }
             atomic_w.assign(n, 0.0);
             spin_species.assign(species, species + n);
             return;
@@ -1598,6 +1667,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted(
     if (n_occ > n_ao)
         throw std::runtime_error("DFTB2: n_occ exceeds basis size");
     prepare_gamma(n_at, n_ao, false);
+    pairs = n_occ;
     build_h0_s(n_at, n_ao, el, ao0, type, x, y, z, box, gam.periodic(), H0, S);
 
     const std::size_t n = static_cast<std::size_t>(n_at);
@@ -1629,9 +1699,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted(
         },
         [&] {
             eigen->diagonalize(H, eps);
-            // TD-DFTB also consumes the virtual orbitals.
-            eigen->backtransform(H, n_ao);
-            build_density(C, n_ao, n_occ, 2.0, P);
+            restricted_density(n_ao, n_occ, 1. / kHa2eV);
         },
         [&] {
             ps_diagonal(P, S, n_ao, ps_diag);
@@ -1664,8 +1732,8 @@ SccResult DFTB2::Workspace::scc_energy_restricted(
     const double e_rep =
         repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
     double e_band = 0;
-    for (int o = 0; o < n_occ; ++o)
-        e_band += 2.0 * eps(o);
+    for (int o = 0; o < (filling ? n_ao : n_occ); ++o)
+        e_band += (filling ? filling->occ[o] : 2.) * eps(o);
 
     SccResult out;
     // E = Tr(ρH⁰) + E² + E_rep. NOT E_band − E²: the band energy is
@@ -2382,21 +2450,29 @@ double DFTB2::Workspace::launch_mio(
         return energy;
 
     double stress_buf[6] = {0, 0, 0, 0, 0, 0};
-    if (occ.unrestricted)
-        analytic_forces_stress(n_at, n_ao, res.n_alpha, res.n_beta, el, ao0,
-                               type, x, y, z, f.box, gam, res.dq, out_spin,
-                               spin_w_ev, *res.Ca, *res.Cb, *res.eps_a,
-                               *res.eps_b, fx, fy, fz, with_forces,
-                               with_stress ? stress_buf : nullptr, P, Pb,
-                               shells ? &*shells : nullptr);
-    else {
-        // Restricted: C^α = C^β = C, ε^α = ε^β = ε, n_α = n_β = n_occ,
-        // m ≡ 0 ⇒ P^α = P^β = P/2, W^α = W^β = W/2.
-        // Keep the xtensor expression lazy so only contracted entries are scaled.
+    // The gradient uses pair derivatives and the converged densities only.
+    // Reuse H0 and S after their last read in the SCC energy.
+    auto& Wa = H0;
+    auto& Wb = S;
+    if (occ.unrestricted) {
+        weighted_density(*res.Ca, *res.eps_a, n_ao, res.n_alpha, 1., Wa,
+                         scaled);
+        weighted_density(*res.Cb, *res.eps_b, n_ao, res.n_beta, 1., Wb, scaled);
+        analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, res.dq,
+                               out_spin, spin_w_ev, Wa, Wb, fx, fy, fz,
+                               with_forces, with_stress ? stress_buf : nullptr,
+                               P, Pb, shells ? &*shells : nullptr);
+    } else {
+        // Both spin channels share half of the restricted P and W.
+        if (filling) {
+            filling->density(*res.C, Wa, true);
+            Wa *= 0.5 * kHa2eV;
+        } else {
+            weighted_density(*res.C, *res.eps, n_ao, res.n_occ, 1., Wa, scaled);
+        }
         const auto half_density = 0.5 * P;
-        analytic_forces_stress(n_at, n_ao, res.n_occ, res.n_occ, el, ao0, type,
-                               x, y, z, f.box, gam, res.dq, res.spin, spin_w_ev,
-                               *res.C, *res.C, *res.eps, *res.eps, fx, fy, fz,
+        analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, res.dq,
+                               res.spin, spin_w_ev, Wa, Wa, fx, fy, fz,
                                with_forces, with_stress ? stress_buf : nullptr,
                                half_density, half_density);
     }
@@ -2426,6 +2502,7 @@ Scc3obResult DFTB2::Workspace::scc_3ob(
     };
 
     prepare_gamma(n_at, n_ao, false);
+    pairs = n_occ;
     H0.fill(0.0);
     S.fill(0.0);
 
@@ -2486,8 +2563,7 @@ Scc3obResult DFTB2::Workspace::scc_3ob(
         },
         [&] {
             eigen->diagonalize(H, eps);
-            eigen->backtransform(H, n_ao);
-            build_density(C, n_ao, n_occ, 2.0, P);
+            restricted_density(n_ao, n_occ, 1.);
         },
         [&] {
             ps_diagonal(P, S, n_ao, ps_diag);
@@ -2541,8 +2617,8 @@ Scc3obResult DFTB2::Workspace::scc_3ob(
         }
 
     double e_band = 0;
-    for (int o = 0; o < n_occ; ++o)
-        e_band += 2.0 * eps(o);
+    for (int o = 0; o < (filling ? n_ao : n_occ); ++o)
+        e_band += (filling ? filling->occ[o] : 2.) * eps(o);
 
     Scc3obResult out;
     out.energy_ha = e_h0 + e_scc + e_repulsive;
@@ -2619,10 +2695,13 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double scc_tol,
         if (!force_3ob || !force_3ob->fits(n_ao, res.n_occ))
             throw std::invalid_argument("DFTB2(ThreeOb): rebuild after "
                                         "changing the basis or occupation");
+        if (filling)
+            filling->density(*res.C, force_3ob->W, true);
         analytic_forces_3ob(*force_3ob, n_at, n_ao, res.n_occ, el, ao0, Z, xb,
                             yb, zb, out_dq, *res.C, *res.eps, fx, fy, fz,
                             with_forces, with_stress ? stress_buf : nullptr,
-                            f.box.volume(), nullptr, dV, P);
+                            f.box.volume(), nullptr, dV, P, nullptr,
+                            filling.has_value());
         if (with_stress) {
             for (int v = 0; v < 6; ++v) {
                 out_stress[static_cast<std::size_t>(v)] = stress_buf[v];
@@ -2632,12 +2711,22 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double scc_tol,
     return energy;
 }
 
-DFTB2::DFTB2(DftbSkSet set, int net_charge, int spin_multiplicity)
+DFTB2::DFTB2(DftbSkSet set, int net_charge, int spin_multiplicity,
+             double temperature, bool atm)
     : sk_set(set), charge(net_charge), multiplicity(spin_multiplicity),
+      electronic_temperature(temperature), d3_atm(atm),
       workspace_(std::make_unique<Workspace>(*this)) {
+    if (!std::isfinite(temperature) || temperature < 0
+        || (temperature > 0 && multiplicity != 1))
+        throw std::invalid_argument(
+            "DFTB2: electronic temperature must be finite and nonnegative [K], "
+            "positive only for singlets");
     cpu::Driver<ATV::scc::Phase>::build();
 }
 
+double DFTB2::electron_count() const {
+    return std::accumulate(occupations_.begin(), occupations_.end(), 0.);
+}
 DFTB2::~DFTB2() {
     if (attached_runtime_)
         destroy_on(*attached_runtime_);
@@ -2654,15 +2743,19 @@ DFTB2::DFTB2(DFTB2&& other)
       ewald_cutoff(std::move(other.ewald_cutoff)),
       ewald_accuracy(std::move(other.ewald_accuracy)),
       charge(std::move(other.charge)),
-      multiplicity(std::move(other.multiplicity)), d3(std::move(other.d3)),
-      d3_periodic(std::move(other.d3_periodic)),
-      d3_cutoff(std::move(other.d3_cutoff)), d3_s6(std::move(other.d3_s6)),
-      d3_s8(std::move(other.d3_s8)), d3_a1(std::move(other.d3_a1)),
-      d3_a2(std::move(other.d3_a2)), k_mesh(std::move(other.k_mesh)),
+      multiplicity(std::move(other.multiplicity)),
+      electronic_temperature(other.electronic_temperature),
+      d3(std::move(other.d3)), d3_periodic(std::move(other.d3_periodic)),
+      d3_atm(other.d3_atm), d3_cutoff(std::move(other.d3_cutoff)),
+      d3_s6(std::move(other.d3_s6)), d3_s8(std::move(other.d3_s8)),
+      d3_a1(std::move(other.d3_a1)), d3_a2(std::move(other.d3_a2)),
+      k_mesh(std::move(other.k_mesh)),
       k_time_reversal(std::move(other.k_time_reversal)),
       u_eff(std::move(other.u_eff)), spin_w_ha(std::move(other.spin_w_ha)),
       shell_resolved_spin(std::move(other.shell_resolved_spin)),
       workspace_(std::move(other.workspace_)),
+      occupations_(std::move(other.occupations_)), entropy_(other.entropy_),
+      internal_energy_(other.internal_energy_),
       energy_(std::move(other.energy_)), e_band_(std::move(other.e_band_)),
       e_scc_(std::move(other.e_scc_)), e_rep_(std::move(other.e_rep_)),
       e_disp_(std::move(other.e_disp_)), e_u_(std::move(other.e_u_)),
@@ -2699,11 +2792,13 @@ DFTB2& DFTB2::predictor(int order) & {
 void DFTB2::reset_predictor() { workspace_->recorded = workspace_->next = 0; }
 
 void DFTB2::build_on(Runtime& rt) {
+    workspace_->prepare_dispersion(rt.frame());
     workspace_->prepare_spin(rt.frame());
     cpu::Driver<ATV::scc::Phase>::build_on(rt);
 }
 
 void DFTB2::prepare(const BuildContext& ctx) {
+    workspace_->prepare_dispersion(ctx.frame);
     workspace_->prepare_spin(ctx.frame);
     cpu::Driver<ATV::scc::Phase>::build();
 }
@@ -2722,6 +2817,7 @@ void DFTB2::destroy(const DestroyContext& ctx) {
 }
 
 void DFTB2::run(const Frame& frame) {
+    workspace_->prepare_dispersion(frame);
     compute(frame, false, false, true, nullptr);
 }
 
@@ -2731,6 +2827,7 @@ void DFTB2::run(Frame& frame) {
                            [&](Frame& native) { run(native); });
         return;
     }
+    workspace_->prepare_dispersion(frame);
     compute(frame, false, false, true, nullptr);
     publish(frame, false, false, false);
 }
@@ -2741,7 +2838,7 @@ void DFTB2::forces(Frame& frame) {
                            [&](Frame& native) { forces(native); });
         return;
     }
-    workspace_->prepare_force_3ob(frame);
+    workspace_->prepare_dispersion(frame);
     compute(frame, true, false, true, nullptr);
     publish(frame, true, false, false);
 }
@@ -2762,6 +2859,7 @@ std::array<double, 6> DFTB2::stress(Frame& frame) {
         return result;
     }
     workspace_->prepare_force_3ob(frame);
+    workspace_->prepare_dispersion(frame);
     compute(frame, false, true, true, nullptr);
     publish(frame, false, true, false);
     auto result = last_stress_;
@@ -2829,6 +2927,8 @@ void DFTB2::publish(Frame& frame, bool forces, bool stress,
 
 void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
                     bool history_step, Runtime* host) {
+    if (d3_atm && !d3)
+        throw std::invalid_argument("DFTB2: d3_atm requires d3=true");
     if (units::needs_conversion(f, "electronic")) {
         auto native = units::convert(f, "electronic");
         std::optional<Runtime::ScopedFrame> binding;
@@ -2837,10 +2937,14 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         compute(native, want_forces, want_stress, history_step, host);
         return;
     }
+    occupations_.clear();
+    entropy_ = internal_energy_ = 0;
     bool success = false;
     auto invalidate = [&] {
         if (!success) {
             energy_ = std::numeric_limits<double>::quiet_NaN();
+            occupations_.clear();
+            entropy_ = internal_energy_ = 0;
             last_dq_.clear();
             last_spin_.clear();
             mutable_outer_status().reset();
@@ -2900,6 +3004,12 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
                 + std::to_string(k_mesh[static_cast<std::size_t>(d)]) + ")");
     const bool multi_k = k_mesh[0] > 1 || k_mesh[1] > 1 || k_mesh[2] > 1;
     const bool lattice_bc = boundary == DftbBoundary::lattice;
+    if (electronic_temperature > 0
+        && (lattice_bc || multi_k || any_u || d3_periodic
+            || shell_resolved_spin))
+        throw std::invalid_argument(
+            "DFTB2: Fermi filling requires restricted Gamma cluster without +U "
+            "or periodic dispersion and with shell_resolved_spin=false");
     if (multi_k && !lattice_bc)
         throw std::runtime_error(
             "DFTB2: k_mesh beyond Gamma needs boundary=lattice — a cluster "
@@ -2978,6 +3088,8 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         if (multiplicity != 1 || charge != 0)
             throw std::runtime_error(
                 "DFTB2(ThreeOb): open-shell/charge not supported on this path");
+        if (want_forces && !host)
+            w.prepare_force_3ob(f);
         energy_ = workspace_->launch_3ob(
             f, scc_tol, max_scc, mix_beta, scc_forces, want_stress, last_dq_,
             last_stress_, scc_residual_, scc_iterations_, terms, host);
@@ -3115,7 +3227,7 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         std::vector<std::array<double, 3>> pos(static_cast<std::size_t>(n_at));
         for (int a = 0; a < n_at; ++a) {
             const int zi = type[a];
-            if (!dispersion::D3Params::supports_element(zi))
+            if (zi != 1 && zi != 6 && zi != 7 && zi != 8)
                 throw std::runtime_error(
                     "DFTB2 D3: element Z=" + std::to_string(zi)
                     + " is not in the in-tree D3 table (no fallback)");
@@ -3137,12 +3249,17 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
             cell[2] = f.box.length(2) * units::kAngstromInBohr;
             periodic = true;
         }
-        if (!(d3_cutoff > 0.0))
-            throw std::runtime_error("DFTB2 D3: d3_cutoff must be positive");
+        if (!(d3_cutoff > 0.0) || !std::isfinite(d3_cutoff))
+            throw std::runtime_error(
+                "DFTB2 D3: d3_cutoff must be positive and finite");
+        if (!workspace_->dispersion_params)
+            throw std::runtime_error(
+                "D3 was enabled after setup, rebuild DFTB2");
         const gpw::D3Result res = gpw::dftd3_pbe_bj(
-            Z, pos, cell, periodic, dispersion::D3Params{},
+            Z, pos, cell, periodic, *workspace_->dispersion_params,
             d3_cutoff * units::kAngstromInBohr, d3_s6, d3_s8, d3_a1, d3_a2,
-            /*cp2k_cn=*/false, /*calculate_c9=*/false);
+            /*cp2k_cn=*/false, d3_atm, &workspace_->atm,
+            /*energy_only=*/!want_forces && !want_stress);
 
         e_disp_ = res.energy * units::kHartreeInEv;
         energy_ += e_disp_;
@@ -3188,6 +3305,15 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         for (std::size_t v = 3; v < last_stress_.size(); ++v)
             last_stress_[v] *= 0.5;
 
+    internal_energy_ = energy_;
+    if (w.filling) {
+        entropy_ = w.filling->entropy;
+        energy_ -= w.filling->ts_eh() * kHa2eV;
+        occupations_ = w.filling->occ;
+    } else if (!multi_k && multiplicity == 1) {
+        occupations_.assign(w.eps.size(), 0.);
+        std::fill_n(occupations_.begin(), w.pairs, 2.);
+    }
     if (!std::isfinite(energy_))
         throw std::runtime_error("DFTB2: non-finite total energy");
     for (double q : last_dq_)
@@ -3293,6 +3419,9 @@ internal::CasidaRoots::CasidaRoots(const TdDftbResult& response, int n_states) {
 TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
                               TdDftbChannel channel, int n_occ_window,
                               int n_virt_window, double coupling_scale) const {
+    if (electronic_temperature > 0)
+        throw std::invalid_argument(
+            "TD-DFTB requires zero electronic temperature");
     if (units::needs_conversion(frame, "electronic"))
         return td_casida(units::convert(frame, "electronic"), n_states, channel,
                          n_occ_window, n_virt_window, coupling_scale);

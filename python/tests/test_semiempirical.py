@@ -875,6 +875,37 @@ def test_gfn2_single_point_publishes_in_frame_order():
         method.last_energy = 0
 
 
+@pytest.mark.parametrize("order", [[0, 1], [1, 0]])
+def test_gfn2_single_point_hydrogen_fluoride(order):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box.cube(20.0)
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.array([1, 9], dtype=np.uint32)[order])
+    atoms.insert("mass", np.array([1.008, 18.998403163])[order])
+    atoms.insert("x", np.array([0.0, 1.12])[order])
+    for axis in "yz":
+        atoms.insert(axis, np.zeros(2))
+    frame["atoms"] = atoms
+    method = av.GFN2()
+    method.with_forces = True
+    av.single_point(frame, method)
+    assert frame.meta["energy"] == pytest.approx(method.last_energy)
+    q = frame["atoms"]["charge"]
+    np.testing.assert_allclose(q, method.last_mulliken_dq, atol=1e-12)
+    assert abs(sum(q)) < 1e-12
+    h, f = order
+    assert q[h] > 0 > q[f]
+    assert frame["atoms"]["fx"][h] > 0 > frame["atoms"]["fx"][f]
+
+
+def test_gfn2_single_point_rejects_neon():
+    frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
+    frame["atoms"]["atomic_number"] = np.array([10, 1, 1], dtype=np.uint32)
+    with pytest.raises(RuntimeError, match="unsupported element Z=10"):
+        av.single_point(frame, av.GFN2())
+
+
 def test_gfn2_single_point_rejects_invalid_occupations(ch4_frame):
     with pytest.raises(RuntimeError, match="odd"):
         av.single_point(ch4_frame, av.GFN2(charge=1))

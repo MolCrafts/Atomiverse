@@ -1,0 +1,7 @@
+chapter = "sampling.md"
+label = "REST2 solute tempering"
+scope = "Four energies, replayed exchange, forces and virials for cutoff LJ, direct Coulomb and tempered harmonic bonds."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public Rest2 replay against OpenMM Reference in regressions/path/rest2."

@@ -72,6 +72,7 @@ TEST(DeviceBandSolver, FillFermiSharesChemicalPotentialAcrossSpinChannels) {
     EXPECT_NEAR(result.mu, 0., 1e-13);
     EXPECT_NEAR(result.charge, 2., 1e-13);
     EXPECT_NEAR(result.magnetization, 1.5, 1e-13);
+    EXPECT_NEAR(result.beta, .25, 1e-13);
     EXPECT_NEAR(values[1], .75, 1e-13);
     EXPECT_NEAR(values[2], .25, 1e-13);
     EXPECT_NEAR(result.band, -1000. - .5 * std::log(3.), 1e-12);
@@ -100,6 +101,7 @@ TEST(DeviceBandSolver, FillFermiSpansBlocksAndClearsEntropyForEmptyBeta) {
                                        cudaMemcpyDeviceToHost, r.stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(r.stream));
         ASSERT_EQ(result.failure, 0);
+        EXPECT_NEAR(result.beta, alpha < 0 ? bands / 2. : 0., 1e-10);
         EXPECT_NEAR(result.charge, bands, 1e-10);
         EXPECT_NEAR(result.band, -2 * bands, 1e-10);
         EXPECT_NEAR(result.magnetization, alpha < 0 ? 0 : bands, 1e-10);

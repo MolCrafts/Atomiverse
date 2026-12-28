@@ -613,7 +613,11 @@ KsEnergyView KsChainDevice::run(const DeviceProduct* d_prods, int nprod,
     check_cuda(cudaMemsetAsync(d_rho_, 0, bytes, stream_), "zero rho");
 
     // 1. Collocate products → ρ
-    collocate_products(coll_grid_, d_prods, nprod, d_rho_, stream_);
+    // n_tot is unused until the density is complete.
+    check_cuda(cudaMemsetAsync(d_n_tot_, 0, bytes, stream_),
+               "zero density residuals");
+    collocate_products(coll_grid_, d_prods, nprod, d_rho_, stream_,
+                       reinterpret_cast<unsigned long long*>(d_n_tot_));
 
     // Reuse run_from_rho body from the density we just built (copy is identity
     // source = d_rho_; use internal path via temporary self-copy avoided —

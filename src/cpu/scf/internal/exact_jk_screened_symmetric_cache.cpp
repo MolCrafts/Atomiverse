@@ -45,6 +45,10 @@ void ExactJK::ScreenedCache::prepare(const ShellBlockPairList& pairs, int n) {
             skipped += ab + 1;
     p.resize(bounds.size());
     exchange.resize(nao * nao);
+    panel.resize(nao * nao);
+    partial.resize(omp_get_max_threads());
+    for (auto& matrix : partial)
+        matrix.reserve(nao * nao);
     active_pairs.reserve(bounds.size()
                          - std::count(bounds.begin(), bounds.end(), 0.));
     std::size_t row = 0;

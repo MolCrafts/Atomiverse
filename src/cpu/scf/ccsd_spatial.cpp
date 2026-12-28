@@ -22,6 +22,7 @@
 
 #include <omp.h>
 #include <xtensor/containers/xtensor.hpp>
+#include <xtensor/views/xview.hpp>
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
@@ -33,7 +34,8 @@ namespace scf {
 
 CcsdSpatialCycle::CcsdSpatialCycle(const internal::IntegralView& ints,
                                    const SlaterDeterminant& det,
-                                   double e_scf_ha, bool diis_on, bool cc2_on) {
+                                   double e_scf_ha, bool diis_on, bool cc2_on,
+                                   int frozen) {
     using Spin = SlaterDeterminant::Spin;
     if (!std::isfinite(e_scf_ha))
         throw std::invalid_argument(
@@ -58,8 +60,14 @@ CcsdSpatialCycle::CcsdSpatialCycle(const internal::IntegralView& ints,
         throw std::invalid_argument(
             "ccsd_energy_spatial: GHF (spinor) reference is not supported.");
 
-    const xt::xtensor<double, 2> C = det.coefficients(Spin::alpha);
     no = det.n_electrons(Spin::alpha);
+    if (frozen < 0 || frozen >= no)
+        throw std::invalid_argument(
+            "CCSD: frozen must leave at least one occupied orbital");
+    no -= frozen;
+    const auto& coeff = det.coefficients(Spin::alpha);
+    const xt::xtensor<double, 2> C =
+        xt::view(coeff, xt::all(), xt::range(frozen, coeff.shape(1)));
     const int n_mo = static_cast<int>(C.shape(1));
     nv = n_mo - no;
     if (nv <= 0) {
@@ -75,9 +83,11 @@ CcsdSpatialCycle::CcsdSpatialCycle(const internal::IntegralView& ints,
 
     std::vector<double> eo(No), ev(Nv);
     for (int i = 0; i < no; ++i)
-        eo[static_cast<std::size_t>(i)] = eps(static_cast<std::size_t>(i));
+        eo[static_cast<std::size_t>(i)] =
+            eps(static_cast<std::size_t>(frozen + i));
     for (int a = 0; a < nv; ++a)
-        ev[static_cast<std::size_t>(a)] = eps(static_cast<std::size_t>(no + a));
+        ev[static_cast<std::size_t>(a)] =
+            eps(static_cast<std::size_t>(frozen + no + a));
 
     eia = xt::zeros<double>({No, Nv});
     for (int i = 0; i < no; ++i)
@@ -397,19 +407,31 @@ void CcsdSpatialCycle::update_ccsd_doubles(const xt::xtensor<double, 2>& Fvv,
              exchange.data(), ov);
     }
 
-    // Wvvvv(a,b,c,d)
-    xt::xtensor<double, 4> Wvvvv = xt::zeros<double>({Nv, Nv, Nv, Nv});
-#pragma omp parallel for
-    for (int a = 0; a < nv; ++a)
-        for (int b = 0; b < nv; ++b)
-            for (int c = 0; c < nv; ++c)
-                for (int d = 0; d < nv; ++d) {
-                    double s = VVVV(a, c, b, d);
-                    for (int k = 0; k < no; ++k)
-                        s += -OVVV(k, d, a, c) * t1(k, b)
-                             - OVVV(k, c, b, d) * t1(k, a);
-                    Wvvvv(a, b, c, d) = s;
+    // Pack (kd|ac) once per (a,c) for reuse across b. Both integrals
+    // then stream along d, preserving the occupied sum order in each row.
+    auto Wvvvv = xt::empty<double>({Nv, Nv, Nv, Nv});
+#pragma omp parallel
+    {
+        auto packed = xt::empty<double>({No, Nv});
+#pragma omp for
+        for (int a = 0; a < nv; ++a)
+            for (int c = 0; c < nv; ++c) {
+                for (int k = 0; k < no; ++k)
+                    for (int d = 0; d < nv; ++d)
+                        packed(k, d) = OVVV(k, d, a, c);
+                for (int b = 0; b < nv; ++b) {
+                    double* row = &Wvvvv(a, b, c, 0);
+                    for (int d = 0; d < nv; ++d)
+                        row[d] = VVVV(a, c, b, d);
+                    for (int k = 0; k < no; ++k) {
+                        const double ta = t1(k, a), tb = t1(k, b);
+                        for (int d = 0; d < nv; ++d)
+                            row[d] +=
+                                -packed(k, d) * tb - OVVV(k, c, b, d) * ta;
+                    }
                 }
+            }
+    }
 
     // ── T2 residual (before division) ───────────────────────────────
     t2new = xt::zeros<double>({No, No, Nv, Nv});

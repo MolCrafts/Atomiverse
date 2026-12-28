@@ -4,6 +4,7 @@
 
 #include <string>
 
+#include "atomiverse/cpu/scf/delta_scf.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
 namespace ATV {
@@ -36,6 +37,13 @@ class UKS : public MeanFieldMethod<UKS> {
         std::shared_ptr<const ATV::electronic::XcFunctional> functional,
         int charge = 0);
     std::string name() const { return "uks"; }
+
+    /// @brief Solve a vertical alpha excitation with a frozen IMOM reference.
+    /// @param frame Molecular geometry, receives accepted excited energy.
+    /// @param from Zero-based occupied alpha MO index.
+    /// @param to Zero-based virtual alpha MO index.
+    /// @return Total energies [Ha], gap [eV] and occupied projections.
+    DeltaScfResult delta_scf(Frame& frame, int from, int to);
 
   protected:
     /// @brief Occupation is taken directly from the `n_alpha` / `n_beta`

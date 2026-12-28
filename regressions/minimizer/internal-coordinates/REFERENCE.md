@@ -84,6 +84,21 @@ by Armijo with coefficient 1e-4. When predicted and observed changes are
 within 8 machine epsilons times max(1, |E|), also accept continued descent
 at the trial endpoint. Only the Cartesian criterion judges convergence.
 
+For narrow mobile Jacobians the CPU first tries a banded Cholesky solve
+of H = BᵀB. For Bx = b solve Hx = Bᵀb. For Bᵀx = b solve Hy = P b
+and return By, where P projects onto the mobile row space of B.
+Fixed columns contribute nothing. One missing pivot can represent rotation
+around the anchor axis. Back substitution from that pivot gives a candidate
+unit null vector z. Require ‖Bz‖ ≤ τ and project out z from the Cartesian
+right-hand side or solution to obtain the minimum-norm result. Both solves
+must pass the same explicit stationarity test as LSQR.
+
+For n Cartesian components and band width w, factorization takes O(nw²)
+work after linear assembly and uses O(nw) storage. Reuse the factor until
+the next Jacobian update. Limit band storage to nine doubles per mobile
+incidence. Wider bands, multiple missing pivots and failed residual checks
+use the iterative solver.
+
 Use zero-start LSQR (Paige and Saunders, ACM TOMS 8, 43–71, 1982,
 DOI 10.1145/355984.355989). For A = B or Bᵀ the numerical cutoff is
 τ = 1e-12 times the largest mobile row norm of B. Require
@@ -98,8 +113,13 @@ On CPU each atom owns a contiguous range of (row, leg) entries in
 primitive order. Fixed atoms have empty ranges. The transpose product
 gathers three components together. Both products write Ax − c y directly
 after accumulating each output, so y can hold the previous recurrence
-vector. The same operation with c = 1 forms Ax − b for the explicit
-stationarity test at every iteration. For m rows and n Cartesian components
+vector. After each rotation, LSQR estimates the normal residual norm as
+α |c φ|. When the estimate is at or below tolerance or the iteration is
+the last one, LSQR forms r = Ax − b using c = 1 and computes Aᵀr. It
+accepts the solution only if the explicit norm ‖Aᵀr‖ is within tolerance.
+Earlier iterations with an above-tolerance estimate skip both products.
+
+For m rows and n Cartesian components,
 the two solve directions share 2(m + n) + max(m, n) scratch doubles.
 Two vectors have the right-hand side length and three have the solution
 length.
@@ -210,3 +230,35 @@ forces before reducing the endpoint slope. An inactive proposal clears
 both force flags. The force callback stays on the driver stream between
 graphs. A host criterion or enclosing capture uses predicated kernels.
 The first accepted state survives all remaining scheduled retries.
+
+## Python replay and connected backbone
+
+From the repository root with OpenMM 8.6.1.dev-b399af4 run
+
+```sh
+python tools/openmm_oracle/pin_internal_chain.py tools/openmm_oracle/inputs/internal_chain.json > regressions/minimizer/internal-coordinates/chain.jsonl
+python regressions/minimizer/internal-coordinates/replay.py
+```
+
+Run the second command in the Atomiverse environment. With an MPI-enabled
+launcher also run `mpirun -np 2 atomiverse regressions/minimizer/internal-coordinates/replay.py --launcher`
+to check rejection before task dispatch.
+
+The nine original cases use inverse curvature 0.8 and the bounds above.
+The Python client forms the molecular virial from positions relative to
+atom zero and the full Cartesian forces, including reactions. The native
+client separately checks the stress accumulator. Releasing the first
+strained anchor must change the final energy by more than 1e-7 eV.
+
+The extra 24-site backbone starts from a distorted planar trans zigzag.
+Both terminal atoms are immobile. OpenMM Reference uses zero masses,
+no distance constraints and LocalEnergyMinimizer.minimize. Compare the
+minimum, since ReferenceMinimize.cpp uses Cartesian L-BFGS. The bond and
+angle spring constants in OpenMM include a factor of two and the bond
+constant also includes the squared Å/nm conversion. Each torsion has
+periodicity one and phase zero. All three primitive curvatures at equilibrium
+are unity in the Wilson metric, so the chain uses unit inverse curvature.
+Use 1e-7 eV/Å for the force tolerance (converted to kJ/mol/nm for OpenMM).
+Atomiverse also checks both displacements at 1e-7 Å and energy change at
+1e-12 eV. Require convergence before 1000 steps, energy within 1e-7 eV
+and each force within 1e-6 eV/Å, including after fresh evaluation.

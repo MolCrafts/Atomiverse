@@ -111,79 +111,8 @@ void PairLJCutTip4pCut::build(const BuildContext& ctx) {
         const int n_owners = ctx.frame.nlocal();
         special_.rebuild(ctx.frame, n_owners);
     }
-    n_sites_ = 0;
-    sites_source_ = nullptr;
-    sites_version_ = 0;
+    sites_.sites_source_ = nullptr;
     filtered_version_ = 0;
-}
-
-void PairLJCutTip4pCut::ensure_sites_(const Frame& f,
-                                      const md::PairList& pairs) {
-    const int n = f.n_total();
-    const int* type = f.span(kAtom_type).data();
-    const TagInt* tag = f.span(kAtom_tag).data();
-    const auto& index = f.meta.get(kTagIndex);
-    const StorageReal* x = f.span(kAtom_x).data();
-    const StorageReal* y = f.span(kAtom_y).data();
-    const StorageReal* z = f.span(kAtom_z).data();
-    const auto& box = f.box;
-
-    // Resolve H partners once per neighbor build: a rebuild is the only
-    // point where exchange / atom sort / borders renumber rows, and a sort
-    // keeps the row count, so the count alone cannot detect it (LAMMPS
-    // src/MOLECULE/pair_lj_cut_tip4p_cut.cpp resets hneigh when
-    // neighbor->ago == 0). M-site coordinates are always refreshed.
-    if (n_sites_ != n || h1_.empty() || sites_source_ != &pairs
-        || sites_version_ != pairs.version) {
-        n_sites_ = n;
-        sites_source_ = &pairs;
-        sites_version_ = pairs.version;
-        h1_.assign(n, -1);
-        h2_.assign(n, -1);
-        is_O_.assign(n, 0);
-        mx_.assign(n, 0.0);
-        my_.assign(n, 0.0);
-        mz_.assign(n, 0.0);
-
-        for (int i = 0; i < n; ++i) {
-            if (type[i] != type_O_)
-                continue;
-            is_O_[i] = 1;
-            const TagInt t = tag[i];
-            auto it1 = index.find(t + 1);
-            auto it2 = index.find(t + 2);
-            if (it1 == index.end() || it2 == index.end())
-                throw std::runtime_error(
-                    "PairLJCutTip4pCut: TIP4P hydrogen missing for oxygen tag "
-                    "(need consecutive tags t, t+1, t+2)");
-            const int iH1 = it1->second;
-            const int iH2 = it2->second;
-            if (type[iH1] != type_H_ || type[iH2] != type_H_)
-                throw std::runtime_error("PairLJCutTip4pCut: TIP4P hydrogen "
-                                         "has incorrect atom type");
-            h1_[i] = iH1;
-            h2_[i] = iH2;
-        }
-    }
-
-    for (int i = 0; i < n; ++i) {
-        if (!is_O_[i])
-            continue;
-        const int iH1 = h1_[i];
-        const int iH2 = h2_[i];
-        // Closest-image H relative to O (LAMMPS domain->closest_image).
-        double dx1 = x[iH1] - x[i];
-        double dy1 = y[iH1] - y[i];
-        double dz1 = z[iH1] - z[i];
-        box.min_image(dx1, dy1, dz1);
-        double dx2 = x[iH2] - x[i];
-        double dy2 = y[iH2] - y[i];
-        double dz2 = z[iH2] - z[i];
-        box.min_image(dx2, dy2, dz2);
-        mx_[i] = x[i] + alpha_ * 0.5 * (dx1 + dx2);
-        my_[i] = y[i] + alpha_ * 0.5 * (dy1 + dy2);
-        mz_[i] = z[i] + alpha_ * 0.5 * (dz1 + dz2);
-    }
 }
 
 void PairLJCutTip4pCut::rebuild_filtered_list_(const Frame& f,
@@ -236,7 +165,10 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
     }
     const auto& pairs = *ctx.runtime.md.pair_list;
 
-    ensure_sites_(f, pairs);
+    // Cutoff water also caches the halo, whose size follows list rebuilds.
+    if (sites_.h1_.size() < static_cast<std::size_t>(f.n_total()))
+        sites_.resize_sites(f.n_total());
+    sites_.refresh(f, f.n_total(), type_O_, type_H_, alpha_, &pairs);
 
     const bool use_filtered = any_special_;
     if (use_filtered
@@ -311,9 +243,9 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
         // Charge site for i: M if oxygen, else real position.
         double x1x = xi, x1y = yi, x1z = zi;
         if (itype == type_O) {
-            x1x = mx_[i];
-            x1y = my_[i];
-            x1z = mz_[i];
+            x1x = sites_.mx_[i];
+            x1y = sites_.my_[i];
+            x1z = sites_.mz_[i];
         }
 
         const int jnum = numneigh[i];
@@ -359,9 +291,9 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
             if (rsq < cut_coul_plus_sq) {
                 double x2x = x_ptr[j], x2y = y_ptr[j], x2z = z_ptr[j];
                 if (jtype == type_O) {
-                    x2x = mx_[j];
-                    x2y = my_[j];
-                    x2z = mz_[j];
+                    x2x = sites_.mx_[j];
+                    x2y = sites_.my_[j];
+                    x2z = sites_.mz_[j];
                 }
                 double cdx = x1x - x2x;
                 double cdy = x1y - x2y;
@@ -411,7 +343,7 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
                         fyt[i] += fOy;
                         fzt[i] += fOz;
                     }
-                    const int iH1 = h1_[i], iH2 = h2_[i];
+                    const int iH1 = sites_.h1_[i], iH2 = sites_.h2_[i];
                     if (ctx.forces_requested) {
                         fxt[iH1] += fHx;
                         fyt[iH1] += fHy;
@@ -444,7 +376,7 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
                         fyt[j] += fOy;
                         fzt[j] += fOz;
                     }
-                    const int jH1 = h1_[j], jH2 = h2_[j];
+                    const int jH1 = sites_.h1_[j], jH2 = sites_.h2_[j];
                     if (ctx.forces_requested) {
                         fxt[jH1] += fHx;
                         fyt[jH1] += fHy;
@@ -466,15 +398,7 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
 
 void PairLJCutTip4pCut::destroy(const DestroyContext&) {
     special_.clear();
-    h1_.clear();
-    h2_.clear();
-    is_O_.clear();
-    mx_.clear();
-    my_.clear();
-    mz_.clear();
-    n_sites_ = 0;
-    sites_source_ = nullptr;
-    sites_version_ = 0;
+    sites_ = {};
     filtered_neighbors_.clear();
     filtered_entries_.clear();
     filtered_scale_.clear();

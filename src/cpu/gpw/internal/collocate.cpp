@@ -251,33 +251,61 @@ build_compact_basis_grid(const UniformGrid& grid,
         }
     }
 
-    // Stable counting sort directly from the buckets into CSR. Reuse
-    // each count as the next free slot once its row extent is known.
+    // Count directly from contiguous groups of basis buckets. Bound the
+    // extra cursor storage by both the grid scratch budget and the number
+    // of entries, so sparse grids need only one full row of counts.
     const long ng = grid.npts();
-    std::vector<std::size_t> cursor(static_cast<std::size_t>(ng), 0);
+    std::size_t total = 0;
     for (const auto& bucket : per_u)
-        for (const auto& sample : bucket)
-            ++cursor[sample.g];
+        total += bucket.size();
+    long groups = device::block_reduce_chunks(ng * sizeof(std::size_t));
+#ifdef _OPENMP
+    groups = std::min<long>(groups, omp_get_max_threads());
+#else
+    groups = 1;
+#endif
+    if (ng > 0)
+        groups = std::min<long>(groups, 1 + total / ng);
+    const device::ChunkedRange ranges(nb, groups);
+    std::vector<std::vector<std::size_t>> cursor(ranges.chunks());
+#pragma omp parallel for
+    for (long c = 0; c < ranges.chunks(); ++c) {
+        auto& counts = cursor[c];
+        counts.resize(ng);
+        for (long u = ranges.begin(c); u < ranges.end(c); ++u)
+            for (const auto& entry : per_u[u])
+                ++counts[entry.g];
+    }
 
     CompactBasisGrid cbg;
     cbg.npts = ng;
     cbg.weight = grid.weight();
     cbg.off.push_back(0);
+    std::size_t run = 0;
     for (long g = 0; g < ng; ++g) {
-        const auto count = cursor[g];
-        if (count == 0)
-            continue;
-        cursor[g] = cbg.off.back();
-        cbg.gidx.push_back(g);
-        cbg.off.push_back(cursor[g] + count);
+        // Prefix the group counts in place. Each group now owns a disjoint
+        // span of this point's row, in ascending basis order.
+        for (auto& counts : cursor) {
+            const auto count = counts[g];
+            counts[g] = run;
+            run += count;
+        }
+        if (run != cbg.off.back()) {
+            cbg.gidx.push_back(g);
+            cbg.off.push_back(run);
+        }
     }
-    cbg.fu.resize(cbg.off.back());
-    cbg.fv.resize(cbg.off.back());
-    for (int u = 0; u < nb; ++u) {
-        for (const auto& sample : per_u[u]) {
-            const auto pos = cursor[sample.g]++;
-            cbg.fu[pos] = u;
-            cbg.fv[pos] = sample.v;
+    cbg.fu.resize(total);
+    cbg.fv.resize(total);
+#pragma omp parallel for
+    for (long c = 0; c < ranges.chunks(); ++c) {
+        auto& next = cursor[c];
+        for (long u = ranges.begin(c); u < ranges.end(c); ++u) {
+            for (const auto& entry : per_u[u]) {
+                const auto pos = next[entry.g]++;
+                cbg.fu[pos] = static_cast<int>(u);
+                cbg.fv[pos] = entry.v;
+            }
         }
     }
     // Coalesce duplicate (g, u) entries. A window wider than the box maps
@@ -345,6 +373,45 @@ inline void symmetrize_packed(double* V, int nbasis) {
             V[static_cast<std::size_t>(v) * nbasis + u] = row_u[v];
     }
 }
+
+// Pack neighbouring points as columns of a local basis matrix X. Only
+// functions present in the tile enter the contraction. Keep the CSR walk
+// when padding would more than double the number of basis pairs.
+struct SparseBasisTile {
+    static constexpr int width = 64;
+    std::vector<int> index, active;
+    std::vector<double> x, y, matrix;
+
+    explicit SparseBasisTile(int nb) : index(nb, -1) {}
+
+    bool pack(const CompactBasisGrid& grid, long first, int count) {
+        for (int u : active)
+            index[u] = -1;
+        active.clear();
+        std::size_t pairs = 0;
+        for (long a = first; a < first + count; ++a) {
+            const auto k = grid.off[a + 1] - grid.off[a];
+            pairs += k * k;
+            for (auto i = grid.off[a]; i < grid.off[a + 1]; ++i) {
+                const int u = grid.fu[i];
+                if (index[u] < 0) {
+                    index[u] = static_cast<int>(active.size());
+                    active.push_back(u);
+                }
+            }
+        }
+        const auto n = active.size();
+        if (!n || n * n * count > 2 * pairs)
+            return false;
+        x.assign(n * count, 0.0);
+        y.resize(n * count);
+        matrix.resize(n * n);
+        for (int g = 0; g < count; ++g)
+            for (auto i = grid.off[first + g]; i < grid.off[first + g + 1]; ++i)
+                x[g * n + index[grid.fu[i]]] = grid.fv[i];
+        return true;
+    }
+};
 
 // Triangle accumulate into upper of nb×nb over one contiguous χ run:
 // V += vw · φφᵀ. Callers pass the CSR span directly (`cbg.fu.data() + s`).
@@ -599,42 +666,97 @@ std::vector<double> collocate_density(const CompactBasisGrid& cbg, int nbasis,
                 const auto& tile = cbg.tiles[t];
                 if (tile.functions.empty())
                     continue;
-                work.apply(tile, tile.functions, nbasis, P);
-                const auto m = tile.points.size();
+                // In diag(X P X^T), each off-diagonal block and its
+                // transpose multiply the same pair of basis values. Fold
+                // their coefficients together and keep diagonal blocks dense.
+                const int m = tile.points.size(), n = tile.functions.size();
                 double acc[extent[0] * extent[1] * extent[2]]{};
-                for (std::size_t j = 0; j < tile.functions.size(); ++j)
-                    for (std::size_t i = 0; i < m; ++i)
-                        acc[i] +=
-                            tile.values[j * m + i] * work.projected[j * m + i];
-                for (std::size_t i = 0; i < m; ++i)
+                constexpr int block = 48;
+                for (int first = 0; first < n; first += block) {
+                    const int cols = std::min(block, n - first);
+                    const int rows = n - first;
+                    const double* values = tile.values.data() + first * m;
+                    work.local.resize(static_cast<std::size_t>(cols) * rows);
+                    work.projected.resize(m * cols);
+                    for (int j = 0; j < cols; ++j) {
+                        const std::size_t u = tile.functions[first + j];
+                        auto* column = work.local.data() + j * rows;
+                        for (int i = 0; i < rows; ++i)
+                            column[i] =
+                                P[u * nbasis + tile.functions[first + i]];
+                        for (int i = cols; i < rows; ++i) {
+                            const std::size_t v = tile.functions[first + i];
+                            column[i] += P[v * nbasis + u];
+                        }
+                    }
+                    linalg::internal::gemm('N', 'N', m, cols, rows, 1., values,
+                                           m, work.local.data(), rows, 0.,
+                                           work.projected.data(), m);
+                    for (int j = 0; j < cols; ++j)
+                        for (int i = 0; i < m; ++i)
+                            acc[i] +=
+                                values[j * m + i] * work.projected[j * m + i];
+                }
+                for (int i = 0; i < m; ++i)
                     rho[tile.points[i]] = acc[i];
             }
         }
         return rho;
     }
     const long na = static_cast<long>(cbg.gidx.size());
-    // The CSR span [s,e) is already the contiguous χ run the triangle wants, so
-    // it is read in place — copying it into scratch first only adds O(k) stores
-    // per active point and removes no indirection.
-#pragma omp parallel for schedule(dynamic, 64)
-    for (long a = 0; a < na; ++a) {
-        const std::size_t s = cbg.off[static_cast<std::size_t>(a)];
-        const std::size_t k = cbg.off[static_cast<std::size_t>(a) + 1] - s;
-        const int* fu = cbg.fu.data() + s;
-        const double* fv = cbg.fv.data() + s;
-        // ρ(g) = Σ_uv P_uv χ_u χ_v with P symmetric → diagonal + 2×upper.
-        double acc = 0.0;
-        for (std::size_t ia = 0; ia < k; ++ia) {
-            const int u = fu[ia];
-            const double va = fv[ia];
-            const double* Pu = &P[static_cast<std::size_t>(u) * nbasis];
-            acc += va * va * Pu[u];
-            double s2 = 0.0;
-            for (std::size_t ib = ia + 1; ib < k; ++ib)
-                s2 += Pu[fu[ib]] * fv[ib];
-            acc += 2.0 * va * s2;
+#pragma omp parallel
+    {
+        SparseBasisTile tile(nbasis);
+#pragma omp for schedule(dynamic, 1)
+        for (long first = 0; first < na; first += SparseBasisTile::width) {
+            const int count = static_cast<int>(
+                std::min<long>(SparseBasisTile::width, na - first));
+            if (tile.pack(cbg, first, count)) {
+                // rho = diag(X^T P X). Use the same symmetric upper triangle as CSR.
+                const int n = static_cast<int>(tile.active.size());
+                for (int j = 0; j < n; ++j) {
+                    const int v = tile.active[j];
+                    for (int i = 0; i < n; ++i) {
+                        const int u = tile.active[i];
+                        tile.matrix[static_cast<std::size_t>(j) * n + i] =
+                            P[static_cast<std::size_t>(std::min(u, v)) * nbasis
+                              + std::max(u, v)];
+                    }
+                }
+                linalg::internal::gemm('N', 'N', n, count, n, 1.0,
+                                       tile.matrix.data(), n, tile.x.data(), n,
+                                       0.0, tile.y.data(), n);
+                for (int g = 0; g < count; ++g) {
+                    double value = 0;
+                    for (int i = 0; i < n; ++i) {
+                        const auto k = static_cast<std::size_t>(g) * n + i;
+                        value += tile.x[k] * tile.y[k];
+                    }
+                    rho[cbg.gidx[first + g]] = value;
+                }
+                continue;
+            }
+            for (long a = first; a < first + count; ++a) {
+                const std::size_t s = cbg.off[static_cast<std::size_t>(a)];
+                const std::size_t k =
+                    cbg.off[static_cast<std::size_t>(a) + 1] - s;
+                const int* fu = cbg.fu.data() + s;
+                const double* fv = cbg.fv.data() + s;
+                // ρ(g) = Σ_uv P_uv χ_u χ_v with P symmetric → diagonal + 2×upper.
+                double acc = 0.0;
+                for (std::size_t ia = 0; ia < k; ++ia) {
+                    const int u = fu[ia];
+                    const double va = fv[ia];
+                    const double* Pu = &P[static_cast<std::size_t>(u) * nbasis];
+                    acc += va * va * Pu[u];
+                    double s2 = 0.0;
+                    for (std::size_t ib = ia + 1; ib < k; ++ib)
+                        s2 += Pu[fu[ib]] * fv[ib];
+                    acc += 2.0 * va * s2;
+                }
+                rho[cbg.gidx[static_cast<std::size_t>(a)]] = acc;
+            }
         }
-        rho[cbg.gidx[static_cast<std::size_t>(a)]] = acc;
     }
     return rho;
 }
@@ -710,58 +832,117 @@ std::vector<double> integrate_potential(const CompactBasisGrid& cbg, int nbasis,
     // Triangle accumulate (upper + diagonal) then symmetrize: halves the
     // φφᵀ work vs the full double loop. Deterministic at any thread count;
     // not bit-identical to the pre-triangle full-loop form.
-    const device::ChunkedRange range(
-        na, device::block_reduce_chunks(nn * sizeof(double)));
+    const long capacity = device::block_reduce_chunks(nn * sizeof(double));
+    const device::ChunkedRange range(na, capacity);
+    // Large matrices exhaust the partial-sum budget with few grid chunks.
+    // Give workers disjoint upper-triangle rows within each chunk. Sorted
+    // panel indices allow skipping unowned columns before the GEMM.
+    constexpr int block = 48;
+    const device::ChunkedRange bands(
+        std::max(1, nbasis),
+        cbg.tiles.empty()
+            ? 1
+            : std::min<long>((nbasis + block - 1) / block,
+                             device::block_reduce_chunks(sizeof(double))
+                                 / capacity));
+    const long parts = std::max(1L, bands.chunks());
     const long nc = range.chunks();
     double* part = g_cbg_integrate_part.ensure(nc, nn);
-    // Both representations accumulate only the upper triangle.
-#pragma omp parallel for schedule(dynamic, 1)
-    for (long c = 0; c < nc; ++c) {
-        double* Vloc = &part[static_cast<std::size_t>(c) * nn];
-        const long alo = range.begin(c), ahi = range.end(c);
-        if (!cbg.tiles.empty()) {
-            std::vector<double> weighted, local;
-            for (long t = alo; t < ahi; ++t) {
-                const auto& tile = cbg.tiles[t];
-                const int m = tile.points.size(), n = tile.functions.size();
-                if (!n)
-                    continue;
-                double v[extent[0] * extent[1] * extent[2]];
-                for (int i = 0; i < m; ++i)
-                    v[i] = w * V_r[tile.points[i]];
-                // Each GEMM covers a dense diagonal block and the rows below
-                // it. Weight just this strip of columns (the potential is signed).
-                constexpr int block = 48;
-                weighted.resize(m * std::min(block, n));
-                local.resize(static_cast<std::size_t>(n) * std::min(block, n));
-                for (int first = 0; first < n; first += block) {
-                    const int cols = std::min(block, n - first);
-                    const int rows = n - first;
-                    const double* values = tile.values.data() + first * m;
-                    for (int j = 0; j < cols; ++j)
-                        for (int i = 0; i < m; ++i)
-                            weighted[j * m + i] = v[i] * values[j * m + i];
-                    linalg::internal::gemm('T', 'N', rows, cols, m, 1., values,
-                                           m, weighted.data(), m, 0.,
-                                           local.data(), rows);
-                    for (int j = 0; j < cols; ++j) {
-                        const int u = tile.functions[first + j];
-                        double* row =
-                            Vloc + static_cast<std::size_t>(u) * nbasis;
-                        for (int i = j; i < rows; ++i)
-                            row[tile.functions[first + i]] +=
-                                local[static_cast<std::size_t>(j) * rows + i];
+#pragma omp parallel
+    {
+        SparseBasisTile tile(nbasis);
+#pragma omp for schedule(dynamic, 1)
+        for (long job = 0; job < nc * parts; ++job) {
+            const long c = job / parts;
+            double* Vloc = &part[static_cast<std::size_t>(c) * nn];
+            const long alo = range.begin(c), ahi = range.end(c);
+            if (!cbg.tiles.empty()) {
+                const long band = job % parts;
+                const long lo = bands.begin(band), hi = bands.end(band);
+                std::vector<double> weighted, local;
+                for (long t = alo; t < ahi; ++t) {
+                    const auto& tile = cbg.tiles[t];
+                    const int m = tile.points.size(), n = tile.functions.size();
+                    const auto& ids = tile.functions;
+                    const auto begin =
+                        std::lower_bound(ids.begin(), ids.end(), lo);
+                    const auto end = std::lower_bound(begin, ids.end(), hi);
+                    if (begin == end)
+                        continue;
+                    double v[extent[0] * extent[1] * extent[2]];
+                    for (int i = 0; i < m; ++i)
+                        v[i] = w * V_r[tile.points[i]];
+                    // Each GEMM covers a dense diagonal block and the rows below
+                    // it. Weight just this strip of columns (the potential is signed).
+                    const int limit = end - ids.begin();
+                    weighted.resize(m * std::min(block, n));
+                    local.resize(static_cast<std::size_t>(n)
+                                 * std::min(block, n));
+                    for (int first = begin - ids.begin(); first < limit;
+                         first += block) {
+                        const int cols = std::min(block, limit - first);
+                        const int rows = n - first;
+                        const double* values = tile.values.data() + first * m;
+                        for (int j = 0; j < cols; ++j)
+                            for (int i = 0; i < m; ++i)
+                                weighted[j * m + i] = v[i] * values[j * m + i];
+                        linalg::internal::gemm('T', 'N', rows, cols, m, 1.,
+                                               values, m, weighted.data(), m,
+                                               0., local.data(), rows);
+                        for (int j = 0; j < cols; ++j) {
+                            const int u = tile.functions[first + j];
+                            double* row =
+                                Vloc + static_cast<std::size_t>(u) * nbasis;
+                            for (int i = j; i < rows; ++i)
+                                row[tile.functions[first + i]] +=
+                                    local[static_cast<std::size_t>(j) * rows
+                                          + i];
+                        }
                     }
                 }
+                continue;
             }
-            continue;
-        }
-        for (long a = alo; a < ahi; ++a) {
-            const std::size_t s = cbg.off[static_cast<std::size_t>(a)];
-            const std::size_t k = cbg.off[static_cast<std::size_t>(a) + 1] - s;
-            const double vw = V_r[cbg.gidx[static_cast<std::size_t>(a)]] * w;
-            accumulate_outer_upper_packed(Vloc, nbasis, cbg.fu.data() + s,
-                                          cbg.fv.data() + s, k, vw);
+            for (long first = alo; first < ahi;
+                 first += SparseBasisTile::width) {
+                const int count = static_cast<int>(
+                    std::min<long>(SparseBasisTile::width, ahi - first));
+                if (tile.pack(cbg, first, count)) {
+                    // Add the upper triangle of X diag(w V) X^T.
+                    const int n = static_cast<int>(tile.active.size());
+                    for (int g = 0; g < count; ++g) {
+                        const double vw = V_r[cbg.gidx[first + g]] * w;
+                        for (int i = 0; i < n; ++i) {
+                            const auto k = static_cast<std::size_t>(g) * n + i;
+                            tile.y[k] = tile.x[k] * vw;
+                        }
+                    }
+                    linalg::internal::gemm('N', 'T', n, n, count, 1.0,
+                                           tile.y.data(), n, tile.x.data(), n,
+                                           0.0, tile.matrix.data(), n);
+                    for (int j = 0; j < n; ++j) {
+                        const int u = tile.active[j];
+                        for (int i = 0; i < n; ++i) {
+                            const int v = tile.active[i];
+                            if (u <= v)
+                                Vloc[static_cast<std::size_t>(u) * nbasis
+                                     + v] +=
+                                    tile.matrix[static_cast<std::size_t>(j) * n
+                                                + i];
+                        }
+                    }
+                    continue;
+                }
+                for (long a = first; a < first + count; ++a) {
+                    const std::size_t s = cbg.off[static_cast<std::size_t>(a)];
+                    const std::size_t k =
+                        cbg.off[static_cast<std::size_t>(a) + 1] - s;
+                    const double vw =
+                        V_r[cbg.gidx[static_cast<std::size_t>(a)]] * w;
+                    accumulate_outer_upper_packed(Vloc, nbasis,
+                                                  cbg.fu.data() + s,
+                                                  cbg.fv.data() + s, k, vw);
+                }
+            }
         }
     }
     for (long c = 0; c < nc; ++c) {

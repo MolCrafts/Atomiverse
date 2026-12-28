@@ -2,9 +2,8 @@
 /// @brief Canonical CCSD / restricted CCSD(T) correlation energy (public API).
 ///
 /// User path: `CCSD{mf}.run(frame)` with RHF or UHF and
-/// `CCSD{rhf}.ccsd_t(frame)` with RHF. Spin-orbital Gauss–Stanton intermediates
-/// (J. Chem. Phys. **103**, 3561 (1995); Stanton et al., J. Chem. Phys.
-/// **94**, 4334 (1991)); (T) from Raghavachari et al., Chem. Phys. Lett.
+/// `CCSD{rhf}.ccsd_t(frame)` with RHF. Restricted amplitudes and triples
+/// use spatial orbitals. (T) from Raghavachari et al., Chem. Phys. Lett.
 /// **157**, 479 (1989) / Watts, Gauss, Bartlett, J. Chem. Phys. **98**, 8718
 /// (1993). Matches PySCF `cc.CCSD` / `ccsd_t()` on the same RHF orbitals.
 #pragma once

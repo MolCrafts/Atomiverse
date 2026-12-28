@@ -11,11 +11,15 @@
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/core/dispersion/internal/d3_switch.h"
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 
+#include "atomiverse/core/planewave/internal/d3.h"
 #include "atomiverse/cpu/gpw/basis_data/dftd3_reference.h"
 #include "atomiverse/cpu/gpw/internal/periodic.h"
 
@@ -597,14 +601,141 @@ void cnparam_grimme(double rab, double rcovab, double& cnab, double& dcnab) {
     dcnab = -ff * ff * kK1 * rr / rab * ee;
 }
 
+std::size_t pair_slot(int i, int j) {
+    return static_cast<std::size_t>(j) * (j + 1) / 2 + i; // i <= j
+}
+
+// simple-dftd3 1.7.0 damping/atm.f90, get_atm_dispersion_derivs.
+// The BJ traversal already visits each forward image within the common cutoff.
+template <bool Derivatives>
+void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, double& energy,
+                           D3Result& result, std::vector<double>& adjoint) {
+    const auto& images = work.images;
+    const auto& pairs = work.pairs;
+    const int n = static_cast<int>(images.size());
+#ifdef _OPENMP
+#pragma omp parallel if (n > 8) num_threads(work.partials.size())
+#endif
+    {
+        int thread = 0;
+#ifdef _OPENMP
+        thread = omp_get_thread_num();
+#endif
+        auto& local = work.partials[thread].result;
+        auto& cn = work.partials[thread].cn;
+        local.energy = 0;
+        std::fill_n(local.virial, 6, 0.);
+        std::fill(local.forces.begin(), local.forces.end(),
+                  std::array<double, 3>{});
+        std::fill(cn.begin(), cn.end(), 0.);
+        auto edge = [&](int i, int j, const AtmWorkspace::AtmPair& pair,
+                        const std::array<double, 3>& d, double slope,
+                        double e) {
+            cn[i] += e * pair.left;
+            cn[j] += e * pair.right;
+            for (int a = 0; a < 3; ++a) {
+                const double f = slope * d[a];
+                local.forces[i][a] += f;
+                local.forces[j][a] -= f;
+                local.virial[a] -= f * d[a];
+            }
+            // Both off-diagonal strain entries vary together in DFTB2.
+            local.virial[3] -= 2 * slope * d[0] * d[1];
+            local.virial[4] -= 2 * slope * d[0] * d[2];
+            local.virial[5] -= 2 * slope * d[1] * d[2];
+        };
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic) nowait
+#endif
+        for (int i = 0; i < n; ++i) {
+            const auto& list = images[i];
+            // Keep both image orders for equal atom indices (triple_scale).
+            std::size_t first = 0;
+            for (const auto& ij : list) {
+                const int j = ij.atom;
+                while (list[first].atom < j)
+                    ++first;
+                const auto& ab = pairs[pair_slot(i, j)];
+                for (auto it = list.begin() + first; it != list.end(); ++it) {
+                    const int k = it->atom;
+                    std::array<double, 3> d;
+                    double z = 0;
+                    for (int a = 0; a < 3; ++a) {
+                        d[a] = it->displacement[a] - ij.displacement[a];
+                        z += d[a] * d[a];
+                    }
+                    if (z > cutoff2 || z <= 1e-6)
+                        continue;
+                    const auto& ac = pairs[pair_slot(i, k)];
+                    const auto& bc = pairs[pair_slot(j, k)];
+                    const double weight =
+                        i == k ? 1. / 6 : (i == j || j == k ? 0.5 : 1.);
+                    const double c9 = weight * ab.root * ac.root * bc.root;
+                    const auto term = ATV::pw::internal::d3::triangle(
+                        ij.squared, it->squared, z,
+                        ab.radius * ac.radius * bc.radius);
+                    const double e = c9 * term.energy;
+                    local.energy += e;
+                    if constexpr (!Derivatives)
+                        continue;
+                    edge(i, j, ab, ij.displacement, 2 * c9 * term.derivative[0],
+                         e);
+                    edge(i, k, ac, it->displacement,
+                         2 * c9 * term.derivative[1], e);
+                    edge(j, k, bc, d, 2 * c9 * term.derivative[2], e);
+                }
+            }
+        }
+#ifdef _OPENMP
+#pragma omp critical(atv_d3_atm_reduce)
+#endif
+        {
+            energy += local.energy;
+            for (int i = 0; i < n; ++i) {
+                adjoint[i] += cn[i];
+                for (int a = 0; a < 3; ++a)
+                    result.forces[i][a] += local.forces[i][a];
+            }
+            for (int v = 0; v < 6; ++v)
+                result.virial[v] += local.virial[v];
+        }
+    }
+}
 } // namespace
+
+void AtmWorkspace::resize(int n, const double* cell) {
+    pairs.resize(pair_slot(0, n));
+    images.resize(n);
+    // Each axis spans an interval of at most 80 Bohr, independent of origin.
+    std::size_t copies = 1;
+    if (cell)
+        for (int a = 0; a < 3; ++a) {
+            if (!(cell[a] > 0))
+                throw std::invalid_argument(
+                    "ATM requires positive cell lengths");
+            copies *= 1 + static_cast<std::size_t>(80 / cell[a]);
+        }
+    for (int i = 0; i < n; ++i)
+        images[i].reserve((n - i) * copies);
+    int threads = 1;
+#ifdef _OPENMP
+    if (n > 8)
+        threads = std::min(n, omp_get_max_threads());
+#endif
+    partials.resize(threads);
+    for (auto& part : partials) {
+        part.result.forces.resize(n);
+        part.cn.resize(n);
+    }
+}
 
 D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                       const std::vector<std::array<double, 3>>& pos_bohr,
                       const double cell_bohr[3], bool periodic,
                       const dispersion::D3Params& params, double rcut_bohr,
                       double s6, double s8, double a1, double a2, bool cp2k_cn,
-                      bool calculate_c9) {
+                      bool calculate_c9, AtmWorkspace* workspace,
+                      bool energy_only) {
     const int n = static_cast<int>(Z.size());
     D3Result res;
     res.forces.assign(n, {0.0, 0.0, 0.0});
@@ -613,6 +744,8 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
 
     const double rcut = rcut_bohr;
     const double rcut2 = rcut * rcut;
+    // simple-dftd3 limits coordination and ATM edges to 40 Bohr.
+    const double cn2 = cp2k_cn ? rcut2 : std::min(rcut2, 1600.0);
 
     // Pair lattice sum: extra image shell so |R_i−R_j−T| ≤ rcut is complete.
     int m[3] = {0, 0, 0};
@@ -638,7 +771,7 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                         const double dz =
                             pos_bohr[i][2] - pos_bohr[j][2] - tz * cell_bohr[2];
                         const double r2 = dx * dx + dy * dy + dz * dz;
-                        if (r2 > rcut2 || r2 < 1.0e-12)
+                        if (r2 > cn2 || r2 < 1.0e-12)
                             continue;
                         const double rab = std::sqrt(r2);
                         double cnab, dcnab;
@@ -646,7 +779,7 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                             cnparam_d3(rab, rcovab, cnab, dcnab);
                         else
                             cnparam_grimme(rab, rcovab, cnab, dcnab);
-                        if (cnab <= kEpsCn)
+                        if (cp2k_cn && cnab <= kEpsCn)
                             continue;
                         cn[i] += cnab;
                         dcn[i].push_back({j, dcnab, {dx, dy, dz}});
@@ -656,6 +789,18 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
 
     std::vector<double> dEdCN(n, 0.0);
     double energy = 0.0;
+    const bool grimme_atm = calculate_c9 && !cp2k_cn;
+    AtmWorkspace standalone;
+    if (grimme_atm) {
+        if (!workspace) {
+            standalone.resize(n, periodic ? cell_bohr : nullptr);
+            workspace = &standalone;
+        }
+        if (workspace->images.size() != Z.size())
+            throw std::runtime_error("ATM atom count changed, rebuild DFTB2");
+        for (auto& list : workspace->images)
+            list.clear();
+    }
 
     for (int i = 0; i < n; ++i) {
         const int za = Z[i];
@@ -668,6 +813,10 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
             getc6(refs, cn[i], cn[j], c6, dc6a, dc6b);
             if (c6 <= 0.0)
                 continue;
+            if (grimme_atm)
+                workspace->pairs[pair_slot(i, j)] = {
+                    std::sqrt(c6), params.r0ab[za][zb], dc6a / (2 * c6),
+                    dc6b / (2 * c6)};
             const double r2r4ab = params.r2r4[za] * params.r2r4[zb];
             const double c8 = 3.0 * c6 * r2r4ab;
             const double dc8a = 3.0 * dc6a * r2r4ab;
@@ -694,6 +843,14 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                         const double r2 = rx * rx + ry * ry + rz * rz;
                         if (r2 > rcut2 || r2 <= 1.0e-6)
                             continue;
+                        if (grimme_atm && r2 <= cn2) {
+                            auto& list = workspace->images[i];
+                            if (list.size() == list.capacity())
+                                throw std::runtime_error(
+                                    "ATM cell contracted beyond image "
+                                    "capacity, rebuild DFTB2");
+                            list.push_back({j, r2, {-rx, -ry, -rz}});
+                        }
                         const double dr = std::sqrt(r2);
                         const double r6 = r2 * r2 * r2;
                         const double r8 = r6 * r2;
@@ -750,7 +907,12 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
         }
     }
 
-    if (calculate_c9) {
+    if (grimme_atm) {
+        if (energy_only)
+            accumulate_grimme_atm<false>(*workspace, cn2, energy, res, dEdCN);
+        else
+            accumulate_grimme_atm<true>(*workspace, cn2, energy, res, dEdCN);
+    } else if (calculate_c9) {
         // D3 ATM uses s9 = s6 (CP2K qs_dispersion_d3), independent of BJ s8.
         accumulate_atm_c9(Z, pos_bohr, cell_bohr, periodic, params, cn, rcut,
                           /*s9=*/s6, energy, res.forces, dEdCN);

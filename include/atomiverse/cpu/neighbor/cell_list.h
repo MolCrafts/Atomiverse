@@ -9,7 +9,7 @@
 // Thread-owned row arenas and full-to-half derivation follow LAMMPS
 // src/OPENMP/npair_bin_omp.cpp, src/npair_halffull.cpp,
 // src/nbin_standard.cpp, src/nstencil_bin.cpp and src/npair_bin.cpp,
-// a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b. Copyright (2003) Sandia
+// e8c4c278a8. Copyright (2003) Sandia
 // Corporation. Under Contract DE-AC04-94AL85000, the U.S. Government retains
 // certain rights. Distributed under the GNU General Public License.
 #pragma once
@@ -222,7 +222,8 @@ class CellList {
         int di;
         int dj;
         int dk;
-        int flat; // LAMMPS ibin + stencil[k], for interior Cartesian rows
+        int flat;    // LAMMPS ibin + stencil[k], for interior Cartesian rows
+        int run = 1; // consecutive bins with the same pair ownership rule
     };
     std::vector<StencilOffset> half_stencil_;
     std::vector<StencilOffset> full_stencil_;

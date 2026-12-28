@@ -1,254 +1,140 @@
-/// @file cpu/scf/eom_ea_ccsd.cpp
-/// @brief Spin-orbital EOM-EA-CCSD electron-attachment energies.
-///
-/// Intermediates follow PySCF `cc.gintermediates` (Gauss & Stanton 1995 Table
-/// III, EOM section (b)); the right-hand σ equations are Nooijen & Bartlett,
-/// J. Chem. Phys. 102, 3629 (1995) Eqs. (30)–(31) as implemented in
-/// `eom_gccsd.eaccsd_matvec`. Packed vector basis: r1[a] + r2[j,a>b].
-
-#include "atomiverse/cpu/scf/eom_ea_ccsd.h"
+// Nooijen and Bartlett, JCP 102, 3629 (1995). Spatial indices follow
+// PySCF cc/rintermediates.py and cc/eom_rccsd.py:eaccsd_matvec.
+#include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/scf/internal/charged_davidson.h"
 #include "atomiverse/cpu/scf/internal/eom_ea_ccsd_pack.h"
+#include "atomiverse/cpu/scf/internal/eom_ip_ccsd_pack.h"
 
-#include <algorithm>
-#include <cmath>
-#include <cstddef>
-#include <stdexcept>
-#include <string>
-#include <utility>
-#include <vector>
+namespace ATV::cpu::scf::internal {
+using linalg::internal::gemm;
 
-#include <xtensor/containers/xtensor.hpp>
-
-#include "atomiverse/core/units.h"
-#include "atomiverse/cpu/linalg/eigensolve.h"
-#include "atomiverse/cpu/scf/internal/ccsd_pack.h"
-#include "atomiverse/cpu/scf/internal/eom_ccsd_common.h"
-
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace {
-
-using T2 = xt::xtensor<double, 4>;
-using T1 = xt::xtensor<double, 2>;
-using R1 = xt::xtensor<double, 1>; // virtual singles (nv)
-using R2 = xt::xtensor<double, 3>; // 2p1h (no, nv, nv)
-
-/// Packed EA vector size: nv + no * C(nv, 2).
-int vector_size_ea(int no, int nv) { return nv + no * (nv * (nv - 1) / 2); }
-
-void unpack_ea(const std::vector<double>& v, int no, int nv, R1& r1, R2& r2) {
-    const std::size_t No = static_cast<std::size_t>(no);
-    const std::size_t Nv = static_cast<std::size_t>(nv);
-    r1 = xt::zeros<double>({Nv});
-    r2 = xt::zeros<double>({No, Nv, Nv});
-    for (int a = 0; a < nv; ++a)
-        r1(a) = v[static_cast<std::size_t>(a)];
-    int k = nv;
-    // r2[:, a>b] packed as tril_indices(nvir, -1): for each j, a, b<a
-    for (int j = 0; j < no; ++j)
-        for (int a = 0; a < nv; ++a)
-            for (int b = 0; b < a; ++b) {
-                const double x = v[static_cast<std::size_t>(k++)];
-                r2(j, a, b) = x;
-                r2(j, b, a) = -x;
+EomEa::EomEa(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s,
+             const xt::xtensor<double, 4>& doubles,
+             const xt::xtensor<double, 1>& eps)
+    : o(s.shape()[0]), v(s.shape()[1]), space(v, o, v), t(doubles),
+      diag(space.dimension()), direct({s.size(), s.size()}),
+      exchange(direct.shape()), g(t.shape()) {
+    ChargedIntermediates shared(e, s, t, eps);
+    const int vv = v * v;
+    const size_t V = v, O = o;
+    w.resize({V, V, V, V});
+    up.resize({O, V, V, V});
+    down.resize(up.shape());
+    xt::xtensor<double, 4> integrals(t.shape()), tau(t.shape());
+    for (int k = 0; k < o; ++k)
+        for (int l = 0; l < o; ++l)
+            for (int c = 0; c < v; ++c)
+                for (int d = 0; d < v; ++d) {
+                    integrals(k, l, c, d) = e(k, o + c, l, o + d);
+                    tau(k, l, c, d) = t(k, l, c, d) + s(k, c) * s(l, d);
+                    g(k, l, c, d) =
+                        2 * e(k, o + c, l, o + d) - e(k, o + d, l, o + c);
+                }
+    // Wvvvv(ab,cd) = tau^T(ab,kl) G(kl,cd) plus the bare and T1 terms.
+    gemm('N', 'T', vv, vv, o * o, 1, integrals.data(), vv, tau.data(), vv, 0,
+         w.data(), vv);
+    for (int a = 0; a < v; ++a)
+        for (int b = 0; b < v; ++b)
+            for (int c = 0; c < v; ++c)
+                for (int d = 0; d < v; ++d) {
+                    double z = e(o + a, o + c, o + b, o + d);
+                    for (int k = 0; k < o; ++k)
+                        z -= s(k, b) * e(k, o + d, o + a, o + c)
+                             + s(k, a) * e(k, o + c, o + b, o + d);
+                    w(a, b, c, d) += z;
+                }
+    // Fuse Fov with the antisymmetrized Wvovv for the 2p1h -> 1p block.
+    for (int j = 0; j < o; ++j)
+        for (int a = 0; a < v; ++a)
+            for (int b = 0; b < v; ++b)
+                for (int c = 0; c < v; ++c) {
+                    double y = 2 * e(j, o + b, o + c, o + a)
+                               - e(j, o + a, o + c, o + b);
+                    if (a == c)
+                        y += 2 * shared.f(j, b);
+                    if (b == c)
+                        y -= shared.f(j, a);
+                    double z = e(j, o + b, o + c, o + a);
+                    for (int k = 0; k < o; ++k) {
+                        y -= s(k, c) * g(k, j, a, b);
+                        z -= shared.b(k, j, a, c) * s(k, b)
+                             + shared.a(k, j, b, c) * s(k, a)
+                             + shared.f(k, c) * t(k, j, a, b);
+                        for (int l = 0; l < o; ++l)
+                            z += e(k, o + c, l, j) * tau(k, l, a, b);
+                        for (int d = 0; d < v; ++d)
+                            z += e(k, o + d, o + a, o + c)
+                                     * (2 * t(k, j, d, b) - t(k, j, b, d))
+                                 - e(k, o + c, o + a, o + d) * t(k, j, d, b)
+                                 - e(k, o + c, o + b, o + d) * t(j, k, d, a);
+                    }
+                    for (int d = 0; d < v; ++d)
+                        z += w(a, b, c, d) * s(j, d);
+                    up(j, a, b, c) = y;
+                    down(j, a, b, c) = z;
+                }
+    shared.complete(e, s);
+    loo = std::move(shared.loo);
+    lvv = std::move(shared.lvv);
+    for (int a = 0; a < v; ++a)
+        diag[a] = lvv(a, a);
+    for (int j = 0; j < o; ++j)
+        for (int a = 0; a < v; ++a)
+            for (int b = 0; b < v; ++b) {
+                double z = diag[a] + diag[b] - loo(j, j) + w(a, b, a, b)
+                           + (2 - (a == b)) * shared.a(j, j, b, b)
+                           - shared.b(j, j, a, a) - shared.b(j, j, b, b);
+                for (int k = 0; k < o; ++k) {
+                    z -= g(k, j, a, b) * t(k, j, a, b);
+                    direct(j * v + a, k * v + b) = shared.a(k, j, a, b);
+                    exchange(j * v + a, k * v + b) = shared.b(k, j, a, b);
+                }
+                diag[space.index(j, a, b)] = z;
             }
 }
 
-std::vector<double> pack_ea(const R1& r1, const R2& r2, int no, int nv) {
-    std::vector<double> v(static_cast<std::size_t>(vector_size_ea(no, nv)),
-                          0.0);
-    for (int a = 0; a < nv; ++a)
-        v[static_cast<std::size_t>(a)] = r1(a);
-    int k = nv;
-    for (int j = 0; j < no; ++j)
-        for (int a = 0; a < nv; ++a)
-            for (int b = 0; b < a; ++b)
-                v[static_cast<std::size_t>(k++)] = r2(j, a, b);
-    return v;
-}
-
-/// Antisymmetrize R2 in virtuals in place: ½ P(ab).
-void antisym_r2(R2& r2, int no, int nv) {
-    R2 s = xt::zeros<double>({static_cast<std::size_t>(no),
-                              static_cast<std::size_t>(nv),
-                              static_cast<std::size_t>(nv)});
-    for (int j = 0; j < no; ++j)
-        for (int a = 0; a < nv; ++a)
-            for (int b = 0; b < nv; ++b)
-                s(j, a, b) = 0.5 * (r2(j, a, b) - r2(j, b, a));
-    r2 = s;
-}
-
-/// Right-hand EOM-EA-CCSD σ = H̄ r (Nooijen/Bartlett + PySCF eom_gccsd).
-std::vector<double> matvec_ea(const EomImds& im,
-                              const std::vector<double>& vec) {
-    const int no = im.no;
-    const int nv = im.nv;
-    R1 r1;
-    R2 r2;
-    unpack_ea(vec, no, nv, r1, r2);
-
-    // Eq. (30) Hr1[a]
-    R1 Hr1 = xt::zeros<double>({static_cast<std::size_t>(nv)});
-    for (int a = 0; a < nv; ++a) {
-        double s = 0.0;
-        for (int c = 0; c < nv; ++c)
-            s += im.Fvv(a, c) * r1(c);
-        for (int l = 0; l < no; ++l)
-            for (int d = 0; d < nv; ++d)
-                s += im.Fov(l, d) * r2(l, a, d);
-        for (int l = 0; l < no; ++l)
-            for (int c = 0; c < nv; ++c)
-                for (int d = 0; d < nv; ++d)
-                    s += 0.5 * im.Wvovv(a, l, c, d) * r2(l, c, d);
-        Hr1(a) = s;
-    }
-
-    // Eq. (31) Hr2[j,a,b]
-    R2 Hr2 = xt::zeros<double>({static_cast<std::size_t>(no),
-                                static_cast<std::size_t>(nv),
-                                static_cast<std::size_t>(nv)});
-    for (int j = 0; j < no; ++j)
-        for (int a = 0; a < nv; ++a)
-            for (int b = 0; b < nv; ++b) {
-                double s = 0.0;
-                for (int c = 0; c < nv; ++c)
-                    s += im.Wvvvo(a, b, c, j) * r1(c);
-                for (int l = 0; l < no; ++l)
-                    s -= im.Foo(l, j) * r2(l, a, b);
-                for (int c = 0; c < nv; ++c)
-                    for (int d = 0; d < nv; ++d)
-                        s += 0.5 * im.Wvvvv(a, b, c, d) * r2(j, c, d);
-                double t = 0.0;
-                for (int k = 0; k < no; ++k)
-                    for (int l = 0; l < no; ++l)
-                        for (int c = 0; c < nv; ++c)
-                            for (int d = 0; d < nv; ++d)
-                                t += im.Woovv(k, l, c, d) * r2(l, c, d)
-                                     * im.t2(k, j, a, b);
-                s -= 0.5 * t;
-                Hr2(j, a, b) = s;
+EomEa::Vector EomEa::apply(const Vector& x) const {
+    if (x.size() != diag.size())
+        throw std::invalid_argument("EA vector dimension");
+    const int vv = v * v, n = o * vv, width = o * v;
+    Vector y(x.size()), u(o), panel(3ULL * n), out(2ULL * n);
+    const auto* r = x.data() + v;
+    auto* z = y.data() + v;
+    gemm('T', 'N', v, 1, v, 1, lvv.data(), v, x.data(), v, 0, y.data(), v);
+    gemm('N', 'N', v, 1, n, 1, up.data(), v, r, n, 1, y.data(), v);
+    gemm('T', 'N', vv, o, vv, 1, w.data(), vv, r, vv, 0, z, vv);
+    gemm('T', 'N', n, 1, v, 1, down.data(), v, x.data(), v, 1, z, n);
+    gemm('T', 'N', o, 1, n, 1, g.data(), n, r, n, 0, u.data(), o);
+    gemm('N', 'N', n, 1, o, -1, t.data(), n, u.data(), o, 1, z, n);
+    gemm('N', 'T', vv, o, o, -1, r, vv, loo.data(), o, 1, z, vv);
+    gemm('T', 'N', v, width, v, 1, lvv.data(), v, r, v, 1, z, v);
+    for (int j = 0; j < o; ++j)
+        gemm('N', 'N', v, v, v, 1, r + j * vv, v, lvv.data(), v, 1, z + j * vv,
+             v);
+    // Columns share one spectator particle. Pack both orders once.
+    for (int a = 0; a < v; ++a)
+        for (int j = 0; j < o; ++j)
+            for (int b = 0; b < v; ++b) {
+                size_t p = a * width + j * v + b;
+                panel[p] = r[j * vv + a * v + b];
+                panel[n + p] = r[j * vv + b * v + a];
+                panel[2ULL * n + p] = 2 * panel[p] - panel[n + p];
             }
-
-    // P(ab) Fvv · r2 : tmp1[j,a,b] = Σ_c Fvv[a,c] r2[j,c,b]
-    {
-        R2 tmp1 = xt::zeros<double>({static_cast<std::size_t>(no),
-                                     static_cast<std::size_t>(nv),
-                                     static_cast<std::size_t>(nv)});
-        for (int j = 0; j < no; ++j)
-            for (int a = 0; a < nv; ++a)
-                for (int b = 0; b < nv; ++b) {
-                    double s = 0.0;
-                    for (int c = 0; c < nv; ++c)
-                        s += im.Fvv(a, c) * r2(j, c, b);
-                    tmp1(j, a, b) = s;
-                }
-        for (int j = 0; j < no; ++j)
-            for (int a = 0; a < nv; ++a)
-                for (int b = 0; b < nv; ++b)
-                    Hr2(j, a, b) += tmp1(j, a, b) - tmp1(j, b, a);
-    }
-
-    // P(ab) Wovvo · r2 : tmp2[j,a,b] = Σ_ld Wovvo[l,b,d,j] r2[l,a,d]
-    {
-        R2 tmp2 = xt::zeros<double>({static_cast<std::size_t>(no),
-                                     static_cast<std::size_t>(nv),
-                                     static_cast<std::size_t>(nv)});
-        for (int j = 0; j < no; ++j)
-            for (int a = 0; a < nv; ++a)
-                for (int b = 0; b < nv; ++b) {
-                    double s = 0.0;
-                    for (int l = 0; l < no; ++l)
-                        for (int d = 0; d < nv; ++d)
-                            s += im.Wovvo(l, b, d, j) * r2(l, a, d);
-                    tmp2(j, a, b) = s;
-                }
-        for (int j = 0; j < no; ++j)
-            for (int a = 0; a < nv; ++a)
-                for (int b = 0; b < nv; ++b)
-                    Hr2(j, a, b) += tmp2(j, a, b) - tmp2(j, b, a);
-    }
-
-    antisym_r2(Hr2, no, nv);
-    return pack_ea(Hr1, Hr2, no, nv);
+    gemm('T', 'N', width, 2 * v, width, -1, exchange.data(), width,
+         panel.data(), width, 0, out.data(), width);
+    gemm('T', 'N', width, v, width, 1, direct.data(), width,
+         panel.data() + 2ULL * n, width, 1, out.data(), width);
+    for (int a = 0; a < v; ++a)
+        for (int j = 0; j < o; ++j)
+            for (int b = 0; b < v; ++b) {
+                size_t p = a * width + j * v + b;
+                z[j * vv + a * v + b] += out[p];
+                z[j * vv + b * v + a] += out[n + p];
+            }
+    return y;
 }
-
-} // namespace
-
-EOMEACCSDResult eom_ea_ccsd_energies(const internal::IntegralView& ints,
-                                     const SlaterDeterminant& det,
-                                     double e_scf_ha, int n_states, double tol,
-                                     int max_iter) {
-    if (n_states < 1)
-        throw std::invalid_argument(
-            "eom_ea_ccsd: n_states must be ≥ 1 (dimensionless).");
-
-    CCSDSolution sol = ccsd_solve(ints, det, e_scf_ha, tol, max_iter);
-    EOMEACCSDResult out;
-    out.e_corr_ha = sol.result.e_corr;
-    out.e_ccsd_ha = sol.result.e_tot;
-    out.ccsd_iterations = sol.result.iterations;
-    out.converged = sol.result.converged;
-
-    if (sol.nv <= 0 || sol.no <= 0) {
-        throw std::invalid_argument(
-            "eom_ea_ccsd: empty occupied or virtual spin-orbital space.");
-    }
-
-    const int dim = vector_size_ea(sol.no, sol.nv);
-    if (dim < 1)
-        throw std::invalid_argument(
-            "eom_ea_ccsd: empty EA space (need at least one virtual).");
-    if (n_states > dim)
-        throw std::invalid_argument(
-            "eom_ea_ccsd: n_states=" + std::to_string(n_states)
-            + " exceeds EOM-EA dimension " + std::to_string(dim) + ".");
-
-    const EomImds im(sol);
-
-    std::vector<std::vector<double>> H(
-        static_cast<std::size_t>(dim),
-        std::vector<double>(static_cast<std::size_t>(dim), 0.0));
-    for (int j = 0; j < dim; ++j) {
-        std::vector<double> e(static_cast<std::size_t>(dim), 0.0);
-        e[static_cast<std::size_t>(j)] = 1.0;
-        const std::vector<double> sig = matvec_ea(im, e);
-        for (int i = 0; i < dim; ++i)
-            H[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] =
-                sig[static_cast<std::size_t>(i)];
-    }
-
-    auto eigs = eig_dense(H, "eom_ea_ccsd");
-
-    // Real-valued eigenvalues, ascending; de-duplicate spin degeneracy (α/β attach).
-    std::vector<double> roots;
-    for (const auto& ep : eigs) {
-        if (std::abs(ep.wi) > 1e-8)
-            continue;
-        roots.push_back(ep.wr);
-    }
-    std::sort(roots.begin(), roots.end());
-    std::vector<double> uniq;
-    for (double w : roots) {
-        if (!uniq.empty() && std::abs(uniq.back() - w) < 1e-8)
-            continue;
-        uniq.push_back(w);
-    }
-    if (static_cast<int>(uniq.size()) < n_states)
-        throw std::runtime_error("eom_ea_ccsd: found only "
-                                 + std::to_string(uniq.size())
-                                 + " unique real EA roots; requested n_states="
-                                 + std::to_string(n_states));
-
-    out.energy_ev.reserve(static_cast<std::size_t>(n_states));
-    for (int k = 0; k < n_states; ++k)
-        out.energy_ev.push_back(uniq[static_cast<std::size_t>(k)]
-                                * units::kHartreeInEv);
-    out.converged = true;
-    return out;
+EOMEACCSDResult EomEa::solve(int roots) const {
+    return charged_davidson<EOMEACCSDResult>(
+        diag, roots, [this](const Vector& x) { return apply(x); });
 }
-
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

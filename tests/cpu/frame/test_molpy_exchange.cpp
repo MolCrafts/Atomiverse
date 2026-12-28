@@ -23,6 +23,7 @@
 #include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
+#include "atomiverse/core/pw_species.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
@@ -54,6 +55,24 @@ auto tagged_chain() {
 void column(molrs::FrameRef& fr, const char* block, const char* key,
             std::initializer_list<std::uint64_t> rows) {
     molrs::frame_set_column_u64(fr, block, key, {rows.begin(), rows.size()});
+}
+
+TEST(MolpyExchange, RefreshGeometryStagesCoordinatesWithoutReplacingPositions) {
+    auto fr = tagged_chain();
+    auto frame = from_molpy(*fr);
+    const double x[]{1, 2, 3, 4}, y[]{5, 6, 7, 8}, z[]{9, 10, 11, 12};
+    molrs::frame_set_column_f64(*fr, "atoms", "x", {x, 4});
+    molrs::frame_set_column_f64(*fr, "atoms", "y", {y, 4});
+    molrs::frame_set_column_f64(*fr, "atoms", "z", {z, 4});
+    std::array<ATV::StorageReal, 12> staging{};
+    ATV::cpu::internal::refresh_geometry(*fr, frame, staging);
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_EQ(staging[i], x[i]);
+        EXPECT_EQ(staging[4 + i], y[i]);
+        EXPECT_EQ(staging[8 + i], z[i]);
+        for (auto key : {ATV::kAtom_x, ATV::kAtom_y, ATV::kAtom_z})
+            EXPECT_EQ(frame.span(key)[i], 0);
+    }
 }
 
 TEST(MolpyExchange, MaterializePreservesOptInQmMaskAcrossUnitConversion) {
@@ -96,6 +115,21 @@ TEST(MolpyExchange, MaterializeImportsFixedOnlyForMinimization) {
                  std::runtime_error);
 }
 
+TEST(MolpyExchange, MaterializeKeepsIndependentFixedAndQmMasks) {
+    using namespace ATV::cpu;
+    auto fr = tagged_chain();
+    column(*fr, "atoms", "qm", {1, 0, 1, 0});
+    std::int32_t fixed[]{1, 0, 0, 1};
+    molrs::frame_set_column_i32(*fr, "atoms", "fixed", {fixed, 4});
+    auto work = internal::materialize(
+        *fr, internal::EmptyHost::reject, {}, "metal", {},
+        internal::FixedAtoms::import_mask, internal::SpecialList::build, true);
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_EQ(work.span(kAtomQm)[i], 1 - i % 2);
+        EXPECT_EQ(work.span(ATV::minimizer::kAtomFixed)[i], fixed[i]);
+    }
+}
+
 TEST(MolpyExchange, MaterializeChecksDonatedIndexAgainstCurrentRows) {
     using namespace ATV::cpu;
     using enum internal::EmptyHost;
@@ -132,6 +166,26 @@ TEST(MolpyExchange, MaterializeOmitsOnlySpecialShellsForBondedForces) {
     ASSERT_EQ(f.span(kAtom_num_bond)[0], 1);
     EXPECT_EQ(f.span(kAtom_bond_atom)(0, 0), 91);
     EXPECT_EQ(f.span(kAtom_bond_type)(0, 0), 5);
+}
+
+TEST(MolpyExchange, FromMolpyPreservesDihedralOrderWithinEachOwner) {
+    using namespace ATV;
+    auto fr = tagged_chain();
+    column(*fr, "dihedrals", "atomi", {3, 1, 0});
+    column(*fr, "dihedrals", "atomj", {1, 0, 1});
+    column(*fr, "dihedrals", "atomk", {0, 2, 3});
+    column(*fr, "dihedrals", "atoml", {2, 3, 2});
+    column(*fr, "dihedrals", "type_id", {9, 7, 5});
+    const auto f = cpu::from_molpy(*fr);
+    ASSERT_TRUE(f.has_bonded());
+    ASSERT_EQ(f.span(kAtom_num_dihedral)[0], 1);
+    ASSERT_EQ(f.span(kAtom_num_dihedral)[1], 2);
+    EXPECT_EQ(f.span(kAtom_dihedral_type)(0, 0), 7);
+    EXPECT_EQ(f.span(kAtom_dihedral_type)(1, 0), 9);
+    EXPECT_EQ(f.span(kAtom_dihedral_type)(1, 1), 5);
+    const std::array<TagInt, 6> partners{17, 80, 91, 80, 17, 91};
+    for (int i = 0; i < 6; ++i)
+        EXPECT_EQ(f.span(kAtom_dihedral_atom)(1, i), partners[i]);
 }
 
 TEST(MolpyExchange, FromMolpyResolvesSparseTags) {
@@ -646,6 +700,7 @@ TEST(MolpyExchange, FromMolpyLeavesOutAbsentIdentityColumns) {
     auto fr = positions_only_frame();
     Frame cf = from_molpy(*fr);
     ASSERT_EQ(cf.nlocal(), 3);
+    EXPECT_FALSE(cf.has("atoms", "pw_species"));
     EXPECT_FALSE(cf.has("atoms", "type"));
     EXPECT_FALSE(cf.has("atoms", "atomic_number"));
     try {
@@ -1313,4 +1368,22 @@ TEST(MolpyExchange, ToMolpyRejectsLjExportWithoutDestinationReference) {
     ATV::units::annotate_reduced_reference(
         source, {"material", 1.e-26, 1.e-10, 1.e-21});
     EXPECT_THROW(ATV::cpu::to_molpy(source, *fr), std::invalid_argument);
+}
+
+TEST(MolpyExchange, FromMolpyPreservesZeroBasedPwSlotsAndRejectsOverflow) {
+    auto fr = positions_only_frame();
+    std::vector<std::uint64_t> slots{1, 0, 1};
+    for (auto value : {0ULL, 1ULL << 32}) {
+        slots[1] = value;
+        molrs::frame_set_column_u64(
+            *fr, "atoms", "pw_species",
+            ::rust::Slice<const std::uint64_t>(slots.data(), slots.size()));
+        if (value) {
+            EXPECT_THROW(from_molpy(*fr), std::exception);
+        } else {
+            const auto frame = from_molpy(*fr);
+            EXPECT_EQ(frame.span(ATV::kAtomPwSpecies)[1], 0);
+            EXPECT_EQ(frame.span(ATV::kAtomPwSpecies)[2], 1);
+        }
+    }
 }

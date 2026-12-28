@@ -1,5 +1,6 @@
 """Compare periodic direct Ewald on the public Evaluate path to raw LAMMPS pins."""
 
+import argparse
 import json
 import math
 from pathlib import Path
@@ -11,7 +12,7 @@ from atomiverse.longrange import CoulLong, KSpaceEwald
 from atomiverse.neighbor import NeighborList
 
 
-def evaluate(row, accuracy):
+def evaluate(row, accuracy, device):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box(molpy.core.Cell.matrix(row["cell"]))
@@ -24,7 +25,7 @@ def evaluate(row, accuracy):
     for name, data in zip("xyz", zip(*row["sites"])):
         atoms.insert(name, np.asarray(data, dtype=float))
     frame["atoms"] = atoms
-    sim = Evaluate(device="cpu", units="lj")
+    sim = Evaluate(device=device, units="lj")
     sim.set_neighbor(NeighborList(row["cutoff"], 0.3))
     sim.set_evaluator(CoulLong(row["alpha"], row["cutoff"]))
     sim.set_evaluator(KSpaceEwald(row["alpha"], accuracy))
@@ -36,7 +37,7 @@ def evaluate(row, accuracy):
     return np.r_[frame.meta["energy"], forces[order].ravel(), frame.meta["stress"]]
 
 
-def check(rows):
+def check(rows, cuda=False):
     strains = {(r["axis"], r["strain"]): r["pe"] for r in rows if r["strain"]}
     cases = {
         (bool(r["cell"][0][1]), sum(r["q"]), r["cutoff"], r["k"], r["bits"]): r
@@ -56,27 +57,42 @@ def check(rows):
         raw = np.array(r["total"])
         adjusted = raw + np.array([bg] * 3 + [0] * 3)
         ref = np.r_[r["pe"], r["forces"], adjusted]
-        actual = evaluate(r, accuracy)
-        np.testing.assert_allclose(actual, ref, rtol=1e-8, atol=0, equal_nan=False)
-        print(
-            json.dumps(
-                dict(
-                    version=r["version"],
-                    skew=skew,
-                    Q=charge,
-                    cutoff=cutoff,
-                    k=k,
-                    modes=r["modes"],
-                    accuracy=accuracy,
-                    raw=raw.tolist(),
-                    adjusted=adjusted.tolist(),
-                    max_relative=max(abs((actual - ref) / ref)),
-                )
-            )
-        )
+        cpu = evaluate(r, accuracy, "cpu")
         key = skew, charge, cutoff
+        for device in ("cpu", "cuda") if cuda else ("cpu",):
+            actual = cpu if device == "cpu" else evaluate(r, accuracy, device)
+            if actual.shape != ref.shape or not np.isfinite([actual, ref]).all():
+                raise ValueError(f"{device}: incomplete or nonfinite Ewald result")
+            errors = np.abs((actual - ref) / ref)
+            report = dict(
+                version=r["version"],
+                device=device,
+                skew=skew,
+                Q=charge,
+                cutoff=cutoff,
+                k=k,
+                modes=r["modes"],
+                accuracy=accuracy,
+                raw=raw.tolist(),
+                adjusted=adjusted.tolist(),
+                max_relative=errors.max(),
+                energy=errors[0],
+                force=errors[1:-6].max(),
+                virial=errors[-6:].max(),
+            )
+            if device == "cuda":
+                report["max_relative_cpu"] = np.max(np.abs((actual - cpu) / cpu))
+            print(json.dumps(report), flush=True)
+            np.testing.assert_allclose(actual, ref, rtol=1e-8, atol=0)
+            if device == "cuda":
+                np.testing.assert_allclose(actual, cpu, rtol=1e-9, atol=0)
+            if k == 19:
+                results[device, key] = actual
+            else:
+                np.testing.assert_allclose(
+                    results[device, key], actual, rtol=1e-10, atol=0
+                )
         if k == 19:
-            results[key] = actual
             continue
         smaller = cases[skew, charge, cutoff, 19, bits]
         np.testing.assert_allclose(
@@ -85,7 +101,6 @@ def check(rows):
             rtol=1e-10,
             atol=0,
         )
-        np.testing.assert_allclose(results[key], actual, rtol=1e-10, atol=0)
         if cutoff == 4:
             coarse = cases[skew, charge, cutoff, k, 12]
             np.testing.assert_allclose(
@@ -114,5 +129,14 @@ def check(rows):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--cuda",
+        action="store_true",
+        help="also check FP64 CUDA against CPU and LAMMPS",
+    )
     pins = Path(__file__).with_name("lammps-20250722.jsonl")
-    check([json.loads(line) for line in pins.read_text().splitlines()])
+    check(
+        [json.loads(line) for line in pins.read_text().splitlines()],
+        cuda=parser.parse_args().cuda,
+    )

@@ -19,14 +19,15 @@
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/scf/internal/casci_pack.h"
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
+#include "atomiverse/cpu/scf/internal/casscf_gradient.h"
 #include "atomiverse/cpu/scf/internal/ccsd_gradient.h"
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
+#include "atomiverse/cpu/scf/internal/cvs_eom_ip.h"
 #include "atomiverse/cpu/scf/internal/dispersion.h"
 #include "atomiverse/cpu/scf/internal/eom_cc2_pack.h"
 #include "atomiverse/cpu/scf/internal/eom_ea_ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/eom_ee_ccsd_pack.h"
-#include "atomiverse/cpu/scf/internal/eom_ip_ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/eom_sf_ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/fci_pack.h"
@@ -236,7 +237,7 @@ class McStage : public cpu::Component {
     Kind kind_ = Kind::Rotate;
 };
 
-/// Standalone CASSCF uses max |g|. The PT2 reference also needs a stable
+/// Single-state CASSCF uses max |g|. Ensembles and PT2 also need stable
 /// energy and active density (PySCF mc1step.kernel).
 class OrbitalGradientConverged : public cpu::Criterion {
   public:
@@ -252,6 +253,10 @@ class OrbitalGradientConverged : public cpu::Criterion {
 
     ATV::Verdict verdict(const cpu::LoopState& state) override {
         if (cycle_->rejected)
+            return ATV::Verdict::Continue;
+        if (!cycle_->weights.empty() && !cycle_->pairs.empty()
+            && !(cycle_->energy_change < 1e-12
+                 && cycle_->density_change < 3 * tol_))
             return ATV::Verdict::Continue;
         if (cycle_->bfgs && !cycle_->pairs.empty()) {
             const auto& bfgs = *cycle_->bfgs;
@@ -313,7 +318,7 @@ MP2Result MP2<Method>::run(Frame& frame, const SCFInitialGuess* guess) {
     } else if (mf.spin_ == SpinType::RestrictedOpen) {
         result = romp2_energy(mf.integral_view_(), mf.determinant(),
                               mf.F_alpha_uncoupled_, mf.F_beta_uncoupled_,
-                              mf.energy(), os_scale, ss_scale);
+                              mf.energy(), os_scale, ss_scale, cached_jk);
     } else if (mf.spin_ == SpinType::Unrestricted) {
         result = ump2_energy(mf.integral_view_(), mf.determinant(), mf.energy(),
                              os_scale, ss_scale, cached_jk);
@@ -536,10 +541,11 @@ struct CASSCF<Method>::Loop {
 
         Hold(Loop& loop_in, const internal::IntegralView& ints,
              const SlaterDeterminant& det, double e_scf_ha, int ncas_in,
-             int nelecas_in, CasscfCycle::Source source)
+             int nelecas_in, CasscfCycle::Source source,
+             std::span<const double> weights = {})
             : loop(&loop_in) {
             loop->cycle = std::make_unique<CasscfCycle>(
-                ints, det, e_scf_ha, ncas_in, nelecas_in, source);
+                ints, det, e_scf_ha, ncas_in, nelecas_in, source, weights);
         }
 
         ~Hold() {
@@ -592,6 +598,23 @@ CASSCF<Method>::CASSCF(Method& mf, int ncas_in, int nelecas_in,
     this->add_criterion_ref(loop_->criterion);
     this->set_serial_on_replica();
     this->build();
+}
+
+template <typename Method>
+CASSCF<Method>::CASSCF(Method& mf, int ncas_in, int nelecas_in,
+                       std::vector<double> weights, double orb_tol_in,
+                       int max_macro_in)
+    : CASSCF(mf, ncas_in, nelecas_in, orb_tol_in, max_macro_in) {
+    double sum = 0;
+    for (double w : weights) {
+        if (!std::isfinite(w) || w < 0)
+            throw std::invalid_argument(
+                "CASSCF: weights must be finite and nonnegative");
+        sum += w;
+    }
+    if (std::abs(sum - 1) > 1e-12)
+        throw std::invalid_argument("CASSCF: weights must sum to one");
+    weights_ = std::move(weights);
 }
 
 template <typename Method>
@@ -650,10 +673,16 @@ CASSCFResult CASSCF<Method>::finish(Frame& frame, int executed, int cap,
     }
     CasscfCycle& cycle = *loop_->cycle;
     executed_ = executed;
-    CASSCFResult result{cycle.e_cas, cycle.e_cas - cycle.e_scf,
-                        ncas,        nelecas,
-                        cycle.ncore, executed,
-                        true,        {}};
+    CASSCFResult result{cycle.e_cas,
+                        cycle.e_cas - cycle.e_scf,
+                        ncas,
+                        nelecas,
+                        cycle.ncore,
+                        executed,
+                        true,
+                        {},
+                        cycle.root_energies,
+                        cycle.orbital_gradient_norm};
     if (!cycle.bfgs && write != Write::Accumulate)
         result.density = cycle.ao_density();
     if (write != Write::None)
@@ -685,13 +714,14 @@ void CASSCF<Method>::require_reference(const char* what) const {
 
 template <typename Method>
 CASSCFResult CASSCF<Method>::solve(Frame& frame, Write write, int cap,
-                                   cpu::Context* nested) {
+                                   cpu::Context* nested,
+                                   GradientResult* gradient) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) {
             std::optional<Runtime::ScopedFrame> binding;
             if (nested && nested->exec.runtime)
                 binding.emplace(*nested->exec.runtime, native);
-            return solve(native, write, cap, nested);
+            return solve(native, write, cap, nested, gradient);
         });
     require_reference("CASSCF::run");
     if (!(orb_tol > 0.0) || cap < 1)
@@ -706,8 +736,14 @@ CASSCFResult CASSCF<Method>::solve(Frame& frame, Write write, int cap,
         cache = nullptr;
     }
     typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
-                             mf.energy(), ncas, nelecas, cache);
-    return iterate(frame, write, cap, nested, prior);
+                             mf.energy(), ncas, nelecas, cache, weights_);
+    auto result = iterate(frame, write, cap, nested, prior);
+    if (gradient) {
+        *gradient = internal::casscf_gradient(*loop_->cycle, result.density);
+        internal::add_dispersion_forces(frame, mf.d4, *gradient);
+        write_gradient(frame, *gradient);
+    }
+    return result;
 }
 
 template <typename Method>
@@ -739,6 +775,19 @@ CASSCFResult CASSCF<Method>::iterate(Frame& frame, Write write, int cap,
 }
 
 template <typename Method>
+GradientResult CASSCF<Method>::forces(Frame& frame) {
+    if (!weights_.empty())
+        throw std::invalid_argument(
+            "CASSCF forces require a single unweighted root");
+    if (mf_->x2c)
+        throw std::invalid_argument(
+            "CASSCF forces require a nonrelativistic reference");
+    GradientResult gradient;
+    solve(frame, Write::None, max_macro, nullptr, &gradient);
+    return gradient;
+}
+
+template <typename Method>
 CASSCFResult CASSCF<Method>::run(Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic",
@@ -758,9 +807,8 @@ int CASSCF<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::CASSCF: nested run has no Runtime");
     if (ctx.exec.forces_requested)
-        throw std::invalid_argument(
-            "CASSCF: nuclear forces are not implemented — this method "
-            "provides energy only");
+        throw std::invalid_argument("CASSCF: nested forces are unsupported. "
+                                    "Call standalone forces(frame).");
     const int cap = budget > 0 ? budget : max_macro;
     solve(frame, Write::Accumulate, cap, &ctx);
     return executed_;
@@ -822,10 +870,15 @@ struct CCSD<Method>::Loop {
         Loop* loop = nullptr;
 
         Hold(Loop& loop_in, const internal::IntegralView& ints,
-             const SlaterDeterminant& det, double e_scf_ha, bool use_diis)
+             const SlaterDeterminant& det, double e_scf_ha, bool use_diis,
+             int frozen_count = 0)
             : loop(&loop_in) {
-            loop->cycle =
-                std::make_unique<Cycle>(ints, det, e_scf_ha, use_diis);
+            if constexpr (!std::is_same_v<Method, UHF>)
+                loop->cycle = std::make_unique<Cycle>(
+                    ints, det, e_scf_ha, use_diis, false, frozen_count);
+            else
+                loop->cycle =
+                    std::make_unique<Cycle>(ints, det, e_scf_ha, use_diis);
         }
 
         ~Hold() {
@@ -948,7 +1001,7 @@ CCSDResult CCSD<Method>::solve_amplitudes(Frame& frame, Write write,
             "CCSD: tol must be positive and max_iter >= 1");
     Method& mf = *mf_;
     typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
-                             mf.energy(), diis);
+                             mf.energy(), diis, frozen);
     if (nested) {
         const int executed =
             cpu::Driver<ATV::cc::Phase>::run_nested(*nested, frame, cap);
@@ -1107,41 +1160,77 @@ EOMEECCSDResult CCSD<Method>::eom_ee_ccsd(Frame& frame, int n_states) {
 }
 
 template <typename Method>
+EOMIPCCSDResult CCSD<Method>::cvs_eom_ip_ccsd(Frame& frame, int n_core,
+                                              int n_states)
+    requires std::is_same_v<Method, RHF>
+{
+    return charged<EOMIPCCSDResult>(frame, n_states, n_core);
+}
+
+template <typename Method>
 EOMIPCCSDResult CCSD<Method>::eom_ip_ccsd(Frame& frame, int n_states) {
-    if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return eom_ip_ccsd(native, n_states);
-        });
-    Method& mf = *mf_;
-    refuse_ks(mf.method_, "CCSD::eom_ip_ccsd");
-    if (mf.spin_ != SpinType::Restricted)
-        throw std::invalid_argument(
-            "CCSD::eom_ip_ccsd: closed-shell RHF reference only — EOM-IP "
-            "is CCSD.ipccsd (PySCF), not a UHF / ROHF / GHF entry "
-            "(no fallback). Use RHF.");
-    drive_converged(mf, frame, nullptr, "CCSD::eom_ip_ccsd");
-    mf.materialize_eri_();
-    return eom_ip_ccsd_energies(mf.integral_view_(), mf.determinant(),
-                                mf.energy(), n_states);
+    return charged<EOMIPCCSDResult>(frame, n_states, std::nullopt);
 }
 
 template <typename Method>
 EOMEACCSDResult CCSD<Method>::eom_ea_ccsd(Frame& frame, int n_states) {
-    if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return eom_ea_ccsd(native, n_states);
-        });
-    Method& mf = *mf_;
-    refuse_ks(mf.method_, "CCSD::eom_ea_ccsd");
-    if (mf.spin_ != SpinType::Restricted)
+    return charged<EOMEACCSDResult>(frame, n_states, std::nullopt);
+}
+
+template <typename Method>
+template <class Result>
+Result CCSD<Method>::charged(Frame& frame, int n_states,
+                             std::optional<int> core) {
+    if constexpr (!std::is_same_v<Method, RHF>) {
         throw std::invalid_argument(
-            "CCSD::eom_ea_ccsd: closed-shell RHF reference only — EOM-EA "
-            "is CCSD.eaccsd (PySCF), not a UHF / ROHF / GHF entry "
-            "(no fallback). Use RHF.");
-    drive_converged(mf, frame, nullptr, "CCSD::eom_ea_ccsd");
-    mf.materialize_eri_();
-    return eom_ea_ccsd_energies(mf.integral_view_(), mf.determinant(),
-                                mf.energy(), n_states);
+            "Charged EOM requires a closed-shell RHF reference");
+    } else {
+        if (core.value_or(1) < 1 || n_states < 1 || frozen != 0
+            || !std::isfinite(tol) || tol <= 0 || max_iter < 1)
+            throw std::invalid_argument("Charged EOM requires positive counts "
+                                        "and tolerance and all-electron CCSD");
+        auto& mf = *mf_;
+        if (mf.periodic || mf.ri != RI::None || mf.coulomb != Coulomb::Direct
+            || !mf.ecp.empty())
+            throw std::invalid_argument(
+                "Charged EOM requires molecular all-electron RHF with exact "
+                "integrals");
+        if (units::needs_conversion(frame, "electronic"))
+            return units::evaluate_in(frame, "electronic", [&](Frame& native) {
+                return charged<Result>(native, n_states, core);
+            });
+        const auto prior = capture(frame);
+        drive_converged(mf, frame, nullptr, "CCSD charged EOM");
+        mf.materialize_eri_();
+        typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
+                                 mf.energy(), diis);
+        const auto& cycle = *loop_->cycle;
+        constexpr bool ip = std::is_same_v<Result, EOMIPCCSDResult>;
+        const int pairs = ip ? cycle.no : cycle.nv;
+        const int active = core.value_or(pairs);
+        const ATV::scf::internal::IpAdcSpace space(
+            pairs, ip ? cycle.nv : cycle.no, active);
+        if (n_states > space.dimension())
+            throw std::invalid_argument("Too many charged EOM states");
+        const auto ground =
+            walk_amplitudes(frame, Write::None, prior, max_iter);
+        const auto& eps =
+            mf.determinant().orbital_energies(SlaterDeterminant::Spin::alpha);
+        Result result;
+        if constexpr (ip)
+            result =
+                internal::CvsEomIp(cycle.eri, cycle.t1, cycle.t2, eps, active)
+                    .solve(n_states);
+        else
+            result = internal::EomEa(cycle.eri, cycle.t1, cycle.t2, eps)
+                         .solve(n_states);
+        result.e_corr_ha = cycle.e_corr;
+        result.e_ccsd_ha = ground.e_tot;
+        result.ccsd_iterations = ground.iterations;
+        store_energy(frame, ground.e_tot * units::kHartreeInEv,
+                     Write::Overwrite, prior);
+        return result;
+    }
 }
 
 template <typename Method>
@@ -1175,6 +1264,9 @@ CCSDTResult CCSD<Method>::ccsd_t(Frame& frame) {
         return units::evaluate_in(
             frame, "electronic", [&](Frame& native) { return ccsd_t(native); });
     Method& mf = *mf_;
+    if (!(tol > 0) || !std::isfinite(tol) || max_iter < 1)
+        throw std::invalid_argument(
+            "CCSD: invalid tolerance or iteration limit");
     refuse_ks(mf.method_, "CCSD::ccsd_t");
     if (mf.spin_ != SpinType::Restricted)
         throw std::invalid_argument(
@@ -1182,7 +1274,17 @@ CCSDTResult CCSD<Method>::ccsd_t(Frame& frame) {
             "CCSD(T) is not implemented (no fallback). Use RHF.");
     drive_converged(mf, frame, nullptr, "CCSD::ccsd_t");
     mf.materialize_eri_();
-    return ccsd_t_energy(mf.integral_view_(), mf.determinant(), mf.energy());
+    if constexpr (!std::is_same_v<Method, UHF>) {
+        typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
+                                 mf.energy(), diis, frozen);
+        const auto cc = walk_amplitudes(frame, Write::None, {}, max_iter);
+        const double t = loop_->cycle->triples();
+        store_energy(frame, (cc.e_tot + t) * units::kHartreeInEv,
+                     Write::Overwrite, {});
+        return {cc.e_corr + t, cc.e_tot + t, cc.e_corr, t,
+                cc.iterations, cc.converged};
+    } else
+        throw std::invalid_argument("CCSD(T) requires RHF");
 }
 
 template <typename Method>
