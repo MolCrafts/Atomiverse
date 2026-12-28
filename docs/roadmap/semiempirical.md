@@ -54,8 +54,8 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | Collinear spin-DFTB2 | ✓ | ○ | MioSketch HOAO (`ShellResolvedSpin = No`); ThreeOb open shell throws |
 | Shell-resolved collinear spin | ✓ | ○ | Molecular mio DFTB2 with full W matrices, atomic spin and analytic forces against DFTB+ 26.1 (O₂ and NO) [evidence](../../regressions/semiempirical/dftb2) |
 | DFTB+U | ✓ | ○ | Equal-filling energy; analytic F and per-shell \(U_\ell\) still ○ |
-| D3 dispersion (mol + Γ-PBC) | ✓ | ○ | DFTB2 two-body BJ, orthorhombic PBC. ATM, triclinic cells, and D4 are ○ |
-| DFTB-D3 three-body (ATM) | ○ | ○ | `calculate_c9=false`; DFTB+ / s-dftd3 ATM |
+| D3 dispersion (mol + Γ-PBC) | ✓ | ○ | DFTB2 BJ with optional ATM, orthorhombic PBC. Triclinic cells and D4 remain open [evidence](../../regressions/semiempirical/dftb2) |
+| DFTB-D3 three-body (ATM) | ✓ | ○ | DFTB2 d3_atm, molecular and orthorhombic energy, forces and strain against DFTB+ and simple-dftd3 [evidence](../../regressions/semiempirical/dftb2) |
 | DFTB-D3 triclinic cell | ○ | ○ | `d3_periodic` throws unless the box is orthorhombic |
 | SK beyond H/C/N/O | ○ | ○ | mio-1-1 ships P and S; in-tree tables are H/C/N/O and throw |
 | On-site correction | ○ | ○ | DFTB+ `OnSiteCorrection` |
@@ -72,7 +72,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | ---------- | :-: | :--: | ----- |
 | GFN0 | ✓ | ✓ | Isolated closed-shell H/C/N/O with integer occupations. FP64 Evaluate publishes energy and EEQ charges with or without analytic forces. FD Hessian evidence covers CPU only · CPU Python Evaluate replays five xTB 6.8.0 cases. [evidence](../../regressions/semiempirical/gfn0-xtb) |
 | GFN1 | ✓ | ◐ | Closed-shell H/C/N/O free energies, analytic forces, occupations and charges compared through CPU and CUDA Evaluate with xtb 6.8.0 at 0, 300, 10000 and 20000 K. CUDA Evaluate uses a resident SCC graph with dense matrices. FP64 energy and each force component agree to 1e-9 relative on all 16 cases, including exact symmetry zeros. CPU coverage also includes integer occupations and a water FD Hessian comparison against xtb 6.7.1. [evidence](../../regressions/semiempirical/gfn1-xtb) |
-| GFN2 | ✓ | ○ | Closed-shell H/C/N/O, integer occupations. Python single_point passes four xtb 6.8.0 energy and full-vector checks, superseding the earlier component-only assessment below. Water FD Hessian checked against xtb 6.7.1. [evidence](../../regressions/semiempirical/gfn2-xtb) Two additional xtb 6.8.0 checks cover energies, charges and signed forces for Gly24 and Gly53 aldehydes. |
+| GFN2 | ✓ | ○ | Closed-shell H/C/N/O, integer occupations. Python single_point passes four xtb 6.8.0 energy and full-vector checks, superseding the earlier component-only assessment below. Water FD Hessian checked against xtb 6.7.1. [evidence](../../regressions/semiempirical/gfn2-xtb) Two additional xtb 6.8.0 checks cover energies, charges and signed forces for Gly24 and Gly53 aldehydes. Extended to H/C/N/O/F with tblite 0.8.0 energy, charge and signed force checks from hydrogen fluoride through fluorinated Gly53. |
 | GFN2 AES (quadrupole) + self-consistent D4 | ✓ | ○ | Joint AES and D4 SCC gradient. All 45 force components within 0.001 eV/Å of xtb 6.8.0 on water, rotated stretched water and nonplanar formamide. [evidence](../../regressions/semiempirical/gfn2-xtb) |
 | IPEA-xTB | ✓ | ○ | Energy + G + FD Hessian + ΔSCC VIP/VEA, CHNO only. Polar energies, signed forces and isolated NVE trajectories through Python vs xtb 6.8.0. [evidence](../../regressions/semiempirical/ipea-xtb) Python methane Cartesian Hessian and projected frequencies vs xtb 6.8.0 |
 | Periodic / spin / ALPB / GBSA / CPCM-X / Fermi / sTDA-xTB | ○ | ○ | `--gbsa` is not ALPB. Extra-Z tables too |
@@ -241,8 +241,8 @@ and memory claims come from the force captures above.
   xtb's all-element tables; AM1 NDDO rows are broader).
 - Molecular DFTB3 uses DampXH (γ^h) with exponent 4. Periodic MioSketch
   still truncates γ at the Slater–Koster cutoff and needs Ewald summation.
-- D3 is two-body and orthorhombic; the ATM three-body term and a general
-  cell are still open. On-site correction (`OnSiteCorrection`) is open.
+- D3 supports orthorhombic cells. General cells and on-site correction
+  (`OnSiteCorrection`) remain open.
 - TD-DFTB Casida is closed-shell MioSketch at Γ; 3ob and a collinear
   reference are open.
 - Analytic (closed-form) Hessians anywhere in this chapter — all FD via

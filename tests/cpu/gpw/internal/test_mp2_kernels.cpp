@@ -166,3 +166,37 @@ TEST(Mp2Kernels, SpectralG0w0UhfKpointsEqualsRhfForEqualSpins) {
     expect_same(sxr, sxu, "sigma_x");
     expect_same(qpr, qpu, "qp");
 }
+
+TEST(Mp2Kernels, DirectRpaRhfEnergyMatchesPlasmonRoots) {
+    using ATV::cpu::gpw::internal::direct_rpa_rhf_energy;
+    double energy, trace;
+    std::vector<double> roots;
+    direct_rpa_rhf_energy({0.75}, {-0.5}, {0.5}, energy, trace, roots);
+    ASSERT_EQ(roots.size(), 1u);
+    EXPECT_DOUBLE_EQ(roots[0], 2);
+    EXPECT_DOUBLE_EQ(trace, 2.5);
+    EXPECT_DOUBLE_EQ(energy, -0.25);
+
+    // D = I, V has symmetric and antisymmetric eigenvalues 0.75 and 0.25.
+    direct_rpa_rhf_energy({0.5, 0.25, 0.25, 0.5}, {0}, {1, 1}, energy, trace,
+                          roots);
+    ASSERT_EQ(roots.size(), 2u);
+    EXPECT_NEAR(roots[0], std::sqrt(2.), 1e-14);
+    EXPECT_NEAR(roots[1], 2, 1e-14);
+    EXPECT_DOUBLE_EQ(trace, 4);
+    EXPECT_NEAR(energy, (std::sqrt(2.) - 2) / 2, 1e-14);
+}
+
+TEST(Mp2Kernels, MoEriOvovRiMatchesPoissonAcrossPanels) {
+    using namespace ATV::cpu::gpw::internal;
+    const double cell[3] = {5, 5, 5};
+    const auto grid = make_uniform_grid(cell, 12.);
+    std::vector<double> occ(grid.npts(), 0.1), virt(35 * grid.npts());
+    for (std::size_t i = 0; i < virt.size(); ++i)
+        virt[i] = 0.1 * std::sin(i * 0.123);
+    auto ri = mo_eri_ovov_ri(grid, occ, 1, virt, 35);
+    auto poisson = mo_eri_ovov(grid, occ, 1, virt, 35, false);
+    ASSERT_EQ(ri.size(), poisson.size());
+    for (std::size_t i = 0; i < ri.size(); ++i)
+        EXPECT_NEAR(ri[i], poisson[i], 1e-10);
+}

@@ -53,6 +53,7 @@
 #include "atomiverse/cpu/minimize/minima_hopping.h"
 #endif
 #include "atomiverse/cpu/minimize/cg.h"
+#include "atomiverse/cpu/minimize/internal_coordinates.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/minimize.h"
 #include "atomiverse/cpu/minimize/sd.h"
@@ -196,6 +197,11 @@ struct MinimizeHandle {
             unmirrored_coulomb_ = true;
         unmirrored_.push_back(name);
         driver.set_evaluator(std::move(comp));
+    }
+    void install_internal(cpu::minimizer::InternalCoordinates& optimizer) {
+        require_configurable_("set_optimizer");
+        driver.set_optimizer_ref(optimizer);
+        unmirrored_.push_back("InternalCoordinates");
     }
 
     void set_optimizer(cpu::minimizer::SteepestDescent sd) {
@@ -584,6 +590,17 @@ void bind_minimizer(nb::module_& m) {
         .def(nb::init<double, std::optional<double>>(), nb::arg("alpha"),
              nb::arg("max_step") = nb::none());
 
+    using InternalCoordinates = cpu::minimizer::InternalCoordinates;
+    nb::class_<InternalCoordinates>(
+        m, "InternalCoordinates",
+        "Local fixed-cell Wilson descent with optional atoms.fixed anchors. "
+        "Use one instance per driver. Inverse curvature has units of length "
+        "squared per energy and max_step is a length.")
+        .def(nb::init<double, double>(), nb::arg("inverse_curvature") = 0.01,
+             nb::arg("max_step") = 0.2)
+        .def_prop_ro("inner_iterations", &InternalCoordinates::inner_iterations,
+                     "Total LSQR iterations since the last build.");
+
     nb::class_<cpu::task::LBFGSParams>(
         m, "LBFGS",
         "Limited-memory BFGS optimizer — the usual first choice for a "
@@ -962,6 +979,8 @@ void bind_minimizer(nb::module_& m) {
             },
             nb::arg("criterion"))
 #endif
+        .def("set_optimizer", &MinimizeHandle::install_internal,
+             nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_optimizer", &MinimizeHandle::set_optimizer, nb::arg("comp"))
         .def(
             "set_optimizer",

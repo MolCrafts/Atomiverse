@@ -122,9 +122,9 @@ enum class DftbBoundary {
 /// correction using in-tree Grimme tables and the published DFTB3-D3(BJ)
 /// damping set (s6, s8, a1, a2) as used by DFTB+ / simple-dftd3 `--bj dftb3`.
 /// It is added on top of **either** `sk_set` path, with its own analytic
-/// gradient and (when requested) pair-virial / strain-FD stress, so
+/// gradient and (when requested) image-aware virial stress, so
 /// \(F = -\nabla E\) and \(\sigma = -(1/\Omega)\partial E/\partial\varepsilon\)
-/// hold for the total. Three-body ATM is off.
+/// hold for the total. Three-body ATM is opt-in via `d3_atm`.
 /// Default (`d3_periodic = false`): isolated-cluster D3 (no lattice images) —
 /// correct for molecules / large boxes and the water-dimer pin. Set
 /// `d3_periodic = true` for an orthorhombic lattice-image D3 sum.
@@ -217,15 +217,16 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief When true with `d3`, lattice-sum D3 over the orthorhombic box.
     ///        Default false preserves the molecular water-dimer pin.
     bool d3_periodic = false;
-    /// @brief D3 real-space pair cutoff [Å]. Default 49.8485 Å = 94.2 Bohr,
-    ///        the legacy `dftd3` `rthr` convention.
+    /// @brief Include Axilrod–Teller–Muto triples (s9 = 1) when d3 is enabled.
+    bool d3_atm = false;
+    /// @brief D3 pair cutoff [Å] for both isolated clusters and periodic sums.
     ///
-    /// Irrelevant for an isolated cluster (every pair is inside it), but it
-    /// **defines** the value of a `d3_periodic` lattice sum: the tail beyond
-    /// the cutoff is discarded, and different D3 engines truncate differently
-    /// (simple-dftd3 defaults to 60 Bohr = 31.75 Å for the two-body term).
-    /// Set it to the oracle's cutoff when pinning a periodic dispersion
-    /// energy — see `regressions/semiempirical/dftb2/`.
+    /// A cluster retains every two-body term only when the cutoff covers
+    /// all pair distances. Coordination numbers and each of the three
+    /// Axilrod–Teller–Muto edges use the smaller of this cutoff and 40 Bohr.
+    /// The default is 49.8485 Å (94.2 Bohr, the legacy dftd3 convention).
+    /// Match the reference cutoff when comparing lattice sums. For example,
+    /// simple-dftd3 defaults to 60 Bohr for the two-body term.
     double d3_cutoff = 49.84849326866401;
     /// @brief D3 C6 scale (dimensionless). DFTB3-D3(BJ) default = 1.
     double d3_s6 = 1.0;
@@ -302,8 +303,9 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param charge Net molecular charge [e].
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
     /// @param electronic_temperature Restricted molecular Fermi temperature [K].
+    /// @param d3_atm Include ATM triples (requires d3 when evaluating).
     explicit DFTB2(DftbSkSet sk_set, int charge = 0, int multiplicity = 1,
-                   double electronic_temperature = 0);
+                   double electronic_temperature = 0, bool d3_atm = false);
     /// @brief Restricted Gamma occupations.
     /// @return Electrons per orbital, empty outside restricted Gamma.
     const std::vector<double>& occupations() const { return occupations_; }

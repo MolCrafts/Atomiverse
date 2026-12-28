@@ -1,0 +1,7 @@
+chapter = "optimization.md"
+label = "IRC"
+scope = "Python Irc follows both signs of a planar mode on the one-particle Müller–Brown surface."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic energy and force checks, basin identities and reversed-mode control in regressions/path/saddle-search."

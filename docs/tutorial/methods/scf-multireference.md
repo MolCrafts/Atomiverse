@@ -98,7 +98,16 @@ print(result.e_casscf, result.e_corr)  # about -74.964277 and -0.001254 Ha
 print(result.ncore, result.iterations, result.converged)
 print(result.density.shape)  # (7, 7) in the original AO basis
 print(frame.meta["energy"])  # optimized total in eV
+forces = method.forces(frame)  # fresh optimization, shape (3, 3), eV/Å
+print(forces)
 ```
+
+The standalone `forces(frame)` call returns the negative analytic energy gradient
+in eV/Å and writes the total energy and force columns in Frame units. It
+requires an isolated, nonrelativistic all-electron molecule, Cartesian
+orbitals and one unweighted ground-state CI root. A residual above 1e-8 Ha
+raises `ValueError` even with a looser orbital tolerance. Tighten `orb_tol`
+and increase `max_macro` if needed. Nested evaluation remains energy-only.
 
 Python keeps the closed-shell RHF reference alive. Each call solves RHF
 again. When RHF caches Coulomb integrals, CASSCF reuses them with the
@@ -135,14 +144,53 @@ the limit to 50 macroiterations. Supply both to change them, for example
 named `rhf`. Invalid dimensions or exhaustion of the macroiteration
 budget raise `ValueError` and leave the Python Frame unchanged.
 
+### State-averaged CASSCF
+
+Use the same water Frame and RHF object from the Python example above to
+optimize one set of orbitals for two states.
+
+```python
+sa = scf.CASSCF(rhf, 2, 2, weights=[0.75, 0.25], orb_tol=1e-8, max_macro=500)
+ensemble = sa.run(frame)
+print(ensemble.root_energies)  # total energies in Hartree, lowest first
+print(ensemble.e_casscf, ensemble.orbital_gradient_norm)
+```
+
+The C++ overload is `CASSCF{rhf, 2, 2, std::vector<double>{0.75, 0.25}}`.
+The length of the weight list selects the lowest roots with equal alpha and
+beta electron counts. These can include different total spins. Roots are
+ordered by energy at each orbital step, without tracking state character
+through crossings. Within a numerical tie, the solver aligns CI vectors with
+the last accepted vectors. If the selected roots split a degenerate group,
+individual state densities can depend on the initial orbitals. Supply one finite nonnegative weight per root, summing
+to one within 1e-12. Zero weights and a single weight of one are valid.
+The number of roots cannot exceed the number of active determinants.
+
+The objective is \(\bar E=\sum_r w_r E_r\). The same weights combine
+the individual density matrices. `e_casscf` and the Frame energy report
+the weighted total in Hartree and Frame units respectively. `e_corr` is
+the weighted total minus RHF in Hartree. `density` includes the common core.
+The weighted overload defaults to `max_macro=500` and `orb_tol=1e-8` Ha.
+When there are nonredundant orbital rotations, convergence also requires
+an energy change below 1e-12 Ha and a density change below three times
+the orbital tolerance.
+The optimizer retries uphill steps with a smaller rotation. Omitting
+`weights` keeps the single-state algorithm and its original defaults.
+
 ### Call
 
 `cpu::scf::CASSCF<RHF>` is `cpu::Driver<mc::Phase>`, the same preset shape as
 `cpu::md::MD`. The constructor mounts `rotate`, `casci`, `gradient`, and
-`check` with `on(phase).add`. max |g| is published on
-`ConvergenceMetrics::residual`. `OrbitalGradientConverged` decides. The method
-does not assign convergence. `ncas`, `nelecas`, `orb_tol`, and `max_macro` are
-constructor arguments and are const after construction.
+`check` with `on(phase).add`. `OrbitalGradientConverged` requires
+`ConvergenceMetrics::residual` to be below `orb_tol` in Hartree.
+
+- Without `weights`, the residual is the largest absolute orbital gradient
+  component, \(\max_{pq}|g_{pq}|\), where \(g_{pq}=2(F_{pq}-F_{qp})\).
+- With `weights`, the residual is `orbital_gradient_norm`, the Euclidean norm
+  of the packed antisymmetric generalized Fock matrix \(F-F^T\). Each
+  nonredundant orbital pair contributes once.
+
+`ncas`, `nelecas`, `orb_tol`, and `max_macro` are fixed at construction.
 For active spaces with multiple electrons of the same spin, the orbital
 gradient includes both orderings of each electron pair in the two-electron
 density matrix. This affects CASSCF orbital optimization and the NEVPT2
@@ -152,7 +200,7 @@ reference energy.
 and `max_macro` to 50. The explicit overload is
 `CASSCF{mf, ncas, nelecas, orb_tol, max_macro}`. The reference is not owned
 and must outlive the CASSCF object. There is no `HF` tag and no CUDA path.
-Closed-shell RHF only. There is no `forces(Frame&)`.
+Closed-shell RHF only. The standalone `forces(Frame&)` returns a `GradientResult`.
 
 Frame in is positions [Å] and species in `kAtom_atomic_number`. `run(Frame&)` drives
 the reference SCF, then overwrites `kEnergy` with the correlated total [eV].
@@ -247,7 +295,7 @@ reliable large-CAS / large-virtual-space predictor.
 - **CUDA / Kokkos:** ○ (CPU only).
 - Open roadmap axes (`docs/roadmap/post-hf.md` §4,
   [Post-HF §4.1 Active-space methods](../../roadmap/post-hf.md), §4.2
-  Multireference correlation): SA-CASSCF, CASPT2, PC/QD-NEVPT2, CASSCF/NEVPT2
+  Multireference correlation): SA-CASSCF, CASPT2, PC/QD-NEVPT2, NEVPT2
   analytic gradients.
 
 ### References

@@ -81,6 +81,10 @@ std::array<double, 3> cell_from_box(const Box& box);
 /// engine code (GPW internals, `GPWEvaluator`, the CUDA product shell and
 /// unit tests of internal kernels) may call them.
 struct GpwDftAccess {
+    /// @brief Disqualify the previous SCF before validating a new frame.
+    /// @param m Method whose reference must converge again.
+    static void invalidate_reference(GpwDft& m);
+
     /// @brief Set the orthorhombic cell the next build/run solves in.
     /// @param m Method to update.
     /// @param cell_bohr Box edge lengths [Bohr].
