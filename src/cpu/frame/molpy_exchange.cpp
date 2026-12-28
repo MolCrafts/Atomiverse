@@ -435,10 +435,10 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
     const int ni = topology_rows(src, "impropers");
     const std::span<const TagInt> tags(frame.span(kAtom_tag).data(), count);
     // Strictly increasing tags prove uniqueness without a hash table. For
-    // topology-free QM/MM runs the runtime builds an index on demand if a
+    // topology-free runs the runtime builds an index on demand if a
     // mounted component requires one. Standalone imports keep their index.
     const bool topology = nb || na || nd || ni;
-    if (!qm_mask || topology
+    if ((!qm_mask && !views.defer_tag_index) || topology
         || std::adjacent_find(tags.begin(), tags.end(), std::greater_equal<>())
                != tags.end()) {
         // A match at every row also proves uniqueness. Never infer identity

@@ -21,6 +21,8 @@ struct AtomViews {
     // spectator columns can stay on the caller's Frame in the same units.
     bool qm_intermediate = false;
     bool direct_bonded = false;
+    // A topology-free evaluation may need only proof of tag uniqueness.
+    bool defer_tag_index = false;
     std::unordered_map<std::string_view, std::span<const std::uint64_t>> bonds;
     std::unordered_map<std::string_view, std::span<const double>> real;
     std::unordered_map<std::string_view, std::span<const std::int32_t>> integer;

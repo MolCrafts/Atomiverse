@@ -466,11 +466,16 @@ NB_MODULE(_atomiverse, m) {
                 }
                 using ATV::cpu::internal::SpecialList;
                 auto special = SpecialList::build;
+                const auto components = self.driver.plan().components();
+                views.defer_tag_index =
+                    std::none_of(components.begin(), components.end(),
+                                 [](const ATV::cpu::Component* c) {
+                                     return c->requires_tag_index();
+                                 });
 #ifdef ATV_HAS_POTENTIALS
                 // Bond and angle terms consume topology directly. Keep
                 // exclusion shells for every unrecognized component,
                 // including torsions that evaluate 1-4 interactions.
-                const auto components = self.driver.plan().components();
                 if (!components.empty()
                     && std::all_of(
                         components.begin(), components.end(),
