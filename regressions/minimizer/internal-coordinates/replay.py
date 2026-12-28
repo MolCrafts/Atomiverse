@@ -2,6 +2,7 @@
 
 import json
 import math
+import sys
 from pathlib import Path
 from time import perf_counter
 
@@ -134,7 +135,11 @@ def run(deck, case, initial, minimum, negative=False):
             )
         )
     )
-    assert result.converged and result.iterations < limit
+    if not result.converged or result.iterations >= limit:
+        raise RuntimeError("Minimization failed to converge")
+    if negative:
+        assert abs(frame.meta["energy"] - minimum["energy_eV"]) <= 1e-7
+        return
     np.testing.assert_array_equal(
         columns(frame, "")[fixed].view(np.uint64), xyz[fixed].view(np.uint64)
     )
@@ -147,7 +152,20 @@ def run(deck, case, initial, minimum, negative=False):
 
 
 if __name__ == "__main__":
+    if "--launcher" in sys.argv:
+        driver = av.Minimize(units="metal")
+        driver.set_optimizer(av.InternalCoordinates())
+        driver.set_evaluator(av.BondHarmonic([0.5], [1.0]))
+        try:
+            driver.run(molpy.Frame(), 1)
+        except RuntimeError as exc:
+            assert "payload cannot carry InternalCoordinates" in str(exc)
+        else:
+            raise AssertionError("Launcher accepted a local optimizer")
+        sys.exit(0)
     for name, archive in [("chain", "chain"), ("coordinates", "openmm")]:
+        if "--chain" in sys.argv and name != "chain":
+            continue
         deck = json.loads((INPUTS / f"internal_{name}.json").read_text())
         records = iter(
             map(json.loads, (HERE / f"{archive}.jsonl").read_text().splitlines())
@@ -156,3 +174,10 @@ if __name__ == "__main__":
             initial, minimum = next(records), next(records)
             assert initial["case"] == minimum["case"] == case["case"]
             run(deck, case, initial, minimum)
+            if case["case"] == "strained":
+                try:
+                    run(deck, case, initial, minimum, negative=True)
+                except AssertionError:
+                    print(json.dumps({"control": "released anchor", "rejected": True}))
+                else:
+                    raise AssertionError("Anchor release went undetected")

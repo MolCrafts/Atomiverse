@@ -439,6 +439,53 @@ updated only on accepted trials. `min_alpha` floors the contraction so the
 loop cannot run forever on a pathological evaluation, and `max_ls` caps the
 attempts per step.
 
+## Relax a bond with a fixed anchor
+
+`InternalCoordinates` uses the bonds, angles and proper torsions in the
+Frame to define its search directions. Install the energy terms separately.
+The optimizer uses Cartesian descent for motion outside the span of those
+coordinates. Use one optimizer instance per local, single-rank driver with a
+fixed cell. The MPI launcher cannot serialize this optimizer.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+for axis, values in zip("xyz", ([0., 1.2], [0., 0.], [0., 0.])):
+    atoms.insert(axis, np.array(values))
+atoms.insert("mass", np.full(2, 12.0))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint32))
+atoms.insert("fixed", np.array([1, 0], dtype=np.int32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+driver = av.Minimize(units="metal")
+optimizer = av.InternalCoordinates(inverse_curvature=0.8, max_step=0.2)
+driver.set_optimizer(optimizer)
+driver.set_evaluator(av.BondHarmonic([0.5], [1.0]))
+driver.add_criterion(av.ForceConverged(1e-8, 1e-8, 1e-8, 1e-8, 1e-12))
+result = driver.run(frame, 100)
+assert result.converged
+np.testing.assert_allclose(frame["atoms"]["x"], [0., 1.], atol=1e-8)
+print(result.iterations, optimizer.inner_iterations)
+```
+
+In metal units the default inverse curvature is 0.01 Å²/eV and the
+default step bound is 0.2 Å. Both must be finite and positive. The read-only
+`inner_iterations` counts LSQR iterations across connected fragments.
+The optional scalar int32 `fixed` column holds each marked atom in place.
+Its reaction force remains available even though only mobile forces count
+toward convergence. Remove this minimizer-specific column before passing
+the geometry to `Evaluate`.
+
 ## Conjugate gradients
 
 `cpu::minimizer::CG` is a Polak-Ribière+ conjugate-gradient optimizer.

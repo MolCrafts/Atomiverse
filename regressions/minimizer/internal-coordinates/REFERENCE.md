@@ -210,3 +210,41 @@ forces before reducing the endpoint slope. An inactive proposal clears
 both force flags. The force callback stays on the driver stream between
 graphs. A host criterion or enclosing capture uses predicated kernels.
 The first accepted state survives all remaining scheduled retries.
+
+## Python replay and connected backbone
+
+From the repository root with OpenMM 8.6.1.dev-b399af4 run
+
+```sh
+python tools/openmm_oracle/pin_internal_chain.py tools/openmm_oracle/inputs/internal_chain.json > regressions/minimizer/internal-coordinates/chain.jsonl
+python regressions/minimizer/internal-coordinates/replay.py
+```
+
+Run the second command in the Atomiverse environment. With an MPI-enabled
+launcher also run `mpirun -np 2 atomiverse regressions/minimizer/internal-coordinates/replay.py --launcher`
+to check rejection before task dispatch.
+
+The nine original cases use inverse curvature 0.8 and the bounds above.
+The Python client forms the molecular virial from positions relative to
+atom zero and the full Cartesian forces, including reactions. The native
+client separately checks the stress accumulator. Releasing the first
+strained anchor must change the final energy by more than 1e-7 eV.
+
+The extra 24-site backbone starts from a distorted planar trans zigzag.
+Both terminal atoms are immobile. OpenMM Reference uses zero masses,
+no distance constraints and LocalEnergyMinimizer.minimize. Compare the
+minimum, since ReferenceMinimize.cpp uses Cartesian L-BFGS. The bond and
+angle spring constants in OpenMM include a factor of two and the bond
+constant also includes the squared Å/nm conversion. Each torsion has
+periodicity one and phase zero. All three primitive curvatures at equilibrium
+are unity in the Wilson metric, so the chain uses unit inverse curvature.
+Use 1e-7 eV/Å for the force tolerance (converted to kJ/mol/nm for OpenMM).
+Atomiverse also checks both displacements at 1e-7 Å and energy change at
+1e-12 eV. Require convergence before 1000 steps, energy within 1e-7 eV
+and each force within 1e-6 eV/Å, including after fresh evaluation.
+
+LSQR estimates the normal residual norm as α |c φ| after the rotation.
+This skips two sparse matrix products when the estimate exceeds the
+threshold. Acceptance still requires the explicit normal residual and
+the last iterate is always checked. Work per iteration remains linear
+in the number of primitive incidences and Cartesian coordinates.
