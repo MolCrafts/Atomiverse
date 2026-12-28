@@ -35,7 +35,7 @@ def test_live_schedule_and_integrator_clock(argon_frame, n_atoms):
     sim.set_evaluator(field)
     sim.run(argon_frame, 3)
     assert field.timestep == 0.001
-    with pytest.raises(ValueError, match="positive"):
+    with pytest.raises(ValueError, match="timestep"):
         field.set_timestep(0)
     field.set_timestep(0.003)
     field.set_field(Ex0=0.03, Ey0=0.04, Ez0=0.05)
