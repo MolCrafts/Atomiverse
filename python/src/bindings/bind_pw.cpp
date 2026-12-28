@@ -325,7 +325,8 @@ void bind_method(nb::module_& m, const char* name) {
                 "qe_pw92", &PW::qe_pw92,
                 "Use QE 7.6 PW92 rounding in PBE-family correlation (default "
                 "False). Spin-polarized MP1 with PBE, PBEsol, RevPBE or RPBE "
-                "always uses QE rounding.");
+                "always uses QE rounding. With Gaussian spin smearing, True "
+                "also selects the QE signed spin endpoint.");
     } else {
         method.def(
             "__init__",

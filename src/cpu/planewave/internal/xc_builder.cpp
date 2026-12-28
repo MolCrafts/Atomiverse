@@ -513,8 +513,10 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc,
 }
 
 void XCBuilder::configure_spin(const PW& method) {
-    mp1_ = method.smearing == electronic::Smearing::methfessel_paxton
-           && method.mp_order == 1;
+    qe_spin_ =
+        (method.smearing == electronic::Smearing::methfessel_paxton
+         && method.mp_order == 1)
+        || (qe_pw92_ && method.smearing == electronic::Smearing::gaussian);
 }
 
 void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc,
@@ -534,8 +536,9 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc,
     require_builtin(xc);
     const bool gga = cpu::xc::is_gga(xc);
     check_prepared(ws);
-    const bool use_qe_lsda = mp1_ && xc == cpu::xc::XCType::LSDA;
-    const bool use_qe_gga = mp1_ && endpoint == electronic::PbeEndpoint::Native
+    const bool use_qe_lsda = qe_spin_ && xc == cpu::xc::XCType::LSDA;
+    const bool use_qe_gga = qe_spin_
+                            && endpoint == electronic::PbeEndpoint::Native
                             && cpu::xc::is_pbe_family(xc);
     const auto params =
         use_qe_gga ? cpu::xc::pbe_parameters(xc) : electronic::PbeParameters{};

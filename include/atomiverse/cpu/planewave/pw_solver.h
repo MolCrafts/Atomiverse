@@ -135,6 +135,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// TS contributes to the SCF potential. D3 and TS require PBE.
     const ATV::pw::Dispersion dispersion;
     /// @brief Use Quantum ESPRESSO 7.6 PW92 coefficients in PBE correlation.
+    /// Gaussian spin smearing then uses the QE signed spin endpoint.
     const bool qe_pw92;
 
     // ── Knobs ──────────────────────────────────────────────────────────
