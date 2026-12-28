@@ -112,13 +112,16 @@ void Rpmd::run(Frame& frame, BigInt steps) {
     int n = frame.nlocal();
     if (n <= 0)
         throw std::invalid_argument("Rpmd: supply atoms");
+    const auto axes = frame.box.periodic();
+    const bool periodic = axes != std::array<bool, 3>{};
+    if (periodic && !frame.box.is_orthorhombic())
+        throw std::invalid_argument("Rpmd: use an orthorhombic periodic box");
     auto validate = [&](const Frame& f) {
         if (units::has_frame_units(f))
             units::require_frame_units(f, units_.style);
         for (int d = 0; d < 3; ++d) {
             if (cutoff_
-                && (!f.box.is_orthorhombic() || !f.box.periodic()[d]
-                    || f.box.length(d) <= 2 * cutoff_))
+                && (!f.box.periodic()[d] || f.box.length(d) <= 2 * cutoff_))
                 throw std::invalid_argument(
                     "Rpmd: supply a periodic orthorhombic box wider than twice "
                     "the cutoff");
@@ -147,7 +150,7 @@ void Rpmd::run(Frame& frame, BigInt steps) {
         FrameInputSnapshot fixed;
         fixed.capture(frame, fixed_input);
         for (auto& f : initial_) {
-            if (cutoff_ && n > 1
+            if (periodic && n > 1
                 && !f.restore_import_order(frame.span(kAtom_tag).data(), n))
                 throw std::invalid_argument(
                     "Rpmd: match unique tags on all beads");
@@ -169,12 +172,14 @@ void Rpmd::run(Frame& frame, BigInt steps) {
     }
     // Only the force evaluator sees wrapped positions during propagation.
     // At run boundaries Frame images carry the exact lift, including long links.
-    if (cutoff_) {
+    if (periodic) {
         const bool infer = !owner_ && !initial_.empty() && infer_images_;
         for (int b = 0; b < p_; ++b) {
             auto& f = band_->frame(b);
             auto image = f.span(kAtom_image);
             for (int d = 0; d < 3; ++d) {
+                if (!axes[d])
+                    continue;
                 auto q = f.span(position[d]);
                 const double length = f.box.length(d);
                 auto prev = band_->frame(b ? b - 1 : 0).span(position[d]);
@@ -297,7 +302,7 @@ void Rpmd::run(Frame& frame, BigInt steps) {
     }
     if (!std::isfinite(total_energy()))
         throw std::runtime_error("Rpmd: nonfinite Hamiltonian");
-    if (cutoff_) {
+    if (periodic) {
         for (int b = 0; b <= p_; ++b) {
             auto& f = b == p_ ? frame : band_->frame(b);
             auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);

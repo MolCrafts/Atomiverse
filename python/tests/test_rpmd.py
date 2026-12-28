@@ -147,3 +147,23 @@ def test_initialize_requires_images_for_ties_and_winding(positions):
     ring.initialize(beads)
     with pytest.raises(ValueError, match="explicit images"):
         ring.run(beads[0].copy(), 0)
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_run_periodic_free_ring_preserves_lift(explicit):
+    beads = [pair(0.0), pair(0.0)]
+    for i, f in enumerate(beads):
+        f.box = molpy.Box.ortho([8.0] * 3)
+        f["atoms"]["x"][0] = (7.9, 0.1)[i]
+        if explicit:
+            for key in ("ix", "iy", "iz"):
+                f["atoms"].insert(key, np.zeros(2, np.int32))
+    ring = Rpmd(2, 1.0, 0.001, units="lj")
+    ring.initialize(beads)
+    centroid = beads[0].copy()
+    for _ in range(2):
+        ring.run(centroid, 0)
+        link = 7.8 if explicit else 0.2
+        assert ring.spring == pytest.approx((4 * np.pi * link) ** 2, rel=1e-12)
+        assert centroid["atoms"]["x"][0] == pytest.approx(4.0 if explicit else 0.0)
+        assert ring.bead(1)["atoms"]["ix"][0] == (0 if explicit else 1)

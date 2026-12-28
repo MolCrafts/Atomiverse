@@ -3633,7 +3633,8 @@ ring contraction are outside this method.
 
 `run(frame, n_blocks)` advances `n_blocks * steps_per_block` steps (default
 10 per block). The direct `Rpmd` entry point takes individual steps.
-For a periodic ring, supply all three velocities. Either provide integer
+For periodic free and Lennard-Jones rings, use an orthorhombic box, unique
+atom tags and all three velocities. Free rings wrap only along periodic axes. Either provide integer
 `ix`, `iy`, `iz` on every bead or omit all three everywhere. Explicit images
 preserve even long spring links. Without images, bead zero anchors each atom
 and successive links take the shortest displacement. Half-box ties and rings

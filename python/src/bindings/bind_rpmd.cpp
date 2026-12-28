@@ -18,7 +18,7 @@ struct RpmdHandle {
                const std::optional<std::string>& name)
         : style(units::parse_style(python::resolve_units(name))),
           driver(p, temperature, dt, trap, units::from_style(style)) {}
-    bool periodic = false, complete = true;
+    bool complete = true;
     void initialize(nb::iterable beads) {
         std::vector<cpu::Frame> frames;
         std::optional<bool> images;
@@ -47,13 +47,14 @@ struct RpmdHandle {
     }
     void run(nb::object frame, BigInt steps) {
         auto ref = borrow_molpy_frame(frame);
-        if (periodic && !owner.is_valid()) {
+        auto incoming = cpu::from_molpy(*ref);
+        if (!owner.is_valid()
+            && incoming.box.periodic() != std::array<bool, 3>{}) {
             for (auto key : {"vx", "vy", "vz", "tag"})
                 if (!complete || !has_molpy_column(*ref, "atoms", key))
                     throw std::invalid_argument(
                         "Rpmd: supply tags and complete velocities");
         }
-        auto incoming = cpu::from_molpy(*ref);
         units::require_frame_units(incoming, style);
         if (owner.is_valid()) {
             if (!owner.is(frame)
@@ -88,7 +89,7 @@ void bind_rpmd(nb::module_& m) {
              nb::arg("n_beads"), nb::arg("temperature"), nb::arg("dt"),
              nb::arg("k_external") = 0., nb::arg("units") = nb::none())
         .def("initialize", &H::initialize, nb::arg("beads"),
-             "Copy distinct initial bead Frames. For periodic LJ supply ix, "
+             "Copy distinct initial bead Frames. For periodic rings supply ix, "
              "iy, iz on every bead or omit all three for shortest links.")
         .def(
             "set_evaluator",
@@ -106,7 +107,6 @@ void bind_rpmd(nb::module_& m) {
                         "special bonds");
                 h.driver.set_evaluator(p.epsilon, p.sigma, p.cutoff,
                                        p.energy_shift);
-                h.periodic = true;
             },
             nb::arg("evaluator"),
             "Select single-type PairLJCut in a periodic orthorhombic cell.")
