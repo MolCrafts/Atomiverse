@@ -57,17 +57,18 @@ bool ExactJK::ScreenedCache::contract(int n, int rank, int ranks,
     // for the screened SIMD worker. Each pass overwrites the same J from pj.
     // Keep the original density separate from the scaled exchange scratch
     // because equal pairs use the unscaled density.
-    if (mk > 1) {
+    if (mk > 1 && ks.size() <= partial.size()) {
         const auto nn = static_cast<std::size_t>(n) * n;
-        std::vector<double> panel(nn);
-        std::vector<std::vector<double>> partial(ks.size());
         for (int t = 0; t < mk; ++t) {
+            // A smaller OpenMP team must not contribute stale matrices.
+            for (auto& matrix : partial)
+                matrix.clear();
             for (std::size_t i = 0; i < nn; ++i)
                 panel[i] = pk[i * mk + t];
             if (!contract_symmetric(n, rank, ranks, eri, pj, panel.data(),
                                     sk + t, js, partial))
                 break;
-            for (std::size_t tid = 0; tid < partial.size(); ++tid) {
+            for (std::size_t tid = 0; tid < ks.size(); ++tid) {
                 if (t == 0)
                     ks[tid].resize(nn * mk);
                 if (partial[tid].empty())

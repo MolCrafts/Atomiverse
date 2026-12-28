@@ -115,6 +115,8 @@ class ExactJK {
             std::size_t base;
         };
         std::vector<double> bounds, p, exchange;
+        std::vector<double> panel;
+        std::vector<std::vector<double>> partial;
         std::vector<ActivePair> active_pairs;
         std::vector<std::vector<Run>> groups;
         std::size_t skipped = 0;
