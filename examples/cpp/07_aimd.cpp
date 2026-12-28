@@ -34,6 +34,8 @@
 /// energy comfortably below the (incorrect RHF) barrier.
 
 #include <cmath>
+#include <cstdio>
+#include <exception>
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
@@ -63,6 +65,7 @@ double temperature_K(const cpu::Frame& frame, const units::UnitSystem& run)
 } // namespace
 
 int main()
+try
 {
     ATV::log_init(ATV::LogConfig{.level = spdlog::level::info});
     ATV_INFO("=== Atomiverse: AIMD on H2 (NVT, Nose-Hoover) ===");
@@ -117,4 +120,9 @@ int main()
 
     ATV_INFO("AIMD run complete. {} SCF + gradient evaluations performed.", n_steps);
     return 0;
+}
+catch (const std::exception& e)
+{
+    std::fprintf(stderr, "%s\n", e.what());
+    return 1;
 }

@@ -116,7 +116,7 @@ class PairBorn : public Pair, public CurvatureSource
     /// @param coeffs Type-pair coefficients; must not be empty.
     /// @param cutoff Interaction cutoff [Å] (> 0).
     /// @throws std::invalid_argument if `coeffs` is empty or a parameter is invalid.
-    PairBorn(std::vector<BornTypeCoeff> coeffs, double cutoff);
+    PairBorn(const std::vector<BornTypeCoeff>& coeffs, double cutoff);
 
     [[nodiscard]] std::string name() const override { return "born"; }
 

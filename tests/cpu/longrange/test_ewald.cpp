@@ -131,7 +131,7 @@ TEST(KSpaceEwald, LaunchWithSlabFactorShiftsEnergyOfPolarSlab)
     const double e3d = slab_energy(frame, pairs, alpha, cutoff, 1e-6, std::nullopt);
     EXPECT_TRUE(std::isfinite(e3d));
     EXPECT_NE(e3d, 0.0);
-    const double eslab = slab_energy(frame, pairs, alpha, cutoff, 1e-6, /*slab=*/3.0);
+    const double eslab = slab_energy(frame, pairs, alpha, cutoff, 1e-6, /*slab_factor=*/3.0);
     EXPECT_GT(std::fabs(eslab - e3d), 1.0);
     EXPECT_TRUE(std::isfinite(eslab));
 }

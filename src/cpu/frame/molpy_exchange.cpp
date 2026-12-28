@@ -38,12 +38,7 @@ namespace
 
 bool contains(std::string_view value, std::initializer_list<std::string_view> allowed)
 {
-    for (const std::string_view candidate : allowed)
-    {
-        if (value == candidate)
-            return true;
-    }
-    return false;
+    return std::ranges::find(allowed, value) != allowed.end();
 }
 
 std::string as_string(const rust::String& value) { return {value.data(), value.size()}; }
@@ -109,12 +104,8 @@ Columns validate_exchange_schema(const molrs::FrameRef& src, std::span<const std
 
 bool has_column(const Columns& columns, std::string_view key)
 {
-    for (const auto& raw : columns)
-    {
-        if (std::string_view(raw.data(), raw.size()) == key)
-            return true;
-    }
-    return false;
+    return std::ranges::any_of(columns,
+                               [key](const auto& raw) { return std::string_view(raw.data(), raw.size()) == key; });
 }
 
 /// @brief Read an optional molpy UInt identity column into its int Frame column.
@@ -214,6 +205,40 @@ std::span<const std::int32_t> read_i32(const molrs::FrameRef& src, const interna
     return values;
 }
 
+/// The cell of the source; an empty Box when it defines none.
+Box import_box(const molrs::FrameRef& src, std::array<bool, 3> reflecting)
+{
+    if (!molrs::frame_has_box(src))
+        return {};
+    const auto source = molrs::frame_box(src);
+    if (source.h.size() != 9u)
+        return {};
+    if (std::ranges::any_of(source.origin, [](double value) { return value != 0.0; }))
+    {
+        throw std::runtime_error("cpu::from_molpy: nonzero box origin is unsupported; "
+                                 "translate positions and set origin to zero");
+    }
+    std::array<bool, 3> periodic{};
+    for (int d = 0; d < 3; ++d)
+    {
+        periodic[d] = source.pbc[d];
+        if (!periodic[d] && !reflecting[d])
+        {
+            throw std::runtime_error("cpu::from_molpy: a defined cell requires periodicity "
+                                     "or a reflecting wall on each axis");
+        }
+        if (periodic[d] && reflecting[d])
+            throw std::invalid_argument("FixWallReflect: make the wall axis nonperiodic");
+    }
+    Mat3 cell;
+    for (int i = 0; i < 3; ++i)
+    {
+        for (int j = 0; j < 3; ++j)
+            cell(i, j) = static_cast<AccReal>(source.h[static_cast<std::size_t>(i * 3 + j)]);
+    }
+    return Box(cell, periodic);
+}
+
 void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& columns, internal::EmptyHost empty_host,
                    const internal::AtomViews& views, std::span<StorageReal> staging, std::array<bool, 3> reflecting,
                    bool direct)
@@ -297,42 +322,170 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
     if (std::ranges::none_of(axes, [&](const char* axis) { return has_column(columns, axis); }))
         atoms.mark_unset("image");
 
-    frame.box = Box{};
-    if (molrs::frame_has_box(src))
+    frame.box = import_box(src, reflecting);
+}
+
+/// Whether the private Frame of a repeated import holds nothing that the next
+/// one could miss: topology, optional dynamic fields and unborrowed columns.
+bool can_reuse_storage(const molrs::FrameRef& src, const Columns& columns, const internal::AtomViews& views)
+{
+    if (!views.integer.contains("tag") || has_column(columns, "group_mask") || has_column(columns, "pw_species"))
+        return false;
+    const auto unborrowed = [&](const auto& borrowed) {
+        return [&](const char* key) { return has_column(columns, key) && !borrowed.contains(key); };
+    };
+    return std::ranges::none_of(std::initializer_list<const char*>{"bonds", "angles", "dihedrals", "impropers"},
+                                [&](const char* key) { return molrs::frame_has_block(src, key); }) &&
+           std::ranges::none_of(std::initializer_list<const char*>{"vx", "vy", "vz", "mass", "charge"},
+                                unborrowed(views.real)) &&
+           std::ranges::none_of(std::initializer_list<const char*>{"ix", "iy", "iz"}, unborrowed(views.integer));
+}
+
+/// Add the optional int column `key` when the source carries it.
+/// @param max Largest value the column may hold.
+/// @return False when the source does not carry the column.
+bool import_int_column(const molrs::FrameRef& src, const Columns& columns, Frame& frame, const ColKey<int>& key,
+                       std::uint64_t max)
+{
+    if (!has_column(columns, key.key))
+        return false;
+    frame.block("atoms").insert(key.key, {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    return copy_identity(src, columns, key.key, max, frame.span(key), frame.nlocal());
+}
+
+/// Give the Frame a tag index, `index` when it still describes `tags`.
+/// @param indexed_tags The tags `index` was built from; empty when unknown.
+/// @throws std::runtime_error for a duplicate tag.
+void index_tags(Frame& frame, std::span<const TagInt> tags, TagIndex index, std::span<const TagInt> indexed_tags)
+{
+    const int n = frame.nlocal();
+    const std::size_t count = tags.size();
+    // A match at every row also proves uniqueness. Never infer identity
+    // from the input object, which molpy callers may edit between runs.
+    bool matches = index.size() == count;
+    if (matches && !indexed_tags.empty())
     {
-        const auto box_data = molrs::frame_box(src);
-        const auto& cell_values = box_data.h;
-        if (cell_values.size() == 9u)
+        matches = std::ranges::equal(tags, indexed_tags);
+    }
+    else if (matches)
+    {
+        const auto& previous = index;
+        const int team = device::team_for(n, 4096);
+#pragma omp parallel for schedule(static) num_threads(team) if (team > 1) reduction(&& : matches)
+        for (int i = 0; i < n; ++i)
         {
-            for (const auto value : box_data.origin)
-            {
-                if (value != 0.0)
-                {
-                    throw std::runtime_error("cpu::from_molpy: nonzero box origin is unsupported; "
-                                             "translate positions and set origin to zero");
-                }
-            }
-            std::array<bool, 3> periodic{};
-            for (int d = 0; d < 3; ++d)
-            {
-                periodic[d] = box_data.pbc[d];
-                if (!periodic[d] && !reflecting[d])
-                {
-                    throw std::runtime_error("cpu::from_molpy: a defined cell requires periodicity "
-                                             "or a reflecting wall on each axis");
-                }
-                if (periodic[d] && reflecting[d])
-                    throw std::invalid_argument("FixWallReflect: make the wall axis nonperiodic");
-            }
-            Mat3 cell;
-            for (int i = 0; i < 3; ++i)
-            {
-                for (int j = 0; j < 3; ++j)
-                    cell(i, j) = static_cast<AccReal>(cell_values[i * 3 + j]);
-            }
-            frame.box = Box(cell, periodic);
+            const auto it = previous.find(tags[i]);
+            matches = matches && it != previous.end() && it->second == i;
         }
     }
+    if (matches)
+    {
+        frame.meta.get(kTagIndex).swap(index);
+    }
+    else
+    {
+        frame.rebuild_tag_index(0, n);
+        if (frame.meta.get(kTagIndex).size() != count)
+        {
+            throw std::runtime_error("cpu::from_molpy: duplicate atom tag; "
+                                     "supply unique atom tags");
+        }
+    }
+}
+
+void scatter_bonds(const molrs::FrameRef& src, const internal::AtomViews& views, Frame& frame,
+                   std::span<const TagInt> tags, int nb)
+{
+    const int n = frame.nlocal();
+    // Molpy already gives us owner rows. Size the fresh Frame once,
+    // then append in input order without resolving each tag back to a row.
+    rust::Vec<std::uint64_t> owner_data;
+    rust::Vec<std::uint64_t> partner_data;
+    rust::Vec<std::uint64_t> kind_data;
+    const auto bond_column = [&](const char* key, rust::Vec<std::uint64_t>& owned) -> std::span<const std::uint64_t> {
+        const auto it = views.bonds.find(key);
+        if (it != views.bonds.end() && it->second.size() == static_cast<std::size_t>(nb))
+            return it->second;
+        owned = topology_column(src, "bonds", key, nb);
+        return {owned.data(), owned.size()};
+    };
+    const auto owners = bond_column("atomi", owner_data);
+    const auto partners = bond_column("atomj", partner_data);
+    const auto kind = bond_column("type_id", kind_data);
+    check_endpoints(owners, "bonds", "atomi", tags.size());
+    check_endpoints(partners, "bonds", "atomj", tags.size());
+    auto degrees = frame.span(kAtom_num_bond);
+    int width = 0;
+    for (auto row : owners)
+        width = std::max(width, ++degrees[row]);
+    frame.grow_bond_per_atom(width);
+    auto counts = frame.span(kAtom_num_bond);
+    std::fill_n(counts.data(), n, 0);
+    auto atoms = frame.span(kAtom_bond_atom);
+    auto types = frame.span(kAtom_bond_type);
+    const auto* owner_rows = owners.data();
+    const auto* partner_rows = partners.data();
+    const auto* type_ids = kind.data();
+    for (int k = 0; k < nb; ++k)
+    {
+        const int row = static_cast<int>(owner_rows[k]);
+        const int slot = counts[row]++;
+        atoms(row, slot) = tags[partner_rows[k]];
+        types(row, slot) = checked_int(type_ids[k], "topology type_id");
+    }
+}
+
+void scatter_angles(const molrs::FrameRef& src, Frame& frame, std::span<const TagInt> tags, int na)
+{
+    auto atomi = endpoint_tags(src, "angles", "atomi", na, tags);
+    auto atomj = endpoint_tags(src, "angles", "atomj", na, tags);
+    auto atomk = endpoint_tags(src, "angles", "atomk", na, tags);
+    auto kind = topology_column(src, "angles", "type_id", na);
+    for (int k = 0; k < na; ++k)
+        frame.add_angle(atomi[k], atomj[k], atomk[k], checked_int(kind[k], "topology type_id"));
+}
+
+void scatter_dihedrals(const molrs::FrameRef& src, Frame& frame, std::span<const TagInt> tags, int nd)
+{
+    const int n = frame.nlocal();
+    auto atomi = endpoint_tags(src, "dihedrals", "atomi", nd, tags);
+    const auto owners = topology_column(src, "dihedrals", "atomj", nd);
+    check_endpoints({owners.data(), owners.size()}, "dihedrals", "atomj", tags.size());
+    auto atomk = endpoint_tags(src, "dihedrals", "atomk", nd, tags);
+    auto atoml = endpoint_tags(src, "dihedrals", "atoml", nd, tags);
+    auto kind = topology_column(src, "dihedrals", "type_id", nd);
+    // As for bonds, molpy supplies owner rows directly. Count first so
+    // every quartet can be scattered in input order with one restride.
+    auto degrees = frame.span(kAtom_num_dihedral);
+    int width = 0;
+    for (auto row : owners)
+        width = std::max(width, ++degrees[row]);
+    checked_int(3ULL * width, "dihedral partner stride");
+    frame.grow_dihedral_per_atom(width);
+    auto counts = frame.span(kAtom_num_dihedral);
+    std::fill_n(counts.data(), n, 0);
+    auto atoms = frame.span(kAtom_dihedral_atom);
+    auto types = frame.span(kAtom_dihedral_type);
+    for (int k = 0; k < nd; ++k)
+    {
+        const int row = static_cast<int>(owners[k]);
+        const int slot = counts[row]++;
+        atoms(row, 3 * slot) = atomi[k];
+        atoms(row, 3 * slot + 1) = atomk[k];
+        atoms(row, 3 * slot + 2) = atoml[k];
+        types(row, slot) = checked_int(kind[k], "topology type_id");
+    }
+}
+
+void scatter_impropers(const molrs::FrameRef& src, Frame& frame, std::span<const TagInt> tags, int ni)
+{
+    auto atomi = endpoint_tags(src, "impropers", "atomi", ni, tags);
+    auto atomj = endpoint_tags(src, "impropers", "atomj", ni, tags);
+    auto atomk = endpoint_tags(src, "impropers", "atomk", ni, tags);
+    auto atoml = endpoint_tags(src, "impropers", "atoml", ni, tags);
+    auto kind = topology_column(src, "impropers", "type_id", ni);
+    for (int k = 0; k < ni; ++k)
+        frame.add_improper(atomi[k], atomj[k], atomk[k], atoml[k], checked_int(kind[k], "topology type_id"));
 }
 
 } // namespace
@@ -369,23 +522,7 @@ try
     // spectator data. All other imported values are overwritten below.
     if (storage)
     {
-        storage->reusable =
-            views.integer.contains("tag") && !has_column(columns, "group_mask") && !has_column(columns, "pw_species");
-        for (const auto* key : {"bonds", "angles", "dihedrals", "impropers"})
-        {
-            if (molrs::frame_has_block(src, key))
-                storage->reusable = false;
-        }
-        for (const auto* key : {"vx", "vy", "vz", "mass", "charge"})
-        {
-            if (has_column(columns, key) && !views.real.contains(key))
-                storage->reusable = false;
-        }
-        for (const auto* key : {"ix", "iy", "iz"})
-        {
-            if (has_column(columns, key) && !views.integer.contains(key))
-                storage->reusable = false;
-        }
+        storage->reusable = can_reuse_storage(src, columns, views);
     }
     const bool reuse = (storage != nullptr) && storage->reusable && storage->frame && storage->frame->nlocal() == n &&
                        storage->frame->has("atoms", "atomic_number") == has_column(columns, "atomic_number") &&
@@ -429,35 +566,16 @@ try
     {
         if (!has_column(columns, "tag") || !has_column(columns, "charge"))
             throw std::invalid_argument("Supply atoms.tag and atoms.charge with solute membership");
-        frame.block("atoms").insert(mask->key, {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
-        if (!copy_identity(src, columns, mask->key, 1, frame.span(*mask), n))
+        if (!import_int_column(src, columns, frame, *mask, 1))
             throw std::invalid_argument("Supply binary atoms." + std::string(mask->key));
     }
-    if (has_column(columns, "pw_species"))
-    {
-        frame.block("atoms").insert(kAtomPwSpecies.key,
-                                    ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
-        copy_identity(src, columns, "pw_species", std::numeric_limits<int>::max(), frame.span(kAtomPwSpecies), n);
-    }
-    if (has_column(columns, "group_mask"))
-    {
-        frame.block("atoms").insert(kAtomGroupMask.key,
-                                    ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
-        copy_identity(src, columns, "group_mask", std::numeric_limits<int>::max(), frame.span(kAtomGroupMask), n);
-    }
-
-    if (views.qm_intermediate && has_column(columns, "qm_intermediate"))
-    {
-        frame.block("atoms").insert(kAtomQmIntermediate.key,
-                                    ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
-        copy_identity(src, columns, "qm_intermediate", 1, frame.span(kAtomQmIntermediate), n);
-    }
-    if (qm_mask && has_column(columns, "qm"))
-    {
-        frame.block("atoms").insert(kAtomQm.key,
-                                    ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
-        copy_identity(src, columns, "qm", 1, frame.span(kAtomQm), n);
-    }
+    constexpr auto any = static_cast<std::uint64_t>(std::numeric_limits<int>::max());
+    import_int_column(src, columns, frame, kAtomPwSpecies, any);
+    import_int_column(src, columns, frame, kAtomGroupMask, any);
+    if (views.qm_intermediate)
+        import_int_column(src, columns, frame, kAtomQmIntermediate, 1);
+    if (qm_mask)
+        import_int_column(src, columns, frame, kAtomQm, 1);
 
     if (fixed == FixedAtoms::import_mask && has_column(columns, "fixed"))
     {
@@ -492,127 +610,16 @@ try
     if ((!qm_mask && !views.defer_tag_index) || topology ||
         std::ranges::adjacent_find(tags, std::greater_equal<>()) != tags.end())
     {
-        // A match at every row also proves uniqueness. Never infer identity
-        // from the input object, which molpy callers may edit between runs.
-        bool matches = index.size() == count;
-        if (matches && !indexed_tags.empty())
-        {
-            matches = std::ranges::equal(tags, indexed_tags);
-        }
-        else if (matches)
-        {
-            const auto& previous = index;
-            const int team = device::team_for(n, 4096);
-#pragma omp parallel for schedule(static) num_threads(team) if (team > 1) reduction(&& : matches)
-            for (int i = 0; i < n; ++i)
-            {
-                const auto it = previous.find(tags[i]);
-                matches = matches && it != previous.end() && it->second == i;
-            }
-        }
-        if (matches)
-        {
-            frame.meta.get(kTagIndex).swap(index);
-        }
-        else
-        {
-            frame.rebuild_tag_index(0, n);
-            if (frame.meta.get(kTagIndex).size() != count)
-            {
-                throw std::runtime_error("cpu::from_molpy: duplicate atom tag; "
-                                         "supply unique atom tags");
-            }
-        }
+        index_tags(frame, tags, std::move(index), indexed_tags);
     }
     if (nb > 0)
-    {
-        // Molpy already gives us owner rows. Size the fresh Frame once,
-        // then append in input order without resolving each tag back to a row.
-        rust::Vec<std::uint64_t> owner_data;
-        rust::Vec<std::uint64_t> partner_data;
-        rust::Vec<std::uint64_t> kind_data;
-        const auto bond_column = [&](const char* key,
-                                     rust::Vec<std::uint64_t>& owned) -> std::span<const std::uint64_t> {
-            const auto it = views.bonds.find(key);
-            if (it != views.bonds.end() && it->second.size() == static_cast<std::size_t>(nb))
-                return it->second;
-            owned = topology_column(src, "bonds", key, nb);
-            return {owned.data(), owned.size()};
-        };
-        const auto owners = bond_column("atomi", owner_data);
-        const auto partners = bond_column("atomj", partner_data);
-        const auto kind = bond_column("type_id", kind_data);
-        check_endpoints(owners, "bonds", "atomi", count);
-        check_endpoints(partners, "bonds", "atomj", count);
-        auto degrees = frame.span(kAtom_num_bond);
-        int width = 0;
-        for (auto row : owners)
-            width = std::max(width, ++degrees[row]);
-        frame.grow_bond_per_atom(width);
-        auto counts = frame.span(kAtom_num_bond);
-        std::fill_n(counts.data(), n, 0);
-        auto atoms = frame.span(kAtom_bond_atom);
-        auto types = frame.span(kAtom_bond_type);
-        const auto* owner_rows = owners.data();
-        const auto* partner_rows = partners.data();
-        const auto* type_ids = kind.data();
-        for (int k = 0; k < nb; ++k)
-        {
-            const int row = static_cast<int>(owner_rows[k]);
-            const int slot = counts[row]++;
-            atoms(row, slot) = tags[partner_rows[k]];
-            types(row, slot) = checked_int(type_ids[k], "topology type_id");
-        }
-    }
+        scatter_bonds(src, views, frame, tags, nb);
     if (na > 0)
-    {
-        auto atomi = endpoint_tags(src, "angles", "atomi", na, tags);
-        auto atomj = endpoint_tags(src, "angles", "atomj", na, tags);
-        auto atomk = endpoint_tags(src, "angles", "atomk", na, tags);
-        auto kind = topology_column(src, "angles", "type_id", na);
-        for (int k = 0; k < na; ++k)
-            frame.add_angle(atomi[k], atomj[k], atomk[k], checked_int(kind[k], "topology type_id"));
-    }
+        scatter_angles(src, frame, tags, na);
     if (nd > 0)
-    {
-        auto atomi = endpoint_tags(src, "dihedrals", "atomi", nd, tags);
-        const auto owners = topology_column(src, "dihedrals", "atomj", nd);
-        check_endpoints({owners.data(), owners.size()}, "dihedrals", "atomj", count);
-        auto atomk = endpoint_tags(src, "dihedrals", "atomk", nd, tags);
-        auto atoml = endpoint_tags(src, "dihedrals", "atoml", nd, tags);
-        auto kind = topology_column(src, "dihedrals", "type_id", nd);
-        // As for bonds, molpy supplies owner rows directly. Count first so
-        // every quartet can be scattered in input order with one restride.
-        auto degrees = frame.span(kAtom_num_dihedral);
-        int width = 0;
-        for (auto row : owners)
-            width = std::max(width, ++degrees[row]);
-        checked_int(3ULL * width, "dihedral partner stride");
-        frame.grow_dihedral_per_atom(width);
-        auto counts = frame.span(kAtom_num_dihedral);
-        std::fill_n(counts.data(), n, 0);
-        auto atoms = frame.span(kAtom_dihedral_atom);
-        auto types = frame.span(kAtom_dihedral_type);
-        for (int k = 0; k < nd; ++k)
-        {
-            const int row = static_cast<int>(owners[k]);
-            const int slot = counts[row]++;
-            atoms(row, 3 * slot) = atomi[k];
-            atoms(row, 3 * slot + 1) = atomk[k];
-            atoms(row, 3 * slot + 2) = atoml[k];
-            types(row, slot) = checked_int(kind[k], "topology type_id");
-        }
-    }
+        scatter_dihedrals(src, frame, tags, nd);
     if (ni > 0)
-    {
-        auto atomi = endpoint_tags(src, "impropers", "atomi", ni, tags);
-        auto atomj = endpoint_tags(src, "impropers", "atomj", ni, tags);
-        auto atomk = endpoint_tags(src, "impropers", "atomk", ni, tags);
-        auto atoml = endpoint_tags(src, "impropers", "atoml", ni, tags);
-        auto kind = topology_column(src, "impropers", "type_id", ni);
-        for (int k = 0; k < ni; ++k)
-            frame.add_improper(atomi[k], atomj[k], atomk[k], atoml[k], checked_int(kind[k], "topology type_id"));
-    }
+        scatter_impropers(src, frame, tags, ni);
     if (special == SpecialList::build)
         frame.build_special_list();
 

@@ -729,7 +729,7 @@ TEST(PairLJCut, LaunchUsesOnlyActiveTeamWithinBuiltCapacity)
     f.box = cpu::Box::cubic(40.0);
     for (int i = 0; i < 4; ++i)
     {
-        f.span(kAtom_x)[i] = 5.0 + 12.0 * (i / 2) + 1.2 * (i % 2);
+        f.span(kAtom_x)[i] = 5.0 + 12.0 * static_cast<double>(i / 2) + 1.2 * (i % 2);
         f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 5.0;
         f.span(kAtom_type)[i] = 0;
     }

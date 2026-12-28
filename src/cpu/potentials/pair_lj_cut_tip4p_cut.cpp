@@ -55,8 +55,7 @@ PairLJCutTip4pCut::PairLJCutTip4pCut(int type_O, int type_H, double qdist, doubl
     const double cut_plus = cut_coul_ + 2.0 * qdist_;
     cut_coul_plus_sq_ = cut_plus * cut_plus;
     neigh_cut_ = std::max(cut_lj_, cut_plus);
-    // PairPotential::cutoff_ is the NeighborConsumer value.
-    cutoff_ = static_cast<AccReal>(neigh_cut_);
+    set_pair_cutoff_(static_cast<AccReal>(neigh_cut_));
 
     sigma6_ = std::pow(sigma_, 6.0);
     if (cut_lj_ > 0.0)

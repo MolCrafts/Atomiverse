@@ -53,7 +53,7 @@ namespace
 constexpr int kStencilAtoms = 10;
 std::vector<double> stencil_frac()
 {
-    std::vector<double> s(3 * kStencilAtoms);
+    std::vector<double> s(std::size_t{3} * kStencilAtoms);
     for (int i = 0; i < kStencilAtoms; ++i)
     {
         s[3 * i + 0] = std::fmod(0.137 + 0.618034 * i, 1.0);
@@ -217,8 +217,8 @@ TEST(KSpacePPPM, LaunchMatchesNaClMadelungEwaldAndPmeEnergy)
     PeriodicRockSalt rs(d, n, cutoff);
 
     const double alpha = 3.5 / cutoff;
-    const double e_pppm =
-        electrostatic_energy(rs.frame, rs.context, alpha, cutoff, cpu::KSpacePPPM(alpha, /*spacing=*/0.5, /*order=*/5));
+    const double e_pppm = electrostatic_energy(rs.frame, rs.context, alpha, cutoff,
+                                               cpu::KSpacePPPM(alpha, /*grid_spacing=*/0.5, /*order=*/5));
 
     const double e_expected = lr_test::nacl_madelung_energy(d, n);
     EXPECT_NEAR(e_pppm / e_expected, 1.0, 1e-3) << "E=" << e_pppm << " expected=" << e_expected;
@@ -268,7 +268,7 @@ TEST(KSpacePPPM, LaunchVirialTraceIsNegativeAffineEnergyDerivative)
 TEST(KSpacePPPM, LaunchIsBitReproduciblePerThreadCount)
 {
     lr_test::expect_launch_bit_reproducible_per_thread_count(
-        [] { return cpu::KSpacePPPM(0.35, /*spacing=*/0.47, /*order=*/5); });
+        [] { return cpu::KSpacePPPM(0.35, /*grid_spacing=*/0.47, /*order=*/5); });
 }
 #endif
 

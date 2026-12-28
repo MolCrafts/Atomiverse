@@ -28,8 +28,8 @@ class BondFeneExpand final : public Bond
     /// @param epsilon Nonnegative core energy [energy].
     /// @param sigma Positive LJ diameter [length].
     /// @param delta Signed radial offset [length].
-    BondFeneExpand(std::vector<double> K, std::vector<double> R0, std::vector<double> epsilon,
-                   std::vector<double> sigma, std::vector<double> delta);
+    BondFeneExpand(const std::vector<double>& K, const std::vector<double>& R0, const std::vector<double>& epsilon,
+                   const std::vector<double>& sigma, const std::vector<double>& delta);
 
     /// @brief Component identifier.
     /// @return The expanded FENE style name.

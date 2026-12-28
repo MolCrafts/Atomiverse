@@ -8,9 +8,8 @@
 namespace
 {
 using namespace ATV;
-class AngleTable : public ::testing::Test
+struct AngleTable : testing::Test
 {
-  protected:
     cpu::Frame f{3};
     cpu::Context ctx;
     void SetUp() override
@@ -148,7 +147,7 @@ TEST_F(AngleTable, LaunchRejectsInvalidTopologyAndZeroLegs)
 {
     cpu::AngleTable angle({{0, 180}}, {{1, 2}}, {{0, 0}}, 2);
     angle.build({ctx, f});
-    f.span(kAtom_num_angle)[1] = f.meta.get(kAnglePerAtom) + 1;
+    f.span(kAtom_num_angle)[1] = static_cast<int>(f.meta.get(kAnglePerAtom)) + 1;
     EXPECT_THROW(angle.launch({ctx, f, 0, 0}), std::runtime_error);
     f.span(kAtom_num_angle)[1] = 1;
     f.span(kAtom_angle_type)(1, 0) = 1;

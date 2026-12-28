@@ -114,7 +114,7 @@ TEST(Tersoff, LaunchReducesIsolatedBondsAcrossChunksAtCutoff)
         {
             const double rep = 30 * std::exp(-2 * r);
             const double attr = 5 * std::exp(-r);
-            EXPECT_NEAR(f.meta.get(kEnergy), n / 2 * (rep - attr), 1e-9);
+            EXPECT_NEAR(f.meta.get(kEnergy), 0.5 * n * (rep - attr), 1e-9);
             for (int i = 0; i < n; ++i)
                 EXPECT_NEAR(f.span(kAtom_fx)[i], (i % 2 ? 1 : -1) * (2 * rep - attr), 1e-12);
         }

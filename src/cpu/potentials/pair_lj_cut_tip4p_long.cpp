@@ -9,7 +9,8 @@ namespace ATV::cpu
 {
 PairLJCutTip4pLong::PairLJCutTip4pLong(int oxygen, int hydrogen, double d, double oh, double angle, double epsilon,
                                        double sigma, double lj, double coul, double g, bool shift,
-                                       std::array<double, 3> lw, std::array<double, 3> cw, bool isolated)
+                                       std::array<double, 3> lj_weights, std::array<double, 3> coul_weights,
+                                       bool isolated)
     : reach_(std::max(lj, coul + 2 * d)), isolated_(isolated), oxygen_(oxygen), hydrogen_(hydrogen), epsilon_(epsilon),
       sigma6_(std::pow(sigma, 6)), lj2_(lj * lj), coul2_(coul * coul), g_(g)
 {
@@ -30,8 +31,8 @@ PairLJCutTip4pLong::PairLJCutTip4pLong(int oxygen, int hydrogen, double d, doubl
         }
         table.set_weights(w);
     };
-    set(lj_scale_, lw);
-    set(coul_scale_, cw);
+    set(lj_scale_, lj_weights);
+    set(coul_scale_, coul_weights);
 }
 void PairLJCutTip4pLong::build(const BuildContext& ctx)
 {

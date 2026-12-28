@@ -218,6 +218,7 @@ TEST(StillingerWeber, LaunchInSerializedNestedTeamDoesNotReuseStaleThreadBuffers
         frame.meta.get(kStress)[d] = 0.0;
 #pragma omp parallel num_threads(2)
     {
+        // NOLINTNEXTLINE(openmp-exception-escape): an exception here has to end the test program
 #pragma omp single
         {
             potential.launch({context, frame, 0, 0, true, true});
@@ -449,6 +450,6 @@ TEST(StillingerWeber, LaunchCountsAnglesAcrossLongRowBatches)
     sw.build({ctx, frame});
     sw.launch({ctx, frame, 0, 0, false, false});
     const double leg = p.g(2) * (1 - p.cos_theta0());
-    const double expected = n * (n - 1) / 2 * p.lambda_eps() * leg * leg;
+    const double expected = 0.5 * n * (n - 1) * p.lambda_eps() * leg * leg;
     EXPECT_NEAR(frame.meta.get(kEnergy), expected, 1e-12 * expected);
 }

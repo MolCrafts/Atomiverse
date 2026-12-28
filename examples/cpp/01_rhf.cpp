@@ -9,6 +9,8 @@
 /// Build:  -DATV_BUILD_HF=ON -DATV_BUILD_EXAMPLES=ON, target `01_rhf`
 /// Expect: E ≈ −1.1168 Hartree (Szabo & Ostlund, Table 3.7)
 
+#include <cstdio>
+#include <exception>
 #include <iomanip>
 #include <iostream>
 
@@ -18,6 +20,7 @@
 using namespace ATV;
 
 int main()
+try
 {
     cpu::Frame frame = examples::h2(0.74);
 
@@ -35,4 +38,9 @@ int main()
     for (int i = 0; i < static_cast<int>(eps.size()); ++i)
         std::cout << "epsilon[" << i << "] : " << std::setw(12) << eps(i) << " Hartree\n";
     return rhf.converged() ? 0 : 1;
+}
+catch (const std::exception& e)
+{
+    std::fprintf(stderr, "%s\n", e.what());
+    return 1;
 }

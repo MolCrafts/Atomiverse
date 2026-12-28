@@ -51,11 +51,14 @@
 namespace nb = nanobind;
 using namespace ATV;
 
-static void validate_coulomb_weights(double s12, double s13, double s14)
+namespace
+{
+void validate_coulomb_weights(double s12, double s13, double s14)
 {
     if (!std::isfinite(s12) || !std::isfinite(s13) || !std::isfinite(s14))
         throw nb::value_error("Coulomb shell weights must be finite");
 }
+} // namespace
 
 namespace ATV::python
 {
@@ -1016,7 +1019,7 @@ void bind_potentials(nb::module_& m)
         .def_static(
             "from_accuracy",
             [](nb::object frame_obj, double accuracy, double cutoff, int order, std::optional<double> alpha,
-               std::optional<std::array<int, 3>> mesh, std::optional<std::string> units_style) {
+               std::optional<std::array<int, 3>> mesh, const std::optional<std::string>& units_style) {
                 auto frame = borrow_molpy_frame(frame_obj);
                 if (!has_molpy_column(*frame, "atoms", "charge"))
                 {

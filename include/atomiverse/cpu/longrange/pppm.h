@@ -202,7 +202,7 @@ class KSpacePPPM : public cpu::KSpace
     /// @param mesh Periodic grid dimensions in points.
     /// @param order Assignment order.
     KSpacePPPM(const PairLJCutTip4pLong& pair, std::array<int, 3> mesh, int order = 5);
-    [[nodiscard]] bool requires_tag_index() const override { return bool(sites_); }
+    [[nodiscard]] bool requires_tag_index() const override { return sites_ != nullptr; }
     ~KSpacePPPM() override;
 
     KSpacePPPM(const KSpacePPPM&) = delete;

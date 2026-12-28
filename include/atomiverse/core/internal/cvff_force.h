@@ -45,7 +45,8 @@ ATV_GEOM_HD inline double cvff_force(const dihedral_geom::Geometry& g, double K,
     const double jj = j * j;
     const double c = fmin(1., fmax(-1., (c0 + p * q) * hj));
     const double x = c * c;
-    // 1 + T_n(c) and half its derivative. The table validates n in [0,6].
+    // 1 + T_n(c) and half its derivative. The table validates n in [0,6];
+    // n = 0 keeps the start values.
     double value = 2;
     double half_derivative = 0;
     switch (n)
@@ -73,6 +74,8 @@ ATV_GEOM_HD inline double cvff_force(const dihedral_geom::Geometry& g, double K,
     case 6:
         value = ((32 * x - 48) * x + 18) * x;
         half_derivative = (96 * (x - 1) * x + 18) * c;
+        break;
+    default:
         break;
     }
     const double a = 2 * K * sign * half_derivative;
@@ -135,8 +138,8 @@ ATV_GEOM_HD inline double torsion_force(const Law& law, int t, const dihedral_ge
         }
     }
     // Periodic and harmonic laws both supply a signed derivative.
-    double energy;
-    double first;
+    double energy = 0;
+    double first = 0;
     law.evaluate(t, g, energy, first);
     dihedral_geom::forces_from_dE_dphi(g, first, f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z);
     return energy;

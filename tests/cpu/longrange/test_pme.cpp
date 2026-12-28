@@ -127,7 +127,7 @@ TEST(KSpacePME, LaunchHonoursForceAndStressRequestsIndependently)
 TEST(KSpacePME, LaunchIsBitReproduciblePerThreadCount)
 {
     lr_test::expect_launch_bit_reproducible_per_thread_count(
-        [] { return cpu::KSpacePME(0.35, /*spacing=*/0.47, /*order=*/5); });
+        [] { return cpu::KSpacePME(0.35, /*grid_spacing=*/0.47, /*order=*/5); });
 }
 #endif
 
@@ -319,7 +319,7 @@ TEST(KSpacePME, LaunchKeepsMemoryOnStableGridRefresh)
     {
         frame.span(ATV::kAtom_x)[i] = 0.5 * (i % 2);
         frame.span(ATV::kAtom_y)[i] = 0.5 * ((i / 2) % 2);
-        frame.span(ATV::kAtom_z)[i] = 0.5 * (i / 4);
+        frame.span(ATV::kAtom_z)[i] = 0.5 * static_cast<double>(i / 4);
         frame.span(ATV::kAtom_charge)[i] = (i % 2 == 0) ? 1.0 : -1.0;
         frame.span(ATV::kAtom_mass)[i] = 1.0;
         frame.span(ATV::kAtom_type)[i] = 0;

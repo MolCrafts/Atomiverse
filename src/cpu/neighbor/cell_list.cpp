@@ -639,7 +639,7 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
     // (capacity preserved), and reuse them across rebuilds.
     if (static_cast<int>(thread_neighbors_.size()) < n_threads)
         thread_neighbors_.resize(static_cast<std::size_t>(n_threads));
-    ensure_at_least(thread_offsets_, static_cast<std::size_t>(n_threads + 1));
+    ensure_at_least(thread_offsets_, static_cast<std::size_t>(n_threads) + 1);
     // Reserve each thread's index arena to a per-thread share of the
     // 32-per-atom half-list budget (the same heuristic the serial path uses
     // for `neighbors`). Without this the buffers grow lazily as pair counts
@@ -657,7 +657,8 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
 
 #pragma omp parallel num_threads(n_threads)
     {
-        int tid = 0, team_size = 1;
+        int tid = 0;
+        int team_size = 1;
 #ifdef _OPENMP
         tid = omp_get_thread_num();
         team_size = omp_get_num_threads();
@@ -736,7 +737,7 @@ void CellList::refresh_full(const cpu::Frame& frame, int n_active, PairList& res
     // launch()" rationale.
     if (static_cast<int>(thread_neighbors_.size()) < n_threads)
         thread_neighbors_.resize(static_cast<std::size_t>(n_threads));
-    ensure_at_least(thread_offsets_, static_cast<std::size_t>(n_threads + 1));
+    ensure_at_least(thread_offsets_, static_cast<std::size_t>(n_threads) + 1);
     // Reserve each thread's index arena to a per-thread share of the
     // 32-per-atom half-list budget (the same heuristic the serial path uses
     // for `neighbors`). Without this the buffers grow lazily as pair counts
@@ -752,7 +753,8 @@ void CellList::refresh_full(const cpu::Frame& frame, int n_active, PairList& res
 
 #pragma omp parallel num_threads(n_threads)
     {
-        int tid = 0, team_size = 1;
+        int tid = 0;
+        int team_size = 1;
 #ifdef _OPENMP
         tid = omp_get_thread_num();
         team_size = omp_get_num_threads();
@@ -927,12 +929,13 @@ void CellList::derive_half(const cpu::Frame& frame, int n_active, const PairList
     {
         if (static_cast<int>(thread_neighbors_.size()) < n_threads)
             thread_neighbors_.resize(static_cast<std::size_t>(n_threads));
-        ensure_at_least(thread_offsets_, static_cast<std::size_t>(n_threads + 1));
+        ensure_at_least(thread_offsets_, static_cast<std::size_t>(n_threads) + 1);
         for (auto& neighbors : thread_neighbors_)
             neighbors.clear();
 #pragma omp parallel num_threads(n_threads)
         {
-            int tid = 0, team_size = 1;
+            int tid = 0;
+            int team_size = 1;
 #ifdef _OPENMP
             tid = omp_get_thread_num();
             team_size = omp_get_num_threads();

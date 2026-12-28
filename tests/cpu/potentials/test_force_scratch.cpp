@@ -26,6 +26,10 @@ struct FixedTeams
 #ifdef _OPENMP
     int saved = omp_get_dynamic();
     FixedTeams() { omp_set_dynamic(0); }
+    FixedTeams(const FixedTeams&) = delete;
+    FixedTeams& operator=(const FixedTeams&) = delete;
+    FixedTeams(FixedTeams&&) = delete;
+    FixedTeams& operator=(FixedTeams&&) = delete;
     ~FixedTeams() { omp_set_dynamic(saved); }
 #endif
 };

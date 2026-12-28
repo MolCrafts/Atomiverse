@@ -108,9 +108,9 @@ TEST(PimInducedDipole, LaunchMatchesUndampedTwoSiteClosedForm)
     const double q1 = -1.0;
     const double a0 = 1.0;
     const double a1 = 1.5;
-    double e_ref;
-    double mu0;
-    double mu1;
+    double e_ref = 0;
+    double mu0 = 0;
+    double mu1 = 0;
     undamped_two_site(r, q0, q1, a0, a1, e_ref, mu0, mu1);
 
     auto out = run_pim(r, std::nullopt, std::nullopt, {0.0, a0, a1});

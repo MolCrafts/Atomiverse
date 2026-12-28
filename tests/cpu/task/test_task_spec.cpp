@@ -94,10 +94,10 @@ TEST(PairLJCutParams, TypedRejectsMixedFormsAndR4WithoutTable)
     table.coeffs = {{0, 0, 0.0104, 3.4}};
     PairLJCutParams both = table;
     both.epsilon = 0.0104;
-    EXPECT_THROW(both.typed(), std::invalid_argument);
+    EXPECT_THROW((void)both.typed(), std::invalid_argument);
     PairLJCutParams r4_only{0.0104, 3.4, 6.0};
     r4_only.r4 = {{0, 0, 0.05, 2.5, 6.0}};
-    EXPECT_THROW(r4_only.typed(), std::invalid_argument);
+    EXPECT_THROW((void)r4_only.typed(), std::invalid_argument);
 }
 
 // ── TaskSpec constructors ───────────────────────────────────────────────

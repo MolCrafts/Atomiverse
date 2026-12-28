@@ -137,8 +137,8 @@ struct CharmmGraph
     void check(const Charmm14& params, int t, int i, int j, int k, int l, const int* types, const Tag* tags,
                const int* counts, const Tag* partners, int width)
     {
-        double w = params.weight.at(t);
-        if (!w)
+        const double w = params.weight.at(t);
+        if (w == 0)
             return;
         int a = types[i];
         int b = types[l];
@@ -149,7 +149,7 @@ struct CharmmGraph
             std::any_of(edges[i].begin(), edges[i].end(), [&](int n) { return linked(n, l); }))
             throw std::invalid_argument("DihedralCharmm: expected a shortest three-bond path");
         auto shell = [&](int from, int to) {
-            const auto* ns = counts + 3 * from;
+            const auto* ns = counts + 3 * std::ptrdiff_t{from};
             if (ns[0] < 0 || ns[0] > ns[1] || ns[1] > ns[2] || ns[2] > width)
                 return false;
             const auto* row = partners + static_cast<size_t>(from) * width;

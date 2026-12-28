@@ -1601,7 +1601,7 @@ inline const char* component_name(ComponentId id) noexcept
 /// @brief Map a criterion alternative to its stable wire id.
 /// @param criterion The typed stop policy of a `MinimizeTask`.
 /// @return The `MinimizeCriterionId` written ahead of its payload.
-inline MinimizeCriterionId criterion_id(const MinimizeCriterionParams& criterion) noexcept
+inline MinimizeCriterionId criterion_id(const MinimizeCriterionParams& criterion)
 {
     return std::visit(
         [](const auto& c) -> MinimizeCriterionId {
@@ -1659,7 +1659,7 @@ template <typename>
 inline constexpr bool unsupported_component_v = false;
 } // namespace detail
 
-inline ComponentId component_id(const MDComponentParams& params) noexcept
+inline ComponentId component_id(const MDComponentParams& params)
 {
     return std::visit(
         [](const auto& p) -> ComponentId {
@@ -1824,7 +1824,7 @@ inline ComponentId component_id(const MDComponentParams& params) noexcept
         params);
 }
 
-inline ComponentId component_id(const MinimizeComponentParams& params) noexcept
+inline ComponentId component_id(const MinimizeComponentParams& params)
 {
     return std::visit(
         [](const auto& p) -> ComponentId {

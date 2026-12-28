@@ -675,7 +675,7 @@ void map_self_images(const Halo& swaps, int n_local, int n_total, std::vector<in
             continue;
         for (int k = 0; k < swap.nrecv; ++k)
         {
-            owner[static_cast<std::size_t>(swap.firstrecv + k)] =
+            owner[static_cast<std::size_t>(swap.firstrecv) + k] =
                 owner[static_cast<std::size_t>(swap.sendlist[static_cast<std::size_t>(k)])];
         }
     }

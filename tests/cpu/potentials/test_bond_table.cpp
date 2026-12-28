@@ -6,9 +6,8 @@
 using namespace ATV;
 namespace
 {
-class BondTable : public testing::Test
+struct BondTable : testing::Test
 {
-  protected:
     cpu::Frame f{3};
     cpu::Context ctx;
     cpu::BondTable bond{{{1, 2, 3}, {1, 1.25, 3}}, {{1, 4, 9}, {1, 1.5625, 9}}, {{4, 3, 1}, {-2, -2.5, -6}}, 3};

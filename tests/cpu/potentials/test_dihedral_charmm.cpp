@@ -149,7 +149,7 @@ TEST(DihedralCharmm, ProfileCategoryIsBond)
 
 TEST(DihedralCharmm, ConstructorRejectsMalformedEndpointParameters)
 {
-    auto check = [](std::vector<double> weights, std::vector<LJTypeCoeff> rows) {
+    auto check = [](const std::vector<double>& weights, const std::vector<LJTypeCoeff>& rows) {
         EXPECT_THROW(cpu::DihedralCharmm({0}, {1}, {0}, weights, rows), std::invalid_argument);
     };
     for (double w : {-0.1, 1.1, std::numeric_limits<double>::quiet_NaN()})

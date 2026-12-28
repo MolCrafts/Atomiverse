@@ -58,6 +58,11 @@ struct Stencil
 
 struct PairLJPME::State
 {
+    State() = default;
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
+    State(State&&) = delete;
+    State& operator=(State&&) = delete;
     longrange::internal::LJChannels mixing;
     md::PairLoop loop;
     md::SpecialScaleTable special;
@@ -143,7 +148,7 @@ struct PairLJPME::State
                     throw std::invalid_argument("PairLJPME: supply a finite coordinate for atom " + std::to_string(i) +
                                                 " on axis " + "xyz"[d]);
                 }
-                double frac;
+                double frac = 0;
                 double derivative[7];
                 const int base = longrange::pppm_particle_map((s - std::floor(s)) * mesh[d], order, frac) +
                                  longrange::pppm_stencil_lower(order);
@@ -204,7 +209,7 @@ struct PairLJPME::State
                             gradient[static_cast<std::size_t>(3 * a + d) * modes + j] = mode.ik[d] * minus_i_phi;
                     }
                 }
-                const int z = j % (nz / 2 + 1);
+                const long z = j % (nz / 2 + 1);
                 const double w = (z == 0 || 2 * z == nz ? .5 : 1.) * invV * norm;
                 sum[0] += w * mode.green;
                 if (ctx.stress_requested)
@@ -229,8 +234,10 @@ struct PairLJPME::State
         if (ctx.forces_requested)
         {
             fftw_execute(inverse);
-            const auto type = f.span(kAtom_type);
-            auto fx = f.span(kAtom_fx), fy = f.span(kAtom_fy), fz = f.span(kAtom_fz);
+            const auto* type = f.span(kAtom_type).data();
+            auto* fx = f.span(kAtom_fx).data();
+            auto* fy = f.span(kAtom_fy).data();
+            auto* fz = f.span(kAtom_fz).data();
 #pragma omp parallel for if (f.nlocal() > 1024)
             for (int i = 0; i < f.nlocal(); ++i)
             {
@@ -258,12 +265,12 @@ struct PairLJPME::State
 PairLJPME::PairLJPME(PairLJPME&&) noexcept = default;
 PairLJPME::~PairLJPME() = default;
 
-PairLJPME::PairLJPME(std::vector<LJTypeCoeff> rows, double cutoff, double alpha, std::array<int, 3> mesh, int order,
-                     longrange::LJMix mix, longrange::LJPart part, std::array<double, 3> special)
-    : PairPotential(cutoff), table_(rows, cutoff), alpha_(alpha), mesh_(mesh), order_(order), mix_(mix), part_(part),
-      special_(special)
+PairLJPME::PairLJPME(const std::vector<LJTypeCoeff>& rows, double cutoff, double alpha, std::array<int, 3> mesh,
+                     int order, longrange::LJMix mix, longrange::LJPart part, std::array<double, 3> special)
+    : PairPotential(cutoff), table_(rows, cutoff),
+      cross_(longrange::internal::resolve_lj_table(table_, rows, cutoff, alpha, mesh, order, mix, special)),
+      alpha_(alpha), mesh_(mesh), order_(order), mix_(mix), part_(part), special_(special)
 {
-    cross_ = longrange::internal::resolve_lj_table(table_, rows, cutoff, alpha, mesh, order, mix, special);
 }
 
 void PairLJPME::build(const BuildContext& ctx)

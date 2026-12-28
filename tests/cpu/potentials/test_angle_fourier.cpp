@@ -7,9 +7,8 @@
 namespace
 {
 using namespace ATV;
-class AngleFourier : public ::testing::Test
+struct AngleFourier : testing::Test
 {
-  protected:
     cpu::Frame f{3};
     cpu::Context ctx;
     void SetUp() override

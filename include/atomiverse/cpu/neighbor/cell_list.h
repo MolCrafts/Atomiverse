@@ -103,28 +103,28 @@ class CellList
     /// typical neighbor count has been reached.
     /// @param frame Frame for distance evaluation.
     /// @param n_active Number of i-atoms this rebuild should cover.
-    /// @param out PairList whose buffers are overwritten in place.
+    /// @param result PairList whose buffers are overwritten in place.
     /// @param n_local Owned centres; -1 uses frame.nlocal(). Ghost rows
     /// participate as neighbours and Newton ownership uses image coordinates.
-    void refresh_half(const cpu::Frame& frame, int n_active, PairList& out, int n_local = -1) const;
+    void refresh_half(const cpu::Frame& frame, int n_active, PairList& result, int n_local = -1) const;
 
     /// @brief Rebuild the full-neighbor list **in place** into an existing
     /// `PairList`. See `refresh_half` for the capacity-preservation
     /// rationale.
     /// @param frame Frame for distance evaluation.
     /// @param n_active Number of active atoms included in the spatial index.
-    /// @param out PairList whose buffers are overwritten in place.
+    /// @param result PairList whose buffers are overwritten in place.
     /// @param n_rows Number of centre rows to enumerate; -1 means all active atoms.
-    void refresh_full(const cpu::Frame& frame, int n_active, PairList& out, int n_rows = -1) const;
+    void refresh_full(const cpu::Frame& frame, int n_active, PairList& result, int n_rows = -1) const;
 
     /// @brief Derive Newton-on half rows from an existing full list, without
     /// revisiting spatial bins.
     /// @param frame Coordinates used to select the owner of a ghost pair.
     /// @param n_active Number of owned and ghost atoms in the spatial index.
     /// @param full Full list covering every owned centre at the same reach.
-    /// @param out Distinct output list, with its storage retained across calls.
+    /// @param result Distinct output list, with its storage retained across calls.
     /// @param n_local Owned atom count; -1 means all atoms are local.
-    void derive_half(const cpu::Frame& frame, int n_active, const PairList& full, PairList& out,
+    void derive_half(const cpu::Frame& frame, int n_active, const PairList& full, PairList& result,
                      int n_local = -1) const;
 
     /// @brief Flat bin index a frame row was assigned at the last

@@ -10,6 +10,38 @@
 
 namespace ATV::cpu
 {
+namespace
+{
+constexpr double degrees = 180 / units::pi;
+
+/// Check the samples of one angle type and turn degrees into radians.
+/// @param x Angles, 0 to 180 degrees.
+/// @param e Energies.
+/// @param q Forces per degree.
+void use_radians(std::vector<double>& x, const std::vector<double>& e, std::vector<double>& q)
+{
+    const auto n = x.size();
+    if (n < 2 || e.size() != n || q.size() != n || !(std::abs(x.front()) <= 1e-10 && std::abs(x.back() - 180) <= 1e-10))
+    {
+        throw std::invalid_argument("AngleTable: supply matching samples "
+                                    "spanning 0 to 180 degrees");
+    }
+    // Snap tolerated endpoint offsets before validating the spline intervals.
+    x.front() = 0;
+    x.back() = 180;
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        x[i] /= degrees;
+        q[i] *= degrees;
+        if (!std::isfinite(x[i]) || (i && x[i] <= x[i - 1]) || !std::isfinite(e[i]) || !std::isfinite(q[i]))
+        {
+            throw std::invalid_argument("AngleTable: use finite samples "
+                                        "and strictly increasing angles");
+        }
+    }
+}
+} // namespace
+
 AngleTable::AngleTable(const std::vector<std::vector<double>>& angles_deg,
                        const std::vector<std::vector<double>>& energies,
                        const std::vector<std::vector<double>>& forces_per_degree, int points,
@@ -21,7 +53,6 @@ AngleTable::AngleTable(const std::vector<std::vector<double>>& angles_deg,
         throw std::invalid_argument("AngleTable: supply matching rows per angle type");
     if (points < 2 || (!spline_ && interpolation != "linear"))
         throw std::invalid_argument("AngleTable: use linear or spline and at least two lookup points");
-    constexpr double degrees = 180 / units::pi;
     const double step = units::pi / (points - 1);
     step_ = step;
     // Form the fraction first to preserve the exact midpoint on odd grids.
@@ -37,30 +68,12 @@ AngleTable::AngleTable(const std::vector<std::vector<double>>& angles_deg,
         auto x = angles_deg[t];
         auto q = forces_per_degree[t];
         const auto& e = energies[t];
+        use_radians(x, e, q);
         const auto n = x.size();
-        if (n < 2 || e.size() != n || q.size() != n ||
-            !(std::abs(x.front()) <= 1e-10 && std::abs(x.back() - 180) <= 1e-10))
-        {
-            throw std::invalid_argument("AngleTable: supply matching samples "
-                                        "spanning 0 to 180 degrees");
-        }
-        // Snap tolerated endpoint offsets before validating the spline intervals.
-        x.front() = 0;
-        x.back() = 180;
-        for (std::size_t i = 0; i < n; ++i)
-        {
-            x[i] /= degrees;
-            q[i] *= degrees;
-            if (!std::isfinite(x[i]) || (i && x[i] <= x[i - 1]) || !std::isfinite(e[i]) || !std::isfinite(q[i]))
-            {
-                throw std::invalid_argument("AngleTable: use finite samples "
-                                            "and strictly increasing angles");
-            }
-        }
+        const auto ends = fp.empty() ? std::nullopt : fp[t];
         const auto slopes =
-            !fp.empty() && fp[t]
-                ? std::array{(*fp[t])[0] * degrees * degrees, (*fp[t])[1] * degrees * degrees}
-                : std::array{(q[1] - q[0]) / (x[1] - x[0]), (q.back() - q[n - 2]) / (x.back() - x[n - 2])};
+            ends ? std::array{(*ends)[0] * degrees * degrees, (*ends)[1] * degrees * degrees}
+                 : std::array{(q[1] - q[0]) / (x[1] - x[0]), (q.back() - q[n - 2]) / (x.back() - x[n - 2])};
         for (std::size_t end = 0; end < slopes.size(); ++end)
         {
             if (!std::isfinite(slopes[end]))
@@ -125,6 +138,7 @@ void AngleTable::launch(const LaunchContext& ctx)
                                  // acos is nonnegative, so truncation rounds the shifted
                                  // coordinate down. Select the interval while scaling the
                                  // residual, without a data-dependent branch at its midpoint.
+                                 // NOLINTNEXTLINE(bugprone-incorrect-roundings): theta >= 0, and lround would call libm
                                  const int nearest = static_cast<int>(theta * inv_step + 0.5);
                                  const double delta = theta - knots_[nearest];
                                  const int left = delta < 0;

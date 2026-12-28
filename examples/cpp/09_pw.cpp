@@ -30,6 +30,8 @@
 /// a `UpfPseudopotential` or a `GthPseudopotential`, and an empty path or
 /// name throws.
 
+#include <cstdio>
+#include <exception>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -83,6 +85,7 @@ cpu::Frame make_silicon(double a)
 } // namespace
 
 int main(int argc, char** argv)
+try
 {
     // A plane-wave run has no default pseudopotential. With no argument this
     // uses the in-tree analytic GTH parameterization for silicon; pass a UPF
@@ -139,4 +142,9 @@ int main(int argc, char** argv)
 
     std::cout << "\n=== Done ===\n";
     return 0;
+}
+catch (const std::exception& e)
+{
+    std::fprintf(stderr, "%s\n", e.what());
+    return 1;
 }

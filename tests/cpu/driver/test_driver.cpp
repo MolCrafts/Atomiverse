@@ -231,7 +231,6 @@ class LifecycleProbe : public cpu::Component
     std::function<void()> action;
     int builds = 0, launches = 0, destroys = 0;
 
-  private:
     std::string label_;
 };
 
@@ -283,7 +282,6 @@ class ForcesFlagProbe final : public cpu::Component
     int true_launches = 0;
     int false_launches = 0;
 
-  private:
     std::string tag_;
 };
 
@@ -336,7 +334,6 @@ class ConvergeAt : public cpu::Component
     int destroys = 0;
     int calls = 0;
 
-  private:
     int at_;
 };
 
@@ -441,7 +438,6 @@ class StopWhenTooHot : public cpu::Criterion
         return (T > t_max_) ? Verdict::Stop : Verdict::Continue;
     }
 
-  private:
     double t_max_;
 };
 
@@ -480,7 +476,6 @@ class ContinueCriterion : public cpu::Criterion
     int polls = 0;
     int stage_at_first_poll = -1;
 
-  private:
     const StageProbe* stage_;
 };
 
@@ -501,7 +496,6 @@ class ConvergeAfter : public cpu::Criterion
     }
     int polls = 0;
 
-  private:
     int at_;
 };
 
@@ -548,6 +542,7 @@ class PollDriver : public cpu::Driver<md::Phase>
 /// primitives: `budget` iterations, polling after the stages of each.
 struct ScfPhaseProbe : cpu::Driver<scf::Phase>
 {
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): the entry point of this loop; the base one is protected
     int run(cpu::Frame& frame, int budget)
     {
         setup_pass(frame);
@@ -572,6 +567,7 @@ struct ScfPhaseProbe : cpu::Driver<scf::Phase>
 class OuterLoop : public cpu::Driver<md::Phase>
 {
   public:
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): the entry point of this loop; the base one is protected
     int run(cpu::Frame& frame, int budget)
     {
         setup_pass(frame);
@@ -631,7 +627,13 @@ class LiveLoop : public cpu::Driver<sampling::Phase>
 class ContractDriver : public cpu::Driver<md::Phase>
 {
   public:
+    ContractDriver() = default;
+    ContractDriver(const ContractDriver&) = delete;
+    ContractDriver& operator=(const ContractDriver&) = delete;
+    ContractDriver(ContractDriver&&) = delete;
+    ContractDriver& operator=(ContractDriver&&) = delete;
     ~ContractDriver() override { this->flush_live_(); }
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): the entry point of this loop; the base one is protected
     void run(cpu::Frame& frame, int /*unused*/) { this->begin_run_(frame); }
 
   protected:
@@ -779,7 +781,6 @@ class TimestepConsumerStub final : public ATV::cpu::Component, public ATV::cpu::
     }
     void launch(const ATV::cpu::LaunchContext& /*ctx*/) override {}
 
-  private:
     std::string name_;
     bool required_;
 };
@@ -2320,9 +2321,9 @@ TEST(Driver, RunNestedKeepsMdClockAcrossInvocations)
     std::vector<int> force_steps;
     std::vector<int> observer_steps;
     force.action = [&](const cpu::LaunchContext& ctx) {
-        (ctx.runtime.exec.initializing_forces ? setup_steps : force_steps).push_back(ctx.step);
+        (ctx.runtime.exec.initializing_forces ? setup_steps : force_steps).push_back(static_cast<int>(ctx.step));
     };
-    observer.action = [&](const cpu::LaunchContext& ctx) { observer_steps.push_back(ctx.step); };
+    observer.action = [&](const cpu::LaunchContext& ctx) { observer_steps.push_back(static_cast<int>(ctx.step)); };
     child.on(md::Phase::force).add_ref(force);
     child.on(md::Phase::end_of_step).add_ref(observer);
     auto frame = one_atom();

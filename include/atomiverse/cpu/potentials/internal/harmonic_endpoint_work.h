@@ -58,7 +58,8 @@ class HarmonicEndpointWork
         const auto* x = frame.span(kAtom_x).data();
         const auto* y = frame.span(kAtom_y).data();
         const auto* z = frame.span(kAtom_z).data();
-        double ua = 0, ub = 0;
+        double ua = 0;
+        double ub = 0;
 #ifdef _OPENMP
 #pragma omp parallel for reduction(+ : ua, ub)
 #endif

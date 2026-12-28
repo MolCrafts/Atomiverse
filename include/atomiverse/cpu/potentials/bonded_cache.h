@@ -35,11 +35,11 @@
 namespace ATV::cpu::md
 {
 
-/// @brief Cache of resolved bonded tuples (flat int array, fixed stride).
+/// @brief Resolved bonded tuples (flat int array, fixed stride).
 ///
 /// Layout: `stride` ints per tuple, kernel-defined (e.g. bond: `{i, j,
 /// type}`; angle: `{i, j, k, type}`; dihedral: `{i, j, k, l, type}`).
-struct BondedTupleCache
+struct BondedTuples
 {
     /// @brief Flattened resolved tuples (local row indices + type).
     std::vector<int> flat;
@@ -52,7 +52,11 @@ struct BondedTupleCache
 
     /// @brief Tuples dropped at the last rebuild (partner outside halo).
     std::uint64_t dropped_at_build = 0;
+};
 
+/// @brief `BondedTuples` with the Frame state they were resolved from.
+struct BondedTupleCache : BondedTuples
+{
     /// @brief True when the cache must be rebuilt before use.
     /// @param ctx Launch context (reads `dd` generation counters).
     [[nodiscard]] bool stale(const cpu::LaunchContext& ctx) const
@@ -75,12 +79,9 @@ struct BondedTupleCache
     void require_complete(const cpu::LaunchContext& /*ctx*/, const char* kernel, std::string_view invalid = {}) const
     {
         // Give malformed topology priority over missing partners in the same reduction.
-        enum : int
-        {
-            complete,
-            missing_partner,
-            invalid_topology
-        };
+        constexpr int complete = 0;
+        constexpr int missing_partner = 1;
+        constexpr int invalid_topology = 2;
         int failure = dropped_at_build ? missing_partner : complete;
         if (!invalid.empty())
             failure = invalid_topology;

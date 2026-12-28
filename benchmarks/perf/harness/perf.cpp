@@ -1,7 +1,9 @@
 /// @file benchmarks/perf/harness/perf.cpp
 /// @brief atv_perf registry, Session and the perf-result JSON writer.
 #include "perf.h"
+#include "atomiverse/core/internal/environment.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -120,10 +122,12 @@ std::string json_number(double v)
         return "null";
     char buf[32];
     const auto r = std::to_chars(buf, buf + sizeof buf, v); // shortest round-trip
-    return std::string(buf, r.ptr);
+    return {buf, r.ptr};
 }
 
-static std::string host_json(int threads)
+namespace
+{
+std::string host_json(int threads)
 {
     std::string cpu;
     std::ifstream info("/proc/cpuinfo");
@@ -136,7 +140,7 @@ static std::string host_json(int threads)
         }
     }
     auto env_int = [](const char* key) -> std::string {
-        const char* v = std::getenv(key);
+        const char* v = ATV::detail::environment(key);
         if (!v || !*v)
             return "null";
         char* end = nullptr;
@@ -152,7 +156,7 @@ static std::string host_json(int threads)
     return o.str();
 }
 
-static std::string build_json()
+std::string build_json()
 {
     namespace b = build_info;
     std::ostringstream o;
@@ -167,6 +171,7 @@ static std::string build_json()
       << ",\"cxx\":" << json_string(b::kCxx) << ",\"nvcc\":" << (*b::kNvcc ? json_string(b::kNvcc) : "null") << "}";
     return o.str();
 }
+} // namespace
 
 Session::Session(const Entry& entry, const Options& options, std::string variant)
     : entry_(entry), options_(options), variant_(std::move(variant))
@@ -284,6 +289,10 @@ struct ProfilerWindow
         if (open)
             device::profiler_start();
     }
+    ProfilerWindow(const ProfilerWindow&) = delete;
+    ProfilerWindow& operator=(const ProfilerWindow&) = delete;
+    ProfilerWindow(ProfilerWindow&&) = delete;
+    ProfilerWindow& operator=(ProfilerWindow&&) = delete;
     ~ProfilerWindow()
     {
         if (open)
@@ -372,12 +381,7 @@ void Session::artifact(std::string_view name, const std::function<void(std::ostr
 
 bool Session::checks_pass() const
 {
-    for (const auto& c : checks_)
-    {
-        if (!c.pass)
-            return false;
-    }
-    return true;
+    return std::ranges::all_of(checks_, [](const auto& c) { return c.pass; });
 }
 
 std::string Session::json(std::string_view status, std::string_view reason) const

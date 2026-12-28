@@ -67,7 +67,7 @@ void PairCoulSoft::compute(const LaunchContext& ctx)
     const auto& pairs = *ctx.runtime.md.pair_list;
 
     const CoulSoftKernel kernel{std::as_const(ctx.frame).span(kAtom_charge).data(),
-                                cutoff_ * cutoff_,
+                                pair_cutoff() * pair_cutoff(),
                                 coeffs_.inv_rc,
                                 ctx.runtime.units.coulomb_constant(),
                                 {lambda_, coeffs_.alpha_sigma6, coeffs_.power}};

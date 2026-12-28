@@ -243,7 +243,8 @@ void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, bool
         alignas(64) int js[kPairChunk];
         CurvatureChunk chunk; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
 
-        int rank = 0, size = 1;
+        int rank = 0;
+        int size = 1;
 #ifdef _OPENMP
         rank = omp_get_thread_num();
         size = omp_get_num_threads();

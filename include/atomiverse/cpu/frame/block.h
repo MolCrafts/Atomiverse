@@ -27,6 +27,7 @@ class Block
     Block& operator=(const Block& other);
     Block(Block&& other) noexcept;
     Block& operator=(Block&& other) noexcept;
+    ~Block() = default;
 
     int rows() const noexcept { return rows_; }
     std::uint64_t generation() const noexcept { return generation_; }

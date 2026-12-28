@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <exception>
 #include <iostream>
 #include <memory>
 #include <vector>
@@ -196,6 +198,7 @@ Result strike(double dt)
 } // namespace
 
 int main()
+try
 {
     const Result coarse = strike(0.01);
     const Result fine = strike(0.005);
@@ -203,4 +206,9 @@ int main()
     std::cout << "order of the energy error: " << order << '\n';
     const bool passed = std::abs(order - 2) < 0.1 && fine.taken > 0.01 * 0.18;
     return passed ? 0 : 1;
+}
+catch (const std::exception& e)
+{
+    std::fprintf(stderr, "%s\n", e.what());
+    return 1;
 }

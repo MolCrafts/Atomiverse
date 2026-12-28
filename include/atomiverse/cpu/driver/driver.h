@@ -72,6 +72,7 @@
 
 #include "atomiverse/core/device.h"
 #include "atomiverse/core/driver_template.h"
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/iteration_status.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/role.h"
@@ -254,12 +255,9 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
 
     bool supports_input_changes(InputChange changes) const override
     {
-        for (const auto* component : this->plan_.components())
-        {
-            if (!component->supports_input_changes(changes))
-                return false;
-        }
-        return true;
+        return std::ranges::all_of(this->plan_.components(), [changes](const auto* component) {
+            return component->supports_input_changes(changes);
+        });
     }
     void invalidate_inputs(InputChange changes, cpu::Runtime& runtime) override
     {
@@ -584,10 +582,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
             // builds (components read it in build()/launch()).
             this->backend_->context().units =
                 uses_electronic_frame() ? units::UnitSystem::electronic() : units::for_frame(this->units_, frame);
-            this->units_bound_ = true;
+            this->mark_units_bound_();
             if constexpr (std::is_same_v<PhaseEnum, ATV::md::Phase>)
                 negotiate_timestep_(&this->backend_->context().units);
-            this->backend_->capture().set_budget(this->capture_buffer_bytes_);
+            this->backend_->capture().set_budget(this->capture_buffer_bytes());
             this->backend_->load(this->plan_);
             this->backend_->set_frame(frame);
             publish_dof_(frame, this->backend_->context());
@@ -618,12 +616,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     /// @param iter_index Index of the iteration to execute (0-based).
     void step_once(BigInt iter_index)
     {
-        struct Guard
-        {
-            bool& flag;
-            explicit Guard(bool& f) : flag(f) { flag = true; }
-            ~Guard() { flag = false; }
-        } guard(launching_);
+        const ATV::detail::ScopeExit finish([this] { launching_ = false; });
+        launching_ = true;
         this->backend_->step(iter_index);
     }
 
@@ -907,13 +901,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         this->adopt_parent_units_(rt.context().exec.inherited_units ? *rt.context().exec.inherited_units
                                                                     : rt.context().units);
         compile();
-        const int parent_dof = rt.context().md.n_dof_global;
-        struct RestoreDof
-        {
-            int& value;
-            int saved;
-            ~RestoreDof() { value = saved; }
-        } restore{rt.context().md.n_dof_global, parent_dof};
+        const ATV::detail::ScopeExit restore_dof(
+            [&rt, saved = rt.context().md.n_dof_global] { rt.context().md.n_dof_global = saved; });
         if (this->plan().kind == PhaseKind::MD)
             publish_dof_(rt.frame(), rt.context());
         rt.build_plan(this->plan());
@@ -1016,19 +1005,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         }
 
         // Point the Context at THIS loop's status + metrics, and remember the parent's.
-        const LoopServices parent_loop = ctx.loop;
-        struct RestoreLoop
-        {
-            cpu::Context& ctx;
-            LoopServices saved;
-            cpu::Frame& frame;
-            ResolutionWindow window;
-            ~RestoreLoop()
-            {
-                ctx.loop = saved;
-                frame.restore_resolution_window(window);
-            }
-        } restore_loop{ctx, parent_loop, frame, frame.resolution_window()};
+        const ATV::detail::ScopeExit restore_loop([&ctx, &frame, loop = ctx.loop, window = frame.resolution_window()] {
+            ctx.loop = loop;
+            frame.restore_resolution_window(window);
+        });
         frame.restore_resolution_window(ResolutionWindow{});
         ctx.loop.status = &status_;
         ctx.loop.metrics = &metrics_;
@@ -1039,12 +1019,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         cpu::Runtime::ScopedPlan active_plan(*runtime, this->plan_, continuous ? step_counter_ : 0);
         // The child's DOF count is the child's; the parent's thermostats read
         // theirs again after return (same guard as `build_on`).
-        struct RestoreDof
-        {
-            int& value;
-            int saved;
-            ~RestoreDof() { value = saved; }
-        } restore_dof{ctx.md.n_dof_global, ctx.md.n_dof_global};
+        const ATV::detail::ScopeExit restore_dof([&ctx, saved = ctx.md.n_dof_global] { ctx.md.n_dof_global = saved; });
         if (this->plan_.kind == PhaseKind::MD)
             publish_dof_(frame, ctx);
         runtime->prepare_run(continuous ? step_counter_ : 0);
@@ -1417,8 +1392,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         constraint_providers_.clear();
         std::unordered_set<const cpu::ConstraintProvider*> seen;
         for_each_pending([&](const cpu::Component& c) {
-            if (const cpu::ConstraintProvider* cp = c.as_constraint(); cp && (seen.insert(cp).second))
-
+            if (const cpu::ConstraintProvider* cp = c.as_constraint(); cp && seen.insert(cp).second)
                 constraint_providers_.push_back(cp);
         });
     }
@@ -1457,13 +1431,6 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         }
         cpu::publish_constraints_by_type(context, constraints_by_type_, typed || n_con == 0);
     }
-
-    /// Constraint components, captured at `build()` while the pending list still
-    /// exists. Non-owning: the Plan owns the components.
-    std::vector<const cpu::ConstraintProvider*> constraint_providers_;
-
-    /// Global constraint tallies per owning-atom type; `ctx.md` holds a view.
-    std::vector<BigInt> constraints_by_type_;
 
     /// @brief Const scan: provide/require facts plus const protocol probes.
     ///
@@ -1811,8 +1778,6 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         rebind_from_live_table_();
     }
 
-    bool rebind_pending_ = false;
-
     void rebind_from_live_table_()
     {
         PlanBuilder<cpu::Component> builder;
@@ -1892,26 +1857,41 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     }
 
     /// This loop's own status and metrics. **Not on the Context** — see LoopServices.
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
     IterationStatus status_{};
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
     ConvergenceMetrics metrics_{};
     /// Termination criteria — conjunctive requirements and stop guards. `criteria_owned_`
     /// holds the ones added by value (this driver owns them); `criteria_` is the
     /// non-owning polling list (owned + borrowed). A criterion that also declares
     /// phase bindings is additionally borrowed into the Plan. @see add_criterion
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
     std::vector<std::unique_ptr<cpu::Criterion>> criteria_owned_;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
     std::vector<cpu::Criterion*> criteria_;
     /// Commit/rollback policy — singular, null on every loop but MC.
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
     std::unique_ptr<cpu::OutcomePolicy> outcome_;
 
     // Continuation bookkeeping — shared by the time-like presets (MD, MC).
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
     cpu::Runtime* attached_runtime_ = nullptr; ///< Borrowed parent, never owned.
-    bool live_ = false;                        ///< Backend live between first run() and teardown.
-    bool launching_ = false;                   ///< True only inside `step_once`.
-    cpu::Frame* frame_ptr_ = nullptr;          ///< Frame bound by the live run.
-    BigInt step_counter_ = 0;                  ///< Cumulative step index across run() calls.
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
+    bool live_ = false; ///< Backend live between first run() and teardown.
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
+    BigInt step_counter_ = 0; ///< Cumulative step index across run() calls.
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
     std::unordered_set<cpu::Component*> built_plugins_;
 
   private:
+    bool launching_ = false;          ///< True only inside `step_once`.
+    cpu::Frame* frame_ptr_ = nullptr; ///< Frame bound by the live run.
+    /// Constraint components, captured at `build()` while the pending list still
+    /// exists. Non-owning: the Plan owns the components.
+    std::vector<const cpu::ConstraintProvider*> constraint_providers_;
+    /// Global constraint tallies per owning-atom type; `ctx.md` holds a view.
+    std::vector<BigInt> constraints_by_type_;
+    bool rebind_pending_ = false;
     // ── Categorical setter slots ────────────────────────────────────
 
     std::optional<std::string> pair_set_;

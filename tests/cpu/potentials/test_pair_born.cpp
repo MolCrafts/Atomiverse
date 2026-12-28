@@ -80,7 +80,7 @@ Sums tosi_fumi_sums(double born_cutoff, std::optional<double> list_cutoff)
     eval.run(f);
     Sums s;
     s.energy = f.meta.get(kEnergy);
-    s.f.resize(3 * kN);
+    s.f.resize(std::size_t{3} * kN);
     for (int i = 0; i < kN; ++i)
     {
         const auto t = static_cast<std::size_t>(f.span(kAtom_tag)[i] - 1);

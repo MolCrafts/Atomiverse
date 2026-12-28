@@ -5,8 +5,10 @@
 ///        l <= 3 closed forms and orthonormality, and
 ///        `sphere_monomial_integral`.
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <vector>
 
@@ -14,7 +16,6 @@
 
 #include "atomiverse/core/real_harmonics.h"
 
-using ATV::HarmTerm;
 using ATV::real_solid_harmonics;
 using ATV::real_spherical_harmonics_normalized;
 using ATV::RealHarmonic;
@@ -96,22 +97,19 @@ bool set_contains_shape(const std::vector<RealHarmonic>& set, const std::map<Key
 double mono_prefactor(const RealHarmonic& h, int lx, int ly, int lz)
 {
     if (h.size() != 1u)
-        return 0.0 / 0.0;
+        return std::numeric_limits<double>::quiet_NaN();
     const auto& t = h[0];
     if (t.lx != lx || t.ly != ly || t.lz != lz)
-        return 0.0 / 0.0;
+        return std::numeric_limits<double>::quiet_NaN();
     return t.coeff;
 }
 
 bool has_normalized_single(const std::vector<RealHarmonic>& set, int lx, int ly, int lz, double expect)
 {
-    for (const auto& h : set)
-    {
+    return std::ranges::any_of(set, [&](const auto& h) {
         const double c = mono_prefactor(h, lx, ly, lz);
-        if (std::isfinite(c) && std::abs(std::abs(c) - std::abs(expect)) < 1e-9)
-            return true;
-    }
-    return false;
+        return std::isfinite(c) && std::abs(std::abs(c) - std::abs(expect)) < 1e-9;
+    });
 }
 
 } // namespace

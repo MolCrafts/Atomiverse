@@ -26,6 +26,7 @@
 #include "atomiverse/core/quantity.h"
 #include <cmath>
 #include <numbers>
+#include <stdexcept>
 
 namespace ATV::units
 {
@@ -100,7 +101,7 @@ namespace detail
     // converted quantity into 0. Unreachable for the declared enums;
     // throwing keeps it constant-evaluable (a throw in a constexpr
     // function is only an error if that branch is actually taken).
-    throw "units::factor: unhandled unit enum value";
+    throw std::logic_error("units::factor: unhandled unit enum value");
 }
 
 [[nodiscard]] constexpr double factor(Energy u)
@@ -116,7 +117,7 @@ namespace detail
     // converted quantity into 0. Unreachable for the declared enums;
     // throwing keeps it constant-evaluable (a throw in a constexpr
     // function is only an error if that branch is actually taken).
-    throw "units::factor: unhandled unit enum value";
+    throw std::logic_error("units::factor: unhandled unit enum value");
 }
 
 [[nodiscard]] constexpr double factor(Angle u)
@@ -132,7 +133,7 @@ namespace detail
     // converted quantity into 0. Unreachable for the declared enums;
     // throwing keeps it constant-evaluable (a throw in a constexpr
     // function is only an error if that branch is actually taken).
-    throw "units::factor: unhandled unit enum value";
+    throw std::logic_error("units::factor: unhandled unit enum value");
 }
 
 [[nodiscard]] constexpr double factor(Force u)
@@ -148,7 +149,7 @@ namespace detail
     // converted quantity into 0. Unreachable for the declared enums;
     // throwing keeps it constant-evaluable (a throw in a constexpr
     // function is only an error if that branch is actually taken).
-    throw "units::factor: unhandled unit enum value";
+    throw std::logic_error("units::factor: unhandled unit enum value");
 }
 
 } // namespace detail

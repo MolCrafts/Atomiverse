@@ -137,7 +137,7 @@ PairBorn::PairBorn(double A, double rho, double sigma, double C, double D, doubl
     v_shift_ = shift_of(A, inv_rho_, sigma, C, D, cutoff);
 }
 
-PairBorn::PairBorn(std::vector<BornTypeCoeff> coeffs, double cutoff) : Pair(cutoff), multi_(true)
+PairBorn::PairBorn(const std::vector<BornTypeCoeff>& coeffs, double cutoff) : Pair(cutoff), multi_(true)
 {
     if (!(cutoff > 0.0))
         throw std::invalid_argument("PairBorn: cutoff must be > 0");

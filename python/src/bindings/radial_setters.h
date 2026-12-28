@@ -53,6 +53,10 @@ struct SoftRun
     bool success = false;
     explicit SoftRun(SoftTerms& terms);
     ~SoftRun();
+    SoftRun(const SoftRun&) = delete;
+    SoftRun& operator=(const SoftRun&) = delete;
+    SoftRun(SoftRun&&) = delete;
+    SoftRun& operator=(SoftRun&&) = delete;
 };
 
 struct SoftParams

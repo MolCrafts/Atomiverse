@@ -665,14 +665,15 @@ Frame& Frame::operator=(const Frame& other)
     return *this;
 }
 
-Frame::Frame(Frame&& other) : blocks(std::move(other.blocks)), meta(std::move(other.meta)), box(std::move(other.box))
+Frame::Frame(Frame&& other) noexcept
+    : blocks(std::move(other.blocks)), meta(std::move(other.meta)), box(std::move(other.box))
 {
     touch_rows_();
     other.touch_rows_();
     bind_resolution_state_();
 }
 
-Frame& Frame::operator=(Frame&& other)
+Frame& Frame::operator=(Frame&& other) noexcept
 {
     if (this == &other)
         return *this;
@@ -1056,18 +1057,26 @@ void Frame::add_improper(TagInt ti, TagInt tj, TagInt tk, TagInt tl, int type_va
     atoms_block_().bump_generation_();
 }
 
-void Frame::build_special_list()
+namespace
 {
-    const int n = nlocal();
-    if (!has_bonded() || n == 0)
-        return;
-    const int* num_bond = span(kAtom_num_bond).data();
-    const auto bonds = span(kAtom_bond_atom);
-    const auto& index = meta.get(kTagIndex);
+/// Bond partners of every row: those of row `i` are at
+/// `offsets[i] .. offsets[i + 1]` of `adjacency`.
+struct BondGraph
+{
+    std::vector<std::size_t> offsets;
+    std::vector<int> adjacency;
+};
 
+/// @param bonds Partner tags of each bond, on the row that owns it.
+/// @throws std::runtime_error when a partner is not an owned row.
+template <typename Partners, typename Index>
+BondGraph bond_graph(const Partners& bonds, const int* num_bond, const Index& index, int n)
+{
     // Resolve each tag once. Store both directions in contiguous rows to
     // avoid allocating a separate neighbor vector for every bonded atom.
-    std::vector<std::size_t> offsets(static_cast<std::size_t>(n) + 1);
+    BondGraph graph;
+    auto& [offsets, adjacency] = graph;
+    offsets.resize(static_cast<std::size_t>(n) + 1);
     std::vector<int> partners;
     partners.reserve(std::accumulate(num_bond, num_bond + n, std::size_t{0}));
     for (int row = 0; row < n; ++row)
@@ -1090,7 +1099,7 @@ void Frame::build_special_list()
     // Inclusive sums give row ends. Filling backwards leaves row starts
     // and the final sentinel. Shells are sorted independently below.
     std::partial_sum(offsets.begin(), offsets.end(), offsets.begin());
-    std::vector<int> adjacency(offsets.back());
+    adjacency.resize(offsets.back());
     std::size_t edge = 0;
     for (int row = 0; row < n; ++row)
     {
@@ -1101,6 +1110,20 @@ void Frame::build_special_list()
             adjacency[--offsets[other]] = row;
         }
     }
+    return graph;
+}
+} // namespace
+
+void Frame::build_special_list()
+{
+    const int n = nlocal();
+    if (!has_bonded() || n == 0)
+        return;
+    const int* num_bond = span(kAtom_num_bond).data();
+    const auto bonds = span(kAtom_bond_atom);
+    const auto& index = meta.get(kTagIndex);
+
+    const auto [offsets, adjacency] = bond_graph(bonds, num_bond, index, n);
 
     // Roots are independent. Each chunk packs its shells into a private
     // queue, with one visited bit per atom cleared only for reached rows.
@@ -1180,8 +1203,9 @@ void Frame::build_special_list()
 
     grow_maxspecial(widest);
     const TagInt* tags = std::as_const(*this).span(kAtom_tag).data();
-    auto nspecial = span(kAtom_nspecial);
-    auto values = span(kAtom_special);
+    const auto nspecial = span(kAtom_nspecial);
+    const auto values = span(kAtom_special);
+    // NOLINTNEXTLINE(openmp-exception-escape): both spans were just resolved, so no access can find them stale
 #pragma omp parallel for schedule(static) num_threads(team) if (team > 1)
     for (int chunk = 0; chunk < team; ++chunk)
     {

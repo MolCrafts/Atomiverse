@@ -74,7 +74,6 @@
 
 namespace nb = nanobind;
 
-
 NB_MODULE(_atomiverse, m)
 {
     nb::class_<ATV::units::UnitSystem>(m, "_UnitSystem")
@@ -113,7 +112,7 @@ NB_MODULE(_atomiverse, m)
         nb::arg("source"), nb::arg("target"), nb::arg("reference") = nb::none(), nb::arg("identity") = "");
     m.def(
         "_convert_frame_units",
-        [reference](nb::object obj, const std::string& target, const std::optional<std::array<double, 3>>& scales,
+        [reference](nb::handle obj, const std::string& target, const std::optional<std::array<double, 3>>& scales,
                     const std::string& identity) {
             auto frame = borrow_molpy_frame(obj);
             auto work = ATV::units::convert(ATV::cpu::from_molpy(*frame), target, reference(scales, identity));
@@ -123,12 +122,12 @@ NB_MODULE(_atomiverse, m)
     m.def("_validate_unit_reference", [reference](const std::optional<std::array<double, 3>>& scales,
                                                   const std::string& identity) { (void)reference(scales, identity); });
 
-    m.def("_frame_run_style", [](nb::object obj) {
+    m.def("_frame_run_style", [](nb::handle obj) {
         auto frame = borrow_molpy_frame(obj);
         const auto entry = molrs::frame_get_meta(*frame, "units_style");
         if (entry.dtype != molrs::MetaType::String)
             throw std::invalid_argument("units_style must be a string");
-        const std::string style(entry.string_value.data(), entry.string_value.size());
+        std::string style(entry.string_value.data(), entry.string_value.size());
         if (style == "electronic")
             return std::string("metal");
         (void)ATV::units::parse_style(style);

@@ -61,12 +61,12 @@ void PairZBL::build(const BuildContext& ctx)
 {
     loop_.build(ctx);
     const auto& units = ctx.runtime.units;
-    units.physical();
+    (void)units.physical();
     const double angstrom = units.length_from_angstrom(1.);
     const double r = cutoff_;
     const double h = r - inner_;
     // Include every possible incoming species after domain migration.
-    table_.resize(stride * stride);
+    table_.resize(std::size_t{stride} * stride);
     intervals_.clear();
     bool present[stride]{};
     if (ctx.frame.has(kAtom_atomic_number.block, kAtom_atomic_number.key))
@@ -185,7 +185,7 @@ void PairZBL::launch(const LaunchContext& ctx)
         const Interval* intervals;
         double inner, rc2, index_scale, conversion;
         [[nodiscard]] double cutoff_sq() const { return rc2; }
-        [[nodiscard]] const Entry* row(int i) const { return table + stride * z[i]; }
+        [[nodiscard]] const Entry* row(int i) const { return table + std::ptrdiff_t{stride} * z[i]; }
         [[nodiscard]] bool singular_at_zero(int /*unused*/, int /*unused*/) const { return true; }
         md::PairTerm operator()(const Entry* row, const md::PairSite& p, const md::PairChunk& /*unused*/) const
         {

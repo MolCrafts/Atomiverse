@@ -922,33 +922,34 @@ TaskResult TaskMaterializer::run(cpu::Frame& frame)
 {
     completed_dd_.reset();
 #ifdef ATV_HAS_MD
-    if (kind_ == TaskKind::MD)
+    if (md_)
     {
         const auto iterations = md_->run(frame, budget_);
         return TaskResult{iterations, md_->converged(), md_->stop_reason()};
     }
 #endif
 #ifdef ATV_HAS_EVALUATE
-    if (kind_ == TaskKind::SinglePoint)
+    if (eval_)
     {
         eval_->run(frame);
         return TaskResult{1, false, {}};
     }
 #endif
 #ifdef ATV_HAS_MINIMIZER
-    auto completed = minimize_->run_detached(frame, budget_);
-    const auto iterations = completed.iterations;
-    completed_dd_ = std::move(completed.decomposition);
-    return TaskResult{iterations, minimize_->converged(), minimize_->stop_reason()};
-#else
-    throw_minimizer_not_built();
+    if (minimize_)
+    {
+        auto completed = minimize_->run_detached(frame, budget_);
+        completed_dd_ = std::move(completed.decomposition);
+        return TaskResult{completed.iterations, minimize_->converged(), minimize_->stop_reason()};
+    }
 #endif
+    throw std::logic_error("TaskMaterializer: no loop was built");
 }
 
 std::unique_ptr<md::mpi::DomainDecomposition> TaskMaterializer::release_dd()
 {
 #ifdef ATV_HAS_MD
-    if (kind_ == TaskKind::MD)
+    if (md_)
         return md_->release_dd();
 #endif
     if (kind_ == TaskKind::Minimize)
@@ -959,18 +960,18 @@ std::unique_ptr<md::mpi::DomainDecomposition> TaskMaterializer::release_dd()
 const Plan<cpu::Component>& TaskMaterializer::plan() const
 {
 #ifdef ATV_HAS_MD
-    if (kind_ == TaskKind::MD)
+    if (md_)
         return md_->plan();
 #endif
 #ifdef ATV_HAS_EVALUATE
-    if (kind_ == TaskKind::SinglePoint)
+    if (eval_)
         return eval_->plan();
 #endif
 #ifdef ATV_HAS_MINIMIZER
-    return minimize_->plan();
-#else
-    throw_minimizer_not_built();
+    if (minimize_)
+        return minimize_->plan();
 #endif
+    throw std::logic_error("TaskMaterializer: no loop was built");
 }
 
 } // namespace ATV::cpu::task

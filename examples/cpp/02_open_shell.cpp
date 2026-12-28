@@ -11,6 +11,8 @@
 /// Expect: UHF/STO-3G E(H) ≈ −0.4666 Hartree (the STO-3G 1s energy); the
 ///         LSDA energy is higher, the well-known self-interaction error.
 
+#include <cstdio>
+#include <exception>
 #include <iomanip>
 #include <iostream>
 
@@ -20,10 +22,11 @@
 using namespace ATV;
 
 int main()
+try
 {
     cpu::Frame frame = examples::hydrogen_atom();
 
-    cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha_in=*/1, /*n_beta=*/0};
+    cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha_in=*/1, /*n_beta_in=*/0};
     uhf.tol = 1e-8;
     uhf.calc_energy(frame);
 
@@ -34,4 +37,9 @@ int main()
               << "UHF      : " << uhf.energy() << " Hartree" << (uhf.converged() ? "" : "  (not converged)") << "\n"
               << "UKS-LSDA : " << uks.energy() << " Hartree" << (uks.converged() ? "" : "  (not converged)") << "\n";
     return (uhf.converged() && uks.converged()) ? 0 : 1;
+}
+catch (const std::exception& e)
+{
+    std::fprintf(stderr, "%s\n", e.what());
+    return 1;
 }

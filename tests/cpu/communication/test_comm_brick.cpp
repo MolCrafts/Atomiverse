@@ -78,6 +78,10 @@ struct BoundRuntime
         backend.init();
         backend.set_frame(frame);
     }
+    BoundRuntime(const BoundRuntime&) = delete;
+    BoundRuntime& operator=(const BoundRuntime&) = delete;
+    BoundRuntime(BoundRuntime&&) = delete;
+    BoundRuntime& operator=(BoundRuntime&&) = delete;
     ~BoundRuntime() { backend.shutdown(); }
 };
 

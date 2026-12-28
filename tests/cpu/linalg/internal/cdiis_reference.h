@@ -55,7 +55,7 @@ struct Errors
 };
 inline Errors run(const Record& r)
 {
-    DIISMixer d(r.depth, r.rollback, r.damp);
+    DIISMixer d(static_cast<int>(r.depth), static_cast<int>(r.rollback), r.damp);
     Errors maximum;
     d.prepare(r.s.shape(0), r.x.size() ? r.x.shape(1) : r.s.shape(0));
     RealMatrix shift_product;

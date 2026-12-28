@@ -270,6 +270,7 @@ void expect_enumerator_matches_oracle_under_any_team(Enumerator which)
         const auto expected_full = oracle(s.frame, 3.0);
 #pragma omp parallel num_threads(2)
         {
+            // NOLINTNEXTLINE(openmp-exception-escape): an exception here has to end the test program
 #pragma omp single
             expect_matches_oracle(s.frame, s.cells, expected_full, which);
         }
@@ -314,7 +315,7 @@ cpu::Frame make_frame(double lx, double ly, double lz)
     {
         frame.span(ATV::kAtom_x)[i] = 0.5 + 2.0 * (i % 2);
         frame.span(ATV::kAtom_y)[i] = 0.5 + 2.0 * ((i / 2) % 2);
-        frame.span(ATV::kAtom_z)[i] = 0.5 + 2.0 * (i / 4);
+        frame.span(ATV::kAtom_z)[i] = 0.5 + 2.0 * static_cast<double>(i / 4);
         frame.span(ATV::kAtom_mass)[i] = 1.0;
     }
     frame.box.set_cell(Mat3::diagonal(lx, ly, lz));

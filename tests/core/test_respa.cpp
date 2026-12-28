@@ -119,7 +119,8 @@ struct UnsupportedComponent
 {
     [[nodiscard]] std::optional<T> respa_term() const { return std::nullopt; }
     [[nodiscard]] bool supports_respa() const { return false; }
-    [[nodiscard]] std::string name() const { return "unsupported"; }
+    // NOLINTNEXTLINE(modernize-use-string-view): the interface of a component returns a string
+    [[nodiscard]] static std::string name() { return "unsupported"; }
 };
 
 TEST(Respa, RespaOpLevelsRejectsForceWithoutLevelHooks)

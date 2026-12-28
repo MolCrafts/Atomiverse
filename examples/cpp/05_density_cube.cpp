@@ -8,6 +8,8 @@
 /// Build:  -DATV_BUILD_HF=ON -DATV_BUILD_EXAMPLES=ON, target `05_density_cube`
 /// Output: h2_density.cube, h2_homo.cube in the working directory.
 
+#include <cstdio>
+#include <exception>
 #include <iostream>
 
 #include "atomiverse/core/stage.h"
@@ -20,6 +22,7 @@
 using namespace ATV;
 
 int main()
+try
 {
     cpu::Frame frame = examples::h2(0.74);
 
@@ -38,4 +41,9 @@ int main()
     eval.run(frame);
     std::cout << "wrote h2_density.cube and h2_homo.cube\n";
     return 0;
+}
+catch (const std::exception& e)
+{
+    std::fprintf(stderr, "%s\n", e.what());
+    return 1;
 }

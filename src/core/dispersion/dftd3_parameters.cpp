@@ -9,6 +9,7 @@
 
 #include "atomiverse/core/dispersion/dftd3_parameters.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "atomiverse/core/dispersion/dftd3_tables.h"
@@ -84,7 +85,7 @@ void add_c6_record(D3Params& p, double c6, double fiat, double fjat, double cna,
 D3Params::D3Params()
 {
     fill_element_tables(*this);
-    for (auto r : tables::kC6RefSupported)
+    for (const auto* r : tables::kC6RefSupported)
     {
         add_c6_record(*this, r[0], r[1], r[2], r[3], r[4]);
     }
@@ -92,12 +93,7 @@ D3Params::D3Params()
 
 bool D3Params::supports_element(int z)
 {
-    for (int s : tables::kD3SupportedZ)
-    {
-        if (s == z)
-            return true;
-    }
-    return false;
+    return std::ranges::find(tables::kD3SupportedZ, z) != std::end(tables::kD3SupportedZ);
 }
 
 } // namespace ATV::dispersion

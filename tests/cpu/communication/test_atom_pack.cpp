@@ -164,7 +164,7 @@ TEST(AtomPack, MakeWirePlanOfEngineCommWireIsThreeCoordinates)
     const cpu::comm::PackPlan plan = cpu::comm::make_wire_plan(frame, cpu::comm::PackKind::Comm, s);
     EXPECT_EQ(plan.fields.size(), 3u);
     EXPECT_EQ(plan.bytes(1), 3 * sizeof(StorageReal));
-    EXPECT_EQ(plan.bytes(8), 8 * 3 * sizeof(StorageReal));
+    EXPECT_EQ(plan.bytes(8), 3 * 8 * sizeof(StorageReal));
 }
 
 /// Adding a declarer widens the wire, and by exactly that field. This is the
@@ -239,7 +239,7 @@ TEST(AtomPack, MakeWirePlanOfEngineReverseWireIsThreeAccumulators)
     EXPECT_EQ(plan.fields.size(), 3u);
     EXPECT_EQ(plan.row_bytes(), 3 * sizeof(AccReal));
     EXPECT_EQ(plan.bytes(0), 0u);
-    EXPECT_EQ(plan.bytes(4), 4 * 3 * sizeof(AccReal));
+    EXPECT_EQ(plan.bytes(4), 3 * 4 * sizeof(AccReal));
 }
 
 /// Extra-field packer payload is `n_atoms * nsize` doubles:
@@ -337,7 +337,7 @@ TEST(PackPlan, UnpackRestoresAllScalarBorderRows)
         f.span(kAtom_x)[i] = static_cast<StorageReal>(i);
         f.span(kAtom_y)[i] = static_cast<StorageReal>(10 * i);
         f.span(kAtom_z)[i] = static_cast<StorageReal>(100 * i);
-        f.span(kAtom_tag)[i] = static_cast<TagInt>(500 + i);
+        f.span(kAtom_tag)[i] = 500 + TagInt{i};
         f.span(kAtom_type)[i] = i;
     }
     // The engine fields plus the force-field type a per-type style declares.
@@ -365,7 +365,7 @@ TEST(PackPlan, PackGathersEverySendIndex)
     for (int i = 0; i < 5; ++i)
     {
         f.span(kAtom_x)[i] = static_cast<StorageReal>(i);
-        f.span(kAtom_tag)[i] = static_cast<TagInt>(500 + i);
+        f.span(kAtom_tag)[i] = 500 + TagInt{i};
     }
     // The endpoints look contiguous, but the interior row is elsewhere.
     const int send[] = {0, 4, 2};
@@ -406,7 +406,7 @@ TEST(PackPlan, UnpackRestoresBorderImageTriple)
     for (int i = 0; i < 6; ++i)
     {
         f.span(kAtom_x)[i] = static_cast<StorageReal>(i);
-        f.span(kAtom_tag)[i] = static_cast<TagInt>(500 + i);
+        f.span(kAtom_tag)[i] = 500 + TagInt{i};
         f.span(kAtom_type)[i] = i;
         f.span(kAtom_charge)[i] = static_cast<StorageReal>(0.25 * i);
         f.span(kAtom_image)(i, 0) = static_cast<ATV::ImageInt>(i);

@@ -48,9 +48,10 @@ PairTable::PairTable(const std::map<std::pair<int, int>, Samples>& coeffs, int l
     }
 }
 
-PairTable::Grid PairTable::append(const Samples& samples)
+namespace
 {
-    const int length = bins_ + 1;
+void check_samples(const PairTable::Samples& samples)
+{
     const auto& [radii, e, f, cut, slope, rsq] = samples;
     const auto n = radii.size();
     if (n < 2 || e.size() != n || f.size() != n)
@@ -63,6 +64,15 @@ PairTable::Grid PairTable::append(const Samples& samples)
     }
     if (slope && (!std::isfinite((*slope)[0]) || !std::isfinite((*slope)[1])))
         throw std::invalid_argument("PairTable requires finite endpoint slopes");
+}
+} // namespace
+
+PairTable::Grid PairTable::append(const Samples& samples)
+{
+    const int length = bins_ + 1;
+    const auto& [radii, e, f, cut, slope, rsq] = samples;
+    const auto n = radii.size();
+    check_samples(samples);
     const double rc = cut.value_or(radii.back());
     const double lo = radii.front() * radii.front();
     const double hi = rc * rc;
@@ -121,8 +131,8 @@ PairTable::Grid PairTable::append(const Samples& samples)
     {
         const double q = lo + k * step;
         const double r = std::sqrt(q);
-        double energy;
-        double force;
+        double energy = 0;
+        double force = 0;
         if (matched)
         {
             energy = e[k];

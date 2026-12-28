@@ -12,6 +12,7 @@
 /// handle, in that loop's vocabulary.
 #pragma once
 
+#include <algorithm>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
@@ -35,12 +36,9 @@ inline bool has_molpy_column(const molrs::FrameRef& frame, const char* block, st
 {
     if (!molrs::frame_has_block(frame, block))
         return false;
-    for (const ::rust::String& raw : molrs::frame_block_columns(frame, block))
-    {
-        if (std::string_view{raw.data(), raw.size()} == key)
-            return true;
-    }
-    return false;
+    const auto columns = molrs::frame_block_columns(frame, block);
+    return std::ranges::any_of(
+        columns, [key](const ::rust::String& raw) { return std::string_view{raw.data(), raw.size()} == key; });
 }
 
 /// @brief Check the fixed-charge work inputs before importing a molpy frame.

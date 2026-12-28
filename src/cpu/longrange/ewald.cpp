@@ -48,7 +48,7 @@ void KSpaceEwald::ensure_kvectors(const cpu::Frame& frame, bool initial_build)
         return;
 
     Mat3 inv = box.inv_cell();
-    if (slab_active())
+    if (slab_factor_)
     {
         if (!box.is_orthorhombic())
             throw std::invalid_argument("KSpaceEwald: slab correction requires an orthorhombic box");

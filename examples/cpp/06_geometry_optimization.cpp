@@ -12,6 +12,8 @@
 ///   target `06_geometry_optimization`
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <exception>
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/driver/criteria.h"
@@ -28,7 +30,7 @@ using namespace ATV;
 /// the optimizer meaningful work.
 ///
 /// STO-3G basis: 9*5 + 8*1 + 4*5 = 73 basis functions, 94 electrons.
-static cpu::Frame make_aspirin()
+cpu::Frame make_aspirin()
 {
     // 21 atoms: C(6), H(1), O(8)
     cpu::Frame f(21);
@@ -91,6 +93,7 @@ static cpu::Frame make_aspirin()
 }
 
 int main()
+try
 {
     ATV::log_init(ATV::LogConfig{.level = spdlog::level::debug});
     ATV_INFO("=== Atomiverse: Aspirin Geometry Optimization ===");
@@ -162,4 +165,9 @@ int main()
 
     ATV_INFO("[example] done");
     return 0;
+}
+catch (const std::exception& e)
+{
+    std::fprintf(stderr, "%s\n", e.what());
+    return 1;
 }

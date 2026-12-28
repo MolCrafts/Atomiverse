@@ -51,7 +51,7 @@ class Tersoff : public Potential, public NeighborConsumer
     template <bool Forces, bool Stress>
     void evaluate(const LaunchContext& ctx) const;
     std::array<int, 119> index_{};
-    int count_;
+    int count_ = 0;
     std::vector<Triple> table_;
     double shift_, cutoff_ = 0;
 };

@@ -9,9 +9,8 @@ using namespace ATV;
 
 namespace
 {
-class BondFeneExpand : public testing::Test
+struct BondFeneExpand : testing::Test
 {
-  protected:
     cpu::Context ctx;
     cpu::Frame f{2};
 

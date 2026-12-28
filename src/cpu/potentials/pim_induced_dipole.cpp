@@ -49,8 +49,8 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
     const StorageReal* x = f.span(kAtom_x);
     const StorageReal* y = f.span(kAtom_y);
     const StorageReal* z = f.span(kAtom_z);
-    const auto charge = std::as_const(f).span(kAtom_charge);
-    const auto type = f.span(kAtom_type);
+    const auto* charge = std::as_const(f).span(kAtom_charge).data();
+    const auto* type = f.span(kAtom_type).data();
     AccReal* fx = f.span(kAtom_fx);
     AccReal* fy = f.span(kAtom_fy);
     AccReal* fz = f.span(kAtom_fz);
@@ -94,7 +94,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
     {
         if (alpha_[i] == 0)
             continue;
-        double* field = e_perm_.data() + 3 * i;
+        double* field = e_perm_.data() + 3 * std::ptrdiff_t{i};
         for (int j = 0; j < n; ++j)
         {
             if (i == j)
@@ -141,7 +141,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
             const double ai = alpha_[i];
             if (!(ai > 0.0))
                 continue;
-            double* next = next_mu_.data() + 3 * i;
+            double* next = next_mu_.data() + 3 * std::ptrdiff_t{i};
             for (int j = 0; j < n; ++j)
             {
                 if (i == j)
@@ -162,7 +162,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
                 const auto d = pim_damping(r, a3 * inv_root_[i] * inv_root_[j], tt_b);
                 const double f3 = d.l3 * d.f3 / r3;
                 const double f5 = d.l5 * d.f5 / r5;
-                const double* muj = last_mu_.data() + 3 * j;
+                const double* muj = last_mu_.data() + 3 * std::ptrdiff_t{j};
                 const double mdotr = muj[0] * dx + muj[1] * dy + muj[2] * dz;
                 next[0] += 3.0 * f5 * mdotr * dx - f3 * muj[0];
                 next[1] += 3.0 * f5 * mdotr * dy - f3 * muj[1];
@@ -176,7 +176,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
             const double ai = alpha_[i];
             for (int c = 0; c < 3; ++c)
             {
-                const auto idx = static_cast<std::size_t>(3 * i + c);
+                const auto idx = 3 * static_cast<std::size_t>(i) + c;
                 next_mu_[idx] *= ai;
                 const double delta = std::abs(next_mu_[idx] - last_mu_[idx]);
                 if (!std::isfinite(delta))
@@ -225,12 +225,17 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
     // same convention as PairCoulCut/EAM. Barostats (NoseHooverNH, PR-NPT,
     // Berendsen, NPH) read this trace, so PIM under NPT barostats on the full
     // polarization pressure.
-    double v_xx = 0, v_yy = 0, v_zz = 0, v_xy = 0, v_xz = 0, v_yz = 0;
+    double v_xx = 0;
+    double v_yy = 0;
+    double v_zz = 0;
+    double v_xy = 0;
+    double v_xz = 0;
+    double v_yz = 0;
 #pragma omp parallel for schedule(static) reduction(+ : v_xx, v_yy, v_zz, v_xy, v_xz, v_yz)
     for (int i = 0; i < n; ++i)
     {
         const double qi = charge[i];
-        const double* mui = last_mu_.data() + 3 * i;
+        const double* mui = last_mu_.data() + 3 * std::ptrdiff_t{i};
         double fix = 0;
         double fiy = 0;
         double fiz = 0;
@@ -242,7 +247,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
             const double qj = charge[j];
             if (alpha_[i] == 0 && alpha_[j] == 0)
                 continue;
-            const double* muj = last_mu_.data() + 3 * j;
+            const double* muj = last_mu_.data() + 3 * std::ptrdiff_t{j};
 
             double dx = x[i] - x[j];
             double dy = y[i] - y[j];

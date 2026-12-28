@@ -103,7 +103,8 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx)
         double* __restrict fy_ptr = force.fy;
         double* __restrict fz_ptr = force.fz;
         constexpr int batch = 64;
-        Leg first[batch], rest[batch];
+        Leg first[batch];
+        Leg rest[batch];
 
         // Only owners supply vertices. Keep every short neighbor for the
         // angular term, even when the two-body ownership rule rejects a pair.

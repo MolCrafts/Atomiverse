@@ -16,6 +16,8 @@ using Point = std::array<double, 3>;
 using ATV::longrange::solid_index;
 using ATV::longrange::solid_ncoef;
 constexpr double pi = std::numbers::pi;
+/// Splits the lattice sum between real and reciprocal space [1 / shortest edge].
+constexpr double alpha = 1.6;
 constexpr int a[] = {0, 1, 2, 0, 0, 1}, b[] = {0, 1, 2, 1, 2, 2};
 double sign(int m) { return m % 2 ? -1. : 1.; }
 
@@ -64,6 +66,7 @@ double lower(double s, double x)
         term *= x / (s + i);
         sum += term;
     }
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): only signgam is shared, and nothing reads it
     return sum * std::exp(s * std::log(x) - x - std::lgamma(s + 1));
 }
 } // namespace
@@ -115,7 +118,7 @@ void PeriodicFMM::transform(C* data, int width, bool inverse) const
                 {
                     for (int j = 0; j < half; ++j)
                     {
-                        C w = roots_[j * (g / (2 * half))];
+                        C w = roots_[std::ptrdiff_t{j} * (g / (2 * half))];
                         if (inverse)
                             w = std::conj(w);
                         C* left = at(i + j);
@@ -133,21 +136,8 @@ void PeriodicFMM::transform(C* data, int width, bool inverse) const
     }
 }
 
-void PeriodicFMM::build(const BuildContext& ctx)
+void PeriodicFMM::build_special_pairs_(const Frame& f)
 {
-    const auto& f = ctx.frame;
-    count_ = f.nlocal();
-    if (ctx.runtime.mpi_size != 1 || !f.box.is_orthorhombic() || count_ < 1)
-        throw std::invalid_argument("PeriodicFMM: use one rank and a nonempty orthorhombic cell");
-    for (int d = 0; d < 3; ++d)
-    {
-        box_[d] = f.box.cell()(d, d);
-        if (!f.box.periodic()[d] || !(box_[d] > 0) || !std::isfinite(box_[d]))
-            throw std::invalid_argument("PeriodicFMM: set three finite periodic lengths");
-    }
-    const double length = *std::ranges::min_element(box_);
-    if (*std::ranges::max_element(box_) > 1.5 * length)
-        throw std::invalid_argument("PeriodicFMM: aspect ratio must be at most 1.5");
     if (special_.active() && f.has_bonded())
     {
         const auto bonds = f.span(kAtom_num_bond);
@@ -177,6 +167,114 @@ void PeriodicFMM::build(const BuildContext& ctx)
             }
         }
     }
+}
+
+void PeriodicFMM::add_lattice_point_(const std::array<int, 3>& image, bool reciprocal, const std::array<int, 3>& shift,
+                                     C* basis, C* kernel) const
+{
+    const int g = grid_;
+    const double length = *std::ranges::min_element(box_);
+    const double vol = box_[0] * box_[1] * box_[2] / (length * length * length);
+    Point r{static_cast<double>(image[0]), static_cast<double>(image[1]), static_cast<double>(image[2])};
+    double rr = 0;
+    double phase = 0;
+    bool near = true;
+    for (int d = 0; d < 3; ++d)
+    {
+        phase += 2 * pi * r[d] * shift[d] / g;
+        near = near && std::abs(r[d] * g + shift[d]) <= shells_;
+        r[d] = reciprocal ? r[d] * 2 * pi * length / box_[d]
+                          : (r[d] + static_cast<double>(shift[d]) / g) * box_[d] / length;
+        rr += r[d] * r[d];
+    }
+    if (rr == 0)
+        return;
+    double x = reciprocal ? rr / (4 * alpha * alpha) : alpha * alpha * rr;
+    if (x > 90 && (reciprocal || !near))
+        return;
+    regular(p_, r, basis);
+    const double trig[] = {std::cos(phase), std::sin(phase)};
+    double odd = 1;
+    for (int n = 0; n <= p_; ++n)
+    {
+        if (n)
+            odd *= 2 * n - 1;
+        double w = 0;
+        double dw = 0;
+        if (reciprocal)
+        {
+            w = trig[n % 2] * sign(n / 2) * 4 * pi * std::exp(-x) / (vol * rr * odd);
+            dw = -2 * (1 + x) * w / rr;
+        }
+        else
+        {
+            double s = n + .5;
+            double inv = std::pow(rr, -s);
+            double q = std::erfc(std::sqrt(x));
+            double term = 2 * std::sqrt(x / pi) * std::exp(-x);
+            for (int l = 0; l < n; ++l)
+            {
+                q += term;
+                term *= x / (l + 1.5);
+            }
+            w = inv * (!near ? q : (x < s ? -lower(s, x) : q - 1));
+            dw = -2 * s * (w + inv * term) / rr;
+        }
+        double factorial = std::tgamma(n + 1) * std::tgamma(n + 1);
+        for (int m = 0; m <= n; ++m)
+        {
+            if (m)
+                factorial *= static_cast<double>(n + m) / (n - m + 1);
+            int index = solid_index(n, m);
+            C v = basis[index] * factorial;
+            auto grad = gradient(basis, n, m);
+            auto* entry = kernel + 7 * std::ptrdiff_t{index};
+            entry[0] += w * v;
+            for (int h = 0; h < 6; ++h)
+            {
+                int u = reciprocal ? a[h] : b[h];
+                int t = reciprocal ? b[h] : a[h];
+                C derivative = (w * factorial * grad[u] + dw * r[u] * v) * r[t];
+                entry[h + 1] += reciprocal ? -derivative - (h < 3 ? w * v : C{}) : derivative;
+            }
+        }
+    }
+}
+
+void PeriodicFMM::add_lattice_sum_(const std::array<int, 3>& shift, C* basis, C* kernel) const
+{
+    for (bool reciprocal : {false, true})
+    {
+        const int limit = reciprocal ? 9 : std::max(shells_, 6);
+        for (int i = -limit; i <= limit; ++i)
+        {
+            for (int j = -limit; j <= limit; ++j)
+            {
+                for (int k = -limit; k <= limit; ++k)
+                {
+                    add_lattice_point_({i, j, k}, reciprocal, shift, basis, kernel);
+                }
+            }
+        }
+    }
+}
+
+void PeriodicFMM::build(const BuildContext& ctx)
+{
+    const auto& f = ctx.frame;
+    count_ = f.nlocal();
+    if (ctx.runtime.mpi_size != 1 || !f.box.is_orthorhombic() || count_ < 1)
+        throw std::invalid_argument("PeriodicFMM: use one rank and a nonempty orthorhombic cell");
+    for (int d = 0; d < 3; ++d)
+    {
+        box_[d] = f.box.cell()(d, d);
+        if (!f.box.periodic()[d] || !(box_[d] > 0) || !std::isfinite(box_[d]))
+            throw std::invalid_argument("PeriodicFMM: set three finite periodic lengths");
+    }
+    const double length = *std::ranges::min_element(box_);
+    if (*std::ranges::max_element(box_) > 1.5 * length)
+        throw std::invalid_argument("PeriodicFMM: aspect ratio must be at most 1.5");
+    build_special_pairs_(f);
     x_.resize(count_);
     y_.resize(count_);
     z_.resize(count_);
@@ -201,97 +299,21 @@ void PeriodicFMM::build(const BuildContext& ctx)
     local_.resize(static_cast<size_t>(cells) * size);
     moments_.resize(local_.size());
     basis_.resize(local_.size());
-    const double alpha = 1.6, vol = box_[0] * box_[1] * box_[2] / (length * length * length);
+    const double vol = box_[0] * box_[1] * box_[2] / (length * length * length);
 #ifdef _OPENMP
 #pragma omp parallel for
 #endif
     for (int cell = 0; cell < cells; ++cell)
     {
-        C* basis = basis_.data() + cell * size;
+        C* basis = basis_.data() + std::ptrdiff_t{size} * cell;
         C* kernel = lattice_.data() + static_cast<size_t>(cell) * 7 * size;
-        const int shift[] = {cell % g, (cell / g) % g, cell / (g * g)};
+        const std::array<int, 3> shift = {cell % g, (cell / g) % g, cell / (g * g)};
         // Central self limit and zero-mean constant. The latter cancels
         // in a neutral system. Keep its strain derivative for completeness.
         kernel[0] = -pi / (alpha * alpha * vol) - (cell == 0 ? 2 * alpha / std::sqrt(pi) : 0);
         for (int h = 0; h < 3; ++h)
             kernel[1 + h] = pi / (alpha * alpha * vol);
-        for (bool reciprocal : {false, true})
-        {
-            const int limit = reciprocal ? 9 : std::max(shells_, 6);
-            for (int i = -limit; i <= limit; ++i)
-            {
-                for (int j = -limit; j <= limit; ++j)
-                {
-                    for (int k = -limit; k <= limit; ++k)
-                    {
-                        Point r{static_cast<double>(i), static_cast<double>(j), static_cast<double>(k)};
-                        double rr = 0;
-                        double phase = 0;
-                        bool near = true;
-                        for (int d = 0; d < 3; ++d)
-                        {
-                            phase += 2 * pi * r[d] * shift[d] / g;
-                            near = near && std::abs(r[d] * g + shift[d]) <= shells_;
-                            r[d] = reciprocal ? r[d] * 2 * pi * length / box_[d]
-                                              : (r[d] + static_cast<double>(shift[d]) / g) * box_[d] / length;
-                            rr += r[d] * r[d];
-                        }
-                        if (rr == 0)
-                            continue;
-                        double x = reciprocal ? rr / (4 * alpha * alpha) : alpha * alpha * rr;
-                        if (x > 90 && (reciprocal || !near))
-                            continue;
-                        regular(p_, r, basis);
-                        const double trig[] = {std::cos(phase), std::sin(phase)};
-                        double odd = 1;
-                        for (int n = 0; n <= p_; ++n)
-                        {
-                            if (n)
-                                odd *= 2 * n - 1;
-                            double w;
-                            double dw;
-                            if (reciprocal)
-                            {
-                                w = trig[n % 2] * sign(n / 2) * 4 * pi * std::exp(-x) / (vol * rr * odd);
-                                dw = -2 * (1 + x) * w / rr;
-                            }
-                            else
-                            {
-                                double s = n + .5;
-                                double inv = std::pow(rr, -s);
-                                double q = std::erfc(std::sqrt(x));
-                                double term = 2 * std::sqrt(x / pi) * std::exp(-x);
-                                for (int l = 0; l < n; ++l)
-                                {
-                                    q += term;
-                                    term *= x / (l + 1.5);
-                                }
-                                w = inv * (!near ? q : (x < s ? -lower(s, x) : q - 1));
-                                dw = -2 * s * (w + inv * term) / rr;
-                            }
-                            double factorial = std::tgamma(n + 1) * std::tgamma(n + 1);
-                            for (int m = 0; m <= n; ++m)
-                            {
-                                if (m)
-                                    factorial *= static_cast<double>(n + m) / (n - m + 1);
-                                int index = solid_index(n, m);
-                                C v = basis[index] * factorial;
-                                auto grad = gradient(basis, n, m);
-                                auto* entry = kernel + 7 * index;
-                                entry[0] += w * v;
-                                for (int h = 0; h < 6; ++h)
-                                {
-                                    int u = reciprocal ? a[h] : b[h];
-                                    int t = reciprocal ? b[h] : a[h];
-                                    C derivative = (w * factorial * grad[u] + dw * r[u] * v) * r[t];
-                                    entry[h + 1] += reciprocal ? -derivative - (h < 3 ? w * v : C{}) : derivative;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        add_lattice_sum_(shift, basis, kernel);
         for (int n = 1; n <= p_; ++n)
         {
             for (int m = 1; m <= n; ++m)
@@ -375,8 +397,8 @@ void PeriodicFMM::launch(const LaunchContext& ctx)
 #endif
     for (int cell = 0; cell < cells; ++cell)
     {
-        C* basis = basis_.data() + size * cell;
-        C* moment = moments_.data() + size * cell;
+        C* basis = basis_.data() + std::ptrdiff_t{size} * cell;
+        C* moment = moments_.data() + std::ptrdiff_t{size} * cell;
         for (int row = start_[cell]; row < start_[cell + 1]; ++row)
         {
             regular(p_, offsets_[rows_[row]], basis);
@@ -388,15 +410,16 @@ void PeriodicFMM::launch(const LaunchContext& ctx)
         }
     }
     transform(moments_.data(), size, false);
-    double energy = 0, w[6] = {};
+    double energy = 0;
+    double w[6] = {};
 #ifdef _OPENMP
 #pragma omp parallel for reduction(+ : energy, w[ : 6])
 #endif
     for (int cell = 0; cell < cells; ++cell)
     {
-        const C* moment = moments_.data() + size * cell;
+        const C* moment = moments_.data() + std::ptrdiff_t{size} * cell;
         const C* kernel = lattice_.data() + static_cast<size_t>(cell) * size * 7;
-        C* local = local_.data() + size * cell;
+        C* local = local_.data() + std::ptrdiff_t{size} * cell;
         for (int j = 0; j <= p_; ++j)
         {
             for (int k = -j; k <= j; ++k)
@@ -407,7 +430,7 @@ void PeriodicFMM::launch(const LaunchContext& ctx)
                 {
                     for (int m = -n; m <= n; ++m)
                     {
-                        const C* entry = kernel + 7 * solid_index(n + j, m - k);
+                        const C* entry = kernel + 7 * std::ptrdiff_t{solid_index(n + j, m - k)};
                         C factor = sign(n + m + k) * moment[solid_index(n, m)];
                         l += factor * entry[0];
                         if (ctx.stress_requested)
@@ -438,7 +461,7 @@ void PeriodicFMM::launch(const LaunchContext& ctx)
 #endif
     for (int cell = 0; cell < cells; ++cell)
     {
-        C* basis = basis_.data() + size * cell;
+        C* basis = basis_.data() + std::ptrdiff_t{size} * cell;
         for (int row = start_[cell]; row < start_[cell + 1]; ++row)
         {
             int i = rows_[row];

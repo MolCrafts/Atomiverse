@@ -67,6 +67,7 @@ class Box
     Box(Box&&) noexcept = default;
     Box& operator=(const Box& other) noexcept;
     Box& operator=(Box&& other) noexcept;
+    ~Box() = default;
 
     /// @brief Construct an orthorhombic box.
     /// @param a Edge length along x [Angstrom].

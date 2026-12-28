@@ -25,7 +25,9 @@
 /// CP2K reference total energy for this input: -17.21233714 Hartree.
 
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <iomanip>
 #include <iostream>
 #include <string>
@@ -66,6 +68,7 @@ cpu::Frame make_water()
 } // namespace
 
 int main()
+try
 {
 
     cpu::Frame frame = make_water();
@@ -94,4 +97,9 @@ int main()
               << "  CP2K ref  : -17.21233714 Hartree\n"
               << "  |dE|      : " << std::abs(e_ha + 17.21233714458516) << " Hartree\n";
     return 0;
+}
+catch (const std::exception& e)
+{
+    std::fprintf(stderr, "%s\n", e.what());
+    return 1;
 }

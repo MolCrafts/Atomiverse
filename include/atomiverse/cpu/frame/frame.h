@@ -27,13 +27,17 @@ class Frame
     explicit Frame(int n_atoms = 0);
     Frame(const Frame& other);
     Frame& operator=(const Frame& other);
-    Frame(Frame&& other);
-    Frame& operator=(Frame&& other);
+    Frame(Frame&& other) noexcept;
+    Frame& operator=(Frame&& other) noexcept;
+    ~Frame() = default;
 
     // The complete physical representation.  Backend-local Columns own all
     // per-row buffers; all bookkeeping and scalar results live in typed meta.
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): a Frame is its open data; the row revision is a detail
     BlockMap blocks;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): a Frame is its open data; the row revision is a detail
     MetaMap meta;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): a Frame is its open data; the row revision is a detail
     Box box;
 
     Block& block(std::string_view key);

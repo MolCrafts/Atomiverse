@@ -193,7 +193,7 @@ TEST(LJTypeTable, TailRejectsFewerCountsThanTypes)
     LJTypeTable t(diagonal_rows(), kCutoff);
     t.set_r4({{0, 1, kS, kSigR4, kCutR4}});
     t.build(2, /*shift=*/true);
-    EXPECT_THROW(t.tail({1.0}), std::invalid_argument);
+    EXPECT_THROW((void)t.tail({1.0}), std::invalid_argument);
 }
 
 // ── Free functions of lj_type_table.h ─────────────────────────────────────

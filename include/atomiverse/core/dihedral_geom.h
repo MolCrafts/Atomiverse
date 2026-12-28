@@ -84,7 +84,9 @@ ATV_GEOM_HD inline bool fill(double r1x, double r1y, double r1z, double r2x, dou
     cos_phi = cos_phi < -1.0 ? -1.0 : (cos_phi > 1.0 ? 1.0 : cos_phi);
 
     // Signed sin via (n1 × n2) · û_b2 / (|n1||n2|).
-    double mx, my, mz;
+    double mx = 0;
+    double my = 0;
+    double mz = 0;
     cross(g.n1x, g.n1y, g.n1z, g.n2x, g.n2y, g.n2z, mx, my, mz);
     double sin_phi = (mx * g.b2x + my * g.b2y + mz * g.b2z) * g.n1_inv * g.n2_inv * b2_inv;
     sin_phi = sin_phi < -1.0 ? -1.0 : (sin_phi > 1.0 ? 1.0 : sin_phi);
@@ -133,8 +135,12 @@ ATV_GEOM_HD inline void forces_from_dV_dcos(const Geometry& g, double dV_dcos, d
     const double n2_inv = g.n2_inv;
     const double cos_phi = g.cos_phi;
 
-    const double n1h_x = g.n1x * n1_inv, n1h_y = g.n1y * n1_inv, n1h_z = g.n1z * n1_inv;
-    const double n2h_x = g.n2x * n2_inv, n2h_y = g.n2y * n2_inv, n2h_z = g.n2z * n2_inv;
+    const double n1h_x = g.n1x * n1_inv;
+    const double n1h_y = g.n1y * n1_inv;
+    const double n1h_z = g.n1z * n1_inv;
+    const double n2h_x = g.n2x * n2_inv;
+    const double n2h_y = g.n2y * n2_inv;
+    const double n2h_z = g.n2z * n2_inv;
 
     const double fh1_x = (n2h_x - cos_phi * n1h_x) * n1_inv;
     const double fh1_y = (n2h_y - cos_phi * n1h_y) * n1_inv;

@@ -55,7 +55,7 @@ TaskSpec::TaskSpec(MDTask task) : payload_(std::move(task))
     }
 }
 
-TaskSpec::TaskSpec(SinglePointTask task) : payload_(std::move(task))
+TaskSpec::TaskSpec(SinglePointTask task) : payload_(task)
 {
     const auto& config = single_point().evaluator;
     if (config.max_iter < 1)

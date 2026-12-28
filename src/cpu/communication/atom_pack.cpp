@@ -327,7 +327,9 @@ std::size_t packer_bytes(int n_atoms, int nsize)
                        sizeof(double), "packer wire");
 }
 
-static std::size_t max_exchange_bytes(const Frame& frame, const PackPlan& plan)
+namespace
+{
+std::size_t max_exchange_bytes(const Frame& frame, const PackPlan& plan)
 {
     plan.validate(frame);
     if (plan.kind != PackKind::Exchange)
@@ -346,9 +348,6 @@ static std::size_t max_exchange_bytes(const Frame& frame, const PackPlan& plan)
     return bytes;
 }
 
-namespace
-{
-
 /// @brief True when every column on the wire is a scalar (`cols == 1`).
 ///
 /// Forward and border pack/unpack use the same layout rule. Scalar fields
@@ -358,12 +357,7 @@ inline bool plan_is_all_scalar(const PackPlan& plan)
 {
     if (plan.fields.empty())
         return false;
-    for (const ColumnRef& col : plan.fields)
-    {
-        if (col.cols != 1)
-            return false;
-    }
-    return true;
+    return std::ranges::all_of(plan.fields, [](const ColumnRef& col) { return col.cols == 1; });
 }
 
 template <std::size_t Width>
@@ -462,10 +456,7 @@ void unpack_scalar_field_major(const PackPlan& plan, int n, int first, const std
     }
 }
 
-} // namespace
-
-static std::size_t pack_exchange_wire(const Frame& frame, const PackPlan& plan, int row, std::byte* out,
-                                      std::size_t capacity)
+std::size_t pack_exchange_wire(const Frame& frame, const PackPlan& plan, int row, std::byte* out, std::size_t capacity)
 {
     plan.validate(frame);
     if (plan.kind != PackKind::Exchange)
@@ -503,7 +494,7 @@ static std::size_t pack_exchange_wire(const Frame& frame, const PackPlan& plan, 
     return writer.size();
 }
 
-static std::size_t unpack_exchange_wire(Frame& frame, PackPlan& plan, int row, const std::byte* data, std::size_t size)
+std::size_t unpack_exchange_wire(Frame& frame, PackPlan& plan, int row, const std::byte* data, std::size_t size)
 {
     plan.validate(frame);
     if (plan.kind != PackKind::Exchange)
@@ -599,19 +590,15 @@ static std::size_t unpack_exchange_wire(Frame& frame, PackPlan& plan, int row, c
 /// @brief True when the plan is the standard force wire: exactly the three
 /// scalar `AccReal` columns fx, fy, fz. What the reverse pass resolves
 /// to on every current Frame; anything else falls back to the generic loops.
-static bool plan_is_fxyz_reverse(const PackPlan& plan)
+bool plan_is_fxyz_reverse(const PackPlan& plan)
 {
     if (plan.fields.size() != 3)
         return false;
-    for (const ColumnRef& col : plan.fields)
-    {
-        if (col.dtype != ColDType::Acc || col.cols != 1)
-            return false;
-    }
-    return true;
+    return std::ranges::all_of(plan.fields,
+                               [](const ColumnRef& col) { return col.dtype == ColDType::Acc && col.cols == 1; });
 }
 
-static void pack_reverse_wire(const PackPlan& plan, int first, int count, std::vector<std::byte>& buffer)
+void pack_reverse_wire(const PackPlan& plan, int first, int count, std::vector<std::byte>& buffer)
 {
     buffer.resize(plan.bytes(count));
     if (!plan_is_fxyz_reverse(plan))
@@ -648,9 +635,6 @@ static void pack_reverse_wire(const PackPlan& plan, int first, int count, std::v
     }
 }
 
-namespace
-{
-
 /// @brief Fold one column's contiguous payload run onto `rows`, `+=`.
 template <typename T>
 void accumulate_column(const ColumnRef& field, const std::vector<int>& rows, const std::byte* source)
@@ -670,10 +654,7 @@ void accumulate_column(const ColumnRef& field, const std::vector<int>& rows, con
     }
 }
 
-} // namespace
-
-static void accumulate_reverse_wire(const PackPlan& plan, const std::vector<int>& rows,
-                                    const std::vector<std::byte>& buffer)
+void accumulate_reverse_wire(const PackPlan& plan, const std::vector<int>& rows, const std::vector<std::byte>& buffer)
 {
     if (rows.empty())
     {
@@ -743,6 +724,7 @@ static void accumulate_reverse_wire(const PackPlan& plan, const std::vector<int>
             dst[rowp[k]] += col[k];
     }
 }
+} // namespace
 
 // ── PackPlan: the verbs ───────────────────────────────────────────────
 

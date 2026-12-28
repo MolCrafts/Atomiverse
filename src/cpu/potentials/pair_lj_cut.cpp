@@ -41,7 +41,7 @@ PairLJCut::PairLJCut(double epsilon, double sigma, double cutoff)
     sigma6_ = sigma * sigma * sigma * sigma * sigma * sigma;
     cutoff_sq_ = cutoff * cutoff;
 
-    // Compute V_shift = V(r_cutoff). The base's cutoff_ holds the
+    // Compute V_shift = V(r_cutoff). The base's cutoff holds the
     // canonical Å value; the derived caches (cutoff_sq_, v_shift_,
     // sigma6_) are computed once from it.
     double r2inv = static_cast<double>(1) / cutoff_sq_;
@@ -77,7 +77,7 @@ void PairLJCut::refresh_cutoff_()
     // The largest per-pair cutoff. The neighbor list must cover it; the hot
     // loop's outer test uses it before the per-pair one.
     const double rc = table_->max_cutoff();
-    cutoff_ = static_cast<AccReal>(rc);
+    set_pair_cutoff_(static_cast<AccReal>(rc));
     cutoff_sq_ = rc * rc;
 }
 
@@ -272,8 +272,8 @@ struct LJCutKernel
 
     [[nodiscard]] md::PairTerm term(const Row& ri, int j, double sc, double r2) const
     {
-        double fpair;
-        double epair;
+        double fpair = 0;
+        double epair = 0;
         if (tab)
         {
             // Table record of (type_i, type_j): its own LJ cutoff and offset,
@@ -900,7 +900,7 @@ void PairLJCut::compute(const LaunchContext& ctx)
                 f.nlocal() <= static_cast<int>(inner_.numneigh.size()) &&
                 pairs.neighbors.size() <= inner_.neighbors.capacity())
             {
-                const double buffer = 0.03 * cutoff_;
+                const double buffer = 0.03 * pair_cutoff();
                 bool refresh = reference_[0].size() != count;
                 if (!refresh)
                 {
@@ -918,7 +918,7 @@ void PairLJCut::compute(const LaunchContext& ctx)
                 }
                 if (refresh)
                 {
-                    const double radius = cutoff_ + buffer;
+                    const double radius = pair_cutoff() + buffer;
                     reference_[0].assign(simd.px, simd.px + count);
                     reference_[1].assign(simd.py, simd.py + count);
                     reference_[2].assign(simd.pz, simd.pz + count);

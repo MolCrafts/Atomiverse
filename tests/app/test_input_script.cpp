@@ -76,8 +76,8 @@ TEST(InputScript, TypeMassAndTypePairRejectAMissingType)
 {
     std::istringstream in(kTwoTypes + "mass 2 80\npair_coeff 1 2 0.6 3.5\n");
     const auto d = ATV::app::parse_input_script(in);
-    EXPECT_THROW(d.type_mass(), std::invalid_argument);
-    EXPECT_THROW(d.type_pair(), std::invalid_argument);
+    EXPECT_THROW((void)d.type_mass(), std::invalid_argument);
+    EXPECT_THROW((void)d.type_pair(), std::invalid_argument);
 }
 
 // Each line would change the run in the original format, or carries a value

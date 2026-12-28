@@ -22,7 +22,7 @@ void bind_endpoint_energies(nb::module_& m, nb::class_<Handle>& cls, const char*
     nb::class_<Workspace>(m, name).def(nb::init<>());
     cls.def(
         "_endpoint_energies",
-        [](Handle& a, Handle& b, nb::object obj, Workspace& workspace) {
+        [](Handle& a, Handle& b, nb::handle obj, Workspace& workspace) {
             if (cpu::task::LauncherGate{}.active())
                 throw std::runtime_error("Evaluate has no MPI task payload; run locally");
             auto source = borrow_molpy_frame(obj);

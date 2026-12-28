@@ -8,6 +8,7 @@
 /// (the call-site statics behind ATV_*_CAT) stay valid across `log_init`.
 
 #include "atomiverse/core/log.h"
+#include "atomiverse/core/internal/environment.h"
 
 #include <spdlog/sinks/basic_file_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
@@ -74,7 +75,7 @@ struct Registry
         Metrics
     };
 
-    void apply_to(spdlog::logger& lg, const std::string& name, Kind kind)
+    void apply_to(spdlog::logger& lg, const std::string& name, Kind kind) const
     {
         switch (kind)
         {
@@ -153,17 +154,17 @@ spdlog::level::level_enum parse_level(const std::string& s, spdlog::level::level
 
 void apply_env(LogConfig& cfg)
 {
-    if (const char* v = std::getenv("ATV_LOG_LEVEL"))
+    if (const char* v = ATV::detail::environment("ATV_LOG_LEVEL"))
         cfg.level = parse_level(v, cfg.level);
-    if (const char* v = std::getenv("ATV_LOG_FILE"))
+    if (const char* v = ATV::detail::environment("ATV_LOG_FILE"))
         cfg.logfile = v;
-    if (const char* v = std::getenv("ATV_LOG_PER_RANK_DIR"))
+    if (const char* v = ATV::detail::environment("ATV_LOG_PER_RANK_DIR"))
         cfg.per_rank_dir = v;
-    if (std::getenv("ATV_LOG_CONSOLE_ALL"))
+    if (ATV::detail::environment("ATV_LOG_CONSOLE_ALL"))
         cfg.console_rank0_only = false;
-    if (const char* v = std::getenv("ATV_METRICS_FILE"))
+    if (const char* v = ATV::detail::environment("ATV_METRICS_FILE"))
         cfg.metrics_file = v;
-    if (const char* v = std::getenv("ATV_LOG_CATEGORIES"))
+    if (const char* v = ATV::detail::environment("ATV_LOG_CATEGORIES"))
     {
         // "comm=trace,scf=warn"
         std::stringstream ss(v);

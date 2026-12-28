@@ -315,25 +315,25 @@ class PairLoop
 };
 
 template <class Kernel>
-PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L, const Kernel& kernel_in)
+PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& rows, const Kernel& kernel_in)
 {
     Frame& f = ctx.frame;
     const StorageReal* __restrict x = f.span(kAtom_x);
     const StorageReal* __restrict y = f.span(kAtom_y);
     const StorageReal* __restrict z = f.span(kAtom_z);
-    const int* __restrict ilist = L.ilist;
-    const int* __restrict numneigh = L.numneigh;
-    const int* __restrict firstneigh = L.firstneigh;
-    const int* __restrict neighbors = L.neighbors;
+    const int* __restrict ilist = rows.ilist;
+    const int* __restrict numneigh = rows.numneigh;
+    const int* __restrict firstneigh = rows.firstneigh;
+    const int* __restrict neighbors = rows.neighbors;
     const double rc_sq = kernel_in.cutoff_sq();
     const bool do_force = ctx.forces_requested;
     const bool do_virial = ctx.stress_requested;
 
-    if (source_ != L.source || version_ != L.version)
+    if (source_ != rows.source || version_ != rows.version)
     {
-        partition_.rebuild(L.inum, ilist, numneigh, firstneigh, neighbors);
-        source_ = L.source;
-        version_ = L.version;
+        partition_.rebuild(rows.inum, ilist, numneigh, firstneigh, neighbors);
+        source_ = rows.source;
+        version_ = rows.version;
     }
     ForcePass forces(ctx);
     // A single-process halo makes every ghost an image of an owned row: a
@@ -370,7 +370,8 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L, const Kern
         alignas(64) int js[kPairChunk];
         PairChunk chunk; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
 
-        int rank = 0, size = 1;
+        int rank = 0;
+        int size = 1;
 #ifdef _OPENMP
         rank = omp_get_thread_num();
         size = omp_get_num_threads();
@@ -403,7 +404,7 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L, const Kern
             if constexpr (has_walk_<Kernel>)
             {
                 PairAcc acc;
-                kernel.walk(L, ii_begin, ii_end, tf, acc, do_force, do_virial);
+                kernel.walk(rows, ii_begin, ii_end, tf, acc, do_force, do_virial);
                 forces.store(c, acc.energy, acc.virial);
                 continue;
             }

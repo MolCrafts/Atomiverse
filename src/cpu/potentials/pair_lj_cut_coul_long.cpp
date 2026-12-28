@@ -23,7 +23,7 @@ void PairLJCutCoulLong::refresh_cutoff_()
     // The pair cutoff is max(cut_lj[i][j], cut_coul); the force cutoff is the
     // largest of those, and the neighbor list must cover it.
     const double rc = std::max(cut_coul_, table_.max_cutoff());
-    cutoff_ = static_cast<AccReal>(rc);
+    set_pair_cutoff_(static_cast<AccReal>(rc));
     cut_sq_ = rc * rc;
 }
 

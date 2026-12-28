@@ -71,7 +71,7 @@ TEST(MetaMap, InsertInvalidatesOutstandingRefs)
     constexpr MetaKey<double> kExtra{"test_extra_meta", true};
     frame.meta.insert(kExtra, 0.0);
     EXPECT_TRUE(e.stale());
-    EXPECT_THROW(e.get(), cpu::stale_handle_error);
+    EXPECT_THROW((void)e.get(), cpu::stale_handle_error);
     auto e2 = frame.meta.ref(kEnergy);
     EXPECT_FALSE(e2.stale());
     EXPECT_EQ(e2.get(), 1.25);

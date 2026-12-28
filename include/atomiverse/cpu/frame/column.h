@@ -112,6 +112,7 @@ class Span
 
     [[nodiscard]] int cols() const noexcept { return cols_; }
     explicit operator bool() const noexcept { return ptr_ != nullptr; }
+    // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): a span passes as its pointer
     operator T*() const { return data(); }
 
     T& operator[](std::size_t i) const

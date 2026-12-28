@@ -8,18 +8,14 @@
 
 namespace ATV::potentials::internal
 {
-
-MieCutTable::MieCutTable(double epsilon, double sigma, double n, double m, double cutoff, bool shift,
-                         std::array<double, 3> special)
-    : MieCutTable({{{0, 0}, {epsilon, sigma, n, m}}}, cutoff, "geometric", shift, special)
+namespace
 {
-    width = 0;
-}
-
-MieCutTable::MieCutTable(const std::map<std::pair<int, int>, std::vector<double>>& coeffs, double cutoff,
-                         const std::string& mix, bool shift, std::array<double, 3> special)
-    : weights(special)
+/// Check the arguments of the table.
+/// @return Number of types.
+std::size_t checked_types(const std::map<std::pair<int, int>, std::vector<double>>& coeffs, double cutoff,
+                          const std::string& mix, const std::array<double, 3>& special)
 {
+    std::size_t width = 0;
     if (!(cutoff > 0 && std::isfinite(cutoff)) || coeffs.empty())
         throw std::invalid_argument("mie/cut requires a positive finite cutoff and coefficients");
     for (double w : special)
@@ -47,13 +43,29 @@ MieCutTable::MieCutTable(const std::map<std::pair<int, int>, std::vector<double>
         if (!coeffs.contains({i, i}))
             throw std::invalid_argument("mie/cut needs a diagonal for every type starting at 0");
     }
+    return width;
+}
+} // namespace
+
+MieCutTable::MieCutTable(double epsilon, double sigma, double n, double m, double cutoff, bool shift,
+                         std::array<double, 3> special)
+    : MieCutTable({{{0, 0}, {epsilon, sigma, n, m}}}, cutoff, "geometric", shift, special)
+{
+    width = 0;
+}
+
+MieCutTable::MieCutTable(const std::map<std::pair<int, int>, std::vector<double>>& coeffs, double cutoff,
+                         const std::string& mix, bool shift, std::array<double, 3> special)
+    : weights(special)
+{
+    width = checked_types(coeffs, cutoff, mix, special);
     entries.resize(width * width);
     const auto geometric = [](double x, double y) {
         if (x == y || x == 0 || y == 0)
             return std::min(x, y);
         // Keep the product in range and round only one square root.
-        int ex;
-        int ey;
+        int ex = 0;
+        int ey = 0;
         const double product = std::frexp(x, &ex) * std::frexp(y, &ey);
         const int power = ex + ey;
         return std::ldexp(std::sqrt(std::ldexp(product, power % 2)), power / 2);
@@ -79,12 +91,12 @@ MieCutTable::MieCutTable(const std::map<std::pair<int, int>, std::vector<double>
             auto it = coeffs.find({i, j});
             if (it == coeffs.end())
                 it = coeffs.find({j, i});
-            double eps;
-            double sigma;
-            double n;
-            double m;
-            double gap;
-            double rc;
+            double eps = 0;
+            double sigma = 0;
+            double n = 0;
+            double m = 0;
+            double gap = 0;
+            double rc = 0;
             // Mixing and normalization can underflow even for positive depths.
             bool interacting = false;
             if (it != coeffs.end())

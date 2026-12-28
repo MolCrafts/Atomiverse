@@ -9,9 +9,8 @@ using namespace ATV;
 
 namespace
 {
-class BondMorse : public testing::Test
+struct BondMorse : testing::Test
 {
-  protected:
     cpu::Frame f{3};
     cpu::Context ctx;
     cpu::BondMorse bond{{2, 3}, {std::numbers::ln2, std::numbers::ln2}, {2, 2}};

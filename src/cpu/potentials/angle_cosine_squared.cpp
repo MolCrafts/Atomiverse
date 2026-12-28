@@ -99,7 +99,7 @@ void AngleCosineSquared::launch(const LaunchContext& ctx)
             int hi = 0;
             for (int t = begin; t < end; ++t)
             {
-                const int* a = tup + 4 * t;
+                const int* a = tup + 4 * std::ptrdiff_t{t};
                 lo = std::min({lo, a[0], a[1], a[2]});
                 hi = std::max({hi, a[0], a[1], a[2]});
             }

@@ -26,7 +26,7 @@ class ImproperCvff : public Improper
     /// @param n Multiplicity per type, 0 ≤ n ≤ 6.
     /// @throws std::invalid_argument on size mismatch, an empty table, d ∉
     ///         {−1, +1} or n outside [0, 6].
-    ImproperCvff(std::vector<double> K, std::vector<int> d, std::vector<int> n);
+    ImproperCvff(const std::vector<double>& K, const std::vector<int>& d, const std::vector<int>& n);
 
     [[nodiscard]] std::string name() const override { return "cvff_improper"; }
 

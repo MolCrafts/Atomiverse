@@ -3,6 +3,7 @@
 ///        DD / device / analysis state lives in the composed sub-runtimes.
 
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/component/recorder.h"
 
 #include "atomiverse/core/log.h"
@@ -60,12 +61,7 @@ inline void timed(Profile& profile, SiteId site, Fn&& fn)
         fn();
         return;
     }
-    struct Active
-    {
-        Profile& profile;
-        SiteId saved;
-        ~Active() { profile.set_active(saved); }
-    } active{profile, profile.active()};
+    const ATV::detail::ScopeExit restore_active([&profile, saved = profile.active()] { profile.set_active(saved); });
     profile.set_active(site);
     const auto t0 = std::chrono::steady_clock::now();
     fn();
@@ -424,19 +420,10 @@ void Runtime::launch_op_(std::size_t s, std::size_t o, BigInt step_idx)
     DispatchScope dispatch(this);
     const auto& slot = plan_->slots[s];
     const auto& op = slot.ops[o];
-    const int saved_slot = active_slot_;
-    struct RestoreSlot
-    {
-        int& slot;
-        int saved;
-        bool& pipeline;
-        bool saved_pipeline;
-        ~RestoreSlot()
-        {
-            slot = saved;
-            pipeline = saved_pipeline;
-        }
-    } restore_slot{active_slot_, saved_slot, physical_pipeline_active_, physical_pipeline_active_};
+    const ATV::detail::ScopeExit restore_slot([this, slot = active_slot_, pipeline = physical_pipeline_active_] {
+        active_slot_ = slot;
+        physical_pipeline_active_ = pipeline;
+    });
     active_slot_ = static_cast<int>(s);
     physical_pipeline_active_ |= plan_->kind == PhaseKind::Evaluate || plan_->kind == PhaseKind::Minimizer ||
                                  plan_->kind == PhaseKind::Vib ||
@@ -449,13 +436,8 @@ void Runtime::launch_op_(std::size_t s, std::size_t o, BigInt step_idx)
                       step_idx,
                       /*forces_requested=*/slot.forces_requested && context_.exec.forces_requested,
                       slot.stress_requested && context_.exec.stress_requested};
-    const auto saved_window = frame_->resolution_window();
-    struct RestoreWindow
-    {
-        Frame& frame;
-        ResolutionWindow saved;
-        ~RestoreWindow() { frame.restore_resolution_window(saved); }
-    } restore{*frame_, saved_window};
+    const ATV::detail::ScopeExit restore(
+        [this, saved = frame_->resolution_window()] { frame_->restore_resolution_window(saved); });
     frame_->begin_resolution_window(kResolveBudgetPerLaunch);
     const bool have_handles = s < op_handle_.size() && o < op_handle_[s].size();
     timed(device_.profile(), have_handles ? op_handle_[s][o] : kNoSite, [&] { op.component->launch(ctx); });
@@ -506,13 +488,8 @@ void Runtime::launch_engine_(cpu::Component* c, int slot, int op, int phase, Big
         ctx.forces_requested = sl.forces_requested && context_.exec.forces_requested;
         ctx.stress_requested = sl.stress_requested && context_.exec.stress_requested;
     }
-    const auto saved_window = frame_->resolution_window();
-    struct RestoreWindow
-    {
-        Frame& frame;
-        ResolutionWindow saved;
-        ~RestoreWindow() { frame.restore_resolution_window(saved); }
-    } restore{*frame_, saved_window};
+    const ATV::detail::ScopeExit restore(
+        [this, saved = frame_->resolution_window()] { frame_->restore_resolution_window(saved); });
     frame_->begin_resolution_window(kResolveBudgetPerLaunch);
     const bool have_handles = slot >= 0 && op >= 0 && op_handle_.size() == plan_->slots.size() &&
                               static_cast<std::size_t>(slot) < op_handle_.size() &&
@@ -657,7 +634,7 @@ void Runtime::flush_chunk_forces_()
         timed(device_.profile(), flush_handle_, [&] { chunk_forces_->flush(); });
 }
 
-void Runtime::comm_refresh_(int slot, int step)
+void Runtime::comm_refresh_(int slot, BigInt step)
 {
     apply_ghost_cutoff_();
     cpu::Comm* comm = context_.md.comm;
@@ -805,16 +782,11 @@ void Runtime::step_linear_(BigInt step_idx)
     // Trial-force reuse (see OptimizeServices::forces_current): published per
     // step for THIS plan and put back on exit, so a nested linear plan run
     // from inside a trial cannot leak its answer into the enclosing step.
-    struct RestoreReuse
-    {
-        OptimizeServices& opt;
-        bool reusable, current;
-        ~RestoreReuse()
-        {
-            opt.trial_forces_reusable = reusable;
-            opt.forces_current = current;
-        }
-    } restore_reuse{context_.opt, context_.opt.trial_forces_reusable, context_.opt.forces_current};
+    const ATV::detail::ScopeExit restore_reuse(
+        [this, reusable = context_.opt.trial_forces_reusable, current = context_.opt.forces_current] {
+            context_.opt.trial_forces_reusable = reusable;
+            context_.opt.forces_current = current;
+        });
     context_.opt.trial_forces_reusable = plan_->kind == PhaseKind::Minimizer && force_slot_trial_invariant_();
     context_.opt.forces_current = false;
 
@@ -938,40 +910,22 @@ void Runtime::prepare_run(BigInt step_idx)
     Profile::Suspension suspend_profile(device_.profile());
     // Initial forces: wrap, exchange, borders, neighbor build, then one force
     // pass.
-    const bool saved = context_.exec.initializing_forces;
-    struct Restore
-    {
-        bool& flag;
-        bool saved;
-        bool& ready;
-        bool& contracts;
-        ~Restore()
-        {
-            flag = saved;
-            // A failed force assembly may leave ghost accumulators dirty.
-            // Retry through the existing halo/list setup, never reuse them.
-            if (!ready)
-                contracts = false;
-        }
-    } restore{context_.exec.initializing_forces, saved, forces_ready_, contracts_ready_};
+    const ATV::detail::ScopeExit restore([this, saved = context_.exec.initializing_forces] {
+        context_.exec.initializing_forces = saved;
+        // A failed force assembly may leave ghost accumulators dirty.
+        // Retry through the existing halo/list setup, never reuse them.
+        if (!forces_ready_)
+            contracts_ready_ = false;
+    });
     context_.exec.initializing_forces = true;
     // One setup phase: `launch` the force phase, `initialize_forces` the rest;
     // under rRESPA only the ops of `level`.
     auto setup_phase = [&](int phase, int level) {
         const auto& slot = plan_->slots[phase];
-        const int saved_slot = active_slot_;
-        struct RestoreSlot
-        {
-            int& slot;
-            int saved;
-            bool& pipeline;
-            bool saved_pipeline;
-            ~RestoreSlot()
-            {
-                slot = saved;
-                pipeline = saved_pipeline;
-            }
-        } restore_slot{active_slot_, saved_slot, physical_pipeline_active_, physical_pipeline_active_};
+        const ATV::detail::ScopeExit restore_slot([this, slot = active_slot_, pipeline = physical_pipeline_active_] {
+            active_slot_ = slot;
+            physical_pipeline_active_ = pipeline;
+        });
         active_slot_ = phase;
         physical_pipeline_active_ = true;
         for (std::size_t o = 0; o < slot.ops.size(); ++o)
@@ -991,13 +945,8 @@ void Runtime::prepare_run(BigInt step_idx)
                               step_idx,
                               slot.forces_requested && context_.exec.forces_requested,
                               slot.stress_requested && context_.exec.stress_requested};
-            const auto window = frame_->resolution_window();
-            struct RestoreWindow
-            {
-                Frame& frame;
-                ResolutionWindow saved;
-                ~RestoreWindow() { frame.restore_resolution_window(saved); }
-            } restore_window{*frame_, window};
+            const ATV::detail::ScopeExit restore_window(
+                [this, saved = frame_->resolution_window()] { frame_->restore_resolution_window(saved); });
             frame_->begin_resolution_window(kResolveBudgetPerLaunch);
             if (phase == slot_of(ATV::md::Phase::force))
             {
@@ -1016,11 +965,7 @@ void Runtime::prepare_run(BigInt step_idx)
     {
         // Every level's forces from a clean start, stored per level, then
         // summed for the setup consumers.
-        struct RestoreLevel
-        {
-            Context& context;
-            ~RestoreLevel() { context.md.respa_level = context.md.respa_loop = -1; }
-        } restore_level{context_};
+        const ATV::detail::ScopeExit restore_level([this] { context_.md.respa_level = context_.md.respa_loop = -1; });
         for (int level = 0; level < respa->levels(); ++level)
         {
             context_.md.respa_level = level;
@@ -1077,13 +1022,8 @@ void Runtime::output_pass_(BigInt step_idx, bool final)
     for (auto* component : plan_->components())
     {
         LaunchContext ctx{context_, *frame_, phase, step_idx};
-        const auto window = frame_->resolution_window();
-        struct RestoreWindow
-        {
-            Frame& frame;
-            ResolutionWindow saved;
-            ~RestoreWindow() { frame.restore_resolution_window(saved); }
-        } restore_window{*frame_, window};
+        const ATV::detail::ScopeExit restore_window(
+            [this, saved = frame_->resolution_window()] { frame_->restore_resolution_window(saved); });
         frame_->begin_resolution_window(kResolveBudgetPerLaunch);
         if (final)
         {
@@ -1175,7 +1115,7 @@ void Runtime::step_stage(int slot, BigInt step_idx)
     walk_slot_(slot, step_idx, physical);
     if (force)
         comm_after_force_(slot, step_idx);
-    const bool last = static_cast<std::size_t>(slot + 1) == plan_->slots.size();
+    const bool last = static_cast<std::size_t>(slot) + 1 == plan_->slots.size();
     if (timing)
     {
         profile.set_loop(std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), last ? 1 : 0,
@@ -1302,51 +1242,52 @@ void Runtime::build_plan(const Plan<cpu::Component>& plan)
     }
 }
 
-Runtime::ScopedPlan::ScopedPlan(Runtime& rt, const Plan<cpu::Component>& plan, BigInt step_idx)
-    : runtime_(rt), saved_plan_(rt.plan_), saved_md_(rt.context_.md), saved_contracts_(rt.contracts_ready_),
-      saved_setup_(rt.verlet_setup_done_), saved_forces_(rt.forces_ready_), changed_(rt.plan_ != &plan),
+Runtime::ScopedPlan::ScopedPlan(Runtime& runtime, const Plan<cpu::Component>& plan, BigInt step_idx)
+    : runtime_(runtime), saved_plan_(runtime.plan_), saved_md_(runtime.context_.md),
+      saved_contracts_(runtime.contracts_ready_), saved_setup_(runtime.verlet_setup_done_),
+      saved_forces_(runtime.forces_ready_), changed_(runtime.plan_ != &plan),
       physical_(plan.kind == PhaseKind::MD || linear_force_slot(plan.kind) >= 0)
 {
     if (!changed_)
         return;
     // Forces the parent's slot accumulated so far belong to the parent's
     // frame state; land them before the child pass starts its own.
-    rt.flush_chunk_forces_();
-    if (physical_ && rt.physical_pipeline_active_)
+    runtime.flush_chunk_forces_();
+    if (physical_ && runtime.physical_pipeline_active_)
     {
         throw std::runtime_error("a nested physical driver cannot replace geometry/accumulators "
                                  "during its parent's force/integration pipeline; mount it in an "
                                  "outer workflow or at MD end_of_step");
     }
     if (physical_)
-        saved_verlet_ = std::move(rt.verlet_);
-    saved_handles_ = std::move(rt.op_handle_);
-    saved_force_bindings_ = std::move(rt.force_bindings_);
-    rt.plan_ = &plan;
-    rt.contracts_ready_ = true;
-    rt.verlet_setup_done_ = false;
-    rt.forces_ready_ = false;
+        saved_verlet_ = std::move(runtime.verlet_);
+    saved_handles_ = std::move(runtime.op_handle_);
+    saved_force_bindings_ = std::move(runtime.force_bindings_);
+    runtime.plan_ = &plan;
+    runtime.contracts_ready_ = true;
+    runtime.verlet_setup_done_ = false;
+    runtime.forces_ready_ = false;
     if (!physical_)
     {
-        nested_ = &rt.nested_sites_for_(plan);
-        rt.op_handle_ = std::move(nested_->handles);
+        nested_ = &runtime.nested_sites_for_(plan);
+        runtime.op_handle_ = std::move(nested_->handles);
     }
     if (physical_)
     {
         try
         {
-            rt.refresh_plan_(step_idx);
+            runtime.refresh_plan_(step_idx);
         }
         catch (...)
         {
-            rt.plan_ = saved_plan_;
-            rt.verlet_ = std::move(saved_verlet_);
-            rt.op_handle_ = std::move(saved_handles_);
-            rt.force_bindings_ = std::move(saved_force_bindings_);
-            rt.context_.md = saved_md_;
-            rt.context_.md.ghost = &rt.verlet_.ghost;
-            rt.contracts_ready_ = false;
-            rt.forces_ready_ = false;
+            runtime.plan_ = saved_plan_;
+            runtime.verlet_ = std::move(saved_verlet_);
+            runtime.op_handle_ = std::move(saved_handles_);
+            runtime.force_bindings_ = std::move(saved_force_bindings_);
+            runtime.context_.md = saved_md_;
+            runtime.context_.md.ghost = &runtime.verlet_.ghost;
+            runtime.contracts_ready_ = false;
+            runtime.forces_ready_ = false;
             throw;
         }
     }
@@ -1439,7 +1380,7 @@ void Runtime::destroy_plan(const Plan<cpu::Component>& plan)
     std::erase_if(nested_sites_, [&](const auto& sites) { return sites->plan == &plan; });
     const auto objects = plan.components();
     std::exception_ptr failure;
-    for (auto object : std::views::reverse(objects))
+    for (auto* object : std::views::reverse(objects))
     {
         try
         {
@@ -1485,19 +1426,10 @@ void Runtime::release_component_(cpu::Component* component)
 void Runtime::run_slot_(int slot_index, BigInt step_idx)
 {
     DispatchScope dispatch(this);
-    const int saved_slot = active_slot_;
-    struct RestoreSlot
-    {
-        int& slot;
-        int saved;
-        bool& pipeline;
-        bool saved_pipeline;
-        ~RestoreSlot()
-        {
-            slot = saved;
-            pipeline = saved_pipeline;
-        }
-    } restore_slot{active_slot_, saved_slot, physical_pipeline_active_, physical_pipeline_active_};
+    const ATV::detail::ScopeExit restore_slot([this, slot = active_slot_, pipeline = physical_pipeline_active_] {
+        active_slot_ = slot;
+        physical_pipeline_active_ = pipeline;
+    });
     active_slot_ = slot_index;
     physical_pipeline_active_ |= plan_->kind == PhaseKind::Evaluate || plan_->kind == PhaseKind::Minimizer ||
                                  plan_->kind == PhaseKind::Vib ||
@@ -1507,13 +1439,8 @@ void Runtime::run_slot_(int slot_index, BigInt step_idx)
     // lookups, so it runs outside that component's resolution window; the
     // caller's window, count included, comes back on exit. Each replayed op
     // still gets its own window.
-    const auto caller_window = frame_->resolution_window();
-    struct RestoreCallerWindow
-    {
-        Frame& frame;
-        ResolutionWindow saved;
-        ~RestoreCallerWindow() { frame.restore_resolution_window(saved); }
-    } restore_caller_window{*frame_, caller_window};
+    const ATV::detail::ScopeExit restore_caller_window(
+        [this, saved = frame_->resolution_window()] { frame_->restore_resolution_window(saved); });
     frame_->restore_resolution_window(ResolutionWindow{});
     // Replay every binding of one phase on the current frame — used for
     // line-search trial evaluations. Re-entrant: must not touch the profile
@@ -1552,13 +1479,8 @@ void Runtime::run_slot_(int slot_index, BigInt step_idx)
                               step_idx,
                               /*forces_requested=*/slot.forces_requested && context_.exec.forces_requested,
                               slot.stress_requested && context_.exec.stress_requested};
-            const auto saved = frame_->resolution_window();
-            struct RestoreWindow
-            {
-                Frame& frame;
-                ResolutionWindow saved;
-                ~RestoreWindow() { frame.restore_resolution_window(saved); }
-            } restore{*frame_, saved};
+            const ATV::detail::ScopeExit restore(
+                [this, saved = frame_->resolution_window()] { frame_->restore_resolution_window(saved); });
             frame_->begin_resolution_window(kResolveBudgetPerLaunch);
             op.component->launch(ctx);
             end_window_(op.component);
@@ -1636,7 +1558,7 @@ void Runtime::unwind_failed_run() noexcept
     {
         shutdown();
     }
-    catch (...)
+    catch (...) // NOLINT(bugprone-empty-catch): the error that ended the run is already on its way to the caller
     {
     }
 }
@@ -1678,12 +1600,8 @@ bool Runtime::respa_columns_ready_() const
 {
     if (!frame_)
         return false;
-    for (const auto& key : respa_force_keys_)
-    {
-        if (!frame_->block("atoms").contains(key))
-            return false;
-    }
-    return true;
+    return std::ranges::all_of(respa_force_keys_,
+                               [this](const auto& key) { return frame_->block("atoms").contains(key); });
 }
 
 void Runtime::respa_add_columns_()
@@ -1719,7 +1637,7 @@ void Runtime::respa_store_(int level)
 #pragma omp parallel for schedule(static)
     for (int i = 0; i < n; ++i)
     {
-        out[3 * i] = fx[i];
+        out[3 * std::ptrdiff_t{i}] = fx[i];
         out[3 * i + 1] = fy[i];
         out[3 * i + 2] = fz[i];
     }
@@ -1743,7 +1661,7 @@ void Runtime::respa_load_(int level)
 #pragma omp parallel for schedule(static) // as respa_store_
     for (int i = 0; i < n; ++i)
     {
-        fx[i] = in[3 * i];
+        fx[i] = in[3 * std::ptrdiff_t{i}];
         fy[i] = in[3 * i + 1];
         fz[i] = in[3 * i + 2];
     }
@@ -1765,7 +1683,7 @@ void Runtime::respa_sum_()
 #pragma omp parallel for schedule(static) // as respa_store_
         for (int i = 0; i < n; ++i)
         {
-            fx[i] += in[3 * i];
+            fx[i] += in[3 * std::ptrdiff_t{i}];
             fy[i] += in[3 * i + 1];
             fz[i] += in[3 * i + 2];
         }
@@ -1790,11 +1708,7 @@ void Runtime::respa_sum_()
 
 void Runtime::step_respa_(BigInt step_idx)
 {
-    struct RestoreLevel
-    {
-        Context& context;
-        ~RestoreLevel() { context.md.respa_level = context.md.respa_loop = -1; }
-    } restore_level{context_};
+    const ATV::detail::ScopeExit restore_level([this] { context_.md.respa_level = context_.md.respa_loop = -1; });
     using P = ATV::md::Phase;
     using K = ATV::md::RespaEvent::Kind;
     for (const auto& e : context_.md.respa->step_events())
@@ -1814,7 +1728,7 @@ void Runtime::step_respa_(BigInt step_idx)
             neighbor_pass_(step_idx, /*forward_if_kept=*/false);
             break;
         case K::refresh:
-            comm_refresh_(slot_of(P::pre_neighbor), static_cast<int>(step_idx));
+            comm_refresh_(slot_of(P::pre_neighbor), step_idx);
             break;
         case K::force:
             walk_slot_(slot_of(P::pre_force), step_idx, true, e.level);

@@ -13,7 +13,9 @@
 namespace ATV::cpu
 {
 
-static Frame read_extxyz(const std::string& path, std::string_view declared)
+namespace
+{
+Frame read_extxyz(const std::string& path, std::string_view declared)
 {
     // Pre-flight the common "wrong filename" case so the message is ours.
     internal::require_readable_file("cpu::load_extxyz", path);
@@ -54,6 +56,7 @@ static Frame read_extxyz(const std::string& path, std::string_view declared)
     }
     return from_molpy(*fref);
 }
+} // namespace
 
 Frame load_extxyz(const std::string& path) { return read_extxyz(path, {}); }
 

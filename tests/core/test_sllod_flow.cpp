@@ -167,9 +167,9 @@ TEST(SllodFlow, SllodApplyBiasAddsStreamingVelocity)
 TEST(SllodFlow, SllodDeformBiasMatchesStreamingVelocity)
 {
     const SllodFlow uni = uniaxial_flow();
-    double bx;
-    double by;
-    double bz;
+    double bx = 0;
+    double by = 0;
+    double bz = 0;
     sllod_deform_bias(10, 0, 0, uni.h_inv, uni.h_rate, uni.h_ratelo, bx, by, bz);
     EXPECT_NEAR(bx, 0.05, 1e-15);
     EXPECT_NEAR(by, 0.0, 1e-15);
@@ -328,9 +328,9 @@ TEST(SllodFlow, SllodApplyBiasRestoresVelocityRemovedByDeformBias)
     const double vx0 = vx;
     const double vy0 = vy;
     const double vz0 = vz;
-    double bx;
-    double by;
-    double bz;
+    double bx = 0;
+    double by = 0;
+    double bz = 0;
     sllod_deform_bias(x, y, z, flow.h_inv, flow.h_rate, flow.h_ratelo, bx, by, bz);
     vx -= bx;
     vy -= by;

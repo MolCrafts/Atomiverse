@@ -37,7 +37,7 @@ inline const std::string& molpy_frameref_capsule_name()
 /// @param frame_obj A Python molpy.Frame instance.
 /// @return A handle sharing the originating frame's store.
 /// @throws std::runtime_error on a malformed or foreign frame capsule.
-inline ::rust::Box<molrs::FrameRef> borrow_molpy_frame(nb::object frame_obj)
+inline ::rust::Box<molrs::FrameRef> borrow_molpy_frame(nb::handle frame_obj)
 {
     if (!nb::hasattr(frame_obj, "_ffi_frameref_capsule"))
     {
@@ -45,7 +45,7 @@ inline ::rust::Box<molrs::FrameRef> borrow_molpy_frame(nb::object frame_obj)
                                  "Pass a molpy.Frame from the molpy package.");
     }
     const std::string& expected = molpy_frameref_capsule_name();
-    nb::object cap_obj = frame_obj.attr("_ffi_frameref_capsule")();
+    const nb::object cap_obj = frame_obj.attr("_ffi_frameref_capsule")();
     PyObject* cap = cap_obj.ptr();
     if (!PyCapsule_CheckExact(cap))
     {

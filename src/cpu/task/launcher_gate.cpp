@@ -2,6 +2,7 @@
 /// @brief PID-qualified launcher-hosting probe (contract in launcher_gate.h).
 
 #include "atomiverse/cpu/task/launcher_gate.h"
+#include "atomiverse/core/internal/environment.h"
 
 // POSIX getpid: the launcher process model is Linux-only by charter.
 #include <unistd.h>
@@ -26,7 +27,7 @@ std::once_flag g_inconsistent_host_warning;
 
 LauncherGate::LauncherGate() noexcept
 {
-    const char* marker = std::getenv("ATV_LAUNCHER");
+    const char* marker = ATV::detail::environment("ATV_LAUNCHER");
     if (marker == nullptr)
         return; // plain `python atv.py` — one getenv, nothing else.
 

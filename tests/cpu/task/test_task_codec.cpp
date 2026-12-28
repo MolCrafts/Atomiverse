@@ -367,8 +367,9 @@ TEST(TaskCodec, UnpackInvertsPackForMinimizeTaskWithTypedPhase)
     const TaskSpec back = unpack(bytes.data(), bytes.size());
     ASSERT_EQ(back.kind(), TaskKind::Minimize);
     EXPECT_TRUE(back.minimize() == spec.minimize());
-    ASSERT_TRUE(back.minimize().entries[0].binding);
-    EXPECT_EQ(back.minimize().entries[0].binding->phase, ATV::minimizer::Phase::force);
+    const auto& binding = back.minimize().entries[0].binding;
+    ASSERT_TRUE(binding);
+    EXPECT_EQ(binding->phase, ATV::minimizer::Phase::force);
 }
 
 // The criterion is the LAST thing the Minimize packer writes (entries, then

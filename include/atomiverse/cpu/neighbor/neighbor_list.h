@@ -86,9 +86,8 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     ///        `every`/`delay`-eligible step.
     explicit NeighborList(double cutoff, double skin = -1.0, int every = 1, int delay = 0, bool check = true)
         : strategy_(cutoff, skin), cutoff_(cutoff), every_(every < 1 ? 1 : every), delay_(delay < 0 ? 0 : delay),
-          check_(check)
+          check_(check), skin_explicit_(skin >= 0)
     {
-        skin_explicit_ = skin >= 0;
         pairs_.cutoff = cutoff;
         full_pairs_.cutoff = cutoff;
     }

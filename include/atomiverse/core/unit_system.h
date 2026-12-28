@@ -16,15 +16,25 @@ namespace ATV::units
 {
 struct UnitSystem
 {
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): a value read as units.style
     Style style = Style::lj;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): a value read as units.kinetic_energy
     Conversion kinetic_energy;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): a value read as units.velocity_impulse
     Conversion velocity_impulse;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): a value read as units.density
     Conversion density;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): a value read as units.pressure
     Conversion pressure;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): a value read as units.electric_field
     Conversion electric_field;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): a value read as units.electric_potential
     Conversion electric_potential;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): a value read as units.length_from_angstrom
     Conversion length_from_angstrom;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): a value read as units.time_from_femtoseconds
     Conversion time_from_femtoseconds;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): a value read as units.charge_from_electron
     Conversion charge_from_electron;
 
   private:
@@ -60,8 +70,11 @@ struct UnitSystem
         charge_from_electron = Conversion(Unit{charge_dimension, elementary_charge_si, 0}, physical_->charge());
         planck_ = convert(planck_si, si.energy() * si.time(), physical_->energy() * physical_->time());
     }
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): a value read as units.dielectric
     double dielectric = 1.;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): a value read as units.dt
     double dt = .005;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): a value read as units.skin
     double skin = .3;
     [[nodiscard]] constexpr const char* name() const
     {

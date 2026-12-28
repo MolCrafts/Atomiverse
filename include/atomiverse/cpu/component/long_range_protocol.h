@@ -30,7 +30,7 @@ struct ChargeSites
 /// @brief Build-time metadata for one long-range participant.
 struct LongRangeContract
 {
-    LongRangeRole role;
+    LongRangeRole role{};
     AccReal alpha{};         ///< Shared Ewald splitting parameter [1/Angstrom].
     AccReal real_cutoff = 0; ///< Real-space cutoff [Angstrom], or zero.
     AccReal accuracy = 0;    ///< Reciprocal target accuracy, or zero.

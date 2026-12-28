@@ -1,6 +1,7 @@
 /// @file cpu/driver/backend_traits.h
 /// @brief CPU backend_traits specialization. CUDA-free header.
 #pragma once
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/units/frame.h"
 
 #include "atomiverse/core/plan.h"
@@ -122,22 +123,14 @@ struct backend_traits<cpu::device_tag>
             }
             void launch(const cpu::LaunchContext& ctx) override
             {
-                const auto saved_window = ctx.frame.resolution_window();
                 const bool saved_forces = ctx.runtime.exec.forces_requested;
                 const bool saved_stress = ctx.runtime.exec.stress_requested;
-                struct Restore
-                {
-                    const cpu::LaunchContext& ctx;
-                    cpu::ResolutionWindow window;
-                    bool forces{};
-                    bool stress{};
-                    ~Restore()
-                    {
-                        ctx.runtime.exec.forces_requested = forces;
-                        ctx.runtime.exec.stress_requested = stress;
+                const ATV::detail::ScopeExit restore(
+                    [&ctx, saved_forces, saved_stress, window = ctx.frame.resolution_window()] {
+                        ctx.runtime.exec.forces_requested = saved_forces;
+                        ctx.runtime.exec.stress_requested = saved_stress;
                         ctx.frame.restore_resolution_window(window);
-                    }
-                } restore{ctx, saved_window, saved_forces, saved_stress};
+                    });
                 ctx.frame.restore_resolution_window(cpu::ResolutionWindow{});
                 ctx.runtime.exec.forces_requested = saved_forces && ctx.forces_requested;
                 ctx.runtime.exec.stress_requested = saved_stress && ctx.stress_requested;

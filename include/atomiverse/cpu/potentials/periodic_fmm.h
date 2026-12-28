@@ -16,7 +16,8 @@ class PeriodicFMM final : public Potential
     /// @param shells Number of explicit image layers per axis (2 through 6).
     /// @param special Dimensionless 1-2, 1-3 and 1-4 Coulomb scales.
     /// @param leaf_capacity Target maximum mean particles per leaf.
-    PeriodicFMM(int order = 32, int shells = 4, std::array<double, 3> special = {1, 1, 1}, int leaf_capacity = 96);
+    explicit PeriodicFMM(int order = 32, int shells = 4, std::array<double, 3> special = {1, 1, 1},
+                         int leaf_capacity = 96);
     /// @brief Identify this interaction.
     /// @return Component name.
     std::string name() const override { return "periodic/fmm"; }
@@ -36,6 +37,13 @@ class PeriodicFMM final : public Potential
     std::vector<Complex> roots_;
     void transform(Complex* data, int width, bool inverse) const;
     std::array<double, 3> box_{};
+    void build_special_pairs_(const Frame& f);
+    /// Lattice sum of the cell pair `shift`: value and six strain derivatives
+    /// of every harmonic. `basis` is scratch of one expansion.
+    void add_lattice_sum_(const std::array<int, 3>& shift, Complex* basis, Complex* kernel) const;
+    void add_lattice_point_(const std::array<int, 3>& image, bool reciprocal, const std::array<int, 3>& shift,
+                            Complex* basis, Complex* kernel) const;
+
     md::SpecialScaleTable special_;
     std::vector<TagInt> tags_;
     std::vector<Complex> lattice_;

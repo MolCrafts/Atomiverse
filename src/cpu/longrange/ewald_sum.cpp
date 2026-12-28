@@ -61,12 +61,13 @@ void team_range(int n, int rank, int team, int& begin, int& end)
 /// 1-thread bits.
 struct AtomBlocks
 {
-    explicit AtomBlocks(int n_atoms) : n(n_atoms)
+    explicit AtomBlocks(int n_atoms) : n(n_atoms), size(block_size(n_atoms)), count((n + size - 1) / size) {}
+    /// Atoms per block: an even share, rounded up to whole vectors.
+    static int block_size(int n_atoms)
     {
-        const int share = (n + kAtomBlocks - 1) / kAtomBlocks;
+        const int share = (n_atoms + kAtomBlocks - 1) / kAtomBlocks;
         const int quantized = (share + kAtomBlockQuantum - 1) / kAtomBlockQuantum * kAtomBlockQuantum;
-        size = std::clamp(quantized, kMinAtomBlock, kBlock);
-        count = (n + size - 1) / size;
+        return std::clamp(quantized, kMinAtomBlock, kBlock);
     }
     [[nodiscard]] int begin(int b) const { return b * size; }
     [[nodiscard]] int end(int b) const { return std::min(n, (b + 1) * size); }
@@ -239,13 +240,14 @@ void EwaldSum::phases(const StorageReal* x, const StorageReal* y, const StorageR
     const int team = atom_team_(n);
 #pragma omp parallel num_threads(team) if (team > 1)
     {
-        int rank = 0, size = 1;
+        int rank = 0;
+        int size = 1;
 #ifdef _OPENMP
         rank = omp_get_thread_num();
         size = omp_get_num_threads();
 #endif
-        int b0;
-        int b1;
+        int b0 = 0;
+        int b1 = 0;
         team_range(blocks.count, rank, size, b0, b1);
         for (int b = b0; b < b1; ++b)
         {
@@ -314,7 +316,8 @@ void EwaldSum::structure_factor(const EwaldPhases& ph, const StorageReal* q, int
                 const int mz = col.mz0 + (k - col.begin);
                 const double* __restrict cz = ph.cos_row(2, mz) + j0;
                 const double* __restrict sz = ph.sin_row(2, mz) + j0;
-                double re = 0.0, im = 0.0;
+                double re = 0.0;
+                double im = 0.0;
 #pragma omp simd reduction(+ : re, im)
                 for (int j = 0; j < jn; ++j)
                 {
@@ -340,13 +343,14 @@ void EwaldSum::add_forces(const EwaldPhases& ph, const StorageReal* q, int n, do
     const int team = atom_team_(n);
 #pragma omp parallel num_threads(team) if (team > 1)
     {
-        int rank = 0, size = 1;
+        int rank = 0;
+        int size = 1;
 #ifdef _OPENMP
         rank = omp_get_thread_num();
         size = omp_get_num_threads();
 #endif
-        int b0;
-        int b1;
+        int b0 = 0;
+        int b1 = 0;
         team_range(blocks.count, rank, size, b0, b1);
         alignas(64) double pr[kBlock];
         alignas(64) double pi[kBlock];
@@ -387,7 +391,9 @@ void EwaldSum::add_forces(const EwaldPhases& ph, const StorageReal* q, int n, do
                 const double g0 = col.mx * b_[0][0] + col.my * b_[1][0];
                 const double g1 = col.mx * b_[0][1] + col.my * b_[1][1];
                 const double g2 = col.mx * b_[0][2] + col.my * b_[1][2];
-                const double c0 = b_[2][0], c1 = b_[2][1], c2 = b_[2][2];
+                const double c0 = b_[2][0];
+                const double c1 = b_[2][1];
+                const double c2 = b_[2][2];
 #pragma omp simd
                 for (int j = 0; j < jn; ++j)
                 {
@@ -454,7 +460,8 @@ void EwaldSum::directional_factor(const EwaldPhases& ph, const StorageReal* q, c
                 const double m2 = mz;
                 const double* __restrict cz = ph.cos_row(2, mz) + j0;
                 const double* __restrict sz = ph.sin_row(2, mz) + j0;
-                double re = 0.0, im = 0.0;
+                double re = 0.0;
+                double im = 0.0;
 #pragma omp simd reduction(+ : re, im)
                 for (int j = 0; j < jn; ++j)
                 {
@@ -487,13 +494,14 @@ void EwaldSum::add_curvature(const EwaldPhases& ph, const StorageReal* q, const 
     const int team = atom_team_(n);
 #pragma omp parallel num_threads(team) if (team > 1)
     {
-        int rank = 0, size = 1;
+        int rank = 0;
+        int size = 1;
 #ifdef _OPENMP
         rank = omp_get_thread_num();
         size = omp_get_num_threads();
 #endif
-        int b0;
-        int b1;
+        int b0 = 0;
+        int b1 = 0;
         team_range(blocks.count, rank, size, b0, b1);
         alignas(64) double pr[kBlock];
         alignas(64) double pi[kBlock];
@@ -541,7 +549,8 @@ void EwaldSum::add_curvature(const EwaldPhases& ph, const StorageReal* q, const 
                     const double wk2 = kw[k] * k2;
                     const double s_r = sr[k];
                     const double s_i = si[k];
-                    const double t_r = tr[k], t_i = ti[k];
+                    const double t_r = tr[k];
+                    const double t_i = ti[k];
 #pragma omp simd
                     for (int j = 0; j < jn; ++j)
                     {

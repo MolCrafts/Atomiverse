@@ -106,5 +106,5 @@ LammpsCoeffs load_lammps_coeffs(const std::string& path, const units::PhysicalUn
 namespace ATV::units
 {
 /// Transform typed coefficient data without changing the source object.
-cpu::LammpsCoeffs convert(cpu::LammpsCoeffs coefficients, const PhysicalUnits& source, const PhysicalUnits& target);
+cpu::LammpsCoeffs convert(cpu::LammpsCoeffs out, const PhysicalUnits& source, const PhysicalUnits& target);
 } // namespace ATV::units

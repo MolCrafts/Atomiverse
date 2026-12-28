@@ -275,7 +275,7 @@ class Runtime
     ///        `Component::trial_invariant()`.
     bool force_slot_trial_invariant_() const;
     /// @brief Position-only halo refresh (no reneighbor).
-    void comm_refresh_(int slot, int step);
+    void comm_refresh_(int slot, BigInt step);
     /// @brief Exchange + borders. Flat slot args so Verlet can walk
     ///        `pre_exchange` / `pre_neighbor` in between; no schedule bag.
     void decide_neighbor_();

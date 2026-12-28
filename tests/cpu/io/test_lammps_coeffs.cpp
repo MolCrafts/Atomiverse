@@ -39,8 +39,7 @@ TEST(LammpsCoeffs, LoadLammpsCoeffsReadsOptionalPerPairCutoff)
     std::remove(path.c_str());
     ASSERT_EQ(c.lj.size(), 2u);
     EXPECT_FALSE(c.lj[0].cutoff.has_value());
-    ASSERT_TRUE(c.lj[1].cutoff.has_value());
-    EXPECT_DOUBLE_EQ(*c.lj[1].cutoff, 7.5);
+    EXPECT_EQ(c.lj[1].cutoff, 7.5);
 
     const std::string coul = write_tmp("pair_coeff 1 1 0.086 3.4 8.0 9.0\n");
     EXPECT_THROW(load_lammps_coeffs(coul), std::runtime_error);
@@ -253,7 +252,7 @@ TEST(LammpsCoeffs, LoadLammpsCoeffsConvertsEveryDimensionalParameterToTargetUnit
     ASSERT_EQ(coefficients.lj.size(), 1u);
     EXPECT_NEAR(coefficients.lj[0].epsilon, 1., 1.e-12);
     EXPECT_DOUBLE_EQ(coefficients.lj[0].sigma, 3.4);
-    EXPECT_DOUBLE_EQ(*coefficients.lj[0].cutoff, 9.);
+    EXPECT_EQ(coefficients.lj[0].cutoff, 9.);
     EXPECT_NEAR(coefficients.bond_K[0], 300. / 23.060547830619, 1.e-12);
     EXPECT_NEAR(coefficients.angle_K[0], 50. / 23.060547830619, 1.e-12);
     EXPECT_NEAR(coefficients.dihedral_charmm_K[0], 2. / 23.060547830619, 1.e-12);

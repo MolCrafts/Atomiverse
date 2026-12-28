@@ -47,7 +47,7 @@ cpu::Frame eight_atoms()
     {
         frame.span(kAtom_x)[i] = 0.5 + 2.0 * (i % 2);
         frame.span(kAtom_y)[i] = 0.5 + 2.0 * ((i / 2) % 2);
-        frame.span(kAtom_z)[i] = 0.5 + 2.0 * (i / 4);
+        frame.span(kAtom_z)[i] = 0.5 + 2.0 * static_cast<double>(i / 4);
         frame.span(kAtom_mass)[i] = 1.0;
     }
     frame.box.set_cell(Mat3::diagonal(10.0, 10.0, 10.0));

@@ -5,6 +5,7 @@
 
 #include <cstdio>
 #include <gtest/gtest.h>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -64,7 +65,7 @@ TEST(ThermoStyle, LinePressureIsVirialPlusKineticOverVolumeTimesNktv2p)
         double press = 0;
         double xx = 0;
         double vol = 0;
-        ASSERT_EQ(std::sscanf(line.c_str(), "%lf %lf %lf", &press, &xx, &vol), 3);
+        ASSERT_TRUE(std::istringstream(line) >> press >> xx >> vol);
         EXPECT_NEAR(xx, pxx, 1e-6 * pxx) << name;
         EXPECT_NEAR(press, pxx / 3.0, 1e-6 * pxx) << name;
         EXPECT_DOUBLE_EQ(vol, 1000.0);
@@ -80,7 +81,7 @@ TEST(ThermoStyle, LineTemperatureUsesDegreesOfFreedom)
     s.boltz = real.boltzmann_constant();
     s.ndof = 3;
     double temp = 0;
-    ASSERT_EQ(std::sscanf(style.line(s).c_str(), "%lf", &temp), 1);
+    ASSERT_TRUE(std::istringstream(style.line(s)) >> temp);
     EXPECT_NEAR(temp, 300.0, 1e-4);
 }
 
@@ -111,7 +112,7 @@ TEST(ThermoStyle, LineReportsKelvinAndAtmOrBarForRealAndMetalLikeLammps)
         double temp = 0;
         double press = 0;
         double pxx = 0;
-        ASSERT_EQ(std::sscanf(style.line(s).c_str(), "%lf %lf %lf", &temp, &press, &pxx), 3);
+        ASSERT_TRUE(std::istringstream(style.line(s)) >> temp >> press >> pxx);
         EXPECT_NEAR(temp, 2.0 / (3.0 * r.boltz), 1e-6 * temp) << r.style;
         EXPECT_NEAR(pxx, 3.0 / 1000.0 * r.nktv2p, 1e-6 * pxx) << r.style;
         EXPECT_NEAR(press, 1.0 / 1000.0 * r.nktv2p, 1e-6 * press) << r.style;

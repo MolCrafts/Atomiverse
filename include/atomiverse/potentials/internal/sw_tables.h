@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 namespace ATV::potentials::internal
 {
@@ -23,7 +24,7 @@ struct SWLeg
 struct SWPair
 {
     double sigma, cutoff, cutoff_sq, gamma_sigma, amplitude, b;
-    constexpr SWPair(SWParameters row)
+    explicit constexpr SWPair(SWParameters row)
         : sigma(row.sigma), cutoff(row.a * sigma), cutoff_sq(cutoff * cutoff), gamma_sigma(row.gamma * sigma),
           amplitude(row.A * row.eps), b(row.B)
     {
@@ -100,23 +101,23 @@ struct SWAngle
 struct SWTable
 {
     SWPair pair[2][2];
-    SWAngle angle[2][2][2];
+    SWAngle angle[2][2][2]{};
     double cutoff;
 
     consteval SWTable(SWParameters aa, SWParameters ab, SWParameters bb, double mixed_eps)
-        : pair{{aa, ab}, {ab, bb}}, angle{}, cutoff(pair[0][0].cutoff)
+        : pair{{SWPair(aa), SWPair(ab)}, {SWPair(ab), SWPair(bb)}}, cutoff(pair[0][0].cutoff)
     {
         // Reversing two unlike legs must give the same angular energy.
         if (aa.lambda != ab.lambda || bb.lambda != ab.lambda || aa.cos_theta0 != ab.cos_theta0 ||
             bb.cos_theta0 != ab.cos_theta0 || !(mixed_eps > 0))
-            throw "inconsistent SW mixed angles";
+            throw std::invalid_argument("inconsistent SW mixed angles");
         const SWParameters rows[2][2] = {{aa, ab}, {ab, bb}};
         for (int i = 0; i < 2; ++i)
         {
             for (int j = 0; j < 2; ++j)
             {
                 if (!(pair[i][j].cutoff > 0 && rows[i][j].eps > 0))
-                    throw "missing SW leg";
+                    throw std::invalid_argument("missing SW leg");
                 cutoff = std::max(pair[i][j].cutoff, cutoff);
                 for (int k = 0; k < 2; ++k)
                     angle[i][j][k] = {rows[i][j].lambda * (j == k ? rows[i][j].eps : mixed_eps), rows[i][j].cos_theta0};

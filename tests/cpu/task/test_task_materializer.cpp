@@ -326,7 +326,7 @@ std::vector<MdCase> md_cases()
 {
     std::vector<MdCase> cases;
     const auto verlet_row = [&](const char* name, cpu::Frame frame, std::vector<MDComponentEntry> extra,
-                                std::function<void(cpu::md::MD&)> add) {
+                                const std::function<void(cpu::md::MD&)>& add) {
         extra.insert(extra.begin(), kVerlet);
         cases.push_back({name, std::move(frame), lj_entries(std::move(extra)), [add](cpu::md::MD& sim) {
                              compose_lj(sim);

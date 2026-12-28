@@ -130,8 +130,8 @@ void BondHarmonic::compute(const LaunchContext& ctx)
             // across a chunk boundary or in the ghost shell.
             if (begin == end || !ctx.forces_requested)
                 return std::pair{0, 0};
-            int lo = tup[3 * begin];
-            int hi = tup[3 * (end - 1)];
+            int lo = tup[3 * std::ptrdiff_t{begin}];
+            int hi = tup[3 * (std::ptrdiff_t{end} - 1)];
             for (int t = begin; t < end; ++t)
             {
                 lo = std::min(lo, tup[3 * t + 1]);

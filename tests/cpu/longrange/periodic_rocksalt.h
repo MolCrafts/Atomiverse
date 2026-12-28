@@ -109,6 +109,9 @@ struct PeriodicRockSalt
     }
     PeriodicRockSalt(const PeriodicRockSalt&) = delete;
     PeriodicRockSalt& operator=(const PeriodicRockSalt&) = delete;
+    PeriodicRockSalt(PeriodicRockSalt&&) = delete;
+    PeriodicRockSalt& operator=(PeriodicRockSalt&&) = delete;
+    ~PeriodicRockSalt() = default;
 };
 
 // Total electrostatic energy: real-space CoulLong + one reciprocal component,

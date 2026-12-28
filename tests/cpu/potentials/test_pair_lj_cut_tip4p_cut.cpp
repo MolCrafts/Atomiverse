@@ -144,9 +144,9 @@ TEST(PairLJCutTip4pCut, ComputeNewsitePlacesMSiteAtQdist)
     auto p = make_tip4p();
     const double half = 0.5 * theta_rad();
     // Symmetric water: M at (0,0,qdist) when O at origin, H's at ±x, +z
-    double xM;
-    double yM;
-    double zM;
+    double xM = 0;
+    double yM = 0;
+    double zM = 0;
     const double s = std::sin(half);
     const double c = std::cos(half);
     p.compute_newsite(0, 0, 0, kROH * s, 0, kROH * c, -kROH * s, 0, kROH * c, xM, yM, zM);
@@ -335,12 +335,12 @@ cpu::Frame water_cluster(double lambda)
             ry = std::cos(psi) * y1 - std::sin(psi) * vz;
             rz = std::sin(psi) * y1 + std::cos(psi) * vz;
         };
-        double h1x;
-        double h1y;
-        double h1z;
-        double h2x;
-        double h2y;
-        double h2z;
+        double h1x = 0;
+        double h1y = 0;
+        double h1z = 0;
+        double h2x = 0;
+        double h2y = 0;
+        double h2z = 0;
         rot(kROH * sh, 0.0, kROH * ch, h1x, h1y, h1z);
         rot(-kROH * sh, 0.0, kROH * ch, h2x, h2y, h2z);
 

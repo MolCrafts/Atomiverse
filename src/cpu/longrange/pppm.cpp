@@ -313,7 +313,7 @@ void KSpacePPPM::fill_stencils_(const StorageReal* x, const StorageReal* y, cons
             u -= std::floor(u / K) * K; // wrap into [0, K)
             double frac = 0.0;
             const int nx = longrange::pppm_particle_map(u, n, frac);
-            longrange::bspline(frac, n, &theta_[(3 * i + d) * n], dtheta);
+            longrange::bspline(frac, n, &theta_[(3 * std::ptrdiff_t{i} + d) * n], dtheta);
             base_[3 * i + d] = nx + nlower;
         }
     }
@@ -431,9 +431,9 @@ void KSpacePPPM::ensure_atom_capacity(int required, bool initial_build)
         return;
     const int grown = atom_capacity_ > 0 ? atom_capacity_ * 2 : 1;
     const int next = std::max(required, grown);
-    base_.resize(static_cast<std::size_t>(3 * next));
-    theta_.resize(static_cast<std::size_t>(3 * order_ * next));
-    stencil_min_.resize(static_cast<std::size_t>(3 * next));
+    base_.resize(3 * static_cast<std::size_t>(next));
+    theta_.resize(3 * static_cast<std::size_t>(next) * order_);
+    stencil_min_.resize(3 * static_cast<std::size_t>(next));
     atom_capacity_ = next;
     if (!initial_build)
         note_capacity_rebuild();
@@ -856,7 +856,8 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
             double* __restrict dens = dens_full_.data();
 #pragma omp parallel
             {
-                int tid = 0, team = 1;
+                int tid = 0;
+                int team = 1;
 #ifdef _OPENMP
                 tid = omp_get_thread_num();
                 team = omp_get_num_threads();
@@ -868,9 +869,9 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
                     const double qi = q[i];
                     if (qi == 0.0)
                         continue;
-                    const double* thx = &theta_[(3 * i + 0) * n];
-                    const double* thy = &theta_[(3 * i + 1) * n];
-                    const double* thz = &theta_[(3 * i + 2) * n];
+                    const double* thx = &theta_[(3 * std::ptrdiff_t{i} + 0) * n];
+                    const double* thy = &theta_[(3 * std::ptrdiff_t{i} + 1) * n];
+                    const double* thz = &theta_[(3 * std::ptrdiff_t{i} + 2) * n];
                     const int b0 = base_[3 * i + 0];
                     const int b1 = base_[3 * i + 1];
                     const int b2 = base_[3 * i + 2];
@@ -942,7 +943,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
                     const int m1 = static_cast<int>(r % K1);
                     for (int m2 = 0; m2 < n2; ++m2)
                     {
-                        const auto u = static_cast<std::size_t>(m2 + n2 * (m1 + K1 * m0));
+                        const auto u = m2 + static_cast<std::size_t>(n2) * (m1 + static_cast<std::size_t>(K1) * m0);
                         const double G = green_[u];
                         const auto w = work_[u];
                         density[u] = w * inv_vol;
@@ -993,7 +994,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
                     for (std::ptrdiff_t u = 0; u < nh; ++u)
                         wk[u] = {-ik[u] * density[u].imag(), ik[u] * density[u].real()};
                     fftw_execute(static_cast<fftw_plan>(plan_bwd_));
-                    std::ranges::copy(dens_full_, field_full_.begin() + axis * ntot);
+                    std::ranges::copy(dens_full_, field_full_.begin() + static_cast<std::ptrdiff_t>(axis * ntot));
                 }
             }
         }
@@ -1010,9 +1011,9 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
                 const double qi = q[i];
                 if (qi == 0.0)
                     continue;
-                const double* thx = &theta_[(3 * i + 0) * n];
-                const double* thy = &theta_[(3 * i + 1) * n];
-                const double* thz = &theta_[(3 * i + 2) * n];
+                const double* thx = &theta_[(3 * std::ptrdiff_t{i} + 0) * n];
+                const double* thy = &theta_[(3 * std::ptrdiff_t{i} + 1) * n];
+                const double* thz = &theta_[(3 * std::ptrdiff_t{i} + 2) * n];
                 const int b0 = base_[3 * i + 0];
                 const int b1 = base_[3 * i + 1];
                 const int b2 = base_[3 * i + 2];
