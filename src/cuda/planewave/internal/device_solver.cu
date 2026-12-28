@@ -383,7 +383,8 @@ __global__ void prepare_expansion(DavidsonState* state, int ng, int bands,
 #if CUDART_VERSION >= 12040
 __global__ void begin_sweep(cudaGraphConditionalHandle handle,
                             DavidsonState* panel, FermiState* state,
-                            bool scheduled, bool guessed) {
+                            bool scheduled, bool guarded, bool guessed,
+                            double target) {
     // The Ritz cache holds no orbitals of this run before the first sweep.
     if (guessed && !state->iterations) {
         panel->active = panel->previous = panel->seeds;
@@ -397,8 +398,12 @@ __global__ void begin_sweep(cudaGraphConditionalHandle handle,
                 ? Schedule::kInitialHa
                 : fmin(state->band_tolerance,
                        Schedule::kTightening * state->residual);
-        state->band_tolerance = panel->tolerance =
-            fmax(panel->tolerance, trial);
+        const double level = fmax(target, trial);
+        state->band_tolerance = panel->tolerance = level;
+        if (guarded) // fixed_band_solve_target
+            panel->tolerance =
+                fmin(level, fmax(cpu::pw::internal::kFixedBandFloor,
+                                 level * cpu::pw::internal::kFixedBandGuard));
     }
     cudaGraphSetConditional(handle, 1);
 }
@@ -1563,16 +1568,13 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels,
         throw std::invalid_argument("invalid PW SCF graph binding");
     // The previous run ended with a host read, so its graph has finished.
     free_scf_graph();
-    // Closed shells restart every sweep from the independent seeds and keep
-    // guard digits, because Pulay extrapolates the densities they form
-    // (fixed_band_solve_target). Restricted smearing follows BandTolerance
-    // and reuses the last orbitals. Spin smearing reuses them on a k mesh.
-    const bool scheduled = channels == 1 && fixed_alpha < 0;
-    const bool guessed = fixed_alpha < 0 && (channels == 1 || n_kpts_ > 1);
-    const double band_target =
-        channels == 1 && fixed_alpha >= 0
-            ? cpu::pw::internal::fixed_band_solve_target(tolerance_)
-            : tolerance_;
+    // Restricted loops follow BandTolerance and add the last orbitals to the
+    // independent seeds. Closed shells keep guard digits, because Pulay
+    // extrapolates the densities they form (fixed_band_solve_target). Spin
+    // smearing reuses the orbitals on a k mesh.
+    const bool scheduled = channels == 1;
+    const bool guarded = scheduled && fixed_alpha >= 0;
+    const bool guessed = scheduled || (fixed_alpha < 0 && n_kpts_ > 1);
     ensure_ritz_cache(channels);
     if (guessed)
         ATV_CUDA_CHECK(cudaMemsetAsync(
@@ -1644,14 +1646,15 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels,
                 density.assemble_veff_spin(spin);
             for (int point = 0; point < n_kpts_; ++point) {
                 bind_kpoint(point);
-                initialize_panel(40, band_target,
+                initialize_panel(40, tolerance_,
                                  guessed ? cached_ritz(point, spin) : nullptr);
                 cudaGraphConditionalHandle inner;
                 ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
                     &inner, body, 0, cudaGraphCondAssignDefault));
                 auto* panel = reinterpret_cast<DavidsonState*>(d_state_);
                 begin_sweep<<<1, 1, 0, stream_>>>(inner, panel, state,
-                                                  scheduled, guessed);
+                                                  scheduled, guarded, guessed,
+                                                  tolerance_);
                 cudaStreamCaptureStatus status;
                 const cudaGraphNode_t* tails = nullptr;
                 size_t count = 0;

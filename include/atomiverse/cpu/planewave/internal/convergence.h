@@ -29,6 +29,9 @@ inline AccReal band_residual_target(double scf_tolerance) {
     return AccReal(scf_tolerance) * kBandResidualPerScfTolerance;
 }
 
+/// @brief Guard factor and its floor [Ha] of `fixed_band_solve_target`.
+inline constexpr double kFixedBandGuard = 1e-3, kFixedBandFloor = 1e-13;
+
 /// @brief Working residual for restricted fixed-occupation Davidson sweeps.
 /// @param target Upper bound on the band residual [Ha].
 /// @return Working threshold [Ha], never looser than @p target.
@@ -37,7 +40,8 @@ inline AccReal band_residual_target(double scf_tolerance) {
 /// Leave three guard digits for the resulting orbital error in derivatives.
 /// Stop adding guard digits at 1e-13 Ha, near the FP64 residual floor.
 inline AccReal fixed_band_solve_target(AccReal target) {
-    return std::min(target, std::max(AccReal(1e-13), target * AccReal(1e-3)));
+    return std::min(target, std::max(AccReal(kFixedBandFloor),
+                                     target * AccReal(kFixedBandGuard)));
 }
 
 /// @brief Density stopping threshold for explicit-grid closed shells.
@@ -91,8 +95,8 @@ inline AccReal final_band_solve_target(AccReal certified,
 ///
 /// with τ_final = band_residual_target(tol). The SCF may only finish after a
 /// band solve at τ_final (`at_target()`), so the converged state is the one
-/// a fixed τ_final would give. Used identically by the CPU and CUDA
-/// restricted smeared SCF loops.
+/// a fixed τ_final would give. Used by the CPU and CUDA restricted SCF loops;
+/// fixed occupations solve to `fixed_band_solve_target(τ_i)`.
 class BandTolerance {
   public:
     /// @brief Loose starting threshold [Ha].
