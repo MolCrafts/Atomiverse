@@ -148,21 +148,6 @@ std::string dead_hit(const std::vector<std::string>& names) {
 }
 #endif
 
-#ifdef ATV_HAS_HF
-/// @brief H2, 0.74 Angstrom. Symmetry fixes its STO-3G orbitals, so the SCF
-///        converges as soon as it can compare two energies.
-cpu::Frame make_h2() {
-    cpu::Frame f(2);
-    f.span(kAtom_z)[1] = 0.74;
-    for (int i = 0; i < 2; ++i) {
-        f.span(kAtom_atomic_number)[i] = 1;
-        f.span(kAtom_mass)[i] = 1.008;
-    }
-    f.box = cpu::Box::cubic(20.0);
-    return f;
-}
-#endif
-
 } // namespace
 
 // ─── build(): default Plan (constructor + install_defaults) ─────────────
