@@ -125,6 +125,8 @@ void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass,
         previous_index->tags = std::move(tags);
         previous_index->index.swap(work.meta.get(kTagIndex));
     }
+    if (views.storage && views.storage->reusable)
+        views.storage->frame.emplace(std::move(work));
 }
 } // namespace internal
 #endif

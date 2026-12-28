@@ -354,11 +354,43 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
         src, elsewhere, fixed, qm_mask, views.qm_intermediate);
     const std::size_t count = molrs::frame_block_n_rows(src, "atoms");
     const int n = checked_int(count, "atom count");
-    Frame frame(n);
+    auto* storage = views.storage;
+    // Never retain topology, optional dynamic fields or unborrowed
+    // spectator data. All other imported values are overwritten below.
+    if (storage) {
+        storage->reusable = views.integer.contains("tag")
+                            && !has_column(columns, "group_mask")
+                            && !has_column(columns, "pw_species");
+        for (auto key : {"bonds", "angles", "dihedrals", "impropers"})
+            if (molrs::frame_has_block(src, key))
+                storage->reusable = false;
+        for (auto key : {"vx", "vy", "vz", "mass", "charge"})
+            if (has_column(columns, key) && !views.real.contains(key))
+                storage->reusable = false;
+        for (auto key : {"ix", "iy", "iz"})
+            if (has_column(columns, key) && !views.integer.contains(key))
+                storage->reusable = false;
+    }
+    const bool reuse = storage && storage->reusable && storage->frame
+                       && storage->frame->nlocal() == n
+                       && storage->frame->has("atoms", "atomic_number")
+                              == has_column(columns, "atomic_number")
+                       && storage->frame->has("atoms", "type")
+                              == has_column(columns, "type_id");
+    Frame frame = reuse ? std::move(*storage->frame) : Frame(n);
+    if (storage) {
+        storage->frame.reset();
+        if (reuse)
+            frame.meta = storage->defaults;
+        else if (storage->reusable)
+            storage->defaults = frame.meta;
+    }
     if (views.direct_bonded)
         internal::decode_molpy_meta(src, frame.meta);
     const bool direct = views.direct_bonded && run_profile
                         && ATV::units::frame_profile(frame) == *run_profile;
+    if (storage && !direct)
+        storage->reusable = false;
     copy_geometry(src, frame, columns, empty_host, views, {}, reflecting,
                   direct);
 

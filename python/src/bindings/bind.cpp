@@ -8,6 +8,9 @@
 /// Per-domain init functions are compiled only when the matching
 /// ATV_BUILD_* product module is ON (see cmake/AtvProductModules.cmake).
 
+#ifdef ATV_HAS_PATH
+#include "atomiverse/cpu/bias/harmonic_bias.h"
+#endif
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/driver/driver_node.h"
 #include "atomiverse/cpu/evaluate/single_point.h"
@@ -260,6 +263,7 @@ NB_MODULE(_atomiverse, m) {
 #ifdef ATV_HAS_MD
         bool charging_work = false;
 #endif
+        ATV::cpu::internal::GeometryStorage geometry;
         ATV::cpu::internal::EvaluationIndex previous_index;
         ATV::cpu::Evaluate driver;
     };
@@ -496,6 +500,26 @@ NB_MODULE(_atomiverse, m) {
                     special == SpecialList::omit
                     && std::is_same_v<ATV::StorageReal, double>;
 #endif
+#endif
+#if defined(ATV_HAS_PATH) && !defined(ATV_HAS_MPI)
+                // Only built-in Python harmonic windows consume geometry
+                // and tags alone. Recheck the plan after each registration.
+                if (std::is_same_v<ATV::StorageReal, double>
+                    && !components.empty()
+                    && std::all_of(
+                        components.begin(), components.end(),
+                        [](const ATV::cpu::Component* c) {
+                            using namespace ATV::cpu;
+                            return dynamic_cast<const bias::HarmonicBias*>(c)
+                                   || dynamic_cast<const ZeroForces*>(c)
+                                   || dynamic_cast<const ZeroEnergy*>(c)
+                                   || dynamic_cast<const ZeroStress*>(c)
+                                   || dynamic_cast<const md::mpi::Reduce*>(c);
+                        })) {
+                    special = SpecialList::omit;
+                    views.direct_bonded = true;
+                    views.storage = &self.geometry;
+                }
 #endif
                 ATV::cpu::internal::evaluate_molpy(
                     *frame, self.driver.units().name(),
