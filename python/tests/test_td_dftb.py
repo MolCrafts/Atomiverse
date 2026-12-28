@@ -22,8 +22,7 @@ def water():
     atoms.insert("z", np.zeros(3))
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(20.0)
-    method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
-    method.boundary = atv.semiempirical.DftbBoundary.cluster
+    method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, boundary=atv.semiempirical.DftbBoundary.cluster)
     return method, frame
 
 
@@ -62,9 +61,9 @@ def test_td_casida_respects_frame_length_units(water):
 
 def test_td_casida_triplet_requires_spin_constants(water):
     method, frame = water
-    with pytest.raises(ValueError, match="spin_w_ha"):
+    with pytest.raises(ValueError, match="spin constants"):
         method.td_casida(frame, 2, atv.semiempirical.TdDftbChannel.triplet)
-    method.spin_w_ha = atv.semiempirical.kDftbSpinConstantsPbeHa
+    method.set_spin(atv.semiempirical.kDftbSpinConstantsPbeHa)
     result = method.td_casida(frame, 2, atv.semiempirical.TdDftbChannel.triplet)
     assert result.channel == atv.semiempirical.TdDftbChannel.triplet
     assert result.energy_ev[1] < result.ks_gap_ev[1]
@@ -104,7 +103,7 @@ def cluster(request, water):
 @pytest.mark.parametrize("spin", ["singlet", "triplet"])
 def test_td_casida_cluster_ignores_box(cluster, spin):
     method, frame = cluster
-    method.spin_w_ha = atv.semiempirical.kDftbSpinConstantsPbeHa
+    method.set_spin(atv.semiempirical.kDftbSpinConstantsPbeHa)
     channel = getattr(atv.semiempirical.TdDftbChannel, spin)
     reference = method.td_casida(frame, 2, channel)
     for length in (4.0, 6.0):
@@ -118,8 +117,9 @@ def test_run_cluster_ignores_box(cluster):
     _, frame = cluster
     for length in (20.0, 4.0, 6.0):
         frame.box = molpy.Box.cube(length)
-        method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
-        method.boundary = atv.semiempirical.DftbBoundary.cluster
+        method = atv.semiempirical.DFTB2(
+            atv.semiempirical.DftbSkSet.mio, boundary=atv.semiempirical.DftbBoundary.cluster
+        )
         method.calc_energy(frame)
         values = [frame.meta["energy"], *method.last_charges()]
         if length == 20.0:

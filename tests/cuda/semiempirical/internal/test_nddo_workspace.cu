@@ -558,7 +558,7 @@ TEST_F(NddoWorkspace, CheckRejectsStationaryEnergyWithUnresolvedSpinDensity)
     prepare_hydrogen();
     sei::NddoMetrics initial{};
     initial.trial_delta = 1e-11;
-    work.criterion.density_tol = 1e-10;
+    work.criterion.set_tolerances(1e-10, 1e-10);
     ASSERT_EQ(cudaMemcpyAsync(work.metrics, &initial, sizeof(initial), cudaMemcpyHostToDevice, stream), cudaSuccess);
     ASSERT_EQ(cudaMemsetAsync(work.h, 0, sizeof(double), stream), cudaSuccess);
     ASSERT_EQ(cudaMemsetAsync(work.f, 0, 2 * sizeof(double), stream), cudaSuccess);

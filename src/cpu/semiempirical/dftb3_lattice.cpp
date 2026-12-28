@@ -7,7 +7,8 @@
 namespace ATV::cpu::semiempirical::internal
 {
 Dftb3Lattice::Dftb3Lattice(int atoms, double cutoff)
-    : points(atoms, cutoff, 1e-13), gradients(static_cast<std::size_t>(atoms) * atoms), rows(atoms), blocks(2 * atoms)
+    : points(atoms, cutoff, 1e-13), gradients(static_cast<std::size_t>(atoms) * atoms), rows(atoms),
+      blocks(2 * static_cast<std::size_t>(atoms))
 {
     for (auto& m : blocks)
         m.resize({8, 8});
@@ -15,6 +16,7 @@ Dftb3Lattice::Dftb3Lattice(int atoms, double cutoff)
         v.resize(atoms);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one walk over the bonds fills every table
 double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, const std::vector<int>& offset,
                              const std::vector<double>& u, const std::vector<double>& du, std::vector<double>& x,
                              std::vector<double>& y, std::vector<double>& z, linalg::RealMatrix& h,
@@ -71,8 +73,8 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
     for (int a = 0; a < n; ++a)
     {
         rows[a].clear();
-        auto& ht = blocks[2 * a];
-        auto& st = blocks[2 * a + 1];
+        auto& ht = blocks[2 * static_cast<std::size_t>(a)];
+        auto& st = blocks[2 * static_cast<std::size_t>(a) + 1];
         const int za = species[a];
         const auto& ea = element_3ob(za);
         for (int b = a; b < n; ++b)

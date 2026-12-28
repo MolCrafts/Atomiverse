@@ -26,7 +26,7 @@ struct LoopHarness
     ATV::cpu::Context ctx;
     ATV::ConvergenceMetrics metrics;
 
-    ATV::cpu::LoopState state() { return ATV::cpu::LoopState{0, frame, ctx, metrics}; }
+    [[nodiscard]] ATV::cpu::LoopState state() const { return ATV::cpu::LoopState{0, frame, ctx, metrics}; }
 };
 
 /// The single default binding of a stage component: SCF kind, returns its slot.
@@ -73,35 +73,42 @@ TEST(NddoConverged, NameIsNddoConverged)
 TEST(NddoConverged, VerdictRequiresBothResidualsAtTolerance)
 {
     LoopHarness harness;
-    double density_residual = 1e-8;
-    // The first energy change is infinite even with an exact density guess.
-    double energy_residual = std::numeric_limits<double>::infinity();
-    NddoConverged criterion(density_residual, energy_residual, 1e-8, 1e-10);
+    // The criterion reads both through references. The first energy change is
+    // infinite even with an exact density guess.
+    struct
+    {
+        double density = 1e-8;
+        double energy = std::numeric_limits<double>::infinity();
+    } residual;
+    NddoConverged criterion(residual.density, residual.energy, 1e-8, 1e-10);
     EXPECT_EQ(criterion.verdict(harness.state()), ATV::Verdict::Continue);
-    energy_residual = 1.0;
+    residual.energy = 1.0;
     EXPECT_EQ(criterion.verdict(harness.state()), ATV::Verdict::Continue);
-    density_residual = 2e-8;
+    residual.density = 2e-8;
     EXPECT_EQ(criterion.verdict(harness.state()), ATV::Verdict::Continue);
-    energy_residual = 1e-10;
+    residual.energy = 1e-10;
     EXPECT_EQ(criterion.verdict(harness.state()), ATV::Verdict::Continue);
-    density_residual = 1e-8;
+    residual.density = 1e-8;
     EXPECT_EQ(criterion.verdict(harness.state()), ATV::Verdict::Converged);
-    energy_residual = std::numeric_limits<double>::quiet_NaN();
+    residual.energy = std::numeric_limits<double>::quiet_NaN();
     EXPECT_EQ(criterion.verdict(harness.state()), ATV::Verdict::Continue);
-    energy_residual = 0;
-    density_residual = std::numeric_limits<double>::quiet_NaN();
+    residual.energy = 0;
+    residual.density = std::numeric_limits<double>::quiet_NaN();
     EXPECT_EQ(criterion.verdict(harness.state()), ATV::Verdict::Continue);
 }
 
 TEST(NddoConverged, SetTolerancesUpdatesWithoutRebindingResiduals)
 {
     LoopHarness harness;
-    double density_residual = 2.e-8;
-    double energy_residual = 2.e-10;
-    NddoConverged criterion(density_residual, energy_residual, 1.e-8, 1.e-10);
+    struct
+    {
+        double density = 2.e-8;
+        double energy = 2.e-10;
+    } residual;
+    NddoConverged criterion(residual.density, residual.energy, 1.e-8, 1.e-10);
     EXPECT_EQ(criterion.verdict(harness.state()), ATV::Verdict::Continue);
     criterion.set_tolerances(2.e-8, 2.e-10);
     EXPECT_EQ(criterion.verdict(harness.state()), ATV::Verdict::Converged);
-    energy_residual = 3.e-10;
+    residual.energy = 3.e-10;
     EXPECT_EQ(criterion.verdict(harness.state()), ATV::Verdict::Continue);
 }

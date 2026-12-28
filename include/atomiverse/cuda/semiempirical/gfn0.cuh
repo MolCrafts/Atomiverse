@@ -17,8 +17,9 @@ class GFN0 final : public Semiempirical
     GFN0(GFN0&&) noexcept;
     ~GFN0() override;
 
-    /// @brief Net molecular charge [e].
-    const int charge;
+    /// @brief Net molecular charge, the constraint of the charge equilibration.
+    /// @return Charge [e].
+    [[nodiscard]] int charge() const { return charge_; }
 
     std::string name() const override { return "gfn0"; }
     bool graph_capturable() const override { return true; }
@@ -30,5 +31,6 @@ class GFN0 final : public Semiempirical
   private:
     struct Workspace;
     std::unique_ptr<Workspace> work_;
+    int charge_;
 };
 } // namespace ATV::cuda::semiempirical

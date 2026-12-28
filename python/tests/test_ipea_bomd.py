@@ -39,7 +39,7 @@ def test_run_uses_ipea_force_and_full_step_velocity(water):
     assert abs(v[1]) > 0
     driver.run(frame, 1)
     np.testing.assert_allclose(frame["atoms"]["x"], x + 2e-4 * v, atol=1e-12, rtol=0)
-    assert 0 <= method.last_scc_residual() < method.scc_tol
+    assert 0 <= method.last_scc_residual() < method.tol
 
 
 @pytest.mark.parametrize("completed", [0, 1])
@@ -47,6 +47,6 @@ def test_run_rejects_unconverged_ipea_force(water, completed):
     frame, method, driver = water
     if completed:
         driver.run(frame, completed)
-    method.max_scc = 1
+    method.set_max_iter(1)
     with pytest.raises(RuntimeError, match="IPEA: SCC did not converge"):
         driver.run(frame, completed)

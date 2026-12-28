@@ -1,8 +1,9 @@
 /// @file cpu/semiempirical/mndo.h
-/// @brief MNDO concrete method — public members + Frame build/run.
+/// @brief MNDO concrete method.
 #pragma once
 
 #include <memory>
+#include <string_view>
 
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -18,28 +19,17 @@ using MNDOResult = ATV::semiempirical::NDDOResult;
 /// Current envelope: neutral closed-shell molecules, analytic energy/charges/forces.
 /// Unsupported elements, charge, and multiplicity are rejected before solving.
 ///
-/// Same public shape as `AM1`: parameters as members, `calc_energy` / `calc_forces` on a
-/// Frame, and `cpu::QmEvaluator` for multiscale couplings (no embedding path).
+/// Same public shape as `AM1`: `calc_energy` / `calc_forces` on a Frame, and `cpu::QmEvaluator` for multiscale couplings (no embedding path).
 /// The self-consistency loop is `NddoMethod`.
 class MNDO : public NddoMethod, public cpu::QmEvaluator
 {
   public:
-    const int charge;
-    const int multiplicity;
-    int max_iter = 200;
-    double density_tol = 1.0e-8;
-    double energy_tol = 1.0e-10;
-
-    /// @brief Construct with SCF parameters assigned immediately.
+    /// @brief MNDO for one charge and spin state.
     /// @param charge Total molecular charge [e].
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
-    /// @param max_iter SCF iteration cap (dimensionless).
-    /// @param density_tol Density residual tolerance (dimensionless).
-    /// @param energy_tol Energy residual tolerance [eV].
-    explicit MNDO(int charge = 0, int multiplicity = 1, int max_iter = 200, double density_tol = 1.0e-8,
-                  double energy_tol = 1.0e-10);
+    explicit MNDO(int charge = 0, int multiplicity = 1);
     ~MNDO() override;
-    MNDO(MNDO&& /*other*/);
+    MNDO(MNDO&& other) noexcept(false);
     MNDO& operator=(MNDO&&) = delete;
     MNDO(const MNDO&) = delete;
     MNDO& operator=(const MNDO&) = delete;
@@ -71,7 +61,7 @@ class MNDO : public NddoMethod, public cpu::QmEvaluator
     /// @return `"mndo"`.
     /// @brief Display name in plan dumps and binding diagnostics.
     /// @return `"mndo"`.
-    std::string name() const { return "mndo"; }
+    [[nodiscard]] std::string_view name() const { return "mndo"; }
     std::string qm_evaluator_name() const override { return "mndo"; }
     void prepare(const cpu::BuildContext& qm_ctx) override;
     void evaluate(const cpu::LaunchContext& qm_ctx) override;

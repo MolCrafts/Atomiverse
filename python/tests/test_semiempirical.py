@@ -172,14 +172,12 @@ def am1_ch4() -> tuple[molpy.Frame, atv.semiempirical.AM1]:
 
 
 def _dftb2():
-    method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
-    method.boundary = atv.semiempirical.DftbBoundary.cluster
-    return method
+    return atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, boundary=atv.semiempirical.DftbBoundary.cluster)
 
 
 def _dftb3():
     method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
-    method.hubbard_du_ha = atv.semiempirical.k3obHubbardDerivsHa
+    method.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
     return method
 
 
@@ -277,19 +275,18 @@ class TestAM1:
         assert ion.last_charges().sum() == pytest.approx(1.0)
 
     def test_kwargs_roundtrip(self) -> None:
-        """Constructor kwargs land on the matching members."""
-        m = atv.semiempirical.AM1(
-            charge=-1,
-            multiplicity=2,
-            max_iter=50,
-            density_tol=1e-6,
-            energy_tol=1e-8,
-        )
-        assert m.charge == -1
-        assert m.multiplicity == 2
-        assert m.max_iter == 50
-        assert m.density_tol == pytest.approx(1e-6)
+        """Constructor kwargs land on the matching getters."""
+        m = atv.semiempirical.AM1(charge=-1, multiplicity=2, sto6g=True)
+        assert (m.charge, m.multiplicity, m.sto6g) == (-1, 2, True)
+
+    def test_set_convergence_derives_energy_tolerance(self) -> None:
+        m = atv.semiempirical.AM1()
+        m.set_convergence(density_tol=1e-6)
         assert m.energy_tol == pytest.approx(1e-8)
+        m.set_convergence(density_tol=1e-6, energy_tol=1e-9)
+        assert m.energy_tol == pytest.approx(1e-9)
+        with pytest.raises(ValueError, match="AM1: density_tol"):
+            m.set_convergence(0)
 
     @pytest.mark.parametrize(
         "factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3]
@@ -301,12 +298,11 @@ class TestAM1:
         m = factory()
         assert isinstance(m, getattr(_cpp, factory.__name__))
         assert m.device == "cpu"
-        for name in ("charge", "multiplicity"):
+        for name in ("charge", "multiplicity", "max_iter", "density_tol", "energy_tol"):
             with pytest.raises(AttributeError):
                 setattr(m, name, 2)
-        m.max_iter = 300
-        m.density_tol = 1e-9
-        m.energy_tol = 1e-11
+        m.set_max_iter(300)
+        m.set_convergence(1e-9, 1e-11)
         assert (m.max_iter, m.density_tol, m.energy_tol) == (300, 1e-9, 1e-11)
         assert callable(m.calc_energy) and callable(m.calc_forces)
         assert not m.has_density()
@@ -328,7 +324,7 @@ class TestAM1:
         before = sys.getrefcount(method)
         evaluation = atv.Evaluate().set_evaluator(method)
         assert sys.getrefcount(method) > before
-        method.max_iter = 7
+        method.set_max_iter(7)
         assert method.max_iter == 7
         del evaluation
         assert sys.getrefcount(method) == before
@@ -350,7 +346,7 @@ class TestAM1:
             method
         )
         assert sys.getrefcount(method) > count
-        method.max_iter = 11
+        method.set_max_iter(11)
         assert not method.has_density()
         del driver
         assert sys.getrefcount(method) == count
@@ -658,9 +654,37 @@ class TestImpossibleGeometry:
         assert np.isfinite(method.last_energy())
 
 
+@needs("ATV_BUILD_VIB")
+def test_hessian_uses_the_sto6g_overlaps_of_am1():
+    """The curvature of H2 is the slope of the forces of the same method."""
+
+    def h2(length):
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "electronic"
+        frame.box = molpy.Box.cube(30.0)
+        atoms = molpy.Block()
+        atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+        for key, column in zip("xyz", ([0.0, 0.0], [0.0, 0.0], [0.0, length]), strict=True):
+            atoms.insert(key, np.array(column))
+        frame["atoms"] = atoms
+        return frame
+
+    curvature = {}
+    for sto6g in (False, True):
+        method = atv.semiempirical.AM1(sto6g=sto6g)
+        method.set_convergence(1e-11)
+        driver = atv.vibration.Hessian()
+        driver.set_evaluator(method)
+        curvature[sto6g] = driver.run(h2(0.74)).hessian[5, 5]
+        slope = [method.calc_forces(h2(0.74 + shift))[1, 2] for shift in (-1e-3, 1e-3)]
+        assert curvature[sto6g] == pytest.approx((slope[0] - slope[1]) / 2e-3, abs=1e-4)
+    assert abs(curvature[True] - curvature[False]) > 1e-3  # eV/Å², far above the tolerance
+
+
 class TestScfExhaustion:
     def test_message_reports_iterations_residuals_and_thresholds(self) -> None:
-        method = atv.semiempirical.AM1(max_iter=2)
+        method = atv.semiempirical.AM1()
+        method.set_max_iter(2)
         with pytest.raises(RuntimeError) as excinfo:
             atv.single_point(_make_ch4_frame(), method)
         message = str(excinfo.value)
@@ -837,10 +861,9 @@ class TestAM1BCCCharges:
     def test_acetate_matches_antechamber(self, correction: str, expected: list[float]) -> None:
         """Equivalent atoms share one charge and the total is the net charge."""
         molecule = molpy.Atomistic.from_frame(_make_acetate_frame())
-        model = atv.semiempirical.AM1BCCCharges(
-            method=atv.semiempirical.AM1(charge=-1, density_tol=1e-10, device="cpu"),
-            correction=correction,
-        )
+        method = atv.semiempirical.AM1(charge=-1, device="cpu")
+        method.set_convergence(1e-10)
+        model = atv.semiempirical.AM1BCCCharges(method=method, correction=correction)
         q = model.assign(molecule)
         raw = model.last_am1_result().mulliken_charges
         np.testing.assert_allclose(
@@ -910,7 +933,7 @@ def test_gfn2_single_point_rejects_invalid_occupations(ch4_frame):
 
 def test_gfn2_single_point_reports_exhausted_scc(ch4_frame):
     method = atv.semiempirical.GFN2()
-    method.max_scc = 1
+    method.set_max_iter(1)
     with pytest.raises(RuntimeError, match="SCC did not converge"):
         atv.single_point(ch4_frame, method)
 
@@ -967,10 +990,11 @@ class TestIPEA:
         method = atv.semiempirical.IPEA()
         atv.single_point(ch4_frame, method)
         previous = method.last_energy(), method.last_scc_iterations()
-        method.compute_vip = method.compute_vea = True
+        method.set_compute_vip(True)
+        method.set_compute_vea(True)
         driver = atv.vibration.Hessian()
         driver.set_evaluator(method)
-        method.max_scc = 1
+        method.set_max_iter(1)
         xyz = [np.array(ch4_frame["atoms"][key]) for key in "xyz"]
         result = driver.run(ch4_frame)
         matrix, modes = result.hessian, result.frequencies
@@ -1001,15 +1025,15 @@ class TestIPEA:
     @needs("ATV_BUILD_VIB")
     def test_hessian_rejects_open_shell(self, ch4_frame):
         driver = atv.vibration.Hessian()
-        driver.set_evaluator(atv.semiempirical.IPEA(multiplicity=3))
-        with pytest.raises(RuntimeError, match="open shell"):
+        driver.set_evaluator(atv.semiempirical.IPEA(charge=1))
+        with pytest.raises(RuntimeError, match=r"closed.shell"):
             driver.run(ch4_frame)
 
     @needs("ATV_BUILD_VIB")
     def test_hessian_respects_scc_limit(self, ch4_frame):
         driver = atv.vibration.Hessian()
         method = atv.semiempirical.IPEA()
-        method.max_scc = 1
+        method.set_max_iter(1)
         driver.set_evaluator(method)
         with pytest.raises(RuntimeError, match="SCC did not converge in 1"):
             driver.run(ch4_frame)
@@ -1021,21 +1045,25 @@ class TestIPEA:
         method = IPEA(charge=2, multiplicity=1)
         assert (method.charge, method.multiplicity) == (2, 1)
         assert not (method.compute_vip or method.compute_vea)
-        method.scc_tol, method.max_scc, method.mix_beta = 1e-9, 150, 0.3
-        assert (method.scc_tol, method.max_scc, method.mix_beta) == (1e-9, 150, 0.3)
+        method.set_convergence(1e-9)
+        method.set_max_iter(150)
+        method.set_mixing(0.3)
+        assert (method.tol, method.max_iter, method.mix_beta) == (1e-9, 150, 0.3)
 
     def test_vertical_energies_only_on_request(self, ch4_frame):
         method = atv.semiempirical.IPEA()
         method.calc_energy(ch4_frame)
         assert np.isnan([method.last_vip(), method.last_vea()]).all()
-        method.compute_vip = method.compute_vea = True
+        method.set_compute_vip(True)
+        method.set_compute_vea(True)
         method.calc_energy(ch4_frame)
         assert method.last_vip() > 0 > method.last_vea()
 
-    @pytest.mark.parametrize("charge,spin", [(0, 3), (1, 1)])
-    def test_single_point_rejects_open_shell(self, ch4_frame, charge, spin):
+    def test_open_shell_is_rejected(self, ch4_frame):
+        with pytest.raises(ValueError, match="multiplicity must be 1"):
+            atv.semiempirical.IPEA(multiplicity=3)
         with pytest.raises(RuntimeError, match=r"closed.shell"):
-            atv.single_point(ch4_frame, atv.semiempirical.IPEA(charge, spin))
+            atv.single_point(ch4_frame, atv.semiempirical.IPEA(charge=1))
 
     def test_single_point_rejects_unsupported_species(self):
         frame = molpy.Frame()
@@ -1070,7 +1098,8 @@ def test_gfn1_open_shell(pin):
     frame["atoms"] = atoms
     kelvin, unpaired = pin["temperature_K"], pin["uhf"]
     method = atv.semiempirical.GFN1(pin["charge"], unpaired + 1, kelvin)
-    method.scc_tol, method.max_scc = 1e-11, 500
+    method.set_convergence(1e-11)
+    method.set_max_iter(500)
     forces = method.calc_forces(frame)
 
     assert method.last_energy() / hartree == pytest.approx(pin["free_energy_Eh"], abs=1e-7)
@@ -1100,7 +1129,7 @@ def test_gfn1_thermal_water():
     xyz = np.array([[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0]])
     frame = _make_water_frame(xyz, 30)
     cpu = atv.semiempirical.GFN1(electronic_temperature=10000)
-    cpu.scc_tol = 1e-11
+    cpu.set_convergence(1e-11)
     cpu.calc_forces(frame)
     # xtb 6.8.0
     assert frame.meta["energy"] == pytest.approx(-5.769281985371722 * 27.211386245988, abs=1e-4)
@@ -1115,7 +1144,7 @@ def test_gfn1_thermal_water():
             atv.semiempirical.GFN1(device="cuda")
         return
     gpu = atv.semiempirical.GFN1(electronic_temperature=10000, device="cuda")
-    gpu.scc_tol = cpu.scc_tol
+    gpu.set_convergence(cpu.tol)
     frame = _make_water_frame(xyz, 30)
     forces = cpu.calc_forces(frame)
     other = _make_water_frame(xyz, 30)
@@ -1137,16 +1166,16 @@ def test_gfn1_borrowed_evaluate_retry():
         frame.meta["units_style"] = "metal"
         method = atv.semiempirical.GFN1(electronic_temperature=10000, device=device)
         driver = atv.Evaluate(device=device, units="metal").set_evaluator(method)
-        method.scc_tol = 1e-11
+        method.set_convergence(1e-11)
         driver.run(frame)
         assert method.last_energy() == pytest.approx(frame.meta["energy"])
-        assert method.last_scc_residual() <= method.scc_tol
+        assert method.last_scc_residual() <= method.tol
         assert method.last_electron_count() == pytest.approx(8)
         charges = method.last_charges()
         assert charges[0] == pytest.approx(-0.6628498584879172, abs=1e-5)
         assert np.any(frame["atoms"]["fx"])
         if device == "cuda":
-            method.max_scc = 1
+            method.set_max_iter(1)
             frame.meta["energy"] = 42.0
             frame["atoms"]["fx"] = np.full(3, 17.0)
             with pytest.raises(RuntimeError, match="SCC did not converge"):
@@ -1154,12 +1183,12 @@ def test_gfn1_borrowed_evaluate_retry():
             assert frame.meta["energy"] == 42.0
             np.testing.assert_array_equal(frame["atoms"]["fx"], np.full(3, 17.0))
             np.testing.assert_array_equal(method.last_charges(), charges)
-            method.max_scc = 250
+            method.set_max_iter(250)
         else:
-            method.max_scc = 1
-            with pytest.raises(RuntimeError, match=r"SCC did not converge.*scc_tol 1\.0+e-11"):
+            method.set_max_iter(1)
+            with pytest.raises(RuntimeError, match=r"SCC did not converge.*tol 1\.0+e-11"):
                 method.calc_energy(frame)
-            method.max_scc = 250
+            method.set_max_iter(250)
         del method
         driver.run(frame)
         assert frame.meta["energy"] == pytest.approx(-5.769281985371722 * 27.211386245988, abs=1e-4)

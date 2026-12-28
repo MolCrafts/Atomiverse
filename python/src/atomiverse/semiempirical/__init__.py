@@ -80,14 +80,9 @@ def GFN1(
     return backend_type(device, "GFN1", "_CudaGFN1")(charge, multiplicity, electronic_temperature)
 
 
-#: Concrete AM1 method — parameters assigned in the constructor
-#: (``charge``, ``multiplicity``, ``max_iter``, ``density_tol``, ``energy_tol``).
 def AM1(
     charge: int = 0,
     multiplicity: int = 1,
-    max_iter: int = 200,
-    density_tol: float = 1e-8,
-    energy_tol: float = 1e-10,
     *,
     device: str = "cpu",
     sto6g: bool = False,
@@ -96,7 +91,7 @@ def AM1(
 
     Use multiplicity=2 for a doublet or 3 for a triplet. Standalone run
     and forces solve separate spin densities above multiplicity 1, with
-    density_tol capped at 1e-13. CUDA requires neutral, isolated CHNO in
+    the density tolerance capped at 1e-13. CUDA requires neutral, isolated CHNO in
     FP64 and limits open shells to 32 orbitals. Forces use eV/Å in
     electronic units. Reusing the method retains converged densities.
 
@@ -106,47 +101,38 @@ def AM1(
     if sto6g:
         if device != "cpu":
             raise ValueError("AM1 with STO-6G overlaps requires a local CPU calculation")
-        return _cpp.AM1(charge, multiplicity, max_iter, density_tol, energy_tol, sto6g)
-    return backend_type(device, "AM1", "_CudaAM1")(charge, multiplicity, max_iter, density_tol, energy_tol)
+        return _cpp.AM1(charge, multiplicity, sto6g)
+    return backend_type(device, "AM1", "_CudaAM1")(charge, multiplicity)
 
 
 def RM1(
     charge: int = 0,
     multiplicity: int = 1,
-    max_iter: int = 200,
-    density_tol: float = 1e-8,
-    energy_tol: float = 1e-10,
     *,
     device: str = "cpu",
 ):
     """Construct native RM1 with the same Frame/results contract as AM1."""
-    return backend_type(device, "RM1", "_CudaRM1")(charge, multiplicity, max_iter, density_tol, energy_tol)
+    return backend_type(device, "RM1", "_CudaRM1")(charge, multiplicity)
 
 
 def MNDO(
     charge: int = 0,
     multiplicity: int = 1,
-    max_iter: int = 200,
-    density_tol: float = 1e-8,
-    energy_tol: float = 1e-10,
     *,
     device: str = "cpu",
 ):
     """Construct native MNDO; CUDA supports neutral closed-shell CHNO."""
-    return backend_type(device, "MNDO", "_CudaMNDO")(charge, multiplicity, max_iter, density_tol, energy_tol)
+    return backend_type(device, "MNDO", "_CudaMNDO")(charge, multiplicity)
 
 
 def PM3(
     charge: int = 0,
     multiplicity: int = 1,
-    max_iter: int = 200,
-    density_tol: float = 1e-8,
-    energy_tol: float = 1e-10,
     *,
     device: str = "cpu",
 ):
     """Construct native PM3 with the same Frame/results contract as MNDO."""
-    return backend_type(device, "PM3", "_CudaPM3")(charge, multiplicity, max_iter, density_tol, energy_tol)
+    return backend_type(device, "PM3", "_CudaPM3")(charge, multiplicity)
 
 
 #: Uncorrected NDDO results of the charge models (``last_am1_result()``):
@@ -177,7 +163,10 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
     if device != "cpu" and getattr(method, "sto6g", False):
         raise ValueError("AM1 with STO-6G overlaps requires a local CPU calculation")
     if isinstance(method, getattr(_cpp, "_CudaAM1", ())):
-        method = AM1(method.charge, method.multiplicity, method.max_iter, method.density_tol, method.energy_tol)
+        controls = method
+        method = AM1(controls.charge, controls.multiplicity)
+        method.set_convergence(controls.density_tol, controls.energy_tol)
+        method.set_max_iter(controls.max_iter)
     return backend_type(device, "AM1BCCCharges", "_CudaAM1BCCCharges")(method, correction)
 
 
@@ -198,20 +187,20 @@ GFN0 = _cpp.GFN0
 #: Example::
 #:
 #:     d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
-#:     d.boundary = atv.semiempirical.DftbBoundary.lattice
-#:     d.k_mesh = (3, 3, 3)
+#:     d.set_k_points(atv.semiempirical.MonkhorstPack((3, 3, 3)))
 #:     forces = d.calc_forces(frame)      # (N, 3) [eV/Å]; energy on frame.meta
 #:
 #: Open shell (triplet O₂, one spin constant per atom)::
 #:
-#:     d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, multiplicity=3)
-#:     d.boundary = atv.semiempirical.DftbBoundary.cluster
-#:     d.spin_w_ha = atv.semiempirical.kDftbSpinConstantsPbeHa
+#:     d = atv.semiempirical.DFTB2(
+#:         atv.semiempirical.DftbSkSet.mio, atv.semiempirical.DftbBoundary.cluster, multiplicity=3
+#:     )
+#:     d.set_spin(atv.semiempirical.kDftbSpinConstantsPbeHa)
 DFTB2 = _cpp.DFTB2
 TdDftbChannel = _cpp.TdDftbChannel
 TdDftbResult = _cpp.TdDftbResult
 
-#: Neutral closed-shell DFTB3. For molecular 3ob set hubbard_du_ha explicitly.
+#: Neutral closed-shell DFTB3. Call set_hubbard_derivatives before a run.
 DFTB3 = _cpp.DFTB3
 #: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
 k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
@@ -224,16 +213,21 @@ GFN2 = _cpp.GFN2
 #: box is NOT a way to get an isolated molecule once γ is Ewald-summed.
 DftbBoundary = _cpp.DftbBoundary
 
-#: Which transcribed Slater-Koster set DFTB2 uses (``unset``, ``mio``, or
-#: ``threeob``) — the required first argument of ``DFTB2(sk_set, charge=0,
-#: multiplicity=1)``. ``unset`` is a sentinel that throws from launch.
+#: Which transcribed Slater-Koster set DFTB2 and DFTB3 use (``mio`` or
+#: ``threeob``); the required first argument of both.
 DftbSkSet = _cpp.DftbSkSet
+
+#: D3(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
+DftbD3 = _cpp.DftbD3
+
+#: Regular k-point mesh for ``DFTB2.set_k_points``.
+MonkhorstPack = _cpp.MonkhorstPack
 
 #: One element's shell-resolved collinear spin constants \(W^A_{ll'}\) [Ha].
 DftbSpinConstant = _cpp.DftbSpinConstant
 
 #: Published PBE collinear spin-constant table [Ha] (Köhler).
-#: Assign onto ``DFTB2.spin_w_ha`` for an open-shell solve; never applied
+#: Give it to ``DFTB2.set_spin`` for an open-shell solve; never applied
 #: silently.
 kDftbSpinConstantsPbeHa = _cpp.kDftbSpinConstantsPbeHa
 
@@ -255,10 +249,12 @@ __all__ = [
     "AM1BCCCharges",
     "AM1Result",
     "DftbBoundary",
+    "DftbD3",
     "DftbSkSet",
     "DftbSpinConstant",
     "GasteigerCharges",
     "MNDOResult",
+    "MonkhorstPack",
     "PM3Result",
     "RM1Result",
     "TdDftbChannel",

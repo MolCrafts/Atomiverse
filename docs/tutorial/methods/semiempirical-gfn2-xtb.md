@@ -47,8 +47,8 @@ eV/Å, in input order. `method.calc_energy(frame)` writes energy and charges onl
 `method.last_energy()` (in the Frame's energy unit) and
 `method.last_charges()` (e) describe the last successful solve. The SCC loop mixes populations and atomic multipoles
 with `mix_beta` (default 0.4, greater than zero and at most one). The maximum
-change in atomic units must fall below `scc_tol` (default 1e-8) within
-`max_scc` iterations (default 50) or the solve raises `RuntimeError`.
+change in atomic units must fall below `tol` (default 1e-8) within
+`max_iter` iterations (default 50) or the solve raises `RuntimeError`.
 
 The iteration count includes intermediate orbital predictions. Before
 accepting convergence, GFN2 recomputes the D4 charge shift and diagonalizes
@@ -62,7 +62,7 @@ on `vib::Phase::force` of `cpu::vib::Hessian`.
 
 For an extended molecule, choose a box side greater than twice its
 largest Cartesian span. The Gly53 aldehyde case uses the same call as
-hydrogen fluoride with `method.max_scc = 250` and `method.scc_tol = 1e-8`.
+hydrogen fluoride with `method.set_max_iter(250)`.
 The energy includes charge-dependent D4 pairs out to 50 Bohr and neutral
 three-body dispersion with each edge limited to 25 Bohr. Contributions
 decrease smoothly to zero over the last 0.05 Bohr of each range.
@@ -227,7 +227,7 @@ example and larger molecules against tblite 0.8.0.
 
 | Path | Role |
 | ---- | ---- |
-| `gfn2.h` | Public `GFN2` (`scc_tol`, `charge`) |
+| `gfn2.h` | Public `GFN2` (`charge`, `set_convergence`) |
 | `src/cpu/semiempirical/gfn2.cpp` | SCC with AES + self-consistent D4 in the Fock (`aes_eval`, `build_fock`) + analytic \(\nabla E\) (HF+Pulay, CN', \(\Pi\), IES, rep, D4, AES kernel + multipole-integral derivatives) |
 | `src/cpu/scf/dftd4.cpp` | `internal::fixed_charge_dispersion`: D4 at given charges, \(\partial E/\partial q\), fixed-\(q\) forces |
 | `tests/cpu/semiempirical/test_gfn2.cpp` | Unit: tables, analytic-vs-FD (tol \(10^{-4}\) eV/Å) + net-force invariance |
@@ -542,7 +542,7 @@ with \(\theta^A\) the traceless \(R_A\)-centred quadrupole integrals and
 carries all three channels. After the generalized eigen, \(\Delta n\),
 \(\boldsymbol{\mu}\) and \(\Theta\) are rebuilt from the new \(P\), mixed
 together, and the loop repeats until their largest change is below
-`scc_tol`. \(H=\partial E/\partial P\), so the converged energy is
+`tol`. \(H=\partial E/\partial P\), so the converged energy is
 stationary in \(P\), and
 \(\mathrm{d}E/\mathrm{d}R=\partial E/\partial R|_P-\operatorname{Tr}(W\,\partial S/\partial R)\).
 
@@ -589,7 +589,7 @@ term.
 
 ```cpp
 cpu::semiempirical::GFN2 gfn2;
-gfn2.scc_tol = 1e-8;
+gfn2.set_convergence(1e-8);
 gfn2.calc_energy(frame);                     // near-eq geometry
 
 const double E_eV = frame.meta.get(kEnergy);
@@ -607,7 +607,7 @@ xtb pin: the near-eq decomposition under [Oracle](#oracle)
 | -------- | ---------------: | --------: | --- | ----- |
 | \(E_{\mathrm{tot}}\) | `kEnergy` | **−5.070383095219 Eh** | **5×10⁻⁴ eV** | hard-coded in the section |
 | Host residual | \(\lvert E_{\mathrm{ATV}}-E_{\mathrm{pin}}\rvert\) | — | — | **11 µeV** (D4 term) |
-| SCC residual | `last_scc_residual()` | — | \(<\) `scc_tol` \(=10^{-8}\) | must converge, not exhaust `max_scc` |
+| SCC residual | `last_scc_residual()` | — | \(<\) `tol` \(=10^{-8}\) | must converge, not exhaust `max_iter` |
 | Energy finite / non-zero | `kEnergy` | — | \(\lvert E\rvert>1\) eV | sanity gate |
 
 Tolerance is \(5\times10^{-4}\) eV (0.5 meV) — tighter than `gfn2-xtb-water`

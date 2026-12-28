@@ -22,7 +22,6 @@ void expect_closed_shell_only()
     EXPECT_NO_THROW(Method());
     EXPECT_THROW(Method(1), std::invalid_argument);
     EXPECT_THROW(Method(0, 2), std::invalid_argument);
-    EXPECT_THROW(Method(0, 1, 0), std::invalid_argument);
 }
 
 TEST(NddoMethod, ConstructorRejectsChargeAndOpenShell)
@@ -59,6 +58,6 @@ TEST(NddoMethod, LastEnergyUsesFrameUnits)
     EXPECT_GT(std::abs(method.last_energy() / ev), 20);
     ASSERT_EQ(method.last_charges().size(), 3u);
     EXPECT_GT(method.last_scc_iterations(), 0);
-    EXPECT_LE(method.last_scc_residual(), method.density_tol);
+    EXPECT_LE(method.last_scc_residual(), method.density_tol());
 }
 } // namespace

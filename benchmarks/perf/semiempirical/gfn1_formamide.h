@@ -20,13 +20,14 @@ void gfn1_formamide(Session& s)
         f.span(kAtom_atomic_number)[i] = z[i % 6];
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_mass)[i] = 1;
-        f.span(kAtom_x)[i] = xyz[i % 6][0] + 12. * (i / 6);
+        const int copy = i / 6;
+        f.span(kAtom_x)[i] = xyz[i % 6][0] + 12. * copy;
         f.span(kAtom_y)[i] = xyz[i % 6][1];
         f.span(kAtom_z)[i] = xyz[i % 6][2];
     }
     Method model{0, 1, 10000};
-    model.scc_tol = 1e-11;
-    model.max_scc = 500;
+    model.set_convergence(1e-11);
+    model.set_max_iter(500);
     Driver eval;
     eval.set_units("metal");
     eval.on(evaluate::Phase::evaluate).add_ref(model);
@@ -35,7 +36,7 @@ void gfn1_formamide(Session& s)
     s.warmup(run);
     s.measure(1, "call", run);
     s.metric("scc_iterations", model.last_scc_iterations(), "count");
-    s.check_invariant("shell_residual", model.last_scc_residual(), model.scc_tol, "e", "Maximum shell SCC residual");
+    s.check_invariant("shell_residual", model.last_scc_residual(), model.tol(), "e", "Maximum shell SCC residual");
     if (copies == 1)
     {
         s.check_oracle("free_energy", f.meta.get(kEnergy), -11.633278534325209 * units::kHartreeInEv, 1e-4, 0., "eV",

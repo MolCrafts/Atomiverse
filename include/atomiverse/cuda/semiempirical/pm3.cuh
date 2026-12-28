@@ -10,10 +10,10 @@ namespace ATV::cuda::semiempirical
 class PM3 : public NddoMethod
 {
   public:
-    explicit PM3(int charge = 0, int multiplicity = 1, int max_iter = 200, double density_tol = 1e-8,
-                 double energy_tol = 1e-10)
-        : NddoMethod(ATV::semiempirical::SemiEmpiricalMethod::PM3, charge, multiplicity, max_iter, density_tol,
-                     energy_tol)
+    /// @param charge Total molecular charge [e].
+    /// @param multiplicity Spin multiplicity 2S+1.
+    explicit PM3(int charge = 0, int multiplicity = 1)
+        : NddoMethod(ATV::semiempirical::SemiEmpiricalMethod::PM3, charge, multiplicity)
     {
     }
     std::string name() const { return "pm3"; }

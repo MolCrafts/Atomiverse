@@ -20,13 +20,13 @@ occupations are integers. Above that threshold the chemical
 potential adjusts at every SCC iteration to conserve electron count.
 The solver measures it relative to the highest occupied orbital in units
 of \(k_B T\), so degenerate levels can share electrons even just above 0.1 K.
-If CPU SCC exhausts `max_scc`, the exception reports the maximum shell
-charge residual and `scc_tol` in scientific notation (electrons).
+If CPU SCC exhausts `max_iter`, the exception reports the maximum shell
+charge residual and `tol` in scientific notation (electrons).
 
 For weakly coupled groups of atoms, CPU GFN1 can estimate the initial
 charges with smaller orbital solves. These steps count toward
-`last_scc_iterations()` and use at most half of `max_scc`, capped at 16.
-Only a full molecular solve can satisfy `scc_tol`. Atom ordering can
+`last_scc_iterations()` and use at most half of `max_iter`, capped at 16.
+Only a full molecular solve can satisfy `tol`. Atom ordering can
 affect which groups the predictor finds and how many iterations it takes.
 
 ### Open shells
@@ -211,7 +211,7 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
    mixing uses the fraction `mix_beta`. For \(M\) shells, both backends retain up
    to \(\min(16, \max(6, \lfloor\sqrt{M}\rfloor))\) residuals.
    Both require \(\max|\Delta q_{\mathrm{shell}}| <
-   \texttt{scc\_tol}\). Equality requires another iteration. A negative or
+   \texttt{tol}\). Equality requires another iteration. A negative or
    nonfinite residual stops the calculation with an error before results
    are published. Use spin-summed occupations in both the density and energy-weighted density.
 4. **Repulsion.**
@@ -225,13 +225,12 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
 
 Parameter path: static tables → D3 exponential CN → shifted atomic levels
 \(\varepsilon_{A\ell}\) → \(H/S\) → generalized eigen → Mulliken shell \(q\) →
-Anderson SCC → repulsion/D3 → \(E/F\), with parameters as members of `GFN1`
-and static H/C/N/O tables (tblite `gfn1.f90` / xtb `param_gfn1-xtb.txt`) in
+Anderson SCC → repulsion/D3 → \(E/F\), with the static H/C/N/O tables (tblite `gfn1.f90` / xtb `param_gfn1-xtb.txt`) in
 `basis_data/gfn1_tables.h`. Unsupported \(Z\) throws.
 
 | Path | Role |
 | ---- | ---- |
-| `gfn1.h` | Public `GFN1` (`charge`, `multiplicity`, `scc_tol`) |
+| `gfn1.h` | Public `GFN1` (`charge`, `multiplicity`, `electronic_temperature`, `set_convergence`) |
 | `gfn1_tables.h` | Static GFN1 H/C/N/O rows + global scales |
 | `src/cpu/semiempirical/gfn1.cpp` | Stewart overlap / EHT+SCC / rep / D3 / analytic \(\nabla E\) (private) |
 | `tests/cpu/semiempirical/test_gfn1.cpp` | Unit: tables, Z throw, finite \(E\), analytic-vs-FD + net-force invariance |
@@ -298,7 +297,7 @@ asserts
 
 against an offline xtb `--gfn 1` pin (−4.274232224875 Ha). The corrected cubic term
 and molecular dispersion give the zero-temperature xtb 6.8.0 reference
-of −116.30778402676677 eV within 2 × 10⁻¹¹ eV at `scc_tol = 1e-11`.
+of −116.30778402676677 eV within 2 × 10⁻¹¹ eV at `tol = 1e-11`.
 Historical wall ratio:
 \(T_{\mathrm{ATV}}/T_{\mathrm{xtb}} = 0.5 \le 10\).
 
@@ -311,7 +310,7 @@ Historical wall ratio:
 | Cell | cubic 20 Å on ATV (isolated; xtb molecular) |
 | Basis | 12 AOs (C 2s2p + 4×H 1s2s), 10 shells, 8 electrons |
 | Forces | not requested (`run`) |
-| SCC | `scc_tol = 1e-8`, `max_scc = 80` |
+| SCC | `tol = 1e-8`, `max_iter = 80` |
 
 Occupation is integer: the CH₄ HOMO–LUMO gap is ~10 eV, so xtb's 300 K Fermi
 fill is integer here.
@@ -320,11 +319,11 @@ fill is integer here.
 const double s = 1.09 / std::sqrt(3.0);   // H at (±s, ±s, ±s), C at origin
 frame.box = cpu::Box::cubic(20.0);
 cpu::semiempirical::GFN1 gfn1;
-gfn1.scc_tol = 1e-8;
-gfn1.max_scc = 80;
+gfn1.set_convergence(1e-8);
+gfn1.set_max_iter(80);
 gfn1.calc_energy(frame);
 const double e_eV = frame.meta.get(kEnergy);  // [eV]
-// gfn1.last_scc_residual() < gfn1.scc_tol is gated
+// gfn1.last_scc_residual() < gfn1.tol() is gated
 ```
 
 ### Validation (vs xtb)
@@ -349,7 +348,7 @@ Public pin: **−116.30778398 eV**.
 | -------- | ---------------: | --------: | --- | ----- |
 | \(E_{\mathrm{tot}}\) | **−116.30778398 eV** | **−4.274232224875 Ha** | **0.02 eV** | gate `\|E − pin\| ≤ 0.02` |
 | Zero-temperature pin | −116.30778402676677 eV | xtb 6.8.0 | 0.0001 eV | Full thermal comparison |
-| SCC residual | \(<\) `scc_tol` | 9 iter (xtb) | `1e-8` e | gated |
+| SCC residual | \(<\) `tol` | 9 iter (xtb) | `1e-8` e | gated |
 | Finite energy | required | — | finite | gated |
 
 The archived 6.7.1 methane gate remains 0.02 eV. The 6.8.0 comparison
@@ -412,7 +411,7 @@ ATV’s own \(E\) (\(h=10^{-4}\) Å) as an identity gate.
 
 Isolated H₂O, **off-equilibrium** so \(\|F\|\neq 0\), closed shell,
 `charge = 0`, cubic 20 Å cell (isolated; min-image present, images not
-engaged). SCC at class defaults `scc_tol = 1e-8`, `max_scc = 250`.
+engaged). SCC at class defaults `tol = 1e-8`, `max_iter = 250`.
 Masses 15.999 (O) / 1.008 (H) amu.
 
 | Atom | \(Z\) | \(x\) [Å] | \(y\) [Å] | \(z\) [Å] |

@@ -23,7 +23,7 @@ struct PopulationSolve
     cuda::Frame frame{};
     cudaStream_t stream = nullptr;
     explicit PopulationSolve(const cpu::semiempirical::AM1& am1)
-        : method(am1), w(ATV::semiempirical::SemiEmpiricalMethod::AM1, am1.charge)
+        : method(am1), w(ATV::semiempirical::SemiEmpiricalMethod::AM1, am1.charge())
     {
     }
 
@@ -40,10 +40,9 @@ struct PopulationSolve
         ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
         frame = cpu::to_cuda(source);
         w.ensure(frame, stream);
-        w.criterion.density_tol = method.density_tol;
-        w.criterion.energy_tol = method.energy_tol;
+        w.criterion.set_tolerances(method.density_tol(), method.energy_tol());
         w.capture(frame, stream);
-        w.prepare(frame, stream, method.max_iter);
+        w.prepare(frame, stream, method.max_iter());
     }
 
     NDDOResult& calc_energy(const cpu::Frame& source)
@@ -69,9 +68,6 @@ AM1BCCCharges::AM1BCCCharges(const cpu::semiempirical::AM1& method, std::string_
     : method_(method), correction_(correction)
 {
     ATV::semiempirical::internal::configure_am1_bcc(method_, correction_);
-    if (method.max_iter <= 0 || !std::isfinite(method.density_tol) || method.density_tol <= 0 ||
-        !std::isfinite(method.energy_tol) || method.energy_tol <= 0)
-        throw std::invalid_argument("CUDA AM1-BCC requires positive finite SCF controls");
 }
 
 std::vector<double> AM1BCCCharges::assign(molrs::FrameRef& molecule)

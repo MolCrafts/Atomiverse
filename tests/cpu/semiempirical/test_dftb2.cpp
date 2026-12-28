@@ -1,14 +1,16 @@
 /// @file tests/cpu/semiempirical/test_dftb2.cpp
 /// @brief Unit tests of `cpu::semiempirical::DFTB2` (cpu/semiempirical/dftb2.h)
-///        on the static mio SK tables (H/C/N/O): construction, the refusals of
-///        `calc_energy()` / `calc_forces()` / `td_casida()` (SK set, spin constants,
+///        on the static mio SK tables (H/C/N/O): construction, setters, the refusals of
+///        `calc_energy()` / `calc_forces()` / `td_casida()` (spin constants,
 ///        shell-resolved spin, basis, coordinates, elements), the published
 ///        energy and forces, and the object layout the Python binding relies
 ///        on. Table pins: basis_data/test_dftb_mio_tables.cpp.
 
+#include <array>
 #include <cmath>
 #include <exception>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -18,6 +20,7 @@
 #include "atomiverse/core/plan.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/component/component.h"
+#include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
@@ -60,7 +63,7 @@ cpu::Frame make_o2(double r = 1.21)
 ///        so the first cycle is already the solution.
 DFTB2 one_cycle(DFTB2 d)
 {
-    d.max_scc = 1;
+    d.set_max_iter(1);
     return d;
 }
 
@@ -68,32 +71,152 @@ DFTB2 one_cycle(DFTB2 d)
 
 // ── Construction ──────────────────────────────────────
 
-TEST(DFTB2, ConstructorStoresSkSetChargeMultiplicity)
+TEST(DFTB2, ConstructorStoresIdentity)
 {
     const DFTB2 d{DftbSkSet::MioSketch};
-    EXPECT_EQ(d.sk_set, DftbSkSet::MioSketch);
-    EXPECT_EQ(d.electronic_temperature, 0);
-    EXPECT_EQ(d.charge, 0);
-    EXPECT_EQ(d.multiplicity, 1);
-    const DFTB2 t{DftbSkSet::ThreeOb, /*charge=*/-1, /*multiplicity=*/2};
-    EXPECT_EQ(t.sk_set, DftbSkSet::ThreeOb);
-    EXPECT_EQ(t.charge, -1);
-    EXPECT_EQ(t.multiplicity, 2);
+    EXPECT_EQ(d.sk_set(), DftbSkSet::MioSketch);
+    EXPECT_EQ(d.boundary(), DftbBoundary::lattice);
+    EXPECT_EQ(d.electronic_temperature(), 0);
+    EXPECT_EQ(d.charge(), 0);
+    EXPECT_EQ(d.multiplicity(), 1);
+    const DFTB2 t{DftbSkSet::MioSketch, DftbBoundary::cluster, /*charge=*/-1, /*multiplicity=*/2};
+    EXPECT_EQ(t.boundary(), DftbBoundary::cluster);
+    EXPECT_EQ(t.charge(), -1);
+    EXPECT_EQ(t.multiplicity(), 2);
+}
+
+TEST(DFTB2, ConstructorRejectsUnsupportedThreeObSystem)
+{
+    EXPECT_NO_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster));
+    EXPECT_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::lattice), std::invalid_argument);
+    EXPECT_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster, 1), std::invalid_argument);
+    EXPECT_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster, 0, 3), std::invalid_argument);
+}
+
+TEST(DFTB2, ConstructorRejectsMultiplicityBelowOne)
+{
+    EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 0), std::invalid_argument);
 }
 
 TEST(DFTB2, ConstructorRejectsInvalidElectronicTemperature)
 {
     for (double temperature : {-1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
-        EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, 0, 1, temperature), std::invalid_argument);
-    EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, 0, 3, 300), std::invalid_argument);
+        EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 1, temperature), std::invalid_argument);
+    EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 3, 300), std::invalid_argument);
+    EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 1, 300), std::invalid_argument);
 }
-TEST(DFTB2, RunRejectsThermalOnSiteCorrection)
+
+TEST(DFTB2, SetSpinRejectsUnsupportedCombinations)
 {
-    DFTB2 method{DftbSkSet::MioSketch, 0, 1, 300};
-    method.boundary = DftbBoundary::cluster;
-    method.u_eff[8] = 1;
-    auto frame = make_o2();
-    EXPECT_THROW(method.calc_energy(frame), std::invalid_argument);
+    std::array<double, 96> u{};
+    u[8] = 1;
+    DFTB2 thermal{DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 1, 300};
+    EXPECT_THROW(thermal.set_spin({}, false, u), std::invalid_argument);
+    EXPECT_THROW(thermal.set_spin({}, true), std::invalid_argument);
+    DFTB2 threeob{DftbSkSet::ThreeOb, DftbBoundary::cluster};
+    EXPECT_THROW(threeob.set_spin({}, false, u), std::invalid_argument);
+    DFTB2 lattice{DftbSkSet::MioSketch};
+    qm::expect_throw_has<std::invalid_argument>([&] { lattice.set_spin(basis_data::kDftbSpinConstantsPbeHa, true); },
+                                                {"boundary=cluster"});
+}
+
+TEST(DFTB2, SetSpinRejectsInvalidHubbardParameter)
+{
+    DFTB2 d{DftbSkSet::MioSketch, DftbBoundary::cluster};
+    for (double value : {-1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+    {
+        std::array<double, 96> u{};
+        u[8] = value;
+        EXPECT_THROW(d.set_spin({}, false, u), std::invalid_argument);
+    }
+    EXPECT_TRUE(d.provides_system_stress());
+}
+
+TEST(DFTB2, SetSpinTakesEffectOnAPreparedMethod)
+{
+    auto f = make_o2();
+    DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 3});
+    d.set_spin(basis_data::kDftbSpinConstantsPbeHa);
+    d.calc_energy(f);
+    const double pbe = d.last_energy();
+    d.set_spin(basis_data::kDftbSpinConstantsLdaHa);
+    d.calc_energy(f);
+    EXPECT_GT(std::abs(d.last_energy() - pbe), 1e-6);
+}
+
+TEST(DFTB2, SetKPointsRejectsEmptyAxisAndClusterMesh)
+{
+    DFTB2 lattice{DftbSkSet::MioSketch};
+    EXPECT_THROW(lattice.set_k_points({.mesh = {1, 0, 1}}), std::invalid_argument);
+    EXPECT_EQ(lattice.k_points().mesh, (std::array<int, 3>{1, 1, 1}));
+    DFTB2 cluster{DftbSkSet::MioSketch, DftbBoundary::cluster};
+    EXPECT_THROW(cluster.set_k_points({.mesh = {1, 2, 1}}), std::invalid_argument);
+}
+
+TEST(DFTB2, SetKPointsShiftsAnEvenMeshToGamma)
+{
+    // With hopping along x, two points sample 0 and 1/2 with Γ and ±1/4
+    // without. Three points contain Γ either way.
+    auto f = qm::make_h2(0.74);
+    f.box = cpu::Box::orthorhombic(3.0, 20.0, 20.0);
+    const auto energy = [&](int n, bool gamma, bool folded) {
+        DFTB2 d{DftbSkSet::MioSketch};
+        d.set_k_points({.mesh = {n, 1, 1}, .gamma_centered = gamma, .time_reversal = folded});
+        d.calc_energy(f);
+        return d.last_energy();
+    };
+    EXPECT_GT(std::abs(energy(2, true, true) - energy(2, false, true)), 1e-4);
+    EXPECT_NEAR(energy(2, true, true), energy(2, true, false), 1e-10);
+    EXPECT_DOUBLE_EQ(energy(3, true, true), energy(3, false, true));
+}
+
+TEST(DFTB2, SetDispersionRejectsInvalidParameters)
+{
+    DFTB2 d{DftbSkSet::MioSketch};
+    EXPECT_THROW(d.set_dispersion(DftbD3{.cutoff = 0}), std::invalid_argument);
+    EXPECT_THROW(d.set_dispersion(DftbD3{.s8 = std::numeric_limits<double>::quiet_NaN()}), std::invalid_argument);
+    EXPECT_FALSE(d.dispersion());
+    DFTB2 thermal{DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 1, 300};
+    EXPECT_THROW(thermal.set_dispersion(DftbD3{.periodic = true}), std::invalid_argument);
+}
+
+TEST(DFTB2, SetDispersionTakesEffectOnAPreparedMethod)
+{
+    auto f = qm::make_water();
+    cpu::Context ctx;
+    DFTB2 d{DftbSkSet::MioSketch, DftbBoundary::cluster};
+    d.build({ctx, f});
+    d.launch({ctx, f, 0, 0});
+    EXPECT_EQ(d.last_e_disp(), 0);
+    d.set_dispersion(DftbD3{.three_body = true});
+    d.launch({ctx, f, 0, 0});
+    const double three_body = d.last_e_disp();
+    EXPECT_NE(three_body, 0);
+    d.set_dispersion(DftbD3{});
+    d.launch({ctx, f, 0, 0});
+    EXPECT_NE(d.last_e_disp(), three_body);
+    d.set_dispersion(std::nullopt);
+    d.launch({ctx, f, 0, 0});
+    EXPECT_EQ(d.last_e_disp(), 0);
+}
+
+TEST(DFTB2, SetEwaldRejectsInvalidValues)
+{
+    DFTB2 d{DftbSkSet::MioSketch};
+    EXPECT_THROW(d.set_ewald(0), std::invalid_argument);
+    EXPECT_THROW(d.set_ewald(std::numeric_limits<double>::infinity()), std::invalid_argument);
+    EXPECT_THROW(d.set_ewald(10, 1), std::invalid_argument);
+    EXPECT_EQ(d.ewald_cutoff(), 10);
+    EXPECT_EQ(d.ewald_accuracy(), 1e-8);
+}
+
+TEST(DFTB2, SetPredictorRejectsNegativeOrder)
+{
+    DFTB2 d{DftbSkSet::MioSketch};
+    EXPECT_FALSE(d.predictor_order());
+    EXPECT_THROW(d.set_predictor(-1), std::invalid_argument);
+    d.set_predictor(2);
+    EXPECT_EQ(d.predictor_order(), 2);
 }
 
 TEST(DFTB2, ComponentBaseSharesObjectAddress)
@@ -108,19 +231,11 @@ TEST(DFTB2, ComponentBaseSharesObjectAddress)
 
 // ── run(): admission ───────────────────────────────────────────────────
 
-TEST(DFTB2, RunRejectsUnsetSkSet)
-{
-    auto f = qm::make_h2();
-    DFTB2 d{DftbSkSet::Unset};
-    qm::expect_throw_has<std::exception>([&] { d.calc_energy(f); }, {"sk_set"});
-}
-
 TEST(DFTB2, RunRejectsOverfilledBasisBeforeDiagonalization)
 {
     auto frame = qm::make_h2();
     frame.meta.get(kEnergy) = 123.0;
-    DFTB2 method{DftbSkSet::MioSketch, -4};
-    method.boundary = DftbBoundary::cluster;
+    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster, -4};
     EXPECT_THROW(method.calc_energy(frame), std::runtime_error);
     EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), 123.0);
     EXPECT_FALSE(method.converged());
@@ -130,8 +245,8 @@ TEST(DFTB2, RunRejectsOverfilledBasisBeforeDiagonalization)
 TEST(DFTB2, RunClosedShellNeedsNoSpinConstants)
 {
     auto f = qm::make_h2();
-    DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch, /*charge=*/0, /*multiplicity=*/1});
-    EXPECT_TRUE(d.spin_w_ha.empty());
+    DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch});
+    EXPECT_TRUE(d.spin_w_ha().empty());
     EXPECT_NO_THROW(d.calc_energy(f));
     EXPECT_TRUE(std::isfinite(d.last_energy()));
 }
@@ -139,18 +254,17 @@ TEST(DFTB2, RunClosedShellNeedsNoSpinConstants)
 TEST(DFTB2, RunClosedShellIgnoresShellResolvedSpin)
 {
     auto f = qm::make_h2();
-    DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch, /*charge=*/0, /*multiplicity=*/1});
-    d.shell_resolved_spin = true;
+    DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster});
+    d.set_spin({}, /*shell_resolved=*/true);
     EXPECT_NO_THROW(d.calc_energy(f));
 }
 
 TEST(DFTB2, RunRejectsOpenShellWithoutSpinConstants)
 {
     auto f = make_o2();
-    DFTB2 d{DftbSkSet::MioSketch, /*charge=*/0, /*multiplicity=*/3};
-    d.boundary = DftbBoundary::cluster;
+    DFTB2 d{DftbSkSet::MioSketch, DftbBoundary::cluster, /*charge=*/0, /*multiplicity=*/3};
     qm::expect_throw_has<std::invalid_argument>([&] { d.calc_energy(f); },
-                                                {"spin_w_ha", "d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;"});
+                                                {"spin constants", "set_spin(basis_data::kDftbSpinConstantsPbeHa)"});
 }
 
 // O2 has equal atomic spins already at the first iteration. Its opposite
@@ -158,31 +272,18 @@ TEST(DFTB2, RunRejectsOpenShellWithoutSpinConstants)
 TEST(DFTB2, RunRejectsUnconvergedShellRedistribution)
 {
     auto f = make_o2();
-    DFTB2 d{DftbSkSet::MioSketch, 0, 3};
-    d.boundary = DftbBoundary::cluster;
-    d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
-    d.shell_resolved_spin = true;
-    d.max_scc = 1;
+    DFTB2 d{DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 3};
+    d.set_spin(basis_data::kDftbSpinConstantsPbeHa, /*shell_resolved=*/true);
+    d.set_max_iter(1);
     qm::expect_throw_has<std::runtime_error>([&] { d.calc_energy(f); }, {"SCC did not converge"});
-}
-
-TEST(DFTB2, RunRejectsPeriodicShellSpin)
-{
-    auto f = make_o2();
-    DFTB2 d{DftbSkSet::MioSketch, 0, 3};
-    d.boundary = DftbBoundary::lattice;
-    d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
-    d.shell_resolved_spin = true;
-    qm::expect_throw_has<std::runtime_error>([&] { d.calc_energy(f); }, {"mio cluster"});
 }
 
 TEST(DFTB2, RunAcceptsOpenShellWithSpinConstants)
 {
     auto f = make_o2();
-    DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch, /*charge=*/0, /*multiplicity=*/3});
-    d.boundary = DftbBoundary::cluster;
-    d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
-    EXPECT_FALSE(d.shell_resolved_spin);
+    DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster, /*charge=*/0, /*multiplicity=*/3});
+    d.set_spin(basis_data::kDftbSpinConstantsPbeHa);
+    EXPECT_FALSE(d.shell_resolved_spin());
     EXPECT_NO_THROW(d.calc_energy(f));
 }
 
@@ -195,10 +296,8 @@ TEST(DFTB2, BuildOnReservesAtomicSpinStorageForResolvedShells)
     runtime.load(outer);
     runtime.set_frame(frame);
     runtime.build_components();
-    DFTB2 d{DftbSkSet::MioSketch, 1, 2};
-    d.boundary = DftbBoundary::cluster;
-    d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
-    d.shell_resolved_spin = true;
+    DFTB2 d{DftbSkSet::MioSketch, DftbBoundary::cluster, 1, 2};
+    d.set_spin(basis_data::kDftbSpinConstantsPbeHa, /*shell_resolved=*/true);
     d.build_on(runtime);
     EXPECT_GE(d.last_mulliken_spin().capacity(), 3u);
     EXPECT_TRUE(d.last_mulliken_spin().empty());
@@ -213,8 +312,7 @@ TEST(DFTB2, ForcesRejectsNonfiniteCoordinatesBeforeScc)
     auto frame = qm::make_h2();
     frame.span(kAtom_x)[0] = std::numeric_limits<double>::quiet_NaN();
     frame.meta.get(kEnergy) = 123.0;
-    DFTB2 method{DftbSkSet::MioSketch};
-    method.boundary = DftbBoundary::cluster;
+    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster};
     EXPECT_THROW(method.calc_forces(frame), std::invalid_argument);
     EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), 123.0);
     EXPECT_FALSE(method.converged());
@@ -247,7 +345,7 @@ TEST(DFTB2, ForcesMatchesDftbPlusH2Energy)
     // Unit tol is looser than the regression (1e-3).
     auto f = qm::make_h2(0.74);
     DFTB2 dftb = one_cycle(DFTB2{DftbSkSet::MioSketch});
-    dftb.scc_tol = 1e-8;
+    dftb.set_convergence(1e-8);
     dftb.calc_forces(f);
     constexpr double kPin = -18.36635052;
     EXPECT_NEAR(dftb.last_energy(), kPin, 5e-3);
@@ -260,9 +358,8 @@ TEST(DFTB2, ForcesUsesOnlyCentralPairsForClusters)
         auto large = qm::make_h2(0.74);
         auto small = qm::make_h2(0.74);
         small.box = cpu::Box::cubic(1.48);
-        DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch, 0, multiplicity});
-        d.boundary = DftbBoundary::cluster;
-        d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
+        DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster, 0, multiplicity});
+        d.set_spin(basis_data::kDftbSpinConstantsPbeHa);
         d.calc_forces(large);
         const double rep = d.last_e_rep();
         const double energy = d.last_energy();
@@ -277,15 +374,14 @@ TEST(DFTB2, RunIncludesRepulsiveImagesForLattices)
 {
     auto f = qm::make_h2(0.74);
     f.box = cpu::Box::cubic(1.48);
-    DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch});
-    d.boundary = DftbBoundary::cluster;
-    d.calc_energy(f);
-    const double isolated = d.last_e_rep();
-    d.boundary = DftbBoundary::lattice;
-    d.calc_energy(f);
+    DFTB2 cluster = one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster});
+    cluster.calc_energy(f);
+    const double isolated = cluster.last_e_rep();
+    DFTB2 lattice = one_cycle(DFTB2{DftbSkSet::MioSketch});
+    lattice.calc_energy(f);
     // Only the central bond and its equal-length image lie within 2.08 bohr.
     ASSERT_GT(std::abs(isolated), 1e-6);
-    EXPECT_NEAR(d.last_e_rep(), 2 * isolated, 1e-12);
+    EXPECT_NEAR(lattice.last_e_rep(), 2 * isolated, 1e-12);
 }
 
 // ── td_casida(): admission ─────────────────────────────────────────────
@@ -293,9 +389,8 @@ TEST(DFTB2, RunIncludesRepulsiveImagesForLattices)
 TEST(DFTB2, TdCasidaUsesRestrictedFullResponse)
 {
     auto f = qm::make_h2();
-    DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch});
-    d.boundary = DftbBoundary::cluster;
-    d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
+    DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster});
+    d.set_spin(basis_data::kDftbSpinConstantsPbeHa);
     const auto t = d.td_casida(f, 1, TdDftbChannel::triplet);
     ASSERT_EQ(t.n_pair, 1);
     const double gap = t.ks_gap_ev.at(0);
@@ -310,8 +405,7 @@ TEST(DFTB2, TdCasidaUsesRestrictedFullResponse)
 TEST(DFTB2, TdCasidaNormalizesLengthDipoleAndStrength)
 {
     auto f = qm::make_h2(0.74);
-    DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch});
-    d.boundary = DftbBoundary::cluster;
+    DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster});
     const auto s = d.td_casida(f, 1);
     const double dipole =
         0.74 * std::abs(s.transition_charge.at(0)) * std::sqrt(2 * s.ks_gap_ev.at(0) / s.energy_ev.at(0));
@@ -361,21 +455,17 @@ TEST(CasidaRoots, ConstructorSelectsLowestEigenpairsByChannel)
 TEST(DFTB2, TdCasidaRejectsTripletWithoutSpinConstants)
 {
     auto f = qm::make_h2();
-    DFTB2 d{DftbSkSet::MioSketch};
-    d.boundary = DftbBoundary::cluster;
+    DFTB2 d{DftbSkSet::MioSketch, DftbBoundary::cluster};
     qm::expect_throw_has<std::invalid_argument>([&] { d.td_casida(f, 1, TdDftbChannel::triplet); },
-                                                {"spin_w_ha", "d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;"});
+                                                {"spin constants", "set_spin(basis_data::kDftbSpinConstantsPbeHa)"});
 }
 
 TEST(DFTB2, TdCasidaRejectsShellResolvedSpin)
 {
     auto f = qm::make_h2();
-    DFTB2 d{DftbSkSet::MioSketch};
-    d.boundary = DftbBoundary::cluster;
-    d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
-    d.shell_resolved_spin = true;
-    qm::expect_throw_has<std::runtime_error>([&] { d.td_casida(f, 1, TdDftbChannel::triplet); },
-                                             {"dftb-shell-resolved-spin"});
+    DFTB2 d{DftbSkSet::MioSketch, DftbBoundary::cluster};
+    d.set_spin(basis_data::kDftbSpinConstantsPbeHa, /*shell_resolved=*/true);
+    qm::expect_throw_has<std::runtime_error>([&] { d.td_casida(f, 1, TdDftbChannel::triplet); }, {"shell-resolved"});
 }
 
 TEST(DFTB2, StressGammaReturnsTensorShear)
@@ -386,15 +476,14 @@ TEST(DFTB2, StressGammaReturnsTensorShear)
     f.span(kAtom_z)[1] = 0.6;
     for (auto sk : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb})
     {
-        DFTB2 d = one_cycle(DFTB2{sk});
         for (auto boundary : {DftbBoundary::cluster, DftbBoundary::lattice})
         {
             if (sk == DftbSkSet::ThreeOb && boundary == DftbBoundary::lattice)
                 continue;
-            d.boundary = boundary;
+            DFTB2 d = one_cycle(DFTB2{sk, boundary});
             for (bool dispersion : {false, true})
             {
-                d.d3 = dispersion;
+                d.set_dispersion(dispersion ? std::optional(DftbD3{}) : std::nullopt);
                 const auto s = d.calc_stress(f);
                 ASSERT_GT(std::abs(s[0]), 1e-6);
                 EXPECT_NEAR(s[1], s[0], 1e-12);
@@ -414,10 +503,10 @@ TEST(DFTB2, StressMultiKReturnsTensorShear)
     f.span(kAtom_y)[1] = -0.6;
     f.span(kAtom_z)[1] = 0.6;
     DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch});
-    d.k_mesh = {3, 1, 1};
+    d.set_k_points({.mesh = {3, 1, 1}});
     for (bool dispersion : {false, true})
     {
-        d.d3 = dispersion;
+        d.set_dispersion(dispersion ? std::optional(DftbD3{}) : std::nullopt);
         const auto s = d.calc_stress(f);
         ASSERT_GT(std::abs(s[0]), 1e-6);
         EXPECT_NEAR(s[3], -s[0], 1e-12);
@@ -426,21 +515,50 @@ TEST(DFTB2, StressMultiKReturnsTensorShear)
     }
 }
 
-TEST(DFTB2, RunRejectsMultiKCluster)
+TEST(DFTB2, StressOpenShellMultiKMatchesStrainDerivative)
 {
-    auto f = qm::make_h2();
-    DFTB2 d{DftbSkSet::MioSketch};
-    d.boundary = DftbBoundary::cluster;
-    d.k_mesh = {1, 2, 1};
-    EXPECT_THROW(d.calc_energy(f), std::runtime_error);
+    // Each atom overlaps with its own images. The spin potential acts on
+    // those bonds too.
+    const std::array<double, 3> cell{3.2, 3.0, 3.4};
+    const auto strained = [&](double xx, double yy) {
+        auto f = make_o2(1.21 * (1 + xx));
+        f.box = cpu::Box::orthorhombic(cell[0] * (1 + xx), cell[1] * (1 + yy), cell[2]);
+        return f;
+    };
+    const auto method = [] {
+        DFTB2 d{DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 3};
+        d.set_spin(basis_data::kDftbSpinConstantsPbeHa);
+        d.set_k_points({.mesh = {2, 1, 1}});
+        d.set_convergence(1e-11);
+        d.set_max_iter(500);
+        return d;
+    };
+    const auto energy = [&](double xx, double yy) {
+        auto f = strained(xx, yy);
+        DFTB2 d = method();
+        d.calc_energy(f);
+        return d.last_energy();
+    };
+    auto f = strained(0, 0);
+    const auto stress = method().calc_stress(f);
+    constexpr double h = 1e-4;
+    const double volume = cell[0] * cell[1] * cell[2];
+    EXPECT_NEAR(stress[0], (energy(-h, 0) - energy(h, 0)) / (2 * h * volume), 1e-6);
+    EXPECT_NEAR(stress[1], (energy(0, -h) - energy(0, h)) / (2 * h * volume), 1e-6);
 }
 
-TEST(DFTB2, ConstructorMovesAtmOption)
+TEST(DFTB2, ConstructorMovesParameters)
 {
-    DFTB2 original{DftbSkSet::MioSketch};
-    EXPECT_FALSE(original.d3_atm);
-    original.d3_atm = true;
-    DFTB2 moved{std::move(original)};
-    EXPECT_TRUE(moved.d3_atm);
-    EXPECT_FALSE(moved.d3);
+    DFTB2 original{DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 3};
+    original.set_dispersion(DftbD3{.three_body = true});
+    original.set_k_points({.mesh = {2, 1, 1}});
+    original.set_spin(basis_data::kDftbSpinConstantsPbeHa);
+    original.set_convergence(1e-9);
+    const DFTB2 moved{std::move(original)};
+    ASSERT_TRUE(moved.dispersion());
+    EXPECT_TRUE(moved.dispersion()->three_body);
+    EXPECT_EQ(moved.k_points().mesh[0], 2);
+    EXPECT_EQ(moved.multiplicity(), 3);
+    EXPECT_FALSE(moved.spin_w_ha().empty());
+    EXPECT_EQ(moved.tol(), 1e-9);
 }

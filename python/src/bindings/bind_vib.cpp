@@ -104,7 +104,7 @@ struct VibHandle final : python::HessianHandle<cpu::vib::Hessian>
 #ifdef ATV_HAS_SEMIEMPIRICAL
     /// @brief Append the AM1 semiempirical method as the force source.
     ///
-    /// Handed the method itself; a fresh copy of its five SCF settings is
+    /// Handed the method itself; an idle copy with its settings is
     /// mounted as the nested force source (the Hessian's force phase
     /// requests gradients).
     ///
@@ -112,8 +112,7 @@ struct VibHandle final : python::HessianHandle<cpu::vib::Hessian>
     void set_evaluator_am1(const cpu::semiempirical::AM1& method)
     {
         require_configurable_("set_evaluator");
-        driver.set_evaluator(cpu::semiempirical::AM1{method.charge, method.multiplicity, method.max_iter,
-                                                     method.density_tol, method.energy_tol});
+        driver.set_evaluator(cpu::semiempirical::AM1(method));
     }
 
     /// @brief Mount an independent ground-state IPEA force evaluator.
@@ -121,10 +120,10 @@ struct VibHandle final : python::HessianHandle<cpu::vib::Hessian>
     void set_evaluator_ipea(const cpu::semiempirical::IPEA& method)
     {
         require_configurable_("set_evaluator");
-        cpu::semiempirical::IPEA evaluator{method.charge, method.multiplicity};
-        evaluator.scc_tol = method.scc_tol;
-        evaluator.max_scc = method.max_scc;
-        evaluator.mix_beta = method.mix_beta;
+        cpu::semiempirical::IPEA evaluator{method.charge(), method.multiplicity()};
+        evaluator.set_convergence(method.tol());
+        evaluator.set_max_iter(method.max_iter());
+        evaluator.set_mixing(method.mix_beta());
         driver.set_evaluator(std::move(evaluator));
     }
 #endif

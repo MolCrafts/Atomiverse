@@ -8,31 +8,23 @@
 
 namespace ATV::cpu::semiempirical
 {
-MNDO::MNDO(int charge_, int multiplicity_, int max_iter_, double density_tol_, double energy_tol_)
-    : charge(charge_), multiplicity(multiplicity_), max_iter(max_iter_), density_tol(density_tol_),
-      energy_tol(energy_tol_)
+MNDO::MNDO(int charge, int multiplicity)
+    : NddoMethod(ATV::semiempirical::SemiEmpiricalMethod::MNDO, charge, multiplicity)
 {
 }
 
 MNDO::~MNDO() = default;
 
-MNDO::MNDO(MNDO&& other)
-    : NddoMethod(std::move(other)), charge(other.charge), multiplicity(other.multiplicity), max_iter(other.max_iter),
-      density_tol(other.density_tol), energy_tol(other.energy_tol), engine_(std::move(other.engine_))
+// NOLINTNEXTLINE(bugprone-unsafe-to-allow-exceptions): a method that is solving refuses the move
+MNDO::MNDO(MNDO&& other) noexcept(false)
+    : NddoMethod(static_cast<NddoMethod&&>(other)), engine_(std::move(other.engine_))
 {
 }
 
 void MNDO::sync_engine_()
 {
     discard_evaluation();
-    NDDOConfig c;
-    c.method = ATV::semiempirical::SemiEmpiricalMethod::MNDO;
-    c.charge = charge;
-    c.multiplicity = multiplicity;
-    c.max_iter = max_iter;
-    c.density_tol = density_tol;
-    c.energy_tol = energy_tol;
-    engine_ = std::make_unique<NDDOSolver>(c);
+    engine_ = std::make_unique<NDDOSolver>(method(), charge(), multiplicity());
 }
 void MNDO::build(const cpu::Frame& reference)
 {
@@ -49,7 +41,7 @@ MNDOResult& MNDO::calc_energy(const cpu::Frame& frame)
 {
     if (!engine_ || !engine_->built())
         build(frame);
-    engine_->set_scf_controls(max_iter, density_tol, energy_tol);
+    engine_->set_controls(*this);
     auto& result = drive_(*engine_, frame);
     engine_->commit_density();
     return result;
@@ -78,7 +70,7 @@ void MNDO::publish(cpu::Frame& frame, bool forces_requested, bool accumulate)
 {
     if (!engine_ || !engine_->built())
         build(frame);
-    engine_->set_scf_controls(max_iter, density_tol, energy_tol);
+    engine_->set_controls(*this);
     publish_(*engine_, frame, forces_requested, accumulate);
 }
 

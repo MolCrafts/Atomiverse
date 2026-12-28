@@ -8,31 +8,21 @@
 
 namespace ATV::cpu::semiempirical
 {
-RM1::RM1(int charge_, int multiplicity_, int max_iter_, double density_tol_, double energy_tol_)
-    : charge(charge_), multiplicity(multiplicity_), max_iter(max_iter_), density_tol(density_tol_),
-      energy_tol(energy_tol_)
+RM1::RM1(int charge, int multiplicity) : NddoMethod(ATV::semiempirical::SemiEmpiricalMethod::RM1, charge, multiplicity)
 {
 }
 
 RM1::~RM1() = default;
 
-RM1::RM1(RM1&& other)
-    : NddoMethod(std::move(other)), charge(other.charge), multiplicity(other.multiplicity), max_iter(other.max_iter),
-      density_tol(other.density_tol), energy_tol(other.energy_tol), engine_(std::move(other.engine_))
+// NOLINTNEXTLINE(bugprone-unsafe-to-allow-exceptions): a method that is solving refuses the move
+RM1::RM1(RM1&& other) noexcept(false) : NddoMethod(static_cast<NddoMethod&&>(other)), engine_(std::move(other.engine_))
 {
 }
 
 void RM1::sync_engine_()
 {
     discard_evaluation();
-    NDDOConfig c;
-    c.method = ATV::semiempirical::SemiEmpiricalMethod::RM1;
-    c.charge = charge;
-    c.multiplicity = multiplicity;
-    c.max_iter = max_iter;
-    c.density_tol = density_tol;
-    c.energy_tol = energy_tol;
-    engine_ = std::make_unique<NDDOSolver>(c);
+    engine_ = std::make_unique<NDDOSolver>(method(), charge(), multiplicity());
 }
 void RM1::build(const cpu::Frame& reference)
 {
@@ -49,7 +39,7 @@ RM1Result& RM1::calc_energy(const cpu::Frame& frame)
 {
     if (!engine_ || !engine_->built())
         build(frame);
-    engine_->set_scf_controls(max_iter, density_tol, energy_tol);
+    engine_->set_controls(*this);
     auto& result = drive_(*engine_, frame);
     engine_->commit_density();
     return result;
@@ -78,7 +68,7 @@ void RM1::publish(cpu::Frame& frame, bool forces_requested, bool accumulate)
 {
     if (!engine_ || !engine_->built())
         build(frame);
-    engine_->set_scf_controls(max_iter, density_tol, energy_tol);
+    engine_->set_controls(*this);
     publish_(*engine_, frame, forces_requested, accumulate);
 }
 

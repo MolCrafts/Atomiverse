@@ -64,7 +64,7 @@ void prepare_basis(Gfn1System& sys, const int* type, int n_at, int charge, int m
     {
         sys.el[static_cast<std::size_t>(a)] = &element_row(type[a]);
         n_elec += sys.el[a]->n_val;
-        capacity += 2 * sys.el[a]->n_ao;
+        capacity += 2 * static_cast<BigInt>(sys.el[a]->n_ao);
     }
     if (n_elec < 0 || n_elec > capacity)
         throw std::invalid_argument("GFN1: charge puts electron count outside orbital capacity");
@@ -110,12 +110,12 @@ struct ThermalScc
 {
     Gfn1System sys;
     SccOut out;
-    std::optional<internal::ChargeMixer> mixer;
+    std::unique_ptr<internal::ChargeMixer> mixer;
     std::vector<double> q_out, q_at, ao_shift;
     linalg::RealMatrix H;
     linalg::RealVector energies;
-    std::optional<internal::FactoredOrbitals> orbitals;
-    std::optional<internal::Gfn1Filling> filling;
+    std::unique_ptr<internal::FactoredOrbitals> orbitals;
+    std::unique_ptr<internal::Gfn1Filling> filling;
     internal::Gfn1Predictor predictor;
     int overlap_band = 0;
     double target = 0, tolerance = 0;
@@ -127,7 +127,7 @@ struct ThermalScc
     {
         const int n = sys.n_ao;
         predictor.resize(n);
-        orbitals.emplace(n);
+        orbitals = std::make_unique<internal::FactoredOrbitals>(n);
         energies.resize({static_cast<std::size_t>(n)});
         for (auto* matrix : {&H, &out.P, &out.W})
             matrix->resize(sys.S.shape());
@@ -136,7 +136,7 @@ struct ThermalScc
         q_at.resize(sys.n_at);
         out.V.resize(sys.n_sh);
         out.q.resize(sys.n_sh);
-        mixer.emplace(0.4, internal::gfn1_history_depth(sys.n_sh));
+        mixer = std::make_unique<internal::ChargeMixer>(0.4, internal::gfn1_history_depth(sys.n_sh));
         mixer->reset(sys.n_sh, 0.4);
         using ATV::scc::Phase;
         using internal::SccStep;
@@ -155,7 +155,7 @@ struct ThermalScc
                                  double v = 0;
                                  for (int j = 0; j < sys.n_sh; ++j)
                                  {
-                                     v += sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)] *
+                                     v += sys.gamma[static_cast<std::size_t>(i) * sys.n_sh + j] *
                                           q[static_cast<std::size_t>(j)];
                                  }
                                  const int ia = sys.sh[static_cast<std::size_t>(i)].atom;
@@ -254,13 +254,13 @@ struct ThermalScc
                 mixer->reset(sys.n_sh, relaxation);
         }
     }
-    void solve(Runtime& host, int max_scc, double scc_tol, double mix_beta, bool want_grad)
+    void solve(Runtime& host, int max_iter, double tol, double mix_beta, bool want_grad)
     {
-        if (max_scc < 0 || !std::isfinite(scc_tol) || !(scc_tol > 0))
+        if (max_iter < 0 || !std::isfinite(tol) || !(tol > 0))
             throw std::invalid_argument("GFN1: invalid SCC budget or tolerance");
-        target = scc_tol;
+        target = tol;
         relaxation = mix_beta;
-        predictor.start(sys, max_scc);
+        predictor.start(sys, max_iter);
         auto& q = out.q;
         std::ranges::fill(q, 0.);
         mixer->reset(sys.n_sh, mix_beta);
@@ -283,12 +283,12 @@ struct ThermalScc
         if (overlap_band + 128 >= sys.n_ao / 2)
             overlap_band = sys.n_ao - 1;
         out.residual = 0;
-        out.iterations = scc.run_nested(host.context(), host.frame(), max_scc);
+        out.iterations = scc.run_nested(host.context(), host.frame(), max_iter);
         if (!scc.converged())
         {
             throw std::runtime_error(fmt::format("GFN1: SCC did not converge in {} iterations (residual {:.12e} "
-                                                 "e >= scc_tol {:.12e}); raise max_scc or lower mix_beta",
-                                                 max_scc, out.residual, scc_tol));
+                                                 "e >= tol {:.12e}); raise max_iter or lower the mixing fraction",
+                                                 max_iter, out.residual, tol));
         }
 
         // H0 and its derivatives can extend beyond nonzero overlaps.
@@ -297,7 +297,7 @@ struct ThermalScc
         // At fixed N the occupation derivative cancels against -T dS.
         if (want_grad)
             filling->density(H, out.W, true);
-        out.entropy = filling->entropy;
+        out.entropy = filling->entropy();
 
         double e_h0 = 0;
         for (int mu = 0; mu < sys.n_ao; ++mu)
@@ -310,7 +310,7 @@ struct ThermalScc
         {
             for (int j = 0; j < sys.n_sh; ++j)
             {
-                e2 += 0.5 * q[static_cast<std::size_t>(i)] * sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)] *
+                e2 += 0.5 * q[static_cast<std::size_t>(i)] * sys.gamma[static_cast<std::size_t>(i) * sys.n_sh + j] *
                       q[static_cast<std::size_t>(j)];
             }
         }
@@ -351,7 +351,7 @@ struct GFN1::Workspace
             throw std::runtime_error("GFN1: rebuild after changing species");
         auto& sys = thermal.sys;
         update_geometry(sys, f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z), type, length);
-        thermal.solve(local ? *local : *ctx.runtime.exec.runtime, method.max_scc, method.scc_tol, method.mix_beta,
+        thermal.solve(local ? *local : *ctx.runtime.exec.runtime, method.max_iter(), method.tol(), method.mix_beta(),
                       want_grad);
         const double e_rep = repulsive_energy(sys, kPairTerms);
         // The compact table lacks C and N. Use the full molecular BJ
@@ -394,10 +394,11 @@ struct GFN1::Workspace
     }
 };
 
-GFN1::GFN1(int charge, int multiplicity, double kelvin)
-    : charge(charge), multiplicity(multiplicity), electronic_temperature(kelvin)
+GFN1::GFN1(int charge, int multiplicity, double electronic_temperature)
+    : SccControls("GFN1", 250, 0.4), charge_(charge), multiplicity_(multiplicity),
+      electronic_temperature_(electronic_temperature)
 {
-    electronic::internal::Gfn1Fermi::width(kelvin);
+    electronic::internal::Gfn1Fermi::width(electronic_temperature);
 }
 
 void GFN1::build(const BuildContext& ctx)
@@ -413,8 +414,9 @@ void GFN1::build(const BuildContext& ctx)
     try
     {
         auto& sys = w.thermal.sys;
-        prepare_basis(sys, type, n, charge, multiplicity);
-        w.thermal.filling.emplace(sys.n_ao, sys.n_occ, electronic_temperature, sys.unpaired);
+        prepare_basis(sys, type, n, charge_, multiplicity_);
+        w.thermal.filling =
+            std::make_unique<internal::Gfn1Filling>(sys.n_ao, sys.n_occ, electronic_temperature_, sys.unpaired);
     }
     catch (const std::logic_error&)
     {
@@ -441,7 +443,7 @@ void GFN1::build(const BuildContext& ctx)
     w.grad_ha_bohr.resize(n);
     w.forces.resize(n);
     occupations_.reserve(w.thermal.sys.n_ao);
-    charges_.reserve(n);
+    mutable_charges_().reserve(n);
     auto* host = ctx.runtime.exec.runtime;
     if (!host)
     {
@@ -471,8 +473,6 @@ void GFN1::launch(const LaunchContext& ctx)
         throw std::invalid_argument("GFN1: empty frame");
     if (!work_)
         throw std::logic_error("GFN1: build before launch");
-    if (!(mix_beta > 0.0) || mix_beta > 1.0)
-        throw std::invalid_argument("GFN1: mix_beta must be in (0, 1]");
     AccReal* fx = f.span(kAtom_fx);
     AccReal* fy = f.span(kAtom_fy);
     AccReal* fz = f.span(kAtom_fz);
@@ -481,22 +481,23 @@ void GFN1::launch(const LaunchContext& ctx)
     internal_energy_ = work_->evaluate(ctx, *this, do_f);
     auto& thermal = work_->thermal;
     const auto& out = thermal.out;
-    occupations_ = thermal.filling->occ;
-    charges_.resize(n_at);
+    occupations_ = thermal.filling->occupations();
+    auto& charges = mutable_charges_();
+    charges.resize(n_at);
     for (int i = 0; i < n_at; ++i)
-        charges_[i] = -thermal.q_at[i];
+        charges[i] = -thermal.q_at[i];
     auto charge_column = f.span(kAtom_charge);
     for (int i = 0; i < n_at; ++i)
-        charge_column[i] = charges_[i] * work_->charge;
+        charge_column[i] = charges[i] * work_->charge;
     electron_count_ = out.electron_count;
     entropy_ = out.entropy;
 
-    energy_ = internal_energy_ - thermal.filling->ts_eh() * units::kHartreeInEv;
+    set_energy_ev_(internal_energy_ - thermal.filling->ts_eh() * units::kHartreeInEv);
     accept_results_(f);
     scc_residual_ = out.residual;
     scc_iterations_ = out.iterations;
-    f.meta.get(kEnergy) += energy_ * work_->energy;
-    f.meta.get(kEnergyElectronic) += energy_ * work_->energy;
+    f.meta.get(kEnergy) += energy_ev_() * work_->energy;
+    f.meta.get(kEnergyElectronic) += energy_ev_() * work_->energy;
 
     if (do_f)
     {

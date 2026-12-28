@@ -18,7 +18,7 @@ using namespace ATV::cpu::semiempirical;
 TEST(RM1, ConstructorStoresCharge)
 {
     RM1 method{/*charge=*/1, /*multiplicity=*/1};
-    EXPECT_EQ(method.charge, 1);
+    EXPECT_EQ(method.charge(), 1);
 }
 
 TEST(RM1, QmEvaluatorNameIsRm1)

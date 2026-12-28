@@ -16,6 +16,7 @@ struct NDDODerivative
     double value = 0;
     std::array<double, 3> gradient{};
     constexpr NDDODerivative() = default;
+    // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): a plain number is a constant
     constexpr NDDODerivative(double v) : value(v) {}
     constexpr NDDODerivative(double v, std::array<double, 3> d) : value(v), gradient(d) {}
     NDDODerivative& operator+=(const NDDODerivative& b)

@@ -11,8 +11,6 @@
 namespace ATV::cpu::semiempirical::internal
 {
 using basis_data::kDftb3obElements;
-using basis_data::kDftb3obNElements;
-using basis_data::kDftb3obNPairs;
 using basis_data::kDftb3obPairs;
 constexpr double kHa2eV = 27.211386245988;
 constexpr double kBohr2A = 0.529177210903;
@@ -92,17 +90,20 @@ const Dftb3obElement& element_3ob(int z)
 
 const Dftb3obPair& pair_3ob(int za, int zb)
 {
-    for (const auto& kDftb3obPair : kDftb3obPairs)
+    for (const auto& pair : kDftb3obPairs)
     {
-        if (kDftb3obPair.z_a == za && kDftb3obPair.z_b == zb)
-            return kDftb3obPair;
+        if (pair.z_a == za && pair.z_b == zb)
+            return pair;
     }
     throw std::runtime_error("ThreeOb: no SK table for pair Z=" + std::to_string(za) + "-" + std::to_string(zb));
 }
 
+namespace
+{
+
 // Uniform eight-point Lagrange interpolation. Accumulate all eight
 // channels together so each point is read exactly once.
-static void interp_3ob_sk(const Dftb3obPair& p, double r, double out[8], double* derivative = nullptr)
+void interp_3ob_sk(const Dftb3obPair& p, double r, double out[8], double* derivative = nullptr)
 {
     if (derivative)
         std::fill_n(derivative, 8, 0.);
@@ -165,6 +166,8 @@ static void interp_3ob_sk(const Dftb3obPair& p, double r, double out[8], double*
     }
 }
 
+} // namespace
+
 double rep_3ob(const Dftb3obPair& p, double r_bohr)
 {
     if (r_bohr >= p.rep_cutoff)
@@ -194,8 +197,11 @@ double rep_3ob(const Dftb3obPair& p, double r_bohr)
     return 0.0;
 }
 
+namespace
+{
+
 /// dE_rep/dR [Ha/Bohr] of the 3ob repulsive (exp + spline).
-static double rep_3ob_dr(const Dftb3obPair& p, double r_bohr)
+double rep_3ob_dr(const Dftb3obPair& p, double r_bohr)
 {
     if (r_bohr >= p.rep_cutoff)
         return 0.0;
@@ -224,6 +230,8 @@ static double rep_3ob_dr(const Dftb3obPair& p, double r_bohr)
     }
     return 0.0;
 }
+
+} // namespace
 
 void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb, int za, int zb, double dx, double dy,
                        double dz, double r, linalg::RealMatrix& H0, linalg::RealMatrix& S, int ia0, int ib0)
@@ -409,6 +417,7 @@ ForceScratch3ob::ForceScratch3ob(int orbitals, int occupied) : scaled(static_cas
 /// exactly — the pair virial below is FD-exact, not an approximation.
 ///
 /// @param vol_a3 Cell volume Ω [Å³]; only read when `stress_voigt` is non-null.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one walk over the pairs fills every term
 void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ,
                          const std::vector<const Dftb3obElement*>& el, const std::vector<int>& ao0,
                          const std::vector<int>& Z, const std::vector<double>& x_b, const std::vector<double>& y_b,
@@ -525,9 +534,9 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ
         {
             for (int b = a + 1; b < n_at; ++b)
             {
-                double dx;
-                double dy;
-                double dz;
+                double dx = 0;
+                double dy = 0;
+                double dz = 0;
                 const double r = dist(a, b, dx, dy, dz);
                 if (r >= 1e-12)
                     bond(b, dx, dy, dz, r);

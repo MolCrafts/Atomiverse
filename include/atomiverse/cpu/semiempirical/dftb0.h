@@ -38,6 +38,8 @@ class DFTB0 : public cpu::Semiempirical
     DFTB0();
     /// @brief Release the retained numerical workspace.
     ~DFTB0() override;
+    DFTB0(const DFTB0&) = delete;
+    DFTB0& operator=(const DFTB0&) = delete;
     /// @brief Transfer the method and its retained workspace.
     /// @param other Source method.
     DFTB0(DFTB0&& other) noexcept;
@@ -48,13 +50,14 @@ class DFTB0 : public cpu::Semiempirical
 
     /// @brief Overwrite energy and charges; preserve existing forces.
     /// @param frame Input geometry and result destination.
-    void calc_energy(Frame& frame);
+    void calc_energy(Frame& frame) override;
     /// @brief Evaluate energy and charges without modifying the input Frame.
     /// @param frame Input geometry; results remain on the method.
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): the base has no entry for a read-only Frame
     void calc_energy(const Frame& frame);
     /// @brief Overwrite energy, charges and analytic forces.
     /// @param frame Input geometry and result destination.
-    void calc_forces(Frame& frame);
+    void calc_forces(Frame& frame) override;
 
     [[nodiscard]] std::string name() const override { return "dftb0"; }
     /// @brief Allocate or rebuild scratch for the Frame's atom identities.

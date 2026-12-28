@@ -52,8 +52,8 @@ class Dftb3Scc
     /// derivatives in Ha and species as atomic numbers. All output units
     /// below use Ha instead of eV and Bohr instead of Å for this overload.
     /// The on-site directed coefficient is half the Hubbard derivative.
-    Dftb3Scc(std::vector<double> u_ha, std::vector<double> du_ha, std::vector<double> distance_bohr,
-             const std::vector<int>& species);
+    Dftb3Scc(const std::vector<double>& u_ha, const std::vector<double>& du_ha,
+             const std::vector<double>& distance_bohr, const std::vector<int>& species);
 
     /// @brief Reserve molecular pair storage for a fixed atom count.
     explicit Dftb3Scc(int atoms);

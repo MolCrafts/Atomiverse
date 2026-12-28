@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <new>
 #include <optional>
 #include <stdexcept>
@@ -23,25 +24,18 @@
 
 namespace allocation_count
 {
+namespace
+{
 // These objects require no dynamic allocation, including during startup.
-static std::atomic<bool> enabled{false};
-static std::atomic<std::uint64_t> calls{0}, bytes{0};
+std::atomic<bool> enabled{false};
+std::atomic<std::uint64_t> calls{0}, bytes{0};
 
-static void* allocate(std::size_t size, std::size_t alignment = 0)
+void* allocate(std::size_t size, std::size_t alignment = alignof(std::max_align_t))
 {
     void* result = nullptr;
     for (;;)
     {
-        if (alignment)
-        {
-            if (::posix_memalign(&result, alignment, size ? size : 1) != 0)
-                result = nullptr;
-        }
-        else
-        {
-            result = std::malloc(size ? size : 1);
-        }
-        if (result)
+        if (::posix_memalign(&result, alignment, size ? size : 1) == 0)
             break;
         const auto handler = std::get_new_handler();
         if (!handler)
@@ -54,6 +48,12 @@ static void* allocate(std::size_t size, std::size_t alignment = 0)
         bytes.fetch_add(size, std::memory_order_relaxed);
     }
     return result;
+}
+
+void release(void* block) noexcept
+{
+    // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): this is operator delete itself
+    std::free(block);
 }
 
 struct Measurement
@@ -77,11 +77,14 @@ struct Scope
     }
     Scope(const Scope&) = delete;
     Scope& operator=(const Scope&) = delete;
+    Scope(Scope&&) = delete;
+    Scope& operator=(Scope&&) = delete;
 };
+} // namespace
 } // namespace allocation_count
 
 // Replace every ordinary/array/aligned throwing and nothrow new form. Matching
-// deletes use free because both malloc and posix_memalign allocate these blocks.
+// deletes use free, which takes the blocks of posix_memalign.
 // Calls to malloc/calloc/realloc made directly by libraries are NOT counted.
 void* operator new(std::size_t n) { return allocation_count::allocate(n); }
 void* operator new[](std::size_t n) { return allocation_count::allocate(n); }
@@ -137,20 +140,29 @@ void* operator new[](std::size_t n, std::align_val_t a, const std::nothrow_t& /*
         return nullptr;
     }
 }
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete[](void* p) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t /*unused*/) noexcept { std::free(p); }
-void operator delete[](void* p, std::size_t /*unused*/) noexcept { std::free(p); }
-void operator delete(void* p, std::align_val_t /*unused*/) noexcept { std::free(p); }
-void operator delete[](void* p, std::align_val_t /*unused*/) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t /*unused*/, std::align_val_t /*unused*/) noexcept { std::free(p); }
-void operator delete[](void* p, std::size_t /*unused*/, std::align_val_t /*unused*/) noexcept { std::free(p); }
-void operator delete(void* p, const std::nothrow_t& /*unused*/) noexcept { std::free(p); }
-void operator delete[](void* p, const std::nothrow_t& /*unused*/) noexcept { std::free(p); }
-void operator delete(void* p, std::align_val_t /*unused*/, const std::nothrow_t& /*unused*/) noexcept { std::free(p); }
+void operator delete(void* p) noexcept { allocation_count::release(p); }
+void operator delete[](void* p) noexcept { allocation_count::release(p); }
+void operator delete(void* p, std::size_t /*unused*/) noexcept { allocation_count::release(p); }
+void operator delete[](void* p, std::size_t /*unused*/) noexcept { allocation_count::release(p); }
+void operator delete(void* p, std::align_val_t /*unused*/) noexcept { allocation_count::release(p); }
+void operator delete[](void* p, std::align_val_t /*unused*/) noexcept { allocation_count::release(p); }
+void operator delete(void* p, std::size_t /*unused*/, std::align_val_t /*unused*/) noexcept
+{
+    allocation_count::release(p);
+}
+void operator delete[](void* p, std::size_t /*unused*/, std::align_val_t /*unused*/) noexcept
+{
+    allocation_count::release(p);
+}
+void operator delete(void* p, const std::nothrow_t& /*unused*/) noexcept { allocation_count::release(p); }
+void operator delete[](void* p, const std::nothrow_t& /*unused*/) noexcept { allocation_count::release(p); }
+void operator delete(void* p, std::align_val_t /*unused*/, const std::nothrow_t& /*unused*/) noexcept
+{
+    allocation_count::release(p);
+}
 void operator delete[](void* p, std::align_val_t /*unused*/, const std::nothrow_t& /*unused*/) noexcept
 {
-    std::free(p);
+    allocation_count::release(p);
 }
 
 namespace
@@ -166,7 +178,8 @@ void set_geometry(cpu::Frame& frame, int waters, int path_step = 0)
     const std::array coordinates{frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z)};
     for (int w = 0; w < waters; ++w)
     {
-        const double offset[3] = {4.0 * (w % 4), 4.0 * ((w / 4) % 4), 4.0 * (w / 16)};
+        const int layer = w / 16;
+        const double offset[3] = {4.0 * (w % 4), 4.0 * ((w / 4) % 4), 4.0 * layer};
         for (int a = 0; a < 3; ++a)
         {
             const int i = 3 * w + a;
@@ -180,6 +193,12 @@ void set_geometry(cpu::Frame& frame, int waters, int path_step = 0)
         coordinates[2][3 * w + 2] += 0.001 * std::sin(0.11 * path_step);
     }
 }
+
+struct CloseFile
+{
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the owner of the file calls this
+    void operator()(std::FILE* file) const { std::fclose(file); }
+};
 
 void write_result(std::FILE* output, bool& first, const char* name, int atoms, const char* kind, int repeat,
                   const allocation_count::Measurement& counts, const ATV::semiempirical::NDDOResult& result)
@@ -198,7 +217,7 @@ void write_result(std::FILE* output, bool& first, const char* name, int atoms, c
     }
     if (!result.converged || !std::isfinite(result.total_energy_ev) ||
         !std::isfinite(result.heat_of_formation_kcal_mol) ||
-        result.forces_ev_a.size() != static_cast<std::size_t>(3 * atoms) ||
+        result.forces_ev_a.size() != 3 * static_cast<std::size_t>(atoms) ||
         result.mulliken_charges.size() != static_cast<std::size_t>(atoms))
         throw std::runtime_error("invalid public force result");
     std::fprintf(output,
@@ -234,7 +253,9 @@ void public_rows(std::FILE* output, bool& first, const char* name)
             allocation_count::Measurement counts;
             {
                 allocation_count::Scope measured(counts);
-                method.emplace(0, 1, 1000, 1e-10, 1e-12);
+                method.emplace(0, 1);
+                method->set_convergence(1e-10, 1e-12);
+                method->set_max_iter(1000);
                 method->calc_forces(frame);
             }
             write_result(output, first, name, 3 * waters, "cold", repeat, counts, method->last_result());
@@ -243,7 +264,9 @@ void public_rows(std::FILE* output, bool& first, const char* name)
         for (const char* kind : {"warm_fixed", "warm_moving"})
         {
             set_geometry(frame, waters);
-            method.emplace(0, 1, 1000, 1e-10, 1e-12);
+            method.emplace(0, 1);
+            method->set_convergence(1e-10, 1e-12);
+            method->set_max_iter(1000);
             for (int warm = 0; warm < 5; ++warm)
                 method->calc_forces(frame);
             for (int repeat = 0; repeat < 20; ++repeat)
@@ -261,19 +284,126 @@ void public_rows(std::FILE* output, bool& first, const char* name)
         }
     }
 }
+
+/// Count one allocation of every form and check the totals.
+allocation_count::Measurement check_counter()
+{
+    allocation_count::Measurement self_check;
+    bool aligned = false;
+    {
+        allocation_count::Scope measured(self_check);
+        void* p0 = ::operator new(17);
+        void* p1 = ::operator new[](23);
+        void* p2 = ::operator new(65, std::align_val_t{64});
+        void* p3 = ::operator new[](129, std::align_val_t{64});
+        void* p4 = ::operator new(19, std::nothrow);
+        void* p5 = ::operator new[](29, std::nothrow);
+        void* p6 = ::operator new(67, std::align_val_t{64}, std::nothrow);
+        void* p7 = ::operator new[](131, std::align_val_t{64}, std::nothrow);
+        aligned = reinterpret_cast<std::uintptr_t>(p2) % 64 == 0 && reinterpret_cast<std::uintptr_t>(p3) % 64 == 0 &&
+                  (p4 != nullptr) && (p5 != nullptr) && (p6 != nullptr) && (p7 != nullptr) &&
+                  reinterpret_cast<std::uintptr_t>(p6) % 64 == 0 && reinterpret_cast<std::uintptr_t>(p7) % 64 == 0;
+        ::operator delete(p0, std::size_t{17});
+        ::operator delete[](p1, std::size_t{23});
+        ::operator delete(p2, std::size_t{65}, std::align_val_t{64});
+        ::operator delete[](p3, std::size_t{129}, std::align_val_t{64});
+        ::operator delete(p4, std::nothrow);
+        ::operator delete[](p5, std::nothrow);
+        ::operator delete(p6, std::align_val_t{64}, std::nothrow);
+        ::operator delete[](p7, std::align_val_t{64}, std::nothrow);
+    }
+    if (self_check.new_calls != 8 || self_check.requested_bytes != 480 || !aligned)
+        throw std::runtime_error("allocation counter self-check failed");
+    return self_check;
+}
+
+void primitive_rows(std::FILE* output, const char* selected)
+{
+    bool first = true;
+    using Identity = ATV::semiempirical::SemiEmpiricalMethod;
+    for (const auto identity : {Identity::AM1, Identity::RM1, Identity::MNDO, Identity::PM3})
+    {
+        const char* name = ATV::semiempirical::nddo_method_name(identity);
+        if (selected && std::strcmp(selected, name) != 0)
+            continue;
+        for (const auto zs : {std::array{1, 1}, std::array{6, 6}, std::array{7, 8}, std::array{35, 53}})
+        {
+            if (zs[0] == 35 && identity != Identity::AM1)
+                continue; // AM1 alone probes heavy elements.
+            NDDOSystem pair;
+            pair.method = identity;
+            const auto* pi = ATV::semiempirical::nddo_parameter(identity, zs[0]);
+            const auto* pj = ATV::semiempirical::nddo_parameter(identity, zs[1]);
+            if (!pi || !pj)
+                throw std::runtime_error("benchmark parameter unavailable");
+            pair.atoms = {
+                {zs[1], 0, pj->n_orbitals - 1, pj->n_orbitals, pj->core_charge, pj},
+                {zs[0], pj->n_orbitals, pj->n_orbitals + pi->n_orbitals - 1, pi->n_orbitals, pi->core_charge, pi}};
+            pair.n_orbitals = pi->n_orbitals + pj->n_orbitals;
+            for (const auto pos : {std::array{0.73, -0.38, 1.17}, std::array{0.0, 0.0, 1.43}})
+            {
+                const std::array<StorageReal, 2> x{0, pos[0]};
+                const std::array<StorageReal, 2> y{0, pos[1]};
+                const std::array<StorageReal, 2> z{0, pos[2]};
+                constexpr int repeats = 1000;
+                for (int kernel = 0; kernel < 2; ++kernel)
+                {
+                    volatile double checksum = 0;
+                    // Warm exactly the same callable, outside the count interval.
+                    const auto evaluate = [&] {
+                        if (kernel == 0)
+                        {
+                            const auto derivative =
+                                ATV::cpu::semiempirical::internal::hcore_pair_derivative(pair, pos, {0, 0, 0});
+                            checksum = checksum + derivative[2].nuclear_repulsion_ev + derivative[2].packed_hcore[0];
+                        }
+                        else
+                        {
+                            const auto derivative = ATV::cpu::semiempirical::internal::two_center_integral_derivative(
+                                pair, x.data(), y.data(), z.data(), 1, 0);
+                            checksum = checksum + derivative[2][0];
+                        }
+                    };
+                    evaluate();
+                    checksum = 0;
+                    allocation_count::Measurement counts;
+                    {
+                        allocation_count::Scope measured(counts);
+                        for (int repeat = 0; repeat < repeats; ++repeat)
+                            evaluate();
+                    }
+                    if (!std::isfinite(checksum))
+                        throw std::runtime_error("non-finite primitive checksum");
+                    std::fprintf(output,
+                                 "%s    {\"method\": \"%s\", \"kernel\": \"%s\", "
+                                 "\"z_i\": %d, \"z_j\": %d, "
+                                 "\"position\": [%.17g,%.17g,%.17g], \"calls\": %d, "
+                                 "\"new_calls\": %llu, \"requested_bytes\": %llu, "
+                                 "\"checksum\": %.17g}",
+                                 first ? "" : ",\n", name,
+                                 kernel == 0 ? "hcore_pair_derivative" : "two_center_integral_derivative", zs[0], zs[1],
+                                 pos[0], pos[1], pos[2], repeats, static_cast<unsigned long long>(counts.new_calls),
+                                 static_cast<unsigned long long>(counts.requested_bytes),
+                                 static_cast<double>(checksum));
+                    first = false;
+                }
+            }
+        }
+    }
+}
 } // namespace
 
 int main(int argc, char** argv)
 {
     using namespace ATV;
     using namespace ATV::cpu::semiempirical;
-    std::FILE* output = nullptr;
     try
     {
         if (argc != 2 && argc != 3)
             throw std::invalid_argument("usage: bench_nddo_allocations OUTPUT.json [AM1|RM1|MNDO|PM3]");
         for (const char* key : {"OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS"})
         {
+            // NOLINTNEXTLINE(concurrency-mt-unsafe): one thread runs here
             const auto* value = std::getenv(key);
             if (!value || std::strcmp(value, "1") != 0)
                 throw std::invalid_argument("set OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1");
@@ -283,37 +413,12 @@ int main(int argc, char** argv)
             std::strcmp(selected, "MNDO") != 0 && std::strcmp(selected, "PM3") != 0)
             throw std::invalid_argument("unknown method selector");
         log_init({.level = spdlog::level::off});
-        output = std::fopen(argv[1], "w");
+        const std::unique_ptr<std::FILE, CloseFile> file(std::fopen(argv[1], "w"));
+        std::FILE* const output = file.get();
         if (!output)
             throw std::runtime_error("cannot open allocation report");
 
-        allocation_count::Measurement self_check;
-        bool aligned = false;
-        {
-            allocation_count::Scope measured(self_check);
-            void* p0 = ::operator new(17);
-            void* p1 = ::operator new[](23);
-            void* p2 = ::operator new(65, std::align_val_t{64});
-            void* p3 = ::operator new[](129, std::align_val_t{64});
-            void* p4 = ::operator new(19, std::nothrow);
-            void* p5 = ::operator new[](29, std::nothrow);
-            void* p6 = ::operator new(67, std::align_val_t{64}, std::nothrow);
-            void* p7 = ::operator new[](131, std::align_val_t{64}, std::nothrow);
-            aligned = reinterpret_cast<std::uintptr_t>(p2) % 64 == 0 &&
-                      reinterpret_cast<std::uintptr_t>(p3) % 64 == 0 && (p4 != nullptr) && (p5 != nullptr) &&
-                      (p6 != nullptr) && (p7 != nullptr) && reinterpret_cast<std::uintptr_t>(p6) % 64 == 0 &&
-                      reinterpret_cast<std::uintptr_t>(p7) % 64 == 0;
-            ::operator delete(p0, std::size_t{17});
-            ::operator delete[](p1, std::size_t{23});
-            ::operator delete(p2, std::size_t{65}, std::align_val_t{64});
-            ::operator delete[](p3, std::size_t{129}, std::align_val_t{64});
-            ::operator delete(p4, std::nothrow);
-            ::operator delete[](p5, std::nothrow);
-            ::operator delete(p6, std::align_val_t{64}, std::nothrow);
-            ::operator delete[](p7, std::align_val_t{64}, std::nothrow);
-        }
-        if (self_check.new_calls != 8 || self_check.requested_bytes != 480 || !aligned)
-            throw std::runtime_error("allocation counter self-check failed");
+        const auto self_check = check_counter();
         std::fprintf(output,
                      "{\n  \"schema_version\": 2,\n  \"scope\": \"successful C++ "
                      "new/new[] calls including "
@@ -337,81 +442,9 @@ int main(int argc, char** argv)
                      static_cast<unsigned long long>(self_check.new_calls),
                      static_cast<unsigned long long>(self_check.requested_bytes));
 
-        bool first = true;
-        using Identity = ATV::semiempirical::SemiEmpiricalMethod;
-        for (const auto identity : {Identity::AM1, Identity::RM1, Identity::MNDO, Identity::PM3})
-        {
-            const char* name = ATV::semiempirical::nddo_method_name(identity);
-            if (selected && std::strcmp(selected, name) != 0)
-                continue;
-            for (const auto zs : {std::array{1, 1}, std::array{6, 6}, std::array{7, 8}, std::array{35, 53}})
-            {
-                if (zs[0] == 35 && identity != Identity::AM1)
-                    continue; // Preserve the prior AM1 heavy-element primitive probe.
-                NDDOSystem pair;
-                pair.method = identity;
-                const auto* pi = ATV::semiempirical::nddo_parameter(identity, zs[0]);
-                const auto* pj = ATV::semiempirical::nddo_parameter(identity, zs[1]);
-                if (!pi || !pj)
-                    throw std::runtime_error("benchmark parameter unavailable");
-                pair.atoms = {
-                    {zs[1], 0, pj->n_orbitals - 1, pj->n_orbitals, pj->core_charge, pj},
-                    {zs[0], pj->n_orbitals, pj->n_orbitals + pi->n_orbitals - 1, pi->n_orbitals, pi->core_charge, pi}};
-                pair.n_orbitals = pi->n_orbitals + pj->n_orbitals;
-                for (const auto pos : {std::array{0.73, -0.38, 1.17}, std::array{0.0, 0.0, 1.43}})
-                {
-                    const std::array<StorageReal, 2> x{0, pos[0]};
-                    const std::array<StorageReal, 2> y{0, pos[1]};
-                    const std::array<StorageReal, 2> z{0, pos[2]};
-                    constexpr int repeats = 1000;
-                    for (int kernel = 0; kernel < 2; ++kernel)
-                    {
-                        volatile double checksum = 0;
-                        // Warm exactly the same callable, outside the count interval.
-                        const auto evaluate = [&] {
-                            if (kernel == 0)
-                            {
-                                const auto derivative =
-                                    ATV::cpu::semiempirical::internal::hcore_pair_derivative(pair, pos, {0, 0, 0});
-                                checksum =
-                                    checksum + derivative[2].nuclear_repulsion_ev + derivative[2].packed_hcore[0];
-                            }
-                            else
-                            {
-                                const auto derivative =
-                                    ATV::cpu::semiempirical::internal::two_center_integral_derivative(
-                                        pair, x.data(), y.data(), z.data(), 1, 0);
-                                checksum = checksum + derivative[2][0];
-                            }
-                        };
-                        evaluate();
-                        checksum = 0;
-                        allocation_count::Measurement counts;
-                        {
-                            allocation_count::Scope measured(counts);
-                            for (int repeat = 0; repeat < repeats; ++repeat)
-                                evaluate();
-                        }
-                        if (!std::isfinite(checksum))
-                            throw std::runtime_error("non-finite primitive checksum");
-                        std::fprintf(
-                            output,
-                            "%s    {\"method\": \"%s\", \"kernel\": \"%s\", "
-                            "\"z_i\": %d, \"z_j\": %d, "
-                            "\"position\": [%.17g,%.17g,%.17g], \"calls\": %d, "
-                            "\"new_calls\": %llu, \"requested_bytes\": %llu, "
-                            "\"checksum\": %.17g}",
-                            first ? "" : ",\n", name,
-                            kernel == 0 ? "hcore_pair_derivative" : "two_center_integral_derivative", zs[0], zs[1],
-                            pos[0], pos[1], pos[2], repeats, static_cast<unsigned long long>(counts.new_calls),
-                            static_cast<unsigned long long>(counts.requested_bytes), static_cast<double>(checksum));
-                        first = false;
-                    }
-                }
-            }
-        }
+        primitive_rows(output, selected);
         std::fprintf(output, "\n  ],\n  \"public_forces_rows\": [\n");
-        first = true;
+        bool first = true;
         if (!selected || std::strcmp(selected, "AM1") == 0)
             public_rows<AM1>(output, first, "AM1");
         if (!selected || std::strcmp(selected, "RM1") == 0)
@@ -421,18 +454,13 @@ int main(int argc, char** argv)
         if (!selected || std::strcmp(selected, "PM3") == 0)
             public_rows<PM3>(output, first, "PM3");
         std::fprintf(output, "\n  ]\n}\n");
-        const int write_failed = std::ferror(output);
-        const int close_failed = std::fclose(output);
-        output = nullptr;
-        if (write_failed || close_failed)
+        if (std::fflush(output) != 0 || std::ferror(output))
             throw std::runtime_error("allocation report write failed");
         return 0;
     }
     catch (const std::exception& error)
     {
         allocation_count::enabled.store(false, std::memory_order_relaxed);
-        if (output)
-            std::fclose(output);
         std::fprintf(stderr, "allocation benchmark failed: %s\n", error.what());
         return 1;
     }

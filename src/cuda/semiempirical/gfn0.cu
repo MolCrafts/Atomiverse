@@ -280,13 +280,13 @@ struct GFN0::Workspace
     }
 };
 
-GFN0::GFN0(int charge) : charge(charge) {}
+GFN0::GFN0(int charge) : charge_(charge) {}
 GFN0::GFN0(GFN0&&) noexcept = default;
 GFN0::~GFN0() = default;
 void GFN0::build(const BuildContext& ctx)
 {
     auto workspace = std::make_unique<Workspace>();
-    workspace->prepare(ctx, charge);
+    workspace->prepare(ctx, charge_);
     work_ = std::move(workspace);
 }
 void GFN0::launch(const LaunchContext& ctx)

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "atomiverse/cpu/driver/driver.h"
+#include "atomiverse/semiempirical/nddo_controls.h"
 #include "atomiverse/semiempirical/nddo_result.h"
 
 namespace ATV::cpu::semiempirical
@@ -28,7 +29,9 @@ class NDDOSolver;
 /// method is a nested node: each launch runs the SCF on the parent Runtime
 /// and accumulates energy [eV], Mulliken charges [e] and — when the phase
 /// requests forces — analytic forces [eV/Å] onto the Frame.
-class NddoMethod : public cpu::Driver<ATV::nddo::Phase>, private EvaluationHistory
+class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
+                   public ATV::semiempirical::NddoControls,
+                   private EvaluationHistory
 {
   public:
     bool uses_electronic_frame() const override { return true; }
@@ -86,7 +89,7 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>, private EvaluationHisto
     ///        around atom 0 for the solve), accumulated onto the frame.
     /// @param ctx Parent Context (force request read from `ctx.exec`).
     /// @param frame Parent Frame.
-    /// @param budget Negative uses max_iter; nonnegative caps this solve.
+    /// @param budget Negative uses max_iter(); nonnegative caps this solve.
     ///        A zero budget fails without publishing a result.
     /// @return Iterations of the solve.
     int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
@@ -94,7 +97,7 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>, private EvaluationHisto
     /// @param rt Parent Runtime.
     void destroy_on(cpu::Runtime& rt) override;
 
-    /// @brief Defer the default nested budget to the method's current max_iter.
+    /// @brief Defer the default nested budget to the method's current max_iter().
     /// @return -1 (method-controlled budget).
     int default_budget() const override { return -1; }
 
@@ -102,12 +105,17 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>, private EvaluationHisto
     NddoMethod& operator=(const NddoMethod&) = delete;
     /// @brief Move an idle method and its stable stage workspace.
     /// @param other Method that is not attached to a Runtime or solving.
-    NddoMethod(NddoMethod&& other);
+    NddoMethod(NddoMethod&& other) noexcept(false);
     NddoMethod& operator=(NddoMethod&&) = delete;
 
   protected:
-    /// Defined out of line: the persistent workspace is incomplete here.
-    NddoMethod();
+    /// @param method Parameter set.
+    /// @param charge Total molecular charge [e].
+    /// @param multiplicity Spin multiplicity 2S+1.
+    NddoMethod(ATV::semiempirical::SemiEmpiricalMethod method, int charge, int multiplicity);
+    /// @brief An idle method with the state and controls of another one.
+    /// @param controls Values to copy.
+    explicit NddoMethod(const ATV::semiempirical::NddoControls& controls);
 
     /// @brief Run the NDDO self-consistency loop on an already-built solver.
     /// @param solver Inner NDDO engine. Must already be `build()`-ed.
@@ -139,10 +147,8 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>, private EvaluationHisto
 
     void validate_components() const override {}
 
-    /// Iterations executed by the most recent solve.
-    int iterations_ = 0;
-
   private:
+    int iterations_ = 0;
     /// Last total energy and heat of formation [eV].
     double energy_ = 0, heat_of_formation_ = 0;
     /// Run energy units per eV; NaN while there is no result.

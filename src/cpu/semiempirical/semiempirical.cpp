@@ -74,12 +74,11 @@ void Semiempirical::evaluate_alone_(Frame& frame, bool forces)
     }
     catch (...)
     {
-        // Report the evaluation failure even if the teardown also fails.
         try
         {
             destroy({context, work});
         }
-        catch (...)
+        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
         {
         }
         throw;

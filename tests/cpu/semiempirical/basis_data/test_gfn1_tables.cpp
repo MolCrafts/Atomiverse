@@ -17,8 +17,8 @@ TEST(Gfn1Tables, ElementsCoverHcnoWithPublishedValues)
     EXPECT_NEAR(kGfn1Elements[1].alpha, 1.281954, 1e-8);
     EXPECT_EQ(kGfn1NElements, 4u);
     int mask = 0;
-    for (std::size_t i = 0; i < kGfn1NElements; ++i)
-        mask |= (1 << kGfn1Elements[i].z);
+    for (const auto& row : kGfn1Elements)
+        mask |= (1 << row.z);
     EXPECT_TRUE(mask & (1 << 1));
     EXPECT_TRUE(mask & (1 << 6));
     EXPECT_TRUE(mask & (1 << 7));

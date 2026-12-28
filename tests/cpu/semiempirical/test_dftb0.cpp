@@ -81,7 +81,8 @@ TEST(DFTB0, ForcesFactorizeForSeparatedDimers)
     {
         frame.span(kAtom_atomic_number)[i] = 1;
         frame.span(kAtom_x)[i] = pair.span(kAtom_x)[i % 2];
-        frame.span(kAtom_y)[i] = 20.0 * (i / 2);
+        const int molecule = i / 2;
+        frame.span(kAtom_y)[i] = 20.0 * molecule;
         frame.span(kAtom_z)[i] = 0;
     }
     method.calc_forces(frame);

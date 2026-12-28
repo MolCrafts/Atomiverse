@@ -105,8 +105,10 @@ void NDDODiagonalizer::diagonalize_packed(const std::vector<double>& packed,
         throw std::runtime_error("NDDO diagonalizer used before build");
     validate_packed(n_, packed);
     for (double value : packed)
+    {
         if (!std::isfinite(value))
             throw std::runtime_error("NDDO non-finite Fock matrix");
+    }
     NDDOMatrixBuilder{}.packed_to_dense(packed, n_, matrix_);
     const auto n = static_cast<xt::blas_index_t>(n_);
     // Exactly the former xt::linalg::eigh algorithm, layout, triangle and
@@ -117,8 +119,10 @@ void NDDODiagonalizer::diagonalize_packed(const std::vector<double>& packed,
     if (info != 0)
         throw std::runtime_error("NDDO syevd failed, info=" + std::to_string(info));
     for (double value : eigenvalues_)
+    {
         if (!std::isfinite(value))
             throw std::runtime_error("NDDO non-finite orbital energy");
+    }
     has_orbitals_ = true;
     publish_row_major_(coefficients_row_major);
 }
@@ -150,7 +154,9 @@ bool NDDODiagonalizer::pseudo_diagonalize_packed(const std::vector<double>& pack
     if (n_ <= 0 || !has_orbitals_ || n_occupied <= 0 || n_occupied >= n_)
         return false;
     validate_packed(n_, packed);
-    const int n = n_, no = n_occupied, nv = n_ - n_occupied;
+    const int n = n_;
+    const int no = n_occupied;
+    const int nv = n_ - n_occupied;
     const auto nn = static_cast<std::size_t>(n) * n;
     fock_.resize(nn);
     product_.resize(nn);
@@ -159,18 +165,25 @@ bool NDDODiagonalizer::pseudo_diagonalize_packed(const std::vector<double>& pack
     bool finite = true;
 #pragma omp parallel for schedule(static) reduction(&& : finite) if (n >= kParallelOrbitals)
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j <= i; ++j)
         {
             const double value = packed[packed_index(i, j)];
             finite = finite && std::isfinite(value);
             fock_[static_cast<std::size_t>(i) * n + j] = fock_[static_cast<std::size_t>(j) * n + i] = value;
         }
+    }
     if (!finite)
         throw std::runtime_error("NDDO non-finite Fock matrix");
     const double* c = matrix_.data(); // Column-major orbitals, ld n.
     const double* c_vir = c + static_cast<std::size_t>(no) * n;
-    const double one = 1.0, zero = 0.0, minus = -1.0;
-    const char no_t = 'N', trans = 'T', upper = 'U', right = 'R';
+    const double one = 1.0;
+    const double zero = 0.0;
+    const double minus = -1.0;
+    const char no_t = 'N';
+    const char trans = 'T';
+    const char upper = 'U';
+    const char right = 'R';
     // G = F C, then ε_p = c_pᵀ F c_p and F_ia = C_occᵀ G_vir.
     dgemm_(&no_t, &no_t, &n, &n, &n, &one, fock_.data(), &n, c, &n, &zero, product_.data(), &n);
     eigenvalues_.resize(static_cast<std::size_t>(n));
@@ -186,14 +199,16 @@ bool NDDODiagonalizer::pseudo_diagonalize_packed(const std::vector<double>& pack
     dgemm_(&trans, &no_t, &no, &nv, &n, &one, c, &n, product_.data() + static_cast<std::size_t>(no) * n, &n, &zero,
            mixing_.data(), &no);
     for (int a = 0; a < nv; ++a)
+    {
         for (int i = 0; i < no; ++i)
         {
             const double gap =
-                eigenvalues_[static_cast<std::size_t>(no + a)] - eigenvalues_[static_cast<std::size_t>(i)];
+                eigenvalues_[static_cast<std::size_t>(no) + a] - eigenvalues_[static_cast<std::size_t>(i)];
             if (!(gap >= min_gap))
                 return false;
             mixing_[static_cast<std::size_t>(a) * no + i] /= -gap;
         }
+    }
     // C_occ' = C_occ + C_vir κᵀ ; C_vir' = C_vir − C_occ κ.
     std::copy(c, c + nn, rotated_.begin());
     double* r_occ = rotated_.data();
@@ -220,9 +235,11 @@ bool NDDODiagonalizer::pseudo_diagonalize_packed(const std::vector<double>& pack
     if (!orthonormalize(r_vir, nv))
         return false;
     for (std::size_t q = 0; q < nn; ++q)
+    {
         if (!std::isfinite(rotated_[q]))
             return false;
-    std::copy(rotated_.begin(), rotated_.end(), matrix_.data());
+    }
+    std::ranges::copy(rotated_, matrix_.data());
     publish_row_major_(coefficients_row_major);
     return true;
 }

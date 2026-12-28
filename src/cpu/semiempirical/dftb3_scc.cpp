@@ -38,7 +38,7 @@ Dftb3Scc::Dftb3Scc(std::vector<double> hubbard_u, std::vector<double> hubbard_de
     n_ = static_cast<int>(u_.size());
 }
 
-Dftb3Scc::Dftb3Scc(std::vector<double> u, std::vector<double> du, std::vector<double> distance,
+Dftb3Scc::Dftb3Scc(const std::vector<double>& u, const std::vector<double>& du, const std::vector<double>& distance,
                    const std::vector<int>& species)
     : Dftb3Scc(static_cast<int>(u.size()))
 {

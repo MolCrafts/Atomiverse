@@ -161,7 +161,7 @@ void expect_launch_rejects_fluorine(Method& method, std::initializer_list<const 
     }
 }
 
-/// An energy-only launch on water (scc_tol 1e-8) publishes a finite energy
+/// An energy-only launch on water (tolerance 1e-8 e) publishes a finite energy
 /// of magnitude above 1 and reports a converged SCC.
 template <class Method>
 void expect_scc_converges_on_water(Method& method)
@@ -169,13 +169,13 @@ void expect_scc_converges_on_water(Method& method)
     using namespace ATV;
     Frame f = make_water();
     cpu::Context ctx;
-    method.scc_tol = 1e-8;
+    method.set_convergence(1e-8);
     method.build({ctx, f});
     method.launch({ctx, f, 0, 0, false});
     const double e = f.meta.get(kEnergy);
     EXPECT_TRUE(std::isfinite(e));
     EXPECT_GT(std::fabs(e), 1.0);
-    EXPECT_LT(method.last_scc_residual(), method.scc_tol);
+    EXPECT_LT(method.last_scc_residual(), method.tol());
     EXPECT_GT(method.last_scc_iterations(), 0);
 }
 

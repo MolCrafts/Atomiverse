@@ -10,6 +10,7 @@
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/semiempirical/scc_controls.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -35,28 +36,28 @@ namespace ATV::cpu::semiempirical
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(gfn1));
 ///   // FD Hessian of the analytic G: cpu::vib::Hessian + on(vib::Phase::force).
 /// @endcode
-class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator
+class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::semiempirical::SccControls
 {
   public:
-    /// @brief SCC residual tolerance on max |Δq| over shells [e].
-    double scc_tol = 1e-8;
-    /// @brief Maximum SCC iterations (dimensionless). Exhausting it throws.
-    int max_scc = 250;
-    /// @brief Anderson charge-mixing relaxation β ∈ (0,1] (dimensionless).
-    double mix_beta = 0.4;
-    /// @brief Net molecular charge [e] (subtracted from valence electron count).
-    const int charge;
-    /// @brief Spin multiplicity 2S+1. Open shells conserve each spin separately.
-    const int multiplicity;
-    /// @brief Electronic temperature [K]. At or below 0.1 K, use integer filling.
-    /// Open shells use the thermal constant of the reference data [3.166808578545117e-6 Eh/K].
-    const double electronic_temperature;
-
     /// @brief GFN1-xTB.
     /// @param charge Net molecular charge [e].
-    /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
-    /// @param electronic_temperature Finite, nonnegative electronic temperature [K].
+    /// @param multiplicity Spin multiplicity 2S+1 (dimensionless). An open
+    ///        shell conserves each spin separately.
+    /// @param electronic_temperature Finite, nonnegative electronic temperature
+    ///        [K]. An open shell uses the thermal constant of the reference
+    ///        data, 3.166808578545117e-6 Eh/K.
     explicit GFN1(int charge = 0, int multiplicity = 1, double electronic_temperature = 0);
+
+    /// @brief Net molecular charge, which is subtracted from the valence
+    ///        electron count.
+    /// @return Charge [e].
+    [[nodiscard]] int charge() const { return charge_; }
+    /// @brief Spin multiplicity.
+    /// @return 2S+1 (dimensionless).
+    [[nodiscard]] int multiplicity() const { return multiplicity_; }
+    /// @brief Electronic temperature. At or below 0.1 K the filling is integer.
+    /// @return Temperature [K].
+    [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
 
     [[nodiscard]] std::string name() const override { return "gfn1"; }
 
@@ -80,7 +81,7 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator
     /// @brief Total energy before the electronic entropy correction.
     /// @return Internal energy in the units of last_energy(), which is the
     ///         Helmholtz free energy U − TS.
-    [[nodiscard]] double last_internal_energy() const { return internal_energy_ * energy_scale_; }
+    [[nodiscard]] double last_internal_energy() const { return in_frame_units_(internal_energy_); }
     /// @brief Last SCC residual max|Δq_shell| [e].
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
     /// @brief SCC iterations of the last solve.
@@ -93,6 +94,9 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator
     double electron_count_ = 0, entropy_ = 0, internal_energy_ = 0;
     double scc_residual_ = 0;
     int scc_iterations_ = 0;
+    int charge_;
+    int multiplicity_;
+    double electronic_temperature_;
 };
 
 } // namespace ATV::cpu::semiempirical

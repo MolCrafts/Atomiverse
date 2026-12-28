@@ -383,6 +383,7 @@ struct IntegralBlock
     std::array<Scalar, 100> values{};
 };
 template <class Scalar, class Block>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one closed formula per class of integral
 void integral_block(const NDDOSystem& system, const std::array<Scalar, 3>& xi, const std::array<Scalar, 3>& xj,
                     int atom_i, int atom_j, Block& out)
 {

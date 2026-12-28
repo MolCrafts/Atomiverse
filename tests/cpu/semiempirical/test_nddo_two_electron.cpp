@@ -88,8 +88,8 @@ TEST(NDDOTwoCenterIntegralBlock, AtRejectsIndexOutsideActiveRegion)
                            std::array<ATV::StorageReal, 2>& y, std::array<ATV::StorageReal, 2>& z) {
         NDDOTwoCenterIntegralBlock block;
         build_two_center_integral_block(pair, x.data(), y.data(), z.data(), 0, 1, block);
-        EXPECT_THROW(block.at(block.n_pairs_i, 0), std::runtime_error);
-        EXPECT_THROW(block.at(0, block.n_pairs_j), std::runtime_error);
+        EXPECT_THROW((void)block.at(block.n_pairs_i, 0), std::runtime_error);
+        EXPECT_THROW((void)block.at(0, block.n_pairs_j), std::runtime_error);
     });
 }
 

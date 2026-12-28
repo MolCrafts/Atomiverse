@@ -218,7 +218,8 @@ needs_cuda_bcc = pytest.mark.skipif(
 def test_cuda_assignment_matches_cpu_without_graph_mutation(species, charge, correction):
     mol = _tetrahedron(species, charge)
     before = _snapshot(mol)
-    method = atv.semiempirical.AM1(charge=charge, density_tol=1e-10)
+    method = atv.semiempirical.AM1(charge=charge)
+    method.set_convergence(1e-10)
     cpu = atv.semiempirical.AM1BCCCharges(method, correction)
     gpu = atv.semiempirical.AM1BCCCharges(method, correction, device="cuda")
     np.testing.assert_allclose(gpu.assign(mol), cpu.assign(mol), atol=0, rtol=1e-9)
@@ -237,7 +238,8 @@ def test_cuda_assignment_resolves_small_catalogue_charges(name, correction):
     frame = molpy.io.read_mol2(Path(__file__).resolve().parents[2] / f"tests/data/{name}.mol2")
     mp.Element.fill_atomic_numbers(frame)
     mol = mp.Atomistic.from_frame(frame)
-    method = atv.semiempirical.AM1(charge={"acetate": -1, "pyridine": 0}[name], density_tol=1e-10, energy_tol=1e-10)
+    method = atv.semiempirical.AM1(charge={"acetate": -1, "pyridine": 0}[name])
+    method.set_convergence(1e-10)
     cpu = atv.semiempirical.AM1BCCCharges(method, correction, device="cpu")
     gpu = atv.semiempirical.AM1BCCCharges(method, correction, device="cuda")
     np.testing.assert_allclose(gpu.assign(mol), cpu.assign(mol), atol=0, rtol=1e-9)
@@ -247,7 +249,9 @@ def test_cuda_assignment_resolves_small_catalogue_charges(name, correction):
 def test_cuda_budget_exhaustion_does_not_publish_charges():
     mol = _tetrahedron(6)
     before = _snapshot(mol)
-    model = atv.semiempirical.AM1BCCCharges(atv.semiempirical.AM1(max_iter=1, device="cuda"))
+    method = atv.semiempirical.AM1(device="cuda")
+    method.set_max_iter(1)
+    model = atv.semiempirical.AM1BCCCharges(method)
     with pytest.raises(RuntimeError, match="did not converge"):
         model.assign(mol)
     assert not model.last_am1_result().converged

@@ -14,8 +14,8 @@ TEST(Gfn2XtbTables, ElementsCoverHcnof)
 {
     EXPECT_EQ(kGfn2NElements, 5u);
     int mask = 0;
-    for (std::size_t i = 0; i < kGfn2NElements; ++i)
-        mask |= (1 << kGfn2Elements[i].z);
+    for (const auto& row : kGfn2Elements)
+        mask |= (1 << row.z);
     EXPECT_TRUE(mask & (1 << 1));
     EXPECT_TRUE(mask & (1 << 6));
     EXPECT_TRUE(mask & (1 << 7));
@@ -26,13 +26,13 @@ TEST(Gfn2XtbTables, ElementsCoverHcnof)
 TEST(Gfn2XtbTables, ElementsTabulateOxygenMultipoleKernels)
 {
     bool found = false;
-    for (std::size_t i = 0; i < kGfn2NElements; ++i)
+    for (const auto& row : kGfn2Elements)
     {
-        if (kGfn2Elements[i].z != 8)
+        if (row.z != 8)
             continue;
         found = true;
-        EXPECT_NE(kGfn2Elements[i].qkernel, 0.0);
-        EXPECT_NE(kGfn2Elements[i].dkernel, 0.0);
+        EXPECT_NE(row.qkernel, 0.0);
+        EXPECT_NE(row.dkernel, 0.0);
     }
     EXPECT_TRUE(found);
 }

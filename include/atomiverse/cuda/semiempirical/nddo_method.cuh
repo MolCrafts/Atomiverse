@@ -3,6 +3,7 @@
 #pragma once
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/driver/driver_node.h"
+#include "atomiverse/semiempirical/nddo_controls.h"
 #include "atomiverse/semiempirical/nddo_result.h"
 #include <memory>
 #include <span>
@@ -19,13 +20,13 @@ struct NddoWorkspace;
 /// differ only in their published parameters, so each is this driver with
 /// another `SemiEmpiricalMethod`. It owns diagonalize → density → fock → check
 /// and the criterion. Device matrices persist across solves.
-class NddoMethod : public cuda::Driver<ATV::nddo::Phase>, public cuda::DriverNode, public EvaluationHistory
+class NddoMethod : public cuda::Driver<ATV::nddo::Phase>,
+                   public cuda::DriverNode,
+                   public EvaluationHistory,
+                   public ATV::semiempirical::NddoControls
 {
   public:
     bool uses_electronic_frame() const override { return true; }
-    const int charge, multiplicity;
-    int max_iter;
-    double density_tol, energy_tol;
     ~NddoMethod();
     NddoMethod& operator=(NddoMethod&&) = delete;
     NddoMethod& operator=(const NddoMethod&) = delete;
@@ -75,19 +76,19 @@ class NddoMethod : public cuda::Driver<ATV::nddo::Phase>, public cuda::DriverNod
 
   protected:
     /// @param method Parameter set.
+    /// @param charge Total molecular charge [e], zero.
     /// @param multiplicity Values above one need AM1.
-    NddoMethod(ATV::semiempirical::SemiEmpiricalMethod method, int charge, int multiplicity, int max_iter,
-               double density_tol, double energy_tol);
+    NddoMethod(ATV::semiempirical::SemiEmpiricalMethod method, int charge, int multiplicity);
     NddoMethod(NddoMethod&& other);
     NddoMethod(const NddoMethod& other);
     void validate_components() const override {}
 
   private:
     friend struct internal::NddoWorkspace;
+    explicit NddoMethod(const ATV::semiempirical::NddoControls& controls);
 #ifndef ATV_GPU_HIP
     void retrieve_nested(cuda::Context& ctx) override;
 #endif
-    ATV::semiempirical::SemiEmpiricalMethod identity_() const;
     bool has_result_() const noexcept;
     void start_();
     void standalone_(const cpu::Frame& frame);

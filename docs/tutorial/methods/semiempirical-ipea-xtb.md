@@ -11,10 +11,9 @@ functions on C/N/O, Klopman–Ohno \(g_{\exp}=1\), and its own
 GFN1, not GFN2, not DFTB3; the family oracle is xtb only.
 
 The concrete method is `cpu::semiempirical::IPEA{charge, multiplicity}`
-(defaults 0 and 1) with members `scc_tol` (1e-8), `max_scc` (250),
-`mix_beta`, `compute_vip`, `compute_vea`, and results
-`last_vip()` / `last_vea()` (Frame energy unit); there is no public `*Config` and no
-`make_*` / `build_*`. Native static H/C/N/O tables only — **no** `libxtb`.
+(defaults 0 and 1) with the setters `set_convergence` (1e-8), `set_max_iter` (250),
+`set_mixing` (0.4), `set_compute_vip` and `set_compute_vea`, and the results
+`last_vip()` / `last_vea()` (Frame energy unit). Native static H/C/N/O tables only — **no** `libxtb`.
 `IPEA` is mounted on `cpu::Evaluate` at `evaluate::Phase::evaluate` (energy on
 `kEnergy` [eV], forces on `kAtom_f*` [eV/Å], ΔSCC IP/EA on the result
 accessors) and on `cpu::vib::Hessian` at
@@ -52,8 +51,8 @@ print(forces)  # eV/Å
 print(method.last_scc_iterations(), method.last_scc_residual())  # steps, e
 ```
 
-For vertical ionization energy or electron affinity, enable `compute_vip` or
-`compute_vea` before the call. Read `last_vip()` or `last_vea()`;
+For vertical ionization energy or electron affinity, call `set_compute_vip(True)` or
+`set_compute_vea(True)` before the call. Read `last_vip()` or `last_vea()`;
 each is NaN when its option was off.
 Each option adds a separate charged solve at the same geometry.
 `last_energy()` always reports the initial charge state's energy. All three use
@@ -151,7 +150,7 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
    uses \(q_A=\sum_{i\in A}q_i\). Hence \(V_i=(\gamma q)_i-\Gamma_A q_A^2\)
    and \(H_{\mu\nu}=H^0_{\mu\nu}+S_{\mu\nu}(V_i+V_j)/2\).
    Anderson mixing (`mix_beta`, history 6)
-   until \(\max|\Delta q_{\mathrm{shell}}| < \texttt{scc\_tol}\)
+   until \(\max|\Delta q_{\mathrm{shell}}| < \texttt{tol}\)
    and the energy change is below \(10^{-8}\) Hartree. Integer
    occupation (CH₄ HOMO–LUMO 7.751 eV; xtb’s 300 K Fermi fill is integer
    here).
@@ -186,7 +185,7 @@ and tables in `basis_data/ipea_tables.h` (tblite `ipea1.f90` / xtb
 
 | Path | Role |
 | ---- | ---- |
-| `ipea.h` | Public `IPEA` (`scc_tol`, `max_scc`, `mix_beta`, `charge`, `multiplicity`, `compute_vip`, `compute_vea`, `last_vip`, `last_vea`) |
+| `ipea.h` | Public `IPEA` (`charge`, `multiplicity`, `set_convergence`, `set_max_iter`, `set_mixing`, `set_compute_vip`, `set_compute_vea`, `last_vip`, `last_vea`) |
 | `ipea_tables.h` | Static IPEA H/C/N/O rows + global scales + `kIpeaShiftEv` / `kIpeaEtempK` |
 | `src/cpu/semiempirical/ipea.cpp` | Stewart overlap / extra 3s / EHT+SCC / rep / D3 / analytic \(\nabla E\); ionized ΔSCC + degenerate-shell occ (private) |
 | `tests/cpu/semiempirical/test_ipea.cpp` | Unit: tables, Z throw, finite H₂O \(E\), analytic-vs-FD (water) + net-force invariance, shift constant, finite CH₄ VIP/VEA, NaN VIP/VEA when not requested |
@@ -331,7 +330,7 @@ Fair wall vs xtb: \(T_{\mathrm{ATV}}/T_{\mathrm{xtb}} = 2.0 \le 10\). xtb
 
 ```cpp
 cpu::semiempirical::IPEA ipea;
-ipea.scc_tol = 1e-8;                 // max_scc stays at the default 250
+ipea.set_convergence(1e-8);          // max_iter stays at the default 250
 ipea.calc_energy(frame);
 const double e_eV = frame.meta.get(kEnergy);  // [eV]
 ```
@@ -346,7 +345,7 @@ Command: `xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --sp` (xtb default
 | -------- | ---------------: | --------: | --- | ----- |
 | \(E_{\mathrm{tot}}\) | **−127.09014645 eV** | **−4.670476737294 Ha** | **0.05 eV** | gate `\|E − pin\| ≤ 0.05` |
 | Measured residual | **8.90 meV** (Release) | \(E_{\mathrm{ATV}}=-127.08124904\) eV | — | vs this xtb transcript |
-| SCC residual | \(<\) `scc_tol` | 8 iter (xtb) | `1e-8` e | gated |
+| SCC residual | \(<\) `tol` | 8 iter (xtb) | `1e-8` e | gated |
 | Finite energy | required | — | finite, \(\lvert E\rvert>1\) eV | gated |
 
 8.90 meV is inside the 50 meV window — not bit-identical (D3 C6, integral
@@ -409,7 +408,7 @@ ATV’s own \(E\) (\(h=10^{-4}\) Å) as an identity gate.
 
 The Td CH₄ with H1 scaled so \(r(\mathrm{C{-}H1})=1.20\) Å (one C–H stretched
 1.09 → 1.20 Å, so \(\|F\|\neq 0\)); closed shell, `charge = 0`; SCC at class
-defaults `scc_tol = 1e-8`, `max_scc = 250`; xtb `--acc 0.01` (SCF
+defaults `tol = 1e-8`, `max_iter = 250`; xtb `--acc 0.01` (SCF
 \(10^{-8}\) Eh).
 
 | Atom | \(Z\) | \(x\) [Å] | \(y\) [Å] | \(z\) [Å] |
@@ -547,9 +546,9 @@ Cation (7 e): occupations \(2.0000 + 1.6667\times 3\) (t2 hole). Anion (9 e):
 
 ```cpp
 cpu::semiempirical::IPEA ipea;
-ipea.compute_vip = true;
-ipea.compute_vea = true;
-ipea.scc_tol = 1e-8;
+ipea.set_compute_vip(true);
+ipea.set_compute_vea(true);
+ipea.set_convergence(1e-8);
 ipea.calc_energy(frame);
 const double e_eV = frame.meta.get(kEnergy);  // N-electron [eV]
 const double vip = ipea.last_vip();          // IP_v [eV]
@@ -624,7 +623,7 @@ print(result.hessian.shape, result.hessian[0, 0])  # (15, 15), eV/Å²
 print(result.frequencies)  # nine modes in cm⁻¹
 ```
 
-Registration copies charge, multiplicity, `scc_tol`, `max_scc` and `mix_beta`.
+Registration copies charge, multiplicity, `tol`, `max_iter` and `mix_beta`.
 The driver disables vertical IP and EA for each displacement. Each run solves the ground state at the input geometry
 once to initialize the shell populations for both signs of every displacement.
 Each displaced calculation starts with fresh mixer history and must meet the

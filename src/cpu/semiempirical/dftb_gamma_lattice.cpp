@@ -134,6 +134,54 @@ GammaLattice::GammaLattice(int atoms, double cutoff_bohr, double accuracy)
         throw std::invalid_argument("GammaLattice: atoms must be positive");
 }
 
+/// Reciprocal space. E_recip = C(4π/V) Σ_k w_k |S(k)|² over the positive
+/// hemisphere; as a symmetric quadratic form in Δq that is 8π/V per pair.
+///
+/// cos(k·R_ab) = cos(k·R_a)cos(k·R_b) + sin(k·R_a)sin(k·R_b) turns the
+/// N²K sum into two rank-K updates, so the assembly is BLAS3 rather than a
+/// scalar triple loop — the difference between minutes and a second at
+/// N ≈ 1000. k is blocked so the trig tables stay a few MB.
+void GammaLattice::add_reciprocal_(double recip_pref)
+{
+    const std::size_t nk = ewald_.size();
+    const double* kx = ewald_.kx();
+    const double* ky = ewald_.ky();
+    const double* kz = ewald_.kz();
+    const double* kw = ewald_.kw();
+    constexpr std::size_t kBlock = 256;
+    const int ni = n_;
+    const auto n = static_cast<std::size_t>(n_);
+    // Column-major (k-fastest) so the GEMM is Aᵀ·B on Kb×N operands.
+    for (auto* panel : {&cs, &sn, &csw, &snw})
+        panel->resize(kBlock * n);
+    const double one = 1.0;
+    for (std::size_t k0 = 0; k0 < nk; k0 += kBlock)
+    {
+        const std::size_t kb = std::min(kBlock, nk - k0);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+        for (int ai = 0; ai < ni; ++ai)
+        {
+            const auto a = static_cast<std::size_t>(ai);
+            for (std::size_t j = 0; j < kb; ++j)
+            {
+                const std::size_t k = k0 + j;
+                const double ph = kx[k] * x_[a] + ky[k] * y_[a] + kz[k] * z_[a];
+                const double c = std::cos(ph);
+                const double sv = std::sin(ph);
+                cs[a * kb + j] = c;
+                sn[a * kb + j] = sv;
+                csw[a * kb + j] = recip_pref * kw[k] * c;
+                snw[a * kb + j] = recip_pref * kw[k] * sv;
+            }
+        }
+        const int kbi = static_cast<int>(kb);
+        dgemm_("T", "N", &ni, &ni, &kbi, &one, csw.data(), &kbi, cs.data(), &kbi, &one, g_.data(), &ni);
+        dgemm_("T", "N", &ni, &ni, &kbi, &one, snw.data(), &kbi, sn.data(), &kbi, &one, g_.data(), &ni);
+    }
+}
+
 void GammaLattice::refresh_points(const double* x, const double* y, const double* z, const Box& box)
 {
     const auto n = static_cast<std::size_t>(n_);
@@ -162,7 +210,6 @@ void GammaLattice::refresh_points(const double* x, const double* y, const double
     z_.assign(z, z + n);
     g_.assign(n * n, 0.);
     auto at = [&](std::size_t a, std::size_t b) -> double& { return g_[a * n + b]; };
-    const longrange::EwaldSum& ewald = ewald_;
 
     const double C = u_.empty() ? 1. : units::coulomb;
     const double walk_cutoff = std::max(short_cutoff_, real_cutoff);
@@ -215,52 +262,7 @@ void GammaLattice::refresh_points(const double* x, const double* y, const double
         }
     }
 
-    // Reciprocal space. E_recip = C(4π/V) Σ_k w_k |S(k)|² over the positive
-    // hemisphere; as a symmetric quadratic form in Δq that is 8π/V per pair.
-    //
-    // cos(k·R_ab) = cos(k·R_a)cos(k·R_b) + sin(k·R_a)sin(k·R_b) turns the
-    // N²K sum into two rank-K updates, so the assembly is BLAS3 rather than a
-    // scalar triple loop — the difference between minutes and a second at
-    // N ≈ 1000. k is blocked so the trig tables stay a few MB.
-    const std::size_t nk = ewald.size();
-    const double* kx = ewald.kx();
-    const double* ky = ewald.ky();
-    const double* kz = ewald.kz();
-    const double* kw = ewald.kw();
-    const double recip_pref = C * 8.0 * units::pi / volume;
-    {
-        constexpr std::size_t kBlock = 256;
-        const int ni = static_cast<int>(n);
-        // Column-major (k-fastest) so the GEMM is Aᵀ·B on Kb×N operands.
-        for (auto* panel : {&cs, &sn, &csw, &snw})
-            panel->resize(kBlock * n);
-        const double one = 1.0;
-        for (std::size_t k0 = 0; k0 < nk; k0 += kBlock)
-        {
-            const std::size_t kb = std::min(kBlock, nk - k0);
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static)
-#endif
-            for (int ai = 0; ai < ni; ++ai)
-            {
-                const auto a = static_cast<std::size_t>(ai);
-                for (std::size_t j = 0; j < kb; ++j)
-                {
-                    const std::size_t k = k0 + j;
-                    const double ph = kx[k] * x[a] + ky[k] * y[a] + kz[k] * z[a];
-                    const double c = std::cos(ph);
-                    const double sv = std::sin(ph);
-                    cs[a * kb + j] = c;
-                    sn[a * kb + j] = sv;
-                    csw[a * kb + j] = recip_pref * kw[k] * c;
-                    snw[a * kb + j] = recip_pref * kw[k] * sv;
-                }
-            }
-            const int kbi = static_cast<int>(kb);
-            dgemm_("T", "N", &ni, &ni, &kbi, &one, csw.data(), &kbi, cs.data(), &kbi, &one, g_.data(), &ni);
-            dgemm_("T", "N", &ni, &ni, &kbi, &one, snw.data(), &kbi, sn.data(), &kbi, &one, g_.data(), &ni);
-        }
-    }
+    add_reciprocal_(C * 8.0 * units::pi / volume);
 
     // Neutralising background (survives only for a charged cell) and the
     // Ewald self term, then the DFTB on-site Hubbard U.
@@ -274,32 +276,134 @@ void GammaLattice::refresh_points(const double* x, const double* y, const double
     }
 }
 
-void GammaLattice::potential(const double* dq, double* out) const
+double GammaLattice::potential(const std::vector<double>& dq, int a) const
+{
+    const double* ga = row(a);
+    double v = 0.0;
+    for (std::size_t b = 0; b < dq.size(); ++b)
+        v += ga[b] * dq[b];
+    return v;
+}
+
+double GammaLattice::energy(const std::vector<double>& dq) const
+{
+    double e = 0.0;
+    for (int a = 0; a < n_; ++a)
+    {
+        for (int b = 0; b < n_; ++b)
+            e += 0.5 * pair(a, b) * dq[static_cast<std::size_t>(a)] * dq[static_cast<std::size_t>(b)];
+    }
+    return e;
+}
+
+/// The bare pair derivative, no images.
+void GammaLattice::add_cluster_gradient_(const double* dq, double* fx, double* fy, double* fz, double* dE_de) const
 {
     const auto n = static_cast<std::size_t>(n_);
+    const bool want_f = fx != nullptr;
+    // One cluster bond (a,b): force on a, equal and opposite on b, plus the
+    // pair's ∂E/∂ε. The lattice walk accumulates per atom instead, so that it
+    // can be threaded.
     for (std::size_t a = 0; a < n; ++a)
     {
-        const double* ga = g_.data() + a * n;
-        double v = 0.0;
-        for (std::size_t b = 0; b < n; ++b)
-            v += ga[b] * dq[b];
-        out[a] = v;
+        for (std::size_t b = a + 1; b < n; ++b)
+        {
+            const double d[3] = {x_[b] - x_[a], y_[b] - y_[a], z_[b] - z_[a]};
+            const double r = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            if (r < 1e-12)
+                continue;
+            const double s = dq[a] * dq[b] * dftb_gamma::dgamma_dr_eV(r, u_[a], u_[b]) / r;
+            const double f[3] = {s * d[0], s * d[1], s * d[2]};
+            if (want_f)
+            {
+                fx[a] += f[0];
+                fy[a] += f[1];
+                fz[a] += f[2];
+                fx[b] -= f[0];
+                fy[b] -= f[1];
+                fz[b] -= f[2];
+            }
+            if (dE_de)
+            {
+                dE_de[0] += f[0] * d[0];
+                dE_de[1] += f[1] * d[1];
+                dE_de[2] += f[2] * d[2];
+                dE_de[3] += f[0] * d[1] + f[1] * d[0];
+                dE_de[4] += f[0] * d[2] + f[2] * d[0];
+                dE_de[5] += f[1] * d[2] + f[2] * d[1];
+            }
+        }
     }
 }
 
-double GammaLattice::energy(const double* dq) const
+/// Reciprocal half of `add_gradient`. No forces if `fx` is null.
+void GammaLattice::add_reciprocal_gradient_(double coulomb, const double* dq, double* fx, double* fy, double* fz,
+                                            double* dE_de) const
 {
     const auto n = static_cast<std::size_t>(n_);
-    double e = 0.0;
-    for (std::size_t a = 0; a < n; ++a)
+    const bool want_f = fx != nullptr;
+    const std::size_t nk = ewald_.size();
+    const double* kx = ewald_.kx();
+    const double* ky = ewald_.ky();
+    const double* kz = ewald_.kz();
+    const double* kw = ewald_.kw();
+    const double* kvt = ewald_.kvterm();
+    const double e_pref = coulomb * 4.0 * units::pi / volume_;
+    for (std::size_t k = 0; k < nk; ++k)
     {
-        const double* ga = g_.data() + a * n;
-        double v = 0.0;
-        for (std::size_t b = 0; b < n; ++b)
-            v += ga[b] * dq[b];
-        e += dq[a] * v;
+        double sr = 0.0;
+        double si = 0.0;
+        for (std::size_t a = 0; a < n; ++a)
+        {
+            const double ph = kx[k] * x_[a] + ky[k] * y_[a] + kz[k] * z_[a];
+            sr += dq[a] * std::cos(ph);
+            si += dq[a] * std::sin(ph);
+        }
+        if (want_f)
+        {
+            // F_A = −(8πC/V) Δq_A Σ_k w_k [S_i cos(k·R_A) − S_r sin(k·R_A)] k
+            const double pref = -2.0 * e_pref * kw[k];
+            for (std::size_t a = 0; a < n; ++a)
+            {
+                const double ph = kx[k] * x_[a] + ky[k] * y_[a] + kz[k] * z_[a];
+                const double c = pref * dq[a] * (si * std::cos(ph) - sr * std::sin(ph));
+                fx[a] += c * kx[k];
+                fy[a] += c * ky[k];
+                fz[a] += c * kz[k];
+            }
+        }
+        if (dE_de)
+        {
+            // E_k ∝ (1/V)·w(k²)·|S|², k·R is strain-invariant, ∂k²/∂ε_ij =
+            // −2k_i k_j and ∂(1/V)/∂ε_ij = −δ_ij/V, giving
+            //   ∂E_k/∂ε_ij = −U_k (δ_ij + kvterm_k k_i k_j).
+            // Note the **minus**: `EwaldSum::reciprocal_energy_virial` returns
+            // the same bracket without it, because that one is a virial
+            // (−∂E/∂ε) while `dE_de` here is +∂E/∂ε. Getting this backwards is
+            // invisible on any homonuclear system, where Δq ≡ 0 kills the whole
+            // γ stress.
+            const double uk = e_pref * kw[k] * (sr * sr + si * si);
+            dE_de[0] -= uk * (1.0 + kvt[k] * kx[k] * kx[k]);
+            dE_de[1] -= uk * (1.0 + kvt[k] * ky[k] * ky[k]);
+            dE_de[2] -= uk * (1.0 + kvt[k] * kz[k] * kz[k]);
+            dE_de[3] -= 2.0 * uk * kvt[k] * kx[k] * ky[k];
+            dE_de[4] -= 2.0 * uk * kvt[k] * kx[k] * kz[k];
+            dE_de[5] -= 2.0 * uk * kvt[k] * ky[k] * kz[k];
+        }
     }
-    return 0.5 * e;
+
+    // ── Neutralising background: E ∝ 1/V, so ∂E/∂ε = −E δ_ij. Zero for a
+    //    neutral cell; the Ewald self term has no cell or position dependence
+    //    at all and so contributes to neither. ─────────────────────────────
+    if (dE_de)
+    {
+        double q_total = 0.0;
+        for (std::size_t a = 0; a < n; ++a)
+            q_total += dq[a];
+        const double e_bg = -coulomb * units::pi / (2.0 * volume_ * alpha_ * alpha_) * q_total * q_total;
+        for (int v = 0; v < 3; ++v)
+            dE_de[v] -= e_bg;
+    }
 }
 
 void GammaLattice::add_gradient(const double* dq, double* fx, double* fy, double* fz, double* dE_de) const
@@ -310,46 +414,9 @@ void GammaLattice::add_gradient(const double* dq, double* fx, double* fy, double
         return;
     const double C = u_.empty() ? 1. : units::coulomb;
 
-    // One cluster bond (a,b): force on a, equal and opposite on b, plus the
-    // pair's ∂E/∂ε. The lattice walk below does not use this — it accumulates
-    // per-atom so it can be threaded.
-    auto accumulate = [&](std::size_t a, std::size_t b, const double d[3], double r, double dgdr, double weight) {
-        const double s = weight * dq[a] * dq[b] * dgdr / r;
-        const double f[3] = {s * d[0], s * d[1], s * d[2]};
-        if (want_f && a != b)
-        {
-            fx[a] += f[0];
-            fy[a] += f[1];
-            fz[a] += f[2];
-            fx[b] -= f[0];
-            fy[b] -= f[1];
-            fz[b] -= f[2];
-        }
-        if (dE_de)
-        {
-            dE_de[0] += f[0] * d[0];
-            dE_de[1] += f[1] * d[1];
-            dE_de[2] += f[2] * d[2];
-            dE_de[3] += f[0] * d[1] + f[1] * d[0];
-            dE_de[4] += f[0] * d[2] + f[2] * d[0];
-            dE_de[5] += f[1] * d[2] + f[2] * d[1];
-        }
-    };
-
-    // ── Cluster: the bare pair derivative, no images. ────────────────────
     if (!periodic_)
     {
-        for (std::size_t a = 0; a < n; ++a)
-        {
-            for (std::size_t b = a + 1; b < n; ++b)
-            {
-                const double d[3] = {x_[b] - x_[a], y_[b] - y_[a], z_[b] - z_[a]};
-                const double r = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-                if (r < 1e-12)
-                    continue;
-                accumulate(a, b, d, r, dftb_gamma::dgamma_dr_eV(r, u_[a], u_[b]), 1.0);
-            }
-        }
+        add_cluster_gradient_(dq, want_f ? fx : nullptr, fy, fz, dE_de);
         return;
     }
 
@@ -366,7 +433,12 @@ void GammaLattice::add_gradient(const double* dq, double* fx, double* fy, double
     const double walk_cut2 = std::max(short_cut2, real_cut2);
     const double two_alpha_over_sqrtpi = 2.0 * alpha_ / std::sqrt(units::pi);
     const int nat = n_;
-    double v0 = 0, v1 = 0, v2 = 0, v3 = 0, v4 = 0, v5 = 0;
+    double v0 = 0;
+    double v1 = 0;
+    double v2 = 0;
+    double v3 = 0;
+    double v4 = 0;
+    double v5 = 0;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) reduction(+ : v0, v1, v2, v3, v4, v5)
 #endif
@@ -429,70 +501,7 @@ void GammaLattice::add_gradient(const double* dq, double* fx, double* fy, double
         dE_de[4] += v4;
         dE_de[5] += v5;
     }
-
-    // ── Reciprocal space. ────────────────────────────────────────────────
-    const std::size_t nk = ewald_.size();
-    const double* kx = ewald_.kx();
-    const double* ky = ewald_.ky();
-    const double* kz = ewald_.kz();
-    const double* kw = ewald_.kw();
-    const double* kvt = ewald_.kvterm();
-    const double e_pref = C * 4.0 * units::pi / volume_;
-    for (std::size_t k = 0; k < nk; ++k)
-    {
-        double sr = 0.0;
-        double si = 0.0;
-        for (std::size_t a = 0; a < n; ++a)
-        {
-            const double ph = kx[k] * x_[a] + ky[k] * y_[a] + kz[k] * z_[a];
-            sr += dq[a] * std::cos(ph);
-            si += dq[a] * std::sin(ph);
-        }
-        if (want_f)
-        {
-            // F_A = −(8πC/V) Δq_A Σ_k w_k [S_i cos(k·R_A) − S_r sin(k·R_A)] k
-            const double pref = -2.0 * e_pref * kw[k];
-            for (std::size_t a = 0; a < n; ++a)
-            {
-                const double ph = kx[k] * x_[a] + ky[k] * y_[a] + kz[k] * z_[a];
-                const double c = pref * dq[a] * (si * std::cos(ph) - sr * std::sin(ph));
-                fx[a] += c * kx[k];
-                fy[a] += c * ky[k];
-                fz[a] += c * kz[k];
-            }
-        }
-        if (dE_de)
-        {
-            // E_k ∝ (1/V)·w(k²)·|S|², k·R is strain-invariant, ∂k²/∂ε_ij =
-            // −2k_i k_j and ∂(1/V)/∂ε_ij = −δ_ij/V, giving
-            //   ∂E_k/∂ε_ij = −U_k (δ_ij + kvterm_k k_i k_j).
-            // Note the **minus**: `EwaldSum::reciprocal_energy_virial` returns
-            // the same bracket without it, because that one is a virial
-            // (−∂E/∂ε) while `dE_de` here is +∂E/∂ε. Getting this backwards is
-            // invisible on any homonuclear system, where Δq ≡ 0 kills the whole
-            // γ stress.
-            const double uk = e_pref * kw[k] * (sr * sr + si * si);
-            dE_de[0] -= uk * (1.0 + kvt[k] * kx[k] * kx[k]);
-            dE_de[1] -= uk * (1.0 + kvt[k] * ky[k] * ky[k]);
-            dE_de[2] -= uk * (1.0 + kvt[k] * kz[k] * kz[k]);
-            dE_de[3] -= 2.0 * uk * kvt[k] * kx[k] * ky[k];
-            dE_de[4] -= 2.0 * uk * kvt[k] * kx[k] * kz[k];
-            dE_de[5] -= 2.0 * uk * kvt[k] * ky[k] * kz[k];
-        }
-    }
-
-    // ── Neutralising background: E ∝ 1/V, so ∂E/∂ε = −E δ_ij. Zero for a
-    //    neutral cell; the Ewald self term has no cell or position dependence
-    //    at all and so contributes to neither. ─────────────────────────────
-    if (dE_de)
-    {
-        double q_total = 0.0;
-        for (std::size_t a = 0; a < n; ++a)
-            q_total += dq[a];
-        const double e_bg = -C * units::pi / (2.0 * volume_ * alpha_ * alpha_) * q_total * q_total;
-        for (int v = 0; v < 3; ++v)
-            dE_de[v] -= e_bg;
-    }
+    add_reciprocal_gradient_(C, dq, want_f ? fx : nullptr, fy, fz, dE_de);
 }
 
 } // namespace ATV::cpu::semiempirical::internal

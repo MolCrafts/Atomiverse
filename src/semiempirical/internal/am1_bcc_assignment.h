@@ -24,14 +24,12 @@ namespace ATV::semiempirical::internal
 
 inline void configure_am1_bcc(cpu::semiempirical::AM1& method, const std::string& correction)
 {
-    if (method.multiplicity != 1)
+    if (method.multiplicity() != 1)
         throw std::invalid_argument("AM1BCCCharges requires singlet multiplicity");
     if (correction != "bcc" && correction != "abcg2")
         throw std::invalid_argument("unknown BCC correction '" + correction + "'; expected bcc or abcg2");
-    // Near-neutral charges amplify small density errors. Keep invalid
-    // controls visible to the solver's validation.
-    if (std::isfinite(method.density_tol))
-        method.density_tol = std::min(method.density_tol, 1.e-13);
+    // Near-neutral charges amplify small density errors.
+    method.set_convergence(std::min(method.density_tol(), 1.e-13), method.energy_tol());
 }
 
 template <class Method>

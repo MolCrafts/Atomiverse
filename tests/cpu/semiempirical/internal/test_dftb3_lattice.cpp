@@ -7,9 +7,8 @@ namespace
 using namespace ATV;
 namespace se = ATV::cpu::semiempirical::internal;
 
-class Dftb3Lattice : public testing::Test
+struct Dftb3Lattice : testing::Test
 {
-  protected:
     Mat3 cell = Mat3::diagonal(9., 10., 12.);
     se::Dftb3Lattice lattice{2};
     se::Dftb3Scc kernel{2};

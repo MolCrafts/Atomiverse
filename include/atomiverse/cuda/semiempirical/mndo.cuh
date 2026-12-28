@@ -10,10 +10,10 @@ namespace ATV::cuda::semiempirical
 class MNDO : public NddoMethod
 {
   public:
-    explicit MNDO(int charge = 0, int multiplicity = 1, int max_iter = 200, double density_tol = 1e-8,
-                  double energy_tol = 1e-10)
-        : NddoMethod(ATV::semiempirical::SemiEmpiricalMethod::MNDO, charge, multiplicity, max_iter, density_tol,
-                     energy_tol)
+    /// @param charge Total molecular charge [e].
+    /// @param multiplicity Spin multiplicity 2S+1.
+    explicit MNDO(int charge = 0, int multiplicity = 1)
+        : NddoMethod(ATV::semiempirical::SemiEmpiricalMethod::MNDO, charge, multiplicity)
     {
     }
     std::string name() const { return "mndo"; }

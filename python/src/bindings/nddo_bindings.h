@@ -2,6 +2,7 @@
 #pragma once
 #include "method_entry.h"
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/optional.h>
 
 // Only Python marshaling is shared: every operation invokes the concrete
 // method's public Frame boundary. No solver, parameters or runtime are copied.
@@ -14,17 +15,26 @@ void bind_nddo_method(nb::module_& m, const char* name, const char* device, bool
     nb::class_<Method> cls(m, name);
     if constexpr (requires { &Method::sto6g; })
     {
-        cls.def(nb::init<int, int, int, double, double, bool>(), nb::arg("charge"), nb::arg("multiplicity"),
-                nb::arg("max_iter"), nb::arg("density_tol"), nb::arg("energy_tol"), nb::arg("sto6g"))
-            .def_ro("sto6g", &Method::sto6g);
+        cls.def(nb::init<int, int, bool>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
+                nb::arg("sto6g") = false)
+            .def_prop_ro("sto6g", &Method::sto6g, "Whether the overlaps are STO-6G.");
     }
-    cls.def(nb::init<int, int, int, double, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
-            nb::arg("max_iter") = 200, nb::arg("density_tol") = 1e-8, nb::arg("energy_tol") = 1e-10)
-        .def_ro("charge", &Method::charge)
-        .def_ro("multiplicity", &Method::multiplicity)
-        .def_rw("max_iter", &Method::max_iter)
-        .def_rw("density_tol", &Method::density_tol)
-        .def_rw("energy_tol", &Method::energy_tol)
+    else
+    {
+        cls.def(nb::init<int, int>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1);
+    }
+    cls.def_prop_ro("charge", &Method::charge, "Total molecular charge [e].")
+        .def_prop_ro("multiplicity", &Method::multiplicity, "Spin multiplicity 2S+1.")
+        .def("set_convergence", &Method::set_convergence, nb::arg("density_tol"), nb::arg("energy_tol") = nb::none(),
+             "Set the largest accepted change of a density matrix element and of "
+             "the energy [eV]; both must pass. Without energy_tol it is "
+             "density_tol / 100, but not below 1e-10 eV.")
+        .def("set_max_iter", &Method::set_max_iter, nb::arg("max_iter"),
+             "Set the iteration cap. A solve that reaches it raises RuntimeError.")
+        .def_prop_ro("density_tol", &Method::density_tol,
+                     "Density tolerance of the solve (dimensionless); at most 1e-13 for an open shell.")
+        .def_prop_ro("energy_tol", &Method::energy_tol, "Energy tolerance of the solve [eV].")
+        .def_prop_ro("max_iter", &Method::max_iter, "Iteration cap.")
         .def_prop_ro("device", [device](const Method&) { return device; });
     cls.def("calc_energy", energy, nb::arg("frame"), "Write energy and charges; keep existing forces.");
     // AM1/RM1 keep their local CPU force entry under the MPI launcher. The

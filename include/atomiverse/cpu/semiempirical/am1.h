@@ -1,8 +1,9 @@
 /// @file cpu/semiempirical/am1.h
-/// @brief AM1 concrete method — public members + Frame build/run.
+/// @brief AM1 concrete method.
 #pragma once
 
 #include <memory>
+#include <string_view>
 #include <utility>
 
 #include "atomiverse/cpu/component/qm_evaluator.h"
@@ -16,54 +17,39 @@ namespace ATV::cpu::semiempirical
 using AM1Result = ATV::semiempirical::NDDOResult;
 
 /// @brief AM1 (*Austin Model 1*) — a concrete semiempirical method, same shape
-///        as `cpu::scf::RHF`: parameters as members, `calc_energy(frame)` as the entry.
+///        as `cpu::scf::RHF`, with `calc_energy(frame)` as the entry.
 ///
 /// Semiempirical here means an NDDO (*neglect of diatomic differential
 /// overlap*) Hamiltonian over a minimal valence orbital basis, with the
 /// surviving integrals supplied by per-element fitted parameters instead of
 /// being computed.
 ///
-/// Owns an internal NDDO engine. Parameters are public members — there is no
-/// public `NDDOConfig` / `NDDOSolver` bag. The self-consistency loop is
+/// Owns an internal NDDO engine. The self-consistency loop is
 /// `NddoMethod`; mount the method itself in an outer loop. Implements
 /// `cpu::QmEvaluator` for multiscale couplings (no embedding path).
 class AM1 : public NddoMethod, public cpu::QmEvaluator
 {
   public:
-    /// @brief Total molecular charge [e].
-    const int charge;
-    /// @brief Spin multiplicity 2S+1 (dimensionless).
-    const int multiplicity;
-    /// @brief SCF iteration cap (dimensionless).
-    int max_iter = 200;
-    /// @brief Density residual tolerance (dimensionless).
-    double density_tol = 1.0e-8;
-    /// @brief Energy residual tolerance [eV].
-    double energy_tol = 1.0e-10;
-
-    /// @brief Use STO-6G overlaps and rounded electrostatic constants (CHNO).
-    const bool sto6g;
-
-    /// @brief Construct with SCF parameters assigned immediately.
+    /// @brief AM1 for one charge and spin state.
     /// @param charge Total molecular charge [e].
     /// @param multiplicity Spin multiplicity 2S+1. Values above one select
     /// standalone UHF with a density tolerance capped at 1e-13.
-    /// @param max_iter SCF iteration cap (dimensionless).
-    /// @param density_tol Density residual tolerance (dimensionless).
-    /// @param energy_tol Energy residual tolerance [eV].
     /// @param sto6g Select STO-6G conventions in place of analytic Slater
     /// overlaps.
-    explicit AM1(int charge = 0, int multiplicity = 1, int max_iter = 200, double density_tol = 1.0e-8,
-                 double energy_tol = 1.0e-10, bool sto6g = false);
+    explicit AM1(int charge = 0, int multiplicity = 1, bool sto6g = false);
     ~AM1() override;
-    AM1(AM1&& /*other*/);
+    AM1(AM1&& other) noexcept(false);
     AM1& operator=(AM1&&) = delete;
     /// @brief Copy parameters only (does not copy SCF engine state).
     AM1(const AM1& other);
     AM1& operator=(const AM1&) = delete;
 
-    /// @brief Size the NDDO engine for this atom set and snapshot the members
-    ///        as its configuration.
+    /// @brief Whether the overlaps are STO-6G with rounded electrostatic
+    ///        constants (CHNO).
+    /// @return False for analytic Slater overlaps.
+    [[nodiscard]] bool sto6g() const { return sto6g_; }
+
+    /// @brief Size the NDDO engine for this atom set.
     /// @param reference Frame whose atomic numbers / count fix the orbital
     ///        layout. Throws for an element AM1 has no parameters for.
     void build(const cpu::Frame& reference);
@@ -112,7 +98,7 @@ class AM1 : public NddoMethod, public cpu::QmEvaluator
     // ── QmEvaluator: the QM half of a QM/MM coupling ─────────────────────
     /// @brief Display name in plan dumps and binding diagnostics.
     /// @return `"am1"`.
-    std::string name() const { return "am1"; }
+    [[nodiscard]] std::string_view name() const { return "am1"; }
     std::string qm_evaluator_name() const override { return "am1"; }
     void prepare(const cpu::BuildContext& qm_ctx) override;
     void evaluate(const cpu::LaunchContext& qm_ctx) override;
@@ -129,6 +115,7 @@ class AM1 : public NddoMethod, public cpu::QmEvaluator
   private:
     void validate_nested_() const override;
     void sync_engine_();
+    bool sto6g_;
     std::unique_ptr<NDDOSolver> engine_;
 };
 

@@ -81,26 +81,18 @@ double max_abs_delta(const std::vector<double>& a, const std::vector<double>& b)
 
 } // namespace
 
-NDDOSolver::NDDOSolver(NDDOConfig config) : config_(config)
+NDDOSolver::NDDOSolver(ATV::semiempirical::SemiEmpiricalMethod method, int charge, int multiplicity, bool sto6g)
+    : NddoControls(method, charge, multiplicity), sto6g_(sto6g)
 {
-    set_scf_controls(config.max_iter, config.density_tol, config.energy_tol);
-    result_.method = config_.method;
-    result_.reference = std::string("Internal ") + ATV::semiempirical::nddo_method_name(config_.method) +
-                        (config_.sto6g ? "/STO-6G" : "/NDDO reference data");
+    result_.method = method;
+    result_.reference = std::string("Internal ") + ATV::semiempirical::nddo_method_name(method) +
+                        (sto6g ? "/STO-6G" : "/NDDO reference data");
 }
 
-void NDDOSolver::set_scf_controls(int max_iter, double density_tol, double energy_tol)
+void NDDOSolver::set_controls(const NddoControls& method)
 {
-    if (max_iter <= 0 || !(density_tol > 0.0) || !std::isfinite(density_tol) || !(energy_tol > 0.0) ||
-        !std::isfinite(energy_tol))
-    {
-        throw std::invalid_argument("NDDO requires a positive iteration budget "
-                                    "and positive finite SCF tolerances");
-    }
-    config_.max_iter = max_iter;
-    // The stage criterion and physical result must use the same threshold.
-    config_.density_tol = ATV::semiempirical::internal::nddo_density_tolerance(density_tol, config_.multiplicity > 1);
-    config_.energy_tol = energy_tol;
+    set_max_iter(method.max_iter());
+    set_convergence(method.density_tol(), method.energy_tol());
 }
 
 void NDDOSolver::build(const cpu::Frame& reference)
@@ -110,9 +102,9 @@ void NDDOSolver::build(const cpu::Frame& reference)
     result_.converged = false;
     validate_supported_atoms_(reference);
     fock_builder_.release_two_center();
-    system_ = NDDOSystem{reference, config_.charge, config_.multiplicity, config_.method, config_.sto6g};
+    system_ = NDDOSystem{reference, charge(), multiplicity(), method(), sto6g_};
     unrestricted_ = system_.n_alpha != system_.n_beta;
-    if (unrestricted_ && config_.method != ATV::semiempirical::SemiEmpiricalMethod::AM1)
+    if (unrestricted_ && method() != ATV::semiempirical::SemiEmpiricalMethod::AM1)
         throw std::runtime_error("Only AM1 supports unrestricted NDDO");
     state_.initial_diagonal_density = initial_diagonal_density_guess(system_);
     state_.initial_packed_density = packed_density_from_diagonal(state_.initial_diagonal_density);
@@ -143,8 +135,8 @@ void NDDOSolver::build(const cpu::Frame& reference)
     result_.heat_of_formation_kcal_mol = 0.0;
     result_.mulliken_charges.assign(static_cast<std::size_t>(n_atoms_), 0.0);
     result_.forces_ev_a.clear();
-    result_.forces_ev_a.reserve(static_cast<std::size_t>(3 * n_atoms_));
-    force_scratch_.resize(static_cast<std::size_t>(3 * n_atoms_));
+    result_.forces_ev_a.reserve(3 * static_cast<std::size_t>(n_atoms_));
+    force_scratch_.resize(3 * static_cast<std::size_t>(n_atoms_));
     scf_fock_.resize(state_.initial_packed_density.size());
     density_.reserve(state_.initial_packed_density.size());
     spin_density_.reserve(state_.initial_spin_density.size());
@@ -385,7 +377,7 @@ void NDDOSolver::extrapolate_fock_()
     const int m = std::min(count, kDiisVectors);
     if (m < 2)
         return;
-    std::array<double, kDiisVectors * kDiisVectors> gram{};
+    decltype(diis_gram_) gram{};
     for (int a = 0; a < m; ++a)
     {
         for (int b = 0; b < m; ++b)
@@ -438,7 +430,7 @@ void NDDOSolver::scf_check()
     result_.electronic_energy_hartree = total_ev * units::kEvInHartree;
     atomic_charges_from_packed_density(system_, scf_density_, result_.mulliken_charges);
     scf_energy_delta_ = energy_delta;
-    if (scf_delta_ <= config_.density_tol && energy_delta <= config_.energy_tol)
+    if (scf_delta_ <= density_tol() && energy_delta <= energy_tol())
     {
         // Heat of formation: (E_elec + E_nuc − Σ eisol)·(eV→kcal) + Σ atomic
         // ΔHf.
@@ -452,7 +444,7 @@ void NDDOSolver::scf_check()
                 throw std::runtime_error("NDDO parameters missing during heat-of-formation");
             }
             sum_eisol += p->eisol;
-            sum_atheat += ATV::semiempirical::nddo_atomic_heat_kcal_mol(config_.method, atom.atomic_number);
+            sum_atheat += ATV::semiempirical::nddo_atomic_heat_kcal_mol(method(), atom.atomic_number);
         }
         result_.heat_of_formation_kcal_mol = (total_ev - sum_eisol) * ATV::semiempirical::kAm1EvToKcalMol + sum_atheat;
         return;
@@ -495,6 +487,62 @@ void NDDOSolver::reset_history() noexcept
     pending_density_valid_ = false;
 }
 
+/// The gradient is first order in the remaining occupied-virtual residual.
+/// Relax the orbitals for its contraction only: the accepted projector, its
+/// residual and all published SCF data stay as they are.
+const std::vector<double>& NDDOSolver::relaxed_projector_(std::vector<double>& trial)
+{
+    const std::size_t packed_size = scf_density_.size();
+    const int n = system_.n_orbitals;
+    const NDDODensityInput input{n, n, system_.n_beta, 2., system_.n_beta};
+    std::vector<double> spin;
+    std::vector<double> fock;
+    // In the s/p model the attraction to B is -Z_B (ij|ss_B).
+    // Contract it with the Coulomb density before summing distant pairs.
+    // Restore the on-site J[Z] once since build_cached uses P-Z there too.
+    auto core = scf_hcore_;
+    std::vector<double> nuclear(packed_size);
+    std::vector<double> zero(packed_size);
+    for (const auto& a : system_.atoms)
+    {
+        nuclear[packed_index(a.first_ao, a.first_ao)] = a.core_charge;
+        for (int i = a.first_ao; i <= a.last_ao; ++i)
+        {
+            for (int j = a.first_ao; j <= i; ++j)
+                core[packed_index(i, j)] = i != j ? 0. : (i == a.first_ao ? a.params->uss : a.params->upp);
+        }
+    }
+    core = fock_builder_.add_one_center(system_, core, nuclear, zero);
+    auto charge = scf_density_;
+    spin = scf_spin_;
+    double previous = 1.e-5;
+    for (int step = 0; step < 24; ++step)
+    {
+        for (const auto& a : system_.atoms)
+            charge[packed_index(a.first_ao, a.first_ao)] -= a.core_charge;
+        fock = fock_builder_.has_two_center_cache(system_)
+                   ? fock_builder_.build_cached(system_, core, charge, spin)
+                   : fock_builder_.build(system_, scf_x_, scf_y_, scf_z_, core, charge, spin);
+        if (!diagonalizer_.pseudo_diagonalize_packed(fock, system_.n_beta, kPseudoDiagMinGapEv, scf_coeff_))
+            break;
+        density_builder_.build_packed(scf_coeff_, input, spin);
+        const double delta = max_abs_delta(step ? trial : scf_density_, spin);
+        if (delta > previous)
+            break;
+        trial.swap(spin);
+        if (delta <= 1.e-14)
+        {
+            return trial;
+        }
+        previous = delta;
+        spin.resize(packed_size);
+        for (std::size_t k = 0; k < packed_size; ++k)
+            spin[k] = 0.5 * trial[k];
+        charge = trial;
+    }
+    return scf_density_;
+}
+
 ATV::semiempirical::NDDOResult& NDDOSolver::compute_forces(cpu::Frame& frame)
 try
 {
@@ -511,62 +559,8 @@ try
     {
         throw std::runtime_error("NDDOSolver::compute_forces atom count mismatch");
     }
-    // The gradient is first order in the remaining occupied-virtual
-    // residual. Relax the orbitals for its contraction only. Preserve the
-    // first accepted projector, its residual and all published SCF data.
-    const auto* projector = &scf_density_;
     std::vector<double> trial;
-    if (!unrestricted_)
-    {
-        const int n = system_.n_orbitals;
-        const NDDODensityInput input{n, n, system_.n_beta, 2., system_.n_beta};
-        std::vector<double> spin;
-        std::vector<double> fock;
-        // In the s/p model the attraction to B is -Z_B (ij|ss_B).
-        // Contract it with the Coulomb density before summing distant pairs.
-        // Restore the on-site J[Z] once since build_cached uses P-Z there too.
-        auto core = scf_hcore_;
-        std::vector<double> nuclear(packed_size);
-        std::vector<double> zero(packed_size);
-        for (const auto& a : system_.atoms)
-        {
-            nuclear[packed_index(a.first_ao, a.first_ao)] = a.core_charge;
-            for (int i = a.first_ao; i <= a.last_ao; ++i)
-            {
-                for (int j = a.first_ao; j <= i; ++j)
-                    core[packed_index(i, j)] = i != j ? 0. : (i == a.first_ao ? a.params->uss : a.params->upp);
-            }
-        }
-        core = fock_builder_.add_one_center(system_, core, nuclear, zero);
-        auto charge = scf_density_;
-        spin = scf_spin_;
-        double previous = 1.e-5;
-        for (int step = 0; step < 24; ++step)
-        {
-            for (const auto& a : system_.atoms)
-                charge[packed_index(a.first_ao, a.first_ao)] -= a.core_charge;
-            fock = fock_builder_.has_two_center_cache(system_)
-                       ? fock_builder_.build_cached(system_, core, charge, spin)
-                       : fock_builder_.build(system_, scf_x_, scf_y_, scf_z_, core, charge, spin);
-            if (!diagonalizer_.pseudo_diagonalize_packed(fock, system_.n_beta, kPseudoDiagMinGapEv, scf_coeff_))
-                break;
-            density_builder_.build_packed(scf_coeff_, input, spin);
-            const double delta = max_abs_delta(step ? trial : scf_density_, spin);
-            if (delta > previous)
-                break;
-            trial.swap(spin);
-            if (delta <= 1.e-14)
-            {
-                projector = &trial;
-                break;
-            }
-            previous = delta;
-            spin.resize(packed_size);
-            for (std::size_t k = 0; k < packed_size; ++k)
-                spin[k] = 0.5 * trial[k];
-            charge = trial;
-        }
-    }
+    const std::vector<double>& projector = unrestricted_ ? scf_density_ : relaxed_projector_(trial);
     // Contract all three analytic Cartesian derivatives together.
     const std::array<const StorageReal*, 3> coordinates{frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z)};
     const int n_threads = force_thread_count_();
@@ -579,7 +573,7 @@ try
         tid = omp_get_thread_num();
 #endif
         auto& scratch = force_threads_[static_cast<std::size_t>(tid)];
-        scratch.forces.assign(static_cast<std::size_t>(3 * n_atoms_), 0.0);
+        scratch.forces.assign(3 * static_cast<std::size_t>(n_atoms_), 0.0);
         scratch.pair.method = system_.method;
         scratch.pair.atoms.resize(2);
 #pragma omp for schedule(static, 1)
@@ -588,7 +582,7 @@ try
             try
             {
                 for (int j = 0; j < i; ++j)
-                    accumulate_pair_force_(i, j, coordinates, *projector, scratch.pair, scratch.forces);
+                    accumulate_pair_force_(i, j, coordinates, projector, scratch.pair, scratch.forces);
             }
             catch (...)
             {
@@ -601,7 +595,7 @@ try
     if (failure)
         std::rethrow_exception(failure);
     auto& forces = force_scratch_;
-    forces.assign(static_cast<std::size_t>(3 * n_atoms_), 0.0);
+    forces.assign(3 * static_cast<std::size_t>(n_atoms_), 0.0);
     for (int t = 0; t < n_threads; ++t)
     {
         const auto& local = force_threads_[static_cast<std::size_t>(t)].forces;
@@ -642,6 +636,7 @@ int NDDOSolver::force_thread_count_() const noexcept
     return 1;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one pass contracts every term of the pair
 void NDDOSolver::accumulate_pair_force_(int i, int j, const std::array<const StorageReal*, 3>& coordinates,
                                         const std::vector<double>& projector, NDDOSystem& pair,
                                         std::vector<double>& forces) const
@@ -732,16 +727,16 @@ void NDDOSolver::accumulate_pair_force_(int i, int j, const std::array<const Sto
 
 void NDDOSolver::validate_supported_atoms_(const cpu::Frame& frame) const
 {
-    if (config_.method != ATV::semiempirical::SemiEmpiricalMethod::AM1 &&
-        config_.method != ATV::semiempirical::SemiEmpiricalMethod::RM1 &&
-        config_.method != ATV::semiempirical::SemiEmpiricalMethod::MNDO &&
-        config_.method != ATV::semiempirical::SemiEmpiricalMethod::PM3)
+    if (method() != ATV::semiempirical::SemiEmpiricalMethod::AM1 &&
+        method() != ATV::semiempirical::SemiEmpiricalMethod::RM1 &&
+        method() != ATV::semiempirical::SemiEmpiricalMethod::MNDO &&
+        method() != ATV::semiempirical::SemiEmpiricalMethod::PM3)
     {
         throw std::runtime_error("NDDOSolver: unsupported semiempirical method");
     }
-    if ((config_.method == ATV::semiempirical::SemiEmpiricalMethod::MNDO ||
-         config_.method == ATV::semiempirical::SemiEmpiricalMethod::PM3) &&
-        (config_.charge != 0 || config_.multiplicity != 1))
+    if ((method() == ATV::semiempirical::SemiEmpiricalMethod::MNDO ||
+         method() == ATV::semiempirical::SemiEmpiricalMethod::PM3) &&
+        (charge() != 0 || multiplicity() != 1))
         throw std::invalid_argument("MNDO/PM3 currently require neutral closed-shell molecules");
     if (frame.nlocal() < 1)
         throw std::invalid_argument("NDDO requires at least one atom");
@@ -758,14 +753,14 @@ void NDDOSolver::validate_supported_atoms_(const cpu::Frame& frame) const
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         const int z = sp_type[i];
-        if (!ATV::semiempirical::nddo_has_parameter(config_.method, z))
+        if (!ATV::semiempirical::nddo_has_parameter(method(), z))
         {
             throw std::runtime_error("NDDO parameters unavailable for atomic number " + std::to_string(z));
         }
     }
     // Coincident and overlapping nuclei have no SCF solution: refuse them by
     // name here, before any integral or Fock work.
-    ATV::semiempirical::require_nddo_contacts(config_.method, static_cast<std::size_t>(frame.nlocal()), sp_type,
+    ATV::semiempirical::require_nddo_contacts(method(), static_cast<std::size_t>(frame.nlocal()), sp_type,
                                               coordinates[0], coordinates[1], coordinates[2]);
 }
 

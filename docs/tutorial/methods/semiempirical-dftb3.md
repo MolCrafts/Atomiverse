@@ -25,9 +25,9 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
 method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
-method.hubbard_du_ha = atv.semiempirical.k3obHubbardDerivsHa
-method.scc_tol = 1e-10
-method.max_scc = 200
+method.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
+method.set_convergence(1e-10)
+method.set_max_iter(200)
 method.calc_energy(frame)
 print(frame.meta["energy"], frame["atoms"]["charge"])
 print(method.calc_forces(frame))
@@ -55,7 +55,7 @@ of occupied orbitals changes. Each evaluation starts with zero charge
 fluctuations and an empty mixing history.
 
 The stopping criterion is the maximum change in atomic population in e.
-The defaults are `scc_tol = 1e-8`, `max_scc = 50` and `mix_beta = 0.65`
+The defaults are `tol = 1e-8`, `max_iter = 50` and `mix_beta = 0.65`
 for 3ob. Exhausting the budget raises an error. The molecular method uses
 full third order and exponent-4 short-range damping for every pair with
 hydrogen, including H–H. The long-range Coulomb interaction stays intact.
@@ -72,9 +72,9 @@ eV/Å.
 frame.meta["units_style"] = "electronic"
 frame.box = molpy.Box.cube(4.8)
 periodic = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob, boundary=atv.semiempirical.DftbBoundary.lattice)
-periodic.hubbard_du_ha = atv.semiempirical.k3obHubbardDerivsHa
-periodic.scc_tol = 1e-10
-periodic.max_scc = 200
+periodic.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
+periodic.set_convergence(1e-10)
+periodic.set_max_iter(200)
 forces = periodic.calc_forces(frame)
 print(frame.meta["energy"], frame["atoms"]["charge"], forces)
 ```
@@ -98,14 +98,14 @@ charge-fluctuation term \(E^{(3)}\) built from the charge derivative of the
 Elstner \(\gamma\) kernel (\(\Gamma_{AB}=\partial\gamma_{AB}/\partial q_A\),
 on-site \(U^{\mathrm{d}}\)). The concrete method is
 `cpu::semiempirical::DFTB3{cpu::semiempirical::DftbSkSet::MioSketch}` with
-parameters as public members (`hubbard_du_ha`, `scc_tol`, `max_scc`,
-`mix_beta`; no `*Config` bag, no `make_*` / `build_*`), bound
+the setters `set_hubbard_derivatives`, `set_convergence`, `set_max_iter` and
+`set_mixing`, bound
 into `cpu::Evaluate` at `evaluate::Phase::evaluate`. Diagnostics after a run:
 `last_scc_residual()`, `last_scc_iterations()`, `last_e3()`. SK, Hubbard
 \(U\) and repulsives are static in-tree transcribed mio-1-1 H/C/N/O tables
 (`basis_data/dftb_mio_tables.h`, H–H via `internal::MioHHTable`); there is no
 runtime `.skf` parser. Third-order Hubbard derivatives are **not** in that
-table: they are explicit `hubbard_du_ha` input in Ha, set to the published
+table: they are explicit `set_hubbard_derivatives` input in Ha, set to the published
 3ob values `basis_data::k3obHubbardDerivsHa`.
 
 The archived mixed-set case has three sections: `dftb3-water-mio` (below, H₂O
@@ -197,8 +197,8 @@ ParameterSet → SK → H/S → eigen → P → SCC(Hubbard, γ, Γ, Uᵈ) → r
 2. **Electronic structure.** Assemble \(H^{0}\), \(S\); generalized eigenproblem;
    density \(P\); Mulliken \(\Delta q_A\).
 3. **SCC.** Build \(V^{(2)}+V^{(3)}\); Anderson charge mixing (`mix_beta`, default
-   0.3) until \(\max|\Delta q_{\mathrm{out}}-\Delta q_{\mathrm{in}}|<\texttt{scc_tol}\).
-   Exhausting `max_scc` **throws** (no silent budget-exhausted energy);
+   0.3) until \(\max|\Delta q_{\mathrm{out}}-\Delta q_{\mathrm{in}}|<\texttt{tol}\).
+   Exhausting `max_iter` **throws** (no silent budget-exhausted energy);
    undamped Picard is a period-2 limit cycle for polar systems.
 4. **Total energy.** Trace + \(E^{(2)}\) + \(E^{(3)}\) + repulsive →
    `frame.meta.get(kEnergy)` [eV]. Forces are off in this section.
@@ -211,10 +211,10 @@ ParameterSet → SK → H/S → eigen → P → SCC(Hubbard, γ, Γ, Uᵈ) → r
 | Geometry (Å) | O \((0,0,0)\); H \((0.96,0,0)\); H \((-0.24,0.93,0)\) — slightly off-eq |
 | Box | cubic **20 Å** (isolation; molecular path) |
 | Public energy unit | **eV** on `frame.meta.get(kEnergy)` |
-| SCC | `scc_tol = 1e-10`, `max_scc = 50`, `mix_beta = 0.3` (default) |
-| \(U^{\mathrm d}\) | `hubbard_du_ha = basis_data::k3obHubbardDerivsHa` |
+| SCC | `tol = 1e-10`, `max_iter = 50`, `mix_beta = 0.3` (default) |
+| \(U^{\mathrm d}\) | `set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa)` |
 | Forces | not requested (`run`) |
-| DFTB2 twin | same geometry, `DFTB2{MioSketch}`, `boundary = DftbBoundary::cluster`, `scc_tol = 1e-10` |
+| DFTB2 twin | same geometry, `DFTB2{MioSketch}`, `boundary = DftbBoundary::cluster`, `tol = 1e-10` |
 
 ### Implementation
 
@@ -222,8 +222,8 @@ ParameterSet → SK → H/S → eigen → P → SCC(Hubbard, γ, Γ, Uᵈ) → r
 cpu::Frame frame = make_water();   // geometry above, box cubic(20.0)
 
 cpu::semiempirical::DFTB3 dftb3{cpu::semiempirical::DftbSkSet::MioSketch};
-dftb3.hubbard_du_ha = cpu::semiempirical::basis_data::k3obHubbardDerivsHa;
-dftb3.scc_tol = 1e-10;
+dftb3.set_hubbard_derivatives(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
+dftb3.set_convergence(1e-10);
 dftb3.calc_energy(frame);
 
 const double E_eV = frame.meta.get(kEnergy);
