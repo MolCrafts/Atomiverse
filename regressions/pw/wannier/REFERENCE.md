@@ -34,12 +34,14 @@ over periodic images, then minimize the largest distance over all 24
 assignments. The Si₂ replay tests geometric localization only.
 The skew-cell six-axis stencil cannot reproduce a complete shell.
 
-## Cubic Si8 invariant spread
+## Cubic Si8 and Si64 invariant spread
 
 Run from the repository root with QE 7.6 and Wannier90 3.1.0 on PATH.
 
 ```bash
 python tools/qe_oracle/pin_wannier.py --size 8 --scratch "$TMPDIR/wannier" --output regressions/pw/wannier/cubic.jsonl
+python tools/qe_oracle/pin_wannier.py --size 64 --scratch "$TMPDIR/wannier" --output "$TMPDIR/si64.jsonl"
+cat "$TMPDIR/si64.jsonl" >> regressions/pw/wannier/cubic.jsonl
 python regressions/pw/wannier/replay.py
 ```
 
@@ -49,8 +51,13 @@ all 48 directed neighbors and reciprocal translations from the nnkp file.
 QE uses a 1e−13 Ry energy threshold and 1e−14 initial diagonalization
 threshold because orbital errors enter the invariant spread to first order.
 Wannier90 printed ΩI = 22.828892035 Å². The JSON line records the final
-centers, energy, forces and full stress. Use `--size 64` with a separate
-output for the doubled cell. No Si64 reference is claimed here.
+centers, energy, forces and full stress.
+For Si64 the doubled cell has 128 bands and a 64³ grid. Both QE thresholds
+are 1e−15. The QE deck specifies the cell in Bohr using the PW solver’s
+1.8897259886 Bohr/Å conversion. The Wannier90 geometry remains in Å.
+At these thresholds, separate Å conversions yielded 243.483536478 Å².
+With the same Bohr cell Wannier90 printed ΩI = 243.483539318 Å².
+The replay scales the descent step inversely with the axial shell weight.
 
 As in Wannier90 3.1.0 `wann_omega`, accumulate
 \(\Omega_I = \sum_{kb}w_b(J-\|M_{kb}\|_F^2)/N_k\).

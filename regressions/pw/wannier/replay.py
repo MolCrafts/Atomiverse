@@ -62,7 +62,9 @@ def check_cubic(pin):
     frame["atoms"] = atoms
     method.fft_grid = [data["grid"]] * 3
     method.tol = 1e-9
-    w = PeriodicWannier(trial_centers=data["trials"], step=0.02, tol=1e-8)
+    # Axial weights scale as the square of the cell length.
+    step = 0.02 * (5.43 / data["cell"][0][0]) ** 2
+    w = PeriodicWannier(trial_centers=data["trials"], step=step, tol=1e-8)
     r = w.compute(method, frame)
     assert r.scf_converged and r.converged and r.n_wann == size * 2
     assert 0 < r.invariant_spread <= r.total_spread

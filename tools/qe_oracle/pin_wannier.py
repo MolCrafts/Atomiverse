@@ -49,6 +49,10 @@ def capture(work, size=2, derivatives=True):
     if size != 2:
         # ΩI is first order in orbital errors, unlike the stationary energy.
         template = template.replace("1.d-10", "1.d-13").replace("1.d-12", "1.d-14")
+    if size == 64:
+        # Match the lattice in pw_setup.cpp before comparing extensive ΩI.
+        template = template.replace("1.d-13", "1.d-15").replace("1.d-14", "1.d-15")
+        template = template.replace("CELL_PARAMETERS angstrom", "CELL_PARAMETERS bohr")
     mesh = (decks / "nscf.in").read_text()
     points = "\n".join(row.rsplit(" ", 1)[0] for row in mesh.splitlines()[2:])
     (work / "si.win").write_text(
@@ -82,6 +86,10 @@ def capture(work, size=2, derivatives=True):
             raise RuntimeError(proc.stdout[-1500:])
         return proc.stdout
 
+    if size == 64:
+        cell = "\n".join(
+            " ".join(str(x * 1.8897259886) for x in row) for row in data["cell"]
+        )
     for calc in ("scf", "nscf"):
         deck = template.format(
             calc=calc,
