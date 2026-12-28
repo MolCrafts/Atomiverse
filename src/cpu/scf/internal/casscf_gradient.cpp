@@ -34,7 +34,7 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D) {
                        [](double x) { return x != 0; }))
         throw std::invalid_argument(
             "CASSCF forces require isolated Cartesian all-electron integrals");
-    if (!(c.residual() <= 1e-8) || !std::isfinite(c.e_cas))
+    if (c.rejected || !(c.residual() <= 1e-8) || !std::isfinite(c.e_cas))
         throw std::invalid_argument(
             "CASSCF forces require orbital stationarity within 1e-8 Ha");
     // DSYEVD overwrites H. Rebuild it only for a derivative request.

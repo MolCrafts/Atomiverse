@@ -749,6 +749,14 @@ CASSCFResult CASSCF<Method>::iterate(Frame& frame, Write write, int cap,
 
 template <typename Method>
 GradientResult CASSCF<Method>::forces(Frame& frame) {
+    if constexpr (requires { this->weights_; }) {
+        if (!this->weights_.empty())
+            throw std::invalid_argument(
+                "CASSCF forces require a single unweighted root");
+    }
+    if (mf_->x2c)
+        throw std::invalid_argument(
+            "CASSCF forces require a nonrelativistic reference");
     GradientResult gradient;
     solve(frame, Write::None, max_macro, nullptr, &gradient);
     return gradient;
@@ -774,9 +782,8 @@ int CASSCF<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::CASSCF: nested run has no Runtime");
     if (ctx.exec.forces_requested)
-        throw std::invalid_argument(
-            "CASSCF: nuclear forces are not implemented — this method "
-            "provides energy only");
+        throw std::invalid_argument("CASSCF: nested forces are unsupported. "
+                                    "Call standalone forces(frame).");
     const int cap = budget > 0 ? budget : max_macro;
     solve(frame, Write::Accumulate, cap, &ctx);
     return executed_;

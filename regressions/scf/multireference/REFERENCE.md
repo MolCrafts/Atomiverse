@@ -1068,3 +1068,28 @@ assert np.linalg.norm(X @ (P - ref["density"]) @ X) < 3e-8
 occupations = np.linalg.eigvalsh(X @ P @ X)[::-1][8:12]
 assert max(abs(occupations - ref["active_occupations"])) < 3e-8
 ```
+
+## Stationary CASSCF nuclear gradients
+
+Run `python tools/pyscf_oracle/pin_casscf_gradient.py` from the repository
+root with PySCF 2.15.1. The printed records in `casscf-gradient.jsonl` include
+the geometries in Å, active spaces, energies and all total derivatives.
+The Cartesian STO-3G runs use an exact CI update after each microiteration
+to resolve asymmetric water at the requested orbital tolerance. Compare
+`-method.forces(frame) * 0.529177210903 / 27.211386245988` componentwise
+with the printed gradient in Ha/Bohr at absolute tolerance 1e-6. H₂ has
+no orbital rotations, water has core and virtual orbitals and H₁₂ has
+four active electrons in four orbitals. Compare energies first because
+different stationary solutions can exist.
+
+The contraction follows PySCF grad/casscf.py grad_elec and Gradients.kernel.
+Stationarity removes the CI and orbital responses. The one-electron terms
+are D:h′ − (O sym(F) Oᵀ):S′ for occupied coefficients O and the full
+generalized Fock F. For core density P and total density D, define
+B(ij,kl) = DᵢⱼPₖₗ + Pᵢⱼ(Dₖₗ − Pₖₗ). Each first-centre derivative receives
+2B(ij,kl) − B(ik,jl) + 2Γ(ij,kl), with Γ the active pair density in the
+AO basis, symmetrized within both pairs. The factor two combines four
+centres with the energy prefactor one half. Distinct ket shell blocks
+contribute both orders. Packing the active products and projecting one
+bra at a time uses O(n²a²) shared space and O(n²a⁴ + n⁴a²) work for n
+basis functions and a active orbitals, without an AO four-index density.
