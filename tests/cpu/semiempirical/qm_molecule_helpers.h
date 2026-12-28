@@ -154,7 +154,6 @@ void expect_net_force_zero(Frame (*make)()) {
     Frame f = make();
     cpu::Context ctx;
     Method method;
-    method.with_forces = true;
     method.build({ctx, f});
     method.launch({ctx, f, 0, 0});
     double net[3] = {0, 0, 0};
@@ -175,10 +174,9 @@ void expect_scc_converges_on_water(Method& method) {
     using namespace ATV;
     Frame f = make_water();
     cpu::Context ctx;
-    method.with_forces = false;
     method.scc_tol = 1e-8;
     method.build({ctx, f});
-    method.launch({ctx, f, 0, 0});
+    method.launch({ctx, f, 0, 0, false});
     const double e = f.meta.get(kEnergy);
     EXPECT_TRUE(std::isfinite(e));
     EXPECT_GT(std::fabs(e), 1.0);

@@ -1,4 +1,3 @@
-#include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/semiempirical/ipea.h"
 #include "nddo_water.h"
 
@@ -16,8 +15,7 @@ ATV_PERF_CASE(s, {"semiempirical.ipea-forces.cpu",
     auto frame = nddo_water::water_cluster(s.size(64));
     const auto calls = s.steps(1);
     cpu::semiempirical::IPEA method;
-    method.with_forces = true;
-    auto run = [&] { cpu::single_point(frame, method); };
+    auto run = [&] { method.forces(frame); };
     s.warmup(run);
     s.measure(static_cast<double>(calls), "call", [&] {
         for (BigInt i = 0; i < calls; ++i)

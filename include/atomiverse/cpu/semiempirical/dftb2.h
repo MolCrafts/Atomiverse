@@ -4,6 +4,7 @@
 
 #include <array>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -107,7 +108,7 @@ enum class DftbBoundary {
 ///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Closed shell: **analytic**
 ///   nuclear forces (same HF + Pulay + γ + repulsive assembly as MioSketch, on
 ///   the Ha/Bohr 3ob tables; `reg_dftb2-analytic-forces-threeob`) **and** an
-///   analytic intensive cell stress through `last_stress()` [eV/Å³] — the pair virial of
+///   analytic intensive cell stress through `last_stress()` — the pair virial of
 ///   those same bond terms, same sign and Voigt order as the MioSketch path
 ///   (`reg_dftb2-analytic-stress-threeob`). The 3ob path is a **molecular
 ///   cluster** sum (no lattice images), so its virial is the isolated-molecule
@@ -174,9 +175,6 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Declare nuclear forces for both the Driver and Component protocols.
     /// @return True.
     bool provides_force() const override { return true; }
-    /// @brief Declare the Mulliken charge publication to the parent Runtime.
-    /// @return True.
-    bool updates_owned_charges() const override { return true; }
     /// @brief Declare the cell virial supplied by the configured Hamiltonian.
     /// @return False for +U, whose cell derivative is not implemented.
     bool provides_system_stress() const override;
@@ -301,36 +299,41 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param d3_atm Include ATM triples (requires d3 when evaluating).
     explicit DFTB2(DftbSkSet sk_set, int charge = 0, int multiplicity = 1,
                    double electronic_temperature = 0, bool d3_atm = false);
-    /// @brief Restricted Gamma occupations.
-    /// @return Electrons per orbital, empty outside restricted Gamma.
-    const std::vector<double>& occupations() const { return occupations_; }
-    /// @brief Sum of restricted occupations.
+    /// @brief Restricted Gamma occupations of the last solve.
+    /// @return Electrons per orbital, empty outside restricted Gamma, valid
+    ///         until the next evaluation.
+    std::span<const double> last_occupations() const { return occupations_; }
+    /// @brief Sum of the last restricted occupations.
     /// @return Electron count [e].
-    double electron_count() const;
-    /// @brief Electronic entropy.
-    /// @return Entropy in units of kB.
-    double entropy() const { return entropy_; }
-    /// @brief Total energy before entropy subtraction.
-    /// @return Internal energy [eV].
-    double internal_energy() const { return internal_energy_; }
+    double last_electron_count() const;
+    /// @brief Last electronic entropy.
+    /// @return S/kB [dimensionless].
+    double last_entropy() const { return entropy_; }
+    /// @brief Last total energy before the entropy subtraction.
+    /// @return Internal energy in the units of last_energy(), which is the
+    ///         Mermin free energy including repulsion and dispersion.
+    double last_internal_energy() const {
+        return internal_energy_ * energy_scale_;
+    }
     /// @brief Release the SCC plan before its private stage storage.
     ~DFTB2() override;
     /// @brief Transfer an unmounted method and its persistent SCC stages.
     /// @param other Method to move; a mounted method cannot be moved.
     DFTB2(DFTB2&& other);
 
-    /// @brief Evaluate energy [eV] and charges [e], preserving existing forces.
+    /// @brief Evaluate energy and charges, preserving existing forces.
     /// @param frame Geometry and overwritten energy/charge outputs.
     void run(Frame& frame);
     /// @brief Evaluate method results without changing the input Frame.
     /// @param frame Read-only geometry [Å] and species.
     void run(const Frame& frame);
-    /// @brief Evaluate and overwrite energy, charges and forces [eV/Å].
+    /// @brief Evaluate and overwrite energy, charges and forces.
     /// @param frame Geometry and physical output fields.
     void forces(Frame& frame);
     /// @brief Evaluate energy, charges and cell stress.
     /// @param frame Geometry; kStress receives the extensive virial [eV].
-    /// @return Intensive Voigt stress [eV/Å³].
+    /// @return Intensive Voigt stress in Frame pressure units [eV/Å³ without
+    ///         units].
     std::array<double, 6> stress(Frame& frame);
 
     using cpu::Driver<ATV::scc::Phase>::build;
@@ -429,33 +432,32 @@ class DFTB2 : public cpu::Semiempirical,
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
     // as_embedding() default nullptr
 
-    /// @brief Last Mermin free energy including repulsion and dispersion [eV].
-    double last_energy() const { return energy_; }
+    /// @brief Last D3(BJ) dispersion energy (0 when `d3` is false).
+    ///
+    /// This and the other `last_e_*` terms use the units of last_energy().
+    double last_e_disp() const { return e_disp_ * energy_scale_; }
 
-    /// @brief Last D3(BJ) dispersion energy [eV] (0 when `d3` is false).
-    double last_e_disp() const { return e_disp_; }
-
-    /// @brief Last band-structure energy \(\sum_i n_i \varepsilon_i\) [eV].
+    /// @brief Last band-structure energy \(\sum_i n_i \varepsilon_i\).
     ///
     /// The band energy, k-weighted on a mesh and summed over both spin channels
     /// when open shell. It is **not** \(\mathrm{Tr}(\rho H^0)\): the SCC shift
     /// is in \(H\), so this carries \(\sum_A V_A q_A\) on the gross Mulliken
     /// population. Exposed so a difference to a reference can be bisected term
     /// by term rather than only on the total.
-    double last_e_band() const { return e_band_; }
+    double last_e_band() const { return e_band_ * energy_scale_; }
 
     /// @brief Last second-order SCC energy \(\tfrac12\sum_{AB}\gamma_{AB}
-    ///        \Delta q_A\Delta q_B\) [eV].
-    double last_e_scc() const { return e_scc_; }
+    ///        \Delta q_A\Delta q_B\).
+    double last_e_scc() const { return e_scc_ * energy_scale_; }
 
-    /// @brief Last pair repulsive energy [eV].
+    /// @brief Last pair repulsive energy.
     ///
     /// Without +U, the total electronic energy is
-    /// `internal_energy() - last_e_rep() - last_e_disp()`.
-    double last_e_rep() const { return e_rep_; }
+    /// `last_internal_energy() - last_e_rep() - last_e_disp()`.
+    double last_e_rep() const { return e_rep_ * energy_scale_; }
 
-    /// @brief Last DFTB+U Dudarev correction [eV] (0 when all `u_eff` are 0).
-    double last_e_u() const { return e_u_; }
+    /// @brief Last DFTB+U Dudarev correction (0 when all `u_eff` are 0).
+    double last_e_u() const { return e_u_ * energy_scale_; }
 
     /// @brief Largest absolute SCC input-output change at exit [e] over atomic
     /// charges and active spins (atomic for HOAO, per shell for resolved spin).
@@ -464,11 +466,10 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief SCC iterations the last solve took (dimensionless).
     int last_scc_iterations() const { return scc_iterations_; }
 
-    /// @brief Last intensive Voigt stress [eV/Å³] (zero if stress not requested).
-    const std::array<double, 6>& last_stress() const { return last_stress_; }
-
-    /// @brief Per-atom Mulliken charge fluctuation Δq_A [e] after last launch.
-    const std::vector<double>& last_mulliken_dq() const { return last_dq_; }
+    /// @brief Last intensive Voigt stress, as returned by stress().
+    /// @return Stress in Frame pressure units [eV/Å³ without units]; zero if
+    ///         the last evaluation did not request it.
+    std::array<double, 6> last_stress() const;
 
     /// @brief Per-atom Mulliken spin population m_A = Nα−Nβ [e] after last launch.
     const std::vector<double>& last_mulliken_spin() const { return last_spin_; }
@@ -544,11 +545,11 @@ class DFTB2 : public cpu::Semiempirical,
     void compute(const Frame& frame, bool forces, bool stress,
                  bool history_step, Runtime* host);
     void publish(Frame& frame, bool forces, bool stress, bool accumulate) const;
+    void accept_units(const Frame& frame);
     struct Workspace;
     std::unique_ptr<Workspace> workspace_;
     std::vector<double> occupations_;
     double entropy_ = 0, internal_energy_ = 0;
-    double energy_ = 0;
     double e_band_ = 0;
     double e_scc_ = 0;
     double e_rep_ = 0;
@@ -556,8 +557,9 @@ class DFTB2 : public cpu::Semiempirical,
     double e_u_ = 0;
     double scc_residual_ = 0;
     int scc_iterations_ = 0;
-    std::array<double, 6> last_stress_{};
-    std::vector<double> last_dq_;
+    std::array<double, 6> last_stress_{}; // eV/Å³
+    double stress_scale_ = 1;
+    std::vector<double> last_dq_; // population minus reference
     std::vector<double> last_spin_;
 };
 

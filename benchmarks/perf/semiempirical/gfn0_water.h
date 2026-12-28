@@ -20,7 +20,8 @@ void gfn0_water(Session& s) {
     auto setup = [](Driver& eval) {
         eval.set_units("metal");
         Method method;
-        method.with_forces = true;
+        if constexpr (requires { method.with_forces; })
+            method.with_forces = true;
         eval.on(evaluate::Phase::evaluate).add(std::move(method));
         eval.build();
     };

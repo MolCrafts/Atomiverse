@@ -36,7 +36,8 @@ TEST(GFN1, ConstructorStartsColdWithEmptyDiagnostics) {
     EXPECT_TRUE(g.last_charges().empty());
     EXPECT_EQ(g.last_electron_count(), 0.);
     EXPECT_EQ(g.last_entropy(), 0.);
-    EXPECT_EQ(g.last_internal_energy(), 0.);
+    EXPECT_TRUE(std::isnan(g.last_internal_energy()));
+    EXPECT_TRUE(std::isnan(g.last_energy()));
 }
 
 TEST(GFN1, ProvidesForceIsTrue) {

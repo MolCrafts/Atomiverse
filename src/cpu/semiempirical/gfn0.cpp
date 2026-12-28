@@ -704,7 +704,7 @@ void GFN0::build(const BuildContext& ctx) {
     residual_derivative_.resize(n * n);
     // H has two s functions, C/N/O have one s and three p functions.
     extent_.resize(4 * n);
-    // Forces can be enabled between launches without rebuilding.
+    // A driver phase can request forces at any launch.
     gradient_.resize(3 * n);
     cn_gradient_.resize(n);
     lambda_.resize(n + 1);
@@ -719,9 +719,11 @@ void GFN0::launch(const LaunchContext& ctx) {
             launch({ctx.runtime, native, ctx.stage, ctx.step,
                     ctx.forces_requested, ctx.stress_requested});
         });
+        accept_results_(ctx.frame);
         return;
     }
 
+    clear_results_();
     auto& f = ctx.frame;
     const int n_at = f.nlocal();
     if (n_at < 1)
@@ -737,18 +739,18 @@ void GFN0::launch(const LaunchContext& ctx) {
     AccReal* fx = f.span(kAtom_fx);
     AccReal* fy = f.span(kAtom_fy);
     AccReal* fz = f.span(kAtom_fz);
-    double& energy_meta = f.meta.get(kEnergy);
 
-    const bool do_f = with_forces && ctx.forces_requested;
+    const bool do_f = ctx.forces_requested;
     std::vector<Grad3> grad;
-    std::vector<double> qat;
     const double e_ha =
-        energy_gfn0(qat, x, y, z, type, n_at, charge, do_f, grad,
+        energy_gfn0(charges_, x, y, z, type, n_at, charge, do_f, grad,
                     {eeq_lu_, eeq_pivots_, residual_derivative_, extent_,
                      gradient_, cn_gradient_, lambda_});
-    std::copy(qat.begin(), qat.end(), f.span(kAtom_charge).data());
+    std::copy(charges_.begin(), charges_.end(), f.span(kAtom_charge).data());
     energy_ = e_ha * units::kHartreeInEv;
-    energy_meta += energy_;
+    accept_results_(f);
+    f.meta.get(kEnergy) += energy_;
+    f.meta.get(kEnergyElectronic) += energy_;
 
     if (do_f) {
         // F[eV/Å] = −(dE_Ha/dR_Bohr) * (Hartree/eV) / a0[Å]

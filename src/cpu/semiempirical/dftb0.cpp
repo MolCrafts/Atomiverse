@@ -407,12 +407,15 @@ void DFTB0::evaluate(const Frame& frame, bool want_forces) {
     if (units::needs_conversion(frame, "electronic")) {
         auto native = units::convert(frame, "electronic");
         evaluate(native, want_forces);
+        accept_results_(frame);
         return;
     }
-    energy_ = std::numeric_limits<double>::quiet_NaN();
+    clear_results_();
     prepare(frame);
     workspace_->solve(frame, want_forces);
     energy_ = workspace_->energy;
+    charges_ = workspace_->charges;
+    accept_results_(frame);
 }
 
 void DFTB0::publish(Frame& frame, bool want_forces, bool accumulate) const {
@@ -420,7 +423,7 @@ void DFTB0::publish(Frame& frame, bool want_forces, bool accumulate) const {
     auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy),
          fz = frame.span(kAtom_fz);
     for (int a = 0; a < workspace_->n_at; ++a) {
-        q[a] = workspace_->charges[a];
+        q[a] = charges_[static_cast<std::size_t>(a)];
         if (want_forces) {
             fx[a] = (accumulate ? fx[a] : 0.0) + workspace_->fx[a];
             fy[a] = (accumulate ? fy[a] : 0.0) + workspace_->fy[a];
@@ -439,6 +442,7 @@ void DFTB0::run(Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
         units::evaluate_in(frame, "electronic",
                            [&](Frame& native) { run(native); });
+        accept_results_(frame);
         return;
     }
     evaluate(frame, false);
@@ -449,6 +453,7 @@ void DFTB0::forces(Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
         units::evaluate_in(frame, "electronic",
                            [&](Frame& native) { forces(native); });
+        accept_results_(frame);
         return;
     }
     evaluate(frame, true);
@@ -464,17 +469,12 @@ void DFTB0::launch(const LaunchContext& ctx) {
             launch({ctx.runtime, native, ctx.stage, ctx.step,
                     ctx.forces_requested, ctx.stress_requested});
         });
+        accept_results_(ctx.frame);
         return;
     }
 
     evaluate(ctx.frame, ctx.forces_requested);
     publish(ctx.frame, ctx.forces_requested, true);
-}
-
-std::span<const double> DFTB0::last_charges() const {
-    if (!std::isfinite(energy_) || !workspace_)
-        return {};
-    return workspace_->charges;
 }
 
 } // namespace semiempirical

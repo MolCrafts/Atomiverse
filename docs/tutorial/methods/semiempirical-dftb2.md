@@ -23,11 +23,11 @@ arguments with an explicit SK set such as `DftbSkSet::MioSketch`) with public me
 forces [eV/Å]. In electronic units, `stress(frame)` returns intensive
 stress [eV/Å³] and writes
 the extensive virial on `kStress` [eV, Voigt `(xx,yy,zz,xy,xz,yz)`]. Other
-unit styles use their own pressure and energy units. `last_stress()`
-always reports eV/Å³. When mounted in Evaluate, the method accumulates the requested energy, force and
+unit styles use their own pressure and energy units, and the `last_*()`
+results follow the same units. When mounted in Evaluate, the method accumulates the requested energy, force and
 supported stress contributions. +U has no cell-stress implementation; direct
 `stress(frame)` rejects it. Mulliken data are also read back
-through `last_mulliken_dq()` / `last_mulliken_spin()`. Linear-response
+through `last_charges()` / `last_mulliken_spin()`. Linear-response
 excitations on the same object are on [TD-DFTB](semiempirical-td-dftb.md#td-dftb-h2);
 the third-order extension is [DFTB3](semiempirical-dftb3.md#dftb3-water-mio).
 
@@ -543,7 +543,7 @@ published \(W=-0.028\) Ha \(=-0.761918814888\) eV shifts the total by exactly
 | Observable | Definition | Unit | Access |
 | ---------- | ---------- | ---- | ------ |
 | \(E\) | total energy | eV | `frame.meta.get(kEnergy)` / `last_energy()` |
-| \(\Delta q_A\) | Mulliken charge fluctuation | e | `last_mulliken_dq()` |
+| \(q_A=-\Delta q_A\) | gross Mulliken charge | e | `last_charges()` |
 | \(m_A\) | Mulliken spin \(N_{\alpha,A}-N_{\beta,A}\) | e | `last_mulliken_spin()` |
 
 ### Implementation
@@ -563,7 +563,7 @@ dftb.run(frame);
 
 const double e = frame.meta.get(kEnergy);          // [eV]
 const auto& m = dftb.last_mulliken_spin();         // m_A [e]
-const auto& dq = dftb.last_mulliken_dq();          // Δq_A [e]
+const auto q = dftb.last_charges();                // gross charge [e]
 ```
 
 `add_ref(lvalue)` keeps the component with the caller after `run` (Mulliken
@@ -907,10 +907,10 @@ d = av.DFTB2(av.DftbSkSet.mio, electronic_temperature=3000.)
 d.boundary = av.DftbBoundary.cluster
 d.scc_tol = 1e-12
 forces = d.forces(frame)
-print(d.occupations, d.electron_count, d.entropy)
-print(d.internal_energy, d.last_energy(), frame.meta["energy"])
+print(d.last_occupations(), d.last_electron_count(), d.last_entropy())
+print(d.last_internal_energy(), d.last_energy(), frame.meta["energy"])
 # DFTB+ Total Electronic energy in eV (without +U)
-print(d.internal_energy - d.last_e_rep() - d.last_e_disp())
+print(d.last_internal_energy() - d.last_e_rep() - d.last_e_disp())
 ```
 
 The default 0 K retains integer filling. Positive temperatures require an
@@ -918,8 +918,8 @@ even electron count, singlet multiplicity, cluster boundary and Γ sampling.
 Use mio or neutral threeob. Periodic dispersion, shell spin, +U and TD-DFTB
 are incompatible with thermal filling. Molecular D3 contributes equally to
 both energies. Restricted Γ occupations include both spins and sum to
-`electron_count`. Entropy is in units of Boltzmann's constant.
-`internal_energy` reports U in eV and `last_energy()` reports F = U − TS in
-eV. Both `run` and `forces` publish F in Frame units and gross atomic charges
+`last_electron_count()`. Entropy is in units of Boltzmann's constant.
+`last_internal_energy()` reports U and `last_energy()` reports F = U − TS,
+both in the Frame's energy unit. Both `run` and `forces` publish F in Frame units and gross atomic charges
 in electrons. Forces are the negative gradient of F at fixed temperature
 and electron count.

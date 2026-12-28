@@ -49,7 +49,7 @@ sum are refused before the SCF, naming the pairs.
 | Quantity | Units | Where |
 |----------|-------|--------|
 | Total energy \(E_\mathrm{elec}+E_\mathrm{nuc}\) | eV | `frame.meta.get(kEnergy)` |
-| Heat of formation \(\Delta H_f\) (MOPAC-style) | kcal/mol | `last_result().heat_of_formation_kcal_mol` |
+| Heat of formation \(\Delta H_f\) (MOPAC-style) | kcal/mol in C++, Frame energy unit in Python | `last_result().heat_of_formation_kcal_mol` / `last_heat_of_formation()` |
 | Mulliken-like charges | e | `kAtom_charge` |
 | Nuclear forces | eV/Å | `kAtom_fx/fy/fz` when the phase requests forces |
 
@@ -130,7 +130,7 @@ frame["atoms"] = atoms
 frame.meta["units_style"] = "electronic"
 method = av.AM1(multiplicity=2, energy_tol=1e-12)
 method.run(frame)
-print(method.last_result().total_energy_ev)  # -11.396427 eV
+print(method.last_energy())  # -11.396427 eV
 print(method.forces(frame))  # eV/Å
 ```
 
@@ -255,7 +255,7 @@ method = av.AM1(device="cuda", max_iter=1000,
                 density_tol=1e-10, energy_tol=1e-12)
 force = method.forces(frame)  # owned (N, 3) array; also writes E/q/F to frame
 method.run(frame)            # returns None; overwrites E/q, preserves frame forces
-energy_ev = method.last_result().total_energy_ev
+energy_ev = frame.meta["energy"]
 
 evaluation = av.Evaluate(device="cuda", units="metal").set_evaluator(method)
 evaluation.run(frame)
@@ -316,7 +316,6 @@ md.set_evaluator(method)
 md.set_integrator(av.VelocityVerlet(0.1 / 1000))
 for sample in range(21):
     md.run(frame, 0 if sample == 0 else 5)
-    assert method.last_result().converged
     print(sample * 0.5, frame.meta["energy"] + frame.meta["kinetic"])
 ```
 

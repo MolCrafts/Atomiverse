@@ -26,8 +26,8 @@ namespace semiempirical {
 ///
 /// Closed-form \(F=-\nabla E\) (Hellmann–Feynman + Pulay, CN/shell-poly
 /// chains, \(\partial\gamma/\partial R\), pair repulsion, D3). The nuclear
-/// Hessian is a 6N central FD of that analytic \(G\) via `cpu::vib::Hessian`
-/// (`with_forces = true`). N-electron ground state is closed shell only.
+/// Hessian is a 6N central FD of that analytic \(G\) via
+/// `cpu::vib::Hessian`. N-electron ground state is closed shell only.
 /// Vertical IP/EA (`compute_vip` / `compute_vea`) are ΔSCC energies at charge
 /// ±1 with degenerate-shell occupations (300 K Fermi occupation on a
 /// Td-degenerate t2) minus `kIpeaShiftEv`. Units on the public surface: energy
@@ -35,8 +35,7 @@ namespace semiempirical {
 ///
 /// @code
 ///   cpu::semiempirical::IPEA ipea;
-///   ipea.with_forces = true;
-///   cpu::single_point(frame, ipea);
+///   ipea.forces(frame);
 /// @endcode
 class IPEA : public cpu::Semiempirical, public cpu::QmEngine {
   public:
@@ -51,12 +50,10 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEngine {
     const int charge;
     /// @brief Spin multiplicity 2S+1. Only 1 (closed shell) is supported.
     const int multiplicity;
-    /// @brief When true, write analytic forces F=−∇E [eV/Å] on launch.
-    bool with_forces = false;
-    /// @brief When true, run the N−1 electron SCC and store IP_v [eV]
+    /// @brief When true, run the N−1 electron SCC and store IP_v
     ///        (`E(N-1)-E(N)` minus `kIpeaShiftEv`).
     bool compute_vip = false;
-    /// @brief When true, run the N+1 electron SCC and store EA_v [eV]
+    /// @brief When true, run the N+1 electron SCC and store EA_v
     ///        (`E(N)-E(N+1)` minus `kIpeaShiftEv`).
     bool compute_vea = false;
 
@@ -77,21 +74,20 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEngine {
     void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
 
-    /// @brief Last total energy E_EHT+γ+Γ+rep+D3 [eV].
-    double last_energy() const { return energy_; }
     /// @brief Last SCC residual max|Δq| [e].
     double last_scc_residual() const { return scc_residual_; }
     /// @brief SCC iterations of the last N-electron solve.
     int last_scc_iterations() const { return scc_iterations_; }
-    /// @brief Last vertical IP [eV] (0 if `compute_vip` was false).
-    double last_vip() const { return vip_; }
-    /// @brief Last vertical EA [eV] (0 if `compute_vea` was false).
-    double last_vea() const { return vea_; }
+    /// @brief Last vertical IP in the units of last_energy() (NaN if
+    ///        `compute_vip` was false).
+    double last_vip() const { return vip_ * energy_scale_; }
+    /// @brief Last vertical EA in the units of last_energy() (NaN if
+    ///        `compute_vea` was false).
+    double last_vea() const { return vea_ * energy_scale_; }
 
   private:
     struct Workspace;
     std::unique_ptr<Workspace> workspace_;
-    double energy_ = 0;
     double scc_residual_ = 0;
     int scc_iterations_ = 0;
     double vip_ = 0;

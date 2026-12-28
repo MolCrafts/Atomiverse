@@ -9,15 +9,17 @@ it. The result costs far less than a Gaussian-basis Hartree-Fock solve and far
 more than a classical force field, and it is only as good as its fit.
 
 For closed-shell H/C/N/O molecules, pass ``IPEA()`` to
-``Hessian.set_evaluator``. The driver enables analytic forces internally
-and returns the Cartesian Hessian in eV/Å² and projected modes in cm⁻¹.
+``Hessian.set_evaluator``. The driver returns the Cartesian Hessian in eV/Å² and projected modes in cm⁻¹.
 
-``AM1`` publishes energy [eV], Mulliken charges [e] and nuclear forces
-[eV/Å], so it serves both single points and dynamics: hand it to
-``atomiverse.driver.single_point`` for one solve, call ``forces(frame)`` for
-the forces, or register it with ``MD.set_evaluator`` for semiempirical
-Born-Oppenheimer molecular dynamics (the electrons re-converged at every
-geometry the nuclei reach). CPU AM1/RM1 forces use three-direction analytic
+Every method has the same entries. ``run(frame)`` writes the energy and the
+atom charges and leaves force columns alone; ``single_point(frame, method)`` is
+the same call. ``forces(frame)`` also writes the forces and returns them as an
+(N, 3) array. ``last_energy()``, ``last_charges()`` and the further ``last_*()``
+methods read the last evaluation back, energies in the units of its frame.
+Mounted with ``set_evaluator`` on a driver, a method computes forces when the
+driver needs them: ``MD.set_evaluator`` gives semiempirical Born-Oppenheimer
+molecular dynamics (the electrons re-converged at every geometry the nuclei
+reach). CPU AM1/RM1 forces use three-direction analytic
 Cartesian derivatives of the pair integrals and core repulsion, contracted
 with the converged density. The model parameters are unchanged. Electronic
 stationarity is required: both density and energy tolerances must be met.
@@ -30,8 +32,8 @@ Example::
     import atomiverse as atv
 
     am1 = atv.AM1(charge=0)
-    atv.single_point(frame, am1)     # energy [eV] + charges [e] on frame
-    res = am1.last_result()          # Hartree/kcal-mol detail + Mulliken
+    am1.run(frame)                   # energy [eV] + charges [e] on frame
+    am1.last_heat_of_formation()     # [eV] here, as last_energy()
     f = am1.forces(frame)            # (N, 3) forces [eV/Å], also on fx/fy/fz
 
 BOMD (Born-Oppenheimer molecular dynamics) is the same method in the MD
@@ -45,8 +47,7 @@ single point does not::
     sim.run(frame, 100)
 
 Drivers borrow the method and keep its Python owner alive. Results remain
-on the original object. ``run(frame)`` updates energy/charges while preserving
-Frame forces; ``forces(frame)`` also overwrites and returns analytic forces.
+on the original object.
 Use ``device="cuda"`` for the supported native CUDA molecular subset.
 """
 
@@ -69,7 +70,7 @@ def GFN1(
     CPU iteration counts include any initial block charge estimates.
     Convergence always requires the full molecular shell residual.
     run(frame) writes free energy. forces(frame) also returns analytic forces.
-    Drivers borrow this instance. Set with_forces=True for mounted gradients.
+    Drivers borrow this instance.
     CUDA needs dense matrices that fit device memory and 32-bit indexing.
     """
     return backend_type(device, "GFN1", "_CudaGFN1")(
@@ -122,9 +123,8 @@ def PM3(charge: int = 0, multiplicity: int = 1, max_iter: int = 200,
         charge, multiplicity, max_iter, density_tol, energy_tol)
 
 
-#: Converged-solve results: energies [eV / Hartree / kcal·mol⁻¹], Mulliken
-#: charges [e], iteration count, and — after a force evaluation — the flat
-#: nuclear-force buffer [eV/Å].
+#: Uncorrected NDDO results of the charge models (``last_am1_result()``):
+#: energies [eV / Hartree / kcal·mol⁻¹], Mulliken charges [e], iterations.
 AM1Result = _cpp.AM1Result
 RM1Result = _cpp.RM1Result
 MNDOResult = _cpp.MNDOResult
@@ -190,9 +190,7 @@ DFTB3 = _cpp.DFTB3
 #: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
 k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
 
-#: Closed-shell GFN2-xTB for isolated H/C/N/O/F molecules. Set
-#: ``method.with_forces = True`` before ``single_point(frame, method)``
-#: to publish analytic forces alongside energy and Mulliken charges.
+#: Closed-shell GFN2-xTB for isolated H/C/N/O/F molecules.
 GFN2 = _cpp.GFN2
 
 #: Cluster vs lattice Hamiltonian of the frame. These are

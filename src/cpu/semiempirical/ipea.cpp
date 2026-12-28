@@ -947,12 +947,11 @@ IPEA::IPEA(IPEA&&) noexcept = default;
 IPEA::IPEA(const IPEA& m)
     : Semiempirical(m), QmEngine(m), scc_tol(m.scc_tol), max_scc(m.max_scc),
       mix_beta(m.mix_beta), charge(m.charge), multiplicity(m.multiplicity),
-      with_forces(m.with_forces), compute_vip(m.compute_vip),
-      compute_vea(m.compute_vea),
+      compute_vip(m.compute_vip), compute_vea(m.compute_vea),
       workspace_(m.workspace_ ? std::make_unique<Workspace>(*m.workspace_)
                               : nullptr),
-      energy_(m.energy_), scc_residual_(m.scc_residual_),
-      scc_iterations_(m.scc_iterations_), vip_(m.vip_), vea_(m.vea_) {}
+      scc_residual_(m.scc_residual_), scc_iterations_(m.scc_iterations_),
+      vip_(m.vip_), vea_(m.vea_) {}
 
 void IPEA::build(const BuildContext& ctx) {
     const int n = ctx.frame.nlocal();
@@ -995,9 +994,12 @@ void IPEA::launch(const LaunchContext& ctx) {
             launch({ctx.runtime, native, ctx.stage, ctx.step,
                     ctx.forces_requested, ctx.stress_requested});
         });
+        accept_results_(ctx.frame);
         return;
     }
 
+    clear_results_();
+    vip_ = vea_ = std::numeric_limits<double>::quiet_NaN();
     auto& f = ctx.frame;
     const int n_at = f.nlocal();
     if (n_at < 1)
@@ -1017,7 +1019,7 @@ void IPEA::launch(const LaunchContext& ctx) {
     AccReal* fy = f.span(kAtom_fy);
     AccReal* fz = f.span(kAtom_fz);
 
-    const bool do_f = with_forces && ctx.forces_requested;
+    const bool do_f = ctx.forces_requested;
     if (!workspace_ || n_at != workspace_->sys.n_at
         || !std::equal(workspace_->d3.z.begin(), workspace_->d3.z.end(),
                        type.data()))
@@ -1043,10 +1045,13 @@ void IPEA::launch(const LaunchContext& ctx) {
     energy_ = (neutral + repulsive_e(sys) + dispersion) * kHa2eV;
     scc_residual_ = w.out.residual;
     scc_iterations_ = w.out.iterations;
-    vip_ = 0;
-    vea_ = 0;
     f.meta.get(kEnergy) += energy_;
     f.meta.get(kEnergyElectronic) += energy_;
+    // Shell charges are populations minus reference.
+    charges_.assign(static_cast<std::size_t>(n_at), 0.);
+    for (int i = 0; i < sys.n_sh; ++i)
+        charges_[sys.sh[i].atom] -= w.out.q[i];
+    std::copy_n(charges_.data(), n_at, f.span(kAtom_charge).data());
 
     // Consume the neutral density before reusing the SCC buffers for ions.
     if (do_f)
@@ -1073,6 +1078,7 @@ void IPEA::launch(const LaunchContext& ctx) {
                 static_cast<AccReal>((forces[a][2] - gradient[a][2]) * fac);
         }
     }
+    accept_results_(f);
 }
 
 } // namespace semiempirical

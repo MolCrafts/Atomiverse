@@ -8,6 +8,8 @@
 #include "atomiverse/cpu/semiempirical/internal/scc_stages.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
 #include "atomiverse/cpu/units/frame.h"
+#include <algorithm>
+#include <functional>
 #include <optional>
 
 namespace ATV::cpu::semiempirical {
@@ -240,6 +242,8 @@ double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate) {
     e3_ = w.kernel.third_order_energy(w.q) * units::kHartreeInEv;
     energy_ = (internal::trace_product(w.p, w.h0) + rep) * units::kHartreeInEv
               + e2_ + e3_;
+    charges_.resize(w.q.size());
+    std::transform(w.q.begin(), w.q.end(), charges_.begin(), std::negate{});
     w.publish(f, want_forces, accumulate);
     return energy_ * w.from_ev;
 }

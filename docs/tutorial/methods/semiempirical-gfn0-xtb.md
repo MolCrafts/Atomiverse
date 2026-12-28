@@ -32,7 +32,6 @@ atoms.insert("z", np.zeros(3))
 frame["atoms"] = atoms
 
 method = av.GFN0(charge=0)
-method.with_forces = True
 driver = av.Evaluate(units="metal").set_evaluator(method)
 driver.run(frame)
 print(frame.meta["energy"])  # eV
@@ -42,15 +41,16 @@ print(np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")]))  # eV/Å
 
 Change the coordinates and call `driver.run(frame)` again to reuse the
 method. Every call replaces the atom charges with the EEQ charges used in
-the Hamiltonian. D4 uses separate internal charges. For energy and charges
-alone, leave `with_forces` at its default of `False`. A single evaluation
-can also use `av.single_point(frame, av.GFN0())`. On a named method,
-`method.last_energy()` returns its most recent total energy in eV.
+the Hamiltonian. D4 uses separate internal charges. Without a driver,
+`method.run(frame)` writes energy and charges only, and
+`method.forces(frame)` also writes the forces and returns them as an
+`(N, 3)` array. `method.last_energy()` returns the most recent total energy
+in the Frame's energy unit.
 
 ## C++ entry points
 
 The concrete method is `cpu::semiempirical::GFN0{charge}` (charge defaults to
-0) with the member `with_forces`; there is no public `*Config` and no
+0); there is no public `*Config` and no
 `make_*` / `build_*`. It is mounted on `cpu::Evaluate` at
 `evaluate::Phase::evaluate` for energy and closed-form analytic forces, and on
 `cpu::vib::Hessian` at `vib::Phase::force` for the finite-difference Hessian.
@@ -136,7 +136,6 @@ frame.box = cpu::Box::cubic(20.0);
 frame.meta.get(kEnergy) = 0;
 
 cpu::semiempirical::GFN0 gfn0{/*charge=*/0};
-gfn0.with_forces = true;
 ```
 
 Build with the SE-only module closure (`module load buildenv-gcc/2026.03-mpich`;
@@ -236,7 +235,6 @@ components against a **central energy-only** FD of ATV’s own \(E\)
 
 ```cpp
 cpu::semiempirical::GFN0 gfn0;       // charge 0
-gfn0.with_forces = true;             // closed-form path
 cpu::Evaluate eval;
 eval.on(evaluate::Phase::evaluate).add_ref(gfn0);
 eval.build();
@@ -246,7 +244,7 @@ eval.run(frame);
 
 | Path | Role |
 | ---- | ---- |
-| `gfn0.h` | Public `GFN0` (`charge`, `with_forces`) |
+| `gfn0.h` | Public `GFN0` (`charge`) |
 | `gfn0_tables.h` | Static H/C/N/O GFN0 rows + global scales |
 | `src/cpu/semiempirical/gfn0.cpp` | EEQ + EHT + analytic \(\nabla E\) (HF+Pulay, CN/\(q\), rep, D4, SRB) |
 | `tests/cpu/semiempirical/test_gfn0.cpp` | Unit analytic-vs-FD + net-force invariance |
@@ -303,7 +301,7 @@ EEQ + one diagonalization (replaces 18 energy solves of a \(6N\) FD).
 Nuclear Hessian of GFN0-xTB on the same off-equilibrium water, assembled as a
 **\(6N\) central finite difference of the analytic gradient**
 (\(h=10^{-3}\) Å) through `cpu::vib::Hessian` with
-`cpu::semiempirical::GFN0` (`with_forces = true`) on `vib::Phase::force`.
+`cpu::semiempirical::GFN0` on `vib::Phase::force`.
 This is the **xtb `--gfn 0 --hess` module boundary** (analytic \(G\),
 numerical \(H\); xtb step \(0.005\,a_0\)), **not** a closed-form
 \(\partial^2 E/\partial R_i\partial R_j\) kernel. After mass-weighting
@@ -348,7 +346,6 @@ real.
 
 ```cpp
 cpu::semiempirical::GFN0 gfn0;
-gfn0.with_forces = true;
 // Empty recorder paths: do not write frequencies.tsv / mode_*.xyz.
 cpu::vib::Hessian hess(298.15, 101325.0, 1, 1, "", "");
 hess.on(vib::Phase::force).add(std::move(gfn0));

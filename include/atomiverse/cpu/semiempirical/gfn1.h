@@ -27,13 +27,12 @@ namespace semiempirical {
 ///
 /// Closed-form \(F=-\nabla A\) (Hellmann–Feynman + Pulay, CN/shell-poly
 /// chains, \(\partial\gamma/\partial R\), pair repulsion, D3). Shared orbitals
-/// allow distinct spin populations. Frame energy and forces use the run units. The method reports
-/// energies in eV and entropy in units of the Boltzmann constant.
+/// allow distinct spin populations. Energies and forces use the run units,
+/// the entropy units of the Boltzmann constant.
 ///
 /// @code
-///   cpu::Evaluate eval;
 ///   cpu::semiempirical::GFN1 gfn1;
-///   gfn1.with_forces = true;
+///   gfn1.forces(frame);
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(gfn1));
 ///   // FD Hessian of the analytic G: cpu::vib::Hessian + on(vib::Phase::force).
 /// @endcode
@@ -49,9 +48,6 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEngine {
     const int charge;
     /// @brief Spin multiplicity 2S+1. Open shells conserve each spin separately.
     const int multiplicity;
-    /// @brief When true, add analytic forces F=−∇A in run units on launch.
-    bool with_forces = false;
-
     /// @brief Electronic temperature [K]. At or below 0.1 K, use integer filling.
     /// Open shells use the thermal constant of the reference data [3.166808578545117e-6 Eh/K].
     const double electronic_temperature;
@@ -62,14 +58,6 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEngine {
     /// @param electronic_temperature Finite, nonnegative electronic temperature [K].
     explicit GFN1(int charge = 0, int multiplicity = 1,
                   double electronic_temperature = 0);
-
-    /// @brief Compute Helmholtz free energy without changing forces.
-    /// @param frame Molecular geometry and output energy in Frame units.
-    void run(cpu::Frame& frame);
-
-    /// @brief Compute Helmholtz free energy and replace forces with −∇A.
-    /// @param frame Molecular geometry and output energy and forces in Frame units.
-    void forces(cpu::Frame& frame);
 
     std::string name() const override { return "gfn1"; }
 
@@ -84,9 +72,6 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEngine {
     /// @brief Spin-summed occupations in ascending orbital energy order.
     /// @return Electrons per orbital, valid until the next evaluation.
     std::span<const double> last_occupations() const { return occupations_; }
-    /// @brief Mulliken charges in Frame order.
-    /// @return Charges [e], valid until the next evaluation.
-    std::span<const double> last_charges() const { return charges_; }
     /// @brief Accepted density trace.
     /// @return Tr(PS) [electrons].
     double last_electron_count() const { return electron_count_; }
@@ -94,11 +79,11 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEngine {
     /// @return S/kB [dimensionless].
     double last_entropy() const { return entropy_; }
     /// @brief Total energy before the electronic entropy correction.
-    /// @return Internal energy [eV].
-    double last_internal_energy() const { return internal_energy_; }
-    /// @brief Last Helmholtz free energy.
-    /// @return U − TS [eV].
-    double last_energy() const { return energy_; }
+    /// @return Internal energy in the units of last_energy(), which is the
+    ///         Helmholtz free energy U − TS.
+    double last_internal_energy() const {
+        return internal_energy_ * energy_scale_;
+    }
     /// @brief Last SCC residual max|Δq_shell| [e].
     double last_scc_residual() const { return scc_residual_; }
     /// @brief SCC iterations of the last solve.
@@ -107,9 +92,8 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEngine {
   private:
     struct Workspace;
     std::shared_ptr<Workspace> work_;
-    std::vector<double> occupations_, charges_;
+    std::vector<double> occupations_;
     double electron_count_ = 0, entropy_ = 0, internal_energy_ = 0;
-    double energy_ = 0;
     double scc_residual_ = 0;
     int scc_iterations_ = 0;
 };

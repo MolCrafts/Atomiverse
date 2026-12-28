@@ -540,7 +540,7 @@ struct GFN2::SolveOut {
 
 GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
     const Frame& f = ctx.frame;
-    const bool want_grad = with_forces && ctx.forces_requested;
+    const bool want_grad = ctx.forces_requested;
     const int n_at = f.nlocal();
     const int* type = f.span(kAtom_atomic_number).data();
     const StorageReal* xA = f.span(kAtom_x).data();
@@ -1532,7 +1532,7 @@ void GFN2::build(const BuildContext& ctx) {
     dn_.resize(shells);
     vsh_.resize(shells);
     packed_.resize(shells + 9 * static_cast<std::size_t>(n));
-    last_dq_.reserve(n);
+    charges_.reserve(n);
 }
 
 void GFN2::launch(const LaunchContext& ctx) {
@@ -1544,9 +1544,11 @@ void GFN2::launch(const LaunchContext& ctx) {
             launch({ctx.runtime, native, ctx.stage, ctx.step,
                     ctx.forces_requested, ctx.stress_requested});
         });
+        accept_results_(ctx.frame);
         return;
     }
 
+    clear_results_();
     auto& f = ctx.frame;
     if (f.nlocal() < 1)
         throw std::invalid_argument("GFN2: empty frame");
@@ -1557,14 +1559,15 @@ void GFN2::launch(const LaunchContext& ctx) {
     energy_ = out.energy_eh * units::kHartreeInEv;
     scc_residual_ = out.residual;
     scc_iterations_ = out.iterations;
-    last_dq_ = output_.q;
+    charges_ = output_.q;
+    accept_results_(f);
     f.meta.get(kEnergy) += energy_;
     f.meta.get(kEnergyElectronic) += energy_;
     StorageReal* qcol = f.span(kAtom_charge);
     const int n = f.nlocal();
     for (int a = 0; a < n; ++a)
         qcol[a] =
-            static_cast<StorageReal>(last_dq_[static_cast<std::size_t>(a)]);
+            static_cast<StorageReal>(charges_[static_cast<std::size_t>(a)]);
     if (!out.grad.empty()) {
         AccReal* fx = f.span(kAtom_fx);
         AccReal* fy = f.span(kAtom_fy);

@@ -101,13 +101,11 @@ print(frame.meta["energy"], forces, method.last_occupations())
 ```
 
 To mount the same instance, continue with the same device and Å/eV units.
-The driver retains the method. Set `with_forces` before running to request
-analytic forces. After an SCC failure, correct the controls and rerun the
-same evaluation. The last accepted charges remain available.
+The driver retains the method and requests its analytic forces. After an SCC
+failure, correct the controls and rerun the same evaluation.
 
 ```python
 frame.meta["units_style"] = "metal"
-method.with_forces = True
 evaluation = av.Evaluate(device=method.device, units="metal").set_evaluator(method)
 evaluation.run(frame)
 print(method.last_charges(), method.last_scc_residual())
@@ -148,8 +146,8 @@ int main() {
 
 Use `method.run(frame)` for energy alone. It leaves existing forces intact.
 `method.forces(frame)` replaces them and also writes the free energy. Both
-calls use Frame units (Å and eV by default) and leave `with_forces` unchanged.
-That setting controls force evaluation when you attach the method to a driver.
+calls use Frame units (Å and eV by default). A driver asks an attached method
+for forces unless the step needs the energy alone, as a Monte Carlo trial does.
 
 For a CUDA translation unit replace the GFN1 header with
 `atomiverse/cuda/semiempirical/gfn1.cuh` and use
@@ -161,7 +159,7 @@ Read diagnostics only after a successful return.
 
 The Frame receives Helmholtz free energy \(A=U-TS\) and the requested
 forces \(-\nabla A\) in run units. After a successful evaluation,
-`last_energy()` and `last_internal_energy()` report A and U in eV,
+`last_energy()` and `last_internal_energy()` report A and U in the same unit,
 `last_entropy()` gives S in units of the Boltzmann constant, and
 `last_electron_count()` gives the density trace. `last_charges()` returns
 Mulliken charges in Frame order, positive for electron loss. Copy charge
@@ -233,7 +231,7 @@ and static H/C/N/O tables (tblite `gfn1.f90` / xtb `param_gfn1-xtb.txt`) in
 
 | Path | Role |
 | ---- | ---- |
-| `gfn1.h` | Public `GFN1` (`charge`, `multiplicity`, `scc_tol`, `with_forces`) |
+| `gfn1.h` | Public `GFN1` (`charge`, `multiplicity`, `scc_tol`) |
 | `gfn1_tables.h` | Static GFN1 H/C/N/O rows + global scales |
 | `src/cpu/semiempirical/gfn1.cpp` | Stewart overlap / EHT+SCC / rep / D3 / analytic \(\nabla E\) (private) |
 | `tests/cpu/semiempirical/test_gfn1.cpp` | Unit: tables, Z throw, finite \(E\), analytic-vs-FD + net-force invariance |
@@ -312,7 +310,7 @@ Historical wall ratio:
 | Spin / charge | Closed-shell (`--uhf 0`; ATV `multiplicity = 1`), charge 0 (`--chrg 0`) |
 | Cell | cubic 20 Å on ATV (isolated; xtb molecular) |
 | Basis | 12 AOs (C 2s2p + 4×H 1s2s), 10 shells, 8 electrons |
-| Forces | off (`with_forces = false`) |
+| Forces | not requested (`run`) |
 | SCC | `scc_tol = 1e-8`, `max_scc = 80` |
 
 Occupation is integer: the CH₄ HOMO–LUMO gap is ~10 eV, so xtb's 300 K Fermi
@@ -321,14 +319,10 @@ fill is integer here.
 ```cpp
 const double s = 1.09 / std::sqrt(3.0);   // H at (±s, ±s, ±s), C at origin
 frame.box = cpu::Box::cubic(20.0);
-cpu::Evaluate eval;
 cpu::semiempirical::GFN1 gfn1;
-gfn1.with_forces = false;
 gfn1.scc_tol = 1e-8;
 gfn1.max_scc = 80;
-eval.on(evaluate::Phase::evaluate).add_ref(gfn1);
-eval.build();
-eval.run(frame);
+gfn1.run(frame);
 const double e_eV = frame.meta.get(kEnergy);  // [eV]
 // gfn1.last_scc_residual() < gfn1.scc_tol is gated
 ```
@@ -429,7 +423,6 @@ Masses 15.999 (O) / 1.008 (H) amu.
 
 ```cpp
 cpu::semiempirical::GFN1 gfn1;       // charge 0, multiplicity 1
-gfn1.with_forces = true;
 cpu::Evaluate eval;
 eval.on(evaluate::Phase::evaluate).add_ref(gfn1);
 eval.build();

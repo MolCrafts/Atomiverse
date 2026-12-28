@@ -36,17 +36,16 @@ atoms.insert("z", np.zeros(2))
 frame["atoms"] = atoms
 
 method = atv.GFN2(charge=0)
-method.with_forces = True
-atv.single_point(frame, method)
+forces = method.forces(frame)
 print(frame.meta["energy"], frame["atoms"]["charge"])
-print(np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")]))
-print(method.last_scc_iterations, method.last_scc_residual)
+print(forces)
+print(method.last_scc_iterations(), method.last_scc_residual())
 ```
 
 With these units the energy is in eV, Mulliken charges in e and forces in
-eV/Å, in input order. Forces default to off. The read-only
-`method.last_energy` (eV) and `method.last_mulliken_dq` (e) describe the
-last successful solve. The SCC loop mixes populations and atomic multipoles
+eV/Å, in input order. `method.run(frame)` writes energy and charges only.
+`method.last_energy()` (in the Frame's energy unit) and
+`method.last_charges()` (e) describe the last successful solve. The SCC loop mixes populations and atomic multipoles
 with `mix_beta` (default 0.4, greater than zero and at most one). The maximum
 change in atomic units must fall below `scc_tol` (default 1e-8) within
 `max_scc` iterations (default 50) or the solve raises `RuntimeError`.
@@ -228,7 +227,7 @@ example and larger molecules against tblite 0.8.0.
 
 | Path | Role |
 | ---- | ---- |
-| `gfn2.h` | Public `GFN2` (`scc_tol`, `charge`, `with_forces`) |
+| `gfn2.h` | Public `GFN2` (`scc_tol`, `charge`) |
 | `src/cpu/semiempirical/gfn2.cpp` | SCC with AES + self-consistent D4 in the Fock (`aes_eval`, `build_fock`) + analytic \(\nabla E\) (HF+Pulay, CN', \(\Pi\), IES, rep, D4, AES kernel + multipole-integral derivatives) |
 | `src/cpu/scf/dftd4.cpp` | `internal::fixed_charge_dispersion`: D4 at given charges, \(\partial E/\partial q\), fixed-\(q\) forces |
 | `tests/cpu/semiempirical/test_gfn2_params.cpp` | Unit: tables, analytic-vs-FD (tol \(10^{-4}\) eV/Å) + net-force invariance |
@@ -431,7 +430,6 @@ two selected components against a **central energy-only** FD of ATV’s own
 
 ```cpp
 cpu::semiempirical::GFN2 gfn2;       // charge 0
-gfn2.with_forces = true;
 cpu::Evaluate eval;
 eval.on(evaluate::Phase::evaluate).add_ref(gfn2);
 eval.build();
@@ -550,8 +548,8 @@ stationary in \(P\), and
 
 ### Implementation
 
-Same as [`gfn2-xtb-forces`](#gfn2-xtb-forces): one `GFN2` with
-`with_forces = true` is both the Evaluate energy source and the force source.
+Same as [`gfn2-xtb-forces`](#gfn2-xtb-forces): one `GFN2`
+is both the Evaluate energy source and the force source.
 
 ### Validation (xtb)
 
@@ -590,13 +588,9 @@ term.
 ### Implementation
 
 ```cpp
-cpu::Evaluate eval;
 cpu::semiempirical::GFN2 gfn2;
-gfn2.with_forces = false;
 gfn2.scc_tol = 1e-8;
-eval.on(evaluate::Phase::evaluate).add_ref(gfn2);
-eval.build();
-eval.run(frame);                     // near-eq geometry
+gfn2.run(frame);                     // near-eq geometry
 
 const double E_eV = frame.meta.get(kEnergy);
 const double pin_eV = -5.070383095219 * units::kHartreeInEv;
@@ -634,7 +628,7 @@ Informative only — **not** asserted (`perf_exempt: true`).
 Nuclear Hessian of **GFN1-xTB** (primary pin) and **GFN2-xTB** on the near-eq
 water, assembled as a **\(6N\) central finite difference of the analytic
 gradient** (\(h=10^{-3}\) Å) through `cpu::vib::Hessian` with
-`cpu::semiempirical::GFN1` / `GFN2` (`with_forces = true`) on
+`cpu::semiempirical::GFN1` / `GFN2` on
 `vib::Phase::force` — the same shape as
 [`gfn0-xtb-analytic-hessian`](semiempirical-gfn0-xtb.md#gfn0-xtb-analytic-hessian),
 **not** a closed-form \(\partial^2 E/\partial R_i\partial R_j\) kernel and
@@ -713,7 +707,6 @@ vibrational eigenvalues are real.
 
 ```cpp
 cpu::semiempirical::GFN1 gfn1;
-gfn1.with_forces = true;
 // Empty recorder paths: do not write frequencies.tsv / mode_*.xyz.
 cpu::vib::Hessian hess(298.15, 101325.0, 1, 1, "", "");
 hess.on(vib::Phase::force).add(std::move(gfn1));

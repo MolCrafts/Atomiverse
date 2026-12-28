@@ -2,13 +2,11 @@
 /// GFN1-xTB energy and analytic nuclear forces (organic H/C/N/O).
 #include "atomiverse/cpu/semiempirical/gfn1.h"
 #include "atomiverse/cpu/driver/runtime.h"
-#include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/electronic/internal/gfn1_range.h"
 #include "gfn1_geometry.h"
 #include "gfn1_mixing.h"
 #include "gfn1_predictor.h"
-#include "gfn1_single_point.h"
 #include "gfn1_symmetry.h"
 
 #include <algorithm>
@@ -735,7 +733,7 @@ struct GFN1::Workspace {
     std::optional<Runtime> local;
     std::optional<Runtime::ScopedFrame> binding;
     std::exception_ptr invalid_basis;
-    double length = 1, energy = 1, force = 1;
+    double length = 1, energy = 1, force = 1, charge = 1;
 
     double evaluate(const LaunchContext& ctx, const GFN1& method,
                     bool want_grad) {
@@ -796,14 +794,6 @@ GFN1::GFN1(int charge, int multiplicity, double kelvin)
     electronic::internal::Gfn1Fermi::width(kelvin);
 }
 
-void GFN1::run(cpu::Frame& frame) {
-    cpu::semiempirical::internal::gfn1_single_point(frame, *this, false);
-}
-
-void GFN1::forces(cpu::Frame& frame) {
-    cpu::semiempirical::internal::gfn1_single_point(frame, *this, true);
-}
-
 void GFN1::build(const BuildContext& ctx) {
     (void)gpw::d3_molecular_reference();
     auto& f = ctx.frame;
@@ -831,6 +821,7 @@ void GFN1::build(const BuildContext& ctx) {
         const auto to = units::PhysicalUnits::from_style("electronic");
         w.length = units::convert(1., from.length(), to.length());
         w.energy = units::convert(1., to.energy(), from.energy());
+        w.charge = units::convert(1., to.charge(), from.charge());
         w.force = units::convert(1., to.force(), from.force());
     }
     w.thermal.prepare();
@@ -861,17 +852,20 @@ void GFN1::destroy(const DestroyContext& ctx) {
 }
 
 void GFN1::launch(const LaunchContext& ctx) {
+    clear_results_();
     auto& f = ctx.frame;
     const int n_at = f.nlocal();
     if (n_at < 1)
         throw std::invalid_argument("GFN1: empty frame");
+    if (!work_)
+        throw std::logic_error("GFN1: build before launch");
     if (!(mix_beta > 0.0) || mix_beta > 1.0)
         throw std::invalid_argument("GFN1: mix_beta must be in (0, 1]");
     AccReal* fx = f.span(kAtom_fx);
     AccReal* fy = f.span(kAtom_fy);
     AccReal* fz = f.span(kAtom_fz);
 
-    const bool do_f = with_forces && ctx.forces_requested;
+    const bool do_f = ctx.forces_requested;
     internal_energy_ = work_->evaluate(ctx, *this, do_f);
     auto& thermal = work_->thermal;
     const auto& out = thermal.out;
@@ -879,10 +873,14 @@ void GFN1::launch(const LaunchContext& ctx) {
     charges_.resize(n_at);
     for (int i = 0; i < n_at; ++i)
         charges_[i] = -thermal.q_at[i];
+    auto charge_column = f.span(kAtom_charge);
+    for (int i = 0; i < n_at; ++i)
+        charge_column[i] = charges_[i] * work_->charge;
     electron_count_ = out.electron_count;
     entropy_ = out.entropy;
 
     energy_ = internal_energy_ - thermal.filling->ts_eh() * units::kHartreeInEv;
+    accept_results_(f);
     scc_residual_ = out.residual;
     scc_iterations_ = out.iterations;
     f.meta.get(kEnergy) += energy_ * work_->energy;

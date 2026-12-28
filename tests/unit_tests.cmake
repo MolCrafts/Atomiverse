@@ -594,6 +594,7 @@ atv_unit_test(cpu/semiempirical/test_nddo_method.cpp REQUIRES SEMIEMPIRICAL MINI
 atv_unit_test(cpu/semiempirical/test_nddo_two_electron.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_rm1_solver.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_scc_method.cpp REQUIRES SEMIEMPIRICAL)
+atv_unit_test(cpu/semiempirical/test_semiempirical.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/task/test_constraint_params.cpp)
 atv_unit_test(cpu/task/test_launcher_gate.cpp REQUIRES MOLPY)
 atv_unit_test(cpu/task/test_task_codec.cpp REQUIRES MOLPY)

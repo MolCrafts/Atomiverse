@@ -11,19 +11,19 @@ from atomiverse._units import resolve as _resolve_units
 
 
 def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
-    """Compute energy (and any evaluator-specific properties) for one fixed
-    geometry — a *single point*, as opposed to a trajectory or an
-    optimization.
+    """Compute the energy of one fixed geometry — a *single point*, as
+    opposed to a trajectory or an optimization.
 
-    Energy lands in the frame's typed ``meta`` map (run units); charge-capable
-    evaluators (AM1) write per-atom charges [e] back into the same
-    ``molpy.Frame``. The evaluator is borrowed — inspect
-    ``evaluator.last_result()`` afterwards for solver-internal quantities.
+    For a method with ``run(frame)`` (Gaussian SCF, plane waves, every
+    semiempirical method) this is exactly ``evaluator.run(frame)``: the energy
+    goes to the frame's typed ``meta`` map in run units, charge-capable
+    methods write the atom charges, and force columns are neither created nor
+    changed. Call ``evaluator.forces(frame)`` for forces. The evaluator is
+    borrowed; read its ``last_*()`` methods afterwards for further results.
 
-    A method's public ``run(frame)`` entry owns its standalone solve (Gaussian
-    SCF, PW and DFTB2). Evaluator components use the C++ ``Evaluate`` preset.
-    AM1 keeps its MPI single-point task; generic components reject launcher
-    mode when no task payload can represent them.
+    A force-field term has no ``run``. It goes through one ``Evaluate`` pass,
+    which writes energy and forces, and it rejects the MPI launcher when no
+    task payload can represent it. Under the launcher AM1 runs as an MPI task.
 
     Parameters
     ----------
@@ -31,8 +31,6 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
         System state, updated in place in the run's units.
     evaluator : method or evaluator component
         A method with ``run(frame)``, or a native evaluator Component.
-        Forces follow that object's run policy; use ``forces(frame)`` when
-        the method's standalone run is energy-only.
     device : str, optional
         Execution backend, ``"cpu"`` or ``"cuda"``. The method must use
         the same backend; unavailable bindings fail before compute.
@@ -55,25 +53,16 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
     method_device = getattr(evaluator, "device", "cpu")
     if method_device != device:
         raise ValueError(f"Method device={method_device!r} does not match requested device={device!r}")
+    run = getattr(evaluator, "run", None)
+    if callable(run):
+        run(frame)
+        return
     if device == "cuda" or (
         has_domain("potentials") and isinstance(evaluator, (_cpp.GbObc1, _cpp.GbObc2, _cpp.PbSphere))
     ):
         evaluation = Evaluate(device=device, units=_cpp._frame_run_style(frame))
         evaluation.set_evaluator(evaluator)
         evaluation.run(frame)
-        return
-    # Preserve AM1's existing single-point/MPI task behavior, including forces.
-    if has_domain("am1") and isinstance(evaluator, _cpp.AM1):
-        _cpp.single_point(frame, evaluator)
-        return
-    if has_domain("am1") and isinstance(evaluator, (_cpp.RM1, _cpp.MNDO, _cpp.PM3)):
-        evaluator.forces(frame)
-        return
-    # Methods own their standalone Frame entry. This also covers PW and
-    # DFTB2 without a second per-family list of supported methods.
-    run = getattr(evaluator, "run", None)
-    if callable(run):
-        run(frame)
         return
     if isinstance(evaluator, _cpp._Component):
         _cpp._single_point_component(frame, evaluator)

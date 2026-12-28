@@ -637,8 +637,7 @@ constexpr const char* kDftbSkSetHowto =
 } // namespace
 
 void DFTB3::launch(const LaunchContext& ctx) {
-    evaluate(ctx.frame, with_forces && ctx.forces_requested, true,
-             ctx.runtime.exec.runtime);
+    evaluate(ctx.frame, ctx.forces_requested, true, ctx.runtime.exec.runtime);
 }
 
 void DFTB3::run(Frame& frame) { evaluate(frame, false, false, nullptr); }
@@ -654,8 +653,10 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate,
                 binding.emplace(*host, native);
             evaluate(native, want_forces, accumulate, host);
         });
+        accept_results_(f);
         return;
     }
+    clear_results_();
     if (max_scc < 1 || !std::isfinite(scc_tol) || scc_tol <= 0)
         throw std::invalid_argument(
             "DFTB3: require positive max_scc and finite positive scc_tol");
@@ -695,6 +696,7 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate,
     };
     if (sk_set == DftbSkSet::ThreeOb) {
         publish_energy(molecular(f, want_forces, accumulate));
+        accept_results_(f);
         return;
     }
 
@@ -749,9 +751,11 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate,
     // leaves a spurious Σ_A V_A q⁰_A that is linear in Δq.
     energy_ = sol.energy();
     publish_energy(energy_);
+    charges_.resize(static_cast<std::size_t>(n_at));
     auto charge = f.span(kAtom_charge);
     for (int a = 0; a < n_at; ++a)
-        charge[a] = -sol.dq[a];
+        charge[a] = charges_[a] = -sol.dq[a];
+    accept_results_(f);
     if (want_forces && !accumulate)
         for (auto col : {fx, fy, fz})
             std::fill_n(col, n_at, 0.);

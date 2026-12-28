@@ -12,14 +12,16 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
 #include "atomiverse/cpu/units/frame.h"
-#include <numeric>
+#include "result_units.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <functional>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -2722,9 +2724,22 @@ DFTB2::DFTB2(DftbSkSet set, int net_charge, int spin_multiplicity,
     cpu::Driver<ATV::scc::Phase>::build();
 }
 
-double DFTB2::electron_count() const {
+double DFTB2::last_electron_count() const {
     return std::accumulate(occupations_.begin(), occupations_.end(), 0.);
 }
+
+std::array<double, 6> DFTB2::last_stress() const {
+    auto stress = last_stress_;
+    for (double& value : stress)
+        value *= stress_scale_;
+    return stress;
+}
+
+void DFTB2::accept_units(const Frame& frame) {
+    accept_results_(frame);
+    stress_scale_ = internal::pressure_per_ev_a3(frame);
+}
+
 DFTB2::~DFTB2() {
     if (attached_runtime_)
         destroy_on(*attached_runtime_);
@@ -2754,13 +2769,13 @@ DFTB2::DFTB2(DFTB2&& other)
       workspace_(std::move(other.workspace_)),
       occupations_(std::move(other.occupations_)), entropy_(other.entropy_),
       internal_energy_(other.internal_energy_),
-      energy_(std::move(other.energy_)), e_band_(std::move(other.e_band_)),
-      e_scc_(std::move(other.e_scc_)), e_rep_(std::move(other.e_rep_)),
-      e_disp_(std::move(other.e_disp_)), e_u_(std::move(other.e_u_)),
+      e_band_(std::move(other.e_band_)), e_scc_(std::move(other.e_scc_)),
+      e_rep_(std::move(other.e_rep_)), e_disp_(std::move(other.e_disp_)),
+      e_u_(std::move(other.e_u_)),
       scc_residual_(std::move(other.scc_residual_)),
       scc_iterations_(std::move(other.scc_iterations_)),
       last_stress_(std::move(other.last_stress_)),
-      last_dq_(std::move(other.last_dq_)),
+      stress_scale_(other.stress_scale_), last_dq_(std::move(other.last_dq_)),
       last_spin_(std::move(other.last_spin_)) {
     workspace_->owner = this;
 }
@@ -2823,6 +2838,7 @@ void DFTB2::run(Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
         units::evaluate_in(frame, "electronic",
                            [&](Frame& native) { run(native); });
+        accept_units(frame);
         return;
     }
     workspace_->prepare_dispersion(frame);
@@ -2834,6 +2850,7 @@ void DFTB2::forces(Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
         units::evaluate_in(frame, "electronic",
                            [&](Frame& native) { forces(native); });
+        accept_units(frame);
         return;
     }
     workspace_->prepare_dispersion(frame);
@@ -2843,33 +2860,16 @@ void DFTB2::forces(Frame& frame) {
 
 std::array<double, 6> DFTB2::stress(Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
-        const auto source = units::PhysicalUnits::from_style(
-            units::frame_profile(frame), units::reduced_reference(frame));
-        const auto native = units::PhysicalUnits::from_style("electronic");
-        auto result = units::evaluate_in(
-            frame, "electronic", [&](Frame& work) { return stress(work); });
-        const units::Conversion scale(
-            native.energy()
-                / (native.length() * native.length() * native.length()),
-            source.pressure());
-        for (auto& value : result)
-            value = scale(value);
-        return result;
+        units::evaluate_in(frame, "electronic",
+                           [&](Frame& native) { stress(native); });
+        accept_units(frame);
+        return last_stress();
     }
     workspace_->prepare_force_3ob(frame);
     workspace_->prepare_dispersion(frame);
     compute(frame, false, true, true, nullptr);
     publish(frame, false, true, false);
-    auto result = last_stress_;
-    if (units::has_frame_units(frame)) {
-        const auto source = units::PhysicalUnits::from_style(
-            units::frame_profile(frame), units::reduced_reference(frame));
-        const auto native = units::PhysicalUnits::from_style("electronic");
-        const units::Conversion pressure(native.pressure(), source.pressure());
-        for (auto& value : result)
-            value = pressure(value);
-    }
-    return result;
+    return last_stress();
 }
 
 bool DFTB2::provides_system_stress() const {
@@ -2886,6 +2886,7 @@ void DFTB2::launch(const LaunchContext& ctx) {
             launch({ctx.runtime, native, ctx.stage, ctx.step,
                     ctx.forces_requested, ctx.stress_requested});
         });
+        accept_units(ctx.frame);
         return;
     }
 
@@ -2906,7 +2907,7 @@ void DFTB2::publish(Frame& frame, bool forces, bool stress,
     electronic = (accumulate ? electronic : 0.0) + energy_ - e_disp_;
     auto charges = frame.span(kAtom_charge);
     for (int a = 0; a < frame.nlocal(); ++a)
-        charges[a] = -last_dq_[static_cast<std::size_t>(a)];
+        charges[a] = charges_[static_cast<std::size_t>(a)];
     if (forces) {
         const std::array output{frame.span(kAtom_fx), frame.span(kAtom_fy),
                                 frame.span(kAtom_fz)};
@@ -2933,6 +2934,7 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         if (host)
             binding.emplace(*host, native);
         compute(native, want_forces, want_stress, history_step, host);
+        accept_units(f);
         return;
     }
     occupations_.clear();
@@ -2940,7 +2942,7 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
     bool success = false;
     auto invalidate = [&] {
         if (!success) {
-            energy_ = std::numeric_limits<double>::quiet_NaN();
+            clear_results_();
             occupations_.clear();
             entropy_ = internal_energy_ = 0;
             last_dq_.clear();
@@ -3357,6 +3359,10 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         w.next = (w.next + 1) % depth;
     }
 
+    charges_.resize(last_dq_.size());
+    std::transform(last_dq_.begin(), last_dq_.end(), charges_.begin(),
+                   std::negate{});
+    accept_units(f);
     success = true;
 }
 
