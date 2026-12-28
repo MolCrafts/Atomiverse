@@ -20,7 +20,7 @@ def test_constructor_and_device_guard(fix, monkeypatch):
     with pytest.raises(ValueError, match="type_id"):
         fix(1, 0, 0, type_id=0)
     sim = MD(dt=0.01, units="lj")
-    monkeypatch.setattr(sim, "device", "cuda")
+    monkeypatch.setattr(sim, "_device", "cuda")
     with pytest.raises(ValueError, match="same device"):
         sim.set_evaluator(projection)
 

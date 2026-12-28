@@ -25,7 +25,7 @@ def test_constructor():
 
 def test_reject_wrong_device(monkeypatch):
     sim = atv.md.MD(device="cpu", units="lj")
-    monkeypatch.setattr(sim, "device", "cuda")
+    monkeypatch.setattr(sim, "_device", "cuda")
     with pytest.raises(ValueError, match="requires MD"):
         sim.set_integrator(Brownian(0.01, 0.125))
 

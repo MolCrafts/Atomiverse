@@ -73,7 +73,7 @@ def test_settle_registration_validates_geometry_and_tags():
 def test_settle_device_guard_rejects_cuda(monkeypatch):
     # Exercise the Python guard before native dispatch, even in a CPU build.
     sim = MD(device="cpu")
-    monkeypatch.setattr(sim, "device", "cuda")
+    monkeypatch.setattr(sim, "_device", "cuda")
     with pytest.raises(ValueError, match=r"FixSettle.*CPU"):
         sim.set_observer(FixSettle(1))
 
