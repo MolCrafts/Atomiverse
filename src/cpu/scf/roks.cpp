@@ -22,7 +22,6 @@ ROKS::ROKS(BasisSet basis, int n_alpha, int n_beta, xc::XCType xc, int charge) :
     xc_type_ = xc;
     set_electrons_("ROKS", n_alpha, n_beta, /*excess_alpha=*/true);
     set_damping(0.5);
-    set_grid(GridLevel::Fine);
     set_diis(6);
     set_convergence(1e-8);
 }

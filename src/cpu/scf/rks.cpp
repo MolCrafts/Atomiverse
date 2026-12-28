@@ -22,7 +22,6 @@ RKS::RKS(BasisSet basis_in, std::shared_ptr<const ATV::electronic::XcFunctional>
     select_functional_(std::move(functional), ATV::electronic::XcSpin::Restricted);
     spin_ = SpinType::Restricted;
     method_ = MeanFieldType::KS;
-    set_grid(GridLevel::Fine);
 }
 
 double RKS::grid_electrons() const
