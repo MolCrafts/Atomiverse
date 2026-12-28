@@ -399,10 +399,10 @@ size-consistent with a full-cluster CP; and monomer **deformation** from
 isolated to dimer geometry is a separate correction not included in a
 fixed-geometry CP.
 
-For two neutral closed-shell fragments, assign each atom exactly one of
-the two low bits in `atoms.group_mask` (1 for A, 2 for B). Both fragments
-must be nonempty. Higher bits can still select other groups. Keep the
-coordinates fixed in Å throughout the calculation.
+For two neutral closed-shell fragments, set each atom’s `atoms.group_mask`
+to exactly 1 for A or 2 for B. Each fragment must contain atoms and have
+an even electron count. Supply atomic numbers from 1 through 118 and keep
+the coordinates fixed in Å throughout the calculation.
 
 ```python
 import molpy

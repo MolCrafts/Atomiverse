@@ -64,7 +64,7 @@ struct CounterpoiseResult {
 
 /// @brief Boys–Bernardi counterpoise orchestrator for a bimolecular complex.
 ///
-/// Set atoms.group_mask to 1 for A and 2 for B. Higher bits are ignored.
+/// Set atoms.group_mask to 1 for A and 2 for B. Both fragments must have even electron counts.
 /// Each leg clears SCF history to avoid seeding a different Hamiltonian.
 /// The method retains diagnostics from the last attempted SCF.
 class Counterpoise {
@@ -98,18 +98,30 @@ class Counterpoise {
             throw std::invalid_argument(
                 "Counterpoise: set atoms.group_mask to 1 for A or 2 for B");
         const auto mask = dimer.span(kAtomGroupMask);
+        if (!dimer.has("atoms", "atomic_number"))
+            throw std::invalid_argument(
+                "Counterpoise: supply atoms.atomic_number for both fragments");
+        const auto z = dimer.span(kAtom_atomic_number);
+        std::array<int, 2> parity{};
         std::vector<int> monomer_a, monomer_b;
         for (int i = 0; i < dimer.nlocal(); ++i) {
-            const int fragment = mask[i] & 3;
-            if (mask[i] < 0 || (fragment != 1 && fragment != 2))
+            const int fragment = mask[i];
+            if (fragment != 1 && fragment != 2)
                 throw std::invalid_argument(
-                    "Counterpoise: set exactly one of bits 1 and 2 in each "
-                    "nonnegative atoms.group_mask");
+                    "Counterpoise: set atoms.group_mask to 1 for A or 2 for B");
+            if (z[i] < 1 || z[i] > 118)
+                throw std::invalid_argument(
+                    "Counterpoise: set atoms.atomic_number to 1 through 118");
+            parity[fragment - 1] ^= z[i] & 1;
             (fragment == 1 ? monomer_a : monomer_b).push_back(i);
         }
         if (monomer_a.empty() || monomer_b.empty())
             throw std::invalid_argument("Counterpoise: atoms.group_mask must "
                                         "select both fragments (1 and 2)");
+
+        if (parity[0] || parity[1])
+            throw std::invalid_argument("Counterpoise: select neutral "
+                                        "fragments with even electron counts");
 
         // RAII restore of the caller's ghost_atoms.
         struct Restore {

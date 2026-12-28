@@ -778,7 +778,7 @@ void bind_scf(nb::module_& m) {
                 return cp.run(work, rhf.method);
             },
             nb::arg("frame"), nb::arg("rhf"),
-            "Use atoms.group_mask bits 1 and 2 for A and B. Return Hartree "
+            "Set atoms.group_mask to 1 for A or 2 for B. Return Hartree "
             "energies without changing frame. Restore ghost_atoms on exit. RHF "
             "diagnostics describe the last attempted leg.");
 

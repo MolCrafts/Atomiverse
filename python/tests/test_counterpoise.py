@@ -24,7 +24,7 @@ def dimer():
     atoms.insert("x", np.array([0.0, 1.5]))
     atoms.insert("y", np.zeros(2))
     atoms.insert("z", np.zeros(2))
-    atoms.insert("group_mask", np.array([5, 6], dtype=np.uint64))
+    atoms.insert("group_mask", np.array([1, 2], dtype=np.uint64))
     frame["atoms"] = atoms
     return frame
 
@@ -43,7 +43,7 @@ def test_run_preserves_frame_and_restores_ghosts(dimer):
     assert method.iterations() == r.iterations[-1]
     assert dimer.meta["energy"] == 42.0
     np.testing.assert_array_equal(dimer["atoms"]["x"], [0, 1.5])
-    np.testing.assert_array_equal(dimer["atoms"]["group_mask"], [5, 6])
+    np.testing.assert_array_equal(dimer["atoms"]["group_mask"], [1, 2])
     for name in (
         "e_dimer",
         "e_a",
@@ -86,6 +86,10 @@ def test_run_rejects_overlap_and_charge(dimer):
     cp = scf.Counterpoise()
     with pytest.raises(ValueError, match="neutral"):
         cp.run(dimer, scf.RHF("STO-3G", charge=1))
+    dimer["atoms"]["atomic_number"][0] = 1
+    with pytest.raises(ValueError, match="even electron"):
+        cp.run(dimer, scf.RHF("STO-3G"))
+    dimer["atoms"]["atomic_number"][0] = 2
     dimer["atoms"]["group_mask"][0] = 3
     with pytest.raises(ValueError, match="group_mask"):
         cp.run(dimer, scf.RHF("STO-3G"))

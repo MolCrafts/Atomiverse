@@ -35,8 +35,10 @@ class Counterpoise : public testing::Test {
         frame.block("atoms").insert(kAtomGroupMask.key,
                                     ColumnSpec{ColDType::Int, 1, ColGroup::Core,
                                                0, kColNone, kDynamicFieldId});
-        for (int i = 0; i < 4; ++i)
-            frame.span(kAtomGroupMask)[i] = 5 + i % 2;
+        for (int i = 0; i < 4; ++i) {
+            frame.span(kAtomGroupMask)[i] = 1 + i % 2;
+            frame.span(kAtom_atomic_number)[i] = 1;
+        }
     }
 };
 TEST_F(Counterpoise, RunUsesComplementaryGhostsAndRestoresCaller) {
@@ -63,10 +65,16 @@ TEST_F(Counterpoise, RunRestoresOnThrowOrNonconvergence) {
 TEST_F(Counterpoise, RunRejectsInvalidPartitionBeforeScf) {
     EXPECT_THROW(cp.run(Frame(4), method), std::invalid_argument);
     auto mask = frame.span(kAtomGroupMask);
-    for (int bad : {0, 3, 4, -2}) {
+    for (int bad : {0, 3, 4, 5, 6, -2}) {
         mask[0] = bad;
         EXPECT_THROW(cp.run(frame, method), std::invalid_argument);
     }
+    mask[0] = 1;
+    for (int bad : {0, 119, 2}) {
+        frame.span(kAtom_atomic_number)[0] = bad;
+        EXPECT_THROW(cp.run(frame, method), std::invalid_argument);
+    }
+    frame.span(kAtom_atomic_number)[0] = 1;
     for (int i = 0; i < 4; ++i)
         mask[i] = 1;
     EXPECT_THROW(cp.run(frame, method), std::invalid_argument);
