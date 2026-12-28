@@ -2079,7 +2079,7 @@ void bind_scf(nb::module_& m) {
     nb::class_<RestrictedTDA>(
         m, "RKSTDA",
         "Tamm-Dancoff response on a retained, converged RKS reference. "
-        "Supports local, GGA and global hybrid kernels.")
+        "Supports local, GGA, global hybrid and CAM-B3LYP kernels.")
         .def(
             "__init__",
             [](RestrictedTDA* self, MethodHandle<RKS>& mf) {
