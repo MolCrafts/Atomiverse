@@ -9,6 +9,7 @@
 /// H atoms of oxygen with tag `t` must be tags `t+1` and `t+2` (LAMMPS tip4p
 /// convention). Use the run's energy, length and charge units.
 #pragma once
+#include "atomiverse/cpu/potentials/internal/tip4p_sites.h"
 
 #include <array>
 #include <cmath>
@@ -117,7 +118,6 @@ class PairLJCutTip4pCut : public cpu::PairPotential {
     void compute(const LaunchContext& ctx) override;
 
   private:
-    void ensure_sites_(const Frame& f, const md::PairList& pairs);
     void rebuild_filtered_list_(const Frame& frame, const md::PairList& pairs);
 
     int type_O_ = 0;
@@ -143,15 +143,7 @@ class PairLJCutTip4pCut : public cpu::PairPotential {
     // valid for one neighbor build: `atom_modify sort` and `borders` renumber
     // rows only at a rebuild, so the cache is keyed on the list identity and
     // version (LAMMPS resets `hneigh` when `neighbor->ago == 0`).
-    std::vector<int> h1_;
-    std::vector<int> h2_;
-    std::vector<char> is_O_;
-    std::vector<double> mx_, my_, mz_;
-    int n_sites_ = 0;
-    // Null source denotes an unresolved cache; version zero is a valid list.
-    const md::PairList* sites_source_ = nullptr;
-    unsigned long long sites_version_ = 0;
-
+    internal::Tip4pSites sites_;
     std::vector<int> filtered_neighbors_;
     std::vector<int>
         filtered_entries_; ///< Source entries retain periodic image shifts.

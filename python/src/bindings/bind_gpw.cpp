@@ -209,6 +209,20 @@ void bind_method(nb::module_& m, const char* name) {
 
     if constexpr (std::is_same_v<Method, GpwDft>) {
         method.def(
+            "direct_rpa",
+            [](Handle& self) -> RpaResult {
+                if (self.species.empty())
+                    throw std::logic_error(
+                        "Call build(frame) before direct_rpa");
+                nb::gil_scoped_release release;
+                return self.solver.direct_rpa();
+            },
+            "After a converged canonical run(frame) with fixed occupations, "
+            "return a GpwRpaResult snapshot. A failed run, including frame "
+            "validation, requires a new converged run. "
+            "e_total adds correlation to the SCF energy without replacing "
+            "exchange.");
+        method.def(
             nb::init<std::vector<Kind>, double, const std::string&, double, int,
                      int, double, std::optional<ATV::pw::D2>,
                      std::array<bool, 3>, std::array<int, 3>,
@@ -288,6 +302,8 @@ void bind_method(nb::module_& m, const char* name) {
         .def(
             "run",
             [](Handle& self, nb::object frame) {
+                if constexpr (std::is_same_v<Method, GpwDft>)
+                    internal::GpwDftAccess::invalidate_reference(self.solver);
                 auto ref = borrow_molpy_frame(frame);
                 auto work = self.import_frame(*ref);
                 {
@@ -395,6 +411,18 @@ void bind_gpw(nb::module_& m) {
                 "Doubly occupied columns per fixed RKS mesh point. Empty for "
                 "Gamma-only, UKS or smeared calculations.")
         .def_ro("iters", &Summary::iters, "SCF iteration count.");
+    nb::class_<RpaResult>(m, "GpwRpaResult",
+                          "Direct RPA snapshot. Energies and roots in Hartree.")
+        .def_ro("e_corr", &RpaResult::e_corr)
+        .def_ro("e_scf", &RpaResult::e_scf)
+        .def_ro("e_total", &RpaResult::e_total)
+        .def_ro("tr_A", &RpaResult::tr_A)
+        .def_ro("n_occ", &RpaResult::n_occ)
+        .def_ro("n_virt", &RpaResult::n_virt)
+        .def_ro("ri", &RpaResult::ri)
+        .def_ro("n_kpts", &RpaResult::n_kpts)
+        .def_ro("omega_ha", &RpaResult::omega_ha);
+
     bind_method<GpwDft>(m, "GpwDft");
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
     bind_method<ATV::cuda::gpw::GpwDft>(m, "CudaGpwDft");

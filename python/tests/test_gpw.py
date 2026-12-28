@@ -501,6 +501,87 @@ def test_occupied_only_spectral_edges(h, spin):
         assert result.gap_ha == 0
 
 
+def test_direct_rpa_snapshot(h):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBE")
+    with pytest.raises(RuntimeError, match="build"):
+        method.direct_rpa()
+    method.build(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.direct_rpa()
+    scf = method.run(frame)
+    result = method.direct_rpa()
+    roots = result.omega_ha
+    assert (result.n_occ, result.n_virt, result.n_kpts) == (1, 3, 0)
+    assert result.ri and len(roots) == 3 and min(roots) > 0
+    assert roots == sorted(roots)
+    assert result.e_scf == scf.e_total
+    assert result.e_corr == pytest.approx((sum(roots) - result.tr_A) / 2, abs=1e-12)
+    assert result.e_total == pytest.approx(result.e_scf + result.e_corr, abs=1e-12)
+    with pytest.raises(AttributeError):
+        result.e_corr = 0
+    frame["atoms"]["x"][0] += 0.01
+    assert method.run(frame).converged
+    assert method.direct_rpa().omega_ha != roots
+    assert result.omega_ha == roots
+    frame.box = molpy.Box.cube(7.0)
+    method.build(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.direct_rpa()
+    assert method.run(frame).converged
+    assert method.direct_rpa().omega_ha != roots
+
+
+def test_direct_rpa_rejects_unconverged_reference(h):
+    method = GpwDft([h], 80, "PBE", max_iter=1)
+    frame = hydrogen()
+    method.build(frame)
+    assert not method.run(frame).converged
+    with pytest.raises(RuntimeError, match="converged"):
+        method.direct_rpa()
+
+
+def test_direct_rpa_rejects_failed_cell_change(h):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBE")
+    method.build(frame)
+    assert method.run(frame).converged
+    frame.box = molpy.Box.cube(8.0)
+    frame["atoms"]["atomic_number"][0] = 8
+    with pytest.raises(ValueError, match="Atomic numbers changed"):
+        method.run(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.direct_rpa()
+    frame["atoms"]["atomic_number"][0] = 1
+    assert method.run(frame).converged
+    assert method.direct_rpa().e_corr < 0
+    frame.box = molpy.Box.cube(7.0)
+    for axis in "xyz":
+        frame["atoms"][axis][1] = frame["atoms"][axis][0]
+    with pytest.raises(ValueError, match="coincident charged sites"):
+        method.run(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.direct_rpa()
+
+
+def test_direct_rpa_rejects_smearing(h):
+    frame = hydrogen()
+    method = GpwDft(
+        [h],
+        80,
+        "PBE",
+        k_points=[(0, 0, 0)],
+        k_point_weights=[1.0],
+        degauss_ry=0.5,
+        extra_bands=3,
+    )
+    method.build(frame)
+    result = method.run(frame)
+    assert result.converged and 0 < result.f_k[0][0] < 2
+    with pytest.raises(ValueError, match="fixed occupations"):
+        method.direct_rpa()
+
+
 def test_build_isolated_multigrid(h):
     method = GpwDft([h], 80, "PBE", nonperiodic=True, ngrids=2, rel_cutoff=60)
     method.build(hydrogen())

@@ -167,3 +167,30 @@ TEST(DipoleElectrodeJoint, UpdatesOwnedChargesIsDeclared) {
     cpu::md::DipoleElectrodeJoint c(2.0, std::vector<double>{0.0, 0.0, 1.0});
     EXPECT_TRUE(c.updates_owned_charges());
 }
+
+TEST(DipoleElectrodeJoint, LaunchProjectsPeriodicChargeAndDipoles) {
+    auto f = toy_cell();
+    cpu::Context ctx;
+    ctx.units = units::from_style("metal");
+    cpu::md::DipoleElectrodeJoint joint(2, {0, 0, 0, 1, 1.5}, .3, 25, 1e-21);
+    joint.add_electrode(1, 0).add_electrode(2, 1);
+    joint.build({ctx, f});
+    joint.launch({ctx, f, 0, 0});
+    // Conducting periodic E5 scalar pin in regressions/md/joint-ewald.
+    EXPECT_NEAR(joint.total_charge(1), .06717861781082564, 1e-12);
+    EXPECT_NEAR(joint.last_mu()[8], .0664529252837237, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_fz)[2], 1.022993677574729, 1e-12);
+    f.span(kAtom_charge)[3] = -.5;
+    joint.launch({ctx, f, 0, 1});
+    EXPECT_NEAR(joint.total_charge(0) + joint.total_charge(1), -.5, 1e-12);
+    EXPECT_LE(joint.neutrality_residual(), 1e-12);
+    EXPECT_LE(joint.dipole_residual(), 1e-12);
+    EXPECT_LE(joint.charge_residual(), 1e-12);
+}
+TEST(DipoleElectrodeJoint, BuildRejectsPeriodicPolarizableElectrode) {
+    auto f = toy_cell();
+    cpu::Context ctx;
+    cpu::md::DipoleElectrodeJoint joint(2, {0, 1}, .3, 25, 1e-21);
+    joint.add_electrode(1, 0);
+    EXPECT_THROW(joint.build({ctx, f}), std::invalid_argument);
+}
