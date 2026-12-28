@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -50,7 +51,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
     const StorageReal* x = f.span(kAtom_x);
     const StorageReal* y = f.span(kAtom_y);
     const StorageReal* z = f.span(kAtom_z);
-    const auto charge = f.span(kAtom_charge);
+    const auto charge = std::as_const(f).span(kAtom_charge);
     const auto type = f.span(kAtom_type);
     AccReal* fx = f.span(kAtom_fx);
     AccReal* fy = f.span(kAtom_fy);

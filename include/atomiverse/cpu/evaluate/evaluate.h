@@ -106,11 +106,14 @@ void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass,
     auto& tags = saved.tags;
     tags.resize(n);
     if (n)
-        std::copy_n(work.span(kAtom_tag).data(), n, tags.begin());
+        std::copy_n(std::as_const(work).span(kAtom_tag).data(), n,
+                    tags.begin());
     pass(work);
     if (work.nlocal() != n)
         throw std::runtime_error("Evaluate changed the owned atom count");
-    if (n && !std::equal(tags.begin(), tags.end(), work.span(kAtom_tag).data())
+    if (n
+        && !std::equal(tags.begin(), tags.end(),
+                       std::as_const(work).span(kAtom_tag).data())
         && !work.restore_import_order(tags.data(), n))
         throw std::runtime_error(
             "Evaluate must preserve the unique imported atom tags");

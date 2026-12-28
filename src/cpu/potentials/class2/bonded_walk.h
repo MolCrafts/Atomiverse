@@ -166,7 +166,7 @@ void evaluate_bonded(const LaunchContext& ctx,
                                      / pass.chunks())
                     - 1;
             const int* tuple = cache.flat.data() + size_t(t) * Stride;
-            const auto tags = ctx.frame.span(kAtom_tag);
+            const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
             for (int i = 0; i < Stride - 1; ++i)
                 identity[i] = tags[tuple[i]];
             identity.back() = rows[tuple[Stride - 1]].type_id;

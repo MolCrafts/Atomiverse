@@ -8,6 +8,7 @@
 #include "atomiverse/cpu/component/owned_range.h"
 
 #include <array>
+#include <utility>
 
 namespace ATV {
 namespace cpu {
@@ -51,7 +52,7 @@ void FixFreeze::resolve_rows_(const cpu::Frame& f, int n_owned) {
 
 void FixFreeze::snapshot_positions_(const cpu::Frame& f) {
     x0_by_tag_.clear();
-    const auto tag = f.span(kAtom_tag);
+    const auto tag = std::as_const(f).span(kAtom_tag);
     const auto x = f.span(kAtom_x);
     const auto y = f.span(kAtom_y);
     const auto z = f.span(kAtom_z);
@@ -84,7 +85,7 @@ void FixFreeze::zero_velocity_(cpu::Frame& f) const {
 }
 
 void FixFreeze::restore_positions_(cpu::Frame& f) const {
-    const auto tag = f.span(kAtom_tag);
+    const auto tag = std::as_const(f).span(kAtom_tag);
     auto x = f.span(kAtom_x);
     auto y = f.span(kAtom_y);
     auto z = f.span(kAtom_z);

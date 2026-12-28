@@ -21,6 +21,7 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_set>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/communication/comm.h"
@@ -88,7 +89,7 @@ void FixSettle::count_constraints_by_type(const cpu::Context& /*ctx*/,
     for (const Water& w : waters_)
         oxygens.insert(w.o);
     const int n_own = frame.nlocal();
-    const auto tag = frame.span(kAtom_tag);
+    const auto tag = std::as_const(frame).span(kAtom_tag);
     const auto type = frame.span(kAtom_type);
     for (int i = 0; i < n_own; ++i)
         if (oxygens.count(tag[i]) != 0)

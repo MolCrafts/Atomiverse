@@ -8,6 +8,7 @@
 #include "atomiverse/cpu/component/owned_range.h"
 
 #include <limits>
+#include <utility>
 
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
@@ -19,7 +20,7 @@ namespace cpu {
 void CapacitanceChargeFluctuation::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
-    const StorageReal* __restrict q = f.span(kAtom_charge);
+    const StorageReal* __restrict q = std::as_const(f).span(kAtom_charge);
     const int* __restrict type = f.span(kAtom_type);
 
     const std::size_t ne = electrode_types_.size();

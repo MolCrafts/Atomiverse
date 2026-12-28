@@ -3,6 +3,8 @@
 #include "atomiverse/core/longrange_math.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/ewald_erfc.h"
+
+#include <utility>
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -33,12 +35,13 @@ struct SlabReal {
 };
 
 double occupied_span(const Frame& f, double* z) {
-    const auto image = f.span(kAtom_image);
+    const auto image = std::as_const(f).span(kAtom_image);
     const auto wrapped = f.span(kAtom_z);
     for (int i = 0; i < f.nlocal(); ++i)
         z[i] = double(wrapped[i]) + f.box.cell()(2, 2) * image(i, 2);
     return ATV::longrange::internal::occupied_span(
-        f.nlocal(), f.span(kAtom_x), f.span(kAtom_y), z, f.span(kAtom_charge));
+        f.nlocal(), f.span(kAtom_x), f.span(kAtom_y), z,
+        std::as_const(f).span(kAtom_charge));
 }
 } // namespace
 
@@ -97,7 +100,7 @@ void Ewald2D::launch(const LaunchContext& ctx) {
             "increasing the occupied span");
     const double ke = ctx.runtime.units.coulomb_constant();
     const StorageReal *x = f.span(kAtom_x), *y = f.span(kAtom_y),
-                      *q = f.span(kAtom_charge);
+                      *q = std::as_const(f).span(kAtom_charge);
     const double* z = open_z_.data();
     const SlabReal kernel{
         q, z, owner, cutoff_ * cutoff_, alpha_, ke, f.box.cell()(2, 2)};

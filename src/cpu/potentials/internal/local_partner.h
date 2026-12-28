@@ -2,12 +2,14 @@
 
 #include "atomiverse/cpu/potentials/resolve_view.h"
 
+#include <utility>
+
 namespace ATV::cpu::internal {
 // Rebuilding tuples after a topology edit often leaves consecutive local
 // tags in row order. Verify each candidate, keeping the map authoritative
 // for gaps, permutations, incomplete indices and ghost layouts.
 inline auto local_partner(const LaunchContext& ctx, const md::ResolveView& rv) {
-    const auto tags = ctx.frame.span(kAtom_tag);
+    const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
     const auto n = rv.n_local();
     const bool local =
         !multi_rank_dd(ctx.runtime) && n == rv.n_force()

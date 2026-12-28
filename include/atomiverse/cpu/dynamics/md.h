@@ -115,6 +115,14 @@ class MD : public Driver<ATV::md::Phase> {
             throw std::invalid_argument("MD step budget must be nonnegative");
         setup_only_ = n_steps == 0;
         this->begin_run_(frame);
+        // The state a later run continues from is always part of the result,
+        // also where the caller's Frame had no such column (`Column::unset`).
+        for (const auto& key : {kAtom_vx, kAtom_vy, kAtom_vz})
+            (void)frame.span(key);
+        for (const auto& key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            (void)frame.span(key);
+        (void)frame.span(kAtom_image);
+        (void)frame.span(kAtom_tag);
         // History advances per operation, even for repeated bindings of one bias.
         std::unordered_map<cpu::Bias*, BigInt> bindings;
         for (const auto& slot : this->plan().slots)
@@ -214,12 +222,6 @@ class MD : public Driver<ATV::md::Phase> {
         requires(!std::is_lvalue_reference_v<Bs>)
     MD& set_barostat(Bs&& b) {
         this->bind_defaults(std::forward<Bs>(b));
-        return *this;
-    }
-
-    template <typename Bs>
-    MD& set_barostat_ref(Bs& b) {
-        this->bind_defaults_ref(b);
         return *this;
     }
 

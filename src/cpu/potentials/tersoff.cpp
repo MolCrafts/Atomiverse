@@ -9,6 +9,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -178,7 +179,7 @@ void Tersoff::evaluate(const LaunchContext& ctx) const {
     const auto& pl = *ctx.runtime.md.full_pair_list;
     const auto *x = f.span(kAtom_x).data(), *y = f.span(kAtom_y).data(),
                *z = f.span(kAtom_z).data();
-    const auto* tag = f.span(kAtom_tag).data();
+    const auto* tag = std::as_const(f).span(kAtom_tag).data();
     const auto* species = f.span(kAtom_atomic_number).data();
     const double range2 = cutoff_ * cutoff_;
     struct Leg {

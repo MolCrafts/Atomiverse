@@ -66,6 +66,7 @@ def _argon_frame() -> "molpy.Frame":
     atoms.insert("vy", 0.002 * np.cos(5.0 * i))
     atoms.insert("vz", np.full(n, 0.001))
     atoms.insert("mass", np.full(n, 39.948, dtype=np.float64))
+    atoms.insert("charge", 0.1 * np.sin(i))
     atoms.insert("atomic_number", np.full(n, 18, dtype=np.uint32))
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"

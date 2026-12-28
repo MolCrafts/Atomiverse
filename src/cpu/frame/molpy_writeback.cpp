@@ -75,7 +75,10 @@ void internal::write_back(const Frame& src, molrs::FrameRef& dst,
         }
     }
     const int n = src.nlocal();
-    for (const auto& col : src.block("atoms").resolve_columns(kColWriteBack)) {
+    const auto& atoms = src.block("atoms");
+    for (const auto& col : atoms.resolve_columns(kColWriteBack)) {
+        if (atoms.unset(col.key))
+            continue;
         if (col.cols != 1)
             throw std::runtime_error(
                 "to_molpy: kColWriteBack column must be scalar");
@@ -104,7 +107,8 @@ void internal::write_back(const Frame& src, molrs::FrameRef& dst,
         molrs::frame_set_column_i32(
             dst, "atoms", key, ::rust::Slice<const std::int32_t>(data, size));
     };
-    if (!views.direct_bonded || !views.integer.contains("tag")) {
+    if (!atoms.unset("tag")
+        && (!views.direct_bonded || !views.integer.contains("tag"))) {
         for (int i = 0; i < n; ++i) {
             if (!std::in_range<std::int32_t>(tags[i]))
                 throw std::runtime_error("to_molpy: atom tag does not fit i32");
@@ -113,7 +117,7 @@ void internal::write_back(const Frame& src, molrs::FrameRef& dst,
         set_i32("tag", values.get());
     }
     const char* axes[] = {"ix", "iy", "iz"};
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3 && !atoms.unset("image"); ++d) {
         if (views.direct_bonded && views.integer.contains(axes[d]))
             continue;
         for (std::size_t i = 0; i < size; ++i)

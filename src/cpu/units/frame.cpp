@@ -192,11 +192,14 @@ void publish_electronic_results(const cpu::Frame& source,
         throw std::invalid_argument(
             "electronic evaluation changed the atom count");
     for (const auto& key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
+        if (source.block("atoms").unset(key.key))
+            continue;
         const auto input = source.span(key);
         auto output = destination.span(key);
         std::copy_n(input.data(), source.nlocal(), output.data());
     }
-    if (source.has("atoms", "charge") && destination.has("atoms", "charge")) {
+    if (source.has("atoms", "charge") && destination.has("atoms", "charge")
+        && !source.block("atoms").unset("charge")) {
         const auto input = source.span(kAtom_charge);
         auto output = destination.span(kAtom_charge);
         std::copy_n(input.data(), source.nlocal(), output.data());

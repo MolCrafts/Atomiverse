@@ -11,6 +11,8 @@
 /// immediately. Required fields (positions) fail with a named exception;
 /// optional state defaults to zero/empty, except the two identity columns,
 /// which are left OUT of the Frame when the source does not carry them.
+/// An absent v, f, mass, charge, image or tag column is marked
+/// `Block::unset`, and stays off the source Frame until the run writes it.
 /// `to_molpy()` pushes mutable atom state, the simulation box, and every
 /// serializable exact-dtype metadata entry back into the same molpy.Frame.
 /// The box is in the write-back set because a barostat or a cell relaxation
@@ -88,10 +90,10 @@ Frame from_molpy_for_run(const molrs::FrameRef& src,
 /// | field | from_molpy (molpy→cpu) | to_molpy (cpu→molpy) |
 /// |---|---|---|
 /// | x/y/z [Å]              | required (throws)       | written |
-/// | vx/vy/vz, fx/fy/fz     | optional (zero default) | written |
-/// | charge [e]             | optional (zero default) | written |
-/// | image (ix/iy/iz)       | optional (i32→int8)     | written (int8→i32) |
-/// | tag                    | optional (i32→TagInt)   | written (checked i32 narrowing; overflow throws, no silent truncation) |
+/// | vx/vy/vz, fx/fy/fz     | optional (zero default) | written unless unset |
+/// | charge [e]             | optional (zero default) | written unless unset |
+/// | image (ix/iy/iz)       | optional (i32)          | written unless unset |
+/// | tag                    | optional (i32→TagInt)   | written unless unset (checked i32 narrowing; overflow throws, no silent truncation) |
 /// | atomic_number (Z)      | optional (u64 → `kAtom_atomic_number`; absent ⇒ column removed) | NOT written (per-run immutable input) |
 /// | type_id (FF type)      | optional (u64 → `kAtom_type`; absent ⇒ column removed) | NOT written (per-run immutable input) |
 /// | type, element          | allow-listed, not imported | NOT written |

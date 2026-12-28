@@ -41,6 +41,7 @@
 
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
+#include <utility>
 #endif
 
 namespace ATV {
@@ -518,7 +519,8 @@ inline void forward_swap(Frame& frame, md::mpi::DomainDecomposition& dd,
     // companion ghost_tags log entirely — the map stays empty (~50 B per
     // ghost saved, plus the per-rebuild insert/erase churn).
     if (frame.has_bonded()) {
-        const TagInt* __restrict sp_tag = frame.span(kAtom_tag).data();
+        const TagInt* __restrict sp_tag =
+            std::as_const(frame).span(kAtom_tag).data();
         for (int k = 0; k < n_recv; ++k) {
             const TagInt tag = sp_tag[slot + k];
             // A self image must never replace its owned row in the tag map.
@@ -1024,7 +1026,7 @@ void CommBrick::exchange(const cpu::LaunchContext& ctx) {
     dd->tag_to_local.clear();
     if (frame.has_bonded()) {
         dd->tag_to_local.reserve(static_cast<std::size_t>(frame.nlocal()));
-        const TagInt* __restrict sp_tag = frame.span(kAtom_tag);
+        const TagInt* __restrict sp_tag = std::as_const(frame).span(kAtom_tag);
         for (int i = 0; i < frame.nlocal(); ++i) {
             dd->tag_to_local.emplace(sp_tag[i], i);
         }

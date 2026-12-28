@@ -73,6 +73,9 @@ void copy_owners_into(GatheredFrame& out, const Frame& frame, int n_local) {
             "gather: owner range is outside Frame capacity");
     out.n_total = n_local;
     out.box = frame.box.cell();
+    for (const auto& [key, column] : frame.block("atoms").columns())
+        if (column.unset())
+            out.unset.push_back(key);
     const StorageReal* x = frame.span(kAtom_x).data();
     const StorageReal* y = frame.span(kAtom_y).data();
     const StorageReal* z = frame.span(kAtom_z).data();
@@ -217,6 +220,15 @@ GatheredFrame gather_to_root(const cpu::Frame& frame,
     comm::require_collective_fingerprint(
         comm::column_schema_fingerprint(fields), dd.cart_comm,
         "gather_to_root");
+    // One rank that wrote a column (an atom wrapped there) sets it for all.
+    std::vector<int> unset;
+    for (const ColumnRef& field : fields)
+        unset.push_back(frame.block("atoms").unset(field.key));
+    MPI_Allreduce(MPI_IN_PLACE, unset.data(), static_cast<int>(unset.size()),
+                  MPI_INT, MPI_MIN, dd.cart_comm);
+    for (std::size_t i = 0; i < fields.size(); ++i)
+        if (unset[i])
+            out.unset.emplace_back(fields[i].key);
 
     const int local_range_valid =
         frame.nlocal() >= 0 && frame.nlocal() <= frame.capacity();
@@ -468,6 +480,9 @@ cpu::Frame to_frame(const GatheredFrame& gathered) {
               frame.span(kAtom_tag).data());
     std::copy(gathered.image.begin(), gathered.image.end(),
               frame.span(kAtom_image).data());
+
+    for (const std::string& key : gathered.unset)
+        frame.block("atoms").mark_unset(key);
 
     auto refs = frame.block("atoms").resolve_columns();
     for (const GatheredColumn& column : gathered.runtime_columns) {

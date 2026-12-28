@@ -4,6 +4,8 @@
 #include "atomiverse/core/log.h"
 #include "bonded_walk.h"
 
+#include <utility>
+
 namespace ATV::cpu {
 DihedralClass2::DihedralClass2(std::vector<DihedralClass2Coeff> rows)
     : rows_(potentials::class2::prepare_rows(std::move(rows),
@@ -27,7 +29,7 @@ void DihedralClass2::compute(const LaunchContext& ctx) {
         [&](const int* t, const auto& term) {
             if (std::abs(term.projected) <= 1.05)
                 return;
-            const auto tags = ctx.frame.span(kAtom_tag);
+            const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
             ATV_WARN_CAT("md",
                          "dihedral/class2: projected cosine {} for atom "
                          "tags {} {} {} {}; check geometry",

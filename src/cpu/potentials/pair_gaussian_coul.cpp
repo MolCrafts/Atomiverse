@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -31,7 +32,7 @@ PairGaussianCoul::PairGaussianCoul(double cutoff,
 void PairGaussianCoul::compute(const LaunchContext& ctx) {
     auto& f = ctx.frame;
 
-    const StorageReal* __restrict q = f.span(kAtom_charge);
+    const StorageReal* __restrict q = std::as_const(f).span(kAtom_charge);
     const LocalInt* __restrict type = f.span(kAtom_type);
     const double K = ctx.runtime.units.coulomb_constant();
     double energy = 0.0;

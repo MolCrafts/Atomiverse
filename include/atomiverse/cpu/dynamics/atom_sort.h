@@ -18,6 +18,8 @@
 #include "atomiverse/cpu/communication/halo.h"
 #include "atomiverse/cpu/frame/frame.h"
 
+#include <utility>
+
 namespace ATV {
 namespace cpu {
 namespace md {
@@ -130,7 +132,7 @@ inline void notify_sorted(DomainDecomposition* dd, Frame& f, comm::Halo* swaps,
         const int n = f.nlocal();
         // Always rebuild owner tag map after reorder (bonded + gather).
         dd->tag_to_local.reserve(static_cast<std::size_t>(n));
-        const TagInt* tag = f.span(kAtom_tag);
+        const TagInt* tag = std::as_const(f).span(kAtom_tag);
         for (int i = 0; i < n; ++i)
             dd->tag_to_local.emplace(tag[i], i);
         // Invalidate BondedTupleCache and any other local-index caches.

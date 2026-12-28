@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -273,7 +274,7 @@ void PairCoulCut::compute(const LaunchContext& ctx) {
     kernel.px = f.span(kAtom_x);
     kernel.py = f.span(kAtom_y);
     kernel.pz = f.span(kAtom_z);
-    kernel.q = f.span(kAtom_charge);
+    kernel.q = std::as_const(f).span(kAtom_charge);
     kernel.scales = scales;
     kernel.rc_sq = cutoff_sq_;
     kernel.qqr2e = qqr2e_;

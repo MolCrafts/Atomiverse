@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 namespace ATV::cpu::minimizer {
 using ATV::minimizer::kDistanceReaction;
@@ -248,7 +249,7 @@ void ProjectedGradient::setup_output(const LaunchContext& ctx) {
     const double energy = f.meta.get(kEnergy);
     if (!std::isfinite(energy))
         throw std::runtime_error("Nonfinite constrained energy");
-    const auto image = f.span(kAtom_image);
+    const auto image = std::as_const(f).span(kAtom_image);
     double sum_d2 = 0, max_d = 0;
     int mobile = 0;
     for (int i = 0; i < f.nlocal(); ++i) {

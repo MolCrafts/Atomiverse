@@ -98,7 +98,7 @@ const cpu::Frame& MrecRecorder::tag_ordered_(const cpu::Frame& src) {
     if (&src == &gathered_)
         return gathered_;
     const int n = src.nlocal();
-    const TagInt* tags = src.span(kAtom_tag).data();
+    const TagInt* tags = std::as_const(src).span(kAtom_tag).data();
     if (std::is_sorted(tags, tags + n))
         return src;
     // Single rank: the live rows are spatially sorted. Write a tag-ordered

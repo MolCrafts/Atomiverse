@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -136,7 +137,7 @@ void PairLJCutTip4pCut::rebuild_filtered_list_(const Frame& f,
     const int* numneigh = pairs.numneigh.data();
     const int* firstneigh = pairs.firstneigh.data();
     const int* neighbors = pairs.neighbors.data();
-    const TagInt* __restrict tag = f.span(kAtom_tag);
+    const TagInt* __restrict tag = std::as_const(f).span(kAtom_tag);
 
     for (int i = 0; i < n; ++i) {
         const int off = firstneigh[i];
@@ -191,7 +192,7 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
     const StorageReal* __restrict x_ptr = f.span(kAtom_x);
     const StorageReal* __restrict y_ptr = f.span(kAtom_y);
     const StorageReal* __restrict z_ptr = f.span(kAtom_z);
-    const StorageReal* __restrict q_ptr = f.span(kAtom_charge);
+    const StorageReal* __restrict q_ptr = std::as_const(f).span(kAtom_charge);
     const int* __restrict type_ptr = f.span(kAtom_type);
     AccReal* __restrict fx_ptr = f.span(kAtom_fx);
     AccReal* __restrict fy_ptr = f.span(kAtom_fy);

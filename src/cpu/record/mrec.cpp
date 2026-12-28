@@ -87,6 +87,8 @@ struct MrecWriter::Impl {
                 ::rust::Slice<const std::uint64_t>(type_scratch.data(),
                                                    type_scratch.size()));
         }
+        if (src.block("atoms").unset("mass"))
+            return;
         mass_scratch.resize(static_cast<std::size_t>(n));
         // Hoisted once before the loop -- the 13.7x rule.
         const StorageReal* __restrict sp_mass = src.span(kAtom_mass);

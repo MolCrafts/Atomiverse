@@ -211,8 +211,22 @@ class Column {
     }
     std::size_t memory_bytes() const noexcept;
 
+    /// @brief True while the column only holds the zeros an import left for
+    ///        a column its source lacks, and no one has asked to write it.
+    ///        `to_molpy` keeps such a column off the caller's Frame.
+    bool unset() const noexcept {
+        return std::atomic_ref<bool>(unset_).load(std::memory_order_relaxed);
+    }
+
   private:
     friend class Block;
+
+    /// Threads may resolve the same column at once, hence the atomic access.
+    void set_unset(bool value) noexcept {
+        if (unset() != value)
+            std::atomic_ref<bool>(unset_).store(value,
+                                                std::memory_order_relaxed);
+    }
 
     void resize_rows(int old_rows, int new_rows);
     void restride(int rows, int new_cols);
@@ -223,6 +237,7 @@ class Column {
 
     ColumnSpec spec_{};
     Storage storage_{};
+    mutable bool unset_ = false; ///< mutable only for atomic_ref
 };
 
 } // namespace cpu

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 #include <xsimd/xsimd.hpp>
 
 #include "../../core/bias/internal/rmsd_fit.h"
@@ -14,7 +15,7 @@ RmsdCV::RmsdCV(const Frame& reference) {
     if (!n)
         throw std::invalid_argument(
             "RmsdCV: provide a nonempty reference Frame");
-    const auto tags = reference.span(kAtom_tag);
+    const auto tags = std::as_const(reference).span(kAtom_tag);
     const auto x = reference.span(kAtom_x), y = reference.span(kAtom_y),
                z = reference.span(kAtom_z);
     for (auto& axis : reference_)
@@ -53,7 +54,7 @@ void RmsdCV::build(const Frame& frame) {
 
 void RmsdCV::resolve(const Frame& frame) const {
     revision_ = 0;
-    resolve_tags({frame.span(kAtom_tag).data(),
+    resolve_tags({std::as_const(frame).span(kAtom_tag).data(),
                   static_cast<std::size_t>(frame.nlocal())});
     revision_ = frame.row_revision();
 }
