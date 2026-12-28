@@ -3792,7 +3792,7 @@ four reported energies still include solvent contributions.
 ```python
 import molpy
 import numpy as np
-from atomiverse.path import REST2, Rest2
+from atomiverse.path import Rest2
 
 
 def replica(distance):
@@ -3819,7 +3819,7 @@ result = h.attempt(x, y, li=1.0, lj=0.25, draw=0.4)
 print(result.ui_x, result.uj_y, result.ui_y, result.uj_x)
 print(result.probability, result.accepted, x.meta["energy"], x["atoms"]["fx"])
 
-ladder = REST2(300, 0.006, 3.1, 9.0, 14.3996454784255, 0.22, 3.3,
+ladder = Rest2(300, 0.006, 3.1, 9.0, 14.3996454784255, 0.22, 3.3,
                replicas=[y], lambdas=[1.0, 0.25], seed=42)
 print([d.accepted for d in ladder.run(x, n_exchanges=3)])
 ```

@@ -62,9 +62,9 @@ if has_domain("md"):
                 if not all(
                     math.isfinite(value) and value > 0 for value in self._lambdas
                 ):
-                    raise ValueError("REST2 requires positive finite lambdas")
+                    raise ValueError("Rest2 requires positive finite lambdas")
                 if len(set(self._lambdas)) != len(self._lambdas):
-                    raise ValueError("REST2 requires distinct lambdas")
+                    raise ValueError("Rest2 requires distinct lambdas")
             self._rng = random.Random(seed)
             self._round = 0
             self._trace = ()
@@ -83,12 +83,12 @@ if has_domain("md"):
             its random draws. Earlier completed rounds remain in the trace.
             """
             if not self._replicas:
-                raise ValueError("REST2.run requires replicas and lambdas")
+                raise ValueError("Rest2.run requires replicas and lambdas")
             if n_exchanges < 0:
                 raise ValueError("n_exchanges must be nonnegative")
             slots = (frame, *self._replicas)
             if len(set(map(id, slots))) != len(slots):
-                raise ValueError("REST2 requires distinct frames")
+                raise ValueError("Rest2 requires distinct frames")
             if draws is not None:
                 draws = tuple(draws)
                 pairs = len(slots) // 2
@@ -125,8 +125,7 @@ if has_domain("md"):
             self._trace = tuple(trace)
             return [entry[-1] for entry in trace]
 
-    REST2 = Rest2
-    __all__.extend(["Rest2", "REST2"])
+    __all__.append("Rest2")
 
     class Pimd(require_cpp().Pimd):
         """Propagate equal-mass free or trapped ring polymers in run units.
