@@ -1789,6 +1789,8 @@ if(NOT SKBUILD)
     install(TARGETS atomiverse EXPORT AtomiverseTargets
             ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
             LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    install(FILES LICENSE THIRD_PARTY_NOTICES.md
+            DESTINATION ${CMAKE_INSTALL_DOCDIR})
     include(cmake/AtvInstallHeaders.cmake)
     atv_install_headers(atomiverse)
     include(cmake/AtvPackage.cmake)

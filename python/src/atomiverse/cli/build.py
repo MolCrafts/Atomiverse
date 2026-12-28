@@ -45,7 +45,7 @@ _STATE_NAME = "atomiverse_cli_state.json"
 
 # Build-time packages `pip wheel --no-build-isolation` needs in this env.
 _NATIVE_REQUIRES = {
-    "scikit_build_core": "scikit-build-core>=0.10",
+    "scikit_build_core": "scikit-build-core>=1.0",
     "nanobind": "nanobind>=2.4",
     "maturin": "maturin>=1.0,<2.0",
 }

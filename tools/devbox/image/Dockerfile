@@ -60,7 +60,7 @@ RUN pip3 install --break-system-packages --no-cache-dir --index-url http://pypi.
 # because the image context does not see the repo. Keep the two lists in step.
 RUN uv venv --python /usr/bin/python3 /opt/atv-venv && \
     uv pip install --python /opt/atv-venv/bin/python --index-url http://pypi.will/simple/ \
-      pytest pytest-cov numpy "nanobind>=2.4" "scikit-build-core>=0.10" "maturin>=1.0,<2.0" \
+      pytest pytest-cov numpy "nanobind>=2.4" "scikit-build-core>=1.0" "maturin>=1.0,<2.0" \
       "pyscf>=2.11,<3" "threadpoolctl>=3.5" "pydantic>=2.11" && \
     /opt/atv-venv/bin/python -c "import numpy, pydantic, pyscf, nanobind" && \
     printf 'export PATH=/opt/atv-venv/bin:$PATH\n' > /etc/profile.d/atv-venv.sh

@@ -8,7 +8,9 @@ PyPI.
 PyPI carries one distribution, `atomiverse`, as an **sdist plus a pure
 `py3-none-any` wheel** built from `python/`. It holds the Python API, the
 `python -m atomiverse` CLI and no compiled code (`wheel.cmake = false` in
-`python/pyproject.toml`).
+`python/pyproject.toml`). Both files also hold `LICENSE` and
+`THIRD_PARTY_NOTICES.md`; in `python/` these are links to the files at the
+repository root, so build a release where git checks out links as links.
 
 The C++ extension `_atomiverse` is built on the user's machine from the
 **git tag matching the installed version**:
