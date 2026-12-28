@@ -85,6 +85,7 @@ class Snapshot : public cpu::Component
 struct Model
 {
     std::string name;
+    std::string units;
     int basis_size;
     double spacing, mass, thermal_energy, dt, cutoff;
 };
@@ -94,17 +95,15 @@ Model model_of(std::string_view v)
     const double kb_300 = 300.0 * 8.617333262145e-5;
     if (v == "lj")
     {
-        return {"lj", 1,   std::cbrt(1.0 / 0.8),
-                1.0,  1.0, 0.005 * std::sqrt(units::UnitSystem::lj().kinetic_energy.scale()),
-                2.5};
+        return {"lj", "lj", 1, std::cbrt(1.0 / 0.8), 1.0, 1.0, 0.005, 2.5};
     }
 #ifdef ATV_HAS_MOLPY
     if (v == "eam")
-        return {"eam", 4, 3.61, 63.546, kb_300, 1.0, 5.5};
+        return {"eam", "metal", 4, 3.61, 63.546, kb_300, 0.001, 5.5};
     if (v == "sw-lj")
     {
-        return {
-            "sw-lj", 8, 5.43, 28.0855, kb_300, 0.5, cpu::SWPotential(molrs::Element::Si, "stillinger-weber").cutoff()};
+        return {"sw-lj", "metal", 8,      5.43,
+                28.0855, kb_300,  0.0005, cpu::SWPotential(molrs::Element::Si, "stillinger-weber").cutoff()};
     }
 #endif
     throw UsageError("md.lj-cpu variant " + std::string(v) + " needs ATV_BUILD_MOLPY=ON");
@@ -151,7 +150,7 @@ cpu::Frame make_crystal(const Model& m, int side, const std::array<double, 3>& t
     frame.box.set_cell(cell);
     std::mt19937 random(87287);
     std::normal_distribution<double> velocity(
-        0.0, std::sqrt(m.thermal_energy * units::UnitSystem::lj().velocity_impulse.scale() / m.mass));
+        0.0, std::sqrt(m.thermal_energy * units::from_style(m.units).velocity_impulse.scale() / m.mass));
     double mean[3]{};
     const bool lj = m.name == "lj";
     for (int i = 0; i < n; ++i)
@@ -200,12 +199,11 @@ void write_data(std::ostream& data, const cpu::Frame& frame, const Model& m, dou
         data << frame.span(kAtom_tag)[i] << " 1 " << frame.span(kAtom_x)[i] << ' ' << frame.span(kAtom_y)[i] << ' '
              << frame.span(kAtom_z)[i] << '\n';
     }
-    // ATV velocities are Å/fs here; LAMMPS metal reads Å/ps.
     data << "\nVelocities\n\n";
     for (int i = 0; i < n; ++i)
     {
-        data << frame.span(kAtom_tag)[i] << ' ' << frame.span(kAtom_vx)[i] * 1000 << ' '
-             << frame.span(kAtom_vy)[i] * 1000 << ' ' << frame.span(kAtom_vz)[i] * 1000 << '\n';
+        data << frame.span(kAtom_tag)[i] << ' ' << frame.span(kAtom_vx)[i] << ' ' << frame.span(kAtom_vy)[i] << ' '
+             << frame.span(kAtom_vz)[i] << '\n';
     }
 }
 
@@ -384,6 +382,7 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
     cpu::md::MD sim;
     add_model(sim, m, md::Phase::force);
     sim.set_neighbor(cpu::md::NeighborList<>{m.cutoff, 0.3, 1, 0, true});
+    sim.set_units(m.units);
     sim.set_integrator(cpu::md::VelocityVerlet{m.dt});
     if (s.threads() > 0)
         sim.set_threads(s.threads());
@@ -410,6 +409,7 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
     };
 
     NestedWorkflow workflow;
+    workflow.set_units(m.units);
     double e0 = 0;
     if (nested)
     {
@@ -475,6 +475,7 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
     }
     cpu::Frame fresh = frame;
     cpu::Evaluate eval;
+    eval.set_units(m.units);
     add_model(eval, m, evaluate::Phase::evaluate);
     eval.set_neighbor(cpu::md::NeighborList<>{m.cutoff, 0.3, 1, 0, true});
     eval.build();
