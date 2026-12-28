@@ -24,7 +24,8 @@ checkout selected by `ATV_MOLPY_PATH` (default `../molpy`). Capsule
 validation remains required. CI builds against `MOLPY_COMMIT` from
 `.github/ci.toml`.
 
-Because pip installs the native wheel, `_atomiverse*.so` and the
+Because pip installs the native wheel, `_atomiverse*.so`, the type stub
+`_atomiverse.pyi` that nanobind's `stubgen` writes from it, and the
 `_build_info.json` CMake writes beside it are RECORD-tracked files of the
 distribution: `pip uninstall` removes them and a `pip install -U` replaces
 them. Nothing is copied into site-packages behind pip's back. The only

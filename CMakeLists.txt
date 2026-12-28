@@ -1809,6 +1809,22 @@ if(ATV_BUILD_PYTHON)
     endif()
     install(TARGETS _atomiverse LIBRARY DESTINATION atomiverse COMPONENT python)
 
+    # The signatures of the extension for type checkers and editors, beside
+    # it. The private names are in it because the package itself uses them.
+    nanobind_add_stub(
+        atv_python_stub
+        INCLUDE_PRIVATE
+        MODULE _atomiverse
+        PYTHON_PATH $<TARGET_FILE_DIR:_atomiverse>
+        OUTPUT _atomiverse.pyi
+        DEPENDS _atomiverse
+    )
+    install(
+        FILES "${CMAKE_CURRENT_BINARY_DIR}/_atomiverse.pyi"
+        DESTINATION atomiverse
+        COMPONENT python
+    )
+
     # The configuration this extension was compiled with, shipped beside
     # it so `python -m atomiverse status` reports the installed build.
     set(_atv_build_info "")
