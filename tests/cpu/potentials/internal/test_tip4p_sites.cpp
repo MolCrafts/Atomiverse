@@ -16,6 +16,7 @@ TEST(Tip4pSites, RefreshUsesClosestImagesAndUpdatesWithoutRebuilding) {
     x[1] = 0.5;
     x[2] = 9;
     cpu::internal::Tip4pSites sites;
+    sites.prepare(3);
     cpu::md::PairList pairs;
     sites.refresh(f, 3, 1, 2, .5, &pairs);
     EXPECT_DOUBLE_EQ(sites.mx_[0], 9.625);
@@ -27,6 +28,7 @@ TEST(Tip4pSites, RefreshUsesClosestImagesAndUpdatesWithoutRebuilding) {
 TEST(Tip4pSites, ScatterAddsTheTransposeToAtomicForces) {
     cpu::Frame f(3);
     cpu::internal::Tip4pSites sites;
+    sites.prepare(3);
     sites.is_O_ = {1, 0, 0};
     sites.h1_ = {2};
     sites.h2_ = {1};

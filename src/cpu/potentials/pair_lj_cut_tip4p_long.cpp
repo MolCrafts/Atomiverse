@@ -38,7 +38,7 @@ PairLJCutTip4pLong::PairLJCutTip4pLong(int oxygen, int hydrogen, double d,
 void PairLJCutTip4pLong::build(const BuildContext& ctx) {
     if (multi_rank_dd(ctx.runtime))
         throw std::invalid_argument("TIP4P long requires local execution");
-    sites_.reserve(ctx.frame.capacity());
+    sites_.prepare(ctx.frame.nlocal());
     sites_.sites_source_ = nullptr;
     lj_scale_.rebuild(ctx.frame, ctx.frame.nlocal());
     coul_scale_.rebuild(ctx.frame, ctx.frame.nlocal());
@@ -48,13 +48,14 @@ void PairLJCutTip4pLong::launch(const LaunchContext& ctx) {
     if (!ctx.runtime.md.pair_list)
         throw std::runtime_error("TIP4P requires a neighbor list");
     const auto& p = *ctx.runtime.md.pair_list;
-    const int n = f.n_total();
+    const int n = f.nlocal();
     auto& s = sites_;
     s.refresh(f, n, oxygen_, hydrogen_, b_, &p);
     if (ctx.forces_requested)
         s.clear_forces(n);
     auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
     auto fx = f.span(kAtom_fx), fy = f.span(kAtom_fy), fz = f.span(kAtom_fz);
+    const auto& owners = f.meta.get(kTagIndex);
     auto tag = f.span(kAtom_tag);
     auto q = f.span(kAtom_charge);
     const double qq = ctx.runtime.units.coulomb_constant();
@@ -69,16 +70,19 @@ void PairLJCutTip4pLong::launch(const LaunchContext& ctx) {
             coul_scale_.active() ? coul_scale_.tag_to_owner.at(tag[i]) : i;
         for (int k = p.firstneigh[i], end = k + p.numneigh[i]; k < end; ++k) {
             const int j = p.neighbors[k];
+            // Periodic ghosts carry the image translation. Reuse the owner's
+            // affine offset and accumulate both forces on physical rows.
+            const int owner = j < n ? j : owners.at(tag[j]);
             auto tally = [&](double dx, double dy, double dz, double a, auto& X,
                              auto& Y, auto& Z) {
                 const double ax = a * dx, ay = a * dy, az = a * dz;
                 if (ctx.forces_requested) {
                     X[i] += ax;
-                    X[j] -= ax;
+                    X[owner] -= ax;
                     Y[i] += ay;
-                    Y[j] -= ay;
+                    Y[owner] -= ay;
                     Z[i] += az;
-                    Z[j] -= az;
+                    Z[owner] -= az;
                 }
                 if (ctx.stress_requested) {
                     vir.v[0] += ax * dx;
@@ -89,7 +93,7 @@ void PairLJCutTip4pLong::launch(const LaunchContext& ctx) {
                     vir.v[5] += ay * dz;
                 }
             };
-            if (s.is_O_[i] && s.is_O_[j] && epsilon_ > 0) {
+            if (s.is_O_[i] && s.is_O_[owner] && epsilon_ > 0) {
                 double dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j],
                        r2 = dx * dx + dy * dy + dz * dz;
                 if (r2 < lj2_) {
@@ -100,8 +104,13 @@ void PairLJCutTip4pLong::launch(const LaunchContext& ctx) {
                           fx, fy, fz);
                 }
             }
-            double dx = s.mx_[i] - s.mx_[j], dy = s.my_[i] - s.my_[j],
-                   dz = s.mz_[i] - s.mz_[j];
+            double dx = s.mx_[i] - s.mx_[owner], dy = s.my_[i] - s.my_[owner],
+                   dz = s.mz_[i] - s.mz_[owner];
+            if (j >= n) {
+                dx += x[owner] - x[j];
+                dy += y[owner] - y[j];
+                dz += z[owner] - z[j];
+            }
             double r2 = dx * dx + dy * dy + dz * dz;
             if (r2 >= coul2_ || r2 == 0)
                 continue;

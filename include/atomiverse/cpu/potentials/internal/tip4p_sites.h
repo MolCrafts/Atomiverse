@@ -2,6 +2,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -18,16 +19,19 @@ struct Tip4pSites {
     unsigned long long sites_version_ = 0;
 
     std::vector<AccReal> fx, fy, fz;
-    void reserve(int n) {
-        h1_.reserve(n);
-        h2_.reserve(n);
-        is_O_.reserve(n);
-        mx_.reserve(n);
-        my_.reserve(n);
-        mz_.reserve(n);
-        fx.reserve(n);
-        fy.reserve(n);
-        fz.reserve(n);
+    void resize_sites(int n) {
+        h1_.resize(n);
+        h2_.resize(n);
+        is_O_.resize(n);
+        mx_.resize(n);
+        my_.resize(n);
+        mz_.resize(n);
+    }
+    void prepare(int n) {
+        resize_sites(n);
+        fx.resize(n);
+        fy.resize(n);
+        fz.resize(n);
     }
     void refresh(const Frame& f, int n, int type_O_, int type_H_, double alpha_,
                  const md::PairList* pairs) {
@@ -51,12 +55,10 @@ struct Tip4pSites {
             n_sites_ = n;
             sites_source_ = pairs;
             sites_version_ = (pairs ? pairs->version : 0);
-            h1_.assign(n, -1);
-            h2_.assign(n, -1);
-            is_O_.assign(n, 0);
-            mx_.assign(n, 0.0);
-            my_.assign(n, 0.0);
-            mz_.assign(n, 0.0);
+            if (static_cast<std::size_t>(n) > h1_.size())
+                throw std::runtime_error(
+                    "TIP4P owner count grew, rebuild the evaluator");
+            std::fill_n(is_O_.begin(), n, 0);
 
             for (int i = 0; i < n; ++i) {
                 if (i < f.nlocal()) {
@@ -115,9 +117,9 @@ struct Tip4pSites {
     }
 
     void clear_forces(int n) {
-        fx.assign(n, 0);
-        fy.assign(n, 0);
-        fz.assign(n, 0);
+        std::fill_n(fx.begin(), n, 0);
+        std::fill_n(fy.begin(), n, 0);
+        std::fill_n(fz.begin(), n, 0);
     }
     void scatter(Frame& f, int n, double alpha) const {
         auto x = f.span(kAtom_fx);

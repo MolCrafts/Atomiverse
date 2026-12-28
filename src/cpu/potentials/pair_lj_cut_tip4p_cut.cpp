@@ -165,6 +165,9 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
     }
     const auto& pairs = *ctx.runtime.md.pair_list;
 
+    // Cutoff water also caches the halo, whose size follows list rebuilds.
+    if (sites_.h1_.size() < static_cast<std::size_t>(f.n_total()))
+        sites_.resize_sites(f.n_total());
     sites_.refresh(f, f.n_total(), type_O_, type_H_, alpha_, &pairs);
 
     const bool use_filtered = any_special_;

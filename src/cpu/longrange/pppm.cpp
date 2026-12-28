@@ -720,7 +720,7 @@ void KSpacePPPM::build(const BuildContext& ctx) {
         if (multi_rank_dd(ctx.runtime))
             throw std::invalid_argument("TIP4P PPPM requires local execution");
 #endif
-        sites_->reserve(ctx.frame.capacity());
+        sites_->prepare(ctx.frame.nlocal());
     }
     note_build();
     ensure_grid(ctx.frame, true);
