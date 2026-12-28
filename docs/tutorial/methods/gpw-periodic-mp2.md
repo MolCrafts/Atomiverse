@@ -28,8 +28,8 @@ it partitions the orbitals into occupied and empty states. If `run(frame)` fails
 even during frame validation, correct the input and run to convergence again
 before requesting correlation. Call `build(frame)` first if the species changed.
 
-This example
-matches the restricted Γ hydrogen [CP2K record](../../../regressions/gpw/periodic-rpa/REFERENCE.md).
+This example uses the restricted Γ-point hydrogen case documented in the
+CP2K reference record at `regressions/gpw/periodic-rpa/REFERENCE.md`.
 Coordinates and box lengths enter molpy in Å.
 
 ```python
