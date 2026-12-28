@@ -16,15 +16,18 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// Minimal parallel-plate + two electrolyte ions (spec geometry, R=0).
-cpu::Frame toy_cell() {
+cpu::Frame toy_cell()
+{
     cpu::Frame f(4);
     const double z[4] = {2.0, 18.0, 8.0, 12.0};
     const double q0[4] = {0.0, 0.0, 1.0, -1.0};
     const int typ[4] = {1, 2, 3, 4};
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         f.span(kAtom_x)[i] = 0.0;
         f.span(kAtom_y)[i] = 0.0;
         f.span(kAtom_z)[i] = z[i];
@@ -42,7 +45,8 @@ cpu::Frame toy_cell() {
 
 } // namespace
 
-TEST(DipoleElectrodeJoint, LaunchMatchesConstPotBOWithoutPolarizability) {
+TEST(DipoleElectrodeJoint, LaunchMatchesConstPotBOWithoutPolarizability)
+{
     auto f_joint = toy_cell();
     auto f_bo = toy_cell();
 
@@ -76,7 +80,8 @@ TEST(DipoleElectrodeJoint, LaunchMatchesConstPotBOWithoutPolarizability) {
         EXPECT_NEAR(m, 0.0, 1e-14);
 }
 
-TEST(DipoleElectrodeJoint, LaunchConvergesJointChargesAndDipoles) {
+TEST(DipoleElectrodeJoint, LaunchConvergesJointChargesAndDipoles)
+{
     auto f = toy_cell();
     cpu::md::DipoleElectrodeJoint joint(2.0,
                                         /*alpha=*/{0.0, 0.0, 0.0, 1.0, 1.5});
@@ -98,10 +103,8 @@ TEST(DipoleElectrodeJoint, LaunchConvergesJointChargesAndDipoles) {
     EXPECT_LE(joint.neutrality_residual(), 1e-10);
     EXPECT_NEAR(joint.total_charge(0) + joint.total_charge(1), 0.0, 1e-10);
     // Frame write-back of electrode Q
-    EXPECT_NEAR(static_cast<double>(f.span(kAtom_charge)[0]),
-                joint.total_charge(0), 1e-14);
-    EXPECT_NEAR(static_cast<double>(f.span(kAtom_charge)[1]),
-                joint.total_charge(1), 1e-14);
+    EXPECT_NEAR(static_cast<double>(f.span(kAtom_charge)[0]), joint.total_charge(0), 1e-14);
+    EXPECT_NEAR(static_cast<double>(f.span(kAtom_charge)[1]), joint.total_charge(1), 1e-14);
     // Electrolyte charges preserved
     EXPECT_NEAR(static_cast<double>(f.span(kAtom_charge)[2]), 1.0, 1e-14);
     EXPECT_NEAR(static_cast<double>(f.span(kAtom_charge)[3]), -1.0, 1e-14);
@@ -116,7 +119,8 @@ TEST(DipoleElectrodeJoint, LaunchConvergesJointChargesAndDipoles) {
     EXPECT_GT(std::fabs(mu[3 * 3 + 2]), 1e-4);
 }
 
-TEST(DipoleElectrodeJoint, LaunchPolarizabilityShiftsElectrodeCharge) {
+TEST(DipoleElectrodeJoint, LaunchPolarizabilityShiftsElectrodeCharge)
+{
     auto f0 = toy_cell();
     auto f1 = toy_cell();
 
@@ -147,7 +151,8 @@ TEST(DipoleElectrodeJoint, LaunchPolarizabilityShiftsElectrodeCharge) {
     EXPECT_GE(rel, 1e-6);
 }
 
-TEST(DipoleElectrodeJoint, BuildRejectsMissingElectrode) {
+TEST(DipoleElectrodeJoint, BuildRejectsMissingElectrode)
+{
     EXPECT_THROW(
         {
             cpu::md::DipoleElectrodeJoint j(2.0, {0.0, 1.0});
@@ -158,17 +163,19 @@ TEST(DipoleElectrodeJoint, BuildRejectsMissingElectrode) {
         std::runtime_error);
 }
 
-TEST(DipoleElectrodeJoint, ConstructorRejectsNegativeEta) {
-    EXPECT_THROW(cpu::md::DipoleElectrodeJoint(-1.0, {0.0}),
-                 std::invalid_argument);
+TEST(DipoleElectrodeJoint, ConstructorRejectsNegativeEta)
+{
+    EXPECT_THROW(cpu::md::DipoleElectrodeJoint(-1.0, {0.0}), std::invalid_argument);
 }
 
-TEST(DipoleElectrodeJoint, UpdatesOwnedChargesIsDeclared) {
+TEST(DipoleElectrodeJoint, UpdatesOwnedChargesIsDeclared)
+{
     cpu::md::DipoleElectrodeJoint c(2.0, std::vector<double>{0.0, 0.0, 1.0});
     EXPECT_TRUE(c.updates_owned_charges());
 }
 
-TEST(DipoleElectrodeJoint, LaunchProjectsPeriodicChargeAndDipoles) {
+TEST(DipoleElectrodeJoint, LaunchProjectsPeriodicChargeAndDipoles)
+{
     auto f = toy_cell();
     cpu::Context ctx;
     ctx.units = units::from_style("metal");
@@ -187,7 +194,8 @@ TEST(DipoleElectrodeJoint, LaunchProjectsPeriodicChargeAndDipoles) {
     EXPECT_LE(joint.dipole_residual(), 1e-12);
     EXPECT_LE(joint.charge_residual(), 1e-12);
 }
-TEST(DipoleElectrodeJoint, BuildRejectsPeriodicPolarizableElectrode) {
+TEST(DipoleElectrodeJoint, BuildRejectsPeriodicPolarizableElectrode)
+{
     auto f = toy_cell();
     cpu::Context ctx;
     cpu::md::DipoleElectrodeJoint joint(2, {0, 1}, .3, 25, 1e-21);

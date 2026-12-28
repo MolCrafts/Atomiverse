@@ -14,11 +14,14 @@
 #include "atomiverse/cpu/potentials/improper.h"
 #include "atomiverse/cpu/potentials/periodic_torsion.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief CVFF/Amber improper torsion.
-class ImproperCvff : public Improper {
+class ImproperCvff : public Improper
+{
   public:
     /// @param K Amplitude per improper type [eV].
     /// @param d Sign per type, +1 or −1.
@@ -32,12 +35,14 @@ class ImproperCvff : public Improper {
     /// @brief Skip the improper virial when no barostat needs stress.
     /// @param on Accumulate the virial when stress is requested.
     /// @return This component.
-    ImproperCvff& set_compute_stress(bool on) & {
+    ImproperCvff& set_compute_stress(bool on) &
+    {
         set_.set_compute_stress(on);
         return *this;
     }
     /// @copydoc set_compute_stress(bool) &
-    ImproperCvff set_compute_stress(bool on) && {
+    ImproperCvff set_compute_stress(bool on) &&
+    {
         set_.set_compute_stress(on);
         return std::move(*this);
     }

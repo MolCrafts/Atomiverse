@@ -26,8 +26,10 @@
 #include <optional>
 #include <stdexcept>
 
-namespace ATV::cuda::semiempirical {
-namespace {
+namespace ATV::cuda::semiempirical
+{
+namespace
+{
 using ATV::electronic::internal::kPairRangeBohr;
 using ATV::electronic::internal::kShortRangeBohr;
 using ATV::electronic::internal::kSwitchWidthBohr;
@@ -41,18 +43,21 @@ constexpr double kForceScale = -units::kHartreePerBohrInEvPerAngstrom;
 using cpu::semiempirical::internal::gfn1_max_history;
 
 // Only the four immutable element rows are expanded on the host.
-struct Element {
+struct Element
+{
     G::Atom atom;
     G::Shell shell[2];
     double neutral[2], cubic, scale[2][9][2];
     int references;
     double radius, r2r4, cn[7], c6[9][49];
 };
-struct Weights {
+struct Weights
+{
     double w[7], dw[7], dedcn;
     Vec gradient;
 };
-struct State {
+struct State
+{
     cpu::semiempirical::internal::Gfn1Symmetry symmetry;
     unsigned rejected;
     int error, iterations, count, first;
@@ -62,7 +67,8 @@ struct State {
     double entropy, trace, internal, energy, nuclear;
     double gram[gfn1_max_history][gfn1_max_history], coef[gfn1_max_history + 1];
 };
-struct System {
+struct System
+{
     int atoms, n, depth;
     State* state;
     const Element* table;
@@ -78,12 +84,14 @@ struct System {
     Weights* weights;
 };
 
-__global__ void sizes(System s) {
+__global__ void sizes(System s)
+{
     const int i = blockDim.x * blockIdx.x + threadIdx.x;
     if (i < s.atoms)
         s.size[i] = 1 + s.table[s.z[i]].shell[1].size;
 }
-__global__ void metadata(System s, const int* start) {
+__global__ void metadata(System s, const int* start)
+{
     const int i = blockDim.x * blockIdx.x + threadIdx.x;
     if (i >= 2 * s.atoms)
         return;
@@ -96,56 +104,60 @@ __global__ void metadata(System s, const int* start) {
     s.neutral[i] = e.neutral[l];
     for (int j = 0; j < sh.size; ++j)
         s.ao_shell[sh.ao + j] = i;
-    if (!l) {
+    if (!l)
+    {
         s.atom[a] = e.atom;
         s.cubic[a] = e.cubic;
     }
     if (!i)
         s.offset[2 * s.atoms] = s.n;
 }
-__global__ void scales(System s) {
+__global__ void scales(System s)
+{
     const int k = blockDim.x * blockIdx.x + threadIdx.x, m = 2 * s.atoms;
-    if (k < m * m) {
+    if (k < m * m)
+    {
         int i = k / m, j = k % m;
         s.scale[k] = s.table[s.z[i / 2]].scale[i % 2][s.z[j / 2]][j % 2];
     }
 }
-__global__ void coordinates(System s, Frame f, Box box) {
+__global__ void coordinates(System s, Frame f, Box box)
+{
     int i = blockDim.x * blockIdx.x + threadIdx.x;
     if (i >= s.atoms)
         return;
     const auto& a = f.atoms;
     const auto cell = box.current();
     // The FP64 input carries the image flags of the Frame it came from.
-    const auto r0 = s.input ? cuda::internal::image_offset(cell, a.image, i)
-                            : cuda::internal::open_position(a, cell, i);
-    Vec r{{r0.x * units::kAngstromInBohr, r0.y * units::kAngstromInBohr,
-           r0.z * units::kAngstromInBohr}};
+    const auto r0 =
+        s.input ? cuda::internal::image_offset(cell, a.image, i) : cuda::internal::open_position(a, cell, i);
+    Vec r{{r0.x * units::kAngstromInBohr, r0.y * units::kAngstromInBohr, r0.z * units::kAngstromInBohr}};
     if (s.input)
         for (int k = 0; k < 3; ++k)
             r.x[k] += s.input[i].x[k] * s.input_to_bohr;
-    if (s.z[i] != a.atomic_number[i] || !isfinite(r.x[0]) || !isfinite(r.x[1])
-        || !isfinite(r.x[2]))
+    if (s.z[i] != a.atomic_number[i] || !isfinite(r.x[0]) || !isfinite(r.x[1]) || !isfinite(r.x[2]))
         atomicCAS(&s.state->error, 0, -1);
     s.xyz[i] = r;
 }
 
-__device__ double separation(System s, int i, int j, Vec& d) {
+__device__ double separation(System s, int i, int j, Vec& d)
+{
     double r2 = 0;
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < 3; ++k)
+    {
         d.x[k] = s.xyz[i].x[k] - s.xyz[j].x[k];
         r2 += d.x[k] * d.x[k];
     }
     return r2;
 }
-__device__ double count(double r2, double rc) {
-    return 1. / (1. + exp(-16. * (rc / sqrt(r2) - 1.)));
-}
-__global__ void reference_weights(System s) {
+__device__ double count(double r2, double rc) { return 1. / (1. + exp(-16. * (rc / sqrt(r2) - 1.))); }
+__global__ void reference_weights(System s)
+{
     int i = blockIdx.x;
     const auto& e = s.table[s.z[i]];
     double cn = 0;
-    for (int j = threadIdx.x; j < s.atoms; j += blockDim.x) {
+    for (int j = threadIdx.x; j < s.atoms; j += blockDim.x)
+    {
         if (j == i)
             continue;
         Vec d;
@@ -162,16 +174,19 @@ __global__ void reference_weights(System s) {
         return;
     auto& w = s.weights[i];
     double minimum = HUGE_VAL, norm = 0, mean = 0;
-    for (int a = 0; a < e.references; ++a) {
+    for (int a = 0; a < e.references; ++a)
+    {
         double dc = e.cn[a] - cn;
         minimum = fmin(minimum, dc * dc);
     }
-    for (int a = 0; a < e.references; ++a) {
+    for (int a = 0; a < e.references; ++a)
+    {
         double dc = e.cn[a] - cn;
         w.w[a] = exp(-4 * (dc * dc - minimum));
         norm += w.w[a];
     }
-    for (int a = 0; a < e.references; ++a) {
+    for (int a = 0; a < e.references; ++a)
+    {
         w.w[a] /= norm;
         mean += w.w[a] * 8 * (e.cn[a] - cn);
     }
@@ -179,44 +194,46 @@ __global__ void reference_weights(System s) {
         w.dw[a] = w.w[a] * (8 * (e.cn[a] - cn) - mean);
 }
 template <bool Chain>
-__global__ void dispersion(System s) {
+__global__ void dispersion(System s)
+{
     int i = blockIdx.x;
     const auto& e = s.table[s.z[i]];
     auto& w = s.weights[i];
     using Part = ::cuda::std::array<double, 5>;
     Part term{};
-    for (int j = threadIdx.x; j < s.atoms; j += blockDim.x) {
+    for (int j = threadIdx.x; j < s.atoms; j += blockDim.x)
+    {
         if (i == j)
             continue;
         Vec d;
         double r2 = separation(s, i, j, d);
         const auto& b = s.table[s.z[j]];
         double slope;
-        if constexpr (Chain) {
+        if constexpr (Chain)
+        {
             if (r2 > kShortRangeBohr * kShortRangeBohr)
                 continue;
             double rc = e.radius + b.radius, c = count(r2, rc);
-            slope = -(w.dedcn + s.weights[j].dedcn) * c * (1 - c) * 16 * rc
-                    / (r2 * sqrt(r2));
-        } else {
+            slope = -(w.dedcn + s.weights[j].dedcn) * c * (1 - c) * 16 * rc / (r2 * sqrt(r2));
+        }
+        else
+        {
             if (r2 > kPairRangeBohr * kPairRangeBohr)
                 continue;
             double c6 = 0, dc = 0;
             for (int a = 0; a < e.references; ++a)
-                for (int t = 0; t < b.references; ++t) {
+                for (int t = 0; t < b.references; ++t)
+                {
                     double ref = e.c6[s.z[j]][7 * a + t] * s.weights[j].w[t];
                     c6 += w.w[a] * ref;
                     dc += w.dw[a] * ref;
                 }
-            double rr = 3 * e.r2r4 * b.r2r4,
-                   r0 = kGfn1D3a1 * sqrt(rr) + kGfn1D3a2;
+            double rr = 3 * e.r2r4 * b.r2r4, r0 = kGfn1D3a1 * sqrt(rr) + kGfn1D3a2;
             double u = r0 * r0, u6 = u * u * u, r4 = r2 * r2;
             double t6 = 1 / (r4 * r2 + u6), t8 = 1 / (r4 * r4 + u6 * u);
             double energy = kGfn1D3s6 * t6 + kGfn1D3s8 * rr * t8;
-            double derivative = -6 * kGfn1D3s6 * r4 * t6 * t6
-                                - 8 * kGfn1D3s8 * rr * r4 * r2 * t8 * t8;
-            ATV::dispersion::internal::switch_d3_pair(
-                r2, kPairRangeBohr, kSwitchWidthBohr, energy, derivative);
+            double derivative = -6 * kGfn1D3s6 * r4 * t6 * t6 - 8 * kGfn1D3s8 * rr * r4 * r2 * t8 * t8;
+            ATV::dispersion::internal::switch_d3_pair(r2, kPairRangeBohr, kSwitchWidthBohr, energy, derivative);
             term[3] -= 0.5 * c6 * energy;
             term[4] -= dc * energy;
             slope = -c6 * derivative;
@@ -229,17 +246,21 @@ __global__ void dispersion(System s) {
     auto total = Sum(tmp).Reduce(term, SumComponents<double, 5>{});
     if (threadIdx.x)
         return;
-    if constexpr (Chain) {
+    if constexpr (Chain)
+    {
         for (int k = 0; k < 3; ++k)
             s.grad[i].x[k] += w.gradient.x[k] + total[k];
-    } else {
+    }
+    else
+    {
         w.dedcn = total[4];
         for (int k = 0; k < 3; ++k)
             w.gradient.x[k] = total[k];
         atomicAdd(&s.state->nuclear, total[3] + s.g.repulsion[i]);
     }
 }
-__global__ void inverse_root(System s, const double* u, double* scaled) {
+__global__ void inverse_root(System s, const double* u, double* scaled)
+{
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= s.n * s.n)
         return;
@@ -251,14 +272,16 @@ __global__ void inverse_root(System s, const double* u, double* scaled) {
 // Accumulate the new Gram row while the shell residual is in registers.
 // Each block contributes one partial per live history entry.
 constexpr int shell_threads = 64;
-__global__ void residual(System s, double beta) {
+__global__ void residual(System s, double beta)
+{
     int i = blockIdx.x * blockDim.x + threadIdx.x, m = 2 * s.atoms;
     auto& st = *s.state;
     const int depth = s.depth;
     const int row = st.iterations % depth;
     using Products = ::cuda::std::array<double, gfn1_max_history>;
     Products products{};
-    if (i < m) {
+    if (i < m)
+    {
         double d = s.out[i] - s.q[i];
         if (!isfinite(d))
             atomicCAS(&st.error, 0, -3);
@@ -278,19 +301,21 @@ __global__ void residual(System s, double beta) {
     }
     using Sum = cub::BlockReduce<Products, shell_threads>;
     __shared__ Sum::TempStorage tmp;
-    const auto dots =
-        Sum(tmp).Reduce(products, SumComponents<double, gfn1_max_history>{});
+    const auto dots = Sum(tmp).Reduce(products, SumComponents<double, gfn1_max_history>{});
     if (!threadIdx.x)
         for (int j = 0; j < depth && j <= st.iterations; ++j)
             atomicAdd(&st.gram[row][j], dots[j]);
 }
 // Bounded bordered system. Match ChargeMixer's pivot floor and
 // discard only the oldest residual on a rank-deficient history.
-__device__ bool coefficients(State& st, int depth) {
+__device__ bool coefficients(State& st, int depth)
+{
     int m = st.count;
     double a[gfn1_max_history + 1][gfn1_max_history + 2] = {}, scale = 0;
-    for (int i = 0; i < m; ++i) {
-        for (int j = 0; j < m; ++j) {
+    for (int i = 0; i < m; ++i)
+    {
+        for (int j = 0; j < m; ++j)
+        {
             a[i][j] = st.gram[(st.first + i) % depth][(st.first + j) % depth];
             scale = fmax(scale, fabs(a[i][j]));
         }
@@ -303,25 +328,29 @@ __device__ bool coefficients(State& st, int depth) {
         for (int j = 0; j < m; ++j)
             a[i][j] /= scale;
     a[m][m + 1] = -1;
-    for (int c = 0; c <= m; ++c) {
+    for (int c = 0; c <= m; ++c)
+    {
         int p = c;
         for (int r = c + 1; r <= m; ++r)
             if (fabs(a[r][c]) > fabs(a[p][c]))
                 p = r;
         if (fabs(a[p][c]) < 1e-14)
             return false;
-        for (int j = c; j <= m + 1; ++j) {
+        for (int j = c; j <= m + 1; ++j)
+        {
             double tmp = a[p][j];
             a[p][j] = a[c][j];
             a[c][j] = tmp;
         }
-        for (int r = c + 1; r <= m; ++r) {
+        for (int r = c + 1; r <= m; ++r)
+        {
             double f = a[r][c] / a[c][c];
             for (int j = c + 1; j <= m + 1; ++j)
                 a[r][j] -= f * a[c][j];
         }
     }
-    for (int i = m; i >= 0; --i) {
+    for (int i = m; i >= 0; --i)
+    {
         double x = a[i][m + 1];
         for (int j = i + 1; j <= m; ++j)
             x -= a[i][j] * st.coef[j];
@@ -332,42 +361,44 @@ __device__ bool coefficients(State& st, int depth) {
     return true;
 }
 } // namespace
-namespace internal {
-__global__ void vote_residual(ResidualThreshold threshold,
-                              const ConvergenceMetrics* metrics,
-                              const int* active, Verdict* vote) {
+namespace internal
+{
+__global__ void vote_residual(ResidualThreshold threshold, const ConvergenceMetrics* metrics, const int* active,
+                              Verdict* vote)
+{
     if (!active || *active)
         *vote = threshold(metrics->residual);
 }
 
-Verdict SccResidual::verdict(const LoopState& state) {
+Verdict SccResidual::verdict(const LoopState& state)
+{
     const auto vote = threshold_(state.metrics.residual);
     if (vote == Verdict::Stop)
         throw std::runtime_error("SCC: invalid or unpublished charge residual");
     return vote;
 }
 
-Criterion::DevicePolicy SccResidual::device_policy() const {
-    return [threshold = threshold_](const ConvergenceMetrics* metrics, BigInt,
-                                    const int* active, Verdict* vote,
+Criterion::DevicePolicy SccResidual::device_policy() const
+{
+    return [threshold = threshold_](const ConvergenceMetrics* metrics, BigInt, const int* active, Verdict* vote,
                                     void* stream) {
-        vote_residual<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
-            threshold, metrics, active, vote);
+        vote_residual<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(threshold, metrics, active, vote);
     };
 }
 } // namespace internal
-namespace {
-__global__ void finish_iteration(State* state, int budget, bool required,
-                                 cudaGraphConditionalHandle again) {
+namespace
+{
+__global__ void finish_iteration(State* state, int budget, bool required, cudaGraphConditionalHandle again)
+{
     auto& st = *state;
     ++st.iterations;
     if (!isfinite(st.entropy))
         atomicCAS(&st.error, 0, -3);
-    st.more = internal::SccResidual::finish(st.vote, required, st.iterations,
-                                            budget, st.error);
+    st.more = internal::SccResidual::finish(st.vote, required, st.iterations, budget, st.error);
     cudaGraphSetConditional(again, st.more);
 }
-__global__ void prepare_mix(State* state, int depth) {
+__global__ void prepare_mix(State* state, int depth)
+{
     auto& st = *state;
     if (!st.more)
         return;
@@ -378,7 +409,8 @@ __global__ void prepare_mix(State* state, int depth) {
         st.first = (st.first + 1) % depth;
     else
         ++st.count;
-    while (st.count > 1 && !coefficients(st, depth)) {
+    while (st.count > 1 && !coefficients(st, depth))
+    {
         --st.count;
         st.first = (st.first + 1) % depth;
     }
@@ -389,7 +421,8 @@ __global__ void prepare_mix(State* state, int depth) {
         dot = 0;
     st.metrics.residual = st.trace = 0;
 }
-__global__ void mix(System s) {
+__global__ void mix(System s)
+{
     int i = blockIdx.x * blockDim.x + threadIdx.x, m = 2 * s.atoms;
     const auto& st = *s.state;
     if (i >= m || !st.more)
@@ -399,14 +432,17 @@ __global__ void mix(System s) {
         q += st.coef[j] * s.history[((st.first + j) % s.depth) * m + i];
     s.q[i] = q;
 }
-__global__ void site_symmetries(System s) {
+__global__ void site_symmetries(System s)
+{
     const int i = blockIdx.x;
     using Bounds = cub::BlockReduce<double, kDefaultBlock>;
     __shared__ Bounds::TempStorage tmp;
     __shared__ cpu::semiempirical::internal::Gfn1Symmetry symmetry;
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < 3; ++k)
+    {
         double lo = HUGE_VAL, hi = -HUGE_VAL;
-        for (int j = threadIdx.x; j < s.atoms; j += blockDim.x) {
+        for (int j = threadIdx.x; j < s.atoms; j += blockDim.x)
+        {
             lo = fmin(lo, s.xyz[j].x[k]);
             hi = fmax(hi, s.xyz[j].x[k]);
         }
@@ -423,32 +459,34 @@ __global__ void site_symmetries(System s) {
             row |= symmetry.matches(s.xyz[i].x, s.xyz[j].x);
     using Masks = cub::BlockReduce<unsigned, kDefaultBlock>;
     __shared__ Masks::TempStorage masks;
-    row =
-        Masks(masks).Reduce(row, [](unsigned a, unsigned b) { return a | b; });
-    if (!threadIdx.x) {
+    row = Masks(masks).Reduce(row, [](unsigned a, unsigned b) { return a | b; });
+    if (!threadIdx.x)
+    {
         if (!i)
             s.state->symmetry = symmetry;
         atomicOr(&s.state->rejected, ~row);
     }
 }
-__global__ void validate(System s, bool forces) {
+__global__ void validate(System s, bool forces)
+{
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= s.n)
         return;
-    if (!isfinite(s.occ[i]) || !isfinite(s.state->energy + s.state->nuclear)
-        || (i < s.atoms
-            && (!isfinite(s.charges[i])
-                || (forces
-                    && (!isfinite(s.grad[i].x[0]) || !isfinite(s.grad[i].x[1])
-                        || !isfinite(s.grad[i].x[2]))))))
+    if (!isfinite(s.occ[i]) || !isfinite(s.state->energy + s.state->nuclear) ||
+        (i < s.atoms &&
+         (!isfinite(s.charges[i]) ||
+          (forces && (!isfinite(s.grad[i].x[0]) || !isfinite(s.grad[i].x[1]) || !isfinite(s.grad[i].x[2]))))))
         atomicCAS(&s.state->error, 0, -3);
 }
-__global__ void publish(System s, Frame f, bool forces) {
+__global__ void publish(System s, Frame f, bool forces)
+{
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     // The workspace resets on every launch. The parent fault survives
     // later evaluations and prevents integration and host publication.
-    if (s.state->error) {
-        if (!i) {
+    if (s.state->error)
+    {
+        if (!i)
+        {
             atomicCAS(&f.force_fault->scc_status, 0, s.state->error);
             raise_force_fault(f.force_fault, ForceFault::kScc, -1);
         }
@@ -457,111 +495,110 @@ __global__ void publish(System s, Frame f, bool forces) {
     if (i >= s.atoms)
         return;
     if (!i)
-        f.scalars->energy +=
-            (s.state->energy + s.state->nuclear) * units::kHartreeInEv;
+        f.scalars->energy += (s.state->energy + s.state->nuclear) * units::kHartreeInEv;
     if (f.atoms.charge)
         f.atoms.charge[i] = s.charges[i];
-    if (forces) {
+    if (forces)
+    {
         s.state->symmetry.project(~s.state->rejected, s.xyz[i].x, s.grad[i].x);
-        add_force_owned(f.atoms.fx, i, kForceScale * s.grad[i].x[0],
-                        f.force_fault);
-        add_force_owned(f.atoms.fy, i, kForceScale * s.grad[i].x[1],
-                        f.force_fault);
-        add_force_owned(f.atoms.fz, i, kForceScale * s.grad[i].x[2],
-                        f.force_fault);
+        add_force_owned(f.atoms.fx, i, kForceScale * s.grad[i].x[0], f.force_fault);
+        add_force_owned(f.atoms.fy, i, kForceScale * s.grad[i].x[1], f.force_fault);
+        add_force_owned(f.atoms.fz, i, kForceScale * s.grad[i].x[2], f.force_fault);
     }
 }
-void check(cublasStatus_t status) {
+void check(cublasStatus_t status)
+{
     if (status != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("GFN1: cuBLAS failure "
-                                 + std::to_string(status));
+        throw std::runtime_error("GFN1: cuBLAS failure " + std::to_string(status));
 }
-class SccStage final : public cuda::Component {
+class SccStage final : public cuda::Component
+{
     const char* name_;
     std::function<void()> submit_;
 
   public:
-    SccStage(const char* name, std::function<void()> submit)
-        : name_(name), submit_(std::move(submit)) {}
+    SccStage(const char* name, std::function<void()> submit) : name_(name), submit_(std::move(submit)) {}
     std::string name() const override { return name_; }
     void launch(const LaunchContext&) override { submit_(); }
 };
 
 // Capture one traversal of the borrowed SCC plan. The stream replays only
 // complete iterations, and never queues another one after a terminal vote.
-class SccDriver final : public cuda::Driver<ATV::scc::Phase> {
+class SccDriver final : public cuda::Driver<ATV::scc::Phase>
+{
     cudaGraph_t graph{};
     cudaGraphExec_t exec{};
     cudaGraphConditionalHandle again{};
     int budget = 0;
-    void validate_components() const override {
+    void validate_components() const override
+    {
         if (criteria_.size() != 1 || !has_convergence_criterion())
-            throw std::logic_error(
-                "GFN1 requires one charge residual criterion");
+            throw std::logic_error("GFN1 requires one charge residual criterion");
     }
 
   public:
-    ~SccDriver() {
+    ~SccDriver()
+    {
         if (exec)
             cudaGraphExecDestroy(exec);
         if (graph)
             cudaGraphDestroy(graph);
     }
-    void check(State* state, cudaStream_t stream) {
+    void check(State* state, cudaStream_t stream)
+    {
         auto* criterion = criteria_.front();
-        criterion->device_policy()(&state->metrics, 0, nullptr, &state->vote,
-                                   stream);
-        finish_iteration<<<1, 1, 0, stream>>>(
-            state, budget, criterion->contributes_to_convergence(), again);
+        criterion->device_policy()(&state->metrics, 0, nullptr, &state->vote, stream);
+        finish_iteration<<<1, 1, 0, stream>>>(state, budget, criterion->contributes_to_convergence(), again);
     }
-    void capture(const BuildContext& ctx, int max_scc) {
+    void capture(const BuildContext& ctx, int max_scc)
+    {
         auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         budget = max_scc;
         build_borrowed_(ctx.runtime, ctx.frame);
-        try {
+        try
+        {
             // WHILE dispatches exactly one more step per positive device verdict.
             ATV_CUDA_CHECK(cudaGraphCreate(&graph, 0));
 
-            ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
-                &again, graph, 1, cudaGraphCondAssignDefault));
+            ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&again, graph, 1, cudaGraphCondAssignDefault));
             cudaGraphNodeParams params{};
             params.type = cudaGraphNodeTypeConditional;
             params.conditional.type = cudaGraphCondTypeWhile;
             params.conditional.size = 1;
             params.conditional.handle = again;
             cudaGraphNode_t node;
-            ATV_CUDA_CHECK(
-                cudaGraphAddNode(&node, graph, nullptr, nullptr, 0, &params));
+            ATV_CUDA_CHECK(cudaGraphAddNode(&node, graph, nullptr, nullptr, 0, &params));
             auto body = params.conditional.phGraph_out[0];
-            ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
-                stream, body, nullptr, nullptr, 0,
-                cudaStreamCaptureModeThreadLocal));
+            ATV_CUDA_CHECK(
+                cudaStreamBeginCaptureToGraph(stream, body, nullptr, nullptr, 0, cudaStreamCaptureModeThreadLocal));
             cudaGraph_t result{};
-            try {
+            try
+            {
                 step_borrowed_(ctx.runtime, ctx.frame, 0);
                 ATV_CUDA_CHECK(cudaGetLastError());
-            } catch (...) {
+            }
+            catch (...)
+            {
                 cudaStreamEndCapture(stream, &result);
                 throw;
             }
             ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &result));
             ATV_CUDA_CHECK(cudaGraphInstantiate(&exec, graph, 0));
-        } catch (...) {
+        }
+        catch (...)
+        {
             destroy_borrowed_(ctx.runtime, ctx.frame);
             throw;
         }
     }
-    void solve(cudaStream_t stream) {
-        ATV_CUDA_CHECK(cudaGraphLaunch(exec, stream));
-    }
-    void release(const DestroyContext& ctx) {
-        destroy_borrowed_(ctx.runtime, ctx.frame);
-    }
+    void solve(cudaStream_t stream) { ATV_CUDA_CHECK(cudaGraphLaunch(exec, stream)); }
+    void release(const DestroyContext& ctx) { destroy_borrowed_(ctx.runtime, ctx.frame); }
 };
 
 } // namespace
 
-struct GFN1::Workspace {
+struct GFN1::Workspace
+{
     System s{};
     unit_boundary::ElectronicFrame native;
     std::vector<void*> allocations;
@@ -572,60 +609,55 @@ struct GFN1::Workspace {
     SccDriver loop;
     int* info;
     double *u, *x, *h, *tmp, *p, *w, *c, *orth, *scratch;
-    ~Workspace() {
+    ~Workspace()
+    {
         if (blas)
             cublasDestroy(blas);
         for (auto ptr : allocations)
             cudaFree(ptr);
     }
     template <class T>
-    T* allocate(size_t n, const T* initial = nullptr) {
+    T* allocate(size_t n, const T* initial = nullptr)
+    {
         T* ptr = nullptr;
         ATV_CUDA_CHECK(device_malloc(&ptr, n * sizeof(T)));
         allocations.push_back(ptr);
         if (initial)
-            ATV_CUDA_CHECK(cudaMemcpy(ptr, initial, n * sizeof(T),
-                                      cudaMemcpyHostToDevice));
+            ATV_CUDA_CHECK(cudaMemcpy(ptr, initial, n * sizeof(T), cudaMemcpyHostToDevice));
         return ptr;
     }
-    void product(const double* a, const double* b, double* result,
-                 cublasOperation_t left = CUBLAS_OP_N,
-                 cublasOperation_t right = CUBLAS_OP_N, double alpha = 1,
-                 double beta = 0) {
+    void product(const double* a, const double* b, double* result, cublasOperation_t left = CUBLAS_OP_N,
+                 cublasOperation_t right = CUBLAS_OP_N, double alpha = 1, double beta = 0)
+    {
         const int n = s.n;
-        check(cublasDgemm(blas, left, right, n, n, n, &alpha, a, n, b, n, &beta,
-                          result, n));
+        check(cublasDgemm(blas, left, right, n, n, n, &alpha, a, n, b, n, &beta, result, n));
     }
-    void prepare(const BuildContext& ctx, const GFN1& method) {
+    void prepare(const BuildContext& ctx, const GFN1& method)
+    {
         auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         const int a = s.atoms = ctx.frame.n_atoms();
         if (a <= 0 || !ctx.frame.atoms.atomic_number)
-            throw std::invalid_argument(
-                "GFN1 needs a nonempty Frame with atomic_number for H/C/N/O");
-        if (method.multiplicity != 1 || method.max_scc <= 0
-            || !(method.scc_tol > 0) || !std::isfinite(method.scc_tol)
-            || !(method.mix_beta > 0 && method.mix_beta <= 1))
-            throw std::invalid_argument(
-                "GFN1 needs multiplicity 1, positive SCC budget and tolerance, "
-                "and mix_beta in (0,1]");
+            throw std::invalid_argument("GFN1 needs a nonempty Frame with atomic_number for H/C/N/O");
+        if (method.multiplicity != 1 || method.max_scc <= 0 || !(method.scc_tol > 0) ||
+            !std::isfinite(method.scc_tol) || !(method.mix_beta > 0 && method.mix_beta <= 1))
+            throw std::invalid_argument("GFN1 needs multiplicity 1, positive SCC budget and tolerance, "
+                                        "and mix_beta in (0,1]");
         std::vector<int> z(a);
-        ATV_CUDA_CHECK(cudaMemcpyAsync(z.data(), ctx.frame.atoms.atomic_number,
-                                       a * sizeof(int), cudaMemcpyDeviceToHost,
-                                       stream));
+        ATV_CUDA_CHECK(
+            cudaMemcpyAsync(z.data(), ctx.frame.atoms.atomic_number, a * sizeof(int), cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         long long electrons = -static_cast<long long>(method.charge);
-        for (int number : z) {
+        for (int number : z)
+        {
             const auto& row = basis::element_row(number);
             electrons += row.n_val;
             s.n += row.n_ao;
             if (s.n > std::numeric_limits<int>::max() / s.n)
-                throw std::invalid_argument(
-                    "GFN1 orbital matrix exceeds the 32-bit index range");
+                throw std::invalid_argument("GFN1 orbital matrix exceeds the 32-bit index range");
         }
         const int n = s.n, m = 2 * a;
         if (electrons < 0 || electrons > 2 * n || electrons % 2)
-            throw std::invalid_argument(
-                "GFN1 needs an even electron count within orbital capacity");
+            throw std::invalid_argument("GFN1 needs an even electron count within orbital capacity");
         native.configure(ctx.runtime, ctx.frame, true);
         allocations.reserve(48);
         s.state = allocate<State>(1);
@@ -633,11 +665,11 @@ struct GFN1::Workspace {
         Element table[9]{};
         std::vector<G::Primitive> primitives;
         const auto& ref = cpu::gpw::d3_molecular_reference();
-        for (const auto& row : kGfn1Elements) {
+        for (const auto& row : kGfn1Elements)
+        {
             int number = row.z;
             auto& e = table[number];
-            e.atom = {row.rad * units::kAngstromInBohr,
-                      basis::d3_rcov_bohr(number), row.alpha, row.zeff};
+            e.atom = {row.rad * units::kAngstromInBohr, basis::d3_rcov_bohr(number), row.alpha, row.zeff};
             e.cubic = -row.gam3;
             e.references = ref.reference_count[number];
             e.radius = ref.rcov[number];
@@ -646,25 +678,19 @@ struct GFN1::Workspace {
             for (const auto& other : kGfn1Elements)
                 std::copy_n(ref.c6[number][other.z].data(), 49, e.c6[other.z]);
             basis::Shell shell[2];
-            for (int j = 0; j < 2; ++j) {
+            for (int j = 0; j < 2; ++j)
+            {
                 shell[j].l = row.ang[j];
-                basis::fill_shell_prims(shell[j], row, j,
-                                        row.valence[j] ? nullptr : &shell[0]);
-                e.shell[j] = {0,
-                              2 * row.ang[j] + 1,
-                              int(primitives.size()),
-                              int(shell[j].prim.size()),
-                              row.level[j],
-                              row.kcn[j],
-                              row.shpoly[j],
-                              row.gam * row.lgam[j]};
+                basis::fill_shell_prims(shell[j], row, j, row.valence[j] ? nullptr : &shell[0]);
+                e.shell[j] = {
+                    0,          2 * row.ang[j] + 1, int(primitives.size()), int(shell[j].prim.size()), row.level[j],
+                    row.kcn[j], row.shpoly[j],      row.gam * row.lgam[j]};
                 for (auto prim : shell[j].prim)
                     primitives.push_back({prim.a, prim.c});
                 e.neutral[j] = row.refocc[j];
                 for (const auto& other : kGfn1Elements)
                     for (int k = 0; k < 2; ++k)
-                        e.scale[j][other.z][k] =
-                            basis::hscale_pair(row, j, other, k);
+                        e.scale[j][other.z][k] = basis::hscale_pair(row, j, other, k);
             }
         }
         s.table = allocate(9, table);
@@ -704,12 +730,10 @@ struct GFN1::Workspace {
             *ptr = allocate<double>(n * n);
         info = allocate<int>(2);
         size_t bytes = 0;
-        ATV_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(nullptr, bytes, s.size,
-                                                     start, a, stream));
+        ATV_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(nullptr, bytes, s.size, start, a, stream));
         auto* scan = allocate<char>(bytes);
         sizes<<<grid_size(a), kDefaultBlock, 0, stream>>>(s);
-        ATV_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(scan, bytes, s.size, start,
-                                                     a, stream));
+        ATV_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(scan, bytes, s.size, start, a, stream));
         metadata<<<grid_size(m), kDefaultBlock, 0, stream>>>(s, start);
         scales<<<grid_size(m * m), kDefaultBlock, 0, stream>>>(s);
         ATV_CUDA_CHECK(cudaGetLastError());
@@ -724,128 +748,105 @@ struct GFN1::Workspace {
         eigen.build(n, u, s.eps, stream);
         using Phase = ATV::scc::Phase;
         loop.on(Phase::shift).add(SccStage{"scc_shift", [this, stream] {
-                                               scc->hamiltonian(
-                                                   s.q, s.g.gamma, s.cubic,
-                                                   s.ao_shell, s.g.overlap,
-                                                   s.g.h0, s.v, h, stream);
+                                               scc->hamiltonian(s.q, s.g.gamma, s.cubic, s.ao_shell, s.g.overlap,
+                                                                s.g.h0, s.v, h, stream);
                                            }});
-        loop.on(Phase::diagonalize)
-            .add(SccStage{
-                "scc_diagonalize", [this, stream] {
-                    product(h, x, tmp);
-                    product(x, tmp, orth, CUBLAS_OP_T);
-                    eigen.launch(s.n, orth, u, s.eps, stream, info,
-                                 &s.state->error);
-                    product(x, u, c);
-                    // The next Hamiltonian is nearly diagonal in this orbital
-                    // basis. One Newton step on C^T S C keeps the accumulated
-                    // basis S-orthonormal to roundoff across Jacobi solves.
-                    product(s.g.overlap, c, tmp);
-                    product(c, tmp, orth, CUBLAS_OP_T);
-                    ATV_CUDA_CHECK(
-                        cudaMemcpyAsync(x, c, sizeof(double) * s.n * s.n,
-                                        cudaMemcpyDeviceToDevice, stream));
-                    product(c, orth, x, CUBLAS_OP_N, CUBLAS_OP_N, -0.5, 1.5);
-                    filling->fill(s.eps, s.occ, &s.state->entropy, stream);
-                    filling->density(blas, c, s.occ, nullptr, tmp, p, stream);
-                }});
+        loop.on(Phase::diagonalize).add(SccStage{"scc_diagonalize", [this, stream] {
+                                                     product(h, x, tmp);
+                                                     product(x, tmp, orth, CUBLAS_OP_T);
+                                                     eigen.launch(s.n, orth, u, s.eps, stream, info, &s.state->error);
+                                                     product(x, u, c);
+                                                     // The next Hamiltonian is nearly diagonal in this orbital
+                                                     // basis. One Newton step on C^T S C keeps the accumulated
+                                                     // basis S-orthonormal to roundoff across Jacobi solves.
+                                                     product(s.g.overlap, c, tmp);
+                                                     product(c, tmp, orth, CUBLAS_OP_T);
+                                                     ATV_CUDA_CHECK(cudaMemcpyAsync(x, c, sizeof(double) * s.n * s.n,
+                                                                                    cudaMemcpyDeviceToDevice, stream));
+                                                     product(c, orth, x, CUBLAS_OP_N, CUBLAS_OP_N, -0.5, 1.5);
+                                                     filling->fill(s.eps, s.occ, &s.state->entropy, stream);
+                                                     filling->density(blas, c, s.occ, nullptr, tmp, p, stream);
+                                                 }});
         loop.on(Phase::charges)
-            .add(
-                SccStage{"scc_charges", [this, stream, beta = method.mix_beta] {
-                             filling->excess(2 * s.atoms, s.offset, s.neutral,
-                                             p, s.g.overlap, s.out, stream);
-                             residual<<<grid_size(2 * s.atoms, shell_threads),
-                                        shell_threads, 0, stream>>>(s, beta);
-                         }});
-        loop.on(Phase::mix)
-            .add(SccStage{
-                "scc_mix", [this, stream] {
-                    loop.check(s.state, stream);
-                    prepare_mix<<<1, 1, 0, stream>>>(s.state, s.depth);
-                    mix<<<grid_size(2 * s.atoms), kDefaultBlock, 0, stream>>>(
-                        s);
-                }});
+            .add(SccStage{"scc_charges", [this, stream, beta = method.mix_beta] {
+                              filling->excess(2 * s.atoms, s.offset, s.neutral, p, s.g.overlap, s.out, stream);
+                              residual<<<grid_size(2 * s.atoms, shell_threads), shell_threads, 0, stream>>>(s, beta);
+                          }});
+        loop.on(Phase::mix).add(SccStage{"scc_mix", [this, stream] {
+                                             loop.check(s.state, stream);
+                                             prepare_mix<<<1, 1, 0, stream>>>(s.state, s.depth);
+                                             mix<<<grid_size(2 * s.atoms), kDefaultBlock, 0, stream>>>(s);
+                                         }});
         loop.add_criterion(internal::SccResidual{method.scc_tol});
         loop.capture(ctx, method.max_scc);
     }
-    void evaluate(Frame frame, const Box& box, cudaStream_t stream, bool forces,
-                  double kelvin) {
+    void evaluate(Frame frame, const Box& box, cudaStream_t stream, bool forces, double kelvin)
+    {
         ATV_CUDA_CHECK(cudaMemsetAsync(s.state, 0, sizeof(State), stream));
-        ATV_CUDA_CHECK(
-            cudaMemsetAsync(s.q, 0, 2 * s.atoms * sizeof(double), stream));
-        coordinates<<<grid_size(s.atoms), kDefaultBlock, 0, stream>>>(s, frame,
-                                                                      box);
+        ATV_CUDA_CHECK(cudaMemsetAsync(s.q, 0, 2 * s.atoms * sizeof(double), stream));
+        coordinates<<<grid_size(s.atoms), kDefaultBlock, 0, stream>>>(s, frame, box);
         s.g.update(s.atoms, s.n, stream);
         reference_weights<<<s.atoms, kDefaultBlock, 0, stream>>>(s);
         dispersion<false><<<s.atoms, kDefaultBlock, 0, stream>>>(s);
         eigen.launch(s.n, s.g.overlap, u, s.eps, stream, info, &s.state->error);
-        inverse_root<<<grid_size(s.n * s.n), kDefaultBlock, 0, stream>>>(s, u,
-                                                                         tmp);
+        inverse_root<<<grid_size(s.n * s.n), kDefaultBlock, 0, stream>>>(s, u, tmp);
         product(tmp, u, x, CUBLAS_OP_N, CUBLAS_OP_T);
         loop.solve(stream);
-        scc->electronic_energy(s.out, s.g.gamma, s.cubic, p, s.g.h0,
-                               kelvin * units::kB_ev_per_k
-                                   * units::kEvInHartree,
-                               &s.state->entropy, s.charges, &s.state->internal,
-                               &s.state->energy, stream);
-        if (forces) {
+        scc->electronic_energy(s.out, s.g.gamma, s.cubic, p, s.g.h0, kelvin * units::kB_ev_per_k * units::kEvInHartree,
+                               &s.state->entropy, s.charges, &s.state->internal, &s.state->energy, stream);
+        if (forces)
+        {
             site_symmetries<<<s.atoms, kDefaultBlock, 0, stream>>>(s);
             filling->density(blas, c, s.occ, s.eps, tmp, w, stream);
-            s.g.gradient(s.atoms, s.n, p, w, s.v, s.out, scratch, s.grad,
-                         stream);
+            s.g.gradient(s.atoms, s.n, p, w, s.v, s.out, scratch, s.grad, stream);
             dispersion<true><<<s.atoms, kDefaultBlock, 0, stream>>>(s);
         }
         validate<<<grid_size(s.n), kDefaultBlock, 0, stream>>>(s, forces);
-        publish<<<grid_size(s.atoms), kDefaultBlock, 0, stream>>>(s, frame,
-                                                                  forces);
+        publish<<<grid_size(s.atoms), kDefaultBlock, 0, stream>>>(s, frame, forces);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
 };
 
 GFN1::GFN1(int charge, int multiplicity, double kelvin)
-    : charge(charge), multiplicity(multiplicity),
-      electronic_temperature(kelvin) {
+    : charge(charge), multiplicity(multiplicity), electronic_temperature(kelvin)
+{
     electronic::internal::Gfn1Fermi::width(kelvin);
 }
 GFN1::GFN1(GFN1&&) noexcept = default;
 GFN1::~GFN1() = default;
-void GFN1::build(const BuildContext& ctx) {
+void GFN1::build(const BuildContext& ctx)
+{
     auto workspace = std::make_unique<Workspace>();
     workspace->prepare(ctx, *this);
     work_ = std::move(workspace);
 }
-void GFN1::upload_geometry(std::span<const Position> positions,
-                           double angstrom_per_unit) {
+void GFN1::upload_geometry(std::span<const Position> positions, double angstrom_per_unit)
+{
     auto& s = work_->s;
     s.input = work_->allocate(positions.size(), positions.data());
     s.input_to_bohr = angstrom_per_unit * units::kAngstromInBohr;
 }
 
-void GFN1::launch(const LaunchContext& ctx) {
-    unit_boundary::ElectronicFrame::Scope scope(work_->native, ctx.runtime,
-                                                ctx.frame);
-    work_->evaluate(scope.frame(), ctx.runtime.host_box,
-                    static_cast<cudaStream_t>(ctx.runtime.stream),
+void GFN1::launch(const LaunchContext& ctx)
+{
+    unit_boundary::ElectronicFrame::Scope scope(work_->native, ctx.runtime, ctx.frame);
+    work_->evaluate(scope.frame(), ctx.runtime.host_box, static_cast<cudaStream_t>(ctx.runtime.stream),
                     ctx.forces_requested, electronic_temperature);
     scope.publish();
 }
-void GFN1::on_retrieve(const BuildContext& ctx) {
+void GFN1::on_retrieve(const BuildContext& ctx)
+{
     clear_results_();
     State st;
     const auto& s = work_->s;
-    ATV_CUDA_CHECK(
-        cudaMemcpy(&st, s.state, sizeof(st), cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(&st, s.state, sizeof(st), cudaMemcpyDeviceToHost));
     std::vector<double> occupations(s.n), charges(s.atoms);
-    ATV_CUDA_CHECK(cudaMemcpy(occupations.data(), s.occ, s.n * sizeof(double),
-                              cudaMemcpyDeviceToHost));
-    ATV_CUDA_CHECK(cudaMemcpy(charges.data(), s.charges,
-                              s.atoms * sizeof(double),
-                              cudaMemcpyDeviceToHost));
-    if (!standalone_forces_.empty()) {
+    ATV_CUDA_CHECK(cudaMemcpy(occupations.data(), s.occ, s.n * sizeof(double), cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(charges.data(), s.charges, s.atoms * sizeof(double), cudaMemcpyDeviceToHost));
+    if (!standalone_forces_.empty())
+    {
         static_assert(sizeof(Vec) == 3 * sizeof(double));
-        ATV_CUDA_CHECK(cudaMemcpy(standalone_forces_.data(), s.grad,
-                                  s.atoms * sizeof(Vec),
-                                  cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(standalone_forces_.data(), s.grad, s.atoms * sizeof(Vec), cudaMemcpyDeviceToHost));
         for (double& component : standalone_forces_)
             component *= kForceScale;
     }
@@ -859,7 +860,8 @@ void GFN1::on_retrieve(const BuildContext& ctx) {
     scc_residual_ = st.metrics.residual;
     accept_results_(ctx);
 }
-void GFN1::destroy(const DestroyContext& ctx) {
+void GFN1::destroy(const DestroyContext& ctx)
+{
     if (work_)
         work_->loop.release(ctx);
     work_.reset();

@@ -21,10 +21,12 @@
 using namespace ATV;
 using namespace ATV::cpu::scf;
 
-namespace {
+namespace
+{
 
 /// @brief Water (H2O) frame, C2v.
-cpu::Frame make_h2o() {
+cpu::Frame make_h2o()
+{
     cpu::Frame f(3);
     f.span(ATV::kAtom_x)[0] = 0.0;
     f.span(ATV::kAtom_y)[0] = 0.0;
@@ -47,12 +49,13 @@ cpu::Frame make_h2o() {
 
 /// @brief Dense symmetric test density with off-diagonals (exercises all
 ///        Coulomb + exchange contributions).
-RealMatrix make_density(int n) {
-    RealMatrix P = xt::zeros<double>(
-        {static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
+RealMatrix make_density(int n)
+{
+    RealMatrix P = xt::zeros<double>({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
     for (int i = 0; i < n; ++i)
         P(i, i) = 0.5;
-    for (int i = 0; i < n - 1; ++i) {
+    for (int i = 0; i < n - 1; ++i)
+    {
         P(i, i + 1) = 0.1;
         P(i + 1, i) = 0.1;
     }
@@ -67,7 +70,8 @@ RealMatrix make_density(int n) {
 
 // Parallel s8 contraction reduces thread-local matrices. Floating-point sum
 // order may differ; validate to 1e-12, below the HF energy/force gates.
-TEST(Operators, CoulombExchangeFusedIsThreadCountInvariant) {
+TEST(Operators, CoulombExchangeFusedIsThreadCountInvariant)
+{
     auto frame = make_h2o();
     auto pack = internal::IntegralWorkspace{frame, BasisSet::STO3G, 0,
                                             /*compute_eri=*/true};
@@ -88,8 +92,7 @@ TEST(Operators, CoulombExchangeFusedIsThreadCountInvariant) {
     ASSERT_EQ(G1.size(), G4.size());
     for (std::size_t i = 0; i < G1.size(); ++i)
         EXPECT_NEAR(G1.data()[i], G4.data()[i], 1e-12)
-            << "coulomb_exchange_fused element " << i
-            << " differs between 1 and 4 threads";
+            << "coulomb_exchange_fused element " << i << " differs between 1 and 4 threads";
 }
 
 #endif // ATV_HAS_HF

@@ -8,9 +8,12 @@
 /// declared in `internal/ao2mo.h`.
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Canonical or density-fitted MP2 energy (RMP2 / UMP2 / ROMP2 / RI-MP2 / SCS).
 ///
@@ -27,7 +30,8 @@ namespace scf {
 /// Defaults \(c_{\mathrm{OS}}=c_{\mathrm{SS}}=1\) recover plain MP2.
 /// SCS-MP2 (Grimme, J. Chem. Phys. 118, 9095 (2003)): \(c_{\mathrm{OS}}=1.2\),
 /// \(c_{\mathrm{SS}}=1/3\). SOS-MP2: \(c_{\mathrm{OS}}=1.3\), \(c_{\mathrm{SS}}=0\).
-struct MP2Result {
+struct MP2Result
+{
     double e_corr; ///< Scaled MP2 correlation energy [Hartree].
     double e_tot;  ///< Total energy = scf.energy + e_corr [Hartree].
     /// @brief true when the correlation energy used density-fitted (ia|jb).

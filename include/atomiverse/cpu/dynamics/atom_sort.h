@@ -20,9 +20,12 @@
 
 #include <utility>
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 // DomainDecomposition lives in md::mpi (see domain.h).
 using DomainDecomposition = mpi::DomainDecomposition;
@@ -35,7 +38,8 @@ using DomainDecomposition = mpi::DomainDecomposition;
 /// counter incremented on every communication opportunity — Minimize
 /// line-search re-evaluates forces at a frozen step and must not walk
 /// the cadence.
-struct AtomSortState {
+struct AtomSortState
+{
     /// @brief Sort at the first reneighbor after this many MD steps. Use 1 to
     ///        sort every rebuild.
     int nfreq = 1000;
@@ -49,7 +53,8 @@ struct AtomSortState {
     BigInt next_sort = 0;
 
     /// @brief Resolve binsize (Å) from `binsize` + neighbor cutoff.
-    double resolved_binsize(double neighbor_cutoff) const {
+    double resolved_binsize(double neighbor_cutoff) const
+    {
         if (binsize > 0.0)
             return binsize;
         // With binsize = 0.0, use 0.5 * neighbor cutoff.
@@ -57,7 +62,8 @@ struct AtomSortState {
     }
 
     /// @brief True when this opportunity should run a spatial sort.
-    bool due() const {
+    bool due() const
+    {
         if (!enabled || nfreq <= 0)
             return false;
         return step >= next_sort;
@@ -69,7 +75,8 @@ struct AtomSortState {
     /// @param nfreq_ Sort at the first reneighbor after this many steps.
     /// @param binsize_ Bin edge [Å]; `≤ 0` → auto from neighbor cutoff.
     /// @param enabled_ Master enable.
-    void configure(int nfreq_, double binsize_ = 0.0, bool enabled_ = true) {
+    void configure(int nfreq_, double binsize_ = 0.0, bool enabled_ = true)
+    {
         nfreq = nfreq_;
         binsize = binsize_;
         enabled = enabled_;
@@ -113,18 +120,20 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize);
 /// @param swaps Halo swap table whose stored row indices the reorder just
 ///        invalidated, or null when borders immediately rebuilds it.
 /// @param clear_ghosts If true, drop ghost bookkeeping (pre-borders path).
-inline void notify_sorted(DomainDecomposition* dd, Frame& f, comm::Halo* swaps,
-                          bool clear_ghosts = true) {
+inline void notify_sorted(DomainDecomposition* dd, Frame& f, comm::Halo* swaps, bool clear_ghosts = true)
+{
     // Sendlists / ghost counts name rows that have just moved; the swap
     // geometry (faces, neighbours, pbc flags, slab bands) survives a
     // reorder untouched.
     if (clear_ghosts && swaps)
         swaps->invalidate();
-    if (dd) {
+    if (dd)
+    {
         // Rebuild owner half of tag_to_local; drop the ghost half when borders
         // redo it.
         dd->tag_to_local.clear();
-        if (clear_ghosts) {
+        if (clear_ghosts)
+        {
             dd->ghost_tags.clear();
             f.set_nghost(0);
             ++dd->halo_generation; // ghost slots invalid
@@ -137,7 +146,9 @@ inline void notify_sorted(DomainDecomposition* dd, Frame& f, comm::Halo* swaps,
             dd->tag_to_local.emplace(tag[i], i);
         // Invalidate BondedTupleCache and any other local-index caches.
         ++dd->neighbor_generation;
-    } else if (clear_ghosts) {
+    }
+    else if (clear_ghosts)
+    {
         f.set_nghost(0);
     }
     const int n_owned = f.nlocal();

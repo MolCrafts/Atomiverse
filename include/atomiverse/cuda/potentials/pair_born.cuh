@@ -19,12 +19,15 @@
 #include "atomiverse/cuda/component/curvature_protocol.cuh"
 #include "atomiverse/cuda/potentials/pair.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Born–Mayer–Huggins coefficients of one (type_i, type_j) pair;
 ///        the fields of `cpu::BornTypeCoeff`.
-struct BornTypeCoeff {
+struct BornTypeCoeff
+{
     int type_i;   ///< first atom type (frame `type` column)
     int type_j;   ///< second atom type
     double A;     ///< Born–Mayer prefactor [eV]
@@ -36,7 +39,8 @@ struct BornTypeCoeff {
 
 /// @brief Per-type Born–Mayer–Huggins pair force, energy, virial and
 ///        curvature.
-class PairBorn : public Pair, public CurvatureSource {
+class PairBorn : public Pair, public CurvatureSource
+{
   public:
     /// @param coeffs One row per interacting type pair; the table is
     ///        symmetric in (type_i, type_j).
@@ -62,8 +66,7 @@ class PairBorn : public Pair, public CurvatureSource {
     PairBorn set_tail_correction(bool on) &&;
 
     CurvatureSource* as_curvature_source() override { return this; }
-    void add_curvature(const LaunchContext& ctx,
-                       const CurvatureRows& rows) override;
+    void add_curvature(const LaunchContext& ctx, const CurvatureRows& rows) override;
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;

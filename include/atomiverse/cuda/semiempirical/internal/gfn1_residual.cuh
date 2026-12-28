@@ -4,17 +4,21 @@
 #include "atomiverse/cuda/driver/internal/device_verdict.cuh"
 #include <cmath>
 
-namespace ATV::cuda::semiempirical::internal {
-struct ResidualThreshold {
+namespace ATV::cuda::semiempirical::internal
+{
+struct ResidualThreshold
+{
     double tolerance;
-    __host__ __device__ Verdict operator()(double residual) const {
+    __host__ __device__ Verdict operator()(double residual) const
+    {
         if (!std::isfinite(residual) || residual < 0)
             return Verdict::Stop;
         return residual < tolerance ? Verdict::Converged : Verdict::Continue;
     }
 };
 
-class SccResidual final : public cuda::Criterion {
+class SccResidual final : public cuda::Criterion
+{
     ResidualThreshold threshold_;
 
   public:
@@ -26,8 +30,8 @@ class SccResidual final : public cuda::Criterion {
 
     // The graph terminates for both success and failure. Retrieval uses
     // the first error to decide whether it can publish the result.
-    __device__ static bool finish(Verdict vote, bool required, int iterations,
-                                  int budget, int& error) {
+    __device__ static bool finish(Verdict vote, bool required, int iterations, int budget, int& error)
+    {
         driver::internal::DeviceVerdict decision;
         decision.stopped = error != 0;
         decision.add(0, vote, required);

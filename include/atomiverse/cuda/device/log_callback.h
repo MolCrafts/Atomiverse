@@ -6,8 +6,10 @@
 /// Implementation in src/cuda/device/log_callback.cpp (compiled by host compiler).
 #pragma once
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Register the CUDA log callback. No-op if CUDA version < 12.8.
 /// Call once during Backend::init().

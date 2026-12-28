@@ -7,18 +7,21 @@
 
 #include "atomiverse/cpu/gpw/gpw.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
+namespace internal
+{
 
 /// @brief Validate the mathematical strain probe before any SCF or Frame work.
 /// @param h Dimensionless central strain step, strictly between 0 and 0.1.
 /// @param axes Per-axis mask; at least one axis must be enabled.
 /// @param tag Calling operation's name for the error message.
 /// @throws std::invalid_argument for invalid h (including NaN/Inf) or no axes.
-void validate_stress_probe(double h, const std::array<bool, 3>& axes,
-                           const char* tag);
+void validate_stress_probe(double h, const std::array<bool, 3>& axes, const char* tag);
 
 /// @brief Fixed-\(P\) strain-FD stress at a **supplied** state
 ///        [Hartree/Bohr³] — no reference SCF.
@@ -38,11 +41,9 @@ void validate_stress_probe(double h, const std::array<bool, 3>& axes,
 /// @param h Dimensionless strain step (default 2e-3).
 /// @param axes Per-axis mask (x,y,z); a masked axis reports exactly 0.
 /// @return Voigt stress σ [Hartree/Bohr³], order xx,yy,zz,xy,xz,yz.
-std::array<double, 6>
-gpw_stress_at_state_impl(const GpwGeometry& geometry, const GpwDft& method,
-                         const GpwResult& scf, const GpwWorkspace& workspace,
-                         double h = 2e-3,
-                         const std::array<bool, 3>& axes = {true, true, true});
+std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, const GpwDft& method, const GpwResult& scf,
+                                               const GpwWorkspace& workspace, double h = 2e-3,
+                                               const std::array<bool, 3>& axes = {true, true, true});
 
 /// @brief Multi-SCF strain-FD Voigt stress [Hartree/Bohr³] (oracle / twin).
 ///
@@ -58,11 +59,9 @@ gpw_stress_at_state_impl(const GpwGeometry& geometry, const GpwDft& method,
 /// @param guess_C Optional initial reference orbitals; strain samples use the
 ///        converged reference density, preserving both UKS spin channels.
 /// @return Voigt stress [Ha/Bohr³], xx, yy, zz, xy, xz, yz.
-std::array<double, 6>
-gpw_stress_fd_impl(const std::vector<GpwAtom>& atoms, const GpwDft& method,
-                   double h = 2e-3,
-                   const std::array<bool, 3>& axes = {true, true, true},
-                   const linalg::RealMatrix* guess_C = nullptr);
+std::array<double, 6> gpw_stress_fd_impl(const std::vector<GpwAtom>& atoms, const GpwDft& method, double h = 2e-3,
+                                         const std::array<bool, 3>& axes = {true, true, true},
+                                         const linalg::RealMatrix* guess_C = nullptr);
 
 } // namespace internal
 } // namespace gpw

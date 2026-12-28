@@ -14,9 +14,12 @@
 #include "atomiverse/cuda/component/curvature_protocol.cuh"
 #include "atomiverse/cuda/component/potential.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV
+{
+namespace cuda
+{
+namespace md
+{
 
 /// @brief CUDA sibling of `cpu::md::FixEfield`: a uniform field on charges.
 ///
@@ -43,13 +46,13 @@ namespace md {
 ///
 /// Registered through `set_evaluator` (force phase) or, with
 /// `default_bindings()`, at `post_force @ +100` like the CPU class.
-class FixEfield : public cuda::Potential, public cuda::ExternalDrive {
+class FixEfield : public cuda::Potential, public cuda::ExternalDrive
+{
   public:
     /// @param Ex Field x-component [run electric field].
     /// @param Ey Field y-component [run electric field].
     /// @param Ez Field z-component [run electric field].
-    FixEfield(double Ex, double Ey, double Ez) noexcept
-        : Ex(Ex), Ey(Ey), Ez(Ez) {}
+    FixEfield(double Ex, double Ey, double Ez) noexcept : Ex(Ex), Ey(Ey), Ez(Ez) {}
 
     /// Field components [run electric field] — public members, as on `cpu::md::FixEfield`.
     double Ex = 0.0;
@@ -65,23 +68,19 @@ class FixEfield : public cuda::Potential, public cuda::ExternalDrive {
     /// @return Stable generation until the next observed edit.
     std::uint64_t graph_epoch() const override;
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
 
     void launch(const LaunchContext& ctx) override;
-    void build(const BuildContext& ctx) override {
-        field_units_ = ctx.runtime.units.electric_field;
-    }
+    void build(const BuildContext& ctx) override { field_units_ = ctx.runtime.units.electric_field; }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
 
-    const cuda::ExternalDrive* as_external_drive() const override {
-        return this;
-    }
+    const cuda::ExternalDrive* as_external_drive() const override { return this; }
     /// @brief Enqueue f −= q E qe2f on rows [0, n): the field is applied work,
     ///        not part of the interaction energy.
-    void subtract_drive_force(const LaunchContext& ctx, int n, double* fx,
-                              double* fy, double* fz) const override;
+    void subtract_drive_force(const LaunchContext& ctx, int n, double* fx, double* fy, double* fz) const override;
     std::uint64_t drive_epoch() const override { return graph_epoch(); }
 
   private:

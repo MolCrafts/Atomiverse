@@ -7,24 +7,27 @@
 
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Restricted Hartree–Fock — a mean-field electronic-structure method
 ///        (a single Slater determinant in which every electron moves in the
 ///        averaged field of all the others) whose spin-up (α) and spin-down (β)
 ///        electrons share one common set of spatial orbitals: the closed-shell,
 ///        fully paired case.
-class RHF : public MeanFieldMethod<RHF> {
+class RHF : public MeanFieldMethod<RHF>
+{
   public:
     /// @brief Construct RHF (MINAO guess, no density damping).
     /// @param basis Basis set (e.g. `BasisSet::STO3G`).
     /// @param charge Molecular charge [e] (electrons = ΣZ − charge).
     /// @param tol Energy / residual tolerance [Ha] (see base `tol`).
     /// @param max_iter Maximum SCF iterations [dimensionless].
-    explicit RHF(BasisSet basis, int charge = 0, double tol = 1e-9,
-                 int max_iter = 100);
+    explicit RHF(BasisSet basis, int charge = 0, double tol = 1e-9, int max_iter = 100);
 
     std::string name() const { return "rhf"; }
 

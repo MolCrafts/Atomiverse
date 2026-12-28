@@ -18,14 +18,18 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief ADC(2) / ADC(2)-x electronic excitation energies on a closed-shell
 ///        RHF reference (singlet EE manifold). Same result shape for both
 ///        methods; the method is chosen by the caller (`adc2` vs `adc2x`).
-struct ADC2Result {
+struct ADC2Result
+{
     /// @brief Excitation energies ω [eV], ascending.
     std::vector<double> energy_ev;
 
@@ -35,7 +39,8 @@ struct ADC2Result {
 };
 
 /// @brief Strict ADC(2) ionization potentials on a closed-shell RHF reference.
-struct IPADC2Result {
+struct IPADC2Result
+{
     /// @brief ADC(2) ionization potentials IP [eV], ascending.
     std::vector<double> energy_ev;
 
@@ -50,7 +55,8 @@ struct IPADC2Result {
 /// Singles space is the virtual (1p) manifold; doubles are 2p–1h. Reported
 /// energies are the EA eigenvalues ω [eV] of the EA-ADC matrix (positive for
 /// endothermic attachment, e.g. H₂/STO-3G LUMO).
-struct EAADC2Result {
+struct EAADC2Result
+{
     /// @brief EA-ADC(2) attachment energies ω [eV], ascending.
     std::vector<double> energy_ev;
 
@@ -68,7 +74,8 @@ struct EAADC2Result {
 /// Instantiated for `RHF`.
 /// @tparam Method Concrete mean-field type.
 template <typename Method>
-class ADC {
+class ADC
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).

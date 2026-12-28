@@ -12,11 +12,13 @@
 #include "atomiverse/cpu/planewave/pw.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV::cpu::pw::internal {
+namespace ATV::cpu::pw::internal
+{
 
 /// @brief Energy, forces and virial of one dispersion evaluation, in atomic
 ///        units at the accepted geometry and density.
-struct DispersionTerm {
+struct DispersionTerm
+{
     double energy_ha = 0; ///< Energy [Ha].
     /// @brief Forces −∂E/∂R_A [Ha/Bohr], one row per local atom.
     std::vector<std::array<double, 3>> forces_ha_bohr;
@@ -35,7 +37,8 @@ struct DispersionTerm {
 /// the same origin, holds |n_k| ≤ ceil(coordination_cutoff / h_k). Both are
 /// odd, z fastest, so translation zero is the middle entry and the second
 /// half is the positive half used for self images.
-struct DispersionGeometry {
+struct DispersionGeometry
+{
     /// @brief Image bounds of a periodic frame.
     /// @param frame Atoms [Å] and a cell of positive volume.
     /// @param pair_cutoff_bohr Pair cutoff [Bohr], > 0 (D3: √9000; D2: the
@@ -46,18 +49,18 @@ struct DispersionGeometry {
     /// @throws std::invalid_argument for a cell without volume or a
     ///         non-positive pair cutoff; std::length_error when the image
     ///         count overflows.
-    DispersionGeometry(const Frame& frame, double pair_cutoff_bohr,
-                       double coordination_cutoff_bohr);
+    DispersionGeometry(const Frame& frame, double pair_cutoff_bohr, double coordination_cutoff_bohr);
     std::vector<Vec3> positions;            ///< Wrapped positions [Bohr].
     std::vector<Vec3> shifts;               ///< Pair-grid translations [Bohr].
     std::array<int, 3> pair_extent;         ///< Pair-grid extents.
     std::array<int, 3> coordination_extent; ///< Coordination-grid extents.
-    int capacity = 1; ///< Coordination-grid size (product of extents).
+    int capacity = 1;                       ///< Coordination-grid size (product of extents).
 };
 
 /// @brief The distinct atomic numbers of a frame and each atom's index into
 ///        them (first-appearance order).
-struct FrameSpecies {
+struct FrameSpecies
+{
     /// @brief Index the atomic numbers of `frame`.
     /// @param frame Atoms with `kAtom_atomic_number`.
     explicit FrameSpecies(const Frame& frame);
@@ -88,10 +91,7 @@ void add_dispersion_energy(double energy_ha, PWResult& result);
 /// @param virial_ha Voigt virial [Ha], or null when `stress` is null.
 /// @param forces Forces [eV/Å] to add to (one row per atom), or null.
 /// @param stress Voigt stress [eV/Å³] to add to, or null.
-void add_dispersion_derivatives(double volume_ang3,
-                                const double* forces_ha_bohr,
-                                const double* virial_ha,
-                                std::vector<std::array<double, 3>>* forces,
-                                std::array<double, 6>* stress);
+void add_dispersion_derivatives(double volume_ang3, const double* forces_ha_bohr, const double* virial_ha,
+                                std::vector<std::array<double, 3>>* forces, std::array<double, 6>* stress);
 
 } // namespace ATV::cpu::pw::internal

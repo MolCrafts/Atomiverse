@@ -13,9 +13,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/barostat.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Berendsen isotropic pressure coupling (Berendsen et al. 1984).
 ///
@@ -40,15 +43,16 @@ namespace md {
 ///
 /// Pressure sign: `P = +trace/(3V)`, positive when compressive, as in
 /// `NoseHooverNH`.
-class Barostat : public cpu::Barostat, public cpu::TimestepConsumer {
+class Barostat : public cpu::Barostat, public cpu::TimestepConsumer
+{
   public:
     /// @brief Consume the enclosing integrator's timestep [style time].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
-    void set_timestep(double timestep) override {
+    void set_timestep(double timestep) override
+    {
         if (!std::isfinite(timestep) || timestep <= 0.0)
-            throw std::invalid_argument(
-                "Barostat: timestep must be finite and positive");
+            throw std::invalid_argument("Barostat: timestep must be finite and positive");
         dt_ = timestep;
     }
 
@@ -61,15 +65,15 @@ class Barostat : public cpu::Barostat, public cpu::TimestepConsumer {
     /// @param bulk_modulus Tunable modulus `β` [style pressure]. Larger ⇒
     ///                     smaller per-step rescale ⇒ slower relaxation.
     ///                     Default `10.0`.
-    Barostat(double P_target, double tau_P, double dt,
-             double bulk_modulus = 10.0);
+    Barostat(double P_target, double tau_P, double dt, double bulk_modulus = 10.0);
 
     std::string name() const override { return "barostat"; }
     /* role via Barostat base */
     /// @brief Reads `frame.stress` and `frame.stress_kinetic` (written by
     /// `KineticEnergy` at end_of_step @ -100) to derive the internal
     /// pressure for the rescaling factor `μ`.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, -45)};
     }
     void launch(const cpu::LaunchContext& ctx) override;
@@ -85,9 +89,7 @@ class Barostat : public cpu::Barostat, public cpu::TimestepConsumer {
     double P_target() const noexcept { return P_target_; }
 
     /// @brief Retune the modulus `β` at runtime.
-    void set_bulk_modulus(double bulk_modulus) noexcept {
-        bulk_modulus_ = bulk_modulus;
-    }
+    void set_bulk_modulus(double bulk_modulus) noexcept { bulk_modulus_ = bulk_modulus; }
     double bulk_modulus() const noexcept { return bulk_modulus_; }
 
   private:

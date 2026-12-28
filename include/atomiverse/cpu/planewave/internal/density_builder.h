@@ -10,10 +10,14 @@
 
 #include "atomiverse/cpu/planewave/internal/wave_fft.h"
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
+namespace internal
+{
 
 /// @brief Accumulates ρ(r) over k-points, FFTs to ρ(G), Pulay-mixes.
 ///
@@ -22,7 +26,8 @@ namespace internal {
 /// The real-space accumulation buffer is exposed via `accumulation()`
 /// so the k-point-parallel MPI path can Allreduce partial densities
 /// before `finish()`.
-class DensityBuilder {
+class DensityBuilder
+{
   public:
     /// @brief Default construct. Mixing parameters are NOT snapshotted here:
     ///        `finish()` reads the live `ws.mix_beta` / `ws.pulay_depth`, so a
@@ -43,11 +48,9 @@ class DensityBuilder {
     /// @param weight     k-point weight (Monkhorst-Pack).
     /// @param n_bands    Occupied band count.
     /// @param spin_degen Occupation weight per band (2 restricted, 1 collinear).
-    void accumulate_kpoint(const PWWorkspace& ws, AccReal weight, int n_bands,
-                           AccReal spin_degen = AccReal(2));
+    void accumulate_kpoint(const PWWorkspace& ws, AccReal weight, int n_bands, AccReal spin_degen = AccReal(2));
     /// @brief Fractional occupations: ρ += w·f_b·|ψ_b|²/Ω with f_b in [0,2].
-    void accumulate_kpoint(const PWWorkspace& ws, AccReal weight, int n_bands,
-                           const AccReal* occ);
+    void accumulate_kpoint(const PWWorkspace& ws, AccReal weight, int n_bands, const AccReal* occ);
 
     /// @brief Real-space accumulation buffer (length `ws.nr`) — exposed
     ///        for the MPI k-point Allreduce between accumulation and
@@ -65,18 +68,15 @@ class DensityBuilder {
     /// @param alpha Output alpha density on the density G-sphere.
     /// @param beta Output beta density on the density G-sphere.
     /// @return sqrt(sum_sigma,G |rho_out-rho_in|^2), before damping.
-    AccReal mix_spin(PWWorkspace& ws,
-                     const xt::xarray<std::complex<AccReal>>& alpha,
+    AccReal mix_spin(PWWorkspace& ws, const xt::xarray<std::complex<AccReal>>& alpha,
                      const xt::xarray<std::complex<AccReal>>& beta);
 
     /// @brief FFT the real-space accumulation onto `rho_out` (density G-sphere).
     ///        No mixing — used by the collinear spin channel before a total mix.
-    void extract(const PWWorkspace& ws,
-                 xt::xarray<std::complex<AccReal>>& rho_out);
+    void extract(const PWWorkspace& ws, xt::xarray<std::complex<AccReal>>& rho_out);
 
   private:
-    void accumulate(const PWWorkspace& ws, AccReal weight, int bands,
-                    AccReal degen, const AccReal* occ);
+    void accumulate(const PWWorkspace& ws, AccReal weight, int bands, AccReal degen, const AccReal* occ);
     WaveFFT wave_fft_;
     std::vector<std::complex<AccReal>> packed_;
     xt::xarray<std::complex<AccReal>> spin_input_;

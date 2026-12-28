@@ -4,7 +4,8 @@
 
 #include "atomiverse/cpu/units/frame.h"
 
-namespace ATV::cpu::semiempirical::internal {
+namespace ATV::cpu::semiempirical::internal
+{
 
 /// Energy units of the Frame per eV; one for a Frame without units.
 double energy_per_ev(const Frame& frame);

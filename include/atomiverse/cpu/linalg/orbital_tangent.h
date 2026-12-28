@@ -46,9 +46,12 @@
 #include "atomiverse/cpu/linalg/eigensolve.h" // eigh_hermitian
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV {
-namespace cpu {
-namespace linalg {
+namespace ATV
+{
+namespace cpu
+{
+namespace linalg
+{
 
 /// @brief Apply a scalar function through a symmetric eigendecomposition:
 ///        `f(G) = V diag(f(θ)) V^T` for `G = V diag(θ) V^T`.
@@ -72,7 +75,8 @@ namespace linalg {
 ///          `f(θ_k)` is finite; a callable may throw.
 /// @return `V diag(f(θ)) V^T` [n x n], units of `f`'s result.
 template <typename F>
-inline RealMatrix sym_function(const RealMatrix& G, F f) {
+inline RealMatrix sym_function(const RealMatrix& G, F f)
+{
     auto [theta, V] = xt::linalg::eigh(G);
     const std::size_t n = theta.size();
     RealMatrix D = xt::zeros<double>({n, n});
@@ -98,16 +102,19 @@ inline RealMatrix sym_function(const RealMatrix& G, F f) {
 /// @throws std::runtime_error when the underlying `eigh_hermitian` (LAPACK
 ///         zheevd) fails.
 template <typename F>
-inline CplxMatrix herm_function(const CplxMatrix& G, F f) {
+inline CplxMatrix herm_function(const CplxMatrix& G, F f)
+{
     std::vector<double> theta;
     CplxMatrix V;
     eigh_hermitian(G, theta, V);
     const int n = static_cast<int>(theta.size());
     CplxMatrix out = xt::zeros<std::complex<double>>({n, n});
     for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) {
+        for (int j = 0; j < n; ++j)
+        {
             std::complex<double> s(0, 0);
-            for (int k = 0; k < n; ++k) {
+            for (int k = 0; k < n; ++k)
+            {
                 const double fk = f(theta[static_cast<std::size_t>(k)]);
                 s += V(i, k) * fk * std::conj(V(j, k));
             }
@@ -145,8 +152,7 @@ CplxMatrix c_dagger_mul(const CplxMatrix& A, const CplxMatrix& B);
 /// @param S Overlap matrix [nb x nb] (dimensionless).
 /// @param d Unconstrained direction [nb x no] (units of `d`).
 /// @return S-tangent direction [nb x no], units of `d`.
-RealMatrix s_tangent(const RealMatrix& C, const RealMatrix& S,
-                     const RealMatrix& d);
+RealMatrix s_tangent(const RealMatrix& C, const RealMatrix& S, const RealMatrix& d);
 
 /// @brief Projected band-energy gradient `g = (I - S C C^T)(2·occ·H C)`.
 ///
@@ -170,8 +176,7 @@ RealMatrix s_tangent(const RealMatrix& C, const RealMatrix& S,
 /// @param C Occupied coefficients [nb x no] (dimensionless), `C^T S C = I`.
 /// @param occ Orbital occupation (dimensionless; 2 closed-shell, 1 per UKS spin).
 /// @return Gradient [nb x no] [Hartree].
-RealMatrix band_gradient(const RealMatrix& H, const RealMatrix& S,
-                         const RealMatrix& C, double occ = 2.0);
+RealMatrix band_gradient(const RealMatrix& H, const RealMatrix& S, const RealMatrix& C, double occ = 2.0);
 
 /// @brief Re-orthonormalize occupied coefficients so `C^T S C = I` (Löwdin).
 ///
@@ -200,8 +205,7 @@ RealMatrix lowdin_orthonormalize(const RealMatrix& C, const RealMatrix& S);
 /// @param S Hermitian overlap [nb x nb] (dimensionless).
 /// @param d Unconstrained direction [nb x no] (units of `d`).
 /// @return S-tangent direction [nb x no] satisfying `C† S t = 0`, units of `d`.
-CplxMatrix s_tangent_k(const CplxMatrix& C, const CplxMatrix& S,
-                       const CplxMatrix& d);
+CplxMatrix s_tangent_k(const CplxMatrix& C, const CplxMatrix& S, const CplxMatrix& d);
 
 /// @brief Projected band-energy gradient `g = (I − S C C†)(2·occ·H C)` at one
 ///        sampled k-point — the Bloch twin of `band_gradient` (see it for the
@@ -211,8 +215,7 @@ CplxMatrix s_tangent_k(const CplxMatrix& C, const CplxMatrix& S,
 /// @param C Occupied coefficients [nb x no] (dimensionless), `C† S C = I`.
 /// @param occ Closed-shell band occupation (dimensionless, default 2).
 /// @return Gradient [nb x no] [Hartree].
-CplxMatrix band_gradient_k(const CplxMatrix& H, const CplxMatrix& S,
-                           const CplxMatrix& C, double occ = 2.0);
+CplxMatrix band_gradient_k(const CplxMatrix& H, const CplxMatrix& S, const CplxMatrix& C, double occ = 2.0);
 
 /// @brief Projected gradient with **non-uniform** band occupations \(f_i\).
 ///
@@ -231,8 +234,7 @@ CplxMatrix band_gradient_k(const CplxMatrix& H, const CplxMatrix& S,
 ///          \(f_i \in [0,2]\); entries beyond `f.size()` count as 0, which
 ///          zeroes those gradient columns.
 /// @return Gradient [nb x no] [Hartree].
-CplxMatrix band_gradient_k(const CplxMatrix& H, const CplxMatrix& S,
-                           const CplxMatrix& C, const std::vector<double>& f);
+CplxMatrix band_gradient_k(const CplxMatrix& H, const CplxMatrix& S, const CplxMatrix& C, const std::vector<double>& f);
 
 /// @brief Löwdin re-orthonormalize so `C† S C = I`:
 ///        `C <- C (C† S C)^{-1/2}`, the Bloch twin of `lowdin_orthonormalize`.

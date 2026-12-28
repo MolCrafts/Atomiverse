@@ -15,9 +15,12 @@
 #include "atomiverse/core/role.h"
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV
+{
+namespace cuda
+{
+namespace md
+{
 
 /// @brief Single-chain Nosé-Hoover thermostat.
 ///
@@ -28,7 +31,8 @@ namespace md {
 /// velocities × `exp(−ξ dt/2)`), and like it a `TimestepConsumer`: the
 /// integrator's dt replaces the constructor dt before `build()`. A system
 /// with no thermal degrees of freedom is left untouched.
-class NoseHoover : public cuda::Thermostat, public cuda::TimestepConsumer {
+class NoseHoover : public cuda::Thermostat, public cuda::TimestepConsumer
+{
   public:
     /// @brief Construct thermostat.
     /// @param T_target Target temperature [K].

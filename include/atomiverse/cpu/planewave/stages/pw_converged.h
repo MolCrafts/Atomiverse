@@ -12,15 +12,19 @@
 #include "atomiverse/cpu/component/criterion.h"
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 
-namespace ATV {
-namespace cpu {
-namespace pw {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
 
 /// @brief How one SCF sweep solved its bands and potential.
 ///
 /// The diagonalization stage publishes it. Together with the density residual
 /// of the loop's `ConvergenceMetrics` it is everything `PwConverged` reads.
-struct PwSweep {
+struct PwSweep
+{
     /// Davidson residual norm this sweep was solved to [Ha].
     AccReal band_tolerance = std::numeric_limits<AccReal>::infinity();
     /// The sweep used a shortcut: bands from the previous subspace alone,
@@ -35,7 +39,8 @@ struct PwSweep {
 /// tolerance after the warm-up sweeps, and the sweep that gave it solved the
 /// full problem (no predictor) with bands at their final residual target. A
 /// small residual between two loosely solved sweeps is not a solution.
-class PwConverged : public cpu::Criterion {
+class PwConverged : public cpu::Criterion
+{
   public:
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
@@ -44,10 +49,10 @@ class PwConverged : public cpu::Criterion {
     /// @param sweep Published description of the latest sweep; outlives this.
     /// @param density_tolerance Limit of the density residual norm [Bohr⁻³].
     /// @param band_tolerance Final Davidson residual target [Ha]. Inclusive.
-    PwConverged(const PwSweep& sweep, AccReal density_tolerance,
-                AccReal band_tolerance)
-        : sweep_(sweep), density_(density_tolerance),
-          band_tolerance_(band_tolerance) {}
+    PwConverged(const PwSweep& sweep, AccReal density_tolerance, AccReal band_tolerance)
+        : sweep_(sweep), density_(density_tolerance), band_tolerance_(band_tolerance)
+    {
+    }
 
     /// @brief Component identifier / stop reason.
     /// @return `"pw_converged"`.
@@ -55,7 +60,8 @@ class PwConverged : public cpu::Criterion {
 
     /// @brief Bind to `pw::Phase::check` (measurement is a no-op).
     /// @return Single binding.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::pw::Phase::check, 0)};
     }
 
@@ -65,13 +71,12 @@ class PwConverged : public cpu::Criterion {
     /// @brief Judge the sweep just completed. Called once per iteration.
     /// @param state Loop state; reads `metrics.residual`.
     /// @return `Converged` when every requirement is met, else `Continue`.
-    ATV::Verdict verdict(const cpu::LoopState& state) override {
+    ATV::Verdict verdict(const cpu::LoopState& state) override
+    {
         // Count the sweep for the warm-up even when it is a predictor.
         const bool density = density_.step(AccReal(state.metrics.residual));
-        const bool solved =
-            !sweep_.predictor && sweep_.band_tolerance <= band_tolerance_;
-        return density && solved ? ATV::Verdict::Converged
-                                 : ATV::Verdict::Continue;
+        const bool solved = !sweep_.predictor && sweep_.band_tolerance <= band_tolerance_;
+        return density && solved ? ATV::Verdict::Converged : ATV::Verdict::Continue;
     }
 
   private:

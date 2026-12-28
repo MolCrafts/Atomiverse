@@ -7,16 +7,18 @@
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Spin contamination <S^2> - S(S+1) (zero for a pure spin state); a
 ///        nonzero value flags higher-spin admixture in the UHF/UKS solution.
-inline double compute_spin_contamination(const RealMatrix& C_alpha,
-                                         const RealMatrix& C_beta,
-                                         const RealMatrix& S, int n_alpha,
-                                         int n_beta) {
+inline double compute_spin_contamination(const RealMatrix& C_alpha, const RealMatrix& C_beta, const RealMatrix& S,
+                                         int n_alpha, int n_beta)
+{
     if (n_alpha == 0 || n_beta == 0)
         return 0.0;
     auto Ca = xt::view(C_alpha, xt::all(), xt::range(0, n_alpha));

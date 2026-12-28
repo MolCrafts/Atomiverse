@@ -12,7 +12,8 @@
 
 #include "atomiverse/core/unit_system.h"
 
-TEST(InputScript, ParseInputScriptReadsLjDeck) {
+TEST(InputScript, ParseInputScriptReadsLjDeck)
+{
     std::istringstream in("units metal\n"
                           "atom_style atomic\n"
                           "lattice sc 4.0\n"
@@ -39,17 +40,20 @@ TEST(InputScript, ParseInputScriptReadsLjDeck) {
     EXPECT_DOUBLE_EQ(d.velocity_T, 94.4);
 }
 
-TEST(InputScript, ParseInputScriptRejectsPairStyleOtherThanLjCut) {
+TEST(InputScript, ParseInputScriptRejectsPairStyleOtherThanLjCut)
+{
     std::istringstream in("pair_style eam 1.0\n");
     EXPECT_THROW(ATV::app::parse_input_script(in), std::invalid_argument);
 }
 
-TEST(InputScript, ParseInputScriptRejectsUnknownUnits) {
+TEST(InputScript, ParseInputScriptRejectsUnknownUnits)
+{
     std::istringstream in("units unknown\n");
     EXPECT_THROW(ATV::app::parse_input_script(in), std::invalid_argument);
 }
 
-namespace {
+namespace
+{
 const std::string kTwoTypes = "lattice sc 4\n"
                               "region cell block 0 8 0 8 0 8\n"
                               "create_box 2 cell\n"
@@ -57,18 +61,19 @@ const std::string kTwoTypes = "lattice sc 4\n"
                               "pair_style lj/cut 3\n";
 }
 
-TEST(InputScript, ParseInputScriptKeepsMassAndPairCoeffPerType) {
-    std::istringstream in(kTwoTypes
-                          + "mass 1 40\nmass 2 80\n"
-                            "pair_coeff 1 1 0.5 3\npair_coeff 2 2 0.7 4\n"
-                            "pair_coeff 1 2 0.6 3.5\n");
+TEST(InputScript, ParseInputScriptKeepsMassAndPairCoeffPerType)
+{
+    std::istringstream in(kTwoTypes + "mass 1 40\nmass 2 80\n"
+                                      "pair_coeff 1 1 0.5 3\npair_coeff 2 2 0.7 4\n"
+                                      "pair_coeff 1 2 0.6 3.5\n");
     const auto d = ATV::app::parse_input_script(in);
     EXPECT_DOUBLE_EQ(d.type_mass(), 40);
     EXPECT_DOUBLE_EQ(d.type_pair().eps, 0.5);
     EXPECT_DOUBLE_EQ(d.type_pair().sigma, 3);
 }
 
-TEST(InputScript, TypeMassAndTypePairRejectAMissingType) {
+TEST(InputScript, TypeMassAndTypePairRejectAMissingType)
+{
     std::istringstream in(kTwoTypes + "mass 2 80\npair_coeff 1 2 0.6 3.5\n");
     const auto d = ATV::app::parse_input_script(in);
     EXPECT_THROW(d.type_mass(), std::invalid_argument);
@@ -77,7 +82,8 @@ TEST(InputScript, TypeMassAndTypePairRejectAMissingType) {
 
 // Each line would change the run in the original format, or carries a value
 // that the run cannot honour. The error names its line.
-TEST(InputScript, ParseInputScriptRefusesWhatItWouldNotHonour) {
+TEST(InputScript, ParseInputScriptRefusesWhatItWouldNotHonour)
+{
     for (const char* line : {"boundary f f f",
                              "boundary p p s",
                              "dimension 2",
@@ -114,27 +120,34 @@ TEST(InputScript, ParseInputScriptRefusesWhatItWouldNotHonour) {
                              "run 10.5",
                              "run 10 upto",
                              "units metal",
-                             "fix 1 all nve"}) {
+                             "fix 1 all nve"})
+    {
         std::istringstream in(kTwoTypes + line + "\n");
-        try {
+        try
+        {
             ATV::app::parse_input_script(in);
             ADD_FAILURE() << "accepted: " << line;
-        } catch (const std::invalid_argument& e) {
-            EXPECT_NE(std::string(e.what()).find("line 6: "), std::string::npos)
-                << e.what();
+        }
+        catch (const std::invalid_argument& e)
+        {
+            EXPECT_NE(std::string(e.what()).find("line 6: "), std::string::npos) << e.what();
         }
     }
 }
 
-TEST(InputScript, ParseInputScriptRefusesCommandsAfterRun) {
-    for (const char* line : {"run 5", "timestep 0.1"}) {
+TEST(InputScript, ParseInputScriptRefusesCommandsAfterRun)
+{
+    for (const char* line : {"run 5", "timestep 0.1"})
+    {
         std::istringstream in(std::string("run 10\n") + line + "\n");
         EXPECT_THROW(ATV::app::parse_input_script(in), std::invalid_argument);
     }
 }
 
-TEST(InputScript, ParseInputScriptGivesEveryUnitStyleItsRunDefinitions) {
-    for (const auto* style : ATV::units::kStyleNames) {
+TEST(InputScript, ParseInputScriptGivesEveryUnitStyleItsRunDefinitions)
+{
+    for (const auto* style : ATV::units::kStyleNames)
+    {
         std::istringstream input(std::string("units ") + style + "\n");
         const auto deck = ATV::app::parse_input_script(input);
         EXPECT_EQ(deck.units, ATV::units::parse_style(style));

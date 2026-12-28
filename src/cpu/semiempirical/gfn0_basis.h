@@ -18,7 +18,8 @@
 #define ATV_GFN0_HD
 #endif
 
-namespace ATV::cpu::semiempirical::internal {
+namespace ATV::cpu::semiempirical::internal
+{
 
 using basis_data::Gfn0Element;
 using basis_data::kGfn0Elements;
@@ -32,18 +33,20 @@ using basis_data::kGfn0NElements;
 
 using basis::kPi;
 
-inline const Gfn0Element& element_row(int z) {
+inline const Gfn0Element& element_row(int z)
+{
     for (std::size_t i = 0; i < kGfn0NElements; ++i)
         if (kGfn0Elements[i].z == z)
             return kGfn0Elements[i];
-    throw std::runtime_error(
-        "GFN0: unsupported element Z=" + std::to_string(z)
-        + " (static tables cover H/C/N/O only; add a transcribed row to "
-          "basis_data/gfn0_tables.h)");
+    throw std::runtime_error("GFN0: unsupported element Z=" + std::to_string(z) +
+                             " (static tables cover H/C/N/O only; add a transcribed row to "
+                             "basis_data/gfn0_tables.h)");
 }
 
-inline double pauling_en(int z) {
-    switch (z) {
+inline double pauling_en(int z)
+{
+    switch (z)
+    {
     case 1:
         return 2.20;
     case 6:
@@ -53,12 +56,12 @@ inline double pauling_en(int z) {
     case 8:
         return 3.44;
     default:
-        throw std::runtime_error("GFN0: Pauling EN missing for Z="
-                                 + std::to_string(z));
+        throw std::runtime_error("GFN0: Pauling EN missing for Z=" + std::to_string(z));
     }
 }
 
-inline int ncore(int z) {
+inline int ncore(int z)
+{
     if (z <= 2)
         return 0;
     if (z <= 10)
@@ -66,13 +69,14 @@ inline int ncore(int z) {
     throw std::runtime_error("GFN0: ncore only tabulated for Z<=10");
 }
 
-inline std::int64_t
-resolve_elements(std::span<const int> species, int charge,
-                 std::vector<const Gfn0Element*>& elements) {
+inline std::int64_t resolve_elements(std::span<const int> species, int charge,
+                                     std::vector<const Gfn0Element*>& elements)
+{
     elements.clear();
     elements.reserve(species.size());
     std::int64_t electrons = -static_cast<std::int64_t>(charge);
-    for (int z : species) {
+    for (int z : species)
+    {
         elements.push_back(&element_row(z));
         electrons += z - ncore(z);
     }
@@ -81,11 +85,10 @@ resolve_elements(std::span<const int> species, int charge,
 
 ATV_GFN0_HD inline bool srb_element(int z) { return z >= 5 && z <= 9; }
 
-ATV_GFN0_HD inline bool srb_pair(int zi, int zj) {
-    return zi != zj && srb_element(zi) && srb_element(zj);
-}
+ATV_GFN0_HD inline bool srb_pair(int zi, int zj) { return zi != zj && srb_element(zi) && srb_element(zj); }
 
-ATV_GFN0_HD inline double srb_scale(double eni, double enj) {
+ATV_GFN0_HD inline double srb_scale(double eni, double enj)
+{
     // Both eligible atoms use the second-period row of the SRB fit.
     constexpr double k1 = 0.01 * (-1.70549806);
     constexpr double k2 = 0.01 * 2.10878369;
@@ -93,31 +96,33 @@ ATV_GFN0_HD inline double srb_scale(double eni, double enj) {
     return 1.0 - k1 * den - k2 * den * den;
 }
 
-ATV_GFN0_HD inline double srb_steepness(double pauling_i, double pauling_j) {
+ATV_GFN0_HD inline double srb_steepness(double pauling_i, double pauling_j)
+{
     const double den = pauling_i - pauling_j;
-    return basis_data::kGfn0SrbSteepness
-           * (1.0 + basis_data::kGfn0SrbEnScale * den * den);
+    return basis_data::kGfn0SrbSteepness * (1.0 + basis_data::kGfn0SrbEnScale * den * den);
 }
 
-ATV_GFN0_HD inline double k_scale(int li, int lj) {
+ATV_GFN0_HD inline double k_scale(int li, int lj)
+{
     const double ki = (li == 0) ? kGfn0Kss : kGfn0Kpp;
     const double kj = (lj == 0) ? kGfn0Kss : kGfn0Kpp;
     return 0.5 * (ki + kj);
 }
 
-ATV_GFN0_HD inline double en_scale(int li, int lj) {
+ATV_GFN0_HD inline double en_scale(int li, int lj)
+{
     const double ei = (li == 0) ? kGfn0EnScaleS : kGfn0EnScaleP;
     const double ej = (lj == 0) ? kGfn0EnScaleS : kGfn0EnScaleP;
     return 0.005 * (ei + ej);
 }
 
-ATV_GFN0_HD inline double primitive_overlap(double a, const double A[3], int la,
-                                            double b, const double B[3],
-                                            int lb) {
+ATV_GFN0_HD inline double primitive_overlap(double a, const double A[3], int la, double b, const double B[3], int lb)
+{
     const double gamma = a + b;
     const double mu = a * b / gamma;
     double R2 = 0;
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < 3; ++k)
+    {
         const double d = A[k] - B[k];
         R2 += d * d;
     }
@@ -127,11 +132,13 @@ ATV_GFN0_HD inline double primitive_overlap(double a, const double A[3], int la,
         P[k] = (a * A[k] + b * B[k]) / gamma;
     if (la == 0 && lb == 0)
         return S00;
-    if (la == 0) {
+    if (la == 0)
+    {
         const int ib = lb - 1;
         return (P[ib] - B[ib]) * S00;
     }
-    if (lb == 0) {
+    if (lb == 0)
+    {
         const int ia = la - 1;
         return (P[ia] - A[ia]) * S00;
     }
@@ -144,15 +151,15 @@ ATV_GFN0_HD inline double primitive_overlap(double a, const double A[3], int la,
 }
 
 // dS/dA of a Cartesian s/p primitive pair. dS/dB = -dS/dA by translation.
-ATV_GFN0_HD inline void primitive_overlap_grad(double a, const double A[3],
-                                               int la, double b,
-                                               const double B[3], int lb,
-                                               double& s, double ds_dA[3]) {
+ATV_GFN0_HD inline void primitive_overlap_grad(double a, const double A[3], int la, double b, const double B[3], int lb,
+                                               double& s, double ds_dA[3])
+{
     const double gamma = a + b;
     const double mu = a * b / gamma;
     double R[3];
     double R2 = 0;
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < 3; ++k)
+    {
         R[k] = A[k] - B[k];
         R2 += R[k] * R[k];
     }
@@ -164,27 +171,32 @@ ATV_GFN0_HD inline void primitive_overlap_grad(double a, const double A[3],
     for (int k = 0; k < 3; ++k)
         P[k] = (a * A[k] + b * B[k]) / gamma;
 
-    if (la == 0 && lb == 0) {
+    if (la == 0 && lb == 0)
+    {
         s = S00;
         for (int k = 0; k < 3; ++k)
             ds_dA[k] = dS00[k];
         return;
     }
-    if (la == 0) {
+    if (la == 0)
+    {
         const int ib = lb - 1;
         const double dlt = P[ib] - B[ib];
         s = dlt * S00;
-        for (int k = 0; k < 3; ++k) {
+        for (int k = 0; k < 3; ++k)
+        {
             const double ddlt = (k == ib) ? (a / gamma) : 0.0;
             ds_dA[k] = ddlt * S00 + dlt * dS00[k];
         }
         return;
     }
-    if (lb == 0) {
+    if (lb == 0)
+    {
         const int ia = la - 1;
         const double dlt = P[ia] - A[ia];
         s = dlt * S00;
-        for (int k = 0; k < 3; ++k) {
+        for (int k = 0; k < 3; ++k)
+        {
             const double ddlt = (k == ia) ? (-b / gamma) : 0.0;
             ds_dA[k] = ddlt * S00 + dlt * dS00[k];
         }
@@ -197,7 +209,8 @@ ATV_GFN0_HD inline void primitive_overlap_grad(double a, const double A[3],
     s = dA * dB * S00;
     if (ia == ib)
         s += S00 / (2.0 * gamma);
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < 3; ++k)
+    {
         const double ddA = (k == ia) ? (-b / gamma) : 0.0;
         const double ddB = (k == ib) ? (a / gamma) : 0.0;
         ds_dA[k] = (ddA * dB + dA * ddB) * S00 + dA * dB * dS00[k];
@@ -206,8 +219,9 @@ ATV_GFN0_HD inline void primitive_overlap_grad(double a, const double A[3],
     }
 }
 
-inline double contracted_s_overlap(const double* aa, const double* ca, int na,
-                                   const double* ab, const double* cb, int nb) {
+inline double contracted_s_overlap(const double* aa, const double* ca, int na, const double* ab, const double* cb,
+                                   int nb)
+{
     double s = 0;
     const double Z[3] = {0, 0, 0};
     for (int i = 0; i < na; ++i)
@@ -216,7 +230,8 @@ inline double contracted_s_overlap(const double* aa, const double* ca, int na,
     return s;
 }
 
-struct AO {
+struct AO
+{
     int atom = 0;
     int shell = 0;
     int L = 0; // 0=s, 1=px, 2=py, 3=pz
@@ -227,51 +242,57 @@ struct AO {
     std::vector<double> cont;
 };
 
-inline void build_basis(const std::vector<const Gfn0Element*>& el, int n_at,
-                        std::vector<AO>& aos) {
+inline void build_basis(const std::vector<const Gfn0Element*>& el, int n_at, std::vector<AO>& aos)
+{
     aos.clear();
-    for (int a = 0; a < n_at; ++a) {
+    for (int a = 0; a < n_at; ++a)
+    {
         const auto& e = *el[static_cast<std::size_t>(a)];
         double val_s_a[8] = {};
         double val_s_c[8] = {};
         int val_s_n = 0;
-        for (int sh = 0; sh < e.n_shell; ++sh) {
+        for (int sh = 0; sh < e.n_shell; ++sh)
+        {
             const int ng = e.nprim[sh];
             double al[8] = {};
             double co[8] = {};
             basis::sto_ng(ng, e.pqn[sh], e.ang[sh], e.zeta[sh], al, co);
-            if (e.ang[sh] == 0 && e.valence[sh] != 0) {
+            if (e.ang[sh] == 0 && e.valence[sh] != 0)
+            {
                 val_s_n = ng;
-                for (int i = 0; i < ng; ++i) {
+                for (int i = 0; i < ng; ++i)
+                {
                     val_s_a[i] = al[i];
                     val_s_c[i] = co[i];
                 }
             }
             std::vector<double> alp(al, al + ng);
             std::vector<double> cont(co, co + ng);
-            if (e.ang[sh] == 0 && e.valence[sh] == 0) {
+            if (e.ang[sh] == 0 && e.valence[sh] == 0)
+            {
                 // Polarisation s: orthogonalise against valence s.
-                const double ss =
-                    contracted_s_overlap(al, co, ng, val_s_a, val_s_c, val_s_n);
+                const double ss = contracted_s_overlap(al, co, ng, val_s_a, val_s_c, val_s_n);
                 alp.resize(static_cast<std::size_t>(ng + val_s_n));
                 cont.resize(static_cast<std::size_t>(ng + val_s_n));
-                for (int i = 0; i < ng; ++i) {
+                for (int i = 0; i < ng; ++i)
+                {
                     alp[static_cast<std::size_t>(i)] = al[i];
                     cont[static_cast<std::size_t>(i)] = co[i];
                 }
-                for (int i = 0; i < val_s_n; ++i) {
+                for (int i = 0; i < val_s_n; ++i)
+                {
                     alp[static_cast<std::size_t>(ng + i)] = val_s_a[i];
                     cont[static_cast<std::size_t>(ng + i)] = -ss * val_s_c[i];
                 }
                 const double nrm =
-                    contracted_s_overlap(alp.data(), cont.data(), ng + val_s_n,
-                                         alp.data(), cont.data(), ng + val_s_n);
+                    contracted_s_overlap(alp.data(), cont.data(), ng + val_s_n, alp.data(), cont.data(), ng + val_s_n);
                 const double inv = 1.0 / std::sqrt(nrm);
                 for (double& c : cont)
                     c *= inv;
             }
             const int ncart = (e.ang[sh] == 0) ? 1 : 3;
-            for (int c = 0; c < ncart; ++c) {
+            for (int c = 0; c < ncart; ++c)
+            {
                 AO ao;
                 ao.atom = a;
                 ao.shell = sh;
@@ -287,14 +308,14 @@ inline void build_basis(const std::vector<const Gfn0Element*>& el, int n_at,
     }
 }
 
-ATV_GFN0_HD inline void dshell_poly(double iPoly, double jPoly, double iRad,
-                                    double jRad, const double ri[3],
-                                    const double rj[3], double& shpoly,
-                                    double dxyz[3]) {
+ATV_GFN0_HD inline void dshell_poly(double iPoly, double jPoly, double iRad, double jRad, const double ri[3],
+                                    const double rj[3], double& shpoly, double dxyz[3])
+{
     constexpr double aexp = 0.5;
     double rij[3];
     double rab2 = 0;
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < 3; ++k)
+    {
         rij[k] = ri[k] - rj[k];
         rab2 += rij[k] * rij[k];
     }
@@ -313,8 +334,8 @@ ATV_GFN0_HD inline void dshell_poly(double iPoly, double jPoly, double iRad,
 }
 
 template <class Orbital>
-ATV_GFN0_HD inline double hamiltonian_scale(const Orbital& u, const Orbital& v,
-                                            double den) {
+ATV_GFN0_HD inline double hamiltonian_scale(const Orbital& u, const Orbital& v, double den)
+{
     const double den2 = den * den;
     const double den4 = den2 * den2;
     const double ens = en_scale(v.ang, u.ang);

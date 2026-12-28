@@ -2,47 +2,48 @@
 #include "atomiverse/cpu/semiempirical/internal/dftb3_lattice.h"
 #include <gtest/gtest.h>
 
-namespace {
+namespace
+{
 using namespace ATV;
 namespace se = ATV::cpu::semiempirical::internal;
 
-class Dftb3Lattice : public testing::Test {
+class Dftb3Lattice : public testing::Test
+{
   protected:
     Mat3 cell = Mat3::diagonal(9., 10., 12.);
     se::Dftb3Lattice lattice{2};
     se::Dftb3Scc kernel{2};
     std::vector<double> x{1., 2.8}, y{2., 2.4}, z{3., 3.1}, q{.24, -.24};
-    std::vector<double> u{se::element_3ob(8).hubbard_u,
-                          se::element_3ob(1).hubbard_u};
+    std::vector<double> u{se::element_3ob(8).hubbard_u, se::element_3ob(1).hubbard_u};
     std::vector<double> du{-.1575, -.1857};
     cpu::linalg::RealMatrix h, s;
 
-    void SetUp() override {
+    void SetUp() override
+    {
         cell(0, 1) = 6.2;
         h.resize({5, 5});
         s.resize({5, 5});
     }
-    void refresh(se::Dftb3Lattice& sum) {
+    void refresh(se::Dftb3Lattice& sum)
+    {
         h.fill(0.);
         s.fill(0.);
-        sum.refresh(cpu::Box(cell), {8, 1}, {0, 4, 5}, u, du, x, y, z, h, s,
-                    kernel);
+        sum.refresh(cpu::Box(cell), {8, 1}, {0, 4, 5}, u, du, x, y, z, h, s, kernel);
     }
-    double energy() const {
-        return kernel.second_order_energy(q) + kernel.third_order_energy(q);
-    }
+    double energy() const { return kernel.second_order_energy(q) + kernel.third_order_energy(q); }
 };
 
-TEST_F(Dftb3Lattice, RefreshPreservesSkewImagesAndDirectedShifts) {
+TEST_F(Dftb3Lattice, RefreshPreservesSkewImagesAndDirectedShifts)
+{
     refresh(lattice);
     const double e = energy();
     const double overlap = s(0, 4);
-    EXPECT_NE(kernel.gamma_charge_derivative(0, 1),
-              kernel.gamma_charge_derivative(1, 0));
+    EXPECT_NE(kernel.gamma_charge_derivative(0, 1), kernel.gamma_charge_derivative(1, 0));
     std::vector<double> v(2);
     kernel.molecular_potential(q, v);
     constexpr double step = 1e-5;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         q[i] += step;
         const double plus = energy();
         q[i] -= 2 * step;
@@ -60,7 +61,8 @@ TEST_F(Dftb3Lattice, RefreshPreservesSkewImagesAndDirectedShifts) {
     EXPECT_NEAR(h(0, 4), h(4, 0), 1e-15);
 }
 
-TEST_F(Dftb3Lattice, RefreshCountsOnsiteAndNonzeroSelfImages) {
+TEST_F(Dftb3Lattice, RefreshCountsOnsiteAndNonzeroSelfImages)
+{
     // Cubic point charge with uniform background, Madelung constant
     // (Hummer, Pratt and Garcia, J. Chem. Phys. 107, 9275).
     cell = Mat3::diagonal(32., 32., 32.);
@@ -75,41 +77,40 @@ TEST_F(Dftb3Lattice, RefreshCountsOnsiteAndNonzeroSelfImages) {
     EXPECT_NE(s(0, 0), 0.);
 }
 
-TEST_F(Dftb3Lattice, AddForcesDifferentiatesBothChargeOrders) {
+TEST_F(Dftb3Lattice, AddForcesDifferentiatesBothChargeOrders)
+{
     refresh(lattice);
     AccReal fx[2]{}, fy[2]{}, fz[2]{};
     lattice.add_forces(q, fx, fy, fz);
     constexpr double step = 1e-5;
-    for (auto [coord, f] :
-         {std::pair{&x, fx}, std::pair{&y, fy}, std::pair{&z, fz}}) {
+    for (auto [coord, f] : {std::pair{&x, fx}, std::pair{&y, fy}, std::pair{&z, fz}})
+    {
         EXPECT_NEAR(f[0] + f[1], 0., 1e-11);
         (*coord)[0] += step;
         refresh(lattice);
         const double plus = energy();
         (*coord)[0] -= 2 * step;
         refresh(lattice);
-        EXPECT_NEAR(f[0],
-                    (energy() - plus) * units::kHartreePerBohrInEvPerAngstrom
-                        / (2 * step),
-                    1e-7);
+        EXPECT_NEAR(f[0], (energy() - plus) * units::kHartreePerBohrInEvPerAngstrom / (2 * step), 1e-7);
         (*coord)[0] += step;
     }
 }
 
-TEST_F(Dftb3Lattice, RefreshRequiresRebuildForNewCell) {
+TEST_F(Dftb3Lattice, RefreshRequiresRebuildForNewCell)
+{
     refresh(lattice);
     // Smaller face heights need more bonds, longer vectors more Ewald modes.
-    for (double side : {6., 36.}) {
+    for (double side : {6., 36.})
+    {
         cell = Mat3::diagonal(side, side, side);
         EXPECT_THROW(refresh(lattice), std::logic_error);
     }
 }
 
-TEST_F(Dftb3Lattice, RefreshRejectsOpenAxes) {
-    EXPECT_THROW(lattice.refresh(cpu::Box(Mat3::diagonal(9., 10., 11.),
-                                          {true, false, true}),
-                                 {8, 1}, {0, 4, 5}, u, du, x, y, z, h, s,
-                                 kernel),
+TEST_F(Dftb3Lattice, RefreshRejectsOpenAxes)
+{
+    EXPECT_THROW(lattice.refresh(cpu::Box(Mat3::diagonal(9., 10., 11.), {true, false, true}), {8, 1}, {0, 4, 5}, u, du,
+                                 x, y, z, h, s, kernel),
                  std::invalid_argument);
 }
 } // namespace

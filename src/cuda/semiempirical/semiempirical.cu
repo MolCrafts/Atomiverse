@@ -12,69 +12,70 @@
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "result_units.cuh"
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 
-void Semiempirical::clear_results_() {
+void Semiempirical::clear_results_()
+{
     energy_scale_ = std::numeric_limits<double>::quiet_NaN();
     charges_.clear();
 }
 
-void Semiempirical::accept_results_(const BuildContext& ctx) {
+void Semiempirical::accept_results_(const BuildContext& ctx)
+{
     energy_scale_ = semiempirical::internal::energy_per_ev(ctx.runtime);
 }
 
-void Semiempirical::calc_energy(cpu::Frame& frame) {
-    evaluate_alone_(frame, false);
-}
+void Semiempirical::calc_energy(cpu::Frame& frame) { evaluate_alone_(frame, false); }
 
-void Semiempirical::calc_forces(cpu::Frame& frame) {
-    evaluate_alone_(frame, true);
-}
+void Semiempirical::calc_forces(cpu::Frame& frame) { evaluate_alone_(frame, true); }
 
-void Semiempirical::evaluate_alone_(cpu::Frame& frame, bool forces) {
+void Semiempirical::evaluate_alone_(cpu::Frame& frame, bool forces)
+{
     clear_results_();
-    const std::string profile{
-        units::has_frame_units(frame) ? units::frame_profile(frame) : "metal"};
+    const std::string profile{units::has_frame_units(frame) ? units::frame_profile(frame) : "metal"};
     const bool converted = profile != "metal";
-    const auto reference = converted ? units::reduced_reference(frame)
-                                     : std::optional<units::ReducedReference>{};
+    const auto reference = converted ? units::reduced_reference(frame) : std::optional<units::ReducedReference>{};
     // Evaluate can report a failed solve after it has written to its Frame.
     auto work = converted ? units::convert(frame, "metal") : frame;
-    standalone_forces_.assign(forces ? 3 * frame.nlocal() : 0,
-                              std::numeric_limits<double>::quiet_NaN());
-    try {
+    standalone_forces_.assign(forces ? 3 * frame.nlocal() : 0, std::numeric_limits<double>::quiet_NaN());
+    try
+    {
         Evaluate eval(forces, false);
         eval.set_units("metal");
         eval.on(ATV::evaluate::Phase::evaluate).add_ref(*this);
         eval.build();
         eval.run(work);
-    } catch (...) {
+    }
+    catch (...)
+    {
         clear_results_();
         standalone_forces_.clear();
         throw;
     }
     const auto columns = {kAtom_fx, kAtom_fy, kAtom_fz};
-    if (forces) {
+    if (forces)
+    {
         int axis = 0;
-        for (auto key : columns) {
+        for (auto key : columns)
+        {
             for (int i = 0; i < frame.nlocal(); ++i)
                 work.span(key)[i] = standalone_forces_[3 * i + axis];
             ++axis;
         }
     }
     standalone_forces_.clear();
-    if (converted) {
+    if (converted)
+    {
         work = units::convert(std::move(work), profile, reference);
         energy_scale_ = semiempirical::internal::energy_per_ev(frame);
     }
     frame.meta.get(kEnergy) = last_energy();
     frame.meta.get(kEnergyElectronic) = last_energy();
-    std::copy(charges_.begin(), charges_.end(),
-              frame.span(kAtom_charge).data());
+    std::copy(charges_.begin(), charges_.end(), frame.span(kAtom_charge).data());
     if (forces)
         for (auto key : columns)
-            std::copy_n(work.span(key).data(), frame.nlocal(),
-                        frame.span(key).data());
+            std::copy_n(work.span(key).data(), frame.nlocal(), frame.span(key).data());
 }
 
 } // namespace ATV::cuda

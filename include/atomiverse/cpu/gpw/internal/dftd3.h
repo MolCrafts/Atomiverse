@@ -33,9 +33,12 @@
 #include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/core/dispersion/internal/d3_zero.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief Bohr radius [Å] of the dispersion cutoffs (CODATA 2006).
 ///
@@ -44,8 +47,7 @@ namespace gpw {
 inline constexpr double kDispersionBohrInAngstrom = 0.52917720859;
 
 /// @brief Å to Bohr for the dispersion cutoffs.
-inline constexpr double kDispersionAngstromInBohr =
-    1.0 / kDispersionBohrInAngstrom;
+inline constexpr double kDispersionAngstromInBohr = 1.0 / kDispersionBohrInAngstrom;
 
 /// @brief Pair / ABC cutoff for the GPW dispersion sum [Bohr].
 ///
@@ -53,11 +55,11 @@ inline constexpr double kDispersionAngstromInBohr =
 /// variants must use the same value or the energy, force and stress paths
 /// differentiate different functionals. On a periodic water dimer 40 Bohr
 /// instead would change the energy by 3.9e-7 Ha.
-inline constexpr double kD3SumCutoffBohr =
-    2.0 * 20.0 / kDispersionBohrInAngstrom;
+inline constexpr double kD3SumCutoffBohr = 2.0 * 20.0 / kDispersionBohrInAngstrom;
 
 /// @brief Result of a DFT-D3 evaluation.
-struct D3Result {
+struct D3Result
+{
     double energy = 0.0; ///< Dispersion energy [Hartree].
     /// @brief Forces F_A = -dE/dR_A [Hartree/Bohr], one xyz triple per atom.
     std::vector<std::array<double, 3>> forces;
@@ -72,18 +74,22 @@ struct D3Result {
 };
 
 /// @brief Grimme ATM storage sized at method setup.
-struct AtmWorkspace {
+struct AtmWorkspace
+{
     // Logarithmic derivatives of sqrt(C6) multiply the whole triangle energy.
-    struct AtmPair {
+    struct AtmPair
+    {
         double root, radius, left, right;
     };
-    struct AtmImage {
+    struct AtmImage
+    {
         int atom;
         double squared;
         std::array<double, 3> displacement;
     };
 
-    struct Partial {
+    struct Partial
+    {
         D3Result result;
         std::vector<double> cn;
     };
@@ -103,7 +109,8 @@ inline constexpr int kD3MolecularMaxElem = 103;
 /// Covers Z = 1..103 with the complete CN-resolved C6 reference set, unlike the
 /// subset in `D3Params` that the periodic GPW / plane-wave / tight-binding
 /// consumers keep.
-struct D3MolecularReference {
+struct D3MolecularReference
+{
     /// @brief k2-folded covalent radii [Bohr], indexed by Z (index 0 unused).
     std::array<double, kD3MolecularMaxElem + 1> rcov{};
     /// @brief Processed r2r4 [a.u.], sqrt(0.5*r4r2*sqrt(Z)), indexed by Z.
@@ -127,10 +134,9 @@ struct D3MolecularReference {
 const D3MolecularReference& d3_molecular_reference();
 
 /// @brief Molecular zero damping, indexed by ordered elemental Z.
-struct D3ZeroDamping {
-    std::vector<
-        std::array<dispersion::internal::D3ZeroPair, kD3MolecularMaxElem + 1>>
-        pairs;
+struct D3ZeroDamping
+{
+    std::vector<std::array<dispersion::internal::D3ZeroPair, kD3MolecularMaxElem + 1>> pairs;
     D3ZeroDamping(double rs6, double rs8);
 };
 
@@ -138,7 +144,8 @@ struct D3ZeroDamping {
 ///
 /// Rational damping with the complete reference set. The periodic model in
 /// `dftd3_pbe` / `dftd3_pbe_bj` keeps its distinct CN and radius conventions.
-struct D3MolecularWorkspace {
+struct D3MolecularWorkspace
+{
     std::vector<int> z;                            ///< Elemental Z per atom.
     std::vector<std::array<double, 3>> pos;        ///< Positions [Bohr].
     std::vector<double> cn;                        ///< Coordination numbers.
@@ -159,9 +166,8 @@ struct D3MolecularWorkspace {
     /// @param forces Output forces [Hartree/Bohr], presized by the caller.
     /// @param zero Select zero damping instead of BJ (a1 and a2 unused).
     /// @param width Smooth pair cutoff width [Bohr], zero for a hard cutoff.
-    void evaluate(const D3MolecularReference& ref, double s6, double s8,
-                  double a1, double a2, double cn_cutoff, double pair_cutoff,
-                  double& energy, std::vector<std::array<double, 3>>& forces,
+    void evaluate(const D3MolecularReference& ref, double s6, double s8, double a1, double a2, double cn_cutoff,
+                  double pair_cutoff, double& energy, std::vector<std::array<double, 3>>& forces,
                   const D3ZeroDamping* zero = nullptr, double width = 0);
 };
 
@@ -176,11 +182,9 @@ struct D3MolecularWorkspace {
 /// @param rcut_bohr Pair / ABC cutoff [Bohr], the full pair distance.
 /// @param calculate_c9 Include three-body ATM / C9.
 /// @return Energy [Hartree] and forces [Hartree/Bohr].
-D3Result dftd3_pbe(const std::vector<int>& Z,
-                   const std::vector<std::array<double, 3>>& pos_bohr,
-                   const double cell_bohr[3], bool periodic,
-                   const dispersion::D3Params& params, double rcut_bohr = 40.0,
-                   bool calculate_c9 = false);
+D3Result dftd3_pbe(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos_bohr,
+                   const double cell_bohr[3], bool periodic, const dispersion::D3Params& params,
+                   double rcut_bohr = 40.0, bool calculate_c9 = false);
 
 /// @brief PBE-D3 with Becke–Johnson (rational) damping.
 ///
@@ -211,16 +215,11 @@ D3Result dftd3_pbe(const std::vector<int>& Z,
 /// @param workspace Prepared Grimme ATM storage for mounted calculations.
 /// @param energy_only Allow omission of derivatives when only energy is read.
 /// @return Energy [Hartree] and forces [Hartree/Bohr].
-D3Result dftd3_pbe_bj(const std::vector<int>& Z,
-                      const std::vector<std::array<double, 3>>& pos_bohr,
-                      const double cell_bohr[3], bool periodic,
-                      const dispersion::D3Params& params,
-                      double rcut_bohr = 94.2, double s6 = 1.0,
-                      double s8 = 0.7875, double a1 = 0.4289,
-                      double a2 = 4.4407, bool tanh_cn = false,
-                      bool calculate_c9 = false,
-                      AtmWorkspace* workspace = nullptr,
-                      bool energy_only = false);
+D3Result dftd3_pbe_bj(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos_bohr,
+                      const double cell_bohr[3], bool periodic, const dispersion::D3Params& params,
+                      double rcut_bohr = 94.2, double s6 = 1.0, double s8 = 0.7875, double a1 = 0.4289,
+                      double a2 = 4.4407, bool tanh_cn = false, bool calculate_c9 = false,
+                      AtmWorkspace* workspace = nullptr, bool energy_only = false);
 
 } // namespace gpw
 } // namespace cpu

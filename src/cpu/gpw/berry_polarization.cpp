@@ -17,16 +17,20 @@
 #include <utility>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
-namespace {
+namespace
+{
 
 /// Average phase of the strings of one occupied spin channel [rad].
-double channel_phase(const internal::OccupiedLinks& links,
-                     const std::vector<linalg::CplxMatrix>& orbitals, int n_occ,
-                     int k_string) {
+double channel_phase(const internal::OccupiedLinks& links, const std::vector<linalg::CplxMatrix>& orbitals, int n_occ,
+                     int k_string)
+{
     if (n_occ < 1)
         return 0;
     std::vector<std::complex<double>> dets;
@@ -35,41 +39,33 @@ double channel_phase(const internal::OccupiedLinks& links,
     std::vector<double> phases;
     const std::span all(dets);
     for (std::size_t s = 0; s < dets.size(); s += k_string)
-        phases.push_back(
-            electronic::phase_from_link_dets(all.subspan(s, k_string)));
+        phases.push_back(electronic::phase_from_link_dets(all.subspan(s, k_string)));
     return electronic::average_string_phase(phases);
 }
 
 } // namespace
 
-std::vector<std::array<double, 3>>
-BerryPolarization::string_kpoints(int dir) const {
+std::vector<std::array<double, 3>> BerryPolarization::string_kpoints(int dir) const
+{
     return electronic::string_kpoints(dir, k_perp, k_string);
 }
 
-BerryPolarizationResult BerryPolarization::compute(GpwDft& method,
-                                                   Frame& frame) const {
+BerryPolarizationResult BerryPolarization::compute(GpwDft& method, Frame& frame) const
+{
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return compute(method, native);
-        });
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return compute(method, native); });
     if (method.smearing != ATV::electronic::Smearing::none)
-        throw std::invalid_argument(
-            "BerryPolarization::compute: Berry-phase polarization requires "
-            "an insulator (no metallic smearing)");
+        throw std::invalid_argument("BerryPolarization::compute: Berry-phase polarization requires "
+                                    "an insulator (no metallic smearing)");
     if (k_perp < 1 || k_string < 2)
-        throw std::invalid_argument(
-            "BerryPolarization::compute: need k_perp >= 1 and k_string >= 2");
+        throw std::invalid_argument("BerryPolarization::compute: need k_perp >= 1 and k_string >= 2");
     if (method.nonperiodic)
-        throw std::invalid_argument(
-            "BerryPolarization::compute: requires a periodic cell");
+        throw std::invalid_argument("BerryPolarization::compute: requires a periodic cell");
     const bool uks = method.is_uks();
     if (!uks && method.n_occ < 1)
-        throw std::invalid_argument(
-            "BerryPolarization::compute: n_occ must be >= 1");
+        throw std::invalid_argument("BerryPolarization::compute: n_occ must be >= 1");
     if (uks && method.n_alpha + method.n_beta < 1)
-        throw std::invalid_argument(
-            "BerryPolarization::compute: n_alpha + n_beta must be >= 1");
+        throw std::invalid_argument("BerryPolarization::compute: n_alpha + n_beta must be >= 1");
 
     BerryPolarizationResult out;
     out.scf_converged = true;
@@ -77,7 +73,8 @@ BerryPolarizationResult BerryPolarization::compute(GpwDft& method,
     const int n_dn = uks ? method.n_beta : 0;
 
     // Each direction solves its own physical k-mesh through the public method.
-    for (int dir = 0; dir < 3; ++dir) {
+    for (int dir = 0; dir < 3; ++dir)
+    {
         if (!directions[dir])
             continue;
         const auto kf = string_kpoints(dir);
@@ -95,9 +92,8 @@ BerryPolarizationResult BerryPolarization::compute(GpwDft& method,
                      "mesh dir={}; continuing with last orbitals",
                      dir);
         if (res.n_kpts != nk || static_cast<int>(res.k_frac.size()) != nk)
-            throw std::runtime_error(
-                "BerryPolarization::compute: multi-k payload missing after "
-                "string-mesh run");
+            throw std::runtime_error("BerryPolarization::compute: multi-k payload missing after "
+                                     "string-mesh run");
 
         const auto& geometry = internal::GpwDftAccess::geometry(method);
         std::array<double, 3> b{};
@@ -106,13 +102,10 @@ BerryPolarizationResult BerryPolarization::compute(GpwDft& method,
         for (int s = 0; s < nk; s += k_string)
             for (int j = 0; j < k_string; ++j)
                 steps.push_back({s + j, s + (j + 1) % k_string, b});
-        const internal::OccupiedLinks links(
-            geometry, res.k_frac, std::move(steps), method.eps_default);
+        const internal::OccupiedLinks links(geometry, res.k_frac, std::move(steps), method.eps_default);
         const double up = channel_phase(links, res.C_k, n_up, k_string);
-        const double down =
-            uks ? channel_phase(links, res.C_k_beta, n_dn, k_string) : up;
-        ATV_DEBUG_CAT("gpw", "berry dir={} phi_up={:+.6f} phi_down={:+.6f}",
-                      dir, up, down);
+        const double down = uks ? channel_phase(links, res.C_k_beta, n_dn, k_string) : up;
+        ATV_DEBUG_CAT("gpw", "berry dir={} phi_up={:+.6f} phi_down={:+.6f}", dir, up, down);
         out.phase_el[dir] = 0.5 * (up + down);
         out.p_el_frac[dir] = (up + down) / (2 * units::pi);
         out.computed[dir] = true;
@@ -120,22 +113,22 @@ BerryPolarizationResult BerryPolarization::compute(GpwDft& method,
 
     const auto cell = internal::cell_from_box(frame.box);
     std::vector<double> valences;
-    for (const auto& atom :
-         internal::GpwDftAccess::atoms_from_frame(method, frame)) {
+    for (const auto& atom : internal::GpwDftAccess::atoms_from_frame(method, frame))
+    {
         valences.push_back(atom.z_val);
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             const double f = atom.pos[d] / cell[d];
             out.p_ion_frac[d] += atom.z_val * (f - std::floor(f));
         }
     }
     const double quantum = electronic::polarization_quantum(valences, !uks);
     for (int d = 0; d < 3; ++d)
-        if (out.computed[d]) {
-            out.p_frac[d] = electronic::wrap_centered(
-                out.p_ion_frac[d] + out.p_el_frac[d], quantum);
+        if (out.computed[d])
+        {
+            out.p_frac[d] = electronic::wrap_centered(out.p_ion_frac[d] + out.p_el_frac[d], quantum);
             // Orthorhombic: a_d lies along Cartesian d.
-            out.dipole_e_ang[d] =
-                out.p_frac[d] * cell[d] * units::kBohrInAngstrom;
+            out.dipole_e_ang[d] = out.p_frac[d] * cell[d] * units::kBohrInAngstrom;
         }
     return out;
 }

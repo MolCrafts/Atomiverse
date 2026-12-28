@@ -6,13 +6,15 @@
 #include <string_view>
 #include <utility>
 
-namespace ATV::cpu::path {
+namespace ATV::cpu::path
+{
 
 /// @brief Local minimum-energy crossing search for two smooth surfaces.
 /// Callbacks fill kEnergy and all physical forces on isolated copies in
 /// Frame units. The optional int32 atoms.fixed mask freezes whole atoms.
 /// The fixed_axes block freezes individual coordinates by tag.
-class MECP {
+class MECP
+{
   public:
     /// @brief Construct a regular equality-constrained search.
     /// @param gap_tol Absolute energy gap tolerance (energy).
@@ -20,8 +22,7 @@ class MECP {
     /// @param max_step Bound on the full displacement norm (length).
     /// @param memory Positive number of L-BFGS curvature pairs.
     /// @param max_backtracks Maximum halvings per search direction.
-    explicit MECP(double gap_tol = 1e-9, double force_tol = 1e-7,
-                  double max_step = .2, int memory = 8,
+    explicit MECP(double gap_tol = 1e-9, double force_tol = 1e-7, double max_step = .2, int memory = 8,
                   int max_backtracks = 31);
 
     /// @brief Install surface A.

@@ -18,7 +18,8 @@ using namespace ATV;
 // One owned row per rank with force (rank + 1) and a NaN-force ghost: the
 // step moves only owned rows, and max / rms force are normalized over the
 // global owner count.
-TEST(JointIsotropicRelax, LaunchUsesOwnedRowsAndGlobalNormalization) {
+TEST(JointIsotropicRelax, LaunchUsesOwnedRowsAndGlobalNormalization)
+{
     atv_test::minimize::WorldContext w;
     auto& context = w.context;
     cpu::Frame frame(2);
@@ -32,34 +33,29 @@ TEST(JointIsotropicRelax, LaunchUsesOwnedRowsAndGlobalNormalization) {
     context.loop.metrics = &metrics;
     cpu::minimizer::JointIsotropicRelax joint(0, 0.1);
     joint.build({context, frame});
-    joint.launch(
-        {context, frame, slot_of(minimizer::Phase::search_direction), 0});
+    joint.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
     joint.launch({context, frame, slot_of(minimizer::Phase::line_search), 0});
-    joint.launch(
-        {context, frame, slot_of(minimizer::Phase::convergence_check), 0});
+    joint.launch({context, frame, slot_of(minimizer::Phase::convergence_check), 0});
     const double ranks = context.mpi_size;
-    EXPECT_NEAR(frame.span(kAtom_x)[0], 0.1 * (context.mpi_rank + 1) / ranks,
-                1e-14);
+    EXPECT_NEAR(frame.span(kAtom_x)[0], 0.1 * (context.mpi_rank + 1) / ranks, 1e-14);
     EXPECT_EQ(frame.span(kAtom_x)[1], 91);
     EXPECT_EQ(metrics.max_force, ranks);
-    EXPECT_NEAR(metrics.rms_force,
-                std::sqrt((ranks + 1) * (2 * ranks + 1) / 18), 1e-14);
+    EXPECT_NEAR(metrics.rms_force, std::sqrt((ranks + 1) * (2 * ranks + 1) / 18), 1e-14);
     EXPECT_NEAR(metrics.max_displacement, 0.1, 1e-14);
 }
 
-TEST(JointIsotropicRelax, LaunchFailsEveryRankOnOneRanksNonfiniteForce) {
-    atv_test::minimize::expect_one_bad_force_fails_every_rank<
-        cpu::minimizer::JointIsotropicRelax>();
+TEST(JointIsotropicRelax, LaunchFailsEveryRankOnOneRanksNonfiniteForce)
+{
+    atv_test::minimize::expect_one_bad_force_fails_every_rank<cpu::minimizer::JointIsotropicRelax>();
 }
 
-TEST(JointIsotropicRelax,
-     LaunchRejectsCellStepOnOneRanksBadPressureOrParameter) {
-    atv_test::minimize::expect_one_bad_pressure_or_parameter_rejects_cell_step<
-        cpu::minimizer::JointIsotropicRelax>();
+TEST(JointIsotropicRelax, LaunchRejectsCellStepOnOneRanksBadPressureOrParameter)
+{
+    atv_test::minimize::expect_one_bad_pressure_or_parameter_rejects_cell_step<cpu::minimizer::JointIsotropicRelax>();
 }
 
-TEST(JointIsotropicRelax, LaunchScalesOwnedRowsAndInvalidatesHalo) {
-    atv_test::minimize::
-        expect_cell_scaling_preserves_ghosts_and_invalidates_halo<
-            cpu::minimizer::JointIsotropicRelax>();
+TEST(JointIsotropicRelax, LaunchScalesOwnedRowsAndInvalidatesHalo)
+{
+    atv_test::minimize::expect_cell_scaling_preserves_ghosts_and_invalidates_halo<
+        cpu::minimizer::JointIsotropicRelax>();
 }

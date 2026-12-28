@@ -4,12 +4,15 @@
 #include <array>
 #include <optional>
 #include <vector>
-namespace ATV::cuda {
-namespace scf {
+namespace ATV::cuda
+{
+namespace scf
+{
 class RHF;
 }
 /// @brief CUDA Merz–Kollman constrained ESP charges.
-class MKCharges {
+class MKCharges
+{
   public:
     /// @brief vdW shell scale factors (dimensionless); the literature MK
     ///        set 1.4/1.6/1.8/2.0 by default.
@@ -45,15 +48,14 @@ class MKCharges {
     /// @param potential_unit Defaults to Frame potential or Hartree/e if unannotated.
     /// @param grid_unit Defaults to Frame length or Å if unannotated.
     /// @return Charges in Frame order and charge units.
-    std::vector<double>
-    fit_potential(const std::vector<double>& V,
-                  const std::vector<std::array<double, 3>>& points,
-                  const cpu::Frame& frame, double total,
-                  std::optional<units::Unit> potential_unit = {},
-                  std::optional<units::Unit> grid_unit = {}) const;
+    std::vector<double> fit_potential(const std::vector<double>& V, const std::vector<std::array<double, 3>>& points,
+                                      const cpu::Frame& frame, double total,
+                                      std::optional<units::Unit> potential_unit = {},
+                                      std::optional<units::Unit> grid_unit = {}) const;
 };
 /// @brief CUDA CHELPG constrained ESP charges.
-class ChelpgCharges {
+class ChelpgCharges
+{
   public:
     /// @brief Cubic grid spacing [Å]; 0.3 Å per Breneman-Wiberg.
     double spacing_ang = 0.3;
@@ -91,11 +93,9 @@ class ChelpgCharges {
     /// @param potential_unit Defaults to Frame potential or Hartree/e if unannotated.
     /// @param grid_unit Defaults to Frame length or Å if unannotated.
     /// @return Charges in Frame order and charge units.
-    std::vector<double>
-    fit_potential(const std::vector<double>& V,
-                  const std::vector<std::array<double, 3>>& points,
-                  const cpu::Frame& frame, double total,
-                  std::optional<units::Unit> potential_unit = {},
-                  std::optional<units::Unit> grid_unit = {}) const;
+    std::vector<double> fit_potential(const std::vector<double>& V, const std::vector<std::array<double, 3>>& points,
+                                      const cpu::Frame& frame, double total,
+                                      std::optional<units::Unit> potential_unit = {},
+                                      std::optional<units::Unit> grid_unit = {}) const;
 };
 } // namespace ATV::cuda

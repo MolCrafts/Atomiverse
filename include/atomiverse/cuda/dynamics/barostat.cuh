@@ -14,23 +14,26 @@
 #include "atomiverse/core/role.h"
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV
+{
+namespace cuda
+{
+namespace md
+{
 
 /// @brief Berendsen isotropic barostat.
 ///
 /// Binds to final_integrate at order +200 (after VelocityVerlet + NoseHoover).
 /// Requires Virial at post_force to populate DeviceFrame::stress.
-class Barostat : public cuda::Barostat {
+class Barostat : public cuda::Barostat
+{
   public:
     /// @brief Construct barostat.
     /// @param P_target Target pressure [style pressure].
     /// @param tau_p    Pressure coupling time [style time].
     /// @param dt       Time step [style time].
     /// @param bulk_modulus Bulk modulus [style pressure], default 10.
-    Barostat(double P_target, double tau_p, double dt,
-             double bulk_modulus = 10.0);
+    Barostat(double P_target, double tau_p, double dt, double bulk_modulus = 10.0);
     ~Barostat() override;
     Barostat(Barostat&&) noexcept;
     Barostat& operator=(Barostat&&) noexcept;

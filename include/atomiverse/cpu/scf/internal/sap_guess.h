@@ -37,10 +37,14 @@
 #include "atomiverse/cpu/scf/grid.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief SAP guess Fock matrix in the working AO basis.
 ///
@@ -48,7 +52,8 @@ namespace internal {
 /// the Cartesian AO basis of `shells`; for spherical-convention bases the
 /// caller passes the pack's Cartesian→spherical transform so `V` and `F`
 /// come out in the same working dimension as `T`.
-class SapGuess {
+class SapGuess
+{
   public:
     /// @brief Assemble F = T + V_SAP by quadrature on `grid`.
     /// @param shells Cartesian AO shell descriptors (one entry per Cartesian
@@ -64,9 +69,8 @@ class SapGuess {
     ///               tensor for Cartesian-convention bases.
     /// @throws std::invalid_argument on an element without a tabulated SAP
     ///         potential, or on a T/c2s dimension mismatch. No fallback.
-    SapGuess(const std::vector<native::Shell>& shells, const RealMatrix& T,
-             const std::vector<native::Atom>& atoms, const MolecularGrid& grid,
-             const xt::xtensor<double, 2>& c2s);
+    SapGuess(const std::vector<native::Shell>& shells, const RealMatrix& T, const std::vector<native::Atom>& atoms,
+             const MolecularGrid& grid, const xt::xtensor<double, 2>& c2s);
 
     /// @brief SAP potential matrix V_SAP [Hartree] in the working AO
     ///        dimension of `T` (symmetric).

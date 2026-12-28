@@ -43,9 +43,12 @@
 #include "atomiverse/electronic/pbe_parameters.h"
 #include "atomiverse/electronic/xc_functional.h"
 
-namespace ATV {
-namespace cpu {
-namespace xc {
+namespace ATV
+{
+namespace cpu
+{
+namespace xc
+{
 
 /// @brief XC functional type selector.
 ///
@@ -60,7 +63,8 @@ namespace xc {
 /// build with a_x=0.53 plus a PT2 correlation scale a_c=0.27 applied by
 /// the MP2 path (see `hybrid_pt2_fraction`). `PADE` is the GTH Padé LDA
 /// (Goedecker–Teter–Hutter), distinct from Slater+VWN5 `LSDA`.
-enum class XCType {
+enum class XCType
+{
     LSDA,
     PBE,
     PBEsol,
@@ -77,39 +81,38 @@ enum class XCType {
     WB97M,    ///< ωB97M-V semilocal and exact exchange, with VV10 disabled.
     PZ81,     ///< Slater exchange + original Perdew–Zunger (1981) correlation.
     PW92,     ///< Molecular LDA_C_PW correlation alone, no exchange.
-    Custom ///< Constructor-injected semi-local provider; not a built-in kernel.
+    Custom    ///< Constructor-injected semi-local provider; not a built-in kernel.
 };
 
-namespace internal {
+namespace internal
+{
 /// @brief Identify the Slater exchange models with local spin correlation.
 /// @param type Functional identity.
 /// @return True for VWN5 or Perdew–Zunger correlation.
-constexpr bool is_slater_lsda(XCType type) noexcept {
-    return type == XCType::LSDA || type == XCType::PZ81;
-}
+constexpr bool is_slater_lsda(XCType type) noexcept { return type == XCType::LSDA || type == XCType::PZ81; }
 } // namespace internal
 
 /// @brief Whether a functional is one of the four pure PBE variants.
 /// @param type Functional identity. @return True for PBE/PBEsol/revPBE/RPBE.
-constexpr bool is_pbe_family(XCType type) noexcept {
-    return type == XCType::PBE || type == XCType::PBEsol
-           || type == XCType::RevPBE || type == XCType::RPBE;
+constexpr bool is_pbe_family(XCType type) noexcept
+{
+    return type == XCType::PBE || type == XCType::PBEsol || type == XCType::RevPBE || type == XCType::RPBE;
 }
 
 /// @brief Identify GGAs evaluated by the shared PBE correlation kernels.
 /// @param type Functional identity.
 /// @return True for the four PBE variants and PW86 exchange with PBE correlation.
-constexpr bool has_pbe_correlation(XCType type) noexcept {
-    return is_pbe_family(type) || type == XCType::PW86PBE;
-}
+constexpr bool has_pbe_correlation(XCType type) noexcept { return is_pbe_family(type) || type == XCType::PW86PBE; }
 
 /// @brief Select immutable parameters for exchange with PBE-family correlation.
 /// @param type PBE, PBEsol, RevPBE, RPBE or PW86PBE.
 /// @return Physical exchange/correlation parameters, usable by either backend.
 /// @throws std::invalid_argument for any other functional, including hybrids.
-constexpr ATV::electronic::PbeParameters pbe_parameters(XCType type) {
+constexpr ATV::electronic::PbeParameters pbe_parameters(XCType type)
+{
     using namespace ATV::electronic;
-    switch (type) {
+    switch (type)
+    {
     case XCType::PBE:
         return kPbeParameters;
     case XCType::PBEsol:
@@ -132,7 +135,8 @@ constexpr ATV::electronic::PbeParameters pbe_parameters(XCType type) {
 /// Pure functionals and global hybrids return `beta = 0` and `mu = 0`
 /// (single-operator path). CAM-B3LYP returns the Yanai set
 /// \((\alpha,\beta,\mu) = (0.19, 0.46, 0.33\,\mathrm{Bohr}^{-1})\).
-struct RshExchangeParams {
+struct RshExchangeParams
+{
     double alpha = 0; ///< Bare-Coulomb HF weight (dimensionless).
     double beta = 0;  ///< erf-Coulomb HF weight (dimensionless).
     double mu = 0;    ///< Range-separation parameter [1/Bohr].
@@ -180,7 +184,8 @@ double hybrid_pt2_fraction(XCType type);
 bool is_gga(XCType type);
 
 /// @brief Output from XC evaluation at a single grid point.
-struct XCOutput {
+struct XCOutput
+{
     double energy_density; ///< f_xc [Ha/Bohr^3], E_xc = integral f_xc dr.
     double vrho_alpha;     ///< df/drho_alpha (XC potential for alpha).
     double vrho_beta;      ///< df/drho_beta (XC potential for beta).
@@ -214,14 +219,13 @@ struct XCOutput {
 /// correlation.
 /// @param endpoint Analytic convention. Only PBE accepts LowDensity.
 /// @return XCOutput with energy density and potential derivatives.
-XCOutput evaluate_xc(XCType type, double rho_a, double rho_b,
-                     double sigma_aa = 0, double sigma_ab = 0,
+XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa = 0, double sigma_ab = 0,
                      double sigma_bb = 0, bool rounded_pw92 = false,
-                     ATV::electronic::PbeEndpoint endpoint =
-                         ATV::electronic::PbeEndpoint::Native);
+                     ATV::electronic::PbeEndpoint endpoint = ATV::electronic::PbeEndpoint::Native);
 
 /// @brief Built-in semi-local XC provider, using the existing native math kernels.
-class BuiltinXc final : public ATV::electronic::XcFunctional {
+class BuiltinXc final : public ATV::electronic::XcFunctional
+{
   public:
     /// @brief Select a built-in functional's semi-local part.
     /// @param type Molecular functional identity. Custom is invalid.
@@ -230,12 +234,10 @@ class BuiltinXc final : public ATV::electronic::XcFunctional {
     /// @return Selected built-in functional.
     XCType type() const noexcept { return type_; }
     ATV::electronic::XcIngredients ingredients() const noexcept override;
-    bool supports(ATV::electronic::XcSpin spin,
-                  ATV::electronic::XcOrder order) const noexcept override;
+    bool supports(ATV::electronic::XcSpin spin, ATV::electronic::XcOrder order) const noexcept override;
 
   protected:
-    void evaluate_batch(const ATV::electronic::XcBatch& in,
-                        ATV::electronic::XcOrder order,
+    void evaluate_batch(const ATV::electronic::XcBatch& in, ATV::electronic::XcOrder order,
                         ATV::electronic::XcOutput& out) const override;
 
   private:

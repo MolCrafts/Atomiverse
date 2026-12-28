@@ -8,9 +8,12 @@
 
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Restricted open-shell Kohn–Sham — the spin-pure open-shell
 ///        density-functional method: ONE set of spatial orbitals (closed /
@@ -38,11 +41,11 @@ namespace scf {
 /// References: Roothaan, Rev. Mod. Phys. 32, 179 (1960); Guest & Saunders,
 /// Mol. Phys. 28, 819 (1974); Tsuchimochi & Scuseria, J. Chem. Phys. 133,
 /// 141102 (2010).
-class ROKS : public MeanFieldMethod<ROKS> {
+class ROKS : public MeanFieldMethod<ROKS>
+{
   public:
-    const int n_alpha; ///< Alpha (spin-up) electrons.
-    const int
-        n_beta; ///< Beta (spin-down) electrons; requires n_alpha ≥ n_beta.
+    const int n_alpha;   ///< Alpha (spin-up) electrons.
+    const int n_beta;    ///< Beta (spin-down) electrons; requires n_alpha ≥ n_beta.
     const xc::XCType xc; ///< Exchange–correlation functional.
 
     /// @brief Construct ROKS (MINAO guess, Fine grid, 0.5 damping,
@@ -53,8 +56,7 @@ class ROKS : public MeanFieldMethod<ROKS> {
     ///                violated at calc_energy() with std::invalid_argument).
     /// @param xc      Exchange–correlation functional.
     /// @param charge  Molecular charge [e].
-    ROKS(BasisSet basis, int n_alpha, int n_beta,
-         xc::XCType xc = xc::XCType::LSDA, int charge = 0);
+    ROKS(BasisSet basis, int n_alpha, int n_beta, xc::XCType xc = xc::XCType::LSDA, int charge = 0);
     std::string name() const { return "roks"; }
 
   protected:

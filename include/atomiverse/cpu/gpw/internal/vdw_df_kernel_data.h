@@ -2,10 +2,14 @@
 /// @brief Accessors for RPS vdW-DF kernel tables (float32, inflate-on-first-use).
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
-namespace vdw_df_data {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
+namespace vdw_df_data
+{
 
 constexpr int kNAlpha = 20;
 constexpr int kNRegions = 19;

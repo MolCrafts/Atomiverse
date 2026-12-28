@@ -8,36 +8,32 @@
 
 #include "atomiverse/cpu/scf/internal/integrals.h"
 
-namespace {
+namespace
+{
 using namespace ATV::cpu::scf;
 
-TEST(CcsdSpatialCycle, ConstructorRejectsInvalidFrozenCount) {
+TEST(CcsdSpatialCycle, ConstructorRejectsInvalidFrozenCount)
+{
     internal::IntegralWorkspace ints;
     ints.ERI = xt::zeros<double>({2, 2, 2, 2});
     SlaterDeterminant det(xt::eye<double>(2), {-1, 1}, {1, 0}, 1);
     for (int frozen : {-1, 1, 2})
-        EXPECT_THROW(
-            CcsdSpatialCycle(ints.view(), det, 0., false, false, frozen),
-            std::invalid_argument);
+        EXPECT_THROW(CcsdSpatialCycle(ints.view(), det, 0., false, false, frozen), std::invalid_argument);
 }
 
-TEST(CcsdSpatialCycle, UpdateContractsCC2SinglesAndDoubles) {
+TEST(CcsdSpatialCycle, UpdateContractsCC2SinglesAndDoubles)
+{
     internal::IntegralWorkspace ints;
     // Separable ERIs (pq|rs) = M_pq M_rs give a closed-form numerator
     // X_ia X_jb. Unequal orbital counts expose incorrect panel strides.
-    const RealMatrix m = {{2, 1, 3, 0, 4},
-                          {1, 3, 0, 2, 1},
-                          {3, 0, 1, 2, 0},
-                          {0, 2, 2, 4, 3},
-                          {4, 1, 0, 3, 5}};
+    const RealMatrix m = {{2, 1, 3, 0, 4}, {1, 3, 0, 2, 1}, {3, 0, 1, 2, 0}, {0, 2, 2, 4, 3}, {4, 1, 0, 3, 5}};
     ints.ERI.resize({5, 5, 5, 5});
     for (int p = 0; p < 5; ++p)
         for (int q = 0; q < 5; ++q)
             for (int r = 0; r < 5; ++r)
                 for (int s = 0; s < 5; ++s)
                     ints.ERI(p, q, r, s) = m(p, q) * m(r, s);
-    SlaterDeterminant det(xt::eye<double>(5), {-2, -1, 1, 2, 3},
-                          {1, 1, 0, 0, 0}, 2);
+    SlaterDeterminant det(xt::eye<double>(5), {-2, -1, 1, 2, 3}, {1, 1, 0, 0, 0}, 2);
     CcsdSpatialCycle cycle(ints.view(), det, 0., false, true);
     cycle.t1 = {{0.25, 0., -0.5}, {0., 0.5, 0.25}};
     // X = [I t] M [-t; I].
@@ -47,9 +43,7 @@ TEST(CcsdSpatialCycle, UpdateContractsCC2SinglesAndDoubles) {
         for (int j = 0; j < 2; ++j)
             for (int a = 0; a < 3; ++a)
                 for (int b = 0; b < 3; ++b)
-                    EXPECT_DOUBLE_EQ(cycle.t2new(i, j, a, b),
-                                     x(i, a) * x(j, b)
-                                         / cycle.eijab(i, j, a, b));
+                    EXPECT_DOUBLE_EQ(cycle.t2new(i, j, a, b), x(i, a) * x(j, b) / cycle.eijab(i, j, a, b));
     // Only tau_0000 survives. The two Fock terms contribute -18,
     // Fov adds 9, OVVO and OOVV give 18 - 2, OVVV and OVOO give 3 - 6.
     cycle.t2.fill(0.);
@@ -59,7 +53,8 @@ TEST(CcsdSpatialCycle, UpdateContractsCC2SinglesAndDoubles) {
     EXPECT_DOUBLE_EQ(cycle.t1new(0, 0), 4. / cycle.eia(0, 0));
 }
 
-TEST(CcsdSpatialCycle, EnergyRejectsNonfiniteCorrelationBeforeCaching) {
+TEST(CcsdSpatialCycle, EnergyRejectsNonfiniteCorrelationBeforeCaching)
+{
     internal::IntegralWorkspace ints;
     ints.ERI = xt::ones<double>({2, 2, 2, 2});
     SlaterDeterminant det(xt::eye<double>(2), {-1, 1}, {1, 0}, 1);

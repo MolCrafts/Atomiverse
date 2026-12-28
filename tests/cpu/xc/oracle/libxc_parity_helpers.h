@@ -17,7 +17,8 @@
 
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace atv_test::xc {
+namespace atv_test::xc
+{
 
 // 1e-12 is "numerical equivalence in double precision" -- but only when the
 // values themselves are O(1). For large values (e.g. vsigma at low density
@@ -27,7 +28,8 @@ namespace atv_test::xc {
 inline constexpr double kAbsTol = 1e-12;
 inline constexpr double kRelTol = 1e-12;
 
-struct DensityPoint {
+struct DensityPoint
+{
     double rho_a;
     double rho_b;
     const char* label;
@@ -54,52 +56,47 @@ inline constexpr DensityPoint kPoints[] = {
 // sigma_ab = (sigma_aa + sigma_bb)/2 = sigma_aa.
 inline constexpr double kSigmaValues[] = {0.0, 0.01, 0.1, 1.0};
 
-inline void expect_channel(double native, double oracle, const char* channel,
-                           const char* point_label, double abs_tol = kAbsTol) {
+inline void expect_channel(double native, double oracle, const char* channel, const char* point_label,
+                           double abs_tol = kAbsTol)
+{
     EXPECT_TRUE(std::isfinite(native));
     EXPECT_TRUE(std::isfinite(oracle));
     double diff = std::abs(native - oracle);
     double scale = std::max(std::abs(native), std::abs(oracle));
     double bound = std::max(abs_tol, kRelTol * scale);
-    EXPECT_LE(diff, bound) << "Channel " << channel << " mismatch at point '"
-                           << point_label << "' (native=" << native
-                           << ", oracle=" << oracle
-                           << ", diff=" << (native - oracle)
-                           << ", bound=" << bound << ")";
+    EXPECT_LE(diff, bound) << "Channel " << channel << " mismatch at point '" << point_label << "' (native=" << native
+                           << ", oracle=" << oracle << ", diff=" << (native - oracle) << ", bound=" << bound << ")";
 }
 
-inline void compare_ityh(const std::array<double, 3>& actual,
-                         const std::array<double, 3>& expected,
-                         const char* label, double rho) {
-    expect_channel(actual[0], expected[0], "energy_density", label,
-                   rho * kAbsTol);
+inline void compare_ityh(const std::array<double, 3>& actual, const std::array<double, 3>& expected, const char* label,
+                         double rho)
+{
+    expect_channel(actual[0], expected[0], "energy_density", label, rho * kAbsTol);
     expect_channel(actual[1], expected[1], "vrho", label);
     expect_channel(actual[2], expected[2], "vsigma", label);
 }
 
-inline void compare_lsda(const ATV::cpu::xc::XCOutput& native,
-                         const ATV::cpu::xc::XCOutput& oracle,
-                         const char* label, double rho) {
-    expect_channel(native.energy_density, oracle.energy_density,
-                   "energy_density", label, rho * kAbsTol);
+inline void compare_lsda(const ATV::cpu::xc::XCOutput& native, const ATV::cpu::xc::XCOutput& oracle, const char* label,
+                         double rho)
+{
+    expect_channel(native.energy_density, oracle.energy_density, "energy_density", label, rho * kAbsTol);
     expect_channel(native.vrho_alpha, oracle.vrho_alpha, "vrho_alpha", label);
     expect_channel(native.vrho_beta, oracle.vrho_beta, "vrho_beta", label);
 }
 
-inline void compare_gga(const ATV::cpu::xc::XCOutput& native,
-                        const ATV::cpu::xc::XCOutput& oracle, const char* label,
-                        double rho) {
+inline void compare_gga(const ATV::cpu::xc::XCOutput& native, const ATV::cpu::xc::XCOutput& oracle, const char* label,
+                        double rho)
+{
     compare_lsda(native, oracle, label, rho);
     expect_channel(native.vsigma_aa, oracle.vsigma_aa, "vsigma_aa", label);
     expect_channel(native.vsigma_ab, oracle.vsigma_ab, "vsigma_ab", label);
     expect_channel(native.vsigma_bb, oracle.vsigma_bb, "vsigma_bb", label);
 }
 
-inline void compare_pin(const ATV::cpu::xc::XCOutput& native,
-                        const std::array<double, 6>& pin, const char* label,
-                        double rho) {
-    compare_gga(native, {pin[0], pin[1], pin[2], pin[3], pin[4], pin[5]}, label,
-                rho);
+inline void compare_pin(const ATV::cpu::xc::XCOutput& native, const std::array<double, 6>& pin, const char* label,
+                        double rho)
+{
+    compare_gga(native, {pin[0], pin[1], pin[2], pin[3], pin[4], pin[5]}, label, rho);
 }
 
 } // namespace atv_test::xc

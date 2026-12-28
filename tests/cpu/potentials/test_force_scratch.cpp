@@ -17,10 +17,12 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// Disables dynamic team sizing for the scope so `num_threads(2)` is honoured.
-struct FixedTeams {
+struct FixedTeams
+{
 #ifdef _OPENMP
     int saved = omp_get_dynamic();
     FixedTeams() { omp_set_dynamic(0); }
@@ -29,11 +31,13 @@ struct FixedTeams {
 };
 
 /// One launch of a two-chunk kernel: chunk c adds `base + c` to fx[0].
-void add_in_chunks(cpu::md::ChunkForces& arena, cpu::Frame& f, double base) {
+void add_in_chunks(cpu::md::ChunkForces& arena, cpu::Frame& f, double base)
+{
     arena.bind(f, /*forces_requested=*/true);
     arena.open(2, f.n_total());
 #pragma omp parallel for num_threads(2) schedule(dynamic, 1)
-    for (int c = 0; c < 2; ++c) {
+    for (int c = 0; c < 2; ++c)
+    {
         const cpu::md::ForceRows rows = arena.slot(c);
         rows.fx[0] += base + c;
         rows.fy[1] += 1.0;
@@ -42,7 +46,8 @@ void add_in_chunks(cpu::md::ChunkForces& arena, cpu::Frame& f, double base) {
 
 } // namespace
 
-TEST(ChunkForces, FlushAppliesEveryLaunchOfSlotOnce) {
+TEST(ChunkForces, FlushAppliesEveryLaunchOfSlotOnce)
+{
     FixedTeams fixed;
     cpu::Frame f(2);
     f.span(kAtom_fx)[0] = 1000.0;
@@ -67,7 +72,8 @@ TEST(ChunkForces, FlushAppliesEveryLaunchOfSlotOnce) {
     EXPECT_EQ(f.span(kAtom_fx)[0], 1062.0 + 1 + 2);
 }
 
-TEST(ChunkForces, FlushAndTotalSumInChunkOrder) {
+TEST(ChunkForces, FlushAndTotalSumInChunkOrder)
+{
     // Values whose sum depends on the order they are added in: chunk order
     // fixes it, whichever order the chunks executed in.
     const double v[3] = {1.0e16, 1.0, -1.0e16};
@@ -76,7 +82,8 @@ TEST(ChunkForces, FlushAndTotalSumInChunkOrder) {
         cpu::md::ChunkForces arena;
         arena.bind(f, true);
         arena.open(3, 1);
-        for (int n = 0; n < 3; ++n) {
+        for (int n = 0; n < 3; ++n)
+        {
             const int c = reversed ? 2 - n : n;
             arena.slot(c).fx[0] += v[c];
             arena.sums(c)[0] = v[c];
@@ -93,7 +100,8 @@ TEST(ChunkForces, FlushAndTotalSumInChunkOrder) {
     EXPECT_EQ(forward.second, (v[0] + v[1]) + v[2]);
 }
 
-TEST(ChunkForces, ReserveCoversGrowingSlotWindowsAndSums) {
+TEST(ChunkForces, ReserveCoversGrowingSlotWindowsAndSums)
+{
     cpu::Frame f(16);
     cpu::md::ChunkForces arena;
     arena.reserve(2, f.capacity());
@@ -113,7 +121,8 @@ TEST(ChunkForces, ReserveCoversGrowingSlotWindowsAndSums) {
     EXPECT_EQ(f.span(kAtom_fz)[12], 9);
 }
 
-TEST(ChunkForces, ClearReusesFlushedRowsAndDropsInterruptedWrites) {
+TEST(ChunkForces, ClearReusesFlushedRowsAndDropsInterruptedWrites)
+{
     cpu::Frame first(8), next(8);
     cpu::md::ChunkForces arena;
     arena.reserve(2, first.capacity());
@@ -139,7 +148,8 @@ TEST(ChunkForces, ClearReusesFlushedRowsAndDropsInterruptedWrites) {
     EXPECT_EQ(next.span(kAtom_fy)[4], 0);
 }
 
-TEST(ChunkForces, OpenZeroesRowsAddedByLaterLaunch) {
+TEST(ChunkForces, OpenZeroesRowsAddedByLaterLaunch)
+{
     cpu::Frame f(4);
     cpu::md::ChunkForces arena;
     arena.bind(f, true);
@@ -155,7 +165,8 @@ TEST(ChunkForces, OpenZeroesRowsAddedByLaterLaunch) {
     EXPECT_EQ(f.span(kAtom_fx)[3], 2.0);
 }
 
-TEST(ForcePass, OpenWithTeamOfOneWritesFrameDirectly) {
+TEST(ForcePass, OpenWithTeamOfOneWritesFrameDirectly)
+{
     cpu::Frame f(2);
     cpu::md::ChunkForces arena;
     cpu::Context ctx;
@@ -172,7 +183,8 @@ TEST(ForcePass, OpenWithTeamOfOneWritesFrameDirectly) {
     EXPECT_EQ(f.span(kAtom_fx)[0], 5.0);
 }
 
-TEST(ChunkForces, FlushDiscardsEnergyOnlyPass) {
+TEST(ChunkForces, FlushDiscardsEnergyOnlyPass)
+{
     cpu::Frame f(2);
     cpu::md::ChunkForces arena;
     arena.bind(f, /*forces_requested=*/false);
@@ -184,7 +196,8 @@ TEST(ChunkForces, FlushDiscardsEnergyOnlyPass) {
     EXPECT_EQ(f.span(kAtom_fy)[1], 0.0);
 }
 
-TEST(ForcePass, OpenWithoutRuntimeRunsSerially) {
+TEST(ForcePass, OpenWithoutRuntimeRunsSerially)
+{
     cpu::Frame f(2);
     cpu::Context ctx; // no Runtime: chunk_forces is null
     const cpu::LaunchContext lc{ctx, f, 0, 0};
@@ -197,7 +210,8 @@ TEST(ForcePass, OpenWithoutRuntimeRunsSerially) {
     EXPECT_EQ(f.span(kAtom_fz)[1], 3.0);
 }
 
-TEST(ForcePass, ForEachChunkTilesTermsAndSumsInChunkOrder) {
+TEST(ForcePass, ForEachChunkTilesTermsAndSumsInChunkOrder)
+{
     FixedTeams fixed;
     cpu::Frame f(1);
     cpu::md::ChunkForces arena;
@@ -208,21 +222,22 @@ TEST(ForcePass, ForEachChunkTilesTermsAndSumsInChunkOrder) {
     auto run = [&] {
         f.span(kAtom_fx)[0] = 0.0;
         cpu::md::ForcePass forces(lc);
-        forces.for_each_chunk(
-            n, [&](int c, int begin, int end, cpu::md::ForceRows rows) {
-                double e = 0.0;
-                for (int t = begin; t < end; ++t) {
-                    e += 1.0 / (t + 1.0);
-                    rows.fx[0] += 1.0 / (t + 1.0);
-                }
-                forces.store(c, e, cpu::md::Voigt6{});
-            });
+        forces.for_each_chunk(n, [&](int c, int begin, int end, cpu::md::ForceRows rows) {
+            double e = 0.0;
+            for (int t = begin; t < end; ++t)
+            {
+                e += 1.0 / (t + 1.0);
+                rows.fx[0] += 1.0 / (t + 1.0);
+            }
+            forces.store(c, e, cpu::md::Voigt6{});
+        });
         const double e = forces.energy();
         arena.flush();
         return std::pair{e, f.span(kAtom_fx)[0]};
     };
     const auto first = run();
-    for (int rep = 0; rep < 8; ++rep) {
+    for (int rep = 0; rep < 8; ++rep)
+    {
         const auto again = run();
         EXPECT_EQ(again.first, first.first);
         EXPECT_EQ(again.second, first.second);

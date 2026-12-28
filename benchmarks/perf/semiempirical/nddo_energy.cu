@@ -33,57 +33,53 @@
 #include "atomiverse/cuda/semiempirical/rm1.cuh"
 #include "nddo_water.h"
 
-static_assert(sizeof(ATV::StorageReal) == sizeof(double)
-                  && sizeof(ATV::WorkReal) == sizeof(double),
+static_assert(sizeof(ATV::StorageReal) == sizeof(double) && sizeof(ATV::WorkReal) == sizeof(double),
               "the NDDO perf cases need ATV_REAL_STORAGE=ATV_REAL_WORK=double");
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 
 template <class F>
-void with_cuda_method(std::string_view method, F&& f) {
-    nddo_water::with_method<cuda::semiempirical::AM1, cuda::semiempirical::RM1,
-                            cuda::semiempirical::MNDO,
+void with_cuda_method(std::string_view method, F&& f)
+{
+    nddo_water::with_method<cuda::semiempirical::AM1, cuda::semiempirical::RM1, cuda::semiempirical::MNDO,
                             cuda::semiempirical::PM3>(method, f);
 }
 
 /// The same-settings CPU energy call at @p frame's geometry (untimed).
-nddo_water::Result cpu_twin(std::string_view method, cpu::Frame frame) {
+nddo_water::Result cpu_twin(std::string_view method, cpu::Frame frame)
+{
     nddo_water::Result out;
-    nddo_water::with_method<cpu::semiempirical::AM1, cpu::semiempirical::RM1,
-                            cpu::semiempirical::MNDO, cpu::semiempirical::PM3>(
-        method, [&]<class M>() {
-            M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol,
-                nddo_water::kEnergyTolEv);
-            out = m.calc_energy(frame);
-        });
+    nddo_water::with_method<cpu::semiempirical::AM1, cpu::semiempirical::RM1, cpu::semiempirical::MNDO,
+                            cpu::semiempirical::PM3>(method, [&]<class M>() {
+        M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
+        out = m.calc_energy(frame);
+    });
     return out;
 }
 
-void require_fp64() {
+void require_fp64()
+{
     if (cuda::kPrecisionMode != cuda::PrecisionMode::Double)
         throw UsageError("the NDDO perf cases need ATV_CUDA_PREC_MODE=double");
 }
 
 /// The monomer pins without the forces (an energy call publishes none).
-void check_pin_energy(Session& s, const nddo_water::Result& r,
-                      std::string_view method) {
+void check_pin_energy(Session& s, const nddo_water::Result& r, std::string_view method)
+{
     const auto& p = nddo_water::pin(method);
-    const std::string source =
-        "OpenMOPAC 23.2.5 " + std::string(method) + " distorted water";
-    s.check_oracle("mopac_energy", r.total_energy_ev, p.energy_ev, 1e-6, 0.0,
-                   "eV", source);
-    nddo_water::check_vector(s, "mopac_max_charge", true, r.mulliken_charges,
-                             p.charges, 1e-7, "e", source);
+    const std::string source = "OpenMOPAC 23.2.5 " + std::string(method) + " distorted water";
+    s.check_oracle("mopac_energy", r.total_energy_ev, p.energy_ev, 1e-6, 0.0, "eV", source);
+    nddo_water::check_vector(s, "mopac_max_charge", true, r.mulliken_charges, p.charges, 1e-7, "e", source);
 }
 
 /// Every check of a CUDA energy result at the cluster geometry.
-void check_all(Session& s, const nddo_water::Result& r, const cpu::Frame& frame,
-               std::string_view method, int waters) {
+void check_all(Session& s, const nddo_water::Result& r, const cpu::Frame& frame, std::string_view method, int waters)
+{
     nddo_water::check_energy_publication(r, frame);
-    nddo_water::check_twin(s, r,
-                           cpu_twin(method, nddo_water::water_cluster(waters)));
+    nddo_water::check_twin(s, r, cpu_twin(method, nddo_water::water_cluster(waters)));
     nddo_water::check_neutral(s, r);
     if (waters == 1)
         check_pin_energy(s, r, method);
@@ -95,7 +91,8 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.cold",
                   "CUDA NDDO run() (energy, charges): fresh method per call",
                   {"am1", "rm1"},
                   0.03,
-                  1e-5}) {
+                  1e-5})
+{
     require_fp64();
     nddo_water::require_single_thread(s);
     const int waters = s.size(16);
@@ -104,9 +101,7 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.cold",
     ATV_CUDA_CHECK(cudaFree(nullptr));
     with_cuda_method(method, [&]<class M>() {
         auto fresh = [] {
-            return std::make_unique<M>(0, 1, nddo_water::kMaxIter,
-                                       nddo_water::kDensityTol,
-                                       nddo_water::kEnergyTolEv);
+            return std::make_unique<M>(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
         };
         s.warmup([&] { fresh()->calc_energy(frame); });
         std::vector<std::unique_ptr<M>> methods; // destruction is not timed
@@ -130,7 +125,8 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.warm",
                   "CUDA NDDO run() (energy, charges): one reused method",
                   {"am1", "rm1"},
                   0.03,
-                  1e-5}) {
+                  1e-5})
+{
     require_fp64();
     nddo_water::require_single_thread(s);
     const int waters = s.size(16);
@@ -138,8 +134,7 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.warm",
     auto frame = nddo_water::water_cluster(waters);
     const auto method = nddo_water::method_of(s.variant());
     with_cuda_method(method, [&]<class M>() {
-        M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol,
-            nddo_water::kEnergyTolEv);
+        M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
         s.warmup([&] {
             for (int i = 0; i < nddo_water::kWarmCalls; ++i)
                 m.calc_energy(frame);
@@ -156,10 +151,12 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.warm",
 
 /// Selects the energy/charge boundary: the default Evaluate also requests
 /// forces, whose cost belongs to semiempirical.nddo-forces.resident.
-class EnergyIntent final : public cuda::Component {
+class EnergyIntent final : public cuda::Component
+{
   public:
     std::string name() const override { return "benchmark_energy_intent"; }
-    void launch(const cuda::LaunchContext& ctx) override {
+    void launch(const cuda::LaunchContext& ctx) override
+    {
         ctx.runtime.exec.forces_requested = false;
         ctx.runtime.exec.stress_requested = false;
         ctx.runtime.exec.initializing_forces = false;
@@ -169,10 +166,13 @@ class EnergyIntent final : public cuda::Component {
 
 /// Benchmark-only composition of the Evaluate lifecycle: setup once, many
 /// mounted steps, teardown once. The production Evaluate stays one pass.
-class ResidentEvaluate final : public cuda::Evaluate {
+class ResidentEvaluate final : public cuda::Evaluate
+{
   public:
-    void measure(Session& s, cpu::Frame& frame, BigInt steps) {
-        try {
+    void measure(Session& s, cpu::Frame& frame, BigInt steps)
+    {
+        try
+        {
             setup_pass(frame);
             BigInt index = 0;
             s.warmup([&] {
@@ -180,17 +180,23 @@ class ResidentEvaluate final : public cuda::Evaluate {
                     step_once(index++);
             });
             s.measure(static_cast<double>(steps), "step", [&] {
-                for (BigInt k = 0; k < steps; ++k) {
+                for (BigInt k = 0; k < steps; ++k)
+                {
                     step_once(index++);
                 }
             });
             teardown_pass(frame);
-        } catch (...) {
+        }
+        catch (...)
+        {
             // Release the acquired components before the borrowed method is
             // destroyed; keep the original failure.
-            try {
+            try
+            {
                 this->backend_->shutdown();
-            } catch (...) {
+            }
+            catch (...)
+            {
             }
             throw;
         }
@@ -203,7 +209,8 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.resident",
                   "CUDA NDDO energy in a resident Evaluate loop",
                   {"am1", "rm1"},
                   0.03,
-                  1e-6}) {
+                  1e-6})
+{
     require_fp64();
     nddo_water::require_single_thread(s);
     const int waters = s.size(16);
@@ -211,8 +218,7 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.resident",
     const auto method = nddo_water::method_of(s.variant());
     auto frame = nddo_water::water_cluster(waters);
     with_cuda_method(method, [&]<class M>() {
-        M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol,
-            nddo_water::kEnergyTolEv);
+        M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
         EnergyIntent intent;
         ResidentEvaluate outer;
         outer.set_units("metal"); // NDDO publishes eV

@@ -22,12 +22,14 @@
 using ATV::cpu::gpw::GaussianBasis;
 using ATV::cpu::gpw::GaussianBasisSet;
 
-namespace {
+namespace
+{
 
 constexpr double kTol = 1e-12; // the tables are exact decimal transcriptions
 
 /// @brief Highest angular momentum across all sets of a basis.
-int basis_lmax(const GaussianBasis& b) {
+int basis_lmax(const GaussianBasis& b)
+{
     int lmax = -1;
     for (const auto& s : b.sets)
         lmax = std::max(lmax, s.lmax);
@@ -35,7 +37,8 @@ int basis_lmax(const GaussianBasis& b) {
 }
 
 /// @brief Total contracted shells for angular momentum `l` across all sets.
-int basis_nshell_l(const GaussianBasis& b, int l) {
+int basis_nshell_l(const GaussianBasis& b, int l)
+{
     int n = 0;
     for (const auto& s : b.sets)
         if (l >= s.lmin && l <= s.lmax)
@@ -45,10 +48,11 @@ int basis_nshell_l(const GaussianBasis& b, int l) {
 } // namespace
 
 // MOLOPT-SR basis for every element of the ZnO electric double layer.
-TEST(GaussianBasis, ConstructorLoadsMoloptSrForEveryEdlElement) {
+TEST(GaussianBasis, ConstructorLoadsMoloptSrForEveryEdlElement)
+{
     for (molrs::Element el :
-         {molrs::Element::H, molrs::Element::O, molrs::Element::Na,
-          molrs::Element::Cl, molrs::Element::Zn}) {
+         {molrs::Element::H, molrs::Element::O, molrs::Element::Na, molrs::Element::Cl, molrs::Element::Zn})
+    {
         const GaussianBasis b = GaussianBasis(el, "DZVP-MOLOPT-SR-GTH");
         EXPECT_EQ(b.element, el);
         ASSERT_FALSE(b.sets.empty()) << static_cast<int>(el);
@@ -57,9 +61,9 @@ TEST(GaussianBasis, ConstructorLoadsMoloptSrForEveryEdlElement) {
 }
 
 // A pinned H contraction, digit for digit.
-TEST(GaussianBasis, ConstructorLoadsHydrogenMoloptSrContraction) {
-    const GaussianBasis h =
-        GaussianBasis(molrs::Element::H, "DZVP-MOLOPT-SR-GTH");
+TEST(GaussianBasis, ConstructorLoadsHydrogenMoloptSrContraction)
+{
+    const GaussianBasis h = GaussianBasis(molrs::Element::H, "DZVP-MOLOPT-SR-GTH");
     ASSERT_EQ(h.sets.size(), 1u);
     const GaussianBasisSet& s = h.sets[0];
     EXPECT_EQ(s.nexp(), 5);
@@ -72,7 +76,8 @@ TEST(GaussianBasis, ConstructorLoadsHydrogenMoloptSrContraction) {
     EXPECT_NEAR(s.coef_at(4, 2), 0.869031854000, kTol);
 }
 
-TEST(GaussianBasis, ConstructorLoadsAluminiumMoloptSr) {
+TEST(GaussianBasis, ConstructorLoadsAluminiumMoloptSr)
+{
     const GaussianBasis b(molrs::Element::Al, "DZVP-MOLOPT-SR-GTH");
     ASSERT_EQ(b.sets.size(), 1u);
     ASSERT_EQ(b.sets[0].nexp(), 4);
@@ -82,9 +87,9 @@ TEST(GaussianBasis, ConstructorLoadsAluminiumMoloptSr) {
 }
 
 // Si DZVP-MOLOPT-GTH (gpw-pbesol-si table row).
-TEST(GaussianBasis, ConstructorLoadsSiliconMoloptDzvp) {
-    const GaussianBasis b =
-        GaussianBasis(molrs::Element::Si, "DZVP-MOLOPT-GTH");
+TEST(GaussianBasis, ConstructorLoadsSiliconMoloptDzvp)
+{
+    const GaussianBasis b = GaussianBasis(molrs::Element::Si, "DZVP-MOLOPT-GTH");
     EXPECT_EQ(b.element, molrs::Element::Si);
     ASSERT_EQ(b.sets.size(), 1u);
     EXPECT_EQ(b.sets[0].nexp(), 6);
@@ -98,7 +103,8 @@ TEST(GaussianBasis, ConstructorLoadsSiliconMoloptDzvp) {
 // Zn DZVP-MOLOPT-SR-GTH: set descriptor "2 0 3 6 2 2 2 1" -> lmax 3 with a d
 // shell (nshell_l(2)=2) and an f shell (nshell_l(3)=1). The d shell is the
 // transition-metal basis path; the f shell is the one that broke harmonics().
-TEST(GaussianBasis, ConstructorLoadsZincMoloptSrWithDAndFShells) {
+TEST(GaussianBasis, ConstructorLoadsZincMoloptSrWithDAndFShells)
+{
     GaussianBasis b = GaussianBasis(molrs::Element::Zn, "DZVP-MOLOPT-SR-GTH");
     ASSERT_FALSE(b.sets.empty());
     EXPECT_EQ(basis_lmax(b), 3);
@@ -107,30 +113,25 @@ TEST(GaussianBasis, ConstructorLoadsZincMoloptSrWithDAndFShells) {
 }
 
 // The remaining four elements carry their file-stated max angular momenta.
-TEST(GaussianBasis, ConstructorLoadsMoloptSrAngularMomenta) {
-    EXPECT_EQ(
-        basis_lmax(GaussianBasis(molrs::Element::H, "DZVP-MOLOPT-SR-GTH")), 1);
-    EXPECT_EQ(
-        basis_lmax(GaussianBasis(molrs::Element::O, "DZVP-MOLOPT-SR-GTH")), 2);
-    EXPECT_EQ(
-        basis_lmax(GaussianBasis(molrs::Element::Cl, "DZVP-MOLOPT-SR-GTH")), 2);
+TEST(GaussianBasis, ConstructorLoadsMoloptSrAngularMomenta)
+{
+    EXPECT_EQ(basis_lmax(GaussianBasis(molrs::Element::H, "DZVP-MOLOPT-SR-GTH")), 1);
+    EXPECT_EQ(basis_lmax(GaussianBasis(molrs::Element::O, "DZVP-MOLOPT-SR-GTH")), 2);
+    EXPECT_EQ(basis_lmax(GaussianBasis(molrs::Element::Cl, "DZVP-MOLOPT-SR-GTH")), 2);
     // Na-q9 SR-MOLOPT is s,p only (no d).
-    EXPECT_EQ(
-        basis_lmax(GaussianBasis(molrs::Element::Na, "DZVP-MOLOPT-SR-GTH")), 1);
+    EXPECT_EQ(basis_lmax(GaussianBasis(molrs::Element::Na, "DZVP-MOLOPT-SR-GTH")), 1);
 
     // O carries a single d polarization shell.
-    EXPECT_EQ(basis_nshell_l(
-                  GaussianBasis(molrs::Element::O, "DZVP-MOLOPT-SR-GTH"), 2),
-              1);
+    EXPECT_EQ(basis_nshell_l(GaussianBasis(molrs::Element::O, "DZVP-MOLOPT-SR-GTH"), 2), 1);
 }
 
 // No fallback: an unknown basis name throws.
-TEST(GaussianBasis, ConstructorRejectsUnknownName) {
-    EXPECT_THROW(GaussianBasis(molrs::Element::Zn, "DZVP-NOPE-GTH"),
-                 std::runtime_error);
+TEST(GaussianBasis, ConstructorRejectsUnknownName)
+{
+    EXPECT_THROW(GaussianBasis(molrs::Element::Zn, "DZVP-NOPE-GTH"), std::runtime_error);
 }
 
-TEST(GaussianBasis, ConstructorRejectsUnsupportedElement) {
-    EXPECT_THROW(GaussianBasis(molrs::Element::Pu, "DZVP-MOLOPT-SR-GTH"),
-                 std::runtime_error);
+TEST(GaussianBasis, ConstructorRejectsUnsupportedElement)
+{
+    EXPECT_THROW(GaussianBasis(molrs::Element::Pu, "DZVP-MOLOPT-SR-GTH"), std::runtime_error);
 }

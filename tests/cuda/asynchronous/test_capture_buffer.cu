@@ -52,7 +52,8 @@
 using namespace ATV;
 using namespace std::chrono_literals;
 
-namespace {
+namespace
+{
 
 constexpr int kN = 10;
 constexpr double kEps = 0.0104; // [eV]
@@ -64,9 +65,11 @@ constexpr double kBox = 30.0;   // [Å]
 
 /// @brief Ten argon atoms 3.5 Å apart (repulsive: every step moves them)
 ///        with a deterministic velocity field.
-cpu::Frame make_frame() {
+cpu::Frame make_frame()
+{
     cpu::Frame frame(kN);
-    for (int i = 0; i < kN; ++i) {
+    for (int i = 0; i < kN; ++i)
+    {
         frame.span(kAtom_x)[i] = 8.0 + 3.5 * static_cast<double>(i % 5);
         frame.span(kAtom_y)[i] = 10.0 + 3.5 * static_cast<double>(i / 5);
         frame.span(kAtom_z)[i] = 15.0;
@@ -82,10 +85,9 @@ cpu::Frame make_frame() {
     return frame;
 }
 
-void mount_lj(cuda::md::MD& sim) {
-    sim.on(md::Phase::force)
-        .add(cuda::NeighborList{kCutoff, kSkin}, -10)
-        .add(cuda::PairLJCut{kEps, kSigma, kCutoff});
+void mount_lj(cuda::md::MD& sim)
+{
+    sim.on(md::Phase::force).add(cuda::NeighborList{kCutoff, kSkin}, -10).add(cuda::PairLJCut{kEps, kSigma, kCutoff});
     sim.set_integrator(cuda::md::VelocityVerlet{kDt});
 }
 
@@ -94,7 +96,8 @@ using Positions = std::map<std::int64_t, double>;
 
 /// @brief Oracle: the fixture after exactly `steps` steps of a fresh driver
 ///        with no consumer.
-Positions state_after(int steps) {
+Positions state_after(int steps)
+{
     cpu::Frame frame = make_frame();
     cuda::md::MD sim;
     mount_lj(sim);
@@ -109,7 +112,8 @@ Positions state_after(int steps) {
 // Capture and replay round positions over a box of tens of ångströms.
 double tolerance() { return atv_test::tolerance<cuda::pos_t>(1e-9, 2 * 40.0); }
 
-void expect_positions(const Positions& got, const Positions& want) {
+void expect_positions(const Positions& got, const Positions& want)
+{
     ASSERT_EQ(got.size(), want.size());
     for (const auto& [tag, x] : want)
         EXPECT_NEAR(got.at(tag), x, tolerance()) << "tag " << tag;
@@ -117,16 +121,18 @@ void expect_positions(const Positions& got, const Positions& want) {
 
 /// @brief Test consumer (an analysis observer): keeps (step, x by tag);
 ///        optionally slow, optionally failing at one step.
-class Probe : public cuda::AsyncObserver {
+class Probe : public cuda::AsyncObserver
+{
   public:
-    Probe(std::string name, int every, std::chrono::milliseconds delay = 0ms,
-          BigInt fail_at = -1)
-        : name_(std::move(name)), every_(every), delay_(delay),
-          fail_at_(fail_at) {}
+    Probe(std::string name, int every, std::chrono::milliseconds delay = 0ms, BigInt fail_at = -1)
+        : name_(std::move(name)), every_(every), delay_(delay), fail_at_(fail_at)
+    {
+    }
 
     std::string name() const override { return name_; }
     int frequency() const override { return every_; }
-    CaptureColumns capture_columns() const override {
+    CaptureColumns capture_columns() const override
+    {
         CaptureColumns c;
         c.positions = c.velocities = c.tags = true;
         return c;
@@ -137,7 +143,8 @@ class Probe : public cuda::AsyncObserver {
     std::vector<Positions> frames;
 
   protected:
-    void consume(const cuda::CaptureView& v) override {
+    void consume(const cuda::CaptureView& v) override
+    {
         if (delay_.count() > 0)
             std::this_thread::sleep_for(delay_);
         if (v.step == fail_at_)
@@ -157,29 +164,33 @@ class Probe : public cuda::AsyncObserver {
     BigInt fail_at_;
 };
 
-void expect_oracle_frames(Probe& probe) {
+void expect_oracle_frames(Probe& probe)
+{
     ASSERT_EQ(probe.steps.size(), probe.frames.size());
-    for (std::size_t f = 0; f < probe.steps.size(); ++f) {
+    for (std::size_t f = 0; f < probe.steps.size(); ++f)
+    {
         SCOPED_TRACE(probe.name() + " step " + std::to_string(probe.steps[f]));
-        expect_positions(probe.frames[f],
-                         state_after(static_cast<int>(probe.steps[f])));
+        expect_positions(probe.frames[f], state_after(static_cast<int>(probe.steps[f])));
     }
 }
 
-std::vector<BigInt> every_k(int k, int n) {
+std::vector<BigInt> every_k(int k, int n)
+{
     std::vector<BigInt> v;
     for (int s = 0; s <= n; s += k)
         v.push_back(s);
     return v;
 }
 
-CaptureColumns probe_columns() {
+CaptureColumns probe_columns()
+{
     CaptureColumns c;
     c.positions = c.velocities = c.tags = true;
     return c;
 }
 
-std::string fresh_tmp(const char* name) {
+std::string fresh_tmp(const char* name)
+{
     const auto p = std::filesystem::temp_directory_path() / name;
     std::error_code ec;
     std::filesystem::remove_all(p, ec);
@@ -187,19 +198,22 @@ std::string fresh_tmp(const char* name) {
 }
 
 /// @brief x of every XYZ frame, rows in file (device) order.
-std::vector<std::vector<double>> read_xyz_x(const std::string& path) {
+std::vector<std::vector<double>> read_xyz_x(const std::string& path)
+{
     std::ifstream in(path);
     if (!in)
         throw std::runtime_error("cannot open " + path);
     std::vector<std::vector<double>> frames;
     std::string line;
-    while (std::getline(in, line)) {
+    while (std::getline(in, line))
+    {
         if (line.empty())
             continue;
         const int n = std::stoi(line);
         std::getline(in, line); // comment
         std::vector<double> xs;
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             std::getline(in, line);
             std::istringstream ss(line);
             std::string symbol;
@@ -218,7 +232,8 @@ std::vector<std::vector<double>> read_xyz_x(const std::string& path) {
 // the same cadence share ONE capture per step: a one-frame budget suffices,
 // the buffer accounts one frame per captured step (not three), and each
 // consumer sees the state of an independent run of that many steps.
-TEST(CaptureBuffer, JoinSharesOneCapturePerStepAcrossConsumers) {
+TEST(CaptureBuffer, JoinSharesOneCapturePerStepAcrossConsumers)
+{
     constexpr int n = 8, k = 2;
     const std::string xyz = fresh_tmp("atv_cuda_capture_shared.xyz");
     Probe probe{"probe", k};
@@ -260,7 +275,8 @@ TEST(CaptureBuffer, JoinSharesOneCapturePerStepAcrossConsumers) {
     // frame's x values are compared with the oracle's as sorted multisets.
     const auto frames = read_xyz_x(xyz);
     ASSERT_EQ(frames.size(), want.size());
-    for (std::size_t i = 0; i < want.size(); ++i) {
+    for (std::size_t i = 0; i < want.size(); ++i)
+    {
         const Positions oracle = state_after(static_cast<int>(want[i]));
         std::vector<double> got = frames[i], ref;
         for (const auto& [tag, x] : oracle)
@@ -272,17 +288,15 @@ TEST(CaptureBuffer, JoinSharesOneCapturePerStepAcrossConsumers) {
             EXPECT_NEAR(got[r], ref[r], 1e-5) << "xyz frame " << i;
     }
 #ifdef ATV_HAS_IO
-    for (std::uint64_t i = 0; i < want.size(); ++i) {
-        auto fr =
-            molrs::read_mrec_trajectory_frame({store.data(), store.size()}, i);
+    for (std::uint64_t i = 0; i < want.size(); ++i)
+    {
+        auto fr = molrs::read_mrec_trajectory_frame({store.data(), store.size()}, i);
         auto xs = molrs::frame_column_f64(*fr, "atoms", "x");
         auto tags = molrs::frame_column_i32(*fr, "atoms", "tag");
         const Positions oracle = state_after(static_cast<int>(want[i]));
         ASSERT_EQ(xs.size(), static_cast<std::size_t>(kN));
         for (std::size_t r = 0; r < xs.size(); ++r)
-            EXPECT_NEAR(xs[r], oracle.at(static_cast<std::int64_t>(tags[r])),
-                        tolerance())
-                << "mrec frame " << i;
+            EXPECT_NEAR(xs[r], oracle.at(static_cast<std::int64_t>(tags[r])), tolerance()) << "mrec frame " << i;
     }
     std::error_code ec;
     std::filesystem::remove_all(store, ec);
@@ -290,15 +304,16 @@ TEST(CaptureBuffer, JoinSharesOneCapturePerStepAcrossConsumers) {
     std::filesystem::remove(xyz);
 }
 
-namespace {
+namespace
+{
 
 /// A slow and a fast consumer on one buffer of `frames` frames, every step.
-void slow_consumer_loses_nothing(std::uint64_t frames) {
+void slow_consumer_loses_nothing(std::uint64_t frames)
+{
     constexpr int n = 12;
     Probe slow{"slow", 1, 5ms};
     Probe fast{"fast", 1};
-    const std::uint64_t frame =
-        cuda::CaptureBuffer::frame_bytes(kN, probe_columns());
+    const std::uint64_t frame = cuda::CaptureBuffer::frame_bytes(kN, probe_columns());
     CaptureStats st;
     {
         cpu::Frame f = make_frame();
@@ -328,8 +343,10 @@ void slow_consumer_loses_nothing(std::uint64_t frames) {
 
 // A slow consumer behind a one- and a two-frame budget: the producer blocks
 // when the buffer is full, but no capture is lost.
-TEST(CaptureBuffer, JoinBlocksAtFullBudgetWithoutLosingCaptures) {
-    for (std::uint64_t frames : {1u, 2u}) {
+TEST(CaptureBuffer, JoinBlocksAtFullBudgetWithoutLosingCaptures)
+{
+    for (std::uint64_t frames : {1u, 2u})
+    {
         SCOPED_TRACE("budget frames = " + std::to_string(frames));
         slow_consumer_loses_nothing(frames);
     }
@@ -337,7 +354,8 @@ TEST(CaptureBuffer, JoinBlocksAtFullBudgetWithoutLosingCaptures) {
 
 // Consumers on different cadences share the captures where they coincide
 // and each receives exactly its own steps.
-TEST(CaptureBuffer, JoinSharesCoincidentStepsAcrossCadences) {
+TEST(CaptureBuffer, JoinSharesCoincidentStepsAcrossCadences)
+{
     Probe two{"two", 2}, three{"three", 3};
     CaptureStats st;
     {
@@ -361,7 +379,8 @@ TEST(CaptureBuffer, JoinSharesCoincidentStepsAcrossCadences) {
 
 // Continued runs extend one series: the boundary step is delivered once,
 // and a normal run drains without blocking.
-TEST(CaptureBuffer, JoinDeliversContinuedRunBoundaryStepOnce) {
+TEST(CaptureBuffer, JoinDeliversContinuedRunBoundaryStepOnce)
+{
     Probe probe{"probe", 2};
     CaptureStats st;
     {
@@ -371,8 +390,7 @@ TEST(CaptureBuffer, JoinDeliversContinuedRunBoundaryStepOnce) {
         sim.on(md::Phase::end_of_step).add_ref(probe, +20);
         sim.build();
         sim.run(f, 4);
-        EXPECT_EQ(probe.steps, every_k(2, 4))
-            << "drained before run() returned";
+        EXPECT_EQ(probe.steps, every_k(2, 4)) << "drained before run() returned";
         sim.run(f, 4);
         st = sim.capture_stats();
     }
@@ -384,16 +402,16 @@ TEST(CaptureBuffer, JoinDeliversContinuedRunBoundaryStepOnce) {
 }
 
 // A frame of zero atoms has no size: refused before any layout.
-TEST(CaptureBuffer, FrameBytesRejectsZeroAtoms) {
-    EXPECT_THROW(cuda::CaptureBuffer::frame_bytes(0, probe_columns()),
-                 std::invalid_argument);
+TEST(CaptureBuffer, FrameBytesRejectsZeroAtoms)
+{
+    EXPECT_THROW(cuda::CaptureBuffer::frame_bytes(0, probe_columns()), std::invalid_argument);
 }
 
 // A budget below one captured frame is refused when the run starts, naming
 // both sizes.
-TEST(CaptureBuffer, EnsureRejectsBudgetBelowOneFrame) {
-    const std::uint64_t frame =
-        cuda::CaptureBuffer::frame_bytes(kN, probe_columns());
+TEST(CaptureBuffer, EnsureRejectsBudgetBelowOneFrame)
+{
+    const std::uint64_t frame = cuda::CaptureBuffer::frame_bytes(kN, probe_columns());
     Probe probe{"probe", 1};
     cpu::Frame f = make_frame();
     cuda::md::MD sim;
@@ -401,18 +419,16 @@ TEST(CaptureBuffer, EnsureRejectsBudgetBelowOneFrame) {
     sim.on(md::Phase::end_of_step).add_ref(probe, +20);
     sim.set_capture_buffer_bytes(frame - 1);
     sim.build();
-    try {
+    try
+    {
         sim.run(f, 2);
         FAIL() << "a budget below one frame must be refused";
-    } catch (const std::invalid_argument& e) {
+    }
+    catch (const std::invalid_argument& e)
+    {
         const std::string what = e.what();
-        EXPECT_NE(
-            what.find("capture_buffer_bytes = " + std::to_string(frame - 1)),
-            std::string::npos)
-            << what;
-        EXPECT_NE(what.find("needs " + std::to_string(frame) + " bytes"),
-                  std::string::npos)
-            << what;
+        EXPECT_NE(what.find("capture_buffer_bytes = " + std::to_string(frame - 1)), std::string::npos) << what;
+        EXPECT_NE(what.find("needs " + std::to_string(frame) + " bytes"), std::string::npos) << what;
     }
     EXPECT_TRUE(probe.steps.empty());
 }
@@ -420,11 +436,11 @@ TEST(CaptureBuffer, EnsureRejectsBudgetBelowOneFrame) {
 // A consumer that fails mid-run stops the run promptly with an error naming
 // the consumer, the step and the cause; the producer never waits on space
 // that will not free (one-frame budget). Bounded by a watchdog.
-TEST(CaptureBuffer, CheckStopsRunPromptlyOnConsumerFailure) {
+TEST(CaptureBuffer, CheckStopsRunPromptlyOnConsumerFailure)
+{
     Probe failing{"failing_probe", 1, 1ms, /*fail_at=*/3};
     Probe fast{"fast", 1};
-    const std::uint64_t frame =
-        cuda::CaptureBuffer::frame_bytes(kN, probe_columns());
+    const std::uint64_t frame = cuda::CaptureBuffer::frame_bytes(kN, probe_columns());
     {
         cpu::Frame f = make_frame();
         cuda::md::MD sim;
@@ -434,29 +450,33 @@ TEST(CaptureBuffer, CheckStopsRunPromptlyOnConsumerFailure) {
         sim.set_capture_buffer_bytes(frame);
         sim.build();
         auto running = std::async(std::launch::async, [&]() -> std::string {
-            try {
+            try
+            {
                 sim.run(f, 100000);
-            } catch (const std::runtime_error& e) {
+            }
+            catch (const std::runtime_error& e)
+            {
                 return e.what();
             }
             return {};
         });
-        if (running.wait_for(60s) != std::future_status::ready) {
+        if (running.wait_for(60s) != std::future_status::ready)
+        {
             std::fprintf(stderr, "the run hung after a consumer failed\n");
             std::_Exit(1);
         }
         const std::string what = running.get();
         ASSERT_FALSE(what.empty()) << "a failed consumer must stop the run";
         EXPECT_NE(what.find("cuda::failing_probe"), std::string::npos) << what;
-        EXPECT_NE(what.find("cannot write 'probe.out'"), std::string::npos)
-            << what;
+        EXPECT_NE(what.find("cannot write 'probe.out'"), std::string::npos) << what;
         EXPECT_NE(what.find("failed at step 3"), std::string::npos) << what;
     }
     EXPECT_EQ(failing.steps, (std::vector<BigInt>{0, 1, 2}));
     EXPECT_LT(fast.steps.size(), 100u) << "stopped within a few steps";
 }
 
-TEST(CaptureBuffer, LaunchRetiresInactiveTicketsWithoutDelivery) {
+TEST(CaptureBuffer, LaunchRetiresInactiveTicketsWithoutDelivery)
+{
     Probe probe("speculative", 1);
     cuda::CaptureBuffer buffer;
     cuda::Context runtime;
@@ -472,12 +492,11 @@ TEST(CaptureBuffer, LaunchRetiresInactiveTicketsWithoutDelivery) {
     probe.build({runtime, frame});
     buffer.ensure({runtime, frame});
     // Reuse a single slot across an invalid ticket and a later valid one.
-    for (long long step : {0, 1, 2}) {
+    for (long long step : {0, 1, 2})
+    {
         const int active = step != 1;
-        ATV_CUDA_CHECK(
-            cudaMemcpy(label, &step, sizeof(step), cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(enabled, &active, sizeof(active),
-                                  cudaMemcpyHostToDevice));
+        ATV_CUDA_CHECK(cudaMemcpy(label, &step, sizeof(step), cudaMemcpyHostToDevice));
+        ATV_CUDA_CHECK(cudaMemcpy(enabled, &active, sizeof(active), cudaMemcpyHostToDevice));
         buffer.join(probe, step + 1, CaptureKind::step);
         buffer.launch(probe, {runtime, frame, 0, step}, label, 1, false);
     }

@@ -1,9 +1,11 @@
 #pragma once
 #include "cpu/observe/esp_charges_helpers.h"
 
-namespace {
+namespace
+{
 template <class Device, class Host>
-void compare_potential(const Device& device, const Host& host) {
+void compare_potential(const Device& device, const Host& host)
+{
     auto f = h2o_frame();
     const auto grid = host.grid(f);
     ASSERT_EQ(device.grid(f), grid);

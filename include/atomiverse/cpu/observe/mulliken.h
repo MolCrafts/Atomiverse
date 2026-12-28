@@ -13,10 +13,14 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 struct IntegralView;
 } // namespace internal
 } // namespace scf
@@ -25,17 +29,14 @@ struct IntegralView;
 /// @param ints Non-owning view of method integral fields (S, atoms, shells).
 /// @param P Density matrix [n_basis, n_basis].
 /// @return Per-atom Mulliken net charges [e].
-std::vector<double>
-mulliken_charge(const cpu::scf::internal::IntegralView& ints,
-                const xt::xtensor<double, 2>& P);
+std::vector<double> mulliken_charge(const cpu::scf::internal::IntegralView& ints, const xt::xtensor<double, 2>& P);
 
 /// @brief Mulliken spin densities sigma_A = Tr_A((P^α − P^β) S).
 /// @param ints Non-owning view of method integral fields.
 /// @param P_alpha Alpha density [n_basis, n_basis].
 /// @param P_beta Beta density [n_basis, n_basis].
 /// @return Per-atom Mulliken spin densities [e].
-std::vector<double> mulliken_spin(const cpu::scf::internal::IntegralView& ints,
-                                  const xt::xtensor<double, 2>& P_alpha,
+std::vector<double> mulliken_spin(const cpu::scf::internal::IntegralView& ints, const xt::xtensor<double, 2>& P_alpha,
                                   const xt::xtensor<double, 2>& P_beta);
 
 } // namespace cpu

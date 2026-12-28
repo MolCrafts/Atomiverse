@@ -31,12 +31,16 @@
 #include "atomiverse/cpu/scf/internal/level_shift.h"
 #include "atomiverse/cpu/scf/scf_enums.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief SCF `mix` stage: DIIS error, Fock extrapolation and level shift.
-class MixStage : public cpu::Component {
+class MixStage : public cpu::Component
+{
   public:
     /// @brief Wire the mix stage to the method driver's iteration state.
     /// @param restricted       True drives a single (alpha) spin channel; false
@@ -89,24 +93,19 @@ class MixStage : public cpu::Component {
     ///                         activation condition holds; the diagonalize
     ///                         stage reads it to route to the CIAH stepper.
     ///                         Owned and reset per run by the method driver.
-    MixStage(bool restricted, bool use_diis, int diis_start_iter,
-             int diis_max_vectors, double level_shift, MixerKind mixer_kind,
-             double mixer_switch_tol, bool soscf, double soscf_start,
-             const RealMatrix& S, const RealMatrix& X,
-             const RealMatrix& P_alpha, const RealMatrix& P_beta,
-             const int& iter, const double& energy, RealMatrix& F_alpha,
-             RealMatrix& F_beta, RealMatrix& err_alpha, RealMatrix& err_beta,
+    MixStage(bool restricted, bool use_diis, int diis_start_iter, int diis_max_vectors, double level_shift,
+             MixerKind mixer_kind, double mixer_switch_tol, bool soscf, double soscf_start, const RealMatrix& S,
+             const RealMatrix& X, const RealMatrix& P_alpha, const RealMatrix& P_beta, const int& iter,
+             const double& energy, RealMatrix& F_alpha, RealMatrix& F_beta, RealMatrix& err_alpha, RealMatrix& err_beta,
              bool& soscf_active)
-        : restricted_(restricted), use_diis_(use_diis),
-          diis_start_iter_(diis_start_iter),
-          diis_max_vectors_(diis_max_vectors), level_shift_(level_shift),
-          mixer_kind_(mixer_kind), mixer_switch_tol_(mixer_switch_tol),
-          soscf_(soscf), soscf_start_(soscf_start), S_(S), X_(X),
-          P_alpha_(P_alpha), P_beta_(P_beta), iter_(iter), energy_(energy),
-          F_alpha_(F_alpha), F_beta_(F_beta), err_alpha_(err_alpha),
-          err_beta_(err_beta), soscf_active_(soscf_active),
-          diis_(diis_max_vectors, 0, 0), ediis_(diis_max_vectors),
-          adiis_(diis_max_vectors) {}
+        : restricted_(restricted), use_diis_(use_diis), diis_start_iter_(diis_start_iter),
+          diis_max_vectors_(diis_max_vectors), level_shift_(level_shift), mixer_kind_(mixer_kind),
+          mixer_switch_tol_(mixer_switch_tol), soscf_(soscf), soscf_start_(soscf_start), S_(S), X_(X),
+          P_alpha_(P_alpha), P_beta_(P_beta), iter_(iter), energy_(energy), F_alpha_(F_alpha), F_beta_(F_beta),
+          err_alpha_(err_alpha), err_beta_(err_beta), soscf_active_(soscf_active), diis_(diis_max_vectors, 0, 0),
+          ediis_(diis_max_vectors), adiis_(diis_max_vectors)
+    {
+    }
 
     /// @brief Component identity.
     /// @return The literal "scf_mix_stage".
@@ -114,19 +113,22 @@ class MixStage : public cpu::Component {
 
     /// @brief Default binding: `scf::Phase::mix` @ 0.
     /// @return Single binding placing this at the SCF mix phase.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::scf::Phase::mix, 0)};
     }
 
     /// @brief Reserve fixed product scratch before iteration.
     /// @param ctx Build context (unused; shapes are wired by reference).
-    void build(const cpu::BuildContext& ctx) override {
+    void build(const cpu::BuildContext& ctx) override
+    {
         (void)ctx;
         diis_.prepare(S_.shape(0), X_.shape(1));
         err_alpha_.resize({X_.shape(1), X_.shape(1)});
         if (!restricted_)
             err_beta_.resize(err_alpha_.shape());
-        if (internal::level_shift_active(level_shift_, !restricted_)) {
+        if (internal::level_shift_active(level_shift_, !restricted_))
+        {
             shift_output_.resize(S_.shape());
             shift_product_.resize(S_.shape());
             if (restricted_)
@@ -147,17 +149,21 @@ class MixStage : public cpu::Component {
     friend class MeanFieldMethod;
 
     // The driver keeps registered stages across runs, but controls are mutable.
-    void reset(bool enabled, int start, int depth) {
+    void reset(bool enabled, int start, int depth)
+    {
         diis_ = linalg::internal::DIISMixer(depth, 0, 0);
         use_diis_ = enabled;
         diis_start_iter_ = start;
         if (S_.size() && X_.size())
             diis_.prepare(S_.shape(0), X_.shape(1));
-        if (depth != diis_max_vectors_) {
+        if (depth != diis_max_vectors_)
+        {
             ediis_ = internal::EDIISMixer(depth);
             adiis_ = internal::ADIISMixer(depth);
             diis_max_vectors_ = depth;
-        } else {
+        }
+        else
+        {
             ediis_.reset();
             adiis_.reset();
         }
@@ -191,9 +197,9 @@ class MixStage : public cpu::Component {
     internal::EDIISMixer ediis_;       ///< Far-field EDIIS history (F, D, E).
     internal::ADIISMixer adiis_;       ///< Far-field ADIIS history (F, D).
     RealMatrix shift_output_;          ///< Exchanged with each shifted Fock.
-    RealMatrix shift_product_; ///< Reusable S D_occ level-shift product.
-    RealMatrix shift_density_; ///< Restricted occupancy-one density scratch.
-    bool switched_ = false;    ///< Permanent EDIIS/ADIIS→CDIIS latch.
+    RealMatrix shift_product_;         ///< Reusable S D_occ level-shift product.
+    RealMatrix shift_density_;         ///< Restricted occupancy-one density scratch.
+    bool switched_ = false;            ///< Permanent EDIIS/ADIIS→CDIIS latch.
 };
 
 } // namespace scf

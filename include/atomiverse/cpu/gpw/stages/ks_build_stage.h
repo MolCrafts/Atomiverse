@@ -10,9 +10,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief KS Hamiltonian build stage for the GPW Driver loop.
 ///
@@ -20,7 +23,8 @@ namespace gpw {
 /// by the method at wire time. The Op owns residual/DIIS-error evaluation and
 /// publishes the energy; `GpwConverged` decides whether Mix/Diag/Density leave
 /// the raw H for `store_converged_state` (break-before-mix semantics).
-class KsBuildStage : public cpu::Component {
+class KsBuildStage : public cpu::Component
+{
   public:
     /// @brief Path-local body: build H, energy, residual.
     using Op = std::function<void()>;
@@ -34,13 +38,15 @@ class KsBuildStage : public cpu::Component {
 
     /// @brief Default binding: `gpw::Phase::ks_build` @ 0.
     /// @return Single binding vector.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::gpw::Phase::ks_build, 0)};
     }
 
     /// @brief Run the path-local KS build Op.
     /// @param ctx Launch context; self-guards on `gpw::Phase::ks_build`.
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         if (!ctx.at(ATV::gpw::Phase::ks_build))
             return;
         op_();

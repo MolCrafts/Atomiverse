@@ -2,7 +2,8 @@
 /// @brief Rounded unit factors of the PW method.
 #pragma once
 
-namespace ATV::cpu::pw::rounded_units {
+namespace ATV::cpu::pw::rounded_units
+{
 
 /// 1 Bohr = 0.5291772083 Angstrom.
 inline constexpr double angstrom_to_bohr = 1.8897259886;

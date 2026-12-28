@@ -7,15 +7,18 @@
 #include <span>
 #include <vector>
 
-namespace ATV::cuda {
-namespace internal {
+namespace ATV::cuda
+{
+namespace internal
+{
 struct ObcState;
 }
 /// @brief Single-device OBC-II generalized Born solvent with ACE surface energy.
 /// Every pair participates regardless of special bonds. Use distinct positions.
 /// Finite cutoffs require a cluster list. Nonperiodic coordinates must remain
 /// inside the simulation box. Results persist until the next evaluation.
-class GbObc2 final : public Potential, public NeighborConsumer {
+class GbObc2 final : public Potential, public NeighborConsumer
+{
   public:
     /// @brief Select the displacement and neighbor convention.
     using Mode = potentials::internal::ObcModel::Mode;
@@ -27,9 +30,8 @@ class GbObc2 final : public Potential, public NeighborConsumer {
     /// @param solute Relative solute permittivity.
     /// @param solvent Relative solvent permittivity.
     /// @param gamma ACE coefficient in kJ/mol/nm².
-    GbObc2(std::vector<double> radii, std::vector<double> scales,
-           Mode mode = Mode::NoCutoff, double cutoff = 0, double solute = 1,
-           double solvent = 78.3, double gamma = 2.25936);
+    GbObc2(std::vector<double> radii, std::vector<double> scales, Mode mode = Mode::NoCutoff, double cutoff = 0,
+           double solute = 1, double solvent = 78.3, double gamma = 2.25936);
     /// @brief Last Born radii.
     /// @return Run lengths in owned Frame row order, paired with radius_tags().
     std::span<const double> born_radii() const { return born_; }
@@ -44,9 +46,7 @@ class GbObc2 final : public Potential, public NeighborConsumer {
     double ace_energy() const { return ace_; }
     std::string name() const override { return "gb/obc2"; }
     double neighbor_cutoff() const override { return model_.cutoff; }
-    const NeighborConsumer* as_neighbor_consumer() const override {
-        return model_.cutoff > 0 ? this : nullptr;
-    }
+    const NeighborConsumer* as_neighbor_consumer() const override { return model_.cutoff > 0 ? this : nullptr; }
     void build(const BuildContext&) override;
     void launch(const LaunchContext&) override;
     void on_retrieve(const BuildContext&) override;

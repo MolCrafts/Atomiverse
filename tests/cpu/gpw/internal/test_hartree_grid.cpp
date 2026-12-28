@@ -17,8 +17,10 @@ using ATV::cpu::gpw::HartreeOnGrid;
 using ATV::cpu::gpw::make_uniform_grid;
 using ATV::cpu::gpw::UniformGrid;
 
-namespace {
-GridBasisFunction s_function(double alpha, const double c[3]) {
+namespace
+{
+GridBasisFunction s_function(double alpha, const double c[3])
+{
     GridPrimitive p;
     p.alpha = alpha;
     p.center[0] = c[0];
@@ -31,14 +33,14 @@ GridBasisFunction s_function(double alpha, const double c[3]) {
 
 // J_uv = integral phi_u V_H phi_v, with V_H from rho[P]. By construction the
 // Hartree energy satisfies E_H = 1/2 integral rho V_H = 1/2 Tr(P J).
-TEST(HartreeGrid, HartreeGridEnergyEqualsHalfTracePJ) {
+TEST(HartreeGrid, HartreeGridEnergyEqualsHalfTracePJ)
+{
     const double cell[3] = {12.0, 12.0, 12.0};
     UniformGrid grid = make_uniform_grid(cell, 300.0);
 
     const double cA[3] = {5.5, 6.0, 6.0};
     const double cB[3] = {6.5, 6.0, 6.0};
-    std::vector<GridBasisFunction> basis = {s_function(0.9, cA),
-                                            s_function(1.1, cB)};
+    std::vector<GridBasisFunction> basis = {s_function(0.9, cA), s_function(1.1, cB)};
     std::vector<double> P = {1.0, 0.2, 0.2, 0.8};
 
     HartreeOnGrid h = hartree_grid(grid, basis, P);
@@ -49,10 +51,8 @@ TEST(HartreeGrid, HartreeGridEnergyEqualsHalfTracePJ) {
         for (int v = 0; v < 2; ++v)
             trpj += P[u * 2 + v] * h.j_matrix[u * 2 + v];
 
-    EXPECT_NEAR(h.e_hartree, 0.5 * trpj,
-                1e-10 * std::max(1.0, std::abs(h.e_hartree)));
+    EXPECT_NEAR(h.e_hartree, 0.5 * trpj, 1e-10 * std::max(1.0, std::abs(h.e_hartree)));
     EXPECT_GT(h.e_hartree, 0.0); // Hartree self-repulsion is positive
     // J symmetric.
-    EXPECT_NEAR(h.j_matrix[1], h.j_matrix[2],
-                1e-12 * std::max(1.0, std::abs(h.j_matrix[1])));
+    EXPECT_NEAR(h.j_matrix[1], h.j_matrix[2], 1e-12 * std::max(1.0, std::abs(h.j_matrix[1])));
 }

@@ -48,10 +48,14 @@
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/scf_enums.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief Bondi van der Waals radius [Å] (Bondi, J. Phys. Chem. 68, 441
 ///        (1964)), with the common PCM **modified Bondi** hydrogen radius of
@@ -65,10 +69,12 @@ namespace internal {
 ///
 /// Positions and matrices are internal Hartree–Bohr units after construction
 /// (atoms enter in Bohr, as in `internal::IntegralWorkspace::atoms`).
-class Pcm {
+class Pcm
+{
   public:
     /// @brief Result of one density-dependent reaction-field update.
-    struct Result {
+    struct Result
+    {
         xt::xtensor<double, 2> V_pcm; ///< Reaction-field AO matrix [Hartree].
         double delta_g_el = 0;        ///< Electrostatic free energy ½ q·V
                                       ///< [Hartree].
@@ -88,8 +94,7 @@ class Pcm {
     /// @param model         Continuum model (default C-PCM).
     /// @throws std::invalid_argument on empty atoms, non-positive ε, unknown
     ///         Lebedev order, or unsupported element.
-    Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale = 1.2,
-        double x = 0.0, int lebedev_n = 302,
+    Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale = 1.2, double x = 0.0, int lebedev_n = 302,
         SolventModel model = SolventModel::CPCM);
 
     /// @brief Generate tesserae, factor the PCM kernel, and cache unit-charge
@@ -98,8 +103,7 @@ class Pcm {
     /// @param shells Cartesian AO shell list (engine convention).
     /// @param c2s    Optional Cartesian→spherical transform (n_cart × n_sph);
     ///               empty ⇒ keep matrices in the Cartesian AO basis.
-    void prepare(const std::vector<native::Shell>& shells,
-                 const xt::xtensor<double, 2>& c2s = {});
+    void prepare(const std::vector<native::Shell>& shells, const xt::xtensor<double, 2>& c2s = {});
 
     /// @brief Solve the continuum equation for the current total density and
     ///        contract the apparent surface charges into V_pcm.
@@ -122,20 +126,14 @@ class Pcm {
     [[nodiscard]] SolventModel model() const { return model_; }
 
     /// @brief Number of exposed tesserae after bury-delete (dimensionless).
-    [[nodiscard]] int n_tesserae() const {
-        return static_cast<int>(pos_.size());
-    }
+    [[nodiscard]] int n_tesserae() const { return static_cast<int>(pos_.size()); }
 
     /// @brief Apparent surface charges from the most recent `update` [e].
     ///        Empty until the first update.
-    [[nodiscard]] const std::vector<double>& last_charges() const {
-        return last_q_;
-    }
+    [[nodiscard]] const std::vector<double>& last_charges() const { return last_q_; }
 
     /// @brief Tessera positions [Bohr] (const view of the cavity surface).
-    [[nodiscard]] const std::vector<std::array<double, 3>>& positions() const {
-        return pos_;
-    }
+    [[nodiscard]] const std::vector<std::array<double, 3>>& positions() const { return pos_; }
 
     /// @brief Tessera areas a_k [Bohr²].
     [[nodiscard]] const std::vector<double>& areas() const { return area_; }

@@ -17,15 +17,18 @@
 using namespace ATV;
 using cpu::SpeciesDensityProfile;
 
-namespace {
+namespace
+{
 
 /// Two cations (type 1) at z = 1.5, 5.5; one anion (type 2) at z = 5.5.
 /// Box 10×10×10 → bin volume with 10 bins = 10·10·1 = 100 Å³.
-cpu::Frame three_ion_slab() {
+cpu::Frame three_ion_slab()
+{
     cpu::Frame f(3);
     const double zz[3] = {1.5, 5.5, 5.5};
     const int ty[3] = {1, 1, 2};
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         f.span(kAtom_x)[i] = 5.0;
         f.span(kAtom_y)[i] = 5.0;
         f.span(kAtom_z)[i] = zz[i];
@@ -40,26 +43,19 @@ cpu::Frame three_ion_slab() {
 
 } // namespace
 
-TEST(SpeciesDensityProfile,
-     ConstructorRejectsNoSpeciesNonPositiveBinsOrEmptyWindow) {
-    EXPECT_THROW(SpeciesDensityProfile({1, 2, 1}, 10, 0, 10),
-                 std::invalid_argument);
-    EXPECT_THROW(SpeciesDensityProfile({1}, 10, 0,
-                                       std::numeric_limits<double>::infinity()),
-                 std::invalid_argument);
-    EXPECT_THROW(SpeciesDensityProfile({}, 10, 0.0, 10.0),
-                 std::invalid_argument);
-    EXPECT_THROW(SpeciesDensityProfile({1}, 0, 0.0, 10.0),
-                 std::invalid_argument);
-    EXPECT_THROW(SpeciesDensityProfile({1}, -3, 0.0, 10.0),
-                 std::invalid_argument);
-    EXPECT_THROW(SpeciesDensityProfile({1}, 10, 5.0, 5.0),
-                 std::invalid_argument);
-    EXPECT_THROW(SpeciesDensityProfile({1}, 10, 6.0, 5.0),
-                 std::invalid_argument);
+TEST(SpeciesDensityProfile, ConstructorRejectsNoSpeciesNonPositiveBinsOrEmptyWindow)
+{
+    EXPECT_THROW(SpeciesDensityProfile({1, 2, 1}, 10, 0, 10), std::invalid_argument);
+    EXPECT_THROW(SpeciesDensityProfile({1}, 10, 0, std::numeric_limits<double>::infinity()), std::invalid_argument);
+    EXPECT_THROW(SpeciesDensityProfile({}, 10, 0.0, 10.0), std::invalid_argument);
+    EXPECT_THROW(SpeciesDensityProfile({1}, 0, 0.0, 10.0), std::invalid_argument);
+    EXPECT_THROW(SpeciesDensityProfile({1}, -3, 0.0, 10.0), std::invalid_argument);
+    EXPECT_THROW(SpeciesDensityProfile({1}, 10, 5.0, 5.0), std::invalid_argument);
+    EXPECT_THROW(SpeciesDensityProfile({1}, 10, 6.0, 5.0), std::invalid_argument);
 }
 
-TEST(SpeciesDensityProfile, LaunchBinsInstantaneousDensityPerSpecies) {
+TEST(SpeciesDensityProfile, LaunchBinsInstantaneousDensityPerSpecies)
+{
     auto f = three_ion_slab();
     SpeciesDensityProfile obs({1, 2}, /*n_bins=*/10, /*z_min=*/0.0,
                               /*z_max=*/10.0);
@@ -86,7 +82,8 @@ TEST(SpeciesDensityProfile, LaunchBinsInstantaneousDensityPerSpecies) {
     EXPECT_EQ(obs.binned_count(1), 1);
 }
 
-TEST(SpeciesDensityProfile, LaunchExcludesAtomsOutsideWindow) {
+TEST(SpeciesDensityProfile, LaunchExcludesAtomsOutsideWindow)
+{
     auto f = three_ion_slab();
     // Window [3, 8): the z=1.5 cation falls outside.
     SpeciesDensityProfile obs({1, 2}, /*n_bins=*/5, /*z_min=*/3.0,
@@ -102,7 +99,8 @@ TEST(SpeciesDensityProfile, LaunchExcludesAtomsOutsideWindow) {
     EXPECT_NEAR(obs.density(1)[2], 0.01, 1e-15);
 }
 
-TEST(SpeciesDensityProfile, LaunchAccumulatesRunMeanDensity) {
+TEST(SpeciesDensityProfile, LaunchAccumulatesRunMeanDensity)
+{
     auto f = three_ion_slab();
     SpeciesDensityProfile obs({1}, /*n_bins=*/10, /*z_min=*/0.0,
                               /*z_max=*/10.0);
@@ -129,7 +127,8 @@ TEST(SpeciesDensityProfile, LaunchAccumulatesRunMeanDensity) {
 
 // Reset clears the run mean; the instantaneous profile of the last launch
 // survives.
-TEST(SpeciesDensityProfile, ResetClearsRunMeanButKeepsInstantaneousDensity) {
+TEST(SpeciesDensityProfile, ResetClearsRunMeanButKeepsInstantaneousDensity)
+{
     auto f = three_ion_slab();
     SpeciesDensityProfile obs({1}, /*n_bins=*/10, /*z_min=*/0.0,
                               /*z_max=*/10.0);
@@ -147,7 +146,8 @@ TEST(SpeciesDensityProfile, ResetClearsRunMeanButKeepsInstantaneousDensity) {
     EXPECT_NEAR(obs.density(0)[5], 0.01, 1e-15);
 }
 
-TEST(SpeciesDensityProfile, LaunchNormalizesDensityToBinnedCountOverVolume) {
+TEST(SpeciesDensityProfile, LaunchNormalizesDensityToBinnedCountOverVolume)
+{
     auto f = three_ion_slab();
     SpeciesDensityProfile obs({1, 2}, /*n_bins=*/20, /*z_min=*/0.0,
                               /*z_max=*/10.0);
@@ -156,16 +156,17 @@ TEST(SpeciesDensityProfile, LaunchNormalizesDensityToBinnedCountOverVolume) {
     obs.launch(lc);
 
     const double area_dz = 10.0 * 10.0 * obs.dz();
-    for (std::size_t s = 0; s < obs.n_species(); ++s) {
+    for (std::size_t s = 0; s < obs.n_species(); ++s)
+    {
         double n_from_profile = 0.0;
         for (int i = 0; i < obs.n_bins(); ++i)
             n_from_profile += obs.density(s)[i] * area_dz;
-        EXPECT_NEAR(n_from_profile, static_cast<double>(obs.binned_count(s)),
-                    1e-12);
+        EXPECT_NEAR(n_from_profile, static_cast<double>(obs.binned_count(s)), 1e-12);
     }
 }
 
-TEST(SpeciesDensityProfile, LaunchRejectsMissingBoxWithoutChangingSample) {
+TEST(SpeciesDensityProfile, LaunchRejectsMissingBoxWithoutChangingSample)
+{
     auto f = three_ion_slab();
     SpeciesDensityProfile obs({1}, 10, 0, 10);
     cpu::Context ctx;

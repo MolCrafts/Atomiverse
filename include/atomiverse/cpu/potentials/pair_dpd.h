@@ -13,8 +13,10 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Dissipative particle dynamics pair force (Groot–Warren 1997).
 ///
@@ -47,7 +49,8 @@ namespace cpu {
 ///
 /// The pair key uses the sorted global atom tags, so sorting and spatial
 /// decomposition preserve the stochastic realization.
-class PairDpd : public Pair, public cpu::TimestepConsumer {
+class PairDpd : public Pair, public cpu::TimestepConsumer
+{
   public:
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
@@ -72,13 +75,12 @@ class PairDpd : public Pair, public cpu::TimestepConsumer {
     /// @brief The per-type `a_matrix` form also reads the neighbour's
     /// force-field type.
     static constexpr std::array kTypedGhosts = {
-        GhostField::read_stable(kAtom_tag, "PairDpd"),
-        GhostField::read_each_step(kAtom_vx, "PairDpd"),
-        GhostField::read_each_step(kAtom_vy, "PairDpd"),
-        GhostField::read_each_step(kAtom_vz, "PairDpd"),
+        GhostField::read_stable(kAtom_tag, "PairDpd"),   GhostField::read_each_step(kAtom_vx, "PairDpd"),
+        GhostField::read_each_step(kAtom_vy, "PairDpd"), GhostField::read_each_step(kAtom_vz, "PairDpd"),
         GhostField::read_stable(kAtom_type, "PairDpd"),
     };
-    std::span<const GhostField> declare_ghosts() const override {
+    std::span<const GhostField> declare_ghosts() const override
+    {
         if (!a_mat_.empty())
             return kTypedGhosts;
         return kGhosts;
@@ -99,8 +101,7 @@ class PairDpd : public Pair, public cpu::TimestepConsumer {
     /// @param seed        Random-stream seed (dimensionless).
     /// @throws std::invalid_argument on `cutoff <= 0`, `dt <= 0`,
     ///         `temperature <= 0` or `gamma < 0`.
-    PairDpd(double a, double gamma, double temperature, double cutoff,
-            double dt, std::uint64_t seed = 1);
+    PairDpd(double a, double gamma, double temperature, double cutoff, double dt, std::uint64_t seed = 1);
 
     /// @brief Multi-component: a per-type-pair amplitude matrix.
     ///
@@ -121,8 +122,7 @@ class PairDpd : public Pair, public cpu::TimestepConsumer {
     /// @throws std::invalid_argument on the same parameter ranges as the
     ///         single-type constructor, on an empty `a_matrix`, or on a
     ///         non-square one.
-    PairDpd(std::vector<std::vector<double>> a_matrix, double gamma,
-            double temperature, double cutoff, double dt,
+    PairDpd(std::vector<std::vector<double>> a_matrix, double gamma, double temperature, double cutoff, double dt,
             std::uint64_t seed = 1);
 
     std::string name() const override { return "dpd"; }
@@ -140,17 +140,13 @@ class PairDpd : public Pair, public cpu::TimestepConsumer {
     /// @param step Signed stream offset [steps].
     void set_step(BigInt step) { stream_origin_ = step; }
 
-    const NeighborConsumer* as_neighbor_consumer() const final {
-        return nullptr;
-    }
+    const NeighborConsumer* as_neighbor_consumer() const final { return nullptr; }
 
     /// @brief Forget the walk's cached row partition.
     void build(const BuildContext&) override { loop_.reset(); }
 
     /// @brief Restore the constructor noise scale for the next single point.
-    void destroy(const DestroyContext&) override {
-        inv_sqrt_dt_ = single_point_scale_;
-    }
+    void destroy(const DestroyContext&) override { inv_sqrt_dt_ = single_point_scale_; }
 
   protected:
     void compute(const LaunchContext& ctx) override;

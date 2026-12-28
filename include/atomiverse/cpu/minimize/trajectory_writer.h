@@ -25,9 +25,12 @@
 #include "atomiverse/cpu/component/recorder.h"
 #include "atomiverse/cpu/record/xyz.h"
 
-namespace ATV {
-namespace cpu {
-namespace minimizer {
+namespace ATV
+{
+namespace cpu
+{
+namespace minimizer
+{
 
 /// @brief Append the current geometry to an XYZ file each step.
 ///
@@ -47,7 +50,8 @@ namespace minimizer {
 /// MPI-aware: under multi-rank every rank joins a collective owner gather
 /// (`md::mpi::gather_for_root_io`, which enters `gather_to_root` tag-ordered)
 /// and only rank 0 writes the complete geometry.
-class TrajectoryWriter : public cpu::Recorder {
+class TrajectoryWriter : public cpu::Recorder
+{
   public:
     /// @brief Construct.
     /// @param filename Output XYZ path (appended; existing file is overwritten
@@ -65,7 +69,8 @@ class TrajectoryWriter : public cpu::Recorder {
 
     /// @brief Default binding: at the end of each optimizer iteration.
     /// @return One binding on `minimizer::Phase::end_of_step` (order 0).
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::end_of_step, 0)};
     }
 

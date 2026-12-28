@@ -20,14 +20,17 @@
 
 using namespace ATV;
 
-TEST(TranslateMove, ConstructorRejectsNonPositiveDelta) {
+TEST(TranslateMove, ConstructorRejectsNonPositiveDelta)
+{
     EXPECT_THROW((cpu::mc::TranslateMove{0.0}), std::invalid_argument);
     EXPECT_THROW((cpu::mc::TranslateMove{-0.1}), std::invalid_argument);
 }
 
-TEST(TranslateMove, LaunchDisplacesOneAtomAndRecordsPatch) {
+TEST(TranslateMove, LaunchDisplacesOneAtomAndRecordsPatch)
+{
     cpu::Frame frame(3);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         frame.span(ATV::kAtom_x)[i] = static_cast<double>(i);
         frame.span(ATV::kAtom_y)[i] = 0.0;
         frame.span(ATV::kAtom_z)[i] = 0.0;
@@ -58,18 +61,13 @@ TEST(TranslateMove, LaunchDisplacesOneAtomAndRecordsPatch) {
 
     // Displacement is within the symmetric box [-δ, δ] per axis (the box is
     // degenerate here, so no wrap interferes with the bound).
-    EXPECT_LE(
-        std::abs(frame.span(ATV::kAtom_x)[i] - before.span(ATV::kAtom_x)[i]),
-        0.5);
-    EXPECT_LE(
-        std::abs(frame.span(ATV::kAtom_y)[i] - before.span(ATV::kAtom_y)[i]),
-        0.5);
-    EXPECT_LE(
-        std::abs(frame.span(ATV::kAtom_z)[i] - before.span(ATV::kAtom_z)[i]),
-        0.5);
+    EXPECT_LE(std::abs(frame.span(ATV::kAtom_x)[i] - before.span(ATV::kAtom_x)[i]), 0.5);
+    EXPECT_LE(std::abs(frame.span(ATV::kAtom_y)[i] - before.span(ATV::kAtom_y)[i]), 0.5);
+    EXPECT_LE(std::abs(frame.span(ATV::kAtom_z)[i] - before.span(ATV::kAtom_z)[i]), 0.5);
 
     // Only atom i moved; the others are untouched.
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < 3; ++k)
+    {
         if (k == i)
             continue;
         EXPECT_EQ(frame.span(ATV::kAtom_x)[k], before.span(ATV::kAtom_x)[k]);
@@ -81,16 +79,15 @@ TEST(TranslateMove, LaunchDisplacesOneAtomAndRecordsPatch) {
 // The wrap back into the cell counts its lattice translation into the image
 // (LAMMPS Domain::pbc), so r + H·image moves by exactly the proposed
 // displacement; a rejected move (rollback) restores position AND image.
-TEST(TranslateMove, LaunchCountsWrapIntoImageAndRollbackRestoresIt) {
+TEST(TranslateMove, LaunchCountsWrapIntoImageAndRollbackRestoresIt)
+{
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(4.0);
     frame.span(ATV::kAtom_x)[0] = 0.05;
     frame.span(ATV::kAtom_y)[0] = 3.95;
     frame.span(ATV::kAtom_z)[0] = 2.0;
     auto unwrapped = [&](int a) {
-        const double r[3] = {frame.span(ATV::kAtom_x)[0],
-                             frame.span(ATV::kAtom_y)[0],
-                             frame.span(ATV::kAtom_z)[0]};
+        const double r[3] = {frame.span(ATV::kAtom_x)[0], frame.span(ATV::kAtom_y)[0], frame.span(ATV::kAtom_z)[0]};
         return r[a] + 4.0 * frame.span(ATV::kAtom_image)(0, a);
     };
 
@@ -104,10 +101,12 @@ TEST(TranslateMove, LaunchCountsWrapIntoImageAndRollbackRestoresIt) {
     cpu::LaunchContext lctx{ctx, frame, /*stage=*/0, /*step=*/0};
 
     int crossed = 0, restored = 0;
-    for (int trial = 0; trial < 64; ++trial) {
+    for (int trial = 0; trial < 64; ++trial)
+    {
         double u0[3], r0[3];
         ATV::ImageInt n0[3];
-        for (int a = 0; a < 3; ++a) {
+        for (int a = 0; a < 3; ++a)
+        {
             u0[a] = unwrapped(a);
             n0[a] = frame.span(ATV::kAtom_image)(0, a);
         }
@@ -116,13 +115,14 @@ TEST(TranslateMove, LaunchCountsWrapIntoImageAndRollbackRestoresIt) {
         r0[2] = frame.span(ATV::kAtom_z)[0];
         mv.launch(lctx);
         bool image_moved = false;
-        for (int a = 0; a < 3; ++a) {
-            EXPECT_LE(std::abs(unwrapped(a) - u0[a]), kDelta + 1e-12)
-                << "trial " << trial << " axis " << a;
+        for (int a = 0; a < 3; ++a)
+        {
+            EXPECT_LE(std::abs(unwrapped(a) - u0[a]), kDelta + 1e-12) << "trial " << trial << " axis " << a;
             image_moved |= frame.span(ATV::kAtom_image)(0, a) != n0[a];
         }
         crossed += image_moved ? 1 : 0;
-        if (image_moved && restored < 4) { // reject: everything comes back
+        if (image_moved && restored < 4)
+        { // reject: everything comes back
             txn.rollback(frame);
             ++restored;
             EXPECT_EQ(frame.span(ATV::kAtom_x)[0], r0[0]);
@@ -136,7 +136,8 @@ TEST(TranslateMove, LaunchCountsWrapIntoImageAndRollbackRestoresIt) {
     EXPECT_EQ(restored, 4);
 }
 
-TEST(TranslateMove, LaunchSkipsBootstrapPass) {
+TEST(TranslateMove, LaunchSkipsBootstrapPass)
+{
     cpu::Frame frame(2);
     frame.span(ATV::kAtom_x)[0] = 0.0;
     frame.span(ATV::kAtom_x)[1] = 4.0;
@@ -157,7 +158,8 @@ TEST(TranslateMove, LaunchSkipsBootstrapPass) {
     EXPECT_EQ(frame.span(ATV::kAtom_x)[1], before.span(ATV::kAtom_x)[1]);
 }
 
-TEST(TranslateMove, LaunchProposesNothingOnEmptyFrame) {
+TEST(TranslateMove, LaunchProposesNothingOnEmptyFrame)
+{
     // GCMC can empty the cell (μ very negative), and the shared MoveSelector
     // still hands the trial to TranslateMove. With `nlocal() == 0` the move has
     // no atom to pick: it must stamp `Verb::None` — the same "empty proposal"
@@ -195,7 +197,8 @@ TEST(TranslateMove, LaunchProposesNothingOnEmptyFrame) {
     EXPECT_EQ(frame.nlocal(), 0); // and the population is untouched
 }
 
-TEST(TranslateMove, LaunchProposesNothingOnEmptiedFrameWithSpareCapacity) {
+TEST(TranslateMove, LaunchProposesNothingOnEmptiedFrameWithSpareCapacity)
+{
     // The shape GCMC actually reaches: the chain grew the frame, then deleted
     // its way down to N = 0, so `capacity() > 0` while `nlocal() == 0` and row
     // 0 still holds the last deleted atom's stale data.

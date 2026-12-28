@@ -6,8 +6,10 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 class Frame;
 struct Context;
@@ -46,8 +48,7 @@ void publish_global_dof(Context& ctx, const Frame& frame, int n_constraints);
 ///        while `ctx` is used (the view points into it).
 /// @param known False when the tallies could not be formed (no `type`
 ///        column with constraints present); published as unknown.
-void publish_constraints_by_type(Context& ctx, std::vector<BigInt>& tallies,
-                                 bool known);
+void publish_constraints_by_type(Context& ctx, std::vector<BigInt>& tallies, bool known);
 
 } // namespace cpu
 } // namespace ATV

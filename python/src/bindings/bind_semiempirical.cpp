@@ -55,15 +55,18 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// @brief AM1 energy and charges; the MPI launcher dispatches a task.
 ///
 /// The task solves on the worker ranks, so only the Frame receives results
 /// there and the `last_*()` accessors read as empty.
-void run_am1(cpu::semiempirical::AM1& method, nb::object frame_obj) {
+void run_am1(cpu::semiempirical::AM1& method, nb::object frame_obj)
+{
 #ifdef ATV_HAS_MPI
-    if (cpu::task::LauncherGate{}.active()) {
+    if (cpu::task::LauncherGate{}.active())
+    {
         if (method.sto6g)
             throw std::runtime_error("AM1 with STO-6G overlaps requires "
                                      "a local run");
@@ -77,9 +80,7 @@ void run_am1(cpu::semiempirical::AM1& method, nb::object frame_obj) {
         p.energy_tol = method.energy_tol;
         const std::string profile{units::frame_profile(work)};
         const auto reference = units::reduced_reference(work);
-        const auto task_style = profile == "electronic"
-                                    ? units::Style::metal
-                                    : units::frame_style(work);
+        const auto task_style = profile == "electronic" ? units::Style::metal : units::frame_style(work);
         const bool convert = profile != units::style_name(task_style);
         cpu::task::TaskSpec spec{cpu::task::SinglePointTask{p, task_style}};
         cpu::Frame result(0);
@@ -88,20 +89,14 @@ void run_am1(cpu::semiempirical::AM1& method, nb::object frame_obj) {
             nb::gil_scoped_release release;
             cpu::task::TaskDispatcher dispatcher(MPI_COMM_WORLD);
             result =
-                dispatcher
-                    .dispatch(spec,
-                              convert ? units::convert(
-                                            work, units::style_name(task_style))
-                                      : work)
-                    .frame;
+                dispatcher.dispatch(spec, convert ? units::convert(work, units::style_name(task_style)) : work).frame;
             if (convert)
                 result = units::convert(std::move(result), profile, reference);
         }
         // The task also computes forces. run() leaves those of the Frame.
         for (auto key : {kEnergy, kEnergyElectronic})
             work.meta.get(key) = result.meta.get(key);
-        std::copy_n(result.span(kAtom_charge).data(), work.nlocal(),
-                    work.span(kAtom_charge).data());
+        std::copy_n(result.span(kAtom_charge).data(), work.nlocal(), work.span(kAtom_charge).data());
         publish_energy(work, *frame);
         return;
     }
@@ -110,25 +105,20 @@ void run_am1(cpu::semiempirical::AM1& method, nb::object frame_obj) {
 }
 
 template <class Method, class... Base>
-void bind_gfn1(nb::module_& m, const char* name, const char* device) {
-    nb::class_<Method, Base...> cls(
-        m, name,
-        "Molecular GFN1-xTB for H/C/N/O. The energy is "
-        "the electronic Helmholtz free energy.");
+void bind_gfn1(nb::module_& m, const char* name, const char* device)
+{
+    nb::class_<Method, Base...> cls(m, name,
+                                    "Molecular GFN1-xTB for H/C/N/O. The energy is "
+                                    "the electronic Helmholtz free energy.");
     cls.def_prop_ro("device", [device](const Method&) { return device; })
-        .def(nb::init<int, int, double>(), nb::arg("charge") = 0,
-             nb::arg("multiplicity") = 1,
+        .def(nb::init<int, int, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
              nb::arg("electronic_temperature") = 0.)
         .def_ro("charge", &Method::charge)
-        .def_ro("multiplicity", &Method::multiplicity,
-                "One plus the unpaired electron count. CUDA requires one.")
-        .def_ro("electronic_temperature", &Method::electronic_temperature,
-                "Electronic temperature in kelvin.")
-        .def_rw("scc_tol", &Method::scc_tol,
-                "Maximum shell residual in electrons.")
+        .def_ro("multiplicity", &Method::multiplicity, "One plus the unpaired electron count. CUDA requires one.")
+        .def_ro("electronic_temperature", &Method::electronic_temperature, "Electronic temperature in kelvin.")
+        .def_rw("scc_tol", &Method::scc_tol, "Maximum shell residual in electrons.")
         .def_rw("max_scc", &Method::max_scc, "SCC iteration limit.")
-        .def_rw("mix_beta", &Method::mix_beta,
-                "Charge mixing fraction in (0, 1].");
+        .def_rw("mix_beta", &Method::mix_beta, "Charge mixing fraction in (0, 1].");
     bind_entries(cls);
     bind_last_results(cls);
     bind_last_scc(cls);
@@ -136,24 +126,21 @@ void bind_gfn1(nb::module_& m, const char* name, const char* device) {
 }
 
 template <class AM1BCCCharges>
-void bind_bcc(nb::module_& m, const char* name) {
+void bind_bcc(nb::module_& m, const char* name)
+{
     using cpu::semiempirical::AM1;
     // Molecular charge models accept the chemical graph, not a compute Frame.
-    nb::class_<AM1BCCCharges>(
-        m, name,
-        "AM1-BCC or ABCG2 charges at the molecule's current geometry. "
-        "assign(molecule) returns an owned float64 array in graph atom order "
-        "without modifying the input molpy.Atomistic. Geometry optimization "
-        "is a separate operation; correction is independent of GAFF "
-        "generation.")
-        .def(nb::init<AM1, std::string_view>(), nb::arg("method") = AM1{},
-             nb::arg("correction") = "bcc")
+    nb::class_<AM1BCCCharges>(m, name,
+                              "AM1-BCC or ABCG2 charges at the molecule's current geometry. "
+                              "assign(molecule) returns an owned float64 array in graph atom order "
+                              "without modifying the input molpy.Atomistic. Geometry optimization "
+                              "is a separate operation; correction is independent of GAFF "
+                              "generation.")
+        .def(nb::init<AM1, std::string_view>(), nb::arg("method") = AM1{}, nb::arg("correction") = "bcc")
         .def(
             "assign",
-            [](AM1BCCCharges& self, nb::object molecule,
-               const std::string& source_units, nb::object reference) {
-                auto atomistic =
-                    nb::module_::import_("molpy").attr("Atomistic");
+            [](AM1BCCCharges& self, nb::object molecule, const std::string& source_units, nb::object reference) {
+                auto atomistic = nb::module_::import_("molpy").attr("Atomistic");
                 if (!nb::isinstance(molecule, atomistic))
                     throw nb::type_error("AM1BCCCharges.assign expects a "
                                          "molpy.Atomistic molecular graph");
@@ -161,28 +148,25 @@ void bind_bcc(nb::module_& m, const char* name) {
                 // 0.0, which would put that atom at the origin silently.
                 // Refuse on the graph, before the frame exists.
                 std::size_t index = 0;
-                for (nb::handle atom : molecule.attr("atoms")) {
+                for (nb::handle atom : molecule.attr("atoms"))
+                {
                     nb::object keys = atom.attr("keys")();
                     for (const char* axis : {"x", "y", "z"})
                         if (!nb::cast<bool>(keys.attr("__contains__")(axis)))
-                            throw nb::value_error(
-                                ("AM1BCCCharges: atom " + std::to_string(index)
-                                 + " has no '" + axis
-                                 + "' coordinate [A]; every atom needs x, y "
-                                   "and z")
-                                    .c_str());
+                            throw nb::value_error(("AM1BCCCharges: atom " + std::to_string(index) + " has no '" + axis +
+                                                   "' coordinate [A]; every atom needs x, y "
+                                                   "and z")
+                                                      .c_str());
                     ++index;
                 }
                 auto frame = molecule.attr("to_frame")();
                 // A coordinate an atom lacks is a null cell of its column;
                 // the native frame would read it as 0, so refuse it here.
                 nb::object atoms = frame.attr("__getitem__")("atoms");
-                for (const char* axis : {"x", "y", "z"}) {
+                for (const char* axis : {"x", "y", "z"})
+                {
                     // An absent column is refused natively, by name.
-                    if (PyObject_IsTrue(atoms.attr("keys")()
-                                            .attr("__contains__")(axis)
-                                            .ptr())
-                        != 1)
+                    if (PyObject_IsTrue(atoms.attr("keys")().attr("__contains__")(axis).ptr()) != 1)
                         continue;
                     nb::object mask = atoms.attr("validity")(axis);
                     if (mask.is_none())
@@ -190,13 +174,11 @@ void bind_bcc(nb::module_& m, const char* name) {
                     for (nb::handle held : mask)
                         if (PyObject_IsTrue(held.ptr()) != 1)
                             throw nb::value_error(
-                                (std::string("AM1BCCCharges: coordinate atoms.")
-                                 + axis + " is missing on some atoms")
+                                (std::string("AM1BCCCharges: coordinate atoms.") + axis + " is missing on some atoms")
                                     .c_str());
                 }
                 nb::module_::import_("atomiverse.units")
-                    .attr("annotate")(frame, source_units,
-                                      nb::arg("reference") = reference);
+                    .attr("annotate")(frame, source_units, nb::arg("reference") = reference);
                 auto transport = borrow_molpy_frame(frame);
                 std::vector<double> charges;
                 {
@@ -205,14 +187,12 @@ void bind_bcc(nb::module_& m, const char* name) {
                 }
                 return to_vector_array(charges);
             },
-            nb::arg("molecule"), nb::arg("units") = "electronic",
-            nb::arg("reference") = nb::none(),
+            nb::arg("molecule"), nb::arg("units") = "electronic", nb::arg("reference") = nb::none(),
             "Return partial charges [source charge units] in molecule atom "
             "order without "
             "mutation. "
             "Requires a complete molpy.Atomistic with x/y/z coordinates [A].")
-        .def("last_am1_result", &AM1BCCCharges::last_am1_result,
-             nb::rv_policy::reference_internal,
+        .def("last_am1_result", &AM1BCCCharges::last_am1_result, nb::rv_policy::reference_internal,
              "AM1 result before equivalencing and correction; borrowed.")
         .def_prop_ro("correction", &AM1BCCCharges::correction)
         .def("needs_equivalencing", &AM1BCCCharges::needs_equivalencing);
@@ -220,7 +200,8 @@ void bind_bcc(nb::module_& m, const char* name) {
 
 } // namespace
 
-void bind_semiempirical(nb::module_& m) {
+void bind_semiempirical(nb::module_& m)
+{
     using cpu::semiempirical::AM1;
     using cpu::semiempirical::AM1BCCCharges;
     using cpu::semiempirical::AM1Result;
@@ -243,23 +224,19 @@ void bind_semiempirical(nb::module_& m) {
     bind_nddo_method<cpu::semiempirical::PM3>(m, "PM3", "cpu");
 
     // ── AM1Result (= NDDOResult) ──
-    nb::class_<AM1Result>(m, "AM1Result",
-                          "Converged AM1 solve results (read-only).")
+    nb::class_<AM1Result>(m, "AM1Result", "Converged AM1 solve results (read-only).")
         .def_ro("converged", &AM1Result::converged,
                 "True only when both density_tol and energy_tol are met. "
                 "Failed calculations clear convergence and do not publish "
                 "Frame results.")
-        .def_ro("iterations", &AM1Result::iterations,
-                "SCF iterations performed.")
-        .def_ro("electronic_energy_hartree",
-                &AM1Result::electronic_energy_hartree,
+        .def_ro("iterations", &AM1Result::iterations, "SCF iterations performed.")
+        .def_ro("electronic_energy_hartree", &AM1Result::electronic_energy_hartree,
                 "Total energy [Hartree] — electrons plus core-core "
                 "repulsion, i.e. the SAME quantity as total_energy_ev in the "
                 "atomic unit of energy (1 Hartree = 27.211386 eV). The field "
                 "name says 'electronic' for historical reasons; it is not an "
                 "electrons-only energy.")
-        .def_ro("heat_of_formation_kcal_mol",
-                &AM1Result::heat_of_formation_kcal_mol,
+        .def_ro("heat_of_formation_kcal_mol", &AM1Result::heat_of_formation_kcal_mol,
                 "Heat of formation [kcal/mol]: the energy released or "
                 "consumed in forming this molecule from its elements in their "
                 "standard states — the quantity AM1 was parameterized "
@@ -279,8 +256,7 @@ void bind_semiempirical(nb::module_& m) {
                 "Nuclear forces [eV/A], flat (fx0, fy0, fz0, fx1, ...) over "
                 "3 * n_atoms. Empty until a force evaluation ran on THIS "
                 "object. Energy-only run() clears this channel.")
-        .def_ro("reference", &AM1Result::reference,
-                "Literature reference for the parameterization.");
+        .def_ro("reference", &AM1Result::reference, "Literature reference for the parameterization.");
 
     // Both method aliases refer to the one canonical NDDOResult C++ type.
     m.attr("RM1Result") = m.attr("AM1Result");
@@ -292,26 +268,22 @@ void bind_semiempirical(nb::module_& m) {
     bind_bcc<cuda::semiempirical::AM1BCCCharges>(m, "_CudaAM1BCCCharges");
 #endif
 
-    nb::class_<GFN0, cpu::Component> gfn0(
-        m, "GFN0",
-        "Non-SCC GFN0-xTB for isolated closed-shell H/C/N/O molecules with "
-        "integer occupations. Pass the net charge in e. Every evaluation "
-        "replaces the atom charges with Hamiltonian EEQ charges (e).");
-    gfn0.def(nb::init<int>(), nb::arg("charge") = 0)
-        .def_ro("charge", &GFN0::charge, "Net molecular charge (e).");
+    nb::class_<GFN0, cpu::Component> gfn0(m, "GFN0",
+                                          "Non-SCC GFN0-xTB for isolated closed-shell H/C/N/O molecules with "
+                                          "integer occupations. Pass the net charge in e. Every evaluation "
+                                          "replaces the atom charges with Hamiltonian EEQ charges (e).");
+    gfn0.def(nb::init<int>(), nb::arg("charge") = 0).def_ro("charge", &GFN0::charge, "Net molecular charge (e).");
     bind_entries(gfn0);
     bind_last_results(gfn0);
 
     using cpu::semiempirical::IPEA;
-    nb::class_<IPEA, cpu::Component> ipea(
-        m, "IPEA",
-        "Closed-shell H/C/N/O IPEA-xTB. SCC failure raises RuntimeError. Set "
-        "compute_vip or compute_vea for the vertical ionization energy or "
-        "electron affinity. For isolated NVE dynamics pass the method to "
-        "MD.set_evaluator, for vibrations to Hessian.set_evaluator, which "
-        "copies the ground-state settings.");
-    ipea.def(nb::init<int, int>(), nb::arg("charge") = 0,
-             nb::arg("multiplicity") = 1)
+    nb::class_<IPEA, cpu::Component> ipea(m, "IPEA",
+                                          "Closed-shell H/C/N/O IPEA-xTB. SCC failure raises RuntimeError. Set "
+                                          "compute_vip or compute_vea for the vertical ionization energy or "
+                                          "electron affinity. For isolated NVE dynamics pass the method to "
+                                          "MD.set_evaluator, for vibrations to Hessian.set_evaluator, which "
+                                          "copies the ground-state settings.");
+    ipea.def(nb::init<int, int>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1)
         .def_ro("charge", &IPEA::charge)
         .def_ro("multiplicity", &IPEA::multiplicity)
         .def_rw("compute_vip", &IPEA::compute_vip)
@@ -329,41 +301,34 @@ void bind_semiempirical(nb::module_& m) {
     bind_last_results(ipea);
     bind_last_scc(ipea);
 
-    nb::class_<DFTB0, cpu::Component> dftb0(
-        m, "DFTB0",
-        "Non-SCC mio-1-1 tight binding for neutral closed-shell CHNO "
-        "molecules.");
+    nb::class_<DFTB0, cpu::Component> dftb0(m, "DFTB0",
+                                            "Non-SCC mio-1-1 tight binding for neutral closed-shell CHNO "
+                                            "molecules.");
     dftb0.def(nb::init<>());
     bind_entries(dftb0);
     bind_last_results(dftb0);
 
     using cpu::semiempirical::GFN2;
-    nb::class_<GFN2, cpu::Component> gfn2(
-        m, "GFN2", "Closed-shell molecular GFN2-xTB for H/C/N/O/F.");
+    nb::class_<GFN2, cpu::Component> gfn2(m, "GFN2", "Closed-shell molecular GFN2-xTB for H/C/N/O/F.");
     gfn2.def(nb::init<int>(), nb::arg("charge") = 0)
         .def_ro("charge", &GFN2::charge, "Net molecular charge [e].")
-        .def_rw("scc_tol", &GFN2::scc_tol,
-                "Maximum population and multipole change in atomic units.")
-        .def_rw("max_scc", &GFN2::max_scc,
-                "SCC iteration limit. Exhaustion raises RuntimeError.")
-        .def_rw("mix_beta", &GFN2::mix_beta,
-                "Anderson mixing factor in (0, 1].");
+        .def_rw("scc_tol", &GFN2::scc_tol, "Maximum population and multipole change in atomic units.")
+        .def_rw("max_scc", &GFN2::max_scc, "SCC iteration limit. Exhaustion raises RuntimeError.")
+        .def_rw("mix_beta", &GFN2::mix_beta, "Anderson mixing factor in (0, 1].");
     bind_entries(gfn2);
     bind_last_results(gfn2);
     bind_last_scc(gfn2);
 
     // ── SCC-DFTB2 ─────────────────────────────────────────────────────
-    nb::enum_<DftbBoundary>(
-        m, "DftbBoundary",
-        "Cluster or lattice Hamiltonian — an isolated molecule or a "
-        "supercell. These are DIFFERENT Hamiltonians, not an approximation of "
-        "one another: under `lattice` the second-order term carries the "
-        "Ewald-summed 1/R interaction of every periodic image, which does not "
-        "vanish for a neutral cell because the charge distribution still has "
-        "a dipole. A large empty box is therefore NOT a way to get an "
-        "isolated molecule.")
-        .value("cluster", DftbBoundary::cluster,
-               "Isolated molecule: no lattice images anywhere.")
+    nb::enum_<DftbBoundary>(m, "DftbBoundary",
+                            "Cluster or lattice Hamiltonian — an isolated molecule or a "
+                            "supercell. These are DIFFERENT Hamiltonians, not an approximation of "
+                            "one another: under `lattice` the second-order term carries the "
+                            "Ewald-summed 1/R interaction of every periodic image, which does not "
+                            "vanish for a neutral cell because the charge distribution still has "
+                            "a dipole. A large empty box is therefore NOT a way to get an "
+                            "isolated molecule.")
+        .value("cluster", DftbBoundary::cluster, "Isolated molecule: no lattice images anywhere.")
         .value("lattice", DftbBoundary::lattice,
                "3-D lattice: image-summed H0/S/repulsive and an Ewald-summed "
                "charge kernel.");
@@ -386,25 +351,21 @@ void bind_semiempirical(nb::module_& m) {
                "has no lattice sum, so it rejects boundary=lattice and any "
                "k-mesh beyond Gamma.");
 
-    nb::class_<DftbSpinConstant>(
-        m, "DftbSpinConstant",
-        "One element's shell-resolved collinear spin constants W^A_ll' "
-        "[Hartree], in the order (w_ss, w_sp, w_ps, w_pp). Assign a table of "
-        "these onto DFTB2.spin_w_ha; the published PBE set is "
-        "kDftbSpinConstantsPbeHa.")
+    nb::class_<DftbSpinConstant>(m, "DftbSpinConstant",
+                                 "One element's shell-resolved collinear spin constants W^A_ll' "
+                                 "[Hartree], in the order (w_ss, w_sp, w_ps, w_pp). Assign a table of "
+                                 "these onto DFTB2.spin_w_ha; the published PBE set is "
+                                 "kDftbSpinConstantsPbeHa.")
         .def(nb::init<>())
         .def_rw("z", &DftbSpinConstant::z, "Atomic number Z (dimensionless).")
-        .def_rw("n_shell", &DftbSpinConstant::n_shell,
-                "Valence shells: 1 (s only) or 2 (s+p).")
+        .def_rw("n_shell", &DftbSpinConstant::n_shell, "Valence shells: 1 (s only) or 2 (s+p).")
         .def_prop_rw(
             "w_ha",
             [](const DftbSpinConstant& s) {
-                return std::array<std::array<double, 2>, 2>{
-                    {std::array<double, 2>{s.w_ha[0][0], s.w_ha[0][1]},
-                     std::array<double, 2>{s.w_ha[1][0], s.w_ha[1][1]}}};
+                return std::array<std::array<double, 2>, 2>{{std::array<double, 2>{s.w_ha[0][0], s.w_ha[0][1]},
+                                                             std::array<double, 2>{s.w_ha[1][0], s.w_ha[1][1]}}};
             },
-            [](DftbSpinConstant& s,
-               const std::array<std::array<double, 2>, 2>& w) {
+            [](DftbSpinConstant& s, const std::array<std::array<double, 2>, 2>& w) {
                 s.w_ha[0][0] = w[0][0];
                 s.w_ha[0][1] = w[0][1];
                 s.w_ha[1][0] = w[1][0];
@@ -412,18 +373,13 @@ void bind_semiempirical(nb::module_& m) {
             },
             "Shell-resolved W_ll' [Ha]; row-major [[ss, sp], [ps, pp]].");
 
-    m.attr("kDftbSpinConstantsPbeHa") =
-        nb::cast(cpu::semiempirical::basis_data::kDftbSpinConstantsPbeHa);
-    m.attr("kDftbSpinConstantsLdaHa") =
-        nb::cast(cpu::semiempirical::basis_data::kDftbSpinConstantsLdaHa);
+    m.attr("kDftbSpinConstantsPbeHa") = nb::cast(cpu::semiempirical::basis_data::kDftbSpinConstantsPbeHa);
+    m.attr("kDftbSpinConstantsLdaHa") = nb::cast(cpu::semiempirical::basis_data::kDftbSpinConstantsLdaHa);
 
-    nb::enum_<TdDftbChannel>(m, "TdDftbChannel",
-                             "Closed-shell TD-DFTB spin symmetry.")
+    nb::enum_<TdDftbChannel>(m, "TdDftbChannel", "Closed-shell TD-DFTB spin symmetry.")
         .value("singlet", TdDftbChannel::singlet)
         .value("triplet", TdDftbChannel::triplet);
-    nb::class_<TdDftbResult>(
-        m, "TdDftbResult",
-        "Vertical excitations in eV. Matrices are flat row-major lists.")
+    nb::class_<TdDftbResult>(m, "TdDftbResult", "Vertical excitations in eV. Matrices are flat row-major lists.")
         .def_ro("energy_ev", &TdDftbResult::energy_ev)
         .def_ro("oscillator_strength", &TdDftbResult::oscillator_strength)
         .def_ro("transition_dipole", &TdDftbResult::transition_dipole)
@@ -438,29 +394,23 @@ void bind_semiempirical(nb::module_& m) {
         .def_ro("coupling_scale", &TdDftbResult::coupling_scale);
 
     using cpu::semiempirical::DFTB3;
-    m.attr("k3obHubbardDerivsHa") =
-        nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
-    nb::class_<DFTB3> dftb3(
-        m, "DFTB3",
-        "Neutral closed-shell CHNO. Choose threeob for cluster "
-        "(default) or lattice Γ Ewald "
-        "DampXH and assign hubbard_du_ha explicitly. Pass the "
-        "method to Evaluate.set_evaluator for a driver run.");
+    m.attr("k3obHubbardDerivsHa") = nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
+    nb::class_<DFTB3> dftb3(m, "DFTB3",
+                            "Neutral closed-shell CHNO. Choose threeob for cluster "
+                            "(default) or lattice Γ Ewald "
+                            "DampXH and assign hubbard_du_ha explicitly. Pass the "
+                            "method to Evaluate.set_evaluator for a driver run.");
     dftb3.def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
-        .def(nb::init<DftbSkSet, DftbBoundary>(), nb::arg("sk_set"),
-             nb::arg("boundary"))
+        .def(nb::init<DftbSkSet, DftbBoundary>(), nb::arg("sk_set"), nb::arg("boundary"))
         .def_ro("boundary", &DFTB3::boundary,
                 "ThreeOb cluster or periodic Γ lattice. MioSketch retains its "
                 "legacy lattice sum.")
-        .def_rw("hubbard_du_ha", &DFTB3::hubbard_du_ha,
-                "Hubbard derivatives by atomic number [Ha].")
+        .def_rw("hubbard_du_ha", &DFTB3::hubbard_du_ha, "Hubbard derivatives by atomic number [Ha].")
         .def_rw("scc_tol", &DFTB3::scc_tol, "Maximum charge residual [e].")
         .def_rw("max_scc", &DFTB3::max_scc, "Iteration budget.")
         .def_rw("mix_beta", &DFTB3::mix_beta, "Anderson relaxation in (0,1].")
-        .def("last_e2", &DFTB3::last_e2,
-             "Quadratic SCC energy in the units of last_energy().")
-        .def("last_e3", &DFTB3::last_e3,
-             "Cubic SCC energy in the units of last_energy().");
+        .def("last_e2", &DFTB3::last_e2, "Quadratic SCC energy in the units of last_energy().")
+        .def("last_e3", &DFTB3::last_e3, "Cubic SCC energy in the units of last_energy().");
     bind_entries(dftb3);
     bind_last_results(dftb3);
     bind_last_scc(dftb3);
@@ -468,30 +418,26 @@ void bind_semiempirical(nb::module_& m) {
     // No Python base: DFTB2's cpu::Component base is not its first base
     // (Driver<scc::Phase> is), and the binding's base cast applies no pointer
     // offset. Drivers take it through concrete DFTB2& setters instead.
-    nb::class_<DFTB2> dftb2(
-        m, "DFTB2",
-        "SCC-DFTB2 (self-consistent-charge density-functional tight binding) "
-        "for H/C/N/O — Elstner et al., Phys. Rev. B 58, 7260 (1998). A "
-        "tight-binding valence Hamiltonian built from tabulated two-centre "
-        "integrals, with the atomic charges relaxed self-consistently. Costs "
-        "roughly a thousandth of a Gaussian-basis DFT solve and agrees with "
-        "reference energies on the same parameter set.\n\n"
-        "SK set, charge, multiplicity and temperature are fixed. The other "
-        "settings are plain writable members, not a config object. The same "
-        "object is a force source for MD and geometry optimisation.");
+    nb::class_<DFTB2> dftb2(m, "DFTB2",
+                            "SCC-DFTB2 (self-consistent-charge density-functional tight binding) "
+                            "for H/C/N/O — Elstner et al., Phys. Rev. B 58, 7260 (1998). A "
+                            "tight-binding valence Hamiltonian built from tabulated two-centre "
+                            "integrals, with the atomic charges relaxed self-consistently. Costs "
+                            "roughly a thousandth of a Gaussian-basis DFT solve and agrees with "
+                            "reference energies on the same parameter set.\n\n"
+                            "SK set, charge, multiplicity and temperature are fixed. The other "
+                            "settings are plain writable members, not a config object. The same "
+                            "object is a force source for MD and geometry optimisation.");
     dftb2
-        .def(
-            nb::init<DftbSkSet, int, int, double, bool>(), nb::arg("sk_set"),
-            nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
-            nb::arg("electronic_temperature") = 0., nb::arg("d3_atm") = false,
-            "Construct with the Slater-Koster parameter set (DftbSkSet.mio "
-            "or DftbSkSet.threeob), net molecular charge [e] and spin "
-            "multiplicity 2S+1 and electronic_temperature [K]. "
-            "Positive temperatures require restricted cluster Gamma SCC. Other "
-            "settings are writable members defaulting to boundary=lattice, "
-            "Gamma point, scc_tol 1e-8.")
-        .def_ro("electronic_temperature", &DFTB2::electronic_temperature,
-                "Electronic temperature [K].")
+        .def(nb::init<DftbSkSet, int, int, double, bool>(), nb::arg("sk_set"), nb::arg("charge") = 0,
+             nb::arg("multiplicity") = 1, nb::arg("electronic_temperature") = 0., nb::arg("d3_atm") = false,
+             "Construct with the Slater-Koster parameter set (DftbSkSet.mio "
+             "or DftbSkSet.threeob), net molecular charge [e] and spin "
+             "multiplicity 2S+1 and electronic_temperature [K]. "
+             "Positive temperatures require restricted cluster Gamma SCC. Other "
+             "settings are writable members defaulting to boundary=lattice, "
+             "Gamma point, scc_tol 1e-8.")
+        .def_ro("electronic_temperature", &DFTB2::electronic_temperature, "Electronic temperature [K].")
         .def_rw("boundary", &DFTB2::boundary,
                 "Cluster or lattice Hamiltonian (see DftbBoundary). Default "
                 "lattice — a declared cell is a declared lattice, so an "
@@ -507,20 +453,18 @@ void bind_semiempirical(nb::module_& m) {
                 "1 = closed shell (the default); anything else runs the "
                 "collinear spin-polarized path and requires spin_w_ha "
                 "(typically kDftbSpinConstantsPbeHa).")
-        .def_rw(
-            "spin_w_ha", &DFTB2::spin_w_ha,
-            "Per-element collinear spin constants W^A_ll' [Hartree] — NOT eV. "
-            "Empty = unset. Required for multiplicity != 1 or triplet "
-            "td_casida. Assign kDftbSpinConstantsPbeHa (mio / 3ob are "
-            "PBE-parameterized). By default launch() collapses each element's "
-            "matrix to the HOAO diagonal (H W_ss, C/N/O W_pp) and converts "
-            "Ha→eV.")
-        .def_rw(
-            "shell_resolved_spin", &DFTB2::shell_resolved_spin,
-            "Use full symmetric spin_w_ha matrices for open-shell mio "
-            "clusters. False uses the HOAO diagonal. Closed shells ignore "
-            "this flag at 0 K. Positive electronic temperatures, triplet TD "
-            "and periodic spin require False.")
+        .def_rw("spin_w_ha", &DFTB2::spin_w_ha,
+                "Per-element collinear spin constants W^A_ll' [Hartree] — NOT eV. "
+                "Empty = unset. Required for multiplicity != 1 or triplet "
+                "td_casida. Assign kDftbSpinConstantsPbeHa (mio / 3ob are "
+                "PBE-parameterized). By default launch() collapses each element's "
+                "matrix to the HOAO diagonal (H W_ss, C/N/O W_pp) and converts "
+                "Ha→eV.")
+        .def_rw("shell_resolved_spin", &DFTB2::shell_resolved_spin,
+                "Use full symmetric spin_w_ha matrices for open-shell mio "
+                "clusters. False uses the HOAO diagonal. Closed shells ignore "
+                "this flag at 0 K. Positive electronic temperatures, triplet TD "
+                "and periodic spin require False.")
         .def_rw("scc_tol", &DFTB2::scc_tol,
                 "Tolerance on the largest absolute SCC input-output change "
                 "[e] in atomic charge or active spin (atomic for HOAO, per "
@@ -542,12 +486,9 @@ void bind_semiempirical(nb::module_& m) {
         .def_rw("d3", &DFTB2::d3,
                 "Add Grimme DFT-D3(BJ) dispersion with the DFTB3-D3(BJ) "
                 "damping set.")
-        .def_rw("d3_periodic", &DFTB2::d3_periodic,
-                "Lattice-sum the D3 correction over an orthorhombic box.")
-        .def_rw("d3_atm", &DFTB2::d3_atm,
-                "Include Axilrod-Teller-Muto triples (s9=1) when d3 is on.")
-        .def_rw("d3_cutoff", &DFTB2::d3_cutoff,
-                "D3 pair cutoff [Å]. CN and ATM edges are capped at 40 Bohr.")
+        .def_rw("d3_periodic", &DFTB2::d3_periodic, "Lattice-sum the D3 correction over an orthorhombic box.")
+        .def_rw("d3_atm", &DFTB2::d3_atm, "Include Axilrod-Teller-Muto triples (s9=1) when d3 is on.")
+        .def_rw("d3_cutoff", &DFTB2::d3_cutoff, "D3 pair cutoff [Å]. CN and ATM edges are capped at 40 Bohr.")
         .def_rw("d3_s6", &DFTB2::d3_s6, "D3 C6 scale (dimensionless).")
         .def_rw("d3_s8", &DFTB2::d3_s8, "D3 C8 scale (dimensionless).")
         .def_rw("d3_a1", &DFTB2::d3_a1, "BJ radius scale (dimensionless).")
@@ -556,16 +497,12 @@ void bind_semiempirical(nb::module_& m) {
                 "Real-space cutoff for the periodic charge kernel [A]; also "
                 "fixes the Ewald splitting parameter. The energy does not "
                 "depend on it, only the real/reciprocal work split.")
-        .def_rw("ewald_accuracy", &DFTB2::ewald_accuracy,
-                "Ewald relative accuracy in (0, 1); sets the |k| cutoff.")
+        .def_rw("ewald_accuracy", &DFTB2::ewald_accuracy, "Ewald relative accuracy in (0, 1); sets the |k| cutoff.")
         // Ref-qualified overloads (lvalue / rvalue): nb::overload_cast
         // cannot pick between them, so name the lvalue one directly.
         .def(
-            "predictor",
-            [](DFTB2& self, int order) -> DFTB2& {
-                return self.predictor(order);
-            },
-            nb::arg("order") = 3, nb::rv_policy::reference_internal,
+            "predictor", [](DFTB2& self, int order) -> DFTB2& { return self.predictor(order); }, nb::arg("order") = 3,
+            nb::rv_policy::reference_internal,
             "Extrapolate the starting charges from previous solves (Kolafa "
             "ASPC). Along a trajectory the converged Mulliken charges are a "
             "smooth function of time, so earlier steps predict the next "
@@ -599,20 +536,16 @@ void bind_semiempirical(nb::module_& m) {
             "Shear components are tensor entries at Gamma and on k meshes.")
         .def(
             "td_casida",
-            [](const DFTB2& self, nb::object frame_obj, int n_states,
-               TdDftbChannel channel, int n_occ_window, int n_virt_window,
-               double coupling_scale) {
+            [](const DFTB2& self, nb::object frame_obj, int n_states, TdDftbChannel channel, int n_occ_window,
+               int n_virt_window, double coupling_scale) {
                 require_no_launcher();
                 auto fref = borrow_molpy_frame(frame_obj);
                 auto work = cpu::from_molpy(*fref);
                 nb::gil_scoped_release release;
-                return self.td_casida(work, n_states, channel, n_occ_window,
-                                      n_virt_window, coupling_scale);
+                return self.td_casida(work, n_states, channel, n_occ_window, n_virt_window, coupling_scale);
             },
-            nb::arg("frame"), nb::arg("n_states"),
-            nb::arg("channel") = TdDftbChannel::singlet,
-            nb::arg("n_occ_window") = 0, nb::arg("n_virt_window") = 0,
-            nb::arg("coupling_scale") = 1.0,
+            nb::arg("frame"), nb::arg("n_states"), nb::arg("channel") = TdDftbChannel::singlet,
+            nb::arg("n_occ_window") = 0, nb::arg("n_virt_window") = 0, nb::arg("coupling_scale") = 1.0,
             "Return the lowest closed-shell mio Gamma excitations [eV] without "
             "writing to frame. Geometry uses Frame units (Å if unspecified). "
             "Windows count frontier orbitals (0 means all, "
@@ -621,13 +554,11 @@ void bind_semiempirical(nb::module_& m) {
         .def("last_e_band", &DFTB2::last_e_band,
              "Band-structure energy sum(n_i eps_i). This and the other "
              "last_e_* terms use the units of last_energy().")
-        .def("last_e_scc", &DFTB2::last_e_scc,
-             "Second-order charge-fluctuation energy.")
+        .def("last_e_scc", &DFTB2::last_e_scc, "Second-order charge-fluctuation energy.")
         .def("last_e_rep", &DFTB2::last_e_rep,
              "Pair repulsive energy. Without +U, the electronic energy is "
              "d.last_internal_energy() - d.last_e_rep() - d.last_e_disp().")
-        .def("last_e_disp", &DFTB2::last_e_disp,
-             "D3(BJ) energy including optional ATM; 0 when d3 is off.")
+        .def("last_e_disp", &DFTB2::last_e_disp, "D3(BJ) energy including optional ATM; 0 when d3 is off.")
         .def("last_stress", &DFTB2::last_stress,
              "Intensive cell stress of the last evaluation as returned by "
              "stress(frame). Zero when stress was not requested.")
@@ -640,14 +571,12 @@ void bind_semiempirical(nb::module_& m) {
 
 #ifdef ATV_HAS_POTENTIALS
     using cpu::QmmmOniom;
-    nb::class_<QmmmOniom, cpu::Component> oniom(
-        m, "QmmmOniom",
-        "Mechanical ONIOM. Supply LJTypeCoeff pairs or diagonals and a common "
-        "cutoff in run units. The optional truncated Coulomb terms require "
-        "atoms.charge. The fixed atoms.qm mask selects the vacuum model.");
+    nb::class_<QmmmOniom, cpu::Component> oniom(m, "QmmmOniom",
+                                                "Mechanical ONIOM. Supply LJTypeCoeff pairs or diagonals and a common "
+                                                "cutoff in run units. The optional truncated Coulomb terms require "
+                                                "atoms.charge. The fixed atoms.qm mask selects the vacuum model.");
     oniom
-        .def(nb::init<std::vector<LJTypeCoeff>, double, bool>(),
-             nb::arg("coeffs"), nb::arg("cutoff"),
+        .def(nb::init<std::vector<LJTypeCoeff>, double, bool>(), nb::arg("coeffs"), nb::arg("cutoff"),
              nb::arg("with_coulomb") = false)
         .def_prop_ro("device", [](const QmmmOniom&) { return "cpu"; })
         .def_prop_ro("with_coulomb", &QmmmOniom::with_coulomb)
@@ -656,33 +585,22 @@ void bind_semiempirical(nb::module_& m) {
             [](QmmmOniom& self, double g) { self.link_scale() = g; },
             "Fraction along each cut from QM to MM (0 < g < 1).")
         .def_prop_rw(
-            "reset_history_each_launch",
-            [](QmmmOniom& self) { return self.reset_history_each_launch(); },
-            [](QmmmOniom& self, bool reset) {
-                self.reset_history_each_launch() = reset;
-            },
+            "reset_history_each_launch", [](QmmmOniom& self) { return self.reset_history_each_launch(); },
+            [](QmmmOniom& self, bool reset) { self.reset_history_each_launch() = reset; },
             "Reset electronic history before each normal evaluation.")
-        .def("last_high_energy", &QmmmOniom::last_high_energy,
-             "Vacuum model energy in run units.")
-        .def("last_low_real_energy", &QmmmOniom::last_low_real_energy,
-             "Full classical energy in run units.")
-        .def("last_low_model_energy", &QmmmOniom::last_low_model_energy,
-             "Classical energy subtracted in run units.")
-        .def("last_middle_model_energy", &QmmmOniom::last_middle_model_energy,
-             "M(S) before subtraction in run units.")
-        .def("last_middle_intermediate_energy",
-             &QmmmOniom::last_middle_intermediate_energy, "M(I) in run units.")
-        .def("last_low_intermediate_energy",
-             &QmmmOniom::last_low_intermediate_energy,
+        .def("last_high_energy", &QmmmOniom::last_high_energy, "Vacuum model energy in run units.")
+        .def("last_low_real_energy", &QmmmOniom::last_low_real_energy, "Full classical energy in run units.")
+        .def("last_low_model_energy", &QmmmOniom::last_low_model_energy, "Classical energy subtracted in run units.")
+        .def("last_middle_model_energy", &QmmmOniom::last_middle_model_energy, "M(S) before subtraction in run units.")
+        .def("last_middle_intermediate_energy", &QmmmOniom::last_middle_intermediate_energy, "M(I) in run units.")
+        .def("last_low_intermediate_energy", &QmmmOniom::last_low_intermediate_energy,
              "L(I) before subtraction in run units.")
         .def("last_n_intermediate_links", &QmmmOniom::last_n_intermediate_links,
              "Number of intermediate link hydrogens.")
-        .def("last_n_links", &QmmmOniom::last_n_links,
-             "Number of high-level link hydrogens.");
+        .def("last_n_links", &QmmmOniom::last_n_links, "Number of high-level link hydrogens.");
     auto bind_engine = [&]<typename E>() {
-        oniom.def("set_evaluator", &QmmmOniom::set_evaluator_ref<E>,
-                  nb::arg("engine"), nb::rv_policy::reference_internal,
-                  nb::keep_alive<1, 2>(),
+        oniom.def("set_evaluator", &QmmmOniom::set_evaluator_ref<E>, nb::arg("engine"),
+                  nb::rv_policy::reference_internal, nb::keep_alive<1, 2>(),
                   "Borrow a vacuum engine for the lifetime of this evaluator.");
     };
     bind_engine.operator()<AM1>();

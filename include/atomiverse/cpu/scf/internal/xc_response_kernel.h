@@ -25,13 +25,18 @@
 #include "atomiverse/cpu/scf/xc_grid_engine.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief Matrix-free \(f^{\mathrm{xc}}\) kernel K of one excitation channel.
-class XcResponseKernel {
+class XcResponseKernel
+{
   public:
     /// @brief Bind a converged closed-shell determinant and its KS grid.
     /// @param det  Restricted determinant with integer occupations.
@@ -41,8 +46,8 @@ class XcResponseKernel {
     /// @param ch   Singlet or triplet spin adaptation.
     /// @throws std::invalid_argument on an unrestricted determinant, an
     ///         empty shell list or a custom functional (no fallback).
-    XcResponseKernel(const SlaterDeterminant& det, const IntegralView& pack,
-                     xc::XCType xc, const MolecularGrid& grid, Channel ch);
+    XcResponseKernel(const SlaterDeterminant& det, const IntegralView& pack, xc::XCType xc, const MolecularGrid& grid,
+                     Channel ch);
 
     /// @brief Rotation-space dimension n_occ·n_virt.
     /// @return n_ov (dimensionless count).
@@ -60,11 +65,11 @@ class XcResponseKernel {
     RealMatrix dense(std::span<const Transition> pairs = {}) const;
 
   private:
-    struct GridResponse {
+    struct GridResponse
+    {
         std::vector<double> mo, hessian;
     };
-    void linearize(const XCGridBasis::Block& block, std::vector<double>& coeff,
-                   GridResponse& response) const;
+    void linearize(const XCGridBasis::Block& block, std::vector<double>& coeff, GridResponse& response) const;
     std::vector<GridResponse> local_;
     xc::BuiltinXc functional_;
     MolecularGrid grid_;

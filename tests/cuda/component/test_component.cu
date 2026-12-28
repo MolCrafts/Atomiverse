@@ -12,9 +12,11 @@
 
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace {
+namespace
+{
 
-class ProbeStub : public ATV::cuda::Component {
+class ProbeStub : public ATV::cuda::Component
+{
   public:
     std::string name() const override { return "probe_stub"; }
     void launch(const ATV::cuda::LaunchContext& ctx) override { (void)ctx; }
@@ -22,25 +24,21 @@ class ProbeStub : public ATV::cuda::Component {
 
 } // namespace
 
-TEST(Component, ProvidesEnergyDefaultsFalse) {
-    EXPECT_FALSE(ProbeStub{}.provides_energy());
-}
+TEST(Component, ProvidesEnergyDefaultsFalse) { EXPECT_FALSE(ProbeStub{}.provides_energy()); }
 
-TEST(Component, ProvidesForceDefaultsFalse) {
-    EXPECT_FALSE(ProbeStub{}.provides_force());
-}
+TEST(Component, ProvidesForceDefaultsFalse) { EXPECT_FALSE(ProbeStub{}.provides_force()); }
 
-TEST(Component, ProfileCategoryDefaultsToOther) {
+TEST(Component, ProfileCategoryDefaultsToOther)
+{
     EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::other);
 }
 
-TEST(Component, ProvidesHessianDefaultsFalse) {
-    EXPECT_FALSE(ProbeStub{}.provides_hessian());
-}
+TEST(Component, ProvidesHessianDefaultsFalse) { EXPECT_FALSE(ProbeStub{}.provides_hessian()); }
 
 // A LaunchContext copies the request flags of its parent Context::exec
 // (default member initializers), so a nested launch inherits them.
-TEST(LaunchContext, ConstructorInheritsParentRequests) {
+TEST(LaunchContext, ConstructorInheritsParentRequests)
+{
     ATV::cuda::Context runtime;
     ATV::cuda::Frame frame;
     runtime.exec = {nullptr, false, false, true, true};

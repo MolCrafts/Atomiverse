@@ -6,28 +6,32 @@
 #include <exception>
 #include <numeric>
 
-namespace ATV::cpu::path {
-namespace {
+namespace ATV::cpu::path
+{
+namespace
+{
 constexpr std::array position{kAtom_x, kAtom_y, kAtom_z};
 constexpr std::array velocity{kAtom_vx, kAtom_vy, kAtom_vz};
 constexpr std::array force{kAtom_fx, kAtom_fy, kAtom_fz};
 using Passes = std::vector<std::unique_ptr<internal::StaticForces>>;
 
 /// Velocity Verlet of the ring: the free ring rotates exactly between kicks.
-class RingIntegrator final : public Integrator, public TimestepProvider {
+class RingIntegrator final : public Integrator, public TimestepProvider
+{
   public:
-    RingIntegrator(ReplicaSet& band, double omega, double dt, double scale)
-        : modes_(band, omega, dt, 0, scale), dt_(dt) {}
-    std::string name() const override { return "ring_polymer"; }
-    const TimestepProvider* as_timestep_provider() const override {
-        return this;
+    RingIntegrator(ReplicaSet& band, double omega, double dt, double scale) : modes_(band, omega, dt, 0, scale), dt_(dt)
+    {
     }
+    std::string name() const override { return "ring_polymer"; }
+    const TimestepProvider* as_timestep_provider() const override { return this; }
     double timestep() const override { return dt_; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0)};
     }
-    void launch(const LaunchContext& ctx) override {
+    void launch(const LaunchContext& ctx) override
+    {
         if (ctx.at(ATV::md::Phase::initial_integrate))
             modes_.advance(dt_ / 2);
         else
@@ -40,23 +44,24 @@ class RingIntegrator final : public Integrator, public TimestepProvider {
 };
 
 /// Forces and energy of every bead, written to the bead Frames.
-class RingForces final : public Potential {
+class RingForces final : public Potential
+{
   public:
-    RingForces(ReplicaSet& band, Passes& fast, Passes& slow)
-        : band_(&band), fast_(&fast), slow_(&slow) {
+    RingForces(ReplicaSet& band, Passes& fast, Passes& slow) : band_(&band), fast_(&fast), slow_(&slow)
+    {
         if (!slow.empty())
             contraction_.emplace(band, int(slow.size()));
         // Beads side by side pay off for the pair loops of a large ring.
-        parallel_ = size_t(band.frame(0).nlocal()) * fast.size() >= 16384
-                    && std::ranges::all_of(fast, [](const auto& pass) {
-                           return pass->has_neighbor_list();
-                       });
+        parallel_ = size_t(band.frame(0).nlocal()) * fast.size() >= 16384 &&
+                    std::ranges::all_of(fast, [](const auto& pass) { return pass->has_neighbor_list(); });
     }
     std::string name() const override { return "ring_polymer_forces"; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::force, 0)};
     }
-    void build(const BuildContext&) override {
+    void build(const BuildContext&) override
+    {
         sessions_.clear();
         for (size_t b = 0; b < fast_->size(); ++b)
             open(*(*fast_)[b], band_->frame(int(b)));
@@ -66,7 +71,8 @@ class RingForces final : public Potential {
         for (size_t a = 0; a < slow_->size(); ++a)
             open(*(*slow_)[a], contraction_->copy(int(a)));
     }
-    void launch(const LaunchContext&) override {
+    void launch(const LaunchContext&) override
+    {
         complete_ = false;
         evaluate_fast();
         if (contraction_)
@@ -74,7 +80,8 @@ class RingForces final : public Potential {
         ++evaluations_;
         complete_ = true;
     }
-    void destroy(const DestroyContext&) override {
+    void destroy(const DestroyContext&) override
+    {
         // After a failure the sessions only release their components.
         if (complete_)
             for (auto& session : sessions_)
@@ -83,20 +90,25 @@ class RingForces final : public Potential {
     }
 
   private:
-    void open(internal::StaticForces& pass, const Frame& like) {
-        sessions_.push_back(
-            std::make_unique<internal::StaticForces::Session>(pass, like));
+    void open(internal::StaticForces& pass, const Frame& like)
+    {
+        sessions_.push_back(std::make_unique<internal::StaticForces::Session>(pass, like));
     }
-    void evaluate_fast() {
+    void evaluate_fast()
+    {
         const int p = int(fast_->size());
         std::exception_ptr failure;
 #if defined(_OPENMP) && !defined(ATV_HAS_MPI)
 #pragma omp parallel for schedule(static) if (parallel_)
 #endif
-        for (int b = 0; b < p; ++b) {
-            try {
+        for (int b = 0; b < p; ++b)
+        {
+            try
+            {
                 (*fast_)[b]->evaluate(band_->frame(b), evaluations_);
-            } catch (...) {
+            }
+            catch (...)
+            {
 #ifdef _OPENMP
 #pragma omp critical(rpmd_error)
 #endif
@@ -107,16 +119,19 @@ class RingForces final : public Potential {
         if (failure)
             std::rethrow_exception(failure);
     }
-    void evaluate_slow() {
+    void evaluate_slow()
+    {
         contraction_->project();
         double energy = 0;
-        for (size_t a = 0; a < slow_->size(); ++a) {
+        for (size_t a = 0; a < slow_->size(); ++a)
+        {
             auto& copy = contraction_->copy(int(a));
             (*slow_)[a]->evaluate(copy, evaluations_);
             energy += copy.meta.get(kEnergy);
         }
         contraction_->expand(!fast_->empty());
-        for (int b = 0; b < band_->size(); ++b) {
+        for (int b = 0; b < band_->size(); ++b)
+        {
             auto& e = band_->frame(b).meta.get(kEnergy);
             e = (fast_->empty() ? 0 : e) + energy / slow_->size();
         }
@@ -129,29 +144,27 @@ class RingForces final : public Potential {
     BigInt evaluations_ = 0;
     bool parallel_ = false, complete_ = false;
 };
-bool fixed_input(std::string_view block, const ColumnRef& col) {
-    return FrameInputSnapshot::state_input(block, col)
-           && !(block == "atoms"
-                && (col.key == "image" || col.key == "x" || col.key == "y"
-                    || col.key == "z" || col.key == "vx" || col.key == "vy"
-                    || col.key == "vz"));
+bool fixed_input(std::string_view block, const ColumnRef& col)
+{
+    return FrameInputSnapshot::state_input(block, col) &&
+           !(block == "atoms" && (col.key == "image" || col.key == "x" || col.key == "y" || col.key == "z" ||
+                                  col.key == "vx" || col.key == "vy" || col.key == "vz"));
 }
 } // namespace
-Rpmd::Rpmd(int beads, double temperature, double dt, double trap,
-           units::UnitSystem system)
-    : p_(beads), temperature_(temperature), dt_(dt), trap_(trap),
-      units_(system) {
+Rpmd::Rpmd(int beads, double temperature, double dt, double trap, units::UnitSystem system)
+    : p_(beads), temperature_(temperature), dt_(dt), trap_(trap), units_(system)
+{
     ATV::path::internal::validate_pimd(p_, temperature_, dt_, 1, trap_);
     if (p_ > std::numeric_limits<int>::max() / 3)
         throw std::invalid_argument("Rpmd: too many beads");
 }
-Evaluate& Rpmd::slot(Passes& passes, int count, int index) {
+Evaluate& Rpmd::slot(Passes& passes, int count, int index)
+{
     if (owner_)
         throw std::logic_error("Rpmd: mount evaluators before the first run");
     if (trap_)
-        throw std::invalid_argument(
-            "Rpmd: a trapped ring moves by exact rotations. Construct it "
-            "without a trap to use evaluators");
+        throw std::invalid_argument("Rpmd: a trapped ring moves by exact rotations. Construct it "
+                                    "without a trap to use evaluators");
     if (index < 0 || index >= count)
         throw std::out_of_range("Rpmd: invalid bead");
     if (passes.empty())
@@ -160,15 +173,15 @@ Evaluate& Rpmd::slot(Passes& passes, int count, int index) {
     return *passes[index];
 }
 Evaluate& Rpmd::evaluators(int bead) { return slot(fast_, p_, bead); }
-Evaluate& Rpmd::slow_evaluators(int bead, int contracted_beads) {
+Evaluate& Rpmd::slow_evaluators(int bead, int contracted_beads)
+{
     internal::RpmdContraction::validate(p_, contracted_beads);
     if (!slow_.empty() && slow_.size() != size_t(contracted_beads))
-        throw std::invalid_argument(
-            "Rpmd: use one contracted bead count for all slow evaluators");
+        throw std::invalid_argument("Rpmd: use one contracted bead count for all slow evaluators");
     return slot(slow_, contracted_beads, bead);
 }
-void Rpmd::assemble(const units::UnitSystem& system, double omega,
-                    double scale) {
+void Rpmd::assemble(const units::UnitSystem& system, double omega, double scale)
+{
     for (auto* passes : {&fast_, &slow_})
         for (auto& pass : *passes)
             pass->set_units(system.name());
@@ -180,34 +193,30 @@ void Rpmd::assemble(const units::UnitSystem& system, double omega,
     md_->set_evaluator(RingForces{*band_, fast_, slow_});
     md_->build();
 }
-void Rpmd::initialize(std::vector<Frame> frames, bool infer_images) {
+void Rpmd::initialize(std::vector<Frame> frames, bool infer_images)
+{
     if (owner_ || frames.size() != size_t(p_))
-        throw std::invalid_argument(
-            "Rpmd: supply one initial Frame per bead before run");
+        throw std::invalid_argument("Rpmd: supply one initial Frame per bead before run");
     infer_images_ = infer_images;
     initial_ = std::move(frames);
 }
-const Frame& Rpmd::bead(int index) const {
+const Frame& Rpmd::bead(int index) const
+{
     if (!owner_ || index < 0 || index >= p_)
         throw std::out_of_range("Rpmd: invalid bead or run not started");
     return band_->frame(index);
 }
-void Rpmd::run(Frame& frame, BigInt steps) {
+void Rpmd::run(Frame& frame, BigInt steps)
+{
     if (failed_)
-        throw std::logic_error(
-            "Rpmd: an evaluation failed during the last run. Start a new ring");
+        throw std::logic_error("Rpmd: an evaluation failed during the last run. Start a new ring");
     if (steps < 0 || steps > std::numeric_limits<BigInt>::max() - steps_)
         throw std::invalid_argument("Rpmd: invalid step count");
-    if (owner_
-        && (owner_ != &frame
-            || written_.changes(frame, FrameInputSnapshot::state_input)
-                   != InputChange::None))
-        throw std::invalid_argument(
-            "Rpmd: continue on the same unchanged Frame");
+    if (owner_ && (owner_ != &frame || written_.changes(frame, FrameInputSnapshot::state_input) != InputChange::None))
+        throw std::invalid_argument("Rpmd: continue on the same unchanged Frame");
     const auto reference = units::reduced_reference(frame);
     if (owner_ && units::reduced_reference(band_->frame(0)) != reference)
-        throw std::invalid_argument(
-            "Rpmd: continue with unchanged LJ reference");
+        throw std::invalid_argument("Rpmd: continue with unchanged LJ reference");
     int n = frame.nlocal();
     if (n <= 0)
         throw std::invalid_argument("Rpmd: supply atoms");
@@ -218,79 +227,79 @@ void Rpmd::run(Frame& frame, BigInt steps) {
     auto validate = [&](const Frame& f) {
         if (units::has_frame_units(f))
             units::require_frame_units(f, units_.style);
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             if (f.box.periodic()[d] && trap_)
-                throw std::invalid_argument(
-                    "Rpmd: use a nonperiodic Frame for traps");
+                throw std::invalid_argument("Rpmd: use a nonperiodic Frame for traps");
         }
         const auto masses = f.span(kAtom_mass);
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             double m = masses[i];
             if (!(m > 0 && std::isfinite(m)))
-                throw std::invalid_argument(
-                    "Rpmd: supply positive finite masses");
+                throw std::invalid_argument("Rpmd: supply positive finite masses");
         }
-        for (auto key :
-             {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz}) {
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+        {
             auto values = f.span(key);
             for (int i = 0; i < n; ++i)
                 if (!std::isfinite(values[i]))
-                    throw std::invalid_argument(
-                        "Rpmd: nonfinite initial state");
+                    throw std::invalid_argument("Rpmd: nonfinite initial state");
         }
     };
     validate(frame);
-    if (!owner_) {
+    if (!owner_)
+    {
         FrameInputSnapshot fixed;
         fixed.capture(frame, fixed_input);
-        for (auto& f : initial_) {
-            if (periodic && n > 1
-                && !f.restore_import_order(frame.span(kAtom_tag).data(), n))
-                throw std::invalid_argument(
-                    "Rpmd: match unique tags on all beads");
+        for (auto& f : initial_)
+        {
+            if (periodic && n > 1 && !f.restore_import_order(frame.span(kAtom_tag).data(), n))
+                throw std::invalid_argument("Rpmd: match unique tags on all beads");
             if (fixed.changes(f, fixed_input) != InputChange::None)
-                throw std::invalid_argument(
-                    "Rpmd: match bead tags, masses, topology and box");
+                throw std::invalid_argument("Rpmd: match bead tags, masses, topology and box");
             validate(f);
             if (units::reduced_reference(f) != reference)
-                throw std::invalid_argument(
-                    "Rpmd: match the centroid LJ reference on every bead");
+                throw std::invalid_argument("Rpmd: match the centroid LJ reference on every bead");
         }
         std::vector<double> ids(p_);
         std::iota(ids.begin(), ids.end(), 0.);
-        band_ = std::make_unique<ReplicaSet>(
-            frame, IdentityReplication(std::move(ids)));
+        band_ = std::make_unique<ReplicaSet>(frame, IdentityReplication(std::move(ids)));
         if (!initial_.empty())
             for (int b = 0; b < p_; ++b)
                 band_->frame(b) = initial_[b];
     }
     // Only the force evaluator sees wrapped positions during propagation.
     // At run boundaries Frame images carry the exact lift, including long links.
-    if (periodic) {
+    if (periodic)
+    {
         const bool infer = !owner_ && !initial_.empty() && infer_images_;
-        for (int b = 0; b < p_; ++b) {
+        for (int b = 0; b < p_; ++b)
+        {
             auto& f = band_->frame(b);
             auto image = f.span(kAtom_image);
-            for (int d = 0; d < 3; ++d) {
+            for (int d = 0; d < 3; ++d)
+            {
                 if (!axes[d])
                     continue;
                 auto q = f.span(position[d]);
                 const double length = f.box.length(d);
                 auto prev = band_->frame(b ? b - 1 : 0).span(position[d]);
                 auto first = band_->frame(0).span(position[d]);
-                for (int i = 0; i < n; ++i) {
+                for (int i = 0; i < n; ++i)
+                {
                     auto& offset = image[3 * i + d];
-                    if (infer) {
+                    if (infer)
+                    {
                         double delta = std::remainder(q[i] - prev[i], length);
-                        if (std::abs(delta) == length / 2
-                            || (b == p_ - 1
-                                && std::abs(prev[i] + delta - first[i])
-                                       >= length / 2))
-                            throw std::invalid_argument(
-                                "Rpmd: ambiguous or winding ring requires "
-                                "explicit images");
+                        if (std::abs(delta) == length / 2 ||
+                            (b == p_ - 1 && std::abs(prev[i] + delta - first[i]) >= length / 2))
+                            throw std::invalid_argument("Rpmd: ambiguous or winding ring requires "
+                                                        "explicit images");
                         q[i] = prev[i] + delta;
-                    } else {
+                    }
+                    else
+                    {
                         q[i] += length * offset;
                     }
                     offset = 0;
@@ -300,38 +309,38 @@ void Rpmd::run(Frame& frame, BigInt steps) {
     }
     const auto system = units::for_frame(units_, frame);
     const double scale = system.kinetic_energy.scale();
-    const double omega2 =
-        p_ * ATV::path::internal::pimd_spring(temperature_, p_, 1., system)
-        / scale;
+    const double omega2 = p_ * ATV::path::internal::pimd_spring(temperature_, p_, 1., system) / scale;
     const bool interacting = !fast_.empty() || !slow_.empty();
-    if (interacting) {
+    if (interacting)
+    {
         if (!md_)
             assemble(system, std::sqrt(omega2), scale);
         failed_ = true;
         md_->run(*centroid_, steps);
         failed_ = false;
-    } else if (steps)
-        internal::RpmdModes(*band_, std::sqrt(omega2), dt_ * steps, trap_,
-                            scale)
-            .advance(0);
+    }
+    else if (steps)
+        internal::RpmdModes(*band_, std::sqrt(omega2), dt_ * steps, trap_, scale).advance(0);
     potential_ = spring_ = kinetic_ = 0;
     auto mass = frame.span(kAtom_mass);
-    for (int d = 0; d < 3; ++d) {
-        auto x = frame.span(position[d]), v = frame.span(velocity[d]),
-             g = frame.span(force[d]);
+    for (int d = 0; d < 3; ++d)
+    {
+        auto x = frame.span(position[d]), v = frame.span(velocity[d]), g = frame.span(force[d]);
         std::fill_n(x.data(), n, 0);
         std::fill_n(v.data(), n, 0);
         std::fill_n(g.data(), n, 0);
-        for (int b = 0; b < p_; ++b) {
+        for (int b = 0; b < p_; ++b)
+        {
             auto& f = band_->frame(b);
-            auto q = f.span(position[d]), u = f.span(velocity[d]),
-                 a = f.span(force[d]);
+            auto q = f.span(position[d]), u = f.span(velocity[d]), a = f.span(force[d]);
             auto prev = band_->frame((b + p_ - 1) % p_).span(position[d]);
             auto& energy = f.meta.get(kEnergy);
             if (!interacting && d == 0)
                 energy = 0;
-            for (int i = 0; i < n; ++i) {
-                if (!interacting) {
+            for (int i = 0; i < n; ++i)
+            {
+                if (!interacting)
+                {
                     a[i] = -trap_ * q[i];
                     energy += .5 * trap_ * q[i] * q[i];
                 }
@@ -348,13 +357,16 @@ void Rpmd::run(Frame& frame, BigInt steps) {
     }
     if (!std::isfinite(total_energy()))
         throw std::runtime_error("Rpmd: nonfinite Hamiltonian");
-    if (periodic) {
-        for (int b = 0; b <= p_; ++b) {
+    if (periodic)
+    {
+        for (int b = 0; b <= p_; ++b)
+        {
             auto& f = b == p_ ? frame : band_->frame(b);
             auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
             auto images = f.span(kAtom_image);
             std::fill_n(images.data(), 3 * n, 0);
-            for (int i = 0; i < n; ++i) {
+            for (int i = 0; i < n; ++i)
+            {
                 double px = x[i], py = y[i], pz = z[i];
                 f.box.wrap_into(px, py, pz, images.data() + 3 * i);
                 x[i] = px;

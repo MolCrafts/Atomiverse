@@ -7,12 +7,15 @@
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/team.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 // ── ZeroForces ───────────────────────────────────────────────────
 
-void ZeroForces::launch(const cpu::LaunchContext& ctx) {
+void ZeroForces::launch(const cpu::LaunchContext& ctx)
+{
     if (!ctx.forces_requested)
         return;
     auto& f = ctx.frame;
@@ -40,7 +43,8 @@ void ZeroForces::launch(const cpu::LaunchContext& ctx) {
     constexpr int kRowsPerThread = 1024;
     [[maybe_unused]] const int team = device::team_for(n, kRowsPerThread);
 #pragma omp parallel for schedule(static) num_threads(team) if (team > 1)
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         sp_fx[i] = 0;
         sp_fy[i] = 0;
         sp_fz[i] = 0;
@@ -49,7 +53,8 @@ void ZeroForces::launch(const cpu::LaunchContext& ctx) {
 
 // ── ZeroEnergy ───────────────────────────────────────────────────
 
-void ZeroEnergy::launch(const cpu::LaunchContext& ctx) {
+void ZeroEnergy::launch(const cpu::LaunchContext& ctx)
+{
     // Each evaluator accumulates into both `energy` and its term-specific
     // field, so all of them clear in lockstep. The honest invariant is
     //     energy == Σ per-term + unclassified,
@@ -62,7 +67,8 @@ void ZeroEnergy::launch(const cpu::LaunchContext& ctx) {
 
 // ── ZeroStress ───────────────────────────────────────────────────
 
-void ZeroStress::launch(const cpu::LaunchContext& ctx) {
+void ZeroStress::launch(const cpu::LaunchContext& ctx)
+{
     if (!ctx.stress_requested)
         return;
     auto& f = ctx.frame;
@@ -78,9 +84,7 @@ void ZeroStress::launch(const cpu::LaunchContext& ctx) {
 
 // ── ZeroKinetic ──────────────────────────────────────────────────
 
-void ZeroKinetic::launch(const cpu::LaunchContext& ctx) {
-    ctx.frame.meta.get(kKinetic) = 0;
-}
+void ZeroKinetic::launch(const cpu::LaunchContext& ctx) { ctx.frame.meta.get(kKinetic) = 0; }
 
 } // namespace cpu
 } // namespace ATV

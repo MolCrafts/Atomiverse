@@ -30,8 +30,10 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 class DriverNode;
 class Runtime;
@@ -45,12 +47,14 @@ class CurvatureSource;
 class ExternalDrive;
 class CurvatureConsumer;
 
-struct BuildContext {
+struct BuildContext
+{
     cpu::Context& runtime;
     cpu::Frame& frame;
 };
 
-struct LaunchContext {
+struct LaunchContext
+{
     cpu::Context& runtime;
     cpu::Frame& frame;
     int stage;
@@ -62,12 +66,14 @@ struct LaunchContext {
     bool stress_requested = true;
 
     template <typename PhaseEnum>
-    bool at(PhaseEnum phase) const {
+    bool at(PhaseEnum phase) const
+    {
         return stage == ATV::slot_of(phase);
     }
 };
 
-struct DestroyContext {
+struct DestroyContext
+{
     cpu::Context& runtime;
     cpu::Frame& frame;
 };
@@ -87,7 +93,8 @@ struct DestroyContext {
 /// The Runtime records this flag when it builds the component and checks it
 /// before `destroy()`. Copies and moves get a fresh flag: they are different
 /// objects with their own lifetime.
-class ComponentLifetime {
+class ComponentLifetime
+{
   public:
     ComponentLifetime() = default;
     ComponentLifetime(const ComponentLifetime&) {}
@@ -104,7 +111,8 @@ class ComponentLifetime {
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };
 
-class Component {
+class Component
+{
     friend class Runtime; // reads lifetime_ when it takes the object in
 
   public:
@@ -121,9 +129,7 @@ class Component {
     /// modify, NeighborList → neigh, electronic methods → electronic);
     /// bonded styles override to bond, reciprocal-space solvers to kspace.
     /// @return The category (default `ProfileCategory::other`).
-    virtual ProfileCategory profile_category() const {
-        return ProfileCategory::other;
-    }
+    virtual ProfileCategory profile_category() const { return ProfileCategory::other; }
 
     /// @brief Behavioural RoleFlag set (may combine several flags).
     /// Default 0: main-loop required, may mutate the frame.
@@ -132,25 +138,17 @@ class Component {
     /// Nested loop boundary for lifecycle refresh and active-plan contracts.
     virtual DriverNode* nested_node() const { return nullptr; }
 
-    virtual const NeighborConsumer* as_neighbor_consumer() const {
-        return nullptr;
-    }
-    virtual const NeighborProvider* as_neighbor_provider() const {
-        return nullptr;
-    }
+    virtual const NeighborConsumer* as_neighbor_consumer() const { return nullptr; }
+    virtual const NeighborProvider* as_neighbor_provider() const { return nullptr; }
     /// @brief Mutable supply side, for a driver that must CONFIGURE the
     /// neighbor structure it was handed (Monte Carlo forbids row reordering).
     /// Mirrors `as_timestep_consumer()`.
     virtual NeighborProvider* neighbor_provider() { return nullptr; }
-    virtual const LongRangeParticipant* as_long_range_participant() const {
-        return nullptr;
-    }
+    virtual const LongRangeParticipant* as_long_range_participant() const { return nullptr; }
     virtual const ConstraintProvider* as_constraint() const { return nullptr; }
     /// @brief This component owns the MD clock (integrators).
     /// @see component/timestep_protocol.h
-    virtual const TimestepProvider* as_timestep_provider() const {
-        return nullptr;
-    }
+    virtual const TimestepProvider* as_timestep_provider() const { return nullptr; }
     /// @brief This component must be handed the nuclear timestep [fs].
     /// @see component/timestep_protocol.h
     virtual TimestepConsumer* as_timestep_consumer() { return nullptr; }
@@ -225,9 +223,7 @@ class Component {
     ///        on that term's rRESPA level (`ATV::md::respa_op_levels`);
     ///        none for anything else.
     /// @return Force kind, or an empty optional for a component without a force term.
-    virtual std::optional<ATV::md::RespaTerm> respa_term() const {
-        return std::nullopt;
-    }
+    virtual std::optional<ATV::md::RespaTerm> respa_term() const { return std::nullopt; }
     /// @brief Whether this component runs correctly under rRESPA. It then reads
     ///        `ctx.md.respa_level` / `respa_loop`; the rule is
     ///        `ATV::md::respa_op_levels`.
@@ -285,7 +281,8 @@ class Component {
 
     /// Numeric inputs are read at launch. Population/schema changes require
     /// explicit support so an unknown row-indexed cache is never reused.
-    virtual bool supports_input_changes(InputChange changes) const {
+    virtual bool supports_input_changes(InputChange changes) const
+    {
         return !has_input_change(changes, InputChange::Identity);
     }
     /// Called after whole-plan preflight, before force/neighbor preparation.

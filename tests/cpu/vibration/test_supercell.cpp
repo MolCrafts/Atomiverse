@@ -12,10 +12,12 @@
 using namespace ATV;
 using namespace ATV::cpu::vib;
 
-namespace {
+namespace
+{
 
 /// @brief 1-atom cubic cell (mass via Z=14).
-cpu::Frame mono_cubic(double a) {
+cpu::Frame mono_cubic(double a)
+{
     cpu::Frame f(1);
     f.span(kAtom_atomic_number)[0] = 14;
     f.span(kAtom_mass)[0] = 28.085;
@@ -29,7 +31,8 @@ cpu::Frame mono_cubic(double a) {
 
 } // namespace
 
-TEST(Supercell, ExpandSupercellReplicatesColumnsOfNonSymmetricCell) {
+TEST(Supercell, ExpandSupercellReplicatesColumnsOfNonSymmetricCell)
+{
     auto unit = mono_cubic(4.0);
     Mat3 h = Mat3::diagonal(4.0, 5.0, 6.0);
     h(0, 1) = 1.5;
@@ -38,7 +41,8 @@ TEST(Supercell, ExpandSupercellReplicatesColumnsOfNonSymmetricCell) {
     auto sc = expand_supercell(unit, 2, 3, 1);
     ASSERT_EQ(sc.nlocal(), 6);
     const auto& hs = sc.box.cell();
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         EXPECT_DOUBLE_EQ(hs(d, 0), 2 * h(d, 0));
         EXPECT_DOUBLE_EQ(hs(d, 1), 3 * h(d, 1));
         EXPECT_DOUBLE_EQ(hs(d, 2), h(d, 2));
@@ -52,13 +56,15 @@ TEST(Supercell, ExpandSupercellReplicatesColumnsOfNonSymmetricCell) {
     EXPECT_DOUBLE_EQ(sc.span(kAtom_z)[3], 0.8);
 }
 
-TEST(Supercell, ExpandSupercellAssignsConsecutiveTagsInImageAndBasisOrder) {
+TEST(Supercell, ExpandSupercellAssignsConsecutiveTagsInImageAndBasisOrder)
+{
     cpu::Frame unit(2);
     auto h = Mat3::diagonal(4, 5, 6);
     h(0, 1) = 1.5;
     h(1, 2) = -0.5;
     unit.box.set_cell(h);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         unit.span(kAtom_tag)[i] = 37 - 30 * i;
         unit.span(kAtom_type)[i] = i + 1;
         unit.span(kAtom_atomic_number)[i] = 6 + 8 * i;
@@ -75,7 +81,8 @@ TEST(Supercell, ExpandSupercellAssignsConsecutiveTagsInImageAndBasisOrder) {
     for (int a = 0; a < 2; ++a)
         for (int b = 0; b < 3; ++b)
             for (int c = 0; c < 4; ++c)
-                for (int i = 0; i < 2; ++i) {
+                for (int i = 0; i < 2; ++i)
+                {
                     const int row = ((a * 3 + b) * 4 + c) * 2 + i;
                     EXPECT_EQ(sc.span(kAtom_tag)[row], row + 1);
                     EXPECT_EQ(sc.span(kAtom_type)[row], i + 1);

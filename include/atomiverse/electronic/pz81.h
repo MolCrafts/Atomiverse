@@ -14,10 +14,12 @@
 #define ATV_PZ_HD
 #endif
 
-namespace ATV::electronic::internal {
+namespace ATV::electronic::internal
+{
 
 /// @brief Correlation per electron and its derivatives under D = r_s d/dr_s.
-struct PzChannel {
+struct PzChannel
+{
     double energy, radial, curvature;
 
     /// @brief Evaluate one polarization fit. Only a signed tail needs D²ε.
@@ -26,24 +28,23 @@ struct PzChannel {
     /// @param polarized Select the fully polarized fit.
     /// @param second Compute curvature for the empty-channel continuation.
     /// @return ε, Dε, D²ε in Ha.
-    ATV_PZ_HD static PzChannel evaluate(double r, double x, bool polarized,
-                                        bool second) {
-        if (r < 1) {
+    ATV_PZ_HD static PzChannel evaluate(double r, double x, bool polarized, bool second)
+    {
+        if (r < 1)
+        {
             const double a = polarized ? .01555 : .0311;
             const double b = polarized ? -.0269 : -.048;
             const double c = polarized ? .0007 : .002;
             const double d = polarized ? -.0048 : -.0116;
             const double tail = r * (c * x + d);
-            return {a * x + b + tail, a + tail + c * r,
-                    second ? tail + 2 * c * r : 0};
+            return {a * x + b + tail, a + tail + c * r, second ? tail + 2 * c * r : 0};
         }
         const double u = (polarized ? 1.3981 : 1.0529) * x;
         const double v = (polarized ? .2611 : .3334) * r;
         const double inv = 1 / (1 + u + v);
         const double e = (polarized ? -.0843 : -.1423) * inv;
         const double slope = (.5 * u + v) * inv;
-        return {e, -e * slope,
-                second ? e * (2 * slope * slope - (.25 * u + v) * inv) : 0};
+        return {e, -e * slope, second ? e * (2 * slope * slope - (.25 * u + v) * inv) : 0};
     }
 };
 
@@ -51,7 +52,8 @@ struct PzChannel {
 /// @param alpha Signed alpha density [Bohr^-3].
 /// @param beta Signed beta density [Bohr^-3].
 /// @return Energy per volume and both variational potentials.
-ATV_PZ_HD inline LsdaPoint pz81_point(double alpha, double beta) {
+ATV_PZ_HD inline LsdaPoint pz81_point(double alpha, double beta)
+{
     const ProjectedSpinDensity density(alpha, beta);
     if (density.vacuum())
         return {};
@@ -60,7 +62,8 @@ ATV_PZ_HD inline LsdaPoint pz81_point(double alpha, double beta) {
     const double x = r < 1 ? std::log(r) : std::sqrt(r);
     const auto p = PzChannel::evaluate(r, x, false, false);
     const double ex = -kSlaterExchange * std::cbrt(n);
-    if (alpha == beta) {
+    if (alpha == beta)
+    {
         const double v = (4 * ex - p.radial) / 3 + p.energy;
         return {n * (ex + p.energy), v, v};
     }
@@ -78,12 +81,12 @@ ATV_PZ_HD inline LsdaPoint pz81_point(double alpha, double beta) {
     double energy = n * (ec + .5 * ex * (a * ra + b * rb));
     double va = (4.0 / 3) * ex * ra + vc + b * angular;
     const double vb = (4.0 / 3) * ex * rb + vc - a * angular;
-    if (minority < 0) {
+    if (minority < 0)
+    {
         // At ζ=1, v_b = ε₁ − Dε₁/3 − 2f'(1)(ε₁−ε₀).
         // Differentiate e(a,0)+b v_b(a,0) using d/da = −D/(3a).
         energy += minority * vb;
-        va -= minority / (3 * n)
-              * (q.radial - q.curvature / 3 - 2 * df * (q.radial - p.radial));
+        va -= minority / (3 * n) * (q.radial - q.curvature / 3 - 2 * df * (q.radial - p.radial));
     }
     return {energy, swap ? vb : va, swap ? va : vb};
 }

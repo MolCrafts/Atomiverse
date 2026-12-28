@@ -30,17 +30,21 @@
 #include "atomiverse/cpu/scf/basis_data/basis_table.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief One ECP-carrying atom: position + its semi-local potential row.
-struct EcpCenter {
-    double pos[3]; ///< Center position [Bohr].
-    const basis_data::AtomEcp*
-        ecp; ///< Borrowed table row (static-table or caller-owned lifetime).
-    int atom = -1; ///< Owning Frame atom (never inferred from coordinates).
+struct EcpCenter
+{
+    double pos[3];                  ///< Center position [Bohr].
+    const basis_data::AtomEcp* ecp; ///< Borrowed table row (static-table or caller-owned lifetime).
+    int atom = -1;                  ///< Owning Frame atom (never inferred from coordinates).
 };
 
 /// @brief Private workspace computing the ECP matrix U over Cartesian AOs.
@@ -49,14 +53,14 @@ struct EcpCenter {
 /// per Cartesian AO) and the list of ECP-carrying centers; `matrix()`
 /// assembles the full symmetric U. Angular tables (real-harmonic sphere
 /// integrals) are memoized across shell pairs inside the object.
-class EcpIntegrals {
+class EcpIntegrals
+{
   public:
     /// @brief Bind the AO basis and the ECP centers.
     /// @param shells  Engine shell list (centers in Bohr); borrowed — must
     ///                outlive this object and remain unchanged.
     /// @param centers ECP centers (positions in Bohr + table rows).
-    EcpIntegrals(const std::vector<native::Shell>& shells,
-                 std::vector<EcpCenter> centers);
+    EcpIntegrals(const std::vector<native::Shell>& shells, std::vector<EcpCenter> centers);
 
     /// @brief Assemble U(i,j) = ⟨μ_i|U|ν_j⟩ over all ECP centers.
     /// @return Symmetric (n_ao_cart × n_ao_cart) matrix [Hartree].
@@ -68,8 +72,7 @@ class EcpIntegrals {
     xt::xtensor<double, 3> bra_derivative(std::size_t center);
 
     /// Atom-resolved dU/dR, including both AO legs and moving ECP centers.
-    xt::xtensor<double, 4> nuclear_derivative(int natm,
-                                              const std::vector<int>& atom_of);
+    xt::xtensor<double, 4> nuclear_derivative(int natm, const std::vector<int>& atom_of);
 
   private:
     const std::vector<native::Shell>& shells_;
@@ -91,8 +94,7 @@ class EcpIntegrals {
 
     /// One AO pair against one ECP center: type-1 (local) + type-2 sum.
     struct BlockRadials;
-    double pair_center(const native::Shell& a, const native::Shell& b,
-                       const EcpCenter& center, BlockRadials& radial);
+    double pair_center(const native::Shell& a, const native::Shell& b, const EcpCenter& center, BlockRadials& radial);
 };
 
 } // namespace internal

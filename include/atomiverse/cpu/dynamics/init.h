@@ -13,9 +13,12 @@
 #include "atomiverse/cpu/component/observer.h"
 #include "atomiverse/cpu/component/zero.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Kinetic energy and kinetic stress at the end_of_step phase.
 ///
@@ -24,11 +27,13 @@ namespace md {
 /// extensive like `kStress`: not divided by V) and `kKinetic` = half its trace,
 /// the kinetic energy and the kinetic part of the pressure. One reduction,
 /// OpenMP over rows.
-class KineticEnergy : public cpu::Observer {
+class KineticEnergy : public cpu::Observer
+{
   public:
     bool supports_input_changes(InputChange) const override { return true; }
     std::string name() const override { return "kinetic_energy"; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, -100)};
     }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
@@ -42,19 +47,21 @@ class KineticEnergy : public cpu::Observer {
 /// the COM away from 0, and the barostat alone doesn't zero it). Bound late in
 /// `end_of_step` so the freshly-integrated velocities are zeroed before the
 /// next step.
-class ZeroMomentum : public cpu::Component {
+class ZeroMomentum : public cpu::Component
+{
   public:
     bool supports_input_changes(InputChange) const override { return true; }
     /// @param freq Remove momentum every `freq` steps (default 1).
-    explicit ZeroMomentum(int freq = 1) : freq_(freq) {
+    explicit ZeroMomentum(int freq = 1) : freq_(freq)
+    {
         if (freq <= 0)
-            throw std::invalid_argument(
-                "Momentum removal interval must be positive");
+            throw std::invalid_argument("Momentum removal interval must be positive");
     }
 
     std::string name() const override { return "zero_linear_momentum"; }
     /// @brief Write-set: subtracts the drift from every velocity.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         // +25 = after KineticEnergy (@-100) / Reduce (@-50) /
         // NoseHooverNH (@-40) so we only touch post-integration
         // velocities.  ThermoPrinter sits at +20, also behind us.
@@ -79,23 +86,22 @@ class ZeroMomentum : public cpu::Component {
 /// velocities on both devices. It happens at build, once per trajectory:
 /// a continued run and an input edit keep the velocities. No-op during
 /// launch().
-class InitVelocity : public cpu::Component {
+class InitVelocity : public cpu::Component
+{
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     bool supports_input_changes(InputChange) const override { return true; }
     /// @param temperature Target temperature [K].
     /// @param seed Random number generator seed.
     /// @param dist Velocity-draw distribution (default `gaussian`).
-    InitVelocity(double temperature, unsigned seed,
-                 ATV::md::VelocityDist dist = ATV::md::VelocityDist::gaussian);
+    InitVelocity(double temperature, unsigned seed, ATV::md::VelocityDist dist = ATV::md::VelocityDist::gaussian);
 
     std::string name() const override { return "init_velocity"; }
     /// @brief Write-set: seeds the Maxwell distribution into v (at build).
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -999)};
     }
     void build(const cpu::BuildContext& ctx) override;

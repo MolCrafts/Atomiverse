@@ -7,17 +7,16 @@
 using namespace ATV;
 using cpu::md::FixViscous;
 
-TEST(FixViscous, ConstructorRejectsInvalidCoefficients) {
-    EXPECT_THROW(FixViscous(std::numeric_limits<double>::infinity()),
-                 std::invalid_argument);
+TEST(FixViscous, ConstructorRejectsInvalidCoefficients)
+{
+    EXPECT_THROW(FixViscous(std::numeric_limits<double>::infinity()), std::invalid_argument);
     EXPECT_THROW(FixViscous(1, {{0, 1}}), std::invalid_argument);
-    EXPECT_THROW(FixViscous(1, {{1, std::numeric_limits<double>::quiet_NaN()}}),
-                 std::invalid_argument);
-    EXPECT_THROW(FixViscous(2, {{1, std::numeric_limits<double>::max()}}),
-                 std::invalid_argument);
+    EXPECT_THROW(FixViscous(1, {{1, std::numeric_limits<double>::quiet_NaN()}}), std::invalid_argument);
+    EXPECT_THROW(FixViscous(2, {{1, std::numeric_limits<double>::max()}}), std::invalid_argument);
 }
 
-TEST(FixViscous, BuildRequiresPositiveTypesAndVelocityColumns) {
+TEST(FixViscous, BuildRequiresPositiveTypesAndVelocityColumns)
+{
     cpu::Context ctx;
     cpu::Frame f(1);
     FixViscous drag(1);
@@ -30,7 +29,8 @@ TEST(FixViscous, BuildRequiresPositiveTypesAndVelocityColumns) {
     EXPECT_THROW(drag.build({ctx, f}), std::invalid_argument);
 }
 
-TEST(FixViscous, LaunchAddsOnlyOwnedDragIndependentOfMass) {
+TEST(FixViscous, LaunchAddsOnlyOwnedDragIndependentOfMass)
+{
     cpu::Context ctx;
     cpu::Frame f(5);
     f.set_nlocal(4);
@@ -42,7 +42,8 @@ TEST(FixViscous, LaunchAddsOnlyOwnedDragIndependentOfMass) {
     f.meta.get(kEnergy) = 17;
     f.meta.get(kStress) = {1, 2, 3, 4, 5, 6};
     const auto stress = f.meta.get(kStress);
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 5; ++i)
+    {
         f.span(kAtom_type)[i] = types[i];
         f.span(kAtom_mass)[i] = i + 1;
         f.span(kAtom_vx)[i] = 1;
@@ -52,7 +53,8 @@ TEST(FixViscous, LaunchAddsOnlyOwnedDragIndependentOfMass) {
     }
     drag.build({ctx, f});
     drag.launch({ctx, f, 0, 0});
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 5; ++i)
+    {
         EXPECT_EQ(f.span(kAtom_fx)[i], 4 - g[i]);
         EXPECT_EQ(f.span(kAtom_fy)[i], 4 + 2 * g[i]);
         EXPECT_EQ(f.span(kAtom_fz)[i], 4);
@@ -61,7 +63,8 @@ TEST(FixViscous, LaunchAddsOnlyOwnedDragIndependentOfMass) {
     EXPECT_EQ(f.meta.get(kStress), stress);
 }
 
-TEST(FixViscous, InitializeForcesSeedsFirstKickOnlyWhenRequested) {
+TEST(FixViscous, InitializeForcesSeedsFirstKickOnlyWhenRequested)
+{
     cpu::Context ctx;
     cpu::Frame f(1);
     f.span(kAtom_type)[0] = 1;

@@ -13,20 +13,24 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 // ── VelocityVerlet ───────────────────────────────────────────────
 
 VelocityVerlet::VelocityVerlet(double dt) : dt_(dt) {}
 
-void VelocityVerlet::build(const BuildContext& ctx) {
-    internal::require_masses(ctx.frame, ctx.runtime.md.n_massless_sites,
-                             "VelocityVerlet");
+void VelocityVerlet::build(const BuildContext& ctx)
+{
+    internal::require_masses(ctx.frame, ctx.runtime.md.n_massless_sites, "VelocityVerlet");
 }
 
-void VelocityVerlet::launch(const cpu::LaunchContext& ctx) {
+void VelocityVerlet::launch(const cpu::LaunchContext& ctx)
+{
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 
@@ -51,11 +55,14 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx) {
     // Even an inactive OpenMP parallel region enters the runtime twice
     // per step. Keep SIMD on the calling thread without entering a team.
     const auto for_rows = [n, team](auto update) {
-        if (team == 1) {
+        if (team == 1)
+        {
 #pragma omp simd
             for (int i = 0; i < n; ++i)
                 update(i);
-        } else {
+        }
+        else
+        {
 #pragma omp parallel for simd schedule(static) num_threads(team)
             for (int i = 0; i < n; ++i)
                 update(i);
@@ -69,7 +76,8 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx) {
         sp_vz[i] += dtfm * sp_fz[i];
     };
 
-    if (ctx.at(ATV::md::Phase::initial_integrate) && drift) {
+    if (ctx.at(ATV::md::Phase::initial_integrate) && drift)
+    {
         StorageReal* __restrict sp_x = f.span(kAtom_x);
         StorageReal* __restrict sp_y = f.span(kAtom_y);
         StorageReal* __restrict sp_z = f.span(kAtom_z);
@@ -82,8 +90,9 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx) {
             sp_y[i] += dt * sp_vy[i];
             sp_z[i] += dt * sp_vz[i];
         });
-    } else if (ctx.at(ATV::md::Phase::initial_integrate)
-               || ctx.at(ATV::md::Phase::final_integrate)) {
+    }
+    else if (ctx.at(ATV::md::Phase::initial_integrate) || ctx.at(ATV::md::Phase::final_integrate))
+    {
         for_rows([&](int i) {
             if (sp_mass[i] != 0)
                 kick(i);

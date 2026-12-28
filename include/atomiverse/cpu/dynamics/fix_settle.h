@@ -19,9 +19,12 @@
 #include "atomiverse/cpu/component/constraint.h"
 #include "atomiverse/cpu/component/constraint_protocol.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief SETTLE: analytic rigid water constraint (one molecule or list).
 ///
@@ -60,19 +63,17 @@ namespace md {
 /// is what makes the closed form exist. A water whose H masses differ throws
 /// at `build()` rather than being silently mis-constrained — use `FixRattle`,
 /// which is iterative and general.
-class FixSettle : public Constraint,
-                  public ConstraintProvider,
-                  public ForwardPacker,
-                  public cpu::TimestepConsumer {
+class FixSettle : public Constraint, public ConstraintProvider, public ForwardPacker, public cpu::TimestepConsumer
+{
   public:
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
     /// @brief Update the timestep used for the displacement impulse.
     /// @param dt Positive finite time increment in run units.
-    void set_timestep(double dt) override {
+    void set_timestep(double dt) override
+    {
         if (!std::isfinite(dt) || dt <= 0.0)
-            throw std::invalid_argument(
-                "FixSettle: timestep must be finite and positive");
+            throw std::invalid_argument("FixSettle: timestep must be finite and positive");
         dt_ = dt;
     }
 
@@ -90,7 +91,8 @@ class FixSettle : public Constraint,
 
     std::string name() const override { return "settle"; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
                 ATV::make_binding(ATV::md::Phase::post_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, +200)};
@@ -104,14 +106,13 @@ class FixSettle : public Constraint,
     /// spatial sort has renumbered them.
     bool requires_tag_index() const override { return true; }
 
-    int n_constraints(const cpu::Context& /*ctx*/,
-                      const cpu::Frame& /*frame*/) const override {
+    int n_constraints(const cpu::Context& /*ctx*/, const cpu::Frame& /*frame*/) const override
+    {
         return 3 * static_cast<int>(waters_.size());
     }
     /// @brief Three constraints per water, on the oxygen's type; a water
     ///        is counted on the rank owning its oxygen.
-    void count_constraints_by_type(const cpu::Context& ctx,
-                                   const cpu::Frame& frame,
+    void count_constraints_by_type(const cpu::Context& ctx, const cpu::Frame& frame,
                                    std::vector<BigInt>& by_type) const override;
 
     void build(const BuildContext& ctx) override;
@@ -119,7 +120,12 @@ class FixSettle : public Constraint,
 
     /// @brief What the packer sends. XSHAKE adds the lattice translation H·pbc
     /// [Å].
-    enum class CommMode { XSHAKE, VP, V };
+    enum class CommMode
+    {
+        XSHAKE,
+        VP,
+        V
+    };
 
     /// @brief Select the packer mode.
     /// @param mode Packer mode.
@@ -137,8 +143,7 @@ class FixSettle : public Constraint,
     /// @param pbc_flag 1 when this swap crosses a periodic image.
     /// @param pbc Per-axis image flags in `{-1,0,+1}`.
     /// @return Number of doubles written.
-    int pack_forward_comm(int n, const int* list, double* buf, int pbc_flag,
-                          const int* pbc) override;
+    int pack_forward_comm(int n, const int* list, double* buf, int pbc_flag, const int* pbc) override;
 
     /// @brief Unpack received rows into ghost slots `[first, first+n)`.
     /// @param n Number of ghost rows [dimensionless].
@@ -147,7 +152,8 @@ class FixSettle : public Constraint,
     void unpack_forward_comm(int n, int first, const double* buf) override;
 
   private:
-    struct Water {
+    struct Water
+    {
         TagInt o, h1, h2;
         int io = -1, ih1 = -1, ih2 = -1;
     };

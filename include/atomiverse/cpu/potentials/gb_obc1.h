@@ -9,8 +9,10 @@
 #include <span>
 #include <vector>
 
-namespace ATV::cpu {
-namespace internal {
+namespace ATV::cpu
+{
+namespace internal
+{
 struct ObcWalk;
 }
 
@@ -20,7 +22,8 @@ struct ObcWalk;
 /// cutoff at least as large as the OBC-I cutoff. Equal cutoffs permit zero
 /// skin. Keep nonperiodic coordinates
 /// inside the simulation box. Results persist until the next evaluation.
-class GbObc1 final : public Potential, public NeighborConsumer {
+class GbObc1 final : public Potential, public NeighborConsumer
+{
   public:
     /// @brief Select the displacement and neighbor convention.
     using Mode = potentials::internal::ObcModel::Mode;
@@ -32,10 +35,8 @@ class GbObc1 final : public Potential, public NeighborConsumer {
     /// @param solute Relative solute permittivity.
     /// @param solvent Relative solvent permittivity.
     /// @param gamma ACE coefficient in kJ/mol/nm².
-    GbObc1(std::vector<double> radii, std::vector<double> scales,
-           Mode mode = Mode::NoCutoff, double cutoff = 0, double solute = 1,
-           double solvent = 78.3,
-           double gamma = 28.3919551 / (4 * std::numbers::pi));
+    GbObc1(std::vector<double> radii, std::vector<double> scales, Mode mode = Mode::NoCutoff, double cutoff = 0,
+           double solute = 1, double solvent = 78.3, double gamma = 28.3919551 / (4 * std::numbers::pi));
     /// @brief Last Born radii.
     /// @return Run lengths in owned Frame row order, paired with radius_tags().
     std::span<const double> born_radii() const { return born_; }
@@ -56,24 +57,20 @@ class GbObc1 final : public Potential, public NeighborConsumer {
     AccReal neighbor_cutoff() const override { return model_.cutoff; }
     /// @brief Expose the neighbor requirement.
     /// @return This consumer for finite cutoffs, otherwise null.
-    const NeighborConsumer* as_neighbor_consumer() const override {
-        return model_.cutoff > 0 ? this : nullptr;
-    }
+    const NeighborConsumer* as_neighbor_consumer() const override { return model_.cutoff > 0 ? this : nullptr; }
     /// @brief Require all owned particles on one rank.
     /// @return Always true.
     bool requires_full_frame() const override { return true; }
     /// @brief Resolve periodic images by tag.
     /// @return True for periodic cutoffs.
-    bool requires_tag_index() const override {
-        return model_.mode == Mode::CutoffPeriodic;
-    }
+    bool requires_tag_index() const override { return model_.mode == Mode::CutoffPeriodic; }
     /// @brief Declare image data.
     /// @return Stable charge, type and tag fields.
-    std::span<const GhostField> declare_ghosts() const override {
-        static constexpr std::array fields = {
-            GhostField::read_stable(kAtom_charge, "GbObc1"),
-            GhostField::read_stable(kAtom_type, "GbObc1"),
-            GhostField::read_stable(kAtom_tag, "GbObc1")};
+    std::span<const GhostField> declare_ghosts() const override
+    {
+        static constexpr std::array fields = {GhostField::read_stable(kAtom_charge, "GbObc1"),
+                                              GhostField::read_stable(kAtom_type, "GbObc1"),
+                                              GhostField::read_stable(kAtom_tag, "GbObc1")};
         return fields;
     }
     /// @brief Allocate per-thread storage and convert type parameters.

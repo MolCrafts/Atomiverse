@@ -10,12 +10,16 @@
 /// **69**, 399 (1987).
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Closed-shell CASCI ground-state energy on an RHF reference.
-struct CASCIResult {
+struct CASCIResult
+{
     /// @brief Total CASCI energy E_CASCI [Hartree] (nuclear + core + active).
     double e_casci = 0.0;
     /// @brief Correlation energy e_casci − E_SCF [Hartree] (≤ 0 when CAS

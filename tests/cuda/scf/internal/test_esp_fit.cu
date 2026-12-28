@@ -7,14 +7,14 @@
 
 using namespace ATV;
 
-TEST(EspFit, ElectronicPotentialIntegratesCartesianGPair) {
+TEST(EspFit, ElectronicPotentialIntegratesCartesianGPair)
+{
     ATV::cuda::scf::SCFWorkspace ws;
     ws.n_shells = ws.n_prim = 1;
     ws.n_cart = 15;
     ws.max_l = 4;
     thrust::device_vector<double> alpha(1, 0.5), unit(1, 1), origin(3, 0);
-    thrust::device_vector<int> atom(1, 0), angular(1, 4), shells(ws.n_cart, 0),
-        cart(ws.n_cart);
+    thrust::device_vector<int> atom(1, 0), angular(1, 4), shells(ws.n_cart, 0), cart(ws.n_cart);
     thrust::sequence(cart.begin(), cart.end());
     thrust::device_vector<double> density(ws.n_cart * ws.n_cart, 0);
     density[0] = 1; // Only x^4 x^4 contributes.
@@ -31,8 +31,7 @@ TEST(EspFit, ElectronicPotentialIntegratesCartesianGPair) {
     fit.prepare(nullptr, &ws);
     const auto* out = fit.electronic_potential(ws, density.data().get());
     double value;
-    ATV_CUDA_CHECK(
-        cudaMemcpy(&value, out, sizeof(value), cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(&value, out, sizeof(value), cudaMemcpyDeviceToHost));
     // Integral of x^8 exp(-r^2)/r: angular factor 4π/9, radial Γ(5)/2.
     EXPECT_NEAR(value, 16 * units::pi / 3, 1e-12);
 }

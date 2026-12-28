@@ -7,24 +7,28 @@
 
 #include <exception>
 
-namespace ATV::cpu::linalg {
+namespace ATV::cpu::linalg
+{
 
-bool try_pulay_coefficients(const double* gram, int m, double* coefficients) {
+bool try_pulay_coefficients(const double* gram, int m, double* coefficients)
+{
     if (m < 1 || gram == nullptr || coefficients == nullptr)
         return false;
-    try {
+    try
+    {
         const auto n = static_cast<std::size_t>(m);
         RealMatrix matrix = xt::zeros<double>({n, n});
         for (int i = 0; i < m; ++i)
             for (int j = 0; j < m; ++j)
-                matrix(static_cast<std::size_t>(i),
-                       static_cast<std::size_t>(j)) =
+                matrix(static_cast<std::size_t>(i), static_cast<std::size_t>(j)) =
                     gram[static_cast<std::size_t>(i * m + j)];
         const RealVector solved = pulay_coefficients(matrix);
         for (int i = 0; i < m; ++i)
             coefficients[i] = solved(static_cast<std::size_t>(i));
         return true;
-    } catch (const std::exception&) {
+    }
+    catch (const std::exception&)
+    {
         return false;
     }
 }

@@ -41,15 +41,20 @@
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief Unrestricted CPHF for all 3N nuclear perturbations + analytic
 ///        UHF Hessian assembly. Constructor-wired private workspace: all
 ///        inputs are borrowed const references the caller keeps alive.
-class UCphfPack {
+class UCphfPack
+{
   public:
     /// @brief Wire the solver to a converged unrestricted reference.
     /// @param det    Converged unrestricted determinant (C^σ, ε^σ [Hartree]).
@@ -61,10 +66,8 @@ class UCphfPack {
     /// @param dFb_ao Skeleton β Fock derivatives (same layout).
     /// @throws std::invalid_argument on a restricted determinant, a missing
     ///         virtual space on either spin, or dimension mismatches.
-    UCphfPack(const SlaterDeterminant& det, const internal::IntegralView& pack,
-              const xt::xtensor<double, 4>& eri_ao,
-              const xt::xtensor<double, 4>& dS_ao,
-              const xt::xtensor<double, 4>& dFa_ao,
+    UCphfPack(const SlaterDeterminant& det, const internal::IntegralView& pack, const xt::xtensor<double, 4>& eri_ao,
+              const xt::xtensor<double, 4>& dS_ao, const xt::xtensor<double, 4>& dFa_ao,
               const xt::xtensor<double, 4>& dFb_ao);
 
     /// @brief Relative CG residual tolerance ‖r‖/max(1, ‖b‖).
@@ -114,8 +117,7 @@ class UCphfPack {
 
   private:
     /// @brief AO Fock response F^{σ(x)} + G^σ[P^{α,x}, P^{β,x}].
-    void fock_response_(int x, const RealMatrix& dPa, const RealMatrix& dPb,
-                        RealMatrix& dFa, RealMatrix& dFb) const;
+    void fock_response_(int x, const RealMatrix& dPa, const RealMatrix& dPb, RealMatrix& dFa, RealMatrix& dFb) const;
 
     /// @brief Diagonal of (A+B) for CG preconditioning [Hartree].
     RealVector diagonal_lhs_() const;

@@ -14,15 +14,18 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-cpu::Frame empty_box(double L) {
+cpu::Frame empty_box(double L)
+{
     cpu::Frame f(0);
     f.box = cpu::Box::cubic(L);
     return f;
 }
 
-cpu::Frame one_atom_at_origin(double L) {
+cpu::Frame one_atom_at_origin(double L)
+{
     cpu::Frame f(1);
     f.span(kAtom_x)[0] = 0.0;
     f.span(kAtom_y)[0] = 0.0;
@@ -36,7 +39,8 @@ cpu::Frame one_atom_at_origin(double L) {
 
 } // namespace
 
-TEST(Widom, SampleGivesZeroExcessChemicalPotentialForEmptyHost) {
+TEST(Widom, SampleGivesZeroExcessChemicalPotentialForEmptyHost)
+{
     cpu::Widom w(300.0, 0.5, 3.0, 8.0, /*n_trials=*/2000, /*seed=*/42);
     auto host = empty_box(20.0);
     w.sample(host);
@@ -45,7 +49,8 @@ TEST(Widom, SampleGivesZeroExcessChemicalPotentialForEmptyHost) {
     EXPECT_EQ(w.mu_ex(), 0.0);
 }
 
-TEST(Widom, SampleMatchesHardSphereFreeVolume) {
+TEST(Widom, SampleMatchesHardSphereFreeVolume)
+{
     // One sphere of diameter σ at origin; L > 2σ so exclusion ball fits.
     const double sigma = 2.0;
     const double L = 10.0;
@@ -56,8 +61,7 @@ TEST(Widom, SampleMatchesHardSphereFreeVolume) {
     const double P_insert = 1.0 - V_ex / V;
     const double mu_ref = -kT * std::log(P_insert);
 
-    cpu::Widom w(T, sigma, /*n_trials=*/200000, /*seed=*/7,
-                 cpu::WidomPotential::hard_sphere);
+    cpu::Widom w(T, sigma, /*n_trials=*/200000, /*seed=*/7, cpu::WidomPotential::hard_sphere);
     auto host = one_atom_at_origin(L);
     w.sample(host);
 
@@ -67,7 +71,8 @@ TEST(Widom, SampleMatchesHardSphereFreeVolume) {
     EXPECT_NEAR(w.mu_ex(), mu_ref, 0.002 * kT);
 }
 
-TEST(Widom, MuExIsNanWhenEveryInsertionOverlaps) {
+TEST(Widom, MuExIsNanWhenEveryInsertionOverlaps)
+{
     // Host fills space: one HS in a box smaller than the exclusion diameter
     // is wrong (PBC self-overlap). Use many host atoms densely instead:
     // tiny box, one HS diameter larger than box diagonal → almost all overlap.
@@ -83,11 +88,13 @@ TEST(Widom, MuExIsNanWhenEveryInsertionOverlaps) {
     EXPECT_TRUE(std::isnan(w.mu_ex()));
 }
 
-TEST(Widom, SampleBatchedPeriodicSitesMatchIndividualInsertions) {
+TEST(Widom, SampleBatchedPeriodicSitesMatchIndividualInsertions)
+{
     // Four bins along each edge. Shift alternate hosts by a full period.
     cpu::Frame host(64);
     host.box = cpu::Box::cubic(8.0);
-    for (int i = 0; i < 64; ++i) {
+    for (int i = 0; i < 64; ++i)
+    {
         host.span(kAtom_x)[i] = 2 * (i % 4) - 8 * (i % 2);
         host.span(kAtom_y)[i] = 2 * (i / 4 % 4);
         host.span(kAtom_z)[i] = 2 * (i / 16);

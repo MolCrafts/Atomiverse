@@ -31,13 +31,17 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief Diagonal spectral G0W0 quasiparticle energies of a GPW KS
 ///        reference (Γ/multi-k RKS, or Γ/multi-k UKS UGW).
-struct G0W0Result {
+struct G0W0Result
+{
     /// @brief Quasiparticle orbital energies \(\varepsilon_p^{\mathrm{QP}}\)
     ///        [Hartree], same order as the KS MO spectrum (not re-sorted).
     ///        Multi-k: spectrum at the \(k\) realising the min direct QP gap.

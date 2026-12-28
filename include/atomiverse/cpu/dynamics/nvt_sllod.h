@@ -16,9 +16,12 @@
 #include "atomiverse/core/binding.h"
 #include "atomiverse/core/stage.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief NVT SLLOD with one strain-rate direction and velocity remap. Supply
 /// peculiar velocities on input. After integration the Frame holds laboratory
@@ -43,7 +46,8 @@ namespace md {
 ///
 /// The strain clock is an internal counter, snapshotted from the live cell
 /// on the first launch after `build()`. It is not `LaunchContext::step`.
-class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider {
+class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider
+{
   public:
     /// @param temperature_K Target temperature [K].
     /// @param tau_fs Thermostat damping time [fs].
@@ -51,22 +55,19 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider {
     /// @param rate_per_fs Engineering strain rate [1/fs].
     /// @param direction Voigt index 0..5: x y z yz xz xy.
     /// @param tchain Nosé–Hoover chain length (>= 1).
-    NvtSllod(double temperature_K, double tau_fs, double dt_fs,
-             double rate_per_fs, int direction, int tchain = 1);
+    NvtSllod(double temperature_K, double tau_fs, double dt_fs, double rate_per_fs, int direction, int tchain = 1);
 
     bool supports_input_changes(InputChange) const override { return true; }
     std::string name() const override { return "nvt_sllod"; }
-    const cpu::TimestepProvider* as_timestep_provider() const override {
-        return this;
-    }
+    const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
     double timestep() const override { return dt_; }
     bool requires_system_stress() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
-        return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
-                ATV::make_binding(ATV::md::Phase::pre_exchange, 0),
-                ATV::make_binding(ATV::md::Phase::final_integrate, 0),
-                ATV::make_binding(ATV::md::Phase::end_of_step, 0)};
+    std::vector<DefaultBinding> default_bindings() const override
+    {
+        return {
+            ATV::make_binding(ATV::md::Phase::initial_integrate, 0), ATV::make_binding(ATV::md::Phase::pre_exchange, 0),
+            ATV::make_binding(ATV::md::Phase::final_integrate, 0), ATV::make_binding(ATV::md::Phase::end_of_step, 0)};
     }
 
     void build(const cpu::BuildContext& ctx) override;
@@ -74,9 +75,7 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider {
 
     /// @brief Current Nosé–Hoover chain.
     /// @return Chain positions [1] and velocities [1/fs], innermost first.
-    ATV::md::SllodChainState thermostat_chain() const {
-        return {eta_, eta_dot_};
-    }
+    ATV::md::SllodChainState thermostat_chain() const { return {eta_, eta_dot_}; }
 
   private:
     void capture_(const cpu::LaunchContext& ctx);

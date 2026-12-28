@@ -27,7 +27,8 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 constexpr double kForceTolerance = 1.0e-9;
 
@@ -35,23 +36,21 @@ constexpr double kCutoff = 3.5;
 constexpr double kA0 = 3.61; // fcc Cu
 
 /// Distorted fcc copper — built identically on every rank.
-cpu::Frame copper(int n_cell) {
+cpu::Frame copper(int n_cell)
+{
     const int n = 4 * n_cell * n_cell * n_cell;
     cpu::Frame f(n);
-    const double b[4][3] = {
-        {0, 0, 0}, {0.5, 0.5, 0}, {0.5, 0, 0.5}, {0, 0.5, 0.5}};
+    const double b[4][3] = {{0, 0, 0}, {0.5, 0.5, 0}, {0.5, 0, 0.5}, {0, 0.5, 0.5}};
     int idx = 0;
     for (int ix = 0; ix < n_cell; ++ix)
         for (int iy = 0; iy < n_cell; ++iy)
             for (int iz = 0; iz < n_cell; ++iz)
-                for (int k = 0; k < 4; ++k) {
+                for (int k = 0; k < 4; ++k)
+                {
                     const double j = 0.10 * std::sin(double(13 * idx + 3));
-                    f.span(ATV::kAtom_x)[idx] =
-                        (double(ix) + b[k][0]) * kA0 + j;
-                    f.span(ATV::kAtom_y)[idx] =
-                        (double(iy) + b[k][1]) * kA0 - 0.7 * j;
-                    f.span(ATV::kAtom_z)[idx] =
-                        (double(iz) + b[k][2]) * kA0 + 0.3 * j;
+                    f.span(ATV::kAtom_x)[idx] = (double(ix) + b[k][0]) * kA0 + j;
+                    f.span(ATV::kAtom_y)[idx] = (double(iy) + b[k][1]) * kA0 - 0.7 * j;
+                    f.span(ATV::kAtom_z)[idx] = (double(iz) + b[k][2]) * kA0 + 0.3 * j;
                     f.span(ATV::kAtom_mass)[idx] = 63.546;
                     f.span(ATV::kAtom_type)[idx] = 29;
                     ++idx;
@@ -62,7 +61,8 @@ cpu::Frame copper(int n_cell) {
 
 /// Decomposed EAM forces / energy / virial on an n_cell^3 fcc brick ==
 /// brute-force serial EAM; a second launch on the same lists reproduces them.
-void expect_launch_matches_brute_force(int n_cell) {
+void expect_launch_matches_brute_force(int n_cell)
+{
     int rank = 0, size = 1;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
@@ -109,7 +109,8 @@ void expect_launch_matches_brute_force(int n_cell) {
     neighbors.destroy({context, frame});
     domain.release_comm(context);
 
-    if (rank != 0) {
+    if (rank != 0)
+    {
         SUCCEED();
         return;
     }
@@ -121,9 +122,11 @@ void expect_launch_matches_brute_force(int n_cell) {
     const cpu::Frame ref = copper(n_cell); // the same geometry, unpartitioned
 
     std::vector<double> rho(n, 0.0), dF(n, 0.0);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         double r_sum = 0.0;
-        for (int j = 0; j < n; ++j) {
+        for (int j = 0; j < n; ++j)
+        {
             if (i == j)
                 continue;
             double dx = ref.span(ATV::kAtom_x)[i] - ref.span(ATV::kAtom_x)[j];
@@ -144,8 +147,10 @@ void expect_launch_matches_brute_force(int n_cell) {
     for (int i = 0; i < n; ++i)
         energy += pot.F(rho[i]);
     std::vector<double> fx(n, 0.0), fy(n, 0.0), fz(n, 0.0);
-    for (int i = 0; i < n; ++i) {
-        for (int j = 0; j < n; ++j) {
+    for (int i = 0; i < n; ++i)
+    {
+        for (int j = 0; j < n; ++j)
+        {
             if (i == j)
                 continue;
             double dx = ref.span(ATV::kAtom_x)[i] - ref.span(ATV::kAtom_x)[j];
@@ -177,28 +182,24 @@ void expect_launch_matches_brute_force(int n_cell) {
     EXPECT_EQ(g.fz, repeated.fz);
 
     double worst = 0.0;
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         worst = std::max(worst, std::fabs(g.fx[i] - fx[i]));
         worst = std::max(worst, std::fabs(g.fy[i] - fy[i]));
         worst = std::max(worst, std::fabs(g.fz[i] - fz[i]));
     }
-    EXPECT_LT(worst, kForceTolerance)
-        << "on " << size
-        << " ranks, the decomposed EAM forces differ from the "
-           "brute-force reference by "
-        << worst
-        << " eV/A — density/derivative communication or half-list ownership is "
-           "wrong";
+    EXPECT_LT(worst, kForceTolerance) << "on " << size
+                                      << " ranks, the decomposed EAM forces differ from the "
+                                         "brute-force reference by "
+                                      << worst
+                                      << " eV/A — density/derivative communication or half-list ownership is "
+                                         "wrong";
 }
 
 } // namespace
 
 // 3 fcc cells: 108 atoms, 10.83 Å box.
-TEST(EAM, LaunchMatchesBruteForceOnThreeCellBrick) {
-    expect_launch_matches_brute_force(3);
-}
+TEST(EAM, LaunchMatchesBruteForceOnThreeCellBrick) { expect_launch_matches_brute_force(3); }
 
 // 6 fcc cells: 864 atoms, 21.66 Å box.
-TEST(EAM, LaunchMatchesBruteForceOnSixCellBrick) {
-    expect_launch_matches_brute_force(6);
-}
+TEST(EAM, LaunchMatchesBruteForceOnSixCellBrick) { expect_launch_matches_brute_force(6); }

@@ -23,11 +23,15 @@
 
 #include <xtensor/generators/xbuilder.hpp>
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
-namespace {
+namespace
+{
 
 using Cdouble = std::complex<double>;
 using linalg::CplxMatrix;
@@ -38,10 +42,9 @@ using linalg::CplxMatrix;
 /// g is an s-type normalized Gaussian at τ [Bohr]. Images of the trial
 /// orbital carry the usual lattice phase so projection is k-dependent
 /// (required for multi-k MV; phase-free real overlaps only match Γ).
-Cdouble gaussian_ao_overlap_k(const GridBasisFunction& bf,
-                              const double tau_bohr[3], double alpha_B,
-                              const double L[3], const int m[3],
-                              const std::array<double, 3>& k_frac) {
+Cdouble gaussian_ao_overlap_k(const GridBasisFunction& bf, const double tau_bohr[3], double alpha_B, const double L[3],
+                              const int m[3], const std::array<double, 3>& k_frac)
+{
     // g0(r) = (2α/π)^{3/4} exp(-α |r-τ|²)
     GridPrimitive g0;
     g0.alpha = alpha_B;
@@ -61,7 +64,8 @@ Cdouble gaussian_ao_overlap_k(const GridBasisFunction& bf,
     Cdouble s{0, 0};
     for (int tx = -m[0]; tx <= m[0]; ++tx)
         for (int ty = -m[1]; ty <= m[1]; ++ty)
-            for (int tz = -m[2]; tz <= m[2]; ++tz) {
+            for (int tz = -m[2]; tz <= m[2]; ++tz)
+            {
                 const double T[3] = {tx * L[0], ty * L[1], tz * L[2]};
                 const double dx = ac[0] - (tau_bohr[0] + T[0]);
                 const double dy = ac[1] - (tau_bohr[1] + T[1]);
@@ -77,22 +81,20 @@ Cdouble gaussian_ao_overlap_k(const GridBasisFunction& bf,
                     local += prim_overlap(pa, g);
                 if (local == 0.0)
                     continue;
-                const double arg = 2 * units::pi
-                                   * (k_frac[0] * static_cast<double>(tx)
-                                      + k_frac[1] * static_cast<double>(ty)
-                                      + k_frac[2] * static_cast<double>(tz));
+                const double arg = 2 * units::pi *
+                                   (k_frac[0] * static_cast<double>(tx) + k_frac[1] * static_cast<double>(ty) +
+                                    k_frac[2] * static_cast<double>(tz));
                 s += Cdouble{std::cos(arg), std::sin(arg)} * local;
             }
     return s;
 }
 
 /// Unitary start U(k) from Gaussians at the trial centres.
-std::vector<CplxMatrix>
-projection_gauge(const internal::GpwGeometry& geometry,
-                 const std::vector<std::array<double, 3>>& k_frac,
-                 const std::vector<CplxMatrix>& orbitals,
-                 const std::vector<std::array<double, 3>>& trials,
-                 double alpha_ang) {
+std::vector<CplxMatrix> projection_gauge(const internal::GpwGeometry& geometry,
+                                         const std::vector<std::array<double, 3>>& k_frac,
+                                         const std::vector<CplxMatrix>& orbitals,
+                                         const std::vector<std::array<double, 3>>& trials, double alpha_ang)
+{
     const double a0 = units::kBohrInAngstrom;
     const auto& basis = geometry.ao.basis;
     const std::size_t n = trials.size();
@@ -100,40 +102,37 @@ projection_gauge(const internal::GpwGeometry& geometry,
     pair_image_counts(geometry.cell.data(), true, 10.0, images);
     std::vector<CplxMatrix> gauge;
     gauge.reserve(orbitals.size());
-    for (std::size_t ik = 0; ik < orbitals.size(); ++ik) {
+    for (std::size_t ik = 0; ik < orbitals.size(); ++ik)
+    {
         auto trial = CplxMatrix::from_shape({basis.size(), n});
-        for (std::size_t w = 0; w < n; ++w) {
-            const double center[3] = {trials[w][0] / a0, trials[w][1] / a0,
-                                      trials[w][2] / a0};
+        for (std::size_t w = 0; w < n; ++w)
+        {
+            const double center[3] = {trials[w][0] / a0, trials[w][1] / a0, trials[w][2] / a0};
             for (std::size_t mu = 0; mu < basis.size(); ++mu)
-                trial(mu, w) = gaussian_ao_overlap_k(
-                    basis[mu], center, alpha_ang * a0 * a0,
-                    geometry.cell.data(), images, k_frac[ik]);
+                trial(mu, w) = gaussian_ao_overlap_k(basis[mu], center, alpha_ang * a0 * a0, geometry.cell.data(),
+                                                     images, k_frac[ik]);
         }
-        gauge.push_back(
-            electronic::unitary_from_projection(linalg::c_dagger_mul(
-                internal::occupied_columns(orbitals[ik], static_cast<int>(n)),
-                trial)));
+        gauge.push_back(electronic::unitary_from_projection(
+            linalg::c_dagger_mul(internal::occupied_columns(orbitals[ik], static_cast<int>(n)), trial)));
     }
     return gauge;
 }
 
 /// Trial centres of one channel [Å]: the caller's, or the bond midpoints of the
 /// four-atom diamond cell.
-std::vector<std::array<double, 3>>
-resolve_trials(const std::vector<std::array<double, 3>>& trial_centers,
-               int n_wann, const internal::GpwGeometry& geometry) {
-    if (trial_centers.empty() && n_wann == 8 && geometry.atoms.size() == 4) {
+std::vector<std::array<double, 3>> resolve_trials(const std::vector<std::array<double, 3>>& trial_centers, int n_wann,
+                                                  const internal::GpwGeometry& geometry)
+{
+    if (trial_centers.empty() && n_wann == 8 && geometry.atoms.size() == 4)
+    {
         // cell = (a/√2, a/√2, a)
-        const auto mids = diamond_bct_bond_midpoints(geometry.cell[2]
-                                                     * units::kBohrInAngstrom);
+        const auto mids = diamond_bct_bond_midpoints(geometry.cell[2] * units::kBohrInAngstrom);
         return {mids.begin(), mids.end()};
     }
     if (static_cast<int>(trial_centers.size()) != n_wann)
-        throw std::invalid_argument(
-            "PeriodicWannier::compute: give one trial centre per Wannier "
-            "function of each spin channel in trial_centers, or set "
-            "use_projection = false");
+        throw std::invalid_argument("PeriodicWannier::compute: give one trial centre per Wannier "
+                                    "function of each spin channel in trial_centers, or set "
+                                    "use_projection = false");
     return trial_centers;
 }
 
@@ -141,10 +140,10 @@ resolve_trials(const std::vector<std::array<double, 3>>& trial_centers,
 
 // ── Public pure helpers ───────────────────────────────────────────────────
 
-std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang) {
+std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang)
+{
     if (!(a_ang > 0.0))
-        throw std::invalid_argument(
-            "diamond_bct_bond_midpoints: a_ang must be > 0");
+        throw std::invalid_argument("diamond_bct_bond_midpoints: a_ang must be > 0");
     const double at = a_ang / std::sqrt(2.0);
     // Atoms [Å]
     const std::array<std::array<double, 3>, 4> atoms = {{
@@ -166,40 +165,40 @@ std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang) {
         dz -= L[2] * std::nearbyint(dz / L[2]);
     };
     // Enumerate unique undirected bonds (i < j with images of j).
-    for (int i = 0; i < 4; ++i) {
-        for (int j = i; j < 4; ++j) {
+    for (int i = 0; i < 4; ++i)
+    {
+        for (int j = i; j < 4; ++j)
+        {
             for (int tx = -1; tx <= 1; ++tx)
                 for (int ty = -1; ty <= 1; ++ty)
-                    for (int tz = -1; tz <= 1; ++tz) {
+                    for (int tz = -1; tz <= 1; ++tz)
+                    {
                         if (i == j && tx == 0 && ty == 0 && tz == 0)
                             continue;
                         // Avoid double-counting: for i==j require ordered
                         // lattice index; for i<j allow all images.
-                        if (i == j) {
-                            const int key =
-                                (tx + 1) * 9 + (ty + 1) * 3 + (tz + 1);
+                        if (i == j)
+                        {
+                            const int key = (tx + 1) * 9 + (ty + 1) * 3 + (tz + 1);
                             if (key > 13) // only half of self-image shell
                                 continue;
                         }
-                        double dx = atoms[static_cast<std::size_t>(j)][0]
-                                    + tx * L[0]
-                                    - atoms[static_cast<std::size_t>(i)][0];
-                        double dy = atoms[static_cast<std::size_t>(j)][1]
-                                    + ty * L[1]
-                                    - atoms[static_cast<std::size_t>(i)][1];
-                        double dz = atoms[static_cast<std::size_t>(j)][2]
-                                    + tz * L[2]
-                                    - atoms[static_cast<std::size_t>(i)][2];
+                        double dx =
+                            atoms[static_cast<std::size_t>(j)][0] + tx * L[0] - atoms[static_cast<std::size_t>(i)][0];
+                        double dy =
+                            atoms[static_cast<std::size_t>(j)][1] + ty * L[1] - atoms[static_cast<std::size_t>(i)][1];
+                        double dz =
+                            atoms[static_cast<std::size_t>(j)][2] + tz * L[2] - atoms[static_cast<std::size_t>(i)][2];
                         // Use unwrapped distance for bond check (already imaged).
                         const double d2 = dx * dx + dy * dy + dz * dz;
                         if (d2 < bond2_lo || d2 > bond2_hi)
                             continue;
-                        std::array<double, 3> mid = {
-                            atoms[static_cast<std::size_t>(i)][0] + 0.5 * dx,
-                            atoms[static_cast<std::size_t>(i)][1] + 0.5 * dy,
-                            atoms[static_cast<std::size_t>(i)][2] + 0.5 * dz};
+                        std::array<double, 3> mid = {atoms[static_cast<std::size_t>(i)][0] + 0.5 * dx,
+                                                     atoms[static_cast<std::size_t>(i)][1] + 0.5 * dy,
+                                                     atoms[static_cast<std::size_t>(i)][2] + 0.5 * dz};
                         // Wrap midpoint into [0,L)
-                        for (int d = 0; d < 3; ++d) {
+                        for (int d = 0; d < 3; ++d)
+                        {
                             double& c = mid[static_cast<std::size_t>(d)];
                             c -= L[d] * std::floor(c / L[d]);
                             if (c < 0.0)
@@ -207,12 +206,14 @@ std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang) {
                         }
                         // Dedup
                         bool dupe = false;
-                        for (const auto& m : mids) {
+                        for (const auto& m : mids)
+                        {
                             double ddx = m[0] - mid[0];
                             double ddy = m[1] - mid[1];
                             double ddz = m[2] - mid[2];
                             min_image(ddx, ddy, ddz);
-                            if (ddx * ddx + ddy * ddy + ddz * ddz < 1e-8) {
+                            if (ddx * ddx + ddy * ddy + ddz * ddz < 1e-8)
+                            {
                                 dupe = true;
                                 break;
                             }
@@ -223,9 +224,8 @@ std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang) {
         }
     }
     if (mids.size() != 8)
-        throw std::runtime_error(
-            "diamond_bct_bond_midpoints: expected 8 unique bonds, got "
-            + std::to_string(mids.size()));
+        throw std::runtime_error("diamond_bct_bond_midpoints: expected 8 unique bonds, got " +
+                                 std::to_string(mids.size()));
     std::array<std::array<double, 3>, 8> out{};
     for (int i = 0; i < 8; ++i)
         out[static_cast<std::size_t>(i)] = mids[static_cast<std::size_t>(i)];
@@ -234,41 +234,30 @@ std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang) {
 
 // ── Main compute ──────────────────────────────────────────────────────────
 
-PeriodicWannierResult PeriodicWannier::compute(GpwDft& method,
-                                               Frame& frame) const {
+PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) const
+{
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return compute(method, native);
-        });
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return compute(method, native); });
     if (method.smearing != ATV::electronic::Smearing::none)
-        throw std::invalid_argument(
-            "PeriodicWannier::compute: requires an insulator (no metallic "
-            "smearing)");
+        throw std::invalid_argument("PeriodicWannier::compute: requires an insulator (no metallic "
+                                    "smearing)");
     const bool uks = method.is_uks();
     if (!uks && method.n_occ < 1)
-        throw std::invalid_argument(
-            "PeriodicWannier::compute: n_occ must be >= 1");
+        throw std::invalid_argument("PeriodicWannier::compute: n_occ must be >= 1");
     if (uks && method.n_alpha + method.n_beta < 1)
-        throw std::invalid_argument(
-            "PeriodicWannier::compute: n_alpha + n_beta must be >= 1");
+        throw std::invalid_argument("PeriodicWannier::compute: n_alpha + n_beta must be >= 1");
     if (k_mesh < 1)
-        throw std::invalid_argument(
-            "PeriodicWannier::compute: k_mesh must be >= 1");
+        throw std::invalid_argument("PeriodicWannier::compute: k_mesh must be >= 1");
     if (max_iter < 0)
-        throw std::invalid_argument(
-            "PeriodicWannier::compute: max_iter must be >= 0");
+        throw std::invalid_argument("PeriodicWannier::compute: max_iter must be >= 0");
     if (!(tol > 0.0))
-        throw std::invalid_argument(
-            "PeriodicWannier::compute: tol must be > 0");
+        throw std::invalid_argument("PeriodicWannier::compute: tol must be > 0");
     if (!(step > 0.0))
-        throw std::invalid_argument(
-            "PeriodicWannier::compute: step must be > 0");
+        throw std::invalid_argument("PeriodicWannier::compute: step must be > 0");
     if (!(proj_alpha_ang > 0.0))
-        throw std::invalid_argument(
-            "PeriodicWannier::compute: proj_alpha_ang must be > 0");
+        throw std::invalid_argument("PeriodicWannier::compute: proj_alpha_ang must be > 0");
     if (method.nonperiodic)
-        throw std::invalid_argument(
-            "PeriodicWannier::compute: requires a periodic cell");
+        throw std::invalid_argument("PeriodicWannier::compute: requires a periodic cell");
 
     const int N = k_mesh;
     method.k_mesh[0] = N;
@@ -282,25 +271,23 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method,
     PeriodicWannierResult out;
     out.scf_converged = res.converged;
     out.energy_ha = res.e_total;
-    if (!res.converged) {
+    if (!res.converged)
+    {
         ATV_WARN("PeriodicWannier: SCF did not converge; continuing with "
                  "last orbitals");
     }
     if (res.n_kpts < 1 || res.k_frac.empty())
-        throw std::runtime_error(
-            "PeriodicWannier::compute: multi-k payload missing after run "
-            "(need k_mesh > 1 or explicit k list)");
+        throw std::runtime_error("PeriodicWannier::compute: multi-k payload missing after run "
+                                 "(need k_mesh > 1 or explicit k list)");
     if (res.n_kpts != N * N * N)
-        throw std::runtime_error(
-            "PeriodicWannier::compute: expected N³ k-points with TR off, got "
-            + std::to_string(res.n_kpts));
+        throw std::runtime_error("PeriodicWannier::compute: expected N³ k-points with TR off, got " +
+                                 std::to_string(res.n_kpts));
 
     const int n_up = uks ? method.n_alpha : method.n_occ;
     const int n_dn = uks ? method.n_beta : 0;
     const int n_total = n_up + n_dn;
     if (n_total < 1)
-        throw std::invalid_argument(
-            "PeriodicWannier::compute: empty occupied manifold");
+        throw std::invalid_argument("PeriodicWannier::compute: empty occupied manifold");
 
     const auto& geometry = internal::GpwDftAccess::geometry(method);
     const double a0 = units::kBohrInAngstrom;
@@ -310,33 +297,31 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method,
     const electronic::WannierMesh mesh(res.k_frac, N, cell);
     std::vector<internal::KpointLink> steps;
     steps.reserve(mesh.links.size());
-    for (const auto& link : mesh.links) {
+    for (const auto& link : mesh.links)
+    {
         const auto& b = mesh.star[link.star].b_cart;
-        steps.push_back(
-            {link.from, link.to, {b[0] * a0, b[1] * a0, b[2] * a0}});
+        steps.push_back({link.from, link.to, {b[0] * a0, b[1] * a0, b[2] * a0}});
     }
-    const internal::OccupiedLinks links(geometry, res.k_frac, std::move(steps),
-                                        method.eps_default);
+    const internal::OccupiedLinks links(geometry, res.k_frac, std::move(steps), method.eps_default);
 
     out.converged = true;
     out.n_wann_up = uks ? n_up : 0;
     out.n_wann_dn = uks ? n_dn : 0;
     out.n_wann = n_total;
-    for (int s = 0; s < (uks ? 2 : 1); ++s) {
+    for (int s = 0; s < (uks ? 2 : 1); ++s)
+    {
         const int n = s == 0 ? n_up : n_dn;
         if (n < 1)
             continue;
         const auto& orbitals = s == 0 ? res.C_k : res.C_k_beta;
-        auto gauge = std::vector<CplxMatrix>(res.n_kpts,
-                                             CplxMatrix(xt::eye<Cdouble>(n)));
+        auto gauge = std::vector<CplxMatrix>(res.n_kpts, CplxMatrix(xt::eye<Cdouble>(n)));
         if (use_projection)
-            gauge = projection_gauge(geometry, res.k_frac, orbitals,
-                                     resolve_trials(trial_centers, n, geometry),
+            gauge = projection_gauge(geometry, res.k_frac, orbitals, resolve_trials(trial_centers, n, geometry),
                                      proj_alpha_ang);
         const auto channel =
-            electronic::localize_wannier(mesh, links.overlaps(orbitals, n),
-                                         std::move(gauge), max_iter, tol, step);
-        for (int w = 0; w < n; ++w) {
+            electronic::localize_wannier(mesh, links.overlaps(orbitals, n), std::move(gauge), max_iter, tol, step);
+        for (int w = 0; w < n; ++w)
+        {
             out.centers.push_back(channel.spread.centers[w]);
             out.spreads.push_back(channel.spread.spreads[w]);
             if (uks)

@@ -5,10 +5,12 @@
 
 #include <cstdint>
 
-namespace ATV::cuda::md::nlist {
+namespace ATV::cuda::md::nlist
+{
 
 /// @brief Spread 10 bits across 30 bits for 3D Morton code.
-__host__ __device__ inline uint32_t expand_bits(uint32_t v) {
+__host__ __device__ inline uint32_t expand_bits(uint32_t v)
+{
     v = (v * 0x00010001u) & 0xFF0000FFu;
     v = (v * 0x00000101u) & 0x0F00F00Fu;
     v = (v * 0x00000011u) & 0xC30C30C3u;
@@ -17,18 +19,17 @@ __host__ __device__ inline uint32_t expand_bits(uint32_t v) {
 }
 
 /// @brief Compute 30-bit Morton code from 3 x 10-bit integer coordinates.
-__host__ __device__ inline uint32_t morton_3d(uint32_t x, uint32_t y,
-                                              uint32_t z) {
+__host__ __device__ inline uint32_t morton_3d(uint32_t x, uint32_t y, uint32_t z)
+{
     return (expand_bits(x) << 2) | (expand_bits(y) << 1) | expand_bits(z);
 }
 
 /// @brief Compute Morton code from fractional coordinates in [0,1).
 template <typename T>
-__host__ __device__ inline uint32_t morton_from_frac(T fx, T fy, T fz) {
+__host__ __device__ inline uint32_t morton_from_frac(T fx, T fy, T fz)
+{
     const uint32_t resolution = 1023; // 10-bit per axis
-    auto clamp = [](T v, T lo, T hi) {
-        return v < lo ? lo : (v > hi ? hi : v);
-    };
+    auto clamp = [](T v, T lo, T hi) { return v < lo ? lo : (v > hi ? hi : v); };
     uint32_t ix = static_cast<uint32_t>(clamp(fx * 1024, T(0), T(resolution)));
     uint32_t iy = static_cast<uint32_t>(clamp(fy * 1024, T(0), T(resolution)));
     uint32_t iz = static_cast<uint32_t>(clamp(fz * 1024, T(0), T(resolution)));

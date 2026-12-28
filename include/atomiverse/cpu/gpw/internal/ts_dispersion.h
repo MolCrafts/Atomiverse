@@ -20,12 +20,16 @@
 #include <array>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief Result of a TS evaluation.
-struct TsResult {
+struct TsResult
+{
     double energy = 0.0; ///< Dispersion energy [Hartree].
     /// @brief Forces F_A = −∂E/∂R_A [Hartree/Bohr].
     std::vector<std::array<double, 3>> forces;
@@ -42,12 +46,9 @@ struct TsResult {
 /// @param d_fermi   Fermi steepness d (default 20).
 /// @param vol_ratio Optional V/V_free per atom; empty ⇒ all 1 (free-atom).
 /// @return Energy [Hartree] and forces [Hartree/Bohr].
-TsResult ts_pbe(const std::vector<int>& Z,
-                const std::vector<std::array<double, 3>>& pos_bohr,
-                const double cell_bohr[3], bool periodic,
-                double rcut_bohr = 94.2, double s_r = 0.94,
-                double d_fermi = 20.0,
-                const std::vector<double>& vol_ratio = {});
+TsResult ts_pbe(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos_bohr,
+                const double cell_bohr[3], bool periodic, double rcut_bohr = 94.2, double s_r = 0.94,
+                double d_fermi = 20.0, const std::vector<double>& vol_ratio = {});
 
 } // namespace gpw
 } // namespace cpu

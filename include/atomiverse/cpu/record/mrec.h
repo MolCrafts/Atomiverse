@@ -24,14 +24,17 @@
 #include <memory>
 #include <string>
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 class Frame; // fwd -- CUDA-safe
 
 /// @brief Buffer accounting of an asynchronous producer (the CUDA
 ///        `MrecRecorder`), written into the store's `status` section.
-struct MrecBufferStatus {
+struct MrecBufferStatus
+{
     std::uint64_t budget_bytes = 0;     ///< Buffer budget [bytes].
     std::uint64_t frame_bytes = 0;      ///< One frame in the buffer [bytes].
     std::uint64_t peak_bytes = 0;       ///< Peak occupancy [bytes].
@@ -70,7 +73,8 @@ struct MrecBufferStatus {
 /// molcxx has no door for a record's `status` yet, so this one group is
 /// written here, in the spec's reference binding (a Zarr v3 group whose
 /// attributes are the document); molpy `MrecFile::status` reads it back.
-class MrecWriter {
+class MrecWriter
+{
   public:
     /// @brief Construct; nothing touches the filesystem until `append`.
     /// @param path        Output store path. Must end in `.mrec` — molpy
@@ -113,8 +117,7 @@ class MrecWriter {
     ///         (non-increasing step, a block / column / meta key outside the
     ///         pinned schema, a dtype change) or the store cannot be written.
     ///         A failed append marks the run failed (`failure()`).
-    void append(const Frame& frame, std::int64_t step, double time,
-                bool has_time);
+    void append(const Frame& frame, std::int64_t step, double time, bool has_time);
 
     /// @brief Commit every buffered frame (the checkpoint). No-op before the
     ///        first append and after `close()`.
@@ -147,7 +150,8 @@ class MrecWriter {
 
     /// @brief Record the producer's buffer accounting; `close()` writes it
     ///        into the `status` section. The latest value wins.
-    void set_buffer_status(const MrecBufferStatus& s) noexcept {
+    void set_buffer_status(const MrecBufferStatus& s) noexcept
+    {
         buffer_ = s;
         has_buffer_ = true;
     }
@@ -162,8 +166,7 @@ class MrecWriter {
     struct Impl;
 
     /// @brief The append itself; `append` records a failure and counts.
-    void append_(const Frame& frame, std::int64_t step, double time,
-                 bool has_time);
+    void append_(const Frame& frame, std::int64_t step, double time, bool has_time);
 
     std::string path_;
     std::uint64_t flush_every_;

@@ -9,15 +9,16 @@
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 
 /// @brief K(θ−θ₀)² plus SPICA repulsion between the two angle endpoints.
 /// The endpoint energy belongs to the angle regardless of pair exclusions.
-class AngleSDK final : public Potential {
+class AngleSDK final : public Potential
+{
   public:
     /// @brief Unordered zero-based atom types to (LJ label, ε, σ).
-    using Coefficients =
-        std::map<std::pair<int, int>, std::tuple<std::string, double, double>>;
+    using Coefficients = std::map<std::pair<int, int>, std::tuple<std::string, double, double>>;
 
     /// @brief Specify harmonic and repulsive parameters in run units.
     /// @param K Angle stiffnesses [energy/rad²], indexed from zero.
@@ -26,22 +27,17 @@ class AngleSDK final : public Potential {
     /// lj12_6 entries with ε [energy] and σ [length]. May be empty if disabled.
     /// @param repscale Dimensionless values per angle type (default all ones).
     /// Any positive value enables full repulsion for all types.
-    AngleSDK(std::vector<double> K, std::vector<double> theta0,
-             const Coefficients& coeffs,
+    AngleSDK(std::vector<double> K, std::vector<double> theta0, const Coefficients& coeffs,
              const std::vector<double>& repscale = {});
     /// @brief Identify this component.
     /// @return Style name.
     std::string name() const override { return "sdk_angle"; }
     /// @brief Select the bonded profiling group.
     /// @return Bond category.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::bond;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief Assign this term to the angle rRESPA level.
     /// @return Angle term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::angle;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::angle; }
     /// @brief Request endpoint identities when repulsion is active.
     /// @return Stable type field or an empty span.
     std::span<const GhostField> declare_ghosts() const override;
@@ -58,8 +54,17 @@ class AngleSDK final : public Potential {
     void destroy(const DestroyContext& ctx) override;
 
   private:
-    enum Power { off, lj96, lj124, lj125, lj126, mixed };
-    struct Entry {
+    enum Power
+    {
+        off,
+        lj96,
+        lj124,
+        lj125,
+        lj126,
+        mixed
+    };
+    struct Entry
+    {
         double minimum2, shift, a, b, na, mb;
         Power power;
     };

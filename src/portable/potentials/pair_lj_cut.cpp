@@ -12,30 +12,35 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV {
-namespace portable {
-namespace {
+namespace ATV
+{
+namespace portable
+{
+namespace
+{
 
 /// Pair force divided by r.
-KOKKOS_INLINE_FUNCTION double compute_fpair(double rsq, double lj1,
-                                            double lj2) {
+KOKKOS_INLINE_FUNCTION double compute_fpair(double rsq, double lj1, double lj2)
+{
     const double r2inv = 1.0 / rsq;
     const double r6inv = r2inv * r2inv * r2inv;
     return r6inv * Kokkos::fma(lj1, r6inv, -lj2) * r2inv;
 }
 
 /// Pair energy.
-KOKKOS_INLINE_FUNCTION double compute_evdwl(double rsq, double lj3, double lj4,
-                                            double offset) {
+KOKKOS_INLINE_FUNCTION double compute_evdwl(double rsq, double lj3, double lj4, double offset)
+{
     const double r2inv = 1.0 / rsq;
     const double r6inv = r2inv * r2inv * r2inv;
     return Kokkos::fma(r6inv, Kokkos::fma(lj3, r6inv, -lj4), -offset);
 }
 
-void ensure_runtime() {
+void ensure_runtime()
+{
     static std::once_flag once;
     std::call_once(once, [] {
-        if (!Kokkos::is_initialized()) {
+        if (!Kokkos::is_initialized())
+        {
             Kokkos::initialize();
             std::atexit([] {
                 if (Kokkos::is_initialized())
@@ -45,14 +50,14 @@ void ensure_runtime() {
     });
 }
 
-[[noreturn]] void bad(const std::string& how) {
-    throw std::invalid_argument("portable::PairLJCut: " + how);
-}
+[[noreturn]] void bad(const std::string& how) { throw std::invalid_argument("portable::PairLJCut: " + how); }
 
 } // namespace
 
-PairLJCut::PairLJCut(double epsilon, double sigma, double cutoff) {
-    if (!(sigma > 0.0) || !(cutoff > 0.0)) {
+PairLJCut::PairLJCut(double epsilon, double sigma, double cutoff)
+{
+    if (!(sigma > 0.0) || !(cutoff > 0.0))
+    {
         bad("sigma and cutoff must be > 0 Å. Construct with the LJ size "
             "and the cutoff used for the shift V(rc); there is no default.");
     }
@@ -75,38 +80,44 @@ PairLJCut::PairLJCut(double epsilon, double sigma, double cutoff) {
     cutsq_ = cutoff * cutoff;
 }
 
-double PairLJCut::evaluate(std::span<const double> x, std::span<const double> y,
-                           std::span<const double> z, HalfNeighborList neigh,
-                           std::span<double> fx, std::span<double> fy,
-                           std::span<double> fz) const {
+double PairLJCut::evaluate(std::span<const double> x, std::span<const double> y, std::span<const double> z,
+                           HalfNeighborList neigh, std::span<double> fx, std::span<double> fy,
+                           std::span<double> fz) const
+{
     const std::size_t n = x.size();
-    if (y.size() != n || z.size() != n || fx.size() != n || fy.size() != n
-        || fz.size() != n || neigh.counts.size() != n
-        || neigh.offsets.size() != n) {
+    if (y.size() != n || z.size() != n || fx.size() != n || fy.size() != n || fz.size() != n ||
+        neigh.counts.size() != n || neigh.offsets.size() != n)
+    {
         bad("x, y, z, fx, fy, fz, counts, and offsets must all have length n "
             "(one entry per atom). Pass the half list beside the coordinate "
             "columns; this kernel does not read a Frame.");
     }
-    if (n > static_cast<std::size_t>(0x7fffffff)) {
+    if (n > static_cast<std::size_t>(0x7fffffff))
+    {
         bad("n exceeds the int neighbor index. This foothold launches "
             "parallel_reduce(inum) with inum as int.");
     }
     const int n_int = static_cast<int>(n);
-    for (int i = 0; i < n_int; ++i) {
+    for (int i = 0; i < n_int; ++i)
+    {
         const int jnum = neigh.counts[static_cast<std::size_t>(i)];
         const int off = neigh.offsets[static_cast<std::size_t>(i)];
-        if (jnum < 0 || off < 0) {
+        if (jnum < 0 || off < 0)
+        {
             bad("counts[i] and offsets[i] must be >= 0. Atom i owns counts[i] "
                 "neighbors starting at offsets[i] in the neighbors array.");
         }
         const long end = static_cast<long>(off) + static_cast<long>(jnum);
-        if (end > static_cast<long>(neigh.neighbors.size())) {
+        if (end > static_cast<long>(neigh.neighbors.size()))
+        {
             bad("offsets[i] + counts[i] runs past neighbors. Size the "
                 "neighbor array to cover every atom's block.");
         }
-        for (int jj = 0; jj < jnum; ++jj) {
+        for (int jj = 0; jj < jnum; ++jj)
+        {
             const int j = neigh.neighbors[static_cast<std::size_t>(off + jj)];
-            if (j < 0 || j >= n_int || j == i) {
+            if (j < 0 || j >= n_int || j == i)
+            {
                 bad("neighbor index out of range or a self pair. Store each "
                     "pair once, on one endpoint, with the other atom's index.");
             }
@@ -133,8 +144,7 @@ double PairLJCut::evaluate(std::span<const double> x, std::span<const double> y,
     Kokkos::View<double*, Host, Unmanaged> vfz(fz.data(), n);
     Kokkos::View<const int*, Host, Unmanaged> counts(neigh.counts.data(), n);
     Kokkos::View<const int*, Host, Unmanaged> offsets(neigh.offsets.data(), n);
-    Kokkos::View<const int*, Host, Unmanaged> neighbors(neigh.neighbors.data(),
-                                                        neigh.neighbors.size());
+    Kokkos::View<const int*, Host, Unmanaged> neighbors(neigh.neighbors.data(), neigh.neighbors.size());
 
     const double lj1 = lj1_;
     const double lj2 = lj2_;
@@ -157,13 +167,15 @@ double PairLJCut::evaluate(std::span<const double> x, std::span<const double> y,
             double fztmp = 0.0;
             const int jnum = counts(i);
             const int off = offsets(i);
-            for (int jj = 0; jj < jnum; ++jj) {
+            for (int jj = 0; jj < jnum; ++jj)
+            {
                 const int j = neighbors(off + jj);
                 const double delx = xtmp - vx(j);
                 const double dely = ytmp - vy(j);
                 const double delz = ztmp - vz(j);
                 const double rsq = delx * delx + dely * dely + delz * delz;
-                if (rsq < cutsq) {
+                if (rsq < cutsq)
+                {
                     const double fpair = compute_fpair(rsq, lj1, lj2);
                     const double fxij = delx * fpair;
                     const double fyij = dely * fpair;

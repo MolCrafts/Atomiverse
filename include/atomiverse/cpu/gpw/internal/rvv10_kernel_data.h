@@ -2,10 +2,14 @@
 /// @brief Accessors for rVV10 RPS kernel tables.
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
-namespace rvv10_data {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
+namespace rvv10_data
+{
 
 constexpr int kNAlpha = 20;
 constexpr int kNKpoints = 1025; // 0..1024 inclusive

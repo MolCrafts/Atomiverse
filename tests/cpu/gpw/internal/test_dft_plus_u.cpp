@@ -2,11 +2,13 @@
 
 #include "atomiverse/cpu/gpw/internal/dft_plus_u.h"
 
-namespace {
+namespace
+{
 using ATV::cpu::gpw::internal::NetMullikenBlock;
 using ATV::cpu::linalg::RealMatrix;
 
-TEST(NetMullikenBlock, ApplyDifferentiatesCrossContractions) {
+TEST(NetMullikenBlock, ApplyDifferentiatesCrossContractions)
+{
     RealMatrix p = {{0.4, 0.8, 0.2}, {0.8, 0.5, 0.1}, {0.2, 0.1, 0.6}};
     RealMatrix s = {{1., 0.1, -0.3}, {0.1, 1., 0.2}, {-0.3, 0.2, 1.}};
     RealMatrix q = xt::zeros<double>({2, 2});

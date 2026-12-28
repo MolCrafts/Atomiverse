@@ -20,24 +20,28 @@
 #include <cublas_v2.h>
 #endif
 
-namespace ATV::cuda::scf {
+namespace ATV::cuda::scf
+{
 #if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
-namespace {
+namespace
+{
 
-void check(cublasStatus_t status) {
+void check(cublasStatus_t status)
+{
     if (status != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("CCSD: cuBLAS failure "
-                                 + std::to_string(status));
+        throw std::runtime_error("CCSD: cuBLAS failure " + std::to_string(status));
 }
 
-struct Packet : internal::CcDiis {
+struct Packet : internal::CcDiis
+{
     double reference, energy, residual;
     int failure;
     bool converged;
 };
 
 } // namespace
-struct CCSD<RHF>::Storage {
+struct CCSD<RHF>::Storage
+{
     cudaGraph_t graph{};
     cudaGraphExec_t exec{};
     cublasHandle_t blas{};
@@ -45,7 +49,8 @@ struct CCSD<RHF>::Storage {
     Packet* state{};
     void* scratch{};
     size_t max_bytes{}, sum_bytes{};
-    ~Storage() {
+    ~Storage()
+    {
         if (exec)
             cudaGraphExecDestroy(exec);
         if (graph)
@@ -58,60 +63,69 @@ struct CCSD<RHF>::Storage {
     }
 };
 
-namespace {
+namespace
+{
 constexpr int threads = 256;
 int blocks(int size) { return 1 + (size - 1) / threads; }
 
 // A rank <= 4 view in packed axis order. MO views point into the full
 // chemists' tensor, so occupied and virtual axes have the same parent pitch.
-struct Layout {
+struct Layout
+{
     int rank{}, size = 1, extent[4]{}, stride[4]{}, offset{};
-    __device__ int index(int p) const {
+    __device__ int index(int p) const
+    {
         int result = offset;
-        for (int i = rank - 1; i >= 0; --i) {
+        for (int i = rank - 1; i >= 0; --i)
+        {
             result += p % extent[i] * stride[i];
             p /= extent[i];
         }
         return result;
     }
 };
-__global__ void pack(Layout view, const double* src, double* dst, int offset,
-                     int count) {
+__global__ void pack(Layout view, const double* src, double* dst, int offset, int count)
+{
     int p = blockIdx.x * blockDim.x + threadIdx.x;
     if (p < count)
         dst[p] = src[view.index(offset + p)];
 }
-__global__ void scatter(Layout view, const double* src, double* dst, int offset,
-                        int pitch, int cols, int count, bool add) {
+__global__ void scatter(Layout view, const double* src, double* dst, int offset, int pitch, int cols, int count,
+                        bool add)
+{
     int p = blockIdx.x * blockDim.x + threadIdx.x;
-    if (p < count) {
+    if (p < count)
+    {
         int q = view.index(offset + (p / cols) * pitch + p % cols);
         dst[q] = (add ? dst[q] : 0.) + src[p];
     }
 }
 
-__global__ void permute_tensor(Layout view, const double* src, double* dst,
-                               double scale, bool add) {
+__global__ void permute_tensor(Layout view, const double* src, double* dst, double scale, bool add)
+{
     int p = blockIdx.x * blockDim.x + threadIdx.x;
     if (p < view.size)
         dst[p] = (add ? dst[p] : 0.) + scale * src[view.index(p)];
 }
 
 using Axes = std::string_view;
-struct Contractions {
+struct Contractions
+{
     int o, v, capacity;
     double *mo, *left, *right, *product;
     cublasHandle_t blas;
     cudaStream_t stream;
 
     int extent(char axis) const { return axis < 'i' ? v : o; }
-    Layout layout(Axes physical, Axes packed, bool integral = false) const {
+    Layout layout(Axes physical, Axes packed, bool integral = false) const
+    {
         Layout view;
         if (physical.size() != packed.size() || packed.size() > 4)
             throw std::logic_error("CCSD: inconsistent tensor rank");
         view.rank = packed.size();
         int pitch = 1;
-        for (int j = view.rank - 1; j >= 0; --j) {
+        for (int j = view.rank - 1; j >= 0; --j)
+        {
             char axis = physical[j];
             auto k = packed.find(axis);
             if (k == Axes::npos || view.extent[k])
@@ -128,8 +142,9 @@ struct Contractions {
 
     // Pack both operands as rows of length K. Row-major L R^T is
     // column-major R L^T. Only the final scatter needs the output ordering.
-    void contract(double* out, Axes z, double alpha, const double* a, Axes x,
-                  const double* b, Axes y, bool add = true) const {
+    void contract(double* out, Axes z, double alpha, const double* a, Axes x, const double* b, Axes y,
+                  bool add = true) const
+    {
         char l[4], r[4], result[4];
         int nl = 0, nr = 0, nz = 0, k = 1;
         for (char c : x)
@@ -139,7 +154,8 @@ struct Contractions {
             if (x.find(c) == Axes::npos)
                 result[nz++] = r[nr++] = c;
         for (char c : x)
-            if (y.find(c) != Axes::npos) {
+            if (y.find(c) != Axes::npos)
+            {
                 l[nl++] = r[nr++] = c;
                 k *= extent(c);
             }
@@ -152,44 +168,44 @@ struct Contractions {
         const int width = std::min(n, capacity / k);
         const int height = capacity / std::max(k, width);
         constexpr double zero = 0;
-        for (int i = 0; i < m; i += height) {
+        for (int i = 0; i < m; i += height)
+        {
             const int rows = std::min(height, m - i);
-            pack<<<blocks(rows * k), threads, 0, stream>>>(lhs, a, left, i * k,
-                                                           rows * k);
-            for (int j = 0; j < n; j += width) {
+            pack<<<blocks(rows * k), threads, 0, stream>>>(lhs, a, left, i * k, rows * k);
+            for (int j = 0; j < n; j += width)
+            {
                 const int cols = std::min(width, n - j);
                 if (!i || width < n)
-                    pack<<<blocks(cols * k), threads, 0, stream>>>(
-                        rhs, b, right, j * k, cols * k);
-                check(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, cols, rows, k,
-                                  &alpha, right, k, left, k, &zero, product,
-                                  cols));
-                scatter<<<blocks(rows * cols), threads, 0, stream>>>(
-                    dst, product, out, i * n + j, n, cols, rows * cols, add);
+                    pack<<<blocks(cols * k), threads, 0, stream>>>(rhs, b, right, j * k, cols * k);
+                check(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, cols, rows, k, &alpha, right, k, left, k, &zero,
+                                  product, cols));
+                scatter<<<blocks(rows * cols), threads, 0, stream>>>(dst, product, out, i * n + j, n, cols, rows * cols,
+                                                                     add);
             }
         }
     }
-    void permute(double* out, Axes z, double alpha, const double* in, Axes x,
-                 bool add = false) const {
+    void permute(double* out, Axes z, double alpha, const double* in, Axes x, bool add = false) const
+    {
         auto src = layout(x, z, in == mo);
-        permute_tensor<<<blocks(src.size), threads, 0, stream>>>(src, in, out,
-                                                                 alpha, add);
+        permute_tensor<<<blocks(src.size), threads, 0, stream>>>(src, in, out, alpha, add);
     }
 };
 
-__global__ void initialize(int o, int v, const double* eps,
-                           const double* driving, double* denom, double* t,
-                           Packet* state) {
+__global__ void initialize(int o, int v, const double* eps, const double* driving, double* denom, double* t,
+                           Packet* state)
+{
     int p = blockIdx.x * blockDim.x + threadIdx.x;
     int s = o * v;
-    if (p < s) {
+    if (p < s)
+    {
         double d = eps[p / v] - eps[o + p % v];
         if (!(d < 0) || !isfinite(d))
             atomicExch(&state->failure, 1);
         denom[p] = d;
         t[p] = 0;
     }
-    if (p < s * s) {
+    if (p < s * s)
+    {
         int b = p % v, a = p / v % v, j = p / v / v % o, i = p / v / v / o;
         double d = (eps[i] - eps[o + a]) + (eps[j] - eps[o + b]);
         denom[s + p] = d;
@@ -197,24 +213,26 @@ __global__ void initialize(int o, int v, const double* eps,
     }
 }
 
-__global__ void increment(int size, const double* denom, double* trial,
-                          double* t, double* history, double* errors,
-                          Packet* state) {
+__global__ void increment(int size, const double* denom, double* trial, double* t, double* history, double* errors,
+                          Packet* state)
+{
     int p = blockIdx.x * blockDim.x + threadIdx.x;
     if (p >= size)
         return;
     double next = trial[p] / denom[p], delta = next - t[p];
     trial[p] = isfinite(delta) ? fabs(delta) : INFINITY;
-    if (history) {
+    if (history)
+    {
         auto slot = static_cast<size_t>(state->count % 8) * size + p;
         history[slot] = next;
         errors[slot] = delta;
-    } else
+    }
+    else
         t[p] = next;
 }
 
-__global__ void energy_terms(int o, int v, const double* t, const double* g,
-                             double* terms) {
+__global__ void energy_terms(int o, int v, const double* t, const double* g, double* terms)
+{
     int p = blockIdx.x * blockDim.x + threadIdx.x;
     if (p >= o * o * v * v)
         return;
@@ -222,8 +240,8 @@ __global__ void energy_terms(int o, int v, const double* t, const double* g,
     terms[p] = g[p] * (t[o * v + p] + t[i * v + a] * t[j * v + b]);
 }
 
-__global__ void criterion(Packet* state, SystemScalars* scalars, double tol,
-                          int cap, cudaGraphConditionalHandle handle) {
+__global__ void criterion(Packet* state, SystemScalars* scalars, double tol, int cap, cudaGraphConditionalHandle handle)
+{
     state->reference = scalars->energy / units::kHartreeInEv;
     double total = state->reference + state->energy;
     ++state->count;
@@ -232,17 +250,17 @@ __global__ void criterion(Packet* state, SystemScalars* scalars, double tol,
     state->converged = !state->failure && state->residual < tol;
     if (state->converged)
         scalars->energy = total * units::kHartreeInEv;
-    cudaGraphSetConditional(handle, !state->failure && !state->converged
-                                        && state->count < cap);
+    cudaGraphSetConditional(handle, !state->failure && !state->converged && state->count < cap);
 }
 
 // All index strings follow CcsdSpatialCycle::update. i..l are occupied,
 // a..d virtual. The permutation P(ia,jb) is applied once to the combined
 // singles-driven, one-body and ring contributions.
-struct Amplitudes {
-    double *t, *trial, *driving, *g, *tau, *foo, *fvv, *fov, *wo, *wv, *x, *y,
-        *u, *p;
-    void update(const Contractions& c) const {
+struct Amplitudes
+{
+    double *t, *trial, *driving, *g, *tau, *foo, *fvv, *fov, *wo, *wv, *x, *y, *u, *p;
+    void update(const Contractions& c) const
+    {
         int s = c.o * c.v;
         auto t2 = t + s, r2 = trial + s, eri = c.mo;
         c.contract(tau, "ijab", 1, t, "ia", t, "jb", false);
@@ -316,7 +334,8 @@ struct Amplitudes {
     }
 };
 
-__global__ void trivial(Packet* state, const SystemScalars* scalars) {
+__global__ void trivial(Packet* state, const SystemScalars* scalars)
+{
     state->reference = scalars->energy / units::kHartreeInEv;
     state->converged = isfinite(state->reference);
     state->failure = !state->converged;
@@ -324,10 +343,12 @@ __global__ void trivial(Packet* state, const SystemScalars* scalars) {
 
 } // namespace
 #else
-struct CCSD<RHF>::Storage {};
+struct CCSD<RHF>::Storage
+{
+};
 #endif
-void CCSD<RHF>::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx,
-                                cuda::Frame& frame, bool) {
+void CCSD<RHF>::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame, bool)
+{
 #if CUDART_VERSION >= 12040
     storage_ = std::make_shared<Storage>();
     auto& store = *storage_;
@@ -335,8 +356,7 @@ void CCSD<RHF>::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx,
     auto* scalars = frame.scalars;
     const int n = ws.n, o = ws.n_occ, v = n - o;
     if (o <= 0 || v < 0 || !ws.C || !ws.ERI || !ws.eig || !scalars)
-        throw std::invalid_argument(
-            "CCSD: missing closed-shell reference data");
+        throw std::invalid_argument("CCSD: missing closed-shell reference data");
     ATV_CUDA_CHECK(device_malloc(&store.state, sizeof(Packet)));
     Packet* state = store.state;
     ATV_CUDA_CHECK(cudaMemsetAsync(state, 0, sizeof(Packet), stream));
@@ -344,24 +364,20 @@ void CCSD<RHF>::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx,
         return;
     // Every flattened kernel index and cuBLAS dimension fits a signed int.
     if (n > 215)
-        throw std::length_error(
-            "CCSD: fourth-power tensor exceeds int indexing");
+        throw std::length_error("CCSD: fourth-power tensor exceeds int indexing");
     const int s = o * v, d = s * s, len = s + d;
 
     const internal::CcWorkspace plan(n, o, diis);
 
     size_t max_bytes = 0, sum_bytes = 0;
     double* empty = nullptr;
-    ATV_CUDA_CHECK(cub::DeviceReduce::Max(nullptr, max_bytes, empty,
-                                          &state->residual, len, stream));
-    ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, sum_bytes, empty,
-                                          &state->energy, d, stream));
+    ATV_CUDA_CHECK(cub::DeviceReduce::Max(nullptr, max_bytes, empty, &state->residual, len, stream));
+    ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, sum_bytes, empty, &state->energy, d, stream));
     size_t scratch_bytes = std::max(max_bytes, sum_bytes);
     size_t free_bytes, total;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free_bytes, &total));
     if (plan.bytes + scratch_bytes > free_bytes - free_bytes / 5)
-        throw std::length_error(
-            "CCSD: insufficient device memory for amplitudes and integrals");
+        throw std::length_error("CCSD: insufficient device memory for amplitudes and integrals");
     ATV_CUDA_CHECK(device_malloc(&store.scratch, scratch_bytes));
     ATV_CUDA_CHECK(device_malloc(&store.arena, plan.bytes));
     check(cublasCreate(&store.blas));
@@ -375,15 +391,16 @@ void CCSD<RHF>::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx,
 #endif
 }
 
-void CCSD<RHF>::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx,
-                                 cuda::Frame& frame, bool) {
+void CCSD<RHF>::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame, bool)
+{
 #if CUDART_VERSION >= 12040
     auto& store = *storage_;
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto* scalars = frame.scalars;
     auto* state = store.state;
     const int n = ws.n, o = ws.n_occ, v = n - o;
-    if (!v) {
+    if (!v)
+    {
         trivial<<<1, 1, 0, stream>>>(state, scalars);
         return;
     }
@@ -393,20 +410,11 @@ void CCSD<RHF>::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx,
     const internal::CcWorkspace plan(n, o, diis);
     auto* base = store.arena;
     double* rotation = base + plan.rotation;
-    Contractions c{o,
-                   v,
-                   plan.capacity,
-                   base + plan.mo,
-                   base + plan.left,
-                   base + plan.right,
-                   base + plan.product,
-                   blas,
-                   stream};
-    Amplitudes a{base + plan.t,   base + plan.trial, base + plan.driving,
-                 base + plan.g,   base + plan.tau,   base + plan.foo,
-                 base + plan.fvv, base + plan.fov,   base + plan.wo,
-                 base + plan.wv,  base + plan.x,     base + plan.y,
-                 base + plan.u,   base + plan.p};
+    Contractions c{o,    v,     plan.capacity, base + plan.mo, base + plan.left, base + plan.right, base + plan.product,
+                   blas, stream};
+    Amplitudes a{base + plan.t,   base + plan.trial, base + plan.driving, base + plan.g,  base + plan.tau,
+                 base + plan.foo, base + plan.fvv,   base + plan.fov,     base + plan.wo, base + plan.wv,
+                 base + plan.x,   base + plan.y,     base + plan.u,       base + plan.p};
     double* denom = base + plan.denom;
     double* history = diis ? base + plan.history : nullptr;
     double* errors = diis ? base + plan.errors : nullptr;
@@ -414,49 +422,44 @@ void CCSD<RHF>::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx,
     // rotations restore the original ordering (ERI reversal is symmetric).
     constexpr double one = 1, zero = 0;
     const double* input = ws.ERI;
-    for (int j = 0; j < 4; ++j) {
+    for (int j = 0; j < 4; ++j)
+    {
         double* output = j % 2 ? c.mo : rotation;
-        check(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, n3, n, n, &one, input,
-                          n, ws.C, n, &zero, output, n3));
+        check(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, n3, n, n, &one, input, n, ws.C, n, &zero, output, n3));
         input = output;
     }
     c.permute(a.driving, "ijab", 1, c.mo, "iajb");
     c.permute(a.g, "ijab", 2, a.driving, "ijab");
     c.permute(a.g, "ijab", -1, a.driving, "ijba", true);
-    initialize<<<blocks(d), threads, 0, stream>>>(o, v, ws.eig, a.driving,
-                                                  denom, a.t, state);
+    initialize<<<blocks(d), threads, 0, stream>>>(o, v, ws.eig, a.driving, denom, a.t, state);
     ATV_CUDA_CHECK(cudaGetLastError());
 
     ATV_CUDA_CHECK(cudaGraphCreate(&store.graph, 0));
     cudaGraphConditionalHandle handle;
-    ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
-        &handle, store.graph, 1, cudaGraphCondAssignDefault));
+    ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&handle, store.graph, 1, cudaGraphCondAssignDefault));
     cudaGraphNodeParams params{};
     params.type = cudaGraphNodeTypeConditional;
     params.conditional.type = cudaGraphCondTypeWhile;
     params.conditional.size = 1;
     params.conditional.handle = handle;
     cudaGraphNode_t loop;
-    ATV_CUDA_CHECK(
-        cudaGraphAddNode(&loop, store.graph, nullptr, nullptr, 0, &params));
+    ATV_CUDA_CHECK(cudaGraphAddNode(&loop, store.graph, nullptr, nullptr, 0, &params));
     cudaGraph_t body = params.conditional.phGraph_out[0];
-    ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
-        stream, body, nullptr, nullptr, 0, cudaStreamCaptureModeThreadLocal));
-    try {
+    ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream, body, nullptr, nullptr, 0, cudaStreamCaptureModeThreadLocal));
+    try
+    {
         a.update(c);
-        increment<<<blocks(len), threads, 0, stream>>>(len, denom, a.trial, a.t,
-                                                       history, errors, state);
-        ATV_CUDA_CHECK(cub::DeviceReduce::Max(store.scratch, max_bytes, a.trial,
-                                              &state->residual, len, stream));
+        increment<<<blocks(len), threads, 0, stream>>>(len, denom, a.trial, a.t, history, errors, state);
+        ATV_CUDA_CHECK(cub::DeviceReduce::Max(store.scratch, max_bytes, a.trial, &state->residual, len, stream));
         if (diis)
             internal::mix_amplitudes(state, len, errors, history, a.t, stream);
-        energy_terms<<<blocks(d), threads, 0, stream>>>(o, v, a.t, a.g,
-                                                        a.trial);
-        ATV_CUDA_CHECK(cub::DeviceReduce::Sum(store.scratch, sum_bytes, a.trial,
-                                              &state->energy, d, stream));
+        energy_terms<<<blocks(d), threads, 0, stream>>>(o, v, a.t, a.g, a.trial);
+        ATV_CUDA_CHECK(cub::DeviceReduce::Sum(store.scratch, sum_bytes, a.trial, &state->energy, d, stream));
         criterion<<<1, 1, 0, stream>>>(state, scalars, tol, max_iter, handle);
         ATV_CUDA_CHECK(cudaGetLastError());
-    } catch (...) {
+    }
+    catch (...)
+    {
         cudaStreamEndCapture(stream, &body);
         throw;
     }
@@ -466,19 +469,17 @@ void CCSD<RHF>::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx,
 #endif
 }
 
-double CCSD<RHF>::retrieve_result_(cuda::Context& ctx) {
+double CCSD<RHF>::retrieve_result_(cuda::Context& ctx)
+{
 #if CUDART_VERSION >= 12040
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto& store = *storage_;
     Packet final{};
-    ATV_CUDA_CHECK(cudaMemcpyAsync(&final, store.state, sizeof(Packet),
-                                   cudaMemcpyDeviceToHost, stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(&final, store.state, sizeof(Packet), cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     if (final.failure)
-        throw std::invalid_argument(
-            "CCSD: invalid denominator or nonfinite amplitudes or energy");
-    result_ = {final.energy, final.reference + final.energy, final.count,
-               final.converged};
+        throw std::invalid_argument("CCSD: invalid denominator or nonfinite amplitudes or energy");
+    result_ = {final.energy, final.reference + final.energy, final.count, final.converged};
     return final.reference;
 #else
     throw std::runtime_error("CCSD requires CUDA 12.4 conditional graphs");
@@ -486,33 +487,30 @@ double CCSD<RHF>::retrieve_result_(cuda::Context& ctx) {
 }
 
 CCSD<RHF>::CCSD(RHF& mf, bool use_diis, int core, double tolerance, int cap)
-    : diis(use_diis), frozen(core), tol(tolerance), max_iter(cap), mf_(mf) {
-    if (frozen != 0 || !(tol > 0) || !std::isfinite(tol) || max_iter < 1
-        || mf.level_shift != 0)
-        throw std::invalid_argument(
-            "CCSD requires an unshifted all-electron RHF, positive finite "
-            "tolerance and iteration cap");
+    : diis(use_diis), frozen(core), tol(tolerance), max_iter(cap), mf_(mf)
+{
+    if (frozen != 0 || !(tol > 0) || !std::isfinite(tol) || max_iter < 1 || mf.level_shift != 0)
+        throw std::invalid_argument("CCSD requires an unshifted all-electron RHF, positive finite "
+                                    "tolerance and iteration cap");
 }
 
-cpu::scf::CCSDResult CCSD<RHF>::calc_energy(cpu::Frame& frame) {
+cpu::scf::CCSDResult CCSD<RHF>::calc_energy(cpu::Frame& frame)
+{
     result_ = {};
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
-            return calc_energy(native);
-        });
+        return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) { return calc_energy(native); });
     mf_.energy_available_ = false;
     mf_.cache_host_types(frame);
-    try {
+    try
+    {
         mf_.setup_pass(frame);
         auto& ctx = mf_.backend_->context();
         ctx.exec.forces_requested = false;
         ctx.exec.stress_requested = false;
-        mf_.drive_loop_(ctx, mf_.backend_->frame(), mf_.max_iter, false, true,
-                        this);
+        mf_.drive_loop_(ctx, mf_.backend_->frame(), mf_.max_iter, false, true, this);
         storage_.reset();
         if (!result_.converged)
-            throw std::invalid_argument(
-                "CCSD: amplitudes did not converge within the iteration cap");
+            throw std::invalid_argument("CCSD: amplitudes did not converge within the iteration cap");
         // The packet already contains the only requested observable. A
         // classical Frame download would round the caller's coordinates.
         mf_.release_backend_();
@@ -520,19 +518,25 @@ cpu::scf::CCSDResult CCSD<RHF>::calc_energy(cpu::Frame& frame) {
         frame.meta.get(kEnergy) = energy;
         if (frame.meta.contains(kEnergyElectronic.key))
             frame.meta.get(kEnergyElectronic) = energy;
-    } catch (...) {
+    }
+    catch (...)
+    {
         storage_.reset();
         result_.converged = false;
-        try {
+        try
+        {
             mf_.release_backend_();
-        } catch (...) {
+        }
+        catch (...)
+        {
             // Preserve the original setup or numerical error.
         }
         throw;
     }
     return result_;
 }
-cpu::scf::CCSDResult CCSD<RHF>::calc_energy(const cpu::Frame& frame) {
+cpu::scf::CCSDResult CCSD<RHF>::calc_energy(const cpu::Frame& frame)
+{
     cpu::Frame scratch(frame);
     return calc_energy(scratch);
 }

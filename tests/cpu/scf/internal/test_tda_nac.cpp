@@ -4,7 +4,8 @@
 using ATV::cpu::scf::RealMatrix;
 using namespace ATV::cpu::scf::internal;
 
-TEST(TdaNac, CisOverlapIncludesBothSpinReplacements) {
+TEST(TdaNac, CisOverlapIncludesBothSpinReplacements)
+{
     const RealMatrix x = {{1., 0.}, {0., 1.}};
     const RealMatrix identity = xt::eye<double>(3);
     EXPECT_EQ(cis_overlap(identity, 1, x, x), x);
@@ -13,8 +14,7 @@ TEST(TdaNac, CisOverlapIncludesBothSpinReplacements) {
     const auto overlap = cis_overlap(m, 1, x, x);
     for (int a = 1; a < 3; ++a)
         for (int b = 1; b < 3; ++b)
-            EXPECT_NEAR(overlap(a - 1, b - 1),
-                        m(0, 0) * m(a, b) + m(a, 0) * m(0, b), 1e-14);
+            EXPECT_NEAR(overlap(a - 1, b - 1), m(0, 0) * m(a, b) + m(a, 0) * m(0, b), 1e-14);
     RealMatrix phase = m;
     phase(0, 1) *= -1;
     phase(1, 1) *= -1;
@@ -22,17 +22,20 @@ TEST(TdaNac, CisOverlapIncludesBothSpinReplacements) {
     const RealMatrix flipped = {{-1., 0.}, {0., 1.}};
     EXPECT_EQ(cis_overlap(phase, 1, x, flipped), overlap);
 }
-TEST(TdaNac, CisOverlapRejectsSingularOccupiedBlock) {
+TEST(TdaNac, CisOverlapRejectsSingularOccupiedBlock)
+{
     const RealMatrix m = {{0., 1.}, {1., 0.}};
     const RealMatrix x = xt::eye<double>(1);
     EXPECT_THROW(cis_overlap(m, 1, x, x), std::runtime_error);
 }
-TEST(TdaNac, AlignedDifferenceTracksPermutedAndFlippedRoots) {
+TEST(TdaNac, AlignedDifferenceTracksPermutedAndFlippedRoots)
+{
     const RealMatrix m = {{0.1, -0.98}, {0.98, 0.1}};
     EXPECT_DOUBLE_EQ(aligned_difference(m, 0, 1), 0.2);
     EXPECT_DOUBLE_EQ(aligned_difference(m, 1, 0), -0.2);
 }
-TEST(TdaNac, AlignedDifferenceRejectsAmbiguity) {
+TEST(TdaNac, AlignedDifferenceRejectsAmbiguity)
+{
     const RealMatrix m = {{0.7, 0.7}, {0.7, -0.7}};
     EXPECT_THROW(aligned_difference(m, 0, 1), std::runtime_error);
 }

@@ -12,9 +12,12 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV
+{
+namespace cpu
+{
+namespace vib
+{
 
 /// @brief Raw numerical (central-difference) molecular Hessian.
 ///
@@ -24,7 +27,8 @@ namespace vib {
 /// It is assembled directly in the frame's working units, eV/Angstrom^2
 /// (positions in Angstrom, forces in eV/Angstrom). Conversion to
 /// Hartree/Bohr^2 is deferred to the mass-weighting / frequency link.
-struct HessianResult {
+struct HessianResult
+{
     /// @brief Dense symmetric Hessian, shape `[3N, 3N]`, in eV/Angstrom^2.
     ///        Row/column index `c` maps to atom `c/3`, axis `c%3` (x,y,z).
     xt::xtensor<double, 2> hessian;

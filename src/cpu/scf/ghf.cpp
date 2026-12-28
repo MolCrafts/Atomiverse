@@ -7,12 +7,15 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
-GHF::GHF(BasisSet basis_in, int n)
-    : MeanFieldMethod<GHF>(basis_in, 0), n_electrons(n) {
+GHF::GHF(BasisSet basis_in, int n) : MeanFieldMethod<GHF>(basis_in, 0), n_electrons(n)
+{
     spin_ = SpinType::Generalized;
     method_ = MeanFieldType::HF;
     init_guess = InitGuess::Hcore;
@@ -23,12 +26,11 @@ GHF::GHF(BasisSet basis_in, int n)
     compute_force = false; // forces() sets DriveOpts::forces explicitly
 }
 
-void GHF::resolve_occupation(int) {
+void GHF::resolve_occupation(int)
+{
     if (n_electrons <= 0)
-        throw std::invalid_argument(
-            "GHF::calc_energy: n_electrons must be > 0 — got "
-            + std::to_string(n_electrons)
-            + ". The spinor aufbau needs the total electron count.");
+        throw std::invalid_argument("GHF::calc_energy: n_electrons must be > 0 — got " + std::to_string(n_electrons) +
+                                    ". The spinor aufbau needs the total electron count.");
     // The single spinor channel carries all N electrons; the β channel is
     // unused for the generalized form.
     n_alpha_ = n_electrons;

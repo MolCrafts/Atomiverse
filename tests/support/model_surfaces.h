@@ -18,13 +18,16 @@
 #define ATV_SURFACE_HD
 #endif
 
-namespace atv_test {
+namespace atv_test
+{
 
-struct SurfaceSample {
+struct SurfaceSample
+{
     double energy, fx, fy, fz;
 };
 
-ATV_SURFACE_HD inline SurfaceSample double_well(double x, double y, double z) {
+ATV_SURFACE_HD inline SurfaceSample double_well(double x, double y, double z)
+{
     const double d = std::fma(x, x, -1.0);
     return {d * d + 0.5 * (y * y + z * z), -4 * x * d, -y, -z};
 }
@@ -32,7 +35,8 @@ ATV_SURFACE_HD inline SurfaceSample double_well(double x, double y, double z) {
 #undef ATV_SURFACE_HD
 
 /// Mueller and Brown, Theor. Chim. Acta 53, 75 (1979).
-inline SurfaceSample muller_brown(double x, double y) {
+inline SurfaceSample muller_brown(double x, double y)
+{
     constexpr double kA[4] = {-200.0, -100.0, -170.0, 15.0};
     constexpr double kAa[4] = {-1.0, -1.0, -6.5, 0.7};
     constexpr double kBb[4] = {0.0, 0.0, 11.0, 0.6};
@@ -40,11 +44,10 @@ inline SurfaceSample muller_brown(double x, double y) {
     constexpr double kX0[4] = {1.0, 0.0, -0.5, -1.0};
     constexpr double kY0[4] = {0.0, 0.5, 1.5, 1.0};
     double v = 0, dvdx = 0, dvdy = 0;
-    for (int k = 0; k < 4; ++k) {
+    for (int k = 0; k < 4; ++k)
+    {
         const double dx = x - kX0[k], dy = y - kY0[k];
-        const double e =
-            kA[k]
-            * std::exp(kAa[k] * dx * dx + kBb[k] * dx * dy + kCc[k] * dy * dy);
+        const double e = kA[k] * std::exp(kAa[k] * dx * dx + kBb[k] * dx * dy + kCc[k] * dy * dy);
         v += e;
         dvdx += e * (2 * kAa[k] * dx + kBb[k] * dy);
         dvdy += e * (2 * kCc[k] * dy + kBb[k] * dx);
@@ -53,26 +56,26 @@ inline SurfaceSample muller_brown(double x, double y) {
 }
 
 /// Writes energy and forces of a Frame that was zeroed before.
-class FrameFunction : public ATV::cpu::Potential {
+class FrameFunction : public ATV::cpu::Potential
+{
   public:
-    explicit FrameFunction(std::function<void(ATV::cpu::Frame&)> function)
-        : function_(std::move(function)) {}
+    explicit FrameFunction(std::function<void(ATV::cpu::Frame&)> function) : function_(std::move(function)) {}
     std::string name() const override { return "frame_function"; }
-    void launch(const ATV::cpu::LaunchContext& ctx) override {
-        function_(ctx.frame);
-    }
+    void launch(const ATV::cpu::LaunchContext& ctx) override { function_(ctx.frame); }
 
   private:
     std::function<void(ATV::cpu::Frame&)> function_;
 };
 
 /// Independent particles, each on the same surface V(x, y).
-inline FrameFunction muller_brown_surface() {
+inline FrameFunction muller_brown_surface()
+{
     return FrameFunction{[](ATV::cpu::Frame& f) {
         const auto x = f.span(ATV::kAtom_x), y = f.span(ATV::kAtom_y);
         const auto fx = f.span(ATV::kAtom_fx), fy = f.span(ATV::kAtom_fy);
         double energy = 0;
-        for (int i = 0; i < f.nlocal(); ++i) {
+        for (int i = 0; i < f.nlocal(); ++i)
+        {
             const auto s = muller_brown(x[i], y[i]);
             energy += s.energy;
             fx[i] = s.fx;
@@ -83,14 +86,14 @@ inline FrameFunction muller_brown_surface() {
 }
 
 /// Sum of (x^2 - 1)^2 + (y^2 + z^2)/2 over all rows.
-inline FrameFunction double_well_surface() {
+inline FrameFunction double_well_surface()
+{
     return FrameFunction{[](ATV::cpu::Frame& f) {
-        const auto x = f.span(ATV::kAtom_x), y = f.span(ATV::kAtom_y),
-                   z = f.span(ATV::kAtom_z);
-        const auto fx = f.span(ATV::kAtom_fx), fy = f.span(ATV::kAtom_fy),
-                   fz = f.span(ATV::kAtom_fz);
+        const auto x = f.span(ATV::kAtom_x), y = f.span(ATV::kAtom_y), z = f.span(ATV::kAtom_z);
+        const auto fx = f.span(ATV::kAtom_fx), fy = f.span(ATV::kAtom_fy), fz = f.span(ATV::kAtom_fz);
         double energy = 0;
-        for (int i = 0; i < f.nlocal(); ++i) {
+        for (int i = 0; i < f.nlocal(); ++i)
+        {
             const auto s = double_well(x[i], y[i], z[i]);
             energy += s.energy;
             fx[i] = s.fx;

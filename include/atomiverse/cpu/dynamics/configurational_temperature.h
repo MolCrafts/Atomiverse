@@ -39,11 +39,14 @@
 #include "atomiverse/cpu/component/curvature_protocol.h"
 #include "atomiverse/cpu/component/observer.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief One evaluation of \(T_{C1}\).
-struct ConfigurationalSample {
+struct ConfigurationalSample
+{
     double force_sq = 0.0;    ///< \(N = \sum_i |F_i|^2\) [force²]
     double laplacian = 0.0;   ///< \(D = \sum_i \nabla_i^2 U\) [energy/length²]
     double temperature = 0.0; ///< \(T_{C1} = N/(k_B D)\) [K]
@@ -56,11 +59,11 @@ struct ConfigurationalSample {
 /// the sources run, and the sources' ghost-row accumulations return to their
 /// owners by reverse communication, as forces do. Single process (serial or
 /// full replica) only.
-class CurvatureAssembly : public ForwardPacker, public ReversePacker {
+class CurvatureAssembly : public ForwardPacker, public ReversePacker
+{
   public:
     /// @brief The run's force terms (from `CurvatureConsumer`).
-    void set_terms(std::vector<CurvatureSource*> sources,
-                   std::vector<const ExternalDrive*> drives);
+    void set_terms(std::vector<CurvatureSource*> sources, std::vector<const ExternalDrive*> drives);
 
     /// @brief Evaluate at the frame's positions and forces.
     /// @return \(N\), \(D\) and \(T_{C1}\) (meaningful only for
@@ -80,13 +83,11 @@ class CurvatureAssembly : public ForwardPacker, public ReversePacker {
     const std::vector<double>& laplacian_gradient() const { return g_; }
 
     int comm_forward() const override { return 3; }
-    int pack_forward_comm(int n, const int* list, double* buf, int pbc_flag,
-                          const int* pbc) override;
+    int pack_forward_comm(int n, const int* list, double* buf, int pbc_flag, const int* pbc) override;
     void unpack_forward_comm(int n, int first, const double* buf) override;
     int comm_reverse() const override { return 7; }
     int pack_reverse_comm(int n, int first, double* buf) override;
-    void unpack_reverse_comm(int n, const int* list,
-                             const double* buf) override;
+    void unpack_reverse_comm(int n, const int* list, const double* buf) override;
 
   private:
     std::vector<CurvatureSource*> sources_;
@@ -110,19 +111,20 @@ class CurvatureAssembly : public ForwardPacker, public ReversePacker {
 /// continued run starts a new average, as on CUDA) give the paper's
 /// \(T_\mathrm{CONF}\) (eq. 5) as \(\langle N\rangle / (k_B\langle
 /// D\rangle)\) (`mean()`), which is not the mean of \(T_{C1}\).
-class ConfigurationalTemperature : public Observer, public CurvatureConsumer {
+class ConfigurationalTemperature : public Observer, public CurvatureConsumer
+{
   public:
     /// @param every Evaluate every `every` steps (> 0).
     explicit ConfigurationalTemperature(int every = 1);
 
     std::string name() const override { return "configurational_temperature"; }
     int frequency() const override { return every_; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, 200)};
     }
     CurvatureConsumer* as_curvature_consumer() override { return this; }
-    void set_curvature_terms(std::vector<CurvatureSource*> sources,
-                             std::vector<const ExternalDrive*> drives) override;
+    void set_curvature_terms(std::vector<CurvatureSource*> sources, std::vector<const ExternalDrive*> drives) override;
     /// @brief Start of every `run()`: clear the averages, a new average.
     void setup_output(const LaunchContext& ctx) override;
     void launch(const LaunchContext& ctx) override;

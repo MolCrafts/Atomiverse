@@ -14,29 +14,31 @@
 #include "atomiverse/cpu/component/integrator.h"
 #include "atomiverse/cpu/component/timestep_protocol.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Overdamped Brownian dynamics integrator.
-class Brownian : public cpu::Integrator, public cpu::TimestepProvider {
+class Brownian : public cpu::Integrator, public cpu::TimestepProvider
+{
   public:
     /// @brief Advance positions with Gaussian noise and force drift.
     /// @param dt Timestep [run time].
     /// @param D Diffusion constant [length²/time].
     /// @param temperature Temperature [run temperature] (for force drift term).
     /// @param seed RNG seed.
-    Brownian(double dt, double D, double temperature = 300.0,
-             std::uint64_t seed = 1);
+    Brownian(double dt, double D, double temperature = 300.0, std::uint64_t seed = 1);
 
     std::string name() const override { return "brownian"; }
-    const cpu::TimestepProvider* as_timestep_provider() const override {
-        return this;
-    }
+    const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @brief Published nuclear timestep [run time] (the constructor `dt`).
     double timestep() const override { return dt_; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         // Single-phase move at initial_integrate; final_integrate is no-op.
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0)};

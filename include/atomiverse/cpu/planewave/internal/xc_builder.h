@@ -25,11 +25,15 @@
 #include <span>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace pw {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
 class PW;
-namespace internal {
+namespace internal
+{
 
 /// @brief Computes V_xc(r), E_xc, and V_xc(G) from ρ(G).
 ///
@@ -41,13 +45,13 @@ namespace internal {
 /// they are not a universal error bound for every density. Scratch is
 /// allocated in `prepare()`; `step()` performs no heap allocation beyond
 /// workspace array resizes already owned by `PWWorkspace`.
-class XCBuilder {
+class XCBuilder
+{
     bool rounded_pw92_;
 
   public:
     /// @brief Select the PW92 coefficients for all quadratures and responses.
-    explicit XCBuilder(bool rounded_pw92 = false)
-        : rounded_pw92_(rounded_pw92) {}
+    explicit XCBuilder(bool rounded_pw92 = false) : rounded_pw92_(rounded_pw92) {}
 
     /// @brief Reserve fixed LDA/GGA XC quadrature plans and shared scratch (idempotent).
     /// @param ws Plane-wave workspace (grid dims must be final).
@@ -56,15 +60,18 @@ class XCBuilder {
     /// @brief Quadrature grid of a restricted GGA step: `full` (the padded
     ///        GGA grid) or `predictor` (the smaller LDA grid, for
     ///        non-accepting SCF predictor sweeps only).
-    enum class Quadrature { full, predictor };
+    enum class Quadrature
+    {
+        full,
+        predictor
+    };
 
     /// @brief Compute coarse `ws.V_xc_r`, `ws.E_xc`, and `ws.V_xc_G`.
     /// @param ws Plane-wave workspace [ρ in Bohr⁻³, V/E in Hartree].
     /// @param xc Functional selector (`LSDA` = local; `PBE` = true GGA).
     /// @param quadrature Only non-accepting SCF predictors may use the
     /// smaller LDA grid for GGA. The functional and gradients are unchanged.
-    void step(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
-              Quadrature quadrature = Quadrature::full);
+    void step(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE, Quadrature quadrature = Quadrature::full);
 
     /// @brief Select the signed-density prescription for the next spin steps.
     /// @param method Current PW settings, including smearing order.
@@ -79,11 +86,11 @@ class XCBuilder {
     /// @param endpoint PBE point convention before local masking. Explicit
     ///        LowDensity overrides the signed MP1 prescription.
     void step_spin(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
-                   ATV::electronic::PbeEndpoint endpoint =
-                       ATV::electronic::PbeEndpoint::Native);
+                   ATV::electronic::PbeEndpoint endpoint = ATV::electronic::PbeEndpoint::Native);
 
     /// Physical Fourier inputs and preallocated coarse-grid response output.
-    struct ResponseChannel {
+    struct ResponseChannel
+    {
         std::span<const std::complex<AccReal>> reference;
         std::span<const std::complex<AccReal>> variation;
         std::span<AccReal> potential;
@@ -91,8 +98,8 @@ class XCBuilder {
     /// Central difference of the same fixed-grid potential, with caller's
     /// unchanged epsilon. One channel denotes total restricted density; two
     /// denote independent alpha/beta densities. Does not mutate accepted ws.
-    void response(const PWWorkspace& ws, cpu::xc::XCType xc,
-                  std::span<const ResponseChannel> channels, AccReal epsilon);
+    void response(const PWWorkspace& ws, cpu::xc::XCType xc, std::span<const ResponseChannel> channels,
+                  AccReal epsilon);
 
     /// Extensive XC virial W=-dE_xc/dstrain [Ha], xx,yy,zz,xy,xz,yz,
     /// from the last completed ordinary step/step_spin at that evaluation's
@@ -110,11 +117,9 @@ class XCBuilder {
     std::unique_ptr<PrunedFFT3D> gradient_quadrature_fft_;
     FftBuffer<AccReal> restricted_vxc_r_;
     void check_prepared(const PWWorkspace& ws) const;
-    void project_to_base(const PWWorkspace& ws,
-                         const xt::xarray<std::complex<AccReal>>& potential,
+    void project_to_base(const PWWorkspace& ws, const xt::xarray<std::complex<AccReal>>& potential,
                          std::span<AccReal> output);
-    void cache_response_reference(const PWWorkspace& ws, cpu::xc::XCType xc,
-                                  std::span<const ResponseChannel> channels);
+    void cache_response_reference(const PWWorkspace& ws, cpu::xc::XCType xc, std::span<const ResponseChannel> channels);
     // Fixed reference fields are interpolated once. Keys contain physical
     // coefficients/modes/metric and quadrature shape, never workspace pointers.
     int response_channels_ = 0;
@@ -163,7 +168,8 @@ class XCBuilder {
 /// predictor switches off for good once the band solve reaches its final
 /// target or half the SCF budget is spent; the SCF test rejects any sweep
 /// that ran it, so it changes the path to convergence, never the result.
-class XcPredictor {
+class XcPredictor
+{
   public:
     /// @brief Unmixed density L2 residual below which the correction is
     ///        anchored (dimensionless). Policy: the linearization error is

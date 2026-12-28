@@ -15,7 +15,8 @@
 
 using namespace ATV;
 
-TEST(QmmmOniom, LaunchAddsHighPlusLowRealMinusLowModelEnergy) {
+TEST(QmmmOniom, LaunchAddsHighPlusLowRealMinusLowModelEnergy)
+{
     cpu::Frame f(3);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_x)[1] = 0.74;
@@ -32,9 +33,7 @@ TEST(QmmmOniom, LaunchAddsHighPlusLowRealMinusLowModelEnergy) {
     for (int i = 0; i < 3; ++i)
         f.span(kAtom_charge)[i] = 0;
     f.box = cpu::Box::cubic(30);
-    f.blocks.at("atoms").insert(
-        "qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone,
-                              kDynamicFieldId});
+    f.blocks.at("atoms").insert("qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     f.span(cpu::kAtomQm)[0] = 1;
     f.span(cpu::kAtomQm)[1] = 1;
     f.span(cpu::kAtomQm)[2] = 0;
@@ -55,19 +54,17 @@ TEST(QmmmOniom, LaunchAddsHighPlusLowRealMinusLowModelEnergy) {
     oniom.launch(lc);
 
     const double E = f.meta.get(kEnergy);
-    const double recon = oniom.last_high_energy() + oniom.last_low_real_energy()
-                         - oniom.last_low_model_energy();
+    const double recon = oniom.last_high_energy() + oniom.last_low_real_energy() - oniom.last_low_model_energy();
     EXPECT_TRUE(std::isfinite(E));
     // Associativity of kEnergy += high; += (real−model) vs high+real−model.
     EXPECT_NEAR(E, recon, 1e-9);
     EXPECT_NE(oniom.last_low_model_energy(), 0.0); // H–H low present
     // Real includes H–Ar (and Ar–Ar if any); must differ from model-only.
-    EXPECT_GT(
-        std::fabs(oniom.last_low_real_energy() - oniom.last_low_model_energy()),
-        1e-6);
+    EXPECT_GT(std::fabs(oniom.last_low_real_energy() - oniom.last_low_model_energy()), 1e-6);
 }
 
-TEST(QmmmOniom, LaunchWritesFiniteForcesWhenRequested) {
+TEST(QmmmOniom, LaunchWritesFiniteForcesWhenRequested)
+{
     cpu::Frame f(3);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_x)[1] = 0.74;
@@ -76,15 +73,14 @@ TEST(QmmmOniom, LaunchWritesFiniteForcesWhenRequested) {
     f.span(kAtom_type)[0] = f.span(kAtom_type)[1] = 1;
     f.span(kAtom_atomic_number)[2] = 18;
     f.span(kAtom_type)[2] = 18;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_charge)[i] = 0;
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
     }
     f.box = cpu::Box::cubic(30);
-    f.blocks.at("atoms").insert(
-        "qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone,
-                              kDynamicFieldId});
+    f.blocks.at("atoms").insert("qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     f.span(cpu::kAtomQm)[0] = 1;
     f.span(cpu::kAtomQm)[1] = 1;
     f.span(cpu::kAtomQm)[2] = 0;
@@ -99,38 +95,39 @@ TEST(QmmmOniom, LaunchWritesFiniteForcesWhenRequested) {
     cpu::LaunchContext lc{ctx, f, 0, 0};
     lc.forces_requested = true;
     oniom.launch(lc);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         EXPECT_TRUE(std::isfinite(f.span(kAtom_fx)[i]));
         EXPECT_TRUE(std::isfinite(f.span(kAtom_fy)[i]));
         EXPECT_TRUE(std::isfinite(f.span(kAtom_fz)[i]));
     }
 }
 
-TEST(QmmmOniom, LaunchCancelsIdenticalModelEnergyAndForces) {
+TEST(QmmmOniom, LaunchCancelsIdenticalModelEnergyAndForces)
+{
     using cpu::multiscale::internal::ClassicalNonbonded;
-    struct MatchedEngine : cpu::QmEvaluator {
+    struct MatchedEngine : cpu::QmEvaluator
+    {
         ClassicalNonbonded low{{{1, 1, 0.02, 1.0}}, 6};
         std::string qm_evaluator_name() const override { return "matched"; }
-        void prepare(const cpu::BuildContext& ctx) override {
+        void prepare(const cpu::BuildContext& ctx) override
+        {
             EXPECT_EQ(units::frame_profile(ctx.frame), "electronic");
             ctx.frame.block("atoms").insert(
-                kAtom_type.key,
-                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone,
-                                kAtom_type.wire_id});
+                kAtom_type.key, cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kAtom_type.wire_id});
             ctx.frame.span(kAtom_type)[0] = ctx.frame.span(kAtom_type)[1] = 1;
         }
-        void evaluate(const cpu::LaunchContext& ctx) override {
-            ctx.frame.meta.get(kEnergy) =
-                low.launch(ctx.frame, {}, ctx.forces_requested, 1);
+        void evaluate(const cpu::LaunchContext& ctx) override
+        {
+            ctx.frame.meta.get(kEnergy) = low.launch(ctx.frame, {}, ctx.forces_requested, 1);
             EXPECT_NE(ctx.frame.span(kAtom_fx)[0], 0);
         }
     };
     cpu::Frame f(3);
     units::annotate(f, "electronic");
-    f.block("atoms").insert("qm",
-                            cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0,
-                                            kColNone, kDynamicFieldId});
-    for (int i = 0; i < 3; ++i) {
+    f.block("atoms").insert("qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    for (int i = 0; i < 3; ++i)
+    {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_atomic_number)[i] = f.span(kAtom_type)[i] = 1;
         f.span(cpu::kAtomQm)[i] = i != 1;
@@ -140,7 +137,8 @@ TEST(QmmmOniom, LaunchCancelsIdenticalModelEnergyAndForces) {
     ClassicalNonbonded low{{{1, 1, 0.02, 1.0}}, 6};
     const double expected = low.launch(f, {}, true, 1);
     double forces[3];
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         forces[i] = f.span(kAtom_fx)[i];
         f.span(kAtom_fx)[i] = 0;
     }
@@ -155,16 +153,17 @@ TEST(QmmmOniom, LaunchCancelsIdenticalModelEnergyAndForces) {
         EXPECT_NEAR(f.span(kAtom_fx)[i], forces[i], 1e-12);
 }
 
-TEST(QmmmOniom, LaunchProjectsBothBoundariesWithSignedAccumulation) {
-    struct Layer : cpu::QmEvaluator {
+TEST(QmmmOniom, LaunchProjectsBothBoundariesWithSignedAccumulation)
+{
+    struct Layer : cpu::QmEvaluator
+    {
         explicit Layer(double value) : value(value) {}
         double value;
         int prepared = 0;
         std::string qm_evaluator_name() const override { return "constant"; }
-        void prepare(const cpu::BuildContext& ctx) override {
-            prepared = ctx.frame.nlocal();
-        }
-        void evaluate(const cpu::LaunchContext& ctx) override {
+        void prepare(const cpu::BuildContext& ctx) override { prepared = ctx.frame.nlocal(); }
+        void evaluate(const cpu::LaunchContext& ctx) override
+        {
             ctx.frame.meta.get(kEnergy) = value;
             if (ctx.forces_requested)
                 for (int j = 0; j < prepared; ++j)
@@ -173,10 +172,10 @@ TEST(QmmmOniom, LaunchProjectsBothBoundariesWithSignedAccumulation) {
     } high(5), model(2), intermediate(7);
     cpu::Frame f(3);
     for (auto key : {cpu::kAtomQm, cpu::kAtomQmIntermediate})
-        f.block("atoms").insert(
-            key.key, cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0,
-                                     kColNone, kDynamicFieldId});
-    for (int j = 0; j < 3; ++j) {
+        f.block("atoms").insert(key.key,
+                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    for (int j = 0; j < 3; ++j)
+    {
         f.span(kAtom_tag)[j] = j + 1;
         f.span(kAtom_x)[j] = j;
         f.span(kAtom_fx)[j] = 1;

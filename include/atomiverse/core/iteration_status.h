@@ -30,16 +30,19 @@
 
 #include <string>
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief One loop's iteration status. Owned by the loop node; borrowed by the Context.
-struct IterationStatus {
+struct IterationStatus
+{
     bool converged = false;      ///< Optimizer normal success.
     bool stop_requested = false; ///< Explicit early termination.
     std::string reason;          ///< Human-readable detail.
 
     /// @brief Reset to "fresh iteration" state.
-    void reset() noexcept {
+    void reset() noexcept
+    {
         converged = false;
         stop_requested = false;
         reason.clear();

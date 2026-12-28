@@ -25,15 +25,18 @@
 #include "atomiverse/cpu/longrange/fmm_operators.h"
 #include "atomiverse/cpu/longrange/multipole_expansion.h"
 
-namespace ATV {
-namespace longrange {
+namespace ATV
+{
+namespace longrange
+{
 
 /// @brief Adaptive octree FMM evaluator for open-boundary point charges.
 ///
 /// Construct once with (order, max_per_leaf); each #energy / #potentials call
 /// rebuilds the tree over the supplied particle set (private workspace —
 /// nothing escapes onto a Frame).
-class FmmTree {
+class FmmTree
+{
   public:
     /// @param order        Multipole truncation order p ≥ 1.
     /// @param max_per_leaf Leaf capacity (≥ 1); split while a node holds more.
@@ -49,8 +52,7 @@ class FmmTree {
     /// @param positions Particle positions [length], size N.
     /// @param charges   Particle charges [kernel charge], size N.
     /// @return Total interaction energy [dimensionless].
-    AccReal energy(const std::vector<Vec3>& positions,
-                   const std::vector<AccReal>& charges);
+    AccReal energy(const std::vector<Vec3>& positions, const std::vector<AccReal>& charges);
 
     /// @brief Per-particle potentials Φ_i = Σ_{j≠i} q_j / r_ij
     ///        [dimensionless].
@@ -58,18 +60,14 @@ class FmmTree {
     /// @param positions Particle positions [length], size N.
     /// @param charges   Particle charges [kernel charge], size N.
     /// @param[out] out  Potentials, resized to N.
-    void potentials(const std::vector<Vec3>& positions,
-                    const std::vector<AccReal>& charges,
-                    std::vector<AccReal>& out);
+    void potentials(const std::vector<Vec3>& positions, const std::vector<AccReal>& charges, std::vector<AccReal>& out);
 
     /// @brief Number of nodes in the last-built tree (0 before first call).
     int num_nodes() const { return static_cast<int>(nodes_.size()); }
 
     /// @brief Interaction-list pairs from the last evaluation (src, dst node
     ///        indices). Exposed for unit tests of the well-separated criterion.
-    const std::vector<std::pair<int, int>>& interaction_list() const {
-        return interactions_;
-    }
+    const std::vector<std::pair<int, int>>& interaction_list() const { return interactions_; }
 
     /// @brief Axis-aligned cell centre of node i (last tree).
     Vec3 node_center(int i) const;
@@ -84,7 +82,8 @@ class FmmTree {
     int node_particle_count(int i) const;
 
   private:
-    struct Node {
+    struct Node
+    {
         Vec3 center;  ///< cell centre
         AccReal half; ///< half edge length of the cubic cell
         int parent = -1;
@@ -95,19 +94,17 @@ class FmmTree {
         LocalExpansion local;
 
         Node(int order, Vec3 c, AccReal h)
-            : center(std::move(c)), half(h), multipole(order, center),
-              local(order, center) {}
+            : center(std::move(c)), half(h), multipole(order, center), local(order, center)
+        {
+        }
     };
 
-    void build(const std::vector<Vec3>& positions,
-               const std::vector<AccReal>& charges);
+    void build(const std::vector<Vec3>& positions, const std::vector<AccReal>& charges);
     void subdivide(int node_id, const std::vector<Vec3>& positions);
-    void upward(const std::vector<Vec3>& positions,
-                const std::vector<AccReal>& charges);
+    void upward(const std::vector<Vec3>& positions, const std::vector<AccReal>& charges);
     void dual_tree(int a, int b);
     void downward();
-    void evaluate_leaves(const std::vector<Vec3>& positions,
-                         const std::vector<AccReal>& charges,
+    void evaluate_leaves(const std::vector<Vec3>& positions, const std::vector<AccReal>& charges,
                          std::vector<AccReal>& phi) const;
 
     /// Neighbours: share a face/edge/corner or are the same cell (3³−1 = 26

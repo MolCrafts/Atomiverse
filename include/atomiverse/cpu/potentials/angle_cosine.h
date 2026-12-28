@@ -11,8 +11,10 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Cosine angle style \(V = K(1+\cos\theta)\), per angle type.
 ///
@@ -22,7 +24,8 @@ namespace cpu {
 /// angle type. Writes `kEnergy`, `kEnergyAngle`, forces and (when stress is
 /// requested) the angle virial \(d_1\otimes F_1 + d_2\otimes F_3\) to
 /// `kStress`.
-class AngleCosine : public Angle {
+class AngleCosine : public Angle
+{
   public:
     /// @param K Angle stiffness per angle type [eV]. Non-empty, finite.
     /// @throws std::invalid_argument on an empty or non-finite K.

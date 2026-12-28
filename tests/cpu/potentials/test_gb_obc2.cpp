@@ -8,22 +8,22 @@
 using namespace ATV;
 using cpu::GbObc2;
 
-TEST(GbObc2, ConstructorRejectsInvalidTablesAndSettings) {
+TEST(GbObc2, ConstructorRejectsInvalidTablesAndSettings)
+{
     atv_test::checkConstructorRejectsInvalidTablesAndSettings<GbObc2>();
 }
-TEST(GbObc2, BuildRejectsNonpositiveOffsetRadius) {
-    atv_test::checkBuildRejectsNonpositiveOffsetRadius<GbObc2>();
-}
-TEST(GbObc2, LaunchRefreshesChargeAndAddsIsolatedSelfEnergy) {
+TEST(GbObc2, BuildRejectsNonpositiveOffsetRadius) { atv_test::checkBuildRejectsNonpositiveOffsetRadius<GbObc2>(); }
+TEST(GbObc2, LaunchRefreshesChargeAndAddsIsolatedSelfEnergy)
+{
     atv_test::checkLaunchRefreshesChargeAndAddsIsolatedSelfEnergy<GbObc2>();
 }
-TEST(GbObc2, LaunchRejectsInvalidParticleData) {
-    atv_test::checkLaunchRejectsInvalidParticleData<GbObc2>();
-}
-TEST(GbObc2, LaunchRejectsPeriodicCutoffBeyondHalfWidth) {
+TEST(GbObc2, LaunchRejectsInvalidParticleData) { atv_test::checkLaunchRejectsInvalidParticleData<GbObc2>(); }
+TEST(GbObc2, LaunchRejectsPeriodicCutoffBeyondHalfWidth)
+{
     atv_test::checkLaunchRejectsPeriodicCutoffBeyondHalfWidth<GbObc2>();
 }
-TEST(GbObc2, LaunchIncludesContainedSphereAndAceChain) {
+TEST(GbObc2, LaunchIncludesContainedSphereAndAceChain)
+{
     cpu::Context ctx;
     ctx.units = units::from_style("real");
     cpu::Frame f(2);

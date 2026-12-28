@@ -5,9 +5,11 @@
 #include <array>
 #include <vector>
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 /// @brief Screened nuclear repulsion using atoms.atomic_number (1–118).
-class PairZBL final : public Potential, public NeighborConsumer {
+class PairZBL final : public Potential, public NeighborConsumer
+{
   public:
     /// @brief Switch ZBL smoothly to zero in physical or referenced units.
     /// @param inner Positive switch onset [run length].
@@ -31,24 +33,22 @@ class PairZBL final : public Potential, public NeighborConsumer {
     AccReal neighbor_cutoff() const override { return cutoff_; }
     /// @brief Advertise the half-list requirement.
     /// @return This consumer.
-    const NeighborConsumer* as_neighbor_consumer() const override {
-        return this;
-    }
+    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     /// @brief Place nuclear forces on the pair level.
     /// @return Pair term for rRESPA.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::pair;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
     /// @brief Accumulate energy, force and virial contributions.
     /// @param ctx Current frame and neighbor list.
     void launch(const LaunchContext& ctx) override;
 
   private:
-    struct alignas(64) Interval {
+    struct alignas(64) Interval
+    {
         std::array<double, 8> energy;
     };
     std::vector<Interval> intervals_;
-    struct Entry {
+    struct Entry
+    {
         double scale, inverse_length, a, b, c;
         int offset = -1;
     };

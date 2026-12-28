@@ -10,7 +10,8 @@
 
 using namespace ATV::cpu::semiempirical::basis_data;
 
-TEST(Gfn2XtbTables, ElementsCoverHcnof) {
+TEST(Gfn2XtbTables, ElementsCoverHcnof)
+{
     EXPECT_EQ(kGfn2NElements, 5u);
     int mask = 0;
     for (std::size_t i = 0; i < kGfn2NElements; ++i)
@@ -22,9 +23,11 @@ TEST(Gfn2XtbTables, ElementsCoverHcnof) {
     EXPECT_TRUE(mask & (1 << 9));
 }
 
-TEST(Gfn2XtbTables, ElementsTabulateOxygenMultipoleKernels) {
+TEST(Gfn2XtbTables, ElementsTabulateOxygenMultipoleKernels)
+{
     bool found = false;
-    for (std::size_t i = 0; i < kGfn2NElements; ++i) {
+    for (std::size_t i = 0; i < kGfn2NElements; ++i)
+    {
         if (kGfn2Elements[i].z != 8)
             continue;
         found = true;
@@ -34,8 +37,10 @@ TEST(Gfn2XtbTables, ElementsTabulateOxygenMultipoleKernels) {
     EXPECT_TRUE(found);
 }
 
-TEST(Gfn2XtbTables, ElementsDistinguishFluorineRadii) {
-    for (const auto& row : kGfn2Elements) {
+TEST(Gfn2XtbTables, ElementsDistinguishFluorineRadii)
+{
+    for (const auto& row : kGfn2Elements)
+    {
         if (row.z != 9)
             continue;
         EXPECT_EQ(row.n_shell, 2);

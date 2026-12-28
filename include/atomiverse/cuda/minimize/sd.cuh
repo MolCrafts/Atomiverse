@@ -44,9 +44,12 @@
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/minimize/conv_check.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace minimizer {
+namespace ATV
+{
+namespace cuda
+{
+namespace minimizer
+{
 
 /// @brief Steepest-descent Optimizer component: `x += alpha * f / m * ftm2v`.
 ///
@@ -57,13 +60,13 @@ namespace minimizer {
 /// required optimization step.
 ///
 /// @see cuda::minimizer::Minimize for the driver this component plugs into
-class SteepestDescent : public cuda::Optimizer {
+class SteepestDescent : public cuda::Optimizer
+{
   public:
     /// @brief Construct a steepest-descent step.
     /// @param alpha Acceleration multiplier in squared run time units.
     /// @param max_step Optional per-atom displacement bound in run length units.
-    explicit SteepestDescent(double alpha,
-                             std::optional<double> max_step = std::nullopt);
+    explicit SteepestDescent(double alpha, std::optional<double> max_step = std::nullopt);
 
     /// @brief Component name.
     /// @return "steepest_descent".
@@ -76,7 +79,8 @@ class SteepestDescent : public cuda::Optimizer {
 
     /// @brief Default bindings: search_direction + convergence_check, both at order 0.
     /// @return The two bindings.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
     }
@@ -101,16 +105,14 @@ class SteepestDescent : public cuda::Optimizer {
     double max_force() const { return conv_.max_force(); }
 
     /// @brief Per-step optimization trace.
-    const std::vector<ATV::minimizer::OptRecord>& trace() const {
-        return trace_;
-    }
+    const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
     double alpha_;
     double limit_;    ///< Zero disables the displacement bound.
     BigInt step_ = 0; ///< Optimizer step counter.
 
-    ConvCheck conv_; ///< Metric reduction (publishes; never decides).
+    ConvCheck conv_;                               ///< Metric reduction (publishes; never decides).
     std::vector<ATV::minimizer::OptRecord> trace_; ///< Per-step diagnostics.
 };
 

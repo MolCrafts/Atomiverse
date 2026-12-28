@@ -18,27 +18,24 @@
 #include "atomiverse/cuda/component/long_range_protocol.cuh"
 #include "atomiverse/cuda/component/potential.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Abstract base for reciprocal-space electrostatics styles (CUDA).
-class KSpace : public cuda::Potential, public LongRangeParticipant {
+class KSpace : public cuda::Potential, public LongRangeParticipant
+{
   public:
     /// @brief A reciprocal-space solver reports under Kspace.
     /// @return `ProfileCategory::kspace`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::kspace;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::kspace; }
     /// @brief rRESPA: computes on the `kspace` level.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::kspace;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::kspace; }
     ~KSpace() override = default;
 
     /* role via Potential/kind base */
-    const LongRangeParticipant* as_long_range_participant() const final {
-        return this;
-    }
+    const LongRangeParticipant* as_long_range_participant() const final { return this; }
 
     /// @brief Framework dispatch — `final`, calls `compute()` (mirrors
     ///        `cuda::Pair` / `cuda::Bond`).

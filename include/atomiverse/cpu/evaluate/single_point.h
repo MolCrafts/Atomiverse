@@ -31,8 +31,10 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Run a single-pass evaluation with one evaluator or method-driver.
 /// @param frame      System state, updated in place.
@@ -41,25 +43,24 @@ namespace cpu {
 /// @param phase      Phase slot to bind on. Defaults to
 ///                   `evaluate::Phase::evaluate`.
 template <typename Evaluator>
-void single_point(cpu::Frame& frame, Evaluator& evaluator,
-                  ATV::evaluate::Phase phase = ATV::evaluate::Phase::evaluate,
-                  std::optional<units::Style> requested_style = {}) {
+void single_point(cpu::Frame& frame, Evaluator& evaluator, ATV::evaluate::Phase phase = ATV::evaluate::Phase::evaluate,
+                  std::optional<units::Style> requested_style = {})
+{
     cpu::Evaluate eval;
     const auto style = requested_style.value_or(
-        units::has_frame_units(frame)
-                && units::frame_profile(frame) != "electronic"
-            ? units::frame_style(frame)
-            : units::Style::metal);
+        units::has_frame_units(frame) && units::frame_profile(frame) != "electronic" ? units::frame_style(frame)
+                                                                                     : units::Style::metal);
     eval.set_units(units::style_name(style));
     eval.on(phase).add_ref(evaluator);
     eval.build();
-    if (units::has_frame_units(frame)
-        && units::frame_profile(frame) == "electronic") {
+    if (units::has_frame_units(frame) && units::frame_profile(frame) == "electronic")
+    {
         auto prepared = units::convert(frame, units::style_name(style));
         eval.run(prepared);
         auto restored = units::convert(std::move(prepared), "electronic");
         units::publish_electronic_results(restored, frame);
-    } else
+    }
+    else
         eval.run(frame);
 }
 

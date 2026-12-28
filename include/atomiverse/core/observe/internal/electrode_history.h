@@ -5,12 +5,12 @@
 #include <utility>
 #include <vector>
 
-namespace ATV::internal {
+namespace ATV::internal
+{
 /// Reserve the maximum number of rows for any starting cadence phase.
-inline std::size_t reserve_electrode_history(std::vector<BigInt>& labels,
-                                             std::vector<double>& data,
-                                             std::size_t groups, BigInt stride,
-                                             BigInt steps, bool continued) {
+inline std::size_t reserve_electrode_history(std::vector<BigInt>& labels, std::vector<double>& data, std::size_t groups,
+                                             BigInt stride, BigInt steps, bool continued)
+{
     if (!stride)
         return 0;
     if (steps < 0)
@@ -21,13 +21,14 @@ inline std::size_t reserve_electrode_history(std::vector<BigInt>& labels,
     if (std::cmp_greater(extra, limit - retained))
         throw std::length_error("electrode history exceeds storage limit");
     const auto rows = retained + extra;
-    if (rows > labels.capacity() || rows > data.capacity() / groups) {
-        const auto capacity =
-            std::max(rows, retained + std::min(retained, limit - retained));
+    if (rows > labels.capacity() || rows > data.capacity() / groups)
+    {
+        const auto capacity = std::max(rows, retained + std::min(retained, limit - retained));
         labels.reserve(capacity);
         data.reserve(capacity * groups);
     }
-    if (!continued) {
+    if (!continued)
+    {
         labels.clear();
         data.clear();
     }

@@ -28,12 +28,16 @@
 #include <functional>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace minimizer {
+namespace ATV
+{
+namespace cpu
+{
+namespace minimizer
+{
 
 /// @brief Curvature history + two-loop recursion over a plain vector of length `dim`.
-class LbfgsHistory {
+class LbfgsHistory
+{
   public:
     /// @brief Sums a scalar across whatever the caller considers "everyone".
     ///
@@ -102,8 +106,7 @@ class LbfgsHistory {
     std::vector<std::vector<double>> s_history_; ///< Position differences.
     std::vector<std::vector<double>> y_history_; ///< Gradient differences.
     std::vector<double> rho_history_;            ///< 1 / (yᵀs).
-    std::vector<double>
-        yy_history_; ///< yᵀy (global), for the eq. 7.20 scaling.
+    std::vector<double> yy_history_;             ///< yᵀy (global), for the eq. 7.20 scaling.
     /// `push()` differences into these and swaps them into the ring only when
     /// the pair passes the curvature test, so a rejected pair never overwrites
     /// the oldest stored one.

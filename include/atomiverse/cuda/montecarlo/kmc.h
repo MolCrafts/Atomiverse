@@ -4,12 +4,15 @@
 #include "atomiverse/cpu/montecarlo/kinetic.h"
 #include <memory>
 
-namespace ATV::cuda::mc {
+namespace ATV::cuda::mc
+{
 /// @brief Direct kinetic Monte Carlo with independent Philox streams by lane.
-class KMC final {
+class KMC final
+{
   public:
     /// @brief One transition (original row, destination, wait and clock in ps).
-    struct Record {
+    struct Record
+    {
         std::int64_t id, state;
         double wait, time;
     };
@@ -30,14 +33,12 @@ class KMC final {
     /// @param n_events Maximum number of events.
     /// @param history Optional output, replaced on each call.
     /// @return Executed event count.
-    BigInt run(cpu::Frame& frame, BigInt n_events,
-               std::vector<Record>* history = nullptr);
+    BigInt run(cpu::Frame& frame, BigInt n_events, std::vector<Record>* history = nullptr);
     /// @brief Advance independent chains. Preserve lane order across calls.
     /// @param frames State and clock in ps per trajectory.
     /// @param n_events Maximum events per trajectory.
     /// @return Executed event counts in input order.
-    std::vector<BigInt> run_ensemble(std::span<cpu::Frame> frames,
-                                     BigInt n_events);
+    std::vector<BigInt> run_ensemble(std::span<cpu::Frame> frames, BigInt n_events);
 
   private:
     struct Graph;
@@ -45,7 +46,6 @@ class KMC final {
     std::uint64_t seed_;
     bool direct_ = false;
     std::vector<std::uint64_t> offsets_;
-    std::vector<BigInt> advance(std::span<cpu::Frame>, BigInt,
-                                std::vector<Record>*);
+    std::vector<BigInt> advance(std::span<cpu::Frame>, BigInt, std::vector<Record>*);
 };
 } // namespace ATV::cuda::mc

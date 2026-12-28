@@ -45,29 +45,31 @@ using ATV::cpu::gpw::internal::sample_kpoints;
 
 namespace thr = atv_test::gpw;
 
-namespace {
+namespace
+{
 using Cplx = std::complex<double>;
 constexpr double two_pi = 6.283185307179586476925286766559;
 
 // Closed s/s Gaussian characteristic function for a ket shifted by T.
-Cplx ss_image(const GridPrimitive& a, const GridPrimitive& b, const double T[3],
-              const std::array<double, 3>& q) {
+Cplx ss_image(const GridPrimitive& a, const GridPrimitive& b, const double T[3], const std::array<double, 3>& q)
+{
     const double p = a.alpha + b.alpha, mu = a.alpha * b.alpha / p;
     double distance2 = 0.0, q2 = 0.0, phase = 0.0;
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         const double ket = b.center[d] + T[d];
         const double displacement = a.center[d] - ket;
         distance2 += displacement * displacement;
         q2 += q[d] * q[d];
         phase += q[d] * (a.alpha * a.center[d] + b.alpha * ket) / p;
     }
-    return a.coeff * b.coeff * std::pow(M_PI / p, 1.5)
-           * std::exp(-mu * distance2 - q2 / (4.0 * p))
-           * Cplx{std::cos(phase), -std::sin(phase)};
+    return a.coeff * b.coeff * std::pow(M_PI / p, 1.5) * std::exp(-mu * distance2 - q2 / (4.0 * p)) *
+           Cplx{std::cos(phase), -std::sin(phase)};
 }
 
 // Restore the calling test process's width even on an assertion failure.
-struct OmpWidth {
+struct OmpWidth
+{
     int saved = omp_get_max_threads();
     ~OmpWidth() { omp_set_num_threads(saved); }
     void set(int width) { omp_set_num_threads(width); }
@@ -79,7 +81,8 @@ struct OmpWidth {
 ///
 /// Values are binary fractions so this small algebra also admits exact
 /// equality across alternative chunk groupings.
-struct SparseBlochGridCase {
+struct SparseBlochGridCase
+{
     KpointBasisGrid grid;
     CplxMatrix P;
     std::vector<double> potential;
@@ -88,40 +91,41 @@ struct SparseBlochGridCase {
     std::vector<double> expected_rho;
     CplxMatrix expected_V;
 
-    SparseBlochGridCase() {
+    SparseBlochGridCase()
+    {
         grid.nb = 4;
         grid.npts = 257; // most grid rows are exactly zero
         grid.weight = 0.125;
         grid.chi.assign(1, std::vector<Cplx>(grid.npts * grid.nb));
-        for (long g = 0; g < grid.npts; ++g) {
+        for (long g = 0; g < grid.npts; ++g)
+        {
             Cplx* v = grid.chi[0].data() + g * grid.nb;
-            if (g % 17 == 0) {
+            if (g % 17 == 0)
+            {
                 v[0] = {0.5, 0.25};
                 v[2] = {-0.25, 0.75};
             }
-            if (g % 31 == 0) {
+            if (g % 31 == 0)
+            {
                 v[1] = {0.25, -0.5};
                 v[3] = {0.125, 0.375};
             }
         }
-        P = CplxMatrix{{Cplx(1.5), Cplx(.125, .25), Cplx(-.0625, .125),
-                        Cplx(.125, -.0625)},
-                       {Cplx(.125, -.25), Cplx(.75), Cplx(.125, -.125),
-                        Cplx(-.0625, .125)},
-                       {Cplx(-.0625, -.125), Cplx(.125, .125), Cplx(1.25),
-                        Cplx(.0625, .125)},
-                       {Cplx(.125, .0625), Cplx(-.0625, -.125),
-                        Cplx(.0625, -.125), Cplx(.5)}};
+        P = CplxMatrix{{Cplx(1.5), Cplx(.125, .25), Cplx(-.0625, .125), Cplx(.125, -.0625)},
+                       {Cplx(.125, -.25), Cplx(.75), Cplx(.125, -.125), Cplx(-.0625, .125)},
+                       {Cplx(-.0625, -.125), Cplx(.125, .125), Cplx(1.25), Cplx(.0625, .125)},
+                       {Cplx(.125, .0625), Cplx(-.0625, -.125), Cplx(.0625, -.125), Cplx(.5)}};
         potential.resize(grid.npts);
         initial.resize(grid.npts);
-        for (long g = 0; g < grid.npts; ++g) {
-            potential[g] =
-                g % 11 == 0 ? 0.0 : (static_cast<int>(g % 9) - 4) / 16.0;
+        for (long g = 0; g < grid.npts; ++g)
+        {
+            potential[g] = g % 11 == 0 ? 0.0 : (static_cast<int>(g % 9) - 4) / 16.0;
             initial[g] = (g % 7) / 8.0;
         }
         expected_rho = initial;
         expected_V = xt::zeros<Cplx>({4, 4});
-        for (long g = 0; g < grid.npts; ++g) {
+        for (long g = 0; g < grid.npts; ++g)
+        {
             const Cplx* v = grid.chi[0].data() + g * grid.nb;
             Cplx density{0, 0};
             for (int u = 0; u < grid.nb; ++u)
@@ -130,15 +134,15 @@ struct SparseBlochGridCase {
             expected_rho[g] += wk * density.real();
             for (int u = 0; u < grid.nb; ++u)
                 for (int t = 0; t < grid.nb; ++t)
-                    expected_V(u, t) +=
-                        grid.weight * potential[g] * std::conj(v[u]) * v[t];
+                    expected_V(u, t) += grid.weight * potential[g] * std::conj(v[u]) * v[t];
         }
     }
 };
 
 /// @brief A 2-function, 7-point Bloch grid whose only support is one tiny
 ///        (1e-12) value; it must not become an epsilon screen.
-KpointBasisGrid tiny_support_grid() {
+KpointBasisGrid tiny_support_grid()
+{
     KpointBasisGrid grid;
     grid.nb = 2;
     grid.npts = 7;
@@ -150,15 +154,15 @@ KpointBasisGrid tiny_support_grid() {
 
 } // namespace
 
-TEST(Kpoints, AddLocalKFoldsBothGaussianImagesWithConjugatePhases) {
+TEST(Kpoints, AddLocalKFoldsBothGaussianImagesWithConjugatePhases)
+{
     using namespace ATV::cpu::gpw::internal;
     const double L[3] = {20, 20, 20};
     GridPrimitive a{1.0}, b{1.0, {20, 0, 0}};
     GpwAtom atom;
     atom.rloc = 0.5;
     atom.cloc = {-2, 1};
-    const std::vector<KPoint> kpts = {{{0.25, 0, 0}, 0.5},
-                                      {{-0.25, 0, 0}, 0.5}};
+    const std::vector<KPoint> kpts = {{{0.25, 0, 0}, 0.5}, {{-0.25, 0, 0}, 0.5}};
     std::vector<CplxMatrix> v(2, CplxMatrix(xt::zeros<Cplx>({2, 2})));
     add_local_k(v, {{a}, {b}}, {atom}, L, kpts, 1e-7);
     // V = (-2 + 4 r²) exp(-2 r²), both AOs reduce to exp(-r²).
@@ -169,7 +173,8 @@ TEST(Kpoints, AddLocalKFoldsBothGaussianImagesWithConjugatePhases) {
     EXPECT_EQ(v[1](0, 1), std::conj(v[0](0, 1)));
 }
 
-TEST(Kpoints, BuildOverlapKineticKScreensPrimitivePairsBeforeContraction) {
+TEST(Kpoints, BuildOverlapKineticKScreensPrimitivePairsBeforeContraction)
+{
     using namespace ATV::cpu::gpw::internal;
     const double L[3] = {20, 20, 20};
     const int m[3] = {0, 0, 0};
@@ -178,14 +183,14 @@ TEST(Kpoints, BuildOverlapKineticKScreensPrimitivePairsBeforeContraction) {
     std::vector<CplxMatrix> s, t;
     // At EPS_PGF_ORB=exp(-5), radii sqrt(5) and sqrt(5)/2
     // admit a-b and exclude a-tight at distance 4.
-    build_overlap_kinetic_k({{a}, {b, tight}}, {4, 4}, L, m, 1e-12, kpts, s, t,
-                            std::exp(-10.));
+    build_overlap_kinetic_k({{a}, {b, tight}}, {4, 4}, L, m, 1e-12, kpts, s, t, std::exp(-10.));
     const double exact = std::pow(M_PI / 2, 1.5) * std::exp(-8.);
     EXPECT_NEAR(s[0](0, 1).real(), exact, 1e-15);
     EXPECT_NEAR(t[0](0, 1).real(), (1.5 - 8) * exact, 1e-15);
 }
 
-TEST(Kpoints, AddNonlocalKbKForcesMatchesNormalizedGaussianGradientAtGamma) {
+TEST(Kpoints, AddNonlocalKbKForcesMatchesNormalizedGaussianGradientAtGamma)
+{
     namespace gpw = ATV::cpu::gpw::internal;
     // Unit coupling between normalized s Gaussians of exponent 1 gives
     // E = |<s_A|s_B>|² = exp(-R²), hence F_B = 2R exp(-R²).
@@ -194,10 +199,10 @@ TEST(Kpoints, AddNonlocalKbKForcesMatchesNormalizedGaussianGradientAtGamma) {
     b.pos[0] = 1;
     GridPrimitive s{1, {1, 0, 0}, {0, 0, 0}, std::pow(2 / M_PI, 0.75)};
     b.basis = {{s}};
-    const gpw::GpwGeometry geometry({a, b}, {20, 20, 20}, 5, 1e-10, true,
-                                    gpw::GpwGridTables::none);
+    const gpw::GpwGeometry geometry({a, b}, {20, 20, 20}, 5, 1e-10, true, gpw::GpwGridTables::none);
     std::vector<std::array<GridBasisFunction, 3>> derivatives(1);
-    for (int axis = 0; axis < 3; ++axis) {
+    for (int axis = 0; axis < 3; ++axis)
+    {
         auto d = s;
         d.l[axis] = 1;
         d.coeff *= 2;
@@ -205,37 +210,36 @@ TEST(Kpoints, AddNonlocalKbKForcesMatchesNormalizedGaussianGradientAtGamma) {
     }
     const ATV::cpu::linalg::RealMatrix density = xt::ones<double>({1, 1});
     std::vector<std::array<double, 3>> force(2);
-    gpw::add_nonlocal_kb_k_forces(geometry, derivatives, std::array{1},
-                                  std::span(&density, 1), 1e-12, force);
+    gpw::add_nonlocal_kb_k_forces(geometry, derivatives, std::array{1}, std::span(&density, 1), 1e-12, force);
     EXPECT_NEAR(force[1][0], 2 * std::exp(-1.0), 1e-13);
     EXPECT_DOUBLE_EQ(force[1][1], 0);
     EXPECT_DOUBLE_EQ(force[1][2], 0);
     EXPECT_DOUBLE_EQ(force[0][0], -force[1][0]);
 }
 
-TEST(Kpoints, GammaProjectorForceTermsDifferentiateBothPeriodicImageSums) {
+TEST(Kpoints, GammaProjectorForceTermsDifferentiateBothPeriodicImageSums)
+{
     namespace gpw = ATV::cpu::gpw::internal;
     gpw::GpwAtom a, b;
     a.nonlocal.push_back({0, 1 / std::sqrt(2.0), 1, {1.0}});
     b.pos[0] = 1;
     GridPrimitive s{1, {1, 0, 0}, {0, 0, 0}, std::pow(2 / M_PI, 0.75)};
     b.basis = {{s}};
-    const gpw::GpwGeometry geometry({a, b}, {4, 20, 20}, 5, 1e-10, true,
-                                    gpw::GpwGridTables::none);
+    const gpw::GpwGeometry geometry({a, b}, {4, 20, 20}, 5, 1e-10, true, gpw::GpwGridTables::none);
     std::vector<std::array<GridBasisFunction, 3>> derivatives(1);
     for (int axis = 0; axis < 3; ++axis)
         derivatives[0][axis] = gpw::deriv_bf(b.basis[0], axis);
     std::array<std::array<double, 3>, 2> force{};
-    gpw::gamma_projector_force_terms(
-        geometry, derivatives, std::array{1}, 1e-12,
-        [&](int atom, int axis, int mu, int nu, double value) {
-            EXPECT_EQ(mu, 0);
-            EXPECT_EQ(nu, 0);
-            force.at(atom).at(axis) += value;
-        });
+    gpw::gamma_projector_force_terms(geometry, derivatives, std::array{1}, 1e-12,
+                                     [&](int atom, int axis, int mu, int nu, double value) {
+                                         EXPECT_EQ(mu, 0);
+                                         EXPECT_EQ(nu, 0);
+                                         force.at(atom).at(axis) += value;
+                                     });
     // E = (Σ_T exp(−(1+T)²/2))². Transverse images are below 1e−80.
     double overlap = 0, moment = 0;
-    for (int i = -3; i <= 3; ++i) {
+    for (int i = -3; i <= 3; ++i)
+    {
         const double x = 1 + 4 * i;
         overlap += std::exp(-x * x / 2);
         moment += x * std::exp(-x * x / 2);
@@ -248,38 +252,41 @@ TEST(Kpoints, GammaProjectorForceTermsDifferentiateBothPeriodicImageSums) {
 
 // ── sample_kpoints ────────────────────────────────────────────────────────
 
-TEST(Kpoints, SampleKpointsPreservesExplicitOrderAndWeights) {
+TEST(Kpoints, SampleKpointsPreservesExplicitOrderAndWeights)
+{
     const int mesh[3] = {1, 1, 2};
-    const std::array<std::array<double, 3>, 2> points{
-        {{0, 0, 0.25}, {0, 0, -0.25}}};
+    const std::array<std::array<double, 3>, 2> points{{{0, 0, 0.25}, {0, 0, -0.25}}};
     const std::array<double, 2> weights{0.3, 0.7};
     const auto explicit_points = sample_kpoints(mesh, true, points, weights);
     ASSERT_EQ(explicit_points.size(), 2u);
-    for (std::size_t i = 0; i < points.size(); ++i) {
+    for (std::size_t i = 0; i < points.size(); ++i)
+    {
         EXPECT_EQ(explicit_points[i].frac[2], points[i][2]);
         EXPECT_EQ(explicit_points[i].weight, weights[i]);
     }
 }
 
-TEST(Kpoints, SampleKpointsSamplesMeshWithoutExplicitPoints) {
+TEST(Kpoints, SampleKpointsSamplesMeshWithoutExplicitPoints)
+{
     const int mesh[3] = {1, 1, 2};
     EXPECT_EQ(sample_kpoints(mesh, true, {}, {}).size(), 1u);
     EXPECT_EQ(sample_kpoints(mesh, false, {}, {}).size(), 2u);
 }
 
-TEST(Kpoints, SampleKpointsRejectsInvalidExplicitWeights) {
+TEST(Kpoints, SampleKpointsRejectsInvalidExplicitWeights)
+{
     const int mesh[3] = {1, 1, 2};
-    const std::array<std::array<double, 3>, 2> points{
-        {{0, 0, 0.25}, {0, 0, -0.25}}};
-    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{0.3, -0.3}),
-                 std::invalid_argument);
+    const std::array<std::array<double, 3>, 2> points{{{0, 0, 0.25}, {0, 0, -0.25}}};
+    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{0.3, -0.3}), std::invalid_argument);
 }
 
-TEST(Kpoints, SampleKpointsCentersEvenAxesOnGammaAndKeepsOddAxes) {
+TEST(Kpoints, SampleKpointsCentersEvenAxesOnGammaAndKeepsOddAxes)
+{
     const int mesh[3] = {2, 1, 3};
     const auto full = sample_kpoints(mesh, false, {}, {}, true);
     ASSERT_EQ(full.size(), 6u);
-    for (std::size_t i = 0; i < full.size(); ++i) {
+    for (std::size_t i = 0; i < full.size(); ++i)
+    {
         EXPECT_DOUBLE_EQ(full[i].frac[0], i < 3 ? 0.0 : 0.5);
         EXPECT_DOUBLE_EQ(full[i].frac[1], 0);
         EXPECT_DOUBLE_EQ(full[i].frac[2], (static_cast<int>(i % 3) - 1) / 3.0);
@@ -290,7 +297,8 @@ TEST(Kpoints, SampleKpointsCentersEvenAxesOnGammaAndKeepsOddAxes) {
     EXPECT_DOUBLE_EQ(standard.back().frac[0], 0.25);
 }
 
-TEST(Kpoints, SampleKpointsKeepsGammaAndZoneBoundaryWeightsUnderTimeReversal) {
+TEST(Kpoints, SampleKpointsKeepsGammaAndZoneBoundaryWeightsUnderTimeReversal)
+{
     const int mesh[3] = {1, 1, 4};
     const auto folded = sample_kpoints(mesh, true, {}, {}, true);
     ASSERT_EQ(folded.size(), 3u);
@@ -301,54 +309,52 @@ TEST(Kpoints, SampleKpointsKeepsGammaAndZoneBoundaryWeightsUnderTimeReversal) {
     EXPECT_DOUBLE_EQ(folded[2].frac[2], 0.5);
 }
 
-TEST(Kpoints, SampleKpointsRejectsCenteringOfExplicitPoints) {
+TEST(Kpoints, SampleKpointsRejectsCenteringOfExplicitPoints)
+{
     const int mesh[3] = {1, 1, 1};
     const std::array<std::array<double, 3>, 1> points{{{0.25, 0, 0}}};
-    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{1.0}, true),
-                 std::invalid_argument);
+    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{1.0}, true), std::invalid_argument);
 }
 
-TEST(Kpoints, SampleKpointsNormalizesExplicitWeightsByTheirTotal) {
+TEST(Kpoints, SampleKpointsNormalizesExplicitWeightsByTheirTotal)
+{
     const int mesh[3] = {1, 1, 1};
     const std::array<std::array<double, 3>, 2> points{{{0, 0, 0}, {0, 0, 0.5}}};
     const double large = std::numeric_limits<double>::max();
-    for (const auto weights : {std::array{1.0, 3.0}, std::array{0.25, 0.75},
-                               std::array{large / 3, large}}) {
+    for (const auto weights : {std::array{1.0, 3.0}, std::array{0.25, 0.75}, std::array{large / 3, large}})
+    {
         const auto sampled = sample_kpoints(mesh, false, points, weights);
         ASSERT_EQ(sampled.size(), 2u);
         EXPECT_DOUBLE_EQ(sampled[0].weight, 0.25);
         EXPECT_DOUBLE_EQ(sampled[1].weight, 0.75);
         EXPECT_DOUBLE_EQ(sampled[1].frac[2], 0.5);
     }
-    EXPECT_THROW(sample_kpoints(
-                     mesh, false, points,
-                     std::array{std::numeric_limits<double>::infinity(), 1.0}),
+    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{std::numeric_limits<double>::infinity(), 1.0}),
                  std::invalid_argument);
 }
 
-TEST(Kpoints, SampleKpointsKeepsPointsWithZeroAndSignedWeights) {
+TEST(Kpoints, SampleKpointsKeepsPointsWithZeroAndSignedWeights)
+{
     const int mesh[3] = {1, 1, 1};
     const std::array<std::array<double, 3>, 2> points{{{0, 0, 0}, {0, 0, 0.5}}};
-    for (const auto weights : {std::array{0.0, 1.0}, std::array{-1.0, 3.0},
-                               std::array{-2.0, -6.0}}) {
+    for (const auto weights : {std::array{0.0, 1.0}, std::array{-1.0, 3.0}, std::array{-2.0, -6.0}})
+    {
         const auto sampled = sample_kpoints(mesh, false, points, weights);
         ASSERT_EQ(sampled.size(), points.size());
-        for (std::size_t i = 0; i < points.size(); ++i) {
+        for (std::size_t i = 0; i < points.size(); ++i)
+        {
             EXPECT_DOUBLE_EQ(sampled[i].frac[2], points[i][2]);
-            EXPECT_DOUBLE_EQ(sampled[i].weight,
-                             weights[i] / (weights[0] + weights[1]));
+            EXPECT_DOUBLE_EQ(sampled[i].weight, weights[i] / (weights[0] + weights[1]));
         }
     }
-    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{0.0, 0.0}),
-                 std::invalid_argument);
-    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{-1.0, 1.0}),
-                 std::invalid_argument);
+    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{0.0, 0.0}), std::invalid_argument);
+    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{-1.0, 1.0}), std::invalid_argument);
 }
 
 // ── accumulate_bloch_density_stack ────────────────────────────────────────
 
-TEST(Kpoints,
-     AccumulateBlochDensityStackAppliesComplexPhaseAndTimeReversalWeights) {
+TEST(Kpoints, AccumulateBlochDensityStackAppliesComplexPhaseAndTimeReversalWeights)
+{
     CplxMatrix P = {{Cplx(2), Cplx(0, 1)}, {Cplx(0, -1), Cplx(4)}};
     std::vector<std::vector<double>> D(2, std::vector<double>(4, 0));
     const std::vector<Cplx> phases{{1, 0}, {0, -1}};
@@ -364,29 +370,27 @@ TEST(Kpoints,
     P(1, 0) = Cplx(0, 1);
     const std::vector<Cplx> conjugate{{1, 0}, {0, 1}};
     accumulate_bloch_density_stack(P, 0.75, conjugate, D);
-    const std::vector<std::vector<double>> expected{{2, 0, 0, 4},
-                                                    {0, 1, -1, 0}};
+    const std::vector<std::vector<double>> expected{{2, 0, 0, 4}, {0, 1, -1, 0}};
     EXPECT_EQ(D, expected);
 }
 
-TEST(Kpoints, AccumulateBlochDensityStackRejectsBadShapesBeforeMutation) {
+TEST(Kpoints, AccumulateBlochDensityStackRejectsBadShapesBeforeMutation)
+{
     const CplxMatrix P = {{Cplx(2), Cplx(0)}, {Cplx(0), Cplx(4)}};
     const std::vector<Cplx> phases{{1, 0}, {0, -1}};
     std::vector<std::vector<double>> D{{7, 8, 9, 10}, {1, 2, 3}};
     const auto before = D;
-    EXPECT_THROW(accumulate_bloch_density_stack(P, 1, phases, D),
-                 std::invalid_argument);
+    EXPECT_THROW(accumulate_bloch_density_stack(P, 1, phases, D), std::invalid_argument);
     EXPECT_EQ(D, before);
 }
 
 // ── build_fourier_overlap_links ───────────────────────────────────────────
 
-TEST(Kpoints, BuildFourierOverlapLinksMatchesAnalyticImageSums) {
+TEST(Kpoints, BuildFourierOverlapLinksMatchesAnalyticImageSums)
+{
     const std::vector<GridBasisFunction> basis{
-        {{0.7, {0.2, -0.1, 0.3}, {0, 0, 0}, 0.8},
-         {1.4, {0.2, -0.1, 0.3}, {0, 0, 0}, -0.2}},
-        {{0.9, {-0.4, 0.3, 0.1}, {0, 0, 0}, 0.6},
-         {1.8, {-0.4, 0.3, 0.1}, {0, 0, 0}, 0.3}}};
+        {{0.7, {0.2, -0.1, 0.3}, {0, 0, 0}, 0.8}, {1.4, {0.2, -0.1, 0.3}, {0, 0, 0}, -0.2}},
+        {{0.9, {-0.4, 0.3, 0.1}, {0, 0, 0}, 0.6}, {1.8, {-0.4, 0.3, 0.1}, {0, 0, 0}, 0.3}}};
     const double L[3] = {2.8, 3.4, 4.1};
     const int m[3] = {1, 1, 1};
     const std::vector<double> radii{20.0, 20.0};
@@ -396,42 +400,34 @@ TEST(Kpoints, BuildFourierOverlapLinksMatchesAnalyticImageSums) {
     // Nonadjacent equal q groups, distinct ket phases, a nearby q that must
     // never be merged by a tolerance, opposite q, and the ordinary q=0 limit.
     const std::vector<FourierOverlapLink> links{
-        {{0.0, 0.0, 0.0}, q},
-        {{0.25, -0.3, 0.1}, opposite},
-        {{-0.25, 0.2, -0.4}, q},
-        {{0.1, 0.2, 0.3}, near_q},
-        {{-0.15, 0.3, -0.25}, opposite},
-        {{0.125, -0.2, 0.4}, q},
+        {{0.0, 0.0, 0.0}, q},           {{0.25, -0.3, 0.1}, opposite},   {{-0.25, 0.2, -0.4}, q},
+        {{0.1, 0.2, 0.3}, near_q},      {{-0.15, 0.3, -0.25}, opposite}, {{0.125, -0.2, 0.4}, q},
         {{0.125, -0.2, 0.4}, {0, 0, 0}}};
-    const auto batch =
-        build_fourier_overlap_links(basis, radii, L, m, 0.0, links);
+    const auto batch = build_fourier_overlap_links(basis, radii, L, m, 0.0, links);
     ASSERT_EQ(batch.size(), links.size());
-    for (std::size_t link = 0; link < links.size(); ++link) {
+    for (std::size_t link = 0; link < links.size(); ++link)
+    {
         ASSERT_EQ(batch[link].size(), 4u);
-        const auto single = build_fourier_overlap_links(
-            basis, radii, L, m, 0.0,
-            std::span<const FourierOverlapLink>(&links[link], 1));
+        const auto single =
+            build_fourier_overlap_links(basis, radii, L, m, 0.0, std::span<const FourierOverlapLink>(&links[link], 1));
         for (int i = 0; i < 2; ++i)
-            for (int j = 0; j < 2; ++j) {
+            for (int j = 0; j < 2; ++j)
+            {
                 Cplx want{0, 0};
                 for (int tx = -1; tx <= 1; ++tx)
                     for (int ty = -1; ty <= 1; ++ty)
-                        for (int tz = -1; tz <= 1; ++tz) {
-                            const double T[3] = {tx * L[0], ty * L[1],
-                                                 tz * L[2]};
+                        for (int tz = -1; tz <= 1; ++tz)
+                        {
+                            const double T[3] = {tx * L[0], ty * L[1], tz * L[2]};
                             const auto& k = links[link].ket_frac;
-                            const double angle =
-                                two_pi * (k[0] * tx + k[1] * ty + k[2] * tz);
+                            const double angle = two_pi * (k[0] * tx + k[1] * ty + k[2] * tz);
                             const Cplx bloch{std::cos(angle), std::sin(angle)};
                             for (const auto& a : basis[i])
                                 for (const auto& b : basis[j])
-                                    want +=
-                                        bloch
-                                        * ss_image(a, b, T, links[link].q_bohr);
+                                    want += bloch * ss_image(a, b, T, links[link].q_bohr);
                         }
                 const std::size_t index = static_cast<std::size_t>(2 * i + j);
-                EXPECT_NEAR(std::abs(batch[link][index] - want), 0.0, 2e-13)
-                    << "link " << link << " element " << index;
+                EXPECT_NEAR(std::abs(batch[link][index] - want), 0.0, 2e-13) << "link " << link << " element " << index;
                 // Supplementary split-vs-batch identity; the absolute oracle
                 // remains the closed characteristic-function image sum above.
                 EXPECT_EQ(batch[link][index], single[0][index]);
@@ -439,68 +435,57 @@ TEST(Kpoints, BuildFourierOverlapLinksMatchesAnalyticImageSums) {
     }
 }
 
-TEST(Kpoints,
-     BuildFourierOverlapLinksIsCovariantUnderTranslationAndConjugation) {
+TEST(Kpoints, BuildFourierOverlapLinksIsCovariantUnderTranslationAndConjugation)
+{
     std::vector<GridBasisFunction> basis{
         {{0.7, {0.2, -0.1, 0.3}, {1, 0, 0}, 0.8}},
-        {{0.9, {-0.4, 0.3, 0.1}, {2, 0, 0}, 0.6},
-         {0.9, {-0.4, 0.3, 0.1}, {0, 2, 0}, -0.6}}};
+        {{0.9, {-0.4, 0.3, 0.1}, {2, 0, 0}, 0.6}, {0.9, {-0.4, 0.3, 0.1}, {0, 2, 0}, -0.6}}};
     const double L[3] = {2.8, 3.4, 4.1};
     const int m[3] = {1, 1, 0};
     const std::vector<double> radii{20.0, 20.0};
     const std::array<double, 3> q{0.37, -0.24, 0.19};
     const std::vector<FourierOverlapLink> links{
-        {{0.25, -0.3, 0.1}, q},
-        {{-0.15, 0.2, -0.4}, q},
-        {{-0.25, 0.3, -0.1}, {-q[0], -q[1], -q[2]}}};
-    const auto original =
-        build_fourier_overlap_links(basis, radii, L, m, 0.0, links);
+        {{0.25, -0.3, 0.1}, q}, {{-0.15, 0.2, -0.4}, q}, {{-0.25, 0.3, -0.1}, {-q[0], -q[1], -q[2]}}};
+    const auto original = build_fourier_overlap_links(basis, radii, L, m, 0.0, links);
     const double shift[3] = {0.13, -0.27, 0.19};
     for (auto& function : basis)
         for (auto& primitive : function)
             for (int d = 0; d < 3; ++d)
                 primitive.center[d] += shift[d];
-    const auto translated =
-        build_fourier_overlap_links(basis, radii, L, m, 0.0, links);
-    for (std::size_t link = 0; link < links.size(); ++link) {
+    const auto translated = build_fourier_overlap_links(basis, radii, L, m, 0.0, links);
+    for (std::size_t link = 0; link < links.size(); ++link)
+    {
         double angle = 0;
         for (int d = 0; d < 3; ++d)
             angle += links[link].q_bohr[d] * shift[d];
         const Cplx factor{std::cos(angle), -std::sin(angle)};
         for (std::size_t entry = 0; entry < 4; ++entry)
-            EXPECT_NEAR(std::abs(translated[link][entry]
-                                 - factor * original[link][entry]),
-                        0.0, 2e-13);
+            EXPECT_NEAR(std::abs(translated[link][entry] - factor * original[link][entry]), 0.0, 2e-13);
     }
     for (std::size_t entry = 0; entry < 4; ++entry)
-        EXPECT_NEAR(
-            std::abs(original[2][entry] - std::conj(original[0][entry])), 0.0,
-            2e-13);
+        EXPECT_NEAR(std::abs(original[2][entry] - std::conj(original[0][entry])), 0.0, 2e-13);
 }
 
-TEST(Kpoints,
-     BuildFourierOverlapLinksPropagatesInvalidDomainAndWorkerExceptions) {
+TEST(Kpoints, BuildFourierOverlapLinksPropagatesInvalidDomainAndWorkerExceptions)
+{
     std::vector<GridBasisFunction> basis{{{0.7, {0, 0, 0}, {0, 0, 0}, 1.0}}};
     const double L[3] = {2.8, 3.4, 4.1};
     const int m[3] = {0, 0, 0};
-    const std::vector<FourierOverlapLink> links{
-        {{0.25, 0, 0}, {0.2, 0.1, -0.3}}};
-    EXPECT_THROW(build_fourier_overlap_links(basis, {}, L, m, 0.0, links),
-                 std::invalid_argument);
+    const std::vector<FourierOverlapLink> links{{{0.25, 0, 0}, {0.2, 0.1, -0.3}}};
+    EXPECT_THROW(build_fourier_overlap_links(basis, {}, L, m, 0.0, links), std::invalid_argument);
     auto invalid = links;
     invalid[0].q_bohr[1] = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_THROW(build_fourier_overlap_links(basis, {20.0}, L, m, 0.0, invalid),
-                 std::invalid_argument);
+    EXPECT_THROW(build_fourier_overlap_links(basis, {20.0}, L, m, 0.0, invalid), std::invalid_argument);
     // A primitive-domain error originates on an AO-row worker, and must be
     // rethrown on the caller thread rather than terminating an OpenMP region.
     basis[0][0].alpha = -0.7;
-    EXPECT_THROW(build_fourier_overlap_links(basis, {20.0}, L, m, 0.0, links),
-                 std::invalid_argument);
+    EXPECT_THROW(build_fourier_overlap_links(basis, {20.0}, L, m, 0.0, links), std::invalid_argument);
 }
 
 // ── collocate_density_k / integrate_potential_k ───────────────────────────
 
-TEST(Kpoints, CollocateDensityKMatchesDenseAlgebraAtOneAndEightThreads) {
+TEST(Kpoints, CollocateDensityKMatchesDenseAlgebraAtOneAndEightThreads)
+{
     OmpWidth width;
     const SparseBlochGridCase c;
     width.set(1);
@@ -509,13 +494,15 @@ TEST(Kpoints, CollocateDensityKMatchesDenseAlgebraAtOneAndEightThreads) {
     width.set(8);
     auto rho_eight = c.initial;
     collocate_density_k(c.grid, 0, c.P, c.wk, rho_eight);
-    for (long g = 0; g < c.grid.npts; ++g) {
+    for (long g = 0; g < c.grid.npts; ++g)
+    {
         EXPECT_NEAR(rho_one[g], c.expected_rho[g], 2e-14) << "grid point " << g;
         EXPECT_DOUBLE_EQ(rho_one[g], rho_eight[g]) << "grid point " << g;
     }
 }
 
-TEST(Kpoints, IntegratePotentialKMatchesDenseAlgebraAtOneAndEightThreads) {
+TEST(Kpoints, IntegratePotentialKMatchesDenseAlgebraAtOneAndEightThreads)
+{
     OmpWidth width;
     const SparseBlochGridCase c;
     width.set(1);
@@ -523,13 +510,15 @@ TEST(Kpoints, IntegratePotentialKMatchesDenseAlgebraAtOneAndEightThreads) {
     width.set(8);
     const auto V_eight = integrate_potential_k(c.grid, 0, c.potential);
     for (int u = 0; u < c.grid.nb; ++u)
-        for (int t = 0; t < c.grid.nb; ++t) {
+        for (int t = 0; t < c.grid.nb; ++t)
+        {
             EXPECT_NEAR(std::abs(V_one(u, t) - c.expected_V(u, t)), 0.0, 2e-14);
             EXPECT_EQ(V_one(u, t), V_eight(u, t));
         }
 }
 
-TEST(Kpoints, CollocateDensityKKeepsTinySupportAndSkipsZeroWeight) {
+TEST(Kpoints, CollocateDensityKKeepsTinySupportAndSkipsZeroWeight)
+{
     const KpointBasisGrid grid = tiny_support_grid();
     const CplxMatrix P = {{Cplx(1), Cplx(0)}, {Cplx(0), Cplx(1)}};
     std::vector<double> rho(7, 0.0);
@@ -544,7 +533,8 @@ TEST(Kpoints, CollocateDensityKKeepsTinySupportAndSkipsZeroWeight) {
     EXPECT_EQ(rho, before);
 }
 
-TEST(Kpoints, IntegratePotentialKKeepsTinySupportAndExactZeros) {
+TEST(Kpoints, IntegratePotentialKKeepsTinySupportAndExactZeros)
+{
     KpointBasisGrid grid = tiny_support_grid();
     std::vector<double> potential(7, 0.0);
     auto V = integrate_potential_k(grid, 0, potential);
@@ -566,7 +556,8 @@ TEST(Kpoints, IntegratePotentialKKeepsTinySupportAndExactZeros) {
 
 // The multi-k KS block (the GW / k-point path) on a real Bloch basis grid,
 // bitwise at every width.
-TEST(Kpoints, IntegratePotentialKIsThreadIndependent) {
+TEST(Kpoints, IntegratePotentialKIsThreadIndependent)
+{
     const ATV::cpu::gpw::UniformGrid grid = thr::cube_grid(24);
     const std::vector<GridBasisFunction> basis = thr::lattice_basis();
     std::vector<ATV::cpu::gpw::internal::KPoint> kpts(1);
@@ -576,29 +567,29 @@ TEST(Kpoints, IntegratePotentialKIsThreadIndependent) {
     kpts[0].weight = 1.0;
     const std::vector<double> V_r = thr::pseudo_field(grid);
 
-    const KpointBasisGrid kbg =
-        ATV::cpu::gpw::internal::build_kpoint_basis_grid(grid, basis, kpts,
-                                                         1e-10);
+    const KpointBasisGrid kbg = ATV::cpu::gpw::internal::build_kpoint_basis_grid(grid, basis, kpts, 1e-10);
     const CplxMatrix ref = integrate_potential_k(kbg, 0, V_r);
 
-    for (int w : thr::kWidths) {
+    for (int w : thr::kWidths)
+    {
         thr::set_width(w);
         const CplxMatrix got = integrate_potential_k(kbg, 0, V_r);
         ASSERT_EQ(got.shape(0), ref.shape(0)) << "thread count " << w;
         for (std::size_t u = 0; u < ref.shape(0); ++u)
             for (std::size_t t = 0; t < ref.shape(1); ++t)
-                ASSERT_EQ(got(u, t), ref(u, t))
-                    << "thread count " << w << " at (" << u << "," << t << ")";
+                ASSERT_EQ(got(u, t), ref(u, t)) << "thread count " << w << " at (" << u << "," << t << ")";
     }
     thr::set_width(1);
 }
 
-TEST(KOrth, ConstructorRejectsEmptyRetainedSubspace) {
+TEST(KOrth, ConstructorRejectsEmptyRetainedSubspace)
+{
     const CplxMatrix overlap = xt::zeros<Cplx>({2, 2});
     EXPECT_THROW(KOrth(overlap, 1e-10), std::runtime_error);
 }
 
-TEST(Kpoints, DiagonalizeKOrdersComplexSpectrumAfterRankTruncation) {
+TEST(Kpoints, DiagonalizeKOrdersComplexSpectrumAfterRankTruncation)
+{
     CplxMatrix overlap = xt::zeros<Cplx>({3, 3});
     overlap(0, 0) = 1;
     overlap(1, 1) = 4;
@@ -607,12 +598,12 @@ TEST(Kpoints, DiagonalizeKOrdersComplexSpectrumAfterRankTruncation) {
     h(0, 1) = Cplx(0, 2);
     h(1, 0) = std::conj(h(0, 1));
     h(2, 2) = -10;
-    const auto [eps, c] =
-        ATV::cpu::gpw::internal::diagonalize_k(h, KOrth(overlap, 1e-10));
+    const auto [eps, c] = ATV::cpu::gpw::internal::diagonalize_k(h, KOrth(overlap, 1e-10));
     ASSERT_EQ(eps.size(), 2u);
     EXPECT_NEAR(eps[0], -1, 1e-12);
     EXPECT_NEAR(eps[1], 1, 1e-12);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         EXPECT_NEAR(std::abs(c(2, i)), 0, 1e-12);
         EXPECT_NEAR(std::abs(h(0, 1) * c(1, i) - eps[i] * c(0, i)), 0, 1e-12);
     }
@@ -623,13 +614,13 @@ TEST(Kpoints, DiagonalizeKOrdersComplexSpectrumAfterRankTruncation) {
 // [Contract] P = C C† of two S-orthonormal Bloch orbitals in a non-orthogonal
 // Hermitian basis has occupations {0, 1, 1}; the two most occupied natural
 // orbitals rebuild P.
-TEST(Kpoints, NaturalOrbitalsKRecoverDensityInNonOrthogonalBasis) {
+TEST(Kpoints, NaturalOrbitalsKRecoverDensityInNonOrthogonalBasis)
+{
     const CplxMatrix S{{Cplx(1.0, 0.0), Cplx(0.3, 0.2), Cplx(0.1, 0.0)},
                        {Cplx(0.3, -0.2), Cplx(1.0, 0.0), Cplx(0.0, 0.25)},
                        {Cplx(0.1, 0.0), Cplx(0.0, -0.25), Cplx(1.0, 0.0)}};
-    const CplxMatrix V{{Cplx(1.0, 0.0), Cplx(0.0, 0.0)},
-                       {Cplx(0.5, 0.1), Cplx(1.0, 0.0)},
-                       {Cplx(0.0, 0.0), Cplx(0.3, -0.2)}};
+    const CplxMatrix V{
+        {Cplx(1.0, 0.0), Cplx(0.0, 0.0)}, {Cplx(0.5, 0.1), Cplx(1.0, 0.0)}, {Cplx(0.0, 0.0), Cplx(0.3, -0.2)}};
     const CplxMatrix C = ATV::cpu::linalg::lowdin_orthonormalize_k(V, S);
     CplxMatrix P = xt::zeros<Cplx>({std::size_t(3), std::size_t(3)});
     for (std::size_t i = 0; i < 3; ++i)
@@ -645,25 +636,27 @@ TEST(Kpoints, NaturalOrbitalsKRecoverDensityInNonOrthogonalBasis) {
     EXPECT_NEAR(occ[2], 1.0, 1e-12);
 
     for (std::size_t i = 0; i < 3; ++i)
-        for (std::size_t j = 0; j < 3; ++j) {
+        for (std::size_t j = 0; j < 3; ++j)
+        {
             Cplx pij(0.0, 0.0);
             for (std::size_t o = 1; o < 3; ++o)
                 pij += nat(i, o) * std::conj(nat(j, o));
-            EXPECT_NEAR(std::abs(pij - P(i, j)), 0.0, 1e-12)
-                << "P mismatch at (" << i << "," << j << ")";
+            EXPECT_NEAR(std::abs(pij - P(i, j)), 0.0, 1e-12) << "P mismatch at (" << i << "," << j << ")";
         }
 }
 
 // ── KDiis ─────────────────────────────────────────────────────────────────
 
-TEST(KDiis, ConstructorRejectsNonPositiveHistoryDepth) {
+TEST(KDiis, ConstructorRejectsNonPositiveHistoryDepth)
+{
     EXPECT_THROW((KDiis(0, {1.0})), std::invalid_argument);
     EXPECT_THROW((KDiis(-1, {1.0})), std::invalid_argument);
 }
 
 // The cross-owner residual reduction runs only through the explicit reducer,
 // and it changes the extrapolation coefficients.
-TEST(KDiis, StepReducesResidualBlockThroughExplicitReducer) {
+TEST(KDiis, StepReducesResidualBlockThroughExplicitReducer)
+{
     int reductions = 0;
     KDiis local(2, {1.0});
     KDiis distributed(2, {1.0}, [&](double* block, int count) {
@@ -687,7 +680,8 @@ TEST(KDiis, StepReducesResidualBlockThroughExplicitReducer) {
     EXPECT_NEAR(b[0](0, 0).real(), 2.0, 1e-14);
 }
 
-TEST(KDiis, StepKeepsResidualMetricNonnegativeForSignedWeights) {
+TEST(KDiis, StepKeepsResidualMetricNonnegativeForSignedWeights)
+{
     const CplxMatrix zero = xt::zeros<std::complex<double>>({1, 1});
     const CplxMatrix one = xt::ones<std::complex<double>>({1, 1});
     const CplxMatrix four = 4.0 * one;
@@ -700,7 +694,8 @@ TEST(KDiis, StepKeepsResidualMetricNonnegativeForSignedWeights) {
         EXPECT_NEAR(h(0, 0).real(), 1.0, 1e-14);
 }
 
-TEST(KDiis, StepDropsOldestHistoryAndKeepsLatestHamiltonianOnSingularity) {
+TEST(KDiis, StepDropsOldestHistoryAndKeepsLatestHamiltonianOnSingularity)
+{
     const CplxMatrix one = xt::ones<Cplx>({1, 1});
     const CplxMatrix two = 2.0 * one;
     const CplxMatrix four = 4.0 * one;
@@ -719,7 +714,8 @@ TEST(KDiis, StepDropsOldestHistoryAndKeepsLatestHamiltonianOnSingularity) {
     EXPECT_NEAR(std::abs(mixed[1](1, 1) + Cplx(1)), 0, 1e-14);
 }
 
-TEST(Kpoints, OccupiedDensityKRetainsConjugatePhaseAcrossEmptyBands) {
+TEST(Kpoints, OccupiedDensityKRetainsConjugatePhaseAcrossEmptyBands)
+{
     CplxMatrix c = {{1., 5., 2.}, {0., 9., 1.}};
     c(1, 0) = Cplx(0, 1);
     const std::array occ{2., 1e-14, .5};
@@ -730,21 +726,22 @@ TEST(Kpoints, OccupiedDensityKRetainsConjugatePhaseAcrossEmptyBands) {
     EXPECT_EQ(p(1, 0), Cplx(1, 2));
 }
 
-TEST(Kpoints, ForEachKPropagatesFirstLocalFailureInMeshOrder) {
+TEST(Kpoints, ForEachKPropagatesFirstLocalFailureInMeshOrder)
+{
     std::array<int, 5> visited{};
-    EXPECT_THROW(ATV::cpu::gpw::internal::for_each_k(
-                     1, 5, 2,
-                     [&](int ik) {
-                         visited[ik] = 1;
-                         if (ik == 1)
-                             throw std::invalid_argument("first");
-                         throw std::runtime_error("later");
-                     }),
+    EXPECT_THROW(ATV::cpu::gpw::internal::for_each_k(1, 5, 2,
+                                                     [&](int ik) {
+                                                         visited[ik] = 1;
+                                                         if (ik == 1)
+                                                             throw std::invalid_argument("first");
+                                                         throw std::runtime_error("later");
+                                                     }),
                  std::invalid_argument);
     EXPECT_EQ(visited, (std::array{0, 1, 0, 1, 0}));
 }
 
-TEST(KDiis, StepEvictsOldestResidualBeforeReusingLocalProducts) {
+TEST(KDiis, StepEvictsOldestResidualBeforeReusingLocalProducts)
+{
     KDiis diis(2, {1.});
     const CplxMatrix a = {{2., 0.}, {0., 0.}};
     const CplxMatrix b = {{0., 0.}, {0., 1.}};

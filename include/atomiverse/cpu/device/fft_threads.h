@@ -17,9 +17,12 @@
 
 #include "atomiverse/cpu/device/team.h"
 
-namespace ATV {
-namespace cpu {
-namespace device {
+namespace ATV
+{
+namespace cpu
+{
+namespace device
+{
 
 /// Grid points per thread that repay a threaded transform. A 20^3 r2c+c2r
 /// pair takes 25 us on one EPYC 9255 core and 51 us on 24; 32^3 is about
@@ -35,7 +38,8 @@ inline constexpr std::int64_t kFftPointsPerThread = 32768;
 /// concurrent planners can neither corrupt the planner nor overwrite each
 /// other's thread count. Non-recursive.
 /// @return The shared planner mutex.
-inline std::mutex& fft_planner_mutex() {
+inline std::mutex& fft_planner_mutex()
+{
     static std::mutex planner;
     return planner;
 }
@@ -45,7 +49,8 @@ inline std::mutex& fft_planner_mutex() {
 ///        one thread below (`team_for`). Call before creating a plan, under the
 ///        same lock as the planner; a no-op in builds without the threaded FFT
 ///        library.
-inline void ensure_fft_threads([[maybe_unused]] std::int64_t points) {
+inline void ensure_fft_threads([[maybe_unused]] std::int64_t points)
+{
 #ifdef ATV_FFT_THREADS
     static std::once_flag once;
     static bool threaded = false;

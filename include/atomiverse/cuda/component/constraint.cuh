@@ -5,17 +5,18 @@
 
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Holonomic constraint projection (SETTLE, RATTLE, ...).
-class Constraint : public Component {
+class Constraint : public Component
+{
   public:
     /// @brief Kind default: time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
 };
 
 } // namespace cuda

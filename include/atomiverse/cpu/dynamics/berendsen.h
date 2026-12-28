@@ -14,9 +14,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/thermostat.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Berendsen thermostat — weak coupling to an external bath.
 ///
@@ -61,15 +64,16 @@ namespace md {
 /// thermostat's cumulative work, **not** as a conserved quantity: Berendsen
 /// dynamics does not come from a Hamiltonian, so a flat sum here is a
 /// diagnostic, not evidence of a good ensemble.
-class Berendsen : public cpu::Thermostat, public cpu::TimestepConsumer {
+class Berendsen : public cpu::Thermostat, public cpu::TimestepConsumer
+{
   public:
     /// @brief Consume the enclosing integrator's timestep [fs].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
-    void set_timestep(double timestep) override {
+    void set_timestep(double timestep) override
+    {
         if (!std::isfinite(timestep) || timestep <= 0.0)
-            throw std::invalid_argument(
-                "Berendsen: timestep must be finite and positive");
+            throw std::invalid_argument("Berendsen: timestep must be finite and positive");
         dt_ = timestep;
     }
 
@@ -84,7 +88,8 @@ class Berendsen : public cpu::Thermostat, public cpu::TimestepConsumer {
 
     /// @brief Applied once per step, after the velocity-Verlet update — the
     ///        same slot `FixCSVR` occupies.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +100)};
     }
 
@@ -94,14 +99,16 @@ class Berendsen : public cpu::Thermostat, public cpu::TimestepConsumer {
     /// @brief Set the ramp end temperature [K]; enables the linear ramp over
     ///        the span set by `set_run_span`. Default `= T_start`.
     /// @return `*this`, for chaining before registration.
-    Berendsen& set_T_stop(double T_stop) {
+    Berendsen& set_T_stop(double T_stop)
+    {
         T_stop_ = T_stop;
         return *this;
     }
 
     /// @brief Set the ramp run span `[nfirst, nlast]` in MD step indices.
     /// @return `*this`, for chaining before registration.
-    Berendsen& set_run_span(std::int64_t nfirst, std::int64_t nlast) {
+    Berendsen& set_run_span(std::int64_t nfirst, std::int64_t nlast)
+    {
         nfirst_ = nfirst;
         nlast_ = nlast;
         return *this;

@@ -17,7 +17,8 @@ using namespace ATV;
 using namespace atv_test::record;
 
 // A fresh 6-step run at every 3 writes the states after 0, 3 and 6 steps.
-TEST(XyzRecorder, ConsumeWritesStatesAfterZeroThroughNSteps) {
+TEST(XyzRecorder, ConsumeWritesStatesAfterZeroThroughNSteps)
+{
     expect_oracle_separates_consecutive_steps();
     const std::string path = fresh_tmp("atv_cuda_xyz_steps.xyz");
     {
@@ -31,7 +32,8 @@ TEST(XyzRecorder, ConsumeWritesStatesAfterZeroThroughNSteps) {
     const auto frames = read_xyz(path);
     ASSERT_EQ(frames.size(), 3u);
     const int want[] = {0, 3, 6};
-    for (std::size_t f = 0; f < frames.size(); ++f) {
+    for (std::size_t f = 0; f < frames.size(); ++f)
+    {
         SCOPED_TRACE("frame " + std::to_string(f));
         expect_positions_are(frames[f], cuda_state_after(want[f]));
     }
@@ -39,7 +41,8 @@ TEST(XyzRecorder, ConsumeWritesStatesAfterZeroThroughNSteps) {
 }
 
 // Continued runs: the boundary state is written once (LAMMPS `last_dump`).
-TEST(XyzRecorder, ConsumeWritesContinuedRunBoundaryStepOnce) {
+TEST(XyzRecorder, ConsumeWritesContinuedRunBoundaryStepOnce)
+{
     const std::string path = fresh_tmp("atv_cuda_xyz_continued.xyz");
     {
         cpu::Frame frame = make_frame();
@@ -52,10 +55,10 @@ TEST(XyzRecorder, ConsumeWritesContinuedRunBoundaryStepOnce) {
     }
     const auto frames = read_xyz(path);
     ASSERT_EQ(frames.size(), 5u);
-    for (std::size_t f = 0; f < frames.size(); ++f) {
+    for (std::size_t f = 0; f < frames.size(); ++f)
+    {
         SCOPED_TRACE("frame " + std::to_string(f));
-        expect_positions_are(frames[f],
-                             cuda_state_after(static_cast<int>(2 * f)));
+        expect_positions_are(frames[f], cuda_state_after(static_cast<int>(2 * f)));
     }
     remove_file(path);
 }

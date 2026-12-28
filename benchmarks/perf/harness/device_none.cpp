@@ -2,7 +2,8 @@
 /// @brief Device hooks of a CPU-only atv_perf: no device, nothing to wait on.
 #include "perf.h"
 
-namespace atv_perf::device {
+namespace atv_perf::device
+{
 std::string fingerprint_json(int, std::string_view) { return "null"; }
 void synchronize() {}
 void profiler_start() {}

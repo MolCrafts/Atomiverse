@@ -17,43 +17,46 @@
 
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_hh_sk.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
+namespace internal
+{
 
 /// @brief The mio-1-1 H–H parameter table, evaluated at a nuclear separation.
 ///
 /// Stateless (the grid is static `constexpr` data); construct one where you
 /// need it. Public units are Atomiverse units — Å in, eV out — with the
 /// Bohr/Hartree conversion done here so no caller repeats it.
-class MioHHTable {
+class MioHHTable
+{
   public:
     MioHHTable() = default;
 
     /// @brief Range of the tabulated H⁰/S grid, including the taper.
     /// @return Separation beyond which H⁰ and S are identically zero [Å].
-    double cutoff() const {
-        return (static_cast<double>(basis_data::kMioHH_nGrid)
-                    * basis_data::kMioHH_gridDist_Bohr
-                + basis_data::kMioHH_distFudge_Bohr)
-               * basis_data::kBohrToA;
+    double cutoff() const
+    {
+        return (static_cast<double>(basis_data::kMioHH_nGrid) * basis_data::kMioHH_gridDist_Bohr +
+                basis_data::kMioHH_distFudge_Bohr) *
+               basis_data::kBohrToA;
     }
 
     /// @brief Two-centre H⁰ ssσ hopping integral.
     /// @param r_A Nuclear separation [Å].
     /// @return H_ssσ(r) [eV]; zero beyond @ref cutoff.
-    double hopping_ss(double r_A) const {
-        return grid_value(basis_data::kMioHH_Hss_Ha, r_A * basis_data::kAToBohr)
-               * basis_data::kHaToEV;
+    double hopping_ss(double r_A) const
+    {
+        return grid_value(basis_data::kMioHH_Hss_Ha, r_A * basis_data::kAToBohr) * basis_data::kHaToEV;
     }
 
     /// @brief Two-centre overlap ssσ integral.
     /// @param r_A Nuclear separation [Å].
     /// @return S_ssσ(r) [dimensionless]; zero beyond @ref cutoff.
-    double overlap_ss(double r_A) const {
-        return grid_value(basis_data::kMioHH_Sss, r_A * basis_data::kAToBohr);
-    }
+    double overlap_ss(double r_A) const { return grid_value(basis_data::kMioHH_Sss, r_A * basis_data::kAToBohr); }
 
     /// @brief Radial derivative of the ssσ hopping integral.
     ///
@@ -63,34 +66,34 @@ class MioHHTable {
     ///
     /// @param r_A Nuclear separation [Å].
     /// @return dH_ssσ/dr [eV/Å].
-    double d_hopping_ss_dr(double r_A) const {
-        return grid_derivative(basis_data::kMioHH_Hss_Ha, r_A)
-               * basis_data::kHaToEV;
+    double d_hopping_ss_dr(double r_A) const
+    {
+        return grid_derivative(basis_data::kMioHH_Hss_Ha, r_A) * basis_data::kHaToEV;
     }
 
     /// @brief Radial derivative of the ssσ overlap integral.
     /// @param r_A Nuclear separation [Å].
     /// @return dS_ssσ/dr [1/Å].
-    double d_overlap_ss_dr(double r_A) const {
-        return grid_derivative(basis_data::kMioHH_Sss, r_A);
-    }
+    double d_overlap_ss_dr(double r_A) const { return grid_derivative(basis_data::kMioHH_Sss, r_A); }
 
     /// @brief Pair repulsive energy from the mio-1-1 spline.
     /// @param r_A Nuclear separation [Å].
     /// @return E_rep(r) [eV]; zero at or beyond the spline cutoff.
-    double repulsive(double r_A) const {
+    double repulsive(double r_A) const
+    {
         const double rr = r_A * basis_data::kAToBohr;
         if (rr < 1e-12 || rr >= basis_data::kMioHH_repCutoff_Bohr)
             return 0.0;
-        if (rr < basis_data::kMioHH_xStart_Bohr[0]) {
-            const double e_ha = std::exp(-basis_data::kMioHH_expCoeffs[0] * rr
-                                         + basis_data::kMioHH_expCoeffs[1])
-                                + basis_data::kMioHH_expCoeffs[2];
+        if (rr < basis_data::kMioHH_xStart_Bohr[0])
+        {
+            const double e_ha = std::exp(-basis_data::kMioHH_expCoeffs[0] * rr + basis_data::kMioHH_expCoeffs[1]) +
+                                basis_data::kMioHH_expCoeffs[2];
             return e_ha * basis_data::kHaToEV;
         }
         std::size_t lo = 0;
         std::size_t hi = basis_data::kMioHH_nSpline;
-        while (hi - lo > 1) {
+        while (hi - lo > 1)
+        {
             const std::size_t mid = (lo + hi) / 2;
             if (basis_data::kMioHH_xStart_Bohr[mid] <= rr)
                 lo = mid;
@@ -100,12 +103,16 @@ class MioHHTable {
         const std::size_t i_match = lo;
         const double dr = rr - basis_data::kMioHH_xStart_Bohr[i_match];
         double e_ha = 0.0;
-        if (i_match + 1 < basis_data::kMioHH_nSpline) {
+        if (i_match + 1 < basis_data::kMioHH_nSpline)
+        {
             const double* c = &basis_data::kMioHH_spCoeffs[4 * i_match];
             e_ha = c[0] + c[1] * dr + c[2] * dr * dr + c[3] * dr * dr * dr;
-        } else {
+        }
+        else
+        {
             double xh = 1.0;
-            for (int ii = 0; ii < 6; ++ii) {
+            for (int ii = 0; ii < 6; ++ii)
+            {
                 e_ha += basis_data::kMioHH_spLastCoeffs[ii] * xh;
                 xh *= dr;
             }
@@ -116,19 +123,23 @@ class MioHHTable {
     /// @brief Radial derivative of the mio-1-1 repulsive spline.
     /// @param r_A Nuclear separation [Å].
     /// @return dE_rep/dr [eV/Å]; zero at or beyond the spline cutoff.
-    double d_repulsive_dr(double r_A) const {
+    double d_repulsive_dr(double r_A) const
+    {
         const double rr = r_A * basis_data::kAToBohr;
         if (rr < 1e-12 || rr >= basis_data::kMioHH_repCutoff_Bohr)
             return 0.0;
         double de_drr_ha = 0.0;
-        if (rr < basis_data::kMioHH_xStart_Bohr[0]) {
-            de_drr_ha = -basis_data::kMioHH_expCoeffs[0]
-                        * std::exp(-basis_data::kMioHH_expCoeffs[0] * rr
-                                   + basis_data::kMioHH_expCoeffs[1]);
-        } else {
+        if (rr < basis_data::kMioHH_xStart_Bohr[0])
+        {
+            de_drr_ha = -basis_data::kMioHH_expCoeffs[0] *
+                        std::exp(-basis_data::kMioHH_expCoeffs[0] * rr + basis_data::kMioHH_expCoeffs[1]);
+        }
+        else
+        {
             std::size_t lo = 0;
             std::size_t hi = basis_data::kMioHH_nSpline;
-            while (hi - lo > 1) {
+            while (hi - lo > 1)
+            {
                 const std::size_t mid = (lo + hi) / 2;
                 if (basis_data::kMioHH_xStart_Bohr[mid] <= rr)
                     lo = mid;
@@ -137,14 +148,16 @@ class MioHHTable {
             }
             const std::size_t i_match = lo;
             const double dr = rr - basis_data::kMioHH_xStart_Bohr[i_match];
-            if (i_match + 1 < basis_data::kMioHH_nSpline) {
+            if (i_match + 1 < basis_data::kMioHH_nSpline)
+            {
                 const double* c = &basis_data::kMioHH_spCoeffs[4 * i_match];
                 de_drr_ha = c[1] + 2.0 * c[2] * dr + 3.0 * c[3] * dr * dr;
-            } else {
+            }
+            else
+            {
                 const double* c = basis_data::kMioHH_spLastCoeffs;
-                de_drr_ha = c[1] + 2.0 * c[2] * dr + 3.0 * c[3] * dr * dr
-                            + 4.0 * c[4] * dr * dr * dr
-                            + 5.0 * c[5] * dr * dr * dr * dr;
+                de_drr_ha = c[1] + 2.0 * c[2] * dr + 3.0 * c[3] * dr * dr + 4.0 * c[4] * dr * dr * dr +
+                            5.0 * c[5] * dr * dr * dr * dr;
             }
         }
         return de_drr_ha * basis_data::kHaToEV * basis_data::kAToBohr;
@@ -155,7 +168,8 @@ class MioHHTable {
     /// @param tab Tabulated column on the uniform Bohr grid.
     /// @param r_A Nuclear separation [Å].
     /// @return d(column)/dr in the column's own unit per Å.
-    static double grid_derivative(const double* tab, double r_A) {
+    static double grid_derivative(const double* tab, double r_A)
+    {
         constexpr double h = 1.0e-5; // Å
         const double rp = (r_A + h) * basis_data::kAToBohr;
         const double rm = std::max(r_A - h, 1.0e-8) * basis_data::kAToBohr;
@@ -163,40 +177,40 @@ class MioHHTable {
     }
 
     /// @brief Neville polynomial interpolation on a uniform abscissa.
-    static double poly_interp(const double* xp, const double* yp, int nn,
-                              double xx) {
+    static double poly_interp(const double* xp, const double* yp, int nn, double xx)
+    {
         std::vector<double> X(static_cast<std::size_t>(nn + 1));
         std::vector<double> C(static_cast<std::size_t>(nn + 1));
         std::vector<double> D(static_cast<std::size_t>(nn + 1));
-        for (int i = 1; i <= nn; ++i) {
+        for (int i = 1; i <= nn; ++i)
+        {
             X[static_cast<std::size_t>(i)] = xp[i - 1];
             C[static_cast<std::size_t>(i)] = yp[i - 1];
             D[static_cast<std::size_t>(i)] = yp[i - 1];
         }
-        int iCl =
-            static_cast<int>(std::ceil((xx - X[1]) / std::abs(X[2] - X[1])));
+        int iCl = static_cast<int>(std::ceil((xx - X[1]) / std::abs(X[2] - X[1])));
         if (iCl < 1)
             iCl = 1;
         if (iCl > nn)
             iCl = nn;
         double yy = yp[iCl - 1];
         iCl = iCl - 1;
-        for (int mm = 1; mm <= nn - 1; ++mm) {
-            for (int ii = 1; ii <= nn - mm; ++ii) {
-                double rTmp = X[static_cast<std::size_t>(ii)]
-                              - X[static_cast<std::size_t>(ii + mm)];
-                rTmp = (C[static_cast<std::size_t>(ii + 1)]
-                        - D[static_cast<std::size_t>(ii)])
-                       / rTmp;
-                C[static_cast<std::size_t>(ii)] =
-                    (X[static_cast<std::size_t>(ii)] - xx) * rTmp;
-                D[static_cast<std::size_t>(ii)] =
-                    (X[static_cast<std::size_t>(ii + mm)] - xx) * rTmp;
+        for (int mm = 1; mm <= nn - 1; ++mm)
+        {
+            for (int ii = 1; ii <= nn - mm; ++ii)
+            {
+                double rTmp = X[static_cast<std::size_t>(ii)] - X[static_cast<std::size_t>(ii + mm)];
+                rTmp = (C[static_cast<std::size_t>(ii + 1)] - D[static_cast<std::size_t>(ii)]) / rTmp;
+                C[static_cast<std::size_t>(ii)] = (X[static_cast<std::size_t>(ii)] - xx) * rTmp;
+                D[static_cast<std::size_t>(ii)] = (X[static_cast<std::size_t>(ii + mm)] - xx) * rTmp;
             }
             double dyy;
-            if (2 * iCl < nn - mm) {
+            if (2 * iCl < nn - mm)
+            {
                 dyy = C[static_cast<std::size_t>(iCl + 1)];
-            } else {
+            }
+            else
+            {
                 dyy = D[static_cast<std::size_t>(iCl)];
                 iCl = iCl - 1;
             }
@@ -209,23 +223,25 @@ class MioHHTable {
     /// @param tab Tabulated column on the uniform Bohr grid (Ha or dimensionless).
     /// @param r_bohr Nuclear separation [Bohr] — the grid's own unit.
     /// @return Interpolated value in the column's own unit; zero past the taper.
-    static double grid_value(const double* tab, double r_bohr) {
+    static double grid_value(const double* tab, double r_bohr)
+    {
         constexpr int nInterNew = 8;
         constexpr int nRightInterNew = 4;
         constexpr double deltaR = 1.0e-5;
         const int leng = static_cast<int>(basis_data::kMioHH_nGrid);
         const double incr = basis_data::kMioHH_gridDist_Bohr;
-        const double rMax = static_cast<double>(leng) * incr
-                            + basis_data::kMioHH_distFudge_Bohr;
+        const double rMax = static_cast<double>(leng) * incr + basis_data::kMioHH_distFudge_Bohr;
         const int ind = static_cast<int>(std::floor(r_bohr / incr));
         if (r_bohr >= rMax)
             return 0.0;
-        if (ind < leng) {
+        if (ind < leng)
+        {
             int iLast = std::min(leng, ind + nRightInterNew);
             iLast = std::max(iLast, nInterNew);
             double xa[nInterNew];
             double ya[nInterNew];
-            for (int ii = 1; ii <= nInterNew; ++ii) {
+            for (int ii = 1; ii <= nInterNew; ++ii)
+            {
                 xa[ii - 1] = static_cast<double>(iLast - nInterNew + ii) * incr;
                 ya[ii - 1] = tab[iLast - nInterNew + ii - 1];
             }
@@ -236,14 +252,13 @@ class MioHHTable {
         const int iLast = leng;
         double xa[nInterNew];
         double ya[nInterNew];
-        for (int ii = 1; ii <= nInterNew; ++ii) {
+        for (int ii = 1; ii <= nInterNew; ++ii)
+        {
             xa[ii - 1] = static_cast<double>(iLast - nInterNew + ii) * incr;
             ya[ii - 1] = tab[iLast - nInterNew + ii - 1];
         }
-        const double y0 =
-            poly_interp(xa, ya, nInterNew, xa[nInterNew - 1] - deltaR);
-        const double y2 =
-            poly_interp(xa, ya, nInterNew, xa[nInterNew - 1] + deltaR);
+        const double y0 = poly_interp(xa, ya, nInterNew, xa[nInterNew - 1] - deltaR);
+        const double y2 = poly_interp(xa, ya, nInterNew, xa[nInterNew - 1] + deltaR);
         const double y1 = ya[nInterNew - 1];
         const double y1p = (y2 - y0) / (2.0 * deltaR);
         const double y1pp = (y2 + y0 - 2.0 * y1) / (deltaR * deltaR);

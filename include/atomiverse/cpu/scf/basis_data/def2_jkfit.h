@@ -26,10 +26,14 @@
 
 #include "atomiverse/cpu/scf/basis_data/basis_table.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace basis_data {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace basis_data
+{
 
 /// @brief Get the def2-universal-jkfit table, indexed by atomic number Z.
 /// @return Reference to a static table with AtomBasis entries for

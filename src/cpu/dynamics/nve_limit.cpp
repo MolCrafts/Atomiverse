@@ -19,24 +19,28 @@
 #include <type_traits>
 #include <xsimd/xsimd.hpp>
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
-NVELimit::NVELimit(double dt, double xmax) : dt_(dt), xmax_(xmax) {
+NVELimit::NVELimit(double dt, double xmax) : dt_(dt), xmax_(xmax)
+{
     if (!std::isfinite(dt) || dt <= 0)
         throw std::invalid_argument("NVELimit: dt must be finite and positive");
     if (!std::isfinite(xmax) || xmax <= 0)
-        throw std::invalid_argument(
-            "NVELimit: xmax must be finite and positive");
+        throw std::invalid_argument("NVELimit: xmax must be finite and positive");
 }
 
-void NVELimit::build(const cpu::BuildContext& ctx) {
-    internal::require_masses(ctx.frame, ctx.runtime.md.n_massless_sites,
-                             "NVELimit");
+void NVELimit::build(const cpu::BuildContext& ctx)
+{
+    internal::require_masses(ctx.frame, ctx.runtime.md.n_massless_sites, "NVELimit");
 }
 
-void NVELimit::launch(const cpu::LaunchContext& ctx) {
+void NVELimit::launch(const cpu::LaunchContext& ctx)
+{
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
     const double vmax = xmax_ / dt_;
@@ -65,13 +69,14 @@ void NVELimit::launch(const cpu::LaunchContext& ctx) {
     // scalar loop also handles any incomplete final batch.
     constexpr bool wide = std::is_same_v<StorageReal, double>;
     const int end = wide ? n - n % width : 0;
-    if (end > 0) {
+    if (end > 0)
+    {
 #pragma omp parallel for schedule(static)
-        for (int i = 0; i < end; i += width) {
+        for (int i = 0; i < end; i += width)
+        {
             const auto mass = Batch::load_unaligned(sp_mass + i);
             const auto fixed = mass == Batch(0.);
-            const auto impulse =
-                Batch(dtf) / xsimd::select(fixed, Batch(1.), mass);
+            const auto impulse = Batch(dtf) / xsimd::select(fixed, Batch(1.), mass);
             const auto vx = Batch::load_unaligned(sp_vx + i);
             const auto vy = Batch::load_unaligned(sp_vy + i);
             const auto vz = Batch::load_unaligned(sp_vz + i);
@@ -80,12 +85,10 @@ void NVELimit::launch(const cpu::LaunchContext& ctx) {
             auto w = vz + impulse * Batch::load_unaligned(sp_fz + i);
             const auto vsq = u * u + v * v + w * w;
             const auto clip = vsq > Batch(vmax_sq);
-            if (xsimd::any(clip)) {
+            if (xsimd::any(clip))
+            {
                 const Batch one(1.);
-                const auto scale = xsimd::select(
-                    clip,
-                    Batch(vmax) / xsimd::sqrt(xsimd::select(clip, vsq, one)),
-                    one);
+                const auto scale = xsimd::select(clip, Batch(vmax) / xsimd::sqrt(xsimd::select(clip, vsq, one)), one);
                 u *= scale;
                 v *= scale;
                 w *= scale;
@@ -93,11 +96,11 @@ void NVELimit::launch(const cpu::LaunchContext& ctx) {
             xsimd::select(fixed, vx, u).store_unaligned(sp_vx + i);
             xsimd::select(fixed, vy, v).store_unaligned(sp_vy + i);
             xsimd::select(fixed, vz, w).store_unaligned(sp_vz + i);
-            if (drift) {
+            if (drift)
+            {
                 const auto advance = [&](StorageReal* pos, Batch speed) {
                     const auto x = Batch::load_unaligned(pos + i);
-                    xsimd::select(fixed, x, x + Batch(dt_) * speed)
-                        .store_unaligned(pos + i);
+                    xsimd::select(fixed, x, x + Batch(dt_) * speed).store_unaligned(pos + i);
                 };
                 advance(sp_x, u);
                 advance(sp_y, v);
@@ -108,7 +111,8 @@ void NVELimit::launch(const cpu::LaunchContext& ctx) {
     if (end == n)
         return;
 #pragma omp parallel for schedule(static) if (!wide)
-    for (int i = end; i < n; ++i) {
+    for (int i = end; i < n; ++i)
+    {
         if (sp_mass[i] == 0)
             continue;
         const double dtfm = dtf / sp_mass[i];
@@ -116,15 +120,16 @@ void NVELimit::launch(const cpu::LaunchContext& ctx) {
         sp_vy[i] += dtfm * sp_fy[i];
         sp_vz[i] += dtfm * sp_fz[i];
 
-        const double vsq =
-            sp_vx[i] * sp_vx[i] + sp_vy[i] * sp_vy[i] + sp_vz[i] * sp_vz[i];
-        if (vsq > vmax_sq) {
+        const double vsq = sp_vx[i] * sp_vx[i] + sp_vy[i] * sp_vy[i] + sp_vz[i] * sp_vz[i];
+        if (vsq > vmax_sq)
+        {
             const double s = vmax / std::sqrt(vsq);
             sp_vx[i] *= s;
             sp_vy[i] *= s;
             sp_vz[i] *= s;
         }
-        if (drift) {
+        if (drift)
+        {
             sp_x[i] += dt_ * sp_vx[i];
             sp_y[i] += dt_ * sp_vy[i];
             sp_z[i] += dt_ * sp_vz[i];

@@ -19,10 +19,12 @@
 using namespace ATV;
 using namespace ATV::cpu::vib;
 
-namespace {
+namespace
+{
 
 /// @brief 1-atom cubic cell (mass via Z=14).
-cpu::Frame mono_cubic(double a) {
+cpu::Frame mono_cubic(double a)
+{
     cpu::Frame f(1);
     f.span(kAtom_atomic_number)[0] = 14;
     f.span(kAtom_mass)[0] = 28.085;
@@ -46,10 +48,12 @@ cpu::Frame mono_cubic(double a) {
 ///        Unit: 1 atom. Supercell 2×1×1 → N_sc=2.
 ///        Φ between 0 and 1: -k on diagonal Cartesian (same α);
 ///        self: +k (ASR).
-xt::xtensor<double, 2> nn_spring_hessian_2x1x1(double k) {
+xt::xtensor<double, 2> nn_spring_hessian_2x1x1(double k)
+{
     // N_sc = 2, dim = 6
     xt::xtensor<double, 2> H = xt::zeros<double>({6, 6});
-    for (int a = 0; a < 3; ++a) {
+    for (int a = 0; a < 3; ++a)
+    {
         // self
         H(a, a) = k;
         H(3 + a, 3 + a) = k;
@@ -62,7 +66,8 @@ xt::xtensor<double, 2> nn_spring_hessian_2x1x1(double k) {
 
 } // namespace
 
-TEST(PhononDispersion, SetDiamondPathSamplesEverySegmentFromGamma) {
+TEST(PhononDispersion, SetDiamondPathSamplesEverySegmentFromGamma)
+{
     PhononDispersion path;
     path.set_diamond_path(3);
     // 5 segments × (3-1) + 1 start = 5*2 + 1 = 11 points
@@ -72,7 +77,8 @@ TEST(PhononDispersion, SetDiamondPathSamplesEverySegmentFromGamma) {
     EXPECT_NEAR(path.qfrac.front()[2], 0.0, 1e-15);
 }
 
-TEST(PhononDispersion, ComputeRejectsBadHessianShapeOrSupercell) {
+TEST(PhononDispersion, ComputeRejectsBadHessianShapeOrSupercell)
+{
     cpu::Frame unit = mono_cubic(5.0);
     xt::xtensor<double, 2> bad = xt::zeros<double>({3, 3});
     PhononDispersion path;
@@ -80,7 +86,8 @@ TEST(PhononDispersion, ComputeRejectsBadHessianShapeOrSupercell) {
     EXPECT_THROW(path.compute(bad, unit, 0, 1, 1), std::invalid_argument);
 }
 
-TEST(PhononDispersion, FrequenciesAtQVanishAtGammaAndAreFiniteAtZoneBoundary) {
+TEST(PhononDispersion, FrequenciesAtQVanishAtGammaAndAreFiniteAtZoneBoundary)
+{
     // 1-atom unit, 2×1×1 supercell, NN springs → acoustic branch at Γ is 0,
     // and finite frequency at the zone-boundary q = (0.5, 0, 0).
     cpu::Frame unit = mono_cubic(4.0);
@@ -96,7 +103,8 @@ TEST(PhononDispersion, FrequenciesAtQVanishAtGammaAndAreFiniteAtZoneBoundary) {
     auto wX = path.frequencies_at_q(H, unit, 2, 1, 1, {0.5, 0.0, 0.0});
     ASSERT_EQ(wX.size(), 3u);
     // All three Cartesian springs equal → three equal finite modes at X.
-    for (double w : wX) {
+    for (double w : wX)
+    {
         EXPECT_GT(w, 50.0) << "zone-boundary mode should be finite";
         EXPECT_TRUE(std::isfinite(w));
     }
@@ -104,7 +112,8 @@ TEST(PhononDispersion, FrequenciesAtQVanishAtGammaAndAreFiniteAtZoneBoundary) {
     EXPECT_NEAR(wX[1], wX[2], 1e-6);
 }
 
-TEST(PhononDispersion, ComputeUsesDefaultPathWhenQfracEmpty) {
+TEST(PhononDispersion, ComputeUsesDefaultPathWhenQfracEmpty)
+{
     cpu::Frame unit = mono_cubic(4.0);
     auto H = nn_spring_hessian_2x1x1(5.0);
     PhononDispersion path; // qfrac empty
@@ -113,7 +122,8 @@ TEST(PhononDispersion, ComputeUsesDefaultPathWhenQfracEmpty) {
     EXPECT_EQ(r.n_atoms_unit, 1);
     EXPECT_EQ(r.n_branches, 3);
     EXPECT_EQ(r.frequencies_cm.size(), r.qfrac.size());
-    for (const auto& br : r.frequencies_cm) {
+    for (const auto& br : r.frequencies_cm)
+    {
         ASSERT_EQ(br.size(), 3u);
         for (double w : br)
             EXPECT_TRUE(std::isfinite(w));
@@ -122,13 +132,15 @@ TEST(PhononDispersion, ComputeUsesDefaultPathWhenQfracEmpty) {
 
 // Analytic monatomic nearest-neighbor chain: C(q)=2k[1−cos(2πq)].
 // The raw on-site supercell block is 2k, which is NOT C(X)=4k.
-TEST(PhononDispersion, ForceConstantsAtQMatchesAnalyticSpringChain) {
+TEST(PhononDispersion, ForceConstantsAtQMatchesAnalyticSpringChain)
+{
     const auto unit = mono_cubic(4.0);
     constexpr int cells = 4;
     constexpr double spring = 7.5; // eV/Å²; output must remain unweighted
     xt::xtensor<double, 2> H = xt::zeros<double>({12, 12});
     for (int cell = 0; cell < cells; ++cell)
-        for (int axis = 0; axis < 3; ++axis) {
+        for (int axis = 0; axis < 3; ++axis)
+        {
             const int a = 3 * cell + axis, b = 3 * ((cell + 1) % cells) + axis;
             H(a, a) += spring;
             H(b, b) += spring;
@@ -136,14 +148,14 @@ TEST(PhononDispersion, ForceConstantsAtQMatchesAnalyticSpringChain) {
             H(b, a) -= spring;
         }
     PhononDispersion path;
-    for (double q : {0.0, 0.125, 0.25, 0.5}) {
+    for (double q : {0.0, 0.125, 0.25, 0.5})
+    {
         double asym = 0;
-        const auto C =
-            path.force_constants_at_q(H, unit, cells, 1, 1, {q, 0, 0}, &asym);
-        const double want =
-            2 * spring * (1 - std::cos(2 * std::numbers::pi * q));
+        const auto C = path.force_constants_at_q(H, unit, cells, 1, 1, {q, 0, 0}, &asym);
+        const double want = 2 * spring * (1 - std::cos(2 * std::numbers::pi * q));
         for (int i = 0; i < 3; ++i)
-            for (int j = 0; j < 3; ++j) {
+            for (int j = 0; j < 3; ++j)
+            {
                 EXPECT_NEAR(C(i, j).real(), i == j ? want : 0.0, 2e-13);
                 EXPECT_NEAR(C(i, j).imag(), 0.0, 2e-13);
             }
@@ -154,7 +166,8 @@ TEST(PhononDispersion, ForceConstantsAtQMatchesAnalyticSpringChain) {
 // Alternating A/B chain: C_AB(q)=−k(1+exp(−2πiq)),
 // C_BA=conj(C_AB), while C_AA=C_BB=2k. This also checks the imaginary
 // observable, which cannot be obtained from the top-left primitive block.
-TEST(PhononDispersion, ForceConstantsAtQRetainsComplexPhaseAndRawAsymmetry) {
+TEST(PhononDispersion, ForceConstantsAtQRetainsComplexPhaseAndRawAsymmetry)
+{
     cpu::Frame unit(2);
     unit.span(kAtom_atomic_number)[0] = unit.span(kAtom_atomic_number)[1] = 14;
     unit.box = cpu::Box::cubic(4.0);
@@ -168,45 +181,39 @@ TEST(PhononDispersion, ForceConstantsAtQRetainsComplexPhaseAndRawAsymmetry) {
         H(3 * a, 3 * b) -= spring;
         H(3 * b, 3 * a) -= spring;
     };
-    for (int cell = 0; cell < cells; ++cell) {
+    for (int cell = 0; cell < cells; ++cell)
+    {
         bond(2 * cell, 2 * cell + 1);
         bond(2 * cell + 1, 2 * ((cell + 1) % cells));
     }
     PhononDispersion path;
-    const auto C =
-        path.force_constants_at_q(H, unit, cells, 1, 1, {0.25, 0, 0});
+    const auto C = path.force_constants_at_q(H, unit, cells, 1, 1, {0.25, 0, 0});
     EXPECT_NEAR(C(0, 0).real(), 2 * spring, 2e-13);
     EXPECT_NEAR(C(3, 3).real(), 2 * spring, 2e-13);
-    EXPECT_NEAR(std::abs(C(0, 3) - std::complex<double>(-spring, spring)), 0.0,
-                2e-13);
+    EXPECT_NEAR(std::abs(C(0, 3) - std::complex<double>(-spring, spring)), 0.0, 2e-13);
     EXPECT_NEAR(std::abs(C(3, 0) - std::conj(C(0, 3))), 0.0, 2e-13);
     // A deliberately nonsymmetric IFC proves publication is raw, with the
     // asymmetry diagnostic retaining the discarded-information magnitude.
-    const auto pos =
-        path.force_constants_at_q(H, unit, cells, 1, 1, {0.125, 0, 0});
-    const auto neg =
-        path.force_constants_at_q(H, unit, cells, 1, 1, {-0.125, 0, 0});
-    const auto expected =
-        -spring * (1.0 + std::polar(1.0, -std::numbers::pi / 4));
+    const auto pos = path.force_constants_at_q(H, unit, cells, 1, 1, {0.125, 0, 0});
+    const auto neg = path.force_constants_at_q(H, unit, cells, 1, 1, {-0.125, 0, 0});
+    const auto expected = -spring * (1.0 + std::polar(1.0, -std::numbers::pi / 4));
     EXPECT_NEAR(std::abs(pos(0, 3) - expected), 0, 2e-13);
     EXPECT_NEAR(std::abs(neg(0, 3) - std::conj(pos(0, 3))), 0, 2e-13);
     // With B half a cell to the right, B in cell +2 is closer via
     // -2. Ignoring the basis offset would incorrectly split the weight.
     H(0, 15) = 1;
-    const auto shifted =
-        path.force_constants_at_q(H, unit, cells, 1, 1, {0.125, 0, 0});
-    EXPECT_NEAR(std::abs(shifted(0, 3) - expected + std::complex<double>(0, 1)),
-                0, 2e-13);
+    const auto shifted = path.force_constants_at_q(H, unit, cells, 1, 1, {0.125, 0, 0});
+    EXPECT_NEAR(std::abs(shifted(0, 3) - expected + std::complex<double>(0, 1)), 0, 2e-13);
     H(0, 15) = 0;
     H(0, 3) += 0.02;
     double asym = 0;
-    const auto raw =
-        path.force_constants_at_q(H, unit, cells, 1, 1, {0.25, 0, 0}, &asym);
+    const auto raw = path.force_constants_at_q(H, unit, cells, 1, 1, {0.25, 0, 0}, &asym);
     EXPECT_NEAR((raw(0, 3) - C(0, 3)).real(), 0.02, 2e-13);
     EXPECT_NEAR(asym, 0.01, 2e-13);
 }
 
-TEST(PhononDispersion, ForceConstantsAtQAveragesEquidistantImagesInSkewCell) {
+TEST(PhononDispersion, ForceConstantsAtQAveragesEquidistantImagesInSkewCell)
+{
     auto unit = mono_cubic(4);
     auto cell = unit.box.cell();
     cell(0, 1) = 3;

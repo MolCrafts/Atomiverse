@@ -9,13 +9,17 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief EOM-IP-CCSD ionization potentials on a closed-shell
 ///        RHF → CCSD reference.
-struct EOMIPCCSDResult {
+struct EOMIPCCSDResult
+{
     /// @brief Ionization potentials ω = E(N−1) − E_CCSD(N) [eV], ascending
     ///        with spatial multiplicities retained.
     std::vector<double> energy_ev;

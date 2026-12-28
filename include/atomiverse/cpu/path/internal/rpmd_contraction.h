@@ -3,10 +3,12 @@
 #include "atomiverse/cpu/replica/replica_set.h"
 #include <array>
 
-namespace ATV::cpu::path::internal {
+namespace ATV::cpu::path::internal
+{
 
 // The driver owns the validated, tag-aligned physical ring for our lifetime.
-class RpmdContraction {
+class RpmdContraction
+{
   public:
     static void validate(int physical, int contracted);
     RpmdContraction(ReplicaSet& ring, int contracted);

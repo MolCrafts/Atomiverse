@@ -26,15 +26,19 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV
+{
+namespace cpu
+{
+namespace vib
+{
 
 /// @brief Structural component that displaces one Cartesian coordinate.
 ///
 /// `role() == None`; it mutates positions (an implicit frame field) but
 /// declares no `capabilities()` (Energy/Force/... are unaffected).
-class DisplaceStep : public cpu::Component {
+class DisplaceStep : public cpu::Component
+{
   public:
     /// @brief Construct bound to a driver-owned workspace.
     /// @param ws Non-owning pointer to the shared Hessian workspace.
@@ -45,13 +49,15 @@ class DisplaceStep : public cpu::Component {
 
     /// @brief Default binding: `vib::Phase::displace` @ 0.
     /// @return Single binding placing this at the displace phase.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::vib::Phase::displace, 0)};
     }
 
     /// @brief Set frame coordinates to `R0 +/- h*e_{i.alpha}` (or restore `R0`).
     /// @param ctx Launch context; `ctx.step` is the displacement index `s`.
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         const int n = ws_->n_atoms;
         const int dim = 3 * n;
 
@@ -63,7 +69,8 @@ class DisplaceStep : public cpu::Component {
 
         // Restore every coordinate to R0 first — this both clears the
         // previous displacement and handles the final (s == 6N) restore pass.
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             sp_x[i] = ws_->r0[3 * i + 0];
             sp_y[i] = ws_->r0[3 * i + 1];
             sp_z[i] = ws_->r0[3 * i + 2];

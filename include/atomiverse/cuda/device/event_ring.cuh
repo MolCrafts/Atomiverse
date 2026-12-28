@@ -35,15 +35,19 @@
 #include "atomiverse/core/profile.h"
 #include "atomiverse/cuda/device/nvtx.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief The event-record nodes one captured graph instance carries: one
 ///        start/stop pair per timed launch or scope in the graph.
-class GraphBrackets {
+class GraphBrackets
+{
   public:
     /// @brief One timed interval of the graph.
-    struct Bracket {
+    struct Bracket
+    {
         SiteId site = kNoSite;            ///< profile site of the interval
         cudaEvent_t start_mark = nullptr; ///< placeholder event (capture)
         cudaEvent_t stop_mark = nullptr;  ///< placeholder event (capture)
@@ -54,7 +58,8 @@ class GraphBrackets {
     /// @return Brackets.
     const std::vector<Bracket>& brackets() const noexcept { return brackets_; }
     /// @brief One host-known counter of the graph, added on every replay.
-    struct Count {
+    struct Count
+    {
         SiteId site = kNoSite;            ///< site the work belongs to
         Metric metric = Metric::launches; ///< counter
         std::uint64_t value = 0;          ///< amount per replay
@@ -63,7 +68,8 @@ class GraphBrackets {
     /// @return Counts.
     const std::vector<Count>& counts() const noexcept { return counts_; }
     /// @brief Forget every bracket and counter (the graph is gone).
-    void clear() noexcept {
+    void clear() noexcept
+    {
         brackets_.clear();
         counts_.clear();
     }
@@ -75,7 +81,8 @@ class GraphBrackets {
 };
 
 /// @brief Fixed ring of CUDA-event pairs timing launches into a Profile.
-class EventRing {
+class EventRing
+{
   public:
     /// Handle of an open interval (`begin` → `end`).
     using Ticket = std::uint32_t;
@@ -117,7 +124,8 @@ class EventRing {
     ///        the component launch in flight.
     /// @param stream Stream.
     /// @param lane 0 main, 1 deferred.
-    void set_stream(cudaStream_t stream, std::uint8_t lane = 0) noexcept {
+    void set_stream(cudaStream_t stream, std::uint8_t lane = 0) noexcept
+    {
         stream_ = stream;
         lane_ = lane;
     }
@@ -197,9 +205,7 @@ class EventRing {
     ///        is a prebuilt graph enqueues its stages instead when this holds,
     ///        so its scopes bracket them.
     /// @return True at `scopes` and above.
-    bool records_scopes() const noexcept {
-        return profile_ && profile_->level() >= ProfileLevel::scopes;
-    }
+    bool records_scopes() const noexcept { return profile_ && profile_->level() >= ProfileLevel::scopes; }
     /// @brief Whether `begin` routes into a graph capture.
     /// @return True between `begin_capture` and `end_capture`.
     bool capturing() const noexcept { return capture_ != nullptr; }
@@ -210,7 +216,8 @@ class EventRing {
     void collect_counters(cudaStream_t stream);
 
   private:
-    struct Entry {
+    struct Entry
+    {
         SiteId site = kNoSite;
         std::uint8_t lane = 0;
         bool closed = false;
@@ -245,7 +252,8 @@ class EventRing {
 ///        (`ATV_PROFILE_SCOPE` on CUDA). At `scopes` and above it brackets
 ///        the enclosed enqueues with ring events and pushes the site's NVTX
 ///        range; below, and on a null ring, it does nothing.
-class ProfileScope {
+class ProfileScope
+{
   public:
     /// @brief Open the scope `site` under the running component site.
     /// @param ring The backend's ring (`ctx.runtime.profile`), may be null.
@@ -269,8 +277,8 @@ class ProfileScope {
 /// @param ring The backend's ring, may be null.
 /// @param site Interned scope literal.
 /// @return The RAII guard.
-inline cuda::ProfileScope profile_scope(cuda::EventRing* ring,
-                                        const ProfileSite& site) {
+inline cuda::ProfileScope profile_scope(cuda::EventRing* ring, const ProfileSite& site)
+{
     return cuda::ProfileScope(ring, site);
 }
 

@@ -9,9 +9,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/bias.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Planar Steele 10-4-3 wall potential (metal units).
 ///
@@ -45,7 +48,8 @@ namespace md {
 /// ── Not in scope ─────────────────────────────────────────────────────
 /// variable wall position, multi-wall in one object, `units lattice`,
 /// `fld yes`.
-class FixWallLJ1043 : public cpu::Bias {
+class FixWallLJ1043 : public cpu::Bias
+{
   public:
     /// @param axis Wall normal: 0 = \(x\), 1 = \(y\), 2 = \(z\).
     /// @param side Fluid side: \(-1\) = lo (atoms with coord > wall_pos),
@@ -54,8 +58,7 @@ class FixWallLJ1043 : public cpu::Bias {
     /// @param epsilon Well depth \(\varepsilon\) [eV] (must be > 0).
     /// @param sigma Length \(\sigma\) [Å] (must be > 0).
     /// @param cutoff Interaction cutoff \(r_c\) [Å] (must be > 0).
-    FixWallLJ1043(int axis, int side, double wall_pos, double epsilon,
-                  double sigma, double cutoff);
+    FixWallLJ1043(int axis, int side, double wall_pos, double epsilon, double sigma, double cutoff);
 
     /// Public parameters (no Config bag) — mutable after construction.
     int axis = 2;          ///< 0=x, 1=y, 2=z
@@ -67,7 +70,8 @@ class FixWallLJ1043 : public cpu::Bias {
 
     std::string name() const override { return "fix_wall_lj1043"; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         // After pair / bonded / kspace; before final velocity half-kick.
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }

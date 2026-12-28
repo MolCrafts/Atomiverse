@@ -3,12 +3,14 @@
 #include "atomiverse/cuda/frame/frame.cuh"
 #include <memory>
 
-namespace ATV::cuda::unit_boundary {
+namespace ATV::cuda::unit_boundary
+{
 /// Persistent adapter at a fixed-convention electronic solver boundary.
 /// Compatible units borrow the parent's Frame without allocations or kernels.
 /// Other styles use two fused transformations per evaluation, never per SCF
 /// iteration, and publish into the parent's existing allocations.
-class ElectronicFrame {
+class ElectronicFrame
+{
     struct Storage;
     std::unique_ptr<Storage> storage_;
 
@@ -16,7 +18,8 @@ class ElectronicFrame {
     ElectronicFrame();
     ~ElectronicFrame();
     void configure(Context&, Frame&, bool electronic);
-    class Scope {
+    class Scope
+    {
         ElectronicFrame& adapter_;
         Context& context_;
         Frame& parent_;

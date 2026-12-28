@@ -9,7 +9,8 @@
 #include "pz81.h"
 #include "si_supercell.h"
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 using namespace atv_perf::pw_si;
@@ -20,12 +21,12 @@ ATV_PERF_CASE(s, {"pw.si-supercell",
                   "CUDA plane-wave LSDA SCF call, diamond-Si supercell",
                   {"lsda"},
                   0.03,
-                  1e-3}) {
+                  1e-3})
+{
     const auto o = settings(s);
     const auto prototype = make_si_supercell(size_of(s));
     ATV_CUDA_CHECK(cudaFree(nullptr));
-    const auto r = run_case<cuda::pw::PW>(
-        s, o, prototype, [] { ATV_CUDA_CHECK(cudaDeviceSynchronize()); });
+    const auto r = run_case<cuda::pw::PW>(s, o, prototype, [] { ATV_CUDA_CHECK(cudaDeviceSynchronize()); });
     auto twin = built<cpu::pw::PW>(o, prototype);
     cpu::Frame f = prototype;
     const auto ref = twin->calc_energy(f);
@@ -35,8 +36,7 @@ ATV_PERF_CASE(s, {"pw.si-supercell",
     // one by O(tol) per atom (the energy expression is evaluated with the
     // last input/output densities, not variationally). 10 tol per atom
     // bounds it (measured 1.2e-6 Ry/atom at tol 1e-6, 8 atoms).
-    s.check_cpu_twin("energy", r.energy, ref.energy,
-                     10 * o.tol * prototype.nlocal(), 0.0, "Ry",
+    s.check_cpu_twin("energy", r.energy, ref.energy, 10 * o.tol * prototype.nlocal(), 0.0, "Ry",
                      "cpu::pw::PW, same pseudopotential, cutoff, k mesh and "
                      "SCF settings; differs by FFT and reduction order and "
                      "the SCF stopping point");
@@ -48,7 +48,8 @@ ATV_PERF_CASE(s, {"pw.pz81-derivatives",
                   "PZ81 Gamma forces and stress including setup",
                   {"al2", "h3"},
                   0.03,
-                  1e-3}) {
+                  1e-3})
+{
     pz81_derivatives<cuda::pw::PW>(s);
 }
 

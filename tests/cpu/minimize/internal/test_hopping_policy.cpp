@@ -1,15 +1,18 @@
 #include "atomiverse/cpu/minimize/minima_hopping.h"
 #include <gtest/gtest.h>
 
-namespace ATV::cpu::minimizer {
-class HoppingPolicy : public ::testing::Test {
+namespace ATV::cpu::minimizer
+{
+class HoppingPolicy : public ::testing::Test
+{
   protected:
     Frame frame{3};
     Context context{};
     ConvergenceMetrics metrics{};
     LoopState state{0, frame, context, metrics};
     internal::HoppingPolicy policy{2, 1, 2, 3, .5, .5, 2, 1e-8, 1e-5};
-    void SetUp() override {
+    void SetUp() override
+    {
         policy.converged = policy.escaped = true;
         frame.meta.get(kEnergy) = 0;
         frame.span(kAtom_x)[1] = 1;
@@ -17,7 +20,8 @@ class HoppingPolicy : public ::testing::Test {
         policy.on_start(state);
     }
 };
-TEST_F(HoppingPolicy, AfterStagesRejectsEqualityThenAcceptsRediscovery) {
+TEST_F(HoppingPolicy, AfterStagesRejectsEqualityThenAcceptsRediscovery)
+{
     frame.meta.get(kEnergy) = 1;
     frame.span(kAtom_x)[1] = 2;
     ASSERT_EQ(policy.after_stages(state), Outcome::Rollback);
@@ -31,7 +35,8 @@ TEST_F(HoppingPolicy, AfterStagesRejectsEqualityThenAcceptsRediscovery) {
     EXPECT_EQ(policy.current, 1);
     EXPECT_EQ(policy.accepted, 1);
 }
-TEST_F(HoppingPolicy, AfterStagesSeparatesEqualEnergyShapesAndPriorVisits) {
+TEST_F(HoppingPolicy, AfterStagesSeparatesEqualEnergyShapesAndPriorVisits)
+{
     frame.span(kAtom_x)[1] = 2;
     ASSERT_EQ(policy.after_stages(state), Outcome::Commit);
     frame.span(kAtom_x)[1] = 1;
@@ -40,7 +45,8 @@ TEST_F(HoppingPolicy, AfterStagesSeparatesEqualEnergyShapesAndPriorVisits) {
     EXPECT_EQ(policy.k, 3);
     EXPECT_EQ(policy.d, .5);
 }
-TEST_F(HoppingPolicy, AfterStagesRecognizesRotatedTranslatedReturn) {
+TEST_F(HoppingPolicy, AfterStagesRecognizesRotatedTranslatedReturn)
+{
     auto x = frame.span(kAtom_x), y = frame.span(kAtom_y);
     x[0] = x[1] = 3;
     x[2] = 1;
@@ -51,7 +57,8 @@ TEST_F(HoppingPolicy, AfterStagesRecognizesRotatedTranslatedReturn) {
     EXPECT_EQ(policy.k, 4);
     EXPECT_EQ(policy.d, 1);
 }
-TEST_F(HoppingPolicy, AfterStagesRollsBackFailuresWithoutAdaptation) {
+TEST_F(HoppingPolicy, AfterStagesRollsBackFailuresWithoutAdaptation)
+{
     policy.escaped = false;
     EXPECT_EQ(policy.after_stages(state), Outcome::Rollback);
     EXPECT_STREQ(policy.result, "md_exhausted");
@@ -68,7 +75,8 @@ TEST_F(HoppingPolicy, AfterStagesRollsBackFailuresWithoutAdaptation) {
     EXPECT_EQ(policy.after_stages(state), Outcome::Commit);
     EXPECT_EQ(policy.best, -1);
 }
-TEST_F(HoppingPolicy, OnStartClearsHistoryAndRestoresParameters) {
+TEST_F(HoppingPolicy, OnStartClearsHistoryAndRestoresParameters)
+{
     frame.meta.get(kEnergy) = -1;
     ASSERT_EQ(policy.after_stages(state), Outcome::Commit);
     policy.on_start(state);

@@ -5,10 +5,12 @@
 #include <memory>
 #include <string>
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 
 /// @brief Shifted Morse on the neighbor list's cluster tiles.
-class PairMorse : public Pair {
+class PairMorse : public Pair
+{
   public:
     /// @brief Construct with parameters in the run's units.
     /// @param D       Well depth [eV].

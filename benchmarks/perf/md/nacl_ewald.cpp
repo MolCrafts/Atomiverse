@@ -49,7 +49,8 @@
 #include "atomiverse/cpu/potentials/coul_long.h"
 #include "atomiverse/cpu/potentials/pair_born.h"
 
-namespace {
+namespace
+{
 
 using namespace ATV;
 using namespace atv_perf;
@@ -62,20 +63,23 @@ constexpr double kCharge[2] = {1.0, -1.0};
 /// Tosi–Fumi NaCl in eV/Å (PairBorn adds +D/r⁸, so D carries the minus
 /// sign of the published −D/r⁸): the published table, as a LAMMPS
 /// born/coul/long pair_coeff set uses it.
-std::vector<cpu::BornTypeCoeff> tosi_fumi() {
+std::vector<cpu::BornTypeCoeff> tosi_fumi()
+{
     return {{0, 0, 0.263705848, 0.317, 2.340, 1.048583006, -0.49932529},
             {0, 1, 0.210964679, 0.317, 2.755, 6.99055303, -8.675775756},
             {1, 1, 0.158223509, 0.317, 3.170, 72.40215779, -145.4284714}};
 }
 
-struct StatePoint {
+struct StatePoint
+{
     std::string name;
     double length;      ///< cubic edge [Å]
     double temperature; ///< [K]
     double dt;          ///< [ps]
 };
 
-struct EwaldSetting {
+struct EwaldSetting
+{
     std::string name;
     double cutoff; ///< Born and real-space Coulomb cutoff [Å]
     double alpha;  ///< Ewald splitting [1/Å]
@@ -83,7 +87,8 @@ struct EwaldSetting {
     double skin; ///< neighbor skin [Å]
 };
 
-StatePoint state_point(std::string_view name) {
+StatePoint state_point(std::string_view name)
+{
     if (name == "liquid")
         return {"liquid", 25.4904, 1500.0, 0.001};
     if (name == "fluid")
@@ -91,12 +96,12 @@ StatePoint state_point(std::string_view name) {
     throw UsageError("unknown state " + std::string(name));
 }
 
-EwaldSetting ewald_setting(std::string_view name, double length) {
+EwaldSetting ewald_setting(std::string_view name, double length)
+{
     if (name == "paper")
         // κ = 1.8π/L and |k| ≤ 6·2π/L: 2κ·sqrt(−ln δ) = 12π/L ⇔ δ = e^{−100/9}
         // (the repro decision rounds it to 1.4947e-5).
-        return {"paper", 0.5 * length, 1.8 * units::pi / length, 1.4947e-5,
-                2.0};
+        return {"paper", 0.5 * length, 1.8 * units::pi / length, 1.4947e-5, 2.0};
     if (name == "accuracy")
         return {"accuracy", 8.0, 3.0 / 8.0, 1e-6, 0.5};
     throw UsageError("unknown Ewald setting " + std::string(name));
@@ -104,7 +109,8 @@ EwaldSetting ewald_setting(std::string_view name, double length) {
 
 /// Rock salt (8³ sites, alternating charge), Maxwell velocities at T with
 /// zero total momentum.
-cpu::Frame rock_salt(const StatePoint& sp, unsigned seed) {
+cpu::Frame rock_salt(const StatePoint& sp, unsigned seed)
+{
     const units::UnitSystem metal = units::from_style(units::Style::metal);
     const double spacing = sp.length / kSide;
     std::mt19937 rng(seed);
@@ -114,12 +120,12 @@ cpu::Frame rock_salt(const StatePoint& sp, unsigned seed) {
     int row = 0;
     for (int i = 0; i < kSide; ++i)
         for (int j = 0; j < kSide; ++j)
-            for (int k = 0; k < kSide; ++k, ++row) {
+            for (int k = 0; k < kSide; ++k, ++row)
+            {
                 const int type = (i + j + k) % 2;
                 const double m = kMass[type];
                 const double sd =
-                    std::sqrt(metal.boltzmann_constant() * sp.temperature
-                              / (m * metal.kinetic_energy.scale()));
+                    std::sqrt(metal.boltzmann_constant() * sp.temperature / (m * metal.kinetic_energy.scale()));
                 f.span(kAtom_x)[row] = (i + 0.25) * spacing;
                 f.span(kAtom_y)[row] = (j + 0.25) * spacing;
                 f.span(kAtom_z)[row] = (k + 0.25) * spacing;
@@ -135,7 +141,8 @@ cpu::Frame rock_salt(const StatePoint& sp, unsigned seed) {
                 p[2] += m * f.span(kAtom_vz)[row];
                 mass_sum += m;
             }
-    for (int i = 0; i < kN; ++i) {
+    for (int i = 0; i < kN; ++i)
+    {
         f.span(kAtom_vx)[i] -= p[0] / mass_sum;
         f.span(kAtom_vy)[i] -= p[1] / mass_sum;
         f.span(kAtom_vz)[i] -= p[2] / mass_sum;
@@ -147,53 +154,49 @@ cpu::Frame rock_salt(const StatePoint& sp, unsigned seed) {
 }
 
 /// Reciprocal vectors KSpaceEwald keeps for this cell and setting.
-std::size_t k_vector_count(const StatePoint& sp, const EwaldSetting& es) {
+std::size_t k_vector_count(const StatePoint& sp, const EwaldSetting& es)
+{
     longrange::EwaldSum sum(es.alpha, es.accuracy);
     sum.rebuild(cpu::Box::cubic(sp.length).inv_cell());
     return sum.size();
 }
 
 /// Radius of the reciprocal sphere in units of 2π/L.
-double k_sphere_radius(const StatePoint& sp, const EwaldSetting& es) {
+double k_sphere_radius(const StatePoint& sp, const EwaldSetting& es)
+{
     const double gcut = 2.0 * es.alpha * std::sqrt(-std::log(es.accuracy));
     return gcut * sp.length / (2.0 * units::pi);
 }
 
 /// The initial state as LAMMPS data.
-void write_data(std::ostream& data, const cpu::Frame& f, const StatePoint& sp) {
-    data << std::setprecision(17)
-         << "md.nacl-ewald initial state; metal units\n\n"
-         << kN << " atoms\n2 atom types\n\n0 " << sp.length << " xlo xhi\n0 "
-         << sp.length << " ylo yhi\n0 " << sp.length
-         << " zlo zhi\n\nMasses\n\n1 " << kMass[0] << "\n2 " << kMass[1]
-         << "\n\nAtoms # charge\n\n";
+void write_data(std::ostream& data, const cpu::Frame& f, const StatePoint& sp)
+{
+    data << std::setprecision(17) << "md.nacl-ewald initial state; metal units\n\n"
+         << kN << " atoms\n2 atom types\n\n0 " << sp.length << " xlo xhi\n0 " << sp.length << " ylo yhi\n0 "
+         << sp.length << " zlo zhi\n\nMasses\n\n1 " << kMass[0] << "\n2 " << kMass[1] << "\n\nAtoms # charge\n\n";
     for (int i = 0; i < kN; ++i)
-        data << f.span(kAtom_tag)[i] << ' ' << f.span(kAtom_type)[i] + 1 << ' '
-             << f.span(kAtom_charge)[i] << ' ' << f.span(kAtom_x)[i] << ' '
-             << f.span(kAtom_y)[i] << ' ' << f.span(kAtom_z)[i] << '\n';
+        data << f.span(kAtom_tag)[i] << ' ' << f.span(kAtom_type)[i] + 1 << ' ' << f.span(kAtom_charge)[i] << ' '
+             << f.span(kAtom_x)[i] << ' ' << f.span(kAtom_y)[i] << ' ' << f.span(kAtom_z)[i] << '\n';
     data << "\nVelocities\n\n";
     for (int i = 0; i < kN; ++i)
-        data << f.span(kAtom_tag)[i] << ' ' << f.span(kAtom_vx)[i] << ' '
-             << f.span(kAtom_vy)[i] << ' ' << f.span(kAtom_vz)[i] << '\n';
+        data << f.span(kAtom_tag)[i] << ' ' << f.span(kAtom_vx)[i] << ' ' << f.span(kAtom_vy)[i] << ' '
+             << f.span(kAtom_vz)[i] << '\n';
 }
 
 /// The same model as LAMMPS commands. LAMMPS cuts a cubic cell's sphere only
 /// at an integer radius in units of 2π/L (kmax/ewald), boundary shell
 /// included, so the radius is rounded (paper: 5.99997 → 6); the compare
 /// script reports both k-vector counts.
-void write_lammps(std::ostream& in, const StatePoint& sp,
-                  const EwaldSetting& es) {
-    in << std::setprecision(17) << "pair_style born/coul/long " << es.cutoff
-       << '\n';
+void write_lammps(std::ostream& in, const StatePoint& sp, const EwaldSetting& es)
+{
+    in << std::setprecision(17) << "pair_style born/coul/long " << es.cutoff << '\n';
     for (const auto& c : tosi_fumi())
-        in << "pair_coeff " << c.type_i + 1 << ' ' << c.type_j + 1 << ' ' << c.A
-           << ' ' << c.rho << ' ' << c.sigma << ' ' << c.C << ' ' << c.D
-           << '\n';
+        in << "pair_coeff " << c.type_i + 1 << ' ' << c.type_j + 1 << ' ' << c.A << ' ' << c.rho << ' ' << c.sigma
+           << ' ' << c.C << ' ' << c.D << '\n';
     const long kmax = std::lround(k_sphere_radius(sp, es));
     in << "pair_modify shift yes\n"
        << "kspace_style ewald " << es.accuracy << '\n'
-       << "kspace_modify gewald " << es.alpha << " kmax/ewald " << kmax << ' '
-       << kmax << ' ' << kmax << '\n'
+       << "kspace_modify gewald " << es.alpha << " kmax/ewald " << kmax << ' ' << kmax << ' ' << kmax << '\n'
        << "neighbor " << es.skin << " bin\n"
        << "neigh_modify every 1 delay 0 check yes\n"
        << "timestep " << sp.dt << '\n'
@@ -201,21 +204,23 @@ void write_lammps(std::ostream& in, const StatePoint& sp,
 }
 
 /// Component wall [s] split into the report's buckets.
-struct Buckets {
-    double pair = 0, kspace = 0, integrate = 0, thermostat = 0, neigh = 0,
-           other = 0;
+struct Buckets
+{
+    double pair = 0, kspace = 0, integrate = 0, thermostat = 0, neigh = 0, other = 0;
 };
 
-Buckets bucket(const Profile& profile) {
+Buckets bucket(const Profile& profile)
+{
     Buckets b;
-    for (std::size_t i = 0; i < profile.size(); ++i) {
+    for (std::size_t i = 0; i < profile.size(); ++i)
+    {
         const auto site = static_cast<SiteId>(i);
         const ProfileKey key = profile.key(site);
         const double s = profile.stat(site).total_s;
-        if (profile.is_scope(site)) {
+        if (profile.is_scope(site))
+        {
             // The thermostat runs inside gear_pc's launches.
-            if (key.scope == "gear_pc/gauss"
-                || key.scope == "gear_pc/curvature")
+            if (key.scope == "gear_pc/gauss" || key.scope == "gear_pc/curvature")
                 b.thermostat += s;
             continue;
         }
@@ -237,7 +242,8 @@ Buckets bucket(const Profile& profile) {
 
 /// Coulomb energy [eV] of the perfect lattice @p f under CoulLong +
 /// KSpaceEwald at setting @p es (Born left out).
-double lattice_coulomb_energy(cpu::Frame f, const EwaldSetting& es) {
+double lattice_coulomb_energy(cpu::Frame f, const EwaldSetting& es)
+{
     cpu::Evaluate eval;
     eval.set_units("metal");
     eval.set_neighbor(cpu::md::NeighborList<>{es.cutoff, es.skin, 1, 0, true});
@@ -253,19 +259,17 @@ ATV_PERF_CASE(s, {"md.nacl-ewald",
                   Scope::steady_loop,
                   "CPU MD steps of 512-ion molten NaCl, Born + CoulLong + "
                   "direct Ewald, GearPC (compare/nacl-ewald-lammps)",
-                  {"liquid-paper", "liquid-accuracy", "fluid-paper",
-                   "fluid-accuracy", "liquid-paper-config",
+                  {"liquid-paper", "liquid-accuracy", "fluid-paper", "fluid-accuracy", "liquid-paper-config",
                    "liquid-accuracy-config"},
                   0.03,
-                  1e-5}) {
+                  1e-5})
+{
     const std::string variant(s.variant());
     const auto dash = variant.find('-');
     const bool config = variant.ends_with("-config");
     const StatePoint sp = state_point(variant.substr(0, dash));
-    const EwaldSetting es = ewald_setting(
-        variant.substr(dash + 1, (config ? variant.size() - 7 : variant.size())
-                                     - dash - 1),
-        sp.length);
+    const EwaldSetting es =
+        ewald_setting(variant.substr(dash + 1, (config ? variant.size() - 7 : variant.size()) - dash - 1), sp.length);
     const BigInt steps = s.steps(200);
 
     cpu::Frame frame = rock_salt(sp, 20031);
@@ -276,19 +280,16 @@ ATV_PERF_CASE(s, {"md.nacl-ewald",
     // L/8): E = -(N/2) M k_e q² / r0 for the infinite crystal the periodic
     // 8³ cell tiles exactly (charge-neutral, dipole-free cell).
     constexpr double kMadelung = 1.747564594633182;
-    const double k_e =
-        units::from_style(units::Style::metal).coulomb_constant();
+    const double k_e = units::from_style(units::Style::metal).coulomb_constant();
     const double madelung = -0.5 * kN * kMadelung * k_e / (sp.length / kSide);
     // Relative error budget: the real-space truncation erfc(α r_c) plus the
     // reciprocal accuracy, with a factor 3 margin.
     const double rtol = 3.0 * (std::erfc(es.alpha * es.cutoff) + es.accuracy);
-    s.check_oracle(
-        "madelung_energy", lattice_coulomb_energy(frame, es), madelung, 0.0,
-        rtol, "eV",
-        "NaCl Madelung constant 1.747564594633 (rock salt; e.g. Kittel, "
-        "Introduction to Solid State Physics, ch. 3); rtol = 3 (erfc(alpha "
-        "r_c) + Ewald accuracy), the setting's real- plus reciprocal-space "
-        "truncation");
+    s.check_oracle("madelung_energy", lattice_coulomb_energy(frame, es), madelung, 0.0, rtol, "eV",
+                   "NaCl Madelung constant 1.747564594633 (rock salt; e.g. Kittel, "
+                   "Introduction to Solid State Physics, ch. 3); rtol = 3 (erfc(alpha "
+                   "r_c) + Ewald accuracy), the setting's real- plus reciprocal-space "
+                   "truncation");
 
     cpu::md::MD sim;
     sim.set_units("metal");
@@ -297,12 +298,10 @@ ATV_PERF_CASE(s, {"md.nacl-ewald",
     sim.set_evaluator(cpu::CoulLong{es.alpha, es.cutoff});
     sim.set_evaluator(cpu::KSpaceEwald{es.alpha, es.accuracy});
     if (config)
-        sim.set_integrator(cpu::md::GearPC{
-            sp.dt, cpu::md::ConfigurationalThermostat{sp.temperature, 20.0}});
+        sim.set_integrator(cpu::md::GearPC{sp.dt, cpu::md::ConfigurationalThermostat{sp.temperature, 20.0}});
     else
-        sim.set_integrator(cpu::md::GearPC{
-            sp.dt, cpu::md::GaussThermostat{cpu::md::GaussKind::Kinetic,
-                                            sp.temperature, 0}});
+        sim.set_integrator(
+            cpu::md::GearPC{sp.dt, cpu::md::GaussThermostat{cpu::md::GaussKind::Kinetic, sp.temperature, 0}});
     if (s.threads() > 0)
         sim.set_threads(s.threads());
     sim.build();
@@ -312,18 +311,17 @@ ATV_PERF_CASE(s, {"md.nacl-ewald",
     sim.run(frame, 1);
     s.warmup([&] { sim.run(frame, steps); });
     const double ke0 = frame.meta.get(kKinetic);
-    s.measure(static_cast<double>(steps), "step",
-              [&] { sim.run(frame, steps); });
+    s.measure(static_cast<double>(steps), "step", [&] { sim.run(frame, steps); });
     s.attach(sim);
     const double ke1 = frame.meta.get(kKinetic);
 
     s.metric("k_vectors", static_cast<double>(k_vector_count(sp, es)), "count");
     s.metric("k_sphere_radius", k_sphere_radius(sp, es), "2pi/L");
     s.metric("final_energy", frame.meta.get(kEnergy), "eV");
-    if (s.timing() != ProfileLevel::off) {
+    if (s.timing() != ProfileLevel::off)
+    {
         const Buckets b = bucket(sim.profile());
-        const double to_ms =
-            1e3 / static_cast<double>(steps * static_cast<BigInt>(s.repeats()));
+        const double to_ms = 1e3 / static_cast<double>(steps * static_cast<BigInt>(s.repeats()));
         s.metric("pair_ms", b.pair * to_ms, "ms/step");
         s.metric("kspace_ms", b.kspace * to_ms, "ms/step");
         s.metric("integrate_ms", b.integrate * to_ms, "ms/step");
@@ -333,11 +331,10 @@ ATV_PERF_CASE(s, {"md.nacl-ewald",
         s.metric("loop_ms", sim.profile().loop_seconds() * to_ms, "ms/step");
     }
     if (!config)
-        s.check_invariant(
-            "gauss_kinetic_change", (ke1 - ke0) / ke0, 1e-6, "fraction",
-            "the Gauss isokinetic constraint (Petravic eq. 9) holds E_kin "
-            "constant; GearPC's corrector leaves a relative drift orders "
-            "below 1e-6 over these runs, a broken multiplier does not");
+        s.check_invariant("gauss_kinetic_change", (ke1 - ke0) / ke0, 1e-6, "fraction",
+                          "the Gauss isokinetic constraint (Petravic eq. 9) holds E_kin "
+                          "constant; GearPC's corrector leaves a relative drift orders "
+                          "below 1e-6 over these runs, a broken multiplier does not");
 }
 
 } // namespace

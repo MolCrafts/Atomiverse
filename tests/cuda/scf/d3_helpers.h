@@ -7,10 +7,11 @@
 #include <cmath>
 #include <gtest/gtest.h>
 
-namespace atv_test {
+namespace atv_test
+{
 template <class Host, class Device>
-void check_d3_tiles(double s6, double s8, double radius1, double radius2,
-                    double cn_cutoff, double pair_cutoff) {
+void check_d3_tiles(double s6, double s8, double radius1, double radius2, double cn_cutoff, double pair_cutoff)
+{
     using namespace ATV;
     cpu::Evaluate host;
     cuda::Evaluate device(true, false);
@@ -18,8 +19,7 @@ void check_d3_tiles(double s6, double s8, double radius1, double radius2,
     device.set_units("metal");
     host.set_evaluator(Host{s6, s8, radius1, radius2, cn_cutoff, pair_cutoff});
     device.set_neighbor(cuda::NeighborList{7, 0.5});
-    device.set_evaluator(
-        Device{s6, s8, radius1, radius2, cn_cutoff, pair_cutoff});
+    device.set_evaluator(Device{s6, s8, radius1, radius2, cn_cutoff, pair_cutoff});
     host.build();
     device.build();
     // Five copies span a full energy block and a partial block. The
@@ -27,9 +27,11 @@ void check_d3_tiles(double s6, double s8, double radius1, double radius2,
     // the original 37-atom forces and contributes the same energy.
     constexpr int group = 37, n = 5 * group;
     cpu::Frame a(n), b(n);
-    for (auto* f : {&a, &b}) {
+    for (auto* f : {&a, &b})
+    {
         f->box = cpu::Box::cubic(100);
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             const int j = i % group;
             f->span(kAtom_tag)[i] = i + 1;
             f->span(kAtom_atomic_number)[i] = j % 3 == 0 ? 8 : 1;
@@ -42,9 +44,7 @@ void check_d3_tiles(double s6, double s8, double radius1, double radius2,
     device.run(b);
     // Binary-exact inputs. Reduced precision includes fixed-point encoding.
     auto check = [](double ref, double actual) {
-        EXPECT_NEAR(actual, ref,
-                    atv_test::tolerance<cuda::force_t>(
-                        ref == 0 ? 1e-14 : std::abs(ref) * 1e-9, 0.00001));
+        EXPECT_NEAR(actual, ref, atv_test::tolerance<cuda::force_t>(ref == 0 ? 1e-14 : std::abs(ref) * 1e-9, 0.00001));
     };
     ASSERT_LT(a.meta.get(kEnergy), 0);
     check(a.meta.get(kEnergy), b.meta.get(kEnergy));
@@ -54,11 +54,13 @@ void check_d3_tiles(double s6, double s8, double radius1, double radius2,
 }
 
 template <class Method>
-void check_d3_energy_requests() {
+void check_d3_energy_requests()
+{
     using namespace ATV;
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(100);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_atomic_number)[i] = 6;
         f.span(kAtom_x)[i] = 3.0 * i;

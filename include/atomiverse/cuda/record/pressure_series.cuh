@@ -19,30 +19,30 @@
 #include <fstream>
 #include <string>
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV
+{
+namespace cuda
+{
+namespace md
+{
 
-class PressureSeries : public AsyncRecorder {
+class PressureSeries : public AsyncRecorder
+{
   public:
-    PressureSeries(std::string path, int every, double epsilon_ev,
-                   int direction);
+    PressureSeries(std::string path, int every, double epsilon_ev, int direction);
     PressureSeries(PressureSeries&&) noexcept = default;
     PressureSeries& operator=(PressureSeries&&) noexcept = default;
 
     std::string name() const override { return "pressure_series"; }
-    std::string capture_name() const override {
-        return "cuda::md::PressureSeries: writing '" + path_ + "'";
-    }
+    std::string capture_name() const override { return "cuda::md::PressureSeries: writing '" + path_ + "'"; }
     // Rows are written after every `every_` completed steps, i.e. at step
     // indices every_-1, 2 every_-1, …; the virial is demanded exactly there.
     int frequency() const override { return every_; }
-    EvaluationDemand demand() const override {
-        return {false, true, every_, every_ - 1};
-    }
+    EvaluationDemand demand() const override { return {false, true, every_, every_ - 1}; }
     /// @brief Velocities and masses (the lab kinetic tensor); the cell and
     ///        the virial come with every capture.
-    CaptureColumns capture_columns() const override {
+    CaptureColumns capture_columns() const override
+    {
         CaptureColumns c;
         c.velocities = true;
         c.masses = true;

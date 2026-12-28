@@ -8,14 +8,17 @@
 #pragma once
 #include "atomiverse/core/input_change.h"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 class Context;
 class Frame;
 
 /// @brief Erased base for a nestable CUDA loop node.
-class DriverNode {
+class DriverNode
+{
   public:
     virtual ~DriverNode() = default;
     virtual bool uses_electronic_frame() const { return false; }
@@ -49,7 +52,8 @@ class DriverNode {
     /// @return Preset default (0 unless overridden).
     virtual int default_budget() const { return 0; }
 
-    virtual bool supports_input_changes(InputChange changes) const {
+    virtual bool supports_input_changes(InputChange changes) const
+    {
         return !has_input_change(changes, InputChange::Identity);
     }
     virtual void invalidate_inputs(InputChange, Context&, Frame&) {}

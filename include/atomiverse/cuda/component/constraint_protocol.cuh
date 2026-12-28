@@ -9,11 +9,14 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 class Frame;
 } // namespace cpu
-namespace cuda {
+namespace cuda
+{
 
 /// @brief A component that constrains the system, and therefore removes
 ///        degrees of freedom from it.
@@ -23,7 +26,8 @@ namespace cuda {
 /// not 9. The backend asks every provider of the loaded plan for its count
 /// when it materializes the host frame, before any component builds, because
 /// thermostats cache `Ndof` in their own `build()`.
-class ConstraintProvider {
+class ConstraintProvider
+{
   public:
     virtual ~ConstraintProvider() = default;
 
@@ -39,9 +43,7 @@ class ConstraintProvider {
     ///        `cpu::ConstraintProvider::count_constraints_by_type`.
     /// @param frame The host frame being materialized.
     /// @param by_type Per-type counts, indexed by type id; grown as needed.
-    virtual void
-    count_constraints_by_type(const cpu::Frame& frame,
-                              std::vector<BigInt>& by_type) const = 0;
+    virtual void count_constraints_by_type(const cpu::Frame& frame, std::vector<BigInt>& by_type) const = 0;
 
     /// @brief Zero-mass atoms this component places from other atoms: the
     ///        only atoms an integrator may skip instead of moving. Mirrors

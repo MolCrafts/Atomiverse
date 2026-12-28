@@ -10,24 +10,27 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief Mix stage for the GPW Driver loop (path-local Op).
 ///
 /// When `skip_update` is set, the Op is not called (break-before-mix: raw H
 /// from KsBuild is kept for store). Otherwise the path Op runs Pulay DIIS or
 /// linear-mix bookkeeping.
-class MixStage : public cpu::Component {
+class MixStage : public cpu::Component
+{
   public:
     /// @brief Path-local mix body (DIIS step or pass-through).
     using Op = std::function<void()>;
 
     /// @param op           Path-local mix.
     /// @param skip_update  When true, leave mixed H unchanged (converged break).
-    MixStage(Op op, const bool& skip_update)
-        : op_(std::move(op)), skip_update_(skip_update) {}
+    MixStage(Op op, const bool& skip_update) : op_(std::move(op)), skip_update_(skip_update) {}
 
     /// @brief Component name.
     /// @return `"gpw_mix_stage"`.
@@ -35,13 +38,15 @@ class MixStage : public cpu::Component {
 
     /// @brief Default binding: `gpw::Phase::mix` @ 0.
     /// @return Single binding vector.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::gpw::Phase::mix, 0)};
     }
 
     /// @brief DIIS / mix step unless skip_update.
     /// @param ctx Launch context; self-guards on `gpw::Phase::mix`.
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         if (!ctx.at(ATV::gpw::Phase::mix))
             return;
         if (skip_update_)
@@ -50,7 +55,8 @@ class MixStage : public cpu::Component {
     }
 
     /// @brief Clear path-owned DIIS history (Op may capture reset hooks).
-    void reset() {
+    void reset()
+    {
         if (reset_)
             reset_();
     }

@@ -8,7 +8,8 @@
 using namespace ATV;
 using cpu::PbSphere;
 
-TEST(PbSphere, ConstructorRejectsInvalidParameters) {
+TEST(PbSphere, ConstructorRejectsInvalidParameters)
+{
     const double nan = std::numeric_limits<double>::quiet_NaN();
     EXPECT_THROW(PbSphere({nan, 0, 0}, 1, 1, 1, 0, 1), std::invalid_argument);
     EXPECT_THROW(PbSphere({}, 0, 1, 1, 0, 1), std::invalid_argument);
@@ -18,7 +19,8 @@ TEST(PbSphere, ConstructorRejectsInvalidParameters) {
     EXPECT_THROW(PbSphere({}, 1, 1, 1, 0, -1), std::invalid_argument);
 }
 
-TEST(PbSphere, BuildRejectsDoubleScreeningAndOversizedWorkspace) {
+TEST(PbSphere, BuildRejectsDoubleScreeningAndOversizedWorkspace)
+{
     cpu::Context ctx;
     cpu::Frame f(1);
     PbSphere pb({}, 1, 1, 2, 0, 0);
@@ -29,7 +31,8 @@ TEST(PbSphere, BuildRejectsDoubleScreeningAndOversizedWorkspace) {
     EXPECT_THROW(huge.build({ctx, f}), std::length_error);
 }
 
-TEST(PbSphere, LaunchAddsDipoleResponseAtCenterAndAxis) {
+TEST(PbSphere, LaunchAddsDipoleResponseAtCenterAndAxis)
+{
     cpu::Context ctx;
     ctx.units = units::from_style("metal");
     cpu::Frame f(2);
@@ -50,14 +53,16 @@ TEST(PbSphere, LaunchAddsDipoleResponseAtCenterAndAxis) {
     EXPECT_NEAR(f.meta.get(kStress)[2], k / 5, 1e-12);
 }
 
-TEST(PbSphere, LaunchRejectsInvalidRowsBeforePublication) {
+TEST(PbSphere, LaunchRejectsInvalidRowsBeforePublication)
+{
     cpu::Context ctx;
     cpu::Frame f(2);
     PbSphere pb({}, 1, 1, 2, 1, 3);
     pb.build({ctx, f});
     f.span(kAtom_charge)[0] = 1;
     f.span(kAtom_x)[0] = 0.5;
-    for (double x : {1., 2., std::numeric_limits<double>::quiet_NaN()}) {
+    for (double x : {1., 2., std::numeric_limits<double>::quiet_NaN()})
+    {
         f.span(kAtom_x)[1] = x;
         EXPECT_THROW(pb.launch({ctx, f, 0, 0}), std::invalid_argument);
     }
@@ -77,13 +82,15 @@ TEST(PbSphere, LaunchRejectsInvalidRowsBeforePublication) {
     EXPECT_EQ(f.span(kAtom_fx)[0], 0);
 }
 
-TEST(PbSphere, LaunchReducesScreenedMomentsAndHonorsOutputRequests) {
+TEST(PbSphere, LaunchReducesScreenedMomentsAndHonorsOutputRequests)
+{
     cpu::Context ctx;
     ctx.units = units::from_style("metal");
     cpu::md::ChunkForces arena;
     ctx.md.chunk_forces = &arena;
     cpu::Frame f(64);
-    for (int i = 0; i < 64; ++i) {
+    for (int i = 0; i < 64; ++i)
+    {
         f.span(kAtom_charge)[i] = 1. / 64;
         f.span(kAtom_x)[i] = 1;
     }
@@ -92,14 +99,14 @@ TEST(PbSphere, LaunchReducesScreenedMomentsAndHonorsOutputRequests) {
     PbSphere pb({}, 2, 1, 1, 0.5, 1);
     pb.build({ctx, f});
     const double k = ctx.units.coulomb_constant();
-    for (bool derivatives : {false, true}) {
+    for (bool derivatives : {false, true})
+    {
         f.meta.get(kEnergy) = 0;
         pb.launch({ctx, f, 0, 0, derivatives, derivatives});
         arena.flush();
         EXPECT_NEAR(f.meta.get(kEnergy), -k * (0.5 + 0.25 / 7) / 4, 1e-12);
         EXPECT_NEAR(f.meta.get(kStress)[0], derivatives ? k / 56 : 0, 1e-12);
         for (int i = 0; i < f.nlocal(); ++i)
-            EXPECT_NEAR(f.span(kAtom_fx)[i], derivatives ? k / (56 * 64) : 0,
-                        1e-12);
+            EXPECT_NEAR(f.span(kAtom_fx)[i], derivatives ? k / (56 * 64) : 0, 1e-12);
     }
 }

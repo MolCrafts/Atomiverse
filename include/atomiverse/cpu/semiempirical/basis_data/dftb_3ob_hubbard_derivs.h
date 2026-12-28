@@ -31,10 +31,14 @@
 
 #include <array>
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
-namespace basis_data {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
+namespace basis_data
+{
 
 /// @brief 3ob-3-1 Hubbard derivatives \(U^{\mathrm d}\) [Ha] (atomic units —
 ///        NOT eV), index = atomic number \(Z\).

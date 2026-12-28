@@ -13,16 +13,19 @@
 #include <omp.h>
 #endif
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-ImproperHarmonic::ImproperHarmonic(std::vector<double> K,
-                                   std::vector<double> chi0)
-    : K_(std::move(K)), chi0_(std::move(chi0)) {
+ImproperHarmonic::ImproperHarmonic(std::vector<double> K, std::vector<double> chi0)
+    : K_(std::move(K)), chi0_(std::move(chi0))
+{
     ATV::internal::validate_improper_harmonic(K_, chi0_);
 }
 
-void ImproperHarmonic::build(const BuildContext& ctx) {
+void ImproperHarmonic::build(const BuildContext& ctx)
+{
     int n_threads = 1;
 #ifdef _OPENMP
     n_threads = omp_get_max_threads();
@@ -31,7 +34,8 @@ void ImproperHarmonic::build(const BuildContext& ctx) {
         arena->reserve(n_threads, ctx.frame.capacity());
 }
 
-void ImproperHarmonic::compute(const LaunchContext& ctx) {
+void ImproperHarmonic::compute(const LaunchContext& ctx)
+{
     auto& f = ctx.frame;
     const auto num_improper = f.span(kAtom_num_improper);
     const auto improper_atom = f.span(kAtom_improper_atom);
@@ -41,22 +45,24 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
     const int nlocal = rv.n_local();
 
     // Same layout as dihedrals: {i1, i2, i3, i4, type}; owner = i2 (central).
-    if (cache_.stale(ctx)) {
+    if (cache_.stale(ctx))
+    {
         cache_.flat.clear();
         cache_.dropped_at_build = 0;
-        for (int i2 = 0; i2 < nlocal; ++i2) {
+        for (int i2 = 0; i2 < nlocal; ++i2)
+        {
             const int ni = num_improper[i2];
-            for (int m = 0; m < ni; ++m) {
+            for (int m = 0; m < ni; ++m)
+            {
                 const int type = improper_type(i2, m);
                 if (type < 0 || static_cast<std::size_t>(type) >= K_.size())
-                    throw std::runtime_error(
-                        "ImproperHarmonic: topology type "
-                        + std::to_string(type) + " has no coefficients ("
-                        + std::to_string(K_.size()) + " types given)");
+                    throw std::runtime_error("ImproperHarmonic: topology type " + std::to_string(type) +
+                                             " has no coefficients (" + std::to_string(K_.size()) + " types given)");
                 const int i1 = rv.resolve(improper_atom(i2, 3 * m + 0));
                 const int i3 = rv.resolve(improper_atom(i2, 3 * m + 1));
                 const int i4 = rv.resolve(improper_atom(i2, 3 * m + 2));
-                if (i1 < 0 || i3 < 0 || i4 < 0) {
+                if (i1 < 0 || i3 < 0 || i4 < 0)
+                {
                     ++cache_.dropped_at_build;
                     continue;
                 }
@@ -84,12 +90,12 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
 
     // Each chunk keeps its own energy and virial and stores them once;
     // ForcePass sums the chunks in order (deterministic per thread count).
-    forces.for_each_chunk(n_tuples, [&](int c, int t_begin, int t_end,
-                                        md::ForceRows tf) {
+    forces.for_each_chunk(n_tuples, [&](int c, int t_begin, int t_end, md::ForceRows tf) {
         double energy_total = 0;
         md::Voigt6 vir_local;
 
-        for (int t = t_begin; t < t_end; ++t) {
+        for (int t = t_begin; t < t_end; ++t)
+        {
             const int i1 = tup[5 * t + 0];
             const int i2 = tup[5 * t + 1];
             const int i3 = tup[5 * t + 2];
@@ -98,13 +104,9 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
 
             dihedral_geom::Geometry g;
             const bool ok = dihedral_geom::fill(
-                x_ptr[i1], y_ptr[i1], z_ptr[i1], x_ptr[i2], y_ptr[i2],
-                z_ptr[i2], x_ptr[i3], y_ptr[i3], z_ptr[i3], x_ptr[i4],
-                y_ptr[i4], z_ptr[i4],
-                [&](double& ax, double& ay, double& az) {
-                    f.box.min_image(ax, ay, az);
-                },
-                g);
+                x_ptr[i1], y_ptr[i1], z_ptr[i1], x_ptr[i2], y_ptr[i2], z_ptr[i2], x_ptr[i3], y_ptr[i3], z_ptr[i3],
+                x_ptr[i4], y_ptr[i4], z_ptr[i4],
+                [&](double& ax, double& ay, double& az) { f.box.min_image(ax, ay, az); }, g);
             if (!ok)
                 continue;
 
@@ -113,11 +115,10 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
             energy_total += energy;
 
             double f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z;
-            dihedral_geom::forces_from_dE_dphi(g, dE_dchi, f1x, f1y, f1z, f2x,
-                                               f2y, f2z, f3x, f3y, f3z, f4x,
-                                               f4y, f4z);
+            dihedral_geom::forces_from_dE_dphi(g, dE_dchi, f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z);
 
-            if (ctx.forces_requested) {
+            if (ctx.forces_requested)
+            {
                 tf.fx[i1] += f1x;
                 tf.fy[i1] += f1y;
                 tf.fz[i1] += f1z;
@@ -133,8 +134,7 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
             }
 
             vir_local.add_pair(-g.b1x, -g.b1y, -g.b1z, f1x, f1y, f1z);
-            vir_local.add_pair(g.b2x, g.b2y, g.b2z, f3x + f4x, f3y + f4y,
-                               f3z + f4z);
+            vir_local.add_pair(g.b2x, g.b2y, g.b2z, f3x + f4x, f3y + f4y, f3z + f4z);
             vir_local.add_pair(g.b3x, g.b3y, g.b3z, f4x, f4y, f4z);
         }
         forces.store(c, energy_total, vir_local);
@@ -148,9 +148,7 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
         vir.flush_to(f.meta.get(kStress));
 }
 
-void ImproperHarmonic::destroy(const DestroyContext& /*ctx*/) {
-    cache_.clear();
-}
+void ImproperHarmonic::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
 
 } // namespace cpu
 } // namespace ATV

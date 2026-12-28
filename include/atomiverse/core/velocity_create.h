@@ -10,7 +10,8 @@
 #include <random>
 #include <vector>
 
-namespace ATV::md {
+namespace ATV::md
+{
 
 /// @brief Velocity-draw distribution for `InitVelocity`.
 ///Distributions:
@@ -24,7 +25,8 @@ namespace ATV::md {
 /// measured temperature exactly equals the requested `T`, so the choice of
 /// `dist` only affects the *shape* of the per-atom distribution, never the
 /// aggregate temperature.
-enum class VelocityDist {
+enum class VelocityDist
+{
     uniform,  ///< U(-0.5, 0.5) per component.
     gaussian, ///< N(0, 1) per component.
 };
@@ -40,12 +42,11 @@ enum class VelocityDist {
 /// @param tag Tags of rows `[0, n)`, unique.
 /// @return `3 n` values, row `i`'s x, y, z at `3 i`, `3 i + 1`, `3 i + 2`.
 template <typename Tag>
-std::vector<double> velocity_create_draws(std::mt19937& rng, VelocityDist dist,
-                                          const Tag* tag, int n) {
+std::vector<double> velocity_create_draws(std::mt19937& rng, VelocityDist dist, const Tag* tag, int n)
+{
     std::vector<int> rows(static_cast<std::size_t>(n));
     std::iota(rows.begin(), rows.end(), 0);
-    std::sort(rows.begin(), rows.end(),
-              [tag](int a, int b) { return tag[a] < tag[b]; });
+    std::sort(rows.begin(), rows.end(), [tag](int a, int b) { return tag[a] < tag[b]; });
     std::vector<double> draws(3 * rows.size());
     auto fill = [&](auto&& draw) {
         for (const int row : rows)

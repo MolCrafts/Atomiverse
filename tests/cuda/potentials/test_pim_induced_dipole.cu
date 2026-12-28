@@ -6,11 +6,14 @@
 #include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
 
-namespace {
+namespace
+{
 using namespace ATV;
-void populate(cpu::Frame& f) {
+void populate(cpu::Frame& f)
+{
     f.box = cpu::Box::cubic(16);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         f.span(kAtom_tag)[i] = 3 - i;
         f.span(kAtom_mass)[i] = 12;
         f.span(kAtom_type)[i] = i;
@@ -24,7 +27,8 @@ void populate(cpu::Frame& f) {
     f.add_bond(3, 2, 0);
 }
 
-TEST(PimInducedDipole, BuildRejectsInvalidDamping) {
+TEST(PimInducedDipole, BuildRejectsInvalidDamping)
+{
     ATV::cuda::PimInducedDipole device(6, {1, 1.5});
     device.tt_b = NAN;
     ATV::cuda::Evaluate eval;
@@ -36,8 +40,10 @@ TEST(PimInducedDipole, BuildRejectsInvalidDamping) {
     EXPECT_THROW(eval.run(frame), std::invalid_argument);
 }
 
-TEST(PimInducedDipole, LaunchMatchesCpu) {
-    for (double b : {0., 1.5}) {
+TEST(PimInducedDipole, LaunchMatchesCpu)
+{
+    for (double b : {0., 1.5})
+    {
         cpu::PimInducedDipole host(6, {1, 1.5});
         ATV::cuda::PimInducedDipole device(6, {1, 1.5});
         host.tt_b = device.tt_b = b;
@@ -58,10 +64,7 @@ TEST(PimInducedDipole, LaunchMatchesCpu) {
         cpu_eval.run(a);
         gpu_eval.run(g);
         auto check = [](double x, double y) {
-            EXPECT_NEAR(
-                x, y,
-                std::abs(x)
-                    * atv_test::tolerance<ATV::cuda::force_t>(1e-9, 128));
+            EXPECT_NEAR(x, y, std::abs(x) * atv_test::tolerance<ATV::cuda::force_t>(1e-9, 128));
         };
         ASSERT_TRUE(device.last_pol_converged());
         EXPECT_EQ(host.last_pol_iters(), device.last_pol_iters());
@@ -73,7 +76,8 @@ TEST(PimInducedDipole, LaunchMatchesCpu) {
             check(a.meta.get(kStress)[d], g.meta.get(kStress)[d]);
         ASSERT_EQ(device.last_mu().size(), 9u);
         ASSERT_EQ(device.dipole_tags().size(), 3u);
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 3; ++i)
+        {
             const int j = 3 - a.span(kAtom_tag)[i];
             ASSERT_EQ(device.dipole_tags()[j], a.span(kAtom_tag)[i]);
             for (int c = 0; c < 3; ++c)
@@ -84,8 +88,10 @@ TEST(PimInducedDipole, LaunchMatchesCpu) {
     }
 }
 
-TEST(PimInducedDipole, LaunchStopsAtFirstStrictlyConvergedUpdate) {
-    for (double tol : {0.25, 0.26}) {
+TEST(PimInducedDipole, LaunchStopsAtFirstStrictlyConvergedUpdate)
+{
+    for (double tol : {0.25, 0.26})
+    {
         ATV::cuda::PimInducedDipole device(6, {0, 1}, 0, tol, 1000000000);
         ATV::cuda::Evaluate eval;
         eval.set_neighbor(ATV::cuda::NeighborList{6, 0.5});
@@ -93,7 +99,8 @@ TEST(PimInducedDipole, LaunchStopsAtFirstStrictlyConvergedUpdate) {
         eval.build();
         cpu::Frame frame(2);
         frame.box = cpu::Box::cubic(16);
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 2; ++i)
+        {
             frame.span(kAtom_tag)[i] = frame.span(kAtom_type)[i] = i + 1;
             frame.span(kAtom_mass)[i] = 1;
             frame.span(kAtom_charge)[i] = i ? -1 : 1;
@@ -106,7 +113,8 @@ TEST(PimInducedDipole, LaunchStopsAtFirstStrictlyConvergedUpdate) {
     }
 }
 
-TEST(PimInducedDipole, OnRetrieveReportsNonfiniteSeed) {
+TEST(PimInducedDipole, OnRetrieveReportsNonfiniteSeed)
+{
     ATV::cuda::PimInducedDipole device(6, {1, 1.5});
     device.mu_guess.assign(9, NAN);
     ATV::cuda::Evaluate eval;
@@ -121,7 +129,8 @@ TEST(PimInducedDipole, OnRetrieveReportsNonfiniteSeed) {
     EXPECT_TRUE(device.last_mu().empty());
 }
 
-TEST(PimInducedDipole, OnRetrieveReportsExhaustion) {
+TEST(PimInducedDipole, OnRetrieveReportsExhaustion)
+{
     ATV::cuda::PimInducedDipole device(6, {1, 1.5}, 0.39, 1e-12, 1);
     ATV::cuda::Evaluate eval;
     eval.set_units("real");

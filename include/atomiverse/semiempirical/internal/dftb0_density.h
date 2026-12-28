@@ -9,28 +9,33 @@
 #define ATV_DFTB_HD
 #endif
 
-namespace ATV::semiempirical::internal {
+namespace ATV::semiempirical::internal
+{
 
 // One first-order correction to the occupied projector. Keeping the low
 // parts through the final contraction matters for weak interlayer forces.
 // Matrices are column major. Only the first occ columns need refinement.
-struct Dftb0Density {
+struct Dftb0Density
+{
     std::ptrdiff_t n, occ;
     const double *c, *eps;
 
     // TwoSum and the FMA product remainder. The rounded product must
     // remain separate from the addition even with contraction enabled.
-    struct Sum {
+    struct Sum
+    {
         double hi = 0, lo = 0;
 
-        ATV_DFTB_HD void add(double x) {
+        ATV_DFTB_HD void add(double x)
+        {
             double s = hi + x;
             double b = s - hi;
             lo += (hi - (s - b)) + (x - b);
             hi = s;
         }
 
-        ATV_DFTB_HD void product(double x, double y) {
+        ATV_DFTB_HD void product(double x, double y)
+        {
             double p = ::fma(x, y, 0.0);
             lo += ::fma(x, y, -p);
             add(p);
@@ -40,19 +45,22 @@ struct Dftb0Density {
     // A tile spans adjacent rows of one column. Only independent outputs
     // are interleaved, so each compensated sum keeps its original order.
     template <int Width = 1>
-    ATV_DFTB_HD void residual(std::ptrdiff_t id, const double* h,
-                              const double* s, double* sc, double* low,
-                              double* r) const {
+    ATV_DFTB_HD void residual(std::ptrdiff_t id, const double* h, const double* s, double* sc, double* low,
+                              double* r) const
+    {
         auto i = id % n, j = id / n;
         Sum hc[Width], overlap[Width];
-        for (int k = 0; k < n; ++k) {
+        for (int k = 0; k < n; ++k)
+        {
             const double u = c[k + n * j];
-            for (int t = 0; t < Width; ++t) {
+            for (int t = 0; t < Width; ++t)
+            {
                 hc[t].product(h[i + t + n * k], u);
                 overlap[t].product(s[i + t + n * k], u);
             }
         }
-        for (int t = 0; t < Width; ++t) {
+        for (int t = 0; t < Width; ++t)
+        {
             sc[id + t] = overlap[t].hi;
             low[id + t] = overlap[t].lo;
             hc[t].product(-eps[j], overlap[t].hi);
@@ -65,20 +73,23 @@ struct Dftb0Density {
     // degeneracy keeps the eigensolver's choice of occupied space.
     // Pass ct = transpose(c) for contiguous access across a CPU tile.
     template <int Width = 1>
-    ATV_DFTB_HD void correction(std::ptrdiff_t id, const double* sc,
-                                const double* low, const double* r, double* x,
-                                double* y, const double* ct = nullptr) const {
+    ATV_DFTB_HD void correction(std::ptrdiff_t id, const double* sc, const double* low, const double* r, double* x,
+                                double* y, const double* ct = nullptr) const
+    {
         auto i = id % n, j = id / n;
         double v[Width]{};
         Sum metric[Width];
         // Select once per tile so the projection loop can vectorize
         // across rows. A straddling tile needs the metric for its prefix.
         auto project = [&]<bool WithMetric>() {
-            for (int k = 0; k < n; ++k) {
-                for (int t = 0; t < Width; ++t) {
+            for (int k = 0; k < n; ++k)
+            {
+                for (int t = 0; t < Width; ++t)
+                {
                     double u = ct ? ct[i + t + n * k] : c[k + n * (i + t)];
                     v[t] += u * r[k + n * j];
-                    if constexpr (WithMetric) {
+                    if constexpr (WithMetric)
+                    {
                         metric[t].product(u, sc[k + n * j]);
                         metric[t].lo += u * low[k + n * j];
                     }
@@ -89,12 +100,16 @@ struct Dftb0Density {
             project.template operator()<true>();
         else
             project.template operator()<false>();
-        for (int t = 0; t < Width; ++t) {
-            if (i + t < occ) {
+        for (int t = 0; t < Width; ++t)
+        {
+            if (i + t < occ)
+            {
                 metric[t].add(-double(i + t == j));
                 x[id + t] = -0.5 * (metric[t].hi + metric[t].lo);
                 y[id + t] = v[t] + eps[i + t] * x[id + t];
-            } else {
+            }
+            else
+            {
                 double gap = eps[j] - eps[i + t];
                 x[id + t] = fabs(gap) > 1e-10 ? v[t] / gap : 0;
                 y[id + t] = eps[j] * x[id + t];
@@ -103,23 +118,25 @@ struct Dftb0Density {
     }
 
     template <int Width = 1>
-    ATV_DFTB_HD void contract(std::ptrdiff_t id, const double* cx,
-                              const double* cy, double* p, double* w) const {
+    ATV_DFTB_HD void contract(std::ptrdiff_t id, const double* cx, const double* cy, double* p, double* w) const
+    {
         auto i = id % n, j = id / n;
         Sum density[Width], weighted[Width];
-        for (int k = 0; k < occ; ++k) {
+        for (int k = 0; k < occ; ++k)
+        {
             auto b = j + n * k;
-            for (int t = 0; t < Width; ++t) {
+            for (int t = 0; t < Width; ++t)
+            {
                 auto a = i + t + n * k;
                 density[t].product(c[a], c[b]);
                 density[t].lo += cx[a] * c[b] + c[a] * cx[b];
                 double e = ::fma(eps[k], c[a], 0.0);
                 weighted[t].product(e, c[b]);
-                weighted[t].lo +=
-                    (::fma(eps[k], c[a], -e) + cy[a]) * c[b] + e * cx[b];
+                weighted[t].lo += (::fma(eps[k], c[a], -e) + cy[a]) * c[b] + e * cx[b];
             }
         }
-        for (int t = 0; t < Width; ++t) {
+        for (int t = 0; t < Width; ++t)
+        {
             p[id + t] = 2 * (density[t].hi + density[t].lo);
             w[id + t] = 2 * (weighted[t].hi + weighted[t].lo);
         }

@@ -41,7 +41,8 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut_coul_long.h"
 #include "atomiverse/cpu/task/task_spec.h"
 
-namespace ATV::cpu::task::internal {
+namespace ATV::cpu::task::internal
+{
 
 /// @brief Transpose the parallel-vector Born mirror into coefficient rows.
 ///
@@ -63,26 +64,22 @@ namespace ATV::cpu::task::internal {
 ///          D [eV·Å⁸] and the two type keys).
 /// @return One `BornTypeCoeff` per row, in the mirror's row order.
 /// @throws std::invalid_argument When the seven vectors differ in length.
-inline std::vector<cpu::BornTypeCoeff> born_table(const PairBornParams& p) {
+inline std::vector<cpu::BornTypeCoeff> born_table(const PairBornParams& p)
+{
     const std::size_t rows = p.type_i.size();
-    if (p.type_j.size() != rows || p.A.size() != rows || p.rho.size() != rows
-        || p.sigma.size() != rows || p.C.size() != rows || p.D.size() != rows)
-        throw std::invalid_argument(
-            "PairBorn: the type_i/type_j/A/rho/sigma/C/D vectors are one "
-            "coefficient table seen column-wise and must all have the same "
-            "length; got type_i="
-            + std::to_string(rows)
-            + ", type_j=" + std::to_string(p.type_j.size())
-            + ", A=" + std::to_string(p.A.size())
-            + ", rho=" + std::to_string(p.rho.size())
-            + ", sigma=" + std::to_string(p.sigma.size()) + ", C="
-            + std::to_string(p.C.size()) + ", D=" + std::to_string(p.D.size()));
+    if (p.type_j.size() != rows || p.A.size() != rows || p.rho.size() != rows || p.sigma.size() != rows ||
+        p.C.size() != rows || p.D.size() != rows)
+        throw std::invalid_argument("PairBorn: the type_i/type_j/A/rho/sigma/C/D vectors are one "
+                                    "coefficient table seen column-wise and must all have the same "
+                                    "length; got type_i=" +
+                                    std::to_string(rows) + ", type_j=" + std::to_string(p.type_j.size()) +
+                                    ", A=" + std::to_string(p.A.size()) + ", rho=" + std::to_string(p.rho.size()) +
+                                    ", sigma=" + std::to_string(p.sigma.size()) + ", C=" + std::to_string(p.C.size()) +
+                                    ", D=" + std::to_string(p.D.size()));
     std::vector<cpu::BornTypeCoeff> table;
     table.reserve(rows);
     for (std::size_t k = 0; k < rows; ++k)
-        table.push_back(cpu::BornTypeCoeff{p.type_i[k], p.type_j[k], p.A[k],
-                                           p.rho[k], p.sigma[k], p.C[k],
-                                           p.D[k]});
+        table.push_back(cpu::BornTypeCoeff{p.type_i[k], p.type_j[k], p.A[k], p.rho[k], p.sigma[k], p.C[k], p.D[k]});
     return table;
 }
 
@@ -95,10 +92,9 @@ inline std::vector<cpu::BornTypeCoeff> born_table(const PairBornParams& p) {
 /// @param p Typed Born mirror (`born_table` rows, cutoff [Å], flags).
 /// @return The configured component.
 /// @throws std::invalid_argument on mismatched columns or bad rows.
-inline cpu::PairBorn make_pair_born(const PairBornParams& p) {
-    return cpu::PairBorn{born_table(p), p.cutoff}
-        .set_energy_shift(p.energy_shift)
-        .set_tail_correction(p.tail);
+inline cpu::PairBorn make_pair_born(const PairBornParams& p)
+{
+    return cpu::PairBorn{born_table(p), p.cutoff}.set_energy_shift(p.energy_shift).set_tail_correction(p.tail);
 }
 
 /// @brief The `cpu::PairLJCut` a `PairLJCutParams` mirror describes.
@@ -114,7 +110,8 @@ inline cpu::PairBorn make_pair_born(const PairBornParams& p) {
 /// @return The configured component.
 /// @throws std::invalid_argument on an ambiguous mirror or bad rows.
 template <class Pair = cpu::PairLJCut>
-Pair make_pair_lj_cut(const PairLJCutParams& p) {
+Pair make_pair_lj_cut(const PairLJCutParams& p)
+{
     if (!p.typed())
         return Pair{p.epsilon, p.sigma, p.cutoff}
             .set_special_bonds(p.s12, p.s13, p.s14)
@@ -133,7 +130,8 @@ Pair make_pair_lj_cut(const PairLJCutParams& p) {
 /// @param p Typed mirror.
 /// @return The configured component.
 template <class Pair = cpu::PairCoulCut>
-Pair make_pair_coul_cut(const PairCoulCutParams& p) {
+Pair make_pair_coul_cut(const PairCoulCutParams& p)
+{
     Pair pair{p.cutoff};
     pair.set_special_bonds(p.s12, p.s13, p.s14);
     if (p.coulomb > 0.0)
@@ -145,7 +143,8 @@ Pair make_pair_coul_cut(const PairCoulCutParams& p) {
 /// @param p Ewald split, cutoff and dimensionless shell weights.
 /// @return Real-space evaluator for the matching reciprocal solver.
 template <class Pair = cpu::CoulLong>
-Pair make_coul_long(const CoulLongParams& p) {
+Pair make_coul_long(const CoulLongParams& p)
+{
     return Pair{p.alpha, p.cutoff}.set_special_bonds(p.s12, p.s13, p.s14);
 }
 
@@ -156,8 +155,8 @@ Pair make_coul_long(const CoulLongParams& p) {
 ///          weights, shift flag, r⁻⁴ rows).
 /// @return The configured component.
 /// @throws std::invalid_argument on bad rows or a non-positive α / cutoff.
-inline cpu::PairLJCutCoulLong
-make_pair_lj_cut_coul_long(const PairLJCutCoulLongParams& p) {
+inline cpu::PairLJCutCoulLong make_pair_lj_cut_coul_long(const PairLJCutCoulLongParams& p)
+{
     cpu::PairLJCutCoulLong pair{p.coeffs, p.alpha, p.cutoff};
     pair.set_special_bonds(p.lj12, p.lj13, p.lj14, p.c12, p.c13, p.c14)
         .set_energy_shift(p.energy_shift)

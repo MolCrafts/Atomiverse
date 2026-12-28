@@ -8,17 +8,18 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV::cpu::internal {
+namespace ATV::cpu::internal
+{
 
 /// @brief Lattice shift that the image flags of one atom stand for.
 /// @param box Cell.
 /// @param image Image flags, three per atom.
 /// @param i Atom row.
 /// @return Shift in the length unit of the cell.
-inline Vec3 image_offset(const Box& box, Span<const ImageInt> image, int i) {
-    return box.to_cartesian({static_cast<double>(image(i, 0)),
-                             static_cast<double>(image(i, 1)),
-                             static_cast<double>(image(i, 2))});
+inline Vec3 image_offset(const Box& box, Span<const ImageInt> image, int i)
+{
+    return box.to_cartesian(
+        {static_cast<double>(image(i, 0)), static_cast<double>(image(i, 1)), static_cast<double>(image(i, 2))});
 }
 
 /// @brief Undoes the periodic wrap of the owned atoms while it lives.
@@ -30,24 +31,24 @@ inline Vec3 image_offset(const Box& box, Span<const ImageInt> image, int i) {
 /// change in place, so spans held elsewhere stay valid. The flags are zero
 /// meanwhile, so a second guard or a copy of the Frame moves nothing again. The
 /// destructor puts coordinates and flags back bit for bit.
-class OpenPositions {
+class OpenPositions
+{
   public:
     /// @param frame Frame whose owned positions are rewritten.
-    explicit OpenPositions(Frame& frame) : frame_(frame) {
+    explicit OpenPositions(Frame& frame) : frame_(frame)
+    {
         if (!frame.has("atoms", "image") || frame.block("atoms").unset("image"))
             return;
         const auto& box = frame.box;
-        const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
-                   z = frame.span(kAtom_z);
+        const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
         const auto image = frame.span(kAtom_image);
         const auto flags = std::as_const(frame).span(kAtom_image);
-        for (int i = 0; i < frame.nlocal(); ++i) {
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
             const Vec3 shift = image_offset(box, flags, i);
             if (shift[0] == 0 && shift[1] == 0 && shift[2] == 0)
                 continue;
-            moved_.push_back({i,
-                              {x[i], y[i], z[i]},
-                              {image(i, 0), image(i, 1), image(i, 2)}});
+            moved_.push_back({i, {x[i], y[i], z[i]}, {image(i, 0), image(i, 1), image(i, 2)}});
             x[i] += shift[0];
             y[i] += shift[1];
             z[i] += shift[2];
@@ -55,13 +56,14 @@ class OpenPositions {
                 image(i, d) = 0;
         }
     }
-    ~OpenPositions() {
+    ~OpenPositions()
+    {
         if (moved_.empty())
             return;
-        const auto x = frame_.span(kAtom_x), y = frame_.span(kAtom_y),
-                   z = frame_.span(kAtom_z);
+        const auto x = frame_.span(kAtom_x), y = frame_.span(kAtom_y), z = frame_.span(kAtom_z);
         const auto image = frame_.span(kAtom_image);
-        for (const auto& [i, r, flags] : moved_) {
+        for (const auto& [i, r, flags] : moved_)
+        {
             x[i] = r[0];
             y[i] = r[1];
             z[i] = r[2];
@@ -76,7 +78,8 @@ class OpenPositions {
     OpenPositions& operator=(const OpenPositions&) = delete;
 
   private:
-    struct Moved {
+    struct Moved
+    {
         int row;
         StorageReal wrapped[3];
         ImageInt image[3];

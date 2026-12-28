@@ -22,15 +22,19 @@
 
 using namespace ATV::cpu::scf;
 
-namespace {
+namespace
+{
 
 /// Unpruned and pruned atomic shells of water, PySCF 2.15.1, grid level 3: a row is
 /// x, y, z, weight, volume and the weight derivative for each coordinate.
-struct GridPin {
-    struct Center : native::Atom {
+struct GridPin
+{
+    struct Center : native::Atom
+    {
         void read(atv_test::Reference& in) { in(Z, pos); }
     };
-    struct Shell {
+    struct Shell
+    {
         int n;
         std::vector<double> rows;
         void read(atv_test::Reference& in) { in(n, rows); }
@@ -40,15 +44,15 @@ struct GridPin {
     void read(atv_test::Reference& in) { in(centers, shells); }
 };
 
-double point_distance(const GridPoint& p, const double* xyz) {
-    return std::max({std::abs(p.x - xyz[0]), std::abs(p.y - xyz[1]),
-                     std::abs(p.z - xyz[2])});
+double point_distance(const GridPoint& p, const double* xyz)
+{
+    return std::max({std::abs(p.x - xyz[0]), std::abs(p.y - xyz[1]), std::abs(p.z - xyz[2])});
 }
 
-void check_spice_grid(bool moving) {
+void check_spice_grid(bool moving)
+{
     const auto pin = atv_test::Reference::load<GridPin>("molecular_grid");
-    const std::vector<native::Atom> atoms(pin.centers.begin(),
-                                          pin.centers.end());
+    const std::vector<native::Atom> atoms(pin.centers.begin(), pin.centers.end());
     const std::size_t natm = atoms.size();
     ASSERT_EQ(natm, 3u);
     std::size_t total_raw = 0, total_discarded = 0;
@@ -60,29 +64,30 @@ void check_spice_grid(bool moving) {
         if (moving)
             engine.response(raw.data(), raw.size(), dw.data());
         std::size_t sequence = 0, retained_sequence = 0, negatives = 0;
-        double max_xyz = 0, max_weight = 0, max_response = 0,
-               max_translation = 0;
+        double max_xyz = 0, max_weight = 0, max_response = 0, max_translation = 0;
         std::vector<std::size_t> fd_indices(natm);
         std::vector<std::vector<double>> fd_derivatives(natm);
-        for (std::size_t parent = 0; parent < natm; ++parent) {
+        for (std::size_t parent = 0; parent < natm; ++parent)
+        {
             double best_response = 0;
-            for (const auto& [n, rows] : pin.shells[parent]) {
+            for (const auto& [n, rows] : pin.shells[parent])
+            {
                 const std::size_t width = 5 + 3 * natm;
                 ASSERT_EQ(rows.size(), n * width);
                 const auto* order = spice_grid_pin::angular_order(n);
-                for (int j = 0; j < n; ++j) {
+                for (int j = 0; j < n; ++j)
+                {
                     const auto* ref = rows.data() + order[j] * width;
                     ASSERT_LT(sequence, raw.size());
                     const auto& p = raw[sequence];
                     ASSERT_EQ(p.parent_atom, static_cast<int>(parent));
                     max_xyz = std::max(max_xyz, point_distance(p, ref));
-                    max_weight =
-                        std::max(max_weight, std::abs(p.weight - ref[3]));
+                    max_weight = std::max(max_weight, std::abs(p.weight - ref[3]));
                     EXPECT_NEAR(p.volume, ref[4], 1e-11);
                     const bool keep = std::abs(ref[3]) > 1e-30;
-                    ASSERT_EQ(std::abs(p.weight) > 1e-30, keep)
-                        << "raw index " << sequence;
-                    if (keep) {
+                    ASSERT_EQ(std::abs(p.weight) > 1e-30, keep) << "raw index " << sequence;
+                    if (keep)
+                    {
                         ASSERT_LT(retained_sequence, grid.points.size());
                         const auto& q = grid.points[retained_sequence];
                         EXPECT_EQ(p.x, q.x);
@@ -92,32 +97,30 @@ void check_spice_grid(bool moving) {
                         EXPECT_EQ(p.volume, q.volume);
                         EXPECT_EQ(p.parent_atom, q.parent_atom);
                         EXPECT_EQ(std::signbit(p.weight), std::signbit(ref[3]));
-                    } else
+                    }
+                    else
                         ++total_discarded;
                     negatives += p.weight < 0;
-                    if (moving) {
+                    if (moving)
+                    {
                         double sum[3]{}, largest = 0;
                         const auto* deriv = dw.data() + sequence * natm * 3;
-                        for (std::size_t k = 0; k < natm * 3; ++k) {
+                        for (std::size_t k = 0; k < natm * 3; ++k)
+                        {
                             ASSERT_TRUE(std::isfinite(deriv[k]));
-                            max_response = std::max(
-                                max_response, std::abs(deriv[k] - ref[5 + k]));
+                            max_response = std::max(max_response, std::abs(deriv[k] - ref[5 + k]));
                             largest = std::max(largest, std::abs(deriv[k]));
                             sum[k % 3] += deriv[k];
                         }
                         for (double v : sum)
-                            max_translation =
-                                std::max(max_translation, std::abs(v));
+                            max_translation = std::max(max_translation, std::abs(v));
                         const auto* c = atoms[parent].pos;
-                        if (keep
-                            && std::hypot(p.x - c[0], p.y - c[1], p.z - c[2])
-                                   < 5
-                            && std::abs(p.weight) > 1e-4
-                            && largest > best_response) {
+                        if (keep && std::hypot(p.x - c[0], p.y - c[1], p.z - c[2]) < 5 && std::abs(p.weight) > 1e-4 &&
+                            largest > best_response)
+                        {
                             best_response = largest;
                             fd_indices[parent] = retained_sequence;
-                            fd_derivatives[parent].assign(deriv,
-                                                          deriv + natm * 3);
+                            fd_derivatives[parent].assign(deriv, deriv + natm * 3);
                         }
                     }
                     retained_sequence += keep;
@@ -135,26 +138,25 @@ void check_spice_grid(bool moving) {
         EXPECT_LE(max_response, 1e-10);
         EXPECT_LE(max_translation, 1e-11);
         total_raw += sequence;
-        if (moving) {
+        if (moving)
+        {
             constexpr double h = 1e-5;
-            for (std::size_t k = 0; k < natm * 3; ++k) {
+            for (std::size_t k = 0; k < natm * 3; ++k)
+            {
                 auto displaced = atoms;
                 displaced[k / 3].pos[k % 3] += h;
-                const MolecularGrid plus(displaced.data(), natm,
-                                         GridLevel::Fine);
+                const MolecularGrid plus(displaced.data(), natm, GridLevel::Fine);
                 displaced[k / 3].pos[k % 3] -= 2 * h;
-                const MolecularGrid minus(displaced.data(), natm,
-                                          GridLevel::Fine);
-                for (std::size_t parent = 0; parent < natm; ++parent) {
+                const MolecularGrid minus(displaced.data(), natm, GridLevel::Fine);
+                for (std::size_t parent = 0; parent < natm; ++parent)
+                {
                     const auto& p = grid.points[fd_indices[parent]];
                     double xyz[3] = {p.x, p.y, p.z};
                     const double shift = k / 3 == parent ? h : 0;
                     xyz[k % 3] += shift;
-                    const auto locate =
-                        [&](const MolecularGrid& g) -> const GridPoint* {
+                    const auto locate = [&](const MolecularGrid& g) -> const GridPoint* {
                         for (const auto& q : g.points)
-                            if (q.parent_atom == static_cast<int>(parent)
-                                && point_distance(q, xyz) < 1e-11)
+                            if (q.parent_atom == static_cast<int>(parent) && point_distance(q, xyz) < 1e-11)
                                 return &q;
                         return nullptr;
                     };
@@ -163,8 +165,7 @@ void check_spice_grid(bool moving) {
                     xyz[k % 3] -= 2 * shift;
                     const auto* pm = locate(minus);
                     ASSERT_NE(pm, nullptr);
-                    EXPECT_NEAR((pp->weight - pm->weight) / (2 * h),
-                                fd_derivatives[parent][k], 1e-8);
+                    EXPECT_NEAR((pp->weight - pm->weight) / (2 * h), fd_derivatives[parent][k], 1e-8);
                 }
             }
         }
@@ -177,13 +178,11 @@ void check_spice_grid(bool moving) {
 
 TEST(BeckeGrid, RawPointsMatchPySCFSpiceLevel3Grid) { check_spice_grid(false); }
 
-TEST(BeckeGrid, ResponseMatchesPySCFSpiceLevel3MovingWeights) {
-    check_spice_grid(true);
-}
+TEST(BeckeGrid, ResponseMatchesPySCFSpiceLevel3MovingWeights) { check_spice_grid(true); }
 
-TEST(BeckeGrid, ResponseTileTailsAndThreadsAreDeterministic) {
-    const native::Atom atoms[] = {
-        {8, {0, 0, 0}}, {1, {0, 1.43, 1.1}}, {1, {0, -1.43, 1.1}}};
+TEST(BeckeGrid, ResponseTileTailsAndThreadsAreDeterministic)
+{
+    const native::Atom atoms[] = {{8, {0, 0, 0}}, {1, {0, 1.43, 1.1}}, {1, {0, -1.43, 1.1}}};
     const internal::BeckeGrid engine(atoms, 3, GridLevel::Fine);
     const int old_threads = omp_get_max_threads();
     omp_set_num_threads(1);
@@ -202,38 +201,42 @@ TEST(BeckeGrid, ResponseTileTailsAndThreadsAreDeterministic) {
     omp_set_num_threads(old_threads);
     EXPECT_EQ(expected, actual);
     ASSERT_EQ(raw.size(), threaded.size());
-    for (std::size_t i = 0; i < raw.size(); ++i) {
+    for (std::size_t i = 0; i < raw.size(); ++i)
+    {
         EXPECT_EQ(raw[i].x, threaded[i].x);
         EXPECT_EQ(raw[i].y, threaded[i].y);
         EXPECT_EQ(raw[i].z, threaded[i].z);
         EXPECT_EQ(raw[i].weight, threaded[i].weight);
     }
-    for (std::size_t count : {0u, 1u, 7u, 511u, 512u, 513u}) {
+    for (std::size_t count : {0u, 1u, 7u, 511u, 512u, 513u})
+    {
         std::vector<double> prefix(count * 9 + 2, -99);
         engine.response(raw.data(), count, prefix.data() + 1);
         EXPECT_EQ(prefix.front(), -99);
         EXPECT_EQ(prefix.back(), -99);
-        for (std::size_t i = 0; i < count; ++i) {
+        for (std::size_t i = 0; i < count; ++i)
+        {
             double scalar[9];
             const auto& p = raw[i];
-            becke_weight_derivative(atoms, 3, p.x, p.y, p.z, p.parent_atom,
-                                    GridLevel::Fine, scalar);
+            becke_weight_derivative(atoms, 3, p.x, p.y, p.z, p.parent_atom, GridLevel::Fine, scalar);
             for (int k = 0; k < 9; ++k)
                 EXPECT_NEAR(prefix[1 + i * 9 + k], scalar[k] * p.volume, 1e-12);
         }
     }
 }
 
-TEST(BeckeGrid, RawPointsMatchLegacyLevelsAndSingleAtom) {
-    const native::Atom atoms[] = {
-        {8, {0, 0, 0}}, {1, {0, 1.43, 1.1}}, {1, {0, -1.43, 1.1}}};
-    for (auto level : {GridLevel::SG0, GridLevel::SG1}) {
+TEST(BeckeGrid, RawPointsMatchLegacyLevelsAndSingleAtom)
+{
+    const native::Atom atoms[] = {{8, {0, 0, 0}}, {1, {0, 1.43, 1.1}}, {1, {0, -1.43, 1.1}}};
+    for (auto level : {GridLevel::SG0, GridLevel::SG1})
+    {
         const internal::BeckeGrid engine(atoms, 3, level);
         const auto raw = engine.raw_points(7, 50);
         const MolecularGrid grid(atoms, 3, level, 7, 50);
         std::size_t kept = 0;
         for (const auto& p : raw)
-            if (std::abs(p.weight) > 1e-30) {
+            if (std::abs(p.weight) > 1e-30)
+            {
                 ASSERT_LT(kept, grid.points.size());
                 const auto& q = grid.points[kept++];
                 EXPECT_EQ(p.x, q.x);
@@ -250,33 +253,28 @@ TEST(BeckeGrid, RawPointsMatchLegacyLevelsAndSingleAtom) {
         engine.response(&p, 1, dw);
         constexpr double h = 1e-5;
         for (int a = 0; a < 3; ++a)
-            for (int d = 0; d < 3; ++d) {
-                auto plus = std::vector<native::Atom>(atoms, atoms + 3),
-                     minus = plus;
+            for (int d = 0; d < 3; ++d)
+            {
+                auto plus = std::vector<native::Atom>(atoms, atoms + 3), minus = plus;
                 plus[a].pos[d] += h;
                 minus[a].pos[d] -= h;
                 double xyz[3] = {p.x, p.y, p.z}, scratch[9];
                 if (a == p.parent_atom)
                     xyz[d] += h;
-                const double wp = becke_weight_derivative(
-                    plus.data(), 3, xyz[0], xyz[1], xyz[2], p.parent_atom,
-                    level, scratch);
+                const double wp =
+                    becke_weight_derivative(plus.data(), 3, xyz[0], xyz[1], xyz[2], p.parent_atom, level, scratch);
                 if (a == p.parent_atom)
                     xyz[d] -= 2 * h;
-                const double wm = becke_weight_derivative(
-                    minus.data(), 3, xyz[0], xyz[1], xyz[2], p.parent_atom,
-                    level, scratch);
-                EXPECT_NEAR(dw[a * 3 + d], (wp - wm) / (2 * h) * p.volume,
-                            1e-8);
+                const double wm =
+                    becke_weight_derivative(minus.data(), 3, xyz[0], xyz[1], xyz[2], p.parent_atom, level, scratch);
+                EXPECT_NEAR(dw[a * 3 + d], (wp - wm) / (2 * h) * p.volume, 1e-8);
             }
     }
     double dw[3] = {9, 9, 9};
-    EXPECT_EQ(
-        becke_weight_derivative(atoms, 1, 0, 0, 0, 0, GridLevel::Fine, dw), 1);
+    EXPECT_EQ(becke_weight_derivative(atoms, 1, 0, 0, 0, 0, GridLevel::Fine, dw), 1);
     for (double v : dw)
         EXPECT_EQ(v, 0);
-    EXPECT_TRUE(
-        internal::BeckeGrid(nullptr, 0, GridLevel::Fine).raw_points().empty());
+    EXPECT_TRUE(internal::BeckeGrid(nullptr, 0, GridLevel::Fine).raw_points().empty());
 }
 
 #endif // ATV_HAS_HF

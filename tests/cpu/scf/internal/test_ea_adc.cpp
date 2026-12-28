@@ -5,7 +5,8 @@
 
 using ATV::cpu::scf::internal::EaAdc;
 
-TEST(EaAdc, ApplyUsesSymmetricParticleExchange) {
+TEST(EaAdc, ApplyUsesSymmetricParticleExchange)
+{
     EaAdc::Tensor g = xt::zeros<double>({3, 3, 2, 1});
     g(1, 1, 1, 0) = 1;
     EaAdc op(g, xt::zeros<double>({1, 1, 2, 2}), {-1, 1, 2});
@@ -18,7 +19,8 @@ TEST(EaAdc, ApplyUsesSymmetricParticleExchange) {
     EXPECT_DOUBLE_EQ(y[9], 4);
 }
 
-TEST(EaAdc, StrengthsIncludeExchangeInOccupiedTransition) {
+TEST(EaAdc, StrengthsIncludeExchangeInOccupiedTransition)
+{
     EaAdc::Tensor t = xt::zeros<double>({2, 2, 2, 2});
     t(0, 1, 0, 1) = t(1, 0, 1, 0) = 0.3;
     EaAdc op(xt::zeros<double>({4, 4, 2, 2}), t, {-2, -1, 1, 2});
@@ -29,9 +31,9 @@ TEST(EaAdc, StrengthsIncludeExchangeInOccupiedTransition) {
     EXPECT_NEAR(op.strengths(y)[0], 0.27, 1e-14);
 }
 
-TEST(EaAdc, SolveRetainsNegativeRootsAndSatelliteBeyondSingles) {
-    EaAdc op(xt::zeros<double>({3, 3, 2, 1}), xt::zeros<double>({1, 1, 2, 2}),
-             {-2, -1, 1});
+TEST(EaAdc, SolveRetainsNegativeRootsAndSatelliteBeyondSingles)
+{
+    EaAdc op(xt::zeros<double>({3, 3, 2, 1}), xt::zeros<double>({1, 1, 2, 2}), {-2, -1, 1});
     auto r = op.solve(3);
     EXPECT_DOUBLE_EQ(r.energy_ev[0], -ATV::units::kHartreeInEv);
     EXPECT_DOUBLE_EQ(r.energy_ev[1], 0);
@@ -39,9 +41,9 @@ TEST(EaAdc, SolveRetainsNegativeRootsAndSatelliteBeyondSingles) {
     EXPECT_EQ(r.spec_factor, (std::vector<double>{2, 0, 2}));
 }
 
-TEST(EaAdc, SolveSeedsIterativeSpaceBeyondVirtualCount) {
-    EaAdc op(xt::zeros<double>({10, 10, 5, 5}), xt::zeros<double>({5, 5, 5, 5}),
-             {-6, -5, -4, -3, -2, -1, 1, 2, 3, 4});
+TEST(EaAdc, SolveSeedsIterativeSpaceBeyondVirtualCount)
+{
+    EaAdc op(xt::zeros<double>({10, 10, 5, 5}), xt::zeros<double>({5, 5, 5, 5}), {-6, -5, -4, -3, -2, -1, 1, 2, 3, 4});
     auto r = op.solve(6);
     ASSERT_EQ(r.energy_ev.size(), 6u);
     EXPECT_DOUBLE_EQ(r.energy_ev.front(), -ATV::units::kHartreeInEv);

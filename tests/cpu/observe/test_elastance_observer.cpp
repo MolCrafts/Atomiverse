@@ -6,14 +6,17 @@
 
 using namespace ATV;
 
-TEST(ElastanceObserver, ConstructorRejectsNullSolver) {
+TEST(ElastanceObserver, ConstructorRejectsNullSolver)
+{
     EXPECT_THROW(cpu::ElastanceObserver(nullptr), std::invalid_argument);
 }
 
-TEST(ElastanceObserver, LaunchTracksCoupledSpectrumAndIntegralCapacitance) {
+TEST(ElastanceObserver, LaunchTracksCoupledSpectrumAndIntegralCapacitance)
+{
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(40);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_type)[i] = i + 1;
         f.span(kAtom_z)[i] = 18 + 4 * i;
@@ -37,10 +40,12 @@ TEST(ElastanceObserver, LaunchTracksCoupledSpectrumAndIntegralCapacitance) {
     EXPECT_GT(obs.last_capacitance(), 0.04646120690863767);
 }
 
-TEST(ElastanceObserver, LaunchRestrictsIndefiniteSlabToNeutralMode) {
+TEST(ElastanceObserver, LaunchRestrictsIndefiniteSlabToNeutralMode)
+{
     cpu::Frame f(2);
     f.box = cpu::Box::orthorhombic(6, 7, 40);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_type)[i] = i + 1;
         f.span(kAtom_z)[i] = 10 * i;

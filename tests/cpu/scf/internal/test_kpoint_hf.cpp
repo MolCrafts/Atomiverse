@@ -28,7 +28,8 @@ using ATV::cpu::scf::internal::PgtoSpec;
 
 using namespace ATV;
 
-TEST(KpointHf, EwaldNuclearMatchesPyscfForH2Cell) {
+TEST(KpointHf, EwaldNuclearMatchesPyscfForH2Cell)
+{
     const double Z[2] = {1.0, 1.0};
     const double R[2][3] = {{0.0, 0.0, 0.0}, {0.0, 0.0, 1.4}};
     const double L[3] = {4.0, 4.0, 4.0};
@@ -37,7 +38,8 @@ TEST(KpointHf, EwaldNuclearMatchesPyscfForH2Cell) {
     EXPECT_NEAR(got, -0.6281049380287604, 1e-10);
 }
 
-TEST(KpointHf, FftMeshOrthorhombicMatchesPyscfForSto3gHydrogen) {
+TEST(KpointHf, FftMeshOrthorhombicMatchesPyscfForSto3gHydrogen)
+{
     // libcint contraction coeffs of H STO-3G after cell.build (l = 0).
     const PgtoSpec prims[] = {
         {0, 3.42525091, 0.98170675},
@@ -51,7 +53,8 @@ TEST(KpointHf, FftMeshOrthorhombicMatchesPyscfForSto3gHydrogen) {
     EXPECT_EQ(mesh[2], 31);
 }
 
-TEST(KpointHf, MonkhorstKptsListsGammaThenHalfReciprocalVector) {
+TEST(KpointHf, MonkhorstKptsListsGammaThenHalfReciprocalVector)
+{
     const int n[3] = {1, 1, 2};
     const double L[3] = {4.0, 4.0, 4.0};
     std::vector<std::array<double, 3>> k;
@@ -66,10 +69,10 @@ TEST(KpointHf, MonkhorstKptsListsGammaThenHalfReciprocalVector) {
 }
 
 // Forward transform of a constant: all weight in the zero-frequency bin.
-TEST(KpointFft, TransformMapsConstantToZeroFrequency) {
+TEST(KpointFft, TransformMapsConstantToZeroFrequency)
+{
     const int n = 8;
-    std::vector<std::complex<double>> f(static_cast<std::size_t>(n * n * n),
-                                        {2.5, 0.0});
+    std::vector<std::complex<double>> f(static_cast<std::size_t>(n * n * n), {2.5, 0.0});
     auto g = f;
     KpointFft fft({n, n, n});
     fft.transform(g, false);
@@ -82,45 +85,47 @@ TEST(KpointFft, TransformMapsConstantToZeroFrequency) {
 }
 
 // Forward then inverse restores the input.
-TEST(KpointFft, TransformInverseUndoesForward) {
+TEST(KpointFft, TransformInverseUndoesForward)
+{
     const int n = 8;
-    std::vector<std::complex<double>> f(static_cast<std::size_t>(n * n * n),
-                                        {2.5, 0.0});
+    std::vector<std::complex<double>> f(static_cast<std::size_t>(n * n * n), {2.5, 0.0});
     auto g = f;
     KpointFft fft({n, n, n});
     fft.transform(g, false);
     fft.transform(g, true);
-    for (std::size_t i = 0; i < f.size(); ++i) {
+    for (std::size_t i = 0; i < f.size(); ++i)
+    {
         EXPECT_NEAR(g[i].real(), f[i].real(), 1e-9);
         EXPECT_NEAR(g[i].imag(), 0.0, 1e-9);
     }
 }
 
-TEST(KpointFft, TransformPlacesShiftedImpulseInCOrder) {
+TEST(KpointFft, TransformPlacesShiftedImpulseInCOrder)
+{
     KpointFft fft({2, 3, 5});
     std::vector<std::complex<double>> input(30), output(30);
     input[(1 * 3 + 2) * 5 + 3] = {0, 1};
     fft.transform(input, output, false);
     for (int x = 0; x < 2; ++x)
         for (int y = 0; y < 3; ++y)
-            for (int z = 0; z < 5; ++z) {
-                const double angle =
-                    2 * std::acos(-1.) * (x / 2. + 2 * y / 3. + 3 * z / 5.);
-                const std::complex<double> expected{std::sin(angle),
-                                                    std::cos(angle)};
-                EXPECT_LT(std::abs(output[(x * 3 + y) * 5 + z] - expected),
-                          1e-12);
+            for (int z = 0; z < 5; ++z)
+            {
+                const double angle = 2 * std::acos(-1.) * (x / 2. + 2 * y / 3. + 3 * z / 5.);
+                const std::complex<double> expected{std::sin(angle), std::cos(angle)};
+                EXPECT_LT(std::abs(output[(x * 3 + y) * 5 + z] - expected), 1e-12);
             }
 }
 
-TEST(KpointFft, TransformReusesWorkspaceAcrossUnequalAxesAndSlices) {
+TEST(KpointFft, TransformReusesWorkspaceAcrossUnequalAxesAndSlices)
+{
     constexpr int ng = 16 * 17 * 19;
     KpointFft fft({16, 17, 19});
     std::vector<std::complex<double>> grid(2 * ng);
     grid[0] = {1, 2};
     grid[2 * ng - 1] = {-3, 4};
     const auto original = grid;
-    for (int offset : {0, ng}) {
+    for (int offset : {0, ng})
+    {
         auto slice = std::span(grid).subspan(offset, ng);
         fft.transform(slice, false);
         fft.transform(slice, true);
@@ -129,32 +134,35 @@ TEST(KpointFft, TransformReusesWorkspaceAcrossUnequalAxesAndSlices) {
         EXPECT_LT(std::abs(grid[i] - original[i]), 1e-9);
 }
 
-namespace {
-struct HydrogenCell {
+namespace
+{
+struct HydrogenCell
+{
     cpu::Frame frame{1};
     const int mesh[3]{1, 1, 1};
     static constexpr auto basis = cpu::scf::BasisSet::STO3G;
 
-    HydrogenCell() {
+    HydrogenCell()
+    {
         frame.span(kAtom_atomic_number)[0] = 1;
-        frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] =
-            frame.span(kAtom_z)[0] = 0;
+        frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
         frame.box = cpu::Box::cubic(4 * units::kBohrInAngstrom);
     }
 };
 } // namespace
 
-TEST(KpointHf, KuhfAssembleAllowsOddMeshPopulation) {
+TEST(KpointHf, KuhfAssembleAllowsOddMeshPopulation)
+{
     HydrogenCell h;
-    const auto packed =
-        cpu::scf::internal::kuhf_assemble(h.frame, h.basis, h.mesh, 1, 0, 0);
+    const auto packed = cpu::scf::internal::kuhf_assemble(h.frame, h.basis, h.mesh, 1, 0, 0);
     EXPECT_EQ(packed.nmo, std::vector<int>{1});
     EXPECT_EQ(packed.ao.size(), packed.ng);
     EXPECT_EQ(packed.H.size(), 1u);
     EXPECT_EQ(packed.X.size(), 1u);
 }
 
-TEST(KpointHf, KrhfAssemblePreservesBlochPhaseAcrossCellBoundary) {
+TEST(KpointHf, KrhfAssemblePreservesBlochPhaseAcrossCellBoundary)
+{
     using namespace cpu::scf::internal;
     HydrogenCell h;
     const double a = units::kBohrInAngstrom;
@@ -164,36 +172,35 @@ TEST(KpointHf, KrhfAssemblePreservesBlochPhaseAcrossCellBoundary) {
     h.frame.span(kAtom_z)[0] = 6 * a;
     const auto shifted = krhf_assemble(h.frame, h.basis, mesh, 0);
     // Moving the center by L multiplies its Bloch sum by exp(-ikL).
-    for (int k = 0; k < 2; ++k) {
+    for (int k = 0; k < 2; ++k)
+    {
         const double phase = k == 0 ? 1.0 : -1.0;
         double error = 0;
-        for (int g = 0; g < origin.ng; ++g) {
+        for (int g = 0; g < origin.ng; ++g)
+        {
             const auto i = k * origin.ng + g;
-            error =
-                std::max(error, std::abs(shifted.ao[i] - phase * origin.ao[i]));
+            error = std::max(error, std::abs(shifted.ao[i] - phase * origin.ao[i]));
         }
         EXPECT_LT(error, 1e-10);
         EXPECT_LT(std::abs(shifted.H[k] - origin.H[k]), 1e-10);
     }
 }
 
-TEST(KpointHf, KrhfAssembleRejectsOddMeshPopulation) {
+TEST(KpointHf, KrhfAssembleRejectsOddMeshPopulation)
+{
     HydrogenCell h;
-    EXPECT_THROW(cpu::scf::internal::krhf_assemble(h.frame, h.basis, h.mesh, 0),
-                 std::runtime_error);
+    EXPECT_THROW(cpu::scf::internal::krhf_assemble(h.frame, h.basis, h.mesh, 0), std::runtime_error);
 }
 
-TEST(KpointHf, KuhfAssembleRejectsInconsistentSpinCounts) {
+TEST(KpointHf, KuhfAssembleRejectsInconsistentSpinCounts)
+{
     HydrogenCell h;
-    EXPECT_THROW(
-        cpu::scf::internal::kuhf_assemble(h.frame, h.basis, h.mesh, 1, 1, 0),
-        std::runtime_error);
-    EXPECT_THROW(
-        cpu::scf::internal::kuhf_assemble(h.frame, h.basis, h.mesh, 2, 0, -1),
-        std::runtime_error);
+    EXPECT_THROW(cpu::scf::internal::kuhf_assemble(h.frame, h.basis, h.mesh, 1, 1, 0), std::runtime_error);
+    EXPECT_THROW(cpu::scf::internal::kuhf_assemble(h.frame, h.basis, h.mesh, 2, 0, -1), std::runtime_error);
 }
 
-TEST(KpointHf, KrhfCycleDensityOverwritesPreviousFractionalDensity) {
+TEST(KpointHf, KrhfCycleDensityOverwritesPreviousFractionalDensity)
+{
     using namespace cpu::scf::internal;
     HydrogenCell h;
     const int mesh[3]{1, 1, 2};
@@ -206,7 +213,8 @@ TEST(KpointHf, KrhfCycleDensityOverwritesPreviousFractionalDensity) {
     EXPECT_NEAR(krhf_cycle_energy(*cycle), first, 1e-12);
 }
 
-TEST(KpointHf, KuhfCycleFockRecordsTraceAndEmptyBetaMask) {
+TEST(KpointHf, KuhfCycleFockRecordsTraceAndEmptyBetaMask)
+{
     using namespace cpu::scf::internal;
     HydrogenCell h;
     auto cycle = kuhf_cycle_open(h.frame, h.basis, h.mesh, 1, 0, 0);
@@ -215,24 +223,24 @@ TEST(KpointHf, KuhfCycleFockRecordsTraceAndEmptyBetaMask) {
     EXPECT_EQ(occ[0], std::vector<std::vector<double>>{{1}});
     EXPECT_EQ(occ[1], std::vector<std::vector<double>>{{0}});
     const auto packed = kuhf_assemble(h.frame, h.basis, h.mesh, 1, 0, 0);
-    EXPECT_DOUBLE_EQ(kuhf_cycle_energy(*cycle),
-                     kuhf_cycle_electronic_energy(*cycle) + packed.enuc);
+    EXPECT_DOUBLE_EQ(kuhf_cycle_energy(*cycle), kuhf_cycle_electronic_energy(*cycle) + packed.enuc);
 }
 
-TEST(KpointHf, KuhfCycleDeltaStartsAtInfinity) {
+TEST(KpointHf, KuhfCycleDeltaStartsAtInfinity)
+{
     HydrogenCell h;
-    auto cycle =
-        cpu::scf::internal::kuhf_cycle_open(h.frame, h.basis, h.mesh, 1, 0, 0);
-    EXPECT_EQ(kuhf_cycle_delta(*cycle),
-              std::numeric_limits<double>::infinity());
+    auto cycle = cpu::scf::internal::kuhf_cycle_open(h.frame, h.basis, h.mesh, 1, 0, 0);
+    EXPECT_EQ(kuhf_cycle_delta(*cycle), std::numeric_limits<double>::infinity());
     EXPECT_EQ(kuhf_cycle_delta(*cycle), 0);
 }
 
-TEST(KpointHf, KuhfCycleOpenRejectsOccupationOfDiscardedOverlapMode) {
+TEST(KpointHf, KuhfCycleOpenRejectsOccupationOfDiscardedOverlapMode)
+{
     // Nearly coincident H centers have two AOs but only one independent
     // Bloch orbital at Gamma. The triplet cannot fit in the retained space.
     cpu::Frame frame(2);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         frame.span(kAtom_atomic_number)[i] = 1;
         frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = 0;
         frame.span(kAtom_z)[i] = i * 1e-5 * units::kBohrInAngstrom;
@@ -241,13 +249,12 @@ TEST(KpointHf, KuhfCycleOpenRejectsOccupationOfDiscardedOverlapMode) {
     const int mesh[3]{1, 1, 1};
     using namespace cpu::scf::internal;
     const auto basis = cpu::scf::BasisSet::STO3G;
-    ASSERT_EQ(kuhf_assemble(frame, basis, mesh, 1, 1, 0).nmo,
-              std::vector<int>{1});
-    EXPECT_THROW(kuhf_cycle_open(frame, basis, mesh, 2, 0, 0),
-                 std::runtime_error);
+    ASSERT_EQ(kuhf_assemble(frame, basis, mesh, 1, 1, 0).nmo, std::vector<int>{1});
+    EXPECT_THROW(kuhf_cycle_open(frame, basis, mesh, 2, 0, 0), std::runtime_error);
 }
 
-TEST(KpointHf, KrhfCycleFockKeepsEvaluatedFillingAfterDensityUpdate) {
+TEST(KpointHf, KrhfCycleFockKeepsEvaluatedFillingAfterDensityUpdate)
+{
     using namespace cpu::scf::internal;
     HydrogenCell h;
     const int mesh[3]{1, 1, 2};

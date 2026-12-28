@@ -8,11 +8,11 @@
 #include <array>
 #include <cmath>
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 /// @brief Shiftable O-O LJ and screened M-site Coulomb for local periodic water.
-class PairLJCutTip4pLong final : public Potential,
-                                 public NeighborConsumer,
-                                 public LongRangeParticipant {
+class PairLJCutTip4pLong final : public Potential, public NeighborConsumer, public LongRangeParticipant
+{
   public:
     /// @brief Construct the real part of lj/cut/tip4p/long.
     /// @param oxygen Oxygen type ID.
@@ -29,34 +29,26 @@ class PairLJCutTip4pLong final : public Potential,
     /// @param lj_weights LJ 1-2, 1-3, 1-4 fractions.
     /// @param coul_weights Coulomb 1-2, 1-3, 1-4 fractions.
     /// @param isolated Allow a single contribution for diagnostics.
-    PairLJCutTip4pLong(int oxygen, int hydrogen, double d, double oh,
-                       double angle, double epsilon, double sigma, double lj,
-                       double coul, double g, bool shift = true,
-                       std::array<double, 3> lj_weights = {1, 1, 1},
-                       std::array<double, 3> coul_weights = {1, 1, 1},
+    PairLJCutTip4pLong(int oxygen, int hydrogen, double d, double oh, double angle, double epsilon, double sigma,
+                       double lj, double coul, double g, bool shift = true,
+                       std::array<double, 3> lj_weights = {1, 1, 1}, std::array<double, 3> coul_weights = {1, 1, 1},
                        bool isolated = false);
-    const NeighborConsumer* as_neighbor_consumer() const override {
-        return this;
-    }
+    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     /// @brief Required neighbor radius before adding skin.
     /// @return Maximum of LJ and extended Coulomb reach in run lengths.
     AccReal neighbor_cutoff() const override { return reach_; }
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::pair;
-    }
-    const LongRangeParticipant* as_long_range_participant() const override {
-        return this;
-    }
-    LongRangeContract long_range_contract() const override {
-        return {LongRangeRole::RealSpace, g_,       std::sqrt(coul2_), 0,
-                {oxygen_, hydrogen_, b_}, isolated_};
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
+    const LongRangeParticipant* as_long_range_participant() const override { return this; }
+    LongRangeContract long_range_contract() const override
+    {
+        return {LongRangeRole::RealSpace, g_, std::sqrt(coul2_), 0, {oxygen_, hydrogen_, b_}, isolated_};
     }
     std::string name() const override { return "lj/cut/tip4p/long"; }
     bool requires_tag_index() const override { return true; }
-    std::span<const GhostField> declare_ghosts() const override {
-        static constexpr std::array fields = {
-            GhostField::read_stable(kAtom_charge, "PairLJCutTip4pLong"),
-            GhostField::read_stable(kAtom_type, "PairLJCutTip4pLong")};
+    std::span<const GhostField> declare_ghosts() const override
+    {
+        static constexpr std::array fields = {GhostField::read_stable(kAtom_charge, "PairLJCutTip4pLong"),
+                                              GhostField::read_stable(kAtom_type, "PairLJCutTip4pLong")};
         return fields;
     }
     /// @brief Last real-space LJ contribution.

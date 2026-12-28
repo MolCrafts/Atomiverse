@@ -11,12 +11,14 @@ using ATV::Verdict;
 using ATV::cpu::pw::PwConverged;
 using ATV::cpu::pw::PwSweep;
 
-namespace {
+namespace
+{
 constexpr double kDensityTolerance = 1e-6; // [Bohr^-3]
 constexpr double kBandTolerance = 1e-7;    // [Ha]
 
 /// One published sweep after another, as the SCF loop polls the criterion.
-struct Loop {
+struct Loop
+{
     ATV::cpu::Frame frame{1};
     ATV::cpu::Context context;
     ATV::ConvergenceMetrics metrics;
@@ -24,7 +26,8 @@ struct Loop {
     PwConverged stage{sweep, kDensityTolerance, kBandTolerance};
     int iteration = 0;
 
-    Verdict poll(double residual, PwSweep published) {
+    Verdict poll(double residual, PwSweep published)
+    {
         metrics.residual = residual;
         sweep = published;
         return stage.verdict({iteration++, frame, context, metrics});
@@ -34,7 +37,8 @@ constexpr PwSweep kSolved{kBandTolerance, false};
 } // namespace
 
 // The default binding targets the matching pw::Phase slot of the SCF loop.
-TEST(PwConverged, DefaultBindingsTargetCheckSlot) {
+TEST(PwConverged, DefaultBindingsTargetCheckSlot)
+{
     const Loop loop;
     const auto bindings = loop.stage.default_bindings();
     ASSERT_EQ(bindings.size(), 1u);
@@ -42,7 +46,8 @@ TEST(PwConverged, DefaultBindingsTargetCheckSlot) {
     EXPECT_EQ(bindings[0].phase, ATV::slot_of(ATV::pw::Phase::check));
 }
 
-TEST(PwConverged, VerdictSkipsWarmupThenAcceptsSmallResidual) {
+TEST(PwConverged, VerdictSkipsWarmupThenAcceptsSmallResidual)
+{
     Loop loop;
     EXPECT_EQ(loop.poll(0, kSolved), Verdict::Continue);
     EXPECT_EQ(loop.poll(0, kSolved), Verdict::Continue);
@@ -50,7 +55,8 @@ TEST(PwConverged, VerdictSkipsWarmupThenAcceptsSmallResidual) {
     EXPECT_EQ(loop.poll(0.5 * kDensityTolerance, kSolved), Verdict::Converged);
 }
 
-TEST(PwConverged, VerdictRejectsPredictorAndLooseBands) {
+TEST(PwConverged, VerdictRejectsPredictorAndLooseBands)
+{
     Loop loop;
     for (int i = 0; i < 3; ++i)
         loop.poll(1, kSolved);
@@ -59,7 +65,8 @@ TEST(PwConverged, VerdictRejectsPredictorAndLooseBands) {
     EXPECT_EQ(loop.poll(0, kSolved), Verdict::Converged);
 }
 
-TEST(PwConverged, VerdictRejectsUnpublishedSweep) {
+TEST(PwConverged, VerdictRejectsUnpublishedSweep)
+{
     Loop loop;
     for (int i = 0; i < 4; ++i)
         EXPECT_EQ(loop.poll(0, {}), Verdict::Continue);

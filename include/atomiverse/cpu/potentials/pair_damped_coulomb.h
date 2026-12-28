@@ -5,17 +5,19 @@
 #include "atomiverse/cpu/potentials/pair_loop.h"
 #include "atomiverse/potentials/internal/damped_coulomb.h"
 
-namespace ATV::cpu {
-namespace internal {
+namespace ATV::cpu
+{
+namespace internal
+{
 
 template <bool DSF>
-class DampedPair final : public Potential, public NeighborConsumer {
+class DampedPair final : public Potential, public NeighborConsumer
+{
   public:
     /// @brief Standalone damped electrostatics with no reciprocal solver.
     /// @param alpha Nonnegative damping [inverse run length].
     /// @param cutoff Positive truncation radius [run length].
-    DampedPair(double alpha, double cutoff)
-        : cutoff_(cutoff), law_(alpha, cutoff) {}
+    DampedPair(double alpha, double cutoff) : cutoff_(cutoff), law_(alpha, cutoff) {}
     /// @brief Damped shifted force Coulomb pair style.
     /// @return Style identifier.
     std::string name() const override { return DSF ? "coul/dsf" : "coul/wolf"; }
@@ -24,9 +26,9 @@ class DampedPair final : public Potential, public NeighborConsumer {
     bool trial_invariant() const override { return true; }
     /// @brief Read neighbor charges at stable freshness.
     /// @return Required ghost fields.
-    std::span<const GhostField> declare_ghosts() const override {
-        static constexpr std::array fields{GhostField::read_stable(
-            kAtom_charge, DSF ? "PairCoulDSF" : "PairCoulWolf")};
+    std::span<const GhostField> declare_ghosts() const override
+    {
+        static constexpr std::array fields{GhostField::read_stable(kAtom_charge, DSF ? "PairCoulDSF" : "PairCoulWolf")};
         return fields;
     }
     /// @brief Subtract the unweighted fraction of bare Coulomb inside the cutoff.
@@ -40,7 +42,8 @@ class DampedPair final : public Potential, public NeighborConsumer {
     /// @param s13 1–3 weight.
     /// @param s14 1–4 weight.
     /// @return Configured evaluator.
-    DampedPair set_special_bonds(double s12, double s13, double s14) && {
+    DampedPair set_special_bonds(double s12, double s13, double s14) &&
+    {
         set_special_bonds(s12, s13, s14);
         return std::move(*this);
     }
@@ -50,14 +53,10 @@ class DampedPair final : public Potential, public NeighborConsumer {
     DampedPair& set_coulomb_constant(double k) &;
     /// @brief Schedule this force at the pair level.
     /// @return Pair term for rRESPA.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::pair;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
     /// @brief Request a neighbor list.
     /// @return This evaluator's neighbor requirements.
-    const NeighborConsumer* as_neighbor_consumer() const override {
-        return this;
-    }
+    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     /// @brief Interaction radius.
     /// @return Cutoff in run length units.
     AccReal pair_cutoff() const { return cutoff_; }

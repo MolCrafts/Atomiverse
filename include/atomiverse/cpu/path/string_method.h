@@ -7,9 +7,12 @@
 
 #include "atomiverse/cpu/path/internal/static_forces.h"
 
-namespace ATV {
-namespace cpu {
-namespace path {
+namespace ATV
+{
+namespace cpu
+{
+namespace path
+{
 
 /// @brief Simplified string method with fixed endpoints and uniform Cartesian arc spacing.
 ///
@@ -17,7 +20,8 @@ namespace path {
 /// `set_neighbor`. The band has converged once the perpendicular force of every
 /// image fell below f_tol (`AllReplicasConverged`), unless `add_criterion`
 /// supplies another requirement.
-class StringMethod : private internal::StaticForces {
+class StringMethod : private internal::StaticForces
+{
   public:
     /// @brief Interior + endpoints count (≥ 3).
     int n_images = 12;
@@ -33,8 +37,7 @@ class StringMethod : private internal::StaticForces {
     /// @param step Maximum steepest-descent step [length/force].
     /// @param max_iter Outer iterations.
     /// @param f_tol Perpendicular force threshold [energy/length].
-    explicit StringMethod(int n_images = 12, double step = 0.01,
-                          BigInt max_iter = 200, double f_tol = 0.05);
+    explicit StringMethod(int n_images = 12, double step = 0.01, BigInt max_iter = 200, double f_tol = 0.05);
 
     using StaticForces::add_criterion;
     using StaticForces::set_evaluator;

@@ -12,15 +12,15 @@
 #include "atomiverse/cuda/potentials/dihedral.cuh"
 #include "atomiverse/potentials/class2/coefficients.h"
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 
 /// @brief Evaluate the class2 improper energy, forces and virial.
-class ImproperClass2 final : public Dihedral {
+class ImproperClass2 final : public Dihedral
+{
   public:
     /// @brief rRESPA: computes on the `improper` level.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::improper;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::improper; }
     /// @brief Construct the evaluator from topology-type coefficients.
     /// @param rows Coefficients in run units keyed by the original topology
     ///        type ID (the CPU `ImproperClass2` rows).

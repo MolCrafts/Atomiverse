@@ -3,18 +3,20 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/unit_constants.h"
-namespace atv_perf {
+namespace atv_perf
+{
 template <class Driver, class Method>
-void gfn1_formamide(Session& s) {
+void gfn1_formamide(Session& s)
+{
     using namespace ATV;
     const int copies = s.size(1);
     cpu::Frame f(6 * copies);
     constexpr int z[] = {6, 8, 7, 1, 1, 1};
-    constexpr double xyz[][3] = {{0, 0, 0},         {1.21, .04, -.03},
-                                 {-.68, 1.17, .10}, {-.55, -.93, .04},
-                                 {-.21, 2.02, .36}, {-1.67, 1.13, -.11}};
+    constexpr double xyz[][3] = {{0, 0, 0},         {1.21, .04, -.03}, {-.68, 1.17, .10},
+                                 {-.55, -.93, .04}, {-.21, 2.02, .36}, {-1.67, 1.13, -.11}};
     f.box = cpu::Box::cubic(12. * copies + 20.);
-    for (int i = 0; i < 6 * copies; ++i) {
+    for (int i = 0; i < 6 * copies; ++i)
+    {
         f.span(kAtom_atomic_number)[i] = z[i % 6];
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_mass)[i] = 1;
@@ -33,12 +35,9 @@ void gfn1_formamide(Session& s) {
     s.warmup(run);
     s.measure(1, "call", run);
     s.metric("scc_iterations", model.last_scc_iterations(), "count");
-    s.check_invariant("shell_residual", model.last_scc_residual(),
-                      model.scc_tol, "e", "Maximum shell SCC residual");
+    s.check_invariant("shell_residual", model.last_scc_residual(), model.scc_tol, "e", "Maximum shell SCC residual");
     if (copies == 1)
-        s.check_oracle("free_energy", f.meta.get(kEnergy),
-                       -11.633278534325209 * units::kHartreeInEv, 1e-4, 0.,
-                       "eV",
+        s.check_oracle("free_energy", f.meta.get(kEnergy), -11.633278534325209 * units::kHartreeInEv, 1e-4, 0., "eV",
                        "xtb 6.8.0 GFN1 formamide, thermal-pins.jsonl, 10000 K");
 }
 } // namespace atv_perf

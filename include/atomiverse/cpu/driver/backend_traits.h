@@ -17,11 +17,13 @@
 #include "atomiverse/cpu/component/hf.h"
 #include "atomiverse/cpu/driver/runtime.h"
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief CPU backend trait specialization.
 template <>
-struct backend_traits<cpu::device_tag> {
+struct backend_traits<cpu::device_tag>
+{
     using component_type = cpu::Component;
     using backend_type = cpu::Runtime;
     using frame_type = cpu::Frame;
@@ -30,9 +32,9 @@ struct backend_traits<cpu::device_tag> {
     static constexpr const char* profile_backend = "cpu";
     static constexpr const char* profile_clock = "steady_clock";
 
-    static void run(backend_type& backend, frame_type& frame,
-                    const Plan<component_type>& plan,
-                    const units::UnitSystem& units, int steps) {
+    static void run(backend_type& backend, frame_type& frame, const Plan<component_type>& plan,
+                    const units::UnitSystem& units, int steps)
+    {
         if (!ATV::units::has_frame_units(frame))
             ATV::units::annotate(frame, units.name());
         if (ATV::units::has_frame_units(frame))
@@ -48,13 +50,17 @@ struct backend_traits<cpu::device_tag> {
     }
 
     template <typename Node>
-    static std::pair<bool, bool> node_outputs(const Node& node) {
+    static std::pair<bool, bool> node_outputs(const Node& node)
+    {
         // HF can be a sibling of DriverNode. A virtual query through the
         // tag preserves its defaults and concrete overrides without ambiguity.
-        if constexpr (std::is_base_of_v<cpu::HF, Node>) {
+        if constexpr (std::is_base_of_v<cpu::HF, Node>)
+        {
             return {static_cast<const cpu::HF&>(node).provides_energy(),
                     static_cast<const cpu::HF&>(node).provides_force()};
-        } else {
+        }
+        else
+        {
             bool energy = false, force = false;
             if constexpr (requires { node.provides_energy(); })
                 energy = node.provides_energy();
@@ -65,22 +71,24 @@ struct backend_traits<cpu::device_tag> {
     }
 
     template <typename Node>
-    static std::unique_ptr<component_type>
-    nested_slot(std::unique_ptr<Node> owned, Node* node, int cap, bool, bool) {
+    static std::unique_ptr<component_type> nested_slot(std::unique_ptr<Node> owned, Node* node, int cap, bool, bool)
+    {
         cpu::TimestepConsumer* step = nullptr;
         if constexpr (std::is_base_of_v<cpu::TimestepConsumer, Node>)
             step = static_cast<cpu::TimestepConsumer*>(node);
         else if constexpr (requires { node->timestep_consumer(); })
             step = node->timestep_consumer();
 
-        struct Slot : component_type {
+        struct Slot : component_type
+        {
             std::unique_ptr<cpu::DriverNode> owned_node;
             Node* node = nullptr;
             cpu::TimestepConsumer* step = nullptr;
             int budget = 0;
 
             std::string name() const override { return "nested_driver"; }
-            ProfileCategory profile_category() const override {
+            ProfileCategory profile_category() const override
+            {
                 // An electronic loop (SCF) nested as a force provider is the
                 // Electronic section; any other nested loop is Other.
                 if constexpr (std::is_base_of_v<cpu::HF, Node>)
@@ -88,74 +96,60 @@ struct backend_traits<cpu::device_tag> {
                 return ProfileCategory::other;
             }
             cpu::DriverNode* nested_node() const override { return node; }
-            bool provides_energy() const override {
-                return backend_traits::node_outputs(*node).first;
-            }
-            bool provides_force() const override {
-                return backend_traits::node_outputs(*node).second;
-            }
-            bool requires_full_frame() const override {
-                return node->requires_full_frame();
-            }
-            bool requires_tag_index() const override {
-                return node && node->requires_tag_index();
-            }
-            bool trial_invariant() const override {
-                return node && node->trial_invariant();
-            }
-            cpu::TimestepConsumer* as_timestep_consumer() override {
-                return step;
-            }
-            bool supports_input_changes(InputChange changes) const override {
+            bool provides_energy() const override { return backend_traits::node_outputs(*node).first; }
+            bool provides_force() const override { return backend_traits::node_outputs(*node).second; }
+            bool requires_full_frame() const override { return node->requires_full_frame(); }
+            bool requires_tag_index() const override { return node && node->requires_tag_index(); }
+            bool trial_invariant() const override { return node && node->trial_invariant(); }
+            cpu::TimestepConsumer* as_timestep_consumer() override { return step; }
+            bool supports_input_changes(InputChange changes) const override
+            {
                 return node->supports_input_changes(changes);
             }
-            void invalidate_inputs(InputChange changes,
-                                   const cpu::BuildContext& ctx) override {
-                node->invalidate_inputs(
-                    changes, require_runtime(ctx.runtime, "input update"));
+            void invalidate_inputs(InputChange changes, const cpu::BuildContext& ctx) override
+            {
+                node->invalidate_inputs(changes, require_runtime(ctx.runtime, "input update"));
             }
-            void build(const cpu::BuildContext& ctx) override {
-                node->build_on(require_runtime(ctx.runtime, "build"));
-            }
-            void launch(const cpu::LaunchContext& ctx) override {
+            void build(const cpu::BuildContext& ctx) override { node->build_on(require_runtime(ctx.runtime, "build")); }
+            void launch(const cpu::LaunchContext& ctx) override
+            {
                 const auto saved_window = ctx.frame.resolution_window();
                 const bool saved_forces = ctx.runtime.exec.forces_requested;
                 const bool saved_stress = ctx.runtime.exec.stress_requested;
-                struct Restore {
+                struct Restore
+                {
                     const cpu::LaunchContext& ctx;
                     cpu::ResolutionWindow window;
                     bool forces;
                     bool stress;
-                    ~Restore() {
+                    ~Restore()
+                    {
                         ctx.runtime.exec.forces_requested = forces;
                         ctx.runtime.exec.stress_requested = stress;
                         ctx.frame.restore_resolution_window(window);
                     }
                 } restore{ctx, saved_window, saved_forces, saved_stress};
                 ctx.frame.restore_resolution_window(cpu::ResolutionWindow{});
-                ctx.runtime.exec.forces_requested =
-                    saved_forces && ctx.forces_requested;
-                ctx.runtime.exec.stress_requested =
-                    saved_stress && ctx.stress_requested;
-                const int iterations =
-                    node->run_nested_erased(ctx.runtime, ctx.frame, budget);
+                ctx.runtime.exec.forces_requested = saved_forces && ctx.forces_requested;
+                ctx.runtime.exec.stress_requested = saved_stress && ctx.stress_requested;
+                const int iterations = node->run_nested_erased(ctx.runtime, ctx.frame, budget);
                 // The nested loop's iterations (SCF cycles of an electronic
                 // node) on this slot's site, the one running now.
                 if (Profile* profile = ctx.runtime.profile)
-                    profile->add(profile->active(), Metric::iterations,
-                                 static_cast<std::uint64_t>(iterations));
+                    profile->add(profile->active(), Metric::iterations, static_cast<std::uint64_t>(iterations));
             }
-            void destroy(const cpu::DestroyContext& ctx) override {
+            void destroy(const cpu::DestroyContext& ctx) override
+            {
                 node->destroy_on(require_runtime(ctx.runtime, "destroy"));
             }
 
-            static cpu::Runtime& require_runtime(cpu::Context& ctx,
-                                                 const char* where) {
-                if (!ctx.exec.runtime) {
-                    throw std::runtime_error(
-                        std::string("nested driver ") + where
-                        + ": no Runtime on the Context. Bind the driver under "
-                          "a parent Driver that has completed setup_pass.");
+            static cpu::Runtime& require_runtime(cpu::Context& ctx, const char* where)
+            {
+                if (!ctx.exec.runtime)
+                {
+                    throw std::runtime_error(std::string("nested driver ") + where +
+                                             ": no Runtime on the Context. Bind the driver under "
+                                             "a parent Driver that has completed setup_pass.");
                 }
                 return *ctx.exec.runtime;
             }

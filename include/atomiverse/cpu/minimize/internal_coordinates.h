@@ -2,17 +2,18 @@
 #include "atomiverse/cpu/component/optimizer.h"
 #include <memory>
 
-namespace ATV::cpu::minimizer {
+namespace ATV::cpu::minimizer
+{
 /// @brief Fixed-cell, single-rank redundant internal-coordinate descent.
 /// Uses Frame bonds, angles and proper torsions, with Cartesian descent
 /// in the remaining mobile directions. Set atoms.fixed to pin anchors.
-class InternalCoordinates final : public cpu::Optimizer {
+class InternalCoordinates final : public cpu::Optimizer
+{
   public:
     /// @brief Construct a bounded Wilson-coordinate optimizer.
     /// @param inverse_curvature Positive initial inverse curvature [length²/energy].
     /// @param max_step Positive Cartesian and primitive step bound [length].
-    explicit InternalCoordinates(double inverse_curvature = 0.01,
-                                 double max_step = 0.2);
+    explicit InternalCoordinates(double inverse_curvature = 0.01, double max_step = 0.2);
     ~InternalCoordinates() override;
     InternalCoordinates(InternalCoordinates&&) noexcept;
     /// @brief Identify the optimizer.

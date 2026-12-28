@@ -8,10 +8,12 @@
 #include "atomiverse/cuda/component/timestep_protocol.cuh"
 #include "atomiverse/cuda/potentials/pair.cuh"
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 
 /// @brief Single-GPU Groot–Warren thermostat with conservative energy virial.
-class PairDpd : public Pair, public TimestepConsumer {
+class PairDpd : public Pair, public TimestepConsumer
+{
   public:
     /// @brief Use one amplitude for all pairs.
     /// @param a Conservative amplitude [force].
@@ -20,8 +22,7 @@ class PairDpd : public Pair, public TimestepConsumer {
     /// @param cutoff Interaction radius [length].
     /// @param dt Single-point timestep [time]. MD supplies its own timestep.
     /// @param seed Random stream seed [dimensionless].
-    PairDpd(double a, double gamma, double temperature, double cutoff,
-            double dt, std::uint64_t seed = 1);
+    PairDpd(double a, double gamma, double temperature, double cutoff, double dt, std::uint64_t seed = 1);
     /// @brief Use a finite symmetric matrix indexed by force-field type.
     /// @param matrix Pair amplitudes [force].
     /// @param gamma Friction [energy time / length²].
@@ -29,8 +30,7 @@ class PairDpd : public Pair, public TimestepConsumer {
     /// @param cutoff Interaction radius [length].
     /// @param dt Single-point timestep [time].
     /// @param seed Random stream seed [dimensionless].
-    PairDpd(std::vector<std::vector<double>> matrix, double gamma,
-            double temperature, double cutoff, double dt,
+    PairDpd(std::vector<std::vector<double>> matrix, double gamma, double temperature, double cutoff, double dt,
             std::uint64_t seed = 1);
     ~PairDpd() override;
     PairDpd(PairDpd&&) noexcept;

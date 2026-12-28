@@ -20,13 +20,14 @@
 
 using namespace ATV;
 
-TEST(JointIsotropicRelax,
-     LaunchRejectsNonfiniteForceBeforeCoordinatesOrMetricsChange) {
+TEST(JointIsotropicRelax, LaunchRejectsNonfiniteForceBeforeCoordinatesOrMetricsChange)
+{
     cpu::minimizer::JointIsotropicRelax joint;
     atv_test::minimize::expect_nonfinite_force_rejected(joint);
 }
 
-TEST(JointIsotropicRelax, LaunchPublishesMeasuredForceAndDisplacement) {
+TEST(JointIsotropicRelax, LaunchPublishesMeasuredForceAndDisplacement)
+{
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(10);
     frame.span(kAtom_fx)[0] = 3;
@@ -37,11 +38,9 @@ TEST(JointIsotropicRelax, LaunchPublishesMeasuredForceAndDisplacement) {
     context.loop.metrics = &metrics;
     cpu::minimizer::JointIsotropicRelax joint(0.0, 0.1);
     joint.build({context, frame});
-    joint.launch(
-        {context, frame, slot_of(minimizer::Phase::search_direction), 0});
+    joint.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
     joint.launch({context, frame, slot_of(minimizer::Phase::line_search), 0});
-    joint.launch(
-        {context, frame, slot_of(minimizer::Phase::convergence_check), 0});
+    joint.launch({context, frame, slot_of(minimizer::Phase::convergence_check), 0});
     EXPECT_NEAR(frame.span(kAtom_x)[0], 0.03, 1e-14);
     EXPECT_NEAR(frame.span(kAtom_y)[0], 0.04, 1e-14);
     EXPECT_NEAR(frame.span(kAtom_x)[1], 0.1, 1e-14);
@@ -55,8 +54,8 @@ TEST(JointIsotropicRelax, LaunchPublishesMeasuredForceAndDisplacement) {
 // One atom, force (3, 4, 0): the published force is the magnitude 5 (not the
 // largest component 4) and the displacement is the largest component 0.08
 // (not the magnitude 0.1).
-TEST(JointIsotropicRelax,
-     LaunchPublishesForceMagnitudeAndMaximumDisplacementComponent) {
+TEST(JointIsotropicRelax, LaunchPublishesForceMagnitudeAndMaximumDisplacementComponent)
+{
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(10);
     frame.span(kAtom_fx)[0] = 3;
@@ -66,20 +65,18 @@ TEST(JointIsotropicRelax,
     context.loop.metrics = &metrics;
     cpu::minimizer::JointIsotropicRelax joint(0.0, 0.1);
     joint.build({context, frame});
-    joint.launch(
-        {context, frame, slot_of(minimizer::Phase::search_direction), 0});
+    joint.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
     joint.launch({context, frame, slot_of(minimizer::Phase::line_search), 0});
-    joint.launch(
-        {context, frame, slot_of(minimizer::Phase::convergence_check), 0});
+    joint.launch({context, frame, slot_of(minimizer::Phase::convergence_check), 0});
     EXPECT_EQ(metrics.max_force, 5);
     EXPECT_NEAR(metrics.max_displacement, 0.08, 1e-14);
     EXPECT_NEAR(metrics.rms_displacement, 0.1 / std::sqrt(3.0), 1e-14);
 }
 
-TEST(JointIsotropicRelax,
-     LaunchRejectsNonfinitePressureBeforeGeometryOrMetricsChange) {
-    for (double bad : {std::numeric_limits<double>::quiet_NaN(),
-                       std::numeric_limits<double>::infinity()}) {
+TEST(JointIsotropicRelax, LaunchRejectsNonfinitePressureBeforeGeometryOrMetricsChange)
+{
+    for (double bad : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
+    {
         cpu::Frame frame(1);
         frame.box = cpu::Box::cubic(10);
         frame.span(kAtom_x)[0] = 2;
@@ -90,14 +87,12 @@ TEST(JointIsotropicRelax,
         context.loop.metrics = &metrics;
         cpu::minimizer::JointIsotropicRelax joint;
         joint.build({context, frame});
-        joint.launch(
-            {context, frame, slot_of(minimizer::Phase::search_direction), 0});
+        joint.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
         frame.meta.get(kStress)[0] = bad;
         for (auto phase :
-             {minimizer::Phase::search_direction, minimizer::Phase::line_search,
-              minimizer::Phase::convergence_check}) {
-            EXPECT_THROW(joint.launch({context, frame, slot_of(phase), 0}),
-                         std::runtime_error);
+             {minimizer::Phase::search_direction, minimizer::Phase::line_search, minimizer::Phase::convergence_check})
+        {
+            EXPECT_THROW(joint.launch({context, frame, slot_of(phase), 0}), std::runtime_error);
             EXPECT_EQ(frame.span(kAtom_x)[0], 2);
             EXPECT_EQ(frame.box.volume(), 1000);
             EXPECT_EQ(metrics.max_force, 123);
@@ -106,11 +101,12 @@ TEST(JointIsotropicRelax,
     }
 }
 
-TEST(JointIsotropicRelax, LaunchRejectsNonfiniteParameterBeforeGeometryChange) {
+TEST(JointIsotropicRelax, LaunchRejectsNonfiniteParameterBeforeGeometryChange)
+{
     using Joint = cpu::minimizer::JointIsotropicRelax;
     for (double Joint::* member :
-         {&Joint::P_target, &Joint::atom_step, &Joint::alpha0,
-          &Joint::max_scale, &Joint::bulk_mod}) {
+         {&Joint::P_target, &Joint::atom_step, &Joint::alpha0, &Joint::max_scale, &Joint::bulk_mod})
+    {
         cpu::Frame frame(1);
         frame.box = cpu::Box::cubic(10);
         frame.span(kAtom_x)[0] = 2;
@@ -118,28 +114,25 @@ TEST(JointIsotropicRelax, LaunchRejectsNonfiniteParameterBeforeGeometryChange) {
         cpu::Context context;
         Joint joint;
         joint.build({context, frame});
-        joint.launch(
-            {context, frame, slot_of(minimizer::Phase::search_direction), 0});
+        joint.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
         joint.*member = std::numeric_limits<double>::quiet_NaN();
-        EXPECT_THROW(joint.launch({context, frame,
-                                   slot_of(minimizer::Phase::line_search), 0}),
-                     std::runtime_error);
+        EXPECT_THROW(joint.launch({context, frame, slot_of(minimizer::Phase::line_search), 0}), std::runtime_error);
         EXPECT_EQ(frame.span(kAtom_x)[0], 2);
         EXPECT_EQ(frame.box.volume(), 1000);
     }
 }
 
-TEST(JointIsotropicRelax, BuildRejectsFixedCartesianAtoms) {
-    atv_test::minimize::expect_cell_rejects_fixed<
-        cpu::minimizer::JointIsotropicRelax>();
+TEST(JointIsotropicRelax, BuildRejectsFixedCartesianAtoms)
+{
+    atv_test::minimize::expect_cell_rejects_fixed<cpu::minimizer::JointIsotropicRelax>();
 }
 
-TEST(JointIsotropicRelax, LaunchRejectsNonfiniteCellStateBeforeRemapping) {
-    atv_test::minimize::expect_invalid_cell_state_rejected<
-        cpu::minimizer::JointIsotropicRelax>();
+TEST(JointIsotropicRelax, LaunchRejectsNonfiniteCellStateBeforeRemapping)
+{
+    atv_test::minimize::expect_invalid_cell_state_rejected<cpu::minimizer::JointIsotropicRelax>();
 }
 
-TEST(JointIsotropicRelax, LaunchMeasuresEnergyChangeFromSecondSample) {
-    atv_test::minimize::expect_cell_energy_change<
-        cpu::minimizer::JointIsotropicRelax>();
+TEST(JointIsotropicRelax, LaunchMeasuresEnergyChangeFromSecondSample)
+{
+    atv_test::minimize::expect_cell_energy_change<cpu::minimizer::JointIsotropicRelax>();
 }

@@ -8,7 +8,8 @@
 
 using namespace ATV;
 
-void bind_cuda_string(nanobind::module_& m) {
+void bind_cuda_string(nanobind::module_& m)
+{
     namespace nb = nanobind;
     using Method = ATV::cuda::path::StringMethod;
     using Handle = python::StringBinding<Method>;
@@ -26,6 +27,5 @@ void bind_cuda_string(nanobind::module_& m) {
                 self.require_idle();
                 self.method.set_evaluator_ref(evaluator);
             },
-            nb::arg("comp"), nb::keep_alive<1, 2>(),
-            "Append a device evaluator that supports graph capture.");
+            nb::arg("comp"), nb::keep_alive<1, 2>(), "Append a device evaluator that supports graph capture.");
 }

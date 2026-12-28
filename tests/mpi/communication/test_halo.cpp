@@ -44,7 +44,8 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 constexpr double kEps = 0.0104; // [eV]
 constexpr double kSigma = 3.4;  // [A]
@@ -53,14 +54,15 @@ constexpr double kEnergyRelativeTolerance = 1.0e-9;
 /// Simple-orthorhombic nx*ny*nz lattice, per-axis spacing, box (n_d * a_d).
 /// Sites sit at `(i + 0.5) * a_d`, i.e. mid-cell, so a decomposition whose
 /// cuts fall on multiples of a_d never lands a site on a partition plane.
-cpu::Frame make_sc_lattice(int nx, int ny, int nz, double ax, double ay,
-                           double az) {
+cpu::Frame make_sc_lattice(int nx, int ny, int nz, double ax, double ay, double az)
+{
     const int n = nx * ny * nz;
     cpu::Frame frame(n);
     int idx = 0;
     for (int i = 0; i < nx; ++i)
         for (int j = 0; j < ny; ++j)
-            for (int k = 0; k < nz; ++k) {
+            for (int k = 0; k < nz; ++k)
+            {
                 frame.span(ATV::kAtom_x)[idx] = (i + 0.5) * ax;
                 frame.span(ATV::kAtom_y)[idx] = (j + 0.5) * ay;
                 frame.span(ATV::kAtom_z)[idx] = (k + 0.5) * az;
@@ -73,12 +75,11 @@ cpu::Frame make_sc_lattice(int nx, int ny, int nz, double ax, double ay,
 }
 
 /// Simple-cubic n^3 lattice, spacing a0, cubic box n*a0.
-cpu::Frame make_sc_lattice(int n_side, double a0) {
-    return make_sc_lattice(n_side, n_side, n_side, a0, a0, a0);
-}
+cpu::Frame make_sc_lattice(int n_side, double a0) { return make_sc_lattice(n_side, n_side, n_side, a0, a0, a0); }
 
 /// Shifted LJ pair energy, replicating PairLJCut (energy shifted to 0 at rc).
-double lj_pair_energy(double r2, double cutoff) {
+double lj_pair_energy(double r2, double cutoff)
+{
     const double rc2 = cutoff * cutoff;
     if (r2 >= rc2)
         return 0.0;
@@ -93,20 +94,19 @@ double lj_pair_energy(double r2, double cutoff) {
 /// O(N^2) minimum-image total LJ energy oracle. Per-axis edge lengths, so the
 /// same oracle serves the cubic pins and the orthorhombic production grid;
 /// legal exactly while `cutoff <= L_d / 2` on every axis.
-double brute_force_energy(const cpu::Frame& frame, double cutoff) {
+double brute_force_energy(const cpu::Frame& frame, double cutoff)
+{
     const int n = frame.nlocal();
     const double Lx = frame.box.length(0);
     const double Ly = frame.box.length(1);
     const double Lz = frame.box.length(2);
     double total = 0.0;
     for (int i = 0; i < n; ++i)
-        for (int j = i + 1; j < n; ++j) {
-            double dx =
-                frame.span(ATV::kAtom_x)[i] - frame.span(ATV::kAtom_x)[j];
-            double dy =
-                frame.span(ATV::kAtom_y)[i] - frame.span(ATV::kAtom_y)[j];
-            double dz =
-                frame.span(ATV::kAtom_z)[i] - frame.span(ATV::kAtom_z)[j];
+        for (int j = i + 1; j < n; ++j)
+        {
+            double dx = frame.span(ATV::kAtom_x)[i] - frame.span(ATV::kAtom_x)[j];
+            double dy = frame.span(ATV::kAtom_y)[i] - frame.span(ATV::kAtom_y)[j];
+            double dz = frame.span(ATV::kAtom_z)[i] - frame.span(ATV::kAtom_z)[j];
             dx -= Lx * std::round(dx / Lx);
             dy -= Ly * std::round(dy / Ly);
             dz -= Lz * std::round(dz / Lz);
@@ -126,11 +126,10 @@ double brute_force_energy(const cpu::Frame& frame, double cutoff) {
 /// read when the runtime builds its topology, so the variable must be set
 /// before the domain is allocated and cleared afterwards (an early `ASSERT_*`
 /// return must not leak it into the next TEST).
-class ForcedDims {
+class ForcedDims
+{
   public:
-    explicit ForcedDims(const char* grid) {
-        ::setenv("ATV_FORCE_DIMS", grid, 1);
-    }
+    explicit ForcedDims(const char* grid) { ::setenv("ATV_FORCE_DIMS", grid, 1); }
     ~ForcedDims() { ::unsetenv("ATV_FORCE_DIMS"); }
     ForcedDims(const ForcedDims&) = delete;
     ForcedDims& operator=(const ForcedDims&) = delete;
@@ -140,20 +139,22 @@ class ForcedDims {
 /// after the halo has run. `dd` is engine-private, so the user-extension
 /// path (a `Component` reading `ctx.runtime.md.dd`) is how a test observes
 /// it — same shape as the const-pot regression's `GhostChargeChecker`.
-class GhostCountProbe : public cpu::Component {
+class GhostCountProbe : public cpu::Component
+{
   public:
     std::string name() const override { return "ghost_count_probe"; }
 
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         const auto* dd = ctx.runtime.md.dd;
         if (dd == nullptr)
             return;
         n_local = ctx.frame.nlocal();
         n_ghost = ctx.frame.nghost();
         // Hop counts are a pure function of the published DD + box + shell.
-        if (dd->ghost_shell_width > 0.0) {
-            const auto need = cpu::comm::Halo::derive_hops(
-                *dd, ctx.frame.box, dd->ghost_shell_width);
+        if (dd->ghost_shell_width > 0.0)
+        {
+            const auto need = cpu::comm::Halo::derive_hops(*dd, ctx.frame.box, dd->ghost_shell_width);
             for (int d = 0; d < 3; ++d)
                 hops[d] = std::max(need.minus[d], need.plus[d]);
         }
@@ -170,8 +171,8 @@ class GhostCountProbe : public cpu::Component {
 /// coordinates. This pins halo geometry independently of MD initialization and
 /// integration. Match the MD halo contract: max(1.1 * cutoff, neighbor reach).
 /// Negative skin selects NeighborList's default (0.3 * cutoff).
-void evaluate_frozen(cpu::Frame& frame, double cutoff,
-                     GhostCountProbe* probe = nullptr, double skin = -1.0) {
+void evaluate_frozen(cpu::Frame& frame, double cutoff, GhostCountProbe* probe = nullptr, double skin = -1.0)
+{
     cpu::Context context;
     MPI_Comm_rank(MPI_COMM_WORLD, &context.mpi_rank);
     MPI_Comm_size(MPI_COMM_WORLD, &context.mpi_size);
@@ -181,8 +182,7 @@ void evaluate_frozen(cpu::Frame& frame, double cutoff,
     domain.bind_frame(frame, context);
     cpu::md::NeighborList<> neighbors{cutoff, skin};
     cpu::PairLJCut pair{kEps, kSigma, cutoff};
-    domain.comm()->set_ghost_cutoff(
-        std::max(1.1 * cutoff, neighbors.neighbor_reach()));
+    domain.comm()->set_ghost_cutoff(std::max(1.1 * cutoff, neighbors.neighbor_reach()));
     const cpu::LaunchContext launch{context, frame, 0, 0};
     domain.comm()->setup(launch);
     domain.comm()->borders(launch);
@@ -195,8 +195,7 @@ void evaluate_frozen(cpu::Frame& frame, double cutoff,
         probe->launch(launch);
     const double local_energy = frame.meta.get(kEnergy);
     double total_energy = 0.0;
-    MPI_Allreduce(&local_energy, &total_energy, 1, MPI_DOUBLE, MPI_SUM,
-                  MPI_COMM_WORLD);
+    MPI_Allreduce(&local_energy, &total_energy, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
     frame.meta.get(kEnergy) = total_energy;
     pair.destroy({context, frame});
     neighbors.destroy({context, frame});
@@ -219,9 +218,9 @@ void evaluate_frozen(cpu::Frame& frame, double cutoff,
 /// @param out_probe Optional: receives this rank's post-halo counts and the
 ///        derived per-axis hop counts, so a caller can pin the shell shape
 ///        its comment claims.
-void expect_narrow_subdomain_matches_brute_force(
-    const char* grid, cpu::Frame frame, double skin = -1.0,
-    GhostCountProbe* out_probe = nullptr) {
+void expect_narrow_subdomain_matches_brute_force(const char* grid, cpu::Frame frame, double skin = -1.0,
+                                                 GhostCountProbe* out_probe = nullptr)
+{
     ForcedDims forced{grid};
 
     const cpu::Frame ref = frame; // pristine copy for the oracle
@@ -234,21 +233,16 @@ void expect_narrow_subdomain_matches_brute_force(
     evaluate_frozen(frame, 6.0, &probe, skin);
     ASSERT_EQ(probe.launches, 1) << "the probe never ran: test is vacuous";
 
-    const double rel =
-        std::abs(frame.meta.get(ATV::kEnergy) - e_bf) / std::abs(e_bf);
+    const double rel = std::abs(frame.meta.get(ATV::kEnergy) - e_bf) / std::abs(e_bf);
     EXPECT_LT(rel, kEnergyRelativeTolerance)
-        << "ATV_FORCE_DIMS=" << grid << ": distributed "
-        << frame.meta.get(ATV::kEnergy) << " vs brute force " << e_bf;
+        << "ATV_FORCE_DIMS=" << grid << ": distributed " << frame.meta.get(ATV::kEnergy) << " vs brute force " << e_bf;
 
     int owned_total = 0;
-    MPI_Allreduce(&probe.n_local, &owned_total, 1, MPI_INT, MPI_SUM,
-                  MPI_COMM_WORLD);
-    EXPECT_EQ(owned_total, n_atoms)
-        << "atoms lost or duplicated by the narrow decomposition";
+    MPI_Allreduce(&probe.n_local, &owned_total, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    EXPECT_EQ(owned_total, n_atoms) << "atoms lost or duplicated by the narrow decomposition";
 
     int ghost_max = 0;
-    MPI_Allreduce(&probe.n_ghost, &ghost_max, 1, MPI_INT, MPI_MAX,
-                  MPI_COMM_WORLD);
+    MPI_Allreduce(&probe.n_ghost, &ghost_max, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
     EXPECT_GT(ghost_max, 0) << "no ghosts: the multi-hop shell is empty";
 }
 
@@ -258,7 +252,8 @@ void expect_narrow_subdomain_matches_brute_force(
 // auto halo 6.6 A; at 2 ranks the split-axis span is 7.89 A < 2*6.6, so
 // every rank-partner atom arrives as TWO periodic images. Before the fix
 // this silently computed E 16% too negative; now it must match the oracle.
-TEST(Halo, SetupDualImageOverlapMatchesBruteForceOnOneOrTwoRanks) {
+TEST(Halo, SetupDualImageOverlapMatchesBruteForceOnOneOrTwoRanks)
+{
     int world = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world);
     ASSERT_TRUE(atv_test::world_size_is({1, 2}));
@@ -270,18 +265,17 @@ TEST(Halo, SetupDualImageOverlapMatchesBruteForceOnOneOrTwoRanks) {
 
     evaluate_frozen(frame, 6.0);
 
-    const double rel =
-        std::abs(frame.meta.get(ATV::kEnergy) - e_bf) / std::abs(e_bf);
+    const double rel = std::abs(frame.meta.get(ATV::kEnergy) - e_bf) / std::abs(e_bf);
     EXPECT_LT(rel, kEnergyRelativeTolerance)
-        << "distributed " << frame.meta.get(ATV::kEnergy) << " vs brute force "
-        << e_bf;
+        << "distributed " << frame.meta.get(ATV::kEnergy) << " vs brute force " << e_bf;
 }
 
 // Companion: the SAME shape with 2*halo < span (6^3 lattice, box 31.56 A,
 // 2-rank span 15.78 A > 2*6.6) must still run and match the brute-force
 // oracle — pinning that the guard fires on exactly the self-overlap
 // predicate and nothing wider.
-TEST(Halo, SetupNonOverlappingSplitMatchesBruteForceOnOneOrTwoRanks) {
+TEST(Halo, SetupNonOverlappingSplitMatchesBruteForceOnOneOrTwoRanks)
+{
     int world = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world);
     ASSERT_TRUE(atv_test::world_size_is({1, 2}));
@@ -293,11 +287,9 @@ TEST(Halo, SetupNonOverlappingSplitMatchesBruteForceOnOneOrTwoRanks) {
 
     evaluate_frozen(frame, 6.0);
 
-    const double rel =
-        std::abs(frame.meta.get(ATV::kEnergy) - e_bf) / std::abs(e_bf);
+    const double rel = std::abs(frame.meta.get(ATV::kEnergy) - e_bf) / std::abs(e_bf);
     EXPECT_LT(rel, kEnergyRelativeTolerance)
-        << "distributed " << frame.meta.get(ATV::kEnergy) << " vs brute force "
-        << e_bf;
+        << "distributed " << frame.meta.get(ATV::kEnergy) << " vs brute force " << e_bf;
 }
 
 // ── narrow subdomains: the ghost shell spans several ranks ─────────────
@@ -313,13 +305,13 @@ TEST(Halo, SetupNonOverlappingSplitMatchesBruteForceOnOneOrTwoRanks) {
 // the total energy at all.
 
 // 4 ranks: sub = 15.78 / 4 = 3.945 A < 6.6 A => max_hops = 2 along x.
-TEST(Halo, SetupTwoHopShellMatchesBruteForceOnFourRanks) {
+TEST(Halo, SetupTwoHopShellMatchesBruteForceOnFourRanks)
+{
     int world = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world);
     ASSERT_TRUE(atv_test::world_size_is({4}));
 
-    expect_narrow_subdomain_matches_brute_force("4,1,1",
-                                                make_sc_lattice(3, 5.26));
+    expect_narrow_subdomain_matches_brute_force("4,1,1", make_sc_lattice(3, 5.26));
 }
 
 // 8 ranks: sub = 15.78 / 8 = 1.9725 A => max_hops = 4 along x, still inside
@@ -327,13 +319,13 @@ TEST(Halo, SetupTwoHopShellMatchesBruteForceOnFourRanks) {
 // covers the zero-owned-rank edge: the x planes of the lattice sit at
 // 2.63 / 7.89 / 13.15 A, so several slabs own nothing and must still take
 // part in every swap round.
-TEST(Halo, SetupFourHopShellMatchesBruteForceOnEightRanks) {
+TEST(Halo, SetupFourHopShellMatchesBruteForceOnEightRanks)
+{
     int world = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world);
     ASSERT_TRUE(atv_test::world_size_is({8}));
 
-    expect_narrow_subdomain_matches_brute_force("8,1,1",
-                                                make_sc_lattice(3, 5.26));
+    expect_narrow_subdomain_matches_brute_force("8,1,1", make_sc_lattice(3, 5.26));
 }
 
 // ── production proxy: TWO decomposed axes at once ──────────────────────
@@ -370,22 +362,20 @@ TEST(Halo, SetupFourHopShellMatchesBruteForceOnEightRanks) {
 // sites per x subdomain (planes at 1.5 + 3k A vs cuts at 0/6/12/18 A: no
 // site on a partition plane), and cutoff 6.0 A <= L_d/2 on every axis
 // (12 / 7 / 7 A) keeps the flat minimum-image oracle legal.
-TEST(Halo, DeriveHopsMixesMultiHopAndDualImageAxesOnEightRanks) {
+TEST(Halo, DeriveHopsMixesMultiHopAndDualImageAxesOnEightRanks)
+{
     int world = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world);
     ASSERT_TRUE(atv_test::world_size_is({8}));
 
     GhostCountProbe probe;
-    expect_narrow_subdomain_matches_brute_force(
-        "4,2,1", make_sc_lattice(8, 4, 4, 3.0, 3.5, 3.5), /*skin=*/0.6, &probe);
+    expect_narrow_subdomain_matches_brute_force("4,2,1", make_sc_lattice(8, 4, 4, 3.0, 3.5, 3.5), /*skin=*/0.6, &probe);
 
     // Without this the case would still pass on a SINGLE-hop x shell — the
     // energy identity alone cannot tell which shell produced it.
-    EXPECT_GE(probe.hops[0], 2)
-        << "x shell degraded to a single hop: span 6.0 A vs halo 6.6 A must "
-           "derive ceil(6.6 / 6.0) = 2 forwarding rounds";
-    EXPECT_EQ(probe.hops[1], 1)
-        << "y (dims 2, span 7.0 A >= halo 6.6 A) must be a single hop; a "
-           "second round there would wrap onto this rank itself";
+    EXPECT_GE(probe.hops[0], 2) << "x shell degraded to a single hop: span 6.0 A vs halo 6.6 A must "
+                                   "derive ceil(6.6 / 6.0) = 2 forwarding rounds";
+    EXPECT_EQ(probe.hops[1], 1) << "y (dims 2, span 7.0 A >= halo 6.6 A) must be a single hop; a "
+                                   "second round there would wrap onto this rank itself";
     EXPECT_EQ(probe.hops[2], 1) << "z supplies local periodic images";
 }

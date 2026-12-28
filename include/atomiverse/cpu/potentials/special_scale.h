@@ -18,12 +18,16 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Per-owner special-bond weight lookup.
-struct SpecialScaleTable {
+struct SpecialScaleTable
+{
     double s12 = 1.0;
     double s13 = 1.0;
     double s14 = 1.0;
@@ -33,7 +37,8 @@ struct SpecialScaleTable {
     /// tag → local owner index (for scale(ti,tj) without local i).
     std::unordered_map<std::int64_t, int> tag_to_owner;
 
-    void clear() {
+    void clear()
+    {
         by_owner.clear();
         tag_to_owner.clear();
     }
@@ -43,7 +48,8 @@ struct SpecialScaleTable {
     int n_owners() const { return static_cast<int>(by_owner.size()); }
 
     /// @brief Rebuild from topology of owner rows [0, n_owners).
-    void rebuild(const Frame& f, int n_owners) {
+    void rebuild(const Frame& f, int n_owners)
+    {
         by_owner.clear();
         tag_to_owner.clear();
         if (!active() || n_owners <= 0)
@@ -55,7 +61,8 @@ struct SpecialScaleTable {
         const auto special = f.span(kAtom_special);
         const TagInt* tag = std::as_const(f).span(kAtom_tag);
 
-        for (int i = 0; i < n_owners; ++i) {
+        for (int i = 0; i < n_owners; ++i)
+        {
             tag_to_owner[tag[i]] = i;
             auto& list = by_owner[static_cast<std::size_t>(i)];
             list.clear();
@@ -79,12 +86,11 @@ struct SpecialScaleTable {
 
             if (list.size() < 2)
                 continue;
-            std::sort(
-                list.begin(), list.end(),
-                [](const auto& a, const auto& b) { return a.first < b.first; });
+            std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
             // Prefer nearer tier if duplicate partners.
             std::size_t w = 0;
-            for (std::size_t r = 0; r < list.size(); ++r) {
+            for (std::size_t r = 0; r < list.size(); ++r)
+            {
                 if (w == 0 || list[w - 1].first != list[r].first)
                     list[w++] = list[r];
             }
@@ -93,29 +99,32 @@ struct SpecialScaleTable {
     }
 
     /// @brief Scale for owner local index i and partner tag tj (default 1).
-    double scale_owner(int i, std::int64_t tj) const noexcept {
+    double scale_owner(int i, std::int64_t tj) const noexcept
+    {
         if (static_cast<std::size_t>(i) >= by_owner.size())
             return 1.0;
         const auto& list = by_owner[static_cast<std::size_t>(i)];
         if (list.empty())
             return 1.0;
         // Linear scan for tiny k (typical ≲ 12) beats lower_bound overhead.
-        if (list.size() <= 16) {
+        if (list.size() <= 16)
+        {
             for (const auto& p : list)
                 if (p.first == tj)
                     return p.second;
             return 1.0;
         }
-        auto lb = std::lower_bound(list.begin(), list.end(), tj,
-                                   [](const std::pair<std::int64_t, double>& p,
-                                      std::int64_t t) { return p.first < t; });
+        auto lb =
+            std::lower_bound(list.begin(), list.end(), tj,
+                             [](const std::pair<std::int64_t, double>& p, std::int64_t t) { return p.first < t; });
         if (lb != list.end() && lb->first == tj)
             return lb->second;
         return 1.0;
     }
 
     /// @brief Scale for pair tags (ti,tj); default 1.0 when not special.
-    double scale(std::int64_t ti, std::int64_t tj) const {
+    double scale(std::int64_t ti, std::int64_t tj) const
+    {
         auto it = tag_to_owner.find(ti);
         if (it == tag_to_owner.end())
             return 1.0;

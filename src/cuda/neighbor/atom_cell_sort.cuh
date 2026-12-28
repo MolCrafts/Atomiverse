@@ -39,13 +39,15 @@
 
 #include <cstdint>
 
-namespace ATV::cuda::md::nlist {
+namespace ATV::cuda::md::nlist
+{
 
 /// @brief Scratch buffers owned across cell-sort calls (resized on demand).
 ///
 /// Owns the cub radix-sort temp plus the key/index ping-pong arrays and one
 /// staging buffer per per-atom element type, reused to gather each column.
-struct AtomCellSortBuffers {
+struct AtomCellSortBuffers
+{
     DeviceVector<int> cell_key;     ///< [n] cell index per owned atom.
     DeviceVector<int> cell_key_out; ///< [n] sorted keys (cub output).
     DeviceVector<int> perm;         ///< [n] identity 0..n-1 (cub values in).
@@ -62,7 +64,8 @@ struct AtomCellSortBuffers {
     DeviceVector<int> stage_i;            ///< staging for one int column.
     DeviceVector<ImageInt> stage_image;   ///< staging for the image column.
 
-    void resize(int n) {
+    void resize(int n)
+    {
         cell_key.resize(n);
         cell_key_out.resize(n);
         perm.resize(n);
@@ -79,7 +82,8 @@ struct AtomCellSortBuffers {
     }
 
     /// Size the int64 staging to hold the widest bonded column (n * max_cols).
-    void resize_bonded(int n, int max_cols) {
+    void resize_bonded(int n, int max_cols)
+    {
         stage_i64.resize(static_cast<std::size_t>(n) * max_cols);
         if (stage_i.size() < static_cast<std::size_t>(n) * max_cols)
             stage_i.resize(static_cast<std::size_t>(n) * max_cols);
@@ -105,15 +109,13 @@ struct AtomCellSortBuffers {
 /// @param periodic wrap positions into [0,L) before binning.
 /// @param buf      scratch holder (resized as needed).
 /// @param stream   CUDA stream.
-void cell_sort_owned(Frame& frame, geom_t Lx, geom_t Ly, geom_t Lz, int dx,
-                     int dy, int dz, bool periodic, AtomCellSortBuffers& buf,
-                     cudaStream_t stream = 0);
+void cell_sort_owned(Frame& frame, geom_t Lx, geom_t Ly, geom_t Lz, int dx, int dy, int dz, bool periodic,
+                     AtomCellSortBuffers& buf, cudaStream_t stream = 0);
 
 /// @brief Apply an arbitrary permutation `order` (order[k] = source row) to
 /// every per-atom array of `frame`'s owned rows, in place via `buf` staging.
 /// Used by `cell_sort_owned`; exposed so the inverse can be applied to undo a
 /// previous sort (`order == buf.inverse`).
-void apply_permutation_owned(Frame& frame, const int* order, int n,
-                             AtomCellSortBuffers& buf, cudaStream_t stream = 0);
+void apply_permutation_owned(Frame& frame, const int* order, int n, AtomCellSortBuffers& buf, cudaStream_t stream = 0);
 
 } // namespace ATV::cuda::md::nlist

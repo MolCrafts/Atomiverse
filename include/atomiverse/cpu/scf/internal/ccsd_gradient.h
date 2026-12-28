@@ -14,10 +14,14 @@
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief Analytic CCSD nuclear forces [eV/Å] on the total energy
 ///        E_HF + E_CCSD.
@@ -29,10 +33,8 @@ namespace internal {
 /// @return Forces [eV/Å] and total CCSD energy [eV].
 /// @throws std::invalid_argument on open-shell / empty ERI / n_virt=0 /
 ///         non-converged amplitudes / spherical packs (no fallback).
-GradientResult ccsd_analytic_forces(const Frame& frame,
-                                    const internal::IntegralView& pack,
-                                    const SlaterDeterminant& det,
-                                    double e_scf_ha, double e_corr_ha);
+GradientResult ccsd_analytic_forces(const Frame& frame, const internal::IntegralView& pack,
+                                    const SlaterDeterminant& det, double e_scf_ha, double e_corr_ha);
 
 } // namespace internal
 } // namespace scf

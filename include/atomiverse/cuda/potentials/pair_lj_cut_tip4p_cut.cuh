@@ -4,10 +4,12 @@
 #include "atomiverse/cuda/potentials/pair.cuh"
 #include <memory>
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 /// @brief Single-GPU shifted O–O LJ and implicit TIP4P cutoff electrostatics.
 /// Oxygen tag t requires hydrogens with tags t+1 and t+2.
-class PairLJCutTip4pCut : public Pair {
+class PairLJCutTip4pCut : public Pair
+{
   public:
     /// @brief Specify the equilibrium geometry and pair parameters in run units.
     /// @param type_O Oxygen type.
@@ -19,9 +21,8 @@ class PairLJCutTip4pCut : public Pair {
     /// @param sigma_OO Collision diameter [length].
     /// @param cut_lj LJ cutoff [length].
     /// @param cut_coul Coulomb cutoff [length], defaults to cut_lj if nonpositive.
-    PairLJCutTip4pCut(int type_O, int type_H, double qdist, double r_oh,
-                      double theta_hoh, double epsilon_OO, double sigma_OO,
-                      double cut_lj, double cut_coul = -1);
+    PairLJCutTip4pCut(int type_O, int type_H, double qdist, double r_oh, double theta_hoh, double epsilon_OO,
+                      double sigma_OO, double cut_lj, double cut_coul = -1);
     ~PairLJCutTip4pCut() override;
     PairLJCutTip4pCut(PairLJCutTip4pCut&&) noexcept;
     PairLJCutTip4pCut& operator=(PairLJCutTip4pCut&&) noexcept;

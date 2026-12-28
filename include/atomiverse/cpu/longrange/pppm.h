@@ -100,10 +100,13 @@
 #include "atomiverse/cpu/longrange/pencil_fft.h"
 #endif
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 class PairLJCutTip4pLong;
-namespace internal {
+namespace internal
+{
 struct Tip4pSites;
 } // namespace internal
 
@@ -111,7 +114,8 @@ struct Tip4pSites;
 ///
 /// The selection rules are in the arm table at the top of this file;
 /// `mesh_arm()` reports the arm a solve actually took.
-enum class PppmMeshArm {
+enum class PppmMeshArm
+{
     /// Full mesh on every rank: local spread, one `MPI_Allreduce` of the whole
     /// grid, then the *same* serial FFT on every rank — no broadcast, no idle
     /// rank. Rank 0 alone banks the reciprocal energy.
@@ -137,19 +141,17 @@ enum class PppmMeshArm {
 ///         FFT group member, `BrickSubgroup` otherwise.
 /// @throws std::invalid_argument if any argument is ≤ 0, or if @p fft_ranks
 ///         exceeds @p nprocs (an FFT group cannot outgrow its parent).
-inline PppmMeshArm pppm_select_mesh_arm(int planes_k0, int nprocs,
-                                        int fft_ranks) {
+inline PppmMeshArm pppm_select_mesh_arm(int planes_k0, int nprocs, int fft_ranks)
+{
     if (planes_k0 <= 0 || nprocs <= 0 || fft_ranks <= 0)
-        throw std::invalid_argument(
-            "pppm_select_mesh_arm: planes_k0, nprocs and fft_ranks must all "
-            "be > 0 (got planes_k0="
-            + std::to_string(planes_k0) + ", nprocs=" + std::to_string(nprocs)
-            + ", fft_ranks=" + std::to_string(fft_ranks) + ")");
+        throw std::invalid_argument("pppm_select_mesh_arm: planes_k0, nprocs and fft_ranks must all "
+                                    "be > 0 (got planes_k0=" +
+                                    std::to_string(planes_k0) + ", nprocs=" + std::to_string(nprocs) +
+                                    ", fft_ranks=" + std::to_string(fft_ranks) + ")");
     if (fft_ranks > nprocs)
-        throw std::invalid_argument(
-            "pppm_select_mesh_arm: fft_ranks=" + std::to_string(fft_ranks)
-            + " exceeds nprocs=" + std::to_string(nprocs)
-            + "; the FFT group is a subset of the parent communicator");
+        throw std::invalid_argument("pppm_select_mesh_arm: fft_ranks=" + std::to_string(fft_ranks) +
+                                    " exceeds nprocs=" + std::to_string(nprocs) +
+                                    "; the FFT group is a subset of the parent communicator");
     if (nprocs <= 1)
         return PppmMeshArm::Replicated;
     if (fft_ranks == nprocs)
@@ -160,7 +162,8 @@ inline PppmMeshArm pppm_select_mesh_arm(int planes_k0, int nprocs,
 /// @brief Brick-decomposed particle–mesh kspace (Hockney–Eastwood ik PPPM).
 ///
 /// Same parameters, defaults and mesh rule as `cuda::KSpacePPPM`.
-class KSpacePPPM : public cpu::KSpace {
+class KSpacePPPM : public cpu::KSpace
+{
   public:
     /// @brief Construct a brick PPPM solver.
     /// @param alpha Ewald splitting parameter (Å⁻¹), > 0 — the inverse width
@@ -182,8 +185,7 @@ class KSpacePPPM : public cpu::KSpace {
     ///         or grid_spacing, an order outside [3, 12], or a negative
     ///         fft_ranks; and at the first multi-rank reciprocal solve when
     ///         fft_ranks exceeds the rank count.
-    explicit KSpacePPPM(double alpha, double grid_spacing = 1.0, int order = 6,
-                        int fft_ranks = 0);
+    explicit KSpacePPPM(double alpha, double grid_spacing = 1.0, int order = 6, int fft_ranks = 0);
     /// @brief Construct on an explicit mesh.
     /// @param alpha Ewald α (Å⁻¹), > 0.
     /// @param mesh Grid points per axis (count), each > 0; raised to sizes with
@@ -192,14 +194,12 @@ class KSpacePPPM : public cpu::KSpace {
     /// @param order, fft_ranks As for the spacing constructor.
     /// @throws std::invalid_argument as the spacing constructor, and on a
     ///         non-positive mesh entry.
-    KSpacePPPM(double alpha, std::array<int, 3> mesh, int order = 6,
-               int fft_ranks = 0);
+    KSpacePPPM(double alpha, std::array<int, 3> mesh, int order = 6, int fft_ranks = 0);
     /// @brief Assign and gather charges at implicit TIP4P sites.
     /// @param pair Real evaluator supplying geometry and inverse splitting length by value.
     /// @param mesh Periodic grid dimensions in points.
     /// @param order Assignment order.
-    KSpacePPPM(const PairLJCutTip4pLong& pair, std::array<int, 3> mesh,
-               int order = 5);
+    KSpacePPPM(const PairLJCutTip4pLong& pair, std::array<int, 3> mesh, int order = 5);
     bool requires_tag_index() const override { return bool(sites_); }
     ~KSpacePPPM() override;
 
@@ -215,11 +215,10 @@ class KSpacePPPM : public cpu::KSpace {
     /// `long_range_contract().alpha` for the real-space `CoulLong`.
     /// @throws std::invalid_argument / std::runtime_error from
     ///         `pppm_from_accuracy`.
-    static KSpacePPPM from_accuracy(const longrange::PppmAccuracyRequest& req,
-                                    int fft_ranks = 0) {
+    static KSpacePPPM from_accuracy(const longrange::PppmAccuracyRequest& req, int fft_ranks = 0)
+    {
         const auto r = longrange::pppm_from_accuracy(req);
-        return KSpacePPPM(r.alpha, {r.mesh[0], r.mesh[1], r.mesh[2]}, r.order,
-                          fft_ranks);
+        return KSpacePPPM(r.alpha, {r.mesh[0], r.mesh[1], r.mesh[2]}, r.order, fft_ranks);
     }
 
     /// @brief Mesh of the last grid setup; zero before build().
@@ -227,12 +226,12 @@ class KSpacePPPM : public cpu::KSpace {
     std::array<int, 3> mesh() const noexcept { return {K_[0], K_[1], K_[2]}; }
 
     std::string name() const override { return "pppm"; }
-    LongRangeContract long_range_contract() const override {
-        return {
-            LongRangeRole::ReciprocalSpace, alpha_,   AccReal(0), AccReal(0),
-            {oxygen_, hydrogen_, b_},       isolated_};
+    LongRangeContract long_range_contract() const override
+    {
+        return {LongRangeRole::ReciprocalSpace, alpha_, AccReal(0), AccReal(0), {oxygen_, hydrogen_, b_}, isolated_};
     }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::force, 100)};
     }
 
@@ -268,7 +267,8 @@ class KSpacePPPM : public cpu::KSpace {
     // Message extents are inclusive cell boxes **in the executing side's
     // own indexing** (brick: unwrapped out-range coords; slab: global
     // coords); wire order is x-outer / y-mid / z-inner.
-    struct GridMsg {
+    struct GridMsg
+    {
         int proc = -1; ///< partner cart rank
         int xlo = 0, xhi = 0;
         int ylo = 0, yhi = 0;
@@ -276,7 +276,8 @@ class KSpacePPPM : public cpu::KSpace {
         int bufloc = 0; ///< offset into the direction's buffer [doubles]
         int size = 0;   ///< extent volume [doubles]
     };
-    struct GridPlan {
+    struct GridPlan
+    {
         std::vector<GridMsg> sends;
         std::vector<GridMsg> recvs;
         /// Self overlaps (periodic images / slab-on-same-rank), moved by
@@ -294,17 +295,13 @@ class KSpacePPPM : public cpu::KSpace {
     /// @brief Owned cells and the ghost-extended brick of the rank at @p coords
     /// in a uniform @p dims processor grid. @p dist_cells is the drift
     /// distance, half the neighbor skin, in grid cells per axis.
-    void setup_brick_partition_(const int (&coords)[3], const int (&dims)[3],
-                                const double (&dist_cells)[3]);
+    void setup_brick_partition_(const int (&coords)[3], const int (&dims)[3], const double (&dist_cells)[3]);
     /// @brief Re-partition the brick for the decomposition, re-deriving the
     /// drift distance (and dropping the grid plans) only when the mesh, the
     /// processor grid or the neighbor skin changed — the same on every rank.
-    void partition_for_decomposition_(const int (&coords)[3],
-                                      const int (&dims)[3], double skin,
-                                      const Mat3& inv_cell);
+    void partition_for_decomposition_(const int (&coords)[3], const int (&dims)[3], double skin, const Mat3& inv_cell);
     /// @brief Stencil start and θ of every owned atom (centred stencil).
-    void fill_stencils_(const StorageReal* x, const StorageReal* y,
-                        const StorageReal* z, int n_local,
+    void fill_stencils_(const StorageReal* x, const StorageReal* y, const StorageReal* z, int n_local,
                         const Mat3& inv_cell);
     /// @brief Image-map every atom's stencil into the contiguous brick.
     /// @return Empty, or the error for an atom that drifted beyond the ghost
@@ -320,8 +317,8 @@ class KSpacePPPM : public cpu::KSpace {
     /// of overwriting. `nfield` bricks travel in one message per partner (all
     /// three field bricks in one message); brick `c` starts at
     /// `data + c * stride` [doubles].
-    void run_grid_plan_(const GridPlan& plan, MPI_Comm comm, int tag_base,
-                        double* data, std::size_t stride, bool add, int nfield);
+    void run_grid_plan_(const GridPlan& plan, MPI_Comm comm, int tag_base, double* data, std::size_t stride, bool add,
+                        int nfield);
 #endif
 
     std::unique_ptr<internal::Tip4pSites> sites_;
@@ -364,8 +361,7 @@ class KSpacePPPM : public cpu::KSpace {
     /// full-mesh arm's `field_brick_`.
     std::vector<double> field_full_;
     std::vector<std::complex<double>> work_;
-    std::vector<std::complex<double>>
-        density_; ///< ρ̂/V kept across the 3 ik solves
+    std::vector<std::complex<double>> density_; ///< ρ̂/V kept across the 3 ik solves
     /// Folded half-spectrum tables (`longrange::pppm_half_mode`), full
     /// K0×K1×n2c: energy weight, three ik planes, six virial planes.
     std::vector<double> green_;
@@ -428,9 +424,9 @@ class KSpacePPPM : public cpu::KSpace {
     /// @brief Flat index into brick_ for global (ix,iy,iz) in out-range.
     /// z-fastest, matching the FFT layout so remap/halo rows are contiguous
     /// runs.
-    int brick_index_(int ix, int iy, int iz) const noexcept {
-        return ((ix - nxlo_out_) * nyl_ + (iy - nylo_out_)) * nzl_
-               + (iz - nzlo_out_);
+    int brick_index_(int ix, int iy, int iz) const noexcept
+    {
+        return ((ix - nxlo_out_) * nyl_ + (iy - nylo_out_)) * nzl_ + (iz - nzlo_out_);
     }
 };
 

@@ -7,11 +7,15 @@
 #include "atomiverse/cpu/scf/mp2.h"
 #include "atomiverse/cpu/scf/slater_determinant.h" // SlaterDeterminant
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
-namespace internal {
+namespace internal
+{
 class ExactJK;
 }
 
@@ -30,10 +34,8 @@ class ExactJK;
 /// @param cached_jk Optional RHF or RKS cache for the same geometry and AO basis.
 /// @return MP2 correlation and total energies [Hartree]; unscaled OS/SS on
 ///         `e_corr_os` / `e_corr_ss`.
-MP2Result mp2_energy(const internal::IntegralView& ints,
-                     const SlaterDeterminant& det, double e_scf_ha,
-                     int n_frozen = 0, double os_scale = 1.0,
-                     double ss_scale = 1.0,
+MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
+                     int n_frozen = 0, double os_scale = 1.0, double ss_scale = 1.0,
                      const internal::ExactJK* cached_jk = nullptr);
 
 /// @brief Unrestricted canonical MP2 (UMP2) on a UHF/UKS-style reference.
@@ -63,10 +65,8 @@ MP2Result mp2_energy(const internal::IntegralView& ints,
 /// @param ss_scale Same-spin scale (dimensionless).
 /// @param cached_jk Optional UHF Coulomb cache for this geometry and basis.
 /// @return UMP2 correlation and total energies [Hartree].
-MP2Result ump2_energy(const internal::IntegralView& ints,
-                      const SlaterDeterminant& det, double e_scf_ha,
-                      double os_scale = 1.0, double ss_scale = 1.0,
-                      const internal::ExactJK* cached_jk = nullptr);
+MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
+                      double os_scale = 1.0, double ss_scale = 1.0, const internal::ExactJK* cached_jk = nullptr);
 
 /// @brief ROHF-MP2: UMP2 on ROHF spatial MOs with semi-canonical spin-Fock
 ///        diagonal orbital energies
@@ -86,10 +86,8 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
 /// @param ss_scale Same-spin scale (dimensionless).
 /// @param cached_jk Optional converged Coulomb cache for the shared UMP2 transform.
 /// @return ROMP2 correlation and total energies [Hartree].
-MP2Result romp2_energy(const internal::IntegralView& ints,
-                       const SlaterDeterminant& det, const RealMatrix& F_alpha,
-                       const RealMatrix& F_beta, double e_scf_ha,
-                       double os_scale = 1.0, double ss_scale = 1.0,
+MP2Result romp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, const RealMatrix& F_alpha,
+                       const RealMatrix& F_beta, double e_scf_ha, double os_scale = 1.0, double ss_scale = 1.0,
                        const internal::ExactJK* cached_jk = nullptr);
 
 /// @brief Closed-shell RI-MP2 correlation energy via Coulomb-metric density
@@ -110,10 +108,8 @@ MP2Result romp2_energy(const internal::IntegralView& ints,
 /// @param os_scale Opposite-spin scale (dimensionless; default 1).
 /// @param ss_scale Same-spin scale (dimensionless; default 1).
 /// @return MP2Result with RI (ia|jb)≈Σ_P B_ia^P B_jb^P [Hartree].
-MP2Result ri_mp2_energy(const internal::IntegralView& ints,
-                        const SlaterDeterminant& det, double e_scf_ha,
-                        const RealMatrix& B, int n_frozen = 0,
-                        double os_scale = 1.0, double ss_scale = 1.0);
+MP2Result ri_mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
+                        const RealMatrix& B, int n_frozen = 0, double os_scale = 1.0, double ss_scale = 1.0);
 
 } // namespace scf
 } // namespace cpu

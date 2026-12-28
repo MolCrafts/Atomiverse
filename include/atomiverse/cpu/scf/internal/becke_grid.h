@@ -6,29 +6,29 @@
 #include <array>
 #include <cstddef>
 
-namespace ATV::cpu::scf::internal {
+namespace ATV::cpu::scf::internal
+{
 
 // Geometry belongs to a call, rather than to any thread or global cache.
 // Atomic quadrature templates are reused per element within raw_points().
-class BeckeGrid {
+class BeckeGrid
+{
   public:
     BeckeGrid(const native::Atom* atoms, int natm, GridLevel level);
 
     // Untranslated, unpartitioned quadrature indexed by atomic number.
     using AtomicTemplates = std::array<std::vector<GridPoint>, 87>;
-    AtomicTemplates atomic_templates(int n_radial = 50,
-                                     int n_angular = 110) const;
+    AtomicTemplates atomic_templates(int n_radial = 50, int n_angular = 110) const;
 
     // Includes every signed/zero point in parent/radial/Lebedev order.
-    std::vector<GridPoint> raw_points(int n_radial = 50,
-                                      int n_angular = 110) const;
+    std::vector<GridPoint> raw_points(int n_radial = 50, int n_angular = 110) const;
 
     // Point-major [point][atom][xyz], including signed volume and parent motion.
     // Optional normalized_weights is dimensionless, before signed volume.
-    void response(const GridPoint* points, std::size_t count, double* dw,
-                  double* normalized_weights = nullptr) const;
+    void response(const GridPoint* points, std::size_t count, double* dw, double* normalized_weights = nullptr) const;
 
-    struct Pair {
+    struct Pair
+    {
         int a, b;
         double distance, inverse, inverse3, adjustment;
         std::array<double, 3> delta;

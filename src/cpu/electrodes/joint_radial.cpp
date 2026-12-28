@@ -1,21 +1,22 @@
 #include "atomiverse/cpu/electrodes/internal/joint_radial.h"
 #include <cmath>
 #include <numbers>
-namespace ATV::cpu::electrodes::internal {
-JointRadial::JointRadial(double r, double beta, double gamma, double damping) {
+namespace ATV::cpu::electrodes::internal
+{
+JointRadial::JointRadial(double r, double beta, double gamma, double damping)
+{
     constexpr double norm = 2 * std::numbers::inv_sqrtpi;
-    if (!r) {
+    if (!r)
+    {
         value = norm * (gamma - beta);
-        charge_gradient = gradient =
-            2 * norm * (beta * beta * beta - gamma * gamma * gamma) / 3;
+        charge_gradient = gradient = 2 * norm * (beta * beta * beta - gamma * gamma * gamma) / 3;
         hessian = third = 0; // multiplied by displacement
         return;
     }
     double s = 1 / (r * r);
     value = charge_gradient = hessian = third = 0;
     auto add = [&](double b, double sign) {
-        double g = norm * b * std::exp(-b * b * r * r),
-               v = std::erfc(b * r) / r;
+        double g = norm * b * std::exp(-b * b * r * r), v = std::erfc(b * r) / r;
         double p = -(v + g) * s, q = (-3 * p + 2 * b * b * g) * s;
         value += sign * v;
         charge_gradient += sign * p;
@@ -26,7 +27,8 @@ JointRadial::JointRadial(double r, double beta, double gamma, double damping) {
     if (gamma)
         add(gamma, -1);
     gradient = charge_gradient;
-    if (damping) {
+    if (damping)
+    {
         double z = damping * r * r * r, e = std::exp(-z) * s / r;
         gradient += e;
         hessian -= 3 * (1 + z) * e * s;

@@ -19,13 +19,16 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace atv_test {
-namespace potentials {
+namespace atv_test
+{
+namespace potentials
+{
 
 /// @brief Four-atom backbone with one bond chain, two angles, one dihedral
 ///        and one improper, in an off-trans geometry (cos φ != -1,
 ///        sin φ != 0).
-inline ATV::cpu::Frame make_perturbed_butane() {
+inline ATV::cpu::Frame make_perturbed_butane()
+{
     using namespace ATV;
     cpu::Frame frame(4);
     frame.span(kAtom_x)[0] = 0.0;
@@ -40,7 +43,8 @@ inline ATV::cpu::Frame make_perturbed_butane() {
     frame.span(kAtom_x)[3] = 3.5;
     frame.span(kAtom_y)[3] = 1.1;
     frame.span(kAtom_z)[3] = 0.4;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         frame.span(kAtom_mass)[i] = 14.0;
         frame.span(kAtom_type)[i] = 0;
     }
@@ -48,10 +52,12 @@ inline ATV::cpu::Frame make_perturbed_butane() {
 
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, frame.nlocal());
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < 3; ++k)
+    {
         frame.add_bond(k, k + 1, 0);
     }
-    for (int k = 0; k < 2; ++k) {
+    for (int k = 0; k < 2; ++k)
+    {
         frame.add_angle(k, k + 1, k + 2, 0);
     }
     frame.add_dihedral(0, 1, 2, 3, 0);
@@ -62,11 +68,12 @@ inline ATV::cpu::Frame make_perturbed_butane() {
 
 /// @brief Analytic force on atom `atom_idx`, axis `axis` (0=x, 1=y, 2=z),
 ///        after running `launch` on a freshly-zeroed-force copy of `frame`.
-inline double analytic_force(ATV::cpu::Frame frame,
-                             std::function<void(ATV::cpu::Frame&)> launch,
-                             int atom_idx, int axis) {
+inline double analytic_force(ATV::cpu::Frame frame, std::function<void(ATV::cpu::Frame&)> launch, int atom_idx,
+                             int axis)
+{
     using namespace ATV;
-    for (int i = 0; i < frame.nlocal(); ++i) {
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
         frame.span(kAtom_fx)[i] = 0;
         frame.span(kAtom_fy)[i] = 0;
         frame.span(kAtom_fz)[i] = 0;
@@ -81,12 +88,13 @@ inline double analytic_force(ATV::cpu::Frame frame,
 }
 
 /// @brief Central-difference estimate of dE/dx[atom, axis].
-inline double fd_gradient(ATV::cpu::Frame frame,
-                          std::function<void(ATV::cpu::Frame&)> launch,
-                          int atom_idx, int axis, double h) {
+inline double fd_gradient(ATV::cpu::Frame frame, std::function<void(ATV::cpu::Frame&)> launch, int atom_idx, int axis,
+                          double h)
+{
     using namespace ATV;
     auto eval = [&](cpu::Frame& f) {
-        for (int i = 0; i < f.nlocal(); ++i) {
+        for (int i = 0; i < f.nlocal(); ++i)
+        {
             f.span(kAtom_fx)[i] = 0;
             f.span(kAtom_fy)[i] = 0;
             f.span(kAtom_fz)[i] = 0;
@@ -95,9 +103,7 @@ inline double fd_gradient(ATV::cpu::Frame frame,
         launch(f);
         return f.meta.get(kEnergy);
     };
-    auto pos = (axis == 0)   ? frame.span(kAtom_x)
-               : (axis == 1) ? frame.span(kAtom_y)
-                             : frame.span(kAtom_z);
+    auto pos = (axis == 0) ? frame.span(kAtom_x) : (axis == 1) ? frame.span(kAtom_y) : frame.span(kAtom_z);
     const double orig = pos[atom_idx];
     pos[atom_idx] = orig + h;
     const double e_plus = eval(frame);
@@ -111,8 +117,8 @@ inline double fd_gradient(ATV::cpu::Frame frame,
 ///        equals minus the central-difference gradient of its energy on
 ///        `make_perturbed_butane()`, within `tol`.
 template <class Make>
-void expect_force_matches_energy_gradient(const std::string& label, Make make,
-                                          double tol) {
+void expect_force_matches_energy_gradient(const std::string& label, Make make, double tol)
+{
     using namespace ATV;
     auto launch = [&make](cpu::Frame& f) {
         cpu::Context ctx;
@@ -125,14 +131,15 @@ void expect_force_matches_energy_gradient(const std::string& label, Make make,
     };
     auto frame = make_perturbed_butane();
     const double h = 1.0e-4;
-    for (int a = 0; a < frame.nlocal(); ++a) {
-        for (int d = 0; d < 3; ++d) {
+    for (int a = 0; a < frame.nlocal(); ++a)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
             const double f_analytic = analytic_force(frame, launch, a, d);
             const double grad = fd_gradient(frame, launch, a, d, h);
             // Analytic force = -grad; compare.
             EXPECT_NEAR(f_analytic, -grad, tol)
-                << label << " atom " << a << " axis " << d
-                << "  analytic=" << f_analytic << "  -grad=" << -grad;
+                << label << " atom " << a << " axis " << d << "  analytic=" << f_analytic << "  -grad=" << -grad;
         }
     }
 }

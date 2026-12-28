@@ -7,14 +7,19 @@
 
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
+namespace internal
+{
 
 /// @brief Assembles V_eff(G) and FFTs it to the real-space grid V_eff(r)
 ///        for the FFT-based H·ψ application in the Davidson solver.
-class VeffBuilder {
+class VeffBuilder
+{
   public:
     /// @brief Size scratch to the workspace's FFT grid (idempotent).
     void prepare(const PWWorkspace& ws);

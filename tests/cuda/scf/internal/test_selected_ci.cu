@@ -8,43 +8,45 @@
 #include <thrust/copy.h>
 #include <thrust/device_vector.h>
 
-namespace {
+namespace
+{
 constexpr std::uint64_t mask = 0x80201000000015ULL;
-__global__ void signs(int* out) {
+__global__ void signs(int* out)
+{
     int i = blockIdx.x, a = threadIdx.x;
     if ((mask >> i & 1) && !(mask >> a & 1))
         out[i * 56 + a] = ATV::cuda::scf::internal::excitation_sign(mask, i, a);
 }
 } // namespace
 
-TEST(SelectedCI, ExcitationSignMatchesCpuAcrossWordBoundary) {
+TEST(SelectedCI, ExcitationSignMatchesCpuAcrossWordBoundary)
+{
     int* device = nullptr;
     int host[56 * 56];
     ASSERT_EQ(ATV::cuda::device_malloc(&device, sizeof(host)), cudaSuccess);
     signs<<<56, 56>>>(device);
-    auto status =
-        cudaMemcpy(host, device, sizeof(host), cudaMemcpyDeviceToHost);
+    auto status = cudaMemcpy(host, device, sizeof(host), cudaMemcpyDeviceToHost);
     EXPECT_EQ(cudaFree(device), cudaSuccess);
     ASSERT_EQ(status, cudaSuccess);
     for (int i = 0; i < 56; ++i)
         for (int a = 0; a < 56; ++a)
             if ((mask >> i & 1) && !(mask >> a & 1))
-                EXPECT_EQ(host[i * 56 + a],
-                          ATV::cpu::scf::jw_single_sign(mask, i, a));
+                EXPECT_EQ(host[i * 56 + a], ATV::cpu::scf::jw_single_sign(mask, i, a));
 }
 
-namespace {
-__global__ void select_parent(const double* g, double weight, double cutoff,
-                              std::uint64_t* out) {
+namespace
+{
+__global__ void select_parent(const double* g, double weight, double cutoff, std::uint64_t* out)
+{
     // Both singles clear the screen independently of the ordered double.
     double maxima[16]{};
     maxima[2 * 4 + 1] = maxima[3 * 4 + 1] = 1.;
-    ATV::cuda::scf::internal::emit_candidates(3, 4, 2, g, maxima, weight,
-                                              cutoff, out);
+    ATV::cuda::scf::internal::emit_candidates(3, 4, 2, g, maxima, weight, cutoff, out);
 }
 } // namespace
 
-TEST(SelectedCI, EmitCandidatesMatchesCpuAtWeightedDoubleCutoff) {
+TEST(SelectedCI, EmitCandidatesMatchesCpuAtWeightedDoubleCutoff)
+{
     using namespace ATV::cpu::scf;
     RHF hf{BasisSet::STO3G};
     SelectedCI method{hf};
@@ -54,7 +56,8 @@ TEST(SelectedCI, EmitCandidatesMatchesCpuAtWeightedDoubleCutoff) {
     g(2, 1, 2, 0) = g(3, 1, 2, 0) = 2.;
     constexpr double weight = 0.5;
     constexpr auto unused = ~std::uint64_t{0};
-    for (double integral : {0.75, 1., 1.25}) {
+    for (double integral : {0.75, 1., 1.25})
+    {
         SCOPED_TRACE(integral);
         g(2, 1, 3, 0) = integral;
         internal::SelectedSpace cpu(method, h, g, 2);
@@ -64,8 +67,7 @@ TEST(SelectedCI, EmitCandidatesMatchesCpuAtWeightedDoubleCutoff) {
         thrust::device_vector<double> eri(g.data(), g.data() + g.size());
         // One parent, four possible singles and one double.
         thrust::device_vector<std::uint64_t> keys(6, unused);
-        select_parent<<<1, 128>>>(thrust::raw_pointer_cast(eri.data()), weight,
-                                  method.select_cutoff,
+        select_parent<<<1, 128>>>(thrust::raw_pointer_cast(eri.data()), weight, method.select_cutoff,
                                   thrust::raw_pointer_cast(keys.data()));
         ASSERT_EQ(cudaGetLastError(), cudaSuccess);
         std::vector<std::uint64_t> emitted(keys.size());

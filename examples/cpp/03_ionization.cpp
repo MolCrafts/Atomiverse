@@ -18,7 +18,8 @@
 
 using namespace ATV;
 
-int main() {
+int main()
+{
     cpu::Frame frame = examples::water();
 
     cpu::scf::RHF neutral{cpu::scf::BasisSet::STO3G, /*charge=*/0,
@@ -28,19 +29,16 @@ int main() {
     using Spin = cpu::scf::SlaterDeterminant::Spin;
     const auto& det = neutral.determinant();
     const int homo = det.n_electrons(Spin::alpha) - 1;
-    const double koopmans_ev =
-        -det.orbital_energies(Spin::alpha)(homo) * units::kHartreeInEv;
+    const double koopmans_ev = -det.orbital_energies(Spin::alpha)(homo) * units::kHartreeInEv;
 
     // H2O+ has 9 electrons: 5 alpha, 4 beta.
     cpu::scf::UHF cation{cpu::scf::BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/4,
                          /*charge=*/1};
     cation.tol = 1e-10;
     cation.calc_energy(frame);
-    const double delta_scf_ev =
-        (cation.energy() - neutral.energy()) * units::kHartreeInEv;
+    const double delta_scf_ev = (cation.energy() - neutral.energy()) * units::kHartreeInEv;
 
-    std::cout << std::fixed << std::setprecision(4)
-              << "H2O / STO-3G vertical ionization energy\n"
+    std::cout << std::fixed << std::setprecision(4) << "H2O / STO-3G vertical ionization energy\n"
               << "Koopmans (-e_HOMO) : " << koopmans_ev << " eV\n"
               << "Delta-SCF          : " << delta_scf_ev << " eV\n";
     return (neutral.converged() && cation.converged()) ? 0 : 1;

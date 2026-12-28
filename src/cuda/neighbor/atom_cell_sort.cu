@@ -23,19 +23,21 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace ATV::cuda::md::nlist {
+namespace ATV::cuda::md::nlist
+{
 
-namespace {
+namespace
+{
 
 // Identical to atom cell_of convention (same wrap + clamp + linearization:
 // cell = (cx*dy + cy)*dz + cz, cx slowest / cz fastest). Reads the primary
 // coordinate; the key math is force_t scratch.
-__device__ __forceinline__ int sort_cell_of(pos_t x, pos_t y, pos_t z,
-                                            force_t Lx, force_t Ly, force_t Lz,
-                                            int dx, int dy, int dz,
-                                            bool periodic) {
+__device__ __forceinline__ int sort_cell_of(pos_t x, pos_t y, pos_t z, force_t Lx, force_t Ly, force_t Lz, int dx,
+                                            int dy, int dz, bool periodic)
+{
     force_t fx = x / Lx, fy = y / Ly, fz = z / Lz;
-    if (periodic) {
+    if (periodic)
+    {
         fx -= floor(fx);
         fy -= floor(fy);
         fz -= floor(fz);
@@ -49,54 +51,54 @@ __device__ __forceinline__ int sort_cell_of(pos_t x, pos_t y, pos_t z,
     return (cx * dy + cy) * dz + cz;
 }
 
-__global__ void
-compute_cell_key_k(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
-                   const pos_t* __restrict__ z, int n,
-                   const int* __restrict__ row_counts, force_t Lx, force_t Ly,
-                   force_t Lz, int dx, int dy, int dz, bool periodic,
-                   int* __restrict__ key, int* __restrict__ perm) {
+__global__ void compute_cell_key_k(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
+                                   const pos_t* __restrict__ z, int n, const int* __restrict__ row_counts, force_t Lx,
+                                   force_t Ly, force_t Lz, int dx, int dy, int dz, bool periodic, int* __restrict__ key,
+                                   int* __restrict__ perm)
+{
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
     perm[i] = i;
     // Rows past the device owned count keep their place: the largest key
     // sorts them, stably, after every owned row.
-    if (row_counts != nullptr && i >= row_counts[0]) {
+    if (row_counts != nullptr && i >= row_counts[0])
+    {
         key[i] = INT_MAX;
         return;
     }
     key[i] = sort_cell_of(x[i], y[i], z[i], Lx, Ly, Lz, dx, dy, dz, periodic);
 }
 
-struct RowPermutation {
+struct RowPermutation
+{
     const int* order;
     int cols;
-    __device__ std::size_t operator()(std::size_t i) const {
+    __device__ std::size_t operator()(std::size_t i) const
+    {
         return static_cast<std::size_t>(order[i / cols]) * cols + i % cols;
     }
 };
 
 // Stage then copy back: Thrust gather cannot overlap its input and output.
 template <typename T>
-void permute_rows(T* arr, const int* order, int n, int cols,
-                  DeviceVector<T>& stage, cudaStream_t stream) {
+void permute_rows(T* arr, const int* order, int n, int cols, DeviceVector<T>& stage, cudaStream_t stream)
+{
     if (arr == nullptr || n == 0 || cols == 0)
         return;
     const std::size_t count = static_cast<std::size_t>(n) * cols;
     if (stage.size() < count)
         stage.resize(count);
-    const auto map = thrust::make_transform_iterator(
-        thrust::counting_iterator<std::size_t>(0), RowPermutation{order, cols});
-    thrust::gather(thrust::cuda::par_nosync.on(stream), map, map + count, arr,
-                   stage.data());
-    ATV_CUDA_CHECK(cudaMemcpyAsync(arr, stage.data(), count * sizeof(T),
-                                   cudaMemcpyDeviceToDevice, stream));
+    const auto map =
+        thrust::make_transform_iterator(thrust::counting_iterator<std::size_t>(0), RowPermutation{order, cols});
+    thrust::gather(thrust::cuda::par_nosync.on(stream), map, map + count, arr, stage.data());
+    ATV_CUDA_CHECK(cudaMemcpyAsync(arr, stage.data(), count * sizeof(T), cudaMemcpyDeviceToDevice, stream));
 }
 
 } // namespace
 
-void apply_permutation_owned(Frame& frame, const int* order, int n,
-                             AtomCellSortBuffers& buf, cudaStream_t stream) {
+void apply_permutation_owned(Frame& frame, const int* order, int n, AtomCellSortBuffers& buf, cudaStream_t stream)
+{
     if (n <= 0)
         return;
     auto& a = frame.atoms;
@@ -129,27 +131,23 @@ void apply_permutation_owned(Frame& frame, const int* order, int n,
     permute_rows(a.bond_type, order, n, a.bond_per_atom, buf.stage_i, stream);
 
     permute_rows(a.num_angle, order, n, 1, buf.stage_i, stream);
-    permute_rows(a.angle_atom, order, n, 2 * a.angle_per_atom, buf.stage_i64,
-                 stream);
+    permute_rows(a.angle_atom, order, n, 2 * a.angle_per_atom, buf.stage_i64, stream);
     permute_rows(a.angle_type, order, n, a.angle_per_atom, buf.stage_i, stream);
 
     permute_rows(a.num_dihedral, order, n, 1, buf.stage_i, stream);
-    permute_rows(a.dihedral_atom, order, n, 3 * a.dihedral_per_atom,
-                 buf.stage_i64, stream);
-    permute_rows(a.dihedral_type, order, n, a.dihedral_per_atom, buf.stage_i,
-                 stream);
+    permute_rows(a.dihedral_atom, order, n, 3 * a.dihedral_per_atom, buf.stage_i64, stream);
+    permute_rows(a.dihedral_type, order, n, a.dihedral_per_atom, buf.stage_i, stream);
 
     permute_rows(a.nspecial, order, n, 3, buf.stage_i, stream);
     permute_rows(a.special, order, n, a.maxspecial, buf.stage_i64, stream);
 }
 
-void cell_sort_owned(Frame& frame, geom_t Lx, geom_t Ly, geom_t Lz, int dx,
-                     int dy, int dz, bool periodic, AtomCellSortBuffers& buf,
-                     cudaStream_t stream) {
+void cell_sort_owned(Frame& frame, geom_t Lx, geom_t Ly, geom_t Lz, int dx, int dy, int dz, bool periodic,
+                     AtomCellSortBuffers& buf, cudaStream_t stream)
+{
     // A device-decided owned count (`row_counts`) sorts every reserved row;
     // the rows past it map to themselves.
-    const int n =
-        frame.row_counts != nullptr ? frame.capacity_ : frame.n_local();
+    const int n = frame.row_counts != nullptr ? frame.capacity_ : frame.n_local();
     if (n <= 0)
         return;
 
@@ -169,10 +167,9 @@ void cell_sort_owned(Frame& frame, geom_t Lx, geom_t Ly, geom_t Lz, int dx,
     {
         int block = ATV::cuda::kDefaultBlock;
         int grid = (n + block - 1) / block;
-        compute_cell_key_k<<<grid, block, 0, stream>>>(
-            frame.atoms.x, frame.atoms.y, frame.atoms.z, n, frame.row_counts,
-            force_t(Lx), force_t(Ly), force_t(Lz), dx, dy, dz, periodic,
-            buf.cell_key.data(), buf.perm.data());
+        compute_cell_key_k<<<grid, block, 0, stream>>>(frame.atoms.x, frame.atoms.y, frame.atoms.z, n, frame.row_counts,
+                                                       force_t(Lx), force_t(Ly), force_t(Lz), dx, dy, dz, periodic,
+                                                       buf.cell_key.data(), buf.perm.data());
         ATV_CUDA_CHECK(cudaGetLastError());
     }
 
@@ -180,23 +177,19 @@ void cell_sort_owned(Frame& frame, geom_t Lx, geom_t Ly, geom_t Lz, int dx,
     //    Keys are cell indices in [0, dx*dy*dz); 32-bit keys, full range.
     {
         size_t needed = 0;
-        cub::DeviceRadixSort::SortPairs(
-            nullptr, needed, buf.cell_key.data(), buf.cell_key_out.data(),
-            buf.perm.data(), buf.perm_out.data(), n, 0, 32, stream);
+        cub::DeviceRadixSort::SortPairs(nullptr, needed, buf.cell_key.data(), buf.cell_key_out.data(), buf.perm.data(),
+                                        buf.perm_out.data(), n, 0, 32, stream);
         if (needed > buf.sort_temp.capacity())
             buf.sort_temp.resize(needed);
         size_t avail = buf.sort_temp.capacity();
-        cub::DeviceRadixSort::SortPairs(
-            buf.sort_temp.data(), avail, buf.cell_key.data(),
-            buf.cell_key_out.data(), buf.perm.data(), buf.perm_out.data(), n, 0,
-            32, stream);
+        cub::DeviceRadixSort::SortPairs(buf.sort_temp.data(), avail, buf.cell_key.data(), buf.cell_key_out.data(),
+                                        buf.perm.data(), buf.perm_out.data(), n, 0, 32, stream);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
 
     // 3. inverse[perm[k]] = k using Thrust scatter on the caller's stream.
     const thrust::counting_iterator<int> indices(0);
-    thrust::scatter(thrust::cuda::par_nosync.on(stream), indices, indices + n,
-                    buf.perm_out.data(), buf.inverse.data());
+    thrust::scatter(thrust::cuda::par_nosync.on(stream), indices, indices + n, buf.perm_out.data(), buf.inverse.data());
 
     // 4. gather every per-atom array through perm_out (row k <- old perm_out[k]).
     apply_permutation_owned(frame, buf.perm_out.data(), n, buf, stream);

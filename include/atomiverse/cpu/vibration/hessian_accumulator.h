@@ -25,16 +25,20 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV
+{
+namespace cpu
+{
+namespace vib
+{
 
 /// @brief Structural component that assembles Hessian rows by central
 ///        differencing the evaluator-produced forces.
 ///
 /// Role is the default (required). `cpu::vib::Hessian` identifies this
 /// component by `provides_hessian()` at build-time validation.
-class HessianAccumulator : public cpu::Component {
+class HessianAccumulator : public cpu::Component
+{
   public:
     /// @brief Construct bound to a driver-owned workspace.
     /// @param ws Non-owning pointer to the shared Hessian workspace.
@@ -46,13 +50,15 @@ class HessianAccumulator : public cpu::Component {
 
     /// @brief Default binding: `vib::Phase::accumulate` @ 0.
     /// @return Single binding placing this at the accumulate phase.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::vib::Phase::accumulate, 0)};
     }
 
     /// @brief Store `+h` forces or write a central-difference Hessian row.
     /// @param ctx Launch context; `ctx.step` is the displacement index `s`.
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         const int n = ws_->n_atoms;
         const int dim = 3 * n;
         const int s = ctx.step;
@@ -64,27 +70,29 @@ class HessianAccumulator : public cpu::Component {
         const AccReal* __restrict sp_fy = ctx.frame.span(kAtom_fy);
         const AccReal* __restrict sp_fz = ctx.frame.span(kAtom_fz);
 
-        if (s % 2 == 0) {
+        if (s % 2 == 0)
+        {
             // +h evaluation: snapshot the force vector for later pairing.
-            for (int i = 0; i < n; ++i) {
+            for (int i = 0; i < n; ++i)
+            {
                 ws_->f_plus[3 * i + 0] = sp_fx[i];
                 ws_->f_plus[3 * i + 1] = sp_fy[i];
                 ws_->f_plus[3 * i + 2] = sp_fz[i];
             }
-        } else {
+        }
+        else
+        {
             // -h evaluation: write Hessian row for coordinate c = s/2.
             const int coord = s / 2;
             const double inv_2h = 1.0 / (2.0 * kHessianStepAngstrom);
-            for (int j = 0; j < n; ++j) {
+            for (int j = 0; j < n; ++j)
+            {
                 const double fmx = sp_fx[j];
                 const double fmy = sp_fy[j];
                 const double fmz = sp_fz[j];
-                ws_->hessian(coord, 3 * j + 0) =
-                    -(ws_->f_plus[3 * j + 0] - fmx) * inv_2h;
-                ws_->hessian(coord, 3 * j + 1) =
-                    -(ws_->f_plus[3 * j + 1] - fmy) * inv_2h;
-                ws_->hessian(coord, 3 * j + 2) =
-                    -(ws_->f_plus[3 * j + 2] - fmz) * inv_2h;
+                ws_->hessian(coord, 3 * j + 0) = -(ws_->f_plus[3 * j + 0] - fmx) * inv_2h;
+                ws_->hessian(coord, 3 * j + 1) = -(ws_->f_plus[3 * j + 1] - fmy) * inv_2h;
+                ws_->hessian(coord, 3 * j + 2) = -(ws_->f_plus[3 * j + 2] - fmz) * inv_2h;
             }
         }
     }

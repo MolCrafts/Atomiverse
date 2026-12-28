@@ -9,10 +9,13 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/observer.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-namespace md {
+namespace md
+{
 class ConstPotBO;
 }
 
@@ -21,7 +24,8 @@ class ConstPotBO;
 /// Borrows a non-owning `ConstPotBO*` (caller keeps it alive). Samples
 /// the charge on group zero every `every` end_of_step launches.
 /// Both products and mean use only the last max_lag + 1 samples.
-class ChargeChargeAutocorr : public cpu::Observer {
+class ChargeChargeAutocorr : public cpu::Observer
+{
   public:
     /// @brief Allocate a finite charge history.
     /// @param conp Non-owning pointer to const-pot solver (must outlive this).
@@ -31,7 +35,8 @@ class ChargeChargeAutocorr : public cpu::Observer {
 
     std::string name() const override { return "charge_charge_autocorr"; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +30)};
     }
 

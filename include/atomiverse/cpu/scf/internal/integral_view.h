@@ -19,10 +19,14 @@
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/scf_enums.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 class ExactJK;
 
@@ -35,7 +39,8 @@ class ExactJK;
 /// **Every** storage field is a const reference (or ref-like) into method
 /// (or fill-temp) members so a view taken before environment writes still
 /// observes later mutations of Hcore / V_nuc / embed_charges / etc.
-struct IntegralView {
+struct IntegralView
+{
     const xt::xtensor<double, 2>& S;
     const xt::xtensor<double, 2>& T;
     const xt::xtensor<double, 2>& V;

@@ -15,7 +15,8 @@
 
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV::cpu::electronic {
+namespace ATV::cpu::electronic
+{
 
 /// @brief Fractional k-points of all strings along one reciprocal direction.
 ///
@@ -26,8 +27,7 @@ namespace ATV::cpu::electronic {
 /// @param k_string Points per string (≥ 2).
 /// @return Fractional k-points in [0, 1).
 /// @throws std::invalid_argument for an argument out of range.
-std::vector<std::array<double, 3>> string_kpoints(int dir, int k_perp,
-                                                  int k_string);
+std::vector<std::array<double, 3>> string_kpoints(int dir, int k_perp, int k_string);
 
 /// @brief Determinant by LU decomposition with partial pivoting.
 /// @param matrix Square matrix.
@@ -62,8 +62,7 @@ double average_string_phase(std::span<const double> phases);
 /// @param valences Ionic valence charges [e].
 /// @param closed_shell Whether every band holds two electrons.
 /// @return 1 or 2 [e].
-double polarization_quantum(std::span<const double> valences,
-                            bool closed_shell);
+double polarization_quantum(std::span<const double> valences, bool closed_shell);
 
 /// @brief Wrap a value into \((-q/2, q/2]\).
 /// @param p Value.

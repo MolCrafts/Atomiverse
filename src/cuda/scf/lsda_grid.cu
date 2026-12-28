@@ -10,20 +10,23 @@
 #include <atomiverse/cuda/device/compat/cuda/functional.h>
 #include <climits>
 
-namespace ATV::cuda::scf::internal {
-namespace {
+namespace ATV::cuda::scf::internal
+{
+namespace
+{
 using cpu::scf::GridLevel;
 using cpu::scf::GridPoint;
 using cpu::scf::XCGridBasis;
 using cpu::scf::internal::BeckeGrid;
 constexpr int B = XCGridBasis::kBlockSize;
-struct Parent {
+struct Parent
+{
     int atom, point;
 };
-__global__ void partition(GridPoint* raw, const GridPoint* templates,
-                          const Parent* parent, const BeckeGrid::Pair* pairs,
-                          int np, const double* xyz, int na, int count,
-                          double* dist, double* product, int* keep) {
+__global__ void partition(GridPoint* raw, const GridPoint* templates, const Parent* parent,
+                          const BeckeGrid::Pair* pairs, int np, const double* xyz, int na, int count, double* dist,
+                          double* product, int* keep)
+{
     int i = blockIdx.x * B + threadIdx.x;
     if (i >= count)
         return;
@@ -33,13 +36,14 @@ __global__ void partition(GridPoint* raw, const GridPoint* templates,
     p.x += xyz[3 * a];
     p.y += xyz[3 * a + 1];
     p.z += xyz[3 * a + 2];
-    for (int j = 0; j < na; ++j) {
-        double x = p.x - xyz[3 * j], y = p.y - xyz[3 * j + 1],
-               z = p.z - xyz[3 * j + 2];
+    for (int j = 0; j < na; ++j)
+    {
+        double x = p.x - xyz[3 * j], y = p.y - xyz[3 * j + 1], z = p.z - xyz[3 * j + 2];
         dist[j * count + i] = sqrt(x * x + y * y + z * z);
         product[j * count + i] = 1.;
     }
-    for (int k = 0; k < np; ++k) {
+    for (int k = 0; k < np; ++k)
+    {
         const auto& pair = pairs[k];
         int u = pair.a * count + i, v = pair.b * count + i;
         double m = (dist[u] - dist[v]) * pair.inverse;
@@ -57,18 +61,20 @@ __global__ void partition(GridPoint* raw, const GridPoint* templates,
     keep[i] = fabs(p.weight) > 1e-30;
 }
 
-__global__ void filter_points(const GridPoint* raw, const int* prefix,
-                              int count, GridPoint* points) {
+__global__ void filter_points(const GridPoint* raw, const int* prefix, int count, GridPoint* points)
+{
     int i = blockIdx.x * B + threadIdx.x;
     if (i < count && prefix[i + 1] != prefix[i])
         points[prefix[i]] = raw[i];
 }
 
-__global__ void evaluate(SCFWorkspace w, const GridPoint* points, int count,
-                         double* values, double* weights, int* active) {
+__global__ void evaluate(SCFWorkspace w, const GridPoint* points, int count, double* values, double* weights,
+                         int* active)
+{
     int col = blockIdx.x, ao = col % w.n, i = col / w.n * B + threadIdx.x;
     double value = 0;
-    if (i < count) {
+    if (i < count)
+    {
         auto p = points[i];
         if (ao == 0)
             weights[i] = p.weight;
@@ -91,8 +97,8 @@ __global__ void evaluate(SCFWorkspace w, const GridPoint* points, int count,
 
 // Prefix differences give the local rank. Pad each block to n columns so
 // that both GEMMs have fixed strides, including empty and final tiles.
-__global__ void compact(int n, const int* prefix, const double* values,
-                        double* phi, int* index, int* inverse) {
+__global__ void compact(int n, const int* prefix, const double* values, double* phi, int* index, int* inverse)
+{
     int col = blockIdx.x, base = col / n * n;
     bool keep = prefix[col + 1] != prefix[col];
     int local = prefix[col] - prefix[base];
@@ -104,40 +110,43 @@ __global__ void compact(int n, const int* prefix, const double* values,
         index[base + local] = col % n;
     phi[(base + local) * B + threadIdx.x] = values[col * B + threadIdx.x];
 }
-__global__ void gather(int n, const int* index, const double* density,
-                       double* blocks) {
+__global__ void gather(int n, const int* index, const double* density, double* blocks)
+{
     int base = blockIdx.x * n;
-    for (int i = threadIdx.x; i < n * n; i += blockDim.x) {
+    for (int i = threadIdx.x; i < n * n; i += blockDim.x)
+    {
         int a = index[base + i % n], b = index[base + i / n];
         blocks[base * n + i] = (a < 0 || b < 0) ? 0 : density[a + n * b];
     }
 }
-__global__ void density_rows(int n, const double* phi, const double* product,
-                             double* rho) {
+__global__ void density_rows(int n, const double* phi, const double* product, double* rho)
+{
     int start = blockIdx.x * n * B + threadIdx.x;
     double sum = 0;
     for (int j = 0; j < n; ++j)
         sum += phi[start + B * j] * product[start + B * j];
     rho[blockIdx.x * B + threadIdx.x] = sum;
 }
-__global__ void weight_rows(int n, const double* weight, double* rho,
-                            double* eps, const double* v, const double* phi,
-                            double* product) {
+__global__ void weight_rows(int n, const double* weight, double* rho, double* eps, const double* v, const double* phi,
+                            double* product)
+{
     int i = blockIdx.x * B + threadIdx.x;
     rho[i] *= weight[i];
     eps[i] *= rho[i];
-    for (int j = 0; j < n; ++j) {
+    for (int j = 0; j < n; ++j)
+    {
         int k = (blockIdx.x * n + j) * B + threadIdx.x;
         product[k] = (weight[i] * v[i]) * phi[k];
     }
 }
-__global__ void assemble(int n, int count, const int* inverse,
-                         const double* blocks, double* potential) {
+__global__ void assemble(int n, int count, const int* inverse, const double* blocks, double* potential)
+{
     int i = blockIdx.x, a = i % n, b = i / n;
     if (a > b)
         return;
     double sum = 0;
-    for (int k = threadIdx.x; k < count; k += B) {
+    for (int k = threadIdx.x; k < count; k += B)
+    {
         int u = inverse[k * n + a], v = inverse[k * n + b];
         if (u >= 0 && v >= 0)
             sum += blocks[(k * n + v) * n + u];
@@ -150,19 +159,21 @@ __global__ void assemble(int n, int count, const int* inverse,
 }
 } // namespace
 
-void LsdaGrid::build(const cpu::scf::native::Atom* atoms,
-                     const SCFWorkspace& ws, cudaStream_t stream) {
+void LsdaGrid::build(const cpu::scf::native::Atom* atoms, const SCFWorkspace& ws, cudaStream_t stream)
+{
     n_ = ws.n;
     BeckeGrid grid(atoms, ws.natm, GridLevel::Fine);
     const auto atomic = grid.atomic_templates();
     std::array<int, atomic.size()> offsets{};
     std::vector<GridPoint> templates;
-    for (size_t z = 0; z < atomic.size(); ++z) {
+    for (size_t z = 0; z < atomic.size(); ++z)
+    {
         offsets[z] = templates.size();
         templates.insert(templates.end(), atomic[z].begin(), atomic[z].end());
     }
     std::vector<Parent> parents;
-    for (int a = 0; a < ws.natm; ++a) {
+    for (int a = 0; a < ws.natm; ++a)
+    {
         int z = atoms[a].Z;
         for (int j = 0; j < static_cast<int>(atomic[z].size()); ++j)
             parents.push_back({a, offsets[z] + j});
@@ -175,27 +186,22 @@ void LsdaGrid::build(const cpu::scf::native::Atom* atoms,
     thrust::device_vector<Parent> da(parents);
     thrust::device_vector<double> dist(count * ws.natm), prod(dist.size());
     thrust::device_vector<int> flags(count + 1), prefix(count + 1);
-    partition<<<(count + B - 1) / B, B, 0, stream>>>(
-        raw.data().get(), dt.data().get(), da.data().get(), dp.data().get(),
-        dp.size(), ws.d_atom_pos, ws.natm, count, dist.data().get(),
-        prod.data().get(), flags.data().get());
+    partition<<<(count + B - 1) / B, B, 0, stream>>>(raw.data().get(), dt.data().get(), da.data().get(),
+                                                     dp.data().get(), dp.size(), ws.d_atom_pos, ws.natm, count,
+                                                     dist.data().get(), prod.data().get(), flags.data().get());
     auto scan = [&](int length) {
         size_t bytes = 0;
-        ATV_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(
-            nullptr, bytes, flags.data().get(), prefix.data().get(), length + 1,
-            stream));
+        ATV_CUDA_CHECK(
+            cub::DeviceScan::ExclusiveSum(nullptr, bytes, flags.data().get(), prefix.data().get(), length + 1, stream));
         scratch_.resize(bytes);
-        ATV_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(
-            scratch_.data().get(), bytes, flags.data().get(),
-            prefix.data().get(), length + 1, stream));
+        ATV_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(scratch_.data().get(), bytes, flags.data().get(),
+                                                     prefix.data().get(), length + 1, stream));
     };
     scan(count);
-    filter_points<<<(count + B - 1) / B, B, 0, stream>>>(
-        raw.data().get(), prefix.data().get(), count, points.data().get());
+    filter_points<<<(count + B - 1) / B, B, 0, stream>>>(raw.data().get(), prefix.data().get(), count,
+                                                         points.data().get());
     int kept;
-    ATV_CUDA_CHECK(cudaMemcpyAsync(&kept, prefix.data().get() + count,
-                                   sizeof(int), cudaMemcpyDeviceToHost,
-                                   stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(&kept, prefix.data().get() + count, sizeof(int), cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     if (!kept)
         throw std::runtime_error("Empty RKS quadrature");
@@ -214,50 +220,38 @@ void LsdaGrid::build(const cpu::scf::native::Atom* atoms,
     matrices_.resize(columns * n_);
     index_.assign(columns, -1);
     inverse_.resize(columns);
-    evaluate<<<columns, B, 0, stream>>>(
-        ws, points.data().get(), kept, product_.data().get(),
-        weight_.data().get(), flags.data().get());
+    evaluate<<<columns, B, 0, stream>>>(ws, points.data().get(), kept, product_.data().get(), weight_.data().get(),
+                                        flags.data().get());
     scan(columns);
-    compact<<<columns, B, 0, stream>>>(
-        n_, prefix.data().get(), product_.data().get(), phi_.data().get(),
-        index_.data().get(), inverse_.data().get());
+    compact<<<columns, B, 0, stream>>>(n_, prefix.data().get(), product_.data().get(), phi_.data().get(),
+                                       index_.data().get(), inverse_.data().get());
     size_t bytes = 0;
-    ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, bytes, rho_.data().get(),
-                                          v_.data().get(), rows, stream));
+    ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, bytes, rho_.data().get(), v_.data().get(), rows, stream));
     scratch_.resize(bytes);
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
 }
 
-void LsdaGrid::integrate(const double* density, double* potential,
-                         double* totals, cublasHandle_t blas,
-                         cudaStream_t stream) {
+void LsdaGrid::integrate(const double* density, double* potential, double* totals, cublasHandle_t blas,
+                         cudaStream_t stream)
+{
     int n = n_, rows = blocks_ * B;
     double one = 1, zero = 0;
-    auto phi = phi_.data().get(), product = product_.data().get(),
-         mat = matrices_.data().get();
+    auto phi = phi_.data().get(), product = product_.data().get(), mat = matrices_.data().get();
     auto rho = rho_.data().get(), eps = eps_.data().get(), v = v_.data().get();
     gather<<<blocks_, B, 0, stream>>>(n, index_.data().get(), density, mat);
-    if (cublasDgemmStridedBatched(blas, CUBLAS_OP_N, CUBLAS_OP_N, B, n, n, &one,
-                                  phi, B, B * n, mat, n, n * n, &zero, product,
-                                  B, B * n, blocks_)
-        != CUBLAS_STATUS_SUCCESS)
+    if (cublasDgemmStridedBatched(blas, CUBLAS_OP_N, CUBLAS_OP_N, B, n, n, &one, phi, B, B * n, mat, n, n * n, &zero,
+                                  product, B, B * n, blocks_) != CUBLAS_STATUS_SUCCESS)
         throw std::runtime_error("RKS density GEMM");
     density_rows<<<blocks_, B, 0, stream>>>(n, phi, product, rho);
     xc::xc_lsda_grid(rho, v, eps, rows, stream);
-    weight_rows<<<blocks_, B, 0, stream>>>(n, weight_.data().get(), rho, eps, v,
-                                           phi, product);
+    weight_rows<<<blocks_, B, 0, stream>>>(n, weight_.data().get(), rho, eps, v, phi, product);
     size_t bytes = scratch_.size();
-    ATV_CUDA_CHECK(cub::DeviceReduce::Sum(scratch_.data().get(), bytes, rho,
-                                          totals, rows, stream));
-    ATV_CUDA_CHECK(cub::DeviceReduce::Sum(scratch_.data().get(), bytes, eps,
-                                          totals + 1, rows, stream));
-    if (cublasDgemmStridedBatched(blas, CUBLAS_OP_T, CUBLAS_OP_N, n, n, B, &one,
-                                  phi, B, B * n, product, B, B * n, &zero, mat,
-                                  n, n * n, blocks_)
-        != CUBLAS_STATUS_SUCCESS)
+    ATV_CUDA_CHECK(cub::DeviceReduce::Sum(scratch_.data().get(), bytes, rho, totals, rows, stream));
+    ATV_CUDA_CHECK(cub::DeviceReduce::Sum(scratch_.data().get(), bytes, eps, totals + 1, rows, stream));
+    if (cublasDgemmStridedBatched(blas, CUBLAS_OP_T, CUBLAS_OP_N, n, n, B, &one, phi, B, B * n, product, B, B * n,
+                                  &zero, mat, n, n * n, blocks_) != CUBLAS_STATUS_SUCCESS)
         throw std::runtime_error("RKS potential GEMM");
-    assemble<<<n * n, B, 0, stream>>>(n, blocks_, inverse_.data().get(), mat,
-                                      potential);
+    assemble<<<n * n, B, 0, stream>>>(n, blocks_, inverse_.data().get(), mat, potential);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 } // namespace ATV::cuda::scf::internal

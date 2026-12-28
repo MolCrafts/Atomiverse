@@ -14,15 +14,18 @@
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/improper.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Harmonic improper torsion.
 ///
 /// V = K (χ − χ₀)² uses the signed angle χ in [−π, π] and leaves the
 /// displacement unwrapped. Conventions with an unsigned angle give different
 /// results for a nonzero equilibrium angle.
-class ImproperHarmonic : public Improper {
+class ImproperHarmonic : public Improper
+{
   public:
     /// @brief Construct from coefficients indexed by improper type.
     /// @param K     Force constants per improper type [run energy units/rad²].

@@ -19,22 +19,19 @@
 
 using namespace ATV;
 
-int main() {
+int main()
+{
     cpu::Frame frame = examples::hydrogen_atom();
 
     cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1, /*n_beta=*/0};
     uhf.tol = 1e-8;
     uhf.calc_energy(frame);
 
-    cpu::scf::UKS uks{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1, /*n_beta=*/0,
-                      cpu::xc::XCType::LSDA};
+    cpu::scf::UKS uks{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1, /*n_beta=*/0, cpu::xc::XCType::LSDA};
     uks.calc_energy(frame);
 
-    std::cout << std::fixed << std::setprecision(8)
-              << "H atom / STO-3G (doublet)\n"
-              << "UHF      : " << uhf.energy() << " Hartree"
-              << (uhf.converged() ? "" : "  (not converged)") << "\n"
-              << "UKS-LSDA : " << uks.energy() << " Hartree"
-              << (uks.converged() ? "" : "  (not converged)") << "\n";
+    std::cout << std::fixed << std::setprecision(8) << "H atom / STO-3G (doublet)\n"
+              << "UHF      : " << uhf.energy() << " Hartree" << (uhf.converged() ? "" : "  (not converged)") << "\n"
+              << "UKS-LSDA : " << uks.energy() << " Hartree" << (uks.converged() ? "" : "  (not converged)") << "\n";
     return (uhf.converged() && uks.converged()) ? 0 : 1;
 }

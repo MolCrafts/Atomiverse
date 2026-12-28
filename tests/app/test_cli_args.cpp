@@ -12,11 +12,14 @@
 
 using ATV::app::parse_cli_args;
 
-namespace {
+namespace
+{
 
-class Argv {
+class Argv
+{
   public:
-    explicit Argv(std::vector<std::string> args) : storage_(std::move(args)) {
+    explicit Argv(std::vector<std::string> args) : storage_(std::move(args))
+    {
         for (auto& s : storage_)
             ptrs_.push_back(s.data());
         ptrs_.push_back(nullptr);
@@ -31,7 +34,8 @@ class Argv {
 
 } // namespace
 
-TEST(CliArgs, ParseCliArgsLeavesBareInvocationEmpty) {
+TEST(CliArgs, ParseCliArgsLeavesBareInvocationEmpty)
+{
     Argv a({"atomiverse"});
     const auto c = parse_cli_args(a.argc(), a.argv());
     EXPECT_TRUE(c.in_path.empty());
@@ -39,14 +43,16 @@ TEST(CliArgs, ParseCliArgsLeavesBareInvocationEmpty) {
     EXPECT_FALSE(c.help);
 }
 
-TEST(CliArgs, ParseCliArgsInFlagSetsNativePath) {
+TEST(CliArgs, ParseCliArgsInFlagSetsNativePath)
+{
     Argv a({"atomiverse", "-in", "in.lj"});
     const auto c = parse_cli_args(a.argc(), a.argv());
     EXPECT_EQ(c.in_path, "in.lj");
     EXPECT_TRUE(c.py_script.empty());
 }
 
-TEST(CliArgs, ParseCliArgsPySuffixSelectsPythonHost) {
+TEST(CliArgs, ParseCliArgsPySuffixSelectsPythonHost)
+{
     Argv a({"atomiverse", "job.py", "--foo"});
     const auto c = parse_cli_args(a.argc(), a.argv());
     EXPECT_EQ(c.py_script, "job.py");
@@ -54,12 +60,14 @@ TEST(CliArgs, ParseCliArgsPySuffixSelectsPythonHost) {
     EXPECT_EQ(c.py_argc, 2);
 }
 
-TEST(CliArgs, ParseCliArgsRejectsUnknownFlag) {
+TEST(CliArgs, ParseCliArgsRejectsUnknownFlag)
+{
     Argv a({"atomiverse", "-nope"});
     EXPECT_THROW(parse_cli_args(a.argc(), a.argv()), std::runtime_error);
 }
 
-TEST(CliArgs, ParseCliArgsHelpFlagSetsHelp) {
+TEST(CliArgs, ParseCliArgsHelpFlagSetsHelp)
+{
     Argv a({"atomiverse", "-h"});
     EXPECT_TRUE(parse_cli_args(a.argc(), a.argv()).help);
 }

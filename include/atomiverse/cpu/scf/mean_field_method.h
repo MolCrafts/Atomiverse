@@ -65,13 +65,17 @@
 #include "atomiverse/cpu/scf/stages/scf_converged.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV {
-namespace cpu {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace internal
+{
 struct Mulliken;
 }
 
-namespace electronic {
+namespace electronic
+{
 class ASPCPredictor; // Kolafa density extrapolator (aspc_predictor.h)
 template <typename Method>
 class CarParrinelloMethod;
@@ -79,14 +83,15 @@ template <typename Method>
 class XlBomdMethod;
 } // namespace electronic
 
-namespace scf {
+namespace scf
+{
 
-namespace internal {
+namespace internal
+{
 class Pcm; // continuum solvent private workspace (pcm.h)
 
 // Pack occupied MOs in determinant order for MOM references and spin analysis.
-RealMatrix gather_occupied_columns(const SlaterDeterminant& det,
-                                   SlaterDeterminant::Spin spin);
+RealMatrix gather_occupied_columns(const SlaterDeterminant& det, SlaterDeterminant::Spin spin);
 } // namespace internal
 
 // Post-HF, solvent, and response are friends so they can read the converged
@@ -147,7 +152,8 @@ class GF2;
 /// private integral workspace via shared_ptr aliasing). Spin treatment is
 /// read from the wavefunction (`result->restricted()`). Integral storage is
 /// method-private (not a public bag).
-struct MeanFieldOutputs {
+struct MeanFieldOutputs
+{
     std::shared_ptr<const SlaterDeterminant> result;
     std::shared_ptr<const std::vector<native::Shell>> shells;
     std::shared_ptr<const bool> ready;
@@ -178,7 +184,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
                         public HF,
                         public cpu::TimestepConsumer,
                         public cpu::QmEvaluator,
-                        public cpu::EmbeddingEvaluator {
+                        public cpu::EmbeddingEvaluator
+{
   public:
     bool timestep_in_femtoseconds() const override { return true; }
 
@@ -199,9 +206,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// SCF tolerance). A guess owner that ticks with the nuclear clock — the
     /// ASPC predictor, XL-BOMD or Car–Parrinello — makes trials and commits
     /// differ, so any of them disables reuse.
-    bool trial_invariant() const override {
-        return !cpmd && !xl_bomd && !use_predictor_;
-    }
+    bool trial_invariant() const override { return !cpmd && !xl_bomd && !use_predictor_; }
 
   private:
     template <typename Method>
@@ -463,10 +468,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @brief Forces on embedding sites from the last `calc_forces()` / nested force
     ///        evaluation [eV/Å]. Empty when `point_charges` was empty.
     /// @return Const reference to the republished site forces.
-    const std::vector<cpu::EmbeddingForce>&
-    embedding_site_forces() const override {
-        return embed_site_forces_;
-    }
+    const std::vector<cpu::EmbeddingForce>& embedding_site_forces() const override { return embed_site_forces_; }
 
     // ── QmEvaluator / EmbeddingEvaluator (esmm-qmmm-02) ─────────────────────
     std::string qm_evaluator_name() const override;
@@ -474,14 +476,12 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     void evaluate(const cpu::LaunchContext& qm_ctx) override;
     cpu::EmbeddingEvaluator* as_embedding() override { return this; }
     void reset_history() override;
-    std::vector<cpu::EmbeddingSite>&
-    embedding_sites(std::size_t capacity) override {
+    std::vector<cpu::EmbeddingSite>& embedding_sites(std::size_t capacity) override
+    {
         point_charges.reserve(capacity);
         return point_charges;
     }
-    void set_site_self_energy(bool enabled) override {
-        embed_self_energy = enabled;
-    }
+    void set_site_self_energy(bool enabled) override { embed_self_energy = enabled; }
 
     /// @brief Uniform external electric field (Ex, Ey, Ez) [a.u.].
     ///
@@ -636,8 +636,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @return SCF iterations actually executed.
     /// @throws std::runtime_error when the SCF does not converge within
     ///         `max_iter`; nothing is written to `f`.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& f,
-                          int budget) override;
+    int run_nested_erased(cpu::Context& ctx, cpu::Frame& f, int budget) override;
 
     /// @brief Nested build is deferred to first `drive_scf_` (needs geometry).
     void build_on(cpu::Runtime& rt) override;
@@ -660,8 +659,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     ///        atoms). Results via `energy()`/`converged()`/`determinant()`.
     /// @param frame  Geometry; left untouched.
     /// @param guess  Optional density guess.
-    void calc_energy(const Frame& frame,
-                     const SCFInitialGuess* guess = nullptr);
+    void calc_energy(const Frame& frame, const SCFInitialGuess* guess = nullptr);
 
     /// @brief Analytic forces [eV/Å] after (or including) a fresh SCF.
     /// RHF with Cartesian g shells caps the DIIS residual tolerance at
@@ -673,8 +671,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @throws std::logic_error when `cpmd` is set (nested MD force slot only;
     ///         see `calc_energy`).
     /// @throws std::runtime_error when the SCF does not converge.
-    GradientResult calc_forces(Frame& frame,
-                               const SCFInitialGuess* guess = nullptr);
+    GradientResult calc_forces(Frame& frame, const SCFInitialGuess* guess = nullptr);
 
     /// @brief The wavefunction of the most recent run (last iterate when not
     ///        converged). Empty (0 electrons, 0 orbitals) before any run.
@@ -695,61 +692,54 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     ///        comparable to a macro-cycle count of a second-order solver, since
     ///        each unit is one Fock build in Newton mode.
     /// @return SOSCF macro iteration count (dimensionless).
-    int soscf_iterations() const {
-        return soscf_stepper_ ? soscf_stepper_->macro_steps() : 0;
-    }
+    int soscf_iterations() const { return soscf_stepper_ ? soscf_stepper_->macro_steps() : 0; }
     /// @brief The latest call converged and completed every requested epilogue.
     /// Failed calls invalidate readiness; the determinant retains its last iterate.
     bool has_result() const { return *has_result_sp_; }
 
     /// @brief Observer handle (shared_ptrs survive driver ownership moves).
     /// @return Shared view of determinant / shells for cube writers.
-    MeanFieldOutputs result_handle() const {
-        return {
-            det_sp_,
-            std::shared_ptr<const std::vector<native::Shell>>(ints_shells_sp_),
-            has_result_sp_,
-            std::shared_ptr<const xt::xtensor<double, 2>>(ints_c2s_sp_)};
+    MeanFieldOutputs result_handle() const
+    {
+        return {det_sp_, std::shared_ptr<const std::vector<native::Shell>>(ints_shells_sp_), has_result_sp_,
+                std::shared_ptr<const xt::xtensor<double, 2>>(ints_c2s_sp_)};
     }
 
-    Derived& with_gradient(bool enabled) & noexcept {
+    Derived& with_gradient(bool enabled) & noexcept
+    {
         compute_force = enabled;
         return static_cast<Derived&>(*this);
     }
-    Derived&& with_gradient(bool enabled) && noexcept {
+    Derived&& with_gradient(bool enabled) && noexcept
+    {
         compute_force = enabled;
         return static_cast<Derived&&>(*this);
     }
 
-    Derived& predictor(int order = 3, int corrector_steps = 2,
-                       double corrector_tol = 1e-4, bool fallback = true) & {
+    Derived& predictor(int order = 3, int corrector_steps = 2, double corrector_tol = 1e-4, bool fallback = true) &
+    {
         set_predictor_(order, corrector_steps, corrector_tol, fallback);
         return static_cast<Derived&>(*this);
     }
-    Derived&& predictor(int order = 3, int corrector_steps = 2,
-                        double corrector_tol = 1e-4, bool fallback = true) && {
+    Derived&& predictor(int order = 3, int corrector_steps = 2, double corrector_tol = 1e-4, bool fallback = true) &&
+    {
         set_predictor_(order, corrector_steps, corrector_tol, fallback);
         return static_cast<Derived&&>(*this);
     }
 
     /// @brief Immutable XC provider retained by this method (null for HF/ROKS).
     /// @return Shared provider for independent geometry evaluations.
-    const std::shared_ptr<const ATV::electronic::XcFunctional>&
-    xc_functional() const {
-        return xc_functional_;
-    }
+    const std::shared_ptr<const ATV::electronic::XcFunctional>& xc_functional() const { return xc_functional_; }
 
   protected:
     /// @brief Admit a CPU molecular XC provider and retain its lifetime.
     /// @param functional Immutable provider. @param spin Method spin convention.
     /// @return Built-in identity or Custom for an external semi-local provider.
-    xc::XCType select_functional_(
-        std::shared_ptr<const ATV::electronic::XcFunctional> functional,
-        ATV::electronic::XcSpin spin);
+    xc::XCType select_functional_(std::shared_ptr<const ATV::electronic::XcFunctional> functional,
+                                  ATV::electronic::XcSpin spin);
     std::shared_ptr<const ATV::electronic::XcFunctional> xc_functional_;
 
-    void set_predictor_(int order, int corrector_steps, double corrector_tol,
-                        bool fallback);
+    void set_predictor_(int order, int corrector_steps, double corrector_tol, bool fallback);
 
     /// @brief Stages are fixed in `ensure_driver_built_`; nothing is
     ///        user-suppliable, so there is nothing to validate.
@@ -776,7 +766,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     ///        (shells, S, c2s, dense ERI when materialized) for derived
     ///        post-run analyses (`Stability`, `TDA`). Not a bag type —
     ///        only binds refs to the expanded fields below. Never public.
-    [[nodiscard]] internal::IntegralView integral_view_() const {
+    [[nodiscard]] internal::IntegralView integral_view_() const
+    {
         return internal::IntegralView{
             ints_S_,
             ints_T_,
@@ -848,8 +839,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     double solvent_radii_scale_ = 1.2;
     double solvent_x_ = 0.0;
     SolventModel solvent_model_ = SolventModel::CPCM;
-    double e_solvent_ = 0; ///< Continuum ΔG_el [Hartree] (0 when off).
-    double e_disp_ = 0;    ///< DFT-D3(BJ)/D4 E_disp [Hartree] (0 when off).
+    double e_solvent_ = 0;       ///< Continuum ΔG_el [Hartree] (0 when off).
+    double e_disp_ = 0;          ///< DFT-D3(BJ)/D4 E_disp [Hartree] (0 when off).
     double e_pcm_fock_half_ = 0; ///< ½ Tr[V_pcm P] [Hartree] for energy peel.
     double int_n_alpha_ = 0;     ///< Grid-integrated α electron count.
     double int_n_beta_ = 0;      ///< Grid-integrated β electron count.
@@ -863,8 +854,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     bool is_hf_ = false;         ///< method_ == HF (per-run cache).
 
     // Keep the promoted orbitals for UKS root validation after the solve.
-    SlaterDeterminant prepare_promotion_(int from, int to,
-                                         SCFInitialGuess& seed) {
+    SlaterDeterminant prepare_promotion_(int from, int to, SCFInitialGuess& seed)
+    {
         using Spin = SlaterDeterminant::Spin;
         auto promoted = determinant().with_occupation(Spin::alpha, from, to);
         seed.P_alpha = promoted.density(Spin::alpha);
@@ -876,7 +867,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     }
 
     // Both promotion paths borrow the solver and publish only an accepted root.
-    struct PromotionScope {
+    struct PromotionScope
+    {
         MeanFieldMethod& method;
         MomStyle style;
         RealMatrix alpha, beta;
@@ -884,8 +876,10 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
         double energy = frame.meta.get(kEnergy);
         double electronic = frame.meta.get(kEnergyElectronic);
         bool accepted = false;
-        ~PromotionScope() {
-            if (!accepted) {
+        ~PromotionScope()
+        {
+            if (!accepted)
+            {
                 *method.has_result_sp_ = false;
                 frame.meta.get(kEnergy) = energy;
                 frame.meta.get(kEnergyElectronic) = electronic;
@@ -904,7 +898,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     RealMatrix mom_ref_C_beta_;
 
     /// @brief What an SCF that misses its thresholds leaves behind.
-    enum class Unconverged {
+    enum class Unconverged
+    {
         accept, ///< Publish the last iterate; the caller reads `converged()`.
         retry,  ///< Publish nothing; the caller solves again.
         refuse, ///< Publish nothing and throw.
@@ -912,7 +907,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 
     /// @brief Options selecting which of the shared entry behaviors apply.
     ///        Private, per-call — routing flags, not a config bag.
-    struct DriveOpts {
+    struct DriveOpts
+    {
         bool seed_only = false;    ///< Stop before the first Fock build.
         bool write_energy = false; ///< Write eV energy to `frame.meta`
                                    ///< (mutating entries; forces path writes
@@ -920,7 +916,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
         bool forces = false;       ///< Compute + write analytic forces.
         int max_iter = -1;         ///< Budget override; <0 ⇒ member `max_iter`.
         double tol_override = -1;  ///< |ΔE| tol override; <0 ⇒ member `tol`.
-        bool apply_aspc = true; ///< ASPC front/back; false on recursive call.
+        bool apply_aspc = true;    ///< ASPC front/back; false on recursive call.
         /// Read and update the plain last-density warm start. Independent of
         /// `apply_aspc`: a minimizer's line-search trial warm-starts (and
         /// leaves its density for the next solve) without touching the
@@ -955,21 +951,18 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @param frame Geometry; mutated only on the mutating entries.
     /// @param guess Optional density guess.
     /// @param opts  Which shared behaviors apply on this entry.
-    void drive_scf_(Frame& frame, const SCFInitialGuess* guess,
-                    const DriveOpts& opts);
+    void drive_scf_(Frame& frame, const SCFInitialGuess* guess, const DriveOpts& opts);
 
     /// @brief Core SCF (no ASPC wrapper) — used by drive_scf_ after ASPC
     ///        front-end resolves the density guess.
-    void drive_scf_core_(Frame& frame, const SCFInitialGuess* guess,
-                         const DriveOpts& opts);
+    void drive_scf_core_(Frame& frame, const SCFInitialGuess* guess, const DriveOpts& opts);
 
     /// @brief Rebuild private integral **members** at the current geometry
     ///        and resolve occupation — shared by `drive_scf_core_` and
     ///        `cpmd_step_`. Returns a view bound to those members.
     /// @param frame Geometry [Å]; already position-guarded by the caller.
     /// @param compute_pvp When true, assemble ⟨∇|V|∇⟩ (x2c).
-    internal::IntegralView rebuild_integrals_(const Frame& frame,
-                                              bool compute_pvp);
+    internal::IntegralView rebuild_integrals_(const Frame& frame, bool compute_pvp);
 
     /// @brief Lazily wire the five stages + `ScfConverged` and compile the Plan.
     ///        Deferred to first `drive_scf_` so member config (grid, level
@@ -1009,18 +1002,15 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     double ints_solvent_x_ = 0;
     SolventModel ints_solvent_model_ = SolventModel::CPCM;
     std::vector<native::Atom> ints_atoms_;
-    std::shared_ptr<std::vector<native::Shell>> ints_shells_sp_{
-        std::make_shared<std::vector<native::Shell>>()};
+    std::shared_ptr<std::vector<native::Shell>> ints_shells_sp_{std::make_shared<std::vector<native::Shell>>()};
     std::vector<std::vector<double>> ints_shell_data_;
     std::vector<int> ints_shell_atom_;
     const internal::ExactJK* central_jk_ = nullptr;
-    std::shared_ptr<xt::xtensor<double, 2>> ints_c2s_sp_{
-        std::make_shared<xt::xtensor<double, 2>>()};
+    std::shared_ptr<xt::xtensor<double, 2>> ints_c2s_sp_{std::make_shared<xt::xtensor<double, 2>>()};
 
     // Determinant slot is stable (handle-before-run contract).
     std::shared_ptr<SlaterDeterminant> det_sp_{
-        std::make_shared<SlaterDeterminant>(RealMatrix{}, RealVector{},
-                                            RealVector{}, 0)};
+        std::make_shared<SlaterDeterminant>(RealMatrix{}, RealVector{}, RealVector{}, 0)};
     std::shared_ptr<bool> has_result_sp_{std::make_shared<bool>(false)};
     int iterations_ = 0; ///< SCF iterations executed by the most recent run.
 
@@ -1065,8 +1055,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// (`ready()`) from the cold seed onward; `std::nullopt` under BOMD.
     std::optional<electronic::Cpmd> cpmd_alpha_;
     std::optional<electronic::Cpmd> cpmd_beta_;
-    double cpmd_dt_fs_ = 0; ///< Nuclear timestep pushed by the integrator [fs].
-    double last_te_ev_ = 0; ///< Last fictitious T_e [eV].
+    double cpmd_dt_fs_ = 0;     ///< Nuclear timestep pushed by the integrator [fs].
+    double last_te_ev_ = 0;     ///< Last fictitious T_e [eV].
     double last_etherm_ev_ = 0; ///< Last electronic thermostat energy [eV].
 
     /// @brief Refuse every configuration whose CPMD semantics are not

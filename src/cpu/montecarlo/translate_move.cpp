@@ -11,17 +11,23 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
-namespace ATV {
-namespace cpu {
-namespace mc {
+namespace ATV
+{
+namespace cpu
+{
+namespace mc
+{
 
-TranslateMove::TranslateMove(double delta) : delta_(delta) {
-    if (!(delta > 0.0)) {
+TranslateMove::TranslateMove(double delta) : delta_(delta)
+{
+    if (!(delta > 0.0))
+    {
         throw std::invalid_argument("TranslateMove: delta must be > 0 Å");
     }
 }
 
-void TranslateMove::launch(const cpu::LaunchContext& ctx) {
+void TranslateMove::launch(const cpu::LaunchContext& ctx)
+{
     // step < 0 is the driver's energy-only bootstrap pass — propose nothing so
     // the evaluator sees the unperturbed initial configuration.
     if (ctx.step < 0)
@@ -31,14 +37,15 @@ void TranslateMove::launch(const cpu::LaunchContext& ctx) {
     mc::Transaction* txn = ctx.runtime.mc.proposal;
     // Both are published by cpu::mc::MC::run(); a null here means the move was driven
     // outside an MC run, which is a usage error.
-    if (rng == nullptr || txn == nullptr) {
-        throw std::runtime_error(
-            "TranslateMove::launch: ctx.mc.rng / ctx.mc.proposal not "
-            "published — TranslateMove must run under cpu::mc::MC");
+    if (rng == nullptr || txn == nullptr)
+    {
+        throw std::runtime_error("TranslateMove::launch: ctx.mc.rng / ctx.mc.proposal not "
+                                 "published — TranslateMove must run under cpu::mc::MC");
     }
 
     const int n = ctx.frame.nlocal();
-    if (n == 0) {
+    if (n == 0)
+    {
         // Reachable under GCMC: a chain at a very negative μ can delete its way
         // to an empty cell, and the shared MoveSelector still hands the next
         // trial to this move. There is no atom to pick, so this is an empty
@@ -85,8 +92,7 @@ void TranslateMove::launch(const cpu::LaunchContext& ctx) {
     // lattice translation is counted into the row's image flags, so r + H·image
     // follows the physical displacement; the row snapshot above includes
     // `image`, so a rejected move restores it.
-    ctx.frame.box.wrap_into(nx, ny, nz,
-                            sp_image + 3 * static_cast<std::size_t>(i));
+    ctx.frame.box.wrap_into(nx, ny, nz, sp_image + 3 * static_cast<std::size_t>(i));
 
     sp_x[i] = static_cast<StorageReal>(nx);
     sp_y[i] = static_cast<StorageReal>(ny);

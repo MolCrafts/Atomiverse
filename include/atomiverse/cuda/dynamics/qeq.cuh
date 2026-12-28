@@ -7,16 +7,19 @@
 #include <memory>
 #include <string_view>
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 class Frame;
 }
 
-namespace ATV::cuda::md {
+namespace ATV::cuda::md
+{
 
 /// @brief Full-frame point-charge equilibration before pair forces.
 /// Requires a geometric neighbor list covering cutoff and positive definite
 /// hardness. Diagnostics become available after the driver retrieves the run.
-class QEq : public Component, public NeighborConsumer {
+class QEq : public Component, public NeighborConsumer
+{
   public:
     /// @brief Construct a constrained point-charge solver.
     /// @param cutoff Inclusive coupling radius [length].
@@ -62,14 +65,11 @@ class QEq : public Component, public NeighborConsumer {
 
     std::string name() const override { return "qeq"; }
     bool updates_owned_charges() const override { return true; }
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
-    const NeighborConsumer* as_neighbor_consumer() const override {
-        return this;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     double neighbor_cutoff() const override { return cutoff; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
     }
     bool graph_capturable() const override { return true; }

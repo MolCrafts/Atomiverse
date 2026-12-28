@@ -68,12 +68,14 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 // ── Lifecycle probes ────────────────────────────────────────────────────────
 
 /// Observer that records destroy() into a counter it does not own.
-class DestroyCounter : public cpu::Component {
+class DestroyCounter : public cpu::Component
+{
   public:
     explicit DestroyCounter(int& destroys) : destroys_(destroys) {}
     std::string name() const override { return "destroy_counter"; }
@@ -84,10 +86,12 @@ class DestroyCounter : public cpu::Component {
     int& destroys_;
 };
 
-class RuntimeLifecycleProbe : public cpu::Component {
+class RuntimeLifecycleProbe : public cpu::Component
+{
   public:
     std::string name() const override { return "runtime_lifecycle_probe"; }
-    void build(const cpu::BuildContext&) override {
+    void build(const cpu::BuildContext&) override
+    {
         if (fail_build)
             throw std::runtime_error("build failed");
         ++builds;
@@ -99,12 +103,14 @@ class RuntimeLifecycleProbe : public cpu::Component {
     bool fail_build = false;
 };
 
-class LifecycleProbe : public cpu::Component {
+class LifecycleProbe : public cpu::Component
+{
   public:
     explicit LifecycleProbe(std::string label) : label_(std::move(label)) {}
     std::string name() const override { return label_; }
     void build(const cpu::BuildContext&) override { ++builds; }
-    void launch(const cpu::LaunchContext&) override {
+    void launch(const cpu::LaunchContext&) override
+    {
         ++launches;
         if (action)
             action();
@@ -120,19 +126,19 @@ class LifecycleProbe : public cpu::Component {
 
 /// Potential whose ghost declaration (none / charges / an invalid column) and
 /// whole-frame requirement are switchable.
-class LiveProbe : public cpu::Potential {
+class LiveProbe : public cpu::Potential
+{
   public:
     std::string name() const override { return "live_probe"; }
     void launch(const cpu::LaunchContext&) override { ++launches; }
-    std::span<const GhostField> declare_ghosts() const override {
-        static constexpr GhostField fields[] = {
-            GhostField::read_stable(kAtom_charge, "live_probe")};
-        static constexpr GhostField invalid[] = {GhostField::read_stable(
-            "missing", ColDType::Storage, 1, "live_probe")};
+    std::span<const GhostField> declare_ghosts() const override
+    {
+        static constexpr GhostField fields[] = {GhostField::read_stable(kAtom_charge, "live_probe")};
+        static constexpr GhostField invalid[] = {
+            GhostField::read_stable("missing", ColDType::Storage, 1, "live_probe")};
         if (missing)
             return invalid;
-        return charges ? std::span<const GhostField>(fields)
-                       : std::span<const GhostField>{};
+        return charges ? std::span<const GhostField>(fields) : std::span<const GhostField>{};
     }
     bool requires_full_frame() const override { return full_frame; }
     bool full_frame = false;
@@ -144,9 +150,11 @@ class LiveProbe : public cpu::Potential {
 // ── Host-input probes ───────────────────────────────────────────────────────
 
 #ifdef ATV_HAS_MD
-cpu::Frame inputs() {
+cpu::Frame inputs()
+{
     cpu::Frame frame(3);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         frame.span(kAtom_type)[i] = 1;
         frame.span(kAtom_mass)[i] = 1;
         frame.span(kAtom_tag)[i] = i + 1;
@@ -156,19 +164,20 @@ cpu::Frame inputs() {
 }
 #endif
 
-struct InputForce : cpu::Potential {
+struct InputForce : cpu::Potential
+{
     int builds = 0, invalidations = 0, initial_calls = 0;
     cpu::Runtime* runtime = nullptr;
     std::string name() const override { return "input_force"; }
     bool supports_input_changes(InputChange) const override { return true; }
-    void build(const cpu::BuildContext& ctx) override {
+    void build(const cpu::BuildContext& ctx) override
+    {
         ++builds;
         runtime = ctx.runtime.exec.runtime;
     }
-    void invalidate_inputs(InputChange, const cpu::BuildContext&) override {
-        ++invalidations;
-    }
-    void launch(const cpu::LaunchContext& ctx) override {
+    void invalidate_inputs(InputChange, const cpu::BuildContext&) override { ++invalidations; }
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         EXPECT_EQ(ctx.runtime.exec.runtime, runtime);
         initial_calls += ctx.runtime.exec.initializing_forces;
         for (int i = 0; i < ctx.frame.nlocal(); ++i)
@@ -176,16 +185,19 @@ struct InputForce : cpu::Potential {
     }
 };
 
-struct UnknownCache : cpu::Component {
+struct UnknownCache : cpu::Component
+{
     std::string name() const override { return "unknown_cache"; }
     void launch(const cpu::LaunchContext&) override {}
 };
 
-struct ThrowingInputCache : cpu::Component {
+struct ThrowingInputCache : cpu::Component
+{
     bool fail = false;
     std::string name() const override { return "throwing_input_cache"; }
     bool supports_input_changes(InputChange) const override { return true; }
-    void invalidate_inputs(InputChange, const cpu::BuildContext&) override {
+    void invalidate_inputs(InputChange, const cpu::BuildContext&) override
+    {
         if (fail)
             throw std::runtime_error("input cache refresh failed");
     }
@@ -194,7 +206,8 @@ struct ThrowingInputCache : cpu::Component {
 
 // ── Communication spies (LAMMPS Verlet::run comm on ctx.md.comm) ───────────
 
-class SpyComm : public cpu::Comm {
+class SpyComm : public cpu::Comm
+{
   public:
     int n_setup = 0;
     int n_forward = 0;
@@ -205,22 +218,26 @@ class SpyComm : public cpu::Comm {
     std::vector<std::string>* log = nullptr;
 
     void setup(const cpu::LaunchContext&) override { ++n_setup; }
-    void forward_comm(const cpu::LaunchContext&) override {
+    void forward_comm(const cpu::LaunchContext&) override
+    {
         ++n_forward;
         if (log)
             log->push_back("forward");
     }
-    void reverse_comm(const cpu::LaunchContext&) override {
+    void reverse_comm(const cpu::LaunchContext&) override
+    {
         ++n_reverse;
         if (log)
             log->push_back("reverse");
     }
-    void exchange(const cpu::LaunchContext&) override {
+    void exchange(const cpu::LaunchContext&) override
+    {
         ++n_exchange;
         if (log)
             log->push_back("exchange");
     }
-    void borders(const cpu::LaunchContext&) override {
+    void borders(const cpu::LaunchContext&) override
+    {
         ++n_borders;
         if (log)
             log->push_back("borders");
@@ -230,12 +247,11 @@ class SpyComm : public cpu::Comm {
     void set_ghost_cutoff(double reach) override { ghost_cutoff = reach; }
 
     /// Forget the calls made so far (the setup's), keeping the log binding.
-    void reset() {
-        n_setup = n_forward = n_reverse = n_exchange = n_borders = 0;
-    }
+    void reset() { n_setup = n_forward = n_reverse = n_exchange = n_borders = 0; }
 };
 
-class SpyNeighbor : public cpu::Component, public cpu::NeighborProvider {
+class SpyNeighbor : public cpu::Component, public cpu::NeighborProvider
+{
   public:
     int n_decide = 0;
     int n_launch = 0;
@@ -245,24 +261,25 @@ class SpyNeighbor : public cpu::Component, public cpu::NeighborProvider {
     std::string name() const override { return "spy_neighbor"; }
     bool verlet_engine() const override { return true; }
     NeighborProvider* neighbor_provider() override { return this; }
-    const NeighborProvider* as_neighbor_provider() const override {
-        return this;
-    }
+    const NeighborProvider* as_neighbor_provider() const override { return this; }
     void forbid_row_reordering() override {}
     double supported_cutoff() const override { return std::min(2.5, reach); }
     double neighbor_reach() const override { return reach; }
-    bool decide_reneighbor(cpu::Context&, cpu::Frame&, bool) override {
+    bool decide_reneighbor(cpu::Context&, cpu::Frame&, bool) override
+    {
         ++n_decide;
         return n_decide >= delay;
     }
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         ++n_launch;
         if (published)
             ctx.runtime.md.pair_list = published;
     }
 };
 
-class EngineStub : public cpu::Component {
+class EngineStub : public cpu::Component
+{
   public:
     int n_launch = 0;
     std::string name() const override { return "engine_stub"; }
@@ -270,7 +287,8 @@ class EngineStub : public cpu::Component {
     void launch(const cpu::LaunchContext&) override { ++n_launch; }
 };
 
-class Hook : public cpu::Component {
+class Hook : public cpu::Component
+{
   public:
     int n_launch = 0;
     std::vector<std::string>* log = nullptr;
@@ -280,7 +298,8 @@ class Hook : public cpu::Component {
     bool saw_initializing = false;
     std::function<void(const cpu::LaunchContext&)> action;
     std::string name() const override { return label; }
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         ++n_launch;
         saw_initializing = ctx.runtime.exec.initializing_forces;
         if (log)
@@ -290,19 +309,19 @@ class Hook : public cpu::Component {
         if (action)
             action(ctx);
     }
-    void initialize_forces(const cpu::LaunchContext& ctx) override {
+    void initialize_forces(const cpu::LaunchContext& ctx) override
+    {
         if (initialize)
             launch(ctx);
     }
 };
 
-class CutoffConsumer : public cpu::Component, public cpu::NeighborConsumer {
+class CutoffConsumer : public cpu::Component, public cpu::NeighborConsumer
+{
   public:
     double cutoff = 2.7;
     std::string name() const override { return "cutoff_consumer"; }
-    const cpu::NeighborConsumer* as_neighbor_consumer() const override {
-        return this;
-    }
+    const cpu::NeighborConsumer* as_neighbor_consumer() const override { return this; }
     AccReal neighbor_cutoff() const override { return cutoff; }
     // Halo width is a different contract; a wider halo cannot repair the CSR.
     AccReal halo_cutoff() const override { return 5; }
@@ -310,10 +329,12 @@ class CutoffConsumer : public cpu::Component, public cpu::NeighborConsumer {
 };
 
 /// Records that it was launched, and whether as part of initial forces.
-class PreparationProbe : public cpu::Component {
+class PreparationProbe : public cpu::Component
+{
   public:
     std::string name() const override { return "preparation_probe"; }
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         ++calls;
         initializing = ctx.runtime.exec.initializing_forces;
     }
@@ -324,7 +345,8 @@ class PreparationProbe : public cpu::Component {
 // ── Bare loop nodes (vehicles for nested plans) ─────────────────────────────
 
 /// A sampling loop whose live run is opened by hand.
-class LiveLoop : public cpu::Driver<sampling::Phase> {
+class LiveLoop : public cpu::Driver<sampling::Phase>
+{
   public:
     void validate_components() const override {}
     using Driver::begin_run_;
@@ -340,10 +362,12 @@ class LiveLoop : public cpu::Driver<sampling::Phase> {
 /// between `begin()` and `finish()` — which is exactly where its in-tree
 /// callers sit: `Minimize`'s line-search `reeval_forces` handle and
 /// `PathDriver`'s per-replica force pass.
-class ReplayableLoop : public cpu::Driver<md::Phase> {
+class ReplayableLoop : public cpu::Driver<md::Phase>
+{
   public:
     void begin(cpu::Frame& frame) { setup_pass(frame); }
-    void one_step(int s) {
+    void one_step(int s)
+    {
         mutable_outer_status().reset();
         step_once(s);
     }
@@ -357,24 +381,25 @@ class ReplayableLoop : public cpu::Driver<md::Phase> {
 
 /// @brief The node shape a concrete Gaussian method presents to an outer
 ///        driver: a `Driver<scf::Phase>` with its own phase enum.
-class MethodLoop : public cpu::Driver<scf::Phase> {
+class MethodLoop : public cpu::Driver<scf::Phase>
+{
   protected:
     void validate_components() const override {}
 };
 
 /// A force term that resolves its own atoms by tag and owns no topology —
 /// the `FixSettle` shape, reduced to the one declaration under test.
-class TagNamingPotential : public cpu::Potential {
+class TagNamingPotential : public cpu::Potential
+{
   public:
     explicit TagNamingPotential(bool declares) : declares_(declares) {}
     std::string name() const override { return "tag_naming"; }
     bool requires_tag_index() const override { return declares_; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::evaluate::Phase::evaluate, 0)};
     }
-    void launch(const cpu::LaunchContext& ctx) override {
-        ctx.frame.meta.get(kEnergy) += 0.0;
-    }
+    void launch(const cpu::LaunchContext& ctx) override { ctx.frame.meta.get(kEnergy) += 0.0; }
 
   private:
     bool declares_;
@@ -382,12 +407,15 @@ class TagNamingPotential : public cpu::Potential {
 
 /// @brief A component that breaks the 13.7x rule on purpose: resolves a key
 ///        per "atom" inside its loop. Kind is Potential so Evaluate accepts it.
-class KeyLookupInALoop : public cpu::Potential {
+class KeyLookupInALoop : public cpu::Potential
+{
   public:
     std::string name() const override { return "key_lookup_in_a_loop"; }
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         double acc = 0.0;
-        for (int i = 0; i < 100; ++i) {
+        for (int i = 0; i < 100; ++i)
+        {
             auto x = ctx.frame.span(kAtom_x); // WRONG: inside the loop
             acc += x[0];
         }
@@ -397,7 +425,8 @@ class KeyLookupInALoop : public cpu::Potential {
 
 // ── Frames and hand-built plans ─────────────────────────────────────────────
 
-cpu::Frame one_atom() {
+cpu::Frame one_atom()
+{
     cpu::Frame f(1);
     f.span(kAtom_x)[0] = 1.0;
     f.span(kAtom_y)[0] = 1.0;
@@ -407,9 +436,11 @@ cpu::Frame one_atom() {
     return f;
 }
 
-cpu::Frame two_atoms() {
+cpu::Frame two_atoms()
+{
     cpu::Frame f(2);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_x)[i] = 0.5 * i;
         f.span(kAtom_y)[i] = 0.0;
         f.span(kAtom_z)[i] = 0.0;
@@ -421,9 +452,11 @@ cpu::Frame two_atoms() {
 }
 
 /// Two tagged atoms with no bonded topology, tag index already built.
-cpu::Frame two_tagged_atoms() {
+cpu::Frame two_tagged_atoms()
+{
     cpu::Frame f(2);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_x)[i] = 1.0 * i;
         f.span(kAtom_y)[i] = 0.0;
         f.span(kAtom_z)[i] = 0.0;
@@ -437,27 +470,30 @@ cpu::Frame two_tagged_atoms() {
 }
 
 template <typename PhaseEnum>
-void fill_slots(Plan<cpu::Component>& plan) {
+void fill_slots(Plan<cpu::Component>& plan)
+{
     plan.slots.resize(static_cast<std::size_t>(slot_count<PhaseEnum>()));
     for (int p = 0; p < slot_count<PhaseEnum>(); ++p)
         plan.slots[static_cast<std::size_t>(p)].phase = p;
 }
 
 template <typename PhaseEnum>
-void add_op(Plan<cpu::Component>& plan, PhaseEnum phase, cpu::Component& c) {
+void add_op(Plan<cpu::Component>& plan, PhaseEnum phase, cpu::Component& c)
+{
     Operation<cpu::Component> op;
     op.component = &c;
     plan.slots[static_cast<std::size_t>(slot_of(phase))].ops.push_back(op);
 }
 
-Plan<cpu::Component> md_plan(cpu::Component& neigh, cpu::Component& hook,
-                             cpu::Component* engine = nullptr) {
+Plan<cpu::Component> md_plan(cpu::Component& neigh, cpu::Component& hook, cpu::Component* engine = nullptr)
+{
     Plan<cpu::Component> plan;
     plan.kind = PhaseKind::MD;
     fill_slots<md::Phase>(plan);
     add_op(plan, md::Phase::neighbor, neigh);
     add_op(plan, md::Phase::end_of_step, hook);
-    if (engine) {
+    if (engine)
+    {
         add_op(plan, md::Phase::pre_exchange, *engine);
         add_op(plan, md::Phase::pre_neighbor, *engine);
         add_op(plan, md::Phase::post_force, *engine);
@@ -471,7 +507,8 @@ void bind_spy(cpu::Runtime& rt, SpyComm& spy) { rt.context().md.comm = &spy; }
 
 // ════ Component lifetime ═══════════════════════════════════════════════════
 
-TEST(Runtime, BuildComponentsBuildsSharedObjectOnce) {
+TEST(Runtime, BuildComponentsBuildsSharedObjectOnce)
+{
     RuntimeLifecycleProbe probe;
     PlanBuilder<cpu::Component> builder;
     builder.add({0, 0, &probe});
@@ -488,7 +525,8 @@ TEST(Runtime, BuildComponentsBuildsSharedObjectOnce) {
     EXPECT_EQ(probe.destroys, 1);
 }
 
-TEST(Runtime, DestroyPlanDestroysObjectWithItsLastPlan) {
+TEST(Runtime, DestroyPlanDestroysObjectWithItsLastPlan)
+{
     RuntimeLifecycleProbe probe;
     PlanBuilder<cpu::Component> builder;
     builder.add({0, 0, &probe});
@@ -508,10 +546,12 @@ TEST(Runtime, DestroyPlanDestroysObjectWithItsLastPlan) {
 }
 
 #ifdef ATV_HAS_POTENTIALS
-TEST(Runtime, BuildPlanChecksWeightedEndpointOwnership) {
+TEST(Runtime, BuildPlanChecksWeightedEndpointOwnership)
+{
     cpu::Frame frame(4);
     frame.rebuild_tag_index(0, 4);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         frame.span(kAtom_type)[i] = 0;
         if (i)
             frame.add_bond(i - 1, i, 0);
@@ -519,8 +559,7 @@ TEST(Runtime, BuildPlanChecksWeightedEndpointOwnership) {
     frame.add_dihedral(0, 1, 2, 3, 0);
     cpu::DihedralCharmm half({0}, {1}, {0}, {.5}, {{0, 0, 1, 1}});
     cpu::DihedralCharmm full({0}, {1}, {0}, {1}, {{0, 0, 1, 1}});
-    auto check = [&](cpu::Component& first, cpu::Component& other,
-                     int copies = 1) {
+    auto check = [&](cpu::Component& first, cpu::Component& other, int copies = 1) {
         PlanBuilder<cpu::Component> builder;
         builder.add({0, 0, &first});
         for (int i = 1; i <= copies; ++i)
@@ -549,8 +588,7 @@ TEST(Runtime, BuildPlanChecksWeightedEndpointOwnership) {
     EXPECT_THROW(check(full, full), std::invalid_argument);
     cpu::DihedralCharmm ninth({0}, {1}, {0}, {1.0 / 9}, {{0, 0, 1, 1}});
     EXPECT_NO_THROW(check(ninth, ninth, 8));
-    cpu::DihedralCharmm above({0}, {1}, {0}, {std::nextafter(1.0 / 9, 1.0)},
-                              {{0, 0, 1, 1}});
+    cpu::DihedralCharmm above({0}, {1}, {0}, {std::nextafter(1.0 / 9, 1.0)}, {{0, 0, 1, 1}});
     EXPECT_THROW(check(above, above, 8), std::invalid_argument);
     auto counts = frame.span(kAtom_nspecial);
     const int end = counts(3, 2);
@@ -567,7 +605,8 @@ TEST(Runtime, BuildPlanChecksWeightedEndpointOwnership) {
 }
 #endif
 
-TEST(Runtime, BuildPlanReleasesEarlierObjectsOnFailure) {
+TEST(Runtime, BuildPlanReleasesEarlierObjectsOnFailure)
+{
     RuntimeLifecycleProbe first, failing;
     failing.fail_build = true;
     PlanBuilder<cpu::Component> builder;
@@ -589,8 +628,10 @@ TEST(Runtime, BuildPlanReleasesEarlierObjectsOnFailure) {
     EXPECT_EQ(first.destroys, 2);
 }
 
-TEST(Runtime, DestroyPlanUnsubscribesAndFinalizesAsyncConsumer) {
-    class Observer : public cpu::AsyncConsumer {
+TEST(Runtime, DestroyPlanUnsubscribesAndFinalizesAsyncConsumer)
+{
+    class Observer : public cpu::AsyncConsumer
+    {
       public:
         std::string name() const override { return "async_lifetime"; }
         CaptureColumns capture_columns() const override { return {}; }
@@ -618,7 +659,8 @@ TEST(Runtime, DestroyPlanUnsubscribesAndFinalizesAsyncConsumer) {
 }
 
 #ifdef ATV_HAS_MD
-TEST(Runtime, DestroyComponentsDestroysLiveBorrowedComponentOnce) {
+TEST(Runtime, DestroyComponentsDestroysLiveBorrowedComponentOnce)
+{
     int destroys = 0;
     DestroyCounter counter(destroys);
     {
@@ -636,7 +678,8 @@ TEST(Runtime, DestroyComponentsDestroysLiveBorrowedComponentOnce) {
     EXPECT_EQ(destroys, 1);
 }
 
-TEST(Runtime, DestroyComponentsSkipsBorrowedComponentDestroyedFirst) {
+TEST(Runtime, DestroyComponentsSkipsBorrowedComponentDestroyedFirst)
+{
     int destroys = 0;
     atv_test::StubIntegrator integ;
     atv_test::StubProbeForce force;
@@ -658,7 +701,8 @@ TEST(Runtime, DestroyComponentsSkipsBorrowedComponentDestroyedFirst) {
 
 // ════ Live plans and the ghost contract ════════════════════════════════════
 
-TEST(Runtime, LoadRefoldsGhostContractOfLivePlan) {
+TEST(Runtime, LoadRefoldsGhostContractOfLivePlan)
+{
     LiveProbe first, added;
     added.charges = true;
     PlanBuilder<cpu::Component> original, addition, combined;
@@ -688,7 +732,8 @@ TEST(Runtime, LoadRefoldsGhostContractOfLivePlan) {
     runtime.destroy_components();
 }
 
-TEST(Runtime, StepRejectsPlanWhoseLoadRefreshFailed) {
+TEST(Runtime, StepRejectsPlanWhoseLoadRefreshFailed)
+{
     LiveProbe first, added;
     added.missing = true;
     PlanBuilder<cpu::Component> original, addition, combined;
@@ -715,7 +760,8 @@ TEST(Runtime, StepRejectsPlanWhoseLoadRefreshFailed) {
     runtime.destroy_components();
 }
 
-TEST(Runtime, ScopedPlanIsolatesSiblingContracts) {
+TEST(Runtime, ScopedPlanIsolatesSiblingContracts)
+{
     using P = sampling::Phase;
     cpu::Frame frame(1);
     LiveProbe valid, invalid;
@@ -728,26 +774,25 @@ TEST(Runtime, ScopedPlanIsolatesSiblingContracts) {
     parent.on(P::energy).add_ref(first, 0, 0).add_ref(second, 1, 0);
     parent.build();
     ASSERT_NO_THROW(parent.begin_run_(frame));
-    EXPECT_FALSE(
-        parent.runtime().context().md.ghost->contains(kAtom_charge.key));
+    EXPECT_FALSE(parent.runtime().context().md.ghost->contains(kAtom_charge.key));
     {
         cpu::Runtime::ScopedPlan active(parent.runtime(), first.plan());
-        EXPECT_TRUE(
-            parent.runtime().context().md.ghost->contains(kAtom_charge.key));
+        EXPECT_TRUE(parent.runtime().context().md.ghost->contains(kAtom_charge.key));
     }
-    EXPECT_THROW((cpu::Runtime::ScopedPlan(parent.runtime(), second.plan())),
-                 std::runtime_error);
+    EXPECT_THROW((cpu::Runtime::ScopedPlan(parent.runtime(), second.plan())), std::runtime_error);
     parent.flush_live_();
 }
 
-TEST(Runtime, BuildComponentsFoldsNestedGhostDeclarations) {
-    class GhostProbe : public cpu::Component {
+TEST(Runtime, BuildComponentsFoldsNestedGhostDeclarations)
+{
+    class GhostProbe : public cpu::Component
+    {
       public:
         std::string name() const override { return "nested_ghost_probe"; }
         void launch(const cpu::LaunchContext&) override {}
-        std::span<const GhostField> declare_ghosts() const override {
-            static constexpr GhostField fields[] = {
-                GhostField::read_each_step(kAtom_charge, "nested_ghost_probe")};
+        std::span<const GhostField> declare_ghosts() const override
+        {
+            static constexpr GhostField fields[] = {GhostField::read_each_step(kAtom_charge, "nested_ghost_probe")};
             return fields;
         }
     } probe;
@@ -769,7 +814,8 @@ TEST(Runtime, BuildComponentsFoldsNestedGhostDeclarations) {
 }
 
 #ifdef ATV_HAS_MPI
-TEST(Runtime, SetFrameRejectsWholeSystemComponentBeforePartitioning) {
+TEST(Runtime, SetFrameRejectsWholeSystemComponentBeforePartitioning)
+{
     LiveProbe evaluator;
     evaluator.full_frame = true;
     PlanBuilder<cpu::Component> builder;
@@ -796,7 +842,8 @@ TEST(Runtime, SetFrameRejectsWholeSystemComponentBeforePartitioning) {
 /// declaring component keeps the index alive across a run, on a frame with no
 /// bonded topology at all. The release policy itself is DomainRuntime's
 /// (cpu/communication/test_domain_runtime.cpp). Evaluate is the vehicle.
-TEST(Runtime, SetFrameKeepsTagIndexForDeclaringComponent) {
+TEST(Runtime, SetFrameKeepsTagIndexForDeclaringComponent)
+{
     cpu::Frame f = two_tagged_atoms();
     ASSERT_FALSE(f.has_bonded());
 
@@ -813,7 +860,8 @@ TEST(Runtime, SetFrameKeepsTagIndexForDeclaringComponent) {
 // ════ Host-input refresh ═══════════════════════════════════════════════════
 
 #ifdef ATV_HAS_MD
-TEST(Runtime, RefreshExternalInputsReseedsForcesWithoutRebuilding) {
+TEST(Runtime, RefreshExternalInputsReseedsForcesWithoutRebuilding)
+{
     auto frame = inputs();
     InputForce force;
     cpu::md::MD sim;
@@ -834,7 +882,8 @@ TEST(Runtime, RefreshExternalInputsReseedsForcesWithoutRebuilding) {
     EXPECT_EQ(force.initial_calls, 2);
 }
 
-TEST(Runtime, RefreshExternalInputsKeepsUserVelocityOnIdentityChange) {
+TEST(Runtime, RefreshExternalInputsKeepsUserVelocityOnIdentityChange)
+{
     auto frame = inputs();
     InputForce force;
     cpu::md::MD sim;
@@ -853,7 +902,8 @@ TEST(Runtime, RefreshExternalInputsKeepsUserVelocityOnIdentityChange) {
     EXPECT_EQ(frame.nlocal(), 2);
 }
 
-TEST(Runtime, RefreshExternalInputsRejectsUnknownCacheBeforeInvalidating) {
+TEST(Runtime, RefreshExternalInputsRejectsUnknownCacheBeforeInvalidating)
+{
     auto frame = inputs();
     InputForce force;
     cpu::md::MD sim;
@@ -870,7 +920,8 @@ TEST(Runtime, RefreshExternalInputsRejectsUnknownCacheBeforeInvalidating) {
     EXPECT_EQ(force.builds, 1);
 }
 
-TEST(Runtime, RefreshExternalInputsInvalidatesAgainAfterFailedRefresh) {
+TEST(Runtime, RefreshExternalInputsInvalidatesAgainAfterFailedRefresh)
+{
     auto frame = inputs();
     InputForce force;
     ThrowingInputCache cache;
@@ -895,7 +946,8 @@ TEST(Runtime, RefreshExternalInputsInvalidatesAgainAfterFailedRefresh) {
 
 // ════ Communication setup (LAMMPS Verlet::setup) ═══════════════════════════
 
-TEST(Runtime, BuildComponentsWrapsThenExchangesAndBuildsNeighbors) {
+TEST(Runtime, BuildComponentsWrapsThenExchangesAndBuildsNeighbors)
+{
     // LAMMPS Verlet::setup runs domain->pbc() + exchange + borders +
     // neighbor->build on every rank count. An owned row just outside the box
     // is wrapped in before the neighbor list is rebuilt from it.
@@ -922,7 +974,8 @@ TEST(Runtime, BuildComponentsWrapsThenExchangesAndBuildsNeighbors) {
     EXPECT_EQ(comm.n_forward, 0);
 }
 
-TEST(Runtime, BuildComponentsExchangesAndBuildsNeighborsUnderMpi) {
+TEST(Runtime, BuildComponentsExchangesAndBuildsNeighborsUnderMpi)
+{
     auto frame = one_atom();
     SpyComm comm;
     SpyNeighbor neigh;
@@ -944,7 +997,8 @@ TEST(Runtime, BuildComponentsExchangesAndBuildsNeighborsUnderMpi) {
     EXPECT_EQ(comm.n_reverse, 0);
 }
 
-TEST(Runtime, BuildComponentsRejectsTwoNeighborProviders) {
+TEST(Runtime, BuildComponentsRejectsTwoNeighborProviders)
+{
     auto frame = one_atom();
     SpyNeighbor first, second;
     Hook hook;
@@ -957,8 +1011,10 @@ TEST(Runtime, BuildComponentsRejectsTwoNeighborProviders) {
     EXPECT_THROW(rt.build_components(), std::runtime_error);
 }
 
-TEST(Runtime, BuildComponentsValidatesInteractionCutoffNotEnumerationReach) {
-    for (double cutoff : {2.5, 2.7}) {
+TEST(Runtime, BuildComponentsValidatesInteractionCutoffNotEnumerationReach)
+{
+    for (double cutoff : {2.5, 2.7})
+    {
         SpyNeighbor neighbor;
         neighbor.reach = 2.8;
         CutoffConsumer consumer;
@@ -973,18 +1029,22 @@ TEST(Runtime, BuildComponentsValidatesInteractionCutoffNotEnumerationReach) {
         runtime.load(plan);
         runtime.set_frame(frame);
         bind_spy(runtime, comm);
-        if (cutoff == 2.5) {
+        if (cutoff == 2.5)
+        {
             EXPECT_NO_THROW(runtime.build_components());
             // halo dependency 5 plus the actual .3 skin, not ten percent.
             EXPECT_NEAR(comm.ghost_cutoff, 5.3, 1e-14);
-        } else
+        }
+        else
             EXPECT_THROW(runtime.build_components(), std::runtime_error);
         runtime.destroy_components();
     }
 }
 
-TEST(Runtime, BuildComponentsValidatesNestedDescendantCutoff) {
-    class ContractChild : public cpu::Driver<scf::Phase> {
+TEST(Runtime, BuildComponentsValidatesNestedDescendantCutoff)
+{
+    class ContractChild : public cpu::Driver<scf::Phase>
+    {
         void validate_components() const override {}
     } child;
     SpyNeighbor neighbor;
@@ -1003,7 +1063,8 @@ TEST(Runtime, BuildComponentsValidatesNestedDescendantCutoff) {
     EXPECT_THROW(runtime.build_components(), std::runtime_error);
 }
 
-TEST(Runtime, LoadClearsCommReachWhenNeighborRemoved) {
+TEST(Runtime, LoadClearsCommReachWhenNeighborRemoved)
+{
     auto frame = one_atom();
     SpyComm comm;
     SpyNeighbor neighbor;
@@ -1032,19 +1093,17 @@ TEST(Runtime, LoadClearsCommReachWhenNeighborRemoved) {
 /// `load` rescans the live consumers and reconfigures the provider's lists: a
 /// Full consumer added by `build_plan` + `load` makes the list publish a full
 /// view, and `destroy_plan` + `load` of the old plan drops it again.
-TEST(Runtime, LoadReconfiguresNeighborListsFromLiveConsumers) {
-    class Consumer : public cpu::Component, public cpu::NeighborConsumer {
+TEST(Runtime, LoadReconfiguresNeighborListsFromLiveConsumers)
+{
+    class Consumer : public cpu::Component, public cpu::NeighborConsumer
+    {
       public:
         explicit Consumer(cpu::NeighborListMode mode) : mode_(mode) {}
         std::string name() const override { return "neighbor_consumer"; }
         void launch(const cpu::LaunchContext&) override {}
         AccReal neighbor_cutoff() const override { return 2.0; }
-        cpu::NeighborListMode neighbor_list_mode() const override {
-            return mode_;
-        }
-        const cpu::NeighborConsumer* as_neighbor_consumer() const override {
-            return this;
-        }
+        cpu::NeighborListMode neighbor_list_mode() const override { return mode_; }
+        const cpu::NeighborConsumer* as_neighbor_consumer() const override { return this; }
 
       private:
         cpu::NeighborListMode mode_;
@@ -1084,7 +1143,8 @@ TEST(Runtime, LoadReconfiguresNeighborListsFromLiveConsumers) {
 
 // ════ Initial forces (prepare_run) ═════════════════════════════════════════
 
-TEST(Runtime, PrepareRunSeedsForcesOnceWithoutOtherPhases) {
+TEST(Runtime, PrepareRunSeedsForcesOnceWithoutOtherPhases)
+{
     {
         SCOPED_TRACE("MD plan: Verlet comm around the force pipeline");
         auto frame = one_atom();
@@ -1118,8 +1178,7 @@ TEST(Runtime, PrepareRunSeedsForcesOnceWithoutOtherPhases) {
         comm.reset();
         log.clear();
         rt.prepare_run();
-        const std::vector<std::string> expected{"pre", "force", "reverse",
-                                                "post"};
+        const std::vector<std::string> expected{"pre", "force", "reverse", "post"};
         EXPECT_EQ(log, expected);
         EXPECT_TRUE(pre.saw_initializing);
         EXPECT_TRUE(force.saw_initializing);
@@ -1140,10 +1199,8 @@ TEST(Runtime, PrepareRunSeedsForcesOnceWithoutOtherPhases) {
         for (int i = 0; i < slot_count<minimizer::Phase>(); ++i)
             plan.slots.push_back({i, {}});
         plan.slots[slot_of(minimizer::Phase::force)].ops.push_back({&force});
-        plan.slots[slot_of(minimizer::Phase::search_direction)].ops.push_back(
-            {&direction});
-        plan.slots[slot_of(minimizer::Phase::end_of_step)].ops.push_back(
-            {&output});
+        plan.slots[slot_of(minimizer::Phase::search_direction)].ops.push_back({&direction});
+        plan.slots[slot_of(minimizer::Phase::end_of_step)].ops.push_back({&output});
         cpu::Frame frame(1);
         frame.box = cpu::Box::cubic(10);
         cpu::Runtime runtime;
@@ -1163,7 +1220,8 @@ TEST(Runtime, PrepareRunSeedsForcesOnceWithoutOtherPhases) {
     }
 }
 
-TEST(Runtime, PrepareRunKeepsForcesWhenOnlyAnObserverWasAdded) {
+TEST(Runtime, PrepareRunKeepsForcesWhenOnlyAnObserverWasAdded)
+{
     auto frame = one_atom();
     SpyComm comm;
     SpyNeighbor neighbor;
@@ -1207,7 +1265,8 @@ TEST(Runtime, PrepareRunKeepsForcesWhenOnlyAnObserverWasAdded) {
     EXPECT_EQ(added_force.n_launch, 1);
 }
 
-TEST(Runtime, PrepareRunRefreshesSlabsAfterExternalCellChange) {
+TEST(Runtime, PrepareRunRefreshesSlabsAfterExternalCellChange)
+{
     auto frame = one_atom();
     SpyComm comm;
     SpyNeighbor neighbor;
@@ -1226,9 +1285,8 @@ TEST(Runtime, PrepareRunRefreshesSlabsAfterExternalCellChange) {
     ASSERT_NE(rt.context().md.dd, nullptr);
     const auto* dd = rt.context().md.dd;
     auto cartesian_slab = [&] {
-        return frame.box.cartesian_bounds(
-            Vec3{dd->sublo[0], dd->sublo[1], dd->sublo[2]},
-            Vec3{dd->subhi[0], dd->subhi[1], dd->subhi[2]});
+        return frame.box.cartesian_bounds(Vec3{dd->sublo[0], dd->sublo[1], dd->sublo[2]},
+                                          Vec3{dd->subhi[0], dd->subhi[1], dd->subhi[2]});
     };
     EXPECT_DOUBLE_EQ(dd->subhi[0], 1.0);
     EXPECT_DOUBLE_EQ(cartesian_slab().second[0], 10.0);
@@ -1239,7 +1297,8 @@ TEST(Runtime, PrepareRunRefreshesSlabsAfterExternalCellChange) {
     frame.box.set_cell(cell);
     rt.prepare_run();
     EXPECT_EQ(force.n_launch, 2);
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         EXPECT_DOUBLE_EQ(rt.context().md.dd->sublo[d], 0.0);
         EXPECT_DOUBLE_EQ(rt.context().md.dd->subhi[d], 1.0);
     }
@@ -1250,7 +1309,8 @@ TEST(Runtime, PrepareRunRefreshesSlabsAfterExternalCellChange) {
     EXPECT_EQ(force.n_launch, 3);
     EXPECT_EQ(comm.n_borders, 3);
     const auto bounds = cartesian_slab();
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         EXPECT_DOUBLE_EQ(dd->sublo[d], 0.0);
         EXPECT_DOUBLE_EQ(dd->subhi[d], 1.0);
         EXPECT_DOUBLE_EQ(bounds.first[d], 0.0);
@@ -1258,20 +1318,21 @@ TEST(Runtime, PrepareRunRefreshesSlabsAfterExternalCellChange) {
     }
 }
 
-TEST(Runtime, PrepareRunSortsAtomsBetweenExchangeAndBorders) {
+TEST(Runtime, PrepareRunSortsAtomsBetweenExchangeAndBorders)
+{
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(10);
     frame.span(kAtom_x)[0] = 8;
     frame.span(kAtom_x)[1] = 1;
     frame.span(kAtom_tag)[0] = 80;
     frame.span(kAtom_tag)[1] = 10;
-    class SortingNeighbor : public SpyNeighbor {
+    class SortingNeighbor : public SpyNeighbor
+    {
       public:
         cpu::md::AtomSortState sorting;
-        void activate(cpu::Context& context) override {
-            context.md.atom_sort = &sorting;
-        }
-        void launch(const cpu::LaunchContext& ctx) override {
+        void activate(cpu::Context& context) override { context.md.atom_sort = &sorting; }
+        void launch(const cpu::LaunchContext& ctx) override
+        {
             EXPECT_EQ(ctx.frame.span(kAtom_tag)[0], 10);
             SpyNeighbor::launch(ctx);
         }
@@ -1279,13 +1340,16 @@ TEST(Runtime, PrepareRunSortsAtomsBetweenExchangeAndBorders) {
     neighbor.reach = 2;
     neighbor.sorting.configure(1, 1);
     neighbor.sorting.next_sort = 0;
-    class OrderingComm : public SpyComm {
+    class OrderingComm : public SpyComm
+    {
       public:
-        void exchange(const cpu::LaunchContext& ctx) override {
+        void exchange(const cpu::LaunchContext& ctx) override
+        {
             EXPECT_EQ(ctx.frame.span(kAtom_tag)[0], 80);
             SpyComm::exchange(ctx);
         }
-        void borders(const cpu::LaunchContext& ctx) override {
+        void borders(const cpu::LaunchContext& ctx) override
+        {
             EXPECT_EQ(ctx.frame.span(kAtom_tag)[0], 10);
             SpyComm::borders(ctx);
         }
@@ -1305,7 +1369,8 @@ TEST(Runtime, PrepareRunSortsAtomsBetweenExchangeAndBorders) {
     EXPECT_EQ(neighbor.sorting.next_sort, 1);
 }
 
-TEST(Runtime, PrepareRunLeavesInitialForcesOutOfProfile) {
+TEST(Runtime, PrepareRunLeavesInitialForcesOutOfProfile)
+{
     auto frame = one_atom();
     SpyComm comm;
     SpyNeighbor neighbor;
@@ -1331,9 +1396,11 @@ TEST(Runtime, PrepareRunLeavesInitialForcesOutOfProfile) {
     runtime.step(0);
     EXPECT_EQ(profile.steps(), 1);
     std::uint64_t forwards = 0, reverses = 0;
-    for (std::size_t i = 0; i < profile.size(); ++i) {
+    for (std::size_t i = 0; i < profile.size(); ++i)
+    {
         const ProfileKey key = profile.key(static_cast<SiteId>(i));
-        if (key.component == "comm_forward") {
+        if (key.component == "comm_forward")
+        {
             forwards += profile.stat(static_cast<SiteId>(i)).calls;
             EXPECT_EQ(key.category, ProfileCategory::comm);
             EXPECT_EQ(key.phase, "runtime");
@@ -1348,7 +1415,8 @@ TEST(Runtime, PrepareRunLeavesInitialForcesOutOfProfile) {
 // ════ MD step: Verlet::run comm ════════════════════════════════════════════
 
 /// nflag == 0: forward comm only, no neighbor build, reverse every step.
-TEST(Runtime, StepForwardsGhostsWithoutReneighbor) {
+TEST(Runtime, StepForwardsGhostsWithoutReneighbor)
+{
     auto frame = one_atom();
     SpyComm comm;
     SpyNeighbor neigh;
@@ -1384,7 +1452,8 @@ TEST(Runtime, StepForwardsGhostsWithoutReneighbor) {
 
 /// nflag == 1: exchange + borders + neighbor build; reverse comm still runs
 /// every step, not gated on nflag.
-TEST(Runtime, StepExchangesBordersAndBuildsOnReneighbor) {
+TEST(Runtime, StepExchangesBordersAndBuildsOnReneighbor)
+{
     auto frame = one_atom();
     SpyComm comm;
     SpyNeighbor neigh;
@@ -1418,7 +1487,8 @@ TEST(Runtime, StepExchangesBordersAndBuildsOnReneighbor) {
     EXPECT_EQ(hook.n_launch, 10);
 }
 
-TEST(Runtime, StepOrdersForwardBeforeReverse) {
+TEST(Runtime, StepOrdersForwardBeforeReverse)
+{
     auto frame = one_atom();
     SpyComm comm;
     SpyNeighbor neigh;
@@ -1442,7 +1512,8 @@ TEST(Runtime, StepOrdersForwardBeforeReverse) {
     EXPECT_EQ(log[1], "reverse");
 }
 
-TEST(Runtime, StepOrdersExchangeBordersBeforeReverseOnReneighbor) {
+TEST(Runtime, StepOrdersExchangeBordersBeforeReverseOnReneighbor)
+{
     auto frame = one_atom();
     SpyComm comm;
     SpyNeighbor neigh;
@@ -1463,8 +1534,10 @@ TEST(Runtime, StepOrdersExchangeBordersBeforeReverseOnReneighbor) {
         rt.step(s);
 
     std::vector<std::string> rebuild;
-    for (std::size_t i = 0; i + 2 < log.size(); ++i) {
-        if (log[i] == "exchange" && log[i + 1] == "borders") {
+    for (std::size_t i = 0; i + 2 < log.size(); ++i)
+    {
+        if (log[i] == "exchange" && log[i + 1] == "borders")
+        {
             rebuild.assign(log.begin() + static_cast<std::ptrdiff_t>(i),
                            log.begin() + static_cast<std::ptrdiff_t>(i) + 3);
             break;
@@ -1478,8 +1551,10 @@ TEST(Runtime, StepOrdersExchangeBordersBeforeReverseOnReneighbor) {
 
 // ════ Linear (Evaluate / Minimize) force slot comm ═════════════════════════
 
-TEST(Runtime, StepWrapsCommAroundLinearForceSlot) {
-    for (const PhaseKind kind : {PhaseKind::Evaluate, PhaseKind::Minimizer}) {
+TEST(Runtime, StepWrapsCommAroundLinearForceSlot)
+{
+    for (const PhaseKind kind : {PhaseKind::Evaluate, PhaseKind::Minimizer})
+    {
         SCOPED_TRACE(phase_kind_name(kind));
         auto frame = one_atom();
         SpyComm comm;
@@ -1491,11 +1566,14 @@ TEST(Runtime, StepWrapsCommAroundLinearForceSlot) {
 
         Plan<cpu::Component> plan;
         plan.kind = kind;
-        if (kind == PhaseKind::Evaluate) {
+        if (kind == PhaseKind::Evaluate)
+        {
             fill_slots<evaluate::Phase>(plan);
             add_op(plan, evaluate::Phase::evaluate, engine);
             add_op(plan, evaluate::Phase::evaluate, hook);
-        } else {
+        }
+        else
+        {
             fill_slots<minimizer::Phase>(plan);
             add_op(plan, minimizer::Phase::force, engine);
             add_op(plan, minimizer::Phase::force, hook);
@@ -1507,7 +1585,8 @@ TEST(Runtime, StepWrapsCommAroundLinearForceSlot) {
         rt.set_frame(frame);
         bind_spy(rt, comm);
         rt.build_components();
-        if (kind == PhaseKind::Minimizer) {
+        if (kind == PhaseKind::Minimizer)
+        {
             rt.prepare_run();
             hook.n_launch = 0;
         }
@@ -1519,14 +1598,13 @@ TEST(Runtime, StepWrapsCommAroundLinearForceSlot) {
         EXPECT_EQ(engine.n_launch, 0);
         EXPECT_EQ(hook.n_launch, 1);
         EXPECT_EQ(comm.n_reverse, 1);
-        EXPECT_TRUE(
-            (comm.n_forward == 1 && comm.n_exchange == 0 && comm.n_borders == 0)
-            || (comm.n_forward == 0 && comm.n_exchange == 1
-                && comm.n_borders == 1));
+        EXPECT_TRUE((comm.n_forward == 1 && comm.n_exchange == 0 && comm.n_borders == 0) ||
+                    (comm.n_forward == 0 && comm.n_exchange == 1 && comm.n_borders == 1));
         ASSERT_GE(log.size(), 2u);
         EXPECT_EQ(log.back(), "reverse");
         bool hook_before_reverse = false;
-        for (std::size_t i = 0; i + 1 < log.size(); ++i) {
+        for (std::size_t i = 0; i + 1 < log.size(); ++i)
+        {
             if (log[i] == "hook" && log[i + 1] == "reverse")
                 hook_before_reverse = true;
         }
@@ -1536,7 +1614,8 @@ TEST(Runtime, StepWrapsCommAroundLinearForceSlot) {
     }
 }
 
-TEST(Runtime, RunStageWrapsCommAroundForceSlot) {
+TEST(Runtime, RunStageWrapsCommAroundForceSlot)
+{
     auto frame = one_atom();
     SpyComm comm;
     EngineStub engine;
@@ -1565,10 +1644,8 @@ TEST(Runtime, RunStageWrapsCommAroundForceSlot) {
     EXPECT_EQ(engine.n_launch, 0);
     EXPECT_EQ(hook.n_launch, 1);
     EXPECT_EQ(comm.n_reverse, 1);
-    EXPECT_TRUE(
-        (comm.n_forward == 1 && comm.n_exchange == 0 && comm.n_borders == 0)
-        || (comm.n_forward == 0 && comm.n_exchange == 1
-            && comm.n_borders == 1));
+    EXPECT_TRUE((comm.n_forward == 1 && comm.n_exchange == 0 && comm.n_borders == 0) ||
+                (comm.n_forward == 0 && comm.n_exchange == 1 && comm.n_borders == 1));
     ASSERT_GE(log.size(), 2u);
     EXPECT_EQ(log.back(), "reverse");
 }
@@ -1576,24 +1653,25 @@ TEST(Runtime, RunStageWrapsCommAroundForceSlot) {
 /// The reneighbor decision of a linear plan sees the line search's move,
 /// whichever entry point dispatches it (0: step, 1: step_stage per slot,
 /// 2: run_stage per phase).
-TEST(Runtime, StepDecidesReneighborAfterLineSearchMovement) {
-    for (const int mode : {0, 1, 2}) {
+TEST(Runtime, StepDecidesReneighborAfterLineSearchMovement)
+{
+    for (const int mode : {0, 1, 2})
+    {
         SCOPED_TRACE(mode);
         auto frame = one_atom();
-        class PositionNeighbor : public SpyNeighbor {
+        class PositionNeighbor : public SpyNeighbor
+        {
           public:
             double seen = 0;
-            bool decide_reneighbor(cpu::Context&, cpu::Frame& frame,
-                                   bool) override {
+            bool decide_reneighbor(cpu::Context&, cpu::Frame& frame, bool) override
+            {
                 ++n_decide;
                 seen = frame.span(kAtom_x)[0];
                 return seen > 2.0;
             }
         } neighbor;
         Hook move, force;
-        move.action = [](const cpu::LaunchContext& ctx) {
-            ctx.frame.span(kAtom_x)[0] = 3.0;
-        };
+        move.action = [](const cpu::LaunchContext& ctx) { ctx.frame.span(kAtom_x)[0] = 3.0; };
         SpyComm comm;
         Plan<cpu::Component> plan;
         plan.kind = PhaseKind::Minimizer;
@@ -1610,13 +1688,17 @@ TEST(Runtime, StepDecidesReneighborAfterLineSearchMovement) {
         runtime.prepare_run();
         comm.reset();
         neighbor.n_decide = 0;
-        if (mode == 2) {
+        if (mode == 2)
+        {
             runtime.run_stage(minimizer::Phase::line_search, 0);
             runtime.run_stage(minimizer::Phase::force, 0);
-        } else if (mode == 1) {
+        }
+        else if (mode == 1)
+        {
             for (int slot = 0; slot < slot_count<minimizer::Phase>(); ++slot)
                 runtime.step_stage(slot, 0);
-        } else
+        }
+        else
             runtime.step(0);
         EXPECT_EQ(neighbor.n_decide, 1);
         EXPECT_DOUBLE_EQ(neighbor.seen, 3.0);
@@ -1630,9 +1712,10 @@ TEST(Runtime, StepDecidesReneighborAfterLineSearchMovement) {
 /// Trial-force reuse is gated on EVERY op of the force slot: a component
 /// that does not declare itself trial-invariant shares the slot with an
 /// invariant well, so no committed evaluation is skipped.
-TEST(Runtime, StepReplaysForceSlotWhenAnOpIsNotTrialInvariant) {
-    const auto run = atv_test::minimize::run_on_counting_well(
-        cpu::minimizer::LBFGS{}, /*invariant=*/true, /*with_hook=*/true);
+TEST(Runtime, StepReplaysForceSlotWhenAnOpIsNotTrialInvariant)
+{
+    const auto run =
+        atv_test::minimize::run_on_counting_well(cpu::minimizer::LBFGS{}, /*invariant=*/true, /*with_hook=*/true);
     EXPECT_EQ(run.committed, atv_test::minimize::kReuseIterations);
 }
 #endif
@@ -1643,7 +1726,8 @@ TEST(Runtime, StepReplaysForceSlotWhenAnOpIsNotTrialInvariant) {
 /// resolves column keys inside its per-atom loop exceeds the budget and the
 /// step throws. Evaluate is the vehicle; the window bookkeeping itself
 /// (`Frame::begin/end_resolution_window`) is tested in cpu/frame.
-TEST(Runtime, StepRejectsComponentOverResolutionBudget) {
+TEST(Runtime, StepRejectsComponentOverResolutionBudget)
+{
     cpu::Frame frame(4);
     cpu::Evaluate eval;
     eval.on(evaluate::Phase::evaluate).add(KeyLookupInALoop{});
@@ -1651,7 +1735,8 @@ TEST(Runtime, StepRejectsComponentOverResolutionBudget) {
     EXPECT_THROW(eval.run(frame), std::logic_error);
 }
 
-TEST(Runtime, StepStageHonoursFrequencyAndCountsCompletedSteps) {
+TEST(Runtime, StepStageHonoursFrequencyAndCountsCompletedSteps)
+{
     using P = sampling::Phase;
     cpu::Frame frame(1);
     LifecycleProbe probe("cadence");
@@ -1672,7 +1757,8 @@ TEST(Runtime, StepStageHonoursFrequencyAndCountsCompletedSteps) {
     loop.flush_live_();
 }
 
-TEST(Runtime, StepStageRebuildsNeighborsForEverySamplingScore) {
+TEST(Runtime, StepStageRebuildsNeighborsForEverySamplingScore)
+{
     auto frame = one_atom();
     SpyNeighbor neighbor;
     SpyComm comm;
@@ -1710,7 +1796,8 @@ TEST(Runtime, StepStageRebuildsNeighborsForEverySamplingScore) {
 /// ops, so every Minimize line-search trial and every PathDriver per-replica
 /// pass evaluated a zeroed frame. The counter is bound INSIDE the nested
 /// loop's own plan, so it can only be reached by re-entering the node.
-TEST(Runtime, RunStageReentersNestedDriverNode) {
+TEST(Runtime, RunStageReentersNestedDriverNode)
+{
     cpu::Frame frame = two_atoms();
 
     MethodLoop method;
@@ -1729,18 +1816,17 @@ TEST(Runtime, RunStageReentersNestedDriverNode) {
     const int after_replay = counter.n_launch;
     outer.finish();
 
-    EXPECT_EQ(after_step, 2)
-        << "initial force setup and the production step each dispatch the node";
-    EXPECT_EQ(after_replay, 3)
-        << "run_stage(force) did not re-enter the nested driver node "
-           "(calls stayed at the step value) — Runtime::run_slot_ skips "
-           "driver ops, so every line-search trial and every per-replica "
-           "force pass evaluates a zeroed frame";
+    EXPECT_EQ(after_step, 2) << "initial force setup and the production step each dispatch the node";
+    EXPECT_EQ(after_replay, 3) << "run_stage(force) did not re-enter the nested driver node "
+                                  "(calls stayed at the step value) — Runtime::run_slot_ skips "
+                                  "driver ops, so every line-search trial and every per-replica "
+                                  "force pass evaluates a zeroed frame";
 }
 
 /// A nested electronic plan records its own sites, inside the parent op that
 /// dispatched it, as the CUDA backend does.
-TEST(Runtime, StepPlanRecordsNestedElectronicSites) {
+TEST(Runtime, StepPlanRecordsNestedElectronicSites)
+{
     cpu::Frame frame = two_atoms();
     MethodLoop method;
     Hook fock;
@@ -1757,14 +1843,17 @@ TEST(Runtime, StepPlanRecordsNestedElectronicSites) {
     const Profile& profile = outer.profile();
     std::uint64_t nested = 0, inner = 0;
     double nested_s = 0, inner_s = 0;
-    for (std::size_t i = 0; i < profile.size(); ++i) {
+    for (std::size_t i = 0; i < profile.size(); ++i)
+    {
         const auto id = static_cast<SiteId>(i);
         const ProfileKey key = profile.key(id);
-        if (key.component == "nested_driver") {
+        if (key.component == "nested_driver")
+        {
             nested += profile.stat(id).calls;
             nested_s += profile.stat(id).total_s;
         }
-        if (key.path() == "scf/fock/fock_probe") {
+        if (key.path() == "scf/fock/fock_probe")
+        {
             inner += profile.stat(id).calls;
             inner_s += profile.stat(id).total_s;
         }
@@ -1777,13 +1866,13 @@ TEST(Runtime, StepPlanRecordsNestedElectronicSites) {
     EXPECT_EQ(fock.n_launch, 9);  // and the setup pass ran its 3 untimed
 }
 
-TEST(Runtime, RunStageRestoresResolutionWindowOnException) {
-    class Throwing : public cpu::Component {
+TEST(Runtime, RunStageRestoresResolutionWindowOnException)
+{
+    class Throwing : public cpu::Component
+    {
       public:
         std::string name() const override { return "throwing_replay"; }
-        void launch(const cpu::LaunchContext&) override {
-            throw std::runtime_error("replay failure");
-        }
+        void launch(const cpu::LaunchContext&) override { throw std::runtime_error("replay failure"); }
     } throwing;
     auto frame = two_atoms();
     ReplayableLoop outer;
@@ -1803,7 +1892,8 @@ TEST(Runtime, RunStageRestoresResolutionWindowOnException) {
 
 // ════ Nested plans (step_plan) ═════════════════════════════════════════════
 
-TEST(Runtime, StepPlanRunsNestedMdWithVerletCommAndRestoresParent) {
+TEST(Runtime, StepPlanRunsNestedMdWithVerletCommAndRestoresParent)
+{
     auto frame = one_atom();
     SpyComm comm;
     SpyNeighbor parent_neighbor, child_neighbor;
@@ -1835,9 +1925,8 @@ TEST(Runtime, StepPlanRunsNestedMdWithVerletCommAndRestoresParent) {
     log.clear();
     comm.reset();
     rt.step_plan(child, 0);
-    const std::vector<std::string> expected{
-        "exchange", "borders",     "child_force", "reverse",
-        "forward",  "child_force", "reverse",     "child_end"};
+    const std::vector<std::string> expected{"exchange", "borders",     "child_force", "reverse",
+                                            "forward",  "child_force", "reverse",     "child_end"};
     EXPECT_EQ(log, expected);
     EXPECT_EQ(child_neighbor.n_decide, 1);
     EXPECT_EQ(parent_neighbor.n_decide, 0);
@@ -1849,14 +1938,14 @@ TEST(Runtime, StepPlanRunsNestedMdWithVerletCommAndRestoresParent) {
     // they must be rebuilt before a subsequent integration can use them.
     log.clear();
     rt.prepare_run();
-    const std::vector<std::string> restored{"exchange", "borders",
-                                            "parent_force", "reverse"};
+    const std::vector<std::string> restored{"exchange", "borders", "parent_force", "reverse"};
     EXPECT_EQ(log, restored);
     EXPECT_EQ(parent_observer.n_launch, 0);
     rt.destroy_plan(child);
 }
 
-TEST(Runtime, StepPlanRestoresParentAfterNestedForceFailure) {
+TEST(Runtime, StepPlanRestoresParentAfterNestedForceFailure)
+{
     auto frame = one_atom();
     SpyComm comm;
     SpyNeighbor parent_neighbor, child_neighbor;
@@ -1896,23 +1985,28 @@ TEST(Runtime, StepPlanRestoresParentAfterNestedForceFailure) {
     rt.destroy_plan(child);
 }
 
-TEST(Runtime, StepPlanRejectsPhysicalChildInsideActiveForcePipeline) {
-    for (bool child_is_md : {false, true}) {
-        for (bool through_scf : {false, true}) {
+TEST(Runtime, StepPlanRejectsPhysicalChildInsideActiveForcePipeline)
+{
+    for (bool child_is_md : {false, true})
+    {
+        for (bool through_scf : {false, true})
+        {
             SCOPED_TRACE(child_is_md ? "MD child" : "Minimizer child");
             SCOPED_TRACE(through_scf ? "through SCF" : "direct");
             auto frame = one_atom();
             SpyComm comm;
             SpyNeighbor parent_neighbor, child_neighbor;
-            Hook parent_observer, child_observer, parent_force, child_force,
-                bridge;
+            Hook parent_observer, child_observer, parent_force, child_force, bridge;
             auto parent = md_plan(parent_neighbor, parent_observer);
             add_op(parent, md::Phase::force, parent_force);
             Plan<cpu::Component> child;
-            if (child_is_md) {
+            if (child_is_md)
+            {
                 child = md_plan(child_neighbor, child_observer);
                 add_op(child, md::Phase::force, child_force);
-            } else {
+            }
+            else
+            {
                 child.kind = PhaseKind::Minimizer;
                 fill_slots<minimizer::Phase>(child);
                 add_op(child, minimizer::Phase::force, child_force);
@@ -1929,15 +2023,9 @@ TEST(Runtime, StepPlanRejectsPhysicalChildInsideActiveForcePipeline) {
             rt.build_components();
             rt.build_plan(child);
             rt.build_plan(scf_plan);
-            child_force.action = [](const cpu::LaunchContext& ctx) {
-                ctx.frame.span(kAtom_x)[0] = 5.0;
-            };
-            bridge.action = [&](const cpu::LaunchContext&) {
-                rt.step_plan(child, 0);
-            };
-            parent_force.action = [&](const cpu::LaunchContext&) {
-                rt.step_plan(through_scf ? scf_plan : child, 0);
-            };
+            child_force.action = [](const cpu::LaunchContext& ctx) { ctx.frame.span(kAtom_x)[0] = 5.0; };
+            bridge.action = [&](const cpu::LaunchContext&) { rt.step_plan(child, 0); };
+            parent_force.action = [&](const cpu::LaunchContext&) { rt.step_plan(through_scf ? scf_plan : child, 0); };
             comm.reset();
             EXPECT_THROW(rt.prepare_run(), std::runtime_error);
             EXPECT_EQ(comm.n_setup, 0);

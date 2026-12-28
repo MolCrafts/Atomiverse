@@ -12,10 +12,14 @@
 #include "atomiverse/cuda/scf/internal/solver_context.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace scf
+{
+namespace internal
+{
 class PolarResponse;
 
 #ifdef ATV_HAS_HF
@@ -25,7 +29,8 @@ class PolarResponse;
 /// Molecular shell list (mixed Z OK). Host provides per-shell α/c/L
 /// and atom ownership; geometry centers expand on device from atom positions.
 /// AO count is `n_ao` (s→1, p→3 cart AOs per shell), not n_shells.
-class RHFFockDevice {
+class RHFFockDevice
+{
   public:
     /// @brief Molecular s/p shell basis → device 1e + ERI + Löwdin X.
     ///
@@ -37,9 +42,8 @@ class RHFFockDevice {
     /// @param L_mol Host [n_shells] angular momentum (0 or 1).
     /// @param atom_of_mol Host [n_shells] atom index for each shell center.
     /// @param n_occ Doubly occupied MOs.
-    RHFFockDevice(int n_shells, int n_ao, int n_prim, const double* alpha_mol,
-                  const double* coeff_mol, const int* L_mol,
-                  const int* atom_of_mol, int n_occ);
+    RHFFockDevice(int n_shells, int n_ao, int n_prim, const double* alpha_mol, const double* coeff_mol,
+                  const int* L_mol, const int* atom_of_mol, int n_occ);
 
     /// @brief Ragged Cartesian shells, every l ≤ 4.
     ///
@@ -50,17 +54,14 @@ class RHFFockDevice {
     /// the Cartesian tensors are sandwiched with CartToSph on device.
     /// @param n_prim_total Length of `alpha` and `coeff`.
     /// @param spherical Spherical-convention basis (def2 / cc) with l ≥ 2.
-    RHFFockDevice(int n_shells, int n_ao, const double* alpha,
-                  const double* coeff, int n_prim_total, const int* nprim,
-                  const int* prim_off, const int* L_mol, const int* atom_of_mol,
-                  int n_occ, bool spherical = false);
+    RHFFockDevice(int n_shells, int n_ao, const double* alpha, const double* coeff, int n_prim_total, const int* nprim,
+                  const int* prim_off, const int* L_mol, const int* atom_of_mol, int n_occ, bool spherical = false);
 
     /// @brief Allocate the workspace and upload the shell data.
     ///
     /// Geometry independent: every later geometry needs `refresh` only.
     /// @param response Static dipole response workspace, if requested.
-    void build(const SolverContext& ctx, SCFWorkspace& ws,
-               PolarResponse* response = nullptr);
+    void build(const SolverContext& ctx, SCFWorkspace& ws, PolarResponse* response = nullptr);
 
     /// @brief Recompute the integrals and the orthogonalizer.
     ///
@@ -69,9 +70,8 @@ class RHFFockDevice {
     ///        molecule that was wrapped across a face.
     /// @param positions_bohr Host positions [Bohr]; null reads the Frame.
     /// @param first_error Device word for the first overlap eigensolver error.
-    void refresh(const SolverContext& ctx, const Box& box, SCFWorkspace& ws,
-                 EriPairOrder& order, const double* positions_bohr,
-                 int* first_error);
+    void refresh(const SolverContext& ctx, const Box& box, SCFWorkspace& ws, EriPairOrder& order,
+                 const double* positions_bohr, int* first_error);
     void step(const SolverContext& ctx, SCFWorkspace& ws);
     void destroy(SCFWorkspace& ws);
 

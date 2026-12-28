@@ -2,11 +2,13 @@
 #include "atomiverse/cpu/minimize/minimize.h"
 #include "internal_coordinates.h"
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 
-struct ForceCount : cpu::Component {
+struct ForceCount : cpu::Component
+{
     BigInt calls = 0;
     std::string name() const override { return "force_count"; }
     bool trial_invariant() const override { return true; }
@@ -20,13 +22,16 @@ ATV_PERF_CASE(s, {"minimize.internal_coordinates.cpu",
                   "Wilson-coordinate iterations on periodic four-site chains",
                   {"chains"},
                   0.03,
-                  1e-5}) {
-    struct Sample {
+                  1e-5})
+{
+    struct Sample
+    {
         cpu::Frame frame;
         ForceCount count;
         cpu::minimizer::InternalCoordinates optimizer;
         cpu::minimizer::Minimize driver;
-        Sample(const cpu::Frame& f, int threads) : frame(f) {
+        Sample(const cpu::Frame& f, int threads) : frame(f)
+        {
             if (threads > 0)
                 driver.set_threads(threads);
             driver.set_optimizer_ref(optimizer);

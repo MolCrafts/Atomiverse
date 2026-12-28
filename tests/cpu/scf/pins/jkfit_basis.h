@@ -1,7 +1,8 @@
 // The def2-universal-jkfit basis as printed by PySCF 2.15.1.
 #pragma once
 
-namespace spice_jkfit_pins {
+namespace spice_jkfit_pins
+{
 
 // clang-format off
 struct Element { int z, first_shell, nshell; };

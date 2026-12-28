@@ -8,15 +8,19 @@
 #include <stdexcept>
 #include <utility>
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
-void FixDfield::launch(const cpu::LaunchContext& ctx) {
+void FixDfield::launch(const cpu::LaunchContext& ctx)
+{
     auto& f = ctx.frame;
-    if (!f.box.is_orthorhombic()) {
-        throw std::runtime_error(
-            "FixDfield: triclinic boxes are not supported");
+    if (!f.box.is_orthorhombic())
+    {
+        throw std::runtime_error("FixDfield: triclinic boxes are not supported");
     }
     auto x = f.span(kAtom_x);
     auto y = f.span(kAtom_y);
@@ -31,32 +35,33 @@ void FixDfield::launch(const cpu::LaunchContext& ctx) {
     const double Ly = f.box.length(1);
     const double Lz = f.box.length(2);
     const double V = f.box.volume();
-    if (polarization_feedback && !(V > 0.0)) {
-        throw std::runtime_error(
-            "FixDfield: polarization_feedback requires a periodic cell "
-            "with positive volume (E_z = D_z - 4*pi*k_e*P_z is ill-defined)");
+    if (polarization_feedback && !(V > 0.0))
+    {
+        throw std::runtime_error("FixDfield: polarization_feedback requires a periodic cell "
+                                 "with positive volume (E_z = D_z - 4*pi*k_e*P_z is ill-defined)");
     }
 
     // A uniform field couples to the itinerant dipole. Unwrap each
     // coordinate once and use the same z moment for feedback and energy.
-    const ATV::internal::DisplacementField field(ctx.runtime.units, Dx, Dy, Dz,
-                                                 polarization_feedback);
+    const ATV::internal::DisplacementField field(ctx.runtime.units, Dx, Dy, Dz, polarization_feedback);
     // Only z has an independent polarization readout. A zero transverse
     // field contributes neither energy nor force along that axis.
     constexpr int kRowsPerThread = 4096;
     [[maybe_unused]] const int team = device::team_for(n, kRowsPerThread);
     double mx = 0.0, my = 0.0, mz = 0.0;
-#pragma omp parallel for schedule(static) num_threads(team) if (team > 1)      \
-    reduction(+ : mx, my, mz)
-    for (int i = 0; i < n; ++i) {
+#pragma omp parallel for schedule(static) num_threads(team) if (team > 1) reduction(+ : mx, my, mz)
+    for (int i = 0; i < n; ++i)
+    {
         const double qi = q[i];
         if (qi == 0.0)
             continue;
-        if (field.x != 0.0) {
+        if (field.x != 0.0)
+        {
             mx += qi * (x[i] + img(i, 0) * Lx);
             fx[i] += static_cast<AccReal>(qi * field.x);
         }
-        if (field.y != 0.0) {
+        if (field.y != 0.0)
+        {
             my += qi * (y[i] + img(i, 1) * Ly);
             fy[i] += static_cast<AccReal>(qi * field.y);
         }
@@ -67,10 +72,11 @@ void FixDfield::launch(const cpu::LaunchContext& ctx) {
     last_ = field.evaluate(mx, my, mz, V);
 
     // Only the feedback force along z needs the completed reduction.
-    if (polarization_feedback) {
-#pragma omp parallel for simd schedule(static)                                 \
-    num_threads(team) if (parallel : team > 1)
-        for (int i = 0; i < n; ++i) {
+    if (polarization_feedback)
+    {
+#pragma omp parallel for simd schedule(static) num_threads(team) if (parallel : team > 1)
+        for (int i = 0; i < n; ++i)
+        {
             const double qi = q[i];
             if (qi != 0.0)
                 fz[i] += static_cast<AccReal>(qi * last_.ez);

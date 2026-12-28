@@ -6,14 +6,16 @@
 #include "atomiverse/core/wall_lj.h"
 #include "atomiverse/cpu/component/bias.h"
 
-namespace ATV::cpu::md {
+namespace ATV::cpu::md
+{
 
 /// @brief Fixed LJ face acting on owned atoms. Energy is shifted at
 /// cutoff. Force and energy vanish at and beyond cutoff. Contact at or
 /// behind the plane throws before this face deposits any contribution.
 /// @tparam P Repulsive exponent (9 or 12).
 template <int P>
-class FixWallLJ final : public Bias {
+class FixWallLJ final : public Bias
+{
   public:
     /// @brief Construct a single face in run units.
     /// @param axis Normal dimension (0=x, 1=y, 2=z).
@@ -22,16 +24,18 @@ class FixWallLJ final : public Bias {
     /// @param epsilon Positive finite potential scale [energy].
     /// @param sigma Positive finite LJ diameter [length].
     /// @param cutoff Positive finite interaction range [length].
-    FixWallLJ(int axis, int side, double wall_pos, double epsilon, double sigma,
-              double cutoff)
-        : wall_(axis, side, wall_pos, epsilon, sigma, cutoff) {}
+    FixWallLJ(int axis, int side, double wall_pos, double epsilon, double sigma, double cutoff)
+        : wall_(axis, side, wall_pos, epsilon, sigma, cutoff)
+    {
+    }
 
     /// @brief Identify this bias.
     /// @return Component name.
     std::string name() const override { return wall_.name; }
     /// @brief Schedule after the ordinary force evaluation.
     /// @return MD post-force binding.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
     /// @brief Apply the wall before the first MD kick.

@@ -5,9 +5,11 @@
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 /// @brief Periodic linear or cubic energy and torque tables indexed by dihedral type.
-class DihedralTable final : public Potential {
+class DihedralTable final : public Potential
+{
     using Samples = std::vector<std::vector<double>>;
 
   public:
@@ -19,21 +21,16 @@ class DihedralTable final : public Potential {
     /// Spline mode uses the negative derivative of the periodic energy spline.
     /// @param points Number of grid points per turn (at least three).
     /// @param spline Use periodic cubic splines, deriving missing torque from energy.
-    DihedralTable(Samples angles, const Samples& energies,
-                  const Samples& torques, int points, bool spline = false);
+    DihedralTable(Samples angles, const Samples& energies, const Samples& torques, int points, bool spline = false);
     /// @brief Identify the style in profiles.
     /// @return Component name.
     std::string name() const override { return "table_dihedral"; }
     /// @brief Account for torsions with the bonded interactions.
     /// @return Bond profiling category.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::bond;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief Schedule this potential at the dihedral rRESPA level.
     /// @return Dihedral term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::dihedral;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::dihedral; }
     /// @brief The table depends only on geometry for fixed coefficients.
     /// @return True for trial evaluations.
     bool trial_invariant() const override { return true; }
@@ -48,11 +45,13 @@ class DihedralTable final : public Potential {
     void destroy(const DestroyContext& ctx) override;
 
   private:
-    struct Entry {
+    struct Entry
+    {
         double energy, torque, de, dt;
     };
     std::vector<Entry> grid_;
-    struct alignas(64) Cubic {
+    struct alignas(64) Cubic
+    {
         Entry entry;
         double e2, e3, t2, t3;
     };

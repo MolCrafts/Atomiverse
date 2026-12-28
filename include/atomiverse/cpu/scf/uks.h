@@ -7,14 +7,18 @@
 #include "atomiverse/cpu/scf/delta_scf.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Unrestricted Kohn–Sham — Kohn–Sham density-functional theory with
 ///        independent spatial orbitals for the spin-up (α) and spin-down (β)
 ///        electrons, for open-shell / spin-polarized systems.
-class UKS : public MeanFieldMethod<UKS> {
+class UKS : public MeanFieldMethod<UKS>
+{
   public:
     const int n_alpha;   ///< Alpha (spin-up) electrons.
     const int n_beta;    ///< Beta (spin-down) electrons.
@@ -27,14 +31,12 @@ class UKS : public MeanFieldMethod<UKS> {
     /// @param n_beta  Spin-down electrons.
     /// @param xc      Exchange–correlation functional.
     /// @param charge  Molecular charge [e].
-    UKS(BasisSet basis, int n_alpha, int n_beta,
-        xc::XCType xc = xc::XCType::LSDA, int charge = 0);
+    UKS(BasisSet basis, int n_alpha, int n_beta, xc::XCType xc = xc::XCType::LSDA, int charge = 0);
     /// @brief Construct with an immutable external semi-local CPU XC provider.
     /// @param basis Gaussian basis. @param functional Batched XC provider.
     /// @param charge Molecular charge [e].
     /// @param n_alpha Alpha electrons. @param n_beta Beta electrons.
-    UKS(BasisSet basis, int n_alpha, int n_beta,
-        std::shared_ptr<const ATV::electronic::XcFunctional> functional,
+    UKS(BasisSet basis, int n_alpha, int n_beta, std::shared_ptr<const ATV::electronic::XcFunctional> functional,
         int charge = 0);
     std::string name() const { return "uks"; }
 

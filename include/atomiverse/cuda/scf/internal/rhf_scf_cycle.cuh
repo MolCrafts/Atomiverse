@@ -20,10 +20,14 @@
 #include "atomiverse/cuda/scf/internal/rhf_fock.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace scf
+{
+namespace internal
+{
 void free_workspace_device(SCFWorkspace& workspace);
 
 /// @brief Private CUDA RHF workspace (not a Driver; owned by RHF only).
@@ -31,7 +35,8 @@ void free_workspace_device(SCFWorkspace& workspace);
 /// `build` allocates once for the nuclei, basis and charge; `refresh` follows
 /// the geometry; `begin` resets the density; each `step_*` is one
 /// `scf::Phase`; `iterate` submits them until the device accepts a result.
-class RhfScfCycle {
+class RhfScfCycle
+{
   public:
     /// Transfer device ownership of the standalone response inputs.
     void detach_reference(SCFWorkspace& reference);
@@ -40,21 +45,18 @@ class RhfScfCycle {
     /// @param n_occ Doubly occupied orbitals.
     /// @param tol Density residual tolerance [dimensionless].
     /// @param level_shift Virtual level shift λ [Hartree].
-    RhfScfCycle(std::unique_ptr<RHFFockDevice> fock, int n_occ, double tol,
-                double level_shift);
+    RhfScfCycle(std::unique_ptr<RHFFockDevice> fock, int n_occ, double tol, double level_shift);
 
     /// @brief One-time allocation and upload of the geometry-independent data.
     /// @param response Static dipole response workspace, if requested.
     /// @param response_reference Screen ERIs and compensate Fock transforms for RT-TD.
-    void build(void* stream, cuda::Frame& frame,
-               bool response_reference = false,
-               PolarResponse* response = nullptr);
+    void build(void* stream, cuda::Frame& frame, bool response_reference = false, PolarResponse* response = nullptr);
 
     /// @brief Start a solve at the current geometry, without waiting.
     /// @param box Cell of the Frame, see `RHFFockDevice::refresh`.
     /// @param positions_bohr Host positions [Bohr]; null reads the Frame.
-    void refresh(void* stream, cuda::Frame& frame, const Box& box,
-                 EriPairOrder& order, const double* positions_bohr = nullptr);
+    void refresh(void* stream, cuda::Frame& frame, const Box& box, EriPairOrder& order,
+                 const double* positions_bohr = nullptr);
 
     /// @brief Zero the density and DIIS history before the first stage.
     /// @param stream CUDA stream (cudaStream_t).
@@ -63,9 +65,9 @@ class RhfScfCycle {
 
     /// @brief Submit iterations until one is accepted, see `HfControl`.
     template <class Step>
-    HfStatus iterate(cuda::Frame& frame, int cap, Step&& step) {
-        return control_->iterate(workspace_, nullptr, &frame.scalars->energy,
-                                 cap, std::forward<Step>(step));
+    HfStatus iterate(cuda::Frame& frame, int cap, Step&& step)
+    {
+        return control_->iterate(workspace_, nullptr, &frame.scalars->energy, cap, std::forward<Step>(step));
     }
 
     /// @brief Device word that keeps the first solver error of this solve.

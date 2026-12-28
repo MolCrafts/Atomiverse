@@ -22,7 +22,8 @@
 #include "atomiverse/cpu/observe/constant_count_gate.h"
 #include "atomiverse/cpu/observe/trajectory_metrics.h"
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief MD async radial-distribution-function observer (molpy-backed).
 ///
@@ -42,7 +43,8 @@ namespace ATV {
 /// sim.build();
 /// sim.run(frame, 1'000'000);
 /// @endcode
-class RDF : public cpu::md::AsyncObserver {
+class RDF : public cpu::md::AsyncObserver
+{
   public:
     /// @param r_max upper edge of the last bin [Å]. @param n_bins radial bin
     /// count. @param freq sample cadence [steps]: the state after every `freq`-th
@@ -57,7 +59,8 @@ class RDF : public cpu::md::AsyncObserver {
     /* role via Observer base */
     int frequency() const override { return freq_; }
 
-    CaptureColumns capture_columns() const override {
+    CaptureColumns capture_columns() const override
+    {
         CaptureColumns m;
         m.positions = true;
         return m;
@@ -80,7 +83,7 @@ class RDF : public cpu::md::AsyncObserver {
     cpu::RejectedFrames rejected_;     ///< frames the molpy accumulator refused
     std::vector<double> scratch_;      ///< reused blocked x|y|z packing buffer
     cpu::compute::RDFAccumulator acc_; ///< molpy streaming g(r) state
-    std::vector<double> gr_; ///< normalized g(r), filled at finalize()
+    std::vector<double> gr_;           ///< normalized g(r), filled at finalize()
     std::vector<double> bin_centers_;
     int n_frames_ = 0;
 };

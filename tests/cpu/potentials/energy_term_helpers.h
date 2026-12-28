@@ -19,15 +19,18 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace atv_test {
-namespace potentials {
+namespace atv_test
+{
+namespace potentials
+{
 
 /// @brief A 4-atom PE-like fragment (one bond 0-1, one angle 0-1-2, one
 ///        dihedral 0-1-2-3, plus two well-separated extra atoms). Geometry is
 ///        hand-tuned so every bonded style contributes a non-zero energy —
 ///        bond stretched off equilibrium, angle off 109.5°, dihedral off
 ///        cosφ=1.
-inline ATV::cpu::Frame make_pe_fragment() {
+inline ATV::cpu::Frame make_pe_fragment()
+{
     using namespace ATV;
     cpu::Frame f(6);
     // Linear chain 0-1-2-3 stretched along x with mild zig.
@@ -50,7 +53,8 @@ inline ATV::cpu::Frame make_pe_fragment() {
     f.span(kAtom_x)[5] = 7.0;
     f.span(kAtom_y)[5] = 0.0;
     f.span(kAtom_z)[5] = 0.0;
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         f.span(kAtom_vx)[i] = f.span(kAtom_vy)[i] = f.span(kAtom_vz)[i] = 0.0;
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0.0;
         f.span(kAtom_mass)[i] = 14.0; // UA CH₂
@@ -72,7 +76,8 @@ inline ATV::cpu::Frame make_pe_fragment() {
 ///        non-zero energy to `term`: `energy == energy_<term>` to FP-strict
 ///        tolerance (the two are written on the same line).
 template <class Component, class Key>
-void expect_energy_booked_to_term(Component& component, const Key& term) {
+void expect_energy_booked_to_term(Component& component, const Key& term)
+{
     using namespace ATV;
     cpu::Frame frame = make_pe_fragment();
     frame.meta.get(kEnergy) = 0;
@@ -81,8 +86,7 @@ void expect_energy_booked_to_term(Component& component, const Key& term) {
     component.build({ctx, frame});
     component.launch({ctx, frame, 0, 0});
     component.destroy({ctx, frame});
-    EXPECT_NEAR(frame.meta.get(kEnergy), frame.meta.get(term),
-                std::fabs(frame.meta.get(kEnergy)) * 1e-12 + 1e-15);
+    EXPECT_NEAR(frame.meta.get(kEnergy), frame.meta.get(term), std::fabs(frame.meta.get(kEnergy)) * 1e-12 + 1e-15);
     EXPECT_NE(frame.meta.get(term), 0.0);
 }
 

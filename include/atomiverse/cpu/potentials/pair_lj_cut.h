@@ -18,12 +18,15 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV::internal {
+namespace ATV::internal
+{
 struct Charmm14;
 }
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Lennard-Jones 12-6, shifted at the cutoff by default.
 ///
@@ -38,7 +41,8 @@ namespace cpu {
 /// Walked by `md::PairLoop` (chunk-owned force slots, Newton's 3rd law) with
 /// the SIMD ket loop as its row kernel (Track B.2, 1.21× over scalar on
 /// NEON64).
-class PairLJCut : public Pair {
+class PairLJCut : public Pair
+{
   public:
     /// @param epsilon Well depth [eV].
     /// @param sigma   Size parameter [Å].
@@ -168,7 +172,8 @@ class PairLJCut : public Pair {
     static constexpr std::array kTypedGhosts = {
         GhostField::read_stable(kAtom_type, "PairLJCut"),
     };
-    std::span<const GhostField> declare_ghosts() const override {
+    std::span<const GhostField> declare_ghosts() const override
+    {
         if (table_)
             return kTypedGhosts;
         return {};

@@ -9,11 +9,13 @@
 #include "atomiverse/cpu/montecarlo/kinetic.h"
 #include "atomiverse/cpu/montecarlo/mc.h"
 
-namespace ATV::cpu::mc {
+namespace ATV::cpu::mc
+{
 
 /// Shares the MC run lifecycle. Each step applies a kinetic event and advances
 /// physical time. A zero total event rate ends the run before observation.
-class KMC : public MC {
+class KMC : public MC
+{
   public:
     explicit KMC(std::uint64_t seed = 0);
     ~KMC() override;
@@ -27,8 +29,7 @@ class KMC : public MC {
     void install_defaults() override {}
     void validate_components() const override;
     void prepare_sampling_(cpu::Runtime& runtime, cpu::Frame& frame) override;
-    bool advance_step_(cpu::Runtime& runtime, cpu::Frame& frame,
-                       BigInt step) override;
+    bool advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step) override;
 
   private:
     std::shared_ptr<Event> event_;

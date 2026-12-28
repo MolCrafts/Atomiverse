@@ -13,11 +13,13 @@
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
-namespace ATV::cpu::mc {
+namespace ATV::cpu::mc
+{
 class WangLandau;
 
 /// Runs equilibrium Monte Carlo trials using a mover and an outcome policy.
-class MC : public Driver<ATV::sampling::Phase> {
+class MC : public Driver<ATV::sampling::Phase>
+{
   public:
     explicit MC(std::uint64_t seed = 0);
     MC(AccReal temperature_K, std::uint64_t seed);
@@ -31,9 +33,9 @@ class MC : public Driver<ATV::sampling::Phase> {
     const WangLandau& wang_landau() const;
 
     template <typename P>
-    std::decay_t<P>& set_outcome(P&& policy) {
-        auto& installed =
-            Driver<ATV::sampling::Phase>::set_outcome(std::forward<P>(policy));
+    std::decay_t<P>& set_outcome(P&& policy)
+    {
+        auto& installed = Driver<ATV::sampling::Phase>::set_outcome(std::forward<P>(policy));
         bootstrapped_ = false;
         return installed;
     }
@@ -42,20 +44,20 @@ class MC : public Driver<ATV::sampling::Phase> {
     /// the same Frame continue the run. An absorbing state stops early.
     BigInt run(cpu::Frame& frame, BigInt budget);
     void build_on(cpu::Runtime& runtime) override;
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
 
     /// Install one proposal generator. Use MoveSelector to mix moves.
     template <typename M>
         requires(!std::is_lvalue_reference_v<M>)
-    MC& set_mover(M&& mover) {
-        this->set_singular_default_owned_(std::forward<M>(mover), mover_set_,
-                                          "set_mover");
+    MC& set_mover(M&& mover)
+    {
+        this->set_singular_default_owned_(std::forward<M>(mover), mover_set_, "set_mover");
         return *this;
     }
 
     template <typename M>
-    MC& set_mover_ref(M& mover) {
+    MC& set_mover_ref(M& mover)
+    {
         this->set_singular_default_ref_(mover, mover_set_, "set_mover_ref");
         return *this;
     }
@@ -76,13 +78,14 @@ class MC : public Driver<ATV::sampling::Phase> {
 
   protected:
     /// Construct the shared loop without equilibrium stage components.
-    struct EmptyPlan {};
+    struct EmptyPlan
+    {
+    };
     MC(std::uint64_t seed, EmptyPlan);
 
     virtual void prepare_sampling_(cpu::Runtime& runtime, cpu::Frame& frame);
     /// Return false to finish without consuming an iteration or observing it.
-    virtual bool advance_step_(cpu::Runtime& runtime, cpu::Frame& frame,
-                               BigInt step);
+    virtual bool advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step);
     std::mt19937_64 rng_;
     Transaction proposal_;
 

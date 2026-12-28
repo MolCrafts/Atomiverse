@@ -11,9 +11,12 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
-namespace mc {
+namespace ATV
+{
+namespace cpu
+{
+namespace mc
+{
 
 /// @brief Changeset for one Monte Carlo trial move, recorded as a **Frame
 ///        patch**: the touched atoms' ORIGINAL rows held in a small
@@ -50,12 +53,20 @@ namespace mc {
 /// owns it and publishes a non-owning pointer on `ctx.mc.proposal`; the Mover
 /// records, the driver's `OutcomePolicy` decides, and whoever recorded — this
 /// object — undoes.
-class Transaction {
+class Transaction
+{
   public:
     /// @brief What kind of trial this proposal is. Read by grand-canonical /
     ///        isobaric acceptance policies, whose acceptance rule differs by
     ///        verb.
-    enum class Verb { None, Displace, Insert, Delete, Box };
+    enum class Verb
+    {
+        None,
+        Displace,
+        Insert,
+        Delete,
+        Box
+    };
 
     /// @brief The trial verb recorded by the Mover for this proposal.
     Verb verb = Verb::None;

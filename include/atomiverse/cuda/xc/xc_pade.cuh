@@ -10,9 +10,12 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV {
-namespace cuda {
-namespace xc {
+namespace ATV
+{
+namespace cuda
+{
+namespace xc
+{
 
 /// @brief Evaluate unpolarized Padé LDA V_xc and ε_xc on a real-space grid.
 ///
@@ -27,8 +30,7 @@ namespace xc {
 /// @param d_exc_r Output ε_xc(r) per electron, nr reals [Hartree].
 /// @param nr      Number of real-space grid points.
 /// @param stream  CUDA stream (default stream if null).
-void xc_lda_grid(const double* d_rho_r, double* d_vxc_r, double* d_exc_r,
-                 int nr, cudaStream_t stream = nullptr);
+void xc_lda_grid(const double* d_rho_r, double* d_vxc_r, double* d_exc_r, int nr, cudaStream_t stream = nullptr);
 
 /// @brief Spin-resolved Padé LSD on the real-space grid (UKS twin).
 ///
@@ -43,9 +45,8 @@ void xc_lda_grid(const double* d_rho_r, double* d_vxc_r, double* d_exc_r,
 /// @param d_exc_r Output ε_xc per electron, nr reals [Hartree].
 /// @param nr      Number of real-space grid points.
 /// @param stream  CUDA stream (default stream if null).
-void xc_lda_grid_lsd(const double* d_rho_a, const double* d_rho_b,
-                     double* d_vxc_a, double* d_vxc_b, double* d_exc_r, int nr,
-                     cudaStream_t stream = nullptr);
+void xc_lda_grid_lsd(const double* d_rho_a, const double* d_rho_b, double* d_vxc_a, double* d_vxc_b, double* d_exc_r,
+                     int nr, cudaStream_t stream = nullptr);
 
 /// @brief Accumulate E_xc = w · Σ_i ρ_i ε_xc,i (spin-unpolarized).
 ///
@@ -60,8 +61,8 @@ void xc_lda_grid_lsd(const double* d_rho_a, const double* d_rho_b,
 /// @param w       Grid weight V_cell/npts [Bohr³].
 /// @param d_Exc   Output scalar E_xc [Hartree], 1 double (device). Overwritten.
 /// @param stream  CUDA stream (default stream if null).
-void xc_energy(const double* d_rho_r, const double* d_exc_r, int nr, double w,
-               double* d_Exc, cudaStream_t stream = nullptr);
+void xc_energy(const double* d_rho_r, const double* d_exc_r, int nr, double w, double* d_Exc,
+               cudaStream_t stream = nullptr);
 
 /// @brief Accumulate E_xc = w · Σ_i (ρ_α+ρ_β)_i ε_xc,i (spin-resolved).
 ///
@@ -74,8 +75,7 @@ void xc_energy(const double* d_rho_r, const double* d_exc_r, int nr, double w,
 /// @param w       Grid weight V_cell/npts [Bohr³].
 /// @param d_Exc   Output scalar E_xc [Hartree], 1 double (device). Overwritten.
 /// @param stream  CUDA stream (default stream if null).
-void xc_energy_lsd(const double* d_rho_a, const double* d_rho_b,
-                   const double* d_exc_r, int nr, double w, double* d_Exc,
+void xc_energy_lsd(const double* d_rho_a, const double* d_rho_b, const double* d_exc_r, int nr, double w, double* d_Exc,
                    cudaStream_t stream = nullptr);
 
 } // namespace xc

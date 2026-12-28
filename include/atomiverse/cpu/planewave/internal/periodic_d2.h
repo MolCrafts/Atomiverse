@@ -9,10 +9,12 @@
 #include "atomiverse/core/planewave/internal/d2.h"
 #include "atomiverse/cpu/planewave/internal/dispersion_term.h"
 
-namespace ATV::cpu::pw::internal {
+namespace ATV::cpu::pw::internal
+{
 
 /// @brief Species of a frame and the D2 parameters of every species pair.
-struct D2Species {
+struct D2Species
+{
     /// @brief Pair parameters for the atomic numbers present in `frame`.
     /// @param frame Atoms with `kAtom_atomic_number`.
     /// @param model Scale and per-element replacements of the Grimme table.

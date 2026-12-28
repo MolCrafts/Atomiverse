@@ -9,10 +9,13 @@
 
 #include "atomiverse/cuda/potentials/dihedral.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
-class DihedralMultiHarmonic : public Dihedral {
+class DihedralMultiHarmonic : public Dihedral
+{
   public:
     /// @param C Per-type arrays of 5 coefficients {C0..C4} [eV].
     DihedralMultiHarmonic(std::vector<std::array<double, 5>> C);

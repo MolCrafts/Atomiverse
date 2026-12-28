@@ -74,23 +74,27 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// @brief Whole contiguous storage of a tensor as a read-only span.
 /// @tparam Rank Tensor rank (1 for `frequencies`, 2 for `hessian`).
 /// @param tensor Row-major tensor owned by the result object.
 /// @return A span over its elements; empty when the tensor is empty.
 template <std::size_t Rank>
-std::span<const double> tensor_span(const xt::xtensor<double, Rank>& tensor) {
+std::span<const double> tensor_span(const xt::xtensor<double, Rank>& tensor)
+{
     return std::span<const double>(tensor.data(), tensor.size());
 }
 
-struct VibHandle final : python::HessianHandle<cpu::vib::Hessian> {
+struct VibHandle final : python::HessianHandle<cpu::vib::Hessian>
+{
     using HessianHandle::HessianHandle;
 #ifdef ATV_HAS_POTENTIALS
     /// @brief Append a Lennard-Jones energy/force source (plural slot).
     /// @param p Lennard-Jones parameters, as the shared task mirror.
-    void set_evaluator_lj(const cpu::task::PairLJCutParams& p) {
+    void set_evaluator_lj(const cpu::task::PairLJCutParams& p)
+    {
         require_configurable_("set_evaluator");
         driver.set_evaluator(cpu::task::internal::make_pair_lj_cut(p));
     }
@@ -104,16 +108,17 @@ struct VibHandle final : python::HessianHandle<cpu::vib::Hessian> {
     /// requests gradients).
     ///
     /// @param method The method whose settings are copied in.
-    void set_evaluator_am1(const cpu::semiempirical::AM1& method) {
+    void set_evaluator_am1(const cpu::semiempirical::AM1& method)
+    {
         require_configurable_("set_evaluator");
-        driver.set_evaluator(cpu::semiempirical::AM1{
-            method.charge, method.multiplicity, method.max_iter,
-            method.density_tol, method.energy_tol});
+        driver.set_evaluator(cpu::semiempirical::AM1{method.charge, method.multiplicity, method.max_iter,
+                                                     method.density_tol, method.energy_tol});
     }
 
     /// @brief Mount an independent ground-state IPEA force evaluator.
     /// @param method Source of charge, multiplicity and SCC controls.
-    void set_evaluator_ipea(const cpu::semiempirical::IPEA& method) {
+    void set_evaluator_ipea(const cpu::semiempirical::IPEA& method)
+    {
         require_configurable_("set_evaluator");
         cpu::semiempirical::IPEA evaluator{method.charge, method.multiplicity};
         evaluator.scc_tol = method.scc_tol;
@@ -134,10 +139,10 @@ struct VibHandle final : python::HessianHandle<cpu::vib::Hessian> {
     /// build rather than 6N of them.
     ///
     /// @param p Cutoff [A] and skin [A], as the shared task mirror.
-    void set_neighbor(const cpu::task::NeighborListParams& p) {
+    void set_neighbor(const cpu::task::NeighborListParams& p)
+    {
         require_configurable_("set_neighbor");
-        driver.set_neighbor(
-            cpu::md::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
+        driver.set_neighbor(cpu::md::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
     }
 #endif
 };
@@ -145,58 +150,54 @@ struct VibHandle final : python::HessianHandle<cpu::vib::Hessian> {
 } // namespace
 
 void bind_phonon(nb::module_& m);
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)                             \
-    && defined(ATV_HAS_POTENTIALS)
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP) && defined(ATV_HAS_POTENTIALS)
 void bind_cuda_vib(nb::module_& m);
 #endif
 
 /// @brief Register the vibrational-analysis surface on the `_atomiverse`
 ///        module.
 /// @param m The extension module under construction.
-void bind_vib(nb::module_& m) {
+void bind_vib(nb::module_& m)
+{
     bind_phonon(m);
     using cpu::vib::HessianResult;
 
     // ── Result ──
 
-    nb::class_<HessianResult>(
-        m, "HessianResult",
-        "Output of a harmonic vibrational analysis: the Cartesian Hessian (the "
-        "matrix of second derivatives of the energy with respect to the atomic "
-        "coordinates), the normal modes, and the rigid-rotor / "
-        "harmonic-oscillator (RRHO) thermochemistry — the finite-temperature "
-        "energies and entropies that follow from treating the molecule as a "
-        "rigid body translating and rotating freely while its normal modes "
-        "oscillate independently.\n\n"
-        "TRANSLATIONS AND ROTATIONS ARE PROJECTED OUT before the mass-weighted "
-        "Hessian is diagonalized. `frequencies` therefore has exactly 3N-6 "
-        "entries — 3N-5 for a linear molecule, and NONE at all (an empty "
-        "array) for a lone atom, which has no vibration to report. A diatomic "
-        "reports ONE frequency. It never contains five or six near-zero "
-        "entries for you to filter out.\n\n"
-        "An IMAGINARY mode — a direction in which the energy curves DOWN, so "
-        "the geometry is a saddle point rather than a minimum — is reported as "
-        "a NEGATIVE wavenumber (the universal `imaginary_freq=False` chemistry "
-        "convention), and `n_imaginary` counts them.\n\n"
-        "Units: frequencies [cm^-1]; Hessian [eV/A^2]; energies [Hartree]; "
-        "entropies [Hartree/K]. The energies are Hartree because the "
-        "thermochemistry reports in atomic units; 1 Hartree = 27.211386 eV.\n\n"
-        "THE ELECTRONIC ENERGY E0 IS CARRIED AS ZERO. Nothing here adds the "
-        "potential energy of the equilibrium geometry, so `u_tot`, `h_tot` and "
-        "`g_tot` are the THERMAL parts of U, H and G — add your own E0 (in "
-        "Hartree) to get an absolute energy. One visible consequence: `g_tot` "
-        "and `g_thermal` carry the same number.\n\n"
-        "Every array property returns a FRESH numpy array that owns its "
-        "buffer, so it is unaffected by a later run() on the same driver.")
+    nb::class_<HessianResult>(m, "HessianResult",
+                              "Output of a harmonic vibrational analysis: the Cartesian Hessian (the "
+                              "matrix of second derivatives of the energy with respect to the atomic "
+                              "coordinates), the normal modes, and the rigid-rotor / "
+                              "harmonic-oscillator (RRHO) thermochemistry — the finite-temperature "
+                              "energies and entropies that follow from treating the molecule as a "
+                              "rigid body translating and rotating freely while its normal modes "
+                              "oscillate independently.\n\n"
+                              "TRANSLATIONS AND ROTATIONS ARE PROJECTED OUT before the mass-weighted "
+                              "Hessian is diagonalized. `frequencies` therefore has exactly 3N-6 "
+                              "entries — 3N-5 for a linear molecule, and NONE at all (an empty "
+                              "array) for a lone atom, which has no vibration to report. A diatomic "
+                              "reports ONE frequency. It never contains five or six near-zero "
+                              "entries for you to filter out.\n\n"
+                              "An IMAGINARY mode — a direction in which the energy curves DOWN, so "
+                              "the geometry is a saddle point rather than a minimum — is reported as "
+                              "a NEGATIVE wavenumber (the universal `imaginary_freq=False` chemistry "
+                              "convention), and `n_imaginary` counts them.\n\n"
+                              "Units: frequencies [cm^-1]; Hessian [eV/A^2]; energies [Hartree]; "
+                              "entropies [Hartree/K]. The energies are Hartree because the "
+                              "thermochemistry reports in atomic units; 1 Hartree = 27.211386 eV.\n\n"
+                              "THE ELECTRONIC ENERGY E0 IS CARRIED AS ZERO. Nothing here adds the "
+                              "potential energy of the equilibrium geometry, so `u_tot`, `h_tot` and "
+                              "`g_tot` are the THERMAL parts of U, H and G — add your own E0 (in "
+                              "Hartree) to get an absolute energy. One visible consequence: `g_tot` "
+                              "and `g_thermal` carry the same number.\n\n"
+                              "Every array property returns a FRESH numpy array that owns its "
+                              "buffer, so it is unaffected by a later run() on the same driver.")
         // `nb::rv_policy::move` on every array property: the default for a
         // property getter is `reference_internal`, which the binding refuses for
         // an ndarray that already carries its own capsule owner — and these
         // deliberately do, since they are copies that outlive the driver.
         .def_prop_ro(
-            "frequencies",
-            [](const HessianResult& r) {
-                return to_vector_array(tensor_span(r.frequencies));
-            },
+            "frequencies", [](const HessianResult& r) { return to_vector_array(tensor_span(r.frequencies)); },
             nb::rv_policy::move,
             "Harmonic wavenumbers [cm^-1], ascending — a 1-D array of the "
             "PROJECTED mode count (3N-6, or 3N-5 for a linear molecule; "
@@ -206,8 +207,7 @@ void bind_vib(nb::module_& m) {
         .def_prop_ro(
             "hessian",
             [](const HessianResult& r) {
-                return to_matrix_array(tensor_span(r.hessian),
-                                       r.hessian.shape(0), r.hessian.shape(1));
+                return to_matrix_array(tensor_span(r.hessian), r.hessian.shape(0), r.hessian.shape(1));
             },
             nb::rv_policy::move,
             "Cartesian Hessian d^2E / dR_i dR_j as a dense symmetric "
@@ -218,9 +218,7 @@ void bind_vib(nb::module_& m) {
         .def_prop_ro(
             "normal_modes",
             [](const HessianResult& r) {
-                return to_matrix_array(tensor_span(r.normal_modes),
-                                       r.normal_modes.shape(0),
-                                       r.normal_modes.shape(1));
+                return to_matrix_array(tensor_span(r.normal_modes), r.normal_modes.shape(0), r.normal_modes.shape(1));
             },
             nb::rv_policy::move,
             "Normal-mode eigenvectors as a [3N, n_modes] array "
@@ -308,48 +306,46 @@ void bind_vib(nb::module_& m) {
             "units", [](const HessianResult& r) { return r.units; },
             "Physical unit tag of `hessian` — always 'eV/Angstrom^2'.")
         .def("__repr__", [](const HessianResult& r) {
-            return "HessianResult(n_atoms=" + std::to_string(r.n_atoms)
-                   + ", n_modes=" + std::to_string(r.frequencies.size())
-                   + ", n_imaginary=" + std::to_string(r.n_imaginary)
-                   + (r.is_linear ? ", linear)" : ")");
+            return "HessianResult(n_atoms=" + std::to_string(r.n_atoms) +
+                   ", n_modes=" + std::to_string(r.frequencies.size()) +
+                   ", n_imaginary=" + std::to_string(r.n_imaginary) + (r.is_linear ? ", linear)" : ")");
         });
 
     // ── Driver ──
 
-    nb::class_<VibHandle> hessian(
-        m, "Hessian",
-        "Harmonic vibrational analysis by central finite differences (CPU).\n\n"
-        "HARMONIC means the energy is approximated by its second-order Taylor "
-        "expansion about a stationary point — the molecule as a set of "
-        "coupled springs. Diagonalizing that quadratic form splits it into "
-        "independent oscillations, the NORMAL MODES, each with one "
-        "characteristic frequency. That is what this class computes, together "
-        "with the thermodynamics those frequencies imply.\n\n"
-        "run(frame) displaces every Cartesian coordinate by +/- h "
-        "(h = 1e-3 A, fixed), differences the forces the registered evaluator "
-        "produces, symmetrizes the resulting matrix, mass-weights it with the "
-        "IUPAC-2013 standard atomic weights, projects out the translations "
-        "and rotations and diagonalizes the rest. That is 6N displaced force "
-        "evaluations for N atoms (plus one more at the restored geometry on "
-        "the final pass) — the cost scales with the force source, so an "
-        "electronic-structure evaluator on a large molecule is expensive by "
-        "construction.\n\n"
-        "Use harmonic bonds and angles, LJ or CoulLong with Ewald "
-        "(with a NeighborList), AM1 or IPEA. There is "
-        "no default — a run with nothing registered raises RuntimeError, "
-        "because a Hessian of no potential is not a physical zero.\n\n"
-        "MASSES COME FROM THE ATOMIC NUMBER, not from the frame's `mass` "
-        "column: the analysis reads the `atomic_number` column [Z] and looks "
-        "the IUPAC-2013 standard atomic weight up per element, so editing "
-        "`mass` cannot move a frequency. The table covers Z = 1..18 (H..Ar) "
-        "and has no fallback; anything else raises ValueError naming the "
-        "atomic number.\n\n"
-        "Configure the driver fully before the first run(): the execution "
-        "plan is compiled exactly once, so every setter raises RuntimeError "
-        "afterwards. A different configuration means a new Hessian object.\n\n"
-        "This is molecular vibrational analysis — free-molecule translations "
-        "and rotations are projected out. Use Phonon for "
-        "periodic crystals.");
+    nb::class_<VibHandle> hessian(m, "Hessian",
+                                  "Harmonic vibrational analysis by central finite differences (CPU).\n\n"
+                                  "HARMONIC means the energy is approximated by its second-order Taylor "
+                                  "expansion about a stationary point — the molecule as a set of "
+                                  "coupled springs. Diagonalizing that quadratic form splits it into "
+                                  "independent oscillations, the NORMAL MODES, each with one "
+                                  "characteristic frequency. That is what this class computes, together "
+                                  "with the thermodynamics those frequencies imply.\n\n"
+                                  "run(frame) displaces every Cartesian coordinate by +/- h "
+                                  "(h = 1e-3 A, fixed), differences the forces the registered evaluator "
+                                  "produces, symmetrizes the resulting matrix, mass-weights it with the "
+                                  "IUPAC-2013 standard atomic weights, projects out the translations "
+                                  "and rotations and diagonalizes the rest. That is 6N displaced force "
+                                  "evaluations for N atoms (plus one more at the restored geometry on "
+                                  "the final pass) — the cost scales with the force source, so an "
+                                  "electronic-structure evaluator on a large molecule is expensive by "
+                                  "construction.\n\n"
+                                  "Use harmonic bonds and angles, LJ or CoulLong with Ewald "
+                                  "(with a NeighborList), AM1 or IPEA. There is "
+                                  "no default — a run with nothing registered raises RuntimeError, "
+                                  "because a Hessian of no potential is not a physical zero.\n\n"
+                                  "MASSES COME FROM THE ATOMIC NUMBER, not from the frame's `mass` "
+                                  "column: the analysis reads the `atomic_number` column [Z] and looks "
+                                  "the IUPAC-2013 standard atomic weight up per element, so editing "
+                                  "`mass` cannot move a frequency. The table covers Z = 1..18 (H..Ar) "
+                                  "and has no fallback; anything else raises ValueError naming the "
+                                  "atomic number.\n\n"
+                                  "Configure the driver fully before the first run(): the execution "
+                                  "plan is compiled exactly once, so every setter raises RuntimeError "
+                                  "afterwards. A different configuration means a new Hessian object.\n\n"
+                                  "This is molecular vibrational analysis — free-molecule translations "
+                                  "and rotations are projected out. Use Phonon for "
+                                  "periodic crystals.");
     python::bind_cartesian_modes(hessian);
     hessian.def("set_units", [](VibHandle& self, const std::string& style) {
         self.require_configurable_("set_units");
@@ -357,17 +353,12 @@ void bind_vib(nb::module_& m) {
     });
     hessian.def(
         "__init__",
-        [](VibHandle* self, double temperature, double pressure,
-           int multiplicity, int symmetry_number,
-           const std::string& frequency_tsv,
-           const std::string& mode_xyz_prefix) {
-            new (self)
-                VibHandle(temperature, pressure, multiplicity, symmetry_number,
-                          frequency_tsv, mode_xyz_prefix);
+        [](VibHandle* self, double temperature, double pressure, int multiplicity, int symmetry_number,
+           const std::string& frequency_tsv, const std::string& mode_xyz_prefix) {
+            new (self) VibHandle(temperature, pressure, multiplicity, symmetry_number, frequency_tsv, mode_xyz_prefix);
         },
-        nb::arg("temperature") = 298.15, nb::arg("pressure") = 1.01325,
-        nb::arg("multiplicity") = 1, nb::arg("symmetry_number") = 1,
-        nb::arg("frequency_tsv") = "", nb::arg("mode_xyz_prefix") = "",
+        nb::arg("temperature") = 298.15, nb::arg("pressure") = 1.01325, nb::arg("multiplicity") = 1,
+        nb::arg("symmetry_number") = 1, nb::arg("frequency_tsv") = "", nb::arg("mode_xyz_prefix") = "",
         "Construct the driver. Every argument configures the "
         "rigid-rotor/harmonic-oscillator thermochemistry or the optional file "
         "output; the finite-difference step itself is not tunable.\n\n"
@@ -394,8 +385,7 @@ void bind_vib(nb::module_& m) {
         "animated). EMPTY BY DEFAULT, which writes no files.");
 
 #ifdef ATV_HAS_POTENTIALS
-    python::bind_hessian_forces<cpu::BondHarmonic, cpu::AngleHarmonic,
-                                cpu::CoulLong>(hessian);
+    python::bind_hessian_forces<cpu::BondHarmonic, cpu::AngleHarmonic, cpu::CoulLong>(hessian);
     python::bind_hessian_ewald<cpu::KSpaceEwald>(hessian);
     hessian.def("set_evaluator", &VibHandle::set_evaluator_lj, nb::arg("comp"),
                 "Append an energy/force source (plural slot: each call adds "
@@ -420,8 +410,7 @@ void bind_vib(nb::module_& m) {
                 "The driver installs a FRESH gradient-enabled copy of the "
                 "five SCF settings: the object you pass keeps its own state, "
                 "so its last_result() is NOT populated by this run.");
-    hessian.def("set_evaluator", &VibHandle::set_evaluator_ipea,
-                nb::arg("comp"),
+    hessian.def("set_evaluator", &VibHandle::set_evaluator_ipea, nb::arg("comp"),
                 "Differentiate analytic IPEA forces for closed-shell H/C/N/O "
                 "molecules. Copies charge, multiplicity and SCC controls into "
                 "a fresh evaluator with forces enabled and VIP/VEA disabled. "
@@ -444,9 +433,7 @@ void bind_vib(nb::module_& m) {
 
     hessian
         .def(
-            "run",
-            [](VibHandle& self, nb::object frame) { return self.run(frame); },
-            nb::arg("frame"),
+            "run", [](VibHandle& self, nb::object frame) { return self.run(frame); }, nb::arg("frame"),
             "Assemble the Hessian at the frame's current geometry and return "
             "a HessianResult. GIL released during the 6N force loop.\n\n"
             "Displacements and force evaluations use a private copy. "
@@ -461,14 +448,12 @@ void bind_vib(nb::module_& m) {
             "ValueError naming the atomic number when an atom's Z is outside "
             "the mass table's 1..18 range.")
         .def(
-            "last_result",
-            [](const VibHandle& self) { return self.last_result(); },
+            "last_result", [](const VibHandle& self) { return self.last_result(); },
             "The HessianResult of the most recent analysis — the same values, "
             "returned as an independent copy. Raises RuntimeError before the "
             "first successful analysis: there is no zero-filled placeholder "
             "result.");
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)                             \
-    && defined(ATV_HAS_POTENTIALS)
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP) && defined(ATV_HAS_POTENTIALS)
     bind_cuda_vib(m);
 #endif
 }

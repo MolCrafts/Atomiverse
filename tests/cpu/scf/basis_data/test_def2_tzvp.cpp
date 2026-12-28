@@ -14,6 +14,4 @@ using atv_test::basis_data::expect_rows_non_empty;
 
 // ── Third period (Z = 11–18) ──
 
-TEST(Def2Tzvp, Def2TzvpCarriesThirdPeriodRows) {
-    expect_rows_non_empty(cpu::scf::basis_data::def2_tzvp(), 11, 18);
-}
+TEST(Def2Tzvp, Def2TzvpCarriesThirdPeriodRows) { expect_rows_non_empty(cpu::scf::basis_data::def2_tzvp(), 11, 18); }

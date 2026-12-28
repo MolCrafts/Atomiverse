@@ -19,23 +19,22 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 constexpr int kBlock = 256;
 
 /// Host twin of the device local-force kernel (same formula as CPU
 /// `accumulate_local_forces`).
-void host_local_forces(const std::vector<std::complex<double>>& rho,
-                       const std::vector<double>& gx,
-                       const std::vector<double>& gy,
-                       const std::vector<double>& gz,
-                       const std::vector<double>& vg,
-                       const std::vector<double>& pos,
-                       const std::vector<int>& species, int n_atoms,
-                       double omega, std::vector<double>& F) {
+void host_local_forces(const std::vector<std::complex<double>>& rho, const std::vector<double>& gx,
+                       const std::vector<double>& gy, const std::vector<double>& gz, const std::vector<double>& vg,
+                       const std::vector<double>& pos, const std::vector<int>& species, int n_atoms, double omega,
+                       std::vector<double>& F)
+{
     const int ng = static_cast<int>(rho.size());
     F.assign(static_cast<std::size_t>(3 * n_atoms), 0.0);
-    for (int ig = 0; ig < ng; ++ig) {
+    for (int ig = 0; ig < ng; ++ig)
+    {
         const double Gx = gx[static_cast<std::size_t>(ig)];
         const double Gy = gy[static_cast<std::size_t>(ig)];
         const double Gz = gz[static_cast<std::size_t>(ig)];
@@ -44,14 +43,14 @@ void host_local_forces(const std::vector<std::complex<double>>& rho,
             continue;
         const double rr = rho[static_cast<std::size_t>(ig)].real();
         const double ri = rho[static_cast<std::size_t>(ig)].imag();
-        for (int ia = 0; ia < n_atoms; ++ia) {
+        for (int ia = 0; ia < n_atoms; ++ia)
+        {
             const double v = vg[species[ia] * ng + ig];
             const double ax = pos[static_cast<std::size_t>(3 * ia + 0)];
             const double ay = pos[static_cast<std::size_t>(3 * ia + 1)];
             const double az = pos[static_cast<std::size_t>(3 * ia + 2)];
             const double phase = Gx * ax + Gy * ay + Gz * az;
-            const double scale =
-                omega * v * (rr * std::sin(phase) + ri * std::cos(phase));
+            const double scale = omega * v * (rr * std::sin(phase) + ri * std::cos(phase));
             F[static_cast<std::size_t>(3 * ia + 0)] += scale * Gx;
             F[static_cast<std::size_t>(3 * ia + 1)] += scale * Gy;
             F[static_cast<std::size_t>(3 * ia + 2)] += scale * Gz;
@@ -60,7 +59,8 @@ void host_local_forces(const std::vector<std::complex<double>>& rho,
 }
 
 template <typename T>
-T* d_alloc(std::size_t n) {
+T* d_alloc(std::size_t n)
+{
     T* p = nullptr;
     ATV_CUDA_CHECK(cudaMalloc(&p, n * sizeof(T)));
     return p;
@@ -68,7 +68,8 @@ T* d_alloc(std::size_t n) {
 
 } // namespace
 
-TEST(PwForces, AccumulateLocalForcesDeviceMatchesHostForTwoSpecies) {
+TEST(PwForces, AccumulateLocalForcesDeviceMatchesHostForTwoSpecies)
+{
     // Synthetic density sphere: a few G shells, two atoms, nonzero ρ.
     constexpr int ng = 8;
     constexpr int n_atoms = 2;
@@ -76,22 +77,21 @@ TEST(PwForces, AccumulateLocalForcesDeviceMatchesHostForTwoSpecies) {
 
     std::vector<std::complex<double>> rho(ng);
     std::vector<double> gx(ng), gy(ng), gz(ng), vg(2 * ng);
-    for (int i = 0; i < ng; ++i) {
+    for (int i = 0; i < ng; ++i)
+    {
         const double t = 0.3 * static_cast<double>(i + 1);
         gx[static_cast<std::size_t>(i)] = (i == 0) ? 0.0 : t;
         gy[static_cast<std::size_t>(i)] = (i == 0) ? 0.0 : 0.1 * t;
         gz[static_cast<std::size_t>(i)] = (i == 0) ? 0.0 : -0.2 * t;
         vg[static_cast<std::size_t>(i)] = -0.5 / (1.0 + t);
         vg[ng + i] = -0.25 / (1 + t * t);
-        rho[static_cast<std::size_t>(i)] = {0.02 * std::cos(t),
-                                            0.01 * std::sin(t)};
+        rho[static_cast<std::size_t>(i)] = {0.02 * std::cos(t), 0.01 * std::sin(t)};
     }
     std::vector<double> pos = {0.0, 0.0, 0.0, 1.2, 0.3, -0.4};
 
     const std::vector<int> species{1, 0};
     std::vector<double> F_host;
-    host_local_forces(rho, gx, gy, gz, vg, pos, species, n_atoms, omega,
-                      F_host);
+    host_local_forces(rho, gx, gy, gz, vg, pos, species, n_atoms, omega, F_host);
 
     cufftDoubleComplex* d_rho = d_alloc<cufftDoubleComplex>(ng);
     double* d_gx = d_alloc<double>(ng);
@@ -102,39 +102,28 @@ TEST(PwForces, AccumulateLocalForcesDeviceMatchesHostForTwoSpecies) {
     double* d_pos = d_alloc<double>(3 * n_atoms);
     double* d_F = d_alloc<double>(3 * n_atoms);
 
-    ATV_CUDA_CHECK(cudaMemcpy(d_rho, rho.data(),
-                              ng * sizeof(cufftDoubleComplex),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_gx, gx.data(), ng * sizeof(double),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_gy, gy.data(), ng * sizeof(double),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_gz, gz.data(), ng * sizeof(double),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_vg, vg.data(), vg.size() * sizeof(double),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_pos, pos.data(), 3 * n_atoms * sizeof(double),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d_species, species.data(),
-                              species.size() * sizeof(int),
-                              cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(d_rho, rho.data(), ng * sizeof(cufftDoubleComplex), cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(d_gx, gx.data(), ng * sizeof(double), cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(d_gy, gy.data(), ng * sizeof(double), cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(d_gz, gz.data(), ng * sizeof(double), cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(d_vg, vg.data(), vg.size() * sizeof(double), cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(d_pos, pos.data(), 3 * n_atoms * sizeof(double), cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(d_species, species.data(), species.size() * sizeof(int), cudaMemcpyHostToDevice));
     ATV_CUDA_CHECK(cudaMemset(d_F, 0, 3 * n_atoms * sizeof(double)));
 
-    cuda::pw::internal::accumulate_local_forces_device(d_rho, d_gx, d_gy, d_gz,
-                                                       d_vg, d_pos, d_species,
-                                                       ng, n_atoms, omega, d_F,
+    cuda::pw::internal::accumulate_local_forces_device(d_rho, d_gx, d_gy, d_gz, d_vg, d_pos, d_species, ng, n_atoms,
+                                                       omega, d_F,
                                                        /*stream=*/nullptr);
     ATV_CUDA_CHECK(cudaDeviceSynchronize());
 
     std::vector<double> F_dev(3 * n_atoms);
-    ATV_CUDA_CHECK(cudaMemcpy(F_dev.data(), d_F, 3 * n_atoms * sizeof(double),
-                              cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(F_dev.data(), d_F, 3 * n_atoms * sizeof(double), cudaMemcpyDeviceToHost));
 
     double max_diff = 0.0;
-    for (int i = 0; i < 3 * n_atoms; ++i) {
+    for (int i = 0; i < 3 * n_atoms; ++i)
+    {
         max_diff =
-            std::max(max_diff, std::abs(F_dev[static_cast<std::size_t>(i)]
-                                        - F_host[static_cast<std::size_t>(i)]));
+            std::max(max_diff, std::abs(F_dev[static_cast<std::size_t>(i)] - F_host[static_cast<std::size_t>(i)]));
     }
     // Bit-level for a pure arithmetic kernel (atomicAdd order on 2 atoms
     // is deterministic enough at double for this tiny ng).

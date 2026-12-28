@@ -28,10 +28,12 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// Simple-cubic argon lattice with zero-net-momentum random velocities.
-cpu::Frame make_argon(int n_side, double density_per_A3) {
+cpu::Frame make_argon(int n_side, double density_per_A3)
+{
     const int n = n_side * n_side * n_side;
     const double box_len = std::cbrt(double(n) / density_per_A3);
     const double spacing = box_len / double(n_side);
@@ -40,7 +42,8 @@ cpu::Frame make_argon(int n_side, double density_per_A3) {
     int idx = 0;
     for (int ix = 0; ix < n_side; ++ix)
         for (int iy = 0; iy < n_side; ++iy)
-            for (int iz = 0; iz < n_side; ++iz) {
+            for (int iz = 0; iz < n_side; ++iz)
+            {
                 frame.span(ATV::kAtom_x)[idx] = (double(ix) + 0.5) * spacing;
                 frame.span(ATV::kAtom_y)[idx] = (double(iy) + 0.5) * spacing;
                 frame.span(ATV::kAtom_z)[idx] = (double(iz) + 0.5) * spacing;
@@ -52,18 +55,17 @@ cpu::Frame make_argon(int n_side, double density_per_A3) {
 
     std::srand(42);
     double mvx = 0, mvy = 0, mvz = 0;
-    for (int i = 0; i < n; ++i) {
-        frame.span(ATV::kAtom_vx)[i] =
-            2.0 * (double(std::rand()) / RAND_MAX - 0.5);
-        frame.span(ATV::kAtom_vy)[i] =
-            2.0 * (double(std::rand()) / RAND_MAX - 0.5);
-        frame.span(ATV::kAtom_vz)[i] =
-            2.0 * (double(std::rand()) / RAND_MAX - 0.5);
+    for (int i = 0; i < n; ++i)
+    {
+        frame.span(ATV::kAtom_vx)[i] = 2.0 * (double(std::rand()) / RAND_MAX - 0.5);
+        frame.span(ATV::kAtom_vy)[i] = 2.0 * (double(std::rand()) / RAND_MAX - 0.5);
+        frame.span(ATV::kAtom_vz)[i] = 2.0 * (double(std::rand()) / RAND_MAX - 0.5);
         mvx += frame.span(ATV::kAtom_vx)[i];
         mvy += frame.span(ATV::kAtom_vy)[i];
         mvz += frame.span(ATV::kAtom_vz)[i];
     }
-    for (int i = 0; i < n; ++i) { // remove center-of-mass drift
+    for (int i = 0; i < n; ++i)
+    { // remove center-of-mass drift
         frame.span(ATV::kAtom_vx)[i] -= mvx / n;
         frame.span(ATV::kAtom_vy)[i] -= mvy / n;
         frame.span(ATV::kAtom_vz)[i] -= mvz / n;
@@ -71,21 +73,20 @@ cpu::Frame make_argon(int n_side, double density_per_A3) {
     return frame;
 }
 
-double total_energy(const cpu::Frame& f) {
+double total_energy(const cpu::Frame& f)
+{
     return f.meta.get(ATV::kEnergy) + f.meta.get(ATV::kKinetic); // PE + KE [eV]
 }
 
 } // namespace
 
-int main() {
+int main()
+{
     // Argon LJ: epsilon = 0.0104 eV, sigma = 3.4 Å, cutoff = 8.5 Å.
-    const double eps = 0.0104, sigma = 3.4, cutoff = 8.5, skin = 0.5,
-                 dt = 0.001;
+    const double eps = 0.0104, sigma = 3.4, cutoff = 8.5, skin = 0.5, dt = 0.001;
 
-    cpu::Frame frame =
-        make_argon(/*n_side=*/6, /*density=*/0.0177); // 216 atoms
-    std::cout << "=== CPU NVE MD: " << frame.nlocal()
-              << " LJ argon atoms ===\n";
+    cpu::Frame frame = make_argon(/*n_side=*/6, /*density=*/0.0177); // 216 atoms
+    std::cout << "=== CPU NVE MD: " << frame.nlocal() << " LJ argon atoms ===\n";
 
     // Build the driver from components via the categorical setters.
     cpu::md::MD sim;
@@ -103,10 +104,9 @@ int main() {
     sim.run(frame, 1000);
     const double e1 = total_energy(frame);
 
-    std::cout << std::fixed << std::setprecision(6)
-              << "\nE_total(start): " << e0 << " eV\n"
+    std::cout << std::fixed << std::setprecision(6) << "\nE_total(start): " << e0 << " eV\n"
               << "E_total(end):   " << e1 << " eV\n"
-              << "drift:          " << std::scientific << std::setprecision(2)
-              << std::abs(e1 - e0) << " eV  (NVE should conserve energy)\n";
+              << "drift:          " << std::scientific << std::setprecision(2) << std::abs(e1 - e0)
+              << " eV  (NVE should conserve energy)\n";
     return 0;
 }

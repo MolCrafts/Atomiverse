@@ -4,16 +4,18 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV::cpu::gpw::internal {
+namespace ATV::cpu::gpw::internal
+{
 struct KpointBasisGrid;
 }
 
-namespace ATV::cuda::gpw::internal {
+namespace ATV::cuda::gpw::internal
+{
 
-class KpointBasisDevice {
+class KpointBasisDevice
+{
   public:
-    KpointBasisDevice(cudaStream_t stream,
-                      const cpu::gpw::internal::KpointBasisGrid& host);
+    KpointBasisDevice(cudaStream_t stream, const cpu::gpw::internal::KpointBasisGrid& host);
     ~KpointBasisDevice();
 
     KpointBasisDevice(const KpointBasisDevice&) = delete;

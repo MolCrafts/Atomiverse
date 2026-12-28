@@ -19,7 +19,8 @@ using namespace ATV;
 using cpu::semiempirical::GFN0;
 using cpu::semiempirical::GFN2;
 
-TEST(Semiempirical, RunKeepsForcesAndOverwritesEnergy) {
+TEST(Semiempirical, RunKeepsForcesAndOverwritesEnergy)
+{
     auto frame = qm::make_water();
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
         for (int i = 0; i < 3; ++i)
@@ -30,14 +31,16 @@ TEST(Semiempirical, RunKeepsForcesAndOverwritesEnergy) {
     EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), method.last_energy());
     EXPECT_DOUBLE_EQ(frame.meta.get(kEnergyElectronic), method.last_energy());
     ASSERT_EQ(method.last_charges().size(), 3u);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         EXPECT_DOUBLE_EQ(frame.span(kAtom_charge)[i], method.last_charges()[i]);
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
             EXPECT_EQ(frame.span(key)[i], 7);
     }
 }
 
-TEST(Semiempirical, ForcesOverwritesTheSameOnRepetition) {
+TEST(Semiempirical, ForcesOverwritesTheSameOnRepetition)
+{
     auto frame = qm::make_stretched_water();
     GFN2 method;
     method.calc_forces(frame);
@@ -49,7 +52,8 @@ TEST(Semiempirical, ForcesOverwritesTheSameOnRepetition) {
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], pull);
 }
 
-TEST(Semiempirical, LastEnergyUsesFrameUnits) {
+TEST(Semiempirical, LastEnergyUsesFrameUnits)
+{
     auto metal = qm::make_water();
     units::annotate(metal, "metal");
     auto real = units::convert(metal, "real");
@@ -61,7 +65,8 @@ TEST(Semiempirical, LastEnergyUsesFrameUnits) {
     EXPECT_NEAR(method.last_energy() / ev, 23.0605478, 1e-6); // kcal/mol per eV
 }
 
-TEST(Semiempirical, FailedRunLeavesFrameAndDropsLastResults) {
+TEST(Semiempirical, FailedRunLeavesFrameAndDropsLastResults)
+{
     auto frame = qm::make_water();
     GFN2 method;
     EXPECT_TRUE(std::isnan(method.last_energy()));

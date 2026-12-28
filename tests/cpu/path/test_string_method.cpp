@@ -16,9 +16,11 @@
 using namespace ATV;
 using atv_test::FrameFunction;
 
-namespace {
+namespace
+{
 
-cpu::Frame at(double x, double y) {
+cpu::Frame at(double x, double y)
+{
     cpu::Frame f(1);
     f.span(kAtom_x)[0] = x;
     f.span(kAtom_y)[0] = y;
@@ -32,7 +34,8 @@ cpu::Frame at(double x, double y) {
 
 } // namespace
 
-TEST(StringMethod, RunReparameterizesImagesToEqualArcLength) {
+TEST(StringMethod, RunReparameterizesImagesToEqualArcLength)
+{
     cpu::path::StringMethod sm(/*n_images*/ 5, /*step*/ 1e-9, /*max_iter*/ 1,
                                /*f_tol*/ 1e30);
     sm.set_evaluator(atv_test::muller_brown_surface());
@@ -40,7 +43,8 @@ TEST(StringMethod, RunReparameterizesImagesToEqualArcLength) {
     sm.run(at(0, 0), at(4, 0));
     // Arc lengths between consecutive images should be nearly equal
     std::vector<double> s;
-    for (int i = 1; i < sm.n_images; ++i) {
+    for (int i = 1; i < sm.n_images; ++i)
+    {
         cpu::Frame a(1), b(1);
         sm.image(i - 1, a);
         sm.image(i, b);
@@ -53,7 +57,8 @@ TEST(StringMethod, RunReparameterizesImagesToEqualArcLength) {
         EXPECT_NEAR(d, mean, 1e-6 * mean + 1e-9);
 }
 
-TEST(StringMethod, ConstructorRejectsInvalidControls) {
+TEST(StringMethod, ConstructorRejectsInvalidControls)
+{
     using cpu::path::StringMethod;
     EXPECT_THROW(StringMethod(2), std::invalid_argument);
     EXPECT_THROW(StringMethod(3, INFINITY), std::invalid_argument);
@@ -61,7 +66,8 @@ TEST(StringMethod, ConstructorRejectsInvalidControls) {
     EXPECT_THROW(StringMethod(3, 1, 1, NAN), std::invalid_argument);
 }
 
-TEST(StringMethod, RunRejectsInvalidEndpointsAndOutputs) {
+TEST(StringMethod, RunRejectsInvalidEndpointsAndOutputs)
+{
     cpu::path::StringMethod sm;
     EXPECT_THROW(sm.run(at(0, 0), at(1, 0)), std::runtime_error);
     sm.set_evaluator(atv_test::muller_brown_surface());
@@ -69,16 +75,15 @@ TEST(StringMethod, RunRejectsInvalidEndpointsAndOutputs) {
     EXPECT_THROW(sm.run(cpu::Frame(2), at(1, 0)), std::invalid_argument);
     EXPECT_THROW(sm.run(at(NAN, 0), at(1, 0)), std::invalid_argument);
     cpu::Frame fixed = at(0, 0);
-    fixed.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
-                                          kColNone, kDynamicFieldId});
+    fixed.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     EXPECT_THROW(sm.run(fixed, at(1, 0)), std::invalid_argument);
-    sm.set_evaluator(
-        FrameFunction{[](cpu::Frame& f) { f.span(kAtom_fz)[0] = NAN; }});
+    sm.set_evaluator(FrameFunction{[](cpu::Frame& f) { f.span(kAtom_fz)[0] = NAN; }});
     EXPECT_THROW(sm.run(at(0, 0), at(1, 0)), std::domain_error);
     EXPECT_THROW(sm.max_energy(), std::runtime_error);
 }
 
-TEST(StringMethod, RunCountsUpdatesAndReevaluatesRedistributedImages) {
+TEST(StringMethod, RunCountsUpdatesAndReevaluatesRedistributedImages)
+{
     cpu::path::StringMethod sm(3, 0.25, 2, 0.1);
     sm.set_evaluator(FrameFunction{[](cpu::Frame& f) {
         f.meta.get(kEnergy) = -f.span(kAtom_y)[0];
@@ -97,7 +102,8 @@ TEST(StringMethod, RunCountsUpdatesAndReevaluatesRedistributedImages) {
     EXPECT_TRUE(sm.converged());
 }
 
-TEST(StringMethod, RunBoundsSteepUpdatesSymmetrically) {
+TEST(StringMethod, RunBoundsSteepUpdatesSymmetrically)
+{
     cpu::path::StringMethod sm(4, 1., 1, 0.);
     sm.set_evaluator(FrameFunction{[](cpu::Frame& f) {
         f.meta.get(kEnergy) = -10 * f.span(kAtom_y)[0];
@@ -108,14 +114,16 @@ TEST(StringMethod, RunBoundsSteepUpdatesSymmetrically) {
     // Segments after limiting have lengths sqrt(1.25), 1, sqrt(1.25).
     const double outer = std::sqrt(1.25);
     const double y = 0.5 * (2 * outer + 1) / (3 * outer);
-    for (int i : {1, 2}) {
+    for (int i : {1, 2})
+    {
         cpu::Frame image;
         sm.image(i, image);
         EXPECT_NEAR(image.span(kAtom_y)[0], y, 1e-7);
     }
 }
 
-TEST(StringMethod, ProjectedForceKeepsLastInputSeparateFromPhysicalOutput) {
+TEST(StringMethod, ProjectedForceKeepsLastInputSeparateFromPhysicalOutput)
+{
     cpu::path::StringMethod sm(3, 0.125, 2, 0.);
     sm.set_evaluator(atv_test::double_well_surface());
     sm.run(at(-1, 1), at(1, 1));
@@ -125,7 +133,8 @@ TEST(StringMethod, ProjectedForceKeepsLastInputSeparateFromPhysicalOutput) {
     EXPECT_DOUBLE_EQ(image.span(kAtom_fy)[0], -0.875 * 0.875);
 }
 
-TEST(StringMethod, ProjectedForceRejectsMissingAndNonInteriorImages) {
+TEST(StringMethod, ProjectedForceRejectsMissingAndNonInteriorImages)
+{
     cpu::path::StringMethod sm(3, 0.125, 1);
     sm.set_evaluator(atv_test::double_well_surface());
     EXPECT_THROW(sm.projected_force(1), std::runtime_error);
@@ -136,7 +145,8 @@ TEST(StringMethod, ProjectedForceRejectsMissingAndNonInteriorImages) {
     EXPECT_THROW(sm.projected_force(1), std::runtime_error);
 }
 
-TEST(StringMethod, RunPreservesCollapsedBandAndUsesFullForceAtZeroChord) {
+TEST(StringMethod, RunPreservesCollapsedBandAndUsesFullForceAtZeroChord)
+{
     cpu::path::StringMethod sm(5, 0.125, 1, 1.);
     sm.set_evaluator(atv_test::double_well_surface());
     sm.run(at(0, 0), at(0, 0));
@@ -146,18 +156,21 @@ TEST(StringMethod, RunPreservesCollapsedBandAndUsesFullForceAtZeroChord) {
     sm.run(at(0, 1), at(0, 1));
     EXPECT_FALSE(sm.converged());
     EXPECT_EQ(sm.projected_force(2), (std::vector<double>{0, -1, 0}));
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 5; ++i)
+    {
         cpu::Frame image;
         sm.image(i, image);
         EXPECT_DOUBLE_EQ(image.span(kAtom_y)[0], 0.875 + std::abs(i - 2) / 16.);
     }
 }
 
-TEST(StringMethod, RunRebuildsNeighborListAndKeepsContinuousCoordinates) {
+TEST(StringMethod, RunRebuildsNeighborListAndKeepsContinuousCoordinates)
+{
     // A dimer whose second atom crosses the periodic boundary on the way.
     cpu::Frame a(2);
     a.box = cpu::Box::cubic(10);
-    for (int i : {0, 1}) {
+    for (int i : {0, 1})
+    {
         a.span(kAtom_tag)[i] = i + 1;
         a.span(kAtom_type)[i] = 1;
         a.span(kAtom_mass)[i] = 1;
@@ -170,11 +183,11 @@ TEST(StringMethod, RunRebuildsNeighborListAndKeepsContinuousCoordinates) {
     sm.set_neighbor(cpu::md::NeighborList<>{2.5, .3});
     sm.set_evaluator(cpu::PairLJCut{1, 1, 2.5}.set_energy_shift(false));
     sm.run(a, b);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         cpu::Frame image;
         sm.image(i, image);
-        const double r = image.span(kAtom_x)[1] - image.span(kAtom_x)[0],
-                     s6 = std::pow(r, -6);
+        const double r = image.span(kAtom_x)[1] - image.span(kAtom_x)[0], s6 = std::pow(r, -6);
         EXPECT_NEAR(r, 1.2 + .4 * i, 1e-6);
         EXPECT_NEAR(sm.energy(i), 4 * s6 * (s6 - 1), 1e-12);
         EXPECT_NEAR(image.span(kAtom_fx)[1], 24 * s6 * (2 * s6 - 1) / r, 1e-12);

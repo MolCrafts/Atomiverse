@@ -10,26 +10,29 @@
 
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
-namespace {
+namespace
+{
 using Complex = std::complex<AccReal>;
-struct Case {
+struct Case
+{
     int mesh;
     int style; // 0 restricted, 1 populated spin, 2 empty beta seed
     electronic::Smearing smearing;
     std::string name;
     bool padded = false;
 };
-cpu::Frame silicon() {
+cpu::Frame silicon()
+{
     cpu::Frame frame(2);
     Mat3 h;
-    constexpr double columns[3][3] = {
-        {.10, 2.70, 2.65}, {2.75, .05, 2.70}, {2.65, 2.75, .15}};
+    constexpr double columns[3][3] = {{.10, 2.70, 2.65}, {2.75, .05, 2.70}, {2.65, 2.75, .15}};
     for (int c = 0; c < 3; ++c)
         for (int r = 0; r < 3; ++r)
             h(r, c) = columns[c][r];
     frame.box.set_cell(h);
     constexpr double positions[2][3] = {{.2, .3, .4}, {1.57, 1.66, 1.75}};
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         frame.span(kAtom_atomic_number)[i] = 14;
         frame.span(kAtom_tag)[i] = i + 1;
         frame.span(kAtom_mass)[i] = 28.0855;
@@ -39,8 +42,8 @@ cpu::Frame silicon() {
     }
     return frame;
 }
-void expect_same_result(const cpu::pw::PWResult& a,
-                        const cpu::pw::PWResult& b) {
+void expect_same_result(const cpu::pw::PWResult& a, const cpu::pw::PWResult& b)
+{
     EXPECT_DOUBLE_EQ(a.energy, b.energy);
     EXPECT_DOUBLE_EQ(a.energy_ha, b.energy_ha);
     EXPECT_EQ(a.converged, b.converged);
@@ -53,12 +56,16 @@ void expect_same_result(const cpu::pw::PWResult& a,
     EXPECT_EQ(a.n_kpts_local, b.n_kpts_local);
 }
 template <class Array>
-void expect_same_array(const Array& a, const Array& b) {
+void expect_same_array(const Array& a, const Array& b)
+{
     ASSERT_EQ(a.shape(), b.shape());
     EXPECT_TRUE(std::equal(a.begin(), a.end(), b.begin()));
 }
-class PwFinalState : public ::testing::TestWithParam<Case> {};
-TEST(MinorityWeights, ObserveDistinguishesTinyTailsAndSignedCancellation) {
+class PwFinalState : public ::testing::TestWithParam<Case>
+{
+};
+TEST(MinorityWeights, ObserveDistinguishesTinyTailsAndSignedCancellation)
+{
     MinorityWeights weights;
     weights.observe(0);
     EXPECT_TRUE(weights.empty());
@@ -69,12 +76,11 @@ TEST(MinorityWeights, ObserveDistinguishesTinyTailsAndSignedCancellation) {
     EXPECT_TRUE(weights.positive && weights.negative);
     EXPECT_FALSE(weights.empty());
 }
-TEST_P(PwFinalState,
-       ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep) {
+TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
+{
     const auto c = GetParam();
     const auto frame = silicon();
-    auto potential = std::make_shared<cpu::pw::GthPseudopotential>(
-        molrs::Element::Si, "GTH-PBE-q4");
+    auto potential = std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4");
     cpu::pw::PW method{{potential}, 12, c.mesh, cpu::xc::XCType::LSDA};
     method.tol = 1e-10;
     method.spin_polarized = c.style != 0;
@@ -85,14 +91,13 @@ TEST_P(PwFinalState,
     PWSetup problem;
     PWWorkspace ws;
     const std::array<int, 3> padded{32, 36, 40};
-    setup_pw_problem(frame, method.potentials, 12, c.mesh, problem, ws,
-                     c.padded ? padded : std::array<int, 3>{});
+    setup_pw_problem(frame, method.potentials, 12, c.mesh, problem, ws, c.padded ? padded : std::array<int, 3>{});
     if (c.padded)
-        ASSERT_NE(compact_band_grid(problem.gv0, problem.mesh.gv_k, padded),
-                  padded);
+        ASSERT_NE(compact_band_grid(problem.gv0, problem.mesh.gv_k, padded), padded);
     ASSERT_EQ(problem.ions.n_elec, 8);
     ASSERT_EQ(problem.ions.species.front()->n_proj(), 3);
-    if (c.style) {
+    if (c.style)
+    {
         ws.nspin = 2;
         ws.rho_spin_G.resize(2);
         ws.rho_spin_G[0] = (c.style == 2 ? 1. : .65) * ws.rho_G;
@@ -107,8 +112,7 @@ TEST_P(PwFinalState,
     // These stale caches are audit sentinels, not initialized physical inputs.
     ws.rho_G_old.fill(Complex(.75, -.25));
     ws.V_eff_G.fill(Complex(1.25, -.5));
-    const auto rho = ws.rho_G, old = ws.rho_G_old, vh = ws.V_H_G,
-               vxc = ws.V_xc_G, veff = ws.V_eff_G, coeff = ws.wfc;
+    const auto rho = ws.rho_G, old = ws.rho_G_old, vh = ws.V_H_G, vxc = ws.V_xc_G, veff = ws.V_eff_G, coeff = ws.wfc;
     const auto eigenvalues = ws.eigenvalues;
     const auto spin_rho = ws.rho_spin_G;
     const auto* binding = ws.gvec;
@@ -125,19 +129,16 @@ TEST_P(PwFinalState,
     reference.magnetization = .3;
     reference.n_kpts = 11;
     reference.n_kpts_local = 3;
-    const auto state = extract_final_bands(
-        problem.grid(), problem.ions, problem.mesh, ws.density(), ws.wfc,
-        // Empty beta: a ten-band window, so the solved set never ends inside
-        // the near-degenerate beta cluster above the eighth band at K2.
-        method, reference, c.style == 2 ? 10 : 6);
+    const auto state = extract_final_bands(problem.grid(), problem.ions, problem.mesh, ws.density(), ws.wfc,
+                                           // Empty beta: a ten-band window, so the solved set never ends inside
+                                           // the near-degenerate beta cluster above the eighth band at K2.
+                                           method, reference, c.style == 2 ? 10 : 6);
     expect_same_result(state.reference_result, reference);
-    EXPECT_EQ(state.reference_density_G,
-              std::vector<Complex>(rho.begin(), rho.end()));
+    EXPECT_EQ(state.reference_density_G, std::vector<Complex>(rho.begin(), rho.end()));
     ASSERT_EQ(state.reference_spin_density_G.size(), spin_rho.size());
     for (std::size_t spin = 0; spin < spin_rho.size(); ++spin)
-        EXPECT_EQ(
-            state.reference_spin_density_G[spin],
-            std::vector<Complex>(spin_rho[spin].begin(), spin_rho[spin].end()));
+        EXPECT_EQ(state.reference_spin_density_G[spin],
+                  std::vector<Complex>(spin_rho[spin].begin(), spin_rho[spin].end()));
     EXPECT_EQ(ws.gvec, binding);
     EXPECT_EQ(ws.fft.get(), fft);
     EXPECT_EQ(ws.n_g, ng);
@@ -154,72 +155,68 @@ TEST_P(PwFinalState,
 
     const int nk = c.mesh * c.mesh * c.mesh;
     ASSERT_EQ(state.local_blocks.size(), std::size_t(nk * (c.style ? 2 : 1)));
-    const bool empty_fixed =
-        c.style == 2 && c.smearing == electronic::Smearing::none;
+    const bool empty_fixed = c.style == 2 && c.smearing == electronic::Smearing::none;
     EXPECT_EQ(state.local_band_solves, nk * (c.style && !empty_fixed ? 2 : 1));
-    EXPECT_EQ(state.fixed_spin_occupations.has_value(),
-              c.style && c.smearing == electronic::Smearing::none);
+    EXPECT_EQ(state.fixed_spin_occupations.has_value(), c.style && c.smearing == electronic::Smearing::none);
     if (c.style)
         EXPECT_EQ(state.minority.empty(), empty_fixed);
     std::array<double, 2> electrons{};
     double number = 0, magnetization = 0, min_f = 0;
-    for (const auto& block : state.local_blocks) {
+    for (const auto& block : state.local_blocks)
+    {
         ASSERT_GE(block.ik, 0);
         ASSERT_LT(block.ik, nk);
         EXPECT_DOUBLE_EQ(block.k_weight, problem.mesh.kg.weights[block.ik]);
         ASSERT_EQ(block.occupations.size(), block.epsilon_ha.size());
-        if (c.style && c.smearing != electronic::Smearing::none) {
+        if (c.style && c.smearing != electronic::Smearing::none)
+        {
             const auto n = block.occupations.size();
             ASSERT_EQ(state.occupations.size(), 2 * nk * n);
             ASSERT_EQ(state.eigenvalues_ha.size(), state.occupations.size());
             const auto offset = (block.spin * nk + block.ik) * n;
-            for (std::size_t b = 0; b < n; ++b) {
+            for (std::size_t b = 0; b < n; ++b)
+            {
                 EXPECT_EQ(state.occupations[offset + b], block.occupations[b]);
-                EXPECT_EQ(state.eigenvalues_ha[offset + b],
-                          block.epsilon_ha[b]);
+                EXPECT_EQ(state.eigenvalues_ha[offset + b], block.epsilon_ha[b]);
             }
-        } else {
+        }
+        else
+        {
             EXPECT_TRUE(state.eigenvalues_ha.empty());
             EXPECT_TRUE(state.occupations.empty());
         }
         ASSERT_EQ(block.coefficients.dimension(), 2);
         EXPECT_EQ(block.coefficients.shape(0), block.occupations.size());
-        EXPECT_EQ(block.coefficients.shape(1),
-                  problem.mesh.gv_k[block.ik].g.size());
-        EXPECT_TRUE(
-            std::is_sorted(block.epsilon_ha.begin(), block.epsilon_ha.end()));
+        EXPECT_EQ(block.coefficients.shape(1), problem.mesh.gv_k[block.ik].g.size());
+        EXPECT_TRUE(std::is_sorted(block.epsilon_ha.begin(), block.epsilon_ha.end()));
         double orthogonality_error = 0;
         for (std::size_t a = 0; a < block.occupations.size(); ++a)
-            for (std::size_t b = 0; b < block.occupations.size(); ++b) {
+            for (std::size_t b = 0; b < block.occupations.size(); ++b)
+            {
                 Complex overlap{};
                 for (std::size_t g = 0; g < block.coefficients.shape(1); ++g)
-                    overlap += std::conj(block.coefficients(a, g))
-                               * block.coefficients(b, g);
-                orthogonality_error =
-                    std::max(orthogonality_error,
-                             std::abs(overlap - (a == b ? 1. : 0.)));
+                    overlap += std::conj(block.coefficients(a, g)) * block.coefficients(b, g);
+                orthogonality_error = std::max(orthogonality_error, std::abs(overlap - (a == b ? 1. : 0.)));
             }
         EXPECT_LT(orthogonality_error, 1e-10);
-        if (c.style == 1 && c.smearing == electronic::Smearing::fermi_dirac) {
+        if (c.style == 1 && c.smearing == electronic::Smearing::fermi_dirac)
+        {
             EXPECT_FALSE(state.fixed_spin_occupations.has_value());
             double charge = 0;
-            for (std::size_t band = 0; band < block.occupations.size();
-                 ++band) {
-                const double offset =
-                    (block.epsilon_ha[band] - state.auxiliary_mu_ha)
-                    / (method.degauss * .5);
-                EXPECT_DOUBLE_EQ(block.occupations[band],
-                                 1 / (1 + std::exp(offset)));
+            for (std::size_t band = 0; band < block.occupations.size(); ++band)
+            {
+                const double offset = (block.epsilon_ha[band] - state.auxiliary_mu_ha) / (method.degauss * .5);
+                EXPECT_DOUBLE_EQ(block.occupations[band], 1 / (1 + std::exp(offset)));
                 charge += block.occupations[band];
             }
-            if (nk == 1) {
+            if (nk == 1)
+            {
                 ASSERT_EQ(state.orbital_spin_density_G.size(), 2);
-                EXPECT_NEAR(state.orbital_spin_density_G[block.spin][0].real()
-                                * ws.omega,
-                            charge, 1e-9);
+                EXPECT_NEAR(state.orbital_spin_density_G[block.spin][0].real() * ws.omega, charge, 1e-9);
             }
         }
-        for (auto f : block.occupations) {
+        for (auto f : block.occupations)
+        {
             electrons.at(block.spin) += block.k_weight * f;
             number += block.k_weight * f;
             magnetization += (block.spin ? -1 : 1) * block.k_weight * f;
@@ -227,26 +224,20 @@ TEST_P(PwFinalState,
         }
         if (c.smearing == electronic::Smearing::none)
             for (std::size_t b = 0; b < block.occupations.size(); ++b)
-                EXPECT_DOUBLE_EQ(block.occupations[b],
-                                 b < std::size_t(c.style == 2 ? 8 : 4)
-                                     ? (c.style ? 1 : 2)
-                                     : 0);
+                EXPECT_DOUBLE_EQ(block.occupations[b], b < std::size_t(c.style == 2 ? 8 : 4) ? (c.style ? 1 : 2) : 0);
     }
     EXPECT_NEAR(number, 8, 1e-7);
     EXPECT_NEAR(state.auxiliary_electron_count, number, 1e-10);
     EXPECT_LT(state.max_local_eigen_residual_ha, 1e-8);
     ASSERT_EQ(state.orbital_density_G.size(), problem.gv0.g.size());
     EXPECT_NEAR(state.orbital_density_G[0].real() * ws.omega, 8, 1e-7);
-    if (c.style) {
+    if (c.style)
+    {
         ASSERT_EQ(state.orbital_spin_density_G.size(), 2);
         for (int spin = 0; spin < 2; ++spin)
-            EXPECT_NEAR(state.orbital_spin_density_G[spin][0].real() * ws.omega,
-                        electrons[spin], 1e-9);
+            EXPECT_NEAR(state.orbital_spin_density_G[spin][0].real() * ws.omega, electrons[spin], 1e-9);
         const double density_magnetization =
-            (state.orbital_spin_density_G[0][0]
-             - state.orbital_spin_density_G[1][0])
-                .real()
-            * ws.omega;
+            (state.orbital_spin_density_G[0][0] - state.orbital_spin_density_G[1][0]).real() * ws.omega;
         EXPECT_NEAR(density_magnetization, magnetization, 1e-7);
         EXPECT_NEAR(density_magnetization, state.auxiliary_magnetization, 1e-7);
         if (c.smearing != electronic::Smearing::none)
@@ -256,31 +247,33 @@ TEST_P(PwFinalState,
         if (empty_fixed)
             for (auto value : state.orbital_spin_density_G[1])
                 EXPECT_EQ(value, Complex{});
-    } else {
+    }
+    else
+    {
         EXPECT_TRUE(state.orbital_spin_density_G.empty());
         EXPECT_DOUBLE_EQ(state.auxiliary_magnetization, 0);
     }
-    if (c.smearing == electronic::Smearing::methfessel_paxton) {
-        if (c.style == 2) {
+    if (c.smearing == electronic::Smearing::methfessel_paxton)
+    {
+        if (c.style == 2)
+        {
             std::vector<xt::xarray<Complex>> seeds(2 * nk);
             for (const auto& block : state.local_blocks)
                 seeds[block.spin * nk + block.ik] = block.coefficients;
             const auto solve = [&] {
-                return extract_final_bands(problem.grid(), problem.ions,
-                                           problem.mesh, ws.density(), ws.wfc,
-                                           method, reference, 10, seeds);
+                return extract_final_bands(problem.grid(), problem.ions, problem.mesh, ws.density(), ws.wfc, method,
+                                           reference, 10, seeds);
             };
             const auto seeded = solve();
             EXPECT_EQ(seeded.local_band_solves, 2 * nk);
             EXPECT_LE(seeded.max_local_eigen_residual_ha, 1e-11);
             EXPECT_NEAR(seeded.auxiliary_magnetization, magnetization, 1e-9);
-            for (const auto& block : seeded.local_blocks) {
+            for (const auto& block : seeded.local_blocks)
+            {
                 const auto& expected = seeds[block.spin * nk + block.ik];
                 EXPECT_EQ(block.coefficients.shape(), expected.shape());
                 for (int b = 0; b < 10; ++b)
-                    EXPECT_NEAR(block.occupations[b],
-                                state.local_blocks[block.spin * nk + block.ik]
-                                    .occupations[b],
+                    EXPECT_NEAR(block.occupations[b], state.local_blocks[block.spin * nk + block.ik].occupations[b],
                                 1e-9);
             }
             seeds.back() = ws.wfc;
@@ -294,30 +287,33 @@ TEST_P(PwFinalState,
         else
             EXPECT_LT(state.auxiliary_entropy,
                       0); // Signed generalized entropy.
-    } else if (c.smearing == electronic::Smearing::none) {
+    }
+    else if (c.smearing == electronic::Smearing::none)
+    {
         EXPECT_DOUBLE_EQ(state.auxiliary_mu_ha, 0);
         EXPECT_DOUBLE_EQ(state.auxiliary_entropy, 0);
-    } else {
+    }
+    else
+    {
         EXPECT_GT(state.auxiliary_entropy, 0);
     }
 }
-std::vector<Case> cases() {
+std::vector<Case> cases()
+{
     std::vector<Case> result;
     const char* names[] = {"Fixed", "FD", "MP", "Gaussian"};
     for (int mesh : {1, 2})
         for (int style = 0; style < 3; ++style)
-            for (auto smearing :
-                 {electronic::Smearing::none, electronic::Smearing::fermi_dirac,
-                  electronic::Smearing::gaussian,
-                  electronic::Smearing::methfessel_paxton}) {
+            for (auto smearing : {electronic::Smearing::none, electronic::Smearing::fermi_dirac,
+                                  electronic::Smearing::gaussian, electronic::Smearing::methfessel_paxton})
+            {
                 if (style == 2 && smearing == electronic::Smearing::fermi_dirac)
                     continue;
                 result.push_back({mesh, style, smearing,
                                   std::string(style == 0   ? "RKS"
                                               : style == 1 ? "UKS"
-                                                           : "EmptyBeta")
-                                      + "_" + names[int(smearing)] + "_K"
-                                      + std::to_string(mesh)});
+                                                           : "EmptyBeta") +
+                                      "_" + names[int(smearing)] + "_K" + std::to_string(mesh)});
                 {
                     auto padded = result.back();
                     padded.name += "_Padded";
@@ -327,7 +323,6 @@ std::vector<Case> cases() {
             }
     return result;
 }
-INSTANTIATE_TEST_SUITE_P(FrozenInput, PwFinalState,
-                         ::testing::ValuesIn(cases()),
+INSTANTIATE_TEST_SUITE_P(FrozenInput, PwFinalState, ::testing::ValuesIn(cases()),
                          [](const auto& p) { return p.param.name; });
 } // namespace

@@ -13,7 +13,8 @@
 
 using namespace ATV;
 
-TEST(FixAddForce, BuildRejectsTiltedBoxAndMissingTypes) {
+TEST(FixAddForce, BuildRejectsTiltedBoxAndMissingTypes)
+{
     ATV::cuda::Context ctx;
     ATV::cuda::Frame device;
     device.n_local_ = 1;
@@ -27,7 +28,8 @@ TEST(FixAddForce, BuildRejectsTiltedBoxAndMissingTypes) {
     EXPECT_THROW(pull.build({ctx, device}), std::runtime_error);
 }
 
-TEST(FixAddForce, InvalidateInputsRechecksChangedCell) {
+TEST(FixAddForce, InvalidateInputsRechecksChangedCell)
+{
     ATV::cuda::Context ctx;
     ATV::cuda::Frame device;
     ATV::cuda::md::FixAddForce pull(.5, -.25, .125, 1);
@@ -40,16 +42,16 @@ TEST(FixAddForce, InvalidateInputsRechecksChangedCell) {
     EXPECT_NO_THROW(pull.invalidate_inputs(InputChange::Cell, {ctx, device}));
     cell[3] = 2;
     ctx.host_box.assign_cell(cell);
-    EXPECT_THROW(pull.invalidate_inputs(
-                     InputChange::Geometry | InputChange::Cell, {ctx, device}),
-                 std::runtime_error);
+    EXPECT_THROW(pull.invalidate_inputs(InputChange::Geometry | InputChange::Cell, {ctx, device}), std::runtime_error);
 }
 
-TEST(FixAddForce, LaunchMatchesCpuAcrossBlocksAndRequestMasks) {
+TEST(FixAddForce, LaunchMatchesCpuAcrossBlocksAndRequestMasks)
+{
     constexpr int n = ATV::cuda::kDefaultBlock + 1;
     cpu::Frame host(n);
     host.box = cpu::Box::orthorhombic(16, 18, 20);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         host.span(kAtom_tag)[i] = i + 1;
         host.span(kAtom_mass)[i] = 1;
         host.span(kAtom_type)[i] = 1 + i % 2;
@@ -59,8 +61,7 @@ TEST(FixAddForce, LaunchMatchesCpuAcrossBlocksAndRequestMasks) {
         host.span(kAtom_image)(i, 0) = i % 5 - 2;
         host.span(kAtom_image)(i, 1) = i % 3 - 1;
         host.span(kAtom_image)(i, 2) = i % 7 - 3;
-        host.span(kAtom_fx)[i] = host.span(kAtom_fy)[i] =
-            host.span(kAtom_fz)[i] = 0;
+        host.span(kAtom_fx)[i] = host.span(kAtom_fy)[i] = host.span(kAtom_fz)[i] = 0;
     }
     host.meta.get(kEnergy) = 7;
     host.meta.get(kStress) = {1, 2, 3, -4, -5, -6};
@@ -73,8 +74,8 @@ TEST(FixAddForce, LaunchMatchesCpuAcrossBlocksAndRequestMasks) {
     auto device = cpu::to_cuda(host);
     pull.build({ctx, device});
     cpu::Frame result(n);
-    for (auto [mask, type] :
-         {std::pair{1, 1}, {2, 1}, {3, 1}, {0, 1}, {3, 99}}) {
+    for (auto [mask, type] : {std::pair{1, 1}, {2, 1}, {3, 1}, {0, 1}, {3, 99}})
+    {
         pull.type_id = ref.type_id = type;
         ATV::cuda::LaunchContext launch{ctx, device, 0, 0};
         launch.forces_requested = mask & 1;
@@ -96,7 +97,8 @@ TEST(FixAddForce, LaunchMatchesCpuAcrossBlocksAndRequestMasks) {
     ATV::cuda::destroy(device);
 }
 
-TEST(FixAddForce, GraphEpochTracksEveryLaunchParameter) {
+TEST(FixAddForce, GraphEpochTracksEveryLaunchParameter)
+{
     ATV::cuda::md::FixAddForce pull(.5, -.25, .125, 1);
     const auto epoch = pull.graph_epoch();
     pull.Fx = -pull.Fx;
@@ -104,7 +106,8 @@ TEST(FixAddForce, GraphEpochTracksEveryLaunchParameter) {
     const auto switched = pull.graph_epoch();
     EXPECT_NE(epoch, switched);
     EXPECT_EQ(switched, pull.graph_epoch());
-    for (auto* field : {&pull.Fx, &pull.Fy, &pull.Fz}) {
+    for (auto* field : {&pull.Fx, &pull.Fy, &pull.Fz})
+    {
         const auto before = pull.graph_epoch();
         *field += 1;
         EXPECT_NE(before, pull.graph_epoch());

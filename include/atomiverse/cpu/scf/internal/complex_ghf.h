@@ -17,10 +17,14 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/basis_workspace.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 using ComplexMatrix = xt::xtensor<std::complex<double>, 2>;
 
@@ -28,7 +32,8 @@ using ComplexMatrix = xt::xtensor<std::complex<double>, 2>;
 ///
 /// `s` is ⟨p|V|p⟩ (`int1e_pnucp`, symmetric). `x,y,z` are the
 /// antisymmetric cross terms ⟨p|V|p⟩_vector = p × (V p).
-struct Spnucsp {
+struct Spnucsp
+{
     RealMatrix x;
     RealMatrix y;
     RealMatrix z;
@@ -46,21 +51,20 @@ ComplexMatrix block_diag_real(const RealMatrix& a);
 
 /// @brief `x2c._sigma_dot`: (i σ)·w_vec + w_scalar on the 2n spin-orbital
 ///        pairs. `wx,wy,wz,ws` are n×n.
-ComplexMatrix sigma_dot(const RealMatrix& wx, const RealMatrix& wy,
-                        const RealMatrix& wz, const RealMatrix& ws);
+ComplexMatrix sigma_dot(const RealMatrix& wx, const RealMatrix& wy, const RealMatrix& wz, const RealMatrix& ws);
 
 /// @brief Foldy–Wouthuysen X2C-1e core, `x2c._x2c1e_get_hcore`.
 ///
 /// `t,v,w,s` are already spin-orbital (2 n_ao). `w` is `sigma_dot`
 /// of `int1e_spnucsp`. Returns the 2 n_ao electronic hcore [Hartree].
 /// @param c Speed of light [a.u.].
-ComplexMatrix x2c1e_get_hcore(const ComplexMatrix& t, const ComplexMatrix& v,
-                              const ComplexMatrix& w, const ComplexMatrix& s,
-                              double c);
+ComplexMatrix x2c1e_get_hcore(const ComplexMatrix& t, const ComplexMatrix& v, const ComplexMatrix& w,
+                              const ComplexMatrix& s, double c);
 
 /// @brief Generalized Hermitian eigenpair. Eigenvalues ascend.
 ///        Eigenvectors are columns and metric-normalized.
-struct GenEigen {
+struct GenEigen
+{
     std::vector<double> w;
     ComplexMatrix V;
 };
@@ -82,23 +86,21 @@ void hermitize(ComplexMatrix& a);
 double real_trace_ji(const ComplexMatrix& h, const ComplexMatrix& p);
 
 /// @brief Solve H v = ε M v. Refuses a metric eigenvalue at or below `tol`.
-GenEigen eigh_generalized(const ComplexMatrix& h, const ComplexMatrix& m,
-                          double tol);
+GenEigen eigh_generalized(const ComplexMatrix& h, const ComplexMatrix& m, double tol);
 
 /// @brief Commutator F P S − S P F.
-ComplexMatrix commutator(const ComplexMatrix& f, const ComplexMatrix& p,
-                         const ComplexMatrix& s);
+ComplexMatrix commutator(const ComplexMatrix& f, const ComplexMatrix& p, const ComplexMatrix& s);
 
 /// @brief CDIIS mix of Hermitian Fock matrices.
 ///        A singular Pulay matrix returns the last Fock.
-ComplexMatrix pulay(const std::vector<ComplexMatrix>& fock,
-                    const std::vector<ComplexMatrix>& error);
+ComplexMatrix pulay(const std::vector<ComplexMatrix>& fock, const std::vector<ComplexMatrix>& error);
 
 /// @brief Spherical transform cᵀ M c.
 RealMatrix sandwich(const RealMatrix& m, const RealMatrix& c2s);
 
 /// @brief Length-8 CDIIS window. Shared by complex GHF and DHF.
-class HermitianDiis {
+class HermitianDiis
+{
   public:
     /// @brief Push one Fock and residual. Returns the mixed Fock.
     /// @param fock Fock matrix [Hartree].
@@ -122,16 +124,14 @@ void complex_ghf_cycle_delete(ComplexGhfCycle* cycle);
 
 /// @brief Owning pointer. The deleter is a function so callers need not
 ///        see the cycle body.
-using ComplexGhfCycleOwner =
-    std::unique_ptr<ComplexGhfCycle, void (*)(ComplexGhfCycle*)>;
+using ComplexGhfCycleOwner = std::unique_ptr<ComplexGhfCycle, void (*)(ComplexGhfCycle*)>;
 
 /// @brief Assemble hcore, overlap, and the core-Hamiltonian density guess.
 /// @param frame Geometry [Å], species in `kAtom_atomic_number`.
 /// @param basis Gaussian basis.
 /// @param charge Molecular charge [e].
 /// @param x2c True: spin-orbital X2C-1e. False: block-diagonal T+V.
-ComplexGhfCycleOwner complex_ghf_cycle_open(const Frame& frame, BasisSet basis,
-                                            int charge, bool x2c);
+ComplexGhfCycleOwner complex_ghf_cycle_open(const Frame& frame, BasisSet basis, int charge, bool x2c);
 
 /// @brief `GHF.get_jk` / `get_veff` and `hf.energy_elec` + `energy_tot`
 ///        for the current density. Stores the total energy [Hartree].

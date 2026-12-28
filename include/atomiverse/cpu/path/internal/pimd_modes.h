@@ -5,14 +5,15 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV::cpu::path::internal {
+namespace ATV::cpu::path::internal
+{
 
 /// Real cyclic modes, with contiguous x, y, z atom batches in each row.
 /// The modal state persists between observations to avoid forward transforms.
-class PimdModes {
+class PimdModes
+{
   public:
-    PimdModes(const Frame& initial, int beads, double mass,
-              double thermal_energy, double spring, double trap,
+    PimdModes(const Frame& initial, int beads, double mass, double thermal_energy, double spring, double trap,
               std::uint64_t seed);
     static double link(int mode, int beads);
     void advance(double time);

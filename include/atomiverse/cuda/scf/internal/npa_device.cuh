@@ -7,24 +7,26 @@
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <vector>
 
-namespace ATV::cuda::scf::internal {
+namespace ATV::cuda::scf::internal
+{
 struct UhfBeta;
 
-class NpaDevice {
+class NpaDevice
+{
   public:
     explicit NpaDevice(SolverContext ctx) : ctx_(ctx) {}
     ~NpaDevice();
     NpaDevice(const NpaDevice&) = delete;
     NpaDevice& operator=(const NpaDevice&) = delete;
-    void build(cpu::scf::BasisSet basis, const std::vector<int>& species,
-               int n);
+    void build(cpu::scf::BasisSet basis, const std::vector<int>& species, int n);
     void build(const cpu::scf::internal::NpaBasis& basis);
     void evaluate(const SCFWorkspace& ws, const UhfBeta* beta);
     // Read only after the owning stream's final energy retrieval.
     std::vector<std::array<double, 2>> result() const;
 
   private:
-    struct Batch {
+    struct Batch
+    {
         int first, count, order;
     };
     SolverContext ctx_;

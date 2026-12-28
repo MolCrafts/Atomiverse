@@ -11,13 +11,18 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cufft.h>
 
-namespace ATV {
-namespace cuda {
-namespace gpw {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace gpw
+{
+namespace internal
+{
 
 /// @brief Orthorhombic real-space grid descriptor (Bohr lengths).
-struct GpwGridDesc {
+struct GpwGridDesc
+{
     int n[3] = {0, 0, 0};    ///< points per axis (n0, n1, n2).
     double L[3] = {0, 0, 0}; ///< box lengths [Bohr].
 
@@ -28,9 +33,7 @@ struct GpwGridDesc {
     /// @brief Half-complex buffer length = n0 * n1 * n2c.
     long ncplx() const { return static_cast<long>(n[0]) * n[1] * n2c(); }
     /// @brief Integration weight w = V_cell / npts [Bohr³].
-    double weight() const {
-        return (L[0] * L[1] * L[2]) / static_cast<double>(npts());
-    }
+    double weight() const { return (L[0] * L[1] * L[2]) / static_cast<double>(npts()); }
 };
 
 /// @brief Device-resident Γ-point periodic Poisson solver for one grid shape.
@@ -39,7 +42,8 @@ struct GpwGridDesc {
 /// owned device pointers. Matches `cpu::gpw::solve_poisson` conventions:
 /// unnormalized r2c/c2r, physical G_d = 2π m_d / L_d, V_hat(0)=0, divide by N
 /// after c2r, e_H = 0.5 w Σ_g ρ_g V_g.
-class PoissonFftDevice {
+class PoissonFftDevice
+{
     int n0_ = 0, n1_ = 0, n2_ = 0, n2c_ = 0;
     long ntot_ = 0, ncplx_ = 0;
     double L_[3] = {0, 0, 0};
@@ -50,17 +54,15 @@ class PoissonFftDevice {
     cufftHandle r2c_ = 0;
     cufftHandle c2r_ = 0;
     cudaStream_t stream_ = nullptr;
-    cufftDoubleComplex* d_cbuf_ =
-        nullptr; ///< half-complex work (r2c out / c2r in)
+    cufftDoubleComplex* d_cbuf_ = nullptr;      ///< half-complex work (r2c out / c2r in)
     cufftDoubleComplex* d_c_scratch_ = nullptr; ///< preserves c2r input
-    double* d_e_scratch_ = nullptr; ///< Hartree partials, result at index 0
+    double* d_e_scratch_ = nullptr;             ///< Hartree partials, result at index 0
 
   public:
     /// @brief Build cuFFT plans + scratch for grid shape / cell.
     /// @param grid Orthorhombic grid (n, L in Bohr).
     /// @param stream Stream for plans and kernels (default stream if null).
-    explicit PoissonFftDevice(const GpwGridDesc& grid,
-                              cudaStream_t stream = nullptr);
+    explicit PoissonFftDevice(const GpwGridDesc& grid, cudaStream_t stream = nullptr);
     ~PoissonFftDevice();
 
     PoissonFftDevice(const PoissonFftDevice&) = delete;

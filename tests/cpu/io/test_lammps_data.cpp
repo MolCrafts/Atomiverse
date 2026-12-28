@@ -25,12 +25,12 @@ using ATV::kAtom_z;
 using ATV::cpu::Frame;
 using ATV::cpu::load_lammps_data;
 
-namespace {
+namespace
+{
 
-std::string write_temp(const std::string& tag, const std::string& content) {
-    const auto path = (std::filesystem::temp_directory_path()
-                       / ("atv_lmpdata_" + tag + ".data"))
-                          .string();
+std::string write_temp(const std::string& tag, const std::string& content)
+{
+    const auto path = (std::filesystem::temp_directory_path() / ("atv_lmpdata_" + tag + ".data")).string();
     std::ofstream out(path);
     out << content;
     out.close();
@@ -120,7 +120,8 @@ Atoms
 
 } // namespace
 
-TEST(LammpsData, LoadLammpsDataReadsFullStyleChargesTypesAndCoordinates) {
+TEST(LammpsData, LoadLammpsDataReadsFullStyleChargesTypesAndCoordinates)
+{
     const std::string path = write_temp("full", kMiniFull);
     Frame f = load_lammps_data(path, "real");
     std::remove(path.c_str());
@@ -138,7 +139,8 @@ TEST(LammpsData, LoadLammpsDataReadsFullStyleChargesTypesAndCoordinates) {
     EXPECT_NEAR(static_cast<double>(f.span(kAtom_x)[1]), 1.5, 1e-12);
 }
 
-TEST(LammpsData, LoadLammpsDataReadsMolecularStyleWithZeroCharges) {
+TEST(LammpsData, LoadLammpsDataReadsMolecularStyleWithZeroCharges)
+{
     const std::string path = write_temp("mol", kMiniMolecular);
     Frame f = load_lammps_data(path, "real");
     std::remove(path.c_str());
@@ -154,14 +156,16 @@ TEST(LammpsData, LoadLammpsDataReadsMolecularStyleWithZeroCharges) {
     EXPECT_NEAR(static_cast<double>(f.span(kAtom_charge)[1]), 0.0, 1e-15);
 }
 
-TEST(LammpsData, LoadLammpsDataBuildsSpecialListFromBonds) {
+TEST(LammpsData, LoadLammpsDataBuildsSpecialListFromBonds)
+{
     const std::string path = write_temp("spec", kMiniFull);
     Frame f = load_lammps_data(path, "real");
     std::remove(path.c_str());
 
     const auto nspecial = f.span(kAtom_nspecial);
     bool any_12 = false;
-    for (int i = 0; i < f.nlocal(); ++i) {
+    for (int i = 0; i < f.nlocal(); ++i)
+    {
         if (nspecial(i, 0) > 0)
             any_12 = true;
     }
@@ -170,9 +174,11 @@ TEST(LammpsData, LoadLammpsDataBuildsSpecialListFromBonds) {
     // At least one partner tag should appear on atom 0 or 1.
     const auto special = f.span(kAtom_special);
     bool partner_ok = false;
-    for (int i = 0; i < f.nlocal(); ++i) {
+    for (int i = 0; i < f.nlocal(); ++i)
+    {
         const int n12 = nspecial(i, 0);
-        for (int s = 0; s < n12; ++s) {
+        for (int s = 0; s < n12; ++s)
+        {
             const auto p = special(i, s);
             if (p == 0 || p == 1)
                 partner_ok = true;
@@ -181,22 +187,25 @@ TEST(LammpsData, LoadLammpsDataBuildsSpecialListFromBonds) {
     EXPECT_TRUE(partner_ok);
 }
 
-TEST(LammpsData, LoadLammpsDataRejectsMalformedAtomsRow) {
+TEST(LammpsData, LoadLammpsDataRejectsMalformedAtomsRow)
+{
     const std::string path = write_temp("bad", kMalformedAtoms);
-    try {
+    try
+    {
         Frame f = load_lammps_data(path, "real");
         (void)f;
         FAIL() << "expected throw";
-    } catch (const std::runtime_error& e) {
+    }
+    catch (const std::runtime_error& e)
+    {
         const std::string msg = e.what();
-        EXPECT_TRUE(msg.find("malformed") != std::string::npos
-                    || msg.find(path) != std::string::npos)
-            << msg;
+        EXPECT_TRUE(msg.find("malformed") != std::string::npos || msg.find(path) != std::string::npos) << msg;
     }
     std::remove(path.c_str());
 }
 
-namespace {
+namespace
+{
 
 // Non-zero box origin + Velocities section (write_data restart shape).
 const char* kOriginVel = R"(LAMMPS data file origin+velocities
@@ -229,7 +238,8 @@ Velocities
 
 } // namespace
 
-TEST(LammpsData, LoadLammpsDataShiftsPositionsByBoxOrigin) {
+TEST(LammpsData, LoadLammpsDataShiftsPositionsByBoxOrigin)
+{
     const std::string path = write_temp("origin", kOriginVel);
     Frame f = load_lammps_data(path, "real");
     std::remove(path.c_str());
@@ -244,7 +254,8 @@ TEST(LammpsData, LoadLammpsDataShiftsPositionsByBoxOrigin) {
     EXPECT_NEAR(f.box.length(1), 10.0, 1e-12);
 }
 
-TEST(LammpsData, LoadLammpsDataReadsVelocities) {
+TEST(LammpsData, LoadLammpsDataReadsVelocities)
+{
     const std::string path = write_temp("vel", kOriginVel);
     Frame f = load_lammps_data(path, "real");
     std::remove(path.c_str());
@@ -256,7 +267,8 @@ TEST(LammpsData, LoadLammpsDataReadsVelocities) {
     EXPECT_NEAR(f.span(ATV::kAtom_vz)[1], -0.06, 1e-12);
 }
 
-namespace {
+namespace
+{
 
 // write_data shape: Type Labels + Coeffs sections around Masses, impropers.
 const char* kSections = R"(LAMMPS data file written by write_data
@@ -325,7 +337,8 @@ Impropers
 
 } // namespace
 
-TEST(LammpsData, LoadLammpsDataSkipsCoeffSectionsKeepingMasses) {
+TEST(LammpsData, LoadLammpsDataSkipsCoeffSectionsKeepingMasses)
+{
     const std::string path = write_temp("sections", kSections);
     Frame f = load_lammps_data(path, "real");
     std::remove(path.c_str());
@@ -335,7 +348,8 @@ TEST(LammpsData, LoadLammpsDataSkipsCoeffSectionsKeepingMasses) {
     EXPECT_DOUBLE_EQ(mass[3], 12.011);
 }
 
-TEST(LammpsData, LoadLammpsDataAssignsImproperToSecondAtom) {
+TEST(LammpsData, LoadLammpsDataAssignsImproperToSecondAtom)
+{
     const std::string path = write_temp("impropers", kSections);
     Frame f = load_lammps_data(path, "real");
     std::remove(path.c_str());
@@ -350,7 +364,8 @@ TEST(LammpsData, LoadLammpsDataAssignsImproperToSecondAtom) {
     EXPECT_EQ(type(1, 0), 0);
 }
 
-TEST(LammpsData, LoadLammpsDataRejectsUnsupportedSection) {
+TEST(LammpsData, LoadLammpsDataRejectsUnsupportedSection)
+{
     std::string text = kSections;
     text += "\nEllipsoids\n\n1 1 1 1\n";
     const std::string path = write_temp("unsupported", text);
@@ -358,7 +373,8 @@ TEST(LammpsData, LoadLammpsDataRejectsUnsupportedSection) {
     std::remove(path.c_str());
 }
 
-TEST(LammpsData, LoadLammpsDataRejectsUndeclaredExtraRows) {
+TEST(LammpsData, LoadLammpsDataRejectsUndeclaredExtraRows)
+{
     std::string text = kSections;
     text += "2 1 4 3 2 1\n"; // a second improper the header did not declare
     const std::string path = write_temp("extra", text);
@@ -366,16 +382,17 @@ TEST(LammpsData, LoadLammpsDataRejectsUndeclaredExtraRows) {
     std::remove(path.c_str());
 }
 
-TEST(LammpsData, LoadLammpsDataRejectsTriclinicTilt) {
+TEST(LammpsData, LoadLammpsDataRejectsTriclinicTilt)
+{
     std::string text = kSections;
-    text.replace(text.find("0 20 zlo zhi"), 12,
-                 "0 20 zlo zhi\n1.0 0 0 xy xz yz");
+    text.replace(text.find("0 20 zlo zhi"), 12, "0 20 zlo zhi\n1.0 0 0 xy xz yz");
     const std::string path = write_temp("tilt", text);
     EXPECT_THROW(load_lammps_data(path, "real"), std::runtime_error);
     std::remove(path.c_str());
 }
 
-namespace {
+namespace
+{
 
 const std::string kRow1 = "1 1 1 -0.25 1.0 2.0 3.0";
 const std::string kRow2 = "2 1 2  0.25 1.5 2.0 3.0";
@@ -384,7 +401,8 @@ const std::string kRow2 = "2 1 2  0.25 1.5 2.0 3.0";
 
 // Trailing `ix iy iz` land in kAtom_image (no silent drop), beyond the old
 // int8 range.
-TEST(LammpsData, LoadLammpsDataReadsTrailingImageFlags) {
+TEST(LammpsData, LoadLammpsDataReadsTrailingImageFlags)
+{
     const std::string& row1 = kRow1;
     const std::string& row2 = kRow2;
     std::string text = kMiniFull;
@@ -403,7 +421,8 @@ TEST(LammpsData, LoadLammpsDataReadsTrailingImageFlags) {
 }
 
 // A non-integer image flag throws.
-TEST(LammpsData, LoadLammpsDataRejectsNonIntegerImageFlag) {
+TEST(LammpsData, LoadLammpsDataRejectsNonIntegerImageFlag)
+{
     const std::string& row1 = kRow1;
     const std::string& row2 = kRow2;
     std::string bad = kMiniFull;
@@ -415,10 +434,9 @@ TEST(LammpsData, LoadLammpsDataRejectsNonIntegerImageFlag) {
 }
 
 // An unreadable path throws std::runtime_error, never aborts.
-TEST(LammpsData, LoadLammpsDataRejectsMissingPath) {
-    const std::string path = (std::filesystem::temp_directory_path()
-                              / "atv_no_such_file_lammps.data")
-                                 .string();
+TEST(LammpsData, LoadLammpsDataRejectsMissingPath)
+{
+    const std::string path = (std::filesystem::temp_directory_path() / "atv_no_such_file_lammps.data").string();
     ASSERT_FALSE(std::filesystem::exists(path));
     EXPECT_THROW(load_lammps_data(path, "real"), std::runtime_error);
 }

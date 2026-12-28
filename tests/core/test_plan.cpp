@@ -16,16 +16,19 @@
 #include "atomiverse/core/plan.h"
 #include "atomiverse/core/stage.h"
 
-namespace {
-struct LifecycleProbe {
+namespace
+{
+struct LifecycleProbe
+{
     int id;
     std::string name() const { return "probe"; }
 };
 
-ATV::Plan<LifecycleProbe>
-lifecycle_plan(std::initializer_list<LifecycleProbe*> components) {
+ATV::Plan<LifecycleProbe> lifecycle_plan(std::initializer_list<LifecycleProbe*> components)
+{
     ATV::Plan<LifecycleProbe> plan;
-    for (auto* component : components) {
+    for (auto* component : components)
+    {
         ATV::StageSlot<LifecycleProbe> slot{};
         slot.ops.push_back({component});
         plan.slots.push_back(std::move(slot));
@@ -34,33 +37,34 @@ lifecycle_plan(std::initializer_list<LifecycleProbe*> components) {
 }
 } // namespace
 
-TEST(ComponentLifecycle, BuildBuildsEachSharedInstanceOnce) {
+TEST(ComponentLifecycle, BuildBuildsEachSharedInstanceOnce)
+{
     LifecycleProbe a{1}, b{2};
     auto plan = lifecycle_plan({&a, &b, &a});
     ATV::detail::ComponentLifecycle<LifecycleProbe> lifecycle;
     std::vector<int> events;
     auto destroy = [&](LifecycleProbe& c) { events.push_back(-c.id); };
-    lifecycle.build(
-        plan, [&](LifecycleProbe& c) { events.push_back(c.id); }, destroy);
+    lifecycle.build(plan, [&](LifecycleProbe& c) { events.push_back(c.id); }, destroy);
     EXPECT_EQ(events, (std::vector<int>{1, 2}));
     lifecycle.destroy_all(destroy);
 }
 
-TEST(ComponentLifecycle, DestroyAllReleasesEachInstanceOnceInReverseOrder) {
+TEST(ComponentLifecycle, DestroyAllReleasesEachInstanceOnceInReverseOrder)
+{
     LifecycleProbe a{1}, b{2};
     auto plan = lifecycle_plan({&a, &b, &a});
     ATV::detail::ComponentLifecycle<LifecycleProbe> lifecycle;
     std::vector<int> events;
     auto destroy = [&](LifecycleProbe& c) { events.push_back(-c.id); };
-    lifecycle.build(
-        plan, [&](LifecycleProbe& c) { events.push_back(c.id); }, destroy);
+    lifecycle.build(plan, [&](LifecycleProbe& c) { events.push_back(c.id); }, destroy);
     lifecycle.destroy_all(destroy);
     EXPECT_EQ(events, (std::vector<int>{1, 2, -2, -1}));
     lifecycle.destroy_all(destroy);
     EXPECT_EQ(events.size(), 4u);
 }
 
-TEST(ComponentLifecycle, BuildRollsBackFailedBuildAndAllowsRetry) {
+TEST(ComponentLifecycle, BuildRollsBackFailedBuildAndAllowsRetry)
+{
     LifecycleProbe a{1}, b{2};
     auto plan = lifecycle_plan({&a, &b, &a});
     ATV::detail::ComponentLifecycle<LifecycleProbe> lifecycle;
@@ -81,7 +85,8 @@ TEST(ComponentLifecycle, BuildRollsBackFailedBuildAndAllowsRetry) {
     EXPECT_EQ(events, (std::vector<int>{1, 2, -2, -1}));
 }
 
-TEST(ComponentLifecycle, DestroyReleasesSharedInstanceWithItsLastPlan) {
+TEST(ComponentLifecycle, DestroyReleasesSharedInstanceWithItsLastPlan)
+{
     LifecycleProbe a{1}, b{2};
     auto outer = lifecycle_plan({&a});
     auto inner = lifecycle_plan({&a, &b, &b});
@@ -97,12 +102,14 @@ TEST(ComponentLifecycle, DestroyReleasesSharedInstanceWithItsLastPlan) {
     EXPECT_EQ(events, (std::vector<int>{1, 2, -2, -1}));
 }
 
-TEST(Plan, PrepareForcesRunsPlacementBeforeNeighborsWithoutIntegration) {
+TEST(Plan, PrepareForcesRunsPlacementBeforeNeighborsWithoutIntegration)
+{
     LifecycleProbe probe{1};
     ATV::Plan<LifecycleProbe> plan;
     plan.kind = ATV::PhaseKind::MD;
     plan.slots.resize(ATV::slot_count<ATV::md::Phase>());
-    for (int p = 0; p < int(plan.slots.size()); ++p) {
+    for (int p = 0; p < int(plan.slots.size()); ++p)
+    {
         plan.slots[p].phase = p;
         plan.slots[p].ops.push_back({&probe});
     }
@@ -115,17 +122,13 @@ TEST(Plan, PrepareForcesRunsPlacementBeforeNeighborsWithoutIntegration) {
                         });
     EXPECT_EQ(phases.front(), ATV::slot_of(ATV::md::Phase::post_integrate));
     EXPECT_EQ(phases.back(), ATV::slot_of(ATV::md::Phase::end_of_step));
-    EXPECT_EQ(std::count(phases.begin(), phases.end(),
-                         ATV::slot_of(ATV::md::Phase::initial_integrate)),
-              0);
-    EXPECT_EQ(std::count(phases.begin(), phases.end(),
-                         ATV::slot_of(ATV::md::Phase::final_integrate)),
-              0);
-    EXPECT_EQ(normal_launches,
-              (std::vector<int>{ATV::slot_of(ATV::md::Phase::force)}));
+    EXPECT_EQ(std::count(phases.begin(), phases.end(), ATV::slot_of(ATV::md::Phase::initial_integrate)), 0);
+    EXPECT_EQ(std::count(phases.begin(), phases.end(), ATV::slot_of(ATV::md::Phase::final_integrate)), 0);
+    EXPECT_EQ(normal_launches, (std::vector<int>{ATV::slot_of(ATV::md::Phase::force)}));
 }
 
-TEST(Plan, PhaseNameReturnsStampedNameOrSlotIndex) {
+TEST(Plan, PhaseNameReturnsStampedNameOrSlotIndex)
+{
     ATV::Plan<LifecycleProbe> plan;
     plan.phase_names = phase_names(ATV::md::Phase{}); // ADL: md::phase_names
     EXPECT_EQ(plan.phase_name(ATV::slot_of(ATV::md::Phase::force)), "force");
@@ -133,7 +136,8 @@ TEST(Plan, PhaseNameReturnsStampedNameOrSlotIndex) {
     EXPECT_EQ(plan.phase_name(1000), "1000");
 }
 
-TEST(Plan, NodeNameIsLowerCaseWorkflowKind) {
+TEST(Plan, NodeNameIsLowerCaseWorkflowKind)
+{
     ATV::Plan<LifecycleProbe> plan;
     plan.kind = ATV::PhaseKind::MD;
     EXPECT_EQ(plan.node_name(), "md");
@@ -141,8 +145,10 @@ TEST(Plan, NodeNameIsLowerCaseWorkflowKind) {
     EXPECT_EQ(plan.node_name(), "evaluate");
 }
 
-TEST(PlanBuilder, BuildSnapshotsForceRevisionForPlanEquality) {
-    struct Probe {
+TEST(PlanBuilder, BuildSnapshotsForceRevisionForPlanEquality)
+{
+    struct Probe
+    {
         std::uint64_t revision = 0;
         std::string name() const { return "probe"; }
         ATV::Scheduling scheduling() const { return ATV::Scheduling::blocking; }

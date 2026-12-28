@@ -5,25 +5,25 @@
 #include <string>
 #include <vector>
 
-namespace spin_exchange {
+namespace spin_exchange
+{
 
-struct Case {
+struct Case
+{
     std::string name;
     int charge, n;
     double omega;
     std::vector<double> pa, pb, j, ka, kb, la, lb;
-    void read(atv_test::Reference& in) {
-        in(name, charge, n, omega, pa, pb, j, ka, kb, la, lb);
-    }
+    void read(atv_test::Reference& in) { in(name, charge, n, omega, pa, pb, j, ka, kb, la, lb); }
 };
-inline const std::vector<Case>& symmetric() {
-    static const auto all =
-        atv_test::Reference::load<std::vector<Case>>("spin_exchange");
+inline const std::vector<Case>& symmetric()
+{
+    static const auto all = atv_test::Reference::load<std::vector<Case>>("spin_exchange");
     return all;
 }
-inline const std::vector<Case>& nonsymmetric() {
-    static const auto all = atv_test::Reference::load<std::vector<Case>>(
-        "spin_exchange_nonsymmetric");
+inline const std::vector<Case>& nonsymmetric()
+{
+    static const auto all = atv_test::Reference::load<std::vector<Case>>("spin_exchange_nonsymmetric");
     return all;
 }
 

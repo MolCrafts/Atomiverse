@@ -21,8 +21,10 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 struct LaunchContext;
 
@@ -32,7 +34,8 @@ struct LaunchContext;
 /// Sources add their pair or k-space contributions to whichever rows they
 /// touch, ghosts included; the consumer folds ghost rows back onto their
 /// owners afterwards (the force convention).
-struct CurvatureRows {
+struct CurvatureRows
+{
     int n_total = 0;
     /// The vector field \(u\) the Hessian is applied to (owned and ghost
     /// rows current).
@@ -54,7 +57,8 @@ struct CurvatureRows {
 };
 
 /// @brief A force term that supplies the second derivatives of its energy.
-class CurvatureSource {
+class CurvatureSource
+{
   public:
     virtual ~CurvatureSource() = default;
 
@@ -66,13 +70,13 @@ class CurvatureSource {
     /// interactions its force walk does.
     /// @param ctx  Launch context of the calling component.
     /// @param rows Accumulators (see `CurvatureRows`).
-    virtual void add_curvature(const LaunchContext& ctx,
-                               const CurvatureRows& rows) = 0;
+    virtual void add_curvature(const LaunchContext& ctx, const CurvatureRows& rows) = 0;
 };
 
 /// @brief A force term that is not part of the interaction potential (an
 ///        applied field): excluded from the configurational temperature.
-class ExternalDrive {
+class ExternalDrive
+{
   public:
     virtual ~ExternalDrive() = default;
 
@@ -80,23 +84,21 @@ class ExternalDrive {
     /// @param ctx        Launch context (frame columns, units).
     /// @param n          Owned rows.
     /// @param fx,fy,fz   Force rows to subtract from [force].
-    virtual void subtract_drive_force(const LaunchContext& ctx, int n,
-                                      double* fx, double* fy,
-                                      double* fz) const = 0;
+    virtual void subtract_drive_force(const LaunchContext& ctx, int n, double* fx, double* fy, double* fz) const = 0;
 };
 
 /// @brief A component that needs every curvature source and drive of its
 ///        run (configurational temperature / thermostat).
-class CurvatureConsumer {
+class CurvatureConsumer
+{
   public:
     virtual ~CurvatureConsumer() = default;
 
     /// @brief Receive the run's force terms, before any component build.
     /// @param sources Every force term's curvature (non-owning).
     /// @param drives  Every external drive (non-owning).
-    virtual void
-    set_curvature_terms(std::vector<CurvatureSource*> sources,
-                        std::vector<const ExternalDrive*> drives) = 0;
+    virtual void set_curvature_terms(std::vector<CurvatureSource*> sources,
+                                     std::vector<const ExternalDrive*> drives) = 0;
 };
 
 } // namespace cpu

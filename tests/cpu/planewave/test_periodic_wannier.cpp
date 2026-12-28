@@ -10,21 +10,20 @@
 
 using namespace ATV::cpu::pw;
 
-TEST(PeriodicWannier, DiamondBondMidpointsLieHalfwayToNeighbors) {
+TEST(PeriodicWannier, DiamondBondMidpointsLieHalfwayToNeighbors)
+{
     const double a = 5.43;
-    for (const auto& m : diamond_bond_midpoints(a)) {
-        EXPECT_NEAR(std::hypot(m[0], m[1], m[2]), a * std::sqrt(3.0) / 8,
-                    1e-14);
+    for (const auto& m : diamond_bond_midpoints(a))
+    {
+        EXPECT_NEAR(std::hypot(m[0], m[1], m[2]), a * std::sqrt(3.0) / 8, 1e-14);
         EXPECT_GT(m[0] * m[1] * m[2], 0);
     }
     EXPECT_THROW(diamond_bond_midpoints(0), std::invalid_argument);
 }
 
-TEST(PeriodicWannier, ComputeRejectsSmearingAndBadParameters) {
-    PW method{
-        {std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")},
-        15.0,
-        1};
+TEST(PeriodicWannier, ComputeRejectsSmearingAndBadParameters)
+{
+    PW method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 15.0, 1};
     const ATV::cpu::Frame frame(2);
     const auto rejects = [&](auto change) {
         PeriodicWannier wannier;

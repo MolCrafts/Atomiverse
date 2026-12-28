@@ -9,9 +9,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief End-of-step assembler publishing the Car–Parrinello conserved
 ///        energy onto `frame.meta[kConserved]` [eV].
@@ -67,14 +70,16 @@ namespace md {
 /// wins. CPMD + NPT is not a product path — run CPMD under NVE nuclei (an
 /// electronic Nosé–Hoover thermostat contributes through
 /// `kEnergyElectronThermostat`).
-class CpmdConserved : public cpu::Component {
+class CpmdConserved : public cpu::Component
+{
   public:
     /// @brief Plan / timing label.
     /// @return `"cpmd_conserved"`.
     std::string name() const override { return "cpmd_conserved"; }
 
     /// @brief One binding: `md::Phase::end_of_step @ -90` (see class doc).
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, -90)};
     }
 

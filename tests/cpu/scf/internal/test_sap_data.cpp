@@ -11,7 +11,8 @@
 
 using ATV::cpu::scf::internal::SapAtomicPotential;
 
-TEST(SapAtomicPotential, ValueHasCoulombAndScreenedLimitsAndStaysAttractive) {
+TEST(SapAtomicPotential, ValueHasCoulombAndScreenedLimitsAndStaysAttractive)
+{
     const SapAtomicPotential pot(8); // oxygen
     // Near the nucleus: dominated by -Z/r.
     EXPECT_NEAR(pot.value(1e-6) * 1e-6, -8.0, 1e-2);
@@ -22,7 +23,8 @@ TEST(SapAtomicPotential, ValueHasCoulombAndScreenedLimitsAndStaysAttractive) {
         EXPECT_LT(pot.value(r), 0.0) << "r=" << r;
 }
 
-TEST(SapAtomicPotential, ConstructorRejectsUnsupportedElement) {
+TEST(SapAtomicPotential, ConstructorRejectsUnsupportedElement)
+{
     EXPECT_THROW(SapAtomicPotential(0), std::invalid_argument);
     EXPECT_THROW(SapAtomicPotential(119), std::invalid_argument);
 }

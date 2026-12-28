@@ -11,9 +11,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
-namespace pw {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
 
 /// @brief Density-mixing stage for the plane-wave Driver loop.
 ///
@@ -22,7 +25,8 @@ namespace pw {
 /// Unlike Gaussian SCF / GPW (H-space DIIS before diagonalize), PW mixes
 /// **after** the density rebuild. Publishes the density residual on the loop's
 /// `ConvergenceMetrics`; `PwConverged` judges it.
-class MixStage : public cpu::Component {
+class MixStage : public cpu::Component
+{
   public:
     /// @brief Zero-arg step body for one density mix.
     using StepFn = std::function<void()>;
@@ -36,13 +40,15 @@ class MixStage : public cpu::Component {
 
     /// @brief Default binding: `pw::Phase::mix` @ 0.
     /// @return Single binding vector.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::pw::Phase::mix, 0)};
     }
 
     /// @brief Mix the density.
     /// @param ctx Launch context; self-guards on `pw::Phase::mix`.
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         if (!ctx.at(ATV::pw::Phase::mix))
             return;
         step_();

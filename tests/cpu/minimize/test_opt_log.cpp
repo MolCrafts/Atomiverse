@@ -28,7 +28,8 @@ namespace mo = atv_test::minimize_output;
 
 // Row 0 is the initial state; row s the state after s iterations; the
 // early stop after 5 ends on row 5 without repeating it.
-TEST(OptLog, LaunchWritesTheStateAfterEachIterationOnce) {
+TEST(OptLog, LaunchWritesTheStateAfterEachIterationOnce)
+{
     const std::string path = mo::fresh_tmp("atv_min_optlog.tsv");
     {
         cpu::Frame frame = mo::make_frame();
@@ -43,12 +44,12 @@ TEST(OptLog, LaunchWritesTheStateAfterEachIterationOnce) {
     std::string line;
     std::getline(in, line); // header
     std::vector<long long> steps;
-    while (std::getline(in, line)) {
+    while (std::getline(in, line))
+    {
         std::istringstream ss(line);
         long long step = 0;
         double e = 0, fmax = 0, frms = 0, dx = 0;
-        ASSERT_TRUE(static_cast<bool>(ss >> step >> e >> fmax >> frms >> dx))
-            << line;
+        ASSERT_TRUE(static_cast<bool>(ss >> step >> e >> fmax >> frms >> dx)) << line;
         steps.push_back(step);
         const double want = mo::energy_after(static_cast<int>(step));
         EXPECT_NEAR(e, want, 1e-5 * std::abs(want)) << "step " << step;

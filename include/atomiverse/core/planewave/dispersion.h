@@ -11,10 +11,12 @@
 
 #include "atomiverse/core/dispersion/dftd2_parameters.h"
 
-namespace ATV::pw {
+namespace ATV::pw
+{
 
 /// @brief Damping function of Grimme's D3.
-enum class D3Damping {
+enum class D3Damping
+{
     zero, ///< Zero ("original") damping.
     bj,   ///< Becke–Johnson (rational) damping.
 };
@@ -26,7 +28,8 @@ enum class D3Damping {
 /// 1456 (2011). Pair, three-body and gradient terms are periodic lattice sums.
 /// Requires `XCType::PBE` and atomic numbers covered by the shared D3 tables
 /// (`dispersion::D3Params::supports_element`).
-struct D3 {
+struct D3
+{
     D3Damping damping; ///< Damping function.
     /// @brief Add the Axilrod–Teller–Muto three-body term.
     bool three_body;
@@ -46,7 +49,8 @@ inline constexpr double kD2DefaultCutoffBohr = 200;
 /// periodic image within `cutoff_bohr`. Atomic C6 and R0 come from
 /// `dispersion::kD2Elements` unless `elements` replaces them. D2 does not
 /// depend on the functional: `scale` is the functional's s6.
-struct D2 {
+struct D2
+{
     /// @brief Global scale s6 (`kD2PbeScale` for PBE).
     double scale;
     /// @brief Inclusive pair-image cutoff [Bohr] (default
@@ -60,7 +64,8 @@ struct D2 {
 /// @brief Periodic self-consistent Tkatchenko–Scheffler dispersion for
 /// restricted PBE at Gamma with Fermi–Dirac occupations and UPF atomic
 /// densities (Z = 1..18).
-struct TS {
+struct TS
+{
     /// @brief Absolute convergence threshold per translation shell [Ha].
     double shell_tolerance_ha = 1e-8;
 };

@@ -10,12 +10,16 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Spin-flip EOM-CCSD excitation energies on a UHF → UCCSD reference.
-struct EOMSFCCSDResult {
+struct EOMSFCCSDResult
+{
     /// @brief SF excitation energies ω [eV], ascending (dense non-symmetric
     ///        eigen-solve of the spin-orbital EOM Jacobian, SF-selected).
     std::vector<double> energy_ev;

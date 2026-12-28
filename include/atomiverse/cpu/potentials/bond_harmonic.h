@@ -9,15 +9,18 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Harmonic bond stretching: V = K(r − r₀)².
 ///
 /// Thread-parallel with per-thread force reduction buffers
 /// (Newton's 3rd law). Multi-rank ownership filter is owned by the
 /// `cpu::Bond` base — derived class only computes per-bond math.
-class BondHarmonic : public Bond {
+class BondHarmonic : public Bond
+{
   public:
     /// @brief Index both tables directly by bond type. Pad entry 0 for one-based types.
     /// @param K Force constants [energy/length²] in run units.

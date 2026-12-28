@@ -3,9 +3,11 @@
 #include "nddo_water.h"
 #include <numeric>
 
-namespace atv_perf {
+namespace atv_perf
+{
 template <class DFTB0>
-void dftb0_water(Session& s) {
+void dftb0_water(Session& s)
+{
     auto frame = nddo_water::water_cluster(s.size(16));
     const bool cold = s.variant().ends_with("-cold");
     const bool forces = s.variant().starts_with("forces");
@@ -17,10 +19,13 @@ void dftb0_water(Session& s) {
             active.calc_energy(frame);
     };
     auto call = [&] {
-        if (cold) {
+        if (cold)
+        {
             DFTB0 fresh;
             evaluate(fresh);
-        } else {
+        }
+        else
+        {
             evaluate(method);
         }
     };
@@ -31,8 +36,7 @@ void dftb0_water(Session& s) {
             call();
     });
     const auto q = frame.span(ATV::kAtom_charge);
-    s.check_invariant("net_charge",
-                      std::accumulate(q.data(), q.data() + frame.nlocal(), 0.0),
-                      1e-7, "e", "Neutral closed-shell water cluster");
+    s.check_invariant("net_charge", std::accumulate(q.data(), q.data() + frame.nlocal(), 0.0), 1e-7, "e",
+                      "Neutral closed-shell water cluster");
 }
 } // namespace atv_perf

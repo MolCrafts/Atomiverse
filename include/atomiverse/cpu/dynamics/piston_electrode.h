@@ -16,9 +16,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Rigid \(z\)-piston electrode at target pressure \(P_z\).
 ///
@@ -51,15 +54,15 @@ namespace md {
 /// piston.tau_damp = 50.0; // optional COM friction [style time]
 /// sim.set_observer(std::move(piston));
 /// @endcode
-class PistonElectrode : public cpu::Component {
+class PistonElectrode : public cpu::Component
+{
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     /// @brief Which plate: sets the sign of \(F_{\mathrm{ext}} = \pm P A\).
-    enum class Side {
+    enum class Side
+    {
         /// Wall below the fluid; external force \(+P A\) (pushes \(+z\)).
         Lower = 0,
         /// Wall above the fluid; external force \(-P A\) (pushes \(-z\)).
@@ -86,7 +89,8 @@ class PistonElectrode : public cpu::Component {
 
     std::string name() const override { return "piston_electrode"; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         // After physical forces / biases; before FixFreeze (+1000) so freeze
         // on a *different* type still works. Own type must not be frozen.
         return {ATV::make_binding(ATV::md::Phase::post_force, +900),

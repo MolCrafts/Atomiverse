@@ -16,13 +16,18 @@
 #include "atomiverse/cuda/scf/internal/solver_context.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief Density, energy and orbital-gradient convergence of one HF solve.
-class ConvergenceCheck {
+class ConvergenceCheck
+{
   public:
     /// @brief Construct convergence checker.
     /// @param tol Frobenius-norm tolerance for convergence [dimensionless].
@@ -42,10 +47,8 @@ class ConvergenceCheck {
     /// A tol below the rounding of the energy or of an n×n density counts as
     /// that rounding.
     /// All measurements/history remain on device.
-    void step(const SolverContext& ctx, SCFWorkspace& ws,
-              const prec_t* error_alpha, const prec_t* error_beta = nullptr,
-              const prec_t* density_beta = nullptr,
-              const prec_t* old_density_beta = nullptr);
+    void step(const SolverContext& ctx, SCFWorkspace& ws, const prec_t* error_alpha, const prec_t* error_beta = nullptr,
+              const prec_t* density_beta = nullptr, const prec_t* old_density_beta = nullptr);
 
     /// @brief Reset device energy history before an independent HF solve.
     /// @param gradient_limit Optional RHF occupied–virtual gradient limit [Ha].
@@ -57,12 +60,11 @@ class ConvergenceCheck {
     void destroy();
 
   private:
-    double tol_;                    ///< Convergence tolerance (Frobenius norm).
-    double orbital_limit_ = 0;      ///< Physical commutator norm limit [Ha].
-    void* cublas_handle_ = nullptr; ///< cuBLAS handle.
+    double tol_;                     ///< Convergence tolerance (Frobenius norm).
+    double orbital_limit_ = 0;       ///< Physical commutator norm limit [Ha].
+    void* cublas_handle_ = nullptr;  ///< cuBLAS handle.
     prec_t* d_difference_ = nullptr; ///< Reused alpha/beta density difference.
-    prec_t* d_metrics_ =
-        nullptr; ///< Previous E[eV], density/error norms, dE[Ha].
+    prec_t* d_metrics_ = nullptr;    ///< Previous E[eV], density/error norms, dE[Ha].
     int n_ = 0;
 };
 

@@ -5,7 +5,8 @@
 #include <cmath>
 #include <cstdint>
 
-namespace ATV::cpu::md::internal {
+namespace ATV::cpu::md::internal
+{
 
 /// @brief Per-atom Gaussian stream with Box-Muller pair caching.
 ///
@@ -24,23 +25,28 @@ namespace ATV::cpu::md::internal {
 /// `log / cos` entirely by switching to Marsaglia polar; keep the
 /// current form here so the statistical properties stay identical to
 /// the 12 existing Langevin tests.
-struct GaussStream {
+struct GaussStream
+{
     std::uint64_t s;
     bool has_cached = false;
     double cached = 0.0;
-    std::uint64_t next_u64() {
+    std::uint64_t next_u64()
+    {
         s += 0x9E3779B97F4A7C15ULL;
         std::uint64_t z = s;
         z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
         z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
         return z ^ (z >> 31);
     }
-    double next_u01() {
+    double next_u01()
+    {
         const auto z = next_u64();
         return static_cast<double>(z >> 11) * (1.0 / 9007199254740992.0);
     }
-    double next() {
-        if (has_cached) {
+    double next()
+    {
+        if (has_cached)
+        {
             has_cached = false;
             return cached;
         }

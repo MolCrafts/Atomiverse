@@ -63,28 +63,33 @@ using atv_test::StubOptimizer;
 
 namespace mo = atv_test::minimize_output;
 
-namespace {
+namespace
+{
 
 // ── Stopping rule ─────────────────────────────────────────────────────────
 
 /// Publishes a force that collapses to zero on the iteration whose 0-based
 /// step index equals `converge_at_step`. Uses `LaunchContext::step` so the
 /// trigger lines up with the driver's iteration counter.
-struct ConvergeAtStep : ATV::cpu::Component {
+struct ConvergeAtStep : ATV::cpu::Component
+{
     int converge_at_step;
     int launch_count = 0;
     explicit ConvergeAtStep(int s) : converge_at_step(s) {}
     std::string name() const override { return "converge_at_step"; }
-    ATV::Role role() const override {
+    ATV::Role role() const override
+    {
         return 0; // LoopControl-like metrics publisher
     }
-    void launch(const ATV::cpu::LaunchContext& ctx) override {
+    void launch(const ATV::cpu::LaunchContext& ctx) override
+    {
         ++launch_count;
         // A component does not declare convergence — it publishes what it
         // measured. Here: pretend the force collapses to zero once the target
         // step is reached, and let a ForceConverged criterion draw the
         // conclusion.
-        if (ATV::ConvergenceMetrics* m = ctx.runtime.loop.metrics) {
+        if (ATV::ConvergenceMetrics* m = ctx.runtime.loop.metrics)
+        {
             const bool done = ctx.step >= converge_at_step;
             m->max_force = done ? 0.0 : 1.0;
             m->rms_force = done ? 0.0 : 1.0;
@@ -115,27 +120,29 @@ constexpr double kCentre[2][3] = {{0.0, 0.0, 0.0}, {1.2, 0.0, 0.0}};
 ///
 /// Energy [eV] and force [eV/Å] of an anisotropic harmonic well:
 ///   E = ½ Σ_i Σ_d k_d (r_id − c_id)²,   f_id = −k_d (r_id − c_id).
-class HarmonicMethodNode : public cpu::Driver<ATV::scf::Phase>,
-                           public cpu::HF,
-                           public EvaluationHistory {
+class HarmonicMethodNode : public cpu::Driver<ATV::scf::Phase>, public cpu::HF, public EvaluationHistory
+{
   public:
     int calls = 0, trials = 0, commits = 0, discards = 0;
     double accepted_energy = 123.0, candidate_energy = 0.0;
     bool pending = false;
-    void commit_evaluation() noexcept override {
-        if (pending) {
+    void commit_evaluation() noexcept override
+    {
+        if (pending)
+        {
             accepted_energy = candidate_energy;
             ++commits;
         }
         pending = false;
     }
-    void discard_evaluation() noexcept override {
+    void discard_evaluation() noexcept override
+    {
         ++discards;
         pending = false;
     }
 
-    int run_nested_erased(cpu::Context& context, cpu::Frame& f,
-                          int /*budget*/) final {
+    int run_nested_erased(cpu::Context& context, cpu::Frame& f, int /*budget*/) final
+    {
         ++calls;
         // Park the resolution window like a real method node does
         // (`MeanFieldMethod::calc_energy`): a driver op is dispatched OUTSIDE the
@@ -150,13 +157,12 @@ class HarmonicMethodNode : public cpu::Driver<ATV::scf::Phase>,
         AccReal* fy = f.span(kAtom_fy);
         AccReal* fz = f.span(kAtom_fz);
         double e = 0;
-        for (int i = 0; i < n && i < 2; ++i) {
+        for (int i = 0; i < n && i < 2; ++i)
+        {
             const double dx = static_cast<double>(x[i]) - kCentre[i][0];
             const double dy = static_cast<double>(y[i]) - kCentre[i][1];
             const double dz = static_cast<double>(z[i]) - kCentre[i][2];
-            e += 0.5
-                 * (kSpring[0] * dx * dx + kSpring[1] * dy * dy
-                    + kSpring[2] * dz * dz);
+            e += 0.5 * (kSpring[0] * dx * dx + kSpring[1] * dy * dy + kSpring[2] * dz * dz);
             // ZeroForces ran first in this slot (Minimize binds it at -1000),
             // on the replay path as well — assignment is the whole force.
             fx[i] = -kSpring[0] * dx;
@@ -166,8 +172,8 @@ class HarmonicMethodNode : public cpu::Driver<ATV::scf::Phase>,
         f.meta.get(kEnergy) = e;
         if (context.exec.trial_evaluation)
             ++trials;
-        if (!context.exec.initializing_forces
-            && !context.exec.trial_evaluation) {
+        if (!context.exec.initializing_forces && !context.exec.trial_evaluation)
+        {
             context.exec.evaluation_transaction->enlist(*this);
             candidate_energy = e;
             pending = true;
@@ -181,10 +187,12 @@ class HarmonicMethodNode : public cpu::Driver<ATV::scf::Phase>,
 };
 
 /// @brief Two atoms displaced off their well centres.
-cpu::Frame displaced_pair() {
+cpu::Frame displaced_pair()
+{
     cpu::Frame f(2);
     const double x0[2][3] = {{0.40, 0.30, -0.20}, {1.65, -0.25, 0.35}};
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_x)[i] = x0[i][0];
         f.span(kAtom_y)[i] = x0[i][1];
         f.span(kAtom_z)[i] = x0[i][2];
@@ -198,24 +206,23 @@ cpu::Frame displaced_pair() {
 /// Tolerances far below anything this well reaches in four iterations, so the
 /// loop always spends its full budget and the iteration count is a fixed
 /// reference for the call count.
-cpu::ForceConverged never_converges() {
-    return cpu::ForceConverged{1e-12, 1e-12, 1e-12, 1e-12, 1e-14};
-}
+cpu::ForceConverged never_converges() { return cpu::ForceConverged{1e-12, 1e-12, 1e-12, 1e-12, 1e-14}; }
 
-struct NestedRun {
+struct NestedRun
+{
     int iterations; ///< Iterations `run()` reports.
     int calls;      ///< Entries into the nested node.
 };
 
 /// @brief `max_iter` iterations of `optimizer` on the displaced pair with
 ///        the nested node as the only force source.
-NestedRun run_on_nested_node(cpu::minimizer::LBFGS optimizer, int max_iter) {
+NestedRun run_on_nested_node(cpu::minimizer::LBFGS optimizer, int max_iter)
+{
     cpu::Frame frame = displaced_pair();
     HarmonicMethodNode method;
     cpu::minimizer::Minimize opt;
     opt.set_optimizer(std::move(optimizer));
-    opt.on(ATV::minimizer::Phase::force)
-        .add_ref(method, /*order=*/0, /*budget=*/1);
+    opt.on(ATV::minimizer::Phase::force).add_ref(method, /*order=*/0, /*budget=*/1);
     opt.add_criterion(never_converges());
     opt.build();
     const int iterations = opt.run(frame, max_iter);
@@ -224,20 +231,29 @@ NestedRun run_on_nested_node(cpu::minimizer::LBFGS optimizer, int max_iter) {
 
 /// A component that fails a line-search trial (by an infinite energy or by
 /// throwing), or throws after the committed force evaluation.
-struct TrialFailure final : cpu::Component {
-    enum class Mode { Reject, Throw, AfterForce } mode;
+struct TrialFailure final : cpu::Component
+{
+    enum class Mode
+    {
+        Reject,
+        Throw,
+        AfterForce
+    } mode;
     explicit TrialFailure(Mode value) : mode(value) {}
     std::string name() const override { return "trial_failure"; }
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         if (ctx.runtime.exec.initializing_forces)
             return;
-        if (ctx.runtime.exec.trial_evaluation) {
+        if (ctx.runtime.exec.trial_evaluation)
+        {
             if (mode == Mode::Throw)
                 throw std::runtime_error("injected trial failure");
             if (mode == Mode::Reject)
-                ctx.frame.meta.get(kEnergy) =
-                    std::numeric_limits<double>::infinity();
-        } else if (mode == Mode::AfterForce) {
+                ctx.frame.meta.get(kEnergy) = std::numeric_limits<double>::infinity();
+        }
+        else if (mode == Mode::AfterForce)
+        {
             throw std::runtime_error("injected later component failure");
         }
     }
@@ -246,7 +262,8 @@ struct TrialFailure final : cpu::Component {
 // ── Defaults ──────────────────────────────────────────────────────────────
 
 /// Exposes the protected default installation and criterion poll.
-class DefaultsMinimize : public cpu::minimizer::Minimize {
+class DefaultsMinimize : public cpu::minimizer::Minimize
+{
   public:
     using cpu::minimizer::Minimize::install_defaults;
     using cpu::minimizer::Minimize::metrics;
@@ -255,8 +272,8 @@ class DefaultsMinimize : public cpu::minimizer::Minimize {
 };
 
 /// @brief Component-name sequence of one compiled Plan phase slot.
-std::vector<std::string> slot_names(const Plan<cpu::Component>& plan,
-                                    std::size_t phase) {
+std::vector<std::string> slot_names(const Plan<cpu::Component>& plan, std::size_t phase)
+{
     std::vector<std::string> names;
     for (const auto& op : plan.slots[phase].ops)
         names.push_back(op.component->name());
@@ -267,20 +284,22 @@ std::vector<std::string> slot_names(const Plan<cpu::Component>& plan,
 
 // ── set_optimizer ─────────────────────────────────────────────────────────
 
-TEST(Minimize, SetOptimizerAcceptsSameTypeTwice) {
+TEST(Minimize, SetOptimizerAcceptsSameTypeTwice)
+{
     cpu::minimizer::Minimize opt;
     EXPECT_NO_THROW(opt.set_optimizer(cpu::minimizer::LBFGS{}));
     EXPECT_NO_THROW(opt.set_optimizer(cpu::minimizer::LBFGS{}));
 }
 
-TEST(Minimize, SetOptimizerRejectsDifferentTypeAfterFirst) {
+TEST(Minimize, SetOptimizerRejectsDifferentTypeAfterFirst)
+{
     cpu::minimizer::Minimize opt;
     opt.set_optimizer(cpu::minimizer::LBFGS{});
-    EXPECT_THROW(opt.set_optimizer(cpu::minimizer::CG{}),
-                 std::invalid_argument);
+    EXPECT_THROW(opt.set_optimizer(cpu::minimizer::CG{}), std::invalid_argument);
 }
 
-TEST(Minimize, UnfixAllowsOptimizerReplacement) {
+TEST(Minimize, UnfixAllowsOptimizerReplacement)
+{
     cpu::minimizer::Minimize opt;
     opt.set_evaluator(cpu::PairLJCut{mo::kEps, mo::kSigma, mo::kCutoff});
     opt.set_neighbor(cpu::md::NeighborList<>{mo::kCutoff, mo::kSkin});
@@ -294,7 +313,8 @@ TEST(Minimize, UnfixAllowsOptimizerReplacement) {
 
 // ── build (install_defaults) ──────────────────────────────────────────────
 
-TEST(Minimize, BuildAcceptsPairEvaluatorWithNeighborList) {
+TEST(Minimize, BuildAcceptsPairEvaluatorWithNeighborList)
+{
     cpu::minimizer::Minimize opt;
     opt.set_evaluator(cpu::PairLJCut{mo::kEps, mo::kSigma, mo::kCutoff});
     opt.set_neighbor(cpu::md::NeighborList<>{mo::kCutoff, mo::kSkin});
@@ -302,14 +322,18 @@ TEST(Minimize, BuildAcceptsPairEvaluatorWithNeighborList) {
     EXPECT_NO_THROW(opt.build());
 }
 
-TEST(Minimize, BuildRejectsPairEvaluatorWithoutNeighborList) {
+TEST(Minimize, BuildRejectsPairEvaluatorWithoutNeighborList)
+{
     cpu::minimizer::Minimize opt;
     opt.set_evaluator(cpu::PairLJCut{mo::kEps, mo::kSigma, mo::kCutoff});
     opt.set_optimizer(cpu::minimizer::LBFGS{});
-    try {
+    try
+    {
         opt.build();
         FAIL() << "expected throw — Minimize pair without set_neighbor";
-    } catch (const std::runtime_error& e) {
+    }
+    catch (const std::runtime_error& e)
+    {
         const std::string msg = e.what();
         EXPECT_NE(msg.find("neighbor"), std::string::npos) << msg;
         EXPECT_NE(msg.find("lj"), std::string::npos) << msg;
@@ -319,7 +343,8 @@ TEST(Minimize, BuildRejectsPairEvaluatorWithoutNeighborList) {
 /// The per-phase component sequence of the default Plan: the optimizer on
 /// its three phases, the zeroing defaults and `reduce` around the force
 /// source, and nothing on end_of_step.
-TEST(Minimize, BuildCompilesDefaultPlanShape) {
+TEST(Minimize, BuildCompilesDefaultPlanShape)
+{
     cpu::minimizer::Minimize opt;
     opt.set_optimizer(cpu::minimizer::LBFGS{5, 0.01, 10});
     StubForceEvaluator force;
@@ -327,28 +352,22 @@ TEST(Minimize, BuildCompilesDefaultPlanShape) {
     opt.build();
 
     const auto& plan = opt.plan();
-    ASSERT_EQ(plan.slots.size(),
-              static_cast<std::size_t>(ATV::minimizer::Phase::COUNT));
+    ASSERT_EQ(plan.slots.size(), static_cast<std::size_t>(ATV::minimizer::Phase::COUNT));
     using P = ATV::minimizer::Phase;
-    EXPECT_EQ(slot_names(plan, static_cast<std::size_t>(P::search_direction)),
-              (std::vector<std::string>{"lbfgs"}));
-    EXPECT_EQ(slot_names(plan, static_cast<std::size_t>(P::line_search)),
-              (std::vector<std::string>{"lbfgs"}));
-    EXPECT_EQ(
-        slot_names(plan, static_cast<std::size_t>(P::force)),
-        (std::vector<std::string>{"zero_forces", "zero_energy", "zero_stress",
-                                  "stub_force", "reduce"}));
-    EXPECT_EQ(slot_names(plan, static_cast<std::size_t>(P::convergence_check)),
-              (std::vector<std::string>{"lbfgs"}));
+    EXPECT_EQ(slot_names(plan, static_cast<std::size_t>(P::search_direction)), (std::vector<std::string>{"lbfgs"}));
+    EXPECT_EQ(slot_names(plan, static_cast<std::size_t>(P::line_search)), (std::vector<std::string>{"lbfgs"}));
+    EXPECT_EQ(slot_names(plan, static_cast<std::size_t>(P::force)),
+              (std::vector<std::string>{"zero_forces", "zero_energy", "zero_stress", "stub_force", "reduce"}));
+    EXPECT_EQ(slot_names(plan, static_cast<std::size_t>(P::convergence_check)), (std::vector<std::string>{"lbfgs"}));
     // No `publish` default: asynchronous observers read the driver's shared
     // capture buffer, so end_of_step carries only what the user binds.
-    EXPECT_TRUE(
-        slot_names(plan, static_cast<std::size_t>(P::end_of_step)).empty());
+    EXPECT_TRUE(slot_names(plan, static_cast<std::size_t>(P::end_of_step)).empty());
 }
 
 /// With only stop guards registered, the `ForceConverged` default is added
 /// once (idempotent over two calls) and judges the published max force.
-TEST(Minimize, InstallDefaultsAddsForceConvergedWhenOnlyGuardsExist) {
+TEST(Minimize, InstallDefaultsAddsForceConvergedWhenOnlyGuardsExist)
+{
     DefaultsMinimize driver;
     driver.add_criterion(cpu::StopOnNaN{});
     driver.install_defaults();
@@ -364,7 +383,8 @@ TEST(Minimize, InstallDefaultsAddsForceConvergedWhenOnlyGuardsExist) {
 }
 
 /// An explicit convergence criterion suppresses the `ForceConverged` default.
-TEST(Minimize, InstallDefaultsKeepsExplicitConvergenceCriterion) {
+TEST(Minimize, InstallDefaultsKeepsExplicitConvergenceCriterion)
+{
     DefaultsMinimize driver;
     driver.add_criterion(cpu::PressureConverged{});
     driver.install_defaults();
@@ -373,13 +393,15 @@ TEST(Minimize, InstallDefaultsKeepsExplicitConvergenceCriterion) {
 
 // ── run: budget and stopping rule ─────────────────────────────────────────
 
-TEST(Minimize, RunRejectsNegativeBudget) {
+TEST(Minimize, RunRejectsNegativeBudget)
+{
     cpu::minimizer::Minimize opt;
     cpu::Frame frame;
     EXPECT_THROW(opt.run(frame, -1), std::invalid_argument);
 }
 
-TEST(Minimize, RunDoesNotNarrowWideBudget) {
+TEST(Minimize, RunDoesNotNarrowWideBudget)
+{
     auto frame = make_trivial_frame();
     cpu::minimizer::Minimize opt;
     StubOptimizer optimizer;
@@ -397,7 +419,8 @@ TEST(Minimize, RunDoesNotNarrowWideBudget) {
 // preset would inject `ForceConverged{}` itself if nothing were attached; the
 // two tests below attach it explicitly so they pin the tolerances they judge
 // against instead of inheriting whatever the preset's defaults happen to be.
-TEST(Minimize, RunStopsAfterTheIterationThatConverges) {
+TEST(Minimize, RunStopsAfterTheIterationThatConverges)
+{
     cpu::minimizer::Minimize opt;
     StubOptimizer optimizer;
     StubEnergyEvaluator energy;
@@ -419,16 +442,18 @@ TEST(Minimize, RunStopsAfterTheIterationThatConverges) {
     EXPECT_EQ(converge.launch_count, 4);
 }
 
-TEST(Minimize, RunResetsTerminalVerdictAndPollIndexOnReuse) {
-    struct Guard : cpu::Criterion {
+TEST(Minimize, RunResetsTerminalVerdictAndPollIndexOnReuse)
+{
+    struct Guard : cpu::Criterion
+    {
         BigInt polls = 0;
         void launch(const cpu::LaunchContext&) override {}
         std::string name() const override { return "cancel"; }
-        Verdict verdict(const cpu::LoopState& state) override {
+        Verdict verdict(const cpu::LoopState& state) override
+        {
             EXPECT_EQ(state.iteration, polls);
             ++polls;
-            return state.metrics.max_force == 0 ? Verdict::Stop
-                                                : Verdict::Continue;
+            return state.metrics.max_force == 0 ? Verdict::Stop : Verdict::Continue;
         }
     } guard;
     StubOptimizer optimizer;
@@ -463,7 +488,8 @@ TEST(Minimize, RunResetsTerminalVerdictAndPollIndexOnReuse) {
     EXPECT_TRUE(opt.stop_reason().empty());
 }
 
-TEST(Minimize, RunSpendsFullBudgetWhenNeverConverged) {
+TEST(Minimize, RunSpendsFullBudgetWhenNeverConverged)
+{
     cpu::minimizer::Minimize opt;
     StubOptimizer optimizer;
     StubEnergyEvaluator energy;
@@ -486,39 +512,40 @@ TEST(Minimize, RunSpendsFullBudgetWhenNeverConverged) {
 // StrongWolfe trials re-enter the nested node. Before the `run_slot_` fix
 // only `Runtime::step` dispatched the node, and every trial evaluation
 // replayed through `run_stage` saw E = 0, f = 0.
-TEST(Minimize, RunReentersNestedForceNodeOnStrongWolfeTrials) {
+TEST(Minimize, RunReentersNestedForceNodeOnStrongWolfeTrials)
+{
     // default mode: StrongWolfe
     const NestedRun run = run_on_nested_node(cpu::minimizer::LBFGS{}, 4);
 
     ASSERT_EQ(run.iterations, 4) << "the loop stopped early; the call-count "
                                     "reference is no longer the full budget";
-    EXPECT_GT(run.calls, run.iterations)
-        << "line-search trials never re-entered the nested force source "
-           "(calls="
-        << run.calls << ", iterations=" << run.iterations
-        << ") — Runtime::run_slot_ skips nested driver nodes, so every "
-           "StrongWolfe trial evaluated a zeroed frame";
+    EXPECT_GT(run.calls, run.iterations) << "line-search trials never re-entered the nested force source "
+                                            "(calls="
+                                         << run.calls << ", iterations=" << run.iterations
+                                         << ") — Runtime::run_slot_ skips nested driver nodes, so every "
+                                            "StrongWolfe trial evaluated a zeroed frame";
 }
 
 // Control. `LineSearchMode::Fixed` takes the step without evaluating any
 // trial, so the node is entered exactly once per iteration. This is what makes
 // the case above a measurement of TRIALS and not of some second dispatch of
 // the step.
-TEST(Minimize, RunEntersNestedForceNodeOncePerIterationWithFixedStep) {
+TEST(Minimize, RunEntersNestedForceNodeOncePerIterationWithFixedStep)
+{
     cpu::minimizer::LBFGS fixed;
     fixed.line_search(cpu::minimizer::LineSearchMode::Fixed);
     const NestedRun run = run_on_nested_node(std::move(fixed), 4);
 
     ASSERT_EQ(run.iterations, 4);
-    EXPECT_EQ(run.calls, run.iterations + 1)
-        << "Fixed mode evaluates initial forces once, then one force "
-           "evaluation "
-           "per iteration, without trial geometries";
+    EXPECT_EQ(run.calls, run.iterations + 1) << "Fixed mode evaluates initial forces once, then one force "
+                                                "evaluation "
+                                                "per iteration, without trial geometries";
 }
 
 // ── run: evaluation transaction ───────────────────────────────────────────
 
-TEST(Minimize, RunCommitsAcceptedEvaluationBeforeReturning) {
+TEST(Minimize, RunCommitsAcceptedEvaluationBeforeReturning)
+{
     auto frame = displaced_pair();
     HarmonicMethodNode method;
     cpu::minimizer::Minimize opt;
@@ -532,14 +559,14 @@ TEST(Minimize, RunCommitsAcceptedEvaluationBeforeReturning) {
     EXPECT_DOUBLE_EQ(method.accepted_energy, frame.meta.get(kEnergy));
 }
 
-TEST(Minimize, RunDiscardsCandidateEvaluationWhenLaterComponentThrows) {
+TEST(Minimize, RunDiscardsCandidateEvaluationWhenLaterComponentThrows)
+{
     auto frame = displaced_pair();
     HarmonicMethodNode method;
     cpu::minimizer::Minimize opt;
     opt.set_optimizer(cpu::minimizer::LBFGS{});
     opt.on(ATV::minimizer::Phase::force).add_ref(method);
-    opt.on(ATV::minimizer::Phase::end_of_step)
-        .add(TrialFailure{TrialFailure::Mode::AfterForce});
+    opt.on(ATV::minimizer::Phase::end_of_step).add(TrialFailure{TrialFailure::Mode::AfterForce});
     opt.build();
     EXPECT_THROW(opt.run(frame, 1), std::runtime_error);
     EXPECT_DOUBLE_EQ(method.accepted_energy, 123.0);
@@ -547,8 +574,10 @@ TEST(Minimize, RunDiscardsCandidateEvaluationWhenLaterComponentThrows) {
     EXPECT_EQ(method.discards, 1);
 }
 
-TEST(Minimize, RunRestoresOriginWithoutCommitWhenTrialsFailOrAreRejected) {
-    for (auto mode : {TrialFailure::Mode::Reject, TrialFailure::Mode::Throw}) {
+TEST(Minimize, RunRestoresOriginWithoutCommitWhenTrialsFailOrAreRejected)
+{
+    for (auto mode : {TrialFailure::Mode::Reject, TrialFailure::Mode::Throw})
+    {
         auto frame = displaced_pair();
         auto original = frame;
         HarmonicMethodNode method;
@@ -559,12 +588,15 @@ TEST(Minimize, RunRestoresOriginWithoutCommitWhenTrialsFailOrAreRejected) {
         opt.on(ATV::minimizer::Phase::force).add_ref(method);
         opt.on(ATV::minimizer::Phase::force).add(TrialFailure{mode}, 10);
         opt.build();
-        if (mode == TrialFailure::Mode::Throw) {
+        if (mode == TrialFailure::Mode::Throw)
+        {
             // An evaluator failure during a trial is an error.
             EXPECT_THROW(opt.run(frame, 1), std::runtime_error);
             EXPECT_EQ(method.commits, 0);
             EXPECT_DOUBLE_EQ(method.accepted_energy, 123.0);
-        } else {
+        }
+        else
+        {
             // Every trial rejected: the search (and its steepest-descent
             // retry) fails, which stops the loop unconverged at the origin.
             EXPECT_NO_THROW(opt.run(frame, 1));
@@ -574,11 +606,11 @@ TEST(Minimize, RunRestoresOriginWithoutCommitWhenTrialsFailOrAreRejected) {
             // can be accepted; no trial geometry is.
             EXPECT_LE(method.commits, 1);
             if (method.commits == 1)
-                EXPECT_DOUBLE_EQ(method.accepted_energy,
-                                 frame.meta.get(kEnergy));
+                EXPECT_DOUBLE_EQ(method.accepted_energy, frame.meta.get(kEnergy));
         }
         EXPECT_GT(method.trials, 0);
-        for (int i = 0; i < frame.nlocal(); ++i) {
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
             EXPECT_EQ(frame.span(kAtom_x)[i], original.span(kAtom_x)[i]);
             EXPECT_EQ(frame.span(kAtom_y)[i], original.span(kAtom_y)[i]);
             EXPECT_EQ(frame.span(kAtom_z)[i], original.span(kAtom_z)[i]);
@@ -594,17 +626,18 @@ TEST(Minimize, RunRestoresOriginWithoutCommitWhenTrialsFailOrAreRejected) {
 // 7: steps 0, 3, 6 and the final 7 (LAMMPS Min::run forces the last line);
 // thermo 0 over a 6-iteration budget: the first and the last step only
 // (LAMMPS `thermo 0`).
-TEST(Minimize, RunPrintsThermoAtSetupCadenceAndFinalStep) {
-    struct Case {
+TEST(Minimize, RunPrintsThermoAtSetupCadenceAndFinalStep)
+{
+    struct Case
+    {
         int every;
         int budget;
         BigInt stop_after; // 0: none
         std::vector<long long> want;
     };
-    for (const Case& c : {Case{3, 50, 7, {0, 3, 6, 7}}, Case{0, 6, 0, {0, 6}},
-                          Case{2, 6, 0, {0, 2, 4, 6}}}) {
-        SCOPED_TRACE("every " + std::to_string(c.every) + " budget "
-                     + std::to_string(c.budget));
+    for (const Case& c : {Case{3, 50, 7, {0, 3, 6, 7}}, Case{0, 6, 0, {0, 6}}, Case{2, 6, 0, {0, 2, 4, 6}}})
+    {
+        SCOPED_TRACE("every " + std::to_string(c.every) + " budget " + std::to_string(c.budget));
         mo::LogCapture capture;
         {
             cpu::Frame frame = mo::make_frame();
@@ -618,7 +651,8 @@ TEST(Minimize, RunPrintsThermoAtSetupCadenceAndFinalStep) {
         }
         const auto rows = mo::thermo_rows(capture.text());
         std::vector<long long> steps;
-        for (const auto& [step, pe] : rows) {
+        for (const auto& [step, pe] : rows)
+        {
             steps.push_back(step);
             const double want = mo::energy_after(static_cast<int>(step));
             EXPECT_NEAR(pe, want, 1e-7 * std::abs(want)) << "step " << step;
@@ -627,14 +661,13 @@ TEST(Minimize, RunPrintsThermoAtSetupCadenceAndFinalStep) {
     }
 }
 
-TEST(Minimize, RunRejectsMalformedFixedMaskBeforeEvaluation) {
-    for (auto [dtype, width, value] : {std::tuple{ColDType::Int, 1, -1},
-                                       {ColDType::Int, 1, 2},
-                                       {ColDType::Int, 2, 0},
-                                       {ColDType::Storage, 1, 0}}) {
+TEST(Minimize, RunRejectsMalformedFixedMaskBeforeEvaluation)
+{
+    for (auto [dtype, width, value] :
+         {std::tuple{ColDType::Int, 1, -1}, {ColDType::Int, 1, 2}, {ColDType::Int, 2, 0}, {ColDType::Storage, 1, 0}})
+    {
         auto f = make_trivial_frame();
-        f.block("atoms").insert("fixed", {dtype, width, ColGroup::Core, 0,
-                                          kColNone, kDynamicFieldId});
+        f.block("atoms").insert("fixed", {dtype, width, ColGroup::Core, 0, kColNone, kDynamicFieldId});
         if (value)
             f.span(minimizer::kAtomFixed)[0] = value;
         cpu::minimizer::Minimize opt;
@@ -646,11 +679,11 @@ TEST(Minimize, RunRejectsMalformedFixedMaskBeforeEvaluation) {
     }
 }
 
-TEST(Minimize, RunRejectsNeighborWrapOfFixedAnchor) {
+TEST(Minimize, RunRejectsNeighborWrapOfFixedAnchor)
+{
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(40);
-    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
-                                      kColNone, kDynamicFieldId});
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     f.span(minimizer::kAtomFixed)[0] = 1;
     f.span(kAtom_x)[0] = 41;
     cpu::minimizer::Minimize opt;
@@ -663,10 +696,12 @@ TEST(Minimize, RunRejectsNeighborWrapOfFixedAnchor) {
     EXPECT_EQ(f.span(kAtom_image)(0, 0), 0);
 }
 
-TEST(Minimize, RunProjectsBothSidesOfPeriodicPairAfterReverseCommunication) {
+TEST(Minimize, RunProjectsBothSidesOfPeriodicPairAfterReverseCommunication)
+{
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(16);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_x)[i] = i ? 15.5 : 0.5;
         f.span(kAtom_mass)[i] = 1;
         f.span(kAtom_tag)[i] = i + 1;
@@ -684,10 +719,10 @@ TEST(Minimize, RunProjectsBothSidesOfPeriodicPairAfterReverseCommunication) {
     opt.add_criterion(cpu::minimizer::DistanceConverged(1e-10));
     opt.build();
     opt.run(f, 0);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         EXPECT_NEAR(f.span(kAtom_fx)[i], i ? -24 : 24, 1e-10);
-        EXPECT_NEAR(f.span(minimizer::kDistanceReaction)(i, 0), i ? 24 : -24,
-                    1e-10);
+        EXPECT_NEAR(f.span(minimizer::kDistanceReaction)(i, 0), i ? 24 : -24, 1e-10);
         EXPECT_NEAR(f.span(minimizer::kProjectedGradient)(i, 0), 0, 1e-10);
     }
     EXPECT_NEAR(f.meta.get(kStress)[0], 0, 1e-10);

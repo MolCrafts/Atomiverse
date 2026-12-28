@@ -13,9 +13,12 @@
 #include "atomiverse/cpu/component/constraint.h"
 #include "atomiverse/cpu/component/constraint_protocol.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Freeze atoms of one type: zero force, zero velocity, restore positions.
 ///
@@ -37,7 +40,8 @@ namespace md {
 ///
 /// @note Electrode / constant-potential walls (E1): freeze the electrode type
 ///       so charge solve may update \(Q\) without integrating nuclear motion.
-class FixFreeze : public cpu::Constraint, public cpu::ConstraintProvider {
+class FixFreeze : public cpu::Constraint, public cpu::ConstraintProvider
+{
   public:
     /// @param type_id Atom type to freeze (matches `frame.span(kAtom_type)`).
     ///                Electrode / wall atoms share one type id in textbook cases.
@@ -48,22 +52,19 @@ class FixFreeze : public cpu::Constraint, public cpu::ConstraintProvider {
 
     std::string name() const override { return "fix_freeze"; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +1000),
                 ATV::make_binding(ATV::md::Phase::post_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, +200)};
     }
 
-    const cpu::ConstraintProvider* as_constraint() const override {
-        return this;
-    }
+    const cpu::ConstraintProvider* as_constraint() const override { return this; }
 
     /// @brief Three scalar constraints per frozen atom (\(v_x=v_y=v_z=0\)).
-    void count_constraints_by_type(const cpu::Context& ctx,
-                                   const cpu::Frame& frame,
+    void count_constraints_by_type(const cpu::Context& ctx, const cpu::Frame& frame,
                                    std::vector<BigInt>& by_type) const override;
-    int n_constraints(const cpu::Context& ctx,
-                      const cpu::Frame& frame) const override;
+    int n_constraints(const cpu::Context& ctx, const cpu::Frame& frame) const override;
 
     void build(const cpu::BuildContext& ctx) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }

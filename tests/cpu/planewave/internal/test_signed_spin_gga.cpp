@@ -1,10 +1,13 @@
 #include "atomiverse/cpu/planewave/internal/signed_spin_gga.h"
 #include <gtest/gtest.h>
 
-namespace ATV::cpu::pw::internal {
+namespace ATV::cpu::pw::internal
+{
 // QE 7.6 XClib values.
-TEST(QeSpinGga, QeSpinGgaSeparatesExteriorAndRegularizedEndpoint) {
-    for (int s : {0, 1}) {
+TEST(QeSpinGga, QeSpinGgaSeparatesExteriorAndRegularizedEndpoint)
+{
+    for (int s : {0, 1})
+    {
         XcPointInput input;
         input.rho[s] = .05;
         input.rho[1 - s] = -.01;
@@ -22,17 +25,18 @@ TEST(QeSpinGga, QeSpinGgaSeparatesExteriorAndRegularizedEndpoint) {
         EXPECT_NEAR(point.potential[1 - s], -.14149084572202716, 1e-12);
         EXPECT_NEAR(point.flux[s][1], .004726303869900108, 1e-14);
         EXPECT_EQ(point.flux[1 - s][1], point.flux[s][1]);
-        for (double b : {-1e-12, 1e-12}) {
+        for (double b : {-1e-12, 1e-12})
+        {
             input.rho[1 - s] = b;
             input.rho[s] = .04 - b;
-            EXPECT_NEAR(
-                signed_spin_gga(input, electronic::kPbeParameters).flux[s][1],
-                b < 0 ? 0. : point.flux[s][1], 1e-14);
+            EXPECT_NEAR(signed_spin_gga(input, electronic::kPbeParameters).flux[s][1], b < 0 ? 0. : point.flux[s][1],
+                        1e-14);
         }
     }
 }
 
-TEST(QeSpinGga, QeSpinGgaMasksVacuumAndIndependentGradientThresholds) {
+TEST(QeSpinGga, QeSpinGgaMasksVacuumAndIndependentGradientThresholds)
+{
     XcPointInput input;
     const auto sample = [&](double n, double g) {
         input.rho[0] = n;
@@ -49,11 +53,12 @@ TEST(QeSpinGga, QeSpinGgaMasksVacuumAndIndependentGradientThresholds) {
 }
 
 // In the interior both enhancement terms are active and differentiable.
-TEST(QeSpinGga, QeSpinGgaMatchesEnergyVariationsInBothSpinChannels) {
+TEST(QeSpinGga, QeSpinGgaMatchesEnergyVariationsInBothSpinChannels)
+{
     XcPointInput input{{.06, .02}, {{.008, .02, -.01}, {.014, -.005, .003}}};
-    for (auto parameters :
-         {electronic::kPbeParameters, electronic::kPbeSolParameters,
-          electronic::kRevPbeParameters, electronic::kRpbeParameters}) {
+    for (auto parameters : {electronic::kPbeParameters, electronic::kPbeSolParameters, electronic::kRevPbeParameters,
+                            electronic::kRpbeParameters})
+    {
         const auto point = signed_spin_gga(input, parameters);
         const auto derivative = [&](double& value) {
             constexpr double step = 1e-7;
@@ -65,12 +70,11 @@ TEST(QeSpinGga, QeSpinGgaMatchesEnergyVariationsInBothSpinChannels) {
             value = original;
             return (plus - minus) / (2 * step);
         };
-        for (int spin = 0; spin < 2; ++spin) {
-            EXPECT_NEAR(point.potential[spin], derivative(input.rho[spin]),
-                        1e-9);
+        for (int spin = 0; spin < 2; ++spin)
+        {
+            EXPECT_NEAR(point.potential[spin], derivative(input.rho[spin]), 1e-9);
             for (int d = 0; d < 3; ++d)
-                EXPECT_NEAR(point.flux[spin][d],
-                            derivative(input.gradient[spin][d]), 1e-9);
+                EXPECT_NEAR(point.flux[spin][d], derivative(input.gradient[spin][d]), 1e-9);
         }
     }
 }

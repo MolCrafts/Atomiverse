@@ -12,9 +12,12 @@
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/semiempirical/nddo_result.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
 
 class NDDOSolver;
 
@@ -29,8 +32,8 @@ class NDDOSolver;
 /// method is a nested node: each launch runs the SCF on the parent Runtime
 /// and accumulates energy [eV], Mulliken charges [e] and — when the phase
 /// requests forces — analytic forces [eV/Å] onto the Frame.
-class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
-                   private EvaluationHistory {
+class NddoMethod : public cpu::Driver<ATV::nddo::Phase>, private EvaluationHistory
+{
   public:
     bool uses_electronic_frame() const override { return true; }
 
@@ -54,9 +57,7 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
     double last_energy() const { return energy_ * energy_scale_; }
     /// @brief Last heat of formation, the quantity these methods are fitted to.
     /// @return Heat of formation in the units of last_energy().
-    double last_heat_of_formation() const {
-        return heat_of_formation_ * energy_scale_;
-    }
+    double last_heat_of_formation() const { return heat_of_formation_ * energy_scale_; }
     /// @brief Last Mulliken charges.
     /// @return Charges [e] in Frame order, valid until the next evaluation;
     ///         empty before the first evaluation and after a failed one.
@@ -80,8 +81,7 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
     /// @param forces_requested Also compute analytic forces.
     /// @param accumulate true → `+=` energy/forces (a co-author in a driver
     ///        phase); false → `=`. Charges are always last-writer-wins.
-    virtual void publish(cpu::Frame& frame, bool forces_requested,
-                         bool accumulate) = 0;
+    virtual void publish(cpu::Frame& frame, bool forces_requested, bool accumulate) = 0;
 
     /// @brief Build the persistent stage plan on the parent Runtime.
     /// @param rt Parent Runtime.
@@ -93,8 +93,7 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
     /// @param budget Negative uses max_iter; nonnegative caps this solve.
     ///        A zero budget fails without publishing a result.
     /// @return Iterations of the solve.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
     /// @brief Detach from the parent Runtime.
     /// @param rt Parent Runtime.
     void destroy_on(cpu::Runtime& rt) override;
@@ -119,8 +118,7 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
     /// @param frame Geometry [Å]. Not modified.
     /// @return The solver result. Energies [eV] and Mulliken charges [e].
     /// @throws std::runtime_error if the SCF does not converge.
-    ATV::semiempirical::NDDOResult& drive_(NDDOSolver& solver,
-                                           const cpu::Frame& frame);
+    ATV::semiempirical::NDDOResult& drive_(NDDOSolver& solver, const cpu::Frame& frame);
 
     /// @brief Write a finished SCF onto a Frame.
     ///
@@ -131,13 +129,11 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
     /// @param frame Geometry in; energy [eV], charges [e], forces [eV/Å] out.
     /// @param forces_requested Also write `kAtom_f*`.
     /// @param accumulate True → `+=` energy and forces. False → `=`.
-    void publish_(NDDOSolver& solver, cpu::Frame& frame, bool forces_requested,
-                  bool accumulate);
+    void publish_(NDDOSolver& solver, cpu::Frame& frame, bool forces_requested, bool accumulate);
 
     /// Borrow the caller Runtime and history policy for one private/outer solve.
     /// Only the outer-plan entry accumulates; QmEvaluator evaluates overwrite.
-    void publish_in_context_(const cpu::LaunchContext& ctx, bool accumulate,
-                             int budget = -1);
+    void publish_in_context_(const cpu::LaunchContext& ctx, bool accumulate, int budget = -1);
 
     /// Clear the candidate before replacing a concrete method engine.
     void discard_evaluation() noexcept override;

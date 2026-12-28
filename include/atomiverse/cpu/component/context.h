@@ -29,28 +29,33 @@
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/core/verdict.h"
 
-namespace ATV {
+namespace ATV
+{
 
 class Profile;
 class EvaluationTransaction;
 
-namespace cpu {
+namespace cpu
+{
 
 class CaptureBuffer;
 class ReplicaSet;
 class Runtime; ///< The Runtime; published on `Context::exec`. @see ExecServices
 
-namespace md {
+namespace md
+{
 class DistanceConstraints;
 struct AtomSortState;
 struct PairList;
 class ChunkForces;
-namespace mpi {
+namespace mpi
+{
 struct DomainDecomposition;
 } // namespace mpi
 } // namespace md
 
-namespace mc {
+namespace mc
+{
 struct Transaction;
 } // namespace mc
 
@@ -58,7 +63,8 @@ class Comm;
 
 /// @brief Classical force-pipeline services (publishers: `Backend`,
 ///        `NeighborList`, `cpu::md::MD`).
-struct DynamicsServices {
+struct DynamicsServices
+{
     /// @brief Non-owning handle to the MD spatial decomposition.
     /// Allocated by `Backend::init()`, populated by `Backend::set_frame()`.
     /// The full type is deliberately not included here so `cpu::Context`
@@ -209,7 +215,8 @@ struct DynamicsServices {
 };
 
 /// @brief Metropolis-sampling services (publisher: `cpu::mc::MC::run`).
-struct SamplingServices {
+struct SamplingServices
+{
     /// @brief Non-owning handle to the active MC trial-move changeset.
     /// Address-stable for the run; a `Mover` records its proposed
     /// displacement here each `propose` phase, and the driver reads
@@ -230,7 +237,8 @@ struct SamplingServices {
 
 /// @brief Optimizer line-search services (publishers: `cpu::minimizer::Minimize::run`
 ///        and the active Optimizer component).
-struct OptimizeServices {
+struct OptimizeServices
+{
     /// @brief Re-entrant force re-evaluation handle.
     ///
     /// Published by `cpu::minimizer::Minimize::run` after `setup_pass`; null on
@@ -270,7 +278,8 @@ struct OptimizeServices {
 /// The slice through which a coupling component reaches the replicas it is
 /// coupling to. Null on every other driver, exactly like `md.pair_list` and
 /// `mc.proposal`. @see cpu/replica/replica_set.h
-struct PathServices {
+struct PathServices
+{
     /// @brief Non-owning handle to the band. Address-stable for the run.
     cpu::ReplicaSet* replicas = nullptr;
 
@@ -289,7 +298,8 @@ struct PathServices {
 /// Non-owning: a Driver owns its own IterationStatus and ConvergenceMetrics and points these
 /// here for the duration of its loop, restoring the previous pair on exit. So a nested
 /// driver's components write to the NESTED loop's status, never the parent's.
-struct LoopServices {
+struct LoopServices
+{
     /// @brief Stop channel. A component may set `stop_requested`; it must NOT set
     /// `converged` — declaring success is a Criterion's job, not a component's.
     IterationStatus* status = nullptr;
@@ -309,7 +319,8 @@ struct LoopServices {
 /// Non-owning, and deliberately a back-pointer: the Backend owns the Context, and
 /// publishes itself here in `init()` so a node reached through a `LaunchContext` can ask
 /// the Runtime to execute a Plan. @see cpu::DriverNode
-struct ExecServices {
+struct ExecServices
+{
     /// Public run convention inherited by children while a fixed-convention
     /// solver temporarily prepares Context::units for its numeric arrays.
     /// Borrowed only for the synchronous unit-boundary scope.
@@ -346,7 +357,8 @@ struct ExecServices {
 };
 
 /// @brief Asynchronous-capture services (publisher: `cpu::Runtime::init`).
-struct CaptureServices {
+struct CaptureServices
+{
     /// @brief Non-owning handle to the driver tree's shared capture buffer
     /// (`cpu::CaptureBuffer`, owned by the Runtime). Every asynchronous
     /// consumer (`cpu::AsyncConsumer`) subscribes to it at build.
@@ -354,7 +366,8 @@ struct CaptureServices {
 };
 
 /// @brief CPU execution context: flat core state + per-workflow slices.
-struct Context {
+struct Context
+{
     int n_threads = 0; ///< OpenMP threads (0 = auto-detect).
     int mpi_rank = 0;  ///< MPI rank within communicator (0 if no MPI).
     int mpi_size = 1;  ///< MPI communicator size (1 if no MPI).

@@ -9,10 +9,13 @@
 #include "atomiverse/cpu/potentials/dihedral.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-class DihedralMultiHarmonic : public Dihedral {
+class DihedralMultiHarmonic : public Dihedral
+{
   public:
     /// @param Cn Coefficients per dihedral type. Cn[type] = {C0, C1, C2, ...}.
     explicit DihedralMultiHarmonic(std::vector<std::vector<double>> Cn);

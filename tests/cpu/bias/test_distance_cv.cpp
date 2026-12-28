@@ -9,7 +9,8 @@
 
 using namespace ATV;
 
-TEST(DistanceCV, EvaluateReturnsDistanceAndGradient) {
+TEST(DistanceCV, EvaluateReturnsDistanceAndGradient)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
@@ -31,10 +32,12 @@ TEST(DistanceCV, EvaluateReturnsDistanceAndGradient) {
     EXPECT_NEAR(g[3], 1.0, 1e-12);
 }
 
-TEST(DistanceCV, EvaluateRefreshesStaleIndexAndClearsSpectatorGradient) {
+TEST(DistanceCV, EvaluateRefreshesStaleIndexAndClearsSpectatorGradient)
+{
     cpu::Frame f(3);
     f.box = cpu::Box::cubic(20);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         f.span(kAtom_tag)[i] = 10 + i;
         f.span(kAtom_x)[i] = i;
     }
@@ -53,7 +56,8 @@ TEST(DistanceCV, EvaluateRefreshesStaleIndexAndClearsSpectatorGradient) {
     EXPECT_EQ(grad[6], 1);
 }
 
-TEST(DistanceCV, BuildRejectsAmbiguousOrMissingLocalTags) {
+TEST(DistanceCV, BuildRejectsAmbiguousOrMissingLocalTags)
+{
     cpu::Frame f(3);
     f.span(kAtom_tag)[0] = f.span(kAtom_tag)[1] = 7;
     f.span(kAtom_tag)[2] = 9;
@@ -64,10 +68,12 @@ TEST(DistanceCV, BuildRejectsAmbiguousOrMissingLocalTags) {
     EXPECT_THROW(cv.build(f), std::runtime_error);
 }
 
-TEST(DistanceCV, EvaluateChecksDuplicatesAfterUnchangedOwnedRows) {
+TEST(DistanceCV, EvaluateChecksDuplicatesAfterUnchangedOwnedRows)
+{
     cpu::Frame f(4);
     f.box = cpu::Box::cubic(20);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         f.span(kAtom_tag)[i] = 10 + i;
         f.span(kAtom_x)[i] = i;
     }

@@ -15,7 +15,8 @@ using namespace ATV;
 
 /// Engines that do not override `as_embedding()` (NDDO, DFTB) get the
 /// default: no embedding capability.
-TEST(QmEvaluator, AsEmbeddingDefaultsToNull) {
+TEST(QmEvaluator, AsEmbeddingDefaultsToNull)
+{
     cpu::semiempirical::AM1 am1;
     cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch};
     cpu::QmEvaluator* engines[] = {&am1, &dftb};

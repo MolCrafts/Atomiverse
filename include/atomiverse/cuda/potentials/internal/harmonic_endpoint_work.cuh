@@ -6,11 +6,13 @@
 #include <memory>
 #include <span>
 
-namespace ATV::cuda::internal {
+namespace ATV::cuda::internal
+{
 
 /// One fixed-topology work iterator. The caller compares the complete topology
 /// before each run, including atom order and raw bond types.
-class HarmonicEndpointWork {
+class HarmonicEndpointWork
+{
   public:
     HarmonicEndpointWork();
     ~HarmonicEndpointWork();
@@ -19,11 +21,9 @@ class HarmonicEndpointWork {
     std::span<StorageReal> staging();
 
     /// Measure both potential energies in run units on one snapshot.
-    std::array<double, 2>
-    run(const cpu::Frame& frame,
-        const std::vector<cpu::task::BondHarmonicParams>& a,
-        const std::vector<cpu::task::BondHarmonicParams>& b,
-        std::span<const StorageReal> coordinates = {});
+    std::array<double, 2> run(const cpu::Frame& frame, const std::vector<cpu::task::BondHarmonicParams>& a,
+                              const std::vector<cpu::task::BondHarmonicParams>& b,
+                              std::span<const StorageReal> coordinates = {});
 
   private:
     struct State;

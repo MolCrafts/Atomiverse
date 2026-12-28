@@ -7,18 +7,19 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV::cpu::md {
+namespace ATV::cpu::md
+{
 
 /// @brief Replace selected force components during single-rank Verlet.
-class FixSetForce final : public Component {
+class FixSetForce final : public Component
+{
   public:
     /// @brief Leave each absent component unchanged.
     /// @param fx Finite x force in run units or nullopt.
     /// @param fy Finite y force in run units or nullopt.
     /// @param fz Finite z force in run units or nullopt.
     /// @param type_id Positive current atom type or nullopt for all atoms.
-    FixSetForce(std::optional<double> fx, std::optional<double> fy,
-                std::optional<double> fz,
+    FixSetForce(std::optional<double> fx, std::optional<double> fy, std::optional<double> fz,
                 std::optional<int> type_id = std::nullopt);
 
     /// @brief Read the last selected total before replacement.
@@ -30,9 +31,7 @@ class FixSetForce final : public Component {
 
     /// @brief Account for time spent replacing forces.
     /// @return Modify category.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
 
     /// @brief Advertise the force contribution.
     /// @return Always true.
@@ -40,7 +39,8 @@ class FixSetForce final : public Component {
 
     /// @brief Replace forces after force evaluation.
     /// @return MD phase and order.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +105)};
     }
 

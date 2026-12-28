@@ -8,7 +8,8 @@ using ATV::cpu::scf::BasisSet;
 using ATV::cpu::scf::MomStyle;
 using ATV::cpu::scf::UKS;
 
-TEST(UKS, DeltaScfRejectsInvalidPromotionAndRestoresStateOnGroundError) {
+TEST(UKS, DeltaScfRejectsInvalidPromotionAndRestoresStateOnGroundError)
+{
     ATV::cpu::Frame frame(1);
     UKS method{BasisSet::STO3G, 1, 0};
     method.mom = MomStyle::MOM;

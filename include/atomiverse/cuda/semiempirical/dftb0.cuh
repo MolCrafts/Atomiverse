@@ -2,10 +2,12 @@
 #include "atomiverse/cuda/component/semiempirical.cuh"
 #include <memory>
 
-namespace ATV::cuda::semiempirical {
+namespace ATV::cuda::semiempirical
+{
 /// @brief Neutral, closed-shell non-SCC DFTB with mio-1-1 H/C/N/O parameters.
 /// Standalone calls convert Frame units. Attached evaluations use metal units.
-class DFTB0 final : public Semiempirical {
+class DFTB0 final : public Semiempirical
+{
   public:
     /// @brief Construct an idle method.
     DFTB0();

@@ -11,21 +11,25 @@
 #include <utility>
 #include <variant>
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
+namespace internal
+{
 
-void require_secondary_scf(const PW& method) {
+void require_secondary_scf(const PW& method)
+{
     if (std::holds_alternative<ATV::pw::TS>(method.dispersion))
-        throw std::invalid_argument(
-            "PW TS supports only ground-state PW solves");
+        throw std::invalid_argument("PW TS supports only ground-state PW solves");
 }
 
-PW copy_pw_params(const PW& m) {
+PW copy_pw_params(const PW& m)
+{
     // Share immutable potential physics; never share electronic solve state.
-    PW p(m.potentials, m.ecut_ry, m.k_mesh, m.xc, m.dispersion, m.rounded_pw92,
-         m.ecutrho_ry);
+    PW p(m.potentials, m.ecut_ry, m.k_mesh, m.xc, m.dispersion, m.rounded_pw92, m.ecutrho_ry);
     // SCF control
     p.tol = m.tol;
     p.max_iter = m.max_iter;
@@ -42,7 +46,8 @@ PW copy_pw_params(const PW& m) {
     return p;
 }
 
-GroundState solve_ground_state(const cpu::Frame& frame, const PW& method) {
+GroundState solve_ground_state(const cpu::Frame& frame, const PW& method)
+{
     require_secondary_scf(method);
     PW solver = copy_pw_params(method);
     solver.calc_energy(frame);
@@ -62,7 +67,8 @@ GroundState solve_ground_state(const cpu::Frame& frame, const PW& method) {
     VeffBuilder veff;
     xc.prepare(ws);
     veff.prepare(ws);
-    if (ws.nspin == 1) {
+    if (ws.nspin == 1)
+    {
         poisson.step(ws);
         xc.step(ws, method.xc);
         veff.step(ws);
@@ -72,7 +78,8 @@ GroundState solve_ground_state(const cpu::Frame& frame, const PW& method) {
     ws.rho_G = ws.rho_spin_G[0] + ws.rho_spin_G[1];
     poisson.step(ws);
     xc.step_spin(ws, method.xc);
-    for (const auto& channel : ws.V_xc_spin_G) {
+    for (const auto& channel : ws.V_xc_spin_G)
+    {
         ws.V_xc_G = channel;
         veff.step(ws);
         out.v_eff_r.push_back(ws.V_eff_r);

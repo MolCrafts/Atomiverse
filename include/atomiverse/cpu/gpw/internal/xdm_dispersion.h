@@ -24,12 +24,16 @@
 
 #include "atomiverse/cpu/gpw/basis_data/xdm_tables.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief Result of an XDM evaluation.
-struct XdmResult {
+struct XdmResult
+{
     double energy = 0.0; ///< Dispersion energy [Hartree].
     /// @brief Forces F_A = −∂E/∂R_A [Hartree/Bohr].
     std::vector<std::array<double, 3>> forces;
@@ -45,10 +49,8 @@ struct XdmResult {
 /// @param a1 BJ a1 (default 0.4283).
 /// @param a2_bohr   BJ a2 [Bohr] (default 2.4690 Å).
 /// @return Energy [Hartree] and forces [Hartree/Bohr].
-XdmResult xdm_pbe(const std::vector<int>& Z,
-                  const std::vector<std::array<double, 3>>& pos_bohr,
-                  const double cell_bohr[3], bool periodic,
-                  double rcut_bohr = 94.2, double a1 = kXdmPbeA1,
+XdmResult xdm_pbe(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos_bohr,
+                  const double cell_bohr[3], bool periodic, double rcut_bohr = 94.2, double a1 = kXdmPbeA1,
                   double a2_bohr = kXdmPbeA2Bohr);
 
 } // namespace gpw

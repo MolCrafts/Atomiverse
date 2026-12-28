@@ -15,8 +15,10 @@
 #include "atomiverse/cpu/potentials/eam_potential.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Embedded-atom-method force style (single element, analytic Sutton-Chen).
 ///
@@ -36,10 +38,8 @@ namespace cpu {
 /// their owners. Each owner computes its embedding derivative; forward
 /// communication supplies it to ghosts before the force pass. The coordinate
 /// halo therefore needs only one cutoff, and no ghost-centred neighbour rows.
-class EAM : public cpu::Potential,
-            public cpu::NeighborConsumer,
-            private cpu::ForwardPacker,
-            private cpu::ReversePacker {
+class EAM : public cpu::Potential, public cpu::NeighborConsumer, private cpu::ForwardPacker, private cpu::ReversePacker
+{
   public:
     /// @param potential Analytic EAM parameterization (constructed by lookup).
     /// @param cutoff Interaction cutoff [Angstrom]. The Sutton-Chen form is a
@@ -54,12 +54,8 @@ class EAM : public cpu::Potential,
     /// @brief Cutoff the neighbor list must cover [Angstrom].
     AccReal neighbor_cutoff() const override { return cutoff_; }
 
-    NeighborListMode neighbor_list_mode() const override {
-        return NeighborListMode::Half;
-    }
-    const cpu::NeighborConsumer* as_neighbor_consumer() const override {
-        return this;
-    }
+    NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Half; }
+    const cpu::NeighborConsumer* as_neighbor_consumer() const override { return this; }
 
     void build(const cpu::BuildContext& ctx) override;
     void launch(const cpu::LaunchContext& ctx) override;
@@ -67,7 +63,8 @@ class EAM : public cpu::Potential,
 
     /// @brief Resident heap bytes (the per-atom density + embedding-derivative
     /// arrays). Classified under "Pair" by the driver memory summary.
-    std::size_t memory_bytes() const override {
+    std::size_t memory_bytes() const override
+    {
         std::size_t bytes = (rho_.capacity() + dF_.capacity()) * sizeof(double);
         for (const auto& density : rho_threads_)
             bytes += density.capacity() * sizeof(double);
@@ -76,18 +73,15 @@ class EAM : public cpu::Potential,
 
   private:
     int comm_forward() const override { return 1; }
-    int pack_forward_comm(int n, const int* list, double* buf, int pbc_flag,
-                          const int* pbc) override;
+    int pack_forward_comm(int n, const int* list, double* buf, int pbc_flag, const int* pbc) override;
     void unpack_forward_comm(int n, int first, const double* buf) override;
     int comm_reverse() const override { return 1; }
     int pack_reverse_comm(int n, int first, double* buf) override;
-    void unpack_reverse_comm(int n, const int* list,
-                             const double* buf) override;
+    void unpack_reverse_comm(int n, const int* list, const double* buf) override;
 
     EAMPotential pot_;
     double cutoff_;
-    double phi_shift_ =
-        0.0; ///< phi(cutoff), subtracted so the pair term is continuous.
+    double phi_shift_ = 0.0; ///< phi(cutoff), subtracted so the pair term is continuous.
 
     /// Per-atom local density and embedding derivative. Sized to the atom count
     /// at build and regrown in launch if the frame grew.

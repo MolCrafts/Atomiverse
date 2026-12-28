@@ -22,10 +22,13 @@
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 #include "atomiverse/cpu/dynamics/electrode_rows.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 class Box; // frame/box.h — Spans holds a non-owning pointer
-namespace md {
+namespace md
+{
 
 /// @brief Joint electrode \(Q\) + electrolyte induced-dipole Component.
 ///
@@ -38,13 +41,12 @@ namespace md {
 /// joint.electroneutrality = true;
 /// sim.on(md::Phase::pre_force).add(std::move(joint));
 /// @endcode
-class DipoleElectrodeJoint : public cpu::Component {
+class DipoleElectrodeJoint : public cpu::Component
+{
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     /// @param eta Gaussian electrode width \(\eta\) [1/Å].
     /// @param alpha_by_type Isotropic polarizability [Å³] by `kAtom_type`
     ///        index. Electrode types should have \(\alpha=0\). Types outside
@@ -56,8 +58,7 @@ class DipoleElectrodeJoint : public cpu::Component {
     /// @param beta Ewald split [1/Å].
     /// @param cutoff Real image radius [Å].
     /// @param accuracy Reciprocal Gaussian truncation factor.
-    DipoleElectrodeJoint(double eta, std::vector<double> alpha_by_type,
-                         double beta, double cutoff, double accuracy);
+    DipoleElectrodeJoint(double eta, std::vector<double> alpha_by_type, double beta, double cutoff, double accuracy);
     /// @brief Does this mode tally electrostatic forces?
     /// @return True for the periodic constructor.
     bool provides_force() const override { return waves_.has_value(); }
@@ -77,7 +78,8 @@ class DipoleElectrodeJoint : public cpu::Component {
     /// solver posts `ChargePacker` through `ctx.md.comm->forward_comm`.
     bool updates_owned_charges() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
     }
 
@@ -116,13 +118,12 @@ class DipoleElectrodeJoint : public cpu::Component {
     // ── Public parameters ────────────────────────────────────────────
     double eta = 1.979;            ///< Gaussian width [1/Å].
     bool electroneutrality = true; ///< Project \(\sum Q_i = 0\).
-    int xy_image_range = 0; ///< 2D \(xy\) lattice half-range (0 = min-image).
+    int xy_image_range = 0;        ///< 2D \(xy\) lattice half-range (0 = min-image).
     bool rebuild_matrix_every_step = false;
-    double thole_a = 0.39;  ///< Thole \(a\) (0 = undamped multipoles).
-    double pol_tol = 1e-10; ///< Inner PIM SCC tol [e·Å].
-    int pol_max_iter = 100; ///< Inner PIM SCC budget.
-    double joint_tol =
-        1e-10; ///< Outer max |\(\Delta Q\)| [e] and |\(\Delta\mu\)| [e·Å].
+    double thole_a = 0.39;             ///< Thole \(a\) (0 = undamped multipoles).
+    double pol_tol = 1e-10;            ///< Inner PIM SCC tol [e·Å].
+    int pol_max_iter = 100;            ///< Inner PIM SCC budget.
+    double joint_tol = 1e-10;          ///< Outer max |\(\Delta Q\)| [e] and |\(\Delta\mu\)| [e·Å].
     int joint_max_iter = 50;           ///< Outer joint iteration budget.
     std::vector<double> alpha_by_type; ///< \(\alpha\) [Å³] by type index.
 
@@ -161,7 +162,8 @@ class DipoleElectrodeJoint : public cpu::Component {
     bool last_joint_converged_ = false;
 
     /// Cached Frame column pointers for one launch (budget-safe: resolve once).
-    struct Spans {
+    struct Spans
+    {
         const StorageReal* x = nullptr;
         const StorageReal* y = nullptr;
         const StorageReal* z = nullptr;

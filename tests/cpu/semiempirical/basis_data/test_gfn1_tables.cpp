@@ -10,7 +10,8 @@
 
 using namespace ATV::cpu::semiempirical::basis_data;
 
-TEST(Gfn1Tables, ElementsCoverHcnoWithPublishedValues) {
+TEST(Gfn1Tables, ElementsCoverHcnoWithPublishedValues)
+{
     EXPECT_NEAR(kGfn1Elements[0].zeff, 1.116244, 1e-8);
     EXPECT_NEAR(kGfn1Elements[1].zeff, 4.428763, 1e-8);
     EXPECT_NEAR(kGfn1Elements[1].alpha, 1.281954, 1e-8);

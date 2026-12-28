@@ -10,11 +10,15 @@
 
 #include "atomiverse/core/frame_schema.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
-bool sort_owned_atoms(Frame& f, int n_local, double binsize) {
+bool sort_owned_atoms(Frame& f, int n_local, double binsize)
+{
     if (n_local < 2 || !(binsize > 0.0))
         return false;
 
@@ -74,14 +78,16 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize) {
 
     std::vector<int> start(static_cast<std::size_t>(nbin), 0);
     int sum = 0;
-    for (int b = 0; b < nbin; ++b) {
+    for (int b = 0; b < nbin; ++b)
+    {
         start[static_cast<std::size_t>(b)] = sum;
         sum += counts[static_cast<std::size_t>(b)];
     }
     // order[new_index] = old_index
     std::vector<int> order(static_cast<std::size_t>(n_local));
     std::vector<int> cursor = start;
-    for (int i = 0; i < n_local; ++i) {
+    for (int i = 0; i < n_local; ++i)
+    {
         const int b = bin_of(i);
         const int pos = cursor[static_cast<std::size_t>(b)]++;
         order[static_cast<std::size_t>(pos)] = i;
@@ -89,8 +95,10 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize) {
 
     // Already sorted?
     bool changed = false;
-    for (int i = 0; i < n_local; ++i) {
-        if (order[static_cast<std::size_t>(i)] != i) {
+    for (int i = 0; i < n_local; ++i)
+    {
+        if (order[static_cast<std::size_t>(i)] != i)
+        {
             changed = true;
             break;
         }
@@ -125,22 +133,24 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize) {
         scratch = f.n_total(); // unused capacity past ghosts
     else if (cap > n_local && f.nghost() == 0)
         scratch = n_local;
-    else {
+    else
+    {
         // Grow by 1 for a scratch row (rare — usually capacity has headroom).
         f.grow(cap + 1);
-        scratch =
-            f.n_total(); // old n_total is still owners+ghosts; new cap has room
+        scratch = f.n_total(); // old n_total is still owners+ghosts; new cap has room
         // After grow, capacity increased; use last slot.
         scratch = f.capacity() - 1;
     }
 
     // Apply a[i] ← a[order[i]] in-place by following cycles (with scratch row).
     std::vector<char> visited(static_cast<std::size_t>(n_local), 0);
-    for (int i = 0; i < n_local; ++i) {
+    for (int i = 0; i < n_local; ++i)
+    {
         if (visited[static_cast<std::size_t>(i)])
             continue;
         const int p0 = order[static_cast<std::size_t>(i)];
-        if (p0 == i) {
+        if (p0 == i)
+        {
             visited[static_cast<std::size_t>(i)] = 1;
             continue;
         }
@@ -148,7 +158,8 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize) {
         f.copy_row(scratch, i);
         int j = i;
         int k = p0;
-        while (k != i) {
+        while (k != i)
+        {
             // a[j] = a[k]
             f.copy_row(j, k);
             visited[static_cast<std::size_t>(j)] = 1;

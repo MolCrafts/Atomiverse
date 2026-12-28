@@ -26,20 +26,20 @@
 
 #include "atomiverse/core/frame_schema.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Per-atom QM region mask on the `atoms` block (0 = MM, 1 = QM).
 ///
 /// Dynamic runtime field (`wire_id = kDynamicFieldId`). Insert before
 /// `QmmmElectrostatic::build()`; missing, all-zero or a value other than
 /// 0 / 1 throws with a how-to. Species come from `kAtom_atomic_number`.
-inline constexpr ColKey<int> kAtomQm{"atoms", "qm", kDynamicFieldId,
-                                     ColDType::Int};
+inline constexpr ColKey<int> kAtomQm{"atoms", "qm", kDynamicFieldId, ColDType::Int};
 
 /// @brief Binary intermediate membership for three-layer ONIOM, including all QM rows.
-inline constexpr ColKey<int> kAtomQmIntermediate{
-    "atoms", "qm_intermediate", kDynamicFieldId, ColDType::Int};
+inline constexpr ColKey<int> kAtomQmIntermediate{"atoms", "qm_intermediate", kDynamicFieldId, ColDType::Int};
 
 } // namespace cpu
 } // namespace ATV

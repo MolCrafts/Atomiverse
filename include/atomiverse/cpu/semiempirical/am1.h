@@ -10,9 +10,12 @@
 #include "atomiverse/cpu/semiempirical/internal/nddo_solver.h"
 #include "atomiverse/cpu/semiempirical/nddo_method.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
 
 using AM1Result = ATV::semiempirical::NDDOResult;
 
@@ -28,7 +31,8 @@ using AM1Result = ATV::semiempirical::NDDOResult;
 /// public `NDDOConfig` / `NDDOSolver` bag. The self-consistency loop is
 /// `NddoMethod`; mount the method itself in an outer loop. Implements
 /// `cpu::QmEvaluator` for multiscale couplings (no embedding path).
-class AM1 : public NddoMethod, public cpu::QmEvaluator {
+class AM1 : public NddoMethod, public cpu::QmEvaluator
+{
   public:
     /// @brief Total molecular charge [e].
     const int charge;
@@ -53,9 +57,8 @@ class AM1 : public NddoMethod, public cpu::QmEvaluator {
     /// @param energy_tol Energy residual tolerance [eV].
     /// @param sto6g Select STO-6G conventions in place of analytic Slater
     /// overlaps.
-    explicit AM1(int charge = 0, int multiplicity = 1, int max_iter = 200,
-                 double density_tol = 1.0e-8, double energy_tol = 1.0e-10,
-                 bool sto6g = false);
+    explicit AM1(int charge = 0, int multiplicity = 1, int max_iter = 200, double density_tol = 1.0e-8,
+                 double energy_tol = 1.0e-10, bool sto6g = false);
     ~AM1();
     AM1(AM1&&);
     AM1& operator=(AM1&&) = delete;
@@ -125,8 +128,7 @@ class AM1 : public NddoMethod, public cpu::QmEvaluator {
     /// @param frame Target frame; geometry in, results out.
     /// @param forces_requested Also compute analytic forces.
     /// @param accumulate true → `+=` energy/forces; false → `=`.
-    void publish(cpu::Frame& frame, bool forces_requested,
-                 bool accumulate) override;
+    void publish(cpu::Frame& frame, bool forces_requested, bool accumulate) override;
 
   private:
     void validate_nested_() const override;

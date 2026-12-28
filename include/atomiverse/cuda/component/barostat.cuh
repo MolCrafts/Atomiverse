@@ -4,17 +4,18 @@
 
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Rescales the box / positions to control pressure.
-class Barostat : public Component {
+class Barostat : public Component
+{
   public:
     /// @brief Kind default: time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
 };
 
 } // namespace cuda

@@ -21,26 +21,32 @@
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
-struct ConvergenceVerdict {
+struct ConvergenceVerdict
+{
     bool converged = false; ///< True iff dual criteria both satisfied.
     double dE = 0.0;        ///< E_total − E_prev (∞ on iter 0).
     double err_norm = 0.0;  ///< ‖err‖_F (combined α + β, Frobenius).
 };
 
-class DualConvergenceCheck {
+class DualConvergenceCheck
+{
   public:
     /// @param tol_energy  Energy tolerance (Hartree).
     /// @param tol_grad    DIIS-error gradient tolerance (Frobenius norm).
-    DualConvergenceCheck(double tol_energy, double tol_grad)
-        : tol_energy_(tol_energy), tol_grad_(tol_grad) {}
+    DualConvergenceCheck(double tol_energy, double tol_grad) : tol_energy_(tol_energy), tol_grad_(tol_grad) {}
 
     /// @brief Reset internal state at the start of a new SCF loop.
-    void reset() {
+    void reset()
+    {
         prev_energy_ = 0.0;
         has_prev_ = false;
     }
@@ -51,22 +57,23 @@ class DualConvergenceCheck {
     /// @param err_beta   β-channel DIIS error matrix; pass `nullptr` (or the
     ///                   same as err_alpha) for restricted SCF.
     /// @return Verdict (converged flag + diagnostics).
-    ConvergenceVerdict step(double E_total, const RealMatrix& err_alpha,
-                            const RealMatrix* err_beta = nullptr) {
+    ConvergenceVerdict step(double E_total, const RealMatrix& err_alpha, const RealMatrix* err_beta = nullptr)
+    {
         ConvergenceVerdict v;
-        v.dE = has_prev_ ? E_total - prev_energy_
-                         : std::numeric_limits<double>::infinity();
+        v.dE = has_prev_ ? E_total - prev_energy_ : std::numeric_limits<double>::infinity();
 
         const double ea = xt::norm_l2(err_alpha)();
-        if (err_beta != nullptr) {
+        if (err_beta != nullptr)
+        {
             const double eb = xt::norm_l2(*err_beta)();
             v.err_norm = std::sqrt(ea * ea + eb * eb);
-        } else {
+        }
+        else
+        {
             v.err_norm = ea;
         }
 
-        v.converged = has_prev_ && (std::abs(v.dE) < tol_energy_)
-                      && (v.err_norm < tol_grad_);
+        v.converged = has_prev_ && (std::abs(v.dE) < tol_energy_) && (v.err_norm < tol_grad_);
 
         prev_energy_ = E_total;
         has_prev_ = true;

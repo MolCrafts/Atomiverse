@@ -24,7 +24,8 @@
 #include "atomiverse/cpu/observe/constant_count_gate.h"
 #include "atomiverse/cpu/observe/trajectory_metrics.h"
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief MD async mean-squared-displacement observer.
 ///
@@ -48,7 +49,8 @@ namespace ATV {
 /// sim.set_observer_ref(msd);
 /// sim.build();  sim.run(frame, 100'000);
 /// @endcode
-class MSD : public cpu::md::AsyncObserver {
+class MSD : public cpu::md::AsyncObserver
+{
   public:
     /// @param dt          time between captured frames [fs] (= timestep * freq;
     ///                    > 0).
@@ -68,7 +70,8 @@ class MSD : public cpu::md::AsyncObserver {
     /* role via Observer base */
     int frequency() const override { return freq_; }
 
-    CaptureColumns capture_columns() const override {
+    CaptureColumns capture_columns() const override
+    {
         CaptureColumns m;
         m.tags = true;
         m.positions = true;
@@ -95,9 +98,9 @@ class MSD : public cpu::md::AsyncObserver {
 
     cpu::CorrelationInput input_;
     bool invalid_input_ = false;
-    cpu::ConstantCountGate gate_;  ///< constant-atom-count admission gate
-    cpu::RejectedFrames rejected_; ///< frames the molpy accumulator refused
-    std::vector<double> scratch_;  ///< reused blocked x|y|z packing buffer
+    cpu::ConstantCountGate gate_;             ///< constant-atom-count admission gate
+    cpu::RejectedFrames rejected_;            ///< frames the molpy accumulator refused
+    std::vector<double> scratch_;             ///< reused blocked x|y|z packing buffer
     cpu::compute::CorrelatorAccumulator acc_; ///< molpy streaming MSD state
     int n_frames_ = 0;
     std::vector<double> msd_curve_;

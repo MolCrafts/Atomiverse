@@ -5,12 +5,15 @@
 
 #include "atomiverse/cpu/potentials/dihedral_fourier.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 DihedralFourier::DihedralFourier(std::vector<std::vector<TorsionTerm>> terms)
-    : set_(std::move(terms), md::PeriodicTorsionSet::Topology::Dihedral,
-           "DihedralFourier") {}
+    : set_(std::move(terms), md::PeriodicTorsionSet::Topology::Dihedral, "DihedralFourier")
+{
+}
 
 void DihedralFourier::build(const BuildContext& ctx) { set_.build(ctx); }
 

@@ -8,21 +8,20 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include <cmath>
 
-namespace ATV::cuda::internal {
+namespace ATV::cuda::internal
+{
 // Spread sparse bonded work over more SMs than a full-size force block.
 inline constexpr int kAngleBlock = 64;
 
 template <bool Endpoint, bool CosineSquared = false>
 __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
-    const pos_t* __restrict__ x, const pos_t* __restrict__ y,
-    const pos_t* __restrict__ z, fixed_t* __restrict__ fx,
-    fixed_t* __restrict__ fy, fixed_t* __restrict__ fz, ForceFault* fault,
-    EnergyTerm energy, acc_t* __restrict__ stress, const int* __restrict__ ai,
-    const int* __restrict__ aj, const int* __restrict__ ak,
-    const int* __restrict__ at, const force_t* __restrict__ K,
-    const force_t* __restrict__ theta0, const force_t* __restrict__ Kub,
-    const force_t* __restrict__ r0, cuda::Box box_arg, int n_angles,
-    const int* __restrict__ live, const int* enabled) {
+    const pos_t* __restrict__ x, const pos_t* __restrict__ y, const pos_t* __restrict__ z, fixed_t* __restrict__ fx,
+    fixed_t* __restrict__ fy, fixed_t* __restrict__ fz, ForceFault* fault, EnergyTerm energy,
+    acc_t* __restrict__ stress, const int* __restrict__ ai, const int* __restrict__ aj, const int* __restrict__ ak,
+    const int* __restrict__ at, const force_t* __restrict__ K, const force_t* __restrict__ theta0,
+    const force_t* __restrict__ Kub, const force_t* __restrict__ r0, cuda::Box box_arg, int n_angles,
+    const int* __restrict__ live, const int* enabled)
+{
     if (enabled && !*enabled)
         return;
     const auto box = box_arg.current().as<force_t>();
@@ -33,7 +32,8 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
     acc_t my_v[6] = {};
     DeferredForceAdds<9> adds;
 
-    if (idx < n_angles && idx < *live) {
+    if (idx < n_angles && idx < *live)
+    {
         int i = ai[idx], j = aj[idx], k = ak[idx];
         int type = at[idx];
 
@@ -48,30 +48,34 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
 
         force_t rij2 = rij_x * rij_x + rij_y * rij_y + rij_z * rij_z;
         force_t rkj2 = rkj_x * rkj_x + rkj_y * rkj_y + rkj_z * rkj_z;
-        if (CosineSquared && (rij2 == 0 || rkj2 == 0)) {
+        if (CosineSquared && (rij2 == 0 || rkj2 == 0))
+        {
             // A faulted lane still participates in the block reduction.
             raise_force_fault(fault, ForceFault::kConversion, j);
-        } else {
+        }
+        else
+        {
             const force_t rt = sqrt(rij2) * sqrt(rkj2);
 
-            force_t cos_theta =
-                (rij_x * rkj_x + rij_y * rkj_y + rij_z * rkj_z) / rt;
+            force_t cos_theta = (rij_x * rkj_x + rij_y * rkj_y + rij_z * rkj_z) / rt;
             cos_theta = fmin(fmax(cos_theta, force_t(-1)), force_t(1));
             // The squared cosine table stores cos(theta0). Its derivative
             // stays finite at either collinear limit.
             force_t a;
-            if constexpr (CosineSquared) {
+            if constexpr (CosineSquared)
+            {
                 const force_t delta = cos_theta - theta0[type];
                 const force_t kd = K[type] * delta;
                 v = acc_t(kd * delta);
                 a = force_t(2) * kd;
-            } else {
+            }
+            else
+            {
                 const force_t dtheta = acos(cos_theta) - theta0[type];
                 const force_t kd = K[type] * dtheta;
                 v = acc_t(kd * dtheta);
                 // Only the harmonic bend denominator is floored.
-                const force_t sine = fmax(
-                    force_t(0.001), sqrt(force_t(1) - cos_theta * cos_theta));
+                const force_t sine = fmax(force_t(0.001), sqrt(force_t(1) - cos_theta * cos_theta));
                 a = -force_t(2) * kd / sine;
             }
             // Divide directly to limit cancellation on nearly parallel legs.
@@ -87,11 +91,11 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
             force_t fk_y = a22 * rkj_y + a12 * rij_y;
             force_t fk_z = a22 * rkj_z + a12 * rij_z;
 
-            if constexpr (Endpoint) {
+            if constexpr (Endpoint)
+            {
                 // The two wrapped legs select the molecular image. Never wrap
                 // their difference again, even beyond half the cell.
-                const force_t dx = rkj_x - rij_x, dy = rkj_y - rij_y,
-                              dz = rkj_z - rij_z;
+                const force_t dx = rkj_x - rij_x, dy = rkj_y - rij_y, dz = rkj_z - rij_z;
                 const force_t r = sqrt(dx * dx + dy * dy + dz * dz);
                 const force_t dr = r - r0[type], spring = Kub[type] * dr;
                 const force_t q = r > 0 ? -force_t(2) * spring / r : 0;
@@ -127,21 +131,21 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
     }
 
     // Reduce energy and six virial components in one CUB collective.
-    ::cuda::std::array<acc_t, 7> my_vals = {v,       my_v[0], my_v[1], my_v[2],
-                                            my_v[3], my_v[4], my_v[5]};
+    ::cuda::std::array<acc_t, 7> my_vals = {v, my_v[0], my_v[1], my_v[2], my_v[3], my_v[4], my_v[5]};
 
     // Null energy/stress: the step has no eflag/vflag. The pointers are
     // uniform, so skipping the collective is safe.
-    if (energy || stress != nullptr) {
-        using Reduce =
-            cub::BlockReduce<::cuda::std::array<acc_t, 7>, kAngleBlock>;
+    if (energy || stress != nullptr)
+    {
+        using Reduce = cub::BlockReduce<::cuda::std::array<acc_t, 7>, kAngleBlock>;
         __shared__ typename Reduce::TempStorage reduction;
-        const auto out =
-            Reduce(reduction).Reduce(my_vals, SumComponents<acc_t, 7>{});
-        if (threadIdx.x == 0) {
+        const auto out = Reduce(reduction).Reduce(my_vals, SumComponents<acc_t, 7>{});
+        if (threadIdx.x == 0)
+        {
             if (energy)
                 energy.add(out[0]);
-            if (stress != nullptr) {
+            if (stress != nullptr)
+            {
 #pragma unroll
                 for (int c = 0; c < 6; ++c)
                     atomicAdd(&stress[c], out[c + 1]);
@@ -152,10 +156,9 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
 }
 
 template <bool Endpoint, bool CosineSquared = false>
-inline void launch_harmonic_angle(const LaunchContext& ctx, const force_t* K,
-                                  const force_t* theta0,
-                                  const force_t* Kub = nullptr,
-                                  const force_t* r0 = nullptr) {
+inline void launch_harmonic_angle(const LaunchContext& ctx, const force_t* K, const force_t* theta0,
+                                  const force_t* Kub = nullptr, const force_t* r0 = nullptr)
+{
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& f = ctx.frame;
     int na = f.n_angles();
@@ -166,12 +169,10 @@ inline void launch_harmonic_angle(const LaunchContext& ctx, const force_t* K,
     int grid = grid_size(na, block);
     constexpr int shmem = 0;
     harmonic_angle_k<Endpoint, CosineSquared><<<grid, block, shmem, stream>>>(
-        f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.fx, f.atoms.fy, f.atoms.fz,
-        f.force_fault,
+        f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.fx, f.atoms.fy, f.atoms.fz, f.force_fault,
         energy_term(f.scalars, EnergyKind::Angle, ctx.energy_requested),
-        ctx.stress_requested ? &f.scalars->stress[0] : nullptr, f.angles.atomi,
-        f.angles.atomj, f.angles.atomk, f.angles.type, K, theta0, Kub, r0,
-        ctx.runtime.host_box, na, f.angles.n_angles, ctx.runtime.opt.enabled);
+        ctx.stress_requested ? &f.scalars->stress[0] : nullptr, f.angles.atomi, f.angles.atomj, f.angles.atomk,
+        f.angles.type, K, theta0, Kub, r0, ctx.runtime.host_box, na, f.angles.n_angles, ctx.runtime.opt.enabled);
 }
 
 } // namespace ATV::cuda::internal

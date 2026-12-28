@@ -41,12 +41,15 @@
 ///      distribute-by-ownership sibling of this replicate-everywhere call
 #pragma once
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 class Frame;
 
-namespace comm {
+namespace comm
+{
 
 /// @brief Broadcast the root rank's Frame to every rank of MPI_COMM_WORLD.
 ///

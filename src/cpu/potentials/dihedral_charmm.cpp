@@ -9,26 +9,26 @@
 #include <unordered_map>
 #include <utility>
 
-namespace ATV {
-namespace cpu {
-DihedralCharmm::DihedralCharmm(std::vector<double> K, std::vector<int> n,
-                               std::vector<double> delta,
-                               std::vector<double> weights,
-                               std::vector<LJTypeCoeff> lj14)
-    : DihedralCharmm(K, std::move(n), std::move(delta)) {
-    set_.endpoint_ =
-        ATV::internal::Charmm14(K.size(), std::move(weights), lj14);
+namespace ATV
+{
+namespace cpu
+{
+DihedralCharmm::DihedralCharmm(std::vector<double> K, std::vector<int> n, std::vector<double> delta,
+                               std::vector<double> weights, std::vector<LJTypeCoeff> lj14)
+    : DihedralCharmm(K, std::move(n), std::move(delta))
+{
+    set_.endpoint_ = ATV::internal::Charmm14(K.size(), std::move(weights), lj14);
 }
 
-DihedralCharmm::DihedralCharmm(std::vector<double> K, std::vector<int> n,
-                               std::vector<double> delta)
-    : set_(charmm_torsion_terms(K, n, delta),
-           md::PeriodicTorsionSet::Topology::Dihedral, "DihedralCharmm") {}
+DihedralCharmm::DihedralCharmm(std::vector<double> K, std::vector<int> n, std::vector<double> delta)
+    : set_(charmm_torsion_terms(K, n, delta), md::PeriodicTorsionSet::Topology::Dihedral, "DihedralCharmm")
+{
+}
 
-void DihedralCharmm::check_endpoints(
-    const Frame& f, const std::vector<const ATV::internal::Charmm14*>& terms) {
-    if (!f.has("atoms", kAtom_type.key) || !f.has("atoms", kAtom_charge.key)
-        || !f.has_bonded() || f.meta.get(kMaxSpecial) <= 0)
+void DihedralCharmm::check_endpoints(const Frame& f, const std::vector<const ATV::internal::Charmm14*>& terms)
+{
+    if (!f.has("atoms", kAtom_type.key) || !f.has("atoms", kAtom_charge.key) || !f.has_bonded() ||
+        f.meta.get(kMaxSpecial) <= 0)
         throw std::invalid_argument("DihedralCharmm: provide types, charges, "
                                     "bonds and build_special_list()");
     const auto tags = std::as_const(f).span(kAtom_tag);
@@ -40,8 +40,7 @@ void DihedralCharmm::check_endpoints(
     auto row = [&](TagInt tag) {
         auto it = rows.find(tag);
         if (it == rows.end())
-            throw std::invalid_argument(
-                "DihedralCharmm: provide complete bonded topology");
+            throw std::invalid_argument("DihedralCharmm: provide complete bonded topology");
         return it->second;
     };
     ATV::internal::CharmmGraph graph(n);
@@ -60,21 +59,19 @@ void DihedralCharmm::check_endpoints(
     for (int j = 0; j < n; ++j)
         for (int m = 0; m < nd[j]; ++m)
             for (auto* p : terms)
-                graph.check(*p, types(j, m), row(atoms(j, 3 * m)), j,
-                            row(atoms(j, 3 * m + 1)), row(atoms(j, 3 * m + 2)),
-                            atom_types.data(), tags.data(), counts.data(),
-                            partners.data(), width);
+                graph.check(*p, types(j, m), row(atoms(j, 3 * m)), j, row(atoms(j, 3 * m + 1)),
+                            row(atoms(j, 3 * m + 2)), atom_types.data(), tags.data(), counts.data(), partners.data(),
+                            width);
 }
 
-void DihedralCharmm::build(const BuildContext& ctx) {
+void DihedralCharmm::build(const BuildContext& ctx)
+{
     // The dihedral's 1-4 terms belong with the pair, so both must sit on one
     // rRESPA level.
     if (const auto* respa = ctx.runtime.md.respa)
-        if (respa->level(ATV::md::RespaTerm::dihedral)
-            != respa->level(ATV::md::RespaTerm::pair))
-            throw std::invalid_argument(
-                "Dihedral style charmm must be set to same r-RESPA level as "
-                "'pair'");
+        if (respa->level(ATV::md::RespaTerm::dihedral) != respa->level(ATV::md::RespaTerm::pair))
+            throw std::invalid_argument("Dihedral style charmm must be set to same r-RESPA level as "
+                                        "'pair'");
     set_.build(ctx);
 }
 

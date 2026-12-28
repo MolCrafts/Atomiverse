@@ -17,45 +17,51 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/column.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 using TagIndex = std::unordered_map<TagInt, int>;
-using MetaValue = std::variant<bool, std::int32_t, std::int64_t, std::uint32_t,
-                               std::uint64_t, double, std::string, MetaBool3,
-                               MetaI32x3, MetaI64x3, MetaU32x3, MetaU64x3,
-                               MetaF64x3, MetaF64x6, MetaF64x9, TagIndex>;
+using MetaValue =
+    std::variant<bool, std::int32_t, std::int64_t, std::uint32_t, std::uint64_t, double, std::string, MetaBool3,
+                 MetaI32x3, MetaI64x3, MetaU32x3, MetaU64x3, MetaF64x3, MetaF64x6, MetaF64x9, TagIndex>;
 
-class meta_error : public std::runtime_error {
+class meta_error : public std::runtime_error
+{
   public:
     using std::runtime_error::runtime_error;
 };
 
 template <typename T>
-class MetaRef {
+class MetaRef
+{
   public:
     using value_type = T;
 
     MetaRef() = default;
     MetaRef(T* ptr, const std::uint64_t* generation, std::uint64_t captured)
-        : ptr_(ptr), generation_(generation), captured_(captured) {}
+        : ptr_(ptr), generation_(generation), captured_(captured)
+    {
+    }
 
-    void validate() const {
+    void validate() const
+    {
         if (generation_ != nullptr && *generation_ != captured_)
             throw stale_handle_error("resolved Frame meta handle is stale "
                                      "after a structural mutation");
     }
 
-    bool stale() const noexcept {
-        return generation_ != nullptr && *generation_ != captured_;
-    }
+    bool stale() const noexcept { return generation_ != nullptr && *generation_ != captured_; }
 
-    T& get() const {
+    T& get() const
+    {
         validate();
         return *ptr_;
     }
 
-    T* data() const {
+    T* data() const
+    {
         validate();
         return ptr_;
     }
@@ -69,12 +75,14 @@ class MetaRef {
     std::uint64_t captured_ = 0;
 };
 
-struct MetaEntry {
+struct MetaEntry
+{
     MetaValue value;
     bool serializable = true;
 };
 
-enum class MetaDType : std::uint8_t {
+enum class MetaDType : std::uint8_t
+{
     Bool = 0,
     I32 = 1,
     I64 = 2,
@@ -95,17 +103,20 @@ enum class MetaDType : std::uint8_t {
 
 MetaDType meta_dtype(const MetaValue& value) noexcept;
 
-struct SerializableMetaRef {
+struct SerializableMetaRef
+{
     std::string_view key;
     MetaDType dtype;
     const MetaValue* value;
 };
 
-namespace frame::internal {
+namespace frame::internal
+{
 struct FrameRestore;
 }
 
-class MetaMap {
+class MetaMap
+{
   public:
     using Storage = std::map<std::string, MetaEntry, std::less<>>;
 
@@ -116,73 +127,73 @@ class MetaMap {
     MetaMap& operator=(MetaMap&& other) noexcept;
 
     template <typename T>
-    void insert(MetaKey<T> key, std::remove_const_t<T> value) {
+    void insert(MetaKey<T> key, std::remove_const_t<T> value)
+    {
         insert_impl_(key.key, MetaValue{std::move(value)}, key.serializable);
     }
 
     template <typename T>
-    MetaRef<T> ref(MetaKey<T> key) {
+    MetaRef<T> ref(MetaKey<T> key)
+    {
         static_assert(!std::is_const_v<T>);
         using U = std::remove_const_t<T>;
         auto it = entries_.find(key.key);
         if (it == entries_.end())
-            throw meta_error("Frame meta has no key '" + std::string(key.key)
-                             + "'");
+            throw meta_error("Frame meta has no key '" + std::string(key.key) + "'");
         U* value = std::get_if<U>(&it->second.value);
         if (value == nullptr)
-            throw meta_error("Frame meta dtype mismatch for key '"
-                             + std::string(key.key) + "'");
+            throw meta_error("Frame meta dtype mismatch for key '" + std::string(key.key) + "'");
         return MetaRef<T>{value, &generation_, generation_};
     }
 
     template <typename T>
-    MetaRef<const T> ref(MetaKey<T> key) const {
+    MetaRef<const T> ref(MetaKey<T> key) const
+    {
         auto it = entries_.find(key.key);
         if (it == entries_.end())
-            throw meta_error("Frame meta has no key '" + std::string(key.key)
-                             + "'");
+            throw meta_error("Frame meta has no key '" + std::string(key.key) + "'");
         const T* value = std::get_if<T>(&it->second.value);
         if (value == nullptr)
-            throw meta_error("Frame meta dtype mismatch for key '"
-                             + std::string(key.key) + "'");
+            throw meta_error("Frame meta dtype mismatch for key '" + std::string(key.key) + "'");
         return MetaRef<const T>{value, &generation_, generation_};
     }
 
     template <typename T>
-    T& get(MetaKey<T> key) {
+    T& get(MetaKey<T> key)
+    {
         return ref<T>(key).get();
     }
 
     template <typename T>
-    const T& get(MetaKey<T> key) const {
+    const T& get(MetaKey<T> key) const
+    {
         return ref(key).get();
     }
 
     template <typename T>
-    void set(MetaKey<T> key, T value) {
+    void set(MetaKey<T> key, T value)
+    {
         ref<T>(key).get() = std::move(value);
     }
 
     /// @brief Transfer prepared entries for absent keys without allocating.
     /// @param source Metadata retaining any keys already present here.
-    void merge_missing(MetaMap& source) {
+    void merge_missing(MetaMap& source)
+    {
         const auto before = entries_.size();
         entries_.merge(source.entries_);
-        if (entries_.size() != before) {
+        if (entries_.size() != before)
+        {
             ++generation_;
             ++source.generation_;
         }
     }
 
-    bool contains(std::string_view key) const noexcept {
-        return entries_.find(key) != entries_.end();
-    }
+    bool contains(std::string_view key) const noexcept { return entries_.find(key) != entries_.end(); }
 
     const Storage& entries() const noexcept { return entries_; }
     std::uint64_t generation() const noexcept { return generation_; }
-    const std::shared_ptr<ResolutionState>& resolution_state() const noexcept {
-        return resolution_state_;
-    }
+    const std::shared_ptr<ResolutionState>& resolution_state() const noexcept { return resolution_state_; }
 
     /// Deterministic key-ordered serializable plan. Backend-local counts,
     /// strides, capacity and tag index are excluded by construction.
@@ -203,12 +214,11 @@ class MetaMap {
 
   private:
     friend struct frame::internal::FrameRestore;
-    void insert_impl_(std::string key, MetaValue value, bool serializable) {
+    void insert_impl_(std::string key, MetaValue value, bool serializable)
+    {
         if (serializable && meta_dtype(value) == MetaDType::TagIndexLocal)
-            throw meta_error(
-                "backend-local tag index cannot be a serializable meta key");
-        auto [it, inserted] = entries_.emplace(
-            std::move(key), MetaEntry{std::move(value), serializable});
+            throw meta_error("backend-local tag index cannot be a serializable meta key");
+        auto [it, inserted] = entries_.emplace(std::move(key), MetaEntry{std::move(value), serializable});
         if (!inserted)
             throw meta_error("duplicate Frame meta key '" + it->first + "'");
         ++generation_;
@@ -216,8 +226,7 @@ class MetaMap {
 
     Storage entries_;
     std::uint64_t generation_ = 1;
-    std::shared_ptr<ResolutionState> resolution_state_ =
-        std::make_shared<ResolutionState>();
+    std::shared_ptr<ResolutionState> resolution_state_ = std::make_shared<ResolutionState>();
 };
 
 } // namespace cpu

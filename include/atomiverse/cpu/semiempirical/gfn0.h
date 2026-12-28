@@ -9,9 +9,12 @@
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
 
 /// @brief GFN0-xTB non-SCC energy, EEQ charges and analytic forces for H/C/N/O.
 ///
@@ -33,7 +36,8 @@ namespace semiempirical {
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(gfn0));
 ///   // FD Hessian of the analytic G: cpu::vib::Hessian + on(vib::Phase::force).
 /// @endcode
-class GFN0 : public cpu::Semiempirical {
+class GFN0 : public cpu::Semiempirical
+{
   public:
     /// @brief Molecular charge [e] (EEQ constraint).
     const int charge;

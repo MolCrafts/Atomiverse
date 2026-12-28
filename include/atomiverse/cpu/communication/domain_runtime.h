@@ -12,29 +12,36 @@
 #include <cstddef>
 #include <memory>
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 class Context;
 class Frame;
 
-namespace md {
-namespace mpi {
+namespace md
+{
+namespace mpi
+{
 struct DomainDecomposition;
 } // namespace mpi
 } // namespace md
 
 class Comm;
 
-namespace comm {
+namespace comm
+{
 class CommBrick;
 }
 
-namespace communication {
+namespace communication
+{
 
 /// @brief Owns the DomainDecomposition, the brick communicator, and their
 ///        bind/partition lifecycle.
-class DomainRuntime {
+class DomainRuntime
+{
   public:
     DomainRuntime();
     ~DomainRuntime();
@@ -57,8 +64,7 @@ class DomainRuntime {
     ///        kept — and, under decomposition, **rebuilt** for the owned rows
     ///        after the initial partition, because the pre-partition map names
     ///        different atoms than the rows it points at.
-    void bind_frame(cpu::Frame& frame, Context& ctx,
-                    bool tag_index_required = false);
+    void bind_frame(cpu::Frame& frame, Context& ctx, bool tag_index_required = false);
 
     /// @brief Free the frame tag index + DD tag map when nothing resolves
     ///        global tags at run time.
@@ -67,8 +73,7 @@ class DomainRuntime {
     /// @param tag_index_required Keep both maps when true. Bonded topology
     ///        implies the need; a component may also declare it without
     ///        carrying any topology at all (`FixSettle` names waters by tag).
-    void release_tag_maps_if_unused(cpu::Frame& frame,
-                                    bool tag_index_required = false);
+    void release_tag_maps_if_unused(cpu::Frame& frame, bool tag_index_required = false);
 
     /// @brief Adopt an externally-owned DD (stage hand-off); publishes it.
     void adopt(std::unique_ptr<md::mpi::DomainDecomposition> dd, Context& ctx);

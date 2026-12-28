@@ -1,31 +1,34 @@
 #include "atomiverse/cpu/scf/xdm.h"
 #include <gtest/gtest.h>
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace ATV::cpu::scf;
-TEST(XDM, ConstructorRejectsMissingOrInvalidReferences) {
+TEST(XDM, ConstructorRejectsMissingOrInvalidReferences)
+{
     EXPECT_THROW(XDM(BasisSet::STO3G, 1, 1, {}), std::invalid_argument);
-    EXPECT_THROW(XDM(BasisSet::STO3G, 1, 1, {{1, 0, 1, {{1, 0, 0, 0}}}}),
-                 std::invalid_argument);
+    EXPECT_THROW(XDM(BasisSet::STO3G, 1, 1, {{1, 0, 1, {{1, 0, 0, 0}}}}), std::invalid_argument);
 }
-TEST(XDM, RunRejectsInvalidDeterminants) {
+TEST(XDM, RunRejectsInvalidDeterminants)
+{
     cpu::Frame f(2);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_atomic_number)[i] = 1;
         f.span(kAtom_x)[i] = i;
         f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0;
     }
     XDM x(BasisSet::STO3G, 0, 1, {{1, 1, 1, {{0, 0, 1, 0}}}});
-    SlaterDeterminant d(RealMatrix{{1., 0.}, {0., 1.}}, RealVector{0., 1.},
-                        RealVector{.5, .5}, 1);
+    SlaterDeterminant d(RealMatrix{{1., 0.}, {0., 1.}}, RealVector{0., 1.}, RealVector{.5, .5}, 1);
     EXPECT_THROW(x.calc_energy(f, d), std::invalid_argument);
-    SlaterDeterminant unnormalized(RealMatrix{{2., 0.}, {0., 1.}},
-                                   RealVector{0., 1.}, RealVector{1., 0.}, 1);
+    SlaterDeterminant unnormalized(RealMatrix{{2., 0.}, {0., 1.}}, RealVector{0., 1.}, RealVector{1., 0.}, 1);
     EXPECT_THROW(x.calc_energy(f, unnormalized), std::runtime_error);
 }
-TEST(XDM, RunPartitionsBothSpinsAndAttracts) {
+TEST(XDM, RunPartitionsBothSpinsAndAttracts)
+{
     cpu::Frame f(2);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_atomic_number)[i] = 1;
         f.span(kAtom_x)[i] = i;
         f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0;

@@ -7,15 +7,18 @@
 
 #include "atomiverse/cpu/bias/collective_variable.h"
 
-namespace ATV::cuda::bias {
+namespace ATV::cuda::bias
+{
 class HarmonicBias;
 }
 
-namespace ATV::cpu::bias {
+namespace ATV::cpu::bias
+{
 
 /// @brief Equal-weight Cartesian RMSD after translation and proper rotation.
 /// Use whole coordinates in angstroms. No periodic imaging is applied.
-class RmsdCV final : public CollectiveVariable {
+class RmsdCV final : public CollectiveVariable
+{
   public:
     /// @brief Snapshot the fixed selection and its reference geometry.
     /// @param reference Nonempty Frame with unique owned tags and positions [Å].
@@ -40,8 +43,7 @@ class RmsdCV final : public CollectiveVariable {
     friend class HarmonicBias;
     friend class ATV::cuda::bias::HarmonicBias;
     /// @endcond
-    double residuals(const Frame& frame, double* residual,
-                     bool packed = false) const;
+    double residuals(const Frame& frame, double* residual, bool packed = false) const;
     void resolve_tags(std::span<const TagInt> tags) const;
     void resolve(const Frame& frame) const;
 

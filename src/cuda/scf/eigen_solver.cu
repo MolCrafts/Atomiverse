@@ -5,37 +5,41 @@
 #include "atomiverse/cuda/scf/internal/eigen_solver.cuh"
 #include <stdexcept>
 
-namespace ATV::cuda::scf::internal {
-void EigenSolver::build(const SolverContext& ctx, SCFWorkspace& ws) {
+namespace ATV::cuda::scf::internal
+{
+void EigenSolver::build(const SolverContext& ctx, SCFWorkspace& ws)
+{
     if (d_info_)
         throw std::logic_error("CUDA SCF eigensolver: build called twice");
     if (!ws.H)
         throw std::invalid_argument("CUDA SCF eigensolver: missing H");
-    try {
-        solver_.build(ws.n, ws.C, ws.eig,
-                      static_cast<cudaStream_t>(ctx.stream));
+    try
+    {
+        solver_.build(ws.n, ws.C, ws.eig, static_cast<cudaStream_t>(ctx.stream));
         ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_info_, 2 * sizeof(int)));
-    } catch (...) {
+    }
+    catch (...)
+    {
         destroy();
         throw;
     }
 }
 
-const int* EigenSolver::enqueue(const SolverContext& ctx, SCFWorkspace& ws,
-                                int* first_error) {
+const int* EigenSolver::enqueue(const SolverContext& ctx, SCFWorkspace& ws, int* first_error)
+{
     launch(ctx, ws, d_info_, first_error);
     return d_info_;
 }
 
-void EigenSolver::launch(const SolverContext& ctx, SCFWorkspace& ws,
-                         int* status, int* first_error) {
+void EigenSolver::launch(const SolverContext& ctx, SCFWorkspace& ws, int* status, int* first_error)
+{
     if (!d_info_)
         throw std::logic_error("CUDA SCF eigensolver: missing workspace");
-    solver_.launch(ws.n, ws.H, ws.C, ws.eig,
-                   static_cast<cudaStream_t>(ctx.stream), status, first_error);
+    solver_.launch(ws.n, ws.H, ws.C, ws.eig, static_cast<cudaStream_t>(ctx.stream), status, first_error);
 }
 
-void EigenSolver::destroy() {
+void EigenSolver::destroy()
+{
     solver_.destroy();
     cudaFree(d_info_);
     d_info_ = nullptr;

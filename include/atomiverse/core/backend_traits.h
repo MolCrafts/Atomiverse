@@ -7,7 +7,8 @@
 /// @see cpu/driver/backend_traits.h, cuda/driver/backend_traits.cuh
 #pragma once
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief Trait template mapping a device tag to its component and backend types.
 /// @tparam DeviceTag Device tag type (cpu::device_tag or cuda::device_tag).

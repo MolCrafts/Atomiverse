@@ -16,7 +16,8 @@
 
 using namespace ATV;
 
-TEST(EventSelector, DrawReturnsNothingForZeroRatesWithoutConsumingRng) {
+TEST(EventSelector, DrawReturnsNothingForZeroRatesWithoutConsumingRng)
+{
     const std::array<double, 2> rates{0, 0};
     std::mt19937_64 rng{7};
     const auto initial = rng;
@@ -25,8 +26,8 @@ TEST(EventSelector, DrawReturnsNothingForZeroRatesWithoutConsumingRng) {
     EXPECT_EQ(rng, initial);
 }
 
-TEST(LinearEventSelector,
-     DrawEventScalesWaitingTimeWithoutChangingSelectedEvent) {
+TEST(LinearEventSelector, DrawEventScalesWaitingTimeWithoutChangingSelectedEvent)
+{
     const std::array<double, 3> rates{0, 2, 3};
     const std::array<double, 3> scaled{0, 4, 6};
     std::mt19937_64 rng{7};
@@ -42,7 +43,8 @@ TEST(LinearEventSelector,
     EXPECT_DOUBLE_EQ(event->waiting_time, 2 * other->waiting_time);
 }
 
-TEST(LinearEventSelector, DrawEventSkipsPlateauAtExactBoundary) {
+TEST(LinearEventSelector, DrawEventSkipsPlateauAtExactBoundary)
+{
     std::mt19937_64 rng{17};
     auto probe = rng;
     // Place the first cumulative boundary exactly at the next target.
@@ -54,7 +56,8 @@ TEST(LinearEventSelector, DrawEventSkipsPlateauAtExactBoundary) {
     EXPECT_EQ(event->index, 2u);
 }
 
-TEST(EventSelector, DrawRejectsOverflowBeforeConsumingRng) {
+TEST(EventSelector, DrawRejectsOverflowBeforeConsumingRng)
+{
     constexpr auto max_rate = std::numeric_limits<double>::max();
     const std::array rates{max_rate, max_rate};
     std::mt19937_64 rng{7};

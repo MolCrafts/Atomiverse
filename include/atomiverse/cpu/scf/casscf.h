@@ -18,12 +18,16 @@
 #include <vector>
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Stationary closed-shell CASSCF energy and density on an RHF reference.
-struct CASSCFResult {
+struct CASSCFResult
+{
     /// @brief Total CASSCF energy E_CASSCF [Hartree] (nuclear + core + active).
     double e_casscf = 0.0;
     /// @brief Correlation energy e_casscf − E_SCF [Hartree].

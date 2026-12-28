@@ -2,7 +2,8 @@
 
 #include <limits>
 
-namespace ATV::electronic {
+namespace ATV::electronic
+{
 
 /// @brief Prepare collinear GPW PBE densities for a point evaluationwith the XC
 /// density cutoff.
@@ -11,14 +12,18 @@ namespace ATV::electronic {
 #ifdef __CUDACC__
 __host__ __device__
 #endif
-    inline void prepare_gpw_pbe_spin_density(double& alpha, double& beta) {
+    inline void prepare_gpw_pbe_spin_density(double& alpha, double& beta)
+{
     constexpr double floor = 1.0e4 * std::numeric_limits<double>::epsilon();
     constexpr double cutoff = 1.0e-10;
     alpha = alpha < 0.0 ? 0.0 : alpha;
     beta = beta < 0.0 ? 0.0 : beta;
-    if (alpha + beta <= cutoff) {
+    if (alpha + beta <= cutoff)
+    {
         alpha = beta = 0.0;
-    } else {
+    }
+    else
+    {
         alpha = alpha < floor ? floor : alpha;
         beta = beta < floor ? floor : beta;
     }

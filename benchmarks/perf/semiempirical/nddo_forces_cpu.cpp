@@ -22,13 +22,15 @@
 #include "atomiverse/cpu/semiempirical/rm1.h"
 #include "nddo_water.h"
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 namespace se = ATV::cpu::semiempirical;
 
 template <class F>
-void with_cpu_method(std::string_view method, F&& f) {
+void with_cpu_method(std::string_view method, F&& f)
+{
     nddo_water::with_method<se::AM1, se::RM1, se::MNDO, se::PM3>(method, f);
 }
 
@@ -38,16 +40,15 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-forces.cpu-cold",
                   "CPU NDDO forces(): fresh method per call, water clusters",
                   {"am1", "rm1", "mndo", "pm3"},
                   0.03,
-                  1e-5}) {
+                  1e-5})
+{
     nddo_water::require_single_thread(s);
     const int waters = s.size(16);
     auto frame = nddo_water::water_cluster(waters);
     const auto method = nddo_water::method_of(s.variant());
     with_cpu_method(method, [&]<class M>() {
         auto fresh = [] {
-            return std::make_unique<M>(0, 1, nddo_water::kMaxIter,
-                                       nddo_water::kDensityTol,
-                                       nddo_water::kEnergyTolEv);
+            return std::make_unique<M>(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
         };
         s.warmup([&] { fresh()->calc_forces(frame); });
         // Methods are kept until after the samples: destruction is not timed.
@@ -64,22 +65,20 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-forces.cpu-cold",
         s.metric("scf_iterations", iterations, "count");
         if (waters == 1)
             nddo_water::check_pin(s, methods.back()->last_result(), method);
-        nddo_water::check_force_invariants(
-            s, methods.back()->last_result(), frame, [&](cpu::Frame f) {
-                return fresh()->calc_energy(f).total_energy_ev;
-            });
+        nddo_water::check_force_invariants(s, methods.back()->last_result(), frame,
+                                           [&](cpu::Frame f) { return fresh()->calc_energy(f).total_energy_ev; });
     });
 }
 
-ATV_PERF_CASE(s,
-              {"semiempirical.nddo-forces.cpu-warm",
-               Backend::cpu,
-               Scope::steady_loop,
-               "CPU NDDO forces(): one reused method, fixed or moving geometry",
-               {"am1-fixed", "am1-moving", "rm1-fixed", "rm1-moving",
-                "mndo-fixed", "mndo-moving", "pm3-fixed", "pm3-moving"},
-               0.03,
-               1e-5}) {
+ATV_PERF_CASE(s, {"semiempirical.nddo-forces.cpu-warm",
+                  Backend::cpu,
+                  Scope::steady_loop,
+                  "CPU NDDO forces(): one reused method, fixed or moving geometry",
+                  {"am1-fixed", "am1-moving", "rm1-fixed", "rm1-moving", "mndo-fixed", "mndo-moving", "pm3-fixed",
+                   "pm3-moving"},
+                  0.03,
+                  1e-5})
+{
     nddo_water::require_single_thread(s);
     const int waters = s.size(16);
     const BigInt calls = s.steps(20);
@@ -87,8 +86,7 @@ ATV_PERF_CASE(s,
     const bool move = nddo_water::moving(s.variant());
     const auto method = nddo_water::method_of(s.variant());
     with_cpu_method(method, [&]<class M>() {
-        M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol,
-            nddo_water::kEnergyTolEv);
+        M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
         s.warmup([&] {
             for (int i = 0; i < nddo_water::kWarmCalls; ++i)
                 m.calc_forces(frame);
@@ -96,7 +94,8 @@ ATV_PERF_CASE(s,
         int step = 0;
         double iterations = 0;
         s.measure(static_cast<double>(calls), "call", [&] {
-            for (BigInt c = 0; c < calls; ++c) {
+            for (BigInt c = 0; c < calls; ++c)
+            {
                 if (move)
                     nddo_water::moving_geometry(frame, ++step);
                 iterations += m.calc_forces(frame).iterations;
@@ -109,10 +108,8 @@ ATV_PERF_CASE(s,
         auto at = nddo_water::water_cluster(waters);
         if (move)
             nddo_water::moving_geometry(at, step);
-        M cold(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol,
-               nddo_water::kEnergyTolEv);
-        nddo_water::check_twin(s, m.last_result(), cold.calc_forces(at),
-                               nddo_water::kColdRestartWhy);
+        M cold(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
+        nddo_water::check_twin(s, m.last_result(), cold.calc_forces(at), nddo_water::kColdRestartWhy);
     });
 }
 

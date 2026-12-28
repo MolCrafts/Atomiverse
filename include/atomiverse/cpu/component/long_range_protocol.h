@@ -9,24 +9,29 @@
 
 #include "atomiverse/core/precision.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Which half of a split long-range electrostatics method is provided.
-enum class LongRangeRole {
+enum class LongRangeRole
+{
     RealSpace,
     ReciprocalSpace,
 };
 
 /// @brief Charge position map. Equal types denote ordinary atom centres.
-struct ChargeSites {
+struct ChargeSites
+{
     int oxygen = 0, hydrogen = 0;
     double bisector = 0;
     bool operator==(const ChargeSites&) const = default;
 };
 
 /// @brief Build-time metadata for one long-range participant.
-struct LongRangeContract {
+struct LongRangeContract
+{
     LongRangeRole role;
     AccReal alpha;           ///< Shared Ewald splitting parameter [1/Angstrom].
     AccReal real_cutoff = 0; ///< Real-space cutoff [Angstrom], or zero.
@@ -36,7 +41,8 @@ struct LongRangeContract {
 };
 
 /// @brief Opt-in protocol implemented by both halves of split electrostatics.
-class LongRangeParticipant {
+class LongRangeParticipant
+{
   public:
     virtual ~LongRangeParticipant() = default;
 

@@ -13,10 +13,14 @@
 #include <cstddef>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
+namespace internal
+{
 
 /// @brief Anderson-mixed fixed-point iteration for an SCC population vector.
 ///
@@ -32,7 +36,8 @@ namespace internal {
 /// with the spin population m.
 ///
 /// Units: the mixed vector is Mulliken populations [e]; β is dimensionless.
-class ChargeMixer {
+class ChargeMixer
+{
   public:
     /// @brief Fix the damping and history depth of one SCC solve.
     /// @param beta Linear relaxation β ∈ (0,1] (dimensionless).
@@ -50,8 +55,7 @@ class ChargeMixer {
     /// @param x_out Population vector the SCC map produced from it [e].
     /// @return Retained next-input vector [e], valid until next/reset.
     /// @throws std::invalid_argument on empty or mismatched sizes.
-    const std::vector<double>& next(const std::vector<double>& x_in,
-                                    const std::vector<double>& x_out);
+    const std::vector<double>& next(const std::vector<double>& x_in, const std::vector<double>& x_out);
 
   private:
     /// @brief Pulay coefficients for the retained residuals.

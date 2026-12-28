@@ -26,10 +26,12 @@ using namespace ATV::cpu::scf;
 using internal::SapAtomicPotential;
 using internal::SapGuess;
 
-namespace {
+namespace
+{
 
 /// @brief H2O frame (experimental-ish geometry, Å).
-cpu::Frame make_h2o() {
+cpu::Frame make_h2o()
+{
     cpu::Frame frame(3);
     frame.span(kAtom_atomic_number)[0] = 8;
     frame.span(kAtom_x)[0] = 0.0;
@@ -48,7 +50,8 @@ cpu::Frame make_h2o() {
 }
 
 /// @brief Single H atom at the origin.
-cpu::Frame make_h_atom() {
+cpu::Frame make_h_atom()
+{
     cpu::Frame frame(1);
     frame.span(kAtom_atomic_number)[0] = 1;
     frame.span(kAtom_x)[0] = 0.0;
@@ -59,33 +62,33 @@ cpu::Frame make_h_atom() {
 }
 
 /// @brief Tr(P·S).
-double trace_ps(const RealMatrix& P, const RealMatrix& S) {
+double trace_ps(const RealMatrix& P, const RealMatrix& S)
+{
     return xt::sum(P * S)(); // both symmetric
 }
 
 } // namespace
 
-TEST(SapGuess, ConstructorBuildsSymmetricAttractivePotential) {
+TEST(SapGuess, ConstructorBuildsSymmetricAttractivePotential)
+{
     cpu::Frame frame = make_h2o();
     internal::IntegralWorkspace ints{frame, BasisSet::STO3G};
-    const MolecularGrid grid(ints.atoms.data(),
-                             static_cast<int>(ints.atoms.size()),
-                             GridLevel::SG0, 50, 110);
+    const MolecularGrid grid(ints.atoms.data(), static_cast<int>(ints.atoms.size()), GridLevel::SG0, 50, 110);
     SapGuess sg(ints.shells, ints.T, ints.atoms, grid, ints.c2s);
 
-    for (int i = 0; i < ints.n_basis; ++i) {
+    for (int i = 0; i < ints.n_basis; ++i)
+    {
         EXPECT_LT(sg.V(i, i), 0.0) << "attractive on-site potential, AO " << i;
         for (int j = 0; j < ints.n_basis; ++j)
             EXPECT_DOUBLE_EQ(sg.V(i, j), sg.V(j, i));
     }
 }
 
-TEST(SapGuess, ConstructorSetsFockToKineticPlusPotential) {
+TEST(SapGuess, ConstructorSetsFockToKineticPlusPotential)
+{
     cpu::Frame frame = make_h2o();
     internal::IntegralWorkspace ints{frame, BasisSet::STO3G};
-    const MolecularGrid grid(ints.atoms.data(),
-                             static_cast<int>(ints.atoms.size()),
-                             GridLevel::SG0, 50, 110);
+    const MolecularGrid grid(ints.atoms.data(), static_cast<int>(ints.atoms.size()), GridLevel::SG0, 50, 110);
     SapGuess sg(ints.shells, ints.T, ints.atoms, grid, ints.c2s);
 
     // F = T + V exactly.
@@ -94,7 +97,8 @@ TEST(SapGuess, ConstructorSetsFockToKineticPlusPotential) {
             EXPECT_DOUBLE_EQ(sg.F(i, j), ints.T(i, j) + sg.V(i, j));
 }
 
-TEST(SapGuess, ConstructorMatchesHandQuadratureForHydrogenAtom) {
+TEST(SapGuess, ConstructorMatchesHandQuadratureForHydrogenAtom)
+{
     // Single H / STO-3G: one contracted s AO at the nucleus. The quadrature
     // V_00 must match the closed form. With phi^2 = sum_pq d_p d_q
     // exp(-(b_p+b_q) r^2) and the erf-expansion potential
@@ -114,13 +118,13 @@ TEST(SapGuess, ConstructorMatchesHandQuadratureForHydrogenAtom) {
     const double two_pi = 2.0 * M_PI;
     double v_ref = 0.0;
     for (int p = 0; p < sh.n_prim; ++p)
-        for (int q = 0; q < sh.n_prim; ++q) {
+        for (int q = 0; q < sh.n_prim; ++q)
+        {
             const double gamma = sh.alpha[p] + sh.alpha[q];
             const double dd = sh.coeff[p] * sh.coeff[q];
             double term = -static_cast<double>(pot.Z) * two_pi / gamma;
             for (int k = 0; k < pot.n; ++k)
-                term -= pot.coeff[k] * (two_pi / gamma)
-                        * std::sqrt(pot.alpha[k] / (pot.alpha[k] + gamma));
+                term -= pot.coeff[k] * (two_pi / gamma) * std::sqrt(pot.alpha[k] / (pot.alpha[k] + gamma));
             v_ref += dd * term;
         }
     EXPECT_NEAR(sg.V(0, 0), v_ref, 1e-6);
@@ -128,13 +132,12 @@ TEST(SapGuess, ConstructorMatchesHandQuadratureForHydrogenAtom) {
 
 // Spherical H2O/def2-SVP: the guess has the working dimension and its aufbau
 // density holds N electrons; single H/STO-3G: one alpha electron, Tr(PS) = 1.
-TEST(SapGuess, ConstructorGivesFockWhoseAufbauDensityHoldsAllElectrons) {
+TEST(SapGuess, ConstructorGivesFockWhoseAufbauDensityHoldsAllElectrons)
+{
     cpu::Frame frame = make_h2o();
     internal::IntegralWorkspace ints{frame, BasisSet::Def2SVP};
     ASSERT_TRUE(ints.spherical());
-    const MolecularGrid grid(ints.atoms.data(),
-                             static_cast<int>(ints.atoms.size()),
-                             GridLevel::SG0, 50, 110);
+    const MolecularGrid grid(ints.atoms.data(), static_cast<int>(ints.atoms.size()), GridLevel::SG0, 50, 110);
     SapGuess sg(ints.shells, ints.T, ints.atoms, grid, ints.c2s);
     ASSERT_EQ(static_cast<int>(sg.F.shape()[0]), ints.n_basis);
 
@@ -158,11 +161,11 @@ TEST(SapGuess, ConstructorGivesFockWhoseAufbauDensityHoldsAllElectrons) {
     EXPECT_NEAR(trace_ps(h_P, h_ints.S), 1.0, 1e-10);
 }
 
-TEST(SapGuess, ConstructorRejectsUnsupportedElement) {
+TEST(SapGuess, ConstructorRejectsUnsupportedElement)
+{
     cpu::Frame frame = make_h_atom();
     internal::IntegralWorkspace ints{frame, BasisSet::STO3G};
     const MolecularGrid grid(ints.atoms.data(), 1, GridLevel::SG0, 50, 110);
     ints.atoms[0].Z = 200;
-    EXPECT_THROW(SapGuess(ints.shells, ints.T, ints.atoms, grid, ints.c2s),
-                 std::invalid_argument);
+    EXPECT_THROW(SapGuess(ints.shells, ints.T, ints.atoms, grid, ints.c2s), std::invalid_argument);
 }

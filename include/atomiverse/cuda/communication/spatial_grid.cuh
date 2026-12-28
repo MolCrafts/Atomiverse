@@ -16,13 +16,24 @@
 
 #include <array>
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
-class SpatialGrid {
+class SpatialGrid
+{
   public:
     /// Face order matches cpu: 0:-x 1:+x 2:-y 3:+y 4:-z 5:+z.
-    enum Face { MX = 0, PX, MY, PY, MZ, PZ };
+    enum Face
+    {
+        MX = 0,
+        PX,
+        MY,
+        PY,
+        MZ,
+        PZ
+    };
 
     /// @param n_gpus  Number of subdomains (>= 1).
     /// @param Lx,Ly,Lz  Orthorhombic box edge lengths [Angstrom].

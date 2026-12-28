@@ -12,9 +12,12 @@
 
 #include "atomiverse/molpy.hpp"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief One contraction "set" of a Gaussian basis (shared exponents).
 ///
@@ -22,7 +25,8 @@ namespace gpw {
 /// `exps`. The contraction matrix has one row per exponent and one column per
 /// contracted shell, columns ordered by angular momentum then shell index
 /// (s-shells first, then p, then d, ...).
-struct GaussianBasisSet {
+struct GaussianBasisSet
+{
     int n = 0;                ///< principal quantum number label.
     int lmin = 0;             ///< lowest angular momentum in the set.
     int lmax = 0;             ///< highest angular momentum in the set.
@@ -35,29 +39,27 @@ struct GaussianBasisSet {
     int nexp() const { return static_cast<int>(exps.size()); }
 
     /// @brief Contraction coefficient for exponent `iexp`, column `icol`.
-    double coef_at(int iexp, int icol) const {
-        return coef[static_cast<std::size_t>(iexp) * ncoef + icol];
-    }
+    double coef_at(int iexp, int icol) const { return coef[static_cast<std::size_t>(iexp) * ncoef + icol]; }
 
     /// @brief Number of contracted shells for angular momentum `l`.
-    int nshell_l(int l) const {
-        return nshell[static_cast<std::size_t>(l - lmin)];
-    }
+    int nshell_l(int l) const { return nshell[static_cast<std::size_t>(l - lmin)]; }
 };
 
 /// @brief A complete contracted Gaussian basis for one element/name.
-struct GaussianBasis {
-    molrs::Element element; ///< chemical element (molpy enum, Z = value).
-    std::string name;       ///< basis name, e.g. "DZVP-MOLOPT-GTH".
+struct GaussianBasis
+{
+    molrs::Element element;             ///< chemical element (molpy enum, Z = value).
+    std::string name;                   ///< basis name, e.g. "DZVP-MOLOPT-GTH".
     std::vector<GaussianBasisSet> sets; ///< contraction sets.
 
     /// @brief Construct an explicitly supplied basis without a lookup.
     /// @param element Chemical element owning every supplied contraction set.
     /// @param name    Identifier for the supplied basis.
     /// @param sets    Complete contraction-set payload.
-    GaussianBasis(molrs::Element element, std::string name,
-                  std::vector<GaussianBasisSet> sets)
-        : element(element), name(std::move(name)), sets(std::move(sets)) {}
+    GaussianBasis(molrs::Element element, std::string name, std::vector<GaussianBasisSet> sets)
+        : element(element), name(std::move(name)), sets(std::move(sets))
+    {
+    }
 
     /// @brief Look up a published basis set from the in-tree table.
     ///

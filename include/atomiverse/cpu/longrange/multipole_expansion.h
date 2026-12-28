@@ -22,8 +22,10 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/vec3.h"
 
-namespace ATV {
-namespace longrange {
+namespace ATV
+{
+namespace longrange
+{
 
 /// @brief Flat index for complex solid-harmonic coefficient (n, m).
 ///
@@ -69,7 +71,8 @@ std::complex<AccReal> irregular_solid(int n, int m, const Vec3& r);
 ///   Φ(r) = Σ_{n,m} M_n^m · I_n^m(r − centre)
 /// for |r − centre| larger than the cluster radius. Built by #accumulate (P2M)
 /// and/or M2M translation; evaluated by #evaluate (M2P).
-class MultipoleExpansion {
+class MultipoleExpansion
+{
   public:
     /// @param order  Truncation order p ≥ 0 (coefficients through degree p).
     /// @param center Expansion centre [same length unit as positions].
@@ -124,7 +127,8 @@ class MultipoleExpansion {
 ///   Φ(r) = Σ_{n,m} L_n^m · R_n^m(r − centre)
 /// inside a ball free of sources. Filled by M2L/L2L; evaluated by #evaluate
 /// (L2P).
-class LocalExpansion {
+class LocalExpansion
+{
   public:
     /// @param order  Truncation order p ≥ 0.
     /// @param center Expansion centre [length].

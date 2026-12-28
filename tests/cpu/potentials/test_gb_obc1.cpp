@@ -8,22 +8,22 @@
 using namespace ATV;
 using cpu::GbObc1;
 
-TEST(GbObc1, ConstructorRejectsInvalidTablesAndSettings) {
+TEST(GbObc1, ConstructorRejectsInvalidTablesAndSettings)
+{
     atv_test::checkConstructorRejectsInvalidTablesAndSettings<GbObc1>();
 }
-TEST(GbObc1, BuildRejectsNonpositiveOffsetRadius) {
-    atv_test::checkBuildRejectsNonpositiveOffsetRadius<GbObc1>();
-}
-TEST(GbObc1, LaunchRefreshesChargeAndAddsIsolatedSelfEnergy) {
+TEST(GbObc1, BuildRejectsNonpositiveOffsetRadius) { atv_test::checkBuildRejectsNonpositiveOffsetRadius<GbObc1>(); }
+TEST(GbObc1, LaunchRefreshesChargeAndAddsIsolatedSelfEnergy)
+{
     atv_test::checkLaunchRefreshesChargeAndAddsIsolatedSelfEnergy<GbObc1>();
 }
-TEST(GbObc1, LaunchRejectsInvalidParticleData) {
-    atv_test::checkLaunchRejectsInvalidParticleData<GbObc1>();
-}
-TEST(GbObc1, LaunchRejectsPeriodicCutoffBeyondHalfWidth) {
+TEST(GbObc1, LaunchRejectsInvalidParticleData) { atv_test::checkLaunchRejectsInvalidParticleData<GbObc1>(); }
+TEST(GbObc1, LaunchRejectsPeriodicCutoffBeyondHalfWidth)
+{
     atv_test::checkLaunchRejectsPeriodicCutoffBeyondHalfWidth<GbObc1>();
 }
-TEST(GbObc1, LaunchDifferentiatesNeutralScreeningAcrossContainmentAndOverlap) {
+TEST(GbObc1, LaunchDifferentiatesNeutralScreeningAcrossContainmentAndOverlap)
+{
     cpu::Context ctx;
     ctx.units = units::from_style("real");
     cpu::Frame f(2);
@@ -38,7 +38,8 @@ TEST(GbObc1, LaunchDifferentiatesNeutralScreeningAcrossContainmentAndOverlap) {
         gb.launch({ctx, f, 0, 0});
         return gb.ace_energy() + gb.polar_energy();
     };
-    for (double r : {1., 2.5}) {
+    for (double r : {1., 2.5})
+    {
         const double h = 1e-5;
         const double plus = energy(r + h), minus = energy(r - h);
         energy(r);
@@ -50,13 +51,11 @@ TEST(GbObc1, LaunchDifferentiatesNeutralScreeningAcrossContainmentAndOverlap) {
     energy(1);
     // a=1, b=3, r=1. The lower limit is 2, with no extra 1/a-1/2.
     const double psi = 0.125 + (1.5 + 2 * std::log(0.5)) / 8;
-    EXPECT_NEAR(
-        gb.born_radii()[0],
-        1 / (1 - std::tanh(0.8 * psi + 2.909125 * psi * psi * psi) / 1.09),
-        1e-14);
+    EXPECT_NEAR(gb.born_radii()[0], 1 / (1 - std::tanh(0.8 * psi + 2.909125 * psi * psi * psi) / 1.09), 1e-14);
 }
 
-TEST(GbObc1, LaunchExcludesPairAtCutoff) {
+TEST(GbObc1, LaunchExcludesPairAtCutoff)
+{
     cpu::Context ctx;
     ctx.units = units::from_style("real");
     cpu::md::PairList list;

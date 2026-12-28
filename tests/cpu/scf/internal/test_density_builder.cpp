@@ -17,7 +17,8 @@ using namespace ATV;
 using cpu::scf::RealMatrix;
 using cpu::scf::internal::DensityBuilder;
 
-TEST(DensityBuilder, StepBuildsFactorTimesOccupiedProjector) {
+TEST(DensityBuilder, StepBuildsFactorTimesOccupiedProjector)
+{
     // One occupied orbital c0 = (1, 0)^T with the restricted factor 2 ⇒
     // P = 2 · c0 c0^T has a single nonzero entry P(0,0) = 2.
     RealMatrix C = xt::zeros<double>({2, 2});
@@ -31,7 +32,8 @@ TEST(DensityBuilder, StepBuildsFactorTimesOccupiedProjector) {
     EXPECT_NEAR(P(1, 1), 0.0, 1e-12);
 }
 
-TEST(DensityBuilder, StepMirrorsProjectorAcrossPartialBlasTiles) {
+TEST(DensityBuilder, StepMirrorsProjectorAcrossPartialBlasTiles)
+{
     constexpr int n = 39;
     RealMatrix C = xt::zeros<double>({n, n});
     for (int i = 0; i < n; ++i)
@@ -43,7 +45,8 @@ TEST(DensityBuilder, StepMirrorsProjectorAcrossPartialBlasTiles) {
             EXPECT_EQ(P(i, j), P(j, i));
 }
 
-TEST(DensityBuilder, StepReturnsZeroForEmptyOccupation) {
+TEST(DensityBuilder, StepReturnsZeroForEmptyOccupation)
+{
     // n_occ = 0 ⇒ no occupied columns ⇒ P is the zero matrix (e.g. the β
     // channel of a one-electron cation). Edge case: no factor is applied.
     RealMatrix C = xt::eye<double>(3);

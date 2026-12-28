@@ -14,13 +14,18 @@
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
-namespace ATV {
-namespace cpu {
-namespace multiscale {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace multiscale
+{
+namespace internal
+{
 
 /// @brief Resolved link bond (user-frame rows + private-frame H index).
-struct ResolvedLink {
+struct ResolvedLink
+{
     int qm_row = -1; ///< User-frame row of QM host.
     int mm_row = -1; ///< User-frame row of MM partner.
     TagInt qm_tag, mm_tag;
@@ -31,16 +36,16 @@ struct ResolvedLink {
 ///
 /// Not a Component. Allocates the private QM `Frame` once in `build()`;
 /// `refresh()` copies geometry each launch without reallocation.
-class QmSubsystem {
+class QmSubsystem
+{
   public:
     QmSubsystem() = default;
-    explicit QmSubsystem(ColKey<int> mask, bool subtract = false)
-        : mask_(mask), sign_(subtract ? -1.0 : 1.0) {}
+    explicit QmSubsystem(ColKey<int> mask, bool subtract = false) : mask_(mask), sign_(subtract ? -1.0 : 1.0) {}
 
     /// @brief Own an embedding-capable engine (heap-stable address).
-    template <typename E,
-              std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
-    void set_evaluator(E&& e) {
+    template <typename E, std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
+    void set_evaluator(E&& e)
+    {
         auto owned = std::make_unique<std::decay_t<E>>(std::forward<E>(e));
         engine_ = owned.get();
         owned_engine_ = std::move(owned);
@@ -48,7 +53,8 @@ class QmSubsystem {
 
     /// @brief Borrow an embedding-capable engine.
     template <typename E>
-    void set_evaluator_ref(E& e) {
+    void set_evaluator_ref(E& e)
+    {
         owned_engine_.reset();
         engine_ = &e;
     }
@@ -78,8 +84,7 @@ class QmSubsystem {
     ///        When false (mechanical), any `QmEvaluator` is accepted and QM
     ///        charges may be nonzero.
     /// @throws std::runtime_error / invalid_argument on validation failure.
-    void build(const BuildContext& ctx, int mpi_size,
-               bool require_embedding = true);
+    void build(const BuildContext& ctx, int mpi_size, bool require_embedding = true);
 
     /// @brief Per-launch: refresh geometry, collect sites, evaluate, scatter.
     /// @param ctx Parent launch context; only the Frame is replaced for QM.
@@ -87,27 +92,19 @@ class QmSubsystem {
     /// @param accumulate False for a diagnostic energy that cancels exactly.
     void launch(const LaunchContext& ctx, double& e_qm, bool accumulate = true);
 
-    int last_n_links() const {
-        return static_cast<int>(resolved_links_.size());
-    }
+    int last_n_links() const { return static_cast<int>(resolved_links_.size()); }
     int n_qm() const { return n_qm_real_; }
     /// @brief User-frame rows of real QM atoms (valid after build/launch).
     const std::vector<int>& qm_rows() const { return qm_rows_; }
 
     /// @brief Net force residual after scatter [eV/Å] (third-law witness).
-    const std::array<double, 3>& last_force_residual() const {
-        return force_residual_;
-    }
+    const std::array<double, 3>& last_force_residual() const { return force_residual_; }
 
     const Frame* private_frame() const { return qm_frame_.get(); }
     QmEvaluator* engine() const { return engine_; }
 
-    double native_position_to_run(double value) const {
-        return length_to_qm_.inverse(value);
-    }
-    double native_charge_to_run(double value) const {
-        return charge_to_qm_.inverse(value);
-    }
+    double native_position_to_run(double value) const { return length_to_qm_.inverse(value); }
+    double native_charge_to_run(double value) const { return charge_to_qm_.inverse(value); }
 
   private:
     ColKey<int> mask_ = kAtomQm;
@@ -132,8 +129,7 @@ class QmSubsystem {
 
     int n_qm_real_ = 0;
     int n_fqm_ = 0;
-    std::vector<TagInt>
-        qm_tags_; ///< Prepared model order, stable across row moves.
+    std::vector<TagInt> qm_tags_; ///< Prepared model order, stable across row moves.
 
     std::unique_ptr<Frame> qm_frame_;
     std::vector<int> site_user_rows_; ///< User-frame row per collected site.

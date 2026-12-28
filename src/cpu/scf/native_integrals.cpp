@@ -19,15 +19,20 @@
 #include <string>
 #include <xsimd/xsimd.hpp>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace native {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace native
+{
 
 // ── Helpers ───────────────────────────────────────────────────────────
 
 /// Squared distance between two 3D points.
-static inline double dist2(const double a[3], const double b[3]) {
+static inline double dist2(const double a[3], const double b[3])
+{
     double dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
     return dx * dx + dy * dy + dz * dz;
 }
@@ -51,35 +56,36 @@ double boys_fn(int n, double x) { return ATV::boys_fn(n, x); }
 /// Primitive overlap for s-type Gaussians.
 /// <a|b> = (pi/gamma)^{3/2} * exp(-mu * R^2)
 /// where gamma = alpha_a + alpha_b, mu = alpha_a * alpha_b / gamma
-static inline double overlap_primitive(double alpha_a, const double A[3],
-                                       double alpha_b, const double B[3]) {
+static inline double overlap_primitive(double alpha_a, const double A[3], double alpha_b, const double B[3])
+{
     double gamma = alpha_a + alpha_b;
     double mu = alpha_a * alpha_b / gamma;
     double R2 = dist2(A, B);
     return std::pow(units::pi / gamma, 1.5) * std::exp(-mu * R2);
 }
 
-double overlap_ss(const Shell& a, const Shell& b) {
+double overlap_ss(const Shell& a, const Shell& b)
+{
     // S = sum_pq c_p * c_q * <prim_p | prim_q>
     // PERF: unchecked() candidate — 9 iterations for STO-3G
     double S = 0;
     for (int p = 0; p < a.n_prim; ++p)
         for (int q = 0; q < b.n_prim; ++q)
-            S +=
-                a.coeff[p] * b.coeff[q]
-                * overlap_primitive(a.alpha[p], a.center, b.alpha[q], b.center);
+            S += a.coeff[p] * b.coeff[q] * overlap_primitive(a.alpha[p], a.center, b.alpha[q], b.center);
     return S;
 }
 
 // ── Phase 3: Kinetic energy integral (s|T|s) ──────────────────────────
 
-double kinetic_ss(const Shell& a, const Shell& b) {
+double kinetic_ss(const Shell& a, const Shell& b)
+{
     // T_pq = mu * (3 - 2*mu*R^2) * S_pq  for each primitive pair
     // PERF: unchecked() candidate — 9 iterations for STO-3G
     double T = 0;
     double R2 = dist2(a.center, b.center);
     for (int p = 0; p < a.n_prim; ++p)
-        for (int q = 0; q < b.n_prim; ++q) {
+        for (int q = 0; q < b.n_prim; ++q)
+        {
             double gamma = a.alpha[p] + b.alpha[q];
             double mu = a.alpha[p] * b.alpha[q] / gamma;
             double S_pq = std::pow(units::pi / gamma, 1.5) * std::exp(-mu * R2);
@@ -90,7 +96,8 @@ double kinetic_ss(const Shell& a, const Shell& b) {
 
 // ── Phase 4: Nuclear attraction integral (s|V|s) ──────────────────────
 
-double nuclear_ss(const Shell& a, const Shell& b, const Atom* atoms, int natm) {
+double nuclear_ss(const Shell& a, const Shell& b, const Atom* atoms, int natm)
+{
     // V = sum_C (-Z_C) * sum_pq c_p c_q * (2*pi/gamma) * exp(-mu*R^2) * F_0(gamma*|P-C|^2)
     // P = Gaussian product center = (alpha_a * A + alpha_b * B) / gamma
     // PERF: unchecked() candidate — 9 * natm iterations
@@ -98,7 +105,8 @@ double nuclear_ss(const Shell& a, const Shell& b, const Atom* atoms, int natm) {
     double R2_AB = dist2(a.center, b.center);
 
     for (int p = 0; p < a.n_prim; ++p)
-        for (int q = 0; q < b.n_prim; ++q) {
+        for (int q = 0; q < b.n_prim; ++q)
+        {
             double alpha_a = a.alpha[p];
             double alpha_b = b.alpha[q];
             double gamma = alpha_a + alpha_b;
@@ -109,12 +117,11 @@ double nuclear_ss(const Shell& a, const Shell& b, const Atom* atoms, int natm) {
             for (int d = 0; d < 3; ++d)
                 P[d] = (alpha_a * a.center[d] + alpha_b * b.center[d]) / gamma;
 
-            double prefactor = a.coeff[p] * b.coeff[q]
-                               * (2.0 * units::pi / gamma)
-                               * std::exp(-mu * R2_AB);
+            double prefactor = a.coeff[p] * b.coeff[q] * (2.0 * units::pi / gamma) * std::exp(-mu * R2_AB);
 
             // Sum over all nuclei
-            for (int c = 0; c < natm; ++c) {
+            for (int c = 0; c < natm; ++c)
+            {
                 double PC2 = dist2(P, atoms[c].pos);
                 V += prefactor * (-atoms[c].Z) * boys_f0(gamma * PC2);
             }
@@ -124,8 +131,8 @@ double nuclear_ss(const Shell& a, const Shell& b, const Atom* atoms, int natm) {
 
 // ── Phase 5: Two-electron ERI (ss|ss) ─────────────────────────────────
 
-double eri_ssss(const Shell& a, const Shell& b, const Shell& c,
-                const Shell& d) {
+double eri_ssss(const Shell& a, const Shell& b, const Shell& c, const Shell& d)
+{
     // (ab|cd) = sum_pqrs c_p c_q c_r c_s
     //   * 2*pi^{5/2} / (gamma1 * gamma2 * sqrt(gamma1 + gamma2))
     //   * exp(-mu1*R_AB^2 - mu2*R_CD^2)
@@ -142,35 +149,32 @@ double eri_ssss(const Shell& a, const Shell& b, const Shell& c,
     double R2_CD = dist2(c.center, d.center);
 
     for (int p = 0; p < a.n_prim; ++p)
-        for (int q = 0; q < b.n_prim; ++q) {
+        for (int q = 0; q < b.n_prim; ++q)
+        {
             double gamma1 = a.alpha[p] + b.alpha[q];
             double mu1 = a.alpha[p] * b.alpha[q] / gamma1;
             double K_AB = std::exp(-mu1 * R2_AB);
 
             double P[3];
             for (int dd = 0; dd < 3; ++dd)
-                P[dd] = (a.alpha[p] * a.center[dd] + b.alpha[q] * b.center[dd])
-                        / gamma1;
+                P[dd] = (a.alpha[p] * a.center[dd] + b.alpha[q] * b.center[dd]) / gamma1;
 
             for (int r = 0; r < c.n_prim; ++r)
-                for (int s = 0; s < d.n_prim; ++s) {
+                for (int s = 0; s < d.n_prim; ++s)
+                {
                     double gamma2 = c.alpha[r] + d.alpha[s];
                     double mu2 = c.alpha[r] * d.alpha[s] / gamma2;
                     double K_CD = std::exp(-mu2 * R2_CD);
 
                     double Q[3];
                     for (int dd = 0; dd < 3; ++dd)
-                        Q[dd] = (c.alpha[r] * c.center[dd]
-                                 + d.alpha[s] * d.center[dd])
-                                / gamma2;
+                        Q[dd] = (c.alpha[r] * c.center[dd] + d.alpha[s] * d.center[dd]) / gamma2;
 
                     double rho = gamma1 * gamma2 / (gamma1 + gamma2);
                     double PQ2 = dist2(P, Q);
 
-                    result += a.coeff[p] * b.coeff[q] * c.coeff[r] * d.coeff[s]
-                              * 2.0 * std::pow(units::pi, 2.5)
-                              / (gamma1 * gamma2 * std::sqrt(gamma1 + gamma2))
-                              * K_AB * K_CD * boys_f0(rho * PQ2);
+                    result += a.coeff[p] * b.coeff[q] * c.coeff[r] * d.coeff[s] * 2.0 * std::pow(units::pi, 2.5) /
+                              (gamma1 * gamma2 * std::sqrt(gamma1 + gamma2)) * K_AB * K_CD * boys_f0(rho * PQ2);
                 }
         }
     return result;
@@ -186,7 +190,8 @@ double eri_ssss(const Shell& a, const Shell& b, const Shell& c,
 ///
 /// Looks up the `sh.cart`-th tuple produced by `fill_cart_comps(sh.l, …)`.
 /// Cheaper than filling the whole table when only one AO is needed.
-static inline void cart_exponents(const Shell& sh, int a_out[3]) {
+static inline void cart_exponents(const Shell& sh, int a_out[3])
+{
     int table[kMaxNCart][3];
     fill_cart_comps(sh.l, table);
     a_out[0] = table[sh.cart][0];
@@ -211,8 +216,8 @@ static inline void cart_exponents(const Shell& sh, int a_out[3]) {
 /// @param imax   Maximum first index.
 /// @param jmax   Maximum second index.
 /// @param S      Output array of size (imax+1)*(jmax+1).
-static void os_overlap_1d(double PA, double PB, double inv2g, double S00,
-                          int imax, int jmax, double* S) {
+static void os_overlap_1d(double PA, double PB, double inv2g, double S00, int imax, int jmax, double* S)
+{
     const int jstride = jmax + 1;
 
     // Accessor lambda (row = i, col = j)
@@ -222,15 +227,18 @@ static void os_overlap_1d(double PA, double PB, double inv2g, double S00,
     at(0, 0) = S00;
 
     // Build row i=0: S_{0, j+1} = PB * S_{0,j} + inv2g * j * S_{0, j-1}
-    for (int j = 0; j < jmax; ++j) {
+    for (int j = 0; j < jmax; ++j)
+    {
         double prev = (j > 0) ? at(0, j - 1) : 0.0;
         at(0, j + 1) = PB * at(0, j) + inv2g * j * prev;
     }
 
     // Build rows i=1..imax using:
     //   S_{i+1, j} = PA * S_{i,j} + inv2g * (i * S_{i-1,j} + j * S_{i,j-1})
-    for (int i = 0; i < imax; ++i) {
-        for (int j = 0; j <= jmax; ++j) {
+    for (int i = 0; i < imax; ++i)
+    {
+        for (int j = 0; j <= jmax; ++j)
+        {
             double s_im1_j = (i > 0) ? at(i - 1, j) : 0.0;
             double s_i_jm1 = (j > 0) ? at(i, j - 1) : 0.0;
             at(i + 1, j) = PA * at(i, j) + inv2g * (i * s_im1_j + j * s_i_jm1);
@@ -240,16 +248,18 @@ static void os_overlap_1d(double PA, double PB, double inv2g, double S00,
 
 // ── Phase 6: General overlap integral ────────────────────────────────
 
-double overlap(const Shell& a, const Shell& b) {
+double overlap(const Shell& a, const Shell& b)
+{
     int a_ang[3], b_ang[3];
     cart_exponents(a, a_ang);
     cart_exponents(b, b_ang);
 
     double result = 0.0;
-    for (int p = 0; p < a.n_prim; ++p) {
-        for (int q = 0; q < b.n_prim; ++q) {
-            const double prim = overlap_prim_3d(a_ang, b_ang, a.alpha[p],
-                                                a.center, b.alpha[q], b.center);
+    for (int p = 0; p < a.n_prim; ++p)
+    {
+        for (int q = 0; q < b.n_prim; ++q)
+        {
+            const double prim = overlap_prim_3d(a_ang, b_ang, a.alpha[p], a.center, b.alpha[q], b.center);
             result += a.coeff[p] * b.coeff[q] * prim;
         }
     }
@@ -273,7 +283,8 @@ double overlap(const Shell& a, const Shell& b) {
 /// @param beta Exponent of second Gaussian (alpha_b).
 /// @param S    1D overlap table (imax=1, jmax=3), stored as S[i*4+j].
 /// @return 1D kinetic integral.
-static inline double kinetic_1d(int i, int j, double beta, const double* S) {
+static inline double kinetic_1d(int i, int j, double beta, const double* S)
+{
     const int jstride = 4; // jmax+1 = 3+1
 
     // T_1d(i,j) = -(1/2) * [j(j-1)*S(i,j-2) - 2*beta*(2j+1)*S(i,j) + 4*beta^2*S(i,j+2)]
@@ -281,21 +292,21 @@ static inline double kinetic_1d(int i, int j, double beta, const double* S) {
     double s_ijp2 = S[i * jstride + j + 2];
     double s_ijm2 = (j >= 2) ? S[i * jstride + j - 2] : 0.0;
 
-    return -0.5
-           * (j * (j - 1) * s_ijm2 - 2.0 * beta * (2 * j + 1) * s_ij
-              + 4.0 * beta * beta * s_ijp2);
+    return -0.5 * (j * (j - 1) * s_ijm2 - 2.0 * beta * (2 * j + 1) * s_ij + 4.0 * beta * beta * s_ijp2);
 }
 
-double kinetic(const Shell& a, const Shell& b) {
+double kinetic(const Shell& a, const Shell& b)
+{
     int a_ang[3], b_ang[3];
     cart_exponents(a, a_ang);
     cart_exponents(b, b_ang);
 
     double result = 0.0;
-    for (int p = 0; p < a.n_prim; ++p) {
-        for (int q = 0; q < b.n_prim; ++q) {
-            const double prim = kinetic_prim_3d(a_ang, b_ang, a.alpha[p],
-                                                a.center, b.alpha[q], b.center);
+    for (int p = 0; p < a.n_prim; ++p)
+    {
+        for (int q = 0; q < b.n_prim; ++q)
+        {
+            const double prim = kinetic_prim_3d(a_ang, b_ang, a.alpha[p], a.center, b.alpha[q], b.center);
             result += a.coeff[p] * b.coeff[q] * prim;
         }
     }
@@ -312,15 +323,18 @@ double kinetic(const Shell& a, const Shell& b) {
 ///   E coefficients: E^{i,j}_t from Obara-Saika Hermite expansion.
 ///   R integrals:    R^m_{t+1,u,v} = t*R^{m+1}_{t-1,u,v} + PC_x*R^{m+1}_{t,u,v}
 ///                   R^m_{0,0,0}   = (-2*gamma)^m * F_m(gamma*|PC|^2)
-double nuclear(const Shell& a, const Shell& b, const Atom* atoms, int natm) {
+double nuclear(const Shell& a, const Shell& b, const Atom* atoms, int natm)
+{
     int a_ang[3], b_ang[3];
     cart_exponents(a, a_ang);
     cart_exponents(b, b_ang);
 
     double V_total = 0.0;
 
-    for (int p = 0; p < a.n_prim; ++p) {
-        for (int q = 0; q < b.n_prim; ++q) {
+    for (int p = 0; p < a.n_prim; ++p)
+    {
+        for (int q = 0; q < b.n_prim; ++q)
+        {
             const double aa = a.alpha[p];
             const double ab = b.alpha[q];
             const double gamma = aa + ab;
@@ -330,21 +344,23 @@ double nuclear(const Shell& a, const Shell& b, const Atom* atoms, int natm) {
 
             // Gaussian product center
             double P[3], PA[3], PB[3];
-            for (int d = 0; d < 3; ++d) {
+            for (int d = 0; d < 3; ++d)
+            {
                 P[d] = (aa * a.center[d] + ab * b.center[d]) / gamma;
                 PA[d] = P[d] - a.center[d];
                 PB[d] = P[d] - b.center[d];
             }
 
             // Sum over all nuclei
-            for (int c = 0; c < natm; ++c) {
+            for (int c = 0; c < natm; ++c)
+            {
                 double PC[3];
-                for (int d = 0; d < 3; ++d) {
+                for (int d = 0; d < 3; ++d)
+                {
                     PC[d] = P[d] - atoms[c].pos[d];
                 }
 
-                double V_prim =
-                    nuclear_prim(a_ang, b_ang, gamma, PA, PB, PC, K_AB);
+                double V_prim = nuclear_prim(a_ang, b_ang, gamma, PA, PB, PC, K_AB);
                 V_total += a.coeff[p] * b.coeff[q] * (-atoms[c].Z) * V_prim;
             }
         }
@@ -364,11 +380,10 @@ double nuclear(const Shell& a, const Shell& b, const Atom* atoms, int natm) {
 ///   up to F_4.
 ///
 /// @return Primitive ERI value (without contraction coefficients).
-static double eri_prim_md(const int a_ang[3], const int b_ang[3],
-                          const int c_ang[3], const int d_ang[3],
-                          double alpha_a, const double A[3], double alpha_b,
-                          const double B[3], double alpha_c, const double C[3],
-                          double alpha_d, const double D[3]) {
+static double eri_prim_md(const int a_ang[3], const int b_ang[3], const int c_ang[3], const int d_ang[3],
+                          double alpha_a, const double A[3], double alpha_b, const double B[3], double alpha_c,
+                          const double C[3], double alpha_d, const double D[3])
+{
     const double gamma1 = alpha_a + alpha_b;
     const double gamma2 = alpha_c + alpha_d;
     const double delta = gamma1 + gamma2;
@@ -381,7 +396,8 @@ static double eri_prim_md(const int a_ang[3], const int b_ang[3],
     // Gaussian product centers
     double P[3], Q[3], PA[3], PB[3], QC[3], QD[3], PQ[3];
     double R2_AB = 0.0, R2_CD = 0.0, PQ2 = 0.0;
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         P[d] = (alpha_a * A[d] + alpha_b * B[d]) / gamma1;
         Q[d] = (alpha_c * C[d] + alpha_d * D[d]) / gamma2;
         PA[d] = P[d] - A[d];
@@ -401,9 +417,7 @@ static double eri_prim_md(const int a_ang[3], const int b_ang[3],
     const double T = rho * PQ2;
 
     // Prefactor: 2*pi^{5/2} / (gamma1 * gamma2 * sqrt(delta))
-    const double prefactor = 2.0 * std::pow(units::pi, 2.5)
-                             / (gamma1 * gamma2 * std::sqrt(delta)) * K_AB
-                             * K_CD;
+    const double prefactor = 2.0 * std::pow(units::pi, 2.5) / (gamma1 * gamma2 * std::sqrt(delta)) * K_AB * K_CD;
 
     // Angular momentum totals per direction
     const int Lx1 = a_ang[0] + b_ang[0]; // bra x angular momentum
@@ -416,27 +430,36 @@ static double eri_prim_md(const int a_ang[3], const int b_ang[3],
 
     // Boys functions F_m(T) for m = 0..Ltot (max 4)
     double Fm[5]; // max Ltot = 4
-    for (int m = 0; m <= Ltot; ++m) {
+    for (int m = 0; m <= Ltot; ++m)
+    {
         Fm[m] = boys_fn(m, T);
     }
 
     // E coefficients for bra pair (a,b) in each direction
     // E1[d][t] for t = 0..Lx1 (or Ly1, Lz1)
     double E1[3][3]; // E^{a_d, b_d}_t for bra, max t = 2
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         E1[d][0] = E1[d][1] = E1[d][2] = 0.0;
         const int ai = a_ang[d];
         const int bj = b_ang[d];
 
-        if (ai == 0 && bj == 0) {
+        if (ai == 0 && bj == 0)
+        {
             E1[d][0] = 1.0;
-        } else if (ai == 1 && bj == 0) {
+        }
+        else if (ai == 1 && bj == 0)
+        {
             E1[d][0] = PA[d];
             E1[d][1] = inv2g1;
-        } else if (ai == 0 && bj == 1) {
+        }
+        else if (ai == 0 && bj == 1)
+        {
             E1[d][0] = PB[d];
             E1[d][1] = inv2g1;
-        } else { // ai == 1, bj == 1
+        }
+        else
+        { // ai == 1, bj == 1
             E1[d][0] = PA[d] * PB[d] + inv2g1;
             E1[d][1] = inv2g1 * (PA[d] + PB[d]);
             E1[d][2] = inv2g1 * inv2g1;
@@ -445,20 +468,28 @@ static double eri_prim_md(const int a_ang[3], const int b_ang[3],
 
     // E coefficients for ket pair (c,d)
     double E2[3][3]; // E^{c_d, d_d}_t for ket, max t = 2
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         E2[d][0] = E2[d][1] = E2[d][2] = 0.0;
         const int ci = c_ang[d];
         const int dj = d_ang[d];
 
-        if (ci == 0 && dj == 0) {
+        if (ci == 0 && dj == 0)
+        {
             E2[d][0] = 1.0;
-        } else if (ci == 1 && dj == 0) {
+        }
+        else if (ci == 1 && dj == 0)
+        {
             E2[d][0] = QC[d];
             E2[d][1] = inv2g2;
-        } else if (ci == 0 && dj == 1) {
+        }
+        else if (ci == 0 && dj == 1)
+        {
             E2[d][0] = QD[d];
             E2[d][1] = inv2g2;
-        } else { // ci == 1, dj == 1
+        }
+        else
+        { // ci == 1, dj == 1
             E2[d][0] = QC[d] * QD[d] + inv2g2;
             E2[d][1] = inv2g2 * (QC[d] + QD[d]);
             E2[d][2] = inv2g2 * inv2g2;
@@ -491,7 +522,8 @@ static double eri_prim_md(const int a_ang[3], const int b_ang[3],
     // Initialize: R^m_{0,0,0} for m = 0..Ltot
     double neg2rho = -2.0 * rho;
     double neg2rho_pow = 1.0;
-    for (int m = 0; m <= Ltot; ++m) {
+    for (int m = 0; m <= Ltot; ++m)
+    {
         R_tab[m][0][0][0] = neg2rho_pow * Fm[m];
         neg2rho_pow *= neg2rho;
     }
@@ -499,35 +531,44 @@ static double eri_prim_md(const int a_ang[3], const int b_ang[3],
     // Build R^m for m = Ltot-1 down to 0.
     // At each m, compute all R^m_{t,u,v} with t+u+v <= Ltot-m.
     // Three passes per level: x-pass (u=v=0), y-pass (v=0), z-pass.
-    for (int m = Ltot - 1; m >= 0; --m) {
+    for (int m = Ltot - 1; m >= 0; --m)
+    {
         const int max_tuv = Ltot - m;
 
         // x-pass: R^m_{t,0,0} = (t-1)*R^{m+1}_{t-2,0,0} + PQ_x*R^{m+1}_{t-1,0,0}
-        for (int t = 1; t <= max_tuv && t <= Rx_max; ++t) {
+        for (int t = 1; t <= max_tuv && t <= Rx_max; ++t)
+        {
             R_tab[m][t][0][0] = PQ[0] * R_tab[m + 1][t - 1][0][0];
-            if (t >= 2) {
+            if (t >= 2)
+            {
                 R_tab[m][t][0][0] += (t - 1) * R_tab[m + 1][t - 2][0][0];
             }
         }
 
         // y-pass: R^m_{t,u,0} for u >= 1
-        for (int t = 0; t <= Rx_max && t <= max_tuv; ++t) {
-            for (int u = 1; u <= Ry_max && t + u <= max_tuv; ++u) {
+        for (int t = 0; t <= Rx_max && t <= max_tuv; ++t)
+        {
+            for (int u = 1; u <= Ry_max && t + u <= max_tuv; ++u)
+            {
                 R_tab[m][t][u][0] = PQ[1] * R_tab[m + 1][t][u - 1][0];
-                if (u >= 2) {
+                if (u >= 2)
+                {
                     R_tab[m][t][u][0] += (u - 1) * R_tab[m + 1][t][u - 2][0];
                 }
             }
         }
 
         // z-pass: build R^m_{t, u, v} for v >= 1
-        for (int t = 0; t <= Rx_max && t <= max_tuv; ++t) {
-            for (int u = 0; u <= Ry_max && t + u <= max_tuv; ++u) {
-                for (int v = 1; v <= Rz_max && t + u + v <= max_tuv; ++v) {
+        for (int t = 0; t <= Rx_max && t <= max_tuv; ++t)
+        {
+            for (int u = 0; u <= Ry_max && t + u <= max_tuv; ++u)
+            {
+                for (int v = 1; v <= Rz_max && t + u + v <= max_tuv; ++v)
+                {
                     R_tab[m][t][u][v] = PQ[2] * R_tab[m + 1][t][u][v - 1];
-                    if (v >= 2) {
-                        R_tab[m][t][u][v] +=
-                            (v - 1) * R_tab[m + 1][t][u][v - 2];
+                    if (v >= 2)
+                    {
+                        R_tab[m][t][u][v] += (v - 1) * R_tab[m + 1][t][u][v - 2];
                     }
                 }
             }
@@ -541,22 +582,26 @@ static double eri_prim_md(const int a_ang[3], const int b_ang[3],
     //           (-1)^{tau+nu+phi} * R^0_{t+tau, u+nu, v+phi}
 
     double eri_val = 0.0;
-    for (int t = 0; t <= Lx1; ++t) {
-        for (int u = 0; u <= Ly1; ++u) {
-            for (int v = 0; v <= Lz1; ++v) {
+    for (int t = 0; t <= Lx1; ++t)
+    {
+        for (int u = 0; u <= Ly1; ++u)
+        {
+            for (int v = 0; v <= Lz1; ++v)
+            {
                 const double e1_tuv = E1[0][t] * E1[1][u] * E1[2][v];
                 if (e1_tuv == 0.0)
                     continue;
-                for (int tau = 0; tau <= Lx2; ++tau) {
-                    for (int nu = 0; nu <= Ly2; ++nu) {
-                        for (int phi = 0; phi <= Lz2; ++phi) {
-                            const double e2_tnp =
-                                E2[0][tau] * E2[1][nu] * E2[2][phi];
+                for (int tau = 0; tau <= Lx2; ++tau)
+                {
+                    for (int nu = 0; nu <= Ly2; ++nu)
+                    {
+                        for (int phi = 0; phi <= Lz2; ++phi)
+                        {
+                            const double e2_tnp = E2[0][tau] * E2[1][nu] * E2[2][phi];
                             if (e2_tnp == 0.0)
                                 continue;
                             int sign = ((tau + nu + phi) & 1) ? -1 : 1;
-                            eri_val += e1_tuv * e2_tnp * sign
-                                       * R_tab[0][t + tau][u + nu][v + phi];
+                            eri_val += e1_tuv * e2_tnp * sign * R_tab[0][t + tau][u + nu][v + phi];
                         }
                     }
                 }
@@ -567,7 +612,8 @@ static double eri_prim_md(const int a_ang[3], const int b_ang[3],
     return prefactor * eri_val;
 }
 
-double eri(const Shell& a, const Shell& b, const Shell& c, const Shell& d) {
+double eri(const Shell& a, const Shell& b, const Shell& c, const Shell& d)
+{
     int a_ang[3], b_ang[3], c_ang[3], d_ang[3];
     cart_exponents(a, a_ang);
     cart_exponents(b, b_ang);
@@ -583,14 +629,17 @@ double eri(const Shell& a, const Shell& b, const Shell& c, const Shell& d) {
     auto prim = (Lmax <= 1) ? eri_prim_md : eri_prim;
 
     double result = 0.0;
-    for (int p = 0; p < a.n_prim; ++p) {
-        for (int q = 0; q < b.n_prim; ++q) {
-            for (int r = 0; r < c.n_prim; ++r) {
-                for (int s = 0; s < d.n_prim; ++s) {
-                    result += a.coeff[p] * b.coeff[q] * c.coeff[r] * d.coeff[s]
-                              * prim(a_ang, b_ang, c_ang, d_ang, a.alpha[p],
-                                     a.center, b.alpha[q], b.center, c.alpha[r],
-                                     c.center, d.alpha[s], d.center);
+    for (int p = 0; p < a.n_prim; ++p)
+    {
+        for (int q = 0; q < b.n_prim; ++q)
+        {
+            for (int r = 0; r < c.n_prim; ++r)
+            {
+                for (int s = 0; s < d.n_prim; ++s)
+                {
+                    result += a.coeff[p] * b.coeff[q] * c.coeff[r] * d.coeff[s] *
+                              prim(a_ang, b_ang, c_ang, d_ang, a.alpha[p], a.center, b.alpha[q], b.center, c.alpha[r],
+                                   c.center, d.alpha[s], d.center);
                 }
             }
         }
@@ -602,15 +651,17 @@ double eri(const Shell& a, const Shell& b, const Shell& c, const Shell& d) {
 // General primitive functions (l up to 2 per component for derivatives)
 // ═══════════════════════════════════════════════════════════════════════
 
-double overlap_prim_3d(const int a_ang[3], const int b_ang[3], double alpha_a,
-                       const double A[3], double alpha_b, const double B[3]) {
+double overlap_prim_3d(const int a_ang[3], const int b_ang[3], double alpha_a, const double A[3], double alpha_b,
+                       const double B[3])
+{
     const double gamma = alpha_a + alpha_b;
     const double mu = alpha_a * alpha_b / gamma;
     const double inv2g = 0.5 / gamma;
     const double sqrt_pi_g = std::sqrt(units::pi / gamma);
 
     double result = 1.0;
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         const double dd = A[d] - B[d];
         const double Pd = (alpha_a * A[d] + alpha_b * B[d]) / gamma;
         const double PA = Pd - A[d];
@@ -622,8 +673,7 @@ double overlap_prim_3d(const int a_ang[3], const int b_ang[3], double alpha_a,
         // max entry is (kMaxLOrbital+1)*(kMaxLOrbital+1) = 4*4 = 16 for kMaxLOrbital=2.
         const int imax = a_ang[d];
         const int jmax = b_ang[d];
-        constexpr int kMaxOverlapCells =
-            (kMaxLOrbital + 2) * (kMaxLOrbital + 2);
+        constexpr int kMaxOverlapCells = (kMaxLOrbital + 2) * (kMaxLOrbital + 2);
         double S[kMaxOverlapCells];
         os_overlap_1d(PA, PB, inv2g, S00, imax, jmax, S);
 
@@ -632,8 +682,9 @@ double overlap_prim_3d(const int a_ang[3], const int b_ang[3], double alpha_a,
     return result;
 }
 
-double kinetic_prim_3d(const int a_ang[3], const int b_ang[3], double alpha_a,
-                       const double A[3], double alpha_b, const double B[3]) {
+double kinetic_prim_3d(const int a_ang[3], const int b_ang[3], double alpha_a, const double A[3], double alpha_b,
+                       const double B[3])
+{
     const double gamma = alpha_a + alpha_b;
     const double mu = alpha_a * alpha_b / gamma;
     const double inv2g = 0.5 / gamma;
@@ -644,13 +695,14 @@ double kinetic_prim_3d(const int a_ang[3], const int b_ang[3], double alpha_a,
     // imax = max(a_ang[d]) across all d, jmax = max(b_ang[d]) + 2.
     int imax_all = a_ang[0];
     int jmax_base = b_ang[0];
-    for (int d = 1; d < 3; ++d) {
+    for (int d = 1; d < 3; ++d)
+    {
         if (a_ang[d] > imax_all)
             imax_all = a_ang[d];
         if (b_ang[d] > jmax_base)
             jmax_base = b_ang[d];
     }
-    const int im = imax_all; // max kMaxLOrbital+2 = 5 (2nd-derivative bump)
+    const int im = imax_all;      // max kMaxLOrbital+2 = 5 (2nd-derivative bump)
     const int jm = jmax_base + 2; // max kMaxLOrbital+2 = 5
     const int jstride = jm + 1;   // max 6
 
@@ -663,7 +715,8 @@ double kinetic_prim_3d(const int a_ang[3], const int b_ang[3], double alpha_a,
     double Sd[3][kMaxKineticCells];
     double S1d[3];
 
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         const double dd = A[d] - B[d];
         const double Pd = (alpha_a * A[d] + alpha_b * B[d]) / gamma;
         const double PA = Pd - A[d];
@@ -676,7 +729,8 @@ double kinetic_prim_3d(const int a_ang[3], const int b_ang[3], double alpha_a,
 
     // T_3D = sum_d { T_1d(a_d, b_d) * product_{e!=d} S_1d(a_e, b_e) }
     double prim_kin = 0.0;
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         const int i = a_ang[d];
         const int j = b_ang[d];
         const double beta = alpha_b;
@@ -685,13 +739,11 @@ double kinetic_prim_3d(const int a_ang[3], const int b_ang[3], double alpha_a,
         double s_ijp2 = Sd[d][i * jstride + j + 2];
         double s_ijm2 = (j >= 2) ? Sd[d][i * jstride + j - 2] : 0.0;
 
-        double T1d_val =
-            -0.5
-            * (j * (j - 1) * s_ijm2 - 2.0 * beta * (2 * j + 1) * s_ij
-               + 4.0 * beta * beta * s_ijp2);
+        double T1d_val = -0.5 * (j * (j - 1) * s_ijm2 - 2.0 * beta * (2 * j + 1) * s_ij + 4.0 * beta * beta * s_ijp2);
 
         double other = 1.0;
-        for (int e = 0; e < 3; ++e) {
+        for (int e = 0; e < 3; ++e)
+        {
             if (e != d)
                 other *= S1d[e];
         }
@@ -725,24 +777,23 @@ inline constexpr int kMDEIDim = kMaxLOrbital + 3; // 6 for f-shells
 /// @details Supports ai, bj up to kDerivL = kMaxLOrbital + 1 to accommodate the
 ///   gradient path which raises one center's angular by +1. Output is
 ///   populated for t = 0..ai+bj; entries past that are zero.
-static void md_e_coeffs(int ai, int bj, double PA, double PB, double inv2g,
-                        double E[kMDEDim]) {
-    if (ai < 0 || bj < 0 || ai >= kMDEIDim || bj >= kMDEIDim
-        || ai + bj >= kMDEDim)
-        throw std::runtime_error(
-            "md_e_coeffs: angular momentum ai=" + std::to_string(ai)
-            + " bj=" + std::to_string(bj)
-            + " exceeds the Hermite E buffer (pVp nuclear gradient)");
+static void md_e_coeffs(int ai, int bj, double PA, double PB, double inv2g, double E[kMDEDim])
+{
+    if (ai < 0 || bj < 0 || ai >= kMDEIDim || bj >= kMDEIDim || ai + bj >= kMDEDim)
+        throw std::runtime_error("md_e_coeffs: angular momentum ai=" + std::to_string(ai) +
+                                 " bj=" + std::to_string(bj) + " exceeds the Hermite E buffer (pVp nuclear gradient)");
     for (int t = 0; t < kMDEDim; ++t)
         E[t] = 0.0;
 
     // Raise A first, then B. Ascending t leaves the upper neighbour
     // untouched and only the preceding coefficient needs to be saved.
     E[0] = 1.0;
-    for (int level = 1; level <= ai + bj; ++level) {
+    for (int level = 1; level <= ai + bj; ++level)
+    {
         const double shift = level <= ai ? PA : PB;
         double previous = 0.0;
-        for (int t = 0; t <= level; ++t) {
+        for (int t = 0; t <= level; ++t)
+        {
             const double current = E[t];
             const double next = t + 1 < level ? E[t + 1] : 0.0;
             E[t] = inv2g * previous + shift * current + (t + 1) * next;
@@ -751,9 +802,9 @@ static void md_e_coeffs(int ai, int bj, double PA, double PB, double inv2g,
     }
 }
 
-double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
-                    const double PA[3], const double PB[3], const double PC[3],
-                    double K_AB) {
+double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma, const double PA[3], const double PB[3],
+                    const double PC[3], double K_AB)
+{
     const double inv2g = 0.5 / gamma;
     const double prefactor = 2.0 * units::pi / gamma * K_AB;
     const double PC2 = PC[0] * PC[0] + PC[1] * PC[1] + PC[2] * PC[2];
@@ -773,23 +824,23 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
     constexpr int kRDim = 2 * kMaxLOrbital + 4;
 
     if (Ltot >= kRDim || Lx >= kRDim || Ly >= kRDim || Lz >= kRDim)
-        throw std::runtime_error(
-            "nuclear_prim: angular momentum Ltot=" + std::to_string(Ltot)
-            + " exceeds the Hermite buffer (kRDim=" + std::to_string(kRDim)
-            + ")");
+        throw std::runtime_error("nuclear_prim: angular momentum Ltot=" + std::to_string(Ltot) +
+                                 " exceeds the Hermite buffer (kRDim=" + std::to_string(kRDim) + ")");
 
     if (K_AB == 0.0)
         return 0.0;
 
     // Boys functions F_m for m = 0..Ltot
     double Fm[kRDim];
-    for (int m = 0; m <= Ltot; ++m) {
+    for (int m = 0; m <= Ltot; ++m)
+    {
         Fm[m] = boys_fn(m, T);
     }
 
     // E coefficients for each direction
     double E[3][kMDEDim];
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         md_e_coeffs(a_ang[d], b_ang[d], PA[d], PB[d], inv2g, E[d]);
     }
 
@@ -797,7 +848,8 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
     double R000[kRDim];
     double neg2g = -2.0 * gamma;
     double neg2g_pow = 1.0;
-    for (int m = 0; m <= Ltot; ++m) {
+    for (int m = 0; m <= Ltot; ++m)
+    {
         R000[m] = neg2g_pow * Fm[m];
         neg2g_pow *= neg2g;
     }
@@ -809,22 +861,26 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
     // so the two alternating layers need no clearing between primitives.
     double R_tab[2][kRDim][kRDim][kRDim];
     R_tab[Ltot % 2][0][0][0] = R000[Ltot];
-    for (int m = Ltot - 1; m >= 0; --m) {
+    for (int m = Ltot - 1; m >= 0; --m)
+    {
         auto& current = R_tab[m % 2];
         const auto& next = R_tab[(m + 1) % 2];
         current[0][0][0] = R000[m];
         const int max_tuv = Ltot - m;
 
         // x-pass
-        for (int t = 1; t <= Lx && t <= max_tuv; ++t) {
+        for (int t = 1; t <= Lx && t <= max_tuv; ++t)
+        {
             current[t][0][0] = PC[0] * next[t - 1][0][0];
             if (t >= 2)
                 current[t][0][0] += (t - 1) * next[t - 2][0][0];
         }
 
         // y-pass
-        for (int t = 0; t <= Lx && t <= max_tuv; ++t) {
-            for (int u = 1; u <= Ly && t + u <= max_tuv; ++u) {
+        for (int t = 0; t <= Lx && t <= max_tuv; ++t)
+        {
+            for (int u = 1; u <= Ly && t + u <= max_tuv; ++u)
+            {
                 current[t][u][0] = PC[1] * next[t][u - 1][0];
                 if (u >= 2)
                     current[t][u][0] += (u - 1) * next[t][u - 2][0];
@@ -832,9 +888,12 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
         }
 
         // z-pass
-        for (int t = 0; t <= Lx && t <= max_tuv; ++t) {
-            for (int u = 0; u <= Ly && t + u <= max_tuv; ++u) {
-                for (int v = 1; v <= Lz && t + u + v <= max_tuv; ++v) {
+        for (int t = 0; t <= Lx && t <= max_tuv; ++t)
+        {
+            for (int u = 0; u <= Ly && t + u <= max_tuv; ++u)
+            {
+                for (int v = 1; v <= Lz && t + u + v <= max_tuv; ++v)
+                {
                     current[t][u][v] = PC[2] * next[t][u][v - 1];
                     if (v >= 2)
                         current[t][u][v] += (v - 1) * next[t][u][v - 2];
@@ -845,9 +904,12 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
 
     // Compute V = prefactor * sum_{t,u,v} E_x[t] * E_y[u] * E_z[v] * R^0[t][u][v]
     double V = 0.0;
-    for (int t = 0; t <= Lx; ++t) {
-        for (int u = 0; u <= Ly; ++u) {
-            for (int v = 0; v <= Lz; ++v) {
+    for (int t = 0; t <= Lx; ++t)
+    {
+        for (int u = 0; u <= Ly; ++u)
+        {
+            for (int v = 0; v <= Lz; ++v)
+            {
                 V += E[0][t] * E[1][u] * E[2][v] * R_tab[0][t][u][v];
             }
         }
@@ -856,10 +918,10 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
     return prefactor * V;
 }
 
-double eri_prim(const int a_ang[3], const int b_ang[3], const int c_ang[3],
-                const int d_ang[3], double alpha_a, const double A[3],
-                double alpha_b, const double B[3], double alpha_c,
-                const double C[3], double alpha_d, const double D[3]) {
+double eri_prim(const int a_ang[3], const int b_ang[3], const int c_ang[3], const int d_ang[3], double alpha_a,
+                const double A[3], double alpha_b, const double B[3], double alpha_c, const double C[3], double alpha_d,
+                const double D[3])
+{
     const double gamma1 = alpha_a + alpha_b;
     const double gamma2 = alpha_c + alpha_d;
     const double delta = gamma1 + gamma2;
@@ -872,7 +934,8 @@ double eri_prim(const int a_ang[3], const int b_ang[3], const int c_ang[3],
     // Gaussian product centers
     double P[3], Q[3], PA[3], PB[3], QC[3], QD[3], PQ[3];
     double R2_AB = 0.0, R2_CD = 0.0, PQ2 = 0.0;
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         P[d] = (alpha_a * A[d] + alpha_b * B[d]) / gamma1;
         Q[d] = (alpha_c * C[d] + alpha_d * D[d]) / gamma2;
         PA[d] = P[d] - A[d];
@@ -892,9 +955,7 @@ double eri_prim(const int a_ang[3], const int b_ang[3], const int c_ang[3],
     const double T = rho * PQ2;
 
     // Prefactor: 2*pi^{5/2} / (gamma1 * gamma2 * sqrt(delta))
-    const double prefactor = 2.0 * std::pow(units::pi, 2.5)
-                             / (gamma1 * gamma2 * std::sqrt(delta)) * K_AB
-                             * K_CD;
+    const double prefactor = 2.0 * std::pow(units::pi, 2.5) / (gamma1 * gamma2 * std::sqrt(delta)) * K_AB * K_CD;
 
     // Angular momentum totals per direction. Derivative path raises one
     // of a/b/c/d on one axis by +1, so per-pair Lxi may reach kDerivL+kMaxLOrbital
@@ -913,19 +974,22 @@ double eri_prim(const int a_ang[3], const int b_ang[3], const int c_ang[3],
 
     // Boys functions F_m(T) for m = 0..Ltot
     double Fm[kERIRDim];
-    for (int m = 0; m <= Ltot; ++m) {
+    for (int m = 0; m <= Ltot; ++m)
+    {
         Fm[m] = boys_fn(m, T);
     }
 
     // E coefficients for bra pair (a,b)
     double E1[3][kMDEDim];
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         md_e_coeffs(a_ang[d], b_ang[d], PA[d], PB[d], inv2g1, E1[d]);
     }
 
     // E coefficients for ket pair (c,d)
     double E2[3][kMDEDim];
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         md_e_coeffs(c_ang[d], d_ang[d], QC[d], QD[d], inv2g2, E2[d]);
     }
 
@@ -940,36 +1004,43 @@ double eri_prim(const int a_ang[3], const int b_ang[3], const int c_ang[3],
     // Initialize: R^m_{0,0,0}
     double neg2rho = -2.0 * rho;
     double neg2rho_pow = 1.0;
-    for (int m = 0; m <= Ltot; ++m) {
+    for (int m = 0; m <= Ltot; ++m)
+    {
         R_tab[m][0][0][0] = neg2rho_pow * Fm[m];
         neg2rho_pow *= neg2rho;
     }
 
     // Build R^m for m = Ltot-1 down to 0
-    for (int m = Ltot - 1; m >= 0; --m) {
+    for (int m = Ltot - 1; m >= 0; --m)
+    {
         const int max_tuv = Ltot - m;
 
-        for (int t = 1; t <= Rx_max && t <= max_tuv; ++t) {
+        for (int t = 1; t <= Rx_max && t <= max_tuv; ++t)
+        {
             R_tab[m][t][0][0] = PQ[0] * R_tab[m + 1][t - 1][0][0];
             if (t >= 2)
                 R_tab[m][t][0][0] += (t - 1) * R_tab[m + 1][t - 2][0][0];
         }
 
-        for (int t = 0; t <= Rx_max && t <= max_tuv; ++t) {
-            for (int u = 1; u <= Ry_max && t + u <= max_tuv; ++u) {
+        for (int t = 0; t <= Rx_max && t <= max_tuv; ++t)
+        {
+            for (int u = 1; u <= Ry_max && t + u <= max_tuv; ++u)
+            {
                 R_tab[m][t][u][0] = PQ[1] * R_tab[m + 1][t][u - 1][0];
                 if (u >= 2)
                     R_tab[m][t][u][0] += (u - 1) * R_tab[m + 1][t][u - 2][0];
             }
         }
 
-        for (int t = 0; t <= Rx_max && t <= max_tuv; ++t) {
-            for (int u = 0; u <= Ry_max && t + u <= max_tuv; ++u) {
-                for (int v = 1; v <= Rz_max && t + u + v <= max_tuv; ++v) {
+        for (int t = 0; t <= Rx_max && t <= max_tuv; ++t)
+        {
+            for (int u = 0; u <= Ry_max && t + u <= max_tuv; ++u)
+            {
+                for (int v = 1; v <= Rz_max && t + u + v <= max_tuv; ++v)
+                {
                     R_tab[m][t][u][v] = PQ[2] * R_tab[m + 1][t][u][v - 1];
                     if (v >= 2)
-                        R_tab[m][t][u][v] +=
-                            (v - 1) * R_tab[m + 1][t][u][v - 2];
+                        R_tab[m][t][u][v] += (v - 1) * R_tab[m + 1][t][u][v - 2];
                 }
             }
         }
@@ -977,22 +1048,26 @@ double eri_prim(const int a_ang[3], const int b_ang[3], const int c_ang[3],
 
     // Compute ERI
     double eri_val = 0.0;
-    for (int t = 0; t <= Lx1; ++t) {
-        for (int u = 0; u <= Ly1; ++u) {
-            for (int v = 0; v <= Lz1; ++v) {
+    for (int t = 0; t <= Lx1; ++t)
+    {
+        for (int u = 0; u <= Ly1; ++u)
+        {
+            for (int v = 0; v <= Lz1; ++v)
+            {
                 const double e1_tuv = E1[0][t] * E1[1][u] * E1[2][v];
                 if (e1_tuv == 0.0)
                     continue;
-                for (int tau = 0; tau <= Lx2; ++tau) {
-                    for (int nu = 0; nu <= Ly2; ++nu) {
-                        for (int phi = 0; phi <= Lz2; ++phi) {
-                            const double e2_tnp =
-                                E2[0][tau] * E2[1][nu] * E2[2][phi];
+                for (int tau = 0; tau <= Lx2; ++tau)
+                {
+                    for (int nu = 0; nu <= Ly2; ++nu)
+                    {
+                        for (int phi = 0; phi <= Lz2; ++phi)
+                        {
+                            const double e2_tnp = E2[0][tau] * E2[1][nu] * E2[2][phi];
                             if (e2_tnp == 0.0)
                                 continue;
                             int sign = ((tau + nu + phi) & 1) ? -1 : 1;
-                            eri_val += e1_tuv * e2_tnp * sign
-                                       * R_tab[0][t + tau][u + nu][v + phi];
+                            eri_val += e1_tuv * e2_tnp * sign * R_tab[0][t + tau][u + nu][v + phi];
                         }
                     }
                 }
@@ -1019,7 +1094,8 @@ double eri_prim(const int a_ang[3], const int b_ang[3], const int c_ang[3],
 
 // Coefficients already include physical primitive normalization; keep that
 // convention and the caller's additive Cartesian output unchanged.
-void overlap_block(const ShellBlock& A, const ShellBlock& B, double* out) {
+void overlap_block(const ShellBlock& A, const ShellBlock& B, double* out)
+{
     int a_ang[kMaxNCart][3], b_ang[kMaxNCart][3];
     fill_cart_comps(A.l, a_ang);
     fill_cart_comps(B.l, b_ang);
@@ -1033,11 +1109,11 @@ void overlap_block(const ShellBlock& A, const ShellBlock& B, double* out) {
         for (int j = 0; j < B.n_cart; ++j)
             for (int d = 0; d < 3; ++d)
                 idx[d][i * B.n_cart + j] =
-                    base_a ? a_ang[i][d] + stride * b_ang[j][d]
-                           : b_ang[j][d] + stride * a_ang[i][d];
+                    base_a ? a_ang[i][d] + stride * b_ang[j][d] : b_ang[j][d] + stride * a_ang[i][d];
     double delta[3];
     double rr = 0;
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         delta[d] = A.center[d] - B.center[d];
         rr += delta[d] * delta[d];
     }
@@ -1045,16 +1121,20 @@ void overlap_block(const ShellBlock& A, const ShellBlock& B, double* out) {
     // Omitting screening for eij<=20 is conservative, not a distance cutoff.
     double log_rr = 0;
     bool have_bound = false;
-    for (int q = 0; q < B.n_prim; ++q) {
-        for (int p = 0; p < A.n_prim; ++p) {
+    for (int q = 0; q < B.n_prim; ++q)
+    {
+        for (int p = 0; p < A.n_prim; ++p)
+        {
             const double cpq = A.coeff[p] * B.coeff[q];
             if (cpq == 0)
                 continue;
             const double aa = A.alpha[p], ab = B.alpha[q];
             const double invg = 1.0 / (aa + ab);
             const double eij = rr * aa * ab * invg;
-            if (eij > 20) {
-                if (!have_bound) {
+            if (eij > 20)
+            {
+                if (!have_bound)
+                {
                     double amin = A.alpha[0], bmin = B.alpha[0];
                     for (int k = 1; k < A.n_prim; ++k)
                         amin = std::min(amin, A.alpha[k]);
@@ -1063,10 +1143,7 @@ void overlap_block(const ShellBlock& A, const ShellBlock& B, double* out) {
                     const double gmin = amin + bmin;
                     log_rr = 1.7 - 1.5 * std::log(gmin);
                     if (nmax)
-                        log_rr +=
-                            nmax
-                            * std::log(std::sqrt(rr)
-                                       + std::max(1.0, 1.0 / std::sqrt(gmin)));
+                        log_rr += nmax * std::log(std::sqrt(rr) + std::max(1.0, 1.0 / std::sqrt(gmin)));
                     have_bound = true;
                 }
                 // Exponent cutoff 60. Coefficients enter the bound explicitly;
@@ -1077,11 +1154,10 @@ void overlap_block(const ShellBlock& A, const ShellBlock& B, double* out) {
             double g[3][(2 * kMaxL + 1) * (kMaxL + 1)];
             g[0][0] = 1;
             g[1][0] = 1;
-            g[2][0] = cpq * std::exp(-eij) * units::pi
-                      * std::sqrt(units::pi * invg) * invg;
-            for (int d = 0; d < 3; ++d) {
-                const double rx =
-                    base_a ? -ab * invg * delta[d] : aa * invg * delta[d];
+            g[2][0] = cpq * std::exp(-eij) * units::pi * std::sqrt(units::pi * invg) * invg;
+            for (int d = 0; d < 3; ++d)
+            {
+                const double rx = base_a ? -ab * invg * delta[d] : aa * invg * delta[d];
                 const double shift = base_a ? delta[d] : -delta[d];
                 if (nmax)
                     g[d][1] = rx * g[d][0];
@@ -1091,9 +1167,7 @@ void overlap_block(const ShellBlock& A, const ShellBlock& B, double* out) {
                 // the same recurrence across all Cartesian components.
                 for (int j = 1; j <= small_l; ++j)
                     for (int i = 0; i <= nmax - j; ++i)
-                        g[d][j * stride + i] =
-                            g[d][(j - 1) * stride + i + 1]
-                            + shift * g[d][(j - 1) * stride + i];
+                        g[d][j * stride + i] = g[d][(j - 1) * stride + i + 1] + shift * g[d][(j - 1) * stride + i];
             }
             for (int k = 0; k < nc; ++k)
                 out[k] += g[0][idx[0][k]] * g[1][idx[1][k]] * g[2][idx[2][k]];
@@ -1101,7 +1175,8 @@ void overlap_block(const ShellBlock& A, const ShellBlock& B, double* out) {
     }
 }
 
-void kinetic_block(const ShellBlock& A, const ShellBlock& B, double* out) {
+void kinetic_block(const ShellBlock& A, const ShellBlock& B, double* out)
+{
     int a_ang[kMaxNCart][3], b_ang[kMaxNCart][3];
     fill_cart_comps(A.l, a_ang);
     fill_cart_comps(B.l, b_ang);
@@ -1110,8 +1185,10 @@ void kinetic_block(const ShellBlock& A, const ShellBlock& B, double* out) {
     const int jmax_k = B.l + 2;     // kinetic needs S(i, j+2)
     const int jstride = jmax_k + 1; // table column stride
 
-    for (int p = 0; p < A.n_prim; ++p) {
-        for (int q = 0; q < B.n_prim; ++q) {
+    for (int p = 0; p < A.n_prim; ++p)
+    {
+        for (int q = 0; q < B.n_prim; ++q)
+        {
             const double aa = A.alpha[p];
             const double ab = B.alpha[q];
             const double gamma = aa + ab;
@@ -1124,7 +1201,8 @@ void kinetic_block(const ShellBlock& A, const ShellBlock& B, double* out) {
             // (imax+1)(jmax_k+1) with imax <= kMaxLOrbital, jmax_k = B.l+2 <=
             // kMaxLOrbital+2 — 4*6 = 24 for f-shells.
             double S1d[3][(kMaxLOrbital + 1) * (kMaxLOrbital + 2 + 1)];
-            for (int d = 0; d < 3; ++d) {
+            for (int d = 0; d < 3; ++d)
+            {
                 const double dd = A.center[d] - B.center[d];
                 const double Pd = (aa * A.center[d] + ab * B.center[d]) / gamma;
                 const double PA = Pd - A.center[d];
@@ -1133,9 +1211,11 @@ void kinetic_block(const ShellBlock& A, const ShellBlock& B, double* out) {
                 os_overlap_1d(PA, PB, inv2g, S00, imax, jmax_k, S1d[d]);
             }
 
-            for (int ia = 0; ia < A.n_cart; ++ia) {
+            for (int ia = 0; ia < A.n_cart; ++ia)
+            {
                 const int* aa_ang = a_ang[ia];
-                for (int ib = 0; ib < B.n_cart; ++ib) {
+                for (int ib = 0; ib < B.n_cart; ++ib)
+                {
                     const int* bb_ang = b_ang[ib];
                     // T_3D = Σ_d T_1d(a_d, b_d) Π_{e≠d} S_1d(a_e, b_e)
                     double s_prod[3];
@@ -1143,18 +1223,16 @@ void kinetic_block(const ShellBlock& A, const ShellBlock& B, double* out) {
                         s_prod[d] = S1d[d][aa_ang[d] * jstride + bb_ang[d]];
 
                     double t_sum = 0.0;
-                    for (int d = 0; d < 3; ++d) {
+                    for (int d = 0; d < 3; ++d)
+                    {
                         const int i = aa_ang[d];
                         const int j = bb_ang[d];
                         // T_1d(i,j) = -(1/2) [j(j-1) S(i,j-2) - 2β(2j+1) S(i,j) + 4β² S(i,j+2)]
                         const double s_ij = S1d[d][i * jstride + j];
                         const double s_ijp2 = S1d[d][i * jstride + j + 2];
-                        const double s_ijm2 =
-                            (j >= 2) ? S1d[d][i * jstride + j - 2] : 0.0;
-                        const double t1d = -0.5
-                                           * (j * (j - 1) * s_ijm2
-                                              - 2.0 * ab * (2 * j + 1) * s_ij
-                                              + 4.0 * ab * ab * s_ijp2);
+                        const double s_ijm2 = (j >= 2) ? S1d[d][i * jstride + j - 2] : 0.0;
+                        const double t1d =
+                            -0.5 * (j * (j - 1) * s_ijm2 - 2.0 * ab * (2 * j + 1) * s_ij + 4.0 * ab * ab * s_ijp2);
                         double other = 1.0;
                         for (int e = 0; e < 3; ++e)
                             if (e != d)
@@ -1168,8 +1246,8 @@ void kinetic_block(const ShellBlock& A, const ShellBlock& B, double* out) {
     }
 }
 
-void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
-                   int natm, double* out) {
+void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms, int natm, double* out)
+{
     int a_ang[kMaxNCart][3], b_ang[kMaxNCart][3];
     fill_cart_comps(A.l, a_ang);
     fill_cart_comps(B.l, b_ang);
@@ -1178,8 +1256,10 @@ void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
     const int jmax = B.l;
     const int Lmax_dir = imax + jmax; // max Hermite index per axis
 
-    for (int p = 0; p < A.n_prim; ++p) {
-        for (int q = 0; q < B.n_prim; ++q) {
+    for (int p = 0; p < A.n_prim; ++p)
+    {
+        for (int q = 0; q < B.n_prim; ++q)
+        {
             const double aa = A.alpha[p];
             const double ab = B.alpha[q];
             const double gamma = aa + ab;
@@ -1191,7 +1271,8 @@ void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
             const double prefactor_pq = 2.0 * units::pi / gamma * K_AB;
 
             double P_c[3], PA[3], PB[3];
-            for (int d = 0; d < 3; ++d) {
+            for (int d = 0; d < 3; ++d)
+            {
                 P_c[d] = (aa * A.center[d] + ab * B.center[d]) / gamma;
                 PA[d] = P_c[d] - A.center[d];
                 PB[d] = P_c[d] - B.center[d];
@@ -1205,9 +1286,12 @@ void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
             constexpr int kAng = kMaxLOrbital + 1;   // 4 for f
             constexpr int kL = 2 * kMaxLOrbital + 1; // 7 for f
             double E_full[3][kAng][kAng][kL];
-            for (int d = 0; d < 3; ++d) {
-                for (int ai = 0; ai <= imax; ++ai) {
-                    for (int bj = 0; bj <= jmax; ++bj) {
+            for (int d = 0; d < 3; ++d)
+            {
+                for (int ai = 0; ai <= imax; ++ai)
+                {
+                    for (int bj = 0; bj <= jmax; ++bj)
+                    {
                         // md_e_coeffs always writes kMDEDim entries
                         // (it zero-fills the whole buffer first), so Ev
                         // must be sized kMDEDim, not just ai+bj+1.
@@ -1219,12 +1303,12 @@ void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
                 }
             }
 
-            for (int c = 0; c < natm; ++c) {
+            for (int c = 0; c < natm; ++c)
+            {
                 double PC[3];
                 for (int d = 0; d < 3; ++d)
                     PC[d] = P_c[d] - atoms[c].pos[d];
-                const double PC2 =
-                    PC[0] * PC[0] + PC[1] * PC[1] + PC[2] * PC[2];
+                const double PC2 = PC[0] * PC[0] + PC[1] * PC[1] + PC[2] * PC[2];
                 const double T = gamma * PC2;
 
                 // Boys functions F_0..F_{Ltot_max} — Ltot_max = 3 * Lmax_dir.
@@ -1244,61 +1328,62 @@ void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
                 double R_tab[kRm][kRd][kRd][kRd];
                 double pow_neg2g = 1.0;
                 const double neg2g = -2.0 * gamma;
-                for (int m = 0; m <= Ltot_max; ++m) {
+                for (int m = 0; m <= Ltot_max; ++m)
+                {
                     R_tab[m][0][0][0] = pow_neg2g * Fm[m];
                     pow_neg2g *= neg2g;
                 }
-                for (int m = Ltot_max - 1; m >= 0; --m) {
+                for (int m = Ltot_max - 1; m >= 0; --m)
+                {
                     const int max_tuv = Ltot_max - m;
-                    for (int t = 1; t <= Lmax_dir && t <= max_tuv; ++t) {
+                    for (int t = 1; t <= Lmax_dir && t <= max_tuv; ++t)
+                    {
                         R_tab[m][t][0][0] = PC[0] * R_tab[m + 1][t - 1][0][0];
                         if (t >= 2)
-                            R_tab[m][t][0][0] +=
-                                (t - 1) * R_tab[m + 1][t - 2][0][0];
+                            R_tab[m][t][0][0] += (t - 1) * R_tab[m + 1][t - 2][0][0];
                     }
-                    for (int t = 0; t <= Lmax_dir && t <= max_tuv; ++t) {
-                        for (int u = 1; u <= Lmax_dir && t + u <= max_tuv;
-                             ++u) {
-                            R_tab[m][t][u][0] =
-                                PC[1] * R_tab[m + 1][t][u - 1][0];
+                    for (int t = 0; t <= Lmax_dir && t <= max_tuv; ++t)
+                    {
+                        for (int u = 1; u <= Lmax_dir && t + u <= max_tuv; ++u)
+                        {
+                            R_tab[m][t][u][0] = PC[1] * R_tab[m + 1][t][u - 1][0];
                             if (u >= 2)
-                                R_tab[m][t][u][0] +=
-                                    (u - 1) * R_tab[m + 1][t][u - 2][0];
+                                R_tab[m][t][u][0] += (u - 1) * R_tab[m + 1][t][u - 2][0];
                         }
                     }
-                    for (int t = 0; t <= Lmax_dir && t <= max_tuv; ++t) {
-                        for (int u = 0; u <= Lmax_dir && t + u <= max_tuv;
-                             ++u) {
-                            for (int v = 1;
-                                 v <= Lmax_dir && t + u + v <= max_tuv; ++v) {
-                                R_tab[m][t][u][v] =
-                                    PC[2] * R_tab[m + 1][t][u][v - 1];
+                    for (int t = 0; t <= Lmax_dir && t <= max_tuv; ++t)
+                    {
+                        for (int u = 0; u <= Lmax_dir && t + u <= max_tuv; ++u)
+                        {
+                            for (int v = 1; v <= Lmax_dir && t + u + v <= max_tuv; ++v)
+                            {
+                                R_tab[m][t][u][v] = PC[2] * R_tab[m + 1][t][u][v - 1];
                                 if (v >= 2)
-                                    R_tab[m][t][u][v] +=
-                                        (v - 1) * R_tab[m + 1][t][u][v - 2];
+                                    R_tab[m][t][u][v] += (v - 1) * R_tab[m + 1][t][u][v - 2];
                             }
                         }
                     }
                 }
 
                 // Scatter across angular combinations.
-                const double prefactor_c =
-                    prefactor_pq * (-static_cast<double>(atoms[c].Z));
-                for (int ia = 0; ia < A.n_cart; ++ia) {
-                    const int ax = a_ang[ia][0], ay = a_ang[ia][1],
-                              az = a_ang[ia][2];
-                    for (int ib = 0; ib < B.n_cart; ++ib) {
-                        const int bx = b_ang[ib][0], by = b_ang[ib][1],
-                                  bz = b_ang[ib][2];
+                const double prefactor_c = prefactor_pq * (-static_cast<double>(atoms[c].Z));
+                for (int ia = 0; ia < A.n_cart; ++ia)
+                {
+                    const int ax = a_ang[ia][0], ay = a_ang[ia][1], az = a_ang[ia][2];
+                    for (int ib = 0; ib < B.n_cart; ++ib)
+                    {
+                        const int bx = b_ang[ib][0], by = b_ang[ib][1], bz = b_ang[ib][2];
                         const int Lx = ax + bx, Ly = ay + by, Lz = az + bz;
                         double V = 0.0;
-                        for (int t = 0; t <= Lx; ++t) {
+                        for (int t = 0; t <= Lx; ++t)
+                        {
                             const double Ex = E_full[0][ax][bx][t];
-                            for (int u = 0; u <= Ly; ++u) {
+                            for (int u = 0; u <= Ly; ++u)
+                            {
                                 const double Ey = E_full[1][ay][by][u];
-                                for (int v = 0; v <= Lz; ++v) {
-                                    V += Ex * Ey * E_full[2][az][bz][v]
-                                         * R_tab[0][t][u][v];
+                                for (int v = 0; v <= Lz; ++v)
+                                {
+                                    V += Ex * Ey * E_full[2][az][bz][v] * R_tab[0][t][u][v];
                                 }
                             }
                         }
@@ -1312,46 +1397,44 @@ void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
 
 } // namespace native
 
-namespace internal {
-namespace {
+namespace internal
+{
+namespace
+{
 constexpr int max_order = 2 * kMaxLOrbital;
 
 // Pack the tetrahedron t+u+v <= L by degree, then t+u, then t.
-constexpr int offset(int degree) {
-    return degree * (degree + 1) * (degree + 2) / 6;
-}
+constexpr int offset(int degree) { return degree * (degree + 1) * (degree + 2) / 6; }
 
-constexpr int hermite_index(int t, int u, int v) {
-    return offset(t + u + v) + (t + u) * (t + u + 1) / 2 + t;
-}
+constexpr int hermite_index(int t, int u, int v) { return offset(t + u + v) + (t + u) * (t + u + 1) / 2 + t; }
 
 // For each derivative choose a nonzero axis and locate the two lower
 // derivatives in the packed array once, outside the probe loop.
-struct Raise {
+struct Raise
+{
     int axis, lower, lower2, factor;
 };
 constexpr auto raises = [] {
     std::array<Raise, offset(max_order + 1)> table{};
     for (int t = 0; t <= max_order; ++t)
         for (int u = 0; u <= max_order - t; ++u)
-            for (int v = 0; v <= max_order - t - u; ++v) {
+            for (int v = 0; v <= max_order - t - u; ++v)
+            {
                 if (!t && !u && !v)
                     continue;
                 const int axis = v ? 2 : (u ? 1 : 0);
                 int powers[] = {t, u, v};
                 const int factor = --powers[axis];
-                const int lower =
-                    hermite_index(powers[0], powers[1], powers[2]);
+                const int lower = hermite_index(powers[0], powers[1], powers[2]);
                 if (factor)
                     --powers[axis];
-                table[hermite_index(t, u, v)] = {
-                    axis, lower, hermite_index(powers[0], powers[1], powers[2]),
-                    factor};
+                table[hermite_index(t, u, v)] = {axis, lower, hermite_index(powers[0], powers[1], powers[2]), factor};
             }
     return table;
 }();
 
-struct EspPair {
+struct EspPair
+{
     double center[3];
     double gamma;
     int order;
@@ -1362,8 +1445,10 @@ using Batch = xsimd::batch<double>;
 
 // Ascending Boys recurrence is stable only above the same boundary as
 // boys_sequence. Use its small-argument path for batches crossing the boundary.
-void probe_boys(int order, Batch x, Batch* f) {
-    if (xsimd::all(x >= Batch(order + 0.5))) {
+void probe_boys(int order, Batch x, Batch* f)
+{
+    if (xsimd::all(x >= Batch(order + 0.5)))
+    {
         const Batch inv = Batch(0.5) / x;
         // Extending the Boys integral to infinity omits a relative tail
         // Q(m + 1/2, x) <= Q(8.5, 64) < 5e-19 for every supported order.
@@ -1372,7 +1457,8 @@ void probe_boys(int order, Batch x, Batch* f) {
         f[0] = Batch(0.5) * xsimd::sqrt(Batch(units::pi) / x);
         if (!far)
             f[0] *= xsimd::erf(xsimd::sqrt(x));
-        if (order) {
+        if (order)
+        {
             const Batch ex = far ? Batch(0.0) : xsimd::exp(-x);
             for (int m = 0; m < order; ++m)
                 f[m + 1] = (Batch(2 * m + 1) * f[m] - ex) * inv;
@@ -1381,7 +1467,8 @@ void probe_boys(int order, Batch x, Batch* f) {
     }
     double args[Batch::size], values[max_order + 1][Batch::size];
     x.store_unaligned(args);
-    for (std::size_t i = 0; i < Batch::size; ++i) {
+    for (std::size_t i = 0; i < Batch::size; ++i)
+    {
         double lane[max_order + 1];
         ATV::boys_sequence(order, args[i], lane);
         for (int m = 0; m <= order; ++m)
@@ -1392,67 +1479,62 @@ void probe_boys(int order, Batch x, Batch* f) {
 }
 } // namespace
 
-std::vector<double>
-electronic_potential(std::span<const native::ShellBlock> blocks,
-                     RealMatrix density, const xt::xtensor<double, 2>* c2s,
-                     std::span<const std::array<double, 3>> probes) {
-    if (c2s && c2s->size()) {
+std::vector<double> electronic_potential(std::span<const native::ShellBlock> blocks, RealMatrix density,
+                                         const xt::xtensor<double, 2>* c2s,
+                                         std::span<const std::array<double, 3>> probes)
+{
+    if (c2s && c2s->size())
+    {
         const RealMatrix cp = xt::linalg::dot(*c2s, density);
         density = xt::linalg::dot(cp, xt::transpose(*c2s));
     }
     std::vector<EspPair> pairs;
     std::vector<double> weights;
-    for (const auto& a : blocks) {
+    for (const auto& a : blocks)
+    {
         int ac[kMaxNCart][3];
         fill_cart_comps(a.l, ac);
-        for (const auto& b : blocks) {
+        for (const auto& b : blocks)
+        {
             if (b.ao_start > a.ao_start)
                 continue;
             int bc[kMaxNCart][3];
             fill_cart_comps(b.l, bc);
             const int order = a.l + b.l;
-            for (int p = 0; p < a.n_prim; ++p) {
-                for (int q = 0; q < b.n_prim; ++q) {
-                    const double alpha = a.alpha[p], beta = b.alpha[q],
-                                 gamma = alpha + beta;
-                    auto& pair = pairs.emplace_back(
-                        EspPair{{}, gamma, order, weights.size()});
+            for (int p = 0; p < a.n_prim; ++p)
+            {
+                for (int q = 0; q < b.n_prim; ++q)
+                {
+                    const double alpha = a.alpha[p], beta = b.alpha[q], gamma = alpha + beta;
+                    auto& pair = pairs.emplace_back(EspPair{{}, gamma, order, weights.size()});
                     weights.resize(pair.first + offset(order + 1));
-                    const double prefactor =
-                        -2 * units::pi / gamma * a.coeff[p] * b.coeff[q]
-                        * std::exp(-alpha * beta / gamma
-                                   * native::dist2(a.center, b.center));
-                    double e[3][kMaxLOrbital + 1][kMaxLOrbital + 1]
-                            [native::kMDEDim];
-                    for (int d = 0; d < 3; ++d) {
-                        const double center = pair.center[d] =
-                            (alpha * a.center[d] + beta * b.center[d]) / gamma;
+                    const double prefactor = -2 * units::pi / gamma * a.coeff[p] * b.coeff[q] *
+                                             std::exp(-alpha * beta / gamma * native::dist2(a.center, b.center));
+                    double e[3][kMaxLOrbital + 1][kMaxLOrbital + 1][native::kMDEDim];
+                    for (int d = 0; d < 3; ++d)
+                    {
+                        const double center = pair.center[d] = (alpha * a.center[d] + beta * b.center[d]) / gamma;
                         for (int i = 0; i <= a.l; ++i)
                             for (int j = 0; j <= b.l; ++j)
-                                native::md_e_coeffs(i, j, center - a.center[d],
-                                                    center - b.center[d],
-                                                    0.5 / gamma, e[d][i][j]);
+                                native::md_e_coeffs(i, j, center - a.center[d], center - b.center[d], 0.5 / gamma,
+                                                    e[d][i][j]);
                     }
-                    for (int i = 0; i < a.n_cart; ++i) {
-                        for (int j = 0; j < b.n_cart; ++j) {
-                            const int row = a.ao_start + i,
-                                      col = b.ao_start + j;
+                    for (int i = 0; i < a.n_cart; ++i)
+                    {
+                        for (int j = 0; j < b.n_cart; ++j)
+                        {
+                            const int row = a.ao_start + i, col = b.ao_start + j;
                             if (row < col)
                                 continue;
-                            const double w =
-                                prefactor
-                                * (density(row, col)
-                                   + (row == col ? 0. : density(col, row)));
+                            const double w = prefactor * (density(row, col) + (row == col ? 0. : density(col, row)));
                             for (int t = 0; t <= ac[i][0] + bc[j][0]; ++t)
                                 for (int u = 0; u <= ac[i][1] + bc[j][1]; ++u)
-                                    for (int v = 0; v <= ac[i][2] + bc[j][2];
-                                         ++v) {
-                                        const int index =
-                                            hermite_index(t, u, v);
-                                        weights[pair.first + index] +=
-                                            w * e[0][ac[i][0]][bc[j][0]][t]
-                                            * e[1][ac[i][1]][bc[j][1]][u]
-                                            * e[2][ac[i][2]][bc[j][2]][v];
+                                    for (int v = 0; v <= ac[i][2] + bc[j][2]; ++v)
+                                    {
+                                        const int index = hermite_index(t, u, v);
+                                        weights[pair.first + index] += w * e[0][ac[i][0]][bc[j][0]][t] *
+                                                                       e[1][ac[i][1]][bc[j][1]][u] *
+                                                                       e[2][ac[i][2]][bc[j][2]][v];
                                     }
                         }
                     }
@@ -1464,25 +1546,25 @@ electronic_potential(std::span<const native::ShellBlock> blocks,
     std::vector<double> result(probes.size());
     constexpr std::size_t tile = 16 * Batch::size;
 #pragma omp parallel for schedule(static)
-    for (std::size_t start = 0; start < probes.size(); start += tile) {
+    for (std::size_t start = 0; start < probes.size(); start += tile)
+    {
         const auto count = std::min(tile, probes.size() - start);
         double xyz[3][tile] = {}, potential[tile] = {};
         for (std::size_t i = 0; i < count; ++i)
             for (int d = 0; d < 3; ++d)
                 xyz[d][i] = probes[start + i][d] * units::kAngstromInBohr;
-        for (const auto& pair : pairs) {
-            for (std::size_t i = 0; i < count; i += Batch::size) {
-                const Batch x =
-                    Batch(pair.center[0]) - Batch::load_unaligned(xyz[0] + i);
-                const Batch y =
-                    Batch(pair.center[1]) - Batch::load_unaligned(xyz[1] + i);
-                const Batch z =
-                    Batch(pair.center[2]) - Batch::load_unaligned(xyz[2] + i);
+        for (const auto& pair : pairs)
+        {
+            for (std::size_t i = 0; i < count; i += Batch::size)
+            {
+                const Batch x = Batch(pair.center[0]) - Batch::load_unaligned(xyz[0] + i);
+                const Batch y = Batch(pair.center[1]) - Batch::load_unaligned(xyz[1] + i);
+                const Batch z = Batch(pair.center[2]) - Batch::load_unaligned(xyz[2] + i);
                 Batch f[max_order + 1];
-                probe_boys(pair.order,
-                           Batch(pair.gamma) * (x * x + y * y + z * z), f);
+                probe_boys(pair.order, Batch(pair.gamma) * (x * x + y * y + z * z), f);
                 double scale = 1;
-                for (int m = 1; m <= pair.order; ++m) {
+                for (int m = 1; m <= pair.order; ++m)
+                {
                     scale *= -2 * pair.gamma;
                     f[m] *= Batch(scale);
                 }
@@ -1490,9 +1572,11 @@ electronic_potential(std::span<const native::ShellBlock> blocks,
                 // is one or two degrees lower and is still live at the read.
                 Batch r[offset(max_order + 1)];
                 r[0] = f[pair.order];
-                for (int m = pair.order - 1; m >= 0; --m) {
+                for (int m = pair.order - 1; m >= 0; --m)
+                {
                     const Batch delta[] = {x, y, z};
-                    for (int j = offset(pair.order - m + 1) - 1; j > 0; --j) {
+                    for (int j = offset(pair.order - m + 1) - 1; j > 0; --j)
+                    {
                         const auto& step = raises[j];
                         r[j] = delta[step.axis] * r[step.lower];
                         if (step.factor)
@@ -1512,15 +1596,16 @@ electronic_potential(std::span<const native::ShellBlock> blocks,
 }
 } // namespace internal
 
-namespace native {
+namespace native
+{
 
 // ── ss|ss specialization: Ltot=0, 1 ERI, SIMD ket-loop vectorization ──
 
 /// @brief (ss|ss) ERI block. Ltot=0: only F_0, no R-table recurrence. The r×s
 /// ket primitive loop is vectorized with SIMD.
-static void eri_blk_ss_ss(const ShellBlock& A, const ShellBlock& B,
-                          const ShellBlock& C, const ShellBlock& D,
-                          double* out) {
+static void eri_blk_ss_ss(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D,
+                          double* out)
+{
     constexpr double TWO_PI_2_5 = 34.98683665524972497; // 2 * pi^2.5
     using batch_t = xsimd::batch<double>;
     constexpr int W = static_cast<int>(batch_t::size);
@@ -1534,9 +1619,11 @@ static void eri_blk_ss_ss(const ShellBlock& A, const ShellBlock& B,
     double kcd_coeff_k[KMAX]; // K_CD * C.coeff[r] * D.coeff[s]
 
     int k = 0;
-    for (int r = 0; r < C.n_prim; ++r) {
+    for (int r = 0; r < C.n_prim; ++r)
+    {
         const double ac = C.alpha[r];
-        for (int s = 0; s < D.n_prim; ++s) {
+        for (int s = 0; s < D.n_prim; ++s)
+        {
             const double ad = D.alpha[s];
             const double g2 = ac + ad;
             gamma2_k[k] = g2;
@@ -1547,16 +1634,17 @@ static void eri_blk_ss_ss(const ShellBlock& A, const ShellBlock& B,
             const double dcd1 = C.center[1] - D.center[1];
             const double dcd2 = C.center[2] - D.center[2];
             const double R2_CD = dcd0 * dcd0 + dcd1 * dcd1 + dcd2 * dcd2;
-            kcd_coeff_k[k] =
-                std::exp(-(ac * ad / g2) * R2_CD) * C.coeff[r] * D.coeff[s];
+            kcd_coeff_k[k] = std::exp(-(ac * ad / g2) * R2_CD) * C.coeff[r] * D.coeff[s];
             ++k;
         }
     }
 
     // ── Bra primitive loop ─────────────────────────────────────────────
-    for (int p = 0; p < A.n_prim; ++p) {
+    for (int p = 0; p < A.n_prim; ++p)
+    {
         const double aa = A.alpha[p];
-        for (int q = 0; q < B.n_prim; ++q) {
+        for (int q = 0; q < B.n_prim; ++q)
+        {
             const double ab = B.alpha[q];
             const double gamma1 = aa + ab;
             const double P0 = (aa * A.center[0] + ab * B.center[0]) / gamma1;
@@ -1567,14 +1655,14 @@ static void eri_blk_ss_ss(const ShellBlock& A, const ShellBlock& B,
             const double dab2 = A.center[2] - B.center[2];
             const double R2_AB = dab0 * dab0 + dab1 * dab1 + dab2 * dab2;
             const double K_AB = std::exp(-(aa * ab / gamma1) * R2_AB);
-            const double bra_fac =
-                A.coeff[p] * B.coeff[q] * K_AB * TWO_PI_2_5 / gamma1;
+            const double bra_fac = A.coeff[p] * B.coeff[q] * K_AB * TWO_PI_2_5 / gamma1;
             if (bra_fac == 0.0)
                 continue;
 
             // Build T_k and pref_k for all ket pairs
             double T_k[KMAX], pref_k[KMAX];
-            for (int kk = 0; kk < nket; ++kk) {
+            for (int kk = 0; kk < nket; ++kk)
+            {
                 const double g2 = gamma2_k[kk];
                 const double delta = gamma1 + g2;
                 const double rho = gamma1 * g2 / delta;
@@ -1582,24 +1670,22 @@ static void eri_blk_ss_ss(const ShellBlock& A, const ShellBlock& B,
                 const double dPQ1 = P1 - Q1_k[kk];
                 const double dPQ2 = P2 - Q2_k[kk];
                 T_k[kk] = rho * (dPQ0 * dPQ0 + dPQ1 * dPQ1 + dPQ2 * dPQ2);
-                pref_k[kk] =
-                    bra_fac * kcd_coeff_k[kk] / (g2 * std::sqrt(delta));
+                pref_k[kk] = bra_fac * kcd_coeff_k[kk] / (g2 * std::sqrt(delta));
             }
 
             // Vectorized: acc += pref * boys_f0(T) for each ket pair
             // boys_f0(T) = 0.5 * sqrt(units::pi/T) * erf(sqrt(T)); = 1.0 for T < 1e-12
             batch_t acc_v(0.0);
             int kk = 0;
-            for (; kk + W <= nket; kk += W) {
+            for (; kk + W <= nket; kk += W)
+            {
                 batch_t T_v = batch_t::load_unaligned(T_k + kk);
                 batch_t pref_v = batch_t::load_unaligned(pref_k + kk);
                 auto small = T_v < batch_t(1e-12);
                 auto safe_T = xsimd::select(small, batch_t(1.0), T_v);
                 auto sqrtT = xsimd::sqrt(safe_T);
-                auto F0_v = xsimd::select(
-                    small, batch_t(1.0),
-                    batch_t(0.5) * xsimd::sqrt(batch_t(units::pi) / safe_T)
-                        * xsimd::erf(sqrtT));
+                auto F0_v = xsimd::select(small, batch_t(1.0),
+                                          batch_t(0.5) * xsimd::sqrt(batch_t(units::pi) / safe_T) * xsimd::erf(sqrtT));
                 acc_v += pref_v * F0_v;
             }
             // Horizontal reduce: store to array and sum
@@ -1627,9 +1713,10 @@ static void eri_blk_ss_ss(const ShellBlock& A, const ShellBlock& B,
 /// buffer, 2D-VRR, HRR). In benchmarks it beats Rys by ~1.5× for pure s-shells
 /// because a 1-root Rys quadrature with allocation overhead is slower than a
 /// direct F_0(T)-sum in that corner of the parameter space.
-void eri_block(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C,
-               const ShellBlock& D, double* out) {
-    if (A.l == 0 && B.l == 0 && C.l == 0 && D.l == 0) {
+void eri_block(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D, double* out)
+{
+    if (A.l == 0 && B.l == 0 && C.l == 0 && D.l == 0)
+    {
         return eri_blk_ss_ss(A, B, C, D, out);
     }
     rys_eri_block(A, B, C, D, out);

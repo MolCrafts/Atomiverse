@@ -13,10 +13,12 @@
 
 #include "atomiverse/core/precision.h"
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief One `thermo_style custom` column.
-enum class ThermoKeyword {
+enum class ThermoKeyword
+{
     Step,      ///< `step` — timestep index.
     Temp,      ///< `temp` — 2 KE / (Ndof boltz) [temperature].
     Pe,        ///< `pe` — potential energy [energy].
@@ -35,7 +37,8 @@ enum class ThermoKeyword {
 
 /// @brief One sampled step, as the recorder captured it, in the run's `units`
 ///        style (every column is printed in that style).
-struct ThermoSample {
+struct ThermoSample
+{
     BigInt step = 0;
     double pe = 0;          ///< [energy]
     double ke = 0;          ///< [energy]
@@ -49,7 +52,8 @@ struct ThermoSample {
 };
 
 /// @brief Parsed `thermo_style custom` keyword list.
-class ThermoStyle {
+class ThermoStyle
+{
   public:
     /// @brief Columns printed when no style is given: `step temp pe ke etotal`.
     ThermoStyle();

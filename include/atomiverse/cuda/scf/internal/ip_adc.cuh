@@ -6,14 +6,17 @@
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <vector>
 
-namespace ATV::cuda::scf::internal {
+namespace ATV::cuda::scf::internal
+{
 
-struct IpRequest {
+struct IpRequest
+{
     int core, roots;
     cpu::scf::IPADC2Result result;
 };
 
-class IpAdcDevice {
+class IpAdcDevice
+{
   public:
     IpAdcDevice(const SCFWorkspace& ws, IpRequest& request, SolverContext ctx);
     ~IpAdcDevice();
@@ -30,8 +33,7 @@ class IpAdcDevice {
     EigenSolver solver_;
     cublasHandle_t blas_ = nullptr;
     std::vector<double*> buffers_;
-    double *first_, *second_, *ovvo_, *ovoo_, *weighted_, *terms_, *matrix_,
-        *coupling_, *diag_;
+    double *first_, *second_, *ovvo_, *ovoo_, *weighted_, *terms_, *matrix_, *coupling_, *diag_;
     double *basis_, *action_, *ritz_, *residual_, *packet_, *host_ = nullptr;
     int* status_;
     void* scratch_;

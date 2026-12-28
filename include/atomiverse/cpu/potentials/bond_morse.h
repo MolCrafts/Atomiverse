@@ -3,19 +3,20 @@
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 
 /// @brief Unshifted Morse bonds, U = D0 (1 - exp(-alpha (r - r0)))².
 /// Each zero-based Frame bond type selects one row. Coincident endpoints
 /// retain U(0) and exert zero force.
-class BondMorse final : public Potential {
+class BondMorse final : public Potential
+{
   public:
     /// @brief Supply equally sized, nonempty tables of finite positive values.
     /// @param D0 Dissociation energies [run energy].
     /// @param alpha Inverse widths [1/run length].
     /// @param r0 Equilibrium lengths [run length].
-    BondMorse(std::vector<double> D0, std::vector<double> alpha,
-              std::vector<double> r0);
+    BondMorse(std::vector<double> D0, std::vector<double> alpha, std::vector<double> r0);
 
     /// @brief Identify this component.
     /// @return The profiling label.
@@ -23,15 +24,11 @@ class BondMorse final : public Potential {
 
     /// @brief Account for this term in the bond energy.
     /// @return The bond profiling category.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::bond;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
 
     /// @brief Schedule this term at the bonded rRESPA level.
     /// @return The bond term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::bond;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::bond; }
 
     /// @brief The energy depends only on bond geometry for fixed coefficients.
     /// @return True for trial evaluations.
@@ -51,7 +48,8 @@ class BondMorse final : public Potential {
     void destroy(const DestroyContext& ctx) override;
 
   private:
-    struct Coeff {
+    struct Coeff
+    {
         double depth, alpha, r0, prefactor;
     };
     std::vector<Coeff> coeffs_;

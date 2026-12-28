@@ -4,8 +4,10 @@
 
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief True when `ctx` belongs to a single-pass plan (`cpu::Evaluate`): the
 ///        pass itself is the setup output, so its records are labelled
@@ -16,22 +18,16 @@ bool single_pass_output(const LaunchContext& ctx);
 ///        (incremented at the top of every step or iteration): `ctx.step + 1`
 ///        at the end of iteration `ctx.step` of an iterating loop (MD,
 ///        minimization, …), `ctx.step` in a single pass.
-inline BigInt loop_output_step(const LaunchContext& ctx) {
-    return single_pass_output(ctx) ? ctx.step : ctx.step + 1;
-}
+inline BigInt loop_output_step(const LaunchContext& ctx) { return single_pass_output(ctx) ? ctx.step : ctx.step + 1; }
 
 /// @brief Writes outside the process (files, logs, …).
-class Recorder : public Component {
+class Recorder : public Component
+{
   public:
     /// @brief Kind default: I/O reports under Output.
     /// @return `ProfileCategory::output`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::output;
-    }
-    Role role() const override {
-        return RoleFlag::FrameImmutable | RoleFlag::Deferred
-               | RoleFlag::ExternalIO;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::output; }
+    Role role() const override { return RoleFlag::FrameImmutable | RoleFlag::Deferred | RoleFlag::ExternalIO; }
 };
 
 } // namespace cpu

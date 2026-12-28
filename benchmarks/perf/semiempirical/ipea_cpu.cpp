@@ -1,7 +1,8 @@
 #include "atomiverse/cpu/semiempirical/ipea.h"
 #include "nddo_water.h"
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 
@@ -11,7 +12,8 @@ ATV_PERF_CASE(s, {"semiempirical.ipea-forces.cpu",
                   "IPEA energy and analytic forces on distorted water clusters",
                   {"fresh"},
                   0.03,
-                  1e-5}) {
+                  1e-5})
+{
     auto frame = nddo_water::water_cluster(s.size(64));
     const auto calls = s.steps(1);
     cpu::semiempirical::IPEA method;
@@ -21,7 +23,6 @@ ATV_PERF_CASE(s, {"semiempirical.ipea-forces.cpu",
         for (BigInt i = 0; i < calls; ++i)
             run();
     });
-    s.check_invariant("scc", method.last_scc_residual(), method.scc_tol, "e",
-                      "shell population residual");
+    s.check_invariant("scc", method.last_scc_residual(), method.scc_tol, "e", "shell population residual");
 }
 } // namespace

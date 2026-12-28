@@ -32,14 +32,19 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief Cartesian→spherical transform matrices for shells with l ≤ 4
 ///        (orbital and auxiliary bases).
-class CartToSph {
+class CartToSph
+{
   public:
     /// @brief Build the transform tables (constructor computes block(l) from
     ///        matrix(l) by absorbing the double-factorial diagonal).

@@ -32,53 +32,56 @@
 #include <mpi.h>
 #endif
 
-namespace {
+namespace
+{
 using namespace atv_perf;
 
-constexpr const char* kUsage =
-    "usage: atv_perf list [--json]\n"
-    "       atv_perf run --case GLOB [--variant V] [--size N] [--steps N]\n"
-    "                    [--repeats N=5] [--warmup N=1] [--threads N] "
-    "[--device K]\n"
-    "                    [--timing off|components|scopes|trace] [--profile]\n"
-    "                    [--json OUT|-] [--artifacts DIR] "
-    "[--param KEY=VALUE]...\n"
-    "exit: 0 ok, 1 a check failed, 2 usage or runtime error\n";
+constexpr const char* kUsage = "usage: atv_perf list [--json]\n"
+                               "       atv_perf run --case GLOB [--variant V] [--size N] [--steps N]\n"
+                               "                    [--repeats N=5] [--warmup N=1] [--threads N] "
+                               "[--device K]\n"
+                               "                    [--timing off|components|scopes|trace] [--profile]\n"
+                               "                    [--json OUT|-] [--artifacts DIR] "
+                               "[--param KEY=VALUE]...\n"
+                               "exit: 0 ok, 1 a check failed, 2 usage or runtime error\n";
 
 template <class T>
-T parse_int(const std::string& flag, const std::string& text, T lo) {
+T parse_int(const std::string& flag, const std::string& text, T lo)
+{
     T value{};
     const auto* end = text.data() + text.size();
     const auto r = std::from_chars(text.data(), end, value);
     if (r.ec != std::errc{} || r.ptr != end || value < lo)
-        throw UsageError(flag + " needs an integer >= " + std::to_string(lo)
-                         + ", got '" + text + "'");
+        throw UsageError(flag + " needs an integer >= " + std::to_string(lo) + ", got '" + text + "'");
     return value;
 }
 
-int list(bool json) {
-    if (json) {
+int list(bool json)
+{
+    if (json)
+    {
         std::cout << "[";
-        for (std::size_t i = 0; i < registry().size(); ++i) {
+        for (std::size_t i = 0; i < registry().size(); ++i)
+        {
             const auto& c = registry()[i].info;
             std::cout << (i ? "," : "") << "{\"id\":" << json_string(c.id)
                       << ",\"backend\":" << json_string(to_string(c.backend))
-                      << ",\"scope\":" << json_string(to_string(c.scope))
-                      << ",\"summary\":" << json_string(c.summary)
+                      << ",\"scope\":" << json_string(to_string(c.scope)) << ",\"summary\":" << json_string(c.summary)
                       << ",\"variants\":[";
             for (std::size_t v = 0; v < c.variants.size(); ++v)
                 std::cout << (v ? "," : "") << json_string(c.variants[v]);
             std::cout << "],\"threshold\":" << json_number(c.threshold)
-                      << ",\"floor_seconds\":" << json_number(c.floor_seconds)
-                      << "}";
+                      << ",\"floor_seconds\":" << json_number(c.floor_seconds) << "}";
         }
         std::cout << "]\n";
         return 0;
     }
-    for (const auto& e : registry()) {
-        std::cout << e.info.id << "  [" << to_string(e.info.backend) << ", "
-                  << to_string(e.info.scope) << "]  " << e.info.summary << "\n";
-        if (!e.info.variants.empty()) {
+    for (const auto& e : registry())
+    {
+        std::cout << e.info.id << "  [" << to_string(e.info.backend) << ", " << to_string(e.info.scope) << "]  "
+                  << e.info.summary << "\n";
+        if (!e.info.variants.empty())
+        {
             std::cout << "    variants:";
             for (const auto& v : e.info.variants)
                 std::cout << ' ' << v;
@@ -88,9 +91,11 @@ int list(bool json) {
     return 0;
 }
 
-Options parse_run(int argc, char** argv) {
+Options parse_run(int argc, char** argv)
+{
     Options o;
-    for (int a = 2; a < argc; ++a) {
+    for (int a = 2; a < argc; ++a)
+    {
         const std::string arg = argv[a];
         auto value = [&]() -> std::string {
             if (a + 1 >= argc)
@@ -113,19 +118,25 @@ Options parse_run(int argc, char** argv) {
             o.threads = parse_int<int>(arg, value(), 1);
         else if (arg == "--device")
             o.device = parse_int<int>(arg, value(), 0);
-        else if (arg == "--timing") {
-            try {
+        else if (arg == "--timing")
+        {
+            try
+            {
                 o.timing = ATV::parse_profile_level(value());
-            } catch (const std::exception& e) {
+            }
+            catch (const std::exception& e)
+            {
                 throw UsageError(std::string("--timing: ") + e.what());
             }
-        } else if (arg == "--profile")
+        }
+        else if (arg == "--profile")
             o.profile = true;
         else if (arg == "--json")
             o.json_path = value();
         else if (arg == "--artifacts")
             o.artifacts_dir = value();
-        else if (arg == "--param") {
+        else if (arg == "--param")
+        {
             const std::string kv = value();
             const auto eq = kv.find('=');
             if (eq == 0 || eq == std::string::npos)
@@ -135,45 +146,48 @@ Options parse_run(int argc, char** argv) {
                 if (p.first == key)
                     throw UsageError("--param " + key + " given twice");
             o.params.emplace_back(key, kv.substr(eq + 1));
-        } else
+        }
+        else
             throw UsageError("unknown argument " + arg);
     }
     if (o.case_glob.empty())
         throw UsageError("run needs --case GLOB");
     if (o.profile && o.timing != ATV::ProfileLevel::off)
-        throw UsageError(
-            "--profile records a capture window with --timing off; "
-            "profile and time in separate runs");
+        throw UsageError("--profile records a capture window with --timing off; "
+                         "profile and time in separate runs");
     return o;
 }
 
 /// --threads and --device are process environment (OpenMP/OpenBLAS read
 /// their thread counts at load, CUDA its visible devices at init), so the
 /// harness sets them and re-executes itself once before anything runs.
-void apply_environment(const Options& o, char** argv, bool device_given) {
+void apply_environment(const Options& o, char** argv, bool device_given)
+{
     std::vector<std::pair<std::string, std::string>> want;
-    if (o.threads > 0) {
+    if (o.threads > 0)
+    {
         want.emplace_back("OMP_NUM_THREADS", std::to_string(o.threads));
         want.emplace_back("OPENBLAS_NUM_THREADS", std::to_string(o.threads));
     }
     const char* reexec = std::getenv("ATV_PERF_REEXEC");
-    if (device_given && !reexec) {
+    if (device_given && !reexec)
+    {
         std::string visible = std::to_string(o.device);
-        if (const char* cvd = std::getenv("CUDA_VISIBLE_DEVICES");
-            cvd && *cvd) {
+        if (const char* cvd = std::getenv("CUDA_VISIBLE_DEVICES"); cvd && *cvd)
+        {
             std::vector<std::string> ids;
             std::stringstream ss(cvd);
             for (std::string id; std::getline(ss, id, ',');)
                 ids.push_back(id);
             if (o.device >= static_cast<int>(ids.size()))
-                throw UsageError("--device " + std::to_string(o.device)
-                                 + " is not in CUDA_VISIBLE_DEVICES=" + cvd);
+                throw UsageError("--device " + std::to_string(o.device) + " is not in CUDA_VISIBLE_DEVICES=" + cvd);
             visible = ids[static_cast<std::size_t>(o.device)];
         }
         want.emplace_back("CUDA_VISIBLE_DEVICES", visible);
     }
     bool differs = false;
-    for (const auto& [k, v] : want) {
+    for (const auto& [k, v] : want)
+    {
         const char* cur = std::getenv(k.c_str());
         differs |= !cur || v != cur;
     }
@@ -185,11 +199,11 @@ void apply_environment(const Options& o, char** argv, bool device_given) {
         setenv(k.c_str(), v.c_str(), 1);
     setenv("ATV_PERF_REEXEC", "1", 1);
     execv("/proc/self/exe", argv);
-    throw std::runtime_error(std::string("re-exec failed: ")
-                             + std::strerror(errno));
+    throw std::runtime_error(std::string("re-exec failed: ") + std::strerror(errno));
 }
 
-int run(int argc, char** argv) {
+int run(int argc, char** argv)
+{
     const Options o = parse_run(argc, argv);
     bool device_given = false;
     for (int a = 2; a < argc; ++a)
@@ -198,8 +212,10 @@ int run(int argc, char** argv) {
 #ifdef ATV_HAS_MPI
     // The library never initializes MPI; the executable owns its lifetime,
     // started after the environment re-exec above.
-    struct MpiLifetime {
-        MpiLifetime() {
+    struct MpiLifetime
+    {
+        MpiLifetime()
+        {
             int provided = 0;
             MPI_Init_thread(nullptr, nullptr, MPI_THREAD_FUNNELED, &provided);
             if (provided < MPI_THREAD_FUNNELED)
@@ -212,82 +228,90 @@ int run(int argc, char** argv) {
     // report. ATV_LOG_LEVEL overrides.
     ATV::log_init({.level = spdlog::level::err});
 
-    struct Job {
+    struct Job
+    {
         const Entry* entry;
         std::string variant;
     };
     std::vector<Job> jobs;
     bool matched = false;
-    for (const auto& e : registry()) {
+    for (const auto& e : registry())
+    {
         if (!glob_match(o.case_glob, e.info.id))
             continue;
         matched = true;
         const auto& vs = e.info.variants;
-        if (o.variant) {
+        if (o.variant)
+        {
             bool known = false;
             for (const auto& v : vs)
                 known |= v == *o.variant;
             if (known)
                 jobs.push_back({&e, *o.variant});
-        } else {
+        }
+        else
+        {
             jobs.push_back({&e, vs.empty() ? std::string() : vs.front()});
         }
     }
     if (!matched)
-        throw UsageError("no case matches '" + o.case_glob
-                         + "' (see: atv_perf list)");
+        throw UsageError("no case matches '" + o.case_glob + "' (see: atv_perf list)");
     if (jobs.empty())
-        throw UsageError("no case matching '" + o.case_glob + "' has variant '"
-                         + *o.variant + "'");
+        throw UsageError("no case matching '" + o.case_glob + "' has variant '" + *o.variant + "'");
 
     const bool root = mpi_rank() == 0;
     std::ostream& human = o.json_path == "-" ? std::cerr : std::cout;
     std::vector<std::string> results;
     int code = 0;
-    for (const auto& job : jobs) {
+    for (const auto& job : jobs)
+    {
         Session s(*job.entry, o, job.variant);
         std::string status = "ok", reason;
-        try {
+        try
+        {
             job.entry->fn(s);
             std::string unused;
             for (const auto& k : s.unused_params())
                 unused += (unused.empty() ? "" : ", ") + k;
-            if (!unused.empty()) {
+            if (!unused.empty())
+            {
                 status = "error";
                 reason = "unknown --param for this case: " + unused;
-            } else if (s.samples().empty()) {
+            }
+            else if (s.samples().empty())
+            {
                 status = "error";
                 reason = "the case recorded no samples";
-            } else if (!s.checks_pass()) {
+            }
+            else if (!s.checks_pass())
+            {
                 status = "wrong_answer";
                 for (const auto& c : s.checks())
                     if (!c.pass)
                         reason += (reason.empty() ? "" : "; ") + c.name;
                 reason = "check failed: " + reason;
             }
-        } catch (const std::exception& e) {
+        }
+        catch (const std::exception& e)
+        {
             status = "error";
             reason = e.what();
         }
-        code = std::max(code, status == "ok"             ? 0
-                              : status == "wrong_answer" ? 1
-                                                         : 2);
+        code = std::max(code, status == "ok" ? 0 : status == "wrong_answer" ? 1 : 2);
         results.push_back(s.json(status, reason));
         if (!root)
             continue;
 
         human << job.entry->info.id << " [" << job.variant << "] " << status;
-        if (!s.samples().empty()) {
+        if (!s.samples().empty())
+        {
             std::vector<double> per;
             for (const auto& smp : s.samples())
                 per.push_back(smp.seconds / smp.units);
             std::sort(per.begin(), per.end());
             const double mid =
-                per.size() % 2
-                    ? per[per.size() / 2]
-                    : 0.5 * (per[per.size() / 2 - 1] + per[per.size() / 2]);
-            human << "  median " << mid * 1e6 << " us/"
-                  << s.samples().front().unit << " (n=" << per.size() << ")";
+                per.size() % 2 ? per[per.size() / 2] : 0.5 * (per[per.size() / 2 - 1] + per[per.size() / 2]);
+            human << "  median " << mid * 1e6 << " us/" << s.samples().front().unit << " (n=" << per.size() << ")";
         }
         std::size_t passed = 0;
         for (const auto& c : s.checks())
@@ -303,9 +327,12 @@ int run(int argc, char** argv) {
     for (std::size_t i = 0; i < results.size(); ++i)
         doc += (i ? ",\n" : "\n") + results[i];
     doc += "\n]\n";
-    if (o.json_path == "-") {
+    if (o.json_path == "-")
+    {
         std::cout << doc;
-    } else if (!o.json_path.empty()) {
+    }
+    else if (!o.json_path.empty())
+    {
         std::ofstream out(o.json_path);
         if (!out)
             throw std::runtime_error("cannot write " + o.json_path);
@@ -315,34 +342,41 @@ int run(int argc, char** argv) {
 }
 } // namespace
 
-int main(int argc, char** argv) {
-    try {
+int main(int argc, char** argv)
+{
+    try
+    {
         std::vector<std::string> ids;
-        for (const auto& e : registry()) {
+        for (const auto& e : registry())
+        {
             for (const auto& id : ids)
                 if (id == e.info.id)
-                    throw std::logic_error(std::string("duplicate case id ")
-                                           + id);
+                    throw std::logic_error(std::string("duplicate case id ") + id);
             ids.emplace_back(e.info.id);
         }
         const std::string cmd = argc > 1 ? argv[1] : "";
-        if (cmd == "list") {
+        if (cmd == "list")
+        {
             if (argc > 3 || (argc == 3 && std::strcmp(argv[2], "--json") != 0))
                 throw UsageError("list takes only --json");
             return list(argc == 3);
         }
         if (cmd == "run")
             return run(argc, argv);
-        if (cmd == "-h" || cmd == "--help") {
+        if (cmd == "-h" || cmd == "--help")
+        {
             std::cout << kUsage;
             return 0;
         }
-        throw UsageError(cmd.empty() ? "give a command"
-                                     : "unknown command " + cmd);
-    } catch (const UsageError& e) {
+        throw UsageError(cmd.empty() ? "give a command" : "unknown command " + cmd);
+    }
+    catch (const UsageError& e)
+    {
         std::cerr << "atv_perf: " << e.what() << "\n" << kUsage;
         return 2;
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception& e)
+    {
         std::cerr << "atv_perf: " << e.what() << "\n";
         return 2;
     }

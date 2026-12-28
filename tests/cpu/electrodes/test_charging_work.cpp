@@ -16,13 +16,16 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// Parallel-plate toy: 4 left (type 1, Q=+0.1, Ψ=+0.5 V) + 4 right
 /// (type 2, Q=-0.1, Ψ=-0.5 V) → E = -0.4 eV.
-cpu::Frame make_parallel_plate() {
+cpu::Frame make_parallel_plate()
+{
     cpu::Frame f(8);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         f.span(kAtom_x)[i] = static_cast<double>(i);
         f.span(kAtom_y)[i] = 0.0;
         f.span(kAtom_z)[i] = 0.0;
@@ -31,7 +34,8 @@ cpu::Frame make_parallel_plate() {
         f.span(kAtom_mass)[i] = 12.0;
         f.span(kAtom_tag)[i] = i + 1;
     }
-    for (int i = 4; i < 8; ++i) {
+    for (int i = 4; i < 8; ++i)
+    {
         f.span(kAtom_x)[i] = static_cast<double>(i - 4);
         f.span(kAtom_y)[i] = 0.0;
         f.span(kAtom_z)[i] = 10.0;
@@ -46,7 +50,8 @@ cpu::Frame make_parallel_plate() {
 
 } // namespace
 
-TEST(ChargingWork, LaunchAddsMinusSumPsiQToEnergy) {
+TEST(ChargingWork, LaunchAddsMinusSumPsiQToEnergy)
+{
     cpu::Frame f = make_parallel_plate();
     cpu::Context ctx;
     f.meta.get(kEnergy) = 0.0;
@@ -63,7 +68,8 @@ TEST(ChargingWork, LaunchAddsMinusSumPsiQToEnergy) {
     EXPECT_NEAR(work.last_work(), pin, 1e-12);
 }
 
-TEST(ChargingWork, LaunchIgnoresNonElectrodeTypes) {
+TEST(ChargingWork, LaunchIgnoresNonElectrodeTypes)
+{
     cpu::Frame f(2);
     f.span(kAtom_type)[0] = 0;
     f.span(kAtom_type)[1] = 0;
@@ -84,23 +90,23 @@ TEST(ChargingWork, LaunchIgnoresNonElectrodeTypes) {
     EXPECT_NEAR(work.last_work(), 0.0, 1e-15);
 }
 
-TEST(ChargingWork, ConstructorRejectsLengthMismatch) {
-    EXPECT_THROW(cpu::electrodes::ChargingWork({1, 2}, {0.5}),
-                 std::invalid_argument);
+TEST(ChargingWork, ConstructorRejectsLengthMismatch)
+{
+    EXPECT_THROW(cpu::electrodes::ChargingWork({1, 2}, {0.5}), std::invalid_argument);
 }
 
-TEST(ChargingWork, ConstructorRejectsDuplicateType) {
-    EXPECT_THROW(cpu::electrodes::ChargingWork({1, 1}, {0.5, -0.5}),
-                 std::invalid_argument);
+TEST(ChargingWork, ConstructorRejectsDuplicateType)
+{
+    EXPECT_THROW(cpu::electrodes::ChargingWork({1, 1}, {0.5, -0.5}), std::invalid_argument);
 }
 
-TEST(ChargingWork, LaunchConvertsAppliedPotentialToRealUnits) {
+TEST(ChargingWork, LaunchConvertsAppliedPotentialToRealUnits)
+{
     auto f = make_parallel_plate();
     cpu::Context ctx;
     ctx.units = units::from_style("real");
     cpu::electrodes::ChargingWork work({1, 2}, {0.5, -0.5});
     work.build({ctx, f});
     work.launch({ctx, f, 0, 0});
-    EXPECT_NEAR(work.last_work(), -0.4 * ctx.units.electric_potential(1.0),
-                1e-12);
+    EXPECT_NEAR(work.last_work(), -0.4 * ctx.units.electric_potential(1.0), 1e-12);
 }

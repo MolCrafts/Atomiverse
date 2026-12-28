@@ -24,9 +24,9 @@
 
 using namespace ATV;
 
-TEST(KUHF, ConstructorStoresKMeshOccupationChargeAndTolerance) {
-    cpu::scf::KUHF kuhf{
-        cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-9, 40};
+TEST(KUHF, ConstructorStoresKMeshOccupationChargeAndTolerance)
+{
+    cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-9, 40};
     EXPECT_EQ(kuhf.k_mesh[0], 2);
     EXPECT_EQ(kuhf.k_mesh[1], 1);
     EXPECT_EQ(kuhf.k_mesh[2], 1);
@@ -36,54 +36,49 @@ TEST(KUHF, ConstructorStoresKMeshOccupationChargeAndTolerance) {
     EXPECT_DOUBLE_EQ(kuhf.tol, 1e-9);
 }
 
-TEST(KUHF, DefaultBudgetIsIterationCap) {
-    cpu::scf::KUHF kuhf{
-        cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-9, 40};
+TEST(KUHF, DefaultBudgetIsIterationCap)
+{
+    cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-9, 40};
     EXPECT_EQ(kuhf.default_budget(), kuhf.max_iter);
 }
 
-TEST(KUHF, PlanHoldsOneStagePerScfPhaseAndEnergyCriterion) {
-    static_assert(
-        std::is_base_of_v<cpu::Driver<ATV::scf::Phase>, cpu::scf::KUHF>,
-        "cpu::scf::KUHF must be cpu::Driver<scf::Phase>");
-    static_assert(std::is_base_of_v<cpu::DriverNode, cpu::scf::KUHF>,
-                  "cpu::scf::KUHF must be a nestable DriverNode");
-    static_assert(std::is_base_of_v<cpu::HF, cpu::scf::KUHF>,
-                  "cpu::scf::KUHF must carry the HF tag");
-    static_assert(!std::is_base_of_v<cpu::Component, cpu::scf::KUHF>,
-                  "cpu::scf::KUHF must not be a Component");
+TEST(KUHF, PlanHoldsOneStagePerScfPhaseAndEnergyCriterion)
+{
+    static_assert(std::is_base_of_v<cpu::Driver<ATV::scf::Phase>, cpu::scf::KUHF>,
+                  "cpu::scf::KUHF must be cpu::Driver<scf::Phase>");
+    static_assert(std::is_base_of_v<cpu::DriverNode, cpu::scf::KUHF>, "cpu::scf::KUHF must be a nestable DriverNode");
+    static_assert(std::is_base_of_v<cpu::HF, cpu::scf::KUHF>, "cpu::scf::KUHF must carry the HF tag");
+    static_assert(!std::is_base_of_v<cpu::Component, cpu::scf::KUHF>, "cpu::scf::KUHF must not be a Component");
 
-    cpu::scf::KUHF kuhf{
-        cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-9, 40};
+    cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-9, 40};
     atv_test::scf::expect_plan_has_one_stage_per_phase(
         kuhf,
-        std::array<ATV::scf::Phase, 5>{
-            ATV::scf::Phase::fock, ATV::scf::Phase::mix,
-            ATV::scf::Phase::diagonalize, ATV::scf::Phase::density,
-            ATV::scf::Phase::check},
-        std::array<const char*, 5>{"kuhf_fock", "kuhf_mix", "kuhf_diagonalize",
-                                   "kuhf_density", "kuhf_check"},
+        std::array<ATV::scf::Phase, 5>{ATV::scf::Phase::fock, ATV::scf::Phase::mix, ATV::scf::Phase::diagonalize,
+                                       ATV::scf::Phase::density, ATV::scf::Phase::check},
+        std::array<const char*, 5>{"kuhf_fock", "kuhf_mix", "kuhf_diagonalize", "kuhf_density", "kuhf_check"},
         "kuhf_energy_delta");
 }
 
-TEST(KUHF, ForcesThrowsNamingTheMissingKernel) {
-    cpu::scf::KUHF kuhf{
-        cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-9, 40};
+TEST(KUHF, ForcesThrowsNamingTheMissingKernel)
+{
+    cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-9, 40};
     cpu::Frame frame;
-    try {
+    try
+    {
         kuhf.calc_forces(frame);
         FAIL() << "forces must throw";
-    } catch (const std::runtime_error& e) {
-        EXPECT_NE(std::string(e.what()).find("kuhf_nuclear_forces"),
-                  std::string::npos);
+    }
+    catch (const std::runtime_error& e)
+    {
+        EXPECT_NE(std::string(e.what()).find("kuhf_nuclear_forces"), std::string::npos);
     }
 }
 
-TEST(KUHF, RunRejectsWrongMeshTotalWithoutWritingFrame) {
+TEST(KUHF, RunRejectsWrongMeshTotalWithoutWritingFrame)
+{
     cpu::Frame frame(1);
     frame.span(kAtom_atomic_number)[0] = 1;
-    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] =
-        0;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
     frame.box = cpu::Box::cubic(2.0);
     frame.meta.get(kEnergy) = 11;
     frame.meta.get(kEnergyElectronic) = 12;

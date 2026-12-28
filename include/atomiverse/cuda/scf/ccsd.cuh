@@ -6,11 +6,13 @@
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "atomiverse/cuda/scf/uhf.cuh"
 
-namespace ATV::cuda::scf {
+namespace ATV::cuda::scf
+{
 
 /// @brief All-electron closed-shell CCSD energy with device amplitude iteration.
 template <>
-class CCSD<RHF> {
+class CCSD<RHF>
+{
   public:
     /// @brief Bind the canonical reference.
     /// @param mf Borrowed RHF that outlives the solve.
@@ -18,8 +20,7 @@ class CCSD<RHF> {
     /// @param frozen_in Frozen orbitals [count], currently zero only.
     /// @param tol_in Maximum absolute Jacobi increment [dimensionless].
     /// @param max_iter_in Iteration cap [count].
-    explicit CCSD(RHF& mf, bool diis_in = true, int frozen_in = 0,
-                  double tol_in = 1e-10, int max_iter_in = 100);
+    explicit CCSD(RHF& mf, bool diis_in = true, int frozen_in = 0, double tol_in = 1e-10, int max_iter_in = 100);
     /// @brief Use amplitude DIIS.
     const bool diis;
     /// @brief Frozen orbitals [count].
@@ -45,22 +46,22 @@ class CCSD<RHF> {
     friend class RHF;
     struct Storage;
     std::shared_ptr<Storage> storage_;
-    void prepare_device_(const SCFWorkspace&, cuda::Context&, cuda::Frame&,
-                         bool);
-    void evaluate_device_(const SCFWorkspace&, cuda::Context&, cuda::Frame&,
-                          bool);
+    void prepare_device_(const SCFWorkspace&, cuda::Context&, cuda::Frame&, bool);
+    void evaluate_device_(const SCFWorkspace&, cuda::Context&, cuda::Frame&, bool);
     double retrieve_result_(cuda::Context&);
     RHF& mf_;
     cpu::scf::CCSDResult result_{};
 };
 CCSD(RHF&, bool = true, int = 0, double = 1e-10, int = 100) -> CCSD<RHF>;
 
-namespace internal {
+namespace internal
+{
 class UhfScfCycle;
 }
 /// @brief All-electron UCCSD ground-state energies on a borrowed CUDA UHF reference.
 template <>
-class CCSD<UHF> {
+class CCSD<UHF>
+{
   public:
     /// @brief Configure the amplitude iteration.
     /// @param mf UHF reference, must outlive this object.
@@ -68,8 +69,7 @@ class CCSD<UHF> {
     /// @param frozen Frozen occupied orbitals (must be zero).
     /// @param tol Packed increment norm threshold (dimensionless).
     /// @param max_iter Maximum number of Jacobi updates.
-    explicit CCSD(UHF& mf, bool diis = true, int frozen = 0, double tol = 1e-10,
-                  int max_iter = 100);
+    explicit CCSD(UHF& mf, bool diis = true, int frozen = 0, double tol = 1e-10, int max_iter = 100);
     /// @brief Run UHF and UCCSD and publish total energy.
     /// @param frame Geometry and result in Frame units.
     /// @return Energies in Hartree and amplitude convergence.

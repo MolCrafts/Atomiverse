@@ -14,9 +14,11 @@
 #endif
 #include <gtest/gtest.h>
 
-namespace {
+namespace
+{
 using namespace ATV;
-TEST(Hessian, BuildRejectsUnsupportedForcesAndEarlyEvaluation) {
+TEST(Hessian, BuildRejectsUnsupportedForcesAndEarlyEvaluation)
+{
     ATV::cuda::vib::Hessian unsupported;
     unsupported.set_evaluator(ATV::cuda::BondFene{{1}, {2}});
     EXPECT_THROW(unsupported.build(), std::invalid_argument);
@@ -26,11 +28,14 @@ TEST(Hessian, BuildRejectsUnsupportedForcesAndEarlyEvaluation) {
     EXPECT_THROW(early.build(), std::invalid_argument);
 }
 
-TEST(Hessian, RunFromCartesianProjectsRigidModesWithoutAForcePlan) {
+TEST(Hessian, RunFromCartesianProjectsRigidModesWithoutAForcePlan)
+{
     ATV::cuda::vib::Hessian driver;
-    for (int atoms : {1, 2, 3}) {
+    for (int atoms : {1, 2, 3})
+    {
         cpu::Frame frame(atoms);
-        for (int i = 0; i < atoms; ++i) {
+        for (int i = 0; i < atoms; ++i)
+        {
             frame.span(kAtom_atomic_number)[i] = 1;
             frame.span(kAtom_x)[i] = i == 1;
             frame.span(kAtom_y)[i] = i == 2;
@@ -55,20 +60,22 @@ TEST(Hessian, RunFromCartesianProjectsRigidModesWithoutAForcePlan) {
     }
 }
 
-TEST(Hessian, RunFromCartesianRejectsWrongShapeWithoutReplacingResult) {
+TEST(Hessian, RunFromCartesianRejectsWrongShapeWithoutReplacingResult)
+{
     ATV::cuda::vib::Hessian driver;
     cpu::Frame frame(1);
     frame.span(kAtom_atomic_number)[0] = 2;
     driver.run_from_cartesian(frame, xt::zeros<double>({3, 3}));
-    EXPECT_THROW(driver.run_from_cartesian(frame, xt::zeros<double>({3, 4})),
-                 std::invalid_argument);
+    EXPECT_THROW(driver.run_from_cartesian(frame, xt::zeros<double>({3, 4})), std::invalid_argument);
     EXPECT_EQ(driver.last_result().n_atoms, 1);
 }
 
-TEST(Hessian, RunMatchesCpuForUnstableStretch) {
+TEST(Hessian, RunMatchesCpuForUnstableStretch)
+{
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(50);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         frame.span(kAtom_tag)[i] = 2 - i;
         frame.span(kAtom_atomic_number)[i] = i ? 8 : 1;
         frame.span(kAtom_mass)[i] = 10;
@@ -97,23 +104,20 @@ TEST(Hessian, RunMatchesCpuForUnstableStretch) {
     EXPECT_EQ(actual.n_imaginary, 1);
     EXPECT_EQ(actual.zpe, 0);
     EXPECT_EQ(actual.s_vib, 0);
-    EXPECT_NEAR(actual.g_thermal, expected.g_thermal,
-                1e-9 * std::abs(expected.g_thermal));
+    EXPECT_NEAR(actual.g_thermal, expected.g_thermal, 1e-9 * std::abs(expected.g_thermal));
     ASSERT_EQ(actual.frequencies.size(), 1u);
-    EXPECT_NEAR(actual.frequencies(0), expected.frequencies(0),
-                rel * std::abs(expected.frequencies(0)));
+    EXPECT_NEAR(actual.frequencies(0), expected.frequencies(0), rel * std::abs(expected.frequencies(0)));
     for (int i = 0; i < 6; ++i)
-        for (int j = 0; j < 6; ++j) {
-            EXPECT_NEAR(actual.hessian(i, j), expected.hessian(i, j),
-                        1e-12 + rel * std::abs(expected.hessian(i, j)));
+        for (int j = 0; j < 6; ++j)
+        {
+            EXPECT_NEAR(actual.hessian(i, j), expected.hessian(i, j), 1e-12 + rel * std::abs(expected.hessian(i, j)));
             EXPECT_NEAR(actual.normal_modes(i, 0) * actual.normal_modes(j, 0),
-                        expected.normal_modes(i, 0)
-                            * expected.normal_modes(j, 0),
-                        1e-9);
+                        expected.normal_modes(i, 0) * expected.normal_modes(j, 0), 1e-9);
         }
 }
 
-TEST(Hessian, RefineSoftModesResolvesCurvatureAcrossRowBlocks) {
+TEST(Hessian, RefineSoftModesResolvesCurvatureAcrossRowBlocks)
+{
     using thrust::raw_pointer_cast;
     namespace nist = cpu::vib::nist;
     constexpr int n = 36;
@@ -121,9 +125,9 @@ TEST(Hessian, RefineSoftModesResolvesCurvatureAcrossRowBlocks) {
     constexpr double unit = nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2;
     // Each 2x2 block has diagonal 1 + delta and off-diagonal -1.
     // Equal displacements cancel the stiff term across two row blocks.
-    thrust::device_vector<double> h(n * n), modes(3 * n), inv(n / 3, 0.5),
-        values(3), scratch(n * n);
-    for (int i = 0; i < 2; ++i) {
+    thrust::device_vector<double> h(n * n), modes(3 * n), inv(n / 3, 0.5), values(3), scratch(n * n);
+    for (int i = 0; i < 2; ++i)
+    {
         const int j = n - 3 + i;
         const double delta = (i + 1) * k;
         h[i * n + i] = h[j * n + j] = 1 + delta;
@@ -137,25 +141,25 @@ TEST(Hessian, RefineSoftModesResolvesCurvatureAcrossRowBlocks) {
     const double stiff = (2 + 2 * k) * unit / 4;
     values[2] = stiff;
 
-    ATV::cuda::vib::internal::refine_soft_modes(
-        raw_pointer_cast(h.data()), raw_pointer_cast(modes.data()),
-        raw_pointer_cast(inv.data()), raw_pointer_cast(values.data()), n, 3,
-        raw_pointer_cast(scratch.data()), nullptr);
-    for (int i = 0; i < 2; ++i) {
-        const double expected =
-            nist::au2wavenumber() * std::sqrt((i + 1) * k * unit / 4);
+    ATV::cuda::vib::internal::refine_soft_modes(raw_pointer_cast(h.data()), raw_pointer_cast(modes.data()),
+                                                raw_pointer_cast(inv.data()), raw_pointer_cast(values.data()), n, 3,
+                                                raw_pointer_cast(scratch.data()), nullptr);
+    for (int i = 0; i < 2; ++i)
+    {
+        const double expected = nist::au2wavenumber() * std::sqrt((i + 1) * k * unit / 4);
         const double actual = values[i];
         ASSERT_GT(actual, 0);
-        EXPECT_NEAR(nist::au2wavenumber() * std::sqrt(actual), expected,
-                    1e-9 * expected);
+        EXPECT_NEAR(nist::au2wavenumber() * std::sqrt(actual), expected, 1e-9 * expected);
     }
     EXPECT_EQ(static_cast<double>(values[2]), stiff);
 }
 
-TEST(Hessian, RunMatchesCpuThermalCorrectionsForTripletOxygen) {
+TEST(Hessian, RunMatchesCpuThermalCorrectionsForTripletOxygen)
+{
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(50);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         frame.span(kAtom_tag)[i] = i + 1;
         frame.span(kAtom_atomic_number)[i] = 8;
         frame.span(kAtom_mass)[i] = 16;
@@ -175,16 +179,14 @@ TEST(Hessian, RunMatchesCpuThermalCorrectionsForTripletOxygen) {
     auto actual = device.run(frame);
     using Result = cpu::vib::HessianResult;
     constexpr double rel = sizeof(ATV::cuda::force_t) == 8 ? 1e-9 : 2e-4;
-    for (auto field :
-         {&Result::zpe, &Result::u_tot, &Result::h_tot, &Result::s_elec,
-          &Result::s_trans, &Result::s_rot, &Result::s_vib, &Result::s_tot,
-          &Result::g_tot, &Result::g_thermal})
-        EXPECT_NEAR(actual.*field, expected.*field,
-                    rel * std::abs(expected.*field));
+    for (auto field : {&Result::zpe, &Result::u_tot, &Result::h_tot, &Result::s_elec, &Result::s_trans, &Result::s_rot,
+                       &Result::s_vib, &Result::s_tot, &Result::g_tot, &Result::g_thermal})
+        EXPECT_NEAR(actual.*field, expected.*field, rel * std::abs(expected.*field));
 }
 
 #ifdef ATV_HAS_NEIGHBOR
-TEST(Hessian, BuildRejectsMissingOrUndersizedNeighborList) {
+TEST(Hessian, BuildRejectsMissingOrUndersizedNeighborList)
+{
     ATV::cuda::vib::Hessian missing;
     missing.set_evaluator(ATV::cuda::PairLJCut{0.03, 1.85, 6});
     EXPECT_THROW(missing.build(), std::runtime_error);

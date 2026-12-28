@@ -5,10 +5,12 @@
 #include <memory>
 #include <string>
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 
 /// @brief Beutler soft-core Coulomb on the neighbor list's cluster tiles.
-class PairCoulSoft : public Pair {
+class PairCoulSoft : public Pair
+{
   public:
     /// @brief Construct with parameters in the run's units.
     /// @param cutoff  Interaction cutoff on raw r [Å].
@@ -16,8 +18,7 @@ class PairCoulSoft : public Pair {
     /// @param alpha   Soft-core strength (dimensionless, default 0.5).
     /// @param p       Soft-core λ power (dimensionless, default 1).
     /// @throws std::invalid_argument if any length/α/p is non-positive.
-    PairCoulSoft(double cutoff, double sigma_c, double alpha = 0.5,
-                 double p = 1.0);
+    PairCoulSoft(double cutoff, double sigma_c, double alpha = 0.5, double p = 1.0);
     ~PairCoulSoft() override;
     PairCoulSoft(PairCoulSoft&&) noexcept;
     PairCoulSoft& operator=(PairCoulSoft&&) noexcept;
@@ -34,8 +35,7 @@ class PairCoulSoft : public Pair {
     double dU_dlambda() const { return derivative_; }
     std::uint64_t graph_epoch() const override;
     void on_retrieve(const BuildContext&) override;
-    void invalidate_inputs(InputChange changes,
-                           const BuildContext& ctx) override;
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
 
   protected:
     void compute(const LaunchContext& ctx) override;

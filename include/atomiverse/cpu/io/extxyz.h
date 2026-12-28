@@ -15,8 +15,10 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Load the first frame of an (ext)XYZ file into a new cpu::Frame.
 ///

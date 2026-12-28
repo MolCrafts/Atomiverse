@@ -25,12 +25,14 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace atv_test::semiempirical {
+namespace atv_test::semiempirical
+{
 
 namespace gpu = ATV::cuda::semiempirical::internal;
 namespace cpu = ATV::cpu::semiempirical;
 
-class NddoTwoCenterFixture : public ::testing::TestWithParam<bool> {
+class NddoTwoCenterFixture : public ::testing::TestWithParam<bool>
+{
   protected:
     static constexpr int na = 8, n = 26, nn = n * n, np = na * (na - 1) / 2;
     cpu::NDDOSystem system;
@@ -43,15 +45,16 @@ class NddoTwoCenterFixture : public ::testing::TestWithParam<bool> {
     cudaStream_t stream = nullptr;
     gpu::NDDOAtom* atoms = nullptr;
     double* data = nullptr;
-    double *dp = nullptr, *ds = nullptr, *dh = nullptr, *df = nullptr,
-           *dx = nullptr, *dy = nullptr, *dz = nullptr, *tiles = nullptr,
-           *energy = nullptr;
+    double *dp = nullptr, *ds = nullptr, *dh = nullptr, *df = nullptr, *dx = nullptr, *dy = nullptr, *dz = nullptr,
+           *tiles = nullptr, *energy = nullptr;
     int* status = nullptr;
     void* scratch = nullptr;
     std::size_t scratch_bytes = 0;
 
-    void upload_geometry() {
-        for (int i = 0; i < na; ++i) {
+    void upload_geometry()
+    {
+        for (int i = 0; i < na; ++i)
+        {
             // Compare the same represented coordinates in storage-float builds.
             hx[i] = x[i];
             hy[i] = y[i];
@@ -60,25 +63,20 @@ class NddoTwoCenterFixture : public ::testing::TestWithParam<bool> {
             y[i] = hy[i];
             z[i] = hz[i];
         }
-        ASSERT_EQ(cudaMemcpyAsync(dx, x.data(), sizeof(x),
-                                  cudaMemcpyHostToDevice, stream),
-                  cudaSuccess);
-        ASSERT_EQ(cudaMemcpyAsync(dy, y.data(), sizeof(y),
-                                  cudaMemcpyHostToDevice, stream),
-                  cudaSuccess);
-        ASSERT_EQ(cudaMemcpyAsync(dz, z.data(), sizeof(z),
-                                  cudaMemcpyHostToDevice, stream),
-                  cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(dx, x.data(), sizeof(x), cudaMemcpyHostToDevice, stream), cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(dy, y.data(), sizeof(y), cudaMemcpyHostToDevice, stream), cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(dz, z.data(), sizeof(z), cudaMemcpyHostToDevice, stream), cudaSuccess);
         ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
     }
 
-    void SetUp() override {
+    void SetUp() override
+    {
         const std::array<int, na> zs{1, 6, 7, 8, 1, 6, 7, 8};
         int first = 0;
-        for (int i = 0; i < na; ++i) {
-            const auto* p = GetParam()
-                                ? ATV::semiempirical::rm1_parameter(zs[i])
-                                : ATV::semiempirical::am1_parameter(zs[i]);
+        for (int i = 0; i < na; ++i)
+        {
+            const auto* p =
+                GetParam() ? ATV::semiempirical::rm1_parameter(zs[i]) : ATV::semiempirical::am1_parameter(zs[i]);
             ASSERT_NE(p, nullptr);
             cpu::NDDOAtom a;
             a.atomic_number = zs[i];
@@ -88,10 +86,8 @@ class NddoTwoCenterFixture : public ::testing::TestWithParam<bool> {
             a.core_charge = p->core_charge;
             a.params = p;
             system.atoms.push_back(a);
-            descriptors[i] = {first,  p->n_orbitals, p->core_charge, p->uss,
-                              p->upp, p->gss,        p->gsp,         p->gpp,
-                              p->gp2, p->hsp,        p->dd,          p->qq,
-                              p->am,  p->ad,         p->aq};
+            descriptors[i] = {first,  p->n_orbitals, p->core_charge, p->uss, p->upp, p->gss, p->gsp, p->gpp,
+                              p->gp2, p->hsp,        p->dd,          p->qq,  p->am,  p->ad,  p->aq};
             auto& d = descriptors[i];
             d.atomic_number = p->atomic_number;
             d.zs = p->zs;
@@ -99,7 +95,8 @@ class NddoTwoCenterFixture : public ::testing::TestWithParam<bool> {
             d.betas = p->betas;
             d.betap = p->betap;
             d.alp = p->alp;
-            for (int g = 0; g < 4; ++g) {
+            for (int g = 0; g < 4; ++g)
+            {
                 d.guess1[g] = p->guess1[g];
                 d.guess2[g] = p->guess2[g];
                 d.guess3[g] = p->guess3[g];
@@ -114,13 +111,13 @@ class NddoTwoCenterFixture : public ::testing::TestWithParam<bool> {
         packed_p.resize(n * (n + 1) / 2);
         packed_spin.resize(packed_p.size());
         packed_h.resize(packed_p.size());
-        for (int j = 0; j < n; ++j) {
-            for (int i = 0; i <= j; ++i) {
-                const double p =
-                    i == j ? 0.7 + 0.01 * i : 0.06 * std::sin(i + 0.4 * j);
+        for (int j = 0; j < n; ++j)
+        {
+            for (int i = 0; i <= j; ++i)
+            {
+                const double p = i == j ? 0.7 + 0.01 * i : 0.06 * std::sin(i + 0.4 * j);
                 const double s = p * (0.3 + 0.01 * (i + j));
-                const double h =
-                    i == j ? -7.0 - i : 0.2 * std::cos(0.3 * i + j);
+                const double h = i == j ? -7.0 - i : 0.2 * std::cos(0.3 * i + j);
                 density[j * n + i] = density[i * n + j] = p;
                 spin[j * n + i] = spin[i * n + j] = s;
                 hcore[j * n + i] = hcore[i * n + j] = h;
@@ -129,12 +126,9 @@ class NddoTwoCenterFixture : public ::testing::TestWithParam<bool> {
                 packed_h[cpu::packed_index(i, j)] = h;
             }
         }
-        ASSERT_EQ(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking),
-                  cudaSuccess);
+        ASSERT_EQ(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking), cudaSuccess);
         ASSERT_EQ(cudaMalloc(&atoms, sizeof(descriptors)), cudaSuccess);
-        ASSERT_EQ(cudaMalloc(&data,
-                             (4 * nn + 3 * na + np * 100 + 1) * sizeof(double)),
-                  cudaSuccess);
+        ASSERT_EQ(cudaMalloc(&data, (4 * nn + 3 * na + np * 100 + 1) * sizeof(double)), cudaSuccess);
         ASSERT_EQ(cudaMalloc(&status, sizeof(int)), cudaSuccess);
         dp = data;
         ds = dp + nn;
@@ -145,25 +139,19 @@ class NddoTwoCenterFixture : public ::testing::TestWithParam<bool> {
         dz = dy + na;
         tiles = dz + na;
         energy = tiles + np * 100;
-        ASSERT_EQ(cudaMemcpyAsync(atoms, descriptors.data(),
-                                  sizeof(descriptors), cudaMemcpyHostToDevice,
-                                  stream),
+        ASSERT_EQ(cudaMemcpyAsync(atoms, descriptors.data(), sizeof(descriptors), cudaMemcpyHostToDevice, stream),
                   cudaSuccess);
-        ASSERT_EQ(cudaMemcpyAsync(dp, density.data(), nn * sizeof(double),
-                                  cudaMemcpyHostToDevice, stream),
+        ASSERT_EQ(cudaMemcpyAsync(dp, density.data(), nn * sizeof(double), cudaMemcpyHostToDevice, stream),
                   cudaSuccess);
-        ASSERT_EQ(cudaMemcpyAsync(ds, spin.data(), nn * sizeof(double),
-                                  cudaMemcpyHostToDevice, stream),
-                  cudaSuccess);
-        ASSERT_EQ(cudaMemcpyAsync(dh, hcore.data(), nn * sizeof(double),
-                                  cudaMemcpyHostToDevice, stream),
-                  cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(ds, spin.data(), nn * sizeof(double), cudaMemcpyHostToDevice, stream), cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(dh, hcore.data(), nn * sizeof(double), cudaMemcpyHostToDevice, stream), cudaSuccess);
         upload_geometry();
         scratch_bytes = gpu::electronic_energy_workspace_bytes(n);
         ASSERT_EQ(cudaMalloc(&scratch, scratch_bytes), cudaSuccess);
     }
 
-    void TearDown() override {
+    void TearDown() override
+    {
         if (stream)
             EXPECT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
         EXPECT_EQ(cudaFree(scratch), cudaSuccess);

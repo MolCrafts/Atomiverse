@@ -9,15 +9,16 @@
 
 #include <spdlog/fmt/fmt.h>
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-void rdf_write_curve(const std::string& filename, const std::vector<double>& r,
-                     const std::vector<double>& gr) {
+void rdf_write_curve(const std::string& filename, const std::vector<double>& r, const std::vector<double>& gr)
+{
     if (r.size() != gr.size())
         throw std::invalid_argument(
-            fmt::format("rdf_write_curve({}): {} radii for {} g(r) values",
-                        filename, r.size(), gr.size()));
+            fmt::format("rdf_write_curve({}): {} radii for {} g(r) values", filename, r.size(), gr.size()));
     std::ofstream out(filename);
     out << "# r [Angstrom]   g(r)\n";
     for (std::size_t i = 0; i < gr.size(); ++i)

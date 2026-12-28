@@ -4,7 +4,8 @@
 #include <cmath>
 #include <optional>
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 
@@ -12,7 +13,8 @@ ATV_PERF_CASE(s, {gear_backend == Backend::cpu ? "md.gear-cpu" : "md.gear-cuda",
                   gear_backend,
                   Scope::steady_loop,
                   "Gear PC on a Born lattice",
-                  {"plain", "kinetic", "flow", "transverse", "config"}}) {
+                  {"plain", "kinetic", "flow", "transverse", "config"}})
+{
     const int side = s.size(32);
     if (side < 8 || side % 2 || side > 1290)
         throw UsageError("Gear needs an even side in [8,1290]");
@@ -20,7 +22,8 @@ ATV_PERF_CASE(s, {gear_backend == Backend::cpu ? "md.gear-cpu" : "md.gear-cuda",
     const BigInt steps = s.steps(100);
     cpu::Frame frame(n);
     frame.box = cpu::Box::cubic(1.2 * side);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         int x = i % side, y = i / side % side, z = i / side / side;
         int type = (x + y + z) % 2;
         frame.span(kAtom_tag)[i] = i;
@@ -43,7 +46,8 @@ ATV_PERF_CASE(s, {gear_backend == Backend::cpu ? "md.gear-cpu" : "md.gear-cuda",
         gear.emplace(dt);
     else if (kind == "config")
         gear.emplace(dt, cpu::md::ConfigurationalThermostat{target, 5. * n});
-    else {
+    else
+    {
         GaussKind g;
         if (kind == "flow")
             g = GaussKind::Flow;
@@ -58,10 +62,8 @@ ATV_PERF_CASE(s, {gear_backend == Backend::cpu ? "md.gear-cpu" : "md.gear-cuda",
     backend::md::MD md;
     md.set_units("lj");
     md.set_neighbor(GearList{3, .3});
-    md.set_evaluator(backend::PairBorn{{{0, 0, 2, .35, 1, .12, .01},
-                                        {0, 1, 2.2, .34, 1, .15, .012},
-                                        {1, 1, 1.8, .36, 1, .1, .009}},
-                                       3}
+    md.set_evaluator(backend::PairBorn{
+        {{0, 0, 2, .35, 1, .12, .01}, {0, 1, 2.2, .34, 1, .15, .012}, {1, 1, 1.8, .36, 1, .1, .009}}, 3}
                          .set_energy_shift(true));
     md.set_integrator_ref(*gear);
     s.instrument(md);
@@ -80,20 +82,23 @@ ATV_PERF_CASE(s, {gear_backend == Backend::cpu ? "md.gear-cpu" : "md.gear-cuda",
     const auto mass = frame.span(kAtom_mass);
     const auto type = frame.span(kAtom_type);
     const std::array velocity{kAtom_vx, kAtom_vy, kAtom_vz};
-    for (int axis = 0; axis < 3; ++axis) {
+    for (int axis = 0; axis < 3; ++axis)
+    {
         const auto v = frame.span(velocity[axis]);
         // Flow removes each species' x drift. Transverse leaves x free.
         const int groups = axis == 0 && kind == "flow" ? 2 : 1;
         const bool free_axis = axis == 0 && kind == "transverse";
         double p[2]{}, m[2]{}, mv2 = 0;
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             const int g = groups == 2 ? type[i] : 0;
             m[g] += mass[i];
             p[g] += mass[i] * v[i];
             mv2 += mass[i] * v[i] * v[i];
         }
         residual += (p[0] + p[1]) * (p[0] + p[1]);
-        if (!free_axis) {
+        if (!free_axis)
+        {
             for (int g = 0; g < groups; ++g)
                 mv2 -= p[g] * p[g] / m[g];
             twice_k += mv2;
@@ -102,15 +107,16 @@ ATV_PERF_CASE(s, {gear_backend == Backend::cpu ? "md.gear-cpu" : "md.gear-cuda",
     }
     s.check_invariant("momentum", std::sqrt(residual) / n, 1e-10, "lj/atom",
                       "Zero initial momentum and internal forces only");
-    if (kind == "config") {
+    if (kind == "config")
+    {
         const double change = gear->xi() - xi;
-        s.check_invariant("feedback",
-                          std::isfinite(change) && change != 0 ? 0 : 1, 0,
-                          "flag", "Configurational feedback must evolve");
-    } else if (kind != "plain") {
-        s.check_invariant(
-            "temperature", twice_k / (dof * target) - 1, 1e-9, "fraction",
-            "Constrained kinetic temperature equals the Gaussian target");
+        s.check_invariant("feedback", std::isfinite(change) && change != 0 ? 0 : 1, 0, "flag",
+                          "Configurational feedback must evolve");
+    }
+    else if (kind != "plain")
+    {
+        s.check_invariant("temperature", twice_k / (dof * target) - 1, 1e-9, "fraction",
+                          "Constrained kinetic temperature equals the Gaussian target");
     }
 }
 } // namespace

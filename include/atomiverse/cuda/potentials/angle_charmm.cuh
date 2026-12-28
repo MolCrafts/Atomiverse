@@ -3,11 +3,13 @@
 #include <memory>
 #include <vector>
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 /// @brief Per-type K(θ−θ₀)² + Kub(rᵢₖ−r₀)² on Frame angles.
 /// Both springs include the conventional half factor in their coefficients.
 /// The two minimum-image legs define the endpoint separation.
-class AngleCharmm : public Angle {
+class AngleCharmm : public Angle
+{
   public:
     /// @brief Specify equally sized finite tables indexed from zero.
     /// @param K Bend stiffness [energy/rad²].
@@ -15,8 +17,7 @@ class AngleCharmm : public Angle {
     /// @param Kub Endpoint stiffness [energy/length²].
     /// @param r0 Equilibrium endpoint distance [length].
     /// @throws std::invalid_argument for invalid or empty tables.
-    AngleCharmm(std::vector<double> K, std::vector<double> theta0,
-                std::vector<double> Kub, std::vector<double> r0);
+    AngleCharmm(std::vector<double> K, std::vector<double> theta0, std::vector<double> Kub, std::vector<double> r0);
 
     ~AngleCharmm() override;
     AngleCharmm(AngleCharmm&&) noexcept;

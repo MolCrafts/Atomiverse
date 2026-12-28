@@ -7,12 +7,18 @@
 
 #include "atomiverse/cuda/component/hf.cuh"
 
-TEST(HF, ProvidesEnergyReturnsTrue) {
-    struct Tag : ATV::cuda::HF {};
+TEST(HF, ProvidesEnergyReturnsTrue)
+{
+    struct Tag : ATV::cuda::HF
+    {
+    };
     EXPECT_TRUE(Tag{}.provides_energy());
 }
 
-TEST(HF, ProvidesForceReturnsTrue) {
-    struct Tag : ATV::cuda::HF {};
+TEST(HF, ProvidesForceReturnsTrue)
+{
+    struct Tag : ATV::cuda::HF
+    {
+    };
     EXPECT_TRUE(Tag{}.provides_force());
 }

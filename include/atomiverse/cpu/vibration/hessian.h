@@ -51,9 +51,12 @@
 #include "atomiverse/cpu/vibration/symmetrize.h"
 #include "atomiverse/cpu/vibration/thermochem.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV
+{
+namespace cpu
+{
+namespace vib
+{
 
 /// @brief Finite-difference numerical-Hessian preset.
 ///
@@ -64,7 +67,8 @@ namespace vib {
 ///
 /// Inheritance: Hessian → Driver<vib::Phase> → Driver<vib::Phase, cpu::device_tag>.
 /// There is no `ResponseDriver` category in between any more.
-class Hessian : public Driver<ATV::vib::Phase> {
+class Hessian : public Driver<ATV::vib::Phase>
+{
   public:
     bool requires_full_frame() const override { return true; }
     /// @brief Tag type to construct a driver WITHOUT the HessianAccumulator.
@@ -72,7 +76,9 @@ class Hessian : public Driver<ATV::vib::Phase> {
     /// Exists only so tests can verify `validate_components()` throws when no
     /// `HessianAccumulator` is present. Production code uses the default
     /// constructor.
-    struct WithoutAccumulator {};
+    struct WithoutAccumulator
+    {
+    };
 
     /// @brief Construct a fully-wired numerical-Hessian driver.
     ///
@@ -94,8 +100,7 @@ class Hessian : public Driver<ATV::vib::Phase> {
     /// @param pressure Pressure in the run units.
     /// @param multiplicity Spin multiplicity `2S+1`.
     /// @param symmetry_number Rotational sigma.
-    Hessian(double temperature, double pressure, int multiplicity,
-            int symmetry_number);
+    Hessian(double temperature, double pressure, int multiplicity, int symmetry_number);
 
     /// @brief Construct with thermochemistry inputs and Recorder paths.
     ///
@@ -106,8 +111,7 @@ class Hessian : public Driver<ATV::vib::Phase> {
     /// @param frequency_tsv Path for the `FrequencyReport` TSV.
     /// @param mode_xyz_prefix Prefix for `NormalModeWriter` XYZ files
     ///        (mode `k` → `"<prefix>_mode<k>.xyz"`).
-    Hessian(double temperature, double pressure, int multiplicity,
-            int symmetry_number, std::string frequency_tsv,
+    Hessian(double temperature, double pressure, int multiplicity, int symmetry_number, std::string frequency_tsv,
             std::string mode_xyz_prefix);
 
     /// @brief Construct a driver WITHOUT the HessianAccumulator (test-only).
@@ -151,8 +155,7 @@ class Hessian : public Driver<ATV::vib::Phase> {
     ///         full `run()` (or a driver constructed with thermochemistry
     ///         inputs) when they are wanted.
     /// @throws std::invalid_argument on empty frame or shape mismatch.
-    HessianResult run_from_cartesian(cpu::Frame& frame,
-                                     xt::xtensor<double, 2> hessian_ev_ang2);
+    HessianResult run_from_cartesian(cpu::Frame& frame, xt::xtensor<double, 2> hessian_ev_ang2);
 
     /// @brief Most recent `HessianResult` produced by `run()` /
     ///        `run_from_cartesian()`.
@@ -162,14 +165,13 @@ class Hessian : public Driver<ATV::vib::Phase> {
 
   private:
     /// @brief Register the full vib component chain via bind_defaults / on().
-    void wire_full_chain_(HessianWorkspace* ws, double temperature,
-                          double pressure, int multiplicity,
-                          int symmetry_number, const std::string& frequency_tsv,
-                          const std::string& mode_xyz_prefix);
+    void wire_full_chain_(HessianWorkspace* ws, double temperature, double pressure, int multiplicity,
+                          int symmetry_number, const std::string& frequency_tsv, const std::string& mode_xyz_prefix);
 
   protected:
     /// @brief Keep the caller's row order for the whole FD pass.
-    void install_defaults() override {
+    void install_defaults() override
+    {
         // The workspace (R0, Hessian rows/columns, normal modes) is indexed
         // by the row order the caller handed in, and DisplaceStep restores R0
         // by row. An atom sort at the setup rebuild or a later one would
@@ -182,7 +184,8 @@ class Hessian : public Driver<ATV::vib::Phase> {
     }
 
     /// @brief A force evaluator to displace against, and an accumulator to build into.
-    void validate_components() const override {
+    void validate_components() const override
+    {
         this->require_force();
         this->require_hessian();
     }
@@ -192,8 +195,7 @@ class Hessian : public Driver<ATV::vib::Phase> {
     ///
     /// Heap-allocated so its address is stable across any driver move —
     /// the components hold raw pointers into it.
-    std::unique_ptr<HessianWorkspace> workspace_{
-        std::make_unique<HessianWorkspace>()};
+    std::unique_ptr<HessianWorkspace> workspace_{std::make_unique<HessianWorkspace>()};
 
     /// @brief Cached result of the most recent `run()`.
     HessianResult last_result_;

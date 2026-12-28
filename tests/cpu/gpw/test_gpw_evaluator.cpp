@@ -25,14 +25,17 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// H2 in a cubic 12 Bohr cell — the cheapest frame GPW accepts.
-cpu::Frame make_h2() {
+cpu::Frame make_h2()
+{
     cpu::Frame f(2);
     constexpr double bohr2ang = 0.52917720859;
     const double x[2] = {5.5 * bohr2ang, 6.5 * bohr2ang};
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_atomic_number)[i] = 1;
         f.span(kAtom_mass)[i] = 1.008;
         f.span(kAtom_tag)[i] = i + 1;
@@ -45,11 +48,10 @@ cpu::Frame make_h2() {
 }
 
 /// @param cutoff_ry Density-grid cutoff [Ry].
-cpu::gpw::GPWEvaluator h2_eval(double cutoff_ry = 60.0) {
-    const cpu::gpw::Kind H{
-        molrs::Element::H,
-        cpu::gpw::GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
-        cpu::gpw::GthPotential(molrs::Element::H, "GTH-PADE-q1")};
+cpu::gpw::GPWEvaluator h2_eval(double cutoff_ry = 60.0)
+{
+    const cpu::gpw::Kind H{molrs::Element::H, cpu::gpw::GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
+                           cpu::gpw::GthPotential(molrs::Element::H, "GTH-PADE-q1")};
     cpu::gpw::GpwDft dft{{H}, cutoff_ry, cpu::xc::XCType::PADE};
     dft.max_iter = 1;
     dft.tol = 1e-6;
@@ -59,7 +61,8 @@ cpu::gpw::GPWEvaluator h2_eval(double cutoff_ry = 60.0) {
 
 } // namespace
 
-TEST(GPWEvaluator, BuildAcceptsOrthorhombicCell) {
+TEST(GPWEvaluator, BuildAcceptsOrthorhombicCell)
+{
     auto frame = make_h2();
     auto eval = h2_eval();
     cpu::Context rt;
@@ -67,7 +70,8 @@ TEST(GPWEvaluator, BuildAcceptsOrthorhombicCell) {
     EXPECT_NO_THROW(eval.build(bc));
 }
 
-TEST(GPWEvaluator, BuildRejectsUnsupportedD2Mount) {
+TEST(GPWEvaluator, BuildRejectsUnsupportedD2Mount)
+{
     auto frame = make_h2();
     auto eval = h2_eval();
     eval.method().d2 = pw::D2{0.75, 16, {}};
@@ -75,7 +79,8 @@ TEST(GPWEvaluator, BuildRejectsUnsupportedD2Mount) {
     EXPECT_THROW(eval.build({rt, frame}), std::invalid_argument);
 }
 
-TEST(GPWEvaluator, BuildRejectsShearedCell) {
+TEST(GPWEvaluator, BuildRejectsShearedCell)
+{
     auto frame = make_h2();
     Mat3 h = frame.box.cell();
     h(0, 1) = 1.0; // shear the a-vector into y
@@ -84,33 +89,40 @@ TEST(GPWEvaluator, BuildRejectsShearedCell) {
     auto eval = h2_eval();
     cpu::Context rt;
     cpu::BuildContext bc{rt, frame};
-    try {
+    try
+    {
         eval.build(bc);
         FAIL() << "expected std::invalid_argument for a sheared cell";
-    } catch (const std::invalid_argument& e) {
+    }
+    catch (const std::invalid_argument& e)
+    {
         const std::string msg = e.what();
         EXPECT_NE(msg.find("orthorhombic"), std::string::npos) << msg;
         EXPECT_NE(msg.find("h(0,1)"), std::string::npos) << msg;
     }
 }
 
-TEST(GPWEvaluator, BuildRejectsIndependentMpiReplicas) {
+TEST(GPWEvaluator, BuildRejectsIndependentMpiReplicas)
+{
     cpu::Frame frame; // Guard must precede even method geometry validation.
     auto eval = h2_eval();
     cpu::Context context;
     context.exec.serial_on_replica = true;
     context.mpi_size = 2; // Runtime publishes the actual WORLD size here.
     cpu::BuildContext build{context, frame};
-    try {
+    try
+    {
         eval.build(build);
         FAIL() << "independent replica execution was accepted";
-    } catch (const std::runtime_error& error) {
-        EXPECT_NE(std::string(error.what()).find("serial replicas"),
-                  std::string::npos);
+    }
+    catch (const std::runtime_error& error)
+    {
+        EXPECT_NE(std::string(error.what()).find("serial replicas"), std::string::npos);
     }
 }
 
-TEST(GPWEvaluator, BuildAcceptsSerialReplicaOnSingleProcess) {
+TEST(GPWEvaluator, BuildAcceptsSerialReplicaOnSingleProcess)
+{
     // The explicit replica policy is supported on a single process.
     auto valid = make_h2();
     auto configured = h2_eval();
@@ -124,7 +136,8 @@ TEST(GPWEvaluator, BuildAcceptsSerialReplicaOnSingleProcess) {
 /// The variable-cell path is the reason a build-time-only guard is unsound:
 /// TriclinicCellRelax and ParrinelloRahmanNPT write a general cell matrix back
 /// to the Frame between launches.
-TEST(GPWEvaluator, LaunchRejectsCellShearedAfterBuild) {
+TEST(GPWEvaluator, LaunchRejectsCellShearedAfterBuild)
+{
     auto frame = make_h2();
     auto eval = h2_eval();
     cpu::Context rt;
@@ -139,50 +152,56 @@ TEST(GPWEvaluator, LaunchRejectsCellShearedAfterBuild) {
 }
 
 // The energy alone is wanted, as in a Monte Carlo step.
-TEST(GPWEvaluator, LaunchRejectsUnconvergedScfWithoutWritingEnergy) {
+TEST(GPWEvaluator, LaunchRejectsUnconvergedScfWithoutWritingEnergy)
+{
     auto frame = make_h2();
     frame.meta.get(kEnergy) = 0.25;
     auto eval = h2_eval(); // one SCF iteration
     cpu::Context context;
     cpu::BuildContext build{context, frame};
     eval.build(build);
-    try {
+    try
+    {
         eval.launch({context, frame, 0, 0});
         FAIL() << "an unconverged energy reached the frame";
-    } catch (const std::runtime_error& error) {
-        EXPECT_NE(std::string(error.what()).find("did not converge"),
-                  std::string::npos);
+    }
+    catch (const std::runtime_error& error)
+    {
+        EXPECT_NE(std::string(error.what()).find("did not converge"), std::string::npos);
     }
     EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), 0.25);
 }
 
-TEST(GPWEvaluator, LaunchRejectsIndependentMpiReplicas) {
+TEST(GPWEvaluator, LaunchRejectsIndependentMpiReplicas)
+{
     cpu::Frame frame; // Guard must precede even method geometry validation.
     auto eval = h2_eval();
     cpu::Context context;
     context.exec.serial_on_replica = true;
     context.mpi_size = 2; // Runtime publishes the actual WORLD size here.
     cpu::LaunchContext launch{context, frame, 0, 0};
-    try {
+    try
+    {
         eval.launch(launch);
         FAIL() << "independent replica launch was accepted";
-    } catch (const std::runtime_error& error) {
-        EXPECT_NE(std::string(error.what()).find("serial replicas"),
-                  std::string::npos);
+    }
+    catch (const std::runtime_error& error)
+    {
+        EXPECT_NE(std::string(error.what()).find("serial replicas"), std::string::npos);
     }
 }
 
 /// The refusal lives in `GPWEvaluator::launch`; the three wrappers below are
 /// the only way to switch the propagating / shadow modes on, and each
 /// forwards its `launch()` to the evaluator it owns.
-TEST(GPWEvaluator, LaunchRejectsTrialEvaluationInPropagatingModes) {
+TEST(GPWEvaluator, LaunchRejectsTrialEvaluationInPropagatingModes)
+{
     cpu::Frame frame(0); // refusal precedes geometry/SCF construction
     cpu::Context ctx;
     ctx.exec.trial_evaluation = true;
     cpu::electronic::CarParrinello cp(h2_eval(), 400.0);
     cpu::electronic::SecondGenCp second(h2_eval());
-    cpu::electronic::XlBomdForce shadow(h2_eval(), 5,
-                                        cpu::electronic::XlBomdLinearized{});
+    cpu::electronic::XlBomdForce shadow(h2_eval(), 5, cpu::electronic::XlBomdLinearized{});
     EXPECT_THROW(cp.launch({ctx, frame, 0, 0}), std::runtime_error);
     EXPECT_THROW(second.launch({ctx, frame, 0, 0}), std::runtime_error);
     EXPECT_THROW(shadow.launch({ctx, frame, 0, 0}), std::runtime_error);

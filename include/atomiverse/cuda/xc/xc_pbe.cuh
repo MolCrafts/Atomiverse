@@ -6,9 +6,12 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV {
-namespace cuda {
-namespace xc {
+namespace ATV
+{
+namespace cuda
+{
+namespace xc
+{
 
 /// @brief Evaluate a closed-shell PBE-family XC potential (local part), energy
 ///        density, and GGA flux on the real grid.
@@ -50,15 +53,18 @@ namespace xc {
 /// @param d_exc_r  Output ε_xc(r) per electron, nr reals [Hartree].
 /// @param nr       Number of real-space grid points.
 /// @param stream   CUDA stream (default stream if null).
-void xc_pbe_grid(cpu::xc::XCType type, const double* d_rho_r, double* d_gx_r,
-                 double* d_gy_r, double* d_gz_r, double* d_vxc_r,
-                 double* d_exc_r, int nr, cudaStream_t stream = nullptr);
+void xc_pbe_grid(cpu::xc::XCType type, const double* d_rho_r, double* d_gx_r, double* d_gy_r, double* d_gz_r,
+                 double* d_vxc_r, double* d_exc_r, int nr, cudaStream_t stream = nullptr);
 
 /// PW differentiates the positive part of each spin density. RawFunctional
 /// evaluates the supplied densities directly and returns both local
 /// derivatives. GPW supplies prepared point densities and gradients of the
 /// physical fields.
-enum class SpinDensityPolicy { PositivePart, RawFunctional };
+enum class SpinDensityPolicy
+{
+    PositivePart,
+    RawFunctional
+};
 
 /// @brief Collinear spin-GGA PBE family on ρ_α(r), ρ_β(r) and spectral ∇ρ_σ.
 ///
@@ -88,14 +94,11 @@ enum class SpinDensityPolicy { PositivePart, RawFunctional };
 /// @param stream    CUDA stream (default stream if null).
 /// @param policy    PW positive-part default or the GPW raw-functional contract.
 /// @param endpoint Analytic point convention. LowDensity requires PBE.
-void xc_pbe_spin_grid(
-    cpu::xc::XCType type, const double* d_rho_a, const double* d_rho_b,
-    double* d_gax_r, double* d_gay_r, double* d_gaz_r, double* d_gbx_r,
-    double* d_gby_r, double* d_gbz_r, double* d_vxc_a, double* d_vxc_b,
-    double* d_exc_r, int nr, cudaStream_t stream = nullptr,
-    SpinDensityPolicy policy = SpinDensityPolicy::PositivePart,
-    ATV::electronic::PbeEndpoint endpoint =
-        ATV::electronic::PbeEndpoint::Native);
+void xc_pbe_spin_grid(cpu::xc::XCType type, const double* d_rho_a, const double* d_rho_b, double* d_gax_r,
+                      double* d_gay_r, double* d_gaz_r, double* d_gbx_r, double* d_gby_r, double* d_gbz_r,
+                      double* d_vxc_a, double* d_vxc_b, double* d_exc_r, int nr, cudaStream_t stream = nullptr,
+                      SpinDensityPolicy policy = SpinDensityPolicy::PositivePart,
+                      ATV::electronic::PbeEndpoint endpoint = ATV::electronic::PbeEndpoint::Native);
 
 } // namespace xc
 } // namespace cuda

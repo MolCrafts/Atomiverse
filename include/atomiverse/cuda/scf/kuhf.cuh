@@ -13,16 +13,20 @@
 #include "atomiverse/cuda/component/hf.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace scf {
+namespace ATV
+{
+namespace cuda
+{
+namespace scf
+{
 
 struct KuhfLoop;
 
 /// @brief Device KUHF (FFTDF J/K, Ewald exchange divergence).
 /// Graph replay requires the built-in stages and energy criterion.
 /// calc_energy() rejects additional components and termination policies.
-class KUHF : public cuda::Driver<ATV::scf::Phase>, public cuda::HF {
+class KUHF : public cuda::Driver<ATV::scf::Phase>, public cuda::HF
+{
   public:
     /// @brief Use electronic native units.
     bool uses_electronic_frame() const override { return true; }
@@ -47,9 +51,8 @@ class KUHF : public cuda::Driver<ATV::scf::Phase>, public cuda::HF {
     /// @param charge_in Cell charge [e].
     /// @param tol_in Energy change [Hartree].
     /// @param max_iter_in Iteration cap.
-    KUHF(cpu::scf::BasisSet basis_in, std::array<int, 3> k_mesh_in, int alpha,
-         int beta, int charge_in = 0, double tol_in = 1e-9,
-         int max_iter_in = 40);
+    KUHF(cpu::scf::BasisSet basis_in, std::array<int, 3> k_mesh_in, int alpha, int beta, int charge_in = 0,
+         double tol_in = 1e-9, int max_iter_in = 40);
 
     /// @brief Release a live device workspace. Defined in the .cu.
     ~KUHF() override;

@@ -23,14 +23,17 @@ using namespace ATV;
 
 namespace pot_test = atv_test::potentials;
 
-TEST(PairCoulCut, LaunchUsesExplicitOwnerIndicesOfFilteredList) {
-    for (bool filtered : {false, true}) {
+TEST(PairCoulCut, LaunchUsesExplicitOwnerIndicesOfFilteredList)
+{
+    for (bool filtered : {false, true})
+    {
         cpu::Frame frame(3);
         frame.box = cpu::Box::cubic(20.0);
         frame.span(kAtom_x)[0] = 7.0;
         frame.span(kAtom_x)[1] = 2.0;
         frame.span(kAtom_x)[2] = 0.0;
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 3; ++i)
+        {
             frame.span(kAtom_charge)[i] = 1.0;
             frame.span(kAtom_tag)[i] = i + 1;
         }
@@ -48,18 +51,19 @@ TEST(PairCoulCut, LaunchUsesExplicitOwnerIndicesOfFilteredList) {
             coul.set_special_bonds(0.0, 0.0, 0.5);
         coul.build({context, frame});
         coul.launch({context, frame, 0, 0, true, true});
-        EXPECT_NEAR(frame.meta.get(kEnergy),
-                    units::UnitSystem::lj().coulomb_constant() / 2.0, 1e-12);
+        EXPECT_NEAR(frame.meta.get(kEnergy), units::UnitSystem::lj().coulomb_constant() / 2.0, 1e-12);
         EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 0.0);
-        EXPECT_NEAR(frame.span(kAtom_fx)[2],
-                    -units::UnitSystem::lj().coulomb_constant() / 4.0, 1e-12);
+        EXPECT_NEAR(frame.span(kAtom_fx)[2], -units::UnitSystem::lj().coulomb_constant() / 4.0, 1e-12);
         coul.destroy({context, frame});
     }
 }
 
-TEST(PairCoulCut, LaunchKeepsExplicitImageCoordinatesOfFilteredRows) {
-    for (bool filtered : {false, true}) {
-        for (bool inside : {false, true}) {
+TEST(PairCoulCut, LaunchKeepsExplicitImageCoordinatesOfFilteredRows)
+{
+    for (bool filtered : {false, true})
+    {
+        for (bool inside : {false, true})
+        {
             cpu::Frame frame(2);
             frame.box = cpu::Box::orthorhombic(7.6, 20.0, 20.0);
             frame.span(kAtom_x)[0] = 0.2;
@@ -80,12 +84,10 @@ TEST(PairCoulCut, LaunchKeepsExplicitImageCoordinatesOfFilteredRows) {
                 coul.set_special_bonds(0.0, 0.0, 0.5);
             coul.build({context, frame});
             coul.launch({context, frame, 0, 0, true, true});
-            EXPECT_NEAR(frame.meta.get(kEnergy),
-                        inside
-                            ? -units::UnitSystem::lj().coulomb_constant() / 3.6
-                            : 0.0,
+            EXPECT_NEAR(frame.meta.get(kEnergy), inside ? -units::UnitSystem::lj().coulomb_constant() / 3.6 : 0.0,
                         1e-12);
-            if (!inside) {
+            if (!inside)
+            {
                 EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 0.0);
                 EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], 0.0);
                 EXPECT_DOUBLE_EQ(frame.meta.get(kStress)[0], 0.0);
@@ -95,7 +97,8 @@ TEST(PairCoulCut, LaunchKeepsExplicitImageCoordinatesOfFilteredRows) {
     }
 }
 
-TEST(PairCoulCut, LaunchRefreshesFilteredCacheOnSourceAndBuild) {
+TEST(PairCoulCut, LaunchRefreshesFilteredCacheOnSourceAndBuild)
+{
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(20.0);
     frame.span(kAtom_x)[1] = 2.0;
@@ -148,7 +151,8 @@ TEST(PairCoulCut, LaunchRefreshesFilteredCacheOnSourceAndBuild) {
     coul.destroy({context, frame});
 }
 
-TEST(PairCoulCut, LaunchMatchesCoulombEnergyAndAttractiveForce) {
+TEST(PairCoulCut, LaunchMatchesCoulombEnergyAndAttractiveForce)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
@@ -185,15 +189,15 @@ TEST(PairCoulCut, LaunchMatchesCoulombEnergyAndAttractiveForce) {
     coul.destroy({ctx, f});
 
     const double r = 2.0;
-    const double e_ref =
-        units::UnitSystem::lj().coulomb_constant() * (1.0) * (-1.0) / r;
+    const double e_ref = units::UnitSystem::lj().coulomb_constant() * (1.0) * (-1.0) / r;
     EXPECT_NEAR(f.meta.get(kEnergy), e_ref, 1e-12);
     // Attractive: atom 0 pulled toward +x (positive force).
     EXPECT_GT(f.span(kAtom_fx)[0], 0.0);
     EXPECT_LT(f.span(kAtom_fx)[1], 0.0);
 }
 
-TEST(PairCoulCut, SetSpecialBondsZeroExcludesOneTwoPair) {
+TEST(PairCoulCut, SetSpecialBondsZeroExcludesOneTwoPair)
+{
     // Water-like O-H pair: charges + topology, full 1-2 exclusion → E=0.
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
@@ -242,7 +246,8 @@ TEST(PairCoulCut, SetSpecialBondsZeroExcludesOneTwoPair) {
     EXPECT_NEAR(f.span(kAtom_fx)[1], 0.0, 1e-14);
 }
 
-TEST(PairCoulCut, SetSpecialBondsKeepsIntermolecularPair) {
+TEST(PairCoulCut, SetSpecialBondsKeepsIntermolecularPair)
+{
     // Two O-like charges, no bonds → full Coulomb retained under specials.
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
@@ -282,21 +287,22 @@ TEST(PairCoulCut, SetSpecialBondsKeepsIntermolecularPair) {
     coul.destroy({ctx, f});
 
     const double r = 3.0;
-    const double e_ref =
-        units::UnitSystem::lj().coulomb_constant() * (-0.834) * (-0.834) / r;
+    const double e_ref = units::UnitSystem::lj().coulomb_constant() * (-0.834) * (-0.834) / r;
     EXPECT_NEAR(f.meta.get(kEnergy), e_ref, 1e-12);
 }
 
-TEST(PairCoulCut, LaunchRefreshesFilteredRowsOnSourceChange) {
+TEST(PairCoulCut, LaunchRefreshesFilteredRowsOnSourceChange)
+{
     pot_test::expect_filtered_source_change(cpu::PairCoulCut{4});
 }
 
-TEST(PairCoulCut, SetSpecialBondsHalvesOneFourPair) {
-    pot_test::expect_half_one_four_weight_halves_energy_and_force(
-        [] { return cpu::PairCoulCut(20.0); });
+TEST(PairCoulCut, SetSpecialBondsHalvesOneFourPair)
+{
+    pot_test::expect_half_one_four_weight_halves_energy_and_force([] { return cpu::PairCoulCut(20.0); });
 }
 
-TEST(PairCoulCut, SetSpecialBondsZeroExcludesOneFourPair) {
+TEST(PairCoulCut, SetSpecialBondsZeroExcludesOneFourPair)
+{
     auto f = pot_test::four_atom_chain();
     auto pairs = pot_test::only_14();
     cpu::Context ctx;
@@ -314,7 +320,8 @@ TEST(PairCoulCut, SetSpecialBondsZeroExcludesOneFourPair) {
     EXPECT_NEAR(f.span(kAtom_fx)[3], 0.0, 1e-15);
 }
 
-TEST(PairCoulCut, LaunchReadsChangedChargesWithConstantAndShellWeight) {
+TEST(PairCoulCut, LaunchReadsChangedChargesWithConstantAndShellWeight)
+{
     auto f = pot_test::four_atom_chain();
     auto pairs = pot_test::only_14();
     cpu::Context ctx;
@@ -322,7 +329,8 @@ TEST(PairCoulCut, LaunchReadsChangedChargesWithConstantAndShellWeight) {
     cpu::PairCoulCut pair(7);
     pair.set_special_bonds(0, 0, 0.25).set_coulomb_constant(2);
     pair.build({ctx, f});
-    for (double charge : {-1.0, 0.0, 0.5}) {
+    for (double charge : {-1.0, 0.0, 0.5})
+    {
         f.span(kAtom_charge)[3] = charge;
         pot_test::zero_forces_energy(f);
         pair.launch({ctx, f, 0, 0});
@@ -333,31 +341,32 @@ TEST(PairCoulCut, LaunchReadsChangedChargesWithConstantAndShellWeight) {
     pair.destroy({ctx, f});
 }
 
-TEST(PairCoulCut, LaunchAppliesForceAndStressRequestsIndependently) {
-    pot_test::expect_force_and_stress_requests_independent(
-        cpu::PairCoulCut{pot_test::kVirialCutoff});
+TEST(PairCoulCut, LaunchAppliesForceAndStressRequestsIndependently)
+{
+    pot_test::expect_force_and_stress_requests_independent(cpu::PairCoulCut{pot_test::kVirialCutoff});
 }
 
-TEST(PairCoulCut, DeclareGhostsReadsChargeAtStableFreshness) {
+TEST(PairCoulCut, DeclareGhostsReadsChargeAtStableFreshness)
+{
     const cpu::PairCoulCut coul_cut{/*cutoff=*/9.0};
     pot_test::expect_declares_ghost_charge_read_at_stable_freshness(coul_cut);
 }
 
 #ifdef _OPENMP
-TEST(PairCoulCut, LaunchWithSpecialsOnFourThreadsMatchesOneThread) {
+TEST(PairCoulCut, LaunchWithSpecialsOnFourThreadsMatchesOneThread)
+{
     const int n = pot_test::kThreadedAtoms, ghosts = pot_test::kThreadedGhosts;
     const auto pairs = pot_test::all_pairs_half_list(n);
-    for (bool specials : {false, true}) {
+    for (bool specials : {false, true})
+    {
         auto make = [specials] {
             cpu::PairCoulCut c(60.0);
             if (specials)
                 c.set_special_bonds(0.0, 0.0, 0.8333);
             return c;
         };
-        const auto one = pot_test::run_threaded(
-            make, 1, pot_test::threaded_molecule(n, ghosts), pairs);
-        const auto many = pot_test::run_threaded(
-            make, 4, pot_test::threaded_molecule(n, ghosts), pairs);
+        const auto one = pot_test::run_threaded(make, 1, pot_test::threaded_molecule(n, ghosts), pairs);
+        const auto many = pot_test::run_threaded(make, 4, pot_test::threaded_molecule(n, ghosts), pairs);
         pot_test::expect_threaded_close(many, one);
     }
 }

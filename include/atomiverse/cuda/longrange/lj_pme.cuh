@@ -4,10 +4,12 @@
 #include <array>
 #include <memory>
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 /// @brief Periodic 12-6 LJ with PPPM dispersion on one orthorhombic cell.
 /// Fixed particle types and topology. The cell may change between force calls.
-class PairLJPME final : public Pair {
+class PairLJPME final : public Pair
+{
   public:
     /// @brief Resolve typed LJ interactions and select the contribution to publish.
     /// @param rows Diagonal and optional explicit cross rows in run units.
@@ -18,16 +20,12 @@ class PairLJPME final : public Pair {
     /// @param mix Sigma mixing rule. Epsilon mixes geometrically.
     /// @param part Full interaction or either additive part.
     /// @param special LJ weights for 1–2, 1–3 and 1–4 pairs [dimensionless].
-    PairLJPME(std::vector<LJTypeCoeff> rows, double cutoff, double alpha,
-              std::array<int, 3> mesh, int order = 5,
-              longrange::LJMix mix = longrange::LJMix::geometric,
-              longrange::LJPart part = longrange::LJPart::full,
+    PairLJPME(std::vector<LJTypeCoeff> rows, double cutoff, double alpha, std::array<int, 3> mesh, int order = 5,
+              longrange::LJMix mix = longrange::LJMix::geometric, longrange::LJPart part = longrange::LJPart::full,
               std::array<double, 3> special = {1, 1, 1});
     PairLJPME(PairLJPME&&) noexcept;
     ~PairLJPME() override;
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return longrange::internal::lj_respa_term(part_);
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return longrange::internal::lj_respa_term(part_); }
     std::string name() const override { return "lj/pme"; }
     bool graph_capturable() const override { return true; }
     void build(const BuildContext&) override;

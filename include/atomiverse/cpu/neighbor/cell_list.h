@@ -15,11 +15,15 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
-namespace mpi {
+namespace mpi
+{
 struct DomainDecomposition;
 } // namespace mpi
 
@@ -29,7 +33,8 @@ struct DomainDecomposition;
 /// 1. Bin raw atom/image rows into cells of approximately half the reach
 /// 2. Precompute stencil of cell offsets
 /// 3. Build CSR half-neighbor list via stencil search
-class CellList {
+class CellList
+{
   public:
     /// @param cutoff Interaction cutoff [Angstrom].
     /// @param skin Verlet skin width [length]. Negative = the default of the
@@ -46,8 +51,7 @@ class CellList {
 
     /// Prepare a local Cartesian window around DD's fractional subdomain.
     /// Counts/capacity belong to Frame; DD supplies only partition geometry.
-    void init_extended(const cpu::Frame& frame, double cutoff_skin,
-                       const mpi::DomainDecomposition* dd, int capacity);
+    void init_extended(const cpu::Frame& frame, double cutoff_skin, const mpi::DomainDecomposition* dd, int capacity);
 
     /// @brief Full rebuild: bin atoms, build stencil.
     /// @param frame Frame to bin.
@@ -106,8 +110,7 @@ class CellList {
     /// @param out PairList whose buffers are overwritten in place.
     /// @param n_local Owned centres; -1 uses frame.nlocal(). Ghost rows
     /// participate as neighbours and Newton ownership uses image coordinates.
-    void refresh_half(const cpu::Frame& frame, int n_active, PairList& out,
-                      int n_local = -1) const;
+    void refresh_half(const cpu::Frame& frame, int n_active, PairList& out, int n_local = -1) const;
 
     /// @brief Rebuild the full-neighbor list **in place** into an existing
     /// `PairList`. See `refresh_half` for the capacity-preservation
@@ -116,8 +119,7 @@ class CellList {
     /// @param n_active Number of active atoms included in the spatial index.
     /// @param out PairList whose buffers are overwritten in place.
     /// @param n_rows Number of centre rows to enumerate; -1 means all active atoms.
-    void refresh_full(const cpu::Frame& frame, int n_active, PairList& out,
-                      int n_rows = -1) const;
+    void refresh_full(const cpu::Frame& frame, int n_active, PairList& out, int n_rows = -1) const;
 
     /// @brief Derive Newton-on half rows from an existing full list, without
     /// revisiting spatial bins.
@@ -126,8 +128,7 @@ class CellList {
     /// @param full Full list covering every owned centre at the same reach.
     /// @param out Distinct output list, with its storage retained across calls.
     /// @param n_local Owned atom count; -1 means all atoms are local.
-    void derive_half(const cpu::Frame& frame, int n_active,
-                     const PairList& full, PairList& out,
+    void derive_half(const cpu::Frame& frame, int n_active, const PairList& full, PairList& out,
                      int n_local = -1) const;
 
     /// @brief Flat bin index a frame row was assigned at the last
@@ -212,7 +213,8 @@ class CellList {
     // boundary rows use the triples for per-axis wrapping or clipping.
     /// @brief Stencil offset triple. Used by `build_half`/`build_full`
     /// together with each cell's (cx,cy,cz) decomposition + PBC wrap.
-    struct StencilOffset {
+    struct StencilOffset
+    {
         int di;
         int dj;
         int dk;

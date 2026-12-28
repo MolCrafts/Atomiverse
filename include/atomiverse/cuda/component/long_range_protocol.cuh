@@ -5,17 +5,21 @@
 
 #include "atomiverse/core/precision.h"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Which half of a split long-range electrostatics method is provided.
-enum class LongRangeRole {
+enum class LongRangeRole
+{
     RealSpace,
     ReciprocalSpace,
 };
 
 /// @brief Build-time metadata for one long-range participant.
-struct LongRangeContract {
+struct LongRangeContract
+{
     LongRangeRole role;
     AccReal alpha;           ///< Shared Ewald splitting parameter [1/Å].
     AccReal real_cutoff = 0; ///< Real-space cutoff [Å], or zero.
@@ -23,7 +27,8 @@ struct LongRangeContract {
 };
 
 /// @brief Opt-in protocol implemented by both halves of split electrostatics.
-class LongRangeParticipant {
+class LongRangeParticipant
+{
   public:
     virtual ~LongRangeParticipant() = default;
 

@@ -13,7 +13,8 @@
 
 using namespace ATV;
 
-TEST(MetaMap, SetWritesTheValueGetReturns) {
+TEST(MetaMap, SetWritesTheValueGetReturns)
+{
     cpu::Frame frame(5);
     frame.meta.get(ATV::kEnergy) = -1.25;
     EXPECT_EQ(frame.meta.get(kEnergy), -1.25);
@@ -21,7 +22,8 @@ TEST(MetaMap, SetWritesTheValueGetReturns) {
     EXPECT_EQ(frame.meta.get(ATV::kEnergy), -2.5);
 }
 
-TEST(MetaMap, InsertAddsOwnedEntry) {
+TEST(MetaMap, InsertAddsOwnedEntry)
+{
     cpu::Frame frame(1);
     constexpr MetaKey<std::string> note{"note", true};
     EXPECT_FALSE(frame.meta.contains(note.key));
@@ -31,7 +33,8 @@ TEST(MetaMap, InsertAddsOwnedEntry) {
     EXPECT_TRUE(frame.meta.contains(kNLocal.key));
 }
 
-TEST(MetaMap, MergeMissingTransfersNodesAndInvalidatesBothMapsOnChange) {
+TEST(MetaMap, MergeMissingTransfersNodesAndInvalidatesBothMapsOnChange)
+{
     cpu::MetaMap prepared, destination;
     prepared.insert(kEnergy, 2.);
     destination.insert(kEnergy, 1.);
@@ -51,13 +54,15 @@ TEST(MetaMap, MergeMissingTransfersNodesAndInvalidatesBothMapsOnChange) {
     EXPECT_FALSE(dst.stale());
 }
 
-TEST(MetaMap, GetRejectsAbsentKey) {
+TEST(MetaMap, GetRejectsAbsentKey)
+{
     cpu::Frame frame(1);
     constexpr MetaKey<std::string> absent{"absent", true};
     EXPECT_THROW(frame.meta.get(absent), cpu::meta_error);
 }
 
-TEST(MetaMap, InsertInvalidatesOutstandingRefs) {
+TEST(MetaMap, InsertInvalidatesOutstandingRefs)
+{
     cpu::Frame frame(2);
     auto e = frame.meta.ref(kEnergy);
     e.get() = 1.25;

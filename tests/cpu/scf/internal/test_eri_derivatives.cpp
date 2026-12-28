@@ -15,23 +15,27 @@
 #include "../pins/eri_derivatives.h"
 #include "atomiverse/cpu/scf/internal/eri_derivatives.h"
 
-namespace {
+namespace
+{
 using namespace ATV::cpu::scf::native;
 using DerivativeEngine = ATV::cpu::scf::internal::ERIDerivatives;
-const std::vector<eri_derivative_fixture::Case>& derivative_cases() {
+const std::vector<eri_derivative_fixture::Case>& derivative_cases()
+{
     static const auto cases = eri_derivative_fixture::load("eri_derivatives");
     return cases;
 }
-void response_near(const std::vector<double>& value,
-                   const std::vector<double>& expected) {
+void response_near(const std::vector<double>& value, const std::vector<double>& expected)
+{
     ASSERT_EQ(value.size(), expected.size());
-    for (size_t i = 0; i < value.size(); ++i) {
+    for (size_t i = 0; i < value.size(); ++i)
+    {
         ASSERT_TRUE(std::isfinite(value[i])) << i;
         ASSERT_NEAR(value[i], expected[i], 3e-6) << i;
     }
     const auto ns = value.size() / 15;
     for (int leg = 0; leg < 5; ++leg)
-        for (int ax = 0; ax < 3; ++ax) {
+        for (int ax = 0; ax < 3; ++ax)
+        {
             double sum = 0.;
             for (size_t s = 0; s < ns; ++s)
                 sum += value[(leg * ns + s) * 3 + ax];
@@ -41,8 +45,11 @@ void response_near(const std::vector<double>& value,
 
 } // namespace
 
-class ERIDerivatives : public ::testing::TestWithParam<int> {};
-TEST_P(ERIDerivatives, ContractMatchesPins) {
+class ERIDerivatives : public ::testing::TestWithParam<int>
+{
+};
+TEST_P(ERIDerivatives, ContractMatchesPins)
+{
     const auto& c = derivative_cases().at(GetParam());
     SCOPED_TRACE(c.name);
     DerivativeEngine e(c.descriptors(), c.spherical);
@@ -57,14 +64,14 @@ TEST_P(ERIDerivatives, ContractMatchesPins) {
     EXPECT_EQ(e.workspace_bytes(), bytes);
 }
 INSTANTIATE_TEST_SUITE_P(ThroughF, ERIDerivatives, ::testing::Range(0, 42));
-TEST(ERIDerivatives, OptimizerDensityMutationAndEmptyReset) {
+TEST(ERIDerivatives, OptimizerDensityMutationAndEmptyReset)
+{
     const auto& cases = derivative_cases();
     const auto& c = cases[36];
     DerivativeEngine e(c.descriptors(), c.spherical);
     response_near(e.contract(c.pa.data(), c.pa.data()), c.response);
     for (int k : {38, 37, 36})
-        response_near(e.contract(cases[k].pa.data(), cases[k].pb.data()),
-                      cases[k].response);
+        response_near(e.contract(cases[k].pa.data(), cases[k].pb.data()), cases[k].response);
     auto pa = c.pa, pb = c.pb;
     for (double& x : pa)
         x *= 2.;
@@ -76,15 +83,14 @@ TEST(ERIDerivatives, OptimizerDensityMutationAndEmptyReset) {
     response_near(e.contract(pa.data(), pb.data()), expected);
     std::fill(pa.begin(), pa.end(), 0.);
     std::fill(pb.begin(), pb.end(), 0.);
-    response_near(e.contract(pa.data(), pb.data()),
-                  std::vector<double>(expected.size(), 0.));
+    response_near(e.contract(pa.data(), pb.data()), std::vector<double>(expected.size(), 0.));
     response_near(e.contract(c.pa.data(), c.pb.data()), c.response);
     const auto bare = e.contract(c.pa.data(), c.pb.data(), 0.);
     for (size_t i = 0; i < 6 * c.shells.size(); ++i)
-        EXPECT_NEAR(bare[9 * c.shells.size() + i],
-                    bare[3 * c.shells.size() + i], 1e-12);
+        EXPECT_NEAR(bare[9 * c.shells.size() + i], bare[3 * c.shells.size() + i], 1e-12);
 }
-TEST(ERIDerivatives, OptimizerGeometrySnapshotAndMutation) {
+TEST(ERIDerivatives, OptimizerGeometrySnapshotAndMutation)
+{
     auto c = derivative_cases().front();
     DerivativeEngine e(c.descriptors(), c.spherical);
     for (auto& s : c.shells)
@@ -105,22 +111,24 @@ TEST(ERIDerivatives, OptimizerGeometrySnapshotAndMutation) {
     // Preserve identities with coincident coordinates, instead of center lookup.
     const auto& coincident = derivative_cases()[41];
     e.reset_geometry(coincident.descriptors(), coincident.spherical);
-    response_near(e.contract(coincident.pa.data(), coincident.pb.data()),
-                  coincident.response);
+    response_near(e.contract(coincident.pa.data(), coincident.pb.data()), coincident.response);
 }
-TEST(ERIDerivatives, OptimizerWaterGeometryMutationPins) {
+TEST(ERIDerivatives, OptimizerWaterGeometryMutationPins)
+{
     const auto cases = eri_derivative_fixture::load("eri_derivatives_water");
     DerivativeEngine e(cases[0].descriptors(), true);
     // The first and last geometries already exercise reset_geometry across a
     // mutation; all four would not fit the unit-test time budget.
-    for (const auto* p : {&cases.front(), &cases.back()}) {
+    for (const auto* p : {&cases.front(), &cases.back()})
+    {
         const auto& c = *p;
         SCOPED_TRACE(c.name);
         e.reset_geometry(c.descriptors(), true);
         response_near(e.contract(c.pa.data(), c.pb.data()), c.response);
     }
 }
-TEST(ERIDerivatives, OptimizerInfiniteBoundsAndInvalidInputs) {
+TEST(ERIDerivatives, OptimizerInfiniteBoundsAndInvalidInputs)
+{
     const auto& c = derivative_cases()[34];
     DerivativeEngine e(c.descriptors(), true);
     response_near(e.contract(c.pa.data(), c.pb.data(), .3, 1e100), c.response);
@@ -130,10 +138,8 @@ TEST(ERIDerivatives, OptimizerInfiniteBoundsAndInvalidInputs) {
     shells[0].n_cart = 21;
     EXPECT_THROW(e.reset_geometry(shells, true), std::invalid_argument);
     EXPECT_THROW(e.contract(nullptr, c.pb.data()), std::invalid_argument);
-    for (double w : {-.1, std::numeric_limits<double>::infinity(),
-                     std::numeric_limits<double>::quiet_NaN()})
-        EXPECT_THROW(e.contract(c.pa.data(), c.pb.data(), w),
-                     std::invalid_argument);
+    for (double w : {-.1, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW(e.contract(c.pa.data(), c.pb.data(), w), std::invalid_argument);
     response_near(e.contract(c.pa.data(), c.pb.data()), c.response);
 }
 

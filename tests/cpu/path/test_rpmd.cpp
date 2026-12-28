@@ -9,24 +9,29 @@
 using ATV::cpu::BondHarmonic;
 using ATV::cpu::path::Rpmd;
 
-namespace {
+namespace
+{
 /// Two atoms of mass 1 and 2 in the trap V = 2 r^2 / 2.
-atv_test::FrameFunction trap() {
+atv_test::FrameFunction trap()
+{
     return atv_test::FrameFunction{[](ATV::cpu::Frame& f) {
         constexpr std::array x{ATV::kAtom_x, ATV::kAtom_y, ATV::kAtom_z};
         constexpr std::array g{ATV::kAtom_fx, ATV::kAtom_fy, ATV::kAtom_fz};
         for (int d = 0; d < 3; ++d)
-            for (int i = 0; i < f.nlocal(); ++i) {
+            for (int i = 0; i < f.nlocal(); ++i)
+            {
                 const double q = f.span(x[d])[i];
                 f.meta.get(ATV::kEnergy) += q * q;
                 f.span(g[d])[i] -= 2 * q;
             }
     }};
 }
-std::vector<ATV::cpu::Frame> spread_beads() {
+std::vector<ATV::cpu::Frame> spread_beads()
+{
     std::vector<ATV::cpu::Frame> beads(4, ATV::cpu::Frame(2));
     for (int b = 0; b < 4; ++b)
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 2; ++i)
+        {
             beads[b].span(ATV::kAtom_tag)[i] = i + 1;
             beads[b].span(ATV::kAtom_mass)[i] = i + 1;
             beads[b].span(ATV::kAtom_x)[i] = .3 + .1 * b * (i + 1);
@@ -36,17 +41,20 @@ std::vector<ATV::cpu::Frame> spread_beads() {
 }
 } // namespace
 
-TEST(Rpmd, ConstructorRejectsInvalidSpringOrTime) {
+TEST(Rpmd, ConstructorRejectsInvalidSpringOrTime)
+{
     EXPECT_THROW(Rpmd(1, 1, 1), std::invalid_argument);
     EXPECT_THROW(Rpmd(2, 0, 1), std::invalid_argument);
     EXPECT_THROW(Rpmd(2, 1, 0), std::invalid_argument);
 }
 
-TEST(Rpmd, InitializeRequiresOneFramePerBead) {
+TEST(Rpmd, InitializeRequiresOneFramePerBead)
+{
     Rpmd ring(3, 1, .1);
     EXPECT_THROW(ring.initialize({}), std::invalid_argument);
 }
-TEST(Rpmd, RunRejectsInvalidMassAndGeometry) {
+TEST(Rpmd, RunRejectsInvalidMassAndGeometry)
+{
     ATV::cpu::Frame frame(1);
     Rpmd ring(2, 1, .1);
     frame.span(ATV::kAtom_mass)[0] = 0;
@@ -55,13 +63,14 @@ TEST(Rpmd, RunRejectsInvalidMassAndGeometry) {
     frame.span(ATV::kAtom_x)[0] = NAN;
     EXPECT_THROW(ring.run(frame, 0), std::invalid_argument);
 }
-TEST(Rpmd, SetEvaluatorRejectsIncompatibleTrap) {
+TEST(Rpmd, SetEvaluatorRejectsIncompatibleTrap)
+{
     Rpmd ring(2, 1, .1, 1);
-    EXPECT_THROW(ring.set_evaluator(BondHarmonic{{1}, {1}}),
-                 std::invalid_argument);
+    EXPECT_THROW(ring.set_evaluator(BondHarmonic{{1}, {1}}), std::invalid_argument);
 }
 
-TEST(Rpmd, RunCountsBothExplicitPeriodicLinks) {
+TEST(Rpmd, RunCountsBothExplicitPeriodicLinks)
+{
     using namespace ATV;
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(8.);
@@ -81,19 +90,19 @@ TEST(Rpmd, RunCountsBothExplicitPeriodicLinks) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_x)[0], 4.);
 }
 
-TEST(Rpmd, SetSlowEvaluatorRejectsInvalidGroups) {
+TEST(Rpmd, SetSlowEvaluatorRejectsInvalidGroups)
+{
     const BondHarmonic bond{{1}, {0}};
     Rpmd ring(4, 1, .1);
     for (int count : {-1, 0, 2, 5})
-        EXPECT_THROW(ring.set_slow_evaluator(bond, count),
-                     std::invalid_argument);
-    EXPECT_THROW(Rpmd(4, 1, .1, 1).set_slow_evaluator(bond, 1),
-                 std::invalid_argument);
+        EXPECT_THROW(ring.set_slow_evaluator(bond, count), std::invalid_argument);
+    EXPECT_THROW(Rpmd(4, 1, .1, 1).set_slow_evaluator(bond, 1), std::invalid_argument);
     ring.set_slow_evaluator(bond, 3);
     EXPECT_THROW(ring.set_slow_evaluator(bond, 1), std::invalid_argument);
 }
 
-TEST(Rpmd, RunWithAnyEvaluatorConvergesToExactTrapToSecondOrder) {
+TEST(Rpmd, RunWithAnyEvaluatorConvergesToExactTrapToSecondOrder)
+{
     using namespace ATV;
     auto final_beads = [](Rpmd& ring, int steps) {
         cpu::Frame f = spread_beads()[0];
@@ -120,16 +129,17 @@ TEST(Rpmd, RunWithAnyEvaluatorConvergesToExactTrapToSecondOrder) {
         return worst;
     };
     // P projected beads leave the forces as they are.
-    for (int contracted : {0, 4}) {
-        const double coarse = error(100, contracted),
-                     fine = error(200, contracted);
+    for (int contracted : {0, 4})
+    {
+        const double coarse = error(100, contracted), fine = error(200, contracted);
         EXPECT_LT(coarse, 1e-3);
         EXPECT_GT(coarse / fine, 3.5);
         EXPECT_LT(coarse / fine, 4.5);
     }
 }
 
-TEST(Rpmd, SetEvaluatorAddsTerms) {
+TEST(Rpmd, SetEvaluatorAddsTerms)
+{
     using namespace ATV;
     auto potential = [](int terms) {
         Rpmd ring(4, 1, .1);
@@ -145,7 +155,8 @@ TEST(Rpmd, SetEvaluatorAddsTerms) {
     EXPECT_DOUBLE_EQ(potential(2), 2 * potential(1));
 }
 
-TEST(Rpmd, RunAfterFailedEvaluationThrows) {
+TEST(Rpmd, RunAfterFailedEvaluationThrows)
+{
     using namespace ATV;
     int calls = 0;
     Rpmd ring(2, 1, .1);

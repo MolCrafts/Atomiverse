@@ -19,9 +19,12 @@
 #include "atomiverse/cpu/dynamics/const_pot_bo.h" // ElectrodeGroup
 #include "atomiverse/cpu/dynamics/electrode_rows.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Constant-potential CG electrode charge solver (large \(N_{\mathrm{elec}}\)).
 ///
@@ -35,13 +38,12 @@ namespace md {
 /// conp.cg_tol = 1e-12;
 /// sim.on(md::Phase::pre_force).add(std::move(conp));
 /// @endcode
-class ConstPotCG : public cpu::Component {
+class ConstPotCG : public cpu::Component
+{
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     bool requires_full_frame() const override { return true; }
     /// @param eta Gaussian charge width \(\eta\) [1/Å] (shared by all
     ///            electrode sites in v1).
@@ -59,7 +61,8 @@ class ConstPotCG : public cpu::Component {
     /// solver posts `ChargePacker` through `ctx.md.comm->forward_comm`.
     bool updates_owned_charges() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         // Same slot as ConstPotBO: before pair/kspace; after Zero*.
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
     }
@@ -131,8 +134,7 @@ class ConstPotCG : public cpu::Component {
     double pair_b_(double r, double q, double eta_i) const;
 
     /// Jacobi-PCG for dense SPD \(A x = rhs\). Returns iteration count.
-    int pcg_solve_(const std::vector<double>& rhs,
-                   std::vector<double>& x) const;
+    int pcg_solve_(const std::vector<double>& rhs, std::vector<double>& x) const;
 };
 
 } // namespace md

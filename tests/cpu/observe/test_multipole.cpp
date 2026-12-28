@@ -24,44 +24,38 @@ using cpu::scf::MeanFieldOutputs;
 using cpu::scf::SlaterDeterminant;
 using cpu::scf::native::Shell;
 
-namespace {
+namespace
+{
 
 constexpr double kPi = 3.14159265358979323846;
 
 /// One normalized single-primitive s AO at (x0,y0,z0) Å-independent (Bohr).
-struct OneAtomSystem {
+struct OneAtomSystem
+{
     std::vector<double> storage; // alpha, coeff
     std::shared_ptr<std::vector<Shell>> shells;
     std::shared_ptr<SlaterDeterminant> det;
     std::shared_ptr<bool> ready;
 
-    explicit OneAtomSystem(const double* center_bohr) {
+    explicit OneAtomSystem(const double* center_bohr)
+    {
         const double alpha = 1.0;
         const double norm = std::pow(2.0 * alpha / kPi, 0.75);
         storage = {alpha, norm};
         shells = std::make_shared<std::vector<Shell>>();
-        shells->push_back(
-            Shell{1,
-                  &storage[0],
-                  &storage[1],
-                  {center_bohr[0], center_bohr[1], center_bohr[2]},
-                  0,
-                  0});
-        cpu::linalg::RealMatrix C =
-            xt::ones<double>({std::size_t(1), std::size_t(1)});
+        shells->push_back(Shell{1, &storage[0], &storage[1], {center_bohr[0], center_bohr[1], center_bohr[2]}, 0, 0});
+        cpu::linalg::RealMatrix C = xt::ones<double>({std::size_t(1), std::size_t(1)});
         cpu::linalg::RealVector eps = xt::zeros<double>({std::size_t(1)});
         cpu::linalg::RealVector occ = xt::ones<double>({std::size_t(1)});
         det = std::make_shared<SlaterDeterminant>(C, eps, occ, 1);
         ready = std::make_shared<bool>(true);
     }
 
-    MeanFieldOutputs handle() const {
-        return {det, shells, ready,
-                std::make_shared<const xt::xtensor<double, 2>>()};
-    }
+    MeanFieldOutputs handle() const { return {det, shells, ready, std::make_shared<const xt::xtensor<double, 2>>()}; }
 };
 
-cpu::Frame one_atom_frame(double x_ang, double y_ang, double z_ang, int z) {
+cpu::Frame one_atom_frame(double x_ang, double y_ang, double z_ang, int z)
+{
     cpu::Frame f(1);
     f.span(kAtom_atomic_number)[0] = z;
     f.span(kAtom_x)[0] = x_ang;
@@ -75,7 +69,8 @@ cpu::Frame one_atom_frame(double x_ang, double y_ang, double z_ang, int z) {
 
 /// A symmetric one-atom system has zero dipole and zero traceless quadrupole,
 /// the origin is the nuclear position, and the meta keys are written.
-TEST(MultipoleObserver, LaunchPublishesZeroMultipolesForSymmetricAtom) {
+TEST(MultipoleObserver, LaunchPublishesZeroMultipolesForSymmetricAtom)
+{
     const double c[3] = {0.0, 0.0, 0.0};
     OneAtomSystem sys{c};
     MultipoleObserver obs{sys.handle()};
@@ -100,8 +95,8 @@ TEST(MultipoleObserver, LaunchPublishesZeroMultipolesForSymmetricAtom) {
 /// charge, so the reported dipole is unchanged — even for a net-charged
 /// system (H⁻: Z=1, two electrons). This is the convention the origin
 /// report exists for.
-TEST(MultipoleObserver,
-     LaunchReportsTranslationInvariantDipoleWithCoMovingOrigin) {
+TEST(MultipoleObserver, LaunchReportsTranslationInvariantDipoleWithCoMovingOrigin)
+{
     const double shift_ang = 0.7431;
     const double c0[3] = {0.0, 0.0, 0.0};
     const double c1[3] = {shift_ang * units::kAngstromInBohr, 0.0, 0.0};
@@ -119,12 +114,12 @@ TEST(MultipoleObserver,
 
     for (int a = 0; a < 3; ++a)
         EXPECT_NEAR(o0.dipole_au()[a], o1.dipole_au()[a], 1e-12);
-    EXPECT_NEAR(o1.origin_angstrom()[0] - o0.origin_angstrom()[0], shift_ang,
-                1e-10);
+    EXPECT_NEAR(o1.origin_angstrom()[0] - o0.origin_angstrom()[0], shift_ang, 1e-10);
 }
 
 /// Not ready ⇒ no-op (no meta writes, no throw).
-TEST(MultipoleObserver, LaunchIsNoOpWhenOutputsNotReady) {
+TEST(MultipoleObserver, LaunchIsNoOpWhenOutputsNotReady)
+{
     const double c[3] = {0.0, 0.0, 0.0};
     OneAtomSystem sys{c};
     *sys.ready = false;
@@ -136,7 +131,8 @@ TEST(MultipoleObserver, LaunchIsNoOpWhenOutputsNotReady) {
     EXPECT_FALSE(frame.meta.contains(kDipole.key));
 }
 
-TEST(MultipoleObserver, LaunchContractsDisplacedDensityInRunUnits) {
+TEST(MultipoleObserver, LaunchContractsDisplacedDensityInRunUnits)
+{
     // Two electrons at d=(1,-2,3) Bohr relative to the nucleus.
     // The isotropic width cancels, leaving Θ = |d|² I - 3 d dᵀ.
     const double center[3] = {2., -2., 3.};
@@ -153,7 +149,8 @@ TEST(MultipoleObserver, LaunchContractsDisplacedDensityInRunUnits) {
     const auto origin = frame.meta.get(kMultipoleOrigin);
     const auto dipole = frame.meta.get(kDipole);
     const auto quad = frame.meta.get(kQuadrupole);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         EXPECT_NEAR(origin[i], i == 0 ? b : 0., 1e-12);
         EXPECT_NEAR(dipole[i], mu[i] * b, 1e-12);
     }
@@ -161,11 +158,11 @@ TEST(MultipoleObserver, LaunchContractsDisplacedDensityInRunUnits) {
         EXPECT_NEAR(quad[i], theta[i] * b * b, 1e-12);
 }
 
-TEST(MultipoleObserver, LaunchReusesStorageAcrossTransformedDensities) {
+TEST(MultipoleObserver, LaunchReusesStorageAcrossTransformedDensities)
+{
     const double center[3] = {1., 0., 0.};
     OneAtomSystem sys{center};
-    auto transform =
-        std::make_shared<xt::xtensor<double, 2>>(xt::ones<double>({1, 1}));
+    auto transform = std::make_shared<xt::xtensor<double, 2>>(xt::ones<double>({1, 1}));
     auto outputs = sys.handle();
     outputs.c2s = transform;
     MultipoleObserver obs{outputs};

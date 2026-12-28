@@ -44,18 +44,23 @@
 #include <utility>
 #endif
 
-namespace ATV {
-namespace cpu {
-namespace comm {
+namespace ATV
+{
+namespace cpu
+{
+namespace comm
+{
 
 // ── Per-instance buffer storage (PIMPL) ──────────────────────────────
 //
 // Sequential halo swaps share stream 0; owner migration uses two concurrent
 // streams. Payload capacity belongs to the communicator, never to each swap.
 
-namespace detail {
+namespace detail
+{
 
-struct CommBuffers {
+struct CommBuffers
+{
     std::array<std::vector<std::byte>, 2> send_pos;
     std::array<std::vector<std::byte>, 2> recv_pos;
     /// Extra-field forward/reverse packer paths: doubles, one
@@ -80,12 +85,12 @@ struct CommBuffers {
     /// @brief Reserve packer buffers for `nsize` doubles × `max_atoms`.
     ///        Capacity only grows; a steady-state interval does not
     ///        reallocate once this has been called with the interval max.
-    void reserve_packer(int nsize, int max_atoms) {
+    void reserve_packer(int nsize, int max_atoms)
+    {
         if (nsize <= 0 || max_atoms <= 0)
             return;
-        const std::size_t cap = checked_mul(static_cast<std::size_t>(nsize),
-                                            static_cast<std::size_t>(max_atoms),
-                                            "halo packer reserve");
+        const std::size_t cap =
+            checked_mul(static_cast<std::size_t>(nsize), static_cast<std::size_t>(max_atoms), "halo packer reserve");
         send_pack.reserve(cap);
         recv_pack.reserve(cap);
     }
@@ -111,23 +116,21 @@ struct CommBuffers {
     /// @param recv Called as `recv(s, post)` for each `s` in the interval.
     /// @param send Called as `send(s, post)` for each `s` in the interval.
     template <typename RecvFn, typename SendFn>
-    void exchange_round(MPI_Comm comm, RecvFn&& recv, SendFn&& send) {
+    void exchange_round(MPI_Comm comm, RecvFn&& recv, SendFn&& send)
+    {
         int nreq = 0;
         auto post_recv = [&](void* buf, int nbytes, int proc, int tag) {
-            if (nbytes <= 0 || proc == MPI_PROC_NULL
-                || proc == Swap::kNoPartner)
+            if (nbytes <= 0 || proc == MPI_PROC_NULL || proc == Swap::kNoPartner)
                 return;
-            MPI_Irecv(buf, nbytes, MPI_BYTE, proc, tag, comm,
-                      &requests[static_cast<std::size_t>(nreq++)]);
+            MPI_Irecv(buf, nbytes, MPI_BYTE, proc, tag, comm, &requests[static_cast<std::size_t>(nreq++)]);
         };
         auto post_send = [&](void* buf, int nbytes, int proc, int tag) {
-            if (nbytes <= 0 || proc == MPI_PROC_NULL
-                || proc == Swap::kNoPartner)
+            if (nbytes <= 0 || proc == MPI_PROC_NULL || proc == Swap::kNoPartner)
                 return;
-            MPI_Isend(buf, nbytes, MPI_BYTE, proc, tag, comm,
-                      &requests[static_cast<std::size_t>(nreq++)]);
+            MPI_Isend(buf, nbytes, MPI_BYTE, proc, tag, comm, &requests[static_cast<std::size_t>(nreq++)]);
         };
-        for (int s = 0; s < 2; ++s) {
+        for (int s = 0; s < 2; ++s)
+        {
             recv(s, post_recv);
             send(s, post_send);
         }
@@ -139,8 +142,10 @@ struct CommBuffers {
 
 } // namespace detail
 
-namespace {
-std::size_t buffer_bytes(const detail::CommBuffers* b) {
+namespace
+{
+std::size_t buffer_bytes(const detail::CommBuffers* b)
+{
     if (!b)
         return 0;
     std::size_t n = 0;
@@ -158,13 +163,12 @@ CommBrick::~CommBrick() = default;
 CommBrick::CommBrick(CommBrick&&) noexcept = default;
 CommBrick& CommBrick::operator=(CommBrick&&) noexcept = default;
 
-std::size_t CommBrick::memory_bytes() const {
-    return buffer_bytes(bufs_.get());
-}
+std::size_t CommBrick::memory_bytes() const { return buffer_bytes(bufs_.get()); }
 
 void CommBrick::set_ghost_cutoff(double cutoff) { ghost_cutoff_ = cutoff; }
 
-namespace {
+namespace
+{
 
 // The MPI-free halo sentinel can differ from MPI_PROC_NULL. Transport posting
 // above accepts either marker without sending a request.
@@ -174,8 +178,9 @@ using detail::CommBuffers;
 #ifdef ATV_HAS_MPI
 
 // Append owned atom `i`'s fixed-stride payload to the back of `buf`.
-inline void pack_to(std::vector<std::byte>& buf, const Frame& frame,
-                    const PackPlan& plan, int i, std::size_t payload_bytes) {
+inline void pack_to(std::vector<std::byte>& buf, const Frame& frame, const PackPlan& plan, int i,
+                    std::size_t payload_bytes)
+{
     const std::size_t off = buf.size();
     buf.resize(off + payload_bytes); // new std::byte are value-initialized
     (void)plan.pack_row(frame, i, buf.data() + off, payload_bytes);
@@ -200,19 +205,17 @@ inline void pack_to(std::vector<std::byte>& buf, const Frame& frame,
 // exchanges are nonblocking pairs — the lo-going and hi-going streams have no
 // ordering between them, and two blocking Sendrecvs in a row cost two
 // serialized round trips where one Waitall costs one.
-void exchange_along_dim(Frame& frame, md::mpi::DomainDecomposition* dd, int dim,
-                        std::size_t payload_bytes, PackPlan& plan,
-                        CommBuffers& bufs) {
+void exchange_along_dim(Frame& frame, md::mpi::DomainDecomposition* dd, int dim, std::size_t payload_bytes,
+                        PackPlan& plan, CommBuffers& bufs)
+{
     if (dd->dims[dim] <= 1)
         return; // not decomposed along this axis — nothing leaves via it
     const int lo_nbr = dd->face_neighbors[static_cast<std::size_t>(2 * dim)];
-    const int hi_nbr =
-        dd->face_neighbors[static_cast<std::size_t>(2 * dim + 1)];
+    const int hi_nbr = dd->face_neighbors[static_cast<std::size_t>(2 * dim + 1)];
     const double sublo = dd->sublo[dim];
     const double subhi = dd->subhi[dim];
     MPI_Comm comm = dd->cart_comm;
-    const ColKey axis_key =
-        (dim == 0) ? kAtom_x : ((dim == 1) ? kAtom_y : kAtom_z);
+    const ColKey axis_key = (dim == 0) ? kAtom_x : ((dim == 1) ? kAtom_y : kAtom_z);
 
     // Two streams occupy CommBuffers slots 0 (hi) and 1 (lo). Tags are 0 and 1
     // — the two concurrent messages, same reason the halo round uses the
@@ -223,7 +226,8 @@ void exchange_along_dim(Frame& frame, md::mpi::DomainDecomposition* dd, int dim,
     auto& send_lo = bufs.send_pos[1];
     auto& recv_lo = bufs.recv_pos[0];
     auto& recv_hi = bufs.recv_pos[1];
-    while (true) {
+    while (true)
+    {
         // Re-fetch each round: set_capacity below may have reallocated the SoA,
         // invalidating any span resolved in a previous round.
         const StorageReal* __restrict q = frame.span(axis_key);
@@ -233,20 +237,25 @@ void exchange_along_dim(Frame& frame, md::mpi::DomainDecomposition* dd, int dim,
         send_lo.clear();
         send_hi.clear();
         int keep = 0;
-        for (int i = 0; i < frame.nlocal(); ++i) {
-            double qi = frame.box.is_orthorhombic()
-                            ? q[i] / frame.box.length(dim)
-                            : frame.box.to_fractional({x[i], y[i], z[i]})[dim];
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            double qi = frame.box.is_orthorhombic() ? q[i] / frame.box.length(dim)
+                                                    : frame.box.to_fractional({x[i], y[i], z[i]})[dim];
             qi -= std::floor(qi);
             if (qi >= 1.0)
                 qi = 0.0;
-            if (qi < sublo) {
+            if (qi < sublo)
+            {
                 pack_to(send_lo, frame, plan, i,
                         payload_bytes); // exits −dim face
-            } else if (qi >= subhi) {
+            }
+            else if (qi >= subhi)
+            {
                 pack_to(send_hi, frame, plan, i,
                         payload_bytes); // exits +dim face
-            } else {
+            }
+            else
+            {
                 if (keep != i)
                     frame.copy_row(keep, i); // stays; compact to front
                 ++keep;
@@ -266,14 +275,11 @@ void exchange_along_dim(Frame& frame, md::mpi::DomainDecomposition* dd, int dim,
         bufs.exchange_round(
             comm,
             [&](int s, auto post) {
-                post(s == 0 ? &n_recv_lo : &n_recv_hi,
-                     static_cast<int>(sizeof(int)), s == 0 ? lo_nbr : hi_nbr,
-                     s);
+                post(s == 0 ? &n_recv_lo : &n_recv_hi, static_cast<int>(sizeof(int)), s == 0 ? lo_nbr : hi_nbr, s);
             },
             [&](int s, auto post) {
-                post(&bufs.send_count[static_cast<std::size_t>(s)],
-                     static_cast<int>(sizeof(int)), s == 0 ? hi_nbr : lo_nbr,
-                     s);
+                post(&bufs.send_count[static_cast<std::size_t>(s)], static_cast<int>(sizeof(int)),
+                     s == 0 ? hi_nbr : lo_nbr, s);
             });
 
         recv_lo.resize(static_cast<std::size_t>(n_recv_lo) * payload_bytes);
@@ -282,26 +288,20 @@ void exchange_along_dim(Frame& frame, md::mpi::DomainDecomposition* dd, int dim,
             comm,
             [&](int s, auto post) {
                 auto& rbuf = s == 0 ? recv_lo : recv_hi;
-                post(rbuf.data(),
-                     checked_mpi_byte_count(rbuf.size(), "migrate/recv"),
-                     s == 0 ? lo_nbr : hi_nbr, s);
+                post(rbuf.data(), checked_mpi_byte_count(rbuf.size(), "migrate/recv"), s == 0 ? lo_nbr : hi_nbr, s);
             },
             [&](int s, auto post) {
                 auto& sbuf = s == 0 ? send_hi : send_lo;
-                post(sbuf.data(),
-                     checked_mpi_byte_count(sbuf.size(), "migrate/send"),
-                     s == 0 ? hi_nbr : lo_nbr, s);
+                post(sbuf.data(), checked_mpi_byte_count(sbuf.size(), "migrate/send"), s == 0 ? hi_nbr : lo_nbr, s);
             });
 
-        const std::int64_t n_needed_wide =
-            static_cast<std::int64_t>(frame.nlocal()) + n_recv_lo + n_recv_hi;
+        const std::int64_t n_needed_wide = static_cast<std::int64_t>(frame.nlocal()) + n_recv_lo + n_recv_hi;
         if (n_needed_wide > std::numeric_limits<int>::max())
-            throw std::overflow_error(
-                "migrate: owned row count exceeds INT_MAX");
+            throw std::overflow_error("migrate: owned row count exceeds INT_MAX");
         const int n_needed = static_cast<int>(n_needed_wide);
-        if (n_needed > frame.capacity()) {
-            const std::int64_t requested =
-                static_cast<std::int64_t>(n_needed) + n_needed / 2 + 1024;
+        if (n_needed > frame.capacity())
+        {
+            const std::int64_t requested = static_cast<std::int64_t>(n_needed) + n_needed / 2 + 1024;
             if (requested > std::numeric_limits<int>::max())
                 throw std::overflow_error("migrate: capacity growth overflow");
             frame.set_capacity(static_cast<int>(requested));
@@ -313,12 +313,10 @@ void exchange_along_dim(Frame& frame, md::mpi::DomainDecomposition* dd, int dim,
         int slot = frame.nlocal();
         std::size_t o = 0;
         for (int k = 0; k < n_recv_lo; ++k, o += payload_bytes)
-            (void)plan.unpack_row(frame, slot++, recv_lo.data() + o,
-                                  payload_bytes);
+            (void)plan.unpack_row(frame, slot++, recv_lo.data() + o, payload_bytes);
         o = 0;
         for (int k = 0; k < n_recv_hi; ++k, o += payload_bytes)
-            (void)plan.unpack_row(frame, slot++, recv_hi.data() + o,
-                                  payload_bytes);
+            (void)plan.unpack_row(frame, slot++, recv_hi.data() + o, payload_bytes);
         frame.set_nlocal(slot);
 
         // Another hop is owed only for a row that just arrived and is still
@@ -330,14 +328,15 @@ void exchange_along_dim(Frame& frame, md::mpi::DomainDecomposition* dd, int dim,
         x = frame.span(kAtom_x);
         y = frame.span(kAtom_y);
         z = frame.span(kAtom_z);
-        for (int r = first_new; r < slot; ++r) {
-            double qr = frame.box.is_orthorhombic()
-                            ? qn[r] / frame.box.length(dim)
-                            : frame.box.to_fractional({x[r], y[r], z[r]})[dim];
+        for (int r = first_new; r < slot; ++r)
+        {
+            double qr = frame.box.is_orthorhombic() ? qn[r] / frame.box.length(dim)
+                                                    : frame.box.to_fractional({x[r], y[r], z[r]})[dim];
             qr -= std::floor(qr);
             if (qr >= 1.0)
                 qr = 0.0;
-            if (qr < sublo || qr >= subhi) {
+            if (qr < sublo || qr >= subhi)
+            {
                 pending = 1;
                 break;
             }
@@ -356,9 +355,8 @@ void exchange_along_dim(Frame& frame, md::mpi::DomainDecomposition* dd, int dim,
 /// The `full_rebuild` branch is gone: it used to pick `pack_border` vs
 /// `pack_comm`, and the plan now carries its own kind. The caller passes
 /// whichever plan the pass is running on and the wire follows.
-void pack_forward_for_swap(const Frame& frame, const Swap& swap,
-                           const PackPlan& plan,
-                           std::vector<std::byte>& buffer) {
+void pack_forward_for_swap(const Frame& frame, const Swap& swap, const PackPlan& plan, std::vector<std::byte>& buffer)
+{
     const auto& list = swap.sendlist;
     const int n = static_cast<int>(list.size());
     const std::size_t wire_bytes = plan.bytes(n);
@@ -368,16 +366,14 @@ void pack_forward_for_swap(const Frame& frame, const Swap& swap,
     (void)plan.pack(frame, list.data(), n, shift, buffer.data(), wire_bytes);
 }
 
-void prealloc_bufs(CommBuffers& b, int initial_cap,
-                   std::size_t border_row_bytes, std::size_t comm_row_bytes,
-                   std::size_t reverse_row_bytes) {
+void prealloc_bufs(CommBuffers& b, int initial_cap, std::size_t border_row_bytes, std::size_t comm_row_bytes,
+                   std::size_t reverse_row_bytes)
+{
     const std::size_t forward_row = std::max(border_row_bytes, comm_row_bytes);
     const std::size_t forward_bytes =
-        checked_mul(static_cast<std::size_t>(initial_cap), forward_row,
-                    "halo preallocate forward");
+        checked_mul(static_cast<std::size_t>(initial_cap), forward_row, "halo preallocate forward");
     const std::size_t reverse_bytes =
-        checked_mul(static_cast<std::size_t>(initial_cap), reverse_row_bytes,
-                    "halo preallocate reverse");
+        checked_mul(static_cast<std::size_t>(initial_cap), reverse_row_bytes, "halo preallocate reverse");
     for (auto& buf : b.send_pos)
         buf.reserve(forward_bytes);
     for (auto& buf : b.recv_pos)
@@ -412,16 +408,16 @@ void prealloc_bufs(CommBuffers& b, int initial_cap,
 /// @param win_first Inclusive lower scan bound of this swap's forwarding
 ///        round.
 /// @param win_last Exclusive upper scan bound, same.
-inline void forward_swap(Frame& frame, md::mpi::DomainDecomposition& dd,
-                         Halo& swaps, CommBuffers& bufs, int s, int win_first,
-                         int win_last, int& frame_cap, int my_rank,
-                         int& slot_in_out, PackPlan& plan,
-                         const GhostContract& contract, Profile* profile) {
+inline void forward_swap(Frame& frame, md::mpi::DomainDecomposition& dd, Halo& swaps, CommBuffers& bufs, int s,
+                         int win_first, int win_last, int& frame_cap, int my_rank, int& slot_in_out, PackPlan& plan,
+                         const GhostContract& contract, Profile* profile)
+{
 
     // A silent swap (no partner, or the partner is this rank) ships and
     // receives nothing, so its send list stays as `setup` left it: empty.
     // It still takes its place in the ghost-slot prefix sum.
-    if (swaps[s].is_silent()) {
+    if (swaps[s].is_silent())
+    {
         slot_in_out = swaps.commit_recv(s, 0, slot_in_out);
         return;
     }
@@ -433,52 +429,49 @@ inline void forward_swap(Frame& frame, md::mpi::DomainDecomposition& dd,
 
     int n_recv = 0;
     auto& rbuf = bufs.recv_pos[0];
-    if (swaps[s].sendself) {
+    if (swaps[s].sendself)
+    {
         // Local self-image path: identical wire and image shift, no MPI.
         n_recv = static_cast<int>(swaps[s].sendlist.size());
         pack_forward_for_swap(frame, swaps[s], plan, rbuf);
-    } else {
+    }
+    else
+    {
 #ifdef ATV_HAS_MPI
         {
             ATV_PROFILE_SCOPE_ON(profile, "halo/brd_count");
             int n_send = static_cast<int>(swaps[s].sendlist.size());
-            MPI_Sendrecv(&n_send, 1, MPI_INT, swaps[s].sendproc, 0, &n_recv, 1,
-                         MPI_INT, swaps[s].recvproc, 0, dd.cart_comm,
-                         MPI_STATUS_IGNORE);
+            MPI_Sendrecv(&n_send, 1, MPI_INT, swaps[s].sendproc, 0, &n_recv, 1, MPI_INT, swaps[s].recvproc, 0,
+                         dd.cart_comm, MPI_STATUS_IGNORE);
         }
-        const std::size_t nbytes =
-            checked_mul(static_cast<std::size_t>(n_recv), plan.bytes(1),
-                        "halo receive buffer");
+        const std::size_t nbytes = checked_mul(static_cast<std::size_t>(n_recv), plan.bytes(1), "halo receive buffer");
         rbuf.resize(nbytes);
         MPI_Request request = MPI_REQUEST_NULL;
         if (n_recv > 0)
-            MPI_Irecv(
-                rbuf.data(),
-                checked_mpi_byte_count(rbuf.size(), "halo forward receive"),
-                MPI_BYTE, swaps[s].recvproc, 0, dd.cart_comm, &request);
+            MPI_Irecv(rbuf.data(), checked_mpi_byte_count(rbuf.size(), "halo forward receive"), MPI_BYTE,
+                      swaps[s].recvproc, 0, dd.cart_comm, &request);
         {
             ATV_PROFILE_SCOPE_ON(profile, "halo/brd_pack");
             auto& sbuf = bufs.send_pos[0];
             pack_forward_for_swap(frame, swaps[s], plan, sbuf);
             if (!sbuf.empty())
-                MPI_Send(
-                    sbuf.data(),
-                    checked_mpi_byte_count(sbuf.size(), "halo forward send"),
-                    MPI_BYTE, swaps[s].sendproc, 0, dd.cart_comm);
+                MPI_Send(sbuf.data(), checked_mpi_byte_count(sbuf.size(), "halo forward send"), MPI_BYTE,
+                         swaps[s].sendproc, 0, dd.cart_comm);
         }
-        if (n_recv > 0) {
+        if (n_recv > 0)
+        {
             ATV_PROFILE_SCOPE_ON(profile, "halo/brd_wait");
             MPI_Wait(&request, MPI_STATUS_IGNORE);
         }
 #endif
     }
 
-    const std::int64_t needed_wide =
-        static_cast<std::int64_t>(slot_in_out) + n_recv;
+    const std::int64_t needed_wide = static_cast<std::int64_t>(slot_in_out) + n_recv;
     if (needed_wide > std::numeric_limits<int>::max())
         throw std::overflow_error("halo: ghost row count exceeds INT_MAX");
     const int needed = static_cast<int>(needed_wide);
-    if (needed > frame_cap) {
+    if (needed > frame_cap)
+    {
         // Capacity guard. Ranks no longer hold the global-N backing store
         // (partition_atoms shrinks to owned + headroom to avoid per-rank
         // memory scaling with the total system size), so a thin subdomain
@@ -489,8 +482,7 @@ inline void forward_swap(Frame& frame, md::mpi::DomainDecomposition& dd,
         // `frame_cap` so the remaining swaps see the new size.
         // 50% slack so a cascade of small overflows doesn't realloc each
         // swap.
-        const std::int64_t requested =
-            static_cast<std::int64_t>(needed) + needed / 2 + 1024;
+        const std::int64_t requested = static_cast<std::int64_t>(needed) + needed / 2 + 1024;
         if (requested > std::numeric_limits<int>::max())
             throw std::overflow_error("halo: capacity growth overflow");
         const std::uint64_t fingerprint = plan.fingerprint;
@@ -518,10 +510,11 @@ inline void forward_swap(Frame& frame, md::mpi::DomainDecomposition& dd,
     // query ghost tags, so skip the per-ghost hash inserts and the
     // companion ghost_tags log entirely — the map stays empty (~50 B per
     // ghost saved, plus the per-rebuild insert/erase churn).
-    if (frame.has_bonded()) {
-        const TagInt* __restrict sp_tag =
-            std::as_const(frame).span(kAtom_tag).data();
-        for (int k = 0; k < n_recv; ++k) {
+    if (frame.has_bonded())
+    {
+        const TagInt* __restrict sp_tag = std::as_const(frame).span(kAtom_tag).data();
+        for (int k = 0; k < n_recv; ++k)
+        {
             const TagInt tag = sp_tag[slot + k];
             // A self image must never replace its owned row in the tag map.
             // Likewise keep one canonical row for repeated periodic images.
@@ -556,25 +549,26 @@ inline void forward_swap(Frame& frame, md::mpi::DomainDecomposition& dd,
 ///
 /// @param slot_in_out Ghost-slot write cursor; `n_local` on entry, one past
 ///        the last ghost row on return.
-inline void forward_cascade(Frame& frame, md::mpi::DomainDecomposition& dd,
-                            Halo& swaps, CommBuffers& bufs, int& frame_cap,
-                            int my_rank, int& slot_in_out, PackPlan& plan,
-                            const GhostContract& contract, Profile* profile) {
+inline void forward_cascade(Frame& frame, md::mpi::DomainDecomposition& dd, Halo& swaps, CommBuffers& bufs,
+                            int& frame_cap, int my_rank, int& slot_in_out, PackPlan& plan,
+                            const GhostContract& contract, Profile* profile)
+{
     const int nswap = static_cast<int>(swaps.size());
-    for (int begin = 0; begin < nswap;) {
+    for (int begin = 0; begin < nswap;)
+    {
         const int stop = swaps.stage_end(begin);
         // Round 1 of the axis: owners plus every ghost the earlier axes
         // delivered. Each later round: exactly what the previous one added.
         int win_first = 0;
         int win_last = slot_in_out;
 
-        for (int rbegin = begin; rbegin < stop;) {
+        for (int rbegin = begin; rbegin < stop;)
+        {
             const int rend = swaps.round_end(rbegin);
             const int round_start = slot_in_out;
             for (int s = rbegin; s < rend; ++s)
-                forward_swap(frame, dd, swaps, bufs, s, win_first, win_last,
-                             frame_cap, my_rank, slot_in_out, plan, contract,
-                             profile);
+                forward_swap(frame, dd, swaps, bufs, s, win_first, win_last, frame_cap, my_rank, slot_in_out, plan,
+                             contract, profile);
             win_first = round_start;
             win_last = slot_in_out;
             rbegin = rend;
@@ -584,21 +578,19 @@ inline void forward_cascade(Frame& frame, md::mpi::DomainDecomposition& dd,
 }
 
 // Zero every schema-declared reverse accumulator on ghost rows.
-void zero_ghost_forces(Frame& frame, PackPlan& reverse_plan,
-                       const GhostContract& contract) {
+void zero_ghost_forces(Frame& frame, PackPlan& reverse_plan, const GhostContract& contract)
+{
     const int lo = frame.nlocal();
     const int hi = frame.nlocal() + frame.nghost();
     if (!reverse_plan.valid_for(frame) || !reverse_plan.writable)
         reverse_plan = make_wire_plan(frame, PackKind::Reverse, contract);
     if (hi <= lo)
         return;
-    for (const ColumnRef& field : reverse_plan.fields) {
-        std::byte* destination =
-            field.mutable_bytes()
-            + static_cast<std::size_t>(lo) * field.row_bytes();
+    for (const ColumnRef& field : reverse_plan.fields)
+    {
+        std::byte* destination = field.mutable_bytes() + static_cast<std::size_t>(lo) * field.row_bytes();
         const std::size_t bytes =
-            checked_mul(static_cast<std::size_t>(hi - lo), field.row_bytes(),
-                        "halo reverse zero");
+            checked_mul(static_cast<std::size_t>(hi - lo), field.row_bytes(), "halo reverse zero");
         if (bytes != 0)
             std::memset(destination, 0, bytes);
     }
@@ -606,7 +598,8 @@ void zero_ghost_forces(Frame& frame, PackPlan& reverse_plan,
 
 } // namespace
 
-void CommBrick::setup(const cpu::LaunchContext& ctx) {
+void CommBrick::setup(const cpu::LaunchContext& ctx)
+{
     if (ghost_cutoff_ <= 0.0)
         return;
     auto* dd = dd_;
@@ -631,15 +624,13 @@ void CommBrick::setup(const cpu::LaunchContext& ctx) {
 
     bufs_->border_plan = make_wire_plan(ctx.frame, PackKind::Border, contract_);
     bufs_->comm_plan = make_wire_plan(ctx.frame, PackKind::Comm, contract_);
-    bufs_->reverse_plan =
-        make_wire_plan(ctx.frame, PackKind::Reverse, contract_);
+    bufs_->reverse_plan = make_wire_plan(ctx.frame, PackKind::Reverse, contract_);
 #ifdef ATV_HAS_MPI
-    if (multi_rank_dd(ctx.runtime)) {
-        require_collective_plan(bufs_->border_plan, dd->cart_comm,
-                                "halo/border");
+    if (multi_rank_dd(ctx.runtime))
+    {
+        require_collective_plan(bufs_->border_plan, dd->cart_comm, "halo/border");
         require_collective_plan(bufs_->comm_plan, dd->cart_comm, "halo/comm");
-        require_collective_plan(bufs_->reverse_plan, dd->cart_comm,
-                                "halo/reverse");
+        require_collective_plan(bufs_->reverse_plan, dd->cart_comm, "halo/reverse");
     }
 #endif
     // Per-step / per-rebuild paths compare against these LOCALLY: the
@@ -650,22 +641,24 @@ void CommBrick::setup(const cpu::LaunchContext& ctx) {
     verified_border_fingerprint_ = bufs_->border_plan.fingerprint;
     verified_reverse_fingerprint_ = bufs_->reverse_plan.fingerprint;
     const int swap_cap = ctx.frame.capacity() / 4 + 1024;
-    prealloc_bufs(*bufs_, swap_cap, bufs_->border_plan.bytes(1),
-                  bufs_->comm_plan.bytes(1), bufs_->reverse_plan.row_bytes());
+    prealloc_bufs(*bufs_, swap_cap, bufs_->border_plan.bytes(1), bufs_->comm_plan.bytes(1),
+                  bufs_->reverse_plan.row_bytes());
     setup_done_ = true;
 }
 
-namespace {
+namespace
+{
 
 /// Row -> owned row it images, when every live swap is a self image (one
 /// process): identity on owned rows, and a ghost takes the owner of the row
 /// it was copied from. Swaps run in order and a swap's sources precede its
 /// receive window, so one pass resolves ghosts of ghosts. Left empty when
 /// some swap ships to another rank.
-void map_self_images(const Halo& swaps, int n_local, int n_total,
-                     std::vector<int>& owner) {
+void map_self_images(const Halo& swaps, int n_local, int n_total, std::vector<int>& owner)
+{
     owner.clear();
-    for (std::size_t s = 0; s < swaps.size(); ++s) {
+    for (std::size_t s = 0; s < swaps.size(); ++s)
+    {
         const Swap& swap = swaps[static_cast<int>(s)];
         if (!swap.is_silent() && !swap.sendself)
             return;
@@ -673,23 +666,25 @@ void map_self_images(const Halo& swaps, int n_local, int n_total,
     owner.resize(static_cast<std::size_t>(n_total));
     for (int i = 0; i < n_local; ++i)
         owner[static_cast<std::size_t>(i)] = i;
-    for (std::size_t s = 0; s < swaps.size(); ++s) {
+    for (std::size_t s = 0; s < swaps.size(); ++s)
+    {
         const Swap& swap = swaps[static_cast<int>(s)];
         if (swap.is_silent())
             continue;
         for (int k = 0; k < swap.nrecv; ++k)
             owner[static_cast<std::size_t>(swap.firstrecv + k)] =
-                owner[static_cast<std::size_t>(
-                    swap.sendlist[static_cast<std::size_t>(k)])];
+                owner[static_cast<std::size_t>(swap.sendlist[static_cast<std::size_t>(k)])];
     }
 }
 
 } // namespace
 
-void CommBrick::borders(const cpu::LaunchContext& ctx) {
+void CommBrick::borders(const cpu::LaunchContext& ctx)
+{
     ctx.runtime.md.image_owner = nullptr;
     ctx.runtime.md.image_owner_rows = 0;
-    if (ghost_cutoff_ <= 0.0) {
+    if (ghost_cutoff_ <= 0.0)
+    {
         ctx.frame.set_nghost(0);
         swaps_.invalidate();
         for (auto tag : dd_->ghost_tags)
@@ -714,8 +709,7 @@ void CommBrick::borders(const cpu::LaunchContext& ctx) {
     CommBuffers& bufs = *bufs_;
 
     PackPlan& forward_plan = bufs.border_plan;
-    if (!forward_plan.valid_for(frame) || !forward_plan.writable
-        || forward_plan.kind != PackKind::Border)
+    if (!forward_plan.valid_for(frame) || !forward_plan.writable || forward_plan.kind != PackKind::Border)
         forward_plan = make_wire_plan(frame, PackKind::Border, contract_);
 
     int my_rank = 0;
@@ -726,9 +720,8 @@ void CommBrick::borders(const cpu::LaunchContext& ctx) {
     int frame_cap = frame.capacity();
 
     if (forward_plan.fingerprint != verified_border_fingerprint_)
-        throw std::runtime_error(
-            "halo/border: the Frame wire schema changed after setup "
-            "anchored it; schema mutation mid-run is not supported.");
+        throw std::runtime_error("halo/border: the Frame wire schema changed after setup "
+                                 "anchored it; schema mutation mid-run is not supported.");
 
     frame.set_nghost(0);
     dd->ghost_shell_width = ghost_cutoff_;
@@ -742,25 +735,24 @@ void CommBrick::borders(const cpu::LaunchContext& ctx) {
     }
 
     int slot = frame.nlocal();
-    forward_cascade(frame, *dd, swaps_, bufs, frame_cap, my_rank, slot,
-                    forward_plan, contract_, ctx.runtime.profile);
+    forward_cascade(frame, *dd, swaps_, bufs, frame_cap, my_rank, slot, forward_plan, contract_, ctx.runtime.profile);
     frame.set_nghost(slot - frame.nlocal());
     ++dd->halo_generation;
     map_self_images(swaps_, frame.nlocal(), frame.n_total(), image_owner_);
-    if (!image_owner_.empty()) {
+    if (!image_owner_.empty())
+    {
         ctx.runtime.md.image_owner = image_owner_.data();
         ctx.runtime.md.image_owner_rows = frame.n_total();
     }
     zero_ghost_forces(frame, bufs.reverse_plan, contract_);
     int max_atoms = 1;
     for (std::size_t s = 0; s < swaps_.size(); ++s)
-        max_atoms =
-            std::max({max_atoms, static_cast<int>(swaps_[s].sendlist.size()),
-                      swaps_[s].nrecv});
+        max_atoms = std::max({max_atoms, static_cast<int>(swaps_[s].sendlist.size()), swaps_[s].nrecv});
     bufs.reserve_packer(packer_nsize_, max_atoms);
 }
 
-void CommBrick::forward_comm(const cpu::LaunchContext& ctx) {
+void CommBrick::forward_comm(const cpu::LaunchContext& ctx)
+{
     if (ghost_cutoff_ <= 0.0)
         return;
     auto* dd = dd_;
@@ -773,8 +765,7 @@ void CommBrick::forward_comm(const cpu::LaunchContext& ctx) {
     CommBuffers& bufs = *bufs_;
 
     PackPlan& forward_plan = bufs.comm_plan;
-    if (!forward_plan.valid_for(frame) || !forward_plan.writable
-        || forward_plan.kind != PackKind::Comm)
+    if (!forward_plan.valid_for(frame) || !forward_plan.writable || forward_plan.kind != PackKind::Comm)
         forward_plan = make_wire_plan(frame, PackKind::Comm, contract_);
 
     const int nswap = static_cast<int>(swaps_.size());
@@ -793,58 +784,58 @@ void CommBrick::forward_comm(const cpu::LaunchContext& ctx) {
     // is in flight per pair per swap — at `dims[d] == 2`, where both faces
     // address the same rank, the two swaps are still separated by running
     // them in order.
-    for (int s = 0; s < nswap; ++s) {
+    for (int s = 0; s < nswap; ++s)
+    {
         const Swap& swap = swaps_[s];
         if (swap.is_silent())
             continue;
         auto& rbuf = bufs.recv_pos[0];
-        if (swap.sendself) {
+        if (swap.sendself)
+        {
             double shift[3];
             swap.pbc_shift(frame.box, shift);
-            if (forward_plan.copy_rows(frame, swap.sendlist.data(),
-                                       static_cast<int>(swap.sendlist.size()),
+            if (forward_plan.copy_rows(frame, swap.sendlist.data(), static_cast<int>(swap.sendlist.size()),
                                        swap.firstrecv, shift))
                 continue;
             pack_forward_for_swap(frame, swap, forward_plan, rbuf);
-            forward_plan.unpack(frame, swap.nrecv, swap.firstrecv, rbuf.data(),
-                                rbuf.size());
+            forward_plan.unpack(frame, swap.nrecv, swap.firstrecv, rbuf.data(), rbuf.size());
             continue;
         }
 #ifdef ATV_HAS_MPI
         MPI_Request request = MPI_REQUEST_NULL;
-        if (swap.nrecv > 0) {
+        if (swap.nrecv > 0)
+        {
             const std::size_t nbytes =
-                checked_mul(static_cast<std::size_t>(swap.nrecv), row_bytes,
-                            "halo refresh receive");
+                checked_mul(static_cast<std::size_t>(swap.nrecv), row_bytes, "halo refresh receive");
             if (rbuf.size() != nbytes)
                 rbuf.resize(nbytes);
-            MPI_Irecv(rbuf.data(),
-                      checked_mpi_byte_count(nbytes, "halo refresh receive"),
-                      MPI_BYTE, swap.recvproc, 0, dd->cart_comm, &request);
+            MPI_Irecv(rbuf.data(), checked_mpi_byte_count(nbytes, "halo refresh receive"), MPI_BYTE, swap.recvproc, 0,
+                      dd->cart_comm, &request);
         }
-        if (!swap.sendlist.empty()) {
+        if (!swap.sendlist.empty())
+        {
             ATV_PROFILE_SCOPE(ctx, "halo/fwd_pack");
             auto& sbuf = bufs.send_pos[0];
             pack_forward_for_swap(frame, swap, forward_plan, sbuf);
-            MPI_Send(sbuf.data(),
-                     checked_mpi_byte_count(sbuf.size(), "halo refresh send"),
-                     MPI_BYTE, swap.sendproc, 0, dd->cart_comm);
+            MPI_Send(sbuf.data(), checked_mpi_byte_count(sbuf.size(), "halo refresh send"), MPI_BYTE, swap.sendproc, 0,
+                     dd->cart_comm);
         }
-        if (swap.nrecv > 0) {
+        if (swap.nrecv > 0)
+        {
             {
                 ATV_PROFILE_SCOPE(ctx, "halo/fwd_wait");
                 MPI_Wait(&request, MPI_STATUS_IGNORE);
             }
             ATV_PROFILE_SCOPE(ctx, "halo/fwd_unpack");
-            forward_plan.unpack(frame, swap.nrecv, swap.firstrecv, rbuf.data(),
-                                rbuf.size());
+            forward_plan.unpack(frame, swap.nrecv, swap.firstrecv, rbuf.data(), rbuf.size());
         }
 #endif
     }
     zero_ghost_forces(frame, bufs.reverse_plan, contract_);
 }
 
-void CommBrick::reverse_comm(const cpu::LaunchContext& ctx) {
+void CommBrick::reverse_comm(const cpu::LaunchContext& ctx)
+{
     auto* dd = dd_;
     if (!dd)
         return;
@@ -856,29 +847,25 @@ void CommBrick::reverse_comm(const cpu::LaunchContext& ctx) {
     CommBuffers& bufs = *bufs_;
 
     PackPlan& reverse_plan = bufs.reverse_plan;
-    if (!reverse_plan.valid_for(frame) || !reverse_plan.writable
-        || reverse_plan.kind != PackKind::Reverse)
+    if (!reverse_plan.valid_for(frame) || !reverse_plan.writable || reverse_plan.kind != PackKind::Reverse)
         reverse_plan = make_wire_plan(frame, PackKind::Reverse, contract_);
 
-    if (dd->halo_generation != last_checked_halo_generation_) {
+    if (dd->halo_generation != last_checked_halo_generation_)
+    {
         // Local guards only: the schema was anchored collectively in
         // setup(), and a broken ghost layout is a local fact — throwing
         // locally aborts the job with the same diagnostic, without an
         // Allreduce barrier per reneighbouring (which also serialized the
         // exchange/borders skew across all ranks).
         if (reverse_plan.fingerprint != verified_reverse_fingerprint_)
-            throw std::runtime_error(
-                "halo/reverse: the Frame wire schema changed after setup "
-                "anchored it; schema mutation mid-run is not supported.");
-        if (swaps_.total_recv() != frame.nghost()
-            || frame.nlocal() + frame.nghost() > frame.capacity())
-            throw std::runtime_error(
-                "halo reverse ghost layout disagrees with Frame capacity: "
-                "swap recv rows "
-                + std::to_string(swaps_.total_recv()) + ", frame nghost "
-                + std::to_string(frame.nghost()) + ", nlocal "
-                + std::to_string(frame.nlocal()) + ", capacity "
-                + std::to_string(frame.capacity()));
+            throw std::runtime_error("halo/reverse: the Frame wire schema changed after setup "
+                                     "anchored it; schema mutation mid-run is not supported.");
+        if (swaps_.total_recv() != frame.nghost() || frame.nlocal() + frame.nghost() > frame.capacity())
+            throw std::runtime_error("halo reverse ghost layout disagrees with Frame capacity: "
+                                     "swap recv rows " +
+                                     std::to_string(swaps_.total_recv()) + ", frame nghost " +
+                                     std::to_string(frame.nghost()) + ", nlocal " + std::to_string(frame.nlocal()) +
+                                     ", capacity " + std::to_string(frame.capacity()));
         last_checked_halo_generation_ = dd->halo_generation;
     }
 
@@ -889,12 +876,14 @@ void CommBrick::reverse_comm(const cpu::LaunchContext& ctx) {
     // to — while the ghost accumulators go back to `recvproc`. Deepest hop
     // first: a shallower swap re-ships ghost forces the deeper one just folded
     // in. Tag 0, for the same self-matching reason as the forward pass.
-    for (int s = nswap - 1; s >= 0; --s) {
+    for (int s = nswap - 1; s >= 0; --s)
+    {
         const Swap& swap = swaps_[s];
         if (swap.is_silent())
             continue;
         auto& rbuf = bufs.recv_pos[0];
-        if (swap.sendself) {
+        if (swap.sendself)
+        {
             if (reverse_plan.fold_rows(swap.firstrecv, swap.sendlist))
                 continue;
             reverse_plan.pack_rows(swap.firstrecv, swap.nrecv, rbuf);
@@ -903,24 +892,24 @@ void CommBrick::reverse_comm(const cpu::LaunchContext& ctx) {
         }
 #ifdef ATV_HAS_MPI
         MPI_Request request = MPI_REQUEST_NULL;
-        if (!swap.sendlist.empty()) {
-            const std::size_t nbytes =
-                reverse_plan.bytes(static_cast<int>(swap.sendlist.size()));
+        if (!swap.sendlist.empty())
+        {
+            const std::size_t nbytes = reverse_plan.bytes(static_cast<int>(swap.sendlist.size()));
             if (rbuf.size() != nbytes)
                 rbuf.resize(nbytes);
-            MPI_Irecv(rbuf.data(),
-                      checked_mpi_byte_count(nbytes, "halo reverse receive"),
-                      MPI_BYTE, swap.sendproc, 0, dd->cart_comm, &request);
+            MPI_Irecv(rbuf.data(), checked_mpi_byte_count(nbytes, "halo reverse receive"), MPI_BYTE, swap.sendproc, 0,
+                      dd->cart_comm, &request);
         }
-        if (swap.nrecv != 0) {
+        if (swap.nrecv != 0)
+        {
             ATV_PROFILE_SCOPE(ctx, "halo/rev_pack");
             auto& sbuf = bufs.send_pos[0];
             reverse_plan.pack_rows(swap.firstrecv, swap.nrecv, sbuf);
-            MPI_Send(sbuf.data(),
-                     checked_mpi_byte_count(sbuf.size(), "halo reverse send"),
-                     MPI_BYTE, swap.recvproc, 0, dd->cart_comm);
+            MPI_Send(sbuf.data(), checked_mpi_byte_count(sbuf.size(), "halo reverse send"), MPI_BYTE, swap.recvproc, 0,
+                     dd->cart_comm);
         }
-        if (!swap.sendlist.empty()) {
+        if (!swap.sendlist.empty())
+        {
             {
                 ATV_PROFILE_SCOPE(ctx, "halo/rev_wait");
                 MPI_Wait(&request, MPI_STATUS_IGNORE);
@@ -932,7 +921,8 @@ void CommBrick::reverse_comm(const cpu::LaunchContext& ctx) {
     }
 }
 
-void CommBrick::exchange(const cpu::LaunchContext& ctx) {
+void CommBrick::exchange(const cpu::LaunchContext& ctx)
+{
 #ifdef ATV_HAS_MPI
     if (ctx.runtime.mpi_size <= 1)
         return;
@@ -954,20 +944,22 @@ void CommBrick::exchange(const cpu::LaunchContext& ctx) {
     PackPlan& plan = bufs_->exchange_plan;
     if (!plan.valid_for(frame) || plan.kind != PackKind::Exchange)
         plan = make_exchange_plan(frame);
-    if (!exchange_schema_anchored_) {
+    if (!exchange_schema_anchored_)
+    {
         // First migration of the run: anchor the wire schema collectively,
         // the one place this path is allowed to pay for it.
         require_collective_schema(plan, dd->cart_comm, "owner_exchange");
         verified_exchange_fingerprint_ = plan.fingerprint;
         exchange_schema_anchored_ = true;
-    } else if (plan.fingerprint != verified_exchange_fingerprint_) {
+    }
+    else if (plan.fingerprint != verified_exchange_fingerprint_)
+    {
         // Local guard, same discipline as the halo plans: the schema is
         // rank-uniform once anchored, so a mismatch is a local fact and
         // throwing locally aborts with the same diagnostic — without an
         // Allreduce barrier in front of every reneighbouring.
-        throw std::runtime_error(
-            "owner_exchange: the Frame wire schema changed after the first "
-            "exchange anchored it; schema mutation mid-run is not supported.");
+        throw std::runtime_error("owner_exchange: the Frame wire schema changed after the first "
+                                 "exchange anchored it; schema mutation mid-run is not supported.");
     }
 
     int any_local = 0;
@@ -977,18 +969,20 @@ void CommBrick::exchange(const cpu::LaunchContext& ctx) {
         const StorageReal* __restrict sp_x = frame.span(kAtom_x);
         const StorageReal* __restrict sp_y = frame.span(kAtom_y);
         const StorageReal* __restrict sp_z = frame.span(kAtom_z);
-        for (int i = 0; i < frame.nlocal(); ++i) {
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
             Vec3 q = frame.box.to_fractional({sp_x[i], sp_y[i], sp_z[i]});
             {
-                for (int d = 0; d < 3; ++d) {
+                for (int d = 0; d < 3; ++d)
+                {
                     q[d] -= std::floor(q[d]);
                     if (q[d] >= 1.0)
                         q[d] = 0.0;
                 }
             }
-            if (q[0] < dd->sublo[0] || q[0] >= dd->subhi[0]
-                || q[1] < dd->sublo[1] || q[1] >= dd->subhi[1]
-                || q[2] < dd->sublo[2] || q[2] >= dd->subhi[2]) {
+            if (q[0] < dd->sublo[0] || q[0] >= dd->subhi[0] || q[1] < dd->sublo[1] || q[1] >= dd->subhi[1] ||
+                q[2] < dd->sublo[2] || q[2] >= dd->subhi[2])
+            {
                 any_local = 1;
                 break;
             }
@@ -1001,18 +995,15 @@ void CommBrick::exchange(const cpu::LaunchContext& ctx) {
     // replaces, and the row width has to be current — a rank whose topology
     // capacity grew must widen everyone's uniform payload stride — so it
     // rides here rather than being cached.
-    const std::uint64_t probe[2] = {
-        static_cast<std::uint64_t>(any_local),
-        static_cast<std::uint64_t>(plan.max_row_bytes())};
+    const std::uint64_t probe[2] = {static_cast<std::uint64_t>(any_local),
+                                    static_cast<std::uint64_t>(plan.max_row_bytes())};
     std::uint64_t reduced[2] = {};
     MPI_Allreduce(probe, reduced, 2, MPI_UINT64_T, MPI_MAX, dd->cart_comm);
     dd->partition_dirty = false;
     if (reduced[0] == 0)
         return;
-    if (reduced[1]
-        > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
-        throw std::length_error(
-            "owner_exchange: one native row exceeds MPI datatype count");
+    if (reduced[1] > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+        throw std::length_error("owner_exchange: one native row exceeds MPI datatype count");
     const std::size_t payload_bytes = static_cast<std::size_t>(reduced[1]);
 
     frame.set_nghost(0);
@@ -1024,10 +1015,12 @@ void CommBrick::exchange(const cpu::LaunchContext& ctx) {
     ++dd->neighbor_generation;
 
     dd->tag_to_local.clear();
-    if (frame.has_bonded()) {
+    if (frame.has_bonded())
+    {
         dd->tag_to_local.reserve(static_cast<std::size_t>(frame.nlocal()));
         const TagInt* __restrict sp_tag = std::as_const(frame).span(kAtom_tag);
-        for (int i = 0; i < frame.nlocal(); ++i) {
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
             dd->tag_to_local.emplace(sp_tag[i], i);
         }
     }
@@ -1037,7 +1030,8 @@ void CommBrick::exchange(const cpu::LaunchContext& ctx) {
 #endif
 }
 
-void CommBrick::forward_comm(Packer& packer) {
+void CommBrick::forward_comm(Packer& packer)
+{
     // Sequential per swap, tag 0 — the same self-matched exchange the position
     // halo runs (see `Swap::recvproc`).
     if (!dd_ || swaps_.size() == 0)
@@ -1053,12 +1047,11 @@ void CommBrick::forward_comm(Packer& packer) {
 
     int max_atoms = 1;
     for (int s = 0; s < nswap; ++s)
-        max_atoms =
-            std::max({max_atoms, static_cast<int>(swaps_[s].sendlist.size()),
-                      swaps_[s].nrecv});
+        max_atoms = std::max({max_atoms, static_cast<int>(swaps_[s].sendlist.size()), swaps_[s].nrecv});
     bufs.reserve_packer(packer_nsize_, max_atoms);
 
-    for (int s = 0; s < nswap; ++s) {
+    for (int s = 0; s < nswap; ++s)
+    {
         const Swap& swap = swaps_[s];
         if (swap.is_silent())
             continue;
@@ -1070,32 +1063,26 @@ void CommBrick::forward_comm(Packer& packer) {
 
         sbuf.resize(std::max(send_bytes / sizeof(double), std::size_t{1}));
         rbuf.resize(std::max(recv_bytes / sizeof(double), std::size_t{1}));
-        const int pbc_flag =
-            (swap.pbc[0] != 0 || swap.pbc[1] != 0 || swap.pbc[2] != 0) ? 1 : 0;
-        const int packed = packer.pack_forward_comm(
-            n_send, swap.sendlist.data(), sbuf.data(), pbc_flag, swap.pbc);
-        if (packed < 0
-            || static_cast<std::size_t>(packed) != send_bytes / sizeof(double))
-            throw std::runtime_error(
-                "forward packer returned an inconsistent field count");
-        if (swap.sendself) {
+        const int pbc_flag = (swap.pbc[0] != 0 || swap.pbc[1] != 0 || swap.pbc[2] != 0) ? 1 : 0;
+        const int packed = packer.pack_forward_comm(n_send, swap.sendlist.data(), sbuf.data(), pbc_flag, swap.pbc);
+        if (packed < 0 || static_cast<std::size_t>(packed) != send_bytes / sizeof(double))
+            throw std::runtime_error("forward packer returned an inconsistent field count");
+        if (swap.sendself)
+        {
             packer.unpack_forward_comm(swap.nrecv, swap.firstrecv, sbuf.data());
             continue;
         }
 #ifdef ATV_HAS_MPI
-        const int send_count =
-            checked_mpi_byte_count(send_bytes, "packer send");
-        const int recv_count =
-            checked_mpi_byte_count(recv_bytes, "packer recv");
+        const int send_count = checked_mpi_byte_count(send_bytes, "packer send");
+        const int recv_count = checked_mpi_byte_count(recv_bytes, "packer recv");
         MPI_Request request = MPI_REQUEST_NULL;
         if (swap.nrecv > 0)
-            MPI_Irecv(rbuf.data(), recv_count, MPI_BYTE, swap.recvproc, 0,
-                      dd_->cart_comm, &request);
+            MPI_Irecv(rbuf.data(), recv_count, MPI_BYTE, swap.recvproc, 0, dd_->cart_comm, &request);
         if (n_send > 0)
-            MPI_Send(sbuf.data(), send_count, MPI_BYTE, swap.sendproc, 0,
-                     dd_->cart_comm);
+            MPI_Send(sbuf.data(), send_count, MPI_BYTE, swap.sendproc, 0, dd_->cart_comm);
 
-        if (swap.nrecv > 0) {
+        if (swap.nrecv > 0)
+        {
             MPI_Wait(&request, MPI_STATUS_IGNORE);
             packer.unpack_forward_comm(swap.nrecv, swap.firstrecv, rbuf.data());
         }
@@ -1103,7 +1090,8 @@ void CommBrick::forward_comm(Packer& packer) {
     }
 }
 
-void CommBrick::reverse_comm(ReversePacker& packer) {
+void CommBrick::reverse_comm(ReversePacker& packer)
+{
     // Undo each halo hop in reverse order, accumulating onto its sendlist
     // before an earlier hop packs those rows.
     if (!dd_ || swaps_.size() == 0)
@@ -1119,12 +1107,11 @@ void CommBrick::reverse_comm(ReversePacker& packer) {
 
     int max_atoms = 1;
     for (int s = 0; s < nswap; ++s)
-        max_atoms =
-            std::max({max_atoms, static_cast<int>(swaps_[s].sendlist.size()),
-                      swaps_[s].nrecv});
+        max_atoms = std::max({max_atoms, static_cast<int>(swaps_[s].sendlist.size()), swaps_[s].nrecv});
     bufs.reserve_packer(packer_nsize_, max_atoms);
 
-    for (int s = nswap - 1; s >= 0; --s) {
+    for (int s = nswap - 1; s >= 0; --s)
+    {
         const Swap& swap = swaps_[s];
         if (swap.is_silent())
             continue;
@@ -1136,33 +1123,26 @@ void CommBrick::reverse_comm(ReversePacker& packer) {
 
         sbuf.resize(std::max(send_bytes / sizeof(double), std::size_t{1}));
         rbuf.resize(std::max(recv_bytes / sizeof(double), std::size_t{1}));
-        const int packed =
-            packer.pack_reverse_comm(swap.nrecv, swap.firstrecv, sbuf.data());
-        if (packed < 0
-            || static_cast<std::size_t>(packed) != send_bytes / sizeof(double))
-            throw std::runtime_error(
-                "reverse packer returned an inconsistent field count");
-        if (swap.sendself) {
-            packer.unpack_reverse_comm(n_return, swap.sendlist.data(),
-                                       sbuf.data());
+        const int packed = packer.pack_reverse_comm(swap.nrecv, swap.firstrecv, sbuf.data());
+        if (packed < 0 || static_cast<std::size_t>(packed) != send_bytes / sizeof(double))
+            throw std::runtime_error("reverse packer returned an inconsistent field count");
+        if (swap.sendself)
+        {
+            packer.unpack_reverse_comm(n_return, swap.sendlist.data(), sbuf.data());
             continue;
         }
 #ifdef ATV_HAS_MPI
-        const int send_count =
-            checked_mpi_byte_count(send_bytes, "reverse packer send");
-        const int recv_count =
-            checked_mpi_byte_count(recv_bytes, "reverse packer recv");
+        const int send_count = checked_mpi_byte_count(send_bytes, "reverse packer send");
+        const int recv_count = checked_mpi_byte_count(recv_bytes, "reverse packer recv");
         MPI_Request request = MPI_REQUEST_NULL;
         if (n_return > 0)
-            MPI_Irecv(rbuf.data(), recv_count, MPI_BYTE, swap.sendproc, 0,
-                      dd_->cart_comm, &request);
+            MPI_Irecv(rbuf.data(), recv_count, MPI_BYTE, swap.sendproc, 0, dd_->cart_comm, &request);
         if (swap.nrecv > 0)
-            MPI_Send(sbuf.data(), send_count, MPI_BYTE, swap.recvproc, 0,
-                     dd_->cart_comm);
-        if (n_return > 0) {
+            MPI_Send(sbuf.data(), send_count, MPI_BYTE, swap.recvproc, 0, dd_->cart_comm);
+        if (n_return > 0)
+        {
             MPI_Wait(&request, MPI_STATUS_IGNORE);
-            packer.unpack_reverse_comm(n_return, swap.sendlist.data(),
-                                       rbuf.data());
+            packer.unpack_reverse_comm(n_return, swap.sendlist.data(), rbuf.data());
         }
 #endif
     }

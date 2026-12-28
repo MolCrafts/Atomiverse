@@ -12,16 +12,20 @@
 #include "atomiverse/cpu/path/internal/local_pile.h"
 #include "atomiverse/cpu/path/internal/pimd_modes.h"
 
-namespace ATV {
-namespace cpu {
-namespace path {
+namespace ATV
+{
+namespace cpu
+{
+namespace path
+{
 
 /// @brief Ring-polymer MD preset propagated exactly in its harmonic modes.
 ///
 /// Internal modes start in the conditional canonical distribution. The input
 /// supplies centroid positions and velocities. Only positions are written back.
 /// For any other force field use `Rpmd` with its evaluators.
-class Pimd {
+class Pimd
+{
   public:
     /// @brief Trotter number P (≥ 2).
     int n_beads = 4;
@@ -45,9 +49,8 @@ class Pimd {
     /// @param steps_per_block MD steps between outer blocks.
     /// @param seed Thermal seed.
     /// @param k_external Per-bead trap [energy/length²]; 0 = free particle.
-    explicit Pimd(int n_beads = 4, double temperature = 300.0, double dt = 0.5,
-                  int steps_per_block = 10, std::uint64_t seed = 1,
-                  double k_external = 0.0);
+    explicit Pimd(int n_beads = 4, double temperature = 300.0, double dt = 0.5, int steps_per_block = 10,
+                  std::uint64_t seed = 1, double k_external = 0.0);
 
     /// @brief Enable local PILE for free or trapped modes before the first run.
     /// Each step brackets the harmonic rotation with independent Gaussian

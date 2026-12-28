@@ -4,9 +4,11 @@
 #include <cmath>
 #include <gtest/gtest.h>
 
-namespace atv_test {
+namespace atv_test
+{
 template <class Evaluate>
-void check_d2_cutoff(Evaluate evaluate) {
+void check_d2_cutoff(Evaluate evaluate)
+{
     using namespace ATV;
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(5);
@@ -14,7 +16,8 @@ void check_d2_cutoff(Evaluate evaluate) {
         frame.span(kAtom_atomic_number)[i] = 1;
     const pw::D2 model{0.75, units::kAngstromInBohr, {{1, {5, 1.9}}}};
     auto x = frame.span(kAtom_x);
-    for (StorageReal origin : {1, 2, 4, 7}) {
+    for (StorageReal origin : {1, 2, 4, 7})
+    {
         SCOPED_TRACE(origin);
         x[0] = origin;
         const StorageReal end = origin + 1;
@@ -28,7 +31,8 @@ void check_d2_cutoff(Evaluate evaluate) {
 }
 
 template <class Evaluate>
-void check_d2_overflow(Evaluate evaluate) {
+void check_d2_overflow(Evaluate evaluate)
+{
     using namespace ATV;
     cpu::Frame frame(2);
     frame.box = cpu::Box::orthorhombic(5, 6, 7);

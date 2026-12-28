@@ -9,19 +9,24 @@
 
 #include "atomiverse/core/frame_schema.h"
 
-namespace ATV {
-namespace cpu {
-namespace multiscale {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace multiscale
+{
+namespace internal
+{
 
-QmMmVdw::QmMmVdw(std::vector<LJTypeCoeff> cross_lj, double cutoff)
-    : cutoff_(cutoff), cutoff2_(cutoff * cutoff) {
+QmMmVdw::QmMmVdw(std::vector<LJTypeCoeff> cross_lj, double cutoff) : cutoff_(cutoff), cutoff2_(cutoff * cutoff)
+{
     if (!(cutoff > 0.0))
         throw std::invalid_argument("QmMmVdw: cutoff must be > 0");
 
     // Seed table from explicit rows.
     std::unordered_map<int, LJTypeCoeff> diag;
-    for (const auto& c : cross_lj) {
+    for (const auto& c : cross_lj)
+    {
         if (!(c.epsilon >= 0.0) || !(c.sigma > 0.0))
             throw std::invalid_argument("QmMmVdw: invalid LJ coefficients");
         table_[key_(c.type_i, c.type_j)] = {c.epsilon, c.sigma * c.sigma};
@@ -29,8 +34,10 @@ QmMmVdw::QmMmVdw(std::vector<LJTypeCoeff> cross_lj, double cutoff)
             diag[c.type_i] = c;
     }
     // Lorentz–Berthelot fill for missing off-diagonals among known diagonals.
-    for (auto it = diag.begin(); it != diag.end(); ++it) {
-        for (auto jt = std::next(it); jt != diag.end(); ++jt) {
+    for (auto it = diag.begin(); it != diag.end(); ++it)
+    {
+        for (auto jt = std::next(it); jt != diag.end(); ++jt)
+        {
             const auto k = key_(it->first, jt->first);
             if (table_.count(k))
                 continue;
@@ -41,31 +48,32 @@ QmMmVdw::QmMmVdw(std::vector<LJTypeCoeff> cross_lj, double cutoff)
             table_[k] = p;
         }
     }
-    for (auto& [key, p] : table_) {
+    for (auto& [key, p] : table_)
+    {
         const double ratio = p.sigma2 / cutoff2_;
         const double c = ratio * ratio * ratio;
         p.shift = 4 * p.eps * (c * c - c);
     }
 }
 
-QmMmVdw::PairParam QmMmVdw::lookup_(int ti, int tj) const {
+QmMmVdw::PairParam QmMmVdw::lookup_(int ti, int tj) const
+{
     auto it = table_.find(key_(ti, tj));
     if (it != table_.end())
         return it->second;
     return {}; // ε=0 → no interaction
 }
 
-double QmMmVdw::launch(Frame& frame, const std::vector<int>& qm_rows,
-                       bool forces_requested) const {
+double QmMmVdw::launch(Frame& frame, const std::vector<int>& qm_rows, bool forces_requested) const
+{
     if (table_.empty())
         return 0;
     return cross(frame, qm_rows, forces_requested, 0).first;
 }
 
-std::pair<double, double> QmMmVdw::cross(Frame& frame,
-                                         const std::vector<int>& qm_rows,
-                                         bool forces_requested,
-                                         double coulomb) const {
+std::pair<double, double> QmMmVdw::cross(Frame& frame, const std::vector<int>& qm_rows, bool forces_requested,
+                                         double coulomb) const
+{
     const int n = static_cast<int>(frame.nlocal());
     if (qm_rows.empty() || n == 0)
         return {};
@@ -77,39 +85,42 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame,
     AccReal* fx = nullptr;
     AccReal* fy = nullptr;
     AccReal* fz = nullptr;
-    if (forces_requested) {
+    if (forces_requested)
+    {
         fx = frame.span(kAtom_fx);
         fy = frame.span(kAtom_fy);
         fz = frame.span(kAtom_fz);
     }
 
-    const StorageReal* charge =
-        coulomb == 0 ? nullptr : std::as_const(frame).span(kAtom_charge).data();
-    const bool image = !frame.box.is_orthorhombic() || frame.box.length(0) > 0
-                       || frame.box.length(1) > 0 || frame.box.length(2) > 0;
+    const StorageReal* charge = coulomb == 0 ? nullptr : std::as_const(frame).span(kAtom_charge).data();
+    const bool image =
+        !frame.box.is_orthorhombic() || frame.box.length(0) > 0 || frame.box.length(1) > 0 || frame.box.length(2) > 0;
     double lj = 0, electrostatic = 0;
-    for (int iq : qm_rows) {
+    for (int iq : qm_rows)
+    {
         const int ti = type[iq];
         const auto xi = x[iq], yi = y[iq], zi = z[iq];
         const double qi = charge ? coulomb * charge[iq] : 0;
         // Many MM forces can cancel on one QM site. Neumaier summation
         // retains the low bits lost before the opposite terms arrive.
-        struct ForceSum {
+        struct ForceSum
+        {
             double sum = 0, correction = 0;
-            void add(double term) {
+            void add(double term)
+            {
                 const double next = sum + term;
-                correction += std::abs(sum) >= std::abs(term)
-                                  ? (sum - next) + term
-                                  : (term - next) + sum;
+                correction += std::abs(sum) >= std::abs(term) ? (sum - next) + term : (term - next) + sum;
                 sum = next;
             }
             double value() const { return sum + correction; }
         } qx, qy, qz;
         // Visit contiguous MM intervals between successive QM rows.
         int j = 0;
-        for (std::size_t k = 0; k <= qm_rows.size(); ++k) {
+        for (std::size_t k = 0; k <= qm_rows.size(); ++k)
+        {
             const int end = k < qm_rows.size() ? qm_rows[k] : n;
-            for (; j < end; ++j) {
+            for (; j < end; ++j)
+            {
                 double dx = x[j] - xi;
                 // In free space an axial separation alone can rule out a pair
                 // before fetching the other coordinates.
@@ -123,12 +134,11 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame,
                 if (r2 >= cutoff2_)
                     continue;
                 const auto p = lookup_(ti, type[j]);
-                if (r2 == 0.0) {
+                if (r2 == 0.0)
+                {
                     if (p.eps != 0 || (qi != 0 && charge[j] != 0))
-                        throw std::invalid_argument(
-                            "QmMmVdw: coincident interacting sites at QM row "
-                            + std::to_string(iq) + " and MM row "
-                            + std::to_string(j));
+                        throw std::invalid_argument("QmMmVdw: coincident interacting sites at QM row " +
+                                                    std::to_string(iq) + " and MM row " + std::to_string(j));
                     continue;
                 }
                 const double inv2 = 1 / r2;
@@ -137,7 +147,8 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame,
                 const double ec = qi ? qi * charge[j] * std::sqrt(inv2) : 0;
                 electrostatic += ec;
                 lj += 4 * p.eps * (s * s - s) - p.shift;
-                if (fx) {
+                if (fx)
+                {
                     const double f = (24 * p.eps * (2 * s * s - s) + ec) * inv2;
                     // Round once so both atoms receive opposite pair forces.
                     const double px = std::fma(f, dx, 0.0);
@@ -153,7 +164,8 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame,
             }
             ++j;
         }
-        if (fx) {
+        if (fx)
+        {
             fx[iq] += qx.value();
             fy[iq] += qy.value();
             fz[iq] += qz.value();

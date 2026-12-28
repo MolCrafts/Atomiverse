@@ -11,7 +11,8 @@
 
 using namespace ATV;
 
-TEST(ClassicalNonbonded, LaunchReturnsShiftedLjForTwoAtoms) {
+TEST(ClassicalNonbonded, LaunchReturnsShiftedLjForTwoAtoms)
+{
     const double eps = 0.01;
     const double sigma = 3.4;
     const double cutoff = 10.0;
@@ -24,24 +25,24 @@ TEST(ClassicalNonbonded, LaunchReturnsShiftedLjForTwoAtoms) {
     f.span(kAtom_tag)[1] = 2;
     f.box = cpu::Box::cubic(40);
 
-    cpu::multiscale::internal::ClassicalNonbonded nb{{{1, 1, eps, sigma}},
-                                                     cutoff};
+    cpu::multiscale::internal::ClassicalNonbonded nb{{{1, 1, eps, sigma}}, cutoff};
     f.meta.get(kEnergy) = 0;
     const double e = nb.launch(f, {}, /*forces=*/false, /*qqrd2e=*/1.0);
     const double s6 = std::pow(sigma / r, 6.0);
     const double s6c = std::pow(sigma / cutoff, 6.0);
-    const double e_expect =
-        4.0 * eps * (s6 * s6 - s6) - 4.0 * eps * (s6c * s6c - s6c);
+    const double e_expect = 4.0 * eps * (s6 * s6 - s6) - 4.0 * eps * (s6c * s6c - s6c);
     EXPECT_NEAR(e, e_expect, 1e-12);
 }
 
-TEST(ClassicalNonbonded, LaunchRestrictsPairsToGivenRows) {
+TEST(ClassicalNonbonded, LaunchRestrictsPairsToGivenRows)
+{
     // 3 atoms in a line: only rows {0,1} should see pair 0–1, not 0–2/1–2.
     cpu::Frame f(3);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_x)[1] = 5;
     f.span(kAtom_x)[2] = 10;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         f.span(kAtom_type)[i] = 1;
         f.span(kAtom_tag)[i] = i + 1;
     }
@@ -54,7 +55,8 @@ TEST(ClassicalNonbonded, LaunchRestrictsPairsToGivenRows) {
     EXPECT_TRUE(std::isfinite(e_model));
 }
 
-TEST(ClassicalNonbonded, LaunchRejectsUndefinedPair) {
+TEST(ClassicalNonbonded, LaunchRejectsUndefinedPair)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[1] = 2;
     f.span(kAtom_type)[0] = 1;
@@ -63,7 +65,8 @@ TEST(ClassicalNonbonded, LaunchRejectsUndefinedPair) {
     EXPECT_THROW(low.launch(f, {}, false, 1), std::invalid_argument);
 }
 
-TEST(ClassicalNonbonded, LaunchRejectsOnlyInteractingCoincidentSites) {
+TEST(ClassicalNonbonded, LaunchRejectsOnlyInteractingCoincidentSites)
+{
     using cpu::multiscale::internal::ClassicalNonbonded;
     cpu::Frame f(3);
     f.span(kAtom_type)[0] = f.span(kAtom_type)[2] = 1;

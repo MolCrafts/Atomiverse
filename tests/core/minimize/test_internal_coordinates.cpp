@@ -3,26 +3,24 @@
 #include <numeric>
 #include <xtensor-blas/xlinalg.hpp>
 
-namespace {
+namespace
+{
 using namespace ATV::minimizer::internal;
 constexpr auto open = [](double&, double&, double&) {};
 const Vector chain = {0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1};
 
-TEST(InternalCoordinates, NormPreservesExtremeMagnitudes) {
+TEST(InternalCoordinates, NormPreservesExtremeMagnitudes)
+{
     for (double scale : {1e-200, 1., 1e200})
         EXPECT_DOUBLE_EQ(norm(Vector{3 * scale, 4 * scale}), 5 * scale);
 }
 
-TEST(WilsonMatrix, ApplySatisfiesAdjointAndCosineLaw) {
+TEST(WilsonMatrix, ApplySatisfiesAdjointAndCosineLaw)
+{
     WilsonMatrix b;
-    b.rows = {{2, {0, 1}},
-              {2, {1, 2}},
-              {3, {0, 1, 2}},
-              {2, {0, 2}},
-              {4, {0, 1, 2, 3}}};
+    b.rows = {{2, {0, 1}}, {2, {1, 2}}, {3, {0, 1, 2}}, {2, {0, 2}}, {4, {0, 1, 2, 3}}};
     b.prepare(std::array{0, 0, 0, 0});
-    Vector v = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}, u = {3, 4, -1, 2, 5},
-           bv(5), bt(12), q(5);
+    Vector v = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}, u = {3, 4, -1, 2, 5}, bv(5), bt(12), q(5);
     ASSERT_TRUE(b.update(chain, open, q));
     EXPECT_NEAR(q[4], std::acos(0.), 1e-14);
     EXPECT_DOUBLE_EQ(b.rows[2].gradient[0][0], -1);
@@ -33,7 +31,8 @@ TEST(WilsonMatrix, ApplySatisfiesAdjointAndCosineLaw) {
                 std::inner_product(v.begin(), v.end(), bt.begin(), 0.), 1e-13);
     auto plus = chain, minus = chain;
     Vector p(5), m(5);
-    for (size_t i = 0; i < v.size(); ++i) {
+    for (size_t i = 0; i < v.size(); ++i)
+    {
         plus[i] += 1e-6 * v[i];
         minus[i] -= 1e-6 * v[i];
     }
@@ -43,7 +42,8 @@ TEST(WilsonMatrix, ApplySatisfiesAdjointAndCosineLaw) {
         EXPECT_NEAR(bv[i], (p[i] - m[i]) / 2e-6, 1e-8);
 }
 
-TEST(WilsonMatrix, ApplySubtractsPreviousInPlaceWithFixedAndIsolatedSites) {
+TEST(WilsonMatrix, ApplySubtractsPreviousInPlaceWithFixedAndIsolatedSites)
+{
     WilsonMatrix b;
     b.rows = {{2, {0, 1}}, {2, {1, 2}}, {2, {0, 1}}};
     b.prepare(std::array{1, 0, 0, 0});
@@ -54,8 +54,7 @@ TEST(WilsonMatrix, ApplySubtractsPreviousInPlaceWithFixedAndIsolatedSites) {
     b.apply(false, x, y, y, 2);
     EXPECT_EQ(y, (Vector{-7, -1, -11}));
     b.apply(true, y, x, x, 2);
-    EXPECT_EQ(x,
-              (Vector{-2, -4, -6, -7, 8, -12, -15, -16, -18, -20, -22, -24}));
+    EXPECT_EQ(x, (Vector{-2, -4, -6, -7, 8, -12, -15, -16, -18, -20, -22, -24}));
 
     b.prepare(std::array{0, 1, 1, 1});
     ASSERT_TRUE(b.update(chain, open, q));
@@ -63,10 +62,10 @@ TEST(WilsonMatrix, ApplySubtractsPreviousInPlaceWithFixedAndIsolatedSites) {
     EXPECT_EQ(x, (Vector{0, -18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}));
 }
 
-TEST(WilsonMatrix, SolveMatchesRankSixDenseSvd) {
+TEST(WilsonMatrix, SolveMatchesRankSixDenseSvd)
+{
     WilsonMatrix b;
-    b.rows = {{2, {0, 1}},    {2, {1, 2}},       {2, {2, 3}}, {3, {0, 1, 2}},
-              {3, {1, 2, 3}}, {4, {0, 1, 2, 3}}, {2, {0, 2}}};
+    b.rows = {{2, {0, 1}}, {2, {1, 2}}, {2, {2, 3}}, {3, {0, 1, 2}}, {3, {1, 2, 3}}, {4, {0, 1, 2, 3}}, {2, {0, 2}}};
     b.prepare(std::array{0, 0, 0, 0});
     Vector q(7), rhs = {2, 1, 4, 6, 3, 8, -4}, x(12);
     ASSERT_TRUE(b.update(chain, open, q));
@@ -79,7 +78,8 @@ TEST(WilsonMatrix, SolveMatchesRankSixDenseSvd) {
     ASSERT_LT(s(6), 1e-12);
     ASSERT_GT(s(5), 1e-3);
     ASSERT_TRUE(b.solve(false, rhs, x));
-    for (int k = 0; k < 12; ++k) {
+    for (int k = 0; k < 12; ++k)
+    {
         double expected = 0;
         for (int i = 0; i < 6; ++i)
             for (int j = 0; j < 7; ++j)
@@ -88,7 +88,8 @@ TEST(WilsonMatrix, SolveMatchesRankSixDenseSvd) {
     }
 }
 
-TEST(WilsonMatrix, SolveProjectsDuplicateRowsWithFixedEndpoint) {
+TEST(WilsonMatrix, SolveProjectsDuplicateRowsWithFixedEndpoint)
+{
     WilsonMatrix b;
     b.rows = {{2, {0, 1}}, {2, {0, 1}}};
     b.prepare(std::array{1, 0});
@@ -102,9 +103,11 @@ TEST(WilsonMatrix, SolveProjectsDuplicateRowsWithFixedEndpoint) {
         EXPECT_NEAR(v, 1, 1e-14);
 }
 
-TEST(WilsonMatrix, SolveRemovesFreeRotationBetweenAnchors) {
+TEST(WilsonMatrix, SolveRemovesFreeRotationBetweenAnchors)
+{
     WilsonMatrix b;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         b.rows.push_back({2, {0, 1}});
         b.rows.push_back({2, {1, 2}});
     }
@@ -119,17 +122,20 @@ TEST(WilsonMatrix, SolveRemovesFreeRotationBetweenAnchors) {
     EXPECT_EQ(b.iterations, 0);
 }
 
-TEST(WilsonMatrix, UpdateRejectsSingularGeometry) {
+TEST(WilsonMatrix, UpdateRejectsSingularGeometry)
+{
     WilsonMatrix b;
     Vector x = {0, 0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0}, q(1);
-    for (int n : {3, 4}) {
+    for (int n : {3, 4})
+    {
         b.rows = {{n, {0, 1, 2, 3}}};
         b.prepare(std::array{0, 0, 0, 0});
         EXPECT_FALSE(b.update(x, open, q));
     }
 }
 
-TEST(Primitive, ResidualWrapsOnlyProperTorsions) {
+TEST(Primitive, ResidualWrapsOnlyProperTorsions)
+{
     Primitive p{4, {}};
     EXPECT_NEAR(p.residual(6.4), 6.4 - 2 * std::acos(-1.), 1e-14);
     p.count = 3;

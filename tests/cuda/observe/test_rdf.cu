@@ -31,7 +31,8 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 // Shared geometry: simple-cubic LJ lattice, number density 0.8 atoms/Å³
 // → spacing = cbrt(1/0.8) ≈ 1.0772 Å (= nearest-neighbor distance).
@@ -45,7 +46,8 @@ constexpr double kCutoff = 2.5;  // Å — LJ force path only; the migrated RDF
 
 /// Create a simple-cubic lattice of LJ particles with ZERO velocities
 /// (static trajectory under a dt = 0 integrator). Positions in Å.
-cpu::Frame make_static_lj_lattice(int n_side, double density) {
+cpu::Frame make_static_lj_lattice(int n_side, double density)
+{
     int n = n_side * n_side * n_side;
     double box_len = std::cbrt(double(n) / density);
     double spacing = box_len / double(n_side);
@@ -54,7 +56,8 @@ cpu::Frame make_static_lj_lattice(int n_side, double density) {
     int idx = 0;
     for (int ix = 0; ix < n_side; ++ix)
         for (int iy = 0; iy < n_side; ++iy)
-            for (int iz = 0; iz < n_side; ++iz) {
+            for (int iz = 0; iz < n_side; ++iz)
+            {
                 frame.span(kAtom_x)[idx] = (double(ix) + double(0.5)) * spacing;
                 frame.span(kAtom_y)[idx] = (double(iy) + double(0.5)) * spacing;
                 frame.span(kAtom_z)[idx] = (double(iz) + double(0.5)) * spacing;
@@ -72,10 +75,10 @@ cpu::Frame make_static_lj_lattice(int n_side, double density) {
 /// Run a handful of MD steps with a dt = 0 fs VelocityVerlet (satisfies the
 /// cuda::md::MD Force-capability check while keeping every frame identical)
 /// and `rdf`; its on_destroy() at teardown fills the curve.
-void run_static_rdf_md(cpu::Frame& frame, cuda::RDF& rdf) {
+void run_static_rdf_md(cpu::Frame& frame, cuda::RDF& rdf)
+{
     cuda::md::MD sim;
-    sim.set_integrator(
-        cuda::md::VelocityVerlet{double(0.0)}); // dt = 0 fs → static
+    sim.set_integrator(cuda::md::VelocityVerlet{double(0.0)}); // dt = 0 fs → static
     sim.on(md::Phase::force)
         .add(cuda::NeighborList{kCutoff}, -10)
         .add(cuda::PairLJCut{double(1.0), double(1.0), kCutoff});
@@ -88,19 +91,16 @@ void run_static_rdf_md(cpu::Frame& frame, cuda::RDF& rdf) {
 /// streaming accumulator — positions blocked x|y|z widened to double, cell as
 /// a row-major 9-element cubic matrix [Å]. One accepted frame normalizes to
 /// the same g(r) as N identical frames. A rejected frame throws.
-std::vector<double> host_reference_gr(const cpu::Frame& frame, int n,
-                                      double box_len) {
+std::vector<double> host_reference_gr(const cpu::Frame& frame, int n, double box_len)
+{
     std::vector<double> positions(static_cast<std::size_t>(3 * n));
-    for (int i = 0; i < n; ++i) {
-        positions[static_cast<std::size_t>(i)] =
-            static_cast<double>(frame.span(kAtom_x)[i]);
-        positions[static_cast<std::size_t>(n + i)] =
-            static_cast<double>(frame.span(kAtom_y)[i]);
-        positions[static_cast<std::size_t>(2 * n + i)] =
-            static_cast<double>(frame.span(kAtom_z)[i]);
+    for (int i = 0; i < n; ++i)
+    {
+        positions[static_cast<std::size_t>(i)] = static_cast<double>(frame.span(kAtom_x)[i]);
+        positions[static_cast<std::size_t>(n + i)] = static_cast<double>(frame.span(kAtom_y)[i]);
+        positions[static_cast<std::size_t>(2 * n + i)] = static_cast<double>(frame.span(kAtom_z)[i]);
     }
-    const std::array<double, 9> cell = {box_len, 0.0, 0.0, 0.0,    box_len,
-                                        0.0,     0.0, 0.0, box_len};
+    const std::array<double, 9> cell = {box_len, 0.0, 0.0, 0.0, box_len, 0.0, 0.0, 0.0, box_len};
     auto acc = cpu::compute::RDF{kNBins, kRMax, /*r_min=*/0.0}.accumulator();
     acc.push(positions, cell);
     return acc.finish().rdf;
@@ -113,7 +113,8 @@ std::vector<double> host_reference_gr(const cpu::Frame& frame, int n,
 /// The curve of cuda::RDF must match, bin for bin, the curve from feeding the
 /// identical static frame into cpu::compute::RDFAccumulator on the host
 /// (single source of truth = molpy).
-TEST(RDF, OnDestroyFillsCurveMatchingCpuAccumulator) {
+TEST(RDF, OnDestroyFillsCurveMatchingCpuAccumulator)
+{
     const int n = kNSide * kNSide * kNSide;
     const double box_len = std::cbrt(double(n) / kDensity);
 
@@ -128,16 +129,14 @@ TEST(RDF, OnDestroyFillsCurveMatchingCpuAccumulator) {
     ASSERT_EQ(static_cast<int>(g.size()), kNBins);
 
     auto ref = host_reference_gr(frame, n, box_len);
-    ASSERT_EQ(static_cast<int>(ref.size()), kNBins)
-        << "host RDFAccumulator returned the wrong bin count";
+    ASSERT_EQ(static_cast<int>(ref.size()), kNBins) << "host RDFAccumulator returned the wrong bin count";
 
     const double bin_width = kRMax / double(kNBins);
-    for (int i = 0; i < kNBins; ++i) {
-        EXPECT_NEAR(r[static_cast<std::size_t>(i)],
-                    (double(i) + 0.5) * bin_width, 1e-6)
+    for (int i = 0; i < kNBins; ++i)
+    {
+        EXPECT_NEAR(r[static_cast<std::size_t>(i)], (double(i) + 0.5) * bin_width, 1e-6)
             << "bin-center radius mismatch at bin " << i;
-        EXPECT_NEAR(g[static_cast<std::size_t>(i)],
-                    ref[static_cast<std::size_t>(i)], 1e-6)
+        EXPECT_NEAR(g[static_cast<std::size_t>(i)], ref[static_cast<std::size_t>(i)], 1e-6)
             << "g(r) mismatch vs molpy accumulator at bin " << i;
     }
 
@@ -148,8 +147,7 @@ TEST(RDF, OnDestroyFillsCurveMatchingCpuAccumulator) {
     const int nn_bin = static_cast<int>(spacing / bin_width);
     ASSERT_LT(nn_bin, kNBins);
     EXPECT_GT(g[static_cast<std::size_t>(nn_bin)], 0.0)
-        << "no g(r) weight in the nearest-neighbor bin " << nn_bin << " (r ≈ "
-        << spacing << " Å)";
+        << "no g(r) weight in the nearest-neighbor bin " << nn_bin << " (r ≈ " << spacing << " Å)";
 }
 
 // ── Edge cases: fail-fast construction (no-fallback) ──────────────────────
@@ -157,7 +155,8 @@ TEST(RDF, OnDestroyFillsCurveMatchingCpuAccumulator) {
 /// The constructor builds the molpy accumulator, so molpy `Rdf::new` refuses
 /// n_bins < 1 at construction time, and r_max ≤ 0 Å is refused too
 /// (std::invalid_argument; fail-fast, no-fallback — mirrors the CPU observer).
-TEST(RDF, ConstructorRejectsInvalidArguments) {
+TEST(RDF, ConstructorRejectsInvalidArguments)
+{
     EXPECT_THROW(cuda::RDF(kRMax, 0), std::invalid_argument);
     EXPECT_THROW(cuda::RDF(0.0, kNBins), std::invalid_argument);
     EXPECT_THROW(cuda::RDF(kRMax, kNBins, /*every=*/0), std::invalid_argument);
@@ -165,14 +164,17 @@ TEST(RDF, ConstructorRejectsInvalidArguments) {
 
 // ── Lossless capture: no sample skipped under backpressure ────────────────
 
-namespace {
+namespace
+{
 
 /// A deliberately slow consumer sharing the driver's capture buffer.
-class SlowConsumer : public cuda::AsyncObserver {
+class SlowConsumer : public cuda::AsyncObserver
+{
   public:
     std::string name() const override { return "slow"; }
     int frequency() const override { return 1; }
-    CaptureColumns capture_columns() const override {
+    CaptureColumns capture_columns() const override
+    {
         CaptureColumns c;
         c.positions = true;
         return c;
@@ -180,16 +182,19 @@ class SlowConsumer : public cuda::AsyncObserver {
     int seen = 0;
 
   protected:
-    void consume(const cuda::CaptureView&) override {
+    void consume(const cuda::CaptureView&) override
+    {
         std::this_thread::sleep_for(std::chrono::milliseconds(3));
         ++seen;
     }
 };
 
 /// Ten moving LJ atoms (the curve changes every step).
-cpu::Frame make_moving_frame() {
+cpu::Frame make_moving_frame()
+{
     cpu::Frame frame(10);
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < 10; ++i)
+    {
         frame.span(kAtom_x)[i] = 8.0 + 3.5 * static_cast<double>(i % 5);
         frame.span(kAtom_y)[i] = 10.0 + 3.5 * static_cast<double>(i / 5);
         frame.span(kAtom_z)[i] = 15.0;
@@ -203,13 +208,15 @@ cpu::Frame make_moving_frame() {
     return frame;
 }
 
-struct RdfRun {
+struct RdfRun
+{
     std::vector<double> r, g;
     long long frames = 0;
     std::uint64_t blocked = 0;
 };
 
-RdfRun rdf_run(bool tight) {
+RdfRun rdf_run(bool tight)
+{
     constexpr int kSteps = 24;
     cuda::RDF rdf{5.5, 40, /*every=*/1};
     SlowConsumer slow;
@@ -218,14 +225,13 @@ RdfRun rdf_run(bool tight) {
         cpu::Frame f = make_moving_frame();
         cuda::md::MD sim;
         sim.set_integrator(cuda::md::VelocityVerlet{1.0});
-        sim.on(md::Phase::force)
-            .add(cuda::NeighborList{6.0, 0.3}, -10)
-            .add(cuda::PairLJCut{0.0104, 3.4, 6.0});
+        sim.on(md::Phase::force).add(cuda::NeighborList{6.0, 0.3}, -10).add(cuda::PairLJCut{0.0104, 3.4, 6.0});
         sim.on(md::Phase::end_of_step).add_ref(rdf, +20);
-        if (tight) {
+        if (tight)
+        {
             sim.on(md::Phase::end_of_step).add_ref(slow, +20);
-            sim.set_capture_buffer_bytes(cuda::CaptureBuffer::frame_bytes(
-                10, rdf.capture_columns() | slow.capture_columns()));
+            sim.set_capture_buffer_bytes(
+                cuda::CaptureBuffer::frame_bytes(10, rdf.capture_columns() | slow.capture_columns()));
         }
         sim.build();
         sim.run(f, kSteps);
@@ -239,7 +245,8 @@ RdfRun rdf_run(bool tight) {
 
 } // namespace
 
-TEST(RDF, ConsumeLosesNoSampleUnderBackpressure) {
+TEST(RDF, ConsumeLosesNoSampleUnderBackpressure)
+{
     const RdfRun free_run = rdf_run(false);
     const RdfRun tight = rdf_run(true);
     // Every step 0..24 is a sample, in both runs.

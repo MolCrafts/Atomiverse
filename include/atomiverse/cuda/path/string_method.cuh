@@ -1,7 +1,8 @@
 #pragma once
 #include "atomiverse/cuda/driver/driver.cuh"
 
-namespace ATV::cuda::path {
+namespace ATV::cuda::path
+{
 /// @brief Fixed-image Cartesian string that stays on the device.
 ///
 /// Mount graph-capturable, row-preserving forces with `set_evaluator` and their
@@ -10,7 +11,8 @@ namespace ATV::cuda::path {
 /// its projection and its redistribution use FP64. The string ends once the
 /// perpendicular force of every image fell below f_tol. Further criteria are
 /// refused.
-class StringMethod : public Driver<ATV::evaluate::Phase> {
+class StringMethod : public Driver<ATV::evaluate::Phase>
+{
   public:
     int n_images;    ///< Interior + endpoints count (≥ 3).
     double step;     ///< Maximum steepest-descent step [length/force].
@@ -21,8 +23,7 @@ class StringMethod : public Driver<ATV::evaluate::Phase> {
     /// @param step Maximum steepest-descent step [length/force].
     /// @param max_iter Update budget.
     /// @param f_tol Perpendicular force threshold [energy/length].
-    explicit StringMethod(int n_images = 12, double step = .01,
-                          BigInt max_iter = 200, double f_tol = .05);
+    explicit StringMethod(int n_images = 12, double step = .01, BigInt max_iter = 200, double f_tol = .05);
     /// @brief Relax the complete band.
     /// @param start Fixed first image and template.
     /// @param end Fixed last image in matching atom order and units.

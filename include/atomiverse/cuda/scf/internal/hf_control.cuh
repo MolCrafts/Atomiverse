@@ -6,12 +6,14 @@
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 #include <atomiverse/cuda/device/compat/thrust/device_vector.h>
 
-namespace ATV::cuda::scf::internal {
+namespace ATV::cuda::scf::internal
+{
 
 struct UhfBeta;
 
 /// @brief Progress of one HF solve, written by the device only.
-struct HfStatus {
+struct HfStatus
+{
     int polishing;  ///< This iteration confirms a converged one.
     int iterations; ///< Accepted iteration count, zero while unconverged.
     int failed;     ///< First eigensolver or guess error, zero without one.
@@ -25,7 +27,8 @@ struct HfStatus {
 /// the next one, run with the bare Fock matrix (no DIIS, no level shift),
 /// meets them again. The host may already have submitted later iterations, so
 /// the accepted orbitals and densities are kept apart and copied back.
-class HfControl {
+class HfControl
+{
   public:
     /// @param n AO count.
     /// @param spins One for RHF, two for UHF.
@@ -42,8 +45,7 @@ class HfControl {
     /// @brief Advance the status from `ws.d_converged` after iteration `step`.
     /// @param energy Device energy of this iteration [eV].
     /// @param beta Beta orbitals and density of a UHF solve, else null.
-    void accept(const SCFWorkspace& ws, const UhfBeta* beta,
-                const double* energy, int step);
+    void accept(const SCFWorkspace& ws, const UhfBeta* beta, const double* energy, int step);
 
     /// @brief Submit iterations until the device has accepted or failed one.
     ///
@@ -55,10 +57,11 @@ class HfControl {
     /// @param step Submits iteration `i`, ending with `accept`.
     /// @throws std::runtime_error when no iteration was accepted.
     template <class Step>
-    HfStatus iterate(const SCFWorkspace& ws, const UhfBeta* beta,
-                     double* energy, int cap, Step&& step) {
+    HfStatus iterate(const SCFWorkspace& ws, const UhfBeta* beta, double* energy, int cap, Step&& step)
+    {
         window_.reopen();
-        for (int i = 0; i < cap && window_.next(); ++i) {
+        for (int i = 0; i < cap && window_.next(); ++i)
+        {
             step(i);
             window_.publish(status());
         }
@@ -66,12 +69,9 @@ class HfControl {
     }
 
   private:
-    HfStatus finish_(const SCFWorkspace& ws, const UhfBeta* beta,
-                     double* energy, int cap);
+    HfStatus finish_(const SCFWorkspace& ws, const UhfBeta* beta, double* energy, int cap);
     /// Accepted C, P and eigenvalues of one spin.
-    double* snapshot_(int spin) {
-        return snapshots_.data().get() + spin * (2 * n_ + 1) * n_;
-    }
+    double* snapshot_(int spin) { return snapshots_.data().get() + spin * (2 * n_ + 1) * n_; }
 
     int n_;
     cudaStream_t stream_;

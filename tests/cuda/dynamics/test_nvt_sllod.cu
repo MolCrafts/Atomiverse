@@ -33,14 +33,15 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 // Allow up to 64 drift, shear and thermostat operations at the 10 Å cell scale.
 constexpr double kTol = atv_test::tolerance<ATV::cuda::mixed_t>(1e-11, 64 * 10);
 constexpr int kN = 6;
 
-cpu::Frame sheared_input(const Mat3& cell = Mat3::diagonal(10.0, 9.0, 8.0),
-                         int count = kN) {
+cpu::Frame sheared_input(const Mat3& cell = Mat3::diagonal(10.0, 9.0, 8.0), int count = kN)
+{
     cpu::Frame f(count);
     const double x[kN] = {0.5, 3.0, 9.9, 5.0, 7.5, 2.0};
     const double y[kN] = {8.95, 2.0, 4.0, 0.05, 6.0, 7.0};
@@ -48,7 +49,8 @@ cpu::Frame sheared_input(const Mat3& cell = Mat3::diagonal(10.0, 9.0, 8.0),
     const double vx[kN] = {0.01, -0.02, 0.15, 0.0, 0.03, -0.01};
     const double vy[kN] = {0.12, 0.01, -0.02, -0.1, 0.0, 0.02};
     const double vz[kN] = {0.0, 0.14, 0.01, -0.03, -0.12, 0.0};
-    for (int i = 0; i < count; ++i) {
+    for (int i = 0; i < count; ++i)
+    {
         const int row = i % kN;
         f.span(kAtom_x)[i] = x[row];
         f.span(kAtom_y)[i] = y[row];
@@ -64,20 +66,21 @@ cpu::Frame sheared_input(const Mat3& cell = Mat3::diagonal(10.0, 9.0, 8.0),
     return f;
 }
 
-constexpr md::Phase kStep[] = {
-    md::Phase::initial_integrate, md::Phase::pre_exchange,
-    md::Phase::final_integrate, md::Phase::end_of_step};
+constexpr md::Phase kStep[] = {md::Phase::initial_integrate, md::Phase::pre_exchange, md::Phase::final_integrate,
+                               md::Phase::end_of_step};
 
 /// Rebuild every step by default, or only on a requested flip.
-md::SllodChainState cpu_run(cpu::Frame& f, int direction, double rate,
-                            int steps, int tchain, bool reuse = false) {
+md::SllodChainState cpu_run(cpu::Frame& f, int direction, double rate, int steps, int tchain, bool reuse = false)
+{
     cpu::Context ctx;
     ctx.md.n_dof_global = md::degrees_of_freedom(f.nlocal());
     cpu::md::NvtSllod sllod(300.0, 50.0, 1.0, rate, direction, tchain);
     sllod.build({ctx, f});
     for (int s = 0; s < steps; ++s)
-        for (auto phase : kStep) {
-            if (phase == md::Phase::pre_exchange) {
+        for (auto phase : kStep)
+        {
+            if (phase == md::Phase::pre_exchange)
+            {
                 const bool requested = ctx.md.reneighbor_requested;
                 ctx.md.reneighbor_requested = false;
                 if (reuse && !requested)
@@ -88,8 +91,8 @@ md::SllodChainState cpu_run(cpu::Frame& f, int direction, double rate,
     return sllod.thermostat_chain();
 }
 
-md::SllodChainState cuda_run(cpu::Frame& host, int direction, double rate,
-                             int steps, int tchain) {
+md::SllodChainState cuda_run(cpu::Frame& host, int direction, double rate, int steps, int tchain)
+{
     ATV::cuda::Frame frame = cpu::to_cuda(host);
     ATV::cuda::Context context;
     context.md.n_dof_global = md::degrees_of_freedom(host.nlocal());
@@ -112,47 +115,40 @@ md::SllodChainState cuda_run(cpu::Frame& host, int direction, double rate,
 }
 
 /// r + H image, one axis.
-double unwrapped(const cpu::Frame& f, int i, int a) {
-    double u = a == 0   ? f.span(kAtom_x)[i]
-               : a == 1 ? f.span(kAtom_y)[i]
-                        : f.span(kAtom_z)[i];
+double unwrapped(const cpu::Frame& f, int i, int a)
+{
+    double u = a == 0 ? f.span(kAtom_x)[i] : a == 1 ? f.span(kAtom_y)[i] : f.span(kAtom_z)[i];
     for (int b = 0; b < 3; ++b)
-        u +=
-            f.box.cell()(a, b) * static_cast<double>(f.span(kAtom_image)(i, b));
+        u += f.box.cell()(a, b) * static_cast<double>(f.span(kAtom_image)(i, b));
     return u;
 }
 
-void expect_same_state(const cpu::Frame& device, const cpu::Frame& reference,
-                       double tol) {
+void expect_same_state(const cpu::Frame& device, const cpu::Frame& reference, double tol)
+{
     ASSERT_EQ(device.nlocal(), reference.nlocal());
-    for (int i = 0; i < reference.nlocal(); ++i) {
+    for (int i = 0; i < reference.nlocal(); ++i)
+    {
         for (int a = 0; a < 3; ++a)
-            EXPECT_NEAR(unwrapped(device, i, a), unwrapped(reference, i, a),
-                        tol)
-                << "row " << i << " axis " << a;
-        EXPECT_NEAR(device.span(kAtom_vx)[i], reference.span(kAtom_vx)[i], tol)
-            << "row " << i;
-        EXPECT_NEAR(device.span(kAtom_vy)[i], reference.span(kAtom_vy)[i], tol)
-            << "row " << i;
-        EXPECT_NEAR(device.span(kAtom_vz)[i], reference.span(kAtom_vz)[i], tol)
-            << "row " << i;
+            EXPECT_NEAR(unwrapped(device, i, a), unwrapped(reference, i, a), tol) << "row " << i << " axis " << a;
+        EXPECT_NEAR(device.span(kAtom_vx)[i], reference.span(kAtom_vx)[i], tol) << "row " << i;
+        EXPECT_NEAR(device.span(kAtom_vy)[i], reference.span(kAtom_vy)[i], tol) << "row " << i;
+        EXPECT_NEAR(device.span(kAtom_vz)[i], reference.span(kAtom_vz)[i], tol) << "row " << i;
         for (int d = 0; d < 3; ++d)
-            EXPECT_EQ(device.span(kAtom_image)(i, d),
-                      reference.span(kAtom_image)(i, d))
+            EXPECT_EQ(device.span(kAtom_image)(i, d), reference.span(kAtom_image)(i, d))
                 << "row " << i << " axis " << d;
     }
     for (int a = 0; a < 3; ++a)
         for (int b = 0; b < 3; ++b)
-            EXPECT_NEAR(device.box.cell()(a, b), reference.box.cell()(a, b),
-                        1e-12)
-                << "cell(" << a << "," << b << ")";
+            EXPECT_NEAR(device.box.cell()(a, b), reference.box.cell()(a, b), 1e-12) << "cell(" << a << "," << b << ")";
 }
 
 } // namespace
 
 // x edge (box grows, symmetric origin shift) and xy shear (tilt grows).
-TEST(NvtSllod, LaunchMatchesCpuPositionsVelocitiesImagesAndCell) {
-    for (const int direction : {0, 5}) {
+TEST(NvtSllod, LaunchMatchesCpuPositionsVelocitiesImagesAndCell)
+{
+    for (const int direction : {0, 5})
+    {
         SCOPED_TRACE("direction " + std::to_string(direction));
         // A large rate so the streaming profile moves rows across faces in one
         // step (rows 0, 2, 3 and 4 sit within 0.1 Å of a face).
@@ -163,16 +159,11 @@ TEST(NvtSllod, LaunchMatchesCpuPositionsVelocitiesImagesAndCell) {
         cuda_run(device, direction, rate, 1, 1);
 
         int crossings = 0;
-        for (int i = 0; i < kN; ++i) {
-            EXPECT_NEAR(device.span(kAtom_x)[i], reference.span(kAtom_x)[i],
-                        kTol)
-                << "row " << i;
-            EXPECT_NEAR(device.span(kAtom_y)[i], reference.span(kAtom_y)[i],
-                        kTol)
-                << "row " << i;
-            EXPECT_NEAR(device.span(kAtom_z)[i], reference.span(kAtom_z)[i],
-                        kTol)
-                << "row " << i;
+        for (int i = 0; i < kN; ++i)
+        {
+            EXPECT_NEAR(device.span(kAtom_x)[i], reference.span(kAtom_x)[i], kTol) << "row " << i;
+            EXPECT_NEAR(device.span(kAtom_y)[i], reference.span(kAtom_y)[i], kTol) << "row " << i;
+            EXPECT_NEAR(device.span(kAtom_z)[i], reference.span(kAtom_z)[i], kTol) << "row " << i;
             for (int d = 0; d < 3; ++d)
                 crossings += std::abs(int(reference.span(kAtom_image)(i, d)));
         }
@@ -181,14 +172,15 @@ TEST(NvtSllod, LaunchMatchesCpuPositionsVelocitiesImagesAndCell) {
         // The deformed slot actually moved.
         const int ab[6][2] = {{0, 0}, {1, 1}, {2, 2}, {1, 2}, {0, 2}, {0, 1}};
         const double h0[6] = {10.0, 9.0, 8.0, 0.0, 0.0, 0.0};
-        EXPECT_NE(reference.box.cell()(ab[direction][0], ab[direction][1]),
-                  h0[direction]);
+        EXPECT_NE(reference.box.cell()(ab[direction][0], ab[direction][1]), h0[direction]);
     }
 }
 
 // x edge, yz and xy shear.
-TEST(NvtSllod, LaunchThreeLinkChainMatchesCpuAfterEightSteps) {
-    for (const int direction : {0, 3, 5}) {
+TEST(NvtSllod, LaunchThreeLinkChainMatchesCpuAfterEightSteps)
+{
+    for (const int direction : {0, 3, 5})
+    {
         SCOPED_TRACE("direction " + std::to_string(direction));
         const double rate = 0.005;
         cpu::Frame reference = sheared_input();
@@ -197,12 +189,10 @@ TEST(NvtSllod, LaunchThreeLinkChainMatchesCpuAfterEightSteps) {
         const auto got = cuda_run(device, direction, rate, 8, 3);
         ASSERT_EQ(got.eta.size(), 3u);
         ASSERT_EQ(want.eta.size(), 3u);
-        for (int k = 0; k < 3; ++k) {
-            EXPECT_NEAR(got.eta[k], want.eta[k],
-                        1e3 * kTol * (1e-6 + std::abs(want.eta[k])))
-                << "link " << k;
-            EXPECT_NEAR(got.eta_dot[k], want.eta_dot[k],
-                        1e3 * kTol * (1e-9 + std::abs(want.eta_dot[k])))
+        for (int k = 0; k < 3; ++k)
+        {
+            EXPECT_NEAR(got.eta[k], want.eta[k], 1e3 * kTol * (1e-6 + std::abs(want.eta[k]))) << "link " << k;
+            EXPECT_NEAR(got.eta_dot[k], want.eta_dot[k], 1e3 * kTol * (1e-9 + std::abs(want.eta_dot[k])))
                 << "link " << k;
         }
         EXPECT_NE(want.eta_dot[2], 0.0) << "the outer link must move";
@@ -210,12 +200,14 @@ TEST(NvtSllod, LaunchThreeLinkChainMatchesCpuAfterEightSteps) {
     }
 }
 
-TEST(NvtSllod, LaunchFlipsCellAtDeviceDecidedStepLikeCpu) {
+TEST(NvtSllod, LaunchFlipsCellAtDeviceDecidedStepLikeCpu)
+{
     // xy from 4.8 on lx = 10 grows 0.09 per step: decided at the third
     // end_of_step, executed at the fourth pre_exchange on both backends.
     Mat3 cell = Mat3::diagonal(10.0, 9.0, 8.0);
     cell(0, 1) = 4.8;
-    for (int steps : {3, 4, 6}) {
+    for (int steps : {3, 4, 6})
+    {
         cpu::Frame reference = sheared_input(cell);
         cpu_run(reference, md::kFlowXY, 0.01, steps, 1);
         cpu::Frame device = sheared_input(cell);
@@ -227,12 +219,15 @@ TEST(NvtSllod, LaunchFlipsCellAtDeviceDecidedStepLikeCpu) {
     }
 }
 
-TEST(NvtSllod, TiltsBoxKeepsGeneralCellDispatchForShear) {
+TEST(NvtSllod, TiltsBoxKeepsGeneralCellDispatchForShear)
+{
     // An orthorhombic cell that an xy SLLOD run will tilt: the host-side
     // geometry specialization must be the general one from the first step.
-    for (int direction : {0, 5}) {
+    for (int direction : {0, 5})
+    {
         cpu::Frame host(4);
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 4; ++i)
+        {
             host.span(kAtom_x)[i] = 1.0 + i;
             host.span(kAtom_mass)[i] = 1.0;
         }
@@ -245,17 +240,15 @@ TEST(NvtSllod, TiltsBoxKeepsGeneralCellDispatchForShear) {
         backend.init();
         backend.load(plan);
         backend.materialize(host);
-        EXPECT_EQ(backend.context().host_box.ortho, direction < 3)
-            << "direction " << direction;
+        EXPECT_EQ(backend.context().host_box.ortho, direction < 3) << "direction " << direction;
         backend.shutdown();
     }
 }
 
-TEST(NvtSllod, LaunchMatchesCpuAfterOneMdStep) {
-    atv_test::dynamics::expect_one_step_matches_cpu("NvtSllod");
-}
+TEST(NvtSllod, LaunchMatchesCpuAfterOneMdStep) { atv_test::dynamics::expect_one_step_matches_cpu("NvtSllod"); }
 
-TEST(NvtSllod, LaunchDefersCrossingToFlipRemap) {
+TEST(NvtSllod, LaunchDefersCrossingToFlipRemap)
+{
     Mat3 cell = Mat3::diagonal(10., 9., 8.);
     cell(0, 1) = 4.95;
     // With no thermostat, two full steps subtract 2 * rate * vy.
@@ -287,35 +280,35 @@ TEST(NvtSllod, LaunchDefersCrossingToFlipRemap) {
     // Compare the chain advanced by the last block, including the partial sum.
     constexpr double rel = atv_test::tolerance<ATV::cuda::mixed_t>(1e-9, 64);
     EXPECT_NEAR(got.eta[0], want.eta[0], rel * std::abs(want.eta[0]));
-    EXPECT_NEAR(got.eta_dot[0], want.eta_dot[0],
-                rel * std::abs(want.eta_dot[0]));
+    EXPECT_NEAR(got.eta_dot[0], want.eta_dot[0], rel * std::abs(want.eta_dot[0]));
     EXPECT_EQ(device.span(kAtom_image)(0, 1), 1);
     EXPECT_EQ(device.span(kAtom_image)(last, 1), 3);
-    EXPECT_EQ(device.span(kAtom_image)(last, 0),
-              device.span(kAtom_image)(0, 0) + 2);
-    for (int i : {0, last}) {
+    EXPECT_EQ(device.span(kAtom_image)(last, 0), device.span(kAtom_image)(0, 0) + 2);
+    for (int i : {0, last})
+    {
         EXPECT_GT(device.span(kAtom_vx)[i], .08);
     }
     expect_same_state(device, reference, kTol);
 }
 
-TEST(NvtSllod, LaunchMatchesReusedCpuListAcrossEarlierAndCoincidentCrossings) {
-    for (int sign : {-1, 1}) {
+TEST(NvtSllod, LaunchMatchesReusedCpuListAcrossEarlierAndCoincidentCrossings)
+{
+    for (int sign : {-1, 1})
+    {
         auto cell = Mat3::diagonal(10., 9., 8.);
         cell(0, 1) = sign * 4.95;
         auto reference = sheared_input(cell, kN + 1);
         auto device = sheared_input(cell, kN + 1);
-        for (auto* frame : {&reference, &device}) {
+        for (auto* frame : {&reference, &device})
+        {
             frame->span(kAtom_image)(0, 1) = 2;
             frame->span(kAtom_y)[kN] = 8.82;
         }
         SCOPED_TRACE(sign);
-        const auto want =
-            cpu_run(reference, md::kFlowXY, sign * .01, 2, 1, true);
+        const auto want = cpu_run(reference, md::kFlowXY, sign * .01, 2, 1, true);
         const auto got = cuda_run(device, md::kFlowXY, sign * .01, 2, 1);
         // Two shear increments and one change of basis by a full x edge.
-        EXPECT_NEAR(device.box.cell()(0, 1), sign * (4.95 + 2 * .09 - 10),
-                    1e-12);
+        EXPECT_NEAR(device.box.cell()(0, 1), sign * (4.95 + 2 * .09 - 10), 1e-12);
         EXPECT_EQ(device.span(kAtom_image)(3, 1), -1);
         ASSERT_EQ(got.eta.size(), 1u);
         ASSERT_EQ(want.eta.size(), 1u);
@@ -327,8 +320,8 @@ TEST(NvtSllod, LaunchMatchesReusedCpuListAcrossEarlierAndCoincidentCrossings) {
     }
 }
 
-TEST(NvtSllod, CheckFrameRefusesUnusableMass) {
-    atv_test::dynamics::expect_mass_check(
-        ATV::cuda::md::NvtSllod{300.0, 100.0, 1.0, 0.0, 3},
-        /*accepts_sites=*/false);
+TEST(NvtSllod, CheckFrameRefusesUnusableMass)
+{
+    atv_test::dynamics::expect_mass_check(ATV::cuda::md::NvtSllod{300.0, 100.0, 1.0, 0.0, 3},
+                                          /*accepts_sites=*/false);
 }

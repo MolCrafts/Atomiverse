@@ -9,20 +9,24 @@
 #include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
 
-namespace {
+namespace
+{
 using namespace ATV;
 namespace gpu = ATV::cuda;
 
-class QEq : public testing::Test {
+class QEq : public testing::Test
+{
   protected:
     // More than one warp, padded last cluster and periodic end neighbors.
     cpu::Frame frame{67};
     gpu::Backend backend;
     gpu::NeighborList list{2, 0.5};
     gpu::md::QEq solver{2};
-    void SetUp() override {
+    void SetUp() override
+    {
         frame.box = cpu::Box::cubic(67);
-        for (int i = 0; i < 67; ++i) {
+        for (int i = 0; i < 67; ++i)
+        {
             frame.span(kAtom_tag)[i] = i + 1;
             frame.span(kAtom_type)[i] = 1 + i % 2;
             frame.span(kAtom_mass)[i] = 1;
@@ -34,12 +38,14 @@ class QEq : public testing::Test {
         backend.materialize(frame);
         list.build({backend.context(), backend.frame()});
     }
-    void TearDown() override {
+    void TearDown() override
+    {
         solver.destroy({backend.context(), backend.frame()});
         list.destroy({backend.context(), backend.frame()});
         backend.shutdown();
     }
-    void solve() {
+    void solve()
+    {
         gpu::BuildContext build{backend.context(), backend.frame()};
         solver.build(build);
         gpu::LaunchContext ctx{backend.context(), backend.frame(), 0, 0};
@@ -51,12 +57,14 @@ class QEq : public testing::Test {
 };
 
 #ifndef ATV_GPU_HIP
-TEST_F(QEq, RunMatchesCpuAcrossPeriodicTilesAndDenseFallback) {
+TEST_F(QEq, RunMatchesCpuAcrossPeriodicTilesAndDenseFallback)
+{
     cpu::md::QEq reference(2, .5);
     solver.qtot = .5;
     reference.set_type(1, 3, 10).set_type(2, 5, 14);
     solver.set_type(1, 3, 10).set_type(2, 5, 14);
-    for (bool periodic : {true, false}) {
+    for (bool periodic : {true, false})
+    {
         if (!periodic)
             frame.box = cpu::Box{};
         auto original = frame;
@@ -64,24 +72,25 @@ TEST_F(QEq, RunMatchesCpuAcrossPeriodicTilesAndDenseFallback) {
         solver.run(frame, "lj");
         EXPECT_EQ(solver.pcg_iterations()[0] > 0, periodic);
         EXPECT_NEAR(solver.net_charge(), .5, 1e-12);
-        EXPECT_NEAR(solver.qeq_energy(), reference.qeq_energy(),
-                    1e-9 * std::abs(reference.qeq_energy()));
-        for (int i = 0; i < 67; ++i) {
-            EXPECT_NEAR(solver.charges()[i], reference.charges()[i],
-                        1e-9 * std::abs(reference.charges()[i]));
+        EXPECT_NEAR(solver.qeq_energy(), reference.qeq_energy(), 1e-9 * std::abs(reference.qeq_energy()));
+        for (int i = 0; i < 67; ++i)
+        {
+            EXPECT_NEAR(solver.charges()[i], reference.charges()[i], 1e-9 * std::abs(reference.charges()[i]));
             EXPECT_DOUBLE_EQ(frame.span(kAtom_charge)[i], solver.charges()[i]);
         }
     }
 }
 
-TEST_F(QEq, RunUsesNearestCartesianImageInSkewCell) {
+TEST_F(QEq, RunUsesNearestCartesianImageInSkewCell)
+{
     auto h = Mat3::diagonal(4., 2., 4.);
     h(0, 1) = 3.;
     cpu::Frame pair(2);
     pair.box = cpu::Box(h);
     // Fractional (0.45,0.4,0) rounds to zero, but subtracting the
     // second lattice vector puts the sites 1.2 apart, inside cutoff.
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         pair.span(kAtom_type)[i] = i + 1;
         pair.span(kAtom_x)[i] = 3. * i;
         pair.span(kAtom_y)[i] = .8 * i;
@@ -96,9 +105,11 @@ TEST_F(QEq, RunUsesNearestCartesianImageInSkewCell) {
     EXPECT_NEAR(solver.qeq_energy(), reference.qeq_energy(), 1e-12);
 }
 
-TEST_F(QEq, RunRejectsIndefiniteUnexcitedModeBeforePublishing) {
+TEST_F(QEq, RunRejectsIndefiniteUnexcitedModeBeforePublishing)
+{
     cpu::Frame pair(2);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         pair.span(kAtom_type)[i] = 1;
         pair.span(kAtom_x)[i] = i;
         pair.span(kAtom_y)[i] = pair.span(kAtom_z)[i] = 0;
@@ -112,7 +123,8 @@ TEST_F(QEq, RunRejectsIndefiniteUnexcitedModeBeforePublishing) {
 }
 #endif
 
-TEST_F(QEq, LaunchMatchesCpuAcrossClustersAndInclusiveCutoff) {
+TEST_F(QEq, LaunchMatchesCpuAcrossClustersAndInclusiveCutoff)
+{
     cpu::md::QEq reference(2);
     cpu::Context context;
     reference.set_type(1, 3, 10).set_type(2, 5, 14);
@@ -123,7 +135,8 @@ TEST_F(QEq, LaunchMatchesCpuAcrossClustersAndInclusiveCutoff) {
     // Exclude every pair in the force masks. QEq still needs every
     // geometric CSR entry, including tiles with no surviving mask bit.
     std::vector<int> exclusion(68);
-    for (int i = 0; i < 67; ++i) {
+    for (int i = 0; i < 67; ++i)
+    {
         for (int j = 0; j < 67; ++j)
             if (j != i)
                 exclusion.push_back(j);
@@ -133,9 +146,7 @@ TEST_F(QEq, LaunchMatchesCpuAcrossClustersAndInclusiveCutoff) {
     const auto bytes = exclusion.size() * sizeof(int);
     ASSERT_EQ(gpu::device_malloc(&device, bytes), cudaSuccess);
     std::unique_ptr<int, decltype(&cudaFree)> storage(device, cudaFree);
-    ASSERT_EQ(
-        cudaMemcpy(device, exclusion.data(), bytes, cudaMemcpyHostToDevice),
-        cudaSuccess);
+    ASSERT_EQ(cudaMemcpy(device, exclusion.data(), bytes, cudaMemcpyHostToDevice), cudaSuccess);
     auto& md = backend.context().md;
     md.excl_offsets = device;
     md.excl_partners = device + 68;
@@ -146,17 +157,17 @@ TEST_F(QEq, LaunchMatchesCpuAcrossClustersAndInclusiveCutoff) {
     EXPECT_NEAR(solver.net_charge(), 0.5, 1e-12);
     EXPECT_NEAR(solver.qeq_energy(), reference.qeq_energy(), 1e-10);
     std::vector<gpu::force_t> published(67);
-    ASSERT_EQ(cudaSuccess,
-              cudaMemcpy(published.data(), backend.frame().atoms.charge,
-                         67 * sizeof(gpu::force_t), cudaMemcpyDeviceToHost));
-    for (int i = 0; i < 67; ++i) {
+    ASSERT_EQ(cudaSuccess, cudaMemcpy(published.data(), backend.frame().atoms.charge, 67 * sizeof(gpu::force_t),
+                                      cudaMemcpyDeviceToHost));
+    for (int i = 0; i < 67; ++i)
+    {
         EXPECT_NEAR(solver.charges()[i], reference.charges()[i], 1e-12);
-        EXPECT_NEAR(published[i], reference.charges()[i],
-                    atv_test::tolerance<gpu::force_t>(1e-12, 0.2));
+        EXPECT_NEAR(published[i], reference.charges()[i], atv_test::tolerance<gpu::force_t>(1e-12, 0.2));
     }
 }
 
-TEST_F(QEq, LaunchHandlesZeroElectronegativity) {
+TEST_F(QEq, LaunchHandlesZeroElectronegativity)
+{
     solver.set_type(1, 0, 10).set_type(2, 0, 10);
     solver.qtot = 1;
     solve();
@@ -164,7 +175,8 @@ TEST_F(QEq, LaunchHandlesZeroElectronegativity) {
         EXPECT_NEAR(q, 1. / 67, 1e-13);
 }
 
-TEST_F(QEq, BuildRejectsShortListAndMissingParameters) {
+TEST_F(QEq, BuildRejectsShortListAndMissingParameters)
+{
     solver.set_type(1, 1, 10);
     gpu::BuildContext build{backend.context(), backend.frame()};
     EXPECT_THROW(solver.build(build), std::runtime_error);
@@ -173,33 +185,33 @@ TEST_F(QEq, BuildRejectsShortListAndMissingParameters) {
     EXPECT_THROW(solver.build(build), std::runtime_error);
 }
 
-TEST_F(QEq, OnRetrieveRejectsOverflowBeforePublishing) {
+TEST_F(QEq, OnRetrieveRejectsOverflowBeforePublishing)
+{
     // Both PCG solutions and the multiplier are finite, but u * qtot overflows.
     solver.set_type(1, 0, 10).set_type(2, 0, 10);
     solver.qtot = 1e160;
     EXPECT_THROW(solve(), std::runtime_error);
     std::vector<gpu::force_t> published(67);
-    ASSERT_EQ(cudaSuccess,
-              cudaMemcpy(published.data(), backend.frame().atoms.charge,
-                         67 * sizeof(gpu::force_t), cudaMemcpyDeviceToHost));
+    ASSERT_EQ(cudaSuccess, cudaMemcpy(published.data(), backend.frame().atoms.charge, 67 * sizeof(gpu::force_t),
+                                      cudaMemcpyDeviceToHost));
     for (auto q : published)
         EXPECT_EQ(q, 0);
 }
 
-TEST_F(QEq, OnRetrieveReportsNonpositiveCurvature) {
+TEST_F(QEq, OnRetrieveReportsNonpositiveCurvature)
+{
     solver.set_type(1, 1, 0.01).set_type(2, -1, 0.01);
     EXPECT_THROW(solve(), std::runtime_error);
 }
 
-TEST_F(QEq, LaunchRefreshesDistancesWithoutRebuild) {
+TEST_F(QEq, LaunchRefreshesDistancesWithoutRebuild)
+{
     solver.set_type(1, 3, 10).set_type(2, 5, 14);
     solve();
     // Move one site by less than half the skin, breaking one distance-2 edge.
     const gpu::pos_t moved = 0.125;
     frame.span(kAtom_x)[0] = moved;
-    ASSERT_EQ(cudaMemcpy(backend.frame().atoms.x, &moved, sizeof(moved),
-                         cudaMemcpyHostToDevice),
-              cudaSuccess);
+    ASSERT_EQ(cudaMemcpy(backend.frame().atoms.x, &moved, sizeof(moved), cudaMemcpyHostToDevice), cudaSuccess);
     gpu::LaunchContext ctx{backend.context(), backend.frame(), 0, 1};
     list.launch(ctx);
     solver.launch(ctx);
@@ -215,14 +227,16 @@ TEST_F(QEq, LaunchRefreshesDistancesWithoutRebuild) {
         EXPECT_NEAR(solver.charges()[i], reference.charges()[i], 1e-12);
 }
 
-TEST_F(QEq, OnRetrieveRejectsIterationLimitWithoutPublishingAndRecovers) {
+TEST_F(QEq, OnRetrieveRejectsIterationLimitWithoutPublishingAndRecovers)
+{
     // Eigenvalues 2+2cos(k pi/(n+1)) are positive. H annihilates the
     // alternating RHS except at the ends. H times any 500-step Krylov
     // iterate therefore leaves at least n-1000 unit residuals in the middle.
     constexpr int n = 1024;
     cpu::Frame f(n);
     f.box = cpu::Box::orthorhombic(n + 4, 10, 10);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_type)[i] = 1 + i % 2;
         f.span(kAtom_mass)[i] = 1;
@@ -243,17 +257,19 @@ TEST_F(QEq, OnRetrieveRejectsIterationLimitWithoutPublishingAndRecovers) {
     neighbors.launch(ctx);
     qeq.launch(ctx);
     device.sync();
-    try {
+    try
+    {
         qeq.on_retrieve(build);
         ADD_FAILURE() << "expected iteration limit";
-    } catch (const std::runtime_error& error) {
-        EXPECT_NE(std::string(error.what()).find("iteration limit"),
-                  std::string::npos);
+    }
+    catch (const std::runtime_error& error)
+    {
+        EXPECT_NE(std::string(error.what()).find("iteration limit"), std::string::npos);
     }
     std::vector<gpu::force_t> published(n);
-    EXPECT_EQ(cudaMemcpy(published.data(), device.frame().atoms.charge,
-                         n * sizeof(gpu::force_t), cudaMemcpyDeviceToHost),
-              cudaSuccess);
+    EXPECT_EQ(
+        cudaMemcpy(published.data(), device.frame().atoms.charge, n * sizeof(gpu::force_t), cudaMemcpyDeviceToHost),
+        cudaSuccess);
     for (auto q : published)
         EXPECT_EQ(q, 0.25);
     qeq.cutoff = 0.9;

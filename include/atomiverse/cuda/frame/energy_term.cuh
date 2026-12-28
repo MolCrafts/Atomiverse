@@ -16,26 +16,36 @@
 #include "atomiverse/core/system_scalars.h"
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Which `SystemScalars` per-term field a force-field style feeds.
 ///        Reciprocal-space and tail energies count as `Pair`, as on CPU.
-enum class EnergyKind { Pair, Bond, Angle, Dihedral, Improper, ChargingWork };
+enum class EnergyKind
+{
+    Pair,
+    Bond,
+    Angle,
+    Dihedral,
+    Improper,
+    ChargingWork
+};
 
 /// @brief Device sink of one style's energy: total + term [eV].
-struct EnergyTerm {
+struct EnergyTerm
+{
     acc_t* total = nullptr; ///< `SystemScalars::energy` [device], or null.
     acc_t* term = nullptr;  ///< The style's per-term field [device], or null.
 
     /// @brief Whether this step accumulates energy (eflag).
-    __host__ __device__ explicit operator bool() const {
-        return total != nullptr;
-    }
+    __host__ __device__ explicit operator bool() const { return total != nullptr; }
 
     /// @brief Add one reduced contribution [eV] to the total and the term.
     ///        Call only when the sink is non-empty.
-    __device__ void add(acc_t v) const {
+    __device__ void add(acc_t v) const
+    {
         atomicAdd(total, v);
         atomicAdd(term, v);
     }
@@ -48,12 +58,13 @@ struct EnergyTerm {
 /// @param requested Whether this step evaluates energy; false gives an empty
 ///                  sink.
 /// @return The total/term pointer pair, or an empty sink.
-inline EnergyTerm energy_term(SystemScalars* scalars, EnergyKind kind,
-                              bool requested) {
+inline EnergyTerm energy_term(SystemScalars* scalars, EnergyKind kind, bool requested)
+{
     if (!requested || scalars == nullptr)
         return {};
     acc_t* term = nullptr;
-    switch (kind) {
+    switch (kind)
+    {
     case EnergyKind::Pair:
         term = &scalars->energy_pair;
         break;

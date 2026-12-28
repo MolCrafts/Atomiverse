@@ -21,9 +21,11 @@ using namespace ATV::cpu::scf;
 // eigenvalues ε, build C = L^{-T} Q (so CᵀSC = I) and F = S C diag(ε) Cᵀ S;
 // then F C = S C ε holds by construction and the fixture is self-checking.
 
-namespace {
+namespace
+{
 
-struct LevelShiftFixture {
+struct LevelShiftFixture
+{
     RealMatrix F;
     RealMatrix S;
     RealMatrix D_occ; ///< C_occ C_occᵀ over the lowest n_occ orbitals.
@@ -31,7 +33,8 @@ struct LevelShiftFixture {
     int n_occ;
 };
 
-LevelShiftFixture make_level_shift_fixture() {
+LevelShiftFixture make_level_shift_fixture()
+{
     LevelShiftFixture fx;
     fx.S = {{1.0, 0.2, 0.0}, {0.2, 1.1, 0.1}, {0.0, 0.1, 0.9}};
     fx.eps = {-1.0, 0.3, 0.8};
@@ -59,20 +62,18 @@ LevelShiftFixture make_level_shift_fixture() {
 
 // Virtual eigenvalues shift by exactly λ; occupied ones are unchanged
 // (tol 1e-12; generalized eigensolve verification).
-TEST(LevelShift, ApplyLevelShiftMovesVirtualsByLambdaAndKeepsOccupied) {
+TEST(LevelShift, ApplyLevelShiftMovesVirtualsByLambdaAndKeepsOccupied)
+{
     auto fx = make_level_shift_fixture();
 
     // Fixture self-check: unshifted spectrum reproduces ε.
-    auto [eig0, C0] =
-        ATV::cpu::linalg::diagonalize_fock_generalized(fx.F, fx.S);
+    auto [eig0, C0] = ATV::cpu::linalg::diagonalize_fock_generalized(fx.F, fx.S);
     for (int i = 0; i < 3; ++i)
         EXPECT_NEAR(eig0(i), fx.eps(i), 1e-12);
 
     const double lambda = 0.37;
-    RealMatrix F_shift = ATV::cpu::scf::internal::apply_level_shift(
-        fx.F, fx.S, fx.D_occ, lambda);
-    auto [eig1, C1] =
-        ATV::cpu::linalg::diagonalize_fock_generalized(F_shift, fx.S);
+    RealMatrix F_shift = ATV::cpu::scf::internal::apply_level_shift(fx.F, fx.S, fx.D_occ, lambda);
+    auto [eig1, C1] = ATV::cpu::linalg::diagonalize_fock_generalized(F_shift, fx.S);
 
     EXPECT_NEAR(eig1(0), fx.eps(0), 1e-12) << "occupied ε must not move";
     EXPECT_NEAR(eig1(1), fx.eps(1) + lambda, 1e-12) << "virtual ε + λ";
@@ -80,34 +81,35 @@ TEST(LevelShift, ApplyLevelShiftMovesVirtualsByLambdaAndKeepsOccupied) {
 }
 
 // |λ| <= 1e-4 is a strict element-wise no-op (PySCF skip rule).
-TEST(LevelShift, ApplyLevelShiftIsElementwiseIdentityAtSkipThreshold) {
+TEST(LevelShift, ApplyLevelShiftIsElementwiseIdentityAtSkipThreshold)
+{
     auto fx = make_level_shift_fixture();
-    RealMatrix F_out =
-        ATV::cpu::scf::internal::apply_level_shift(fx.F, fx.S, fx.D_occ, 1e-4);
+    RealMatrix F_out = ATV::cpu::scf::internal::apply_level_shift(fx.F, fx.S, fx.D_occ, 1e-4);
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j)
             EXPECT_EQ(F_out(i, j), fx.F(i, j));
 }
 
-TEST(LevelShift, ApplyLevelShiftReusesCallerStorage) {
+TEST(LevelShift, ApplyLevelShiftReusesCallerStorage)
+{
     auto fx = make_level_shift_fixture();
     auto product = RealMatrix::from_shape(fx.S.shape());
     auto out = RealMatrix::from_shape(fx.S.shape());
     const auto* buffer = out.data();
     const auto* scratch = product.data();
-    for (double shift : {0.5, 2.0}) {
-        internal::apply_level_shift(fx.F, fx.S, fx.D_occ, shift, false,
-                                    &product, out);
+    for (double shift : {0.5, 2.0})
+    {
+        internal::apply_level_shift(fx.F, fx.S, fx.D_occ, shift, false, &product, out);
         EXPECT_EQ(buffer, out.data());
         EXPECT_EQ(scratch, product.data());
     }
 }
 
-TEST(LevelShift, ApplyLevelShiftRejectsAliasedOutput) {
+TEST(LevelShift, ApplyLevelShiftRejectsAliasedOutput)
+{
     auto fx = make_level_shift_fixture();
     RealMatrix product;
     for (auto* out : {&fx.F, &fx.S, &fx.D_occ, &product})
-        EXPECT_THROW(internal::apply_level_shift(fx.F, fx.S, fx.D_occ, 0.5,
-                                                 false, &product, *out),
+        EXPECT_THROW(internal::apply_level_shift(fx.F, fx.S, fx.D_occ, 0.5, false, &product, *out),
                      std::invalid_argument);
 }

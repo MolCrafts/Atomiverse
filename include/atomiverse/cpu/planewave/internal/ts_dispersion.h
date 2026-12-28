@@ -5,33 +5,39 @@
 #include "atomiverse/cpu/planewave/internal/dispersion_term.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 
-namespace ATV::cpu::pw::internal {
+namespace ATV::cpu::pw::internal
+{
 
-struct TsRadial {
+struct TsRadial
+{
     explicit TsRadial(const NcPotentialData& nc);
-    struct Sample {
+    struct Sample
+    {
         double rho, slope;
     };
     Sample sample(double r) const;
-    struct CutoffBox {
+    struct CutoffBox
+    {
         double pos[3]; // wrapped fractional coordinates
         int lo[3], width[3];
     };
-    CutoffBox cutoff_box(const Box& cell, const Vec3& position_bohr,
-                         const int (&dims)[3]) const;
+    CutoffBox cutoff_box(const Box& cell, const Vec3& position_bohr, const int (&dims)[3]) const;
     double cutoff, free_volume, spacing;
     std::vector<Sample> table;
 };
 
-struct TsGeometry {
+struct TsGeometry
+{
     TsGeometry(const Frame& frame, const PWSetup& setup, double tolerance);
-    struct Point {
+    struct Point
+    {
         int grid;
         bool reduced;
         double q, direct, response;
         Vec3 delta;
     };
-    struct Pair {
+    struct Pair
+    {
         int a, b;
         Vec3 offset;
         double c6;
@@ -44,9 +50,11 @@ struct TsGeometry {
     std::vector<double> free_, radius0_;
 };
 
-class TsDispersion : private TsGeometry {
+class TsDispersion : private TsGeometry
+{
     // Unit-C6 moments of fully saturated image shells. Filled only once.
-    struct Moment {
+    struct Moment
+    {
         double energy = 0;
         std::array<double, 3> force{};
         std::array<double, 6> virial{};

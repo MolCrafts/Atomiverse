@@ -22,11 +22,13 @@ using namespace ATV::cpu::scf;
 using internal::ADIISMixer;
 using internal::EDIISMixer;
 
-namespace {
+namespace
+{
 
 RealMatrix diag2(double a, double b) { return {{a, 0.0}, {0.0, b}}; }
 
-bool all_finite(const RealMatrix& M) {
+bool all_finite(const RealMatrix& M)
+{
     for (std::size_t i = 0; i < M.shape()[0]; ++i)
         for (std::size_t j = 0; j < M.shape()[1]; ++j)
             if (!std::isfinite(M(i, j)))
@@ -38,7 +40,8 @@ bool all_finite(const RealMatrix& M) {
 
 // ── EDIIS ────────────────────────────────────────────────────────────────
 
-TEST(EDIISMixer, StepReturnsInputUnchangedAtDepthOne) {
+TEST(EDIISMixer, StepReturnsInputUnchangedAtDepthOne)
+{
     EDIISMixer ediis(6);
     RealMatrix F = diag2(0.5, 0.1), D = diag2(0.2, 0.1);
     RealMatrix out = ediis.step(F, D, -1.0);
@@ -48,7 +51,8 @@ TEST(EDIISMixer, StepReturnsInputUnchangedAtDepthOne) {
     EXPECT_DOUBLE_EQ(ediis.coefficients()[0], 1.0);
 }
 
-TEST(EDIISMixer, StepFindsTwoPointInteriorMinimum) {
+TEST(EDIISMixer, StepFindsTwoPointInteriorMinimum)
+{
     // D1−D2 = diag(0.1, −0.1), F1−F2 = diag(0.5, 0.3)
     //   ⇒ b = 0.1·0.5 − 0.1·0.3 = 0.02
     // E1 = −1.00, E2 = −0.99 ⇒ x* = (0.02 − 0.01)/0.04 = 0.25.
@@ -71,7 +75,8 @@ TEST(EDIISMixer, StepFindsTwoPointInteriorMinimum) {
     EXPECT_NEAR(out(1, 1), 0.75 * 0.1 + 0.25 * (-0.2), 1e-10);
 }
 
-TEST(EDIISMixer, StepPicksVertexWhenLowerEnergyDominates) {
+TEST(EDIISMixer, StepPicksVertexWhenLowerEnergyDominates)
+{
     // Same b = 0.02, but E2 − E1 = −1 ⇒ x* = (0.02+1)/0.04 ≫ 1 ⇒ vertex
     // c = (0, 1): all weight on the (much) lower-energy iterate.
     EDIISMixer ediis(6);
@@ -87,7 +92,8 @@ TEST(EDIISMixer, StepPicksVertexWhenLowerEnergyDominates) {
     EXPECT_NEAR(out(1, 1), -0.2, 1e-10);
 }
 
-TEST(EDIISMixer, ObjectiveMatchesHandFormula) {
+TEST(EDIISMixer, ObjectiveMatchesHandFormula)
+{
     EDIISMixer ediis(6);
     RealMatrix F1 = diag2(0.5, 0.1), D1 = diag2(0.2, 0.1);
     RealMatrix F2 = diag2(0.0, -0.2), D2 = diag2(0.1, 0.2);
@@ -98,7 +104,8 @@ TEST(EDIISMixer, ObjectiveMatchesHandFormula) {
     EXPECT_NEAR(f, 0.5 * (-1.00) + 0.5 * (-0.99) - 0.25 * 0.02, 1e-14);
 }
 
-TEST(EDIISMixer, StepReturnsLatestForDuplicateHistory) {
+TEST(EDIISMixer, StepReturnsLatestForDuplicateHistory)
+{
     EDIISMixer ediis(6);
     RealMatrix F = diag2(0.4, -0.3), D = diag2(0.3, 0.1);
     ediis.step(F, D, -1.0);
@@ -108,7 +115,8 @@ TEST(EDIISMixer, StepReturnsLatestForDuplicateHistory) {
     EXPECT_DOUBLE_EQ(out(0, 0), 0.4);
     EXPECT_DOUBLE_EQ(out(1, 1), -0.3);
     double sum = 0.0;
-    for (double ci : ediis.coefficients()) {
+    for (double ci : ediis.coefficients())
+    {
         EXPECT_TRUE(std::isfinite(ci));
         EXPECT_GE(ci, 0.0);
         sum += ci;
@@ -116,12 +124,14 @@ TEST(EDIISMixer, StepReturnsLatestForDuplicateHistory) {
     EXPECT_NEAR(sum, 1.0, 1e-12);
 }
 
-TEST(EDIISMixer, ConstructorRejectsNonpositiveHistoryDepth) {
+TEST(EDIISMixer, ConstructorRejectsNonpositiveHistoryDepth)
+{
     EXPECT_THROW(EDIISMixer(0), std::invalid_argument);
     EXPECT_THROW(EDIISMixer(-1), std::invalid_argument);
 }
 
-TEST(EDIISMixer, StepSharesCoefficientsAcrossSpinChannels) {
+TEST(EDIISMixer, StepSharesCoefficientsAcrossSpinChannels)
+{
     // Unrestricted step: the β channel is combined with the SAME c as α.
     EDIISMixer ediis(6);
     RealMatrix F1 = diag2(0.5, 0.1), D1 = diag2(0.2, 0.1);
@@ -138,7 +148,8 @@ TEST(EDIISMixer, StepSharesCoefficientsAcrossSpinChannels) {
 
 // ── ADIIS ────────────────────────────────────────────────────────────────
 
-TEST(ADIISMixer, StepReturnsInputUnchangedAtDepthOne) {
+TEST(ADIISMixer, StepReturnsInputUnchangedAtDepthOne)
+{
     ADIISMixer adiis(6);
     RealMatrix F = diag2(0.5, 0.1), D = diag2(0.2, 0.1);
     RealMatrix out = adiis.step(F, D);
@@ -147,7 +158,8 @@ TEST(ADIISMixer, StepReturnsInputUnchangedAtDepthOne) {
     EXPECT_DOUBLE_EQ(adiis.coefficients()[0], 1.0);
 }
 
-TEST(ADIISMixer, StepFindsTwoPointInteriorMinimum) {
+TEST(ADIISMixer, StepFindsTwoPointInteriorMinimum)
+{
     // D1−D2 = diag(0.1, −0.1), F2 = diag(0.0, 0.2)
     //   ⇒ a = ⟨D1−D2|F2⟩ = −0.02
     // F1−F2 = diag(0.5, −0.1) ⇒ b = 0.05 + 0.01 = 0.06
@@ -170,7 +182,8 @@ TEST(ADIISMixer, StepFindsTwoPointInteriorMinimum) {
     EXPECT_NEAR(out(1, 1), (1.0 / 3.0) * 0.1 + (2.0 / 3.0) * 0.2, 1e-10);
 }
 
-TEST(ADIISMixer, ObjectiveMatchesHandFormula) {
+TEST(ADIISMixer, ObjectiveMatchesHandFormula)
+{
     ADIISMixer adiis(6);
     RealMatrix F1 = diag2(0.5, 0.1), D1 = diag2(0.2, 0.1);
     RealMatrix F2 = diag2(0.0, 0.2), D2 = diag2(0.1, 0.2);
@@ -183,7 +196,8 @@ TEST(ADIISMixer, ObjectiveMatchesHandFormula) {
     EXPECT_LE(adiis.objective(adiis.coefficients()), -0.005 + 1e-14);
 }
 
-TEST(ADIISMixer, StepReturnsLatestForDuplicateHistory) {
+TEST(ADIISMixer, StepReturnsLatestForDuplicateHistory)
+{
     ADIISMixer adiis(6);
     RealMatrix F = diag2(0.4, -0.3), D = diag2(0.3, 0.1);
     adiis.step(F, D);
@@ -193,7 +207,8 @@ TEST(ADIISMixer, StepReturnsLatestForDuplicateHistory) {
     EXPECT_DOUBLE_EQ(out(0, 0), 0.4);
     EXPECT_DOUBLE_EQ(out(1, 1), -0.3);
     double sum = 0.0;
-    for (double ci : adiis.coefficients()) {
+    for (double ci : adiis.coefficients())
+    {
         EXPECT_TRUE(std::isfinite(ci));
         EXPECT_GE(ci, 0.0);
         sum += ci;
@@ -201,9 +216,11 @@ TEST(ADIISMixer, StepReturnsLatestForDuplicateHistory) {
     EXPECT_NEAR(sum, 1.0, 1e-12);
 }
 
-TEST(ADIISMixer, StepTrimsHistoryToMaxVectors) {
+TEST(ADIISMixer, StepTrimsHistoryToMaxVectors)
+{
     ADIISMixer adiis(3);
-    for (int k = 0; k < 6; ++k) {
+    for (int k = 0; k < 6; ++k)
+    {
         RealMatrix F = diag2(0.1 * k, -0.05 * k);
         RealMatrix D = diag2(0.2 + 0.01 * k, 0.1);
         adiis.step(F, D);
@@ -212,7 +229,8 @@ TEST(ADIISMixer, StepTrimsHistoryToMaxVectors) {
     EXPECT_EQ(adiis.coefficients().size(), 3u);
 }
 
-TEST(ADIISMixer, ConstructorRejectsNonpositiveHistoryDepth) {
+TEST(ADIISMixer, ConstructorRejectsNonpositiveHistoryDepth)
+{
     EXPECT_THROW(ADIISMixer(0), std::invalid_argument);
     EXPECT_THROW(ADIISMixer(-1), std::invalid_argument);
 }

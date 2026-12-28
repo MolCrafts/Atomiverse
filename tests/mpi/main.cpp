@@ -3,7 +3,8 @@
 #include <gtest/gtest.h>
 #include <mpi.h>
 
-int main(int argc, char** argv) {
+int main(int argc, char** argv)
+{
     int provided = 0;
     MPI_Init_thread(&argc, &argv, MPI_THREAD_MULTIPLE, &provided);
     ::testing::InitGoogleTest(&argc, argv);

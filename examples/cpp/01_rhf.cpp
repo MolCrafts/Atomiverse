@@ -17,7 +17,8 @@
 
 using namespace ATV;
 
-int main() {
+int main()
+{
     cpu::Frame frame = examples::h2(0.74);
 
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10,
@@ -25,16 +26,13 @@ int main() {
     rhf.calc_energy(frame);
 
     std::cout << "H2 / STO-3G / RHF\n"
-              << "converged : " << (rhf.converged() ? "yes" : "no") << " ("
-              << rhf.iterations() << " iterations)\n"
-              << std::fixed << std::setprecision(10)
-              << "E_total   : " << rhf.energy() << " Hartree\n";
+              << "converged : " << (rhf.converged() ? "yes" : "no") << " (" << rhf.iterations() << " iterations)\n"
+              << std::fixed << std::setprecision(10) << "E_total   : " << rhf.energy() << " Hartree\n";
 
     using Spin = cpu::scf::SlaterDeterminant::Spin;
     const auto& eps = rhf.determinant().orbital_energies(Spin::alpha);
     std::cout << std::setprecision(6);
     for (int i = 0; i < static_cast<int>(eps.size()); ++i)
-        std::cout << "epsilon[" << i << "] : " << std::setw(12) << eps(i)
-                  << " Hartree\n";
+        std::cout << "epsilon[" << i << "] : " << std::setw(12) << eps(i) << " Hartree\n";
     return rhf.converged() ? 0 : 1;
 }

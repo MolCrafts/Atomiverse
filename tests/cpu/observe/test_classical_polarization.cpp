@@ -14,7 +14,8 @@
 
 using namespace ATV;
 
-TEST(ClassicalPolarization, LaunchComputesDipoleAndPolarizationOverVolume) {
+TEST(ClassicalPolarization, LaunchComputesDipoleAndPolarizationOverVolume)
+{
     // Two opposite charges on z-axis → P_z = (q z_+ + (-q) z_-)/V
     constexpr double q = 1.0;
     constexpr double z_p = 12.0;
@@ -46,10 +47,12 @@ TEST(ClassicalPolarization, LaunchComputesDipoleAndPolarizationOverVolume) {
     EXPECT_NEAR(pol.dipole()[2], q * z_p - q * z_m, 1e-14);
 }
 
-TEST(ClassicalPolarization, LaunchUnwrapsEachAxisAndIgnoresNeutralRows) {
+TEST(ClassicalPolarization, LaunchUnwrapsEachAxisAndIgnoresNeutralRows)
+{
     cpu::Frame f(3);
     f.box = cpu::Box::orthorhombic(8, 10, 12);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         f.span(kAtom_charge)[i] = 1 - i;
         f.span(kAtom_x)[i] = 2;
         f.span(kAtom_y)[i] = 3;
@@ -65,20 +68,23 @@ TEST(ClassicalPolarization, LaunchUnwrapsEachAxisAndIgnoresNeutralRows) {
     cpu::Context ctx;
     pol.launch({ctx, f, 0, 0});
     constexpr double moment[] = {-16, 10, 12};
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         EXPECT_EQ(pol.dipole()[d], moment[d]);
         EXPECT_DOUBLE_EQ(pol.P()[d], moment[d] / 960);
     }
 }
 
-TEST(ClassicalPolarization, LaunchRejectsInvalidCell) {
+TEST(ClassicalPolarization, LaunchRejectsInvalidCell)
+{
     cpu::Frame f(1);
     cpu::md::ClassicalPolarization pol;
     cpu::Context ctx;
     EXPECT_THROW(pol.launch({ctx, f, 0, 0}), std::runtime_error);
 }
 
-TEST(ClassicalPolarization, LaunchUsesFullCellForSignedImages) {
+TEST(ClassicalPolarization, LaunchUsesFullCellForSignedImages)
+{
     cpu::Frame f(1);
     auto cell = Mat3::diagonal(8, 10, 12);
     cell(0, 1) = 2;
@@ -94,7 +100,8 @@ TEST(ClassicalPolarization, LaunchUsesFullCellForSignedImages) {
     cpu::Context ctx;
     pol.launch({ctx, f, 0, 0});
     constexpr double moment[] = {0.5, -14, 6};
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         EXPECT_EQ(pol.dipole()[d], moment[d]);
         EXPECT_DOUBLE_EQ(pol.P()[d], moment[d] / 960);
     }

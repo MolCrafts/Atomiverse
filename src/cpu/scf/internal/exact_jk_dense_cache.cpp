@@ -9,21 +9,23 @@
 
 #include <omp.h>
 
-namespace ATV::cpu::scf::internal::exact_jk_detail {
+namespace ATV::cpu::scf::internal::exact_jk_detail
+{
 
-namespace {
+namespace
+{
 template <int M>
-void contract_dense(int n, int rank, int ranks, std::span<const double> eri,
-                    int mk, const double* pj, const double* pk,
-                    const double* sk, std::vector<std::vector<double>>& js,
-                    std::vector<std::vector<double>>& ks) {
+void contract_dense(int n, int rank, int ranks, std::span<const double> eri, int mk, const double* pj, const double* pk,
+                    const double* sk, std::vector<std::vector<double>>& js, std::vector<std::vector<double>>& ks)
+{
     const std::size_t stride = M ? M : mk;
     const auto nn = static_cast<std::size_t>(n) * n;
     const auto np = static_cast<std::size_t>(n) * (n + 1) / 2;
     // Fold both orientations even when the Coulomb density is nonsymmetric.
     std::vector<double> p(np);
     std::size_t index = 0;
-    for (int a = 0; a < n; ++a) {
+    for (int a = 0; a < n; ++a)
+    {
         for (int b = 0; b < a; ++b, ++index)
             p[index] = pj[a + b * n] + pj[b + a * n];
         p[index++] = pj[a + a * n];
@@ -41,13 +43,14 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri,
         // Cyclic chunks balance the triangular rows without letting worker
         // timing change the summation order of small Fock contributions.
 #pragma omp for schedule(static, 4) nowait
-        for (std::int64_t ab = rank; ab < static_cast<std::int64_t>(np);
-             ab += ranks) {
+        for (std::int64_t ab = rank; ab < static_cast<std::int64_t>(np); ab += ranks)
+        {
             const int a = static_cast<int>((std::sqrt(8.0 * ab + 1) - 1) / 2);
             const int b = ab - static_cast<std::int64_t>(a) * (a + 1) / 2;
             const double* const row = eri.data() + ab * (ab + 1) / 2;
             const double p_ab = p[ab];
-            if constexpr (M == 1) {
+            if constexpr (M == 1)
+            {
                 // Accumulate oriented exchange rows. Pair interchange supplies
                 // their transposes after all rows have been consumed. This keeps
                 // both density reads and exchange updates contiguous in d.
@@ -61,42 +64,42 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri,
                     double j_ab = 0.0;
                     V sum(0.);
                     std::size_t cd = 0;
-                    for (int c = 0; c <= a; ++c) {
+                    for (int c = 0; c <= a; ++c)
+                    {
                         const int end = c == a ? b : c;
                         V ac(0.), bc(0.);
                         int d = 0;
-                        for (; d + V::size <= static_cast<std::size_t>(end);
-                             d += V::size, cd += V::size) {
+                        for (; d + V::size <= static_cast<std::size_t>(end); d += V::size, cd += V::size)
+                        {
                             const V v = V::load_unaligned(row + cd);
                             sum += v * V::load_unaligned(p.data() + cd);
-                            (V::load_unaligned(j + cd) + v * V(p_ab))
-                                .store_unaligned(j + cd);
+                            (V::load_unaligned(j + cd) + v * V(p_ab)).store_unaligned(j + cd);
                             const V w = v * V(sk[0]);
                             ac += w * V::load_unaligned(pb + d);
-                            (V::load_unaligned(ka + d) + w * V(pb[c]))
-                                .store_unaligned(ka + d);
-                            if constexpr (OffDiagonal) {
+                            (V::load_unaligned(ka + d) + w * V(pb[c])).store_unaligned(ka + d);
+                            if constexpr (OffDiagonal)
+                            {
                                 bc += w * V::load_unaligned(pa + d);
-                                (V::load_unaligned(kb + d) + w * V(pa[c]))
-                                    .store_unaligned(kb + d);
+                                (V::load_unaligned(kb + d) + w * V(pa[c])).store_unaligned(kb + d);
                             }
                         }
                         ka[c] += xsimd::reduce_add(ac);
                         if constexpr (OffDiagonal)
                             kb[c] += xsimd::reduce_add(bc);
-                        for (; d <= end; ++d, ++cd) {
+                        for (; d <= end; ++d, ++cd)
+                        {
                             const double v = row[cd];
                             j_ab += v * p[cd];
                             // The self-pair has no second J update and its K
                             // contributions already include their transposes.
                             if (c != a || d != b)
                                 j[cd] += v * p_ab;
-                            const double w =
-                                v * sk[0] * (c == a && d == b ? 0.5 : 1.);
+                            const double w = v * sk[0] * (c == a && d == b ? 0.5 : 1.);
                             ka[c] += w * pb[d];
                             if constexpr (OffDiagonal)
                                 kb[c] += w * pa[d];
-                            if (c != d) {
+                            if (c != d)
+                            {
                                 ka[d] += w * pb[c];
                                 if constexpr (OffDiagonal)
                                     kb[d] += w * pa[c];
@@ -110,11 +113,14 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri,
                     contract.template operator()<false>();
                 else
                     contract.template operator()<true>();
-            } else {
+            }
+            else
+            {
                 double j_ab = 0.0;
                 std::size_t cd = 0;
                 for (int c = 0; c <= a; ++c)
-                    for (int d = 0; d < (c == a ? b : c + 1); ++d, ++cd) {
+                    for (int d = 0; d < (c == a ? b : c + 1); ++d, ++cd)
+                    {
                         const double v = row[cd];
                         if (v == 0.0)
                             continue;
@@ -123,7 +129,8 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri,
                         contract_k_n<M>(n, mk, pk, k, sk, a, b, c, d, v);
                     }
                 const double diagonal = row[ab];
-                if (diagonal != 0.0) {
+                if (diagonal != 0.0)
+                {
                     j_ab += diagonal * p_ab;
                     contract_k_n<M>(n, mk, pk, k, sk, a, b, a, b, diagonal);
                 }
@@ -138,7 +145,8 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri,
             for (int b = a; b >= 0; --b)
                 j[b + a * n] = j[--ab];
         for (int a = 0; a < n; ++a)
-            for (int b = 0; b <= a; ++b) {
+            for (int b = 0; b <= a; ++b)
+            {
                 j[a + b * n] = j[b + a * n];
                 if constexpr (M == 1)
                     k[b + a * n] = k[a + b * n] = k[b + a * n] + k[a + b * n];
@@ -147,12 +155,10 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri,
 }
 } // namespace
 
-bool try_contract_dense_cache(int n, int rank, int ranks,
-                              std::span<const double> eri, int mj, int mk,
-                              const double* pj, const double* pk,
-                              const double* sk,
-                              std::vector<std::vector<double>>& js,
-                              std::vector<std::vector<double>>& ks) {
+bool try_contract_dense_cache(int n, int rank, int ranks, std::span<const double> eri, int mj, int mk, const double* pj,
+                              const double* pk, const double* sk, std::vector<std::vector<double>>& js,
+                              std::vector<std::vector<double>>& ks)
+{
     if (mj != 1 || mk == 0)
         return false;
 

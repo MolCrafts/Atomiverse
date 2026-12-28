@@ -25,7 +25,8 @@ using namespace ATV;
 
 namespace dyn_test = atv_test::dynamics;
 
-namespace {
+namespace
+{
 
 constexpr int kAtoms = 9;
 constexpr double kBox = 20.0;
@@ -38,7 +39,8 @@ const double kWaterHH = 2.0 * kWaterOH * std::sin(kHalfAngle);
 /// Methyl straddling the x boundary (rows 0-3), hydroxyl O-H (rows 4-5),
 /// water O H H (rows 6-8). Bond type 0 = C-H, 1 = O-H, 2 = water O-H;
 /// angle type 0 = water H-O-H.
-cpu::Frame make_clusters() {
+cpu::Frame make_clusters()
+{
     cpu::Frame f(kAtoms);
     const double t = kCH / std::sqrt(3.0);
     const double wx = kWaterOH * std::sin(kHalfAngle);
@@ -52,9 +54,9 @@ cpu::Frame make_clusters() {
                                    {5.0, 5.0, 5.0},
                                    {5.0 + wx, 5.0 + wy, 5.0},
                                    {5.0 - wx, 5.0 + wy, 5.0}};
-    const double mass[kAtoms] = {12.011, 1.008,  1.008, 1.008, 15.999,
-                                 1.008,  15.999, 1.008, 1.008};
-    for (int i = 0; i < kAtoms; ++i) {
+    const double mass[kAtoms] = {12.011, 1.008, 1.008, 1.008, 15.999, 1.008, 15.999, 1.008, 1.008};
+    for (int i = 0; i < kAtoms; ++i)
+    {
         f.span(kAtom_x)[i] = xyz[i][0];
         f.span(kAtom_y)[i] = xyz[i][1];
         f.span(kAtom_z)[i] = xyz[i][2];
@@ -73,17 +75,17 @@ cpu::Frame make_clusters() {
     return f;
 }
 
-struct Held {
+struct Held
+{
     int i, j;
     double d;
 };
-const Held kHeld[7] = {{0, 1, kCH},     {0, 2, kCH},      {0, 3, kCH},
-                       {4, 5, kOH},     {6, 7, kWaterOH}, {6, 8, kWaterOH},
-                       {7, 8, kWaterHH}};
+const Held kHeld[7] = {{0, 1, kCH},      {0, 2, kCH},      {0, 3, kCH},     {4, 5, kOH},
+                       {6, 7, kWaterOH}, {6, 8, kWaterOH}, {7, 8, kWaterHH}};
 
-double bond(const cpu::Frame& f, int i, int j, double* r = nullptr) {
-    double d[3] = {f.span(kAtom_x)[i] - f.span(kAtom_x)[j],
-                   f.span(kAtom_y)[i] - f.span(kAtom_y)[j],
+double bond(const cpu::Frame& f, int i, int j, double* r = nullptr)
+{
+    double d[3] = {f.span(kAtom_x)[i] - f.span(kAtom_x)[j], f.span(kAtom_y)[i] - f.span(kAtom_y)[j],
                    f.span(kAtom_z)[i] - f.span(kAtom_z)[j]};
     for (double& v : d)
         v -= kBox * std::nearbyint(v / kBox);
@@ -94,7 +96,8 @@ double bond(const cpu::Frame& f, int i, int j, double* r = nullptr) {
 }
 
 template <class Fix>
-Fix constrained(Fix fix) {
+Fix constrained(Fix fix)
+{
     fix.constrain_bond(0, kCH);
     fix.constrain_bond(1, kOH);
     fix.constrain_bond(2, kWaterOH);
@@ -102,21 +105,23 @@ Fix constrained(Fix fix) {
     return fix;
 }
 
-cpu::md::FixLincs make_lincs(int order = 4) {
-    return constrained(cpu::md::FixLincs(2.0, 1e-10, 200, order));
-}
+cpu::md::FixLincs make_lincs(int order = 4) { return constrained(cpu::md::FixLincs(2.0, 1e-10, 200, order)); }
 
-void drift(cpu::Frame& f) {
+void drift(cpu::Frame& f)
+{
     // An unconstrained step: every atom moves differently.
-    for (int i = 0; i < kAtoms; ++i) {
+    for (int i = 0; i < kAtoms; ++i)
+    {
         f.span(kAtom_x)[i] += 0.013 * std::sin(1.7 * i);
         f.span(kAtom_y)[i] += 0.011 * std::cos(2.3 * i);
         f.span(kAtom_z)[i] -= 0.009 * std::sin(0.7 * i + 1.0);
     }
 }
 
-void kick(cpu::Frame& f) {
-    for (int i = 0; i < kAtoms; ++i) {
+void kick(cpu::Frame& f)
+{
+    for (int i = 0; i < kAtoms; ++i)
+    {
         f.span(kAtom_vx)[i] = 0.01 * std::cos(3.1 * i);
         f.span(kAtom_vy)[i] = -0.02 * std::sin(1.3 * i);
         f.span(kAtom_vz)[i] = 0.015 * std::cos(0.4 * i);
@@ -125,28 +130,32 @@ void kick(cpu::Frame& f) {
 
 } // namespace
 
-TEST(FixLincs, ConstructorRejectsZeroExpansionOrder) {
-    EXPECT_THROW((cpu::md::FixLincs{1.0, 1e-10, 500, 0}),
-                 std::invalid_argument);
+TEST(FixLincs, ConstructorRejectsZeroExpansionOrder)
+{
+    EXPECT_THROW((cpu::md::FixLincs{1.0, 1e-10, 500, 0}), std::invalid_argument);
 }
 
-TEST(FixLincs, NameIsLincs) {
+TEST(FixLincs, NameIsLincs)
+{
     cpu::md::FixLincs lincs(1.0);
     EXPECT_EQ(lincs.name(), "lincs");
 }
 
-TEST(FixLincs, DefaultBindingsHasFourRattleBindings) {
+TEST(FixLincs, DefaultBindingsHasFourRattleBindings)
+{
     cpu::md::FixLincs lincs(1.0);
     EXPECT_EQ(lincs.default_bindings().size(), 4u);
 }
 
-TEST(FixLincs, NConstraintsCountsOneConstraintPerHeldDistance) {
+TEST(FixLincs, NConstraintsCountsOneConstraintPerHeldDistance)
+{
     cpu::Context ctx;
     auto f = make_clusters();
     EXPECT_EQ(make_lincs().n_constraints(ctx, f), 7);
 }
 
-TEST(FixLincs, LaunchPostIntegrateRestoresEveryHeldDistance) {
+TEST(FixLincs, LaunchPostIntegrateRestoresEveryHeldDistance)
+{
     auto f = make_clusters();
     auto lincs = make_lincs();
     cpu::Context ctx;
@@ -160,7 +169,8 @@ TEST(FixLincs, LaunchPostIntegrateRestoresEveryHeldDistance) {
     EXPECT_GE(lincs.last_position_iters(), 1);
 }
 
-TEST(FixLincs, LaunchPostIntegrateConservesMomentum) {
+TEST(FixLincs, LaunchPostIntegrateConservesMomentum)
+{
     auto f = make_clusters();
     auto lincs = make_lincs();
     cpu::Context ctx;
@@ -169,7 +179,8 @@ TEST(FixLincs, LaunchPostIntegrateConservesMomentum) {
     drift(f);
     lincs.launch({ctx, f, slot_of(md::Phase::post_integrate), 0});
     double p[3] = {0, 0, 0};
-    for (int i = 0; i < kAtoms; ++i) {
+    for (int i = 0; i < kAtoms; ++i)
+    {
         const double m = f.span(kAtom_mass)[i];
         p[0] += m * f.span(kAtom_vx)[i];
         p[1] += m * f.span(kAtom_vy)[i];
@@ -179,7 +190,8 @@ TEST(FixLincs, LaunchPostIntegrateConservesMomentum) {
         EXPECT_NEAR(v, 0.0, 1e-12);
 }
 
-TEST(FixLincs, LaunchFinalIntegrateRemovesBondVelocityComponents) {
+TEST(FixLincs, LaunchFinalIntegrateRemovesBondVelocityComponents)
+{
     auto f = make_clusters();
     auto lincs = make_lincs();
     cpu::Context ctx;
@@ -187,13 +199,13 @@ TEST(FixLincs, LaunchFinalIntegrateRemovesBondVelocityComponents) {
     kick(f);
     lincs.launch({ctx, f, slot_of(md::Phase::initial_integrate), 0});
     lincs.launch({ctx, f, slot_of(md::Phase::final_integrate), 0});
-    for (const Held& h : kHeld) {
+    for (const Held& h : kHeld)
+    {
         double r[3];
         bond(f, h.i, h.j, r);
-        const double rv =
-            r[0] * (f.span(kAtom_vx)[h.i] - f.span(kAtom_vx)[h.j])
-            + r[1] * (f.span(kAtom_vy)[h.i] - f.span(kAtom_vy)[h.j])
-            + r[2] * (f.span(kAtom_vz)[h.i] - f.span(kAtom_vz)[h.j]);
+        const double rv = r[0] * (f.span(kAtom_vx)[h.i] - f.span(kAtom_vx)[h.j]) +
+                          r[1] * (f.span(kAtom_vy)[h.i] - f.span(kAtom_vy)[h.j]) +
+                          r[2] * (f.span(kAtom_vz)[h.i] - f.span(kAtom_vz)[h.j]);
         // The tolerance is relative: |r.v| / d^2.
         EXPECT_NEAR(rv / (h.d * h.d), 0.0, 1e-10) << h.i << "-" << h.j;
     }
@@ -203,7 +215,8 @@ TEST(FixLincs, LaunchFinalIntegrateRemovesBondVelocityComponents) {
 // Both solvers displace along the reference bond vectors until every length
 // is met, so the converged positions, velocities and virial are one
 // solution whatever the linear algebra.
-TEST(FixLincs, LaunchConvergedStagesEqualRattle) {
+TEST(FixLincs, LaunchConvergedStagesEqualRattle)
+{
     auto a = make_clusters();
     auto b = a;
     auto lincs = constrained(cpu::md::FixLincs(2.0, 1e-13, 500));
@@ -232,17 +245,20 @@ TEST(FixLincs, LaunchConvergedStagesEqualRattle) {
         for (int i = 0; i < kAtoms; ++i)
             EXPECT_NEAR(a.span(key)[i], b.span(key)[i], 1e-11) << i;
     double trace = 0.0;
-    for (int d = 0; d < 6; ++d) {
+    for (int d = 0; d < 6; ++d)
+    {
         EXPECT_NEAR(a.meta.get(kStress)[d], b.meta.get(kStress)[d], 1e-9) << d;
         trace += std::abs(b.meta.get(kStress)[d]);
     }
     EXPECT_GT(trace, 1e-6);
 }
 
-TEST(FixLincs, LaunchHigherOrderNeedsFewerCorrectionSweeps) {
+TEST(FixLincs, LaunchHigherOrderNeedsFewerCorrectionSweeps)
+{
     int sweeps[2];
     const int orders[2] = {1, 8};
-    for (int n = 0; n < 2; ++n) {
+    for (int n = 0; n < 2; ++n)
+    {
         auto f = make_clusters();
         auto lincs = make_lincs(orders[n]);
         cpu::Context ctx;
@@ -255,33 +271,37 @@ TEST(FixLincs, LaunchHigherOrderNeedsFewerCorrectionSweeps) {
     EXPECT_LT(sweeps[1], sweeps[0]);
 }
 
-TEST(FixLincs, LaunchThrowsOnNonConvergence) {
+TEST(FixLincs, LaunchThrowsOnNonConvergence)
+{
     auto f = make_clusters();
     auto lincs = constrained(cpu::md::FixLincs(2.0, 1e-12, 1, 1));
     cpu::Context ctx;
     lincs.build({ctx, f});
     lincs.launch({ctx, f, slot_of(md::Phase::initial_integrate), 0});
     drift(f);
-    EXPECT_THROW(lincs.launch({ctx, f, slot_of(md::Phase::post_integrate), 0}),
-                 std::runtime_error);
+    EXPECT_THROW(lincs.launch({ctx, f, slot_of(md::Phase::post_integrate), 0}), std::runtime_error);
 }
 
-TEST(FixLincs, InitializeForcesWritesReactionVirialInEveryUnitStyle) {
+TEST(FixLincs, InitializeForcesWritesReactionVirialInEveryUnitStyle)
+{
     for (const char* u : {"lj", "real", "metal"})
         dyn_test::expect_initial_reaction_virial<cpu::md::FixLincs>(u);
 }
 
-TEST(FixLincs, LaunchHoldsRigidRotorWithZeroMolecularPressure) {
+TEST(FixLincs, LaunchHoldsRigidRotorWithZeroMolecularPressure)
+{
     dyn_test::expect_rigid_rotor_molecular_pressure<cpu::md::FixLincs>();
 }
 
-TEST(FixLincs, LaunchRotatingSquareUsesExactlyOneCorrection) {
+TEST(FixLincs, LaunchRotatingSquareUsesExactlyOneCorrection)
+{
     // Orthogonal incident edges decouple. A tangential drift of 3/5 of
     // the radius requires a radial factor of 4/5 in one correction.
     cpu::Frame f(4);
     f.box = cpu::Box::cubic(kBox);
     constexpr double x[] = {1, 0, -1, 0}, y[] = {0, 1, 0, -1};
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         f.span(kAtom_x)[i] = 5 + x[i];
         f.span(kAtom_y)[i] = 5 + y[i];
         f.span(kAtom_z)[i] = 5;
@@ -297,13 +317,15 @@ TEST(FixLincs, LaunchRotatingSquareUsesExactlyOneCorrection) {
     cpu::Context ctx;
     fix.build({ctx, f});
     fix.launch({ctx, f, slot_of(md::Phase::initial_integrate), 0});
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         f.span(kAtom_x)[i] -= .6 * y[i];
         f.span(kAtom_y)[i] += .6 * x[i];
     }
     fix.launch({ctx, f, slot_of(md::Phase::post_integrate), 0});
     EXPECT_EQ(fix.last_position_iters(), 1);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         EXPECT_NEAR(f.span(kAtom_x)[i], 5 + .8 * x[i] - .6 * y[i], 1e-12);
         EXPECT_NEAR(f.span(kAtom_y)[i], 5 + .8 * y[i] + .6 * x[i], 1e-12);
     }

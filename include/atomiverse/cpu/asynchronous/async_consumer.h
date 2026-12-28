@@ -40,24 +40,26 @@
 #include "atomiverse/cpu/asynchronous/frame_snapshot.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 class CaptureBuffer;
 
 /// @brief Base of every CPU asynchronous consumer.
-class AsyncConsumer : public cpu::Component, public CaptureSink {
+class AsyncConsumer : public cpu::Component, public CaptureSink
+{
   public:
     /// @brief Captured-state consumers (writers) report under Output.
     /// @return `ProfileCategory::output`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::output;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::output; }
     /// @brief No default binding (see file comment).
     std::vector<DefaultBinding> default_bindings() const override { return {}; }
 
     /// @brief Fires after completed steps N, 2N, … (`frequency() = N`).
-    int frequency_phase() const override {
+    int frequency_phase() const override
+    {
         const int every = frequency();
         return every > 0 ? every - 1 : 0;
     }

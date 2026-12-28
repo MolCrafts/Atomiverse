@@ -22,17 +22,22 @@
 #include "atomiverse/cuda/scf/internal/solver_context.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief Symmetric eigendecomposition of `ws.H`.
 ///
 /// `build()` reserves the scratch of the selected solver. `enqueue()`
 /// diagonalizes the lower triangle of H, with eigenvalues in `ws.eig` and
 /// eigenvectors in `ws.C`.
-class EigenSolver {
+class EigenSolver
+{
   public:
     /// @brief Reserve library/global scratch.
     /// @param ctx Build context (CUDA stream + device frame).
@@ -43,12 +48,10 @@ class EigenSolver {
     /// @param first_error Optional device word, zeroed once per run, that keeps
     ///        the first nonzero status.
     /// @return Two device status words, valid until the next solve.
-    const int* enqueue(const SolverContext& ctx, SCFWorkspace& ws,
-                       int* first_error = nullptr);
+    const int* enqueue(const SolverContext& ctx, SCFWorkspace& ws, int* first_error = nullptr);
 
     /// @brief Enqueue with two device status words owned by the caller.
-    void launch(const SolverContext& ctx, SCFWorkspace& ws, int* status,
-                int* first_error = nullptr);
+    void launch(const SolverContext& ctx, SCFWorkspace& ws, int* status, int* first_error = nullptr);
     static constexpr int jacobi_limit = linalg::EigenSolver::jacobi_limit;
 
     /// @brief Free cuSOLVER handle and workspace.
@@ -58,9 +61,7 @@ class EigenSolver {
 
     /// @brief Global device workspace reserved in setup [bytes].
     /// @return Library or Jacobi scratch, excluding SCF matrices.
-    std::size_t device_workspace_bytes() const {
-        return solver_.device_workspace_bytes();
-    }
+    std::size_t device_workspace_bytes() const { return solver_.device_workspace_bytes(); }
 
   private:
     linalg::EigenSolver solver_;

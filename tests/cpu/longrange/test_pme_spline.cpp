@@ -20,14 +20,16 @@ using ATV::longrange::bspline;
 using ATV::longrange::good_fft_size;
 using ATV::longrange::spline_moduli;
 
-TEST(PmeSpline, GoodFftSizeIsAtLeastFour) {
+TEST(PmeSpline, GoodFftSizeIsAtLeastFour)
+{
     EXPECT_EQ(good_fft_size(1), 4);
     EXPECT_EQ(good_fft_size(2), 4);
     EXPECT_EQ(good_fft_size(3), 4);
     EXPECT_EQ(good_fft_size(4), 4);
 }
 
-TEST(PmeSpline, GoodFftSizeIsNextSmoothNumber) {
+TEST(PmeSpline, GoodFftSizeIsNextSmoothNumber)
+{
     // Pre-refactor pins: smallest m ≥ n factorising into {2,3,5,7}.
     EXPECT_EQ(good_fft_size(11), 12);
     EXPECT_EQ(good_fft_size(13), 14);
@@ -37,12 +39,14 @@ TEST(PmeSpline, GoodFftSizeIsNextSmoothNumber) {
     EXPECT_EQ(good_fft_size(49), 49); // 7·7
 }
 
-TEST(PmeSpline, BsplineIsPartitionOfUnity) {
+TEST(PmeSpline, BsplineIsPartitionOfUnity)
+{
     // Cardinal B-splines of order n ≥ 2 form a partition of unity on [0,1).
-    for (int n : {3, 4, 5, 6, 8}) {
-        for (double frac : {0.0, 0.1, 0.33, 0.5, 0.75, 0.999}) {
-            std::vector<double> th(static_cast<std::size_t>(n)),
-                dth(static_cast<std::size_t>(n));
+    for (int n : {3, 4, 5, 6, 8})
+    {
+        for (double frac : {0.0, 0.1, 0.33, 0.5, 0.75, 0.999})
+        {
+            std::vector<double> th(static_cast<std::size_t>(n)), dth(static_cast<std::size_t>(n));
             bspline(frac, n, th.data(), dth.data());
             double s = 0;
             for (int k = 0; k < n; ++k)
@@ -52,7 +56,8 @@ TEST(PmeSpline, BsplineIsPartitionOfUnity) {
     }
 }
 
-TEST(PmeSpline, BsplineOfOrderFourMatchesEssmannAppendix) {
+TEST(PmeSpline, BsplineOfOrderFourMatchesEssmannAppendix)
+{
     // Order-4 cardinal B-spline at frac=0: fill_bspline returns
     // [M_4(1), M_4(2), M_4(3), 0] = [1/6, 4/6, 1/6, 0] (Essmann appendix /
     // pre-refactor pin).
@@ -64,7 +69,8 @@ TEST(PmeSpline, BsplineOfOrderFourMatchesEssmannAppendix) {
     EXPECT_NEAR(th[3], 0.0, 1e-14);
 }
 
-TEST(PmeSpline, SplineModuliRepairsEvenOrderZeros) {
+TEST(PmeSpline, SplineModuliRepairsEvenOrderZeros)
+{
     // Even order: any exact zero (denom ≤ 1e-12, often near i=K/2) is repaired
     // by neighbour averaging so every entry is strictly positive.
     auto mod = spline_moduli(/*K=*/8, /*n=*/4);
@@ -76,7 +82,8 @@ TEST(PmeSpline, SplineModuliRepairsEvenOrderZeros) {
     EXPECT_NEAR(mod[4], 9.0, 1e-12); // pin from pre-refactor spline_moduli
 }
 
-TEST(PmeSpline, SplineModuliZeroModeIsInverseSquaredSplineSum) {
+TEST(PmeSpline, SplineModuliZeroModeIsInverseSquaredSplineSum)
+{
     // Pre-refactor pin: |b(0)|⁻² for order 6, K=16.
     // M_6 values at integers → sr = Σ data[k], si=0 → mod[0] = 1/sr².
     auto mod = spline_moduli(/*K=*/16, /*n=*/6);
@@ -92,7 +99,8 @@ TEST(PmeSpline, SplineModuliZeroModeIsInverseSquaredSplineSum) {
 /// In a skew cell the spline weights depend only on the fractional
 /// coordinate: Cartesian input through H^-1 equals fractional input through
 /// the identity.
-TEST(PmeSpline, PmeFillAtomSplinesUsesFractionalCoordinatesInSkewCell) {
+TEST(PmeSpline, PmeFillAtomSplinesUsesFractionalCoordinatesInSkewCell)
+{
     Mat3 h = Mat3::diagonal(4.0, 5.0, 6.0);
     h(0, 1) = 1.5;
     h(2, 0) = 0.8;
@@ -106,13 +114,12 @@ TEST(PmeSpline, PmeFillAtomSplinesUsesFractionalCoordinatesInSkewCell) {
     constexpr int order = 4;
     int base[3], base_ref[3];
     double theta[12], dtheta[12], theta_ref[12], dtheta_ref[12];
-    longrange::pme_fill_atom_splines(x, y, z, 1, inv, K, order, base, theta,
-                                     dtheta);
-    longrange::pme_fill_atom_splines(sx, sy, sz, 1, identity, K, order,
-                                     base_ref, theta_ref, dtheta_ref);
+    longrange::pme_fill_atom_splines(x, y, z, 1, inv, K, order, base, theta, dtheta);
+    longrange::pme_fill_atom_splines(sx, sy, sz, 1, identity, K, order, base_ref, theta_ref, dtheta_ref);
     for (int d = 0; d < 3; ++d)
         EXPECT_EQ(base[d], base_ref[d]);
-    for (int i = 0; i < 12; ++i) {
+    for (int i = 0; i < 12; ++i)
+    {
         EXPECT_NEAR(theta[i], theta_ref[i], 1e-12);
         EXPECT_NEAR(dtheta[i], dtheta_ref[i], 1e-12);
     }

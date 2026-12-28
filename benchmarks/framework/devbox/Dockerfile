@@ -64,6 +64,16 @@ RUN uv venv --python /usr/bin/python3 /opt/atv-venv && \
       "pydantic>=2.11" && \
     /opt/atv-venv/bin/python -c "import numpy, pydantic, nanobind" && \
     printf 'export PATH=/opt/atv-venv/bin:$PATH\n' > /etc/profile.d/atv-venv.sh
+# The formatters and linters of .pre-commit-config.yaml, at the versions it pins
+# (python3 .github/check.py versions compares the two lists). /usr/local/bin is on
+# the PATH of every session. clang-tidy finds omp.h of GCC through this directory.
+RUN uv venv --python /usr/bin/python3 /opt/lint && \
+    uv pip install --python /opt/lint/bin/python --index-url http://pypi.will/simple/ \
+      clang-format==23.1.8 clang-tidy==23.1.8 ruff==0.17.8 gersemi==0.30.0 \
+      shellcheck-py==0.12.0.1 typos==1.53.0 pre-commit==4.7.0 && \
+    for b in clang-format clang-tidy run-clang-tidy.py clang-tidy-diff.py ruff gersemi shellcheck typos pre-commit; do \
+      ln -sf /opt/lint/bin/$b /usr/local/bin/$b; done && \
+    clang-tidy --version && clang-format --version && typos --version && shellcheck --version
 # sshd does not pass the image ENV to sessions; login shells (atv_devbox.py
 # run uses bash -lc) read /etc/profile.d, so python is the benchmark env.
 # Oracles on PATH by name only; the wise MPI stays out of the way of the system one.

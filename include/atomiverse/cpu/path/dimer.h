@@ -8,16 +8,20 @@
 
 #include "atomiverse/cpu/path/internal/static_forces.h"
 
-namespace ATV {
-namespace cpu {
-namespace path {
+namespace ATV
+{
+namespace cpu
+{
+namespace path
+{
 
 /// @brief Dimer saddle search over one Frame (midpoint = saddle estimate).
 /// Mount the forces with `set_evaluator` and any neighbor list with
 /// `set_neighbor`. The search ends when its saddle criterion (negative
 /// curvature and both force tolerances at the midpoint) and every criterion
 /// added with `add_criterion` agree.
-class Dimer : private internal::StaticForces {
+class Dimer : private internal::StaticForces
+{
   public:
     /// @brief Half-separation δ [Å] (dimer length = 2δ).
     double delta = 0.01;
@@ -40,9 +44,8 @@ class Dimer : private internal::StaticForces {
     /// @param rot_tol Rotation force tolerance [eV/Å].
     /// @param f_tol Modified-force convergence [eV/Å].
     /// @param seed Initial mode RNG seed.
-    explicit Dimer(double delta = 0.01, double dR = 0.05, int max_rotations = 8,
-                   double rot_tol = 1e-3, double f_tol = 0.05,
-                   std::uint64_t seed = 1);
+    explicit Dimer(double delta = 0.01, double dR = 0.05, int max_rotations = 8, double rot_tol = 1e-3,
+                   double f_tol = 0.05, std::uint64_t seed = 1);
 
     using StaticForces::add_criterion;
     using StaticForces::converged;
@@ -64,8 +67,7 @@ class Dimer : private internal::StaticForces {
   private:
     struct Sample;
     class Saddle;
-    void end_force_difference_(const cpu::Frame& mid, cpu::Frame& end,
-                               std::span<const double> mode,
+    void end_force_difference_(const cpu::Frame& mid, cpu::Frame& end, std::span<const double> mode,
                                std::span<double> difference);
 
     std::shared_ptr<Sample> sample_; ///< Shared with the saddle criterion.

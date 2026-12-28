@@ -4,9 +4,11 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cuda/driver/driver.cuh"
 
-namespace ATV::cuda::scf {
+namespace ATV::cuda::scf
+{
 /// @brief Closed-shell molecular LSDA energy on the Fine grid.
-class RKS : public cuda::Driver<ATV::scf::Phase> {
+class RKS : public cuda::Driver<ATV::scf::Phase>
+{
   public:
     /// @brief Select the molecular Hamiltonian.
     /// @param basis Cartesian s/p STO-3G for H, C, N, O and F.

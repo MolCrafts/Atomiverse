@@ -15,27 +15,33 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-SWPotential::SWPotential(molrs::Element element, std::string_view name) {
+SWPotential::SWPotential(molrs::Element element, std::string_view name)
+{
     if (element == molrs::Element::Si && name == "stillinger-weber")
         return;
-    throw std::out_of_range("SWPotential: no parameterization '"
-                            + std::string(name) + "' for Z="
-                            + std::to_string(static_cast<int>(element)));
+    throw std::out_of_range("SWPotential: no parameterization '" + std::string(name) +
+                            "' for Z=" + std::to_string(static_cast<int>(element)));
 }
 
 StillingerWeber::StillingerWeber(SWPotential, bool threebody)
-    : table_(&potentials::internal::sw_si), threebody_(threebody) {}
+    : table_(&potentials::internal::sw_si), threebody_(threebody)
+{
+}
 
 StillingerWeber::StillingerWeber(std::string_view name, bool threebody)
-    : table_(&potentials::internal::sw_gan), threebody_(threebody) {
+    : table_(&potentials::internal::sw_gan), threebody_(threebody)
+{
     if (name != "GaN")
         throw std::out_of_range("StillingerWeber: expected 'GaN'");
 }
 
-void StillingerWeber::build(const cpu::BuildContext& ctx) {
+void StillingerWeber::build(const cpu::BuildContext& ctx)
+{
     int threads = 1;
 #ifdef _OPENMP
     threads = omp_get_max_threads();
@@ -44,25 +50,25 @@ void StillingerWeber::build(const cpu::BuildContext& ctx) {
         arena->reserve(threads, ctx.frame.capacity());
 }
 
-void StillingerWeber::launch(const cpu::LaunchContext& ctx) {
+void StillingerWeber::launch(const cpu::LaunchContext& ctx)
+{
     cpu::Frame& f = ctx.frame;
     const cpu::md::PairList* pl = ctx.runtime.md.full_pair_list;
     if (pl == nullptr)
         throw std::runtime_error("StillingerWeber: no neighbor list published");
 
     const int* species = nullptr;
-    if (table_ == &potentials::internal::sw_gan) {
+    if (table_ == &potentials::internal::sw_gan)
+    {
         species = std::as_const(f).span(kAtom_atomic_number).data();
         for (int i = 0; i < f.n_total(); ++i)
             if (species[i] != 31 && species[i] != 7)
-                throw std::invalid_argument(
-                    "StillingerWeber: set kAtom_atomic_number to 31 (Ga) or 7 "
-                    "(N)");
+                throw std::invalid_argument("StillingerWeber: set kAtom_atomic_number to 31 (Ga) or 7 "
+                                            "(N)");
     }
-    const auto index = [species](int i) {
-        return int(species && species[i] == 7);
-    };
-    struct Leg {
+    const auto index = [species](int i) { return int(species && species[i] == 7); };
+    struct Leg
+    {
         int atom, type;
         double x, y, z;
         potentials::internal::SWLeg leg;
@@ -100,7 +106,8 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx) {
         // Only owners supply vertices. Keep every short neighbor for the
         // angular term, even when the two-body ownership rule rejects a pair.
 #pragma omp for schedule(static)
-        for (int ii = 0; ii < pl->inum; ++ii) {
+        for (int ii = 0; ii < pl->inum; ++ii)
+        {
             const int i = pl->ilist[ii];
             const int off = pl->firstneigh[i];
             const int nn = pl->numneigh[i];
@@ -116,12 +123,12 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx) {
             // batches only for cross-batch angles, never for pair tallies.
             auto gather = [&](int& cursor, Leg* legs, bool tally) {
                 int count = 0;
-                while (cursor < nn && count < batch) {
+                while (cursor < nn && count < batch)
+                {
                     const int j = pl->neighbors[off + cursor++];
                     const int type = index(j);
                     const auto& pair = pairs[type];
-                    const double dx = xi - x_ptr[j], dy = yi - y_ptr[j],
-                                 dz = zi - z_ptr[j];
+                    const double dx = xi - x_ptr[j], dy = yi - y_ptr[j], dz = zi - z_ptr[j];
                     const double r2 = dx * dx + dy * dy + dz * dz;
                     if (r2 >= pair.cutoff_sq)
                         continue;
@@ -137,24 +144,28 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx) {
                     // use the unwrapped image coordinates.
                     const TagInt jtag = tag_ptr[j];
                     const bool odd = ((itag ^ jtag) & TagInt{1}) != 0;
-                    if (itag > jtag) {
+                    if (itag > jtag)
+                    {
                         if (!odd)
                             continue;
-                    } else if (itag < jtag) {
+                    }
+                    else if (itag < jtag)
+                    {
                         if (odd)
                             continue;
-                    } else if (dz > 0 || (dz == 0 && dy > 0)
-                               || (dz == 0 && dy == 0 && dx > 0)) {
+                    }
+                    else if (dz > 0 || (dz == 0 && dy > 0) || (dz == 0 && dy == 0 && dx > 0))
+                    {
                         continue;
                     }
 
                     double derivative;
-                    e_total +=
-                        pair.two_body(r, derivatives ? &derivative : nullptr);
+                    e_total += pair.two_body(r, derivatives ? &derivative : nullptr);
                     if (!derivatives)
                         continue;
                     const double fpair = -derivative / r;
-                    if (ctx.forces_requested) {
+                    if (ctx.forces_requested)
+                    {
                         fix += fpair * dx;
                         fiy += fpair * dy;
                         fiz += fpair * dz;
@@ -162,7 +173,8 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx) {
                         fy_ptr[j] -= fpair * dy;
                         fz_ptr[j] -= fpair * dz;
                     }
-                    if (ctx.stress_requested) {
+                    if (ctx.stress_requested)
+                    {
                         v[0] += dx * fpair * dx;
                         v[1] += dy * fpair * dy;
                         v[2] += dz * fpair * dz;
@@ -175,46 +187,43 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx) {
                 return count;
             };
             int next = 0;
-            while (next < nn) {
+            while (next < nn)
+            {
                 const int n = gather(next, first, true);
                 if (!n)
                     break;
                 int cursor = next;
                 const Leg* second = first;
                 int m = n;
-                for (;;) {
-                    for (int jj = 0; jj < n; ++jj) {
+                for (;;)
+                {
+                    for (int jj = 0; jj < n; ++jj)
+                    {
                         const auto& a = first[jj];
                         const int j = a.atom;
                         const double ax = a.x, ay = a.y, az = a.z;
                         double fjx_sum = 0, fjy_sum = 0, fjz_sum = 0;
-                        for (int kk = second == first ? jj + 1 : 0; kk < m;
-                             ++kk) {
+                        for (int kk = second == first ? jj + 1 : 0; kk < m; ++kk)
+                        {
                             const auto& b = second[kk];
                             const int k = b.atom;
                             const double bx = b.x, by = b.y, bz = b.z;
                             const auto& angle = angles[a.type][b.type];
                             potentials::internal::SWAngle::Coefficients coeff;
-                            e_total += angle.three_body(
-                                ax * bx + ay * by + az * bz, a.leg, b.leg,
-                                derivatives ? &coeff : nullptr);
+                            e_total += angle.three_body(ax * bx + ay * by + az * bz, a.leg, b.leg,
+                                                        derivatives ? &coeff : nullptr);
                             if (!derivatives)
                                 continue;
 
-                            const double fjx =
-                                ax * coeff.left - bx * coeff.cross;
-                            const double fjy =
-                                ay * coeff.left - by * coeff.cross;
-                            const double fjz =
-                                az * coeff.left - bz * coeff.cross;
-                            const double fkx =
-                                bx * coeff.right - ax * coeff.cross;
-                            const double fky =
-                                by * coeff.right - ay * coeff.cross;
-                            const double fkz =
-                                bz * coeff.right - az * coeff.cross;
+                            const double fjx = ax * coeff.left - bx * coeff.cross;
+                            const double fjy = ay * coeff.left - by * coeff.cross;
+                            const double fjz = az * coeff.left - bz * coeff.cross;
+                            const double fkx = bx * coeff.right - ax * coeff.cross;
+                            const double fky = by * coeff.right - ay * coeff.cross;
+                            const double fkz = bz * coeff.right - az * coeff.cross;
 
-                            if (ctx.forces_requested) {
+                            if (ctx.forces_requested)
+                            {
                                 fjx_sum += fjx;
                                 fjy_sum += fjy;
                                 fjz_sum += fjz;
@@ -228,7 +237,8 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx) {
                             // Leg vectors point from i to j/k, as the
                             // three-body virial needs. Ghost forces use the
                             // existing reverse.
-                            if (ctx.stress_requested) {
+                            if (ctx.stress_requested)
+                            {
                                 v[0] += ax * fjx + bx * fkx;
                                 v[1] += ay * fjy + by * fky;
                                 v[2] += az * fjz + bz * fkz;
@@ -237,7 +247,8 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx) {
                                 v[5] += ay * fjz + by * fkz;
                             }
                         }
-                        if (ctx.forces_requested) {
+                        if (ctx.forces_requested)
+                        {
                             fx_ptr[j] += fjx_sum;
                             fy_ptr[j] += fjy_sum;
                             fz_ptr[j] += fjz_sum;
@@ -249,7 +260,8 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx) {
                     m = gather(cursor, rest, false);
                 }
             }
-            if (ctx.forces_requested) {
+            if (ctx.forces_requested)
+            {
                 fx_ptr[i] += fix;
                 fy_ptr[i] += fiy;
                 fz_ptr[i] += fiz;

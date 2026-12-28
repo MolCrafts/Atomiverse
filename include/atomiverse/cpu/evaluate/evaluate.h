@@ -79,48 +79,48 @@
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #endif
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 #ifdef ATV_HAS_MOLPY
-namespace internal {
+namespace internal
+{
 // Only the native pass may release the Python GIL. Keep the import and
 // writeback together so both entry points preserve molpy's row-based topology.
-struct EvaluationIndex {
+struct EvaluationIndex
+{
     TagIndex index;
     std::vector<TagInt> tags;
 };
 
 template <class Pass>
-void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass,
-                    bool qm_mask = false, const AtomViews& views = {},
-                    EvaluationIndex* previous_index = nullptr,
-                    SpecialList special = SpecialList::build) {
+void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass, bool qm_mask = false,
+                    const AtomViews& views = {}, EvaluationIndex* previous_index = nullptr,
+                    SpecialList special = SpecialList::build)
+{
     EvaluationIndex saved;
     if (previous_index)
         saved = std::exchange(*previous_index, {});
-    auto work =
-        materialize(frame, EmptyHost::reject, std::move(saved.index), units, {},
-                    FixedAtoms::reject, special, qm_mask, views, saved.tags);
+    auto work = materialize(frame, EmptyHost::reject, std::move(saved.index), units, {}, FixedAtoms::reject, special,
+                            qm_mask, views, saved.tags);
     const int n = work.nlocal();
     auto& tags = saved.tags;
     tags.resize(n);
     if (n)
-        std::copy_n(std::as_const(work).span(kAtom_tag).data(), n,
-                    tags.begin());
+        std::copy_n(std::as_const(work).span(kAtom_tag).data(), n, tags.begin());
     pass(work);
     if (work.nlocal() != n)
         throw std::runtime_error("Evaluate changed the owned atom count");
-    if (n
-        && !std::equal(tags.begin(), tags.end(),
-                       std::as_const(work).span(kAtom_tag).data())
-        && !work.restore_import_order(tags.data(), n))
-        throw std::runtime_error(
-            "Evaluate must preserve the unique imported atom tags");
+    if (n && !std::equal(tags.begin(), tags.end(), std::as_const(work).span(kAtom_tag).data()) &&
+        !work.restore_import_order(tags.data(), n))
+        throw std::runtime_error("Evaluate must preserve the unique imported atom tags");
     // Reusable geometry already passed the same-profile check at import.
     const bool same_units = views.storage && views.storage->reusable;
     write_back(work, frame, !same_units, views);
-    if (previous_index) {
+    if (previous_index)
+    {
         // Only direct bonded plans leave the imported map untouched.
         // For arbitrary components revalidate the donated map entry by entry.
         if (special != SpecialList::omit)
@@ -141,9 +141,11 @@ void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass,
 /// Driver.
 ///
 /// **No criterion.** One pass is not a termination policy — there is no loop to terminate.
-class Evaluate : public Driver<ATV::evaluate::Phase> {
+class Evaluate : public Driver<ATV::evaluate::Phase>
+{
   public:
-    Evaluate() {
+    Evaluate()
+    {
         this->on(ATV::evaluate::Phase::prepare).add(cpu::ZeroForces{}, -1000);
         this->on(ATV::evaluate::Phase::prepare).add(cpu::ZeroEnergy{}, -999);
         // kStress accumulates from the pair/bonded virials just like the
@@ -165,10 +167,10 @@ class Evaluate : public Driver<ATV::evaluate::Phase> {
     ///
     /// @param frame Host-resident system state, updated in place.
     /// @param step 0-based step index published to components for this pass.
-    void run(cpu::Frame& frame, int step) {
+    void run(cpu::Frame& frame, int step)
+    {
         setup_pass(frame);
-        EvaluationTransaction::Scope history(
-            this->backend_->evaluation_transaction());
+        EvaluationTransaction::Scope history(this->backend_->evaluation_transaction());
         step_once(step);
         teardown_pass();
         history.accept();
@@ -181,9 +183,9 @@ class Evaluate : public Driver<ATV::evaluate::Phase> {
     /// window is strictly this one call. Results follow the original molpy row order.
     /// @param frame molpy.Frame handle (input geometry + output sink).
 #ifdef ATV_HAS_MOLPY
-    void run(molrs::FrameRef& frame) {
-        internal::evaluate_molpy(frame, this->units().name(),
-                                 [this](Frame& work) { run(work); });
+    void run(molrs::FrameRef& frame)
+    {
+        internal::evaluate_molpy(frame, this->units().name(), [this](Frame& work) { run(work); });
     }
 #endif
 
@@ -198,21 +200,20 @@ class Evaluate : public Driver<ATV::evaluate::Phase> {
     /// scalars, multiplying the reported energy by the rank count.
     /// Single-rank: structural no-op, so the serial number is unchanged
     /// to the ULP.
-    void install_defaults() override {
+    void install_defaults() override
+    {
         const auto s = this->scan_pending_infra_();
 
         if (!this->pending_named_("reduce"))
-            this->on(ATV::evaluate::Phase::evaluate)
-                .add(md::mpi::Reduce{}, +20);
+            this->on(ATV::evaluate::Phase::evaluate).add(md::mpi::Reduce{}, +20);
 
-        this->throw_if_missing_neighbor_list_(
-            s, "Evaluate",
-            "Add `eval.set_neighbor(cpu::md::NeighborList<>{cutoff, skin})`.");
+        this->throw_if_missing_neighbor_list_(s, "Evaluate",
+                                              "Add `eval.set_neighbor(cpu::md::NeighborList<>{cutoff, skin})`.");
     }
 
-    void validate_components() const override {
-        ATV::evaluate::internal::require_output(this->scan_pending_infra_(),
-                                                this->throw_missing);
+    void validate_components() const override
+    {
+        ATV::evaluate::internal::require_output(this->scan_pending_infra_(), this->throw_missing);
     }
 };
 

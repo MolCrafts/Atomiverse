@@ -18,13 +18,18 @@
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV
+{
+namespace cuda
+{
+namespace md
+{
 
-namespace internal {
+namespace internal
+{
 // Device-resident P6 state shared by SHAKE and position propagation.
-struct NhDrift {
+struct NhDrift
+{
     double strain[3], step[3];
     Box next_box;
 };
@@ -49,29 +54,26 @@ struct NhDrift {
 /// within `max_iter` sweeps raises `ForceFault::kConstraint` (the CPU twin
 /// throws): the run freezes at that step and its retrieve throws.
 /// Graph-capturable.
-class DistanceConstraints : public cuda::Constraint,
-                            public cuda::ConstraintProvider,
-                            public cuda::TimestepConsumer {
+class DistanceConstraints : public cuda::Constraint, public cuda::ConstraintProvider, public cuda::TimestepConsumer
+{
   public:
     /// @brief Smallest relative tolerance the integration precision can
     ///        meet: 64 ulps of `mixed_t`.
-    static constexpr double precision_tolerance_floor() noexcept {
-        return 64.0
-               * static_cast<double>(std::numeric_limits<mixed_t>::epsilon());
+    static constexpr double precision_tolerance_floor() noexcept
+    {
+        return 64.0 * static_cast<double>(std::numeric_limits<mixed_t>::epsilon());
     }
 
     /// @brief 1e-10, raised to the precision floor when that is coarser.
-    static constexpr double default_tolerance() noexcept {
-        return precision_tolerance_floor() > 1.0e-10
-                   ? precision_tolerance_floor()
-                   : 1.0e-10;
+    static constexpr double default_tolerance() noexcept
+    {
+        return precision_tolerance_floor() > 1.0e-10 ? precision_tolerance_floor() : 1.0e-10;
     }
 
     /// @param dt Timestep (the position stage's velocity correction Δx/dt).
     /// @param tolerance Relative tolerance on |r² − d²|/d² and |r·v|/d².
     /// @param max_iter Sweeps per stage before the cluster faults.
-    explicit DistanceConstraints(double dt, double tolerance, int max_iter,
-                                 bool velocity_projection);
+    explicit DistanceConstraints(double dt, double tolerance, int max_iter, bool velocity_projection);
     ~DistanceConstraints() override;
     DistanceConstraints(DistanceConstraints&&) noexcept;
     DistanceConstraints& operator=(DistanceConstraints&&) noexcept;
@@ -81,14 +83,16 @@ class DistanceConstraints : public cuda::Constraint,
     /// @brief Constrain the 1–3 distance of every angle of `angle_type`.
     void constrain_angle(int angle_type, double distance_13);
 
-    std::string name() const override {
+    std::string name() const override
+    {
         if (expansion_order_)
             return "lincs";
         return velocity_projection_ ? "rattle" : "shake";
     }
     bool graph_capturable() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         if (!velocity_projection_)
             return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
                     ATV::make_binding(ATV::md::Phase::post_force, 120)};
@@ -99,14 +103,11 @@ class DistanceConstraints : public cuda::Constraint,
     }
     void initialize_forces(const LaunchContext& ctx) override;
 
-    const cuda::ConstraintProvider* as_constraint() const override {
-        return this;
-    }
+    const cuda::ConstraintProvider* as_constraint() const override { return this; }
     BigInt n_constraints(const cpu::Frame& frame) const override;
     /// @brief One per held distance, on the owner row's type (bond owner,
     ///        angle centre).
-    void count_constraints_by_type(const cpu::Frame& frame,
-                                   std::vector<BigInt>& by_type) const override;
+    void count_constraints_by_type(const cpu::Frame& frame, std::vector<BigInt>& by_type) const override;
 
     cuda::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
@@ -132,7 +133,8 @@ class DistanceConstraints : public cuda::Constraint,
     using Prediction = std::variant<Velocity, const internal::NhDrift*>;
     void project_(const LaunchContext& ctx, double inv_dt);
     void solve_shake_(const LaunchContext& ctx, const Prediction& prediction);
-    struct Rule {
+    struct Rule
+    {
         int type = 0;
         double distance = 0.0;
     };

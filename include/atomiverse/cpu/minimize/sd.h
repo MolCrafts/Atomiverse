@@ -5,18 +5,19 @@
 #include "atomiverse/cpu/component/optimizer.h"
 #include <optional>
 
-namespace ATV::cpu::minimizer {
+namespace ATV::cpu::minimizer
+{
 
 /// @brief Mass-weighted steepest descent for fixed-cell Minimize.
 /// Each mobile atom takes alpha times its acceleration, even if energy rises.
 /// No displacement history is kept. ForceConverged judges the measurements.
-class SteepestDescent final : public cpu::Optimizer {
+class SteepestDescent final : public cpu::Optimizer
+{
   public:
     /// @brief Set the fixed step and optional per-atom displacement bound.
     /// @param alpha Positive acceleration multiplier in squared run time units.
     /// @param max_step Positive length in run units, uncapped if omitted.
-    explicit SteepestDescent(double alpha,
-                             std::optional<double> max_step = std::nullopt);
+    explicit SteepestDescent(double alpha, std::optional<double> max_step = std::nullopt);
 
     /// @brief Identify the optimizer.
     /// @return Component name.
@@ -24,7 +25,8 @@ class SteepestDescent final : public cpu::Optimizer {
 
     /// @brief Register the update and measurement phases.
     /// @return Minimize phase bindings.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
     }

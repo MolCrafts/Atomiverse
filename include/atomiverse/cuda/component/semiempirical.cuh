@@ -9,8 +9,10 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Semiempirical electronic structure (GFN-xTB, DFTB).
 ///
@@ -19,13 +21,12 @@ namespace cuda {
 /// own, `calc_energy(frame)` gives the energy and `calc_forces(frame)` also the forces.
 /// The results of the last evaluation stay on the method in the energy unit
 /// of the Frame that asked. Same contract as `cpu::Semiempirical`.
-class Semiempirical : public Component {
+class Semiempirical : public Component
+{
   public:
     /// @brief An electronic method reports under Electronic.
     /// @return `ProfileCategory::electronic`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::electronic;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::electronic; }
     bool provides_energy() const override { return true; }
     bool provides_force() const override { return true; }
     bool updates_owned_charges() const override { return true; }

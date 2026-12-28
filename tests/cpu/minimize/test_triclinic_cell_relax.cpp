@@ -6,18 +6,21 @@
 #include <gtest/gtest.h>
 
 using namespace ATV;
-TEST(TriclinicCellRelax, NameReturnsTriclinicCellRelax) {
+TEST(TriclinicCellRelax, NameReturnsTriclinicCellRelax)
+{
     cpu::minimizer::TriclinicCellRelax t(0.02, 1.0);
     EXPECT_EQ(t.name(), "triclinic_cell_relax");
 }
 
-TEST(TriclinicCellRelax, BuildRejectsFixedCartesianAtoms) {
-    atv_test::minimize::expect_cell_rejects_fixed<
-        cpu::minimizer::TriclinicCellRelax>();
+TEST(TriclinicCellRelax, BuildRejectsFixedCartesianAtoms)
+{
+    atv_test::minimize::expect_cell_rejects_fixed<cpu::minimizer::TriclinicCellRelax>();
 }
 
-TEST(TriclinicCellRelax, LaunchHalvesShearBeforeClampingAndMapsAffinely) {
-    for (double sign : {-1., 1.}) {
+TEST(TriclinicCellRelax, LaunchHalvesShearBeforeClampingAndMapsAffinely)
+{
+    for (double sign : {-1., 1.})
+    {
         cpu::Frame frame(1);
         cpu::Context ctx;
         frame.box = cpu::Box::cubic(8);
@@ -34,17 +37,14 @@ TEST(TriclinicCellRelax, LaunchHalvesShearBeforeClampingAndMapsAffinely) {
         cpu::minimizer::TriclinicCellRelax cell(4, 1);
         cell.max_strain = 0.0625;
         cell.build({ctx, frame});
-        cell.launch(
-            {ctx, frame, slot_of(minimizer::Phase::search_direction), 0});
+        cell.launch({ctx, frame, slot_of(minimizer::Phase::search_direction), 0});
         EXPECT_EQ(cell.stress_residual(), 0.0625);
         cell.launch({ctx, frame, slot_of(minimizer::Phase::line_search), 0});
-        const double map[3][3] = {{129, 6 * sign, -4 * sign},
-                                  {6 * sign, 126, 8 * sign},
-                                  {-4 * sign, 8 * sign, 131}};
-        const double xyz[] = {frame.span(kAtom_x)[0], frame.span(kAtom_y)[0],
-                              frame.span(kAtom_z)[0]};
+        const double map[3][3] = {{129, 6 * sign, -4 * sign}, {6 * sign, 126, 8 * sign}, {-4 * sign, 8 * sign, 131}};
+        const double xyz[] = {frame.span(kAtom_x)[0], frame.span(kAtom_y)[0], frame.span(kAtom_z)[0]};
         auto result = frame.box.cell();
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 3; ++i)
+        {
             const auto& row = map[i];
             EXPECT_EQ(xyz[i], (row[0] + 2 * row[1] + 4 * row[2]) / 128);
             EXPECT_EQ(result(i, 0), row[0] / 16);

@@ -1,7 +1,8 @@
 #include "atomiverse/cpu/semiempirical/am1.h"
 #include "nddo_uhf.h"
 
-namespace {
+namespace
+{
 using namespace atv_perf;
 ATV_PERF_CASE(s, {"semiempirical.nddo-uhf.cpu",
                   Backend::cpu,
@@ -10,7 +11,8 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-uhf.cpu",
                   "aminoperoxy, size in CH2 groups",
                   {"cold", "warm", "peroxy-cold", "peroxy-warm"},
                   0.03,
-                  1e-5}) {
+                  1e-5})
+{
     nddo_uhf::measure<ATV::cpu::semiempirical::AM1>(s);
 }
 } // namespace

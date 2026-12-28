@@ -10,10 +10,14 @@
 #include <memory>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
+namespace internal
+{
 
 /// @brief Reject calculations that start from a ground state but lack the
 ///        TS potential and response.
@@ -33,7 +37,8 @@ void require_secondary_scf(const PW& method);
 PW copy_pw_params(const PW& m);
 
 /// @brief Ground state of one geometry with its frozen Hamiltonian.
-struct GroundState {
+struct GroundState
+{
     /// Energy [Ry], occupations and the convergence flag of the SCF.
     PWResult scf;
     /// Operator data. The workspace points into it.

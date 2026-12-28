@@ -13,17 +13,22 @@
 #include <span>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace pw {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
 struct PWResult;
-namespace internal {
+namespace internal
+{
 
 /// @brief Band energies and occupations of one restricted smeared sweep.
 ///
 /// Occupations are per band in [0, 2] (or signed for Methfessel–Paxton) and
 /// exclude the k-point weight, which enters the density and band sum once.
-class RestrictedBands {
+class RestrictedBands
+{
   public:
     /// @brief Hold `points` k-points, each initially without bands.
     /// @param points Number of k-points of the mesh.
@@ -33,15 +38,12 @@ class RestrictedBands {
     /// @param point k-point index (0-based).
     /// @param eigenvalues Ascending band energies [Ha].
     /// @param bands Number of bands kept (extra eigenvalues are dropped).
-    void store(std::size_t point, std::span<const AccReal> eigenvalues,
-               int bands);
+    void store(std::size_t point, std::span<const AccReal> eigenvalues, int bands);
 
     /// @brief Band energies of one k-point.
     /// @param point k-point index (0-based).
     /// @return The stored eigenvalues [Ha].
-    std::span<const AccReal> energies(std::size_t point) const {
-        return energies_.at(point);
-    }
+    std::span<const AccReal> energies(std::size_t point) const { return energies_.at(point); }
 
     /// @brief Refine the restricted FD population after the bisection.
     /// @param spectrum Band energies [Ha].
@@ -50,9 +52,8 @@ class RestrictedBands {
     /// @param width Smearing width [Ha].
     /// @param mu Bracketed chemical potential [Ha].
     /// @return Corrected chemical potential [Ha], unchanged on a plateau.
-    static AccReal refine_mu(std::span<const AccReal> spectrum,
-                             std::span<const AccReal> weights,
-                             AccReal electrons, AccReal width, AccReal mu);
+    static AccReal refine_mu(std::span<const AccReal> spectrum, std::span<const AccReal> weights, AccReal electrons,
+                             AccReal width, AccReal mu);
 
     /// @brief Solve for the Fermi level and fill every band of the mesh.
     /// @param weights k-point weights (sum 1), one per stored k-point.
@@ -60,8 +61,7 @@ class RestrictedBands {
     /// @param width_ha Smearing width [Ha].
     /// @param kind Smearing function.
     /// @param order Methfessel–Paxton order (ignored by other kinds).
-    void fill(std::span<const AccReal> weights, int electrons, AccReal width_ha,
-              electronic::Smearing kind, int order);
+    void fill(std::span<const AccReal> weights, int electrons, AccReal width_ha, electronic::Smearing kind, int order);
 
     /// @brief Occupations of every band in mesh order (k-major).
     /// @return Per-band occupations from the last fill() (no k weight).

@@ -13,11 +13,13 @@
 
 using namespace ATV::cpu::electronic;
 
-namespace {
+namespace
+{
 constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
 }
 
-TEST(BandEdges, ScanLocatesIndirectGapAndKeepsFirstTie) {
+TEST(BandEdges, ScanLocatesIndirectGapAndKeepsFirstTie)
+{
     BandEdges edges;
     edges.scan({{-1, -0.1, 1}, {-1, -0.5, 0.2}, {-1, -0.1, 0.2}}, 2);
     EXPECT_EQ(edges.valence.energy, -0.1);
@@ -29,7 +31,8 @@ TEST(BandEdges, ScanLocatesIndirectGapAndKeepsFirstTie) {
     EXPECT_NEAR(edges.gap(), 0.3, 1e-15);
 }
 
-TEST(BandEdges, ScanJoinsSpinChannels) {
+TEST(BandEdges, ScanJoinsSpinChannels)
+{
     BandEdges edges;
     edges.scan({{0, 3}}, 1, 0);
     edges.scan({{1, 2}, {-1, 4}}, 0, 1); // empty channel
@@ -39,7 +42,8 @@ TEST(BandEdges, ScanJoinsSpinChannels) {
     EXPECT_EQ(edges.gap(), -1);
 }
 
-TEST(BandEdges, GapNeedsOccupiedAndEmptyStates) {
+TEST(BandEdges, GapNeedsOccupiedAndEmptyStates)
+{
     BandEdges occupied;
     occupied.scan({{0}}, 1); // allowed: the caller may not need a gap
     EXPECT_EQ(occupied.conduction.k, -1);
@@ -49,7 +53,8 @@ TEST(BandEdges, GapNeedsOccupiedAndEmptyStates) {
     EXPECT_THROW(empty.gap(), std::invalid_argument);
 }
 
-TEST(BandEdges, ScanRejectsBadSpectrum) {
+TEST(BandEdges, ScanRejectsBadSpectrum)
+{
     BandEdges edges;
     EXPECT_THROW(edges.scan({}, 1), std::invalid_argument);
     EXPECT_THROW(edges.scan({{0, 1}}, -1), std::invalid_argument);
@@ -58,7 +63,8 @@ TEST(BandEdges, ScanRejectsBadSpectrum) {
     EXPECT_THROW(edges.scan({{0, kNan}}, 1), std::invalid_argument);
 }
 
-TEST(Spectrum, GaussianDosWeightsEachState) {
+TEST(Spectrum, GaussianDosWeightsEachState)
+{
     std::vector<double> energy, dos;
     gaussian_dos({0, 1}, {0.25, 0.75}, 0, 1, 2, 1, energy, dos, 1);
     const double norm = std::sqrt(2 * std::numbers::pi);
@@ -67,28 +73,26 @@ TEST(Spectrum, GaussianDosWeightsEachState) {
     EXPECT_NEAR(dos[1], (0.75 + 0.25 * std::exp(-0.5)) / norm, 1e-15);
 }
 
-TEST(Spectrum, GaussianDosIntegratesToOccupation) {
+TEST(Spectrum, GaussianDosIntegratesToOccupation)
+{
     std::vector<double> energy, dos;
     gaussian_dos({-0.5, 0.5}, {0.25, 0.75}, -1, 1, 2001, 0.05, energy, dos, 2);
     EXPECT_NEAR(integrate_dos_to(energy, dos, 0), 0.5, 1e-12);
     EXPECT_NEAR(integrate_dos_to(energy, dos, 1), 2, 1e-12);
 }
 
-TEST(Spectrum, GaussianDosRejectsBadInput) {
+TEST(Spectrum, GaussianDosRejectsBadInput)
+{
     std::vector<double> energy, dos;
-    EXPECT_THROW(gaussian_dos({0}, {}, 0, 1, 2, 1, energy, dos, 1),
-                 std::invalid_argument);
-    EXPECT_THROW(gaussian_dos({0}, {1}, 0, 1, 1, 1, energy, dos, 1),
-                 std::invalid_argument);
-    EXPECT_THROW(gaussian_dos({0}, {1}, 0, 1, 2, 0, energy, dos, 1),
-                 std::invalid_argument);
-    EXPECT_THROW(gaussian_dos({0}, {1}, 1, 1, 2, 1, energy, dos, 1),
-                 std::invalid_argument);
-    EXPECT_THROW(gaussian_dos({0}, {1}, 0, 1, 2, 1, energy, dos, 0),
-                 std::invalid_argument);
+    EXPECT_THROW(gaussian_dos({0}, {}, 0, 1, 2, 1, energy, dos, 1), std::invalid_argument);
+    EXPECT_THROW(gaussian_dos({0}, {1}, 0, 1, 1, 1, energy, dos, 1), std::invalid_argument);
+    EXPECT_THROW(gaussian_dos({0}, {1}, 0, 1, 2, 0, energy, dos, 1), std::invalid_argument);
+    EXPECT_THROW(gaussian_dos({0}, {1}, 1, 1, 2, 1, energy, dos, 1), std::invalid_argument);
+    EXPECT_THROW(gaussian_dos({0}, {1}, 0, 1, 2, 1, energy, dos, 0), std::invalid_argument);
 }
 
-TEST(Spectrum, IntegrateDosToFollowsUnevenGrid) {
+TEST(Spectrum, IntegrateDosToFollowsUnevenGrid)
+{
     EXPECT_DOUBLE_EQ(integrate_dos_to({0, 1, 2}, {0, 2, 4}, 1.5), 2.25);
     EXPECT_DOUBLE_EQ(integrate_dos_to({0, 1, 3}, {0, 2, 6}, 3), 9);
     EXPECT_DOUBLE_EQ(integrate_dos_to({0, 1, 3}, {0, 2, 6}, 2), 4);
@@ -96,7 +100,8 @@ TEST(Spectrum, IntegrateDosToFollowsUnevenGrid) {
     EXPECT_DOUBLE_EQ(integrate_dos_to({0, 1, 3}, {0, 2, 6}, -1), 0);
 }
 
-TEST(Spectrum, IntegrateDosToRejectsBadInput) {
+TEST(Spectrum, IntegrateDosToRejectsBadInput)
+{
     EXPECT_THROW(integrate_dos_to({0, 1}, {0}, 1), std::invalid_argument);
     EXPECT_THROW(integrate_dos_to({0}, {0}, 1), std::invalid_argument);
     EXPECT_THROW(integrate_dos_to({0, 0}, {0, 1}, 1), std::invalid_argument);
@@ -104,7 +109,8 @@ TEST(Spectrum, IntegrateDosToRejectsBadInput) {
     EXPECT_THROW(integrate_dos_to({0, 1}, {0, 1}, kNan), std::invalid_argument);
 }
 
-TEST(Spectrum, FccBandPathSharesSegmentEndpoints) {
+TEST(Spectrum, FccBandPathSharesSegmentEndpoints)
+{
     using Point = std::array<double, 3>;
     const auto path = fcc_band_path(4);
     ASSERT_EQ(path.size(), 16u);

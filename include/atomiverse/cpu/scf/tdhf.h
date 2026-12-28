@@ -22,21 +22,29 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 class Frame;
-namespace scf {
+namespace scf
+{
 class RKS;
 
 /// @brief Spin symmetry of the excitation out of a closed-shell reference
 ///        (dimensionless selector): `singlet` (spin-conserving, dipole-
 ///        allowed) or `triplet` (spin-flip manifold, dipole-forbidden from
 ///        a singlet ground state).
-enum class ExcitationChannel { singlet, triplet };
+enum class ExcitationChannel
+{
+    singlet,
+    triplet
+};
 
 /// @brief Excitation energies and length-gauge transition properties of a
 ///        TDA or TDHF/RPA solve on a converged reference.
-struct ExcitedStatesResult {
+struct ExcitedStatesResult
+{
     /// @brief Excitation energies ω_0n [eV], ascending.
     std::vector<double> energy_ev;
 
@@ -73,7 +81,8 @@ struct ExcitedStatesResult {
 /// use the same type with their own kernel (`TDA<RKS>` / `TDA<UKS>`).
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
-class TDA {
+class TDA
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).
@@ -90,9 +99,7 @@ class TDA {
     /// @throws std::runtime_error when called before `mf.calc_energy`.
     /// @throws std::invalid_argument when n_states is outside
     ///         [1, n_occ·n_virt] or the system has no virtual orbitals.
-    ExcitedStatesResult
-    solve(int n_states,
-          ExcitationChannel channel = ExcitationChannel::singlet) const;
+    ExcitedStatesResult solve(int n_states, ExcitationChannel channel = ExcitationChannel::singlet) const;
 
     /// @brief Total forces −∇(E_RHF + ω) for an isolated singlet CIS root.
     /// Solves a fresh canonical all-electron vacuum RHF at the given geometry.
@@ -101,9 +108,7 @@ class TDA {
     /// @param h Central difference step in Frame length units, ignored for analytic forces.
     /// @param analytic Use integral derivatives and one adjoint solve when true.
     /// @return Interleaved (fx,fy,fz) per atom in Frame force units.
-    std::vector<double> calc_forces(cpu::Frame& frame, int state = 0,
-                                    double h = 1e-3,
-                                    bool analytic = true) const;
+    std::vector<double> calc_forces(cpu::Frame& frame, int state = 0, double h = 1e-3, bool analytic = true) const;
 
     /// @brief Singlet coupling d_ij = ⟨Ψ_i|∇_R|Ψ_j⟩ for molecular RHF.
     ///
@@ -116,16 +121,14 @@ class TDA {
     ///         Reversing the pair negates the vector.
     /// @throws std::invalid_argument For invalid indices or reference settings.
     /// @throws std::runtime_error For failed solves or unresolved roots.
-    std::vector<double> nac_vectors(cpu::Frame& frame, int state_i = 0,
-                                    int state_j = 1) const;
+    std::vector<double> nac_vectors(cpu::Frame& frame, int state_i = 0, int state_j = 1) const;
 
     /// @brief Euclidean norm of the singlet derivative coupling.
     /// @param frame Geometry in run units, left unchanged.
     /// @param state_i Zero-based singlet root.
     /// @param state_j Distinct zero-based singlet root.
     /// @return Norm in inverse run length (native Å⁻¹).
-    double nac_strength(cpu::Frame& frame, int state_i = 0,
-                        int state_j = 1) const;
+    double nac_strength(cpu::Frame& frame, int state_i = 0, int state_j = 1) const;
 
   private:
     const Method* mf_ = nullptr;
@@ -136,7 +139,8 @@ class UHF;
 /// @brief Spin-conserving CIS on a real unrestricted determinant. Both spins
 /// couple in one manifold with no singlet/triplet selector.
 template <>
-class TDA<UHF> {
+class TDA<UHF>
+{
   public:
     /// @brief Borrow a UHF reference.
     /// @param mf Reference that must outlive this solver.
@@ -162,7 +166,8 @@ class TDA<UHF> {
 /// Call `mf.calc_energy` first. Not a method of `RHF`. An unstable (A+B) block throws.
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
-class TDHF {
+class TDHF
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).
@@ -175,9 +180,7 @@ class TDHF {
     ///         oscillator strengths, `tda = false`.
     /// @throws std::runtime_error before `mf.calc_energy`, on an unstable (A+B)
     ///         block, or when (A−B) is not positive definite.
-    ExcitedStatesResult
-    solve(int n_states,
-          ExcitationChannel channel = ExcitationChannel::singlet) const;
+    ExcitedStatesResult solve(int n_states, ExcitationChannel channel = ExcitationChannel::singlet) const;
 
   private:
     const Method* mf_ = nullptr;
@@ -189,7 +192,8 @@ class TDHF {
 /// and `UKS`.
 /// @tparam Method Concrete mean-field type.
 template <typename Method>
-class TDDFT {
+class TDDFT
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).
@@ -200,18 +204,14 @@ class TDDFT {
     /// @param channel Singlet or triplet for closed-shell RKS. Ignored for
     ///        UKS (no singlet/triplet split on the open-shell reference).
     /// @return Excitation energies [eV] and transition properties.
-    ExcitedStatesResult
-    solve(int n_states,
-          ExcitationChannel channel = ExcitationChannel::singlet) const;
+    ExcitedStatesResult solve(int n_states, ExcitationChannel channel = ExcitationChannel::singlet) const;
 
     /// @brief Core-valence separation on a converged RKS reference.
     /// @param n_states Number of roots in the selected space.
     /// @param n_core Number of lowest occupied spatial orbitals.
     /// @param channel Singlet or triplet.
     /// @return Excitations [eV] and length-gauge transition properties.
-    ExcitedStatesResult
-    cvs(int n_states, int n_core,
-        ExcitationChannel channel = ExcitationChannel::singlet) const
+    ExcitedStatesResult cvs(int n_states, int n_core, ExcitationChannel channel = ExcitationChannel::singlet) const
         requires std::same_as<Method, RKS>;
 
     /// @brief Restricted energy window on a converged RKS reference.
@@ -220,15 +220,13 @@ class TDDFT {
     /// @param max_ev Inclusive upper orbital gap [eV].
     /// @param channel Singlet or triplet.
     /// @return Excitations [eV] and length-gauge transition properties.
-    ExcitedStatesResult
-    rew(int n_states, double min_ev, double max_ev,
-        ExcitationChannel channel = ExcitationChannel::singlet) const
+    ExcitedStatesResult rew(int n_states, double min_ev, double max_ev,
+                            ExcitationChannel channel = ExcitationChannel::singlet) const
         requires std::same_as<Method, RKS>;
 
   private:
-    ExcitedStatesResult
-    restricted(int n_states, ExcitationChannel channel, std::optional<int> core,
-               std::optional<std::array<double, 2>> window) const
+    ExcitedStatesResult restricted(int n_states, ExcitationChannel channel, std::optional<int> core,
+                                   std::optional<std::array<double, 2>> window) const
         requires std::same_as<Method, RKS>;
     const Method* mf_ = nullptr;
 };
@@ -239,7 +237,8 @@ class TDDFT {
 /// Krylov, J. Chem. Phys. 118, 4807 (2003). Call `mf.calc_energy` first.
 /// @tparam Method Concrete mean-field type. Instantiated for `UHF`.
 template <typename Method>
-class SfTDA {
+class SfTDA
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).
@@ -259,7 +258,8 @@ class SfTDA {
 /// Same singles space as `SfTDA`. Not a method of `UHF`.
 /// @tparam Method Concrete mean-field type. Instantiated for `UHF`.
 template <typename Method>
-class SfTDHF {
+class SfTDHF
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).

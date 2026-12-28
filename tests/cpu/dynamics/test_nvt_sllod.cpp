@@ -23,11 +23,13 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 constexpr int kN = 6;
 
-cpu::Frame small_input(const Mat3& cell) {
+cpu::Frame small_input(const Mat3& cell)
+{
     cpu::Frame f(kN);
     const double x[kN] = {0.5, 3.0, 9.9, 5.0, 7.5, 2.0};
     const double y[kN] = {8.95, 2.0, 4.0, 0.05, 6.0, 7.0};
@@ -35,7 +37,8 @@ cpu::Frame small_input(const Mat3& cell) {
     const double vx[kN] = {0.01, -0.02, 0.15, 0.0, 0.03, -0.01};
     const double vy[kN] = {0.12, 0.01, -0.02, -0.1, 0.0, 0.02};
     const double vz[kN] = {0.0, 0.14, 0.01, -0.03, -0.12, 0.0};
-    for (int i = 0; i < kN; ++i) {
+    for (int i = 0; i < kN; ++i)
+    {
         f.span(kAtom_x)[i] = x[i];
         f.span(kAtom_y)[i] = y[i];
         f.span(kAtom_z)[i] = z[i];
@@ -51,8 +54,8 @@ cpu::Frame small_input(const Mat3& cell) {
 }
 
 /// Flow of the live cell (h_rate is constant for ERATE).
-md::SllodFlow live_flow(const cpu::Frame& f, const double* h0, double rate,
-                        int dir) {
+md::SllodFlow live_flow(const cpu::Frame& f, const double* h0, double rate, int dir)
+{
     md::SllodFlow flow{};
     const auto& c = f.box.cell();
     const double h[6] = {c(0, 0), c(1, 1), c(2, 2), c(1, 2), c(0, 2), c(0, 1)};
@@ -63,12 +66,13 @@ md::SllodFlow live_flow(const cpu::Frame& f, const double* h0, double rate,
     return flow;
 }
 
-double peculiar_ke(const cpu::Frame& f, const md::SllodFlow& flow) {
+double peculiar_ke(const cpu::Frame& f, const md::SllodFlow& flow)
+{
     double ke = 0;
-    for (int i = 0; i < kN; ++i) {
+    for (int i = 0; i < kN; ++i)
+    {
         double bx, by, bz;
-        md::sllod_deform_bias(f.span(kAtom_x)[i], f.span(kAtom_y)[i],
-                              f.span(kAtom_z)[i], flow.h_inv, flow.h_rate,
+        md::sllod_deform_bias(f.span(kAtom_x)[i], f.span(kAtom_y)[i], f.span(kAtom_z)[i], flow.h_inv, flow.h_rate,
                               flow.h_ratelo, bx, by, bz);
         const double px = f.span(kAtom_vx)[i] - bx;
         const double py = f.span(kAtom_vy)[i] - by;
@@ -78,31 +82,30 @@ double peculiar_ke(const cpu::Frame& f, const md::SllodFlow& flow) {
     return 0.5 * units::UnitSystem::lj().kinetic_energy.scale() * ke;
 }
 
-void launch(cpu::md::NvtSllod& sllod, cpu::Context& ctx, cpu::Frame& f,
-            md::Phase phase, BigInt step) {
+void launch(cpu::md::NvtSllod& sllod, cpu::Context& ctx, cpu::Frame& f, md::Phase phase, BigInt step)
+{
     sllod.launch({ctx, f, slot_of(phase), step});
 }
 
 /// r + H image, one axis.
-double unwrapped(const cpu::Frame& f, int i, int a) {
-    double u = a == 0   ? f.span(kAtom_x)[i]
-               : a == 1 ? f.span(kAtom_y)[i]
-                        : f.span(kAtom_z)[i];
+double unwrapped(const cpu::Frame& f, int i, int a)
+{
+    double u = a == 0 ? f.span(kAtom_x)[i] : a == 1 ? f.span(kAtom_y)[i] : f.span(kAtom_z)[i];
     for (int b = 0; b < 3; ++b)
-        u +=
-            f.box.cell()(a, b) * static_cast<double>(f.span(kAtom_image)(i, b));
+        u += f.box.cell()(a, b) * static_cast<double>(f.span(kAtom_image)(i, b));
     return u;
 }
 
 } // namespace
 
-TEST(NvtSllod, ConstructorRejectsEmptyChain) {
-    EXPECT_THROW(cpu::md::NvtSllod(300, 100, 1, 0.01, 5, 0),
-                 std::invalid_argument);
+TEST(NvtSllod, ConstructorRejectsEmptyChain)
+{
+    EXPECT_THROW(cpu::md::NvtSllod(300, 100, 1, 0.01, 5, 0), std::invalid_argument);
     EXPECT_NO_THROW(cpu::md::NvtSllod(300, 100, 1, 0.01, 5));
 }
 
-TEST(NvtSllod, LaunchFollowsFixNhChainOrderWithCarriedTemperature) {
+TEST(NvtSllod, LaunchFollowsFixNhChainOrderWithCarriedTemperature)
+{
     // Edge flow along x, so the end_of_step cell change makes a fresh
     // initial_integrate measurement differ from LAMMPS's carried t_current.
     constexpr int kChain = 3;
@@ -122,14 +125,13 @@ TEST(NvtSllod, LaunchFollowsFixNhChainOrderWithCarriedTemperature) {
     // the peculiar ones.
     double ke = 0;
     for (int i = 0; i < kN; ++i)
-        ke += 0.5 * units::UnitSystem::lj().kinetic_energy.scale()
-              * f.span(kAtom_mass)[i]
-              * (std::pow(f.span(kAtom_vx)[i], 2)
-                 + std::pow(f.span(kAtom_vy)[i], 2)
-                 + std::pow(f.span(kAtom_vz)[i], 2));
+        ke += 0.5 * units::UnitSystem::lj().kinetic_energy.scale() * f.span(kAtom_mass)[i] *
+              (std::pow(f.span(kAtom_vx)[i], 2) + std::pow(f.span(kAtom_vy)[i], 2) + std::pow(f.span(kAtom_vz)[i], 2));
     double max_gap = 0;
-    for (BigInt step = 0; step < 6; ++step) {
-        if (step > 0) {
+    for (BigInt step = 0; step < 6; ++step)
+    {
+        if (step > 0)
+        {
             const double fresh = peculiar_ke(f, live_flow(f, h0, rate, dir));
             max_gap = std::max(max_gap, std::abs(fresh - ke) / ke);
         }
@@ -137,26 +139,23 @@ TEST(NvtSllod, LaunchFollowsFixNhChainOrderWithCarriedTemperature) {
         launch(sllod, ctx, f, md::Phase::initial_integrate, step);
         launch(sllod, ctx, f, md::Phase::pre_exchange, step);
         ke = peculiar_ke(f, live_flow(f, h0, rate, dir)); // zero force kick
-        ref.integrate(ke); // final_integrate: fresh compute_scalar
+        ref.integrate(ke);                                // final_integrate: fresh compute_scalar
         launch(sllod, ctx, f, md::Phase::final_integrate, step);
         launch(sllod, ctx, f, md::Phase::end_of_step, step);
     }
-    EXPECT_GT(max_gap, 1e-6)
-        << "the edge flow must make the carry differ from a fresh measure";
+    EXPECT_GT(max_gap, 1e-6) << "the edge flow must make the carry differ from a fresh measure";
     const auto chain = sllod.thermostat_chain();
     ASSERT_EQ(chain.eta.size(), static_cast<std::size_t>(kChain));
-    for (int k = 0; k < kChain; ++k) {
-        EXPECT_NEAR(chain.eta[k], ref.eta[k],
-                    1e-12 * (1 + std::abs(ref.eta[k])))
-            << "link " << k;
-        EXPECT_NEAR(chain.eta_dot[k], ref.eta_dot[k],
-                    1e-12 * (1e-6 + std::abs(ref.eta_dot[k])))
-            << "link " << k;
+    for (int k = 0; k < kChain; ++k)
+    {
+        EXPECT_NEAR(chain.eta[k], ref.eta[k], 1e-12 * (1 + std::abs(ref.eta[k]))) << "link " << k;
+        EXPECT_NEAR(chain.eta_dot[k], ref.eta_dot[k], 1e-12 * (1e-6 + std::abs(ref.eta_dot[k]))) << "link " << k;
     }
     EXPECT_NE(chain.eta_dot[2], 0.0);
 }
 
-TEST(NvtSllod, LaunchFlipRequestsReneighborAndKeepsUnwrappedState) {
+TEST(NvtSllod, LaunchFlipRequestsReneighborAndKeepsUnwrappedState)
+{
     // xy shear from 4.8 on lx = 10: tilt + 0.09 per step passes 5 at step 3.
     Mat3 cell = Mat3::diagonal(10.0, 9.0, 8.0);
     cell(0, 1) = 4.8;
@@ -168,45 +167,45 @@ TEST(NvtSllod, LaunchFlipRequestsReneighborAndKeepsUnwrappedState) {
     cpu::md::NvtSllod sllod(300.0, 100.0, 1.0, rate, md::kFlowXY);
     sllod.build({ctx, f});
     int flipped_step = -1;
-    for (BigInt step = 0; step < 6 && flipped_step < 0; ++step) {
+    for (BigInt step = 0; step < 6 && flipped_step < 0; ++step)
+    {
         launch(sllod, ctx, f, md::Phase::initial_integrate, step);
-        if (ctx.md.reneighbor_requested) {
+        if (ctx.md.reneighbor_requested)
+        {
             // Runtime consumes the request before pre_exchange.
             ctx.md.reneighbor_requested = false;
             double u[kN][3], w[kN];
             md::SllodFlow flow = live_flow(f, h0, rate, md::kFlowXY);
-            for (int i = 0; i < kN; ++i) {
+            for (int i = 0; i < kN; ++i)
+            {
                 for (int a = 0; a < 3; ++a)
                     u[i][a] = unwrapped(f, i, a);
                 // Unwrapped lab velocity: v + Hdot image (xy shear: x only).
-                w[i] = f.span(kAtom_vx)[i]
-                       + flow.h_rate[md::kFlowXY]
-                             * static_cast<double>(f.span(kAtom_image)(i, 1));
+                w[i] = f.span(kAtom_vx)[i] + flow.h_rate[md::kFlowXY] * static_cast<double>(f.span(kAtom_image)(i, 1));
             }
             const double before = f.box.cell()(0, 1);
             EXPECT_GT(before, 5.0);
             launch(sllod, ctx, f, md::Phase::pre_exchange, step);
             EXPECT_NEAR(f.box.cell()(0, 1), before - 10.0, 1e-12);
-            for (int i = 0; i < kN; ++i) {
+            for (int i = 0; i < kN; ++i)
+            {
                 for (int a = 0; a < 3; ++a)
-                    EXPECT_NEAR(unwrapped(f, i, a), u[i][a], 1e-12)
-                        << "row " << i << " axis " << a;
-                EXPECT_NEAR(
-                    f.span(kAtom_vx)[i]
-                        + flow.h_rate[md::kFlowXY]
-                              * static_cast<double>(f.span(kAtom_image)(i, 1)),
-                    w[i], 1e-12);
+                    EXPECT_NEAR(unwrapped(f, i, a), u[i][a], 1e-12) << "row " << i << " axis " << a;
+                EXPECT_NEAR(f.span(kAtom_vx)[i] +
+                                flow.h_rate[md::kFlowXY] * static_cast<double>(f.span(kAtom_image)(i, 1)),
+                            w[i], 1e-12);
                 // In the flipped cell.
-                const auto s =
-                    f.box.to_fractional({f.span(kAtom_x)[i], f.span(kAtom_y)[i],
-                                         f.span(kAtom_z)[i]});
-                for (int a = 0; a < 3; ++a) {
+                const auto s = f.box.to_fractional({f.span(kAtom_x)[i], f.span(kAtom_y)[i], f.span(kAtom_z)[i]});
+                for (int a = 0; a < 3; ++a)
+                {
                     EXPECT_GE(s[a], 0.0) << "row " << i;
                     EXPECT_LT(s[a], 1.0) << "row " << i;
                 }
             }
             flipped_step = static_cast<int>(step);
-        } else {
+        }
+        else
+        {
             // Wrap ordinary crossings before testing the pure basis change.
             launch(sllod, ctx, f, md::Phase::pre_exchange, step);
             EXPECT_EQ(f.span(kAtom_image)(0, 1), 1);
@@ -222,8 +221,10 @@ TEST(NvtSllod, LaunchFlipRequestsReneighborAndKeepsUnwrappedState) {
     EXPECT_FALSE(ctx.md.reneighbor_requested);
 }
 
-TEST(NvtSllod, LaunchDriftsWithHalfStepLabVelocityAndRemapsCrossing) {
-    for (int count : {1, kN}) {
+TEST(NvtSllod, LaunchDriftsWithHalfStepLabVelocityAndRemapsCrossing)
+{
+    for (int count : {1, kN})
+    {
         auto f = small_input(Mat3::diagonal(10., 9., 8.));
         f.set_nlocal(count);
         cpu::Context ctx;
@@ -242,7 +243,8 @@ TEST(NvtSllod, LaunchDriftsWithHalfStepLabVelocityAndRemapsCrossing) {
     }
 }
 
-TEST(NvtSllod, LaunchFlipRemapsPositionWithoutVelocityJump) {
+TEST(NvtSllod, LaunchFlipRemapsPositionWithoutVelocityJump)
+{
     Mat3 cell = Mat3::diagonal(10., 9., 8.);
     cell(0, 1) = 4.95;
     auto f = small_input(cell);
@@ -259,9 +261,12 @@ TEST(NvtSllod, LaunchFlipRemapsPositionWithoutVelocityJump) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[0], vx);
 }
 
-TEST(NvtSllod, LaunchCorrectsOnlyCrossingsOutstandingBeforeFlipDrift) {
-    for (int sign : {-1, 1}) {
-        for (bool prior : {true, false}) {
+TEST(NvtSllod, LaunchCorrectsOnlyCrossingsOutstandingBeforeFlipDrift)
+{
+    for (int sign : {-1, 1})
+    {
+        for (bool prior : {true, false})
+        {
             auto cell = Mat3::diagonal(10., 9., 8.);
             cell(0, 1) = sign * 4.95;
             auto f = small_input(cell);
@@ -281,24 +286,21 @@ TEST(NvtSllod, LaunchCorrectsOnlyCrossingsOutstandingBeforeFlipDrift) {
             const double vx = .01 + rate * y - .5 * rate * .12;
             launch(bath, ctx, f, md::Phase::initial_integrate, 1);
             EXPECT_EQ(f.span(kAtom_image)(0, 1), 2 + prior);
-            EXPECT_NEAR(f.span(kAtom_vx)[0], vx - (prior ? 9 * rate : 0.),
-                        1e-12);
+            EXPECT_NEAR(f.span(kAtom_vx)[0], vx - (prior ? 9 * rate : 0.), 1e-12);
             const double c = vx - rate * (y + .12);
-            const double wrapped =
-                f.span(kAtom_vx)[0] - rate * f.span(kAtom_y)[0];
-            EXPECT_NEAR(.5 * (wrapped * wrapped + .12 * .12),
-                        .5 * (c * c + .12 * .12), 1e-14);
+            const double wrapped = f.span(kAtom_vx)[0] - rate * f.span(kAtom_y)[0];
+            EXPECT_NEAR(.5 * (wrapped * wrapped + .12 * .12), .5 * (c * c + .12 * .12), 1e-14);
             launch(bath, ctx, f, md::Phase::pre_exchange, 1);
             EXPECT_EQ(f.span(kAtom_image)(0, 1), 3);
             EXPECT_EQ(f.span(kAtom_image)(0, 0), sign * 3);
-            EXPECT_NEAR(f.span(kAtom_vx)[0], vx - (prior ? 9 * rate : 0.),
-                        1e-12);
+            EXPECT_NEAR(f.span(kAtom_vx)[0], vx - (prior ? 9 * rate : 0.), 1e-12);
             EXPECT_NEAR(f.span(kAtom_x)[0], 3. + vx - sign * .04, 1e-12);
         }
     }
 }
 
-TEST(NvtSllod, BuildRejectsZeroMass) {
+TEST(NvtSllod, BuildRejectsZeroMass)
+{
     cpu::Frame frame = small_input(Mat3::diagonal(10.0, 9.0, 8.0));
     frame.span(kAtom_mass)[3] = 0;
     cpu::Context context;

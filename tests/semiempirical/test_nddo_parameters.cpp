@@ -15,12 +15,14 @@
 using namespace ATV::semiempirical;
 using atv_test::semiempirical::expect_row_matches_calpar;
 
-TEST(NddoParameters, NddoParameterGivesMndoAndPm3TheirOwnChnoRows) {
-    for (const auto method :
-         {SemiEmpiricalMethod::MNDO, SemiEmpiricalMethod::PM3}) {
+TEST(NddoParameters, NddoParameterGivesMndoAndPm3TheirOwnChnoRows)
+{
+    for (const auto method : {SemiEmpiricalMethod::MNDO, SemiEmpiricalMethod::PM3})
+    {
         SCOPED_TRACE(nddo_method_name(method));
         int rows = 0;
-        for (int z = 1; z <= 100; ++z) {
+        for (int z = 1; z <= 100; ++z)
+        {
             const auto* p = nddo_parameter(method, z);
             const bool chno = z == 1 || z == 6 || z == 7 || z == 8;
             ASSERT_EQ(p != nullptr, chno) << "Z=" << z;
@@ -39,14 +41,15 @@ TEST(NddoParameters, NddoParameterGivesMndoAndPm3TheirOwnChnoRows) {
     }
 }
 
-TEST(NddoParameters, NddoParameterReturnsNullForUnknownMethod) {
+TEST(NddoParameters, NddoParameterReturnsNullForUnknownMethod)
+{
     const auto invalid = static_cast<SemiEmpiricalMethod>(999);
     EXPECT_EQ(nddo_parameter(invalid, 8), nullptr);
 }
 
-TEST(NddoParameters, NddoAtomicHeatKcalMolRejectsUnknownMethodAndMissingRow) {
+TEST(NddoParameters, NddoAtomicHeatKcalMolRejectsUnknownMethodAndMissingRow)
+{
     const auto invalid = static_cast<SemiEmpiricalMethod>(999);
     EXPECT_THROW(nddo_atomic_heat_kcal_mol(invalid, 8), std::invalid_argument);
-    EXPECT_THROW(nddo_atomic_heat_kcal_mol(SemiEmpiricalMethod::PM3, 16),
-                 std::invalid_argument);
+    EXPECT_THROW(nddo_atomic_heat_kcal_mol(SemiEmpiricalMethod::PM3, 16), std::invalid_argument);
 }

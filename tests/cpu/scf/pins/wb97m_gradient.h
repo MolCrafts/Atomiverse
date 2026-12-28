@@ -4,17 +4,21 @@
 #include "../../../support/reference.h"
 #include <vector>
 
-namespace wb97m_gradient {
+namespace wb97m_gradient
+{
 
-struct Case {
+struct Case
+{
     std::vector<double> coords_bohr, density, xc;
     void read(atv_test::Reference& in) { in(coords_bohr, density, xc); }
 };
-struct Table {
+struct Table
+{
     Case restricted, unrestricted;
     void read(atv_test::Reference& in) { in(restricted, unrestricted); }
 };
-inline const Case& pin(bool restricted) {
+inline const Case& pin(bool restricted)
+{
     static const auto all = atv_test::Reference::load<Table>("wb97m_gradient");
     return restricted ? all.restricted : all.unrestricted;
 }

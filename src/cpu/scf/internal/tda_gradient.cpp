@@ -14,18 +14,18 @@
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 #include "atomiverse/cpu/scf/internal/tdhf_pack.h"
 
-namespace ATV::cpu::scf::internal {
+namespace ATV::cpu::scf::internal
+{
 
 using xt::linalg::dot;
 
-RealVector cis_adjoint(const OrbitalHessian& oh, const RealVector& rhs) {
+RealVector cis_adjoint(const OrbitalHessian& oh, const RealVector& rhs)
+{
     constexpr auto ch = Channel::singlet;
     const double norm = xt::linalg::norm(rhs);
     if (norm == 0)
         return rhs;
-    const auto apply = [&](const RealVector& v) {
-        return oh.sigma_plus(v, ch);
-    };
+    const auto apply = [&](const RealVector& v) { return oh.sigma_plus(v, ch); };
     RealVector z;
     if (oh.n_ov() <= 256)
         z = xt::linalg::solve(oh.dense_plus(ch), rhs);
@@ -37,7 +37,8 @@ RealVector cis_adjoint(const OrbitalHessian& oh, const RealVector& rhs) {
     return z;
 }
 
-RealMatrix cis_difference(const RealMatrix& u) {
+RealMatrix cis_difference(const RealMatrix& u)
+{
     const int nv = u.shape()[0], no = u.shape()[1], n = no + nv;
     RealMatrix dm = xt::zeros<double>({n, n});
     auto o = xt::range(0, no), v = xt::range(no, n);
@@ -46,10 +47,9 @@ RealMatrix cis_difference(const RealMatrix& u) {
     return dm;
 }
 
-std::vector<double> tda_analytic_forces(const IntegralView& pack,
-                                        const ExactJK& jk,
-                                        const SlaterDeterminant& det,
-                                        int state) {
+std::vector<double> tda_analytic_forces(const IntegralView& pack, const ExactJK& jk, const SlaterDeterminant& det,
+                                        int state)
+{
     const OrbitalHessian oh{det, pack.ERI, &jk};
     if (state < 0 || state >= oh.n_ov())
         throw std::invalid_argument("TDA::calc_forces: state out of range");
@@ -62,8 +62,7 @@ std::vector<double> tda_analytic_forces(const IntegralView& pack,
     auto o = xt::range(0, no), v = xt::range(no, nm);
     const RealMatrix co = xt::view(c, xt::all(), o);
     const RealMatrix cv = xt::view(c, xt::all(), v);
-    const RealMatrix u =
-        xt::reshape_view(xt::view(roots.X, state, xt::all()), {nv, no});
+    const RealMatrix u = xt::reshape_view(xt::view(roots.X, state, xt::all()), {nv, no});
     RealMatrix dm = cis_difference(u);
     const RealMatrix diff = dot(c, dot(dm, xt::transpose(c)));
     const RealMatrix t = dot(cv, dot(u, xt::transpose(co)));
@@ -71,19 +70,15 @@ std::vector<double> tda_analytic_forces(const IntegralView& pack,
     // U = sqrt(2) X. Combining the two exchange channels before the
     // contraction gives 2J(T)-K(T), where T must remain nonsymmetric.
     RealMatrix jd, gd, jt, gt;
-    const JKRequest requests[] = {{&diff, &jd, &gd, -1.0},
-                                  {&t, &jt, &gt, -1.0}};
+    const JKRequest requests[] = {{&diff, &jd, &gd, -1.0}, {&t, &jt, &gt, -1.0}};
     jk.compute(requests);
     gd += 2.0 * jd;
     gt += 2.0 * jt;
     const RealMatrix g = dot(xt::transpose(c), dot(gt, c));
-    const RealMatrix goo = xt::view(g, o, o), gvv = xt::view(g, v, v),
-                     gvo = xt::view(g, v, o);
+    const RealMatrix goo = xt::view(g, o, o), gvv = xt::view(g, v, v), gvo = xt::view(g, v, o);
     const RealMatrix uoo = dot(u, xt::transpose(goo));
-    const RealMatrix rhs = 2.0 * (uoo - dot(xt::transpose(gvv), u))
-                           - 2.0 * dot(xt::transpose(cv), dot(gd, co));
-    const RealVector solution =
-        cis_adjoint(oh, xt::reshape_view(rhs, {oh.n_ov()}));
+    const RealMatrix rhs = 2.0 * (uoo - dot(xt::transpose(gvv), u)) - 2.0 * dot(xt::transpose(cv), dot(gd, co));
+    const RealVector solution = cis_adjoint(oh, xt::reshape_view(rhs, {oh.n_ov()}));
     const RealMatrix z = xt::reshape_view(solution, {nv, no});
     const RealMatrix za = dot(cv, dot(z, xt::transpose(co)));
     const RealMatrix zs = 0.5 * (za + xt::transpose(za));
@@ -94,8 +89,7 @@ std::vector<double> tda_analytic_forces(const IntegralView& pack,
     jk.compute(zs, jz, kz);
     gd += 2.0 * jz - kz;
     RealMatrix im = xt::zeros<double>({nm, nm});
-    xt::view(im, o, o) =
-        dot(xt::transpose(co), dot(gd, co)) + dot(xt::transpose(gvo), u);
+    xt::view(im, o, o) = dot(xt::transpose(co), dot(gd, co)) + dot(xt::transpose(gvo), u);
     xt::view(im, v, v) = dot(u, xt::transpose(gvo));
     xt::view(im, v, o) = 2.0 * uoo;
     xt::view(dm, v, o) = z;
@@ -103,9 +97,7 @@ std::vector<double> tda_analytic_forces(const IntegralView& pack,
         dm(i, i) += 2;
     for (int i = 0; i < nm; ++i)
         for (int j = 0; j < nm; ++j)
-            im(i, j) +=
-                dm(i, j)
-                * (i >= no && j < no ? eps(j) : 0.5 * (eps(i) + eps(j)));
+            im(i, j) += dm(i, j) * (i >= no && j < no ? eps(j) : 0.5 * (eps(i) + eps(j)));
     const RealMatrix weighted = dot(c, dot(im, xt::transpose(c)));
     const RealMatrix ground = 2.0 * dot(co, xt::transpose(co));
     const RealMatrix total = ground + cis.relaxed;
@@ -115,18 +107,13 @@ std::vector<double> tda_analytic_forces(const IntegralView& pack,
         for (int d = 0; d < 3; ++d)
             for (int i = 0; i < n; ++i)
                 for (int j = 0; j < n; ++j)
-                    grad(a, d) +=
-                        total(i, j)
-                            * (deriv.dT(a, d, i, j) + deriv.dV(a, d, i, j))
-                        - weighted(i, j) * deriv.dS(a, d, i, j);
-    accumulate_two_electron_gradient(grad, pack, ground, {}, {},
-                                     MeanFieldType::HF, SpinType::Restricted,
-                                     {}, &cis);
+                    grad(a, d) += total(i, j) * (deriv.dT(a, d, i, j) + deriv.dV(a, d, i, j)) -
+                                  weighted(i, j) * deriv.dS(a, d, i, j);
+    accumulate_two_electron_gradient(grad, pack, ground, {}, {}, MeanFieldType::HF, SpinType::Restricted, {}, &cis);
     std::vector<double> forces;
     forces.reserve(grad.size());
     for (double value : grad)
-        forces.push_back(-units::convert(value, units::Force::HartreePerBohr,
-                                         units::Force::eVPerAngstrom));
+        forces.push_back(-units::convert(value, units::Force::HartreePerBohr, units::Force::eVPerAngstrom));
     return forces;
 }
 } // namespace ATV::cpu::scf::internal

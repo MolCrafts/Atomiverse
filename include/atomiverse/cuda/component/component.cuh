@@ -30,24 +30,26 @@
 #include "atomiverse/cuda/component/context.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 class Frame;
 } // namespace cpu
-namespace cuda {
+namespace cuda
+{
 
 class NeighborConsumer; // opt-in neighbor protocols (neighbor_protocol.cuh)
 class NeighborProvider;
-class
-    LongRangeParticipant; // opt-in long-range protocol (long_range_protocol.cuh)
-class TimestepProvider;   // opt-in timestep protocol (timestep_protocol.cuh)
+class LongRangeParticipant; // opt-in long-range protocol (long_range_protocol.cuh)
+class TimestepProvider;     // opt-in timestep protocol (timestep_protocol.cuh)
 class TimestepConsumer;
-class
-    ConstraintProvider; // opt-in constraint protocol (constraint_protocol.cuh)
-class CurvatureSource;  // opt-in curvature protocols (curvature_protocol.cuh)
+class ConstraintProvider; // opt-in constraint protocol (constraint_protocol.cuh)
+class CurvatureSource;    // opt-in curvature protocols (curvature_protocol.cuh)
 class ExternalDrive;
 class CurvatureConsumer;
-namespace driver::internal {
+namespace driver::internal
+{
 struct InputGeometry;
 }
 
@@ -57,7 +59,8 @@ struct InputGeometry;
 /// cudaMemcpy, cudaStreamSynchronize during build -- any host/device work.
 ///
 /// @see Component::build()
-struct BuildContext {
+struct BuildContext
+{
     cuda::Context& runtime; ///< CUDA execution context (streams).
     cuda::Frame& frame;     ///< Device-resident system state + host metadata.
 };
@@ -66,7 +69,8 @@ struct BuildContext {
 ///        `step % every == phase` (`every` = 0: on no cadence step — only on
 ///        the run's reported final step and at setup, which evaluate the
 ///        energy always and the virial whenever any component demands it).
-struct EvaluationDemand {
+struct EvaluationDemand
+{
     bool energy = false;
     bool virial = false;
     int every = 0;
@@ -79,11 +83,12 @@ struct EvaluationDemand {
 /// remain GPU-pure: only kernel launches, cudaMemsetAsync, cudaMemcpyAsync D2D.
 ///
 /// @see Component::launch()
-struct LaunchContext {
+struct LaunchContext
+{
     cuda::Context& runtime; ///< CUDA execution context (streams).
     cuda::Frame& frame;     ///< Device-resident system state + host metadata.
-    int stage;   ///< Current Plan slot index (erased — compare via `at()`).
-    BigInt step; ///< Current simulation step index (0-based).
+    int stage;              ///< Current Plan slot index (erased — compare via `at()`).
+    BigInt step;            ///< Current simulation step index (0-based).
     bool initializing_forces = runtime.exec.initializing_forces;
     /// Set only by the minimizer's `final_output` pass: `step` is then the
     /// completed-iteration count itself.
@@ -101,7 +106,8 @@ struct LaunchContext {
     /// @param phase The phase to test against.
     /// @return True when the current stage is that phase.
     template <typename PhaseEnum>
-    bool at(PhaseEnum phase) const {
+    bool at(PhaseEnum phase) const
+    {
         return stage == ATV::slot_of(phase);
     }
 };
@@ -112,7 +118,8 @@ struct LaunchContext {
 /// Components must release all GPU resources allocated in build().
 ///
 /// @see Component::destroy()
-struct DestroyContext {
+struct DestroyContext
+{
     cuda::Context& runtime; ///< CUDA execution context (streams).
     cuda::Frame& frame;     ///< Device-resident system state + host metadata.
 };
@@ -132,7 +139,8 @@ struct DestroyContext {
 ///
 /// @see Driver for the user-facing registration API
 /// @see Backend for lifecycle dispatch
-class Component {
+class Component
+{
   public:
     virtual ~Component() = default;
 
@@ -150,9 +158,7 @@ class Component {
     /// modify, NeighborList → neigh, electronic methods → electronic);
     /// bonded styles override to bond, reciprocal-space solvers to kspace.
     /// @return The category (default `ProfileCategory::other`).
-    virtual ProfileCategory profile_category() const {
-        return ProfileCategory::other;
-    }
+    virtual ProfileCategory profile_category() const { return ProfileCategory::other; }
 
     /// @brief RoleFlag set (mirrors cpu::Component). @see facade/component_role.h
     virtual Role role() const { return 0; }
@@ -182,8 +188,7 @@ class Component {
     /// @param massless_sites Zero-mass atoms the loaded plan places
     ///        (`ConstraintProvider::n_massless_sites`).
     /// @throws std::invalid_argument saying what to correct.
-    virtual void check_frame(const cpu::Frame& /*frame*/,
-                             int /*massless_sites*/) const {}
+    virtual void check_frame(const cpu::Frame& /*frame*/, int /*massless_sites*/) const {}
 
     /// @brief True when this plugin contributes a system energy term.
     /// @return Dimensionless predicate. Default false; energy kinds override.
@@ -207,9 +212,11 @@ class Component {
     /// anything demands it) so the retrieved Frame carries it. Default: a
     /// component that
     /// `requires_system_stress()` wants the virial every step.
-    virtual EvaluationDemand demand() const {
+    virtual EvaluationDemand demand() const
+    {
         EvaluationDemand d;
-        if (requires_system_stress()) {
+        if (requires_system_stress())
+        {
             d.virial = true;
             d.every = 1;
         }
@@ -224,36 +231,26 @@ class Component {
     /// `cuda::md::MD::install_infra_` probes it for the missing-NL gate —
     /// no `dynamic_cast`, no `name()` matching. Default: not a consumer.
     /// @return The consumer view of this component, or `nullptr`.
-    virtual const NeighborConsumer* as_neighbor_consumer() const {
-        return nullptr;
-    }
+    virtual const NeighborConsumer* as_neighbor_consumer() const { return nullptr; }
 
     /// @brief Typed accessor for the supply side of the opt-in neighbor
     ///        protocol. `cuda::NeighborList` returns `this`. Default:
     ///        not a provider.
     /// @return The provider view of this component, or `nullptr`.
-    virtual const NeighborProvider* as_neighbor_provider() const {
-        return nullptr;
-    }
+    virtual const NeighborProvider* as_neighbor_provider() const { return nullptr; }
     /// @brief Typed accessor for split long-range electrostatics.
     ///        `cuda::CoulLong` / `cuda::KSpace` return `this`. Default: none.
-    virtual const LongRangeParticipant* as_long_range_participant() const {
-        return nullptr;
-    }
+    virtual const LongRangeParticipant* as_long_range_participant() const { return nullptr; }
     /// @brief Supply side of the timestep protocol (the integrators).
     ///        `cuda::md::MD::install_defaults()` probes it. Default: none.
-    virtual const TimestepProvider* as_timestep_provider() const {
-        return nullptr;
-    }
+    virtual const TimestepProvider* as_timestep_provider() const { return nullptr; }
     /// @brief Demand side of the timestep protocol (`cuda::MrecRecorder`).
     ///        Default: not a consumer.
     virtual TimestepConsumer* as_timestep_consumer() { return nullptr; }
 
     /// @brief Opt in to receiving original single-point coordinates.
     /// @return Geometry consumer or nullptr for resident coordinates.
-    virtual driver::internal::InputGeometry* as_input_geometry() {
-        return nullptr;
-    }
+    virtual driver::internal::InputGeometry* as_input_geometry() { return nullptr; }
     /// @brief Constraint protocol: components that remove degrees of
     ///        freedom (`cuda::md::FixSettle`, `cuda::md::FixRattle`). The
     ///        backend sums their counts into `Ndof`. Default: none.
@@ -304,9 +301,7 @@ class Component {
     ///        on that term's rRESPA level (`ATV::md::respa_op_levels`);
     ///        none for anything else.
     /// @return Force kind, or an empty optional for a component without a force term.
-    virtual std::optional<ATV::md::RespaTerm> respa_term() const {
-        return std::nullopt;
-    }
+    virtual std::optional<ATV::md::RespaTerm> respa_term() const { return std::nullopt; }
     /// @brief Whether this component runs correctly under rRESPA. It then reads
     ///        `ctx.runtime.md. respa_level`; the rule is
     ///        `ATV::md::respa_op_levels`.
@@ -336,7 +331,8 @@ class Component {
 
     /// Whether a boundary input edit can preserve this component's lifecycle.
     /// Unknown components reject structural changes before any device mutation.
-    virtual bool supports_input_changes(InputChange changes) const {
+    virtual bool supports_input_changes(InputChange changes) const
+    {
         return !has_input_change(changes, InputChange::Identity);
     }
     /// Refresh input-derived caches without replaying one-time initialization.

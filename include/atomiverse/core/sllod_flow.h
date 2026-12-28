@@ -17,7 +17,8 @@
 #define ATV_MD_HD
 #endif
 
-namespace ATV::md {
+namespace ATV::md
+{
 
 /// Voigt-6 upper triangle: lx, ly, lz, yz, xz, xy.
 inline constexpr int kFlowX = 0;
@@ -33,7 +34,8 @@ inline constexpr int kFlowBoxSlot[6] = {0, 4, 8, 5, 2, 1};
 /// Flow state of one NvtSllod run. `h` is the live cell; `h0` the strain
 /// origin. `flip` / `h_flip` hold a box flip decided at end_of_step and
 /// executed at the next pre_exchange.
-struct SllodFlow {
+struct SllodFlow
+{
     double h[6]{};
     double h_inv[6]{};
     double h_rate[6]{};
@@ -50,13 +52,15 @@ struct SllodFlow {
 
 /// Nosé–Hoover chain of an NvtSllod run, innermost link first. Diagnostic copy;
 /// the live state stays with the integrator (device memory on CUDA).
-struct SllodChainState {
+struct SllodChainState
+{
     std::vector<double> eta;     ///< Chain positions [1].
     std::vector<double> eta_dot; ///< Chain velocities [1/fs].
 };
 
 /// Python / binding record. Not an `MDComponentParams` alternative.
-struct NvtSllodSpec {
+struct NvtSllodSpec
+{
     double temperature_K = 0;
     double tau_fs = 0;
     double dt_fs = 0;
@@ -66,7 +70,8 @@ struct NvtSllodSpec {
 };
 
 template <typename T>
-ATV_MD_HD inline T sllod_exp(T x) {
+ATV_MD_HD inline T sllod_exp(T x)
+{
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return ::exp(x);
 #else
@@ -75,7 +80,8 @@ ATV_MD_HD inline T sllod_exp(T x) {
 }
 
 template <typename T>
-ATV_MD_HD inline T sllod_fabs(T x) {
+ATV_MD_HD inline T sllod_fabs(T x)
+{
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return ::fabs(x);
 #else
@@ -84,7 +90,8 @@ ATV_MD_HD inline T sllod_fabs(T x) {
 }
 
 template <typename T>
-ATV_MD_HD inline T sllod_floor(T x) {
+ATV_MD_HD inline T sllod_floor(T x)
+{
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return ::floor(x);
 #else
@@ -92,8 +99,8 @@ ATV_MD_HD inline T sllod_floor(T x) {
 #endif
 }
 
-ATV_MD_HD inline void
-sllod_multiply_shape_shape(const double* one, const double* two, double* ans) {
+ATV_MD_HD inline void sllod_multiply_shape_shape(const double* one, const double* two, double* ans)
+{
     ans[0] = one[0] * two[0];
     ans[1] = one[1] * two[1];
     ans[2] = one[2] * two[2];
@@ -103,7 +110,8 @@ sllod_multiply_shape_shape(const double* one, const double* two, double* ans) {
 }
 
 /// False when an edge is not positive. Does not throw (device-safe).
-ATV_MD_HD inline bool sllod_invert(const double* h, double* h_inv) {
+ATV_MD_HD inline bool sllod_invert(const double* h, double* h_inv)
+{
     if (!(h[0] > 0.0) || !(h[1] > 0.0) || !(h[2] > 0.0))
         return false;
     h_inv[0] = 1.0 / h[0];
@@ -117,16 +125,20 @@ ATV_MD_HD inline bool sllod_invert(const double* h, double* h_inv) {
 
 /// ERATE rates are constant. Edge `dir` < 3 uses `h_ratelo = -0.5 h_rate`.
 /// Shear `xy` scales by `Ly0`; `xz` and `yz` scale by `Lz0`.
-ATV_MD_HD inline void sllod_erate_rates(const double* h0, double rate, int dir,
-                                        double* h_rate, double* h_ratelo) {
-    for (int i = 0; i < 6; ++i) {
+ATV_MD_HD inline void sllod_erate_rates(const double* h0, double rate, int dir, double* h_rate, double* h_ratelo)
+{
+    for (int i = 0; i < 6; ++i)
+    {
         h_rate[i] = 0.0;
         h_ratelo[i] = 0.0;
     }
-    if (dir < 3) {
+    if (dir < 3)
+    {
         h_rate[dir] = rate * h0[dir];
         h_ratelo[dir] = -0.5 * h_rate[dir];
-    } else {
+    }
+    else
+    {
         const int perp = dir == kFlowXY ? 1 : 2;
         h_rate[dir] = rate * h0[perp];
     }
@@ -134,39 +146,39 @@ ATV_MD_HD inline void sllod_erate_rates(const double* h0, double rate, int dir,
 
 /// Box during step `k` (before that step's end_of_step write).
 /// Edge: `L = L0 (1 + R k dt)`. Shear tilt: `tilt0 + R L_perp k dt`.
-ATV_MD_HD inline void sllod_box_at(const double* h0, double rate, double dt,
-                                   int dir, long long step, double* h) {
+ATV_MD_HD inline void sllod_box_at(const double* h0, double rate, double dt, int dir, long long step, double* h)
+{
     for (int i = 0; i < 6; ++i)
         h[i] = h0[i];
     const double t = rate * dt * static_cast<double>(step);
     if (dir < 3)
         h[dir] = h0[dir] * (1.0 + t);
-    else {
+    else
+    {
         const int perp = dir == kFlowXY ? 1 : 2;
         h[dir] = h0[dir] + h0[perp] * t;
     }
 }
 
 /// Symmetric origin shift that keeps the cell origin at 0. Shear returns 0.
-ATV_MD_HD inline double sllod_edge_shift(double length_old, double length_new,
-                                         int dir) {
+ATV_MD_HD inline double sllod_edge_shift(double length_old, double length_new, int dir)
+{
     if (dir >= 3)
         return 0.0;
     return 0.5 * (length_new - length_old);
 }
 
-ATV_MD_HD inline bool sllod_refresh(SllodFlow& flow) {
+ATV_MD_HD inline bool sllod_refresh(SllodFlow& flow)
+{
     if (!sllod_invert(flow.h, flow.h_inv))
         return false;
     sllod_multiply_shape_shape(flow.h_rate, flow.h_inv, flow.grad_u);
     return true;
 }
 
-ATV_MD_HD inline void sllod_deform_bias(double x, double y, double z,
-                                        const double* h_inv,
-                                        const double* h_rate,
-                                        const double* h_ratelo, double& bx,
-                                        double& by, double& bz) {
+ATV_MD_HD inline void sllod_deform_bias(double x, double y, double z, const double* h_inv, const double* h_rate,
+                                        const double* h_ratelo, double& bx, double& by, double& bz)
+{
     const double lam0 = h_inv[0] * x + h_inv[5] * y + h_inv[4] * z;
     const double lam1 = h_inv[1] * y + h_inv[3] * z;
     const double lam2 = h_inv[2] * z;
@@ -179,12 +191,11 @@ ATV_MD_HD inline void sllod_deform_bias(double x, double y, double z,
 /// Form Gc from the original peculiar velocity, before scaling. Edge flow
 /// retains its reversible split in the drift.
 template <class T>
-ATV_MD_HD inline void sllod_velocity_half(const SllodFlow& flow, double scale,
-                                          double x, double y, double z, T& vx,
-                                          T& vy, T& vz) {
+ATV_MD_HD inline void sllod_velocity_half(const SllodFlow& flow, double scale, double x, double y, double z, T& vx,
+                                          T& vy, T& vz)
+{
     double bx, by, bz;
-    sllod_deform_bias(x, y, z, flow.h_inv, flow.h_rate, flow.h_ratelo, bx, by,
-                      bz);
+    sllod_deform_bias(x, y, z, flow.h_inv, flow.h_rate, flow.h_ratelo, bx, by, bz);
     const double cx = vx - bx, cy = vy - by, cz = vz - bz;
     const double half = flow.dir >= 3 ? .5 * flow.dt : 0.;
     const auto* g = flow.grad_u;
@@ -195,17 +206,15 @@ ATV_MD_HD inline void sllod_velocity_half(const SllodFlow& flow, double scale,
 
 /// Streaming velocity from the current position. `dtv = 0` uses boxlo.
 /// `dtv > 0` integrates the lower corner the way `apply_deform_bias_all` does.
-ATV_MD_HD inline void sllod_apply_bias(double& vx, double& vy, double& vz,
-                                       double x, double y, double z,
-                                       const double* h, const double* grad_u,
-                                       double dtv) {
+ATV_MD_HD inline void sllod_apply_bias(double& vx, double& vy, double& vz, double x, double y, double z,
+                                       const double* h, const double* grad_u, double dtv)
+{
     const double xmid0 = 0.5 * h[0];
     const double xmid1 = 0.5 * h[1];
     const double xmid2 = 0.5 * h[2];
     const double ylo = xmid1 + (0.0 - xmid1) * sllod_exp(grad_u[1] * dtv);
     const double zlo = xmid2 + (0.0 - xmid2) * sllod_exp(grad_u[2] * dtv);
-    vx +=
-        (x - xmid0) * grad_u[0] + (y - ylo) * grad_u[5] + (z - zlo) * grad_u[4];
+    vx += (x - xmid0) * grad_u[0] + (y - ylo) * grad_u[5] + (z - zlo) * grad_u[4];
     vy += (y - xmid1) * grad_u[1] + (z - zlo) * grad_u[3];
     vz += (z - xmid2) * grad_u[2];
 }
@@ -213,9 +222,9 @@ ATV_MD_HD inline void sllod_apply_bias(double& vx, double& vy, double& vz,
 /// One atom of the SLLOD position drift, box origin at zero. Velocities on
 /// entry and exit are peculiar. The caller removes the bias before this call
 /// and applies it again afterwards.
-ATV_MD_HD inline void sllod_nve_x(double& x, double& y, double& z, double& vx,
-                                  double& vy, double& vz, const double* h,
-                                  const double* grad_u, double dt) {
+ATV_MD_HD inline void sllod_nve_x(double& x, double& y, double& z, double& vx, double& vy, double& vz, const double* h,
+                                  const double* grad_u, double dt)
+{
     const double dthalf = 0.5 * dt;
     const double xfac0 = sllod_exp(grad_u[0] * dthalf);
     const double xfac1 = sllod_exp(grad_u[1] * dthalf);
@@ -259,18 +268,18 @@ ATV_MD_HD inline void sllod_nve_x(double& x, double& y, double& z, double& vx,
 }
 
 /// Drift in laboratory coordinates for shear.
-ATV_MD_HD inline void sllod_drift(const SllodFlow& flow, double& x, double& y,
-                                  double& z, double& vx, double& vy,
-                                  double& vz) {
-    if (flow.dir >= 3) {
+ATV_MD_HD inline void sllod_drift(const SllodFlow& flow, double& x, double& y, double& z, double& vx, double& vy,
+                                  double& vz)
+{
+    if (flow.dir >= 3)
+    {
         x += flow.dt * vx;
         y += flow.dt * vy;
         z += flow.dt * vz;
         return;
     }
     double bx, by, bz;
-    sllod_deform_bias(x, y, z, flow.h_inv, flow.h_rate, flow.h_ratelo, bx, by,
-                      bz);
+    sllod_deform_bias(x, y, z, flow.h_inv, flow.h_rate, flow.h_ratelo, bx, by, bz);
     vx -= bx;
     vy -= by;
     vz -= bz;
@@ -285,10 +294,9 @@ ATV_MD_HD inline void sllod_drift(const SllodFlow& flow, double& x, double& y,
 /// `shift` (nullable) receives the lattice translation n removed from the
 /// position; the caller adds it to the image flags (image bookkeeping), so x +
 /// H·image is unchanged by the wrap.
-ATV_MD_HD inline void sllod_pbc(double& x, double& y, double& z, double& vx,
-                                double& vy, double& vz, const double* h,
-                                const double* h_inv, const double* h_rate,
-                                int* shift = nullptr) {
+ATV_MD_HD inline void sllod_pbc(double& x, double& y, double& z, double& vx, double& vy, double& vz, const double* h,
+                                const double* h_inv, const double* h_rate, int* shift = nullptr)
+{
     double lam0 = h_inv[0] * x + h_inv[5] * y + h_inv[4] * z;
     double lam1 = h_inv[1] * y + h_inv[3] * z;
     double lam2 = h_inv[2] * z;
@@ -301,12 +309,14 @@ ATV_MD_HD inline void sllod_pbc(double& x, double& y, double& z, double& vx,
     x = h[0] * lam0 + h[5] * lam1 + h[4] * lam2;
     y = h[1] * lam1 + h[3] * lam2;
     z = h[2] * lam2;
-    if (h_rate) {
+    if (h_rate)
+    {
         vx -= n0 * h_rate[0] + n1 * h_rate[5] + n2 * h_rate[4];
         vy -= n1 * h_rate[1] + n2 * h_rate[3];
         vz -= n2 * h_rate[2];
     }
-    if (shift != nullptr) {
+    if (shift != nullptr)
+    {
         shift[0] = static_cast<int>(n0);
         shift[1] = static_cast<int>(n1);
         shift[2] = static_cast<int>(n2);
@@ -314,7 +324,8 @@ ATV_MD_HD inline void sllod_pbc(double& x, double& y, double& z, double& vx,
 }
 
 /// True while a box flip decided at end_of_step waits for pre_exchange.
-ATV_MD_HD inline bool sllod_flip_pending(const SllodFlow& flow) {
+ATV_MD_HD inline bool sllod_flip_pending(const SllodFlow& flow)
+{
     return flow.flip[0] != 0 || flow.flip[1] != 0 || flow.flip[2] != 0;
 }
 
@@ -330,7 +341,8 @@ ATV_MD_HD inline bool sllod_flip_pending(const SllodFlow& flow) {
 /// any |tilt| beyond half its box length flips, yz first (moving xz by xy), the
 /// cell stays unflipped until `sllod_apply_flip`.
 /// @return Symmetric edge origin shift (`sllod_edge_shift`) [Angstrom].
-ATV_MD_HD inline double sllod_advance_box(SllodFlow& flow, long long step) {
+ATV_MD_HD inline double sllod_advance_box(SllodFlow& flow, long long step)
+{
     double target[6];
     for (int i = 0; i < 6; ++i)
         target[i] = flow.h[i];
@@ -339,7 +351,8 @@ ATV_MD_HD inline double sllod_advance_box(SllodFlow& flow, long long step) {
         sllod_box_at(flow.h0, flow.rate, flow.dt, flow.dir, step, linear);
         target[flow.dir] = linear[flow.dir];
     }
-    if (flow.dir >= 3) {
+    if (flow.dir >= 3)
+    {
         const int i = flow.dir;
         const int idenom = i == kFlowYZ ? kFlowY : kFlowX;
         const double denom = target[idenom];
@@ -349,47 +362,51 @@ ATV_MD_HD inline double sllod_advance_box(SllodFlow& flow, long long step) {
             target[i] -= denom;
         while (target[i] * denom_inv - current < 0.0)
             target[i] += denom;
-        if (sllod_fabs(target[i] * denom_inv - 1.0 - current)
-            < sllod_fabs(target[i] * denom_inv - current))
+        if (sllod_fabs(target[i] * denom_inv - 1.0 - current) < sllod_fabs(target[i] * denom_inv - current))
             target[i] -= denom;
     }
-    const double shift =
-        sllod_edge_shift(flow.h[flow.dir], target[flow.dir], flow.dir);
+    const double shift = sllod_edge_shift(flow.h[flow.dir], target[flow.dir], flow.dir);
 
     flow.flip[0] = flow.flip[1] = flow.flip[2] = 0;
     const double xprd = target[kFlowX];
     const double yprd = target[kFlowY];
     const double xprdinv = 1.0 / xprd;
     const double yprdinv = 1.0 / yprd;
-    if (target[kFlowYZ] * yprdinv < -0.5 || target[kFlowYZ] * yprdinv > 0.5
-        || target[kFlowXZ] * xprdinv < -0.5 || target[kFlowXZ] * xprdinv > 0.5
-        || target[kFlowXY] * xprdinv < -0.5
-        || target[kFlowXY] * xprdinv > 0.5) {
+    if (target[kFlowYZ] * yprdinv < -0.5 || target[kFlowYZ] * yprdinv > 0.5 || target[kFlowXZ] * xprdinv < -0.5 ||
+        target[kFlowXZ] * xprdinv > 0.5 || target[kFlowXY] * xprdinv < -0.5 || target[kFlowXY] * xprdinv > 0.5)
+    {
         for (int k = 0; k < 6; ++k)
             flow.h_flip[k] = target[k];
         double* tf = flow.h_flip;
-        if (tf[kFlowYZ] * yprdinv < -0.5) {
+        if (tf[kFlowYZ] * yprdinv < -0.5)
+        {
             tf[kFlowYZ] += yprd;
             tf[kFlowXZ] += tf[kFlowXY];
             flow.flip[2] = 1;
-        } else if (tf[kFlowYZ] * yprdinv > 0.5) {
+        }
+        else if (tf[kFlowYZ] * yprdinv > 0.5)
+        {
             tf[kFlowYZ] -= yprd;
             tf[kFlowXZ] -= tf[kFlowXY];
             flow.flip[2] = -1;
         }
-        if (tf[kFlowXZ] * xprdinv < -0.5) {
+        if (tf[kFlowXZ] * xprdinv < -0.5)
+        {
             tf[kFlowXZ] += xprd;
             flow.flip[1] = 1;
         }
-        if (tf[kFlowXZ] * xprdinv > 0.5) {
+        if (tf[kFlowXZ] * xprdinv > 0.5)
+        {
             tf[kFlowXZ] -= xprd;
             flow.flip[1] = -1;
         }
-        if (tf[kFlowXY] * xprdinv < -0.5) {
+        if (tf[kFlowXY] * xprdinv < -0.5)
+        {
             tf[kFlowXY] += xprd;
             flow.flip[0] = 1;
         }
-        if (tf[kFlowXY] * xprdinv > 0.5) {
+        if (tf[kFlowXY] * xprdinv > 0.5)
+        {
             tf[kFlowXY] -= xprd;
             flow.flip[0] = -1;
         }
@@ -403,7 +420,8 @@ ATV_MD_HD inline double sllod_advance_box(SllodFlow& flow, long long step) {
 /// applies `sllod_image_flip` and then `sllod_pbc` to every owned atom, and
 /// finally clears `flow.flip`. The strain rate is constant, so the flip leaves
 /// `h_rate` unchanged.
-ATV_MD_HD inline void sllod_apply_flip(SllodFlow& flow) {
+ATV_MD_HD inline void sllod_apply_flip(SllodFlow& flow)
+{
     for (int k = 3; k < 6; ++k)
         flow.h[k] = flow.h_flip[k];
 }
@@ -411,16 +429,16 @@ ATV_MD_HD inline void sllod_apply_flip(SllodFlow& flow) {
 /// Image flags of one atom after a flip `{m, n, p}` = {flipxy, flipxz, flipyz}:
 /// the unwrapped position r + H·image is the same before and after the flip
 /// changes H.
-ATV_MD_HD inline void sllod_image_flip(int& xbox, int& ybox, int zbox,
-                                       const int* flip) {
+ATV_MD_HD inline void sllod_image_flip(int& xbox, int& ybox, int zbox, const int* flip)
+{
     ybox -= flip[2] * zbox;
     xbox -= flip[0] * ybox + flip[1] * zbox;
 }
 
 /// Nosé–Hoover chain masses: `Q_0 = N_f kT tau^2`, `Q_k = kT tau^2` for the
 /// outer links [eV fs^2].
-ATV_MD_HD inline void sllod_chain_masses(double* mass, int length, double ndof,
-                                         double kT, double tau) {
+ATV_MD_HD inline void sllod_chain_masses(double* mass, int length, double ndof, double kT, double tau)
+{
     for (int k = 0; k < length; ++k)
         mass[k] = (k == 0 ? ndof : 1.0) * kT * tau * tau;
 }
@@ -430,12 +448,10 @@ ATV_MD_HD inline void sllod_chain_masses(double* mass, int length, double ndof,
 /// energy) and leaves scaled by the returned factor squared, which is what the
 /// next half-step starts from.
 /// @return The peculiar-velocity scale `factor_eta`.
-ATV_MD_HD inline double sllod_nhc_half(double* eta, double* eta_dot,
-                                       const double* mass, int length,
-                                       double& kinetic, double target_twice_ke,
-                                       double kT, double dt) {
-    return nhc_half_step(eta, eta_dot, mass, length, kinetic, target_twice_ke,
-                         kT, 0.5 * dt, 1.0);
+ATV_MD_HD inline double sllod_nhc_half(double* eta, double* eta_dot, const double* mass, int length, double& kinetic,
+                                       double target_twice_ke, double kT, double dt)
+{
+    return nhc_half_step(eta, eta_dot, mass, length, kinetic, target_twice_ke, kT, 0.5 * dt, 1.0);
 }
 
 } // namespace ATV::md

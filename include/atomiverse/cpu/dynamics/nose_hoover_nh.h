@@ -14,9 +14,12 @@
 #include "atomiverse/cpu/component/integrator.h"
 #include "atomiverse/cpu/component/timestep_protocol.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Martyna-Tobias-Klein integrator with Nosé-Hoover chains.
 ///
@@ -114,7 +117,8 @@ namespace md {
 /// and `Barostat`. Compatible with `KineticEnergy` -- this component
 /// rewrites `frame.kinetic` after the second NHC update so any thermo
 /// output bound at `end_of_step @ > -40` reads the post-NPT value.
-class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
+class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider
+{
   public:
     /// @brief Construct the integrator (parameters assigned immediately).
     /// @param T_target Target temperature [run temperature units] (also ramp
@@ -131,9 +135,8 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     /// @param mpchain Baro-NHC chain length (default 3).
     /// @param couple_axis Per-axis barostat enable {x,y,z}.
     /// @param T_stop Ramp end T [run temperature units]; <0 folds to T_target (no ramp).
-    NoseHooverNH(double T_target, double tau_T, double P_target, double tau_P,
-                 double dt, double drag = 0.0, int mtchain = 3, int mpchain = 3,
-                 std::array<bool, 3> couple_axis = {true, true, true},
+    NoseHooverNH(double T_target, double tau_T, double P_target, double tau_P, double dt, double drag = 0.0,
+                 int mtchain = 3, int mpchain = 3, std::array<bool, 3> couple_axis = {true, true, true},
                  double T_stop = -1.0);
 
     /// @brief Set the temperature-ramp run span `[nfirst, nlast]` (in MD step
@@ -148,7 +151,8 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     /// @param nfirst First MD step index of the run.
     /// @param nlast  Last MD step index of the run.
     /// @return `*this`, so the call can chain before `set_integrator`.
-    NoseHooverNH& set_run_span(std::int64_t nfirst, std::int64_t nlast) {
+    NoseHooverNH& set_run_span(std::int64_t nfirst, std::int64_t nlast)
+    {
         nfirst_ = nfirst;
         nlast_ = nlast;
         return *this;
@@ -158,7 +162,8 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     /// @param on When true, average lateral pressures and force
     ///           \f$\dot\varepsilon_x=\dot\varepsilon_y\f$.
     /// @return `*this` for chaining.
-    NoseHooverNH& set_couple_xy(bool on = true) {
+    NoseHooverNH& set_couple_xy(bool on = true)
+    {
         couple_xy_ = on;
         return *this;
     }
@@ -169,7 +174,8 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     ///              P_n/nktv2p in energy/volume.
     /// @param n_surfaces Number of interfaces (default 2 for a PBC slab).
     /// @return `*this` for chaining.
-    NoseHooverNH& set_surface_tension(double gamma, int n_surfaces = 2) {
+    NoseHooverNH& set_surface_tension(double gamma, int n_surfaces = 2)
+    {
         gamma_ = gamma;
         n_surfaces_ = n_surfaces > 0 ? n_surfaces : 2;
         couple_xy_ = true;
@@ -199,9 +205,7 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     ///        thermostat, else the barostat t0 (0 before the first build).
     /// @return Thermostat target or barostat reference temperature [run temperature units].
     double reference_temperature() const { return thermostat_ ? T_live_ : t0_; }
-    const cpu::TimestepProvider* as_timestep_provider() const override {
-        return this;
-    }
+    const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @brief Published nuclear timestep [fs] (the constructor `dt`).
     double timestep() const override { return dt_; }
     /// @brief Role tag — Integrator. Although this component subsumes
@@ -213,14 +217,17 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     /// @brief Reads the virial `frame.stress` to compute the internal
     /// pressure feedback (the kinetic part is computed fresh from the
     /// current velocities).
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::end_of_step, -40)};
     }
     void build(const cpu::BuildContext& ctx) override;
-    void initialize_forces(const cpu::LaunchContext& ctx) override {
-        if (ctx.at(ATV::md::Phase::end_of_step)) {
+    void initialize_forces(const cpu::LaunchContext& ctx) override
+    {
+        if (ctx.at(ATV::md::Phase::end_of_step))
+        {
             KE_global_ = ctx.frame.meta.get(kKinetic);
             ctx.frame.meta.get(kConserved) = extended_hamiltonian(ctx);
         }
@@ -299,8 +306,7 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     double KE_global_ = 0.0; ///< 0.5 · Σ m·v² (global, eV)
 
     // Helpers --------------------------------------------------------
-    double compute_global_KE(cpu::Context& runtime, const cpu::Frame& f,
-                             int n) const;
+    double compute_global_KE(cpu::Context& runtime, const cpu::Frame& f, int n) const;
     /// @brief Per-axis kinetic energy `{KE_x, KE_y, KE_z}` [eV] from
     ///        the current velocities (MPI-reduced). Each `KE_α =
     ///        ½·Σ m·v_α²`; the trace `KE_x+KE_y+KE_z` equals the global
@@ -317,8 +323,7 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     void scale_v_by_baro(const cpu::LaunchContext& ctx, double half_dt);
     /// @param drift With no barostat, the innermost drift step: `nve_x`
     ///        follows in the same sweep. Zero for the kick alone.
-    void kick_v_by_force(const cpu::LaunchContext& ctx, double half_dt,
-                         double drift = 0.0);
+    void kick_v_by_force(const cpu::LaunchContext& ctx, double half_dt, double drift = 0.0);
     /// @brief The barostat's drift, inside the two half remaps of the cell
     ///        (without one, `kick_v_by_force` drifts).
     /// @param dt Drift step: the run step, or the innermost rRESPA step.

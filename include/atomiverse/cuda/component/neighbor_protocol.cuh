@@ -10,12 +10,15 @@
 /// sibling.
 #pragma once
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Consumer side of the neighbor-list contract. See
 ///        `cpu::NeighborConsumer` for the full semantics.
-class NeighborConsumer {
+class NeighborConsumer
+{
   public:
     virtual ~NeighborConsumer() = default;
 
@@ -26,7 +29,8 @@ class NeighborConsumer {
 
 /// @brief Supply side of the neighbor-list contract (pure tag; the
 ///        publication channel stays `Context::pair_list`).
-class NeighborProvider {
+class NeighborProvider
+{
   public:
     virtual ~NeighborProvider() = default;
 };

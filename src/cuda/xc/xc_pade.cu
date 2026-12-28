@@ -6,11 +6,15 @@
 ///        grid points.
 #include "atomiverse/cuda/xc/xc_pade.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace xc {
+namespace ATV
+{
+namespace cuda
+{
+namespace xc
+{
 
-namespace {
+namespace
+{
 
 // ── Padé coefficients ────────── Paramagnetic set.
 __device__ constexpr double a0 = 0.4581652932831429e+0;
@@ -38,15 +42,21 @@ __device__ constexpr double kRhoMin = 1.0e-12;
 __device__ constexpr double kPi = 3.14159265358979323846;
 
 /// @brief Spin-interpolation f(x), df/dx.
-__device__ __forceinline__ void spin_function(double x, double& f, double& df) {
+__device__ __forceinline__ void spin_function(double x, double& f, double& df)
+{
     const double fxfac = 1.0 / (pow(2.0, f43) - 2.0);
-    if (x <= -1.0) {
+    if (x <= -1.0)
+    {
         f = 1.0;
         df = -f43 * fxfac * pow(2.0, f13);
-    } else if (x >= 1.0) {
+    }
+    else if (x >= 1.0)
+    {
         f = 1.0;
         df = f43 * fxfac * pow(2.0, f13);
-    } else {
+    }
+    else
+    {
         const double xp = pow(1.0 + x, f43) + pow(1.0 - x, f43) - 2.0;
         f = xp * fxfac;
         df = (pow(1.0 + x, f13) - pow(1.0 - x, f13)) * fxfac * f43;
@@ -54,11 +64,11 @@ __device__ __forceinline__ void spin_function(double x, double& f, double& df) {
 }
 
 /// @brief One grid point: Padé LSD matching evaluate_xc(XCType::PADE).
-__device__ __forceinline__ void pade_lsd_point(double rho_a, double rho_b,
-                                               double& exc, double& vrho_a,
-                                               double& vrho_b) {
+__device__ __forceinline__ void pade_lsd_point(double rho_a, double rho_b, double& exc, double& vrho_a, double& vrho_b)
+{
     const double rhoab = rho_a + rho_b;
-    if (rhoab < kRhoMin) {
+    if (rhoab < kRhoMin)
+    {
         exc = 0.0;
         vrho_a = 0.0;
         vrho_b = 0.0;
@@ -84,8 +94,7 @@ __device__ __forceinline__ void pade_lsd_point(double rho_a, double rho_b,
     const double p = fa0 + (fa1 + (fa2 + fa3 * rs) * rs) * rs;
     const double q = (fb1 + (fb2 + (fb3 + fb4 * rs) * rs) * rs) * rs;
     const double dpv = fa1 + (2.0 * fa2 + 3.0 * fa3 * rs) * rs;
-    const double dq =
-        fb1 + (2.0 * fb2 + (3.0 * fb3 + 4.0 * fb4 * rs) * rs) * rs;
+    const double dq = fb1 + (2.0 * fb2 + (3.0 * fb3 + 4.0 * fb4 * rs) * rs) * rs;
     const double xp = da0 + (da1 + (da2 + da3 * rs) * rs) * rs;
     const double xq = (db1 + (db2 + (db3 + db4 * rs) * rs) * rs) * rs;
 
@@ -98,9 +107,9 @@ __device__ __forceinline__ void pade_lsd_point(double rho_a, double rho_b,
     vrho_b = dc + dx * rho_a;
 }
 
-__global__ void xc_lda_kernel(const double* __restrict__ rho_r,
-                              double* __restrict__ vxc_r,
-                              double* __restrict__ exc_r, int nr) {
+__global__ void xc_lda_kernel(const double* __restrict__ rho_r, double* __restrict__ vxc_r, double* __restrict__ exc_r,
+                              int nr)
+{
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= nr)
         return;
@@ -111,11 +120,10 @@ __global__ void xc_lda_kernel(const double* __restrict__ rho_r,
     exc_r[i] = exc;
 }
 
-__global__ void xc_lda_lsd_kernel(const double* __restrict__ rho_a,
-                                  const double* __restrict__ rho_b,
-                                  double* __restrict__ vxc_a,
-                                  double* __restrict__ vxc_b,
-                                  double* __restrict__ exc_r, int nr) {
+__global__ void xc_lda_lsd_kernel(const double* __restrict__ rho_a, const double* __restrict__ rho_b,
+                                  double* __restrict__ vxc_a, double* __restrict__ vxc_b, double* __restrict__ exc_r,
+                                  int nr)
+{
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= nr)
         return;
@@ -127,14 +135,15 @@ __global__ void xc_lda_lsd_kernel(const double* __restrict__ rho_a,
 }
 
 // Block-reduce Σ ρ·exc (unpolarized), atomic-accumulate into *acc.
-__global__ void xc_energy_kernel(const double* __restrict__ rho_r,
-                                 const double* __restrict__ exc_r, int nr,
-                                 double* __restrict__ acc) {
+__global__ void xc_energy_kernel(const double* __restrict__ rho_r, const double* __restrict__ exc_r, int nr,
+                                 double* __restrict__ acc)
+{
     __shared__ double s[256];
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     s[threadIdx.x] = (i < nr) ? rho_r[i] * exc_r[i] : 0.0;
     __syncthreads();
-    for (int stride = blockDim.x / 2; stride > 0; stride >>= 1) {
+    for (int stride = blockDim.x / 2; stride > 0; stride >>= 1)
+    {
         if (threadIdx.x < stride)
             s[threadIdx.x] += s[threadIdx.x + stride];
         __syncthreads();
@@ -144,15 +153,15 @@ __global__ void xc_energy_kernel(const double* __restrict__ rho_r,
 }
 
 // Block-reduce Σ (ρ_a+ρ_b)·exc (spin-resolved).
-__global__ void xc_energy_lsd_kernel(const double* __restrict__ rho_a,
-                                     const double* __restrict__ rho_b,
-                                     const double* __restrict__ exc_r, int nr,
-                                     double* __restrict__ acc) {
+__global__ void xc_energy_lsd_kernel(const double* __restrict__ rho_a, const double* __restrict__ rho_b,
+                                     const double* __restrict__ exc_r, int nr, double* __restrict__ acc)
+{
     __shared__ double s[256];
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     s[threadIdx.x] = (i < nr) ? (rho_a[i] + rho_b[i]) * exc_r[i] : 0.0;
     __syncthreads();
-    for (int stride = blockDim.x / 2; stride > 0; stride >>= 1) {
+    for (int stride = blockDim.x / 2; stride > 0; stride >>= 1)
+    {
         if (threadIdx.x < stride)
             s[threadIdx.x] += s[threadIdx.x + stride];
         __syncthreads();
@@ -165,8 +174,8 @@ __global__ void scale_scalar_kernel(double* x, double factor) { *x *= factor; }
 
 } // namespace
 
-void xc_lda_grid(const double* d_rho_r, double* d_vxc_r, double* d_exc_r,
-                 int nr, cudaStream_t stream) {
+void xc_lda_grid(const double* d_rho_r, double* d_vxc_r, double* d_exc_r, int nr, cudaStream_t stream)
+{
     if (nr <= 0)
         return;
     constexpr int kBlock = 256;
@@ -174,19 +183,18 @@ void xc_lda_grid(const double* d_rho_r, double* d_vxc_r, double* d_exc_r,
     xc_lda_kernel<<<grid, kBlock, 0, stream>>>(d_rho_r, d_vxc_r, d_exc_r, nr);
 }
 
-void xc_lda_grid_lsd(const double* d_rho_a, const double* d_rho_b,
-                     double* d_vxc_a, double* d_vxc_b, double* d_exc_r, int nr,
-                     cudaStream_t stream) {
+void xc_lda_grid_lsd(const double* d_rho_a, const double* d_rho_b, double* d_vxc_a, double* d_vxc_b, double* d_exc_r,
+                     int nr, cudaStream_t stream)
+{
     if (nr <= 0)
         return;
     constexpr int kBlock = 256;
     const int grid = (nr + kBlock - 1) / kBlock;
-    xc_lda_lsd_kernel<<<grid, kBlock, 0, stream>>>(d_rho_a, d_rho_b, d_vxc_a,
-                                                   d_vxc_b, d_exc_r, nr);
+    xc_lda_lsd_kernel<<<grid, kBlock, 0, stream>>>(d_rho_a, d_rho_b, d_vxc_a, d_vxc_b, d_exc_r, nr);
 }
 
-void xc_energy(const double* d_rho_r, const double* d_exc_r, int nr, double w,
-               double* d_Exc, cudaStream_t stream) {
+void xc_energy(const double* d_rho_r, const double* d_exc_r, int nr, double w, double* d_Exc, cudaStream_t stream)
+{
     cudaMemsetAsync(d_Exc, 0, sizeof(double), stream);
     if (nr <= 0)
         return;
@@ -196,16 +204,15 @@ void xc_energy(const double* d_rho_r, const double* d_exc_r, int nr, double w,
     scale_scalar_kernel<<<1, 1, 0, stream>>>(d_Exc, w);
 }
 
-void xc_energy_lsd(const double* d_rho_a, const double* d_rho_b,
-                   const double* d_exc_r, int nr, double w, double* d_Exc,
-                   cudaStream_t stream) {
+void xc_energy_lsd(const double* d_rho_a, const double* d_rho_b, const double* d_exc_r, int nr, double w, double* d_Exc,
+                   cudaStream_t stream)
+{
     cudaMemsetAsync(d_Exc, 0, sizeof(double), stream);
     if (nr <= 0)
         return;
     constexpr int kBlock = 256;
     const int grid = (nr + kBlock - 1) / kBlock;
-    xc_energy_lsd_kernel<<<grid, kBlock, 0, stream>>>(d_rho_a, d_rho_b, d_exc_r,
-                                                      nr, d_Exc);
+    xc_energy_lsd_kernel<<<grid, kBlock, 0, stream>>>(d_rho_a, d_rho_b, d_exc_r, nr, d_Exc);
     scale_scalar_kernel<<<1, 1, 0, stream>>>(d_Exc, w);
 }
 

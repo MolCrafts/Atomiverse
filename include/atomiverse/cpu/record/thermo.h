@@ -11,8 +11,10 @@
 #include "atomiverse/core/thermo_style.h"
 #include "atomiverse/cpu/component/recorder.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Thermodynamic output recorder component (CPU backend).
 ///
@@ -33,7 +35,8 @@ namespace cpu {
 /// state whatever the cadence. No step prints twice within a run. The cadence
 /// is applied here, not by the Runtime's `frequency()` gate, because the
 /// last-step line falls off cadence.
-class Thermo : public cpu::Recorder {
+class Thermo : public cpu::Recorder
+{
   public:
     /// @param freq Print cadence [steps]; 0 prints the first and last step of
     ///        each run only.

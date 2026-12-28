@@ -14,27 +14,32 @@
 #include <omp.h>
 #endif
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
-Deform::Deform(Mode mode, double rate, double dt, int axis)
-    : mode_(mode), rate_(rate), dt_(dt), axis_(axis) {}
+Deform::Deform(Mode mode, double rate, double dt, int axis) : mode_(mode), rate_(rate), dt_(dt), axis_(axis) {}
 
-void Deform::build(const BuildContext& /*ctx*/) {
+void Deform::build(const BuildContext& /*ctx*/)
+{
     // Re-arm the activation snapshot. L0_ is captured on the next launch() so a
     // rebuilt driver references strain to the box at that point.
     origin_step_ = -1;
     L0_ = 0.0;
 }
 
-void Deform::launch(const cpu::LaunchContext& ctx) {
+void Deform::launch(const cpu::LaunchContext& ctx)
+{
     auto& f = ctx.frame;
 
     // Snapshot the deformed-axis reference length on the first launch. Strain
     // is referenced to the box edge at Deform activation, not the
     // simulation-initial box.
-    if (origin_step_ < 0) {
+    if (origin_step_ < 0)
+    {
         L0_ = f.box.length(axis_);
         origin_step_ = ctx.step;
     }
@@ -42,12 +47,12 @@ void Deform::launch(const cpu::LaunchContext& ctx) {
     // Elapsed time since activation. The target is set FOR the current
     // step, so after the launch at step s the box reflects (s - origin + 1)
     // integrated steps, the elapsed time at the step end.
-    const double t_elapsed =
-        static_cast<double>(ctx.step - origin_step_ + 1) * dt_;
+    const double t_elapsed = static_cast<double>(ctx.step - origin_step_ + 1) * dt_;
 
     // Target edge length for the deformed axis.
     double L_target;
-    switch (mode_) {
+    switch (mode_)
+    {
     case Mode::erate:
         // Engineering strain: L = L0*(1 + R*t).
         L_target = L0_ * (1.0 + rate_ * t_elapsed);
@@ -82,7 +87,8 @@ void Deform::launch(const cpu::LaunchContext& ctx) {
     // Resolve only the deformed axis's column -- matches the original
     // single-array selection (never resolve all three just to pick one).
     StorageReal* __restrict coord;
-    switch (axis_) {
+    switch (axis_)
+    {
     case 0:
         coord = f.span(kAtom_x);
         break;
@@ -94,7 +100,8 @@ void Deform::launch(const cpu::LaunchContext& ctx) {
         break;
     }
 #pragma omp parallel for schedule(static)
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         coord[i] *= scale;
     }
 
@@ -105,9 +112,11 @@ void Deform::launch(const cpu::LaunchContext& ctx) {
     // omitted — the owner rank applies it; the next forward halo propagates the
     // result.
     const int n_total = force_count(ctx);
-    if (n_total > n) {
+    if (n_total > n)
+    {
 #pragma omp parallel for schedule(static)
-        for (int i = n; i < n_total; ++i) {
+        for (int i = n; i < n_total; ++i)
+        {
             coord[i] *= scale;
         }
     }

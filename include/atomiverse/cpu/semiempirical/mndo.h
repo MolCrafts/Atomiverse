@@ -9,9 +9,12 @@
 #include "atomiverse/cpu/semiempirical/nddo_method.h"
 #include "atomiverse/semiempirical/nddo_result.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
 
 using MNDOResult = ATV::semiempirical::NDDOResult;
 
@@ -22,7 +25,8 @@ using MNDOResult = ATV::semiempirical::NDDOResult;
 /// Same public shape as `AM1`: parameters as members, `calc_energy` / `calc_forces` on a
 /// Frame, and `cpu::QmEvaluator` for multiscale couplings (no embedding path).
 /// The self-consistency loop is `NddoMethod`.
-class MNDO : public NddoMethod, public cpu::QmEvaluator {
+class MNDO : public NddoMethod, public cpu::QmEvaluator
+{
   public:
     const int charge;
     const int multiplicity;
@@ -36,8 +40,8 @@ class MNDO : public NddoMethod, public cpu::QmEvaluator {
     /// @param max_iter SCF iteration cap (dimensionless).
     /// @param density_tol Density residual tolerance (dimensionless).
     /// @param energy_tol Energy residual tolerance [eV].
-    explicit MNDO(int charge = 0, int multiplicity = 1, int max_iter = 200,
-                  double density_tol = 1.0e-8, double energy_tol = 1.0e-10);
+    explicit MNDO(int charge = 0, int multiplicity = 1, int max_iter = 200, double density_tol = 1.0e-8,
+                  double energy_tol = 1.0e-10);
     ~MNDO();
     MNDO(MNDO&&);
     MNDO& operator=(MNDO&&) = delete;
@@ -86,8 +90,7 @@ class MNDO : public NddoMethod, public cpu::QmEvaluator {
     /// @param forces_requested Also compute analytic forces.
     /// @param accumulate true → `+=` energy/forces; false → `=`. Charges
     ///        always overwrite.
-    void publish(cpu::Frame& frame, bool forces_requested,
-                 bool accumulate) override;
+    void publish(cpu::Frame& frame, bool forces_requested, bool accumulate) override;
 
   private:
     void sync_engine_();

@@ -12,7 +12,8 @@
 
 #include "atomiverse/core/lj_type_coeff.h"
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief Resolved coefficients of one ordered type pair (i, j).
 ///
@@ -21,7 +22,8 @@ namespace ATV {
 /// Class2 uses inverse ninth powers for the repulsive terms and the 9-6
 /// prefactors (18, 18, 2, 3) in place of (48, 24, 4, 4).
 /// The r⁻⁴ term is evaluated by `r4_attraction` for r² < r4_cutsq.
-struct LJPairCoeff {
+struct LJPairCoeff
+{
     double epsilon = 0.0;   ///< Resolved well depth ε_ij [eV].
     double sigma = 0.0;     ///< Resolved length σ_ij [Å].
     double cut_lj = 0.0;    ///< Resolved LJ cutoff [Å]; 0 = no LJ site.
@@ -40,7 +42,8 @@ struct LJPairCoeff {
 /// @brief Energy and pair force of one r⁻⁴ interaction.
 /// @tparam T Arithmetic type of the evaluating kernel.
 template <typename T>
-struct R4Term {
+struct R4Term
+{
     T energy; ///< U(r) [eV].
     T fpair;  ///< −(dU/dr)/r [eV/Å²]: F_i = fpair · (x_i − x_j).
 };
@@ -66,7 +69,8 @@ struct R4Term {
 /// @param e0 5 S σ⁴ / r_c⁴ [eV] (`LJPairCoeff::r4_e0`).
 /// @return Energy [eV] and pair force −(dU/dr)/r [eV/Å²].
 template <typename T>
-ATV_LJ_TABLE_HD inline R4Term<T> r4_attraction(T r2, T a, T rc5inv, T e0) {
+ATV_LJ_TABLE_HD inline R4Term<T> r4_attraction(T r2, T a, T rc5inv, T e0)
+{
     const T r2inv = T(1) / r2;
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     const T rinv = rsqrt(r2);
@@ -87,7 +91,8 @@ ATV_LJ_TABLE_HD inline R4Term<T> r4_attraction(T r2, T a, T rc5inv, T e0) {
 /// With V the cell volume, the correction energy is `energy / V` and each
 /// diagonal virial component gains `virial / V`, so the pressure gains
 /// `virial / V²`.
-struct LJTail {
+struct LJTail
+{
     double energy = 0.0; ///< Σ etail_ij [eV·Å³].
     double virial = 0.0; ///< Σ ptail_ij [eV·Å³].
 };
@@ -102,8 +107,7 @@ struct LJTail {
 /// @param n_j Global count of type j atoms [dimensionless].
 /// @return The pair's prefactors; summed over ordered (i, j) they give the
 ///         total (off-diagonal pairs counted twice).
-LJTail lj_tail_pair(double epsilon, double sigma, double cut_lj, double n_i,
-                    double n_j);
+LJTail lj_tail_pair(double epsilon, double sigma, double cut_lj, double n_i, double n_j);
 
 /// @brief Typed LJ coefficient table with every type pair resolved.
 ///
@@ -116,7 +120,8 @@ LJTail lj_tail_pair(double epsilon, double sigma, double cut_lj, double n_i,
 ///   in has ε = 0 and cutoff 0;
 /// - lj1..lj4, cut_ljsq and, when shifted, offset. r⁻⁴ rows land on their own
 /// pairs only. Later rows override earlier ones.
-class LJTypeTable {
+class LJTypeTable
+{
   public:
     /// @brief Validate and store the LJ rows.
     /// @param coeffs LJ rows; must not be empty.
@@ -169,9 +174,7 @@ class LJTypeTable {
     /// @param i First type, 0 ≤ i < n_types().
     /// @param j Second type, 0 ≤ j < n_types().
     /// @return The pair record.
-    const LJPairCoeff& operator()(int i, int j) const {
-        return pairs_[static_cast<std::size_t>(i) * n_types_ + j];
-    }
+    const LJPairCoeff& operator()(int i, int j) const { return pairs_[static_cast<std::size_t>(i) * n_types_ + j]; }
 
     /// @brief Row-major n_types() × n_types() pair records after `build`.
     /// @return The flattened table.

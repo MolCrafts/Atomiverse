@@ -14,9 +14,12 @@
 #include "atomiverse/cpu/replica/replica_expansion.h"
 #include "atomiverse/cpu/replica/replica_set.h"
 
-namespace ATV {
-namespace cpu {
-namespace path {
+namespace ATV
+{
+namespace cpu
+{
+namespace path
+{
 
 /// @brief Hamiltonian REMD: outer exchange loop + per-replica MD programs.
 ///
@@ -40,7 +43,8 @@ namespace path {
 /// So `HRemd` attaches a CSVR thermostat (Bussi–Donadio–Parrinello, *J. Chem.
 /// Phys.* **126**, 014101 (2007)) at `temperature` to every replica;
 /// `thermostat_tau` is its coupling time.
-class HRemd {
+class HRemd
+{
   public:
     /// @brief Distinct λ values, size ≥ 2.
     std::vector<double> lambdas;
@@ -66,9 +70,8 @@ class HRemd {
     /// @param dt Nested MD timestep [style time].
     /// @param steps_per_exchange Nested MD steps between exchanges (≥ 1).
     /// @param seed Master RNG seed.
-    explicit HRemd(std::vector<double> lambdas, double temperature = 300.0,
-                   double dt = 1.0, int steps_per_exchange = 10,
-                   std::uint64_t seed = 1);
+    explicit HRemd(std::vector<double> lambdas, double temperature = 300.0, double dt = 1.0,
+                   int steps_per_exchange = 10, std::uint64_t seed = 1);
 
     /// @brief Program builder: register forces for one λ (e.g. PairLJSoft).
     using ProgramBuilder = void (*)(cpu::md::MD& md, double lambda, void* user);
@@ -78,8 +81,7 @@ class HRemd {
     void set_program_builder(ProgramBuilder builder, void* user = nullptr);
 
     /// @brief Required potential U(λ) on any replica in run energy units.
-    using EnergyFn = double (*)(const cpu::Frame& frame, double lambda,
-                                void* user);
+    using EnergyFn = double (*)(const cpu::Frame& frame, double lambda, void* user);
     /// @brief Supply the same Hamiltonian as the program builder.
     /// @param fn Evaluator for both local and exchanged coordinates.
     /// @param user Borrowed callback data, valid throughout all runs.

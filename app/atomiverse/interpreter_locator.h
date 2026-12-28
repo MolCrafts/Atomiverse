@@ -22,11 +22,14 @@
 
 #include <string>
 
-namespace ATV {
-namespace app {
+namespace ATV
+{
+namespace app
+{
 
 /// @brief Resolves which Python interpreter the launcher embeds.
-class InterpreterLocator {
+class InterpreterLocator
+{
   public:
     /// @brief Production resolution: reads `ATV_PYTHON` and `PATH` from
     ///        the environment.
@@ -50,8 +53,7 @@ class InterpreterLocator {
     /// @param built_major_minor "MAJOR.MINOR" this binary was built against.
     /// @throws std::runtime_error naming BOTH versions and the ATV_PYTHON
     ///         hint when they differ.
-    static void check_abi(const std::string& probed_major_minor,
-                          const std::string& built_major_minor);
+    static void check_abi(const std::string& probed_major_minor, const std::string& built_major_minor);
 
   private:
     std::string executable_;

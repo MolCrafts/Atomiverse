@@ -10,7 +10,8 @@
 /// It is a **policy**. This header is the vocabulary it is written in.
 #pragma once
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief What a criterion says after an iteration. Ordered by severity.
 ///
@@ -18,18 +19,15 @@ namespace ATV {
 /// Composition belongs to the backend's criterion contract: CPU requires all
 /// declared convergence requirements on all ranks, while stop-only guards are
 /// neutral. The numeric ordering remains available to severity-based callers.
-enum class Verdict {
-    Continue = 0, ///< Keep looping.
-    Converged =
-        1, ///< Terminate — successfully. The answer is the current state.
-    Stop =
-        2 ///< Terminate — without success (budget, NaN, wall clock, interrupt).
+enum class Verdict
+{
+    Continue = 0,  ///< Keep looping.
+    Converged = 1, ///< Terminate — successfully. The answer is the current state.
+    Stop = 2       ///< Terminate — without success (budget, NaN, wall clock, interrupt).
 };
 
 /// @brief The most severe of two verdicts.
-constexpr Verdict worse_of(Verdict a, Verdict b) {
-    return (static_cast<int>(a) >= static_cast<int>(b)) ? a : b;
-}
+constexpr Verdict worse_of(Verdict a, Verdict b) { return (static_cast<int>(a) >= static_cast<int>(b)) ? a : b; }
 
 /// @brief What becomes of the iteration just executed. **Not a termination.**
 ///
@@ -47,8 +45,9 @@ constexpr Verdict worse_of(Verdict a, Verdict b) {
 /// Metropolis is one implementation of the second. Nothing about it is Monte-Carlo-
 /// specific from the loop's point of view — a rejected iteration is a rejected
 /// iteration.
-enum class Outcome {
-    Commit, ///< Keep the iteration's work. The default when no policy is attached.
+enum class Outcome
+{
+    Commit,  ///< Keep the iteration's work. The default when no policy is attached.
     Rollback ///< Discard it and restore the pre-iteration state.
 };
 
@@ -67,16 +66,15 @@ enum class Outcome {
 /// Fields not written this iteration keep their previous value; `has_displacement` says
 /// whether the displacement pair is meaningful yet (it is not, on iteration 0, when
 /// there is no previous geometry to difference against).
-struct ConvergenceMetrics {
-    double energy = 0.0;    ///< Total energy [eV].
-    double max_force = 0.0; ///< Max atomic force magnitude [eV/Å].
-    double rms_force = 0.0; ///< RMS force [eV/Å].
-    double max_displacement =
-        0.0; ///< Max displacement since last iteration [Å].
+struct ConvergenceMetrics
+{
+    double energy = 0.0;           ///< Total energy [eV].
+    double max_force = 0.0;        ///< Max atomic force magnitude [eV/Å].
+    double rms_force = 0.0;        ///< RMS force [eV/Å].
+    double max_displacement = 0.0; ///< Max displacement since last iteration [Å].
     double rms_displacement = 0.0; ///< RMS displacement [Å].
     double energy_change = 0.0;    ///< |ΔE| since last iteration [eV].
-    bool has_displacement =
-        false; ///< False on iteration 0 / after a migration reset.
+    bool has_displacement = false; ///< False on iteration 0 / after a migration reset.
 
     /// @brief Fraction of coupled replicas that have met their criterion, in [0,1].
     ///

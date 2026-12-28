@@ -41,49 +41,55 @@
 #include "atomiverse/cpu/frame/input_snapshot.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 class NeighborProvider;
 class DriverNode;
 
-namespace md {
-namespace mpi {
+namespace md
+{
+namespace mpi
+{
 struct DomainDecomposition;
 } // namespace mpi
 } // namespace md
 
 /// @brief Owned heap bytes of one rank, by declared profile category.
-struct ComponentMemory {
+struct ComponentMemory
+{
     /// Components' `memory_bytes()` by `profile_category()` [bytes].
-    std::array<std::size_t, static_cast<std::size_t>(ProfileCategory::kCount)>
-        by_category{};
+    std::array<std::size_t, static_cast<std::size_t>(ProfileCategory::kCount)> by_category{};
     std::size_t atoms = 0;  ///< per-atom block (columns + topology) [bytes]
     std::size_t domain = 0; ///< tag→local map + ghost-tag list [bytes]
 };
 
 /// @brief CPU loop runtime -- lifecycle manager + Plan dispatcher.
-class Runtime {
+class Runtime
+{
   public:
     class ScopedPlan;
     class ScopedFrame;
     /// Protect a synchronous callback, including criterion/outcome polling.
-    class DispatchScope {
+    class DispatchScope
+    {
       public:
         explicit DispatchScope(Runtime* runtime)
-            : runtime_(runtime),
-              flag_(runtime ? &runtime->dispatch_active_ : nullptr),
-              saved_(flag_ && *flag_), exceptions_(std::uncaught_exceptions()) {
+            : runtime_(runtime), flag_(runtime ? &runtime->dispatch_active_ : nullptr), saved_(flag_ && *flag_),
+              exceptions_(std::uncaught_exceptions())
+        {
             if (flag_)
                 *flag_ = true;
         }
-        ~DispatchScope() {
+        ~DispatchScope()
+        {
             if (flag_)
                 *flag_ = saved_;
             // Nested dispatch first unwinds its borrowed plan/window. Destroy
             // only after the outermost callback has left all component stacks.
-            if (runtime_ && runtime_->driver_owned_ && !saved_
-                && std::uncaught_exceptions() > exceptions_)
+            if (runtime_ && runtime_->driver_owned_ && !saved_ && std::uncaught_exceptions() > exceptions_)
                 runtime_->unwind_failed_run();
         }
         DispatchScope(const DispatchScope&) = delete;
@@ -97,10 +103,9 @@ class Runtime {
     };
     /// Shared by the tree: structural edits are only legal between dispatches.
     const bool& dispatch_active() const { return dispatch_active_; }
-    EvaluationTransaction& evaluation_transaction() noexcept {
-        return evaluation_history_;
-    }
-    void invalidate_plan() {
+    EvaluationTransaction& evaluation_transaction() noexcept { return evaluation_history_; }
+    void invalidate_plan()
+    {
         contracts_ready_ = false;
         forces_ready_ = false;
     }
@@ -152,9 +157,7 @@ class Runtime {
     void final_output(BigInt step_idx);
     /// Workflow of the plan executing now (the nested plan inside a
     /// `ScopedPlan`); `Evaluate` when none is bound.
-    PhaseKind active_kind() const {
-        return plan_ ? plan_->kind : PhaseKind::Evaluate;
-    }
+    PhaseKind active_kind() const { return plan_ ? plan_->kind : PhaseKind::Evaluate; }
 
     // ── Nested plans: a sub-driver runs its own Plan on THIS runtime ──────────
     void build_plan(const Plan<cpu::Component>& plan);
@@ -164,7 +167,8 @@ class Runtime {
     /// @brief Re-run only the bindings of a single phase (line-search trials).
     /// @tparam PhaseEnum The workflow Phase enum this runtime's Plan was compiled from.
     template <typename PhaseEnum>
-    void run_stage(PhaseEnum phase, BigInt step_idx) {
+    void run_stage(PhaseEnum phase, BigInt step_idx)
+    {
         run_slot_(ATV::slot_of(phase), step_idx);
     }
 
@@ -177,7 +181,8 @@ class Runtime {
     /// @brief End of a run: every asynchronous capture is consumed before
     ///        the driver reports success; a consumer failure is thrown here
     ///        (once) if the run has not raised it yet.
-    void drain_capture() {
+    void drain_capture()
+    {
         DispatchScope dispatch(this);
         capture_->drain(/*raise=*/true);
     }
@@ -227,9 +232,7 @@ class Runtime {
     /// @brief Select what the profile records and clear its samples
     ///        (sites stay; the level sticks across runs).
     /// @param level New level.
-    void enable_profiling(ProfileLevel level) {
-        device_.enable_profiling(level);
-    }
+    void enable_profiling(ProfileLevel level) { device_.enable_profiling(level); }
 
     /// @brief Adopt an externally-owned DomainDecomposition (before `init()`).
     /// Out-of-line: the unique_ptr is destroyed where DomainDecomposition is complete.
@@ -239,9 +242,7 @@ class Runtime {
     std::unique_ptr<md::mpi::DomainDecomposition> release_dd();
 
     /// @brief Run serially on a full-replica frame even under multi-rank MPI.
-    void set_serial_on_replica() noexcept {
-        context_.exec.serial_on_replica = true;
-    }
+    void set_serial_on_replica() noexcept { context_.exec.serial_on_replica = true; }
 
   private:
     bool failed_ = false;
@@ -251,7 +252,8 @@ class Runtime {
 
     /// @brief NeighborProvider cache for Verlet / linear `ctx.md.comm` dispatch.
     ///        Halo adapters are not cached; Runtime calls one `Comm*`.
-    struct VerletComm {
+    struct VerletComm
+    {
         cpu::NeighborProvider* neighbor = nullptr;
         cpu::Component* neighbor_comp = nullptr;
         int neighbor_slot = -1;
@@ -316,7 +318,8 @@ class Runtime {
     std::vector<std::vector<int>> respa_op_level_;
     /// Per-level potential energy accumulators and virial (the per-atom
     /// level forces are Frame columns `respa_f<k>` that travel with rows).
-    struct RespaLevel {
+    struct RespaLevel
+    {
         std::vector<double> energy;
         std::array<double, 6> stress{};
     };
@@ -332,13 +335,11 @@ class Runtime {
     void launch_op_(std::size_t slot, std::size_t op, BigInt step_idx);
     /// @param respa_level When >= 0, launch only the ops `respa_op_level_`
     ///        places on this level (or on every level).
-    void walk_slot_(int phase, BigInt step_idx, bool skip_engine,
-                    int respa_level = -1);
+    void walk_slot_(int phase, BigInt step_idx, bool skip_engine, int respa_level = -1);
     /// One `setup_output` (`final = false`) or `final_output` pass over the
     /// plan's components at its end-of-iteration slot.
     void output_pass_(BigInt step_idx, bool final);
-    void launch_engine_(cpu::Component* c, int slot, int op, int phase,
-                        BigInt step_idx);
+    void launch_engine_(cpu::Component* c, int slot, int op, int phase, BigInt step_idx);
     void release_component_(cpu::Component* component);
     void refresh_plan_(BigInt step_idx = 0);
     bool dispatch_active_ = false;
@@ -355,7 +356,8 @@ class Runtime {
     // `alive` and `node` are captured when the object is taken in, so a
     // borrowed component destroyed before its driver is released without
     // being called into (no destroy(), no nested_node()).
-    struct ComponentUse {
+    struct ComponentUse
+    {
         std::size_t users = 0;
         std::shared_ptr<const bool> alive;
         cpu::DriverNode* node = nullptr;
@@ -380,8 +382,7 @@ class Runtime {
     /// Per-thread force accumulators shared by every threaded kernel; reduced
     /// once per slot walk (`flush_chunk_forces_`). Heap-held for the same
     /// address-stability reason as `capture_`.
-    std::unique_ptr<md::ChunkForces> chunk_forces_ =
-        std::make_unique<md::ChunkForces>();
+    std::unique_ptr<md::ChunkForces> chunk_forces_ = std::make_unique<md::ChunkForces>();
 
     /// Per-slot, per-op profile sites, precomputed in `refresh_plan_()` so
     /// the hot `step()` loop never asks a component for its name or
@@ -393,7 +394,8 @@ class Runtime {
     /// re-registered only for an op whose component changed (a mount, or a
     /// new plan at a reused address). `ScopedPlan` lends `handles` to
     /// `op_handle_` while the plan is active.
-    struct NestedSites {
+    struct NestedSites
+    {
         const Plan<cpu::Component>* plan = nullptr;
         std::vector<std::vector<const cpu::Component*>> components;
         std::vector<std::vector<SiteId>> handles;
@@ -424,26 +426,26 @@ class Runtime {
 
 /// A fixed-unit numerical child borrows the same services on a converted
 /// private Frame. Domain ownership and the parent frame's buffers stay intact.
-class Runtime::ScopedFrame {
+class Runtime::ScopedFrame
+{
     Runtime& runtime_;
     Frame* saved_;
     units::UnitSystem saved_units_;
     const units::UnitSystem* inherited_;
 
   public:
-    ScopedFrame(
-        Runtime& runtime, Frame& frame,
-        const units::UnitSystem& prepared = units::UnitSystem::electronic())
-        : runtime_(runtime), saved_(runtime.frame_),
-          saved_units_(std::move(runtime.context_.units)),
-          inherited_(runtime.context_.exec.inherited_units) {
+    ScopedFrame(Runtime& runtime, Frame& frame, const units::UnitSystem& prepared = units::UnitSystem::electronic())
+        : runtime_(runtime), saved_(runtime.frame_), saved_units_(std::move(runtime.context_.units)),
+          inherited_(runtime.context_.exec.inherited_units)
+    {
         if (!inherited_)
             runtime_.context_.exec.inherited_units = &saved_units_;
         runtime_.context_.units = prepared;
         runtime_.context_.units.dielectric = saved_units_.dielectric;
         runtime_.frame_ = &frame;
     }
-    ~ScopedFrame() {
+    ~ScopedFrame()
+    {
         runtime_.frame_ = saved_;
         runtime_.context_.units = std::move(saved_units_);
         runtime_.context_.exec.inherited_units = inherited_;
@@ -453,10 +455,10 @@ class Runtime::ScopedFrame {
 };
 
 /// Active-plan lifetime for a nested loop. Domain ownership remains shared.
-class Runtime::ScopedPlan {
+class Runtime::ScopedPlan
+{
   public:
-    ScopedPlan(Runtime& runtime, const Plan<cpu::Component>& plan,
-               BigInt step_idx = 0);
+    ScopedPlan(Runtime& runtime, const Plan<cpu::Component>& plan, BigInt step_idx = 0);
     ~ScopedPlan();
     ScopedPlan(const ScopedPlan&) = delete;
     ScopedPlan& operator=(const ScopedPlan&) = delete;

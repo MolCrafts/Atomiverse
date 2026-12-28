@@ -3,7 +3,8 @@
 #include "atomiverse/cuda/minimize/conv_check.cuh"
 #include "cuda/minimize/image_flag_helpers.h"
 
-TEST(ConvCheck, MeasureKeepsPreviousEnergyAcrossTraceEviction) {
+TEST(ConvCheck, MeasureKeepsPreviousEnergyAcrossTraceEviction)
+{
     using namespace ATV;
     auto host = atv_test::minimize::edge_atom(5);
     atv_test::minimize::EdgeDevice device(host);
@@ -19,11 +20,9 @@ TEST(ConvCheck, MeasureKeepsPreviousEnergyAcrossTraceEviction) {
     EXPECT_DOUBLE_EQ(metrics.energy_change, 1e30);
     // EdgeDevice uploads one unit along x. Single-word columns truncate
     // the fractional tick, whereas FP64 retains it in the residual word.
-    constexpr double force =
-        cuda::kPrecisionMode == cuda::PrecisionMode::Double
-            ? 1.0
-            : static_cast<long long>(cuda::kForceFixedScale)
-                  / cuda::kForceFixedScale;
+    constexpr double force = cuda::kPrecisionMode == cuda::PrecisionMode::Double
+                                 ? 1.0
+                                 : static_cast<long long>(cuda::kForceFixedScale) / cuda::kForceFixedScale;
     EXPECT_DOUBLE_EQ(metrics.max_force, force);
     EXPECT_DOUBLE_EQ(metrics.rms_force, std::sqrt(force * force / 3));
     EXPECT_FALSE(metrics.has_displacement);

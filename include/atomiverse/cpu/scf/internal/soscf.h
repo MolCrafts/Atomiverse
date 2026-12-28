@@ -42,15 +42,20 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief CIAH second-order SCF stepper: owns the Davidson subspace budget,
 ///        the trust-region state and the cached dense working-dimension ERI;
 ///        `step()` rotates the wired MO coefficients in place.
-class SOSCFStepper {
+class SOSCFStepper
+{
   public:
     /// @brief Wire the stepper to the method driver's iteration state.
     /// @param restricted True drives the single (α) closed-shell channel
@@ -79,13 +84,10 @@ class SOSCFStepper {
     ///        (dimensionless); the solve returns its best Ritz pair at the
     ///        budget (co-iteration, not failure).
     /// @param trust_radius Initial trust radius on ‖κ‖₂ (dimensionless).
-    SOSCFStepper(bool restricted, const internal::IntegralView& ints,
-                 const int& n_alpha, const int& n_beta, const RealMatrix& Hcore,
-                 const double& v_nuc, const RealMatrix& F_alpha,
-                 const RealMatrix& F_beta, const RealMatrix& P_alpha,
-                 const RealMatrix& P_beta, RealMatrix& C_alpha,
-                 RealMatrix& C_beta, RealVector& eig_alpha,
-                 RealVector& eig_beta, int max_micro, double trust_radius);
+    SOSCFStepper(bool restricted, const internal::IntegralView& ints, const int& n_alpha, const int& n_beta,
+                 const RealMatrix& Hcore, const double& v_nuc, const RealMatrix& F_alpha, const RealMatrix& F_beta,
+                 const RealMatrix& P_alpha, const RealMatrix& P_beta, RealMatrix& C_alpha, RealMatrix& C_beta,
+                 RealVector& eig_alpha, RealVector& eig_beta, int max_micro, double trust_radius);
 
     /// @brief Per-run reset: drop the cached ERI tensor, restore the initial
     ///        trust radius, clear the accepted-energy history.
@@ -133,7 +135,8 @@ class SOSCFStepper {
     int macro_steps() const { return macro_steps_; }
 
     /// @brief One eigenpair of the augmented Hessian [[0, gᵀ], [g, H]].
-    struct AugmentedRoot {
+    struct AugmentedRoot
+    {
         double lambda = 0.0; ///< Lowest eigenvalue [Hartree].
         RealVector x;        ///< Unit-norm eigenvector, length 1 + n
                              ///< (dimensionless; x(0) is the scalar row).
@@ -152,10 +155,9 @@ class SOSCFStepper {
     ///        pair is returned (CIAH co-iteration semantics, no throw).
     /// @return Lowest eigenpair (λ, x) with ‖x‖₂ = 1.
     /// @throws std::invalid_argument when g and h_diag lengths differ.
-    static AugmentedRoot augmented_hessian_root(
-        const RealVector& g,
-        const std::function<RealVector(const RealVector&)>& h_op,
-        const RealVector& h_diag, int max_iter);
+    static AugmentedRoot augmented_hessian_root(const RealVector& g,
+                                                const std::function<RealVector(const RealVector&)>& h_op,
+                                                const RealVector& h_diag, int max_iter);
 
     /// @brief Orthogonal exponential of an antisymmetric generator by
     ///        scaling-and-squaring + Taylor series (deterministic; exact
@@ -176,18 +178,16 @@ class SOSCFStepper {
     ///        tensor (same reshape/dot pattern as
     ///        `OrbitalHessian::transform_block_`); used for the five
     ///        unrestricted occ-virt blocks.
-    static xt::xtensor<double, 4> mo_transform_(
-        const xt::xtensor<double, 4>& eri_ao, const xt::xtensor<double, 2>& C0,
-        const xt::xtensor<double, 2>& C1, const xt::xtensor<double, 2>& C2,
-        const xt::xtensor<double, 2>& C3);
+    static xt::xtensor<double, 4> mo_transform_(const xt::xtensor<double, 4>& eri_ao, const xt::xtensor<double, 2>& C0,
+                                                const xt::xtensor<double, 2>& C1, const xt::xtensor<double, 2>& C2,
+                                                const xt::xtensor<double, 2>& C3);
 
     /// @brief Apply exp(κ) to one channel: build the full antisymmetric
     ///        generator from the occ-virt amplitudes and rotate C in place.
     /// @param kappa Occ-virt amplitudes, virtual-major (dimensionless).
     /// @param n_occ Occupied count of the channel.
     /// @param C MO coefficients, rotated in place.
-    static void rotate_channel_(const RealVector& kappa, int n_occ,
-                                RealMatrix& C);
+    static void rotate_channel_(const RealVector& kappa, int n_occ, RealMatrix& C);
 
     bool restricted_;             ///< Closed-shell (single channel) mode.
     internal::IntegralView ints_; ///< Integral workspace (ERI source).

@@ -10,7 +10,8 @@
 
 using ATV::cpu::gpw::MixStage;
 
-TEST(MixStage, DefaultBindingsTargetMixPhase) {
+TEST(MixStage, DefaultBindingsTargetMixPhase)
+{
     bool skip = false;
     auto nop = []() {};
     MixStage stage(nop, skip);
@@ -20,7 +21,8 @@ TEST(MixStage, DefaultBindingsTargetMixPhase) {
     EXPECT_EQ(bindings[0].phase, ATV::slot_of(ATV::gpw::Phase::mix));
 }
 
-TEST(MixStage, NameIsGpwMixStage) {
+TEST(MixStage, NameIsGpwMixStage)
+{
     bool skip = false;
     auto nop = []() {};
     MixStage stage(nop, skip);

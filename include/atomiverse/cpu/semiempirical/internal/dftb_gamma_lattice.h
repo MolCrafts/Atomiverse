@@ -69,13 +69,18 @@
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/longrange/ewald_sum.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
+namespace internal
+{
 
 /// @brief Dense geometry-fixed SCC charge kernel \f$\gamma_{AB}\f$ [eV].
-class GammaLattice {
+class GammaLattice
+{
   public:
     /// @brief Build \f$\gamma\f$ for one geometry.
     /// @param n_at         Atom count (> 0).
@@ -93,30 +98,25 @@ class GammaLattice {
     ///         accuracy outside (0, 1).
     /// @throws std::runtime_error when @p periodic and the cell has
     ///         non-positive volume.
-    GammaLattice(int n_at, const double* u_eV, const double* x, const double* y,
-                 const double* z, const cpu::Box& box, bool periodic,
-                 double real_cutoff, double accuracy);
+    GammaLattice(int n_at, const double* u_eV, const double* x, const double* y, const double* z, const cpu::Box& box,
+                 bool periodic, double real_cutoff, double accuracy);
 
     /// Periodic point charges in atomic units, with no onsite or screening.
     GammaLattice(int atoms, double cutoff_bohr, double accuracy);
-    void refresh_points(const double* x, const double* y, const double* z,
-                        const Box& box);
+    void refresh_points(const double* x, const double* y, const double* z, const Box& box);
 
     /// @brief Atom count.
     int size() const noexcept { return n_; }
 
     /// @brief \f$\gamma_{AB}\f$ [eV].
-    double pair(int a, int b) const {
-        return g_[static_cast<std::size_t>(a) * static_cast<std::size_t>(n_)
-                  + static_cast<std::size_t>(b)];
+    double pair(int a, int b) const
+    {
+        return g_[static_cast<std::size_t>(a) * static_cast<std::size_t>(n_) + static_cast<std::size_t>(b)];
     }
 
     /// @brief Row pointer \f$\gamma_{A\cdot}\f$ [eV] — for a caller's own
     ///        contraction.
-    const double* row(int a) const {
-        return g_.data()
-               + static_cast<std::size_t>(a) * static_cast<std::size_t>(n_);
-    }
+    const double* row(int a) const { return g_.data() + static_cast<std::size_t>(a) * static_cast<std::size_t>(n_); }
 
     /// @brief SCC potential \f$V_A=\sum_B\gamma_{AB}\Delta q_B\f$ [eV].
     /// @param dq  Mulliken fluctuations [e], length `size()`.
@@ -146,8 +146,7 @@ class GammaLattice {
     ///               off-diagonal entries carry both \f$ij\f$ and \f$ji\f$,
     ///               matching the caller's pair-virial convention
     ///               \f$\sigma=-\mathrm{d}E/\mathrm{d}\varepsilon/\Omega\f$.
-    void add_gradient(const double* dq, double* fx, double* fy, double* fz,
-                      double* dE_de) const;
+    void add_gradient(const double* dq, double* fx, double* fy, double* fz, double* dE_de) const;
 
     /// @brief Ewald splitting parameter \f$\alpha\f$ [1/Å]; 0 in cluster mode.
     double alpha() const noexcept { return alpha_; }

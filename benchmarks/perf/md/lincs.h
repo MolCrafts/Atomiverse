@@ -1,15 +1,16 @@
 /// @brief Matched CPU and CUDA LINCS runs on LJ trimers.
 #pragma once
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 
-ATV_PERF_CASE(s,
-              {lincs_backend == Backend::cpu ? "md.lincs-cpu" : "md.lincs-cuda",
-               lincs_backend,
-               Scope::steady_loop,
-               "Velocity Verlet with LINCS on LJ trimers",
-               {"lj"}}) {
+ATV_PERF_CASE(s, {lincs_backend == Backend::cpu ? "md.lincs-cpu" : "md.lincs-cuda",
+                  lincs_backend,
+                  Scope::steady_loop,
+                  "Velocity Verlet with LINCS on LJ trimers",
+                  {"lj"}})
+{
     const int side = s.size(36);
     if (side < 9 || side % 3 || side > 1290)
         throw UsageError("LINCS requires a multiple of three in [9,1290]");
@@ -18,20 +19,21 @@ ATV_PERF_CASE(s,
     constexpr double bend = .25, dt = .001;
     cpu::Frame f(n);
     f.box = cpu::Box::cubic(side * spacing);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         f.span(kAtom_tag)[i] = i;
         f.span(kAtom_type)[i] = 0;
         f.span(kAtom_mass)[i] = 1;
         f.span(kAtom_x)[i] = (.5 + i % side) * spacing;
-        f.span(kAtom_y)[i] =
-            (.5 + i / side % side) * spacing + (i % 3 == 1 ? bend : 0.);
+        f.span(kAtom_y)[i] = (.5 + i / side % side) * spacing + (i % 3 == 1 ? bend : 0.);
         f.span(kAtom_z)[i] = (.5 + i / side / side) * spacing;
         f.span(kAtom_vx)[i] = 0;
         f.span(kAtom_vy)[i] = 0;
         f.span(kAtom_vz)[i] = .5 * (i % 3 - 1);
     }
     f.rebuild_tag_index(0, n);
-    for (int i = 0; i < n; i += 3) {
+    for (int i = 0; i < n; i += 3)
+    {
         f.add_bond(i, i + 1, 0);
         f.add_bond(i + 1, i + 2, 0);
     }

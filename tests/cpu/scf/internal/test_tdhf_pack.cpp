@@ -43,9 +43,11 @@ using cpu::scf::internal::OrbitalHessian;
 using cpu::scf::internal::TDHFPack;
 using cpu::scf::internal::XcResponseKernel;
 
-namespace {
+namespace
+{
 
-cpu::Frame make_h2(double r_angstrom) {
+cpu::Frame make_h2(double r_angstrom)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0.0;
     f.span(kAtom_y)[0] = 0.0;
@@ -60,15 +62,16 @@ cpu::Frame make_h2(double r_angstrom) {
 }
 
 /// The symmetry-exact converged H2/STO-3G determinant + its dense AO ERI.
-struct H2Reference {
+struct H2Reference
+{
     SlaterDeterminant det;
     xt::xtensor<double, 4> eri;
 };
 
-H2Reference make_h2_reference(double r_angstrom) {
+H2Reference make_h2_reference(double r_angstrom)
+{
     auto frame = make_h2(r_angstrom);
-    cpu::scf::internal::IntegralWorkspace pack{frame, cpu::scf::BasisSet::STO3G,
-                                               0,
+    cpu::scf::internal::IntegralWorkspace pack{frame, cpu::scf::BasisSet::STO3G, 0,
                                                /*compute_eri=*/true};
     const double s12 = pack.S(0, 1);
     const double cg = 1.0 / std::sqrt(2.0 * (1.0 + s12));
@@ -88,7 +91,8 @@ H2Reference make_h2_reference(double r_angstrom) {
     const RealMatrix F = pack.Hcore + G;
 
     RealVector eps = xt::zeros<double>({2});
-    for (int p = 0; p < 2; ++p) {
+    for (int p = 0; p < 2; ++p)
+    {
         double e = 0.0;
         for (int mu = 0; mu < 2; ++mu)
             for (int nu = 0; nu < 2; ++nu)
@@ -102,14 +106,14 @@ H2Reference make_h2_reference(double r_angstrom) {
 }
 
 /// Deterministic LCG in [-0.5, 0.5] — no <random>, fully reproducible.
-struct Lcg {
+struct Lcg
+{
     std::uint64_t s;
     explicit Lcg(std::uint64_t seed) : s(seed) {}
-    double next() {
+    double next()
+    {
         s = s * 6364136223846793005ULL + 1442695040888963407ULL;
-        return static_cast<double>((s >> 11) & 0xFFFFFFFFFFFFFULL)
-                   / static_cast<double>(0x10000000000000ULL)
-               - 0.5;
+        return static_cast<double>((s >> 11) & 0xFFFFFFFFFFFFFULL) / static_cast<double>(0x10000000000000ULL) - 0.5;
     }
 };
 
@@ -117,12 +121,14 @@ struct Lcg {
 /// occupied, an 8-fold-symmetric small random "ERI" and a well-gapped ε
 /// ladder — diagonally dominant, so both channels stay stable and (A−B)
 /// positive definite.
-struct Synthetic {
+struct Synthetic
+{
     SlaterDeterminant det;
     xt::xtensor<double, 4> eri;
 };
 
-Synthetic make_synthetic(int n, int no, std::uint64_t seed, double scale) {
+Synthetic make_synthetic(int n, int no, std::uint64_t seed, double scale)
+{
     Lcg rng(seed);
     RealMatrix C = xt::zeros<double>({n, n});
     for (int r = 0; r < n; ++r)
@@ -146,39 +152,37 @@ Synthetic make_synthetic(int n, int no, std::uint64_t seed, double scale) {
         for (int j = 0; j < n; ++j)
             for (int k = 0; k < n; ++k)
                 for (int l = 0; l < n; ++l)
-                    eri(i, j, k, l) =
-                        (raw(i, j, k, l) + raw(j, i, k, l) + raw(i, j, l, k)
-                         + raw(j, i, l, k) + raw(k, l, i, j) + raw(l, k, i, j)
-                         + raw(k, l, j, i) + raw(l, k, j, i))
-                        / 8.0;
+                    eri(i, j, k, l) = (raw(i, j, k, l) + raw(j, i, k, l) + raw(i, j, l, k) + raw(j, i, l, k) +
+                                       raw(k, l, i, j) + raw(l, k, i, j) + raw(k, l, j, i) + raw(l, k, j, i)) /
+                                      8.0;
     return {SlaterDeterminant{C, eps, occ, no}, eri};
 }
 
-Synthetic chain_ladder(int size, bool coupled) {
+Synthetic chain_ladder(int size, bool coupled)
+{
     RealVector energies = xt::zeros<double>({size}), occupations = energies;
     xt::xtensor<double, 4> links = xt::zeros<double>({size, size, size, size});
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 8; ++i)
+    {
         energies(i) = -1. - i * 1e-5;
         occupations(i) = 1.;
         for (int a = 8; a < size - 1; ++a)
-            links(i, i, a, a + 1) = links(i, i, a + 1, a) =
-                links(a, a + 1, i, i) = links(a + 1, a, i, i) = 0.02;
+            links(i, i, a, a + 1) = links(i, i, a + 1, a) = links(a, a + 1, i, i) = links(a + 1, a, i, i) = 0.02;
     }
     if (coupled)
         for (int i = 0; i < 8; ++i)
             for (int a = 8; a < size; ++a)
-                links(i, a, i, a) = links(a, i, i, a) = links(i, a, a, i) =
-                    links(a, i, a, i) = 0.0001 * (a - 8);
+                links(i, a, i, a) = links(a, i, i, a) = links(i, a, a, i) = links(a, i, a, i) = 0.0001 * (a - 8);
     for (int a = 8; a < size; ++a)
         energies(a) = 0.002 * (a - 8);
-    SlaterDeterminant ladder{RealMatrix(xt::eye<double>(size)), energies,
-                             occupations, 8};
+    SlaterDeterminant ladder{RealMatrix(xt::eye<double>(size)), energies, occupations, 8};
     return {ladder, links};
 }
 
 /// Positive-real eigenvalues of the full nonsymmetric RPA supermatrix
 /// [[A, B], [−B, −A]], ascending — the parity anchor for the reduced form.
-std::vector<double> full_rpa_spectrum(const OrbitalHessian& h, Channel ch) {
+std::vector<double> full_rpa_spectrum(const OrbitalHessian& h, Channel ch)
+{
     const RealMatrix Mp = h.dense_plus(ch);
     const RealMatrix Mm = h.dense_minus(ch);
     const std::size_t n = Mp.shape()[0];
@@ -186,7 +190,8 @@ std::vector<double> full_rpa_spectrum(const OrbitalHessian& h, Channel ch) {
     const RealMatrix B = 0.5 * (Mp - Mm);
     xt::xtensor<double, 2> S = xt::zeros<double>({2 * n, 2 * n});
     for (std::size_t r = 0; r < n; ++r)
-        for (std::size_t c = 0; c < n; ++c) {
+        for (std::size_t c = 0; c < n; ++c)
+        {
             S(r, c) = A(r, c);
             S(r, n + c) = B(r, c);
             S(n + r, c) = -B(r, c);
@@ -194,9 +199,9 @@ std::vector<double> full_rpa_spectrum(const OrbitalHessian& h, Channel ch) {
         }
     auto [w, V] = xt::linalg::eig(S); // complex spectrum ±ω
     std::vector<double> pos;
-    for (std::size_t i = 0; i < 2 * n; ++i) {
-        EXPECT_NEAR(w(i).imag(), 0.0, 1e-10)
-            << "full RPA eigenvalue " << i << " is complex";
+    for (std::size_t i = 0; i < 2 * n; ++i)
+    {
+        EXPECT_NEAR(w(i).imag(), 0.0, 1e-10) << "full RPA eigenvalue " << i << " is complex";
         if (w(i).real() > 0.0)
             pos.push_back(w(i).real());
     }
@@ -205,12 +210,14 @@ std::vector<double> full_rpa_spectrum(const OrbitalHessian& h, Channel ch) {
     return pos;
 }
 
-cpu::Frame make_water() {
+cpu::Frame make_water()
+{
     cpu::Frame f(3);
     const double y[3] = {0.0, 0.7572, -0.7572};
     const double z[3] = {0.1173, -0.4692, -0.4692};
     const int Z[3] = {8, 1, 1};
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         f.span(kAtom_x)[i] = 0.0;
         f.span(kAtom_y)[i] = y[i];
         f.span(kAtom_z)[i] = z[i];
@@ -221,13 +228,13 @@ cpu::Frame make_water() {
 }
 
 /// Core-Hamiltonian determinant: Hcore C = S C ε, five doubly occupied.
-SlaterDeterminant core_determinant(const IntegralWorkspace& pack) {
+SlaterDeterminant core_determinant(const IntegralWorkspace& pack)
+{
     auto [s, U] = xt::linalg::eigh(pack.S);
     RealMatrix X = U;
     for (std::size_t c = 0; c < s.size(); ++c)
         xt::view(X, xt::all(), c) /= std::sqrt(s(c));
-    const RealMatrix Hp = xt::linalg::dot(
-        xt::transpose(X), RealMatrix(xt::linalg::dot(pack.Hcore, X)));
+    const RealMatrix Hp = xt::linalg::dot(xt::transpose(X), RealMatrix(xt::linalg::dot(pack.Hcore, X)));
     auto [eps, V] = xt::linalg::eigh(Hp);
     const RealMatrix C = xt::linalg::dot(X, V);
     RealVector occ = xt::zeros<double>({eps.size()});
@@ -238,22 +245,23 @@ SlaterDeterminant core_determinant(const IntegralWorkspace& pack) {
 
 /// Water/STO-3G with its core determinant and an SG-0 grid: the KS response
 /// configuration TDHFPack(h, ch, alpha_hf = 0.2, &B3LYP kernel).
-struct Water {
+struct Water
+{
     cpu::Frame frame = make_water();
     IntegralWorkspace pack{frame, cpu::scf::BasisSet::STO3G, 0,
                            /*compute_eri=*/true};
     SlaterDeterminant det = core_determinant(pack);
-    cpu::scf::MolecularGrid grid{pack.view().atoms.data(), 3,
-                                 cpu::scf::GridLevel::SG0, 50, 110};
+    cpu::scf::MolecularGrid grid{pack.view().atoms.data(), 3, cpu::scf::GridLevel::SG0, 50, 110};
     OrbitalHessian hessian{det, pack.ERI};
 
-    XcResponseKernel b3lyp_kernel(Channel ch) const {
-        return XcResponseKernel{det, pack.view(), cpu::xc::XCType::B3LYP, grid,
-                                ch};
+    XcResponseKernel b3lyp_kernel(Channel ch) const
+    {
+        return XcResponseKernel{det, pack.view(), cpu::xc::XCType::B3LYP, grid, ch};
     }
 };
 
-const Water& water() {
+const Water& water()
+{
     static const Water w;
     return w;
 }
@@ -263,12 +271,13 @@ const Water& water() {
 // n_ov = 1 (H2): the TDA root IS the single element of
 // A = ½((A+B)+(A−B)). KS water: the dense TDA root equals the lowest
 // eigenvalue of A(α) + K.
-TEST(TDHFPack, TdaRootEqualsEigenvalueOfA) {
+TEST(TDHFPack, TdaRootEqualsEigenvalueOfA)
+{
     auto ref = make_h2_reference(0.735);
     OrbitalHessian h{ref.det, ref.eri};
-    for (Channel ch : {Channel::singlet, Channel::triplet}) {
-        const double a00 =
-            0.5 * (h.dense_plus(ch)(0, 0) + h.dense_minus(ch)(0, 0));
+    for (Channel ch : {Channel::singlet, Channel::triplet})
+    {
+        const double a00 = 0.5 * (h.dense_plus(ch)(0, 0) + h.dense_minus(ch)(0, 0));
         TDHFPack pack{h, ch};
         const auto roots = pack.tda(1);
         EXPECT_NEAR(roots.omega(0), a00, 1e-14);
@@ -277,7 +286,8 @@ TEST(TDHFPack, TdaRootEqualsEigenvalueOfA) {
     }
 
     const Water& w = water();
-    for (Channel ch : {Channel::singlet, Channel::triplet}) {
+    for (Channel ch : {Channel::singlet, Channel::triplet})
+    {
         const XcResponseKernel K = w.b3lyp_kernel(ch);
         const TDHFPack dense{w.hessian, ch, 0.2, &K};
         const auto a = dense.tda(3);
@@ -290,17 +300,21 @@ TEST(TDHFPack, TdaRootEqualsEigenvalueOfA) {
 
 // Check every occupied-virtual component against the independent A±B
 // contractions. An eigenvalue-only comparison misses basis permutations.
-TEST(TDHFPack, TdaDenseVectorsSatisfyBothSpinKernels) {
+TEST(TDHFPack, TdaDenseVectorsSatisfyBothSpinKernels)
+{
     auto syn = make_synthetic(6, 2, 0x5eedULL, 0.03);
     OrbitalHessian h{syn.det, syn.eri};
-    for (Channel ch : {Channel::singlet, Channel::triplet}) {
+    for (Channel ch : {Channel::singlet, Channel::triplet})
+    {
         const RealMatrix A = 0.5 * (h.dense_plus(ch) + h.dense_minus(ch));
         const auto roots = TDHFPack{h, ch}.tda(h.n_ov());
-        for (int s = 0; s < h.n_ov(); ++s) {
+        for (int s = 0; s < h.n_ov(); ++s)
+        {
             const RealVector x = xt::view(roots.X, s, xt::all());
             EXPECT_NEAR(xt::linalg::dot(x, x)(), 1.0, 1e-12);
             const RealVector ax = xt::linalg::dot(A, x);
-            for (int p = 0; p < h.n_ov(); ++p) {
+            for (int p = 0; p < h.n_ov(); ++p)
+            {
                 EXPECT_NEAR(ax(p), roots.omega(s) * x(p), 1e-12);
                 EXPECT_EQ(roots.Y(s, p), 0.0);
             }
@@ -311,10 +325,12 @@ TEST(TDHFPack, TdaDenseVectorsSatisfyBothSpinKernels) {
 // Reduced-form RPA vs the full nonsymmetric supermatrix eigenvalues built
 // independently here: H2 (n_ov = 1) and the synthetic n = 6, no = 2 kernel
 // (n_ov = 8, every root vs the full 16 x 16 spectrum).
-TEST(TDHFPack, RpaMatchesFullNonsymmetricSpectrum) {
+TEST(TDHFPack, RpaMatchesFullNonsymmetricSpectrum)
+{
     auto ref = make_h2_reference(0.735);
     OrbitalHessian h2{ref.det, ref.eri};
-    for (Channel ch : {Channel::singlet, Channel::triplet}) {
+    for (Channel ch : {Channel::singlet, Channel::triplet})
+    {
         const auto want = full_rpa_spectrum(h2, ch);
         TDHFPack pack{h2, ch};
         const auto roots = pack.rpa(1);
@@ -323,40 +339,39 @@ TEST(TDHFPack, RpaMatchesFullNonsymmetricSpectrum) {
 
     auto syn = make_synthetic(6, 2, 0x5eedULL, 0.03);
     OrbitalHessian h{syn.det, syn.eri};
-    for (Channel ch : {Channel::singlet, Channel::triplet}) {
+    for (Channel ch : {Channel::singlet, Channel::triplet})
+    {
         const auto want = full_rpa_spectrum(h, ch);
         TDHFPack pack{h, ch};
         const auto roots = pack.rpa(h.n_ov());
         for (int s = 0; s < h.n_ov(); ++s)
-            EXPECT_NEAR(roots.omega(s), want[static_cast<std::size_t>(s)],
-                        1e-10)
-                << "channel "
-                << (ch == Channel::singlet ? "singlet" : "triplet") << " root "
-                << s;
+            EXPECT_NEAR(roots.omega(s), want[static_cast<std::size_t>(s)], 1e-10)
+                << "channel " << (ch == Channel::singlet ? "singlet" : "triplet") << " root " << s;
     }
 }
 
-TEST(TDHFPack, RpaNormalizesAndSatisfiesBothCoupledEquations) {
+TEST(TDHFPack, RpaNormalizesAndSatisfiesBothCoupledEquations)
+{
     auto syn = make_synthetic(6, 2, 0x5eedULL, 0.03);
     OrbitalHessian h{syn.det, syn.eri};
-    for (Channel ch : {Channel::singlet, Channel::triplet}) {
+    for (Channel ch : {Channel::singlet, Channel::triplet})
+    {
         const auto plus = h.dense_plus(ch), minus = h.dense_minus(ch);
-        for (int threshold : {0, h.n_ov()}) {
+        for (int threshold : {0, h.n_ov()})
+        {
             TDHFPack pack{h, ch};
             pack.dense_threshold = threshold;
             const auto roots = pack.rpa(3);
-            for (int s = 0; s < 3; ++s) {
-                SCOPED_TRACE(::testing::Message()
-                             << "threshold " << threshold << " root " << s);
+            for (int s = 0; s < 3; ++s)
+            {
+                SCOPED_TRACE(::testing::Message() << "threshold " << threshold << " root " << s);
                 const RealVector x = xt::view(roots.X, s, xt::all());
                 const RealVector y = xt::view(roots.Y, s, xt::all());
                 const RealVector p = x + y, q = x - y;
                 EXPECT_GT(xt::linalg::norm(y), 1e-6);
                 EXPECT_NEAR(xt::linalg::dot(p, q)(), 1.0, 1e-10);
-                const RealVector rp =
-                    xt::linalg::dot(plus, p) - roots.omega(s) * q;
-                const RealVector rm =
-                    xt::linalg::dot(minus, q) - roots.omega(s) * p;
+                const RealVector rp = xt::linalg::dot(plus, p) - roots.omega(s) * q;
+                const RealVector rm = xt::linalg::dot(minus, q) - roots.omega(s) * p;
                 EXPECT_LT(xt::linalg::norm(rp), 1e-9);
                 EXPECT_LT(xt::linalg::norm(rm), 1e-9);
             }
@@ -366,10 +381,12 @@ TEST(TDHFPack, RpaNormalizesAndSatisfiesBothCoupledEquations) {
 
 // Variational property of dropping B: ω_RPA ≤ ω_TDA root by root (HF H2,
 // HF synthetic, KS water).
-TEST(TDHFPack, RpaRootsLieBelowTdaRoots) {
+TEST(TDHFPack, RpaRootsLieBelowTdaRoots)
+{
     auto ref = make_h2_reference(0.735);
     OrbitalHessian h2{ref.det, ref.eri};
-    for (Channel ch : {Channel::singlet, Channel::triplet}) {
+    for (Channel ch : {Channel::singlet, Channel::triplet})
+    {
         TDHFPack pack{h2, ch};
         EXPECT_LE(pack.rpa(1).omega(0), pack.tda(1).omega(0) + 1e-14);
     }
@@ -382,7 +399,8 @@ TEST(TDHFPack, RpaRootsLieBelowTdaRoots) {
         EXPECT_LE(rpa.omega(s), tda.omega(s) + 1e-14) << "root " << s;
 
     const Water& w = water();
-    for (Channel ch : {Channel::singlet, Channel::triplet}) {
+    for (Channel ch : {Channel::singlet, Channel::triplet})
+    {
         const XcResponseKernel K = w.b3lyp_kernel(ch);
         const TDHFPack dense{w.hessian, ch, 0.2, &K};
         const auto a = dense.tda(3);
@@ -394,18 +412,18 @@ TEST(TDHFPack, RpaRootsLieBelowTdaRoots) {
 
 // Dense (n_ov ≤ threshold) vs matrix-free Davidson (threshold 0):
 // synthetic HF kernel (n_ov = 12, parity to 1e-8) and KS water (1e-7).
-TEST(TDHFPack, TdaDavidsonMatchesDense) {
+TEST(TDHFPack, TdaDavidsonMatchesDense)
+{
     // Three degenerate gaps. The first coordinate is an exact eigenvector,
     // but the antisymmetric combination of the other two lies lower.
     RealMatrix C = xt::eye<double>(4);
-    SlaterDeterminant det{C, RealVector{-1., 0., 0., 0.},
-                          RealVector{1., 0., 0., 0.}, 1};
+    SlaterDeterminant det{C, RealVector{-1., 0., 0., 0.}, RealVector{1., 0., 0., 0.}, 1};
     xt::xtensor<double, 4> eri = xt::zeros<double>({4, 4, 4, 4});
     for (int a : {1, 2, 3})
-        for (int b : {1, 2, 3}) {
+        for (int b : {1, 2, 3})
+        {
             const double v = a == b ? 0.1 : (a > 1 && b > 1 ? 0.05 : 0.);
-            eri(a, 0, b, 0) = eri(0, a, b, 0) = eri(a, 0, 0, b) =
-                eri(0, a, 0, b) = v;
+            eri(a, 0, b, 0) = eri(0, a, b, 0) = eri(a, 0, 0, b) = eri(0, a, 0, b) = v;
         }
     OrbitalHessian frontier{det, eri};
     TDHFPack one{frontier, Channel::singlet, 0.0};
@@ -414,8 +432,7 @@ TEST(TDHFPack, TdaDavidsonMatchesDense) {
 
     // The 1 Ha gap is an exact eigenvector at 1.2 Ha after Coulomb
     // repulsion. The uncoupled 1.01 Ha root lies outside the gap window.
-    SlaterDeterminant split{C, RealVector{-1., 0., 0.01, 1.},
-                            RealVector{1., 0., 0., 0.}, 1};
+    SlaterDeterminant split{C, RealVector{-1., 0., 0.01, 1.}, RealVector{1., 0., 0., 0.}, 1};
     eri.fill(0.);
     eri(1, 0, 1, 0) = eri(0, 1, 1, 0) = eri(1, 0, 0, 1) = eri(0, 1, 0, 1) = 0.1;
     OrbitalHessian separated{split, eri};
@@ -427,7 +444,8 @@ TEST(TDHFPack, TdaDavidsonMatchesDense) {
 
     auto syn = make_synthetic(7, 3, 0xf00dULL, 0.03); // n_ov = 12
     OrbitalHessian h{syn.det, syn.eri};
-    for (Channel ch : {Channel::singlet, Channel::triplet}) {
+    for (Channel ch : {Channel::singlet, Channel::triplet})
+    {
         TDHFPack dense{h, ch};
         TDHFPack davidson{h, ch};
         davidson.dense_threshold = 0;
@@ -453,15 +471,18 @@ TEST(TDHFPack, TdaDavidsonMatchesDense) {
     // The 96-vector cap holds twelve of the twenty sites per chain.
     const auto ladder = chain_ladder(28, false);
     OrbitalHessian cluster{ladder.det, ladder.eri};
-    for (Channel ch : {Channel::singlet, Channel::triplet}) {
+    for (Channel ch : {Channel::singlet, Channel::triplet})
+    {
         TDHFPack reference{cluster, ch}, solver{cluster, ch};
         solver.dense_threshold = 0;
         const auto exact = reference.tda(8), restarted = solver.tda(8);
         const RealMatrix A = cluster.dense_A(ch, 1.);
-        for (int s = 0; s < 8; ++s) {
+        for (int s = 0; s < 8; ++s)
+        {
             EXPECT_NEAR(restarted.omega(s), exact.omega(s), 1e-9);
             double squared = 0.;
-            for (int i = 0; i < cluster.n_ov(); ++i) {
+            for (int i = 0; i < cluster.n_ov(); ++i)
+            {
                 double r = -restarted.omega(s) * restarted.X(s, i);
                 for (int j = 0; j < cluster.n_ov(); ++j)
                     r += A(i, j) * restarted.X(s, j);
@@ -469,7 +490,8 @@ TEST(TDHFPack, TdaDavidsonMatchesDense) {
                 EXPECT_EQ(restarted.Y(s, i), 0.);
             }
             EXPECT_LT(std::sqrt(squared), 1e-9);
-            for (int t = 0; t <= s; ++t) {
+            for (int t = 0; t <= s; ++t)
+            {
                 double dot = 0.;
                 for (int i = 0; i < cluster.n_ov(); ++i)
                     dot += restarted.X(s, i) * restarted.X(t, i);
@@ -479,7 +501,8 @@ TEST(TDHFPack, TdaDavidsonMatchesDense) {
     }
 
     const Water& w = water();
-    for (Channel ch : {Channel::singlet, Channel::triplet}) {
+    for (Channel ch : {Channel::singlet, Channel::triplet})
+    {
         const XcResponseKernel K = w.b3lyp_kernel(ch);
         const TDHFPack dense{w.hessian, ch, 0.2, &K};
         TDHFPack davidson{w.hessian, ch, 0.2, &K};
@@ -490,12 +513,12 @@ TEST(TDHFPack, TdaDavidsonMatchesDense) {
     }
 }
 
-TEST(TDHFPack, TdaRejectsUnconvergedFullSpace) {
+TEST(TDHFPack, TdaRejectsUnconvergedFullSpace)
+{
     // Deliberately break exchange symmetry. The projected symmetric
     // eigenproblem has a solution, but its residual against A is nonzero.
     RealMatrix C = xt::eye<double>(3);
-    SlaterDeterminant det{C, RealVector{-1., 0., 0.}, RealVector{1., 0., 0.},
-                          1};
+    SlaterDeterminant det{C, RealVector{-1., 0., 0.}, RealVector{1., 0., 0.}, 1};
     xt::xtensor<double, 4> eri = xt::zeros<double>({3, 3, 3, 3});
     eri(0, 0, 1, 2) = 0.1;
     OrbitalHessian h{det, eri};
@@ -504,10 +527,12 @@ TEST(TDHFPack, TdaRejectsUnconvergedFullSpace) {
     EXPECT_THROW(solver.tda(2), std::runtime_error);
 }
 
-TEST(TDHFPack, RpaDavidsonMatchesDense) {
+TEST(TDHFPack, RpaDavidsonMatchesDense)
+{
     auto syn = make_synthetic(7, 3, 0xf00dULL, 0.03); // n_ov = 12
     OrbitalHessian h{syn.det, syn.eri};
-    for (Channel ch : {Channel::singlet, Channel::triplet}) {
+    for (Channel ch : {Channel::singlet, Channel::triplet})
+    {
         TDHFPack dense{h, ch};
         TDHFPack davidson{h, ch};
         davidson.dense_threshold = 0;
@@ -519,30 +544,31 @@ TEST(TDHFPack, RpaDavidsonMatchesDense) {
 
     // A single action advances at most one site on eight parallel
     // chains. When B vanishes the two retained directions coincide.
-    for (bool coupled : {false, true}) {
+    for (bool coupled : {false, true})
+    {
         const auto ladder = chain_ladder(40, coupled);
         OrbitalHessian cluster{ladder.det, ladder.eri};
         const auto ch = Channel::singlet;
         TDHFPack reference{cluster, ch}, solver{cluster, ch};
         solver.dense_threshold = 0;
         const auto exact = reference.rpa(8), roots = solver.rpa(8);
-        for (int s = 0; s < 8; ++s) {
+        for (int s = 0; s < 8; ++s)
+        {
             EXPECT_NEAR(roots.omega(s), exact.omega(s), 1e-9);
-            RealVector x = xt::view(roots.X, s, xt::all()),
-                       y = xt::view(roots.Y, s, xt::all());
+            RealVector x = xt::view(roots.X, s, xt::all()), y = xt::view(roots.Y, s, xt::all());
             RealVector p = x + y, q = x - y;
             RealVector rp = cluster.sigma_plus(p, ch) - roots.omega(s) * q;
             RealVector rq = cluster.sigma_minus(q, ch) - roots.omega(s) * p;
             EXPECT_LT(std::sqrt(xt::sum(rp * rp)()), 1e-9);
             EXPECT_LT(std::sqrt(xt::sum(rq * rq)()), 1e-9);
             for (int t = 0; t <= s; ++t)
-                EXPECT_NEAR(xt::sum(x * xt::view(roots.X, t, xt::all())
-                                    - y * xt::view(roots.Y, t, xt::all()))(),
+                EXPECT_NEAR(xt::sum(x * xt::view(roots.X, t, xt::all()) - y * xt::view(roots.Y, t, xt::all()))(),
                             s == t ? 1. : 0., 1e-10);
         }
     }
     const Water& w = water();
-    for (Channel ch : {Channel::singlet, Channel::triplet}) {
+    for (Channel ch : {Channel::singlet, Channel::triplet})
+    {
         const XcResponseKernel K = w.b3lyp_kernel(ch);
         const TDHFPack dense{w.hessian, ch, 0.2, &K};
         TDHFPack davidson{w.hessian, ch, 0.2, &K};
@@ -555,7 +581,8 @@ TEST(TDHFPack, RpaDavidsonMatchesDense) {
 
 // Stretched H2 beyond the Coulson-Fischer point: ³(A+B) has a negative
 // eigenvalue (link 08), so full RPA ω² < 0 → throw.
-TEST(TDHFPack, RpaRejectsTripletUnstableKernel) {
+TEST(TDHFPack, RpaRejectsTripletUnstableKernel)
+{
     auto ref = make_h2_reference(1.5);
     OrbitalHessian h{ref.det, ref.eri};
     TDHFPack pack{h, Channel::triplet};
@@ -563,7 +590,8 @@ TEST(TDHFPack, RpaRejectsTripletUnstableKernel) {
 }
 
 // Same stretched H2: TDA stays real where RPA throws.
-TEST(TDHFPack, TdaStaysFiniteForTripletUnstableKernel) {
+TEST(TDHFPack, TdaStaysFiniteForTripletUnstableKernel)
+{
     auto ref = make_h2_reference(1.5);
     OrbitalHessian h{ref.det, ref.eri};
     TDHFPack pack{h, Channel::triplet};
@@ -571,7 +599,8 @@ TEST(TDHFPack, TdaStaysFiniteForTripletUnstableKernel) {
     EXPECT_TRUE(std::isfinite(tda.omega(0)));
 }
 
-TEST(TDHFPack, TdaRejectsNStatesOutOfRange) {
+TEST(TDHFPack, TdaRejectsNStatesOutOfRange)
+{
     auto ref = make_h2_reference(0.735);
     OrbitalHessian h{ref.det, ref.eri}; // n_ov = 1
     TDHFPack pack{h, Channel::singlet};
@@ -579,7 +608,8 @@ TEST(TDHFPack, TdaRejectsNStatesOutOfRange) {
     EXPECT_THROW(pack.tda(2), std::invalid_argument);
 }
 
-TEST(TDHFPack, RpaRejectsNStatesOutOfRange) {
+TEST(TDHFPack, RpaRejectsNStatesOutOfRange)
+{
     auto ref = make_h2_reference(0.735);
     OrbitalHessian h{ref.det, ref.eri}; // n_ov = 1
     TDHFPack pack{h, Channel::singlet};

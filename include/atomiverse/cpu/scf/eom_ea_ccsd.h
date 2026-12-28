@@ -9,13 +9,17 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief EOM-EA-CCSD electron-attachment energies on a closed-shell
 ///        RHF → CCSD reference.
-struct EOMEACCSDResult {
+struct EOMEACCSDResult
+{
     /// @brief Attachment energies ω = E(N+1) − E_CCSD(N) [eV], ascending
     ///        with spatial multiplicities retained.
     std::vector<double> energy_ev;

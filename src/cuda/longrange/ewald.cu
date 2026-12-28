@@ -25,25 +25,28 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/longrange/ewald.cuh"
 
-namespace ATV {
+namespace ATV
+{
 
-namespace cuda {
+namespace cuda
+{
 
 // Bookkeeping of the cell-dependent k tables (fixed device address).
-struct EwaldTables {
+struct EwaldTables
+{
     unsigned long long revision; ///< Box revision of the tables; ~0 at build.
     int dirty;                   ///< Tables are recomputed on this launch.
 };
 
-namespace kernels {
+namespace kernels
+{
 
 /// @brief Flag the k tables stale when the published cell revision moved;
 ///        add the neutralizing-background energy (and its virial).
 template <bool Virial>
-__global__ void ewald_refresh_tables(Box box_arg,
-                                     EwaldTables* __restrict__ tables,
-                                     double background_coef, EnergyTerm energy,
-                                     acc_t* __restrict__ stress) {
+__global__ void ewald_refresh_tables(Box box_arg, EwaldTables* __restrict__ tables, double background_coef,
+                                     EnergyTerm energy, acc_t* __restrict__ stress)
+{
     const Box box = box_arg.current();
     EwaldTables& t = *tables;
     t.dirty = box.revision != t.revision;
@@ -60,12 +63,10 @@ __global__ void ewald_refresh_tables(Box box_arg,
 /// @brief Recompute wave vectors, weights exp(−g²/4α²)/g² and the strain
 ///        coefficients 1 − 2(1/g² + 1/4α²) g_a g_b for the current cell.
 template <bool Virial>
-__global__ void
-ewald_refresh_k(const EwaldTables* __restrict__ tables, Box box_arg,
-                const int* __restrict__ modes, int ng, double inv4a2,
-                double* __restrict__ kx, double* __restrict__ ky,
-                double* __restrict__ kz, double* __restrict__ kw,
-                double* __restrict__ virial) {
+__global__ void ewald_refresh_k(const EwaldTables* __restrict__ tables, Box box_arg, const int* __restrict__ modes,
+                                int ng, double inv4a2, double* __restrict__ kx, double* __restrict__ ky,
+                                double* __restrict__ kz, double* __restrict__ kw, double* __restrict__ virial)
+{
     if (!tables->dirty)
         return;
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
@@ -76,50 +77,47 @@ ewald_refresh_k(const EwaldTables* __restrict__ tables, Box box_arg,
     const int* m = modes + 3 * k;
     double g[3];
     for (int c = 0; c < 3; ++c)
-        g[c] = tp
-               * (m[0] * box.inv_cell[c] + m[1] * box.inv_cell[3 + c]
-                  + m[2] * box.inv_cell[6 + c]);
+        g[c] = tp * (m[0] * box.inv_cell[c] + m[1] * box.inv_cell[3 + c] + m[2] * box.inv_cell[6 + c]);
     const double g2 = g[0] * g[0] + g[1] * g[1] + g[2] * g[2];
     kx[k] = g[0];
     ky[k] = g[1];
     kz[k] = g[2];
     // Each retained mode represents both G and -G.
     kw[k] = 2.0 * exp(-g2 * inv4a2) / g2;
-    if constexpr (Virial) {
+    if constexpr (Virial)
+    {
         const double vt = -2.0 * (1.0 / g2 + inv4a2);
-        const int pairs[6][2] = {{0, 0}, {1, 1}, {2, 2},
-                                 {0, 1}, {0, 2}, {1, 2}};
-        for (int c = 0; c < 6; ++c) {
+        const int pairs[6][2] = {{0, 0}, {1, 1}, {2, 2}, {0, 1}, {0, 2}, {1, 2}};
+        for (int c = 0; c < 6; ++c)
+        {
             const int a = pairs[c][0], b = pairs[c][1];
-            virial[static_cast<std::size_t>(c) * ng + k] =
-                (a == b ? 1.0 : 0.0) + vt * g[a] * g[b];
+            virial[static_cast<std::size_t>(c) * ng + k] = (a == b ? 1.0 : 0.0) + vt * g[a] * g[b];
         }
     }
 }
 
 /// @brief Structure factor S(k)=Σ_j q_j exp(i k·r_j). One CUB block per k.
-__global__ void ewald_structure_factor(
-    const pos_t* __restrict__ x, const pos_t* __restrict__ y,
-    const pos_t* __restrict__ z, const force_t* __restrict__ q, int n,
-    const double* __restrict__ kx, const double* __restrict__ ky,
-    const double* __restrict__ kz, int ng, double* __restrict__ sr,
-    double* __restrict__ si) {
+__global__ void ewald_structure_factor(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
+                                       const pos_t* __restrict__ z, const force_t* __restrict__ q, int n,
+                                       const double* __restrict__ kx, const double* __restrict__ ky,
+                                       const double* __restrict__ kz, int ng, double* __restrict__ sr,
+                                       double* __restrict__ si)
+{
     const int k = blockIdx.x;
     const double kxk = kx[k], kyk = ky[k], kzk = kz[k];
     ::cuda::std::array<double, 2> contribution{};
-    for (int j = threadIdx.x; j < n; j += blockDim.x) {
-        const double phase =
-            kxk * double(x[j]) + kyk * double(y[j]) + kzk * double(z[j]);
+    for (int j = threadIdx.x; j < n; j += blockDim.x)
+    {
+        const double phase = kxk * double(x[j]) + kyk * double(y[j]) + kzk * double(z[j]);
         const double qj = double(q[j]);
         contribution[0] += qj * cos(phase);
         contribution[1] += qj * sin(phase);
     }
-    using Reduce =
-        cub::BlockReduce<::cuda::std::array<double, 2>, kDefaultBlock>;
+    using Reduce = cub::BlockReduce<::cuda::std::array<double, 2>, kDefaultBlock>;
     __shared__ typename Reduce::TempStorage reduction;
-    const auto sum =
-        Reduce(reduction).Reduce(contribution, SumComponents<double, 2>{});
-    if (threadIdx.x == 0) {
+    const auto sum = Reduce(reduction).Reduce(contribution, SumComponents<double, 2>{});
+    if (threadIdx.x == 0)
+    {
         sr[k] = sum[0];
         si[k] = sum[1];
     }
@@ -127,29 +125,27 @@ __global__ void ewald_structure_factor(
 
 /// @brief Reciprocal energy Σ_k K·kw·|S(k)|² (+ virial), K = 2π k_e / V.
 template <bool Virial>
-__global__ void
-ewald_energy(const double* __restrict__ kw, const double* __restrict__ virial,
-             const double* __restrict__ sr, const double* __restrict__ si,
-             int ng, Box box_arg, double qqrd2e, EnergyTerm energy,
-             acc_t* __restrict__ stress) {
+__global__ void ewald_energy(const double* __restrict__ kw, const double* __restrict__ virial,
+                             const double* __restrict__ sr, const double* __restrict__ si, int ng, Box box_arg,
+                             double qqrd2e, EnergyTerm energy, acc_t* __restrict__ stress)
+{
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     const double K = qqrd2e * 2.0 * ATV::units::pi / box_arg.current().volume();
     constexpr int components = Virial ? 7 : 1;
     ::cuda::std::array<acc_t, components> values{};
-    if (k < ng) {
+    if (k < ng)
+    {
         const double e = K * kw[k] * (sr[k] * sr[k] + si[k] * si[k]);
         values[0] = e;
         if constexpr (Virial)
             for (int c = 0; c < 6; ++c)
-                values[c + 1] =
-                    e * virial[static_cast<std::size_t>(c) * ng + k];
+                values[c + 1] = e * virial[static_cast<std::size_t>(c) * ng + k];
     }
-    using Reduce =
-        cub::BlockReduce<::cuda::std::array<acc_t, components>, kDefaultBlock>;
+    using Reduce = cub::BlockReduce<::cuda::std::array<acc_t, components>, kDefaultBlock>;
     __shared__ typename Reduce::TempStorage reduction;
-    const auto sum =
-        Reduce(reduction).Reduce(values, SumComponents<acc_t, components>{});
-    if (threadIdx.x == 0) {
+    const auto sum = Reduce(reduction).Reduce(values, SumComponents<acc_t, components>{});
+    if (threadIdx.x == 0)
+    {
         if (energy)
             energy.add(sum[0]);
         if constexpr (Virial)
@@ -159,19 +155,18 @@ ewald_energy(const double* __restrict__ kw, const double* __restrict__ virial,
 }
 
 /// @brief Reciprocal forces on owned atoms + per-atom self energy.
-__global__ void
-ewald_forces(fixed_t* __restrict__ fx, fixed_t* __restrict__ fy,
-             fixed_t* __restrict__ fz, ForceFault* fault,
-             const pos_t* __restrict__ x, const pos_t* __restrict__ y,
-             const pos_t* __restrict__ z, const force_t* __restrict__ q, int n,
-             const double* __restrict__ kx, const double* __restrict__ ky,
-             const double* __restrict__ kz, const double* __restrict__ kw,
-             const double* __restrict__ sr, const double* __restrict__ si,
-             int ng, Box box_arg, double qqrd2e, double self_pref,
-             EnergyTerm energy) {
+__global__ void ewald_forces(fixed_t* __restrict__ fx, fixed_t* __restrict__ fy, fixed_t* __restrict__ fz,
+                             ForceFault* fault, const pos_t* __restrict__ x, const pos_t* __restrict__ y,
+                             const pos_t* __restrict__ z, const force_t* __restrict__ q, int n,
+                             const double* __restrict__ kx, const double* __restrict__ ky,
+                             const double* __restrict__ kz, const double* __restrict__ kw,
+                             const double* __restrict__ sr, const double* __restrict__ si, int ng, Box box_arg,
+                             double qqrd2e, double self_pref, EnergyTerm energy)
+{
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     const double qi = i < n ? double(q[i]) : 0;
-    if (energy && blockIdx.y == 0) { // Self energy once per atom.
+    if (energy && blockIdx.y == 0)
+    { // Self energy once per atom.
         using Reduce = cub::BlockReduce<double, kDefaultBlock>;
         __shared__ typename Reduce::TempStorage reduction;
         const double self_energy = Reduce(reduction).Sum(self_pref * qi * qi);
@@ -184,7 +179,8 @@ ewald_forces(fixed_t* __restrict__ fx, fixed_t* __restrict__ fy,
     const double xi = double(x[i]), yi = double(y[i]), zi = double(z[i]);
     double fxi = 0, fyi = 0, fzi = 0;
     // Split the mode sum across blocks even when few atoms are owned.
-    for (int k = blockIdx.y; k < ng; k += gridDim.y) {
+    for (int k = blockIdx.y; k < ng; k += gridDim.y)
+    {
         const double phase = kx[k] * xi + ky[k] * yi + kz[k] * zi;
         const double c = cos(phase), s = sin(phase);
         const double fac = 2.0 * K * kw[k] * qi * (s * sr[k] - c * si[k]);
@@ -199,31 +195,28 @@ ewald_forces(fixed_t* __restrict__ fx, fixed_t* __restrict__ fy,
 
 /// @brief Field structure factor T(k) = Σ_j q_j (k·u_j) exp(i k·r_j) of
 ///        the per-atom field u. One CUB block per k.
-__global__ void
-ewald_field_factor(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
-                   const pos_t* __restrict__ z, const force_t* __restrict__ q,
-                   const double* __restrict__ ux, const double* __restrict__ uy,
-                   const double* __restrict__ uz, int n,
-                   const double* __restrict__ kx, const double* __restrict__ ky,
-                   const double* __restrict__ kz, double* __restrict__ tr,
-                   double* __restrict__ ti) {
+__global__ void ewald_field_factor(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
+                                   const pos_t* __restrict__ z, const force_t* __restrict__ q,
+                                   const double* __restrict__ ux, const double* __restrict__ uy,
+                                   const double* __restrict__ uz, int n, const double* __restrict__ kx,
+                                   const double* __restrict__ ky, const double* __restrict__ kz,
+                                   double* __restrict__ tr, double* __restrict__ ti)
+{
     const int k = blockIdx.x;
     const double kxk = kx[k], kyk = ky[k], kzk = kz[k];
     ::cuda::std::array<double, 2> contribution{};
-    for (int j = threadIdx.x; j < n; j += blockDim.x) {
-        const double phase =
-            kxk * double(x[j]) + kyk * double(y[j]) + kzk * double(z[j]);
-        const double w =
-            double(q[j]) * (kxk * ux[j] + kyk * uy[j] + kzk * uz[j]);
+    for (int j = threadIdx.x; j < n; j += blockDim.x)
+    {
+        const double phase = kxk * double(x[j]) + kyk * double(y[j]) + kzk * double(z[j]);
+        const double w = double(q[j]) * (kxk * ux[j] + kyk * uy[j] + kzk * uz[j]);
         contribution[0] += w * cos(phase);
         contribution[1] += w * sin(phase);
     }
-    using Reduce =
-        cub::BlockReduce<::cuda::std::array<double, 2>, kDefaultBlock>;
+    using Reduce = cub::BlockReduce<::cuda::std::array<double, 2>, kDefaultBlock>;
     __shared__ typename Reduce::TempStorage reduction;
-    const auto sum =
-        Reduce(reduction).Reduce(contribution, SumComponents<double, 2>{});
-    if (threadIdx.x == 0) {
+    const auto sum = Reduce(reduction).Reduce(contribution, SumComponents<double, 2>{});
+    if (threadIdx.x == 0)
+    {
         tr[k] = sum[0];
         ti[k] = sum[1];
     }
@@ -236,14 +229,13 @@ ewald_field_factor(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
 ///        ∇_i²E = 2K Σ A k² q_i [q_i − (c S_r + s S_i)],
 ///        ∇_i Σ_j ∇_j²E = 4K Σ A k² q_i k (s S_r − c S_i).
 ///        The self energy is constant and contributes nothing.
-__global__ void
-ewald_curvature(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
-                const pos_t* __restrict__ z, const force_t* __restrict__ q,
-                const double* __restrict__ kx, const double* __restrict__ ky,
-                const double* __restrict__ kz, const double* __restrict__ kw,
-                const double* __restrict__ sr, const double* __restrict__ si,
-                const double* __restrict__ tr, const double* __restrict__ ti,
-                int ng, Box box_arg, double qqrd2e, CurvatureRows rows) {
+__global__ void ewald_curvature(const pos_t* __restrict__ x, const pos_t* __restrict__ y, const pos_t* __restrict__ z,
+                                const force_t* __restrict__ q, const double* __restrict__ kx,
+                                const double* __restrict__ ky, const double* __restrict__ kz,
+                                const double* __restrict__ kw, const double* __restrict__ sr,
+                                const double* __restrict__ si, const double* __restrict__ tr,
+                                const double* __restrict__ ti, int ng, Box box_arg, double qqrd2e, CurvatureRows rows)
+{
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= rows.n)
         return;
@@ -252,7 +244,8 @@ ewald_curvature(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
     const double qi = double(q[i]);
     const double u[3] = {rows.ux[i], rows.uy[i], rows.uz[i]};
     double h[3] = {}, g[3] = {}, lap = 0;
-    for (int k = 0; k < ng; ++k) {
+    for (int k = 0; k < ng; ++k)
+    {
         const double kv[3] = {kx[k], ky[k], kz[k]};
         const double phase = kv[0] * xi + kv[1] * yi + kv[2] * zi;
         const double c = cos(phase), s = sin(phase);
@@ -263,7 +256,8 @@ ewald_curvature(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
         const double hk = a * (c * tr[k] + s * ti[k] - ku * cs);
         const double gk = 2.0 * a * k2 * (s * sr[k] - c * si[k]);
         lap += a * k2 * (qi - cs);
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             h[d] += hk * kv[d];
             g[d] += gk * kv[d];
         }
@@ -280,8 +274,8 @@ ewald_curvature(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
 
 } // namespace kernels
 
-KSpaceEwald::KSpaceEwald(double alpha, double accuracy)
-    : alpha_(alpha), accuracy_(accuracy) {
+KSpaceEwald::KSpaceEwald(double alpha, double accuracy) : alpha_(alpha), accuracy_(accuracy)
+{
     if (!(alpha > 0.0))
         throw std::invalid_argument("KSpaceEwald: alpha must be > 0");
     if (!(accuracy > 0.0 && accuracy < 1.0))
@@ -290,7 +284,8 @@ KSpaceEwald::KSpaceEwald(double alpha, double accuracy)
 
 KSpaceEwald::~KSpaceEwald() {}
 
-void KSpaceEwald::build(const BuildContext& ctx) {
+void KSpaceEwald::build(const BuildContext& ctx)
+{
     // Mode set from the build-time cell: reciprocal basis b_i = 2π·(row i of
     // inv_cell); keep |Σ m_i b_i| inside the accuracy cutoff.
     const cuda::Box& box = ctx.runtime.host_box;
@@ -303,15 +298,16 @@ void KSpaceEwald::build(const BuildContext& ctx) {
     const double gcut2 = gcut * gcut;
     int kmax[3];
     // m_i = G·a_i/(2π). Reciprocal basis vectors can cancel in tilted cells.
-    for (int i = 0; i < 3; ++i) {
-        const double length =
-            std::hypot(box.cell[i], box.cell[3 + i], box.cell[6 + i]);
+    for (int i = 0; i < 3; ++i)
+    {
+        const double length = std::hypot(box.cell[i], box.cell[3 + i], box.cell[6 + i]);
         kmax[i] = static_cast<int>(std::ceil(gcut * length / tp));
     }
     std::vector<int> modes;
     for (int mx = -kmax[0]; mx <= kmax[0]; ++mx)
         for (int my = -kmax[1]; my <= kmax[1]; ++my)
-            for (int mz = 0; mz <= kmax[2]; ++mz) {
+            for (int mz = 0; mz <= kmax[2]; ++mz)
+            {
                 if (mz == 0 && (my < 0 || (my == 0 && mx <= 0)))
                     continue;
                 const double gx = mx * b[0][0] + my * b[1][0] + mz * b[2][0];
@@ -322,15 +318,12 @@ void KSpaceEwald::build(const BuildContext& ctx) {
                 modes.insert(modes.end(), {mx, my, mz});
             }
     ng_ = static_cast<int>(modes.size() / 3);
-    if (ng_) {
+    if (ng_)
+    {
         const size_t bytes = ng_ * sizeof(double);
-        ATV_CUDA_CHECK(
-            ATV::cuda::device_malloc(&d_modes_, modes.size() * sizeof(int)));
-        ATV_CUDA_CHECK(cudaMemcpy(d_modes_, modes.data(),
-                                  modes.size() * sizeof(int),
-                                  cudaMemcpyHostToDevice));
-        for (double** table :
-             {&d_kx_, &d_ky_, &d_kz_, &d_kw_, &d_sr_, &d_si_, &d_tr_, &d_ti_})
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_modes_, modes.size() * sizeof(int)));
+        ATV_CUDA_CHECK(cudaMemcpy(d_modes_, modes.data(), modes.size() * sizeof(int), cudaMemcpyHostToDevice));
+        for (double** table : {&d_kx_, &d_ky_, &d_kz_, &d_kw_, &d_sr_, &d_si_, &d_tr_, &d_ti_})
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(table, bytes));
         // Strain coefficients refresh with the wave vectors on every cell change,
         // so a later vflag step never reads a stale table.
@@ -344,16 +337,15 @@ void KSpaceEwald::build(const BuildContext& ctx) {
     const int n = ctx.frame.n_local();
     std::vector<force_t> charge(n);
     if (n)
-        ATV_CUDA_CHECK(cudaMemcpy(charge.data(), ctx.frame.atoms.charge,
-                                  n * sizeof(force_t), cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(charge.data(), ctx.frame.atoms.charge, n * sizeof(force_t), cudaMemcpyDeviceToHost));
     double net_charge = 0.0;
     for (const force_t q : charge)
         net_charge += double(q);
-    background_coef_ = -longrange::background_energy(
-        net_charge, 1.0, alpha_, ctx.runtime.units.coulomb_constant());
+    background_coef_ = -longrange::background_energy(net_charge, 1.0, alpha_, ctx.runtime.units.coulomb_constant());
 }
 
-void KSpaceEwald::compute(const LaunchContext& ctx) {
+void KSpaceEwald::compute(const LaunchContext& ctx)
+{
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     const int n = frame.n_local();
@@ -368,26 +360,21 @@ void KSpaceEwald::compute(const LaunchContext& ctx) {
     // Per-step energy and virial requests. Self, reciprocal and background
     // energy are pair energy, as on CPU (the pair column includes the
     // long-range part).
-    const EnergyTerm energy =
-        energy_term(frame.scalars, EnergyKind::Pair, ctx.energy_requested);
+    const EnergyTerm energy = energy_term(frame.scalars, EnergyKind::Pair, ctx.energy_requested);
     acc_t* stress = frame.scalars->stress;
     const bool virial = ctx.stress_requested;
     const int blk = kDefaultBlock;
     auto run = [&]<bool Virial>() {
-        kernels::ewald_refresh_tables<Virial><<<1, 1, 0, stream>>>(
-            box, tables, background_coef_, energy, stress);
+        kernels::ewald_refresh_tables<Virial><<<1, 1, 0, stream>>>(box, tables, background_coef_, energy, stress);
         if (!ng_)
             return;
-        kernels::ewald_refresh_k<true><<<grid_size(ng_), blk, 0, stream>>>(
-            tables, box, d_modes_, ng_, inv4a2, d_kx_, d_ky_, d_kz_, d_kw_,
-            d_virial_);
+        kernels::ewald_refresh_k<true><<<grid_size(ng_), blk, 0, stream>>>(tables, box, d_modes_, ng_, inv4a2, d_kx_,
+                                                                           d_ky_, d_kz_, d_kw_, d_virial_);
         kernels::ewald_structure_factor<<<ng_, blk, 0, stream>>>(
-            frame.atoms.x, frame.atoms.y, frame.atoms.z, frame.atoms.charge, n,
-            d_kx_, d_ky_, d_kz_, ng_, d_sr_, d_si_);
+            frame.atoms.x, frame.atoms.y, frame.atoms.z, frame.atoms.charge, n, d_kx_, d_ky_, d_kz_, ng_, d_sr_, d_si_);
         if (energy || Virial)
-            kernels::ewald_energy<Virial><<<grid_size(ng_), blk, 0, stream>>>(
-                d_kw_, d_virial_, d_sr_, d_si_, ng_, box, qqrd2e, energy,
-                stress);
+            kernels::ewald_energy<Virial>
+                <<<grid_size(ng_), blk, 0, stream>>>(d_kw_, d_virial_, d_sr_, d_si_, ng_, box, qqrd2e, energy, stress);
     };
     if (virial)
         run.template operator()<true>();
@@ -395,37 +382,32 @@ void KSpaceEwald::compute(const LaunchContext& ctx) {
         run.template operator()<false>();
     const dim3 tiles(grid_size(n), std::clamp(grid_size(ng_, 512), 1, 65535));
     kernels::ewald_forces<<<tiles, blk, 0, stream>>>(
-        frame.atoms.fx, frame.atoms.fy, frame.atoms.fz, frame.force_fault,
-        frame.atoms.x, frame.atoms.y, frame.atoms.z, frame.atoms.charge, n,
-        d_kx_, d_ky_, d_kz_, d_kw_, d_sr_, d_si_, ng_, box, qqrd2e, self_pref,
-        energy);
+        frame.atoms.fx, frame.atoms.fy, frame.atoms.fz, frame.force_fault, frame.atoms.x, frame.atoms.y, frame.atoms.z,
+        frame.atoms.charge, n, d_kx_, d_ky_, d_kz_, d_kw_, d_sr_, d_si_, ng_, box, qqrd2e, self_pref, energy);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
 // The wave vectors, weights and S(k) are those of this configuration's
 // force launch (same positions, same published cell).
-void KSpaceEwald::add_curvature(const LaunchContext& ctx,
-                                const CurvatureRows& rows) {
+void KSpaceEwald::add_curvature(const LaunchContext& ctx, const CurvatureRows& rows)
+{
     if (ng_ == 0 || rows.n == 0)
         return;
     const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const auto& a = ctx.frame.atoms;
-    kernels::ewald_field_factor<<<ng_, kDefaultBlock, 0, stream>>>(
-        a.x, a.y, a.z, a.charge, rows.ux, rows.uy, rows.uz, rows.n, d_kx_,
-        d_ky_, d_kz_, d_tr_, d_ti_);
+    kernels::ewald_field_factor<<<ng_, kDefaultBlock, 0, stream>>>(a.x, a.y, a.z, a.charge, rows.ux, rows.uy, rows.uz,
+                                                                   rows.n, d_kx_, d_ky_, d_kz_, d_tr_, d_ti_);
     kernels::ewald_curvature<<<grid_size(rows.n), kDefaultBlock, 0, stream>>>(
-        a.x, a.y, a.z, a.charge, d_kx_, d_ky_, d_kz_, d_kw_, d_sr_, d_si_,
-        d_tr_, d_ti_, ng_, ctx.runtime.host_box,
+        a.x, a.y, a.z, a.charge, d_kx_, d_ky_, d_kz_, d_kw_, d_sr_, d_si_, d_tr_, d_ti_, ng_, ctx.runtime.host_box,
         ctx.runtime.units.coulomb_constant(), rows);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void KSpaceEwald::destroy(const DestroyContext&) {
+void KSpaceEwald::destroy(const DestroyContext&)
+{
     for (void* p :
-         {static_cast<void*>(d_modes_), static_cast<void*>(d_kx_),
-          static_cast<void*>(d_ky_), static_cast<void*>(d_kz_),
-          static_cast<void*>(d_kw_), static_cast<void*>(d_sr_),
-          static_cast<void*>(d_si_), static_cast<void*>(d_tr_),
+         {static_cast<void*>(d_modes_), static_cast<void*>(d_kx_), static_cast<void*>(d_ky_), static_cast<void*>(d_kz_),
+          static_cast<void*>(d_kw_), static_cast<void*>(d_sr_), static_cast<void*>(d_si_), static_cast<void*>(d_tr_),
           static_cast<void*>(d_ti_), static_cast<void*>(d_virial_), d_tables_})
         cudaFree(p);
     d_modes_ = nullptr;

@@ -19,23 +19,26 @@
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/component/timestep_protocol.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV
+{
+namespace cuda
+{
+namespace md
+{
 
 /// @brief Uniaxial constant-strain-rate deformation (mirrors
 ///        `cpu::md::Deform`).
 ///
 /// Bound at `initial_integrate @ +200`, after the integrator's drift.
-class Deform : public Component, public TimestepConsumer {
+class Deform : public Component, public TimestepConsumer
+{
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     /// @brief Per-axis strain mode.
-    enum class Mode {
+    enum class Mode
+    {
         /// Engineering strain `L = L0 (1 + R t)`.
         erate,
         /// True strain `L = L0 exp(R t)`.
@@ -59,10 +62,10 @@ class Deform : public Component, public TimestepConsumer {
     bool timestep_required() const override { return false; }
     /// @brief Adopt the integrator clock before build.
     /// @param dt Step in run time units.
-    void set_timestep(double dt) override {
+    void set_timestep(double dt) override
+    {
         if (!std::isfinite(dt) || dt <= 0.0)
-            throw std::invalid_argument(
-                "Deform: timestep must be finite and positive");
+            throw std::invalid_argument("Deform: timestep must be finite and positive");
         dt_ = dt;
     }
 

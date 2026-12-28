@@ -19,21 +19,22 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-void set(molrs::FrameRef& frame, const char* block, const char* key,
-         std::vector<double> values) {
-    molrs::frame_set_column_f64(frame, block, key,
-                                {values.data(), values.size()});
+void set(molrs::FrameRef& frame, const char* block, const char* key, std::vector<double> values)
+{
+    molrs::frame_set_column_f64(frame, block, key, {values.data(), values.size()});
 }
 
-void set_tied_nodes(molrs::FrameRef& frame, std::vector<std::uint64_t> values) {
-    molrs::frame_set_column_u64(frame, "ties", "nodes",
-                                {values.data(), values.size()});
+void set_tied_nodes(molrs::FrameRef& frame, std::vector<std::uint64_t> values)
+{
+    molrs::frame_set_column_u64(frame, "ties", "nodes", {values.data(), values.size()});
 }
 
 /// Two nodes that move along x, and two atoms tied to one node each.
-rust::Box<molrs::FrameRef> solid() {
+rust::Box<molrs::FrameRef> solid()
+{
     auto frame = molrs::frame_new();
     set(*frame, "nodes", "x", {1, 2});
     set(*frame, "nodes", "y", {3, 4});
@@ -42,13 +43,10 @@ rust::Box<molrs::FrameRef> solid() {
     set(*frame, "nodes", "ux_load", {9, 10});
     set(*frame, "nodes", "vx", {11, 12});
     const std::vector<std::int32_t> held{0, 1}, atom{6, 5};
-    molrs::frame_set_column_i32(*frame, "nodes", "ux_held",
-                                {held.data(), held.size()});
+    molrs::frame_set_column_i32(*frame, "nodes", "ux_held", {held.data(), held.size()});
     const std::vector<std::uint64_t> element{0, 1};
-    molrs::frame_set_column_u64(*frame, "elements", "nodes",
-                                {element.data(), element.size()});
-    molrs::frame_set_column_i32(*frame, "ties", "atom",
-                                {atom.data(), atom.size()});
+    molrs::frame_set_column_u64(*frame, "elements", "nodes", {element.data(), element.size()});
+    molrs::frame_set_column_i32(*frame, "ties", "atom", {atom.data(), atom.size()});
     set_tied_nodes(*frame, {1, 0});
     set(*frame, "ties", "weights", {1, 1});
     return frame;
@@ -56,11 +54,13 @@ rust::Box<molrs::FrameRef> solid() {
 
 } // namespace
 
-TEST(SolidExchange, SolidFromMolpyReadsNodesAndTies) {
+TEST(SolidExchange, SolidFromMolpyReadsNodesAndTies)
+{
     const auto source = solid();
     const auto frame = cpu::solid_from_molpy(*source);
     const auto& ux = cpu::fem::Elasticity::kUnknowns[0];
-    for (int n = 0; n < 2; ++n) {
+    for (int n = 0; n < 2; ++n)
+    {
         EXPECT_EQ(frame.span(ux.value)[n], 7 + n);
         EXPECT_EQ(frame.span(cpu::kNodeVelocity[0])[n], 11 + n);
         EXPECT_EQ(frame.span(cpu::kNodeVelocity[1])[n], 0);
@@ -70,11 +70,11 @@ TEST(SolidExchange, SolidFromMolpyReadsNodesAndTies) {
         EXPECT_EQ(frame.span(cpu::kTieWeights)(n, 0), 1);
     }
     // A direction without a displacement is rigid.
-    EXPECT_FALSE(
-        frame.has("nodes", cpu::fem::Elasticity::kUnknowns[1].value.key));
+    EXPECT_FALSE(frame.has("nodes", cpu::fem::Elasticity::kUnknowns[1].value.key));
 }
 
-TEST(SolidExchange, SolidFromMolpyRejectsUnusableInput) {
+TEST(SolidExchange, SolidFromMolpyRejectsUnusableInput)
+{
     const auto empty = molrs::frame_new();
     EXPECT_THROW(cpu::solid_from_molpy(*empty), std::invalid_argument);
     auto beyond = solid();
@@ -82,7 +82,8 @@ TEST(SolidExchange, SolidFromMolpyRejectsUnusableInput) {
     EXPECT_THROW(cpu::solid_from_molpy(*beyond), std::invalid_argument);
 }
 
-TEST(SolidExchange, SolidToMolpyWritesTheMotion) {
+TEST(SolidExchange, SolidToMolpyWritesTheMotion)
+{
     auto target = solid();
     auto frame = cpu::solid_from_molpy(*target);
     frame.span(cpu::fem::Elasticity::kUnknowns[0].value)[1] = 20;
@@ -97,7 +98,8 @@ TEST(SolidExchange, SolidToMolpyWritesTheMotion) {
     EXPECT_EQ(molrs::frame_column_f64(*target, "nodes", "ux_load")[1], 10);
 }
 
-TEST(SolidExchange, SolidBlocksPassTheAtomsOnlyWhenNamed) {
+TEST(SolidExchange, SolidBlocksPassTheAtomsOnlyWhenNamed)
+{
     auto source = solid();
     for (const char* axis : {"x", "y", "z"})
         set(*source, "atoms", axis, {0});
@@ -107,6 +109,5 @@ TEST(SolidExchange, SolidBlocksPassTheAtomsOnlyWhenNamed) {
     units.string_value = "lj";
     molrs::frame_set_meta(*source, units);
     EXPECT_THROW(cpu::from_molpy_for_run(*source, "lj"), std::runtime_error);
-    EXPECT_EQ(
-        cpu::from_molpy_for_run(*source, "lj", cpu::kSolidBlocks).nlocal(), 1);
+    EXPECT_EQ(cpu::from_molpy_for_run(*source, "lj", cpu::kSolidBlocks).nlocal(), 1);
 }

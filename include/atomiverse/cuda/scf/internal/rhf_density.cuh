@@ -18,15 +18,20 @@
 #include "atomiverse/cuda/scf/internal/solver_context.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace scf
+{
+namespace internal
+{
 
 #ifdef ATV_HAS_HF
 
 /// @brief Back-transform MO coefficients, rebuild density, compute RHF energy.
-class RHFDensity {
+class RHFDensity
+{
   public:
     /// @brief Construct with occupation count.
     /// @param n_occ Number of doubly-occupied orbitals [dimensionless].
@@ -50,8 +55,7 @@ class RHFDensity {
   private:
     int n_occ_;                     ///< Doubly-occupied orbital count.
     void* cublas_handle_ = nullptr; ///< cuBLAS handle.
-    double* d_HplusF_ =
-        nullptr; ///< Temporary Hcore+F for energy [device, n*n].
+    double* d_HplusF_ = nullptr;    ///< Temporary Hcore+F for energy [device, n*n].
 };
 
 #endif // ATV_HAS_HF

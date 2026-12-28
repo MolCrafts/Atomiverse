@@ -16,9 +16,11 @@
 
 #include "atomiverse/portable/potentials/pair_lj_cut.h"
 
-namespace {
+namespace
+{
 
-double v_shift(double eps, double sigma, double rcut) {
+double v_shift(double eps, double sigma, double rcut)
+{
     const double sr = sigma / rcut;
     const double sr2 = sr * sr;
     const double sr4 = sr2 * sr2;
@@ -27,7 +29,8 @@ double v_shift(double eps, double sigma, double rcut) {
 }
 
 /// CPU pair force multiplier, pair_lj_cut.h: (24ε/r²)[2(σ/r)¹² − (σ/r)⁶].
-double fpair_cpu(double eps, double sigma, double r) {
+double fpair_cpu(double eps, double sigma, double r)
+{
     const double inv_r = 1.0 / r;
     const double sr = sigma * inv_r;
     const double sr2 = sr * sr;
@@ -39,14 +42,14 @@ double fpair_cpu(double eps, double sigma, double r) {
 
 } // namespace
 
-TEST(PairLJCut, ConstructorRejectsNonPositiveSigmaOrCutoff) {
-    EXPECT_THROW(ATV::portable::PairLJCut(0.5, 0.0, 8.0),
-                 std::invalid_argument);
-    EXPECT_THROW(ATV::portable::PairLJCut(0.5, 3.0, 0.0),
-                 std::invalid_argument);
+TEST(PairLJCut, ConstructorRejectsNonPositiveSigmaOrCutoff)
+{
+    EXPECT_THROW(ATV::portable::PairLJCut(0.5, 0.0, 8.0), std::invalid_argument);
+    EXPECT_THROW(ATV::portable::PairLJCut(0.5, 3.0, 0.0), std::invalid_argument);
 }
 
-TEST(PairLJCut, EvaluateAtSigmaMatchesCpuAnalyticEnergyAndForce) {
+TEST(PairLJCut, EvaluateAtSigmaMatchesCpuAnalyticEnergyAndForce)
+{
     // Same geometry as test_cpu_md_pair_lj_cut EnergyMatchesAnalyticFormula.
     const double eps = 0.5;
     const double sigma = 3.0;
@@ -77,7 +80,8 @@ TEST(PairLJCut, EvaluateAtSigmaMatchesCpuAnalyticEnergyAndForce) {
     EXPECT_NEAR(std::fabs(fx[0]), 24.0 * eps / sigma, 1e-12);
 }
 
-TEST(PairLJCut, EvaluateSumsEachHalfListPairOnce) {
+TEST(PairLJCut, EvaluateSumsEachHalfListPairOnce)
+{
     const double eps = 0.5;
     const double sigma = 3.0;
     const double rcut = 8.0;
@@ -104,7 +108,8 @@ TEST(PairLJCut, EvaluateSumsEachHalfListPairOnce) {
     EXPECT_NEAR(fx[2], f, 1e-12);
 }
 
-TEST(PairLJCut, EvaluateZeroesPairsOutsideCutoff) {
+TEST(PairLJCut, EvaluateZeroesPairsOutsideCutoff)
+{
     const double eps = 0.5;
     const double sigma = 3.0;
     const double rcut = 8.0;
@@ -129,7 +134,8 @@ TEST(PairLJCut, EvaluateZeroesPairsOutsideCutoff) {
     EXPECT_DOUBLE_EQ(fz[1], 0.0);
 }
 
-TEST(PairLJCut, EvaluateRejectsSelfPair) {
+TEST(PairLJCut, EvaluateRejectsSelfPair)
+{
     ATV::portable::PairLJCut lj(0.5, 3.0, 8.0);
     std::vector<double> x{0.0};
     std::vector<double> y{0.0};
@@ -139,6 +145,5 @@ TEST(PairLJCut, EvaluateRejectsSelfPair) {
     std::vector<int> neighbors{0};
     std::vector<double> fx(1), fy(1), fz(1);
     ATV::portable::HalfNeighborList neigh{counts, offsets, neighbors};
-    EXPECT_THROW(lj.evaluate(x, y, z, neigh, fx, fy, fz),
-                 std::invalid_argument);
+    EXPECT_THROW(lj.evaluate(x, y, z, neigh, fx, fy, fz), std::invalid_argument);
 }

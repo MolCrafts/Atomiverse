@@ -5,21 +5,23 @@
 #include <span>
 #include <vector>
 
-namespace ATV::cuda::scf {
+namespace ATV::cuda::scf
+{
 class SelectedCI;
 }
 
-namespace ATV::cpu::scf {
+namespace ATV::cpu::scf
+{
 class RHF;
 
 /// @brief One variational ground state in an adaptive spin-string product.
-struct SelectedCIResult {
-    double
-        e_tot; ///< Total energy including nuclear repulsion and dispersion [Ha].
-    double e_corr;   ///< Total minus RHF energy [Ha].
-    double residual; ///< Final Euclidean residual norm [Ha].
-    int macrocycles; ///< Adaptive solves before the final solve.
-    int matvecs;     ///< Hamiltonian applications across all solves.
+struct SelectedCIResult
+{
+    double e_tot;                ///< Total energy including nuclear repulsion and dispersion [Ha].
+    double e_corr;               ///< Total minus RHF energy [Ha].
+    double residual;             ///< Final Euclidean residual norm [Ha].
+    int macrocycles;             ///< Adaptive solves before the final solve.
+    int matvecs;                 ///< Hamiltonian applications across all solves.
     std::size_t workspace_bytes; ///< Reserved CI scratch and state [bytes].
     bool converged;              ///< Final Davidson convergence.
     /// @brief Sorted alpha occupations, bit zero denotes the lowest MO.
@@ -44,7 +46,8 @@ struct SelectedCIResult {
 
 /// @brief Variational selected CI for molecular closed-shell RHF, one root.
 /// Supports up to 56 spatial orbitals with explicit Coulomb integrals.
-class SelectedCI {
+class SelectedCI
+{
   public:
     /// @brief Borrow the reference for the lifetime of this method.
     /// @param rhf Real closed-shell reference.

@@ -61,15 +61,18 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 using atv_test::component::ProbeStub;
 using PlainComponent = ProbeStub<cpu::Component>;
-struct HfTag : cpu::HF {};
+struct HfTag : cpu::HF
+{
+};
 
 /// @brief Check the energy and force capability a parent driver reads.
-void expect_provides(const char* name, const auto& node, bool energy,
-                     bool force) {
+void expect_provides(const char* name, const auto& node, bool energy, bool force)
+{
     SCOPED_TRACE(name);
     EXPECT_EQ(node.provides_energy(), energy);
     EXPECT_EQ(node.provides_force(), force);
@@ -77,7 +80,8 @@ void expect_provides(const char* name, const auto& node, bool energy,
 
 #ifdef ATV_HAS_MD
 /// Observer that records destroy() into a counter it does not own.
-class DestroyCounter : public cpu::Component {
+class DestroyCounter : public cpu::Component
+{
   public:
     explicit DestroyCounter(int& destroys) : destroys_(destroys) {}
     std::string name() const override { return "destroy_counter"; }
@@ -93,21 +97,19 @@ class DestroyCounter : public cpu::Component {
 
 // ── Component ──────────────────────────────────────────────────────────────
 
-TEST(Component, ProvidesEnergyAndForceMatchesTheClass) {
+TEST(Component, ProvidesEnergyAndForceMatchesTheClass)
+{
     expect_provides("Component", PlainComponent{}, false, false);
     expect_provides("Potential", ProbeStub<cpu::Potential>{}, true, true);
     expect_provides("Bias", ProbeStub<cpu::Bias>{}, true, true);
     expect_provides("PathCoupling", ProbeStub<cpu::PathCoupling>{}, true, true);
-    expect_provides("Semiempirical", ProbeStub<cpu::Semiempirical>{}, true,
-                    true);
+    expect_provides("Semiempirical", ProbeStub<cpu::Semiempirical>{}, true, true);
     expect_provides("PlaneWave", ProbeStub<cpu::PlaneWave>{}, true, true);
     expect_provides("GPW", ProbeStub<cpu::GPW>{}, true, true);
     expect_provides("HF", HfTag{}, true, true);
 #ifdef ATV_HAS_MD
     // A pure Langevin run needs no other force source.
-    expect_provides("FixLangevin",
-                    cpu::md::FixLangevin{300.0, 300.0, 100.0, 1.0, 1}, false,
-                    true);
+    expect_provides("FixLangevin", cpu::md::FixLangevin{300.0, 300.0, 100.0, 1.0, 1}, false, true);
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
     using namespace cpu::semiempirical;
@@ -117,17 +119,12 @@ TEST(Component, ProvidesEnergyAndForceMatchesTheClass) {
     expect_provides("IPEA", IPEA{}, true, true);
 #endif
 #ifdef ATV_HAS_PW
-    expect_provides("PW",
-                    cpu::pw::PW{{std::make_shared<cpu::pw::GthPseudopotential>(
-                                    molrs::Element::H, "GTH-PBE-q1")},
-                                30.0,
-                                4},
-                    true, true);
+    expect_provides(
+        "PW", cpu::pw::PW{{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 30.0, 4},
+        true, true);
 #ifdef ATV_HAS_GPW
-    expect_provides("GpwDft",
-                    cpu::gpw::GpwDft{std::vector<cpu::gpw::Kind>{}, 300.0,
-                                     cpu::xc::XCType::PADE},
-                    true, true);
+    expect_provides("GpwDft", cpu::gpw::GpwDft{std::vector<cpu::gpw::Kind>{}, 300.0, cpu::xc::XCType::PADE}, true,
+                    true);
 #endif
 #endif
 #ifdef ATV_HAS_HF
@@ -135,11 +132,9 @@ TEST(Component, ProvidesEnergyAndForceMatchesTheClass) {
     constexpr auto basis = BasisSet::STO3G;
     RHF rhf{basis};
     expect_provides("KRHF", KRHF{basis, {2, 1, 1}, 0, 1e-9, 40}, true, false);
-    expect_provides("KUHF", KUHF{basis, {2, 1, 1}, 3, 1, 0, 1e-9, 40}, true,
-                    false);
+    expect_provides("KUHF", KUHF{basis, {2, 1, 1}, 3, 1, 0, 1e-9, 40}, true, false);
     expect_provides("DHF", DHF{basis, 0, 1e-10, 80}, true, false);
-    expect_provides("ComplexGHF", ComplexGHF{basis, 0, 1e-10, 80, true}, true,
-                    false);
+    expect_provides("ComplexGHF", ComplexGHF{basis, 0, 1e-10, 80, true}, true, false);
     expect_provides("CASSCF", CASSCF<RHF>{rhf, 2, 4, 1e-6, 12}, true, false);
     expect_provides("CCSD", CCSD<RHF>{rhf, false, 1, 1e-8, 40}, true, true);
     expect_provides("CC2", CC2<RHF>{rhf, false, 1e-8, 40}, true, false);
@@ -147,7 +142,8 @@ TEST(Component, ProvidesEnergyAndForceMatchesTheClass) {
 }
 
 /// An electronic solve cannot run on one domain of a decomposed frame.
-TEST(Component, RequiresFullFrameMatchesTheClass) {
+TEST(Component, RequiresFullFrameMatchesTheClass)
+{
     EXPECT_FALSE(PlainComponent{}.requires_full_frame());
     EXPECT_FALSE(ProbeStub<cpu::Potential>{}.requires_full_frame());
     EXPECT_TRUE(ProbeStub<cpu::Semiempirical>{}.requires_full_frame());
@@ -167,10 +163,9 @@ TEST(Component, RequiresFullFrameMatchesTheClass) {
 #endif
 }
 
-TEST(Component, ProfileCategoryMatchesTheBaseClass) {
-    const auto category = []<class Base>() {
-        return ProbeStub<Base>{}.profile_category();
-    };
+TEST(Component, ProfileCategoryMatchesTheBaseClass)
+{
+    const auto category = []<class Base>() { return ProbeStub<Base>{}.profile_category(); };
     using enum ProfileCategory;
     EXPECT_EQ(category.operator()<cpu::Component>(), other);
     EXPECT_EQ(category.operator()<cpu::Potential>(), pair);
@@ -189,29 +184,23 @@ TEST(Component, ProfileCategoryMatchesTheBaseClass) {
     EXPECT_EQ(category.operator()<cpu::Optimizer>(), modify);
 }
 
-TEST(Component, ProvidesHessianDefaultsFalse) {
-    EXPECT_FALSE(PlainComponent{}.provides_hessian());
-}
+TEST(Component, ProvidesHessianDefaultsFalse) { EXPECT_FALSE(PlainComponent{}.provides_hessian()); }
 
-TEST(Component, UpdatesOwnedChargesDefaultsFalse) {
-    EXPECT_FALSE(PlainComponent{}.updates_owned_charges());
-}
+TEST(Component, UpdatesOwnedChargesDefaultsFalse) { EXPECT_FALSE(PlainComponent{}.updates_owned_charges()); }
 
-TEST(Component, RequiresSystemStressDefaultsFalse) {
-    EXPECT_FALSE(PlainComponent{}.requires_system_stress());
-}
+TEST(Component, RequiresSystemStressDefaultsFalse) { EXPECT_FALSE(PlainComponent{}.requires_system_stress()); }
 
-TEST(Component, ProvidesSystemStressDefaultsFalse) {
-    EXPECT_FALSE(PlainComponent{}.provides_system_stress());
-}
+TEST(Component, ProvidesSystemStressDefaultsFalse) { EXPECT_FALSE(PlainComponent{}.provides_system_stress()); }
 
 /// The neighbor contract is opt-in.
-TEST(Component, AsNeighborConsumerDefaultsToNull) {
+TEST(Component, AsNeighborConsumerDefaultsToNull)
+{
     PlainComponent c;
     EXPECT_EQ(c.as_neighbor_consumer(), nullptr);
 }
 
-TEST(Component, AsNeighborProviderDefaultsToNull) {
+TEST(Component, AsNeighborProviderDefaultsToNull)
+{
     PlainComponent c;
     EXPECT_EQ(c.as_neighbor_provider(), nullptr);
 }
@@ -219,7 +208,8 @@ TEST(Component, AsNeighborProviderDefaultsToNull) {
 // ── LaunchContext ──────────────────────────────────────────────────────────
 
 /// A force consumer never told otherwise keeps assembling forces.
-TEST(LaunchContext, ConstructorRequestsForcesByDefault) {
+TEST(LaunchContext, ConstructorRequestsForcesByDefault)
+{
     cpu::Frame frame(1);
     cpu::Context runtime_ctx;
     const cpu::LaunchContext lc{runtime_ctx, frame, /*stage=*/0, /*step=*/0};
@@ -231,7 +221,8 @@ TEST(LaunchContext, ConstructorRequestsForcesByDefault) {
 #ifdef ATV_HAS_MD
 /// A copy gets a fresh alive flag: destroying a copy does not mark the
 /// borrowed original dead, and the Runtime still destroys the original once.
-TEST(ComponentLifetime, CopyConstructorGivesCopyItsOwnFlag) {
+TEST(ComponentLifetime, CopyConstructorGivesCopyItsOwnFlag)
+{
     int destroys = 0;
     atv_test::StubIntegrator integ;
     atv_test::StubProbeForce force;

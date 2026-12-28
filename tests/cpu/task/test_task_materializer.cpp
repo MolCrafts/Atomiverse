@@ -88,7 +88,8 @@
 using namespace ATV;
 using namespace ATV::cpu::task;
 
-namespace {
+namespace
+{
 
 // The bitwise-equality claims below compare two runs of the SAME pipeline
 // configuration inside one process. Under OpenMP (> 1 thread) the force
@@ -135,15 +136,16 @@ constexpr int kPmeOrder = 6;             // B-spline interpolation order
 /// @brief Deterministic 10-atom LJ cluster (two rows of five along x) in a
 ///        30 Å cubic box — literals only, so two constructions are bitwise
 ///        identical (the test_bcast_frame reference-frame pattern).
-cpu::Frame make_lj_frame() {
+cpu::Frame make_lj_frame()
+{
     constexpr int n = 10;
     cpu::Frame frame(n);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const int col = i % 5;
         const int row = i / 5;
         frame.span(ATV::kAtom_x)[i] = 8.0 + kSpacing * static_cast<double>(col);
-        frame.span(ATV::kAtom_y)[i] =
-            10.0 + kSpacing * static_cast<double>(row);
+        frame.span(ATV::kAtom_y)[i] = 10.0 + kSpacing * static_cast<double>(row);
         frame.span(ATV::kAtom_z)[i] = 15.0;
         frame.span(ATV::kAtom_mass)[i] = 39.948;
         frame.span(ATV::kAtom_type)[i] = 18;          // per-type table key
@@ -159,7 +161,8 @@ cpu::Frame make_lj_frame() {
 /// assumes (a charged cell would be silently neutralized by the PME
 /// background and the comparison would be about that, not electrostatics).
 /// Literals only, so two constructions stay bitwise identical.
-cpu::Frame make_charged_lj_frame() {
+cpu::Frame make_charged_lj_frame()
+{
     cpu::Frame frame = make_lj_frame();
     for (int i = 0; i < frame.nlocal(); ++i)
         frame.span(ATV::kAtom_charge)[i] = (i % 2 == 0) ? 1.0 : -1.0;
@@ -169,7 +172,8 @@ cpu::Frame make_charged_lj_frame() {
 /// @brief LJ cluster plus a two-atom harmonic bond (atoms 0–1, bond type 0).
 ///        Tag map populated first so `add_bond` can resolve global tags,
 ///        exactly as in tests/mpi/communication/test_bcast_frame.cpp / test_pe_single_chain.
-cpu::Frame make_bonded_lj_frame() {
+cpu::Frame make_bonded_lj_frame()
+{
     cpu::Frame frame = make_lj_frame();
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, frame.nlocal());
@@ -187,13 +191,15 @@ cpu::Frame make_bonded_lj_frame() {
 /// literals only, so two constructions are bitwise identical. Default tags
 /// are the identity (`kColIdentityTail`), which is what lets `add_*` resolve
 /// 0/1/2/3 after the tag index is rebuilt.
-cpu::Frame make_torsion_frame() {
+cpu::Frame make_torsion_frame()
+{
     constexpr int n = 4;
     cpu::Frame frame(n);
     const double px[n] = {0.0, 1.0, 1.0, 1.0};
     const double py[n] = {0.0, 0.0, 1.0, 1.0};
     const double pz[n] = {0.0, 0.0, 0.0, 1.0};
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         frame.span(ATV::kAtom_x)[i] = 10.0 + px[i];
         frame.span(ATV::kAtom_y)[i] = 10.0 + py[i];
         frame.span(ATV::kAtom_z)[i] = 10.0 + pz[i];
@@ -213,7 +219,8 @@ cpu::Frame make_torsion_frame() {
 }
 
 /// @brief The torsion fixture plus a 90° angle 0-1-2 and ±charges.
-cpu::Frame make_charged_angle_frame() {
+cpu::Frame make_charged_angle_frame()
+{
     cpu::Frame frame = make_torsion_frame();
     frame.add_angle(/*ti=*/0, /*tj=*/1, /*tk=*/2, /*type=*/0);
     const double q[4] = {0.5, -0.25, 0.75, -1.0};
@@ -223,10 +230,12 @@ cpu::Frame make_charged_angle_frame() {
 }
 
 /// @brief Two atoms on a stretching bond of rest length 1 Å.
-cpu::Frame make_constrained_pair_frame() {
+cpu::Frame make_constrained_pair_frame()
+{
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(10);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         frame.span(kAtom_x)[i] = 4.5 + i;
         frame.span(kAtom_y)[i] = 5;
         frame.span(kAtom_z)[i] = 5;
@@ -241,19 +250,18 @@ cpu::Frame make_constrained_pair_frame() {
 
 /// @brief Bitwise agreement of everything a run writes: energy, stress, cell,
 ///        positions, velocities and forces.
-void expect_frames_bitwise_equal(const cpu::Frame& got,
-                                 const cpu::Frame& want) {
+void expect_frames_bitwise_equal(const cpu::Frame& got, const cpu::Frame& want)
+{
     EXPECT_EQ(got.meta.get(kEnergy), want.meta.get(kEnergy));
     EXPECT_EQ(got.meta.get(kStress), want.meta.get(kStress));
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j)
-            EXPECT_EQ(got.box.cell()(i, j), want.box.cell()(i, j))
-                << "cell(" << i << "," << j << ")";
+            EXPECT_EQ(got.box.cell()(i, j), want.box.cell()(i, j)) << "cell(" << i << "," << j << ")";
     ASSERT_EQ(got.nlocal(), want.nlocal());
-    for (int i = 0; i < want.nlocal(); ++i) {
+    for (int i = 0; i < want.nlocal(); ++i)
+    {
         SCOPED_TRACE("atom " + std::to_string(i));
-        for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy,
-                         kAtom_vz, kAtom_fx, kAtom_fy, kAtom_fz})
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz, kAtom_fx, kAtom_fy, kAtom_fz})
             EXPECT_EQ(got.span(key)[i], want.span(key)[i]);
     }
 }
@@ -263,7 +271,8 @@ void expect_frames_bitwise_equal(const cpu::Frame& got,
 /// @brief One MD composition, spelled as a TaskSpec and by hand. Both sides
 ///        register in the same order: equal-order force terms are summed in
 ///        registration order, and the comparison is bitwise.
-struct MdCase {
+struct MdCase
+{
     std::string name;
     cpu::Frame frame;
     std::vector<MDComponentEntry> entries;
@@ -272,24 +281,21 @@ struct MdCase {
 };
 
 const MDComponentEntry kVerlet{VelocityVerletParams{kDt}, std::nullopt};
-const MDComponentEntry kNeighbor{NeighborListParams{kCutoff, kSkin},
-                                 MDBinding{md::Phase::force, -10}};
-const MDComponentEntry kInitVelocity{InitVelocityParams{kTinit, kSeed},
-                                     std::nullopt};
+const MDComponentEntry kNeighbor{NeighborListParams{kCutoff, kSkin}, MDBinding{md::Phase::force, -10}};
+const MDComponentEntry kInitVelocity{InitVelocityParams{kTinit, kSeed}, std::nullopt};
 
 /// @brief `extra` after the neighbor list, LJ pair and initial velocities.
-std::vector<MDComponentEntry> lj_entries(std::vector<MDComponentEntry> extra) {
+std::vector<MDComponentEntry> lj_entries(std::vector<MDComponentEntry> extra)
+{
     std::vector<MDComponentEntry> entries{
-        kNeighbor,
-        {PairLJCutParams{kEps, kSigma, kCutoff},
-         MDBinding{md::Phase::force, 0}},
-        kInitVelocity};
+        kNeighbor, {PairLJCutParams{kEps, kSigma, kCutoff}, MDBinding{md::Phase::force, 0}}, kInitVelocity};
     entries.insert(entries.end(), extra.begin(), extra.end());
     return entries;
 }
 
 /// @brief The hand-built side of `lj_entries`.
-void compose_lj(cpu::md::MD& sim) {
+void compose_lj(cpu::md::MD& sim)
+{
     sim.on(md::Phase::force)
         .add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10)
         .add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
@@ -297,7 +303,8 @@ void compose_lj(cpu::md::MD& sim) {
 }
 
 template <class Params, class Native>
-MdCase constraint_case(const char* name) {
+MdCase constraint_case(const char* name)
+{
     Params p{0.002, 1e-10, 500};
     p.constrain_bond(0, 1);
     return {name,
@@ -313,14 +320,13 @@ MdCase constraint_case(const char* name) {
 }
 
 /// @brief One row per params arm; every knob has a non-default value.
-std::vector<MdCase> md_cases() {
+std::vector<MdCase> md_cases()
+{
     std::vector<MdCase> cases;
-    const auto verlet_row = [&](const char* name, cpu::Frame frame,
-                                std::vector<MDComponentEntry> extra,
+    const auto verlet_row = [&](const char* name, cpu::Frame frame, std::vector<MDComponentEntry> extra,
                                 std::function<void(cpu::md::MD&)> add) {
         extra.insert(extra.begin(), kVerlet);
-        cases.push_back({name, std::move(frame), lj_entries(std::move(extra)),
-                         [add](cpu::md::MD& sim) {
+        cases.push_back({name, std::move(frame), lj_entries(std::move(extra)), [add](cpu::md::MD& sim) {
                              compose_lj(sim);
                              sim.set_integrator(cpu::md::VelocityVerlet{kDt});
                              add(sim);
@@ -329,63 +335,40 @@ std::vector<MdCase> md_cases() {
 
     // Integrators, thermostats and barostats.
     verlet_row("VelocityVerlet", make_lj_frame(), {}, [](cpu::md::MD&) {});
-    verlet_row("VelocityVerlet in real units", make_lj_frame(), {},
-               [](cpu::md::MD& sim) { sim.set_units("real"); });
+    verlet_row("VelocityVerlet in real units", make_lj_frame(), {}, [](cpu::md::MD& sim) { sim.set_units("real"); });
     cases.back().units = units::Style::real;
-    verlet_row(
-        "BondHarmonic at an explicit order, NoseHoover", make_bonded_lj_frame(),
-        {{BondHarmonicParams{{2.0}, {3.7}}, MDBinding{md::Phase::force, 1}},
-         {NoseHooverParams{kTinit, 100.0, kDt}, std::nullopt}},
-        [](cpu::md::MD& sim) {
-            sim.on(md::Phase::force).add(cpu::BondHarmonic{{2.0}, {3.7}}, 1);
-            sim.set_thermostat(cpu::md::NoseHoover{kTinit, 100.0, kDt});
-        });
+    verlet_row("BondHarmonic at an explicit order, NoseHoover", make_bonded_lj_frame(),
+               {{BondHarmonicParams{{2.0}, {3.7}}, MDBinding{md::Phase::force, 1}},
+                {NoseHooverParams{kTinit, 100.0, kDt}, std::nullopt}},
+               [](cpu::md::MD& sim) {
+                   sim.on(md::Phase::force).add(cpu::BondHarmonic{{2.0}, {3.7}}, 1);
+                   sim.set_thermostat(cpu::md::NoseHoover{kTinit, 100.0, kDt});
+               });
     // T_stop != T_start: the materializer installs the ramp span.
     verlet_row("FixLangevin", make_lj_frame(),
-               {{FixLangevinParams{kTinit, 2 * kTinit, 100.0, kDt, kSeed},
-                 std::nullopt}},
-               [](cpu::md::MD& sim) {
-                   cpu::md::FixLangevin langevin{kTinit, 2 * kTinit, 100.0, kDt,
-                                                 kSeed};
+               {{FixLangevinParams{kTinit, 2 * kTinit, 100.0, kDt, kSeed}, std::nullopt}}, [](cpu::md::MD& sim) {
+                   cpu::md::FixLangevin langevin{kTinit, 2 * kTinit, 100.0, kDt, kSeed};
                    langevin.set_run_span(0, kNSteps);
                    sim.set_thermostat(std::move(langevin));
                });
-    verlet_row("Barostat", make_lj_frame(),
-               {{BerendsenBarostatParams{0.0, 1000.0, kDt, 2.0}, std::nullopt}},
-               [](cpu::md::MD& sim) {
-                   sim.set_barostat(cpu::md::Barostat{0.0, 1000.0, kDt, 2.0});
-               });
-    cases.push_back({"NoseHooverNH", make_lj_frame(),
-                     lj_entries({{NoseHooverNhParams{kTinit,
-                                                     100.0,
-                                                     0.0,
-                                                     1000.0,
-                                                     kDt,
-                                                     0.5,
-                                                     4,
-                                                     4,
-                                                     {true, true, false},
-                                                     50.0},
-                                  std::nullopt}}),
-                     [](cpu::md::MD& sim) {
-                         compose_lj(sim);
-                         cpu::md::NoseHooverNH npt{
-                             kTinit, 100.0, 0.0,
-                             1000.0, kDt,   0.5,
-                             4,      4,     {true, true, false},
-                             50.0};
-                         npt.set_run_span(0, kNSteps);
-                         sim.set_integrator(std::move(npt));
-                     }});
+    verlet_row("Barostat", make_lj_frame(), {{BerendsenBarostatParams{0.0, 1000.0, kDt, 2.0}, std::nullopt}},
+               [](cpu::md::MD& sim) { sim.set_barostat(cpu::md::Barostat{0.0, 1000.0, kDt, 2.0}); });
+    cases.push_back(
+        {"NoseHooverNH", make_lj_frame(),
+         lj_entries({{NoseHooverNhParams{kTinit, 100.0, 0.0, 1000.0, kDt, 0.5, 4, 4, {true, true, false}, 50.0},
+                      std::nullopt}}),
+         [](cpu::md::MD& sim) {
+             compose_lj(sim);
+             cpu::md::NoseHooverNH npt{kTinit, 100.0, 0.0, 1000.0, kDt, 0.5, 4, 4, {true, true, false}, 50.0};
+             npt.set_run_span(0, kNSteps);
+             sim.set_integrator(std::move(npt));
+         }});
     // Argument order T, P, tau_T, tau_P, dt differs from NoseHooverNH.
     cases.push_back({"ParrinelloRahmanNPT", make_lj_frame(),
-                     lj_entries({{ParrinelloRahmanNptParams{kTinit, 0.001,
-                                                            100.0, 1000.0, kDt},
-                                  std::nullopt}}),
+                     lj_entries({{ParrinelloRahmanNptParams{kTinit, 0.001, 100.0, 1000.0, kDt}, std::nullopt}}),
                      [](cpu::md::MD& sim) {
                          compose_lj(sim);
-                         sim.set_integrator(cpu::md::ParrinelloRahmanNPT{
-                             kTinit, 0.001, 100.0, 1000.0, kDt});
+                         sim.set_integrator(cpu::md::ParrinelloRahmanNPT{kTinit, 0.001, 100.0, 1000.0, kDt});
                      }});
 
     // Pair styles.
@@ -399,13 +382,11 @@ std::vector<MdCase> md_cases() {
                      make_lj_frame(),
                      {kNeighbor, kVerlet, kInitVelocity, {typed, std::nullopt}},
                      [=](cpu::md::MD& sim) {
-                         sim.on(md::Phase::force)
-                             .add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+                         sim.on(md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
                          sim.set_integrator(cpu::md::VelocityVerlet{kDt});
                          sim.set_observer(cpu::md::InitVelocity{kTinit, kSeed});
-                         sim.set_evaluator(cpu::PairLJCut{rows, kCutoff}
-                                               .set_r4_attraction(r4)
-                                               .set_tail_correction(true));
+                         sim.set_evaluator(
+                             cpu::PairLJCut{rows, kCutoff}.set_r4_attraction(r4).set_tail_correction(true));
                      }});
     verlet_row("PairBuck, PairYukawa, PairWCA", make_lj_frame(),
                {{PairBuckParams{5000.0, 0.35, 20.0, 8.0}, std::nullopt},
@@ -433,41 +414,30 @@ std::vector<MdCase> md_cases() {
                [](cpu::md::MD& sim) {
                    sim.set_evaluator(cpu::PairMorse{0.35, 1.4, 3.9, 6.0});
                    sim.set_evaluator(
-                       cpu::PairBorn{std::vector<cpu::BornTypeCoeff>{
-                                         {18, 18, 1.0, 0.3, 3.0, 1.0, 0.5}},
-                                     6.0}
+                       cpu::PairBorn{std::vector<cpu::BornTypeCoeff>{{18, 18, 1.0, 0.3, 3.0, 1.0, 0.5}}, 6.0}
                            .set_energy_shift(false)
                            .set_tail_correction(true));
-                   sim.set_evaluator(
-                       cpu::PairDpd{12.0, 0.5, kTinit, 4.5, kDt, 7u});
+                   sim.set_evaluator(cpu::PairDpd{12.0, 0.5, kTinit, 4.5, kDt, 7u});
                });
-    verlet_row(
-        "PairCoulCut", make_charged_lj_frame(),
-        {{PairCoulCutParams{kCutoff}, std::nullopt}},
-        [](cpu::md::MD& sim) { sim.set_evaluator(cpu::PairCoulCut{kCutoff}); });
+    verlet_row("PairCoulCut", make_charged_lj_frame(), {{PairCoulCutParams{kCutoff}, std::nullopt}},
+               [](cpu::md::MD& sim) { sim.set_evaluator(cpu::PairCoulCut{kCutoff}); });
 #ifdef ATV_HAS_KSPACE
-    for (const bool bound : {false, true}) {
+    for (const bool bound : {false, true})
+    {
         auto frame = make_charged_lj_frame();
         frame.rebuild_tag_index(0, frame.nlocal());
         frame.add_bond(0, 1, 0);
         frame.add_bond(1, 6, 0);
         frame.add_bond(6, 5, 0);
         frame.build_special_list();
-        verlet_row(
-            bound ? "CoulLong at an explicit phase, KSpacePME"
-                  : "CoulLong, KSpacePME",
-            std::move(frame),
-            {{CoulLongParams{kAlpha, kCutoff, 0.25, 0.5, 0.75},
-              bound ? std::optional{MDBinding{md::Phase::force, 0}}
-                    : std::nullopt},
-             {KSpacePmeParams{kAlpha, kPmeSpacing, kPmeOrder}, std::nullopt}},
-            [](cpu::md::MD& sim) {
-                sim.set_evaluator(
-                    cpu::CoulLong{kAlpha, kCutoff}.set_special_bonds(0.25, 0.5,
-                                                                     0.75));
-                sim.set_evaluator(
-                    cpu::KSpacePME{kAlpha, kPmeSpacing, kPmeOrder});
-            });
+        verlet_row(bound ? "CoulLong at an explicit phase, KSpacePME" : "CoulLong, KSpacePME", std::move(frame),
+                   {{CoulLongParams{kAlpha, kCutoff, 0.25, 0.5, 0.75},
+                     bound ? std::optional{MDBinding{md::Phase::force, 0}} : std::nullopt},
+                    {KSpacePmeParams{kAlpha, kPmeSpacing, kPmeOrder}, std::nullopt}},
+                   [](cpu::md::MD& sim) {
+                       sim.set_evaluator(cpu::CoulLong{kAlpha, kCutoff}.set_special_bonds(0.25, 0.5, 0.75));
+                       sim.set_evaluator(cpu::KSpacePME{kAlpha, kPmeSpacing, kPmeOrder});
+                   });
     }
     cases.push_back(
         {"PairLJCutCoulLong, KSpacePME",
@@ -475,63 +445,54 @@ std::vector<MdCase> md_cases() {
          {kNeighbor,
           kVerlet,
           kInitVelocity,
-          {PairLJCutCoulLongParams{rows, kAlpha, kCutoff, 0.0, 0.5, 1.0, 0.0,
-                                   0.5, 1.0, false, r4, /*tail=*/true},
+          {PairLJCutCoulLongParams{rows, kAlpha, kCutoff, 0.0, 0.5, 1.0, 0.0, 0.5, 1.0, false, r4, /*tail=*/true},
            std::nullopt},
           {KSpacePmeParams{kAlpha, kPmeSpacing, kPmeOrder}, std::nullopt}},
          [=](cpu::md::MD& sim) {
-             sim.on(md::Phase::force)
-                 .add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+             sim.on(md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
              sim.set_integrator(cpu::md::VelocityVerlet{kDt});
              sim.set_observer(cpu::md::InitVelocity{kTinit, kSeed});
-             sim.set_evaluator(
-                 cpu::PairLJCutCoulLong{rows, kAlpha, kCutoff}
-                     .set_special_bonds(0.0, 0.5, 1.0, 0.0, 0.5, 1.0)
-                     .set_energy_shift(false)
-                     .set_tail_correction(true)
-                     .set_r4_attraction(r4));
+             sim.set_evaluator(cpu::PairLJCutCoulLong{rows, kAlpha, kCutoff}
+                                   .set_special_bonds(0.0, 0.5, 1.0, 0.0, 0.5, 1.0)
+                                   .set_energy_shift(false)
+                                   .set_tail_correction(true)
+                                   .set_r4_attraction(r4));
              sim.set_evaluator(cpu::KSpacePME{kAlpha, kPmeSpacing, kPmeOrder});
          }});
 #endif
 
     // Bonded styles, the external field and the distance constraints.
-    cases.push_back(
-        {"BondFene, DihedralCharmm, ImproperHarmonic",
-         make_torsion_frame(),
-         {kVerlet,
-          {BondFeneParams{{5.0}, {2.0}}, std::nullopt},
-          {DihedralCharmmParams{{0.3}, {2}, {0.5}, {0.5}, {{0, 0, 0.2, 1}}},
-           std::nullopt},
-          {ImproperHarmonicParams{{0.5}, {0.1}}, std::nullopt}},
-         [](cpu::md::MD& sim) {
-             sim.set_integrator(cpu::md::VelocityVerlet{kDt});
-             sim.set_evaluator(cpu::BondFene{{5.0}, {2.0}});
-             sim.set_evaluator(cpu::DihedralCharmm{
-                 {0.3}, {2}, {0.5}, {0.5}, {{0, 0, 0.2, 1}}});
-             sim.set_evaluator(cpu::ImproperHarmonic{{0.5}, {0.1}});
-         }});
-    cases.push_back({"AngleCosine, FixEfield",
-                     make_charged_angle_frame(),
+    cases.push_back({"BondFene, DihedralCharmm, ImproperHarmonic",
+                     make_torsion_frame(),
                      {kVerlet,
-                      {AngleCosineParams{{0.4}}, std::nullopt},
-                      {FixEfieldParams{0.02, -0.01, 0.03}, std::nullopt}},
+                      {BondFeneParams{{5.0}, {2.0}}, std::nullopt},
+                      {DihedralCharmmParams{{0.3}, {2}, {0.5}, {0.5}, {{0, 0, 0.2, 1}}}, std::nullopt},
+                      {ImproperHarmonicParams{{0.5}, {0.1}}, std::nullopt}},
                      [](cpu::md::MD& sim) {
                          sim.set_integrator(cpu::md::VelocityVerlet{kDt});
-                         sim.set_evaluator(cpu::AngleCosine{{0.4}});
-                         sim.set_evaluator(
-                             cpu::md::FixEfield{0.02, -0.01, 0.03});
+                         sim.set_evaluator(cpu::BondFene{{5.0}, {2.0}});
+                         sim.set_evaluator(cpu::DihedralCharmm{{0.3}, {2}, {0.5}, {0.5}, {{0, 0, 0.2, 1}}});
+                         sim.set_evaluator(cpu::ImproperHarmonic{{0.5}, {0.1}});
                      }});
     cases.push_back(
-        constraint_case<FixShakeParams, cpu::md::FixShake>("FixShake"));
-    cases.push_back(
-        constraint_case<FixRattleParams, cpu::md::FixRattle>("FixRattle"));
-    cases.push_back(
-        constraint_case<FixLincsParams, cpu::md::FixLincs>("FixLincs"));
+        {"AngleCosine, FixEfield",
+         make_charged_angle_frame(),
+         {kVerlet, {AngleCosineParams{{0.4}}, std::nullopt}, {FixEfieldParams{0.02, -0.01, 0.03}, std::nullopt}},
+         [](cpu::md::MD& sim) {
+             sim.set_integrator(cpu::md::VelocityVerlet{kDt});
+             sim.set_evaluator(cpu::AngleCosine{{0.4}});
+             sim.set_evaluator(cpu::md::FixEfield{0.02, -0.01, 0.03});
+         }});
+    cases.push_back(constraint_case<FixShakeParams, cpu::md::FixShake>("FixShake"));
+    cases.push_back(constraint_case<FixRattleParams, cpu::md::FixRattle>("FixRattle"));
+    cases.push_back(constraint_case<FixLincsParams, cpu::md::FixLincs>("FixLincs"));
     return cases;
 }
 
-TEST(TaskMaterializer, RunMatchesHandBuiltMd) {
-    for (const auto& c : md_cases()) {
+TEST(TaskMaterializer, RunMatchesHandBuiltMd)
+{
+    for (const auto& c : md_cases())
+    {
         SCOPED_TRACE(c.name);
         MDTask task{c.entries, kNSteps};
         task.units = c.units;
@@ -560,28 +521,27 @@ TEST(TaskMaterializer, RunMatchesHandBuiltMd) {
 /// from a molpy hash map, so its field ORDER is not reproducible between two
 /// runs even when the physics is bit-identical. The count line and the atom
 /// lines are.
-std::vector<std::vector<std::string>>
-read_xyz_atom_lines(const std::string& path) {
+std::vector<std::vector<std::string>> read_xyz_atom_lines(const std::string& path)
+{
     std::ifstream is(path);
     if (!is)
         throw std::runtime_error("read_xyz_atom_lines: cannot open " + path);
     std::vector<std::vector<std::string>> frames;
     std::string line;
-    while (std::getline(is, line)) {
+    while (std::getline(is, line))
+    {
         int n = 0;
         std::istringstream head(line);
         if (!(head >> n))
-            throw std::runtime_error("read_xyz_atom_lines: bad count line: '"
-                                     + line + "'");
+            throw std::runtime_error("read_xyz_atom_lines: bad count line: '" + line + "'");
         if (!std::getline(is, line)) // comment line
             throw std::runtime_error("read_xyz_atom_lines: truncated frame");
         auto& atoms = frames.emplace_back();
         atoms.reserve(static_cast<std::size_t>(n));
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             if (!std::getline(is, line))
-                throw std::runtime_error(
-                    "read_xyz_atom_lines: truncated at atom "
-                    + std::to_string(i));
+                throw std::runtime_error("read_xyz_atom_lines: truncated at atom " + std::to_string(i));
             atoms.push_back(line);
         }
     }
@@ -590,13 +550,11 @@ read_xyz_atom_lines(const std::string& path) {
 
 /// @brief Run the LJ composition with recorder `params` writing to `path_a`,
 ///        and by hand with `native`.
-void run_recorded_pair(MDComponentParams params, auto native) {
+void run_recorded_pair(MDComponentParams params, auto native)
+{
     cpu::Frame materialized = make_lj_frame();
     cpu::Frame direct = make_lj_frame();
-    TaskMaterializer(
-        TaskSpec(
-            MDTask{lj_entries({kVerlet, {params, std::nullopt}}), kNSteps}))
-        .run(materialized);
+    TaskMaterializer(TaskSpec(MDTask{lj_entries({kVerlet, {params, std::nullopt}}), kNSteps})).run(materialized);
     cpu::md::MD sim;
     compose_lj(sim);
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
@@ -606,14 +564,14 @@ void run_recorded_pair(MDComponentParams params, auto native) {
     expect_frames_bitwise_equal(materialized, direct);
 }
 
-TEST(TaskMaterializer, RunWritesTheFramesOfXyzRecorder) {
+TEST(TaskMaterializer, RunWritesTheFramesOfXyzRecorder)
+{
     const auto dir = std::filesystem::temp_directory_path();
     const auto path_a = (dir / "atv_task_xyz_spec.xyz").string();
     const auto path_b = (dir / "atv_task_xyz_direct.xyz").string();
     std::filesystem::remove(path_a);
     std::filesystem::remove(path_b);
-    run_recorded_pair(XyzRecorderParams{path_a, 2},
-                      cpu::XyzRecorder{path_b, 2});
+    run_recorded_pair(XyzRecorderParams{path_a, 2}, cpu::XyzRecorder{path_b, 2});
     const auto frames = read_xyz_atom_lines(path_a);
     EXPECT_EQ(frames.size(), 2u); // steps 0 and 2
     EXPECT_EQ(frames, read_xyz_atom_lines(path_b));
@@ -622,49 +580,46 @@ TEST(TaskMaterializer, RunWritesTheFramesOfXyzRecorder) {
 }
 
 // The store is committed when the driver that owns the recorder is destroyed.
-TEST(TaskMaterializer, RunWritesTheFramesOfMrecRecorder) {
+TEST(TaskMaterializer, RunWritesTheFramesOfMrecRecorder)
+{
     const auto dir = std::filesystem::temp_directory_path();
     const auto path_a = (dir / "atv_task_mrec_spec.mrec").string();
     const auto path_b = (dir / "atv_task_mrec_direct.mrec").string();
     std::filesystem::remove_all(path_a);
     std::filesystem::remove_all(path_b);
-    run_recorded_pair(MrecRecorderParams{path_a, 2, 0, false},
-                      cpu::MrecRecorder{path_b, 2, 0, false});
-    for (std::uint64_t f = 0; f < 2; ++f) { // steps 0 and 2
+    run_recorded_pair(MrecRecorderParams{path_a, 2, 0, false}, cpu::MrecRecorder{path_b, 2, 0, false});
+    for (std::uint64_t f = 0; f < 2; ++f)
+    { // steps 0 and 2
         SCOPED_TRACE("frame " + std::to_string(f));
-        auto a = molrs::read_mrec_trajectory_frame(
-            {path_a.data(), path_a.size()}, f);
-        auto b = molrs::read_mrec_trajectory_frame(
-            {path_b.data(), path_b.size()}, f);
-        for (const char* col : {"x", "y", "z", "vx", "vy", "vz"}) {
+        auto a = molrs::read_mrec_trajectory_frame({path_a.data(), path_a.size()}, f);
+        auto b = molrs::read_mrec_trajectory_frame({path_b.data(), path_b.size()}, f);
+        for (const char* col : {"x", "y", "z", "vx", "vy", "vz"})
+        {
             auto va = molrs::frame_column_f64(*a, "atoms", col);
             auto vb = molrs::frame_column_f64(*b, "atoms", col);
             ASSERT_EQ(va.size(), 10u) << col;
-            EXPECT_EQ(std::vector<double>(va.begin(), va.end()),
-                      std::vector<double>(vb.begin(), vb.end()))
-                << col;
+            EXPECT_EQ(std::vector<double>(va.begin(), va.end()), std::vector<double>(vb.begin(), vb.end())) << col;
         }
     }
-    EXPECT_THROW(
-        molrs::read_mrec_trajectory_frame({path_a.data(), path_a.size()}, 2),
-        std::exception);
+    EXPECT_THROW(molrs::read_mrec_trajectory_frame({path_a.data(), path_a.size()}, 2), std::exception);
     std::filesystem::remove_all(path_a);
     std::filesystem::remove_all(path_b);
 }
 
-TEST(TaskMaterializer, ConstructorRejectsZeroCaptureBufferBytes) {
+TEST(TaskMaterializer, ConstructorRejectsZeroCaptureBufferBytes)
+{
     std::vector<MDComponentEntry> entries;
-    entries.push_back(
-        MDComponentEntry{VelocityVerletParams{kDt}, std::nullopt});
+    entries.push_back(MDComponentEntry{VelocityVerletParams{kDt}, std::nullopt});
     const TaskSpec spec(MDTask{std::move(entries), kNSteps,
                                /*capture_buffer_bytes=*/0});
-    try {
+    try
+    {
         TaskMaterializer mat(spec);
         FAIL() << "capture_buffer_bytes 0 was accepted";
-    } catch (const std::invalid_argument& err) {
-        EXPECT_NE(std::string(err.what()).find("capture_buffer_bytes"),
-                  std::string::npos)
-            << err.what();
+    }
+    catch (const std::invalid_argument& err)
+    {
+        EXPECT_NE(std::string(err.what()).find("capture_buffer_bytes"), std::string::npos) << err.what();
     }
 }
 #else
@@ -672,46 +627,44 @@ TEST(TaskMaterializer, ConstructorRejectsZeroCaptureBufferBytes) {
 // are unconditional, so an IO-less build still DECODES a payload naming the
 // recorder — and must then refuse it loudly at materialize time rather than
 // running a trajectory-less MD. Same shape as `throw_kspace_not_built`.
-TEST(TaskMaterializer, ConstructorRejectsXyzRecorderWithoutIo) {
+TEST(TaskMaterializer, ConstructorRejectsXyzRecorderWithoutIo)
+{
     std::vector<MDComponentEntry> entries;
-    entries.push_back(MDComponentEntry{NeighborListParams{kCutoff, kSkin},
-                                       MDBinding{ATV::md::Phase::force, -10}});
-    entries.push_back(MDComponentEntry{PairLJCutParams{kEps, kSigma, kCutoff},
-                                       MDBinding{ATV::md::Phase::force, 0}});
-    entries.push_back(
-        MDComponentEntry{VelocityVerletParams{kDt}, std::nullopt});
-    entries.push_back(
-        MDComponentEntry{XyzRecorderParams{"traj.xyz", 2}, std::nullopt});
+    entries.push_back(MDComponentEntry{NeighborListParams{kCutoff, kSkin}, MDBinding{ATV::md::Phase::force, -10}});
+    entries.push_back(MDComponentEntry{PairLJCutParams{kEps, kSigma, kCutoff}, MDBinding{ATV::md::Phase::force, 0}});
+    entries.push_back(MDComponentEntry{VelocityVerletParams{kDt}, std::nullopt});
+    entries.push_back(MDComponentEntry{XyzRecorderParams{"traj.xyz", 2}, std::nullopt});
     const TaskSpec spec(MDTask{std::move(entries), kNSteps});
 
-    try {
+    try
+    {
         TaskMaterializer mat(spec);
         cpu::Frame frame = make_lj_frame();
         mat.run(frame);
         FAIL() << "an XyzRecorder payload was accepted in an IO-less build";
-    } catch (const std::runtime_error& err) {
-        EXPECT_NE(std::string(err.what()).find("ATV_BUILD_IO"),
-                  std::string::npos)
-            << err.what();
+    }
+    catch (const std::runtime_error& err)
+    {
+        EXPECT_NE(std::string(err.what()).find("ATV_BUILD_IO"), std::string::npos) << err.what();
     }
 }
 
-TEST(TaskMaterializer, ConstructorRejectsMrecRecorderWithoutIo) {
+TEST(TaskMaterializer, ConstructorRejectsMrecRecorderWithoutIo)
+{
     std::vector<MDComponentEntry> entries;
-    entries.push_back(
-        MDComponentEntry{VelocityVerletParams{kDt}, std::nullopt});
-    entries.push_back(MDComponentEntry{
-        MrecRecorderParams{"traj.mrec", 1, 0, false}, std::nullopt});
+    entries.push_back(MDComponentEntry{VelocityVerletParams{kDt}, std::nullopt});
+    entries.push_back(MDComponentEntry{MrecRecorderParams{"traj.mrec", 1, 0, false}, std::nullopt});
     const TaskSpec spec(MDTask{std::move(entries), kNSteps});
-    try {
+    try
+    {
         TaskMaterializer mat(spec);
         cpu::Frame frame = make_lj_frame();
         mat.run(frame);
         FAIL() << "an MrecRecorder payload was accepted without the writer";
-    } catch (const std::runtime_error& err) {
-        EXPECT_NE(std::string(err.what()).find("ATV_BUILD_IO"),
-                  std::string::npos)
-            << err.what();
+    }
+    catch (const std::runtime_error& err)
+    {
+        EXPECT_NE(std::string(err.what()).find("ATV_BUILD_IO"), std::string::npos) << err.what();
     }
 }
 #endif // ATV_HAS_IO
@@ -720,24 +673,26 @@ TEST(TaskMaterializer, ConstructorRejectsMrecRecorderWithoutIo) {
 
 /// @brief The nested method of type `Method` in a materialized plan.
 template <class Method>
-const Method& nested_method(const TaskMaterializer& mat) {
+const Method& nested_method(const TaskMaterializer& mat)
+{
     for (const auto* component : mat.plan().components())
-        if (const auto* method =
-                dynamic_cast<const Method*>(component->nested_node()))
+        if (const auto* method = dynamic_cast<const Method*>(component->nested_node()))
             return *method;
     throw std::logic_error("the plan holds no such method");
 }
 
 /// @brief An MD task whose only force source is `params`.
-TaskSpec md_task_with(MDComponentParams params) {
+TaskSpec md_task_with(MDComponentParams params)
+{
     return TaskSpec(MDTask{{kVerlet, {std::move(params), std::nullopt}}, 1});
 }
 
 #ifdef ATV_HAS_SEMIEMPIRICAL
-TEST(TaskMaterializer, ConstructorPassesEveryAm1Parameter) {
+TEST(TaskMaterializer, ConstructorPassesEveryAm1Parameter)
+{
     const AM1Params params{1, 2, 300, 1e-7, 1e-9};
-    for (const TaskSpec& spec :
-         {TaskSpec(SinglePointTask{params}), md_task_with(params)}) {
+    for (const TaskSpec& spec : {TaskSpec(SinglePointTask{params}), md_task_with(params)})
+    {
         const TaskMaterializer mat(spec);
         const auto& am1 = nested_method<cpu::semiempirical::AM1>(mat);
         EXPECT_EQ(am1.charge, 1);
@@ -749,7 +704,8 @@ TEST(TaskMaterializer, ConstructorPassesEveryAm1Parameter) {
 }
 
 /// AM1 H2 has two orbitals, fixed by symmetry.
-TEST(TaskMaterializer, RunPublishesSinglePointEnergyInMetalUnits) {
+TEST(TaskMaterializer, RunPublishesSinglePointEnergyInMetalUnits)
+{
     cpu::Frame frame(2);
     frame.span(kAtom_atomic_number)[0] = frame.span(kAtom_atomic_number)[1] = 1;
     frame.span(kAtom_z)[1] = 0.74;
@@ -764,45 +720,45 @@ TEST(TaskMaterializer, RunPublishesSinglePointEnergyInMetalUnits) {
 // Gating contract, same shape as the PW one below: `AM1Params` and
 // `SinglePointTask` decode on an SE-less build and must be refused at
 // materialize time, on every AM1 home.
-TEST(TaskMaterializer, ConstructorRejectsAm1WithoutSemiempirical) {
+TEST(TaskMaterializer, ConstructorRejectsAm1WithoutSemiempirical)
+{
     auto expect_refused = [](const TaskSpec& spec, const char* what) {
-        try {
+        try
+        {
             TaskMaterializer mat(spec);
             FAIL() << what << " was accepted in an SE-less build";
-        } catch (const std::runtime_error& err) {
-            EXPECT_NE(std::string(err.what()).find("ATV_BUILD_SEMIEMPIRICAL"),
-                      std::string::npos)
-                << err.what();
+        }
+        catch (const std::runtime_error& err)
+        {
+            EXPECT_NE(std::string(err.what()).find("ATV_BUILD_SEMIEMPIRICAL"), std::string::npos) << err.what();
         }
     };
-    expect_refused(TaskSpec(SinglePointTask{AM1Params{}}),
-                   "a SinglePoint task");
+    expect_refused(TaskSpec(SinglePointTask{AM1Params{}}), "a SinglePoint task");
 
     std::vector<MDComponentEntry> entries;
-    entries.push_back(
-        MDComponentEntry{VelocityVerletParams{kDt}, std::nullopt});
+    entries.push_back(MDComponentEntry{VelocityVerletParams{kDt}, std::nullopt});
     entries.push_back(MDComponentEntry{AM1Params{}, std::nullopt});
     expect_refused(TaskSpec(MDTask{std::move(entries), 1}), "an AM1 MD entry");
 }
 #endif // ATV_HAS_SEMIEMPIRICAL
 
 #ifdef ATV_HAS_PW
-TEST(TaskMaterializer, ConstructorPassesEveryPwParameter) {
-    const TaskMaterializer mat(md_task_with(
-        PWParams{/*potentials=*/{{14, PWPotentialFormat::gth, "GTH-PBE-q4"}},
-                 /*ecut_ry=*/2.0,
-                 /*k_mesh=*/3,
-                 /*tol=*/1e-4,
-                 /*max_iter=*/7,
-                 /*mix_beta=*/0.6,
-                 /*pulay_depth=*/4,
-                 /*xc=*/static_cast<int>(cpu::xc::XCType::LSDA),
-                 /*spin_polarized=*/true,
-                 /*multiplicity=*/3,
-                 /*smearing=*/1,
-                 /*degauss=*/0.03,
-                 /*mp_order=*/2,
-                 /*extra_bands=*/6}));
+TEST(TaskMaterializer, ConstructorPassesEveryPwParameter)
+{
+    const TaskMaterializer mat(md_task_with(PWParams{/*potentials=*/{{14, PWPotentialFormat::gth, "GTH-PBE-q4"}},
+                                                     /*ecut_ry=*/2.0,
+                                                     /*k_mesh=*/3,
+                                                     /*tol=*/1e-4,
+                                                     /*max_iter=*/7,
+                                                     /*mix_beta=*/0.6,
+                                                     /*pulay_depth=*/4,
+                                                     /*xc=*/static_cast<int>(cpu::xc::XCType::LSDA),
+                                                     /*spin_polarized=*/true,
+                                                     /*multiplicity=*/3,
+                                                     /*smearing=*/1,
+                                                     /*degauss=*/0.03,
+                                                     /*mp_order=*/2,
+                                                     /*extra_bands=*/6}));
     const auto& pw = nested_method<cpu::pw::PW>(mat);
     ASSERT_EQ(pw.potentials.size(), 1u);
     EXPECT_EQ(pw.potentials[0]->atomic_number(), 14);
@@ -826,24 +782,24 @@ TEST(TaskMaterializer, ConstructorPassesEveryPwParameter) {
 // payload naming PW — and must then refuse it loudly at materialize time
 // rather than running an MD with no force source. Same shape as
 // `throw_kspace_not_built` / `throw_io_not_built`.
-TEST(TaskMaterializer, ConstructorRejectsPwWithoutPw) {
+TEST(TaskMaterializer, ConstructorRejectsPwWithoutPw)
+{
     std::vector<MDComponentEntry> entries;
+    entries.push_back(MDComponentEntry{VelocityVerletParams{kDt}, std::nullopt});
     entries.push_back(
-        MDComponentEntry{VelocityVerletParams{kDt}, std::nullopt});
-    entries.push_back(MDComponentEntry{
-        PWParams{/*potentials=*/{{14, PWPotentialFormat::gth, "GTH-PBE-q4"}}},
-        std::nullopt});
+        MDComponentEntry{PWParams{/*potentials=*/{{14, PWPotentialFormat::gth, "GTH-PBE-q4"}}}, std::nullopt});
     const TaskSpec spec(MDTask{std::move(entries), 1});
 
-    try {
+    try
+    {
         TaskMaterializer mat(spec);
         cpu::Frame frame = make_lj_frame();
         mat.run(frame);
         FAIL() << "a PW payload was accepted in a PW-less build";
-    } catch (const std::runtime_error& err) {
-        EXPECT_NE(std::string(err.what()).find("ATV_BUILD_PW"),
-                  std::string::npos)
-            << err.what();
+    }
+    catch (const std::runtime_error& err)
+    {
+        EXPECT_NE(std::string(err.what()).find("ATV_BUILD_PW"), std::string::npos) << err.what();
     }
 }
 #endif // ATV_HAS_PW
@@ -858,11 +814,13 @@ TEST(TaskMaterializer, ConstructorRejectsPwWithoutPw) {
 /// becomes a comparison of two untouched frames. 3.2 Å is inside the
 /// repulsive wall (|F| ≈ 0.2 eV/Å per atom), so five iterations demonstrably
 /// move it. Literals only, so two constructions are bitwise identical.
-cpu::Frame make_compressed_lj_frame() {
+cpu::Frame make_compressed_lj_frame()
+{
     constexpr int n = 10;
     constexpr double spacing = 3.2; // [Å]
     cpu::Frame frame(n);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const int col = i % 5;
         const int row = i / 5;
         frame.span(ATV::kAtom_x)[i] = 8.0 + spacing * static_cast<double>(col);
@@ -884,7 +842,8 @@ cpu::Frame make_compressed_lj_frame() {
 /// iterations below. `PairLJCut` computes the virial by default, which is
 /// what puts `kStress` on the Frame for the relaxer and for
 /// `PressureConverged` to read — no wire knob is involved.
-cpu::Frame make_compressed_cell_frame() {
+cpu::Frame make_compressed_cell_frame()
+{
     cpu::Frame frame(2);
     frame.span(ATV::kAtom_x)[0] = 0.0;
     frame.span(ATV::kAtom_y)[0] = 0.0;
@@ -892,7 +851,8 @@ cpu::Frame make_compressed_cell_frame() {
     frame.span(ATV::kAtom_x)[1] = 3.0;
     frame.span(ATV::kAtom_y)[1] = 0.0;
     frame.span(ATV::kAtom_z)[1] = 0.0;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         frame.span(ATV::kAtom_mass)[i] = 39.948;
         frame.span(ATV::kAtom_type)[i] = 0;
         frame.span(ATV::kAtom_tag)[i] = i + 1;
@@ -902,7 +862,8 @@ cpu::Frame make_compressed_cell_frame() {
 }
 
 /// @brief One optimizer, spelled as params and by hand.
-struct MinimizeCase {
+struct MinimizeCase
+{
     std::string name;
     cpu::Frame frame;
     double cutoff; // [Å]
@@ -912,23 +873,23 @@ struct MinimizeCase {
 };
 
 /// @brief One row per optimizer; no row converges within `kNSteps`.
-std::vector<MinimizeCase> minimize_cases() {
+std::vector<MinimizeCase> minimize_cases()
+{
     const ForceConvergedParams tight{1e-4, 5e-5, 1e-4, 5e-5, 1e-9};
     const auto add_tight = [](cpu::minimizer::Minimize& direct) {
         direct.add_criterion(cpu::ForceConverged{1e-4, 5e-5, 1e-4, 5e-5, 1e-9});
     };
     std::vector<MinimizeCase> cases;
-    cases.push_back(
-        {"LBFGS", make_compressed_lj_frame(), kCutoff, LBFGSParams{7, 0.02, 12},
-         tight, [=](cpu::minimizer::Minimize& direct) {
-             add_tight(direct);
-             direct.set_optimizer(cpu::minimizer::LBFGS{7, 0.02, 12});
-         }});
-    cases.push_back({"CG", make_compressed_lj_frame(), kCutoff, CGParams{0.05},
-                     tight, [=](cpu::minimizer::Minimize& direct) {
+    cases.push_back({"LBFGS", make_compressed_lj_frame(), kCutoff, LBFGSParams{7, 0.02, 12}, tight,
+                     [=](cpu::minimizer::Minimize& direct) {
                          add_tight(direct);
-                         direct.set_optimizer(cpu::minimizer::CG{0.05});
+                         direct.set_optimizer(cpu::minimizer::LBFGS{7, 0.02, 12});
                      }});
+    cases.push_back(
+        {"CG", make_compressed_lj_frame(), kCutoff, CGParams{0.05}, tight, [=](cpu::minimizer::Minimize& direct) {
+             add_tight(direct);
+             direct.set_optimizer(cpu::minimizer::CG{0.05});
+         }});
     cases.push_back({"FIRE", make_compressed_lj_frame(), kCutoff,
                      FIREParams{/*dt0=*/1.0, /*dt_max=*/20.0, /*n_min=*/0,
                                 /*f_inc=*/1.2, /*f_dec=*/0.4, /*alpha0=*/0.2,
@@ -947,31 +908,29 @@ std::vector<MinimizeCase> minimize_cases() {
                          direct.set_optimizer(std::move(fire));
                      }});
     // A variable-cell run ends on the pressure, not on the forces.
-    cases.push_back(
-        {"IsotropicCellRelax", make_compressed_cell_frame(), 2.5 * kSigma,
-         IsotropicCellRelaxParams{/*P_target=*/0.0, /*alpha0=*/0.08,
-                                  /*max_scale=*/0.08,
-                                  /*bulk_mod=*/0.5},
-         PressureConvergedParams{0.0, 5e-4},
-         [](cpu::minimizer::Minimize& direct) {
-             direct.add_criterion(cpu::PressureConverged{0.0, 5e-4});
-             cpu::minimizer::IsotropicCellRelax cell(0.0, 0.08);
-             cell.max_scale = 0.08;
-             cell.bulk_mod = 0.5;
-             direct.set_optimizer(std::move(cell));
-         }});
+    cases.push_back({"IsotropicCellRelax", make_compressed_cell_frame(), 2.5 * kSigma,
+                     IsotropicCellRelaxParams{/*P_target=*/0.0, /*alpha0=*/0.08,
+                                              /*max_scale=*/0.08,
+                                              /*bulk_mod=*/0.5},
+                     PressureConvergedParams{0.0, 5e-4}, [](cpu::minimizer::Minimize& direct) {
+                         direct.add_criterion(cpu::PressureConverged{0.0, 5e-4});
+                         cpu::minimizer::IsotropicCellRelax cell(0.0, 0.08);
+                         cell.max_scale = 0.08;
+                         cell.bulk_mod = 0.5;
+                         direct.set_optimizer(std::move(cell));
+                     }});
     return cases;
 }
 
-TEST(TaskMaterializer, RunMatchesHandBuiltMinimize) {
-    for (const auto& c : minimize_cases()) {
+TEST(TaskMaterializer, RunMatchesHandBuiltMinimize)
+{
+    for (const auto& c : minimize_cases())
+    {
         SCOPED_TRACE(c.name);
         cpu::Frame materialized = c.frame;
         TaskMaterializer(TaskSpec(MinimizeTask{
-                             {{NeighborListParams{c.cutoff, kSkin},
-                               MinimizeBinding{minimizer::Phase::force, -10}},
-                              {PairLJCutParams{kEps, kSigma, c.cutoff},
-                               MinimizeBinding{minimizer::Phase::force, 0}},
+                             {{NeighborListParams{c.cutoff, kSkin}, MinimizeBinding{minimizer::Phase::force, -10}},
+                              {PairLJCutParams{kEps, kSigma, c.cutoff}, MinimizeBinding{minimizer::Phase::force, 0}},
                               {c.optimizer, std::nullopt}},
                              kNSteps,
                              c.convergence}))
@@ -992,16 +951,14 @@ TEST(TaskMaterializer, RunMatchesHandBuiltMinimize) {
     }
 }
 
-TEST(TaskMaterializer, KindReportsTaskKindOfTheSpec) {
+TEST(TaskMaterializer, KindReportsTaskKindOfTheSpec)
+{
     // Minimal VALID MD composition: MD::build() (fired by the materializer
     // ctor) demands an Integrator plus a Force-capable component.
     std::vector<MDComponentEntry> entries;
-    entries.push_back(MDComponentEntry{NeighborListParams{kCutoff, kSkin},
-                                       MDBinding{ATV::md::Phase::force, -10}});
-    entries.push_back(MDComponentEntry{PairLJCutParams{kEps, kSigma, kCutoff},
-                                       MDBinding{ATV::md::Phase::force, 0}});
-    entries.push_back(
-        MDComponentEntry{VelocityVerletParams{kDt}, std::nullopt});
+    entries.push_back(MDComponentEntry{NeighborListParams{kCutoff, kSkin}, MDBinding{ATV::md::Phase::force, -10}});
+    entries.push_back(MDComponentEntry{PairLJCutParams{kEps, kSigma, kCutoff}, MDBinding{ATV::md::Phase::force, 0}});
+    entries.push_back(MDComponentEntry{VelocityVerletParams{kDt}, std::nullopt});
     const TaskSpec md_spec(MDTask{std::move(entries), 1});
     EXPECT_EQ(TaskMaterializer(md_spec).kind(), TaskKind::MD);
 
@@ -1011,12 +968,10 @@ TEST(TaskMaterializer, KindReportsTaskKindOfTheSpec) {
 #endif
 
     std::vector<MinimizeComponentEntry> min_entries;
-    min_entries.push_back(MinimizeComponentEntry{
-        NeighborListParams{kCutoff, kSkin},
-        MinimizeBinding{ATV::minimizer::Phase::force, -10}});
-    min_entries.push_back(MinimizeComponentEntry{
-        PairLJCutParams{kEps, kSigma, kCutoff},
-        MinimizeBinding{ATV::minimizer::Phase::force, 0}});
+    min_entries.push_back(
+        MinimizeComponentEntry{NeighborListParams{kCutoff, kSkin}, MinimizeBinding{ATV::minimizer::Phase::force, -10}});
+    min_entries.push_back(MinimizeComponentEntry{PairLJCutParams{kEps, kSigma, kCutoff},
+                                                 MinimizeBinding{ATV::minimizer::Phase::force, 0}});
     min_entries.push_back(MinimizeComponentEntry{LBFGSParams{}, std::nullopt});
     const TaskSpec min_spec(MinimizeTask{std::move(min_entries), 1, {}});
     EXPECT_EQ(TaskMaterializer(min_spec).kind(), TaskKind::Minimize);

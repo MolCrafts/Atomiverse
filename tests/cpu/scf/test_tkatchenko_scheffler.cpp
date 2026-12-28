@@ -1,12 +1,14 @@
 #include "atomiverse/cpu/scf/tkatchenko_scheffler.h"
 #include <gtest/gtest.h>
 using namespace ATV::cpu::scf;
-TEST(TkatchenkoScheffler, ConstructorRejectsInvalidDamping) {
+TEST(TkatchenkoScheffler, ConstructorRejectsInvalidDamping)
+{
     RHF hf(BasisSet::STO3G);
     EXPECT_THROW(TkatchenkoScheffler(hf, 0, 20), std::invalid_argument);
     EXPECT_THROW(TkatchenkoScheffler(hf, 1, NAN), std::invalid_argument);
 }
-TEST(TkatchenkoScheffler, RunRejectsPeriodicAndUnknownAtoms) {
+TEST(TkatchenkoScheffler, RunRejectsPeriodicAndUnknownAtoms)
+{
     RHF hf(BasisSet::STO3G);
     TkatchenkoScheffler ts(hf, .94, 20);
     ATV::cpu::Frame f(1);

@@ -22,8 +22,10 @@
 /// `build()`.
 #pragma once
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Supply side: a component that owns the MD integration step.
 ///
@@ -31,7 +33,8 @@ namespace cpu {
 /// `NoseHooverNH`, `ParrinelloRahmanNPT`, `Brownian`).
 /// Two providers publishing different values make the clock ambiguous and
 /// `MD::build()` throws naming both.
-class TimestepProvider {
+class TimestepProvider
+{
   public:
     virtual ~TimestepProvider() = default;
 
@@ -44,7 +47,8 @@ class TimestepProvider {
 ///
 /// Implemented by methods whose internal propagation shares the nuclear
 /// clock (e.g. `cpu::gpw::GPWEvaluator` under `cpmd = true`).
-class TimestepConsumer {
+class TimestepConsumer
+{
   public:
     virtual ~TimestepConsumer() = default;
 

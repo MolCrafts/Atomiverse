@@ -14,8 +14,10 @@
 
 #include "atomiverse/cpu/communication/comm.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Extra-field packer invoked by `Comm::forward_comm(Packer&)`.
 ///
@@ -24,7 +26,8 @@ namespace cpu {
 /// `ctx.md.comm->forward_comm(*this)` after they dirty owned rows.
 /// Coordinates may apply a box image shift \(p_d L_d\) [Å]; velocities
 /// [Å/fs] and charges [e] must not.
-class ForwardPacker {
+class ForwardPacker
+{
   public:
     virtual ~ForwardPacker() = default;
 
@@ -40,8 +43,8 @@ class ForwardPacker {
     /// @param pbc Per-axis image flags in `{-1,0,+1}`; shift is
     ///        \(p_d L_d\) [Å] when the packer applies PBC.
     /// @return Number of doubles written.
-    virtual int pack_forward_comm(int n, const int* list, double* buf,
-                                  int pbc_flag, const int* pbc) {
+    virtual int pack_forward_comm(int n, const int* list, double* buf, int pbc_flag, const int* pbc)
+    {
         (void)n;
         (void)list;
         (void)buf;
@@ -54,7 +57,8 @@ class ForwardPacker {
     /// @param n Number of ghost rows [dimensionless].
     /// @param first First destination row index.
     /// @param buf Packed doubles from the matching `pack_forward_comm`.
-    virtual void unpack_forward_comm(int n, int first, const double* buf) {
+    virtual void unpack_forward_comm(int n, int first, const double* buf)
+    {
         (void)n;
         (void)first;
         (void)buf;
@@ -67,7 +71,8 @@ class ForwardPacker {
 /// travel back to their original sendlist rows, accumulating through forwarded
 /// ghosts until they reach the owner. Kept independent of ForwardPacker because
 /// a component may require either direction without the other.
-class ReversePacker {
+class ReversePacker
+{
   public:
     virtual ~ReversePacker() = default;
     /// Doubles packed per atom.
@@ -75,8 +80,7 @@ class ReversePacker {
     /// Pack `n` contiguous ghost rows beginning at `first`.
     virtual int pack_reverse_comm(int n, int first, double* buf) = 0;
     /// Add `n` received values onto the rows in `list`.
-    virtual void unpack_reverse_comm(int n, const int* list,
-                                     const double* buf) = 0;
+    virtual void unpack_reverse_comm(int n, const int* list, const double* buf) = 0;
 };
 
 } // namespace cpu

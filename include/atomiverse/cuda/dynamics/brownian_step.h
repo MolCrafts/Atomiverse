@@ -26,13 +26,18 @@
 #endif
 #endif
 
-namespace ATV {
-namespace cuda {
-namespace md {
-namespace detail {
+namespace ATV
+{
+namespace cuda
+{
+namespace md
+{
+namespace detail
+{
 
 template <typename T>
-__host__ __device__ __forceinline__ T bd_sqrt(T x) {
+__host__ __device__ __forceinline__ T bd_sqrt(T x)
+{
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return sqrt(x);
 #else
@@ -41,7 +46,8 @@ __host__ __device__ __forceinline__ T bd_sqrt(T x) {
 }
 
 template <typename T>
-__host__ __device__ __forceinline__ T bd_floor(T x) {
+__host__ __device__ __forceinline__ T bd_floor(T x)
+{
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return floor(x);
 #else
@@ -50,7 +56,8 @@ __host__ __device__ __forceinline__ T bd_floor(T x) {
 }
 
 template <typename T>
-__host__ __device__ __forceinline__ bool bd_finite(T v) {
+__host__ __device__ __forceinline__ bool bd_finite(T v)
+{
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return isfinite(v);
 #else
@@ -66,8 +73,8 @@ __host__ __device__ __forceinline__ bool bd_finite(T v) {
 /// @param boltz The run's Boltzmann constant.
 /// @return μ such that μ F Δt is a length.
 template <typename T>
-__host__ __device__ __forceinline__ T brownian_mobility(T D, T temperature,
-                                                        T boltz) {
+__host__ __device__ __forceinline__ T brownian_mobility(T D, T temperature, T boltz)
+{
     return D / (boltz * temperature);
 }
 
@@ -76,7 +83,8 @@ __host__ __device__ __forceinline__ T brownian_mobility(T D, T temperature,
 /// @param dt Timestep [fs].
 /// @return √(2 D Δt) [Å].
 template <typename T>
-__host__ __device__ __forceinline__ T brownian_noise_amplitude(T D, T dt) {
+__host__ __device__ __forceinline__ T brownian_noise_amplitude(T D, T dt)
+{
     return detail::bd_sqrt(T(2) * D * dt);
 }
 
@@ -86,10 +94,9 @@ __host__ __device__ __forceinline__ T brownian_noise_amplitude(T D, T dt) {
 /// @param fz Force z [eV/Å].
 /// @return False when any component is NaN or infinite.
 template <typename T>
-__host__ __device__ __forceinline__ bool brownian_forces_finite(T fx, T fy,
-                                                                T fz) {
-    return detail::bd_finite(fx) && detail::bd_finite(fy)
-           && detail::bd_finite(fz);
+__host__ __device__ __forceinline__ bool brownian_forces_finite(T fx, T fy, T fz)
+{
+    return detail::bd_finite(fx) && detail::bd_finite(fy) && detail::bd_finite(fz);
 }
 
 /// @brief One coordinate of the overdamped step, before PBC.
@@ -102,8 +109,8 @@ __host__ __device__ __forceinline__ bool brownian_forces_finite(T fx, T fy,
 /// @param xi Standard normal sample.
 /// @return Updated position [Å], not wrapped.
 template <typename T>
-__host__ __device__ __forceinline__ T
-brownian_advance(T x, T f, bool force_finite, T mobility, T dt, T noise, T xi) {
+__host__ __device__ __forceinline__ T brownian_advance(T x, T f, bool force_finite, T mobility, T dt, T noise, T xi)
+{
     T y = x;
     if (force_finite)
         y += mobility * f * dt;
@@ -117,7 +124,8 @@ brownian_advance(T x, T f, bool force_finite, T mobility, T dt, T noise, T xi) {
 /// @param L Edge length [Å].
 /// @return Wrapped coordinate [Å].
 template <typename T>
-__host__ __device__ __forceinline__ T brownian_wrap(T q, T L) {
+__host__ __device__ __forceinline__ T brownian_wrap(T q, T L)
+{
     if (!(L > T(0)) || !(L < T(1.0e5)))
         return q;
     return q - L * detail::bd_floor(q / L);
@@ -128,8 +136,8 @@ __host__ __device__ __forceinline__ T brownian_wrap(T q, T L) {
 /// @param ortho Cell is orthorhombic.
 /// @param length_x Edge length along x [Å].
 /// @return False for a triclinic cell or a free sandbox (L ≥ 1e5 Å).
-__host__ __device__ __forceinline__ bool brownian_should_wrap(bool ortho,
-                                                              double length_x) {
+__host__ __device__ __forceinline__ bool brownian_should_wrap(bool ortho, double length_x)
+{
     return ortho && length_x > 0.0 && length_x < 1.0e5;
 }
 

@@ -3,9 +3,11 @@
 #include <memory>
 #include <vector>
 
-namespace ATV::cuda::electrodes {
+namespace ATV::cuda::electrodes
+{
 /// @brief Applied-potential work on the current owned charges.
-class ChargingWork : public Potential {
+class ChargingWork : public Potential
+{
   public:
     /// @brief Register the applied potentials.
     /// @param types Electrode type IDs.

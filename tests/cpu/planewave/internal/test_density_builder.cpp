@@ -14,11 +14,13 @@
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
 
-namespace {
+namespace
+{
 using Complex = std::complex<AccReal>;
 
 /// Two-spin, three-mode workspace with equal spin densities {1, a, a}.
-void seed_spin_density(PWWorkspace& ws, AccReal amplitude = AccReal(.01)) {
+void seed_spin_density(PWWorkspace& ws, AccReal amplitude = AccReal(.01))
+{
     const xt::xarray<Complex> initial = {1., amplitude, amplitude};
     ws.rho_spin_G = {initial, initial};
     ws.rho_spin_G_old = ws.rho_spin_G;
@@ -27,20 +29,22 @@ void seed_spin_density(PWWorkspace& ws, AccReal amplitude = AccReal(.01)) {
 }
 
 /// Opposite-spin fields whose errors cancel in the total density.
-void opposite_spin_workspace(PWWorkspace& ws, double damping) {
+void opposite_spin_workspace(PWWorkspace& ws, double damping)
+{
     ws.n_g = 3;
     ws.nspin = 2;
     ws.mix_beta = damping;
     ws.rho_G = xt::xarray<Complex>{2., 0., 0.};
     ws.rho_G_old = ws.rho_G;
-    ws.rho_spin_G = {xt::xarray<Complex>{1., 0., 0.},
-                     xt::xarray<Complex>{1., 0., 0.}};
+    ws.rho_spin_G = {xt::xarray<Complex>{1., 0., 0.}, xt::xarray<Complex>{1., 0., 0.}};
     ws.rho_spin_G_old = ws.rho_spin_G;
 }
 } // namespace
 
-TEST(DensityBuilder, FinishReturnsUnmixedResidualAndMixesLinearly) {
-    for (const AccReal damping : {AccReal(0), AccReal(.25), AccReal(.8)}) {
+TEST(DensityBuilder, FinishReturnsUnmixedResidualAndMixesLinearly)
+{
+    for (const AccReal damping : {AccReal(0), AccReal(.25), AccReal(.8)})
+    {
         GVectorList modes;
         PWWorkspace ws;
         ws.fft_nx = 8;
@@ -55,39 +59,35 @@ TEST(DensityBuilder, FinishReturnsUnmixedResidualAndMixesLinearly) {
         ws.mix_beta = damping;
         ws.rho_G = xt::xarray<Complex>{1., .02, .02};
         const auto input = ws.rho_G;
-        const xt::xarray<Complex> output = {1., Complex(.3, .2),
-                                            Complex(.3, -.2)};
+        const xt::xarray<Complex> output = {1., Complex(.3, .2), Complex(.3, -.2)};
         DensityBuilder builder;
         builder.prepare(ws);
         builder.begin(ws);
         // An analytic real Fourier field, independent of the FFT extractor.
         for (int z = 0; z < 4; ++z)
             for (int y = 0; y < 4; ++y)
-                for (int x = 0; x < 8; ++x) {
+                for (int x = 0; x < 8; ++x)
+                {
                     const double phase = 2 * M_PI * x / 8;
-                    builder.accumulation()[x + 8 * (y + 4 * z)] =
-                        1 + .6 * std::cos(phase) - .4 * std::sin(phase);
+                    builder.accumulation()[x + 8 * (y + 4 * z)] = 1 + .6 * std::cos(phase) - .4 * std::sin(phase);
                 }
-        EXPECT_NEAR(builder.finish(ws), std::sqrt(2 * (.28 * .28 + .2 * .2)),
-                    1e-14);
-        for (int g = 0; g < 3; ++g) {
+        EXPECT_NEAR(builder.finish(ws), std::sqrt(2 * (.28 * .28 + .2 * .2)), 1e-14);
+        for (int g = 0; g < 3; ++g)
+        {
             EXPECT_EQ(ws.rho_G_old[g], input[g]);
-            EXPECT_NEAR(
-                std::abs(ws.rho_G[g]
-                         - (input[g] + damping * (output[g] - input[g]))),
-                0, 1e-14);
+            EXPECT_NEAR(std::abs(ws.rho_G[g] - (input[g] + damping * (output[g] - input[g]))), 0, 1e-14);
         }
     }
 }
 
-TEST(DensityBuilder, MixSpinMeasuresJointResidualThatTotalDensityHides) {
-    for (double damping : {0.25, 0.8}) {
+TEST(DensityBuilder, MixSpinMeasuresJointResidualThatTotalDensityHides)
+{
+    for (double damping : {0.25, 0.8})
+    {
         PWWorkspace ws;
         opposite_spin_workspace(ws, damping);
-        const xt::xarray<Complex> alpha = {1., Complex(.3, .2),
-                                           Complex(.3, -.2)};
-        const xt::xarray<Complex> beta = {1., Complex(-.3, -.2),
-                                          Complex(-.3, .2)};
+        const xt::xarray<Complex> alpha = {1., Complex(.3, .2), Complex(.3, -.2)};
+        const xt::xarray<Complex> beta = {1., Complex(-.3, -.2), Complex(-.3, .2)};
         DensityBuilder builder;
         builder.prepare(ws);
         EXPECT_NEAR(builder.mix_spin(ws, alpha, beta), std::sqrt(.52), 1e-14);
@@ -99,14 +99,14 @@ TEST(DensityBuilder, MixSpinMeasuresJointResidualThatTotalDensityHides) {
     }
 }
 
-TEST(DensityBuilder, MixSpinRejectsShapeMismatchWithoutChangingState) {
-    for (double damping : {0.25, 0.8}) {
+TEST(DensityBuilder, MixSpinRejectsShapeMismatchWithoutChangingState)
+{
+    for (double damping : {0.25, 0.8})
+    {
         PWWorkspace ws;
         opposite_spin_workspace(ws, damping);
-        const xt::xarray<Complex> alpha = {1., Complex(.3, .2),
-                                           Complex(.3, -.2)};
-        const xt::xarray<Complex> beta = {1., Complex(-.3, -.2),
-                                          Complex(-.3, .2)};
+        const xt::xarray<Complex> alpha = {1., Complex(.3, .2), Complex(.3, -.2)};
+        const xt::xarray<Complex> beta = {1., Complex(-.3, -.2), Complex(-.3, .2)};
         DensityBuilder builder;
         builder.prepare(ws);
         builder.mix_spin(ws, alpha, beta); // Leaves one history entry.
@@ -122,7 +122,8 @@ TEST(DensityBuilder, MixSpinRejectsShapeMismatchWithoutChangingState) {
     }
 }
 
-TEST(DensityBuilder, MixSpinPulayHandlesStiffLinearMapsAndSingularHistory) {
+TEST(DensityBuilder, MixSpinPulayHandlesStiffLinearMapsAndSingularHistory)
+{
     PWWorkspace ws;
     ws.n_g = 3;
     ws.nspin = 2;
@@ -139,35 +140,35 @@ TEST(DensityBuilder, MixSpinPulayHandlesStiffLinearMapsAndSingularHistory) {
     // exercise dependent and zero residual histories without losing charge.
     // These are fixed sequences of method calls, with no SCF or stop rule.
     for (const AccReal amplitude : {AccReal(.01), AccReal(1e-12)})
-        for (const AccReal slope : {AccReal(-3), AccReal(-100)}) {
+        for (const AccReal slope : {AccReal(-3), AccReal(-100)})
+        {
             seed_spin_density(ws, amplitude);
             builder.reset(ws);
-            for (int call = 0; call < 8; ++call) {
+            for (int call = 0; call < 8; ++call)
+            {
                 auto alpha = ws.rho_spin_G[0];
                 auto beta = ws.rho_spin_G[1];
                 AccReal state2 = 0;
-                for (int g = 1; g < 3; ++g) {
+                for (int g = 1; g < 3; ++g)
+                {
                     alpha[g] *= slope;
                     beta[g] *= slope;
-                    state2 += std::norm(ws.rho_spin_G[0][g])
-                              + std::norm(ws.rho_spin_G[1][g]);
+                    state2 += std::norm(ws.rho_spin_G[0][g]) + std::norm(ws.rho_spin_G[1][g]);
                 }
-                const AccReal expected =
-                    (AccReal(1) - slope) * std::sqrt(state2);
-                EXPECT_NEAR(builder.mix_spin(ws, alpha, beta), expected,
-                            AccReal(1e-14) * (AccReal(1) + expected));
+                const AccReal expected = (AccReal(1) - slope) * std::sqrt(state2);
+                EXPECT_NEAR(builder.mix_spin(ws, alpha, beta), expected, AccReal(1e-14) * (AccReal(1) + expected));
                 EXPECT_NEAR(ws.rho_G[0].real(), AccReal(2), 1e-13);
                 EXPECT_EQ(ws.rho_G[0].imag(), AccReal(0));
                 EXPECT_EQ(ws.mix_beta, AccReal(.7));
             }
             for (int spin = 0; spin < 2; ++spin)
                 for (int g = 1; g < 3; ++g)
-                    EXPECT_LT(std::abs(ws.rho_spin_G[spin][g]),
-                              amplitude * 1e-8);
+                    EXPECT_LT(std::abs(ws.rho_spin_G[spin][g]), amplitude * 1e-8);
         }
 }
 
-TEST(DensityBuilder, ResetDiscardsHistorySoNextMixIsLinear) {
+TEST(DensityBuilder, ResetDiscardsHistorySoNextMixIsLinear)
+{
     PWWorkspace ws;
     ws.n_g = 3;
     ws.nspin = 2;
@@ -176,10 +177,12 @@ TEST(DensityBuilder, ResetDiscardsHistorySoNextMixIsLinear) {
     seed_spin_density(ws);
     builder.prepare(ws);
     // Leave a Pulay history from a stiff linear map (F(x)=-3x) to discard.
-    for (int call = 0; call < 3; ++call) {
+    for (int call = 0; call < 3; ++call)
+    {
         auto alpha = ws.rho_spin_G[0];
         auto beta = ws.rho_spin_G[1];
-        for (int g = 1; g < 3; ++g) {
+        for (int g = 1; g < 3; ++g)
+        {
             alpha[g] *= AccReal(-3);
             beta[g] *= AccReal(-3);
         }
@@ -187,7 +190,8 @@ TEST(DensityBuilder, ResetDiscardsHistorySoNextMixIsLinear) {
     }
     // Reset discards the previous physical density history. The first update
     // reads the live fraction and is ordinary linear mixing.
-    for (AccReal fraction : {AccReal(.7), AccReal(.25)}) {
+    for (AccReal fraction : {AccReal(.7), AccReal(.25)})
+    {
         seed_spin_density(ws);
         ws.mix_beta = fraction;
         builder.reset(ws);
@@ -200,7 +204,8 @@ TEST(DensityBuilder, ResetDiscardsHistorySoNextMixIsLinear) {
     }
 }
 
-TEST(DensityBuilder, AccumulateKpointWeightsReflectedPairsAndComplexTails) {
+TEST(DensityBuilder, AccumulateKpointWeightsReflectedPairsAndComplexTails)
+{
     GVectorList modes;
     modes.h = {-1, 0};
     modes.k = modes.l = {0, 0};
@@ -215,28 +220,26 @@ TEST(DensityBuilder, AccumulateKpointWeightsReflectedPairsAndComplexTails) {
     ws.fft = std::make_unique<FFTPlan3D>(8, 4, 4);
     ws.eigenvalues = xt::zeros<AccReal>({5});
     const Complex i(0, 1);
-    ws.wfc = {{Complex(1), Complex(1)},
-              {i, -i},
-              {i, Complex(0)},
-              {Complex(1), Complex(1)},
-              {i, -i}};
+    ws.wfc = {{Complex(1), Complex(1)}, {i, -i}, {i, Complex(0)}, {Complex(1), Complex(1)}, {i, -i}};
     DensityBuilder builder;
     builder.prepare(ws);
-    for (const AccReal tail : {AccReal(-.25), AccReal(0), AccReal(.25)}) {
+    for (const AccReal tail : {AccReal(-.25), AccReal(0), AccReal(.25)})
+    {
         const AccReal occ[] = {.4, 1.6, .7, tail, .1};
         builder.begin(ws);
         builder.accumulate_kpoint(ws, .3, 5, occ);
-        for (int j = 0; j < ws.nr; ++j) {
+        for (int j = 0; j < ws.nr; ++j)
+        {
             const double x = std::cos(2 * M_PI * (j % 8) / 8);
             // |1 + exp(-ix)|² and |i(exp(-ix) - 1)|².
-            const double sum =
-                (.4 + tail) * (2 + 2 * x) + 1.7 * (2 - 2 * x) + .7;
+            const double sum = (.4 + tail) * (2 + 2 * x) + 1.7 * (2 - 2 * x) + .7;
             EXPECT_NEAR(builder.accumulation()[j], .3 * sum / 5, 1e-13);
         }
     }
 }
 
-TEST(DensityBuilder, ExtractPreservesSignedFourierModesAcrossBandGrids) {
+TEST(DensityBuilder, ExtractPreservesSignedFourierModesAcrossBandGrids)
+{
     GVectorList modes;
     modes.h = {0, 1};
     modes.k = modes.l = {0, 0};
@@ -254,12 +257,14 @@ TEST(DensityBuilder, ExtractPreservesSignedFourierModesAcrossBandGrids) {
     ASSERT_EQ(&prepare_band_workspace(compact, unused, spheres), &compact);
     EXPECT_EQ(compact.nspin, full.nspin);
     EXPECT_LT(compact.nr, full.nr);
-    for (auto* ws : {&full, &compact}) {
+    for (auto* ws : {&full, &compact})
+    {
         ws->eigenvalues = xt::zeros<AccReal>({2});
         ws->wfc = {{Complex(1), Complex(0, 1)}, {Complex(1), Complex(0, -1)}};
         DensityBuilder builder;
         builder.prepare(*ws);
-        for (double tail : {0., .25, -.25}) {
+        for (double tail : {0., .25, -.25})
+        {
             const AccReal occ[]{.25, tail};
             builder.begin(*ws);
             builder.accumulate_kpoint(*ws, 1, 2, occ);
@@ -267,8 +272,7 @@ TEST(DensityBuilder, ExtractPreservesSignedFourierModesAcrossBandGrids) {
             builder.extract(*ws, rho);
             // Opposite phases cancel the mean for signed weights, not Q=1.
             EXPECT_NEAR(std::abs(rho[0] - 2 * (.25 + tail) / 5), 0, 1e-13);
-            EXPECT_NEAR(std::abs(rho[1] - Complex(0, (.25 - tail) / 5)), 0,
-                        1e-13);
+            EXPECT_NEAR(std::abs(rho[1] - Complex(0, (.25 - tail) / 5)), 0, 1e-13);
         }
     }
 }

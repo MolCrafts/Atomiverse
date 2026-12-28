@@ -15,17 +15,22 @@
 
 #include "atomiverse/cuda/gpw/internal/kpoint_basis.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace gpw {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace gpw
+{
+namespace internal
+{
 
 /// @brief Device workspace for multi-k χ^k density collocation.
 ///
 /// Borrows χ and owns the P_k scratch (nb · nb).
 /// Caller owns `d_rho` and zeros it before the first `collocate_k` of an
 /// SCF iteration (or use `collocate_zero` to clear).
-class KpointCollocateDevice {
+class KpointCollocateDevice
+{
   public:
     KpointCollocateDevice() = default;
     ~KpointCollocateDevice() { destroy(); }
@@ -50,8 +55,7 @@ class KpointCollocateDevice {
     /// @param wk     k-point quadrature weight.
     /// @param d_rho  Device density, length npts (accumulated).
     /// @note Prefer `collocate_k_device_cm` mid-SCF (no H2D of P).
-    void collocate_k(int ik, const std::complex<double>* P_host, double wk,
-                     double* d_rho);
+    void collocate_k(int ik, const std::complex<double>* P_host, double wk, double* d_rho);
 
     /// @brief Accumulate w_k · ρ_k from **device col-major** P (DIIS layout).
     ///
@@ -63,8 +67,7 @@ class KpointCollocateDevice {
     ///                 complex (matches `KpointDiisEigenDevice::d_P(ik)`).
     /// @param wk       k-point weight.
     /// @param d_rho    Device density, length npts (accumulated).
-    void collocate_k_device_cm(int ik, const void* d_P_cm, double wk,
-                               double* d_rho);
+    void collocate_k_device_cm(int ik, const void* d_P_cm, double wk, double* d_rho);
 
     /// @brief Free device memory.
     void destroy();

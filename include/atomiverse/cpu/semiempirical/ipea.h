@@ -9,9 +9,12 @@
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
 
 /// @brief IPEA-xTB total energy, analytic nuclear forces, FD Hessian, and
 ///        vertical IP/EA for H/C/N/O.
@@ -37,7 +40,8 @@ namespace semiempirical {
 ///   cpu::semiempirical::IPEA ipea;
 ///   ipea.forces(frame);
 /// @endcode
-class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator {
+class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator
+{
   public:
     /// @brief SCC residual tolerance on max |Δq| over shells [e].
     /// The energy change must also fall below 1e-8 Hartree.

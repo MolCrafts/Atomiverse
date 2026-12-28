@@ -9,10 +9,12 @@
 #include <unordered_set>
 #include <utility>
 
-namespace ATV::cpu::md::internal {
+namespace ATV::cpu::md::internal
+{
 
 template <class Sites>
-std::unordered_set<TagInt> site_tags(const Sites& sites) {
+std::unordered_set<TagInt> site_tags(const Sites& sites)
+{
     std::unordered_set<TagInt> targets;
     targets.reserve(sites.size());
     for (const auto& s : sites)
@@ -23,8 +25,8 @@ std::unordered_set<TagInt> site_tags(const Sites& sites) {
 
 // Drivers publish degrees of freedom before build resolves the site rows.
 template <class Sites>
-void tally_site_constraints(const Sites& sites, const Frame& frame,
-                            std::vector<BigInt>& by_type) {
+void tally_site_constraints(const Sites& sites, const Frame& frame, std::vector<BigInt>& by_type)
+{
     if (sites.empty())
         return;
     const auto targets = site_tags(sites);
@@ -35,7 +37,8 @@ void tally_site_constraints(const Sites& sites, const Frame& frame,
             tally_constraints(by_type, types[i], 3);
 }
 
-inline void validate_site_masses(double site, double p0, double p1, double p2) {
+inline void validate_site_masses(double site, double p0, double p1, double p2)
+{
     if (site != 0 || !(p0 > 0 && p1 > 0 && p2 > 0))
         throw std::invalid_argument("VirtualSites: set site masses to zero "
                                     "and parent masses positive");

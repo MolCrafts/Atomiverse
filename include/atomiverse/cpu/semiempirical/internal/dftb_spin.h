@@ -7,18 +7,22 @@
 
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
+namespace internal
+{
 
 /// Active mio shells in atom order, with a contiguous W block per atom.
-struct ShellSpin {
+struct ShellSpin
+{
     std::vector<int> offset{0}, ao_shell;
     std::vector<double> w_ev, shift;
 
-    void append(int z, int nao,
-                const std::vector<basis_data::DftbSpinConstant>& table);
+    void append(int z, int nao, const std::vector<basis_data::DftbSpinConstant>& table);
     void contract(const std::vector<double>& spin);
 };
 
@@ -36,9 +40,8 @@ struct ShellSpin {
 /// @param[out] out Per-atom HOAO \(W_A\) [eV], size `z_per_atom.size()`.
 /// @throws std::invalid_argument when the table is empty, a requested Z is
 ///         absent, or `n_shell` is not 1 or 2.
-void collapse_spin_w_ev(
-    const std::vector<basis_data::DftbSpinConstant>& spin_w_ha,
-    std::span<const int> z_per_atom, std::vector<double>& out);
+void collapse_spin_w_ev(const std::vector<basis_data::DftbSpinConstant>& spin_w_ha, std::span<const int> z_per_atom,
+                        std::vector<double>& out);
 
 } // namespace internal
 } // namespace semiempirical

@@ -10,7 +10,8 @@
 #include <string>
 #include <utility>
 
-namespace ATV::cpu::md::internal {
+namespace ATV::cpu::md::internal
+{
 
 /// @brief Refuse atoms without a usable mass.
 ///
@@ -23,33 +24,32 @@ namespace ATV::cpu::md::internal {
 ///        divides by every mass.
 /// @param who Integrator name, used in the message.
 /// @throws std::invalid_argument naming the first offending atom.
-inline void require_masses(const Frame& frame, int massless_sites,
-                           const std::string& who) {
+inline void require_masses(const Frame& frame, int massless_sites, const std::string& who)
+{
     const auto mass = frame.span(kAtom_mass);
     const auto tag = frame.span(kAtom_tag);
     int zero = 0;
-    for (int i = 0; i < frame.nlocal(); ++i) {
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
         if (mass[i] > 0 && std::isfinite(mass[i]))
             continue;
         if (mass[i] == 0 && ++zero <= massless_sites)
             continue;
         if (mass[i] == 0 && massless_sites > 0)
-            throw std::invalid_argument(
-                who
-                + ": more atoms have zero mass than VirtualSites has "
-                  "sites ("
-                + std::to_string(massless_sites)
-                + "). Set site masses to zero and every other mass to a "
-                  "positive value");
-        throw std::invalid_argument(
-            who + ": atom " + std::to_string(tag[i])
-            + (frame.block("atoms").unset("mass")
-                   ? " has no mass because the Frame has no 'mass' column"
-                   : " has mass " + std::to_string(mass[i]))
-            + ". Supply a positive mass for every atom in the run's mass "
-              "units, e.g. frame[\"atoms\"].insert(\"mass\", masses), or "
-              "frame.span(kAtom_mass) in C++. Only a site registered with "
-              "VirtualSites has zero mass, under VelocityVerlet or NVELimit");
+            throw std::invalid_argument(who +
+                                        ": more atoms have zero mass than VirtualSites has "
+                                        "sites (" +
+                                        std::to_string(massless_sites) +
+                                        "). Set site masses to zero and every other mass to a "
+                                        "positive value");
+        throw std::invalid_argument(who + ": atom " + std::to_string(tag[i]) +
+                                    (frame.block("atoms").unset("mass")
+                                         ? " has no mass because the Frame has no 'mass' column"
+                                         : " has mass " + std::to_string(mass[i])) +
+                                    ". Supply a positive mass for every atom in the run's mass "
+                                    "units, e.g. frame[\"atoms\"].insert(\"mass\", masses), or "
+                                    "frame.span(kAtom_mass) in C++. Only a site registered with "
+                                    "VirtualSites has zero mass, under VelocityVerlet or NVELimit");
     }
 }
 

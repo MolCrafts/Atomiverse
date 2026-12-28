@@ -20,20 +20,24 @@
 #include <omp.h>
 #endif
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Voigt-order (xx yy zz xy xz yz) virial accumulator. Threaded
 ///        kernels keep one per chunk and combine them through
 ///        `ForcePass::sums` / `virial` (chunk order), never an OpenMP
 ///        floating-point reduction.
-struct Voigt6 {
+struct Voigt6
+{
     double v[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
 
     /// @brief Add a pair contribution Δ⊗f in Voigt order.
-    void add_pair(double dx, double dy, double dz, double fx, double fy,
-                  double fz) noexcept {
+    void add_pair(double dx, double dy, double dz, double fx, double fy, double fz) noexcept
+    {
         v[0] += dx * fx;
         v[1] += dy * fy;
         v[2] += dz * fz;
@@ -42,21 +46,24 @@ struct Voigt6 {
         v[5] += dy * fz;
     }
 
-    Voigt6& operator+=(const Voigt6& o) noexcept {
+    Voigt6& operator+=(const Voigt6& o) noexcept
+    {
         for (int k = 0; k < 6; ++k)
             v[k] += o.v[k];
         return *this;
     }
 
     /// @brief Accumulate into the resolved `kStress` value.
-    void flush_to(MetaReal6& stress) const noexcept {
+    void flush_to(MetaReal6& stress) const noexcept
+    {
         for (int k = 0; k < 6; ++k)
             stress[k] += v[k];
     }
 };
 
 /// @brief Raw force-row pointers one chunk of a threaded kernel scatters into.
-struct ForceRows {
+struct ForceRows
+{
     double* __restrict fx;
     double* __restrict fy;
     double* __restrict fz;
@@ -114,7 +121,8 @@ struct ForceRows {
 /// still receives slot buffers so kernels need no second code path; that pass
 /// is discarded instead of reduced. A team of one writes the frame in either
 /// case, so kernels keep gating their own writes on the request.
-class ChunkForces {
+class ChunkForces
+{
   public:
     /// Slot rows (one row of one live slot: three loads and adds) a thread
     /// of the flush must get; below two threads' worth the team's fork and
@@ -132,14 +140,16 @@ class ChunkForces {
 
     /// @brief Reserve `rows` rows for each of `n_slots` buffers (call from a
     ///        kernel's `build()`), so steady-state launches never allocate.
-    void reserve(int n_slots, int rows) {
+    void reserve(int n_slots, int rows)
+    {
         if (n_slots <= 1)
             return;
         grow_slots_(n_slots);
         // Let slot() zero new rows up to each worker's high-water mark.
         // Reserving capacity here keeps that first touch allocation-free.
         sums_.reserve(static_cast<std::size_t>(n_slots) * kSums);
-        for (int c = 0; c < n_slots; ++c) {
+        for (int c = 0; c < n_slots; ++c)
+        {
             auto& b = bufs_[static_cast<std::size_t>(c)];
             b.fx.reserve(rows);
             b.fy.reserve(rows);
@@ -152,7 +162,8 @@ class ChunkForces {
     /// @param frame Frame whose force columns receive the flush.
     /// @param forces_requested The launch's force request; a pass opened
     ///        without it is discarded by `flush()`.
-    void bind(cpu::Frame& frame, bool forces_requested) {
+    void bind(cpu::Frame& frame, bool forces_requested)
+    {
         if (frame_ != nullptr && frame_ != &frame)
             flush();
         // Re-resolved every launch: a structural mutation (capacity growth,
@@ -167,7 +178,8 @@ class ChunkForces {
 
     /// @brief Open `n_chunks` chunks over rows `[0, n_touch)` for the bound
     ///        launch and clear their sums. Serial, after `bind()`.
-    void open(int n_chunks, int n_touch) {
+    void open(int n_chunks, int n_touch)
+    {
         n_chunks = std::max(n_chunks, 1);
         grow_slots_(n_chunks);
         rows_ = std::max(rows_, n_touch);
@@ -182,13 +194,16 @@ class ChunkForces {
     ///        `[lo, hi)` (within the opened rows): the slot's window grows to
     ///        cover them. Race-free inside the region: one chunk runs on one
     ///        thread.
-    ForceRows slot(int c, int lo, int hi) {
+    ForceRows slot(int c, int lo, int hi)
+    {
         Buffer& b = bufs_[static_cast<std::size_t>(c)];
-        if (b.pass != pass_) {
+        if (b.pass != pass_)
+        {
             b.pass = pass_;
             b.lo = b.hi = 0;
         }
-        if (lo < hi) {
+        if (lo < hi)
+        {
             grow_(b, hi);
             b.lo = b.lo < b.hi ? std::min(b.lo, lo) : lo;
             b.hi = std::max(b.hi, hi);
@@ -200,7 +215,8 @@ class ChunkForces {
     double* sums(int c) { return sums_.data() + std::size_t(c) * kSums; }
 
     /// @brief Partial `k` summed over the open launch's chunks, in order.
-    double total(int k) const {
+    double total(int k) const
+    {
         double s = 0.0;
         for (int c = 0; c < n_chunks_; ++c)
             s += sums_[std::size_t(c) * kSums + std::size_t(k)];
@@ -208,7 +224,8 @@ class ChunkForces {
     }
 
     /// @brief True when some slot buffer holds unreduced forces.
-    bool pending() const noexcept {
+    bool pending() const noexcept
+    {
         for (const Buffer& b : bufs_)
             if (b.pass == pass_)
                 return true;
@@ -219,13 +236,16 @@ class ChunkForces {
     ///        the bound frame's force columns in slot order (or drop it for
     ///        an energy-only pass), clear the windows, and close the pass.
     ///        Runtime-only; a no-op when nothing is pending.
-    void flush() {
+    void flush()
+    {
         live_.clear();
         int lo = rows_, hi = 0;
         std::int64_t work = 0;
-        for (std::size_t c = 0; c < bufs_.size(); ++c) {
+        for (std::size_t c = 0; c < bufs_.size(); ++c)
+        {
             const Buffer& b = bufs_[c];
-            if (b.pass == pass_ && b.lo < b.hi) {
+            if (b.pass == pass_ && b.lo < b.hi)
+            {
                 live_.push_back(static_cast<int>(c));
                 lo = std::min(lo, b.lo);
                 hi = std::max(hi, b.hi);
@@ -233,7 +253,8 @@ class ChunkForces {
             }
         }
         const int n_live = static_cast<int>(live_.size());
-        if (n_live > 0) {
+        if (n_live > 0)
+        {
             const int* live = live_.data();
             const bool add = !discard_;
             double* __restrict fx = fx_frame_.data();
@@ -260,19 +281,20 @@ class ChunkForces {
                 const int q = span / n_t, extra = span % n_t;
                 const int own0 = t * q + std::min(t, extra);
                 const int own1 = own0 + q + (t < extra ? 1 : 0);
-                for (int b0 = std::max(own0, lo); b0 < std::min(own1, hi);
-                     b0 += kFlushBlock) {
+                for (int b0 = std::max(own0, lo); b0 < std::min(own1, hi); b0 += kFlushBlock)
+                {
                     const int b1 = std::min({b0 + kFlushBlock, own1, hi});
-                    double sx[kFlushBlock] = {}, sy[kFlushBlock] = {},
-                           sz[kFlushBlock] = {};
-                    for (int k = 0; k < n_live; ++k) {
+                    double sx[kFlushBlock] = {}, sy[kFlushBlock] = {}, sz[kFlushBlock] = {};
+                    for (int k = 0; k < n_live; ++k)
+                    {
                         Buffer& b = bufs[live[k]];
                         const int r0 = std::max(b0, b.lo);
                         const int r1 = std::min(b1, b.hi);
                         double* __restrict bx = b.fx.data();
                         double* __restrict by = b.fy.data();
                         double* __restrict bz = b.fz.data();
-                        for (int i = r0; i < r1; ++i) {
+                        for (int i = r0; i < r1; ++i)
+                        {
                             sx[i - b0] += bx[i];
                             sy[i - b0] += by[i];
                             sz[i - b0] += bz[i];
@@ -280,7 +302,8 @@ class ChunkForces {
                         }
                     }
                     if (add)
-                        for (int i = b0; i < b1; ++i) {
+                        for (int i = b0; i < b1; ++i)
+                        {
                             fx[i] += sx[i - b0];
                             fy[i] += sy[i - b0];
                             fz[i] += sz[i - b0];
@@ -294,7 +317,8 @@ class ChunkForces {
     }
 
     /// @brief Detach the frame and discard any unfinished force pass.
-    void clear() {
+    void clear()
+    {
         // flush() already zeroed every written window. Reuse those rows on
         // the next run, but never carry partial forces through error teardown.
         if (pending())
@@ -310,30 +334,35 @@ class ChunkForces {
         discard_ = false;
     }
 
-    std::size_t memory_bytes() const noexcept {
+    std::size_t memory_bytes() const noexcept
+    {
         std::size_t bytes = sums_.capacity() * sizeof(double);
         for (const Buffer& b : bufs_)
-            bytes += (b.fx.capacity() + b.fy.capacity() + b.fz.capacity())
-                     * sizeof(double);
+            bytes += (b.fx.capacity() + b.fy.capacity() + b.fz.capacity()) * sizeof(double);
         return bytes;
     }
 
   private:
-    struct Buffer {
+    struct Buffer
+    {
         std::vector<double> fx, fy, fz;
         std::uint64_t pass = 0; ///< pass in which this buffer was written.
         int lo = 0, hi = 0;     ///< rows written in that pass; zero elsewhere.
     };
 
-    void grow_slots_(int n) {
-        if (static_cast<int>(bufs_.size()) < n) {
+    void grow_slots_(int n)
+    {
+        if (static_cast<int>(bufs_.size()) < n)
+        {
             bufs_.resize(static_cast<std::size_t>(n));
             live_.reserve(bufs_.size());
         }
     }
 
-    static void grow_(Buffer& b, int rows) {
-        if (static_cast<int>(b.fx.size()) < rows) {
+    static void grow_(Buffer& b, int rows)
+    {
+        if (static_cast<int>(b.fx.size()) < rows)
+        {
             b.fx.resize(static_cast<std::size_t>(rows), 0.0);
             b.fy.resize(static_cast<std::size_t>(rows), 0.0);
             b.fz.resize(static_cast<std::size_t>(rows), 0.0);
@@ -360,16 +389,17 @@ class ChunkForces {
 /// partition, then inside the region take each chunk's `rows(c)` and
 /// `sums(c)`; read `total(k)` after the region. A team of one is one chunk
 /// that writes the frame directly.
-class ForcePass {
+class ForcePass
+{
   public:
     static constexpr int kSums = ChunkForces::kSums;
 
     explicit ForcePass(const cpu::LaunchContext& ctx)
         : arena_(ctx.runtime.md.chunk_forces), frame_(&ctx.frame),
-          frame_rows_{ctx.frame.span(kAtom_fx).data(),
-                      ctx.frame.span(kAtom_fy).data(),
-                      ctx.frame.span(kAtom_fz).data()} {
-        if (arena_ != nullptr) {
+          frame_rows_{ctx.frame.span(kAtom_fx).data(), ctx.frame.span(kAtom_fy).data(), ctx.frame.span(kAtom_fz).data()}
+    {
+        if (arena_ != nullptr)
+        {
             arena_->bind(ctx.frame, ctx.forces_requested);
 #ifdef _OPENMP
             max_team_ = omp_get_max_threads();
@@ -392,17 +422,19 @@ class ForcePass {
     ///        so a small topology does not wake the team every evaluation.
     /// @param terms_per_thread Terms that repay a thread; costlier terms
     ///        (class2 dihedrals, impropers) pass fewer.
-    int team(int n_terms,
-             int terms_per_thread = kMinTermsPerThread) const noexcept {
+    int team(int n_terms, int terms_per_thread = kMinTermsPerThread) const noexcept
+    {
         return device::team_for(n_terms, terms_per_thread, max_team_);
     }
 
     /// @brief Fix this launch's partition: `n_chunks` chunks for a team of
     ///        `team`, scattering into rows `[0, n_touch)`. Serial, before the
     ///        region. A team of one is forced to one direct chunk.
-    void open(int team, int n_chunks, int n_touch) {
+    void open(int team, int n_chunks, int n_touch)
+    {
         direct_ = arena_ == nullptr || team <= 1;
-        if (direct_) {
+        if (direct_)
+        {
             n_chunks_ = 1;
             std::fill(one_, one_ + kSums, 0.0);
             return;
@@ -422,9 +454,7 @@ class ForcePass {
     bool direct() const noexcept { return direct_; }
 
     /// @brief Chunk `c`'s force rows (call by the thread running it).
-    ForceRows rows(int c) const {
-        return direct_ ? frame_rows_ : arena_->slot(c);
-    }
+    ForceRows rows(int c) const { return direct_ ? frame_rows_ : arena_->slot(c); }
 
     /// Sum-slot layout every kernel uses: energy, Voigt virial, one extra
     /// (e.g. a soft-core dU/dλ).
@@ -437,7 +467,8 @@ class ForcePass {
 
     /// @brief Store chunk `c`'s energy, virial and extra partials (call once
     ///        at the end of the chunk, from the thread that ran it).
-    void store(int c, double energy, const Voigt6& vir, double extra = 0.0) {
+    void store(int c, double energy, const Voigt6& vir, double extra = 0.0)
+    {
         double* s = sums(c);
         s[kEnergy] = energy;
         for (int k = 0; k < 6; ++k)
@@ -450,7 +481,8 @@ class ForcePass {
 
     double energy() const { return total(kEnergy); }
     double extra() const { return total(kExtra); }
-    Voigt6 virial() const {
+    Voigt6 virial() const
+    {
         Voigt6 v;
         for (int k = 0; k < 6; ++k)
             v.v[k] = total(kVirial + k);
@@ -461,12 +493,11 @@ class ForcePass {
     ///        static chunks of `[0, n_terms)`, one per thread, with every row
     ///        of the frame open. The body ends with `store(c, ...)`.
     template <class Body>
-    void for_each_chunk(int n_terms, Body&& body) {
+    void for_each_chunk(int n_terms, Body&& body)
+    {
         const int n_rows = frame_->n_total();
         for_each_chunk(
-            n_terms, n_rows, kMinTermsPerThread,
-            [n_rows](int, int) { return std::pair<int, int>{0, n_rows}; },
-            body);
+            n_terms, n_rows, kMinTermsPerThread, [n_rows](int, int) { return std::pair<int, int>{0, n_rows}; }, body);
     }
 
     /// @brief `for_each_chunk` over rows `[0, n_touch)`, threaded from
@@ -475,19 +506,19 @@ class ForcePass {
     ///        `std::pair<int, int>`): its slot is zeroed and reduced over
     ///        those rows alone (`ChunkForces::slot(c, lo, hi)`).
     template <class Window, class Body>
-    void for_each_chunk(int n_terms, int n_touch, int terms_per_thread,
-                        Window&& window, Body&& body) {
+    void for_each_chunk(int n_terms, int n_touch, int terms_per_thread, Window&& window, Body&& body)
+    {
         const int t = team(n_terms, terms_per_thread);
         open(t, t, n_touch);
         const int n = n_chunks_;
 #pragma omp parallel for num_threads(t) schedule(static, 1) if (t > 1)
-        for (int c = 0; c < n; ++c) {
-            const int begin =
-                static_cast<int>(static_cast<long long>(n_terms) * c / n);
-            const int end =
-                static_cast<int>(static_cast<long long>(n_terms) * (c + 1) / n);
+        for (int c = 0; c < n; ++c)
+        {
+            const int begin = static_cast<int>(static_cast<long long>(n_terms) * c / n);
+            const int end = static_cast<int>(static_cast<long long>(n_terms) * (c + 1) / n);
             ForceRows f = frame_rows_;
-            if (!direct_) {
+            if (!direct_)
+            {
                 const auto [lo, hi] = window(begin, end);
                 f = arena_->slot(c, lo, hi);
             }

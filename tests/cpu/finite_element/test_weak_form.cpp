@@ -14,13 +14,15 @@
 using ATV::Vec3;
 using namespace ATV::cpu::fem;
 
-namespace {
+namespace
+{
 
 constexpr double kVolume = 0.7;
 using Tensor = std::array<std::array<double, 3>, 3>;
 
 /// Gradients of the linear tetrahedron at its reference position.
-std::array<Vec3, 4> gradients() {
+std::array<Vec3, 4> gradients()
+{
     std::array<Vec3, 4> out;
     LinearTetrahedron{}.gradients({}, out);
     return out;
@@ -28,21 +30,24 @@ std::array<Vec3, 4> gradients() {
 
 } // namespace
 
-TEST(Elasticity, ConstructorRejectsUnphysicalModuli) {
+TEST(Elasticity, ConstructorRejectsUnphysicalModuli)
+{
     EXPECT_THROW(Elasticity(0, 0.3), std::invalid_argument);
     EXPECT_THROW(Elasticity(1, 0.5), std::invalid_argument);
     EXPECT_THROW(Elasticity(1, -1), std::invalid_argument);
     EXPECT_NO_THROW(Elasticity(1, 0));
 }
 
-TEST(Elasticity, AddMatchesWorkOfUniformStrain) {
+TEST(Elasticity, AddMatchesWorkOfUniformStrain)
+{
     // u = A x and v = B x: vᵀ K u = V (λ tr A tr B + 2 μ sym A : sym B).
     const Tensor a{{{1, 2, -1}, {0, 3, 4}, {5, -2, 2}}};
     const Tensor b{{{-2, 1, 0}, {3, 1, -1}, {2, 2, 4}}};
     const double e = 10, nu = 0.25;
     const double lambda = 4, mu = 4; // E ν / ((1+ν)(1−2ν)) and E / (2 (1+ν))
     double trace_a = 0, trace_b = 0, contraction = 0;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         trace_a += a[i][i];
         trace_b += b[i][i];
         for (int j = 0; j < 3; ++j)
@@ -62,19 +67,18 @@ TEST(Elasticity, AddMatchesWorkOfUniformStrain) {
     double work = 0;
     for (int r = 0; r < 12; ++r)
         for (int c = 0; c < 12; ++c)
-            work +=
-                displacement(b, r) * matrix[r * 12 + c] * displacement(a, c);
-    EXPECT_NEAR(work,
-                kVolume * (lambda * trace_a * trace_b + 2 * mu * contraction),
-                1e-12);
+            work += displacement(b, r) * matrix[r * 12 + c] * displacement(a, c);
+    EXPECT_NEAR(work, kVolume * (lambda * trace_a * trace_b + 2 * mu * contraction), 1e-12);
 }
 
-TEST(AxialBar, ConstructorRejectsNonPositiveStiffness) {
+TEST(AxialBar, ConstructorRejectsNonPositiveStiffness)
+{
     EXPECT_THROW(AxialBar(0), std::invalid_argument);
     EXPECT_THROW(AxialBar(-1), std::invalid_argument);
 }
 
-TEST(AxialBar, AddMatchesWorkOfUniformStretch) {
+TEST(AxialBar, AddMatchesWorkOfUniformStretch)
+{
     // u = a x and v = b x: vᵀ K u = L EA a b. Sideways gradients do no work.
     const std::array<Vec3, 2> gradient{Vec3(-0.5, 3, 0), Vec3(0.5, -3, 0)};
     std::vector<double> matrix(2 * 2);
@@ -84,12 +88,14 @@ TEST(AxialBar, AddMatchesWorkOfUniformStretch) {
     EXPECT_EQ(matrix[1], -matrix[3]);
 }
 
-TEST(Conduction, ConstructorRejectsNonPositiveConductivity) {
+TEST(Conduction, ConstructorRejectsNonPositiveConductivity)
+{
     EXPECT_THROW(Conduction(0), std::invalid_argument);
     EXPECT_THROW(Conduction(-1), std::invalid_argument);
 }
 
-TEST(Conduction, AddMatchesUniformGradients) {
+TEST(Conduction, AddMatchesUniformGradients)
+{
     // T = g · x and S = h · x: Sᵀ K T = V k g · h.
     const Vec3 g(1, -2, 3), h(4, 1, 5);
     std::vector<double> matrix(4 * 4);

@@ -7,11 +7,15 @@
 
 #include <utility>
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
-void FixEfield::launch(const cpu::LaunchContext& ctx) {
+void FixEfield::launch(const cpu::LaunchContext& ctx)
+{
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 
@@ -39,12 +43,14 @@ void FixEfield::launch(const cpu::LaunchContext& ctx) {
     const bool want_force = ctx.forces_requested;
 
 #pragma omp parallel for reduction(+ : u) schedule(static)
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const double qi = static_cast<double>(q[i]);
         const double fxi = qi * ex;
         const double fyi = qi * ey;
         const double fzi = qi * ez;
-        if (want_force) {
+        if (want_force)
+        {
             fx[i] += fxi;
             fy[i] += fyi;
             fz[i] += fzi;
@@ -53,12 +59,9 @@ void FixEfield::launch(const cpu::LaunchContext& ctx) {
         const double n0 = static_cast<double>(image(i, 0));
         const double n1 = static_cast<double>(image(i, 1));
         const double n2 = static_cast<double>(image(i, 2));
-        const double xu =
-            static_cast<double>(x[i]) + h00 * n0 + h01 * n1 + h02 * n2;
-        const double yu =
-            static_cast<double>(y[i]) + h10 * n0 + h11 * n1 + h12 * n2;
-        const double zu =
-            static_cast<double>(z[i]) + h20 * n0 + h21 * n1 + h22 * n2;
+        const double xu = static_cast<double>(x[i]) + h00 * n0 + h01 * n1 + h02 * n2;
+        const double yu = static_cast<double>(y[i]) + h10 * n0 + h11 * n1 + h12 * n2;
+        const double zu = static_cast<double>(z[i]) + h20 * n0 + h21 * n1 + h22 * n2;
         // U += -F · r^u (energy unit = force · length)
         u -= fxi * xu + fyi * yu + fzi * zu;
     }
@@ -67,13 +70,14 @@ void FixEfield::launch(const cpu::LaunchContext& ctx) {
     f.meta.get(kEnergy) += u;
 }
 
-void FixEfield::subtract_drive_force(const cpu::LaunchContext& ctx, int n,
-                                     double* fx, double* fy, double* fz) const {
+void FixEfield::subtract_drive_force(const cpu::LaunchContext& ctx, int n, double* fx, double* fy, double* fz) const
+{
     const StorageReal* q = std::as_const(ctx.frame).span(kAtom_charge).data();
     const double ex = field_units_(Ex);
     const double ey = field_units_(Ey);
     const double ez = field_units_(Ez);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const double qi = static_cast<double>(q[i]);
         fx[i] -= qi * ex;
         fy[i] -= qi * ey;

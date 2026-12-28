@@ -3,8 +3,10 @@
 #include "atomiverse/cpu/vibration/internal/rigid_basis.h"
 #include "atomiverse/cpu/vibration/internal/rrho.h"
 
-namespace ATV::cpu::vib {
-void Thermochem::launch(const cpu::LaunchContext& ctx) {
+namespace ATV::cpu::vib
+{
+void Thermochem::launch(const cpu::LaunchContext& ctx)
+{
     if (ws_ == nullptr)
         return; // test-only role-check ctor.
     const int n = ws_->n_atoms;
@@ -13,11 +15,11 @@ void Thermochem::launch(const cpu::LaunchContext& ctx) {
         return; // not the finalize pass yet.
 
     internal::Rrho model;
-    model.prepare(internal::Rotor(ws_->mass_amu, ws_->r0),
-                  ctx.runtime.units.physical(), temperature, pressure,
+    model.prepare(internal::Rotor(ws_->mass_amu, ws_->r0), ctx.runtime.units.physical(), temperature, pressure,
                   multiplicity, symmetry_number);
     double sum[3]{};
-    for (double freq : ws_->frequencies) {
+    for (double freq : ws_->frequencies)
+    {
         if (freq <= 0)
             continue; // Only the diagonalizer counts imaginary modes.
         auto mode = model.mode(freq, model.temperature);

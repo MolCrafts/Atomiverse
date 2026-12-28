@@ -12,8 +12,10 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/frame/frame.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Transfer CUDA Frame back to CPU Frame (D2H copy, no deallocation).
 ///
@@ -54,8 +56,7 @@ void throw_if_force_fault(const Frame& frame);
 /// @param fx,fy,fz Device force arrays [eV/Angstrom], n entries each.
 /// @param n Number of rows.
 /// @param stream CUDA stream (cudaStream_t) the producer ran on.
-void store_forces(Frame& frame, const double* fx, const double* fy,
-                  const double* fz, int n, void* stream);
+void store_forces(Frame& frame, const double* fx, const double* fy, const double* fz, int n, void* stream);
 
 /// @brief Free all device memory in a CUDA Frame.
 ///

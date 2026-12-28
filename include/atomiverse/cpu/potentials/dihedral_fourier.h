@@ -13,11 +13,14 @@
 #include "atomiverse/cpu/potentials/dihedral.h"
 #include "atomiverse/cpu/potentials/periodic_torsion.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Multi-term periodic dihedral (Amber proper torsion).
-class DihedralFourier : public Dihedral {
+class DihedralFourier : public Dihedral
+{
   public:
     /// @param terms Terms per dihedral type: K [eV], n ∈ [0, 6], δ [rad].
     /// @throws std::invalid_argument on an empty table, non-finite values or
@@ -29,12 +32,14 @@ class DihedralFourier : public Dihedral {
     /// @brief Skip the dihedral virial when no barostat needs stress.
     /// @param on Accumulate the virial when stress is requested.
     /// @return This component.
-    DihedralFourier& set_compute_stress(bool on) & {
+    DihedralFourier& set_compute_stress(bool on) &
+    {
         set_.set_compute_stress(on);
         return *this;
     }
     /// @copydoc set_compute_stress(bool) &
-    DihedralFourier set_compute_stress(bool on) && {
+    DihedralFourier set_compute_stress(bool on) &&
+    {
         set_.set_compute_stress(on);
         return std::move(*this);
     }

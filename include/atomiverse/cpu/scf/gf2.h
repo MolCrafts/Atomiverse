@@ -15,12 +15,16 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief One-shot GF2 quasiparticle spectrum of a closed-shell RHF reference.
-struct GF2Result {
+struct GF2Result
+{
     /// @brief Quasiparticle pole energies ε_p^QP [Hartree] for the physical
     ///        poles with the largest weight near each HF MO (HOMO/LUMO pair
     ///        always present; full qmo spectrum may be larger).
@@ -65,7 +69,8 @@ struct GF2Result {
 /// Instantiated for `RHF`.
 /// @tparam Method Concrete mean-field type.
 template <typename Method>
-class GF2 {
+class GF2
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).

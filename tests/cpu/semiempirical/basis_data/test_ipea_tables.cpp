@@ -10,7 +10,8 @@
 
 using namespace ATV::cpu::semiempirical::basis_data;
 
-TEST(IpeaTables, ElementsCoverHcnoWithExtraDiffuseShell) {
+TEST(IpeaTables, ElementsCoverHcnoWithExtraDiffuseShell)
+{
     EXPECT_EQ(kIpeaNElements, 4u);
     int mask = 0;
     for (std::size_t i = 0; i < kIpeaNElements; ++i)
@@ -28,7 +29,8 @@ TEST(IpeaTables, ElementsCoverHcnoWithExtraDiffuseShell) {
     EXPECT_DOUBLE_EQ(kIpeaElements[3].rad, 0.64); // xtb atomicRad(8) [Å]
 }
 
-TEST(IpeaTables, ShiftAndElectronicTemperatureMatchXtbPrint) {
+TEST(IpeaTables, ShiftAndElectronicTemperatureMatchXtbPrint)
+{
     EXPECT_NEAR(kIpeaShiftEv, 4.8455, 5e-4);
     EXPECT_EQ(kIpeaEtempK, 300.0);
 }

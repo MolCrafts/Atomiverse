@@ -28,7 +28,8 @@ using namespace ATV;
 
 namespace pot_test = atv_test::potentials;
 
-TEST(PairDpd, LaunchMatchesGrootWarrenConservativeEnergyAndForce) {
+TEST(PairDpd, LaunchMatchesGrootWarrenConservativeEnergyAndForce)
+{
     // rc deliberately != 1: the Groot-Warren conservative energy is
     // U = ½ a r_c (1 − r/r_c)², and the shipped kernel dropped the r_c factor
     // for a long time without any gate noticing, because every DPD test and
@@ -43,7 +44,8 @@ TEST(PairDpd, LaunchMatchesGrootWarrenConservativeEnergyAndForce) {
     f.span(kAtom_x)[1] = r;
     f.span(kAtom_y)[1] = 0;
     f.span(kAtom_z)[1] = 0;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_mass)[i] = 1.0;
         f.span(kAtom_type)[i] = 0;
         f.span(kAtom_tag)[i] = i + 1;
@@ -70,7 +72,8 @@ TEST(PairDpd, LaunchMatchesGrootWarrenConservativeEnergyAndForce) {
     dpd.destroy({ctx, f});
 }
 
-namespace {
+namespace
+{
 
 // A DPD dimer with an OFF-AXIS separation and non-zero relative velocity, so
 // every force component carries both the dissipative and the random term
@@ -83,7 +86,8 @@ constexpr std::uint64_t kSeed = 7; // stream seed
 
 /// @brief Deterministic two-atom DPD frame; literals only, so two
 ///        constructions are bitwise identical.
-cpu::Frame make_dpd_dimer() {
+cpu::Frame make_dpd_dimer()
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0.0;
     f.span(kAtom_y)[0] = 0.0;
@@ -91,7 +95,8 @@ cpu::Frame make_dpd_dimer() {
     f.span(kAtom_x)[1] = 1.0;
     f.span(kAtom_y)[1] = 0.6;
     f.span(kAtom_z)[1] = 0.4;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_mass)[i] = 1.0;
         f.span(kAtom_type)[i] = 0;
         f.span(kAtom_tag)[i] = i;
@@ -118,16 +123,15 @@ cpu::Frame make_dpd_dimer() {
 ///              dissipative and the random term off (σ = √(2γk_BT)).
 /// @param step  Loop step handed to `launch` [count].
 /// @return `{fx, fy, fz}` on atom 0 [eV/Å].
-std::array<double, 3> dpd_force_at_step(double gamma, int step,
-                                        bool initializing = false) {
+std::array<double, 3> dpd_force_at_step(double gamma, int step, bool initializing = false)
+{
     cpu::Frame f = make_dpd_dimer();
     cpu::Context ctx;
     ctx.exec.initializing_forces = initializing;
     cpu::PairDpd dpd(kA, gamma, kT, kRc, kDt, kSeed);
     dpd.build({ctx, f});
     dpd.launch({ctx, f, /*stage=*/0, step});
-    const std::array<double, 3> force{f.span(kAtom_fx)[0], f.span(kAtom_fy)[0],
-                                      f.span(kAtom_fz)[0]};
+    const std::array<double, 3> force{f.span(kAtom_fx)[0], f.span(kAtom_fy)[0], f.span(kAtom_fz)[0]};
     dpd.destroy({ctx, f});
     return force;
 }
@@ -141,7 +145,8 @@ std::array<double, 3> dpd_force_at_step(double gamma, int step,
 // temperature. `set_step` is the direct/test entry point and nothing calls it
 // under a Driver, so the step the stream is keyed on has to be the one the
 // launch carries.
-TEST(PairDpd, LaunchRedrawsRandomForceAtEachLaunchStep) {
+TEST(PairDpd, LaunchRedrawsRandomForceAtEachLaunchStep)
+{
     constexpr double kGamma = 1.0; // [eV·fs/Å²] — σ = √(2γk_BT) ≈ 0.23
     const auto step0 = dpd_force_at_step(kGamma, 0);
     const auto step1 = dpd_force_at_step(kGamma, 1);
@@ -170,7 +175,8 @@ TEST(PairDpd, LaunchRedrawsRandomForceAtEachLaunchStep) {
     EXPECT_GT(std::abs(quiet0[0]), 1e-9);
 }
 
-TEST(PairDpd, LaunchDrawsSetupNoiseFromPreviousCompletedStep) {
+TEST(PairDpd, LaunchDrawsSetupNoiseFromPreviousCompletedStep)
+{
     const auto setup = dpd_force_at_step(1.0, 0, true);
     EXPECT_EQ(setup, dpd_force_at_step(1.0, 0, true));
     EXPECT_NE(setup, dpd_force_at_step(1.0, 0));
@@ -180,12 +186,12 @@ TEST(PairDpd, LaunchDrawsSetupNoiseFromPreviousCompletedStep) {
     EXPECT_EQ(dpd_force_at_step(0.0, 0, true), dpd_force_at_step(0.0, 0));
 }
 
-TEST(PairDpd, LaunchDissipativeForceRemovesRelativeKineticEnergy) {
+TEST(PairDpd, LaunchDissipativeForceRemovesRelativeKineticEnergy)
+{
     auto moving = make_dpd_dimer();
     auto stationary = moving;
     for (int i = 0; i < 2; ++i)
-        stationary.span(kAtom_vx)[i] = stationary.span(kAtom_vy)[i] =
-            stationary.span(kAtom_vz)[i] = 0;
+        stationary.span(kAtom_vx)[i] = stationary.span(kAtom_vy)[i] = stationary.span(kAtom_vz)[i] = 0;
     cpu::Context ctx;
     cpu::PairDpd pair(0.0, 2.0, kT, kRc, kDt, kSeed);
     pair.build({ctx, moving});
@@ -193,19 +199,18 @@ TEST(PairDpd, LaunchDissipativeForceRemovesRelativeKineticEnergy) {
     pair.launch({ctx, stationary, 0, 3});
     // Same tags, geometry, step and seed cancel the random force exactly.
     double work = 0;
-    for (int i = 0; i < 2; ++i) {
-        work += (moving.span(kAtom_fx)[i] - stationary.span(kAtom_fx)[i])
-                * moving.span(kAtom_vx)[i];
-        work += (moving.span(kAtom_fy)[i] - stationary.span(kAtom_fy)[i])
-                * moving.span(kAtom_vy)[i];
-        work += (moving.span(kAtom_fz)[i] - stationary.span(kAtom_fz)[i])
-                * moving.span(kAtom_vz)[i];
+    for (int i = 0; i < 2; ++i)
+    {
+        work += (moving.span(kAtom_fx)[i] - stationary.span(kAtom_fx)[i]) * moving.span(kAtom_vx)[i];
+        work += (moving.span(kAtom_fy)[i] - stationary.span(kAtom_fy)[i]) * moving.span(kAtom_vy)[i];
+        work += (moving.span(kAtom_fz)[i] - stationary.span(kAtom_fz)[i]) * moving.span(kAtom_vz)[i];
     }
     EXPECT_LT(work, -1e-6);
     pair.destroy({ctx, moving});
 }
 
-TEST(PairDpd, LaunchIsRowPermutationInvariantWithConsumerTimestep) {
+TEST(PairDpd, LaunchIsRowPermutationInvariantWithConsumerTimestep)
+{
     auto f = make_dpd_dimer();
     auto reversed = f;
     reversed.copy_row_from(f, 0, 1);
@@ -219,7 +224,8 @@ TEST(PairDpd, LaunchIsRowPermutationInvariantWithConsumerTimestep) {
     reference.build({ctx, reversed});
     pair.launch({ctx, f, 0, 11});
     reference.launch({ctx, reversed, 0, 11});
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[i], reversed.span(kAtom_fx)[1 - i]);
         EXPECT_DOUBLE_EQ(f.span(kAtom_fy)[i], reversed.span(kAtom_fy)[1 - i]);
         EXPECT_DOUBLE_EQ(f.span(kAtom_fz)[i], reversed.span(kAtom_fz)[1 - i]);
@@ -239,16 +245,19 @@ TEST(PairDpd, LaunchIsRowPermutationInvariantWithConsumerTimestep) {
 // reports the conservative energy and nothing else. Pinned by
 // `LaunchVirialExcludesDissipativeAndRandomForces` below.
 
-namespace {
+namespace
+{
 constexpr double kDpdA = 25.0;  // [eV/Å]
 constexpr double kDpdRc = 6.0;  // [Å]
 constexpr double kDpdT = 300.0; // [K]
 constexpr double kDpdDt = 1.0;  // [fs]
 
 /// @brief The virial cluster with a deterministic non-zero velocity field.
-cpu::Frame moving_cluster(double lambda) {
+cpu::Frame moving_cluster(double lambda)
+{
     cpu::Frame f = pot_test::cluster(lambda);
-    for (int i = 0; i < pot_test::kVirialN; ++i) {
+    for (int i = 0; i < pot_test::kVirialN; ++i)
+    {
         const double a = 0.9 * i + 0.15;
         f.span(kAtom_vx)[i] = 0.02 * std::sin(a);
         f.span(kAtom_vy)[i] = 0.02 * std::cos(1.7 * a);
@@ -258,7 +267,8 @@ cpu::Frame moving_cluster(double lambda) {
 }
 } // namespace
 
-TEST(PairDpd, LaunchConservativeVirialMatchesPairSum) {
+TEST(PairDpd, LaunchConservativeVirialMatchesPairSum)
+{
     cpu::Frame f = pot_test::cluster(1.0);
     cpu::PairDpd dpd{kDpdA, /*gamma=*/0.0, kDpdT, kDpdRc, kDpdDt, 1};
     pot_test::expect_virial_matches_pair_sum(
@@ -271,15 +281,15 @@ TEST(PairDpd, LaunchConservativeVirialMatchesPairSum) {
         1.0);
 }
 
-TEST(PairDpd, LaunchVirialTraceIsMinusThreeVdEdV) {
+TEST(PairDpd, LaunchVirialTraceIsMinusThreeVdEdV)
+{
     pot_test::expect_virial_trace_is_minus_three_v_dedv(
-        [] {
-            return cpu::PairDpd{kDpdA, /*gamma=*/0.0, kDpdT, kDpdRc, kDpdDt, 1};
-        },
+        [] { return cpu::PairDpd{kDpdA, /*gamma=*/0.0, kDpdT, kDpdRc, kDpdDt, 1}; },
         [](double l) { return pot_test::cluster(l); }, 1.0);
 }
 
-TEST(PairDpd, LaunchVirialExcludesDissipativeAndRandomForces) {
+TEST(PairDpd, LaunchVirialExcludesDissipativeAndRandomForces)
+{
     cpu::Frame f_c = moving_cluster(1.0);
     cpu::Frame f_dr = moving_cluster(1.0);
     cpu::PairDpd conservative{kDpdA, /*gamma=*/0.0, kDpdT, kDpdRc, kDpdDt, 1};
@@ -292,30 +302,29 @@ TEST(PairDpd, LaunchVirialExcludesDissipativeAndRandomForces) {
     // The thermostat must actually be doing something, or this proves nothing.
     double max_df = 0.0;
     for (int i = 0; i < pot_test::kVirialN; ++i)
-        max_df = std::max(
-            max_df, std::fabs(f_dr.span(kAtom_fx)[i] - f_c.span(kAtom_fx)[i]));
+        max_df = std::max(max_df, std::fabs(f_dr.span(kAtom_fx)[i] - f_c.span(kAtom_fx)[i]));
     EXPECT_GT(max_df, 1e-6);
     EXPECT_GT(std::fabs(s_c.trace()), 1.0);
 
     for (int k = 0; k < 6; ++k)
-        EXPECT_NEAR(s_dr.v[k], s_c.v[k],
-                    1e-12 * std::max(1.0, std::fabs(s_c.v[k])))
-            << "Voigt component " << k;
+        EXPECT_NEAR(s_dr.v[k], s_c.v[k], 1e-12 * std::max(1.0, std::fabs(s_c.v[k]))) << "Voigt component " << k;
     EXPECT_NEAR(e_dr, e_c, 1e-12 * std::max(1.0, std::fabs(e_c)));
 }
 
-TEST(PairDpd, LaunchAppliesForceAndStressRequestsIndependently) {
-    pot_test::expect_force_and_stress_requests_independent(
-        cpu::PairDpd{kDpdA, 1.0, kDpdT, kDpdRc, kDpdDt, 5});
+TEST(PairDpd, LaunchAppliesForceAndStressRequestsIndependently)
+{
+    pot_test::expect_force_and_stress_requests_independent(cpu::PairDpd{kDpdA, 1.0, kDpdT, kDpdRc, kDpdDt, 5});
 }
 
 // ── Threading ────────────────────────────────────────────────────────────
 
-TEST(PairDpd, LaunchRandomForcesAreBitReproduciblePerThreadCount) {
+TEST(PairDpd, LaunchRandomForcesAreBitReproduciblePerThreadCount)
+{
     // F^R is pair-seeded (seed, step, tags): thread order never enters it.
     constexpr int kAtoms = 900;
     cpu::Frame f = pot_test::jittered_chain(kAtoms, 1.1, 500.0);
-    for (int i = 0; i < kAtoms; ++i) {
+    for (int i = 0; i < kAtoms; ++i)
+    {
         f.span(kAtom_vx)[i] = 0.01 * std::sin(1.0 + i);
         f.span(kAtom_vy)[i] = 0.01 * std::cos(2.0 + i);
         f.span(kAtom_vz)[i] = 0.01 * std::sin(3.0 * i);
@@ -323,8 +332,7 @@ TEST(PairDpd, LaunchRandomForcesAreBitReproduciblePerThreadCount) {
     const auto pairs = pot_test::all_pairs_half_list(kAtoms);
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
-    pot_test::expect_launch_bit_reproducible(
-        [] { return cpu::PairDpd(2.0, 4.5, 1.0, 60.0, 0.01, 7); }, f, ctx);
+    pot_test::expect_launch_bit_reproducible([] { return cpu::PairDpd(2.0, 4.5, 1.0, 60.0, 0.01, 7); }, f, ctx);
 }
 
 // ── Ghost contract ───────────────────────────────────────────────────────
@@ -333,20 +341,24 @@ TEST(PairDpd, LaunchRandomForcesAreBitReproduciblePerThreadCount) {
 /// (`v[j] - v[i]`), and what it needs is not "send velocities once per
 /// rebuild" but "\f$v_j\f$ is current when I compute \f$F^D\f$". That is
 /// `step` freshness.
-TEST(PairDpd, DeclareGhostsReadsVelocitiesAtStepFreshness) {
+TEST(PairDpd, DeclareGhostsReadsVelocitiesAtStepFreshness)
+{
     cpu::PairDpd dpd{/*a=*/25.0, /*gamma=*/4.5, /*temperature=*/1.0,
                      /*cutoff=*/1.0, /*seed=*/12345};
     GhostContract c;
     c.declare(dpd.declare_ghosts());
-    for (std::string_view v : {"vx", "vy", "vz"}) {
+    for (std::string_view v : {"vx", "vy", "vz"})
+    {
         ASSERT_TRUE(c.contains(v)) << v;
         EXPECT_EQ(c.find(v)->freshness, Freshness::step) << v;
         EXPECT_EQ(c.find(v)->access, GhostAccess::read) << v;
     }
 }
 
-TEST(PairDpd, LaunchSkipsNearOverlapAndCutoffButIncludesEpsilon) {
-    for (double r : {0.0, std::nextafter(1e-10, 0.0), 1e-10, kRc}) {
+TEST(PairDpd, LaunchSkipsNearOverlapAndCutoffButIncludesEpsilon)
+{
+    for (double r : {0.0, std::nextafter(1e-10, 0.0), 1e-10, kRc})
+    {
         auto f = make_dpd_dimer();
         f.span(kAtom_x)[1] = r;
         f.span(kAtom_y)[1] = f.span(kAtom_z)[1] = 0;
@@ -362,16 +374,16 @@ TEST(PairDpd, LaunchSkipsNearOverlapAndCutoffButIncludesEpsilon) {
     }
 }
 
-TEST(PairDpd, ConstructorRejectsInvalidAmplitudeTables) {
+TEST(PairDpd, ConstructorRejectsInvalidAmplitudeTables)
+{
     using Table = std::vector<std::vector<double>>;
     for (const Table& table :
-         {Table{}, Table{{1, 2}, {2}}, Table{{1, 2}, {3, 4}},
-          Table{{std::numeric_limits<double>::infinity()}}})
-        EXPECT_THROW((cpu::PairDpd{table, 1, kT, kRc, kDt}),
-                     std::invalid_argument);
+         {Table{}, Table{{1, 2}, {2}}, Table{{1, 2}, {3, 4}}, Table{{std::numeric_limits<double>::infinity()}}})
+        EXPECT_THROW((cpu::PairDpd{table, 1, kT, kRc, kDt}), std::invalid_argument);
 }
 
-TEST(PairDpd, LaunchUsesForceFieldTypesAndShiftedTagStream) {
+TEST(PairDpd, LaunchUsesForceFieldTypesAndShiftedTagStream)
+{
     auto f = make_dpd_dimer();
     f.span(kAtom_type)[1] = 1;
     f.span(kAtom_tag)[0] = 81;
@@ -386,7 +398,8 @@ TEST(PairDpd, LaunchUsesForceFieldTypesAndShiftedTagStream) {
     table.launch({ctx, f, 0, 4});
     scalar.launch({ctx, reference, 0, 11});
     EXPECT_EQ(f.meta.get(kEnergy), reference.meta.get(kEnergy));
-    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         EXPECT_EQ(f.span(key)[0], reference.span(key)[0]);
         EXPECT_EQ(f.span(key)[0], -f.span(key)[1]);
     }

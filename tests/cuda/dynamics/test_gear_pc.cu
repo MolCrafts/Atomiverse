@@ -6,7 +6,8 @@
 #include "atomiverse/cuda/dynamics/gear_pc.cuh"
 #include "cuda/dynamics/mass_check.h"
 
-TEST(GearPC, CheckFrameRefusesUnusableMass) {
+TEST(GearPC, CheckFrameRefusesUnusableMass)
+{
     atv_test::dynamics::expect_mass_check(ATV::cuda::md::GearPC{1.0},
                                           /*accepts_sites=*/false);
 }

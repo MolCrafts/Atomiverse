@@ -10,26 +10,32 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/observer.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-namespace md {
+namespace md
+{
 class ConstPotBO;
 }
 
 /// @brief Samples \(\kappa(A)\) and integral \(C=|Q|/|\Delta\Psi|\) from ConstPotBO.
-class ElastanceObserver : public cpu::Observer {
+class ElastanceObserver : public cpu::Observer
+{
   public:
     /// @brief Observe a solver registered earlier on the driver.
     /// @param conp Borrowed solver that outlives this observer.
-    explicit ElastanceObserver(md::ConstPotBO* conp) : conp_(conp) {
+    explicit ElastanceObserver(md::ConstPotBO* conp) : conp_(conp)
+    {
         if (!conp_)
             throw std::invalid_argument("ElastanceObserver: null ConstPotBO");
     }
 
     std::string name() const override { return "elastance_observer"; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +25)};
     }
 

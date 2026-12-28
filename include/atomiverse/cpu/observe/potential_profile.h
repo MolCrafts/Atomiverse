@@ -34,17 +34,21 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/observer.h"
 
-namespace ATV {
-namespace cuda::md::internal {
+namespace ATV
+{
+namespace cuda::md::internal
+{
 class PotentialProfile;
 }
-namespace cpu {
+namespace cpu
+{
 
 /// @brief Planar electrostatic potential profile observer \(\Psi(z)\).
 ///
 /// Construct with bin count and \(z\) window [Å]. Parameters are ctor args —
 /// no public Config bag.
-class PotentialProfile : public Observer {
+class PotentialProfile : public Observer
+{
   public:
     /// @brief Construct slab potential-profile observer.
     /// @param n_bins Number of bins along \(z\) (must be \(> 0\)).
@@ -52,18 +56,16 @@ class PotentialProfile : public Observer {
     /// @param z_max Right edge of the binning window [Å] (\(> z_{\min}\)).
     /// @throws std::invalid_argument unless the bin count is positive, both
     ///         bounds are finite and the bin width is finite and positive.
-    PotentialProfile(int n_bins, double z_min, double z_max)
-        : n_bins_(n_bins), z_min_(z_min), z_max_(z_max) {
+    PotentialProfile(int n_bins, double z_min, double z_max) : n_bins_(n_bins), z_min_(z_min), z_max_(z_max)
+    {
         if (n_bins_ <= 0)
             throw std::invalid_argument("PotentialProfile: n_bins must be > 0");
         if (!std::isfinite(z_min_) || !std::isfinite(z_max_))
-            throw std::invalid_argument(
-                "PotentialProfile: z_min and z_max must be finite");
+            throw std::invalid_argument("PotentialProfile: z_min and z_max must be finite");
         dz_ = (z_max_ - z_min_) / static_cast<double>(n_bins_);
         if (!std::isfinite(dz_) || dz_ <= 0.0)
-            throw std::invalid_argument(
-                "PotentialProfile: choose z_max > z_min and n_bins so the bin "
-                "width is finite and positive");
+            throw std::invalid_argument("PotentialProfile: choose z_max > z_min and n_bins so the bin "
+                                        "width is finite and positive");
         q_bin_.assign(static_cast<std::size_t>(n_bins_), 0.0);
         rho_.assign(static_cast<std::size_t>(n_bins_), 0.0);
         field_.assign(static_cast<std::size_t>(n_bins_), 0.0);
@@ -75,7 +77,8 @@ class PotentialProfile : public Observer {
     std::string name() const override { return "potential_profile"; }
 
     /// @brief Default phase: end of MD step (after charge update).
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +45)};
     }
 
@@ -103,9 +106,7 @@ class PotentialProfile : public Observer {
     /// @brief Bin-center coordinate [Å].
     /// @param i Bin index in \([0, n_{\mathrm{bins}})\).
     /// @return \(z_i = z_{\min} + (i+\tfrac12)\Delta z\).
-    double z_center(int i) const {
-        return z_min_ + (static_cast<double>(i) + 0.5) * dz_;
-    }
+    double z_center(int i) const { return z_min_ + (static_cast<double>(i) + 0.5) * dz_; }
 
     /// @brief Charge density profile \(\rho(z)\) from last launch [e/Å³].
     /// @return Length-\(n_{\mathrm{bins}}\) vector.

@@ -14,8 +14,10 @@
 #include "atomiverse/cpu/multiscale/internal/classical_nonbonded.h"
 #include "atomiverse/cpu/multiscale/internal/qm_subsystem.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Two- or three-layer ONIOM (subtractive) energy/forces.
 ///
@@ -41,31 +43,30 @@ namespace cpu {
 ///
 /// v1 is mechanical ONIOM (no electrostatic embedding of high in the MM
 /// environment). Svensson et al., *J. Phys. Chem.* **100**, 19357 (1996).
-class QmmmOniom : public Potential {
+class QmmmOniom : public Potential
+{
   public:
     bool requires_full_frame() const override { return true; }
     /// @param low_lj Low-level LJ diagonals/pairs (Lorentz–Berthelot fill).
     /// @param cutoff Low-level nonbonded cutoff [Å].
     /// @param with_coulomb Include classical Coulomb among low pairs.
-    QmmmOniom(std::vector<LJTypeCoeff> low_lj, double cutoff,
-              bool with_coulomb = false);
+    QmmmOniom(std::vector<LJTypeCoeff> low_lj, double cutoff, bool with_coulomb = false);
 
     std::string name() const override { return "qmmm_oniom"; }
 
     /// @brief Link-H scale for both region boundaries [dimensionless].
     double& link_scale() { return sub_.link_scale; }
-    bool& reset_history_each_launch() {
-        return sub_.reset_history_each_launch();
-    }
+    bool& reset_history_each_launch() { return sub_.reset_history_each_launch(); }
 
-    template <typename E,
-              std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
-    QmmmOniom& set_evaluator(E&& e) {
+    template <typename E, std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
+    QmmmOniom& set_evaluator(E&& e)
+    {
         sub_.set_evaluator(std::forward<E>(e));
         return *this;
     }
     template <typename E>
-    QmmmOniom& set_evaluator_ref(E& e) {
+    QmmmOniom& set_evaluator_ref(E& e)
+    {
         sub_.set_evaluator_ref(e);
         return *this;
     }
@@ -77,11 +78,10 @@ class QmmmOniom : public Potential {
     /// @param model Same method for atoms.qm (S). Charges may differ.
     /// @return This evaluator, computing H(S) - M(S) + M(I) + L(R) - L(I).
     template <class E>
-    QmmmOniom& set_middle_evaluators_ref(E& intermediate, E& model) {
-        if (&intermediate == &model || sub_.engine() == &model
-            || sub_.engine() == &intermediate)
-            throw std::invalid_argument(
-                "ONIOM requires three distinct engines");
+    QmmmOniom& set_middle_evaluators_ref(E& intermediate, E& model)
+    {
+        if (&intermediate == &model || sub_.engine() == &model || sub_.engine() == &intermediate)
+            throw std::invalid_argument("ONIOM requires three distinct engines");
         auto middle = std::make_unique<Middle>();
         middle->intermediate.set_evaluator_ref(intermediate);
         middle->model.set_evaluator_ref(model);
@@ -110,27 +110,20 @@ class QmmmOniom : public Potential {
 
     /// @brief Middle model observation before subtraction.
     /// @return M(S) in run units, zero without middle engines.
-    double last_middle_model_energy() const {
-        return middle_ ? middle_->ms : 0;
-    }
+    double last_middle_model_energy() const { return middle_ ? middle_->ms : 0; }
     /// @brief Middle intermediate observation.
     /// @return M(I) in run units, zero without middle engines.
-    double last_middle_intermediate_energy() const {
-        return middle_ ? middle_->mi : 0;
-    }
+    double last_middle_intermediate_energy() const { return middle_ ? middle_->mi : 0; }
     /// @brief Intermediate classical observation before subtraction.
     /// @return L(I) in run units, zero without middle engines.
-    double last_low_intermediate_energy() const {
-        return middle_ ? e_low_model_ : 0;
-    }
+    double last_low_intermediate_energy() const { return middle_ ? e_low_model_ : 0; }
     /// @brief Intermediate link count.
     /// @return Number of cuts at the intermediate boundary.
-    int last_n_intermediate_links() const {
-        return middle_ ? middle_->intermediate.last_n_links() : 0;
-    }
+    int last_n_intermediate_links() const { return middle_ ? middle_->intermediate.last_n_links() : 0; }
 
   private:
-    struct Middle {
+    struct Middle
+    {
         multiscale::internal::QmSubsystem intermediate{kAtomQmIntermediate};
         multiscale::internal::QmSubsystem model{kAtomQm, true};
         // Validate matching Hamiltonians. Only known equivalent solves may cancel.

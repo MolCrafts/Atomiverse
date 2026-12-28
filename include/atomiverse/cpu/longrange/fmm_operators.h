@@ -18,14 +18,17 @@
 
 #include "atomiverse/cpu/longrange/multipole_expansion.h"
 
-namespace ATV {
-namespace longrange {
+namespace ATV
+{
+namespace longrange
+{
 
 /// @brief Multipole-to-multipole translation (child → parent centre).
 ///
 /// Exact within order p. Shift vector is taken as
 /// t = src.center() − dst.center() (child minus parent).
-class M2M {
+class M2M
+{
   public:
     /// @param order Truncation order p ≥ 0 (must match expansions).
     /// @throws std::invalid_argument if order < 0.
@@ -48,7 +51,8 @@ class M2M {
 ///
 /// Truncation error decays geometrically with p for separation ratio c > 1
 /// (Greengard–Rokhlin bound ∼ (1/(c−1)) (1/c)^p).
-class M2L {
+class M2L
+{
   public:
     /// @param order Truncation order p ≥ 0.
     /// @throws std::invalid_argument if order < 0.
@@ -73,7 +77,8 @@ class M2L {
 ///
 /// Exact within order p. Shift t = dst.center() − src.center() (child minus
 /// parent).
-class L2L {
+class L2L
+{
   public:
     /// @param order Truncation order p ≥ 0.
     /// @throws std::invalid_argument if order < 0.

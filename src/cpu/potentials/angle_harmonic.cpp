@@ -14,17 +14,20 @@
 #include <omp.h>
 #endif
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 AngleHarmonic::AngleHarmonic(std::vector<double> K, std::vector<double> theta0)
-    : K_(std::move(K)), theta0_(std::move(theta0)) {
+    : K_(std::move(K)), theta0_(std::move(theta0))
+{
     ATV::internal::validate_angle_harmonic(K_, theta0_);
 }
 
-void AngleHarmonic::build(const BuildContext& ctx) {
-    cache_.flat.reserve(4ULL * ctx.frame.capacity()
-                        * ctx.frame.meta.get(kAnglePerAtom));
+void AngleHarmonic::build(const BuildContext& ctx)
+{
+    cache_.flat.reserve(4ULL * ctx.frame.capacity() * ctx.frame.meta.get(kAnglePerAtom));
     int n_threads = 1;
 #ifdef _OPENMP
     n_threads = omp_get_max_threads();
@@ -33,7 +36,8 @@ void AngleHarmonic::build(const BuildContext& ctx) {
         arena->reserve(n_threads, ctx.frame.capacity());
 }
 
-void AngleHarmonic::compute(const LaunchContext& ctx) {
+void AngleHarmonic::compute(const LaunchContext& ctx)
+{
     auto& f = ctx.frame;
     const auto num_angle = f.span(kAtom_num_angle);
     const auto angle_atom = f.span(kAtom_angle_atom);
@@ -46,27 +50,32 @@ void AngleHarmonic::compute(const LaunchContext& ctx) {
     // indices may have moved (migration / halo full rebuild), not every
     // step. Layout: {i, j, k, type} per angle (j = centre/owner).
     std::string invalid;
-    if (cache_.stale(ctx)) {
+    if (cache_.stale(ctx))
+    {
         const auto resolve = internal::local_partner(ctx, rv);
         cache_.flat.clear();
         cache_.dropped_at_build = 0;
         const auto slots = f.meta.get(kAnglePerAtom);
-        for (int j = 0; j < nlocal && invalid.empty(); ++j) {
+        for (int j = 0; j < nlocal && invalid.empty(); ++j)
+        {
             const int na = num_angle[j];
-            if (na < 0 || na > slots) {
+            if (na < 0 || na > slots)
+            {
                 invalid = "invalid angle count on Frame";
                 break;
             }
-            for (int m = 0; m < na; ++m) {
+            for (int m = 0; m < na; ++m)
+            {
                 const int type = angle_type(j, m);
-                if (type < 0 || static_cast<std::size_t>(type) >= K_.size()) {
-                    invalid = "angle type " + std::to_string(type)
-                              + " outside coefficient tables";
+                if (type < 0 || static_cast<std::size_t>(type) >= K_.size())
+                {
+                    invalid = "angle type " + std::to_string(type) + " outside coefficient tables";
                     break;
                 }
                 const int i = resolve(angle_atom(j, 2 * m + 0));
                 const int k = resolve(angle_atom(j, 2 * m + 1));
-                if (i < 0 || k < 0) {
+                if (i < 0 || k < 0)
+                {
                     ++cache_.dropped_at_build;
                     continue;
                 }
@@ -101,14 +110,14 @@ void AngleHarmonic::compute(const LaunchContext& ctx) {
 
     // Each chunk keeps its own energy and virial and stores them once;
     // ForcePass sums the chunks in order (deterministic per thread count).
-    forces.for_each_chunk(n_tuples, [&](int c, int t_begin, int t_end,
-                                        md::ForceRows tf) {
+    forces.for_each_chunk(n_tuples, [&](int c, int t_begin, int t_end, md::ForceRows tf) {
         double energy_total = 0;
         md::Voigt6 vir_local;
 
         // Hot loop over pre-resolved tuples: centre atom `j` owns the
         // angle; partners (i, k) may be owners or ghosts.
-        for (int t = t_begin; t < t_end; ++t) {
+        for (int t = t_begin; t < t_end; ++t)
+        {
             {
                 const int i = tup[4 * t + 0];
                 const int j = tup[4 * t + 1];
@@ -132,9 +141,7 @@ void AngleHarmonic::compute(const LaunchContext& ctx) {
                 const double p = dx_ji * dx_ji + dy_ji * dy_ji + dz_ji * dz_ji;
                 const double q = dx_jk * dx_jk + dy_jk * dy_jk + dz_jk * dz_jk;
                 const double rt = std::sqrt(p) * std::sqrt(q);
-                const double cosine = std::clamp(
-                    (dx_ji * dx_jk + dy_ji * dy_jk + dz_ji * dz_jk) / rt, -1.,
-                    1.);
+                const double cosine = std::clamp((dx_ji * dx_jk + dy_ji * dy_jk + dz_ji * dz_jk) / rt, -1., 1.);
                 const double delta = std::acos(cosine) - theta0_[type];
                 const double kd = K_[type] * delta;
                 energy_total += kd * delta;
@@ -142,8 +149,7 @@ void AngleHarmonic::compute(const LaunchContext& ctx) {
                     continue;
 
                 // Only the force denominator is floored.
-                const double sine =
-                    std::max(0.001, std::sqrt(1 - cosine * cosine));
+                const double sine = std::max(0.001, std::sqrt(1 - cosine * cosine));
                 const double a = -2 * kd / sine;
                 const double a11 = a * cosine / p;
                 const double a12 = -a / rt;
@@ -156,7 +162,8 @@ void AngleHarmonic::compute(const LaunchContext& ctx) {
                 const double fk_z = a22 * dz_jk + a12 * dz_ji;
 
                 // Force on j: -(fi + fk) (Newton's 3rd law).
-                if (ctx.forces_requested) {
+                if (ctx.forces_requested)
+                {
                     tf.fx[i] += fi_x;
                     tf.fy[i] += fi_y;
                     tf.fz[i] += fi_z;
@@ -168,7 +175,8 @@ void AngleHarmonic::compute(const LaunchContext& ctx) {
                     tf.fz[j] -= fi_z + fk_z;
                 }
 
-                if (do_virial) {
+                if (do_virial)
+                {
                     vir_local.add_pair(dx_ji, dy_ji, dz_ji, fi_x, fi_y, fi_z);
                     vir_local.add_pair(dx_jk, dy_jk, dz_jk, fk_x, fk_y, fk_z);
                 }
@@ -185,7 +193,8 @@ void AngleHarmonic::compute(const LaunchContext& ctx) {
         vir.flush_to(f.meta.get(kStress));
 }
 
-void AngleHarmonic::destroy(const DestroyContext& /*ctx*/) {
+void AngleHarmonic::destroy(const DestroyContext& /*ctx*/)
+{
     cache_.clear();
     // Owned-tuple cache is owned by the cpu::Angle base.
 }

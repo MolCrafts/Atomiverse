@@ -12,11 +12,15 @@
 #include "atomiverse/semiempirical/am1_parameters.h"
 #include "atomiverse/semiempirical/nddo_parameters.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
 
-struct NDDOAtom {
+struct NDDOAtom
+{
     int atomic_number = 0;
     int first_ao = 0; ///< 0-based first orbital of the atom
     int last_ao = -1; ///< 0-based last orbital of the atom
@@ -26,15 +30,15 @@ struct NDDOAtom {
     const ATV::semiempirical::AM1Parameter* params = nullptr;
 };
 
-struct NDDOSystem {
+struct NDDOSystem
+{
     std::vector<NDDOAtom> atoms;
     int n_orbitals = 0;
     int n_electrons = 0;
     int n_alpha = 0;
     int n_beta = 0;
     int charge = 0;
-    ATV::semiempirical::SemiEmpiricalMethod method =
-        ATV::semiempirical::SemiEmpiricalMethod::AM1;
+    ATV::semiempirical::SemiEmpiricalMethod method = ATV::semiempirical::SemiEmpiricalMethod::AM1;
 
     /// @brief Empty system (fields filled by the caller).
     NDDOSystem() = default;
@@ -51,8 +55,7 @@ struct NDDOSystem {
     /// @param method        NDDO parameter table.
     /// @param sto6g Use STO-6G conventions for AM1 on H, C, N and O.
     NDDOSystem(const cpu::Frame& frame, int charge, int multiplicity,
-               ATV::semiempirical::SemiEmpiricalMethod method =
-                   ATV::semiempirical::SemiEmpiricalMethod::AM1,
+               ATV::semiempirical::SemiEmpiricalMethod method = ATV::semiempirical::SemiEmpiricalMethod::AM1,
                bool sto6g = false);
 };
 
@@ -64,7 +67,8 @@ double am1_core_charge(int z) noexcept;
 
 /// @brief Packed lower-triangle index for 0-based AO indices.
 /// Inline: every Fock, density and force contraction indexes through it.
-inline std::size_t packed_index(int i, int j) noexcept {
+inline std::size_t packed_index(int i, int j) noexcept
+{
     const std::size_t hi = static_cast<std::size_t>(i < j ? j : i);
     const std::size_t lo = static_cast<std::size_t>(i < j ? i : j);
     return hi * (hi + 1) / 2 + lo;
@@ -74,9 +78,8 @@ inline std::size_t packed_index(int i, int j) noexcept {
 /// @param system Atom and orbital ranges.
 /// @param packed_density Total lower-triangle density [e].
 /// @param charges Output charge per atom [e].
-void atomic_charges_from_packed_density(
-    const NDDOSystem& system, const std::vector<double>& packed_density,
-    std::span<double> charges);
+void atomic_charges_from_packed_density(const NDDOSystem& system, const std::vector<double>& packed_density,
+                                        std::span<double> charges);
 
 /// @brief Initial diagonal density guess for AM1 RHF.
 std::vector<double> initial_diagonal_density_guess(const NDDOSystem& system);

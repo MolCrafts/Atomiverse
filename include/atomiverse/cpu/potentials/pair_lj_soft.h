@@ -21,23 +21,24 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Soft-core Lennard-Jones 12-6 pair Potential (single-type, CPU).
 ///
 /// Construct with (ε, σ, cutoff); optional soft-core α and p (defaults 0.5, 1).
 /// Mutate public `lambda` ∈ [0,1] between Evaluate/MD runs for one-leg FEP.
-class PairLJSoft : public Pair {
+class PairLJSoft : public Pair
+{
   public:
     /// @brief Alchemical coupling (dimensionless). Default 1 = hard LJ limit.
     double lambda = 1.0;
 
     /// @brief Invalidate the initial force when the coupling changes.
     /// @return The bit representation of the dimensionless coupling.
-    std::uint64_t force_revision() const override {
-        return std::bit_cast<std::uint64_t>(lambda);
-    }
+    std::uint64_t force_revision() const override { return std::bit_cast<std::uint64_t>(lambda); }
 
     /// @param epsilon Well depth [eV].
     /// @param sigma   Length scale [Å].
@@ -45,8 +46,7 @@ class PairLJSoft : public Pair {
     /// @param alpha   Soft-core strength (dimensionless, default 0.5).
     /// @param p       Soft-core λ power (dimensionless, default 1).
     /// @throws std::invalid_argument if any length/energy/α/p is non-positive.
-    PairLJSoft(double epsilon, double sigma, double cutoff, double alpha = 0.5,
-               double p = 1.0);
+    PairLJSoft(double epsilon, double sigma, double cutoff, double alpha = 0.5, double p = 1.0);
 
     std::string name() const override { return "lj/soft"; }
 

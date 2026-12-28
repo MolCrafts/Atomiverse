@@ -16,12 +16,16 @@
 /// Szabo and Ostlund).
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Canonical closed-shell MP4(SDTQ) energy (RMP4).
-struct MP4Result {
+struct MP4Result
+{
     /// @brief Total correlation \(E^{(2)}+E^{(3)}+E^{(4)}\) [Hartree].
     double e_corr = 0.0;
     /// @brief Total energy = scf.energy + e_corr [Hartree].

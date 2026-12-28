@@ -5,15 +5,18 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/potential.cuh"
 
-namespace ATV::cuda::md {
-namespace internal {
+namespace ATV::cuda::md
+{
+namespace internal
+{
 struct SteeleRecord;
 }
 
 /// @brief Steele 10-4-3 wall with the cutoff convention of cpu::md::FixWallLJ1043.
 /// A contact at or behind the plane suppresses the wall contribution and
 /// raises std::runtime_error at retrieval, reporting the first failed launch.
-class FixWallLJ1043 : public cuda::Potential {
+class FixWallLJ1043 : public cuda::Potential
+{
   public:
     /// @brief Construct a fixed planar wall.
     /// @param axis Normal direction (0=x, 1=y, 2=z).
@@ -22,8 +25,7 @@ class FixWallLJ1043 : public cuda::Potential {
     /// @param epsilon Well depth [eV].
     /// @param sigma Length [Å].
     /// @param cutoff Maximum separation [Å], inclusive.
-    FixWallLJ1043(int axis, int side, double wall_pos, double epsilon,
-                  double sigma, double cutoff);
+    FixWallLJ1043(int axis, int side, double wall_pos, double epsilon, double sigma, double cutoff);
 
     int axis;        ///< Normal direction.
     int side;        ///< Low (-1) or high (+1).
@@ -35,7 +37,8 @@ class FixWallLJ1043 : public cuda::Potential {
     std::string name() const override { return "fix_wall_lj1043"; }
     bool graph_capturable() const override { return true; }
     std::uint64_t graph_epoch() const override;
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
     void build(const BuildContext&) override;

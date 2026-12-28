@@ -17,10 +17,14 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV {
-namespace cuda {
-namespace gpw {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace gpw
+{
+namespace internal
+{
 
 /// @brief Integrate V against product shapes → per-product accumulators.
 ///
@@ -37,10 +41,8 @@ namespace internal {
 /// @param d_V     Device potential, length grid.npts() [Hartree].
 /// @param d_acc   Device per-product accumulators, length nprod.
 /// @param stream  CUDA stream (default stream if null).
-void integrate_products(const CollocateGridDesc& grid,
-                        const DeviceProduct* d_prods, int nprod,
-                        const double* d_V, double* d_acc,
-                        cudaStream_t stream = nullptr);
+void integrate_products(const CollocateGridDesc& grid, const DeviceProduct* d_prods, int nprod, const double* d_V,
+                        double* d_acc, cudaStream_t stream = nullptr);
 
 /// @brief Integrate a single product (convenience wrapper).
 ///
@@ -49,9 +51,8 @@ void integrate_products(const CollocateGridDesc& grid,
 /// @param d_V    Device potential, length grid.npts().
 /// @param d_acc  Device scalar accumulator (overwritten).
 /// @param stream CUDA stream (default stream if null).
-void integrate_product(const CollocateGridDesc& grid,
-                       const DeviceProduct* d_prod, const double* d_V,
-                       double* d_acc, cudaStream_t stream = nullptr);
+void integrate_product(const CollocateGridDesc& grid, const DeviceProduct* d_prod, const double* d_V, double* d_acc,
+                       cudaStream_t stream = nullptr);
 
 /// @brief Nuclear forces of the grid energy w Σ_g V_g ρ_g at fixed V and P.
 ///
@@ -76,12 +77,11 @@ void integrate_product(const CollocateGridDesc& grid,
 /// @param stream CUDA stream.
 /// @param fraction Optional zeroed residual words, one per force component.
 /// @throws std::invalid_argument for a nonperiodic grid.
-void accumulate_product_center_forces(
-    const CollocateGridDesc& grid, const DeviceProduct* d_prods,
-    const DeviceProductGeom* d_geom, const DevicePrimRef* d_prims,
-    const DevicePrimContrib* d_contribs, int nprod, const int* d_owner,
-    const double* d_V, double* d_peak, double* d_forces, cudaStream_t stream,
-    unsigned long long* fraction = nullptr);
+void accumulate_product_center_forces(const CollocateGridDesc& grid, const DeviceProduct* d_prods,
+                                      const DeviceProductGeom* d_geom, const DevicePrimRef* d_prims,
+                                      const DevicePrimContrib* d_contribs, int nprod, const int* d_owner,
+                                      const double* d_V, double* d_peak, double* d_forces, cudaStream_t stream,
+                                      unsigned long long* fraction = nullptr);
 
 } // namespace internal
 } // namespace gpw

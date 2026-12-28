@@ -4,13 +4,14 @@
 #include <gtest/gtest.h>
 #include <xtensor-blas/xlinalg.hpp>
 
-namespace ATV::cpu::scf::internal {
+namespace ATV::cpu::scf::internal
+{
 
-TEST(Pcm, PrepareTransformsEveryTesseraFromCartesianDimensions) {
+TEST(Pcm, PrepareTransformsEveryTesseraFromCartesianDimensions)
+{
     Frame frame(1);
     frame.span(kAtom_atomic_number)[0] = 8;
-    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] =
-        0;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
     const AtomList atoms(frame, 0);
     const ShellList basis(atoms, BasisSet::Def2TZVPPD);
     xt::xtensor<double, 2> c2s;
@@ -21,8 +22,7 @@ TEST(Pcm, PrepareTransformsEveryTesseraFromCartesianDimensions) {
     ASSERT_EQ(pcm.n_tesserae(), 6);
     pcm.prepare(basis.shells);
     const auto cart = pcm.update_nuclear_only().V_pcm;
-    const auto expected =
-        xt::linalg::dot(xt::transpose(c2s), xt::linalg::dot(cart, c2s));
+    const auto expected = xt::linalg::dot(xt::transpose(c2s), xt::linalg::dot(cart, c2s));
 
     pcm.prepare(basis.shells, c2s);
     const auto spherical = pcm.update_nuclear_only().V_pcm;

@@ -34,7 +34,8 @@
 using namespace ATV;
 namespace fem = cpu::fem;
 
-namespace {
+namespace
+{
 
 constexpr int kAtoms = 9;
 constexpr double kOrigin = 10; // position of atom 0
@@ -42,19 +43,21 @@ constexpr double kEnd = kOrigin + kAtoms - 1;
 constexpr double kBar = 2; // length of the bar
 constexpr double kAmplitude = 0.01;
 
-void insert(cpu::Block& block, std::initializer_list<const char*> keys,
-            ColDType dtype) {
+void insert(cpu::Block& block, std::initializer_list<const char*> keys, ColDType dtype)
+{
     for (const char* key : keys)
         block.insert(key, {.dtype = dtype});
 }
 
 /// The atoms, one segment from the last atom to the wall, and the tie.
-cpu::Frame make_frame(double q) {
+cpu::Frame make_frame(double q)
+{
     cpu::Frame frame(kAtoms);
     frame.box = cpu::Box::cubic(40);
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, kAtoms);
-    for (int j = 0; j < kAtoms; ++j) {
+    for (int j = 0; j < kAtoms; ++j)
+    {
         frame.span(kAtom_x)[j] = kOrigin + j + kAmplitude * std::cos(q * j);
         frame.span(kAtom_y)[j] = frame.span(kAtom_z)[j] = 20;
         frame.span(kAtom_mass)[j] = j == 0 ? 0.5 : 1;
@@ -68,7 +71,8 @@ cpu::Frame make_frame(double q) {
     insert(nodes, {"x", "y", "z", "ux", "ux_load", "vx", "fx"}, ColDType::Acc);
     insert(nodes, {"ux_held"}, ColDType::Int);
     const auto& ux = fem::AxialBar::kUnknowns[0];
-    for (int n = 0; n < 2; ++n) {
+    for (int n = 0; n < 2; ++n)
+    {
         frame.span(fem::kNodePosition[0])[n] = kEnd + n * kBar;
         frame.span(fem::kNodePosition[1])[n] = 20;
         frame.span(fem::kNodePosition[2])[n] = 20;
@@ -77,19 +81,17 @@ cpu::Frame make_frame(double q) {
     frame.span(ux.value)[0] = kAmplitude * std::cos(q * kAtoms);
 
     frame.blocks.emplace("elements", cpu::Block(1));
-    frame.block("elements")
-        .insert("nodes", {.dtype = ColDType::Int, .cols = 2});
+    frame.block("elements").insert("nodes", {.dtype = ColDType::Int, .cols = 2});
     frame.span(fem::kElementNodes)(0, 1) = 1;
 
-    cpu::add_ties(frame, fem::LinearSegment{},
-                  std::array<TagInt, 1>{kAtoms - 1},
-                  std::array{Vec3(kEnd, 20, 20)});
+    cpu::add_ties(frame, fem::LinearSegment{}, std::array<TagInt, 1>{kAtoms - 1}, std::array{Vec3(kEnd, 20, 20)});
     return frame;
 }
 
 } // namespace
 
-int main() {
+int main()
+{
     const double q = std::numbers::pi / (2 * (kAtoms + 1));
     const double omega = 2 * std::sin(q / 2), dt = 0.1;
     const double verlet = 2 / dt * std::asin(omega * dt / 2);
@@ -112,19 +114,19 @@ int main() {
 
     constexpr int kSteps = 100, kSamples = 20;
     double error = 0;
-    for (int sample = 1; sample <= kSamples; ++sample) {
+    for (int sample = 1; sample <= kSamples; ++sample)
+    {
         sim.run(frame, kSteps);
         const double now = kAmplitude * std::cos(verlet * dt * kSteps * sample);
-        for (int i = 0; i < kAtoms; ++i) {
+        for (int i = 0; i < kAtoms; ++i)
+        {
             const auto j = static_cast<double>(frame.span(kAtom_tag)[i]);
-            error = std::max(error, std::abs(frame.span(kAtom_x)[i] - kOrigin
-                                             - j - now * std::cos(q * j)));
+            error = std::max(error, std::abs(frame.span(kAtom_x)[i] - kOrigin - j - now * std::cos(q * j)));
         }
         const double end = frame.span(fem::AxialBar::kUnknowns[0].value)[0];
         error = std::max(error, std::abs(end - now * std::cos(q * kAtoms)));
     }
-    std::cout << "largest error / amplitude over "
-              << kSteps * kSamples * dt * omega / (2 * std::numbers::pi)
+    std::cout << "largest error / amplitude over " << kSteps * kSamples * dt * omega / (2 * std::numbers::pi)
               << " periods: " << error / kAmplitude << '\n';
     return error < 1e-9 * kAmplitude ? 0 : 1;
 }

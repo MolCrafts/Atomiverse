@@ -4,17 +4,18 @@
 
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Holonomic constraint projection (RATTLE, …).
-class Constraint : public Component {
+class Constraint : public Component
+{
   public:
     /// @brief Kind default: time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
 };
 
 } // namespace cpu

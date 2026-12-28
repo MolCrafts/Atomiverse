@@ -15,24 +15,27 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// H2 at 0.74 in the electronic unit style.
-cpu::Frame make_native_h2() {
+cpu::Frame make_native_h2()
+{
     cpu::Frame native(2);
     units::annotate(native, "electronic");
     native.span(kAtom_x)[1] = .74;
-    native.span(kAtom_atomic_number)[0] = native.span(kAtom_atomic_number)[1] =
-        1;
+    native.span(kAtom_atomic_number)[0] = native.span(kAtom_atomic_number)[1] = 1;
     native.box = cpu::Box::cubic(20.);
     return native;
 }
 
 } // namespace
 
-TEST(AM1, BuildAcceptsNonElectronicUnits) {
+TEST(AM1, BuildAcceptsNonElectronicUnits)
+{
     const cpu::Frame native = make_native_h2();
-    for (const auto* style : {"real", "si", "electron"}) {
+    for (const auto* style : {"real", "si", "electron"})
+    {
         SCOPED_TRACE(style);
         auto work = units::convert(native, style);
         cpu::semiempirical::AM1 method;
@@ -40,18 +43,21 @@ TEST(AM1, BuildAcceptsNonElectronicUnits) {
     }
 }
 
-TEST(AM1, BuildRejectsElementsWithoutSqmOverlap) {
+TEST(AM1, BuildRejectsElementsWithoutSqmOverlap)
+{
     auto frame = make_native_h2();
     frame.span(kAtom_atomic_number)[0] = 9;
     cpu::semiempirical::AM1 method(0, 1, 200, 1e-8, 1e-10, true);
     EXPECT_THROW(method.build(frame), std::invalid_argument);
 }
 
-TEST(AM1, ForcesMatchAcrossUnitStyles) {
+TEST(AM1, ForcesMatchAcrossUnitStyles)
+{
     cpu::Frame native = make_native_h2();
     cpu::semiempirical::AM1 reference;
     reference.calc_forces(native);
-    for (const auto* style : {"real", "si", "electron"}) {
+    for (const auto* style : {"real", "si", "electron"})
+    {
         SCOPED_TRACE(style);
         auto work = units::convert(native, style);
         cpu::semiempirical::AM1 method;
@@ -63,11 +69,11 @@ TEST(AM1, ForcesMatchAcrossUnitStyles) {
     }
 }
 
-TEST(AM1, RunNestedErasedRejectsStandaloneTriplet) {
+TEST(AM1, RunNestedErasedRejectsStandaloneTriplet)
+{
     auto frame = make_native_h2();
     cpu::semiempirical::AM1 method(0, 3);
     cpu::Context ctx;
-    EXPECT_THROW(method.run_nested_erased(ctx, frame, -1),
-                 std::invalid_argument);
+    EXPECT_THROW(method.run_nested_erased(ctx, frame, -1), std::invalid_argument);
     EXPECT_FALSE(method.built());
 }

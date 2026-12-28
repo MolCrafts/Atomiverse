@@ -9,25 +9,26 @@
 #include <optional>
 #include <vector>
 
-namespace ATV::cuda::scf {
+namespace ATV::cuda::scf
+{
 class RHF;
-namespace internal {
+namespace internal
+{
 using Points = std::vector<std::array<double, 3>>;
 
 // One request lives across RHF setup, iteration and final retrieval.
 struct EspPrimitive;
 struct EspGrid;
-class EspFit {
+class EspFit
+{
   public:
-    EspFit(const cpu::Frame& frame, Points grid,
-           std::optional<units::Unit> grid_unit);
+    EspFit(const cpu::Frame& frame, Points grid, std::optional<units::Unit> grid_unit);
     EspFit(const cpu::Frame& frame, EspGrid& grid);
     ~EspFit();
     EspFit(const EspFit&) = delete;
     EspFit& operator=(const EspFit&) = delete;
     std::vector<double> molecular(RHF& method);
-    std::vector<double> supplied(std::vector<double> values, double total,
-                                 std::optional<units::Unit> potential_unit);
+    std::vector<double> supplied(std::vector<double> values, double total, std::optional<units::Unit> potential_unit);
     void prepare(cudaStream_t stream, const SCFWorkspace* ws);
     // Device samples owned by this prepared fit, valid until solve or destruction.
     const double* electronic_potential(const SCFWorkspace& ws, double* density);
@@ -44,10 +45,9 @@ class EspFit {
     cudaStream_t stream_ = nullptr;
     cublasHandle_t blas_ = nullptr;
     cusolverDnHandle_t solver_ = nullptr;
-    double *grid_d_ = nullptr, *sites_ = nullptr, *design_ = nullptr,
-           *potential_ = nullptr, *matrix_ = nullptr, *rhs_ = nullptr,
-           *eigen_ = nullptr, *projection_ = nullptr, *work_ = nullptr,
-           *cart_ = nullptr, *temp_ = nullptr, *host_ = nullptr;
+    double *grid_d_ = nullptr, *sites_ = nullptr, *design_ = nullptr, *potential_ = nullptr, *matrix_ = nullptr,
+           *rhs_ = nullptr, *eigen_ = nullptr, *projection_ = nullptr, *work_ = nullptr, *cart_ = nullptr,
+           *temp_ = nullptr, *host_ = nullptr;
     int* info_ = nullptr;
     int lwork_ = 0;
     void prepare_pairs(const SCFWorkspace& ws);

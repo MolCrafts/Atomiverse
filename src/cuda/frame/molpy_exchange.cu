@@ -8,17 +8,21 @@
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/frame/transfer.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
-Frame from_molpy(const molrs::FrameRef& src) {
+Frame from_molpy(const molrs::FrameRef& src)
+{
     // Reuse the cpu materializer for the molpy block/column contract, then
     // transfer the host frame to the device with an explicit H2D copy.
     cpu::Frame host = cpu::from_molpy(src);
     return cpu::to_cuda(host);
 }
 
-void to_molpy(const Frame& src, molrs::FrameRef& dst) {
+void to_molpy(const Frame& src, molrs::FrameRef& dst)
+{
     // Explicit D2H into a transient host frame, then reuse cpu::to_molpy.
     cpu::Frame host(src.n_atoms());
     cuda::to_cpu(src, host);

@@ -38,16 +38,19 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// @brief Minimal Mover-kind stub (no proposal logic) for validation tests.
-struct StubMover : cpu::Mover {
+struct StubMover : cpu::Mover
+{
     std::string name() const override { return "stub_mover"; }
     void launch(const cpu::LaunchContext&) override {}
 };
 
 /// @brief Minimal Potential-kind energy stub for validation tests.
-struct StubEnergy : cpu::Potential {
+struct StubEnergy : cpu::Potential
+{
     std::string name() const override { return "stub_energy"; }
     void launch(const cpu::LaunchContext&) override {}
 };
@@ -63,7 +66,8 @@ struct StubEnergy : cpu::Potential {
 /// `validate_components()`: a bare loop requires nothing. No physics, no
 /// stages, no frame — this test is about *recognition*, and a stub keeps the
 /// case out of `ATV_BUILD_HF` and in the milliseconds.
-struct StubHfNode : cpu::Driver<ATV::scf::Phase>, cpu::HF {
+struct StubHfNode : cpu::Driver<ATV::scf::Phase>, cpu::HF
+{
     void validate_components() const override {}
 };
 
@@ -71,20 +75,23 @@ struct StubHfNode : cpu::Driver<ATV::scf::Phase>, cpu::HF {
 ///        `Driver<scf::Phase>` node shape, **no** `HF` tag.
 ///
 /// The node-aware walk must count the `HF` kind, not "any nested driver".
-struct StubBareNode : cpu::Driver<ATV::scf::Phase> {
+struct StubBareNode : cpu::Driver<ATV::scf::Phase>
+{
     void validate_components() const override {}
 };
 
 /// A plain `cpu::Component` on purpose: it must not double as an energy source
 /// for `validate_components()`, so each test supplies its own explicit source
 /// and the probe only ever observes.
-class ForcesFlagProbe final : public cpu::Component {
+class ForcesFlagProbe final : public cpu::Component
+{
   public:
     explicit ForcesFlagProbe(std::string tag) : tag_(std::move(tag)) {}
 
     std::string name() const override { return tag_; }
 
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         ++launches;
         if (ctx.forces_requested)
             ++true_launches;
@@ -101,19 +108,21 @@ class ForcesFlagProbe final : public cpu::Component {
 };
 
 /// @brief Component-name sequence of one compiled Plan phase slot.
-std::vector<std::string> slot_names(const ATV::Plan<ATV::cpu::Component>& plan,
-                                    std::size_t phase) {
+std::vector<std::string> slot_names(const ATV::Plan<ATV::cpu::Component>& plan, std::size_t phase)
+{
     std::vector<std::string> names;
     for (const auto& op : plan.slots[phase].ops)
         names.push_back(op.component->name());
     return names;
 }
 
-struct TrialMover : cpu::Mover {
+struct TrialMover : cpu::Mover
+{
     bool clear_index = false;
     bool requires_tag_index() const override { return clear_index; }
     std::string name() const override { return "trial_mover_probe"; }
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         auto& tx = *ctx.runtime.mc.proposal;
         tx.begin(cpu::mc::Transaction::Verb::Displace, ctx.frame);
         tx.log_proposal_ratio = 0.0;
@@ -123,11 +132,13 @@ struct TrialMover : cpu::Mover {
             ctx.frame.clear_tag_index();
     }
 };
-struct TrialEnergy : cpu::Potential {
+struct TrialEnergy : cpu::Potential
+{
     bool fail = false;
     int calls = 0;
     std::string name() const override { return "trial_energy_probe"; }
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         EXPECT_TRUE(ctx.runtime.exec.trial_evaluation);
         EXPECT_FALSE(ctx.forces_requested);
         EXPECT_FALSE(ctx.stress_requested);
@@ -140,10 +151,12 @@ struct TrialEnergy : cpu::Potential {
         ctx.frame.span(kAtom_charge)[0] = energy;
     }
 };
-struct TrialObserver : cpu::Component {
+struct TrialObserver : cpu::Component
+{
     int calls = 0;
     std::string name() const override { return "trial_observer_probe"; }
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         EXPECT_FALSE(ctx.runtime.exec.trial_evaluation);
         EXPECT_DOUBLE_EQ(ctx.frame.span(kAtom_x)[0], 0.0);
         EXPECT_DOUBLE_EQ(ctx.frame.meta.get(kEnergy), 0.0);
@@ -157,13 +170,15 @@ constexpr double kEps = 0.0104, kSigma = 3.4, kCut = 8.0;
 
 /// Spatially SCRAMBLED lattice: consecutive rows are far apart, so a spatial
 /// sort has something to do and will visibly permute the tag column.
-cpu::Frame scrambled_box(int side, double spacing) {
+cpu::Frame scrambled_box(int side, double spacing)
+{
     const int n = side * side * side;
     cpu::Frame f(n);
     int row = 0;
     for (int k = 0; k < side; ++k)
         for (int j = 0; j < side; ++j)
-            for (int i = 0; i < side; ++i) {
+            for (int i = 0; i < side; ++i)
+            {
                 // Interleave the two halves of the z stack.
                 const int kk = (k % 2 == 0) ? k / 2 : side - 1 - k / 2;
                 f.span(kAtom_x)[row] = (i + 0.5) * spacing;
@@ -179,7 +194,8 @@ cpu::Frame scrambled_box(int side, double spacing) {
     return f;
 }
 
-std::vector<TagInt> tag_column(const cpu::Frame& f) {
+std::vector<TagInt> tag_column(const cpu::Frame& f)
+{
     std::vector<TagInt> t(static_cast<std::size_t>(f.nlocal()));
     for (int i = 0; i < f.nlocal(); ++i)
         t[static_cast<std::size_t>(i)] = f.span(kAtom_tag)[i];
@@ -192,12 +208,14 @@ std::vector<TagInt> tag_column(const cpu::Frame& f) {
 
 /// The temperature guard lives in `cpu::Metropolis`'s constructor;
 /// `cpu::mc::MC` forwards to it, so constructing the preset with T <= 0 throws.
-TEST(MC, ConstructorRejectsNonPositiveTemperature) {
+TEST(MC, ConstructorRejectsNonPositiveTemperature)
+{
     EXPECT_THROW((cpu::mc::MC{0.0, 1u}), std::invalid_argument);
     EXPECT_THROW((cpu::mc::MC{-300.0, 1u}), std::invalid_argument);
 }
 
-TEST(MC, SetMoverAcceptsSameClassAgain) {
+TEST(MC, SetMoverAcceptsSameClassAgain)
+{
     cpu::mc::MC mc{300.0, 1u};
     mc.set_mover(cpu::mc::TranslateMove{0.2});
     // Singular-by-name: re-setting the same Mover class is a no-op (v1 ships
@@ -208,13 +226,15 @@ TEST(MC, SetMoverAcceptsSameClassAgain) {
 // `validate_components()` is protected on the preset, and it is `build()` that calls it
 // — so these drive the gate through the public entry point rather than reaching past it.
 
-TEST(MC, BuildRejectsMissingMover) {
+TEST(MC, BuildRejectsMissingMover)
+{
     cpu::mc::MC d{/*temperature_K=*/300.0, /*seed=*/12345u};
     d.on(sampling::Phase::energy).add(StubEnergy{});
     EXPECT_THROW(d.build(), std::runtime_error);
 }
 
-TEST(MC, BuildRejectsMissingEnergySource) {
+TEST(MC, BuildRejectsMissingEnergySource)
+{
     // The MC ctor auto-adds ZeroEnergy at `energy` @ -999; it is not a
     // Potential kind, so it must NOT satisfy the energy-source requirement.
     cpu::mc::MC d{/*temperature_K=*/300.0, /*seed=*/12345u};
@@ -225,14 +245,14 @@ TEST(MC, BuildRejectsMissingEnergySource) {
 /// ac-001 — a nested HF node IS the energy source. RED today: `build()` throws
 /// "missing required Potential / Bias / HF / Semiempirical / PlaneWave / GPW"
 /// because the component-only walk skips driver nodes entirely.
-TEST(MC, BuildAcceptsNestedHfNodeAsEnergySource) {
+TEST(MC, BuildAcceptsNestedHfNodeAsEnergySource)
+{
     StubHfNode method;
     cpu::mc::MC d{/*temperature_K=*/300.0, /*seed=*/1u};
     d.on(sampling::Phase::propose).add(StubMover{});
     // NOTE: `add`/`add_ref`'s second positional argument is `order`, the third
     // is the nested budget — not `add(node, budget)`.
-    d.on(sampling::Phase::energy)
-        .add_ref(method, /*order=*/0, /*budget=*/0); // the ONLY energy source
+    d.on(sampling::Phase::energy).add_ref(method, /*order=*/0, /*budget=*/0); // the ONLY energy source
     EXPECT_NO_THROW(d.build());
 }
 
@@ -240,7 +260,8 @@ TEST(MC, BuildAcceptsNestedHfNodeAsEnergySource) {
 /// node that does not carry the `HF` tag is still not an energy source. (Passes
 /// today for the weaker reason that no node is looked at at all; it pins the
 /// GREEN against a `dynamic_cast<const DriverNode*>`-shaped shortcut.)
-TEST(MC, BuildRejectsNestedNodeWithoutHfTag) {
+TEST(MC, BuildRejectsNestedNodeWithoutHfTag)
+{
     StubBareNode not_a_method;
     cpu::mc::MC d{/*temperature_K=*/300.0, /*seed=*/1u};
     d.on(sampling::Phase::propose).add(StubMover{});
@@ -252,7 +273,8 @@ TEST(MC, BuildRejectsNestedNodeWithoutHfTag) {
 
 /// Mover + energy source is a complete preset: `build()` succeeds and compiles
 /// the default Plan (driver-owned zeroing ahead of the energy source).
-TEST(MC, BuildCompilesDefaultPlanShape) {
+TEST(MC, BuildCompilesDefaultPlanShape)
+{
     ATV::cpu::mc::MC mc{300.0, 12345u};
     mc.set_mover(ATV::cpu::mc::TranslateMove{0.2});
     atv_test::StubEnergyEvaluator energy;
@@ -260,19 +282,16 @@ TEST(MC, BuildCompilesDefaultPlanShape) {
     mc.build();
 
     const auto& plan = mc.plan();
-    ASSERT_EQ(plan.slots.size(),
-              static_cast<std::size_t>(ATV::sampling::Phase::COUNT));
+    ASSERT_EQ(plan.slots.size(), static_cast<std::size_t>(ATV::sampling::Phase::COUNT));
     using P = ATV::sampling::Phase;
-    EXPECT_EQ(slot_names(plan, static_cast<std::size_t>(P::propose)),
-              (std::vector<std::string>{"translate"}));
+    EXPECT_EQ(slot_names(plan, static_cast<std::size_t>(P::propose)), (std::vector<std::string>{"translate"}));
     EXPECT_EQ(slot_names(plan, static_cast<std::size_t>(P::energy)),
-              (std::vector<std::string>{"zero_forces", "zero_energy",
-                                        "stub_energy"}));
-    EXPECT_TRUE(
-        slot_names(plan, static_cast<std::size_t>(P::end_of_step)).empty());
+              (std::vector<std::string>{"zero_forces", "zero_energy", "stub_energy"}));
+    EXPECT_TRUE(slot_names(plan, static_cast<std::size_t>(P::end_of_step)).empty());
 }
 
-TEST(MC, PhaseWantsForcesVetoesEnergyPhase) {
+TEST(MC, PhaseWantsForcesVetoesEnergyPhase)
+{
     cpu::Frame frame = atv_test::make_trivial_frame(2);
 
     ForcesFlagProbe probe{"probe_mc_energy"};
@@ -285,15 +304,15 @@ TEST(MC, PhaseWantsForcesVetoesEnergyPhase) {
 
     // Bootstrap pass (step kBootstrapStep) + one sweep — the slot ran.
     ASSERT_GE(probe.launches, 2);
-    EXPECT_EQ(probe.true_launches, 0)
-        << "MC's energy phase requested forces on " << probe.true_launches
-        << " of " << probe.launches
-        << " launches — the trial energy pipeline is still paying for "
-           "gradients the Metropolis test throws away";
+    EXPECT_EQ(probe.true_launches, 0) << "MC's energy phase requested forces on " << probe.true_launches << " of "
+                                      << probe.launches
+                                      << " launches — the trial energy pipeline is still paying for "
+                                         "gradients the Metropolis test throws away";
     EXPECT_EQ(probe.false_launches, probe.launches);
 }
 
-TEST(MC, PhaseWantsForcesKeepsProposeAndEndOfStep) {
+TEST(MC, PhaseWantsForcesKeepsProposeAndEndOfStep)
+{
     cpu::Frame frame = atv_test::make_trivial_frame(2);
 
     ForcesFlagProbe propose_probe{"probe_mc_propose"};
@@ -308,17 +327,17 @@ TEST(MC, PhaseWantsForcesKeepsProposeAndEndOfStep) {
 
     ASSERT_GT(propose_probe.launches, 0);
     ASSERT_GT(end_probe.launches, 0);
-    EXPECT_EQ(propose_probe.false_launches, 0)
-        << "the energy-only veto leaked out of the energy slot into `propose`";
-    EXPECT_EQ(end_probe.false_launches, 0)
-        << "the energy-only veto leaked out of the energy slot into "
-           "`end_of_step` — a slot flag was applied per driver";
+    EXPECT_EQ(propose_probe.false_launches, 0) << "the energy-only veto leaked out of the energy slot into `propose`";
+    EXPECT_EQ(end_probe.false_launches, 0) << "the energy-only veto leaked out of the energy slot into "
+                                              "`end_of_step` — a slot flag was applied per driver";
 }
 
 // Orchestration unit: mocks exercise MC::run's decision/observation boundary,
 // with no force field, neighbor build, physical trajectory or stochastic oracle.
-TEST(MC, RunRestoresRejectedTrialOutputsBeforeObservation) {
-    for (int indexed : {0, 1, 2}) {
+TEST(MC, RunRestoresRejectedTrialOutputsBeforeObservation)
+{
+    for (int indexed : {0, 1, 2})
+    {
         cpu::Frame frame(2);
         frame.span(kAtom_tag)[0] = 19;
         frame.rebuild_tag_index(0, indexed);
@@ -333,7 +352,7 @@ TEST(MC, RunRestoresRejectedTrialOutputsBeforeObservation) {
         mc.set_evaluator_ref(energy);
         mc.on(sampling::Phase::end_of_step).add_ref(observer);
         mc.build();
-        mc.run(frame, 1); // uphill 100 eV at 1 K is deterministically rejected
+        mc.run(frame, 1);             // uphill 100 eV at 1 K is deterministically rejected
         EXPECT_EQ(observer.calls, 1); // bootstrap was energy-only
         EXPECT_EQ(energy.calls,
                   3); // bootstrap, proposal, restored configuration
@@ -342,7 +361,8 @@ TEST(MC, RunRestoresRejectedTrialOutputsBeforeObservation) {
     }
 }
 
-TEST(MC, RunRetriesFailedBootstrapWithoutObservingIt) {
+TEST(MC, RunRetriesFailedBootstrapWithoutObservingIt)
+{
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(10);
     TrialMover mover;
@@ -361,7 +381,8 @@ TEST(MC, RunRetriesFailedBootstrapWithoutObservingIt) {
     EXPECT_EQ(observer.calls, 0);
 }
 
-TEST(MC, RunNestedErasedKeepsDecisionBoundaryAndRestoresParentServices) {
+TEST(MC, RunNestedErasedKeepsDecisionBoundaryAndRestoresParentServices)
+{
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(10);
     TrialMover mover;
@@ -391,7 +412,8 @@ TEST(MC, RunNestedErasedKeepsDecisionBoundaryAndRestoresParentServices) {
 }
 
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
-TEST(MC, BuildRejectsPairWithoutNeighborList) {
+TEST(MC, BuildRejectsPairWithoutNeighborList)
+{
     cpu::mc::MC mc{300.0, 1u};
     mc.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCut});
     mc.set_mover(cpu::mc::TranslateMove{0.2});
@@ -404,7 +426,8 @@ TEST(MC, BuildRejectsPairWithoutNeighborList) {
 /// saved row over an unrelated atom. So the preset makes the request, at
 /// `build()`, on the list it was handed — the user does not have to know.
 /// The fully assembled preset (pair + neighbor list + mover) builds cleanly.
-TEST(MC, BuildForbidsRowReorderingOnNeighborList) {
+TEST(MC, BuildForbidsRowReorderingOnNeighborList)
+{
     auto f = scrambled_box(4, 4.0);
 
     cpu::md::NeighborList<> nl{6.0, /*skin=*/1.0, /*every=*/1, /*delay=*/0,

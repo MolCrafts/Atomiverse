@@ -10,11 +10,13 @@
 #include "atomiverse/core/planewave/internal/d3.h"
 #include "atomiverse/cpu/planewave/internal/dispersion_term.h"
 
-namespace ATV::cpu::pw::internal {
+namespace ATV::cpu::pw::internal
+{
 
 /// @brief Species of a frame and the reference data of every species pair,
 ///        condensed from the shared tables (`dispersion::D3Params`).
-struct D3Species {
+struct D3Species
+{
     /// @brief Tables for the atomic numbers present in `frame`.
     /// @param frame Atoms with `kAtom_atomic_number`.
     /// @throws std::invalid_argument for an atomic number without D3 C6

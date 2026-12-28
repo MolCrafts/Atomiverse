@@ -5,10 +5,12 @@
 #include <memory>
 #include <string>
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 
 /// @brief Truncated Coulomb on the neighbor list's cluster tiles.
-class PairCoulCut : public Pair {
+class PairCoulCut : public Pair
+{
   public:
     /// @brief Construct with parameters in the run's units.
     /// @param cutoff  Interaction cutoff on raw r [Å].
@@ -34,8 +36,7 @@ class PairCoulCut : public Pair {
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext&) override;
 
-    void invalidate_inputs(InputChange changes,
-                           const BuildContext& ctx) override;
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
 
   protected:
     void compute(const LaunchContext& ctx) override;

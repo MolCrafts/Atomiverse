@@ -14,17 +14,22 @@
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/internal/complex_ghf.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief One Dirac–Hartree–Fock SCF state.
 ///
 /// Construction is the core-Hamiltonian density (`init_guess_by_1e`:
 /// `eig` of `get_hcore`, then `get_occ` / `make_rdm1`). Each later call
 /// is one SCF stage. This type does not decide convergence.
-struct DhfCycle {
+struct DhfCycle
+{
     /// @brief Assemble `get_hcore`, `get_ovlp`, the (LL|LL)+(SS|LL)
     ///        integrals, and the core-Hamiltonian density.
     /// @param frame Geometry [Å], species in `kAtom_atomic_number`.

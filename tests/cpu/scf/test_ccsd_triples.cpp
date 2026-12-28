@@ -5,14 +5,15 @@
 
 #include "atomiverse/cpu/scf/internal/integrals.h"
 
-namespace {
+namespace
+{
 using namespace ATV::cpu::scf;
 
-TEST(CcsdSpatialCycle, TriplesWeightsDistinctAndRepeatedVirtualIndices) {
+TEST(CcsdSpatialCycle, TriplesWeightsDistinctAndRepeatedVirtualIndices)
+{
     internal::IntegralWorkspace ints;
     ints.ERI = xt::zeros<double>({6, 6, 6, 6});
-    SlaterDeterminant det(xt::eye<double>(6), {-1, -1, -1, 1, 1, 1},
-                          {1, 1, 1, 0, 0, 0}, 3);
+    SlaterDeterminant det(xt::eye<double>(6), {-1, -1, -1, 1, 1, 1}, {1, 1, 1, 0, 0, 0}, 3);
     CcsdSpatialCycle cycle(ints.view(), det, 0., false);
     // Isolate W_012. With distinct virtuals its projector coefficient
     // is 4 and D=-6. Repeating b=c adds W_021 with exchange weight -2
@@ -25,7 +26,8 @@ TEST(CcsdSpatialCycle, TriplesWeightsDistinctAndRepeatedVirtualIndices) {
     EXPECT_NEAR(cycle.triples(), -2. / 3., 1e-14);
 }
 
-TEST(CcsdSpatialCycle, TriplesVanishesForOneActivePair) {
+TEST(CcsdSpatialCycle, TriplesVanishesForOneActivePair)
+{
     internal::IntegralWorkspace ints;
     ints.ERI = xt::zeros<double>({4, 4, 4, 4});
     SlaterDeterminant det(xt::eye<double>(4), {-3, -1, 1, 2}, {1, 1, 0, 0}, 2);

@@ -19,9 +19,12 @@
 #include <mpi.h>
 #endif
 
-namespace ATV {
-namespace cpu {
-namespace communication {
+namespace ATV
+{
+namespace cpu
+{
+namespace communication
+{
 
 DomainRuntime::DomainRuntime() = default;
 DomainRuntime::~DomainRuntime() = default;
@@ -30,7 +33,8 @@ DomainRuntime& DomainRuntime::operator=(DomainRuntime&&) noexcept = default;
 
 Comm* DomainRuntime::comm() const { return comm_.get(); }
 
-void DomainRuntime::allocate(Context& ctx) {
+void DomainRuntime::allocate(Context& ctx)
+{
     if (!dd_)
         dd_ = std::make_unique<md::mpi::DomainDecomposition>();
     ctx.md.dd = dd_.get();
@@ -42,8 +46,8 @@ void DomainRuntime::allocate(Context& ctx) {
     // serial_on_replica: molecular whole-system evaluators opt out of spatial
     // decomposition — leaving cart_comm null means bind_frame's partition
     // condition never fires and every rank keeps its replica.
-    if (ctx.mpi_size > 1 && !ctx.exec.serial_on_replica
-        && dd_->cart_comm == MPI_COMM_NULL) {
+    if (ctx.mpi_size > 1 && !ctx.exec.serial_on_replica && dd_->cart_comm == MPI_COMM_NULL)
+    {
         dd_->init_topology(MPI_COMM_WORLD);
     }
 #else
@@ -51,8 +55,8 @@ void DomainRuntime::allocate(Context& ctx) {
 #endif
 }
 
-void DomainRuntime::adopt(std::unique_ptr<md::mpi::DomainDecomposition> dd,
-                          Context& ctx) {
+void DomainRuntime::adopt(std::unique_ptr<md::mpi::DomainDecomposition> dd, Context& ctx)
+{
     comm_.reset();
     ctx.md.comm = nullptr;
     dd_ = std::move(dd);
@@ -60,8 +64,8 @@ void DomainRuntime::adopt(std::unique_ptr<md::mpi::DomainDecomposition> dd,
     ctx.md.dd = dd_.get();
 }
 
-std::unique_ptr<md::mpi::DomainDecomposition>
-DomainRuntime::release(Context& ctx) {
+std::unique_ptr<md::mpi::DomainDecomposition> DomainRuntime::release(Context& ctx)
+{
     comm_.reset();
     ctx.md.comm = nullptr;
     ctx.md.dd = nullptr;
@@ -69,19 +73,19 @@ DomainRuntime::release(Context& ctx) {
     return std::move(dd_);
 }
 
-void DomainRuntime::bind_frame(cpu::Frame& frame, Context& ctx,
-                               bool tag_index_required) {
+void DomainRuntime::bind_frame(cpu::Frame& frame, Context& ctx, bool tag_index_required)
+{
     if (!dd_)
         return;
 #ifdef ATV_HAS_MPI
-    if (ctx.exec.serial_on_replica && dd_->cart_comm != MPI_COMM_NULL) {
+    if (ctx.exec.serial_on_replica && dd_->cart_comm != MPI_COMM_NULL)
+    {
         // A retained shard cannot become a complete replica by changing mode.
         // Check identity before releasing any partition or transport state.
         if (dd_->partitioned && (!bound_frame_ || bound_frame_ == &frame))
-            throw std::runtime_error(
-                "DomainRuntime: changing spatial decomposition to replica mode "
-                "requires binding a new complete Frame; the retained Frame "
-                "contains only this rank's owned shard");
+            throw std::runtime_error("DomainRuntime: changing spatial decomposition to replica mode "
+                                     "requires binding a new complete Frame; the retained Frame "
+                                     "contains only this rank's owned shard");
         comm_.reset();
         dd_ = std::make_unique<md::mpi::DomainDecomposition>();
         comm_.reset(new comm::CommBrick(*dd_));
@@ -90,7 +94,8 @@ void DomainRuntime::bind_frame(cpu::Frame& frame, Context& ctx,
         bound_frame_ = nullptr;
     }
 #endif
-    if (bound_frame_ && bound_frame_ != &frame) {
+    if (bound_frame_ && bound_frame_ != &frame)
+    {
         comm_.reset(new comm::CommBrick(*dd_));
         ctx.md.comm = comm_.get();
     }
@@ -101,7 +106,8 @@ void DomainRuntime::bind_frame(cpu::Frame& frame, Context& ctx,
     // not discard the halo rows the hosting Runtime's reverse pass still owns.
 
 #ifdef ATV_HAS_MPI
-    if (ctx.mpi_size > 1 && dd_->cart_comm != MPI_COMM_NULL) {
+    if (ctx.mpi_size > 1 && dd_->cart_comm != MPI_COMM_NULL)
+    {
         if (bound_frame_ && bound_frame_ != &frame)
             dd_->partitioned = false;
         // First call: dd has no prior partition → do the full
@@ -114,9 +120,9 @@ void DomainRuntime::bind_frame(cpu::Frame& frame, Context& ctx,
         // `Comm::exchange`. Skip the re-partition; refresh slab bounds against
         // the (possibly box-changed) current box and let the next exchange
         // absorb any drift.
-        if (!dd_->partitioned) {
-            dd_->init_topology(MPI_COMM_WORLD, frame.box.face_height(0),
-                               frame.box.face_height(1),
+        if (!dd_->partitioned)
+        {
+            dd_->init_topology(MPI_COMM_WORLD, frame.box.face_height(0), frame.box.face_height(1),
                                frame.box.face_height(2));
             dd_->partition_atoms(frame);
             // Drop the Frame-local tag index: under decomposition the
@@ -132,7 +138,9 @@ void DomainRuntime::bind_frame(cpu::Frame& frame, Context& ctx,
             frame.release_tag_index();
             if (tag_index_required)
                 frame.rebuild_tag_index(0, frame.nlocal());
-        } else {
+        }
+        else
+        {
             dd_->compute_sublo_subhi(frame.box);
         }
         release_tag_maps_if_unused(frame, tag_index_required);
@@ -148,8 +156,8 @@ void DomainRuntime::bind_frame(cpu::Frame& frame, Context& ctx,
     release_tag_maps_if_unused(frame, tag_index_required);
 }
 
-void DomainRuntime::release_tag_maps_if_unused(cpu::Frame& frame,
-                                               bool tag_index_required) {
+void DomainRuntime::release_tag_maps_if_unused(cpu::Frame& frame, bool tag_index_required)
+{
     // `has_bonded()` alone was the predicate, and it is not the question. A
     // component can name atoms by global tag and carry no topology whatsoever
     // — `FixSettle` is handed water triples as tags — so "no bonds" does not
@@ -161,12 +169,14 @@ void DomainRuntime::release_tag_maps_if_unused(cpu::Frame& frame,
     // the local index before topology turned out empty; drop it and the DD
     // mirror (~50 B/atom each).
     frame.release_tag_index();
-    if (dd_) {
+    if (dd_)
+    {
         std::unordered_map<TagInt, int>{}.swap(dd_->tag_to_local);
     }
 }
 
-void DomainRuntime::release_comm(Context& ctx) {
+void DomainRuntime::release_comm(Context& ctx)
+{
     comm_.reset();
     ctx.md.comm = nullptr;
     ctx.md.dd = nullptr;
@@ -175,12 +185,12 @@ void DomainRuntime::release_comm(Context& ctx) {
     // borrowed domain communicator has no transport storage to release.
 }
 
-std::size_t DomainRuntime::memory_bytes() const {
+std::size_t DomainRuntime::memory_bytes() const
+{
     std::size_t n = 0;
     if (dd_)
-        n += dd_->tag_to_local.size() * 32
-             + dd_->tag_to_local.bucket_count() * sizeof(void*)
-             + dd_->ghost_tags.capacity() * sizeof(std::int64_t);
+        n += dd_->tag_to_local.size() * 32 + dd_->tag_to_local.bucket_count() * sizeof(void*) +
+             dd_->ghost_tags.capacity() * sizeof(std::int64_t);
     if (comm_)
         n += comm_->memory_bytes();
     return n;

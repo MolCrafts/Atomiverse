@@ -3,24 +3,24 @@
 #include <array>
 #include <memory>
 
-namespace ATV::cpu::path {
+namespace ATV::cpu::path
+{
 /// @brief Binary membership, 1 for solute and 0 for solvent.
-inline constexpr ColKey<int> kAtomSolute{"atoms", "solute", kDynamicFieldId,
-                                         ColDType::Int};
+inline constexpr ColKey<int> kAtomSolute{"atoms", "solute", kDynamicFieldId, ColDType::Int};
 
 /// @brief Fixed-temperature REST2 exchange in metal units, one LJ and bond type.
-class Rest2 {
+class Rest2
+{
   public:
     /// @brief Energies in eV before and after a proposed configuration swap.
-    struct Decision {
+    struct Decision
+    {
         double ui_x, uj_y, ui_y,
-            uj_x;           ///< Slot energies on the two configurations.
-        double probability; ///< Metropolis probability.
-        bool accepted;      ///< True when the draw was below probability.
-        std::array<double, 3>
-            components_x; ///< Unscaled A, B, C for input x [eV].
-        std::array<double, 3>
-            components_y; ///< Unscaled A, B, C for input y [eV].
+            uj_x;                           ///< Slot energies on the two configurations.
+        double probability;                 ///< Metropolis probability.
+        bool accepted;                      ///< True when the draw was below probability.
+        std::array<double, 3> components_x; ///< Unscaled A, B, C for input x [eV].
+        std::array<double, 3> components_y; ///< Unscaled A, B, C for input y [eV].
     };
     /// @brief Define the common Hamiltonian. Directly bonded pairs are excluded.
     /// @param temperature Common bath temperature [K].
@@ -30,8 +30,8 @@ class Rest2 {
     /// @param coulomb Electrostatic coefficient [eV Å/e²].
     /// @param spring Bond stiffness [eV/Å²] for U=k(r-r0)²/2.
     /// @param length Equilibrium bond length [Å].
-    Rest2(double temperature, double epsilon, double sigma, double cutoff,
-          double coulomb, double spring, double length);
+    Rest2(double temperature, double epsilon, double sigma, double cutoff, double coulomb, double spring,
+          double length);
     /// @brief Write potential energy, forces and configurational virial.
     /// @param frame Periodic configuration with atoms.solute, charges, masses and tags.
     /// @param lambda Positive dimensionless slot parameter.
@@ -44,8 +44,7 @@ class Rest2 {
     /// @param lj Second slot lambda.
     /// @param draw Uniform variate in [0,1).
     /// @return Four trial energies and the exchange decision.
-    Decision attempt(Frame& x, Frame& y, double li, double lj,
-                     double draw) const;
+    Decision attempt(Frame& x, Frame& y, double li, double lj, double draw) const;
 
   private:
     double beta_, epsilon_, sigma_, cutoff_, coulomb_, spring_, length_;

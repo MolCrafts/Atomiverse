@@ -22,20 +22,25 @@
 #include <memory>
 #include <vector>
 
-namespace ATV {
-namespace cuda {
-namespace gpw {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace gpw
+{
+namespace internal
+{
 
 /// @brief Max GTH local C_k coefficients packed for one atom (GTH ≤ 5).
 constexpr int kMaxCloc = 8;
 
 /// @brief One ion for device ionic / local-PP Hellmann–Feynman kernels.
-struct DeviceForceAtom {
-    double pos[3] = {0, 0, 0}; ///< nuclear position [Bohr].
-    double z_val = 0.0;        ///< valence charge (ionic Gaussian).
-    double rloc = 0.0;         ///< GTH local radius [Bohr].
-    int n_cloc = 0;            ///< number of local SR coefficients.
+struct DeviceForceAtom
+{
+    double pos[3] = {0, 0, 0};                        ///< nuclear position [Bohr].
+    double z_val = 0.0;                               ///< valence charge (ionic Gaussian).
+    double rloc = 0.0;                                ///< GTH local radius [Bohr].
+    int n_cloc = 0;                                   ///< number of local SR coefficients.
     double cloc[kMaxCloc] = {0, 0, 0, 0, 0, 0, 0, 0}; ///< C_k [Ha].
 };
 
@@ -44,12 +49,13 @@ struct DeviceForceAtom {
 /// Layout matches `cpu::gpw::CompactBasisGrid`: per active grid point, a
 /// contiguous (function index, value) list. `g2a` maps full-grid index →
 /// cbg active index (−1 if inactive).
-struct DeviceCbgView {
+struct DeviceCbgView
+{
     const long* gidx = nullptr;       ///< active grid indices, length n_active.
     const std::size_t* off = nullptr; ///< CSR offsets, length n_active+1.
     const int* fu = nullptr;          ///< function indices, length nnz.
     const double* fv = nullptr;       ///< φ values, length nnz.
-    const int* g2a = nullptr; ///< full-grid → cbg active (−1), length npts.
+    const int* g2a = nullptr;         ///< full-grid → cbg active (−1), length npts.
     int n_active = 0;
     long npts = 0;
 };
@@ -71,11 +77,10 @@ struct DeviceCbgView {
 /// @param d_forces Device forces 3*n_atoms [Hartree/Bohr], accumulated.
 /// @param stream  CUDA stream (null ⇒ default).
 /// @param fraction Optional zeroed residual words, one per output lane.
-void accumulate_grid_veff_forces_device(
-    const CollocateGridDesc& grid, const DeviceCbgView& cbg,
-    const DeviceCbgView& cbgd, const double* d_veff, const double* d_P, int nb,
-    const int* d_owner, double* d_forces, cudaStream_t stream = nullptr,
-    unsigned long long* fraction = nullptr);
+void accumulate_grid_veff_forces_device(const CollocateGridDesc& grid, const DeviceCbgView& cbg,
+                                        const DeviceCbgView& cbgd, const double* d_veff, const double* d_P, int nb,
+                                        const int* d_owner, double* d_forces, cudaStream_t stream = nullptr,
+                                        unsigned long long* fraction = nullptr);
 
 /// @brief Ionic core Hellmann–Feynman: F_A += w Σ_g V_es ∂n_c^A/∂R_A.
 ///
@@ -89,12 +94,9 @@ void accumulate_grid_veff_forces_device(
 /// @param d_forces Device forces 3*n_atoms, accumulated.
 /// @param stream  CUDA stream.
 /// @param fraction Optional zeroed residual words, one per output lane.
-void accumulate_ionic_hf_forces_device(const CollocateGridDesc& grid,
-                                       const DeviceForceAtom* d_atoms,
-                                       int n_atoms, const double* d_v_es,
-                                       bool periodic, double* d_forces,
-                                       cudaStream_t stream = nullptr,
-                                       unsigned long long* fraction = nullptr);
+void accumulate_ionic_hf_forces_device(const CollocateGridDesc& grid, const DeviceForceAtom* d_atoms, int n_atoms,
+                                       const double* d_v_es, bool periodic, double* d_forces,
+                                       cudaStream_t stream = nullptr, unsigned long long* fraction = nullptr);
 
 /// @brief Local GTH short-range PP Hellmann–Feynman on the grid.
 ///
@@ -108,14 +110,14 @@ void accumulate_ionic_hf_forces_device(const CollocateGridDesc& grid,
 /// @param d_forces Device forces 3*n_atoms, accumulated.
 /// @param stream  CUDA stream.
 /// @param fraction Optional zeroed residual words, one per output lane.
-void accumulate_local_pp_hf_forces_device(
-    const CollocateGridDesc& grid, const DeviceForceAtom* d_atoms, int n_atoms,
-    const double* d_rho, bool periodic, double* d_forces,
-    cudaStream_t stream = nullptr, unsigned long long* fraction = nullptr);
+void accumulate_local_pp_hf_forces_device(const CollocateGridDesc& grid, const DeviceForceAtom* d_atoms, int n_atoms,
+                                          const double* d_rho, bool periodic, double* d_forces,
+                                          cudaStream_t stream = nullptr, unsigned long long* fraction = nullptr);
 
 /// One exact-nonzero cold geometry contraction. Matrix index is column-major.
 /// No atom*basis*basis dense tensor is allocated; screened zeros are omitted.
-struct AoForceEntry {
+struct AoForceEntry
+{
     int force_lane = 0;
     int matrix_index = 0;
     double overlap = 0;  ///< coefficient multiplying physical W
@@ -125,43 +127,36 @@ struct AoForceEntry {
 /// Cold geometry owns immutable sparse AO/grid tables and bounded force scratch.
 /// evaluate() has device-only scientific inputs and performs no allocations or
 /// host/device copies. Last-result/Frame retrieval is the method's outer boundary.
-class GpwForceWorkspace {
+class GpwForceWorkspace
+{
   public:
     GpwForceWorkspace();
     ~GpwForceWorkspace();
     GpwForceWorkspace(const GpwForceWorkspace&) = delete;
     GpwForceWorkspace& operator=(const GpwForceWorkspace&) = delete;
-    void build(const CollocateGridDesc& grid,
-               const cpu::gpw::CompactBasisGrid& cbg,
-               const cpu::gpw::CompactBasisGrid& cbgd,
-               const std::vector<int>& owner,
-               const std::vector<DeviceForceAtom>& atoms,
-               const std::vector<AoForceEntry>& ao_entries,
-               const std::vector<gaussian_core::Pair>& core_pairs,
-               cudaStream_t stream);
+    void build(const CollocateGridDesc& grid, const cpu::gpw::CompactBasisGrid& cbg,
+               const cpu::gpw::CompactBasisGrid& cbgd, const std::vector<int>& owner,
+               const std::vector<DeviceForceAtom>& atoms, const std::vector<AoForceEntry>& ao_entries,
+               const std::vector<gaussian_core::Pair>& core_pairs, cudaStream_t stream);
     /// Multigrid geometry: the caller owns the density and the grid term.
-    void build(const CollocateGridDesc& grid, const std::vector<int>& owner,
-               const std::vector<DeviceForceAtom>& atoms,
-               const std::vector<AoForceEntry>& ao_entries,
-               const std::vector<gaussian_core::Pair>& core_pairs,
+    void build(const CollocateGridDesc& grid, const std::vector<int>& owner, const std::vector<DeviceForceAtom>& atoms,
+               const std::vector<AoForceEntry>& ao_entries, const std::vector<gaussian_core::Pair>& core_pairs,
                cudaStream_t stream);
     /// Upload only the compact basis for energy and stress requests.
-    void build_grid(const cpu::gpw::CompactBasisGrid& cbg, int nb,
-                    cudaStream_t stream);
+    void build_grid(const cpu::gpw::CompactBasisGrid& cbg, int nb, cudaStream_t stream);
     /// Contract the symmetric AO density into the resident grid.
     void collocate(const double* d_P);
     /// Project the grid potential into a symmetric column-major AO matrix.
     void integrate(const double* d_veff, double* d_V) const;
-    void evaluate(const double* d_P, const double* d_W, const double* d_veff,
-                  const double* d_v_es, bool local_pp_on_grid);
+    void evaluate(const double* d_P, const double* d_W, const double* d_veff, const double* d_v_es,
+                  bool local_pp_on_grid);
     /// Adds the basis-derivative part of w Σ V_eff ρ to `d_forces` with its
     /// residual words `d_fraction`; `d_owner` maps an AO to its atom.
-    using GridTerm = std::function<void(const int* d_owner, double* d_forces,
-                                        unsigned long long* d_fraction)>;
+    using GridTerm = std::function<void(const int* d_owner, double* d_forces, unsigned long long* d_fraction)>;
     /// Same forces with the caller's grid term. `d_rho` is the density of P on
     /// the fine grid, or null when the local potential is not on the grid.
-    void evaluate(const double* d_P, const double* d_W, const double* d_v_es,
-                  const double* d_rho, const GridTerm& grid_term);
+    void evaluate(const double* d_P, const double* d_W, const double* d_v_es, const double* d_rho,
+                  const GridTerm& grid_term);
     const double* d_forces() const;
     const double* d_rho() const;
     std::size_t geometry_bytes() const;

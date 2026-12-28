@@ -11,8 +11,10 @@
 
 #include "atomiverse/cuda/potentials/angle.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Cosine angle style \(V = K(1+\cos\theta)\), per angle type.
 ///
@@ -21,7 +23,8 @@ namespace cuda {
 /// `SystemScalars::energy` / `stress` only on steps that request them.
 /// Graph-capturable: the launch depends on build-time state and the step's
 /// energy/virial requests only.
-class AngleCosine : public Angle {
+class AngleCosine : public Angle
+{
   public:
     /// @param K Angle stiffness per angle type [eV]. Non-empty, finite.
     /// @throws std::invalid_argument on an empty or non-finite K.

@@ -20,19 +20,21 @@
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/component/optimizer.h"
 
-namespace ATV {
-namespace cpu {
-namespace minimizer {
+namespace ATV
+{
+namespace cpu
+{
+namespace minimizer
+{
 
 /// @brief Isotropic cell steepest-descent Optimizer.
-class IsotropicCellRelax : public Optimizer {
+class IsotropicCellRelax : public Optimizer
+{
   public:
-    double P_target =
-        0.0; ///< Target pressure [style pressure] (0 = vacuum/zero stress).
-    double alpha0 = 0.05;    ///< Relative scale step gain (dimensionless).
-    double max_scale = 0.05; ///< Cap on |s−1| per step (dimensionless).
-    double bulk_mod = units::
-        kStyleDefault; ///< Soft bulk modulus [style pressure]; `units::kStyleDefault`
+    double P_target = 0.0;                  ///< Target pressure [style pressure] (0 = vacuum/zero stress).
+    double alpha0 = 0.05;                   ///< Relative scale step gain (dimensionless).
+    double max_scale = 0.05;                ///< Cap on |s−1| per step (dimensionless).
+    double bulk_mod = units::kStyleDefault; ///< Soft bulk modulus [style pressure]; `units::kStyleDefault`
     ///< (the default) is 1 eV/Å³ in the run's style (1.6e6 bar, 1.58e6 atm;
     ///< 1 in lj).
 
@@ -48,7 +50,8 @@ class IsotropicCellRelax : public Optimizer {
     /// @return True.
     bool requires_system_stress() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::line_search, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
@@ -68,7 +71,7 @@ class IsotropicCellRelax : public Optimizer {
 
     double pressure_ = 0;
     double p_residual_ = 0;
-    double scale_step_ = 1.0; ///< Multiplicative scale to apply at line_search.
+    double scale_step_ = 1.0;            ///< Multiplicative scale to apply at line_search.
     double max_disp_ = 0, rms_disp_ = 0; ///< Actual affine displacement [Å].
     double energy_prev_ = 0;
     BigInt step_ = 0;

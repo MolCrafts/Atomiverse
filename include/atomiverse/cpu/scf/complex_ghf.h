@@ -22,9 +22,12 @@
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Complex generalized Hartree–Fock in the spin-orbital basis.
 ///
@@ -35,7 +38,8 @@ namespace scf {
 /// integrals stay non-relativistic (`ghf.get_jk` on the dense ERI).
 /// `calc_energy` writes `kEnergy` and `kEnergyElectronic` [eV]. `energy()` is
 /// Hartree. l > 3 on the X2C path throws `complex_ghf_ao_lgt3`.
-class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF {
+class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF
+{
   public:
     bool uses_electronic_frame() const override { return true; }
     /// @brief Basis set. Fixed at construction.
@@ -57,8 +61,7 @@ class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF {
     /// @param tol_in Energy change [Hartree].
     /// @param max_iter_in Iteration cap.
     /// @param x2c_in True: `GHF.x2c1e`. False: non-relativistic `GHF`.
-    ComplexGHF(BasisSet basis_in, int charge_in = 0, double tol_in = 1e-10,
-               int max_iter_in = 80, bool x2c_in = true);
+    ComplexGHF(BasisSet basis_in, int charge_in = 0, double tol_in = 1e-10, int max_iter_in = 80, bool x2c_in = true);
 
     /// @brief Release a live SCF workspace. Defined in the .cpp where the
     ///        stage loop is complete.
@@ -88,8 +91,7 @@ class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF {
     /// @param frame Parent frame.
     /// @param budget SCF iterations; `<= 0` uses `max_iter`.
     /// @return Iterations executed.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
 
     /// @brief Drop a cycle left open when a nested solve is interrupted.
     void destroy_on(cpu::Runtime& rt) override;
@@ -122,7 +124,12 @@ class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF {
 
   private:
     struct Loop;
-    enum class Write { None, Overwrite, Accumulate };
+    enum class Write
+    {
+        None,
+        Overwrite,
+        Accumulate
+    };
 
     /// @brief Standalone SCF on this driver's Runtime.
     /// @param frame Geometry in. Energy [eV] is written when `write` says so.

@@ -19,17 +19,16 @@
 
 #include "atomiverse/cpu/communication/domain.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-PairLJCutTip4pCut::PairLJCutTip4pCut(int type_O, int type_H, double qdist,
-                                     double r_oh, double theta_hoh,
-                                     double epsilon_OO, double sigma_OO,
-                                     double cut_lj, double cut_coul)
-    : PairPotential(static_cast<AccReal>(std::max(
-          cut_lj, (cut_coul > 0.0 ? cut_coul : cut_lj) + 2.0 * qdist))),
-      type_O_(type_O), type_H_(type_H), qdist_(qdist), epsilon_(epsilon_OO),
-      sigma_(sigma_OO), cut_lj_(cut_lj) {
+PairLJCutTip4pCut::PairLJCutTip4pCut(int type_O, int type_H, double qdist, double r_oh, double theta_hoh,
+                                     double epsilon_OO, double sigma_OO, double cut_lj, double cut_coul)
+    : PairPotential(static_cast<AccReal>(std::max(cut_lj, (cut_coul > 0.0 ? cut_coul : cut_lj) + 2.0 * qdist))),
+      type_O_(type_O), type_H_(type_H), qdist_(qdist), epsilon_(epsilon_OO), sigma_(sigma_OO), cut_lj_(cut_lj)
+{
     if (cut_lj <= 0.0)
         throw std::invalid_argument("PairLJCutTip4pCut: cut_lj must be > 0");
     if (qdist < 0.0)
@@ -39,11 +38,9 @@ PairLJCutTip4pCut::PairLJCutTip4pCut(int type_O, int type_H, double qdist,
     if (sigma_OO <= 0.0)
         throw std::invalid_argument("PairLJCutTip4pCut: sigma_OO must be > 0");
     if (epsilon_OO < 0.0)
-        throw std::invalid_argument(
-            "PairLJCutTip4pCut: epsilon_OO must be ≥ 0");
+        throw std::invalid_argument("PairLJCutTip4pCut: epsilon_OO must be ≥ 0");
     if (!(theta_hoh > 0.0) || !(theta_hoh < ATV::units::pi))
-        throw std::invalid_argument(
-            "PairLJCutTip4pCut: theta_hoh must be in (0, π)");
+        throw std::invalid_argument("PairLJCutTip4pCut: theta_hoh must be in (0, π)");
 
     cut_coul_ = (cut_coul > 0.0) ? cut_coul : cut_lj;
     if (cut_coul_ <= 0.0)
@@ -52,8 +49,7 @@ PairLJCutTip4pCut::PairLJCutTip4pCut(int type_O, int type_H, double qdist,
     const double half = 0.5 * theta_hoh;
     const double c = std::cos(half);
     if (!(c > 0.0))
-        throw std::invalid_argument(
-            "PairLJCutTip4pCut: cos(θ/2) must be > 0 to form α");
+        throw std::invalid_argument("PairLJCutTip4pCut: cos(θ/2) must be > 0 to form α");
     alpha_ = qdist_ / (c * r_oh);
 
     cut_lj_sq_ = cut_lj_ * cut_lj_;
@@ -65,34 +61,33 @@ PairLJCutTip4pCut::PairLJCutTip4pCut(int type_O, int type_H, double qdist,
     cutoff_ = static_cast<AccReal>(neigh_cut_);
 
     sigma6_ = std::pow(sigma_, 6.0);
-    if (cut_lj_ > 0.0) {
+    if (cut_lj_ > 0.0)
+    {
         const double r2inv = 1.0 / cut_lj_sq_;
         const double r6inv = r2inv * r2inv * r2inv * sigma6_;
         v_shift_ = 4.0 * epsilon_ * (r6inv * r6inv - r6inv);
     }
 }
 
-PairLJCutTip4pCut& PairLJCutTip4pCut::set_special_bonds(double s12, double s13,
-                                                        double s14) & {
+PairLJCutTip4pCut& PairLJCutTip4pCut::set_special_bonds(double s12, double s13, double s14) &
+{
     s12_ = s12;
     s13_ = s13;
     s14_ = s14;
     return *this;
 }
 
-PairLJCutTip4pCut PairLJCutTip4pCut::set_special_bonds(double s12, double s13,
-                                                       double s14) && {
+PairLJCutTip4pCut PairLJCutTip4pCut::set_special_bonds(double s12, double s13, double s14) &&
+{
     s12_ = s12;
     s13_ = s13;
     s14_ = s14;
     return std::move(*this);
 }
 
-void PairLJCutTip4pCut::compute_newsite(double xO, double yO, double zO,
-                                        double xH1, double yH1, double zH1,
-                                        double xH2, double yH2, double zH2,
-                                        double& xM, double& yM,
-                                        double& zM) const {
+void PairLJCutTip4pCut::compute_newsite(double xO, double yO, double zO, double xH1, double yH1, double zH1, double xH2,
+                                        double yH2, double zH2, double& xM, double& yM, double& zM) const
+{
     const double dx1 = xH1 - xO, dy1 = yH1 - yO, dz1 = zH1 - zO;
     const double dx2 = xH2 - xO, dy2 = yH2 - yO, dz2 = zH2 - zO;
     xM = xO + alpha_ * 0.5 * (dx1 + dx2);
@@ -100,7 +95,8 @@ void PairLJCutTip4pCut::compute_newsite(double xO, double yO, double zO,
     zM = zO + alpha_ * 0.5 * (dz1 + dz2);
 }
 
-void PairLJCutTip4pCut::build(const BuildContext& ctx) {
+void PairLJCutTip4pCut::build(const BuildContext& ctx)
+{
     filtered_source_ = nullptr;
 
     special_.s12 = s12_;
@@ -108,7 +104,8 @@ void PairLJCutTip4pCut::build(const BuildContext& ctx) {
     special_.s14 = s14_;
     any_special_ = special_.active();
     special_.clear();
-    if (any_special_) {
+    if (any_special_)
+    {
         const int n_owners = ctx.frame.nlocal();
         special_.rebuild(ctx.frame, n_owners);
     }
@@ -116,8 +113,8 @@ void PairLJCutTip4pCut::build(const BuildContext& ctx) {
     filtered_version_ = 0;
 }
 
-void PairLJCutTip4pCut::rebuild_filtered_list_(const Frame& f,
-                                               const md::PairList& pairs) {
+void PairLJCutTip4pCut::rebuild_filtered_list_(const Frame& f, const md::PairList& pairs)
+{
     const int n = pairs.inum;
     special_.s12 = s12_;
     special_.s13 = s13_;
@@ -139,12 +136,14 @@ void PairLJCutTip4pCut::rebuild_filtered_list_(const Frame& f,
     const int* neighbors = pairs.neighbors.data();
     const TagInt* __restrict tag = std::as_const(f).span(kAtom_tag);
 
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const int off = firstneigh[i];
         const int jn = numneigh[i];
         filtered_firstneigh_[i] = static_cast<int>(filtered_neighbors_.size());
         int kept = 0;
-        for (int jj = 0; jj < jn; ++jj) {
+        for (int jj = 0; jj < jn; ++jj)
+        {
             const int j = neighbors[off + jj];
             const double sc = special_.scale_owner(i, tag[j]);
             if (sc == 0.0)
@@ -158,11 +157,12 @@ void PairLJCutTip4pCut::rebuild_filtered_list_(const Frame& f,
     }
 }
 
-void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
+void PairLJCutTip4pCut::compute(const LaunchContext& ctx)
+{
     auto& f = ctx.frame;
-    if (!ctx.runtime.md.pair_list) {
-        throw std::runtime_error(
-            "PairLJCutTip4pCut::launch: runtime.md.pair_list is null");
+    if (!ctx.runtime.md.pair_list)
+    {
+        throw std::runtime_error("PairLJCutTip4pCut::launch: runtime.md.pair_list is null");
     }
     const auto& pairs = *ctx.runtime.md.pair_list;
 
@@ -172,22 +172,18 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
     sites_.refresh(f, f.n_total(), type_O_, type_H_, alpha_, &pairs);
 
     const bool use_filtered = any_special_;
-    if (use_filtered
-        && (filtered_source_ != &pairs || pairs.version != filtered_version_)) {
+    if (use_filtered && (filtered_source_ != &pairs || pairs.version != filtered_version_))
+    {
         rebuild_filtered_list_(f, pairs);
         filtered_version_ = pairs.version;
         filtered_source_ = &pairs;
     }
     const int k_inum = use_filtered ? filtered_inum_ : pairs.inum;
     const int* __restrict ilist = use_filtered ? nullptr : pairs.ilist.data();
-    const int* __restrict numneigh =
-        use_filtered ? filtered_numneigh_.data() : pairs.numneigh.data();
-    const int* __restrict firstneigh =
-        use_filtered ? filtered_firstneigh_.data() : pairs.firstneigh.data();
-    const int* __restrict neighbors =
-        use_filtered ? filtered_neighbors_.data() : pairs.neighbors.data();
-    const double* __restrict scales =
-        use_filtered ? filtered_scale_.data() : nullptr;
+    const int* __restrict numneigh = use_filtered ? filtered_numneigh_.data() : pairs.numneigh.data();
+    const int* __restrict firstneigh = use_filtered ? filtered_firstneigh_.data() : pairs.firstneigh.data();
+    const int* __restrict neighbors = use_filtered ? filtered_neighbors_.data() : pairs.neighbors.data();
+    const double* __restrict scales = use_filtered ? filtered_scale_.data() : nullptr;
 
     const StorageReal* __restrict x_ptr = f.span(kAtom_x);
     const StorageReal* __restrict y_ptr = f.span(kAtom_y);
@@ -236,7 +232,8 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
     double* __restrict fyt = fy_ptr;
     double* __restrict fzt = fz_ptr;
 
-    for (int ii = 0; ii < k_inum; ++ii) {
+    for (int ii = 0; ii < k_inum; ++ii)
+    {
         const int i = use_filtered ? ii : ilist[ii];
         const int itype = static_cast<int>(type_ptr[i]);
         const double xi = x_ptr[i], yi = y_ptr[i], zi = z_ptr[i];
@@ -244,7 +241,8 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
 
         // Charge site for i: M if oxygen, else real position.
         double x1x = xi, x1y = yi, x1z = zi;
-        if (itype == type_O) {
+        if (itype == type_O)
+        {
             x1x = sites_.mx_[i];
             x1y = sites_.my_[i];
             x1z = sites_.mz_[i];
@@ -252,7 +250,8 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
 
         const int jnum = numneigh[i];
         const int off = firstneigh[i];
-        for (int jj = 0; jj < jnum; ++jj) {
+        for (int jj = 0; jj < jnum; ++jj)
+        {
             const int j = neighbors[off + jj];
             const double sc = scales ? scales[off + jj] : 1.0;
             const int jtype = static_cast<int>(type_ptr[j]);
@@ -264,13 +263,13 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
             const double rsq = dx * dx + dy * dy + dz * dz;
 
             // LJ on true positions (O–O only for classic TIP4P).
-            if (rsq < cut_lj_sq && itype == type_O && jtype == type_O
-                && epsilon_ > 0.0) {
+            if (rsq < cut_lj_sq && itype == type_O && jtype == type_O && epsilon_ > 0.0)
+            {
                 const double r2inv = 1.0 / rsq;
                 const double r6inv = r2inv * r2inv * r2inv * sig6;
-                const double fpair =
-                    sc * eps24 * r2inv * (2.0 * r6inv * r6inv - r6inv);
-                if (ctx.forces_requested) {
+                const double fpair = sc * eps24 * r2inv * (2.0 * r6inv * r6inv - r6inv);
+                if (ctx.forces_requested)
+                {
                     fxt[i] += fpair * dx;
                     fyt[i] += fpair * dy;
                     fzt[i] += fpair * dz;
@@ -290,9 +289,11 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
             }
 
             // Coulomb with M-site adjustment when either atom is oxygen.
-            if (rsq < cut_coul_plus_sq) {
+            if (rsq < cut_coul_plus_sq)
+            {
                 double x2x = x_ptr[j], x2y = y_ptr[j], x2z = z_ptr[j];
-                if (jtype == type_O) {
+                if (jtype == type_O)
+                {
                     x2x = sites_.mx_[j];
                     x2y = sites_.my_[j];
                     x2z = sites_.mz_[j];
@@ -324,13 +325,17 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
                 vir.v[5] += cforce * cdy * cdz;
 
                 // Force on charge site of i, partitioned if oxygen.
-                if (itype != type_O) {
-                    if (ctx.forces_requested) {
+                if (itype != type_O)
+                {
+                    if (ctx.forces_requested)
+                    {
                         fxt[i] += cdx * cforce;
                         fyt[i] += cdy * cforce;
                         fzt[i] += cdz * cforce;
                     }
-                } else {
+                }
+                else
+                {
                     const double fdx = cdx * cforce;
                     const double fdy = cdy * cforce;
                     const double fdz = cdz * cforce;
@@ -340,13 +345,15 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
                     const double fHx = 0.5 * alpha * fdx;
                     const double fHy = 0.5 * alpha * fdy;
                     const double fHz = 0.5 * alpha * fdz;
-                    if (ctx.forces_requested) {
+                    if (ctx.forces_requested)
+                    {
                         fxt[i] += fOx;
                         fyt[i] += fOy;
                         fzt[i] += fOz;
                     }
                     const int iH1 = sites_.h1_[i], iH2 = sites_.h2_[i];
-                    if (ctx.forces_requested) {
+                    if (ctx.forces_requested)
+                    {
                         fxt[iH1] += fHx;
                         fyt[iH1] += fHy;
                         fzt[iH1] += fHz;
@@ -357,13 +364,17 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
                 }
 
                 // Force on charge site of j (opposite).
-                if (jtype != type_O) {
-                    if (ctx.forces_requested) {
+                if (jtype != type_O)
+                {
+                    if (ctx.forces_requested)
+                    {
                         fxt[j] -= cdx * cforce;
                         fyt[j] -= cdy * cforce;
                         fzt[j] -= cdz * cforce;
                     }
-                } else {
+                }
+                else
+                {
                     const double fdx = -cdx * cforce;
                     const double fdy = -cdy * cforce;
                     const double fdz = -cdz * cforce;
@@ -373,13 +384,15 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
                     const double fHx = 0.5 * alpha * fdx;
                     const double fHy = 0.5 * alpha * fdy;
                     const double fHz = 0.5 * alpha * fdz;
-                    if (ctx.forces_requested) {
+                    if (ctx.forces_requested)
+                    {
                         fxt[j] += fOx;
                         fyt[j] += fOy;
                         fzt[j] += fOz;
                     }
                     const int jH1 = sites_.h1_[j], jH2 = sites_.h2_[j];
-                    if (ctx.forces_requested) {
+                    if (ctx.forces_requested)
+                    {
                         fxt[jH1] += fHx;
                         fyt[jH1] += fHy;
                         fzt[jH1] += fHz;
@@ -398,7 +411,8 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx) {
         vir.flush_to(f.meta.get(kStress));
 }
 
-void PairLJCutTip4pCut::destroy(const DestroyContext&) {
+void PairLJCutTip4pCut::destroy(const DestroyContext&)
+{
     special_.clear();
     sites_ = {};
     filtered_neighbors_.clear();

@@ -11,8 +11,10 @@
 
 #include <span>
 
-namespace ATV {
-namespace portable {
+namespace ATV
+{
+namespace portable
+{
 
 /// @brief Half neighbor list: each interacting pair stored once.
 ///
@@ -20,7 +22,8 @@ namespace portable {
 /// `offsets[i]`. The kernel applies Newton's third law to both ends.
 /// A self index is rejected. Duplicate pairs are the caller's error
 /// and are counted twice.
-struct HalfNeighborList {
+struct HalfNeighborList
+{
     /// @brief Per-atom neighbor counts. Length = number of atoms.
     std::span<const int> counts;
     /// @brief Start of atom `i`'s block in `neighbors`. Length = number of atoms.
@@ -39,7 +42,8 @@ struct HalfNeighborList {
 /// The execution space is serial only. The `j` scatter uses Newton's third law
 /// on a half list and is not atomic; serial execution is what makes that
 /// scatter race-free.
-class PairLJCut {
+class PairLJCut
+{
   public:
     /// @brief Pack lj1..lj4, the energy offset, and `cutsq`.
     /// @param epsilon Well depth [eV].
@@ -65,10 +69,8 @@ class PairLJCut {
     /// @throws std::invalid_argument if lengths disagree, a count or offset
     ///         is negative, a neighbor index is out of range, or a neighbor
     ///         is a self pair.
-    double evaluate(std::span<const double> x, std::span<const double> y,
-                    std::span<const double> z, HalfNeighborList neigh,
-                    std::span<double> fx, std::span<double> fy,
-                    std::span<double> fz) const;
+    double evaluate(std::span<const double> x, std::span<const double> y, std::span<const double> z,
+                    HalfNeighborList neigh, std::span<double> fx, std::span<double> fy, std::span<double> fz) const;
 
   private:
     double lj1_;

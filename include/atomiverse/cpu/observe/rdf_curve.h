@@ -12,8 +12,10 @@
 #include <string>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Write a normalized g(r) curve to file — the single emitter of the
 /// g(r) file format ("# r [Angstrom]   g(r)").
@@ -21,8 +23,7 @@ namespace cpu {
 /// returns them (`RDFResult::bin_centers`). @param gr normalized g(r), one
 /// value per bin (`RDFResult::rdf`).
 /// @throws std::invalid_argument when `r` and `gr` differ in length.
-void rdf_write_curve(const std::string& filename, const std::vector<double>& r,
-                     const std::vector<double>& gr);
+void rdf_write_curve(const std::string& filename, const std::vector<double>& r, const std::vector<double>& gr);
 
 } // namespace cpu
 } // namespace ATV

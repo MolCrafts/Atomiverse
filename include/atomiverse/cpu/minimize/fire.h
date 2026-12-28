@@ -26,9 +26,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/optimizer.h"
 
-namespace ATV {
-namespace cpu {
-namespace minimizer {
+namespace ATV
+{
+namespace cpu
+{
+namespace minimizer
+{
 
 /// @brief Bitzek FIRE 1.0 geometry Optimizer (unit mass).
 ///
@@ -38,14 +41,15 @@ namespace minimizer {
 /// The pseudo-timestep is not a time in the run's units: the update is
 /// unit-mass with no unit factor (`v += dt·F`, `Δx = dt·v`), so `dt²` is a
 /// length per force in the run's units.
-class FIRE : public cpu::Optimizer {
+class FIRE : public cpu::Optimizer
+{
   public:
-    double dt0 = 0.1;    ///< Initial pseudo-timestep (dt²: length/force).
-    double dt_max = 1.0; ///< Maximum pseudo-timestep (dt²: length/force).
-    int n_min = 5;       ///< Steps with P>0 before growing Δt (Bitzek N_min).
-    double f_inc = 1.1;  ///< Δt growth factor when accelerating.
-    double f_dec = 0.5;  ///< Δt shrink factor when P ≤ 0.
-    double alpha0 = 0.1; ///< Initial mixing parameter α_start (dimensionless).
+    double dt0 = 0.1;      ///< Initial pseudo-timestep (dt²: length/force).
+    double dt_max = 1.0;   ///< Maximum pseudo-timestep (dt²: length/force).
+    int n_min = 5;         ///< Steps with P>0 before growing Δt (Bitzek N_min).
+    double f_inc = 1.1;    ///< Δt growth factor when accelerating.
+    double f_dec = 0.5;    ///< Δt shrink factor when P ≤ 0.
+    double alpha0 = 0.1;   ///< Initial mixing parameter α_start (dimensionless).
     double f_alpha = 0.99; ///< α decay factor when accelerating.
     double max_step = 0.2; ///< Max per-atom |Δx| per step [Å].
 
@@ -54,7 +58,8 @@ class FIRE : public cpu::Optimizer {
 
     std::string name() const override { return "fire"; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
     }
@@ -66,9 +71,7 @@ class FIRE : public cpu::Optimizer {
     double max_force() const { return max_force_; }
 
     /// @brief Per-step diagnostic records (energy, forces, displacements).
-    const std::vector<ATV::minimizer::OptRecord>& trace() const {
-        return trace_;
-    }
+    const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
     std::optional<int> mobile_;

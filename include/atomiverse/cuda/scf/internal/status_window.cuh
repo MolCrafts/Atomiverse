@@ -8,7 +8,8 @@
 #include <condition_variable>
 #include <mutex>
 
-namespace ATV::cuda::scf::internal {
+namespace ATV::cuda::scf::internal
+{
 
 /// @brief Keep at most two unread status copies in flight on one stream.
 ///
@@ -21,15 +22,18 @@ namespace ATV::cuda::scf::internal {
 /// @tparam Status Device record. `ended()` is true once the device accepted or
 ///         failed the solve, and stays true.
 template <class Status>
-class StatusWindow {
+class StatusWindow
+{
   public:
-    explicit StatusWindow(cudaStream_t stream) : stream_(stream) {
+    explicit StatusWindow(cudaStream_t stream) : stream_(stream)
+    {
         ATV_CUDA_CHECK(cudaMallocHost(&host_, sizeof(Status)));
         *host_ = {};
     }
     StatusWindow(const StatusWindow&) = delete;
     StatusWindow& operator=(const StatusWindow&) = delete;
-    ~StatusWindow() {
+    ~StatusWindow()
+    {
         // Only an exception can leave copies in flight here.
         if (pending_)
             cudaStreamSynchronize(stream_);
@@ -37,7 +41,8 @@ class StatusWindow {
     }
 
     /// @brief Open the window for another solve. Call after `finish`.
-    void reopen() {
+    void reopen()
+    {
         *host_ = {};
         terminal_ = false;
     }
@@ -47,15 +52,15 @@ class StatusWindow {
     bool next() { return !wait_(1); }
 
     /// @brief Enqueue a copy of the device record behind the submitted work.
-    void publish(const Status* status) {
+    void publish(const Status* status)
+    {
         {
             std::lock_guard lock(mutex_);
             ++pending_;
         }
         // The stream orders this copy before its callback and the next copy,
         // so one pinned record is enough.
-        ATV_CUDA_CHECK(cudaMemcpyAsync(host_, status, sizeof(Status),
-                                       cudaMemcpyDeviceToHost, stream_));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(host_, status, sizeof(Status), cudaMemcpyDeviceToHost, stream_));
 #ifdef ATV_GPU_HIP
         ATV_CUDA_CHECK(hipLaunchHostFunc(stream_, deliver_, this));
 #else
@@ -65,13 +70,15 @@ class StatusWindow {
 
     /// @brief Wait for every enqueued copy.
     /// @return The last published record.
-    const Status& finish() {
+    const Status& finish()
+    {
         wait_(0);
         return *host_;
     }
 
   private:
-    static void deliver_(void* data) {
+    static void deliver_(void* data)
+    {
         auto& self = *static_cast<StatusWindow*>(data);
         std::lock_guard lock(self.mutex_);
         self.terminal_ |= self.host_->ended();
@@ -80,12 +87,13 @@ class StatusWindow {
     }
 
     /// Wait until at most `unread` copies are in flight; true once terminal.
-    bool wait_(int unread) {
+    bool wait_(int unread)
+    {
         std::unique_lock lock(mutex_);
         // A failed stream skips its callbacks. Query it only when a copy is
         // late, to report that error instead of waiting forever.
-        while (!ready_.wait_for(lock, std::chrono::seconds(1),
-                                [&] { return pending_ <= unread; })) {
+        while (!ready_.wait_for(lock, std::chrono::seconds(1), [&] { return pending_ <= unread; }))
+        {
 #ifdef ATV_GPU_HIP
             const auto status = hipStreamQuery(stream_);
 #else

@@ -42,11 +42,14 @@
 #include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/longrange/kspace.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Which influence and differentiation the shared mesh path uses.
-enum class ReciprocalKind {
+enum class ReciprocalKind
+{
     /// Essmann smooth PME: Euler-B influence, analytic B-spline derivatives.
     Spme,
     /// Hockney–Eastwood PPPM, ik differentiation.
@@ -58,7 +61,8 @@ enum class ReciprocalKind {
 /// `ReciprocalKind::PppmIk` keeps this class's spread, forward cuFFT and graph.
 /// The three ik fields are one batched inverse transform, then one θ gather.
 /// `cuda::KSpacePPPM` is that setting.
-class KSpacePME : public KSpace {
+class KSpacePME : public KSpace
+{
   public:
     /// @param alpha        Ewald splitting parameter α [1/Å] (match CoulLong).
     /// @param grid_spacing Target real-space grid spacing [Å] used to choose
@@ -73,9 +77,9 @@ class KSpacePME : public KSpace {
 
     std::string name() const override { return "pme"; }
     bool graph_capturable() const override { return true; }
-    LongRangeContract long_range_contract() const override {
-        return {LongRangeRole::ReciprocalSpace, AccReal(alpha_), AccReal(0),
-                AccReal(0)};
+    LongRangeContract long_range_contract() const override
+    {
+        return {LongRangeRole::ReciprocalSpace, AccReal(alpha_), AccReal(0), AccReal(0)};
     }
 
     /// @brief Gate the reciprocal virial (set before build).
@@ -87,9 +91,9 @@ class KSpacePME : public KSpace {
 
     // Charge-dependent background data (PME also captures it in a graph)
     // is fixed at build; reject edits until that cache has an update path.
-    bool supports_input_changes(InputChange changes) const override {
-        return !has_input_change(changes, InputChange::Identity)
-               && !has_input_change(changes, InputChange::Charge);
+    bool supports_input_changes(InputChange changes) const override
+    {
+        return !has_input_change(changes, InputChange::Identity) && !has_input_change(changes, InputChange::Charge);
     }
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
@@ -124,11 +128,9 @@ class KSpacePME : public KSpace {
     void* d_potential_ = nullptr;   ///< PPPM V̂ half-spectrum, nhalf.
     double* d_influence_ = nullptr; ///< Conjugate-averaged influence, nhalf.
     double* d_virial_ = nullptr;    ///< Six virial coefficient planes, 6·nhalf.
-    double* d_ik_ =
-        nullptr; ///< PPPM folded ik planes (pppm_half_mode), 3·nhalf.
-    void* d_grid_ = nullptr; ///< Real mesh. SPME: ntot. PPPM: 3·ntot, batched.
-    void* d_spectrum_ =
-        nullptr; ///< Half-spectrum. SPME: nhalf. PPPM: 3·nhalf, batched.
+    double* d_ik_ = nullptr;        ///< PPPM folded ik planes (pppm_half_mode), 3·nhalf.
+    void* d_grid_ = nullptr;        ///< Real mesh. SPME: ntot. PPPM: 3·ntot, batched.
+    void* d_spectrum_ = nullptr;    ///< Half-spectrum. SPME: nhalf. PPPM: 3·nhalf, batched.
 #ifdef ATV_GPU_HIP
     using FftPlan = cufftHandle;
     static constexpr FftPlan kInvalidPlan = nullptr;
@@ -157,13 +159,16 @@ class KSpacePME : public KSpace {
 /// outrun between reneighbourings (the CPU brick's `0.5·skin` bound); a
 /// non-finite coordinate is not deposited and its non-finite force raises
 /// the frame's force fault in the gather.
-class KSpacePPPM : public KSpacePME {
+class KSpacePPPM : public KSpacePME
+{
   public:
     /// @param alpha        Ewald α [1/Å], the same value as CoulLong.
     /// @param grid_spacing Target mesh spacing [Å]. Factors 2, 3 and 5 only.
     /// @param order        Charge-assignment order in [3, 12]. Default 6.
     explicit KSpacePPPM(double alpha, double grid_spacing = 1.0, int order = 6)
-        : KSpacePME(alpha, grid_spacing, order, ReciprocalKind::PppmIk) {}
+        : KSpacePME(alpha, grid_spacing, order, ReciprocalKind::PppmIk)
+    {
+    }
 
     /// @brief Construct on an explicit mesh, the same rule as
     ///        `cpu::KSpacePPPM`'s mesh constructor.
@@ -173,7 +178,8 @@ class KSpacePPPM : public KSpacePME {
     /// @brief α and mesh from an accuracy target,
     ///        `longrange::pppm_from_accuracy` — the same request gives the same
     ///        solver as `cpu::KSpacePPPM`.
-    static KSpacePPPM from_accuracy(const longrange::PppmAccuracyRequest& req) {
+    static KSpacePPPM from_accuracy(const longrange::PppmAccuracyRequest& req)
+    {
         const auto r = longrange::pppm_from_accuracy(req);
         return KSpacePPPM(r.alpha, {r.mesh[0], r.mesh[1], r.mesh[2]}, r.order);
     }

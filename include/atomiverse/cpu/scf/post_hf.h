@@ -35,9 +35,12 @@
 #include "atomiverse/cpu/scf/scf_guess.h"
 #include <type_traits>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 class RHF;
 class UHF;
 
@@ -48,7 +51,8 @@ class UHF;
 /// `forces` is the nuclear gradient of E_HF + E_corr.
 /// @tparam Method Concrete mean-field type (`RHF`, `UHF`, `ROHF`, `RKS`, …).
 template <typename Method>
-class MP2 {
+class MP2
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method (not copied).
@@ -77,8 +81,7 @@ class MP2 {
     /// @param frame Geometry; forces written to fx/fy/fz, energy to meta.
     /// @param guess Optional density guess for the reference SCF.
     /// @return Forces [eV/Å] and total MP2 energy [eV].
-    GradientResult calc_forces(Frame& frame,
-                               const SCFInitialGuess* guess = nullptr);
+    GradientResult calc_forces(Frame& frame, const SCFInitialGuess* guess = nullptr);
 
   private:
     template <typename>
@@ -89,7 +92,8 @@ class MP2 {
 /// @brief Closed-shell MP3. Mirrors a post-HF object on an RHF reference (the
 ///        energy kernel is unchanged).
 template <typename Method>
-class MP3 {
+class MP3
+{
   public:
     explicit MP3(Method& mf);
     /// @brief Frozen occupied spatial MOs (0 = full). Same convention as `MP2`.
@@ -105,7 +109,8 @@ class MP3 {
 
 /// @brief Closed-shell MP4(SDTQ) on an RHF reference.
 template <typename Method>
-class MP4 {
+class MP4
+{
   public:
     explicit MP4(Method& mf);
     /// @brief Frozen occupied spatial MOs (0 = full).
@@ -121,7 +126,8 @@ class MP4 {
 
 /// @brief Tiny full CI on an RHF reference.
 template <typename Method>
-class FCI {
+class FCI
+{
   public:
     explicit FCI(Method& mf);
     /// @param frame Geometry [Å]. Drives a fresh SCF, then the CI.
@@ -134,7 +140,8 @@ class FCI {
 
 /// @brief Closed-shell CASCI.
 template <typename Method>
-class CASCI {
+class CASCI
+{
   public:
     /// @brief Borrow a closed-shell RHF reference.
     /// @param mf Reference that must outlive this calculation.
@@ -170,7 +177,8 @@ class CASCI {
 /// @tparam Method Concrete mean-field type (`RHF`, …). The reference is
 ///         not owned and must outlive `*this`.
 template <typename Method>
-class CASSCF : public cpu::Driver<ATV::mc::Phase> {
+class CASSCF : public cpu::Driver<ATV::mc::Phase>
+{
   public:
     bool uses_electronic_frame() const override { return true; }
     /// @brief Bind a mean-field reference. `orb_tol` is
@@ -187,8 +195,7 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     /// @param nelecas_in Active electrons (even, closed-shell).
     /// @param orb_tol_in max |g_pq| tolerance [Hartree].
     /// @param max_macro_in Macro-iteration cap [dimensionless].
-    CASSCF(Method& mf, int ncas_in, int nelecas_in, double orb_tol_in,
-           int max_macro_in);
+    CASSCF(Method& mf, int ncas_in, int nelecas_in, double orb_tol_in, int max_macro_in);
 
     /// @brief Optimize common orbitals for the lowest Ms=0 roots.
     /// @param mf Borrowed closed-shell RHF reference.
@@ -198,8 +205,8 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     /// @param orb_tol_in Tolerance on the Euclidean norm of the packed
     ///        antisymmetric generalized Fock matrix [Hartree].
     /// @param max_macro_in Maximum orbital iterations.
-    CASSCF(Method& mf, int ncas_in, int nelecas_in, std::vector<double> weights,
-           double orb_tol_in = 1e-8, int max_macro_in = 500);
+    CASSCF(Method& mf, int ncas_in, int nelecas_in, std::vector<double> weights, double orb_tol_in = 1e-8,
+           int max_macro_in = 500);
 
     /// @brief Drop the orbital plan while its stage storage is alive.
     ~CASSCF() override;
@@ -262,8 +269,7 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     /// @param frame Parent frame.
     /// @param budget Macro iterations; `<= 0` uses `max_macro`.
     /// @return Iterations the orbital driver walked.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
 
   protected:
     /// @brief The method is the energy source; no extra component is required.
@@ -272,9 +278,15 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
   private:
     template <typename>
     friend class NEVPT2;
-    enum class Write { None, Overwrite, Accumulate };
+    enum class Write
+    {
+        None,
+        Overwrite,
+        Accumulate
+    };
     struct Loop;
-    struct PriorEnergy {
+    struct PriorEnergy
+    {
         bool energy = false;
         double energy_v = 0.0;
         bool electronic = false;
@@ -285,8 +297,7 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     /// `calc_energy`.
     static PriorEnergy capture(const Frame& frame);
     /// @brief Write the correlated total [eV] over or onto the saved value.
-    static void store_energy(Frame& frame, double e_ev, Write write,
-                             const PriorEnergy& prior);
+    static void store_energy(Frame& frame, double e_ev, Write write, const PriorEnergy& prior);
 
     /// @brief Closed-shell RHF only. `what` names the throwing entry.
     void require_reference(const char* what) const;
@@ -294,14 +305,11 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     /// @brief Reference SCF, then the orbital driver. A null `nested`
     ///        walks this object's Runtime; otherwise `Driver::run_nested`
     ///        on the parent.
-    CASSCFResult solve(Frame& frame, Write write, int cap, cpu::Context* nested,
-                       GradientResult* gradient = nullptr);
+    CASSCFResult solve(Frame& frame, Write write, int cap, cpu::Context* nested, GradientResult* gradient = nullptr);
     /// @brief Drive an open orbital cycle while its caller retains the state.
-    CASSCFResult iterate(Frame& frame, Write write, int cap,
-                         cpu::Context* nested, const PriorEnergy& prior);
+    CASSCFResult iterate(Frame& frame, Write write, int cap, cpu::Context* nested, const PriorEnergy& prior);
     /// @brief Read the cycle the criterion accepted and write energy if asked.
-    CASSCFResult finish(Frame& frame, int executed, int cap, Write write,
-                        const PriorEnergy& prior);
+    CASSCFResult finish(Frame& frame, int executed, int cap, Write write, const PriorEnergy& prior);
 
     Method* mf_ = nullptr;
     std::vector<double> weights_;
@@ -311,7 +319,8 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
 
 /// @brief Strongly contracted NEVPT2 on a state-specific closed-shell CASSCF reference.
 template <typename Method>
-class NEVPT2 {
+class NEVPT2
+{
   public:
     /// @brief Borrow the mean-field method for subsequent runs.
     /// @param mf Closed-shell RHF instance that outlives this object.
@@ -343,7 +352,8 @@ class NEVPT2 {
 /// @tparam Method Concrete mean-field type (`RHF`, …). The reference is not
 ///         owned and must outlive `*this`.
 template <typename Method>
-class CCSD : public cpu::Driver<ATV::cc::Phase> {
+class CCSD : public cpu::Driver<ATV::cc::Phase>
+{
   public:
     bool uses_electronic_frame() const override { return true; }
     /// @brief Bind a mean-field reference.
@@ -354,8 +364,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     /// @param tol_in Dimensionless amplitude tolerance, max|Δt| on RHF
     ///        and packed L2 on UHF. UHF also requires |ΔE| < 1e-12 Ha.
     /// @param max_iter_in Amplitude iteration cap [dimensionless].
-    explicit CCSD(Method& mf, bool diis_in = true, int frozen_in = 0,
-                  double tol_in = 1e-10, int max_iter_in = 100);
+    explicit CCSD(Method& mf, bool diis_in = true, int frozen_in = 0, double tol_in = 1e-10, int max_iter_in = 100);
 
     /// @brief Drop the amplitude plan while its stage storage is alive.
     ~CCSD() override;
@@ -378,9 +387,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     bool provides_energy() const override { return true; }
 
     /// @brief Nuclear forces are `calc_forces(Frame&)`.
-    bool provides_force() const override {
-        return !std::is_same_v<Method, UHF>;
-    }
+    bool provides_force() const override { return !std::is_same_v<Method, UHF>; }
 
     /// @brief Unmixed update at the returned UHF amplitudes.
     /// @return Packed Euclidean norm [dimensionless].
@@ -464,8 +471,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     /// @return SF excitation energies [eV] plus UCCSD energetics [Hartree].
     /// @throws std::invalid_argument on a restricted reference, a
     ///         non-converged SCF or UCCSD, or an empty SF manifold.
-    EOMSFCCSDResult eom_sf_ccsd(Frame& frame, int n_states = 1,
-                                const SCFInitialGuess* guess = nullptr);
+    EOMSFCCSDResult eom_sf_ccsd(Frame& frame, int n_states = 1, const SCFInitialGuess* guess = nullptr);
 
     /// @brief One CCSD on the parent's Runtime.
     ///
@@ -475,19 +481,24 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     /// @param frame Parent frame.
     /// @param budget Amplitude iterations; `<= 0` uses `max_iter`.
     /// @return Iterations the amplitude driver walked.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
 
   protected:
     /// @brief The method is the energy source; no extra component is required.
     void validate_components() const override {}
 
   private:
-    enum class Write { None, Overwrite, Accumulate };
+    enum class Write
+    {
+        None,
+        Overwrite,
+        Accumulate
+    };
     template <class Result>
     Result charged(Frame& frame, int n_states, std::optional<int> core);
     struct Loop;
-    struct PriorEnergy {
+    struct PriorEnergy
+    {
         bool energy = false;
         double energy_v = 0.0;
         bool electronic = false;
@@ -497,24 +508,18 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     /// @brief SCF total that was on the frame before the reference `calc_energy`.
     static PriorEnergy capture(const Frame& frame);
     /// @brief Write the correlated total [eV] over or onto the saved value.
-    static void store_energy(Frame& frame, double e_ev, Write write,
-                             const PriorEnergy& prior);
+    static void store_energy(Frame& frame, double e_ev, Write write, const PriorEnergy& prior);
 
     /// @brief Amplitude driver. A null `nested` walks this object's Runtime;
     ///        otherwise `Driver::run_nested` on the parent. The caller has
     ///        already converged the reference SCF.
-    CCSDResult solve_amplitudes(Frame& frame, Write write,
-                                const PriorEnergy& prior, int cap,
-                                cpu::Context* nested);
+    CCSDResult solve_amplitudes(Frame& frame, Write write, const PriorEnergy& prior, int cap, cpu::Context* nested);
     /// @brief Run the open cycle on this driver's runtime.
-    CCSDResult walk_amplitudes(Frame& frame, Write write,
-                               const PriorEnergy& prior, int cap);
+    CCSDResult walk_amplitudes(Frame& frame, Write write, const PriorEnergy& prior, int cap);
     /// @brief Read the cycle the criterion accepted and write energy if asked.
-    CCSDResult finish(Frame& frame, int executed, int cap, Write write,
-                      const PriorEnergy& prior);
+    CCSDResult finish(Frame& frame, int executed, int cap, Write write, const PriorEnergy& prior);
     /// @brief Reference SCF plus finite-difference forces.
-    GradientResult compute_forces(Frame& frame, Write write,
-                                  cpu::Context* nested);
+    GradientResult compute_forces(Frame& frame, Write write, cpu::Context* nested);
 
     Method* mf_ = nullptr;
     std::unique_ptr<Loop> loop_;
@@ -541,7 +546,8 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
 /// @tparam Method Concrete mean-field type (`RHF`, …). The reference is not
 ///         owned and must outlive `*this`.
 template <typename Method>
-class CC2 : public cpu::Driver<ATV::cc::Phase> {
+class CC2 : public cpu::Driver<ATV::cc::Phase>
+{
   public:
     bool uses_electronic_frame() const override { return true; }
     /// @brief Bind a mean-field reference.
@@ -549,8 +555,7 @@ class CC2 : public cpu::Driver<ATV::cc::Phase> {
     /// @param diis_in Amplitude DIIS. False = Jacobi, same fixed point.
     /// @param tol_in Amplitude residual tolerance, max|Δt| [dimensionless].
     /// @param max_iter_in Amplitude iteration cap [dimensionless].
-    explicit CC2(Method& mf, bool diis_in = true, double tol_in = 1e-10,
-                 int max_iter_in = 100);
+    explicit CC2(Method& mf, bool diis_in = true, double tol_in = 1e-10, int max_iter_in = 100);
 
     /// @brief Drop the amplitude plan while its stage storage is alive.
     ~CC2() override;
@@ -610,17 +615,22 @@ class CC2 : public cpu::Driver<ATV::cc::Phase> {
     /// @param frame Parent frame.
     /// @param budget Amplitude iterations; `<= 0` uses `max_iter`.
     /// @return Iterations the amplitude driver walked.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
 
   protected:
     /// @brief The method is the energy source; no extra component is required.
     void validate_components() const override {}
 
   private:
-    enum class Write { None, Overwrite, Accumulate };
+    enum class Write
+    {
+        None,
+        Overwrite,
+        Accumulate
+    };
     struct Loop;
-    struct PriorEnergy {
+    struct PriorEnergy
+    {
         bool energy = false;
         double energy_v = 0.0;
         bool electronic = false;
@@ -630,8 +640,7 @@ class CC2 : public cpu::Driver<ATV::cc::Phase> {
     /// @brief SCF total that was on the frame before the reference `calc_energy`.
     static PriorEnergy capture(const Frame& frame);
     /// @brief Write the correlated total [eV] over or onto the saved value.
-    static void store_energy(Frame& frame, double e_ev, Write write,
-                             const PriorEnergy& prior);
+    static void store_energy(Frame& frame, double e_ev, Write write, const PriorEnergy& prior);
 
     /// @brief Closed-shell RHF only. `what` names the throwing entry.
     void require_reference(const char* what) const;
@@ -641,11 +650,9 @@ class CC2 : public cpu::Driver<ATV::cc::Phase> {
     ///        on the parent.
     CC2Result solve(Frame& frame, Write write, int cap, cpu::Context* nested);
     /// @brief Run the open cycle on this driver's runtime.
-    CC2Result walk_amplitudes(Frame& frame, Write write,
-                              const PriorEnergy& prior, int cap);
+    CC2Result walk_amplitudes(Frame& frame, Write write, const PriorEnergy& prior, int cap);
     /// @brief Read the cycle the criterion accepted and write energy if asked.
-    CC2Result finish(Frame& frame, int executed, int cap, Write write,
-                     const PriorEnergy& prior);
+    CC2Result finish(Frame& frame, int executed, int cap, Write write, const PriorEnergy& prior);
 
     Method* mf_ = nullptr;
     std::unique_ptr<Loop> loop_;

@@ -15,7 +15,8 @@ using namespace ATV;
 
 // Dummy component for testing
 
-class DummyComponent : public cuda::Component {
+class DummyComponent : public cuda::Component
+{
   public:
     DummyComponent(std::string n) : name_(std::move(n)) {}
 
@@ -26,7 +27,8 @@ class DummyComponent : public cuda::Component {
     std::string name_;
 };
 
-TEST(PlanBuilder, BuildPlacesOperationInItsSlotOnHost) {
+TEST(PlanBuilder, BuildPlacesOperationInItsSlotOnHost)
+{
     // Plan builds on host with no CUDA API calls.
     DummyComponent comp("test");
     PlanBuilder<cuda::Component> builder;
@@ -38,7 +40,8 @@ TEST(PlanBuilder, BuildPlacesOperationInItsSlotOnHost) {
     EXPECT_EQ(plan.slots[0].ops[0].component->name(), "test");
 }
 
-TEST(PlanBuilder, BuildOrdersOperationsOfOneSlotByOrder) {
+TEST(PlanBuilder, BuildOrdersOperationsOfOneSlotByOrder)
+{
     DummyComponent b("B");
     DummyComponent a("A");
 
@@ -54,10 +57,10 @@ TEST(PlanBuilder, BuildOrdersOperationsOfOneSlotByOrder) {
     EXPECT_EQ(slot.ops[1].component->name(), "B");
 }
 
-TEST(PlanBuilder, BuildRejectsOutOfRangeSlot) {
+TEST(PlanBuilder, BuildRejectsOutOfRangeSlot)
+{
     DummyComponent comp("bad");
     PlanBuilder<cuda::Component> builder;
     builder.add({999, 0, &comp});
-    EXPECT_THROW(builder.build(ATV::slot_count<md::Phase>()),
-                 std::runtime_error);
+    EXPECT_THROW(builder.build(ATV::slot_count<md::Phase>()), std::runtime_error);
 }

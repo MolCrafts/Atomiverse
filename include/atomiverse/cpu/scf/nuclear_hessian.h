@@ -13,9 +13,12 @@
 #include "atomiverse/cpu/scf/internal/integral_view.h"
 #include "atomiverse/cpu/vibration/hessian_result.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Central finite-difference nuclear Hessian [eV/Å²] from analytic
 ///        forces.
@@ -26,8 +29,8 @@ namespace scf {
 /// @param frame Geometry [Å]; displacements use a private copy.
 /// @param forces_at Analytic forces at the frame's current geometry [eV/Å].
 /// @return Symmetric nuclear Hessian [eV/Å²].
-vib::HessianResult central_difference_nuclear_hessian(
-    Frame& frame, const std::function<GradientResult(Frame&)>& forces_at);
+vib::HessianResult central_difference_nuclear_hessian(Frame& frame,
+                                                      const std::function<GradientResult(Frame&)>& forces_at);
 
 /// @brief Throw if a converged reference cannot support an analytic second
 ///        derivative (SCF not converged, spherical AOs, or an ECP).
@@ -35,8 +38,7 @@ vib::HessianResult central_difference_nuclear_hessian(
 /// @param converged Whether the reference SCF converged.
 /// @param stop_reason Driver stop reason when it did not.
 /// @param pack Integral view of the reference.
-void check_hessian_preconditions(std::string_view method_name, bool converged,
-                                 std::string_view stop_reason,
+void check_hessian_preconditions(std::string_view method_name, bool converged, std::string_view stop_reason,
                                  const internal::IntegralView& pack);
 
 } // namespace scf

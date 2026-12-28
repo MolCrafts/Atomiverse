@@ -4,12 +4,14 @@
 #include <functional>
 #include <vector>
 
-namespace ATV::cpu::path {
+namespace ATV::cpu::path
+{
 class SaddleConverged;
 /// @brief Trust-region search for a first-order saddle on free Cartesian axes.
 /// Use atoms.fixed for whole atoms or fixed_axes (integer tag, fixed_x, fixed_y, fixed_z)
 /// with one for each frozen axis. Coordinates are packed in atom then xyz order.
-class EigenvectorFollowing {
+class EigenvectorFollowing
+{
   public:
     /// @brief Configure the finite differences, step bounds and saddle test.
     /// @param displacement Outer probe distance [length].
@@ -18,11 +20,8 @@ class EigenvectorFollowing {
     /// @param gradient_tol Free gradient norm limit [force].
     /// @param curvature_tol Negative curvature magnitude threshold [force/length].
     /// @param initial_mode Zero-based ascending eigenvalue ordinal at the start.
-    explicit EigenvectorFollowing(double displacement = 1e-3,
-                                  double radius = .1, double max_radius = .5,
-                                  double gradient_tol = 1e-8,
-                                  double curvature_tol = 1e-8,
-                                  int initial_mode = 0);
+    explicit EigenvectorFollowing(double displacement = 1e-3, double radius = .1, double max_radius = .5,
+                                  double gradient_tol = 1e-8, double curvature_tol = 1e-8, int initial_mode = 0);
     /// @brief Install the physical evaluator.
     /// @param fn Writes energy and all force components in run units without moving atoms.
     void set_force_fn(std::function<void(Frame&)> fn);
@@ -65,15 +64,15 @@ class EigenvectorFollowing {
 };
 
 /// @brief Certify stationarity and one instability along the followed mode.
-class SaddleConverged final : public Criterion {
+class SaddleConverged final : public Criterion
+{
     friend class EigenvectorFollowing;
     const EigenvectorFollowing& search;
 
   public:
     /// @brief Borrow a search and its gradient and curvature tolerances.
     /// @param owner Search that outlives this criterion.
-    explicit SaddleConverged(const EigenvectorFollowing& owner)
-        : search(owner) {}
+    explicit SaddleConverged(const EigenvectorFollowing& owner) : search(owner) {}
     /// @brief Identify the stop reason. @return Criterion name.
     std::string name() const override { return "index_one_saddle"; }
     /// @brief Require this test for convergence. @return True.

@@ -42,16 +42,21 @@
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief CPHF linear-response solve for all 3N nuclear perturbations plus
 ///        the analytic RHF Hessian assembly. Constructor-wired private
 ///        workspace (mp2_pack precedent): all inputs are borrowed const
 ///        references the caller keeps alive.
-class CphfPack {
+class CphfPack
+{
   public:
     /// @brief Wire the solver to a converged closed-shell reference.
     /// @param det    Converged restricted determinant (C, ε [Hartree],
@@ -68,10 +73,8 @@ class CphfPack {
     ///               [n_atoms, 3, n, n] [Hartree/Bohr].
     /// @throws std::invalid_argument on an unrestricted determinant or
     ///         dimension mismatches (no fallback).
-    CphfPack(const SlaterDeterminant& det, const OrbitalHessian& oh,
-             const internal::IntegralView& pack,
-             const xt::xtensor<double, 4>& eri_ao,
-             const xt::xtensor<double, 4>& dS_ao,
+    CphfPack(const SlaterDeterminant& det, const OrbitalHessian& oh, const internal::IntegralView& pack,
+             const xt::xtensor<double, 4>& eri_ao, const xt::xtensor<double, 4>& dS_ao,
              const xt::xtensor<double, 4>& dF_ao);
 
     /// @brief Relative CG residual tolerance ‖r‖/max(1, ‖b‖)
@@ -136,10 +139,10 @@ class CphfPack {
     ///        [Hartree/Bohr] (G = Coulomb − ½ exchange over `eri_`).
     RealMatrix fock_response_(int x, const RealMatrix& Py) const;
 
-    const SlaterDeterminant& det_;      ///< Converged reference (borrowed).
-    const OrbitalHessian& oh_;          ///< Shared σ-vector kernel (borrowed).
-    internal::IntegralView pack_;       ///< Geometry + S/Hcore (borrowed).
-    const xt::xtensor<double, 4>& eri_; ///< Dense AO ERI (borrowed).
+    const SlaterDeterminant& det_;        ///< Converged reference (borrowed).
+    const OrbitalHessian& oh_;            ///< Shared σ-vector kernel (borrowed).
+    internal::IntegralView pack_;         ///< Geometry + S/Hcore (borrowed).
+    const xt::xtensor<double, 4>& eri_;   ///< Dense AO ERI (borrowed).
     const xt::xtensor<double, 4>& dS_ao_; ///< Skeleton dS (borrowed).
     const xt::xtensor<double, 4>& dF_ao_; ///< Skeleton dF (borrowed).
 

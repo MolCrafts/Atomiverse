@@ -6,14 +6,18 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV
+{
+namespace cpu
+{
+namespace vib
+{
 
 /// @brief Finite-displacement phonon result at the supercell Γ point.
 ///
 /// Frame purity: frequencies and force constants live here, not on Frame.
-struct PhononResult {
+struct PhononResult
+{
     /// @brief Wavenumbers [cm⁻¹], length `3 * n_atoms`, ascending.
     ///        Imaginary modes (λ < 0) are negative.
     xt::xtensor<double, 1> frequencies;

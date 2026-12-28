@@ -6,9 +6,9 @@
 #include "result_array.h"
 #include <functional>
 
-template <void (*Check)() = nullptr, class Handle, class Solve,
-          class... Options>
-void bind_rhf_polarizability(nb::class_<Handle, Options...>& rhf, Solve solve) {
+template <void (*Check)() = nullptr, class Handle, class Solve, class... Options>
+void bind_rhf_polarizability(nb::class_<Handle, Options...>& rhf, Solve solve)
+{
     rhf.def(
         "polarizability",
         [solve](Handle& self, nb::object obj) {

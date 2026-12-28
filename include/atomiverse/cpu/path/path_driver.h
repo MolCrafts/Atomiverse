@@ -69,10 +69,13 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/replica/replica_set.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-class PathDriver : public Driver<ATV::path::Phase> {
+class PathDriver : public Driver<ATV::path::Phase>
+{
   public:
     bool requires_full_frame() const override { return true; }
     /// @brief The coupled-replica preset. Attaches its default termination criterion.
@@ -95,11 +98,10 @@ class PathDriver : public Driver<ATV::path::Phase> {
     /// otherwise carry image `i`'s forces into iteration `s+1` and grow the
     /// band's forces linearly with the iteration count. `NebCoupling` zeroes
     /// only the frozen endpoints, so nothing else clears the interior images.
-    PathDriver() {
+    PathDriver()
+    {
         this->add_criterion(cpu::AllReplicasConverged{});
-        this->on(ATV::path::Phase::force)
-            .add(cpu::ZeroForces{}, -1000)
-            .add(cpu::ZeroEnergy{}, -999);
+        this->on(ATV::path::Phase::force).add(cpu::ZeroForces{}, -1000).add(cpu::ZeroEnergy{}, -999);
     }
 
     /// @brief Advance the band until every replica converges, or `max_iter` runs out.
@@ -110,8 +112,8 @@ class PathDriver : public Driver<ATV::path::Phase> {
     /// @param expansion The strategy that generates the band. Borrowed for the call.
     /// @param max_iter Iteration budget for the whole chain.
     /// @return Iterations actually executed.
-    int run(cpu::Frame& frame, const ReplicaExpansion& expansion,
-            int max_iter) {
+    int run(cpu::Frame& frame, const ReplicaExpansion& expansion, int max_iter)
+    {
         ReplicaSet band(frame, expansion);
 
         // setup_pass binds the backend to replica 0's frame. Every replica has the same
@@ -121,7 +123,8 @@ class PathDriver : public Driver<ATV::path::Phase> {
             this->backend_ = std::make_unique<cpu::Runtime>();
         auto& ctx = this->backend_->context();
         // Band-wide components need the dimension while building workspaces.
-        struct BandScope {
+        struct BandScope
+        {
             cpu::PathServices& path;
             ~BandScope() { path = {}; }
         } scope{ctx.path};
@@ -129,11 +132,13 @@ class PathDriver : public Driver<ATV::path::Phase> {
         setup_pass(band.frame(0));
 
         int iters = 0;
-        for (int s = 0; s < max_iter; ++s) {
+        for (int s = 0; s < max_iter; ++s)
+        {
             mutable_outer_status().reset();
 
             // ── Per-replica: force ────────────────────────────────────────────
-            for (int i = 0; i < band.size(); ++i) {
+            for (int i = 0; i < band.size(); ++i)
+            {
                 ctx.path.active = i;
                 this->backend_->set_frame(band.frame(i));
                 this->backend_->run_stage(ATV::path::Phase::force, s);
@@ -146,10 +151,9 @@ class PathDriver : public Driver<ATV::path::Phase> {
             // here; a band-wide component that reads ctx.frame is reading one arbitrary
             // image, which is a bug in that component.
             for (const auto p :
-                 {ATV::path::Phase::couple, ATV::path::Phase::search_direction,
-                  ATV::path::Phase::line_search,
-                  ATV::path::Phase::convergence_check,
-                  ATV::path::Phase::end_of_step}) {
+                 {ATV::path::Phase::couple, ATV::path::Phase::search_direction, ATV::path::Phase::line_search,
+                  ATV::path::Phase::convergence_check, ATV::path::Phase::end_of_step})
+            {
                 this->backend_->run_stage(p, s);
             }
 
@@ -176,7 +180,8 @@ class PathDriver : public Driver<ATV::path::Phase> {
     /// just N independent minimizations, which is a legitimate (if pointless) thing to
     /// run, and refusing it would mean this driver knew what NEB is. Nested
     /// method-drivers count as HF force sources via cross-cast.
-    void validate_components() const override {
+    void validate_components() const override
+    {
         this->require_force();
         this->require_optimizer();
     }

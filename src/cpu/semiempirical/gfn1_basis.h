@@ -2,19 +2,21 @@
 #include "atomiverse/cpu/semiempirical/basis_data/gfn1_tables.h"
 #include "xtb_basis.h"
 
-namespace ATV::cpu::semiempirical::internal::basis {
+namespace ATV::cpu::semiempirical::internal::basis
+{
 using namespace basis_data;
-inline const Gfn1Element& element_row(int z) {
+inline const Gfn1Element& element_row(int z)
+{
     for (std::size_t i = 0; i < kGfn1NElements; ++i)
         if (kGfn1Elements[i].z == z)
             return kGfn1Elements[i];
-    throw std::runtime_error(
-        "GFN1: unsupported element Z=" + std::to_string(z)
-        + " (static organic tables cover H/C/N/O only; add a row to "
-          "basis_data/gfn1_tables.h)");
+    throw std::runtime_error("GFN1: unsupported element Z=" + std::to_string(z) +
+                             " (static organic tables cover H/C/N/O only; add a row to "
+                             "basis_data/gfn1_tables.h)");
 }
 
-inline double kshell(int la, int lb) {
+inline double kshell(int la, int lb)
+{
     if ((la == 0 && lb == 1) || (la == 1 && lb == 0))
         return kGfn1Ksp;
     const double ka = (la == 0) ? kGfn1Ks : kGfn1Kp;
@@ -22,13 +24,14 @@ inline double kshell(int la, int lb) {
     return 0.5 * (ka + kb);
 }
 
-inline double hscale_pair(const Gfn1Element& ea, int ish, const Gfn1Element& eb,
-                          int jsh) {
+inline double hscale_pair(const Gfn1Element& ea, int ish, const Gfn1Element& eb, int jsh)
+{
     const bool va = ea.valence[ish];
     const bool vb = eb.valence[jsh];
     const int la = ea.ang[ish];
     const int lb = eb.ang[jsh];
-    if (va && vb) {
+    if (va && vb)
+    {
         const double den = (ea.en - eb.en) * (ea.en - eb.en);
         double kpair = 1.0;
         if (ea.z == 1 && eb.z == 1)

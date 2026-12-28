@@ -22,8 +22,10 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 // -- Result type ---------------------------------------------------------------
 
@@ -31,7 +33,8 @@ namespace cpu {
 ///
 /// The grid is axis-aligned and non-periodic.
 /// Indexing: rho[ix * ny * nz + iy * nz + iz]  (C order).
-struct DensityGrid {
+struct DensityGrid
+{
     int nx = 0, ny = 0, nz = 0;    ///< Grid dimensions.
     double ox = 0, oy = 0, oz = 0; ///< Grid origin [Angstrom].
     double lx = 0, ly = 0, lz = 0; ///< Box extent [Angstrom].
@@ -64,12 +67,9 @@ struct DensityGrid {
 /// @throws std::runtime_error / std::invalid_argument for an element without
 ///         STO-3G data, an `n_basis` that is not the STO-3G AO count of the
 ///         geometry, or invalid sizes.
-DensityGrid eval_density_grid(const std::vector<int>& type_id,
-                              const std::vector<double>& x,
-                              const std::vector<double>& y,
-                              const std::vector<double>& z, const double* P,
-                              int n_basis, int nx, int ny, int nz,
-                              double padding);
+DensityGrid eval_density_grid(const std::vector<int>& type_id, const std::vector<double>& x,
+                              const std::vector<double>& y, const std::vector<double>& z, const double* P, int n_basis,
+                              int nx, int ny, int nz, double padding);
 
 } // namespace cpu
 } // namespace ATV

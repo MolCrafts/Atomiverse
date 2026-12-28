@@ -25,13 +25,13 @@
 using ATV::cpu::Frame;
 using ATV::cpu::load_extxyz;
 
-namespace {
+namespace
+{
 
 // Write `content` to a unique temp file and return its path.
-std::string write_temp(const std::string& tag, const std::string& content) {
-    const std::string path = (std::filesystem::temp_directory_path()
-                              / ("atv_extxyz_" + tag + ".xyz"))
-                                 .string();
+std::string write_temp(const std::string& tag, const std::string& content)
+{
+    const std::string path = (std::filesystem::temp_directory_path() / ("atv_extxyz_" + tag + ".xyz")).string();
     std::ofstream out(path);
     out << content;
     out.close();
@@ -41,7 +41,8 @@ std::string write_temp(const std::string& tag, const std::string& content) {
 } // namespace
 
 // ── small deterministic inline fixture ─────────────────────────────────────
-TEST(Extxyz, LoadExtxyzReadsAtomsBoxAndAtomicNumbers) {
+TEST(Extxyz, LoadExtxyzReadsAtomsBoxAndAtomicNumbers)
+{
     // 3 atoms (O, H, H) in an orthorhombic box via a Lattice= header.
     const std::string xyz = "3\n"
                             "Lattice=\"5.0 0.0 0.0 0.0 6.0 0.0 0.0 0.0 7.0\" "
@@ -68,7 +69,8 @@ TEST(Extxyz, LoadExtxyzReadsAtomsBoxAndAtomicNumbers) {
 }
 
 // ── missing Lattice header throws, no fallback box ─────────────────
-TEST(Extxyz, LoadExtxyzRejectsMissingLattice) {
+TEST(Extxyz, LoadExtxyzRejectsMissingLattice)
+{
     const std::string xyz = "2\n"
                             "Properties=species:S:1:pos:R:3\n"
                             "O 0.0 0.0 0.0\n"
@@ -79,8 +81,8 @@ TEST(Extxyz, LoadExtxyzRejectsMissingLattice) {
     std::remove(path.c_str());
 }
 
-TEST(Extxyz,
-     LoadExtxyzKeepsLatticeVectorsAsBoxColumnsWithoutRotatingPositions) {
+TEST(Extxyz, LoadExtxyzKeepsLatticeVectorsAsBoxColumnsWithoutRotatingPositions)
+{
     const std::string xyz = "1\nLattice=\"4 0 0 1.5 5 0 0.2 0.7 6\" "
                             "Properties=species:S:1:pos:R:3\nH 1.33 1.78 2.4\n";
     const auto path = write_temp("tilted", xyz);
@@ -91,24 +93,21 @@ TEST(Extxyz,
     EXPECT_DOUBLE_EQ(h(1, 0), 0.0);
     EXPECT_DOUBLE_EQ(h(0, 2), 0.2);
     EXPECT_DOUBLE_EQ(h(1, 2), 0.7);
-    const auto frac =
-        frame.box.inv_cell()
-        * ATV::Vec3{frame.span(ATV::kAtom_x)[0], frame.span(ATV::kAtom_y)[0],
-                    frame.span(ATV::kAtom_z)[0]};
+    const auto frac = frame.box.inv_cell() *
+                      ATV::Vec3{frame.span(ATV::kAtom_x)[0], frame.span(ATV::kAtom_y)[0], frame.span(ATV::kAtom_z)[0]};
     EXPECT_NEAR(frac[0], 0.2, 1e-12);
     EXPECT_NEAR(frac[1], 0.3, 1e-12);
     EXPECT_NEAR(frac[2], 0.4, 1e-12);
 }
 
-TEST(Extxyz, LoadExtxyzLabelsSourceUnitsWithoutRescaling) {
-    const auto path =
-        write_temp("units", "1\nLattice=\"5 0 0 0 5 0 0 0 5\" "
-                            "Properties=species:S:1:pos:R:3\nH 1 0 0\n");
+TEST(Extxyz, LoadExtxyzLabelsSourceUnitsWithoutRescaling)
+{
+    const auto path = write_temp("units", "1\nLattice=\"5 0 0 0 5 0 0 0 5\" "
+                                          "Properties=species:S:1:pos:R:3\nH 1 0 0\n");
     auto f = load_extxyz(path, "electronic");
     EXPECT_EQ(ATV::units::frame_profile(f), "electronic");
     EXPECT_DOUBLE_EQ(f.span(ATV::kAtom_x)[0], 1.);
-    EXPECT_NEAR(ATV::units::convert(f, "si").span(ATV::kAtom_x)[0], 1.e-10,
-                1e-24);
+    EXPECT_NEAR(ATV::units::convert(f, "si").span(ATV::kAtom_x)[0], 1.e-10, 1e-24);
     std::remove(path.c_str());
 }
 
@@ -116,16 +115,18 @@ TEST(Extxyz, LoadExtxyzLabelsSourceUnitsWithoutRescaling) {
 //
 // The loader rejects an unreadable path on the C++ side first, so the
 // message names the path in Atomiverse's own wording.
-TEST(Extxyz, LoadExtxyzRejectsMissingPathNamingIt) {
-    const std::string path =
-        (std::filesystem::temp_directory_path() / "atv_no_such_file_extxyz.xyz")
-            .string();
+TEST(Extxyz, LoadExtxyzRejectsMissingPathNamingIt)
+{
+    const std::string path = (std::filesystem::temp_directory_path() / "atv_no_such_file_extxyz.xyz").string();
     ASSERT_FALSE(std::filesystem::exists(path));
 
-    try {
+    try
+    {
         ATV::cpu::load_extxyz(path, "electronic");
         FAIL() << "load_extxyz did not throw on a nonexistent path";
-    } catch (const std::runtime_error& e) {
+    }
+    catch (const std::runtime_error& e)
+    {
         const std::string msg = e.what();
         EXPECT_NE(msg.find("cpu::load_extxyz"), std::string::npos) << msg;
         EXPECT_NE(msg.find("cannot read"), std::string::npos) << msg;
@@ -133,7 +134,8 @@ TEST(Extxyz, LoadExtxyzRejectsMissingPathNamingIt) {
     }
 }
 
-TEST(Extxyz, LoadExtxyzRejectsDirectory) {
+TEST(Extxyz, LoadExtxyzRejectsDirectory)
+{
     const std::string dir = std::filesystem::temp_directory_path().string();
     EXPECT_THROW(ATV::cpu::load_extxyz(dir), std::runtime_error);
 }
@@ -141,20 +143,23 @@ TEST(Extxyz, LoadExtxyzRejectsDirectory) {
 // molpy `read_xyz` returns `Result`, so a parse failure is a
 // `rust::Error` (not a Rust `panic!`, which cxx would turn into an abort),
 // and `load_extxyz` rethrows it as a `std::runtime_error` naming the path.
-TEST(Extxyz, LoadExtxyzRejectsCorruptFileNamingPath) {
-    const auto path = std::filesystem::temp_directory_path()
-                      / ("atv_corrupt_" + std::to_string(::getpid()) + ".xyz");
+TEST(Extxyz, LoadExtxyzRejectsCorruptFileNamingPath)
+{
+    const auto path = std::filesystem::temp_directory_path() / ("atv_corrupt_" + std::to_string(::getpid()) + ".xyz");
     {
         std::ofstream f(path);
         f << "not-a-number\ngarbage garbage\n@@@\n";
     }
     ASSERT_TRUE(std::filesystem::exists(path));
 
-    try {
+    try
+    {
         (void)ATV::cpu::load_extxyz(path.string());
         std::filesystem::remove(path);
         FAIL() << "load_extxyz did not throw on a corrupt file";
-    } catch (const std::runtime_error& e) {
+    }
+    catch (const std::runtime_error& e)
+    {
         const std::string msg = e.what();
         std::filesystem::remove(path);
         // The wrapper must name the operation and the file; the bridge

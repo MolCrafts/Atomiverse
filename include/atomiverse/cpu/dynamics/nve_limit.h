@@ -11,9 +11,12 @@
 #include "atomiverse/cpu/component/integrator.h"
 #include "atomiverse/cpu/component/timestep_protocol.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Velocity Verlet with a per-step displacement (distance) cap.
 ///
@@ -35,7 +38,8 @@ namespace md {
 ///
 /// Bound to `initial_integrate @ 0` and `final_integrate @ 0` --
 /// replaces (do not combine with) `VelocityVerlet`.
-class NVELimit : public cpu::Integrator, public cpu::TimestepProvider {
+class NVELimit : public cpu::Integrator, public cpu::TimestepProvider
+{
   public:
     /// @brief Construct a capped integrator with positive finite parameters.
     /// @param dt Timestep [run time units].
@@ -45,14 +49,13 @@ class NVELimit : public cpu::Integrator, public cpu::TimestepProvider {
     NVELimit(double dt, double xmax);
 
     std::string name() const override { return "nve_limit"; }
-    const cpu::TimestepProvider* as_timestep_provider() const override {
-        return this;
-    }
+    const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @brief Published nuclear timestep [run time units] (the constructor `dt`).
     double timestep() const override { return dt_; }
     /* role via Integrator base */
     /// @brief Write-set: velocity Verlet with a per-step displacement cap.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0)};
     }

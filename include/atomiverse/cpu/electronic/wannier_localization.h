@@ -16,17 +16,20 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV::cpu::electronic {
+namespace ATV::cpu::electronic
+{
 
 /// @brief One pair ±b of the finite-difference star of a k-mesh.
-struct StarVector {
+struct StarVector
+{
     std::array<int, 3> step;      ///< b in mesh steps along the b_i axes.
     std::array<double, 3> b_cart; ///< b, Cartesian [1/Å].
     double weight;                ///< Weight of each of +b and −b [Å²].
 };
 
 /// @brief One link k → k+b. The reverse link is its adjoint and is implied.
-struct WannierLink {
+struct WannierLink
+{
     int from; ///< Index of k.
     int to;   ///< Index of the mesh point equivalent to k+b.
     int star; ///< Index into `WannierMesh::star`.
@@ -43,7 +46,8 @@ struct WannierLink {
 /// the other two members with weight \(-\mathbf e_i\cdot\mathbf e_j\ge0\).
 /// Orthorhombic cells keep the three axis pairs with \(w=1/(2b^2)\), and no
 /// cell needs more than six pairs.
-struct WannierMesh {
+struct WannierMesh
+{
     /// @brief Build the star and find the neighbours.
     /// @param k_frac Fractional k-points of a complete `mesh`³ mesh, any order
     ///        and any common shift (dimensionless).
@@ -51,8 +55,7 @@ struct WannierMesh {
     /// @param cell Lattice vectors as columns [Å].
     /// @throws std::invalid_argument for a singular cell or when `k_frac` is
     ///         not such a mesh.
-    WannierMesh(std::span<const std::array<double, 3>> k_frac, int mesh,
-                const Mat3& cell);
+    WannierMesh(std::span<const std::array<double, 3>> k_frac, int mesh, const Mat3& cell);
 
     /// Star vectors. The steps of the first three form a basis of the mesh.
     std::vector<StarVector> star;
@@ -61,7 +64,8 @@ struct WannierMesh {
 };
 
 /// @brief Centres and spreads of a gauge.
-struct WannierSpread {
+struct WannierSpread
+{
     std::vector<std::array<double, 3>> centers; ///< ⟨r⟩_n [Å].
     std::vector<double> spreads;                ///< ⟨r²⟩_n − |⟨r⟩_n|² [Å²].
     double total = 0;                           ///< Σ_n Ω_n [Å²].
@@ -81,8 +85,7 @@ struct WannierSpread {
 /// @return Centres, spreads and phases.
 /// @throws std::invalid_argument when the number of matrices differs from the
 ///         number of links or they are not square and of one size.
-WannierSpread wannier_spread(const WannierMesh& mesh,
-                             std::span<const linalg::CplxMatrix> overlaps);
+WannierSpread wannier_spread(const WannierMesh& mesh, std::span<const linalg::CplxMatrix> overlaps);
 
 /// @brief Gradient of the total spread (MV Eqs. 46–52).
 ///
@@ -95,17 +98,14 @@ WannierSpread wannier_spread(const WannierMesh& mesh,
 /// @return Anti-Hermitian G(k) [Å²], one matrix per k-point.
 /// @throws std::invalid_argument when a diagonal element vanishes: the spread
 ///         has no derivative there.
-std::vector<linalg::CplxMatrix>
-wannier_gradient(const WannierMesh& mesh,
-                 std::span<const linalg::CplxMatrix> overlaps,
-                 const WannierSpread& spread);
+std::vector<linalg::CplxMatrix> wannier_gradient(const WannierMesh& mesh, std::span<const linalg::CplxMatrix> overlaps,
+                                                 const WannierSpread& spread);
 
 /// @brief Gauge-invariant part Ω_I of the spread [Å²].
 /// @param mesh Links.
 /// @param overlaps Link matrices in any gauge.
 /// @return Ω_I [Å²].
-double wannier_invariant_spread(const WannierMesh& mesh,
-                                std::span<const linalg::CplxMatrix> overlaps);
+double wannier_invariant_spread(const WannierMesh& mesh, std::span<const linalg::CplxMatrix> overlaps);
 
 /// @brief Unitary matrix closest to a projection matrix, \(A(A^\dagger
 ///        A)^{-1/2}\), from the singular value decomposition.
@@ -113,11 +113,11 @@ double wannier_invariant_spread(const WannierMesh& mesh,
 /// @return Unitary matrix.
 /// @throws std::invalid_argument when the trial functions are linearly
 ///         dependent on the bands.
-linalg::CplxMatrix
-unitary_from_projection(const linalg::CplxMatrix& projection);
+linalg::CplxMatrix unitary_from_projection(const linalg::CplxMatrix& projection);
 
 /// @brief Result of `localize_wannier`.
-struct WannierLocalization {
+struct WannierLocalization
+{
     WannierSpread spread;   ///< Centres and spreads at the end.
     double invariant = 0;   ///< Gauge-invariant spread [Å²].
     double identity = 0;    ///< Total spread of the input bands [Å²].
@@ -134,10 +134,7 @@ struct WannierLocalization {
 /// @param step First trial step in units of \(1/(4\sum_{\mathbf b}w_b)\)
 ///        (dimensionless). The accepted step follows from the slope there.
 /// @return Final centres and spreads. `converged` is true for `max_iter == 0`.
-WannierLocalization
-localize_wannier(const WannierMesh& mesh,
-                 std::span<const linalg::CplxMatrix> overlaps,
-                 std::vector<linalg::CplxMatrix> gauge, int max_iter,
-                 double tol, double step);
+WannierLocalization localize_wannier(const WannierMesh& mesh, std::span<const linalg::CplxMatrix> overlaps,
+                                     std::vector<linalg::CplxMatrix> gauge, int max_iter, double tol, double step);
 
 } // namespace ATV::cpu::electronic

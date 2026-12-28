@@ -24,15 +24,23 @@
 
 #include <cstdint>
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Canonical-ensemble (NVT) configuration: velocity-Verlet + a chosen
 ///        thermostat, applied via `MD::set_nvt`.
-struct NVT {
+struct NVT
+{
     /// @brief Thermostat strategy bundled under NVT.
-    enum class Thermostat { NoseHoover, CSVR };
+    enum class Thermostat
+    {
+        NoseHoover,
+        CSVR
+    };
 
     double dt;                            ///< Timestep [fs].
     double T;                             ///< Target temperature [K].
@@ -48,13 +56,11 @@ struct NVT {
 
     /// @brief True when a `T_start → T_stop` ramp over [ramp_first, ramp_last]
     /// is configured.
-    bool has_ramp() const {
-        return T_stop == T_stop /*not NaN*/ && ramp_first >= 0
-               && ramp_last >= 0;
-    }
+    bool has_ramp() const { return T_stop == T_stop /*not NaN*/ && ramp_first >= 0 && ramp_last >= 0; }
 
   private:
-    static constexpr double nan_() {
+    static constexpr double nan_()
+    {
         return __builtin_nan(""); // header-only sentinel; replaced by has_ramp
     }
 };

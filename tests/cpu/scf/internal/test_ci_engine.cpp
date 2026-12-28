@@ -21,13 +21,15 @@
 
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
 
-namespace {
+namespace
+{
 
 namespace scf = ATV::cpu::scf;
 
 // 2-spatial-orbital / 2-electron hand case.
 //   h = [[-1.0, 0.1], [0.1, -0.5]]
-xt::xtensor<double, 2> make_h2() {
+xt::xtensor<double, 2> make_h2()
+{
     xt::xtensor<double, 2> h = xt::zeros<double>({2, 2});
     h(0, 0) = -1.0;
     h(1, 1) = -0.5;
@@ -41,7 +43,8 @@ xt::xtensor<double, 2> make_h2() {
 //   J01 = (00|11) = (11|00) = 0.3
 //   K01 = (01|01) = (10|10) = (01|10) = (10|01) = 0.1
 //   (00|01)&perms = 0.15    (11|01)&perms = 0.05
-xt::xtensor<double, 4> make_g2() {
+xt::xtensor<double, 4> make_g2()
+{
     xt::xtensor<double, 4> g = xt::zeros<double>({2, 2, 2, 2});
     g(0, 0, 0, 0) = 0.6;
     g(1, 1, 1, 1) = 0.5;
@@ -76,16 +79,16 @@ constexpr std::uint64_t kOrb1 = 0b10ull; // one electron in orbital 1
 
 // (a) diagonal element of |0a 0b> (both electrons in orbital 0).
 //     E = v_nuc + 2 h00 + (00|00) = 0.7 - 2.0 + 0.6 = -0.7
-TEST(CiEngine, DiagonalElementMatchesHandComputedGroundDeterminant) {
-    const double e =
-        scf::diagonal_element(kOrb0, kOrb0, make_h2(), make_g2(), kVnuc);
+TEST(CiEngine, DiagonalElementMatchesHandComputedGroundDeterminant)
+{
+    const double e = scf::diagonal_element(kOrb0, kOrb0, make_h2(), make_g2(), kVnuc);
     EXPECT_NEAR(e, -0.7, 1e-12);
 }
 
 // ci_element must dispatch the zero-excitation case to the same value.
-TEST(CiEngine, CiElementDispatchesZeroExcitationToDiagonal) {
-    const double ce = scf::ci_element(kOrb0, kOrb0, kOrb0, kOrb0, make_h2(),
-                                      make_g2(), kVnuc);
+TEST(CiEngine, CiElementDispatchesZeroExcitationToDiagonal)
+{
+    const double ce = scf::ci_element(kOrb0, kOrb0, kOrb0, kOrb0, make_h2(), make_g2(), kVnuc);
     EXPECT_NEAR(ce, -0.7, 1e-12);
 }
 
@@ -94,7 +97,8 @@ TEST(CiEngine, CiElementDispatchesZeroExcitationToDiagonal) {
 //     orbital 1, so the JW parity is -1. Opposite channel empty.
 //     v = h02 + (0 2|1 1) - (0 1|1 2) = 0.1 + 0.4 - 0.2 = 0.3
 //     result = sign(-1) * 0.3 = -0.3
-TEST(CiEngine, SingleElementAppliesJordanWignerSignFlip) {
+TEST(CiEngine, SingleElementAppliesJordanWignerSignFlip)
+{
     xt::xtensor<double, 2> h = xt::zeros<double>({3, 3});
     h(0, 2) = 0.1;
     xt::xtensor<double, 4> g = xt::zeros<double>({3, 3, 3, 3});
@@ -113,40 +117,41 @@ TEST(CiEngine, SingleElementAppliesJordanWignerSignFlip) {
 //     I = |0a 0b>, J = |1a 1b>: both channels excite 0->1. Only the direct
 //     Coulomb term survives; canonical (fci) value is (pa ra|qb sb) =
 //     (0 1|0 1) = g(0,1,0,1) = K01 = 0.1. Both JW signs are +1.
-TEST(CiEngine, CiElementDispatchesOppositeSpinDouble) {
+TEST(CiEngine, CiElementDispatchesOppositeSpinDouble)
+{
     const std::uint64_t ai = kOrb0, bi = kOrb0; // bra I
     const std::uint64_t aj = kOrb1, bj = kOrb1; // ket J
 
-    const double e =
-        scf::ci_element(ai, bi, aj, bj, make_h2(), make_g2(), kVnuc);
+    const double e = scf::ci_element(ai, bi, aj, bj, make_h2(), make_g2(), kVnuc);
     EXPECT_NEAR(e, 0.1, 1e-12);
 }
 
 // The direct evaluator on the same pair pins the canonical g(pa,ra,qb,sb)
 // ordering.
-TEST(CiEngine, OppositeSpinDoubleElementUsesCanonicalIntegralOrder) {
+TEST(CiEngine, OppositeSpinDoubleElementUsesCanonicalIntegralOrder)
+{
     const std::uint64_t ai = kOrb0, bi = kOrb0; // bra I
     const std::uint64_t aj = kOrb1, bj = kOrb1; // ket J
 
-    const double ed =
-        scf::opposite_spin_double_element(ai, aj, bi, bj, make_g2());
+    const double ed = scf::opposite_spin_double_element(ai, aj, bi, bj, make_g2());
     EXPECT_NEAR(ed, 0.1, 1e-12);
 }
 
 // (basics) single alpha excitation with NO sign flip, via ci_element.
 //     I = |0a 0b>, J = |1a 0b>: alpha 0->1, beta spectator in orbital 0.
 //     v = h01 + (0 1|0 0)_opposite = 0.1 + 0.15 = 0.25; JW sign +1.
-TEST(CiEngine, CiElementDispatchesSingleExcitationWithoutSignFlip) {
+TEST(CiEngine, CiElementDispatchesSingleExcitationWithoutSignFlip)
+{
     const std::uint64_t ai = kOrb0, bi = kOrb0;
     const std::uint64_t aj = kOrb1, bj = kOrb0;
 
-    const double e =
-        scf::ci_element(ai, bi, aj, bj, make_h2(), make_g2(), kVnuc);
+    const double e = scf::ci_element(ai, bi, aj, bj, make_h2(), make_g2(), kVnuc);
     EXPECT_NEAR(e, 0.25, 1e-12);
 }
 
 // (d) combinatorics: choose.
-TEST(CiEngine, ChooseCountsCombinations) {
+TEST(CiEngine, ChooseCountsCombinations)
+{
     EXPECT_EQ(scf::choose(4, 2), 6);
     EXPECT_EQ(scf::choose(2, 1), 2);
     EXPECT_EQ(scf::choose(1, 1), 1);
@@ -155,10 +160,12 @@ TEST(CiEngine, ChooseCountsCombinations) {
 }
 
 // (d') combinatorics: enumerate_strings.
-TEST(CiEngine, EnumerateStringsListsAscendingStringsOfFixedPopcount) {
+TEST(CiEngine, EnumerateStringsListsAscendingStringsOfFixedPopcount)
+{
     const std::vector<std::uint64_t> s = scf::enumerate_strings(4, 2);
     ASSERT_EQ(s.size(), static_cast<std::size_t>(6));
-    for (std::size_t i = 0; i < s.size(); ++i) {
+    for (std::size_t i = 0; i < s.size(); ++i)
+    {
         EXPECT_EQ(__builtin_popcountll(s[i]), 2);
         if (i > 0)
             EXPECT_LT(s[i - 1], s[i]); // ascending integer order
@@ -166,7 +173,8 @@ TEST(CiEngine, EnumerateStringsListsAscendingStringsOfFixedPopcount) {
 }
 
 // (e) Jordan-Wigner single-hop parity sign.
-TEST(CiEngine, JwSingleSignCountsOccupiedOrbitalsCrossed) {
+TEST(CiEngine, JwSingleSignCountsOccupiedOrbitalsCrossed)
+{
     // 0 -> 1, nothing occupied strictly between -> +1.
     EXPECT_EQ(scf::jw_single_sign(0b001ull, 0, 1), 1);
     // 0 -> 2 with orbital 1 occupied in the source -> one crossing -> -1.
@@ -177,7 +185,8 @@ TEST(CiEngine, JwSingleSignCountsOccupiedOrbitalsCrossed) {
     EXPECT_EQ(scf::jw_single_sign(0b1011ull, 0, 3), -1);
 }
 
-TEST(CiEngine, CiDimensionChecksCompleteSectorBeforeEnumeration) {
+TEST(CiEngine, CiDimensionChecksCompleteSectorBeforeEnumeration)
+{
     EXPECT_EQ(scf::ci_dimension(7, 4, 4), 1225);
     EXPECT_EQ(scf::ci_dimension(14, 0, 0), 1);
     EXPECT_THROW(scf::ci_dimension(0, 0, 0), std::invalid_argument);
@@ -187,10 +196,10 @@ TEST(CiEngine, CiDimensionChecksCompleteSectorBeforeEnumeration) {
     EXPECT_THROW(scf::ci_dimension(10, 2, 2), std::invalid_argument);
 }
 
-TEST(CiEngine, DenseCiSolveMeasuresNormalizedGroundState) {
+TEST(CiEngine, DenseCiSolveMeasuresNormalizedGroundState)
+{
     scf::CiDiagnostics state;
-    const auto sol =
-        scf::dense_ci_solve(make_h2(), make_g2(), kVnuc, 1, 1, &state);
+    const auto sol = scf::dense_ci_solve(make_h2(), make_g2(), kVnuc, 1, 1, &state);
     EXPECT_EQ(sol.c.size(), 4u);
     EXPECT_LE(state.residual, 1e-10);
     EXPECT_NEAR(state.alpha, 1., 1e-10);
@@ -201,7 +210,8 @@ TEST(CiEngine, DenseCiSolveMeasuresNormalizedGroundState) {
     EXPECT_EQ(state.beta, 2.);
 }
 
-TEST(CiEngine, CiElementAppliesDoubleParityAndRejectsTriples) {
+TEST(CiEngine, CiElementAppliesDoubleParityAndRejectsTriples)
+{
     xt::xtensor<double, 2> h = xt::zeros<double>({5, 5});
     xt::xtensor<double, 4> g = xt::zeros<double>({5, 5, 5, 5});
     // Symmetric pair products (pq|rs) = L_pq L_rs.
@@ -221,9 +231,9 @@ TEST(CiEngine, CiElementAppliesDoubleParityAndRejectsTriples) {
     EXPECT_EQ(scf::ci_element(7, 4, 26, 16, h, g, 0), 0);
 }
 
-TEST(CiEngine, CiMatrixUsesBetaMinorOrderAndSymmetricShiftedEntries) {
-    const auto matrix =
-        scf::ci_matrix({1, 2}, {1, 2}, make_h2(), make_g2(), kVnuc);
+TEST(CiEngine, CiMatrixUsesBetaMinorOrderAndSymmetricShiftedEntries)
+{
+    const auto matrix = scf::ci_matrix({1, 2}, {1, 2}, make_h2(), make_g2(), kVnuc);
     EXPECT_NEAR(matrix(0, 0), -1.4 + kVnuc, 1e-14);
     EXPECT_NEAR(matrix(0, 1), 0.25, 1e-14);
     EXPECT_NEAR(matrix(3, 0), 0.1, 1e-14);
@@ -232,9 +242,11 @@ TEST(CiEngine, CiMatrixUsesBetaMinorOrderAndSymmetricShiftedEntries) {
     EXPECT_EQ(one(1, 1), -0.5);
 }
 
-TEST(CiEngine, MakeRdm12IncludesBothOrdersOfSameSpinSpectator) {
+TEST(CiEngine, MakeRdm12IncludesBothOrdersOfSameSpinSpectator)
+{
     // Single excitation 1 -> 2 with orbital 0 occupied in both determinants.
-    for (bool alpha : {true, false}) {
+    for (bool alpha : {true, false})
+    {
         scf::CiSolution sol;
         sol.alphas = sol.betas = {0};
         (alpha ? sol.alphas : sol.betas) = {3, 5};

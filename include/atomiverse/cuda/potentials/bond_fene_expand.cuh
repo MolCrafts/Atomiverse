@@ -2,13 +2,16 @@
 #include "atomiverse/core/internal/fene_expand.h"
 #include "atomiverse/cuda/component/potential.cuh"
 
-namespace ATV::python {
+namespace ATV::python
+{
 struct FeneExpandBinding;
 }
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 /// @brief Expanded FENE spring and repulsive core at signed r - delta.
-class BondFeneExpand final : public Potential {
+class BondFeneExpand final : public Potential
+{
   public:
     /// @brief Supply one coefficient of each kind per bond type.
     /// @param K Positive stiffness [energy/length²].
@@ -16,9 +19,8 @@ class BondFeneExpand final : public Potential {
     /// @param epsilon Nonnegative core energy [energy].
     /// @param sigma Positive LJ diameter [length].
     /// @param delta Signed radial offset [length].
-    BondFeneExpand(std::vector<double> K, std::vector<double> R0,
-                   std::vector<double> epsilon, std::vector<double> sigma,
-                   std::vector<double> delta);
+    BondFeneExpand(std::vector<double> K, std::vector<double> R0, std::vector<double> epsilon,
+                   std::vector<double> sigma, std::vector<double> delta);
 
     /// @brief Component identifier.
     /// @return The expanded FENE style name.
@@ -26,14 +28,10 @@ class BondFeneExpand final : public Potential {
 
     /// @brief Classify this style for profiling.
     /// @return The bonded category.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::bond;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief Select the rRESPA level.
     /// @return The bond term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::bond;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::bond; }
     /// @brief Evaluate expanded FENE bonds.
     /// @param ctx Current step and requested tallies.
     void launch(const LaunchContext& ctx) override;

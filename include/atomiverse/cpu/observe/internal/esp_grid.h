@@ -7,7 +7,8 @@
 #include <span>
 #include <vector>
 
-namespace ATV::cpu::internal {
+namespace ATV::cpu::internal
+{
 constexpr double kPi = 3.14159265358979323846;
 
 // A single rounding difference can change membership at the Bondi radius.
@@ -15,9 +16,9 @@ constexpr double kPi = 3.14159265358979323846;
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
-    inline double exclusion_distance(const double* probe, const double* site) {
-    const double x = probe[0] - site[0], y = probe[1] - site[1],
-                 z = probe[2] - site[2];
+    inline double exclusion_distance(const double* probe, const double* site)
+{
+    const double x = probe[0] - site[0], y = probe[1] - site[1], z = probe[2] - site[2];
     return std::sqrt(std::fma(z, z, std::fma(y, y, x * x)));
 }
 
@@ -25,8 +26,10 @@ __host__ __device__
 /// @param Z Atomic number. @return Radius [Å].
 /// @throws std::invalid_argument for elements outside the table (no
 ///         fallback values).
-inline double bondi_radius(int Z) {
-    switch (Z) {
+inline double bondi_radius(int Z)
+{
+    switch (Z)
+    {
     case 1:
         return 1.20;
     case 2:
@@ -50,17 +53,17 @@ inline double bondi_radius(int Z) {
     case 35:
         return 1.85;
     default:
-        throw std::invalid_argument(
-            "esp_charges: no Bondi vdW radius tabulated for Z="
-            + std::to_string(Z));
+        throw std::invalid_argument("esp_charges: no Bondi vdW radius tabulated for Z=" + std::to_string(Z));
     }
 }
 
-struct EspSites {
+struct EspSites
+{
     std::vector<std::array<double, 3>> pos_ang;
     std::vector<int> z;
 
-    explicit EspSites(const Frame& frame) {
+    explicit EspSites(const Frame& frame)
+    {
         const auto source = esp_data_units(frame);
         const auto native = units::PhysicalUnits::from_style("electronic");
         const units::Conversion length(source.length(), native.length());
@@ -71,41 +74,43 @@ struct EspSites {
         const auto type = frame.span(kAtom_atomic_number);
         pos_ang.resize(static_cast<std::size_t>(natm));
         z.resize(static_cast<std::size_t>(natm));
-        for (int i = 0; i < natm; ++i) {
+        for (int i = 0; i < natm; ++i)
+        {
             auto& position = pos_ang[static_cast<std::size_t>(i)];
             position = {length(x[i]), length(y[i]), length(zc[i])};
             for (double coordinate : position)
                 if (!std::isfinite(coordinate))
-                    throw std::invalid_argument(
-                        "esp_charges: coordinates must be finite");
+                    throw std::invalid_argument("esp_charges: coordinates must be finite");
             z[static_cast<std::size_t>(i)] = static_cast<int>(type[i]);
         }
     }
 };
 
-inline void grid_to_frame_units(std::span<std::array<double, 3>> points,
-                                const Frame& frame) {
-    const units::Conversion length(
-        units::PhysicalUnits::from_style("electronic").length(),
-        esp_data_units(frame).length());
+inline void grid_to_frame_units(std::span<std::array<double, 3>> points, const Frame& frame)
+{
+    const units::Conversion length(units::PhysicalUnits::from_style("electronic").length(),
+                                   esp_data_units(frame).length());
     for (auto& point : points)
         for (auto& value : point)
             value = length(value);
 }
 
-inline int mk_count(double density, double r) {
+inline int mk_count(double density, double r)
+{
     const double count = std::ceil(density * 4.0 * kPi * r * r);
     if (!std::isfinite(count) || count > std::numeric_limits<int>::max())
         throw std::invalid_argument("MK grid exceeds index range");
     return count > 0 ? int(count) : 0;
 }
-struct MkDirection {
+struct MkDirection
+{
     double rho, cosine, sine, z;
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        void project(double radius, const double* center, double* point) const {
+        void project(double radius, const double* center, double* point) const
+    {
         const double radial = radius * rho;
         point[0] = std::fma(radial, cosine, center[0]);
         point[1] = std::fma(radial, sine, center[1]);
@@ -115,13 +120,12 @@ struct MkDirection {
 // Compile the spiral once so host contraction flags in CUDA translation
 // units cannot change the last bit of the radial component.
 MkDirection mk_direction(int k, int n);
-inline void check_chelpg(int atoms, double spacing_ang, double band_ang) {
+inline void check_chelpg(int atoms, double spacing_ang, double band_ang)
+{
     if (!atoms)
         throw std::invalid_argument("CHELPG grid requires at least one atom");
-    if (!std::isfinite(spacing_ang) || spacing_ang <= 0.0
-        || !std::isfinite(band_ang) || band_ang < 0.0)
-        throw std::invalid_argument(
-            "CHELPG grid requires finite positive spacing and finite "
-            "nonnegative padding");
+    if (!std::isfinite(spacing_ang) || spacing_ang <= 0.0 || !std::isfinite(band_ang) || band_ang < 0.0)
+        throw std::invalid_argument("CHELPG grid requires finite positive spacing and finite "
+                                    "nonnegative padding");
 }
 } // namespace ATV::cpu::internal

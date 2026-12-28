@@ -16,7 +16,8 @@
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/minao.h"
 
-namespace {
+namespace
+{
 
 using namespace ATV;
 
@@ -25,30 +26,18 @@ using namespace ATV;
 // H2O / STO-3G / PySCF init_guess_by_minao, nao=7, nelec=10
 // Geometry: O 0 0 0.117; H 0 0.757 -0.468; H 0 -0.757 -0.468 (Angstrom)
 static const double H2O_MINAO_DM[7 * 7] = {
-    2.11337908197014590e+00,  -4.79973766292214721e-01,
-    0.00000000000000000e+00,  -3.25724055672623365e-18,
-    -1.76517547519777634e-02, -1.69434453890347815e-02,
-    -1.69434453890347746e-02, -4.79973766292214721e-01,
-    2.05156201076023414e+00,  0.00000000000000000e+00,
-    6.90712900417109329e-18,  9.19363602614738790e-02,
-    3.93967419847204292e-02,  3.93967419847203390e-02,
-    0.00000000000000000e+00,  0.00000000000000000e+00,
-    1.29010579746254650e+00,  0.00000000000000000e+00,
-    0.00000000000000000e+00,  0.00000000000000000e+00,
-    0.00000000000000000e+00,  -3.25724055672623365e-18,
-    6.90712900417109329e-18,  0.00000000000000000e+00,
-    1.13826807948742537e+00,  -3.54622531772069584e-19,
-    1.16370105856916359e-01,  -1.16370105856916248e-01,
-    -1.76517547519777634e-02, 9.19363602614738790e-02,
-    0.00000000000000000e+00,  -3.50546714664272751e-19,
-    1.21567531267627538e+00,  -5.56297267828068584e-02,
-    -5.56297267828067821e-02, -1.69434453890347850e-02,
-    3.93967419847204292e-02,  0.00000000000000000e+00,
-    1.16370105856916359e-01,  -5.56297267828068723e-02,
-    9.86470128487628162e-01,  7.23924063198283785e-02,
-    -1.69434453890347780e-02, 3.93967419847203321e-02,
-    0.00000000000000000e+00,  -1.16370105856916248e-01,
-    -5.56297267828067959e-02, 7.23924063198283785e-02,
+    2.11337908197014590e+00,  -4.79973766292214721e-01, 0.00000000000000000e+00,  -3.25724055672623365e-18,
+    -1.76517547519777634e-02, -1.69434453890347815e-02, -1.69434453890347746e-02, -4.79973766292214721e-01,
+    2.05156201076023414e+00,  0.00000000000000000e+00,  6.90712900417109329e-18,  9.19363602614738790e-02,
+    3.93967419847204292e-02,  3.93967419847203390e-02,  0.00000000000000000e+00,  0.00000000000000000e+00,
+    1.29010579746254650e+00,  0.00000000000000000e+00,  0.00000000000000000e+00,  0.00000000000000000e+00,
+    0.00000000000000000e+00,  -3.25724055672623365e-18, 6.90712900417109329e-18,  0.00000000000000000e+00,
+    1.13826807948742537e+00,  -3.54622531772069584e-19, 1.16370105856916359e-01,  -1.16370105856916248e-01,
+    -1.76517547519777634e-02, 9.19363602614738790e-02,  0.00000000000000000e+00,  -3.50546714664272751e-19,
+    1.21567531267627538e+00,  -5.56297267828068584e-02, -5.56297267828067821e-02, -1.69434453890347850e-02,
+    3.93967419847204292e-02,  0.00000000000000000e+00,  1.16370105856916359e-01,  -5.56297267828068723e-02,
+    9.86470128487628162e-01,  7.23924063198283785e-02,  -1.69434453890347780e-02, 3.93967419847203321e-02,
+    0.00000000000000000e+00,  -1.16370105856916248e-01, -5.56297267828067959e-02, 7.23924063198283785e-02,
     9.86470128487628828e-01,
 };
 static constexpr double H2O_MINAO_TRACE = 9.86089710122942620e+00;
@@ -56,51 +45,32 @@ static constexpr double H2O_MINAO_TRACE = 9.86089710122942620e+00;
 // CH4 / STO-3G / PySCF init_guess_by_minao, nao=9, nelec=10
 // Geometry: C 0 0 0; H at ±0.629 each combination (Angstrom)
 static const double CH4_MINAO_DM[9 * 9] = {
-    2.11881898331868035e+00,  -4.71498063649311405e-01,
-    7.76018496297429315e-19,  -1.06874778891259517e-18,
-    1.46497343698701572e-18,  -2.14732383218545660e-02,
-    -2.14732383218545521e-02, -2.14732383218545764e-02,
-    -2.14732383218545382e-02, -4.71498063649311405e-01,
-    1.93810436639397121e+00,  3.90814465962203740e-18,
-    3.76258571071290647e-18,  -5.61286487105243488e-18,
-    6.08393680905694109e-02,  6.08393680905693068e-02,
-    6.08393680905694040e-02,  6.08393680905693068e-02,
-    7.76018496297429315e-19,  3.90814465962203740e-18,
-    5.88287600764368035e-01,  -2.96809870482496723e-18,
-    1.30255307032860228e-18,  3.44195617599802398e-02,
-    -3.44195617599800802e-02, -3.44195617599801773e-02,
-    3.44195617599801773e-02,  -1.06874778891259517e-18,
-    3.76258571071290647e-18,  -2.96809870482496723e-18,
-    5.88287600764368035e-01,  1.61462840001520809e-18,
-    3.44195617599802259e-02,  -3.44195617599801218e-02,
-    3.44195617599801842e-02,  -3.44195617599801704e-02,
-    1.46497343698701572e-18,  -5.61286487105243488e-18,
-    1.30255307032860228e-18,  1.61462840001520809e-18,
-    5.88287600764368035e-01,  3.44195617599802189e-02,
-    3.44195617599801218e-02,  -3.44195617599801357e-02,
-    -3.44195617599801565e-02, -2.14732383218545660e-02,
-    6.08393680905694109e-02,  3.44195617599802398e-02,
-    3.44195617599802259e-02,  3.44195617599802120e-02,
-    9.46041389345102179e-01,  4.85403354477363727e-02,
-    4.85403354477362756e-02,  4.85403354477363658e-02,
-    -2.14732383218545521e-02, 6.08393680905693068e-02,
-    -3.44195617599800732e-02, -3.44195617599801149e-02,
-    3.44195617599801218e-02,  4.85403354477363727e-02,
-    9.46041389345102512e-01,  4.85403354477363588e-02,
-    4.85403354477362617e-02,  -2.14732383218545764e-02,
-    6.08393680905694040e-02,  -3.44195617599801773e-02,
-    3.44195617599801773e-02,  -3.44195617599801357e-02,
-    4.85403354477362756e-02,  4.85403354477363588e-02,
-    9.46041389345102401e-01,  4.85403354477363380e-02,
-    -2.14732383218545382e-02, 6.08393680905693068e-02,
-    3.44195617599801773e-02,  -3.44195617599801773e-02,
-    -3.44195617599801565e-02, 4.85403354477363658e-02,
-    4.85403354477362617e-02,  4.85403354477363380e-02,
+    2.11881898331868035e+00,  -4.71498063649311405e-01, 7.76018496297429315e-19,  -1.06874778891259517e-18,
+    1.46497343698701572e-18,  -2.14732383218545660e-02, -2.14732383218545521e-02, -2.14732383218545764e-02,
+    -2.14732383218545382e-02, -4.71498063649311405e-01, 1.93810436639397121e+00,  3.90814465962203740e-18,
+    3.76258571071290647e-18,  -5.61286487105243488e-18, 6.08393680905694109e-02,  6.08393680905693068e-02,
+    6.08393680905694040e-02,  6.08393680905693068e-02,  7.76018496297429315e-19,  3.90814465962203740e-18,
+    5.88287600764368035e-01,  -2.96809870482496723e-18, 1.30255307032860228e-18,  3.44195617599802398e-02,
+    -3.44195617599800802e-02, -3.44195617599801773e-02, 3.44195617599801773e-02,  -1.06874778891259517e-18,
+    3.76258571071290647e-18,  -2.96809870482496723e-18, 5.88287600764368035e-01,  1.61462840001520809e-18,
+    3.44195617599802259e-02,  -3.44195617599801218e-02, 3.44195617599801842e-02,  -3.44195617599801704e-02,
+    1.46497343698701572e-18,  -5.61286487105243488e-18, 1.30255307032860228e-18,  1.61462840001520809e-18,
+    5.88287600764368035e-01,  3.44195617599802189e-02,  3.44195617599801218e-02,  -3.44195617599801357e-02,
+    -3.44195617599801565e-02, -2.14732383218545660e-02, 6.08393680905694109e-02,  3.44195617599802398e-02,
+    3.44195617599802259e-02,  3.44195617599802120e-02,  9.46041389345102179e-01,  4.85403354477363727e-02,
+    4.85403354477362756e-02,  4.85403354477363658e-02,  -2.14732383218545521e-02, 6.08393680905693068e-02,
+    -3.44195617599800732e-02, -3.44195617599801149e-02, 3.44195617599801218e-02,  4.85403354477363727e-02,
+    9.46041389345102512e-01,  4.85403354477363588e-02,  4.85403354477362617e-02,  -2.14732383218545764e-02,
+    6.08393680905694040e-02,  -3.44195617599801773e-02, 3.44195617599801773e-02,  -3.44195617599801357e-02,
+    4.85403354477362756e-02,  4.85403354477363588e-02,  9.46041389345102401e-01,  4.85403354477363380e-02,
+    -2.14732383218545382e-02, 6.08393680905693068e-02,  3.44195617599801773e-02,  -3.44195617599801773e-02,
+    -3.44195617599801565e-02, 4.85403354477363658e-02,  4.85403354477362617e-02,  4.85403354477363380e-02,
     9.46041389345102401e-01,
 };
 static constexpr double CH4_MINAO_TRACE = 9.92172150763174443e+00;
 
-cpu::Frame make_water() {
+cpu::Frame make_water()
+{
     cpu::Frame f(3);
     // O 0 0 0.117; H 0 0.757 -0.468; H 0 -0.757 -0.468
     f.span(ATV::kAtom_x)[0] = 0.0;
@@ -119,7 +89,8 @@ cpu::Frame make_water() {
     return f;
 }
 
-cpu::Frame make_methane() {
+cpu::Frame make_methane()
+{
     cpu::Frame f(5);
     // C 0 0 0; H at ±0.629 tetrahedral positions
     f.span(ATV::kAtom_x)[0] = 0.0;
@@ -147,11 +118,12 @@ cpu::Frame make_methane() {
 }
 
 // Compare an atomiverse density to a PySCF reference to the given tolerance.
-void expect_matches_pyscf(const cpu::scf::RealMatrix& atv, const double* ref,
-                          int n, double tol) {
+void expect_matches_pyscf(const cpu::scf::RealMatrix& atv, const double* ref, int n, double tol)
+{
     double max_diff = 0.0;
     for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) {
+        for (int j = 0; j < n; ++j)
+        {
             ASSERT_TRUE(std::isfinite(atv(i, j)));
             double d = std::abs(atv(i, j) - ref[i * n + j]);
             if (d > max_diff)
@@ -163,17 +135,18 @@ void expect_matches_pyscf(const cpu::scf::RealMatrix& atv, const double* ref,
 } // namespace
 
 // H2O (7 AOs) and CH4 (9 AOs) / STO-3G: element-wise to 1e-6 and Tr(PS).
-TEST(Minao, BuildMinaoDensityMatchesPyscf) {
+TEST(Minao, BuildMinaoDensityMatchesPyscf)
+{
     {
         // PySCF 2.15.1, spherical water.
-        const cpu::scf::internal::IntegralWorkspace pack{
-            make_water(), cpu::scf::BasisSet::Def2SVP, 0, false};
+        const cpu::scf::internal::IntegralWorkspace pack{make_water(), cpu::scf::BasisSet::Def2SVP, 0, false};
         ASSERT_TRUE(cpu::scf::minao_supported(pack, nullptr, true));
         const auto density = cpu::scf::build_minao_density(pack);
         EXPECT_NEAR(xt::sum(density * pack.S)(), 9.986265399988273, 1e-9);
     }
     // PySCF 2.15.1.
-    struct Pin {
+    struct Pin
+    {
         int z;
         double distance;
         double trace;
@@ -256,17 +229,18 @@ TEST(Minao, BuildMinaoDensityMatchesPyscf) {
         }, 8},
     };
     // clang-format on
-    for (const auto& pin : pins) {
+    for (const auto& pin : pins)
+    {
         SCOPED_TRACE(pin.z);
         cpu::Frame frame(pin.distance ? 2 : 1);
         frame.span(kAtom_atomic_number)[0] = pin.z;
-        if (pin.distance) {
+        if (pin.distance)
+        {
             frame.span(kAtom_atomic_number)[1] = pin.second_z;
             frame.span(kAtom_z)[1] = pin.distance;
         }
         const int charge = pin.z == 2 && pin.distance ? 1 : 0;
-        const cpu::scf::internal::IntegralWorkspace pack{
-            frame, cpu::scf::BasisSet::STO3G, charge};
+        const cpu::scf::internal::IntegralWorkspace pack{frame, cpu::scf::BasisSet::STO3G, charge};
         ASSERT_TRUE(cpu::scf::minao_supported(pack));
         const auto density = cpu::scf::build_minao_density(pack);
         ASSERT_EQ(density.size(), pin.density.size());
@@ -276,27 +250,25 @@ TEST(Minao, BuildMinaoDensityMatchesPyscf) {
         for (int i = 0; i < pack.n_basis; ++i)
             for (int j = 0; j < pack.n_basis; ++j)
                 normalized(i, j) *= std::sqrt(pack.S(i, i) * pack.S(j, j));
-        expect_matches_pyscf(normalized, pin.density.data(), pack.n_basis,
-                             1e-9);
+        expect_matches_pyscf(normalized, pin.density.data(), pack.n_basis, 1e-9);
         EXPECT_NEAR(xt::sum(density * pack.S)(), pin.trace, 1e-9);
         for (int i = 0; i < pack.n_basis; ++i)
             for (int j = 0; j < i; ++j)
                 EXPECT_NEAR(density(i, j), density(j, i), 1e-14);
     }
     // PySCF 2.15.1 minao-second-row pins, Cartesian 6-31G.
-    struct AtomicPin {
+    struct AtomicPin
+    {
         int z;
         double trace, first, last;
     };
-    for (const auto& pin : {AtomicPin{11, 10.99943909491162, 2.1136669423210215,
-                                      6.0217960155632415e-06},
-                            AtomicPin{17, 16.994691656270504, 2.165036718040385,
-                                      0.2716060220217136}}) {
+    for (const auto& pin : {AtomicPin{11, 10.99943909491162, 2.1136669423210215, 6.0217960155632415e-06},
+                            AtomicPin{17, 16.994691656270504, 2.165036718040385, 0.2716060220217136}})
+    {
         SCOPED_TRACE(pin.z);
         cpu::Frame frame(1);
         frame.span(kAtom_atomic_number)[0] = pin.z;
-        const cpu::scf::internal::IntegralWorkspace pack{
-            frame, cpu::scf::BasisSet::Pople631G, 0, false};
+        const cpu::scf::internal::IntegralWorkspace pack{frame, cpu::scf::BasisSet::Pople631G, 0, false};
         ASSERT_TRUE(cpu::scf::minao_supported(pack));
         const auto density = cpu::scf::build_minao_density(pack);
         ASSERT_EQ(pack.n_basis, 13);
@@ -306,9 +278,8 @@ TEST(Minao, BuildMinaoDensityMatchesPyscf) {
     }
     {
         auto frame = make_water();
-        auto integrals = cpu::scf::internal::IntegralWorkspace{
-            frame, cpu::scf::BasisSet::STO3G, 0,
-            /*compute_eri=*/false};
+        auto integrals = cpu::scf::internal::IntegralWorkspace{frame, cpu::scf::BasisSet::STO3G, 0,
+                                                               /*compute_eri=*/false};
         auto P = cpu::scf::build_minao_density(integrals);
 
         ASSERT_EQ(P.shape(0), 7u);
@@ -320,9 +291,8 @@ TEST(Minao, BuildMinaoDensityMatchesPyscf) {
     }
     {
         auto frame = make_methane();
-        auto integrals = cpu::scf::internal::IntegralWorkspace{
-            frame, cpu::scf::BasisSet::STO3G, 0,
-            /*compute_eri=*/false};
+        auto integrals = cpu::scf::internal::IntegralWorkspace{frame, cpu::scf::BasisSet::STO3G, 0,
+                                                               /*compute_eri=*/false};
         auto P = cpu::scf::build_minao_density(integrals);
 
         ASSERT_EQ(P.shape(0), 9u);
@@ -334,35 +304,34 @@ TEST(Minao, BuildMinaoDensityMatchesPyscf) {
     }
 }
 
-TEST(Minao, BuildMinaoDensityIsSymmetric) {
-    auto integrals = cpu::scf::internal::IntegralWorkspace{
-        make_water(), cpu::scf::BasisSet::STO3G, 0, false};
+TEST(Minao, BuildMinaoDensityIsSymmetric)
+{
+    auto integrals = cpu::scf::internal::IntegralWorkspace{make_water(), cpu::scf::BasisSet::STO3G, 0, false};
     auto P = cpu::scf::build_minao_density(integrals);
     for (int i = 0; i < static_cast<int>(P.shape(0)); ++i)
         for (int j = 0; j < i; ++j)
             EXPECT_NEAR(P(i, j), P(j, i), 1e-14);
 }
 
-TEST(Minao, MinaoSupportedAcceptsWater) {
+TEST(Minao, MinaoSupportedAcceptsWater)
+{
     auto frame_h2o = make_water();
-    auto integrals_h2o = cpu::scf::internal::IntegralWorkspace{
-        frame_h2o, cpu::scf::BasisSet::STO3G, 0, false};
+    auto integrals_h2o = cpu::scf::internal::IntegralWorkspace{frame_h2o, cpu::scf::BasisSet::STO3G, 0, false};
     EXPECT_TRUE(cpu::scf::minao_supported(integrals_h2o));
 }
 
-TEST(Minao, MinaoSupportedRejectsMissingDataAndUnsupportedPacks) {
+TEST(Minao, MinaoSupportedRejectsMissingDataAndUnsupportedPacks)
+{
     using namespace cpu::scf;
     cpu::Frame frame(1);
     frame.span(kAtom_atomic_number)[0] = 18;
-    const cpu::scf::internal::IntegralWorkspace argon{frame,
-                                                      BasisSet::Pople631G};
+    const cpu::scf::internal::IntegralWorkspace argon{frame, BasisSet::Pople631G};
     int missing_z = 0;
     EXPECT_FALSE(minao_supported(argon, &missing_z));
     EXPECT_EQ(missing_z, 18);
     EXPECT_THROW(build_minao_density(argon), std::runtime_error);
     const auto water = make_water();
-    const cpu::scf::internal::IntegralWorkspace spherical{water,
-                                                          BasisSet::Def2SVP};
+    const cpu::scf::internal::IntegralWorkspace spherical{water, BasisSet::Def2SVP};
     EXPECT_FALSE(minao_supported(spherical, &missing_z));
     EXPECT_EQ(missing_z, 0);
     cpu::scf::internal::IntegralWorkspace ecp{water, BasisSet::STO3G};
@@ -372,41 +341,39 @@ TEST(Minao, MinaoSupportedRejectsMissingDataAndUnsupportedPacks) {
     EXPECT_EQ(missing_z, 0);
 }
 
-TEST(Minao, BuildMinaoDensityProjectsIntoSphericalMetric) {
+TEST(Minao, BuildMinaoDensityProjectsIntoSphericalMetric)
+{
     using namespace cpu::scf;
-    const cpu::scf::internal::IntegralWorkspace pack{make_water(),
-                                                     BasisSet::Def2SVP};
+    const cpu::scf::internal::IntegralWorkspace pack{make_water(), BasisSet::Def2SVP};
     ASSERT_TRUE(pack.spherical());
     ASSERT_TRUE(minao_supported(pack, nullptr, true));
     const auto density = build_minao_density(pack);
     ASSERT_EQ(density.shape(), pack.S.shape());
     // PySCF 2.15.1 scf.hf.init_guess_by_minao, spherical def2-SVP water.
     EXPECT_NEAR(xt::sum(density * pack.S)(), 9.986265399988273, 1e-6);
-    EXPECT_NEAR(std::sqrt(xt::sum(density * density)()), 3.1506766448927674,
-                1e-6);
+    EXPECT_NEAR(std::sqrt(xt::sum(density * density)()), 3.1506766448927674, 1e-6);
 }
 
-TEST(Minao, BuildMinaoDensityRejectsSingularOverlap) {
-    cpu::scf::internal::IntegralWorkspace pack{make_water(),
-                                               cpu::scf::BasisSet::STO3G};
+TEST(Minao, BuildMinaoDensityRejectsSingularOverlap)
+{
+    cpu::scf::internal::IntegralWorkspace pack{make_water(), cpu::scf::BasisSet::STO3G};
     pack.S.fill(0);
     EXPECT_THROW(cpu::scf::build_minao_density(pack), std::runtime_error);
 }
 
-TEST(Minao, BuildMinaoDensityOmitsGhostOccupations) {
+TEST(Minao, BuildMinaoDensityOmitsGhostOccupations)
+{
     cpu::Frame frame(2);
     frame.span(kAtom_atomic_number)[0] = 2;
     frame.span(kAtom_atomic_number)[1] = 1;
     frame.span(kAtom_z)[1] = 0.77;
-    const cpu::scf::internal::IntegralWorkspace pack{
-        frame, cpu::scf::BasisSet::STO3G, 0, false, {}, {1}};
+    const cpu::scf::internal::IntegralWorkspace pack{frame, cpu::scf::BasisSet::STO3G, 0, false, {}, {1}};
     ASSERT_TRUE(cpu::scf::minao_supported(pack));
     const auto p = cpu::scf::build_minao_density(pack);
     // Only the He column remains, hence a rank-one density on two AOs.
     EXPECT_NEAR(p(0, 0) * p(1, 1), p(0, 1) * p(1, 0), 1e-14);
     EXPECT_GT(xt::sum(p * pack.S)(), 1.9);
     EXPECT_LT(xt::sum(p * pack.S)(), 2.0);
-    const cpu::scf::internal::IntegralWorkspace ghosts{
-        frame, cpu::scf::BasisSet::STO3G, 0, false, {}, {0, 1}};
+    const cpu::scf::internal::IntegralWorkspace ghosts{frame, cpu::scf::BasisSet::STO3G, 0, false, {}, {0, 1}};
     EXPECT_EQ(xt::sum(xt::abs(cpu::scf::build_minao_density(ghosts)))(), 0);
 }

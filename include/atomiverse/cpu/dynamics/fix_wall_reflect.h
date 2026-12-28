@@ -4,12 +4,14 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV::cpu::md {
+namespace ATV::cpu::md
+{
 
 /// @brief Reflect all owned atoms across one fixed plane after the Verlet drift.
 /// Register faces in the desired order. Each acts once per step, only on
 /// strict crossings. The normal axis must be nonperiodic.
-class FixWallReflect final : public Component {
+class FixWallReflect final : public Component
+{
   public:
     /// @brief Define one specular boundary in run units.
     /// @param axis Normal dimension (0=x, 1=y, 2=z).
@@ -26,12 +28,11 @@ class FixWallReflect final : public Component {
 
     /// @brief Account for the reflection as a fix.
     /// @return Modify profile category.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     /// @brief Schedule before neighbor and force processing.
     /// @return MD post-integrate binding.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_integrate, 0)};
     }
     /// @brief Reject a periodic wall normal.

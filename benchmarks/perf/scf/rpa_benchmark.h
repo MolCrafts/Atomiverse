@@ -3,8 +3,10 @@
 #include "water_chain.h"
 #include <numeric>
 
-namespace atv_perf {
-void measure_rpa(Session& s, auto& hf, const auto& rpa) {
+namespace atv_perf
+{
+void measure_rpa(Session& s, auto& hf, const auto& rpa)
+{
     const int waters = s.size(4);
     if (waters < 1 || waters > 32)
         throw UsageError("--size must be in [1, 32]");
@@ -14,7 +16,8 @@ void measure_rpa(Session& s, auto& hf, const auto& rpa) {
     if (response)
         hf.calc_energy(frame);
     auto run = [&] {
-        if (!response) {
+        if (!response)
+        {
             if constexpr (requires { hf.reset_history(); })
                 hf.reset_history();
             hf.calc_energy(frame);
@@ -24,15 +27,13 @@ void measure_rpa(Session& s, auto& hf, const auto& rpa) {
     s.warmup(run);
     s.measure(1, "call", run);
     const auto& roots = last.omega_ha;
-    if (roots.size() != static_cast<std::size_t>(10 * waters * waters)
-        || !std::isfinite(last.e_tot)
-        || !std::is_sorted(roots.begin(), roots.end()) || roots.front() <= 0)
+    if (roots.size() != static_cast<std::size_t>(10 * waters * waters) || !std::isfinite(last.e_tot) ||
+        !std::is_sorted(roots.begin(), roots.end()) || roots.front() <= 0)
         throw std::runtime_error("invalid direct RPA result");
     // Avoid losing low bits in the reference sum of a large spectrum.
     const double sum = std::accumulate(roots.begin(), roots.end(), 0.L);
-    s.check_invariant("plasmon",
-                      std::abs(last.e_corr - 0.5 * (sum - last.tr_A)), 1e-12,
-                      "Ha", "Furche plasmon identity");
+    s.check_invariant("plasmon", std::abs(last.e_corr - 0.5 * (sum - last.tr_A)), 1e-12, "Ha",
+                      "Furche plasmon identity");
     s.metric("occupied", 5 * waters, "count");
     s.metric("virtual", 2 * waters, "count");
     s.metric("nao", 7 * waters, "count");

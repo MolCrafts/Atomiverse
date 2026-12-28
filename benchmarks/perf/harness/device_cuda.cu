@@ -13,21 +13,25 @@
 
 #include "perf.h"
 
-namespace atv_perf::device {
-namespace {
-void check(cudaError_t e, const char* what) {
+namespace atv_perf::device
+{
+namespace
+{
+void check(cudaError_t e, const char* what)
+{
     if (e != cudaSuccess)
-        throw std::runtime_error(std::string(what) + ": "
-                                 + cudaGetErrorString(e));
+        throw std::runtime_error(std::string(what) + ": " + cudaGetErrorString(e));
 }
 
 /// Whether the build carries SASS for compute capability @p cc (e.g. 80):
 /// an entry "80", "80-real" or "80a" of CMAKE_CUDA_ARCHITECTURES. null when
 /// the list is symbolic (native, all, all-major).
-std::string sass_embedded(std::string_view archs, int cc) {
+std::string sass_embedded(std::string_view archs, int cc)
+{
     bool any = false, found = false;
     std::size_t start = 0;
-    while (start < archs.size()) {
+    while (start < archs.size())
+    {
         auto end = archs.find(';', start);
         if (end == std::string_view::npos)
             end = archs.size();
@@ -36,8 +40,7 @@ std::string sass_embedded(std::string_view archs, int cc) {
         if (item.empty())
             continue;
         std::size_t digits = 0;
-        while (digits < item.size() && item[digits] >= '0'
-               && item[digits] <= '9')
+        while (digits < item.size() && item[digits] >= '0' && item[digits] <= '9')
             ++digits;
         if (digits == 0)
             return "null";
@@ -50,7 +53,8 @@ std::string sass_embedded(std::string_view archs, int cc) {
 }
 } // namespace
 
-std::string fingerprint_json(int index, std::string_view archs) {
+std::string fingerprint_json(int index, std::string_view archs)
+{
     int dev = 0, runtime = 0, driver = 0;
     check(cudaGetDevice(&dev), "cudaGetDevice");
     cudaDeviceProp p{};
@@ -62,17 +66,13 @@ std::string fingerprint_json(int index, std::string_view archs) {
     std::snprintf(uuid, sizeof uuid,
                   "GPU-%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-"
                   "%02x%02x%02x%02x%02x%02x",
-                  u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9],
-                  u[10], u[11], u[12], u[13], u[14], u[15]);
+                  u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9], u[10], u[11], u[12], u[13], u[14], u[15]);
     char pci[32];
-    std::snprintf(pci, sizeof pci, "%08x:%02x:%02x.0", p.pciDomainID,
-                  p.pciBusID, p.pciDeviceID);
+    std::snprintf(pci, sizeof pci, "%08x:%02x:%02x.0", p.pciDomainID, p.pciBusID, p.pciDeviceID);
     std::ostringstream o;
-    o << "{\"index\":" << index << ",\"name\":" << json_string(p.name)
-      << ",\"uuid\":" << json_string(uuid)
-      << ",\"pci_bus_id\":" << json_string(pci) << ",\"cc\":\"" << p.major
-      << "." << p.minor << "\",\"sm_count\":" << p.multiProcessorCount
-      << ",\"memory_bytes\":" << p.totalGlobalMem
+    o << "{\"index\":" << index << ",\"name\":" << json_string(p.name) << ",\"uuid\":" << json_string(uuid)
+      << ",\"pci_bus_id\":" << json_string(pci) << ",\"cc\":\"" << p.major << "." << p.minor
+      << "\",\"sm_count\":" << p.multiProcessorCount << ",\"memory_bytes\":" << p.totalGlobalMem
       << ",\"cuda_runtime\":" << runtime << ",\"cuda_driver\":" << driver
       << ",\"sass_embedded\":" << sass_embedded(archs, p.major * 10 + p.minor)
       << ",\"ecc\":" << (p.ECCEnabled ? "true" : "false") << "}";

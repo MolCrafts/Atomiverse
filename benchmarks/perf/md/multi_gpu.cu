@@ -27,15 +27,16 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "twin_tolerance.cuh"
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 
 constexpr int kSide = 4;
-constexpr double kL = 12.0, kCutoff = 5.0, kEps = 0.1, kSigma = 2.0,
-                 kSkin = 2.0;
+constexpr double kL = 12.0, kCutoff = 5.0, kEps = 0.1, kSigma = 2.0, kSkin = 2.0;
 
-cpu::Frame make_bonded_grid() {
+cpu::Frame make_bonded_grid()
+{
     const int n = kSide * kSide * kSide;
     cpu::Frame f(n);
     f.box.set_cell(Mat3::cubic(kL));
@@ -43,7 +44,8 @@ cpu::Frame make_bonded_grid() {
     int idx = 0;
     for (int ix = 0; ix < kSide; ++ix)
         for (int iy = 0; iy < kSide; ++iy)
-            for (int iz = 0; iz < kSide; ++iz) {
+            for (int iz = 0; iz < kSide; ++iz)
+            {
                 f.span(kAtom_x)[idx] = (ix + 0.5) * sp;
                 f.span(kAtom_y)[idx] = (iy + 0.5) * sp;
                 f.span(kAtom_z)[idx] = (iz + 0.5) * sp;
@@ -55,20 +57,17 @@ cpu::Frame make_bonded_grid() {
             }
     // add_bond/add_angle resolve tags through the tag→local map.
     f.rebuild_tag_index(0, f.nlocal());
-    auto tag_of = [](int ix, int iy, int iz) {
-        return (ix * kSide + iy) * kSide + iz;
-    };
+    auto tag_of = [](int ix, int iy, int iz) { return (ix * kSide + iy) * kSide + iz; };
     for (int iy = 0; iy < kSide; ++iy)
-        for (int iz = 0; iz < kSide; ++iz) {
+        for (int iz = 0; iz < kSide; ++iz)
+        {
             for (int ix = 0; ix < kSide - 1; ++ix)
                 f.add_bond(tag_of(ix, iy, iz), tag_of(ix + 1, iy, iz), 0);
             for (int ix = 1; ix < kSide - 1; ++ix)
-                f.add_angle(tag_of(ix - 1, iy, iz), tag_of(ix, iy, iz),
-                            tag_of(ix + 1, iy, iz), 0);
+                f.add_angle(tag_of(ix - 1, iy, iz), tag_of(ix, iy, iz), tag_of(ix + 1, iy, iz), 0);
             for (int ix = 1; ix < kSide - 2; ++ix)
-                f.add_dihedral(tag_of(ix - 1, iy, iz), tag_of(ix, iy, iz),
-                               tag_of(ix + 1, iy, iz), tag_of(ix + 2, iy, iz),
-                               0);
+                f.add_dihedral(tag_of(ix - 1, iy, iz), tag_of(ix, iy, iz), tag_of(ix + 1, iy, iz),
+                               tag_of(ix + 2, iy, iz), 0);
         }
     f.build_special_list();
     return f;
@@ -80,18 +79,16 @@ ATV_PERF_CASE(s, {"md.multi-gpu-force",
                   "two-GPU forward halo + combined LJ/bonded forces",
                   {"lj-bonded"},
                   0.03,
-                  1e-5}) {
+                  1e-5})
+{
     const BigInt iterations = s.steps(100);
     const int gpus = static_cast<int>(s.param_number("gpus", 2));
     int visible = 0;
     ATV_CUDA_CHECK(cudaGetDeviceCount(&visible));
     if (gpus < 1 || visible < gpus)
-        throw UsageError("md.multi-gpu-force: --param gpus="
-                         + std::to_string(gpus)
-                         + " needs that many visible GPUs, found "
-                         + std::to_string(visible));
-    const std::vector<double> K{100.0}, r0{2.0}, aK{50.0},
-        aT{109.5 * 3.14159265358979323846 / 180.0};
+        throw UsageError("md.multi-gpu-force: --param gpus=" + std::to_string(gpus) +
+                         " needs that many visible GPUs, found " + std::to_string(visible));
+    const std::vector<double> K{100.0}, r0{2.0}, aK{50.0}, aT{109.5 * 3.14159265358979323846 / 180.0};
     const std::vector<std::array<double, 5>> dC{{1.0, 0.5, -0.3, 0.2, 0.1}};
     auto g = make_bonded_grid();
 
@@ -121,8 +118,7 @@ ATV_PERF_CASE(s, {"md.multi-gpu-force",
     cpu::Evaluate eval;
     eval.set_units("lj");
     eval.set_neighbor(cpu::md::NeighborList<>{kCutoff, kSkin, 1, 0, true});
-    eval.set_evaluator(
-        cpu::PairLJCut{kEps, kSigma, kCutoff}.set_special_bonds(0.0, 0.0, 0.0));
+    eval.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff}.set_special_bonds(0.0, 0.0, 0.0));
     eval.set_evaluator(cpu::BondHarmonic{K, r0});
     eval.set_evaluator(cpu::AngleHarmonic{aK, aT});
     std::vector<std::vector<double>> dcpu;
@@ -135,14 +131,14 @@ ATV_PERF_CASE(s, {"md.multi-gpu-force",
     // writes by tag; the CPU twin is evaluated on an unsorted copy).
     std::vector<double> by_tag_gpu(3 * g.nlocal()), by_tag_ref(3 * g.nlocal());
     double fmax = 0;
-    for (int i = 0; i < g.nlocal(); ++i) {
+    for (int i = 0; i < g.nlocal(); ++i)
+    {
         const auto tg = static_cast<std::size_t>(gpu.span(kAtom_tag)[i]);
         const auto tr = static_cast<std::size_t>(ref.span(kAtom_tag)[i]);
-        const double fg[3] = {gpu.span(kAtom_fx)[i], gpu.span(kAtom_fy)[i],
-                              gpu.span(kAtom_fz)[i]};
-        const double fr[3] = {ref.span(kAtom_fx)[i], ref.span(kAtom_fy)[i],
-                              ref.span(kAtom_fz)[i]};
-        for (int d = 0; d < 3; ++d) {
+        const double fg[3] = {gpu.span(kAtom_fx)[i], gpu.span(kAtom_fy)[i], gpu.span(kAtom_fz)[i]};
+        const double fr[3] = {ref.span(kAtom_fx)[i], ref.span(kAtom_fy)[i], ref.span(kAtom_fz)[i]};
+        for (int d = 0; d < 3; ++d)
+        {
             by_tag_gpu[3 * tg + d] = fg[d];
             by_tag_ref[3 * tr + d] = fr[d];
             fmax = std::max(fmax, std::abs(fr[d]));
@@ -150,12 +146,10 @@ ATV_PERF_CASE(s, {"md.multi-gpu-force",
     }
     std::size_t worst = 0;
     for (std::size_t k = 0; k < by_tag_gpu.size(); ++k)
-        if (!(std::abs(by_tag_gpu[k] - by_tag_ref[k])
-              <= std::abs(by_tag_gpu[worst] - by_tag_ref[worst])))
+        if (!(std::abs(by_tag_gpu[k] - by_tag_ref[k]) <= std::abs(by_tag_gpu[worst] - by_tag_ref[worst])))
             worst = k;
-    s.check_cpu_twin("max_force", by_tag_gpu[worst], by_tag_ref[worst],
-                     twin::force_rtol() * std::max(fmax, 1.0), 0.0, "eps/sigma",
-                     twin::kWhy);
+    s.check_cpu_twin("max_force", by_tag_gpu[worst], by_tag_ref[worst], twin::force_rtol() * std::max(fmax, 1.0), 0.0,
+                     "eps/sigma", twin::kWhy);
 }
 
 } // namespace

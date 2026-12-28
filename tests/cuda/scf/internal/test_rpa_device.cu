@@ -6,14 +6,17 @@
 #include <thrust/device_vector.h>
 #include <vector>
 
-namespace {
+namespace
+{
 using namespace ATV::cuda::scf;
-class RpaDevice : public testing::Test {
+class RpaDevice : public testing::Test
+{
   protected:
     thrust::device_vector<double> c, eri, eps;
     RpaDevice() : c(9, 0.), eri(81, 0.), eps(3, 0.) {}
     SCFWorkspace ws{};
-    void SetUp() override {
+    void SetUp() override
+    {
         ws.C = c.data().get();
         ws.ERI = eri.data().get();
         ws.eig = eps.data().get();
@@ -24,7 +27,8 @@ class RpaDevice : public testing::Test {
         eri[10] = 0.25;
     }
 };
-TEST_F(RpaDevice, DirectRpaSolvesOnePairAndCoupledOccupiedPairs) {
+TEST_F(RpaDevice, DirectRpaSolvesOnePairAndCoupledOccupiedPairs)
+{
     auto one = internal::direct_rpa(ws, -1.);
     ASSERT_EQ(one.omega_ha.size(), 1u);
     EXPECT_NEAR(one.omega_ha[0], std::sqrt(2.), 1e-13);
@@ -44,7 +48,8 @@ TEST_F(RpaDevice, DirectRpaSolvesOnePairAndCoupledOccupiedPairs) {
     EXPECT_NEAR(two.omega_ha[1], std::sqrt(2.5), 1e-13);
     EXPECT_NEAR(two.tr_A, 3., 1e-13);
 }
-TEST_F(RpaDevice, DirectRpaContractsNonsymmetricCoefficientColumns) {
+TEST_F(RpaDevice, DirectRpaContractsNonsymmetricCoefficientColumns)
+{
     ws.n = 3;
     // C = [e1,e2,e0]. Pair offsets 7 and 1 give K = [[1/4,1/8],[1/8,1/2]].
     c[0] = c[3] = 0.;
@@ -60,20 +65,21 @@ TEST_F(RpaDevice, DirectRpaContractsNonsymmetricCoefficientColumns) {
     EXPECT_NEAR(result.omega_ha[0], std::sqrt(5. - std::sqrt(9.5)), 1e-13);
     EXPECT_NEAR(result.omega_ha[1], std::sqrt(5. + std::sqrt(9.5)), 1e-13);
 }
-TEST_F(RpaDevice, DirectRpaMatchesCpuForUnequalPairStrides) {
+TEST_F(RpaDevice, DirectRpaMatchesCpuForUnequalPairStrides)
+{
     namespace cpu = ATV::cpu::scf;
     // Both pair indices vary. A cyclic permutation exposes a transposed C,
     // and distinct gaps expose a mismatch between the gap and ERI strides.
     constexpr int n = 5;
     cpu::RealMatrix coeff = xt::zeros<double>({n, n});
     std::vector<double> columns(n * n);
-    for (int j = 0; j < n; ++j) {
+    for (int j = 0; j < n; ++j)
+    {
         const int row = (j + 1) % n;
         coeff(row, j) = columns[row + n * j] = 1.;
     }
     const cpu::RealVector energies = {-1., -0.7, -0.2, 0.4, 1.2};
-    const cpu::SlaterDeterminant det{coeff, energies,
-                                     cpu::RealVector{1., 1., 1., 0., 0.}, 3};
+    const cpu::SlaterDeterminant det{coeff, energies, cpu::RealVector{1., 1., 1., 0., 0.}, 3};
     // Symmetric rank-one Coulomb tensor, invariant under axis reversal.
     xt::xtensor<double, 4> ao = xt::zeros<double>({n, n, n, n});
     for (int i = 0; i < n; ++i)
@@ -99,7 +105,8 @@ TEST_F(RpaDevice, DirectRpaMatchesCpuForUnequalPairStrides) {
     EXPECT_NEAR(result.e_corr, reference.e_c, 1e-13);
     EXPECT_NEAR(result.e_tot, -4. + reference.e_c, 1e-13);
 }
-TEST_F(RpaDevice, DirectRpaRejectsUnstableAndNonfiniteResponse) {
+TEST_F(RpaDevice, DirectRpaRejectsUnstableAndNonfiniteResponse)
+{
     eps[1] = 1e-10;
     EXPECT_THROW(internal::direct_rpa(ws, 0.), std::runtime_error);
     eps[1] = 1.;
@@ -110,7 +117,8 @@ TEST_F(RpaDevice, DirectRpaRejectsUnstableAndNonfiniteResponse) {
     eri[10] = std::numeric_limits<double>::infinity();
     EXPECT_THROW(internal::direct_rpa(ws, 0.), std::runtime_error);
 }
-TEST_F(RpaDevice, DirectRpaRejectsInvalidDimensionsBeforeAllocation) {
+TEST_F(RpaDevice, DirectRpaRejectsInvalidDimensionsBeforeAllocation)
+{
     ws.n_occ = 2;
     EXPECT_THROW(internal::direct_rpa(ws, 0.), std::invalid_argument);
     ws.n = 1291;

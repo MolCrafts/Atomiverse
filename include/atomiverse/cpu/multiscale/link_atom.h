@@ -18,17 +18,19 @@
 
 #include "atomiverse/core/precision.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Place a link hydrogen on the QM–MM bond.
 /// @param qx,qy,qz QM host position [Å].
 /// @param mx,my,mz MM partner position [Å].
 /// @param scale Dimensionless scale g (>0).
 /// @param[out] hx,hy,hz Link-H position [Å].
-inline void place_link_hydrogen(double qx, double qy, double qz, double mx,
-                                double my, double mz, double scale, double& hx,
-                                double& hy, double& hz) {
+inline void place_link_hydrogen(double qx, double qy, double qz, double mx, double my, double mz, double scale,
+                                double& hx, double& hy, double& hz)
+{
     hx = qx + scale * (mx - qx);
     hy = qy + scale * (my - qy);
     hz = qz + scale * (mz - qz);
@@ -39,9 +41,9 @@ inline void place_link_hydrogen(double qx, double qy, double qz, double mx,
 /// @param fhx,fhy,fhz Force on the link H from the QM calculation [eV/Å].
 /// @param[in,out] fqx,fqy,fqz Accumulated force on the QM host [eV/Å].
 /// @param[in,out] fmx,fmy,fmz Accumulated force on the MM partner [eV/Å].
-inline void project_link_force(double scale, double fhx, double fhy, double fhz,
-                               double& fqx, double& fqy, double& fqz,
-                               double& fmx, double& fmy, double& fmz) {
+inline void project_link_force(double scale, double fhx, double fhy, double fhz, double& fqx, double& fqy, double& fqz,
+                               double& fmx, double& fmy, double& fmz)
+{
     const double omt = 1.0 - scale;
     fqx += omt * fhx;
     fqy += omt * fhy;

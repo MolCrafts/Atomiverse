@@ -5,33 +5,32 @@
 #include "atomiverse/cuda/observe/internal/polarization.cuh"
 #include <array>
 
-namespace ATV::cuda::md {
-namespace internal {
-struct PolarizationSample {
+namespace ATV::cuda::md
+{
+namespace internal
+{
+struct PolarizationSample
+{
     double mu[3], p[3];
 };
 } // namespace internal
 
 /// @brief End-of-step polarization of owned charges in the current periodic cell.
 /// Accessors report the most recently retrieved sample.
-class ClassicalPolarization : public cuda::Observer {
+class ClassicalPolarization : public cuda::Observer
+{
   public:
     std::string name() const override { return "classical_polarization"; }
     bool graph_capturable() const override { return true; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +50)};
     }
-    void build(const BuildContext& ctx) override {
-        moments_.prepare(ctx, true);
-    }
+    void build(const BuildContext& ctx) override { moments_.prepare(ctx, true); }
     bool supports_input_changes(InputChange) const override { return true; }
-    void invalidate_inputs(InputChange, const BuildContext& ctx) override {
-        moments_.prepare(ctx, true);
-    }
+    void invalidate_inputs(InputChange, const BuildContext& ctx) override { moments_.prepare(ctx, true); }
     void launch(const LaunchContext& ctx) override;
-    void on_retrieve(const BuildContext& ctx) override {
-        moments_.retrieve(ctx);
-    }
+    void on_retrieve(const BuildContext& ctx) override { moments_.retrieve(ctx); }
     void destroy(const DestroyContext& ctx) override { moments_.release(ctx); }
 
     /// @brief Read the x polarization.
@@ -48,7 +47,8 @@ class ClassicalPolarization : public cuda::Observer {
     std::array<double, 3> P() const noexcept { return {Px(), Py(), Pz()}; }
     /// @brief Read the itinerant dipole.
     /// @return Charge times unwrapped distance in run units.
-    std::array<double, 3> dipole() const noexcept {
+    std::array<double, 3> dipole() const noexcept
+    {
         const auto& m = moments_.host.mu;
         return {m[0], m[1], m[2]};
     }

@@ -18,15 +18,19 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/observer.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Classical polarization density \(\mathbf{P}=V^{-1}\sum q\mathbf{r}^{u}\).
 ///
 /// Default binding: `md::Phase::end_of_step` after charge solve / forces.
 /// Read `Px()`, `Py()`, `Pz()` or `P()` after launch [e/Å²].
-class ClassicalPolarization : public Observer {
+class ClassicalPolarization : public Observer
+{
   public:
     ClassicalPolarization() = default;
 
@@ -35,7 +39,8 @@ class ClassicalPolarization : public Observer {
     std::string name() const override { return "classical_polarization"; }
 
     /// @brief Default phase: end of MD step.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +50)};
     }
 

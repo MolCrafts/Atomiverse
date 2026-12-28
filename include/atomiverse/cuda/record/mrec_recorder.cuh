@@ -65,12 +65,15 @@
 #include "atomiverse/cuda/asynchronous/async_consumer.cuh"
 #include "atomiverse/cuda/component/timestep_protocol.cuh"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 class Frame; // fwd -- the worker-side exchange frame
 } // namespace cpu
 
-namespace cuda {
+namespace cuda
+{
 
 /// @brief Append the frozen device state to a `*.mrec` trajectory every
 ///        `freq` steps; frames cross to the host asynchronously, never
@@ -111,7 +114,8 @@ namespace cuda {
 /// **One recorder records one run.** The first committed frame replaces any
 /// store already at the path; after `close()` / teardown the recorder
 /// refuses a new `build()` and any further capture.
-class MrecRecorder : public AsyncRecorder, public TimestepConsumer {
+class MrecRecorder : public AsyncRecorder, public TimestepConsumer
+{
   public:
     /// @brief Construct; nothing touches the device or the filesystem yet.
     /// @param filename     Output store [non-empty, `*.mrec`].
@@ -122,8 +126,7 @@ class MrecRecorder : public AsyncRecorder, public TimestepConsumer {
     ///                     teardown.
     /// @throws std::invalid_argument on an empty path, a path without the
     ///         `.mrec` suffix or `freq < 1`.
-    MrecRecorder(std::string filename, int freq, std::uint64_t flush_every = 0,
-                 bool durable = true);
+    MrecRecorder(std::string filename, int freq, std::uint64_t flush_every = 0, bool durable = true);
     ~MrecRecorder() override;
     /// @brief Movable before `build()` — the driver takes recorders by value.
     MrecRecorder(MrecRecorder&&) noexcept;
@@ -139,15 +142,14 @@ class MrecRecorder : public AsyncRecorder, public TimestepConsumer {
     ///        the end of step index `k` when `(k + 1) % freq == 0`.
     int frequency() const override { return freq_; }
     /// @brief Energy and virial of each recorded step are evaluated.
-    EvaluationDemand demand() const override {
-        return {true, true, freq_, freq_ - 1};
-    }
+    EvaluationDemand demand() const override { return {true, true, freq_, freq_ - 1}; }
     /// @brief Every per-atom column but the static identity.
     CaptureColumns capture_columns() const override;
 
     /// @brief After the step is complete, behind the observers (order +10),
     ///        the same slot as `cpu::MrecRecorder`.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +10)};
     }
 
@@ -182,8 +184,7 @@ class MrecRecorder : public AsyncRecorder, public TimestepConsumer {
     /// @brief Worker-thread sink for one converted frame (rows in tag
     ///        order). Default: `cpu::MrecWriter::append`. Runs off the
     ///        stepping thread; frames arrive in step order.
-    virtual void append_frame(const cpu::Frame& frame, std::int64_t step,
-                              double time, bool has_time);
+    virtual void append_frame(const cpu::Frame& frame, std::int64_t step, double time, bool has_time);
 
     /// @throws std::logic_error after `close()` (one recorder, one run).
     void on_build(const BuildContext& ctx) override;

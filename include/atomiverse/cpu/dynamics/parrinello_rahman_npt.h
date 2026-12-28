@@ -12,9 +12,12 @@
 #include "atomiverse/cpu/component/integrator.h"
 #include "atomiverse/cpu/component/timestep_protocol.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Martyna–Tobias–Klein NPT with full cell-matrix (Parrinello–Rahman) DOFs.
 ///
@@ -41,8 +44,8 @@ namespace md {
 /// References: Parrinello & Rahman, *J. Appl. Phys.* **52**, 7182 (1981);
 /// Martyna, Tobias, Klein, *J. Chem. Phys.* **101**, 4177 (1994);
 /// Shinoda, Shiga, Mikami, *Phys. Rev. B* **69**, 134103 (2004).
-class ParrinelloRahmanNPT : public cpu::Integrator,
-                            public cpu::TimestepProvider {
+class ParrinelloRahmanNPT : public cpu::Integrator, public cpu::TimestepProvider
+{
   public:
     /// @brief Construct a flexible-cell MTK NPT integrator.
     /// @param T_target Target temperature [K].
@@ -54,36 +57,37 @@ class ParrinelloRahmanNPT : public cpu::Integrator,
     /// @param dt       Timestep [fs].
     /// @param W_cell   Optional barostat mass \(W\) [eV·fs²]. If ≤0 (default),
     ///                 uses the MTK mass \((N_f+3)\,kT\,\tau_P^2\).
-    ParrinelloRahmanNPT(double T_target, double P_target, double tau_T,
-                        double tau_P, double dt, double W_cell = -1.0);
+    ParrinelloRahmanNPT(double T_target, double P_target, double tau_T, double tau_P, double dt, double W_cell = -1.0);
 
     /// @brief Optional empirical drag on NHC momenta.
-    ParrinelloRahmanNPT& set_drag(double drag) {
+    ParrinelloRahmanNPT& set_drag(double drag)
+    {
         drag_ = drag;
         return *this;
     }
 
     /// @brief Atom Nosé–Hoover chain length (default 3).
-    ParrinelloRahmanNPT& set_mtchain(int m) {
+    ParrinelloRahmanNPT& set_mtchain(int m)
+    {
         mtchain_ = m;
         return *this;
     }
 
     /// @brief Barostat Nosé–Hoover chain length (default 3).
-    ParrinelloRahmanNPT& set_mpchain(int m) {
+    ParrinelloRahmanNPT& set_mpchain(int m)
+    {
         mpchain_ = m;
         return *this;
     }
 
     bool requires_system_stress() const override { return true; }
     std::string name() const override { return "parrinello_rahman_npt"; }
-    const cpu::TimestepProvider* as_timestep_provider() const override {
-        return this;
-    }
+    const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @brief Published nuclear timestep [fs] (the constructor `dt`).
     double timestep() const override { return dt_; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::end_of_step, -40)};

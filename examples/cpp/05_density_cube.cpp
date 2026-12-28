@@ -19,7 +19,8 @@
 
 using namespace ATV;
 
-int main() {
+int main()
+{
     cpu::Frame frame = examples::h2(0.74);
 
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
@@ -29,8 +30,7 @@ int main() {
     cpu::Evaluate eval;
     eval.set_units("metal");
     eval.on(evaluate::Phase::evaluate).add(std::move(rhf));
-    eval.on(evaluate::Phase::finalize)
-        .add(cpu::recorder::DensityCubeWriter{handle, "h2_density.cube"});
+    eval.on(evaluate::Phase::finalize).add(cpu::recorder::DensityCubeWriter{handle, "h2_density.cube"});
     eval.on(evaluate::Phase::finalize)
         .add(cpu::recorder::OrbitalCubeWriter{handle, "h2_homo.cube",
                                               /*mo_index=*/0});

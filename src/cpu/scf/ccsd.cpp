@@ -14,13 +14,16 @@
 
 #include "atomiverse/cpu/scf/internal/spin_orbital_eri.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
-CCSDSolution spin_orbital_solution(const CcsdSpatialCycle& cycle,
-                                   const xt::xtensor<double, 1>& eps,
-                                   const CCSDResult& ground) {
+CCSDSolution spin_orbital_solution(const CcsdSpatialCycle& cycle, const xt::xtensor<double, 1>& eps,
+                                   const CCSDResult& ground)
+{
     const int n_occ_sp = cycle.no;
     const int n_vir_sp = cycle.nv;
     const int no = 2 * n_occ_sp;
@@ -44,10 +47,8 @@ CCSDSolution spin_orbital_solution(const CcsdSpatialCycle& cycle,
             so.push_back({n_occ_sp + a, spin});
 
     auto g = [&](int p, int q, int r, int s) -> double {
-        return antisym_eri(cycle.eri, so[static_cast<std::size_t>(p)],
-                           so[static_cast<std::size_t>(q)],
-                           so[static_cast<std::size_t>(r)],
-                           so[static_cast<std::size_t>(s)]);
+        return antisym_eri(cycle.eri, so[static_cast<std::size_t>(p)], so[static_cast<std::size_t>(q)],
+                           so[static_cast<std::size_t>(r)], so[static_cast<std::size_t>(s)]);
     };
 
     const std::size_t No = static_cast<std::size_t>(no);
@@ -60,9 +61,12 @@ CCSDSolution spin_orbital_solution(const CcsdSpatialCycle& cycle,
     xt::xtensor<double, 4> vvvv = xt::zeros<double>({Nv, Nv, Nv, Nv});
 
 #pragma omp parallel for collapse(2) schedule(static) if (no * no > 4)
-    for (int p = 0; p < no; ++p) {
-        for (int q = 0; q < no; ++q) {
-            for (int r = 0; r < no; ++r) {
+    for (int p = 0; p < no; ++p)
+    {
+        for (int q = 0; q < no; ++q)
+        {
+            for (int r = 0; r < no; ++r)
+            {
                 for (int s = 0; s < no; ++s)
                     oooo(p, q, r, s) = g(p, q, r, s);
                 for (int s = 0; s < nv; ++s)
@@ -74,8 +78,10 @@ CCSDSolution spin_orbital_solution(const CcsdSpatialCycle& cycle,
         }
     }
 #pragma omp parallel for collapse(2) schedule(static) if (no * nv > 4)
-    for (int p = 0; p < no; ++p) {
-        for (int q = 0; q < nv; ++q) {
+    for (int p = 0; p < no; ++p)
+    {
+        for (int q = 0; q < nv; ++q)
+        {
             for (int r = 0; r < no; ++r)
                 for (int s = 0; s < nv; ++s)
                     ovov(p, q, r, s) = g(p, no + q, r, no + s);
@@ -109,11 +115,13 @@ CCSDSolution spin_orbital_solution(const CcsdSpatialCycle& cycle,
     const auto spin_o = [&](int i) { return i / n_occ_sp; };
     const auto spin_v = [&](int a) { return a / n_vir_sp; };
     for (int i = 0; i < no; ++i)
-        for (int a = 0; a < nv; ++a) {
+        for (int a = 0; a < nv; ++a)
+        {
             if (spin_o(i) == spin_v(a))
                 t1(i, a) = cycle.t1(i % n_occ_sp, a % n_vir_sp);
             for (int j = 0; j < no; ++j)
-                for (int b = 0; b < nv; ++b) {
+                for (int b = 0; b < nv; ++b)
+                {
                     const int I = i % n_occ_sp, J = j % n_occ_sp;
                     const int A = a % n_vir_sp, B = b % n_vir_sp;
                     double value = 0.0;

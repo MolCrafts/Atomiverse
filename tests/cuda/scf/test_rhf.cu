@@ -22,10 +22,12 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 // Water (Å) — same geometry as CPU SCF H2O pins.
-cpu::Frame make_h2o() {
+cpu::Frame make_h2o()
+{
     cpu::Frame frame(3);
     frame.span(kAtom_atomic_number)[0] = 8;
     frame.span(kAtom_x)[0] = double(0);
@@ -49,7 +51,8 @@ cpu::Frame make_h2o() {
 } // anonymous namespace
 
 #ifndef ATV_GPU_HIP
-TEST(RHF, PolarizabilityRejectsEmptyVirtualSpace) {
+TEST(RHF, PolarizabilityRejectsEmptyVirtualSpace)
+{
     auto frame = make_h2o();
     cuda::scf::RHF method{cpu::scf::BasisSet::STO3G, -4};
     EXPECT_THROW(method.polarizability(frame), std::invalid_argument);
@@ -58,17 +61,20 @@ TEST(RHF, PolarizabilityRejectsEmptyVirtualSpace) {
 #endif
 
 // Nested (set_evaluator / on(phase).add) budget is the SCF iteration cap.
-TEST(RHF, DefaultBudgetIsMaxIter) {
+TEST(RHF, DefaultBudgetIsMaxIter)
+{
     cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     EXPECT_EQ(rhf.default_budget(), rhf.max_iter);
 }
 
-TEST(RHF, ProvidesEnergyReturnsTrue) {
+TEST(RHF, ProvidesEnergyReturnsTrue)
+{
     cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     EXPECT_TRUE(rhf.provides_energy());
 }
 
-TEST(RHF, WithGradientTogglesComputeForce) {
+TEST(RHF, WithGradientTogglesComputeForce)
+{
     cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     EXPECT_TRUE(rhf.compute_force);
     rhf.with_gradient(false);
@@ -77,26 +83,32 @@ TEST(RHF, WithGradientTogglesComputeForce) {
     EXPECT_TRUE(rhf.compute_force);
 }
 
-TEST(RHF, RunRejectsSphericalLowdinBeforeIteration) {
+TEST(RHF, RunRejectsSphericalLowdinBeforeIteration)
+{
     auto frame = make_h2o();
     cuda::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP};
     rhf.with_gradient(false).with_lowdin();
-    try {
+    try
+    {
         rhf.calc_energy(frame);
         FAIL() << "expected rejection of spherical AO map";
-    } catch (const std::invalid_argument& e) {
+    }
+    catch (const std::invalid_argument& e)
+    {
         EXPECT_NE(std::string(e.what()).find("lowdin"), std::string::npos);
     }
     EXPECT_THROW(rhf.result_handle(), std::logic_error);
 }
 
-TEST(RHF, RunRejectsOddElectronCount) {
+TEST(RHF, RunRejectsOddElectronCount)
+{
     auto frame = make_h2o();
     cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G, 1};
     EXPECT_THROW(rhf.calc_energy(frame), std::invalid_argument);
 }
 
-TEST(RHF, RunThrowsWithoutConvergence) {
+TEST(RHF, RunThrowsWithoutConvergence)
+{
     auto frame = make_h2o();
     cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G, 0, 1e-9, 2};
     EXPECT_THROW(rhf.calc_energy(frame), std::runtime_error);
@@ -104,18 +116,21 @@ TEST(RHF, RunThrowsWithoutConvergence) {
     EXPECT_THROW(rhf.energy(), std::logic_error);
 }
 
-TEST(RHF, ForcesRejectsUnsupportedEcp) {
+TEST(RHF, ForcesRejectsUnsupportedEcp)
+{
     auto frame = make_h2o();
     frame.span(kAtom_atomic_number)[0] = 53;
-    for (auto basis : {cpu::scf::BasisSet::Def2TZVPPD,
-                       cpu::scf::BasisSet::Def2TZVPPDCartesian}) {
+    for (auto basis : {cpu::scf::BasisSet::Def2TZVPPD, cpu::scf::BasisSet::Def2TZVPPDCartesian})
+    {
         cuda::scf::RHF rhf{basis};
-        try {
+        try
+        {
             (void)rhf.calc_forces(frame);
             FAIL() << "expected invalid_argument for def2-ECP device forces";
-        } catch (const std::invalid_argument& e) {
-            EXPECT_NE(std::string(e.what()).find("def2-ECP"),
-                      std::string::npos);
+        }
+        catch (const std::invalid_argument& e)
+        {
+            EXPECT_NE(std::string(e.what()).find("def2-ECP"), std::string::npos);
         }
     }
 }
@@ -128,13 +143,15 @@ TEST(RHF, ForcesRejectsUnsupportedEcp) {
 // orbitals are fixed by symmetry.
 // PySCF 2.15.1 RHF, H 0 0 0; H 0.8 0 0 [Å], sto-3g, conv_tol 1e-14;
 // 1 Ha = 27.211386245988 eV, 1 Bohr = 0.52917721092 Å.
-TEST(RHF, RunNestedInRealUnitsMatchesPySCFEnergyAndForces) {
+TEST(RHF, RunNestedInRealUnitsMatchesPySCFEnergyAndForces)
+{
     constexpr double energy = -30.227779227245; // [eV]
     constexpr double force = 3.794071650809;    // on atom 0, along x [eV/Å]
     cpu::Frame reference(2);
     units::annotate(reference, "electronic");
     reference.span(kAtom_x)[1] = .8;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         reference.span(kAtom_mass)[i] = 1.008;
         reference.span(kAtom_atomic_number)[i] = 1;
     }
@@ -153,20 +170,20 @@ TEST(RHF, RunNestedInRealUnitsMatchesPySCFEnergyAndForces) {
     EXPECT_NEAR(result.span(kAtom_fx)[1], -force, 1.e-6);
 }
 
-TEST(RHF, RunNestedThrowsWithoutConvergence) {
+TEST(RHF, RunNestedThrowsWithoutConvergence)
+{
     auto frame = make_h2o();
     cuda::Evaluate evaluation;
     evaluation.set_units("metal");
-    evaluation.set_evaluator(
-        cuda::scf::RHF{cpu::scf::BasisSet::STO3G, 0, 1e-9, 2});
+    evaluation.set_evaluator(cuda::scf::RHF{cpu::scf::BasisSet::STO3G, 0, 1e-9, 2});
     evaluation.build();
     EXPECT_THROW(evaluation.run(frame), std::runtime_error);
 }
 
-TEST(RHF, RunNestedKeepsAMoleculeAcrossTheCellFaceWhole) {
-    atv_test::check_molecule_across_face([](cuda::Evaluate& eval) {
-        eval.set_evaluator(cuda::scf::RHF{cpu::scf::BasisSet::STO3G});
-    });
+TEST(RHF, RunNestedKeepsAMoleculeAcrossTheCellFaceWhole)
+{
+    atv_test::check_molecule_across_face(
+        [](cuda::Evaluate& eval) { eval.set_evaluator(cuda::scf::RHF{cpu::scf::BasisSet::STO3G}); });
 }
 
 #endif // ATV_HAS_EVALUATE

@@ -30,40 +30,41 @@
 #include "atomiverse/cuda/semiempirical/rm1.cuh"
 #include "nddo_water.h"
 
-static_assert(sizeof(ATV::StorageReal) == sizeof(double)
-                  && sizeof(ATV::WorkReal) == sizeof(double),
+static_assert(sizeof(ATV::StorageReal) == sizeof(double) && sizeof(ATV::WorkReal) == sizeof(double),
               "the NDDO perf cases need ATV_REAL_STORAGE=ATV_REAL_WORK=double");
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 
 template <class F>
-void with_cuda_method(std::string_view method, F&& f) {
-    nddo_water::with_method<cuda::semiempirical::AM1, cuda::semiempirical::RM1,
-                            cuda::semiempirical::MNDO,
+void with_cuda_method(std::string_view method, F&& f)
+{
+    nddo_water::with_method<cuda::semiempirical::AM1, cuda::semiempirical::RM1, cuda::semiempirical::MNDO,
                             cuda::semiempirical::PM3>(method, f);
 }
 
 /// The same-settings CPU result at @p frame's geometry (untimed).
-nddo_water::Result cpu_twin(std::string_view method, cpu::Frame frame) {
+nddo_water::Result cpu_twin(std::string_view method, cpu::Frame frame)
+{
     nddo_water::Result out;
-    nddo_water::with_method<cpu::semiempirical::AM1, cpu::semiempirical::RM1,
-                            cpu::semiempirical::MNDO, cpu::semiempirical::PM3>(
-        method, [&]<class M>() {
-            M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol,
-                nddo_water::kEnergyTolEv);
-            out = m.calc_forces(frame);
-        });
+    nddo_water::with_method<cpu::semiempirical::AM1, cpu::semiempirical::RM1, cpu::semiempirical::MNDO,
+                            cpu::semiempirical::PM3>(method, [&]<class M>() {
+        M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
+        out = m.calc_forces(frame);
+    });
     return out;
 }
 
-void require_fp64() {
+void require_fp64()
+{
     if (cuda::kPrecisionMode != cuda::PrecisionMode::Double)
         throw UsageError("the NDDO perf cases need ATV_CUDA_PREC_MODE=double");
 }
 
-double free_device_bytes() {
+double free_device_bytes()
+{
     std::size_t free = 0, total = 0;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free, &total));
     return static_cast<double>(free);
@@ -75,7 +76,8 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-forces.cold",
                   "CUDA NDDO forces(): fresh method per call, water clusters",
                   {"am1", "rm1", "mndo", "pm3"},
                   0.03,
-                  1e-5}) {
+                  1e-5})
+{
     require_fp64();
     nddo_water::require_single_thread(s);
     const int waters = s.size(16);
@@ -84,9 +86,7 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-forces.cold",
     const auto twin = cpu_twin(method, frame);
     with_cuda_method(method, [&]<class M>() {
         auto fresh = [] {
-            return std::make_unique<M>(0, 1, nddo_water::kMaxIter,
-                                       nddo_water::kDensityTol,
-                                       nddo_water::kEnergyTolEv);
+            return std::make_unique<M>(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
         };
         s.warmup([&] { fresh()->calc_forces(frame); });
         s.metric("device_free_before_bytes", free_device_bytes(), "bytes");
@@ -111,8 +111,8 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-forces.cold",
     });
 }
 
-__global__ void moving_geometry_kernel(cuda::Frame frame, int waters,
-                                       int step) {
+__global__ void moving_geometry_kernel(cuda::Frame frame, int waters, int step)
+{
     const int w = blockIdx.x * blockDim.x + threadIdx.x;
     if (w >= waters)
         return;
@@ -123,27 +123,29 @@ __global__ void moving_geometry_kernel(cuda::Frame frame, int waters,
 
 /// Writes the geometry of step `step` of the moving sequence on the device;
 /// only the scalar step crosses the launch boundary.
-class MovingGeometry final : public cuda::Component {
+class MovingGeometry final : public cuda::Component
+{
   public:
     int step = 0;
     std::string name() const override { return "benchmark_moving_geometry"; }
-    void launch(const cuda::LaunchContext& ctx) override {
+    void launch(const cuda::LaunchContext& ctx) override
+    {
         const int waters = ctx.frame.n_atoms() / 3;
-        moving_geometry_kernel<<<(waters + 31) / 32, 32, 0,
-                                 static_cast<cudaStream_t>(
-                                     ctx.runtime.stream)>>>(ctx.frame, waters,
-                                                            step);
+        moving_geometry_kernel<<<(waters + 31) / 32, 32, 0, static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
+            ctx.frame, waters, step);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
 };
 
 /// Benchmark-only composition of the Evaluate lifecycle: setup once, many
 /// mounted steps, teardown once. The production Evaluate stays one pass.
-class ResidentEvaluate final : public cuda::Evaluate {
+class ResidentEvaluate final : public cuda::Evaluate
+{
   public:
-    void measure(Session& s, cpu::Frame& frame, MovingGeometry& geometry,
-                 BigInt steps) {
-        try {
+    void measure(Session& s, cpu::Frame& frame, MovingGeometry& geometry, BigInt steps)
+    {
+        try
+        {
             setup_pass(frame);
             BigInt index = 0;
             s.warmup([&] {
@@ -152,33 +154,39 @@ class ResidentEvaluate final : public cuda::Evaluate {
             });
             s.metric("device_free_live_bytes", free_device_bytes(), "bytes");
             s.measure(static_cast<double>(steps), "step", [&] {
-                for (BigInt k = 0; k < steps; ++k) {
+                for (BigInt k = 0; k < steps; ++k)
+                {
                     ++geometry.step;
                     step_once(index++);
                 }
             });
             teardown_pass(frame);
-        } catch (...) {
+        }
+        catch (...)
+        {
             // Release the acquired components before the borrowed method is
             // destroyed; keep the original failure.
-            try {
+            try
+            {
                 this->backend_->shutdown();
-            } catch (...) {
+            }
+            catch (...)
+            {
             }
             throw;
         }
     }
 };
 
-ATV_PERF_CASE(
-    s, {"semiempirical.nddo-forces.resident",
-        Backend::cuda,
-        Scope::steady_loop,
-        "CUDA NDDO in a resident Evaluate loop, fixed or moving geometry",
-        {"am1-fixed", "am1-moving", "rm1-fixed", "rm1-moving", "mndo-fixed",
-         "mndo-moving", "pm3-fixed", "pm3-moving"},
-        0.03,
-        1e-6}) {
+ATV_PERF_CASE(s, {"semiempirical.nddo-forces.resident",
+                  Backend::cuda,
+                  Scope::steady_loop,
+                  "CUDA NDDO in a resident Evaluate loop, fixed or moving geometry",
+                  {"am1-fixed", "am1-moving", "rm1-fixed", "rm1-moving", "mndo-fixed", "mndo-moving", "pm3-fixed",
+                   "pm3-moving"},
+                  0.03,
+                  1e-6})
+{
     require_fp64();
     nddo_water::require_single_thread(s);
     const int waters = s.size(16);
@@ -189,8 +197,7 @@ ATV_PERF_CASE(
     s.metric("device_free_before_bytes", free_device_bytes(), "bytes");
     with_cuda_method(method, [&]<class M>() {
         MovingGeometry geometry;
-        M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol,
-            nddo_water::kEnergyTolEv);
+        M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
         ResidentEvaluate outer;
         outer.set_units("metal"); // NDDO publishes eV and eV/Å
         if (move)

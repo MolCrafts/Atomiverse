@@ -22,10 +22,14 @@
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief Shift below which none is applied [Hartree].
 constexpr double kLevelShiftSkipThreshold = 1e-4;
@@ -34,9 +38,9 @@ constexpr double kLevelShiftSkipThreshold = 1e-4;
 /// @param lambda Shared level shift [Hartree].
 /// @param coupled_spins Count both spin channels for unrestricted methods.
 /// @return Whether the shift exceeds the threshold.
-inline bool level_shift_active(double lambda, bool coupled_spins) {
-    return std::abs(lambda) * (coupled_spins ? 2.0 : 1.0)
-           > kLevelShiftSkipThreshold;
+inline bool level_shift_active(double lambda, bool coupled_spins)
+{
+    return std::abs(lambda) * (coupled_spins ? 2.0 : 1.0) > kLevelShiftSkipThreshold;
 }
 
 /// @brief Apply the virtual-orbital level shift F + λ(S − S·D_occ·S).
@@ -50,18 +54,14 @@ inline bool level_shift_active(double lambda, bool coupled_spins) {
 ///        for a shared shift), rather than the restricted threshold.
 /// @param scratch Optional reusable n by n product buffer; must not alias inputs.
 /// @return Shifted Fock matrix [Hartree], n × n.
-RealMatrix apply_level_shift(const RealMatrix& F, const RealMatrix& S,
-                             const RealMatrix& D_occ, double lambda,
-                             bool coupled_spins = false,
-                             RealMatrix* scratch = nullptr);
+RealMatrix apply_level_shift(const RealMatrix& F, const RealMatrix& S, const RealMatrix& D_occ, double lambda,
+                             bool coupled_spins = false, RealMatrix* scratch = nullptr);
 
 /// @brief Write the shifted Fock into reusable storage.
 /// @copydetails apply_level_shift(const RealMatrix&, const RealMatrix&, const RealMatrix&, double, bool, RealMatrix*)
 /// @param out Output [Hartree], distinct from inputs and scratch.
-void apply_level_shift(const RealMatrix& F, const RealMatrix& S,
-                       const RealMatrix& D_occ, double lambda,
-                       bool coupled_spins, RealMatrix* scratch,
-                       RealMatrix& out);
+void apply_level_shift(const RealMatrix& F, const RealMatrix& S, const RealMatrix& D_occ, double lambda,
+                       bool coupled_spins, RealMatrix* scratch, RealMatrix& out);
 
 } // namespace internal
 } // namespace scf

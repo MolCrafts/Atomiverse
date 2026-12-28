@@ -19,12 +19,16 @@
 #include "atomiverse/cpu/electronic/spectrum.h"
 #include "atomiverse/cpu/gpw/gpw.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief Result of a GPW band-structure (NSCF path) calculation.
-struct BandsResult {
+struct BandsResult
+{
     /// Fractional k-points used for the path (same order as eigenvalues).
     std::vector<std::array<double, 3>> kfrac;
     /// Eigenvalues \(\varepsilon_n(\mathbf{k})\) [Hartree], layout `[ik][ib]`.
@@ -36,12 +40,11 @@ struct BandsResult {
     int nspin = 1;
     double e_vbm_ha = 0; ///< Valence-band maximum [Hartree] (fixed-occ).
     double e_cbm_ha = 0; ///< Conduction-band minimum [Hartree] (fixed-occ).
-    double gap_ha =
-        0; ///< \(E_\mathrm{cbm}-E_\mathrm{vbm}\) [Hartree] (0 if metallic).
-    int vbm_k = 0;    ///< k-index of VBM on the path.
-    int cbm_k = 0;    ///< k-index of CBM (-1 if occupied only).
-    int vbm_band = 0; ///< Band index of VBM (0-based).
-    int cbm_band = 0; ///< Band index of CBM (0-based, -1 if occupied only).
+    double gap_ha = 0;   ///< \(E_\mathrm{cbm}-E_\mathrm{vbm}\) [Hartree] (0 if metallic).
+    int vbm_k = 0;       ///< k-index of VBM on the path.
+    int cbm_k = 0;       ///< k-index of CBM (-1 if occupied only).
+    int vbm_band = 0;    ///< Band index of VBM (0-based).
+    int cbm_band = 0;    ///< Band index of CBM (0-based, -1 if occupied only).
     /// @brief SCF Fermi level [Hartree] when metallic smear is on (0 if fixed occ).
     double e_fermi_ha = 0;
     bool scf_converged = false; ///< Whether the preceding SCF converged.
@@ -65,7 +68,8 @@ struct BandsResult {
 /// D2 depends only on geometry. Its correction contributes to the SCF total
 /// in `BandsResult::energy_ha` without changing the frozen band Hamiltonian.
 /// Bands rejects other dispersion models, multigrid, nonperiodic cells and DFT+U.
-class Bands {
+class Bands
+{
   public:
     /// @brief Number of bands to report per path k (lowest eigenvalues).
     ///        Must cover occupied spectrum so the gap / path is defined. GPW
@@ -94,7 +98,8 @@ class Bands {
 };
 
 /// @brief Result of a Gaussian-broadened multi-k density of states (GPW).
-struct DosResult {
+struct DosResult
+{
     /// Bin centres [Hartree].
     std::vector<double> energy_ha;
     /// DOS \(D(E)\) [states / Ha / cell]. Restricted: each band carries
@@ -111,10 +116,9 @@ struct DosResult {
     /// (target \(\approx n_e\)). Fixed occupations: \(E_\ast=E_\mathrm{vbm}\);
     /// metallic smearing: \(E_\ast=E_F\) (`e_fermi_ha`).
     double n_elec_to_vbm = 0;
-    double e_vbm_ha = 0; ///< Valence-band maximum [Ha] (fixed-occ / gapped).
-    double e_cbm_ha = 0; ///< Conduction-band minimum [Ha].
-    double gap_ha =
-        0; ///< \(E_\mathrm{cbm}-E_\mathrm{vbm}\) [Ha] (0 if no empty).
+    double e_vbm_ha = 0;   ///< Valence-band maximum [Ha] (fixed-occ / gapped).
+    double e_cbm_ha = 0;   ///< Conduction-band minimum [Ha].
+    double gap_ha = 0;     ///< \(E_\mathrm{cbm}-E_\mathrm{vbm}\) [Ha] (0 if no empty).
     double e_fermi_ha = 0; ///< Fermi level [Ha] (0 if fixed occupations).
     bool scf_converged = false;
     /// @brief SCF free energy \(F\) (smear) or total energy [Ha].
@@ -139,7 +143,8 @@ struct DosResult {
 /// **Scope:** closed-shell RKS multi-k (fixed-occ `reg_gpw-dos-si`; metallic
 /// FD `reg_gpw-dos-metallic`) and collinear UKS multi-k when `method.is_uks()`
 /// fills per-spin channels (g=1; `reg_gpw-dos-uks`).
-class Dos {
+class Dos
+{
   public:
     /// @brief DOS / SCF k-mesh per dimension (MP \(k_\mathrm{mesh}^3\)).
     ///        Must be \(\ge 1\); multi-k capability requires at least one

@@ -16,19 +16,21 @@
 
 using namespace ATV;
 
-TEST(ParrinelloRahmanNPT, LaunchUsesUpdatedConstraintDofWithoutRebuilding) {
-    atv_test::dynamics::expect_launch_uses_live_dof_count(
-        cpu::md::ParrinelloRahmanNPT{300.0, 0.0, 100.0, 1000.0, 1.0},
-        cpu::md::ParrinelloRahmanNPT{300.0, 0.0, 100.0, 1000.0, 1.0},
-        md::Phase::initial_integrate);
+TEST(ParrinelloRahmanNPT, LaunchUsesUpdatedConstraintDofWithoutRebuilding)
+{
+    atv_test::dynamics::expect_launch_uses_live_dof_count(cpu::md::ParrinelloRahmanNPT{300.0, 0.0, 100.0, 1000.0, 1.0},
+                                                          cpu::md::ParrinelloRahmanNPT{300.0, 0.0, 100.0, 1000.0, 1.0},
+                                                          md::Phase::initial_integrate);
 }
 
-TEST(ParrinelloRahmanNPT, RequiresSystemStressIsTrue) {
+TEST(ParrinelloRahmanNPT, RequiresSystemStressIsTrue)
+{
     cpu::md::ParrinelloRahmanNPT pr{300.0, 0.0, 100.0, 1000.0, 1.0};
     EXPECT_TRUE(pr.requires_system_stress());
 }
 
-TEST(ParrinelloRahmanNPT, BuildRejectsZeroMass) {
+TEST(ParrinelloRahmanNPT, BuildRejectsZeroMass)
+{
     cpu::Context context;
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(10);

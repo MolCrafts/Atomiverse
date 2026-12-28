@@ -35,8 +35,10 @@
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
-namespace atv_test {
-namespace gpw {
+namespace atv_test
+{
+namespace gpw
+{
 
 /// Thread counts every kernel must agree on, bitwise.
 inline const std::vector<int> kWidths = {1, 2, 4, 8, 16};
@@ -48,11 +50,13 @@ inline void set_width(int n) { omp_set_num_threads(n); }
 /// A 4x4x4 lattice of narrow s-Gaussians in a 10 Bohr cube: 64 basis functions,
 /// enough that a `schedule(dynamic, 8)` loop splits across threads, with tails
 /// short enough that only a handful overlap at any grid point.
-inline std::vector<ATV::cpu::gpw::GridBasisFunction> lattice_basis() {
+inline std::vector<ATV::cpu::gpw::GridBasisFunction> lattice_basis()
+{
     std::vector<ATV::cpu::gpw::GridBasisFunction> basis;
     for (int i = 0; i < 4; ++i)
         for (int j = 0; j < 4; ++j)
-            for (int k = 0; k < 4; ++k) {
+            for (int k = 0; k < 4; ++k)
+            {
                 ATV::cpu::gpw::GridPrimitive p;
                 p.alpha = 4.0;
                 p.coeff = 1.0;
@@ -66,7 +70,8 @@ inline std::vector<ATV::cpu::gpw::GridBasisFunction> lattice_basis() {
 }
 
 /// An n^3 grid on the 10 Bohr cube of `lattice_basis()`.
-inline ATV::cpu::gpw::UniformGrid cube_grid(long n) {
+inline ATV::cpu::gpw::UniformGrid cube_grid(long n)
+{
     ATV::cpu::gpw::UniformGrid g;
     g.n[0] = g.n[1] = g.n[2] = n;
     g.L[0] = g.L[1] = g.L[2] = 10.0;
@@ -76,23 +81,23 @@ inline ATV::cpu::gpw::UniformGrid cube_grid(long n) {
 
 /// A reproducible, structure-free density matrix — no symmetry an accidental
 /// cancellation could hide behind.
-inline std::vector<double> pseudo_density(int nb) {
+inline std::vector<double> pseudo_density(int nb)
+{
     std::vector<double> P(static_cast<std::size_t>(nb) * nb);
     for (int u = 0; u < nb; ++u)
         for (int v = 0; v < nb; ++v)
-            P[static_cast<std::size_t>(u) * nb + v] =
-                std::sin(0.7 * u + 1.3 * v) / (1.0 + 0.1 * (u + v));
+            P[static_cast<std::size_t>(u) * nb + v] = std::sin(0.7 * u + 1.3 * v) / (1.0 + 0.1 * (u + v));
     return P;
 }
 
 /// A reproducible grid potential/density field.
-inline std::vector<double> pseudo_field(const ATV::cpu::gpw::UniformGrid& g) {
+inline std::vector<double> pseudo_field(const ATV::cpu::gpw::UniformGrid& g)
+{
     const long ng = g.npts();
     std::vector<double> v(static_cast<std::size_t>(ng));
     for (long i = 0; i < ng; ++i)
         v[static_cast<std::size_t>(i)] =
-            0.05 * std::sin(0.013 * static_cast<double>(i))
-            + 0.02 * std::cos(0.0031 * static_cast<double>(i));
+            0.05 * std::sin(0.013 * static_cast<double>(i)) + 0.02 * std::cos(0.0031 * static_cast<double>(i));
     return v;
 }
 

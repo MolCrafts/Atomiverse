@@ -14,9 +14,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/thermostat.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Schneider-Stoll Langevin thermostat applied as an additive force.
 ///
@@ -60,11 +63,13 @@ namespace md {
 /// total. Pair this component with `VelocityVerlet` (or `NVELimit`
 /// for far-from-equilibrium starts) -- the integrator picks up the
 /// modified forces in the next velocity half-kick.
-class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer {
+class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer
+{
   public:
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
-    void set_timestep(double dt) override {
+    void set_timestep(double dt) override
+    {
         ATV::md::internal::validate_langevin_timestep(dt);
         dt_ = dt;
     }
@@ -78,8 +83,7 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer {
     ///                The integrator's published timestep overrides dt for the
     ///                random force (full VelocityVerlet step or outer rRESPA step).
     /// @param seed    RNG seed; reproducible across rank counts.
-    FixLangevin(double T_start, double T_stop, double damp, double dt,
-                std::uint32_t seed);
+    FixLangevin(double T_start, double T_stop, double damp, double dt, std::uint32_t seed);
 
     /// @brief Set the temperature-ramp run span `[nfirst, nlast]` (in MD step
     ///        indices), captured at run setup.
@@ -93,7 +97,8 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer {
     /// @param nfirst First MD step index of the run.
     /// @param nlast  Last MD step index of the run.
     /// @return `*this`, so the call can chain before registration.
-    FixLangevin& set_run_span(std::int64_t nfirst, std::int64_t nlast) {
+    FixLangevin& set_run_span(std::int64_t nfirst, std::int64_t nlast)
+    {
         ramp_.set_run_span(nfirst, nlast);
         return *this;
     }
@@ -116,7 +121,8 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer {
     /// `provides_force()`. This lets a pure Langevin run (no LJ / bonded
     /// evaluator) satisfy `cpu::md::MD::validate_components()`'s "something
     /// writes forces" contract.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +500)};
     }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }

@@ -33,33 +33,36 @@
 using namespace ATV;
 using Verb = cpu::mc::Transaction::Verb;
 
-namespace {
+namespace
+{
 
 /// @brief Minimal harness owning everything a `LoopState` borrows.
-struct PolicyHarness {
+struct PolicyHarness
+{
     cpu::Frame frame{4};
     cpu::Context ctx{};
     cpu::mc::Transaction txn{};
     ConvergenceMetrics metrics{};
     std::mt19937_64 rng{99u};
 
-    PolicyHarness() {
+    PolicyHarness()
+    {
         frame.box.set_cell(Mat3::diagonal(20.0, 20.0, 20.0));
         ctx.mc.proposal = &txn;
         ctx.mc.rng = &rng;
     }
 
-    cpu::LoopState state(int iteration = 0) const {
-        return cpu::LoopState{iteration, frame, ctx, metrics};
-    }
+    cpu::LoopState state(int iteration = 0) const { return cpu::LoopState{iteration, frame, ctx, metrics}; }
 
-    void stamp(Verb v) {
+    void stamp(Verb v)
+    {
         txn.verb = v;
         txn.log_proposal_ratio = 0.0;
     }
 };
 
-bool message_mentions(const std::runtime_error& e, const std::string& needle) {
+bool message_mentions(const std::runtime_error& e, const std::string& needle)
+{
     return std::string(e.what()).find(needle) != std::string::npos;
 }
 
@@ -67,16 +70,18 @@ bool message_mentions(const std::runtime_error& e, const std::string& needle) {
 
 // ── cpu::Metropolis — the canonical (NVT) verb contract ────────────────────
 
-TEST(Metropolis, AfterStagesRejectsForeignVerbNamingItsPolicy) {
+TEST(Metropolis, AfterStagesRejectsForeignVerbNamingItsPolicy)
+{
     // An NPT (Box) or muVT (Insert) trial judged by exp(-beta dE) alone
     // samples no defined ensemble: reject it even when its energy change is
     // downhill, and name the setter of the policy that owns the verb.
-    struct Case {
+    struct Case
+    {
         Verb verb;
         const char* setter;
     };
-    for (const Case c :
-         {Case{Verb::Box, "set_npt"}, Case{Verb::Insert, "set_gcmc"}}) {
+    for (const Case c : {Case{Verb::Box, "set_npt"}, Case{Verb::Insert, "set_gcmc"}})
+    {
         SCOPED_TRACE(c.setter);
         PolicyHarness h;
         cpu::Metropolis p{300.0, h.rng};
@@ -86,17 +91,21 @@ TEST(Metropolis, AfterStagesRejectsForeignVerbNamingItsPolicy) {
             h.frame.box.scale_isotropic(1.05);
         h.frame.meta.get(ATV::kEnergy) = -1.0;
         h.stamp(c.verb);
-        try {
+        try
+        {
             p.after_stages(h.state());
             FAIL() << "expected throw — NVT Metropolis has no rule for this "
                       "verb";
-        } catch (const std::runtime_error& e) {
+        }
+        catch (const std::runtime_error& e)
+        {
             EXPECT_TRUE(message_mentions(e, c.setter)) << e.what();
         }
     }
 }
 
-TEST(Metropolis, AfterStagesCommitsDownhillDisplace) {
+TEST(Metropolis, AfterStagesCommitsDownhillDisplace)
+{
     // Guard on the fix: the verb check must reject foreign verbs, not every
     // verb. A downhill displacement is a deterministic commit.
     PolicyHarness h;
@@ -111,7 +120,8 @@ TEST(Metropolis, AfterStagesCommitsDownhillDisplace) {
     EXPECT_EQ(p.current_energy(), -1.5);
 }
 
-TEST(Metropolis, AfterStagesDisposesOfEmptyProposal) {
+TEST(Metropolis, AfterStagesDisposesOfEmptyProposal)
+{
     // The other half of the empty-cell path: a Mover with nothing to propose
     // stamps `Verb::None` (TranslateMove on nlocal() == 0, InsertDeleteMove
     // deleting from N == 0). The canonical policy owns that verb and must
@@ -128,7 +138,8 @@ TEST(Metropolis, AfterStagesDisposesOfEmptyProposal) {
     EXPECT_EQ(p.accepts(), 0);
 }
 
-TEST(Metropolis, AfterStagesUsesLastAcceptedEnergyForUphillTrials) {
+TEST(Metropolis, AfterStagesUsesLastAcceptedEnergyForUphillTrials)
+{
     PolicyHarness h;
     cpu::Metropolis policy{1.0, h.rng};
     h.frame.meta.set(kEnergy, -3.0);
@@ -140,13 +151,13 @@ TEST(Metropolis, AfterStagesUsesLastAcceptedEnergyForUphillTrials) {
     auto replay = h.rng;
     double current = -3.0;
     int accepted = 0;
-    for (int i = 0; i < 16; ++i) {
+    for (int i = 0; i < 16; ++i)
+    {
         h.frame.meta.set(kEnergy, current + 1);
-        const bool commit =
-            std::uniform_real_distribution<double>{}(replay) < std::exp(-1.0);
-        EXPECT_EQ(policy.after_stages(h.state(i)),
-                  commit ? Outcome::Commit : Outcome::Rollback);
-        if (commit) {
+        const bool commit = std::uniform_real_distribution<double>{}(replay) < std::exp(-1.0);
+        EXPECT_EQ(policy.after_stages(h.state(i)), commit ? Outcome::Commit : Outcome::Rollback);
+        if (commit)
+        {
             ++current;
             ++accepted;
         }
@@ -159,7 +170,8 @@ TEST(Metropolis, AfterStagesUsesLastAcceptedEnergyForUphillTrials) {
     EXPECT_LT(accepted, 16);
 }
 
-TEST(Metropolis, AfterStagesRequiresAndAppliesProposalRatio) {
+TEST(Metropolis, AfterStagesRequiresAndAppliesProposalRatio)
+{
     PolicyHarness h;
     cpu::Metropolis policy{1.0, h.rng};
     h.frame.meta.set(kEnergy, 0.0);

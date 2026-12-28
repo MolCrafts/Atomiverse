@@ -23,8 +23,10 @@
 #include "atomiverse/cpu/observe/trajectory_metrics.h"
 #include "atomiverse/cuda/asynchronous/async_consumer.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Radial distribution function g(r) observer (molpy-backed).
 ///
@@ -43,7 +45,8 @@ namespace cuda {
 /// sim.run(frame, 1'000'000);
 /// // once sim is gone: rdf.bin_centers(), rdf.gr()
 /// @endcode
-class RDF : public AsyncObserver {
+class RDF : public AsyncObserver
+{
   public:
     /// @param r_max upper edge of the last bin [Å] (> 0). @param n_bins radial
     /// bin count (>= 1). @param every sample cadence [steps]: the state after
@@ -51,12 +54,10 @@ class RDF : public AsyncObserver {
     /// @throws std::invalid_argument on out-of-range parameters (fail-fast,
     /// no-fallback — refused by molpy `Rdf::new`).
     RDF(double r_max, int n_bins, int every = 1)
-        : every_(every),
-          acc_(cpu::compute::RDF{n_bins, r_max, /*r_min=*/0.0}.accumulator()) {
+        : every_(every), acc_(cpu::compute::RDF{n_bins, r_max, /*r_min=*/0.0}.accumulator())
+    {
         if (every_ < 1)
-            throw std::invalid_argument(
-                "cuda::RDF: every must be >= 1 step, got "
-                + std::to_string(every_));
+            throw std::invalid_argument("cuda::RDF: every must be >= 1 step, got " + std::to_string(every_));
     }
 
     ~RDF() override = default;
@@ -65,7 +66,8 @@ class RDF : public AsyncObserver {
 
     std::string name() const override { return "rdf"; }
     int frequency() const override { return every_; }
-    CaptureColumns capture_columns() const override {
+    CaptureColumns capture_columns() const override
+    {
         CaptureColumns c;
         c.positions = true;
         return c;
@@ -82,7 +84,8 @@ class RDF : public AsyncObserver {
     int n_rejected() const { return n_rejected_; }
 
   protected:
-    void consume(const CaptureView& v) override {
+    void consume(const CaptureView& v) override
+    {
         const auto n = static_cast<std::size_t>(v.n_atoms);
         pos_.resize(3 * n);
         std::copy(v.x, v.x + n, pos_.begin());
@@ -92,15 +95,20 @@ class RDF : public AsyncObserver {
         std::copy(v.cell, v.cell + 9, cell.begin());
         // A frame molpy refuses (degenerate cell) is a property of the
         // trajectory: counted for on_destroy(), it does not stop the run.
-        try {
+        try
+        {
             acc_.push(pos_, cell);
-        } catch (const std::exception&) {
+        }
+        catch (const std::exception&)
+        {
             ++n_rejected_;
         }
     }
 
-    void on_destroy(const DestroyContext&) override {
-        if (n_rejected_ > 0) {
+    void on_destroy(const DestroyContext&) override
+    {
+        if (n_rejected_ > 0)
+        {
             // core/log.h is banned from .cuh/.cu TUs; stderr per the existing
             // CUDA host-side reporting precedent (comm/multi_gpu.cu).
             std::fprintf(stderr,
@@ -108,12 +116,16 @@ class RDF : public AsyncObserver {
                          "accumulator (shape mismatch / degenerate cell)\n",
                          n_rejected_);
         }
-        if (acc_.n_frames() > 0) {
-            try {
+        if (acc_.n_frames() > 0)
+        {
+            try
+            {
                 const cpu::compute::RDFResult result = acc_.finish();
                 gr_ = result.rdf;
                 bin_centers_ = result.bin_centers;
-            } catch (const std::exception& e) {
+            }
+            catch (const std::exception& e)
+            {
                 std::fprintf(stderr, "[cuda::rdf] no result: %s\n", e.what());
             }
         }
@@ -124,7 +136,7 @@ class RDF : public AsyncObserver {
     cpu::compute::RDFAccumulator acc_; ///< molpy streaming g(r) state
     int n_rejected_ = 0;               ///< frames the accumulator refused
     std::vector<double> pos_;          ///< blocked x|y|z packing scratch [Å]
-    std::vector<double> gr_; ///< normalized g(r), filled in on_destroy()
+    std::vector<double> gr_;           ///< normalized g(r), filled in on_destroy()
     std::vector<double> bin_centers_;
 };
 

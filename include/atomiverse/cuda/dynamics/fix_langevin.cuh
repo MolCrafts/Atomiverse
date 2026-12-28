@@ -15,9 +15,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV
+{
+namespace cuda
+{
+namespace md
+{
 
 /// @brief CUDA sibling of `cpu::md::FixLangevin` — Schneider-Stoll
 ///        Langevin thermostat applied as an additive `post_force` kick.
@@ -44,13 +47,16 @@ namespace md {
 /// have accumulated, before any user-defined post-force corrections.
 ///
 /// @see cpu::md::FixLangevin for the CPU reference.
-class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer {
+class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer
+{
   public:
     cuda::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
-    void set_timestep(double dt) override {
+    void set_timestep(double dt) override
+    {
         ATV::md::internal::validate_langevin_timestep(dt);
-        if (dt != dt_) {
+        if (dt != dt_)
+        {
             dt_ = dt;
             ++epoch_;
         }
@@ -65,17 +71,18 @@ class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer {
     ///                The integrator's published timestep overrides dt for the
     ///                random force (full VelocityVerlet step or outer rRESPA step).
     /// @param seed    RNG seed (reproducible across rank counts).
-    FixLangevin(double T_start, double T_stop, double damp, double dt,
-                std::uint32_t seed)
-        : ramp_(T_start, T_stop), damp_(damp), dt_(dt), seed_(seed),
-          T_live_(T_start) {}
+    FixLangevin(double T_start, double T_stop, double damp, double dt, std::uint32_t seed)
+        : ramp_(T_start, T_stop), damp_(damp), dt_(dt), seed_(seed), T_live_(T_start)
+    {
+    }
 
     /// @brief Set the temperature-ramp run span `[nfirst, nlast]` (MD-step
     ///        indices).
     /// @param nfirst First MD step index of the run.
     /// @param nlast  Last MD step index of the run.
     /// @return `*this`, chainable.
-    FixLangevin& set_run_span(std::int64_t nfirst, std::int64_t nlast) {
+    FixLangevin& set_run_span(std::int64_t nfirst, std::int64_t nlast)
+    {
         ramp_.set_run_span(nfirst, nlast);
         ++epoch_;
         return *this;
@@ -100,7 +107,8 @@ class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer {
     /// evaluator) satisfy `cuda::md::MD::validate_components()`'s "something
     /// writes forces" contract.
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +500)};
     }
 
@@ -111,7 +119,8 @@ class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer {
 
     void before_launch(const LaunchContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
-    void initialize_forces(const LaunchContext& ctx) override {
+    void initialize_forces(const LaunchContext& ctx) override
+    {
         before_launch(ctx);
         launch(ctx);
     }

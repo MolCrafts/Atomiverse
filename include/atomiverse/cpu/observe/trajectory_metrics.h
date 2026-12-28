@@ -34,16 +34,20 @@
 #include <memory>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace compute {
+namespace ATV
+{
+namespace cpu
+{
+namespace compute
+{
 
 /// @brief A time-correlation curve — wraps molpy `compute::TimeCorrelation`
 /// (the output of `MSD`, `VACF` and their `CorrelatorAccumulator`).
 ///
 /// Move-only: it owns the molpy object so a `LinearFit` can read it without a
 /// round trip through C++ buffers.
-class TimeCorrelation {
+class TimeCorrelation
+{
   public:
     ~TimeCorrelation();
     TimeCorrelation(TimeCorrelation&&) noexcept;
@@ -71,7 +75,8 @@ class TimeCorrelation {
 /// @brief Streaming accumulator of `MSD` / `VACF` — wraps molpy
 /// `compute::CorrelatorAccumulator`. Obtain one from `MSD::accumulator()` or
 /// `VACF::accumulator()`.
-class CorrelatorAccumulator {
+class CorrelatorAccumulator
+{
   public:
     ~CorrelatorAccumulator();
     CorrelatorAccumulator(CorrelatorAccumulator&&) noexcept;
@@ -96,8 +101,7 @@ class CorrelatorAccumulator {
     /// the previous frame exceeds half the cell's shortest perpendicular
     /// height (a trajectory wrapped into its box — molpy
     /// `ComputeError::Wrapped`); state unchanged.
-    void push(const std::vector<double>& frame, double dt,
-              const std::array<double, 9>& cell);
+    void push(const std::vector<double>& frame, double dt, const std::array<double, 9>& cell);
 
     /// @brief Number of accepted frames.
     int n_frames() const;
@@ -117,7 +121,8 @@ class CorrelatorAccumulator {
 };
 
 /// @brief Time origins of an `MSD`.
-enum class MsdOrigins {
+enum class MsdOrigins
+{
     All,   ///< average every origin τ — the windowed estimator (default)
     First, ///< measure from frame 0 only
 };
@@ -125,15 +130,15 @@ enum class MsdOrigins {
 /// @brief Mean squared displacement `MSD(t) = ⟨|r_i(τ+t) − r_i(τ)|²⟩` over
 /// lags `0..=max_lag` frames, averaged over atoms — wraps molpy
 /// `compute::Msd`. Positions must be continuous across periodic boundaries.
-class MSD {
+class MSD
+{
   public:
     /// @param max_lag largest lag [frames] (≥ 1).
     /// @param origins time origins (default: every frame).
     /// @param stride take every `stride`-th frame as an origin (≥ 1; must be 1
     /// with `MsdOrigins::First`).
     /// @throws std::invalid_argument on an out-of-range parameter.
-    explicit MSD(int max_lag, MsdOrigins origins = MsdOrigins::All,
-                 int stride = 1);
+    explicit MSD(int max_lag, MsdOrigins origins = MsdOrigins::All, int stride = 1);
 
     /// @brief A fresh streaming accumulator with this configuration.
     /// @return an empty accumulator taking blocked `x|y|z` position frames.
@@ -148,7 +153,8 @@ class MSD {
 /// @brief Velocity autocorrelation over lags `0..=max_lag` frames, each
 /// degree of freedom mean-subtracted, unbiased (`1/(T − t)`) and averaged over
 /// degrees of freedom — wraps molpy `compute::Vacf` with its defaults.
-class VACF {
+class VACF
+{
   public:
     /// @param max_lag largest lag [frames] (≥ 1).
     /// @param stride take every `stride`-th frame as an origin (≥ 1).
@@ -165,7 +171,8 @@ class VACF {
 };
 
 /// @brief Result of a `LinearFit`; `fit_start..=fit_end` are lag indices.
-struct LinearFitResult {
+struct LinearFitResult
+{
     double slope;     ///< [curve unit / dt unit]
     double intercept; ///< [curve unit]
     double r2;        ///< coefficient of determination
@@ -176,7 +183,8 @@ struct LinearFitResult {
 /// @brief Ordinary-least-squares line through a `TimeCorrelation` against its
 /// lag times — wraps molpy `compute::LinearFit`. Of an MSD curve, the
 /// Einstein self-diffusion coefficient is `slope / (2·dims)`.
-class LinearFit {
+class LinearFit
+{
   public:
     /// @param start @param end fit window as fractions of the last lag
     /// (`0 ≤ start < end ≤ 1`).
@@ -195,14 +203,15 @@ class LinearFit {
 };
 
 /// @brief g(r) over one or more frames — molpy `compute::RdfResult`.
-struct RDFResult {
+struct RDFResult
+{
     std::vector<double> bin_edges;   ///< `n_bins + 1` edges [Å]
     std::vector<double> bin_centers; ///< `n_bins` centers [Å]
     std::vector<double> rdf;         ///< normalized g(r), one per bin
     std::vector<double> n_r;         ///< raw pair counts, one per bin
-    double volume = 0.0; ///< cell volume summed over the frames [Å³]
-                         ///< (molpy `RdfResult::volume`; ÷ n_frames = mean)
-    int n_frames = 0;    ///< frames folded
+    double volume = 0.0;             ///< cell volume summed over the frames [Å³]
+                                     ///< (molpy `RdfResult::volume`; ÷ n_frames = mean)
+    int n_frames = 0;                ///< frames folded
 };
 
 class RDFAccumulator;
@@ -210,7 +219,8 @@ class RDFAccumulator;
 /// @brief Radial distribution function g(r) over `[r_min, r_max)` Å in
 /// `n_bins` bins — wraps molpy `compute::Rdf` (per-frame periodic cell-list
 /// self-query, ideal-gas shell-volume normalization).
-class RDF {
+class RDF
+{
   public:
     /// @param n_bins number of radial bins (≥ 1). @param r_max upper edge of
     /// the last bin [Å] (> r_min). @param r_min lower edge of bin 0 [Å] (≥ 0).
@@ -230,7 +240,8 @@ class RDF {
 
 /// @brief Streaming g(r) accumulator — wraps molpy `compute::RdfAccumulator`,
 /// the one form of the g(r). Obtain one from `RDF::accumulator()`.
-class RDFAccumulator {
+class RDFAccumulator
+{
   public:
     ~RDFAccumulator();
     RDFAccumulator(RDFAccumulator&&) noexcept;
@@ -243,8 +254,7 @@ class RDFAccumulator {
     /// @param cell row-major 3×3 cell matrix H [Å] of this frame.
     /// @throws std::runtime_error when molpy rejects the frame (bad shape,
     /// singular cell); state unchanged.
-    void push(const std::vector<double>& positions,
-              const std::array<double, 9>& cell);
+    void push(const std::vector<double>& positions, const std::array<double, 9>& cell);
 
     /// @brief Number of accepted frames.
     int n_frames() const;

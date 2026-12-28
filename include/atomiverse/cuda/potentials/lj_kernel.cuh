@@ -4,16 +4,20 @@
 
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace kernels {
+namespace ATV
+{
+namespace cuda
+{
+namespace kernels
+{
 
 /// @brief Compute LJ potential shift at cutoff.
 /// @param epsilon Well depth [eV].
 /// @param sigma Collision diameter [Angstrom].
 /// @param cutoff Interaction cutoff [Angstrom].
 /// @return Shift value V(cutoff).
-inline double lj_shift(double epsilon, double sigma, double cutoff) {
+inline double lj_shift(double epsilon, double sigma, double cutoff)
+{
     double sr = sigma / cutoff;
     double sr2 = sr * sr;
     double sr6 = sr2 * sr2 * sr2;

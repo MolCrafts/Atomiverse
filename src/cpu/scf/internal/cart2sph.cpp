@@ -10,17 +10,23 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/cart.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
-namespace {
+namespace
+{
 
 static_assert(kMaxL == 4, "resize CartToSph::matrix_/block_ arrays");
 
 /// (2n-1)!! with (-1)!! = 1.
-double dfact(int n) {
+double dfact(int n)
+{
     double r = 1.0;
     for (int k = 2 * n - 1; k > 1; k -= 2)
         r *= k;
@@ -29,7 +35,8 @@ double dfact(int n) {
 
 } // namespace
 
-CartToSph::CartToSph() {
+CartToSph::CartToSph()
+{
     // l = 0, 1: identities.
     matrix_[0] = xt::xtensor<double, 2>({1, 1});
     matrix_[0](0, 0) = 1.0;
@@ -76,30 +83,19 @@ CartToSph::CartToSph() {
     // Exercised end-to-end by tests/cpu/scf/test_density_fitting.cpp. g shells
     // also occur in def2-TZVPPD orbital bases.
     static const double kG[15][9] = {
-        {0.0, 0.0, 0.0, 0.0, 0.31735664074561293, 0.0, -0.47308734787878, 0.0,
-         0.6258357354491761},
-        {2.5033429417967046, 0.0, -0.94617469575756, 0.0, 0.0, 0.0, 0.0, 0.0,
-         0.0},
-        {0.0, 0.0, 0.0, 0.0, 0.0, -2.0071396306718676, 0.0, 1.7701307697799304,
-         0.0},
-        {0.0, 0.0, 0.0, 0.0, 0.6347132814912259, 0.0, 0.0, 0.0,
-         -3.755014412695057},
-        {0.0, 5.310392309339791, 0.0, -2.0071396306718676, 0.0, 0.0, 0.0, 0.0,
-         0.0},
-        {0.0, 0.0, 0.0, 0.0, -2.5388531259649034, 0.0, 2.8385240872726802, 0.0,
-         0.0},
-        {-2.5033429417967046, 0.0, -0.94617469575756, 0.0, 0.0, 0.0, 0.0, 0.0,
-         0.0},
-        {0.0, 0.0, 0.0, 0.0, 0.0, -2.0071396306718676, 0.0, -5.310392309339791,
-         0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.31735664074561293, 0.0, -0.47308734787878, 0.0, 0.6258357354491761},
+        {2.5033429417967046, 0.0, -0.94617469575756, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.0, -2.0071396306718676, 0.0, 1.7701307697799304, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.6347132814912259, 0.0, 0.0, 0.0, -3.755014412695057},
+        {0.0, 5.310392309339791, 0.0, -2.0071396306718676, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, -2.5388531259649034, 0.0, 2.8385240872726802, 0.0, 0.0},
+        {-2.5033429417967046, 0.0, -0.94617469575756, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.0, -2.0071396306718676, 0.0, -5.310392309339791, 0.0},
         {0.0, 0.0, 5.6770481745453605, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
         {0.0, 0.0, 0.0, 0.0, 0.0, 2.676186174229157, 0.0, 0.0, 0.0},
-        {0.0, 0.0, 0.0, 0.0, 0.31735664074561293, 0.0, 0.47308734787878, 0.0,
-         0.6258357354491761},
-        {0.0, -1.7701307697799304, 0.0, -2.0071396306718676, 0.0, 0.0, 0.0, 0.0,
-         0.0},
-        {0.0, 0.0, 0.0, 0.0, -2.5388531259649034, 0.0, -2.8385240872726802, 0.0,
-         0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.31735664074561293, 0.0, 0.47308734787878, 0.0, 0.6258357354491761},
+        {0.0, -1.7701307697799304, 0.0, -2.0071396306718676, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, -2.5388531259649034, 0.0, -2.8385240872726802, 0.0, 0.0},
         {0.0, 0.0, 0.0, 2.676186174229157, 0.0, 0.0, 0.0, 0.0, 0.0},
         {0.0, 0.0, 0.0, 0.0, 0.8462843753216345, 0.0, 0.0, 0.0, 0.0},
     };
@@ -112,19 +108,21 @@ CartToSph::CartToSph() {
     // D_i = sqrt(4π (2lx−1)!!(2ly−1)!!(2lz−1)!! / (2l+1)!!) for l ≥ 2
     // (s/p are unit-normalized in both conventions ⇒ D = 1).
     const double kFourPi = 4.0 * units::pi;
-    for (int l = 0; l <= kMaxL; ++l) {
+    for (int l = 0; l <= kMaxL; ++l)
+    {
         block_[l] = matrix_[l];
         if (l < 2)
             continue;
         int row = 0;
         // Cartesian component order matches cart.h / native integrals:
         // lx descending, then ly descending (xx,xy,xz,yy,yz,zz for d).
-        for (int lx = l; lx >= 0; --lx) {
-            for (int ly = l - lx; ly >= 0; --ly) {
+        for (int lx = l; lx >= 0; --lx)
+        {
+            for (int ly = l - lx; ly >= 0; --ly)
+            {
                 const int lz = l - lx - ly;
                 const double denom = dfact(l + 1); // (2l+1)!!
-                const double scale = std::sqrt(kFourPi * dfact(lx) * dfact(ly)
-                                               * dfact(lz) / denom);
+                const double scale = std::sqrt(kFourPi * dfact(lx) * dfact(ly) * dfact(lz) / denom);
                 for (std::size_t j = 0; j < block_[l].shape(1); ++j)
                     block_[l](row, j) *= scale;
                 ++row;
@@ -133,19 +131,19 @@ CartToSph::CartToSph() {
     }
 }
 
-const xt::xtensor<double, 2>& CartToSph::matrix(int l) const {
+const xt::xtensor<double, 2>& CartToSph::matrix(int l) const
+{
     if (l < 0 || l > kMaxL)
-        throw std::out_of_range("CartToSph::matrix: l=" + std::to_string(l)
-                                + " outside supported range 0.."
-                                + std::to_string(kMaxL));
+        throw std::out_of_range("CartToSph::matrix: l=" + std::to_string(l) + " outside supported range 0.." +
+                                std::to_string(kMaxL));
     return matrix_[l];
 }
 
-const xt::xtensor<double, 2>& CartToSph::block(int l) const {
+const xt::xtensor<double, 2>& CartToSph::block(int l) const
+{
     if (l < 0 || l > kMaxL)
-        throw std::out_of_range("CartToSph::block: l=" + std::to_string(l)
-                                + " outside supported range 0.."
-                                + std::to_string(kMaxL));
+        throw std::out_of_range("CartToSph::block: l=" + std::to_string(l) + " outside supported range 0.." +
+                                std::to_string(kMaxL));
     return block_[l];
 }
 

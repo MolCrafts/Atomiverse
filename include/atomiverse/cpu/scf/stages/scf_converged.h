@@ -30,9 +30,12 @@
 #include "atomiverse/cpu/component/criterion.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief SCF convergence test — `|ΔE| ∧ ‖err‖`, as a Criterion.
 ///
@@ -40,7 +43,8 @@ namespace scf {
 /// running total energy and the two DIIS-error channels, and owns its rolling
 /// `prev_energy_`. Restricted SCF judges the α channel alone; unrestricted
 /// combines both channels' Frobenius norms.
-class ScfConverged : public cpu::Criterion {
+class ScfConverged : public cpu::Criterion
+{
   public:
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
@@ -55,11 +59,12 @@ class ScfConverged : public cpu::Criterion {
     /// @param err_alpha α-channel DIIS error matrix [dimensionless].
     /// @param err_beta β-channel DIIS error matrix [dimensionless]; ignored when
     ///        `restricted`.
-    ScfConverged(double tol_energy, double tol_grad, bool restricted,
-                 const double& e_total, const RealMatrix& err_alpha,
-                 const RealMatrix& err_beta)
-        : tol_energy_(tol_energy), tol_grad_(tol_grad), restricted_(restricted),
-          e_total_(e_total), err_alpha_(err_alpha), err_beta_(err_beta) {}
+    ScfConverged(double tol_energy, double tol_grad, bool restricted, const double& e_total,
+                 const RealMatrix& err_alpha, const RealMatrix& err_beta)
+        : tol_energy_(tol_energy), tol_grad_(tol_grad), restricted_(restricted), e_total_(e_total),
+          err_alpha_(err_alpha), err_beta_(err_beta)
+    {
+    }
 
     /// @brief Component identifier, reported as the stop reason.
     /// @return `"scf_converged"`.
@@ -67,7 +72,8 @@ class ScfConverged : public cpu::Criterion {
 
     /// @brief Bind the measurement to the SCF `check` phase.
     /// @return Exactly one binding: `scf::Phase::check`, order 0.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::scf::Phase::check, 0)};
     }
 
@@ -80,26 +86,28 @@ class ScfConverged : public cpu::Criterion {
     /// unrestricted combines √(‖err_α‖² + ‖err_β‖²). Writes only its own
     /// members — never `ConvergenceMetrics`.
     /// @param ctx Launch context; `ctx.at(scf::Phase::check)` is the self-guard.
-    void launch(const LaunchContext& ctx) override {
+    void launch(const LaunchContext& ctx) override
+    {
         if (!ctx.at(ATV::scf::Phase::check))
             return;
 
-        delta_energy_ = std::isnan(prev_energy_)
-                            ? std::numeric_limits<double>::infinity()
-                            : e_total_ - prev_energy_;
+        delta_energy_ = std::isnan(prev_energy_) ? std::numeric_limits<double>::infinity() : e_total_ - prev_energy_;
 
         const double ea = xt::norm_l2(err_alpha_)();
-        if (restricted_) {
+        if (restricted_)
+        {
             diis_error_ = ea;
-        } else {
+        }
+        else
+        {
             const double eb = xt::norm_l2(err_beta_)();
             diis_error_ = std::sqrt(ea * ea + eb * eb);
         }
 
-        if (density_) {
+        if (density_)
+        {
             density_change_ = xt::norm_l2(*density_ - previous_density_)();
-            std::copy_n(density_->data(), density_->size(),
-                        previous_density_.data());
+            std::copy_n(density_->data(), density_->size(), previous_density_.data());
         }
         prev_energy_ = e_total_;
     }
@@ -113,11 +121,11 @@ class ScfConverged : public cpu::Criterion {
     /// @return `Converged` iff `|ΔE| < tol_energy` and `‖err‖ < tol_grad` and any
     ///         requested density threshold is met, else
     ///         `Continue`.
-    ATV::Verdict verdict(const cpu::LoopState& state) override {
+    ATV::Verdict verdict(const cpu::LoopState& state) override
+    {
         (void)state;
-        const bool converged = std::abs(delta_energy_) < tol_energy_
-                               && diis_error_ < tol_grad_
-                               && (!density_ || density_change_ < tol_dm_);
+        const bool converged = std::abs(delta_energy_) < tol_energy_ && diis_error_ < tol_grad_ &&
+                               (!density_ || density_change_ < tol_dm_);
         return converged ? ATV::Verdict::Converged : ATV::Verdict::Continue;
     }
 
@@ -135,12 +143,11 @@ class ScfConverged : public cpu::Criterion {
     /// Restores the prev-energy sentinel so the next `launch()` reports ΔE = +∞.
     /// @param density Total RHF density, valid throughout this run.
     /// @param tol_dm Positive density change limit [electrons] or zero to disable.
-    void reset(const RealMatrix* density = nullptr, double tol_dm = 0.) {
-        if (!std::isfinite(tol_dm) || tol_dm < 0
-            || (tol_dm > 0 && (!restricted_ || !density)))
-            throw std::invalid_argument(
-                "SCF: conv_tol_dm requires a restricted density and a finite "
-                "nonnegative limit");
+    void reset(const RealMatrix* density = nullptr, double tol_dm = 0.)
+    {
+        if (!std::isfinite(tol_dm) || tol_dm < 0 || (tol_dm > 0 && (!restricted_ || !density)))
+            throw std::invalid_argument("SCF: conv_tol_dm requires a restricted density and a finite "
+                                        "nonnegative limit");
         tol_dm_ = tol_dm;
         density_ = tol_dm > 0 ? density : nullptr;
         if (density_)
@@ -158,7 +165,8 @@ class ScfConverged : public cpu::Criterion {
     /// threshold afterwards) without a second criterion object. The optional density test is unchanged. @see verdict
     /// @param tol_energy New |ΔE| tolerance [Hartree].
     /// @param tol_grad New DIIS-error tolerance [dimensionless Frobenius norm].
-    void set_tolerances(double tol_energy, double tol_grad) {
+    void set_tolerances(double tol_energy, double tol_grad)
+    {
         tol_energy_ = tol_energy;
         tol_grad_ = tol_grad;
     }
@@ -174,11 +182,9 @@ class ScfConverged : public cpu::Criterion {
     const RealMatrix& err_alpha_; ///< α-channel DIIS error [dimensionless].
     const RealMatrix& err_beta_;  ///< β-channel DIIS error [dimensionless].
 
-    double delta_energy_ =
-        std::numeric_limits<double>::infinity(); ///< Last |ΔE| [Hartree].
-    double diis_error_ = 0.0;                    ///< Last ‖err‖_F.
-    double prev_energy_ =
-        std::numeric_limits<double>::quiet_NaN(); ///< Prev-energy sentinel.
+    double delta_energy_ = std::numeric_limits<double>::infinity(); ///< Last |ΔE| [Hartree].
+    double diis_error_ = 0.0;                                       ///< Last ‖err‖_F.
+    double prev_energy_ = std::numeric_limits<double>::quiet_NaN(); ///< Prev-energy sentinel.
 };
 
 } // namespace scf

@@ -3,9 +3,11 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/potentials/class2/coefficients.h"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 /// @brief Class2 bond with per-type physical coefficients.
-class BondClass2 final : public Bond {
+class BondClass2 final : public Bond
+{
   public:
     /// @brief Construct the evaluator from topology-type coefficients.
     /// @param rows Coefficients in run units keyed by original topology type ID.

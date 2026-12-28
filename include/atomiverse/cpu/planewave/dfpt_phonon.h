@@ -51,14 +51,18 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/pw.h"
 
-namespace ATV {
-namespace cpu {
-namespace pw {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
 
 /// @brief Result of a DFPT phonon calculation (Γ or finite q).
 ///
 /// Frame purity: spectra and force constants live here, never on Frame.
-struct DfptPhononResult {
+struct DfptPhononResult
+{
     /// @brief Wavenumbers [cm⁻¹], length `3N`, ascending; imaginary modes
     ///        (λ < 0) are reported as negative values.
     xt::xtensor<double, 1> frequencies;
@@ -99,7 +103,8 @@ struct DfptPhononResult {
 /// Hermitian dynamical matrix (masses from the IUPAC table by atomic
 /// number, the same convention as `cpu::vib`). All workspace is private
 /// and rebuilt per call; the input Frame is not mutated.
-class DfptPhonon {
+class DfptPhonon
+{
   public:
     /// @brief Response-density L2 convergence per perturbation
     ///        [electrons/Bohr³ per Bohr, volume-weighted grid norm].

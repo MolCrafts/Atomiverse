@@ -7,13 +7,15 @@
 #include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
 
-namespace atv_test {
+namespace atv_test
+{
 template <class Host, class Device>
-void check_obc() {
+void check_obc()
+{
     using namespace ATV;
     using Mode = typename Host::Mode;
-    for (auto mode :
-         {Mode::NoCutoff, Mode::CutoffPeriodic, Mode::CutoffNonPeriodic}) {
+    for (auto mode : {Mode::NoCutoff, Mode::CutoffPeriodic, Mode::CutoffNonPeriodic})
+    {
         const double cutoff = mode == Mode::NoCutoff ? 0 : 6;
         Host host({1.5, 1.7}, {0.8, 0.9}, mode, cutoff);
         Device device({1.5, 1.7}, {0.8, 0.9}, mode, cutoff);
@@ -21,7 +23,8 @@ void check_obc() {
         ATV::cuda::Evaluate gpu_eval;
         cpu_eval.set_units("real");
         gpu_eval.set_units("real");
-        if (cutoff) {
+        if (cutoff)
+        {
             cpu_eval.set_neighbor(cpu::md::NeighborList<>{cutoff, 0.5});
             gpu_eval.set_neighbor(ATV::cuda::NeighborList{cutoff, 0.5});
         }
@@ -30,9 +33,11 @@ void check_obc() {
         cpu_eval.build();
         gpu_eval.build();
         cpu::Frame a(3), b(3);
-        for (auto* f : {&a, &b}) {
+        for (auto* f : {&a, &b})
+        {
             f->box = cpu::Box::cubic(16);
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 0; i < 3; ++i)
+            {
                 f->span(kAtom_type)[i] = i % 2;
                 f->span(kAtom_tag)[i] = 3 - i;
                 f->span(kAtom_mass)[i] = 12;
@@ -48,10 +53,7 @@ void check_obc() {
         cpu_eval.run(a);
         gpu_eval.run(b);
         auto check = [](double x, double y) {
-            EXPECT_NEAR(
-                x, y,
-                std::abs(x)
-                    * atv_test::tolerance<ATV::cuda::force_t>(1e-9, 128));
+            EXPECT_NEAR(x, y, std::abs(x) * atv_test::tolerance<ATV::cuda::force_t>(1e-9, 128));
         };
         check(host.polar_energy(), device.polar_energy());
         check(host.ace_energy(), device.ace_energy());
@@ -61,7 +63,8 @@ void check_obc() {
             check(a.meta.get(kStress)[d], b.meta.get(kStress)[d]);
         ASSERT_EQ(device.born_radii().size(), 3);
         ASSERT_EQ(device.radius_tags().size(), 3);
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 3; ++i)
+        {
             const std::size_t j = 3 - host.radius_tags()[i];
             const std::size_t row = 3 - a.span(kAtom_tag)[i];
             ASSERT_LT(j, 3u);
@@ -76,7 +79,8 @@ void check_obc() {
 
 /// The molecule stands in open space in both modes without periodic images.
 template <class Device>
-void check_obc_across_face() {
+void check_obc_across_face()
+{
     using Mode = typename Device::Mode;
     for (auto mode : {Mode::NoCutoff, Mode::CutoffNonPeriodic})
         check_molecule_across_face([&](ATV::cuda::Evaluate& eval) {

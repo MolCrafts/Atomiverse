@@ -22,9 +22,12 @@
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Unrestricted Hartree–Fock with Monkhorst–Pack k-point sampling.
 ///
@@ -33,7 +36,8 @@ namespace scf {
 /// `n_alpha` and `n_beta` are the electron counts across the whole mesh, not a
 /// per-k copy: the spin `n_alpha - n_beta` does not scale with the number of
 /// k-points.
-class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF {
+class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF
+{
   public:
     bool uses_electronic_frame() const override { return true; }
     /// @brief Basis set. Fixed at construction.
@@ -61,9 +65,8 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF {
     /// @param charge_in Cell charge [e].
     /// @param tol_in Energy change threshold [Hartree].
     /// @param max_iter_in Iteration cap.
-    KUHF(BasisSet basis_in, std::array<int, 3> k_mesh_in, int n_alpha_in,
-         int n_beta_in, int charge_in = 0, double tol_in = 1e-9,
-         int max_iter_in = 40);
+    KUHF(BasisSet basis_in, std::array<int, 3> k_mesh_in, int n_alpha_in, int n_beta_in, int charge_in = 0,
+         double tol_in = 1e-9, int max_iter_in = 40);
 
     /// @brief Release a live SCF workspace. Defined in the .cpp where the
     ///        stage loop is complete.
@@ -93,8 +96,7 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF {
     /// @param frame Parent frame.
     /// @param budget SCF iterations; `<= 0` uses `max_iter`.
     /// @return Iterations executed.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
 
     /// @brief Drop a cycle left open when a nested solve is interrupted.
     void destroy_on(cpu::Runtime& rt) override;
@@ -127,7 +129,12 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF {
 
   private:
     struct Loop;
-    enum class Write { None, Overwrite, Accumulate };
+    enum class Write
+    {
+        None,
+        Overwrite,
+        Accumulate
+    };
 
     /// @brief Standalone SCF on this driver's Runtime.
     /// @param frame Geometry in. Energy [eV] is written when `write` says so.

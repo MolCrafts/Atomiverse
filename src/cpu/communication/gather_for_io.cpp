@@ -8,14 +8,17 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
-namespace mpi {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
+namespace mpi
+{
 
-const cpu::Frame* gather_for_root_io(const cpu::Frame& frame,
-                                     const cpu::Context& runtime,
-                                     cpu::Frame& gathered) {
+const cpu::Frame* gather_for_root_io(const cpu::Frame& frame, const cpu::Context& runtime, cpu::Frame& gathered)
+{
     const auto* dd = runtime.md.dd;
     const bool multi = cpu::multi_rank_dd(runtime);
     if (!multi)

@@ -4,11 +4,15 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
 
-struct NDDODensityInput {
+struct NDDODensityInput
+{
     int mdim = 0;
     int norbs = 0;
     int n_occupied = 0;
@@ -23,7 +27,8 @@ struct NDDODensityInput {
 ///
 /// Coefficients are row-major C(i, j) values. Each orbital-range sum Σₖ C(i,k)
 /// C(j,k) is one BLAS `dsyrk` into a retained dense scratch.
-class NDDODensityBuilder {
+class NDDODensityBuilder
+{
   public:
     /// @brief Overwrite the packed density, reusing caller-owned capacity.
     /// @param coefficients Row-major orbitals; must not alias packed_density.
@@ -31,8 +36,7 @@ class NDDODensityBuilder {
     /// @param packed_density Packed lower-triangle output; resized as necessary.
     /// Invalid dimensions, occupations, storage or aliasing leave output unchanged.
     /// The norbs² dense scratch is kept by this builder across calls.
-    void build_packed(const std::vector<double>& coefficients,
-                      const NDDODensityInput& input,
+    void build_packed(const std::vector<double>& coefficients, const NDDODensityInput& input,
                       std::vector<double>& packed_density);
 
   private:

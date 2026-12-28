@@ -25,8 +25,10 @@
 #include "atomiverse/cuda/component/neighbor_protocol.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Cluster tile width (atoms per cluster). Must match
 ///        `md::nlist::kClusterSize` in the neighbor implementation.
@@ -36,10 +38,10 @@ inline constexpr int kNeighborClusterSize = 32;
 inline constexpr int kClusterMaskWords = 16;
 
 /// @brief Read the 32-bit j-interaction flags for i_slot of CSR pair p.
-__host__ __device__ inline std::uint32_t
-cluster_mask_jbits(const std::uint64_t* mask, int pair_idx, int i_slot) {
-    const auto* rows = reinterpret_cast<const std::uint32_t*>(
-        mask + static_cast<std::size_t>(pair_idx) * kClusterMaskWords);
+__host__ __device__ inline std::uint32_t cluster_mask_jbits(const std::uint64_t* mask, int pair_idx, int i_slot)
+{
+    const auto* rows =
+        reinterpret_cast<const std::uint32_t*>(mask + static_cast<std::size_t>(pair_idx) * kClusterMaskWords);
     return rows[i_slot];
 }
 
@@ -65,37 +67,43 @@ cluster_mask_jbits(const std::uint64_t* mask, int pair_idx, int i_slot) {
 /// lies strictly inside the half cell centred at `center`: wrapping both the
 /// cluster and its partners to the image nearest `center` then replaces the
 /// per-pair minimum image. Orthorhombic cells only; zero otherwise.
-struct ClusterImage {
+struct ClusterImage
+{
     force_t center[3];
     int single;
 };
 
-struct RebuildHooks {
+struct RebuildHooks
+{
 #ifdef ATV_GPU_HIP
     using Enqueue = std::function<void(void*, const int*)>;
 #else
     using Enqueue = std::function<void(void*)>;
 #endif
-    struct Hook {
+    struct Hook
+    {
         const void* owner;
         Enqueue enqueue;
     };
     std::vector<Hook> list;
     std::uint64_t version = 0; ///< Bumped on every change (recapture).
-    void add(const void* owner, Enqueue enqueue) {
+    void add(const void* owner, Enqueue enqueue)
+    {
         list.push_back({owner, std::move(enqueue)});
         ++version;
     }
-    void remove(const void* owner) {
+    void remove(const void* owner)
+    {
         std::erase_if(list, [&](const Hook& h) { return h.owner == owner; });
         ++version;
     }
 };
 
 /// The cluster coordinate copies keep the stored coordinate type `pos_t`.
-struct PairList {
+struct PairList
+{
     double cutoff = 0; ///< Physical interaction radius in run length units.
-    double skin = 0; ///< Resolved additional search radius in run length units.
+    double skin = 0;   ///< Resolved additional search radius in run length units.
     // ── Cluster neighbor CSR (CUDA MD force source of truth) ────── FULL
     // neighbor: every neighboring cluster in both directions. Force kernels
     // (tile / cluster) consume these only — not vl_*. Addresses are stable
@@ -138,13 +146,12 @@ struct PairList {
 /// exact directed cluster CSR and geometric interaction masks.
 ///
 /// @see PairList for the output data structure
-class NeighborList : public Component, public NeighborProvider {
+class NeighborList : public Component, public NeighborProvider
+{
   public:
     /// @brief Neighbor-list builds report under Neigh.
     /// @return `ProfileCategory::neigh`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::neigh;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::neigh; }
     /// @brief Construct with cutoff and optional skin width.
     /// @param cutoff Interaction cutoff [Angstrom].
     /// @param skin Verlet skin width [length]. Negative = the default of the
@@ -158,8 +165,7 @@ class NeighborList : public Component, public NeighborProvider {
     ///        step.
     /// @throws std::invalid_argument for a nonpositive cutoff or `every`, a
     ///         negative `delay`, or a value that is not finite.
-    explicit NeighborList(double cutoff, double skin = -1.0, int every = 1,
-                          int delay = 0, bool check = true);
+    explicit NeighborList(double cutoff, double skin = -1.0, int every = 1, int delay = 0, bool check = true);
 
     ~NeighborList() override;
     NeighborList(NeighborList&&) noexcept;
@@ -181,9 +187,7 @@ class NeighborList : public Component, public NeighborProvider {
 
     /// @brief Identifies this component as the neighbor-list supplier
     ///        for `cuda::md::MD::install_infra_`'s typed query.
-    const NeighborProvider* as_neighbor_provider() const override {
-        return this;
-    }
+    const NeighborProvider* as_neighbor_provider() const override { return this; }
 
     /// @brief Allocate the owned PairList + all internal GPU buffers, and
     ///        publish the pair list to `ctx.runtime.md.pair_list`.
@@ -222,8 +226,7 @@ class NeighborList : public Component, public NeighborProvider {
     /// (A frame whose live row count the device decides,
     /// `Frame::row_counts`, keeps the build-time count here and bounds every
     /// rebuild by that device word instead.)
-    void invalidate_inputs(InputChange changes,
-                           const BuildContext& ctx) override;
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
 
     /// @brief Rebuild the list ONLY on explicit request (first launch after a
     ///        an input change), never via the per-step Verlet-skin auto-gate.
@@ -280,17 +283,17 @@ class NeighborList : public Component, public NeighborProvider {
     std::uint64_t graph_epoch() const override;
 
   private:
-    double cutoff_;                 ///< Interaction cutoff [Angstrom].
-    double skin_;                   ///< Verlet skin width [length].
-    bool skin_explicit_;            ///< Constructed with a skin >= 0.
-    int every_, delay_;             ///< MD rebuild cadence [steps].
-    bool check_;                    ///< Displacement-gated rebuild.
-    int cluster_pair_capacity_ = 0; ///< Explicit CSR capacity; zero = estimate.
+    double cutoff_;                   ///< Interaction cutoff [Angstrom].
+    double skin_;                     ///< Verlet skin width [length].
+    bool skin_explicit_;              ///< Constructed with a skin >= 0.
+    int every_, delay_;               ///< MD rebuild cadence [steps].
+    bool check_;                      ///< Displacement-gated rebuild.
+    int cluster_pair_capacity_ = 0;   ///< Explicit CSR capacity; zero = estimate.
     bool rebuild_on_request_ = false; ///< Skip the skin auto-gate (multi-GPU).
-    PairList pairs_;     ///< Owned device pair list (allocated in build()).
-    RebuildHooks hooks_; ///< Consumer rebuild work (see `PairList::hooks`).
-    struct State;        ///< Opaque GPU state (pimpl, defined in .cu).
-    std::unique_ptr<State> state_; ///< Internal GPU buffers.
+    PairList pairs_;                  ///< Owned device pair list (allocated in build()).
+    RebuildHooks hooks_;              ///< Consumer rebuild work (see `PairList::hooks`).
+    struct State;                     ///< Opaque GPU state (pimpl, defined in .cu).
+    std::unique_ptr<State> state_;    ///< Internal GPU buffers.
 };
 
 } // namespace cuda

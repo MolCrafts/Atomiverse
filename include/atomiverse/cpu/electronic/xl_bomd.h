@@ -58,9 +58,12 @@
 
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV {
-namespace cpu {
-namespace electronic {
+namespace ATV
+{
+namespace cpu
+{
+namespace electronic
+{
 
 /// @brief Dissipative XL-BOMD auxiliary-density propagator (real AO density).
 ///
@@ -68,7 +71,8 @@ namespace electronic {
 /// (after the SCF solve) call `advance(D_scf)`. The first `advance` seeds
 /// the history (stationary start: P ≡ D); every later call propagates. The
 /// SCF guess for the *next* step is `aux()`.
-class XlBomd {
+class XlBomd
+{
   public:
     /// @brief Construct with the Niklasson dissipation order.
     /// @param k Dissipation order K (history depth K+1); Table I of
@@ -131,7 +135,8 @@ class XlBomd {
 /// Hermitian (up to floating-point roundoff). Used for multi-k RKS XL-BOMD
 /// (one instance per sampled k) and multi-k UKS XL-BOMD (two instances per
 /// k — α and β spin channels).
-class XlBomdCplx {
+class XlBomdCplx
+{
   public:
     /// @brief Construct with the Niklasson dissipation order.
     /// @param k Dissipation order K ∈ [3, 9] (Table I).

@@ -25,19 +25,21 @@
 using namespace ATV;
 using ATV::longrange::EwaldSum;
 
-namespace {
+namespace
+{
 
 /// S(k), forces and energy of one charge set.
-struct Reciprocal {
+struct Reciprocal
+{
     std::vector<double> sr, si, fx, fy, fz;
     double energy = 0;
 };
 
 /// The phase-table kernels (`EwaldSum::phases` + `structure_factor` +
 /// `add_forces`) with `threads` OpenMP threads available.
-Reciprocal tabulated(const EwaldSum& sum, const std::vector<double>& x,
-                     const std::vector<double>& y, const std::vector<double>& z,
-                     const std::vector<double>& q, double volume, int threads) {
+Reciprocal tabulated(const EwaldSum& sum, const std::vector<double>& x, const std::vector<double>& y,
+                     const std::vector<double>& z, const std::vector<double>& q, double volume, int threads)
+{
 #ifdef _OPENMP
     const int saved = omp_get_max_threads();
     omp_set_num_threads(threads);
@@ -54,11 +56,9 @@ Reciprocal tabulated(const EwaldSum& sum, const std::vector<double>& x,
     ATV::longrange::EwaldPhases ph;
     sum.phases(x.data(), y.data(), z.data(), n, ph);
     sum.structure_factor(ph, q.data(), n, r.sr.data(), r.si.data());
-    sum.add_forces(ph, q.data(), n, volume, r.sr.data(), r.si.data(),
-                   r.fx.data(), r.fy.data(), r.fz.data());
+    sum.add_forces(ph, q.data(), n, volume, r.sr.data(), r.si.data(), r.fx.data(), r.fy.data(), r.fz.data());
     double stress[6];
-    sum.reciprocal_energy_virial(r.sr.data(), r.si.data(), volume, r.energy,
-                                 stress);
+    sum.reciprocal_energy_virial(r.sr.data(), r.si.data(), volume, r.energy, stress);
 #ifdef _OPENMP
     omp_set_num_threads(saved);
 #endif
@@ -67,9 +67,9 @@ Reciprocal tabulated(const EwaldSum& sum, const std::vector<double>& x,
 
 /// The textbook sum the tables replace: one cosine and one sine of k·r per
 /// (k, atom) pair, S(k) = Σ q e^{ik·r}, F_i = 2K q_i Σ A_k Im(e^{ik·r_i} S̄_k) k.
-Reciprocal direct(const EwaldSum& sum, const std::vector<double>& x,
-                  const std::vector<double>& y, const std::vector<double>& z,
-                  const std::vector<double>& q, double volume) {
+Reciprocal direct(const EwaldSum& sum, const std::vector<double>& x, const std::vector<double>& y,
+                  const std::vector<double>& z, const std::vector<double>& q, double volume)
+{
     const std::size_t nk = sum.size(), n = q.size();
     const double K = 4.0 * units::pi / volume; // qqrd2e = 1
     Reciprocal r;
@@ -79,19 +79,17 @@ Reciprocal direct(const EwaldSum& sum, const std::vector<double>& x,
     r.fy.assign(n, 0.0);
     r.fz.assign(n, 0.0);
     for (std::size_t k = 0; k < nk; ++k)
-        for (std::size_t i = 0; i < n; ++i) {
-            const double phase =
-                sum.kx()[k] * x[i] + sum.ky()[k] * y[i] + sum.kz()[k] * z[i];
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            const double phase = sum.kx()[k] * x[i] + sum.ky()[k] * y[i] + sum.kz()[k] * z[i];
             r.sr[k] += q[i] * std::cos(phase);
             r.si[k] += q[i] * std::sin(phase);
         }
     for (std::size_t i = 0; i < n; ++i)
-        for (std::size_t k = 0; k < nk; ++k) {
-            const double phase =
-                sum.kx()[k] * x[i] + sum.ky()[k] * y[i] + sum.kz()[k] * z[i];
-            const double fac =
-                2.0 * K * sum.kw()[k] * q[i]
-                * (std::sin(phase) * r.sr[k] - std::cos(phase) * r.si[k]);
+        for (std::size_t k = 0; k < nk; ++k)
+        {
+            const double phase = sum.kx()[k] * x[i] + sum.ky()[k] * y[i] + sum.kz()[k] * z[i];
+            const double fac = 2.0 * K * sum.kw()[k] * q[i] * (std::sin(phase) * r.sr[k] - std::cos(phase) * r.si[k]);
             r.fx[i] += fac * sum.kx()[k];
             r.fy[i] += fac * sum.ky()[k];
             r.fz[i] += fac * sum.kz()[k];
@@ -102,9 +100,11 @@ Reciprocal direct(const EwaldSum& sum, const std::vector<double>& x,
 }
 
 /// max |a − b| / max |b| over a column.
-double rel_max(const std::vector<double>& a, const std::vector<double>& b) {
+double rel_max(const std::vector<double>& a, const std::vector<double>& b)
+{
     double err = 0, scale = 0;
-    for (std::size_t i = 0; i < b.size(); ++i) {
+    for (std::size_t i = 0; i < b.size(); ++i)
+    {
         err = std::max(err, std::fabs(a[i] - b[i]));
         scale = std::max(scale, std::fabs(b[i]));
     }
@@ -115,14 +115,16 @@ double rel_max(const std::vector<double>& a, const std::vector<double>& b) {
 /// has three nonzero components) holding 1200 alternating charges at
 /// fractional coordinates in [−0.1, 1.1), with a vector field u per atom.
 /// Enough (k, atom) pairs that 4 available threads open a team of two.
-struct GeneralCell {
+struct GeneralCell
+{
     static constexpr int kAtoms = 1200;
     Mat3 h = Mat3::diagonal(14.0, 12.5, 13.3);
     EwaldSum sum{0.4, 1e-9};
     double volume = 0;
     std::vector<double> x, y, z, q, ux, uy, uz;
 
-    GeneralCell() {
+    GeneralCell()
+    {
         h(0, 1) = 2.1;
         h(0, 2) = -1.3;
         h(1, 2) = 0.9;
@@ -135,7 +137,8 @@ struct GeneralCell {
         std::uniform_real_distribution<double> frac(-0.1, 1.1);
         std::uniform_real_distribution<double> charge(0.5, 1.5);
         std::uniform_real_distribution<double> unit(-1.0, 1.0);
-        for (int i = 0; i < kAtoms; ++i) {
+        for (int i = 0; i < kAtoms; ++i)
+        {
             const Vec3 r = h * Vec3{frac(rng), frac(rng), frac(rng)};
             x.push_back(r[0]);
             y.push_back(r[1]);
@@ -150,12 +153,14 @@ struct GeneralCell {
 
 /// T(k), the Hessian product H·u, the per-atom Laplacian and the gradient
 /// of the total Laplacian (`EwaldSum::add_curvature`).
-struct Curvature {
+struct Curvature
+{
     std::vector<double> tr, ti, hx, hy, hz, lap, gx, gy, gz;
 };
 
 /// The phase-table curvature kernels with `threads` OpenMP threads.
-Curvature tabulated_curvature(const GeneralCell& c, int threads) {
+Curvature tabulated_curvature(const GeneralCell& c, int threads)
+{
 #ifdef _OPENMP
     const int saved = omp_get_max_threads();
     omp_set_num_threads(threads);
@@ -173,12 +178,10 @@ Curvature tabulated_curvature(const GeneralCell& c, int threads) {
     ATV::longrange::EwaldPhases ph;
     c.sum.phases(c.x.data(), c.y.data(), c.z.data(), n, ph);
     c.sum.structure_factor(ph, c.q.data(), n, sr.data(), si.data());
-    c.sum.directional_factor(ph, c.q.data(), c.ux.data(), c.uy.data(),
-                             c.uz.data(), n, r.tr.data(), r.ti.data());
-    c.sum.add_curvature(ph, c.q.data(), c.ux.data(), c.uy.data(), c.uz.data(),
-                        n, c.volume, sr.data(), si.data(), r.tr.data(),
-                        r.ti.data(), r.hx.data(), r.hy.data(), r.hz.data(),
-                        r.lap.data(), r.gx.data(), r.gy.data(), r.gz.data());
+    c.sum.directional_factor(ph, c.q.data(), c.ux.data(), c.uy.data(), c.uz.data(), n, r.tr.data(), r.ti.data());
+    c.sum.add_curvature(ph, c.q.data(), c.ux.data(), c.uy.data(), c.uz.data(), n, c.volume, sr.data(), si.data(),
+                        r.tr.data(), r.ti.data(), r.hx.data(), r.hy.data(), r.hz.data(), r.lap.data(), r.gx.data(),
+                        r.gy.data(), r.gz.data());
 #ifdef _OPENMP
     omp_set_num_threads(saved);
 #endif
@@ -187,7 +190,8 @@ Curvature tabulated_curvature(const GeneralCell& c, int threads) {
 
 /// The cosine/sine-per-pair curvature sums (`EwaldSum::add_curvature`
 /// formulas, qqrd2e = 1).
-Curvature direct_curvature(const GeneralCell& c) {
+Curvature direct_curvature(const GeneralCell& c)
+{
     const EwaldSum& sum = c.sum;
     const std::size_t nk = sum.size(), n = GeneralCell::kAtoms;
     const double K = 4.0 * units::pi / c.volume;
@@ -197,13 +201,13 @@ Curvature direct_curvature(const GeneralCell& c) {
     r.ti.assign(nk, 0.0);
     for (auto* v : {&r.hx, &r.hy, &r.hz, &r.lap, &r.gx, &r.gy, &r.gz})
         v->assign(n, 0.0);
-    for (std::size_t k = 0; k < nk; ++k) {
+    for (std::size_t k = 0; k < nk; ++k)
+    {
         const double kv[3] = {sum.kx()[k], sum.ky()[k], sum.kz()[k]};
-        for (std::size_t i = 0; i < n; ++i) {
-            const double phase =
-                kv[0] * c.x[i] + kv[1] * c.y[i] + kv[2] * c.z[i];
-            const double ku =
-                kv[0] * c.ux[i] + kv[1] * c.uy[i] + kv[2] * c.uz[i];
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            const double phase = kv[0] * c.x[i] + kv[1] * c.y[i] + kv[2] * c.z[i];
+            const double ku = kv[0] * c.ux[i] + kv[1] * c.uy[i] + kv[2] * c.uz[i];
             sr[k] += c.q[i] * std::cos(phase);
             si[k] += c.q[i] * std::sin(phase);
             r.tr[k] += c.q[i] * ku * std::cos(phase);
@@ -211,12 +215,11 @@ Curvature direct_curvature(const GeneralCell& c) {
         }
     }
     for (std::size_t i = 0; i < n; ++i)
-        for (std::size_t k = 0; k < nk; ++k) {
+        for (std::size_t k = 0; k < nk; ++k)
+        {
             const double kv[3] = {sum.kx()[k], sum.ky()[k], sum.kz()[k]};
-            const double phase =
-                kv[0] * c.x[i] + kv[1] * c.y[i] + kv[2] * c.z[i];
-            const double ku =
-                kv[0] * c.ux[i] + kv[1] * c.uy[i] + kv[2] * c.uz[i];
+            const double phase = kv[0] * c.x[i] + kv[1] * c.y[i] + kv[2] * c.z[i];
+            const double ku = kv[0] * c.ux[i] + kv[1] * c.uy[i] + kv[2] * c.uz[i];
             const double co = std::cos(phase), s = std::sin(phase);
             const double a = 2.0 * K * sum.kw()[k] * c.q[i];
             const double k2 = kv[0] * kv[0] + kv[1] * kv[1] + kv[2] * kv[2];
@@ -235,7 +238,8 @@ Curvature direct_curvature(const GeneralCell& c) {
 }
 
 /// Cubic box of edge L [Å] → inv_cell = diag(1/L).
-Mat3 inv_cubic(double L) {
+Mat3 inv_cubic(double L)
+{
     Mat3 ic;
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j)
@@ -245,18 +249,21 @@ Mat3 inv_cubic(double L) {
 
 } // namespace
 
-TEST(EwaldSum, ConstructorRejectsNonPositiveAlpha) {
+TEST(EwaldSum, ConstructorRejectsNonPositiveAlpha)
+{
     EXPECT_THROW(EwaldSum(0.0, 1e-5), std::invalid_argument);
     EXPECT_THROW(EwaldSum(-0.1, 1e-5), std::invalid_argument);
 }
 
-TEST(EwaldSum, ConstructorRejectsAccuracyOutsideUnitInterval) {
+TEST(EwaldSum, ConstructorRejectsAccuracyOutsideUnitInterval)
+{
     EXPECT_THROW(EwaldSum(0.3, 0.0), std::invalid_argument);
     EXPECT_THROW(EwaldSum(0.3, 1.0), std::invalid_argument);
     EXPECT_THROW(EwaldSum(0.3, -1e-5), std::invalid_argument);
 }
 
-TEST(EwaldSum, RecommendAlphaMatchesLammpsHeuristic) {
+TEST(EwaldSum, RecommendAlphaMatchesLammpsHeuristic)
+{
     // Pin: (1.35 − 0.15·ln(1e-5)) / 10  from pre-refactor KSpaceEwald.
     const double expected = (1.35 - 0.15 * std::log(1e-5)) / 10.0;
     EXPECT_DOUBLE_EQ(EwaldSum::recommend_alpha(10.0, 1e-5), expected);
@@ -267,7 +274,8 @@ TEST(EwaldSum, RecommendAlphaMatchesLammpsHeuristic) {
 // Two opposite charges in a 10 Å cubic box, α = 0.3, accuracy 1e-5: pins
 // from the pre-refactor direct-Ewald kernel (same gcut/α/accuracy).
 
-TEST(EwaldSum, RebuildKeepsPositiveHalfSphereOfCubicKVectors) {
+TEST(EwaldSum, RebuildKeepsPositiveHalfSphereOfCubicKVectors)
+{
     EwaldSum sum(0.3, 1e-5);
     sum.rebuild(inv_cubic(10.0));
     // Half-sphere pin: gcut = 2α√(−ln acc), positive-hemisphere filter
@@ -277,7 +285,8 @@ TEST(EwaldSum, RebuildKeepsPositiveHalfSphereOfCubicKVectors) {
 
     // Integer lattice points in the guarded cubic spheres used by the
     // single-point clients. Each nonzero conjugate pair contributes once.
-    for (int k : {19, 22}) {
+    for (int k : {19, 22})
+    {
         const double radius = ATV::units::pi * k / (12 * 0.68);
         EwaldSum guarded(0.68, std::exp(-1.00001 * radius * radius));
         guarded.rebuild(inv_cubic(12));
@@ -285,7 +294,8 @@ TEST(EwaldSum, RebuildKeepsPositiveHalfSphereOfCubicKVectors) {
     }
 }
 
-TEST(EwaldSum, ReciprocalEnergyVirialMatchesPinnedTwoIonEnergy) {
+TEST(EwaldSum, ReciprocalEnergyVirialMatchesPinnedTwoIonEnergy)
+{
     const double L = 10.0;
     EwaldSum sum(0.3, 1e-5);
     sum.rebuild(inv_cubic(L));
@@ -300,8 +310,7 @@ TEST(EwaldSum, ReciprocalEnergyVirialMatchesPinnedTwoIonEnergy) {
 
     double e_recip = 0;
     double stress[6];
-    sum.reciprocal_energy_virial(sr.data(), si.data(), L * L * L, e_recip,
-                                 stress);
+    sum.reciprocal_energy_virial(sr.data(), si.data(), L * L * L, e_recip, stress);
 
     // Pin from pre-refactor implementation output (same formula, same α/acc)
     // in lj units (qqrd2e = 1): the metal-unit pin 1.5075250344529976
@@ -309,31 +318,35 @@ TEST(EwaldSum, ReciprocalEnergyVirialMatchesPinnedTwoIonEnergy) {
     EXPECT_NEAR(e_recip, 0.10469181944784046, 1e-12);
 }
 
-TEST(EwaldSum, SelfEnergyIsCoulombAlphaOverRootPiTimesChargeSquares) {
+TEST(EwaldSum, SelfEnergyIsCoulombAlphaOverRootPiTimesChargeSquares)
+{
     const double alpha = 0.3;
     EwaldSum sum(alpha, 1e-5);
     const double e_self = sum.self_energy(1.0 * 1.0 + (-1.0) * (-1.0));
     // −k_C · α/√π · Σq² with Σq² = 2.
-    const double e_self_pin = -ATV::units::UnitSystem::lj().coulomb_constant()
-                              * alpha / std::sqrt(ATV::units::pi) * 2.0;
+    const double e_self_pin =
+        -ATV::units::UnitSystem::lj().coulomb_constant() * alpha / std::sqrt(ATV::units::pi) * 2.0;
     EXPECT_DOUBLE_EQ(e_self, e_self_pin);
 }
 
-TEST(EwaldSum, NetChargeEnergyVanishesForNeutralCell) {
+TEST(EwaldSum, NetChargeEnergyVanishesForNeutralCell)
+{
     const double L = 10.0;
     EwaldSum sum(0.3, 1e-5);
     sum.rebuild(inv_cubic(L));
     EXPECT_DOUBLE_EQ(sum.net_charge_energy(0.0, L * L * L), 0.0);
 }
 
-TEST(EwaldSum, NetChargeEnergyScalesInverselyWithVolume) {
+TEST(EwaldSum, NetChargeEnergyScalesInverselyWithVolume)
+{
     EwaldSum sum(0.5, 1e-5);
     const double expected = -ATV::units::pi * 0.375 * 0.375 / (0.5 * 1000.0);
     EXPECT_DOUBLE_EQ(sum.net_charge_energy(0.375, 1000.0), expected);
     EXPECT_DOUBLE_EQ(sum.net_charge_energy(-0.375, 2000.0), expected / 2);
 }
 
-TEST(EwaldSum, AddForcesObeysNewtonThirdLawOnNeutralPair) {
+TEST(EwaldSum, AddForcesObeysNewtonThirdLawOnNeutralPair)
+{
     const double L = 10.0;
     EwaldSum sum(0.3, 1e-5);
     sum.rebuild(inv_cubic(L));
@@ -354,7 +367,8 @@ TEST(EwaldSum, AddForcesObeysNewtonThirdLawOnNeutralPair) {
     EXPECT_GT(std::fabs(fx[0]) + std::fabs(fy[0]) + std::fabs(fz[0]), 1e-6);
 }
 
-TEST(EwaldSum, RebuildEnumeratesDualBasisSphereInSkewCell) {
+TEST(EwaldSum, RebuildEnumeratesDualBasisSphereInSkewCell)
+{
     Mat3 h = Mat3::diagonal(4.0, 3.0, 5.0);
     h(0, 1) = 7.0;
     h(1, 2) = 1.2;
@@ -366,7 +380,8 @@ TEST(EwaldSum, RebuildEnumeratesDualBasisSphereInSkewCell) {
     std::size_t count = 0;
     for (int i = -12; i <= 12; ++i)
         for (int j = -12; j <= 12; ++j)
-            for (int k = -12; k <= 12; ++k) {
+            for (int k = -12; k <= 12; ++k)
+            {
                 if (k < 0 || (k == 0 && j < 0) || (k == 0 && j == 0 && i <= 0))
                     continue;
                 const Vec3 g = b * Vec3{AccReal(i), AccReal(j), AccReal(k)};
@@ -375,9 +390,8 @@ TEST(EwaldSum, RebuildEnumeratesDualBasisSphereInSkewCell) {
                 ++count;
                 bool found = false;
                 for (std::size_t n = 0; n < sum.size(); ++n)
-                    if (std::abs(sum.kx()[n] - g[0]) < 1e-12
-                        && std::abs(sum.ky()[n] - g[1]) < 1e-12
-                        && std::abs(sum.kz()[n] - g[2]) < 1e-12)
+                    if (std::abs(sum.kx()[n] - g[0]) < 1e-12 && std::abs(sum.ky()[n] - g[1]) < 1e-12 &&
+                        std::abs(sum.kz()[n] - g[2]) < 1e-12)
                         found = true;
                 EXPECT_TRUE(found) << i << "," << j << "," << k;
             }
@@ -395,10 +409,10 @@ TEST(EwaldSum, RebuildEnumeratesDualBasisSphereInSkewCell) {
 // order and in one atom block whatever the team: a split team (columns and
 // whole atom blocks per thread) gives the 1-thread bits.
 
-TEST(EwaldSum, StructureFactorMatchesDirectTrigonometricSum) {
+TEST(EwaldSum, StructureFactorMatchesDirectTrigonometricSum)
+{
     const GeneralCell c;
-    ASSERT_GT(c.sum.size() * GeneralCell::kAtoms,
-              2 * EwaldSum::kPairsPerThread);
+    ASSERT_GT(c.sum.size() * GeneralCell::kAtoms, 2 * EwaldSum::kPairsPerThread);
     const Reciprocal ref = direct(c.sum, c.x, c.y, c.z, c.q, c.volume);
     const Reciprocal got = tabulated(c.sum, c.x, c.y, c.z, c.q, c.volume, 1);
     EXPECT_LT(rel_max(got.sr, ref.sr), 1e-12);
@@ -408,10 +422,10 @@ TEST(EwaldSum, StructureFactorMatchesDirectTrigonometricSum) {
     EXPECT_EQ(team.si, got.si);
 }
 
-TEST(EwaldSum, AddForcesMatchesDirectTrigonometricSum) {
+TEST(EwaldSum, AddForcesMatchesDirectTrigonometricSum)
+{
     const GeneralCell c;
-    ASSERT_GT(c.sum.size() * GeneralCell::kAtoms,
-              2 * EwaldSum::kPairsPerThread);
+    ASSERT_GT(c.sum.size() * GeneralCell::kAtoms, 2 * EwaldSum::kPairsPerThread);
     const Reciprocal ref = direct(c.sum, c.x, c.y, c.z, c.q, c.volume);
     const Reciprocal got = tabulated(c.sum, c.x, c.y, c.z, c.q, c.volume, 1);
     EXPECT_LT(rel_max(got.fx, ref.fx), 1e-12);
@@ -423,7 +437,8 @@ TEST(EwaldSum, AddForcesMatchesDirectTrigonometricSum) {
     EXPECT_EQ(team.fz, got.fz);
 }
 
-TEST(EwaldSum, ReciprocalEnergyVirialMatchesDirectTrigonometricSum) {
+TEST(EwaldSum, ReciprocalEnergyVirialMatchesDirectTrigonometricSum)
+{
     const GeneralCell c;
     const Reciprocal ref = direct(c.sum, c.x, c.y, c.z, c.q, c.volume);
     const Reciprocal got = tabulated(c.sum, c.x, c.y, c.z, c.q, c.volume, 1);
@@ -435,10 +450,10 @@ TEST(EwaldSum, ReciprocalEnergyVirialMatchesDirectTrigonometricSum) {
 // with the cosine/sine-per-pair sums to the same relative 1e-12 (measured
 // below 4e-15), and a split team gives the 1-thread bits.
 
-TEST(EwaldSum, DirectionalFactorMatchesDirectTrigonometricSum) {
+TEST(EwaldSum, DirectionalFactorMatchesDirectTrigonometricSum)
+{
     const GeneralCell c;
-    ASSERT_GT(c.sum.size() * GeneralCell::kAtoms,
-              2 * EwaldSum::kPairsPerThread);
+    ASSERT_GT(c.sum.size() * GeneralCell::kAtoms, 2 * EwaldSum::kPairsPerThread);
     const Curvature ref = direct_curvature(c);
     const Curvature got = tabulated_curvature(c, 1);
     EXPECT_LT(rel_max(got.tr, ref.tr), 1e-12);
@@ -448,10 +463,10 @@ TEST(EwaldSum, DirectionalFactorMatchesDirectTrigonometricSum) {
     EXPECT_EQ(team.ti, got.ti);
 }
 
-TEST(EwaldSum, AddCurvatureMatchesDirectTrigonometricSum) {
+TEST(EwaldSum, AddCurvatureMatchesDirectTrigonometricSum)
+{
     const GeneralCell c;
-    ASSERT_GT(c.sum.size() * GeneralCell::kAtoms,
-              2 * EwaldSum::kPairsPerThread);
+    ASSERT_GT(c.sum.size() * GeneralCell::kAtoms, 2 * EwaldSum::kPairsPerThread);
     const Curvature ref = direct_curvature(c);
     const Curvature got = tabulated_curvature(c, 1);
     EXPECT_LT(rel_max(got.hx, ref.hx), 1e-12);

@@ -8,15 +8,19 @@
 #include "atomiverse/cpu/scf/mean_field_method.h"
 #include "atomiverse/cpu/scf/scf_guess.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Unrestricted Hartree–Fock — the same mean-field, single-determinant
 ///        method as RHF but with independent spatial orbitals for the spin-up
 ///        (α) and spin-down (β) electrons, so open-shell / spin-polarized
 ///        systems (unequal α and β counts) are representable.
-class UHF : public MeanFieldMethod<UHF> {
+class UHF : public MeanFieldMethod<UHF>
+{
   public:
     const int n_alpha; ///< Alpha (spin-up) electrons.
     const int n_beta;  ///< Beta (spin-down) electrons.
@@ -34,8 +38,8 @@ class UHF : public MeanFieldMethod<UHF> {
     /// @param charge_in Molecular charge [e].
     /// @param tol_in Energy tolerance [Ha].
     /// @param max_iter_in Maximum SCF iterations [dimensionless].
-    UHF(BasisSet basis_in, int n_alpha_in, int n_beta_in, int charge_in = 0,
-        double tol_in = 1e-8, int max_iter_in = 100);
+    UHF(BasisSet basis_in, int n_alpha_in, int n_beta_in, int charge_in = 0, double tol_in = 1e-8,
+        int max_iter_in = 100);
 
     std::string name() const { return "uhf"; }
 
@@ -44,8 +48,7 @@ class UHF : public MeanFieldMethod<UHF> {
     /// @param frame Molecular geometry in the run's length units.
     /// @param overlap Optional output for the dimensionless native AO metric.
     /// @return Owned alpha and beta densities in native AO coordinates.
-    SCFInitialGuess initial_density(const Frame& frame,
-                                    RealMatrix* overlap = nullptr) const;
+    SCFInitialGuess initial_density(const Frame& frame, RealMatrix* overlap = nullptr) const;
 
     /// @brief ΔSCF vertical excitation with MOM/IMOM occupation locking.
     ///
@@ -65,8 +68,7 @@ class UHF : public MeanFieldMethod<UHF> {
     /// @return `DeltaScfResult` with e_ground / e_excited [Ha], delta_e_ev.
     /// @throws std::invalid_argument on invalid indices, counts or style.
     /// @throws std::runtime_error when either SCF does not converge.
-    DeltaScfResult delta_scf(Frame& frame, int from, int to,
-                             MomStyle style = MomStyle::IMOM,
+    DeltaScfResult delta_scf(Frame& frame, int from, int to, MomStyle style = MomStyle::IMOM,
                              const SCFInitialGuess* guess = nullptr);
 
   protected:

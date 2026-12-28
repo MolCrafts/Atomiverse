@@ -9,23 +9,27 @@
 // handle (retained by keep_alive) alongside the native solver so observers
 // see the same completion boundary as a direct mean-field run.
 template <class Solver, class Reference, void (*Check)() = nullptr>
-struct ReferenceRun {
+struct ReferenceRun
+{
     Reference& reference;
     Solver solver;
 
     template <class... Args>
     explicit ReferenceRun(Reference& ref, Args&&... args)
-        : reference(ref), solver(ref.method, std::forward<Args>(args)...) {}
+        : reference(ref), solver(ref.method, std::forward<Args>(args)...)
+    {
+    }
 
     template <class... Args>
-    auto run(nb::object frame, Args... args) {
-        return invoke(
-            frame, [&](auto& work) { return solve_(solver, work, args...); });
+    auto run(nb::object frame, Args... args)
+    {
+        return invoke(frame, [&](auto& work) { return solve_(solver, work, args...); });
     }
 
     /// An evaluator computes an energy, a propagation runs.
     template <class S, class... Args>
-    static auto solve_(S& method, Args&&... args) {
+    static auto solve_(S& method, Args&&... args)
+    {
         if constexpr (requires { method.calc_energy(args...); })
             return method.calc_energy(args...);
         else
@@ -33,7 +37,8 @@ struct ReferenceRun {
     }
 
     template <class Action>
-    auto invoke(nb::object frame, Action action) {
+    auto invoke(nb::object frame, Action action)
+    {
         if constexpr (Check != nullptr)
             Check();
         // CUDA reference handles do not track Python observer readiness.

@@ -4,11 +4,13 @@
 
 #include "atomiverse/cpu/driver/outcome_policy.h"
 
-namespace ATV::cpu::mc {
+namespace ATV::cpu::mc
+{
 
 /// @brief Estimate log densities in equal energy bins for fixed-volume,
 /// fixed-population displacements. A completed estimate gives fixed weights.
-class WangLandau final : public OutcomePolicy {
+class WangLandau final : public OutcomePolicy
+{
   public:
     /// @brief Configure the energy window and refinement schedule.
     /// @param lower Inclusive minimum in run energy units.
@@ -19,9 +21,8 @@ class WangLandau final : public OutcomePolicy {
     /// @param flatness Minimum visit count as a fraction of the mean.
     /// @param interval Trials between histogram checks.
     /// @param min_log_growth Minimum mean increase in log DOS per stage (dimensionless).
-    WangLandau(double lower, double upper, int bins, double initial = 1,
-               double terminal = 0x1p-16, double flatness = 0.8,
-               BigInt interval = 100, double min_log_growth = 0);
+    WangLandau(double lower, double upper, int bins, double initial = 1, double terminal = 0x1p-16,
+               double flatness = 0.8, BigInt interval = 100, double min_log_growth = 0);
 
     /// @brief Identify the policy.
     /// @return Diagnostic name.

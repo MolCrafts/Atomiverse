@@ -8,10 +8,13 @@
 
 #include "atomiverse/cuda/potentials/angle.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
-class AngleHarmonic : public Angle {
+class AngleHarmonic : public Angle
+{
   public:
     /// @param K      Spring constants per angle type [eV/rad²].
     /// @param theta0 Equilibrium angles per type [rad].

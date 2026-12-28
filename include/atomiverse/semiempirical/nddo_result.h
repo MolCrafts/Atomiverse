@@ -5,13 +5,21 @@
 #include <string>
 #include <vector>
 
-namespace ATV::semiempirical {
+namespace ATV::semiempirical
+{
 
 /// @brief NDDO parameter family; the fitted Hamiltonian identity.
-enum class SemiEmpiricalMethod { AM1, RM1, MNDO, PM3 };
+enum class SemiEmpiricalMethod
+{
+    AM1,
+    RM1,
+    MNDO,
+    PM3
+};
 
 /// @brief Physical results of an NDDO method; no execution workspace.
-struct NDDOResult {
+struct NDDOResult
+{
     SemiEmpiricalMethod method = SemiEmpiricalMethod::AM1;
     bool converged = false;
     int iterations = 0;

@@ -8,12 +8,16 @@
 /// (1993).
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief CCSD energy on a converged RHF or UHF reference.
-struct CCSDResult {
+struct CCSDResult
+{
     /// @brief CCSD correlation energy E_CCSD − E_HF [Hartree] (≤ 0).
     double e_corr = 0.0;
     /// @brief Total energy E_HF + E_corr [Hartree].
@@ -28,7 +32,8 @@ struct CCSDResult {
 ///
 /// \f$E_{\mathrm{corr}} = E_{\mathrm{CCSD}} + E_{(T)}\f$, with
 /// \f$E_{(T)}\f$ the non-iterative triples correction (Raghavachari 1989).
-struct CCSDTResult {
+struct CCSDTResult
+{
     /// @brief Total correlation E_CCSD + E_(T) [Hartree] (≤ 0).
     double e_corr = 0.0;
     /// @brief Total energy E_HF + e_corr [Hartree].
@@ -43,7 +48,8 @@ struct CCSDTResult {
     bool converged = false;
 };
 
-namespace internal {
+namespace internal
+{
 void validate_uccsd(int frozen, double tol, int max_iter);
 } // namespace internal
 

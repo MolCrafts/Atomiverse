@@ -15,9 +15,11 @@
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
 
-namespace {
+namespace
+{
 /// Skew-cell water molecule; the first H lies outside the cell.
-cpu::Frame skew_water() {
+cpu::Frame skew_water()
+{
     cpu::Frame frame(3);
     Mat3 cell{};
     cell(0, 0) = 4.4;
@@ -27,9 +29,9 @@ cpu::Frame skew_water() {
     cell(0, 2) = .23;
     cell(1, 2) = .18;
     frame.box.set_cell(cell);
-    const double positions[3][3] = {
-        {4.96, 1.51, 1.67}, {4.10, 1.20, 1.29}, {3.76, 2.04, 1.75}};
-    for (int atom = 0; atom < 3; ++atom) {
+    const double positions[3][3] = {{4.96, 1.51, 1.67}, {4.10, 1.20, 1.29}, {3.76, 2.04, 1.75}};
+    for (int atom = 0; atom < 3; ++atom)
+    {
         frame.span(kAtom_atomic_number)[atom] = atom == 1 ? 8 : 1;
         frame.span(kAtom_x)[atom] = positions[atom][0];
         frame.span(kAtom_y)[atom] = positions[atom][1];
@@ -42,7 +44,8 @@ cpu::Frame skew_water() {
 const pw::D2 kModel{0.82, 17.3, {{1, {6, 2.1}}, {8, {48, 2.7}}}};
 } // namespace
 
-TEST(D2Species, ConstructorMixesScaledParametersInHartree) {
+TEST(D2Species, ConstructorMixesScaledParametersInHartree)
+{
     const pw::D2 model{0.5, 20, {{1, {6, 2.1}}}}; // H replaced, O tabulated
     const D2Species tables(skew_water(), model);
     ASSERT_EQ(tables.count, 2);
@@ -59,22 +62,23 @@ TEST(D2Species, ConstructorMixesScaledParametersInHartree) {
     EXPECT_DOUBLE_EQ(oh.radius, ho.radius);
 }
 
-TEST(D2Species, ConstructorPreservesSubnormalHeteronuclearRatio) {
+TEST(D2Species, ConstructorPreservesSubnormalHeteronuclearRatio)
+{
     // 2^1023 times the smallest subnormal gives 2^-51 Ry for H.
     const double c = 0x1p-1074;
-    const D2Species tables(skew_water(),
-                           {0x1p1023, 2, {{1, {c, .5}}, {8, {2 * c, .5}}}});
+    const D2Species tables(skew_water(), {0x1p1023, 2, {{1, {c, .5}}, {8, {2 * c, .5}}}});
     EXPECT_DOUBLE_EQ(tables.pairs[1].c6, std::sqrt(2.) * 0x1p-52);
     EXPECT_EQ(tables.pairs[2].c6, tables.pairs[1].c6);
 }
 
-TEST(D2Species, ConstructorRejectsUnrepresentableScaledCoefficient) {
+TEST(D2Species, ConstructorRejectsUnrepresentableScaledCoefficient)
+{
     for (double value : {1e200, 1e-200})
-        EXPECT_THROW(D2Species(skew_water(), {value, 20, {{1, {value, 2}}}}),
-                     std::invalid_argument);
+        EXPECT_THROW(D2Species(skew_water(), {value, 20, {{1, {value, 2}}}}), std::invalid_argument);
 }
 
-TEST(D2Species, ConstructorRejectsElementWithoutParameters) {
+TEST(D2Species, ConstructorRejectsElementWithoutParameters)
+{
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(5);
     frame.span(kAtom_atomic_number)[0] = 87;
@@ -82,27 +86,29 @@ TEST(D2Species, ConstructorRejectsElementWithoutParameters) {
     EXPECT_NO_THROW(D2Species(frame, {0.75, 20, {{87, {1, 3}}}}));
 }
 
-TEST(PeriodicD2, PeriodicD2ForcesAreNegativeEnergyGradient) {
+TEST(PeriodicD2, PeriodicD2ForcesAreNegativeEnergyGradient)
+{
     auto frame = skew_water();
     const auto term = periodic_d2(frame, kModel);
     EXPECT_LT(term.energy_ha, 0);
     constexpr double step = 1e-4; // Å
     const auto columns = std::array{kAtom_x, kAtom_y, kAtom_z};
     for (int atom = 0; atom < 3; ++atom)
-        for (int axis = 0; axis < 3; ++axis) {
+        for (int axis = 0; axis < 3; ++axis)
+        {
             auto& r = frame.span(columns[axis])[atom];
             r += step;
             const double upper = periodic_d2(frame, kModel).energy_ha;
             r -= 2 * step;
             const double lower = periodic_d2(frame, kModel).energy_ha;
             r += step;
-            const double gradient =
-                (upper - lower) / (2 * step * units::kAngstromInBohr);
+            const double gradient = (upper - lower) / (2 * step * units::kAngstromInBohr);
             EXPECT_NEAR(term.forces_ha_bohr[atom][axis], -gradient, 1e-9);
         }
 }
 
-TEST(PeriodicD2, PeriodicD2VirialIsStrainDerivative) {
+TEST(PeriodicD2, PeriodicD2VirialIsStrainDerivative)
+{
     // W_ab = −∂E/∂ε_ab: strain positions and cell together, x → x + ε y.
     const auto frame = skew_water();
     const auto term = periodic_d2(frame, kModel);
@@ -118,29 +124,27 @@ TEST(PeriodicD2, PeriodicD2VirialIsStrainDerivative) {
     };
     constexpr double step = 1e-5;
     // Voigt lane 3 is xy; the virial is symmetric.
-    EXPECT_NEAR(term.virial_ha[3],
-                -(strained(step) - strained(-step)) / (2 * step), 1e-9);
+    EXPECT_NEAR(term.virial_ha[3], -(strained(step) - strained(-step)) / (2 * step), 1e-9);
 }
 
-TEST(PeriodicD2, PeriodicD2SumsSelfImagesOnceAndIsTranslationInvariant) {
+TEST(PeriodicD2, PeriodicD2SumsSelfImagesOnceAndIsTranslationInvariant)
+{
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(3);
     frame.span(kAtom_atomic_number)[0] = 8;
     const auto lone = periodic_d2(frame, kModel);
     // One atom: only its own images, each pair ±n counted once.
     const auto& o = kModel.elements.at(8);
-    const ATV::pw::internal::d2::D2Pair pair{kModel.scale * o.c6_ry_bohr6 * 0.5,
-                                             2 * o.radius_bohr};
+    const ATV::pw::internal::d2::D2Pair pair{kModel.scale * o.c6_ry_bohr6 * 0.5, 2 * o.radius_bohr};
     double expected = 0;
     const double a = 3 * units::kAngstromInBohr;
     for (int x = -6; x <= 6; ++x)
         for (int y = -6; y <= 6; ++y)
-            for (int z = -6; z <= 6; ++z) {
+            for (int z = -6; z <= 6; ++z)
+            {
                 const double squared = a * a * (x * x + y * y + z * z);
-                if (squared > 0
-                    && squared <= kModel.cutoff_bohr * kModel.cutoff_bohr)
-                    expected +=
-                        0.5 * ATV::pw::internal::d2::pair(pair, squared).energy;
+                if (squared > 0 && squared <= kModel.cutoff_bohr * kModel.cutoff_bohr)
+                    expected += 0.5 * ATV::pw::internal::d2::pair(pair, squared).energy;
             }
     EXPECT_NEAR(lone.energy_ha, expected, 1e-14);
     EXPECT_EQ(lone.forces_ha_bohr[0], (std::array<double, 3>{}));
@@ -148,10 +152,12 @@ TEST(PeriodicD2, PeriodicD2SumsSelfImagesOnceAndIsTranslationInvariant) {
     EXPECT_NEAR(periodic_d2(frame, kModel).energy_ha, lone.energy_ha, 1e-14);
 }
 
-TEST(PeriodicD2, PeriodicD2RejectsCoincidentAtoms) {
+TEST(PeriodicD2, PeriodicD2RejectsCoincidentAtoms)
+{
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(6.);
-    for (int atom = 0; atom < 2; ++atom) {
+    for (int atom = 0; atom < 2; ++atom)
+    {
         frame.span(kAtom_atomic_number)[atom] = 1;
         frame.span(kAtom_x)[atom] = .75;
         frame.span(kAtom_y)[atom] = 1.;

@@ -18,16 +18,20 @@
 #include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/molpy.hpp"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-namespace electronic {
+namespace electronic
+{
 class CarParrinello;
 class XlBomdForce;
 class SecondGenCp;
 } // namespace electronic
 
-namespace gpw {
+namespace gpw
+{
 
 /// @brief GPW energy / force / stress source for CPU drivers — the bind shell
 ///        around one `GpwDft`.
@@ -55,7 +59,8 @@ namespace gpw {
 /// nuclear clock, so the evaluator is a `cpu::TimestepConsumer` — `cpu::md::MD`
 /// pushes the integrator's dt [fs] at build time. There is no duplicated
 /// timestep member to keep in sync (and no way to run CPMD outside an MD loop).
-class GPWEvaluator : public cpu::GPW, public cpu::TimestepConsumer {
+class GPWEvaluator : public cpu::GPW, public cpu::TimestepConsumer
+{
   public:
     bool timestep_in_femtoseconds() const override { return true; }
 
@@ -81,7 +86,9 @@ class GPWEvaluator : public cpu::GPW, public cpu::TimestepConsumer {
     ///        the evaluator builds it against the Frame at `build()`).
     /// @param compute_forces Enable analytic forces.
     explicit GPWEvaluator(GpwDft method, bool compute_forces = false)
-        : compute_forces(compute_forces), method_(std::move(method)) {}
+        : compute_forces(compute_forces), method_(std::move(method))
+    {
+    }
 
     /// @brief The bound method (parameters are its members).
     GpwDft& method() { return method_; }
@@ -113,9 +120,7 @@ class GPWEvaluator : public cpu::GPW, public cpu::TimestepConsumer {
     double last_s2() const { return last_.s2; }
     const GpwResult& last_result() const { return last_; }
     /// @brief Last stress Voigt [Hartree/Bohr³] when `compute_stress` ran.
-    const std::array<double, 6>& last_stress_ha_bohr3() const {
-        return last_stress_ha_;
-    }
+    const std::array<double, 6>& last_stress_ha_bohr3() const { return last_stress_ha_; }
     /// @brief Electronic kinetic energy \(T_e\) [eV] from the last CPMD
     ///        advance (0 when `cpmd` is off or before the first electronic step).
     double last_electronic_ke_ev() const { return last_te_ev_; }

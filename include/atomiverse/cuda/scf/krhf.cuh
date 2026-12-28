@@ -22,16 +22,18 @@
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/driver/driver_node.h"
 
-namespace ATV {
-namespace cuda {
-namespace scf {
+namespace ATV
+{
+namespace cuda
+{
+namespace scf
+{
 
 struct KrhfLoop;
 
 /// @brief Device KRHF (FFTDF J/K, Ewald exchange divergence).
-class KRHF : public cuda::Driver<ATV::scf::Phase>,
-             public cuda::DriverNode,
-             public cuda::HF {
+class KRHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, public cuda::HF
+{
   public:
     bool uses_electronic_frame() const override { return true; }
     /// @brief Basis set. Fixed at construction.
@@ -54,9 +56,8 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>,
     /// @param tol_in Energy change [Hartree].
     /// @param max_iter_in Iteration cap.
     /// @param sigma_ha_in Thermal width [Ha], finite and nonnegative.
-    KRHF(cpu::scf::BasisSet basis_in, std::array<int, 3> k_mesh_in,
-         int charge_in = 0, double tol_in = 1e-9, int max_iter_in = 40,
-         double sigma_ha_in = 0);
+    KRHF(cpu::scf::BasisSet basis_in, std::array<int, 3> k_mesh_in, int charge_in = 0, double tol_in = 1e-9,
+         int max_iter_in = 40, double sigma_ha_in = 0);
 
     /// @brief Release a live device workspace. Defined in the .cu.
     ~KRHF() override;
@@ -84,8 +85,7 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>,
     /// @param frame Parent device frame.
     /// @param budget SCF iterations; `<= 0` uses `max_iter`.
     /// @return Iterations executed.
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
 
     /// @brief Drop a device workspace left open by an interrupted nest.
     void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override;
@@ -135,7 +135,12 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>,
     void validate_components() const override {}
 
   private:
-    enum class Write { None, Overwrite, Accumulate };
+    enum class Write
+    {
+        None,
+        Overwrite,
+        Accumulate
+    };
 
     /// @brief SCF on `host` geometry, kernels on `ctx.stream`.
     /// @param ctx Stream and loop slot.
@@ -144,8 +149,7 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>,
     /// @param budget Iteration cap; `<= 0` uses `max_iter`.
     /// @param write Host overwrite, device accumulate, or no Frame write.
     /// @return Iterations executed.
-    int drive(cuda::Context& ctx, cpu::Frame& host, cuda::Frame* device,
-              int budget, Write write);
+    int drive(cuda::Context& ctx, cpu::Frame& host, cuda::Frame* device, int budget, Write write);
 
     /// @brief Walk this Driver's Plan once (one SCF iteration).
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);

@@ -10,10 +10,12 @@
 #include "atomiverse/cuda/potentials/dihedral.cuh"
 #include "atomiverse/potentials/class2/coefficients.h"
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 
 /// @brief Evaluate the class2 dihedral energy, forces and virial.
-class DihedralClass2 final : public Dihedral {
+class DihedralClass2 final : public Dihedral
+{
   public:
     /// @brief Construct the evaluator from topology-type coefficients.
     /// @param rows Coefficients in run units keyed by the original topology

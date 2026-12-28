@@ -12,9 +12,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/bias.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Apply \(\mathbf{D}\) as an external field coupling \(U=-V\mathbf{D}\cdot\mathbf{P}\),
 ///        optionally with Zhang–Sprik constant-D polarization feedback along z.
@@ -38,13 +41,13 @@ namespace md {
 /// (\(k_e =\) qqrd2e; \(4\pi k_e P/\texttt{qe2f}\) is a field). x,y keep the
 /// foothold coupling (\(D\) acts along the cell normal). Berry-phase /
 /// electronic polarization is out of scope.
-class FixDfield : public cpu::Bias {
+class FixDfield : public cpu::Bias
+{
   public:
     /// @param Dx Displacement field x [style field unit; V/Å real/metal]
     /// @param Dy Displacement field y [style field unit]
     /// @param Dz Displacement field z [style field unit]
-    FixDfield(double Dx, double Dy, double Dz) noexcept
-        : Dx(Dx), Dy(Dy), Dz(Dz) {}
+    FixDfield(double Dx, double Dy, double Dz) noexcept : Dx(Dx), Dy(Dy), Dz(Dz) {}
 
     double Dx = 0.0, Dy = 0.0, Dz = 0.0;
 
@@ -55,15 +58,14 @@ class FixDfield : public cpu::Bias {
 
     std::string name() const override { return "fix_dfield"; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
 
     /// @brief Identify field changes before the first kick of a continued run.
     /// @return Revision of the displacement vector and feedback flag.
-    std::uint64_t force_revision() const override {
-        return revision_.observe(Dx, Dy, Dz, polarization_feedback);
-    }
+    std::uint64_t force_revision() const override { return revision_.observe(Dx, Dy, Dz, polarization_feedback); }
 
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const cpu::LaunchContext& ctx) override;

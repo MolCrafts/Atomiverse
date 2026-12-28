@@ -4,9 +4,11 @@
 #include "atomiverse/cpu/potentials/internal/screened_lj_walk.h"
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/potentials/class2/lj_class2_table.h"
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 /// @brief Evaluate the 9–6 Lennard-Jones and screened Coulomb interaction.
-class PairLJClass2CoulLong final : public Pair, public LongRangeParticipant {
+class PairLJClass2CoulLong final : public Pair, public LongRangeParticipant
+{
   public:
     /// @brief Construct a class2 9-6 Lennard-Jones pair with Ewald real-space
     ///        Coulomb.
@@ -17,21 +19,19 @@ class PairLJClass2CoulLong final : public Pair, public LongRangeParticipant {
     /// @param lj_weights LJ weights for 1-2, 1-3 and 1-4 neighbors.
     /// @param coul_weights Coulomb weights for those neighbors.
     /// @param tail Include the homogeneous LJ energy and virial tails.
-    PairLJClass2CoulLong(std::vector<LJTypeCoeff> rows, double alpha,
-                         double cutoff, std::array<double, 3> lj_weights,
+    PairLJClass2CoulLong(std::vector<LJTypeCoeff> rows, double alpha, double cutoff, std::array<double, 3> lj_weights,
                          std::array<double, 3> coul_weights, bool tail);
     std::string name() const override { return "lj/class2/coul/long"; }
     bool trial_invariant() const override { return true; }
-    std::span<const GhostField> declare_ghosts() const override {
-        static constexpr std::array fields{
-            GhostField::read_stable(kAtom_type, "PairLJClass2CoulLong"),
-            GhostField::read_stable(kAtom_charge, "PairLJClass2CoulLong")};
+    std::span<const GhostField> declare_ghosts() const override
+    {
+        static constexpr std::array fields{GhostField::read_stable(kAtom_type, "PairLJClass2CoulLong"),
+                                           GhostField::read_stable(kAtom_charge, "PairLJClass2CoulLong")};
         return fields;
     }
-    const LongRangeParticipant* as_long_range_participant() const override {
-        return this;
-    }
-    LongRangeContract long_range_contract() const override {
+    const LongRangeParticipant* as_long_range_participant() const override { return this; }
+    LongRangeContract long_range_contract() const override
+    {
         return {LongRangeRole::RealSpace, alpha_, AccReal(coul_cutoff_), 0};
     }
     /// @brief Constructor rows, as given [energy, length].

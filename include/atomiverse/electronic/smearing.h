@@ -12,15 +12,18 @@
 #include <utility>
 #include <vector>
 
-namespace ATV {
-namespace electronic {
+namespace ATV
+{
+namespace electronic
+{
 
 /// @brief Occupation smearing shared by plane-wave and GPW.
 ///
 /// `none` is fixed integer filling. The three metallic laws are the same
 /// function for both methods. GPW does not implement `gaussian` and throws
 /// if a run asks for it.
-enum class Smearing : int {
+enum class Smearing : int
+{
     none = 0,              ///< Fixed occupations.
     fermi_dirac = 1,       ///< Fermi–Dirac.
     methfessel_paxton = 2, ///< Methfessel–Paxton of order `mp_order`.
@@ -35,26 +38,22 @@ enum class Smearing : int {
 AccReal smear_f_spinless(AccReal x, Smearing kind, int mp_order = 1);
 
 /// @brief Closed-shell band (quasi-)occupation: \(2\,f(x)\).
-AccReal smear_f_band(AccReal eig, AccReal mu, AccReal degauss, Smearing kind,
-                     int mp_order = 1);
+AccReal smear_f_band(AccReal eig, AccReal mu, AccReal degauss, Smearing kind, int mp_order = 1);
 
 /// @brief Collinear spin-orbital (quasi-)occupation: \(f(x)\) (no ×2).
-AccReal smear_f_spinor(AccReal eig, AccReal mu, AccReal degauss, Smearing kind,
-                       int mp_order = 1);
+AccReal smear_f_spinor(AccReal eig, AccReal mu, AccReal degauss, Smearing kind, int mp_order = 1);
 
 /// @brief Entropy weight \(s(x)\) such that \(TS = \sigma\sum w\,s\) per band
 ///        with spin degeneracy already folded into \(s\) (band form).
 ///
 /// For Fermi–Dirac: \(s = -2[f\ln f+(1-f)\ln(1-f)]\) with spinless \(f\). For
 /// Gaussian/MP: the entropy-like \(w_1(x)\) contribution \(\times 2\).
-AccReal smear_entropy_band(AccReal eig, AccReal mu, AccReal degauss,
-                           Smearing kind, int mp_order = 1);
+AccReal smear_entropy_band(AccReal eig, AccReal mu, AccReal degauss, Smearing kind, int mp_order = 1);
 
 /// @brief Spin-orbital entropy weight (half the closed-shell band form).
 ///
 /// For Fermi–Dirac: \(s = -[f\ln f+(1-f)\ln(1-f)]\).
-AccReal smear_entropy_spinor(AccReal eig, AccReal mu, AccReal degauss,
-                             Smearing kind, int mp_order = 1);
+AccReal smear_entropy_spinor(AccReal eig, AccReal mu, AccReal degauss, Smearing kind, int mp_order = 1);
 
 /// @brief Find \(\mu\) so \(\sum_i w_i f(\varepsilon_i,\mu)=n_{\mathrm{elec}}\).
 ///
@@ -66,26 +65,23 @@ AccReal smear_entropy_spinor(AccReal eig, AccReal mu, AccReal degauss,
 /// @param mp_order MP order.
 /// @param spin_degen 2 for closed-shell band form, 1 for collinear spin-orbitals.
 /// @return Fermi level \(\mu\).
-AccReal find_fermi_level(const std::vector<AccReal>& evals,
-                         const std::vector<AccReal>& weights, AccReal n_elec,
-                         AccReal degauss, Smearing kind, int mp_order = 1,
-                         AccReal spin_degen = AccReal(2));
+AccReal find_fermi_level(const std::vector<AccReal>& evals, const std::vector<AccReal>& weights, AccReal n_elec,
+                         AccReal degauss, Smearing kind, int mp_order = 1, AccReal spin_degen = AccReal(2));
 
 /// @brief Occupations, electron sum, and entropy sum for a spectrum at fixed \(\mu\).
 /// @return `{occupations, n_occ, entropy_sum}` where
 ///         \(E_{\mathrm{free}} = E_{\mathrm{KS}} - \sigma\cdot\mathrm{entropy\_sum}\).
 ///         FD/Gaussian occupations lie in [0,spin_degen]. MP occupations
 ///         may be negative or exceed spin_degen; its entropy may be signed.
-struct SmearFill {
+struct SmearFill
+{
     std::vector<AccReal> occ; ///< Band / spin-orbital occupations.
     AccReal n_occ = 0;        ///< \(\sum w f\).
     AccReal entropy = 0;      ///< Dimensionless \(\sum w s\).
 };
 
-SmearFill fill_occupations(const std::vector<AccReal>& evals,
-                           const std::vector<AccReal>& weights, AccReal mu,
-                           AccReal degauss, Smearing kind, int mp_order = 1,
-                           AccReal spin_degen = AccReal(2));
+SmearFill fill_occupations(const std::vector<AccReal>& evals, const std::vector<AccReal>& weights, AccReal mu,
+                           AccReal degauss, Smearing kind, int mp_order = 1, AccReal spin_degen = AccReal(2));
 
 } // namespace electronic
 } // namespace ATV

@@ -22,14 +22,19 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
-namespace basis_data {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
+namespace basis_data
+{
 
 /// @brief One element's shell-resolved collinear spin constants \(W^A_{ll'}\)
 ///        [Ha] (atomic units — NOT eV).
-struct DftbSpinConstant {
+struct DftbSpinConstant
+{
     int z;       ///< atomic number \(Z\) (dimensionless)
     int n_shell; ///< valence shells (dimensionless): 1 (s only) or 2 (s+p)
     /// @brief Shell-resolved \(W_{ll'}\) [Ha] (atomic units — NOT eV).

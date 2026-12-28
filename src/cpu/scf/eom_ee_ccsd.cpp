@@ -28,20 +28,23 @@
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/eom_ccsd_common.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace
+{
 
 using T2 = xt::xtensor<double, 4>;
 using T1 = xt::xtensor<double, 2>;
 
 /// Packed vector size: nov + C(no,2)*C(nv,2).
-int vector_size(int no, int nv) {
-    return no * nv + (no * (no - 1) / 2) * (nv * (nv - 1) / 2);
-}
+int vector_size(int no, int nv) { return no * nv + (no * (no - 1) / 2) * (nv * (nv - 1) / 2); }
 
-void unpack_s4(const std::vector<double>& v, int no, int nv, T1& r1, T2& r2) {
+void unpack_s4(const std::vector<double>& v, int no, int nv, T1& r1, T2& r2)
+{
     const std::size_t No = static_cast<std::size_t>(no);
     const std::size_t Nv = static_cast<std::size_t>(nv);
     r1 = xt::zeros<double>({No, Nv});
@@ -54,7 +57,8 @@ void unpack_s4(const std::vector<double>& v, int no, int nv, T1& r1, T2& r2) {
     for (int i = 0; i < no; ++i)
         for (int j = 0; j < i; ++j) // i > j  (tril k=-1)
             for (int a = 0; a < nv; ++a)
-                for (int b = 0; b < a; ++b) { // a > b
+                for (int b = 0; b < a; ++b)
+                { // a > b
                     const double x = v[static_cast<std::size_t>(k++)];
                     r2(i, j, a, b) = x;
                     r2(j, i, a, b) = -x;
@@ -63,7 +67,8 @@ void unpack_s4(const std::vector<double>& v, int no, int nv, T1& r1, T2& r2) {
                 }
 }
 
-std::vector<double> pack_s4(const T1& r1, const T2& r2, int no, int nv) {
+std::vector<double> pack_s4(const T1& r1, const T2& r2, int no, int nv)
+{
     std::vector<double> v(static_cast<std::size_t>(vector_size(no, nv)), 0.0);
     const int nov = no * nv;
     for (int i = 0; i < no; ++i)
@@ -79,22 +84,21 @@ std::vector<double> pack_s4(const T1& r1, const T2& r2, int no, int nv) {
 }
 
 /// Antisymmetrize T2 in place: ¼ P(ij)P(ab).
-void antisym_t2(T2& t2, int no, int nv) {
-    T2 s = xt::zeros<double>(
-        {static_cast<std::size_t>(no), static_cast<std::size_t>(no),
-         static_cast<std::size_t>(nv), static_cast<std::size_t>(nv)});
+void antisym_t2(T2& t2, int no, int nv)
+{
+    T2 s = xt::zeros<double>({static_cast<std::size_t>(no), static_cast<std::size_t>(no), static_cast<std::size_t>(nv),
+                              static_cast<std::size_t>(nv)});
     for (int i = 0; i < no; ++i)
         for (int j = 0; j < no; ++j)
             for (int a = 0; a < nv; ++a)
                 for (int b = 0; b < nv; ++b)
-                    s(i, j, a, b) = 0.25
-                                    * (t2(i, j, a, b) - t2(i, j, b, a)
-                                       - t2(j, i, a, b) + t2(j, i, b, a));
+                    s(i, j, a, b) = 0.25 * (t2(i, j, a, b) - t2(i, j, b, a) - t2(j, i, a, b) + t2(j, i, b, a));
     t2 = s;
 }
 
 /// Right-hand EOM-EE-CCSD σ = H̄ r (Wang/Tu/Wang).
-std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec) {
+std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec)
+{
     const int no = im.no;
     const int nv = im.nv;
     // Reuse dense tensors across matvecs (Jacobian build calls this dim times).
@@ -103,14 +107,17 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec) {
     thread_local T2 r2, Hr2, tmp2, pp;
     const std::size_t No = static_cast<std::size_t>(no);
     const std::size_t Nv = static_cast<std::size_t>(nv);
-    if (r1.shape().size() != 2 || r1.shape(0) != No || r1.shape(1) != Nv) {
+    if (r1.shape().size() != 2 || r1.shape(0) != No || r1.shape(1) != Nv)
+    {
         r1 = xt::zeros<double>({No, Nv});
         Hr1 = xt::zeros<double>({No, Nv});
         r2 = xt::zeros<double>({No, No, Nv, Nv});
         Hr2 = xt::zeros<double>({No, No, Nv, Nv});
         tmp2 = xt::zeros<double>({No, No, Nv, Nv});
         pp = xt::zeros<double>({No, No, Nv, Nv});
-    } else {
+    }
+    else
+    {
         std::fill(r1.begin(), r1.end(), 0.0);
         std::fill(r2.begin(), r2.end(), 0.0);
         std::fill(Hr1.begin(), Hr1.end(), 0.0);
@@ -126,7 +133,8 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec) {
         for (int i = 0; i < no; ++i)
             for (int j = 0; j < i; ++j)
                 for (int a = 0; a < nv; ++a)
-                    for (int b = 0; b < a; ++b) {
+                    for (int b = 0; b < a; ++b)
+                    {
                         const double x = vec[static_cast<std::size_t>(k++)];
                         r2(i, j, a, b) = x;
                         r2(j, i, a, b) = -x;
@@ -137,7 +145,8 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec) {
 
     // Eq. (9) Hr1
     for (int i = 0; i < no; ++i)
-        for (int a = 0; a < nv; ++a) {
+        for (int a = 0; a < nv; ++a)
+        {
             double s = 0.0;
             for (int e = 0; e < nv; ++e)
                 s += im.Fvv(a, e) * r1(i, e);
@@ -169,7 +178,8 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec) {
     else
         std::fill(Z_eb.begin(), Z_eb.end(), 0.0);
     for (int e = 0; e < nv; ++e)
-        for (int b = 0; b < nv; ++b) {
+        for (int b = 0; b < nv; ++b)
+        {
             double s = 0.0;
             for (int m = 0; m < no; ++m)
                 for (int n = 0; n < no; ++n)
@@ -180,14 +190,14 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec) {
     // W_am = Σ_{ef} Wvovv_amef · r1_me  → used as Σ_f t2_ijfb · W_am with e-loop
     // Actually: Σ_{mef} Wvovv(a,m,e,f) * t2(i,j,f,b) * r1(m,e)
     //         = Σ_f t2(i,j,f,b) * Σ_{me} Wvovv(a,m,e,f) * r1(m,e)
-    thread_local T1
-        Wavf; // [nv, nv] for fixed a? reuse: Wavf(a,f)=Σ_me Wvovv(a,m,e,f)r1(m,e)
+    thread_local T1 Wavf; // [nv, nv] for fixed a? reuse: Wavf(a,f)=Σ_me Wvovv(a,m,e,f)r1(m,e)
     if (Wavf.shape().size() != 2 || Wavf.shape(0) != Nv || Wavf.shape(1) != Nv)
         Wavf = xt::zeros<double>({Nv, Nv});
     else
         std::fill(Wavf.begin(), Wavf.end(), 0.0);
     for (int a = 0; a < nv; ++a)
-        for (int f = 0; f < nv; ++f) {
+        for (int f = 0; f < nv; ++f)
+        {
             double s = 0.0;
             for (int m = 0; m < no; ++m)
                 for (int e = 0; e < nv; ++e)
@@ -199,7 +209,8 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec) {
     for (int i = 0; i < no; ++i)
         for (int j = 0; j < no; ++j)
             for (int a = 0; a < nv; ++a)
-                for (int b = 0; b < nv; ++b) {
+                for (int b = 0; b < nv; ++b)
+                {
                     double tab = 0.0;
                     for (int e = 0; e < nv; ++e)
                         tab += im.Fvv(b, e) * r2(i, j, a, e);
@@ -226,7 +237,8 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec) {
     else
         std::fill(Y_mj.begin(), Y_mj.end(), 0.0);
     for (int m = 0; m < no; ++m)
-        for (int j = 0; j < no; ++j) {
+        for (int j = 0; j < no; ++j)
+        {
             double s = 0.0;
             for (int n = 0; n < no; ++n)
                 for (int e = 0; e < nv; ++e)
@@ -243,7 +255,8 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec) {
     else
         std::fill(U_ni.begin(), U_ni.end(), 0.0);
     for (int n = 0; n < no; ++n)
-        for (int i = 0; i < no; ++i) {
+        for (int i = 0; i < no; ++i)
+        {
             double s = 0.0;
             for (int m = 0; m < no; ++m)
                 for (int e = 0; e < nv; ++e)
@@ -255,7 +268,8 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec) {
     for (int i = 0; i < no; ++i)
         for (int j = 0; j < no; ++j)
             for (int a = 0; a < nv; ++a)
-                for (int b = 0; b < nv; ++b) {
+                for (int b = 0; b < nv; ++b)
+                {
                     double s = 0.0;
                     for (int m = 0; m < no; ++m)
                         s -= im.Foo(m, j) * r2(i, m, a, b);
@@ -278,7 +292,8 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec) {
     for (int i = 0; i < no; ++i)
         for (int j = 0; j < no; ++j)
             for (int a = 0; a < nv; ++a)
-                for (int b = 0; b < nv; ++b) {
+                for (int b = 0; b < nv; ++b)
+                {
                     double s = 0.0;
                     for (int m = 0; m < no; ++m)
                         for (int e = 0; e < nv; ++e)
@@ -300,7 +315,8 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec) {
     for (int i = 0; i < no; ++i)
         for (int j = 0; j < no; ++j)
             for (int a = 0; a < nv; ++a)
-                for (int b = 0; b < nv; ++b) {
+                for (int b = 0; b < nv; ++b)
+                {
                     double s = 0.0;
                     for (int m = 0; m < no; ++m)
                         for (int n = 0; n < no; ++n)
@@ -317,14 +333,15 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec) {
 
 /// Closed-shell singlet score: R1 α-block ≈ β-block (Ms=0 singlet).
 /// Spin-orbital layout: occ = [α spatial | β spatial], vir same.
-double singlet_score(const std::vector<double>& vec, int no, int nv,
-                     int n_occ_sp, int n_vir_sp) {
+double singlet_score(const std::vector<double>& vec, int no, int nv, int n_occ_sp, int n_vir_sp)
+{
     T1 r1;
     T2 r2;
     unpack_s4(vec, no, nv, r1, r2);
     double same = 0.0, diff = 0.0, norm = 0.0;
     for (int i = 0; i < n_occ_sp; ++i)
-        for (int a = 0; a < n_vir_sp; ++a) {
+        for (int a = 0; a < n_vir_sp; ++a)
+        {
             const double ra = r1(i, a);
             const double rb = r1(n_occ_sp + i, n_vir_sp + a);
             same += (ra + rb) * (ra + rb);
@@ -335,7 +352,8 @@ double singlet_score(const std::vector<double>& vec, int no, int nv,
     // ⇒ triplet/spin-flip. Penalize if αα/ββ is weak relative to mixed.
     double mixed = 0.0;
     for (int i = 0; i < n_occ_sp; ++i)
-        for (int a = 0; a < n_vir_sp; ++a) {
+        for (int a = 0; a < n_vir_sp; ++a)
+        {
             mixed += r1(i, n_vir_sp + a) * r1(i, n_vir_sp + a);
             mixed += r1(n_occ_sp + i, a) * r1(n_occ_sp + i, a);
         }
@@ -348,96 +366,96 @@ double singlet_score(const std::vector<double>& vec, int no, int nv,
 /// Dense EOM-EE Jacobian on a converged (CCSD or CC2) amplitude set; return
 /// the lowest `n_states` singlet roots [Hartree]. Shared by EOM-EE-CCSD and
 /// EOM-CC2 (the same σ at the CC2 T₁/T₂ when `cc2=True`).
-std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol,
-                                            int n_states,
-                                            const char* method_tag) {
-    if (sol.nv <= 0 || sol.no <= 0) {
-        throw std::invalid_argument(std::string(method_tag)
-                                    + ": no virtual spin-orbitals — empty EE "
-                                      "space.");
+std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol, int n_states, const char* method_tag)
+{
+    if (sol.nv <= 0 || sol.no <= 0)
+    {
+        throw std::invalid_argument(std::string(method_tag) + ": no virtual spin-orbitals — empty EE "
+                                                              "space.");
     }
 
     const int dim = vector_size(sol.no, sol.nv);
     if (n_states > dim)
-        throw std::invalid_argument(
-            std::string(method_tag) + ": n_states=" + std::to_string(n_states)
-            + " exceeds EOM dimension " + std::to_string(dim) + ".");
+        throw std::invalid_argument(std::string(method_tag) + ": n_states=" + std::to_string(n_states) +
+                                    " exceeds EOM dimension " + std::to_string(dim) + ".");
 
     const EomImds im(sol);
 
     // Dense Jacobian H[:,j] = σ(e_j)
-    std::vector<std::vector<double>> H(
-        static_cast<std::size_t>(dim),
-        std::vector<double>(static_cast<std::size_t>(dim), 0.0));
-    for (int j = 0; j < dim; ++j) {
+    std::vector<std::vector<double>> H(static_cast<std::size_t>(dim),
+                                       std::vector<double>(static_cast<std::size_t>(dim), 0.0));
+    for (int j = 0; j < dim; ++j)
+    {
         std::vector<double> e(static_cast<std::size_t>(dim), 0.0);
         e[static_cast<std::size_t>(j)] = 1.0;
         const std::vector<double> sig = matvec(im, e);
         for (int i = 0; i < dim; ++i)
-            H[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] =
-                sig[static_cast<std::size_t>(i)];
+            H[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] = sig[static_cast<std::size_t>(i)];
     }
 
     auto eigs = eig_dense(H, "eom_ee_ccsd", true);
 
     // Collect real eigenvalues with singlet character.
-    struct Root {
+    struct Root
+    {
         double w;
         double score;
     };
     std::vector<Root> singlets;
-    for (const auto& ep : eigs) {
+    for (const auto& ep : eigs)
+    {
         if (std::abs(ep.wi) > 1e-8)
             continue;
         if (!(ep.wr > 1e-8)) // drop zero / negative / null
             continue;
-        const double sc =
-            singlet_score(ep.vr, sol.no, sol.nv, sol.n_occ_sp, sol.n_vir_sp);
+        const double sc = singlet_score(ep.vr, sol.no, sol.nv, sol.n_occ_sp, sol.n_vir_sp);
         if (sc >= 0.5) // predominantly singlet Ms=0
             singlets.push_back(Root{ep.wr, sc});
     }
-    std::sort(singlets.begin(), singlets.end(),
-              [](const Root& a, const Root& b) { return a.w < b.w; });
+    std::sort(singlets.begin(), singlets.end(), [](const Root& a, const Root& b) { return a.w < b.w; });
 
     // Fallback: if singlet filter is too strict (tiny systems / pure doubles
     // singlets), take all positive real roots sorted and rely on the FCI
     // coincidence for 2e — but still prefer high singlet score.
-    if (static_cast<int>(singlets.size()) < n_states) {
+    if (static_cast<int>(singlets.size()) < n_states)
+    {
         singlets.clear();
-        for (const auto& ep : eigs) {
+        for (const auto& ep : eigs)
+        {
             if (std::abs(ep.wi) > 1e-8 || !(ep.wr > 1e-8))
                 continue;
-            const double sc = singlet_score(ep.vr, sol.no, sol.nv, sol.n_occ_sp,
-                                            sol.n_vir_sp);
+            const double sc = singlet_score(ep.vr, sol.no, sol.nv, sol.n_occ_sp, sol.n_vir_sp);
             singlets.push_back(Root{ep.wr, sc});
         }
         // Prefer high singlet score, then energy.
-        std::sort(singlets.begin(), singlets.end(),
-                  [](const Root& a, const Root& b) {
-                      if (std::abs(a.score - b.score) > 0.05)
-                          return a.score > b.score;
-                      return a.w < b.w;
-                  });
+        std::sort(singlets.begin(), singlets.end(), [](const Root& a, const Root& b) {
+            if (std::abs(a.score - b.score) > 0.05)
+                return a.score > b.score;
+            return a.w < b.w;
+        });
         // Re-sort the top candidates by energy after score filter:
         // take roots with score ≥ 0.3 first; if still short, fill by energy.
         std::vector<Root> preferred;
         for (const auto& r : singlets)
             if (r.score >= 0.3)
                 preferred.push_back(r);
-        if (static_cast<int>(preferred.size()) >= n_states) {
-            std::sort(preferred.begin(), preferred.end(),
-                      [](const Root& a, const Root& b) { return a.w < b.w; });
+        if (static_cast<int>(preferred.size()) >= n_states)
+        {
+            std::sort(preferred.begin(), preferred.end(), [](const Root& a, const Root& b) { return a.w < b.w; });
             singlets = preferred;
-        } else {
+        }
+        else
+        {
             // All positive real roots by energy (includes triplets).
-            std::sort(singlets.begin(), singlets.end(),
-                      [](const Root& a, const Root& b) { return a.w < b.w; });
+            std::sort(singlets.begin(), singlets.end(), [](const Root& a, const Root& b) { return a.w < b.w; });
             // Drop near-degenerate triplet clones: keep unique energies.
             std::vector<Root> uniq;
-            for (const auto& r : singlets) {
+            for (const auto& r : singlets)
+            {
                 bool dup = false;
                 for (const auto& u : uniq)
-                    if (std::abs(u.w - r.w) < 1e-8) {
+                    if (std::abs(u.w - r.w) < 1e-8)
+                    {
                         // keep the higher singlet score
                         if (r.score > u.score)
                             const_cast<Root&>(u) = r;
@@ -453,53 +471,48 @@ std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol,
             for (const auto& r : uniq)
                 if (r.score >= 0.5)
                     s_only.push_back(r);
-            if (static_cast<int>(s_only.size()) >= n_states) {
-                std::sort(
-                    s_only.begin(), s_only.end(),
-                    [](const Root& a, const Root& b) { return a.w < b.w; });
+            if (static_cast<int>(s_only.size()) >= n_states)
+            {
+                std::sort(s_only.begin(), s_only.end(), [](const Root& a, const Root& b) { return a.w < b.w; });
                 singlets = s_only;
-            } else {
+            }
+            else
+            {
                 // For H2, unique energies are T, S, S' — take those with the
                 // best singlet score first.
-                std::sort(uniq.begin(), uniq.end(),
-                          [](const Root& a, const Root& b) {
-                              return a.score > b.score;
-                          });
+                std::sort(uniq.begin(), uniq.end(), [](const Root& a, const Root& b) { return a.score > b.score; });
                 singlets = uniq;
-                std::sort(singlets.begin(), singlets.end(),
-                          [](const Root& a, const Root& b) {
-                              // Primary: score; secondary: energy for ties
-                              if (std::abs(a.score - b.score) > 0.1)
-                                  return a.score > b.score;
-                              return a.w < b.w;
-                          });
+                std::sort(singlets.begin(), singlets.end(), [](const Root& a, const Root& b) {
+                    // Primary: score; secondary: energy for ties
+                    if (std::abs(a.score - b.score) > 0.1)
+                        return a.score > b.score;
+                    return a.w < b.w;
+                });
             }
         }
     }
 
     if (static_cast<int>(singlets.size()) < n_states)
-        throw std::runtime_error(std::string(method_tag) + ": found only "
-                                 + std::to_string(singlets.size())
-                                 + " usable EE roots; requested n_states="
-                                 + std::to_string(n_states));
+        throw std::runtime_error(std::string(method_tag) + ": found only " + std::to_string(singlets.size()) +
+                                 " usable EE roots; requested n_states=" + std::to_string(n_states));
 
     // Final order: ascending ω among the selected singlets.
     // Re-pick: among roots with score ≥ 0.5, sort by energy; take n_states.
     {
         std::vector<Root> good;
-        for (const auto& r : eigs) {
+        for (const auto& r : eigs)
+        {
             if (std::abs(r.wi) > 1e-8 || !(r.wr > 1e-8))
                 continue;
-            const double sc =
-                singlet_score(r.vr, sol.no, sol.nv, sol.n_occ_sp, sol.n_vir_sp);
+            const double sc = singlet_score(r.vr, sol.no, sol.nv, sol.n_occ_sp, sol.n_vir_sp);
             if (sc >= 0.5)
                 good.push_back(Root{r.wr, sc});
         }
         // Dedup energies
-        std::sort(good.begin(), good.end(),
-                  [](const Root& a, const Root& b) { return a.w < b.w; });
+        std::sort(good.begin(), good.end(), [](const Root& a, const Root& b) { return a.w < b.w; });
         std::vector<Root> dedup;
-        for (const auto& r : good) {
+        for (const auto& r : good)
+        {
             if (!dedup.empty() && std::abs(dedup.back().w - r.w) < 1e-8)
                 continue;
             dedup.push_back(r);
@@ -517,10 +530,10 @@ std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol,
 
 } // namespace
 
-EOMEECCSDResult eom_ee_ccsd_energies(const CCSDSolution& sol, int n_states) {
+EOMEECCSDResult eom_ee_ccsd_energies(const CCSDSolution& sol, int n_states)
+{
     if (n_states < 1)
-        throw std::invalid_argument(
-            "eom_ee_ccsd: n_states must be ≥ 1 (dimensionless).");
+        throw std::invalid_argument("eom_ee_ccsd: n_states must be ≥ 1 (dimensionless).");
 
     EOMEECCSDResult out;
     out.e_corr_ha = sol.result.e_corr;
@@ -532,10 +545,10 @@ EOMEECCSDResult eom_ee_ccsd_energies(const CCSDSolution& sol, int n_states) {
     return out;
 }
 
-EOMCC2Result eom_cc2_energies(const CCSDSolution& sol, int n_states) {
+EOMCC2Result eom_cc2_energies(const CCSDSolution& sol, int n_states)
+{
     if (n_states < 1)
-        throw std::invalid_argument(
-            "eom_cc2: n_states must be ≥ 1 (dimensionless).");
+        throw std::invalid_argument("eom_cc2: n_states must be ≥ 1 (dimensionless).");
 
     EOMCC2Result out;
     out.e_corr_ha = sol.result.e_corr;
@@ -547,10 +560,10 @@ EOMCC2Result eom_cc2_energies(const CCSDSolution& sol, int n_states) {
     return out;
 }
 
-EOMSFCCSDResult eom_sf_ccsd_energies(const CCSDSolution& sol, int n_states) {
+EOMSFCCSDResult eom_sf_ccsd_energies(const CCSDSolution& sol, int n_states)
+{
     if (n_states < 1)
-        throw std::invalid_argument(
-            "eom_sf_ccsd: n_states must be ≥ 1 (dimensionless).");
+        throw std::invalid_argument("eom_sf_ccsd: n_states must be ≥ 1 (dimensionless).");
     EOMSFCCSDResult out;
     out.e_corr_ha = sol.result.e_corr;
     out.e_ccsd_ha = sol.result.e_tot;
@@ -558,14 +571,12 @@ EOMSFCCSDResult eom_sf_ccsd_energies(const CCSDSolution& sol, int n_states) {
     out.converged = sol.result.converged;
 
     if (sol.nv <= 0 || sol.no <= 0)
-        throw std::invalid_argument(
-            "eom_sf_ccsd: empty occupied or virtual spin-orbital space.");
+        throw std::invalid_argument("eom_sf_ccsd: empty occupied or virtual spin-orbital space.");
 
     const int dim = vector_size(sol.no, sol.nv);
     if (n_states > dim)
-        throw std::invalid_argument(
-            "eom_sf_ccsd: n_states=" + std::to_string(n_states)
-            + " exceeds EOM dimension " + std::to_string(dim) + ".");
+        throw std::invalid_argument("eom_sf_ccsd: n_states=" + std::to_string(n_states) + " exceeds EOM dimension " +
+                                    std::to_string(dim) + ".");
 
     const EomImds im(sol);
 
@@ -584,9 +595,9 @@ EOMSFCCSDResult eom_sf_ccsd_energies(const CCSDSolution& sol, int n_states) {
     sf_idx.reserve(static_cast<std::size_t>(dim / 2 + 8));
     // Singles
     for (int i = 0; i < sol.no; ++i)
-        for (int a = 0; a < sol.nv; ++a) {
-            const int dms =
-                (vir_spin(a) == 0 ? 1 : -1) - (occ_spin(i) == 0 ? 1 : -1);
+        for (int a = 0; a < sol.nv; ++a)
+        {
+            const int dms = (vir_spin(a) == 0 ? 1 : -1) - (occ_spin(i) == 0 ? 1 : -1);
             if (dms == dms_target)
                 sf_idx.push_back(i * sol.nv + a);
         }
@@ -595,11 +606,10 @@ EOMSFCCSDResult eom_sf_ccsd_energies(const CCSDSolution& sol, int n_states) {
     for (int i = 0; i < sol.no; ++i)
         for (int j = 0; j < i; ++j)
             for (int a = 0; a < sol.nv; ++a)
-                for (int b = 0; b < a; ++b) {
-                    const int dms = (vir_spin(a) == 0 ? 1 : -1)
-                                    + (vir_spin(b) == 0 ? 1 : -1)
-                                    - (occ_spin(i) == 0 ? 1 : -1)
-                                    - (occ_spin(j) == 0 ? 1 : -1);
+                for (int b = 0; b < a; ++b)
+                {
+                    const int dms = (vir_spin(a) == 0 ? 1 : -1) + (vir_spin(b) == 0 ? 1 : -1) -
+                                    (occ_spin(i) == 0 ? 1 : -1) - (occ_spin(j) == 0 ? 1 : -1);
                     if (dms == dms_target)
                         sf_idx.push_back(kpack);
                     ++kpack;
@@ -609,50 +619,46 @@ EOMSFCCSDResult eom_sf_ccsd_energies(const CCSDSolution& sol, int n_states) {
     if (nsf < 1)
         throw std::invalid_argument("eom_sf_ccsd: empty majority SF subspace.");
     if (n_states > nsf)
-        throw std::invalid_argument(
-            "eom_sf_ccsd: n_states=" + std::to_string(n_states)
-            + " exceeds SF dimension " + std::to_string(nsf) + ".");
+        throw std::invalid_argument("eom_sf_ccsd: n_states=" + std::to_string(n_states) + " exceeds SF dimension " +
+                                    std::to_string(nsf) + ".");
 
-    std::vector<std::vector<double>> H(
-        static_cast<std::size_t>(nsf),
-        std::vector<double>(static_cast<std::size_t>(nsf), 0.0));
+    std::vector<std::vector<double>> H(static_cast<std::size_t>(nsf),
+                                       std::vector<double>(static_cast<std::size_t>(nsf), 0.0));
     std::vector<double> e(static_cast<std::size_t>(dim), 0.0);
-    for (int j = 0; j < nsf; ++j) {
+    for (int j = 0; j < nsf; ++j)
+    {
         std::fill(e.begin(), e.end(), 0.0);
         e[static_cast<std::size_t>(sf_idx[static_cast<std::size_t>(j)])] = 1.0;
         const std::vector<double> sig = matvec(im, e);
         for (int i = 0; i < nsf; ++i)
             H[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] =
-                sig[static_cast<std::size_t>(
-                    sf_idx[static_cast<std::size_t>(i)])];
+                sig[static_cast<std::size_t>(sf_idx[static_cast<std::size_t>(i)])];
     }
 
     auto eigs = eig_dense(H, "eom_ee_ccsd", true);
 
-    struct Root {
+    struct Root
+    {
         double w;
     };
     std::vector<Root> sfs;
-    for (const auto& ep : eigs) {
+    for (const auto& ep : eigs)
+    {
         if (std::abs(ep.wi) > 1e-8)
             continue;
         if (ep.wr < -1e-6)
             continue;
         sfs.push_back(Root{ep.wr});
     }
-    std::sort(sfs.begin(), sfs.end(),
-              [](const Root& a, const Root& b) { return a.w < b.w; });
+    std::sort(sfs.begin(), sfs.end(), [](const Root& a, const Root& b) { return a.w < b.w; });
 
     if (static_cast<int>(sfs.size()) < n_states)
-        throw std::runtime_error("eom_sf_ccsd: found only "
-                                 + std::to_string(sfs.size())
-                                 + " usable SF roots; requested n_states="
-                                 + std::to_string(n_states));
+        throw std::runtime_error("eom_sf_ccsd: found only " + std::to_string(sfs.size()) +
+                                 " usable SF roots; requested n_states=" + std::to_string(n_states));
 
     out.energy_ev.reserve(static_cast<std::size_t>(n_states));
     for (int k = 0; k < n_states; ++k)
-        out.energy_ev.push_back(sfs[static_cast<std::size_t>(k)].w
-                                * units::kHartreeInEv);
+        out.energy_ev.push_back(sfs[static_cast<std::size_t>(k)].w * units::kHartreeInEv);
     out.converged = true;
     return out;
 }

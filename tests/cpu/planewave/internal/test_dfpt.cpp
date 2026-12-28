@@ -25,7 +25,8 @@
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
 
-TEST(Dfpt, SternheimerCgAcceptsAlreadySolvedProjectedInitialGuess) {
+TEST(Dfpt, SternheimerCgAcceptsAlreadySolvedProjectedInitialGuess)
+{
     using Cx = std::complex<AccReal>;
     GVectorList modes;
     PWWorkspace ws;
@@ -42,15 +43,14 @@ TEST(Dfpt, SternheimerCgAcceptsAlreadySolvedProjectedInitialGuess) {
     const Cx rhs[] = {{7, 3}, {.5, -.25}, {-1, .75}};
     Cx solution[] = {{9, 2}, {.5, -.25}, {-.5, .375}};
     FftBuffer<fftw_complex> work(ws.nr);
-    EXPECT_EQ(sternheimer_cg(ws, occupied, 1, 0, rhs, solution, 1e-12, 10,
-                             work.data()),
-              0);
+    EXPECT_EQ(sternheimer_cg(ws, occupied, 1, 0, rhs, solution, 1e-12, 10, work.data()), 0);
     EXPECT_EQ(solution[0], Cx(0, 0));
     EXPECT_EQ(solution[1], Cx(.5, -.25));
     EXPECT_EQ(solution[2], Cx(-.5, .375));
 }
 
-TEST(Dfpt, SternheimerCgReportsIndefiniteOperatorAsFailure) {
+TEST(Dfpt, SternheimerCgReportsIndefiniteOperatorAsFailure)
+{
     using Cx = std::complex<AccReal>;
     GVectorList modes;
     PWWorkspace ws;
@@ -63,16 +63,15 @@ TEST(Dfpt, SternheimerCgReportsIndefiniteOperatorAsFailure) {
     const Cx rhs = 1;
     Cx solution = 0;
     FftBuffer<fftw_complex> work(ws.nr);
-    EXPECT_GT(sternheimer_cg(ws, nullptr, 0, 1, &rhs, &solution, 1e-12, 10,
-                             work.data()),
-              10);
+    EXPECT_GT(sternheimer_cg(ws, nullptr, 0, 1, &rhs, &solution, 1e-12, 10, work.data()), 10);
 }
 
 // Solve a nontrivial projected response with known solution and an independent
 // full-D RHS. This checks the public internal DFPT linear solver without a
 // ground-state or response SCF. Private finite-q ionic perturbations are
 // separately qualified by the opt-in gauge diagnostic.
-TEST(Dfpt, SternheimerCgIsInvariantUnderProjectorNormalizationScale) {
+TEST(Dfpt, SternheimerCgIsInvariantUnderProjectorNormalizationScale)
+{
     using namespace nc_gauge_test;
     const auto g = modes(true);
     const auto c = wave(g);
@@ -99,30 +98,28 @@ TEST(Dfpt, SternheimerCgIsInvariantUnderProjectorNormalizationScale) {
     for (int i = 0; i < ng; ++i)
         rhs[i] -= eigenvalue * expected[i];
     project(rhs);
-    for (AccReal scale : {AccReal(1), AccReal(1e9), AccReal(1e-35)}) {
+    for (AccReal scale : {AccReal(1), AccReal(1e9), AccReal(1e-35)})
+    {
         SCOPED_TRACE(::testing::Message() << "scale=" << scale);
         const auto d = potential(scale, true);
         PWSetup p;
         PWWorkspace p_ws;
         prepare(p, p_ws, d, g, c);
         std::vector<C> response(ng), residual(ng);
-        auto* scratch = static_cast<fftw_complex*>(
-            fftw_malloc(sizeof(fftw_complex) * p_ws.nr));
+        auto* scratch = static_cast<fftw_complex*>(fftw_malloc(sizeof(fftw_complex) * p_ws.nr));
         ASSERT_NE(scratch, nullptr);
-        std::unique_ptr<fftw_complex, decltype(&fftw_free)> work(scratch,
-                                                                 fftw_free);
+        std::unique_ptr<fftw_complex, decltype(&fftw_free)> work(scratch, fftw_free);
         const int iterations =
-            sternheimer_cg(p_ws, occupied, 1, eigenvalue, rhs.data(),
-                           response.data(), 1e-11, 80, work.get());
+            sternheimer_cg(p_ws, occupied, 1, eigenvalue, rhs.data(), response.data(), 1e-11, 80, work.get());
         ASSERT_LE(iterations, 80);
         pw_apply_h(p_ws, response.data(), residual.data(), work.get());
         for (int i = 0; i < ng; ++i)
             residual[i] -= eigenvalue * response[i];
         project(residual);
         AccReal equation_error = 0, rhs_norm = 0;
-        for (int i = 0; i < ng; ++i) {
-            EXPECT_LE(std::abs(response[i] - expected[i]),
-                      1e-8 + 1e-7 * std::abs(expected[i]));
+        for (int i = 0; i < ng; ++i)
+        {
+            EXPECT_LE(std::abs(response[i] - expected[i]), 1e-8 + 1e-7 * std::abs(expected[i]));
             equation_error += std::norm(residual[i] - rhs[i]);
             rhs_norm += std::norm(rhs[i]);
         }
@@ -130,7 +127,8 @@ TEST(Dfpt, SternheimerCgIsInvariantUnderProjectorNormalizationScale) {
     }
 }
 
-TEST(Dfpt, EwaldDynamicalMatrixDifferentiatesTheSamePrecisionForce) {
+TEST(Dfpt, EwaldDynamicalMatrixDifferentiatesTheSamePrecisionForce)
+{
     const cpu::Box box = cpu::Box::cubic(8);
     const std::vector<Vec3> pos{{.2, .3, .4}, {1.5, .2, -.1}};
     const std::vector<AccReal> charges{1, -.7};
@@ -142,37 +140,38 @@ TEST(Dfpt, EwaldDynamicalMatrixDifferentiatesTheSamePrecisionForce) {
     minus[1][0] -= step;
     const EwaldSummation ep(plus, charges, box), em(minus, charges, box);
     for (int atom = 0; atom < 2; ++atom)
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             const AccReal derivative =
-                -(ep.forces_bohr()[atom][d] - em.forces_bohr()[atom][d])
-                / (AccReal(2) * step * a2b);
+                -(ep.forces_bohr()[atom][d] - em.forces_bohr()[atom][d]) / (AccReal(2) * step * a2b);
             EXPECT_NEAR(hessian[(3 * atom + d) * 6 + 3], derivative, 1e-8);
         }
 }
 
-TEST(Dfpt, EwaldDynamicalMatrixIsInvariantUnderLatticeImageShift) {
+TEST(Dfpt, EwaldDynamicalMatrixIsInvariantUnderLatticeImageShift)
+{
     Mat3 h = Mat3::diagonal(4, 5, 6);
     h(0, 1) = 1.5;
     h(1, 2) = .8;
     const cpu::Box box(h);
-    const std::vector<Vec3> pos{h * Vec3{.11, .22, .33},
-                                h * Vec3{.41, .72, .63}};
+    const std::vector<Vec3> pos{h * Vec3{.11, .22, .33}, h * Vec3{.41, .72, .63}};
     const std::vector<AccReal> charges{1, -.7};
     const auto hessian = ewald_dynamical_matrix(pos, charges, box);
     const Vec3 shift = h * Vec3{13, -9, 17};
-    for (bool shift_both : {false, true}) {
+    for (bool shift_both : {false, true})
+    {
         auto translated = pos;
         translated[1] = translated[1] + shift;
         if (shift_both)
             translated[0] = translated[0] + shift;
-        const auto translated_hessian =
-            ewald_dynamical_matrix(translated, charges, box);
+        const auto translated_hessian = ewald_dynamical_matrix(translated, charges, box);
         for (std::size_t i = 0; i < hessian.size(); ++i)
             EXPECT_NEAR(translated_hessian[i], hessian[i], 1e-11);
     }
 }
 
-TEST(Dfpt, EwaldDynamicalMatrixQHasRawAtomicImageGaugeCovariance) {
+TEST(Dfpt, EwaldDynamicalMatrixQHasRawAtomicImageGaugeCovariance)
+{
     const cpu::Box box = cpu::Box::cubic(5);
     const std::vector<Vec3> pos{{.4, .5, .6}, {1.3, 2.1, 1.4}};
     const std::vector<AccReal> charges{1, -.7};
@@ -181,16 +180,12 @@ TEST(Dfpt, EwaldDynamicalMatrixQHasRawAtomicImageGaugeCovariance) {
     auto translated = pos;
     translated[1] = translated[1] + box.cell() * image;
     const auto shifted = ewald_dynamical_matrix_q(translated, charges, box, q);
-    const AccReal angle =
-        AccReal(2) * units::pi
-        * (q[0] * image[0] + q[1] * image[1] + q[2] * image[2]);
-    const std::complex<AccReal> phase[2] = {{1, 0},
-                                            {std::cos(angle), std::sin(angle)}};
+    const AccReal angle = AccReal(2) * units::pi * (q[0] * image[0] + q[1] * image[1] + q[2] * image[2]);
+    const std::complex<AccReal> phase[2] = {{1, 0}, {std::cos(angle), std::sin(angle)}};
     for (int row = 0; row < 6; ++row)
-        for (int column = 0; column < 6; ++column) {
-            const auto expected = phase[row / 3] * std::conj(phase[column / 3])
-                                  * reference[row * 6 + column];
-            EXPECT_NEAR(std::abs(shifted[row * 6 + column] - expected), 0,
-                        1e-11);
+        for (int column = 0; column < 6; ++column)
+        {
+            const auto expected = phase[row / 3] * std::conj(phase[column / 3]) * reference[row * 6 + column];
+            EXPECT_NEAR(std::abs(shifted[row * 6 + column] - expected), 0, 1e-11);
         }
 }

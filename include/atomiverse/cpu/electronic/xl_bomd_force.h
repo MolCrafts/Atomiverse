@@ -9,21 +9,27 @@
 #include "atomiverse/cpu/component/gpw.h"
 #include "atomiverse/cpu/gpw/gpw_evaluator.h"
 
-namespace ATV {
-namespace cpu {
-namespace electronic {
+namespace ATV
+{
+namespace cpu
+{
+namespace electronic
+{
 
 /// @brief Tag: zero-SCF linearized-functional XL forces (Γ and multi-k,
 ///        RKS and collinear UKS).
-struct XlBomdLinearized {};
+struct XlBomdLinearized
+{
+};
 
 /// @brief Extended-Lagrangian BOMD evaluator wrapping a pure `GPWEvaluator`.
-class XlBomdForce : public cpu::GPW {
+class XlBomdForce : public cpu::GPW
+{
   public:
     /// @param method Pure GPW evaluator (moved in).
     /// @param k Dissipation order K ∈ [3, 9] (Niklasson Table I).
-    XlBomdForce(gpw::GPWEvaluator method, int k = 5)
-        : method_(std::move(method)) {
+    XlBomdForce(gpw::GPWEvaluator method, int k = 5) : method_(std::move(method))
+    {
         method_.xl_bomd = true;
         method_.xl_bomd_k = k;
         method_.xl_bomd_linearized = false;
@@ -31,8 +37,8 @@ class XlBomdForce : public cpu::GPW {
 
     /// @brief Linearized shadow-force path (requires forces; Γ and multi-k,
     ///        RKS and collinear UKS).
-    XlBomdForce(gpw::GPWEvaluator method, int k, XlBomdLinearized)
-        : XlBomdForce(std::move(method), k) {
+    XlBomdForce(gpw::GPWEvaluator method, int k, XlBomdLinearized) : XlBomdForce(std::move(method), k)
+    {
         method_.xl_bomd_linearized = true;
         method_.compute_forces = true;
     }

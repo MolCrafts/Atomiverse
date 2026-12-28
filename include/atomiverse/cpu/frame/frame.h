@@ -16,12 +16,15 @@
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/meta.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 inline constexpr MetaKey<TagIndex> kTagIndex{"tag_to_row", false};
 
-class Frame {
+class Frame
+{
   public:
     explicit Frame(int n_atoms = 0);
     Frame(const Frame& other);
@@ -39,13 +42,15 @@ class Frame {
     const Block& block(std::string_view key) const;
 
     template <typename T>
-    Span<T> span(const ColKey<T>& key) {
+    Span<T> span(const ColKey<T>& key)
+    {
         static_assert(!std::is_const_v<T>);
         return block(key.block).template span<T>(key);
     }
 
     template <typename T>
-    Span<const T> span(const ColKey<T>& key) const {
+    Span<const T> span(const ColKey<T>& key) const
+    {
         return block(key.block).span(key);
     }
 
@@ -108,8 +113,7 @@ class Frame {
     void grow_improper_per_atom(int target);
     void grow_maxspecial(int target);
     void reserve_topology(int bond, int angle, int dihedral, int special_n);
-    void reserve_topology(int bond, int angle, int dihedral, int improper,
-                          int special_n);
+    void reserve_topology(int bond, int angle, int dihedral, int improper, int special_n);
     int group_capacity(ColGroup group) const;
     void grow_group(ColGroup group, int count);
 
@@ -166,8 +170,7 @@ class Frame {
 /// @param frame Frame to check.
 /// @return One entry per problem, each naming the field and its declarer.
 ///         Empty when the Frame satisfies the contract.
-std::vector<SchemaError> validate_ghosts(const GhostContract& required,
-                                         const Frame& frame);
+std::vector<SchemaError> validate_ghosts(const GhostContract& required, const Frame& frame);
 
 /// @brief `validate_ghosts`, but throws a single message listing every
 ///        problem. The systematic form of docs/developer/project-contract.md's per-component rule:
@@ -176,8 +179,7 @@ std::vector<SchemaError> validate_ghosts(const GhostContract& required,
 /// @param frame Frame to check.
 /// @param who Caller name, used in the message.
 /// @throws std::runtime_error when the Frame does not satisfy the contract.
-void check_ghosts(const GhostContract& required, const Frame& frame,
-                  std::string_view who);
+void check_ghosts(const GhostContract& required, const Frame& frame, std::string_view who);
 
 } // namespace cpu
 } // namespace ATV

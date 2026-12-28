@@ -10,9 +10,11 @@
 #include "atomiverse/cuda/component/potential.cuh"
 #include "atomiverse/potentials/internal/mie_cut.h"
 #include <memory>
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 /// @brief C ε [(σ/r)^n − (σ/r)^m], normalized to minimum −ε before shifting.
-class PairMieCut final : public Potential, public NeighborConsumer {
+class PairMieCut final : public Potential, public NeighborConsumer
+{
   public:
     /// @brief Uniform coefficients, independent of atom type.
     /// @param epsilon Well depth [energy].
@@ -22,8 +24,8 @@ class PairMieCut final : public Potential, public NeighborConsumer {
     /// @param cutoff Interaction radius [length].
     /// @param shift Subtract the cutoff energy.
     /// @param special Dimensionless 1-2, 1-3 and 1-4 weights.
-    PairMieCut(double epsilon, double sigma, double n, double m, double cutoff,
-               bool shift = false, std::array<double, 3> special = {1, 1, 1});
+    PairMieCut(double epsilon, double sigma, double n, double m, double cutoff, bool shift = false,
+               std::array<double, 3> special = {1, 1, 1});
 
     /// @brief Symmetric type table with explicit overrides.
     /// @param coeffs (i,j) to ε [energy], σ [length], n, m and optional
@@ -32,9 +34,8 @@ class PairMieCut final : public Potential, public NeighborConsumer {
     /// @param mix geometric, arithmetic or sixthpower.
     /// @param shift Subtract each pair's cutoff energy.
     /// @param special Dimensionless 1-2, 1-3 and 1-4 weights.
-    PairMieCut(const std::map<std::pair<int, int>, std::vector<double>>& coeffs,
-               double cutoff, const std::string& mix = "geometric",
-               bool shift = false, std::array<double, 3> special = {1, 1, 1});
+    PairMieCut(const std::map<std::pair<int, int>, std::vector<double>>& coeffs, double cutoff,
+               const std::string& mix = "geometric", bool shift = false, std::array<double, 3> special = {1, 1, 1});
 
     /// @brief Install a resolved coefficient table for local tile evaluation.
     /// @param table Normalized coefficients in run units.
@@ -62,15 +63,11 @@ class PairMieCut final : public Potential, public NeighborConsumer {
 
     /// @brief Schedule the interaction at the pair level of rRESPA.
     /// @return The pair term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::pair;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
 
     /// @brief Request a neighbor list from the driver.
     /// @return This evaluator's neighbor requirements.
-    const NeighborConsumer* as_neighbor_consumer() const override {
-        return this;
-    }
+    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
 
     /// @brief Report the largest resolved pair radius.
     /// @return Maximum cutoff [length].

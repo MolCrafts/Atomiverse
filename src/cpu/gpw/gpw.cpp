@@ -76,45 +76,49 @@
 #include <mpi.h>
 #endif
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 using internal::GpwAtom;
 
-namespace {
+namespace
+{
 
 using ATV::cpu::linalg::RealMatrix;
 using ATV::cpu::linalg::RealVector;
 
 /// @brief MPI layout for k-point round-robin.
-struct GpwMpiLayout {
+struct GpwMpiLayout
+{
     int rank = 0;
     int nprocs = 1;
     bool active = false; ///< true only when MPI is built AND nprocs > 1.
 
-    void sum_history(double* values, int count) const {
+    void sum_history(double* values, int count) const
+    {
 #ifdef ATV_HAS_MPI
         if (active)
-            MPI_Allreduce(MPI_IN_PLACE, values, count, MPI_DOUBLE, MPI_SUM,
-                          MPI_COMM_WORLD);
+            MPI_Allreduce(MPI_IN_PLACE, values, count, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
 #else
         (void)values;
         (void)count;
 #endif
     }
 
-    void gather_density(std::vector<linalg::CplxMatrix>& density,
-                        int nb) const {
+    void gather_density(std::vector<linalg::CplxMatrix>& density, int nb) const
+    {
 #ifdef ATV_HAS_MPI
         if (active)
-            for (std::size_t k = 0; k < density.size(); ++k) {
+            for (std::size_t k = 0; k < density.size(); ++k)
+            {
                 const int owner = static_cast<int>(k) % nprocs;
                 if (rank != owner)
-                    density[k].resize({static_cast<std::size_t>(nb),
-                                       static_cast<std::size_t>(nb)});
-                MPI_Bcast(reinterpret_cast<double*>(density[k].data()),
-                          2 * nb * nb, MPI_DOUBLE, owner, MPI_COMM_WORLD);
+                    density[k].resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(nb)});
+                MPI_Bcast(reinterpret_cast<double*>(density[k].data()), 2 * nb * nb, MPI_DOUBLE, owner, MPI_COMM_WORLD);
             }
 #else
         (void)density;
@@ -123,12 +127,14 @@ struct GpwMpiLayout {
     }
 };
 
-GpwMpiLayout gpw_mpi_layout() {
+GpwMpiLayout gpw_mpi_layout()
+{
     GpwMpiLayout layout;
 #ifdef ATV_HAS_MPI
     int initialized = 0;
     MPI_Initialized(&initialized);
-    if (initialized) {
+    if (initialized)
+    {
         MPI_Comm_rank(MPI_COMM_WORLD, &layout.rank);
         MPI_Comm_size(MPI_COMM_WORLD, &layout.nprocs);
         layout.active = (layout.nprocs > 1);
@@ -138,7 +144,8 @@ GpwMpiLayout gpw_mpi_layout() {
 }
 
 // Flatten all atoms' basis functions into one global list.
-std::vector<GridBasisFunction> global_basis(const std::vector<GpwAtom>& atoms) {
+std::vector<GridBasisFunction> global_basis(const std::vector<GpwAtom>& atoms)
+{
     std::vector<GridBasisFunction> b;
     for (const auto& a : atoms)
         for (const auto& bf : a.basis)
@@ -147,14 +154,16 @@ std::vector<GridBasisFunction> global_basis(const std::vector<GpwAtom>& atoms) {
 }
 
 // Parallel AO tags (atom index + ℓ) in the same order as global_basis.
-std::vector<internal::AoShellTag>
-global_ao_tags(const std::vector<GpwAtom>& atoms) {
+std::vector<internal::AoShellTag> global_ao_tags(const std::vector<GpwAtom>& atoms)
+{
     std::vector<internal::AoShellTag> tags;
-    for (int ia = 0; ia < static_cast<int>(atoms.size()); ++ia) {
+    for (int ia = 0; ia < static_cast<int>(atoms.size()); ++ia)
+    {
         const auto& a = atoms[static_cast<std::size_t>(ia)];
         const int nbf = static_cast<int>(a.basis.size());
         const int nl = static_cast<int>(a.basis_l.size());
-        for (int k = 0; k < nbf; ++k) {
+        for (int k = 0; k < nbf; ++k)
+        {
             internal::AoShellTag t;
             t.atom = ia;
             t.l = (k < nl) ? a.basis_l[static_cast<std::size_t>(k)] : -1;
@@ -165,11 +174,12 @@ global_ao_tags(const std::vector<GpwAtom>& atoms) {
 }
 
 // Convert public PlusU (eV) list into solver-side (Z, l, U_ha) tables.
-void pack_plus_u(const std::vector<PlusU>& plus_u, std::vector<int>& z_keys,
-                 std::vector<internal::PlusUHa>& slots) {
+void pack_plus_u(const std::vector<PlusU>& plus_u, std::vector<int>& z_keys, std::vector<internal::PlusUHa>& slots)
+{
     z_keys.clear();
     slots.clear();
-    for (const auto& pu : plus_u) {
+    for (const auto& pu : plus_u)
+    {
         if (!(pu.u_minus_j_ev > 0.0) || pu.l < 0)
             continue;
         z_keys.push_back(static_cast<int>(pu.element));
@@ -180,7 +190,8 @@ void pack_plus_u(const std::vector<PlusU>& plus_u, std::vector<int>& z_keys,
     }
 }
 
-Prim to_prim(const GridPrimitive& p) {
+Prim to_prim(const GridPrimitive& p)
+{
     Prim q;
     q.alpha = p.alpha;
     q.center[0] = p.center[0];
@@ -204,73 +215,80 @@ constexpr double kBuildScreen = 1e-12;
 // GTH atom loop (PP is short-ranged) visits only atoms near a basis-pair product
 // centre instead of all N — turning the O(nb²·natoms) build into O(nb²). Periodic
 // orthorhombic; query returns each atom once (gth applies its own min-image).
-struct AtomCells {
+struct AtomCells
+{
     double L[3] = {0, 0, 0};
     int nc[3] = {1, 1, 1};
     double cs[3] = {1, 1, 1};
     bool periodic = true;
     std::vector<std::vector<int>> bins;
 
-    void build(const std::vector<GpwAtom>& atoms, const double cell[3],
-               double target_cs, bool per) {
+    void build(const std::vector<GpwAtom>& atoms, const double cell[3], double target_cs, bool per)
+    {
         periodic = per;
         long ntot = 1;
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             L[d] = cell[d];
             nc[d] = std::max(1, static_cast<int>(std::floor(L[d] / target_cs)));
             cs[d] = L[d] / nc[d];
             ntot *= nc[d];
         }
         bins.assign(static_cast<std::size_t>(ntot), {});
-        for (int a = 0; a < static_cast<int>(atoms.size()); ++a) {
+        for (int a = 0; a < static_cast<int>(atoms.size()); ++a)
+        {
             int c[3];
-            for (int d = 0; d < 3; ++d) {
+            for (int d = 0; d < 3; ++d)
+            {
                 double x = atoms[a].pos[d];
                 if (periodic && L[d] > 0.0)
                     x -= L[d] * std::floor(x / L[d]);
-                c[d] = std::min(nc[d] - 1,
-                                std::max(0, static_cast<int>(x / cs[d])));
+                c[d] = std::min(nc[d] - 1, std::max(0, static_cast<int>(x / cs[d])));
             }
-            bins[static_cast<std::size_t>((c[0] * nc[1] + c[1]) * nc[2] + c[2])]
-                .push_back(a);
+            bins[static_cast<std::size_t>((c[0] * nc[1] + c[1]) * nc[2] + c[2])].push_back(a);
         }
     }
 
     // Visit every atom whose bin lies within radius R of P (each atom once).
     template <typename Visit>
-    void query(const double P[3], double R, Visit visit) const {
+    void query(const double P[3], double R, Visit visit) const
+    {
         int cells[3][256];
         int len[3];
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             double x = P[d];
             if (periodic && L[d] > 0.0)
                 x -= L[d] * std::floor(x / L[d]);
-            const int pc =
-                std::min(nc[d] - 1, std::max(0, static_cast<int>(x / cs[d])));
+            const int pc = std::min(nc[d] - 1, std::max(0, static_cast<int>(x / cs[d])));
             // +1 guards the floor slop: an atom within R can land one cell beyond
             // ceil(R/cs) from pc, so visit that extra layer (no neighbour missed).
             const int span = static_cast<int>(std::ceil(R / cs[d])) + 1;
             int n = 0;
-            if (!periodic) {
-                for (int c = std::max(0, pc - span);
-                     c <= std::min(nc[d] - 1, pc + span); ++c)
+            if (!periodic)
+            {
+                for (int c = std::max(0, pc - span); c <= std::min(nc[d] - 1, pc + span); ++c)
                     if (n < 256)
                         cells[d][n++] = c;
-            } else if (2 * span + 1 >= nc[d]) {
+            }
+            else if (2 * span + 1 >= nc[d])
+            {
                 for (int c = 0; c < nc[d] && n < 256; ++c)
                     cells[d][n++] = c; // whole axis
-            } else {
+            }
+            else
+            {
                 for (int t = -span; t <= span && n < 256; ++t)
                     cells[d][n++] = ((pc + t) % nc[d] + nc[d]) % nc[d];
             }
             len[d] = n;
         }
         for (int i = 0; i < len[0]; ++i)
-            for (int j = 0; j < len[1]; ++j) {
+            for (int j = 0; j < len[1]; ++j)
+            {
                 const int base = (cells[0][i] * nc[1] + cells[1][j]) * nc[2];
                 for (int k = 0; k < len[2]; ++k)
-                    for (int a :
-                         bins[static_cast<std::size_t>(base + cells[2][k])])
+                    for (int a : bins[static_cast<std::size_t>(base + cells[2][k])])
                         visit(a);
             }
     }
@@ -283,74 +301,81 @@ struct AtomCells {
 // basis index once. Conservative: a surviving pair has centres within
 // radii[i]+radii[j] ≤ radii[i]+rad_max (min-image), so querying that radius
 // misses none; the exact pair_overlap_bound screen then filters → bit-identical.
-struct BasisCells {
+struct BasisCells
+{
     double L[3] = {0, 0, 0};
     int nc[3] = {1, 1, 1};
     double cs[3] = {1, 1, 1};
     bool periodic = true;
     std::vector<std::vector<int>> bins;
 
-    void build(const std::vector<GridBasisFunction>& basis,
-               const double cell[3], double target_cs, bool per) {
+    void build(const std::vector<GridBasisFunction>& basis, const double cell[3], double target_cs, bool per)
+    {
         periodic = per;
         long ntot = 1;
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             L[d] = cell[d];
             nc[d] = std::max(1, static_cast<int>(std::floor(L[d] / target_cs)));
             cs[d] = L[d] / nc[d];
             ntot *= nc[d];
         }
         bins.assign(static_cast<std::size_t>(ntot), {});
-        for (int b = 0; b < static_cast<int>(basis.size()); ++b) {
+        for (int b = 0; b < static_cast<int>(basis.size()); ++b)
+        {
             if (basis[static_cast<std::size_t>(b)].empty())
                 continue;
             const double* ctr = basis[static_cast<std::size_t>(b)][0].center;
             int c[3];
-            for (int d = 0; d < 3; ++d) {
+            for (int d = 0; d < 3; ++d)
+            {
                 double x = ctr[d];
                 if (periodic && L[d] > 0.0)
                     x -= L[d] * std::floor(x / L[d]);
-                c[d] = std::min(nc[d] - 1,
-                                std::max(0, static_cast<int>(x / cs[d])));
+                c[d] = std::min(nc[d] - 1, std::max(0, static_cast<int>(x / cs[d])));
             }
-            bins[static_cast<std::size_t>((c[0] * nc[1] + c[1]) * nc[2] + c[2])]
-                .push_back(b);
+            bins[static_cast<std::size_t>((c[0] * nc[1] + c[1]) * nc[2] + c[2])].push_back(b);
         }
     }
 
     // Visit every basis index whose bin lies within radius R of P (each once).
     template <typename Visit>
-    void query(const double P[3], double R, Visit visit) const {
+    void query(const double P[3], double R, Visit visit) const
+    {
         int cells[3][256];
         int len[3];
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             double x = P[d];
             if (periodic && L[d] > 0.0)
                 x -= L[d] * std::floor(x / L[d]);
-            const int pc =
-                std::min(nc[d] - 1, std::max(0, static_cast<int>(x / cs[d])));
+            const int pc = std::min(nc[d] - 1, std::max(0, static_cast<int>(x / cs[d])));
             const int span = static_cast<int>(std::ceil(R / cs[d])) + 1;
             int n = 0;
-            if (!periodic) {
-                for (int c = std::max(0, pc - span);
-                     c <= std::min(nc[d] - 1, pc + span); ++c)
+            if (!periodic)
+            {
+                for (int c = std::max(0, pc - span); c <= std::min(nc[d] - 1, pc + span); ++c)
                     if (n < 256)
                         cells[d][n++] = c;
-            } else if (2 * span + 1 >= nc[d]) {
+            }
+            else if (2 * span + 1 >= nc[d])
+            {
                 for (int c = 0; c < nc[d] && n < 256; ++c)
                     cells[d][n++] = c;
-            } else {
+            }
+            else
+            {
                 for (int t = -span; t <= span && n < 256; ++t)
                     cells[d][n++] = ((pc + t) % nc[d] + nc[d]) % nc[d];
             }
             len[d] = n;
         }
         for (int i = 0; i < len[0]; ++i)
-            for (int j = 0; j < len[1]; ++j) {
+            for (int j = 0; j < len[1]; ++j)
+            {
                 const int base = (cells[0][i] * nc[1] + cells[1][j]) * nc[2];
                 for (int k = 0; k < len[2]; ++k)
-                    for (int b :
-                         bins[static_cast<std::size_t>(base + cells[2][k])])
+                    for (int b : bins[static_cast<std::size_t>(base + cells[2][k])])
                         visit(b);
             }
     }
@@ -373,11 +398,9 @@ struct BasisCells {
 // so for each atom only its single nearest periodic image to the product center P
 // contributes — taken by min-image, no atom-image loop. `m` (from image_counts)
 // must match the basis-collocation / overlap image set for consistency.
-double gth_matrix_element(const GridBasisFunction& mu,
-                          const GridBasisFunction& nu,
-                          const std::vector<GpwAtom>& atoms,
-                          const AtomCells& cells, double rmax_global,
-                          const double L[3], const int m[3], double reach) {
+double gth_matrix_element(const GridBasisFunction& mu, const GridBasisFunction& nu, const std::vector<GpwAtom>& atoms,
+                          const AtomCells& cells, double rmax_global, const double L[3], const int m[3], double reach)
+{
     if (mu.empty() || nu.empty())
         return 0.0;
     const double* muc = mu[0].center;
@@ -389,9 +412,11 @@ double gth_matrix_element(const GridBasisFunction& mu,
     // below is unchanged, so results are bit-identical to the all-atoms loop).
     const double kappa_min = 1.0 / (2.0 * rmax_global * rmax_global);
     double v = 0.0;
-    for (const auto& p : mu) {
+    for (const auto& p : mu)
+    {
         const Prim pp = to_prim(p);
-        for (const auto& q0 : nu) {
+        for (const auto& q0 : nu)
+        {
             const double cc = p.coeff * q0.coeff;
             if (cc == 0.0)
                 continue;
@@ -399,7 +424,8 @@ double gth_matrix_element(const GridBasisFunction& mu,
             const double a = p.alpha, b = q0.alpha, g = a + b;
             for (int tx = -m[0]; tx <= m[0]; ++tx)
                 for (int ty = -m[1]; ty <= m[1]; ++ty)
-                    for (int tz = -m[2]; tz <= m[2]; ++tz) {
+                    for (int tz = -m[2]; tz <= m[2]; ++tz)
+                    {
                         // Skip ν-images whose shifted center cannot overlap μ:
                         // no μ-ν overlap ⇒ no 3-centre PP contribution.
                         const double sx = muc[0] - nuc[0] - tx * L[0];
@@ -412,7 +438,8 @@ double gth_matrix_element(const GridBasisFunction& mu,
                         q.center[1] += ty * L[1];
                         q.center[2] += tz * L[2];
                         double dpq2 = 0.0, P[3];
-                        for (int d = 0; d < 3; ++d) {
+                        for (int d = 0; d < 3; ++d)
+                        {
                             const double diff = p.center[d] - q.center[d];
                             dpq2 += diff * diff;
                             P[d] = (a * p.center[d] + b * q.center[d]) / g;
@@ -423,35 +450,27 @@ double gth_matrix_element(const GridBasisFunction& mu,
                         const Prim qq = to_prim(q);
                         // Query radius: dPA² where the (conservative, widest-PP)
                         // screen reaches kBuildScreen — atoms beyond it can't pass.
-                        const double Rq = std::sqrt(std::max(
-                            0.0, std::log(acc * Kpq / kBuildScreen)
-                                     * (g + kappa_min) / (g * kappa_min)));
+                        const double Rq = std::sqrt(
+                            std::max(0.0, std::log(acc * Kpq / kBuildScreen) * (g + kappa_min) / (g * kappa_min)));
                         cells.query(P, Rq, [&](int ai) {
-                            const GpwAtom& at =
-                                atoms[static_cast<std::size_t>(ai)];
+                            const GpwAtom& at = atoms[static_cast<std::size_t>(ai)];
                             double rmax = at.rloc;
                             for (const auto& ch : at.nonlocal)
                                 rmax = std::max(rmax, ch.r);
                             const double kappa = 1.0 / (2.0 * rmax * rmax);
                             double apos[3], dPA2 = 0.0;
-                            for (int d = 0; d < 3; ++d) {
+                            for (int d = 0; d < 3; ++d)
+                            {
                                 apos[d] = at.pos[d];
                                 if (L[d] > 0.0 && per)
-                                    apos[d] -= L[d]
-                                               * std::nearbyint(
-                                                   (at.pos[d] - P[d]) / L[d]);
+                                    apos[d] -= L[d] * std::nearbyint((at.pos[d] - P[d]) / L[d]);
                                 const double e = P[d] - apos[d];
                                 dPA2 += e * e;
                             }
-                            if (acc * Kpq
-                                    * std::exp(-(g * kappa / (g + kappa))
-                                               * dPA2)
-                                < kBuildScreen)
+                            if (acc * Kpq * std::exp(-(g * kappa / (g + kappa)) * dPA2) < kBuildScreen)
                                 return; // atom too far for any PP contribution
                             if (!at.cloc.empty())
-                                v += cc
-                                     * gth_local_sr(pp, qq, apos, at.rloc,
-                                                    at.cloc);
+                                v += cc * gth_local_sr(pp, qq, apos, at.rloc, at.cloc);
                             // V_nl (nonlocal) is built separately by add_nonlocal_kb
                             // in the separable Kleinman-Bylander form: recomputing
                             // the projector overlaps per basis PAIR here is
@@ -475,21 +494,19 @@ double gth_matrix_element(const GridBasisFunction& mu,
 // afterwards. The `#pragma omp atomic` this replaces let two atoms hitting one
 // (μ,ν) land in thread-completion order, so V_nl — and every SCF that reads it
 // — differed run to run at a fixed thread count.
-void add_nonlocal_kb(RealMatrix& Vpp,
-                     const std::vector<GridBasisFunction>& basis,
-                     const std::vector<GpwAtom>& atoms,
-                     const std::vector<double>& radii, const double L[3],
-                     const int mimg[3], const BasisCells& bcells) {
+void add_nonlocal_kb(RealMatrix& Vpp, const std::vector<GridBasisFunction>& basis, const std::vector<GpwAtom>& atoms,
+                     const std::vector<double>& radii, const double L[3], const int mimg[3], const BasisCells& bcells)
+{
     const int natoms = static_cast<int>(atoms.size());
     double rad_max = 0.0;
     for (double r : radii)
         rad_max = std::max(rad_max, r);
     const double proj_eps = std::sqrt(2.0 * std::log(1.0 / kBuildScreen));
     std::vector<std::vector<int>> atom_mus(static_cast<std::size_t>(natoms));
-    std::vector<std::vector<double>> atom_block(
-        static_cast<std::size_t>(natoms));
+    std::vector<std::vector<double>> atom_block(static_cast<std::size_t>(natoms));
 #pragma omp parallel for schedule(dynamic, 1)
-    for (int ai = 0; ai < natoms; ++ai) {
+    for (int ai = 0; ai < natoms; ++ai)
+    {
         const GpwAtom& at = atoms[static_cast<std::size_t>(ai)];
         if (at.nonlocal.empty())
             continue;
@@ -500,7 +517,8 @@ void add_nonlocal_kb(RealMatrix& Vpp,
         // Flat slot layout over (channel, m, iproj); per-channel base offsets.
         int nslot = 0;
         std::vector<int> choff(at.nonlocal.size());
-        for (std::size_t c = 0; c < at.nonlocal.size(); ++c) {
+        for (std::size_t c = 0; c < at.nonlocal.size(); ++c)
+        {
             choff[c] = nslot;
             nslot += (2 * at.nonlocal[c].l + 1) * at.nonlocal[c].nproj;
         }
@@ -513,38 +531,34 @@ void add_nonlocal_kb(RealMatrix& Vpp,
             const GridBasisFunction& bf = basis[static_cast<std::size_t>(mu)];
             if (bf.empty())
                 return;
-            const double reach =
-                radii[static_cast<std::size_t>(mu)] + proj_reach;
+            const double reach = radii[static_cast<std::size_t>(mu)] + proj_reach;
             const double reach2 = reach * reach;
             std::vector<double> o(static_cast<std::size_t>(nslot), 0.0);
             bool any = false;
-            for (const auto& p : bf) {
+            for (const auto& p : bf)
+            {
                 if (p.coeff == 0.0)
                     continue;
                 // Bloch sum: every μ-image whose centre reaches A contributes.
                 for (int tx = -mimg[0]; tx <= mimg[0]; ++tx)
                     for (int ty = -mimg[1]; ty <= mimg[1]; ++ty)
-                        for (int tz = -mimg[2]; tz <= mimg[2]; ++tz) {
+                        for (int tz = -mimg[2]; tz <= mimg[2]; ++tz)
+                        {
                             Prim g = to_prim(p);
                             g.center[0] += tx * L[0];
                             g.center[1] += ty * L[1];
                             g.center[2] += tz * L[2];
-                            const double dx = g.center[0] - A[0],
-                                         dy = g.center[1] - A[1],
-                                         dz = g.center[2] - A[2];
+                            const double dx = g.center[0] - A[0], dy = g.center[1] - A[1], dz = g.center[2] - A[2];
                             if (dx * dx + dy * dy + dz * dz > reach2)
                                 continue;
-                            for (std::size_t c = 0; c < at.nonlocal.size();
-                                 ++c) {
+                            for (std::size_t c = 0; c < at.nonlocal.size(); ++c)
+                            {
                                 const auto& ch = at.nonlocal[c];
                                 const int nm = 2 * ch.l + 1;
                                 for (int mm = 0; mm < nm; ++mm)
                                     for (int ip = 0; ip < ch.nproj; ++ip)
-                                        o[static_cast<std::size_t>(
-                                            choff[c] + mm * ch.nproj + ip)] +=
-                                            p.coeff
-                                            * gth_projector_overlap(
-                                                g, A, ch.l, ip + 1, ch.r, mm);
+                                        o[static_cast<std::size_t>(choff[c] + mm * ch.nproj + ip)] +=
+                                            p.coeff * gth_projector_overlap(g, A, ch.l, ip + 1, ch.r, mm);
                             }
                             any = true;
                         }
@@ -553,16 +567,18 @@ void add_nonlocal_kb(RealMatrix& Vpp,
                 return;
             // Apply the channel coupling once: hO[i] = Σ_j h_ij O[j] within (ch,m).
             std::vector<double> ho(static_cast<std::size_t>(nslot), 0.0);
-            for (std::size_t c = 0; c < at.nonlocal.size(); ++c) {
+            for (std::size_t c = 0; c < at.nonlocal.size(); ++c)
+            {
                 const auto& ch = at.nonlocal[c];
                 const int nm = 2 * ch.l + 1;
-                for (int mm = 0; mm < nm; ++mm) {
+                for (int mm = 0; mm < nm; ++mm)
+                {
                     const int base = choff[c] + mm * ch.nproj;
-                    for (int i = 0; i < ch.nproj; ++i) {
+                    for (int i = 0; i < ch.nproj; ++i)
+                    {
                         double s = 0.0;
                         for (int j = 0; j < ch.nproj; ++j)
-                            s += ch.hij(i, j)
-                                 * o[static_cast<std::size_t>(base + j)];
+                            s += ch.hij(i, j) * o[static_cast<std::size_t>(base + j)];
                         ho[static_cast<std::size_t>(base + i)] = s;
                     }
                 }
@@ -575,35 +591,31 @@ void add_nonlocal_kb(RealMatrix& Vpp,
         const int ng = static_cast<int>(mus.size());
         std::vector<double> blk(static_cast<std::size_t>(ng) * ng, 0.0);
         for (int k1 = 0; k1 < ng; ++k1)
-            for (int k2 = 0; k2 < ng; ++k2) {
+            for (int k2 = 0; k2 < ng; ++k2)
+            {
                 double s = 0.0;
-                const std::vector<double>& o1 =
-                    Ov[static_cast<std::size_t>(k1)];
-                const std::vector<double>& h2 =
-                    hOv[static_cast<std::size_t>(k2)];
+                const std::vector<double>& o1 = Ov[static_cast<std::size_t>(k1)];
+                const std::vector<double>& h2 = hOv[static_cast<std::size_t>(k2)];
                 for (int t = 0; t < nslot; ++t)
-                    s += o1[static_cast<std::size_t>(t)]
-                         * h2[static_cast<std::size_t>(t)];
-                blk[static_cast<std::size_t>(k1) * ng
-                    + static_cast<std::size_t>(k2)] = s;
+                    s += o1[static_cast<std::size_t>(t)] * h2[static_cast<std::size_t>(t)];
+                blk[static_cast<std::size_t>(k1) * ng + static_cast<std::size_t>(k2)] = s;
             }
         atom_mus[static_cast<std::size_t>(ai)] = std::move(mus);
         atom_block[static_cast<std::size_t>(ai)] = std::move(blk);
     }
     // Fixed accumulation order: ascending atom, then (k1, k2) within the atom.
-    for (int ai = 0; ai < natoms; ++ai) {
+    for (int ai = 0; ai < natoms; ++ai)
+    {
         const std::vector<int>& mus = atom_mus[static_cast<std::size_t>(ai)];
-        const std::vector<double>& blk =
-            atom_block[static_cast<std::size_t>(ai)];
+        const std::vector<double>& blk = atom_block[static_cast<std::size_t>(ai)];
         const int ng = static_cast<int>(mus.size());
         for (int k1 = 0; k1 < ng; ++k1)
-            for (int k2 = 0; k2 < ng; ++k2) {
-                const double s = blk[static_cast<std::size_t>(k1) * ng
-                                     + static_cast<std::size_t>(k2)];
+            for (int k2 = 0; k2 < ng; ++k2)
+            {
+                const double s = blk[static_cast<std::size_t>(k1) * ng + static_cast<std::size_t>(k2)];
                 if (s == 0.0)
                     continue;
-                Vpp(mus[static_cast<std::size_t>(k1)],
-                    mus[static_cast<std::size_t>(k2)]) += s;
+                Vpp(mus[static_cast<std::size_t>(k1)], mus[static_cast<std::size_t>(k2)]) += s;
             }
     }
 }
@@ -621,10 +633,9 @@ void add_nonlocal_kb(RealMatrix& Vpp,
 // written; `T` and `Vpp` only when the caller supplies them. Vpp covers the
 // analytic local GTH term (skipped when `grid_loc`, i.e. V_loc^SR is
 // collocated instead) plus the separable Kleinman-Bylander nonlocal.
-void assemble_gamma(const internal::GpwAoBasis& ao,
-                    const std::vector<GpwAtom>& atoms, const double cell[3],
-                    bool periodic, bool grid_loc, RealMatrix& S, RealMatrix* T,
-                    RealMatrix* Vpp) {
+void assemble_gamma(const internal::GpwAoBasis& ao, const std::vector<GpwAtom>& atoms, const double cell[3],
+                    bool periodic, bool grid_loc, RealMatrix& S, RealMatrix* T, RealMatrix* Vpp)
+{
     const auto& basis = ao.basis;
     const auto& radii = ao.radii;
     const auto* mimg = ao.mimg;
@@ -634,8 +645,10 @@ void assemble_gamma(const internal::GpwAoBasis& ao,
     // GTH build: each basis-pair queries only atoms near its product centre.
     double rmax_pp = 0.0;
     AtomCells acells;
-    if (Vpp != nullptr) {
-        for (const auto& at : atoms) {
+    if (Vpp != nullptr)
+    {
+        for (const auto& at : atoms)
+        {
             double r = at.rloc;
             for (const auto& ch : at.nonlocal)
                 r = std::max(r, ch.r);
@@ -643,48 +656,44 @@ void assemble_gamma(const internal::GpwAoBasis& ao,
         }
         // ATV_GPW_NOCELLS forces one giant cell (query returns all atoms) —
         // the pre-cell-list path, for bit-identity A/B verification.
-        acells.build(atoms, cell, std::getenv("ATV_GPW_NOCELLS") ? 1e30 : 3.0,
-                     periodic);
+        acells.build(atoms, cell, std::getenv("ATV_GPW_NOCELLS") ? 1e30 : 3.0, periodic);
     }
     // Basis-center cell list: the outer S/T/Vpp build is O(nb²) only because
     // every pair is screened; the overlaps are short-ranged, so visit only
     // neighbours. ATV_GPW_NOCELLS forces one giant cell (query returns all j).
     BasisCells bcells;
-    bcells.build(basis, cell, std::getenv("ATV_GPW_NOCELLS") ? 1e30 : rmax,
-                 periodic);
+    bcells.build(basis, cell, std::getenv("ATV_GPW_NOCELLS") ? 1e30 : rmax, periodic);
 #pragma omp parallel for schedule(dynamic, 8)
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         if (basis[i].empty())
             continue;
         const double* ci = basis[i][0].center;
-        const double Rq =
-            radii[static_cast<std::size_t>(i)] + rmax; // conservative
+        const double Rq = radii[static_cast<std::size_t>(i)] + rmax; // conservative
         bcells.query(ci, Rq, [&](int j) {
             // Overlap pair screening: S, T, Vpp are all bounded by the
             // Gaussian product magnitude of (i,j). If even the best
             // primitive pair is below the screen, the whole element is
             // negligible -> leave 0.
-            if (internal::pair_overlap_bound(basis[i], basis[j], cell, periodic)
-                < internal::kGammaPairScreen)
+            if (internal::pair_overlap_bound(basis[i], basis[j], cell, periodic) < internal::kGammaPairScreen)
                 return;
-            const double reach = radii[static_cast<std::size_t>(i)]
-                                 + radii[static_cast<std::size_t>(j)];
+            const double reach = radii[static_cast<std::size_t>(i)] + radii[static_cast<std::size_t>(j)];
             // Fused S+T over the live image set (SIMD on the image axis for
             // pure s shells). Avoids a second image sweep when T is wanted.
-            if (T != nullptr) {
+            if (T != nullptr)
+            {
                 double s_ij = 0.0, t_ij = 0.0;
-                contracted_ST_periodic(basis[i], basis[j], cell, mimg, reach,
-                                       s_ij, t_ij);
+                contracted_ST_periodic(basis[i], basis[j], cell, mimg, reach, s_ij, t_ij);
                 S(i, j) = s_ij;
                 (*T)(i, j) = t_ij;
-            } else {
+            }
+            else
+            {
                 S(i, j) = overlap(basis[i], basis[j], cell, mimg, reach);
             }
             if (Vpp != nullptr && !grid_loc) // analytic local PP only when
                                              // the grid route is disabled
-                (*Vpp)(i, j) =
-                    gth_matrix_element(basis[i], basis[j], atoms, acells,
-                                       rmax_pp, cell, mimg, reach);
+                (*Vpp)(i, j) = gth_matrix_element(basis[i], basis[j], atoms, acells, rmax_pp, cell, mimg, reach);
         });
     }
     // GTH nonlocal V_nl via the separable Kleinman-Bylander form
@@ -698,19 +707,18 @@ void assemble_gamma(const internal::GpwAoBasis& ao,
 // path, including effective Γ via k_mesh = {1,1,1}). Shared by
 // `run_gpw_scf_impl` and the standalone overlap entry points, which are the
 // Γ / k halves of the same split.
-bool uses_kpath(const GpwDft& cfg) {
-    return !cfg.k_points.empty() || cfg.k_mesh[0] != 1 || cfg.k_mesh[1] != 1
-           || cfg.k_mesh[2] != 1
-           || cfg.smearing != ATV::electronic::Smearing::none;
+bool uses_kpath(const GpwDft& cfg)
+{
+    return !cfg.k_points.empty() || cfg.k_mesh[0] != 1 || cfg.k_mesh[1] != 1 || cfg.k_mesh[2] != 1 ||
+           cfg.smearing != ATV::electronic::Smearing::none;
 }
 
 // Analytic Hartree self-energy of one normalized Gaussian core of charge z and
 // width rloc: 1/2 integral rho V[rho] = z^2 / (2 rloc sqrt(pi)).
-double core_self_energy(const GpwAtom& a) {
-    return a.z_val * a.z_val / (2.0 * a.rloc * std::sqrt(M_PI));
-}
+double core_self_energy(const GpwAtom& a) { return a.z_val * a.z_val / (2.0 * a.rloc * std::sqrt(M_PI)); }
 
-RealMatrix vec_to_mat(const std::vector<double>& v, int n) {
+RealMatrix vec_to_mat(const std::vector<double>& v, int n)
+{
     RealMatrix m = xt::zeros<double>({n, n});
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j)
@@ -718,7 +726,8 @@ RealMatrix vec_to_mat(const std::vector<double>& v, int n) {
     return m;
 }
 
-std::vector<double> mat_to_vec(const RealMatrix& m, int n) {
+std::vector<double> mat_to_vec(const RealMatrix& m, int n)
+{
     std::vector<double> v(static_cast<std::size_t>(n) * n);
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j)
@@ -726,7 +735,8 @@ std::vector<double> mat_to_vec(const RealMatrix& m, int n) {
     return v;
 }
 
-double trace_product(const RealMatrix& P, const RealMatrix& M, int n) {
+double trace_product(const RealMatrix& P, const RealMatrix& M, int n)
+{
     double t = 0.0;
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j)
@@ -745,10 +755,10 @@ double trace_product(const RealMatrix& P, const RealMatrix& M, int n) {
 // stops changing — the converged density is the unshifted one.
 //
 // P'_occ = C'_occ C'_occᵀ with C'_occ = Xᵀ S C_occ (XᵀSX = I ⇒ C_occ = X C'_occ).
-std::pair<RealVector, RealMatrix>
-diagonalize_fock_shifted(const RealMatrix& F, const RealMatrix& X,
-                         const RealMatrix& S, const RealMatrix& C_prev,
-                         int n_occ, double shift) {
+std::pair<RealVector, RealMatrix> diagonalize_fock_shifted(const RealMatrix& F, const RealMatrix& X,
+                                                           const RealMatrix& S, const RealMatrix& C_prev, int n_occ,
+                                                           double shift)
+{
     if (shift <= 0.0 || C_prev.size() == 0)
         return linalg::diagonalize_fock(F, X);
 
@@ -757,12 +767,11 @@ diagonalize_fock_shifted(const RealMatrix& F, const RealMatrix& X,
 
     // C'_occ = Xᵀ S C_occ  (m × n_occ)
     const RealMatrix C_occ = xt::view(C_prev, xt::all(), xt::range(0, n_occ));
-    const RealMatrix Cp_occ =
-        xt::linalg::dot(xt::transpose(X), xt::linalg::dot(S, C_occ));
-    const RealMatrix Pocc =
-        xt::linalg::dot(Cp_occ, xt::transpose(Cp_occ)); // m × m projector
+    const RealMatrix Cp_occ = xt::linalg::dot(xt::transpose(X), xt::linalg::dot(S, C_occ));
+    const RealMatrix Pocc = xt::linalg::dot(Cp_occ, xt::transpose(Cp_occ)); // m × m projector
 
-    for (int i = 0; i < m; ++i) {
+    for (int i = 0; i < m; ++i)
+    {
         Fp(i, i) += shift;
         for (int j = 0; j < m; ++j)
             Fp(i, j) -= shift * Pocc(i, j);
@@ -779,8 +788,8 @@ diagonalize_fock_shifted(const RealMatrix& F, const RealMatrix& X,
 // self-consistent (C, eps, P) triple in the result (P == density(C)). This is
 // what the analytic-force assembly needs to build the energy-weighted density
 // matrix W = Σ_i 2 ε_i c_i c_iᵀ.
-void store_converged_state(GpwResult& res, const RealMatrix& H,
-                           const RealMatrix& X, int n_occ, int nb) {
+void store_converged_state(GpwResult& res, const RealMatrix& H, const RealMatrix& X, int n_occ, int nb)
+{
     auto [eig, C] = linalg::diagonalize_fock(H, X);
     res.C = C;
     res.eps.assign(eig.begin(), eig.end());
@@ -790,10 +799,9 @@ void store_converged_state(GpwResult& res, const RealMatrix& H,
 // UKS: store α/β orbitals and Löwdin ⟨S²⟩.
 // ⟨S²⟩ = s_z(s_z+1) + N_β − Σ_{i∈α,j∈β} |⟨φ_i^α|φ_j^β⟩|²
 // with ⟨φ_i^α|φ_j^β⟩ = C_αᵀ S C_β (Löwdin 1955; Szabo & Ostlund §2.5).
-void store_converged_state_uks(GpwResult& res, const RealMatrix& Ha,
-                               const RealMatrix& Hb, const RealMatrix& X,
-                               const RealMatrix& S, int n_alpha, int n_beta,
-                               int nb) {
+void store_converged_state_uks(GpwResult& res, const RealMatrix& Ha, const RealMatrix& Hb, const RealMatrix& X,
+                               const RealMatrix& S, int n_alpha, int n_beta, int nb)
+{
     auto [eiga, Ca] = linalg::diagonalize_fock(Ha, X);
     auto [eigb, Cb] = linalg::diagonalize_fock(Hb, X);
     res.C = Ca;
@@ -806,15 +814,15 @@ void store_converged_state_uks(GpwResult& res, const RealMatrix& Ha,
 
     const double sz = 0.5 * static_cast<double>(n_alpha - n_beta);
     double ov = 0.0;
-    if (n_alpha > 0 && n_beta > 0) {
-        const RealMatrix Ca_occ =
-            xt::view(Ca, xt::all(), xt::range(0, n_alpha));
+    if (n_alpha > 0 && n_beta > 0)
+    {
+        const RealMatrix Ca_occ = xt::view(Ca, xt::all(), xt::range(0, n_alpha));
         const RealMatrix Cb_occ = xt::view(Cb, xt::all(), xt::range(0, n_beta));
         // Sab = C_a† S C_b  (n_alpha × n_beta)
-        const RealMatrix Sab =
-            xt::linalg::dot(xt::transpose(Ca_occ), xt::linalg::dot(S, Cb_occ));
+        const RealMatrix Sab = xt::linalg::dot(xt::transpose(Ca_occ), xt::linalg::dot(S, Cb_occ));
         for (int i = 0; i < n_alpha; ++i)
-            for (int j = 0; j < n_beta; ++j) {
+            for (int j = 0; j < n_beta; ++j)
+            {
                 const double s = Sab(i, j);
                 ov += s * s;
             }
@@ -824,9 +832,11 @@ void store_converged_state_uks(GpwResult& res, const RealMatrix& Ha,
 
 } // namespace
 
-namespace {
+namespace
+{
 // One Cartesian term of a real solid harmonic: powers + weight.
-struct CartTerm {
+struct CartTerm
+{
     int l[3];
     double w;
 };
@@ -836,13 +846,16 @@ struct CartTerm {
 // per-function scale is irrelevant to the energy (basis-norm invariance). l<=2
 // reproduces the canonical s; p:{x,y,z}; d:{xy,yz,xz,x^2-y^2,2z^2-x^2-y^2}.
 constexpr int kHarmLMax = 6; // s..i; covers every GTH/MOLOPT basis shell.
-const std::vector<std::vector<std::vector<CartTerm>>>& harmonics() {
+const std::vector<std::vector<std::vector<CartTerm>>>& harmonics()
+{
     static const std::vector<std::vector<std::vector<CartTerm>>> H = [] {
         std::vector<std::vector<std::vector<CartTerm>>> table;
         table.reserve(kHarmLMax + 1);
-        for (int l = 0; l <= kHarmLMax; ++l) {
+        for (int l = 0; l <= kHarmLMax; ++l)
+        {
             std::vector<std::vector<CartTerm>> shell;
-            for (const auto& harm : real_solid_harmonics(l)) {
+            for (const auto& harm : real_solid_harmonics(l))
+            {
                 std::vector<CartTerm> terms;
                 for (const auto& t : harm)
                     terms.push_back({{t.lx, t.ly, t.lz}, t.coeff});
@@ -856,53 +869,47 @@ const std::vector<std::vector<std::vector<CartTerm>>>& harmonics() {
 }
 } // namespace
 
-internal::GpwAoBasis::GpwAoBasis(const std::vector<GpwAtom>& atoms,
-                                 const double cell[3], bool periodic,
-                                 double eps)
-    : basis(global_basis(atoms)), radii(basis.size()) {
-    for (std::size_t i = 0; i < basis.size(); ++i) {
+internal::GpwAoBasis::GpwAoBasis(const std::vector<GpwAtom>& atoms, const double cell[3], bool periodic, double eps)
+    : basis(global_basis(atoms)), radii(basis.size())
+{
+    for (std::size_t i = 0; i < basis.size(); ++i)
+    {
         radii[i] = basis_function_radius(basis[i], eps);
         rmax = std::max(rmax, radii[i]);
     }
     pair_image_counts(cell, periodic, 2 * rmax, mimg);
 }
 
-internal::GpwGeometry::GpwGeometry(std::vector<GpwAtom> geometry_atoms,
-                                   std::array<double, 3> edges,
-                                   double cutoff_ry, double eps, bool periodic,
-                                   GpwGridTables tables, int product_levels,
+internal::GpwGeometry::GpwGeometry(std::vector<GpwAtom> geometry_atoms, std::array<double, 3> edges, double cutoff_ry,
+                                   double eps, bool periodic, GpwGridTables tables, int product_levels,
                                    double rel_cutoff, double progression_factor,
-                                   std::span<const double> subgrid_cutoffs_ry,
-                                   bool commensurate, bool mt_wrap_products)
-    : atoms(std::move(geometry_atoms)), cell(edges),
-      ao(atoms, cell.data(), periodic, eps) {
+                                   std::span<const double> subgrid_cutoffs_ry, bool commensurate, bool mt_wrap_products)
+    : atoms(std::move(geometry_atoms)), cell(edges), ao(atoms, cell.data(), periodic, eps)
+{
     if (!subgrid_cutoffs_ry.empty() && product_levels == 1)
-        throw std::invalid_argument(
-            "GPW explicit subgrid cutoffs require multiple grid levels");
-    if (tables == GpwGridTables::products
-        || tables == GpwGridTables::screened_products
-        || tables == GpwGridTables::compact_and_products) {
-        product_grid = make_multigrid(cell.data(), cutoff_ry, product_levels,
-                                      progression_factor, subgrid_cutoffs_ry,
+        throw std::invalid_argument("GPW explicit subgrid cutoffs require multiple grid levels");
+    if (tables == GpwGridTables::products || tables == GpwGridTables::screened_products ||
+        tables == GpwGridTables::compact_and_products)
+    {
+        product_grid = make_multigrid(cell.data(), cutoff_ry, product_levels, progression_factor, subgrid_cutoffs_ry,
                                       commensurate);
         product_rel_cutoff = rel_cutoff;
-        products = build_products(product_grid, ao.basis, cell.data(),
-                                  product_rel_cutoff, eps, periodic,
-                                  tables == GpwGridTables::screened_products,
-                                  mt_wrap_products);
+        products = build_products(product_grid, ao.basis, cell.data(), product_rel_cutoff, eps, periodic,
+                                  tables == GpwGridTables::screened_products, mt_wrap_products);
         grid = product_grid.levels.front();
-    } else {
+    }
+    else
+    {
         grid = make_uniform_grid(cell.data(), cutoff_ry);
     }
-    if (tables == GpwGridTables::compact
-        || tables == GpwGridTables::compact_and_products)
+    if (tables == GpwGridTables::compact || tables == GpwGridTables::compact_and_products)
         cbg = build_compact_basis_grid(grid, ao.basis, periodic, eps);
     else if (tables == GpwGridTables::panels)
         cbg = periodic_basis_panels(grid, ao.basis, eps);
 }
 
-void internal::GpwGeometry::assemble_bloch_grid(std::vector<KPoint> sampled,
-                                                double eps) {
+void internal::GpwGeometry::assemble_bloch_grid(std::vector<KPoint> sampled, double eps)
+{
     kpoints = std::move(sampled);
     if (product_grid.levels.empty())
         kbg = build_kpoint_basis_grid(grid, ao.basis, kpoints, eps);
@@ -910,8 +917,8 @@ void internal::GpwGeometry::assemble_bloch_grid(std::vector<KPoint> sampled,
         bloch_cell_phases = build_bloch_cell_phases(kpoints, products.cells);
 }
 
-internal::GpwAtom::GpwAtom(const double pos[3], const GaussianBasis& basis,
-                           const GthPotential& pot, int z) {
+internal::GpwAtom::GpwAtom(const double pos[3], const GaussianBasis& basis, const GthPotential& pot, int z)
+{
     this->z_val = static_cast<double>(pot.zion);
     this->z = z;
     this->pos[0] = pos[0];
@@ -921,24 +928,28 @@ internal::GpwAtom::GpwAtom(const double pos[3], const GaussianBasis& basis,
     this->cloc = pot.cloc;
     this->nonlocal = pot.channels;
 
-    for (const auto& set : basis.sets) {
+    for (const auto& set : basis.sets)
+    {
         int col = 0;
-        for (int l = set.lmin; l <= set.lmax; ++l) {
+        for (int l = set.lmin; l <= set.lmax; ++l)
+        {
             const int L = l;
-            for (int sh = 0; sh < set.nshell_l(l); ++sh, ++col) {
-                for (const auto& harm :
-                     harmonics()[static_cast<std::size_t>(L)]) {
+            for (int sh = 0; sh < set.nshell_l(l); ++sh, ++col)
+            {
+                for (const auto& harm : harmonics()[static_cast<std::size_t>(L)])
+                {
                     GridBasisFunction bf;
-                    for (int e = 0; e < set.nexp(); ++e) {
+                    for (int e = 0; e < set.nexp(); ++e)
+                    {
                         const double a = set.exps[static_cast<std::size_t>(e)];
                         const double c = set.coef_at(e, col);
                         if (c == 0.0)
                             continue;
                         // N(a,L) = (2a/pi)^{3/4} (4a)^{L/2}: the L alpha-power
                         // fixes the spanned space; constant factors cancel.
-                        const double norm = std::pow(2.0 * a / M_PI, 0.75)
-                                            * std::pow(4.0 * a, 0.5 * L);
-                        for (const auto& term : harm) {
+                        const double norm = std::pow(2.0 * a / M_PI, 0.75) * std::pow(4.0 * a, 0.5 * L);
+                        for (const auto& term : harm)
+                        {
                             GridPrimitive p;
                             p.alpha = a;
                             p.center[0] = pos[0];
@@ -951,7 +962,8 @@ internal::GpwAtom::GpwAtom(const double pos[3], const GaussianBasis& basis,
                             bf.push_back(p);
                         }
                     }
-                    if (!bf.empty()) {
+                    if (!bf.empty())
+                    {
                         this->basis.push_back(std::move(bf));
                         this->basis_l.push_back(L);
                     }
@@ -975,39 +987,32 @@ internal::GpwAtom::GpwAtom(const double pos[3], const GaussianBasis& basis,
 /// (foothold; not full domain decomp). nprocs==1 is bit-identical to serial.
 // Multi-path DIIS stage drive: factory binds Ops to gate refs; Driver owns loop.
 using PathOpFactoryFn =
-    std::function<std::tuple<KsBuildStage::Op, MixStage::Op,
-                             DiagonalizeStage::Op, DensityStage::Op>(
+    std::function<std::tuple<KsBuildStage::Op, MixStage::Op, DiagonalizeStage::Op, DensityStage::Op>(
         double& e_total, double& err_norm, const double& prev_energy)>;
-using StageDrive =
-    std::function<bool(PathOpFactoryFn factory, int max_iter, GpwResult& res)>;
-using OtStageDrive = std::function<bool(std::function<OtResidual(int)> measure,
-                                        std::function<bool(int)> update,
+using StageDrive = std::function<bool(PathOpFactoryFn factory, int max_iter, GpwResult& res)>;
+using OtStageDrive = std::function<bool(std::function<OtResidual(int)> measure, std::function<bool(int)> update,
                                         int max_iter, GpwResult& res)>;
 
-static std::vector<std::vector<double>>
-gpw_product_density_stack(const internal::GpwGeometry& geometry,
-                          const std::vector<internal::CplxMatrix>& P_k,
-                          const GpwMpiLayout& layout) {
-    auto D = internal::build_bloch_density_stack(geometry, P_k, layout.rank,
-                                                 layout.nprocs);
+static std::vector<std::vector<double>> gpw_product_density_stack(const internal::GpwGeometry& geometry,
+                                                                  const std::vector<internal::CplxMatrix>& P_k,
+                                                                  const GpwMpiLayout& layout)
+{
+    auto D = internal::build_bloch_density_stack(geometry, P_k, layout.rank, layout.nprocs);
 #ifdef ATV_HAS_MPI
     if (layout.active)
         for (auto& cell : D)
-            MPI_Allreduce(MPI_IN_PLACE, cell.data(),
-                          static_cast<int>(cell.size()), MPI_DOUBLE, MPI_SUM,
+            MPI_Allreduce(MPI_IN_PLACE, cell.data(), static_cast<int>(cell.size()), MPI_DOUBLE, MPI_SUM,
                           MPI_COMM_WORLD);
 #endif
     return D;
 }
 
-static GpwResult
-run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
-                    const std::vector<double>& n_ion,
-                    const std::vector<double>& v_locsr, double e_self,
-                    double e_core_overlap, double e_d3,
-                    internal::GpwWorkspace& ws, StageDrive stage_drive,
-                    OtStageDrive ot_stage_drive,
-                    const std::vector<linalg::CplxMatrix>* guess_P_k) {
+static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
+                                     const std::vector<double>& n_ion, const std::vector<double>& v_locsr,
+                                     double e_self, double e_core_overlap, double e_d3, internal::GpwWorkspace& ws,
+                                     StageDrive stage_drive, OtStageDrive ot_stage_drive,
+                                     const std::vector<linalg::CplxMatrix>* guess_P_k)
+{
     using internal::CplxMatrix;
     using Cplx = std::complex<double>;
     const auto& atoms = geometry.atoms;
@@ -1025,20 +1030,17 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         ++n_kpts_local;
 
     // Validate multi-k XL density guess before any heavy setup.
-    if (guess_P_k != nullptr) {
+    if (guess_P_k != nullptr)
+    {
         if (static_cast<int>(guess_P_k->size()) != nk)
-            throw std::invalid_argument("GPW kpoints: guess_P_k size ("
-                                        + std::to_string(guess_P_k->size())
-                                        + ") != n_kpts (" + std::to_string(nk)
-                                        + ")");
-        for (int ik = 0; ik < nk; ++ik) {
+            throw std::invalid_argument("GPW kpoints: guess_P_k size (" + std::to_string(guess_P_k->size()) +
+                                        ") != n_kpts (" + std::to_string(nk) + ")");
+        for (int ik = 0; ik < nk; ++ik)
+        {
             const auto& Pk = (*guess_P_k)[static_cast<std::size_t>(ik)];
-            if (static_cast<int>(Pk.shape(0)) != nb
-                || static_cast<int>(Pk.shape(1)) != nb)
-                throw std::invalid_argument(
-                    "GPW kpoints: guess_P_k[" + std::to_string(ik)
-                    + "] shape does not match AO basis (nb="
-                    + std::to_string(nb) + ")");
+            if (static_cast<int>(Pk.shape(0)) != nb || static_cast<int>(Pk.shape(1)) != nb)
+                throw std::invalid_argument("GPW kpoints: guess_P_k[" + std::to_string(ik) +
+                                            "] shape does not match AO basis (nb=" + std::to_string(nb) + ")");
         }
     }
 
@@ -1051,45 +1053,37 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         if (!k_setup_prof_early || layout.rank != 0)
             return;
         auto now = std::chrono::steady_clock::now();
-        std::fprintf(
-            stderr, "[gpw setup k] %-14s %.0f ms\n", what,
-            std::chrono::duration<double, std::milli>(now - k_setup_clk_early)
-                .count());
+        std::fprintf(stderr, "[gpw setup k] %-14s %.0f ms\n", what,
+                     std::chrono::duration<double, std::milli>(now - k_setup_clk_early).count());
         k_setup_clk_early = now;
     };
     std::vector<CplxMatrix> S_k, T_k;
-    internal::build_overlap_kinetic_k(
-        basis, radii, cfg.cell_bohr().data(), mimg, kBuildScreen, kpts, S_k,
-        T_k, cfg.local_pp_on_grid ? 0 : cfg.eps_default);
+    internal::build_overlap_kinetic_k(basis, radii, cfg.cell_bohr().data(), mimg, kBuildScreen, kpts, S_k, T_k,
+                                      cfg.local_pp_on_grid ? 0 : cfg.eps_default);
     k_setup_mark_early("ST_k");
-    std::vector<CplxMatrix> Vnl_k(static_cast<std::size_t>(nk),
-                                  CplxMatrix(xt::zeros<Cplx>({nb, nb})));
-    internal::add_nonlocal_kb_k(
-        Vnl_k, basis, atoms, radii, cfg.cell_bohr().data(), mimg, kBuildScreen,
-        kpts, cfg.local_pp_on_grid ? 0 : cfg.eps_default);
+    std::vector<CplxMatrix> Vnl_k(static_cast<std::size_t>(nk), CplxMatrix(xt::zeros<Cplx>({nb, nb})));
+    internal::add_nonlocal_kb_k(Vnl_k, basis, atoms, radii, cfg.cell_bohr().data(), mimg, kBuildScreen, kpts,
+                                cfg.local_pp_on_grid ? 0 : cfg.eps_default);
     if (!cfg.local_pp_on_grid)
-        internal::add_local_k(Vnl_k, basis, atoms, cfg.cell_bohr().data(), kpts,
-                              cfg.eps_default);
+        internal::add_local_k(Vnl_k, basis, atoms, cfg.cell_bohr().data(), kpts, cfg.eps_default);
     k_setup_mark_early("Vnl_k");
 
     // Canonical orthogonalization per k (drops near-null Bloch directions).
     std::vector<internal::KOrth> orth;
     orth.reserve(static_cast<std::size_t>(nk));
     int m_min = 0;
-    for (int ik = 0; ik < nk; ++ik) {
-        orth.emplace_back(S_k[static_cast<std::size_t>(ik)],
-                          cfg.lindep_threshold);
+    for (int ik = 0; ik < nk; ++ik)
+    {
+        orth.emplace_back(S_k[static_cast<std::size_t>(ik)], cfg.lindep_threshold);
         const int m = static_cast<int>(orth.back().X.shape(1));
         if (ik == 0)
             m_min = m;
         else
             m_min = std::min(m_min, m);
         if (cfg.n_occ > m)
-            throw std::runtime_error(
-                "GPW kpoints: n_occ=" + std::to_string(cfg.n_occ)
-                + " exceeds the " + std::to_string(m)
-                + " independent basis directions at k #" + std::to_string(ik)
-                + " (no-fallback rule)");
+            throw std::runtime_error("GPW kpoints: n_occ=" + std::to_string(cfg.n_occ) + " exceeds the " +
+                                     std::to_string(m) + " independent basis directions at k #" + std::to_string(ik) +
+                                     " (no-fallback rule)");
     }
     k_setup_mark_early("orth_k");
 
@@ -1097,15 +1091,13 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
     // Occupation math is `cpu::pw::internal` (unit-tested); units: Ha inside.
     const bool use_smear = (cfg.smearing != ATV::electronic::Smearing::none);
     const double n_elec = 2.0 * static_cast<double>(cfg.n_occ);
-    const double degauss_ha =
-        use_smear ? cfg.degauss * 0.5 : 0.0; // Ry → Ha (1 Ry = 0.5 Ha)
-    ATV::electronic::Smearing smear_kind =
-        ATV::electronic::Smearing::fermi_dirac;
+    const double degauss_ha = use_smear ? cfg.degauss * 0.5 : 0.0; // Ry → Ha (1 Ry = 0.5 Ha)
+    ATV::electronic::Smearing smear_kind = ATV::electronic::Smearing::fermi_dirac;
     if (cfg.smearing == ATV::electronic::Smearing::methfessel_paxton)
         smear_kind = ATV::electronic::Smearing::methfessel_paxton;
     const int mp_order = cfg.mp_order;
-    if (use_smear && m_min < cfg.n_occ + std::max(cfg.extra_bands, 0)
-        && std::getenv("ATV_GPW_TRACE") && layout.rank == 0)
+    if (use_smear && m_min < cfg.n_occ + std::max(cfg.extra_bands, 0) && std::getenv("ATV_GPW_TRACE") &&
+        layout.rank == 0)
         std::fprintf(stderr,
                      "[gpw k] smear: m_min=%d n_occ=%d extra_bands=%d "
                      "(full AO spectrum used)\n",
@@ -1113,20 +1105,17 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
 
     std::vector<double> weights(static_cast<std::size_t>(nk));
     for (int ik = 0; ik < nk; ++ik)
-        weights[static_cast<std::size_t>(ik)] =
-            kpts[static_cast<std::size_t>(ik)].weight;
+        weights[static_cast<std::size_t>(ik)] = kpts[static_cast<std::size_t>(ik)].weight;
 
     const auto& mg = geometry.product_grid;
     const auto& products = geometry.products;
     const bool use_mg = !mg.levels.empty();
     auto mg_density = [&](const std::vector<CplxMatrix>& Pk) {
-        return multigrid_collocate_rho_cells(
-            mg, products, nb, gpw_product_density_stack(geometry, Pk, layout),
-            cfg.eps_default);
+        return multigrid_collocate_rho_cells(mg, products, nb, gpw_product_density_stack(geometry, Pk, layout),
+                                             cfg.eps_default);
     };
     auto mg_vt_stack = [&](const std::vector<double>& veff) {
-        return multigrid_integrate_veff_cells(mg, products, nb, veff,
-                                              cfg.eps_default);
+        return multigrid_integrate_veff_cells(mg, products, nb, veff, cfg.eps_default);
     };
 
     // Density from band occupations f_b ∈ [0, 2] (closed-shell band form).
@@ -1136,43 +1125,41 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
     };
 
     // Solve μ from the full (k,band) spectrum; return per-k band occupations.
-    auto fill_metallic = [&](const std::vector<std::vector<double>>& evals_k,
-                             double& mu_ha, double& n_occ_sum,
+    auto fill_metallic = [&](const std::vector<std::vector<double>>& evals_k, double& mu_ha, double& n_occ_sum,
                              double& entropy_sum) {
         std::vector<AccReal> all_evals;
         std::vector<AccReal> all_weights;
-        for (int ik = 0; ik < nk; ++ik) {
+        for (int ik = 0; ik < nk; ++ik)
+        {
             const double wk = weights[static_cast<std::size_t>(ik)];
             const auto& ev = evals_k[static_cast<std::size_t>(ik)];
-            for (double e : ev) {
+            for (double e : ev)
+            {
                 all_evals.push_back(static_cast<AccReal>(e));
                 all_weights.push_back(static_cast<AccReal>(wk));
             }
         }
-        mu_ha = static_cast<double>(ATV::electronic::find_fermi_level(
-            all_evals, all_weights, static_cast<AccReal>(n_elec),
-            static_cast<AccReal>(degauss_ha), smear_kind, mp_order));
+        mu_ha = static_cast<double>(
+            ATV::electronic::find_fermi_level(all_evals, all_weights, static_cast<AccReal>(n_elec),
+                                              static_cast<AccReal>(degauss_ha), smear_kind, mp_order));
         n_occ_sum = 0.0;
         entropy_sum = 0.0;
         std::vector<std::vector<double>> occ_k(static_cast<std::size_t>(nk));
-        for (int ik = 0; ik < nk; ++ik) {
+        for (int ik = 0; ik < nk; ++ik)
+        {
             const double wk = weights[static_cast<std::size_t>(ik)];
             const auto& ev = evals_k[static_cast<std::size_t>(ik)];
             occ_k[static_cast<std::size_t>(ik)].resize(ev.size());
             std::vector<AccReal> ev_a(ev.begin(), ev.end());
             std::vector<AccReal> w_one(ev.size(), static_cast<AccReal>(wk));
-            auto fill = ATV::electronic::fill_occupations(
-                ev_a, w_one, static_cast<AccReal>(mu_ha),
-                static_cast<AccReal>(degauss_ha), smear_kind, mp_order);
+            auto fill = ATV::electronic::fill_occupations(ev_a, w_one, static_cast<AccReal>(mu_ha),
+                                                          static_cast<AccReal>(degauss_ha), smear_kind, mp_order);
             n_occ_sum += static_cast<double>(fill.n_occ);
             entropy_sum += static_cast<double>(fill.entropy);
             for (std::size_t b = 0; b < ev.size(); ++b)
-                occ_k[static_cast<std::size_t>(ik)][b] =
-                    static_cast<double>(ATV::electronic::smear_f_band(
-                        static_cast<AccReal>(ev[b]),
-                        static_cast<AccReal>(mu_ha),
-                        static_cast<AccReal>(degauss_ha), smear_kind,
-                        mp_order));
+                occ_k[static_cast<std::size_t>(ik)][b] = static_cast<double>(
+                    ATV::electronic::smear_f_band(static_cast<AccReal>(ev[b]), static_cast<AccReal>(mu_ha),
+                                                  static_cast<AccReal>(degauss_ha), smear_kind, mp_order));
         }
         return occ_k;
     };
@@ -1188,28 +1175,26 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
     // and seed long-lived charge oscillations in the self-consistent field.
     auto gather_spectrum = [&](std::vector<std::vector<double>>& energies) {
 #ifdef ATV_HAS_MPI
-        if (layout.active && use_smear) {
+        if (layout.active && use_smear)
+        {
             std::vector<double> pack(static_cast<std::size_t>(nk * nb), 0.0);
             std::vector<int> nband(static_cast<std::size_t>(nk), 0);
-            for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+            for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+            {
                 const auto& ev = energies[static_cast<std::size_t>(ik)];
-                nband[static_cast<std::size_t>(ik)] =
-                    static_cast<int>(ev.size());
+                nband[static_cast<std::size_t>(ik)] = static_cast<int>(ev.size());
                 for (std::size_t b = 0; b < ev.size(); ++b)
                     pack[static_cast<std::size_t>(ik * nb) + b] = ev[b];
             }
-            MPI_Allreduce(MPI_IN_PLACE, pack.data(), nk * nb, MPI_DOUBLE,
-                          MPI_SUM, MPI_COMM_WORLD);
-            MPI_Allreduce(MPI_IN_PLACE, nband.data(), nk, MPI_INT, MPI_SUM,
-                          MPI_COMM_WORLD);
-            for (int ik = 0; ik < nk; ++ik) {
+            MPI_Allreduce(MPI_IN_PLACE, pack.data(), nk * nb, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+            MPI_Allreduce(MPI_IN_PLACE, nband.data(), nk, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+            for (int ik = 0; ik < nk; ++ik)
+            {
                 const int m = nband[static_cast<std::size_t>(ik)];
-                energies[static_cast<std::size_t>(ik)].resize(
-                    static_cast<std::size_t>(m));
+                energies[static_cast<std::size_t>(ik)].resize(static_cast<std::size_t>(m));
                 for (int b = 0; b < m; ++b)
-                    energies[static_cast<std::size_t>(ik)]
-                            [static_cast<std::size_t>(b)] =
-                                pack[static_cast<std::size_t>(ik * nb + b)];
+                    energies[static_cast<std::size_t>(ik)][static_cast<std::size_t>(b)] =
+                        pack[static_cast<std::size_t>(ik * nb + b)];
             }
         }
 #else
@@ -1227,67 +1212,64 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
     // smear path re-expands Cocc_k from H0 below, but the evaluator exposes
     // no smearing, so the SGCP corrector never reaches it.
     internal::for_each_k(layout.rank, nk, layout.nprocs, [&](int ik) {
-        const CplxMatrix H0k = T_k[static_cast<std::size_t>(ik)]
-                               + Vnl_k[static_cast<std::size_t>(ik)];
-        auto [eps0, C0k] =
-            internal::diagonalize_k(H0k, orth[static_cast<std::size_t>(ik)]);
-        if (thermal_start) {
+        const CplxMatrix H0k = T_k[static_cast<std::size_t>(ik)] + Vnl_k[static_cast<std::size_t>(ik)];
+        auto [eps0, C0k] = internal::diagonalize_k(H0k, orth[static_cast<std::size_t>(ik)]);
+        if (thermal_start)
+        {
             initial_energies[ik] = std::move(eps0);
             P_k[ik] = std::move(C0k);
             return;
         }
-        if (cfg.use_ot) {
+        if (cfg.use_ot)
+        {
             CplxMatrix Cocc = xt::zeros<Cplx>({nb, cfg.n_occ});
             for (int mu = 0; mu < nb; ++mu)
                 for (int o = 0; o < cfg.n_occ; ++o)
                     Cocc(mu, o) = C0k(mu, o);
-            Cocc = linalg::lowdin_orthonormalize_k(
-                Cocc, S_k[static_cast<std::size_t>(ik)]);
+            Cocc = linalg::lowdin_orthonormalize_k(Cocc, S_k[static_cast<std::size_t>(ik)]);
             Cocc_k[static_cast<std::size_t>(ik)] = Cocc;
         }
-        if (guess_P_k != nullptr) {
-            P_k[static_cast<std::size_t>(ik)] =
-                CplxMatrix((*guess_P_k)[static_cast<std::size_t>(ik)]);
-            if (cfg.use_ot) {
+        if (guess_P_k != nullptr)
+        {
+            P_k[static_cast<std::size_t>(ik)] = CplxMatrix((*guess_P_k)[static_cast<std::size_t>(ik)]);
+            if (cfg.use_ot)
+            {
                 // Natural orbitals of the guess density solve P S c = n c,
                 // i.e. (S P S) c = n S c: eigenvalues of X† (S P S) X
                 // ascend, so the largest occupations sit in the LAST columns
                 // (same convention as the Γ warm start).
-                auto [n_occ_vals, Cnat] = internal::natural_orbitals_k(
-                    P_k[static_cast<std::size_t>(ik)],
-                    S_k[static_cast<std::size_t>(ik)],
-                    orth[static_cast<std::size_t>(ik)]);
+                auto [n_occ_vals, Cnat] =
+                    internal::natural_orbitals_k(P_k[static_cast<std::size_t>(ik)], S_k[static_cast<std::size_t>(ik)],
+                                                 orth[static_cast<std::size_t>(ik)]);
                 (void)n_occ_vals;
                 const int m = static_cast<int>(Cnat.shape(1));
                 if (m < cfg.n_occ)
-                    throw std::runtime_error(
-                        "GPW kpoints OT: natural-orbital warm start needs at "
-                        "least n_occ kept orthogonal directions (m="
-                        + std::to_string(m)
-                        + ", n_occ=" + std::to_string(cfg.n_occ) + ")");
+                    throw std::runtime_error("GPW kpoints OT: natural-orbital warm start needs at "
+                                             "least n_occ kept orthogonal directions (m=" +
+                                             std::to_string(m) + ", n_occ=" + std::to_string(cfg.n_occ) + ")");
                 CplxMatrix Cw = xt::zeros<Cplx>({nb, cfg.n_occ});
-                for (int i = 0; i < cfg.n_occ; ++i) {
+                for (int i = 0; i < cfg.n_occ; ++i)
+                {
                     const int src = m - cfg.n_occ + i;
                     for (int mu = 0; mu < nb; ++mu)
                         Cw(mu, i) = Cnat(mu, src);
                 }
                 Cocc_k[static_cast<std::size_t>(ik)] =
-                    linalg::lowdin_orthonormalize_k(
-                        Cw, S_k[static_cast<std::size_t>(ik)]);
+                    linalg::lowdin_orthonormalize_k(Cw, S_k[static_cast<std::size_t>(ik)]);
             }
-        } else {
-            P_k[static_cast<std::size_t>(ik)] =
-                density_from_fixed(C0k, cfg.n_occ);
+        }
+        else
+        {
+            P_k[static_cast<std::size_t>(ik)] = density_from_fixed(C0k, cfg.n_occ);
         }
     });
 
-    if (thermal_start) {
+    if (thermal_start)
+    {
         gather_spectrum(initial_energies);
-        const auto occ =
-            fill_metallic(initial_energies, last_mu, last_n_elec, last_entropy);
-        internal::for_each_k(layout.rank, nk, layout.nprocs, [&](int ik) {
-            P_k[ik] = internal::occupied_density_k(P_k[ik], occ[ik]);
-        });
+        const auto occ = fill_metallic(initial_energies, last_mu, last_n_elec, last_entropy);
+        internal::for_each_k(layout.rank, nk, layout.nprocs,
+                             [&](int ik) { P_k[ik] = internal::occupied_density_k(P_k[ik], occ[ik]); });
     }
 
     auto ctrace = [&](const CplxMatrix& P, const CplxMatrix& M) {
@@ -1303,9 +1285,7 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
     res.n_kpts_local = n_kpts_local;
     const bool use_diis = cfg.diis_depth > 0;
     internal::KDiis diis(use_diis ? cfg.diis_depth : 1, weights,
-                         [layout](double* values, int count) {
-                             layout.sum_history(values, count);
-                         });
+                         [layout](double* values, int count) { layout.sum_history(values, count); });
     double e_prev = 0.0;
     const bool periodic_cell = !cfg.nonperiodic;
 
@@ -1316,14 +1296,12 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
             return mg_density(Pk);
         std::vector<double> rho(static_cast<std::size_t>(grid.npts()), 0.0);
         for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
-            internal::collocate_density_k(
-                kbg, ik, Pk[static_cast<std::size_t>(ik)],
-                weights[static_cast<std::size_t>(ik)], rho);
+            internal::collocate_density_k(kbg, ik, Pk[static_cast<std::size_t>(ik)],
+                                          weights[static_cast<std::size_t>(ik)], rho);
 #ifdef ATV_HAS_MPI
-        if (layout.active) {
-            MPI_Allreduce(MPI_IN_PLACE, rho.data(),
-                          static_cast<int>(rho.size()), MPI_DOUBLE, MPI_SUM,
-                          MPI_COMM_WORLD);
+        if (layout.active)
+        {
+            MPI_Allreduce(MPI_IN_PLACE, rho.data(), static_cast<int>(rho.size()), MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
         }
 #endif
         return rho;
@@ -1333,46 +1311,44 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
     // Hirshfeld-scaled TS/MBD from the final k-summed density (post-SCF).
     // Mirrors Γ `fold_dispersion` (incl. multigrid product density via
     // `collocate_rho_k`).
-    auto fold_dispersion_k = [&](GpwResult& out,
-                                 const std::vector<CplxMatrix>& Pk) {
+    auto fold_dispersion_k = [&](GpwResult& out, const std::vector<CplxMatrix>& Pk) {
         // Final nonlocal E_c^nl on the (self-consistent) k-summed total
         // density. V_nl was already applied every SCF iteration inside
         // build_k_energy; this mirrors the Γ runner's post-SCF evaluation.
-        if (cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10) {
+        if (cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10)
+        {
             const std::vector<double> rho = collocate_rho_k(Pk);
-            out.e_disp = nonlocal_vdw_on_grid(grid, rho, cfg.vdw_df,
-                                              cfg.vdw_df2, cfg.rvv10,
+            out.e_disp = nonlocal_vdw_on_grid(grid, rho, cfg.vdw_df, cfg.vdw_df2, cfg.rvv10,
                                               /*potential=*/false)
                              .energy;
             out.e_total += out.e_disp;
             return;
         }
-        if (cfg.hirshfeld && (cfg.ts || cfg.mbd)) {
+        if (cfg.hirshfeld && (cfg.ts || cfg.mbd))
+        {
             const std::vector<double> rho = collocate_rho_k(Pk);
             std::vector<int> Z(atoms.size());
             std::vector<std::array<double, 3>> pos(Z.size());
-            for (std::size_t i = 0; i < Z.size(); ++i) {
+            for (std::size_t i = 0; i < Z.size(); ++i)
+            {
                 Z[i] = atoms[i].z;
                 pos[i] = {atoms[i].pos[0], atoms[i].pos[1], atoms[i].pos[2]};
             }
-            out.volume_ratios =
-                hirshfeld_volume_ratios(grid, rho, Z, pos, periodic_cell);
-            if (cfg.mbd) {
-                const bool mbd_per = cfg.mbd_k_mesh[0] > 0
-                                     || cfg.mbd_k_mesh[1] > 0
-                                     || cfg.mbd_k_mesh[2] > 0;
+            out.volume_ratios = hirshfeld_volume_ratios(grid, rho, Z, pos, periodic_cell);
+            if (cfg.mbd)
+            {
+                const bool mbd_per = cfg.mbd_k_mesh[0] > 0 || cfg.mbd_k_mesh[1] > 0 || cfg.mbd_k_mesh[2] > 0;
                 if (mbd_per && cfg.nonperiodic)
-                    throw std::runtime_error(
-                        "GPW MBD: mbd_k_mesh requires a periodic cell "
-                        "(!nonperiodic)");
-                out.e_disp = internal::mbd_rsscs_energy(
-                    Z, pos, cfg.cell_bohr().data(), mbd_per, 0.83, 6.0,
-                    out.volume_ratios, mbd_per ? cfg.mbd_k_mesh : nullptr);
-            } else {
+                    throw std::runtime_error("GPW MBD: mbd_k_mesh requires a periodic cell "
+                                             "(!nonperiodic)");
+                out.e_disp = internal::mbd_rsscs_energy(Z, pos, cfg.cell_bohr().data(), mbd_per, 0.83, 6.0,
+                                                        out.volume_ratios, mbd_per ? cfg.mbd_k_mesh : nullptr);
+            }
+            else
+            {
                 constexpr double kRcutBohr = 50.0 * kDispersionAngstromInBohr;
                 out.e_disp =
-                    ts_pbe(Z, pos, cfg.cell_bohr().data(), periodic_cell,
-                           kRcutBohr, 0.94, 20.0, out.volume_ratios)
+                    ts_pbe(Z, pos, cfg.cell_bohr().data(), periodic_cell, kRcutBohr, 0.94, 20.0, out.volume_ratios)
                         .energy;
             }
             out.e_total += out.e_disp;
@@ -1404,24 +1380,22 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         std::vector<std::vector<double>> Vt;
         if (use_mg)
             Vt = mg_vt_stack(veff);
-        for (int ik = 0; ik < nk; ++ik) {
-            const CplxMatrix Vg =
-                use_mg ? internal::phase_bloch_potential(
-                             nb, Vt, geometry.bloch_cell_phases[ik])
-                       : internal::integrate_potential_k(kbg, ik, veff);
+        for (int ik = 0; ik < nk; ++ik)
+        {
+            const CplxMatrix Vg = use_mg ? internal::phase_bloch_potential(nb, Vt, geometry.bloch_cell_phases[ik])
+                                         : internal::integrate_potential_k(kbg, ik, veff);
             full[static_cast<std::size_t>(ik)] =
-                T_k[static_cast<std::size_t>(ik)]
-                + Vnl_k[static_cast<std::size_t>(ik)] + Vg;
+                T_k[static_cast<std::size_t>(ik)] + Vnl_k[static_cast<std::size_t>(ik)] + Vg;
             if (do_dftu && have_V_dftu)
-                internal::add_dftu_potential_cplx(
-                    full[static_cast<std::size_t>(ik)], V_dftu,
-                    S_k[static_cast<std::size_t>(ik)]);
+                internal::add_dftu_potential_cplx(full[static_cast<std::size_t>(ik)], V_dftu,
+                                                  S_k[static_cast<std::size_t>(ik)]);
         }
         return full;
     };
 
     auto store_k_payload = [&](const std::vector<CplxMatrix>& H_full) {
-        if (res.converged && (use_mg || !use_smear)) {
+        if (res.converged && (use_mg || !use_smear))
+        {
             ws.accepted_P_k = P_k;
             layout.gather_density(ws.accepted_P_k, nb);
         }
@@ -1440,16 +1414,15 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         res.P_k.clear();
         res.P_k.resize(static_cast<std::size_t>(nk));
         // First pass: diagonalize every k (all ranks rebuild — no MPI).
-        std::vector<std::vector<double>> evals_store(
-            static_cast<std::size_t>(nk));
+        std::vector<std::vector<double>> evals_store(static_cast<std::size_t>(nk));
         std::vector<CplxMatrix> C_store(static_cast<std::size_t>(nk));
-        for (int ik = 0; ik < nk; ++ik) {
+        for (int ik = 0; ik < nk; ++ik)
+        {
             const auto& kp = kpts[static_cast<std::size_t>(ik)];
             res.k_frac.push_back({kp.frac[0], kp.frac[1], kp.frac[2]});
             res.k_weights.push_back(kp.weight);
             auto [eps, C] =
-                internal::diagonalize_k(H_full[static_cast<std::size_t>(ik)],
-                                        orth[static_cast<std::size_t>(ik)]);
+                internal::diagonalize_k(H_full[static_cast<std::size_t>(ik)], orth[static_cast<std::size_t>(ik)]);
             evals_store[static_cast<std::size_t>(ik)] = eps;
             res.eps_k.push_back(std::move(eps));
             C_store[static_cast<std::size_t>(ik)] = C;
@@ -1459,7 +1432,8 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         // Metallic smear: shared μ over the final spectrum; P_k and f_k must
         // match the free-energy fixed point (not integer n_occ truncation).
         std::vector<std::vector<double>> occ_store;
-        if (use_smear) {
+        if (use_smear)
+        {
             double mu_tmp = last_mu, ne_tmp = last_n_elec, s_tmp = last_entropy;
             occ_store = fill_metallic(evals_store, mu_tmp, ne_tmp, s_tmp);
             last_mu = mu_tmp;
@@ -1467,26 +1441,26 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
             last_entropy = s_tmp;
             res.f_k = occ_store;
         }
-        for (int ik = 0; ik < nk; ++ik) {
+        for (int ik = 0; ik < nk; ++ik)
+        {
             const CplxMatrix& C = C_store[static_cast<std::size_t>(ik)];
             // Integer C_occ_k (n_occ columns) kept for fixed-occ force/stress
             // and OT consumers; free-energy forces use C_k + f_k.
-            std::vector<Cplx> occ(static_cast<std::size_t>(nb)
-                                  * static_cast<std::size_t>(cfg.n_occ));
+            std::vector<Cplx> occ(static_cast<std::size_t>(nb) * static_cast<std::size_t>(cfg.n_occ));
             for (int mu = 0; mu < nb; ++mu)
                 for (int o = 0; o < cfg.n_occ; ++o)
-                    occ[static_cast<std::size_t>(mu) * cfg.n_occ
-                        + static_cast<std::size_t>(o)] = C(mu, o);
+                    occ[static_cast<std::size_t>(mu) * cfg.n_occ + static_cast<std::size_t>(o)] = C(mu, o);
             res.C_occ_k[static_cast<std::size_t>(ik)] = std::move(occ);
-            if (use_smear) {
+            if (use_smear)
+            {
                 res.P_k[static_cast<std::size_t>(ik)] =
-                    internal::occupied_density_k(
-                        C, occ_store[static_cast<std::size_t>(ik)]);
-            } else {
+                    internal::occupied_density_k(C, occ_store[static_cast<std::size_t>(ik)]);
+            }
+            else
+            {
                 // XL-BOMD payload: P_k from final MOs (occ = 2) so the
                 // auxiliary tracks the SCF fixed point, not mixed DIIS dens.
-                res.P_k[static_cast<std::size_t>(ik)] =
-                    density_from_fixed(C, cfg.n_occ);
+                res.P_k[static_cast<std::size_t>(ik)] = density_from_fixed(C, cfg.n_occ);
             }
         }
     };
@@ -1510,8 +1484,7 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         auto t1p = KProfClk::now();
         // Shared ρ→Poisson→XC→V_eff (k path is always periodic Poisson).
         const internal::KsGridRks ks = internal::ks_grid_build_rks(
-            grid, rho, n_ion, v_locsr, cfg.xc, /*nonperiodic=*/false,
-            cfg.vdw_df, cfg.vdw_df2, cfg.rvv10);
+            grid, rho, n_ion, v_locsr, cfg.xc, /*nonperiodic=*/false, cfg.vdw_df, cfg.vdw_df2, cfg.rvv10);
         auto t3p = KProfClk::now();
         auto t2p = t1p; // poisson+xc folded into ks_grid_build (prof bucket)
         (void)t2p;
@@ -1524,21 +1497,15 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         if (use_mg)
             Vt = mg_vt_stack(veff);
         double e_kin = 0.0, e_nl = 0.0;
-        for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+        for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+        {
             const double wk = weights[static_cast<std::size_t>(ik)];
-            const CplxMatrix Vg =
-                use_mg ? internal::phase_bloch_potential(
-                             nb, Vt, geometry.bloch_cell_phases[ik])
-                       : internal::integrate_potential_k(kbg, ik, veff);
+            const CplxMatrix Vg = use_mg ? internal::phase_bloch_potential(nb, Vt, geometry.bloch_cell_phases[ik])
+                                         : internal::integrate_potential_k(kbg, ik, veff);
             H_k[static_cast<std::size_t>(ik)] =
-                T_k[static_cast<std::size_t>(ik)]
-                + Vnl_k[static_cast<std::size_t>(ik)] + Vg;
-            e_kin += wk
-                     * ctrace(Pk[static_cast<std::size_t>(ik)],
-                              T_k[static_cast<std::size_t>(ik)]);
-            e_nl += wk
-                    * ctrace(Pk[static_cast<std::size_t>(ik)],
-                             Vnl_k[static_cast<std::size_t>(ik)]);
+                T_k[static_cast<std::size_t>(ik)] + Vnl_k[static_cast<std::size_t>(ik)] + Vg;
+            e_kin += wk * ctrace(Pk[static_cast<std::size_t>(ik)], T_k[static_cast<std::size_t>(ik)]);
+            e_nl += wk * ctrace(Pk[static_cast<std::size_t>(ik)], Vnl_k[static_cast<std::size_t>(ik)]);
         }
         auto t4p = KProfClk::now();
         if (kprof)
@@ -1546,28 +1513,24 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                          "[gpw prof k] collocate=%.0f poisson=%.0f xc=%.0f "
                          "integrate=%.0f ms "
                          "(ngrid=%ld nk=%d mg=%d build=%d)\n",
-                         k_pms(t0p, t1p), k_pms(t1p, t2p), k_pms(t2p, t3p),
-                         k_pms(t3p, t4p), grid.npts(), nk, use_mg ? 1 : 0,
-                         k_energy_builds);
+                         k_pms(t0p, t1p), k_pms(t1p, t2p), k_pms(t2p, t3p), k_pms(t3p, t4p), grid.npts(), nk,
+                         use_mg ? 1 : 0, k_energy_builds);
         double e_dftu = 0.0;
-        if (do_dftu) {
+        if (do_dftu)
+        {
             std::vector<CplxMatrix> Pspin_k(static_cast<std::size_t>(nk));
             for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
-                Pspin_k[static_cast<std::size_t>(ik)] =
-                    0.5 * Pk[static_cast<std::size_t>(ik)];
-            e_dftu = 2.0
-                     * internal::apply_dft_plus_u_k(
-                         H_k, Pspin_k, S_k, weights, layout.rank, layout.nprocs,
-                         layout.active, ao_tags, z_of_atom, plus_u_slots,
-                         plus_u_z, &V_dftu);
+                Pspin_k[static_cast<std::size_t>(ik)] = 0.5 * Pk[static_cast<std::size_t>(ik)];
+            e_dftu =
+                2.0 * internal::apply_dft_plus_u_k(H_k, Pspin_k, S_k, weights, layout.rank, layout.nprocs,
+                                                   layout.active, ao_tags, z_of_atom, plus_u_slots, plus_u_z, &V_dftu);
             have_V_dftu = true;
         }
 #ifdef ATV_HAS_MPI
-        if (layout.active) {
-            MPI_Allreduce(MPI_IN_PLACE, &e_kin, 1, MPI_DOUBLE, MPI_SUM,
-                          MPI_COMM_WORLD);
-            MPI_Allreduce(MPI_IN_PLACE, &e_nl, 1, MPI_DOUBLE, MPI_SUM,
-                          MPI_COMM_WORLD);
+        if (layout.active)
+        {
+            MPI_Allreduce(MPI_IN_PLACE, &e_kin, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+            MPI_Allreduce(MPI_IN_PLACE, &e_nl, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
         }
 #endif
         res.e_dftu = e_dftu;
@@ -1576,8 +1539,7 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         res.e_loc_sr = e_nl + e_locgrid;
         res.e_es = ks.e_hartree - e_self + e_core_overlap;
         res.e_xc = ks.e_xc;
-        const double e_ks =
-            res.e_kinetic + res.e_loc_sr + res.e_es + res.e_xc + e_dftu;
+        const double e_ks = res.e_kinetic + res.e_loc_sr + res.e_es + res.e_xc + e_dftu;
         const double e_ent = use_smear ? (-degauss_ha * last_entropy) : 0.0;
         res.e_entropy = e_ent;
         res.e_fermi = use_smear ? last_mu : 0.0;
@@ -1589,19 +1551,17 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
     // max_iter == 0: one collocate→Poisson→XC→integrate at the supplied
     // {P_k}; no diagonalization, no mixing, no orbital update. Populates
     // H_ks_k / S_k for the complex electronic EOM (multi-k CPMD).
-    if (cfg.max_iter == 0) {
+    if (cfg.max_iter == 0)
+    {
         if (guess_P_k == nullptr)
-            throw std::invalid_argument(
-                "GpwDft: multi-k max_iter==0 (fixed-density) requires "
-                "guess_P_k (the Car–Parrinello density per k)");
+            throw std::invalid_argument("GpwDft: multi-k max_iter==0 (fixed-density) requires "
+                                        "guess_P_k (the Car–Parrinello density per k)");
         if (cfg.use_ot)
-            throw std::invalid_argument(
-                "GpwDft: multi-k fixed-density eval is incompatible with "
-                "use_ot");
+            throw std::invalid_argument("GpwDft: multi-k fixed-density eval is incompatible with "
+                                        "use_ot");
         // Ensure every rank holds the full {P_k} (init loop only fills local k).
         for (int ik = 0; ik < nk; ++ik)
-            P_k[static_cast<std::size_t>(ik)] =
-                CplxMatrix((*guess_P_k)[static_cast<std::size_t>(ik)]);
+            P_k[static_cast<std::size_t>(ik)] = CplxMatrix((*guess_P_k)[static_cast<std::size_t>(ik)]);
         const double e_total = build_k_energy(P_k);
         res.e_total = e_total;
         // Full H_k on every rank from the shared V_eff.
@@ -1613,16 +1573,14 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         res.k_weights.clear();
         res.k_frac.reserve(static_cast<std::size_t>(nk));
         res.k_weights.reserve(static_cast<std::size_t>(nk));
-        for (int ik = 0; ik < nk; ++ik) {
+        for (int ik = 0; ik < nk; ++ik)
+        {
             const auto& kp = kpts[static_cast<std::size_t>(ik)];
             res.k_frac.push_back({kp.frac[0], kp.frac[1], kp.frac[2]});
             res.k_weights.push_back(kp.weight);
-            res.H_ks_k[static_cast<std::size_t>(ik)] =
-                H_full[static_cast<std::size_t>(ik)];
-            res.S_k[static_cast<std::size_t>(ik)] =
-                S_k[static_cast<std::size_t>(ik)];
-            res.P_k[static_cast<std::size_t>(ik)] =
-                P_k[static_cast<std::size_t>(ik)];
+            res.H_ks_k[static_cast<std::size_t>(ik)] = H_full[static_cast<std::size_t>(ik)];
+            res.S_k[static_cast<std::size_t>(ik)] = S_k[static_cast<std::size_t>(ik)];
+            res.P_k[static_cast<std::size_t>(ik)] = P_k[static_cast<std::size_t>(ik)];
         }
         res.converged = true;
         res.iters = 0;
@@ -1638,51 +1596,45 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
     // (FD/MP), with or without PLUS_U: joint PR+ Armijo on the free energy;
     // build_k_energy already folds V_U / E_U when plus_u is set (product:
     // OT+U+smear ≡ DIIS+U+smear fixed point).
-    if (cfg.use_ot) {
-        auto dens_from_cocc_int = [&](const CplxMatrix& C) {
-            return density_from_fixed(C, cfg.n_occ);
-        };
+    if (cfg.use_ot)
+    {
+        auto dens_from_cocc_int = [&](const CplxMatrix& C) { return density_from_fixed(C, cfg.n_occ); };
 
         // ── OUTER_SCF + fixed-H OT for multi-k OT+DFT+U (integer occ) ────
-        if (do_dftu && !use_smear) {
+        if (do_dftu && !use_smear)
+        {
             constexpr double kInnerTol = 1e-7;
             constexpr int kInnerMax = 80;
             double e_total = 0;
             ot_stage_drive(
                 [&](int outer) -> OtResidual {
                     for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
-                        P_k[static_cast<std::size_t>(ik)] = dens_from_cocc_int(
-                            Cocc_k[static_cast<std::size_t>(ik)]);
+                        P_k[static_cast<std::size_t>(ik)] = dens_from_cocc_int(Cocc_k[static_cast<std::size_t>(ik)]);
                     e_total = build_k_energy(P_k);
                     res.iters = outer + 1;
                     res.e_total = e_total;
 
                     if (std::getenv("ATV_GPW_TRACE") && layout.rank == 0)
-                        std::fprintf(
-                            stderr,
-                            "[gpw k OT+U outer %2d] E=%.8f  U=%.4f  dE=%.2e "
-                            "(nk=%d)\n",
-                            outer, e_total, res.e_dftu,
-                            std::abs(e_total - e_prev), nk);
+                        std::fprintf(stderr,
+                                     "[gpw k OT+U outer %2d] E=%.8f  U=%.4f  dE=%.2e "
+                                     "(nk=%d)\n",
+                                     outer, e_total, res.e_dftu, std::abs(e_total - e_prev), nk);
 
                     // The inner solves have their own limit; the energy decides.
-                    return {std::abs(e_total - e_prev),
-                            std::numeric_limits<double>::infinity()};
+                    return {std::abs(e_total - e_prev), std::numeric_limits<double>::infinity()};
                 },
                 [&](int outer) -> bool {
                     e_prev = e_total;
 
                     // Inner: fixed-H OT → occupied eigenspace of current H_k.
-                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                    {
                         const auto ot = internal::ot_minimize_fixed_k(
-                            H_k[static_cast<std::size_t>(ik)],
-                            S_k[static_cast<std::size_t>(ik)],
-                            T_k[static_cast<std::size_t>(ik)],
-                            Cocc_k[static_cast<std::size_t>(ik)], kInnerTol,
+                            H_k[static_cast<std::size_t>(ik)], S_k[static_cast<std::size_t>(ik)],
+                            T_k[static_cast<std::size_t>(ik)], Cocc_k[static_cast<std::size_t>(ik)], kInnerTol,
                             kInnerMax);
                         Cocc_k[static_cast<std::size_t>(ik)] = ot.C;
-                        P_k[static_cast<std::size_t>(ik)] =
-                            dens_from_cocc_int(ot.C);
+                        P_k[static_cast<std::size_t>(ik)] = dens_from_cocc_int(ot.C);
                     }
 
                     return false;
@@ -1702,28 +1654,24 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         // PLUS_U + smear rides this path (V_U via build_k_energy).
         const int n_active = use_smear ? m_min : cfg.n_occ;
         if (n_active < 1)
-            throw std::runtime_error(
-                "GPW kpoints OT: n_active < 1 (n_occ / basis)");
+            throw std::runtime_error("GPW kpoints OT: n_active < 1 (n_occ / basis)");
         // Expand cold-start Cocc to the active manifold when smearing.
-        if (use_smear) {
-            for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
-                const CplxMatrix H0k = T_k[static_cast<std::size_t>(ik)]
-                                       + Vnl_k[static_cast<std::size_t>(ik)];
-                auto [eps0, C0k] = internal::diagonalize_k(
-                    H0k, orth[static_cast<std::size_t>(ik)]);
+        if (use_smear)
+        {
+            for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+            {
+                const CplxMatrix H0k = T_k[static_cast<std::size_t>(ik)] + Vnl_k[static_cast<std::size_t>(ik)];
+                auto [eps0, C0k] = internal::diagonalize_k(H0k, orth[static_cast<std::size_t>(ik)]);
                 (void)eps0;
-                const int mcols =
-                    std::min(n_active, static_cast<int>(C0k.shape(1)));
+                const int mcols = std::min(n_active, static_cast<int>(C0k.shape(1)));
                 CplxMatrix Cocc = xt::zeros<Cplx>({nb, n_active});
                 for (int mu = 0; mu < nb; ++mu)
                     for (int o = 0; o < mcols; ++o)
                         Cocc(mu, o) = C0k(mu, o);
-                Cocc = linalg::lowdin_orthonormalize_k(
-                    Cocc, S_k[static_cast<std::size_t>(ik)]);
+                Cocc = linalg::lowdin_orthonormalize_k(Cocc, S_k[static_cast<std::size_t>(ik)]);
                 Cocc_k[static_cast<std::size_t>(ik)] = Cocc;
                 // Cold density: integer fill of n_occ (smear re-fills after H).
-                P_k[static_cast<std::size_t>(ik)] =
-                    density_from_fixed(C0k, cfg.n_occ);
+                P_k[static_cast<std::size_t>(ik)] = density_from_fixed(C0k, cfg.n_occ);
             }
         }
         constexpr double kOtGradTolK = 1e-5;
@@ -1737,33 +1685,34 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
             return s;
         };
         // Per-k band occupations (f ∈ [0,2] closed-shell); integer path all 2.
-        std::vector<std::vector<double>> occ_k(
-            static_cast<std::size_t>(nk),
-            std::vector<double>(static_cast<std::size_t>(n_active), 2.0));
-        if (!use_smear) {
+        std::vector<std::vector<double>> occ_k(static_cast<std::size_t>(nk),
+                                               std::vector<double>(static_cast<std::size_t>(n_active), 2.0));
+        if (!use_smear)
+        {
             for (auto& o : occ_k)
                 o.assign(static_cast<std::size_t>(n_active), 2.0);
         }
         auto dens_from_cocc = [&](const CplxMatrix& C, int ik) {
             if (use_smear)
-                return internal::occupied_density_k(
-                    C, occ_k[static_cast<std::size_t>(ik)]);
+                return internal::occupied_density_k(C, occ_k[static_cast<std::size_t>(ik)]);
             return density_from_fixed(C, cfg.n_occ);
         };
         // Subspace-canonicalize C† H C → (ε, U), C ← C U; fill metallic f.
         auto refresh_occupations = [&]() {
-            std::vector<std::vector<double>> evals_k(
-                static_cast<std::size_t>(nk));
-            for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+            std::vector<std::vector<double>> evals_k(static_cast<std::size_t>(nk));
+            for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+            {
                 auto& C = Cocc_k[static_cast<std::size_t>(ik)];
                 const auto& H = H_k[static_cast<std::size_t>(ik)];
                 const auto& S = S_k[static_cast<std::size_t>(ik)];
                 // h = C† H C (n_active × n_active Hermitian).
                 CplxMatrix h = xt::zeros<Cplx>({n_active, n_active});
                 for (int i = 0; i < n_active; ++i)
-                    for (int j = 0; j < n_active; ++j) {
+                    for (int j = 0; j < n_active; ++j)
+                    {
                         Cplx s(0, 0);
-                        for (int mu = 0; mu < nb; ++mu) {
+                        for (int mu = 0; mu < nb; ++mu)
+                        {
                             Cplx hcv(0, 0);
                             for (int nu = 0; nu < nb; ++nu)
                                 hcv += H(mu, nu) * C(nu, j);
@@ -1777,7 +1726,8 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                 // C ← C U
                 CplxMatrix Cnew = xt::zeros<Cplx>({nb, n_active});
                 for (int mu = 0; mu < nb; ++mu)
-                    for (int o = 0; o < n_active; ++o) {
+                    for (int o = 0; o < n_active; ++o)
+                    {
                         Cplx s(0, 0);
                         for (int p = 0; p < n_active; ++p)
                             s += C(mu, p) * U(p, o);
@@ -1787,42 +1737,37 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                 evals_k[static_cast<std::size_t>(ik)] = std::move(eps);
             }
 #ifdef ATV_HAS_MPI
-            if (layout.active && use_smear) {
-                std::vector<double> pack(
-                    static_cast<std::size_t>(nk * n_active), 0.0);
+            if (layout.active && use_smear)
+            {
+                std::vector<double> pack(static_cast<std::size_t>(nk * n_active), 0.0);
                 std::vector<int> nband(static_cast<std::size_t>(nk), 0);
-                for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+                for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                {
                     const auto& ev = evals_k[static_cast<std::size_t>(ik)];
-                    nband[static_cast<std::size_t>(ik)] =
-                        static_cast<int>(ev.size());
+                    nband[static_cast<std::size_t>(ik)] = static_cast<int>(ev.size());
                     for (std::size_t b = 0; b < ev.size(); ++b)
-                        pack[static_cast<std::size_t>(ik * n_active) + b] =
-                            ev[b];
+                        pack[static_cast<std::size_t>(ik * n_active) + b] = ev[b];
                 }
-                MPI_Allreduce(MPI_IN_PLACE, pack.data(), nk * n_active,
-                              MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-                MPI_Allreduce(MPI_IN_PLACE, nband.data(), nk, MPI_INT, MPI_SUM,
-                              MPI_COMM_WORLD);
-                for (int ik = 0; ik < nk; ++ik) {
+                MPI_Allreduce(MPI_IN_PLACE, pack.data(), nk * n_active, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+                MPI_Allreduce(MPI_IN_PLACE, nband.data(), nk, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+                for (int ik = 0; ik < nk; ++ik)
+                {
                     const int m = nband[static_cast<std::size_t>(ik)];
-                    evals_k[static_cast<std::size_t>(ik)].resize(
-                        static_cast<std::size_t>(m));
+                    evals_k[static_cast<std::size_t>(ik)].resize(static_cast<std::size_t>(m));
                     for (int b = 0; b < m; ++b)
-                        evals_k[static_cast<std::size_t>(
-                            ik)][static_cast<std::size_t>(b)] =
+                        evals_k[static_cast<std::size_t>(ik)][static_cast<std::size_t>(b)] =
                             pack[static_cast<std::size_t>(ik * n_active + b)];
                 }
             }
 #endif
-            if (use_smear) {
-                auto filled =
-                    fill_metallic(evals_k, last_mu, last_n_elec, last_entropy);
-                for (int ik = 0; ik < nk; ++ik) {
-                    occ_k[static_cast<std::size_t>(ik)] =
-                        std::move(filled[static_cast<std::size_t>(ik)]);
+            if (use_smear)
+            {
+                auto filled = fill_metallic(evals_k, last_mu, last_n_elec, last_entropy);
+                for (int ik = 0; ik < nk; ++ik)
+                {
+                    occ_k[static_cast<std::size_t>(ik)] = std::move(filled[static_cast<std::size_t>(ik)]);
                     // Pad / trim to n_active.
-                    occ_k[static_cast<std::size_t>(ik)].resize(
-                        static_cast<std::size_t>(n_active), 0.0);
+                    occ_k[static_cast<std::size_t>(ik)].resize(static_cast<std::size_t>(n_active), 0.0);
                 }
             }
         };
@@ -1846,23 +1791,26 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                 // the first of those two builds is skipped when H already matches
                 // dens(C,f_old) from the previous Armijo accept.
                 for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
-                    P_k[static_cast<std::size_t>(ik)] = dens_from_cocc(
-                        Cocc_k[static_cast<std::size_t>(ik)], ik);
+                    P_k[static_cast<std::size_t>(ik)] = dens_from_cocc(Cocc_k[static_cast<std::size_t>(ik)], ik);
                 e_total = 0.0;
-                if (use_smear) {
+                if (use_smear)
+                {
                     if (!h_matches_manifold)
                         (void)build_k_energy(P_k);
                     refresh_occupations();
                     for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
-                        P_k[static_cast<std::size_t>(ik)] = dens_from_cocc(
-                            Cocc_k[static_cast<std::size_t>(ik)], ik);
+                        P_k[static_cast<std::size_t>(ik)] = dens_from_cocc(Cocc_k[static_cast<std::size_t>(ik)], ik);
                     e_total = build_k_energy(P_k);
-                } else if (!h_matches_manifold) {
+                }
+                else if (!h_matches_manifold)
+                {
                     // Integer: one KS rebuild unless the previous Armijo accept
                     // already left H_k matching dens(C) (Γ RKS OT economics).
                     e_total = build_k_energy(P_k);
                     refresh_occupations();
-                } else {
+                }
+                else
+                {
                     e_total = res.e_total; // carried from accepted trial
                     refresh_occupations();
                 }
@@ -1875,95 +1823,82 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                 slope_dot = 0.0;
                 g_k = std::vector<CplxMatrix>(static_cast<std::size_t>(nk));
                 pz_k = std::vector<CplxMatrix>(static_cast<std::size_t>(nk));
-                for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+                for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                {
                     const auto& S = S_k[static_cast<std::size_t>(ik)];
                     const auto& H = H_k[static_cast<std::size_t>(ik)];
                     const auto& C = Cocc_k[static_cast<std::size_t>(ik)];
-                    const CplxMatrix g =
-                        use_smear
-                            ? linalg::band_gradient_k(
-                                  H, S, C, occ_k[static_cast<std::size_t>(ik)])
-                            : linalg::band_gradient_k(H, S, C, 2.0);
+                    const CplxMatrix g = use_smear
+                                             ? linalg::band_gradient_k(H, S, C, occ_k[static_cast<std::size_t>(ik)])
+                                             : linalg::band_gradient_k(H, S, C, 2.0);
                     for (const Cplx v : g)
                         gnorm = std::max(gnorm, std::abs(v));
                     const internal::OtPrecondSingleInverseK pre(H, S, C);
-                    const CplxMatrix pz =
-                        linalg::s_tangent_k(C, S, pre.apply(g));
+                    const CplxMatrix pz = linalg::s_tangent_k(C, S, pre.apply(g));
                     g_k[static_cast<std::size_t>(ik)] = g;
                     pz_k[static_cast<std::size_t>(ik)] = pz;
                 }
 #ifdef ATV_HAS_MPI
-                if (layout.active) {
+                if (layout.active)
+                {
                     double gglob = gnorm;
-                    MPI_Allreduce(&gnorm, &gglob, 1, MPI_DOUBLE, MPI_MAX,
-                                  MPI_COMM_WORLD);
+                    MPI_Allreduce(&gnorm, &gglob, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
                     gnorm = gglob;
                 }
 #endif
-                if (std::getenv("ATV_GPW_TRACE") && layout.rank == 0) {
+                if (std::getenv("ATV_GPW_TRACE") && layout.rank == 0)
+                {
                     if (use_smear)
-                        std::fprintf(
-                            stderr,
-                            "[gpw k OT %2d] F=%.8f  T=%.4f loc=%.4f es=%.4f "
-                            "xc=%.4f  dE=%.2e gnorm=%.2e mu=%.6f Ne=%.6f "
-                            "(nk=%d n_act=%d)\n",
-                            iter, e_total, res.e_kinetic, res.e_loc_sr,
-                            res.e_es, res.e_xc, std::abs(e_total - e_prev),
-                            gnorm, last_mu, last_n_elec, nk, n_active);
+                        std::fprintf(stderr,
+                                     "[gpw k OT %2d] F=%.8f  T=%.4f loc=%.4f es=%.4f "
+                                     "xc=%.4f  dE=%.2e gnorm=%.2e mu=%.6f Ne=%.6f "
+                                     "(nk=%d n_act=%d)\n",
+                                     iter, e_total, res.e_kinetic, res.e_loc_sr, res.e_es, res.e_xc,
+                                     std::abs(e_total - e_prev), gnorm, last_mu, last_n_elec, nk, n_active);
                     else
-                        std::fprintf(
-                            stderr,
-                            "[gpw k OT %2d] E=%.8f  T=%.4f loc=%.4f es=%.4f "
-                            "xc=%.4f  dE=%.2e gnorm=%.2e (nk=%d)\n",
-                            iter, e_total, res.e_kinetic, res.e_loc_sr,
-                            res.e_es, res.e_xc, std::abs(e_total - e_prev),
-                            gnorm, nk);
+                        std::fprintf(stderr,
+                                     "[gpw k OT %2d] E=%.8f  T=%.4f loc=%.4f es=%.4f "
+                                     "xc=%.4f  dE=%.2e gnorm=%.2e (nk=%d)\n",
+                                     iter, e_total, res.e_kinetic, res.e_loc_sr, res.e_es, res.e_xc,
+                                     std::abs(e_total - e_prev), gnorm, nk);
                 }
 
                 // Metallic: free-energy plateau + moderate gnorm is enough (FD
                 // occupations make the projected gradient softer than gapped OT).
                 // PLUS_U softens g further — accept energy plateau with soft gtol.
-                const double gtol = (use_smear || do_dftu)
-                                        ? std::max(kOtGradTolK, 5e-4)
-                                        : kOtGradTolK;
+                const double gtol = (use_smear || do_dftu) ? std::max(kOtGradTolK, 5e-4) : kOtGradTolK;
                 // Energy plateau fallback for metals / OT+U+smear (budget-friendly).
                 const bool energy_only = (use_smear || do_dftu) && iter > 15;
-                return {gnorm, energy_only
-                                   ? std::numeric_limits<double>::infinity()
-                                   : gtol};
+                return {gnorm, energy_only ? std::numeric_limits<double>::infinity() : gtol};
             },
             [&](int iter) -> bool {
                 e_prev = e_total;
 
                 // Polak–Ribière+ search direction (joint over local k).
                 double num = 0.0, den = 0.0;
-                for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+                for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                {
                     const double wk = weights[static_cast<std::size_t>(ik)];
                     const auto& g = g_k[static_cast<std::size_t>(ik)];
                     const auto& pz = pz_k[static_cast<std::size_t>(ik)];
                     den += wk * frob_k(g, pz);
                     if (have_prev)
-                        num +=
-                            wk
-                            * frob_k(
-                                g,
-                                pz - pz_prev_k[static_cast<std::size_t>(ik)]);
+                        num += wk * frob_k(g, pz - pz_prev_k[static_cast<std::size_t>(ik)]);
                 }
 #ifdef ATV_HAS_MPI
-                if (layout.active) {
+                if (layout.active)
+                {
                     double pack[2] = {num, den};
-                    MPI_Allreduce(MPI_IN_PLACE, pack, 2, MPI_DOUBLE, MPI_SUM,
-                                  MPI_COMM_WORLD);
+                    MPI_Allreduce(MPI_IN_PLACE, pack, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
                     num = pack[0];
                     den = pack[1];
                 }
 #endif
-                const double beta = (!have_prev || !(denom_prev > 0.0))
-                                        ? 0.0
-                                        : std::max(0.0, num / denom_prev);
+                const double beta = (!have_prev || !(denom_prev > 0.0)) ? 0.0 : std::max(0.0, num / denom_prev);
                 denom_prev = (den > 1e-300) ? den : 1.0;
                 slope_dot = 0.0;
-                for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+                for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                {
                     const auto& S = S_k[static_cast<std::size_t>(ik)];
                     const auto& C = Cocc_k[static_cast<std::size_t>(ik)];
                     const auto& g = g_k[static_cast<std::size_t>(ik)];
@@ -1972,11 +1907,10 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                     if (!have_prev)
                         d = -pz;
                     else
-                        d = linalg::s_tangent_k(
-                            C, S,
-                            -pz + beta * d_k[static_cast<std::size_t>(ik)]);
+                        d = linalg::s_tangent_k(C, S, -pz + beta * d_k[static_cast<std::size_t>(ik)]);
                     double sl = frob_k(g, d);
-                    if (sl >= 0.0) {
+                    if (sl >= 0.0)
+                    {
                         d = -pz;
                         sl = frob_k(g, d);
                     }
@@ -1986,25 +1920,24 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                 }
 #ifdef ATV_HAS_MPI
                 if (layout.active)
-                    MPI_Allreduce(MPI_IN_PLACE, &slope_dot, 1, MPI_DOUBLE,
-                                  MPI_SUM, MPI_COMM_WORLD);
+                    MPI_Allreduce(MPI_IN_PLACE, &slope_dot, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
 #endif
                 have_prev = true;
 
                 // Curvature from frozen-H band energy (weighted by f), Armijo on F.
-                auto band_k = [&](const CplxMatrix& H, const CplxMatrix& Cc,
-                                  int ik) {
+                auto band_k = [&](const CplxMatrix& H, const CplxMatrix& Cc, int ik) {
                     const auto& f = occ_k[static_cast<std::size_t>(ik)];
                     const int no = static_cast<int>(Cc.shape(1));
                     double s = 0.0;
-                    for (int o = 0; o < no; ++o) {
-                        const double fo = (o < static_cast<int>(f.size()))
-                                              ? f[static_cast<std::size_t>(o)]
-                                              : (use_smear ? 0.0 : 2.0);
+                    for (int o = 0; o < no; ++o)
+                    {
+                        const double fo =
+                            (o < static_cast<int>(f.size())) ? f[static_cast<std::size_t>(o)] : (use_smear ? 0.0 : 2.0);
                         if (!(fo > 1e-14))
                             continue;
                         double eorb = 0.0;
-                        for (int mu = 0; mu < nb; ++mu) {
+                        for (int mu = 0; mu < nb; ++mu)
+                        {
                             Cplx hcv(0, 0);
                             for (int nu = 0; nu < nb; ++nu)
                                 hcv += H(mu, nu) * Cc(nu, o);
@@ -2015,22 +1948,21 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                     return s;
                 };
                 double Eb0 = 0.0, Ebt = 0.0;
-                for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+                for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                {
                     const double wk = weights[static_cast<std::size_t>(ik)];
                     const auto& H = H_k[static_cast<std::size_t>(ik)];
                     const auto& S = S_k[static_cast<std::size_t>(ik)];
                     const auto& C = Cocc_k[static_cast<std::size_t>(ik)];
                     const auto& d = d_k[static_cast<std::size_t>(ik)];
                     Eb0 += wk * band_k(H, C, ik);
-                    Ebt +=
-                        wk
-                        * band_k(H, internal::ot_parameterize_k(C, d, S), ik);
+                    Ebt += wk * band_k(H, internal::ot_parameterize_k(C, d, S), ik);
                 }
 #ifdef ATV_HAS_MPI
-                if (layout.active) {
+                if (layout.active)
+                {
                     double pack[2] = {Eb0, Ebt};
-                    MPI_Allreduce(MPI_IN_PLACE, pack, 2, MPI_DOUBLE, MPI_SUM,
-                                  MPI_COMM_WORLD);
+                    MPI_Allreduce(MPI_IN_PLACE, pack, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
                     Eb0 = pack[0];
                     Ebt = pack[1];
                 }
@@ -2044,44 +1976,41 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
 
                 auto trial_energy = [&](double a) {
                     std::vector<CplxMatrix> Ptry(static_cast<std::size_t>(nk));
-                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                    {
                         const auto& S = S_k[static_cast<std::size_t>(ik)];
                         const auto& C = Cocc_k[static_cast<std::size_t>(ik)];
                         const auto& d = d_k[static_cast<std::size_t>(ik)];
-                        CplxMatrix Cnew =
-                            internal::ot_parameterize_k(C, a * d, S);
+                        CplxMatrix Cnew = internal::ot_parameterize_k(C, a * d, S);
                         Cnew = linalg::lowdin_orthonormalize_k(Cnew, S);
-                        Ptry[static_cast<std::size_t>(ik)] =
-                            dens_from_cocc(Cnew, ik);
+                        Ptry[static_cast<std::size_t>(ik)] = dens_from_cocc(Cnew, ik);
                     }
                     return build_k_energy(Ptry);
                 };
 
-                for (int bt = 0; bt < 50; ++bt) {
+                for (int bt = 0; bt < 50; ++bt)
+                {
                     const double et = trial_energy(alpha);
-                    if (et <= e_total + c1 * alpha * slope_dot || bt == 49) {
+                    if (et <= e_total + c1 * alpha * slope_dot || bt == 49)
+                    {
                         e_total = et;
                         res.e_total = et;
                         break;
                     }
                     const double denom = et - e_total - slope_dot * alpha;
-                    const double a_q =
-                        (denom > 1e-300)
-                            ? -slope_dot * alpha * alpha / (2.0 * denom)
-                            : 0.5 * alpha;
+                    const double a_q = (denom > 1e-300) ? -slope_dot * alpha * alpha / (2.0 * denom) : 0.5 * alpha;
                     alpha = std::min(std::max(a_q, 0.1 * alpha), 0.5 * alpha);
                 }
                 // Accept step: C/P from accepted alpha; H_k already from last trial.
-                for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+                for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                {
                     const auto& S = S_k[static_cast<std::size_t>(ik)];
                     auto& C = Cocc_k[static_cast<std::size_t>(ik)];
                     const auto& d = d_k[static_cast<std::size_t>(ik)];
-                    C = linalg::lowdin_orthonormalize_k(
-                        internal::ot_parameterize_k(C, alpha * d, S), S);
+                    C = linalg::lowdin_orthonormalize_k(internal::ot_parameterize_k(C, alpha * d, S), S);
                     P_k[static_cast<std::size_t>(ik)] = dens_from_cocc(C, ik);
                 }
-                h_matches_manifold =
-                    true; // next outer skips integer KS rebuild
+                h_matches_manifold = true; // next outer skips integer KS rebuild
 
                 return false;
             },
@@ -2098,12 +2027,9 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
 
     // Multi-k RKS DIIS / linear-mix — Driver stages (gpw::Phase).
     // Shared err buffer for mix Op (filled in ks_build).
-    auto err_k =
-        std::make_shared<std::vector<CplxMatrix>>(static_cast<std::size_t>(nk));
-    auto C_k_local =
-        std::make_shared<std::vector<CplxMatrix>>(static_cast<std::size_t>(nk));
-    auto evals_k = std::make_shared<std::vector<std::vector<double>>>(
-        static_cast<std::size_t>(nk));
+    auto err_k = std::make_shared<std::vector<CplxMatrix>>(static_cast<std::size_t>(nk));
+    auto C_k_local = std::make_shared<std::vector<CplxMatrix>>(static_cast<std::size_t>(nk));
+    auto evals_k = std::make_shared<std::vector<std::vector<double>>>(static_cast<std::size_t>(nk));
 
     const bool conv = stage_drive(
         [&](double& e_total, double& err_norm, const double& prev_energy) {
@@ -2112,46 +2038,34 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                 res.e_total = e_total;
                 // k-resolved commutator residual (local k).
                 err_norm = 0.0;
-                internal::for_each_k(
-                    layout.rank, nk, layout.nprocs, [&](int ik) {
-                        auto e = internal::k_diis_error(
-                            H_k[static_cast<std::size_t>(ik)],
-                            P_k[static_cast<std::size_t>(ik)],
-                            S_k[static_cast<std::size_t>(ik)],
-                            orth[static_cast<std::size_t>(ik)].X);
-                        (*err_k)[ik] = std::move(e);
-                    });
+                internal::for_each_k(layout.rank, nk, layout.nprocs, [&](int ik) {
+                    auto e =
+                        internal::k_diis_error(H_k[static_cast<std::size_t>(ik)], P_k[static_cast<std::size_t>(ik)],
+                                               S_k[static_cast<std::size_t>(ik)], orth[static_cast<std::size_t>(ik)].X);
+                    (*err_k)[ik] = std::move(e);
+                });
                 for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
                     for (const Cplx v : (*err_k)[ik])
                         err_norm = std::max(err_norm, std::abs(v));
 #ifdef ATV_HAS_MPI
-                if (layout.active) {
+                if (layout.active)
+                {
                     double global_err = err_norm;
-                    MPI_Allreduce(&err_norm, &global_err, 1, MPI_DOUBLE,
-                                  MPI_MAX, MPI_COMM_WORLD);
+                    MPI_Allreduce(&err_norm, &global_err, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
                     err_norm = global_err;
                 }
 #endif
-                if (std::getenv("ATV_GPW_TRACE") && layout.rank == 0) {
+                if (std::getenv("ATV_GPW_TRACE") && layout.rank == 0)
+                {
                     if (use_smear)
-                        std::fprintf(
-                            stderr,
-                            "[gpw k] F=%.8f  dE=%.2e err=%.2e mu=%.6f Ne=%.6f "
-                            "(nk=%d)\n",
-                            e_total,
-                            std::isnan(prev_energy)
-                                ? 0.0
-                                : std::abs(e_total - prev_energy),
-                            err_norm, last_mu, last_n_elec, nk);
+                        std::fprintf(stderr,
+                                     "[gpw k] F=%.8f  dE=%.2e err=%.2e mu=%.6f Ne=%.6f "
+                                     "(nk=%d)\n",
+                                     e_total, std::isnan(prev_energy) ? 0.0 : std::abs(e_total - prev_energy), err_norm,
+                                     last_mu, last_n_elec, nk);
                     else
-                        std::fprintf(
-                            stderr,
-                            "[gpw k] E=%.8f  dE=%.2e err=%.2e (nk=%d)\n",
-                            e_total,
-                            std::isnan(prev_energy)
-                                ? 0.0
-                                : std::abs(e_total - prev_energy),
-                            err_norm, nk);
+                        std::fprintf(stderr, "[gpw k] E=%.8f  dE=%.2e err=%.2e (nk=%d)\n", e_total,
+                                     std::isnan(prev_energy) ? 0.0 : std::abs(e_total - prev_energy), err_norm, nk);
                 }
             };
             MixStage::Op mix_op = [&, err_k]() {
@@ -2159,65 +2073,56 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                     H_k = diis.step(H_k, *err_k);
             };
             DiagonalizeStage::Op diag_op = [&, evals_k, C_k_local]() {
-                internal::for_each_k(
-                    layout.rank, nk, layout.nprocs, [&](int ik) {
-                        auto [eps, C] = internal::diagonalize_k(
-                            H_k[static_cast<std::size_t>(ik)],
-                            orth[static_cast<std::size_t>(ik)]);
-                        (*evals_k)[static_cast<std::size_t>(ik)] =
-                            std::move(eps);
-                        (*C_k_local)[static_cast<std::size_t>(ik)] =
-                            std::move(C);
-                    });
+                internal::for_each_k(layout.rank, nk, layout.nprocs, [&](int ik) {
+                    auto [eps, C] =
+                        internal::diagonalize_k(H_k[static_cast<std::size_t>(ik)], orth[static_cast<std::size_t>(ik)]);
+                    (*evals_k)[static_cast<std::size_t>(ik)] = std::move(eps);
+                    (*C_k_local)[static_cast<std::size_t>(ik)] = std::move(C);
+                });
                 gather_spectrum(*evals_k);
             };
             DensityStage::Op dens_op = [&, evals_k, C_k_local]() {
                 auto mix_density = [&](int ik, CplxMatrix P_new) {
-                    if (use_diis) {
-                        if (do_dftu) {
-                            const double a =
-                                std::min(std::max(cfg.mix, 0.15), 0.6);
+                    if (use_diis)
+                    {
+                        if (do_dftu)
+                        {
+                            const double a = std::min(std::max(cfg.mix, 0.15), 0.6);
                             P_k[static_cast<std::size_t>(ik)] =
-                                (1.0 - a) * P_k[static_cast<std::size_t>(ik)]
-                                + a * P_new;
-                        } else {
-                            P_k[static_cast<std::size_t>(ik)] =
-                                std::move(P_new);
+                                (1.0 - a) * P_k[static_cast<std::size_t>(ik)] + a * P_new;
                         }
-                    } else {
+                        else
+                        {
+                            P_k[static_cast<std::size_t>(ik)] = std::move(P_new);
+                        }
+                    }
+                    else
+                    {
                         P_k[static_cast<std::size_t>(ik)] =
-                            (1.0 - cfg.mix) * P_k[static_cast<std::size_t>(ik)]
-                            + cfg.mix * P_new;
+                            (1.0 - cfg.mix) * P_k[static_cast<std::size_t>(ik)] + cfg.mix * P_new;
                     }
                 };
-                if (use_smear) {
-                    auto occ_k = fill_metallic(*evals_k, last_mu, last_n_elec,
-                                               last_entropy);
-                    internal::for_each_k(
-                        layout.rank, nk, layout.nprocs, [&](int ik) {
-                            mix_density(
-                                ik,
-                                internal::occupied_density_k(
-                                    (*C_k_local)[static_cast<std::size_t>(ik)],
-                                    occ_k[static_cast<std::size_t>(ik)]));
-                        });
-                } else {
-                    internal::for_each_k(
-                        layout.rank, nk, layout.nprocs, [&](int ik) {
-                            mix_density(
-                                ik,
-                                density_from_fixed(
-                                    (*C_k_local)[static_cast<std::size_t>(ik)],
-                                    cfg.n_occ));
-                        });
+                if (use_smear)
+                {
+                    auto occ_k = fill_metallic(*evals_k, last_mu, last_n_elec, last_entropy);
+                    internal::for_each_k(layout.rank, nk, layout.nprocs, [&](int ik) {
+                        mix_density(ik, internal::occupied_density_k((*C_k_local)[static_cast<std::size_t>(ik)],
+                                                                     occ_k[static_cast<std::size_t>(ik)]));
+                    });
+                }
+                else
+                {
+                    internal::for_each_k(layout.rank, nk, layout.nprocs, [&](int ik) {
+                        mix_density(ik, density_from_fixed((*C_k_local)[static_cast<std::size_t>(ik)], cfg.n_occ));
+                    });
                 }
             };
-            return std::make_tuple(std::move(ks), std::move(mix_op),
-                                   std::move(diag_op), std::move(dens_op));
+            return std::make_tuple(std::move(ks), std::move(mix_op), std::move(diag_op), std::move(dens_op));
         },
         cfg.max_iter, res);
 
-    if (conv) {
+    if (conv)
+    {
         store_k_payload(rebuild_all_H(last_veff));
         fold_dispersion_k(res, P_k);
         res.e_fermi = use_smear ? last_mu : 0.0;
@@ -2240,15 +2145,13 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
 /// spin-resolved XC, and separate H_α^k / H_β^k + DIIS. Fixed integer
 /// fillings n_alpha / n_beta by default; optional metallic smearing (FD/MP)
 /// with a shared \(\mu\) over spin-orbitals (spin_degen=1).
-static GpwResult
-run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
-                        const GpwDft& cfg, const std::vector<double>& n_ion,
-                        const std::vector<double>& v_locsr, double e_self,
-                        double e_core_overlap, double e_d3,
-                        internal::GpwWorkspace& ws, StageDrive stage_drive,
-                        OtStageDrive ot_stage_drive,
-                        const std::vector<linalg::CplxMatrix>* guess_Pa_k,
-                        const std::vector<linalg::CplxMatrix>* guess_Pb_k) {
+static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, const GpwDft& cfg,
+                                         const std::vector<double>& n_ion, const std::vector<double>& v_locsr,
+                                         double e_self, double e_core_overlap, double e_d3, internal::GpwWorkspace& ws,
+                                         StageDrive stage_drive, OtStageDrive ot_stage_drive,
+                                         const std::vector<linalg::CplxMatrix>* guess_Pa_k,
+                                         const std::vector<linalg::CplxMatrix>* guess_Pb_k)
+{
     using internal::CplxMatrix;
     using Cplx = std::complex<double>;
     const auto& atoms = geometry.atoms;
@@ -2265,29 +2168,23 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
 
     // Dual-spin multi-k density guess (XL-BOMD): both or neither; shapes
     // match AO basis. Partial guesses would cold-start one channel silently.
-    auto validate_spin_k_guess = [&](const std::vector<linalg::CplxMatrix>* g,
-                                     const char* tag) {
+    auto validate_spin_k_guess = [&](const std::vector<linalg::CplxMatrix>* g, const char* tag) {
         if (g == nullptr)
             return;
         if (static_cast<int>(g->size()) != nk)
-            throw std::invalid_argument(std::string("GPW k-UKS: ") + tag
-                                        + " size (" + std::to_string(g->size())
-                                        + ") != n_kpts (" + std::to_string(nk)
-                                        + ")");
-        for (int ik = 0; ik < nk; ++ik) {
+            throw std::invalid_argument(std::string("GPW k-UKS: ") + tag + " size (" + std::to_string(g->size()) +
+                                        ") != n_kpts (" + std::to_string(nk) + ")");
+        for (int ik = 0; ik < nk; ++ik)
+        {
             const auto& Pk = (*g)[static_cast<std::size_t>(ik)];
-            if (static_cast<int>(Pk.shape(0)) != nb
-                || static_cast<int>(Pk.shape(1)) != nb)
-                throw std::invalid_argument(
-                    std::string("GPW k-UKS: ") + tag + "[" + std::to_string(ik)
-                    + "] shape does not match AO basis (nb="
-                    + std::to_string(nb) + ")");
+            if (static_cast<int>(Pk.shape(0)) != nb || static_cast<int>(Pk.shape(1)) != nb)
+                throw std::invalid_argument(std::string("GPW k-UKS: ") + tag + "[" + std::to_string(ik) +
+                                            "] shape does not match AO basis (nb=" + std::to_string(nb) + ")");
         }
     };
     if ((guess_Pa_k == nullptr) != (guess_Pb_k == nullptr))
-        throw std::invalid_argument(
-            "GPW k-UKS: density guess requires both guess_P_k (alpha) and "
-            "guess_P_k_beta (no partial spin guess)");
+        throw std::invalid_argument("GPW k-UKS: density guess requires both guess_P_k (alpha) and "
+                                    "guess_P_k_beta (no partial spin guess)");
     validate_spin_k_guess(guess_Pa_k, "guess_P_k");
     validate_spin_k_guess(guess_Pb_k, "guess_P_k_beta");
     const GpwMpiLayout layout = gpw_mpi_layout();
@@ -2296,33 +2193,27 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
         ++n_kpts_local;
 
     std::vector<CplxMatrix> S_k, T_k;
-    internal::build_overlap_kinetic_k(
-        basis, radii, cfg.cell_bohr().data(), mimg, kBuildScreen, kpts, S_k,
-        T_k, cfg.local_pp_on_grid ? 0 : cfg.eps_default);
-    std::vector<CplxMatrix> Vnl_k(static_cast<std::size_t>(nk),
-                                  CplxMatrix(xt::zeros<Cplx>({nb, nb})));
-    internal::add_nonlocal_kb_k(
-        Vnl_k, basis, atoms, radii, cfg.cell_bohr().data(), mimg, kBuildScreen,
-        kpts, cfg.local_pp_on_grid ? 0 : cfg.eps_default);
+    internal::build_overlap_kinetic_k(basis, radii, cfg.cell_bohr().data(), mimg, kBuildScreen, kpts, S_k, T_k,
+                                      cfg.local_pp_on_grid ? 0 : cfg.eps_default);
+    std::vector<CplxMatrix> Vnl_k(static_cast<std::size_t>(nk), CplxMatrix(xt::zeros<Cplx>({nb, nb})));
+    internal::add_nonlocal_kb_k(Vnl_k, basis, atoms, radii, cfg.cell_bohr().data(), mimg, kBuildScreen, kpts,
+                                cfg.local_pp_on_grid ? 0 : cfg.eps_default);
     if (!cfg.local_pp_on_grid)
-        internal::add_local_k(Vnl_k, basis, atoms, cfg.cell_bohr().data(), kpts,
-                              cfg.eps_default);
+        internal::add_local_k(Vnl_k, basis, atoms, cfg.cell_bohr().data(), kpts, cfg.eps_default);
 
     std::vector<internal::KOrth> orth;
     orth.reserve(static_cast<std::size_t>(nk));
     const int n_need = std::max(n_a, n_b);
     int m_min = nb;
-    for (int ik = 0; ik < nk; ++ik) {
-        orth.emplace_back(S_k[static_cast<std::size_t>(ik)],
-                          cfg.lindep_threshold);
+    for (int ik = 0; ik < nk; ++ik)
+    {
+        orth.emplace_back(S_k[static_cast<std::size_t>(ik)], cfg.lindep_threshold);
         const int m = static_cast<int>(orth.back().X.shape(1));
         m_min = std::min(m_min, m);
         if (n_need > m)
-            throw std::runtime_error(
-                "GPW k-UKS: max(n_alpha,n_beta)=" + std::to_string(n_need)
-                + " exceeds the " + std::to_string(m)
-                + " independent basis directions at k #" + std::to_string(ik)
-                + " (no-fallback rule)");
+            throw std::runtime_error("GPW k-UKS: max(n_alpha,n_beta)=" + std::to_string(n_need) + " exceeds the " +
+                                     std::to_string(m) + " independent basis directions at k #" + std::to_string(ik) +
+                                     " (no-fallback rule)");
     }
 
     // Metallic smearing (FD / MP) — shared μ over α+β spin-orbitals at all k.
@@ -2330,13 +2221,11 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
     const bool use_smear = (cfg.smearing != ATV::electronic::Smearing::none);
     const double n_elec = static_cast<double>(n_a) + static_cast<double>(n_b);
     const double degauss_ha = use_smear ? cfg.degauss * 0.5 : 0.0; // Ry → Ha
-    ATV::electronic::Smearing smear_kind =
-        ATV::electronic::Smearing::fermi_dirac;
+    ATV::electronic::Smearing smear_kind = ATV::electronic::Smearing::fermi_dirac;
     if (cfg.smearing == ATV::electronic::Smearing::methfessel_paxton)
         smear_kind = ATV::electronic::Smearing::methfessel_paxton;
     const int mp_order = cfg.mp_order;
-    if (use_smear && m_min < n_need + std::max(cfg.extra_bands, 0)
-        && std::getenv("ATV_GPW_TRACE") && layout.rank == 0)
+    if (use_smear && m_min < n_need + std::max(cfg.extra_bands, 0) && std::getenv("ATV_GPW_TRACE") && layout.rank == 0)
         std::fprintf(stderr,
                      "[gpw k-UKS] smear: m_min=%d n_need=%d extra_bands=%d "
                      "(full AO spectrum used)\n",
@@ -2350,20 +2239,17 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
 
     std::vector<double> weights(static_cast<std::size_t>(nk));
     for (int ik = 0; ik < nk; ++ik)
-        weights[static_cast<std::size_t>(ik)] =
-            kpts[static_cast<std::size_t>(ik)].weight;
+        weights[static_cast<std::size_t>(ik)] = kpts[static_cast<std::size_t>(ik)].weight;
 
     const auto& mg = geometry.product_grid;
     const auto& products = geometry.products;
     const bool use_mg = !mg.levels.empty();
     auto mg_density = [&](const std::vector<CplxMatrix>& Pk) {
-        return multigrid_collocate_rho_cells(
-            mg, products, nb, gpw_product_density_stack(geometry, Pk, layout),
-            cfg.eps_default);
+        return multigrid_collocate_rho_cells(mg, products, nb, gpw_product_density_stack(geometry, Pk, layout),
+                                             cfg.eps_default);
     };
     auto mg_vt_stack = [&](const std::vector<double>& veff) {
-        return multigrid_integrate_veff_cells(mg, products, nb, veff,
-                                              cfg.eps_default);
+        return multigrid_integrate_veff_cells(mg, products, nb, veff, cfg.eps_default);
     };
 
     // Dense χ^k path only when multigrid is off — products replace it.
@@ -2373,76 +2259,66 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
             return mg_density(Pk);
         std::vector<double> rho(static_cast<std::size_t>(grid.npts()), 0.0);
         for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
-            internal::collocate_density_k(
-                kbg, ik, Pk[static_cast<std::size_t>(ik)],
-                weights[static_cast<std::size_t>(ik)], rho);
+            internal::collocate_density_k(kbg, ik, Pk[static_cast<std::size_t>(ik)],
+                                          weights[static_cast<std::size_t>(ik)], rho);
 #ifdef ATV_HAS_MPI
-        if (layout.active) {
-            MPI_Allreduce(MPI_IN_PLACE, rho.data(),
-                          static_cast<int>(rho.size()), MPI_DOUBLE, MPI_SUM,
-                          MPI_COMM_WORLD);
+        if (layout.active)
+        {
+            MPI_Allreduce(MPI_IN_PLACE, rho.data(), static_cast<int>(rho.size()), MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
         }
 #endif
         return rho;
     };
 
     // Shared μ over α+β (spin_degen=1). Returns {occ_a_k, occ_b_k}.
-    auto fill_metallic_uks =
-        [&](const std::vector<std::vector<double>>& evals_a,
-            const std::vector<std::vector<double>>& evals_b, double& mu_ha,
-            double& n_occ_sum, double& entropy_sum) {
-            std::vector<AccReal> all_evals;
-            std::vector<AccReal> all_weights;
-            for (int ik = 0; ik < nk; ++ik) {
-                const double wk = weights[static_cast<std::size_t>(ik)];
-                for (double e : evals_a[static_cast<std::size_t>(ik)]) {
-                    all_evals.push_back(static_cast<AccReal>(e));
-                    all_weights.push_back(static_cast<AccReal>(wk));
-                }
-                for (double e : evals_b[static_cast<std::size_t>(ik)]) {
-                    all_evals.push_back(static_cast<AccReal>(e));
-                    all_weights.push_back(static_cast<AccReal>(wk));
-                }
+    auto fill_metallic_uks = [&](const std::vector<std::vector<double>>& evals_a,
+                                 const std::vector<std::vector<double>>& evals_b, double& mu_ha, double& n_occ_sum,
+                                 double& entropy_sum) {
+        std::vector<AccReal> all_evals;
+        std::vector<AccReal> all_weights;
+        for (int ik = 0; ik < nk; ++ik)
+        {
+            const double wk = weights[static_cast<std::size_t>(ik)];
+            for (double e : evals_a[static_cast<std::size_t>(ik)])
+            {
+                all_evals.push_back(static_cast<AccReal>(e));
+                all_weights.push_back(static_cast<AccReal>(wk));
             }
-            mu_ha = static_cast<double>(ATV::electronic::find_fermi_level(
-                all_evals, all_weights, static_cast<AccReal>(n_elec),
-                static_cast<AccReal>(degauss_ha), smear_kind, mp_order,
-                AccReal(1)));
-            n_occ_sum = 0.0;
-            entropy_sum = 0.0;
-            std::vector<std::vector<double>> occ_a(
-                static_cast<std::size_t>(nk));
-            std::vector<std::vector<double>> occ_b(
-                static_cast<std::size_t>(nk));
-            for (int ik = 0; ik < nk; ++ik) {
-                const double wk = weights[static_cast<std::size_t>(ik)];
-                auto fill_spin = [&](const std::vector<double>& ev,
-                                     std::vector<double>& occ_out) {
-                    occ_out.resize(ev.size());
-                    std::vector<AccReal> ev_a(ev.begin(), ev.end());
-                    std::vector<AccReal> w_one(ev.size(),
-                                               static_cast<AccReal>(wk));
-                    auto fill = ATV::electronic::fill_occupations(
-                        ev_a, w_one, static_cast<AccReal>(mu_ha),
-                        static_cast<AccReal>(degauss_ha), smear_kind, mp_order,
-                        AccReal(1));
-                    n_occ_sum += static_cast<double>(fill.n_occ);
-                    entropy_sum += static_cast<double>(fill.entropy);
-                    for (std::size_t b = 0; b < ev.size(); ++b)
-                        occ_out[b] =
-                            static_cast<double>(ATV::electronic::smear_f_spinor(
-                                static_cast<AccReal>(ev[b]),
-                                static_cast<AccReal>(mu_ha),
-                                static_cast<AccReal>(degauss_ha), smear_kind,
-                                mp_order));
-                };
-                fill_spin(evals_a[static_cast<std::size_t>(ik)],
-                          occ_a[static_cast<std::size_t>(ik)]);
-                fill_spin(evals_b[static_cast<std::size_t>(ik)],
-                          occ_b[static_cast<std::size_t>(ik)]);
+            for (double e : evals_b[static_cast<std::size_t>(ik)])
+            {
+                all_evals.push_back(static_cast<AccReal>(e));
+                all_weights.push_back(static_cast<AccReal>(wk));
             }
-            return std::make_pair(std::move(occ_a), std::move(occ_b));
-        };
+        }
+        mu_ha = static_cast<double>(
+            ATV::electronic::find_fermi_level(all_evals, all_weights, static_cast<AccReal>(n_elec),
+                                              static_cast<AccReal>(degauss_ha), smear_kind, mp_order, AccReal(1)));
+        n_occ_sum = 0.0;
+        entropy_sum = 0.0;
+        std::vector<std::vector<double>> occ_a(static_cast<std::size_t>(nk));
+        std::vector<std::vector<double>> occ_b(static_cast<std::size_t>(nk));
+        for (int ik = 0; ik < nk; ++ik)
+        {
+            const double wk = weights[static_cast<std::size_t>(ik)];
+            auto fill_spin = [&](const std::vector<double>& ev, std::vector<double>& occ_out) {
+                occ_out.resize(ev.size());
+                std::vector<AccReal> ev_a(ev.begin(), ev.end());
+                std::vector<AccReal> w_one(ev.size(), static_cast<AccReal>(wk));
+                auto fill = ATV::electronic::fill_occupations(ev_a, w_one, static_cast<AccReal>(mu_ha),
+                                                              static_cast<AccReal>(degauss_ha), smear_kind, mp_order,
+                                                              AccReal(1));
+                n_occ_sum += static_cast<double>(fill.n_occ);
+                entropy_sum += static_cast<double>(fill.entropy);
+                for (std::size_t b = 0; b < ev.size(); ++b)
+                    occ_out[b] = static_cast<double>(
+                        ATV::electronic::smear_f_spinor(static_cast<AccReal>(ev[b]), static_cast<AccReal>(mu_ha),
+                                                        static_cast<AccReal>(degauss_ha), smear_kind, mp_order));
+            };
+            fill_spin(evals_a[static_cast<std::size_t>(ik)], occ_a[static_cast<std::size_t>(ik)]);
+            fill_spin(evals_b[static_cast<std::size_t>(ik)], occ_b[static_cast<std::size_t>(ik)]);
+        }
+        return std::make_pair(std::move(occ_a), std::move(occ_b));
+    };
 
     auto& Pa_k = ws.accepted_P_k;
     auto& Pb_k = ws.accepted_P_k_beta;
@@ -2451,20 +2327,20 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
     double last_mu = 0.0;
     double last_n_elec = 0.0;
     double last_entropy = 0.0;
-    for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
-        const CplxMatrix H0k = T_k[static_cast<std::size_t>(ik)]
-                               + Vnl_k[static_cast<std::size_t>(ik)];
-        auto [eps0, C0k] =
-            internal::diagonalize_k(H0k, orth[static_cast<std::size_t>(ik)]);
+    for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+    {
+        const CplxMatrix H0k = T_k[static_cast<std::size_t>(ik)] + Vnl_k[static_cast<std::size_t>(ik)];
+        auto [eps0, C0k] = internal::diagonalize_k(H0k, orth[static_cast<std::size_t>(ik)]);
         (void)eps0;
         // Cold start: fixed integer fill (smear path re-fills after first diag).
         // XL multi-k UKS warm start: dual-spin auxiliary densities when given.
-        if (guess_Pa_k != nullptr) {
-            Pa_k[static_cast<std::size_t>(ik)] =
-                CplxMatrix((*guess_Pa_k)[static_cast<std::size_t>(ik)]);
-            Pb_k[static_cast<std::size_t>(ik)] =
-                CplxMatrix((*guess_Pb_k)[static_cast<std::size_t>(ik)]);
-        } else {
+        if (guess_Pa_k != nullptr)
+        {
+            Pa_k[static_cast<std::size_t>(ik)] = CplxMatrix((*guess_Pa_k)[static_cast<std::size_t>(ik)]);
+            Pb_k[static_cast<std::size_t>(ik)] = CplxMatrix((*guess_Pb_k)[static_cast<std::size_t>(ik)]);
+        }
+        else
+        {
             Pa_k[static_cast<std::size_t>(ik)] = density_spin(C0k, n_a);
             Pb_k[static_cast<std::size_t>(ik)] = density_spin(C0k, n_b);
         }
@@ -2483,13 +2359,9 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
     res.n_kpts_local = n_kpts_local;
     const bool use_diis = cfg.diis_depth > 0;
     internal::KDiis diis_a(use_diis ? cfg.diis_depth : 1, weights,
-                           [layout](double* values, int count) {
-                               layout.sum_history(values, count);
-                           });
+                           [layout](double* values, int count) { layout.sum_history(values, count); });
     internal::KDiis diis_b(use_diis ? cfg.diis_depth : 1, weights,
-                           [layout](double* values, int count) {
-                               layout.sum_history(values, count);
-                           });
+                           [layout](double* values, int count) { layout.sum_history(values, count); });
     double e_prev = 0.0;
 
     // Dudarev multi-k setup (empty plus_u → no-op).
@@ -2509,40 +2381,36 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
         const auto& vb = ws.veff_b;
         // Multigrid: one V_t stack per spin (k-independent), phase-summed.
         std::vector<std::vector<double>> Vt_a, Vt_b;
-        if (use_mg) {
+        if (use_mg)
+        {
             Vt_a = mg_vt_stack(va);
             Vt_b = mg_vt_stack(vb);
         }
         std::vector<CplxMatrix> Ha(static_cast<std::size_t>(nk));
         std::vector<CplxMatrix> Hb(static_cast<std::size_t>(nk));
-        for (int ik = 0; ik < nk; ++ik) {
-            const CplxMatrix Va =
-                use_mg ? internal::phase_bloch_potential(
-                             nb, Vt_a, geometry.bloch_cell_phases[ik])
-                       : internal::integrate_potential_k(kbg, ik, va);
-            const CplxMatrix Vb =
-                use_mg ? internal::phase_bloch_potential(
-                             nb, Vt_b, geometry.bloch_cell_phases[ik])
-                       : internal::integrate_potential_k(kbg, ik, vb);
-            const CplxMatrix H0 = T_k[static_cast<std::size_t>(ik)]
-                                  + Vnl_k[static_cast<std::size_t>(ik)];
+        for (int ik = 0; ik < nk; ++ik)
+        {
+            const CplxMatrix Va = use_mg ? internal::phase_bloch_potential(nb, Vt_a, geometry.bloch_cell_phases[ik])
+                                         : internal::integrate_potential_k(kbg, ik, va);
+            const CplxMatrix Vb = use_mg ? internal::phase_bloch_potential(nb, Vt_b, geometry.bloch_cell_phases[ik])
+                                         : internal::integrate_potential_k(kbg, ik, vb);
+            const CplxMatrix H0 = T_k[static_cast<std::size_t>(ik)] + Vnl_k[static_cast<std::size_t>(ik)];
             Ha[static_cast<std::size_t>(ik)] = H0 + Va;
             Hb[static_cast<std::size_t>(ik)] = H0 + Vb;
-            if (do_dftu && have_V_dftu) {
-                internal::add_dftu_potential_cplx(
-                    Ha[static_cast<std::size_t>(ik)], Va_dftu,
-                    S_k[static_cast<std::size_t>(ik)]);
-                internal::add_dftu_potential_cplx(
-                    Hb[static_cast<std::size_t>(ik)], Vb_dftu,
-                    S_k[static_cast<std::size_t>(ik)]);
+            if (do_dftu && have_V_dftu)
+            {
+                internal::add_dftu_potential_cplx(Ha[static_cast<std::size_t>(ik)], Va_dftu,
+                                                  S_k[static_cast<std::size_t>(ik)]);
+                internal::add_dftu_potential_cplx(Hb[static_cast<std::size_t>(ik)], Vb_dftu,
+                                                  S_k[static_cast<std::size_t>(ik)]);
             }
         }
         return std::make_pair(std::move(Ha), std::move(Hb));
     };
 
-    auto store_k_payload = [&](const std::vector<CplxMatrix>& Ha_full,
-                               const std::vector<CplxMatrix>& Hb_full) {
-        if (res.converged) {
+    auto store_k_payload = [&](const std::vector<CplxMatrix>& Ha_full, const std::vector<CplxMatrix>& Hb_full) {
+        if (res.converged)
+        {
             layout.gather_density(Pa_k, nb);
             layout.gather_density(Pb_k, nb);
         }
@@ -2564,22 +2432,19 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
         res.P_k.resize(static_cast<std::size_t>(nk));
         res.P_k_beta.clear();
         res.P_k_beta.resize(static_cast<std::size_t>(nk));
-        std::vector<std::vector<double>> evals_a_store(
-            static_cast<std::size_t>(nk));
-        std::vector<std::vector<double>> evals_b_store(
-            static_cast<std::size_t>(nk));
+        std::vector<std::vector<double>> evals_a_store(static_cast<std::size_t>(nk));
+        std::vector<std::vector<double>> evals_b_store(static_cast<std::size_t>(nk));
         std::vector<CplxMatrix> Ca_store(static_cast<std::size_t>(nk));
         std::vector<CplxMatrix> Cb_store(static_cast<std::size_t>(nk));
-        for (int ik = 0; ik < nk; ++ik) {
+        for (int ik = 0; ik < nk; ++ik)
+        {
             const auto& kp = kpts[static_cast<std::size_t>(ik)];
             res.k_frac.push_back({kp.frac[0], kp.frac[1], kp.frac[2]});
             res.k_weights.push_back(kp.weight);
             auto [epsa, Ca] =
-                internal::diagonalize_k(Ha_full[static_cast<std::size_t>(ik)],
-                                        orth[static_cast<std::size_t>(ik)]);
+                internal::diagonalize_k(Ha_full[static_cast<std::size_t>(ik)], orth[static_cast<std::size_t>(ik)]);
             auto [epsb, Cb] =
-                internal::diagonalize_k(Hb_full[static_cast<std::size_t>(ik)],
-                                        orth[static_cast<std::size_t>(ik)]);
+                internal::diagonalize_k(Hb_full[static_cast<std::size_t>(ik)], orth[static_cast<std::size_t>(ik)]);
             evals_a_store[static_cast<std::size_t>(ik)] = epsa;
             evals_b_store[static_cast<std::size_t>(ik)] = epsb;
             res.eps_k.push_back(std::move(epsa));
@@ -2591,10 +2456,10 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
             res.C_k_beta.push_back(linalg::CplxMatrix(Cb));
         }
         std::vector<std::vector<double>> occ_a_store, occ_b_store;
-        if (use_smear) {
+        if (use_smear)
+        {
             double mu_tmp = last_mu, ne_tmp = last_n_elec, s_tmp = last_entropy;
-            auto filled = fill_metallic_uks(evals_a_store, evals_b_store,
-                                            mu_tmp, ne_tmp, s_tmp);
+            auto filled = fill_metallic_uks(evals_a_store, evals_b_store, mu_tmp, ne_tmp, s_tmp);
             occ_a_store = std::move(filled.first);
             occ_b_store = std::move(filled.second);
             last_mu = mu_tmp;
@@ -2603,35 +2468,32 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
             res.f_k = occ_a_store;
             res.f_k_beta = occ_b_store;
         }
-        for (int ik = 0; ik < nk; ++ik) {
+        for (int ik = 0; ik < nk; ++ik)
+        {
             const CplxMatrix& Ca = Ca_store[static_cast<std::size_t>(ik)];
             const CplxMatrix& Cb = Cb_store[static_cast<std::size_t>(ik)];
-            std::vector<Cplx> occ_a(static_cast<std::size_t>(nb)
-                                    * static_cast<std::size_t>(n_a));
+            std::vector<Cplx> occ_a(static_cast<std::size_t>(nb) * static_cast<std::size_t>(n_a));
             for (int mu = 0; mu < nb; ++mu)
                 for (int o = 0; o < n_a; ++o)
-                    occ_a[static_cast<std::size_t>(mu) * n_a
-                          + static_cast<std::size_t>(o)] = Ca(mu, o);
+                    occ_a[static_cast<std::size_t>(mu) * n_a + static_cast<std::size_t>(o)] = Ca(mu, o);
             res.C_occ_k[static_cast<std::size_t>(ik)] = std::move(occ_a);
-            std::vector<Cplx> occ_b(static_cast<std::size_t>(nb)
-                                    * static_cast<std::size_t>(n_b));
+            std::vector<Cplx> occ_b(static_cast<std::size_t>(nb) * static_cast<std::size_t>(n_b));
             for (int mu = 0; mu < nb; ++mu)
                 for (int o = 0; o < n_b; ++o)
-                    occ_b[static_cast<std::size_t>(mu) * n_b
-                          + static_cast<std::size_t>(o)] = Cb(mu, o);
+                    occ_b[static_cast<std::size_t>(mu) * n_b + static_cast<std::size_t>(o)] = Cb(mu, o);
             res.C_occ_k_beta[static_cast<std::size_t>(ik)] = std::move(occ_b);
-            if (use_smear) {
+            if (use_smear)
+            {
                 res.P_k[static_cast<std::size_t>(ik)] =
-                    internal::occupied_density_k(
-                        Ca, occ_a_store[static_cast<std::size_t>(ik)]);
+                    internal::occupied_density_k(Ca, occ_a_store[static_cast<std::size_t>(ik)]);
                 res.P_k_beta[static_cast<std::size_t>(ik)] =
-                    internal::occupied_density_k(
-                        Cb, occ_b_store[static_cast<std::size_t>(ik)]);
-            } else {
+                    internal::occupied_density_k(Cb, occ_b_store[static_cast<std::size_t>(ik)]);
+            }
+            else
+            {
                 // XL-BOMD dual-spin payload: P_k^σ from final MOs (occ = 1).
                 res.P_k[static_cast<std::size_t>(ik)] = density_spin(Ca, n_a);
-                res.P_k_beta[static_cast<std::size_t>(ik)] =
-                    density_spin(Cb, n_b);
+                res.P_k_beta[static_cast<std::size_t>(ik)] = density_spin(Cb, n_b);
             }
         }
     };
@@ -2646,20 +2508,21 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
         // density. V_nl was already applied every SCF iteration inside
         // build_uks_k_energy / the DIIS twin; this mirrors the multi-k RKS
         // post-SCF evaluation (gpw-vdw-kpoints) and Γ UKS e_disp fold.
-        if (cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10) {
+        if (cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10)
+        {
             const std::vector<double> ra = collocate_rho_spin_k(Pa_k);
             const std::vector<double> rb = collocate_rho_spin_k(Pb_k);
             std::vector<double> rho(ra.size());
             for (std::size_t g = 0; g < rho.size(); ++g)
                 rho[g] = ra[g] + rb[g];
-            out.e_disp = nonlocal_vdw_on_grid(grid, rho, cfg.vdw_df,
-                                              cfg.vdw_df2, cfg.rvv10,
+            out.e_disp = nonlocal_vdw_on_grid(grid, rho, cfg.vdw_df, cfg.vdw_df2, cfg.rvv10,
                                               /*potential=*/false)
                              .energy;
             out.e_total += out.e_disp;
             return;
         }
-        if (cfg.hirshfeld && (cfg.ts || cfg.mbd)) {
+        if (cfg.hirshfeld && (cfg.ts || cfg.mbd))
+        {
             const std::vector<double> ra = collocate_rho_spin_k(Pa_k);
             const std::vector<double> rb = collocate_rho_spin_k(Pb_k);
             std::vector<double> rho(ra.size());
@@ -2667,28 +2530,26 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                 rho[g] = ra[g] + rb[g];
             std::vector<int> Z(atoms.size());
             std::vector<std::array<double, 3>> pos(Z.size());
-            for (std::size_t i = 0; i < Z.size(); ++i) {
+            for (std::size_t i = 0; i < Z.size(); ++i)
+            {
                 Z[i] = atoms[i].z;
                 pos[i] = {atoms[i].pos[0], atoms[i].pos[1], atoms[i].pos[2]};
             }
-            out.volume_ratios =
-                hirshfeld_volume_ratios(grid, rho, Z, pos, periodic_cell_uks);
-            if (cfg.mbd) {
-                const bool mbd_per = cfg.mbd_k_mesh[0] > 0
-                                     || cfg.mbd_k_mesh[1] > 0
-                                     || cfg.mbd_k_mesh[2] > 0;
+            out.volume_ratios = hirshfeld_volume_ratios(grid, rho, Z, pos, periodic_cell_uks);
+            if (cfg.mbd)
+            {
+                const bool mbd_per = cfg.mbd_k_mesh[0] > 0 || cfg.mbd_k_mesh[1] > 0 || cfg.mbd_k_mesh[2] > 0;
                 if (mbd_per && cfg.nonperiodic)
-                    throw std::runtime_error(
-                        "GPW MBD: mbd_k_mesh requires a periodic cell "
-                        "(!nonperiodic)");
-                out.e_disp = internal::mbd_rsscs_energy(
-                    Z, pos, cfg.cell_bohr().data(), mbd_per, 0.83, 6.0,
-                    out.volume_ratios, mbd_per ? cfg.mbd_k_mesh : nullptr);
-            } else {
+                    throw std::runtime_error("GPW MBD: mbd_k_mesh requires a periodic cell "
+                                             "(!nonperiodic)");
+                out.e_disp = internal::mbd_rsscs_energy(Z, pos, cfg.cell_bohr().data(), mbd_per, 0.83, 6.0,
+                                                        out.volume_ratios, mbd_per ? cfg.mbd_k_mesh : nullptr);
+            }
+            else
+            {
                 constexpr double kRcutBohr = 50.0 * kDispersionAngstromInBohr;
                 out.e_disp =
-                    ts_pbe(Z, pos, cfg.cell_bohr().data(), periodic_cell_uks,
-                           kRcutBohr, 0.94, 20.0, out.volume_ratios)
+                    ts_pbe(Z, pos, cfg.cell_bohr().data(), periodic_cell_uks, kRcutBohr, 0.94, 20.0, out.volume_ratios)
                         .energy;
             }
             out.e_total += out.e_disp;
@@ -2704,60 +2565,49 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
     // One dual-spin KS build at (Pa_k, Pb_k): collocate ρ^σ → Poisson → spin
     // XC → V_eff^σ → local H^σ_k + energy terms for DIIS, OT and fixed-density
     // evaluation. Retain both fine-grid potentials in the same workspace.
-    auto build_uks_k_energy =
-        [&](const std::vector<CplxMatrix>& Pak,
-            const std::vector<CplxMatrix>& Pbk) -> double {
+    auto build_uks_k_energy = [&](const std::vector<CplxMatrix>& Pak, const std::vector<CplxMatrix>& Pbk) -> double {
         const std::vector<double> rho_a = collocate_rho_spin_k(Pak);
         const std::vector<double> rho_b = collocate_rho_spin_k(Pbk);
-        auto ks = internal::ks_grid_build_uks(
-            grid, rho_a, rho_b, n_ion, v_locsr, cfg.xc, /*nonperiodic=*/false,
-            cfg.vdw_df, cfg.vdw_df2, cfg.rvv10);
+        auto ks = internal::ks_grid_build_uks(grid, rho_a, rho_b, n_ion, v_locsr, cfg.xc, /*nonperiodic=*/false,
+                                              cfg.vdw_df, cfg.vdw_df2, cfg.rvv10);
         const double e_locgrid = ks.e_locgrid;
         const std::vector<double>& veff_a = ks.veff_a;
         const std::vector<double>& veff_b = ks.veff_b;
         std::vector<std::vector<double>> Vt_a, Vt_b;
-        if (use_mg) {
+        if (use_mg)
+        {
             Vt_a = mg_vt_stack(veff_a);
             Vt_b = mg_vt_stack(veff_b);
         }
         double e_kin = 0.0, e_nl = 0.0;
-        for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+        for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+        {
             const double wk = weights[static_cast<std::size_t>(ik)];
-            const CplxMatrix Va =
-                use_mg ? internal::phase_bloch_potential(
-                             nb, Vt_a, geometry.bloch_cell_phases[ik])
-                       : internal::integrate_potential_k(kbg, ik, veff_a);
-            const CplxMatrix Vb =
-                use_mg ? internal::phase_bloch_potential(
-                             nb, Vt_b, geometry.bloch_cell_phases[ik])
-                       : internal::integrate_potential_k(kbg, ik, veff_b);
-            const CplxMatrix H0 = T_k[static_cast<std::size_t>(ik)]
-                                  + Vnl_k[static_cast<std::size_t>(ik)];
+            const CplxMatrix Va = use_mg ? internal::phase_bloch_potential(nb, Vt_a, geometry.bloch_cell_phases[ik])
+                                         : internal::integrate_potential_k(kbg, ik, veff_a);
+            const CplxMatrix Vb = use_mg ? internal::phase_bloch_potential(nb, Vt_b, geometry.bloch_cell_phases[ik])
+                                         : internal::integrate_potential_k(kbg, ik, veff_b);
+            const CplxMatrix H0 = T_k[static_cast<std::size_t>(ik)] + Vnl_k[static_cast<std::size_t>(ik)];
             Ha_k[static_cast<std::size_t>(ik)] = H0 + Va;
             Hb_k[static_cast<std::size_t>(ik)] = H0 + Vb;
-            const CplxMatrix Ptot = Pak[static_cast<std::size_t>(ik)]
-                                    + Pbk[static_cast<std::size_t>(ik)];
+            const CplxMatrix Ptot = Pak[static_cast<std::size_t>(ik)] + Pbk[static_cast<std::size_t>(ik)];
             e_kin += wk * ctrace(Ptot, T_k[static_cast<std::size_t>(ik)]);
             e_nl += wk * ctrace(Ptot, Vnl_k[static_cast<std::size_t>(ik)]);
         }
 #ifdef ATV_HAS_MPI
-        if (layout.active) {
-            MPI_Allreduce(MPI_IN_PLACE, &e_kin, 1, MPI_DOUBLE, MPI_SUM,
-                          MPI_COMM_WORLD);
-            MPI_Allreduce(MPI_IN_PLACE, &e_nl, 1, MPI_DOUBLE, MPI_SUM,
-                          MPI_COMM_WORLD);
+        if (layout.active)
+        {
+            MPI_Allreduce(MPI_IN_PLACE, &e_kin, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+            MPI_Allreduce(MPI_IN_PLACE, &e_nl, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
         }
 #endif
         double e_dftu = 0.0;
-        if (do_dftu) {
-            e_dftu += internal::apply_dft_plus_u_k(
-                Ha_k, Pak, S_k, weights, layout.rank, layout.nprocs,
-                layout.active, ao_tags, z_of_atom, plus_u_slots, plus_u_z,
-                &Va_dftu);
-            e_dftu += internal::apply_dft_plus_u_k(
-                Hb_k, Pbk, S_k, weights, layout.rank, layout.nprocs,
-                layout.active, ao_tags, z_of_atom, plus_u_slots, plus_u_z,
-                &Vb_dftu);
+        if (do_dftu)
+        {
+            e_dftu += internal::apply_dft_plus_u_k(Ha_k, Pak, S_k, weights, layout.rank, layout.nprocs, layout.active,
+                                                   ao_tags, z_of_atom, plus_u_slots, plus_u_z, &Va_dftu);
+            e_dftu += internal::apply_dft_plus_u_k(Hb_k, Pbk, S_k, weights, layout.rank, layout.nprocs, layout.active,
+                                                   ao_tags, z_of_atom, plus_u_slots, plus_u_z, &Vb_dftu);
             have_V_dftu = true;
         }
         res.e_dftu = e_dftu;
@@ -2769,8 +2619,7 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
         ws.veff_a = std::move(ks.veff_a);
         ws.veff_b = std::move(ks.veff_b);
         ws.v_es = std::move(ks.v_es);
-        const double e_ks =
-            res.e_kinetic + res.e_loc_sr + res.e_es + res.e_xc + e_dftu;
+        const double e_ks = res.e_kinetic + res.e_loc_sr + res.e_es + res.e_xc + e_dftu;
         const double e_ent = use_smear ? (-degauss_ha * last_entropy) : 0.0;
         res.e_entropy = e_ent;
         res.e_fermi = use_smear ? last_mu : 0.0;
@@ -2784,24 +2633,21 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
     // supplied {P_k^α, P_k^β}; no diagonalization, no mixing, no orbital
     // update. Populates H_ks_k (α) / H_ks_k_beta (β) / S_k — the dual-spin
     // sibling of the multi-k RKS branch in run_gpw_scf_kpoints.
-    if (cfg.max_iter == 0) {
+    if (cfg.max_iter == 0)
+    {
         if (guess_Pa_k == nullptr || guess_Pb_k == nullptr)
-            throw std::invalid_argument(
-                "GPW k-UKS: max_iter==0 (fixed-density) requires the dual "
-                "guess_P_k / guess_P_k_beta densities");
+            throw std::invalid_argument("GPW k-UKS: max_iter==0 (fixed-density) requires the dual "
+                                        "guess_P_k / guess_P_k_beta densities");
         if (cfg.use_ot)
-            throw std::invalid_argument(
-                "GPW k-UKS: fixed-density eval is incompatible with use_ot");
+            throw std::invalid_argument("GPW k-UKS: fixed-density eval is incompatible with use_ot");
         if (use_smear)
-            throw std::invalid_argument(
-                "GPW k-UKS: fixed-density eval with metallic smearing is not "
-                "productized (fractional occupations need a diagonalization)");
+            throw std::invalid_argument("GPW k-UKS: fixed-density eval with metallic smearing is not "
+                                        "productized (fractional occupations need a diagonalization)");
         // Every rank holds the full dual {P_k^σ} (init loop fills local k).
-        for (int ik = 0; ik < nk; ++ik) {
-            Pa_k[static_cast<std::size_t>(ik)] =
-                CplxMatrix((*guess_Pa_k)[static_cast<std::size_t>(ik)]);
-            Pb_k[static_cast<std::size_t>(ik)] =
-                CplxMatrix((*guess_Pb_k)[static_cast<std::size_t>(ik)]);
+        for (int ik = 0; ik < nk; ++ik)
+        {
+            Pa_k[static_cast<std::size_t>(ik)] = CplxMatrix((*guess_Pa_k)[static_cast<std::size_t>(ik)]);
+            Pb_k[static_cast<std::size_t>(ik)] = CplxMatrix((*guess_Pb_k)[static_cast<std::size_t>(ik)]);
         }
         res.e_total = build_uks_k_energy(Pa_k, Pb_k);
         // Full H^σ_k on every rank from the shared dual V_eff.
@@ -2815,20 +2661,16 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
         res.k_weights.clear();
         res.k_frac.reserve(static_cast<std::size_t>(nk));
         res.k_weights.reserve(static_cast<std::size_t>(nk));
-        for (int ik = 0; ik < nk; ++ik) {
+        for (int ik = 0; ik < nk; ++ik)
+        {
             const auto& kp = kpts[static_cast<std::size_t>(ik)];
             res.k_frac.push_back({kp.frac[0], kp.frac[1], kp.frac[2]});
             res.k_weights.push_back(kp.weight);
-            res.H_ks_k[static_cast<std::size_t>(ik)] =
-                Ha_full[static_cast<std::size_t>(ik)];
-            res.H_ks_k_beta[static_cast<std::size_t>(ik)] =
-                Hb_full[static_cast<std::size_t>(ik)];
-            res.S_k[static_cast<std::size_t>(ik)] =
-                S_k[static_cast<std::size_t>(ik)];
-            res.P_k[static_cast<std::size_t>(ik)] =
-                Pa_k[static_cast<std::size_t>(ik)];
-            res.P_k_beta[static_cast<std::size_t>(ik)] =
-                Pb_k[static_cast<std::size_t>(ik)];
+            res.H_ks_k[static_cast<std::size_t>(ik)] = Ha_full[static_cast<std::size_t>(ik)];
+            res.H_ks_k_beta[static_cast<std::size_t>(ik)] = Hb_full[static_cast<std::size_t>(ik)];
+            res.S_k[static_cast<std::size_t>(ik)] = S_k[static_cast<std::size_t>(ik)];
+            res.P_k[static_cast<std::size_t>(ik)] = Pa_k[static_cast<std::size_t>(ik)];
+            res.P_k_beta[static_cast<std::size_t>(ik)] = Pb_k[static_cast<std::size_t>(ik)];
         }
         // Integer-occupation ⟨S²⟩ seed (same convention as the SCF exits).
         {
@@ -2850,27 +2692,24 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
     // minimize per (k, σ). Metallic smear with or without PLUS_U: joint
     // free-energy PR+ Armijo (build_uks_k_energy folds V_U / E_U when plus_u is
     // set). Same fixed point as multi-k UKS DIIS (+smear / +U / +U+smear).
-    if (cfg.use_ot) {
+    if (cfg.use_ot)
+    {
         constexpr double kOtGradTolK = 1e-5;
         // Active manifold: integer keeps n_a / n_b; smear uses full spectrum.
         const int n_act_a = use_smear ? m_min : n_a;
         const int n_act_b = use_smear ? m_min : n_b;
         if (use_smear && m_min < 1)
-            throw std::runtime_error(
-                "GPW k-UKS OT: n_active < 1 under metallic smearing");
+            throw std::runtime_error("GPW k-UKS OT: n_active < 1 under metallic smearing");
 
         std::vector<CplxMatrix> Cocc_a_k(static_cast<std::size_t>(nk));
         std::vector<CplxMatrix> Cocc_b_k(static_cast<std::size_t>(nk));
         // Per-k spinor occupations f ∈ [0,1]; integer path all 1 on occupied.
         std::vector<std::vector<double>> occ_a_k(
-            static_cast<std::size_t>(nk),
-            std::vector<double>(static_cast<std::size_t>(std::max(n_act_a, 0)),
-                                1.0));
+            static_cast<std::size_t>(nk), std::vector<double>(static_cast<std::size_t>(std::max(n_act_a, 0)), 1.0));
         std::vector<std::vector<double>> occ_b_k(
-            static_cast<std::size_t>(nk),
-            std::vector<double>(static_cast<std::size_t>(std::max(n_act_b, 0)),
-                                1.0));
-        if (!use_smear) {
+            static_cast<std::size_t>(nk), std::vector<double>(static_cast<std::size_t>(std::max(n_act_b, 0)), 1.0));
+        if (!use_smear)
+        {
             for (auto& o : occ_a_k)
                 o.assign(static_cast<std::size_t>(std::max(n_act_a, 0)), 1.0);
             for (auto& o : occ_b_k)
@@ -2890,79 +2729,73 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
         auto warm_from_guess = [&](const CplxMatrix& Pg, int n_occ_s, int ik) {
             if (n_occ_s < 1)
                 return CplxMatrix(xt::zeros<Cplx>({nb, 0}));
-            auto [n_occ_vals, Cnat] = internal::natural_orbitals_k(
-                Pg, S_k[static_cast<std::size_t>(ik)],
-                orth[static_cast<std::size_t>(ik)]);
+            auto [n_occ_vals, Cnat] =
+                internal::natural_orbitals_k(Pg, S_k[static_cast<std::size_t>(ik)], orth[static_cast<std::size_t>(ik)]);
             (void)n_occ_vals;
             const int m = static_cast<int>(Cnat.shape(1));
             if (m < n_occ_s)
-                throw std::runtime_error(
-                    "GPW k-UKS OT: natural-orbital warm start needs at "
-                    "least n_occ kept orthogonal directions (m="
-                    + std::to_string(m) + ", n_occ=" + std::to_string(n_occ_s)
-                    + ")");
+                throw std::runtime_error("GPW k-UKS OT: natural-orbital warm start needs at "
+                                         "least n_occ kept orthogonal directions (m=" +
+                                         std::to_string(m) + ", n_occ=" + std::to_string(n_occ_s) + ")");
             CplxMatrix Cw = xt::zeros<Cplx>({nb, n_occ_s});
-            for (int i = 0; i < n_occ_s; ++i) {
+            for (int i = 0; i < n_occ_s; ++i)
+            {
                 const int src = m - n_occ_s + i;
                 for (int mu = 0; mu < nb; ++mu)
                     Cw(mu, i) = Cnat(mu, src);
             }
-            return linalg::lowdin_orthonormalize_k(
-                Cw, S_k[static_cast<std::size_t>(ik)]);
+            return linalg::lowdin_orthonormalize_k(Cw, S_k[static_cast<std::size_t>(ik)]);
         };
         const bool warm_ot_uks = (guess_Pa_k != nullptr) && !use_smear;
 
-        for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
-            if (warm_ot_uks) {
-                Pa_k[static_cast<std::size_t>(ik)] =
-                    CplxMatrix((*guess_Pa_k)[static_cast<std::size_t>(ik)]);
-                Pb_k[static_cast<std::size_t>(ik)] =
-                    CplxMatrix((*guess_Pb_k)[static_cast<std::size_t>(ik)]);
-                Cocc_a_k[static_cast<std::size_t>(ik)] = warm_from_guess(
-                    Pa_k[static_cast<std::size_t>(ik)], n_act_a, ik);
-                Cocc_b_k[static_cast<std::size_t>(ik)] = warm_from_guess(
-                    Pb_k[static_cast<std::size_t>(ik)], n_act_b, ik);
+        for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+        {
+            if (warm_ot_uks)
+            {
+                Pa_k[static_cast<std::size_t>(ik)] = CplxMatrix((*guess_Pa_k)[static_cast<std::size_t>(ik)]);
+                Pb_k[static_cast<std::size_t>(ik)] = CplxMatrix((*guess_Pb_k)[static_cast<std::size_t>(ik)]);
+                Cocc_a_k[static_cast<std::size_t>(ik)] =
+                    warm_from_guess(Pa_k[static_cast<std::size_t>(ik)], n_act_a, ik);
+                Cocc_b_k[static_cast<std::size_t>(ik)] =
+                    warm_from_guess(Pb_k[static_cast<std::size_t>(ik)], n_act_b, ik);
                 continue;
             }
-            const CplxMatrix H0k = T_k[static_cast<std::size_t>(ik)]
-                                   + Vnl_k[static_cast<std::size_t>(ik)];
-            auto [eps0, C0k] = internal::diagonalize_k(
-                H0k, orth[static_cast<std::size_t>(ik)]);
+            const CplxMatrix H0k = T_k[static_cast<std::size_t>(ik)] + Vnl_k[static_cast<std::size_t>(ik)];
+            auto [eps0, C0k] = internal::diagonalize_k(H0k, orth[static_cast<std::size_t>(ik)]);
             (void)eps0;
             const auto& S = S_k[static_cast<std::size_t>(ik)];
-            if (n_act_a > 0) {
-                const int mcols =
-                    std::min(n_act_a, static_cast<int>(C0k.shape(1)));
+            if (n_act_a > 0)
+            {
+                const int mcols = std::min(n_act_a, static_cast<int>(C0k.shape(1)));
                 CplxMatrix Ca = xt::zeros<Cplx>({nb, n_act_a});
                 for (int mu = 0; mu < nb; ++mu)
                     for (int o = 0; o < mcols; ++o)
                         Ca(mu, o) = C0k(mu, o);
-                Cocc_a_k[static_cast<std::size_t>(ik)] =
-                    linalg::lowdin_orthonormalize_k(Ca, S);
-            } else {
-                Cocc_a_k[static_cast<std::size_t>(ik)] =
-                    xt::zeros<Cplx>({nb, 0});
+                Cocc_a_k[static_cast<std::size_t>(ik)] = linalg::lowdin_orthonormalize_k(Ca, S);
             }
-            if (n_act_b > 0) {
-                const int mcols =
-                    std::min(n_act_b, static_cast<int>(C0k.shape(1)));
+            else
+            {
+                Cocc_a_k[static_cast<std::size_t>(ik)] = xt::zeros<Cplx>({nb, 0});
+            }
+            if (n_act_b > 0)
+            {
+                const int mcols = std::min(n_act_b, static_cast<int>(C0k.shape(1)));
                 CplxMatrix Cb = xt::zeros<Cplx>({nb, n_act_b});
                 for (int mu = 0; mu < nb; ++mu)
                     for (int o = 0; o < mcols; ++o)
                         Cb(mu, o) = C0k(mu, o);
-                Cocc_b_k[static_cast<std::size_t>(ik)] =
-                    linalg::lowdin_orthonormalize_k(Cb, S);
-            } else {
-                Cocc_b_k[static_cast<std::size_t>(ik)] =
-                    xt::zeros<Cplx>({nb, 0});
+                Cocc_b_k[static_cast<std::size_t>(ik)] = linalg::lowdin_orthonormalize_k(Cb, S);
+            }
+            else
+            {
+                Cocc_b_k[static_cast<std::size_t>(ik)] = xt::zeros<Cplx>({nb, 0});
             }
             // Cold density: integer fill of seed n_a / n_b (smear re-fills).
             Pa_k[static_cast<std::size_t>(ik)] = density_spin(C0k, n_a);
             Pb_k[static_cast<std::size_t>(ik)] = density_spin(C0k, n_b);
         }
 
-        auto dens_from_cocc = [&](const CplxMatrix& C, int n_int,
-                                  const std::vector<double>& f) {
+        auto dens_from_cocc = [&](const CplxMatrix& C, int n_int, const std::vector<double>& f) {
             if (use_smear)
                 return internal::occupied_density_k(C, f);
             return density_spin(C, n_int);
@@ -2982,22 +2815,22 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
         auto refresh_occupations_uks = [&]() {
             if (!use_smear)
                 return;
-            std::vector<std::vector<double>> evals_a(
-                static_cast<std::size_t>(nk));
-            std::vector<std::vector<double>> evals_b(
-                static_cast<std::size_t>(nk));
-            auto canon = [&](CplxMatrix& C, const CplxMatrix& H,
-                             const CplxMatrix& S, int n_act,
+            std::vector<std::vector<double>> evals_a(static_cast<std::size_t>(nk));
+            std::vector<std::vector<double>> evals_b(static_cast<std::size_t>(nk));
+            auto canon = [&](CplxMatrix& C, const CplxMatrix& H, const CplxMatrix& S, int n_act,
                              std::vector<double>& evals_out) {
-                if (n_act < 1) {
+                if (n_act < 1)
+                {
                     evals_out.clear();
                     return;
                 }
                 CplxMatrix h = xt::zeros<Cplx>({n_act, n_act});
                 for (int i = 0; i < n_act; ++i)
-                    for (int j = 0; j < n_act; ++j) {
+                    for (int j = 0; j < n_act; ++j)
+                    {
                         Cplx s(0, 0);
-                        for (int mu = 0; mu < nb; ++mu) {
+                        for (int mu = 0; mu < nb; ++mu)
+                        {
                             Cplx hcv(0, 0);
                             for (int nu = 0; nu < nb; ++nu)
                                 hcv += H(mu, nu) * C(nu, j);
@@ -3010,7 +2843,8 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                 linalg::eigh_hermitian(h, eps, U);
                 CplxMatrix Cnew = xt::zeros<Cplx>({nb, n_act});
                 for (int mu = 0; mu < nb; ++mu)
-                    for (int o = 0; o < n_act; ++o) {
+                    for (int o = 0; o < n_act; ++o)
+                    {
                         Cplx s(0, 0);
                         for (int p = 0; p < n_act; ++p)
                             s += C(mu, p) * U(p, o);
@@ -3019,45 +2853,36 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                 C = linalg::lowdin_orthonormalize_k(Cnew, S);
                 evals_out = std::move(eps);
             };
-            for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
-                canon(Cocc_a_k[static_cast<std::size_t>(ik)],
-                      Ha_k[static_cast<std::size_t>(ik)],
-                      S_k[static_cast<std::size_t>(ik)], n_act_a,
-                      evals_a[static_cast<std::size_t>(ik)]);
-                canon(Cocc_b_k[static_cast<std::size_t>(ik)],
-                      Hb_k[static_cast<std::size_t>(ik)],
-                      S_k[static_cast<std::size_t>(ik)], n_act_b,
-                      evals_b[static_cast<std::size_t>(ik)]);
+            for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+            {
+                canon(Cocc_a_k[static_cast<std::size_t>(ik)], Ha_k[static_cast<std::size_t>(ik)],
+                      S_k[static_cast<std::size_t>(ik)], n_act_a, evals_a[static_cast<std::size_t>(ik)]);
+                canon(Cocc_b_k[static_cast<std::size_t>(ik)], Hb_k[static_cast<std::size_t>(ik)],
+                      S_k[static_cast<std::size_t>(ik)], n_act_b, evals_b[static_cast<std::size_t>(ik)]);
             }
 #ifdef ATV_HAS_MPI
-            if (layout.active) {
-                auto allgather_evals = [&](std::vector<std::vector<double>>&
-                                               evals,
-                                           int n_act) {
+            if (layout.active)
+            {
+                auto allgather_evals = [&](std::vector<std::vector<double>>& evals, int n_act) {
                     if (n_act < 1)
                         return;
-                    std::vector<double> pack(
-                        static_cast<std::size_t>(nk * n_act), 0.0);
+                    std::vector<double> pack(static_cast<std::size_t>(nk * n_act), 0.0);
                     std::vector<int> nband(static_cast<std::size_t>(nk), 0);
-                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                    {
                         const auto& ev = evals[static_cast<std::size_t>(ik)];
-                        nband[static_cast<std::size_t>(ik)] =
-                            static_cast<int>(ev.size());
+                        nband[static_cast<std::size_t>(ik)] = static_cast<int>(ev.size());
                         for (std::size_t b = 0; b < ev.size(); ++b)
-                            pack[static_cast<std::size_t>(ik * n_act) + b] =
-                                ev[b];
+                            pack[static_cast<std::size_t>(ik * n_act) + b] = ev[b];
                     }
-                    MPI_Allreduce(MPI_IN_PLACE, pack.data(), nk * n_act,
-                                  MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-                    MPI_Allreduce(MPI_IN_PLACE, nband.data(), nk, MPI_INT,
-                                  MPI_SUM, MPI_COMM_WORLD);
-                    for (int ik = 0; ik < nk; ++ik) {
+                    MPI_Allreduce(MPI_IN_PLACE, pack.data(), nk * n_act, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+                    MPI_Allreduce(MPI_IN_PLACE, nband.data(), nk, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+                    for (int ik = 0; ik < nk; ++ik)
+                    {
                         const int m = nband[static_cast<std::size_t>(ik)];
-                        evals[static_cast<std::size_t>(ik)].resize(
-                            static_cast<std::size_t>(m));
+                        evals[static_cast<std::size_t>(ik)].resize(static_cast<std::size_t>(m));
                         for (int b = 0; b < m; ++b)
-                            evals[static_cast<std::size_t>(
-                                ik)][static_cast<std::size_t>(b)] =
+                            evals[static_cast<std::size_t>(ik)][static_cast<std::size_t>(b)] =
                                 pack[static_cast<std::size_t>(ik * n_act + b)];
                     }
                 };
@@ -3065,34 +2890,30 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                 allgather_evals(evals_b, n_act_b);
             }
 #endif
-            auto filled = fill_metallic_uks(evals_a, evals_b, last_mu,
-                                            last_n_elec, last_entropy);
-            for (int ik = 0; ik < nk; ++ik) {
-                occ_a_k[static_cast<std::size_t>(ik)] =
-                    std::move(filled.first[static_cast<std::size_t>(ik)]);
-                occ_b_k[static_cast<std::size_t>(ik)] =
-                    std::move(filled.second[static_cast<std::size_t>(ik)]);
-                occ_a_k[static_cast<std::size_t>(ik)].resize(
-                    static_cast<std::size_t>(std::max(n_act_a, 0)), 0.0);
-                occ_b_k[static_cast<std::size_t>(ik)].resize(
-                    static_cast<std::size_t>(std::max(n_act_b, 0)), 0.0);
+            auto filled = fill_metallic_uks(evals_a, evals_b, last_mu, last_n_elec, last_entropy);
+            for (int ik = 0; ik < nk; ++ik)
+            {
+                occ_a_k[static_cast<std::size_t>(ik)] = std::move(filled.first[static_cast<std::size_t>(ik)]);
+                occ_b_k[static_cast<std::size_t>(ik)] = std::move(filled.second[static_cast<std::size_t>(ik)]);
+                occ_a_k[static_cast<std::size_t>(ik)].resize(static_cast<std::size_t>(std::max(n_act_a, 0)), 0.0);
+                occ_b_k[static_cast<std::size_t>(ik)].resize(static_cast<std::size_t>(std::max(n_act_b, 0)), 0.0);
             }
         };
 
         // ── OUTER_SCF + fixed-H OT for multi-k UKS OT+DFT+U (integer) ────
         // Metallic U+smear rides the free-energy PR+ path below (same as RKS
         // OT+U+smear): OUTER_SCF freezes occupations and stalls under FD.
-        if (do_dftu && !use_smear) {
+        if (do_dftu && !use_smear)
+        {
             constexpr double kInnerTol = 1e-7;
             constexpr int kInnerMax = 80;
             double e_total = 0;
             ot_stage_drive(
                 [&](int outer) -> OtResidual {
-                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
-                        Pa_k[static_cast<std::size_t>(ik)] = density_spin(
-                            Cocc_a_k[static_cast<std::size_t>(ik)], n_a);
-                        Pb_k[static_cast<std::size_t>(ik)] = density_spin(
-                            Cocc_b_k[static_cast<std::size_t>(ik)], n_b);
+                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                    {
+                        Pa_k[static_cast<std::size_t>(ik)] = density_spin(Cocc_a_k[static_cast<std::size_t>(ik)], n_a);
+                        Pb_k[static_cast<std::size_t>(ik)] = density_spin(Cocc_b_k[static_cast<std::size_t>(ik)], n_b);
                     }
                     e_total = build_uks_k_energy(Pa_k, Pb_k);
                     res.iters = outer + 1;
@@ -3103,44 +2924,42 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                                      "[gpw k-UKS OT+U outer %2d] E=%.8f  "
                                      "U=%.4f  dE=%.2e "
                                      "(nk=%d Na=%d Nb=%d)\n",
-                                     outer, e_total, res.e_dftu,
-                                     std::abs(e_total - e_prev), nk, n_a, n_b);
+                                     outer, e_total, res.e_dftu, std::abs(e_total - e_prev), nk, n_a, n_b);
 
                     // The inner solves have their own limit; the energy decides.
-                    return {std::abs(e_total - e_prev),
-                            std::numeric_limits<double>::infinity()};
+                    return {std::abs(e_total - e_prev), std::numeric_limits<double>::infinity()};
                 },
                 [&](int outer) -> bool {
                     e_prev = e_total;
 
                     // Inner: fixed-H OT → occupied eigenspace of current H_k^σ.
-                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                    {
                         const auto& S = S_k[static_cast<std::size_t>(ik)];
                         const auto& T = T_k[static_cast<std::size_t>(ik)];
-                        if (n_a > 0) {
-                            const auto ot = internal::ot_minimize_fixed_k(
-                                Ha_k[static_cast<std::size_t>(ik)], S, T,
-                                Cocc_a_k[static_cast<std::size_t>(ik)],
-                                kInnerTol, kInnerMax);
+                        if (n_a > 0)
+                        {
+                            const auto ot = internal::ot_minimize_fixed_k(Ha_k[static_cast<std::size_t>(ik)], S, T,
+                                                                          Cocc_a_k[static_cast<std::size_t>(ik)],
+                                                                          kInnerTol, kInnerMax);
                             Cocc_a_k[static_cast<std::size_t>(ik)] = ot.C;
-                            Pa_k[static_cast<std::size_t>(ik)] =
-                                density_spin(ot.C, n_a);
+                            Pa_k[static_cast<std::size_t>(ik)] = density_spin(ot.C, n_a);
                         }
-                        if (n_b > 0) {
-                            const auto ot = internal::ot_minimize_fixed_k(
-                                Hb_k[static_cast<std::size_t>(ik)], S, T,
-                                Cocc_b_k[static_cast<std::size_t>(ik)],
-                                kInnerTol, kInnerMax);
+                        if (n_b > 0)
+                        {
+                            const auto ot = internal::ot_minimize_fixed_k(Hb_k[static_cast<std::size_t>(ik)], S, T,
+                                                                          Cocc_b_k[static_cast<std::size_t>(ik)],
+                                                                          kInnerTol, kInnerMax);
                             Cocc_b_k[static_cast<std::size_t>(ik)] = ot.C;
-                            Pb_k[static_cast<std::size_t>(ik)] =
-                                density_spin(ot.C, n_b);
+                            Pb_k[static_cast<std::size_t>(ik)] = density_spin(ot.C, n_b);
                         }
                     }
 
                     return false;
                 },
                 cfg.max_iter, res);
-            if (!ws.veff_a.empty()) {
+            if (!ws.veff_a.empty())
+            {
                 auto [Ha_full, Hb_full] = rebuild_all_H();
                 store_k_payload(Ha_full, Hb_full);
             }
@@ -3177,31 +2996,34 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                 // Integer: one ρ→H (refresh_occupations_uks is a no-op without
                 // smear). Metallic: H → fill f → rebuild P → H; skip the first
                 // when H already matches dens(C,f_old) from the previous accept.
-                for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
-                    Pa_k[static_cast<std::size_t>(ik)] = dens_from_cocc(
-                        Cocc_a_k[static_cast<std::size_t>(ik)], n_a,
-                        occ_a_k[static_cast<std::size_t>(ik)]);
-                    Pb_k[static_cast<std::size_t>(ik)] = dens_from_cocc(
-                        Cocc_b_k[static_cast<std::size_t>(ik)], n_b,
-                        occ_b_k[static_cast<std::size_t>(ik)]);
+                for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                {
+                    Pa_k[static_cast<std::size_t>(ik)] = dens_from_cocc(Cocc_a_k[static_cast<std::size_t>(ik)], n_a,
+                                                                        occ_a_k[static_cast<std::size_t>(ik)]);
+                    Pb_k[static_cast<std::size_t>(ik)] = dens_from_cocc(Cocc_b_k[static_cast<std::size_t>(ik)], n_b,
+                                                                        occ_b_k[static_cast<std::size_t>(ik)]);
                 }
                 e_total = 0.0;
-                if (use_smear) {
+                if (use_smear)
+                {
                     if (!h_matches_manifold)
                         (void)build_uks_k_energy(Pa_k, Pb_k);
                     refresh_occupations_uks();
-                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
-                        Pa_k[static_cast<std::size_t>(ik)] = dens_from_cocc(
-                            Cocc_a_k[static_cast<std::size_t>(ik)], n_a,
-                            occ_a_k[static_cast<std::size_t>(ik)]);
-                        Pb_k[static_cast<std::size_t>(ik)] = dens_from_cocc(
-                            Cocc_b_k[static_cast<std::size_t>(ik)], n_b,
-                            occ_b_k[static_cast<std::size_t>(ik)]);
+                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                    {
+                        Pa_k[static_cast<std::size_t>(ik)] = dens_from_cocc(Cocc_a_k[static_cast<std::size_t>(ik)], n_a,
+                                                                            occ_a_k[static_cast<std::size_t>(ik)]);
+                        Pb_k[static_cast<std::size_t>(ik)] = dens_from_cocc(Cocc_b_k[static_cast<std::size_t>(ik)], n_b,
+                                                                            occ_b_k[static_cast<std::size_t>(ik)]);
                     }
                     e_total = build_uks_k_energy(Pa_k, Pb_k);
-                } else if (!h_matches_manifold) {
+                }
+                else if (!h_matches_manifold)
+                {
                     e_total = build_uks_k_energy(Pa_k, Pb_k);
-                } else {
+                }
+                else
+                {
                     e_total = res.e_total; // carried from accepted Armijo trial
                 }
                 h_matches_manifold = true;
@@ -3213,144 +3035,123 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                 g_b_k = std::vector<CplxMatrix>(static_cast<std::size_t>(nk));
                 pz_a_k = std::vector<CplxMatrix>(static_cast<std::size_t>(nk));
                 pz_b_k = std::vector<CplxMatrix>(static_cast<std::size_t>(nk));
-                for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+                for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                {
                     const auto& S = S_k[static_cast<std::size_t>(ik)];
-                    if (n_act_a > 0) {
+                    if (n_act_a > 0)
+                    {
                         const auto& Ha = Ha_k[static_cast<std::size_t>(ik)];
                         const auto& Ca = Cocc_a_k[static_cast<std::size_t>(ik)];
                         const CplxMatrix g =
-                            use_smear
-                                ? linalg::band_gradient_k(
-                                      Ha, S, Ca,
-                                      occ_a_k[static_cast<std::size_t>(ik)])
-                                : linalg::band_gradient_k(Ha, S, Ca, 1.0);
+                            use_smear ? linalg::band_gradient_k(Ha, S, Ca, occ_a_k[static_cast<std::size_t>(ik)])
+                                      : linalg::band_gradient_k(Ha, S, Ca, 1.0);
                         for (const Cplx v : g)
                             gnorm = std::max(gnorm, std::abs(v));
                         const internal::OtPrecondSingleInverseK pre(Ha, S, Ca);
-                        pz_a_k[static_cast<std::size_t>(ik)] =
-                            linalg::s_tangent_k(Ca, S, pre.apply(g));
+                        pz_a_k[static_cast<std::size_t>(ik)] = linalg::s_tangent_k(Ca, S, pre.apply(g));
                         g_a_k[static_cast<std::size_t>(ik)] = g;
-                    } else {
-                        g_a_k[static_cast<std::size_t>(ik)] =
-                            xt::zeros<Cplx>({nb, 0});
-                        pz_a_k[static_cast<std::size_t>(ik)] =
-                            xt::zeros<Cplx>({nb, 0});
                     }
-                    if (n_act_b > 0) {
+                    else
+                    {
+                        g_a_k[static_cast<std::size_t>(ik)] = xt::zeros<Cplx>({nb, 0});
+                        pz_a_k[static_cast<std::size_t>(ik)] = xt::zeros<Cplx>({nb, 0});
+                    }
+                    if (n_act_b > 0)
+                    {
                         const auto& Hb = Hb_k[static_cast<std::size_t>(ik)];
                         const auto& Cb = Cocc_b_k[static_cast<std::size_t>(ik)];
                         const CplxMatrix g =
-                            use_smear
-                                ? linalg::band_gradient_k(
-                                      Hb, S, Cb,
-                                      occ_b_k[static_cast<std::size_t>(ik)])
-                                : linalg::band_gradient_k(Hb, S, Cb, 1.0);
+                            use_smear ? linalg::band_gradient_k(Hb, S, Cb, occ_b_k[static_cast<std::size_t>(ik)])
+                                      : linalg::band_gradient_k(Hb, S, Cb, 1.0);
                         for (const Cplx v : g)
                             gnorm = std::max(gnorm, std::abs(v));
                         const internal::OtPrecondSingleInverseK pre(Hb, S, Cb);
-                        pz_b_k[static_cast<std::size_t>(ik)] =
-                            linalg::s_tangent_k(Cb, S, pre.apply(g));
+                        pz_b_k[static_cast<std::size_t>(ik)] = linalg::s_tangent_k(Cb, S, pre.apply(g));
                         g_b_k[static_cast<std::size_t>(ik)] = g;
-                    } else {
-                        g_b_k[static_cast<std::size_t>(ik)] =
-                            xt::zeros<Cplx>({nb, 0});
-                        pz_b_k[static_cast<std::size_t>(ik)] =
-                            xt::zeros<Cplx>({nb, 0});
+                    }
+                    else
+                    {
+                        g_b_k[static_cast<std::size_t>(ik)] = xt::zeros<Cplx>({nb, 0});
+                        pz_b_k[static_cast<std::size_t>(ik)] = xt::zeros<Cplx>({nb, 0});
                     }
                 }
 #ifdef ATV_HAS_MPI
-                if (layout.active) {
+                if (layout.active)
+                {
                     double gglob = gnorm;
-                    MPI_Allreduce(&gnorm, &gglob, 1, MPI_DOUBLE, MPI_MAX,
-                                  MPI_COMM_WORLD);
+                    MPI_Allreduce(&gnorm, &gglob, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
                     gnorm = gglob;
                 }
 #endif
-                if (std::getenv("ATV_GPW_TRACE") && layout.rank == 0) {
+                if (std::getenv("ATV_GPW_TRACE") && layout.rank == 0)
+                {
                     if (use_smear)
-                        std::fprintf(
-                            stderr,
-                            "[gpw k-UKS OT %2d] F=%.8f  T=%.4f loc=%.4f "
-                            "es=%.4f xc=%.4f  dE=%.2e gnorm=%.2e mu=%.6f "
-                            "Ne=%.6f (nk=%d n_act=%d/%d)\n",
-                            iter, e_total, res.e_kinetic, res.e_loc_sr,
-                            res.e_es, res.e_xc, std::abs(e_total - e_prev_ot),
-                            gnorm, last_mu, last_n_elec, nk, n_act_a, n_act_b);
+                        std::fprintf(stderr,
+                                     "[gpw k-UKS OT %2d] F=%.8f  T=%.4f loc=%.4f "
+                                     "es=%.4f xc=%.4f  dE=%.2e gnorm=%.2e mu=%.6f "
+                                     "Ne=%.6f (nk=%d n_act=%d/%d)\n",
+                                     iter, e_total, res.e_kinetic, res.e_loc_sr, res.e_es, res.e_xc,
+                                     std::abs(e_total - e_prev_ot), gnorm, last_mu, last_n_elec, nk, n_act_a, n_act_b);
                     else
-                        std::fprintf(
-                            stderr,
-                            "[gpw k-UKS OT %2d] E=%.8f  T=%.4f loc=%.4f "
-                            "es=%.4f xc=%.4f  dE=%.2e gnorm=%.2e "
-                            "(nk=%d Na=%d Nb=%d)\n",
-                            iter, e_total, res.e_kinetic, res.e_loc_sr,
-                            res.e_es, res.e_xc, std::abs(e_total - e_prev_ot),
-                            gnorm, nk, n_a, n_b);
+                        std::fprintf(stderr,
+                                     "[gpw k-UKS OT %2d] E=%.8f  T=%.4f loc=%.4f "
+                                     "es=%.4f xc=%.4f  dE=%.2e gnorm=%.2e "
+                                     "(nk=%d Na=%d Nb=%d)\n",
+                                     iter, e_total, res.e_kinetic, res.e_loc_sr, res.e_es, res.e_xc,
+                                     std::abs(e_total - e_prev_ot), gnorm, nk, n_a, n_b);
                 }
 
                 // Metallic / PLUS_U softens g — accept energy plateau with soft
                 // gtol (same policy as multi-k RKS OT+U+smear).
-                const double gtol = (use_smear || do_dftu)
-                                        ? std::max(kOtGradTolK, 5e-4)
-                                        : kOtGradTolK;
+                const double gtol = (use_smear || do_dftu) ? std::max(kOtGradTolK, 5e-4) : kOtGradTolK;
                 // Energy plateau fallback for metals / OT+U+smear.
                 const bool energy_only = (use_smear || do_dftu) && iter > 15;
-                return {gnorm, energy_only
-                                   ? std::numeric_limits<double>::infinity()
-                                   : gtol};
+                return {gnorm, energy_only ? std::numeric_limits<double>::infinity() : gtol};
             },
             [&](int iter) -> bool {
                 e_prev_ot = e_total;
 
                 // Joint Polak–Ribière+ over all (k, σ).
                 double num = 0.0, den = 0.0;
-                for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+                for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                {
                     const double wk = weights[static_cast<std::size_t>(ik)];
-                    if (n_act_a > 0) {
+                    if (n_act_a > 0)
+                    {
                         const auto& g = g_a_k[static_cast<std::size_t>(ik)];
                         const auto& pz = pz_a_k[static_cast<std::size_t>(ik)];
                         den += wk * frob_k(g, pz);
                         if (have_prev)
-                            num +=
-                                wk
-                                * frob_k(
-                                    g,
-                                    pz
-                                        - pz_a_prev_k[static_cast<std::size_t>(
-                                            ik)]);
+                            num += wk * frob_k(g, pz - pz_a_prev_k[static_cast<std::size_t>(ik)]);
                     }
-                    if (n_act_b > 0) {
+                    if (n_act_b > 0)
+                    {
                         const auto& g = g_b_k[static_cast<std::size_t>(ik)];
                         const auto& pz = pz_b_k[static_cast<std::size_t>(ik)];
                         den += wk * frob_k(g, pz);
                         if (have_prev)
-                            num +=
-                                wk
-                                * frob_k(
-                                    g,
-                                    pz
-                                        - pz_b_prev_k[static_cast<std::size_t>(
-                                            ik)]);
+                            num += wk * frob_k(g, pz - pz_b_prev_k[static_cast<std::size_t>(ik)]);
                     }
                 }
 #ifdef ATV_HAS_MPI
-                if (layout.active) {
+                if (layout.active)
+                {
                     double pack[2] = {num, den};
-                    MPI_Allreduce(MPI_IN_PLACE, pack, 2, MPI_DOUBLE, MPI_SUM,
-                                  MPI_COMM_WORLD);
+                    MPI_Allreduce(MPI_IN_PLACE, pack, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
                     num = pack[0];
                     den = pack[1];
                 }
 #endif
-                const double beta = (!have_prev || !(denom_prev > 0.0))
-                                        ? 0.0
-                                        : std::max(0.0, num / denom_prev);
+                const double beta = (!have_prev || !(denom_prev > 0.0)) ? 0.0 : std::max(0.0, num / denom_prev);
                 denom_prev = (den > 1e-300) ? den : 1.0;
 
                 double slope_dot = 0.0;
-                for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+                for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                {
                     const auto& S = S_k[static_cast<std::size_t>(ik)];
                     const double wk = weights[static_cast<std::size_t>(ik)];
-                    if (n_act_a > 0) {
+                    if (n_act_a > 0)
+                    {
                         const auto& Ca = Cocc_a_k[static_cast<std::size_t>(ik)];
                         const auto& g = g_a_k[static_cast<std::size_t>(ik)];
                         const auto& pz = pz_a_k[static_cast<std::size_t>(ik)];
@@ -3358,27 +3159,24 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                         if (!have_prev)
                             d = -pz;
                         else
-                            d = linalg::s_tangent_k(
-                                Ca, S,
-                                -pz
-                                    + beta
-                                          * d_a_k[static_cast<std::size_t>(
-                                              ik)]);
+                            d = linalg::s_tangent_k(Ca, S, -pz + beta * d_a_k[static_cast<std::size_t>(ik)]);
                         double sl = frob_k(g, d);
-                        if (sl >= 0.0) {
+                        if (sl >= 0.0)
+                        {
                             d = -pz;
                             sl = frob_k(g, d);
                         }
                         d_a_k[static_cast<std::size_t>(ik)] = d;
                         pz_a_prev_k[static_cast<std::size_t>(ik)] = pz;
                         slope_dot += wk * sl;
-                    } else {
-                        d_a_k[static_cast<std::size_t>(ik)] =
-                            xt::zeros<Cplx>({nb, 0});
-                        pz_a_prev_k[static_cast<std::size_t>(ik)] =
-                            xt::zeros<Cplx>({nb, 0});
                     }
-                    if (n_act_b > 0) {
+                    else
+                    {
+                        d_a_k[static_cast<std::size_t>(ik)] = xt::zeros<Cplx>({nb, 0});
+                        pz_a_prev_k[static_cast<std::size_t>(ik)] = xt::zeros<Cplx>({nb, 0});
+                    }
+                    if (n_act_b > 0)
+                    {
                         const auto& Cb = Cocc_b_k[static_cast<std::size_t>(ik)];
                         const auto& g = g_b_k[static_cast<std::size_t>(ik)];
                         const auto& pz = pz_b_k[static_cast<std::size_t>(ik)];
@@ -3386,49 +3184,44 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                         if (!have_prev)
                             d = -pz;
                         else
-                            d = linalg::s_tangent_k(
-                                Cb, S,
-                                -pz
-                                    + beta
-                                          * d_b_k[static_cast<std::size_t>(
-                                              ik)]);
+                            d = linalg::s_tangent_k(Cb, S, -pz + beta * d_b_k[static_cast<std::size_t>(ik)]);
                         double sl = frob_k(g, d);
-                        if (sl >= 0.0) {
+                        if (sl >= 0.0)
+                        {
                             d = -pz;
                             sl = frob_k(g, d);
                         }
                         d_b_k[static_cast<std::size_t>(ik)] = d;
                         pz_b_prev_k[static_cast<std::size_t>(ik)] = pz;
                         slope_dot += wk * sl;
-                    } else {
-                        d_b_k[static_cast<std::size_t>(ik)] =
-                            xt::zeros<Cplx>({nb, 0});
-                        pz_b_prev_k[static_cast<std::size_t>(ik)] =
-                            xt::zeros<Cplx>({nb, 0});
+                    }
+                    else
+                    {
+                        d_b_k[static_cast<std::size_t>(ik)] = xt::zeros<Cplx>({nb, 0});
+                        pz_b_prev_k[static_cast<std::size_t>(ik)] = xt::zeros<Cplx>({nb, 0});
                     }
                 }
 #ifdef ATV_HAS_MPI
                 if (layout.active)
-                    MPI_Allreduce(MPI_IN_PLACE, &slope_dot, 1, MPI_DOUBLE,
-                                  MPI_SUM, MPI_COMM_WORLD);
+                    MPI_Allreduce(MPI_IN_PLACE, &slope_dot, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
 #endif
                 have_prev = true;
 
                 // Frozen-H band parabola weighted by f_σ (integer: f=1).
-                auto band_spin = [&](const CplxMatrix& H, const CplxMatrix& Cc,
-                                     const std::vector<double>& f, int n_int) {
+                auto band_spin = [&](const CplxMatrix& H, const CplxMatrix& Cc, const std::vector<double>& f,
+                                     int n_int) {
                     const int no = static_cast<int>(Cc.shape(1));
                     double s = 0.0;
-                    for (int o = 0; o < no; ++o) {
+                    for (int o = 0; o < no; ++o)
+                    {
                         const double fo =
-                            use_smear ? ((o < static_cast<int>(f.size()))
-                                             ? f[static_cast<std::size_t>(o)]
-                                             : 0.0)
+                            use_smear ? ((o < static_cast<int>(f.size())) ? f[static_cast<std::size_t>(o)] : 0.0)
                                       : ((o < n_int) ? 1.0 : 0.0);
                         if (!(fo > 1e-14))
                             continue;
                         double eorb = 0.0;
-                        for (int mu = 0; mu < nb; ++mu) {
+                        for (int mu = 0; mu < nb; ++mu)
+                        {
                             Cplx hcv(0, 0);
                             for (int nu = 0; nu < nb; ++nu)
                                 hcv += H(mu, nu) * Cc(nu, o);
@@ -3439,37 +3232,34 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                     return s;
                 };
                 double Eb0 = 0.0, Ebt = 0.0;
-                for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+                for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                {
                     const double wk = weights[static_cast<std::size_t>(ik)];
                     const auto& S = S_k[static_cast<std::size_t>(ik)];
-                    if (n_act_a > 0) {
+                    if (n_act_a > 0)
+                    {
                         const auto& Ha = Ha_k[static_cast<std::size_t>(ik)];
                         const auto& Ca = Cocc_a_k[static_cast<std::size_t>(ik)];
                         const auto& da = d_a_k[static_cast<std::size_t>(ik)];
                         const auto& fa = occ_a_k[static_cast<std::size_t>(ik)];
                         Eb0 += wk * band_spin(Ha, Ca, fa, n_a);
-                        Ebt += wk
-                               * band_spin(
-                                   Ha, internal::ot_parameterize_k(Ca, da, S),
-                                   fa, n_a);
+                        Ebt += wk * band_spin(Ha, internal::ot_parameterize_k(Ca, da, S), fa, n_a);
                     }
-                    if (n_act_b > 0) {
+                    if (n_act_b > 0)
+                    {
                         const auto& Hb = Hb_k[static_cast<std::size_t>(ik)];
                         const auto& Cb = Cocc_b_k[static_cast<std::size_t>(ik)];
                         const auto& db = d_b_k[static_cast<std::size_t>(ik)];
                         const auto& fb = occ_b_k[static_cast<std::size_t>(ik)];
                         Eb0 += wk * band_spin(Hb, Cb, fb, n_b);
-                        Ebt += wk
-                               * band_spin(
-                                   Hb, internal::ot_parameterize_k(Cb, db, S),
-                                   fb, n_b);
+                        Ebt += wk * band_spin(Hb, internal::ot_parameterize_k(Cb, db, S), fb, n_b);
                     }
                 }
 #ifdef ATV_HAS_MPI
-                if (layout.active) {
+                if (layout.active)
+                {
                     double pack[2] = {Eb0, Ebt};
-                    MPI_Allreduce(MPI_IN_PLACE, pack, 2, MPI_DOUBLE, MPI_SUM,
-                                  MPI_COMM_WORLD);
+                    MPI_Allreduce(MPI_IN_PLACE, pack, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
                     Eb0 = pack[0];
                     Ebt = pack[1];
                 }
@@ -3484,81 +3274,78 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                 auto trial_energy = [&](double a) {
                     std::vector<CplxMatrix> Pat(static_cast<std::size_t>(nk));
                     std::vector<CplxMatrix> Pbt(static_cast<std::size_t>(nk));
-                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                    {
                         const auto& S = S_k[static_cast<std::size_t>(ik)];
-                        if (n_act_a > 0) {
-                            CplxMatrix Cnew = internal::ot_parameterize_k(
-                                Cocc_a_k[static_cast<std::size_t>(ik)],
-                                a * d_a_k[static_cast<std::size_t>(ik)], S);
+                        if (n_act_a > 0)
+                        {
+                            CplxMatrix Cnew = internal::ot_parameterize_k(Cocc_a_k[static_cast<std::size_t>(ik)],
+                                                                          a * d_a_k[static_cast<std::size_t>(ik)], S);
                             Cnew = linalg::lowdin_orthonormalize_k(Cnew, S);
-                            Pat[static_cast<std::size_t>(ik)] = dens_from_cocc(
-                                Cnew, n_a,
-                                occ_a_k[static_cast<std::size_t>(ik)]);
-                        } else {
                             Pat[static_cast<std::size_t>(ik)] =
-                                xt::zeros<Cplx>({nb, nb});
+                                dens_from_cocc(Cnew, n_a, occ_a_k[static_cast<std::size_t>(ik)]);
                         }
-                        if (n_act_b > 0) {
-                            CplxMatrix Cnew = internal::ot_parameterize_k(
-                                Cocc_b_k[static_cast<std::size_t>(ik)],
-                                a * d_b_k[static_cast<std::size_t>(ik)], S);
+                        else
+                        {
+                            Pat[static_cast<std::size_t>(ik)] = xt::zeros<Cplx>({nb, nb});
+                        }
+                        if (n_act_b > 0)
+                        {
+                            CplxMatrix Cnew = internal::ot_parameterize_k(Cocc_b_k[static_cast<std::size_t>(ik)],
+                                                                          a * d_b_k[static_cast<std::size_t>(ik)], S);
                             Cnew = linalg::lowdin_orthonormalize_k(Cnew, S);
-                            Pbt[static_cast<std::size_t>(ik)] = dens_from_cocc(
-                                Cnew, n_b,
-                                occ_b_k[static_cast<std::size_t>(ik)]);
-                        } else {
                             Pbt[static_cast<std::size_t>(ik)] =
-                                xt::zeros<Cplx>({nb, nb});
+                                dens_from_cocc(Cnew, n_b, occ_b_k[static_cast<std::size_t>(ik)]);
+                        }
+                        else
+                        {
+                            Pbt[static_cast<std::size_t>(ik)] = xt::zeros<Cplx>({nb, nb});
                         }
                     }
                     return build_uks_k_energy(Pat, Pbt);
                 };
 
-                for (int bt = 0; bt < 50; ++bt) {
+                for (int bt = 0; bt < 50; ++bt)
+                {
                     const double et = trial_energy(alpha);
-                    if (et <= e_total + c1 * alpha * slope_dot || bt == 49) {
+                    if (et <= e_total + c1 * alpha * slope_dot || bt == 49)
+                    {
                         e_total = et;
                         res.e_total = et;
                         break;
                     }
                     const double denom = et - e_total - slope_dot * alpha;
-                    const double a_q =
-                        (denom > 1e-300)
-                            ? -slope_dot * alpha * alpha / (2.0 * denom)
-                            : 0.5 * alpha;
+                    const double a_q = (denom > 1e-300) ? -slope_dot * alpha * alpha / (2.0 * denom) : 0.5 * alpha;
                     alpha = std::min(std::max(a_q, 0.1 * alpha), 0.5 * alpha);
                 }
-                for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+                for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                {
                     const auto& S = S_k[static_cast<std::size_t>(ik)];
-                    if (n_act_a > 0) {
+                    if (n_act_a > 0)
+                    {
                         auto& Ca = Cocc_a_k[static_cast<std::size_t>(ik)];
                         Ca = linalg::lowdin_orthonormalize_k(
-                            internal::ot_parameterize_k(
-                                Ca, alpha * d_a_k[static_cast<std::size_t>(ik)],
-                                S),
-                            S);
-                        Pa_k[static_cast<std::size_t>(ik)] = dens_from_cocc(
-                            Ca, n_a, occ_a_k[static_cast<std::size_t>(ik)]);
+                            internal::ot_parameterize_k(Ca, alpha * d_a_k[static_cast<std::size_t>(ik)], S), S);
+                        Pa_k[static_cast<std::size_t>(ik)] =
+                            dens_from_cocc(Ca, n_a, occ_a_k[static_cast<std::size_t>(ik)]);
                     }
-                    if (n_act_b > 0) {
+                    if (n_act_b > 0)
+                    {
                         auto& Cb = Cocc_b_k[static_cast<std::size_t>(ik)];
                         Cb = linalg::lowdin_orthonormalize_k(
-                            internal::ot_parameterize_k(
-                                Cb, alpha * d_b_k[static_cast<std::size_t>(ik)],
-                                S),
-                            S);
-                        Pb_k[static_cast<std::size_t>(ik)] = dens_from_cocc(
-                            Cb, n_b, occ_b_k[static_cast<std::size_t>(ik)]);
+                            internal::ot_parameterize_k(Cb, alpha * d_b_k[static_cast<std::size_t>(ik)], S), S);
+                        Pb_k[static_cast<std::size_t>(ik)] =
+                            dens_from_cocc(Cb, n_b, occ_b_k[static_cast<std::size_t>(ik)]);
                     }
                 }
-                h_matches_manifold =
-                    true; // next outer skips integer KS rebuild
+                h_matches_manifold = true; // next outer skips integer KS rebuild
 
                 return false;
             },
             cfg.max_iter, res);
         // Budget exhausted: workspace potentials from final trial.
-        if (!ws.veff_a.empty()) {
+        if (!ws.veff_a.empty())
+        {
             auto [Ha_full, Hb_full] = rebuild_all_H();
             store_k_payload(Ha_full, Hb_full);
         }
@@ -3574,18 +3361,12 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
     }
 
     // Multi-k UKS DIIS / linear-mix — Driver stages (gpw::Phase).
-    auto err_a_k =
-        std::make_shared<std::vector<CplxMatrix>>(static_cast<std::size_t>(nk));
-    auto err_b_k =
-        std::make_shared<std::vector<CplxMatrix>>(static_cast<std::size_t>(nk));
-    auto evals_a = std::make_shared<std::vector<std::vector<double>>>(
-        static_cast<std::size_t>(nk));
-    auto evals_b = std::make_shared<std::vector<std::vector<double>>>(
-        static_cast<std::size_t>(nk));
-    auto Ca_local =
-        std::make_shared<std::vector<CplxMatrix>>(static_cast<std::size_t>(nk));
-    auto Cb_local =
-        std::make_shared<std::vector<CplxMatrix>>(static_cast<std::size_t>(nk));
+    auto err_a_k = std::make_shared<std::vector<CplxMatrix>>(static_cast<std::size_t>(nk));
+    auto err_b_k = std::make_shared<std::vector<CplxMatrix>>(static_cast<std::size_t>(nk));
+    auto evals_a = std::make_shared<std::vector<std::vector<double>>>(static_cast<std::size_t>(nk));
+    auto evals_b = std::make_shared<std::vector<std::vector<double>>>(static_cast<std::size_t>(nk));
+    auto Ca_local = std::make_shared<std::vector<CplxMatrix>>(static_cast<std::size_t>(nk));
+    auto Cb_local = std::make_shared<std::vector<CplxMatrix>>(static_cast<std::size_t>(nk));
 
     const bool conv = stage_drive(
         [&](double& e_total, double& err_norm, const double& prev_energy) {
@@ -3594,17 +3375,14 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                 e_total = build_uks_k_energy(Pa_k, Pb_k);
                 res.e_total = e_total;
                 err_norm = 0.0;
-                for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
-                    const CplxMatrix ea = internal::k_diis_error(
-                        Ha_k[static_cast<std::size_t>(ik)],
-                        Pa_k[static_cast<std::size_t>(ik)],
-                        S_k[static_cast<std::size_t>(ik)],
-                        orth[static_cast<std::size_t>(ik)].X);
-                    const CplxMatrix eb = internal::k_diis_error(
-                        Hb_k[static_cast<std::size_t>(ik)],
-                        Pb_k[static_cast<std::size_t>(ik)],
-                        S_k[static_cast<std::size_t>(ik)],
-                        orth[static_cast<std::size_t>(ik)].X);
+                for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                {
+                    const CplxMatrix ea =
+                        internal::k_diis_error(Ha_k[static_cast<std::size_t>(ik)], Pa_k[static_cast<std::size_t>(ik)],
+                                               S_k[static_cast<std::size_t>(ik)], orth[static_cast<std::size_t>(ik)].X);
+                    const CplxMatrix eb =
+                        internal::k_diis_error(Hb_k[static_cast<std::size_t>(ik)], Pb_k[static_cast<std::size_t>(ik)],
+                                               S_k[static_cast<std::size_t>(ik)], orth[static_cast<std::size_t>(ik)].X);
                     for (const Cplx v : ea)
                         err_norm = std::max(err_norm, std::abs(v));
                     for (const Cplx v : eb)
@@ -3613,72 +3391,62 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                     (*err_b_k)[static_cast<std::size_t>(ik)] = eb;
                 }
 #ifdef ATV_HAS_MPI
-                if (layout.active) {
+                if (layout.active)
+                {
                     double global_err = err_norm;
-                    MPI_Allreduce(&err_norm, &global_err, 1, MPI_DOUBLE,
-                                  MPI_MAX, MPI_COMM_WORLD);
+                    MPI_Allreduce(&err_norm, &global_err, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
                     err_norm = global_err;
                 }
 #endif
-                if (std::getenv("ATV_GPW_TRACE") && layout.rank == 0) {
+                if (std::getenv("ATV_GPW_TRACE") && layout.rank == 0)
+                {
                     std::fprintf(stderr,
                                  "[gpw k-UKS] E=%.8f  dE=%.2e err=%.2e "
                                  "(nk=%d Na=%d Nb=%d)\n",
-                                 e_total,
-                                 std::isnan(prev_energy)
-                                     ? 0.0
-                                     : std::abs(e_total - prev_energy),
-                                 err_norm, nk, n_a, n_b);
+                                 e_total, std::isnan(prev_energy) ? 0.0 : std::abs(e_total - prev_energy), err_norm, nk,
+                                 n_a, n_b);
                 }
             };
             MixStage::Op mix_op = [&, err_a_k, err_b_k]() {
-                if (use_diis) {
+                if (use_diis)
+                {
                     Ha_k = diis_a.step(Ha_k, *err_a_k);
                     Hb_k = diis_b.step(Hb_k, *err_b_k);
                 }
             };
-            DiagonalizeStage::Op diag_op = [&, evals_a, evals_b, Ca_local,
-                                            Cb_local]() {
-                for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
-                    auto [epsa, Ca] = internal::diagonalize_k(
-                        Ha_k[static_cast<std::size_t>(ik)],
-                        orth[static_cast<std::size_t>(ik)]);
-                    auto [epsb, Cb] = internal::diagonalize_k(
-                        Hb_k[static_cast<std::size_t>(ik)],
-                        orth[static_cast<std::size_t>(ik)]);
+            DiagonalizeStage::Op diag_op = [&, evals_a, evals_b, Ca_local, Cb_local]() {
+                for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                {
+                    auto [epsa, Ca] =
+                        internal::diagonalize_k(Ha_k[static_cast<std::size_t>(ik)], orth[static_cast<std::size_t>(ik)]);
+                    auto [epsb, Cb] =
+                        internal::diagonalize_k(Hb_k[static_cast<std::size_t>(ik)], orth[static_cast<std::size_t>(ik)]);
                     (*evals_a)[static_cast<std::size_t>(ik)] = std::move(epsa);
                     (*evals_b)[static_cast<std::size_t>(ik)] = std::move(epsb);
                     (*Ca_local)[static_cast<std::size_t>(ik)] = std::move(Ca);
                     (*Cb_local)[static_cast<std::size_t>(ik)] = std::move(Cb);
                 }
 #ifdef ATV_HAS_MPI
-                if (layout.active && use_smear) {
-                    auto allreduce_evals = [&](std::vector<std::vector<double>>&
-                                                   evals) {
-                        std::vector<double> pack(
-                            static_cast<std::size_t>(nk * nb), 0.0);
+                if (layout.active && use_smear)
+                {
+                    auto allreduce_evals = [&](std::vector<std::vector<double>>& evals) {
+                        std::vector<double> pack(static_cast<std::size_t>(nk * nb), 0.0);
                         std::vector<int> nband(static_cast<std::size_t>(nk), 0);
-                        for (int ik = layout.rank; ik < nk;
-                             ik += layout.nprocs) {
-                            const auto& ev =
-                                evals[static_cast<std::size_t>(ik)];
-                            nband[static_cast<std::size_t>(ik)] =
-                                static_cast<int>(ev.size());
+                        for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                        {
+                            const auto& ev = evals[static_cast<std::size_t>(ik)];
+                            nband[static_cast<std::size_t>(ik)] = static_cast<int>(ev.size());
                             for (std::size_t b = 0; b < ev.size(); ++b)
-                                pack[static_cast<std::size_t>(ik * nb) + b] =
-                                    ev[b];
+                                pack[static_cast<std::size_t>(ik * nb) + b] = ev[b];
                         }
-                        MPI_Allreduce(MPI_IN_PLACE, pack.data(), nk * nb,
-                                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-                        MPI_Allreduce(MPI_IN_PLACE, nband.data(), nk, MPI_INT,
-                                      MPI_SUM, MPI_COMM_WORLD);
-                        for (int ik = 0; ik < nk; ++ik) {
+                        MPI_Allreduce(MPI_IN_PLACE, pack.data(), nk * nb, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+                        MPI_Allreduce(MPI_IN_PLACE, nband.data(), nk, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+                        for (int ik = 0; ik < nk; ++ik)
+                        {
                             const int m = nband[static_cast<std::size_t>(ik)];
-                            evals[static_cast<std::size_t>(ik)].resize(
-                                static_cast<std::size_t>(m));
+                            evals[static_cast<std::size_t>(ik)].resize(static_cast<std::size_t>(m));
                             for (int b = 0; b < m; ++b)
-                                evals[static_cast<std::size_t>(
-                                    ik)][static_cast<std::size_t>(b)] =
+                                evals[static_cast<std::size_t>(ik)][static_cast<std::size_t>(b)] =
                                     pack[static_cast<std::size_t>(ik * nb + b)];
                         }
                     };
@@ -3687,66 +3455,59 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                 }
 #endif
             };
-            DensityStage::Op dens_op = [&, evals_a, evals_b, Ca_local,
-                                        Cb_local]() {
-                auto mix_density = [&](int ik, CplxMatrix Pa_new,
-                                       CplxMatrix Pb_new) {
-                    if (use_diis) {
-                        if (do_dftu) {
-                            const double a =
-                                std::min(std::max(cfg.mix, 0.15), 0.6);
+            DensityStage::Op dens_op = [&, evals_a, evals_b, Ca_local, Cb_local]() {
+                auto mix_density = [&](int ik, CplxMatrix Pa_new, CplxMatrix Pb_new) {
+                    if (use_diis)
+                    {
+                        if (do_dftu)
+                        {
+                            const double a = std::min(std::max(cfg.mix, 0.15), 0.6);
                             Pa_k[static_cast<std::size_t>(ik)] =
-                                (1.0 - a) * Pa_k[static_cast<std::size_t>(ik)]
-                                + a * Pa_new;
+                                (1.0 - a) * Pa_k[static_cast<std::size_t>(ik)] + a * Pa_new;
                             Pb_k[static_cast<std::size_t>(ik)] =
-                                (1.0 - a) * Pb_k[static_cast<std::size_t>(ik)]
-                                + a * Pb_new;
-                        } else {
-                            Pa_k[static_cast<std::size_t>(ik)] =
-                                std::move(Pa_new);
-                            Pb_k[static_cast<std::size_t>(ik)] =
-                                std::move(Pb_new);
+                                (1.0 - a) * Pb_k[static_cast<std::size_t>(ik)] + a * Pb_new;
                         }
-                    } else {
+                        else
+                        {
+                            Pa_k[static_cast<std::size_t>(ik)] = std::move(Pa_new);
+                            Pb_k[static_cast<std::size_t>(ik)] = std::move(Pb_new);
+                        }
+                    }
+                    else
+                    {
                         Pa_k[static_cast<std::size_t>(ik)] =
-                            (1.0 - cfg.mix) * Pa_k[static_cast<std::size_t>(ik)]
-                            + cfg.mix * Pa_new;
+                            (1.0 - cfg.mix) * Pa_k[static_cast<std::size_t>(ik)] + cfg.mix * Pa_new;
                         Pb_k[static_cast<std::size_t>(ik)] =
-                            (1.0 - cfg.mix) * Pb_k[static_cast<std::size_t>(ik)]
-                            + cfg.mix * Pb_new;
+                            (1.0 - cfg.mix) * Pb_k[static_cast<std::size_t>(ik)] + cfg.mix * Pb_new;
                     }
                 };
-                if (use_smear) {
-                    auto [occ_a, occ_b] = fill_metallic_uks(
-                        *evals_a, *evals_b, last_mu, last_n_elec, last_entropy);
-                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
-                        mix_density(
-                            ik,
-                            internal::occupied_density_k(
-                                (*Ca_local)[static_cast<std::size_t>(ik)],
-                                occ_a[static_cast<std::size_t>(ik)]),
-                            internal::occupied_density_k(
-                                (*Cb_local)[static_cast<std::size_t>(ik)],
-                                occ_b[static_cast<std::size_t>(ik)]));
+                if (use_smear)
+                {
+                    auto [occ_a, occ_b] = fill_metallic_uks(*evals_a, *evals_b, last_mu, last_n_elec, last_entropy);
+                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                    {
+                        mix_density(ik,
+                                    internal::occupied_density_k((*Ca_local)[static_cast<std::size_t>(ik)],
+                                                                 occ_a[static_cast<std::size_t>(ik)]),
+                                    internal::occupied_density_k((*Cb_local)[static_cast<std::size_t>(ik)],
+                                                                 occ_b[static_cast<std::size_t>(ik)]));
                     }
-                } else {
-                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
-                        mix_density(
-                            ik,
-                            density_spin(
-                                (*Ca_local)[static_cast<std::size_t>(ik)], n_a),
-                            density_spin(
-                                (*Cb_local)[static_cast<std::size_t>(ik)],
-                                n_b));
+                }
+                else
+                {
+                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                    {
+                        mix_density(ik, density_spin((*Ca_local)[static_cast<std::size_t>(ik)], n_a),
+                                    density_spin((*Cb_local)[static_cast<std::size_t>(ik)], n_b));
                     }
                 }
             };
-            return std::make_tuple(std::move(ks), std::move(mix_op),
-                                   std::move(diag_op), std::move(dens_op));
+            return std::make_tuple(std::move(ks), std::move(mix_op), std::move(diag_op), std::move(dens_op));
         },
         cfg.max_iter, res);
 
-    if (conv) {
+    if (conv)
+    {
         auto [Ha_full, Hb_full] = rebuild_all_H();
         store_k_payload(Ha_full, Hb_full);
         {
@@ -3760,7 +3521,8 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
         return res;
     }
     // Budget exhausted: report the last state (converged stays false).
-    if (!ws.veff_a.empty()) {
+    if (!ws.veff_a.empty())
+    {
         auto [Ha_full, Hb_full] = rebuild_all_H();
         store_k_payload(Ha_full, Hb_full);
     }
@@ -3777,12 +3539,11 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
 
 /// The full GPW SCF implementation, owned and reached through
 /// `GpwDft::calc_energy` → `run_impl_`.
-GpwResult
-GpwDft::run_impl_(const internal::GpwGeometry& geometry,
-                  internal::GpwWorkspace& ws, const RealMatrix* guess_C,
-                  const RealMatrix* guess_P, const RealMatrix* guess_P_beta,
-                  const std::vector<linalg::CplxMatrix>* guess_P_k,
-                  const std::vector<linalg::CplxMatrix>* guess_P_k_beta) {
+GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::GpwWorkspace& ws,
+                            const RealMatrix* guess_C, const RealMatrix* guess_P, const RealMatrix* guess_P_beta,
+                            const std::vector<linalg::CplxMatrix>* guess_P_k,
+                            const std::vector<linalg::CplxMatrix>* guess_P_k_beta)
+{
     const GpwDft& cfg = *this;
     const bool periodic = !cfg.nonperiodic;
     const double eps_default = cfg.eps_default;
@@ -3791,8 +3552,7 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
     const int nb = setup.nb();
     const std::vector<internal::AoShellTag> ao_tags = global_ao_tags(atoms);
     if (static_cast<int>(ao_tags.size()) != nb)
-        throw std::runtime_error(
-            "GPW: AO tag count does not match basis size (internal)");
+        throw std::runtime_error("GPW: AO tag count does not match basis size (internal)");
     std::vector<int> z_of_atom(atoms.size());
     for (std::size_t i = 0; i < atoms.size(); ++i)
         z_of_atom[i] = atoms[i].z;
@@ -3818,92 +3578,88 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
     // RKS and UKS (total density ρ=ρα+ρβ). `d3`, `d3bj`, `d4`, `ts`, `mbd`,
     // `xdm`, `vdw_df`, `vdw_df2`, and `rvv10` are pairwise mutually exclusive.
     double e_d3 = 0.0;
-    if (cfg.hirshfeld) {
+    if (cfg.hirshfeld)
+    {
         if (!(cfg.ts || cfg.mbd))
-            throw std::runtime_error(
-                "GPW: hirshfeld requires ts or mbd (no standalone Hirshfeld)");
-        if (cfg.d3 || cfg.d3bj || cfg.d4 || cfg.xdm || cfg.vdw_df || cfg.vdw_df2
-            || cfg.rvv10)
-            throw std::runtime_error(
-                "GPW: hirshfeld applies only to ts/mbd, not "
-                "d3/d3bj/d4/xdm/vdw_df/vdw_df2/rvv10");
+            throw std::runtime_error("GPW: hirshfeld requires ts or mbd (no standalone Hirshfeld)");
+        if (cfg.d3 || cfg.d3bj || cfg.d4 || cfg.xdm || cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10)
+            throw std::runtime_error("GPW: hirshfeld applies only to ts/mbd, not "
+                                     "d3/d3bj/d4/xdm/vdw_df/vdw_df2/rvv10");
         // RKS and UKS (Γ + multi-k): volumes from total valence density.
     }
-    if (cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10) {
-        const char* tag = cfg.rvv10     ? "rvv10"
-                          : cfg.vdw_df2 ? "vdw_df2"
-                                        : "vdw_df";
+    if (cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10)
+    {
+        const char* tag = cfg.rvv10 ? "rvv10" : cfg.vdw_df2 ? "vdw_df2" : "vdw_df";
         if (!periodic)
-            throw std::runtime_error(
-                std::string("GPW ") + tag
-                + ": periodic cell required (RPS nonlocal kernel)");
+            throw std::runtime_error(std::string("GPW ") + tag + ": periodic cell required (RPS nonlocal kernel)");
         if (cfg.nonperiodic)
-            throw std::runtime_error(
-                std::string("GPW ") + tag
-                + ": incompatible with nonperiodic (MT) Poisson");
+            throw std::runtime_error(std::string("GPW ") + tag + ": incompatible with nonperiodic (MT) Poisson");
         // Energy is evaluated post-SCF on the final density (below).
-    } else if (cfg.d3 || cfg.d3bj || cfg.d4 || cfg.ts || cfg.xdm || cfg.mbd) {
+    }
+    else if (cfg.d3 || cfg.d3bj || cfg.d4 || cfg.ts || cfg.xdm || cfg.mbd)
+    {
         std::vector<int> Z(atoms.size());
         std::vector<std::array<double, 3>> pos(Z.size());
-        for (std::size_t i = 0; i < Z.size(); ++i) {
+        for (std::size_t i = 0; i < Z.size(); ++i)
+        {
             Z[i] = atoms[i].z;
             pos[i] = {atoms[i].pos[0], atoms[i].pos[1], atoms[i].pos[2]};
         }
-        if (cfg.mbd) {
+        if (cfg.mbd)
+        {
             // MBD@rsSCS: free-atom isolated when mbd_k_mesh is all-zero;
             // periodic Ewald + k-mesh when any component is set.
             // Deferred when hirshfeld=true (post-SCF volume scaling).
-            if (!cfg.hirshfeld) {
-                const bool mbd_per = cfg.mbd_k_mesh[0] > 0
-                                     || cfg.mbd_k_mesh[1] > 0
-                                     || cfg.mbd_k_mesh[2] > 0;
+            if (!cfg.hirshfeld)
+            {
+                const bool mbd_per = cfg.mbd_k_mesh[0] > 0 || cfg.mbd_k_mesh[1] > 0 || cfg.mbd_k_mesh[2] > 0;
                 if (mbd_per && cfg.nonperiodic)
-                    throw std::runtime_error(
-                        "GPW MBD: mbd_k_mesh requires a periodic cell "
-                        "(!nonperiodic)");
-                e_d3 = internal::mbd_rsscs_energy(
-                    Z, pos, cfg.cell_bohr().data(), mbd_per, 0.83, 6.0, {},
-                    mbd_per ? cfg.mbd_k_mesh : nullptr);
+                    throw std::runtime_error("GPW MBD: mbd_k_mesh requires a periodic cell "
+                                             "(!nonperiodic)");
+                e_d3 = internal::mbd_rsscs_energy(Z, pos, cfg.cell_bohr().data(), mbd_per, 0.83, 6.0, {},
+                                                  mbd_per ? cfg.mbd_k_mesh : nullptr);
             }
-        } else if (cfg.xdm) {
+        }
+        else if (cfg.xdm)
+        {
             constexpr double kRcutBohr = 50.0 * kDispersionAngstromInBohr;
-            e_d3 = xdm_pbe(Z, pos, cfg.cell_bohr().data(), periodic, kRcutBohr)
-                       .energy;
-        } else if (cfg.ts) {
+            e_d3 = xdm_pbe(Z, pos, cfg.cell_bohr().data(), periodic, kRcutBohr).energy;
+        }
+        else if (cfg.ts)
+        {
             // Free-atom TS (volume ratio = 1). Deferred when hirshfeld=true.
-            if (!cfg.hirshfeld) {
+            if (!cfg.hirshfeld)
+            {
                 constexpr double kRcutBohr = 50.0 * kDispersionAngstromInBohr;
-                e_d3 =
-                    ts_pbe(Z, pos, cfg.cell_bohr().data(), periodic, kRcutBohr)
-                        .energy;
+                e_d3 = ts_pbe(Z, pos, cfg.cell_bohr().data(), periodic, kRcutBohr).energy;
             }
-        } else if (cfg.d4) {
+        }
+        else if (cfg.d4)
+        {
             const double s9 = cfg.d4_atm ? 1.0 : 0.0;
-            e_d3 =
-                cpu::scf::dftd4_energy(Z, pos, cfg.cell_bohr().data(), periodic,
-                                       /*s6=*/1.0, /*s8=*/0.95948085,
-                                       /*a1=*/0.38574991, /*a2=*/4.80688534,
-                                       /*ga=*/3.0, /*gc=*/2.0, /*wf=*/6.0,
-                                       /*charge=*/0.0, /*cn_cut=*/30.0,
-                                       /*disp2_cut=*/60.0, s9);
-        } else {
+            e_d3 = cpu::scf::dftd4_energy(Z, pos, cfg.cell_bohr().data(), periodic,
+                                          /*s6=*/1.0, /*s8=*/0.95948085,
+                                          /*a1=*/0.38574991, /*a2=*/4.80688534,
+                                          /*ga=*/3.0, /*gc=*/2.0, /*wf=*/6.0,
+                                          /*charge=*/0.0, /*cn_cut=*/30.0,
+                                          /*disp2_cut=*/60.0, s9);
+        }
+        else
+        {
             // In-tree D3 tables only (core/dispersion/dftd3_tables.h).
             for (int z : Z)
                 if (!dispersion::D3Params::supports_element(z))
-                    throw std::runtime_error(
-                        "GPW D3: element Z=" + std::to_string(z)
-                        + " is not in the in-tree D3 table (no fallback)");
+                    throw std::runtime_error("GPW D3: element Z=" + std::to_string(z) +
+                                             " is not in the in-tree D3 table (no fallback)");
             // Both damping variants use the one configured 2 × R_CUTOFF pair
             // cutoff (cfg.d3_rcut_bohr) so energy, force and stress all
             // differentiate the same functional.
             if (cfg.d3)
-                e_d3 = dftd3_pbe(Z, pos, cfg.cell_bohr().data(), periodic,
-                                 dispersion::D3Params{}, cfg.d3_rcut_bohr,
+                e_d3 = dftd3_pbe(Z, pos, cfg.cell_bohr().data(), periodic, dispersion::D3Params{}, cfg.d3_rcut_bohr,
                                  cfg.d3_atm)
                            .energy;
             else
-                e_d3 = dftd3_pbe_bj(Z, pos, cfg.cell_bohr().data(), periodic,
-                                    dispersion::D3Params{}, cfg.d3_rcut_bohr,
+                e_d3 = dftd3_pbe_bj(Z, pos, cfg.cell_bohr().data(), periodic, dispersion::D3Params{}, cfg.d3_rcut_bohr,
                                     1.0, 0.7875, 0.4289, 4.4407,
                                     /*tanh_cn=*/true, cfg.d3_atm)
                            .energy;
@@ -3924,9 +3680,8 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
         if (!sprof)
             return;
         auto now = std::chrono::steady_clock::now();
-        std::fprintf(
-            stderr, "[gpw setup] %-14s %.0f ms\n", what,
-            std::chrono::duration<double, std::milli>(now - sclk).count());
+        std::fprintf(stderr, "[gpw setup] %-14s %.0f ms\n", what,
+                     std::chrono::duration<double, std::milli>(now - sclk).count());
         sclk = now;
     };
     // Local short-range PP: by default collocated on the grid (local_pp_grid +
@@ -3939,49 +3694,43 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
     // The Γ real S/T/Vpp lattice sums serve the Γ paths only; the k-point
     // branch builds its own phased (complex) matrices per k.
     if (!use_kpath)
-        assemble_gamma(setup, atoms, geometry.cell.data(), periodic, grid_loc,
-                       S, &T, &Vpp);
+        assemble_gamma(setup, atoms, geometry.cell.data(), periodic, grid_loc, S, &T, &Vpp);
     const RealMatrix H0 = T + Vpp;
     smark("STVpp_build");
 
     // Geometry-fixed ionic density and the constant self-energy to remove.
     std::vector<double> v_locsr;
-    const auto n_ion = cpu::gpw::internal::ionic_density(
-        grid, atoms, !cfg.nonperiodic, grid_loc ? &v_locsr : nullptr);
+    const auto n_ion = cpu::gpw::internal::ionic_density(grid, atoms, !cfg.nonperiodic, grid_loc ? &v_locsr : nullptr);
     double e_self = 0.0;
     for (const auto& a : atoms)
         e_self += core_self_energy(a);
     // Constant in the electronic density: include in every accepted energy,
     // including fixed-density products, without changing the KS potential.
-    const double e_core_overlap =
-        internal::core_overlap_energy(atoms, cfg.cell_bohr().data(), periodic);
+    const double e_core_overlap = internal::core_overlap_energy(atoms, cfg.cell_bohr().data(), periodic);
     smark("ionic_density_and_local_pp");
 
     // ── k-point RKS / collinear UKS branch ─────────────────────────────────
-    if (use_kpath) {
+    if (use_kpath)
+    {
         // Real Γ density guess has no meaning on the complex k path — refuse
         // rather than silently cold-start (would mask a broken multi-k XL).
         if (guess_P != nullptr || guess_P_beta != nullptr)
-            throw std::invalid_argument(
-                "GpwDft::calc_energy: multi-k SCF takes complex guess_P_k (one "
-                "density per k); real guess_P / guess_P_beta are Γ-only");
-        auto ot_stage_drive = [this, &cfg](OtMeasure measure, OtUpdate update,
-                                           int max_iter, GpwResult& r) {
-            return drive_path_ot_(std::move(measure), std::move(update),
-                                  cfg.tol, max_iter, r);
+            throw std::invalid_argument("GpwDft::calc_energy: multi-k SCF takes complex guess_P_k (one "
+                                        "density per k); real guess_P / guess_P_beta are Γ-only");
+        auto ot_stage_drive = [this, &cfg](OtMeasure measure, OtUpdate update, int max_iter, GpwResult& r) {
+            return drive_path_ot_(std::move(measure), std::move(update), cfg.tol, max_iter, r);
         };
-        if (cfg.is_uks()) {
+        if (cfg.is_uks())
+        {
             // Dual-spin multi-k XL: both channels or neither (partial
             // validated inside run_gpw_scf_kpoints_uks).
-            auto stage_drive = [this, &cfg](PathOpFactoryFn factory,
-                                            int max_iter, GpwResult& r) {
-                return drive_path_diis_(std::move(factory), cfg.tol,
-                                        cfg.residual_tol, max_iter, r);
+            auto stage_drive = [this, &cfg](PathOpFactoryFn factory, int max_iter, GpwResult& r) {
+                return drive_path_diis_(std::move(factory), cfg.tol, cfg.residual_tol, max_iter, r);
             };
-            auto result = run_gpw_scf_kpoints_uks(
-                geometry, cfg, n_ion, v_locsr, e_self, e_core_overlap, e_d3, ws,
-                stage_drive, ot_stage_drive, guess_P_k, guess_P_k_beta);
-            if (!result.converged) {
+            auto result = run_gpw_scf_kpoints_uks(geometry, cfg, n_ion, v_locsr, e_self, e_core_overlap, e_d3, ws,
+                                                  stage_drive, ot_stage_drive, guess_P_k, guess_P_k_beta);
+            if (!result.converged)
+            {
                 // A budget-limited dynamics corrector uses the density of
                 // the physical Hamiltonian's final orbitals.
                 ws.accepted_P_k = result.P_k;
@@ -3990,22 +3739,17 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
             return result;
         }
         if (guess_P_k_beta != nullptr)
-            throw std::invalid_argument(
-                "GpwDft::calc_energy: guess_P_k_beta is multi-k UKS-only "
-                "(closed-shell multi-k RKS takes total density on guess_P_k)");
-        auto stage_drive = [this, &cfg](PathOpFactoryFn factory, int max_iter,
-                                        GpwResult& r) {
-            return drive_path_diis_(std::move(factory), cfg.tol,
-                                    cfg.residual_tol, max_iter, r);
+            throw std::invalid_argument("GpwDft::calc_energy: guess_P_k_beta is multi-k UKS-only "
+                                        "(closed-shell multi-k RKS takes total density on guess_P_k)");
+        auto stage_drive = [this, &cfg](PathOpFactoryFn factory, int max_iter, GpwResult& r) {
+            return drive_path_diis_(std::move(factory), cfg.tol, cfg.residual_tol, max_iter, r);
         };
-        return run_gpw_scf_kpoints(geometry, cfg, n_ion, v_locsr, e_self,
-                                   e_core_overlap, e_d3, ws, stage_drive,
+        return run_gpw_scf_kpoints(geometry, cfg, n_ion, v_locsr, e_self, e_core_overlap, e_d3, ws, stage_drive,
                                    ot_stage_drive, guess_P_k);
     }
     if (guess_P_k != nullptr || guess_P_k_beta != nullptr)
-        throw std::invalid_argument(
-            "GpwDft::calc_energy: guess_P_k / guess_P_k_beta are multi-k only "
-            "(Γ path takes real guess_P / guess_P_beta)");
+        throw std::invalid_argument("GpwDft::calc_energy: guess_P_k / guess_P_k_beta are multi-k only "
+                                    "(Γ path takes real guess_P / guess_P_beta)");
 
     // Core (H0) initial guess.
     // Warm start: use the supplied guess (skip the O(nb³) core diagonalization);
@@ -4022,7 +3766,8 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
     // a cold OT step still skips the O(nb³) build.
     std::optional<linalg::CanonicalOrth> orth_cache;
     auto orth = [&]() -> const linalg::CanonicalOrth& {
-        if (!orth_cache) {
+        if (!orth_cache)
+        {
             orth_cache.emplace(S, cfg.lindep_threshold);
             const int m = static_cast<int>(orth_cache->X.shape(1));
 
@@ -4043,31 +3788,26 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
             constexpr double kPsdTol = -1e-8;
             if (orth_cache->s_min < kPsdTol)
                 throw std::runtime_error(
-                    "GPW: the overlap matrix is NOT positive definite (s_min="
-                    + std::to_string(orth_cache->s_min)
-                    + "). An overlap matrix cannot have a negative eigenvalue, "
-                      "so S is "
-                      "wrong — the lattice sum is incomplete. Refusing to "
-                      "orthogonalize "
-                      "a non-Gram matrix.");
+                    "GPW: the overlap matrix is NOT positive definite (s_min=" + std::to_string(orth_cache->s_min) +
+                    "). An overlap matrix cannot have a negative eigenvalue, "
+                    "so S is "
+                    "wrong — the lattice sum is incomplete. Refusing to "
+                    "orthogonalize "
+                    "a non-Gram matrix.");
 
             if (orth_cache->n_dropped > 0)
-                spdlog::warn(
-                    "GPW: basis is near-linearly-dependent — dropped {} of {} "
-                    "overlap directions (s_min={:.3e} < "
-                    "lindep_threshold={:.1e})",
-                    orth_cache->n_dropped, nb, orth_cache->s_min,
-                    cfg.lindep_threshold);
-            const int n_need =
-                cfg.is_uks() ? std::max(cfg.n_alpha, cfg.n_beta) : cfg.n_occ;
+                spdlog::warn("GPW: basis is near-linearly-dependent — dropped {} of {} "
+                             "overlap directions (s_min={:.3e} < "
+                             "lindep_threshold={:.1e})",
+                             orth_cache->n_dropped, nb, orth_cache->s_min, cfg.lindep_threshold);
+            const int n_need = cfg.is_uks() ? std::max(cfg.n_alpha, cfg.n_beta) : cfg.n_occ;
             if (n_need > m)
-                throw std::runtime_error(
-                    "GPW: occupation=" + std::to_string(n_need)
-                    + " exceeds the " + std::to_string(m)
-                    + " linearly independent basis directions that survive "
-                      "lindep_threshold — the basis cannot represent the "
-                      "occupied "
-                      "manifold (no-fallback rule)");
+                throw std::runtime_error("GPW: occupation=" + std::to_string(n_need) + " exceeds the " +
+                                         std::to_string(m) +
+                                         " linearly independent basis directions that survive "
+                                         "lindep_threshold — the basis cannot represent the "
+                                         "occupied "
+                                         "manifold (no-fallback rule)");
         }
         return *orth_cache;
     };
@@ -4076,36 +3816,39 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
 
     // cold start falls back to diagonalizing the core Hamiltonian H0.
     RealMatrix C0;
-    if (guess_C != nullptr && static_cast<int>(guess_C->shape(0)) == nb
-        && static_cast<int>(guess_C->shape(1)) == nb) {
+    if (guess_C != nullptr && static_cast<int>(guess_C->shape(0)) == nb && static_cast<int>(guess_C->shape(1)) == nb)
+    {
         C0 = *guess_C;
-    } else {
+    }
+    else
+    {
         C0 = std::get<1>(linalg::diagonalize_fock(H0, orth().X));
     }
     RealMatrix P;
-    if (uks) {
-        P = linalg::build_density_matrix(C0, cfg.n_alpha, nb, 1.0)
-            + linalg::build_density_matrix(C0, cfg.n_beta, nb, 1.0);
-    } else {
+    if (uks)
+    {
+        P = linalg::build_density_matrix(C0, cfg.n_alpha, nb, 1.0) +
+            linalg::build_density_matrix(C0, cfg.n_beta, nb, 1.0);
+    }
+    else
+    {
         P = linalg::build_density_matrix(C0, cfg.n_occ, nb, 2.0);
     }
     RealMatrix C_prev = C0; // level-shift needs the previous occupied space
     RealMatrix Ca_prev = C0;
     RealMatrix Cb_prev = C0;
-    RealMatrix Pa = uks ? linalg::build_density_matrix(C0, cfg.n_alpha, nb, 1.0)
-                        : RealMatrix{};
-    RealMatrix Pb = uks ? linalg::build_density_matrix(C0, cfg.n_beta, nb, 1.0)
-                        : RealMatrix{};
+    RealMatrix Pa = uks ? linalg::build_density_matrix(C0, cfg.n_alpha, nb, 1.0) : RealMatrix{};
+    RealMatrix Pb = uks ? linalg::build_density_matrix(C0, cfg.n_beta, nb, 1.0) : RealMatrix{};
     // AFM/FM cold-start bias: scale per-atom spin density on the diagonal of
     // Pa/Pb using atom_spin_guess (units-free). Does not alter Tr(P) much when
     // guesses cancel; breaks spin symmetry for AFM NiO.
-    if (uks && !cfg.atom_spin_guess.empty()) {
-        if (static_cast<int>(cfg.atom_spin_guess.size())
-            != static_cast<int>(atoms.size()))
-            throw std::invalid_argument(
-                "GpwDft: atom_spin_guess size must be 0 or n_atoms");
+    if (uks && !cfg.atom_spin_guess.empty())
+    {
+        if (static_cast<int>(cfg.atom_spin_guess.size()) != static_cast<int>(atoms.size()))
+            throw std::invalid_argument("GpwDft: atom_spin_guess size must be 0 or n_atoms");
         constexpr double kBias = 0.15; // fraction of local diagonal shift
-        for (int i = 0; i < nb; ++i) {
+        for (int i = 0; i < nb; ++i)
+        {
             const int ia = ao_tags[static_cast<std::size_t>(i)].atom;
             const double g = cfg.atom_spin_guess[static_cast<std::size_t>(ia)];
             if (g == 0.0)
@@ -4123,32 +3866,29 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
     // in GpwDft::calc_energy): the propagated / predicted density replaces the
     // C0-derived initial P (RKS) or Pa/Pb (UKS) for the first Fock build.
     // C_prev (level shift) still comes from C0 on the DIIS path.
-    if (guess_P != nullptr) {
-        if (static_cast<int>(guess_P->shape(0)) != nb
-            || static_cast<int>(guess_P->shape(1)) != nb)
-            throw std::invalid_argument("GpwDft::calc_energy: guess_P shape ("
-                                        + std::to_string(guess_P->shape(0))
-                                        + "x"
-                                        + std::to_string(guess_P->shape(1))
-                                        + ") does not match the AO basis (nb="
-                                        + std::to_string(nb) + ")");
-        if (uks) {
+    if (guess_P != nullptr)
+    {
+        if (static_cast<int>(guess_P->shape(0)) != nb || static_cast<int>(guess_P->shape(1)) != nb)
+            throw std::invalid_argument("GpwDft::calc_energy: guess_P shape (" + std::to_string(guess_P->shape(0)) +
+                                        "x" + std::to_string(guess_P->shape(1)) +
+                                        ") does not match the AO basis (nb=" + std::to_string(nb) + ")");
+        if (uks)
+        {
             if (guess_P_beta == nullptr)
                 throw std::invalid_argument("GpwDft::calc_energy: UKS density "
                                             "guess requires both guess_P "
                                             "(alpha) and guess_P_beta");
-            if (static_cast<int>(guess_P_beta->shape(0)) != nb
-                || static_cast<int>(guess_P_beta->shape(1)) != nb)
-                throw std::invalid_argument(
-                    "GpwDft::calc_energy: guess_P_beta shape ("
-                    + std::to_string(guess_P_beta->shape(0)) + "x"
-                    + std::to_string(guess_P_beta->shape(1))
-                    + ") does not match the AO basis (nb=" + std::to_string(nb)
-                    + ")");
+            if (static_cast<int>(guess_P_beta->shape(0)) != nb || static_cast<int>(guess_P_beta->shape(1)) != nb)
+                throw std::invalid_argument("GpwDft::calc_energy: guess_P_beta shape (" +
+                                            std::to_string(guess_P_beta->shape(0)) + "x" +
+                                            std::to_string(guess_P_beta->shape(1)) +
+                                            ") does not match the AO basis (nb=" + std::to_string(nb) + ")");
             Pa = *guess_P;
             Pb = *guess_P_beta;
             P = Pa + Pb;
-        } else {
+        }
+        else
+        {
             P = *guess_P;
         }
         // OT: purify ASPC/XL density to natural orbitals so the OT manifold
@@ -4161,42 +3901,43 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
         // largest occupations occupy the last of the m kept columns.
         // RKS: total P → C0. UKS: dual Pα/Pβ → Ca_prev / Cb_prev (UKS OT
         // seeds from those; second-gen-cpmd-uks-ot).
-        if (cfg.use_ot && !uks) {
+        if (cfg.use_ot && !uks)
+        {
             if (cfg.n_occ < 1)
-                throw std::invalid_argument(
-                    "GpwDft::calc_energy: RKS OT density "
-                    "warm-start requires n_occ >= 1");
+                throw std::invalid_argument("GpwDft::calc_energy: RKS OT density "
+                                            "warm-start requires n_occ >= 1");
             auto [n_occ_vals, Cnat] = linalg::natural_orbitals(P, S, orth().X);
             (void)n_occ_vals;
             const int m = static_cast<int>(Cnat.shape(1));
-            C0 = xt::zeros<double>(
-                {static_cast<std::size_t>(nb), static_cast<std::size_t>(nb)});
-            for (int i = 0; i < cfg.n_occ; ++i) {
+            C0 = xt::zeros<double>({static_cast<std::size_t>(nb), static_cast<std::size_t>(nb)});
+            for (int i = 0; i < cfg.n_occ; ++i)
+            {
                 const int src = m - cfg.n_occ + i;
                 for (int u = 0; u < nb; ++u)
                     C0(u, i) = Cnat(u, src);
             }
             C_prev = C0;
-        } else if (cfg.use_ot && uks) {
+        }
+        else if (cfg.use_ot && uks)
+        {
             if (cfg.n_alpha < 1 && cfg.n_beta < 1)
-                throw std::invalid_argument(
-                    "GpwDft::calc_energy: UKS OT density warm-start requires "
-                    "n_alpha+n_beta >= 1");
+                throw std::invalid_argument("GpwDft::calc_energy: UKS OT density warm-start requires "
+                                            "n_alpha+n_beta >= 1");
             auto [na_vals, Cnat_a] = linalg::natural_orbitals(Pa, S, orth().X);
             auto [nb_vals, Cnat_b] = linalg::natural_orbitals(Pb, S, orth().X);
             (void)na_vals;
             (void)nb_vals;
             const int m = static_cast<int>(Cnat_a.shape(1));
-            Ca_prev = xt::zeros<double>(
-                {static_cast<std::size_t>(nb), static_cast<std::size_t>(nb)});
-            Cb_prev = xt::zeros<double>(
-                {static_cast<std::size_t>(nb), static_cast<std::size_t>(nb)});
-            for (int i = 0; i < cfg.n_alpha; ++i) {
+            Ca_prev = xt::zeros<double>({static_cast<std::size_t>(nb), static_cast<std::size_t>(nb)});
+            Cb_prev = xt::zeros<double>({static_cast<std::size_t>(nb), static_cast<std::size_t>(nb)});
+            for (int i = 0; i < cfg.n_alpha; ++i)
+            {
                 const int src = m - cfg.n_alpha + i;
                 for (int u = 0; u < nb; ++u)
                     Ca_prev(u, i) = Cnat_a(u, src);
             }
-            for (int i = 0; i < cfg.n_beta; ++i) {
+            for (int i = 0; i < cfg.n_beta; ++i)
+            {
                 const int src = m - cfg.n_beta + i;
                 for (int u = 0; u < nb; ++u)
                     Cb_prev(u, i) = Cnat_b(u, src);
@@ -4229,33 +3970,32 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
 
     // Fold free-atom e_d3, or Hirshfeld-scaled TS/MBD from the final density.
     auto fold_dispersion = [&](GpwResult& out, const RealMatrix& Pmat) {
-        if (cfg.hirshfeld && (cfg.ts || cfg.mbd)) {
+        if (cfg.hirshfeld && (cfg.ts || cfg.mbd))
+        {
             const std::vector<double> Pvec = mat_to_vec(Pmat, nb);
             std::vector<double> rho = collocate_rho_fine(Pvec);
             std::vector<int> Z(atoms.size());
             std::vector<std::array<double, 3>> pos(Z.size());
-            for (std::size_t i = 0; i < Z.size(); ++i) {
+            for (std::size_t i = 0; i < Z.size(); ++i)
+            {
                 Z[i] = atoms[i].z;
                 pos[i] = {atoms[i].pos[0], atoms[i].pos[1], atoms[i].pos[2]};
             }
-            out.volume_ratios =
-                hirshfeld_volume_ratios(grid, rho, Z, pos, periodic);
-            if (cfg.mbd) {
-                const bool mbd_per = cfg.mbd_k_mesh[0] > 0
-                                     || cfg.mbd_k_mesh[1] > 0
-                                     || cfg.mbd_k_mesh[2] > 0;
+            out.volume_ratios = hirshfeld_volume_ratios(grid, rho, Z, pos, periodic);
+            if (cfg.mbd)
+            {
+                const bool mbd_per = cfg.mbd_k_mesh[0] > 0 || cfg.mbd_k_mesh[1] > 0 || cfg.mbd_k_mesh[2] > 0;
                 if (mbd_per && cfg.nonperiodic)
-                    throw std::runtime_error(
-                        "GPW MBD: mbd_k_mesh requires a periodic cell "
-                        "(!nonperiodic)");
-                out.e_disp = internal::mbd_rsscs_energy(
-                    Z, pos, cfg.cell_bohr().data(), mbd_per, 0.83, 6.0,
-                    out.volume_ratios, mbd_per ? cfg.mbd_k_mesh : nullptr);
-            } else {
+                    throw std::runtime_error("GPW MBD: mbd_k_mesh requires a periodic cell "
+                                             "(!nonperiodic)");
+                out.e_disp = internal::mbd_rsscs_energy(Z, pos, cfg.cell_bohr().data(), mbd_per, 0.83, 6.0,
+                                                        out.volume_ratios, mbd_per ? cfg.mbd_k_mesh : nullptr);
+            }
+            else
+            {
                 constexpr double kRcutBohr = 50.0 * kDispersionAngstromInBohr;
-                out.e_disp = ts_pbe(Z, pos, cfg.cell_bohr().data(), periodic,
-                                    kRcutBohr, 0.94, 20.0, out.volume_ratios)
-                                 .energy;
+                out.e_disp =
+                    ts_pbe(Z, pos, cfg.cell_bohr().data(), periodic, kRcutBohr, 0.94, 20.0, out.volume_ratios).energy;
             }
             out.e_total += out.e_disp;
             return;
@@ -4296,25 +4036,23 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
     auto pms = [](ProfClk::time_point a, ProfClk::time_point b) {
         return std::chrono::duration<double, std::milli>(b - a).count();
     };
-    auto build_H_and_energy =
-        [&](const RealMatrix& Pin) -> std::pair<RealMatrix, double> {
+    auto build_H_and_energy = [&](const RealMatrix& Pin) -> std::pair<RealMatrix, double> {
         auto t0p = ProfClk::now();
         const std::vector<double> Pvec = mat_to_vec(Pin, nb);
         // Density on the finest grid (products + prolongation under
         // multigrid, cbg gather otherwise).
         std::vector<double> rho = collocate_rho_fine(Pvec);
         auto t1p = ProfClk::now();
-        if (use_mg && std::getenv("ATV_GPW_MG_TRACE")) {
+        if (use_mg && std::getenv("ATV_GPW_MG_TRACE"))
+        {
             double qe = 0.0;
             for (double v : rho)
                 qe += v;
             qe *= grid.weight();
-            std::fprintf(stderr,
-                         "[gpw mg] int rho_fine = %.10f (Tr(P S) check)\n", qe);
+            std::fprintf(stderr, "[gpw mg] int rho_fine = %.10f (Tr(P S) check)\n", qe);
         }
-        const internal::KsGridRks ks = internal::ks_grid_build_rks(
-            grid, rho, n_ion, v_locsr, cfg.xc, cfg.nonperiodic, cfg.vdw_df,
-            cfg.vdw_df2, cfg.rvv10);
+        const internal::KsGridRks ks = internal::ks_grid_build_rks(grid, rho, n_ion, v_locsr, cfg.xc, cfg.nonperiodic,
+                                                                   cfg.vdw_df, cfg.vdw_df2, cfg.rvv10);
         auto t3p = ProfClk::now();
         auto t2p = t1p;
         (void)t2p;
@@ -4328,11 +4066,12 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
         // KS grid matrix. Single-grid: integrate veff directly. Multigrid:
         // shared MAIN restrict+integrate (`multigrid_integrate_veff`).
         RealMatrix Vgrid;
-        if (use_prod) {
-            Vgrid = vec_to_mat(
-                multigrid_integrate_veff(mg, products, nb, veff, eps_default),
-                nb);
-        } else {
+        if (use_prod)
+        {
+            Vgrid = vec_to_mat(multigrid_integrate_veff(mg, products, nb, veff, eps_default), nb);
+        }
+        else
+        {
             Vgrid = vec_to_mat(integrate_potential(cbg, nb, veff), nb);
         }
         auto t4p = ProfClk::now();
@@ -4341,8 +4080,7 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                          "[gpw prof] collocate=%.0f poisson=%.0f xc=%.0f "
                          "integrate=%.0f ms "
                          "(ngrid=%ld)\n",
-                         pms(t0p, t1p), pms(t1p, t2p), pms(t2p, t3p),
-                         pms(t3p, t4p), grid.npts());
+                         pms(t0p, t1p), pms(t1p, t2p), pms(t2p, t3p), pms(t3p, t4p), grid.npts());
         const RealMatrix H = H0 + Vgrid;
         res.e_kinetic = trace_product(Pin, T, nb);
         res.e_nonlocal = 0.0; // folded into e_loc_sr below for the first cut
@@ -4362,18 +4100,16 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
     // H_ks (+ H_ks_beta for UKS) and S for the electronic EOM. Γ RKS only
     // here — multi-k fixed-density lives in run_gpw_scf_kpoints; UKS
     // fixed-density is inside the UKS block below (reuses build_uks_H).
-    if (cfg.max_iter == 0 && !uks) {
+    if (cfg.max_iter == 0 && !uks)
+    {
         if (use_kpath)
-            throw std::invalid_argument(
-                "GpwDft: multi-k fixed-density must be reached via the "
-                "k-path runner (internal error: Γ RKS block saw use_kpath)");
+            throw std::invalid_argument("GpwDft: multi-k fixed-density must be reached via the "
+                                        "k-path runner (internal error: Γ RKS block saw use_kpath)");
         if (guess_P == nullptr)
-            throw std::invalid_argument(
-                "GpwDft: max_iter==0 (fixed-density eval) requires guess_P "
-                "(the Car–Parrinello density)");
+            throw std::invalid_argument("GpwDft: max_iter==0 (fixed-density eval) requires guess_P "
+                                        "(the Car–Parrinello density)");
         if (cfg.use_ot)
-            throw std::invalid_argument(
-                "GpwDft: fixed-density eval is incompatible with use_ot");
+            throw std::invalid_argument("GpwDft: fixed-density eval is incompatible with use_ot");
         // P was already replaced by guess_P above when non-null.
         auto [H, e_total] = build_H_and_energy(P);
         res.e_total = e_total;
@@ -4392,17 +4128,15 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
     // uses the same product set / prolong_fft / restrict_fft path as RKS;
     // ngrids==1 keeps the CompactBasisGrid single-grid path bit-identical.
     // OT (use_ot) is product for Γ-UKS; DIIS/diagonalization remains default.
-    if (uks) {
+    if (uks)
+    {
         // Collocate one spin density: multigrid products or single-grid cbg.
-        auto collocate_P = [&](const RealMatrix& Pin) {
-            return collocate_rho_fine(mat_to_vec(Pin, nb));
-        };
+        auto collocate_P = [&](const RealMatrix& Pin) { return collocate_rho_fine(mat_to_vec(Pin, nb)); };
         // Integrate one spin potential: shared MAIN multigrid path or cbg.
         auto integrate_V = [&](const std::vector<double>& veff) {
-            if (use_prod) {
-                return vec_to_mat(multigrid_integrate_veff(mg, products, nb,
-                                                           veff, eps_default),
-                                  nb);
+            if (use_prod)
+            {
+                return vec_to_mat(multigrid_integrate_veff(mg, products, nb, veff, eps_default), nb);
             }
             return vec_to_mat(integrate_potential(cbg, nb, veff), nb);
         };
@@ -4416,41 +4150,42 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
             return std::chrono::duration<double, std::milli>(b - a).count();
         };
         std::vector<internal::NetMullikenBlock> net;
-        if (do_dftu
-            && cfg.plus_u.front().projector == PlusUProjector::NetMulliken) {
+        if (do_dftu && cfg.plus_u.front().projector == PlusUProjector::NetMulliken)
+        {
             for (int atom = 0; atom < static_cast<int>(atoms.size()); ++atom)
-                for (size_t k = 0; k < plus_u_slots.size(); ++k) {
+                for (size_t k = 0; k < plus_u_slots.size(); ++k)
+                {
                     if (plus_u_z[k] != z_of_atom[atom])
                         continue;
                     const auto& slot = plus_u_slots[k];
-                    auto idx =
-                        internal::ao_indices_for_shell(ao_tags, atom, slot.l);
+                    auto idx = internal::ao_indices_for_shell(ao_tags, atom, slot.l);
                     if (idx.empty())
-                        throw std::invalid_argument(
-                            "Missing net Mulliken AO block");
+                        throw std::invalid_argument("Missing net Mulliken AO block");
                     const auto n = idx.size();
                     net.emplace_back(std::move(idx), slot.U_ha, S);
                     res.plus_u_occupations.push_back(
-                        {atom, slot.l, xt::empty<double>({n, n}),
-                         xt::empty<double>({n, n})});
+                        {atom, slot.l, xt::empty<double>({n, n}), xt::empty<double>({n, n})});
                 }
         }
         int uks_energy_builds = 0;
-        auto build_uks_H = [&](const RealMatrix& Pa_in, const RealMatrix& Pb_in)
-            -> std::tuple<RealMatrix, RealMatrix, double> {
+        auto build_uks_H = [&](const RealMatrix& Pa_in,
+                               const RealMatrix& Pb_in) -> std::tuple<RealMatrix, RealMatrix, double> {
             ++uks_energy_builds;
             auto t0p = UksProfClk::now();
             std::vector<double> rho_a, rho_b;
-            if (!use_prod) {
+            if (!use_prod)
+            {
                 // Dual-spin cbg: one CSR walk for both P^α and P^β.
-                collocate_density_spin(cbg, nb, mat_to_vec(Pa_in, nb),
-                                       mat_to_vec(Pb_in, nb), rho_a, rho_b);
-            } else {
+                collocate_density_spin(cbg, nb, mat_to_vec(Pa_in, nb), mat_to_vec(Pb_in, nb), rho_a, rho_b);
+            }
+            else
+            {
                 rho_a = collocate_P(Pa_in);
                 rho_b = collocate_P(Pb_in);
             }
             auto t1p = UksProfClk::now();
-            if (use_prod && std::getenv("ATV_GPW_MG_TRACE")) {
+            if (use_prod && std::getenv("ATV_GPW_MG_TRACE"))
+            {
                 double qe = 0.0;
                 for (std::size_t g = 0; g < rho_a.size(); ++g)
                     qe += rho_a[g] + rho_b[g];
@@ -4461,8 +4196,7 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                              qe, cfg.n_alpha + cfg.n_beta);
             }
             const internal::KsGridUks ks = internal::ks_grid_build_uks(
-                grid, rho_a, rho_b, n_ion, v_locsr, cfg.xc, cfg.nonperiodic,
-                cfg.vdw_df, cfg.vdw_df2, cfg.rvv10);
+                grid, rho_a, rho_b, n_ion, v_locsr, cfg.xc, cfg.nonperiodic, cfg.vdw_df, cfg.vdw_df2, cfg.rvv10);
             auto t3p = UksProfClk::now();
             auto t2p = t1p;
             (void)t2p;
@@ -4474,13 +4208,16 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
             ws.v_es = ks.v_es;
 
             RealMatrix Ha, Hb;
-            if (!use_prod) {
+            if (!use_prod)
+            {
                 // Dual-spin cbg integrate: one CSR walk for V_eff^α and V_eff^β.
                 std::vector<double> Va, Vb;
                 integrate_potential_spin(cbg, nb, ws.veff_a, ws.veff_b, Va, Vb);
                 Ha = H0 + vec_to_mat(Va, nb);
                 Hb = H0 + vec_to_mat(Vb, nb);
-            } else {
+            }
+            else
+            {
                 Ha = H0 + integrate_V(ws.veff_a);
                 Hb = H0 + integrate_V(ws.veff_b);
             }
@@ -4490,22 +4227,23 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                              "[gpw prof uks] collocate=%.0f poisson=%.0f "
                              "xc=%.0f integrate=%.0f ms "
                              "(ngrid=%ld build=%d)\n",
-                             uks_pms(t0p, t1p), uks_pms(t1p, t2p),
-                             uks_pms(t2p, t3p), uks_pms(t3p, t4p), grid.npts(),
+                             uks_pms(t0p, t1p), uks_pms(t1p, t2p), uks_pms(t2p, t3p), uks_pms(t3p, t4p), grid.npts(),
                              uks_energy_builds);
 
             double e_dftu = 0.0;
-            if (!net.empty()) {
-                for (size_t k = 0; k < net.size(); ++k) {
+            if (!net.empty())
+            {
+                for (size_t k = 0; k < net.size(); ++k)
+                {
                     auto& q = res.plus_u_occupations[k];
                     e_dftu += net[k].apply(Ha, Pa_in, q.alpha);
                     e_dftu += net[k].apply(Hb, Pb_in, q.beta);
                 }
-            } else if (do_dftu) {
-                e_dftu += internal::apply_dft_plus_u(
-                    Ha, Pa_in, S, ao_tags, z_of_atom, plus_u_slots, plus_u_z);
-                e_dftu += internal::apply_dft_plus_u(
-                    Hb, Pb_in, S, ao_tags, z_of_atom, plus_u_slots, plus_u_z);
+            }
+            else if (do_dftu)
+            {
+                e_dftu += internal::apply_dft_plus_u(Ha, Pa_in, S, ao_tags, z_of_atom, plus_u_slots, plus_u_z);
+                e_dftu += internal::apply_dft_plus_u(Hb, Pb_in, S, ao_tags, z_of_atom, plus_u_slots, plus_u_z);
             }
             res.e_dftu = e_dftu;
 
@@ -4515,8 +4253,7 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
             res.e_loc_sr = trace_product(Ptot, Vpp, nb) + ks.e_locgrid;
             res.e_es = ks.e_hartree - e_self + e_core_overlap;
             res.e_xc = ks.e_xc;
-            const double e_total =
-                res.e_kinetic + res.e_loc_sr + res.e_es + res.e_xc + e_dftu;
+            const double e_total = res.e_kinetic + res.e_loc_sr + res.e_es + res.e_xc + e_dftu;
             return {std::move(Ha), std::move(Hb), e_total};
         };
 
@@ -4524,14 +4261,13 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
         // max_iter == 0: one dual-KS build at the supplied (Pa, Pb); no
         // diagonalization / mixing / orbital update. Populates H_ks (α),
         // H_ks_beta (β), and S for the dual electronic EOMs.
-        if (cfg.max_iter == 0) {
+        if (cfg.max_iter == 0)
+        {
             if (guess_P == nullptr || guess_P_beta == nullptr)
-                throw std::invalid_argument(
-                    "GpwDft: max_iter==0 UKS fixed-density eval requires "
-                    "guess_P (alpha) and guess_P_beta");
+                throw std::invalid_argument("GpwDft: max_iter==0 UKS fixed-density eval requires "
+                                            "guess_P (alpha) and guess_P_beta");
             if (cfg.use_ot)
-                throw std::invalid_argument(
-                    "GpwDft: fixed-density eval is incompatible with use_ot");
+                throw std::invalid_argument("GpwDft: fixed-density eval is incompatible with use_ot");
             // Pa/Pb already loaded from guesses above.
             auto [Ha, Hb, e_total] = build_uks_H(Pa, Pb);
             res.e_total = e_total;
@@ -4552,24 +4288,18 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
         // plateau (dual-spin DIIS alone plateaus ~1e-4 on O₂). Precond rebuilds
         // every OUTER without wiping DIIS history; DIIS reset only on CG switch
         // / periodic re-seed.
-        if (cfg.use_ot) {
+        if (cfg.use_ot)
+        {
             const int na = cfg.n_alpha;
             const int nb_spin = cfg.n_beta;
             RealMatrix Cocc_a =
-                na > 0 ? linalg::lowdin_orthonormalize(
-                             RealMatrix(xt::view(Ca_prev, xt::all(),
-                                                 xt::range(0, na))),
-                             S)
+                na > 0 ? linalg::lowdin_orthonormalize(RealMatrix(xt::view(Ca_prev, xt::all(), xt::range(0, na))), S)
                        : RealMatrix(xt::zeros<double>({nb, 0}));
             RealMatrix Cocc_b =
-                nb_spin > 0 ? linalg::lowdin_orthonormalize(
-                                  RealMatrix(xt::view(Cb_prev, xt::all(),
-                                                      xt::range(0, nb_spin))),
-                                  S)
-                            : RealMatrix(xt::zeros<double>({nb, 0}));
-            auto frob = [](const RealMatrix& a, const RealMatrix& b) {
-                return xt::sum(a * b)();
-            };
+                nb_spin > 0
+                    ? linalg::lowdin_orthonormalize(RealMatrix(xt::view(Cb_prev, xt::all(), xt::range(0, nb_spin))), S)
+                    : RealMatrix(xt::zeros<double>({nb, 0}));
+            auto frob = [](const RealMatrix& a, const RealMatrix& b) { return xt::sum(a * b)(); };
             RealMatrix d_a, d_b, pz_a_prev, pz_b_prev;
             double denom_prev = 1.0;
             bool have_prev = false;
@@ -4609,14 +4339,12 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
             drive_path_ot_(
                 [&](int iter) -> OtResidual {
                     tA = Clk::now();
-                    if (!have_carried) {
-                        Pa = na > 0 ? linalg::build_density_matrix(Cocc_a, na,
-                                                                   nb, 1.0)
+                    if (!have_carried)
+                    {
+                        Pa = na > 0 ? linalg::build_density_matrix(Cocc_a, na, nb, 1.0)
                                     : RealMatrix(xt::zeros<double>({nb, nb}));
-                        Pb = nb_spin > 0
-                                 ? linalg::build_density_matrix(Cocc_b, nb_spin,
-                                                                nb, 1.0)
-                                 : RealMatrix(xt::zeros<double>({nb, nb}));
+                        Pb = nb_spin > 0 ? linalg::build_density_matrix(Cocc_b, nb_spin, nb, 1.0)
+                                         : RealMatrix(xt::zeros<double>({nb, nb}));
                         auto he0 = build_uks_H(Pa, Pb);
                         Ha = std::move(std::get<0>(he0));
                         Hb = std::move(std::get<1>(he0));
@@ -4624,14 +4352,16 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                         have_carried = true;
                     }
                     const int outer_period = use_cg ? 1 : kOuterPeriodDiis;
-                    if (iter % outer_period == 0) {
+                    if (iter % outer_period == 0)
+                    {
                         if (na > 0)
                             prec_a.emplace(Ha, S, Cocc_a, kEnergyGap);
                         if (nb_spin > 0)
                             prec_b.emplace(Hb, S, Cocc_b, kEnergyGap);
                         // Keep DIIS history and CG conjugacy across precond updates.
                     }
-                    if (iter > 0 && iter % kDiisReseed == 0 && !use_cg) {
+                    if (iter > 0 && iter % kDiisReseed == 0 && !use_cg)
+                    {
                         diis_a.reset();
                         diis_b.reset();
                     }
@@ -4639,11 +4369,9 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                     res.iters = iter + 1;
                     res.e_total = e_total;
 
-                    g_a = na > 0 ? linalg::band_gradient(Ha, S, Cocc_a, 1.0)
-                                 : RealMatrix(xt::zeros<double>({nb, 0}));
-                    g_b = nb_spin > 0
-                              ? linalg::band_gradient(Hb, S, Cocc_b, 1.0)
-                              : RealMatrix(xt::zeros<double>({nb, 0}));
+                    g_a = na > 0 ? linalg::band_gradient(Ha, S, Cocc_a, 1.0) : RealMatrix(xt::zeros<double>({nb, 0}));
+                    g_b = nb_spin > 0 ? linalg::band_gradient(Hb, S, Cocc_b, 1.0)
+                                      : RealMatrix(xt::zeros<double>({nb, 0}));
                     gnorm = 0.0;
                     for (double v : g_a)
                         gnorm = std::max(gnorm, std::abs(v));
@@ -4651,27 +4379,24 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                         gnorm = std::max(gnorm, std::abs(v));
 
                     if (std::getenv("ATV_GPW_TRACE"))
-                        std::fprintf(
-                            stderr,
-                            "[gpw UKS OT %2d] E=%.8f dE=%.2e gnorm=%.2e "
-                            "mode=%s\n",
-                            iter, e_total, std::abs(e_total - e_prev), gnorm,
-                            use_cg ? "CG" : "DIIS");
+                        std::fprintf(stderr,
+                                     "[gpw UKS OT %2d] E=%.8f dE=%.2e gnorm=%.2e "
+                                     "mode=%s\n",
+                                     iter, e_total, std::abs(e_total - e_prev), gnorm, use_cg ? "CG" : "DIIS");
 
-                    return {gnorm, do_dftu && iter >= 5
-                                       ? std::numeric_limits<double>::infinity()
-                                       : ot_grad_tol};
+                    return {gnorm, do_dftu && iter >= 5 ? std::numeric_limits<double>::infinity() : ot_grad_tol};
                 },
-                [&](int iter)
-                    -> bool { // Dual-spin DIIS alone plateaus; hand off to CG on stall or
+                [&](int iter) -> bool { // Dual-spin DIIS alone plateaus; hand off to CG on stall or
                     // after a short DIIS warmup (keeps MINIMIZER DIIS product label
                     // while recovering pure energy-OT CG outer counts).
-                    if (!use_cg && iter > 0) {
+                    if (!use_cg && iter > 0)
+                    {
                         if (gnorm > 0.98 * gnorm_prev)
                             ++stall_streak;
                         else
                             stall_streak = 0;
-                        if (stall_streak >= 2 || iter >= 7) {
+                        if (stall_streak >= 2 || iter >= 7)
+                        {
                             use_cg = true;
                             have_prev = false;
                             diis_a.reset();
@@ -4689,35 +4414,26 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                     // is already moderate. Linear mix damps Roothaan oscillation.
                     // Skip for DFT+U — V_U projector is density-history sensitive
                     // and pure eigen polish desynchronizes U vs DIIS twin.
-                    if (!do_dftu && iter > 0 && gnorm < kPolishG) {
-                        RealMatrix Pa_cur =
-                            na > 0 ? linalg::build_density_matrix(Cocc_a, na,
-                                                                  nb, 1.0)
-                                   : RealMatrix(xt::zeros<double>({nb, nb}));
-                        RealMatrix Pb_cur =
-                            nb_spin > 0
-                                ? linalg::build_density_matrix(Cocc_b, nb_spin,
-                                                               nb, 1.0)
-                                : RealMatrix(xt::zeros<double>({nb, nb}));
-                        if (na > 0) {
+                    if (!do_dftu && iter > 0 && gnorm < kPolishG)
+                    {
+                        RealMatrix Pa_cur = na > 0 ? linalg::build_density_matrix(Cocc_a, na, nb, 1.0)
+                                                   : RealMatrix(xt::zeros<double>({nb, nb}));
+                        RealMatrix Pb_cur = nb_spin > 0 ? linalg::build_density_matrix(Cocc_b, nb_spin, nb, 1.0)
+                                                        : RealMatrix(xt::zeros<double>({nb, nb}));
+                        if (na > 0)
+                        {
                             Cocc_a = internal::occupied_eigenvectors(Ha, S, na);
                         }
-                        if (nb_spin > 0) {
-                            Cocc_b =
-                                internal::occupied_eigenvectors(Hb, S, nb_spin);
+                        if (nb_spin > 0)
+                        {
+                            Cocc_b = internal::occupied_eigenvectors(Hb, S, nb_spin);
                         }
-                        RealMatrix Pa_new =
-                            na > 0 ? linalg::build_density_matrix(Cocc_a, na,
-                                                                  nb, 1.0)
-                                   : Pa_cur;
-                        RealMatrix Pb_new = nb_spin > 0
-                                                ? linalg::build_density_matrix(
-                                                      Cocc_b, nb_spin, nb, 1.0)
-                                                : Pb_cur;
+                        RealMatrix Pa_new = na > 0 ? linalg::build_density_matrix(Cocc_a, na, nb, 1.0) : Pa_cur;
+                        RealMatrix Pb_new =
+                            nb_spin > 0 ? linalg::build_density_matrix(Cocc_b, nb_spin, nb, 1.0) : Pb_cur;
                         // Full dens update once the projected residual is already
                         // tiny (C ≈ eigen of H) — mixing only damps the handoff.
-                        const double a =
-                            (gnorm < 10.0 * ot_grad_tol) ? 1.0 : kPolishMix;
+                        const double a = (gnorm < 10.0 * ot_grad_tol) ? 1.0 : kPolishMix;
                         Pa = (1.0 - a) * Pa_cur + a * Pa_new;
                         Pb = (1.0 - a) * Pb_cur + a * Pb_new;
                         auto he = build_uks_H(Pa, Pb);
@@ -4726,16 +4442,18 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                         e_total = std::get<2>(he);
                         // Refresh occupied coeffs from mixed-H eigen so the next
                         // residual is the true SCF commutator residual.
-                        if (na > 0) {
+                        if (na > 0)
+                        {
                             Cocc_a = internal::occupied_eigenvectors(Ha, S, na);
                         }
-                        if (nb_spin > 0) {
-                            Cocc_b =
-                                internal::occupied_eigenvectors(Hb, S, nb_spin);
+                        if (nb_spin > 0)
+                        {
+                            Cocc_b = internal::occupied_eigenvectors(Hb, S, nb_spin);
                         }
                         have_carried = true;
                         have_prev = false;
-                        if (ot_prof) {
+                        if (ot_prof)
+                        {
                             auto tC = Clk::now();
                             std::fprintf(stderr,
                                          "[UKS OT %2d] KS=%.0fms gnorm=%.2e "
@@ -4745,62 +4463,52 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                         return false;
                     }
 
-                    RealMatrix pz_a =
-                        na > 0 && prec_a
-                            ? linalg::s_tangent(Cocc_a, S, prec_a->apply(g_a))
-                            : RealMatrix(xt::zeros<double>({nb, 0}));
-                    RealMatrix pz_b =
-                        nb_spin > 0 && prec_b
-                            ? linalg::s_tangent(Cocc_b, S, prec_b->apply(g_b))
-                            : RealMatrix(xt::zeros<double>({nb, 0}));
+                    RealMatrix pz_a = na > 0 && prec_a ? linalg::s_tangent(Cocc_a, S, prec_a->apply(g_a))
+                                                       : RealMatrix(xt::zeros<double>({nb, 0}));
+                    RealMatrix pz_b = nb_spin > 0 && prec_b ? linalg::s_tangent(Cocc_b, S, prec_b->apply(g_b))
+                                                            : RealMatrix(xt::zeros<double>({nb, 0}));
 
-                    if (!use_cg) {
+                    if (!use_cg)
+                    {
                         // DIIS direction
                         if (na > 0)
-                            d_a = linalg::s_tangent(
-                                Cocc_a, S, diis_a.direction(g_a, pz_a));
+                            d_a = linalg::s_tangent(Cocc_a, S, diis_a.direction(g_a, pz_a));
                         if (nb_spin > 0)
-                            d_b = linalg::s_tangent(
-                                Cocc_b, S, diis_b.direction(g_b, pz_b));
-                    } else {
+                            d_b = linalg::s_tangent(Cocc_b, S, diis_b.direction(g_b, pz_b));
+                    }
+                    else
+                    {
                         // PR+ CG fallback
-                        if (!have_prev) {
+                        if (!have_prev)
+                        {
                             d_a = -pz_a;
                             d_b = -pz_b;
-                        } else {
-                            const double num =
-                                (na > 0 ? frob(g_a, pz_a - pz_a_prev) : 0.0)
-                                + (nb_spin > 0 ? frob(g_b, pz_b - pz_b_prev)
-                                               : 0.0);
+                        }
+                        else
+                        {
+                            const double num = (na > 0 ? frob(g_a, pz_a - pz_a_prev) : 0.0) +
+                                               (nb_spin > 0 ? frob(g_b, pz_b - pz_b_prev) : 0.0);
                             const double beta = std::max(0.0, num / denom_prev);
-                            d_a = na > 0 ? linalg::s_tangent(Cocc_a, S,
-                                                             -pz_a + beta * d_a)
-                                         : d_a;
-                            d_b = nb_spin > 0
-                                      ? linalg::s_tangent(Cocc_b, S,
-                                                          -pz_b + beta * d_b)
-                                      : d_b;
+                            d_a = na > 0 ? linalg::s_tangent(Cocc_a, S, -pz_a + beta * d_a) : d_a;
+                            d_b = nb_spin > 0 ? linalg::s_tangent(Cocc_b, S, -pz_b + beta * d_b) : d_b;
                         }
                         pz_a_prev = pz_a;
                         pz_b_prev = pz_b;
-                        denom_prev = (na > 0 ? frob(g_a, pz_a) : 0.0)
-                                     + (nb_spin > 0 ? frob(g_b, pz_b) : 0.0);
+                        denom_prev = (na > 0 ? frob(g_a, pz_a) : 0.0) + (nb_spin > 0 ? frob(g_b, pz_b) : 0.0);
                         if (denom_prev < 1e-300)
                             denom_prev = 1.0;
                         have_prev = true;
                     }
 
-                    double slope = (na > 0 ? frob(g_a, d_a) : 0.0)
-                                   + (nb_spin > 0 ? frob(g_b, d_b) : 0.0);
-                    if (slope >= 0.0) {
+                    double slope = (na > 0 ? frob(g_a, d_a) : 0.0) + (nb_spin > 0 ? frob(g_b, d_b) : 0.0);
+                    if (slope >= 0.0)
+                    {
                         d_a = -pz_a;
                         d_b = -pz_b;
-                        slope = (na > 0 ? frob(g_a, d_a) : 0.0)
-                                + (nb_spin > 0 ? frob(g_b, d_b) : 0.0);
+                        slope = (na > 0 ? frob(g_a, d_a) : 0.0) + (nb_spin > 0 ? frob(g_b, d_b) : 0.0);
                     }
 
-                    auto band = [&](const RealMatrix& Ca,
-                                    const RealMatrix& Cb) {
+                    auto band = [&](const RealMatrix& Ca, const RealMatrix& Cb) {
                         double e = 0.0;
                         if (na > 0)
                             e += frob(Ca, xt::linalg::dot(Ha, Ca));
@@ -4809,12 +4517,8 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                         return e;
                     };
                     const double Eb0 = band(Cocc_a, Cocc_b);
-                    RealMatrix Ca_t =
-                        na > 0 ? internal::ot_parameterize(Cocc_a, d_a, S)
-                               : Cocc_a;
-                    RealMatrix Cb_t =
-                        nb_spin > 0 ? internal::ot_parameterize(Cocc_b, d_b, S)
-                                    : Cocc_b;
+                    RealMatrix Ca_t = na > 0 ? internal::ot_parameterize(Cocc_a, d_a, S) : Cocc_a;
+                    RealMatrix Cb_t = nb_spin > 0 ? internal::ot_parameterize(Cocc_b, d_b, S) : Cocc_b;
                     const double Ebt = band(Ca_t, Cb_t);
                     const double curv = 2.0 * (Ebt - Eb0 - slope);
                     double alpha = (curv > 1e-300) ? -slope / curv : 1.0;
@@ -4828,77 +4532,65 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                     alpha = std::min(alpha, amax);
                     constexpr double c1 = 1e-4;
                     RealMatrix Ca_new =
-                        na > 0 ? linalg::lowdin_orthonormalize(
-                                     internal::ot_parameterize(Cocc_a,
-                                                               alpha * d_a, S),
-                                     S)
+                        na > 0 ? linalg::lowdin_orthonormalize(internal::ot_parameterize(Cocc_a, alpha * d_a, S), S)
                                : Cocc_a;
-                    RealMatrix Cb_new = nb_spin > 0
-                                            ? linalg::lowdin_orthonormalize(
-                                                  internal::ot_parameterize(
-                                                      Cocc_b, alpha * d_b, S),
-                                                  S)
-                                            : Cocc_b;
+                    RealMatrix Cb_new =
+                        nb_spin > 0
+                            ? linalg::lowdin_orthonormalize(internal::ot_parameterize(Cocc_b, alpha * d_b, S), S)
+                            : Cocc_b;
                     int bt_used = 0;
-                    for (int bt = 0; bt < 50; ++bt) {
+                    for (int bt = 0; bt < 50; ++bt)
+                    {
                         bt_used = bt;
-                        RealMatrix Pa_t =
-                            na > 0 ? linalg::build_density_matrix(Ca_new, na,
-                                                                  nb, 1.0)
-                                   : RealMatrix(xt::zeros<double>({nb, nb}));
-                        RealMatrix Pb_t =
-                            nb_spin > 0
-                                ? linalg::build_density_matrix(Cb_new, nb_spin,
-                                                               nb, 1.0)
-                                : RealMatrix(xt::zeros<double>({nb, nb}));
+                        RealMatrix Pa_t = na > 0 ? linalg::build_density_matrix(Ca_new, na, nb, 1.0)
+                                                 : RealMatrix(xt::zeros<double>({nb, nb}));
+                        RealMatrix Pb_t = nb_spin > 0 ? linalg::build_density_matrix(Cb_new, nb_spin, nb, 1.0)
+                                                      : RealMatrix(xt::zeros<double>({nb, nb}));
                         auto trial = build_uks_H(Pa_t, Pb_t);
                         const double Et = std::get<2>(trial);
-                        if (Et <= e_total + c1 * alpha * slope || bt == 49) {
+                        if (Et <= e_total + c1 * alpha * slope || bt == 49)
+                        {
                             Ha = std::move(std::get<0>(trial));
                             Hb = std::move(std::get<1>(trial));
                             e_total = Et;
                             break;
                         }
                         const double denom = Et - e_total - slope * alpha;
-                        const double a_q =
-                            (denom > 1e-300)
-                                ? -slope * alpha * alpha / (2.0 * denom)
-                                : 0.5 * alpha;
-                        alpha =
-                            std::min(std::max(a_q, 0.1 * alpha), 0.5 * alpha);
-                        Ca_new = na > 0 ? linalg::lowdin_orthonormalize(
-                                              internal::ot_parameterize(
-                                                  Cocc_a, alpha * d_a, S),
-                                              S)
-                                        : Ca_new;
-                        Cb_new = nb_spin > 0 ? linalg::lowdin_orthonormalize(
-                                                   internal::ot_parameterize(
-                                                       Cocc_b, alpha * d_b, S),
-                                                   S)
-                                             : Cb_new;
+                        const double a_q = (denom > 1e-300) ? -slope * alpha * alpha / (2.0 * denom) : 0.5 * alpha;
+                        alpha = std::min(std::max(a_q, 0.1 * alpha), 0.5 * alpha);
+                        Ca_new =
+                            na > 0 ? linalg::lowdin_orthonormalize(internal::ot_parameterize(Cocc_a, alpha * d_a, S), S)
+                                   : Ca_new;
+                        Cb_new =
+                            nb_spin > 0
+                                ? linalg::lowdin_orthonormalize(internal::ot_parameterize(Cocc_b, alpha * d_b, S), S)
+                                : Cb_new;
                     }
                     Cocc_a = Ca_new;
                     Cocc_b = Cb_new;
                     // Armijo backtracks ⇒ DIIS subspace is bad → switch to CG
-                    if (!use_cg && bt_used >= 2) {
+                    if (!use_cg && bt_used >= 2)
+                    {
                         ++reject_streak;
-                        if (reject_streak >= 1) {
+                        if (reject_streak >= 1)
+                        {
                             use_cg = true;
                             have_prev = false;
                             diis_a.reset();
                             diis_b.reset();
                         }
-                    } else {
+                    }
+                    else
+                    {
                         reject_streak = 0;
                     }
-                    if (ot_prof) {
+                    if (ot_prof)
+                    {
                         auto tC = Clk::now();
-                        std::fprintf(
-                            stderr,
-                            "[UKS OT %2d] KS=%.0fms gnorm=%.2e mode=%s "
-                            "bt=%d | total=%.0fms\n",
-                            iter, ms(tA, tB), gnorm, use_cg ? "CG" : "DIIS",
-                            bt_used, ms(tA, tC));
+                        std::fprintf(stderr,
+                                     "[UKS OT %2d] KS=%.0fms gnorm=%.2e mode=%s "
+                                     "bt=%d | total=%.0fms\n",
+                                     iter, ms(tA, tB), gnorm, use_cg ? "CG" : "DIIS", bt_used, ms(tA, tC));
                     }
 
                     return false;
@@ -4907,31 +4599,26 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
             {
                 Pa = na > 0 ? linalg::build_density_matrix(Cocc_a, na, nb, 1.0)
                             : RealMatrix(xt::zeros<double>({nb, nb}));
-                Pb = nb_spin > 0 ? linalg::build_density_matrix(Cocc_b, nb_spin,
-                                                                nb, 1.0)
+                Pb = nb_spin > 0 ? linalg::build_density_matrix(Cocc_b, nb_spin, nb, 1.0)
                                  : RealMatrix(xt::zeros<double>({nb, nb}));
                 res.e_total = e_total;
-                store_converged_state_uks(res, Ha, Hb, orth().X, S, na, nb_spin,
-                                          nb);
+                store_converged_state_uks(res, Ha, Hb, orth().X, S, na, nb_spin, nb);
             }
-            res.mulliken_spin = internal::mulliken_spin_populations(
-                res.P, res.P_beta, S, ao_tags, static_cast<int>(atoms.size()));
+            res.mulliken_spin =
+                internal::mulliken_spin_populations(res.P, res.P_beta, S, ao_tags, static_cast<int>(atoms.size()));
             fold_dispersion(res, res.P + res.P_beta);
             return res;
         }
 
         // Γ UKS DIIS / linear-mix — Driver stages (gpw::Phase).
         {
-            const bool conv = drive_gamma_uks_diis_(
-                Pa, Pb, Ca_prev, Cb_prev, S, orth().X, cfg.n_alpha, cfg.n_beta,
-                nb, use_diis, cfg.mix, cfg.level_shift, cfg.max_iter, cfg.tol,
-                kDiisErrTol, cfg.diis_depth, do_dftu, build_uks_H, res);
+            const bool conv = drive_gamma_uks_diis_(Pa, Pb, Ca_prev, Cb_prev, S, orth().X, cfg.n_alpha, cfg.n_beta, nb,
+                                                    use_diis, cfg.mix, cfg.level_shift, cfg.max_iter, cfg.tol,
+                                                    kDiisErrTol, cfg.diis_depth, do_dftu, build_uks_H, res);
             // On exhaustion the last mix has no corresponding raw Hamiltonian.
             if (!conv)
-                std::tie(loop_H_, loop_H_ext_, res.e_total) =
-                    build_uks_H(Pa, Pb);
-            store_converged_state_uks(res, loop_H_, loop_H_ext_, orth().X, S,
-                                      cfg.n_alpha, cfg.n_beta, nb);
+                std::tie(loop_H_, loop_H_ext_, res.e_total) = build_uks_H(Pa, Pb);
+            store_converged_state_uks(res, loop_H_, loop_H_ext_, orth().X, S, cfg.n_alpha, cfg.n_beta, nb);
             // Publish net occupations and all energy channels at the returned
             // density, even for partial SCF. Preserve the driver's verdict.
             if (!net.empty())
@@ -4939,8 +4626,8 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
             const bool use_mixed = conv && net.empty();
             const auto& alpha = use_mixed ? Pa : res.P;
             const auto& beta = use_mixed ? Pb : res.P_beta;
-            res.mulliken_spin = internal::mulliken_spin_populations(
-                alpha, beta, S, ao_tags, static_cast<int>(atoms.size()));
+            res.mulliken_spin =
+                internal::mulliken_spin_populations(alpha, beta, S, ao_tags, static_cast<int>(atoms.size()));
             fold_dispersion(res, alpha + beta);
             return res;
         }
@@ -4951,12 +4638,11 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
     // fixed-step geodesic (1 KS/outer), DIIS descent check, PR+ CG fallback on
     // energy-ascent streak. The outer loop hands residual SCF to Pulay DIIS on
     // H (closes energy+err without Roothaan thrash).
-    if (cfg.use_ot) {
-        RealMatrix Cocc = linalg::lowdin_orthonormalize(
-            RealMatrix(xt::view(C0, xt::all(), xt::range(0, cfg.n_occ))), S);
-        auto frob = [](const RealMatrix& a, const RealMatrix& b) {
-            return xt::sum(a * b)();
-        };
+    if (cfg.use_ot)
+    {
+        RealMatrix Cocc =
+            linalg::lowdin_orthonormalize(RealMatrix(xt::view(C0, xt::all(), xt::range(0, cfg.n_occ))), S);
+        auto frob = [](const RealMatrix& a, const RealMatrix& b) { return xt::sum(a * b)(); };
         constexpr double kEnergyGap = 0.08;
         constexpr int kDiisM = 7;
         constexpr int kOuterPeriodDiis = 5;
@@ -4993,7 +4679,8 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
         int polish_start = 0, polish_budget = 0;
         const bool converged = drive_path_ot_(
             [&](int iter) -> OtResidual {
-                if (polishing) {
+                if (polishing)
+                {
                     auto he = build_H_and_energy(P);
                     H = std::move(he.first);
                     e_total = he.second;
@@ -5007,13 +4694,13 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                         std::fprintf(stderr,
                                      "[OT-DIIS %2d] polish-pulay %d ΔE=%.2e "
                                      "err=%.2e | total=%.0fms\n",
-                                     polish_start, iter - polish_start,
-                                     std::abs(e_total - e_prev), err_norm,
+                                     polish_start, iter - polish_start, std::abs(e_total - e_prev), err_norm,
                                      ms(tA, Clk::now()));
                     return {err_norm, kDiisErrTol};
                 }
                 tA = Clk::now();
-                if (iter == 0) {
+                if (iter == 0)
+                {
                     P = linalg::build_density_matrix(Cocc, cfg.n_occ, nb, 2.0);
                     auto he0 = build_H_and_energy(P);
                     H = std::move(he0.first);
@@ -5030,18 +4717,15 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                     std::fprintf(stderr,
                                  "[gpw OT-DIIS %2d] E=%.8f dE=%.2e gnorm=%.2e "
                                  "mode=%s\n",
-                                 iter, e_total, std::abs(e_total - e_prev),
-                                 gnorm, use_cg ? "CG" : "DIIS");
+                                 iter, e_total, std::abs(e_total - e_prev), gnorm, use_cg ? "CG" : "DIIS");
                 return {gnorm, ot_grad_tol};
             },
             [&](int iter) -> bool {
-                if (!polishing && !do_dftu && iter > 0 && gnorm < kPolishG) {
+                if (!polishing && !do_dftu && iter > 0 && gnorm < kPolishG)
+                {
                     polishing = true;
                     polish_start = iter;
-                    const int cap =
-                        nested_budget_ < 0
-                            ? cfg.max_iter
-                            : std::min(cfg.max_iter, nested_budget_);
+                    const int cap = nested_budget_ < 0 ? cfg.max_iter : std::min(cfg.max_iter, nested_budget_);
                     polish_budget = std::min(30, cap - iter);
                     P = linalg::build_density_matrix(Cocc, cfg.n_occ, nb, 2.0);
                     C_prev_pol = xt::zeros<double>({nb, nb});
@@ -5050,29 +4734,29 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                             C_prev_pol(u, i) = Cocc(u, i);
                     polish_err = linalg::diis_error(H, P, S, orth().X);
                 }
-                if (polishing) {
+                if (polishing)
+                {
                     e_prev = e_total;
-                    if (use_diis) {
+                    if (use_diis)
+                    {
                         const RealMatrix H_ext = diis.step(H, polish_err);
-                        auto [eig, C] = diagonalize_fock_shifted(
-                            H_ext, orth().X, S, C_prev_pol, cfg.n_occ,
-                            cfg.level_shift);
+                        auto [eig, C] =
+                            diagonalize_fock_shifted(H_ext, orth().X, S, C_prev_pol, cfg.n_occ, cfg.level_shift);
                         (void)eig;
                         C_prev_pol = C;
                         Cocc = linalg::lowdin_orthonormalize(
-                            RealMatrix(xt::view(C, xt::all(),
-                                                xt::range(0, cfg.n_occ))),
-                            S);
-                        P = linalg::build_density_matrix(Cocc, cfg.n_occ, nb,
-                                                         2.0);
-                    } else {
+                            RealMatrix(xt::view(C, xt::all(), xt::range(0, cfg.n_occ))), S);
+                        P = linalg::build_density_matrix(Cocc, cfg.n_occ, nb, 2.0);
+                    }
+                    else
+                    {
                         Cocc = internal::occupied_eigenvectors(H, S, cfg.n_occ);
-                        const RealMatrix P_new = linalg::build_density_matrix(
-                            Cocc, cfg.n_occ, nb, 2.0);
+                        const RealMatrix P_new = linalg::build_density_matrix(Cocc, cfg.n_occ, nb, 2.0);
                         P = (1.0 - kPolishMix) * P + kPolishMix * P_new;
                     }
 
-                    if (iter - polish_start + 1 >= polish_budget) {
+                    if (iter - polish_start + 1 >= polish_budget)
+                    {
                         store_converged_state(res, H, orth().X, cfg.n_occ, nb);
                         res.H_ks = H;
                         res.S = S;
@@ -5090,12 +4774,14 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                     prec.emplace(H, S, Cocc, kEnergyGap);
                 if (iter > 0 && iter % kDiisReseed == 0 && !use_cg)
                     ot_diis.reset();
-                if (!use_cg && iter > 0) {
+                if (!use_cg && iter > 0)
+                {
                     if (gnorm > 0.98 * gnorm_prev)
                         ++stall_streak;
                     else
                         stall_streak = 0;
-                    if (stall_streak >= 3) {
+                    if (stall_streak >= 3)
+                    {
                         use_cg = true;
                         have_prev = false;
                         ot_diis.reset();
@@ -5111,18 +4797,21 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                 // `H=` covers the H build plus the precond rebuild, so the split
                 // keeps its meaning now that the precond moved past the polish test.
                 auto tB = Clk::now();
-                const RealMatrix pg =
-                    linalg::s_tangent(Cocc, S, prec->apply(g));
+                const RealMatrix pg = linalg::s_tangent(Cocc, S, prec->apply(g));
                 auto tC = Clk::now();
-                if (!use_cg) {
-                    d = linalg::s_tangent(
-                        Cocc, S, ot_diis.direction(g, step_scale * pg));
-                } else {
-                    if (!have_prev) {
+                if (!use_cg)
+                {
+                    d = linalg::s_tangent(Cocc, S, ot_diis.direction(g, step_scale * pg));
+                }
+                else
+                {
+                    if (!have_prev)
+                    {
                         d = -pg;
-                    } else {
-                        const double beta =
-                            std::max(0.0, frob(g, pg - pz_prev) / denom_prev);
+                    }
+                    else
+                    {
+                        const double beta = std::max(0.0, frob(g, pg - pz_prev) / denom_prev);
                         d = linalg::s_tangent(Cocc, S, -pg + beta * d);
                     }
                     pz_prev = pg;
@@ -5132,58 +4821,47 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                     have_prev = true;
                 }
                 double slope = frob(g, d);
-                if (slope >= 0.0) {
+                if (slope >= 0.0)
+                {
                     d = -pg;
                     slope = frob(g, d);
                 }
                 // Fixed-stepsize geodesic (DIIS) or single quadratic band α
                 // (CG). Exactly one KS rebuild per outer.
                 double alpha = kStepSize * step_scale;
-                if (use_cg) {
-                    auto band = [&](const RealMatrix& C) {
-                        return 2.0 * frob(C, xt::linalg::dot(H, C));
-                    };
+                if (use_cg)
+                {
+                    auto band = [&](const RealMatrix& C) { return 2.0 * frob(C, xt::linalg::dot(H, C)); };
                     const double Eb0 = band(Cocc);
-                    const double Ebt =
-                        band(internal::ot_parameterize(Cocc, d, S));
+                    const double Ebt = band(internal::ot_parameterize(Cocc, d, S));
                     const double curv = 2.0 * (Ebt - Eb0 - slope);
                     alpha = (curv > 1e-300) ? -slope / curv : kStepSize;
                     if (!(alpha > 0.0))
                         alpha = kStepSize;
-                    double amax =
-                        (gnorm < 1e-2) ? 0.5 : (gnorm < 5e-2 ? 1.0 : 2.0);
+                    double amax = (gnorm < 1e-2) ? 0.5 : (gnorm < 5e-2 ? 1.0 : 2.0);
                     alpha = std::min(alpha, amax);
                 }
-                RealMatrix Cnew = linalg::lowdin_orthonormalize(
-                    internal::ot_parameterize(Cocc, alpha * d, S), S);
-                auto trial = build_H_and_energy(
-                    linalg::build_density_matrix(Cnew, cfg.n_occ, nb, 2.0));
+                RealMatrix Cnew = linalg::lowdin_orthonormalize(internal::ot_parameterize(Cocc, alpha * d, S), S);
+                auto trial = build_H_and_energy(linalg::build_density_matrix(Cnew, cfg.n_occ, nb, 2.0));
                 const int ls_rebuilds = 1;
-                if (trial.second <= e_total + 1e-8) {
+                if (trial.second <= e_total + 1e-8)
+                {
                     H = std::move(trial.first);
                     e_total = trial.second;
                     Cocc = std::move(Cnew);
                     ascent_streak = 0;
                     if (step_scale < 1.0)
                         step_scale = std::min(1.0, step_scale * 1.2);
-                } else if (trial.second < e_total + 0.05 * std::abs(e_total)
-                           && !use_cg) {
+                }
+                else if (trial.second < e_total + 0.05 * std::abs(e_total) && !use_cg)
+                {
                     H = std::move(trial.first);
                     e_total = trial.second;
                     Cocc = std::move(Cnew);
                     ++ascent_streak;
                     step_scale *= 0.5;
-                    if (ascent_streak >= 2) {
-                        use_cg = true;
-                        have_prev = false;
-                        ot_diis.reset();
-                        ascent_streak = 0;
-                        step_scale = 1.0;
-                    }
-                } else {
-                    ++ascent_streak;
-                    step_scale *= 0.5;
-                    if (ascent_streak >= 1 && !use_cg) {
+                    if (ascent_streak >= 2)
+                    {
                         use_cg = true;
                         have_prev = false;
                         ot_diis.reset();
@@ -5191,41 +4869,54 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                         step_scale = 1.0;
                     }
                 }
-                if (ot_prof) {
+                else
+                {
+                    ++ascent_streak;
+                    step_scale *= 0.5;
+                    if (ascent_streak >= 1 && !use_cg)
+                    {
+                        use_cg = true;
+                        have_prev = false;
+                        ot_diis.reset();
+                        ascent_streak = 0;
+                        step_scale = 1.0;
+                    }
+                }
+                if (ot_prof)
+                {
                     auto tD = Clk::now();
                     std::fprintf(stderr,
                                  "[OT-DIIS %2d] H=%.0fms dir=%.0fms ls=%.0fms "
                                  "(%d) gnorm=%.2e hist=%d mode=%s ss=%.2f | "
                                  "total=%.0fms\n",
-                                 iter, ms(tA, tB), ms(tB, tC), ms(tC, tD),
-                                 ls_rebuilds, gnorm, ot_diis.n_hist(),
-                                 use_cg ? "CG" : "DIIS", step_scale,
-                                 ms(tA, tD));
+                                 iter, ms(tA, tB), ms(tB, tC), ms(tC, tD), ls_rebuilds, gnorm, ot_diis.n_hist(),
+                                 use_cg ? "CG" : "DIIS", step_scale, ms(tA, tD));
                 }
 
                 return false;
             },
             cfg.tol, cfg.max_iter, res);
-        if (converged) {
+        if (converged)
+        {
             store_converged_state(res, H, orth().X, cfg.n_occ, nb);
             res.H_ks = H;
         }
-        if (static_cast<int>(res.C.shape(0)) != nb) {
+        if (static_cast<int>(res.C.shape(0)) != nb)
+        {
             res.C = xt::zeros<double>({nb, nb});
             for (int u = 0; u < nb; ++u)
                 for (int i = 0; i < cfg.n_occ; ++i)
                     res.C(u, i) = Cocc(u, i);
         }
         {
-            const RealMatrix P_final =
-                linalg::build_density_matrix(Cocc, cfg.n_occ, nb, 2.0);
+            const RealMatrix P_final = linalg::build_density_matrix(Cocc, cfg.n_occ, nb, 2.0);
             res.P = P_final;
-            if (res.H_ks.size() == 0) {
+            if (res.H_ks.size() == 0)
+            {
                 res.H_ks = std::move(H);
                 res.e_total = e_total;
                 if (res.eps.empty())
-                    store_converged_state(res, res.H_ks, orth().X, cfg.n_occ,
-                                          nb);
+                    store_converged_state(res, res.H_ks, orth().X, cfg.n_occ, nb);
             }
             res.S = S;
             fold_dispersion(res, P_final);
@@ -5235,8 +4926,7 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
 
     // Γ RKS DIIS / linear-mix — Driver stages (gpw::Phase).
     {
-        auto build_H = [&](const RealMatrix& Pin, RealMatrix& Hout,
-                           double& eout) {
+        auto build_H = [&](const RealMatrix& Pin, RealMatrix& Hout, double& eout) {
             auto he = build_H_and_energy(Pin);
             Hout = std::move(he.first);
             eout = he.second;
@@ -5244,13 +4934,13 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
             // build_H_and_energy writes them via the shared lambdas.
             res.e_total = eout;
         };
-        const bool conv = drive_gamma_rks_diis_(
-            std::move(P), S, orth().X, std::move(C_prev), cfg.n_occ, nb,
-            use_diis, cfg.mix, cfg.level_shift, cfg.max_iter, cfg.tol,
-            kDiisErrTol, cfg.diis_depth, build_H, res);
+        const bool conv =
+            drive_gamma_rks_diis_(std::move(P), S, orth().X, std::move(C_prev), cfg.n_occ, nb, use_diis, cfg.mix,
+                                  cfg.level_shift, cfg.max_iter, cfg.tol, kDiisErrTol, cfg.diis_depth, build_H, res);
         P = loop_P_;
         C_prev = loop_C_;
-        if (conv) {
+        if (conv)
+        {
             store_converged_state(res, loop_H_, orth().X, cfg.n_occ, nb);
             res.H_ks = loop_H_;
             res.S = S;
@@ -5261,7 +4951,8 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
     // density / orbitals even when the residual budget was exhausted short of
     // tol. Without this, res.P/C stay empty and forces cannot be assembled at
     // the post-corrector density.
-    if (!res.converged && P.size() > 0) {
+    if (!res.converged && P.size() > 0)
+    {
         const auto [H_final, e_final] = build_H_and_energy(P);
         res.e_total = e_final;
         store_converged_state(res, H_final, orth().X, cfg.n_occ, nb);
@@ -5271,13 +4962,12 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
     }
     // Final nonlocal E_c^{nl} on the (self-consistent) total density. V_nl was
     // already applied every SCF iteration; this sets e_disp for fold_dispersion.
-    if (cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10) {
+    if (cfg.vdw_df || cfg.vdw_df2 || cfg.rvv10)
+    {
         const RealMatrix& Pfinal = (res.P.size() > 0) ? res.P : P;
         const std::vector<double> Pvec = mat_to_vec(Pfinal, nb);
         const std::vector<double> rho = collocate_rho_fine(Pvec);
-        e_d3 = nonlocal_vdw_on_grid(grid, rho, cfg.vdw_df, cfg.vdw_df2,
-                                    cfg.rvv10, /*potential=*/false)
-                   .energy;
+        e_d3 = nonlocal_vdw_on_grid(grid, rho, cfg.vdw_df, cfg.vdw_df2, cfg.rvv10, /*potential=*/false).energy;
     }
     fold_dispersion(res, (res.P.size() > 0) ? res.P : P);
     return res;
@@ -5285,36 +4975,36 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
 
 // ── GpwDft — the public solver face over run_gpw_scf_impl ────────
 
-void internal::GpwWorkspace::apply_d2(pw::internal::DispersionTerm term,
-                                      GpwResult& result) {
+void internal::GpwWorkspace::apply_d2(pw::internal::DispersionTerm term, GpwResult& result)
+{
     result.e_disp += term.energy_ha;
     result.e_total += term.energy_ha;
     d2_forces = std::move(term.forces_ha_bohr);
     d2_virial = term.virial_ha;
 }
 
-static void validate_gpw_dispersion(const GpwDft& cfg) {
-    if (cfg.d2) {
+static void validate_gpw_dispersion(const GpwDft& cfg)
+{
+    if (cfg.d2)
+    {
         pw::internal::validate_dispersion(*cfg.d2, cfg.xc);
         if (cfg.nonperiodic)
             throw std::invalid_argument("GPW D2 requires periodic boundaries");
     }
-    const int n_disp_flags = int(cfg.d2.has_value()) + (cfg.d3 ? 1 : 0)
-                             + (cfg.d3bj ? 1 : 0) + (cfg.d4 ? 1 : 0)
-                             + (cfg.ts ? 1 : 0) + (cfg.xdm ? 1 : 0)
-                             + (cfg.mbd ? 1 : 0) + (cfg.vdw_df ? 1 : 0)
-                             + (cfg.vdw_df2 ? 1 : 0) + (cfg.rvv10 ? 1 : 0);
+    const int n_disp_flags = int(cfg.d2.has_value()) + (cfg.d3 ? 1 : 0) + (cfg.d3bj ? 1 : 0) + (cfg.d4 ? 1 : 0) +
+                             (cfg.ts ? 1 : 0) + (cfg.xdm ? 1 : 0) + (cfg.mbd ? 1 : 0) + (cfg.vdw_df ? 1 : 0) +
+                             (cfg.vdw_df2 ? 1 : 0) + (cfg.rvv10 ? 1 : 0);
     if (n_disp_flags > 1)
         throw std::runtime_error("GPW: d2, d3, d3bj, d4, ts, xdm, mbd, vdw_df, "
                                  "vdw_df2, and rvv10 are "
                                  "mutually exclusive — set only one");
 }
 
-void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
+void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference)
+{
     require_gpw_xc(xc);
     if (mt_wrap_products && !nonperiodic)
-        throw std::invalid_argument(
-            "GpwDft::build: mt_wrap_products requires nonperiodic=true");
+        throw std::invalid_argument("GpwDft::build: mt_wrap_products requires nonperiodic=true");
     if (d2)
         validate_gpw_dispersion(*this);
     if (ngrids < 1)
@@ -5323,53 +5013,49 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
         throw std::invalid_argument("GpwDft::build: multigrid requires finite "
                                     "rel_cutoff [Ry]");
     if (smearing == electronic::Smearing::gaussian)
-        throw std::invalid_argument(
-            "GpwDft: gaussian smearing is not implemented");
+        throw std::invalid_argument("GpwDft: gaussian smearing is not implemented");
     if (reference.empty())
-        throw std::invalid_argument(
-            "GpwDft::build: empty atom set (nothing to solve)");
-    if (is_uks()) {
+        throw std::invalid_argument("GpwDft::build: empty atom set (nothing to solve)");
+    if (is_uks())
+    {
         if (n_alpha < 0 || n_beta < 0 || n_alpha + n_beta < 1)
-            throw std::invalid_argument(
-                "GpwDft::build: UKS needs n_alpha,n_beta >= 0 with "
-                "n_alpha+n_beta >= 1 (got n_alpha="
-                + std::to_string(n_alpha) + " n_beta=" + std::to_string(n_beta)
-                + ")");
+            throw std::invalid_argument("GpwDft::build: UKS needs n_alpha,n_beta >= 0 with "
+                                        "n_alpha+n_beta >= 1 (got n_alpha=" +
+                                        std::to_string(n_alpha) + " n_beta=" + std::to_string(n_beta) + ")");
         // Nonlocal vdW (vdw_df / vdw_df2 / rvv10) is wired for Γ UKS and
         // multi-k UKS: V_nl on the total density lands in both spin
         // potentials each SCF iteration (build_uks_H / build_uks_k_energy)
         // and E_c^nl is folded onto e_disp at every UKS exit
         // (fold_dispersion / fold_dispersion_k_uks). Closed-shell multi-k
         // RKS nonlocal is product via gpw-vdw-kpoints.
-    } else if (n_occ < 1) {
-        throw std::invalid_argument(
-            "GpwDft::build: n_occ must be >= 1 for closed-shell RKS (got "
-            + std::to_string(n_occ) + "); or set n_alpha/n_beta for UKS");
     }
-    if (smearing != ATV::electronic::Smearing::none) {
+    else if (n_occ < 1)
+    {
+        throw std::invalid_argument("GpwDft::build: n_occ must be >= 1 for closed-shell RKS (got " +
+                                    std::to_string(n_occ) + "); or set n_alpha/n_beta for UKS");
+    }
+    if (smearing != ATV::electronic::Smearing::none)
+    {
         // Multi-k RKS (DIIS and OT, with or without PLUS_U) + multi-k
         // collinear UKS (DIIS and OT, with or without PLUS_U) productized.
         if (!(degauss > 0.0) || !std::isfinite(degauss))
-            throw std::invalid_argument(
-                "GpwDft::build: degauss must be finite and > 0 [Ry] when "
-                "smearing is enabled (got "
-                + std::to_string(degauss) + ")");
-        if (smearing == ATV::electronic::Smearing::methfessel_paxton
-            && mp_order < 1)
-            throw std::invalid_argument(
-                "GpwDft::build: mp_order must be >= 1 for Methfessel-Paxton");
+            throw std::invalid_argument("GpwDft::build: degauss must be finite and > 0 [Ry] when "
+                                        "smearing is enabled (got " +
+                                        std::to_string(degauss) + ")");
+        if (smearing == ATV::electronic::Smearing::methfessel_paxton && mp_order < 1)
+            throw std::invalid_argument("GpwDft::build: mp_order must be >= 1 for Methfessel-Paxton");
         if (extra_bands < 0)
-            throw std::invalid_argument(
-                "GpwDft::build: extra_bands must be >= 0");
+            throw std::invalid_argument("GpwDft::build: extra_bands must be >= 0");
     }
-    if (!nonperiodic) {
+    if (!nonperiodic)
+    {
         for (int d = 0; d < 3; ++d)
             if (!(cell_[d] > 0.0))
-                throw std::invalid_argument("GpwDft::build: periodic cell edge "
-                                            + std::to_string(d)
-                                            + " must be > 0 Bohr (got "
-                                            + std::to_string(cell_[d]) + ")");
-    } else {
+                throw std::invalid_argument("GpwDft::build: periodic cell edge " + std::to_string(d) +
+                                            " must be > 0 Bohr (got " + std::to_string(cell_[d]) + ")");
+    }
+    else
+    {
         // Martyna-Tuckerman cluster boundaries assume the charge density is
         // *contained* in the cell: the collocation does not wrap in this mode,
         // so a Gaussian centred near a face is clipped, the energy stops being
@@ -5382,85 +5068,74 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
         // is a fixed fraction of the edge rather than a basis-tail estimate so
         // the check cannot itself depend on the basis being loaded.
         constexpr double kMtMarginFraction = 0.15;
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             if (!(cell_[d] > 0.0))
-                throw std::invalid_argument(
-                    "GpwDft::build: nonperiodic (MT) cell edge "
-                    + std::to_string(d) + " must be > 0 Bohr (got "
-                    + std::to_string(cell_[d]) + ")");
+                throw std::invalid_argument("GpwDft::build: nonperiodic (MT) cell edge " + std::to_string(d) +
+                                            " must be > 0 Bohr (got " + std::to_string(cell_[d]) + ")");
             const double margin = kMtMarginFraction * cell_[d];
-            for (std::size_t a = 0; a < reference.size(); ++a) {
+            for (std::size_t a = 0; a < reference.size(); ++a)
+            {
                 const double p = reference[a].pos[d];
                 if (p < margin || p > cell_[d] - margin)
-                    throw std::invalid_argument(
-                        "GpwDft::build: nonperiodic (Martyna-Tuckerman) "
-                        "boundaries require the system to sit inside the cell, "
-                        "but atom "
-                        + std::to_string(a) + " has axis " + std::to_string(d)
-                        + " coordinate " + std::to_string(p)
-                        + " Bohr, outside the allowed ["
-                        + std::to_string(margin) + ", "
-                        + std::to_string(cell_[d] - margin)
-                        + "] Bohr window (cell edge " + std::to_string(cell_[d])
-                        + " Bohr). Centre the molecule in the cell (or enlarge "
-                          "the cell); an isolated system's absolute position "
-                          "is "
-                          "physically irrelevant, but the cluster boundary "
-                          "condition is not translation invariant and off-"
-                          "centre placement silently corrupts the forces.");
+                    throw std::invalid_argument("GpwDft::build: nonperiodic (Martyna-Tuckerman) "
+                                                "boundaries require the system to sit inside the cell, "
+                                                "but atom " +
+                                                std::to_string(a) + " has axis " + std::to_string(d) + " coordinate " +
+                                                std::to_string(p) + " Bohr, outside the allowed [" +
+                                                std::to_string(margin) + ", " + std::to_string(cell_[d] - margin) +
+                                                "] Bohr window (cell edge " + std::to_string(cell_[d]) +
+                                                " Bohr). Centre the molecule in the cell (or enlarge "
+                                                "the cell); an isolated system's absolute position "
+                                                "is "
+                                                "physically irrelevant, but the cluster boundary "
+                                                "condition is not translation invariant and off-"
+                                                "centre placement silently corrupts the forces.");
             }
         }
     }
-    internal::validate_k_sampling(k_mesh, k_points, k_point_weights,
-                                  k_gamma_centered);
+    internal::validate_k_sampling(k_mesh, k_points, k_point_weights, k_gamma_centered);
     // Match run_gpw_scf_impl: metallic smear always takes the k-point path
     // (including effective Γ via k_mesh = {1,1,1}).
-    const bool kpath = !k_points.empty() || k_mesh[0] != 1 || k_mesh[1] != 1
-                       || k_mesh[2] != 1
-                       || smearing != ATV::electronic::Smearing::none;
-    for (const auto& pu : plus_u) {
+    const bool kpath = !k_points.empty() || k_mesh[0] != 1 || k_mesh[1] != 1 || k_mesh[2] != 1 ||
+                       smearing != ATV::electronic::Smearing::none;
+    for (const auto& pu : plus_u)
+    {
         if (pu.projector != PlusUProjector::NetMulliken)
             continue;
         if (kpath || !is_uks() || use_ot)
-            throw std::invalid_argument(
-                "Net Mulliken requires Γ UKS without OT or smearing");
+            throw std::invalid_argument("Net Mulliken requires Γ UKS without OT or smearing");
         if (pu.l < 0 || !std::isfinite(pu.u_minus_j_ev) || pu.u_minus_j_ev < 0)
             throw std::invalid_argument("Net Mulliken requires nonnegative L "
                                         "and finite nonnegative U-J");
         if (std::any_of(plus_u.begin(), plus_u.end(), [&](const auto& other) {
-                return other.projector != pu.projector
-                       || (&other != &pu && other.element == pu.element
-                           && other.l == pu.l);
+                return other.projector != pu.projector ||
+                       (&other != &pu && other.element == pu.element && other.l == pu.l);
             }))
-            throw std::invalid_argument(
-                "Use one projector and one U per element and shell");
-        if (std::none_of(reference.begin(), reference.end(),
-                         [&](const auto& atom) {
-                             return atom.z == static_cast<int>(pu.element)
-                                    && std::find(atom.basis_l.begin(),
-                                                 atom.basis_l.end(), pu.l)
-                                           != atom.basis_l.end();
-                         }))
-            throw std::invalid_argument(
-                "Net Mulliken shell absent from Frame basis");
+            throw std::invalid_argument("Use one projector and one U per element and shell");
+        if (std::none_of(reference.begin(), reference.end(), [&](const auto& atom) {
+                return atom.z == static_cast<int>(pu.element) &&
+                       std::find(atom.basis_l.begin(), atom.basis_l.end(), pu.l) != atom.basis_l.end();
+            }))
+            throw std::invalid_argument("Net Mulliken shell absent from Frame basis");
     }
-    if (!kpath && !is_uks()) {
+    if (!kpath && !is_uks())
+    {
         // The Γ-point closed-shell RKS SCF has no +U fold — reject instead of
         // silently ignoring an active plus_u entry (no-fallback rule).
         for (const auto& pu : plus_u)
             if (pu.u_minus_j_ev > 0.0 && pu.l >= 0)
-                throw std::invalid_argument(
-                    "GpwDft::build: Dudarev plus_u is not supported on the "
-                    "Γ-point closed-shell RKS path (it would be silently "
-                    "ignored) — use collinear UKS (n_alpha/n_beta) or "
-                    "k-point sampling (k_mesh / k_points)");
+                throw std::invalid_argument("GpwDft::build: Dudarev plus_u is not supported on the "
+                                            "Γ-point closed-shell RKS path (it would be silently "
+                                            "ignored) — use collinear UKS (n_alpha/n_beta) or "
+                                            "k-point sampling (k_mesh / k_points)");
     }
-    if (kpath) {
+    if (kpath)
+    {
         // Both local GTH representations support periodic RKS and collinear UKS.
         auto reject = [](const std::string& what) {
-            throw std::invalid_argument(
-                "GpwDft::build: k-point sampling does not support " + what
-                + " (k-point RKS/UKS path; no fallback)");
+            throw std::invalid_argument("GpwDft::build: k-point sampling does not support " + what +
+                                        " (k-point RKS/UKS path; no fallback)");
         };
         // Multi-k OT is product for closed-shell RKS (integer and metallic
         // FD/MP occupations, with or without Dudarev DFT+U) and collinear
@@ -5491,80 +5166,82 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
     built_ = true;
 }
 
-std::vector<std::size_t> GpwResult::fixed_rks_columns() const {
+std::vector<std::size_t> GpwResult::fixed_rks_columns() const
+{
     if (!eps_k_beta.empty() || !f_k.empty())
         return {};
     if (C_occ_k.size() != eps_k.size() || C_k.size() != eps_k.size())
         throw std::logic_error("GPW: inconsistent fixed RKS mesh sizes");
     std::vector<std::size_t> counts;
     counts.reserve(eps_k.size());
-    for (std::size_t i = 0; i < eps_k.size(); ++i) {
+    for (std::size_t i = 0; i < eps_k.size(); ++i)
+    {
         const auto rows = C_k[i].shape(0);
         const auto size = C_occ_k[i].size();
-        if (!rows || size % rows || size / rows > eps_k[i].size()
-            || C_k[i].shape(1) != eps_k[i].size())
-            throw std::logic_error(
-                "GPW: inconsistent fixed RKS orbital dimensions");
+        if (!rows || size % rows || size / rows > eps_k[i].size() || C_k[i].shape(1) != eps_k[i].size())
+            throw std::logic_error("GPW: inconsistent fixed RKS orbital dimensions");
         counts.push_back(size / rows);
     }
     return counts;
 }
 
-GpwDft::GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc,
-               std::vector<double> subgrid_cutoffs,
+GpwDft::GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc, std::vector<double> subgrid_cutoffs,
                std::optional<ATV::pw::D2> dispersion)
-    : kinds(std::move(kinds)), subgrid_cutoffs_ry(std::move(subgrid_cutoffs)),
-      cutoff_ry(cutoff_ry), xc(xc),
-      ngrids(1 + static_cast<int>(subgrid_cutoffs_ry.size())),
-      d2(std::move(dispersion)) {}
+    : kinds(std::move(kinds)), subgrid_cutoffs_ry(std::move(subgrid_cutoffs)), cutoff_ry(cutoff_ry), xc(xc),
+      ngrids(1 + static_cast<int>(subgrid_cutoffs_ry.size())), d2(std::move(dispersion))
+{
+}
 
-GpwDft::GpwDft(std::vector<Kind> species, xc::XCType functional,
-               std::optional<ATV::pw::D2> dispersion)
-    : GpwDft(std::move(species), 280.0, functional, {}, std::move(dispersion)) {
+GpwDft::GpwDft(std::vector<Kind> species, xc::XCType functional, std::optional<ATV::pw::D2> dispersion)
+    : GpwDft(std::move(species), 280.0, functional, {}, std::move(dispersion))
+{
     ngrids = 4;
 }
 
 GpwDft::~GpwDft() = default;
 GpwDft::GpwDft(GpwDft&&) = default;
 
-GpwResult&
-GpwDft::run_atoms_(const Frame* source_frame, std::vector<GpwAtom> atoms,
-                   const RealMatrix* guess_C, const RealMatrix* guess_P,
-                   const RealMatrix* guess_P_beta,
-                   const std::vector<linalg::CplxMatrix>* guess_P_k,
-                   const std::vector<linalg::CplxMatrix>* guess_P_k_beta) {
+GpwResult& GpwDft::run_atoms_(const Frame* source_frame, std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
+                              const RealMatrix* guess_P, const RealMatrix* guess_P_beta,
+                              const std::vector<linalg::CplxMatrix>* guess_P_k,
+                              const std::vector<linalg::CplxMatrix>* guess_P_k_beta)
+{
     if (solving_)
         throw std::logic_error("GpwDft: reentrant SCF execution is forbidden");
-    struct SolveScope {
+    struct SolveScope
+    {
         bool& active;
         explicit SolveScope(bool& value) : active(value) { active = true; }
         ~SolveScope() { active = false; }
     } solve_scope(solving_);
     validate_gpw_dispersion(*this);
     if (!built_)
-        throw std::logic_error(
-            "GpwDft::calc_energy called before build() — validate the "
-            "configuration first (no silent auto-build)");
+        throw std::logic_error("GpwDft::calc_energy called before build() — validate the "
+                               "configuration first (no silent auto-build)");
     if (!(residual_tol > 0) || !std::isfinite(residual_tol))
-        throw std::invalid_argument(
-            "GpwDft: residual_tol must be finite and positive [Hartree]");
-    if (guess_P != nullptr || guess_P_beta != nullptr) {
+        throw std::invalid_argument("GpwDft: residual_tol must be finite and positive [Hartree]");
+    if (guess_P != nullptr || guess_P_beta != nullptr)
+    {
         // Density guess: DIIS replaces P; OT purifies density → natural
         // orbitals for the OT manifold (RKS: total P; UKS: dual-spin —
         // SGCP OT corrector, second-gen-cpmd-uks-ot).
-        if (is_uks()) {
+        if (is_uks())
+        {
             // UKS needs both spin channels; a partial guess would cold-
             // start one channel and look like a working XL path.
             if (guess_P == nullptr || guess_P_beta == nullptr)
-                throw std::invalid_argument(
-                    "GpwDft::calc_energy: UKS density guess requires both "
-                    "guess_P (alpha) and guess_P_beta (no partial spin "
-                    "guess)");
-        } else if (guess_P_beta != nullptr) {
+                throw std::invalid_argument("GpwDft::calc_energy: UKS density guess requires both "
+                                            "guess_P (alpha) and guess_P_beta (no partial spin "
+                                            "guess)");
+        }
+        else if (guess_P_beta != nullptr)
+        {
             throw std::invalid_argument("GpwDft::calc_energy: guess_P_beta is "
                                         "UKS-only (closed-shell RKS "
                                         "takes total density on guess_P)");
-        } else if (guess_P == nullptr) {
+        }
+        else if (guess_P == nullptr)
+        {
             // Unreachable if only guess_P_beta were set without UKS —
             // handled above. Keep the branch explicit for RKS null P.
         }
@@ -5575,13 +5252,11 @@ GpwDft::run_atoms_(const Frame* source_frame, std::vector<GpwAtom> atoms,
     // (SGCP OT corrector: second-gen-cpmd-ot-kpoints RKS,
     // second-gen-cpmd-ot-uks-kpoints UKS).
     if (!is_uks() && guess_P_k_beta != nullptr)
-        throw std::invalid_argument(
-            "GpwDft::calc_energy: guess_P_k_beta is multi-k UKS-only "
-            "(closed-shell multi-k RKS takes total density on guess_P_k)");
+        throw std::invalid_argument("GpwDft::calc_energy: guess_P_k_beta is multi-k UKS-only "
+                                    "(closed-shell multi-k RKS takes total density on guess_P_k)");
     if (is_uks() && (guess_P_k != nullptr) != (guess_P_k_beta != nullptr))
-        throw std::invalid_argument(
-            "GpwDft::calc_energy: multi-k UKS density guess requires both "
-            "guess_P_k (alpha) and guess_P_k_beta (no partial spin guess)");
+        throw std::invalid_argument("GpwDft::calc_energy: multi-k UKS density guess requires both "
+                                    "guess_P_k (alpha) and guess_P_k_beta (no partial spin guess)");
     const bool kpath = uses_kpath(*this);
     const bool multigrid = ngrids > 1;
     using internal::GpwGridTables;
@@ -5593,27 +5268,27 @@ GpwDft::run_atoms_(const Frame* source_frame, std::vector<GpwAtom> atoms,
     else if (!kpath)
         tables = is_uks() ? GpwGridTables::compact : GpwGridTables::panels;
     auto geometry = std::make_unique<internal::GpwGeometry>(
-        std::move(atoms), cell_, cutoff_ry, eps_default, !nonperiodic, tables,
-        multigrid ? ngrids : 1, multigrid ? rel_cutoff : cutoff_ry,
-        progression_factor, subgrid_cutoffs_ry, commensurate, mt_wrap_products);
+        std::move(atoms), cell_, cutoff_ry, eps_default, !nonperiodic, tables, multigrid ? ngrids : 1,
+        multigrid ? rel_cutoff : cutoff_ry, progression_factor, subgrid_cutoffs_ry, commensurate, mt_wrap_products);
     if (kpath)
         geometry->assemble_bloch_grid(
-            internal::sample_kpoints(k_mesh, k_time_reversal, k_points,
-                                     k_point_weights, k_gamma_centered),
+            internal::sample_kpoints(k_mesh, k_time_reversal, k_points, k_point_weights, k_gamma_centered),
             eps_default);
     internal::GpwWorkspace workspace;
-    auto result = run_impl_(*geometry, workspace, guess_C, guess_P,
-                            guess_P_beta, guess_P_k, guess_P_k_beta);
-    if (d2 && source_frame) {
+    auto result = run_impl_(*geometry, workspace, guess_C, guess_P, guess_P_beta, guess_P_k, guess_P_k_beta);
+    if (d2 && source_frame)
+    {
         // A round trip through Bohr can move a pair across the inclusive cutoff.
         workspace.apply_d2(internal::periodic_d2(*source_frame, *d2), result);
-    } else if (d2) {
+    }
+    else if (d2)
+    {
         // Finite-difference probes supply displaced atoms directly in Bohr.
         Frame sites(static_cast<int>(geometry->atoms.size()));
         constexpr double ang = units::kBohrInAngstrom;
-        sites.box =
-            Box::orthorhombic(cell_[0] * ang, cell_[1] * ang, cell_[2] * ang);
-        for (int i = 0; i < sites.nlocal(); ++i) {
+        sites.box = Box::orthorhombic(cell_[0] * ang, cell_[1] * ang, cell_[2] * ang);
+        for (int i = 0; i < sites.nlocal(); ++i)
+        {
             const auto& atom = geometry->atoms[i];
             sites.span(kAtom_atomic_number)[i] = atom.z;
             sites.span(kAtom_x)[i] = atom.pos[0] * ang;
@@ -5628,23 +5303,21 @@ GpwDft::run_atoms_(const Frame* source_frame, std::vector<GpwAtom> atoms,
     return result_;
 }
 
-RealMatrix GpwDft::overlap_atoms_(const std::vector<GpwAtom>& atoms) const {
+RealMatrix GpwDft::overlap_atoms_(const std::vector<GpwAtom>& atoms) const
+{
     if (!built_)
-        throw std::logic_error(
-            "GpwDft::overlap called before build() — validate the "
-            "configuration first (no silent auto-build)");
+        throw std::logic_error("GpwDft::overlap called before build() — validate the "
+                               "configuration first (no silent auto-build)");
     if (uses_kpath(*this))
-        throw std::invalid_argument(
-            "GpwDft::overlap: this configuration solves on the k-point path "
-            "(k_mesh / k_points / smearing) and has no real Γ overlap — use "
-            "the "
-            "multi-k overlap instead");
+        throw std::invalid_argument("GpwDft::overlap: this configuration solves on the k-point path "
+                                    "(k_mesh / k_points / smearing) and has no real Γ overlap — use "
+                                    "the "
+                                    "multi-k overlap instead");
     const bool periodic = !nonperiodic;
     // Same setup + same assembly routine run_gpw_scf_impl uses; T and Vpp are
     // simply not requested, which leaves S bit-identical (every element is an
     // independent screened pair contraction).
-    const internal::GpwAoBasis setup(atoms, cell_.data(), periodic,
-                                     eps_default);
+    const internal::GpwAoBasis setup(atoms, cell_.data(), periodic, eps_default);
     const int nb = setup.nb();
     RealMatrix S = xt::zeros<double>({nb, nb});
     assemble_gamma(setup, atoms, cell_.data(), periodic, local_pp_on_grid, S,
@@ -5653,64 +5326,63 @@ RealMatrix GpwDft::overlap_atoms_(const std::vector<GpwAtom>& atoms) const {
     return S;
 }
 
-std::vector<linalg::CplxMatrix>
-GpwDft::overlap_k_atoms_(const std::vector<GpwAtom>& atoms) const {
+std::vector<linalg::CplxMatrix> GpwDft::overlap_k_atoms_(const std::vector<GpwAtom>& atoms) const
+{
     if (!built_)
-        throw std::logic_error(
-            "GpwDft::overlap_k called before build() — validate the "
-            "configuration first (no silent auto-build)");
+        throw std::logic_error("GpwDft::overlap_k called before build() — validate the "
+                               "configuration first (no silent auto-build)");
     if (!uses_kpath(*this))
-        throw std::invalid_argument(
-            "GpwDft::overlap_k: this configuration solves at Γ (no k_mesh / "
-            "k_points / smearing) — use the Γ overlap instead");
+        throw std::invalid_argument("GpwDft::overlap_k: this configuration solves at Γ (no k_mesh / "
+                                    "k_points / smearing) — use the Γ overlap instead");
     const bool periodic = !nonperiodic;
-    const internal::GpwAoBasis setup(atoms, cell_.data(), periodic,
-                                     eps_default);
+    const internal::GpwAoBasis setup(atoms, cell_.data(), periodic, eps_default);
     // internal::build_overlap_kinetic_k is the one phased S_k/T_k image sweep
     // the multi-k SCF branches call; T_k is built with S_k in that sweep and
     // discarded here.
     std::vector<linalg::CplxMatrix> S_k, T_k;
     internal::build_overlap_kinetic_k(
         setup.basis, setup.radii, cell_.data(), setup.mimg, kBuildScreen,
-        internal::sample_kpoints(k_mesh, k_time_reversal, k_points,
-                                 k_point_weights, k_gamma_centered),
-        S_k, T_k, local_pp_on_grid ? 0 : eps_default);
+        internal::sample_kpoints(k_mesh, k_time_reversal, k_points, k_point_weights, k_gamma_centered), S_k, T_k,
+        local_pp_on_grid ? 0 : eps_default);
     return S_k;
 }
 
 // ── GpwDft — Frame entries ──────────────────────────────────────────────────
 
-void GpwDft::build(const Frame& reference) {
+void GpwDft::build(const Frame& reference)
+{
     // A previous SCF cannot qualify a newly built reference for correlation.
     internal::GpwDftAccess::invalidate_reference(*this);
-    if (units::needs_conversion(reference, "electronic")) {
+    if (units::needs_conversion(reference, "electronic"))
+    {
         const auto native = units::convert(reference, "electronic");
         build(native);
         return;
     }
 
     cell_ = internal::cell_from_box(reference.box);
-    const std::vector<GpwAtom> atoms =
-        internal::GpwDftAccess::atoms_from_frame(*this, reference);
-    if (!is_uks() && n_occ == 0) {
+    const std::vector<GpwAtom> atoms = internal::GpwDftAccess::atoms_from_frame(*this, reference);
+    if (!is_uks() && n_occ == 0)
+    {
         double z_val = 0.0;
         for (const GpwAtom& a : atoms)
             z_val += a.z_val;
         const long n_elec = std::lround(z_val);
         if (n_elec % 2 != 0)
-            throw std::invalid_argument(
-                "GpwDft::build: closed-shell RKS needs an even valence "
-                "electron count, but the Frame carries "
-                + std::to_string(n_elec)
-                + " — set n_alpha/n_beta for an open-shell (UKS) run, or "
-                  "n_occ explicitly");
+            throw std::invalid_argument("GpwDft::build: closed-shell RKS needs an even valence "
+                                        "electron count, but the Frame carries " +
+                                        std::to_string(n_elec) +
+                                        " — set n_alpha/n_beta for an open-shell (UKS) run, or "
+                                        "n_occ explicitly");
         n_occ = static_cast<int>(n_elec / 2);
     }
     build_atoms_(atoms);
 }
 
-GpwResult& GpwDft::calc_energy(const Frame& frame) {
-    if (units::needs_conversion(frame, "electronic")) {
+GpwResult& GpwDft::calc_energy(const Frame& frame)
+{
+    if (units::needs_conversion(frame, "electronic"))
+    {
         const auto native = units::convert(frame, "electronic");
         return calc_energy(native);
     }
@@ -5718,52 +5390,47 @@ GpwResult& GpwDft::calc_energy(const Frame& frame) {
     if (solving_)
         throw std::logic_error("GpwDft: reentrant SCF execution is forbidden");
     if (host_runtime_)
-        throw std::logic_error(
-            "GpwDft: standalone entry while mounted on a parent Runtime");
+        throw std::logic_error("GpwDft: standalone entry while mounted on a parent Runtime");
     if (smearing == electronic::Smearing::gaussian)
-        throw std::invalid_argument(
-            "GpwDft: gaussian smearing is not implemented");
+        throw std::invalid_argument("GpwDft: gaussian smearing is not implemented");
     if (!built_)
-        throw std::logic_error(
-            "GpwDft::calc_energy called before build(frame) — validate the "
-            "configuration first (no silent auto-build)");
+        throw std::logic_error("GpwDft::calc_energy called before build(frame) — validate the "
+                               "configuration first (no silent auto-build)");
     // A failed solve must not leave old orbitals usable with the new cell.
     internal::GpwDftAccess::invalidate_reference(*this);
     cell_ = internal::cell_from_box(frame.box);
-    return run_atoms_(&frame,
-                      internal::GpwDftAccess::atoms_from_frame(*this, frame));
+    return run_atoms_(&frame, internal::GpwDftAccess::atoms_from_frame(*this, frame));
 }
 
-GpwResult& GpwDft::calc_energy(Frame& frame) {
+GpwResult& GpwDft::calc_energy(Frame& frame)
+{
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(
-            frame, "electronic",
-            [&](Frame& native) -> GpwResult& { return calc_energy(native); });
+        return units::evaluate_in(frame, "electronic",
+                                  [&](Frame& native) -> GpwResult& { return calc_energy(native); });
 
     GpwResult& res = calc_energy(std::as_const(frame));
     frame.meta.get(kEnergy) = res.e_total * units::kHartreeInEv;
     return res;
 }
 
-GpwResult& GpwDft::calc_forces(Frame& frame) {
+GpwResult& GpwDft::calc_forces(Frame& frame)
+{
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(
-            frame, "electronic",
-            [&](Frame& native) -> GpwResult& { return calc_forces(native); });
+        return units::evaluate_in(frame, "electronic",
+                                  [&](Frame& native) -> GpwResult& { return calc_forces(native); });
 
     GpwResult& res = calc_energy(std::as_const(frame));
     if (!res.converged)
-        throw std::runtime_error(
-            "GpwDft::calc_forces: SCF did not converge — raise max_iter or "
-            "loosen "
-            "tol; forces at an unconverged density are not a gradient");
-    const std::vector<std::array<double, 3>> F =
-        internal::gpw_forces_from_scf(*geometry_, *this, res, workspace_);
+        throw std::runtime_error("GpwDft::calc_forces: SCF did not converge — raise max_iter or "
+                                 "loosen "
+                                 "tol; forces at an unconverged density are not a gradient");
+    const std::vector<std::array<double, 3>> F = internal::gpw_forces_from_scf(*geometry_, *this, res, workspace_);
     AccReal* __restrict fx = frame.span(kAtom_fx);
     AccReal* __restrict fy = frame.span(kAtom_fy);
     AccReal* __restrict fz = frame.span(kAtom_fz);
     const int n = frame.nlocal();
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const auto& f = F[static_cast<std::size_t>(i)];
         fx[i] = f[0] * units::kHartreePerBohrInEvPerAngstrom;
         fy[i] = f[1] * units::kHartreePerBohrInEvPerAngstrom;
@@ -5775,7 +5442,8 @@ GpwResult& GpwDft::calc_forces(Frame& frame) {
 
 // ── GpwDft — nested Born–Oppenheimer mount ──────────────────────────────────
 
-void GpwDft::build_on(cpu::Runtime& rt) {
+void GpwDft::build_on(cpu::Runtime& rt)
+{
     if (host_runtime_ && host_runtime_ != &rt)
         throw std::logic_error("GpwDft: already nested on another Runtime");
     if (!rt.has_frame())
@@ -5787,25 +5455,25 @@ void GpwDft::build_on(cpu::Runtime& rt) {
     this->mutation_lock_ = &rt.dispatch_active();
 }
 
-void GpwDft::destroy_on(cpu::Runtime& rt) {
-    if (host_runtime_ == &rt) {
+void GpwDft::destroy_on(cpu::Runtime& rt)
+{
+    if (host_runtime_ == &rt)
+    {
         host_runtime_ = nullptr;
         this->mutation_lock_ = nullptr;
     }
 }
 
-int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
-                              int budget) {
+int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+{
     if (nested_active_)
         throw std::logic_error("GpwDft: reentrant nested SCF is forbidden");
-    if (!host_runtime_ || ctx.exec.runtime != host_runtime_
-        || !host_runtime_->has_frame() || &host_runtime_->frame() != &frame)
-        throw std::logic_error(
-            "GpwDft: nested entry requires its matching parent Runtime/Frame");
+    if (!host_runtime_ || ctx.exec.runtime != host_runtime_ || !host_runtime_->has_frame() ||
+        &host_runtime_->frame() != &frame)
+        throw std::logic_error("GpwDft: nested entry requires its matching parent Runtime/Frame");
     if (budget == 0 && max_iter != 0)
-        throw std::invalid_argument(
-            "GpwDft: zero nested budget requires max_iter==0 warm "
-            "fixed-density mode");
+        throw std::invalid_argument("GpwDft: zero nested budget requires max_iter==0 warm "
+                                    "fixed-density mode");
     if (ctx.exec.serial_on_replica && ctx.mpi_size > 1)
         throw std::runtime_error("GpwDft: independent serial replicas under "
                                  "multi-rank MPI are unsupported; GPW "
@@ -5813,13 +5481,10 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
     const bool warm_start = std::exchange(result_.converged, false);
     // Variable-cell paths write the cell between launches; re-read it.
     cell_ = internal::cell_from_box(frame.box);
-    const std::vector<GpwAtom> atoms =
-        internal::GpwDftAccess::atoms_from_frame(*this, frame);
-    const bool want_stress = ctx.exec.stress_requested && ctx.exec.runtime
-                             && ctx.exec.runtime->stress_consumed();
+    const std::vector<GpwAtom> atoms = internal::GpwDftAccess::atoms_from_frame(*this, frame);
+    const bool want_stress = ctx.exec.stress_requested && ctx.exec.runtime && ctx.exec.runtime->stress_consumed();
     if (want_stress)
-        internal::validate_stress_probe(stress_strain_h, stress_axes,
-                                        "GpwDft nested stress");
+        internal::validate_stress_probe(stress_strain_h, stress_axes, "GpwDft nested stress");
 
     // Warm start from the previous converged density. The guesses are copied:
     // the run overwrites `result_` in place.
@@ -5831,43 +5496,46 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
     const linalg::RealMatrix* pPb = nullptr;
     const std::vector<linalg::CplxMatrix>* pPk = nullptr;
     const std::vector<linalg::CplxMatrix>* pPkb = nullptr;
-    if (result_.n_kpts == 0 && result_.C.size() > 0) {
+    if (result_.n_kpts == 0 && result_.C.size() > 0)
+    {
         guess_C = result_.C;
         pC = &guess_C;
     }
-    if (warm_start && result_.n_kpts == 0 && result_.P.size() > 0
-        && (!uks || result_.P_beta.size() > 0)) {
+    if (warm_start && result_.n_kpts == 0 && result_.P.size() > 0 && (!uks || result_.P_beta.size() > 0))
+    {
         guess_P = result_.P;
         pP = &guess_P;
-        if (uks) {
+        if (uks)
+        {
             guess_P_beta = result_.P_beta;
             pPb = &guess_P_beta;
         }
     }
-    if (warm_start && result_.n_kpts > 0
-        && static_cast<int>(result_.P_k.size()) == result_.n_kpts
-        && (!uks
-            || static_cast<int>(result_.P_k_beta.size()) == result_.n_kpts)) {
+    if (warm_start && result_.n_kpts > 0 && static_cast<int>(result_.P_k.size()) == result_.n_kpts &&
+        (!uks || static_cast<int>(result_.P_k_beta.size()) == result_.n_kpts))
+    {
         guess_P_k = result_.P_k;
         pPk = &guess_P_k;
-        if (uks) {
+        if (uks)
+        {
             guess_P_k_beta = result_.P_k_beta;
             pPkb = &guess_P_k_beta;
         }
     }
 
     {
-        struct Nested {
+        struct Nested
+        {
             bool& flag;
             int& cap;
             bool saved_flag;
             int saved_cap;
-            ~Nested() {
+            ~Nested()
+            {
                 flag = saved_flag;
                 cap = saved_cap;
             }
-        } nested{nested_active_, nested_budget_, nested_active_,
-                 nested_budget_};
+        } nested{nested_active_, nested_budget_, nested_active_, nested_budget_};
         nested_active_ = true;
         nested_budget_ = budget;
         run_atoms_(&frame, atoms, pC, pP, pPb, pPk, pPkb);
@@ -5880,126 +5548,115 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
     // A truncated solve never triggers a second SCF to manufacture a payload.
     std::vector<std::array<double, 3>> forces;
     std::array<double, 6> sigma{};
-    if (ctx.exec.forces_requested) {
-        const bool gamma_payload = res.converged && res.P.size() > 0
-                                   && res.C.size() > 0 && !res.eps.empty();
-        const bool k_payload =
-            res.converged && res.n_kpts > 0
-            && static_cast<int>(res.C_occ_k.size()) == res.n_kpts
-            && static_cast<int>(res.eps_k.size()) == res.n_kpts;
+    if (ctx.exec.forces_requested)
+    {
+        const bool gamma_payload = res.converged && res.P.size() > 0 && res.C.size() > 0 && !res.eps.empty();
+        const bool k_payload = res.converged && res.n_kpts > 0 && static_cast<int>(res.C_occ_k.size()) == res.n_kpts &&
+                               static_cast<int>(res.eps_k.size()) == res.n_kpts;
         if (!gamma_payload && !k_payload)
-            throw std::runtime_error(
-                "GpwDft: nested forces require a converged orbital payload "
-                "from the current SCF");
-        forces =
-            internal::gpw_forces_from_scf(*geometry_, *this, res, workspace_);
+            throw std::runtime_error("GpwDft: nested forces require a converged orbital payload "
+                                     "from the current SCF");
+        forces = internal::gpw_forces_from_scf(*geometry_, *this, res, workspace_);
     }
-    if (want_stress) {
+    if (want_stress)
+    {
         if (!res.converged)
-            throw std::runtime_error(
-                "GpwDft: stress requested at an unconverged density");
-        sigma = internal::gpw_stress_at_state_impl(
-            *geometry_, *this, res, workspace_, stress_strain_h, stress_axes);
+            throw std::runtime_error("GpwDft: stress requested at an unconverged density");
+        sigma = internal::gpw_stress_at_state_impl(*geometry_, *this, res, workspace_, stress_strain_h, stress_axes);
     }
     // The hosting phase owns zeroing, so every write is `+=`.
     frame.meta.get(kEnergy) += res.e_total * units::kHartreeInEv;
     frame.meta.get(kEnergyElectronic) += res.e_total * units::kHartreeInEv;
-    if (ctx.exec.forces_requested) {
+    if (ctx.exec.forces_requested)
+    {
         AccReal* __restrict fx = frame.span(kAtom_fx);
         AccReal* __restrict fy = frame.span(kAtom_fy);
         AccReal* __restrict fz = frame.span(kAtom_fz);
         const int n = frame.nlocal();
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             const auto& f = forces[static_cast<std::size_t>(i)];
             fx[i] += f[0] * units::kHartreePerBohrInEvPerAngstrom;
             fy[i] += f[1] * units::kHartreePerBohrInEvPerAngstrom;
             fz[i] += f[2] * units::kHartreePerBohrInEvPerAngstrom;
         }
     }
-    if (want_stress) {
+    if (want_stress)
+    {
         // kStress is the extensive virial W = σΩ [eV].
         const double vol = frame.box.volume();
         auto& st = frame.meta.get(kStress);
         for (int k = 0; k < 6; ++k)
             st[static_cast<std::size_t>(k)] +=
-                sigma[static_cast<std::size_t>(k)]
-                * units::kHartreePerBohr3InEvPerAngstrom3 * vol;
+                sigma[static_cast<std::size_t>(k)] * units::kHartreePerBohr3InEvPerAngstrom3 * vol;
     }
     return res.iters;
 }
 
 // ── internal::GpwDftAccess — the atom-level door ────────────────────────────
 
-namespace internal {
+namespace internal
+{
 
-void require_converged(const GpwResult& result, int max_iter) {
+void require_converged(const GpwResult& result, int max_iter)
+{
     if (!result.converged)
-        throw std::runtime_error(
-            "GPW: the SCF did not converge in " + std::to_string(max_iter)
-            + " iterations, so its energy and gradient are not usable by a "
-              "parent loop. Raise max_iter, loosen tol or residual_tol, or "
-              "change the mixing (mix, level_shift, smearing)");
+        throw std::runtime_error("GPW: the SCF did not converge in " + std::to_string(max_iter) +
+                                 " iterations, so its energy and gradient are not usable by a "
+                                 "parent loop. Raise max_iter, loosen tol or residual_tol, or "
+                                 "change the mixing (mix, level_shift, smearing)");
 }
 
-std::array<double, 3> cell_from_box(const Box& box) {
-    if (!box.is_orthorhombic()) {
+std::array<double, 3> cell_from_box(const Box& box)
+{
+    if (!box.is_orthorhombic())
+    {
         const Mat3& h = box.cell();
         std::string msg = "GpwDft: GPW supports orthorhombic cells only, but "
                           "the frame cell is sheared (";
         bool first = true;
         for (int i = 0; i < 3; ++i)
-            for (int j = 0; j < 3; ++j) {
+            for (int j = 0; j < 3; ++j)
+            {
                 if (i == j || h(i, j) == 0.0)
                     continue;
                 if (!first)
                     msg += ", ";
                 first = false;
-                msg += "h(" + std::to_string(i) + "," + std::to_string(j)
-                       + ")=" + std::to_string(h(i, j));
+                msg += "h(" + std::to_string(i) + "," + std::to_string(j) + ")=" + std::to_string(h(i, j));
             }
         msg += " [Angstrom]). Supply a diagonal cell matrix (e.g. "
                "cpu::Box::orthorhombic(a, b, c)), or use a method that "
                "handles a general cell.";
         throw std::invalid_argument(msg);
     }
-    return {box.length(0) * units::kAngstromInBohr,
-            box.length(1) * units::kAngstromInBohr,
+    return {box.length(0) * units::kAngstromInBohr, box.length(1) * units::kAngstromInBohr,
             box.length(2) * units::kAngstromInBohr};
 }
 
-void GpwDftAccess::invalidate_reference(GpwDft& m) {
-    m.result_.converged = false;
+void GpwDftAccess::invalidate_reference(GpwDft& m) { m.result_.converged = false; }
+
+void GpwDftAccess::set_cell(GpwDft& m, const std::array<double, 3>& cell_bohr) { m.cell_ = cell_bohr; }
+
+void GpwDftAccess::build(GpwDft& m, const std::vector<GpwAtom>& reference) { m.build_atoms_(reference); }
+
+GpwResult& GpwDftAccess::run(GpwDft& m, const std::vector<GpwAtom>& atoms, const RealMatrix* guess_C,
+                             const RealMatrix* guess_P, const RealMatrix* guess_P_beta,
+                             const std::vector<linalg::CplxMatrix>* guess_P_k,
+                             const std::vector<linalg::CplxMatrix>* guess_P_k_beta)
+{
+    return m.run_atoms_(nullptr, atoms, guess_C, guess_P, guess_P_beta, guess_P_k, guess_P_k_beta);
 }
 
-void GpwDftAccess::set_cell(GpwDft& m, const std::array<double, 3>& cell_bohr) {
-    m.cell_ = cell_bohr;
-}
+RealMatrix GpwDftAccess::overlap(const GpwDft& m, const std::vector<GpwAtom>& atoms) { return m.overlap_atoms_(atoms); }
 
-void GpwDftAccess::build(GpwDft& m, const std::vector<GpwAtom>& reference) {
-    m.build_atoms_(reference);
-}
-
-GpwResult&
-GpwDftAccess::run(GpwDft& m, const std::vector<GpwAtom>& atoms,
-                  const RealMatrix* guess_C, const RealMatrix* guess_P,
-                  const RealMatrix* guess_P_beta,
-                  const std::vector<linalg::CplxMatrix>* guess_P_k,
-                  const std::vector<linalg::CplxMatrix>* guess_P_k_beta) {
-    return m.run_atoms_(nullptr, atoms, guess_C, guess_P, guess_P_beta,
-                        guess_P_k, guess_P_k_beta);
-}
-
-RealMatrix GpwDftAccess::overlap(const GpwDft& m,
-                                 const std::vector<GpwAtom>& atoms) {
-    return m.overlap_atoms_(atoms);
-}
-
-std::vector<linalg::CplxMatrix>
-GpwDftAccess::overlap_k(const GpwDft& m, const std::vector<GpwAtom>& atoms) {
+std::vector<linalg::CplxMatrix> GpwDftAccess::overlap_k(const GpwDft& m, const std::vector<GpwAtom>& atoms)
+{
     return m.overlap_k_atoms_(atoms);
 }
 
-GpwDft GpwDftAccess::clone(const GpwDft& m) {
+GpwDft GpwDftAccess::clone(const GpwDft& m)
+{
     // Every public parameter, the kinds and the cell — the one copy of the
     // method's configuration (reconverged FD oracles and
     // the analytic-force cold solve all go through here, so a new member is
@@ -6061,85 +5718,78 @@ GpwDft GpwDftAccess::clone(const GpwDft& m) {
     return p;
 }
 
-std::vector<GpwAtom> GpwDftAccess::atoms_from_frame(const GpwDft& m,
-                                                    const Frame& frame) {
+std::vector<GpwAtom> GpwDftAccess::atoms_from_frame(const GpwDft& m, const Frame& frame)
+{
     const int n = frame.nlocal();
     if (n < 1)
-        throw std::invalid_argument(
-            "GpwDft: empty Frame (nothing to solve) — fill kAtom_x/y/z and "
-            "kAtom_atomic_number (Z) first");
+        throw std::invalid_argument("GpwDft: empty Frame (nothing to solve) — fill kAtom_x/y/z and "
+                                    "kAtom_atomic_number (Z) first");
     const int* __restrict sp_type = frame.span(kAtom_atomic_number);
     const StorageReal* __restrict sp_x = frame.span(kAtom_x);
     const StorageReal* __restrict sp_y = frame.span(kAtom_y);
     const StorageReal* __restrict sp_z = frame.span(kAtom_z);
     std::vector<GpwAtom> atoms;
     atoms.reserve(static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const int z = sp_type[i];
         const Kind* kind = nullptr;
         for (const Kind& k : m.kinds)
-            if (static_cast<int>(k.element) == z) {
+            if (static_cast<int>(k.element) == z)
+            {
                 kind = &k;
                 break;
             }
         if (kind == nullptr)
-            throw std::invalid_argument(
-                "GpwDft: atom " + std::to_string(i)
-                + " has Z=" + std::to_string(z)
-                + " but no Kind is configured for it — add "
-                  "Kind{element, GaussianBasis(element, \"<basis>\"), "
-                  "GthPotential(element, \"<pp>\")} to GpwDft::kinds");
-        const double pos[3] = {sp_x[i] * units::kAngstromInBohr,
-                               sp_y[i] * units::kAngstromInBohr,
+            throw std::invalid_argument("GpwDft: atom " + std::to_string(i) + " has Z=" + std::to_string(z) +
+                                        " but no Kind is configured for it — add "
+                                        "Kind{element, GaussianBasis(element, \"<basis>\"), "
+                                        "GthPotential(element, \"<pp>\")} to GpwDft::kinds");
+        const double pos[3] = {sp_x[i] * units::kAngstromInBohr, sp_y[i] * units::kAngstromInBohr,
                                sp_z[i] * units::kAngstromInBohr};
         atoms.emplace_back(pos, kind->basis, kind->pot, z);
     }
     return atoms;
 }
 
-const GpwGeometry& GpwDftAccess::geometry(const GpwDft& m) {
+const GpwGeometry& GpwDftAccess::geometry(const GpwDft& m)
+{
     if (!m.geometry_)
         throw std::logic_error("GPW derivative requires an assembled geometry");
     return *m.geometry_;
 }
 
-const GpwWorkspace& GpwDftAccess::workspace(const GpwDft& m) {
-    return m.workspace_;
-}
+const GpwWorkspace& GpwDftAccess::workspace(const GpwDft& m) { return m.workspace_; }
 
 } // namespace internal
 
 // ── GpwDft Driver node: multi-path DIIS / OT stages ─────────────────────────
 
-namespace {
+namespace
+{
 // Only private registration/compilation runs in this window. Actual stage,
 // criterion and lifecycle callbacks always retain the parent's mutation lock.
-struct GpwPlanRewire {
+struct GpwPlanRewire
+{
     const bool*& lock;
     const bool* saved;
-    explicit GpwPlanRewire(const bool*& value) : lock(value), saved(value) {
-        lock = nullptr;
-    }
+    explicit GpwPlanRewire(const bool*& value) : lock(value), saved(value) { lock = nullptr; }
     ~GpwPlanRewire() { lock = saved; }
 };
 } // namespace
 
-void GpwDft::reset_built_driver_() {
+void GpwDft::reset_built_driver_()
+{
     const auto internal_stage = [&](const cpu::Component* component) {
-        return component == ks_build_stage_.get()
-               || component == mix_stage_.get()
-               || component == diag_stage_.get()
-               || component == density_stage_.get()
-               || component == converged_stage_.get();
+        return component == ks_build_stage_.get() || component == mix_stage_.get() || component == diag_stage_.get() ||
+               component == density_stage_.get() || component == converged_stage_.get();
     };
     this->mutation_lock_ = nullptr;
     this->backend_.reset();
     if (host_runtime_)
         this->mutation_lock_ = &host_runtime_->dispatch_active();
     this->built_plugins_.clear();
-    std::erase_if(this->pending_, [&](const auto& binding) {
-        return internal_stage(binding.component);
-    });
+    std::erase_if(this->pending_, [&](const auto& binding) { return internal_stage(binding.component); });
     std::erase_if(this->criteria_, internal_stage);
     ks_build_stage_.reset();
     mix_stage_.reset();
@@ -6151,10 +5801,11 @@ void GpwDft::reset_built_driver_() {
     wired_self_ = nullptr;
 }
 
-void GpwDft::ensure_path_stages_(KsBuildStage::Op ks, MixStage::Op mix,
-                                 DiagonalizeStage::Op diag,
-                                 DensityStage::Op dens, bool respect_nostop) {
-    if (driver_built_) {
+void GpwDft::ensure_path_stages_(KsBuildStage::Op ks, MixStage::Op mix, DiagonalizeStage::Op diag,
+                                 DensityStage::Op dens, bool respect_nostop)
+{
+    if (driver_built_)
+    {
         if (wired_self_ == this)
             return;
         reset_built_driver_();
@@ -6162,23 +5813,19 @@ void GpwDft::ensure_path_stages_(KsBuildStage::Op ks, MixStage::Op mix,
 
     GpwPlanRewire rewire(this->mutation_lock_);
 
-    ks_build_stage_ =
-        std::make_unique<KsBuildStage>([this, ks = std::move(ks)] {
-            ks();
-            this->metrics_.energy = loop_e_total_ * units::kHartreeInEv;
-            this->metrics_.residual = loop_err_norm_;
-            // The rule that ends the loop also keeps the density that built
-            // this Hamiltonian: the later stages leave it unchanged.
-            loop_skip_update_ = converged_stage_->accepts();
-        });
+    ks_build_stage_ = std::make_unique<KsBuildStage>([this, ks = std::move(ks)] {
+        ks();
+        this->metrics_.energy = loop_e_total_ * units::kHartreeInEv;
+        this->metrics_.residual = loop_err_norm_;
+        // The rule that ends the loop also keeps the density that built
+        // this Hamiltonian: the later stages leave it unchanged.
+        loop_skip_update_ = converged_stage_->accepts();
+    });
     mix_stage_ = std::make_unique<MixStage>(std::move(mix), loop_skip_update_);
-    diag_stage_ =
-        std::make_unique<DiagonalizeStage>(std::move(diag), loop_skip_update_);
-    density_stage_ =
-        std::make_unique<DensityStage>(std::move(dens), loop_skip_update_);
-    converged_stage_ = std::make_unique<GpwConverged>(
-        loop_prev_energy_, loop_e_total_, loop_err_norm_, loop_tol_,
-        loop_residual_tol_, respect_nostop);
+    diag_stage_ = std::make_unique<DiagonalizeStage>(std::move(diag), loop_skip_update_);
+    density_stage_ = std::make_unique<DensityStage>(std::move(dens), loop_skip_update_);
+    converged_stage_ = std::make_unique<GpwConverged>(loop_prev_energy_, loop_e_total_, loop_err_norm_, loop_tol_,
+                                                      loop_residual_tol_, respect_nostop);
 
     this->on(ATV::gpw::Phase::ks_build).add_ref(*ks_build_stage_);
     this->on(ATV::gpw::Phase::mix).add_ref(*mix_stage_);
@@ -6193,7 +5840,8 @@ void GpwDft::ensure_path_stages_(KsBuildStage::Op ks, MixStage::Op mix,
     wired_self_ = this;
 }
 
-bool GpwDft::drive_stage_loop_(int max_iter, GpwResult& res) {
+bool GpwDft::drive_stage_loop_(int max_iter, GpwResult& res)
+{
     if (nested_budget_ >= 0)
         max_iter = std::min(max_iter, nested_budget_);
     mix_stage_->reset();
@@ -6205,12 +5853,14 @@ bool GpwDft::drive_stage_loop_(int max_iter, GpwResult& res) {
     // Nested: the stage plan runs on the parent Runtime for this solve.
     // Standalone: this method is the root loop and owns its backend.
     cpu::Runtime* const host = nested_active_ ? host_runtime_ : nullptr;
-    struct HostGuard {
+    struct HostGuard
+    {
         GpwDft& self;
         cpu::Runtime* host = nullptr;
         cpu::Context* ctx = nullptr;
         LoopServices saved{};
-        void close() {
+        void close()
+        {
             if (ctx)
                 ctx->loop = saved;
             auto* execution = host;
@@ -6219,10 +5869,14 @@ bool GpwDft::drive_stage_loop_(int max_iter, GpwResult& res) {
             if (execution)
                 execution->destroy_plan(self.plan());
         }
-        ~HostGuard() noexcept {
-            try {
+        ~HostGuard() noexcept
+        {
+            try
+            {
                 close();
-            } catch (...) {
+            }
+            catch (...)
+            {
                 // Preserve the original launch/build exception. Normal
                 // completion calls close explicitly so teardown errors escape.
             }
@@ -6231,14 +5885,17 @@ bool GpwDft::drive_stage_loop_(int max_iter, GpwResult& res) {
     cpu::Frame loop_frame;
     // Unwind the owned Runtime while its scheduling Frame is still alive.
     // The borrowed path's HostGuard releases only the mounted child Plan.
-    struct OwnedExecution {
+    struct OwnedExecution
+    {
         cpu::Runtime* execution = nullptr;
-        ~OwnedExecution() {
+        ~OwnedExecution()
+        {
             if (execution)
                 execution->unwind_failed_run();
         }
     } owned;
-    if (host) {
+    if (host)
+    {
         host->build_plan(this->plan());
         host_guard.host = host;
         host_guard.ctx = &host->context();
@@ -6246,17 +5903,19 @@ bool GpwDft::drive_stage_loop_(int max_iter, GpwResult& res) {
         host_guard.ctx->loop.status = &this->mutable_outer_status();
         host_guard.ctx->loop.metrics = &this->metrics_;
         this->metrics_ = ConvergenceMetrics{};
-    } else {
+    }
+    else
+    {
         setup_pass(loop_frame);
         owned.execution = this->backend_.get();
     }
 
     int executed = 0;
-    for (int iter = 0; iter < max_iter; ++iter) {
+    for (int iter = 0; iter < max_iter; ++iter)
+    {
         mutable_outer_status().reset();
         loop_iteration_ = iter;
-        loop_prev_energy_ =
-            iter > 0 ? loop_e_total_ : std::numeric_limits<double>::quiet_NaN();
+        loop_prev_energy_ = iter > 0 ? loop_e_total_ : std::numeric_limits<double>::quiet_NaN();
         res.iters = iter + 1;
         if (host)
             host->step_plan(this->plan(), iter);
@@ -6269,19 +5928,20 @@ bool GpwDft::drive_stage_loop_(int max_iter, GpwResult& res) {
         this->metrics_.energy = loop_e_total_ * units::kHartreeInEv;
         this->metrics_.residual = loop_err_norm_;
         if (std::getenv("ATV_GPW_TRACE"))
-            std::fprintf(
-                stderr, "[gpw it %2d] E=%.8f  dE gate / err=%.2e  skip=%d\n",
-                iter, loop_e_total_, loop_err_norm_, (int)loop_skip_update_);
+            std::fprintf(stderr, "[gpw it %2d] E=%.8f  dE gate / err=%.2e  skip=%d\n", iter, loop_e_total_,
+                         loop_err_norm_, (int)loop_skip_update_);
         const ATV::Verdict verdict =
-            host ? this->poll_criteria_(iter, host->frame(), *host_guard.ctx)
-                 : poll_criteria_(iter);
+            host ? this->poll_criteria_(iter, host->frame(), *host_guard.ctx) : poll_criteria_(iter);
         if (verdict != ATV::Verdict::Continue)
             break;
     }
-    if (!host) {
+    if (!host)
+    {
         teardown_pass();
         owned.execution = nullptr;
-    } else {
+    }
+    else
+    {
         host_guard.close();
     }
 
@@ -6292,9 +5952,8 @@ bool GpwDft::drive_stage_loop_(int max_iter, GpwResult& res) {
     return conv;
 }
 
-bool GpwDft::drive_path_diis_(PathOpFactory factory, double tol,
-                              double residual_tol, int max_iter,
-                              GpwResult& res) {
+bool GpwDft::drive_path_diis_(PathOpFactory factory, double tol, double residual_tol, int max_iter, GpwResult& res)
+{
     loop_ot_path_ = false;
     loop_tol_ = tol;
     loop_residual_tol_ = residual_tol;
@@ -6303,22 +5962,23 @@ bool GpwDft::drive_path_diis_(PathOpFactory factory, double tol,
     loop_skip_update_ = false;
 
     reset_built_driver_();
-    auto [ks, mix, diag, dens] =
-        factory(loop_e_total_, loop_err_norm_, loop_prev_energy_);
-    ensure_path_stages_(std::move(ks), std::move(mix), std::move(diag),
-                        std::move(dens));
-    try {
+    auto [ks, mix, diag, dens] = factory(loop_e_total_, loop_err_norm_, loop_prev_energy_);
+    ensure_path_stages_(std::move(ks), std::move(mix), std::move(diag), std::move(dens));
+    try
+    {
         const bool converged = drive_stage_loop_(max_iter, res);
         reset_built_driver_();
         return converged;
-    } catch (...) {
+    }
+    catch (...)
+    {
         reset_built_driver_();
         throw;
     }
 }
 
-bool GpwDft::drive_path_ot_(OtMeasure measure, OtUpdate update, double tol,
-                            int max_iter, GpwResult& res) {
+bool GpwDft::drive_path_ot_(OtMeasure measure, OtUpdate update, double tol, int max_iter, GpwResult& res)
+{
     reset_built_driver_();
     loop_ot_path_ = true;
     loop_tol_ = tol;
@@ -6327,37 +5987,37 @@ bool GpwDft::drive_path_ot_(OtMeasure measure, OtUpdate update, double tol,
     loop_err_norm_ = 0;
     ensure_path_stages_(
         [&, measure = std::move(measure)] {
-            std::tie(loop_err_norm_, loop_residual_tol_) =
-                measure(loop_iteration_);
+            std::tie(loop_err_norm_, loop_residual_tol_) = measure(loop_iteration_);
             loop_e_total_ = res.e_total;
         },
         [] {}, [] {},
         [&, update = std::move(update)] {
-            if (update(loop_iteration_)) {
+            if (update(loop_iteration_))
+            {
                 this->mutable_outer_status().stop_requested = true;
                 this->mutable_outer_status().reason = "OT polish exhausted";
             }
         },
         false);
-    try {
+    try
+    {
         const bool converged = drive_stage_loop_(max_iter, res);
         reset_built_driver_();
         return converged;
-    } catch (...) {
+    }
+    catch (...)
+    {
         reset_built_driver_();
         throw;
     }
 }
 
 bool GpwDft::drive_gamma_rks_diis_(
-    linalg::RealMatrix P, const linalg::RealMatrix& S,
-    const linalg::RealMatrix& X, linalg::RealMatrix C_prev, int n_occ, int nb,
-    bool use_diis, double mix, double level_shift, int max_iter, double tol,
-    double diis_err_tol, int diis_depth,
-    std::function<void(const linalg::RealMatrix& P, linalg::RealMatrix& H,
-                       double& e_total)>
-        build_H,
-    GpwResult& res) {
+    linalg::RealMatrix P, const linalg::RealMatrix& S, const linalg::RealMatrix& X, linalg::RealMatrix C_prev,
+    int n_occ, int nb, bool use_diis, double mix, double level_shift, int max_iter, double tol, double diis_err_tol,
+    int diis_depth, std::function<void(const linalg::RealMatrix& P, linalg::RealMatrix& H, double& e_total)> build_H,
+    GpwResult& res)
+{
     loop_P_ = std::move(P);
     loop_S_ = S;
     loop_X_ = X;
@@ -6368,19 +6028,16 @@ bool GpwDft::drive_gamma_rks_diis_(
 
     // DIIS history lives in the mix Op (reset via MixStage::set_reset).
     auto diis = std::make_shared<linalg::internal::DIISMixer>(
-        use_diis ? diis_depth : 1,
-        ngrids > 1 ? ATV::gpw::internal::multigrid_diis_shift : 0.);
+        use_diis ? diis_depth : 1, ngrids > 1 ? ATV::gpw::internal::multigrid_diis_shift : 0.);
 
     const bool conv = drive_path_diis_(
-        [&, build_H = std::move(build_H), diis, level_shift, use_diis, mix,
-         n_occ,
+        [&, build_H = std::move(build_H), diis, level_shift, use_diis, mix, n_occ,
          nb](double& e_total, double& err_norm, const double& prev_energy) {
             KsBuildStage::Op ks = [&, build_H, diis]() {
                 build_H(loop_P_, loop_H_, e_total);
                 // Symmetric F, P and S give Xᵀ(FPS − SPF)X = Aᵀ − A
                 // for A = XᵀSPFX. Reuse the mixer's BLAS workspace.
-                diis->error_into(loop_H_, loop_P_, loop_S_, &loop_X_,
-                                 loop_err_);
+                diis->error_into(loop_H_, loop_P_, loop_S_, &loop_X_, loop_err_);
                 err_norm = 0.0;
                 for (const double v : loop_err_)
                     err_norm = std::max(err_norm, std::abs(v));
@@ -6391,54 +6048,46 @@ bool GpwDft::drive_gamma_rks_diis_(
                 else
                     loop_H_ext_ = loop_H_;
             };
-            DiagonalizeStage::Op diag_op = [this, diis, level_shift, n_occ,
-                                            nb]() {
-                if (level_shift > 0.0) {
+            DiagonalizeStage::Op diag_op = [this, diis, level_shift, n_occ, nb]() {
+                if (level_shift > 0.0)
+                {
                     loop_C_ =
-                        diagonalize_fock_shifted(loop_H_ext_, loop_X_, loop_S_,
-                                                 loop_C_, n_occ, level_shift)
-                            .second;
+                        diagonalize_fock_shifted(loop_H_ext_, loop_X_, loop_S_, loop_C_, n_occ, level_shift).second;
                     return;
                 }
                 // X may be rectangular after canonical orthogonalization.
                 const int rank = static_cast<int>(loop_X_.shape(1));
-                auto [eig, coeff] =
-                    xt::linalg::eigh(diis->working_fock(loop_H_ext_, loop_X_));
+                auto [eig, coeff] = xt::linalg::eigh(diis->working_fock(loop_H_ext_, loop_X_));
                 loop_C_.resize(loop_X_.shape());
-                linalg::internal::cdiis_product(
-                    'N', 'N', nb, rank, rank, loop_X_.data(), nb, coeff.data(),
-                    rank, loop_C_.data(), nb);
+                linalg::internal::cdiis_product('N', 'N', nb, rank, rank, loop_X_.data(), nb, coeff.data(), rank,
+                                                loop_C_.data(), nb);
             };
             DensityStage::Op dens_op = [&, use_diis, mix, n_occ, nb]() {
-                linalg::RealMatrix P_new =
-                    linalg::build_density_matrix(loop_C_, n_occ, nb, 2.0);
+                linalg::RealMatrix P_new = linalg::build_density_matrix(loop_C_, n_occ, nb, 2.0);
                 if (use_diis)
                     loop_P_ = std::move(P_new);
                 else
                     loop_P_ = (1.0 - mix) * loop_P_ + mix * P_new;
             };
-            return std::make_tuple(std::move(ks), std::move(mix_op),
-                                   std::move(diag_op), std::move(dens_op));
+            return std::make_tuple(std::move(ks), std::move(mix_op), std::move(diag_op), std::move(dens_op));
         },
         tol, diis_err_tol, max_iter, res);
     return conv;
 }
 
 bool GpwDft::drive_gamma_uks_diis_(
-    linalg::RealMatrix& Pa, linalg::RealMatrix& Pb, linalg::RealMatrix& Ca_prev,
-    linalg::RealMatrix& Cb_prev, const linalg::RealMatrix& S,
-    const linalg::RealMatrix& X, int n_alpha, int n_beta, int nb, bool use_diis,
-    double mix, double level_shift, int max_iter, double tol,
-    double diis_err_tol, int diis_depth, bool do_dftu,
-    std::function<std::tuple<linalg::RealMatrix, linalg::RealMatrix, double>(
-        const linalg::RealMatrix& Pa, const linalg::RealMatrix& Pb)>
+    linalg::RealMatrix& Pa, linalg::RealMatrix& Pb, linalg::RealMatrix& Ca_prev, linalg::RealMatrix& Cb_prev,
+    const linalg::RealMatrix& S, const linalg::RealMatrix& X, int n_alpha, int n_beta, int nb, bool use_diis,
+    double mix, double level_shift, int max_iter, double tol, double diis_err_tol, int diis_depth, bool do_dftu,
+    std::function<std::tuple<linalg::RealMatrix, linalg::RealMatrix, double>(const linalg::RealMatrix& Pa,
+                                                                             const linalg::RealMatrix& Pb)>
         build_uks_H,
-    GpwResult& res) {
+    GpwResult& res)
+{
     // Converged raw H (break-before-mix) for store_converged_state_uks.
     auto Ha_raw = std::make_shared<linalg::RealMatrix>();
     auto Hb_raw = std::make_shared<linalg::RealMatrix>();
-    auto diis = std::make_shared<linalg::internal::DIISMixer>(
-        use_diis ? diis_depth : 1);
+    auto diis = std::make_shared<linalg::internal::DIISMixer>(use_diis ? diis_depth : 1);
 
     // Keep both residuals through the coupled mix stage.
     RealMatrix err_a, err_b;
@@ -6446,12 +6095,9 @@ bool GpwDft::drive_gamma_uks_diis_(
     loop_X_ = X;
 
     const bool conv = drive_path_diis_(
-        [&, build_uks_H = std::move(build_uks_H), Ha_raw, Hb_raw, diis,
-         use_diis, mix, n_alpha, n_beta, nb, tol, diis_err_tol, do_dftu,
-         level_shift](double& e_total, double& err_norm,
-                      const double& prev_energy) {
-            KsBuildStage::Op ks = [&, build_uks_H, Ha_raw, Hb_raw, diis, tol,
-                                   diis_err_tol]() {
+        [&, build_uks_H = std::move(build_uks_H), Ha_raw, Hb_raw, diis, use_diis, mix, n_alpha, n_beta, nb, tol,
+         diis_err_tol, do_dftu, level_shift](double& e_total, double& err_norm, const double& prev_energy) {
+            KsBuildStage::Op ks = [&, build_uks_H, Ha_raw, Hb_raw, diis, tol, diis_err_tol]() {
                 auto [Ha, Hb, e] = build_uks_H(Pa, Pb);
                 *Ha_raw = std::move(Ha);
                 *Hb_raw = std::move(Hb);
@@ -6464,61 +6110,59 @@ bool GpwDft::drive_gamma_uks_diis_(
                 for (const double v : err_b)
                     err_norm = std::max(err_norm, std::abs(v));
                 if (std::getenv("ATV_GPW_TRACE"))
-                    std::fprintf(stderr, "[gpw UKS] E=%.8f  dE=%.2e err=%.2e\n",
-                                 e_total,
-                                 std::isnan(prev_energy)
-                                     ? 0.0
-                                     : std::abs(e_total - prev_energy),
-                                 err_norm);
+                    std::fprintf(stderr, "[gpw UKS] E=%.8f  dE=%.2e err=%.2e\n", e_total,
+                                 std::isnan(prev_energy) ? 0.0 : std::abs(e_total - prev_energy), err_norm);
             };
             MixStage::Op mix_op = [&, diis, use_diis, Ha_raw, Hb_raw]() {
-                if (use_diis) {
+                if (use_diis)
+                {
                     // Both spin equations form one coupled fixed point.
-                    std::tie(loop_H_, loop_H_ext_) =
-                        diis->step(*Ha_raw, err_a, *Hb_raw, err_b);
-                } else {
+                    std::tie(loop_H_, loop_H_ext_) = diis->step(*Ha_raw, err_a, *Hb_raw, err_b);
+                }
+                else
+                {
                     loop_H_ = *Ha_raw;
                     loop_H_ext_ = *Hb_raw;
                 }
             };
             DiagonalizeStage::Op diag_op = [&, n_alpha, n_beta, level_shift]() {
-                auto [eiga, Ca] = diagonalize_fock_shifted(
-                    loop_H_, loop_X_, loop_S_, Ca_prev, n_alpha, level_shift);
-                auto [eigb, Cb] =
-                    diagonalize_fock_shifted(loop_H_ext_, loop_X_, loop_S_,
-                                             Cb_prev, n_beta, level_shift);
+                auto [eiga, Ca] = diagonalize_fock_shifted(loop_H_, loop_X_, loop_S_, Ca_prev, n_alpha, level_shift);
+                auto [eigb, Cb] = diagonalize_fock_shifted(loop_H_ext_, loop_X_, loop_S_, Cb_prev, n_beta, level_shift);
                 (void)eiga;
                 (void)eigb;
                 Ca_prev = std::move(Ca);
                 Cb_prev = std::move(Cb);
             };
-            DensityStage::Op dens_op = [&, use_diis, mix, n_alpha, n_beta, nb,
-                                        do_dftu]() {
-                RealMatrix Pa_new =
-                    linalg::build_density_matrix(Ca_prev, n_alpha, nb, 1.0);
-                RealMatrix Pb_new =
-                    linalg::build_density_matrix(Cb_prev, n_beta, nb, 1.0);
-                if (use_diis) {
-                    if (do_dftu) {
+            DensityStage::Op dens_op = [&, use_diis, mix, n_alpha, n_beta, nb, do_dftu]() {
+                RealMatrix Pa_new = linalg::build_density_matrix(Ca_prev, n_alpha, nb, 1.0);
+                RealMatrix Pb_new = linalg::build_density_matrix(Cb_prev, n_beta, nb, 1.0);
+                if (use_diis)
+                {
+                    if (do_dftu)
+                    {
                         const double a = std::min(std::max(mix, 0.15), 0.6);
                         Pa = (1.0 - a) * Pa + a * Pa_new;
                         Pb = (1.0 - a) * Pb + a * Pb_new;
-                    } else {
+                    }
+                    else
+                    {
                         Pa = std::move(Pa_new);
                         Pb = std::move(Pb_new);
                     }
-                } else {
+                }
+                else
+                {
                     Pa = (1.0 - mix) * Pa + mix * Pa_new;
                     Pb = (1.0 - mix) * Pb + mix * Pb_new;
                 }
             };
-            return std::make_tuple(std::move(ks), std::move(mix_op),
-                                   std::move(diag_op), std::move(dens_op));
+            return std::make_tuple(std::move(ks), std::move(mix_op), std::move(diag_op), std::move(dens_op));
         },
         tol, diis_err_tol, max_iter, res);
 
     // Publish raw H into members for caller store when converged.
-    if (conv) {
+    if (conv)
+    {
         loop_H_ = *Ha_raw;
         loop_H_ext_ = *Hb_raw;
     }

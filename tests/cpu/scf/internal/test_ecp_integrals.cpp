@@ -53,15 +53,17 @@ using cpu::scf::basis_data::EcpGaussianTerm;
 using cpu::scf::internal::EcpCenter;
 using cpu::scf::internal::EcpIntegrals;
 
-namespace {
+namespace
+{
 
 /// Append one shell (all Cartesian components) with raw coefficient 1.0 and
 /// the engine's shared per-l physical normalization.
-void add_shell(std::vector<cpu::scf::native::Shell>& shells,
-               std::vector<std::vector<double>>& store, int l, double alpha,
-               const double center[3]) {
+void add_shell(std::vector<cpu::scf::native::Shell>& shells, std::vector<std::vector<double>>& store, int l,
+               double alpha, const double center[3])
+{
     double norm = 0.0;
-    switch (l) {
+    switch (l)
+    {
     case 0:
         norm = phys_norm_s(alpha);
         break;
@@ -75,7 +77,8 @@ void add_shell(std::vector<cpu::scf::native::Shell>& shells,
         norm = phys_norm_f(alpha);
         break;
     }
-    for (int cart = 0; cart < cpu::scf::n_cart_of(l); ++cart) {
+    for (int cart = 0; cart < cpu::scf::n_cart_of(l); ++cart)
+    {
         store.push_back({alpha, norm});
         cpu::scf::native::Shell s;
         s.n_prim = 1;
@@ -93,11 +96,13 @@ void add_shell(std::vector<cpu::scf::native::Shell>& shells,
 /// def2-ECP on I at the origin, probed by s/p/d shells on I and s/f shells
 /// on a ghost H 3 Bohr up z (probe A of the PySCF ECPscalar oracle).
 /// AO order: 0 s(I) | 1-3 p(I) | 4-9 d(I) | 10 s(H) | 11-20 f(H).
-struct IodineProbe {
+struct IodineProbe
+{
     std::vector<cpu::scf::native::Shell> shells;
     std::vector<std::vector<double>> store;
 
-    IodineProbe() {
+    IodineProbe()
+    {
         store.reserve(32);
         const double ci[3] = {0.0, 0.0, 0.0};
         const double ch[3] = {0.0, 0.0, 3.0}; // Bohr
@@ -108,7 +113,8 @@ struct IodineProbe {
         add_shell(shells, store, 3, 1.1, ch);
     }
 
-    xt::xtensor<double, 2> u_matrix() const {
+    xt::xtensor<double, 2> u_matrix() const
+    {
         const auto& table = cpu::scf::basis_data::ecp_def2();
         EcpIntegrals ints{shells, {EcpCenter{{0.0, 0.0, 0.0}, &table[53]}}};
         return ints.matrix();
@@ -117,7 +123,8 @@ struct IodineProbe {
 
 } // namespace
 
-TEST(EcpIntegrals, MatrixMatchesPyscfForDef2EcpOnIodine) {
+TEST(EcpIntegrals, MatrixMatchesPyscfForDef2EcpOnIodine)
+{
     const IodineProbe probe;
     ASSERT_EQ(probe.shells.size(), 21u);
     const auto U = probe.u_matrix();
@@ -141,7 +148,8 @@ TEST(EcpIntegrals, MatrixMatchesPyscfForDef2EcpOnIodine) {
     EXPECT_NEAR(U(4, 11), 0.0, tol);                  // dxx|f_xxy parity zero
 }
 
-TEST(EcpIntegrals, MatrixIsSymmetric) {
+TEST(EcpIntegrals, MatrixIsSymmetric)
+{
     const IodineProbe probe;
     ASSERT_EQ(probe.shells.size(), 21u);
     const auto U = probe.u_matrix();
@@ -150,7 +158,8 @@ TEST(EcpIntegrals, MatrixIsSymmetric) {
             EXPECT_DOUBLE_EQ(U(i, j), U(j, i));
 }
 
-TEST(EcpIntegrals, MatrixMatchesPyscfForSyntheticFChannel) {
+TEST(EcpIntegrals, MatrixMatchesPyscfForSyntheticFChannel)
+{
     std::vector<cpu::scf::native::Shell> shells;
     std::vector<std::vector<double>> store;
     store.reserve(24);
@@ -166,8 +175,7 @@ TEST(EcpIntegrals, MatrixMatchesPyscfForSyntheticFChannel) {
     // the user-defined PySCF ECP of probe B in the file header. The local channel
     // sits last (relabeled l = L = 4).
     const AtomEcp ecp{10,
-                      {EcpChannel{3, {EcpGaussianTerm{2, 1.0, 5.0}}},
-                       EcpChannel{4, {EcpGaussianTerm{2, 1.5, -3.0}}}}};
+                      {EcpChannel{3, {EcpGaussianTerm{2, 1.0, 5.0}}}, EcpChannel{4, {EcpGaussianTerm{2, 1.5, -3.0}}}}};
     EcpIntegrals ints{shells, {EcpCenter{{0.0, 0.0, 0.0}, &ecp}}};
     const auto U = ints.matrix();
 
@@ -205,18 +213,17 @@ TEST(EcpIntegrals, MatrixMatchesPyscfForSyntheticFChannel) {
 using cpu::scf::BasisSet;
 using cpu::scf::internal::IntegralWorkspace;
 
-namespace {
-void check_ecp_pins(const ecp_reference::Case& pin,
-                    std::initializer_list<int> parts = {0, 1, 2}) {
+namespace
+{
+void check_ecp_pins(const ecp_reference::Case& pin, std::initializer_list<int> parts = {0, 1, 2})
+{
     cpu::Frame frame(pin.natm);
-    for (int a = 0; a < pin.natm; ++a) {
+    for (int a = 0; a < pin.natm; ++a)
+    {
         frame.span(kAtom_atomic_number)[a] = pin.z[a];
-        frame.span(kAtom_x)[a] = units::convert(
-            pin.xyz[3 * a], units::Length::Bohr, units::Length::Angstrom);
-        frame.span(kAtom_y)[a] = units::convert(
-            pin.xyz[3 * a + 1], units::Length::Bohr, units::Length::Angstrom);
-        frame.span(kAtom_z)[a] = units::convert(
-            pin.xyz[3 * a + 2], units::Length::Bohr, units::Length::Angstrom);
+        frame.span(kAtom_x)[a] = units::convert(pin.xyz[3 * a], units::Length::Bohr, units::Length::Angstrom);
+        frame.span(kAtom_y)[a] = units::convert(pin.xyz[3 * a + 1], units::Length::Bohr, units::Length::Angstrom);
+        frame.span(kAtom_z)[a] = units::convert(pin.xyz[3 * a + 2], units::Length::Bohr, units::Length::Angstrom);
     }
     cpu::scf::AtomList atoms(frame);
     const auto centers = atoms.apply_ecp("def2-ECP");
@@ -230,7 +237,8 @@ void check_ecp_pins(const ecp_reference::Case& pin,
     const auto overlap = IntegralWorkspace::overlap(shells, &c2s);
     ASSERT_EQ(c2s.shape(1), pin.nsph);
     const auto ct = xt::transpose(c2s);
-    for (int part : parts) {
+    for (int part : parts)
+    {
         auto potential = *centers[0].ecp;
         if (part == 1)
             potential.channels = {potential.channels.back()};
@@ -242,25 +250,24 @@ void check_ecp_pins(const ecp_reference::Case& pin,
         const auto matrix = engine.matrix();
         const auto ip = engine.bra_derivative(0);
         const auto du = engine.nuclear_derivative(pin.natm, shells.atom_of);
-        xt::xtensor<double, 2> sph =
-            xt::linalg::dot(ct, xt::linalg::dot(matrix, c2s));
+        xt::xtensor<double, 2> sph = xt::linalg::dot(ct, xt::linalg::dot(matrix, c2s));
         xt::xtensor<double, 3> ips = xt::zeros<double>({3, pin.nsph, pin.nsph});
-        xt::xtensor<double, 4> dus =
-            xt::zeros<double>({pin.natm, 3, pin.nsph, pin.nsph});
-        for (int d = 0; d < 3; ++d) {
-            xt::xtensor<double, 2> block =
-                xt::view(ip, d, xt::all(), xt::all());
-            xt::view(ips, d, xt::all(), xt::all()) =
-                xt::linalg::dot(ct, xt::linalg::dot(block, c2s));
-            for (int a = 0; a < pin.natm; ++a) {
+        xt::xtensor<double, 4> dus = xt::zeros<double>({pin.natm, 3, pin.nsph, pin.nsph});
+        for (int d = 0; d < 3; ++d)
+        {
+            xt::xtensor<double, 2> block = xt::view(ip, d, xt::all(), xt::all());
+            xt::view(ips, d, xt::all(), xt::all()) = xt::linalg::dot(ct, xt::linalg::dot(block, c2s));
+            for (int a = 0; a < pin.natm; ++a)
+            {
                 block = xt::view(du, a, d, xt::all(), xt::all());
-                xt::view(dus, a, d, xt::all(), xt::all()) =
-                    xt::linalg::dot(ct, xt::linalg::dot(block, c2s));
+                xt::view(dus, a, d, xt::all(), xt::all()) = xt::linalg::dot(ct, xt::linalg::dot(block, c2s));
             }
         }
         double energy_error = 0, derivative_error = 0;
-        for (bool spherical : {false, true}) {
-            for (const auto& e : spherical ? pin.sph : pin.cart) {
+        for (bool spherical : {false, true})
+        {
+            for (const auto& e : spherical ? pin.sph : pin.cart)
+            {
                 if (e.part != part)
                     continue;
                 double value;
@@ -268,29 +275,25 @@ void check_ecp_pins(const ecp_reference::Case& pin,
                     value = spherical ? sph(e.i, e.j) : matrix(e.i, e.j);
                 else if (e.d < 3)
                     value = spherical ? ips(e.d, e.i, e.j) : ip(e.d, e.i, e.j);
-                else {
+                else
+                {
                     const int a = (e.d - 3) / 3, d = (e.d - 3) % 3;
-                    value =
-                        spherical ? dus(a, d, e.i, e.j) : du(a, d, e.i, e.j);
+                    value = spherical ? dus(a, d, e.i, e.j) : du(a, d, e.i, e.j);
                 }
                 ASSERT_TRUE(std::isfinite(value));
                 auto& err = e.d == -1 ? energy_error : derivative_error;
                 err = std::max(err, std::abs(value - e.value));
             }
             const int n = spherical ? pin.nsph : pin.ncart;
-            const auto& density =
-                spherical ? pin.density_sph : pin.density_cart;
+            const auto& density = spherical ? pin.density_sph : pin.density_cart;
             for (int a = 0; a < pin.natm; ++a)
-                for (int d = 0; d < 3; ++d) {
+                for (int d = 0; d < 3; ++d)
+                {
                     double contraction = 0;
                     for (int i = 0; i < n; ++i)
                         for (int j = 0; j < n; ++j)
-                            contraction += density[i * n + j]
-                                           * (spherical ? dus(a, d, i, j)
-                                                        : du(a, d, i, j));
-                    EXPECT_NEAR(contraction,
-                                pin.gradient[(part * pin.natm + a) * 3 + d],
-                                3e-6)
+                            contraction += density[i * n + j] * (spherical ? dus(a, d, i, j) : du(a, d, i, j));
+                    EXPECT_NEAR(contraction, pin.gradient[(part * pin.natm + a) * 3 + d], 3e-6)
                         << "part=" << part << " atom=" << a << " axis=" << d;
                 }
         }
@@ -301,15 +304,12 @@ void check_ecp_pins(const ecp_reference::Case& pin,
             os << std::scientific << std::setprecision(17) << x;
             return os.str();
         };
-        ::testing::Test::RecordProperty("energy_error_part_"
-                                            + std::to_string(part),
-                                        measured(energy_error));
-        ::testing::Test::RecordProperty("derivative_error_part_"
-                                            + std::to_string(part),
-                                        measured(derivative_error));
+        ::testing::Test::RecordProperty("energy_error_part_" + std::to_string(part), measured(energy_error));
+        ::testing::Test::RecordProperty("derivative_error_part_" + std::to_string(part), measured(derivative_error));
         for (int d = 0; d < 3; ++d)
             for (int i = 0; i < pin.ncart; ++i)
-                for (int j = 0; j < pin.ncart; ++j) {
+                for (int j = 0; j < pin.ncart; ++j)
+                {
                     double sum = 0;
                     for (int a = 0; a < pin.natm; ++a)
                         sum += du(a, d, i, j);
@@ -319,17 +319,17 @@ void check_ecp_pins(const ecp_reference::Case& pin,
 }
 } // namespace
 
-TEST(EcpIntegrals, NuclearDerivativeMatchesPySCFMethylIodidePins) {
+TEST(EcpIntegrals, NuclearDerivativeMatchesPySCFMethylIodidePins)
+{
     // Part 0 (the full potential) is the sum of parts 1 and 2 and is checked
     // by the open-shell iodine case; the five-atom case checks the local and
     // semi-local channels only, to stay inside the unit-test time budget.
     check_ecp_pins(ecp_reference::cases()[0], {1, 2});
 }
-TEST(EcpIntegrals, NuclearDerivativeMatchesPySCFOpenShellIodinePins) {
-    check_ecp_pins(ecp_reference::cases()[1]);
-}
+TEST(EcpIntegrals, NuclearDerivativeMatchesPySCFOpenShellIodinePins) { check_ecp_pins(ecp_reference::cases()[1]); }
 
-TEST(EcpIntegrals, NuclearDerivativeKeepsCoincidentAtomOwners) {
+TEST(EcpIntegrals, NuclearDerivativeKeepsCoincidentAtomOwners)
+{
     // The production basis builder must preserve identity even when the
     // coordinates coincide; exercise its copy/move ownership too.
     cpu::Frame frame(2);
@@ -350,14 +350,14 @@ TEST(EcpIntegrals, NuclearDerivativeKeepsCoincidentAtomOwners) {
 
     const double alpha = 0.7, coeff = 1.0;
     std::vector<cpu::scf::native::Shell> shells(2);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         shells[i] = {1, &alpha, &coeff, {0.3, -0.2, 0.1}, 0, 0};
     }
     cpu::scf::basis_data::AtomEcp potential;
     potential.n_core = 0;
     potential.channels = {{0, {{2, 1.2, 0.7}}}, {-1, {{2, 0.9, -0.4}}}};
-    const std::vector<cpu::scf::internal::EcpCenter> centers = {
-        {{-0.4, 0.6, 0.2}, &potential, 2}};
+    const std::vector<cpu::scf::internal::EcpCenter> centers = {{{-0.4, 0.6, 0.2}, &potential, 2}};
     cpu::scf::internal::EcpIntegrals ecp(shells, centers);
     std::vector<int> owners{0, 1};
     const auto du = ecp.nuclear_derivative(3, owners);
@@ -389,8 +389,6 @@ TEST(EcpIntegrals, NuclearDerivativeKeepsCoincidentAtomOwners) {
     cpu::scf::internal::EcpIntegrals combined(shells, two_centers);
     cpu::scf::internal::EcpIntegrals second(shells, {two_centers[1]});
     const auto both = combined.nuclear_derivative(3, owners);
-    const xt::xtensor<double, 4> separate =
-        ecp.nuclear_derivative(3, owners)
-        + second.nuclear_derivative(3, owners);
+    const xt::xtensor<double, 4> separate = ecp.nuclear_derivative(3, owners) + second.nuclear_derivative(3, owners);
     EXPECT_LT(xt::amax(xt::abs(both - separate))(), 1e-13);
 }

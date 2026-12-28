@@ -38,21 +38,24 @@
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/evaluate/internal/input_geometry.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief One-pass CUDA evaluator preset.
 ///
 /// Categorical setters (`set_evaluator` / `set_neighbor` / `set_observer` /
 /// `set_record`) come from `cuda::Driver`. Constructor binds ZeroForces /
 /// ZeroEnergy / ZeroStress at `prepare`, matching `cpu::Evaluate`.
-class Evaluate : public Driver<ATV::evaluate::Phase> {
+class Evaluate : public Driver<ATV::evaluate::Phase>
+{
   public:
     /// @brief Select the physical outputs of this evaluation.
     /// @param forces Request nuclear forces and initialize their accumulators.
     /// @param stress Request stress and initialize its accumulator.
-    explicit Evaluate(bool forces = true, bool stress = true)
-        : compute_force(forces), compute_stress(stress) {
+    explicit Evaluate(bool forces = true, bool stress = true) : compute_force(forces), compute_stress(stress)
+    {
         if (compute_force)
             this->on(ATV::evaluate::Phase::prepare).add(ZeroForces{}, -1000);
         this->on(ATV::evaluate::Phase::prepare).add(ZeroEnergy{}, -999);
@@ -68,43 +71,48 @@ class Evaluate : public Driver<ATV::evaluate::Phase> {
     /// @brief Run a single evaluation pass through the compiled Plan.
     /// @param frame Host-resident system state; transferred H2D, evaluated
     ///        on the device, retrieved D2H, updated in place.
-    void run(cpu::Frame& frame) {
-        try {
+    void run(cpu::Frame& frame)
+    {
+        try
+        {
             setup_pass(frame);
             using driver::internal::InputGeometry;
             std::optional<InputGeometry::Snapshot> geometry;
-            if constexpr (kPrecisionMode != PrecisionMode::Double) {
-                for (auto* component : this->plan_.components()) {
+            if constexpr (kPrecisionMode != PrecisionMode::Double)
+            {
+                for (auto* component : this->plan_.components())
+                {
                     auto* consumer = component->as_input_geometry();
                     if (!consumer)
                         continue;
                     if (!geometry)
                         geometry.emplace(frame);
-                    const auto& source =
-                        this->backend_->context().units.physical();
-                    const auto native =
-                        ATV::units::PhysicalUnits::from_style("electronic");
-                    consumer->upload_geometry(
-                        geometry->positions,
-                        ATV::units::Conversion(source.length(), native.length())
-                            .scale());
+                    const auto& source = this->backend_->context().units.physical();
+                    const auto native = ATV::units::PhysicalUnits::from_style("electronic");
+                    consumer->upload_geometry(geometry->positions,
+                                              ATV::units::Conversion(source.length(), native.length()).scale());
                 }
             }
             this->backend_->context().exec.forces_requested = compute_force;
             this->backend_->context().exec.stress_requested = compute_stress;
-            EvaluationTransaction::Scope evaluation(
-                this->backend_->evaluation_transaction());
+            EvaluationTransaction::Scope evaluation(this->backend_->evaluation_transaction());
             step_once(0);
             teardown_pass(frame, compute_force);
             evaluation.accept();
-        } catch (...) {
+        }
+        catch (...)
+        {
             // Discard failed device results; keep the compiled plan and timing
             // configuration so the same evaluator can be retried.
             const auto failure = std::current_exception();
-            if (this->backend_) {
-                try {
+            if (this->backend_)
+            {
+                try
+                {
                     this->backend_->shutdown();
-                } catch (...) {
+                }
+                catch (...)
+                {
                     // Backend attempts all releases before reporting cleanup
                     // errors. Keep the original evaluation failure as the cause.
                 }
@@ -115,17 +123,17 @@ class Evaluate : public Driver<ATV::evaluate::Phase> {
     }
 
   protected:
-    void install_defaults() override {
+    void install_defaults() override
+    {
         const auto s = this->scan_pending_infra_();
-        this->throw_if_missing_neighbor_list_(
-            s, "cuda::Evaluate",
-            "Add `eval.set_neighbor(cuda::NeighborList{cutoff})`.");
+        this->throw_if_missing_neighbor_list_(s, "cuda::Evaluate",
+                                              "Add `eval.set_neighbor(cuda::NeighborList{cutoff})`.");
     }
 
     /// @brief Require an energy, force or charge source.
-    void validate_components() const override {
-        ATV::evaluate::internal::require_output(this->scan_pending_infra_(),
-                                                this->throw_missing);
+    void validate_components() const override
+    {
+        ATV::evaluate::internal::require_output(this->scan_pending_infra_(), this->throw_missing);
     }
 };
 

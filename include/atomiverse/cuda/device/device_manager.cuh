@@ -14,10 +14,13 @@
 
 #include <memory>
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
-class DeviceManager {
+class DeviceManager
+{
   public:
     /// @param n_requested  Number of GPUs to use (clamped to the visible
     ///                     count). <= 0 ⇒ use all visible GPUs.

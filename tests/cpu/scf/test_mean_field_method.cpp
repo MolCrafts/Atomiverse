@@ -50,10 +50,12 @@
 using namespace ATV;
 using namespace ATV::cpu::scf;
 
-namespace {
+namespace
+{
 
 /// @brief Water (10 electrons), Å.
-cpu::Frame make_water() {
+cpu::Frame make_water()
+{
     cpu::Frame f(3);
     f.span(kAtom_x)[0] = 0.0;
     f.span(kAtom_x)[1] = 0.7572;
@@ -75,7 +77,8 @@ cpu::Frame make_water() {
 }
 
 /// @brief H2O frame (experimental-ish geometry, Å).
-cpu::Frame make_h2o() {
+cpu::Frame make_h2o()
+{
     cpu::Frame frame(3);
     frame.span(kAtom_atomic_number)[0] = 8;
     frame.span(kAtom_x)[0] = 0.0;
@@ -95,7 +98,8 @@ cpu::Frame make_h2o() {
 
 /// @brief H2 along z (Z = 1, box 20 Å).
 /// @param bond H–H separation [Å].
-cpu::Frame make_h2_frame(double bond = 0.74) {
+cpu::Frame make_h2_frame(double bond = 0.74)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0.0;
     f.span(kAtom_x)[1] = 0.0;
@@ -114,7 +118,8 @@ cpu::Frame make_h2_frame(double bond = 0.74) {
 }
 
 /// @brief I2 at 2.666 Å (iodine carries a def2-ECP).
-cpu::Frame i2_frame() {
+cpu::Frame i2_frame()
+{
     cpu::Frame f(2);
     f.span(kAtom_atomic_number)[0] = 53;
     f.span(kAtom_x)[0] = 0.0;
@@ -130,21 +135,20 @@ cpu::Frame i2_frame() {
 
 /// @brief XC provider that needs the density Laplacian, which the
 ///        molecular grids cannot supply (τ is now supplied for meta-GGAs).
-class LaplacianFunctional final : public ATV::electronic::XcFunctional {
+class LaplacianFunctional final : public ATV::electronic::XcFunctional
+{
   public:
-    ATV::electronic::XcIngredients ingredients() const noexcept override {
-        return ATV::electronic::XcIngredients::Rho
-               | ATV::electronic::XcIngredients::Laplacian;
+    ATV::electronic::XcIngredients ingredients() const noexcept override
+    {
+        return ATV::electronic::XcIngredients::Rho | ATV::electronic::XcIngredients::Laplacian;
     }
-    bool supports(ATV::electronic::XcSpin,
-                  ATV::electronic::XcOrder) const noexcept override {
-        return true;
-    }
+    bool supports(ATV::electronic::XcSpin, ATV::electronic::XcOrder) const noexcept override { return true; }
 
   protected:
-    void evaluate_batch(const ATV::electronic::XcBatch&,
-                        ATV::electronic::XcOrder,
-                        ATV::electronic::XcOutput&) const override {}
+    void evaluate_batch(const ATV::electronic::XcBatch&, ATV::electronic::XcOrder,
+                        ATV::electronic::XcOutput&) const override
+    {
+    }
 };
 
 #ifdef ATV_HAS_EVALUATE
@@ -154,12 +158,14 @@ constexpr double kH2Bond = 0.7122; ///< H–H separation [Å]
 constexpr double kStubEnergy = 1.5;
 
 /// @brief Classical `+=` energy source, the co-author of the QM term.
-class AccumulatingStub final : public cpu::Potential {
+class AccumulatingStub final : public cpu::Potential
+{
   public:
     /// @param e Energy added to `kEnergy` on every launch [eV].
     explicit AccumulatingStub(double e) : e_(e) {}
     std::string name() const override { return "accumulating_stub"; }
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         ++launches;
         ctx.frame.meta.get(kEnergy) += e_;
     }
@@ -171,16 +177,17 @@ class AccumulatingStub final : public cpu::Potential {
 
 } // namespace
 
-TEST(MeanFieldMethod, SetMomReferenceAcceptsEmptyBetaChannel) {
+TEST(MeanFieldMethod, SetMomReferenceAcceptsEmptyBetaChannel)
+{
     UHF method{BasisSet::STO3G, 1, 0};
     const RealMatrix C = {{1., 0.}, {0., 1.}};
     const RealVector eps = {-0.5, 0.5};
-    const SlaterDeterminant det(C, eps, RealVector{0., 1.}, 1, C, eps,
-                                RealVector{0., 0.}, 0);
+    const SlaterDeterminant det(C, eps, RealVector{0., 1.}, 1, C, eps, RealVector{0., 0.}, 0);
     EXPECT_NO_THROW(method.set_mom_reference(det));
 }
 
-TEST(MeanFieldMethod, DefaultBudgetIsIterationCap) {
+TEST(MeanFieldMethod, DefaultBudgetIsIterationCap)
+{
     // HF is a pure tag; a mean-field method is a nestable Driver, not a
     // Component.
     static_assert(!std::is_base_of_v<cpu::Component, cpu::HF>);
@@ -194,18 +201,16 @@ TEST(MeanFieldMethod, DefaultBudgetIsIterationCap) {
 // A Kohn-Sham constructor admits only rho/sigma providers with energy and
 // first derivatives: a Laplacian-dependent provider and a null provider are refused
 // (exercised through the RKS constructor).
-TEST(MeanFieldMethod, SelectFunctionalRejectsLaplacianOrNullProvider) {
-    EXPECT_THROW(
-        (RKS(BasisSet::STO3G, std::make_shared<LaplacianFunctional>())),
-        std::invalid_argument);
-    EXPECT_THROW((RKS(BasisSet::STO3G,
-                      std::shared_ptr<const ATV::electronic::XcFunctional>{})),
-                 std::invalid_argument);
+TEST(MeanFieldMethod, SelectFunctionalRejectsLaplacianOrNullProvider)
+{
+    EXPECT_THROW((RKS(BasisSet::STO3G, std::make_shared<LaplacianFunctional>())), std::invalid_argument);
+    EXPECT_THROW((RKS(BasisSet::STO3G, std::shared_ptr<const ATV::electronic::XcFunctional>{})), std::invalid_argument);
 }
 
 // ── QM/MM embedding surface ─────────────────────────────────────────
 
-TEST(MeanFieldMethod, AsEmbeddingExposesEmbeddingEvaluator) {
+TEST(MeanFieldMethod, AsEmbeddingExposesEmbeddingEvaluator)
+{
     RHF rhf{BasisSet::STO3G};
     UHF uhf{BasisSet::STO3G, 0, 0};
     RKS rks{BasisSet::STO3G, cpu::xc::XCType::PBE};
@@ -214,7 +219,8 @@ TEST(MeanFieldMethod, AsEmbeddingExposesEmbeddingEvaluator) {
         EXPECT_NE(e->as_embedding(), nullptr);
 }
 
-TEST(MeanFieldMethod, QmEvaluatorNameIsNotEmpty) {
+TEST(MeanFieldMethod, QmEvaluatorNameIsNotEmpty)
+{
     RHF rhf{BasisSet::STO3G};
     UHF uhf{BasisSet::STO3G, 0, 0};
     RKS rks{BasisSet::STO3G, cpu::xc::XCType::PBE};
@@ -223,7 +229,8 @@ TEST(MeanFieldMethod, QmEvaluatorNameIsNotEmpty) {
         EXPECT_FALSE(e->qm_evaluator_name().empty());
 }
 
-TEST(MeanFieldMethod, EmbeddingSitesReservesAndStoresPointCharges) {
+TEST(MeanFieldMethod, EmbeddingSitesReservesAndStoresPointCharges)
+{
     RHF rhf{BasisSet::STO3G};
     cpu::EmbeddingEvaluator* emb = rhf.as_embedding();
     ASSERT_NE(emb, nullptr);
@@ -232,7 +239,8 @@ TEST(MeanFieldMethod, EmbeddingSitesReservesAndStoresPointCharges) {
     EXPECT_EQ(rhf.point_charges.size(), 1u);
 }
 
-TEST(MeanFieldMethod, SetSiteSelfEnergyStoresFlag) {
+TEST(MeanFieldMethod, SetSiteSelfEnergyStoresFlag)
+{
     RHF rhf{BasisSet::STO3G};
     cpu::EmbeddingEvaluator* emb = rhf.as_embedding();
     ASSERT_NE(emb, nullptr);
@@ -242,18 +250,20 @@ TEST(MeanFieldMethod, SetSiteSelfEnergyStoresFlag) {
 
 // Called as a QmEvaluator under a CPMD or XL-BOMD wrapper, `evaluate()` throws
 // before solving.
-TEST(MeanFieldMethod, EvaluateRejectsCpmdAndXlBomdPropagation) {
+TEST(MeanFieldMethod, EvaluateRejectsCpmdAndXlBomdPropagation)
+{
     cpu::Frame frame(0);
     cpu::Context context;
     cpu::LaunchContext launch{context, frame, 0, 0};
     auto expect_refused = [&](RHF& method) {
-        try {
+        try
+        {
             method.evaluate(launch);
             FAIL() << "expected std::runtime_error";
-        } catch (const std::runtime_error& error) {
-            EXPECT_NE(std::string(error.what())
-                          .find("QM/MM does not support CPMD or XL-BOMD"),
-                      std::string::npos)
+        }
+        catch (const std::runtime_error& error)
+        {
+            EXPECT_NE(std::string(error.what()).find("QM/MM does not support CPMD or XL-BOMD"), std::string::npos)
                 << error.what();
         }
     };
@@ -266,7 +276,8 @@ TEST(MeanFieldMethod, EvaluateRejectsCpmdAndXlBomdPropagation) {
 // Car-Parrinello propagation cannot score a reversible trial: the nested
 // entry refuses it before the cold seed (no SCF work) and leaves the trial
 // flag of the caller's context untouched.
-TEST(MeanFieldMethod, RunNestedRejectsTrialEvaluationUnderCarParrinello) {
+TEST(MeanFieldMethod, RunNestedRejectsTrialEvaluationUnderCarParrinello)
+{
     cpu::electronic::CarParrinelloMethod<RHF> rhf(RHF{BasisSet::STO3G}, 400.0);
     cpu::Frame frame(0);
     cpu::Context ctx;
@@ -275,35 +286,42 @@ TEST(MeanFieldMethod, RunNestedRejectsTrialEvaluationUnderCarParrinello) {
     EXPECT_TRUE(ctx.exec.trial_evaluation);
 }
 
-TEST(MeanFieldMethod, RunRejectsOddElectronCountForRestrictedMethod) {
+TEST(MeanFieldMethod, RunRejectsOddElectronCountForRestrictedMethod)
+{
     auto frame = make_water();
     RHF rhf{BasisSet::STO3G, /*charge=*/1}; // 9 electrons
     EXPECT_THROW(rhf.calc_energy(frame), std::invalid_argument);
 }
 
-TEST(MeanFieldMethod, RunRejectsOccupationNotSummingToElectronCount) {
+TEST(MeanFieldMethod, RunRejectsOccupationNotSummingToElectronCount)
+{
     auto frame = make_water();      // 10 e-
     UHF uhf{BasisSet::STO3G, 5, 4}; // sum 9
     EXPECT_THROW(uhf.calc_energy(frame), std::invalid_argument);
 }
 
-TEST(MeanFieldMethod, RunRejectsX2cWithEcpElementNamingTheElement) {
+TEST(MeanFieldMethod, RunRejectsX2cWithEcpElementNamingTheElement)
+{
     // I2 + x2c + def2-ECP: throws before any SCF work, naming the element.
     auto frame = i2_frame();
     RHF rhf{BasisSet::Def2SVP};
     rhf.ecp = "def2-ECP";
     rhf.x2c = true;
-    try {
+    try
+    {
         rhf.calc_energy(frame);
         FAIL() << "expected std::runtime_error";
-    } catch (const std::runtime_error& e) {
+    }
+    catch (const std::runtime_error& e)
+    {
         const std::string msg = e.what();
         EXPECT_NE(msg.find("I (Z=53)"), std::string::npos) << msg;
         EXPECT_NE(msg.find("x2c"), std::string::npos) << msg;
     }
 }
 
-TEST(MeanFieldMethod, RunRejectsSoscfForKohnSham) {
+TEST(MeanFieldMethod, RunRejectsSoscfForKohnSham)
+{
     cpu::Frame f = make_h2_frame();
     RKS rks{BasisSet::STO3G, cpu::xc::XCType::PBE};
     rks.soscf = true; // HF-only in this link — no fallback
@@ -312,13 +330,13 @@ TEST(MeanFieldMethod, RunRejectsSoscfForKohnSham) {
 
 // One iteration from the automatic Hcore guess of an open-shell UHF equals
 // one iteration from the explicit Aufbau density of the Hcore orbitals.
-TEST(MeanFieldMethod, RunHcoreGuessOfSpinPolarizedUhfMatchesExplicitAufbau) {
+TEST(MeanFieldMethod, RunHcoreGuessOfSpinPolarizedUhfMatchesExplicitAufbau)
+{
     auto frame = make_h2o();
     constexpr auto basis = BasisSet::STO3G;
     constexpr int charge = 1, n_alpha = 5, n_beta = 4;
     // The explicit AO density must use the same unit-norm contractions as UHF.
-    const internal::IntegralWorkspace ints{
-        frame, basis, charge, false, {}, {}, false, /*normalize_sto3g=*/true};
+    const internal::IntegralWorkspace ints{frame, basis, charge, false, {}, {}, false, /*normalize_sto3g=*/true};
     const auto orbitals = internal::EigenSolver{}.step(ints.Hcore, ints.S);
     const internal::DensityBuilder density;
     SCFInitialGuess guess;
@@ -328,7 +346,8 @@ TEST(MeanFieldMethod, RunHcoreGuessOfSpinPolarizedUhfMatchesExplicitAufbau) {
 
     UHF explicit_aufbau{basis, n_alpha, n_beta, charge};
     UHF automatic{basis, n_alpha, n_beta, charge};
-    for (auto* method : {&explicit_aufbau, &automatic}) {
+    for (auto* method : {&explicit_aufbau, &automatic})
+    {
         method->init_guess = InitGuess::Hcore;
         method->max_iter = 1;
         method->set_threads(1);
@@ -337,36 +356,37 @@ TEST(MeanFieldMethod, RunHcoreGuessOfSpinPolarizedUhfMatchesExplicitAufbau) {
     automatic.calc_energy(frame);
 
     EXPECT_NEAR(automatic.energy(), explicit_aufbau.energy(), 1e-11);
-    for (auto spin :
-         {SlaterDeterminant::Spin::alpha, SlaterDeterminant::Spin::beta}) {
+    for (auto spin : {SlaterDeterminant::Spin::alpha, SlaterDeterminant::Spin::beta})
+    {
         EXPECT_LT(
-            xt::amax(xt::abs(automatic.determinant().density(spin)
-                             - explicit_aufbau.determinant().density(spin)))(),
+            xt::amax(xt::abs(automatic.determinant().density(spin) - explicit_aufbau.determinant().density(spin)))(),
             1e-11);
     }
 }
 
-TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksArgon) {
+TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksArgon)
+{
     cpu::Frame frame(1);
     frame.span(ATV::kAtom_atomic_number)[0] = 18;
     UHF hcore{BasisSet::Pople631G, 9, 9};
     UHF fallback{BasisSet::Pople631G, 9, 9};
     fallback.init_guess = InitGuess::MINAO;
     ::testing::internal::CaptureStdout();
-    for (auto* method : {&hcore, &fallback}) {
+    for (auto* method : {&hcore, &fallback})
+    {
         method->max_iter = 1;
         method->set_threads(1);
         method->calc_energy(frame);
     }
-    EXPECT_NE(::testing::internal::GetCapturedStdout().find(
-                  "MINAO unavailable for Z=18, using Hcore"),
+    EXPECT_NE(::testing::internal::GetCapturedStdout().find("MINAO unavailable for Z=18, using Hcore"),
               std::string::npos);
     EXPECT_NEAR(fallback.energy(), hcore.energy(), 1e-11);
 }
 
 /// @brief Visit one instance of every mean-field method on neutral water.
 template <typename Visit>
-void for_each_method(Visit&& visit) {
+void for_each_method(Visit&& visit)
+{
     constexpr auto basis = BasisSet::STO3G;
     using cpu::xc::XCType;
     visit(RHF{basis});
@@ -379,7 +399,8 @@ void for_each_method(Visit&& visit) {
 }
 
 // A standalone energy may stop early: the caller reads converged().
-TEST(MeanFieldMethod, RunReturnsUnconvergedEnergy) {
+TEST(MeanFieldMethod, RunReturnsUnconvergedEnergy)
+{
     for_each_method([](auto method) {
         SCOPED_TRACE(method.name());
         auto frame = make_h2o();
@@ -390,7 +411,8 @@ TEST(MeanFieldMethod, RunReturnsUnconvergedEnergy) {
     });
 }
 
-TEST(MeanFieldMethod, ForcesRejectsUnconvergedScf) {
+TEST(MeanFieldMethod, ForcesRejectsUnconvergedScf)
+{
     for_each_method([](auto method) {
         SCOPED_TRACE(method.name());
         auto frame = make_h2o();
@@ -404,10 +426,12 @@ TEST(MeanFieldMethod, ForcesRejectsUnconvergedScf) {
 #ifdef ATV_HAS_EVALUATE
 // A parent loop never reads converged(), so a mounted method must throw even
 // when only the energy is wanted.
-TEST(MeanFieldMethod, RunNestedRejectsUnconvergedScf) {
+TEST(MeanFieldMethod, RunNestedRejectsUnconvergedScf)
+{
     for_each_method([](auto method) {
         SCOPED_TRACE(method.name());
-        for (const bool gradient : {false, true}) {
+        for (const bool gradient : {false, true})
+        {
             auto frame = make_h2o();
             method.max_iter = 2;
             method.with_gradient(gradient);
@@ -421,7 +445,8 @@ TEST(MeanFieldMethod, RunNestedRejectsUnconvergedScf) {
 }
 
 // A budget below the method's own cap asks for the truncated energy.
-TEST(MeanFieldMethod, RunNestedAcceptsSmallerBudget) {
+TEST(MeanFieldMethod, RunNestedAcceptsSmallerBudget)
+{
     auto frame = make_h2o();
     RHF rhf{BasisSet::STO3G};
     rhf.with_gradient(false);
@@ -438,7 +463,8 @@ TEST(MeanFieldMethod, RunNestedAcceptsSmallerBudget) {
 // but `kEnergyElectronic` carries the QM share alone. The classical stub
 // deliberately does not touch `kEnergyElectronic`: the electronic term is a
 // measurement, not a copy of `kEnergy`.
-TEST(MeanFieldMethod, EvaluateWritesOnlyItsOwnShareToElectronicEnergy) {
+TEST(MeanFieldMethod, EvaluateWritesOnlyItsOwnShareToElectronicEnergy)
+{
     cpu::Frame frame = make_h2_frame(kH2Bond);
 
     AccumulatingStub stub{kStubEnergy};
@@ -463,19 +489,21 @@ TEST(MeanFieldMethod, EvaluateWritesOnlyItsOwnShareToElectronicEnergy) {
 // An RHF/STO-3G H2 evaluation in each run unit style gives the energy and
 // forces of the native electronic run, written into the frame's own force
 // buffer.
-TEST(MeanFieldMethod, SetUnitsGivesSameEnergyAndForcesInEveryRunStyle) {
+TEST(MeanFieldMethod, SetUnitsGivesSameEnergyAndForcesInEveryRunStyle)
+{
     cpu::Frame native(2);
     units::annotate(native, "electronic");
     native.span(kAtom_x)[1] = .8;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         native.span(kAtom_atomic_number)[i] = 1;
         native.span(kAtom_mass)[i] = 1.008;
     }
     native.box = cpu::Box::cubic(20.);
     RHF reference{BasisSet::STO3G};
     reference.calc_forces(native);
-    for (const auto* style :
-         {"metal", "real", "si", "electron", "micro", "nano", "cgs"}) {
+    for (const auto* style : {"metal", "real", "si", "electron", "micro", "nano", "cgs"})
+    {
         SCOPED_TRACE(style);
         auto work = units::convert(native, style);
         auto* const force = work.span(kAtom_fx).data();
@@ -490,8 +518,7 @@ TEST(MeanFieldMethod, SetUnitsGivesSameEnergyAndForcesInEveryRunStyle) {
         auto result = units::convert(work, "electronic");
         EXPECT_NEAR(result.meta.get(kEnergy), native.meta.get(kEnergy), 1.e-9);
         for (int i = 0; i < 2; ++i)
-            EXPECT_NEAR(result.span(kAtom_fx)[i], native.span(kAtom_fx)[i],
-                        1.e-8);
+            EXPECT_NEAR(result.span(kAtom_fx)[i], native.span(kAtom_fx)[i], 1.e-8);
     }
 }
 #endif // ATV_HAS_EVALUATE

@@ -15,12 +15,15 @@
 #include "atomiverse/cpu/observe/density.h"
 #include "atomiverse/cpu/units/frame.h"
 
-namespace ATV {
-namespace cpu {
-namespace recorder {
+namespace ATV
+{
+namespace cpu
+{
+namespace recorder
+{
 
-CubeGrid bounding_box_grid(const std::vector<scf::native::Shell>& shells,
-                           double padding, double spacing) {
+CubeGrid bounding_box_grid(const std::vector<scf::native::Shell>& shells, double padding, double spacing)
+{
     if (shells.empty())
         throw std::runtime_error("bounding_box_grid: empty shell list");
     if (spacing <= 0.0)
@@ -32,7 +35,8 @@ CubeGrid bounding_box_grid(const std::vector<scf::native::Shell>& shells,
     double ymax = ymin;
     double zmin = shells[0].center[2];
     double zmax = zmin;
-    for (const auto& s : shells) {
+    for (const auto& s : shells)
+    {
         xmin = std::min(xmin, s.center[0]);
         xmax = std::max(xmax, s.center[0]);
         ymin = std::min(ymin, s.center[1]);
@@ -52,12 +56,11 @@ CubeGrid bounding_box_grid(const std::vector<scf::native::Shell>& shells,
     return g;
 }
 
-void write_cube(const std::string& filename, const std::string& title1,
-                const std::string& title2, const Frame& frame,
-                const CubeGrid& grid, const std::vector<double>& values) {
+void write_cube(const std::string& filename, const std::string& title1, const std::string& title2, const Frame& frame,
+                const CubeGrid& grid, const std::vector<double>& values)
+{
     if (static_cast<long>(values.size()) != grid.n_points())
-        throw std::invalid_argument(
-            "write_cube: values.size() != grid.n_points()");
+        throw std::invalid_argument("write_cube: values.size() != grid.n_points()");
 
     std::FILE* fp = std::fopen(filename.c_str(), "w");
     if (!fp)
@@ -70,15 +73,11 @@ void write_cube(const std::string& filename, const std::string& title1,
     // Header: n_atoms, origin[3].  Negative n_atoms flags "no additional scalar
     // field header"; positive is the standard cube convention used by most
     // visualizers.
-    std::fprintf(fp, "%5d %24.16e %24.16e %24.16e\n", natm, grid.origin[0],
-                 grid.origin[1], grid.origin[2]);
+    std::fprintf(fp, "%5d %24.16e %24.16e %24.16e\n", natm, grid.origin[0], grid.origin[1], grid.origin[2]);
     // Grid axes: N, dx, dy, dz per line (diagonal axes in our convention).
-    std::fprintf(fp, "%5d %24.16e %24.16e %24.16e\n", grid.dims[0],
-                 grid.spacing[0], 0.0, 0.0);
-    std::fprintf(fp, "%5d %24.16e %24.16e %24.16e\n", grid.dims[1], 0.0,
-                 grid.spacing[1], 0.0);
-    std::fprintf(fp, "%5d %24.16e %24.16e %24.16e\n", grid.dims[2], 0.0, 0.0,
-                 grid.spacing[2]);
+    std::fprintf(fp, "%5d %24.16e %24.16e %24.16e\n", grid.dims[0], grid.spacing[0], 0.0, 0.0);
+    std::fprintf(fp, "%5d %24.16e %24.16e %24.16e\n", grid.dims[1], 0.0, grid.spacing[1], 0.0);
+    std::fprintf(fp, "%5d %24.16e %24.16e %24.16e\n", grid.dims[2], 0.0, 0.0, grid.spacing[2]);
 
     // Atom block: Z, charge (placeholder = Z), x, y, z (Bohr).
     const StorageReal* px = frame.span(kAtom_x);
@@ -87,19 +86,17 @@ void write_cube(const std::string& filename, const std::string& title1,
     const LocalInt* type = frame.span(kAtom_atomic_number);
     const auto profile =
         units::has_frame_units(frame)
-            ? units::PhysicalUnits::from_style(units::frame_profile(frame),
-                                               units::reduced_reference(frame))
+            ? units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame))
             : units::PhysicalUnits::from_style("electronic");
-    const units::Conversion length(
-        profile.length(), units::Unit{units::length_dimension,
-                                      1.e-10 * units::kBohrInAngstrom, 0});
-    for (int i = 0; i < natm; ++i) {
+    const units::Conversion length(profile.length(),
+                                   units::Unit{units::length_dimension, 1.e-10 * units::kBohrInAngstrom, 0});
+    for (int i = 0; i < natm; ++i)
+    {
         const int Z = static_cast<int>(type[i]);
         const double xb = length(static_cast<double>(px[i]));
         const double yb = length(static_cast<double>(py[i]));
         const double zb = length(static_cast<double>(pz[i]));
-        std::fprintf(fp, "%5d %12.6f %24.16e %24.16e %24.16e\n", Z,
-                     static_cast<double>(Z), xb, yb, zb);
+        std::fprintf(fp, "%5d %12.6f %24.16e %24.16e %24.16e\n", Z, static_cast<double>(Z), xb, yb, zb);
     }
 
     // Values: iz is the fastest-running axis. Format: 6 values per line,
@@ -107,14 +104,18 @@ void write_cube(const std::string& filename, const std::string& title1,
     const int nx = grid.dims[0];
     const int ny = grid.dims[1];
     const int nz = grid.dims[2];
-    for (int ix = 0; ix < nx; ++ix) {
-        for (int iy = 0; iy < ny; ++iy) {
+    for (int ix = 0; ix < nx; ++ix)
+    {
+        for (int iy = 0; iy < ny; ++iy)
+        {
             int col = 0;
-            for (int iz = 0; iz < nz; ++iz) {
+            for (int iz = 0; iz < nz; ++iz)
+            {
                 long idx = (static_cast<long>(ix) * ny + iy) * nz + iz;
                 std::fprintf(fp, " %12.5e", values[idx]);
                 ++col;
-                if (col == 6) {
+                if (col == 6)
+                {
                     std::fputc('\n', fp);
                     col = 0;
                 }
@@ -129,23 +130,20 @@ void write_cube(const std::string& filename, const std::string& title1,
         throw std::runtime_error("write_cube: could not finish " + filename);
 }
 
-void write_cube(const std::string& filename, const std::string& title1,
-                const std::string& title2, const Frame& frame,
-                const DensityGrid& density) {
+void write_cube(const std::string& filename, const std::string& title1, const std::string& title2, const Frame& frame,
+                const DensityGrid& density)
+{
     const int dims[] = {density.nx, density.ny, density.nz};
     const double origins[] = {density.ox, density.oy, density.oz};
     const double extents[] = {density.lx, density.ly, density.lz};
     CubeGrid grid{};
     std::size_t points = 1;
-    for (int d = 0; d < 3; ++d) {
-        if (dims[d] <= 0 || !std::isfinite(origins[d])
-            || !std::isfinite(extents[d]) || extents[d] <= 0.0)
-            throw std::invalid_argument(
-                "write_cube: invalid DensityGrid geometry");
-        if (points > std::numeric_limits<std::size_t>::max()
-                         / static_cast<std::size_t>(dims[d]))
-            throw std::invalid_argument(
-                "write_cube: DensityGrid size overflow");
+    for (int d = 0; d < 3; ++d)
+    {
+        if (dims[d] <= 0 || !std::isfinite(origins[d]) || !std::isfinite(extents[d]) || extents[d] <= 0.0)
+            throw std::invalid_argument("write_cube: invalid DensityGrid geometry");
+        if (points > std::numeric_limits<std::size_t>::max() / static_cast<std::size_t>(dims[d]))
+            throw std::invalid_argument("write_cube: DensityGrid size overflow");
         points *= static_cast<std::size_t>(dims[d]);
         grid.dims[d] = dims[d];
         grid.origin[d] = origins[d] * units::kAngstromInBohr;
@@ -153,14 +151,11 @@ void write_cube(const std::string& filename, const std::string& title1,
         // is extent / N; N - 1 would move every non-origin sample.
         grid.spacing[d] = extents[d] / dims[d] * units::kAngstromInBohr;
     }
-    if (density.rho.size() != points
-        || points > static_cast<std::size_t>(std::numeric_limits<long>::max()))
-        throw std::invalid_argument(
-            "write_cube: DensityGrid value count mismatch");
+    if (density.rho.size() != points || points > static_cast<std::size_t>(std::numeric_limits<long>::max()))
+        throw std::invalid_argument("write_cube: DensityGrid value count mismatch");
     for (double value : density.rho)
         if (!std::isfinite(value))
-            throw std::invalid_argument(
-                "write_cube: non-finite DensityGrid value");
+            throw std::invalid_argument("write_cube: non-finite DensityGrid value");
     write_cube(filename, title1, title2, frame, grid, density.rho);
 }
 

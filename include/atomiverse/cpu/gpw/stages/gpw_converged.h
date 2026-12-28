@@ -12,9 +12,12 @@
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/component/criterion.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// Residual of one orbital-transformation step and the limit it must stay below
 /// [Ha]. An infinite limit leaves the decision to the energy change.
@@ -25,7 +28,8 @@ using OtResidual = std::pair<double, double>;
 /// The KS stage publishes the energy and the residual; this Criterion alone
 /// holds them against the thresholds. The later stages ask the same `accepts()`
 /// whether to keep the density that produced the current Hamiltonian.
-class GpwConverged : public cpu::Criterion {
+class GpwConverged : public cpu::Criterion
+{
   public:
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
@@ -37,11 +41,12 @@ class GpwConverged : public cpu::Criterion {
     /// @param tol Energy change threshold [Ha].
     /// @param residual_tol Residual threshold [Ha].
     /// @param respect_nostop Honour the `ATV_GPW_NOSTOP` debug variable.
-    GpwConverged(const double& previous, const double& energy,
-                 const double& residual, const double& tol,
+    GpwConverged(const double& previous, const double& energy, const double& residual, const double& tol,
                  const double& residual_tol, bool respect_nostop = true)
-        : previous_(previous), energy_(energy), residual_(residual), tol_(tol),
-          residual_tol_(residual_tol), respect_nostop_(respect_nostop) {}
+        : previous_(previous), energy_(energy), residual_(residual), tol_(tol), residual_tol_(residual_tol),
+          respect_nostop_(respect_nostop)
+    {
+    }
 
     /// @brief Component identifier / stop reason.
     /// @return `"gpw_converged"`.
@@ -49,7 +54,8 @@ class GpwConverged : public cpu::Criterion {
 
     /// @brief Bind to `gpw::Phase::check` (nothing is measured there).
     /// @return Single binding.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::gpw::Phase::check, 0)};
     }
 
@@ -58,16 +64,17 @@ class GpwConverged : public cpu::Criterion {
 
     /// @brief Hold the published values against the thresholds.
     /// @return Whether both are met.
-    bool accepts() const {
+    bool accepts() const
+    {
         if (respect_nostop_ && std::getenv("ATV_GPW_NOSTOP") != nullptr)
             return false;
-        return ATV::gpw::internal::diis_gate(previous_, energy_, residual_,
-                                             tol_, residual_tol_);
+        return ATV::gpw::internal::diis_gate(previous_, energy_, residual_, tol_, residual_tol_);
     }
 
     /// @brief Judge the iteration.
     /// @return `Converged` when `accepts()`, else `Continue`.
-    ATV::Verdict verdict(const cpu::LoopState&) override {
+    ATV::Verdict verdict(const cpu::LoopState&) override
+    {
         return accepts() ? ATV::Verdict::Converged : ATV::Verdict::Continue;
     }
 

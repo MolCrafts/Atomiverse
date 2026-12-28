@@ -18,8 +18,10 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace atv_test {
-namespace potentials {
+namespace atv_test
+{
+namespace potentials
+{
 
 inline constexpr double kKcalPerMolToEv = 1.0 / 23.060547830619026;
 
@@ -28,17 +30,15 @@ inline constexpr double kAlkaneBondK_kcal = 268.0; // kcal/mol/Å^2 (LAMMPS K)
 inline constexpr double kAlkaneBondR0 = 1.53;      // Å
 
 // CT-CT-CT angle.
-inline constexpr double kAlkaneAngleK_kcal = 60.0; // kcal/mol/rad^2 (LAMMPS K)
-inline constexpr double kAlkaneAngleTheta0 =
-    109.5 * ATV::units::pi / 180.0; // rad
+inline constexpr double kAlkaneAngleK_kcal = 60.0;                           // kcal/mol/rad^2 (LAMMPS K)
+inline constexpr double kAlkaneAngleTheta0 = 109.5 * ATV::units::pi / 180.0; // rad
 
 inline double alkane_bond_K_eV() { return kAlkaneBondK_kcal * kKcalPerMolToEv; }
-inline double alkane_angle_K_eV() {
-    return kAlkaneAngleK_kcal * kKcalPerMolToEv;
-}
+inline double alkane_angle_K_eV() { return kAlkaneAngleK_kcal * kKcalPerMolToEv; }
 
 /// CT-CT-CT-CT multi-harmonic coefficients (MSU paper, Tschopp 2010).
-inline std::vector<double> alkane_dihedral_Cn_eV() {
+inline std::vector<double> alkane_dihedral_Cn_eV()
+{
     return {
         1.73 * kKcalPerMolToEv,  // C0
         -4.49 * kKcalPerMolToEv, // C1
@@ -56,12 +56,12 @@ inline std::vector<double> alkane_dihedral_Cn_eV() {
 /// around the box centre to keep PBC images of the ends out of LJ range.
 /// Every bond, angle and dihedral of the chain is added to the per-atom
 /// topology, and the special list is built.
-inline ATV::cpu::Frame make_all_trans_alkane(int n_carbons, double box_len) {
+inline ATV::cpu::Frame make_all_trans_alkane(int n_carbons, double box_len)
+{
     using namespace ATV;
     cpu::Frame frame(n_carbons);
 
-    const double half_apex =
-        (units::pi - kAlkaneAngleTheta0) / 2.0; // half of (180° - theta)
+    const double half_apex = (units::pi - kAlkaneAngleTheta0) / 2.0; // half of (180° - theta)
     const double dx_step = kAlkaneBondR0 * std::cos(half_apex);
     const double dy_step = kAlkaneBondR0 * std::sin(half_apex);
 
@@ -69,7 +69,8 @@ inline ATV::cpu::Frame make_all_trans_alkane(int n_carbons, double box_len) {
     const double y0 = box_len / 2.0;
     const double z0 = box_len / 2.0;
 
-    for (int i = 0; i < n_carbons; ++i) {
+    for (int i = 0; i < n_carbons; ++i)
+    {
         frame.span(kAtom_x)[i] = x0 + i * dx_step;
         frame.span(kAtom_y)[i] = y0 + (i % 2 == 0 ? 0.0 : dy_step);
         frame.span(kAtom_z)[i] = z0;

@@ -16,12 +16,16 @@
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief Result of the periodic Poisson solve.
-struct PoissonResult {
+struct PoissonResult
+{
     std::vector<double> v_r; ///< Hartree potential V(r) on the grid [Hartree].
     double e_hartree = 0.0;  ///< Hartree energy 0.5 ∫ ρ V dr [Hartree].
 };
@@ -30,8 +34,7 @@ struct PoissonResult {
 /// @param grid  Uniform orthorhombic grid.
 /// @param rho_r Electron density on the grid, length grid.npts().
 /// @return Hartree potential on the grid and the Hartree energy 0.5 Σ_g w ρ_g V_g.
-PoissonResult solve_poisson(const UniformGrid& grid,
-                            const std::vector<double>& rho_r);
+PoissonResult solve_poisson(const UniformGrid& grid, const std::vector<double>& rho_r);
 
 /// @brief Periodic Poisson with crystal-momentum transfer \(q\) (fractional):
 ///        \(V(G)=4\pi\rho(G)/|q+G|^2\). For \(q=0\) this is identical to
@@ -42,9 +45,7 @@ PoissonResult solve_poisson(const UniformGrid& grid,
 /// @param rho_r  Density on the grid, length grid.npts().
 /// @param q_frac Fractional transfer \(\kappa_q\) in (−1/2, 1/2]³.
 /// @return Hartree potential on the grid [Hartree].
-PoissonResult solve_poisson_q(const UniformGrid& grid,
-                              const std::vector<double>& rho_r,
-                              const double q_frac[3]);
+PoissonResult solve_poisson_q(const UniformGrid& grid, const std::vector<double>& rho_r, const double q_frac[3]);
 
 } // namespace gpw
 } // namespace cpu

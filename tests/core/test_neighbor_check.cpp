@@ -9,7 +9,8 @@
 
 using ATV::md::skin_trigger_sq;
 
-TEST(NeighborCheck, SkinTriggerSqShrinksWithBoxCornerMotion) {
+TEST(NeighborCheck, SkinTriggerSqShrinksWithBoxCornerMotion)
+{
     const double skin = 1.0;
     const double ortho[9] = {10, 0, 0, 0, 9, 0, 0, 0, 8};
     EXPECT_DOUBLE_EQ(skin_trigger_sq(ortho, ortho, skin), 0.25);

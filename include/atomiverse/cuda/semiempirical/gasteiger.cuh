@@ -2,10 +2,12 @@
 #include "atomiverse/cuda/component/component.cuh"
 #include <thrust/device_vector.h>
 
-namespace ATV::cuda::semiempirical {
+namespace ATV::cuda::semiempirical
+{
 /// @brief PEOE charges [run units] on an explicit-bond Frame with GAS type IDs
 /// from cpu::semiempirical::GasteigerCharges::type_id.
-class GasteigerCharges final : public Component {
+class GasteigerCharges final : public Component
+{
   public:
     std::string name() const override { return "gasteiger"; }
     bool updates_owned_charges() const override { return true; }

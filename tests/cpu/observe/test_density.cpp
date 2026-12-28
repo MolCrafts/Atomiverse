@@ -10,7 +10,8 @@
 
 using ATV::cpu::eval_density_grid;
 
-TEST(Density, EvalDensityGridSamplesTheHydrogenOneSFunction) {
+TEST(Density, EvalDensityGridSamplesTheHydrogenOneSFunction)
+{
     const double P = 1;
     // One sample at the lower corner of a zero-width box: the nucleus.
     const auto grid = eval_density_grid({1}, {0}, {0}, {0}, &P, 1, 1, 1, 1, 0);
@@ -25,20 +26,17 @@ TEST(Density, EvalDensityGridSamplesTheHydrogenOneSFunction) {
     EXPECT_NEAR(grid.rho[0], phi * phi, 1e-7);
 }
 
-TEST(Density, EvalDensityGridRejectsElementsOutsideTheBasis) {
+TEST(Density, EvalDensityGridRejectsElementsOutsideTheBasis)
+{
     const double P = 1;
     for (int z : {0, 118, 119, -1})
-        EXPECT_ANY_THROW(
-            eval_density_grid({z}, {0}, {0}, {0}, &P, 1, 2, 2, 2, 1))
-            << z;
+        EXPECT_ANY_THROW(eval_density_grid({z}, {0}, {0}, {0}, &P, 1, 2, 2, 2, 1)) << z;
 }
 
-TEST(Density, EvalDensityGridRejectsMismatchedSizes) {
+TEST(Density, EvalDensityGridRejectsMismatchedSizes)
+{
     const std::vector<double> P(4, 1);
-    EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {0}, P.data(), 2, 2, 2, 2, 1),
-                 std::invalid_argument);
-    EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {}, P.data(), 1, 2, 2, 2, 1),
-                 std::invalid_argument);
-    EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {0}, P.data(), 1, 0, 2, 2, 1),
-                 std::invalid_argument);
+    EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {0}, P.data(), 2, 2, 2, 2, 1), std::invalid_argument);
+    EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {}, P.data(), 1, 2, 2, 2, 1), std::invalid_argument);
+    EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {0}, P.data(), 1, 0, 2, 2, 1), std::invalid_argument);
 }

@@ -34,22 +34,30 @@
 #include <stdexcept>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
+namespace internal
+{
 struct PWKMesh; ///< Defined in cpu/planewave/internal/pw_setup.h.
 } // namespace internal
 } // namespace pw
 } // namespace cpu
 
-namespace cuda {
-namespace pw {
-namespace internal {
+namespace cuda
+{
+namespace pw
+{
+namespace internal
+{
 
 class DeviceDensity;
 
-struct FermiState {
+struct FermiState
+{
     double mu, charge, beta, magnetization, band, entropy_energy;
     double lower, upper; // FD bisection bounds [Ha]
     double energy, previous, residual;
@@ -60,14 +68,16 @@ struct FermiState {
 
 // Internal final-band destination: caller-owned device cache and residual work.
 // No allocation or scientific array host transfer; host_norms is 2*bands scalars.
-struct FinalBandDestination {
+struct FinalBandDestination
+{
     int ng, bands;
     cufftDoubleComplex *coefficients, *residual_work;
     double* device_norms;
     std::span<double> host_norms;
     int expected_k = 0;
 };
-struct FinalBandStatus {
+struct FinalBandStatus
+{
     bool complete = false;
     double max_residual_ha = 0, max_normalization_error = 0;
 };
@@ -92,7 +102,8 @@ struct FinalBandStatus {
 ///
 /// Internally all math is double precision (matching the CPU path, which runs
 /// its FFT in double regardless of ATV_REAL).
-class DeviceBandSolver {
+class DeviceBandSolver
+{
   public:
     /// @param fft_nx,fft_ny,fft_nz Dense c2c FFT grid dims (ws.fft_n*).
     /// @param n_bands Number of bands to solve per k-point.
@@ -101,14 +112,13 @@ class DeviceBandSolver {
     ///                production SCF so density and band sides share one
     ///                serial chain. If null, this object creates and owns a
     ///                non-default stream (diagnostics / unit tests).
-    DeviceBandSolver(int fft_nx, int fft_ny, int fft_nz, int n_bands,
-                     cudaStream_t stream = nullptr, double tolerance = 1e-6);
+    DeviceBandSolver(int fft_nx, int fft_ny, int fft_nz, int n_bands, cudaStream_t stream = nullptr,
+                     double tolerance = 1e-6);
     ~DeviceBandSolver();
     /// @brief Whether this solver already has the given construction values.
     ///        If so a mounted method reuses it: `bind_grids`, then
     ///        `build_kpoints` with the new geometry.
-    bool fits(int fft_nx, int fft_ny, int fft_nz, int n_bands,
-              cudaStream_t stream, double tolerance) const;
+    bool fits(int fft_nx, int fft_ny, int fft_nz, int n_bands, cudaStream_t stream, double tolerance) const;
     DeviceBandSolver(const DeviceBandSolver&) = delete;
     DeviceBandSolver& operator=(const DeviceBandSolver&) = delete;
 
@@ -148,8 +158,7 @@ class DeviceBandSolver {
     /// @param positions Ionic positions [Bohr] in projector order.
     /// @param volume Cell volume [Bohr³].
     /// @param trial Optional trial wavefunctions.
-    void build_kpoints(const cpu::pw::internal::PWKMesh& mesh,
-                       std::span<const Vec3> positions, AccReal volume,
+    void build_kpoints(const cpu::pw::internal::PWKMesh& mesh, std::span<const Vec3> positions, AccReal volume,
                        const xt::xarray<std::complex<AccReal>>& trial);
 
     /// @brief Select a k-point built by `build_kpoints`.
@@ -180,8 +189,7 @@ class DeviceBandSolver {
     ///        run (requires `ensure_ritz_cache()` covering that channel).
     /// @param spin Ritz-cache channel `reuse` reads: 0 restricted or α,
     ///        1 β.
-    void solve(xt::xarray<AccReal>& eigenvalues, int max_iter, double tolerance,
-               bool reuse, int spin);
+    void solve(xt::xarray<AccReal>& eigenvalues, int max_iter, double tolerance, bool reuse, int spin);
     /// @brief `solve` at the constructor's residual threshold, without
     ///        warm-start guesses.
     void solve(xt::xarray<AccReal>& eigenvalues, int max_iter);
@@ -201,10 +209,8 @@ class DeviceBandSolver {
     ///        Fermi–Dirac.
     /// @param weights Device k-point weights summing to 1; null at one point.
     /// @param kpoints k-point count.
-    static void fill_fermi(const double* spectrum, double* occupations,
-                           FermiState* state, int bands, int channels,
-                           int electrons, double width, cudaStream_t stream,
-                           int fixed_alpha = -1,
+    static void fill_fermi(const double* spectrum, double* occupations, FermiState* state, int bands, int channels,
+                           int electrons, double width, cudaStream_t stream, int fixed_alpha = -1,
                            const double* weights = nullptr, int kpoints = 1);
     /// @brief Launch a whole SCF run as one device graph (CUDA 12.4).
     ///
@@ -225,10 +231,8 @@ class DeviceBandSolver {
     /// @param weights k-point weights, one per built k-point.
     /// @param destination Device packet to fill, or null for the solver's own.
     /// @param fixed_alpha As in `fill_fermi`.
-    void enqueue_scf(DeviceDensity& density, int channels, int electrons,
-                     double width, double volume, double ewald,
-                     double tolerance, int budget,
-                     std::span<const AccReal> weights, FermiState* destination,
+    void enqueue_scf(DeviceDensity& density, int channels, int electrons, double width, double volume, double ewald,
+                     double tolerance, int budget, std::span<const AccReal> weights, FermiState* destination,
                      int fixed_alpha);
     FermiState retrieve_fermi();
     /// @brief Occupations of the last graph sweep on the device, ordered spin,
@@ -237,11 +241,10 @@ class DeviceBandSolver {
 
     /// Last spin FD occupations (spin, k-point, band), valid after standalone
     /// or frozen retrieval.
-    std::span<const double> spin_occupations() const {
-        return h_spin_occ_
-                   ? std::span<const double>(
-                         h_spin_occ_, std::size_t(2) * n_kpts_ * n_bands_)
-                   : std::span<const double>{};
+    std::span<const double> spin_occupations() const
+    {
+        return h_spin_occ_ ? std::span<const double>(h_spin_occ_, std::size_t(2) * n_kpts_ * n_bands_)
+                           : std::span<const double>{};
     }
 
     /// @brief rho_accum += weight·occ·|ψ_b(r)|²/Ω over the first `n_occ`
@@ -249,13 +252,10 @@ class DeviceBandSolver {
     /// `n_occ = n_bands`, `occ = 2`. Collinear spin uses `occ = 1` and
     /// `n_occ = N_σ`. Writes the borrowed accumulator; the buffer is zeroed
     /// by `DeviceDensity::zero_accumulator()`.
-    void accumulate_density(AccReal weight, AccReal omega, int n_occ,
-                            double occ = 2.0);
+    void accumulate_density(AccReal weight, AccReal omega, int n_occ, double occ = 2.0);
 
     /// @brief Closed-shell convenience: occupy every band with f = 2.
-    void accumulate_density(AccReal weight, AccReal omega) {
-        accumulate_density(weight, omega, n_bands_, 2.0);
-    }
+    void accumulate_density(AccReal weight, AccReal omega) { accumulate_density(weight, omega, n_bands_, 2.0); }
 
     /// @brief Fractional occupations: ρ += Σ_b weight·occ[b]·|ψ_b|²/Ω.
     ///
@@ -267,8 +267,7 @@ class DeviceBandSolver {
     /// @param omega   Cell volume [Bohr³].
     /// @param occ     Host array of length `n_use` (band occupations).
     /// @param n_use   Number of bands to accumulate (`≤ n_bands`).
-    void accumulate_density(AccReal weight, AccReal omega, const AccReal* occ,
-                            int n_use);
+    void accumulate_density(AccReal weight, AccReal omega, const AccReal* occ, int n_use);
     /// @brief Final-state density: every nonzero finite occupation
     ///        participates, including tails below the SCF accumulation
     ///        threshold.
@@ -279,8 +278,7 @@ class DeviceBandSolver {
     ///        `occupations.size()` column-major columns of `n_G(k)`; null
     ///        selects the Ritz vectors of the most recent `solve()` or
     ///        `load_ritz()`.
-    void accumulate_final_density(AccReal weight, AccReal omega,
-                                  std::span<const AccReal> occupations,
+    void accumulate_final_density(AccReal weight, AccReal omega, std::span<const AccReal> occupations,
                                   const cufftDoubleComplex* coefficients);
 
     /// @brief Allocate the per-k Ritz cache (metallic density rebuild and
@@ -313,12 +311,11 @@ class DeviceBandSolver {
     ///         valid until the next `stash_ritz` or `upload_kpoints`.
     /// @throws std::logic_error before `ensure_ritz_cache` covers `spin` or
     ///         for an out-of-range point.
-    const cufftDoubleComplex* cached_ritz(std::size_t point, int spin) const {
-        if (!d_ritz_cache_ || point >= static_cast<std::size_t>(n_kpts_)
-            || spin < 0 || spin >= ritz_spins_)
+    const cufftDoubleComplex* cached_ritz(std::size_t point, int spin) const
+    {
+        if (!d_ritz_cache_ || point >= static_cast<std::size_t>(n_kpts_) || spin < 0 || spin >= ritz_spins_)
             throw std::logic_error("missing cached PW orbitals");
-        return d_ritz_cache_ + spin * ritz_stride_
-               + k_goff_.at(point) * n_bands_;
+        return d_ritz_cache_ + spin * ritz_stride_ + k_goff_.at(point) * n_bands_;
     }
 
     /// @brief Add Kleinman–Bylander nonlocal Hellmann–Feynman forces for the
@@ -339,8 +336,7 @@ class DeviceBandSolver {
     /// @param n_occ    Occupied bands to include (`≤ n_bands`); default all.
     /// @param occ      Band occupation factor (2 restricted / 1 spin-orbital).
     /// @throws std::runtime_error if no k-point is bound or no Ritz vectors.
-    void accumulate_nl_forces(double weight, int n_atoms, double* d_forces,
-                              int n_occ = -1, double occ = 2.0);
+    void accumulate_nl_forces(double weight, int n_atoms, double* d_forces, int n_occ = -1, double occ = 2.0);
 
     /// @brief Nonlocal forces with per-band occupations \(f_b\) (metallic smear).
     ///
@@ -352,14 +348,12 @@ class DeviceBandSolver {
     /// @param d_forces Device force buffer [Hartree/Bohr].
     /// @param occ      Host array of length `n_use` with \(f_b\in[0,2]\).
     /// @param n_use    Number of bands (≤ `n_bands`).
-    void accumulate_nl_forces(double weight, int n_atoms, double* d_forces,
-                              const double* occ, int n_use);
+    void accumulate_nl_forces(double weight, int n_atoms, double* d_forces, const double* occ, int n_use);
 
     /// @brief Test hook: H·ψ for a host band block on the bound k-point
     /// (H2D → apply_h → D2H). Used by the band-parity diagnostics to
     /// compute residual norms of candidate eigenpairs.
-    void apply_h_host(const std::complex<AccReal>* psi,
-                      std::complex<AccReal>* hpsi, int columns = 1);
+    void apply_h_host(const std::complex<AccReal>* psi, std::complex<AccReal>* hpsi, int columns = 1);
 
     /// @brief Fresh solve, then reapply the actual bound physical H, certify
     /// every band residual below @p tolerance (the CPU final-state check in
@@ -371,30 +365,24 @@ class DeviceBandSolver {
     ///        itself stops at `final_band_solve_target(tolerance)`.
     /// @param max_iter Maximum Davidson expansion rounds.
     /// @return Completion flag and the largest residual/normalization error.
-    FinalBandStatus solve_final_bands(xt::xarray<AccReal>& eigenvalues,
-                                      FinalBandDestination out,
-                                      double tolerance, int max_iter = 40);
+    FinalBandStatus solve_final_bands(xt::xarray<AccReal>& eigenvalues, FinalBandDestination out, double tolerance,
+                                      int max_iter = 40);
     /// @brief Graph-capturable fresh solve plus device certification: the
     ///        spectrum, coefficients and status stay on the device.
     /// @param tolerance Certified band residual norm [Ha]; the solve stops at
     ///        `final_band_solve_target(tolerance, restricted_fixed)`.
     /// @param trial Optional device Ritz vectors from the preceding SCF.
     /// @param restricted_fixed Preserve fixed closed-shell guard digits.
-    void enqueue_final_bands(FinalBandDestination out, double* spectrum,
-                             FinalBandStatus* status, double tolerance,
-                             const cufftDoubleComplex* trial = nullptr,
-                             bool restricted_fixed = false);
+    void enqueue_final_bands(FinalBandDestination out, double* spectrum, FinalBandStatus* status, double tolerance,
+                             const cufftDoubleComplex* trial = nullptr, bool restricted_fixed = false);
     /// @brief rho_accum += weight·Σ_b f_b|ψ_b|²/Ω from a device band panel of
     ///        the bound k-point and device occupations.
-    void accumulate_device_density(const cufftDoubleComplex* panel,
-                                   const double* occupations, double volume,
+    void accumulate_device_density(const cufftDoubleComplex* panel, const double* occupations, double volume,
                                    double weight = 1);
 
   private:
-    void initialize_panel(int rounds, double tolerance,
-                          const cufftDoubleComplex* guesses);
-    void enqueue_solve(int max_iter, double tolerance,
-                       const cufftDoubleComplex* guesses);
+    void initialize_panel(int rounds, double tolerance, const cufftDoubleComplex* guesses);
+    void enqueue_solve(int max_iter, double tolerance, const cufftDoubleComplex* guesses);
     void enqueue_norms(FinalBandDestination out);
     FinalBandStatus retrieve_norms(FinalBandDestination out, double tolerance);
     void capture_sweep();
@@ -403,13 +391,10 @@ class DeviceBandSolver {
     const double* swept_veff_ = nullptr; ///< Potential grid the sweeps read.
     double tolerance_;
     unsigned char* d_blas_work_ = nullptr;
-    FinalBandStatus copy_final_bands(FinalBandDestination,
-                                     std::span<const AccReal> eigenvalues,
-                                     double tolerance);
+    FinalBandStatus copy_final_bands(FinalBandDestination, std::span<const AccReal> eigenvalues, double tolerance);
     /// H·ψ for a device band block (cuFFT + V_eff + KB projectors): whole
     /// n_bands panels through the batched plan, the rest one band at a time.
-    void apply_h(const cufftDoubleComplex* psi, cufftDoubleComplex* hpsi,
-                 int columns);
+    void apply_h(const cufftDoubleComplex* psi, cufftDoubleComplex* hpsi, int columns);
     void inverse_panel(const cufftDoubleComplex* psi, int columns);
     void ensure_subspace_capacity(int ng, int cap);
     void free_sweeps() noexcept;
@@ -423,15 +408,13 @@ class DeviceBandSolver {
 
     int nx_, ny_, nz_, nr_;
     int n_bands_;
-    void accumulate_fractional_density_(AccReal weight, AccReal omega,
-                                        const AccReal* occupations, int count,
-                                        bool exact,
-                                        const cufftDoubleComplex* coefficients);
+    void accumulate_fractional_density_(AccReal weight, AccReal omega, const AccReal* occupations, int count,
+                                        bool exact, const cufftDoubleComplex* coefficients);
 
-    int ng_ = 0;       ///< G-sphere size of the bound k-point.
-    int n_proj_ = 0;   ///< KB projector columns (Σ_atoms Σ_proj (2l+1)).
-    int n_sub0_ = 0;   ///< Initial subspace vectors of the bound k-point.
-    int bound_k_ = -1; ///< k-point index bound by bind_kpoint(), −1 = none.
+    int ng_ = 0;              ///< G-sphere size of the bound k-point.
+    int n_proj_ = 0;          ///< KB projector columns (Σ_atoms Σ_proj (2l+1)).
+    int n_sub0_ = 0;          ///< Initial subspace vectors of the bound k-point.
+    int bound_k_ = -1;        ///< k-point index bound by bind_kpoint(), −1 = none.
     int resident_blocks_ = 0; ///< Cooperative Jacobi grid limit.
     int cap_sub_ = 0;         ///< Allocated subspace capacity (vectors).
     int ng_cap_ = 0;          ///< Allocated per-vector length (G-sphere size).
@@ -458,11 +441,10 @@ class DeviceBandSolver {
 
     // ── Views into the packed tables below, moved by bind_kpoint(). ──
     // NOT owned: never pass these to device_free().
-    const int* d_idx_ = nullptr;      ///< G → flat FFT-grid index (bound k).
-    const double* d_tg_ = nullptr;    ///< T(G) kinetic diagonal (bound k).
-    const double* d_betad_ = nullptr; ///< per-column KB strength D (bound k).
-    const cufftDoubleComplex* d_sub0_ =
-        nullptr; ///< initial subspace (bound k).
+    const int* d_idx_ = nullptr;                 ///< G → flat FFT-grid index (bound k).
+    const double* d_tg_ = nullptr;               ///< T(G) kinetic diagonal (bound k).
+    const double* d_betad_ = nullptr;            ///< per-column KB strength D (bound k).
+    const cufftDoubleComplex* d_sub0_ = nullptr; ///< initial subspace (bound k).
 
     const cufftDoubleComplex* d_beta_ = nullptr; ///< Bound β matrix.
 
@@ -488,14 +470,14 @@ class DeviceBandSolver {
     double* d_qx_all_ = nullptr; ///< q = k+G, x component [Bohr⁻¹].
     double* d_qy_all_ = nullptr;
     double* d_qz_all_ = nullptr;
-    int* d_cl_all_ = nullptr;    ///< β column: l.
-    int* d_cm_all_ = nullptr;    ///< β column: m.
-    int* d_co_all_ = nullptr;    ///< β column: offset into this k's f_G block.
-    int* d_cn_all_ = nullptr;    ///< β column: length of its f_G run.
-    int* d_cia_all_ = nullptr;   ///< β column: atom index (force reduction).
-    double* d_cd_all_ = nullptr; ///< β column: KB strength D.
-    double* d_cp_all_ = nullptr; ///< β column: atom position (3 per column).
-    double* d_fg_all_ = nullptr; ///< concatenated radial f_G.
+    int* d_cl_all_ = nullptr;                  ///< β column: l.
+    int* d_cm_all_ = nullptr;                  ///< β column: m.
+    int* d_co_all_ = nullptr;                  ///< β column: offset into this k's f_G block.
+    int* d_cn_all_ = nullptr;                  ///< β column: length of its f_G run.
+    int* d_cia_all_ = nullptr;                 ///< β column: atom index (force reduction).
+    double* d_cd_all_ = nullptr;               ///< β column: KB strength D.
+    double* d_cp_all_ = nullptr;               ///< β column: atom position (3 per column).
+    double* d_fg_all_ = nullptr;               ///< concatenated radial f_G.
     cufftDoubleComplex* d_sub0_all_ = nullptr; ///< concatenated subspaces.
 
     // Packed Ritz cache for multi-k metallic occupations (optional).

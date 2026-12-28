@@ -21,11 +21,13 @@ using ATV::cpu::gpw::gth_projector_overlap;
 using ATV::cpu::gpw::GthNonlocalChannel;
 using ATV::cpu::gpw::Prim;
 
-namespace {
+namespace
+{
 constexpr double kPi = 3.14159265358979323846;
 const double kOrigin[3] = {0.0, 0.0, 0.0};
 
-Prim s_prim(double alpha, double x, double y, double z) {
+Prim s_prim(double alpha, double x, double y, double z)
+{
     Prim p;
     p.alpha = alpha;
     p.center[0] = x;
@@ -39,33 +41,33 @@ Prim s_prim(double alpha, double x, double y, double z) {
 // Local SR, constant term only: <g_a|C1 exp(-|r-D|^2/(2 rloc^2))|g_b> for two
 // s-Gaussians at the origin with D at the origin = C1 (pi/gamma)^{3/2},
 // gamma = alpha_a + alpha_b + 1/(2 rloc^2).
-TEST(GthIntegrals, GthLocalSrMatchesConstantTermClosedForm) {
+TEST(GthIntegrals, GthLocalSrMatchesConstantTermClosedForm)
+{
     const double aa = 0.8, ab = 1.3, rloc = 0.5, C1 = 0.7;
     const double beta = 1.0 / (2.0 * rloc * rloc);
     const double gamma = aa + ab + beta;
     const double expected = C1 * std::pow(kPi / gamma, 1.5);
 
-    const double got = gth_local_sr(s_prim(aa, 0, 0, 0), s_prim(ab, 0, 0, 0),
-                                    kOrigin, rloc, {C1});
+    const double got = gth_local_sr(s_prim(aa, 0, 0, 0), s_prim(ab, 0, 0, 0), kOrigin, rloc, {C1});
     EXPECT_NEAR(got, expected, 1e-11);
 }
 
 // Local SR, first moment term: V = C2 (|r-D|^2/rloc^2) exp(-|r-D|^2/(2rloc^2)).
 // Closed form for same-center s-Gaussians: C2/rloc^2 * 3 (pi/gamma)^{3/2}/(2 gamma).
-TEST(GthIntegrals, GthLocalSrMatchesMomentTermClosedForm) {
+TEST(GthIntegrals, GthLocalSrMatchesMomentTermClosedForm)
+{
     const double aa = 0.8, ab = 1.3, rloc = 0.5, C2 = 0.9;
     const double beta = 1.0 / (2.0 * rloc * rloc);
     const double gamma = aa + ab + beta;
-    const double expected =
-        C2 / (rloc * rloc) * 3.0 * std::pow(kPi / gamma, 1.5) / (2.0 * gamma);
+    const double expected = C2 / (rloc * rloc) * 3.0 * std::pow(kPi / gamma, 1.5) / (2.0 * gamma);
 
-    const double got = gth_local_sr(s_prim(aa, 0, 0, 0), s_prim(ab, 0, 0, 0),
-                                    kOrigin, rloc, {0.0, C2});
+    const double got = gth_local_sr(s_prim(aa, 0, 0, 0), s_prim(ab, 0, 0, 0), kOrigin, rloc, {0.0, C2});
     EXPECT_NEAR(got, expected, 1e-11);
 }
 
 // Gaussian-product symmetry: <a|V_sr|b> == <b|V_sr|a>, off-center, mixed l.
-TEST(GthIntegrals, GthLocalSrIsSymmetric) {
+TEST(GthIntegrals, GthLocalSrIsSymmetric)
+{
     Prim a = s_prim(0.9, 0.1, 0.0, 0.0);
     a.l[0] = 1; // p_x on a
     Prim b = s_prim(1.1, 0.0, 0.2, -0.1);
@@ -81,22 +83,21 @@ TEST(GthIntegrals, GthLocalSrIsSymmetric) {
 // Projector overlap l=0, i=1: same-center s-Gaussian closed form
 // N (1/sqrt(4pi)) (pi/(alpha+beta))^{3/2}, beta = 1/(2 r_l^2),
 // N = sqrt(2)/(r_l^{3/2} sqrt(Gamma(3/2))).
-TEST(GthIntegrals, GthProjectorOverlapMatchesL0ClosedForm) {
+TEST(GthIntegrals, GthProjectorOverlapMatchesL0ClosedForm)
+{
     const double alpha = 1.4, r_l = 0.5;
     const double beta = 1.0 / (2.0 * r_l * r_l);
-    const double N =
-        std::sqrt(2.0) / (std::pow(r_l, 1.5) * std::sqrt(std::tgamma(1.5)));
-    const double expected =
-        N / std::sqrt(4.0 * kPi) * std::pow(kPi / (alpha + beta), 1.5);
+    const double N = std::sqrt(2.0) / (std::pow(r_l, 1.5) * std::sqrt(std::tgamma(1.5)));
+    const double expected = N / std::sqrt(4.0 * kPi) * std::pow(kPi / (alpha + beta), 1.5);
 
-    const double got =
-        gth_projector_overlap(s_prim(alpha, 0, 0, 0), kOrigin, 0, 1, r_l, 0);
+    const double got = gth_projector_overlap(s_prim(alpha, 0, 0, 0), kOrigin, 0, 1, r_l, 0);
     EXPECT_NEAR(got, expected, 1e-11);
 }
 
 // Nonlocal channel: single l=0 projector, a==b -> h00 * overlap^2 (positive for
 // h00 > 0), and the result is symmetric under a<->b.
-TEST(GthIntegrals, GthNonlocalL0IsPositiveAndSymmetric) {
+TEST(GthIntegrals, GthNonlocalL0IsPositiveAndSymmetric)
+{
     GthNonlocalChannel ch;
     ch.l = 0;
     ch.r = 0.5;
@@ -116,7 +117,8 @@ TEST(GthIntegrals, GthNonlocalL0IsPositiveAndSymmetric) {
 }
 
 // Zero coupling -> zero contribution.
-TEST(GthIntegrals, GthNonlocalVanishesForZeroCoupling) {
+TEST(GthIntegrals, GthNonlocalVanishesForZeroCoupling)
+{
     GthNonlocalChannel ch;
     ch.l = 0;
     ch.r = 0.5;
@@ -127,7 +129,8 @@ TEST(GthIntegrals, GthNonlocalVanishesForZeroCoupling) {
 }
 
 // l=1 channel with a 2x2 h matrix: finite, non-NaN, and symmetric.
-TEST(GthIntegrals, GthNonlocalL1IsFiniteAndSymmetric) {
+TEST(GthIntegrals, GthNonlocalL1IsFiniteAndSymmetric)
+{
     GthNonlocalChannel ch;
     ch.l = 1;
     ch.r = 0.45;

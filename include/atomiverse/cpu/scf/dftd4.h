@@ -30,12 +30,16 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief PBE-D4 energy and ionic forces (two-body + optional ATM).
-struct D4Result {
+struct D4Result
+{
     double energy = 0.0; ///< Dispersion energy [Hartree].
     /// @brief Forces \(F_A = -\partial E/\partial R_A\) [Hartree/Bohr].
     std::vector<std::array<double, 3>> forces;
@@ -55,13 +59,10 @@ struct D4Result {
 /// @param s9        ATM three-body scale (0 = off; PBE-D4-ATM = 1).
 /// @param disp3_cut Three-body cutoff [Bohr] (default 40).
 /// @return E_disp [Hartree].
-double dftd4_energy(const std::vector<int>& Z,
-                    const std::vector<std::array<double, 3>>& pos_bohr,
-                    const double cell_bohr[3], bool periodic, double s6 = 1.0,
-                    double s8 = 0.95948085, double a1 = 0.38574991,
-                    double a2 = 4.80688534, double ga = 3.0, double gc = 2.0,
-                    double wf = 6.0, double charge = 0.0, double cn_cut = 30.0,
-                    double disp2_cut = 60.0, double s9 = 0.0,
+double dftd4_energy(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos_bohr,
+                    const double cell_bohr[3], bool periodic, double s6 = 1.0, double s8 = 0.95948085,
+                    double a1 = 0.38574991, double a2 = 4.80688534, double ga = 3.0, double gc = 2.0, double wf = 6.0,
+                    double charge = 0.0, double cn_cut = 30.0, double disp2_cut = 60.0, double s9 = 0.0,
                     double disp3_cut = 40.0);
 
 /// @brief PBE-D4 energy and forces \(F = -\nabla E_{\mathrm{disp}}\).
@@ -76,14 +77,10 @@ double dftd4_energy(const std::vector<int>& Z,
 /// @param s9        ATM three-body scale (0 = off; PBE-D4-ATM = 1).
 /// @param disp3_cut Three-body cutoff [Bohr].
 /// @return Energy [Hartree] and forces [Hartree/Bohr].
-D4Result dftd4(const std::vector<int>& Z,
-               const std::vector<std::array<double, 3>>& pos_bohr,
-               const double cell_bohr[3], bool periodic, double s6 = 1.0,
-               double s8 = 0.95948085, double a1 = 0.38574991,
-               double a2 = 4.80688534, double ga = 3.0, double gc = 2.0,
-               double wf = 6.0, double charge = 0.0, double cn_cut = 30.0,
-               double disp2_cut = 60.0, double s9 = 0.0,
-               double disp3_cut = 40.0);
+D4Result dftd4(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos_bohr, const double cell_bohr[3],
+               bool periodic, double s6 = 1.0, double s8 = 0.95948085, double a1 = 0.38574991, double a2 = 4.80688534,
+               double ga = 3.0, double gc = 2.0, double wf = 6.0, double charge = 0.0, double cn_cut = 30.0,
+               double disp2_cut = 60.0, double s9 = 0.0, double disp3_cut = 40.0);
 
 /// @brief Isolated D4 energy and forces for caller-supplied atomic charges.
 ///
@@ -100,10 +97,8 @@ D4Result dftd4(const std::vector<int>& Z,
 /// @param s9       ATM three-body scale (0 = off).
 /// @param dEdq     Output \(\partial E/\partial q_A\) [Hartree/e].
 /// @return Energy [Hartree] and forces at fixed q [Hartree/Bohr].
-D4Result dftd4_fixed_charges(const std::vector<int>& Z,
-                             const std::vector<std::array<double, 3>>& pos_bohr,
-                             const std::vector<double>& q, double s6, double s8,
-                             double a1, double a2, double s9,
+D4Result dftd4_fixed_charges(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos_bohr,
+                             const std::vector<double>& q, double s6, double s8, double a1, double a2, double s9,
                              std::vector<double>& dEdq);
 
 /// @brief Molecular Grimme DFT-D4 with Becke–Johnson (rational) damping.
@@ -112,7 +107,8 @@ D4Result dftd4_fixed_charges(const std::vector<int>& Z,
 /// BJ+ATM fit; two-body only by default): s6 = 1, s8 = 0.95948085,
 /// a1 = 0.38574991, a2 = 4.80688534 Bohr. Set `s9 = 1` for ATM. Charge model
 /// is EEQ2019; ga = 3, gc = 2, wf = 6. Tables are in-tree (Z ≤ 94).
-class D4 {
+class D4
+{
   public:
     double s6 = 1.0;        ///< C6 scale (dimensionless; PBE = 1).
     double s8 = 0.95948085; ///< C8 scale (dimensionless; PBE-D4).

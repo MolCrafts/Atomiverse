@@ -29,10 +29,12 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 // Three atoms, one bond, a cubic box -- all per-atom result columns set.
-::rust::Box<molrs::FrameRef> make_full_frame() {
+::rust::Box<molrs::FrameRef> make_full_frame()
+{
     auto fr = molrs::frame_new();
     molrs::KeyedMetaValue unit_meta;
     unit_meta.key = "units_style";
@@ -51,51 +53,29 @@ namespace {
     const std::vector<std::int32_t> type = {1, 2, 3};
     const std::vector<std::int32_t> tag = {10, 11, 12};
 
-    molrs::frame_set_column_f64(
-        *fr, "atoms", "x", ::rust::Slice<const double>(x.data(), x.size()));
-    molrs::frame_set_column_f64(
-        *fr, "atoms", "y", ::rust::Slice<const double>(y.data(), y.size()));
-    molrs::frame_set_column_f64(
-        *fr, "atoms", "z", ::rust::Slice<const double>(z.data(), z.size()));
-    molrs::frame_set_column_f64(
-        *fr, "atoms", "vx", ::rust::Slice<const double>(vx.data(), vx.size()));
-    molrs::frame_set_column_f64(
-        *fr, "atoms", "vy", ::rust::Slice<const double>(vy.data(), vy.size()));
-    molrs::frame_set_column_f64(
-        *fr, "atoms", "vz", ::rust::Slice<const double>(vz.data(), vz.size()));
-    molrs::frame_set_column_f64(
-        *fr, "atoms", "mass",
-        ::rust::Slice<const double>(mass.data(), mass.size()));
-    molrs::frame_set_column_f64(
-        *fr, "atoms", "charge",
-        ::rust::Slice<const double>(charge.data(), charge.size()));
+    molrs::frame_set_column_f64(*fr, "atoms", "x", ::rust::Slice<const double>(x.data(), x.size()));
+    molrs::frame_set_column_f64(*fr, "atoms", "y", ::rust::Slice<const double>(y.data(), y.size()));
+    molrs::frame_set_column_f64(*fr, "atoms", "z", ::rust::Slice<const double>(z.data(), z.size()));
+    molrs::frame_set_column_f64(*fr, "atoms", "vx", ::rust::Slice<const double>(vx.data(), vx.size()));
+    molrs::frame_set_column_f64(*fr, "atoms", "vy", ::rust::Slice<const double>(vy.data(), vy.size()));
+    molrs::frame_set_column_f64(*fr, "atoms", "vz", ::rust::Slice<const double>(vz.data(), vz.size()));
+    molrs::frame_set_column_f64(*fr, "atoms", "mass", ::rust::Slice<const double>(mass.data(), mass.size()));
+    molrs::frame_set_column_f64(*fr, "atoms", "charge", ::rust::Slice<const double>(charge.data(), charge.size()));
     const std::vector<std::uint64_t> z_num(type.begin(), type.end());
-    molrs::frame_set_column_u64(
-        *fr, "atoms", "atomic_number",
-        ::rust::Slice<const std::uint64_t>(z_num.data(), z_num.size()));
-    molrs::frame_set_column_i32(
-        *fr, "atoms", "tag",
-        ::rust::Slice<const std::int32_t>(tag.data(), tag.size()));
+    molrs::frame_set_column_u64(*fr, "atoms", "atomic_number",
+                                ::rust::Slice<const std::uint64_t>(z_num.data(), z_num.size()));
+    molrs::frame_set_column_i32(*fr, "atoms", "tag", ::rust::Slice<const std::int32_t>(tag.data(), tag.size()));
 
     // molpy endpoints are zero-based rows into atoms, whose tags are 10, 11, 12.
     const std::vector<std::uint64_t> bi = {0}, bj = {1}, bt = {1};
-    molrs::frame_set_column_u64(
-        *fr, "bonds", "atomi",
-        ::rust::Slice<const std::uint64_t>(bi.data(), bi.size()));
-    molrs::frame_set_column_u64(
-        *fr, "bonds", "atomj",
-        ::rust::Slice<const std::uint64_t>(bj.data(), bj.size()));
-    molrs::frame_set_column_u64(
-        *fr, "bonds", "type_id",
-        ::rust::Slice<const std::uint64_t>(bt.data(), bt.size()));
+    molrs::frame_set_column_u64(*fr, "bonds", "atomi", ::rust::Slice<const std::uint64_t>(bi.data(), bi.size()));
+    molrs::frame_set_column_u64(*fr, "bonds", "atomj", ::rust::Slice<const std::uint64_t>(bj.data(), bj.size()));
+    molrs::frame_set_column_u64(*fr, "bonds", "type_id", ::rust::Slice<const std::uint64_t>(bt.data(), bt.size()));
 
-    const std::vector<double> h = {20.0, 0.0, 0.0, 0.0, 20.0,
-                                   0.0,  0.0, 0.0, 20.0};
+    const std::vector<double> h = {20.0, 0.0, 0.0, 0.0, 20.0, 0.0, 0.0, 0.0, 20.0};
     molrs::frame_set_box(*fr, ::rust::Slice<const double>(h.data(), h.size()),
-                         ::rust::Slice<const double>(
-                             std::array<double, 3>{0.0, 0.0, 0.0}.data(), 3),
-                         ::rust::Slice<const bool>(
-                             std::array<bool, 3>{true, true, true}.data(), 3));
+                         ::rust::Slice<const double>(std::array<double, 3>{0.0, 0.0, 0.0}.data(), 3),
+                         ::rust::Slice<const bool>(std::array<bool, 3>{true, true, true}.data(), 3));
     return fr;
 }
 
@@ -103,7 +83,8 @@ namespace {
 
 // ── ac-002: the materialized cuda::Frame carries the aligned field set ──
 
-TEST(MolpyExchange, FromMolpyAllocatesAlignedFieldSet) {
+TEST(MolpyExchange, FromMolpyAllocatesAlignedFieldSet)
+{
     auto fr = make_full_frame();
     cuda::Frame d = cuda::from_molpy(*fr);
 
@@ -124,7 +105,8 @@ TEST(MolpyExchange, FromMolpyAllocatesAlignedFieldSet) {
 
 // ── ac-003: molpy.Frame -> cuda::Frame -> to_molpy round-trips ────────
 
-TEST(MolpyExchange, ToMolpyRoundTripsFromMolpyColumns) {
+TEST(MolpyExchange, ToMolpyRoundTripsFromMolpyColumns)
+{
     auto fr = make_full_frame();
 
     const std::vector<double> x = {0.0, 1.5, 3.0};
@@ -146,7 +128,8 @@ TEST(MolpyExchange, ToMolpyRoundTripsFromMolpyColumns) {
     // cuda::Frame stores charges as force_t and velocities as mixed_t (FP32 in
     // single mode; positions round-trip through pos_t + correction), so the
     // H2D/D2H round trip is element-wise equal only to float precision.
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         EXPECT_NEAR(rx[i], x[i], 1e-5);
         EXPECT_NEAR(rvy[i], vy[i], 1e-5);
         EXPECT_NEAR(rq[i], charge[i], 1e-5);

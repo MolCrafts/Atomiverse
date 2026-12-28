@@ -9,26 +9,30 @@
 #include "atomiverse/cpu/planewave/internal/wave_fft.h"
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
+namespace internal
+{
 
 /// @brief One H·ψ application on the bound k-sphere of `ws` — the exact
 /// code path DavidsonSolver uses (T_G diagonal + real-space V_eff + KB).
 /// Shared by the DFPT Sternheimer solver and validation tests.
 /// @param work_buf Caller-owned FFT scratch of size `ws.nr`.
-void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
-                std::complex<AccReal>* hpsi_g, fftw_complex* work_buf);
+void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::complex<AccReal>* hpsi_g,
+                fftw_complex* work_buf);
 
 /// @brief Convenience overload allocating its own FFT scratch per call.
-void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
-                std::complex<AccReal>* hpsi_g);
+void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::complex<AccReal>* hpsi_g);
 
 struct PWKMesh;
 
 /// Packed nonlocal operator and scratch for one fixed k-sphere.
-struct ProjectorPanel {
+struct ProjectorPanel
+{
     std::vector<std::complex<AccReal>> beta;
     std::vector<double> coupling;
     std::vector<double> overlaps;
@@ -41,7 +45,8 @@ struct ProjectorPanel {
 /// Diagonalizes the current-k-point Hamiltonian (T_G diagonal +
 /// real-space V_eff + KB projectors) for the lowest `n_bands` states,
 /// writing `ws.wfc` and `ws.eigenvalues`.
-class DavidsonSolver {
+class DavidsonSolver
+{
   public:
     /// @param n_bands  Number of lowest eigenpairs to compute.
     /// @param tol      Band residual norm threshold ‖Hψ − εψ‖₂ [Hartree]; SCF
@@ -50,10 +55,10 @@ class DavidsonSolver {
     /// @param max_iter Maximum Davidson expansion sweeps.
     /// @param adaptive_restart Retain the full Ritz space when a frozen
     /// solve falls behind the geometric residual reduction needed to finish.
-    DavidsonSolver(int n_bands, AccReal tol, int max_iter = 50,
-                   bool adaptive_restart = false)
-        : n_bands_(n_bands), tol_(tol), max_iter_(max_iter),
-          adaptive_restart_(adaptive_restart) {}
+    DavidsonSolver(int n_bands, AccReal tol, int max_iter = 50, bool adaptive_restart = false)
+        : n_bands_(n_bands), tol_(tol), max_iter_(max_iter), adaptive_restart_(adaptive_restart)
+    {
+    }
 
     /// @brief Size FFT and block scratch for the solve.
     /// @param ws Workspace with the FFT grid.
@@ -63,8 +68,7 @@ class DavidsonSolver {
     /// @brief Prepare the independent starting pool before SCF launch.
     /// @param ws Workspace bound to one local k point.
     /// @param seeds Geometry-specific cache for this point.
-    void prepare_seeds(const PWWorkspace& ws,
-                       std::vector<std::complex<AccReal>>& seeds);
+    void prepare_seeds(const PWWorkspace& ws, std::vector<std::complex<AccReal>>& seeds);
 
     /// @brief Refresh convergence control while retaining FFT scratch.
     /// @param tol Residual tolerance in the workspace's energy units.
@@ -79,10 +83,8 @@ class DavidsonSolver {
     /// @param panel Prepacked operator for the current SCF k-point.
     /// @param converge_trial Require the scheduled residual even on a warm
     /// fixed-occupation trial, where all bands contribute to the density.
-    void step(PWWorkspace& ws,
-              std::vector<std::complex<AccReal>>* seeds = nullptr,
-              bool predict = false, ProjectorPanel* panel = nullptr,
-              bool converge_trial = false);
+    void step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds = nullptr, bool predict = false,
+              ProjectorPanel* panel = nullptr, bool converge_trial = false);
 
   private:
     int n_bands_;

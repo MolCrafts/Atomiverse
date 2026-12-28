@@ -7,12 +7,14 @@
 #include "cpu/potentials/pair_virial_helpers.h"
 #include "cpu/potentials/special_bonds_helpers.h"
 
-namespace {
+namespace
+{
 using namespace ATV;
 using cpu::PairTable;
 namespace pt = atv_test::potentials;
 
-TEST(PairTable, ConstructorRejectsMalformedSamplesAndGrids) {
+TEST(PairTable, ConstructorRejectsMalformedSamplesAndGrids)
+{
     const double inf = std::numeric_limits<double>::infinity();
     EXPECT_THROW(PairTable({1}, {1}, {1}, 2), std::invalid_argument);
     EXPECT_THROW(PairTable({1, 2}, {1}, {1, 2}, 2), std::invalid_argument);
@@ -20,25 +22,19 @@ TEST(PairTable, ConstructorRejectsMalformedSamplesAndGrids) {
     EXPECT_THROW(PairTable({0, 2}, {1, 2}, {1, 2}, 2), std::invalid_argument);
     EXPECT_THROW(PairTable({1, 1}, {1, 2}, {1, 2}, 2), std::invalid_argument);
     EXPECT_THROW(PairTable({1, 2}, {1, inf}, {1, 2}, 2), std::invalid_argument);
-    EXPECT_THROW(PairTable({1, 2}, {1, 2}, {1, 2}, 2, 1),
-                 std::invalid_argument);
-    EXPECT_THROW(PairTable({1, 2}, {1, 2}, {1, 2}, 2, 3),
-                 std::invalid_argument);
-    EXPECT_THROW(PairTable({1, 1e200}, {1, 2}, {1, 2}, 2),
-                 std::invalid_argument);
-    EXPECT_THROW(PairTable({1, 2}, {1, 2}, {1, 2}, 2, {}, std::array{inf, 0.}),
-                 std::invalid_argument);
-    EXPECT_THROW(PairTable({1, 2}, {1, 2}, {1, 2}, 2, {}, {}, true, {0, 0, -1}),
-                 std::invalid_argument);
+    EXPECT_THROW(PairTable({1, 2}, {1, 2}, {1, 2}, 2, 1), std::invalid_argument);
+    EXPECT_THROW(PairTable({1, 2}, {1, 2}, {1, 2}, 2, 3), std::invalid_argument);
+    EXPECT_THROW(PairTable({1, 1e200}, {1, 2}, {1, 2}, 2), std::invalid_argument);
+    EXPECT_THROW(PairTable({1, 2}, {1, 2}, {1, 2}, 2, {}, std::array{inf, 0.}), std::invalid_argument);
+    EXPECT_THROW(PairTable({1, 2}, {1, 2}, {1, 2}, 2, {}, {}, true, {0, 0, -1}), std::invalid_argument);
     const PairTable::Samples s{{1, 2}, {1, 2}, {1, 2}, {}, {}, true};
-    EXPECT_THROW(PairTable({{{1, 0}, s}, {{0, 1}, s}}, 2),
-                 std::invalid_argument);
-    EXPECT_THROW(PairTable({{{1, 1}, s}, {{0, 0}, s}}, 2),
-                 std::invalid_argument);
+    EXPECT_THROW(PairTable({{{1, 0}, s}, {{0, 1}, s}}, 2), std::invalid_argument);
+    EXPECT_THROW(PairTable({{{1, 1}, s}, {{0, 0}, s}}, 2), std::invalid_argument);
     EXPECT_THROW(PairTable({{{-1, 0}, s}}, 2), std::invalid_argument);
 }
 
-TEST(PairTable, LaunchInterpolatesIndependentEnergyAndForceOverRadius) {
+TEST(PairTable, LaunchInterpolatesIndependentEnergyAndForceOverRadius)
+{
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(12);
     f.span(kAtom_x)[1] = 2;
@@ -54,7 +50,8 @@ TEST(PairTable, LaunchInterpolatesIndependentEnergyAndForceOverRadius) {
     EXPECT_DOUBLE_EQ(stress.v[0], 11);
 }
 
-TEST(PairTable, LaunchResamplesClampedCubicsAtInternalNodes) {
+TEST(PairTable, LaunchResamplesClampedCubicsAtInternalNodes)
+{
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(12);
     f.span(kAtom_x)[1] = 2;
@@ -67,9 +64,11 @@ TEST(PairTable, LaunchResamplesClampedCubicsAtInternalNodes) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], 12);
 }
 
-TEST(PairTable, LaunchIncludesLastRepresentableDistanceBelowCutoff) {
+TEST(PairTable, LaunchIncludesLastRepresentableDistanceBelowCutoff)
+{
     PairTable pair({0.5, 3}, {1, 1}, {0, 0}, 10);
-    for (double r : {std::nextafter(3., 0.), 3.}) {
+    for (double r : {std::nextafter(3., 0.), 3.})
+    {
         cpu::Frame f(2);
         f.box = cpu::Box::cubic(12);
         f.span(kAtom_x)[1] = r;
@@ -82,10 +81,12 @@ TEST(PairTable, LaunchIncludesLastRepresentableDistanceBelowCutoff) {
     }
 }
 
-TEST(PairTable, LaunchSelectsReversedTypeAndExcludesAtPairCutoff) {
+TEST(PairTable, LaunchSelectsReversedTypeAndExcludesAtPairCutoff)
+{
     const PairTable::Samples diag{{1, 3}, {1, 2}, {2, 3}, {}, {}, true};
     const PairTable::Samples cross{{1, 2}, {6, 7}, {4, 5}, {}, {}, true};
-    for (double r : {1., 2.}) {
+    for (double r : {1., 2.})
+    {
         cpu::Frame f(2);
         f.box = cpu::Box::cubic(12);
         f.span(kAtom_type)[0] = 1;
@@ -102,7 +103,8 @@ TEST(PairTable, LaunchSelectsReversedTypeAndExcludesAtPairCutoff) {
     }
 }
 
-TEST(PairTable, LaunchRejectsInnerDistanceAndUnresolvedType) {
+TEST(PairTable, LaunchRejectsInnerDistanceAndUnresolvedType)
+{
     auto f = pt::four_atom_chain();
     PairTable pair({{{0, 0}, {{2, 5}, {1, 1}, {2, 5}, {}, {}, true}}}, 2);
     double energy;
@@ -112,8 +114,10 @@ TEST(PairTable, LaunchRejectsInnerDistanceAndUnresolvedType) {
     EXPECT_THROW(pt::run_style(pair, f, energy, stress), std::invalid_argument);
 }
 
-TEST(PairTable, LaunchFiltersBeforeDomainCheckInCachedAndDirectRows) {
-    for (bool direct : {false, true}) {
+TEST(PairTable, LaunchFiltersBeforeDomainCheckInCachedAndDirectRows)
+{
+    for (bool direct : {false, true})
+    {
         auto f = pt::four_atom_chain();
         auto pairs = pt::all_pairs_half(4);
         // Pad storage beyond the cache budget without changing active rows.

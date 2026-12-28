@@ -23,28 +23,29 @@ using namespace ATV;
 using Verb = cpu::mc::Transaction::Verb;
 using atv_test::montecarlo::PolicyHarness;
 
-TEST(GcmcMetropolis, ConstructorRejectsInvalidArguments) {
+TEST(GcmcMetropolis, ConstructorRejectsInvalidArguments)
+{
     std::mt19937_64 rng(1u);
-    EXPECT_THROW((cpu::mc::GcmcMetropolis{0.0, 0.0, 1.0, rng}),
-                 std::invalid_argument);
-    EXPECT_THROW((cpu::mc::GcmcMetropolis{300.0, 0.0, -1.0, rng}),
-                 std::invalid_argument);
+    EXPECT_THROW((cpu::mc::GcmcMetropolis{0.0, 0.0, 1.0, rng}), std::invalid_argument);
+    EXPECT_THROW((cpu::mc::GcmcMetropolis{300.0, 0.0, -1.0, rng}), std::invalid_argument);
 }
 
-TEST(GcmcMetropolis, OnStartSetsLambdaCubedInRunUnits) {
+TEST(GcmcMetropolis, OnStartSetsLambdaCubedInRunUnits)
+{
     // Λ is set when the chain starts, in the run's units (lj, then real).
-    for (const char* style : {"lj", "real"}) {
+    for (const char* style : {"lj", "real"})
+    {
         PolicyHarness h;
         h.ctx.units = units::from_style(style);
         cpu::mc::GcmcMetropolis p{120.0, 0.0, 39.948, h.rng};
         p.on_start(h.state());
-        const double lam =
-            units::lambda_thermal(39.948, 120.0, units::from_style(style));
+        const double lam = units::lambda_thermal(39.948, 120.0, units::from_style(style));
         EXPECT_DOUBLE_EQ(p.lambda_cubed(), lam * lam * lam) << style;
     }
 }
 
-TEST(GcmcMetropolis, AfterStagesCommitsDownhillDisplacement) {
+TEST(GcmcMetropolis, AfterStagesCommitsDownhillDisplacement)
+{
     PolicyHarness h;
     cpu::mc::GcmcMetropolis p{120.0, 0.0, 39.948, h.rng};
     h.frame.meta.get(ATV::kEnergy) = -1.0;
@@ -55,7 +56,8 @@ TEST(GcmcMetropolis, AfterStagesCommitsDownhillDisplacement) {
     EXPECT_EQ(p.current_energy(), -1.5); // reference moved to the trial
 }
 
-TEST(GcmcMetropolis, AfterStagesCommitsInsertionWhenVolumePrefactorDominates) {
+TEST(GcmcMetropolis, AfterStagesCommitsInsertionWhenVolumePrefactorDominates)
+{
     // dE = 0, μ = 0: arg = −ln(V / (Λ³·N_new)). V >> Λ³·N_new ⇒ arg < 0 ⇒
     // deterministic commit, no RNG draw.
     PolicyHarness h;
@@ -67,7 +69,8 @@ TEST(GcmcMetropolis, AfterStagesCommitsInsertionWhenVolumePrefactorDominates) {
     EXPECT_EQ(p.after_stages(h.state()), Outcome::Commit);
 }
 
-TEST(GcmcMetropolis, AfterStagesRejectsHopelessInsertion) {
+TEST(GcmcMetropolis, AfterStagesRejectsHopelessInsertion)
+{
     // lj units (boltz = 1): μ = −1000 at T = 1 gives βμ = −1000, so
     // exp(-arg) ≈ 0 and every trial is rejected.
     PolicyHarness h;
@@ -80,7 +83,8 @@ TEST(GcmcMetropolis, AfterStagesRejectsHopelessInsertion) {
         EXPECT_EQ(p.after_stages(h.state()), Outcome::Rollback);
 }
 
-TEST(GcmcMetropolis, AfterStagesRejectsMismatchedExchangeMass) {
+TEST(GcmcMetropolis, AfterStagesRejectsMismatchedExchangeMass)
+{
     PolicyHarness h;
     cpu::mc::GcmcMetropolis policy{120.0, 0.0, 39.948, h.rng};
     policy.on_start(h.state());
@@ -89,7 +93,8 @@ TEST(GcmcMetropolis, AfterStagesRejectsMismatchedExchangeMass) {
     EXPECT_THROW(policy.after_stages(h.state()), std::invalid_argument);
 }
 
-TEST(GcmcMetropolis, AfterStagesCommitsDeletionWhenLambdaPrefactorDominates) {
+TEST(GcmcMetropolis, AfterStagesCommitsDeletionWhenLambdaPrefactorDominates)
+{
     // dE = 0, μ = 0: arg = −ln(Λ³·N_old / V). Make the box tiny so
     // Λ³·N_old > V ⇒ deterministic commit. lj units: m = T = 1 gives
     // Λ³ = (2π)^(-3/2) ≈ 0.063, and Λ³·5 / 0.1³ ≈ 317.
@@ -103,7 +108,8 @@ TEST(GcmcMetropolis, AfterStagesCommitsDeletionWhenLambdaPrefactorDominates) {
     EXPECT_EQ(p.after_stages(h.state()), Outcome::Commit);
 }
 
-TEST(GcmcMetropolis, AfterStagesRejectsVolumeVerb) {
+TEST(GcmcMetropolis, AfterStagesRejectsVolumeVerb)
+{
     PolicyHarness h;
     cpu::mc::GcmcMetropolis p{120.0, 0.0, 39.948, h.rng};
     p.on_start(h.state());

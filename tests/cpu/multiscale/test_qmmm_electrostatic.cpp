@@ -20,15 +20,16 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-void insert_qm_mask(cpu::Frame& f) {
-    f.blocks.at("atoms").insert(
-        "qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone,
-                              kDynamicFieldId});
+void insert_qm_mask(cpu::Frame& f)
+{
+    f.blocks.at("atoms").insert("qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
 }
 
-cpu::Frame make_embed_h2o() {
+cpu::Frame make_embed_h2o()
+{
     cpu::Frame f(5);
     f.span(kAtom_atomic_number)[0] = 8;
     f.span(kAtom_type)[0] = 8;
@@ -64,7 +65,8 @@ cpu::Frame make_embed_h2o() {
 
 // Build hands the engine to QmSubsystem with the embed cutoff and rank
 // count of the component; both Gaussian embedding engines are accepted.
-TEST(QmmmElectrostatic, BuildAcceptsRhfAndRksEngines) {
+TEST(QmmmElectrostatic, BuildAcceptsRhfAndRksEngines)
+{
     auto f = make_embed_h2o();
     cpu::Context ctx;
     {

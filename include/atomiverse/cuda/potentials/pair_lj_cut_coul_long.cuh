@@ -9,7 +9,8 @@
 #include <memory>
 #include <vector>
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 
 /// @brief Single-GPU typed LJ + screened Coulomb tile evaluator — the CUDA twin
 ///        of `cpu::PairLJCutCoulLong`.
@@ -31,7 +32,8 @@ namespace ATV::cuda {
 /// (factor_coul − erf(αr)) / r inside the Coulomb cutoff only (a bonded pair
 /// beyond it keeps its full reciprocal-space share, as on the CPU). Reciprocal
 /// PME is a separate component.
-class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
+class PairLJCutCoulLong : public Pair, public LongRangeParticipant
+{
   public:
     /// @brief Construct from LJ type rows.
     ///
@@ -43,20 +45,17 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
     /// @param cutoff Coulomb cutoff and global LJ cutoff [Å].
     /// @throws std::invalid_argument on an empty table, a bad row, or a
     ///         non-positive / non-finite α or cutoff.
-    PairLJCutCoulLong(std::vector<LJTypeCoeff> coeffs, double alpha,
-                      double cutoff);
+    PairLJCutCoulLong(std::vector<LJTypeCoeff> coeffs, double alpha, double cutoff);
     ~PairLJCutCoulLong() override;
     PairLJCutCoulLong(PairLJCutCoulLong&&) noexcept;
     PairLJCutCoulLong& operator=(PairLJCutCoulLong&&) noexcept;
 
     std::string name() const override { return "lj/cut/coul/long"; }
     bool graph_capturable() const override { return true; }
-    const LongRangeParticipant* as_long_range_participant() const override {
-        return this;
-    }
-    LongRangeContract long_range_contract() const override {
-        return {LongRangeRole::RealSpace, AccReal(alpha_), AccReal(cut_coul_),
-                0};
+    const LongRangeParticipant* as_long_range_participant() const override { return this; }
+    LongRangeContract long_range_contract() const override
+    {
+        return {LongRangeRole::RealSpace, AccReal(alpha_), AccReal(cut_coul_), 0};
     }
     /// @brief Set Amber LJ (0,0,1/2) and Coulomb (0,0,5/6) exceptions.
     /// @return This evaluator.
@@ -72,10 +71,8 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
     /// @param c13 Coulomb weight of 1-3 pairs [dimensionless].
     /// @param c14 Coulomb weight of 1-4 pairs [dimensionless].
     /// @return This evaluator (lvalue) or the moved evaluator (rvalue).
-    PairLJCutCoulLong& set_special_bonds(double lj12, double lj13, double lj14,
-                                         double c12, double c13, double c14) &;
-    PairLJCutCoulLong set_special_bonds(double lj12, double lj13, double lj14,
-                                        double c12, double c13, double c14) &&;
+    PairLJCutCoulLong& set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13, double c14) &;
+    PairLJCutCoulLong set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13, double c14) &&;
     /// @brief Energy shift: subtract each pair's LJ energy at its own LJ
     ///        cutoff. Default on, as on the CPU style.
     /// @param on Whether LJ energies are shifted.
@@ -144,8 +141,7 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
     /// @return True for the typed path; false before the first build.
     bool typed_kernel() const;
     void build(const BuildContext& ctx) override;
-    void invalidate_inputs(InputChange changes,
-                           const BuildContext& ctx) override;
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
 
   protected:

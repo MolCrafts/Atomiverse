@@ -11,16 +11,20 @@
 #include <utility>
 #include <vector>
 
-namespace ATV {
-namespace app {
+namespace ATV
+{
+namespace app
+{
 
 /// @brief Parsed native input. Every value is in the script's `units` style;
 ///        lattice constant and region bounds are plain lengths.
 ///
 /// A command is accepted only when the run honours it in full.
-struct InputDeck {
+struct InputDeck
+{
     /// One `pair_coeff` line; type 0 stands for '*'.
-    struct PairCoeff {
+    struct PairCoeff
+    {
         int i = 0, j = 0;
         double eps = 0;   ///< [energy]
         double sigma = 0; ///< [length]

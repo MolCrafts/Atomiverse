@@ -8,8 +8,10 @@
 
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Semiempirical electronic structure (GFN-xTB, IPEA-xTB, DFTB).
 ///
@@ -18,13 +20,12 @@ namespace cpu {
 /// own, `calc_energy(frame)` gives the energy and `calc_forces(frame)` also the forces.
 /// The results of the last evaluation stay on the method in the energy unit
 /// of the Frame that asked.
-class Semiempirical : public Component {
+class Semiempirical : public Component
+{
   public:
     /// @brief Kind default: an electronic method reports under Electronic.
     /// @return `ProfileCategory::electronic`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::electronic;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::electronic; }
     bool requires_full_frame() const override { return true; }
     bool provides_energy() const override { return true; }
     bool provides_force() const override { return true; }

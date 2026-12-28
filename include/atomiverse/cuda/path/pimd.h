@@ -4,17 +4,21 @@
 #include <cstdint>
 #include <memory>
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 class Frame;
 }
 
-namespace ATV::cuda::path {
-namespace internal {
+namespace ATV::cuda::path
+{
+namespace internal
+{
 class PimdModes;
 }
 
 /// @brief Exact free or harmonically trapped equal-mass ring polymers.
-class Pimd {
+class Pimd
+{
   public:
     /// @brief Prepare a polymer for each atom in the first Frame.
     /// @param n_beads Number of beads (at least two).
@@ -23,9 +27,8 @@ class Pimd {
     /// @param steps_per_block Positive signed 64-bit step count per block.
     /// @param seed Philox seed for the internal thermal modes.
     /// @param k_external Per-bead trap stiffness [energy/length²].
-    explicit Pimd(int n_beads = 4, double temperature = 300., double dt = .5,
-                  BigInt steps_per_block = 10, std::uint64_t seed = 1,
-                  double k_external = 0.);
+    explicit Pimd(int n_beads = 4, double temperature = 300., double dt = .5, BigInt steps_per_block = 10,
+                  std::uint64_t seed = 1, double k_external = 0.);
     ~Pimd();
     /// @brief Set the run units before the first call.
     units::UnitSystem units = units::UnitSystem::lj();

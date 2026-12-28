@@ -30,28 +30,27 @@
 #include "atomiverse/cpu/scf/methods.h"
 #include "pyscf_pins.h"
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace ATV::cpu::scf;
 using namespace atv_perf;
 
-cpu::Frame geometry(const std::string& system, int waters) {
+cpu::Frame geometry(const std::string& system, int waters)
+{
     const bool water = system == "water";
     const int n = water ? 3 * waters : (system == "h3" ? 3 : 2);
     cpu::Frame f(n);
     f.box = cpu::Box::cubic(1000);
-    for (int i = 0; i < n; ++i) {
-        f.span(kAtom_x)[i] =
-            water ? 4.0 * (i / 3) : i * (system == "o2" ? 1.207 : 0.74);
-        f.span(kAtom_y)[i] = water ? (i % 3 == 1   ? 0.7572
-                                      : i % 3 == 2 ? -0.7572
-                                                   : 0)
-                                   : 0;
+    for (int i = 0; i < n; ++i)
+    {
+        f.span(kAtom_x)[i] = water ? 4.0 * (i / 3) : i * (system == "o2" ? 1.207 : 0.74);
+        f.span(kAtom_y)[i] = water ? (i % 3 == 1 ? 0.7572 : i % 3 == 2 ? -0.7572 : 0) : 0;
         f.span(kAtom_z)[i] = water ? (i % 3 == 0 ? 0.1173 : -0.4692) : 0;
-        f.span(kAtom_atomic_number)[i] =
-            water ? (i % 3 == 0 ? 8 : 1) : (system == "o2" ? 8 : 1);
+        f.span(kAtom_atomic_number)[i] = water ? (i % 3 == 0 ? 8 : 1) : (system == "o2" ? 8 : 1);
     }
-    if (system == "h3") {
+    if (system == "h3")
+    {
         f.span(kAtom_x)[0] = 0;
         f.span(kAtom_x)[1] = 1;
         f.span(kAtom_x)[2] = 0.5;
@@ -60,15 +59,16 @@ cpu::Frame geometry(const std::string& system, int waters) {
     return f;
 }
 
-struct Outcome {
+struct Outcome
+{
     double energy = 0;
     int iterations = 0;
     std::vector<double> forces; ///< eV/Å, flat
 };
 
 template <typename Method>
-Outcome solve(Method& mf, cpu::Frame& frame, int threads, double memory,
-              bool forces, bool mpi) {
+Outcome solve(Method& mf, cpu::Frame& frame, int threads, double memory, bool forces, bool mpi)
+{
     mf.max_memory_mb = memory;
     mf.mpi = mpi;
     if (threads > 0)
@@ -77,21 +77,26 @@ Outcome solve(Method& mf, cpu::Frame& frame, int threads, double memory,
     mf.tol = 1e-10;
     mf.conv_tol_grad = 1e-8;
     mf.max_iter = 200;
-    if constexpr (std::is_same_v<Method, GHF>) {
-        mf.guess_spin_rotation =
-            mf.n_electrons == 3 ? 2 * std::acos(-1.0) / 3 : 0.0;
-    } else {
+    if constexpr (std::is_same_v<Method, GHF>)
+    {
+        mf.guess_spin_rotation = mf.n_electrons == 3 ? 2 * std::acos(-1.0) / 3 : 0.0;
+    }
+    else
+    {
         mf.damping_factor = 0;
         mf.diis_max_vectors = 8;
         mf.diis_start_iter = 1;
     }
     Outcome out;
-    if (forces) {
+    if (forces)
+    {
         const GradientResult g = mf.calc_forces(frame);
         for (int i = 0; i < frame.nlocal(); ++i)
             for (int d = 0; d < 3; ++d)
                 out.forces.push_back(g.forces(i, d));
-    } else {
+    }
+    else
+    {
         mf.calc_energy(frame);
     }
     if (!mf.converged())
@@ -101,22 +106,24 @@ Outcome solve(Method& mf, cpu::Frame& frame, int threads, double memory,
     return out;
 }
 
-Outcome sample(const std::string& method, const std::string& basis_name,
-               const std::string& system, int waters, int threads,
-               double memory, bool forces, bool mpi) {
-    const BasisSet basis =
-        basis_name == "def2svp" ? BasisSet::Def2SVP : BasisSet::STO3G;
+Outcome sample(const std::string& method, const std::string& basis_name, const std::string& system, int waters,
+               int threads, double memory, bool forces, bool mpi)
+{
+    const BasisSet basis = basis_name == "def2svp" ? BasisSet::Def2SVP : BasisSet::STO3G;
     auto frame = geometry(system, waters);
     const int na = system == "o2" ? 9 : 1, nb = system == "o2" ? 7 : 1;
-    if (method == "rhf") {
+    if (method == "rhf")
+    {
         RHF mf(basis);
         return solve(mf, frame, threads, memory, forces, mpi);
     }
-    if (method == "uhf") {
+    if (method == "uhf")
+    {
         UHF mf(basis, na, nb);
         return solve(mf, frame, threads, memory, forces, mpi);
     }
-    if (method == "rohf") {
+    if (method == "rohf")
+    {
         ROHF mf(basis, na, nb);
         return solve(mf, frame, threads, memory, forces, mpi);
     }
@@ -128,11 +135,11 @@ ATV_PERF_CASE(s, {"scf.hf-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "complete CPU HF call (fresh Frame and method per sample)",
-                  {"rhf-water-sto3g", "rhf-water-def2svp", "uhf-o2-sto3g",
-                   "uhf-o2-def2svp", "rohf-o2-sto3g", "rohf-o2-def2svp",
-                   "ghf-h2-sto3g", "ghf-h3-sto3g"},
+                  {"rhf-water-sto3g", "rhf-water-def2svp", "uhf-o2-sto3g", "uhf-o2-def2svp", "rohf-o2-sto3g",
+                   "rohf-o2-def2svp", "ghf-h2-sto3g", "ghf-h3-sto3g"},
                   0.03,
-                  1e-4}) {
+                  1e-4})
+{
     const std::string variant(s.variant());
     const auto a = variant.find('-'), b = variant.rfind('-');
     const std::string method = variant.substr(0, a);
@@ -144,15 +151,11 @@ ATV_PERF_CASE(s, {"scf.hf-cpu",
     const double memory = s.param_number("cache_mb", 4000);
     const std::string forces_text = s.param("forces", "0");
     const std::string mpi_text = s.param("mpi", "0");
-    if ((forces_text != "0" && forces_text != "1")
-        || (mpi_text != "0" && mpi_text != "1") || memory < 0)
+    if ((forces_text != "0" && forces_text != "1") || (mpi_text != "0" && mpi_text != "1") || memory < 0)
         throw UsageError("forces and mpi take 0 or 1; cache_mb >= 0");
     const bool forces = forces_text == "1", mpi = mpi_text == "1";
 
-    auto call = [&] {
-        return sample(method, basis, system, waters, s.threads(), memory,
-                      forces, mpi);
-    };
+    auto call = [&] { return sample(method, basis, system, waters, s.threads(), memory, forces, mpi); };
     s.warmup([&] { call(); });
     std::vector<Outcome> outcomes;
     s.measure(1, "call", [&] { outcomes.push_back(call()); });
@@ -163,17 +166,17 @@ ATV_PERF_CASE(s, {"scf.hf-cpu",
     s.metric("energy", outcomes.back().energy, "Ha");
     s.artifact("samples.jsonl", [&](std::ostream& out) {
         out << std::setprecision(17);
-        for (std::size_t k = 0; k < outcomes.size(); ++k) {
-            out << "{\"repeat\":" << k
-                << ",\"energy_hartree\":" << outcomes[k].energy
+        for (std::size_t k = 0; k < outcomes.size(); ++k)
+        {
+            out << "{\"repeat\":" << k << ",\"energy_hartree\":" << outcomes[k].energy
                 << ",\"iterations\":" << outcomes[k].iterations;
-            if (forces) {
+            if (forces)
+            {
                 out << ",\"forces_hartree_per_bohr\":[";
                 const auto& f = outcomes[k].forces;
                 for (std::size_t i = 0; i < f.size(); ++i)
                     out << (i % 3 ? "," : (i ? "],[" : "["))
-                        << units::convert(f[i], units::Force::eVPerAngstrom,
-                                          units::Force::HartreePerBohr);
+                        << units::convert(f[i], units::Force::eVPerAngstrom, units::Force::HartreePerBohr);
                 out << "]]";
             }
             out << "}\n";
@@ -184,26 +187,24 @@ ATV_PERF_CASE(s, {"scf.hf-cpu",
     for (const auto& o : outcomes)
         if (std::abs(o.energy - outcomes.back().energy) > 1e-9)
             throw std::runtime_error("samples disagree on the SCF energy");
-    for (const auto& pin : pyscf_pins::hf()) {
+    for (const auto& pin : pyscf_pins::hf())
+    {
         if (pin.variant != variant || pin.waters != waters)
             continue;
-        const std::string source = std::string(pyscf_pins::kVersion)
-                                   + ", same geometry/basis, SCF converged "
-                                     "to 1e-12 Ha";
+        const std::string source = std::string(pyscf_pins::kVersion) + ", same geometry/basis, SCF converged "
+                                                                       "to 1e-12 Ha";
         // 16 STO-3G waters: SCF stopping at 1e-10 leaves ~1e-7 Ha.
-        s.check_oracle("energy", outcomes.back().energy, pin.energy_ha,
-                       waters >= 16 ? 1e-6 : 1e-8, 0.0, "Ha", source);
-        if (forces && !pin.forces_ev_a.empty()) {
+        s.check_oracle("energy", outcomes.back().energy, pin.energy_ha, waters >= 16 ? 1e-6 : 1e-8, 0.0, "Ha", source);
+        if (forces && !pin.forces_ev_a.empty())
+        {
             const auto& f = outcomes.back().forces;
             std::size_t worst = 0;
             for (std::size_t k = 0; k < f.size(); ++k)
-                if (!(std::abs(f[k] - pin.forces_ev_a[k])
-                      <= std::abs(f[worst] - pin.forces_ev_a[worst])))
+                if (!(std::abs(f[k] - pin.forces_ev_a[k]) <= std::abs(f[worst] - pin.forces_ev_a[worst])))
                     worst = k;
             // 1e-6 Ha/Bohr = 5.1e-5 eV/Å: the gradient threshold 1e-8
             // propagated through the response-free HF gradient.
-            s.check_oracle("max_force", f[worst], pin.forces_ev_a[worst],
-                           5.2e-5, 0.0, "eV/A", source);
+            s.check_oracle("max_force", f[worst], pin.forces_ev_a[worst], 5.2e-5, 0.0, "eV/A", source);
         }
     }
 }

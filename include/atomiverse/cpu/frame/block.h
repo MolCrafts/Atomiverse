@@ -12,12 +12,15 @@
 #include "atomiverse/core/ghost_contract.h"
 #include "atomiverse/cpu/frame/column.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 class Frame;
 
-class Block {
+class Block
+{
   public:
     using Columns = std::map<std::string, Column, std::less<>>;
 
@@ -30,7 +33,8 @@ class Block {
     int rows() const noexcept { return rows_; }
     std::uint64_t generation() const noexcept { return generation_; }
 
-    bool contains(std::string_view key) const noexcept {
+    bool contains(std::string_view key) const noexcept
+    {
         note_resolution_();
         return columns_.find(key) != columns_.end();
     }
@@ -82,7 +86,8 @@ class Block {
     Block clone_structure(int rows) const;
 
     template <typename T>
-    Span<T> span(const ColKey<T>& key) {
+    Span<T> span(const ColKey<T>& key)
+    {
         static_assert(!std::is_const_v<T>);
         note_resolution_();
         using U = std::remove_const_t<T>;
@@ -91,31 +96,26 @@ class Block {
             throw missing_column_(key.key);
         Column& col = it->second;
         if (key.wire_id != kDynamicFieldId && col.wire_id() != key.wire_id)
-            throw column_error("Frame column wire-id mismatch for '"
-                               + std::string(key.key) + "'");
+            throw column_error("Frame column wire-id mismatch for '" + std::string(key.key) + "'");
         if (col.dtype() != key.dtype || !dtype_matches_<U>(key.dtype))
-            throw column_error("Frame column dtype mismatch for '"
-                               + std::string(key.key) + "'");
+            throw column_error("Frame column dtype mismatch for '" + std::string(key.key) + "'");
         col.set_unset(false);
-        return Span<T>{static_cast<T*>(col.data()), col.cols(), &generation_,
-                       generation_};
+        return Span<T>{static_cast<T*>(col.data()), col.cols(), &generation_, generation_};
     }
 
     template <typename T>
-    Span<const T> span(const ColKey<T>& key) const {
+    Span<const T> span(const ColKey<T>& key) const
+    {
         note_resolution_();
         auto it = columns_.find(key.key);
         if (it == columns_.end())
             throw missing_column_(key.key);
         const Column& col = it->second;
         if (key.wire_id != kDynamicFieldId && col.wire_id() != key.wire_id)
-            throw column_error("Frame column wire-id mismatch for '"
-                               + std::string(key.key) + "'");
+            throw column_error("Frame column wire-id mismatch for '" + std::string(key.key) + "'");
         if (col.dtype() != key.dtype || !dtype_matches_<T>(key.dtype))
-            throw column_error("Frame column dtype mismatch for '"
-                               + std::string(key.key) + "'");
-        return Span<const T>{static_cast<const T*>(col.data()), col.cols(),
-                             &generation_, generation_};
+            throw column_error("Frame column dtype mismatch for '" + std::string(key.key) + "'");
+        return Span<const T>{static_cast<const T*>(col.data()), col.cols(), &generation_, generation_};
     }
 
     /// Resolve a deterministic descriptor vector.  Allocation occurs while a
@@ -147,23 +147,25 @@ class Block {
     /// @brief The error for a column this Block does not hold; names the
     ///        how-to for an identity column a source left out
     ///        (`atom_field_how_to`).
-    static column_error missing_column_(const char* key) {
-        std::string what =
-            "Frame block has no column '" + std::string(key) + "'";
+    static column_error missing_column_(const char* key)
+    {
+        std::string what = "Frame block has no column '" + std::string(key) + "'";
         if (const char* how = atom_field_how_to(key))
             what += ": " + std::string(how);
         return column_error(what);
     }
 
     template <typename T>
-    static bool dtype_matches_(ColDType dtype) noexcept {
+    static bool dtype_matches_(ColDType dtype) noexcept
+    {
         // Precision/ID roles may share one C++ representation in a configured
         // build (StorageReal == AccReal in double mode; TagInt == int in
         // smallbig mode).  The key's explicit semantic dtype above
         // disambiguates the role; this check only proves that T is the native
         // representation selected for that role.
         using U = std::remove_const_t<T>;
-        switch (dtype) {
+        switch (dtype)
+        {
         case ColDType::Storage:
             return std::is_same_v<U, StorageReal>;
         case ColDType::Acc:
@@ -180,16 +182,15 @@ class Block {
 
     void bump_generation_() noexcept { ++generation_; }
     void note_resolution_() const noexcept { resolution_state_->note(); }
-    void bind_resolution_state_(
-        const std::shared_ptr<ResolutionState>& state) const noexcept {
+    void bind_resolution_state_(const std::shared_ptr<ResolutionState>& state) const noexcept
+    {
         resolution_state_ = state;
     }
 
     Columns columns_;
     int rows_ = 0;
     std::uint64_t generation_ = 1;
-    mutable std::shared_ptr<ResolutionState> resolution_state_ =
-        std::make_shared<ResolutionState>();
+    mutable std::shared_ptr<ResolutionState> resolution_state_ = std::make_shared<ResolutionState>();
 };
 
 using BlockMap = std::map<std::string, Block, std::less<>>;

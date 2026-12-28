@@ -11,9 +11,12 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
 
 /// @brief GFN2-xTB energy and analytic nuclear forces for H/C/N/O/F
 ///        (Bannwarth, Ehlert, Grimme, JCTC 2019).
@@ -35,7 +38,8 @@ namespace semiempirical {
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(gfn2));
 ///   // FD Hessian of the analytic G: cpu::vib::Hessian + on(vib::Phase::force).
 /// @endcode
-class GFN2 : public cpu::Semiempirical, public cpu::QmEvaluator {
+class GFN2 : public cpu::Semiempirical, public cpu::QmEvaluator
+{
   public:
     /// @brief SCC tolerance on max |Δ| of the shell populations [e] and the
     ///        atomic dipoles/quadrupoles [e·Bohr, e·Bohr²] between cycles.
@@ -74,7 +78,8 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEvaluator {
     std::vector<double> off_diagonal_, reflectors_, work_;
     std::vector<int> iwork_;
     linalg::RealMatrix overlap_, core_, fock_, density_;
-    struct Moments {
+    struct Moments
+    {
         std::vector<double> q;                 // physical charge [e]
         std::vector<std::array<double, 3>> mu; // [e·Bohr]
         std::vector<std::array<double, 6>> th; // packed [e·Bohr²]

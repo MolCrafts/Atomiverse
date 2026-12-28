@@ -20,12 +20,15 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// @brief H2 at 0.74 Angstrom; one STO-3G function per atom.
-cpu::Frame make_h2() {
+cpu::Frame make_h2()
+{
     cpu::Frame frame(2);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         frame.span(kAtom_x)[i] = 5.0 + 0.74 * i;
         frame.span(kAtom_y)[i] = 5.0;
         frame.span(kAtom_z)[i] = 5.0;
@@ -40,9 +43,9 @@ cpu::Frame make_h2() {
 
 } // namespace
 
-TEST(DensityRecorder, ConsumeWritesStepCubeWithAtomicNumbers) {
-    const auto dir =
-        std::filesystem::temp_directory_path() / "atv_cuda_density_recorder";
+TEST(DensityRecorder, ConsumeWritesStepCubeWithAtomicNumbers)
+{
+    const auto dir = std::filesystem::temp_directory_path() / "atv_cuda_density_recorder";
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
     const auto cube = dir / "rho.step-1.cube";
@@ -73,13 +76,15 @@ TEST(DensityRecorder, ConsumeWritesStepCubeWithAtomicNumbers) {
     ASSERT_TRUE(bool(in >> n_atoms >> ox >> oy >> oz));
     EXPECT_EQ(n_atoms, 2);
     const int want_dims[] = {6, 5, 4};
-    for (int axis = 0; axis < 3; ++axis) {
+    for (int axis = 0; axis < 3; ++axis)
+    {
         int n = 0;
         double ax = 0, ay = 0, az = 0;
         ASSERT_TRUE(bool(in >> n >> ax >> ay >> az));
         EXPECT_EQ(n, want_dims[axis]);
     }
-    for (int a = 0; a < 2; ++a) {
+    for (int a = 0; a < 2; ++a)
+    {
         int z = 0;
         double charge = 0, x = 0, y = 0, zz = 0;
         ASSERT_TRUE(bool(in >> z >> charge >> x >> y >> zz));

@@ -17,10 +17,14 @@
 #include "atomiverse/cpu/scf/ecp_potential.h"
 #include "atomiverse/cpu/scf/internal/basis_lookup.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief Highest orbital angular momentum of the CUDA RHF Hermite tiles.
 inline constexpr int kCudaCartesianLgt1Max = 4;
@@ -29,14 +33,16 @@ inline constexpr int kCudaCartesianLgt1Max = 4;
 inline constexpr const char* kMissingKernelEriH = "launch_eri_h";
 
 /// @brief Which CUDA RHF integral path a basis + nuclear charges take.
-enum class CudaRhfRouteKind {
+enum class CudaRhfRouteKind
+{
     Sto3gSp,       ///< Uniform STO-3G, every shell l ≤ 1 (`launch_*_sp`).
     CartesianLgt1, ///< Cartesian shells, max l ≤ 4 (spherical uses c2s).
     MissingKernel, ///< Device kernel does not exist; do not host-fill ERIs.
 };
 
 /// @brief Route plus the kernel name to throw when @ref MissingKernel.
-struct CudaRhfRoute {
+struct CudaRhfRoute
+{
     CudaRhfRouteKind kind = CudaRhfRouteKind::MissingKernel;
     /// @brief Non-null only for @ref CudaRhfRouteKind::MissingKernel.
     const char* missing_kernel = nullptr;
@@ -46,7 +52,8 @@ struct CudaRhfRoute {
 ///
 /// Coefficients are the table values, **not** physically normalized.
 /// The Fock builder multiplies by `contraction_norm(l, alpha)`.
-struct CartesianShellPack {
+struct CartesianShellPack
+{
     int n_shells = 0;
     int n_ao = 0;
     int max_l = 0;
@@ -66,8 +73,10 @@ struct CartesianShellPack {
 /// @param alpha Gaussian exponent [Bohr^-2].
 /// @return Physical normalization factor.
 /// @throws std::invalid_argument when `l` is outside 0..4.
-inline double contraction_norm(int l, double alpha) {
-    switch (l) {
+inline double contraction_norm(int l, double alpha)
+{
+    switch (l)
+    {
     case 0:
         return ATV::phys_norm_s(alpha);
     case 1:
@@ -79,8 +88,7 @@ inline double contraction_norm(int l, double alpha) {
     case 4:
         return ATV::phys_norm_g(alpha);
     default:
-        throw std::invalid_argument("contraction_norm: l=" + std::to_string(l)
-                                    + " is outside the orbital range 0..4");
+        throw std::invalid_argument("contraction_norm: l=" + std::to_string(l) + " is outside the orbital range 0..4");
     }
 }
 
@@ -93,27 +101,28 @@ inline double contraction_norm(int l, double alpha) {
 /// @throws std::runtime_error when an element has no row, or a contraction
 ///         is empty.
 template <typename Fn>
-void for_each_contracted_shell(BasisSet basis, const int* Z, int natm,
-                               Fn&& fn) {
-    if (natm <= 0 || Z == nullptr) {
-        throw std::invalid_argument(
-            "pack_cartesian_shells: need a non-empty nuclear-charge list");
+void for_each_contracted_shell(BasisSet basis, const int* Z, int natm, Fn&& fn)
+{
+    if (natm <= 0 || Z == nullptr)
+    {
+        throw std::invalid_argument("pack_cartesian_shells: need a non-empty nuclear-charge list");
     }
     const auto& table = basis_table(basis);
     const char* name = basis_set_name(basis);
-    for (int a = 0; a < natm; ++a) {
+    for (int a = 0; a < natm; ++a)
+    {
         const int z = Z[a];
-        if (z < 1 || static_cast<std::size_t>(z) >= table.size()
-            || table[static_cast<std::size_t>(z)].shells.empty()) {
-            throw std::runtime_error(std::string("pack_cartesian_shells: '")
-                                     + name + "' has no data for Z="
-                                     + std::to_string(z));
+        if (z < 1 || static_cast<std::size_t>(z) >= table.size() || table[static_cast<std::size_t>(z)].shells.empty())
+        {
+            throw std::runtime_error(std::string("pack_cartesian_shells: '") + name +
+                                     "' has no data for Z=" + std::to_string(z));
         }
-        for (const auto& sh : table[static_cast<std::size_t>(z)].shells) {
-            if (sh.alpha.empty() || sh.alpha.size() != sh.coeff.size()) {
-                throw std::runtime_error(std::string("pack_cartesian_shells: '")
-                                         + name + "' Z=" + std::to_string(z)
-                                         + " has an empty contraction");
+        for (const auto& sh : table[static_cast<std::size_t>(z)].shells)
+        {
+            if (sh.alpha.empty() || sh.alpha.size() != sh.coeff.size())
+            {
+                throw std::runtime_error(std::string("pack_cartesian_shells: '") + name + "' Z=" + std::to_string(z) +
+                                         " has an empty contraction");
             }
             fn(a, sh);
         }
@@ -131,8 +140,8 @@ void for_each_contracted_shell(BasisSet basis, const int* Z, int natm,
 /// @param natm Atom count.
 /// @throws std::invalid_argument when `natm<=0` or `Z` is null.
 /// @throws std::runtime_error when an element has no row in the table.
-inline CartesianShellPack pack_cartesian_shells(BasisSet basis, const int* Z,
-                                                int natm) {
+inline CartesianShellPack pack_cartesian_shells(BasisSet basis, const int* Z, int natm)
+{
     CartesianShellPack out;
     int ao = 0;
     for_each_contracted_shell(basis, Z, natm, [&](int a, const auto& sh) {
@@ -148,7 +157,8 @@ inline CartesianShellPack pack_cartesian_shells(BasisSet basis, const int* Z,
         if (sh.l > out.max_l)
             out.max_l = sh.l;
         const int ncart = n_cart_of(sh.l);
-        for (int c = 0; c < ncart; ++c) {
+        for (int c = 0; c < ncart; ++c)
+        {
             out.ao_shell.push_back(s);
             out.ao_cart.push_back(c);
             ++ao;
@@ -160,11 +170,13 @@ inline CartesianShellPack pack_cartesian_shells(BasisSet basis, const int* Z,
 }
 
 /// @brief True when every atom is uniform-primitive s/p STO-3G.
-inline bool sto3g_sp_uniform(BasisSet basis, const int* Z, int natm) {
+inline bool sto3g_sp_uniform(BasisSet basis, const int* Z, int natm)
+{
     if (basis != BasisSet::STO3G || natm <= 0 || Z == nullptr)
         return false;
     int n_prim0 = -1;
-    for (int i = 0; i < natm; ++i) {
+    for (int i = 0; i < natm; ++i)
+    {
         if (!basis_data::is_sp_sto3g(Z[i]))
             return false;
         const int np = basis_data::sp_sto3g_n_prim(Z[i]);
@@ -180,7 +192,8 @@ inline bool sto3g_sp_uniform(BasisSet basis, const int* Z, int natm) {
 /// @param basis Orbital basis.
 /// @param Z Nuclear charges [natm].
 /// @param natm Atom count.
-inline CudaRhfRoute classify_cuda_rhf(BasisSet basis, const int* Z, int natm) {
+inline CudaRhfRoute classify_cuda_rhf(BasisSet basis, const int* Z, int natm)
+{
     if (sto3g_sp_uniform(basis, Z, natm))
         return {CudaRhfRouteKind::Sto3gSp, nullptr};
     int max_l = 0;
@@ -190,14 +203,15 @@ inline CudaRhfRoute classify_cuda_rhf(BasisSet basis, const int* Z, int natm) {
     });
     if (max_l > kCudaCartesianLgt1Max)
         return {CudaRhfRouteKind::MissingKernel, kMissingKernelEriH};
-    if (const auto family = default_orbital_ecp(basis); !family.empty()) {
+    if (const auto family = default_orbital_ecp(basis); !family.empty())
+    {
         const auto& table = EcpPotential::family_table(family);
-        for (int a = 0; a < natm; ++a) {
+        for (int a = 0; a < natm; ++a)
+        {
             if (ecp_row(table, Z[a]))
-                throw std::invalid_argument("cuda::scf::RHF: def2-TZVPPD on Z="
-                                            + std::to_string(Z[a])
-                                            + " requires def2-ECP; device ECP "
-                                              "integrals are unavailable.");
+                throw std::invalid_argument("cuda::scf::RHF: def2-TZVPPD on Z=" + std::to_string(Z[a]) +
+                                            " requires def2-ECP; device ECP "
+                                            "integrals are unavailable.");
         }
     }
     // Spherical shells use the same device tiles with local transforms.

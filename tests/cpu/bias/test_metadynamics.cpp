@@ -16,9 +16,11 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-cpu::Frame make_dimer() {
+cpu::Frame make_dimer()
+{
     cpu::Frame f(3);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
@@ -29,7 +31,8 @@ cpu::Frame make_dimer() {
     f.span(kAtom_x)[2] = 0;
     f.span(kAtom_y)[2] = 2.0;
     f.span(kAtom_z)[2] = 0;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         f.span(kAtom_tag)[i] = static_cast<TagInt>(i + 1);
         f.span(kAtom_mass)[i] = 1.0;
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
@@ -40,16 +43,17 @@ cpu::Frame make_dimer() {
 
 } // namespace
 
-TEST(Metadynamics, LaunchDepositsHillsAndAppliesForcesForTwoCvs) {
+TEST(Metadynamics, LaunchDepositsHillsAndAppliesForcesForTwoCvs)
+{
     auto f = make_dimer();
     cpu::Context ctx;
     std::vector<std::unique_ptr<cpu::bias::CollectiveVariable>> cvs;
     cvs.push_back(std::make_unique<cpu::bias::DistanceCV>(1, 2));
     cvs.push_back(std::make_unique<cpu::bias::DistanceCV>(1, 3));
-    cpu::bias::Metadynamics meta(std::move(cvs), /*h0=*/0.1, {0.2, 0.2}, 300.0,
-                                 10.0, /*pace=*/1);
+    cpu::bias::Metadynamics meta(std::move(cvs), /*h0=*/0.1, {0.2, 0.2}, 300.0, 10.0, /*pace=*/1);
     meta.build({ctx, f});
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         // Move slightly so hills are not all at the same s (∇V=0 at centres).
         f.span(kAtom_x)[1] = 2.0 + 0.05 * i;
         f.span(kAtom_y)[2] = 2.0 - 0.03 * i;
@@ -75,26 +79,25 @@ TEST(Metadynamics, LaunchDepositsHillsAndAppliesForcesForTwoCvs) {
     meta.launch(lc2);
     double f2 = 0;
     for (int a = 0; a < 3; ++a)
-        f2 += f.span(kAtom_fx)[a] * f.span(kAtom_fx)[a]
-              + f.span(kAtom_fy)[a] * f.span(kAtom_fy)[a]
-              + f.span(kAtom_fz)[a] * f.span(kAtom_fz)[a];
+        f2 += f.span(kAtom_fx)[a] * f.span(kAtom_fx)[a] + f.span(kAtom_fy)[a] * f.span(kAtom_fy)[a] +
+              f.span(kAtom_fz)[a] * f.span(kAtom_fz)[a];
     EXPECT_TRUE(std::isfinite(f2));
     EXPECT_GT(f2, 0.0);
 }
 
-TEST(Metadynamics, LaunchMatchesMetadynamics1DForSingleCv) {
+TEST(Metadynamics, LaunchMatchesMetadynamics1DForSingleCv)
+{
     auto f = make_dimer();
     cpu::Context ctx;
     // Shared trajectory of launches
     std::vector<std::unique_ptr<cpu::bias::CollectiveVariable>> cvs;
     cvs.push_back(std::make_unique<cpu::bias::DistanceCV>(1, 2));
     cpu::bias::Metadynamics meta_n(std::move(cvs), 0.15, {0.25}, 300.0, 8.0, 1);
-    cpu::bias::Metadynamics1D meta1(
-        std::make_unique<cpu::bias::DistanceCV>(1, 2), 0.15, 0.25, 300.0, 8.0,
-        1);
+    cpu::bias::Metadynamics1D meta1(std::make_unique<cpu::bias::DistanceCV>(1, 2), 0.15, 0.25, 300.0, 8.0, 1);
     meta_n.build({ctx, f});
     meta1.build({ctx, f});
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 5; ++i)
+    {
         f.span(kAtom_x)[1] = 1.5 + 0.1 * i;
         f.meta.get(kEnergy) = 0;
         meta_n.launch({ctx, f, 0, i});
@@ -107,15 +110,14 @@ TEST(Metadynamics, LaunchMatchesMetadynamics1DForSingleCv) {
     }
 }
 
-TEST(Metadynamics,
-     LaunchEvaluatesExistingHillsWithoutDepositingDuringForceInitialization) {
+TEST(Metadynamics, LaunchEvaluatesExistingHillsWithoutDepositingDuringForceInitialization)
+{
     auto f = make_dimer();
     cpu::Context ctx;
     std::vector<std::unique_ptr<cpu::bias::CollectiveVariable>> cvs;
     cvs.push_back(std::make_unique<cpu::bias::DistanceCV>(1, 2));
     cvs.push_back(std::make_unique<cpu::bias::DistanceCV>(1, 3));
-    cpu::bias::Metadynamics meta(std::move(cvs), 0.1, {0.2, 0.2}, 300.0, 1.0,
-                                 2);
+    cpu::bias::Metadynamics meta(std::move(cvs), 0.1, {0.2, 0.2}, 300.0, 1.0, 2);
     meta.build({ctx, f});
     const auto evaluate = [&](bool setup) {
         ctx.exec.initializing_forces = setup;
@@ -124,19 +126,22 @@ TEST(Metadynamics,
             f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
         meta.launch({ctx, f, 0, 0});
     };
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         evaluate(true);
         EXPECT_EQ(meta.n_hills(), 0);
         EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 0);
     }
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         evaluate(false);
         EXPECT_EQ(meta.n_hills(), i < 2 ? 0 : 1);
     }
     f.span(kAtom_x)[1] = 2.1;
     f.span(kAtom_y)[2] = 1.9;
     const double expected_energy = 0.1 * std::exp(-0.25);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         evaluate(true);
         EXPECT_EQ(meta.n_hills(), 1);
         EXPECT_NEAR(f.meta.get(kEnergy), expected_energy, 1e-13);

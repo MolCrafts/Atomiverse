@@ -16,9 +16,11 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-cpu::Frame two_atoms() {
+cpu::Frame two_atoms()
+{
     // Atom 0 type=1 (pulled); atom 1 type=2 (background).
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 10.0;
@@ -43,7 +45,8 @@ cpu::Frame two_atoms() {
 
 } // namespace
 
-TEST(FixAddForce, LaunchAddsForceOnlyToMatchingType) {
+TEST(FixAddForce, LaunchAddsForceOnlyToMatchingType)
+{
     auto f = two_atoms();
     const double Fz = 0.05;
     cpu::Context ctx;
@@ -58,7 +61,8 @@ TEST(FixAddForce, LaunchAddsForceOnlyToMatchingType) {
     EXPECT_NEAR(f.span(kAtom_fz)[1], 0.0, 1e-15);
 }
 
-TEST(FixAddForce, LaunchEnergyIsMinusFDotR) {
+TEST(FixAddForce, LaunchEnergyIsMinusFDotR)
+{
     auto f = two_atoms();
     // U = -Fz * z_ion = -0.05 * 5.0 = -0.25
     cpu::Context ctx;
@@ -68,7 +72,8 @@ TEST(FixAddForce, LaunchEnergyIsMinusFDotR) {
     EXPECT_NEAR(pull.last_energy(), -0.25, 1e-15);
 }
 
-TEST(FixAddForce, LaunchEnergyUsesUnwrappedPosition) {
+TEST(FixAddForce, LaunchEnergyUsesUnwrappedPosition)
+{
     auto f = two_atoms();
     // Atom 0: image_z = +1 → zu = 5 + 20 = 25
     f.span(kAtom_image)(0, 2) = static_cast<ATV::ImageInt>(1);
@@ -79,7 +84,8 @@ TEST(FixAddForce, LaunchEnergyUsesUnwrappedPosition) {
     EXPECT_NEAR(f.meta.get(kEnergy), -1.25, 1e-12);
 }
 
-TEST(FixAddForce, LaunchSkipsForceWhenForcesNotRequested) {
+TEST(FixAddForce, LaunchSkipsForceWhenForcesNotRequested)
+{
     auto f = two_atoms();
     cpu::Context ctx;
     cpu::md::FixAddForce pull(0.0, 0.0, 0.05, 1);
@@ -90,7 +96,8 @@ TEST(FixAddForce, LaunchSkipsForceWhenForcesNotRequested) {
     EXPECT_NEAR(f.meta.get(kEnergy), -0.25, 1e-15);
 }
 
-TEST(FixAddForce, LaunchIsNoOpForAbsentType) {
+TEST(FixAddForce, LaunchIsNoOpForAbsentType)
+{
     auto f = two_atoms();
     cpu::Context ctx;
     cpu::md::FixAddForce pull(0.0, 0.0, 0.05, /*type_id=*/99);
@@ -100,7 +107,8 @@ TEST(FixAddForce, LaunchIsNoOpForAbsentType) {
     EXPECT_NEAR(f.meta.get(kEnergy), 0.0, 1e-15);
 }
 
-TEST(FixAddForce, LaunchAccumulatesIntoExistingForceAndEnergy) {
+TEST(FixAddForce, LaunchAccumulatesIntoExistingForceAndEnergy)
+{
     auto f = two_atoms();
     f.span(kAtom_fx)[0] = 1;
     f.span(kAtom_fy)[0] = 2;
@@ -117,7 +125,8 @@ TEST(FixAddForce, LaunchAccumulatesIntoExistingForceAndEnergy) {
     EXPECT_EQ(f.meta.get(kEnergy), 3.875);
 }
 
-TEST(FixAddForce, LaunchPreservesInteractionVirial) {
+TEST(FixAddForce, LaunchPreservesInteractionVirial)
+{
     auto f = two_atoms();
     f.meta.get(kStress) = {1, 2, 3, -4, -5, -6};
     const auto before = f.meta.get(kStress);
@@ -127,7 +136,8 @@ TEST(FixAddForce, LaunchPreservesInteractionVirial) {
     EXPECT_EQ(f.meta.get(kStress), before);
 }
 
-TEST(FixAddForce, LaunchRejectsTiltedBox) {
+TEST(FixAddForce, LaunchRejectsTiltedBox)
+{
     auto f = two_atoms();
     Mat3 cell = Mat3::diagonal(20, 20, 20);
     cell(0, 1) = 2;
@@ -137,7 +147,8 @@ TEST(FixAddForce, LaunchRejectsTiltedBox) {
     EXPECT_THROW(pull.launch({ctx, f, 0, 0}), std::runtime_error);
 }
 
-TEST(FixAddForce, ForceRevisionTracksComponentsAndType) {
+TEST(FixAddForce, ForceRevisionTracksComponentsAndType)
+{
     cpu::md::FixAddForce fix{1, 2, 3, 1};
     atv_test::check_force_revision(fix, fix.Fx, fix.Fy, fix.Fz);
     const auto before = fix.force_revision();

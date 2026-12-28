@@ -8,8 +8,10 @@
 
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 
-namespace ATV::cpu::scf::internal::exact_jk_detail {
-static inline std::size_t pair_index(std::size_t a, std::size_t b) {
+namespace ATV::cpu::scf::internal::exact_jk_detail
+{
+static inline std::size_t pair_index(std::size_t a, std::size_t b)
+{
     if (a < b)
         std::swap(a, b);
     return a * (a + 1) / 2 + b;
@@ -22,13 +24,11 @@ static inline std::size_t pair_index(std::size_t a, std::size_t b) {
 // J is symmetric even for nonsymmetric densities: combine the two density
 // orientations before scattering.
 template <int M>
-static inline void contract_j_n(int n, int m, const double* p, double* j, int a,
-                                int b, int c, int d, double v) {
+static inline void contract_j_n(int n, int m, const double* p, double* j, int a, int b, int c, int d, double v)
+{
     if constexpr (M > 0)
         m = M;
-    const auto at = [n, m](int x, int y) {
-        return static_cast<std::size_t>(x + y * n) * m;
-    };
+    const auto at = [n, m](int x, int y) { return static_cast<std::size_t>(x + y * n) * m; };
     const double* pcd = p + at(c, d);
     const double* pdc = p + at(d, c);
     const double* pab = p + at(a, b);
@@ -38,12 +38,14 @@ static inline void contract_j_n(int n, int m, const double* p, double* j, int a,
     double* jcd = j + at(c, d);
     double* jdc = j + at(d, c);
     const bool cd_off = c != d, ab_off = a != b, mirror = a != c || b != d;
-    for (int t = 0; t < m; ++t) {
+    for (int t = 0; t < m; ++t)
+    {
         const double x = v * (pcd[t] + (cd_off ? pdc[t] : 0));
         jab[t] += x;
         if (ab_off)
             jba[t] += x;
-        if (mirror) {
+        if (mirror)
+        {
             const double y = v * (pab[t] + (ab_off ? pba[t] : 0));
             jcd[t] += y;
             if (cd_off)
@@ -54,9 +56,9 @@ static inline void contract_j_n(int n, int m, const double* p, double* j, int a,
 
 // K uses all eight permutations; `scale[t]` is density t's exchange factor.
 template <int M>
-static inline void contract_k_n(int n, int m, const double* p, double* k,
-                                const double* scale, int a, int b, int c, int d,
-                                double v) {
+static inline void contract_k_n(int n, int m, const double* p, double* k, const double* scale, int a, int b, int c,
+                                int d, double v)
+{
     if constexpr (M > 0)
         m = M;
     const auto add = [&](int i, int q, int r, int s) {
@@ -72,7 +74,8 @@ static inline void contract_k_n(int n, int m, const double* p, double* k,
         add(a, b, d, c);
     if (a != b && c != d)
         add(b, a, d, c);
-    if (a != c || b != d) {
+    if (a != c || b != d)
+    {
         add(c, d, a, b);
         if (c != d)
             add(d, c, a, b);
@@ -83,11 +86,8 @@ static inline void contract_k_n(int n, int m, const double* p, double* k,
     }
 }
 
-bool try_contract_dense_cache(int n, int rank, int ranks,
-                              std::span<const double> eri, int mj, int mk,
-                              const double* pj, const double* pk,
-                              const double* sk,
-                              std::vector<std::vector<double>>& js,
+bool try_contract_dense_cache(int n, int rank, int ranks, std::span<const double> eri, int mj, int mk, const double* pj,
+                              const double* pk, const double* sk, std::vector<std::vector<double>>& js,
                               std::vector<std::vector<double>>& ks);
 
 } // namespace ATV::cpu::scf::internal::exact_jk_detail

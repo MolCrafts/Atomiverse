@@ -23,10 +23,14 @@
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/scf_enums.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief Transitional storage for mean-field rebuild (not a public bag).
 ///
@@ -34,13 +38,12 @@ namespace internal {
 /// method-owned private matrices. Exists only so MeanFieldMethod /
 /// internal engines can rebuild S/Hcore/ERI from Frame without a parallel
 /// public pack type.
-struct IntegralWorkspace {
-    xt::xtensor<double, 2> S; ///< Overlap matrix [n_basis x n_basis].
-    xt::xtensor<double, 2> T; ///< Kinetic energy matrix [n_basis x n_basis].
-    xt::xtensor<double, 2>
-        V; ///< Nuclear attraction matrix [n_basis x n_basis].
-    xt::xtensor<double, 2>
-        Hcore; ///< Core Hamiltonian T + V [n_basis x n_basis].
+struct IntegralWorkspace
+{
+    xt::xtensor<double, 2> S;     ///< Overlap matrix [n_basis x n_basis].
+    xt::xtensor<double, 2> T;     ///< Kinetic energy matrix [n_basis x n_basis].
+    xt::xtensor<double, 2> V;     ///< Nuclear attraction matrix [n_basis x n_basis].
+    xt::xtensor<double, 2> Hcore; ///< Core Hamiltonian T + V [n_basis x n_basis].
     /// @brief Spin-free nuclear pVp matrix W_μν = ⟨∇μ|V|∇ν⟩ [Hartree/Bohr²].
     ///        Empty unless the pack was constructed with `compute_pvp=true`
     ///        (x2c path).
@@ -66,9 +69,7 @@ struct IntegralWorkspace {
 
     /// @brief AO dimension the Cartesian integral engines work in.
     /// @return n_basis_cart when spherical, else n_basis.
-    [[nodiscard]] int n_ao_cart() const {
-        return spherical() ? n_basis_cart : n_basis;
-    }
+    [[nodiscard]] int n_ao_cart() const { return spherical() ? n_basis_cart : n_basis; }
     int n_electrons = 0; ///< Total number of electrons (valence only
                          ///< for ECP atoms: core electrons removed).
 
@@ -151,12 +152,9 @@ struct IntegralWorkspace {
     /// @param[out] V_nuc Nuclear repulsion [Hartree].
     /// @param[out] n_basis AO dimension.
     /// @param[out] n_electrons Electron count (valence if ECP).
-    static void fill_rhf_matrices(const Frame& frame, BasisSet basis,
-                                  int charge, bool compute_eri,
-                                  xt::xtensor<double, 2>& S,
-                                  xt::xtensor<double, 2>& Hcore,
-                                  xt::xtensor<double, 4>& ERI, double& V_nuc,
-                                  int& n_basis, int& n_electrons);
+    static void fill_rhf_matrices(const Frame& frame, BasisSet basis, int charge, bool compute_eri,
+                                  xt::xtensor<double, 2>& S, xt::xtensor<double, 2>& Hcore, xt::xtensor<double, 4>& ERI,
+                                  double& V_nuc, int& n_basis, int& n_electrons);
 
     /// @brief Compute integrals for a molecular geometry via native C++.
     ///
@@ -191,10 +189,9 @@ struct IntegralWorkspace {
     ///                    `W` (needed by scalar-relativistic x2c-1e). Default
     ///                    false keeps the non-relativistic path untouched.
     /// @param normalize_sto3g Use unit-norm STO-3G contractions.
-    IntegralWorkspace(const Frame& frame, BasisSet basis, int charge = 0,
-                      bool compute_eri = false, std::string ecp = {},
-                      const std::vector<int>& ghost_atoms = {},
-                      bool compute_pvp = false, bool normalize_sto3g = false);
+    IntegralWorkspace(const Frame& frame, BasisSet basis, int charge = 0, bool compute_eri = false,
+                      std::string ecp = {}, const std::vector<int>& ghost_atoms = {}, bool compute_pvp = false,
+                      bool normalize_sto3g = false);
 
     /// @brief Number of doubly-occupied orbitals (RHF closed-shell).
     /// @return `n_electrons / 2`.
@@ -202,7 +199,8 @@ struct IntegralWorkspace {
 
     /// @brief Non-owning view of these fields (engines take IntegralView).
     /// @return View bound to this object's members; valid while `*this` lives.
-    [[nodiscard]] IntegralView view() const {
+    [[nodiscard]] IntegralView view() const
+    {
         // All fields are const refs into *this — safe while the workspace lives.
         return IntegralView{S,
                             T,
@@ -237,22 +235,19 @@ struct IntegralWorkspace {
     operator IntegralView() const { return view(); }
 
     /// @brief Fused Coulomb + exchange — delegates to `view()`.
-    void coulomb_exchange_fused(const RealMatrix& P_total,
-                                RealMatrix& G) const {
+    void coulomb_exchange_fused(const RealMatrix& P_total, RealMatrix& G) const
+    {
         view().coulomb_exchange_fused(P_total, G);
     }
 
     /// @brief Materialize dense ERI — delegates to `view()`.
-    [[nodiscard]] xt::xtensor<double, 4> eri_working() const {
-        return view().eri_working();
-    }
+    [[nodiscard]] xt::xtensor<double, 4> eri_working() const { return view().eri_working(); }
 
     /// @brief Assemble the overlap in Cartesian AO order by default.
     /// If transform is supplied, fill the normalized Cartesian-to-spherical
     /// transform and return the overlap in spherical AO order.
-    [[nodiscard]] static xt::xtensor<double, 2>
-    overlap(const ShellList& shells,
-            xt::xtensor<double, 2>* transform = nullptr);
+    [[nodiscard]] static xt::xtensor<double, 2> overlap(const ShellList& shells,
+                                                        xt::xtensor<double, 2>* transform = nullptr);
 
   private:
     friend struct IntegralView; // eri_working uses eri_dense / eri_to_spherical
@@ -260,15 +255,13 @@ struct IntegralWorkspace {
     /// @brief Kinetic-energy matrix T_ij = <φ_i|-½∇²|φ_j>.
     /// @param shells Resolved shell list.
     /// @return (n_basis × n_basis) symmetric matrix [Hartree].
-    [[nodiscard]] static xt::xtensor<double, 2>
-    kinetic(const ShellList& shells);
+    [[nodiscard]] static xt::xtensor<double, 2> kinetic(const ShellList& shells);
 
     /// @brief Nuclear-attraction matrix V_ij = -Σ_A Z_A <φ_i|1/|r - R_A||φ_j>.
     /// @param shells Resolved shell list.
     /// @param atoms  Atoms supplying nuclear charges and positions (Bohr).
     /// @return (n_basis × n_basis) symmetric matrix [Hartree].
-    [[nodiscard]] static xt::xtensor<double, 2>
-    nuclear_attraction(const ShellList& shells, const AtomList& atoms);
+    [[nodiscard]] static xt::xtensor<double, 2> nuclear_attraction(const ShellList& shells, const AtomList& atoms);
 
     /// @brief Spin-free nuclear pVp matrix W_ij = ⟨∇φ_i|V̂|∇φ_j⟩
     ///        = Σ_d ⟨∂φ_i/∂x_d | V̂ | ∂φ_j/∂x_d⟩ with V̂ = −Σ_A Z_A / |r−R_A|.
@@ -280,8 +273,7 @@ struct IntegralWorkspace {
     /// @param shells Resolved shell list (Cartesian AO order).
     /// @param atoms  Atoms supplying nuclear charges and positions [Bohr].
     /// @return (n_basis × n_basis) symmetric matrix [Hartree / Bohr²].
-    [[nodiscard]] static xt::xtensor<double, 2> pvp(const ShellList& shells,
-                                                    const AtomList& atoms);
+    [[nodiscard]] static xt::xtensor<double, 2> pvp(const ShellList& shells, const AtomList& atoms);
 
     /// @brief Dense two-electron repulsion tensor ERI(i,j,k,l) = (ij|kl)
     ///        [Hartree], chemist notation.
@@ -301,8 +293,7 @@ struct IntegralWorkspace {
     ///
     /// @param shells Resolved Cartesian shell list (centers in Bohr).
     /// @return (n × n × n × n) dense tensor (ij|kl) [Hartree].
-    [[nodiscard]] static xt::xtensor<double, 4>
-    eri_dense(const ShellList& shells);
+    [[nodiscard]] static xt::xtensor<double, 4> eri_dense(const ShellList& shells);
 
     /// @brief Four-index Cartesian→spherical sandwich of a dense ERI tensor
     ///        (one index at a time; shared by the constructor and
@@ -310,9 +301,8 @@ struct IntegralWorkspace {
     /// @param eri_cart Cartesian-dimension tensor (n_cart⁴) [Hartree].
     /// @param c2s      Cartesian→spherical transform (n_cart × n_sph).
     /// @return Spherical-dimension tensor (n_sph⁴) [Hartree].
-    [[nodiscard]] static xt::xtensor<double, 4>
-    eri_to_spherical(const xt::xtensor<double, 4>& eri_cart,
-                     const xt::xtensor<double, 2>& c2s);
+    [[nodiscard]] static xt::xtensor<double, 4> eri_to_spherical(const xt::xtensor<double, 4>& eri_cart,
+                                                                 const xt::xtensor<double, 2>& c2s);
 };
 
 } // namespace internal

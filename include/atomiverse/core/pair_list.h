@@ -24,7 +24,8 @@
 /// - Units: Angstrom for all distances.
 #pragma once
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief Number of SoA array fields in the canonical PairList layout.
 inline constexpr int kPairListFieldCount = 6; // i, j, dx, dy, dz, dist

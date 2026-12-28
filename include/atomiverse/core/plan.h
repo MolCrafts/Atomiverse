@@ -24,15 +24,17 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/types.h"
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief One resolved operation within a StageSlot.
 /// @tparam Component Component base type (cpu::Component or cuda::Component).
 template <typename Component>
-struct Operation {
-    Component* component = nullptr; ///< Plugin occupying this slot.
+struct Operation
+{
+    Component* component = nullptr;               ///< Plugin occupying this slot.
     Scheduling scheduling = Scheduling::blocking; ///< Cached scheduling.
-    int frequency = 0; ///< Cached frequency (0 = every step).
+    int frequency = 0;                            ///< Cached frequency (0 = every step).
     /// Cached cadence phase: launched when `step % frequency ==
     /// frequency_phase` (`step` the zero-based index of the step in progress).
     /// End-of-step output sets `frequency - 1`, i.e. it fires after every
@@ -45,10 +47,10 @@ struct Operation {
 /// @brief All operations for one phase, sorted by order.
 /// @tparam Component Component base type.
 template <typename Component>
-struct StageSlot {
-    int phase; ///< Phase index within the driver's Phase enum.
-    std::vector<Operation<Component>>
-        ops; ///< Operations sorted by registration order.
+struct StageSlot
+{
+    int phase;                             ///< Phase index within the driver's Phase enum.
+    std::vector<Operation<Component>> ops; ///< Operations sorted by registration order.
 
     /// @brief Compiled per-phase force policy — the phase runs energy-only
     /// when false.
@@ -74,7 +76,8 @@ struct StageSlot {
 ///
 /// @tparam Component Component base type.
 template <typename Component>
-struct Plan {
+struct Plan
+{
     std::vector<StageSlot<Component>> slots; ///< One StageSlot per phase.
     /// Objects with lifecycle but no scheduled launch (e.g. polled criteria).
     std::vector<Component*> lifecycle_only;
@@ -90,7 +93,8 @@ struct Plan {
     /// @brief Name of a phase slot (its decimal index when unnamed).
     /// @param slot Phase slot.
     /// @return Phase name.
-    std::string phase_name(int slot) const {
+    std::string phase_name(int slot) const
+    {
         if (slot >= 0 && static_cast<std::size_t>(slot) < phase_names.size())
             return phase_names[static_cast<std::size_t>(slot)];
         return std::to_string(slot);
@@ -99,11 +103,11 @@ struct Plan {
     /// @brief Profile node name of this loop: the lower-case workflow name
     ///        ("md", "minimizer", "evaluate", "vib", "sampling", "path", "scf").
     /// @return Node name.
-    std::string node_name() const {
+    std::string node_name() const
+    {
         std::string name = phase_kind_name(kind);
         for (char& ch : name)
-            ch = static_cast<char>((ch >= 'A' && ch <= 'Z') ? ch - 'A' + 'a'
-                                                            : ch);
+            ch = static_cast<char>((ch >= 'A' && ch <= 'Z') ? ch - 'A' + 'a' : ch);
         return name;
     }
 
@@ -113,9 +117,12 @@ struct Plan {
     /// a recorder's write of the initial state is the separate per-run
     /// `setup_output` pass.
     template <typename BeforePhase, typename Visit>
-    void prepare_forces(BeforePhase&& before_phase, Visit&& visit) const {
-        if (kind == PhaseKind::Minimizer) {
-            for (const auto& slot : slots) {
+    void prepare_forces(BeforePhase&& before_phase, Visit&& visit) const
+    {
+        if (kind == PhaseKind::Minimizer)
+        {
+            for (const auto& slot : slots)
+            {
                 if (slot.phase != slot_of(minimizer::Phase::force))
                     continue;
                 before_phase(slot.phase);
@@ -126,9 +133,9 @@ struct Plan {
         }
         if (kind != PhaseKind::MD)
             return;
-        for (const auto& slot : slots) {
-            if (slot.phase < slot_of(md::Phase::post_integrate)
-                || slot.phase == slot_of(md::Phase::final_integrate))
+        for (const auto& slot : slots)
+        {
+            if (slot.phase < slot_of(md::Phase::post_integrate) || slot.phase == slot_of(md::Phase::final_integrate))
                 continue;
             before_phase(slot.phase);
             for (const auto& op : slot.ops)
@@ -144,7 +151,8 @@ struct Plan {
     bool operator==(const Plan&) const = default;
 
     /// Unique objects in construction order; phase bindings remain untouched.
-    std::vector<Component*> components() const {
+    std::vector<Component*> components() const
+    {
         std::vector<Component*> objects;
         std::unordered_set<Component*> seen;
         for (const auto& slot : slots)
@@ -158,28 +166,38 @@ struct Plan {
     }
 };
 
-namespace detail {
+namespace detail
+{
 
 /// Runtime-owned lifecycle ledger shared by CPU and CUDA. Nested plans
 /// acquire references to instances; bindings never acquire resources.
 template <typename Component>
-class ComponentLifecycle {
+class ComponentLifecycle
+{
   public:
     bool empty() const noexcept { return entries_.empty(); }
     template <typename Build, typename Destroy>
-    void build(const Plan<Component>& plan, Build&& build_one,
-               Destroy&& destroy_one) {
+    void build(const Plan<Component>& plan, Build&& build_one, Destroy&& destroy_one)
+    {
         std::vector<Component*> acquired;
         acquired.reserve(plan.components().size());
-        try {
-            for (auto* component : plan.components()) {
+        try
+        {
+            for (auto* component : plan.components())
+            {
                 auto it = find_(component);
-                if (it != entries_.end()) {
+                if (it != entries_.end())
+                {
                     ++it->references;
-                } else {
-                    try {
+                }
+                else
+                {
+                    try
+                    {
                         build_one(*component);
-                    } catch (...) {
+                    }
+                    catch (...)
+                    {
                         // build may have acquired only part of its resources.
                         destroy_one(*component);
                         throw;
@@ -188,7 +206,9 @@ class ComponentLifecycle {
                 }
                 acquired.push_back(component);
             }
-        } catch (...) {
+        }
+        catch (...)
+        {
             for (auto it = acquired.rbegin(); it != acquired.rend(); ++it)
                 release_(*it, destroy_one);
             throw;
@@ -196,17 +216,20 @@ class ComponentLifecycle {
     }
 
     template <typename Destroy>
-    void destroy(const Plan<Component>& plan, Destroy&& destroy_one) {
+    void destroy(const Plan<Component>& plan, Destroy&& destroy_one)
+    {
         auto components = plan.components();
         for (auto it = components.rbegin(); it != components.rend(); ++it)
             release_(*it, destroy_one);
     }
 
     template <typename Destroy>
-    void destroy_all(Destroy&& destroy_one) {
+    void destroy_all(Destroy&& destroy_one)
+    {
         // Pop before the callback: destroying a nested driver may itself
         // release child plans in this same ledger.
-        while (!entries_.empty()) {
+        while (!entries_.empty())
+        {
             auto* component = entries_.back().component;
             entries_.pop_back();
             destroy_one(*component);
@@ -214,17 +237,19 @@ class ComponentLifecycle {
     }
 
   private:
-    struct Entry {
+    struct Entry
+    {
         Component* component;
         std::size_t references;
     };
-    auto find_(Component* component) {
-        return std::find_if(
-            entries_.begin(), entries_.end(),
-            [component](const Entry& e) { return e.component == component; });
+    auto find_(Component* component)
+    {
+        return std::find_if(entries_.begin(), entries_.end(),
+                            [component](const Entry& e) { return e.component == component; });
     }
     template <typename Destroy>
-    void release_(Component* component, Destroy& destroy_one) {
+    void release_(Component* component, Destroy& destroy_one)
+    {
         auto it = find_(component);
         if (it == entries_.end() || --it->references != 0)
             return;
@@ -244,12 +269,14 @@ class ComponentLifecycle {
 /// @tparam Component Component base type.
 /// @see Driver::build() which uses PlanBuilder internally
 template <typename Component>
-class PlanBuilder {
+class PlanBuilder
+{
   public:
     /// @brief Binding entry: associates a node with a phase and order.
-    struct Entry {
-        int phase; ///< Target phase index.
-        int order; ///< Ordering within phase (lower = earlier).
+    struct Entry
+    {
+        int phase;                      ///< Target phase index.
+        int order;                      ///< Ordering within phase (lower = earlier).
         Component* component = nullptr; ///< Plugin occupying the slot.
     };
 
@@ -261,29 +288,30 @@ class PlanBuilder {
     /// @param phase_count Number of phases (typically PhaseEnum::COUNT).
     /// @return Compiled Plan with sorted operations per phase.
     /// @throws std::runtime_error If a binding targets an invalid phase.
-    Plan<Component> build(int phase_count) {
+    Plan<Component> build(int phase_count)
+    {
         Plan<Component> plan;
         plan.slots.resize(phase_count);
         for (int p = 0; p < phase_count; ++p)
             plan.slots[p].phase = p;
 
-        struct SE {
+        struct SE
+        {
             int order;
             Operation<Component> op;
         };
         std::vector<std::vector<SE>> slot_entries(phase_count);
 
-        for (auto& e : entries_) {
-            if (e.phase < 0 || e.phase >= phase_count) {
-                const std::string who =
-                    e.component ? e.component->name() : std::string("plugin");
-                throw std::runtime_error("Node '" + who
-                                         + "' binds to invalid phase "
-                                         + std::to_string(e.phase));
+        for (auto& e : entries_)
+        {
+            if (e.phase < 0 || e.phase >= phase_count)
+            {
+                const std::string who = e.component ? e.component->name() : std::string("plugin");
+                throw std::runtime_error("Node '" + who + "' binds to invalid phase " + std::to_string(e.phase));
             }
-            if (!e.component) {
-                throw std::runtime_error("PlanBuilder: null component at phase "
-                                         + std::to_string(e.phase));
+            if (!e.component)
+            {
+                throw std::runtime_error("PlanBuilder: null component at phase " + std::to_string(e.phase));
             }
             Operation<Component> op;
             op.component = e.component;
@@ -297,10 +325,10 @@ class PlanBuilder {
             slot_entries[e.phase].push_back({e.order, op});
         }
 
-        for (int p = 0; p < phase_count; ++p) {
-            std::stable_sort(
-                slot_entries[p].begin(), slot_entries[p].end(),
-                [](const SE& a, const SE& b) { return a.order < b.order; });
+        for (int p = 0; p < phase_count; ++p)
+        {
+            std::stable_sort(slot_entries[p].begin(), slot_entries[p].end(),
+                             [](const SE& a, const SE& b) { return a.order < b.order; });
             for (auto& se : slot_entries[p])
                 plan.slots[p].ops.push_back(se.op);
         }

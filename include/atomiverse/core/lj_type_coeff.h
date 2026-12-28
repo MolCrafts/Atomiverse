@@ -9,13 +9,15 @@
 
 #include <optional>
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief One Lennard-Jones type-pair coefficient row in public units.
 ///
 /// A row given for `(i, i)` is a diagonal; a row for `(i, j)`, `i != j`, is an
 /// explicit cross term that overrides mixing. Rows are symmetric in `(i, j)`.
-struct LJTypeCoeff {
+struct LJTypeCoeff
+{
     int type_i;     ///< First atom type (Frame `kAtom_type` value).
     int type_j;     ///< Second atom type.
     double epsilon; ///< Well depth [eV].
@@ -32,7 +34,8 @@ struct LJTypeCoeff {
 /// 0, so U(r_c) = F(r_c) = 0. An ATV-native term, used for e.g. a
 /// Li⁺–ether-oxygen solvation well in coarse-grained polymer electrolytes. Rows
 /// are symmetric in `(i, j)`; a pair without a row has no r⁻⁴ term (no mixing).
-struct R4TypeCoeff {
+struct R4TypeCoeff
+{
     int type_i;      ///< First atom type (Frame `kAtom_type` value).
     int type_j;      ///< Second atom type.
     double strength; ///< Well strength S [eV]; S > 0 attracts.

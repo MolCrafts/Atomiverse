@@ -9,7 +9,8 @@
 #endif
 #include "atomiverse/cuda/longrange/ewald.cuh"
 
-void bind_cuda_vib(nb::module_& m) {
+void bind_cuda_vib(nb::module_& m)
+{
     namespace gpu = ATV::cuda;
     using namespace ATV;
     using Handle = python::HessianHandle<gpu::vib::Hessian>;
@@ -24,8 +25,7 @@ void bind_cuda_vib(nb::module_& m) {
             self.driver.set_units(style);
         });
     python::bind_cartesian_modes(cls);
-    python::bind_hessian_forces<gpu::BondHarmonic, gpu::AngleHarmonic,
-                                gpu::CoulLong>(cls);
+    python::bind_hessian_forces<gpu::BondHarmonic, gpu::AngleHarmonic, gpu::CoulLong>(cls);
     python::bind_hessian_ewald<gpu::KSpaceEwald>(cls);
 #ifdef ATV_HAS_NEIGHBOR
     cls.def(
@@ -39,8 +39,7 @@ void bind_cuda_vib(nb::module_& m) {
         "set_evaluator",
         [](Handle& self, const cpu::task::PairLJCutParams& p) {
             self.require_configurable_("set_evaluator");
-            self.driver.set_evaluator(
-                cpu::task::internal::make_pair_lj_cut<gpu::PairLJCut>(p));
+            self.driver.set_evaluator(cpu::task::internal::make_pair_lj_cut<gpu::PairLJCut>(p));
         },
         nb::arg("comp"));
 #endif

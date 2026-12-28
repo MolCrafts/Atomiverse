@@ -5,7 +5,8 @@
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/multiscale/internal/qm_mm_vdw.h"
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 
@@ -13,7 +14,8 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-mechanical",
                   Backend::cpu,
                   Scope::kernel,
                   "Mechanical QM-MM LJ and Coulomb cross energy and forces",
-                  {"metal"}}) {
+                  {"metal"}})
+{
     const int side = s.size(37);
     if (side < 6 || side > 1290)
         throw UsageError("side must be in [6,1290]");
@@ -21,7 +23,8 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-mechanical",
     cpu::Frame frame(n);
     std::vector<int> qm;
     const int start = (side - 4) / 2;
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         int x = i % side, y = i / side % side, z = i / side / side;
         frame.span(kAtom_x)[i] = 3.1 * x;
         frame.span(kAtom_y)[i] = 3.1 * y;
@@ -32,8 +35,7 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-mechanical",
         if (inside(x) && inside(y) && inside(z))
             qm.push_back(i);
     }
-    cpu::multiscale::internal::QmMmVdw pairs(
-        {{1, 1, .006, 3.0}, {2, 2, .004, 2.8}}, 10);
+    cpu::multiscale::internal::QmMmVdw pairs({{1, 1, .006, 3.0}, {2, 2, .004, 2.8}}, 10);
     const double k = units::from_style("metal").coulomb_constant();
     std::pair<double, double> energy;
     auto run = [&] {

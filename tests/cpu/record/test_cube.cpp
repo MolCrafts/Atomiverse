@@ -22,25 +22,28 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// @brief Temporary cube path removed on scope exit.
-struct CubeFile {
+struct CubeFile
+{
     std::filesystem::path path;
-    explicit CubeFile(const char* stem)
-        : path(std::filesystem::temp_directory_path()
-               / (std::string(stem) + ".cube")) {
+    explicit CubeFile(const char* stem) : path(std::filesystem::temp_directory_path() / (std::string(stem) + ".cube"))
+    {
         std::error_code ec;
         std::filesystem::remove(path, ec);
     }
-    ~CubeFile() {
+    ~CubeFile()
+    {
         std::error_code ec;
         std::filesystem::remove(path, ec);
     }
 };
 
 /// @brief 2x3x4 grid with an origin that needs more than 6 decimals.
-cpu::DensityGrid density_grid() {
+cpu::DensityGrid density_grid()
+{
     cpu::DensityGrid grid;
     grid.nx = 2;
     grid.ny = 3;
@@ -57,7 +60,8 @@ cpu::DensityGrid density_grid() {
 }
 
 /// @brief One hydrogen at the grid origin, positions in Angstrom.
-cpu::Frame hydrogen() {
+cpu::Frame hydrogen()
+{
     cpu::Frame frame(1);
     frame.span(kAtom_atomic_number)[0] = 1;
     frame.span(kAtom_x)[0] = 100.00000001;
@@ -69,12 +73,12 @@ cpu::Frame hydrogen() {
 
 } // namespace
 
-TEST(Cube, WriteCubeDensityGridKeepsHalfOpenSamplesAtFullPrecision) {
+TEST(Cube, WriteCubeDensityGridKeepsHalfOpenSamplesAtFullPrecision)
+{
     const auto frame = hydrogen();
     const auto grid = density_grid();
     CubeFile output("atv_test_cube_density_grid");
-    cpu::recorder::write_cube(output.path.string(), "density", "samples", frame,
-                              grid);
+    cpu::recorder::write_cube(output.path.string(), "density", "samples", frame, grid);
 
     std::ifstream input(output.path);
     ASSERT_TRUE(input.good());
@@ -93,7 +97,8 @@ TEST(Cube, WriteCubeDensityGridKeepsHalfOpenSamplesAtFullPrecision) {
     EXPECT_NEAR(z, grid.oz * bohr, 1e-14);
     const int dims[] = {2, 3, 4};
     const double spacing[] = {2.0, 3.0, 0.5}; // extent / N [Angstrom]
-    for (int axis = 0; axis < 3; ++axis) {
+    for (int axis = 0; axis < 3; ++axis)
+    {
         ASSERT_TRUE(bool(input >> count >> x >> y >> z));
         EXPECT_EQ(count, dims[axis]);
         EXPECT_NEAR(x, axis == 0 ? spacing[0] * bohr : 0.0, 1e-14);
@@ -104,7 +109,8 @@ TEST(Cube, WriteCubeDensityGridKeepsHalfOpenSamplesAtFullPrecision) {
     ASSERT_TRUE(bool(input >> count >> charge >> x >> y >> z));
     EXPECT_EQ(count, 1);
     EXPECT_NEAR(x, grid.ox * bohr, 1e-12);
-    for (double expected : grid.rho) {
+    for (double expected : grid.rho)
+    {
         double value = 0;
         ASSERT_TRUE(bool(input >> value));
         EXPECT_DOUBLE_EQ(value, expected);
@@ -113,33 +119,26 @@ TEST(Cube, WriteCubeDensityGridKeepsHalfOpenSamplesAtFullPrecision) {
     EXPECT_FALSE(bool(input >> extra));
 }
 
-TEST(Cube, WriteCubeDensityGridRejectsInvalidGridBeforeCreatingFile) {
+TEST(Cube, WriteCubeDensityGridRejectsInvalidGridBeforeCreatingFile)
+{
     const auto frame = hydrogen();
     CubeFile output("atv_test_cube_invalid_grid");
     auto grid = density_grid();
     grid.nx = 0;
-    EXPECT_THROW(
-        cpu::recorder::write_cube(output.path.string(), "d", "s", frame, grid),
-        std::invalid_argument);
+    EXPECT_THROW(cpu::recorder::write_cube(output.path.string(), "d", "s", frame, grid), std::invalid_argument);
     grid = density_grid();
     grid.lx = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_THROW(
-        cpu::recorder::write_cube(output.path.string(), "d", "s", frame, grid),
-        std::invalid_argument);
+    EXPECT_THROW(cpu::recorder::write_cube(output.path.string(), "d", "s", frame, grid), std::invalid_argument);
     grid = density_grid();
     grid.rho.pop_back();
-    EXPECT_THROW(
-        cpu::recorder::write_cube(output.path.string(), "d", "s", frame, grid),
-        std::invalid_argument);
+    EXPECT_THROW(cpu::recorder::write_cube(output.path.string(), "d", "s", frame, grid), std::invalid_argument);
     EXPECT_FALSE(std::filesystem::exists(output.path));
 }
 
-TEST(Cube, WriteCubeThrowsWhenTheFileCannotBeOpened) {
+TEST(Cube, WriteCubeThrowsWhenTheFileCannotBeOpened)
+{
     const auto frame = hydrogen();
     const auto grid = density_grid();
-    const auto path = std::filesystem::temp_directory_path()
-                      / "atv_test_cube_missing_dir" / "out.cube";
-    EXPECT_THROW(
-        cpu::recorder::write_cube(path.string(), "d", "s", frame, grid),
-        std::runtime_error);
+    const auto path = std::filesystem::temp_directory_path() / "atv_test_cube_missing_dir" / "out.cube";
+    EXPECT_THROW(cpu::recorder::write_cube(path.string(), "d", "s", frame, grid), std::runtime_error);
 }

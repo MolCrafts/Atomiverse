@@ -7,7 +7,8 @@
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
 #include "atomiverse/cpu/units/frame.h"
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 
@@ -15,7 +16,8 @@ ATV_PERF_CASE(s, {"md.qeq-cpu",
                   Backend::cpu,
                   Scope::steady_loop,
                   "Point QEq and coul/cut on a cubic array of H2CO cells",
-                  {"fixed"}}) {
+                  {"fixed"}})
+{
     const int side = s.size(1);
     if (side < 1 || side > 8)
         throw UsageError("QEq needs 1 to 8 cells per side");
@@ -25,7 +27,8 @@ ATV_PERF_CASE(s, {"md.qeq-cpu",
     constexpr double x[] = {20, 20, 20.943, 19.057};
     constexpr double z[] = {20, 21.205, 19.412, 19.412};
     constexpr double mass[] = {12.011, 15.999, 1.008, 1.008};
-    for (int i = 0; i < f.nlocal(); ++i) {
+    for (int i = 0; i < f.nlocal(); ++i)
+    {
         const int a = i % 4, cell = i / 4;
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_type)[i] = a < 2 ? a + 1 : 3;
@@ -38,9 +41,7 @@ ATV_PERF_CASE(s, {"md.qeq-cpu",
     }
     const double k = units::from_style("metal").coulomb_constant();
     cpu::md::QEq qeq(10);
-    qeq.set_type(1, k * 5.343, k * 10.126)
-        .set_type(2, k * 8.741, k * 13.364)
-        .set_type(3, k * 4.528, k * 13.8904);
+    qeq.set_type(1, k * 5.343, k * 10.126).set_type(2, k * 8.741, k * 13.364).set_type(3, k * 4.528, k * 13.8904);
     cpu::md::MD sim;
     sim.set_units("metal");
     sim.set_neighbor(cpu::md::NeighborList<>{10, 2});
@@ -54,8 +55,7 @@ ATV_PERF_CASE(s, {"md.qeq-cpu",
     s.warmup(advance);
     s.measure(steps, "step", advance);
     s.attach(sim);
-    s.check_invariant("neutrality", qeq.net_charge(), 1e-12, "e",
-                      "Constrained total charge");
+    s.check_invariant("neutrality", qeq.net_charge(), 1e-12, "e", "Constrained total charge");
     s.metric("objective", qeq.qeq_energy(), "eV");
 }
 } // namespace

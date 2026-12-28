@@ -28,9 +28,12 @@
 #include "atomiverse/cpu/component/observer.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV
+{
+namespace cpu
+{
+namespace vib
+{
 
 /// @brief Observer component computing harmonic thermochemistry.
 ///
@@ -38,7 +41,8 @@ namespace vib {
 /// quantities from the normal-mode frequencies and writes them into the
 /// shared `HessianWorkspace`; it performs no I/O and writes no
 /// `cpu::Frame` field, so `capabilities()` is empty.
-class Thermochem : public cpu::Observer {
+class Thermochem : public cpu::Observer
+{
   public:
     /// @brief Temperature [K]. Default: standard ambient 298.15 K.
     double temperature = 298.15;
@@ -60,16 +64,17 @@ class Thermochem : public cpu::Observer {
     /// @param pressure Pressure in the run units.
     /// @param multiplicity Spin multiplicity `2S+1`.
     /// @param symmetry_number Rotational sigma.
-    Thermochem(HessianWorkspace* ws, double temperature, double pressure,
-               int multiplicity, int symmetry_number)
-        : temperature(temperature), pressure(pressure),
-          multiplicity(multiplicity), symmetry_number(symmetry_number),
-          ws_(ws) {}
+    Thermochem(HessianWorkspace* ws, double temperature, double pressure, int multiplicity, int symmetry_number)
+        : temperature(temperature), pressure(pressure), multiplicity(multiplicity), symmetry_number(symmetry_number),
+          ws_(ws)
+    {
+    }
 
     std::string name() const override { return "vib_thermochem"; }
 
     /// @brief Default binding: `vib::Phase::thermochem` @ 0.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::vib::Phase::thermochem, 0)};
     }
 

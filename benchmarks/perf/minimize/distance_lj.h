@@ -4,10 +4,12 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "cell_lj.h"
 #include <cmath>
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
-double lj_energy(cpu::Frame f) {
+double lj_energy(cpu::Frame f)
+{
     cpu::Evaluate eval;
     eval.set_evaluator(cpu::PairLJCut{1.0, 1.0, kLjCutoff});
     eval.set_neighbor(cpu::md::NeighborList<>{kLjCutoff, kLjSkin, 1, 0, true});
@@ -17,7 +19,8 @@ double lj_energy(cpu::Frame f) {
 }
 
 template <class Gradient, class Criterion>
-void measure_distance(auto& s, auto& opt) {
+void measure_distance(auto& s, auto& opt)
+{
     const int side = s.size(23);
     if (side < 4 || side > 812)
         throw UsageError("Use an FCC side between 4 and 812");
@@ -57,21 +60,20 @@ void measure_distance(auto& s, auto& opt) {
     const auto& f = frames.back();
     const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
     double residual = 0;
-    for (int k = 1; k < n; ++k) {
+    for (int k = 1; k < n; ++k)
+    {
         if (!(k % length))
             continue;
         int i = site(k - 1), j = site(k);
         double dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j];
         f.box.min_image(dx, dy, dz);
-        residual =
-            std::max(residual, std::abs(std::hypot(dx, dy, dz) / distance - 1));
+        residual = std::max(residual, std::abs(std::hypot(dx, dy, dz) / distance - 1));
     }
     s.metric("atoms", n, "count");
     s.metric("constraints", n - n / length, "count");
-    s.check_invariant("distance_residual", residual, 1e-12, "1",
-                      "Maximum relative bond length error");
-    s.check_cpu_twin("final_energy", f.meta.get(kEnergy), lj_energy(f), 1e-10,
-                     1e-10, "epsilon", "Fresh Evaluate with rebuilt neighbors");
+    s.check_invariant("distance_residual", residual, 1e-12, "1", "Maximum relative bond length error");
+    s.check_cpu_twin("final_energy", f.meta.get(kEnergy), lj_energy(f), 1e-10, 1e-10, "epsilon",
+                     "Fresh Evaluate with rebuilt neighbors");
 }
 
 } // namespace

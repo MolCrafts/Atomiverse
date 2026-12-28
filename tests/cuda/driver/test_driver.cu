@@ -46,8 +46,7 @@
 #ifdef ATV_HAS_HF
 #include "atomiverse/cuda/scf/rhf.cuh"
 #endif
-#if defined(ATV_HAS_EVALUATE) && defined(ATV_HAS_NEIGHBOR)                     \
-    && defined(ATV_HAS_POTENTIALS)
+#if defined(ATV_HAS_EVALUATE) && defined(ATV_HAS_NEIGHBOR) && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cuda/longrange/ewald.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/coul_long.cuh"
@@ -55,15 +54,18 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-bool message_mentions(const std::runtime_error& e, const std::string& needle) {
+bool message_mentions(const std::runtime_error& e, const std::string& needle)
+{
     return std::string(e.what()).find(needle) != std::string::npos;
 }
 
 // ── Role stubs ──────────────────────────────────────────────────────────────
 
-class StubIntegrator : public ATV::cuda::Integrator {
+class StubIntegrator : public ATV::cuda::Integrator
+{
   public:
     std::string name() const override { return "stub_integrator"; }
     void launch(const ATV::cuda::LaunchContext&) override {}
@@ -71,20 +73,22 @@ class StubIntegrator : public ATV::cuda::Integrator {
 
 /// @brief The real `cuda::md::VelocityVerlet`, the integrator
 ///        `cuda::md::MD::validate_components()` accepts.
-class VelocityVerletIntegrator : public ATV::cuda::md::VelocityVerlet {
+class VelocityVerletIntegrator : public ATV::cuda::md::VelocityVerlet
+{
   public:
-    VelocityVerletIntegrator()
-        : ATV::cuda::md::VelocityVerlet(/*dt [fs]=*/1.0) {}
+    VelocityVerletIntegrator() : ATV::cuda::md::VelocityVerlet(/*dt [fs]=*/1.0) {}
 };
 
-class StubOptimizer : public ATV::cuda::Optimizer {
+class StubOptimizer : public ATV::cuda::Optimizer
+{
   public:
     std::string name() const override { return "stub_optimizer"; }
     void launch(const ATV::cuda::LaunchContext&) override {}
 };
 
 /// @brief A generic component with no energy / force capability.
-class StubBareInfra : public ATV::cuda::Component {
+class StubBareInfra : public ATV::cuda::Component
+{
   public:
     std::string name() const override { return "stub_bare_infra"; }
     void launch(const ATV::cuda::LaunchContext&) override {}
@@ -92,23 +96,24 @@ class StubBareInfra : public ATV::cuda::Component {
 
 /// @brief Structural-only stub — `RoleFlag::FrameImmutable | Deferred`, so it
 ///        is never counted as a hot-path energy/force source.
-class StubImmutableInfra : public ATV::cuda::Component {
+class StubImmutableInfra : public ATV::cuda::Component
+{
   public:
     std::string name() const override { return "stub_immutable_infra"; }
-    ATV::Role role() const override {
-        return ATV::RoleFlag::FrameImmutable | ATV::RoleFlag::Deferred;
-    }
+    ATV::Role role() const override { return ATV::RoleFlag::FrameImmutable | ATV::RoleFlag::Deferred; }
     void launch(const ATV::cuda::LaunchContext&) override {}
 };
 
-class StubProbeEnergy : public ATV::cuda::Component {
+class StubProbeEnergy : public ATV::cuda::Component
+{
   public:
     std::string name() const override { return "stub_probe_energy"; }
     bool provides_energy() const override { return true; }
     void launch(const ATV::cuda::LaunchContext&) override {}
 };
 
-class StubProbeForce : public ATV::cuda::Component {
+class StubProbeForce : public ATV::cuda::Component
+{
   public:
     std::string name() const override { return "stub_probe_force"; }
     bool provides_force() const override { return true; }
@@ -116,7 +121,8 @@ class StubProbeForce : public ATV::cuda::Component {
 };
 
 /// @brief Hot-path force source (a `cuda::Potential`).
-class StubForceEvaluator : public ATV::cuda::Potential {
+class StubForceEvaluator : public ATV::cuda::Potential
+{
   public:
     std::string name() const override { return "stub_force"; }
     void launch(const ATV::cuda::LaunchContext&) override {}
@@ -124,7 +130,8 @@ class StubForceEvaluator : public ATV::cuda::Potential {
 
 /// @brief Hot-path energy source (a `cuda::Potential`, structurally identical
 ///        to StubForceEvaluator).
-class StubEnergyEvaluator : public ATV::cuda::Potential {
+class StubEnergyEvaluator : public ATV::cuda::Potential
+{
   public:
     std::string name() const override { return "stub_energy"; }
     void launch(const ATV::cuda::LaunchContext&) override {}
@@ -132,32 +139,34 @@ class StubEnergyEvaluator : public ATV::cuda::Potential {
 
 // An HF method is a nestable loop node carrying the HF tag (the shape of
 // cuda::scf::RHF); registration copies the tag's provides_* onto its slot.
-class StubHFMethod : public ATV::cuda::DriverNode, public ATV::cuda::HF {
+class StubHFMethod : public ATV::cuda::DriverNode, public ATV::cuda::HF
+{
   public:
     void build_on(ATV::cuda::Context&, ATV::cuda::Frame&) override {}
-    int run_nested_erased(ATV::cuda::Context&, ATV::cuda::Frame&,
-                          int) override {
-        return 0;
-    }
+    int run_nested_erased(ATV::cuda::Context&, ATV::cuda::Frame&, int) override { return 0; }
     void destroy_on(ATV::cuda::Context&, ATV::cuda::Frame&) override {}
 };
 
-class EvaluateKindProbe : public ATV::cuda::Component {
+class EvaluateKindProbe : public ATV::cuda::Component
+{
   public:
     std::string name() const override { return "evaluate_kind_probe"; }
-    std::vector<ATV::DefaultBinding> default_bindings() const override {
+    std::vector<ATV::DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::evaluate::Phase::evaluate, 0)};
     }
     void launch(const ATV::cuda::LaunchContext&) override {}
 };
 
-class LiveProbe : public ATV::cuda::Potential {
+class LiveProbe : public ATV::cuda::Potential
+{
   public:
     std::string name() const override { return "live_probe"; }
     void launch(const ATV::cuda::LaunchContext&) override {}
 };
 
-class CountedObs : public ATV::cuda::Component {
+class CountedObs : public ATV::cuda::Component
+{
   public:
     std::string name() const override { return "counted_obs"; }
     void launch(const ATV::cuda::LaunchContext&) override { ++launches; }
@@ -167,7 +176,8 @@ class CountedObs : public ATV::cuda::Component {
 // ── Criterion probes ────────────────────────────────────────────────────────
 
 /// @brief A bare `cuda::Driver` whose criteria the test polls directly.
-class CriterionDriver : public cuda::Driver<minimizer::Phase> {
+class CriterionDriver : public cuda::Driver<minimizer::Phase>
+{
   public:
     Verdict poll() { return poll_criteria_(0, frame, context); }
     void validate_components() const override {}
@@ -175,7 +185,8 @@ class CriterionDriver : public cuda::Driver<minimizer::Phase> {
     cuda::Context context{};
 };
 
-class Requirement : public cuda::Criterion {
+class Requirement : public cuda::Criterion
+{
   public:
     explicit Requirement(Verdict v) : value(v) {}
     std::string name() const override { return "requirement"; }
@@ -184,34 +195,34 @@ class Requirement : public cuda::Criterion {
     Verdict value;
 };
 
-class BadGuard : public cuda::Criterion {
+class BadGuard : public cuda::Criterion
+{
   public:
     std::string name() const override { return "bad_guard"; }
-    Verdict verdict(const cuda::LoopState&) override {
-        return Verdict::Converged;
-    }
+    Verdict verdict(const cuda::LoopState&) override { return Verdict::Converged; }
 };
 
-class CountedCriterion : public cuda::Criterion {
+class CountedCriterion : public cuda::Criterion
+{
   public:
     std::string name() const override { return "counted_criterion"; }
     void build(const cuda::BuildContext&) override { ++builds; }
     void destroy(const cuda::DestroyContext&) override { ++destroys; }
-    Verdict verdict(const cuda::LoopState&) override {
-        return Verdict::Continue;
-    }
-    std::vector<DefaultBinding> default_bindings() const override {
-        return {make_binding(minimizer::Phase::convergence_check),
-                make_binding(minimizer::Phase::end_of_step)};
+    Verdict verdict(const cuda::LoopState&) override { return Verdict::Continue; }
+    std::vector<DefaultBinding> default_bindings() const override
+    {
+        return {make_binding(minimizer::Phase::convergence_check), make_binding(minimizer::Phase::end_of_step)};
     }
     int builds = 0, destroys = 0;
 };
 
-class MutatingCriterion : public cuda::Criterion {
+class MutatingCriterion : public cuda::Criterion
+{
   public:
     explicit MutatingCriterion(CriterionDriver& p) : driver(p) {}
     std::string name() const override { return "mutating_criterion"; }
-    Verdict verdict(const cuda::LoopState&) override {
+    Verdict verdict(const cuda::LoopState&) override
+    {
         driver.add_criterion(cuda::StopOnNaN{});
         return Verdict::Continue;
     }
@@ -220,19 +231,22 @@ class MutatingCriterion : public cuda::Criterion {
 
 // ── Borrowed-execution probes ───────────────────────────────────────────────
 
-class BorrowedProbe : public cuda::Component {
+class BorrowedProbe : public cuda::Component
+{
   public:
     explicit BorrowedProbe(std::string label) : label_(std::move(label)) {}
     std::string name() const override { return label_; }
     int frequency() const override { return every; }
-    void build(const cuda::BuildContext& ctx) override {
+    void build(const cuda::BuildContext& ctx) override
+    {
         ++builds;
         runtime = &ctx.runtime;
         frame = &ctx.frame;
         if (fail_build)
             throw std::runtime_error("probe build failure");
     }
-    void launch(const cuda::LaunchContext& ctx) override {
+    void launch(const cuda::LaunchContext& ctx) override
+    {
         ++launches;
         seen = ctx.runtime.exec;
         force_request = ctx.forces_requested;
@@ -253,21 +267,17 @@ class BorrowedProbe : public cuda::Component {
     std::string label_;
 };
 
-class BorrowedNode : public cuda::Driver<evaluate::Phase>,
-                     public cuda::DriverNode {
+class BorrowedNode : public cuda::Driver<evaluate::Phase>, public cuda::DriverNode
+{
   public:
-    void build_on(cuda::Context& ctx, cuda::Frame& frame) override {
-        build_borrowed_(ctx, frame);
-    }
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
-                          int) override {
+    void build_on(cuda::Context& ctx, cuda::Frame& frame) override { build_borrowed_(ctx, frame); }
+    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int) override
+    {
         step_borrowed_(ctx, frame, iteration);
         ++iteration;
         return 1;
     }
-    void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override {
-        destroy_borrowed_(ctx, frame);
-    }
+    void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override { destroy_borrowed_(ctx, frame); }
     int iteration = 0;
 
   protected:
@@ -275,15 +285,16 @@ class BorrowedNode : public cuda::Driver<evaluate::Phase>,
 };
 
 // Declare after probes/nodes: cleanup must run while their borrowed addresses live.
-struct Session {
+struct Session
+{
     cuda::Backend backend;
     Session() { backend.init(); }
     ~Session() { backend.shutdown(); }
 };
 
-#if defined(ATV_HAS_EVALUATE) && defined(ATV_HAS_NEIGHBOR)                     \
-    && defined(ATV_HAS_POTENTIALS)
-void bind_nl(ATV::cuda::Evaluate& eval, ATV::cuda::NeighborList& nl) {
+#if defined(ATV_HAS_EVALUATE) && defined(ATV_HAS_NEIGHBOR) && defined(ATV_HAS_POTENTIALS)
+void bind_nl(ATV::cuda::Evaluate& eval, ATV::cuda::NeighborList& nl)
+{
     eval.on(ATV::evaluate::Phase::evaluate).add_ref(nl, -10);
 }
 #endif
@@ -292,7 +303,8 @@ void bind_nl(ATV::cuda::Evaluate& eval, ATV::cuda::NeighborList& nl) {
 
 // ── build ───────────────────────────────────────────────────────────────────
 
-TEST(Driver, BuildRetainsMountsAndRecompilesSamePlan) {
+TEST(Driver, BuildRetainsMountsAndRecompilesSamePlan)
+{
     ATV::cuda::Evaluate eval;
     LiveProbe a;
     LiveProbe b;
@@ -308,48 +320,51 @@ TEST(Driver, BuildRetainsMountsAndRecompilesSamePlan) {
     eval.build();
     const auto& second = eval.plan();
     ASSERT_EQ(first.slots.size(), second.slots.size());
-    for (std::size_t s = 0; s < first.slots.size(); ++s) {
+    for (std::size_t s = 0; s < first.slots.size(); ++s)
+    {
         ASSERT_EQ(first.slots[s].ops.size(), second.slots[s].ops.size());
         for (std::size_t o = 0; o < first.slots[s].ops.size(); ++o)
-            EXPECT_EQ(first.slots[s].ops[o].component,
-                      second.slots[s].ops[o].component);
+            EXPECT_EQ(first.slots[s].ops[o].component, second.slots[s].ops[o].component);
     }
 }
 
-#if defined(ATV_HAS_EVALUATE) && defined(ATV_HAS_NEIGHBOR)                     \
-    && defined(ATV_HAS_POTENTIALS)
-TEST(Driver, BuildRejectsUnpairedLongRangeHalf) {
+#if defined(ATV_HAS_EVALUATE) && defined(ATV_HAS_NEIGHBOR) && defined(ATV_HAS_POTENTIALS)
+TEST(Driver, BuildRejectsUnpairedLongRangeHalf)
+{
     {
         ATV::cuda::Evaluate eval;
         ATV::cuda::NeighborList nl{9.0};
         ATV::cuda::CoulLong real(/*alpha=*/0.3, /*cutoff=*/9.0);
         bind_nl(eval, nl);
         eval.on(ATV::evaluate::Phase::evaluate).add_ref(real);
-        try {
+        try
+        {
             eval.build();
             FAIL() << "expected missing reciprocal partner";
-        } catch (const std::runtime_error& e) {
-            EXPECT_NE(std::string(e.what()).find("reciprocal-space partner"),
-                      std::string::npos)
-                << e.what();
+        }
+        catch (const std::runtime_error& e)
+        {
+            EXPECT_NE(std::string(e.what()).find("reciprocal-space partner"), std::string::npos) << e.what();
         }
     }
     {
         ATV::cuda::Evaluate eval;
         ATV::cuda::KSpaceEwald rec(/*alpha=*/0.3);
         eval.on(ATV::evaluate::Phase::evaluate).add_ref(rec);
-        try {
+        try
+        {
             eval.build();
             FAIL() << "expected missing real-space partner";
-        } catch (const std::runtime_error& e) {
-            EXPECT_NE(std::string(e.what()).find("real-space partner"),
-                      std::string::npos)
-                << e.what();
+        }
+        catch (const std::runtime_error& e)
+        {
+            EXPECT_NE(std::string(e.what()).find("real-space partner"), std::string::npos) << e.what();
         }
     }
 }
 
-TEST(Driver, BuildAcceptsMatchedLongRangePair) {
+TEST(Driver, BuildAcceptsMatchedLongRangePair)
+{
     ATV::cuda::Evaluate eval;
     ATV::cuda::NeighborList nl{9.0};
     ATV::cuda::CoulLong real(/*alpha=*/0.3, /*cutoff=*/9.0);
@@ -360,7 +375,8 @@ TEST(Driver, BuildAcceptsMatchedLongRangePair) {
     EXPECT_NO_THROW(eval.build());
 }
 
-TEST(Driver, BuildRejectsLongRangeAlphaMismatch) {
+TEST(Driver, BuildRejectsLongRangeAlphaMismatch)
+{
     ATV::cuda::Evaluate eval;
     ATV::cuda::NeighborList nl{9.0};
     ATV::cuda::CoulLong real(/*alpha=*/0.3, /*cutoff=*/9.0);
@@ -368,20 +384,22 @@ TEST(Driver, BuildRejectsLongRangeAlphaMismatch) {
     bind_nl(eval, nl);
     eval.on(ATV::evaluate::Phase::evaluate).add_ref(real);
     eval.on(ATV::evaluate::Phase::evaluate).add_ref(rec);
-    try {
+    try
+    {
         eval.build();
         FAIL() << "expected alpha mismatch";
-    } catch (const std::runtime_error& e) {
-        EXPECT_NE(std::string(e.what()).find("alpha mismatch"),
-                  std::string::npos)
-            << e.what();
+    }
+    catch (const std::runtime_error& e)
+    {
+        EXPECT_NE(std::string(e.what()).find("alpha mismatch"), std::string::npos) << e.what();
     }
 }
 #endif
 
 // ── require_* (run by the presets' validate_components at build) ───────────
 
-TEST(Driver, RequireEnergyOrForceAcceptsPotentialOrProbeOnlySource) {
+TEST(Driver, RequireEnergyOrForceAcceptsPotentialOrProbeOnlySource)
+{
     {
         ATV::cuda::Evaluate eval;
         StubProbeEnergy energy;
@@ -404,37 +422,42 @@ TEST(Driver, RequireEnergyOrForceAcceptsPotentialOrProbeOnlySource) {
     }
 }
 
-TEST(Driver, RequireEnergyOrForceAcceptsHfTaggedNode) {
+TEST(Driver, RequireEnergyOrForceAcceptsHfTaggedNode)
+{
     ATV::cuda::Evaluate eval;
     StubHFMethod hf;
     eval.on(ATV::evaluate::Phase::evaluate).add_ref(hf);
     EXPECT_NO_THROW(eval.build());
 }
 
-TEST(Driver, RequireEnergyOrForceRejectsBareComponent) {
+TEST(Driver, RequireEnergyOrForceRejectsBareComponent)
+{
     {
         ATV::cuda::Evaluate eval;
         StubBareInfra bare;
         eval.on(ATV::evaluate::Phase::evaluate).add_ref(bare);
-        try {
+        try
+        {
             eval.build();
             FAIL() << "expected missing energy or force source";
-        } catch (const std::runtime_error& e) {
-            EXPECT_NE(std::string(e.what()).find("energy or force source"),
-                      std::string::npos)
-                << e.what();
+        }
+        catch (const std::runtime_error& e)
+        {
+            EXPECT_NE(std::string(e.what()).find("energy or force source"), std::string::npos) << e.what();
         }
     }
     {
         ATV::cuda::Evaluate eval;
         StubImmutableInfra infra;
         eval.on(ATV::evaluate::Phase::prepare).add_ref(infra);
-        try {
+        try
+        {
             eval.build();
             FAIL() << "expected throw — Evaluate missing Evaluator";
-        } catch (const std::runtime_error& ex) {
-            EXPECT_TRUE(message_mentions(ex, "energy or force source"))
-                << ex.what();
+        }
+        catch (const std::runtime_error& ex)
+        {
+            EXPECT_TRUE(message_mentions(ex, "energy or force source")) << ex.what();
         }
     }
     {
@@ -443,18 +466,20 @@ TEST(Driver, RequireEnergyOrForceRejectsBareComponent) {
         StubImmutableInfra infra;
         opt_driver.on(ATV::minimizer::Phase::search_direction).add_ref(opt);
         opt_driver.on(ATV::minimizer::Phase::end_of_step).add_ref(infra);
-        try {
+        try
+        {
             opt_driver.build();
-            FAIL()
-                << "expected throw — Minimize missing Energy/Force evaluator";
-        } catch (const std::runtime_error& e) {
-            EXPECT_TRUE(message_mentions(e, "energy or force source"))
-                << e.what();
+            FAIL() << "expected throw — Minimize missing Energy/Force evaluator";
+        }
+        catch (const std::runtime_error& e)
+        {
+            EXPECT_TRUE(message_mentions(e, "energy or force source")) << e.what();
         }
     }
 }
 
-TEST(Driver, RequireForceAcceptsPotentialOrProbeOnlyForce) {
+TEST(Driver, RequireForceAcceptsPotentialOrProbeOnlyForce)
+{
     {
         ATV::cuda::md::MD md;
         StubIntegrator integ;
@@ -473,87 +498,101 @@ TEST(Driver, RequireForceAcceptsPotentialOrProbeOnlyForce) {
     }
 }
 
-TEST(Driver, RequireForceRejectsSourceWithoutForce) {
+TEST(Driver, RequireForceRejectsSourceWithoutForce)
+{
     {
         ATV::cuda::md::MD md;
         StubIntegrator integ;
         StubProbeEnergy energy;
         md.on(ATV::md::Phase::initial_integrate).add_ref(integ);
         md.on(ATV::md::Phase::force).add_ref(energy);
-        try {
+        try
+        {
             md.build();
             FAIL() << "expected missing force source";
-        } catch (const std::runtime_error& e) {
-            EXPECT_NE(std::string(e.what()).find("force source"),
-                      std::string::npos)
-                << e.what();
+        }
+        catch (const std::runtime_error& e)
+        {
+            EXPECT_NE(std::string(e.what()).find("force source"), std::string::npos) << e.what();
         }
     }
     {
         ATV::cuda::md::MD md;
         VelocityVerletIntegrator integ;
-        StubImmutableInfra
-            bare; // non-force component: MD still needs a Potential/HF
+        StubImmutableInfra bare; // non-force component: MD still needs a Potential/HF
         md.on(ATV::md::Phase::initial_integrate).add_ref(integ);
         md.on(ATV::md::Phase::force).add_ref(bare);
-        try {
+        try
+        {
             md.build();
             FAIL() << "expected throw — MD missing Force-capable evaluator";
-        } catch (const std::runtime_error& e) {
+        }
+        catch (const std::runtime_error& e)
+        {
             EXPECT_TRUE(message_mentions(e, "force source")) << e.what();
         }
     }
 }
 
-TEST(Driver, RequireIntegratorRejectsDriverWithoutIntegrator) {
+TEST(Driver, RequireIntegratorRejectsDriverWithoutIntegrator)
+{
     {
         ATV::cuda::md::MD md;
         StubProbeForce force;
         md.on(ATV::md::Phase::force).add_ref(force);
-        try {
+        try
+        {
             md.build();
             FAIL();
-        } catch (const std::runtime_error& e) {
-            EXPECT_NE(std::string(e.what()).find("Integrator"),
-                      std::string::npos)
-                << e.what();
+        }
+        catch (const std::runtime_error& e)
+        {
+            EXPECT_NE(std::string(e.what()).find("Integrator"), std::string::npos) << e.what();
         }
     }
     {
         ATV::cuda::md::MD md;
         StubForceEvaluator force;
         md.on(ATV::md::Phase::force).add_ref(force);
-        try {
+        try
+        {
             md.build();
             FAIL() << "expected throw — MD missing Integrator";
-        } catch (const std::runtime_error& e) {
+        }
+        catch (const std::runtime_error& e)
+        {
             EXPECT_TRUE(message_mentions(e, "Integrator")) << e.what();
         }
     }
 }
 
-TEST(Driver, RequireOptimizerRejectsDriverWithoutOptimizer) {
+TEST(Driver, RequireOptimizerRejectsDriverWithoutOptimizer)
+{
     {
         ATV::cuda::minimizer::Minimize opt;
         StubProbeEnergy energy;
         opt.on(ATV::minimizer::Phase::force).add_ref(energy);
-        try {
+        try
+        {
             opt.build();
             FAIL();
-        } catch (const std::runtime_error& e) {
-            EXPECT_NE(std::string(e.what()).find("Optimizer"),
-                      std::string::npos)
-                << e.what();
+        }
+        catch (const std::runtime_error& e)
+        {
+            EXPECT_NE(std::string(e.what()).find("Optimizer"), std::string::npos) << e.what();
         }
     }
     {
         ATV::cuda::minimizer::Minimize opt;
         StubForceEvaluator force;
         opt.on(ATV::minimizer::Phase::force).add_ref(force);
-        try {
+        try
+        {
             opt.build();
             FAIL() << "expected throw — Minimize missing Optimizer";
-        } catch (const std::runtime_error& e) {
+        }
+        catch (const std::runtime_error& e)
+        {
             EXPECT_TRUE(message_mentions(e, "Optimizer")) << e.what();
         }
     }
@@ -564,43 +603,53 @@ TEST(Driver, RequireOptimizerRejectsDriverWithoutOptimizer) {
 // bindings are rejected when they arrive through `set_observer`.
 
 #ifdef ATV_HAS_HF
-TEST(Driver, SetEvaluatorAcceptsNestedElectronicMethod) {
+TEST(Driver, SetEvaluatorAcceptsNestedElectronicMethod)
+{
     ATV::cuda::md::MD md;
-    EXPECT_NO_THROW(
-        md.set_evaluator(ATV::cuda::scf::RHF{cpu::scf::BasisSet::STO3G}));
+    EXPECT_NO_THROW(md.set_evaluator(ATV::cuda::scf::RHF{cpu::scf::BasisSet::STO3G}));
 }
 #endif
 
-TEST(Driver, SetObserverRejectsForeignKindBindings) {
+TEST(Driver, SetObserverRejectsForeignKindBindings)
+{
     {
         ATV::cuda::Evaluate ev;
-        try {
+        try
+        {
             ev.set_observer(ATV::cuda::md::VelocityVerlet{0.01});
             FAIL() << "expected throw — MD-kind default bindings registered "
                       "into a cuda::Evaluate driver";
-        } catch (const std::runtime_error& e) {
+        }
+        catch (const std::runtime_error& e)
+        {
             EXPECT_TRUE(message_mentions(e, "MD")) << e.what();
             EXPECT_TRUE(message_mentions(e, "Evaluate")) << e.what();
         }
     }
     {
         ATV::cuda::minimizer::Minimize opt;
-        try {
+        try
+        {
             opt.set_observer(ATV::cuda::md::VelocityVerlet{0.01});
             FAIL() << "expected throw — MD-kind default bindings registered "
                       "into a cuda::Minimize driver";
-        } catch (const std::runtime_error& e) {
+        }
+        catch (const std::runtime_error& e)
+        {
             EXPECT_TRUE(message_mentions(e, "MD")) << e.what();
             EXPECT_TRUE(message_mentions(e, "Minimizer")) << e.what();
         }
     }
     {
         ATV::cuda::md::MD md;
-        try {
+        try
+        {
             md.set_observer(EvaluateKindProbe{});
             FAIL() << "expected throw — Evaluate-kind default bindings "
                       "registered into an MD driver";
-        } catch (const std::runtime_error& e) {
+        }
+        catch (const std::runtime_error& e)
+        {
             EXPECT_TRUE(message_mentions(e, "Evaluate")) << e.what();
             EXPECT_TRUE(message_mentions(e, "MD")) << e.what();
         }
@@ -609,7 +658,8 @@ TEST(Driver, SetObserverRejectsForeignKindBindings) {
 
 // ── Criteria: add_criterion / poll_criteria_ ────────────────────────────────
 
-TEST(Driver, AddCriterionRefBuildsAndDestroysOnceAcrossPhases) {
+TEST(Driver, AddCriterionRefBuildsAndDestroysOnceAcrossPhases)
+{
     CriterionDriver driver;
     CountedCriterion criterion;
     driver.add_criterion_ref(criterion);
@@ -627,7 +677,8 @@ TEST(Driver, AddCriterionRefBuildsAndDestroysOnceAcrossPhases) {
     EXPECT_TRUE(driver.plan().components().empty());
 }
 
-TEST(Driver, PollCriteriaRequiresEveryConvergenceCriterion) {
+TEST(Driver, PollCriteriaRequiresEveryConvergenceCriterion)
+{
     CriterionDriver p;
     p.add_criterion(Requirement{Verdict::Converged});
     p.add_criterion(Requirement{Verdict::Continue});
@@ -635,14 +686,16 @@ TEST(Driver, PollCriteriaRequiresEveryConvergenceCriterion) {
     EXPECT_FALSE(p.converged());
 }
 
-TEST(Driver, PollCriteriaIgnoresContinuingGuardForSuccess) {
+TEST(Driver, PollCriteriaIgnoresContinuingGuardForSuccess)
+{
     CriterionDriver p;
     p.add_criterion(Requirement{Verdict::Converged});
     p.add_criterion(cuda::StopOnNaN{});
     EXPECT_EQ(p.poll(), Verdict::Converged);
 }
 
-TEST(Driver, PollCriteriaLetsStopOverrideConverged) {
+TEST(Driver, PollCriteriaLetsStopOverrideConverged)
+{
     CriterionDriver p;
     p.add_criterion(Requirement{Verdict::Converged});
     p.add_criterion(Requirement{Verdict::Stop});
@@ -650,19 +703,22 @@ TEST(Driver, PollCriteriaLetsStopOverrideConverged) {
     EXPECT_FALSE(p.converged());
 }
 
-TEST(Driver, PollCriteriaRejectsConvergedFromGuard) {
+TEST(Driver, PollCriteriaRejectsConvergedFromGuard)
+{
     CriterionDriver p;
     p.add_criterion(BadGuard{});
     EXPECT_THROW(p.poll(), std::logic_error);
 }
 
-TEST(Driver, PollCriteriaDoesNotConvergeWithoutConvergenceCriterion) {
+TEST(Driver, PollCriteriaDoesNotConvergeWithoutConvergenceCriterion)
+{
     CriterionDriver p;
     p.add_criterion(cuda::StopOnNaN{});
     EXPECT_EQ(p.poll(), Verdict::Continue);
 }
 
-TEST(Driver, PollCriteriaRejectsStructuralMutation) {
+TEST(Driver, PollCriteriaRejectsStructuralMutation)
+{
     CriterionDriver driver;
     driver.add_criterion(MutatingCriterion{driver});
     EXPECT_THROW(driver.poll(), std::logic_error);
@@ -671,7 +727,8 @@ TEST(Driver, PollCriteriaRejectsStructuralMutation) {
 
 // ── unfix ───────────────────────────────────────────────────────────────────
 
-TEST(Driver, UnfixUnmountsComponent) {
+TEST(Driver, UnfixUnmountsComponent)
+{
     ATV::cuda::md::MD md;
     StubIntegrator integ;
     StubProbeForce force;
@@ -685,7 +742,8 @@ TEST(Driver, UnfixUnmountsComponent) {
     EXPECT_FALSE(md.is_mounted(ATV::PluginIdentity{&obs}));
 }
 
-TEST(Driver, UnfixLeavesComponentRemountable) {
+TEST(Driver, UnfixLeavesComponentRemountable)
+{
     ATV::cuda::md::MD md;
     StubIntegrator integ;
     StubProbeForce force;
@@ -700,43 +758,48 @@ TEST(Driver, UnfixLeavesComponentRemountable) {
     EXPECT_TRUE(md.is_mounted(ATV::PluginIdentity{&obs}));
 }
 
-TEST(Driver, UnfixRejectsUnknownName) {
+TEST(Driver, UnfixRejectsUnknownName)
+{
     ATV::cuda::md::MD md;
     StubIntegrator integ;
     StubProbeForce force;
     md.on(ATV::md::Phase::initial_integrate).add_ref(integ);
     md.on(ATV::md::Phase::force).add_ref(force);
     md.build();
-    try {
+    try
+    {
         md.unfix("no_such_plugin");
         FAIL() << "expected unknown-name how-to";
-    } catch (const std::runtime_error& e) {
-        EXPECT_NE(std::string(e.what()).find("no plugin named"),
-                  std::string::npos)
-            << e.what();
-        EXPECT_NE(std::string(e.what()).find("mounted:"), std::string::npos)
-            << e.what();
+    }
+    catch (const std::runtime_error& e)
+    {
+        EXPECT_NE(std::string(e.what()).find("no plugin named"), std::string::npos) << e.what();
+        EXPECT_NE(std::string(e.what()).find("mounted:"), std::string::npos) << e.what();
     }
 }
 
-TEST(Driver, UnfixRejectsRemovingLastForceSource) {
+TEST(Driver, UnfixRejectsRemovingLastForceSource)
+{
     ATV::cuda::md::MD md;
     StubIntegrator integ;
     StubProbeForce force;
     md.on(ATV::md::Phase::initial_integrate).add_ref(integ);
     md.on(ATV::md::Phase::force).add_ref(force);
     md.build();
-    try {
+    try
+    {
         md.unfix("stub_probe_force");
         FAIL() << "expected missing force source";
-    } catch (const std::runtime_error& e) {
-        EXPECT_NE(std::string(e.what()).find("force source"), std::string::npos)
-            << e.what();
+    }
+    catch (const std::runtime_error& e)
+    {
+        EXPECT_NE(std::string(e.what()).find("force source"), std::string::npos) << e.what();
     }
     EXPECT_FALSE(md.is_mounted(ATV::PluginIdentity{&force}));
 }
 
-TEST(Driver, UnfixRemovesCriterionBeforeBuild) {
+TEST(Driver, UnfixRemovesCriterionBeforeBuild)
+{
     CriterionDriver driver;
     driver.add_criterion(cuda::StopOnNaN{});
     driver.unfix("stop_on_nan");
@@ -746,14 +809,14 @@ TEST(Driver, UnfixRemovesCriterionBeforeBuild) {
 
 // ── Borrowed execution of a nested CUDA driver ──────────────────────────────
 
-TEST(Driver, BuildBorrowedSharesParentLifecycleAndSchedule) {
+TEST(Driver, BuildBorrowedSharesParentLifecycleAndSchedule)
+{
     BorrowedProbe shared("shared"), periodic("periodic"), added("added");
     periodic.every = 2;
     BorrowedNode child;
     child.on(evaluate::Phase::evaluate).add_ref(shared);
     child.on(evaluate::Phase::evaluate).add_ref(periodic);
-    auto slot = backend_traits<cuda::device_tag>::nested_slot(
-        std::unique_ptr<BorrowedNode>{}, &child, 1, false, false);
+    auto slot = backend_traits<cuda::device_tag>::nested_slot(std::unique_ptr<BorrowedNode>{}, &child, 1, false, false);
     Session session;
     auto& backend = session.backend;
     Plan<cuda::Component> parent;
@@ -787,15 +850,15 @@ TEST(Driver, BuildBorrowedSharesParentLifecycleAndSchedule) {
     EXPECT_EQ(added.launches, 1);
     child.unfix("added");
     EXPECT_EQ(added.destroys, 1);
-    backend
-        .destroy_components(); // Reentrant child release through the same ledger.
+    backend.destroy_components(); // Reentrant child release through the same ledger.
     EXPECT_EQ(shared.destroys, 1);
     EXPECT_EQ(periodic.destroys, 1);
     EXPECT_EQ(added.destroys, 1);
     EXPECT_NO_THROW(child.destroy_on(backend.context(), backend.frame()));
 }
 
-TEST(Driver, BuildBorrowedRollsBackFailedBatchAndRetries) {
+TEST(Driver, BuildBorrowedRollsBackFailedBatchAndRetries)
+{
     BorrowedProbe stable("stable"), first("first"), failing("failing");
     BorrowedNode child;
     child.on(evaluate::Phase::evaluate).add_ref(stable);
@@ -828,7 +891,8 @@ TEST(Driver, BuildBorrowedRollsBackFailedBatchAndRetries) {
     EXPECT_EQ(failing.destroys, 2);
 }
 
-TEST(Driver, BuildBorrowedBindsDriverToOneParent) {
+TEST(Driver, BuildBorrowedBindsDriverToOneParent)
+{
     BorrowedProbe probe("probe");
     BorrowedNode child;
     child.on(evaluate::Phase::evaluate).add_ref(probe);
@@ -840,15 +904,13 @@ TEST(Driver, BuildBorrowedBindsDriverToOneParent) {
     child.build_on(ctx, frame);
     EXPECT_THROW({ BorrowedNode moved(std::move(child)); }, std::logic_error);
     Session other;
-    EXPECT_THROW(child.build_on(other.backend.context(), other.backend.frame()),
-                 std::logic_error);
-    EXPECT_THROW(
-        child.destroy_on(other.backend.context(), other.backend.frame()),
-        std::logic_error);
+    EXPECT_THROW(child.build_on(other.backend.context(), other.backend.frame()), std::logic_error);
+    EXPECT_THROW(child.destroy_on(other.backend.context(), other.backend.frame()), std::logic_error);
     child.destroy_on(ctx, frame);
 }
 
-TEST(Driver, StepBorrowedRestoresMutationLockAfterException) {
+TEST(Driver, StepBorrowedRestoresMutationLockAfterException)
+{
     BorrowedProbe probe("probe"), added("added");
     BorrowedNode child;
     child.on(evaluate::Phase::evaluate).add_ref(probe);
@@ -858,8 +920,7 @@ TEST(Driver, StepBorrowedRestoresMutationLockAfterException) {
     child.build_on(ctx, frame);
     probe.callback = [&] {
         EXPECT_THROW(child.unfix("probe"), std::runtime_error);
-        EXPECT_THROW(child.on(evaluate::Phase::evaluate).add_ref(added),
-                     std::logic_error);
+        EXPECT_THROW(child.on(evaluate::Phase::evaluate).add_ref(added), std::logic_error);
     };
     probe.fail_launch = true;
     EXPECT_THROW(child.run_nested_erased(ctx, frame, 1), std::runtime_error);

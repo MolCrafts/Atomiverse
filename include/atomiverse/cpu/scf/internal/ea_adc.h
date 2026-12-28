@@ -3,10 +3,12 @@
 #include "atomiverse/cpu/scf/adc.h"
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV::cpu::scf::internal {
+namespace ATV::cpu::scf::internal
+{
 
 /// Strict EA operator and transition moments in orthonormal coordinates.
-class EaAdc {
+class EaAdc
+{
   public:
     using Matrix = xt::xtensor<double, 2>;
     using Tensor = xt::xtensor<double, 4>;

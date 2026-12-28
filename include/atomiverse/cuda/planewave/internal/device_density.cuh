@@ -57,13 +57,18 @@
 #include <stdexcept>
 #include <vector>
 
-namespace ATV {
-namespace cuda {
-namespace pw {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace pw
+{
+namespace internal
+{
 
 /// @brief Which device G-sphere array a diagnostic readback should fetch.
-enum class GField {
+enum class GField
+{
     rho,       ///< ρ(G) [Bohr⁻³]
     v_hartree, ///< V_H(G) [Hartree]
     v_xc,      ///< V_xc(G) [Hartree]
@@ -73,17 +78,20 @@ enum class GField {
 
 // Borrowed immutable spin fields. Valid only while this density owner and its
 // stream remain live; no transfer or allocation occurs when obtaining the view.
-struct SpinDensityDeviceView {
+struct SpinDensityDeviceView
+{
     const cufftDoubleComplex* rho[2];
     int count;
     cudaStream_t stream;
 };
 
 /// @brief Device-resident density-side buffers and stages of one PW SCF run.
-class DeviceDensity {
+class DeviceDensity
+{
   public:
     /// @brief Per-iteration scalars produced by the device reductions.
-    struct IterationScalars {
+    struct IterationScalars
+    {
         double e_xc = 0;     ///< E_xc = Σ_r ρ ε_xc dV [Hartree].
         double e_h = 0;      ///< Ω Σ_G ½ Re[ρ*(G) V_H(G)] [Hartree].
         double e_xc_int = 0; ///< Ω Σ_G Re[ρ*(G) V_xc(G)] [Hartree].
@@ -115,11 +123,9 @@ class DeviceDensity {
     /// @throws std::invalid_argument if `pulay_depth < 1`, the problem has
     ///         an empty G-sphere / FFT grid, or `xc` has no device kernel.
     /// @throws std::runtime_error on any CUDA / cuFFT / cuBLAS failure.
-    DeviceDensity(cpu::pw::internal::PWGridView grid,
-                  std::span<const std::complex<AccReal>> initial_density,
-                  double mix_beta, int pulay_depth, cpu::xc::XCType xc,
-                  bool spin_polarized = false, int n_alpha = 0, int n_beta = 0,
-                  int n_elec = 0, cudaStream_t borrowed_stream = nullptr);
+    DeviceDensity(cpu::pw::internal::PWGridView grid, std::span<const std::complex<AccReal>> initial_density,
+                  double mix_beta, int pulay_depth, cpu::xc::XCType xc, bool spin_polarized = false, int n_alpha = 0,
+                  int n_beta = 0, int n_elec = 0, cudaStream_t borrowed_stream = nullptr);
     ~DeviceDensity();
     /// @brief Whether `reset` can load this problem into the live buffers.
     /// @param grid Assembled problem.
@@ -127,18 +133,15 @@ class DeviceDensity {
     /// @param xc Functional.
     /// @param spin_polarized Collinear channels.
     /// @param stream Execution stream the caller will use.
-    bool fits(const cpu::pw::internal::PWGridView& grid, int pulay_depth,
-              cpu::xc::XCType xc, bool spin_polarized,
+    bool fits(const cpu::pw::internal::PWGridView& grid, int pulay_depth, cpu::xc::XCType xc, bool spin_polarized,
               cudaStream_t stream) const;
     /// @brief Load another problem of the same shape: uploads the sphere, the
     ///        local potential, the core and the density seed and forgets the
     ///        mixing history. Allocates nothing. Parameters are those of the
     ///        constructor. Waits for the stream once; call it outside the SCF.
     /// @throws std::invalid_argument if the shape differs (see `fits`).
-    void reset(cpu::pw::internal::PWGridView grid,
-               std::span<const std::complex<AccReal>> initial_density,
-               double mix_beta, int n_alpha = 0, int n_beta = 0,
-               int n_elec = 0);
+    void reset(cpu::pw::internal::PWGridView grid, std::span<const std::complex<AccReal>> initial_density,
+               double mix_beta, int n_alpha = 0, int n_beta = 0, int n_elec = 0);
     DeviceDensity(const DeviceDensity&) = delete;
     DeviceDensity& operator=(const DeviceDensity&) = delete;
 
@@ -166,7 +169,8 @@ class DeviceDensity {
     void exchange_correlation_spin();
 
     /// @brief Final-state XC fields of a nonlinear core correction.
-    struct CoreXc {
+    struct CoreXc
+    {
         /// XC input ρ_σ + ρ_c/2 per channel (restricted: [0] = ρ + ρ_c,
         /// [1] null); valid until the next XC call on this object.
         const cufftDoubleComplex* density[2];
@@ -183,8 +187,7 @@ class DeviceDensity {
     /// @return Augmented densities and the potential on the device.
     /// @throws std::invalid_argument without a core density or for a spin
     ///         shape that does not match this object.
-    CoreXc core_exchange_correlation(const cufftDoubleComplex* up,
-                                     const cufftDoubleComplex* down);
+    CoreXc core_exchange_correlation(const cufftDoubleComplex* up, const cufftDoubleComplex* down);
 
     /// @brief Whether a nonlinear core correction is loaded.
     /// @return true when the constructor received a core density.
@@ -259,7 +262,8 @@ class DeviceDensity {
 
     /// @brief True when this object was constructed for collinear UKS.
     bool spin_polarized() const { return spin_; }
-    SpinDensityDeviceView spin_density_device_view() const {
+    SpinDensityDeviceView spin_density_device_view() const
+    {
         if (!spin_)
             throw std::logic_error("spin density view requested from RKS");
         return {{d_rho_spin_G_[0], d_rho_spin_G_[1]}, ng0_, stream_};
@@ -337,8 +341,7 @@ class DeviceDensity {
     /// @param nr0    Length of each host buffer.
     /// @param scale  Volume remap Ω₀/Ω (dimensionless).
     /// @throws std::invalid_argument if not a spin density object.
-    void load_rho_spin_r_scaled(const double* rho_a0, const double* rho_b0,
-                                int nr0, double scale);
+    void load_rho_spin_r_scaled(const double* rho_a0, const double* rho_b0, int nr0, double scale);
 
     /// @brief Non-default CUDA stream every density stage executes on.
     ///
@@ -352,8 +355,7 @@ class DeviceDensity {
     /// @brief XC input of one channel: @p valence itself, or valence plus
     ///        the core weight (1 restricted, ½ per spin channel) packed
     ///        into the channel's core scratch.
-    const cufftDoubleComplex* xc_input(const cufftDoubleComplex* valence,
-                                       int channel);
+    const cufftDoubleComplex* xc_input(const cufftDoubleComplex* valence, int channel);
     void restricted_xc(const cufftDoubleComplex* valence);
     void spin_xc(const cufftDoubleComplex* up, const cufftDoubleComplex* down);
     /// @brief Real-space Cartesian gradients of one density.
@@ -367,9 +369,7 @@ class DeviceDensity {
     /// @param potential Output V_xc(G) on the density sphere (ng0 entries).
     void project_gga(double* fields, cufftDoubleComplex* potential);
     void prepare_spin_mix();
-    void mix_density(int iter, cufftDoubleComplex* output,
-                     const cufftDoubleComplex* input, int count,
-                     const int* step);
+    void mix_density(int iter, cufftDoubleComplex* output, const cufftDoubleComplex* input, int count, const int* step);
 
     int ng0_ = 0, nr_ = 0, nc_ = 0;
     int depth_ = 0;
@@ -408,8 +408,7 @@ class DeviceDensity {
     cufftDoubleComplex* d_V_xc_spin_G_[2] = {nullptr, nullptr};
     double* d_rho_spin_r_[2] = {nullptr, nullptr};
     double* d_V_xc_spin_r_[2] = {nullptr, nullptr};
-    cufftDoubleComplex* d_spin_residual_ =
-        nullptr; ///< 2*ng0_ deltas/output scratch.
+    cufftDoubleComplex* d_spin_residual_ = nullptr; ///< 2*ng0_ deltas/output scratch.
 
     // Pulay history ring (depth_ × (spin_ ? 2 : 1) × ng0_) + Gram / coefficients
     cufftDoubleComplex* d_res_hist_ = nullptr;
@@ -434,23 +433,22 @@ class DeviceDensity {
     // point kernel overwrites with the fluxes, then the local v_ρ. Restricted
     // PBE-family XC uses the α (unsigned) set only; collinear spin-GGA also
     // allocates the β (dn) set.
-    double* d_gx_ = nullptr;     ///< Cartesian G_x per sphere entry [1/Bohr].
-    double* d_gy_ = nullptr;     ///< Cartesian G_y per sphere entry [1/Bohr].
-    double* d_gz_ = nullptr;     ///< Cartesian G_z per sphere entry [1/Bohr].
-    int* d_xc_offset_ = nullptr; ///< Half-spectrum slot per sphere entry;
-                                 ///< ~index marks a conjugated (h < 0) entry.
+    double* d_gx_ = nullptr;        ///< Cartesian G_x per sphere entry [1/Bohr].
+    double* d_gy_ = nullptr;        ///< Cartesian G_y per sphere entry [1/Bohr].
+    double* d_gz_ = nullptr;        ///< Cartesian G_z per sphere entry [1/Bohr].
+    int* d_xc_offset_ = nullptr;    ///< Half-spectrum slot per sphere entry;
+                                    ///< ~index marks a conjugated (h < 0) entry.
     cufftHandle gradient_plan_ = 0; ///< Batched c2r of three gradients.
     cufftHandle flux_plan_ = 0;     ///< Batched r2c of three fluxes and v_ρ.
     double* d_grad_r_ = nullptr;    ///< Four nr planes, α or unsigned density.
     double* d_grad_dn_r_ = nullptr; ///< Four nr planes, β density (spin GGA).
 
     // Reduction scratch and outputs
-    double* d_partials_ = nullptr;    ///< 4 × kReduceBlocks stage-1 partials.
-    double* d_xc_partials_ = nullptr; ///< kXcEnergyPartials for xc_energy.
-    cufftDoubleComplex* d_spin_input_ =
-        nullptr;                  ///< Packed immutable spin input.
-    double* d_scalars_ = nullptr; ///< 5 doubles: E_xc, e_h, e_xc_int,
-                                  ///< e_loc, resid.
+    double* d_partials_ = nullptr;               ///< 4 × kReduceBlocks stage-1 partials.
+    double* d_xc_partials_ = nullptr;            ///< kXcEnergyPartials for xc_energy.
+    cufftDoubleComplex* d_spin_input_ = nullptr; ///< Packed immutable spin input.
+    double* d_scalars_ = nullptr;                ///< 5 doubles: E_xc, e_h, e_xc_int,
+                                                 ///< e_loc, resid.
 };
 
 } // namespace internal

@@ -27,22 +27,28 @@
 #include "atomiverse/cpu/communication/comm.h"
 #include "atomiverse/cpu/communication/halo.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-namespace communication {
+namespace communication
+{
 class DomainRuntime;
 }
 
-namespace comm {
+namespace comm
+{
 
-namespace detail {
+namespace detail
+{
 struct CommBuffers;
 } // namespace detail
 
 /// @brief Brick-decomposition communicator. Private `Halo`; MPI in the four
 ///        methods lives in `comm_brick.cpp` once.
-class CommBrick : public Comm {
+class CommBrick : public Comm
+{
     friend class communication::DomainRuntime;
 
   public:

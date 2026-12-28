@@ -20,17 +20,19 @@
 #include "atomiverse/cpu/gpw/internal/collocate.h"   // UniformGrid
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h" // PoissonResult
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief Solve the isolated (non-periodic) Poisson equation for the Hartree
 ///        potential via the Martyna–Tuckerman kernel.
 /// @param grid Uniform orthorhombic grid with vacuum padding on every axis.
 /// @param rho_r Density on the grid, length grid.npts().
 /// @return Open-boundary Hartree potential V(r) and energy 0.5 Σ_g w ρ_g V_g.
-PoissonResult solve_poisson_mt(const UniformGrid& grid,
-                               const std::vector<double>& rho_r);
+PoissonResult solve_poisson_mt(const UniformGrid& grid, const std::vector<double>& rho_r);
 
 } // namespace gpw
 } // namespace cpu

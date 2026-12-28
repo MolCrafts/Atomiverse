@@ -8,13 +8,16 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Per-type K(θ−θ₀)² + Kub(rᵢₖ−r₀)² on Frame angles.
 /// Both springs include the conventional half factor in their coefficients.
 /// The two minimum-image legs define the endpoint separation.
-class AngleCharmm : public Potential {
+class AngleCharmm : public Potential
+{
   public:
     /// @brief Specify equally sized finite tables indexed from zero.
     /// @param K Bend stiffness [energy/rad²].
@@ -22,8 +25,7 @@ class AngleCharmm : public Potential {
     /// @param Kub Endpoint stiffness [energy/length²].
     /// @param r0 Equilibrium endpoint distance [length].
     /// @throws std::invalid_argument for invalid or empty tables.
-    AngleCharmm(std::vector<double> K, std::vector<double> theta0,
-                std::vector<double> Kub, std::vector<double> r0);
+    AngleCharmm(std::vector<double> K, std::vector<double> theta0, std::vector<double> Kub, std::vector<double> r0);
     /// @brief Read the per-type bend stiffnesses.
     /// @return Coefficients in energy/rad².
     const std::vector<double>& K() const { return K_; }
@@ -49,14 +51,10 @@ class AngleCharmm : public Potential {
 
     /// @brief Report angle work as bonded interactions.
     /// @return The bonded profiling category.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::bond;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief Select the angle level for rRESPA.
     /// @return The angle force term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::angle;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::angle; }
     /// @brief Both springs depend only on geometry.
     /// @return True for every trial.
     bool trial_invariant() const override { return true; }

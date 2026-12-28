@@ -23,18 +23,23 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
-namespace internal {
+namespace internal
+{
 /// Lower bounds for A−B eigenvalues [Ha] and squared frequencies [Ha²].
 inline constexpr double kAmBFloor = 1e-10;
 inline constexpr double kOmega2Tol = 1e-10;
 } // namespace internal
 
 /// @brief Direct RPA correlation energy of a closed-shell RHF reference.
-struct DirectRPAResult {
+struct DirectRPAResult
+{
     /// @brief dRPA correlation energy \(E_{\mathrm{c}}\) [Hartree].
     double e_corr = 0.0;
 
@@ -57,7 +62,8 @@ struct DirectRPAResult {
 /// Instantiated for `RHF`. No density fitting.
 /// @tparam Method Concrete mean-field type.
 template <typename Method>
-class DirectRPA {
+class DirectRPA
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).

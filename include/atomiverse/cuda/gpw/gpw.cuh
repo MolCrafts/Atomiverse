@@ -48,17 +48,22 @@
 #include <utility>
 #include <vector>
 
-namespace ATV {
-namespace gaussian_core {
+namespace ATV
+{
+namespace gaussian_core
+{
 class Model;
 }
-namespace cuda {
-namespace gpw {
+namespace cuda
+{
+namespace gpw
+{
 
 /// @brief Result type shared verbatim with the CPU method (energy in Hartree).
 using GpwResult = ::ATV::cpu::gpw::GpwResult;
 struct GpwLoopState;
-namespace internal {
+namespace internal
+{
 struct GpwDftAccess;
 class GpwForceWorkspace;
 } // namespace internal
@@ -68,7 +73,8 @@ class GpwForceWorkspace;
 /// The CPU assemblies that remain (UKS and multi-k forces, stress) receive the
 /// same settings. `GpwDft::cpu_shell_` names every member of this struct in a
 /// structured binding, so a setting that is not passed on does not compile.
-struct GpwSettings {
+struct GpwSettings
+{
     int ngrids = 1; ///< multigrid levels (≥1).
     /// @brief Relative cutoff [Ry]. Nonpositive values select the coarsest
     ///        grid.
@@ -85,9 +91,9 @@ struct GpwSettings {
     /// Maximum orthonormal KS-density commutator for DIIS [Hartree].
     /// Tighten alongside tol for precise derivative comparisons.
     double residual_tol = 1e-5;
-    double eps_default = 1e-8; ///< Gaussian-tail cutoff.
-    double mix = 0.5;          ///< linear density mixing when diis_depth==0.
-    int diis_depth = 6;        ///< Pulay DIIS history depth.
+    double eps_default = 1e-8;      ///< Gaussian-tail cutoff.
+    double mix = 0.5;               ///< linear density mixing when diis_depth==0.
+    int diis_depth = 6;             ///< Pulay DIIS history depth.
     double lindep_threshold = 1e-8; ///< S-eigenvalue keep threshold.
     double level_shift = 0.0;       ///< virtual level shift [Hartree] (Γ path).
     bool nonperiodic = false;       ///< MT Poisson — not on device (throws).
@@ -118,9 +124,8 @@ struct GpwSettings {
 /// and either grid representation. Collinear UKS uses `n_alpha`/`n_beta`
 /// on a single grid.
 /// Move-only.
-class GpwDft : public cuda::Driver<ATV::gpw::Phase>,
-               public cuda::DriverNode,
-               public GpwSettings {
+class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode, public GpwSettings
+{
   public:
     bool uses_electronic_frame() const override { return true; }
     // ── Identity (constructor arguments, same as `cpu::gpw::GpwDft`) ─────
@@ -149,9 +154,8 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>,
     /// @param xc PADE or PBE/PBEsol/RevPBE/RPBE for either spin mode.
     /// @param subgrid_cutoffs_ry Optional descending list of coarser cutoffs [Ry].
     /// @param dispersion Optional D2 with effective cutoff in Bohr.
-    GpwDft(std::vector<cpu::gpw::Kind> kinds, double cutoff_ry,
-           cpu::xc::XCType xc, std::vector<double> subgrid_cutoffs_ry = {},
-           std::optional<ATV::pw::D2> dispersion = std::nullopt);
+    GpwDft(std::vector<cpu::gpw::Kind> kinds, double cutoff_ry, cpu::xc::XCType xc,
+           std::vector<double> subgrid_cutoffs_ry = {}, std::optional<ATV::pw::D2> dispersion = std::nullopt);
     ~GpwDft() override;
     GpwDft(const GpwDft&) = delete;
     GpwDft& operator=(const GpwDft&) = delete;
@@ -173,10 +177,7 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>,
     bool is_uks() const { return n_alpha + n_beta > 0; }
 
     /// @return true when multi-k sampling is requested (non-Γ mesh or explicit list).
-    bool uses_kpath() const {
-        return !k_points.empty() || k_mesh[0] != 1 || k_mesh[1] != 1
-               || k_mesh[2] != 1;
-    }
+    bool uses_kpath() const { return !k_points.empty() || k_mesh[0] != 1 || k_mesh[1] != 1 || k_mesh[2] != 1; }
 
     /// @brief DIIS SCF at the Frame geometry. Does not write the Frame.
     /// @param frame Geometry [Å] + Z. The cell is read from `frame.box`.
@@ -185,20 +186,16 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>,
     /// @param guess_P_beta Optional UKS β density.
     /// @return Owned result (Hartree), valid until the next `calc_energy()`.
     /// @throws std::logic_error when called before `build()`.
-    GpwResult&
-    calc_energy(const cpu::Frame& frame,
-                const cpu::linalg::RealMatrix* guess_C = nullptr,
-                const cpu::linalg::RealMatrix* guess_P = nullptr,
-                const cpu::linalg::RealMatrix* guess_P_beta = nullptr);
+    GpwResult& calc_energy(const cpu::Frame& frame, const cpu::linalg::RealMatrix* guess_C = nullptr,
+                           const cpu::linalg::RealMatrix* guess_P = nullptr,
+                           const cpu::linalg::RealMatrix* guess_P_beta = nullptr);
 
     /// @brief `calc_energy(const Frame&)`, then write `kEnergy` [eV].
     /// @param frame Geometry in, energy meta out.
     /// @return Owned result (Hartree).
-    GpwResult&
-    calc_energy(cpu::Frame& frame,
-                const cpu::linalg::RealMatrix* guess_C = nullptr,
-                const cpu::linalg::RealMatrix* guess_P = nullptr,
-                const cpu::linalg::RealMatrix* guess_P_beta = nullptr);
+    GpwResult& calc_energy(cpu::Frame& frame, const cpu::linalg::RealMatrix* guess_C = nullptr,
+                           const cpu::linalg::RealMatrix* guess_P = nullptr,
+                           const cpu::linalg::RealMatrix* guess_P_beta = nullptr);
 
     /// @brief SCF plus analytic forces into `kAtom_f*` [eV/Å] and `kEnergy` [eV].
     ///        Γ RKS forces are contracted on the device; collinear UKS and
@@ -236,8 +233,7 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>,
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override;
     /// @brief Evaluate on the parent's stream, accumulating requested outputs.
     /// @throws std::runtime_error if the SCF does not converge in `budget`.
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
     void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override;
 
   protected:
@@ -257,36 +253,24 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>,
     struct DeviceState;
     void release_backend_();
     void drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget);
-    GpwResult&
-    solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
-           const cpu::linalg::RealMatrix* guess_C,
-           const cpu::linalg::RealMatrix* guess_P,
-           const cpu::linalg::RealMatrix* guess_P_beta, cuda::Context& ctx,
-           cuda::Frame& frame, int budget,
-           std::vector<std::array<double, 3>>* resident_force = nullptr,
-           cuda::Frame* resident_target = nullptr,
-           std::array<double, 6>* resident_stress = nullptr);
-    GpwResult& solve_kpoints_(const GpwGeometry& geometry,
-                              GpwWorkspace& workspace, cuda::Context& ctx,
+    GpwResult& solve_(const ScfAssembly& assembly, GpwWorkspace& workspace, const cpu::linalg::RealMatrix* guess_C,
+                      const cpu::linalg::RealMatrix* guess_P, const cpu::linalg::RealMatrix* guess_P_beta,
+                      cuda::Context& ctx, cuda::Frame& frame, int budget,
+                      std::vector<std::array<double, 3>>* resident_force = nullptr,
+                      cuda::Frame* resident_target = nullptr, std::array<double, 6>* resident_stress = nullptr);
+    GpwResult& solve_kpoints_(const GpwGeometry& geometry, GpwWorkspace& workspace, cuda::Context& ctx,
                               cuda::Frame& frame, int budget);
-    GpwResult& standalone_(const cpu::Frame& frame,
-                           const cpu::linalg::RealMatrix* guess_C,
-                           const cpu::linalg::RealMatrix* guess_P,
-                           const cpu::linalg::RealMatrix* guess_P_beta,
-                           std::vector<std::array<double, 3>>* forces,
-                           std::array<double, 6>* stress);
-    void build_force_workspace_(const GpwGeometry& geometry,
-                                const gaussian_core::Model& core_overlap,
-                                cudaStream_t stream,
-                                internal::GpwForceWorkspace& workspace) const;
+    GpwResult& standalone_(const cpu::Frame& frame, const cpu::linalg::RealMatrix* guess_C,
+                           const cpu::linalg::RealMatrix* guess_P, const cpu::linalg::RealMatrix* guess_P_beta,
+                           std::vector<std::array<double, 3>>* forces, std::array<double, 6>* stress);
+    void build_force_workspace_(const GpwGeometry& geometry, const gaussian_core::Model& core_overlap,
+                                cudaStream_t stream, internal::GpwForceWorkspace& workspace) const;
     cpu::gpw::GpwDft cpu_shell_() const;
-    std::vector<std::array<double, 3>>
-    forces_from_state_(const GpwGeometry& geometry, const GpwResult& scf,
-                       const GpwWorkspace& workspace, cudaStream_t stream,
-                       cuda::Frame* accumulate_into = nullptr);
-    std::array<double, 6>
-    stress_from_state_(const GpwGeometry& geometry, const GpwResult& scf,
-                       const GpwWorkspace& workspace) const;
+    std::vector<std::array<double, 3>> forces_from_state_(const GpwGeometry& geometry, const GpwResult& scf,
+                                                          const GpwWorkspace& workspace, cudaStream_t stream,
+                                                          cuda::Frame* accumulate_into = nullptr);
+    std::array<double, 6> stress_from_state_(const GpwGeometry& geometry, const GpwResult& scf,
+                                             const GpwWorkspace& workspace) const;
 
     double cell_[3] = {0, 0, 0}; // Private per-call geometry, from Frame only.
     GpwResult result_{};

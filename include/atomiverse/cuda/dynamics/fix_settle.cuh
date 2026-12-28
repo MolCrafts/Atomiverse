@@ -15,9 +15,12 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/stage.h"
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV
+{
+namespace cuda
+{
+namespace md
+{
 
 /// @brief SETTLE: analytic rigid-water constraint, one thread per water.
 ///
@@ -42,9 +45,8 @@ namespace md {
 ///
 /// Waters are named by stable tags. Single-GPU rows never move during a run,
 /// so the rows are resolved once at `build()` from the device tag column.
-class FixSettle : public cuda::Constraint,
-                  public cuda::ConstraintProvider,
-                  public cuda::TimestepConsumer {
+class FixSettle : public cuda::Constraint, public cuda::ConstraintProvider, public cuda::TimestepConsumer
+{
   public:
     /// @param dt Positive finite timestep in run units (fs in real units).
     /// @param d_oh O–H distance [Å] (TIP3P default 0.9572).
@@ -60,21 +62,17 @@ class FixSettle : public cuda::Constraint,
     std::string name() const override { return "settle"; }
     bool graph_capturable() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
                 ATV::make_binding(ATV::md::Phase::post_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, +200)};
     }
 
-    const cuda::ConstraintProvider* as_constraint() const override {
-        return this;
-    }
-    BigInt n_constraints(const cpu::Frame& /*frame*/) const override {
-        return 3 * static_cast<BigInt>(waters_.size());
-    }
+    const cuda::ConstraintProvider* as_constraint() const override { return this; }
+    BigInt n_constraints(const cpu::Frame& /*frame*/) const override { return 3 * static_cast<BigInt>(waters_.size()); }
     /// @brief Three per water, on the oxygen's type.
-    void count_constraints_by_type(const cpu::Frame& frame,
-                                   std::vector<BigInt>& by_type) const override;
+    void count_constraints_by_type(const cpu::Frame& frame, std::vector<BigInt>& by_type) const override;
 
     cuda::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
@@ -86,7 +84,8 @@ class FixSettle : public cuda::Constraint,
     std::size_t memory_bytes() const override;
 
   private:
-    struct Water {
+    struct Water
+    {
         TagInt o, h1, h2;
     };
     double dt_;

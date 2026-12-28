@@ -29,8 +29,10 @@
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "cpu/neighbor/periodic_neighbor_fixture.h"
 
-namespace atv_test {
-namespace potentials {
+namespace atv_test
+{
+namespace potentials
+{
 
 // ── Resolved skin images ──────────────────────────────────────────────────
 
@@ -39,7 +41,8 @@ inline constexpr double kSkinR = 3.6, kSkinCutoff = 3.77118;
 
 /// @brief Centre at x = 0.2, one partner at 3.8 (r = 3.6), eight at -3.8
 ///        (r = 4.0, beyond the cutoff unless folded into 3.6).
-inline ATV::cpu::Frame skin_image_frame() {
+inline ATV::cpu::Frame skin_image_frame()
+{
     using namespace ATV;
     cpu::Frame frame(kSkinCount);
     frame.box = cpu::Box::orthorhombic(7.6, 20.0, 20.0);
@@ -51,7 +54,8 @@ inline ATV::cpu::Frame skin_image_frame() {
 }
 
 /// @brief Row 0 lists every other row once; the rows are already resolved.
-inline ATV::cpu::md::PairList skin_image_pairs() {
+inline ATV::cpu::md::PairList skin_image_pairs()
+{
     ATV::cpu::md::PairList pairs;
     pairs.inum = 1;
     pairs.n_rows = kSkinCount;
@@ -69,7 +73,8 @@ inline ATV::cpu::md::PairList skin_image_pairs() {
 // ── Triclinic two-atom cell ───────────────────────────────────────────────
 
 /// @brief Two atoms in a sheared triclinic cell, tags 1 and 2.
-inline ATV::cpu::Frame triclinic_pair_cell() {
+inline ATV::cpu::Frame triclinic_pair_cell()
+{
     using namespace ATV;
     cpu::Frame source(2);
     Mat3 cell = Mat3::diagonal(3.2, 3.4, 3.6);
@@ -78,7 +83,8 @@ inline ATV::cpu::Frame triclinic_pair_cell() {
     cell(2, 0) = 0.1;
     source.box = cpu::Box(cell);
     const Vec3 fractions[] = {{0.11, 0.23, 0.3}, {0.5, 0.61, 0.67}};
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         const Vec3 position = source.box.to_cartesian(fractions[i]);
         source.span(kAtom_x)[i] = position[0];
         source.span(kAtom_y)[i] = position[1];
@@ -88,7 +94,8 @@ inline ATV::cpu::Frame triclinic_pair_cell() {
     return source;
 }
 
-struct PeriodicImage {
+struct PeriodicImage
+{
     int i, j;
     ATV::Vec3 delta;
     double r;
@@ -96,25 +103,23 @@ struct PeriodicImage {
 
 /// @brief Every (i, j, image) separation of `source` shorter than `cutoff`,
 ///        both orders, self-images included, the zero self-separation not.
-inline std::vector<PeriodicImage> periodic_images(const ATV::cpu::Frame& source,
-                                                  double cutoff) {
+inline std::vector<PeriodicImage> periodic_images(const ATV::cpu::Frame& source, double cutoff)
+{
     using namespace ATV;
     Vec3 positions[2];
     for (int i = 0; i < 2; ++i)
-        positions[i] = Vec3{source.span(kAtom_x)[i], source.span(kAtom_y)[i],
-                            source.span(kAtom_z)[i]};
+        positions[i] = Vec3{source.span(kAtom_x)[i], source.span(kAtom_y)[i], source.span(kAtom_z)[i]};
     std::vector<PeriodicImage> images;
     for (int i = 0; i < 2; ++i)
         for (int j = 0; j < 2; ++j)
             for (int nx = -2; nx <= 2; ++nx)
                 for (int ny = -2; ny <= 2; ++ny)
-                    for (int nz = -2; nz <= 2; ++nz) {
+                    for (int nz = -2; nz <= 2; ++nz)
+                    {
                         if (i == j && nx == 0 && ny == 0 && nz == 0)
                             continue;
-                        const Vec3 delta =
-                            positions[i] - positions[j]
-                            - source.box.to_cartesian(
-                                Vec3{double(nx), double(ny), double(nz)});
+                        const Vec3 delta = positions[i] - positions[j] -
+                                           source.box.to_cartesian(Vec3{double(nx), double(ny), double(nz)});
                         const double r = delta.norm();
                         if (r >= cutoff)
                             continue;
@@ -123,7 +128,8 @@ inline std::vector<PeriodicImage> periodic_images(const ATV::cpu::Frame& source,
     return images;
 }
 
-struct ExpectedEnergyForceVirial {
+struct ExpectedEnergyForceVirial
+{
     double energy = 0.0;
     ATV::Vec3 force[2];
     double stress[6]{};
@@ -132,15 +138,13 @@ struct ExpectedEnergyForceVirial {
 /// @brief Add one image's pair energy and force scalar (−U'/r) to the
 ///        explicit sum; every image appears in both orders, so each adds
 ///        half.
-inline void add_image(ExpectedEnergyForceVirial& expected,
-                      const PeriodicImage& image, double energy,
-                      double scalar) {
+inline void add_image(ExpectedEnergyForceVirial& expected, const PeriodicImage& image, double energy, double scalar)
+{
     const ATV::Vec3 force = image.delta * scalar;
     expected.energy += 0.5 * energy;
     expected.force[image.i] = expected.force[image.i] + force;
     const double dx = image.delta[0], dy = image.delta[1], dz = image.delta[2];
-    const double tensor[] = {dx * force[0], dy * force[1], dz * force[2],
-                             dx * force[1], dx * force[2], dy * force[2]};
+    const double tensor[] = {dx * force[0], dy * force[1], dz * force[2], dx * force[1], dx * force[2], dy * force[2]};
     for (int k = 0; k < 6; ++k)
         expected.stress[k] += 0.5 * tensor[k];
 }
@@ -149,25 +153,27 @@ inline void add_image(ExpectedEnergyForceVirial& expected,
 ///        `source` (built directly, and derived from the full list), matches
 ///        `expected` in energy, forces and virial.
 template <class Make>
-void expect_cell_list_half_matches_explicit_images(
-    const ATV::cpu::Frame& source, double cutoff, Make make,
-    const ExpectedEnergyForceVirial& expected) {
+void expect_cell_list_half_matches_explicit_images(const ATV::cpu::Frame& source, double cutoff, Make make,
+                                                   const ExpectedEnergyForceVirial& expected)
+{
     using namespace ATV;
-    for (bool derive : {false, true}) {
+    for (bool derive : {false, true})
+    {
         SCOPED_TRACE(derive ? "derived half" : "direct half");
         auto frame = source;
         ATV::test::PeriodicNeighborFixture fixture(frame, cutoff + 0.2);
         auto& context = fixture.context;
         cpu::md::CellList cells(cutoff, 0.2);
-        cells.init_extended(frame, cutoff + 0.2, context.md.dd,
-                            frame.capacity());
+        cells.init_extended(frame, cutoff + 0.2, context.md.dd, frame.capacity());
         cells.build(frame);
         cpu::md::PairList half;
-        if (derive) {
+        if (derive)
+        {
             const auto full = cells.build_full(frame);
-            cells.derive_half(frame, frame.n_total(), full, half,
-                              frame.nlocal());
-        } else {
+            cells.derive_half(frame, frame.n_total(), full, half, frame.nlocal());
+        }
+        else
+        {
             half = cells.build_half(frame);
         }
         context.md.pair_list = &half;
@@ -177,7 +183,8 @@ void expect_cell_list_half_matches_explicit_images(
         context.md.comm->reverse_comm({context, frame, 0, 0});
         potential.destroy({context, frame});
         EXPECT_NEAR(frame.meta.get(kEnergy), expected.energy, 1e-10);
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 2; ++i)
+        {
             EXPECT_NEAR(frame.span(kAtom_fx)[i], expected.force[i][0], 1e-10);
             EXPECT_NEAR(frame.span(kAtom_fy)[i], expected.force[i][1], 1e-10);
             EXPECT_NEAR(frame.span(kAtom_fz)[i], expected.force[i][2], 1e-10);

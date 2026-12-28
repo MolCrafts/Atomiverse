@@ -16,15 +16,27 @@
 #include "atomiverse/core/plan.h"
 #include "atomiverse/core/stage.h"
 
-namespace ATV {
-namespace md {
+namespace ATV
+{
+namespace md
+{
 
 /// @brief Force kinds that can be placed on a level.
-enum class RespaTerm : int { bond, angle, dihedral, improper, pair, kspace };
+enum class RespaTerm : int
+{
+    bond,
+    angle,
+    dihedral,
+    improper,
+    pair,
+    kspace
+};
 
 /// @brief One action of a rRESPA step, in recursion order.
-struct RespaEvent {
-    enum class Kind {
+struct RespaEvent
+{
+    enum class Kind
+    {
         load,      ///< `copy_flevel_f`: the level's stored forces into f.
         integrate, ///< `initial_integrate_respa` + `post_integrate_respa`.
         neighbor,  ///< Outermost level: neighbor decide / rebuild.
@@ -42,19 +54,19 @@ struct RespaEvent {
 ///
 /// Levels are numbered from 1 (innermost) to N (outermost) at the interface;
 /// `level()` and `loop()` answer in 0-based indices for the driver.
-class Respa {
+class Respa
+{
   public:
     /// @brief Construct the schedule from adjacent-level subdivision counts.
     /// @param loop `n1 ... n(N-1)`: level k+1 runs `loop[k]` times per step
     ///             of level k+2. N = `loop.size() + 1` levels.
-    explicit Respa(std::vector<int> loop) : loop_(std::move(loop)) {
+    explicit Respa(std::vector<int> loop) : loop_(std::move(loop))
+    {
         if (loop_.empty())
-            throw std::invalid_argument(
-                "run_style respa needs at least two levels (one loop count)");
+            throw std::invalid_argument("run_style respa needs at least two levels (one loop count)");
         for (int n : loop_)
             if (n < 1)
-                throw std::invalid_argument(
-                    "run_style respa loop counts must be at least 1");
+                throw std::invalid_argument("run_style respa loop counts must be at least 1");
         loop_.push_back(1);
         requested_.fill(-1);
     }
@@ -63,11 +75,10 @@ class Respa {
     /// @param term Force kind to assign.
     /// @return This schedule.
     /// @param level 1 (innermost) to N (outermost).
-    Respa& set_level(RespaTerm term, int level) {
+    Respa& set_level(RespaTerm term, int level)
+    {
         if (level < 1 || level > levels())
-            throw std::invalid_argument(
-                "run_style respa level must lie between 1 and "
-                + std::to_string(levels()));
+            throw std::invalid_argument("run_style respa level must lie between 1 and " + std::to_string(levels()));
         requested_[index(term)] = level - 1;
         return *this;
     }
@@ -88,13 +99,13 @@ class Respa {
     /// @brief The levels must not decrease in the order bond, angle, dihedral,
     ///        improper, pair, kspace. Checked once all keywords are given, so
     ///        their order does not matter.
-    void check() const {
+    void check() const
+    {
         const auto r = resolved();
         for (int k = 1; k < 6; ++k)
             if (r[k] < r[k - 1])
-                throw std::invalid_argument(
-                    "run_style respa: levels must not decrease in the order "
-                    "bond, angle, dihedral, improper, pair, kspace");
+                throw std::invalid_argument("run_style respa: levels must not decrease in the order "
+                                            "bond, angle, dihedral, improper, pair, kspace");
     }
     /// @brief Locate the level advanced once per run timestep.
     /// @return 0-based outermost level.
@@ -104,7 +115,8 @@ class Respa {
     /// @param level 0-based level.
     /// @param dt Outermost timestep [run time units].
     /// @return Timestep at the requested level [run time units].
-    double step(int level, double dt) const {
+    double step(int level, double dt) const
+    {
         for (int k = levels() - 2; k >= level; --k)
             dt /= loop_[k];
         return dt;
@@ -113,17 +125,20 @@ class Respa {
     /// @brief One step in recursion order from the outermost level. The caller
     ///        then sums the levels and runs end_of_step.
     /// @return Ordered operations for one outer timestep.
-    std::vector<RespaEvent> step_events() const {
+    std::vector<RespaEvent> step_events() const
+    {
         std::vector<RespaEvent> events;
         recurse(outermost(), events);
         return events;
     }
 
   private:
-    void recurse(int level, std::vector<RespaEvent>& events) const {
+    void recurse(int level, std::vector<RespaEvent>& events) const
+    {
         using K = RespaEvent::Kind;
         events.push_back({K::load, level, 0});
-        for (int iloop = 0; iloop < loop(level); ++iloop) {
+        for (int iloop = 0; iloop < loop(level); ++iloop)
+        {
             events.push_back({K::integrate, level, iloop});
             // Neighbor decision at the outermost level, forward comm at the
             // innermost one, nothing in between.
@@ -143,13 +158,12 @@ class Respa {
 
     // Respa::Respa defaults: angle follows bond, dihedral follows angle,
     // improper follows dihedral, pair goes outermost, kspace follows pair.
-    std::array<int, 6> resolved() const {
+    std::array<int, 6> resolved() const
+    {
         auto r = requested_;
         for (int k = 0; k < 6; ++k)
             if (r[k] < 0)
-                r[k] = k == 0                        ? 0
-                       : k == index(RespaTerm::pair) ? outermost()
-                                                     : r[k - 1];
+                r[k] = k == 0 ? 0 : k == index(RespaTerm::pair) ? outermost() : r[k - 1];
         return r;
     }
 
@@ -171,21 +185,21 @@ class Respa {
 /// @return Level indices by phase and operation, with -1 for all levels.
 /// @throws std::invalid_argument naming the first refused component.
 template <class Component>
-std::vector<std::vector<int>> respa_op_levels(const Plan<Component>& plan,
-                                              const Respa& respa) {
+std::vector<std::vector<int>> respa_op_levels(const Plan<Component>& plan, const Respa& respa)
+{
     std::vector<std::vector<int>> levels(plan.slots.size());
-    for (std::size_t s = 0; s < plan.slots.size(); ++s) {
+    for (std::size_t s = 0; s < plan.slots.size(); ++s)
+    {
         const auto& slot = plan.slots[s];
         levels[s].assign(slot.ops.size(), -1);
         const auto phase = static_cast<Phase>(slot.phase);
-        const bool every_level =
-            phase == Phase::initial_integrate || phase == Phase::post_integrate
-            || phase == Phase::pre_force || phase == Phase::final_integrate;
-        const bool one_level =
-            phase == Phase::force || phase == Phase::post_force;
+        const bool every_level = phase == Phase::initial_integrate || phase == Phase::post_integrate ||
+                                 phase == Phase::pre_force || phase == Phase::final_integrate;
+        const bool one_level = phase == Phase::force || phase == Phase::post_force;
         if (!every_level && !one_level)
             continue;
-        for (std::size_t o = 0; o < slot.ops.size(); ++o) {
+        for (std::size_t o = 0; o < slot.ops.size(); ++o)
+        {
             const auto& c = *slot.ops[o].component;
             const std::optional<RespaTerm> term = c.respa_term();
             if (one_level && term)
@@ -193,10 +207,9 @@ std::vector<std::vector<int>> respa_op_levels(const Plan<Component>& plan,
             else if (c.supports_respa())
                 levels[s][o] = one_level ? respa.outermost() : -1;
             else
-                throw std::invalid_argument(
-                    c.name() + " (" + phase_names(Phase{})[s]
-                    + " phase) is not compatible with run_style respa; "
-                      "remove it or run with velocity Verlet");
+                throw std::invalid_argument(c.name() + " (" + phase_names(Phase{})[s] +
+                                            " phase) is not compatible with run_style respa; "
+                                            "remove it or run with velocity Verlet");
         }
     }
     return levels;

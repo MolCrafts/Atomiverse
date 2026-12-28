@@ -9,9 +9,12 @@
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/component/optimizer.h"
 
-namespace ATV {
-namespace cpu {
-namespace minimizer {
+namespace ATV
+{
+namespace cpu
+{
+namespace minimizer
+{
 
 /// @brief Diagonal-cell steepest-descent Optimizer (anisotropic skeleton).
 ///
@@ -25,13 +28,13 @@ namespace minimizer {
 /// residual. Use StressConverged with the same axis mask for termination.
 /// Published force/displacement metrics retain eV/Å and Å units; this optimizer
 /// does not minimize non-affine atomic forces.
-class AnisotropicCellRelax : public Optimizer {
+class AnisotropicCellRelax : public Optimizer
+{
   public:
-    double P_target = 0.0;   ///< Target pressure [style pressure].
-    double alpha0 = 0.05;    ///< Scale gain (dimensionless).
-    double max_scale = 0.05; ///< Cap on |s−1| per axis.
-    double bulk_mod = units::
-        kStyleDefault; ///< Soft bulk modulus [style pressure]; `units::kStyleDefault`
+    double P_target = 0.0;                  ///< Target pressure [style pressure].
+    double alpha0 = 0.05;                   ///< Scale gain (dimensionless).
+    double max_scale = 0.05;                ///< Cap on |s−1| per axis.
+    double bulk_mod = units::kStyleDefault; ///< Soft bulk modulus [style pressure]; `units::kStyleDefault`
     ///< (the default) is 1 eV/Å³ in the run's style (1.6e6 bar, 1.58e6 atm;
     ///< 1 in lj).
     bool relax_x = true; ///< Relax the x box edge.
@@ -46,7 +49,8 @@ class AnisotropicCellRelax : public Optimizer {
     /// @return True.
     bool requires_system_stress() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::line_search, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};

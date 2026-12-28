@@ -27,7 +27,8 @@
 #include "atomiverse/cpu/planewave/pw.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace atv_perf::pw_si {
+namespace atv_perf::pw_si
+{
 using namespace ATV;
 
 constexpr double kA = 5.43; // Å, conventional diamond-Si cube
@@ -39,17 +40,17 @@ constexpr double kEminRyPerAtom = -16.916316 / 2;
 /// regression's 0.75 Ry/atom and rejects unit and free-atom-scale errors.
 constexpr double kHeadroomRyPerAtom = 0.75;
 
-inline cpu::Frame make_si_supercell(int n) {
-    constexpr double frac[8][3] = {{0.00, 0.00, 0.00}, {0.00, 0.50, 0.50},
-                                   {0.50, 0.00, 0.50}, {0.50, 0.50, 0.00},
-                                   {0.25, 0.25, 0.25}, {0.25, 0.75, 0.75},
-                                   {0.75, 0.25, 0.75}, {0.75, 0.75, 0.25}};
+inline cpu::Frame make_si_supercell(int n)
+{
+    constexpr double frac[8][3] = {{0.00, 0.00, 0.00}, {0.00, 0.50, 0.50}, {0.50, 0.00, 0.50}, {0.50, 0.50, 0.00},
+                                   {0.25, 0.25, 0.25}, {0.25, 0.75, 0.75}, {0.75, 0.25, 0.75}, {0.75, 0.75, 0.25}};
     cpu::Frame f(8 * n * n * n);
     int i = 0;
     for (int ix = 0; ix < n; ++ix)
         for (int iy = 0; iy < n; ++iy)
             for (int iz = 0; iz < n; ++iz)
-                for (int b = 0; b < 8; ++b) {
+                for (int b = 0; b < 8; ++b)
+                {
                     f.span(kAtom_atomic_number)[i] = 14;
                     f.span(kAtom_mass)[i] = 28.0855;
                     f.span(kAtom_x)[i] = (ix + frac[b][0]) * kA;
@@ -61,16 +62,17 @@ inline cpu::Frame make_si_supercell(int n) {
     return f;
 }
 
-struct Settings {
+struct Settings
+{
     std::string upf;
     double ecut_ry, tol;
     int k_mesh, max_iter;
 };
 
-inline Settings settings(Session& s) {
-    Settings o{s.param("upf", source_path("tests/data/pw/Si_lda_nc.upf")),
-               s.param_number("ecut_ry", 15.0), s.param_number("tol", 1e-6),
-               static_cast<int>(s.param_number("k_mesh", 1)),
+inline Settings settings(Session& s)
+{
+    Settings o{s.param("upf", source_path("tests/data/pw/Si_lda_nc.upf")), s.param_number("ecut_ry", 15.0),
+               s.param_number("tol", 1e-6), static_cast<int>(s.param_number("k_mesh", 1)),
                static_cast<int>(s.param_number("max_iter", 100))};
     if (!(o.ecut_ry > 0) || !(o.tol > 0) || o.k_mesh < 1 || o.max_iter < 1)
         throw UsageError("--param ecut_ry, tol, k_mesh and max_iter must be "
@@ -79,32 +81,31 @@ inline Settings settings(Session& s) {
 }
 
 template <class Method>
-std::unique_ptr<Method> built(const Settings& o, const cpu::Frame& frame) {
+std::unique_ptr<Method> built(const Settings& o, const cpu::Frame& frame)
+{
     // LSDA: the CUDA device envelope.
     auto potential = std::make_shared<cpu::pw::UpfPseudopotential>(o.upf);
     auto m = std::make_unique<Method>(
-        std::vector<
-            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>{
-            potential},
-        o.ecut_ry, o.k_mesh, cpu::xc::XCType::LSDA);
+        std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>{potential}, o.ecut_ry, o.k_mesh,
+        cpu::xc::XCType::LSDA);
     m->tol = o.tol;
     m->max_iter = o.max_iter;
     m->build(frame);
     return m;
 }
 
-inline void require(const cpu::pw::PWResult& r, const char* what) {
+inline void require(const cpu::pw::PWResult& r, const char* what)
+{
     if (!std::isfinite(r.energy) || !r.converged)
-        throw std::runtime_error(std::string(what)
-                                 + ": SCF did not converge to a finite energy "
-                                   "(raise --param max_iter)");
+        throw std::runtime_error(std::string(what) + ": SCF did not converge to a finite energy "
+                                                     "(raise --param max_iter)");
 }
 
 /// Runs the samples on @p Method (@p sync completes device work);
 /// returns the last result.
 template <class Method, class Sync>
-cpu::pw::PWResult run_case(Session& s, const Settings& o,
-                           const cpu::Frame& prototype, Sync sync) {
+cpu::pw::PWResult run_case(Session& s, const Settings& o, const cpu::Frame& prototype, Sync sync)
+{
     auto m = built<Method>(o, prototype);
     cpu::Frame frame = prototype;
     s.warmup([&] {
@@ -124,8 +125,7 @@ cpu::pw::PWResult run_case(Session& s, const Settings& o,
     s.metric("scf_iterations", iterations, "count");
     s.metric("energy_ry", last.energy, "Ry");
     const double nat = prototype.nlocal();
-    s.check_oracle("energy_per_atom_band", last.energy / nat,
-                   kEminRyPerAtom + 0.5 * kHeadroomRyPerAtom,
+    s.check_oracle("energy_per_atom_band", last.energy / nat, kEminRyPerAtom + 0.5 * kHeadroomRyPerAtom,
                    0.5 * kHeadroomRyPerAtom, 0.0, "Ry/atom",
                    "PseudoDojo ONCV-LDA Si deltafactor E_min (ABINIT, "
                    "converged basis and k) as the lower edge; incomplete "
@@ -134,7 +134,8 @@ cpu::pw::PWResult run_case(Session& s, const Settings& o,
     return last;
 }
 
-inline int size_of(Session& s) {
+inline int size_of(Session& s)
+{
     const int n = s.size(1);
     if (n < 1 || n > 4)
         throw UsageError("--size must be in [1, 4]");

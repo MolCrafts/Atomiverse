@@ -8,10 +8,12 @@
 #include <array>
 #include <vector>
 
-namespace ATV::cpu::electronic {
+namespace ATV::cpu::electronic
+{
 
 /// @brief One band edge and where it is.
-struct BandEdge {
+struct BandEdge
+{
     double energy = 0; ///< Eigenvalue.
     int k = -1;        ///< k-point index, −1 when there is no such edge.
     int band = -1;     ///< Zero-based band index, −1 likewise.
@@ -19,7 +21,8 @@ struct BandEdge {
 };
 
 /// @brief Highest occupied and lowest empty state of a spectrum.
-struct BandEdges {
+struct BandEdges
+{
     BandEdge valence;    ///< Highest occupied state.
     BandEdge conduction; ///< Lowest empty state.
 
@@ -31,8 +34,7 @@ struct BandEdges {
     /// @param spin Channel index to record.
     /// @throws std::invalid_argument for no k-points, a negative `n_occ`, fewer
     ///         than `n_occ` bands or a nonfinite edge.
-    void scan(const std::vector<std::vector<double>>& eigenvalues, int n_occ,
-              int spin = 0);
+    void scan(const std::vector<std::vector<double>>& eigenvalues, int n_occ, int spin = 0);
 
     /// @brief Conduction minus valence edge. Negative when bands overlap.
     /// @return Gap in the unit of the eigenvalues.
@@ -55,10 +57,8 @@ struct BandEdges {
 /// @param dos Output density [states per energy unit].
 /// @param spin_degeneracy g: 2 for a closed shell, 1 for one spin channel.
 /// @throws std::invalid_argument for mismatched lengths or a bad grid.
-void gaussian_dos(const std::vector<double>& eigenvalues,
-                  const std::vector<double>& weights, double e_min,
-                  double e_max, int n_bins, double sigma,
-                  std::vector<double>& energy, std::vector<double>& dos,
+void gaussian_dos(const std::vector<double>& eigenvalues, const std::vector<double>& weights, double e_min,
+                  double e_max, int n_bins, double sigma, std::vector<double>& energy, std::vector<double>& dos,
                   double spin_degeneracy);
 
 /// @brief Trapezoid integral of a density of states up to a cutoff.
@@ -68,8 +68,7 @@ void gaussian_dos(const std::vector<double>& eigenvalues,
 /// @return Number of states.
 /// @throws std::invalid_argument for mismatched, short, nonfinite or unordered
 ///         input or a NaN cutoff.
-double integrate_dos_to(const std::vector<double>& energy,
-                        const std::vector<double>& dos, double e_cut);
+double integrate_dos_to(const std::vector<double>& energy, const std::vector<double>& dos, double e_cut);
 
 /// @brief Path Γ–X–W–L–Γ–K of the face-centred cubic Brillouin zone.
 /// @param n_seg Points per segment, both ends included (≥ 2). Segments share

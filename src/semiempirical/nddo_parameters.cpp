@@ -5,9 +5,12 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV::semiempirical {
-const AM1Parameter* nddo_parameter(SemiEmpiricalMethod method, int z) noexcept {
-    switch (method) {
+namespace ATV::semiempirical
+{
+const AM1Parameter* nddo_parameter(SemiEmpiricalMethod method, int z) noexcept
+{
+    switch (method)
+    {
     case SemiEmpiricalMethod::AM1:
         return am1_parameter(z);
     case SemiEmpiricalMethod::RM1:
@@ -19,19 +22,19 @@ const AM1Parameter* nddo_parameter(SemiEmpiricalMethod method, int z) noexcept {
     }
     return nullptr;
 }
-bool nddo_has_parameter(SemiEmpiricalMethod method, int z) noexcept {
-    return nddo_parameter(method, z) != nullptr;
-}
-double nddo_atomic_heat_kcal_mol(SemiEmpiricalMethod method, int z) {
+bool nddo_has_parameter(SemiEmpiricalMethod method, int z) noexcept { return nddo_parameter(method, z) != nullptr; }
+double nddo_atomic_heat_kcal_mol(SemiEmpiricalMethod method, int z)
+{
     if (!nddo_parameter(method, z))
-        throw std::invalid_argument(std::string(nddo_method_name(method))
-                                    + " has no parameters for atomic number "
-                                    + std::to_string(z));
+        throw std::invalid_argument(std::string(nddo_method_name(method)) + " has no parameters for atomic number " +
+                                    std::to_string(z));
     // Experimental atomic heats are independent of the fitted Hamiltonian.
     return am1_atomic_heat_kcal_mol(z);
 }
-const char* nddo_method_name(SemiEmpiricalMethod method) noexcept {
-    switch (method) {
+const char* nddo_method_name(SemiEmpiricalMethod method) noexcept
+{
+    switch (method)
+    {
     case SemiEmpiricalMethod::AM1:
         return "AM1";
     case SemiEmpiricalMethod::RM1:

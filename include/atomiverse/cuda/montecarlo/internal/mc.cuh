@@ -3,8 +3,10 @@
 #include "atomiverse/cuda/device/compat/curand_kernel.h"
 #include "atomiverse/cuda/montecarlo/mc.cuh"
 
-namespace ATV::cuda::mc::internal {
-struct Transaction {
+namespace ATV::cuda::mc::internal
+{
+struct Transaction
+{
     curandStatePhilox4_32_10_t rng;
     SystemScalars accepted;
     BigInt accepts;
@@ -15,6 +17,5 @@ struct Transaction {
     bool commit;
 };
 
-__global__ void resolve(Transaction* tx, Frame::Atoms atoms,
-                        SystemScalars* scalars, fixed_t* saved, int n);
+__global__ void resolve(Transaction* tx, Frame::Atoms atoms, SystemScalars* scalars, fixed_t* saved, int n);
 } // namespace ATV::cuda::mc::internal

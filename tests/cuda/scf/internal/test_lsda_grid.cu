@@ -2,24 +2,23 @@
 #include "atomiverse/cuda/scf/internal/lsda_grid.cuh"
 #include <gtest/gtest.h>
 
-namespace {
-TEST(LsdaGrid, IntegrateMatchesRestrictedCpuWithSignedWeightsAndPartialTile) {
+namespace
+{
+TEST(LsdaGrid, IntegrateMatchesRestrictedCpuWithSignedWeightsAndPartialTile)
+{
     using namespace ATV::cpu::scf;
     native::Atom atom{8, {}};
     MolecularGrid grid(&atom, 1, GridLevel::Fine);
     double alpha = 0.8, coeff = 0.7;
-    std::vector<native::Shell> shells{{1, &alpha, &coeff, {}, 0, 0},
-                                      {1, &alpha, &coeff, {}, 1, 2}};
+    std::vector<native::Shell> shells{{1, &alpha, &coeff, {}, 0, 0}, {1, &alpha, &coeff, {}, 1, 2}};
     XCGridBasis basis;
     basis.build(grid, shells, 2, false);
     xt::xtensor<double, 2> spin = {{0.8, 0.12}, {0.12, 0.4}};
-    auto ref =
-        evaluate_xc_batched(basis, grid, spin, spin,
-                            ATV::cpu::xc::BuiltinXc(ATV::cpu::xc::XCType::LSDA),
-                            ATV::electronic::XcSpin::Restricted);
+    auto ref = evaluate_xc_batched(basis, grid, spin, spin, ATV::cpu::xc::BuiltinXc(ATV::cpu::xc::XCType::LSDA),
+                                   ATV::electronic::XcSpin::Restricted);
 
-    thrust::device_vector<double> coordinates(6, 0.), exponents(2, alpha),
-        coefficients(2, coeff), density(4), potential(4), totals(2);
+    thrust::device_vector<double> coordinates(6, 0.), exponents(2, alpha), coefficients(2, coeff), density(4),
+        potential(4), totals(2);
     thrust::device_vector<int> angular(2), cart(2);
     angular[1] = 1;
     cart[1] = 2;
@@ -38,8 +37,7 @@ TEST(LsdaGrid, IntegrateMatchesRestrictedCpuWithSignedWeightsAndPartialTile) {
     device.build(&atom, w, nullptr);
     cublasHandle_t blas;
     ASSERT_EQ(cublasCreate(&blas), CUBLAS_STATUS_SUCCESS);
-    device.integrate(density.data().get(), potential.data().get(),
-                     totals.data().get(), blas, nullptr);
+    device.integrate(density.data().get(), potential.data().get(), totals.data().get(), blas, nullptr);
     EXPECT_EQ(cublasDestroy(blas), CUBLAS_STATUS_SUCCESS);
     EXPECT_NEAR(double(totals[0]), 2 * ref.n_alpha_integrated, 1e-10);
     EXPECT_NEAR(double(totals[1]), ref.E_xc, 1e-10);

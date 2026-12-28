@@ -9,7 +9,8 @@
 
 using namespace ATV;
 
-TEST(LinkAtom, PlaceLinkHydrogenFollowsPlacementFormula) {
+TEST(LinkAtom, PlaceLinkHydrogenFollowsPlacementFormula)
+{
     double hx, hy, hz;
     cpu::place_link_hydrogen(0, 0, 0, 2, 0, 0, 0.5, hx, hy, hz);
     EXPECT_NEAR(hx, 1.0, 1e-14);
@@ -21,7 +22,8 @@ TEST(LinkAtom, PlaceLinkHydrogenFollowsPlacementFormula) {
     EXPECT_NEAR(hz, 3.0, 1e-12);
 }
 
-TEST(LinkAtom, ProjectLinkForcePartitionsForceBetweenQmAndMm) {
+TEST(LinkAtom, ProjectLinkForcePartitionsForceBetweenQmAndMm)
+{
     double fqx = 0, fqy = 0, fqz = 0;
     double fmx = 0, fmy = 0, fmz = 0;
     const double g = 0.7;

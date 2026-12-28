@@ -3,9 +3,11 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include <gtest/gtest.h>
 
-namespace {
+namespace
+{
 using namespace ATV::cpu::scf;
-class SelectedSpace : public testing::Test {
+class SelectedSpace : public testing::Test
+{
   protected:
     RHF hf{BasisSet::STO3G};
     SelectedCI method{hf};
@@ -13,14 +15,14 @@ class SelectedSpace : public testing::Test {
     xt::xtensor<double, 4> g = xt::zeros<double>({4, 4, 4, 4});
 };
 
-TEST_F(SelectedSpace, ConstructorRejectsInvalidSectorAndBounds) {
-    EXPECT_THROW(internal::SelectedSpace(method, h, g, 5),
-                 std::invalid_argument);
+TEST_F(SelectedSpace, ConstructorRejectsInvalidSectorAndBounds)
+{
+    EXPECT_THROW(internal::SelectedSpace(method, h, g, 5), std::invalid_argument);
     method.max_space = 1;
-    EXPECT_THROW(internal::SelectedSpace(method, h, g, 2),
-                 std::invalid_argument);
+    EXPECT_THROW(internal::SelectedSpace(method, h, g, 2), std::invalid_argument);
 }
-TEST_F(SelectedSpace, EnlargeUsesStrictHalfScaledOrderedDoubles) {
+TEST_F(SelectedSpace, EnlargeUsesStrictHalfScaledOrderedDoubles)
+{
     method.select_cutoff = 0.5;
     g(2, 1, 3, 0) = 1;
     g(3, 1, 2, 0) = 2;
@@ -37,7 +39,8 @@ TEST_F(SelectedSpace, EnlargeUsesStrictHalfScaledOrderedDoubles) {
     more.enlarge();
     EXPECT_EQ(more.betas(), (std::vector<std::uint64_t>{3, 5, 9, 12}));
 }
-TEST_F(SelectedSpace, EnlargeRemapsRetainedIntersectionAndDeduplicates) {
+TEST_F(SelectedSpace, EnlargeRemapsRetainedIntersectionAndDeduplicates)
+{
     h.fill(1);
     method.ci_coeff_cutoff = 0.1;
     internal::SelectedSpace space(method, h, g, 1);
@@ -50,11 +53,11 @@ TEST_F(SelectedSpace, EnlargeRemapsRetainedIntersectionAndDeduplicates) {
     EXPECT_EQ(space.coefficients[0], 0.);
     EXPECT_EQ(space.coefficients[6], std::sqrt(0.99));
 }
-TEST_F(SelectedSpace, ApplyGivesH2ReferenceResidual) {
+TEST_F(SelectedSpace, ApplyGivesH2ReferenceResidual)
+{
     // PySCF 2.15.1, first record.
     // At the HF determinant only the opposite-spin double contributes to r.
-    xt::xtensor<double, 2> core = {{-1.2533097866459775, 0.},
-                                   {0., -0.4750688487721778}};
+    xt::xtensor<double, 2> core = {{-1.2533097866459775, 0.}, {0., -0.4750688487721778}};
     xt::xtensor<double, 4> eri = xt::zeros<double>({2, 2, 2, 2});
     eri(0, 0, 0, 0) = 0.6747559268144483;
     eri(0, 0, 1, 1) = eri(1, 1, 0, 0) = 0.6637114013508135;
@@ -73,7 +76,8 @@ TEST_F(SelectedSpace, ApplyGivesH2ReferenceResidual) {
     EXPECT_DOUBLE_EQ(hc[3], 0.18121046201519705);
 }
 
-TEST_F(SelectedSpace, PreconditionShiftsDiagonalAndBoundsZeroDenominator) {
+TEST_F(SelectedSpace, PreconditionShiftsDiagonalAndBoundsZeroDenominator)
+{
     h(0, 0) = -1;
     internal::SelectedSpace space(method, h, g, 1);
     space.enlarge();
@@ -84,7 +88,8 @@ TEST_F(SelectedSpace, PreconditionShiftsDiagonalAndBoundsZeroDenominator) {
     EXPECT_NEAR(std::abs(direction[0]), 2e15, 1.);
 }
 
-TEST_F(SelectedSpace, EnlargeShrinksBothSpinSpaces) {
+TEST_F(SelectedSpace, EnlargeShrinksBothSpinSpaces)
+{
     h.fill(1);
     internal::SelectedSpace space(method, h, g, 1);
     space.enlarge();
@@ -97,15 +102,18 @@ TEST_F(SelectedSpace, EnlargeShrinksBothSpinSpaces) {
     EXPECT_EQ(space.coefficients, (std::vector<double>{1}));
 }
 
-TEST_F(SelectedSpace, EnlargeThrowsWhenCapacityExhausted) {
+TEST_F(SelectedSpace, EnlargeThrowsWhenCapacityExhausted)
+{
     h.fill(1);
     method.max_strings = 2;
     internal::SelectedSpace space(method, h, g, 2);
     EXPECT_THROW(space.enlarge(), std::length_error);
 }
-TEST_F(SelectedSpace, ApplyMatchesHermitianSpinSymmetricSlaterCondonColumns) {
+TEST_F(SelectedSpace, ApplyMatchesHermitianSpinSymmetricSlaterCondonColumns)
+{
     for (int i = 0; i < 4; ++i)
-        for (int j = 0; j < 4; ++j) {
+        for (int j = 0; j < 4; ++j)
+        {
             h(i, j) = 0.05 * (i + j + 1);
             for (int k = 0; k < 4; ++k)
                 for (int l = 0; l < 4; ++l)
@@ -117,13 +125,14 @@ TEST_F(SelectedSpace, ApplyMatchesHermitianSpinSymmetricSlaterCondonColumns) {
     ASSERT_EQ(space.alphas(), strings);
     ASSERT_EQ(space.betas(), strings);
     double x[36] = {}, y[36];
-    for (int j = 0; j < 36; ++j) {
+    for (int j = 0; j < 36; ++j)
+    {
         x[j] = 1;
         space.apply(x, y);
         x[j] = 0;
-        for (int i = 0; i < 36; ++i) {
-            auto a = strings[i / 6], b = strings[i % 6], c = strings[j / 6],
-                 d = strings[j % 6];
+        for (int i = 0; i < 36; ++i)
+        {
+            auto a = strings[i / 6], b = strings[i % 6], c = strings[j / 6], d = strings[j % 6];
             EXPECT_NEAR(y[i], ci_element(a, b, c, d, h, g, 0), 1e-13);
             EXPECT_NEAR(y[i], ci_element(d, c, b, a, h, g, 0), 1e-13);
         }

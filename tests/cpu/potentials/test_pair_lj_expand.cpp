@@ -5,7 +5,8 @@
 using namespace ATV;
 namespace pot_test = atv_test::potentials;
 
-TEST(PairLJExpand, ConstructorRejectsInvalidParameters) {
+TEST(PairLJExpand, ConstructorRejectsInvalidParameters)
+{
     EXPECT_THROW(cpu::PairLJExpand(0, 1, 0, 2), std::invalid_argument);
     EXPECT_THROW(cpu::PairLJExpand(1, -1, 0, 2), std::invalid_argument);
     EXPECT_THROW(cpu::PairLJExpand(1, 1, 1, 0), std::invalid_argument);
@@ -14,22 +15,26 @@ TEST(PairLJExpand, ConstructorRejectsInvalidParameters) {
     EXPECT_THROW(cpu::PairLJExpand(INFINITY, 1, 0, 2), std::invalid_argument);
 }
 
-TEST(PairLJExpand, NeighborCutoffIncludesSignedDisplacement) {
+TEST(PairLJExpand, NeighborCutoffIncludesSignedDisplacement)
+{
     cpu::PairLJExpand pair(1, 1, -0.25, 2.5);
     EXPECT_EQ(pair.pair_cutoff(), 2.25);
     EXPECT_EQ(pair.neighbor_cutoff(), 2.25);
 }
 
-TEST(PairLJExpand, RespaTermUsesPairLevel) {
-    EXPECT_EQ(cpu::PairLJExpand(1, 1, 0.25, 2.5).respa_term(),
-              ATV::md::RespaTerm::pair);
+TEST(PairLJExpand, RespaTermUsesPairLevel)
+{
+    EXPECT_EQ(cpu::PairLJExpand(1, 1, 0.25, 2.5).respa_term(), ATV::md::RespaTerm::pair);
 }
 
-TEST(PairLJExpand, LaunchUsesSignedDerivativeAndPhysicalShiftAcrossBoundary) {
-    for (bool shift : {false, true}) {
+TEST(PairLJExpand, LaunchUsesSignedDerivativeAndPhysicalShiftAcrossBoundary)
+{
+    for (bool shift : {false, true})
+    {
         cpu::Frame f(2);
         f.box = cpu::Box::cubic(16);
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 2; ++i)
+        {
             f.span(kAtom_x)[i] = i * 15.5;
             f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0;
             f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
@@ -46,11 +51,14 @@ TEST(PairLJExpand, LaunchUsesSignedDerivativeAndPhysicalShiftAcrossBoundary) {
     }
 }
 
-TEST(PairLJExpand, LaunchRejectsSingularDistances) {
-    for (double r : {0., 0.5}) {
+TEST(PairLJExpand, LaunchRejectsSingularDistances)
+{
+    for (double r : {0., 0.5})
+    {
         cpu::Frame f(2);
         f.box = cpu::Box::cubic(16);
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 2; ++i)
+        {
             f.span(kAtom_x)[i] = i * r;
             f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0;
         }
@@ -61,7 +69,8 @@ TEST(PairLJExpand, LaunchRejectsSingularDistances) {
     }
 }
 
-TEST(PairLJExpand, LaunchVirialMatchesPhysicalPairSum) {
+TEST(PairLJExpand, LaunchVirialMatchesPhysicalPairSum)
+{
     auto f = pot_test::cluster(1);
     cpu::PairLJExpand pair(1, 1, -0.25, 14.25);
     pot_test::expect_virial_matches_pair_sum(

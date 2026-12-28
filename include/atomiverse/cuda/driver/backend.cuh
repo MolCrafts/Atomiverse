@@ -30,13 +30,16 @@
 #include "atomiverse/cuda/device/nvtx.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
 
-namespace ATV {
+namespace ATV
+{
 
-namespace cpu {
+namespace cpu
+{
 class Frame;
 }
 
-namespace cuda {
+namespace cuda
+{
 
 template <typename PhaseEnum>
 class Driver;
@@ -53,7 +56,8 @@ class Driver;
 /// 7. shutdown() -- free all device memory and streams
 ///
 /// @see Driver::run() which orchestrates this full sequence
-class Backend {
+class Backend
+{
   public:
     /// @brief Create CUDA streams and populate Runtime.
     void init();
@@ -107,8 +111,7 @@ class Backend {
     /// A nested plan's launches get sites of their own node
     /// (`<child node>/<phase>/<component>`), inside the parent launch's
     /// interval.
-    void execute_phases(const Plan<Component>& plan, BigInt step_idx,
-                        int first_phase, int end_phase);
+    void execute_phases(const Plan<Component>& plan, BigInt step_idx, int first_phase, int end_phase);
 
     /// Stable mutation lock borrowed by mounted child drivers.
     const bool* mutation_lock() const { return &dispatching_; }
@@ -151,7 +154,8 @@ class Backend {
 
     /// @brief Re-evaluate forces, energy and a demanded virial at the
     ///        current state (a run that stopped before its report step).
-    void evaluate_current(BigInt step_idx) {
+    void evaluate_current(BigInt step_idx)
+    {
         forces_ready_ = false;
         prepare_run(step_idx);
     }
@@ -173,7 +177,8 @@ class Backend {
     /// Classify and preflight edits before new component build can mutate state.
     InputChange validate_inputs(const cpu::Frame& frame) const;
     /// A failed evaluation cannot reuse partially advanced device inputs/forces.
-    void mark_inputs_dirty() noexcept {
+    void mark_inputs_dirty() noexcept
+    {
         inputs_dirty_ = true;
         forces_ready_ = false;
     }
@@ -211,7 +216,8 @@ class Backend {
 
     // ── One MD step walked into graph segments or launched eagerly ──
     /// A step action that is not a component launch.
-    enum class Builtin : std::uint8_t {
+    enum class Builtin : std::uint8_t
+    {
         none,
         advance_step, ///< The device step counter.
         respa_load,   ///< Load a level's forces into the Frame.
@@ -221,18 +227,15 @@ class Backend {
     void walk_begin_(BigInt step_idx, bool graphed);
     /// Every op of `phase` that runs on rRESPA `level` (-1: every op), with
     /// `context_.md.respa_level` / `respa_loop` set for its launch.
-    void walk_slot_(const Plan<Component>& plan, int phase, int level,
-                    int iloop, BigInt step_idx);
+    void walk_slot_(const Plan<Component>& plan, int phase, int level, int iloop, BigInt step_idx);
     void walk_builtin_(Builtin builtin, int level, BigInt step_idx);
     void walk_end_(BigInt step_idx);
     void flush_segment_(BigInt step_idx);
     void run_builtin_(Builtin builtin, int level, cudaStream_t stream);
     /// One eager launch, bracketed in the ring and an NVTX range of `site`.
-    void launch_eager_(const Operation<Component>& op, LaunchContext& ctx,
-                       SiteId site);
+    void launch_eager_(const Operation<Component>& op, LaunchContext& ctx, SiteId site);
     /// One captured launch of a segment entry (event nodes + NVTX range).
-    void launch_captured_(Component& component, LaunchContext& ctx, SiteId site,
-                          cudaStream_t stream);
+    void launch_captured_(Component& component, LaunchContext& ctx, SiteId site, cudaStream_t stream);
     bool walk_graphed_ = false;
     std::size_t walk_ordinal_ = 0;
 
@@ -258,7 +261,8 @@ class Backend {
     BigInt device_step_next_ = -1;     ///< Value the device copy holds next.
     /// The instances of one segment and, while profiling, the event-record
     /// nodes each instance carries.
-    struct StepGraph {
+    struct StepGraph
+    {
         GraphRing ring;
         std::array<GraphBrackets, GraphRing::kDepth> brackets;
     };
@@ -268,7 +272,8 @@ class Backend {
     /// Arm the next instance's event nodes and launch it.
     void launch_step_graph_(StepGraph& graph, cudaStream_t stream);
     /// One captured launch of a segment.
-    struct SegmentEntry {
+    struct SegmentEntry
+    {
         Component* component; ///< Null: `builtin`.
         int phase;
         bool forces, energy, stress, box;
@@ -280,7 +285,8 @@ class Backend {
     /// The graph a segment ordinal of the step resolved to last time, with
     /// the key it resolved: a steady step re-resolves every segment by one
     /// key comparison, with no allocation and no map lookup.
-    struct SegmentMemo {
+    struct SegmentMemo
+    {
         std::vector<std::uintptr_t> key;
         StepGraph* graph = nullptr;
     };
@@ -324,9 +330,8 @@ class Backend {
     cuda::Context context_{}; ///< CUDA stream handles.
     /// Every asynchronous consumer's frames (published on context_.capture).
     CaptureBuffer capture_;
-    cuda::Frame frame_{}; ///< Device-resident system state + host metadata.
-    const Plan<Component>* plan_ =
-        nullptr; ///< Non-owning pointer to compiled Plan.
+    cuda::Frame frame_{};                   ///< Device-resident system state + host metadata.
+    const Plan<Component>* plan_ = nullptr; ///< Non-owning pointer to compiled Plan.
     Profile profile_{"cuda", "cuda_event"}; ///< This backend's profile.
     /// Event pairs, NVTX site messages and device counters of the profile;
     /// events exist while the level is at least `components`.
@@ -334,7 +339,8 @@ class Backend {
     /// Profile sites of one dispatched plan, per slot and op, with the
     /// component each was registered for (a mismatch re-registers the slot:
     /// a nested plan gained a mount, or a new plan reuses the address).
-    struct PlanSites {
+    struct PlanSites
+    {
         const Plan<Component>* plan = nullptr;
         std::vector<std::vector<std::pair<const Component*, SiteId>>> slots;
     };
@@ -344,12 +350,10 @@ class Backend {
     /// The sites of `plan` (registered on its first dispatch).
     PlanSites& sites_for_(const Plan<Component>& plan);
     /// The site of op `o` of `slot` in `plan`.
-    SiteId site_of_(PlanSites& sites, const Plan<Component>& plan, int slot,
-                    std::size_t o);
+    SiteId site_of_(PlanSites& sites, const Plan<Component>& plan, int slot, std::size_t o);
     /// The site of `component`'s first op in `plan`, or `kNoSite` for a
     /// lifecycle-only member.
-    SiteId site_of_component_(PlanSites& sites, const Plan<Component>& plan,
-                              const Component& component);
+    SiteId site_of_component_(PlanSites& sites, const Plan<Component>& plan, const Component& component);
     /// NVTX messages of the loaded node: `<node>/run`, `/build`,
     /// `/retrieve`, `/step`.
     nvtx::String nvtx_run_{}, nvtx_build_{}, nvtx_retrieve_{}, nvtx_step_{};

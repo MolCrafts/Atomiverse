@@ -12,24 +12,32 @@
 #include <stdexcept>
 #include <utility>
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 PistonElectrode::PistonElectrode(int type_id, double P_target, Side side)
-    : P_target(P_target), type_id_(type_id), side_(side) {}
+    : P_target(P_target), type_id_(type_id), side_(side)
+{
+}
 
-void PistonElectrode::resolve_rows_(const cpu::Frame& f, int n_owned) {
+void PistonElectrode::resolve_rows_(const cpu::Frame& f, int n_owned)
+{
     rows_.clear();
     const auto type = f.span(kAtom_type);
     rows_.reserve(static_cast<std::size_t>(n_owned));
-    for (int i = 0; i < n_owned; ++i) {
+    for (int i = 0; i < n_owned; ++i)
+    {
         if (static_cast<int>(type[i]) == type_id_)
             rows_.push_back(i);
     }
 }
 
-void PistonElectrode::snapshot_xy_offsets_(const cpu::Frame& f) {
+void PistonElectrode::snapshot_xy_offsets_(const cpu::Frame& f)
+{
     xy_off_by_tag_.clear();
     z_off_by_tag_.clear();
     if (rows_.empty())
@@ -43,7 +51,8 @@ void PistonElectrode::snapshot_xy_offsets_(const cpu::Frame& f) {
 
     double M = 0.0;
     double cx = 0.0, cy = 0.0, cz = 0.0;
-    for (int i : rows_) {
+    for (int i : rows_)
+    {
         const double m = static_cast<double>(mass[i]);
         M += m;
         cx += m * static_cast<double>(x[i]);
@@ -58,16 +67,18 @@ void PistonElectrode::snapshot_xy_offsets_(const cpu::Frame& f) {
     last_mass_ = M;
     last_z_com_ = cz;
 
-    for (int i : rows_) {
+    for (int i : rows_)
+    {
         const TagInt t = tag[i];
-        xy_off_by_tag_[t] = {static_cast<StorageReal>(x[i] - cx),
-                             static_cast<StorageReal>(y[i] - cy)};
+        xy_off_by_tag_[t] = {static_cast<StorageReal>(x[i] - cx), static_cast<StorageReal>(y[i] - cy)};
         z_off_by_tag_[t] = static_cast<StorageReal>(z[i] - cz);
     }
 }
 
-void PistonElectrode::apply_forces_(cpu::Frame& f) {
-    if (rows_.empty()) {
+void PistonElectrode::apply_forces_(cpu::Frame& f)
+{
+    if (rows_.empty())
+    {
         last_F_z_atoms_ = 0.0;
         last_F_net_ = 0.0;
         last_P_z_ = 0.0;
@@ -86,7 +97,8 @@ void PistonElectrode::apply_forces_(cpu::Frame& f) {
     double F_atoms = 0.0;
     double cz = 0.0;
     double pz = 0.0;
-    for (int i : rows_) {
+    for (int i : rows_)
+    {
         const double m = static_cast<double>(mass[i]);
         M += m;
         F_atoms += static_cast<double>(fz[i]);
@@ -117,7 +129,8 @@ void PistonElectrode::apply_forces_(cpu::Frame& f) {
     // Optional COM friction: a_damp = -v/tau ⇒
     // F_damp = -M * v_com / (tau * ftm2v)  [style force].
     double F_damp = 0.0;
-    if (tau_damp > 0.0) {
+    if (tau_damp > 0.0)
+    {
         F_damp = -M * vz_com / (tau_damp * ftm2v_);
     }
 
@@ -125,10 +138,10 @@ void PistonElectrode::apply_forces_(cpu::Frame& f) {
 
     // Instantaneous pressure from atom forces only (external load is the
     // target). Reported in the run's pressure unit (× nktv2p).
-    last_P_z_ =
-        ((side_ == Side::Upper) ? (F_atoms / A) : (-F_atoms / A)) * nktv2p_;
+    last_P_z_ = ((side_ == Side::Upper) ? (F_atoms / A) : (-F_atoms / A)) * nktv2p_;
 
-    for (int i : rows_) {
+    for (int i : rows_)
+    {
         const double m = static_cast<double>(mass[i]);
         const double fi = last_F_net_ * (m / M);
         fx[i] = AccReal(0);
@@ -137,7 +150,8 @@ void PistonElectrode::apply_forces_(cpu::Frame& f) {
     }
 }
 
-void PistonElectrode::enforce_rigid_(cpu::Frame& f, bool update_positions) {
+void PistonElectrode::enforce_rigid_(cpu::Frame& f, bool update_positions)
+{
     if (rows_.empty())
         return;
 
@@ -154,7 +168,8 @@ void PistonElectrode::enforce_rigid_(cpu::Frame& f, bool update_positions) {
     double cz = 0.0;
     double pz = 0.0;
     double cx = 0.0, cy = 0.0;
-    for (int i : rows_) {
+    for (int i : rows_)
+    {
         const double m = static_cast<double>(mass[i]);
         M += m;
         cz += m * static_cast<double>(z[i]);
@@ -172,7 +187,8 @@ void PistonElectrode::enforce_rigid_(cpu::Frame& f, bool update_positions) {
     last_z_com_ = cz;
     last_vz_com_ = vz_com;
 
-    for (int i : rows_) {
+    for (int i : rows_)
+    {
         vx[i] = StorageReal(0);
         vy[i] = StorageReal(0);
         vz[i] = static_cast<StorageReal>(vz_com);
@@ -181,48 +197,55 @@ void PistonElectrode::enforce_rigid_(cpu::Frame& f, bool update_positions) {
         const TagInt t = tag[i];
         const auto itxy = xy_off_by_tag_.find(t);
         const auto itz = z_off_by_tag_.find(t);
-        if (itxy != xy_off_by_tag_.end()) {
+        if (itxy != xy_off_by_tag_.end())
+        {
             x[i] = static_cast<StorageReal>(cx + itxy->second[0]);
             y[i] = static_cast<StorageReal>(cy + itxy->second[1]);
         }
-        if (itz != z_off_by_tag_.end()) {
+        if (itz != z_off_by_tag_.end())
+        {
             // Rigid z-pattern about current COM (COM advanced by VV).
             z[i] = static_cast<StorageReal>(cz + itz->second);
         }
     }
 }
 
-void PistonElectrode::build(const cpu::BuildContext& ctx) {
+void PistonElectrode::build(const cpu::BuildContext& ctx)
+{
     ftm2v_ = ctx.runtime.units.velocity_impulse.scale();
     nktv2p_ = ctx.runtime.units.pressure.scale();
     const int n = owned_count(ctx);
     resolve_rows_(ctx.frame, n);
     if (rows_.empty())
-        throw std::runtime_error(
-            "PistonElectrode: no owned atoms of the requested type");
+        throw std::runtime_error("PistonElectrode: no owned atoms of the requested type");
     snapshot_xy_offsets_(ctx.frame);
     auto& f = ctx.frame;
     auto vx = f.span(kAtom_vx);
     auto vy = f.span(kAtom_vy);
-    for (int i : rows_) {
+    for (int i : rows_)
+    {
         vx[i] = StorageReal(0);
         vy[i] = StorageReal(0);
     }
 }
 
-void PistonElectrode::launch(const cpu::LaunchContext& ctx) {
+void PistonElectrode::launch(const cpu::LaunchContext& ctx)
+{
     const int n = owned_count(ctx);
     resolve_rows_(ctx.frame, n);
 
-    if (ctx.at(ATV::md::Phase::post_force)) {
+    if (ctx.at(ATV::md::Phase::post_force))
+    {
         apply_forces_(ctx.frame);
         return;
     }
-    if (ctx.at(ATV::md::Phase::post_integrate)) {
+    if (ctx.at(ATV::md::Phase::post_integrate))
+    {
         enforce_rigid_(ctx.frame, /*update_positions=*/true);
         return;
     }
-    if (ctx.at(ATV::md::Phase::final_integrate)) {
+    if (ctx.at(ATV::md::Phase::final_integrate))
+    {
         enforce_rigid_(ctx.frame, /*update_positions=*/false);
         return;
     }

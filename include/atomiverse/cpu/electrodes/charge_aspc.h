@@ -18,12 +18,16 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 class ConstPotBO;
 }
-namespace electrodes {
+namespace electrodes
+{
 
 /// @brief Always-Stable Predictor-Corrector (ASPC) for electrode charges [e].
 ///
@@ -39,7 +43,8 @@ namespace electrodes {
 ///     aspc.record(Q_scf);
 /// }
 /// @endcode
-class ChargeASPC {
+class ChargeASPC
+{
   public:
     /// @brief Construct with Kolafa ASPC order \(K\).
     /// @param order Order \(K \ge 0\). Needs \(K+1\) history points to predict;
@@ -83,7 +88,7 @@ class ChargeASPC {
     int count_ = 0;
     int next_ = 0;
     std::vector<double> omega_; ///< ASPC coeffs, length K+1.
-    int dim_ = -1; ///< Established charge-vector length; -1 until first record.
+    int dim_ = -1;              ///< Established charge-vector length; -1 until first record.
 };
 
 } // namespace electrodes

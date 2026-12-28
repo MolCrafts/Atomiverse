@@ -25,11 +25,13 @@
 #include "cpu/dynamics/electrode_registration_helpers.h"
 
 // This file has its own executable so no other suite replaces operator new.
-namespace {
+namespace
+{
 thread_local std::size_t allocations = 0;
 }
 
-void* operator new(std::size_t bytes) {
+void* operator new(std::size_t bytes)
+{
     ++allocations;
     if (void* ptr = std::malloc(bytes ? bytes : 1))
         return ptr;
@@ -40,20 +42,23 @@ void operator delete(void* ptr, std::size_t) noexcept { std::free(ptr); }
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 constexpr double kSqrt2OverPi = 0.79788456080286535588; // sqrt(2/π)
-constexpr double kSiteDensity = 0.0593; ///< [1/Å³] fixed-density twin.
+constexpr double kSiteDensity = 0.0593;                 ///< [1/Å³] fixed-density twin.
 
 /// Madelung-like 4-atom geometry, primary cell only (no 2D images).
-cpu::Frame madelung_primary() {
+cpu::Frame madelung_primary()
+{
     cpu::Frame f(4);
     // bot electrode, top electrode, bot elyt, top elyt
     // Centered in Lz=20 so full 3D PBC cannot wrap the slab (see regression).
     const double z[4] = {8.0, 12.0, 9.0, 11.0};
     const double q0[4] = {0.0, 0.0, 0.5, -0.5};
     const int typ[4] = {1, 2, 3, 3};
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         f.span(kAtom_x)[i] = 0.0;
         f.span(kAtom_y)[i] = 0.0;
         f.span(kAtom_z)[i] = z[i];
@@ -67,9 +72,11 @@ cpu::Frame madelung_primary() {
 }
 
 /// Two one-atom electrodes in vacuum (no electrolyte, big box, R=0 path).
-cpu::Frame two_site_vacuum(double sep) {
+cpu::Frame two_site_vacuum(double sep)
+{
     cpu::Frame f(2);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_x)[i] = 0.0;
         f.span(kAtom_y)[i] = 0.0;
         f.span(kAtom_z)[i] = i * sep;
@@ -83,7 +90,8 @@ cpu::Frame two_site_vacuum(double sep) {
 }
 
 /// 2x2 sites per plate + asymmetric electrolyte pair (10 atoms total).
-cpu::Frame multi_site_plates() {
+cpu::Frame multi_site_plates()
+{
     cpu::Frame f(10);
     int n = 0;
     auto put = [&](double x, double y, double z, int type, double q) {
@@ -109,7 +117,8 @@ cpu::Frame multi_site_plates() {
 }
 
 /// Vacuum single electrode site at (0,0,z).
-cpu::Frame vacuum_site(double z) {
+cpu::Frame vacuum_site(double z)
+{
     cpu::Frame f(1);
     f.span(kAtom_x)[0] = 0.0;
     f.span(kAtom_y)[0] = 0.0;
@@ -122,16 +131,16 @@ cpu::Frame vacuum_site(double z) {
     return f;
 }
 
-double A_self(double eta) {
-    return units::UnitSystem::lj().coulomb_constant() * eta * kSqrt2OverPi;
-}
+double A_self(double eta) { return units::UnitSystem::lj().coulomb_constant() * eta * kSqrt2OverPi; }
 
 /// Two single-site plates at |Δz| = 4 Å in a large vacuum box (no wrap).
-cpu::Frame vacuum_pair() {
+cpu::Frame vacuum_pair()
+{
     cpu::Frame f(2);
     const double z[2] = {18.0, 22.0};
     const int typ[2] = {1, 2};
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_x)[i] = 0.0;
         f.span(kAtom_y)[i] = 0.0;
         f.span(kAtom_z)[i] = z[i];
@@ -145,12 +154,14 @@ cpu::Frame vacuum_pair() {
 }
 
 /// One electrode site (type 1) + one point charge q = 0.5 e at r = 3 Å.
-cpu::Frame single_site_plus_ion() {
+cpu::Frame single_site_plus_ion()
+{
     cpu::Frame f(2);
     const double z[2] = {15.0, 12.0};
     const double q0[2] = {0.0, 0.5};
     const int typ[2] = {1, 2};
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_x)[i] = 0.0;
         f.span(kAtom_y)[i] = 0.0;
         f.span(kAtom_z)[i] = z[i];
@@ -165,12 +176,14 @@ cpu::Frame single_site_plus_ion() {
 }
 
 /// Two-plate 4-site toy with an electrolyte pair (types 1/2 electrodes).
-cpu::Frame plate_toy() {
+cpu::Frame plate_toy()
+{
     cpu::Frame f(6);
     const double z[6] = {6.0, 8.0, 12.0, 14.0, 9.0, 11.0};
     const int typ[6] = {1, 1, 2, 2, 3, 3};
     const double q0[6] = {0.0, 0.0, 0.0, 0.0, 0.5, -0.5};
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         f.span(kAtom_x)[i] = 0.0;
         f.span(kAtom_y)[i] = 0.0;
         f.span(kAtom_z)[i] = z[i];
@@ -185,18 +198,21 @@ cpu::Frame plate_toy() {
 
 /// n_side x n_side sites per wall + 4 staggered ions: walls large enough that
 /// the CG iteration counts of a cold and a warm start can differ.
-cpu::Frame multi_site_walls(int n_side) {
+cpu::Frame multi_site_walls(int n_side)
+{
     const int n_per = n_side * n_side;
     const int n_ions = 4;
     const int N = 2 * n_per + n_ions;
     cpu::Frame f(N);
     const double Lxy = 6.0;
     int idx = 0;
-    for (int wall = 0; wall < 2; ++wall) {
+    for (int wall = 0; wall < 2; ++wall)
+    {
         const double z = (wall == 0) ? 4.0 : 16.0;
         const int typ = (wall == 0) ? 1 : 2;
         for (int ix = 0; ix < n_side; ++ix)
-            for (int iy = 0; iy < n_side; ++iy) {
+            for (int iy = 0; iy < n_side; ++iy)
+            {
                 f.span(kAtom_x)[idx] = (ix + 0.5) * (Lxy / n_side);
                 f.span(kAtom_y)[idx] = (iy + 0.5) * (Lxy / n_side);
                 f.span(kAtom_z)[idx] = z;
@@ -207,7 +223,8 @@ cpu::Frame multi_site_walls(int n_side) {
                 ++idx;
             }
     }
-    for (int i = 0; i < n_ions; ++i) {
+    for (int i = 0; i < n_ions; ++i)
+    {
         const bool pos = (i % 2 == 0);
         f.span(kAtom_x)[idx] = (0.5 + (i % 2) * 0.4) * Lxy;
         f.span(kAtom_y)[idx] = (0.3 + (i / 2) * 0.4) * Lxy;
@@ -222,7 +239,8 @@ cpu::Frame multi_site_walls(int n_side) {
     return f;
 }
 
-cpu::md::ConstPotBO tf_conp() {
+cpu::md::ConstPotBO tf_conp()
+{
     cpu::md::ConstPotBO conp(2.0);
     conp.add_electrode(1, 0.0).add_electrode(2, 1.0);
     conp.xy_image_range = 2;
@@ -230,7 +248,8 @@ cpu::md::ConstPotBO tf_conp() {
     return conp;
 }
 
-void run_once(cpu::md::ConstPotBO& conp, cpu::Frame& f) {
+void run_once(cpu::md::ConstPotBO& conp, cpu::Frame& f)
+{
     cpu::Context ctx;
     conp.build({ctx, f});
     conp.launch({ctx, f, /*stage=*/0, /*step=*/0});
@@ -239,8 +258,8 @@ void run_once(cpu::md::ConstPotBO& conp, cpu::Frame& f) {
 /// @brief A force replay flagged by `flag` neither consumes nor extends the
 ///        ASPC charge history: the predictor still starts on the third
 ///        production launch, and a flagged replay in between leaves it armed.
-void expect_flagged_replay_keeps_charge_history(
-    bool cpu::ExecServices::* flag) {
+void expect_flagged_replay_keeps_charge_history(bool cpu::ExecServices::* flag)
+{
     auto frame = madelung_primary();
     cpu::md::ConstPotBO solver(2.0);
     solver.add_electrode(1, 0.0).add_electrode(2, 1.0);
@@ -250,7 +269,8 @@ void expect_flagged_replay_keeps_charge_history(
     cpu::Context context;
     solver.build({context, frame});
     context.exec.*flag = true;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         solver.initialize_forces({context, frame, 0, 0});
         EXPECT_FALSE(solver.last_used_predictor());
     }
@@ -274,61 +294,60 @@ void expect_flagged_replay_keeps_charge_history(
 
 // ── Accessors and registration ────────────────────────────────────────────
 
-TEST(ConstPotBO, NameIsConstPotBo) {
+TEST(ConstPotBO, NameIsConstPotBo)
+{
     cpu::md::ConstPotBO conp(2.0);
     EXPECT_EQ(conp.name(), "const_pot_bo");
-    cpu::md::ConstPotBO conq = cpu::md::ConstPotBO(2.0)
-                                   .add_electrode_charge(1, -0.5)
-                                   .add_electrode_charge(2, 0.5);
+    cpu::md::ConstPotBO conq = cpu::md::ConstPotBO(2.0).add_electrode_charge(1, -0.5).add_electrode_charge(2, 0.5);
     EXPECT_EQ(conq.name(), "const_pot_bo");
 }
 
-TEST(ConstPotBO, UpdatesOwnedChargesIsDeclared) {
+TEST(ConstPotBO, UpdatesOwnedChargesIsDeclared)
+{
     cpu::md::ConstPotBO c(2.0);
     EXPECT_TRUE(c.updates_owned_charges());
 }
 
-TEST(ConstPotBO, DeltaPsiIsAppliedDifferenceBeforeSolve) {
+TEST(ConstPotBO, DeltaPsiIsAppliedDifferenceBeforeSolve)
+{
     cpu::md::ConstPotBO conp(2.0);
     conp.add_electrode(1, 0.0).add_electrode(2, 1.0);
     EXPECT_DOUBLE_EQ(conp.delta_psi(), 1.0);
     // Const-Q groups have no applied potential: zero until solved.
-    cpu::md::ConstPotBO conq = cpu::md::ConstPotBO(2.0)
-                                   .add_electrode_charge(1, -0.5)
-                                   .add_electrode_charge(2, 0.5);
+    cpu::md::ConstPotBO conq = cpu::md::ConstPotBO(2.0).add_electrode_charge(1, -0.5).add_electrode_charge(2, 0.5);
     EXPECT_DOUBLE_EQ(conq.delta_psi(), 0.0);
 }
 
-TEST(ConstPotBO, ElectrodePotentialIsZeroBeforeConstChargeSolve) {
-    cpu::md::ConstPotBO conq = cpu::md::ConstPotBO(2.0)
-                                   .add_electrode_charge(1, -0.5)
-                                   .add_electrode_charge(2, 0.5);
+TEST(ConstPotBO, ElectrodePotentialIsZeroBeforeConstChargeSolve)
+{
+    cpu::md::ConstPotBO conq = cpu::md::ConstPotBO(2.0).add_electrode_charge(1, -0.5).add_electrode_charge(2, 0.5);
     // Before any solve, const-Q groups report a zero (unsolved) potential.
     EXPECT_DOUBLE_EQ(conq.electrode_potential(0), 0.0);
     EXPECT_DOUBLE_EQ(conq.electrode_potential(1), 0.0);
 }
 
-TEST(ConstPotBO, ElectrodePotentialRejectsUnknownGroup) {
-    cpu::md::ConstPotBO conq = cpu::md::ConstPotBO(2.0)
-                                   .add_electrode_charge(1, -0.5)
-                                   .add_electrode_charge(2, 0.5);
+TEST(ConstPotBO, ElectrodePotentialRejectsUnknownGroup)
+{
+    cpu::md::ConstPotBO conq = cpu::md::ConstPotBO(2.0).add_electrode_charge(1, -0.5).add_electrode_charge(2, 0.5);
     EXPECT_THROW(conq.electrode_potential(2), std::out_of_range);
 }
 
-TEST(ConstPotBO, AddElectrodeChargeRejectsNonfiniteTargetOnTemporary) {
-    EXPECT_THROW(cpu::md::ConstPotBO(2.0).add_electrode_charge(
-                     1, std::numeric_limits<double>::infinity()),
+TEST(ConstPotBO, AddElectrodeChargeRejectsNonfiniteTargetOnTemporary)
+{
+    EXPECT_THROW(cpu::md::ConstPotBO(2.0).add_electrode_charge(1, std::numeric_limits<double>::infinity()),
                  std::invalid_argument);
 }
 
-TEST(ConstPotBO, AddElectrodeRejectsNonPositiveGroupEta) {
+TEST(ConstPotBO, AddElectrodeRejectsNonPositiveGroupEta)
+{
     cpu::md::ConstPotBO conp(2.0);
     conp.add_electrode(1, 0.0, 0.955); // valid per-group width
     EXPECT_THROW(conp.add_electrode(2, 1.0, 0.0), std::invalid_argument);
     EXPECT_THROW(conp.add_electrode(2, 1.0, -1.5), std::invalid_argument);
 }
 
-TEST(ConstPotBO, AddElectrodeWithSharedEtaMatchesTwoArgumentOverload) {
+TEST(ConstPotBO, AddElectrodeWithSharedEtaMatchesTwoArgumentOverload)
+{
     // Registering every group at the shared value via the 3-arg overload must
     // reproduce the 2-arg (shared-η) charges exactly.
     auto f_shared = vacuum_pair();
@@ -348,7 +367,8 @@ TEST(ConstPotBO, AddElectrodeWithSharedEtaMatchesTwoArgumentOverload) {
         EXPECT_NEAR(twin.charges()[i], shared.charges()[i], 1e-14);
 }
 
-TEST(ConstPotBO, MatrixConditionIsRatioOfGroupEtas) {
+TEST(ConstPotBO, MatrixConditionIsRatioOfGroupEtas)
+{
     // A_ii = k √(2/π) η_i ⇒ diag ratio = η_max/η_min (no images, no TF).
     auto f = vacuum_pair();
     cpu::md::ConstPotBO conp(2.0); // shared member unused by these groups
@@ -360,7 +380,8 @@ TEST(ConstPotBO, MatrixConditionIsRatioOfGroupEtas) {
 
 // ── build(): group and Thomas–Fermi inputs ──────────────────────────────────────────
 
-TEST(ConstPotBO, BuildRejectsUnmatchedGroupAmongMatchingTypes) {
+TEST(ConstPotBO, BuildRejectsUnmatchedGroupAmongMatchingTypes)
+{
     auto f = madelung_primary();
     cpu::md::ConstPotBO conp(2.0);
     conp.add_electrode(1, 0.0).add_electrode(9, 1.0);
@@ -368,7 +389,8 @@ TEST(ConstPotBO, BuildRejectsUnmatchedGroupAmongMatchingTypes) {
     EXPECT_THROW(conp.build({ctx, f}), std::runtime_error);
 }
 
-TEST(ConstPotBO, BuildRejectsThomasFermiWithoutDensityOrVolume) {
+TEST(ConstPotBO, BuildRejectsThomasFermiWithoutDensityOrVolume)
+{
     {
         auto f = madelung_primary();
         cpu::md::ConstPotBO conp(2.0);
@@ -387,7 +409,8 @@ TEST(ConstPotBO, BuildRejectsThomasFermiWithoutDensityOrVolume) {
     }
 }
 
-TEST(ConstPotBO, BuildRejectsBothSiteDensityAndSiteVolume) {
+TEST(ConstPotBO, BuildRejectsBothSiteDensityAndSiteVolume)
+{
     auto f = plate_toy();
     auto conp = tf_conp();
     conp.site_density = kSiteDensity;
@@ -396,7 +419,8 @@ TEST(ConstPotBO, BuildRejectsBothSiteDensityAndSiteVolume) {
     EXPECT_THROW(conp.build({ctx, f}), std::invalid_argument);
 }
 
-TEST(ConstPotBO, BuildRejectsSiteVolumeOfWrongSize) {
+TEST(ConstPotBO, BuildRejectsSiteVolumeOfWrongSize)
+{
     auto f = plate_toy();
     auto conp = tf_conp();
     conp.site_volume.assign(4, 1.0 / kSiteDensity); // frame has 6 rows
@@ -404,7 +428,8 @@ TEST(ConstPotBO, BuildRejectsSiteVolumeOfWrongSize) {
     EXPECT_THROW(conp.build({ctx, f}), std::invalid_argument);
 }
 
-TEST(ConstPotBO, BuildRejectsNonPositiveElectrodeSiteVolume) {
+TEST(ConstPotBO, BuildRejectsNonPositiveElectrodeSiteVolume)
+{
     auto f = plate_toy();
     auto conp = tf_conp();
     conp.site_volume.assign(6, 1.0 / kSiteDensity);
@@ -415,7 +440,8 @@ TEST(ConstPotBO, BuildRejectsNonPositiveElectrodeSiteVolume) {
 
 // ── launch(): constant potential ──────────────────────────────────────────
 
-TEST(ConstPotBO, LaunchProjectsElectrodeChargeToNeutrality) {
+TEST(ConstPotBO, LaunchProjectsElectrodeChargeToNeutrality)
+{
     auto f = madelung_primary();
     cpu::md::ConstPotBO conp(2.0);
     conp.add_electrode(1, 0.0);
@@ -427,7 +453,8 @@ TEST(ConstPotBO, LaunchProjectsElectrodeChargeToNeutrality) {
     EXPECT_NEAR(conp.total_charge(0) + conp.total_charge(1), 0.0, 1e-10);
 }
 
-TEST(ConstPotBO, LaunchMatchesPrimaryCellAnalyticChargeAndWritesItToFrame) {
+TEST(ConstPotBO, LaunchMatchesPrimaryCellAnalyticChargeAndWritesItToFrame)
+{
     // Independent analytic: no images, eta=2, Ψ=(0,1), q_elyt=(0.5,-0.5)
     // Q from BO + neutrality in lj units (qqrd2e = 1, see agent pin
     // script). The metal-unit value (k_e = 14.399645) was 0.27175356.
@@ -444,13 +471,12 @@ TEST(ConstPotBO, LaunchMatchesPrimaryCellAnalyticChargeAndWritesItToFrame) {
     // polarization; with +0.5 near bot and −0.5 near top, Q_top > 0.
     EXPECT_GT(conp.total_charge(1), 0.0);
     EXPECT_LT(conp.total_charge(0), 0.0);
-    EXPECT_DOUBLE_EQ(static_cast<double>(f.span(kAtom_charge)[0]),
-                     conp.total_charge(0));
-    EXPECT_DOUBLE_EQ(static_cast<double>(f.span(kAtom_charge)[1]),
-                     conp.total_charge(1));
+    EXPECT_DOUBLE_EQ(static_cast<double>(f.span(kAtom_charge)[0]), conp.total_charge(0));
+    EXPECT_DOUBLE_EQ(static_cast<double>(f.span(kAtom_charge)[1]), conp.total_charge(1));
 }
 
-TEST(ConstPotBO, LaunchLeavesElectrolyteChargesUntouched) {
+TEST(ConstPotBO, LaunchLeavesElectrolyteChargesUntouched)
+{
     {
         auto f = madelung_primary();
         cpu::md::ConstPotBO conp(2.0);
@@ -469,7 +495,8 @@ TEST(ConstPotBO, LaunchLeavesElectrolyteChargesUntouched) {
     }
 }
 
-TEST(ConstPotBO, LaunchMatchesAnalyticMixedEtaPairCharge) {
+TEST(ConstPotBO, LaunchMatchesAnalyticMixedEtaPairCharge)
+{
     // Q = ΔΨ / (A11 + A22 − 2 A12), A_ii = k√(2/π)η_i,
     // A12 = k erf(η12 d)/d, η12 = η1η2/√(η1²+η2²)
     // (Reed–Lanning–Madden JCP 126, 084704 (2007); Scalfi et al. 2020).
@@ -496,7 +523,8 @@ TEST(ConstPotBO, LaunchMatchesAnalyticMixedEtaPairCharge) {
     EXPECT_LE(conp.neutrality_residual(), 1e-12);
 }
 
-TEST(ConstPotBO, LaunchUsesGroupEtaInElectrolyteRhs) {
+TEST(ConstPotBO, LaunchUsesGroupEtaInElectrolyteRhs)
+{
     // Ψ = 0, no neutrality: A Q = −b ⇒ Q = −q erf(η_g r)/r / (√(2/π) η_g).
     // Shared member η deliberately different — the group width must win.
     const double eta_g = 0.955, qj = 0.5, r = 3.0;
@@ -506,13 +534,13 @@ TEST(ConstPotBO, LaunchUsesGroupEtaInElectrolyteRhs) {
     conp.electroneutrality = false;
     run_once(conp, f);
 
-    const double q_expect =
-        -(qj * std::erf(eta_g * r) / r) / (kSqrt2OverPi * eta_g);
+    const double q_expect = -(qj * std::erf(eta_g * r) / r) / (kSqrt2OverPi * eta_g);
     EXPECT_NEAR(q_expect, -0.21871735012424745, 1e-12); // hard-coded sanity
     EXPECT_NEAR(conp.total_charge(0), q_expect, 1e-10);
 }
 
-TEST(ConstPotBO, LaunchWritesElectrodeForceFromRhsKernelGradient) {
+TEST(ConstPotBO, LaunchWritesElectrodeForceFromRhsKernelGradient)
+{
     // F_z = Q E_z with E = −∇[k q erf(η_g r)/r] — the gradient of the SAME
     // kernel the RHS used (pins the α = η/√2 → η_i fix).
     const double eta_g = 0.955, qj = 0.5, r = 3.0;
@@ -526,9 +554,7 @@ TEST(ConstPotBO, LaunchWritesElectrodeForceFromRhsKernelGradient) {
     const double k = units::UnitSystem::lj().coulomb_constant();
     constexpr double kSqrtPi = 1.7724538509055160273;
     const double ar = eta_g * r;
-    const double dPhi_dr = k * qj
-                           * (2.0 * eta_g / kSqrtPi * std::exp(-ar * ar) / r
-                              - std::erf(ar) / (r * r));
+    const double dPhi_dr = k * qj * (2.0 * eta_g / kSqrtPi * std::exp(-ar * ar) / r - std::erf(ar) / (r * r));
     // Electrode sits ABOVE the ion (dz = +3): r_hat = +z, E_z = −dΦ/dr.
     const double fz_expect = conp.total_charge(0) * (-dPhi_dr);
     EXPECT_NEAR(static_cast<double>(f.span(kAtom_fz)[0]), fz_expect, 1e-10);
@@ -537,7 +563,8 @@ TEST(ConstPotBO, LaunchWritesElectrodeForceFromRhsKernelGradient) {
 
 // ── launch(): Thomas–Fermi hardness ───────────────────────────────────────
 
-TEST(ConstPotBO, LaunchIgnoresSiteDensityAtZeroThomasFermiLength) {
+TEST(ConstPotBO, LaunchIgnoresSiteDensityAtZeroThomasFermiLength)
+{
     // A6: l_tf = 0 must match the perfect-metal path bit-for-bit even if
     // site_density is set (hardness only applies when l_tf > 0).
     auto f = madelung_primary();
@@ -560,7 +587,8 @@ TEST(ConstPotBO, LaunchIgnoresSiteDensityAtZeroThomasFermiLength) {
     EXPECT_NEAR(conp.total_charge(1), 0.61748665, 1e-6); // lj units
 }
 
-TEST(ConstPotBO, LaunchThomasFermiHardnessReducesChargeAndCapacitance) {
+TEST(ConstPotBO, LaunchThomasFermiHardnessReducesChargeAndCapacitance)
+{
     auto f = madelung_primary();
     cpu::md::ConstPotBO perfect(2.0);
     perfect.add_electrode(1, 0.0);
@@ -585,7 +613,8 @@ TEST(ConstPotBO, LaunchThomasFermiHardnessReducesChargeAndCapacitance) {
     EXPECT_LE(tf.neutrality_residual(), 1e-10);
 }
 
-TEST(ConstPotBO, LaunchMatchesAnalyticThomasFermiTwoSiteCharge) {
+TEST(ConstPotBO, LaunchMatchesAnalyticThomasFermiTwoSiteCharge)
+{
     // Two electrode atoms, vacuum, no images, neutrality.
     // A = [[a0+h, a01], [a01, a0+h]], psi = (0, 1), b = 0.
     // With neutrality Q1 = -Q0 and solve for |Q|.
@@ -642,7 +671,8 @@ TEST(ConstPotBO, LaunchMatchesAnalyticThomasFermiTwoSiteCharge) {
     EXPECT_NEAR(conp.total_charge(0), -q1_analytic, 1e-10);
 }
 
-TEST(ConstPotBO, LaunchUniformSiteVolumeMatchesSiteDensity) {
+TEST(ConstPotBO, LaunchUniformSiteVolumeMatchesSiteDensity)
+{
     auto fd = plate_toy();
     auto dens = tf_conp();
     dens.site_density = kSiteDensity;
@@ -658,7 +688,8 @@ TEST(ConstPotBO, LaunchUniformSiteVolumeMatchesSiteDensity) {
         EXPECT_NEAR(vol.charges()[i], dens.charges()[i], 1e-12);
 }
 
-TEST(ConstPotBO, LaunchIgnoresSiteVolumeOfNonElectrodeRows) {
+TEST(ConstPotBO, LaunchIgnoresSiteVolumeOfNonElectrodeRows)
+{
     // Zero volume on electrolyte rows (types 3) must not throw or change Q.
     auto fa = plate_toy();
     auto a = tf_conp();
@@ -676,7 +707,8 @@ TEST(ConstPotBO, LaunchIgnoresSiteVolumeOfNonElectrodeRows) {
         EXPECT_NEAR(b.charges()[i], a.charges()[i], 1e-14);
 }
 
-TEST(ConstPotBO, CapacitanceDecreasesWithSmallerSiteVolume) {
+TEST(ConstPotBO, CapacitanceDecreasesWithSmallerSiteVolume)
+{
     auto f1 = plate_toy();
     auto bulk = tf_conp();
     bulk.site_volume.assign(6, 1.0 / kSiteDensity);
@@ -684,8 +716,7 @@ TEST(ConstPotBO, CapacitanceDecreasesWithSmallerSiteVolume) {
 
     auto f2 = plate_toy();
     auto dense = tf_conp();
-    dense.site_volume.assign(
-        6, 0.5 / kSiteDensity); // halved volume -> harder diagonal
+    dense.site_volume.assign(6, 0.5 / kSiteDensity); // halved volume -> harder diagonal
     run_once(dense, f2);
 
     EXPECT_LT(dense.capacitance(), bulk.capacitance());
@@ -694,7 +725,8 @@ TEST(ConstPotBO, CapacitanceDecreasesWithSmallerSiteVolume) {
 
 // ── launch(): constant charge ─────────────────────────────────────────────
 
-TEST(ConstPotBO, LaunchHoldsConstChargeGroupTotalsAtTargets) {
+TEST(ConstPotBO, LaunchHoldsConstChargeGroupTotalsAtTargets)
+{
     auto f = two_site_vacuum(5.0);
     cpu::md::ConstPotBO conq(2.0);
     conq.add_electrode_charge(1, -0.25);
@@ -707,7 +739,8 @@ TEST(ConstPotBO, LaunchHoldsConstChargeGroupTotalsAtTargets) {
     EXPECT_LE(conq.solve_residual(), 1e-10);
 }
 
-TEST(ConstPotBO, LaunchSolvesAnalyticTwoSiteConstChargePotential) {
+TEST(ConstPotBO, LaunchSolvesAnalyticTwoSiteConstChargePotential)
+{
     // Vacuum, one atom per electrode: ψ = A Q with
     // A_ii = k η √(2/π), A_01 = k erf(η/√2 · r)/r (equal η product width).
     constexpr double kEta = 2.0;
@@ -730,7 +763,8 @@ TEST(ConstPotBO, LaunchSolvesAnalyticTwoSiteConstChargePotential) {
     EXPECT_GT(conq.delta_psi(), 0.0); // +Q on top ⇒ higher potential
 }
 
-TEST(ConstPotBO, LaunchConstChargePotentialIsLinearInCharge) {
+TEST(ConstPotBO, LaunchConstChargePotentialIsLinearInCharge)
+{
     // No electrolyte ⇒ ΔΨ(Q) = Q/C exactly linear in Q.
     auto f1 = two_site_vacuum(5.0);
     cpu::md::ConstPotBO c1(2.0);
@@ -744,7 +778,8 @@ TEST(ConstPotBO, LaunchConstChargePotentialIsLinearInCharge) {
     EXPECT_GT(c1.delta_psi(), 0.0);
 }
 
-TEST(ConstPotBO, LaunchConstChargeReproducesConstPotentialDistribution) {
+TEST(ConstPotBO, LaunchConstChargeReproducesConstPotentialDistribution)
+{
     // conp at ΔΨ = 1 V (neutrality on) → totals Q_e*; conq fed Q_e* must
     // reproduce the SAME per-site distribution and ΔΨ = 1 V (linear-algebra
     // duality of the constrained BO solve).
@@ -766,14 +801,13 @@ TEST(ConstPotBO, LaunchConstChargeReproducesConstPotentialDistribution) {
     EXPECT_NEAR(conq.total_charge(0), q_bot, 1e-10);
     EXPECT_NEAR(conq.total_charge(1), q_top, 1e-10);
     for (int i = 0; i < 8; ++i)
-        EXPECT_NEAR(static_cast<double>(fq.span(kAtom_charge)[i]),
-                    static_cast<double>(fp.span(kAtom_charge)[i]), 1e-8)
+        EXPECT_NEAR(static_cast<double>(fq.span(kAtom_charge)[i]), static_cast<double>(fp.span(kAtom_charge)[i]), 1e-8)
             << "site " << i;
     EXPECT_NEAR(conq.delta_psi(), 1.0, 1e-8);
 }
 
-TEST(ConstPotBO,
-     LaunchDistributesConstChargeNonuniformlyForAsymmetricElectrolyte) {
+TEST(ConstPotBO, LaunchDistributesConstChargeNonuniformlyForAsymmetricElectrolyte)
+{
     auto f = multi_site_plates();
     cpu::md::ConstPotBO conq(2.0);
     conq.add_electrode_charge(1, -0.3);
@@ -781,7 +815,8 @@ TEST(ConstPotBO,
     run_once(conq, f);
     // Off-center electrolyte ⇒ per-site charges on a plate differ.
     double qmin = 1e300, qmax = -1e300;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         const double qi = static_cast<double>(f.span(kAtom_charge)[i]);
         qmin = std::min(qmin, qi);
         qmax = std::max(qmax, qi);
@@ -790,7 +825,8 @@ TEST(ConstPotBO,
     EXPECT_NEAR(conq.total_charge(0), -0.3, 1e-12);
 }
 
-TEST(ConstPotBO, LaunchConstChargeCgMatchesDense) {
+TEST(ConstPotBO, LaunchConstChargeCgMatchesDense)
+{
     auto fd = multi_site_plates();
     cpu::md::ConstPotBO dense(2.0);
     dense.add_electrode_charge(1, -0.3).add_electrode_charge(2, 0.3);
@@ -804,13 +840,13 @@ TEST(ConstPotBO, LaunchConstChargeCgMatchesDense) {
     run_once(cg, fc);
 
     for (int i = 0; i < 8; ++i)
-        EXPECT_NEAR(static_cast<double>(fc.span(kAtom_charge)[i]),
-                    static_cast<double>(fd.span(kAtom_charge)[i]), 1e-8);
+        EXPECT_NEAR(static_cast<double>(fc.span(kAtom_charge)[i]), static_cast<double>(fd.span(kAtom_charge)[i]), 1e-8);
     EXPECT_NEAR(cg.delta_psi(), dense.delta_psi(), 1e-8);
     EXPECT_NEAR(cg.total_charge(1), 0.3, 1e-10);
 }
 
-TEST(ConstPotBO, LaunchSolvesMixedConstPotentialAndConstChargeGroups) {
+TEST(ConstPotBO, LaunchSolvesMixedConstPotentialAndConstChargeGroups)
+{
     // Bottom plate held at Ψ = 0 (const-Ψ), top plate at fixed Q (const-Q):
     // the const-Q total is exact and the joint solve is consistent.
     auto f = multi_site_plates();
@@ -824,7 +860,8 @@ TEST(ConstPotBO, LaunchSolvesMixedConstPotentialAndConstChargeGroups) {
     EXPECT_DOUBLE_EQ(mixed.electrode_potential(0), 0.0);
 }
 
-TEST(ConstPotBO, LaunchIsStationaryOnRepeatedConstChargeSolve) {
+TEST(ConstPotBO, LaunchIsStationaryOnRepeatedConstChargeSolve)
+{
     // Static geometry + static electrolyte: a second launch must reproduce
     // the same charges and solved potentials (base Ψ reset each launch).
     auto f = multi_site_plates();
@@ -843,7 +880,8 @@ TEST(ConstPotBO, LaunchIsStationaryOnRepeatedConstChargeSolve) {
 
 // ── launch(): CG solve and ASPC warm start ────────────────────────────────
 
-TEST(ConstPotBO, LaunchConstPotentialCgMatchesDense) {
+TEST(ConstPotBO, LaunchConstPotentialCgMatchesDense)
+{
     auto f_dense = madelung_primary();
     auto f_cg = madelung_primary();
 
@@ -872,7 +910,8 @@ TEST(ConstPotBO, LaunchConstPotentialCgMatchesDense) {
 // Prescribed ion moves (no integrator) over 16 launches: cold CG restarts
 // from 0, ASPC K=2 warm-starts from the 4th launch on and needs fewer
 // iterations on average.
-TEST(ConstPotBO, LaunchWarmStartReducesCgIterations) {
+TEST(ConstPotBO, LaunchWarmStartReducesCgIterations)
+{
     auto make = []() {
         cpu::md::ConstPotBO c(2.0);
         c.add_electrode(1, 0.0);
@@ -903,10 +942,13 @@ TEST(ConstPotBO, LaunchWarmStartReducesCgIterations) {
     long sum_cold = 0, sum_warm = 0;
     int n_post = 0;
     constexpr int n_steps = 16;
-    for (int s = 0; s < n_steps; ++s) {
+    for (int s = 0; s < n_steps; ++s)
+    {
         const double dz = 0.03 * (s + 1);
-        for (auto* f : {&f_cold, &f_warm}) {
-            for (int k = 0; k < 4; ++k) {
+        for (auto* f : {&f_cold, &f_warm})
+        {
+            for (int k = 0; k < 4; ++k)
+            {
                 const double z0 = (k % 2 == 0) ? 8.0 : 12.0;
                 const double sign = (k % 2 == 0) ? 1.0 : -0.5;
                 f->span(kAtom_z)[ion0 + k] = z0 + sign * dz;
@@ -914,7 +956,8 @@ TEST(ConstPotBO, LaunchWarmStartReducesCgIterations) {
         }
         cold.launch({ctx, f_cold, 0, s});
         warm.launch({ctx, f_warm, 0, s});
-        if (s >= 3) {
+        if (s >= 3)
+        {
             sum_cold += cold.last_iters();
             sum_warm += warm.last_iters();
             ++n_post;
@@ -924,21 +967,22 @@ TEST(ConstPotBO, LaunchWarmStartReducesCgIterations) {
     ASSERT_GT(n_post, 0);
     const double mean_cold = static_cast<double>(sum_cold) / n_post;
     const double mean_warm = static_cast<double>(sum_warm) / n_post;
-    EXPECT_LT(mean_warm, mean_cold)
-        << "mean_warm=" << mean_warm << " mean_cold=" << mean_cold;
+    EXPECT_LT(mean_warm, mean_cold) << "mean_warm=" << mean_warm << " mean_cold=" << mean_cold;
     EXPECT_LE(warm.neutrality_residual(), 1e-8);
 }
 
 // ── launch(): finite field ────────────────────────────────────────────────
 
-TEST(ConstPotBO, LaunchAddsFiniteFieldToVacuumSiteRhs) {
+TEST(ConstPotBO, LaunchAddsFiniteFieldToVacuumSiteRhs)
+{
     constexpr double eta = 2.0;
     constexpr double z = 10.0; // Å
     constexpr double Psi = 0.0;
     const double Aii = A_self(eta);
     double q[2] = {0.0, 0.0};
     int k = 0;
-    for (const double Ez : {0.1, -0.1}) {          // V/Å
+    for (const double Ez : {0.1, -0.1})
+    {                                              // V/Å
         const double Q_pin = (Psi + Ez * z) / Aii; // AQ = Ψ + E·r
 
         auto f = vacuum_site(z);
@@ -949,15 +993,15 @@ TEST(ConstPotBO, LaunchAddsFiniteFieldToVacuumSiteRhs) {
         run_once(conp, f);
 
         EXPECT_NEAR(conp.total_charge(0), Q_pin, 1e-12) << "Ez " << Ez;
-        EXPECT_NEAR(static_cast<double>(f.span(kAtom_charge)[0]), Q_pin, 1e-12)
-            << "Ez " << Ez;
+        EXPECT_NEAR(static_cast<double>(f.span(kAtom_charge)[0]), Q_pin, 1e-12) << "Ez " << Ez;
         q[k++] = conp.total_charge(0);
     }
     // Reversing the field reverses the charge.
     EXPECT_NEAR(q[0], -q[1], 1e-12);
 }
 
-TEST(ConstPotBO, LaunchLeavesVacuumSiteUnchargedWithoutField) {
+TEST(ConstPotBO, LaunchLeavesVacuumSiteUnchargedWithoutField)
+{
     auto f = vacuum_site(10.0);
     cpu::md::ConstPotBO conp(2.0);
     conp.add_electrode(1, 0.0);
@@ -967,7 +1011,8 @@ TEST(ConstPotBO, LaunchLeavesVacuumSiteUnchargedWithoutField) {
     EXPECT_NEAR(conp.total_charge(0), 0.0, 1e-14);
 }
 
-TEST(ConstPotBO, LaunchSubtractsElectrolytePotentialFromFiniteFieldRhs) {
+TEST(ConstPotBO, LaunchSubtractsElectrolytePotentialFromFiniteFieldRhs)
+{
     // Electrode at z=10, ion q=+1 at z=15; vacuum formula plus Gaussian b.
     constexpr double eta = 2.0;
     constexpr double Ez = 0.1;
@@ -975,8 +1020,7 @@ TEST(ConstPotBO, LaunchSubtractsElectrolytePotentialFromFiniteFieldRhs) {
     constexpr double z_i = 15.0;
     constexpr double q_i = 1.0;
     const double r = std::abs(z_e - z_i);
-    const double b = units::UnitSystem::lj().coulomb_constant() * q_i
-                     * std::erf(eta * r) / r;
+    const double b = units::UnitSystem::lj().coulomb_constant() * q_i * std::erf(eta * r) / r;
     const double Aii = A_self(eta);
     const double Q_pin = (0.0 - b + Ez * z_e) / Aii;
 
@@ -1007,27 +1051,28 @@ TEST(ConstPotBO, LaunchSubtractsElectrolytePotentialFromFiniteFieldRhs) {
 
 // ── initialize_forces(): charge history ───────────────────────────────────
 
-TEST(ConstPotBO, InitializeForcesDoesNotPredictOrRecordChargeHistory) {
-    expect_flagged_replay_keeps_charge_history(
-        &cpu::ExecServices::initializing_forces);
+TEST(ConstPotBO, InitializeForcesDoesNotPredictOrRecordChargeHistory)
+{
+    expect_flagged_replay_keeps_charge_history(&cpu::ExecServices::initializing_forces);
 }
 
-TEST(ConstPotBO,
-     InitializeForcesDoesNotPredictOrRecordChargeHistoryInTrialEvaluation) {
-    expect_flagged_replay_keeps_charge_history(
-        &cpu::ExecServices::trial_evaluation);
+TEST(ConstPotBO, InitializeForcesDoesNotPredictOrRecordChargeHistoryInTrialEvaluation)
+{
+    expect_flagged_replay_keeps_charge_history(&cpu::ExecServices::trial_evaluation);
 }
 
-TEST(ConstPotBO, BuildRejectsAmbiguousOrUnmatchedTypes) {
+TEST(ConstPotBO, BuildRejectsAmbiguousOrUnmatchedTypes)
+{
     auto f = vacuum_pair();
     cpu::Context ctx;
-    atv_test::check_electrode_types<cpu::md::ConstPotBO, std::runtime_error>(
-        cpu::BuildContext{ctx, f});
+    atv_test::check_electrode_types<cpu::md::ConstPotBO, std::runtime_error>(cpu::BuildContext{ctx, f});
 }
 
-TEST(ConstPotBO, BuildRejectsSingularOrNonfiniteElastance) {
+TEST(ConstPotBO, BuildRejectsSingularOrNonfiniteElastance)
+{
     cpu::Context ctx;
-    for (double r : {0.0, 1e-9, std::numeric_limits<double>::quiet_NaN()}) {
+    for (double r : {0.0, 1e-9, std::numeric_limits<double>::quiet_NaN()})
+    {
         auto f = two_site_vacuum(r);
         cpu::md::ConstPotBO bo(1.0);
         bo.add_electrode(1, 0.0).add_electrode(2, 1.0);
@@ -1035,7 +1080,8 @@ TEST(ConstPotBO, BuildRejectsSingularOrNonfiniteElastance) {
     }
 }
 
-TEST(ConstPotBO, LaunchRejectsNonfiniteSolutionBeforePublication) {
+TEST(ConstPotBO, LaunchRejectsNonfiniteSolutionBeforePublication)
+{
     auto f = single_site_plus_ion();
     f.span(kAtom_charge)[1] = std::numeric_limits<double>::infinity();
     cpu::md::ConstPotBO bo(1.0);
@@ -1044,14 +1090,16 @@ TEST(ConstPotBO, LaunchRejectsNonfiniteSolutionBeforePublication) {
     EXPECT_EQ(f.span(kAtom_charge)[0], 0.0);
 }
 
-TEST(ConstPotBO, LaunchGlobalTargetTracksIonChargeAcrossSolves) {
+TEST(ConstPotBO, LaunchGlobalTargetTracksIonChargeAcrossSolves)
+{
     auto f = single_site_plus_ion();
     cpu::Context ctx;
     cpu::md::ConstPotBO bo(1.0);
     bo.add_electrode(1, 0.0);
     bo.electroneutrality = bo.global_electroneutrality = true;
     bo.build({ctx, f});
-    for (double q : {0.5, -0.25}) {
+    for (double q : {0.5, -0.25})
+    {
         f.span(kAtom_charge)[1] = q;
         bo.launch({ctx, f, 0, 0});
         EXPECT_DOUBLE_EQ(bo.neutrality_target(), -q);
@@ -1061,7 +1109,8 @@ TEST(ConstPotBO, LaunchGlobalTargetTracksIonChargeAcrossSolves) {
     }
 }
 
-TEST(ConstPotBO, LaunchIncludesExplicitImagesInPointIonField) {
+TEST(ConstPotBO, LaunchIncludesExplicitImagesInPointIonField)
+{
     auto f = single_site_plus_ion();
     cpu::md::ConstPotBO bo(3.0);
     bo.add_electrode_charge(1, 1.0);
@@ -1070,12 +1119,12 @@ TEST(ConstPotBO, LaunchIncludesExplicitImagesInPointIonField) {
     run_once(bo, f);
     // eta*r >= 9, so the Gaussian correction is below 1e-33.
     // One central cell, four side neighbours and four corners.
-    const double field =
-        1.5 * (1.0 / 27 + 4 / std::pow(909., 1.5) + 4 / std::pow(1809., 1.5));
+    const double field = 1.5 * (1.0 / 27 + 4 / std::pow(909., 1.5) + 4 / std::pow(1809., 1.5));
     EXPECT_NEAR(f.span(kAtom_fz)[0], field, 1e-12);
 }
 
-TEST(ConstPotBO, LaunchUsesFiniteOverlapLimitForDistinctWidths) {
+TEST(ConstPotBO, LaunchUsesFiniteOverlapLimitForDistinctWidths)
+{
     auto f = two_site_vacuum(0);
     cpu::md::ConstPotBO bo(2.0);
     bo.add_electrode(1, 0.0, 1.0).add_electrode_charge(2, 0.25);
@@ -1083,8 +1132,10 @@ TEST(ConstPotBO, LaunchUsesFiniteOverlapLimitForDistinctWidths) {
     EXPECT_NEAR(bo.total_charge(0), -0.25 * std::sqrt(8.0 / 5.0), 1e-12);
 }
 
-TEST(ConstPotBO, LaunchRefactorsAfterElectrodeMotionWhenRequested) {
-    for (bool prescribed : {false, true}) {
+TEST(ConstPotBO, LaunchRefactorsAfterElectrodeMotionWhenRequested)
+{
+    for (bool prescribed : {false, true})
+    {
         auto f = vacuum_pair();
         cpu::Context ctx;
         cpu::md::ConstPotBO bo(1);
@@ -1096,12 +1147,14 @@ TEST(ConstPotBO, LaunchRefactorsAfterElectrodeMotionWhenRequested) {
         bo.rebuild_matrix_every_step = true;
         bo.predictor_order = 2;
         bo.build({ctx, f});
-        for (int step = 0; step < 12; ++step) {
+        for (int step = 0; step < 12; ++step)
+        {
             bo.use_cg = step > 0 && step < 11;
             if (step == 6)
                 bo.predictor_order = 1;
             const double r = 4 - 0.125 * step;
-            if (step == 1) {
+            if (step == 1)
+            {
                 const TagInt order[] = {2, 1};
                 ASSERT_TRUE(f.restore_import_order(order, 2));
             }
@@ -1110,18 +1163,17 @@ TEST(ConstPotBO, LaunchRefactorsAfterElectrodeMotionWhenRequested) {
             bo.launch({ctx, f, step, 0});
             const auto count = allocations - before;
             EXPECT_EQ(count, 0u);
-            EXPECT_EQ(bo.last_used_predictor(),
-                      step >= 3 && step < 11 && step != 6 && step != 7);
+            EXPECT_EQ(bo.last_used_predictor(), step >= 3 && step < 11 && step != 6 && step != 7);
             const double c = std::erf(r / std::sqrt(2.)) / r;
-            const double q = prescribed ? (1 + c * .25) / kSqrt2OverPi
-                                        : 1 / (kSqrt2OverPi - c);
+            const double q = prescribed ? (1 + c * .25) / kSqrt2OverPi : 1 / (kSqrt2OverPi - c);
             EXPECT_NEAR(bo.total_charge(0), q, 1e-12);
             EXPECT_NEAR(f.span(kAtom_charge)[step == 0 ? 0 : 1], q, 1e-12);
         }
     }
 }
 
-TEST(ConstPotBO, LaunchInvalidatesCachedProjectionWhenControlsChange) {
+TEST(ConstPotBO, LaunchInvalidatesCachedProjectionWhenControlsChange)
+{
     auto f = single_site_plus_ion();
     cpu::Context ctx;
     cpu::md::ConstPotBO bo(1.0);
@@ -1138,7 +1190,8 @@ TEST(ConstPotBO, LaunchInvalidatesCachedProjectionWhenControlsChange) {
     EXPECT_NEAR(bo.total_charge(0), 0.0, 1e-12);
 }
 
-TEST(ConstPotBO, BuildRejectsPartialForceOptionInSlab) {
+TEST(ConstPotBO, BuildRejectsPartialForceOptionInSlab)
+{
     auto f = two_site_vacuum(4);
     cpu::Context ctx;
     cpu::md::ConstPotBO bo(1, .4, 9, 1e-16);
@@ -1146,7 +1199,8 @@ TEST(ConstPotBO, BuildRejectsPartialForceOptionInSlab) {
     bo.write_electrode_forces = true;
     EXPECT_THROW(bo.build({ctx, f}), std::invalid_argument);
 }
-TEST(ConstPotBO, LaunchRefreshesNeutralSlabAfterSiteMotion) {
+TEST(ConstPotBO, LaunchRefreshesNeutralSlabAfterSiteMotion)
+{
     auto f = two_site_vacuum(4);
     f.box = cpu::Box::orthorhombic(6, 7, 20);
     cpu::Context ctx;

@@ -11,7 +11,8 @@
 #define ATV_MD_HD
 #endif
 
-namespace ATV::md {
+namespace ATV::md
+{
 
 /// @brief Squared per-atom displacement that triggers a Verlet rebuild of a
 ///        list built in cell `ref` and checked in cell `now`.
@@ -32,22 +33,27 @@ namespace ATV::md {
 /// @param now  Current cell, same layout [Angstrom].
 /// @param skin Verlet skin [Angstrom].
 /// @return Trigger distance squared [Angstrom^2], or -1 to rebuild.
-ATV_MD_HD inline double skin_trigger_sq(const double* ref, const double* now,
-                                        double skin) {
+ATV_MD_HD inline double skin_trigger_sq(const double* ref, const double* now, double skin)
+{
     double dh[9];
     bool triclinic = false;
-    for (int k = 0; k < 9; ++k) {
+    for (int k = 0; k < 9; ++k)
+    {
         dh[k] = now[k] - ref[k];
         if (k != 0 && k != 4 && k != 8)
             triclinic |= now[k] != 0.0 || ref[k] != 0.0;
     }
     double delta1 = 0.0, delta2 = 0.0;
-    if (!triclinic) {
+    if (!triclinic)
+    {
         // bboxlo is the fixed origin; bboxhi moves by the edge changes.
         delta2 = sqrt(dh[0] * dh[0] + dh[4] * dh[4] + dh[8] * dh[8]);
-    } else {
+    }
+    else
+    {
         // Corners ordered x fastest, then y, then z (lamda_box_corners).
-        for (int c = 0; c < 8; ++c) {
+        for (int c = 0; c < 8; ++c)
+        {
             const double l0 = (c & 1) ? 1.0 : 0.0;
             const double l1 = (c & 2) ? 1.0 : 0.0;
             const double l2 = (c & 4) ? 1.0 : 0.0;

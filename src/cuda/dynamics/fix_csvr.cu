@@ -22,15 +22,20 @@
 #include <string>
 #include <utility>
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV
+{
+namespace cuda
+{
+namespace md
+{
 
-namespace {
+namespace
+{
 
 /// Device-resident per-instance state. `sums` is cleared before every
 /// reduction; the rest is written by the last block of the reduction.
-struct DeviceState {
+struct DeviceState
+{
     double sums[6];           ///< Σ m, Σ m v (3), Σ m v² (group), Σ m v² (all).
     double alpha;             ///< Velocity scale of this step.
     double shift[3];          ///< (1 − α) v_cm (zero without bias).
@@ -38,7 +43,8 @@ struct DeviceState {
     unsigned int block_count; ///< Last-block detection counter.
 };
 
-struct Params {
+struct Params
+{
     std::uint32_t seed;
     double T_start, T_stop;
     BigInt nfirst, nlast;
@@ -48,8 +54,8 @@ struct Params {
     ATV::md::TemperatureBias bias;
 };
 
-__device__ __forceinline__ bool
-in_group(const int* type, const unsigned char* member, int n_member, int i) {
+__device__ __forceinline__ bool in_group(const int* type, const unsigned char* member, int n_member, int i)
+{
     if (type == nullptr)
         return true;
     const int t = type[i];
@@ -58,20 +64,21 @@ in_group(const int* type, const unsigned char* member, int n_member, int i) {
 
 /// @brief Group reduction; the last block draws the randoms and forms α.
 __global__ __launch_bounds__(ATV::cuda::kDefaultBlock) void reduce_and_resample(
-    const mixed_t* __restrict__ vx, const mixed_t* __restrict__ vy,
-    const mixed_t* __restrict__ vz, const mixed_t* __restrict__ mass,
-    const int* __restrict__ type, const unsigned char* __restrict__ member,
-    int n_member, int n, DeviceState* __restrict__ st,
-    SystemScalars* __restrict__ scalars, const long long* step_ptr,
-    long long host_step, Params p, const ForceFault* fault) {
+    const mixed_t* __restrict__ vx, const mixed_t* __restrict__ vy, const mixed_t* __restrict__ vz,
+    const mixed_t* __restrict__ mass, const int* __restrict__ type, const unsigned char* __restrict__ member,
+    int n_member, int n, DeviceState* __restrict__ st, SystemScalars* __restrict__ scalars, const long long* step_ptr,
+    long long host_step, Params p, const ForceFault* fault)
+{
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     double v[6] = {};
-    if (i < n) {
+    if (i < n)
+    {
         const double m = mass[i];
         const double x = vx[i], y = vy[i], z = vz[i];
         const double mvv = m * (x * x + y * y + z * z);
         v[5] = mvv;
-        if (in_group(type, member, n_member, i)) {
+        if (in_group(type, member, n_member, i))
+        {
             v[0] = m;
             v[1] = m * x;
             v[2] = m * y;
@@ -80,8 +87,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock) void reduce_and_resample(
         }
     }
     ::cuda::std::array<double, 6> vals = {v[0], v[1], v[2], v[3], v[4], v[5]};
-    using Reduce =
-        cub::BlockReduce<::cuda::std::array<double, 6>, kDefaultBlock>;
+    using Reduce = cub::BlockReduce<::cuda::std::array<double, 6>, kDefaultBlock>;
     __shared__ typename Reduce::TempStorage reduction;
     const auto out = Reduce(reduction).Reduce(vals, SumComponents<double, 6>{});
     if (threadIdx.x == 0)
@@ -91,7 +97,8 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock) void reduce_and_resample(
 
     __threadfence();
     __shared__ bool is_last;
-    if (threadIdx.x == 0) {
+    if (threadIdx.x == 0)
+    {
         const unsigned int old = atomicInc(&st->block_count, gridDim.x - 1);
         is_last = (old == gridDim.x - 1);
     }
@@ -119,17 +126,15 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock) void reduce_and_resample(
         return;
 
     const long long step = current_step(step_ptr, host_step);
-    const double T_live = ATV::md::ramp_target(p.T_start, p.T_stop,
-                                               BigInt(step), p.nfirst, p.nlast);
+    const double T_live = ATV::md::ramp_target(p.T_start, p.T_stop, BigInt(step), p.nfirst, p.nlast);
     const double ke_bar = 0.5 * p.n_dof * p.boltz * T_live;
     const ATV::md::CsvrNoise noise =
-        ATV::md::csvr_noise(p.seed, static_cast<std::int64_t>(step),
-                            static_cast<std::int64_t>(p.n_dof));
-    const double alpha2 =
-        ATV::md::csvr_alpha2(ke, ke_bar, p.n_dof, p.dt, p.tau, noise);
+        ATV::md::csvr_noise(p.seed, static_cast<std::int64_t>(step), static_cast<std::int64_t>(p.n_dof));
+    const double alpha2 = ATV::md::csvr_alpha2(ke, ke_bar, p.n_dof, p.dt, p.tau, noise);
     const double alpha = sqrt(alpha2);
     st->alpha = alpha;
-    if (p.bias == ATV::md::TemperatureBias::Com && s.mass > 0.0) {
+    if (p.bias == ATV::md::TemperatureBias::Com && s.mass > 0.0)
+    {
         const double shift = 1.0 - alpha;
         st->shift[0] = shift * s.p[0] / s.mass;
         st->shift[1] = shift * s.p[1] / s.mass;
@@ -139,14 +144,13 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock) void reduce_and_resample(
     const double dk = (alpha2 - 1.0) * ke;
     st->bath -= dk;
     scalars->thermostat_energy -= dk;
-    scalars->conserved = scalars->energy + 0.5 * p.mvv2e * s.mvv_all + dk
-                         + scalars->thermostat_energy;
+    scalars->conserved = scalars->energy + 0.5 * p.mvv2e * s.mvv_all + dk + scalars->thermostat_energy;
 }
 
-__global__ void rescale(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
-                        mixed_t* __restrict__ vz, const int* __restrict__ type,
-                        const unsigned char* __restrict__ member, int n_member,
-                        int n, const DeviceState* __restrict__ st) {
+__global__ void rescale(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy, mixed_t* __restrict__ vz,
+                        const int* __restrict__ type, const unsigned char* __restrict__ member, int n_member, int n,
+                        const DeviceState* __restrict__ st)
+{
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n || !in_group(type, member, n_member, i))
         return;
@@ -156,37 +160,40 @@ __global__ void rescale(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
     vz[i] = mixed_t(a * double(vz[i]) + st->shift[2]);
 }
 
-void require_positive(double value, const char* what) {
+void require_positive(double value, const char* what)
+{
     if (!std::isfinite(value) || !(value > 0.0))
-        throw std::invalid_argument(std::string("cuda::md::FixCSVR: ") + what
-                                    + " must be finite and > 0");
+        throw std::invalid_argument(std::string("cuda::md::FixCSVR: ") + what + " must be finite and > 0");
 }
 
 } // anonymous namespace
 
-struct FixCSVR::State {
+struct FixCSVR::State
+{
     DeviceState* d_state = nullptr;
     unsigned char* d_member = nullptr;
     int n_member = 0;
 };
 
 FixCSVR::FixCSVR(double T_start, double tau, double dt, std::uint32_t seed)
-    : FixCSVR(T_start, tau, dt, seed, {}, ATV::md::TemperatureBias::None) {}
+    : FixCSVR(T_start, tau, dt, seed, {}, ATV::md::TemperatureBias::None)
+{
+}
 
-FixCSVR::FixCSVR(double T_start, double tau, double dt, std::uint32_t seed,
-                 std::vector<int> types, ATV::md::TemperatureBias bias)
-    : T_start_(T_start), T_stop_(T_start), tau_(tau), dt_(dt), seed_(seed),
-      types_(std::move(types)), bias_(bias), T_live_(T_start),
-      state_(std::make_unique<State>()) {
+FixCSVR::FixCSVR(double T_start, double tau, double dt, std::uint32_t seed, std::vector<int> types,
+                 ATV::md::TemperatureBias bias)
+    : T_start_(T_start), T_stop_(T_start), tau_(tau), dt_(dt), seed_(seed), types_(std::move(types)), bias_(bias),
+      T_live_(T_start), state_(std::make_unique<State>())
+{
     require_positive(T_start, "T_start");
     require_positive(tau, "tau");
     require_positive(dt, "dt");
     std::sort(types_.begin(), types_.end());
     types_.erase(std::unique(types_.begin(), types_.end()), types_.end());
-    for (int t : types_) {
+    for (int t : types_)
+    {
         if (t < 0)
-            throw std::invalid_argument("cuda::md::FixCSVR: negative atom type "
-                                        + std::to_string(t) + " in the group");
+            throw std::invalid_argument("cuda::md::FixCSVR: negative atom type " + std::to_string(t) + " in the group");
         if (member_.size() <= static_cast<std::size_t>(t))
             member_.resize(static_cast<std::size_t>(t) + 1, 0);
         member_[static_cast<std::size_t>(t)] = 1;
@@ -197,45 +204,45 @@ FixCSVR::~FixCSVR() = default;
 FixCSVR::FixCSVR(FixCSVR&&) noexcept = default;
 FixCSVR& FixCSVR::operator=(FixCSVR&&) noexcept = default;
 
-void FixCSVR::set_timestep(double dt_fs) {
+void FixCSVR::set_timestep(double dt_fs)
+{
     if (!(dt_fs > 0.0) || !std::isfinite(dt_fs))
-        throw std::invalid_argument(
-            "cuda::md::FixCSVR: timestep must be finite and > 0 fs, got "
-            + std::to_string(dt_fs));
+        throw std::invalid_argument("cuda::md::FixCSVR: timestep must be finite and > 0 fs, got " +
+                                    std::to_string(dt_fs));
     dt_ = dt_fs;
 }
 
-void FixCSVR::build(const BuildContext& ctx) {
+void FixCSVR::build(const BuildContext& ctx)
+{
     const cuda::Context& rt = ctx.runtime;
     const cuda::Frame& f = ctx.frame;
     const int n = f.n_atoms();
-    if (types_.empty()) {
+    if (types_.empty())
+    {
         n_dof_ = rt.md.n_dof_global;
-    } else {
+    }
+    else
+    {
         if (f.atoms.type == nullptr)
-            throw std::runtime_error(
-                "cuda::md::FixCSVR: a type group needs the per-atom "
-                "force-field type column (kAtom_type); provide molpy "
-                "atoms.type_id");
+            throw std::runtime_error("cuda::md::FixCSVR: a type group needs the per-atom "
+                                     "force-field type column (kAtom_type); provide molpy "
+                                     "atoms.type_id");
         if (!rt.md.constraints_by_type_known)
-            throw std::runtime_error(
-                "cuda::md::FixCSVR: the backend could not attribute "
-                "constraints to atom types, so the group's degrees of "
-                "freedom are unknown");
+            throw std::runtime_error("cuda::md::FixCSVR: the backend could not attribute "
+                                     "constraints to atom types, so the group's degrees of "
+                                     "freedom are unknown");
         // Setup only: the group size is read once from the device types.
         std::vector<int> type(static_cast<std::size_t>(n));
         if (n > 0)
-            ATV_CUDA_CHECK(cudaMemcpy(type.data(), f.atoms.type,
-                                      sizeof(int) * static_cast<std::size_t>(n),
+            ATV_CUDA_CHECK(cudaMemcpy(type.data(), f.atoms.type, sizeof(int) * static_cast<std::size_t>(n),
                                       cudaMemcpyDeviceToHost));
         BigInt n_group = 0;
         for (int t : type)
-            n_group += t >= 0 && static_cast<std::size_t>(t) < member_.size()
-                       && member_[static_cast<std::size_t>(t)] != 0;
+            n_group +=
+                t >= 0 && static_cast<std::size_t>(t) < member_.size() && member_[static_cast<std::size_t>(t)] != 0;
         if (n_group == 0)
-            throw std::runtime_error(
-                "cuda::md::FixCSVR: the type group selects no atoms of the "
-                "frame");
+            throw std::runtime_error("cuda::md::FixCSVR: the type group selects no atoms of the "
+                                     "frame");
         BigInt n_con = 0;
         for (int t : types_)
             if (t < rt.md.n_constraint_types)
@@ -243,25 +250,24 @@ void FixCSVR::build(const BuildContext& ctx) {
         n_dof_ = ATV::md::csvr_group_dof(n_group, n_con);
     }
 
-    ATV_CUDA_CHECK(
-        ATV::cuda::device_malloc(&state_->d_state, sizeof(DeviceState)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state_->d_state, sizeof(DeviceState)));
     ATV_CUDA_CHECK(cudaMemset(state_->d_state, 0, sizeof(DeviceState)));
     state_->n_member = static_cast<int>(member_.size());
-    if (!member_.empty()) {
-        ATV_CUDA_CHECK(
-            ATV::cuda::device_malloc(&state_->d_member, member_.size()));
-        ATV_CUDA_CHECK(cudaMemcpy(state_->d_member, member_.data(),
-                                  member_.size(), cudaMemcpyHostToDevice));
+    if (!member_.empty())
+    {
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state_->d_member, member_.size()));
+        ATV_CUDA_CHECK(cudaMemcpy(state_->d_member, member_.data(), member_.size(), cudaMemcpyHostToDevice));
     }
 }
 
-void FixCSVR::before_launch(const LaunchContext& ctx) {
+void FixCSVR::before_launch(const LaunchContext& ctx)
+{
     // Host mirror of the device setpoint for T_target(); no device work.
-    T_live_ =
-        ATV::md::ramp_target(T_start_, T_stop_, ctx.step, nfirst_, nlast_);
+    T_live_ = ATV::md::ramp_target(T_start_, T_stop_, ctx.step, nfirst_, nlast_);
 }
 
-void FixCSVR::launch(const LaunchContext& ctx) {
+void FixCSVR::launch(const LaunchContext& ctx)
+{
     // Nothing to do without degrees of freedom. N_f is a build-time host value,
     // never device state.
     if (n_dof_ < 1)
@@ -290,20 +296,17 @@ void FixCSVR::launch(const LaunchContext& ctx) {
 
     // `sums` is the leading member: clear it without touching the rest.
     static_assert(offsetof(DeviceState, sums) == 0);
-    ATV_CUDA_CHECK(
-        cudaMemsetAsync(state_->d_state, 0, sizeof(DeviceState::sums), stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(state_->d_state, 0, sizeof(DeviceState::sums), stream));
     reduce_and_resample<<<grid, block, 0, stream>>>(
-        f.atoms.vx, f.atoms.vy, f.atoms.vz, f.atoms.mass, type,
-        state_->d_member, state_->n_member, n, state_->d_state, f.scalars,
-        ctx.runtime.device_step, static_cast<long long>(ctx.step), p,
-        f.force_fault);
-    rescale<<<grid, block, 0, stream>>>(f.atoms.vx, f.atoms.vy, f.atoms.vz,
-                                        type, state_->d_member,
-                                        state_->n_member, n, state_->d_state);
+        f.atoms.vx, f.atoms.vy, f.atoms.vz, f.atoms.mass, type, state_->d_member, state_->n_member, n, state_->d_state,
+        f.scalars, ctx.runtime.device_step, static_cast<long long>(ctx.step), p, f.force_fault);
+    rescale<<<grid, block, 0, stream>>>(f.atoms.vx, f.atoms.vy, f.atoms.vz, type, state_->d_member, state_->n_member, n,
+                                        state_->d_state);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void FixCSVR::destroy(const DestroyContext&) {
+void FixCSVR::destroy(const DestroyContext&)
+{
     cudaFree(state_->d_state);
     cudaFree(state_->d_member);
     *state_ = {};

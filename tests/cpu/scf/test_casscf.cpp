@@ -11,10 +11,12 @@
 #include <cmath>
 #include <gtest/gtest.h>
 
-namespace {
+namespace
+{
 using namespace ATV::cpu::scf;
 
-TEST(CasscfIntegrals, TransformMatchesFullRotationWithRectangularCoefficients) {
+TEST(CasscfIntegrals, TransformMatchesFullRotationWithRectangularCoefficients)
+{
     auto g = xt::xtensor<double, 4>::from_shape({5, 5, 5, 5});
     auto C = xt::xtensor<double, 2>::from_shape({5, 4});
     xt::xtensor<double, 2> h = xt::eye<double>(5);
@@ -23,7 +25,8 @@ TEST(CasscfIntegrals, TransformMatchesFullRotationWithRectangularCoefficients) {
     internal::CasscfIntegrals mo(g, 4, 2);
     const auto* inactive = mo.inactive.data();
     ASSERT_NE(inactive, nullptr);
-    for (int core : {0, 1, 2, 0}) {
+    for (int core : {0, 1, 2, 0})
+    {
         for (std::size_t i = 0; i < C.size(); ++i)
             C.data()[i] = std::sin(i + 0.7 * core);
         mo.transform(h, C, core);
@@ -35,28 +38,30 @@ TEST(CasscfIntegrals, TransformMatchesFullRotationWithRectangularCoefficients) {
             trace += bare(i, i);
         EXPECT_NEAR(mo.bare_core_trace, trace, 1e-12);
         for (int p = 0; p < 4; ++p)
-            for (int q = 0; q < 4; ++q) {
+            for (int q = 0; q < 4; ++q)
+            {
                 double expected = bare(p, q);
                 for (int i = 0; i < core; ++i)
                     expected += 2 * full(p, q, i, i) - full(p, i, q, i);
                 EXPECT_NEAR(mo.inactive(p, q), expected, 1e-12);
                 for (int u = 0; u < 2; ++u)
-                    for (int v = 0; v < 2; ++v) {
-                        EXPECT_NEAR(mo.coulomb(p, q, u, v),
-                                    full(p, q, core + u, core + v), 1e-12);
-                        EXPECT_NEAR(mo.exchange(p, q, u, v),
-                                    full(p, core + u, q, core + v), 1e-12);
+                    for (int v = 0; v < 2; ++v)
+                    {
+                        EXPECT_NEAR(mo.coulomb(p, q, u, v), full(p, q, core + u, core + v), 1e-12);
+                        EXPECT_NEAR(mo.exchange(p, q, u, v), full(p, core + u, q, core + v), 1e-12);
                     }
             }
     }
 }
 
-TEST(CasscfIntegrals, ConstructorExpandsCachedPairsInBothOrders) {
+TEST(CasscfIntegrals, ConstructorExpandsCachedPairsInBothOrders)
+{
     internal::IntegralWorkspace ints;
     ints.n_basis = 3;
     ints.ERI = xt::zeros<double>({3, 3, 3, 3});
     for (int i = 0; i < 2; ++i)
-        for (int j = 0; j < 2; ++j) {
+        for (int j = 0; j < 2; ++j)
+        {
             ints.ERI(i, 1 - i, j, 1 - j) = 0.75;
             ints.ERI(i, 1 - i, 2, 2) = ints.ERI(2, 2, i, 1 - i) = 0.25;
         }
@@ -73,7 +78,8 @@ TEST(CasscfIntegrals, ConstructorExpandsCachedPairsInBothOrders) {
     EXPECT_TRUE(packed.exchange == dense.exchange);
 }
 
-TEST(CasscfCycle, CasciReusesSetupStorageAndMatchesDenseGroundState) {
+TEST(CasscfCycle, CasciReusesSetupStorageAndMatchesDenseGroundState)
+{
     internal::IntegralWorkspace ints;
     ints.Hcore = {{-1.0, 0.1, 0.2}, {0.1, 0.0, 0.3}, {0.2, 0.3, 1.0}};
     ints.ERI = xt::zeros<double>({3, 3, 3, 3});
@@ -84,14 +90,14 @@ TEST(CasscfCycle, CasciReusesSetupStorageAndMatchesDenseGroundState) {
     const auto* coefficients = cycle.ci.ground.c.data();
     const auto* orbitals = cycle.C.data();
     ASSERT_NE(coefficients, nullptr);
-    for (int pass = 0; pass < 2; ++pass) {
+    for (int pass = 0; pass < 2; ++pass)
+    {
         cycle.rotate();
         cycle.casci();
         cycle.gradient();
         EXPECT_EQ(cycle.ci.ground.c.data(), coefficients);
         EXPECT_EQ(cycle.C.data(), orbitals);
-        auto expected =
-            dense_ci_solve(cycle.h_eff, cycle.g_act, ints.V_nuc, 1, 1);
+        auto expected = dense_ci_solve(cycle.h_eff, cycle.g_act, ints.V_nuc, 1, 1);
         EXPECT_NEAR(cycle.e_cas, expected.energy, 1e-12);
         double overlap = 0;
         for (std::size_t i = 0; i < expected.c.size(); ++i)
@@ -100,7 +106,8 @@ TEST(CasscfCycle, CasciReusesSetupStorageAndMatchesDenseGroundState) {
     }
 }
 
-TEST(CasscfCycle, CasciAccumulatesIndependentRootDensitiesInPlace) {
+TEST(CasscfCycle, CasciAccumulatesIndependentRootDensitiesInPlace)
+{
     internal::IntegralWorkspace ints;
     ints.Hcore = {{-1., 0.}, {0., 1.}};
     ints.ERI = xt::zeros<double>({2, 2, 2, 2});
@@ -121,7 +128,8 @@ TEST(CasscfCycle, CasciAccumulatesIndependentRootDensitiesInPlace) {
     EXPECT_EQ(std::abs(cycle.ci.ground.c(0)), 1.);
 }
 
-TEST(CasscfCycle, GradientPacksEnsembleFockAndPreservesAcceptedHistory) {
+TEST(CasscfCycle, GradientPacksEnsembleFockAndPreservesAcceptedHistory)
+{
     internal::IntegralWorkspace ints;
     ints.Hcore = {{-1., 0., 0.25}, {0., 0., 0.}, {0.25, 0., 1.}};
     ints.ERI = xt::zeros<double>({3, 3, 3, 3});
@@ -131,8 +139,7 @@ TEST(CasscfCycle, GradientPacksEnsembleFockAndPreservesAcceptedHistory) {
     cycle.casci();
     cycle.gradient();
     EXPECT_DOUBLE_EQ(cycle.residual(), 1.75 * 0.25);
-    EXPECT_DOUBLE_EQ(std::abs(cycle.previous_gradient[0]),
-                     2 * cycle.residual());
+    EXPECT_DOUBLE_EQ(std::abs(cycle.previous_gradient[0]), 2 * cycle.residual());
     cycle.e_cas += 1;
     cycle.active_density(0, 0) = 1;
     cycle.gradient();
@@ -141,7 +148,8 @@ TEST(CasscfCycle, GradientPacksEnsembleFockAndPreservesAcceptedHistory) {
     EXPECT_TRUE(std::isinf(cycle.energy_change));
 }
 
-TEST(CasscfCycle, CasciAlignsTiedStatesWithAcceptedCoefficients) {
+TEST(CasscfCycle, CasciAlignsTiedStatesWithAcceptedCoefficients)
+{
     internal::IntegralWorkspace ints;
     ints.Hcore = {{-1., 0., 0.}, {0., 0., 0.}, {0., 0., 1.}};
     ints.ERI = xt::zeros<double>({3, 3, 3, 3});
@@ -158,7 +166,8 @@ TEST(CasscfCycle, CasciAlignsTiedStatesWithAcceptedCoefficients) {
     EXPECT_NEAR(cycle.root.c(2), c, 1e-14);
 }
 
-TEST(CasscfCycle, CasciHandlesOneDeterminantWithoutRotations) {
+TEST(CasscfCycle, CasciHandlesOneDeterminantWithoutRotations)
+{
     internal::IntegralWorkspace ints;
     ints.Hcore = xt::ones<double>({1, 1});
     ints.ERI = xt::ones<double>({1, 1, 1, 1});
@@ -169,7 +178,8 @@ TEST(CasscfCycle, CasciHandlesOneDeterminantWithoutRotations) {
     EXPECT_DOUBLE_EQ(cycle.ci.ground.c(0), 1.);
 }
 
-TEST(Casscf, CasscfFockMatchesFullDeterminantDensityContraction) {
+TEST(Casscf, CasscfFockMatchesFullDeterminantDensityContraction)
+{
     // Two active electrons with both single and double excitations.
     CiSolution active;
     active.alphas = active.betas = {1, 2};
@@ -177,8 +187,10 @@ TEST(Casscf, CasscfFockMatchesFullDeterminantDensityContraction) {
     xt::xtensor<double, 2> one, full_one;
     xt::xtensor<double, 4> two, full_two;
     make_rdm12(active, 2, one, two);
-    for (int core : {0, 2}) {
-        for (int external : {0, 2}) {
+    for (int core : {0, 2})
+    {
+        for (int external : {0, 2})
+        {
             const int n = core + 2 + external;
             auto full = active;
             for (auto& bits : full.alphas)
@@ -201,20 +213,18 @@ TEST(Casscf, CasscfFockMatchesFullDeterminantDensityContraction) {
             mo.transform(h, xt::eye<double>(n), core);
             internal::casscf_fock(mo, one, two, core, integrals, density, F);
             auto complete = F;
-            internal::casscf_fock(mo, one, two, core, integrals, density,
-                                  complete, true);
-            auto space = [core](int p) {
-                return (p >= core) + (p >= core + 2);
-            };
+            internal::casscf_fock(mo, one, two, core, integrals, density, complete, true);
+            auto space = [core](int p) { return (p >= core) + (p >= core + 2); };
             for (int p = 0; p < n; ++p)
-                for (int q = 0; q < n; ++q) {
+                for (int q = 0; q < n; ++q)
+                {
                     double expected = 0;
-                    for (int r = 0; r < n; ++r) {
+                    for (int r = 0; r < n; ++r)
+                    {
                         expected += h(p, r) * full_one(r, q);
                         for (int s = 0; s < n; ++s)
                             for (int t = 0; t < n; ++t)
-                                expected +=
-                                    g(p, r, s, t) * full_two(r, q, s, t);
+                                expected += g(p, r, s, t) * full_two(r, q, s, t);
                     }
                     EXPECT_NEAR(complete(p, q), expected, 1e-12);
                     if (p != q && space(p) == space(q))
@@ -224,7 +234,8 @@ TEST(Casscf, CasscfFockMatchesFullDeterminantDensityContraction) {
         }
     }
 }
-TEST(Casscf, CasscfCoreActiveCurvatureMatchesRotatedFockDerivative) {
+TEST(Casscf, CasscfCoreActiveCurvatureMatchesRotatedFockDerivative)
+{
     // Opposite-spin and same-spin pairs distinguish the two exchange terms.
     CiSolution ci;
     ci.alphas = ci.betas = {3, 5, 6};
@@ -238,8 +249,7 @@ TEST(Casscf, CasscfCoreActiveCurvatureMatchesRotatedFockDerivative) {
         for (int q = 0; q < 4; ++q)
             for (int r = 0; r < 4; ++r)
                 for (int t = 0; t < 4; ++t)
-                    g(p, q, r, t) =
-                        std::cos((p + 1) * (q + 1) + (r + 1) * (t + 1));
+                    g(p, q, r, t) = std::cos((p + 1) * (q + 1) + (r + 1) * (t + 1));
     auto F = xt::xtensor<double, 2>::from_shape({4, 4});
     auto curvature = xt::xtensor<double, 2>::from_shape({1, 3});
     constexpr auto width = internal::casscf_row_width(3);
@@ -248,7 +258,8 @@ TEST(Casscf, CasscfCoreActiveCurvatureMatchesRotatedFockDerivative) {
     mo.transform(h, xt::eye<double>(4), 1);
     internal::casscf_fock(mo, one, two, 1, integrals, density, F);
     internal::casscf_core_active_curvature(mo, one, two, F, 1, curvature);
-    for (int q = 1; q < 4; ++q) {
+    for (int q = 1; q < 4; ++q)
+    {
         auto slope = [&](double theta) {
             xt::xtensor<double, 2> U = xt::eye<double>(4);
             U(0, 0) = U(q, q) = std::cos(theta);
@@ -259,12 +270,12 @@ TEST(Casscf, CasscfCoreActiveCurvatureMatchesRotatedFockDerivative) {
             return 2 * (F(q, 0) - F(0, q));
         };
         constexpr double delta = 1e-5;
-        EXPECT_NEAR(curvature(0, q - 1),
-                    (slope(delta) - slope(-delta)) / (2 * delta), 1e-8);
+        EXPECT_NEAR(curvature(0, q - 1), (slope(delta) - slope(-delta)) / (2 * delta), 1e-8);
     }
 }
 
-TEST(CasscfCycle, CasciRetainsAllGradientIntegrals) {
+TEST(CasscfCycle, CasciRetainsAllGradientIntegrals)
+{
     internal::IntegralWorkspace ints;
     ints.Hcore = xt::eye<double>(3);
     ints.ERI = xt::zeros<double>({3, 3, 3, 3});
@@ -276,13 +287,10 @@ TEST(CasscfCycle, CasciRetainsAllGradientIntegrals) {
                     ints.ERI(i, j, k, l) = (1 + i + j) * (1 + k + l) * 0.01;
     RealMatrix c = {{0.8, 0, -0.6}, {0, 1, 0}, {0.6, 0, 0.8}};
     SlaterDeterminant det(c, {-2, -1, 1}, {1, 1, 0}, 2);
-    CasscfCycle cycle(ints.view(), det, 0, 1, 2,
-                      CasscfCycle::Nevpt2Reference{{}, 1e-12});
+    CasscfCycle cycle(ints.view(), det, 0, 1, 2, CasscfCycle::Nevpt2Reference{{}, 1e-12});
     const auto storage = [&] {
-        return std::array{cycle.first.data(), cycle.second.data(),
-                          cycle.third.data(), cycle.ijkp.data(),
-                          cycle.h_mo.data(),  cycle.h_eff.data(),
-                          cycle.g_act.data()};
+        return std::array{cycle.first.data(), cycle.second.data(), cycle.third.data(), cycle.ijkp.data(),
+                          cycle.h_mo.data(),  cycle.h_eff.data(),  cycle.g_act.data()};
     };
     const auto initial = storage();
     cycle.casci();
@@ -296,8 +304,7 @@ TEST(CasscfCycle, CasciRetainsAllGradientIntegrals) {
             for (int r = 0; r < 3; ++r)
                 for (int s = 0; s <= r; ++s)
                     packed.push_back(ints.ERI(a, b, r, s));
-    CasscfCycle compact(ints.view(), det, 0, 1, 2,
-                        CasscfCycle::Nevpt2Reference{packed, 1e-12});
+    CasscfCycle compact(ints.view(), det, 0, 1, 2, CasscfCycle::Nevpt2Reference{packed, 1e-12});
     compact.casci();
     EXPECT_LT(xt::amax(xt::abs(cycle.ijkp - compact.ijkp))(), 1e-14);
     auto full = ao2mo_full(ints.ERI, c, 3);
@@ -305,65 +312,67 @@ TEST(CasscfCycle, CasciRetainsAllGradientIntegrals) {
         for (int q = 0; q < 2; ++q)
             for (int r = 0; r < 2; ++r)
                 for (int s = 0; s < 2; ++s)
-                    EXPECT_NEAR(cycle.ijkp(r, s, q, p), full(p, q, r, s),
-                                1e-14);
+                    EXPECT_NEAR(cycle.ijkp(r, s, q, p), full(p, q, r, s), 1e-14);
 }
 
 // Two noninteracting electrons in orbital 0, coupled only to orbital 2.
-struct OrbitalInput {
+struct OrbitalInput
+{
     internal::IntegralWorkspace ints;
-    SlaterDeterminant det{
-        RealMatrix(xt::eye<double>(3)), {-2, -1, 1}, {1, 0, 0}, 1};
+    SlaterDeterminant det{RealMatrix(xt::eye<double>(3)), {-2, -1, 1}, {1, 0, 0}, 1};
 
-    OrbitalInput() {
+    OrbitalInput()
+    {
         ints.Hcore = {{-2., 0., 0.1}, {0., -1., 0.}, {0.1, 0., 1.}};
         ints.ERI = xt::zeros<double>({3, 3, 3, 3});
     }
 };
 
-TEST(CasscfCycle, ConstructorRejectsMoreWeightsThanDeterminants) {
+TEST(CasscfCycle, ConstructorRejectsMoreWeightsThanDeterminants)
+{
     OrbitalInput input;
     constexpr std::array excess{1., 0., 0., 0., 0.};
-    EXPECT_THROW(
-        CasscfCycle(input.ints.view(), input.det, 0., 2, 2, nullptr, excess),
-        std::invalid_argument);
+    EXPECT_THROW(CasscfCycle(input.ints.view(), input.det, 0., 2, 2, nullptr, excess), std::invalid_argument);
 }
 
-TEST(CasscfCycle, UnpackPairsRestoresEachSymmetricRow) {
+TEST(CasscfCycle, UnpackPairsRestoresEachSymmetricRow)
+{
     std::array<double, 36> packed;
     std::array<double, 54> expanded{};
     for (std::size_t i = 0; i < packed.size(); ++i)
         packed[i] = i + 1;
     CasscfCycle::unpack_pairs(packed.data(), expanded.data(), 6, 3);
-    for (int row = 0; row < 6; ++row) {
+    for (int row = 0; row < 6; ++row)
+    {
         const std::array<int, 9> indices{0, 1, 3, 1, 2, 4, 3, 4, 5};
         for (int i = 0; i < 9; ++i)
             EXPECT_EQ(expanded[9 * row + i], packed[6 * row + indices[i]]);
     }
 }
 
-TEST(CasscfCycle, CasciReusesCiStorage) {
+TEST(CasscfCycle, CasciReusesCiStorage)
+{
     OrbitalInput input;
-    CasscfCycle cycle(input.ints.view(), input.det, 0, 2, 2,
-                      CasscfCycle::Nevpt2Reference{{}, 1e-12});
+    CasscfCycle cycle(input.ints.view(), input.det, 0, 2, 2, CasscfCycle::Nevpt2Reference{{}, 1e-12});
     const auto storage = [&] {
-        return std::array{cycle.ci.matrix.data(), cycle.ci.ground.c.data(),
-                          cycle.ci.work.data(), cycle.ci.eigenvalues.data()};
+        return std::array{cycle.ci.matrix.data(), cycle.ci.ground.c.data(), cycle.ci.work.data(),
+                          cycle.ci.eigenvalues.data()};
     };
     const auto initial = storage();
     for (auto ptr : initial)
         ASSERT_NE(ptr, nullptr);
-    for (int call = 0; call < 2; ++call) {
+    for (int call = 0; call < 2; ++call)
+    {
         cycle.casci();
         EXPECT_EQ(storage(), initial);
         EXPECT_NEAR(cycle.e_cas, -4., 1e-14);
     }
 }
 
-TEST(CasscfCycle, AoDensityCombinesCoreAndCorrelatedActiveColumns) {
+TEST(CasscfCycle, AoDensityCombinesCoreAndCorrelatedActiveColumns)
+{
     OrbitalInput input;
-    SlaterDeterminant det(RealMatrix(xt::eye<double>(3)), {-2, -1, 1},
-                          {1, 1, 0}, 2);
+    SlaterDeterminant det(RealMatrix(xt::eye<double>(3)), {-2, -1, 1}, {1, 1, 0}, 2);
     CasscfCycle cycle(input.ints.view(), det, 0, 2, 2);
     cycle.C = {{0.8, 0, -0.6}, {0, 1, 0}, {0.6, 0, 0.8}};
     cycle.active_density = {{1.5, 0.25}, {0.25, 0.5}};
@@ -377,8 +386,7 @@ TEST(CasscfCycle, AoDensityCombinesCoreAndCorrelatedActiveColumns) {
     EXPECT_NEAR(P(0, 0) + P(1, 1) + P(2, 2), 4, 1e-14);
 
     constexpr std::array weights{0.75, 0.25};
-    CasscfCycle ensemble(input.ints.view(), input.det, 0., 2, 2, nullptr,
-                         weights);
+    CasscfCycle ensemble(input.ints.view(), input.det, 0., 2, 2, nullptr, weights);
     ensemble.casci();
     const auto ao = ensemble.ao_density();
     EXPECT_EQ(ao(0, 0), 1.75);
@@ -386,7 +394,8 @@ TEST(CasscfCycle, AoDensityCombinesCoreAndCorrelatedActiveColumns) {
     EXPECT_EQ(ao(0, 1), 0.);
 }
 
-TEST(CasscfCycle, GradientFollowsResolvedNegativeSecantWithinLocalLimit) {
+TEST(CasscfCycle, GradientFollowsResolvedNegativeSecantWithinLocalLimit)
+{
     OrbitalInput input;
     CasscfCycle cycle(input.ints.view(), input.det, 0, 1, 2);
     cycle.ci.ground.c(0) = 1;
@@ -406,7 +415,8 @@ TEST(CasscfCycle, GradientFollowsResolvedNegativeSecantWithinLocalLimit) {
     EXPECT_EQ(cycle.K(1, 0), 0);
 }
 
-TEST(CasscfCycle, GradientRejectsUphillTrialEvenAtZeroResidual) {
+TEST(CasscfCycle, GradientRejectsUphillTrialEvenAtZeroResidual)
+{
     OrbitalInput input;
     CasscfCycle cycle(input.ints.view(), input.det, 0, 1, 2);
     cycle.ci.ground.c(0) = 1;
@@ -424,10 +434,10 @@ TEST(CasscfCycle, GradientRejectsUphillTrialEvenAtZeroResidual) {
     EXPECT_EQ(cycle.K(2, 0), 0.05);
 }
 
-TEST(CasscfCycle, GradientReusesDensityStorage) {
+TEST(CasscfCycle, GradientReusesDensityStorage)
+{
     OrbitalInput input;
-    CasscfCycle cycle(input.ints.view(), input.det, 0, 2, 2,
-                      CasscfCycle::Nevpt2Reference{{}, 1e-12});
+    CasscfCycle cycle(input.ints.view(), input.det, 0, 2, 2, CasscfCycle::Nevpt2Reference{{}, 1e-12});
     cycle.h_mo = input.ints.Hcore;
     cycle.ijkp.fill(0.);
     cycle.ijkp(0, 0, 0, 1) = 0.125;
@@ -435,14 +445,14 @@ TEST(CasscfCycle, GradientReusesDensityStorage) {
     cycle.ci.ground.c(0) = 1.;
     cycle.e_cas = -4.;
     const auto storage = [&] {
-        return std::array{
-            cycle.active_density.data(), cycle.active_pair_density.data(),
-            cycle.density.data(), cycle.pair_density.data(), cycle.fock.data()};
+        return std::array{cycle.active_density.data(), cycle.active_pair_density.data(), cycle.density.data(),
+                          cycle.pair_density.data(), cycle.fock.data()};
     };
     const auto initial = storage();
     for (auto ptr : initial)
         ASSERT_NE(ptr, nullptr);
-    for (int call = 0; call < 2; ++call) {
+    for (int call = 0; call < 2; ++call)
+    {
         cycle.gradient();
         EXPECT_EQ(storage(), initial);
         EXPECT_NEAR(cycle.density(0, 0), 2., 1e-14);
@@ -452,10 +462,10 @@ TEST(CasscfCycle, GradientReusesDensityStorage) {
     }
 }
 
-TEST(CasscfCycle, RotateLowersEnergyInPlace) {
+TEST(CasscfCycle, RotateLowersEnergyInPlace)
+{
     OrbitalInput input;
-    CasscfCycle cycle(input.ints.view(), input.det, 0, 2, 2,
-                      CasscfCycle::Nevpt2Reference{{}, 1e-12});
+    CasscfCycle cycle(input.ints.view(), input.det, 0, 2, 2, CasscfCycle::Nevpt2Reference{{}, 1e-12});
     const auto* initial = cycle.C.data();
     ASSERT_NE(initial, nullptr);
     cycle.rotate();
@@ -470,8 +480,7 @@ TEST(CasscfCycle, RotateLowersEnergyInPlace) {
     double energy = 0.;
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j)
-            energy +=
-                2 * cycle.C(i, 0) * input.ints.Hcore(i, j) * cycle.C(j, 0);
+            energy += 2 * cycle.C(i, 0) * input.ints.Hcore(i, j) * cycle.C(j, 0);
     EXPECT_LT(energy, -4.);
 }
 } // namespace

@@ -17,7 +17,8 @@ using namespace atv_test::asynchronous;
 
 // The consumer is finalized exactly once, when the driver destroys it, after
 // every snapshot it was due has been delivered.
-TEST(AsyncConsumer, DestroyFinalizesConsumerOnceAfterLastDelivery) {
+TEST(AsyncConsumer, DestroyFinalizesConsumerOnceAfterLastDelivery)
+{
     Probe probe{"probe", 2};
     {
         cpu::Frame f = make_frame();
@@ -33,7 +34,8 @@ TEST(AsyncConsumer, DestroyFinalizesConsumerOnceAfterLastDelivery) {
 
 // Continued runs extend one series: the boundary step is delivered once
 // (`setup_output` skips the step `launch` already captured, LAMMPS last_dump).
-TEST(AsyncConsumer, SetupOutputSkipsBoundaryStepAlreadyCaptured) {
+TEST(AsyncConsumer, SetupOutputSkipsBoundaryStepAlreadyCaptured)
+{
     Probe probe{"probe", 2};
     cpu::Frame f = make_frame();
     cpu::md::MD sim;

@@ -18,21 +18,25 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// nx×ny sites per wall (types 1/2) + two electrolyte ions (type 3).
-cpu::Frame plate_frame(int nx, int ny) {
+cpu::Frame plate_frame(int nx, int ny)
+{
     const int n_wall = nx * ny;
     const int n = 2 * n_wall + 2;
     cpu::Frame f(n);
     const double Lx = static_cast<double>(nx);
     const double Ly = static_cast<double>(ny);
     int a = 0;
-    for (int wall = 0; wall < 2; ++wall) {
+    for (int wall = 0; wall < 2; ++wall)
+    {
         const double z = (wall == 0) ? 6.0 : 14.0;
         const int typ = (wall == 0) ? 1 : 2;
         for (int iy = 0; iy < ny; ++iy)
-            for (int ix = 0; ix < nx; ++ix) {
+            for (int ix = 0; ix < nx; ++ix)
+            {
                 f.span(kAtom_x)[a] = (ix + 0.5) * (Lx / nx);
                 f.span(kAtom_y)[a] = (iy + 0.5) * (Ly / ny);
                 f.span(kAtom_z)[a] = z;
@@ -43,7 +47,8 @@ cpu::Frame plate_frame(int nx, int ny) {
                 ++a;
             }
     }
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_x)[a] = 0.5 * Lx;
         f.span(kAtom_y)[a] = 0.5 * Ly;
         f.span(kAtom_z)[a] = (i == 0) ? 9.0 : 11.0;
@@ -57,7 +62,8 @@ cpu::Frame plate_frame(int nx, int ny) {
     return f;
 }
 
-cpu::md::ConstPotMaZe make_maze() {
+cpu::md::ConstPotMaZe make_maze()
+{
     cpu::md::ConstPotMaZe maze(2.0);
     maze.add_electrode(1, 0.0);
     maze.add_electrode(2, 1.0);
@@ -66,8 +72,8 @@ cpu::md::ConstPotMaZe make_maze() {
 
 /// @brief A force replay flagged by `flag` does not advance the Verlet
 ///        continuity history: `max_dQ()` only changes on committed launches.
-void expect_flagged_replay_keeps_continuity_history(
-    bool cpu::ExecServices::* flag) {
+void expect_flagged_replay_keeps_continuity_history(bool cpu::ExecServices::* flag)
+{
     auto frame = plate_frame(2, 2);
     auto maze = make_maze();
     cpu::Context context;
@@ -94,12 +100,14 @@ void expect_flagged_replay_keeps_continuity_history(
 
 } // namespace
 
-TEST(ConstPotMaZe, UpdatesOwnedChargesIsDeclared) {
+TEST(ConstPotMaZe, UpdatesOwnedChargesIsDeclared)
+{
     cpu::md::ConstPotMaZe c(2.0);
     EXPECT_TRUE(c.updates_owned_charges());
 }
 
-TEST(ConstPotMaZe, BuildRejectsNonPositiveToleranceOrIterationCap) {
+TEST(ConstPotMaZe, BuildRejectsNonPositiveToleranceOrIterationCap)
+{
     auto f = plate_frame(2, 2);
     cpu::Context ctx;
     {
@@ -114,7 +122,8 @@ TEST(ConstPotMaZe, BuildRejectsNonPositiveToleranceOrIterationCap) {
     }
 }
 
-TEST(ConstPotMaZe, LaunchMatchesDenseSolverOnStaticFrame) {
+TEST(ConstPotMaZe, LaunchMatchesDenseSolverOnStaticFrame)
+{
     auto f_m = plate_frame(2, 2);
     auto f_d = plate_frame(2, 2);
     auto maze = make_maze();
@@ -137,13 +146,15 @@ TEST(ConstPotMaZe, LaunchMatchesDenseSolverOnStaticFrame) {
     EXPECT_LE(maze.constraint_residual(), maze.maze_tol);
 }
 
-TEST(ConstPotMaZe, LaunchHoldsNeutralityAndConstraintAsIonMoves) {
+TEST(ConstPotMaZe, LaunchHoldsNeutralityAndConstraintAsIonMoves)
+{
     auto f = plate_frame(2, 2);
     auto maze = make_maze();
     cpu::Context ctx;
     maze.build({ctx, f});
     const int ion = f.nlocal() - 2;
-    for (int s = 0; s < 5; ++s) {
+    for (int s = 0; s < 5; ++s)
+    {
         f.span(kAtom_z)[ion] = 9.0 + 0.05 * s;
         maze.launch({ctx, f, 0, s});
         EXPECT_LE(maze.solver().neutrality_residual(), 1e-10) << "step " << s;
@@ -151,7 +162,8 @@ TEST(ConstPotMaZe, LaunchHoldsNeutralityAndConstraintAsIonMoves) {
     }
 }
 
-TEST(ConstPotMaZe, LaunchGlobalNeutralityCancelsElectrolyteCharge) {
+TEST(ConstPotMaZe, LaunchGlobalNeutralityCancelsElectrolyteCharge)
+{
     auto f = plate_frame(2, 2);
     // Net +0.3 e electrolyte: ΣQ_electrode must become −0.3 e.
     f.span(kAtom_charge)[f.nlocal() - 2] = 0.5;
@@ -167,7 +179,8 @@ TEST(ConstPotMaZe, LaunchGlobalNeutralityCancelsElectrolyteCharge) {
     EXPECT_NEAR(sum_q, -0.3, 1e-10);
 }
 
-TEST(ConstPotMaZe, LaunchNeedsNoIterationsOnStaticFrame) {
+TEST(ConstPotMaZe, LaunchNeedsNoIterationsOnStaticFrame)
+{
     auto f = plate_frame(2, 2);
     auto maze = make_maze();
     cpu::Context ctx;
@@ -181,7 +194,8 @@ TEST(ConstPotMaZe, LaunchNeedsNoIterationsOnStaticFrame) {
     EXPECT_LE(maze.max_dQ(), 1e-12);      // Q(t) continuity on a static frame
 }
 
-TEST(ConstPotMaZe, LaunchVerletWarmStartNeedsFewerIterationsThanColdStart) {
+TEST(ConstPotMaZe, LaunchVerletWarmStartNeedsFewerIterationsThanColdStart)
+{
     auto f_w = plate_frame(3, 3);
     auto f_c = plate_frame(3, 3);
     auto warm = make_maze();
@@ -192,14 +206,16 @@ TEST(ConstPotMaZe, LaunchVerletWarmStartNeedsFewerIterationsThanColdStart) {
     const int ion = f_w.nlocal() - 2;
     long it_warm = 0;
     long it_cold = 0;
-    for (int s = 0; s < 8; ++s) {
+    for (int s = 0; s < 8; ++s)
+    {
         const double z = 9.0 + 0.04 * s;
         f_w.span(kAtom_z)[ion] = z;
         f_c.span(kAtom_z)[ion] = z;
         warm.launch({ctx, f_w, 0, s});
         cold.clear_history(); // force a cold bootstrap every step
         cold.launch({ctx, f_c, 0, s});
-        if (s >= 2) { // both extrapolation slots filled
+        if (s >= 2)
+        { // both extrapolation slots filled
             it_warm += warm.last_maze_iters();
             it_cold += cold.last_maze_iters();
         }
@@ -207,7 +223,8 @@ TEST(ConstPotMaZe, LaunchVerletWarmStartNeedsFewerIterationsThanColdStart) {
     EXPECT_LT(it_warm, it_cold);
 }
 
-TEST(ConstPotMaZe, LaunchNonSymplecticPathUsesPredictorAndStaysNeutral) {
+TEST(ConstPotMaZe, LaunchNonSymplecticPathUsesPredictorAndStaysNeutral)
+{
     auto f = plate_frame(2, 2);
     auto maze = make_maze();
     maze.symplectic = false; // wave-4 adiabatic CG+ASPC twin
@@ -220,13 +237,12 @@ TEST(ConstPotMaZe, LaunchNonSymplecticPathUsesPredictorAndStaysNeutral) {
     EXPECT_LE(maze.max_dQ(), 1e-8); // static frame → continuous charges
 }
 
-TEST(ConstPotMaZe, InitializeForcesDoesNotAdvanceContinuityHistory) {
-    expect_flagged_replay_keeps_continuity_history(
-        &cpu::ExecServices::initializing_forces);
+TEST(ConstPotMaZe, InitializeForcesDoesNotAdvanceContinuityHistory)
+{
+    expect_flagged_replay_keeps_continuity_history(&cpu::ExecServices::initializing_forces);
 }
 
-TEST(ConstPotMaZe,
-     InitializeForcesDoesNotAdvanceContinuityHistoryInTrialEvaluation) {
-    expect_flagged_replay_keeps_continuity_history(
-        &cpu::ExecServices::trial_evaluation);
+TEST(ConstPotMaZe, InitializeForcesDoesNotAdvanceContinuityHistoryInTrialEvaluation)
+{
+    expect_flagged_replay_keeps_continuity_history(&cpu::ExecServices::trial_evaluation);
 }

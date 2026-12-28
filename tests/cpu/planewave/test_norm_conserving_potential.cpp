@@ -14,12 +14,13 @@
 
 using namespace ATV;
 
-TEST(GthPseudopotential, ConstructorRejectsEmptyName) {
-    EXPECT_THROW((void)cpu::pw::GthPseudopotential(molrs::Element::H, ""),
-                 std::invalid_argument);
+TEST(GthPseudopotential, ConstructorRejectsEmptyName)
+{
+    EXPECT_THROW((void)cpu::pw::GthPseudopotential(molrs::Element::H, ""), std::invalid_argument);
 }
 
-TEST(GthPseudopotential, LocalRMatchesAnalyticOriginTailAndDerivative) {
+TEST(GthPseudopotential, LocalRMatchesAnalyticOriginTailAndDerivative)
+{
     cpu::pw::GthPseudopotential potential(molrs::Element::Si, "GTH-PBE-q4");
     const std::array<AccReal, 6> r{0, 1e-8, 0.13, 0.44, 1.2, 20};
     std::array<AccReal, 6> v, dv;
@@ -29,7 +30,8 @@ TEST(GthPseudopotential, LocalRMatchesAnalyticOriginTailAndDerivative) {
     EXPECT_EQ(dv[0], 0);
     EXPECT_NEAR(v.back(), -4.0 / r.back(), 1e-15);
     EXPECT_NEAR(dv.back(), 4.0 / (r.back() * r.back()), 1e-15);
-    for (std::size_t i = 2; i + 1 < r.size(); ++i) {
+    for (std::size_t i = 2; i + 1 < r.size(); ++i)
+    {
         const std::array<AccReal, 2> displaced{r[i] - 1e-6, r[i] + 1e-6};
         std::array<AccReal, 2> vp, dp;
         potential.local_r(displaced, vp, dp);
@@ -37,22 +39,22 @@ TEST(GthPseudopotential, LocalRMatchesAnalyticOriginTailAndDerivative) {
     }
 }
 
-TEST(UpfPseudopotential, ConstructorRejectsEmptyPath) {
+TEST(UpfPseudopotential, ConstructorRejectsEmptyPath)
+{
     EXPECT_THROW((void)cpu::pw::UpfPseudopotential(""), std::invalid_argument);
 }
 
-TEST(UpfPseudopotential, LocalRInterpolatesTableWithMatchingDerivativeAndTail) {
+TEST(UpfPseudopotential, LocalRInterpolatesTableWithMatchingDerivativeAndTail)
+{
     // tests/cpu/planewave/<this file> -> tests/data/pw/Si_lda_nc.upf
-    const auto path = std::filesystem::path(__FILE__)
-                          .parent_path()
-                          .parent_path()
-                          .parent_path()
-                      / "data/pw/Si_lda_nc.upf";
+    const auto path =
+        std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "data/pw/Si_lda_nc.upf";
     cpu::pw::UpfPseudopotential potential(path.string());
     EXPECT_EQ(potential.atomic_number(), 14);
     EXPECT_EQ(potential.valence(), 4);
     const auto view = potential.projectors();
-    for (AccReal r : {AccReal(.31), AccReal(.75), AccReal(1.15)}) {
+    for (AccReal r : {AccReal(.31), AccReal(.75), AccReal(1.15)})
+    {
         const std::array<AccReal, 3> points{r - 1e-7, r, r + 1e-7};
         std::array<AccReal, 3> vp, dp;
         potential.local_r(points, vp, dp);

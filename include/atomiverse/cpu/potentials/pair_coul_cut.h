@@ -16,15 +16,18 @@
 #include "atomiverse/cpu/potentials/internal/special_pair_rows.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Truncated Coulomb pair style (no Ewald/PME partner required).
 ///
 /// Optional special-bonds: 1-2 / 1-3 / 1-4 weights multiply pair energy and
 /// force. Scale 0 drops the pair; Amber/GAFF uses
 /// `set_special_bonds(0.0, 0.0, 0.5)`.
-class PairCoulCut : public cpu::PairPotential {
+class PairCoulCut : public cpu::PairPotential
+{
   public:
     /// @param cutoff Real-space cutoff [Å].
     explicit PairCoulCut(double cutoff);
@@ -40,9 +43,7 @@ class PairCoulCut : public cpu::PairPotential {
     static constexpr std::array kGhosts = {
         GhostField::read_stable(kAtom_charge, "PairCoulCut"),
     };
-    std::span<const GhostField> declare_ghosts() const override {
-        return kGhosts;
-    }
+    std::span<const GhostField> declare_ghosts() const override { return kGhosts; }
 
     std::string name() const override { return "coul/cut"; }
     /// A pure function of the geometry (no trial-dependent state).

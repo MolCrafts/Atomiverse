@@ -14,13 +14,18 @@
 ///   - `vrho_a`, `vrho_b` are df_xc/d(rho_sigma) (the XC potential).
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace xc {
-namespace detail {
+namespace ATV
+{
+namespace cpu
+{
+namespace xc
+{
+namespace detail
+{
 
 /// @brief PADE LDA output at a single point (LDA: no gradient channels).
-struct PadePoint {
+struct PadePoint
+{
     double energy_density = 0.0; ///< f_xc [Ha/Bohr^3] (= -rho*p/q).
     double vrho_a = 0.0;         ///< df_xc/drho_alpha.
     double vrho_b = 0.0;         ///< df_xc/drho_beta.

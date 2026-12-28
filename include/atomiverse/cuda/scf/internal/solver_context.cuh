@@ -13,13 +13,18 @@
 
 #include "atomiverse/cuda/frame/frame.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief Minimal execution context threaded through the SCF step helpers.
-struct SolverContext {
+struct SolverContext
+{
     void* stream;       ///< CUDA stream (cudaStream_t, opaque to keep the
                         ///< header CUDA-free; cast in .cu files).
     cuda::Frame& frame; ///< Device-resident system state.

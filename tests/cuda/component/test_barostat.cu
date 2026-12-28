@@ -10,9 +10,11 @@
 
 #include "atomiverse/cuda/component/barostat.cuh"
 
-namespace {
+namespace
+{
 
-class ProbeStub : public ATV::cuda::Barostat {
+class ProbeStub : public ATV::cuda::Barostat
+{
   public:
     std::string name() const override { return "probe_stub"; }
     void launch(const ATV::cuda::LaunchContext& ctx) override { (void)ctx; }
@@ -20,6 +22,4 @@ class ProbeStub : public ATV::cuda::Barostat {
 
 } // namespace
 
-TEST(Barostat, ProfileCategoryIsModify) {
-    EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::modify);
-}
+TEST(Barostat, ProfileCategoryIsModify) { EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::modify); }

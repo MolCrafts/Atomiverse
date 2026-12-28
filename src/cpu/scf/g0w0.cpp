@@ -27,18 +27,24 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace
+{
 
 constexpr double kEta = 1e-8; ///< Spectral broadening [Hartree].
 /// Diagonal Re Σ_c(ω) from the transition densities (orbital, excitation).
-double sigma_c_diag(double w, std::size_t n_occ, const RealVector& eps,
-                    const RealVector& Om, const RealMatrix& tdm) {
+double sigma_c_diag(double w, std::size_t n_occ, const RealVector& eps, const RealVector& Om, const RealMatrix& tdm)
+{
     double sigma = 0.0;
-    for (std::size_t s = 0; s < Om.size(); ++s) {
-        for (std::size_t m = 0; m < eps.size(); ++m) {
+    for (std::size_t s = 0; s < Om.size(); ++s)
+    {
+        for (std::size_t m = 0; m < eps.size(); ++m)
+        {
             const double d = w + (m < n_occ ? Om(s) : -Om(s)) - eps(m);
             const double t = tdm(m, s);
             sigma += t * t * d / (d * d + kEta * kEta);
@@ -50,19 +56,20 @@ double sigma_c_diag(double w, std::size_t n_occ, const RealVector& eps,
 } // namespace
 
 template <typename Method>
-G0W0<Method>::G0W0(const Method& mf) : mf_(&mf) {}
+G0W0<Method>::G0W0(const Method& mf) : mf_(&mf)
+{
+}
 
 template <typename Method>
-G0W0Result G0W0<Method>::run() const {
+G0W0Result G0W0<Method>::run() const
+{
     const Method& mf = *mf_;
     if (!mf.has_result())
-        throw std::runtime_error(
-            "G0W0::run: no SCF result — call calc_energy(frame) first");
+        throw std::runtime_error("G0W0::run: no SCF result — call calc_energy(frame) first");
 
     const SlaterDeterminant& det = mf.determinant();
     if (!det.restricted() || det.generalized())
-        throw std::runtime_error(
-            "G0W0::run: closed-shell RHF reference required (no fallback)");
+        throw std::runtime_error("G0W0::run: closed-shell RHF reference required (no fallback)");
 
     using Spin = SlaterDeterminant::Spin;
     const RealMatrix& C = det.coefficients(Spin::alpha);
@@ -73,41 +80,39 @@ G0W0Result G0W0<Method>::run() const {
 
     // Occupations: integer f=1 columns.
     int n_occ = 0;
-    for (int p = 0; p < n_mo; ++p) {
-        const double f =
-            det.occupations(Spin::alpha)(static_cast<std::size_t>(p));
+    for (int p = 0; p < n_mo; ++p)
+    {
+        const double f = det.occupations(Spin::alpha)(static_cast<std::size_t>(p));
         if (f == 1.0)
             ++n_occ;
         else if (f != 0.0)
-            throw std::invalid_argument(
-                "G0W0::run: fractional occupation — integer occupations only");
+            throw std::invalid_argument("G0W0::run: fractional occupation — integer occupations only");
     }
     const int n_vir = n_mo - n_occ;
     if (n_occ < 1 || n_vir < 1)
-        throw std::invalid_argument(
-            "G0W0::run: need at least one occupied and one virtual orbital "
-            "(no fallback)");
+        throw std::invalid_argument("G0W0::run: need at least one occupied and one virtual orbital "
+                                    "(no fallback)");
 
     // Coulomb-only singlet Casida reduction. A-B = D is diagonal. Reuse the
     // full MO integrals needed below for sqrt(D) [D + 4(ia|jb)] sqrt(D),
     // without forming exchange or X-Y.
     const auto pack = mf.integral_view_();
-    auto eri = pack.ERI.size() ? ao2mo_full(pack.ERI, C, n_mo)
-                               : ao2mo_full(pack.eri_working(), C, n_mo);
+    auto eri = pack.ERI.size() ? ao2mo_full(pack.ERI, C, n_mo) : ao2mo_full(pack.eri_working(), C, n_mo);
     const int nov = n_occ * n_vir;
     RealVector scale = RealVector::from_shape({std::size_t(nov)});
-    for (int u = 0; u < nov; ++u) {
+    for (int u = 0; u < nov; ++u)
+    {
         const double gap = eps_raw(n_occ + u % n_vir) - eps_raw(u / n_vir);
         if (!(gap > 1e-10))
             throw std::runtime_error("G0W0::run: nonpositive dRPA gap");
         scale(u) = std::sqrt(gap);
     }
-    RealMatrix casida =
-        RealMatrix::from_shape({std::size_t(nov), std::size_t(nov)});
-    for (int v = 0; v < nov; ++v) {
-        for (int u = 0; u <= v; ++u) {
-            const double coupling =
-                eri(u / n_vir, n_occ + u % n_vir, v / n_vir, n_occ + v % n_vir);
+    RealMatrix casida = RealMatrix::from_shape({std::size_t(nov), std::size_t(nov)});
+    for (int v = 0; v < nov; ++v)
+    {
+        for (int u = 0; u <= v; ++u)
+        {
+            const double coupling = eri(u / n_vir, n_occ + u % n_vir, v / n_vir, n_occ + v % n_vir);
             casida(u, v) = casida(v, u) = 4 * scale(u) * coupling * scale(v);
         }
         const double gap = scale(v) * scale(v);
@@ -115,7 +120,8 @@ G0W0Result G0W0<Method>::run() const {
     }
     auto [Om, modes] = xt::linalg::eigh(casida);
     // Scale each eigenvector in place to sqrt(2) (X+Y).
-    for (int s = 0; s < nov; ++s) {
+    for (int s = 0; s < nov; ++s)
+    {
         if (!(Om(s) > 1e-10))
             throw std::runtime_error("G0W0::run: zero or imaginary dRPA pole");
         Om(s) = std::sqrt(Om(s));
@@ -132,31 +138,26 @@ G0W0Result G0W0<Method>::run() const {
     // (ia|pm) = (ia|mp). Contract only m >= p and save each off-diagonal
     // result in the redundant lower triangle of the MO tensor. Once Casida
     // is built, its OV index can serve as the pole index in those slots.
-    RealMatrix pairs =
-        RealMatrix::from_shape({std::size_t(n_mo), std::size_t(nov)});
-    RealMatrix tdm =
-        RealMatrix::from_shape({std::size_t(n_mo), std::size_t(nov)});
-    for (int p = 0; p < n_mo; ++p) {
-        for (int u = 0; u < nov; ++u) {
+    RealMatrix pairs = RealMatrix::from_shape({std::size_t(n_mo), std::size_t(nov)});
+    RealMatrix tdm = RealMatrix::from_shape({std::size_t(n_mo), std::size_t(nov)});
+    for (int p = 0; p < n_mo; ++p)
+    {
+        for (int u = 0; u < nov; ++u)
+        {
             const int i = u / n_vir, a = n_occ + u % n_vir;
             for (int m = 0; m < p; ++m)
                 tdm(m, u) = eri(i, a, p, m);
             for (int m = p; m < n_mo; ++m)
                 pairs(m, u) = eri(i, a, p, m);
         }
-        linalg::internal::gemm('N', 'N', n_mo - p, nov, nov, 1.0,
-                               pairs.data() + p, n_mo, modes.data(), nov, 0.0,
+        linalg::internal::gemm('N', 'N', n_mo - p, nov, nov, 1.0, pairs.data() + p, n_mo, modes.data(), nov, 0.0,
                                tdm.data() + p, n_mo);
         for (int s = 0; s < nov; ++s)
             for (int m = p + 1; m < n_mo; ++m)
                 eri(s / n_vir, n_occ + s % n_vir, m, p) = tdm(m, s);
-        const auto sigma_c = [&](double w) {
-            return sigma_c_diag(w, n_occ, eps_raw, Om, tdm);
-        };
+        const auto sigma_c = [&](double w) { return sigma_c_diag(w, n_occ, eps_raw, Om, tdm); };
         // The exact exchange cancels against that of the mean field.
-        if (!internal::solve_quasiparticle(
-                eps_raw(p), 0.0, sigma_c,
-                out.qp_energy_ha[static_cast<std::size_t>(p)]))
+        if (!internal::solve_quasiparticle(eps_raw(p), 0.0, sigma_c, out.qp_energy_ha[static_cast<std::size_t>(p)]))
             out.converged = false;
     }
 

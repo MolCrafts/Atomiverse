@@ -17,13 +17,13 @@
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
 
-TEST(PWWorkspace, BindBorrowsModesProjectorsAndOrbitalsOfEachPoint) {
+TEST(PWWorkspace, BindBorrowsModesProjectorsAndOrbitalsOfEachPoint)
+{
     const std::shared_ptr<const electronic::NormConservingPotential> nc =
         std::make_shared<atv_test::planewave::SampledNc>();
     cpu::Frame frame(1);
     frame.span(kAtom_atomic_number)[0] = 2;
-    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] =
-        0;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
     frame.box = cpu::Box::cubic(4);
 
     PWSetup setup;
@@ -34,12 +34,12 @@ TEST(PWWorkspace, BindBorrowsModesProjectorsAndOrbitalsOfEachPoint) {
     const auto* beta = original.projectors[0][0].beta_G.data();
 
     const auto shifted = make_pw_k_mesh(setup.ions, frame.box, 5, {{.1, 0, 0}});
-    for (const auto point : {original, setup.mesh.point(1), shifted.point(0)}) {
+    for (const auto point : {original, setup.mesh.point(1), shifted.point(0)})
+    {
         ws.bind(point);
         EXPECT_EQ(ws.gvec, &point.modes);
         EXPECT_EQ(ws.kb_proj.data(), point.projectors.data());
-        EXPECT_EQ(ws.kb_proj[0][0].beta_G.data(),
-                  point.projectors[0][0].beta_G.data());
+        EXPECT_EQ(ws.kb_proj[0][0].beta_G.data(), point.projectors[0][0].beta_G.data());
         EXPECT_EQ(ws.atom_wfc.data(), point.orbitals.data());
     }
     EXPECT_EQ(setup.mesh.point(0).projectors[0][0].beta_G.data(), beta);

@@ -9,9 +9,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/mover.h"
 
-namespace ATV {
-namespace cpu {
-namespace mc {
+namespace ATV
+{
+namespace cpu
+{
+namespace mc
+{
 
 /// @brief Monte Carlo trial move: change the volume by a uniform draw
 ///        `ΔV ∈ [-δV, δV]` [Å³] and rescale the box + every coordinate
@@ -27,7 +30,8 @@ namespace mc {
 /// Boltzmann draw.
 ///
 /// Role `Mover`, capabilities `None`. Bound to `sampling::Phase::propose`.
-class VolumeMove : public cpu::Mover {
+class VolumeMove : public cpu::Mover
+{
   public:
     /// @param dv_max Volume half-width δV [Å³] (must be > 0).
     /// @throws std::invalid_argument if `dv_max <= 0`.
@@ -42,7 +46,8 @@ class VolumeMove : public cpu::Mover {
     /* role via Mover base */
 
     /// @brief Default binding: the `propose` phase, order 0.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::sampling::Phase::propose, 0)};
     }
 

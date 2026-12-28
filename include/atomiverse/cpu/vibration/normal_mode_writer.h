@@ -27,15 +27,19 @@
 #include "atomiverse/cpu/component/recorder.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV
+{
+namespace cpu
+{
+namespace vib
+{
 
 /// @brief Recorder that writes per-mode XYZ animations.
 ///
 /// `role() == ComponentRole::Recorder` — I/O only; `capabilities()` is
 /// empty (it writes no `cpu::Frame` field).
-class NormalModeWriter : public cpu::Recorder {
+class NormalModeWriter : public cpu::Recorder
+{
   public:
     /// @brief Construct bound to a driver-owned workspace.
     /// @param ws     Non-owning pointer to the shared Hessian workspace.
@@ -45,16 +49,18 @@ class NormalModeWriter : public cpu::Recorder {
     /// @param amplitude Peak Cartesian displacement amplitude [Angstrom]
     ///               of the sinusoidal sweep (default `0.5`).
     /// @param n_frames Number of animation frames per period (default 20).
-    explicit NormalModeWriter(HessianWorkspace* ws, std::string prefix = "mode",
-                              double amplitude = 0.5, int n_frames = 20)
-        : ws_(ws), prefix_(std::move(prefix)), amplitude_(amplitude),
-          n_frames_(n_frames) {}
+    explicit NormalModeWriter(HessianWorkspace* ws, std::string prefix = "mode", double amplitude = 0.5,
+                              int n_frames = 20)
+        : ws_(ws), prefix_(std::move(prefix)), amplitude_(amplitude), n_frames_(n_frames)
+    {
+    }
 
     /// @brief Construct without a workspace (test-only role check).
     /// @param prefix Output path prefix.
     explicit NormalModeWriter(std::string prefix)
-        : ws_(nullptr), prefix_(std::move(prefix)), amplitude_(0.5),
-          n_frames_(20) {}
+        : ws_(nullptr), prefix_(std::move(prefix)), amplitude_(0.5), n_frames_(20)
+    {
+    }
 
     std::string name() const override { return "vib_normal_mode_writer"; }
 
@@ -67,7 +73,8 @@ class NormalModeWriter : public cpu::Recorder {
     /// Runs after `FrequencyReport` (@ 0) — both gate on the finalize
     /// pass and are independent, but a stable order keeps logs tidy.
     /// @return Single binding placing this at the end-of-step phase.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::vib::Phase::end_of_step, +1)};
     }
 
@@ -78,9 +85,7 @@ class NormalModeWriter : public cpu::Recorder {
     /// @brief Output path for a given mode.
     /// @param mode Mode index.
     /// @return `"<prefix>_mode<mode>.xyz"`.
-    std::string mode_path(int mode) const {
-        return prefix_ + "_mode" + std::to_string(mode) + ".xyz";
-    }
+    std::string mode_path(int mode) const { return prefix_ + "_mode" + std::to_string(mode) + ".xyz"; }
 
     /// @brief Write the per-mode XYZ animations on the finalize pass.
     ///

@@ -5,11 +5,12 @@
 #include <span>
 #include <vector>
 
-namespace ATV::cuda::semiempirical {
+namespace ATV::cuda::semiempirical
+{
 /// @brief Isolated closed-shell H/C/N/O GFN1-xTB free energy and analytic forces.
 /// The resident symmetric solver requires dense matrices with 32-bit indices.
-class GFN1 final : public Semiempirical,
-                   public cuda::driver::internal::InputGeometry {
+class GFN1 final : public Semiempirical, public cuda::driver::internal::InputGeometry
+{
   public:
     /// @brief SCC residual tolerance on max |Δq| over shells [e].
     double scc_tol = 1e-8;
@@ -28,8 +29,7 @@ class GFN1 final : public Semiempirical,
     /// @param charge Net molecular charge [e].
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
     /// @param electronic_temperature Finite, nonnegative electronic temperature [K].
-    explicit GFN1(int charge = 0, int multiplicity = 1,
-                  double electronic_temperature = 0);
+    explicit GFN1(int charge = 0, int multiplicity = 1, double electronic_temperature = 0);
 
     std::string name() const override { return "gfn1"; }
 
@@ -53,9 +53,7 @@ class GFN1 final : public Semiempirical,
     /// @brief Total energy before the electronic entropy correction.
     /// @return Internal energy in the units of last_energy(), which is the
     ///         Helmholtz free energy U − TS.
-    double last_internal_energy() const {
-        return internal_energy_ * energy_scale_;
-    }
+    double last_internal_energy() const { return internal_energy_ * energy_scale_; }
     /// @brief Shell charge residual of the last accepted SCC solve.
     /// @return Maximum absolute shell charge change [electrons].
     double last_scc_residual() const { return scc_residual_; }
@@ -65,8 +63,7 @@ class GFN1 final : public Semiempirical,
 
   private:
     InputGeometry* as_input_geometry() override { return this; }
-    void upload_geometry(std::span<const Position> positions,
-                         double angstrom_per_unit) override;
+    void upload_geometry(std::span<const Position> positions, double angstrom_per_unit) override;
     struct Workspace;
     std::unique_ptr<Workspace> work_;
     std::vector<double> occupations_;

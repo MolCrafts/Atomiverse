@@ -12,25 +12,28 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
-struct DihedralMultiHarmonic::State {
+struct DihedralMultiHarmonic::State
+{
     force_t* d_C = nullptr; // n_types * 5 coefficients, flat
     int n_types = 0;
 };
 
-DihedralMultiHarmonic::DihedralMultiHarmonic(
-    std::vector<std::array<double, 5>> C)
-    : C_(std::move(C)), state_(std::make_unique<State>()) {}
+DihedralMultiHarmonic::DihedralMultiHarmonic(std::vector<std::array<double, 5>> C)
+    : C_(std::move(C)), state_(std::make_unique<State>())
+{
+}
 
 DihedralMultiHarmonic::~DihedralMultiHarmonic() = default;
-DihedralMultiHarmonic::DihedralMultiHarmonic(DihedralMultiHarmonic&&) noexcept =
-    default;
-DihedralMultiHarmonic&
-DihedralMultiHarmonic::operator=(DihedralMultiHarmonic&&) noexcept = default;
+DihedralMultiHarmonic::DihedralMultiHarmonic(DihedralMultiHarmonic&&) noexcept = default;
+DihedralMultiHarmonic& DihedralMultiHarmonic::operator=(DihedralMultiHarmonic&&) noexcept = default;
 
-namespace {
+namespace
+{
 
 constexpr int kDihedralBlock = 128;
 
@@ -40,14 +43,13 @@ constexpr int kDihedralBlock = 128;
 // register budget per thread before spilling
 // (cuda-md-review-cleanup-06-launch-config-streams).
 __global__ __launch_bounds__(kDihedralBlock, 4) void multi_harmonic_dihedral_k(
-    const pos_t* __restrict__ x, const pos_t* __restrict__ y,
-    const pos_t* __restrict__ z, fixed_t* __restrict__ fx,
-    fixed_t* __restrict__ fy, fixed_t* __restrict__ fz, ForceFault* fault,
-    EnergyTerm energy, acc_t* __restrict__ stress, const int* __restrict__ di,
-    const int* __restrict__ dj, const int* __restrict__ dk,
+    const pos_t* __restrict__ x, const pos_t* __restrict__ y, const pos_t* __restrict__ z, fixed_t* __restrict__ fx,
+    fixed_t* __restrict__ fy, fixed_t* __restrict__ fz, ForceFault* fault, EnergyTerm energy,
+    acc_t* __restrict__ stress, const int* __restrict__ di, const int* __restrict__ dj, const int* __restrict__ dk,
     const int* __restrict__ dl, const int* __restrict__ dt,
     const force_t* __restrict__ C, // [n_types * 5]
-    cuda::Box box_arg, int n_dihedrals, const int* __restrict__ live) {
+    cuda::Box box_arg, int n_dihedrals, const int* __restrict__ live)
+{
     const auto box = box_arg.current().as<force_t>();
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
 
@@ -63,7 +65,8 @@ __global__ __launch_bounds__(kDihedralBlock, 4) void multi_harmonic_dihedral_k(
     force_t b2x = 0, b2y = 0, b2z = 0;
     force_t b3x = 0, b3y = 0, b3z = 0;
 
-    if (active) {
+    if (active)
+    {
         int i = di[idx], j = dj[idx], k = dk[idx], l = dl[idx];
         int type = dt[idx];
         const force_t* Cn = &C[type * 5];
@@ -97,14 +100,16 @@ __global__ __launch_bounds__(kDihedralBlock, 4) void multi_harmonic_dihedral_k(
         force_t n1_len = sqrt(n1x * n1x + n1y * n1y + n1z * n1z);
         force_t n2_len = sqrt(n2x * n2x + n2y * n2y + n2z * n2z);
         constexpr force_t kVecEpsilon = force_t(1e-10);
-        if (n1_len < kVecEpsilon || n2_len < kVecEpsilon) {
+        if (n1_len < kVecEpsilon || n2_len < kVecEpsilon)
+        {
             // Degenerate geometry — skip this dihedral's force/energy
             // contribution but stay in the kernel so we participate in
             // the block reductions below with v=my_v=0.
             active = false;
         }
 
-        if (active) {
+        if (active)
+        {
 
             force_t n1_inv = force_t(1) / n1_len;
             force_t n2_inv = force_t(1) / n2_len;
@@ -121,14 +126,8 @@ __global__ __launch_bounds__(kDihedralBlock, 4) void multi_harmonic_dihedral_k(
             // V = Σ C_n cos^n(φ) — straight Horner-form polynomial in cos_phi.
             // dV/d(cos φ) = Σ n·C_n cos^(n-1).
             force_t cp = cos_phi;
-            v = acc_t(
-                Cn[0]
-                + cp * (Cn[1] + cp * (Cn[2] + cp * (Cn[3] + cp * Cn[4]))));
-            force_t dv_dcos =
-                Cn[1]
-                + cp
-                      * (force_t(2) * Cn[2]
-                         + cp * (force_t(3) * Cn[3] + cp * force_t(4) * Cn[4]));
+            v = acc_t(Cn[0] + cp * (Cn[1] + cp * (Cn[2] + cp * (Cn[3] + cp * Cn[4]))));
+            force_t dv_dcos = Cn[1] + cp * (force_t(2) * Cn[2] + cp * (force_t(3) * Cn[3] + cp * force_t(4) * Cn[4]));
 
             // ─── Force decomposition (same algebra as
             //     cpu::DihedralMultiHarmonic) ───────────
@@ -175,12 +174,9 @@ __global__ __launch_bounds__(kDihedralBlock, 4) void multi_harmonic_dihedral_k(
             const force_t db3_z = fh2_x * b2y - fh2_y * b2x;
 
             // ∂cos/∂b2 = (fh1 × b1) + (b3 × fh2)
-            const force_t db2_x =
-                (fh1_y * b1z - fh1_z * b1y) + (b3y * fh2_z - b3z * fh2_y);
-            const force_t db2_y =
-                (fh1_z * b1x - fh1_x * b1z) + (b3z * fh2_x - b3x * fh2_z);
-            const force_t db2_z =
-                (fh1_x * b1y - fh1_y * b1x) + (b3x * fh2_y - b3y * fh2_x);
+            const force_t db2_x = (fh1_y * b1z - fh1_z * b1y) + (b3y * fh2_z - b3z * fh2_y);
+            const force_t db2_y = (fh1_z * b1x - fh1_x * b1z) + (b3z * fh2_x - b3x * fh2_z);
+            const force_t db2_z = (fh1_x * b1y - fh1_y * b1x) + (b3x * fh2_y - b3y * fh2_x);
 
             const force_t fix = dv_dcos * db1_x;
             const force_t fiy = dv_dcos * db1_y;
@@ -229,21 +225,21 @@ __global__ __launch_bounds__(kDihedralBlock, 4) void multi_harmonic_dihedral_k(
     } // end outer `if (active)` (idx < n_dihedrals)
 
     // Reduce energy and six virial components in one CUB collective.
-    ::cuda::std::array<acc_t, 7> my_vals = {v,       my_v[0], my_v[1], my_v[2],
-                                            my_v[3], my_v[4], my_v[5]};
+    ::cuda::std::array<acc_t, 7> my_vals = {v, my_v[0], my_v[1], my_v[2], my_v[3], my_v[4], my_v[5]};
 
     // Null energy/stress: the step has no eflag/vflag. The pointers are
     // uniform, so skipping the collective is safe.
-    if (energy || stress != nullptr) {
-        using Reduce =
-            cub::BlockReduce<::cuda::std::array<acc_t, 7>, kDihedralBlock>;
+    if (energy || stress != nullptr)
+    {
+        using Reduce = cub::BlockReduce<::cuda::std::array<acc_t, 7>, kDihedralBlock>;
         __shared__ typename Reduce::TempStorage reduction;
-        const auto out =
-            Reduce(reduction).Reduce(my_vals, SumComponents<acc_t, 7>{});
-        if (threadIdx.x == 0) {
+        const auto out = Reduce(reduction).Reduce(my_vals, SumComponents<acc_t, 7>{});
+        if (threadIdx.x == 0)
+        {
             if (energy)
                 energy.add(out[0]);
-            if (stress != nullptr) {
+            if (stress != nullptr)
+            {
 #pragma unroll
                 for (int c = 0; c < 6; ++c)
                     atomicAdd(&stress[c], out[c + 1]);
@@ -255,10 +251,10 @@ __global__ __launch_bounds__(kDihedralBlock, 4) void multi_harmonic_dihedral_k(
 
 } // anonymous namespace
 
-void DihedralMultiHarmonic::build(const BuildContext& ctx) {
+void DihedralMultiHarmonic::build(const BuildContext& ctx)
+{
     int nt = static_cast<int>(C_.size());
-    internal::require_topology_types(name().c_str(), ctx.frame.dihedrals.type,
-                                     ctx.frame.n_dihedrals(), nt);
+    internal::require_topology_types(name().c_str(), ctx.frame.dihedrals.type, ctx.frame.n_dihedrals(), nt);
     state_->n_types = nt;
     // Flatten coefficients: [C0_0, C1_0, ..., C4_0, C0_1, ...]
     std::vector<force_t> flat(nt * 5);
@@ -266,11 +262,11 @@ void DihedralMultiHarmonic::build(const BuildContext& ctx) {
         for (int c = 0; c < 5; ++c)
             flat[t * 5 + c] = C_[t][c];
     ATV::cuda::device_malloc(&state_->d_C, nt * 5 * sizeof(force_t));
-    cudaMemcpy(state_->d_C, flat.data(), nt * 5 * sizeof(force_t),
-               cudaMemcpyHostToDevice);
+    cudaMemcpy(state_->d_C, flat.data(), nt * 5 * sizeof(force_t), cudaMemcpyHostToDevice);
 }
 
-void DihedralMultiHarmonic::compute(const LaunchContext& ctx) {
+void DihedralMultiHarmonic::compute(const LaunchContext& ctx)
+{
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& f = ctx.frame;
     int nd = f.n_dihedrals();
@@ -287,16 +283,14 @@ void DihedralMultiHarmonic::compute(const LaunchContext& ctx) {
     int grid = grid_size(static_cast<int>(nd), block);
     constexpr int shmem = 0;
     multi_harmonic_dihedral_k<<<grid, block, shmem, stream>>>(
-        f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.fx, f.atoms.fy, f.atoms.fz,
-        f.force_fault,
+        f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.fx, f.atoms.fy, f.atoms.fz, f.force_fault,
         energy_term(f.scalars, EnergyKind::Dihedral, ctx.energy_requested),
-        ctx.stress_requested ? &f.scalars->stress[0] : nullptr,
-        f.dihedrals.atomi, f.dihedrals.atomj, f.dihedrals.atomk,
-        f.dihedrals.atoml, f.dihedrals.type, state_->d_C, ctx.runtime.host_box,
-        nd, f.dihedrals.n_dihedrals);
+        ctx.stress_requested ? &f.scalars->stress[0] : nullptr, f.dihedrals.atomi, f.dihedrals.atomj, f.dihedrals.atomk,
+        f.dihedrals.atoml, f.dihedrals.type, state_->d_C, ctx.runtime.host_box, nd, f.dihedrals.n_dihedrals);
 }
 
-void DihedralMultiHarmonic::destroy(const DestroyContext& /*ctx*/) {
+void DihedralMultiHarmonic::destroy(const DestroyContext& /*ctx*/)
+{
     cudaFree(state_->d_C);
     *state_ = {};
 }

@@ -24,9 +24,12 @@
 #include "atomiverse/cpu/scf/internal/pcm.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Fock-build stage: F = Hcore + J − αK + V_xc, method-dispatched
 ///        (restricted/unrestricted × HF/KS) from discrete parameters.
@@ -34,7 +37,8 @@ namespace scf {
 /// Bit-identical to `internal::HamiltonianBuilder` on the same density inputs.
 /// Bound at `scf::Phase::fock`; `launch()` self-guards via
 /// `ctx.at(scf::Phase::fock)` and does nothing off any other stage.
-class FockStage : public cpu::Component {
+class FockStage : public cpu::Component
+{
   public:
     /// @brief Construct the Fock stage from method parameters and wired state.
     /// @param restricted   True for closed-shell (α mirrors β).
@@ -87,21 +91,16 @@ class FockStage : public cpu::Component {
     ///                     `Coulomb::CFMM` with `ri != RI::None` throws.
     /// @param cfmm_order   Multipole truncation order p for CFMM [dimensionless].
     /// @param cfmm_threshold Extent threshold ε_thr for CFMM (dimensionless).
-    FockStage(bool restricted, bool is_hf, xc::XCType xc_type,
-              GridLevel grid_level, int n_radial, int n_angular,
-              double hybrid_alpha_override, const MolecularGrid* fixed_grid,
-              internal::IntegralView integrals, const RealMatrix& P_alpha,
-              const RealMatrix& P_beta, RealMatrix& F_alpha, RealMatrix& F_beta,
-              RealMatrix& J, double& e_xc_grid, double& e_exact_exchange,
-              double& int_n_alpha, double& int_n_beta, RI ri = RI::None,
-              AuxBasis aux_basis = AuxBasis::Def2JKFIT,
-              bool generalized = false, internal::Pcm* pcm = nullptr,
-              double& e_solvent = FockStage::discard_double_(),
-              double& e_pcm_fock_half = FockStage::discard_double_(),
-              Coulomb coulomb = Coulomb::Direct, int cfmm_order = 10,
-              double cfmm_threshold = 1e-9,
-              const ATV::electronic::XcFunctional* functional = nullptr,
-              double max_memory_mb = 4000.0, bool mpi = false);
+    FockStage(bool restricted, bool is_hf, xc::XCType xc_type, GridLevel grid_level, int n_radial, int n_angular,
+              double hybrid_alpha_override, const MolecularGrid* fixed_grid, internal::IntegralView integrals,
+              const RealMatrix& P_alpha, const RealMatrix& P_beta, RealMatrix& F_alpha, RealMatrix& F_beta,
+              RealMatrix& J, double& e_xc_grid, double& e_exact_exchange, double& int_n_alpha, double& int_n_beta,
+              RI ri = RI::None, AuxBasis aux_basis = AuxBasis::Def2JKFIT, bool generalized = false,
+              internal::Pcm* pcm = nullptr, double& e_solvent = FockStage::discard_double_(),
+              double& e_pcm_fock_half = FockStage::discard_double_(), Coulomb coulomb = Coulomb::Direct,
+              int cfmm_order = 10, double cfmm_threshold = 1e-9,
+              const ATV::electronic::XcFunctional* functional = nullptr, double max_memory_mb = 4000.0,
+              bool mpi = false);
 
     /// @brief Component name.
     /// @return `"scf_fock_stage"`.
@@ -129,7 +128,8 @@ class FockStage : public cpu::Component {
     RealMatrix physical_alpha_, physical_beta_;
     /// Sink for optional default-bound double& parameters when the caller
     /// does not care about the PCM energy channels (vacuum path).
-    static double& discard_double_() {
+    static double& discard_double_()
+    {
         static double sink = 0;
         return sink;
     }
@@ -140,8 +140,7 @@ class FockStage : public cpu::Component {
     double max_memory_mb_;
     bool mpi_;
     xc::XCType xc_type_;
-    const ATV::electronic::XcFunctional*
-        functional_; ///< Borrowed immutable provider.
+    const ATV::electronic::XcFunctional* functional_; ///< Borrowed immutable provider.
     GridLevel grid_level_;
     int n_radial_;
     int n_angular_;

@@ -42,27 +42,27 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/units.h"
 
-namespace ATV {
-namespace longrange {
+namespace ATV
+{
+namespace longrange
+{
 
 /// @brief Per-atom powers exp(i m b_a·r_j) of the three reciprocal basis
 ///        vectors, m = 0..`mmax[a]` (`EwaldSum::phases` fills them). A
 ///        negative m is the complex conjugate.
-struct EwaldPhases {
+struct EwaldPhases
+{
     int n = 0;                                 ///< atoms
     std::array<int, 3> mmax{0, 0, 0};          ///< highest power per axis
     std::array<std::vector<double>, 3> re, im; ///< [m · n + j]
 
     /// @return Re exp(i m b_a·r_j) for j = 0..n−1 (m ≥ 0).
-    const double* cos_row(int a, int m) const {
-        return re[a].data() + static_cast<std::size_t>(m) * n;
-    }
+    const double* cos_row(int a, int m) const { return re[a].data() + static_cast<std::size_t>(m) * n; }
     /// @return Im exp(i m b_a·r_j) for j = 0..n−1 (m ≥ 0).
-    const double* sin_row(int a, int m) const {
-        return im[a].data() + static_cast<std::size_t>(m) * n;
-    }
+    const double* sin_row(int a, int m) const { return im[a].data() + static_cast<std::size_t>(m) * n; }
     /// @return Bytes of reserved table storage.
-    std::size_t memory_bytes() const noexcept {
+    std::size_t memory_bytes() const noexcept
+    {
         std::size_t doubles = 0;
         for (int a = 0; a < 3; ++a)
             doubles += re[a].capacity() + im[a].capacity();
@@ -85,7 +85,8 @@ struct EwaldPhases {
 /// same order whatever the team, and an atom-split thread takes whole atom
 /// blocks fixed by the atom count, so the results do not depend on the
 /// thread count.
-class EwaldSum {
+class EwaldSum
+{
   public:
     /// @brief (k-vector, atom) pairs a thread must get to be worth waking:
     ///        ≈ 15 µs of vectorized work at ≈ 0.2 ns per pair, several times
@@ -97,8 +98,8 @@ class EwaldSum {
     /// @param alpha    Ewald splitting parameter α [1/Å]; must be > 0.
     /// @param accuracy Relative accuracy target in (0, 1); sets |k| cutoff.
     ///                 Default 1e-5.
-    explicit EwaldSum(double alpha, double accuracy = 1e-5)
-        : alpha_(alpha), accuracy_(accuracy) {
+    explicit EwaldSum(double alpha, double accuracy = 1e-5) : alpha_(alpha), accuracy_(accuracy)
+    {
         if (alpha <= 0.0)
             throw std::invalid_argument("EwaldSum: alpha must be > 0");
         if (!(accuracy > 0.0 && accuracy < 1.0))
@@ -109,7 +110,8 @@ class EwaldSum {
     /// @param cutoff   Real-space cutoff [Å].
     /// @param accuracy Relative accuracy target in (0, 1). Default 1e-5.
     /// @return α [1/Å].
-    static double recommend_alpha(double cutoff, double accuracy = 1e-5) {
+    static double recommend_alpha(double cutoff, double accuracy = 1e-5)
+    {
         return (1.35 - 0.15 * std::log(accuracy)) / cutoff;
     }
 
@@ -137,8 +139,7 @@ class EwaldSum {
     /// @param x,y,z Atom coordinates [Å], length @p n.
     /// @param n     Atom count.
     /// @param[out] out Tables, resized to the basis' highest powers.
-    void phases(const StorageReal* x, const StorageReal* y,
-                const StorageReal* z, int n, EwaldPhases& out) const;
+    void phases(const StorageReal* x, const StorageReal* y, const StorageReal* z, int n, EwaldPhases& out) const;
 
     /// @brief Partial structure factor S(k) over @p n atoms into @p sr / @p si.
     /// @param ph    Phase tables of the atoms (#phases).
@@ -146,8 +147,7 @@ class EwaldSum {
     /// @param n     Atom count.
     /// @param[out] sr Real part of S(k), length #size().
     /// @param[out] si Imag part of S(k), length #size().
-    void structure_factor(const EwaldPhases& ph, const StorageReal* q, int n,
-                          double* sr, double* si) const;
+    void structure_factor(const EwaldPhases& ph, const StorageReal* q, int n, double* sr, double* si) const;
 
     /// @brief Add reciprocal forces on @p n atoms from global S(k).
     /// @param ph    Phase tables of the atoms (#phases).
@@ -156,9 +156,8 @@ class EwaldSum {
     /// @param volume Cell volume [Å³].
     /// @param sr,si Global structure factor, length #size().
     /// @param[in,out] fx,fy,fz Force accumulators [eV/Å], length @p n.
-    void add_forces(const EwaldPhases& ph, const StorageReal* q, int n,
-                    double volume, const double* sr, const double* si,
-                    AccReal* fx, AccReal* fy, AccReal* fz) const;
+    void add_forces(const EwaldPhases& ph, const StorageReal* q, int n, double volume, const double* sr,
+                    const double* si, AccReal* fx, AccReal* fy, AccReal* fz) const;
 
     /// @brief Directional structure factor
     ///        \(T(k) = \sum_j q_j (k\cdot u_j)\, e^{i k\cdot r_j}\) of a
@@ -168,10 +167,8 @@ class EwaldSum {
     /// @param ux,uy,uz Vector field, length @p n.
     /// @param n        Atom count.
     /// @param[out] tr,ti Real / imaginary part of T(k), length #size().
-    void directional_factor(const EwaldPhases& ph, const StorageReal* q,
-                            const double* ux, const double* uy,
-                            const double* uz, int n, double* tr,
-                            double* ti) const;
+    void directional_factor(const EwaldPhases& ph, const StorageReal* q, const double* ux, const double* uy,
+                            const double* uz, int n, double* tr, double* ti) const;
 
     /// @brief Second derivatives of the reciprocal energy
     ///        \(E = K\sum_{k\in\frac12} A_k |S_k|^2\),
@@ -186,25 +183,22 @@ class EwaldSum {
     ///    (from \(\sum_j\nabla_j^2 E = 2K\sum A k^2(\sum q^2 - |S|^2)\)).
     /// @param ph    Phase tables of the atoms (#phases).
     /// @param sr,si Global S(k); @p tr,ti global T(k) of the same @p u.
-    void add_curvature(const EwaldPhases& ph, const StorageReal* q,
-                       const double* ux, const double* uy, const double* uz,
-                       int n, double volume, const double* sr, const double* si,
-                       const double* tr, const double* ti, double* hx,
-                       double* hy, double* hz, double* lap, double* gx,
-                       double* gy, double* gz) const;
+    void add_curvature(const EwaldPhases& ph, const StorageReal* q, const double* ux, const double* uy,
+                       const double* uz, int n, double volume, const double* sr, const double* si, const double* tr,
+                       const double* ti, double* hx, double* hy, double* hz, double* lap, double* gx, double* gy,
+                       double* gz) const;
 
     /// @brief Self-energy correction [eV] for Σ q_i² over owned atoms.
     /// @param qsq_sum Σ_i q_i² [e²].
     /// @return E_self [eV].
-    double self_energy(double qsq_sum) const {
-        return longrange::self_energy_prefactor(alpha_, qqrd2e_) * qsq_sum;
-    }
+    double self_energy(double qsq_sum) const { return longrange::self_energy_prefactor(alpha_, qqrd2e_) * qsq_sum; }
 
     /// @brief Net-charge (background) correction [eV].
     /// @param q_total Total charge Σ_i q_i [e].
     /// @param volume  Cell volume [Å³].
     /// @return E_corr [eV].
-    double net_charge_energy(double q_total, double volume) const {
+    double net_charge_energy(double q_total, double volume) const
+    {
         return longrange::background_energy(q_total, volume, alpha_, qqrd2e_);
     }
 
@@ -213,8 +207,7 @@ class EwaldSum {
     /// @param volume Cell volume [Å³].
     /// @param[out] e_recip Reciprocal energy [eV].
     /// @param[out] stress  Virial in Voigt order xx,yy,zz,xy,xz,yz [eV].
-    void reciprocal_energy_virial(const double* sr, const double* si,
-                                  double volume, double& e_recip,
+    void reciprocal_energy_virial(const double* sr, const double* si, double volume, double& e_recip,
                                   double stress[6]) const;
 
     /// @return α [1/Å].
@@ -235,7 +228,8 @@ class EwaldSum {
   private:
     /// Reciprocal vectors k = m₀b₀ + m₁b₁ + m₂b₂ with m₂ = `mz0`, `mz0` + 1,
     /// … for k in [`begin`, `end`) of the tables.
-    struct Column {
+    struct Column
+    {
         int mx, my, mz0;
         int begin, end;
     };
@@ -252,7 +246,7 @@ class EwaldSum {
     double accuracy_;
     std::vector<double> kx_, ky_, kz_, kw_, kvterm_;
     std::vector<Column> columns_;
-    double b_[3][3] = {}; ///< reciprocal basis, b_[a] = 2π · row a of cell⁻¹
+    double b_[3][3] = {};              ///< reciprocal basis, b_[a] = 2π · row a of cell⁻¹
     std::array<int, 3> mmax_{0, 0, 0}; ///< highest |m_a| of a kept vector
 };
 

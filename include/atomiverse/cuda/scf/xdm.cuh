@@ -1,9 +1,11 @@
 #pragma once
 #include "atomiverse/cpu/scf/xdm.h"
 
-namespace ATV::cuda::scf {
+namespace ATV::cuda::scf
+{
 /// @brief FP64 isolated XDM(BJ) for supplied restricted H/O orbitals.
-class XDM {
+class XDM
+{
   public:
     using Reference = cpu::scf::XDM::Reference;
     using Atom = cpu::scf::XDM::Atom;
@@ -13,14 +15,12 @@ class XDM {
     /// @param a1 BJ scale (dimensionless).
     /// @param a2 BJ offset [Å].
     /// @param references One neutral reference per element.
-    XDM(cpu::scf::BasisSet basis, double a1, double a2,
-        std::vector<Reference> references);
+    XDM(cpu::scf::BasisSet basis, double a1, double a2, std::vector<Reference> references);
     /// @brief Evaluate the correction and replace the diagnostics.
     /// @param frame Isolated geometry [Å] and atomic numbers.
     /// @param determinant Matched restricted orbitals in Atomiverse AO order.
     /// @return Correction energy [Ha].
-    double calc_energy(const cpu::Frame& frame,
-                       const cpu::scf::SlaterDeterminant& determinant);
+    double calc_energy(const cpu::Frame& frame, const cpu::scf::SlaterDeterminant& determinant);
     /// @brief Integrated atomic properties. @return Frame-ordered diagnostics.
     std::span<const Atom> atoms() const { return atoms_; }
     /// @brief Explicit forces holding moments and damping fixed. @return Ha/Bohr.

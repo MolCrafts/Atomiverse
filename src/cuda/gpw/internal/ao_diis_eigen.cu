@@ -18,41 +18,47 @@
 #include <string>
 #include <vector>
 
-namespace ATV {
-namespace cuda {
-namespace gpw {
-namespace internal {
-namespace {
+namespace ATV
+{
+namespace cuda
+{
+namespace gpw
+{
+namespace internal
+{
+namespace
+{
 
-void check_cuda(cudaError_t e, const char* what) {
+void check_cuda(cudaError_t e, const char* what)
+{
     if (e != cudaSuccess)
-        throw std::runtime_error(std::string("AoDiisEigenDevice: ") + what
-                                 + ": " + cudaGetErrorString(e));
+        throw std::runtime_error(std::string("AoDiisEigenDevice: ") + what + ": " + cudaGetErrorString(e));
 }
 
-void check_cublas(cublasStatus_t s, const char* what) {
+void check_cublas(cublasStatus_t s, const char* what)
+{
     if (s != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error(std::string("AoDiisEigenDevice: ") + what
-                                 + " cublas status=" + std::to_string(int(s)));
+        throw std::runtime_error(std::string("AoDiisEigenDevice: ") + what +
+                                 " cublas status=" + std::to_string(int(s)));
 }
 
-void check_cusolver(cusolverStatus_t s, const char* what) {
+void check_cusolver(cusolverStatus_t s, const char* what)
+{
     if (s != CUSOLVER_STATUS_SUCCESS)
-        throw std::runtime_error(std::string("AoDiisEigenDevice: ") + what
-                                 + " cusolver status="
-                                 + std::to_string(int(s)));
+        throw std::runtime_error(std::string("AoDiisEigenDevice: ") + what +
+                                 " cusolver status=" + std::to_string(int(s)));
 }
 
-__global__ void add_diagonal_kernel(double* __restrict__ M, double lambda,
-                                    int m) {
+__global__ void add_diagonal_kernel(double* __restrict__ M, double lambda, int m)
+{
     const int i = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
     if (i < m)
         M[i + i * m] += lambda;
 }
 
 /// Undo level shift on virtual eigenvalues: eig[i] -= λ for i ≥ n_occ.
-__global__ void unshift_virtual_eig_kernel(double* __restrict__ eig,
-                                           double lambda, int n_occ, int m) {
+__global__ void unshift_virtual_eig_kernel(double* __restrict__ eig, double lambda, int n_occ, int m)
+{
     const int i = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
     if (i >= n_occ && i < m)
         eig[i] -= lambda;
@@ -60,22 +66,21 @@ __global__ void unshift_virtual_eig_kernel(double* __restrict__ eig,
 
 } // namespace
 
-void AoDiisEigenDevice::ensure_built_() const {
+void AoDiisEigenDevice::ensure_built_() const
+{
     if (!built_)
         throw std::logic_error("AoDiisEigenDevice: build() required first");
 }
 
-void AoDiisEigenDevice::build(cudaStream_t stream, int n, int m,
-                              int max_vectors, int n_occ, double occ_factor,
-                              double level_shift) {
+void AoDiisEigenDevice::build(cudaStream_t stream, int n, int m, int max_vectors, int n_occ, double occ_factor,
+                              double level_shift)
+{
     if (n <= 0 || m <= 0 || m > n)
-        throw std::invalid_argument(
-            "AoDiisEigenDevice::build: need n>=1, 1<=m<=n");
+        throw std::invalid_argument("AoDiisEigenDevice::build: need n>=1, 1<=m<=n");
     if (n_occ < 0 || n_occ > m)
-        throw std::invalid_argument(
-            "AoDiisEigenDevice::build: n_occ out of range");
-    if (built_ && stream_ == stream && n_ == n && m_ == m
-        && max_vectors_ == std::max(max_vectors, 0)) {
+        throw std::invalid_argument("AoDiisEigenDevice::build: n_occ out of range");
+    if (built_ && stream_ == stream && n_ == n && m_ == m && max_vectors_ == std::max(max_vectors, 0))
+    {
         n_occ_ = n_occ;
         occ_factor_ = occ_factor;
         level_shift_ = level_shift;
@@ -102,73 +107,46 @@ void AoDiisEigenDevice::build(cudaStream_t stream, int n, int m,
     // Scratch must cover n×n (commutator), n×m (X products), m×m (F′).
     const size_t scratch = std::max(nn, std::max(nm, mm));
 
-    check_cuda(ATV::cuda::device_malloc(&d_S_, nn * sizeof(double)),
-               "malloc S");
-    check_cuda(ATV::cuda::device_malloc(&d_X_, nm * sizeof(double)),
-               "malloc X");
-    check_cuda(ATV::cuda::device_malloc(&d_P_, nn * sizeof(double)),
-               "malloc P");
-    check_cuda(ATV::cuda::device_malloc(&d_H_, nn * sizeof(double)),
-               "malloc H");
-    check_cuda(ATV::cuda::device_malloc(&d_C_, nm * sizeof(double)),
-               "malloc C");
-    check_cuda(ATV::cuda::device_malloc(&d_Cp_, mm * sizeof(double)),
-               "malloc Cp");
-    check_cuda(ATV::cuda::device_malloc(&d_eig_, static_cast<size_t>(m)
-                                                     * sizeof(double)),
-               "malloc eig");
-    check_cuda(ATV::cuda::device_malloc(&d_err_, mm * sizeof(double)),
-               "malloc err");
-    check_cuda(ATV::cuda::device_malloc(&d_t1_, scratch * sizeof(double)),
-               "malloc t1");
-    check_cuda(ATV::cuda::device_malloc(&d_t2_, scratch * sizeof(double)),
-               "malloc t2");
-    check_cuda(ATV::cuda::device_malloc(&d_t3_, nn * sizeof(double)),
-               "malloc t3");
+    check_cuda(ATV::cuda::device_malloc(&d_S_, nn * sizeof(double)), "malloc S");
+    check_cuda(ATV::cuda::device_malloc(&d_X_, nm * sizeof(double)), "malloc X");
+    check_cuda(ATV::cuda::device_malloc(&d_P_, nn * sizeof(double)), "malloc P");
+    check_cuda(ATV::cuda::device_malloc(&d_H_, nn * sizeof(double)), "malloc H");
+    check_cuda(ATV::cuda::device_malloc(&d_C_, nm * sizeof(double)), "malloc C");
+    check_cuda(ATV::cuda::device_malloc(&d_Cp_, mm * sizeof(double)), "malloc Cp");
+    check_cuda(ATV::cuda::device_malloc(&d_eig_, static_cast<size_t>(m) * sizeof(double)), "malloc eig");
+    check_cuda(ATV::cuda::device_malloc(&d_err_, mm * sizeof(double)), "malloc err");
+    check_cuda(ATV::cuda::device_malloc(&d_t1_, scratch * sizeof(double)), "malloc t1");
+    check_cuda(ATV::cuda::device_malloc(&d_t2_, scratch * sizeof(double)), "malloc t2");
+    check_cuda(ATV::cuda::device_malloc(&d_t3_, nn * sizeof(double)), "malloc t3");
     check_cuda(ATV::cuda::device_malloc(&d_info_, sizeof(int)), "malloc info");
 
-    if (use_diis_) {
-        check_cuda(ATV::cuda::device_malloc(&d_H_hist_,
-                                            static_cast<size_t>(max_vectors_)
-                                                * nn * sizeof(double)),
+    if (use_diis_)
+    {
+        check_cuda(ATV::cuda::device_malloc(&d_H_hist_, static_cast<size_t>(max_vectors_) * nn * sizeof(double)),
                    "malloc H_hist");
-        check_cuda(ATV::cuda::device_malloc(&d_e_hist_,
-                                            static_cast<size_t>(max_vectors_)
-                                                * mm * sizeof(double)),
+        check_cuda(ATV::cuda::device_malloc(&d_e_hist_, static_cast<size_t>(max_vectors_) * mm * sizeof(double)),
                    "malloc e_hist");
         check_cuda(
-            ATV::cuda::device_malloc(&d_c_, pulay_bytes(max_vectors_)
-                                                + sizeof(double) * max_vectors_
-                                                      * grid_size(mm)),
+            ATV::cuda::device_malloc(&d_c_, pulay_bytes(max_vectors_) + sizeof(double) * max_vectors_ * grid_size(mm)),
             "allocate Pulay workspace");
-        check_cuda(cudaMemsetAsync(d_c_, 0, pulay_bytes(max_vectors_), stream_),
-                   "initialize Pulay history");
-        check_cuda(cudaMemsetAsync(d_H_hist_, 0,
-                                   static_cast<size_t>(max_vectors_) * nn
-                                       * sizeof(double),
-                                   stream_),
+        check_cuda(cudaMemsetAsync(d_c_, 0, pulay_bytes(max_vectors_), stream_), "initialize Pulay history");
+        check_cuda(cudaMemsetAsync(d_H_hist_, 0, static_cast<size_t>(max_vectors_) * nn * sizeof(double), stream_),
                    "zero H_hist");
-        check_cuda(cudaMemsetAsync(d_e_hist_, 0,
-                                   static_cast<size_t>(max_vectors_) * mm
-                                       * sizeof(double),
-                                   stream_),
+        check_cuda(cudaMemsetAsync(d_e_hist_, 0, static_cast<size_t>(max_vectors_) * mm * sizeof(double), stream_),
                    "zero e_hist");
     }
 
     cublasHandle_t blas;
     check_cublas(cublasCreate(&blas), "cublasCreate");
     check_cublas(cublasSetStream(blas, stream_), "cublasSetStream");
-    check_cublas(cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_HOST),
-                 "cublasSetPointerMode");
+    check_cublas(cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_HOST), "cublasSetPointerMode");
     cublas_ = blas;
 #ifndef ATV_GPU_HIP
     // Large GEMMs can otherwise capture pool allocations, which are
     // forbidden inside a CUDA conditional node. Bind after setting the stream.
     constexpr size_t bytes = 4 * 1024 * 1024;
-    check_cuda(ATV::cuda::device_malloc(&d_blas_work_, bytes),
-               "allocate cuBLAS workspace");
-    check_cublas(cublasSetWorkspace(blas, d_blas_work_, bytes),
-                 "bind cuBLAS workspace");
+    check_cuda(ATV::cuda::device_malloc(&d_blas_work_, bytes), "allocate cuBLAS workspace");
+    check_cublas(cublasSetWorkspace(blas, d_blas_work_, bytes), "bind cuBLAS workspace");
 #endif
 
     cusolverDnHandle_t sol;
@@ -178,43 +156,43 @@ void AoDiisEigenDevice::build(cudaStream_t stream, int n, int m,
 
 #ifdef ATV_GPU_HIP
     int lwork = 0;
-    check_cusolver(cusolverDnDsyevd_bufferSize(sol, CUSOLVER_EIG_MODE_VECTOR,
-                                               CUBLAS_FILL_MODE_LOWER, m, d_Cp_,
-                                               m, d_eig_, &lwork),
-                   "syevd_bufferSize");
+    check_cusolver(
+        cusolverDnDsyevd_bufferSize(sol, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m, d_Cp_, m, d_eig_, &lwork),
+        "syevd_bufferSize");
     sy_lwork_ = lwork;
-    check_cuda(
-        ATV::cuda::device_malloc(&d_sy_work_, static_cast<size_t>(sy_lwork_)
-                                                  * sizeof(double)),
-        "malloc syevd work");
+    check_cuda(ATV::cuda::device_malloc(&d_sy_work_, static_cast<size_t>(sy_lwork_) * sizeof(double)),
+               "malloc syevd work");
 
 #else
-    reserve_eigen<double>(sol, solver_params_, CUDA_R_64F, m, d_Cp_, d_eig_,
-                          d_sy_work_, sy_lwork_, jacobi_blocks_);
+    reserve_eigen<double>(sol, solver_params_, CUDA_R_64F, m, d_Cp_, d_eig_, d_sy_work_, sy_lwork_, jacobi_blocks_);
 #endif
     built_ = true;
 }
 
-void AoDiisEigenDevice::destroy() {
-    if (cublas_) {
+void AoDiisEigenDevice::destroy()
+{
+    if (cublas_)
+    {
         cublasDestroy(static_cast<cublasHandle_t>(cublas_));
         cublas_ = nullptr;
         cudaFree(d_blas_work_);
         d_blas_work_ = nullptr;
     }
 #ifndef ATV_GPU_HIP
-    if (solver_params_) {
-        cusolverDnDestroyParams(
-            static_cast<cusolverDnParams_t>(solver_params_));
+    if (solver_params_)
+    {
+        cusolverDnDestroyParams(static_cast<cusolverDnParams_t>(solver_params_));
         solver_params_ = nullptr;
     }
 #endif
-    if (cusolver_) {
+    if (cusolver_)
+    {
         cusolverDnDestroy(static_cast<cusolverDnHandle_t>(cusolver_));
         cusolver_ = nullptr;
     }
     auto free_p = [](double*& p) {
-        if (p) {
+        if (p)
+        {
             cudaFree(p);
             p = nullptr;
         }
@@ -236,7 +214,8 @@ void AoDiisEigenDevice::destroy() {
     free_p(d_e_hist_);
     free_p(d_c_);
     free_p(d_sy_work_);
-    if (d_info_) {
+    if (d_info_)
+    {
         cudaFree(d_info_);
         d_info_ = nullptr;
     }
@@ -249,54 +228,52 @@ void AoDiisEigenDevice::destroy() {
     built_ = false;
 }
 
-void AoDiisEigenDevice::upload_SX(const double* S_host, const double* X_host) {
+void AoDiisEigenDevice::upload_SX(const double* S_host, const double* X_host)
+{
     ensure_built_();
     const size_t nn = static_cast<size_t>(n_) * n_;
     const size_t nm = static_cast<size_t>(n_) * m_;
-    check_cuda(cudaMemcpyAsync(d_S_, S_host, nn * sizeof(double),
-                               cudaMemcpyHostToDevice, stream_),
-               "H2D S");
-    check_cuda(cudaMemcpyAsync(d_X_, X_host, nm * sizeof(double),
-                               cudaMemcpyHostToDevice, stream_),
-               "H2D X");
+    check_cuda(cudaMemcpyAsync(d_S_, S_host, nn * sizeof(double), cudaMemcpyHostToDevice, stream_), "H2D S");
+    check_cuda(cudaMemcpyAsync(d_X_, X_host, nm * sizeof(double), cudaMemcpyHostToDevice, stream_), "H2D X");
 }
 
-void AoDiisEigenDevice::upload_P(const double* P_host) {
+void AoDiisEigenDevice::upload_P(const double* P_host)
+{
     ensure_built_();
-    check_cuda(cudaMemcpyAsync(d_P_, P_host,
-                               static_cast<size_t>(n_) * n_ * sizeof(double),
-                               cudaMemcpyHostToDevice, stream_),
-               "H2D P");
+    check_cuda(
+        cudaMemcpyAsync(d_P_, P_host, static_cast<size_t>(n_) * n_ * sizeof(double), cudaMemcpyHostToDevice, stream_),
+        "H2D P");
 }
 
-void AoDiisEigenDevice::upload_C(const double* C_host) {
+void AoDiisEigenDevice::upload_C(const double* C_host)
+{
     ensure_built_();
-    check_cuda(cudaMemcpyAsync(d_C_, C_host,
-                               static_cast<size_t>(n_) * m_ * sizeof(double),
-                               cudaMemcpyHostToDevice, stream_),
-               "H2D C");
+    check_cuda(
+        cudaMemcpyAsync(d_C_, C_host, static_cast<size_t>(n_) * m_ * sizeof(double), cudaMemcpyHostToDevice, stream_),
+        "H2D C");
     have_C_ = true;
 }
 
-void AoDiisEigenDevice::download_P(double* P_host) const {
+void AoDiisEigenDevice::download_P(double* P_host) const
+{
     ensure_built_();
-    check_cuda(cudaMemcpyAsync(P_host, d_P_,
-                               static_cast<size_t>(n_) * n_ * sizeof(double),
-                               cudaMemcpyDeviceToHost, stream_),
-               "D2H P");
+    check_cuda(
+        cudaMemcpyAsync(P_host, d_P_, static_cast<size_t>(n_) * n_ * sizeof(double), cudaMemcpyDeviceToHost, stream_),
+        "D2H P");
     check_cuda(cudaStreamSynchronize(stream_), "sync D2H P");
 }
 
-void AoDiisEigenDevice::reset() {
+void AoDiisEigenDevice::reset()
+{
     if (d_c_)
-        check_cuda(cudaMemsetAsync(d_c_, 0, pulay_bytes(max_vectors_), stream_),
-                   "reset Pulay history");
+        check_cuda(cudaMemsetAsync(d_c_, 0, pulay_bytes(max_vectors_), stream_), "reset Pulay history");
     hist_count_ = 0;
     hist_start_ = 0;
     // have_C_ intentionally kept: call upload_C after reset to seed level-shift.
 }
 
-void AoDiisEigenDevice::form_error_() {
+void AoDiisEigenDevice::form_error_()
+{
     auto handle = static_cast<cublasHandle_t>(cublas_);
     const int n = n_;
     const int m = m_;
@@ -305,38 +282,30 @@ void AoDiisEigenDevice::form_error_() {
     const double neg = -1.0;
 
     // t1 = P S   (n×n)
-    check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one,
-                             d_P_, n, d_S_, n, &zero, d_t1_, n),
+    check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, d_P_, n, d_S_, n, &zero, d_t1_, n),
                  "gemm PS");
     // t2 = H (P S) = HPS
-    check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one,
-                             d_H_, n, d_t1_, n, &zero, d_t2_, n),
+    check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, d_H_, n, d_t1_, n, &zero, d_t2_, n),
                  "gemm HPS");
     // t3 = P H
-    check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one,
-                             d_P_, n, d_H_, n, &zero, d_t3_, n),
+    check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, d_P_, n, d_H_, n, &zero, d_t3_, n),
                  "gemm PH");
     // t1 = S (P H) = SPH
-    check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one,
-                             d_S_, n, d_t3_, n, &zero, d_t1_, n),
+    check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, d_S_, n, d_t3_, n, &zero, d_t1_, n),
                  "gemm SPH");
     // t2 = HPS − SPH
-    check_cublas(cublasDaxpy(handle, n * n, &neg, d_t1_, 1, d_t2_, 1),
-                 "axpy HPS-SPH");
+    check_cublas(cublasDaxpy(handle, n * n, &neg, d_t1_, 1, d_t2_, 1), "axpy HPS-SPH");
     // t1 = (HPS−SPH) X   (n×m)
-    check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m, n, &one,
-                             d_t2_, n, d_X_, n, &zero, d_t1_, n),
+    check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m, n, &one, d_t2_, n, d_X_, n, &zero, d_t1_, n),
                  "gemm CX");
     // err = Xᵀ t1   (m×m)
-    check_cublas(cublasDgemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, m, m, n, &one,
-                             d_X_, n, d_t1_, n, &zero, d_err_, m),
+    check_cublas(cublasDgemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, m, m, n, &one, d_X_, n, d_t1_, n, &zero, d_err_, m),
                  "gemm XᵀCX");
 }
 
-void AoDiisEigenDevice::diis_extrapolate_(ScfControl* control,
-                                          AoDiisEigenDevice* beta,
-                                          double pivot_floor,
-                                          double relative_shift) {
+void AoDiisEigenDevice::diis_extrapolate_(ScfControl* control, AoDiisEigenDevice* beta, double pivot_floor,
+                                          double relative_shift)
+{
     if (!use_diis_)
         return;
     Pulay mixer(stream_, max_vectors_, control, d_c_);
@@ -344,7 +313,8 @@ void AoDiisEigenDevice::diis_extrapolate_(ScfControl* control,
     auto push = [&](AoDiisEigenDevice& channel) {
         // Explicit single-step callers can pair channels after independent
         // steps. Check their cursor compatibility before any device mutation.
-        if (!control) {
+        if (!control)
+        {
             if (channel.hist_count_ < max_vectors_)
                 ++channel.hist_count_;
             else
@@ -354,29 +324,25 @@ void AoDiisEigenDevice::diis_extrapolate_(ScfControl* control,
         // Keep the same Gram scale relative to the unit constraint during
         // pivoting. Paired UKS already adds each spin separately.
         const double weight = !beta && channel.occ_factor_ == 2.0 ? 2.0 : 1.0;
-        mixer.push(channel.d_H_, channel.d_H_hist_, nn, nn, channel.d_err_,
-                   channel.d_e_hist_, mm, mm, weight);
+        mixer.push(channel.d_H_, channel.d_H_hist_, nn, nn, channel.d_err_, channel.d_e_hist_, mm, mm, weight);
     };
     push(*this);
     if (beta)
         push(*beta);
     mixer.solve(pivot_floor, relative_shift);
     mixer.mix(d_H_, d_H_hist_, nn, nn);
-    if (beta) {
+    if (beta)
+    {
         mixer.mix(beta->d_H_, beta->d_H_hist_, nn, nn);
         if (!control)
-            check_cuda(cudaMemcpyAsync(beta->d_c_, d_c_,
-                                       pulay_bytes(max_vectors_),
-                                       cudaMemcpyDeviceToDevice, stream_),
+            check_cuda(cudaMemcpyAsync(beta->d_c_, d_c_, pulay_bytes(max_vectors_), cudaMemcpyDeviceToDevice, stream_),
                        "paired Pulay cursor");
     }
 }
 
-void AoDiisEigenDevice::diagonalize_and_density_(ScfControl* control,
-                                                 double* density,
-                                                 const double* physical_H) {
-    const bool shift =
-        !physical_H && level_shift_ > 0.0 && have_C_ && n_occ_ > 0;
+void AoDiisEigenDevice::diagonalize_and_density_(ScfControl* control, double* density, const double* physical_H)
+{
+    const bool shift = !physical_H && level_shift_ > 0.0 && have_C_ && n_occ_ > 0;
     auto handle = static_cast<cublasHandle_t>(cublas_);
     auto sol = static_cast<cusolverDnHandle_t>(cusolver_);
     const int n = n_;
@@ -386,151 +352,140 @@ void AoDiisEigenDevice::diagonalize_and_density_(ScfControl* control,
 
     // F′ = Xᵀ H X → d_Cp_
     // t1 = H X  (n×m)
-    check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m, n, &one,
-                             physical_H ? physical_H : d_H_, n, d_X_, n, &zero,
-                             d_t1_, n),
+    check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m, n, &one, physical_H ? physical_H : d_H_, n, d_X_,
+                             n, &zero, d_t1_, n),
                  "gemm HX");
     // Cp = Xᵀ t1  (m×m)
-    check_cublas(cublasDgemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, m, m, n, &one,
-                             d_X_, n, d_t1_, n, &zero, d_Cp_, m),
+    check_cublas(cublasDgemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, m, m, n, &one, d_X_, n, d_t1_, n, &zero, d_Cp_, m),
                  "gemm XᵀHX");
 
     // Level shift on F′: F′ += λ(I − P′_occ), P′_occ = C′_occ C′_occᵀ
     // with C′_occ = Xᵀ S C_occ from previous C.
-    if (shift) {
+    if (shift)
+    {
         // t1 = S C  (n×m) then use first n_occ columns as C_occ via lda n
-        check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m, n,
-                                 &one, d_S_, n, d_C_, n, &zero, d_t1_, n),
+        check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m, n, &one, d_S_, n, d_C_, n, &zero, d_t1_, n),
                      "gemm SC");
         // t2 = Xᵀ (S C)  (m×m) — Cp_all; occ = first n_occ cols
-        check_cublas(cublasDgemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, m, m, n,
-                                 &one, d_X_, n, d_t1_, n, &zero, d_t2_, m),
+        check_cublas(cublasDgemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, m, m, n, &one, d_X_, n, d_t1_, n, &zero, d_t2_, m),
                      "gemm XᵀSC");
         // d_Cp_ += λ I
         const int dblocks = grid_size(m, kDefaultBlock);
-        add_diagonal_kernel<<<dblocks, kDefaultBlock, 0, stream_>>>(
-            d_Cp_, level_shift_, m);
+        add_diagonal_kernel<<<dblocks, kDefaultBlock, 0, stream_>>>(d_Cp_, level_shift_, m);
         // d_Cp_ -= λ * Cp_occ * Cp_occᵀ   gemm m×n_occ × n_occ×m
         const double neg_l = -level_shift_;
-        check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, m, m, n_occ_,
-                                 &neg_l, d_t2_, m, d_t2_, m, &one, d_Cp_, m),
-                     "gemm level-shift projector");
+        check_cublas(
+            cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, m, m, n_occ_, &neg_l, d_t2_, m, d_t2_, m, &one, d_Cp_, m),
+            "gemm level-shift projector");
     }
 
     auto* levels = static_cast<double*>(d_t3_);
 #ifdef ATV_GPU_HIP
     // syevd in-place on d_Cp_ → eigenvectors; eig → d_eig_
-    check_cusolver(cusolverDnDsyevd(sol, CUSOLVER_EIG_MODE_VECTOR,
-                                    CUBLAS_FILL_MODE_LOWER, m, d_Cp_, m, levels,
+    check_cusolver(cusolverDnDsyevd(sol, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m, d_Cp_, m, levels,
                                     d_sy_work_, sy_lwork_, d_info_),
                    "syevd");
 #else
     if (m > batched_rank_limit)
-        solve_jacobi<double>(m, d_Cp_, d_sy_work_, levels, d_info_, control,
-                             jacobi_blocks_, stream_);
+        solve_jacobi<double>(m, d_Cp_, d_sy_work_, levels, d_info_, control, jacobi_blocks_, stream_);
     else
-        check_cusolver(cusolverDnXsyevBatched(
-                           sol, static_cast<cusolverDnParams_t>(solver_params_),
-                           CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m,
-                           CUDA_R_64F, d_Cp_, m, CUDA_R_64F, levels, CUDA_R_64F,
-                           d_sy_work_, sy_lwork_, nullptr, 0, d_info_, 1),
+        check_cusolver(cusolverDnXsyevBatched(sol, static_cast<cusolverDnParams_t>(solver_params_),
+                                              CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m, CUDA_R_64F, d_Cp_, m,
+                                              CUDA_R_64F, levels, CUDA_R_64F, d_sy_work_, sy_lwork_, nullptr, 0,
+                                              d_info_, 1),
                        "XsyevBatched");
 #endif
-    if (control) {
+    if (control)
+    {
         latch_info<<<1, 1, 0, stream_>>>(control, d_info_);
         check_cuda(cudaGetLastError(), "latch eigen status");
-    } else if (!physical_H) {
+    }
+    else if (!physical_H)
+    {
         download_eigenpair(nullptr, nullptr);
     }
-    if (shift) {
+    if (shift)
+    {
         const int eblocks = grid_size(m, kDefaultBlock);
-        unshift_virtual_eig_kernel<<<eblocks, kDefaultBlock, 0, stream_>>>(
-            levels, level_shift_, n_occ_, m);
+        unshift_virtual_eig_kernel<<<eblocks, kDefaultBlock, 0, stream_>>>(levels, level_shift_, n_occ_, m);
     }
 
     // C = X Cp  (n×m)
-    check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m, m, &one,
-                             d_X_, n, d_Cp_, m, &zero, d_t1_, n),
+    check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m, m, &one, d_X_, n, d_Cp_, m, &zero, d_t1_, n),
                  "gemm X Cp");
     if (!physical_H)
         have_C_ = true;
 
     // P = factor * C_occ * C_occᵀ
-    if (n_occ_ <= 0) {
-        check_cuda(cudaMemsetAsync(d_t2_, 0,
-                                   static_cast<size_t>(n) * n * sizeof(double),
-                                   stream_),
-                   "zero P");
-    } else {
+    if (n_occ_ <= 0)
+    {
+        check_cuda(cudaMemsetAsync(d_t2_, 0, static_cast<size_t>(n) * n * sizeof(double), stream_), "zero P");
+    }
+    else
+    {
         // gemm: P = factor * C(:,0:n_occ) * C(:,0:n_occ)^T
-        check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n_occ_,
-                                 &occ_factor_, d_t1_, n, d_t1_, n, &zero, d_t2_,
-                                 n),
+        check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n_occ_, &occ_factor_, d_t1_, n, d_t1_, n,
+                                 &zero, d_t2_, n),
                      "gemm P=Cocc Coccᵀ");
     }
-    commit_eigen<<<(n * n + 255) / 256, 256, 0, stream_>>>(
-        control, n, m, d_t2_, d_t1_, levels, density, d_C_, d_eig_);
+    commit_eigen<<<(n * n + 255) / 256, 256, 0, stream_>>>(control, n, m, d_t2_, d_t1_, levels, density, d_C_, d_eig_);
     check_cuda(cudaGetLastError(), "commit eigenspace");
 }
 
-const double* AoDiisEigenDevice::residual_device(const double* d_H) {
+const double* AoDiisEigenDevice::residual_device(const double* d_H)
+{
     ensure_built_();
     if (d_H == nullptr)
-        throw std::invalid_argument(
-            "AoDiisEigenDevice::residual_device: null d_H");
-    const size_t bytes =
-        static_cast<size_t>(n_) * static_cast<size_t>(n_) * sizeof(double);
-    if (d_H != d_H_) {
-        check_cuda(cudaMemcpyAsync(d_H_, d_H, bytes, cudaMemcpyDeviceToDevice,
-                                   stream_),
-                   "D2D H");
+        throw std::invalid_argument("AoDiisEigenDevice::residual_device: null d_H");
+    const size_t bytes = static_cast<size_t>(n_) * static_cast<size_t>(n_) * sizeof(double);
+    if (d_H != d_H_)
+    {
+        check_cuda(cudaMemcpyAsync(d_H_, d_H, bytes, cudaMemcpyDeviceToDevice, stream_), "D2D H");
     }
     form_error_();
     ATV_CUDA_CHECK(cudaMemsetAsync(d_t1_, 0, sizeof(double), stream_));
-    residual_max<<<grid_size(m_ * m_), kDefaultBlock, 0, stream_>>>(
-        d_err_, m_ * m_, d_t1_);
+    residual_max<<<grid_size(m_ * m_), kDefaultBlock, 0, stream_>>>(d_err_, m_ * m_, d_t1_);
     check_cuda(cudaGetLastError(), "max real residual");
     return d_t1_;
 }
 
-void AoDiisEigenDevice::advance(ScfControl* control, bool point_scatter,
-                                double relative_shift) {
+void AoDiisEigenDevice::advance(ScfControl* control, bool point_scatter, double relative_shift)
+{
     ensure_built_();
     // Direct atomic projection sums one contribution per grid point.
     // Use the Bloch solver's singularity guard for that noise floor.
-    diis_extrapolate_(control, nullptr, point_scatter ? 1e-14 : 0.,
-                      relative_shift);
+    diis_extrapolate_(control, nullptr, point_scatter ? 1e-14 : 0., relative_shift);
     diagonalize_and_density_(control, d_P_);
 }
 
-void AoDiisEigenDevice::advance_paired(AoDiisEigenDevice& other,
-                                       ScfControl* control) {
+void AoDiisEigenDevice::advance_paired(AoDiisEigenDevice& other, ScfControl* control)
+{
     ensure_built_();
     other.ensure_built_();
-    if (&other == this || n_ != other.n_ || m_ != other.m_
-        || stream_ != other.stream_ || use_diis_ != other.use_diis_
-        || max_vectors_ != other.max_vectors_
-        || hist_count_ != other.hist_count_ || hist_start_ != other.hist_start_)
-        throw std::invalid_argument(
-            "paired GPW DIIS needs synchronized matching channels");
+    if (&other == this || n_ != other.n_ || m_ != other.m_ || stream_ != other.stream_ ||
+        use_diis_ != other.use_diis_ || max_vectors_ != other.max_vectors_ || hist_count_ != other.hist_count_ ||
+        hist_start_ != other.hist_start_)
+        throw std::invalid_argument("paired GPW DIIS needs synchronized matching channels");
     diis_extrapolate_(control, &other, 0.);
     diagonalize_and_density_(control, d_P_);
     other.diagonalize_and_density_(control, other.d_P_);
 }
 
-void AoDiisEigenDevice::reserve_force_state() {
+void AoDiisEigenDevice::reserve_force_state()
+{
     ensure_built_();
     if (d_W_ && d_physical_P_)
         return;
     const size_t bytes = static_cast<size_t>(n_) * n_ * sizeof(double);
     double* physical_W = nullptr;
     double* physical_P = nullptr;
-    try {
-        check_cuda(ATV::cuda::device_malloc(&physical_W, bytes),
-                   "malloc physical W");
-        check_cuda(ATV::cuda::device_malloc(&physical_P, bytes),
-                   "malloc physical P");
-    } catch (...) {
+    try
+    {
+        check_cuda(ATV::cuda::device_malloc(&physical_W, bytes), "malloc physical W");
+        check_cuda(ATV::cuda::device_malloc(&physical_P, bytes), "malloc physical P");
+    }
+    catch (...)
+    {
         if (physical_W)
             cudaFree(physical_W);
         if (physical_P)
@@ -541,66 +496,60 @@ void AoDiisEigenDevice::reserve_force_state() {
     d_physical_P_ = physical_P;
 }
 
-void AoDiisEigenDevice::finalize_physical_force_state(const double* d_H) {
+void AoDiisEigenDevice::finalize_physical_force_state(const double* d_H)
+{
     ensure_built_();
     if (!d_W_ || !d_physical_P_)
-        throw std::logic_error(
-            "AoDiisEigenDevice: reserve force state before SCF");
+        throw std::logic_error("AoDiisEigenDevice: reserve force state before SCF");
     const size_t bytes = static_cast<size_t>(n_) * n_ * sizeof(double);
     if (!d_H)
         throw std::invalid_argument("AoDiisEigenDevice: null physical H");
     diagonalize_and_density_(nullptr, d_physical_P_, d_H);
-    if (n_occ_ == 0) {
+    if (n_occ_ == 0)
+    {
         check_cuda(cudaMemsetAsync(d_W_, 0, bytes, stream_), "zero physical W");
         return;
     }
     const auto handle = static_cast<cublasHandle_t>(cublas_);
     // d_t1_ is available after the canonical eigen.
-    check_cublas(cublasDdgmm(handle, CUBLAS_SIDE_RIGHT, n_, n_occ_, d_C_, n_,
-                             d_eig_, 1, d_t1_, n_),
+    check_cublas(cublasDdgmm(handle, CUBLAS_SIDE_RIGHT, n_, n_occ_, d_C_, n_, d_eig_, 1, d_t1_, n_),
                  "weight physical occupied orbitals");
     const double zero = 0;
-    check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n_, n_, n_occ_,
-                             &occ_factor_, d_t1_, n_, d_C_, n_, &zero, d_W_,
-                             n_),
+    check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n_, n_, n_occ_, &occ_factor_, d_t1_, n_, d_C_, n_, &zero,
+                             d_W_, n_),
                  "physical energy-weighted density");
 }
 
-void AoDiisEigenDevice::eigen_from_device(const double* d_H, double* eig_host,
-                                          double* C_host) {
+void AoDiisEigenDevice::eigen_from_device(const double* d_H, double* eig_host, double* C_host)
+{
     ensure_built_();
     if (d_H == nullptr)
-        throw std::invalid_argument(
-            "AoDiisEigenDevice::eigen_from_device: null d_H");
+        throw std::invalid_argument("AoDiisEigenDevice::eigen_from_device: null d_H");
     diagonalize_and_density_(nullptr, d_P_, d_H);
     download_eigenpair(eig_host, C_host);
 }
 
-void AoDiisEigenDevice::download_eigenpair(double* eig_host,
-                                           double* C_host) const {
+void AoDiisEigenDevice::download_eigenpair(double* eig_host, double* C_host) const
+{
     ensure_built_();
     // Boundary D2H only (post-convergence payload).
-    if (eig_host != nullptr) {
-        check_cuda(cudaMemcpyAsync(eig_host, d_eig_,
-                                   static_cast<size_t>(m_) * sizeof(double),
-                                   cudaMemcpyDeviceToHost, stream_),
+    if (eig_host != nullptr)
+    {
+        check_cuda(cudaMemcpyAsync(eig_host, d_eig_, static_cast<size_t>(m_) * sizeof(double), cudaMemcpyDeviceToHost,
+                                   stream_),
                    "D2H eig payload");
     }
-    if (C_host != nullptr) {
-        check_cuda(
-            cudaMemcpyAsync(C_host, d_C_,
-                            static_cast<size_t>(n_) * m_ * sizeof(double),
-                            cudaMemcpyDeviceToHost, stream_),
-            "D2H C payload");
+    if (C_host != nullptr)
+    {
+        check_cuda(cudaMemcpyAsync(C_host, d_C_, static_cast<size_t>(n_) * m_ * sizeof(double), cudaMemcpyDeviceToHost,
+                                   stream_),
+                   "D2H C payload");
     }
     int info = 0;
-    check_cuda(cudaMemcpyAsync(&info, d_info_, sizeof(info),
-                               cudaMemcpyDeviceToHost, stream_),
-               "D2H syevd info");
+    check_cuda(cudaMemcpyAsync(&info, d_info_, sizeof(info), cudaMemcpyDeviceToHost, stream_), "D2H syevd info");
     check_cuda(cudaStreamSynchronize(stream_), "sync eigenpair");
     if (info != 0)
-        throw std::runtime_error("AoDiisEigenDevice: syevd info="
-                                 + std::to_string(info));
+        throw std::runtime_error("AoDiisEigenDevice: syevd info=" + std::to_string(info));
 }
 
 } // namespace internal

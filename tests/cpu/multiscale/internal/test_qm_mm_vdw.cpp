@@ -17,7 +17,8 @@
 using namespace ATV;
 using ATV::cpu::multiscale::internal::QmMmVdw;
 
-TEST(QmMmVdw, LaunchMixesCrossTermByLorentzBerthelot) {
+TEST(QmMmVdw, LaunchMixesCrossTermByLorentzBerthelot)
+{
     // Diagonals only → off-diagonal from LB
     QmMmVdw vdw({{{1, 1, 1.0, 2.0}, {2, 2, 4.0, 4.0}}}, 10.0);
     cpu::Frame f(2);
@@ -30,13 +31,12 @@ TEST(QmMmVdw, LaunchMixesCrossTermByLorentzBerthelot) {
     const double inner = std::pow(3.0 / 4.0, 6);
     const double cut = std::pow(3.0 / 10.0, 6);
     const double e = vdw.launch(f, /*qm_rows=*/{0}, /*forces=*/true);
-    EXPECT_NEAR(e, 8.0 * (inner * inner - inner) - 8.0 * (cut * cut - cut),
-                1e-13);
-    EXPECT_NEAR(f.span(kAtom_fx)[1], 48.0 * (2.0 * inner * inner - inner) / 4.0,
-                1e-13);
+    EXPECT_NEAR(e, 8.0 * (inner * inner - inner) - 8.0 * (cut * cut - cut), 1e-13);
+    EXPECT_NEAR(f.span(kAtom_fx)[1], 48.0 * (2.0 * inner * inner - inner) / 4.0, 1e-13);
 }
 
-TEST(QmMmVdw, LaunchSkipsTypeWithoutDiagonalCoefficient) {
+TEST(QmMmVdw, LaunchSkipsTypeWithoutDiagonalCoefficient)
+{
     QmMmVdw vdw({{{1, 1, 1.0, 2.0}}}, 10.0); // type 2 has no diagonal
     cpu::Frame f(2);
     f.span(kAtom_type)[0] = 1;
@@ -46,7 +46,8 @@ TEST(QmMmVdw, LaunchSkipsTypeWithoutDiagonalCoefficient) {
     EXPECT_DOUBLE_EQ(vdw.launch(f, {0}, false), 0.0);
 }
 
-TEST(QmMmVdw, LaunchSkipsQmQmAndMmMmPairs) {
+TEST(QmMmVdw, LaunchSkipsQmQmAndMmMmPairs)
+{
     QmMmVdw vdw({{{1, 1, 1.0, 2.0}}}, 10.0);
     cpu::Frame f(3);
     f.span(kAtom_type)[0] = 1;
@@ -61,7 +62,8 @@ TEST(QmMmVdw, LaunchSkipsQmQmAndMmMmPairs) {
     EXPECT_DOUBLE_EQ(vdw.launch(f, {}, false), 0.0);
 }
 
-TEST(QmMmVdw, LaunchShiftsEnergyToZeroAtCutoff) {
+TEST(QmMmVdw, LaunchShiftsEnergyToZeroAtCutoff)
+{
     const double rc = 4.0;
     QmMmVdw vdw({{{1, 1, 0.01, 3.0}}}, rc);
     cpu::Frame f(2);
@@ -76,10 +78,12 @@ TEST(QmMmVdw, LaunchShiftsEnergyToZeroAtCutoff) {
     EXPECT_DOUBLE_EQ(e_out, 0.0);
 }
 
-TEST(QmMmVdw, CrossCombinesOverrideWithUnshiftedCoulombAndOppositeForces) {
+TEST(QmMmVdw, CrossCombinesOverrideWithUnshiftedCoulombAndOppositeForces)
+{
     QmMmVdw pairs({{1, 1, 1, 1}, {2, 2, 1, 1}, {2, 1, 0.5, 2}}, 4);
     cpu::Frame f(4);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         f.span(kAtom_type)[i] = i == 1 ? 1 : 2;
         f.span(kAtom_x)[i] = 2. * i;
         f.span(kAtom_charge)[i] = i == 1 ? -1 : 1;
@@ -98,13 +102,15 @@ TEST(QmMmVdw, CrossCombinesOverrideWithUnshiftedCoulombAndOppositeForces) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 5.5);
 }
 
-TEST(QmMmVdw, CrossPreservesCancellationAcrossSeparatedMirrorPairs) {
+TEST(QmMmVdw, CrossPreservesCancellationAcrossSeparatedMirrorPairs)
+{
     QmMmVdw pairs({}, 4);
     cpu::Frame f(5);
     // Coulomb forces of magnitude 1 and 1/9 cancel in mirror pairs.
     // The weaker pair is interleaved with the stronger one.
     const double x[] = {0, 1, 3, -1, -3};
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 5; ++i)
+    {
         f.span(kAtom_type)[i] = 1;
         f.span(kAtom_charge)[i] = 1;
         f.span(kAtom_x)[i] = x[i];
@@ -115,7 +121,8 @@ TEST(QmMmVdw, CrossPreservesCancellationAcrossSeparatedMirrorPairs) {
     EXPECT_EQ(f.span(kAtom_fx)[0], 0);
 }
 
-TEST(QmMmVdw, CrossAppliesAxialCutoffOnlyAfterPeriodicWrapping) {
+TEST(QmMmVdw, CrossAppliesAxialCutoffOnlyAfterPeriodicWrapping)
+{
     QmMmVdw pairs({}, 4);
     cpu::Frame frame(2);
     frame.span(kAtom_x)[1] = 9;
@@ -126,16 +133,19 @@ TEST(QmMmVdw, CrossAppliesAxialCutoffOnlyAfterPeriodicWrapping) {
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], -1);
 }
 
-TEST(QmMmVdw, CrossRejectsOnlyInteractingCoincidentSites) {
+TEST(QmMmVdw, CrossRejectsOnlyInteractingCoincidentSites)
+{
     cpu::Frame frame(2);
     frame.span(kAtom_type)[0] = frame.span(kAtom_type)[1] = 1;
     QmMmVdw lj({{1, 1, 1, 2}}, 4);
-    try {
+    try
+    {
         lj.cross(frame, {1}, false, 0);
         FAIL() << "Expected coincident LJ sites to be rejected";
-    } catch (const std::invalid_argument& error) {
-        EXPECT_NE(std::string(error.what()).find("QM row 1 and MM row 0"),
-                  std::string::npos);
+    }
+    catch (const std::invalid_argument& error)
+    {
+        EXPECT_NE(std::string(error.what()).find("QM row 1 and MM row 0"), std::string::npos);
     }
 
     frame.box = cpu::Box::cubic(10);
@@ -153,7 +163,8 @@ TEST(QmMmVdw, CrossRejectsOnlyInteractingCoincidentSites) {
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], 0);
 }
 
-TEST(QmMmVdw, LaunchEmptyTableNeedsNoTypes) {
+TEST(QmMmVdw, LaunchEmptyTableNeedsNoTypes)
+{
     QmMmVdw vdw({}, 5);
     cpu::Frame f(2);
     f.block("atoms").erase(kAtom_type.key);

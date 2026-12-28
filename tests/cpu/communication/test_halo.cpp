@@ -31,7 +31,8 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 using DomainDecomposition = cpu::md::mpi::DomainDecomposition;
 
@@ -39,7 +40,8 @@ using DomainDecomposition = cpu::md::mpi::DomainDecomposition;
 
 cpu::Box test_box() { return cpu::Box::orthorhombic(20.0, 10.0, 16.0); }
 
-DomainDecomposition split_x_dd(int rank) {
+DomainDecomposition split_x_dd(int rank)
+{
     DomainDecomposition dd;
     dd.dims[0] = 2;
     dd.dims[1] = 1;
@@ -55,13 +57,13 @@ DomainDecomposition split_x_dd(int rank) {
     dd.subhi[2] = 16.0;
     const int other = 1 - rank;
     // {-x, +x, -y, +y, -z, +z}; undecomposed axes point at self.
-    dd.face_neighbors =
-        std::array<int, 6>{other, other, rank, rank, rank, rank};
+    dd.face_neighbors = std::array<int, 6>{other, other, rank, rank, rank, rank};
     dd.compute_sublo_subhi(test_box());
     return dd;
 }
 
-DomainDecomposition thin_y_axis_dd(int rank) {
+DomainDecomposition thin_y_axis_dd(int rank)
+{
     DomainDecomposition dd;
     dd.dims[0] = 2;
     dd.dims[1] = 1;
@@ -76,15 +78,15 @@ DomainDecomposition thin_y_axis_dd(int rank) {
     dd.sublo[2] = 0.0;
     dd.subhi[2] = 16.0;
     const int other = 1 - rank;
-    dd.face_neighbors =
-        std::array<int, 6>{other, other, rank, rank, rank, rank};
+    dd.face_neighbors = std::array<int, 6>{other, other, rank, rank, rank, rank};
     dd.compute_sublo_subhi(test_box());
     return dd;
 }
 
 cpu::Box thin_y_axis_box() { return cpu::Box::orthorhombic(30.0, 8.0, 16.0); }
 
-DomainDecomposition single_rank_dd() {
+DomainDecomposition single_rank_dd()
+{
     DomainDecomposition dd; // dims {1,1,1}, coords {0,0,0}
     dd.sublo[0] = 0.0;
     dd.subhi[0] = 20.0;
@@ -97,12 +99,13 @@ DomainDecomposition single_rank_dd() {
     return dd;
 }
 
-cpu::Frame x_chain_frame() {
+cpu::Frame x_chain_frame()
+{
     constexpr int kRows = 12;
-    const double xs[kRows] = {0.0, 1.0, 2.0, 3.0, 4.0,  5.0,
-                              6.0, 7.0, 8.0, 9.0, -0.5, 10.5};
+    const double xs[kRows] = {0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, -0.5, 10.5};
     cpu::Frame f(kRows);
-    for (int i = 0; i < kRows; ++i) {
+    for (int i = 0; i < kRows; ++i)
+    {
         f.span(kAtom_x)[i] = xs[i];
         f.span(kAtom_y)[i] = 5.0;
         f.span(kAtom_z)[i] = 8.0;
@@ -114,7 +117,8 @@ cpu::Frame x_chain_frame() {
     return f;
 }
 
-void expect_pbc(const cpu::comm::Swap& s, int px, int py, int pz) {
+void expect_pbc(const cpu::comm::Swap& s, int px, int py, int pz)
+{
     EXPECT_EQ(s.pbc[0], px);
     EXPECT_EQ(s.pbc[1], py);
     EXPECT_EQ(s.pbc[2], pz);
@@ -124,17 +128,14 @@ constexpr double kHaloCutoff = 3.0; // [Angstrom]
 
 // ── 20 A cube with an x ring of `nx` ranks ──────────────────────────────
 
-DomainDecomposition ring_dd(int nx, int coordinate) {
+DomainDecomposition ring_dd(int nx, int coordinate)
+{
     DomainDecomposition dd;
     dd.dims[0] = nx;
     dd.coords[0] = coordinate;
     dd.compute_sublo_subhi(cpu::Box::cubic(20));
-    dd.face_neighbors = {(coordinate + nx - 1) % nx,
-                         (coordinate + 1) % nx,
-                         coordinate,
-                         coordinate,
-                         coordinate,
-                         coordinate};
+    dd.face_neighbors = {
+        (coordinate + nx - 1) % nx, (coordinate + 1) % nx, coordinate, coordinate, coordinate, coordinate};
     return dd;
 }
 
@@ -145,18 +146,18 @@ DomainDecomposition ring_dd(int nx, int coordinate) {
 constexpr double kBoxEdge = 63.0016; // [Angstrom]
 constexpr double kShell = 11.0;      // [Angstrom]
 
-cpu::Box bench_box() {
-    return cpu::Box::orthorhombic(kBoxEdge, kBoxEdge, kBoxEdge);
-}
+cpu::Box bench_box() { return cpu::Box::orthorhombic(kBoxEdge, kBoxEdge, kBoxEdge); }
 
 /// @brief Uniform brick DD at `coords` on a `dims` grid, fractional bounds.
 /// Distinct non-self partners on every axis; the exact ids do not matter,
 /// only that they are not this rank.
-DomainDecomposition brick_dd(int dx, int dy, int dz, int cx, int cy, int cz) {
+DomainDecomposition brick_dd(int dx, int dy, int dz, int cx, int cy, int cz)
+{
     DomainDecomposition dd;
     const int d[3] = {dx, dy, dz};
     const int c[3] = {cx, cy, cz};
-    for (int a = 0; a < 3; ++a) {
+    for (int a = 0; a < 3; ++a)
+    {
         dd.dims[a] = d[a];
         dd.coords[a] = c[a];
         const double w = 1.0 / d[a];
@@ -168,9 +169,12 @@ DomainDecomposition brick_dd(int dx, int dy, int dz, int cx, int cy, int cz) {
 }
 
 /// Index of the swap of `axis`, `round`, `face` (0 = low, 1 = high), or -1.
-int swap_of(const cpu::comm::Halo& h, int axis, int round, int face) {
-    for (int i = 0; i < static_cast<int>(h.size()); ++i) {
-        if (h[i].dim == axis && h[i].round == round) {
+int swap_of(const cpu::comm::Halo& h, int axis, int round, int face)
+{
+    for (int i = 0; i < static_cast<int>(h.size()); ++i)
+    {
+        if (h[i].dim == axis && h[i].round == round)
+        {
             const bool is_high = h[i].sign > 0;
             if (is_high == (face == 1))
                 return i;
@@ -180,11 +184,11 @@ int swap_of(const cpu::comm::Halo& h, int axis, int round, int face) {
 }
 
 /// Uniform DD with Angstrom bounds converted to fractional by the box.
-DomainDecomposition uniform_dd(const std::array<int, 3>& dims,
-                               const std::array<int, 3>& coords,
-                               const cpu::Box& box) {
+DomainDecomposition uniform_dd(const std::array<int, 3>& dims, const std::array<int, 3>& coords, const cpu::Box& box)
+{
     DomainDecomposition dd;
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         dd.dims[d] = dims[d];
         dd.coords[d] = coords[d];
         const double L = box.length(d);
@@ -197,18 +201,18 @@ DomainDecomposition uniform_dd(const std::array<int, 3>& dims,
 }
 
 /// The serial Allreduce(MAX) equivalent of `derive_uniform_rounds`.
-std::array<int, 3> max_hops_over_coords(const DomainDecomposition& dd,
-                                        const cpu::Box& box, double shell) {
+std::array<int, 3> max_hops_over_coords(const DomainDecomposition& dd, const cpu::Box& box, double shell)
+{
     std::array<int, 3> rounds{0, 0, 0};
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         int axis_max = 0;
-        for (int c = 0; c < dd.dims[d]; ++c) {
+        for (int c = 0; c < dd.dims[d]; ++c)
+        {
             DomainDecomposition scan = dd;
             scan.coords[d] = c;
-            const cpu::comm::Halo::HopNeed hops =
-                cpu::comm::Halo::derive_hops(scan, box, shell);
-            axis_max =
-                std::max(axis_max, std::max(hops.minus[d], hops.plus[d]));
+            const cpu::comm::Halo::HopNeed hops = cpu::comm::Halo::derive_hops(scan, box, shell);
+            axis_max = std::max(axis_max, std::max(hops.minus[d], hops.plus[d]));
         }
         rounds[static_cast<std::size_t>(d)] = axis_max;
     }
@@ -216,12 +220,14 @@ std::array<int, 3> max_hops_over_coords(const DomainDecomposition& dd,
 }
 
 /// Two-row frame at the given fractional x, y = z inside the subdomain.
-cpu::Frame x_probe_frame(const DomainDecomposition& dd, double x0, double x1) {
+cpu::Frame x_probe_frame(const DomainDecomposition& dd, double x0, double x1)
+{
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(1.0);
     f.span(kAtom_x)[0] = static_cast<StorageReal>(x0);
     f.span(kAtom_x)[1] = static_cast<StorageReal>(x1);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_y)[i] = static_cast<StorageReal>(dd.sublo[1] + 1.0);
         f.span(kAtom_z)[i] = static_cast<StorageReal>(dd.sublo[2] + 1.0);
     }
@@ -229,7 +235,8 @@ cpu::Frame x_probe_frame(const DomainDecomposition& dd, double x0, double x1) {
 }
 
 /// 20 x 10 x 16 A cell with an xy / yx tilt.
-cpu::Box tilted_box(double xy, double yx) {
+cpu::Box tilted_box(double xy, double yx)
+{
     Mat3 cell = Mat3::diagonal(20.0, 10.0, 16.0);
     cell(0, 1) = xy;
     cell(1, 0) = yx;
@@ -244,7 +251,8 @@ cpu::Box tilted_box(double xy, double yx) {
 
 /// A swap with a real partner moves data, a `sendself` swap is not silent
 /// either; only a missing partner is.
-TEST(Swap, IsSilentOnlyWithoutPartner) {
+TEST(Swap, IsSilentOnlyWithoutPartner)
+{
     cpu::comm::Swap s;
     s.sendproc = 7;
     s.sendself = false;
@@ -262,7 +270,8 @@ TEST(Swap, IsSilentOnlyWithoutPartner) {
 }
 
 /// An interior swap shifts nothing.
-TEST(Swap, PbcShiftIsZeroWithoutImageFlags) {
+TEST(Swap, PbcShiftIsZeroWithoutImageFlags)
+{
     cpu::comm::Swap s;
     double out[3] = {9.0, 9.0, 9.0};
     s.pbc_shift(bench_box(), out);
@@ -273,7 +282,8 @@ TEST(Swap, PbcShiftIsZeroWithoutImageFlags) {
 
 /// The displacement is formed against the CURRENT box, so a rescaled cell
 /// cannot ship a stale shift. Same flags, two boxes, two answers.
-TEST(Swap, PbcShiftTracksCurrentBox) {
+TEST(Swap, PbcShiftTracksCurrentBox)
+{
     cpu::comm::Swap s;
     s.pbc[0] = +1;
     s.pbc[2] = -1;
@@ -284,8 +294,7 @@ TEST(Swap, PbcShiftTracksCurrentBox) {
     EXPECT_DOUBLE_EQ(out[1], 0.0);
     EXPECT_DOUBLE_EQ(out[2], -kBoxEdge);
 
-    const cpu::Box grown =
-        cpu::Box::orthorhombic(2.0 * kBoxEdge, kBoxEdge, 0.5 * kBoxEdge);
+    const cpu::Box grown = cpu::Box::orthorhombic(2.0 * kBoxEdge, kBoxEdge, 0.5 * kBoxEdge);
     s.pbc_shift(grown, out);
     EXPECT_DOUBLE_EQ(out[0], 2.0 * kBoxEdge);
     EXPECT_DOUBLE_EQ(out[2], -0.5 * kBoxEdge);
@@ -293,7 +302,8 @@ TEST(Swap, PbcShiftTracksCurrentBox) {
 
 /// In a tilted cell a periodic image is a whole lattice vector, not just its
 /// diagonal component.
-TEST(Swap, PbcShiftIsFullLatticeVectorInTriclinicCell) {
+TEST(Swap, PbcShiftIsFullLatticeVectorInTriclinicCell)
+{
     const cpu::Box box = tilted_box(4.0, 3.0);
     auto dd = split_x_dd(0);
     dd.cuts[0] = {0.0, 0.3, 1.0};
@@ -314,11 +324,14 @@ TEST(Swap, PbcShiftIsFullLatticeVectorInTriclinicCell) {
 // Halo::derive_hops
 // ═════════════════════════════════════════════════════════════════════════
 
-TEST(Halo, DeriveHopsOnUniformAxisIncludesExactEdge) {
+TEST(Halo, DeriveHopsOnUniformAxisIncludesExactEdge)
+{
     const auto box = cpu::Box::cubic(20);
-    for (int nx : {1, 2, 4, 8}) {
+    for (int nx : {1, 2, 4, 8})
+    {
         auto dd = ring_dd(nx, 0);
-        for (double shell : {0., 2., 5., 10., 21., 41.}) {
+        for (double shell : {0., 2., 5., 10., 21., 41.})
+        {
             auto hops = cpu::comm::Halo::derive_hops(dd, box, shell);
             EXPECT_EQ(hops.minus[0], static_cast<int>(shell * nx / 20) + 1);
             EXPECT_EQ(hops.plus[0], hops.minus[0]);
@@ -327,11 +340,13 @@ TEST(Halo, DeriveHopsOnUniformAxisIncludesExactEdge) {
     }
 }
 
-TEST(Halo, DeriveHopsOnCutAxisIncludesCompletePeriodicRings) {
+TEST(Halo, DeriveHopsOnCutAxisIncludesCompletePeriodicRings)
+{
     const auto box = cpu::Box::cubic(20);
     const int minus[4] = {1, 1, 2, 3};
     const int plus[4] = {3, 2, 1, 1};
-    for (int c = 0; c < 4; ++c) {
+    for (int c = 0; c < 4; ++c)
+    {
         auto dd = ring_dd(4, c);
         dd.cuts[0] = {0., .5, .6, .7, 1.};
         auto near = cpu::comm::Halo::derive_hops(dd, box, 5.);
@@ -347,13 +362,12 @@ TEST(Halo, DeriveHopsOnCutAxisIncludesCompletePeriodicRings) {
 // Halo::derive_uniform_rounds
 // ═════════════════════════════════════════════════════════════════════════
 
-TEST(Halo, DeriveUniformRoundsOfProductionGeometryIsTwoTwoOne) {
+TEST(Halo, DeriveUniformRoundsOfProductionGeometryIsTwoTwoOne)
+{
     const cpu::Box box = cpu::Box::cubic(kBoxEdge);
-    const DomainDecomposition dd =
-        uniform_dd(/*dims=*/{8, 8, 4}, /*coords=*/{0, 0, 0}, box);
+    const DomainDecomposition dd = uniform_dd(/*dims=*/{8, 8, 4}, /*coords=*/{0, 0, 0}, box);
 
-    const std::array<int, 3> rounds =
-        cpu::comm::Halo::derive_uniform_rounds(dd, box, kShell);
+    const std::array<int, 3> rounds = cpu::comm::Halo::derive_uniform_rounds(dd, box, kShell);
 
     EXPECT_EQ(rounds[0], 2);
     EXPECT_EQ(rounds[1], 2);
@@ -362,23 +376,21 @@ TEST(Halo, DeriveUniformRoundsOfProductionGeometryIsTwoTwoOne) {
 
 /// Equal to the serial Allreduce(MAX) of `derive_hops` over every grid
 /// coordinate, on a uniform grid and on a grid with explicit cut planes.
-TEST(Halo, DeriveUniformRoundsMatchesMaxOfDeriveHops) {
+TEST(Halo, DeriveUniformRoundsMatchesMaxOfDeriveHops)
+{
     {
         SCOPED_TRACE("uniform grid");
         const cpu::Box box = cpu::Box::cubic(40.0);
-        const DomainDecomposition dd =
-            uniform_dd(/*dims=*/{4, 3, 2}, /*coords=*/{1, 1, 0}, box);
-        const double shell =
-            11.0; // [Angstrom]; inside L - w_self on every axis
+        const DomainDecomposition dd = uniform_dd(/*dims=*/{4, 3, 2}, /*coords=*/{1, 1, 0}, box);
+        const double shell = 11.0; // [Angstrom]; inside L - w_self on every axis
 
-        const std::array<int, 3> rounds =
-            cpu::comm::Halo::derive_uniform_rounds(dd, box, shell);
+        const std::array<int, 3> rounds = cpu::comm::Halo::derive_uniform_rounds(dd, box, shell);
         const std::array<int, 3> expect = max_hops_over_coords(dd, box, shell);
 
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             SCOPED_TRACE("axis " + std::to_string(d));
-            EXPECT_EQ(rounds[static_cast<std::size_t>(d)],
-                      expect[static_cast<std::size_t>(d)]);
+            EXPECT_EQ(rounds[static_cast<std::size_t>(d)], expect[static_cast<std::size_t>(d)]);
         }
     }
     {
@@ -397,76 +409,75 @@ TEST(Halo, DeriveUniformRoundsMatchesMaxOfDeriveHops) {
         // x widths {10, 2, 2, 6} A; y widths {4, 6, 10} A.
         dd.cuts[0] = std::vector<double>{0.0, 0.5, 0.6, 0.7, 1.0};
         dd.cuts[1] = std::vector<double>{0.0, 0.2, 0.5, 1.0};
-        for (int d = 0; d < 3; ++d) {
-            const std::vector<double>& cuts_d =
-                dd.cuts[static_cast<std::size_t>(d)];
-            if (!cuts_d.empty()) {
-                dd.sublo[d] =
-                    cuts_d[static_cast<std::size_t>(dd.coords[d])] * L;
-                dd.subhi[d] =
-                    cuts_d[static_cast<std::size_t>(dd.coords[d] + 1)] * L;
-            } else {
+        for (int d = 0; d < 3; ++d)
+        {
+            const std::vector<double>& cuts_d = dd.cuts[static_cast<std::size_t>(d)];
+            if (!cuts_d.empty())
+            {
+                dd.sublo[d] = cuts_d[static_cast<std::size_t>(dd.coords[d])] * L;
+                dd.subhi[d] = cuts_d[static_cast<std::size_t>(dd.coords[d] + 1)] * L;
+            }
+            else
+            {
                 dd.sublo[d] = 0.0;
                 dd.subhi[d] = L;
             }
         }
 
-        const std::array<int, 3> rounds =
-            cpu::comm::Halo::derive_uniform_rounds(dd, box, shell);
+        const std::array<int, 3> rounds = cpu::comm::Halo::derive_uniform_rounds(dd, box, shell);
         const std::array<int, 3> expect = max_hops_over_coords(dd, box, shell);
 
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             SCOPED_TRACE("axis " + std::to_string(d));
-            EXPECT_EQ(rounds[static_cast<std::size_t>(d)],
-                      expect[static_cast<std::size_t>(d)]);
+            EXPECT_EQ(rounds[static_cast<std::size_t>(d)], expect[static_cast<std::size_t>(d)]);
         }
     }
 }
 
-TEST(Halo, DeriveUniformRoundsGivesUndecomposedAxisPeriodicRings) {
+TEST(Halo, DeriveUniformRoundsGivesUndecomposedAxisPeriodicRings)
+{
     const cpu::Box box = cpu::Box::orthorhombic(30.0, 8.0, 16.0);
-    const DomainDecomposition dd =
-        uniform_dd(/*dims=*/{2, 1, 1}, /*coords=*/{0, 0, 0}, box);
+    const DomainDecomposition dd = uniform_dd(/*dims=*/{2, 1, 1}, /*coords=*/{0, 0, 0}, box);
 
-    const std::array<int, 3> rounds =
-        cpu::comm::Halo::derive_uniform_rounds(dd, box, /*shell=*/12.0);
+    const std::array<int, 3> rounds = cpu::comm::Halo::derive_uniform_rounds(dd, box, /*shell=*/12.0);
 
     EXPECT_EQ(rounds[0], 1); // ceil(12 * 2 / 30)
     EXPECT_EQ(rounds[1], 2);
     EXPECT_EQ(rounds[2], 1);
 }
 
-TEST(Halo, DeriveUniformRoundsAddsRoundWhenShellEqualsSlabWidth) {
+TEST(Halo, DeriveUniformRoundsAddsRoundWhenShellEqualsSlabWidth)
+{
     const cpu::Box box = cpu::Box::cubic(20.0);
     // coords {1,1,1} makes `subhi - sublo == L/dims` bit-exact (w = 5 A).
-    const DomainDecomposition dd =
-        uniform_dd(/*dims=*/{4, 4, 4}, /*coords=*/{1, 1, 1}, box);
+    const DomainDecomposition dd = uniform_dd(/*dims=*/{4, 4, 4}, /*coords=*/{1, 1, 1}, box);
     const double w = 20.0 / 4.0; // 5 A, one slab
 
-    const std::array<int, 3> rounds =
-        cpu::comm::Halo::derive_uniform_rounds(dd, box, w);
+    const std::array<int, 3> rounds = cpu::comm::Halo::derive_uniform_rounds(dd, box, w);
 
     EXPECT_EQ(rounds[0], 2);
     EXPECT_EQ(rounds[1], 2);
     EXPECT_EQ(rounds[2], 2);
 }
 
-TEST(Halo, DeriveUniformRoundsKeepsBoundaryRoundForZeroShell) {
+TEST(Halo, DeriveUniformRoundsKeepsBoundaryRoundForZeroShell)
+{
     const cpu::Box box = cpu::Box::cubic(kBoxEdge);
-    const DomainDecomposition dd =
-        uniform_dd(/*dims=*/{8, 8, 4}, /*coords=*/{0, 0, 0}, box);
+    const DomainDecomposition dd = uniform_dd(/*dims=*/{8, 8, 4}, /*coords=*/{0, 0, 0}, box);
 
-    const std::array<int, 3> rounds =
-        cpu::comm::Halo::derive_uniform_rounds(dd, box, /*shell=*/0.0);
+    const std::array<int, 3> rounds = cpu::comm::Halo::derive_uniform_rounds(dd, box, /*shell=*/0.0);
 
     EXPECT_EQ(rounds[0], 1);
     EXPECT_EQ(rounds[1], 1);
     EXPECT_EQ(rounds[2], 1);
 }
 
-TEST(Halo, DeriveUniformRoundsIsRankConsistent) {
+TEST(Halo, DeriveUniformRoundsIsRankConsistent)
+{
     const auto box = cpu::Box::orthorhombic(10., 20., 20.);
-    for (int c = 0; c < 2; ++c) {
+    for (int c = 0; c < 2; ++c)
+    {
         auto dd = uniform_dd({2, 1, 1}, {c, 0, 0}, box);
         auto rounds = cpu::comm::Halo::derive_uniform_rounds(dd, box, 9.);
         EXPECT_EQ(rounds, (std::array<int, 3>{2, 1, 1}));
@@ -477,7 +488,8 @@ TEST(Halo, DeriveUniformRoundsIsRankConsistent) {
 // Halo::setup
 // ═════════════════════════════════════════════════════════════════════════
 
-TEST(Halo, SetupOmitsOpenAxisImages) {
+TEST(Halo, SetupOmitsOpenAxisImages)
+{
     const auto dd = split_x_dd(0);
     cpu::comm::Halo list;
     const cpu::Box slab(test_box().cell(), {true, true, false});
@@ -486,7 +498,8 @@ TEST(Halo, SetupOmitsOpenAxisImages) {
     EXPECT_EQ(list.size(), 4u);
 }
 
-TEST(Halo, SetupExpandsOneFacePairPerAxis) {
+TEST(Halo, SetupExpandsOneFacePairPerAxis)
+{
     const DomainDecomposition dd = split_x_dd(/*rank=*/0);
     cpu::comm::Halo list;
     list.setup(dd, test_box(), kHaloCutoff, /*my_rank=*/0);
@@ -500,7 +513,8 @@ TEST(Halo, SetupExpandsOneFacePairPerAxis) {
 
     const int expect_dim[6] = {0, 0, 1, 1, 2, 2};
     const int expect_sign[6] = {-1, +1, -1, +1, -1, +1};
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         SCOPED_TRACE("swap " + std::to_string(i));
         EXPECT_EQ(list[i].dim, expect_dim[i]);
         EXPECT_EQ(list[i].sign, expect_sign[i]);
@@ -512,14 +526,16 @@ TEST(Halo, SetupExpandsOneFacePairPerAxis) {
     EXPECT_EQ(list[0].recvproc, 1);
     EXPECT_EQ(list[1].sendproc, 1);
     EXPECT_EQ(list[1].recvproc, 1);
-    for (int i = 2; i < 6; ++i) {
+    for (int i = 2; i < 6; ++i)
+    {
         SCOPED_TRACE("swap " + std::to_string(i));
         EXPECT_EQ(list[i].sendproc, 0);
         EXPECT_EQ(list[i].recvproc, 0);
     }
 }
 
-TEST(Halo, SetupSetsImageFlagsAtGlobalBoxEdges) {
+TEST(Halo, SetupSetsImageFlagsAtGlobalBoxEdges)
+{
     cpu::comm::Halo lo_edge;
     lo_edge.setup(split_x_dd(/*rank=*/0), test_box(), kHaloCutoff,
                   /*my_rank=*/0);
@@ -537,21 +553,24 @@ TEST(Halo, SetupSetsImageFlagsAtGlobalBoxEdges) {
 
     // Undecomposed axes transmit nothing (`sendself`), so they record no
     // image shift at all — periodicity there is the pair kernel's min-image.
-    for (int i = 2; i < 6; ++i) {
+    for (int i = 2; i < 6; ++i)
+    {
         SCOPED_TRACE("swap " + std::to_string(i));
         EXPECT_EQ(lo_edge[i].pbc[i / 2], i % 2 == 0 ? 1 : -1);
         EXPECT_EQ(hi_edge[i].pbc[i / 2], i % 2 == 0 ? 1 : -1);
     }
 }
 
-TEST(Halo, SetupMarksUndecomposedAxesSendself) {
+TEST(Halo, SetupMarksUndecomposedAxesSendself)
+{
     cpu::comm::Halo list;
     list.setup(split_x_dd(/*rank=*/0), test_box(), kHaloCutoff, /*my_rank=*/0);
     ASSERT_EQ(static_cast<int>(list.size()), 6);
 
     EXPECT_FALSE(list[0].sendself);
     EXPECT_FALSE(list[1].sendself);
-    for (int i = 2; i < 6; ++i) { // y and z: dims == 1
+    for (int i = 2; i < 6; ++i)
+    { // y and z: dims == 1
         SCOPED_TRACE("swap " + std::to_string(i));
         EXPECT_TRUE(list[i].sendself);
         EXPECT_EQ(list[i].nrecv, 0);
@@ -559,12 +578,14 @@ TEST(Halo, SetupMarksUndecomposedAxesSendself) {
     EXPECT_EQ(list.total_recv(), 0);
 }
 
-TEST(Halo, SetupMakesEverySwapSendselfOnSingleRank) {
+TEST(Halo, SetupMakesEverySwapSendselfOnSingleRank)
+{
     cpu::comm::Halo list;
     list.setup(single_rank_dd(), test_box(), kHaloCutoff, /*my_rank=*/0);
 
     ASSERT_EQ(static_cast<int>(list.size()), 6);
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         SCOPED_TRACE("swap " + std::to_string(i));
         EXPECT_TRUE(list[i].sendself);
         EXPECT_EQ(list[i].sendproc, 0);
@@ -575,7 +596,8 @@ TEST(Halo, SetupMakesEverySwapSendselfOnSingleRank) {
     EXPECT_EQ(list.total_recv(), 0);
 }
 
-TEST(Halo, SetupDerivesMultiHopWhenShellExceedsSubdomain) {
+TEST(Halo, SetupDerivesMultiHopWhenShellExceedsSubdomain)
+{
     // 20 A box split 4 ways: sub = 5 A, shell 6 A => ceil(1.2) = 2 hops,
     // and 2 <= dims - 1 = 3, so the minimum-image bound is satisfied.
     DomainDecomposition four_way;
@@ -604,12 +626,12 @@ TEST(Halo, SetupDerivesMultiHopWhenShellExceedsSubdomain) {
     EXPECT_EQ(over.max_hops(0), 2);
 }
 
-TEST(Halo, SetupAddsHopWhenShellReachesSubdomainWidth) {
+TEST(Halo, SetupAddsHopWhenShellReachesSubdomainWidth)
+{
     const DomainDecomposition dd = split_x_dd(/*rank=*/0);
 
     cpu::comm::Halo just_under;
-    EXPECT_NO_THROW(
-        just_under.setup(dd, test_box(), 10.0 - 1e-9, /*my_rank=*/0));
+    EXPECT_NO_THROW(just_under.setup(dd, test_box(), 10.0 - 1e-9, /*my_rank=*/0));
     EXPECT_EQ(just_under.maxneed(0), 1);
     EXPECT_EQ(static_cast<int>(just_under.size()), 6);
 
@@ -619,7 +641,8 @@ TEST(Halo, SetupAddsHopWhenShellReachesSubdomainWidth) {
     EXPECT_EQ(static_cast<int>(exact.size()), 10);
 }
 
-TEST(Halo, SetupGivesUndecomposedAxisPeriodicRingHops) {
+TEST(Halo, SetupGivesUndecomposedAxisPeriodicRingHops)
+{
     const DomainDecomposition dd = thin_y_axis_dd(/*rank=*/0);
     cpu::comm::Halo list;
     // 12 A shell: fits the 15 A x sub-slab, but L_y = 8 A would give a naive
@@ -631,7 +654,8 @@ TEST(Halo, SetupGivesUndecomposedAxisPeriodicRingHops) {
     EXPECT_EQ(list.maxneed(2), 1);
     ASSERT_EQ(static_cast<int>(list.size()), 8);
 
-    for (int i = 2; i < 4; ++i) { // the thin y axis
+    for (int i = 2; i < 4; ++i)
+    { // the thin y axis
         SCOPED_TRACE("swap " + std::to_string(i));
         EXPECT_EQ(list[i].dim, 1);
         EXPECT_TRUE(list[i].sendself);
@@ -642,7 +666,8 @@ TEST(Halo, SetupGivesUndecomposedAxisPeriodicRingHops) {
     EXPECT_EQ(list.total_recv(), 0);
 }
 
-TEST(Halo, SetupTracksBoxShrinkAndIsIdempotent) {
+TEST(Halo, SetupTracksBoxShrinkAndIsIdempotent)
+{
     auto dd = ring_dd(4, 1);
     cpu::comm::Halo halo;
     halo.setup(dd, cpu::Box::cubic(20), 6.6, 1);
@@ -658,7 +683,8 @@ TEST(Halo, SetupTracksBoxShrinkAndIsIdempotent) {
 
 /// Round 1 of each axis ships everything within the shell of the face: the
 /// far side of the band is an open sentinel, the near side the shell edge.
-TEST(Halo, SetupBoundsRoundOneBandOnOneSide) {
+TEST(Halo, SetupBoundsRoundOneBandOnOneSide)
+{
     {
         SCOPED_TRACE("split x, setup");
         cpu::comm::Halo list;
@@ -687,7 +713,8 @@ TEST(Halo, SetupBoundsRoundOneBandOnOneSide) {
     }
 }
 
-TEST(Halo, SetupClosesForwardingRoundBandAtMidPlane) {
+TEST(Halo, SetupClosesForwardingRoundBandAtMidPlane)
+{
     cpu::comm::Halo h;
     const DomainDecomposition dd = brick_dd(8, 8, 4, 3, 3, 1);
     h.setup_uniform(dd, bench_box(), kShell, /*my_rank=*/0);
@@ -711,7 +738,8 @@ TEST(Halo, SetupClosesForwardingRoundBandAtMidPlane) {
     EXPECT_LT(h[hi].slabhi, 1.0e6);
 }
 
-TEST(Halo, SetupRejectsOversizedImposedRoundsWithoutMutation) {
+TEST(Halo, SetupRejectsOversizedImposedRoundsWithoutMutation)
+{
     Mat3 cell = Mat3::diagonal(20.0, 10.0, 16.0);
     cell(0, 1) = 3.0;
     cpu::Box box(cell);
@@ -732,7 +760,8 @@ TEST(Halo, SetupRejectsOversizedImposedRoundsWithoutMutation) {
 // ═════════════════════════════════════════════════════════════════════════
 
 /// Triclinic slabs are measured by the reciprocal face height, not the edge.
-TEST(Halo, SetupUniformUsesFaceHeightInTriclinicCell) {
+TEST(Halo, SetupUniformUsesFaceHeightInTriclinicCell)
+{
     const cpu::Box box = tilted_box(4.0, 3.0);
     auto dd = split_x_dd(0);
     dd.cuts[0] = {0.0, 0.3, 1.0};
@@ -749,7 +778,8 @@ TEST(Halo, SetupUniformUsesFaceHeightInTriclinicCell) {
 ///
 /// Every swap of every axis, every round: `sendproc` is its own face's
 /// neighbour and `recvproc` is the other one, table-wide.
-TEST(Halo, SetupUniformPairsSendAndReceiveAcrossOppositeFaces) {
+TEST(Halo, SetupUniformPairsSendAndReceiveAcrossOppositeFaces)
+{
     cpu::comm::Halo h;
     // Multi-hop on x and y so this covers forwarding rounds too, not just
     // round 1.
@@ -757,13 +787,12 @@ TEST(Halo, SetupUniformPairsSendAndReceiveAcrossOppositeFaces) {
     h.setup_uniform(dd, bench_box(), kShell, /*my_rank=*/0);
     ASSERT_EQ(static_cast<int>(h.size()), 10);
 
-    for (int s = 0; s < static_cast<int>(h.size()); ++s) {
+    for (int s = 0; s < static_cast<int>(h.size()); ++s)
+    {
         const cpu::comm::Swap& swap = h[s];
         SCOPED_TRACE("swap " + std::to_string(s));
-        const std::size_t own =
-            static_cast<std::size_t>(2 * swap.dim + (swap.sign > 0 ? 1 : 0));
-        const std::size_t other =
-            static_cast<std::size_t>(2 * swap.dim + (swap.sign > 0 ? 0 : 1));
+        const std::size_t own = static_cast<std::size_t>(2 * swap.dim + (swap.sign > 0 ? 1 : 0));
+        const std::size_t other = static_cast<std::size_t>(2 * swap.dim + (swap.sign > 0 ? 0 : 1));
         EXPECT_EQ(swap.sendproc, dd.face_neighbors[own]);
         EXPECT_EQ(swap.recvproc, dd.face_neighbors[other]);
         EXPECT_NE(swap.sendproc, swap.recvproc);
@@ -774,7 +803,8 @@ TEST(Halo, SetupUniformPairsSendAndReceiveAcrossOppositeFaces) {
 /// degenerates to `sendproc == recvproc` — the geometry the mirrored
 /// convention deadlocked on. It stays legal here only because the two swaps
 /// run in order: one message per pair per swap, tag 0.
-TEST(Halo, SetupUniformAddressesOnePartnerOnTwoRankAxis) {
+TEST(Halo, SetupUniformAddressesOnePartnerOnTwoRankAxis)
+{
     cpu::comm::Halo h;
     auto dd = brick_dd(2, 1, 1, 0, 0, 0);
     // dims[0] == 2: the low and high x partner are the same rank.
@@ -782,7 +812,8 @@ TEST(Halo, SetupUniformAddressesOnePartnerOnTwoRankAxis) {
     dd.face_neighbors[1] = 1;
     h.setup_uniform(dd, bench_box(), kShell, /*my_rank=*/0);
     ASSERT_GE(static_cast<int>(h.size()), 2);
-    for (int s = 0; s < static_cast<int>(h.size()); ++s) {
+    for (int s = 0; s < static_cast<int>(h.size()); ++s)
+    {
         if (h[s].dim != 0)
             continue;
         SCOPED_TRACE("swap " + std::to_string(s));
@@ -795,21 +826,24 @@ TEST(Halo, SetupUniformAddressesOnePartnerOnTwoRankAxis) {
 /// Every rank on an axis must expand the same number of rounds, or a partner
 /// posts a receive nobody answers. `setup_uniform` sweeps all coordinates, so
 /// a corner rank and an interior rank agree.
-TEST(Halo, SetupUniformGivesEveryRankTheSameTable) {
+TEST(Halo, SetupUniformGivesEveryRankTheSameTable)
+{
     cpu::comm::Halo corner;
     cpu::comm::Halo interior;
     corner.setup_uniform(brick_dd(8, 8, 4, 0, 0, 0), bench_box(), kShell, 0);
     interior.setup_uniform(brick_dd(8, 8, 4, 4, 5, 2), bench_box(), kShell, 0);
 
     EXPECT_EQ(corner.size(), interior.size());
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         SCOPED_TRACE("axis " + std::to_string(d));
         EXPECT_EQ(corner.maxneed(d), interior.maxneed(d));
         EXPECT_EQ(corner.max_hops(d), interior.max_hops(d));
     }
 }
 
-TEST(Halo, SetupUniformChainsThreeHopsToShellEdge) {
+TEST(Halo, SetupUniformChainsThreeHopsToShellEdge)
+{
     cpu::comm::Halo h;
     const DomainDecomposition dd = brick_dd(16, 4, 4, 5, 1, 1);
     h.setup_uniform(dd, bench_box(), kShell, /*my_rank=*/0);
@@ -820,7 +854,8 @@ TEST(Halo, SetupUniformChainsThreeHopsToShellEdge) {
     // most one more slab, clipped at sublo + shell. Reach after r rounds is
     // min(r * w, shell) beyond the face.
     double reach = 0.0;
-    for (int r = 1; r <= h.max_hops(0); ++r) {
+    for (int r = 1; r <= h.max_hops(0); ++r)
+    {
         const int lo = swap_of(h, 0, r, 0);
         ASSERT_GE(lo, 0) << "missing low-face swap at round " << r;
         reach = std::min(static_cast<double>(r) * w, kShell / kBoxEdge);
@@ -836,17 +871,18 @@ TEST(Halo, SetupUniformChainsThreeHopsToShellEdge) {
     EXPECT_LT(h[deepest].slabhi, 1.0e6);
 }
 
-TEST(Halo, SetupUniformKeepsForwardingRoundsInsideReceiverShell) {
-    for (const auto& g :
-         {std::array<int, 3>{8, 8, 4}, std::array<int, 3>{16, 4, 4}}) {
+TEST(Halo, SetupUniformKeepsForwardingRoundsInsideReceiverShell)
+{
+    for (const auto& g : {std::array<int, 3>{8, 8, 4}, std::array<int, 3>{16, 4, 4}})
+    {
         cpu::comm::Halo h;
         const DomainDecomposition dd = brick_dd(g[0], g[1], g[2], 1, 1, 1);
         h.setup_uniform(dd, bench_box(), kShell, /*my_rank=*/0);
-        for (int i = 0; i < static_cast<int>(h.size()); ++i) {
+        for (int i = 0; i < static_cast<int>(h.size()); ++i)
+        {
             if (h[i].round <= 1 || h[i].sendself)
                 continue;
-            SCOPED_TRACE("dims " + std::to_string(g[0]) + " swap "
-                         + std::to_string(i));
+            SCOPED_TRACE("dims " + std::to_string(g[0]) + " swap " + std::to_string(i));
             const int d = h[i].dim;
             if (h[i].sign < 0)
                 EXPECT_LE(h[i].slabhi, dd.sublo[d] + kShell / kBoxEdge + 1e-9);
@@ -861,7 +897,8 @@ TEST(Halo, SetupUniformKeepsForwardingRoundsInsideReceiverShell) {
 // ═════════════════════════════════════════════════════════════════════════
 
 /// Rows exactly on a round-1 band edge ship.
-TEST(Halo, RebuildSendlistIncludesRowsOnBandEdges) {
+TEST(Halo, RebuildSendlistIncludesRowsOnBandEdges)
+{
     const cpu::Frame frame = x_chain_frame();
     cpu::comm::Halo list;
     list.setup(split_x_dd(/*rank=*/0), test_box(), kHaloCutoff, /*my_rank=*/0);
@@ -875,7 +912,8 @@ TEST(Halo, RebuildSendlistIncludesRowsOnBandEdges) {
     EXPECT_EQ(list[1].sendlist, (std::vector<int>{7, 8, 9}));
 }
 
-TEST(Halo, RebuildSendlistScansOnlyUpToSourcesEnd) {
+TEST(Halo, RebuildSendlistScansOnlyUpToSourcesEnd)
+{
     const cpu::Frame frame = x_chain_frame();
     cpu::comm::Halo list;
     list.setup(split_x_dd(/*rank=*/0), test_box(), kHaloCutoff, /*my_rank=*/0);
@@ -893,7 +931,8 @@ TEST(Halo, RebuildSendlistScansOnlyUpToSourcesEnd) {
 }
 
 /// The band test uses fractional coordinates in a tilted cell.
-TEST(Halo, RebuildSendlistSelectsByFractionalCoordinateInTriclinicCell) {
+TEST(Halo, RebuildSendlistSelectsByFractionalCoordinateInTriclinicCell)
+{
     const cpu::Box box = tilted_box(4.0, 3.0);
     auto dd = split_x_dd(0);
     dd.cuts[0] = {0.0, 0.3, 1.0};
@@ -903,7 +942,8 @@ TEST(Halo, RebuildSendlistSelectsByFractionalCoordinateInTriclinicCell) {
 
     cpu::Frame frame(2);
     frame.box = box;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         const Vec3 point = box.to_cartesian({i == 0 ? 0.05 : 0.2, 0.95, 0.5});
         frame.span(kAtom_x)[i] = point[0];
         frame.span(kAtom_y)[i] = point[1];
@@ -914,7 +954,8 @@ TEST(Halo, RebuildSendlistSelectsByFractionalCoordinateInTriclinicCell) {
     EXPECT_EQ(halo[0].sendlist[0], 0);
 }
 
-TEST(Halo, RebuildSendlistWindowShipsOnlyRowsInsideForwardingBand) {
+TEST(Halo, RebuildSendlistWindowShipsOnlyRowsInsideForwardingBand)
+{
     cpu::comm::Halo h;
     const DomainDecomposition dd = brick_dd(8, 8, 4, 3, 3, 1);
     h.setup_uniform(dd, bench_box(), kShell, /*my_rank=*/0);
@@ -929,7 +970,8 @@ TEST(Halo, RebuildSendlistWindowShipsOnlyRowsInsideForwardingBand) {
                           band_hi - 0.001, band_hi + 0.005, band_hi + 0.01};
     cpu::Frame f(6);
     f.box = cpu::Box::cubic(1.0);
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         f.span(kAtom_x)[i] = static_cast<StorageReal>(xs[i]);
         f.span(kAtom_y)[i] = static_cast<StorageReal>(dd.sublo[1] + 1.0);
         f.span(kAtom_z)[i] = static_cast<StorageReal>(dd.sublo[2] + 1.0);
@@ -939,7 +981,8 @@ TEST(Halo, RebuildSendlistWindowShipsOnlyRowsInsideForwardingBand) {
     EXPECT_EQ(h[lo].sendlist, (std::vector<int>{2, 3}));
 }
 
-TEST(Halo, RebuildSendlistWindowIncludesForwardingBandEdges) {
+TEST(Halo, RebuildSendlistWindowIncludesForwardingBandEdges)
+{
     cpu::comm::Halo h;
     const DomainDecomposition dd = brick_dd(8, 8, 4, 3, 3, 1);
     h.setup_uniform(dd, bench_box(), kShell, /*my_rank=*/0);
@@ -951,7 +994,8 @@ TEST(Halo, RebuildSendlistWindowIncludesForwardingBandEdges) {
     EXPECT_EQ(h[lo].sendlist, (std::vector<int>{0, 1}));
 }
 
-TEST(Halo, RebuildSendlistWindowSortsSharedWindowAtMidPlane) {
+TEST(Halo, RebuildSendlistWindowSortsSharedWindowAtMidPlane)
+{
     cpu::comm::Halo h;
     const DomainDecomposition dd = brick_dd(8, 8, 4, 3, 3, 1);
     h.setup_uniform(dd, bench_box(), kShell, /*my_rank=*/0);
@@ -965,10 +1009,8 @@ TEST(Halo, RebuildSendlistWindowSortsSharedWindowAtMidPlane) {
     // face, just above. Both are within the forwardable depth
     // (`shell - w` = 3.125 A here), so only the mid-plane edge tells them
     // apart.
-    const double depth =
-        0.5 * (kShell / kBoxEdge - (dd.subhi[0] - dd.sublo[0]));
-    const cpu::Frame f =
-        x_probe_frame(dd, dd.sublo[0] - depth, dd.subhi[0] + depth);
+    const double depth = 0.5 * (kShell / kBoxEdge - (dd.subhi[0] - dd.sublo[0]));
+    const cpu::Frame f = x_probe_frame(dd, dd.sublo[0] - depth, dd.subhi[0] + depth);
 
     h.rebuild_sendlist(lo, f, /*first=*/0, /*last=*/2);
     EXPECT_EQ(h[lo].sendlist, (std::vector<int>{1}));
@@ -980,7 +1022,8 @@ TEST(Halo, RebuildSendlistWindowSortsSharedWindowAtMidPlane) {
 // Halo::commit_recv / total_recv / invalidate
 // ═════════════════════════════════════════════════════════════════════════
 
-TEST(Halo, CommitRecvAssignsPrefixSumSlots) {
+TEST(Halo, CommitRecvAssignsPrefixSumSlots)
+{
     cpu::comm::Halo list;
     list.setup(split_x_dd(/*rank=*/0), test_box(), kHaloCutoff, /*my_rank=*/0);
     ASSERT_EQ(static_cast<int>(list.size()), 6);
@@ -992,7 +1035,8 @@ TEST(Halo, CommitRecvAssignsPrefixSumSlots) {
         next_slot = list.commit_recv(i, nrecv[i], next_slot);
 
     const int expect_first[6] = {10, 13, 15, 15, 15, 15};
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         SCOPED_TRACE("swap " + std::to_string(i));
         EXPECT_EQ(list[i].nrecv, nrecv[i]);
         EXPECT_EQ(list[i].firstrecv, expect_first[i]);
@@ -1001,7 +1045,8 @@ TEST(Halo, CommitRecvAssignsPrefixSumSlots) {
     EXPECT_EQ(list.total_recv(), 5);
 }
 
-TEST(Halo, CommitRecvRejectsSlotOverflowBeforeMutation) {
+TEST(Halo, CommitRecvRejectsSlotOverflowBeforeMutation)
+{
     auto dd = split_x_dd(0);
     cpu::comm::Halo halo;
     halo.setup(dd, test_box(), 2.0, 0);
@@ -1013,7 +1058,8 @@ TEST(Halo, CommitRecvRejectsSlotOverflowBeforeMutation) {
 }
 
 /// Independent records still cannot overflow the total count query.
-TEST(Halo, TotalRecvRejectsCountOverflow) {
+TEST(Halo, TotalRecvRejectsCountOverflow)
+{
     auto dd = split_x_dd(0);
     cpu::comm::Halo halo;
     halo.setup(dd, test_box(), 2.0, 0);
@@ -1024,7 +1070,8 @@ TEST(Halo, TotalRecvRejectsCountOverflow) {
     EXPECT_THROW((void)halo.total_recv(), std::overflow_error);
 }
 
-TEST(Halo, InvalidateClearsIndicesKeepsGeometry) {
+TEST(Halo, InvalidateClearsIndicesKeepsGeometry)
+{
     const cpu::Frame frame = x_chain_frame();
     cpu::comm::Halo list;
     list.setup(split_x_dd(/*rank=*/0), test_box(), kHaloCutoff, /*my_rank=*/0);
@@ -1042,7 +1089,8 @@ TEST(Halo, InvalidateClearsIndicesKeepsGeometry) {
     bool was_sendself[6];
     int was_pbc[6][3];
     double was_slablo[6], was_slabhi[6];
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         was_dim[i] = list[i].dim;
         was_sign[i] = list[i].sign;
         was_sendproc[i] = list[i].sendproc;
@@ -1057,7 +1105,8 @@ TEST(Halo, InvalidateClearsIndicesKeepsGeometry) {
     list.invalidate();
 
     ASSERT_EQ(static_cast<int>(list.size()), 6);
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         SCOPED_TRACE("swap " + std::to_string(i));
         // indices dropped
         EXPECT_TRUE(list[i].sendlist.empty());
@@ -1082,13 +1131,15 @@ TEST(Halo, InvalidateClearsIndicesKeepsGeometry) {
 /// An axis stage spans all its rounds: three stages of two swaps at one hop
 /// per axis; on the bench grid (hops 2,2,1) axis 0 owns [0, 4), axis 1
 /// [4, 8), axis 2 [8, 10).
-TEST(Halo, StageEndSpansAllRoundsOfOneAxis) {
+TEST(Halo, StageEndSpansAllRoundsOfOneAxis)
+{
     cpu::comm::Halo single;
     // 21 A subdomains against an 11 A shell => one hop per axis.
     single.setup_uniform(brick_dd(3, 3, 3, 1, 1, 1), bench_box(), kShell,
                          /*my_rank=*/0);
     ASSERT_EQ(static_cast<int>(single.size()), 6);
-    for (int begin = 0; begin < 6; begin += 2) {
+    for (int begin = 0; begin < 6; begin += 2)
+    {
         SCOPED_TRACE("stage at " + std::to_string(begin));
         EXPECT_EQ(single.stage_end(begin), begin + 2);
     }
@@ -1108,12 +1159,14 @@ TEST(Halo, StageEndSpansAllRoundsOfOneAxis) {
 
 /// A forwarding round is always just the (lo, hi) pair, also when its axis
 /// stage spans several rounds — the distinction that makes both queries.
-TEST(Halo, RoundEndIsTheFacePairOfOneHop) {
+TEST(Halo, RoundEndIsTheFacePairOfOneHop)
+{
     cpu::comm::Halo single;
     single.setup_uniform(brick_dd(3, 3, 3, 1, 1, 1), bench_box(), kShell,
                          /*my_rank=*/0);
     ASSERT_EQ(static_cast<int>(single.size()), 6);
-    for (int begin = 0; begin < 6; begin += 2) {
+    for (int begin = 0; begin < 6; begin += 2)
+    {
         SCOPED_TRACE("round at " + std::to_string(begin));
         EXPECT_EQ(single.round_end(begin), begin + 2);
     }

@@ -10,30 +10,31 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
-namespace {
+namespace
+{
 
-inline void cross(double ax, double ay, double az, double bx, double by,
-                  double bz, double& cx, double& cy, double& cz) {
+inline void cross(double ax, double ay, double az, double bx, double by, double bz, double& cx, double& cy, double& cz)
+{
     cx = ay * bz - az * by;
     cy = az * bx - ax * bz;
     cz = ax * by - ay * bx;
 }
 
-inline double norm3(double x, double y, double z) {
-    return std::sqrt(x * x + y * y + z * z);
-}
+inline double norm3(double x, double y, double z) { return std::sqrt(x * x + y * y + z * z); }
 
 } // namespace
 
-void VirtualSites::add_weighted3(TagInt site_tag, TagInt p0, TagInt p1,
-                                 TagInt p2, double alpha) {
+void VirtualSites::add_weighted3(TagInt site_tag, TagInt p0, TagInt p1, TagInt p2, double alpha)
+{
     if (!(std::isfinite(alpha)))
-        throw std::invalid_argument(
-            "VirtualSites::add_weighted3: alpha must be finite");
+        throw std::invalid_argument("VirtualSites::add_weighted3: alpha must be finite");
     Site s;
     s.kind = Kind::Weighted3;
     s.site = site_tag;
@@ -45,11 +46,10 @@ void VirtualSites::add_weighted3(TagInt site_tag, TagInt p0, TagInt p1,
     validated_ = false;
 }
 
-void VirtualSites::add_out_of_plane3(TagInt site_tag, TagInt p0, TagInt p1,
-                                     TagInt p2, double a, double b, double c) {
+void VirtualSites::add_out_of_plane3(TagInt site_tag, TagInt p0, TagInt p1, TagInt p2, double a, double b, double c)
+{
     if (!(std::isfinite(a) && std::isfinite(b) && std::isfinite(c)))
-        throw std::invalid_argument(
-            "VirtualSites::add_out_of_plane3: a,b,c must be finite");
+        throw std::invalid_argument("VirtualSites::add_out_of_plane3: a,b,c must be finite");
     Site s;
     s.kind = Kind::OutOfPlane3;
     s.site = site_tag;
@@ -63,7 +63,8 @@ void VirtualSites::add_out_of_plane3(TagInt site_tag, TagInt p0, TagInt p1,
     validated_ = false;
 }
 
-double VirtualSites::tip4p_alpha(double qdist, double r_oh, double theta_hoh) {
+double VirtualSites::tip4p_alpha(double qdist, double r_oh, double theta_hoh)
+{
     if (qdist < 0.0)
         throw std::invalid_argument("tip4p_alpha: qdist must be ≥ 0");
     if (!(r_oh > 0.0))
@@ -76,20 +77,15 @@ double VirtualSites::tip4p_alpha(double qdist, double r_oh, double theta_hoh) {
     return qdist / (c * r_oh);
 }
 
-void VirtualSites::tip5p_out_of_plane_coeffs(double r_ol, double theta_lol,
-                                             double r_oh, double theta_hoh,
-                                             int sign, double& a, double& b,
-                                             double& c) {
+void VirtualSites::tip5p_out_of_plane_coeffs(double r_ol, double theta_lol, double r_oh, double theta_hoh, int sign,
+                                             double& a, double& b, double& c)
+{
     if (!(r_ol > 0.0) || !(r_oh > 0.0))
-        throw std::invalid_argument(
-            "tip5p_out_of_plane_coeffs: distances must be > 0");
-    if (!(theta_lol > 0.0) || !(theta_lol < ATV::units::pi)
-        || !(theta_hoh > 0.0) || !(theta_hoh < ATV::units::pi))
-        throw std::invalid_argument(
-            "tip5p_out_of_plane_coeffs: angles must be in (0, π)");
+        throw std::invalid_argument("tip5p_out_of_plane_coeffs: distances must be > 0");
+    if (!(theta_lol > 0.0) || !(theta_lol < ATV::units::pi) || !(theta_hoh > 0.0) || !(theta_hoh < ATV::units::pi))
+        throw std::invalid_argument("tip5p_out_of_plane_coeffs: angles must be in (0, π)");
     if (sign != 1 && sign != -1)
-        throw std::invalid_argument(
-            "tip5p_out_of_plane_coeffs: sign must be ±1");
+        throw std::invalid_argument("tip5p_out_of_plane_coeffs: sign must be ±1");
 
     // Equilibrium H positions in the xz plane (O at origin).
     const double half_h = 0.5 * theta_hoh;
@@ -104,8 +100,7 @@ void VirtualSites::tip5p_out_of_plane_coeffs(double r_ol, double theta_lol,
     double bx = d1x + d2x, by = d1y + d2y, bz = d1z + d2z;
     const double bn = norm3(bx, by, bz);
     if (!(bn > 0.0))
-        throw std::invalid_argument(
-            "tip5p_out_of_plane_coeffs: degenerate HOH bisector");
+        throw std::invalid_argument("tip5p_out_of_plane_coeffs: degenerate HOH bisector");
     bx /= bn;
     by /= bn;
     bz /= bn;
@@ -141,49 +136,42 @@ void VirtualSites::tip5p_out_of_plane_coeffs(double r_ol, double theta_lol,
     cross(d1x, d1y, d1z, d2x, d2y, d2z, cx, cy, cz);
 
     // 3×3 determinant
-    const double det = d1x * (d2y * cz - d2z * cy) - d1y * (d2x * cz - d2z * cx)
-                       + d1z * (d2x * cy - d2y * cx);
+    const double det = d1x * (d2y * cz - d2z * cy) - d1y * (d2x * cz - d2z * cx) + d1z * (d2x * cy - d2y * cx);
     if (!(std::fabs(det) > 1e-18))
-        throw std::invalid_argument(
-            "tip5p_out_of_plane_coeffs: singular parent basis");
+        throw std::invalid_argument("tip5p_out_of_plane_coeffs: singular parent basis");
 
     // Cramer's rule
-    a = (tx * (d2y * cz - d2z * cy) - ty * (d2x * cz - d2z * cx)
-         + tz * (d2x * cy - d2y * cx))
-        / det;
-    b = (d1x * (ty * cz - tz * cy) - d1y * (tx * cz - tz * cx)
-         + d1z * (tx * cy - ty * cx))
-        / det;
-    c = (d1x * (d2y * tz - d2z * ty) - d1y * (d2x * tz - d2z * tx)
-         + d1z * (d2x * ty - d2y * tx))
-        / det;
+    a = (tx * (d2y * cz - d2z * cy) - ty * (d2x * cz - d2z * cx) + tz * (d2x * cy - d2y * cx)) / det;
+    b = (d1x * (ty * cz - tz * cy) - d1y * (tx * cz - tz * cx) + d1z * (tx * cy - ty * cx)) / det;
+    c = (d1x * (d2y * tz - d2z * ty) - d1y * (d2x * tz - d2z * tx) + d1z * (d2x * ty - d2y * tx)) / det;
 }
 
-void VirtualSites::Place::count_constraints_by_type(
-    const Context&, const Frame& frame, std::vector<BigInt>& by_type) const {
+void VirtualSites::Place::count_constraints_by_type(const Context&, const Frame& frame,
+                                                    std::vector<BigInt>& by_type) const
+{
     cpu::md::internal::tally_site_constraints(table_->sites_, frame, by_type);
 }
 
-void VirtualSites::Place::build(const BuildContext& ctx) {
+void VirtualSites::Place::build(const BuildContext& ctx)
+{
     table_->resolve_(ctx.frame);
     const auto mass = ctx.frame.span(kAtom_mass);
     for (const auto& s : table_->sites_)
-        internal::validate_site_masses(mass[s.is], mass[s.i0], mass[s.i1],
-                                       mass[s.i2]);
+        internal::validate_site_masses(mass[s.is], mass[s.i0], mass[s.i1], mass[s.i2]);
     // Setup constructs the first neighbor list before pre_force.
     table_->place_resolved_(ctx.frame, false);
 }
 
-void VirtualSites::resolve_(Frame& f) {
+void VirtualSites::resolve_(Frame& f)
+{
     if (sites_.empty())
         return;
-    if (!validated_) {
+    if (!validated_)
+    {
         const auto targets = internal::site_tags(sites_);
         for (const auto& s : sites_)
-            if (targets.contains(s.p0) || targets.contains(s.p1)
-                || targets.contains(s.p2))
-                throw std::invalid_argument(
-                    "VirtualSites: parents must not be virtual sites");
+            if (targets.contains(s.p0) || targets.contains(s.p1) || targets.contains(s.p2))
+                throw std::invalid_argument("VirtualSites: parents must not be virtual sites");
         validated_ = true;
     }
     // Resolve on every call: the atom sort renumbers owned rows at a reneighbor
@@ -194,12 +182,12 @@ void VirtualSites::resolve_(Frame& f) {
     if (index_mut.empty())
         f.rebuild_tag_index(0, f.nlocal());
     const auto& index = f.meta.get(kTagIndex);
-    for (auto& s : sites_) {
+    for (auto& s : sites_)
+    {
         auto req = [&](TagInt t, const char* who) -> int {
             auto it = index.find(t);
             if (it == index.end())
-                throw std::runtime_error(
-                    std::string("VirtualSites: missing tag for ") + who);
+                throw std::runtime_error(std::string("VirtualSites: missing tag for ") + who);
             return it->second;
         };
         s.is = req(s.site, "site");
@@ -209,12 +197,14 @@ void VirtualSites::resolve_(Frame& f) {
     }
 }
 
-void VirtualSites::place(Frame& f) {
+void VirtualSites::place(Frame& f)
+{
     resolve_(f);
     place_resolved_(f, false);
 }
 
-void VirtualSites::place_resolved_(Frame& f, bool preserve_image) {
+void VirtualSites::place_resolved_(Frame& f, bool preserve_image)
+{
     if (sites_.empty())
         return;
 
@@ -224,7 +214,8 @@ void VirtualSites::place_resolved_(Frame& f, bool preserve_image) {
     auto image = f.span(kAtom_image);
     const auto& box = f.box;
 
-    for (const auto& s : sites_) {
+    for (const auto& s : sites_)
+    {
         const int i0 = s.i0, i1 = s.i1, i2 = s.i2, is = s.is;
         // Closest-image parents relative to p0.
         double d1x = static_cast<double>(x[i1]) - static_cast<double>(x[i0]);
@@ -237,13 +228,16 @@ void VirtualSites::place_resolved_(Frame& f, bool preserve_image) {
         box.min_image(d2x, d2y, d2z);
 
         double sx, sy, sz;
-        if (s.kind == Kind::Weighted3) {
+        if (s.kind == Kind::Weighted3)
+        {
             const double alpha = s.param[0];
             // r_s = r0 + (α/2)*(d1+d2) = (1-α)r0 + (α/2)r1 + (α/2)r2
             sx = static_cast<double>(x[i0]) + 0.5 * alpha * (d1x + d2x);
             sy = static_cast<double>(y[i0]) + 0.5 * alpha * (d1y + d2y);
             sz = static_cast<double>(z[i0]) + 0.5 * alpha * (d1z + d2z);
-        } else {
+        }
+        else
+        {
             const double a = s.param[0], b = s.param[1], c = s.param[2];
             double cx, cy, cz;
             cross(d1x, d1y, d1z, d2x, d2y, d2z, cx, cy, cz);
@@ -253,10 +247,14 @@ void VirtualSites::place_resolved_(Frame& f, bool preserve_image) {
         }
         // Setup starts in p0's image. Once the neighbor list has binned
         // the wrapped site, keep that image until the next domain wrap.
-        for (int d = 0; d < 3; ++d) {
-            if (!preserve_image) {
+        for (int d = 0; d < 3; ++d)
+        {
+            if (!preserve_image)
+            {
                 image(is, d) = image(i0, d);
-            } else if (image(is, d) != image(i0, d)) {
+            }
+            else if (image(is, d) != image(i0, d))
+            {
                 const double shift = double(image(i0, d)) - image(is, d);
                 sx += box.cell()(0, d) * shift;
                 sy += box.cell()(1, d) * shift;
@@ -271,7 +269,8 @@ void VirtualSites::place_resolved_(Frame& f, bool preserve_image) {
 
 void VirtualSites::redistribute(Frame& f) { redistribute_(f, false); }
 
-void VirtualSites::redistribute_(Frame& f, bool stress_requested) {
+void VirtualSites::redistribute_(Frame& f, bool stress_requested)
+{
     Voigt6 correction;
     if (sites_.empty())
         return;
@@ -285,13 +284,15 @@ void VirtualSites::redistribute_(Frame& f, bool stress_requested) {
     const StorageReal* __restrict z = f.span(kAtom_z);
     const auto& box = f.box;
 
-    for (const auto& s : sites_) {
+    for (const auto& s : sites_)
+    {
         const int i0 = s.i0, i1 = s.i1, i2 = s.i2, is = s.is;
         const double Fsx = static_cast<double>(fx[is]);
         const double Fsy = static_cast<double>(fy[is]);
         const double Fsz = static_cast<double>(fz[is]);
 
-        if (s.kind == Kind::Weighted3) {
+        if (s.kind == Kind::Weighted3)
+        {
             const double alpha = s.param[0];
             const double w0 = 1.0 - alpha;
             const double wh = 0.5 * alpha;
@@ -304,23 +305,19 @@ void VirtualSites::redistribute_(Frame& f, bool stress_requested) {
             fx[i2] += static_cast<AccReal>(wh * Fsx);
             fy[i2] += static_cast<AccReal>(wh * Fsy);
             fz[i2] += static_cast<AccReal>(wh * Fsz);
-        } else {
+        }
+        else
+        {
             // Linear part + cross-term Jacobian (out-of-plane three-site
             // construction).
             const double a = s.param[0], b = s.param[1], cc = s.param[2];
-            double d1x =
-                static_cast<double>(x[i1]) - static_cast<double>(x[i0]);
-            double d1y =
-                static_cast<double>(y[i1]) - static_cast<double>(y[i0]);
-            double d1z =
-                static_cast<double>(z[i1]) - static_cast<double>(z[i0]);
+            double d1x = static_cast<double>(x[i1]) - static_cast<double>(x[i0]);
+            double d1y = static_cast<double>(y[i1]) - static_cast<double>(y[i0]);
+            double d1z = static_cast<double>(z[i1]) - static_cast<double>(z[i0]);
             box.min_image(d1x, d1y, d1z);
-            double d2x =
-                static_cast<double>(x[i2]) - static_cast<double>(x[i0]);
-            double d2y =
-                static_cast<double>(y[i2]) - static_cast<double>(y[i0]);
-            double d2z =
-                static_cast<double>(z[i2]) - static_cast<double>(z[i0]);
+            double d2x = static_cast<double>(x[i2]) - static_cast<double>(x[i0]);
+            double d2y = static_cast<double>(y[i2]) - static_cast<double>(y[i0]);
+            double d2z = static_cast<double>(z[i2]) - static_cast<double>(z[i0]);
             box.min_image(d2x, d2y, d2z);
 
             // F0 += (1-a-b) F; F1 += a F; F2 += b F
@@ -345,7 +342,8 @@ void VirtualSites::redistribute_(Frame& f, bool stress_requested) {
             t2x *= cc;
             t2y *= cc;
             t2z *= cc;
-            if (stress_requested) {
+            if (stress_requested)
+            {
                 // The affine parts cancel in the parent minus site moment.
                 double nx, ny, nz;
                 cross(d1x, d1y, d1z, d2x, d2y, d2z, nx, ny, nz);

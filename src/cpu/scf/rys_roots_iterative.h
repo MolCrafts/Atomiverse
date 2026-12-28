@@ -24,10 +24,14 @@
 /// @see rys_roots.cpp for the closed-form nroots-1..5 dispatcher.
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace native {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace native
+{
 
 /// @brief Largest Rys order handled by the iterative finder.
 /// @details g-shell ERIs need 9 roots ((g,g|g,g): Ltot = 16; its first

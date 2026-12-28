@@ -11,8 +11,10 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Buckingham pair potential (single-type, shifted at cutoff).
 ///
@@ -24,7 +26,8 @@ namespace cpu {
 /// Force: \(F=-\nabla U\) with
 /// \(\mathrm{d}U/\mathrm{d}r=-(A/\rho)\,e^{-r/\rho}+6C/r^{7}\) (unshifted;
 /// shift is constant).
-class PairBuck : public Pair {
+class PairBuck : public Pair
+{
   public:
     /// @param A      Born–Mayer prefactor [eV] (must be ≥ 0).
     /// @param rho    Softness length [Å] (must be > 0).
@@ -35,9 +38,7 @@ class PairBuck : public Pair {
     std::string name() const override { return "buck"; }
 
     /// @brief Use a covering half list when available or all owned pairs.
-    const NeighborConsumer* as_neighbor_consumer() const final {
-        return nullptr;
-    }
+    const NeighborConsumer* as_neighbor_consumer() const final { return nullptr; }
 
     /// @brief Forget the walk's cached row partition.
     void build(const BuildContext&) override { loop_.reset(); }

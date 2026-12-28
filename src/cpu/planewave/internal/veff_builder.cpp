@@ -2,18 +2,24 @@
 /// @brief Assemble V_eff(G) = V_loc + V_H + V_xc, then FFT to real-space V_eff(r).
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
+namespace internal
+{
 
-void VeffBuilder::prepare(const PWWorkspace& ws) {
+void VeffBuilder::prepare(const PWWorkspace& ws)
+{
     if (ws.nr <= 0)
         return;
     vg_.resize(static_cast<std::size_t>(ws.nc));
 }
 
-void VeffBuilder::step(PWWorkspace& ws, PWWorkspace* bands) {
+void VeffBuilder::step(PWWorkspace& ws, PWWorkspace* bands)
+{
     int ng = ws.n_g;
 
     // Assemble in G-space
@@ -22,7 +28,8 @@ void VeffBuilder::step(PWWorkspace& ws, PWWorkspace* bands) {
 
     // FFT V_eff(G) → V_eff(r) for use in FFT-based H·ψ
     auto& grid = bands ? *bands : ws;
-    if (grid.fft && grid.nr > 0) {
+    if (grid.fft && grid.nr > 0)
+    {
         int nr = grid.nr, nc = grid.nc;
         if (static_cast<std::size_t>(nc) > vg_.size())
             throw std::logic_error("PW: prepare VeffBuilder for the band grid");
@@ -34,14 +41,14 @@ void VeffBuilder::step(PWWorkspace& ws, PWWorkspace* bands) {
         for (int i = 0; i < nc; ++i)
             vg[i][0] = vg[i][1] = 0;
 
-        for (int ig = 0; ig < ng; ++ig) {
+        for (int ig = 0; ig < ng; ++ig)
+        {
             bool conj = false;
-            const int idx = half_complex_index(gv.h[ig], gv.k[ig], gv.l[ig], nx,
-                                               ny, nz, conj);
-            if (idx >= 0 && idx < nc) {
+            const int idx = half_complex_index(gv.h[ig], gv.k[ig], gv.l[ig], nx, ny, nz, conj);
+            if (idx >= 0 && idx < nc)
+            {
                 vg[idx][0] = static_cast<double>(ws.V_eff_G[ig].real());
-                vg[idx][1] = static_cast<double>(conj ? -ws.V_eff_G[ig].imag()
-                                                      : ws.V_eff_G[ig].imag());
+                vg[idx][1] = static_cast<double>(conj ? -ws.V_eff_G[ig].imag() : ws.V_eff_G[ig].imag());
             }
         }
 

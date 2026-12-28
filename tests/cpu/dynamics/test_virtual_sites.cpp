@@ -24,7 +24,8 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 constexpr double kROH = 0.9572;
 constexpr double kThetaDeg = 104.52;
@@ -36,7 +37,8 @@ double theta_hoh() { return kThetaDeg * units::kDegreeInRad; }
 double theta_lol() { return kThetaLOLDeg * units::kDegreeInRad; }
 
 /// One rigid water: O,H1,H2 at equilibrium; optional 1–2 virtual rows at origin.
-cpu::Frame water_parents(int n_extra = 0) {
+cpu::Frame water_parents(int n_extra = 0)
+{
     const double half = 0.5 * theta_hoh();
     const double s = std::sin(half), c = std::cos(half);
     const int n = 3 + n_extra;
@@ -50,7 +52,8 @@ cpu::Frame water_parents(int n_extra = 0) {
     f.span(kAtom_x)[2] = -kROH * s;
     f.span(kAtom_y)[2] = 0;
     f.span(kAtom_z)[2] = kROH * c;
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_type)[i] = (i == 0) ? 0 : (i <= 2 ? 1 : 2);
         f.span(kAtom_mass)[i] = (i == 0) ? 15.9994 : (i <= 2 ? 1.008 : 0.0);
@@ -66,17 +69,17 @@ cpu::Frame water_parents(int n_extra = 0) {
 
 } // namespace
 
-TEST(VirtualSites, Tip4pAlphaMatchesQdistOverOhProjection) {
-    const double a =
-        cpu::md::VirtualSites::tip4p_alpha(kQDist, kROH, theta_hoh());
+TEST(VirtualSites, Tip4pAlphaMatchesQdistOverOhProjection)
+{
+    const double a = cpu::md::VirtualSites::tip4p_alpha(kQDist, kROH, theta_hoh());
     const double ref = kQDist / (std::cos(0.5 * theta_hoh()) * kROH);
     EXPECT_NEAR(a, ref, 1e-15);
 }
 
-TEST(VirtualSites, PlaceWeighted3PutsSiteAtQdistFromOxygen) {
+TEST(VirtualSites, PlaceWeighted3PutsSiteAtQdistFromOxygen)
+{
     cpu::Frame f = water_parents(1); // site tag 4
-    const double alpha =
-        cpu::md::VirtualSites::tip4p_alpha(kQDist, kROH, theta_hoh());
+    const double alpha = cpu::md::VirtualSites::tip4p_alpha(kQDist, kROH, theta_hoh());
     cpu::md::VirtualSites vs;
     vs.add_weighted3(/*M=*/4, /*O=*/1, /*H1=*/2, /*H2=*/3, alpha);
     // Garbage initial M
@@ -94,10 +97,10 @@ TEST(VirtualSites, PlaceWeighted3PutsSiteAtQdistFromOxygen) {
     EXPECT_NEAR(om, kQDist, 1e-10);
 }
 
-TEST(VirtualSites, RedistributeWeighted3PartitionsSiteForceByFeenstraWeights) {
+TEST(VirtualSites, RedistributeWeighted3PartitionsSiteForceByFeenstraWeights)
+{
     cpu::Frame f = water_parents(1);
-    const double alpha =
-        cpu::md::VirtualSites::tip4p_alpha(kQDist, kROH, theta_hoh());
+    const double alpha = cpu::md::VirtualSites::tip4p_alpha(kQDist, kROH, theta_hoh());
     cpu::md::VirtualSites vs;
     vs.add_weighted3(4, 1, 2, 3, alpha);
     vs.place(f);
@@ -112,12 +115,9 @@ TEST(VirtualSites, RedistributeWeighted3PartitionsSiteForceByFeenstraWeights) {
     EXPECT_NEAR(f.span(kAtom_fy)[3], 0.0, 1e-15);
     EXPECT_NEAR(f.span(kAtom_fz)[3], 0.0, 1e-15);
     // Sum of parent forces = original site force
-    const double sx =
-        f.span(kAtom_fx)[0] + f.span(kAtom_fx)[1] + f.span(kAtom_fx)[2];
-    const double sy =
-        f.span(kAtom_fy)[0] + f.span(kAtom_fy)[1] + f.span(kAtom_fy)[2];
-    const double sz =
-        f.span(kAtom_fz)[0] + f.span(kAtom_fz)[1] + f.span(kAtom_fz)[2];
+    const double sx = f.span(kAtom_fx)[0] + f.span(kAtom_fx)[1] + f.span(kAtom_fx)[2];
+    const double sy = f.span(kAtom_fy)[0] + f.span(kAtom_fy)[1] + f.span(kAtom_fy)[2];
+    const double sz = f.span(kAtom_fz)[0] + f.span(kAtom_fz)[1] + f.span(kAtom_fz)[2];
     EXPECT_NEAR(sx, Fs[0], 1e-12);
     EXPECT_NEAR(sy, Fs[1], 1e-12);
     EXPECT_NEAR(sz, Fs[2], 1e-12);
@@ -129,20 +129,18 @@ TEST(VirtualSites, RedistributeWeighted3PartitionsSiteForceByFeenstraWeights) {
     EXPECT_NEAR(f.span(kAtom_fx)[2], wh * Fs[0], 1e-12);
 }
 
-TEST(VirtualSites, Tip5pOutOfPlaneCoeffsPlaceLonePairsAtTip5pGeometry) {
+TEST(VirtualSites, Tip5pOutOfPlaneCoeffsPlaceLonePairsAtTip5pGeometry)
+{
     cpu::Frame f = water_parents(2); // L1 tag4, L2 tag5
     double a1, b1, c1, a2, b2, c2;
-    cpu::md::VirtualSites::tip5p_out_of_plane_coeffs(
-        kROL, theta_lol(), kROH, theta_hoh(), +1, a1, b1, c1);
-    cpu::md::VirtualSites::tip5p_out_of_plane_coeffs(
-        kROL, theta_lol(), kROH, theta_hoh(), -1, a2, b2, c2);
+    cpu::md::VirtualSites::tip5p_out_of_plane_coeffs(kROL, theta_lol(), kROH, theta_hoh(), +1, a1, b1, c1);
+    cpu::md::VirtualSites::tip5p_out_of_plane_coeffs(kROL, theta_lol(), kROH, theta_hoh(), -1, a2, b2, c2);
     cpu::md::VirtualSites vs;
     vs.add_out_of_plane3(4, 1, 2, 3, a1, b1, c1);
     vs.add_out_of_plane3(5, 1, 2, 3, a2, b2, c2);
     vs.place(f);
 
-    const double ox = f.span(kAtom_x)[0], oy = f.span(kAtom_y)[0],
-                 oz = f.span(kAtom_z)[0];
+    const double ox = f.span(kAtom_x)[0], oy = f.span(kAtom_y)[0], oz = f.span(kAtom_z)[0];
     auto dist = [&](int i) {
         const double dx = f.span(kAtom_x)[i] - ox;
         const double dy = f.span(kAtom_y)[i] - oy;
@@ -153,22 +151,21 @@ TEST(VirtualSites, Tip5pOutOfPlaneCoeffsPlaceLonePairsAtTip5pGeometry) {
     EXPECT_NEAR(dist(4), kROL, 1e-8);
 
     // θ_LOL via cos law
-    double v1x = f.span(kAtom_x)[3] - ox, v1y = f.span(kAtom_y)[3] - oy,
-           v1z = f.span(kAtom_z)[3] - oz;
-    double v2x = f.span(kAtom_x)[4] - ox, v2y = f.span(kAtom_y)[4] - oy,
-           v2z = f.span(kAtom_z)[4] - oz;
+    double v1x = f.span(kAtom_x)[3] - ox, v1y = f.span(kAtom_y)[3] - oy, v1z = f.span(kAtom_z)[3] - oz;
+    double v2x = f.span(kAtom_x)[4] - ox, v2y = f.span(kAtom_y)[4] - oy, v2z = f.span(kAtom_z)[4] - oz;
     const double n1 = dist(3), n2 = dist(4);
     const double cosang = (v1x * v2x + v1y * v2y + v1z * v2z) / (n1 * n2);
     EXPECT_NEAR(std::acos(cosang), theta_lol(), 1e-8);
 }
 
-TEST(VirtualSites, RedistributeOutOfPlane3ConservesSiteForce) {
+TEST(VirtualSites, RedistributeOutOfPlane3ConservesSiteForce)
+{
     cpu::Frame f = water_parents(2); // L1 tag4, L2 tag5
     double a1, b1, c1;
-    cpu::md::VirtualSites::tip5p_out_of_plane_coeffs(
-        kROL, theta_lol(), kROH, theta_hoh(), +1, a1, b1, c1);
+    cpu::md::VirtualSites::tip5p_out_of_plane_coeffs(kROL, theta_lol(), kROH, theta_hoh(), +1, a1, b1, c1);
     // Force partition identity on L1
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 5; ++i)
+    {
         f.span(kAtom_fx)[i] = 0;
         f.span(kAtom_fy)[i] = 0;
         f.span(kAtom_fz)[i] = 0;
@@ -185,24 +182,21 @@ TEST(VirtualSites, RedistributeOutOfPlane3ConservesSiteForce) {
     f.span(kAtom_fz)[3] = 0.8;
     vs1.redistribute(f);
     EXPECT_NEAR(f.span(kAtom_fx)[3], 0.0, 1e-15);
-    const double sx =
-        f.span(kAtom_fx)[0] + f.span(kAtom_fx)[1] + f.span(kAtom_fx)[2];
-    const double sy =
-        f.span(kAtom_fy)[0] + f.span(kAtom_fy)[1] + f.span(kAtom_fy)[2];
-    const double sz =
-        f.span(kAtom_fz)[0] + f.span(kAtom_fz)[1] + f.span(kAtom_fz)[2];
+    const double sx = f.span(kAtom_fx)[0] + f.span(kAtom_fx)[1] + f.span(kAtom_fx)[2];
+    const double sy = f.span(kAtom_fy)[0] + f.span(kAtom_fy)[1] + f.span(kAtom_fy)[2];
+    const double sz = f.span(kAtom_fz)[0] + f.span(kAtom_fz)[1] + f.span(kAtom_fz)[2];
     EXPECT_NEAR(sx, 0.3, 1e-12);
     EXPECT_NEAR(sy, -0.5, 1e-12);
     EXPECT_NEAR(sz, 0.8, 1e-12);
 }
 
-TEST(VirtualSites, RedistributeFollowsTagsAfterRowReorder) {
+TEST(VirtualSites, RedistributeFollowsTagsAfterRowReorder)
+{
     // `atom_modify sort` renumbers rows between place (prepare) and
     // redistribute (finalize) without changing the row count; the site force
     // must still land on the parents named by tag.
     cpu::Frame f = water_parents(1); // rows: O H1 H2 M = tags 1 2 3 4
-    const double alpha =
-        cpu::md::VirtualSites::tip4p_alpha(kQDist, kROH, theta_hoh());
+    const double alpha = cpu::md::VirtualSites::tip4p_alpha(kQDist, kROH, theta_hoh());
     cpu::md::VirtualSites vs;
     vs.add_weighted3(4, 1, 2, 3, alpha);
     vs.place(f);
@@ -223,9 +217,11 @@ TEST(VirtualSites, RedistributeFollowsTagsAfterRowReorder) {
     EXPECT_NEAR(g.span(kAtom_fx)[1], 0.5 * alpha, 1e-12);         // H2
 }
 
-TEST(VirtualSites, PlaceRejectsInvalidDefinitionsBeforeWriting) {
+TEST(VirtualSites, PlaceRejectsInvalidDefinitionsBeforeWriting)
+{
     auto f = water_parents(2);
-    for (int parent : {4, 5}) {
+    for (int parent : {4, 5})
+    {
         cpu::md::VirtualSites sites;
         sites.add_weighted3(4, 1, 2, parent, .3);
         sites.add_out_of_plane3(5, 1, 2, 3, 0, 0, 1);
@@ -243,7 +239,8 @@ TEST(VirtualSites, PlaceRejectsInvalidDefinitionsBeforeWriting) {
     EXPECT_THROW(duplicate.place(f), std::invalid_argument);
 }
 
-TEST(Place, BuildUsesParentImageAndValidatesMassRoles) {
+TEST(Place, BuildUsesParentImageAndValidatesMassRoles)
+{
     auto f = water_parents(1);
     cpu::Context context;
     cpu::md::VirtualSites sites;
@@ -270,7 +267,8 @@ TEST(Place, BuildUsesParentImageAndValidatesMassRoles) {
     EXPECT_EQ(f.span(kAtom_image)(3, 0), -1);
 }
 
-TEST(Place, InvalidateInputsResolvesReplacementRowsBeforeNeighbors) {
+TEST(Place, InvalidateInputsResolvesReplacementRowsBeforeNeighbors)
+{
     auto f = water_parents(1);
     cpu::Context context;
     cpu::md::VirtualSites sites;
@@ -287,7 +285,8 @@ TEST(Place, InvalidateInputsResolvesReplacementRowsBeforeNeighbors) {
     EXPECT_DOUBLE_EQ(replacement.span(kAtom_z)[0], f.span(kAtom_z)[3]);
 }
 
-TEST(Place, LaunchKeepsNeighborImageAcrossTiltedFace) {
+TEST(Place, LaunchKeepsNeighborImageAcrossTiltedFace)
+{
     auto f = water_parents(1);
     auto cell = Mat3::diagonal(20, 20, 20);
     cell(0, 1) = 2;
@@ -308,13 +307,15 @@ TEST(Place, LaunchKeepsNeighborImageAcrossTiltedFace) {
     EXPECT_EQ(f.span(kAtom_image)(3, 1), 1);
 }
 
-TEST(Redistribute, LaunchAddsOnlyRequestedNonlinearMoment) {
+TEST(Redistribute, LaunchAddsOnlyRequestedNonlinearMoment)
+{
     cpu::Context context;
     cpu::md::VirtualSites sites;
     sites.add_out_of_plane3(4, 1, 2, 3, .2, .3, 1);
     sites.add_weighted3(5, 1, 2, 3, .4);
     cpu::md::VirtualSites::Redistribute distribute(sites);
-    for (bool stress : {false, true}) {
+    for (bool stress : {false, true})
+    {
         auto f = water_parents(2);
         f.span(kAtom_x)[1] = 1;
         f.span(kAtom_x)[2] = 0;
@@ -329,8 +330,7 @@ TEST(Redistribute, LaunchAddsOnlyRequestedNonlinearMoment) {
         auto& vir = f.meta.get(kStress);
         for (int i = 0; i < 6; ++i)
             vir[i] = 7;
-        distribute.launch(
-            {context, f, slot_of(md::Phase::post_force), 0, true, stress});
+        distribute.launch({context, f, slot_of(md::Phase::post_force), 0, true, stress});
         // u=e_x, v=e_y. The two nonlinear contributions are (3,0,-1)
         // and (0,3,-2), replacing the site moment e_z x F (outer product).
         const double delta[] = {3, 3, -3, 0, -1, -2};
@@ -343,7 +343,8 @@ TEST(Redistribute, LaunchAddsOnlyRequestedNonlinearMoment) {
         EXPECT_NEAR(f.span(kAtom_fz)[2], -1.1, 1e-14);
         EXPECT_NEAR(-f.span(kAtom_fz)[1], .4, 1e-14);
         EXPECT_NEAR(f.span(kAtom_fy)[1] - f.span(kAtom_fx)[2], -.9, 1e-14);
-        for (int i : {3, 4}) {
+        for (int i : {3, 4})
+        {
             EXPECT_EQ(f.span(kAtom_fx)[i], 0);
             EXPECT_EQ(f.span(kAtom_fy)[i], 0);
             EXPECT_EQ(f.span(kAtom_fz)[i], 0);
@@ -351,7 +352,8 @@ TEST(Redistribute, LaunchAddsOnlyRequestedNonlinearMoment) {
     }
 }
 
-TEST(Redistribute, LaunchPreservesZeroPlanarShear) {
+TEST(Redistribute, LaunchPreservesZeroPlanarShear)
+{
     auto f = water_parents(1);
     f.span(kAtom_x)[1] = f.span(kAtom_x)[2] = .58;
     f.span(kAtom_y)[1] = .76;
@@ -362,26 +364,29 @@ TEST(Redistribute, LaunchPreservesZeroPlanarShear) {
     sites.place(f);
     f.span(kAtom_fz)[3] = -.052;
     cpu::Context context;
-    cpu::md::VirtualSites::Redistribute(sites).launch(
-        {context, f, slot_of(md::Phase::post_force), 0, true, true});
+    cpu::md::VirtualSites::Redistribute(sites).launch({context, f, slot_of(md::Phase::post_force), 0, true, true});
     EXPECT_EQ(f.meta.get(kStress)[3], 0);
 }
 
-TEST(Redistribute, DefaultBindingsFollowLoadsAndPrecedeConstraintsAndLangevin) {
+TEST(Redistribute, DefaultBindingsFollowLoadsAndPrecedeConstraintsAndLangevin)
+{
     using namespace cpu::md;
     VirtualSites sites;
     const auto bindings = VirtualSites::Redistribute(sites).default_bindings();
     ASSERT_EQ(bindings.size(), 1u);
     EXPECT_EQ(bindings.front().phase, slot_of(ATV::md::Phase::post_force));
     const auto check = [&](const cpu::Component& component, bool before) {
-        for (const auto& b : component.default_bindings()) {
-            if (b.phase == bindings.front().phase) {
-                if (before) {
-                    EXPECT_LT(b.order, bindings.front().order)
-                        << component.name();
-                } else {
-                    EXPECT_GT(b.order, bindings.front().order)
-                        << component.name();
+        for (const auto& b : component.default_bindings())
+        {
+            if (b.phase == bindings.front().phase)
+            {
+                if (before)
+                {
+                    EXPECT_LT(b.order, bindings.front().order) << component.name();
+                }
+                else
+                {
+                    EXPECT_GT(b.order, bindings.front().order) << component.name();
                 }
                 return;
             }
@@ -400,7 +405,8 @@ TEST(Redistribute, DefaultBindingsFollowLoadsAndPrecedeConstraintsAndLangevin) {
     check(FixLangevin{300, 300, 1, .001, 42}, false);
 }
 
-TEST(VirtualSites, RedistributeAddsAccumulatedLoadsToSharedParentsOnce) {
+TEST(VirtualSites, RedistributeAddsAccumulatedLoadsToSharedParentsOnce)
+{
     auto frame = water_parents(2);
     cpu::md::VirtualSites sites;
     sites.add_weighted3(4, 1, 2, 3, .5);

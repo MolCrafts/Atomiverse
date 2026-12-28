@@ -11,14 +11,15 @@
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/potentials/internal/special_pair_rows.h"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 /// @brief Independent energy and radial force samples in run units.
-class PairTable final : public Potential, public NeighborConsumer {
+class PairTable final : public Potential, public NeighborConsumer
+{
   public:
     /// @brief Radii, energies, radial forces, cutoff, endpoint force slopes
     /// and RSQ flag, with the same units as the uniform constructor.
-    using Samples = std::tuple<std::vector<double>, std::vector<double>,
-                               std::vector<double>, std::optional<double>,
+    using Samples = std::tuple<std::vector<double>, std::vector<double>, std::vector<double>, std::optional<double>,
                                std::optional<std::array<double, 2>>, bool>;
 
     /// @brief Apply one table to all atoms.
@@ -30,11 +31,9 @@ class PairTable final : public Potential, public NeighborConsumer {
     /// @param fprime Endpoint force slopes [energy/length²], defaults to secants.
     /// @param rsq Regenerate radii uniformly in r² between the endpoints.
     /// @param special Dimensionless 1-2, 1-3 and 1-4 weights in [0,1].
-    PairTable(std::vector<double> radii, std::vector<double> energy,
-              std::vector<double> force, int length,
-              std::optional<double> cutoff = {},
-              std::optional<std::array<double, 2>> fprime = {},
-              bool rsq = false, std::array<double, 3> special = {1, 1, 1});
+    PairTable(std::vector<double> radii, std::vector<double> energy, std::vector<double> force, int length,
+              std::optional<double> cutoff = {}, std::optional<std::array<double, 2>> fprime = {}, bool rsq = false,
+              std::array<double, 3> special = {1, 1, 1});
 
     /// @brief Set every unordered type pair explicitly, without mixing.
     /// @param coeffs Zero-based type pairs mapped to samples in run units.
@@ -55,15 +54,11 @@ class PairTable final : public Potential, public NeighborConsumer {
 
     /// @brief Expose this consumer to the neighbor provider.
     /// @return This object's neighbor contract.
-    const NeighborConsumer* as_neighbor_consumer() const override {
-        return this;
-    }
+    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
 
     /// @brief Assign this interaction to the pair level of rRESPA.
     /// @return Pair force term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::pair;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
 
     /// @brief Request stable types for typed tables.
     /// @return Required ghost fields.
@@ -77,10 +72,12 @@ class PairTable final : public Potential, public NeighborConsumer {
     void launch(const LaunchContext& ctx) override;
 
   private:
-    struct Interval {
+    struct Interval
+    {
         double energy, de, g, dg;
     };
-    struct Grid {
+    struct Grid
+    {
         double inner, outer, step, inverse;
         std::size_t offset;
     };

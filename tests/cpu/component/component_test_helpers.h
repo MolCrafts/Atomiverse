@@ -7,12 +7,14 @@
 
 #include "atomiverse/cpu/component/component.h"
 
-namespace atv_test::component {
+namespace atv_test::component
+{
 
 /// @brief Minimal concrete subclass of a component base class: it overrides
 ///        only the pure virtuals, so every other answer is the base's own.
 template <typename Base>
-class ProbeStub : public Base {
+class ProbeStub : public Base
+{
   public:
     std::string name() const override { return "probe_stub"; }
     void launch(const ATV::cpu::LaunchContext& ctx) override { (void)ctx; }

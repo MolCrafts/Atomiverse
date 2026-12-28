@@ -13,9 +13,12 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief CSR neighbor list (half or full).
 ///
@@ -36,7 +39,8 @@ namespace md {
 /// amortised `resize()` growth. `NeighborList::launch` writes the first
 /// `inum` entries in place on each rebuild, so steady-state rebuilds
 /// never enter the allocator once capacity has stabilised.
-struct PairList {
+struct PairList
+{
     int inum = 0; ///< Number of I atoms with neighbor lists.
 
     /// @brief Number of populated centre rows, independent of half/full counting.
@@ -46,12 +50,11 @@ struct PairList {
     /// SW needs owned full rows; EAM uses an owned half list and communicates
     /// its density and embedding derivatives instead of reconstructing ghosts.
     int n_rows = 0;
-    std::vector<int> ilist;    ///< I atom indices [capacity].
-    std::vector<int> numneigh; ///< Number of neighbors per atom [capacity].
-    std::vector<int>
-        firstneigh; ///< Offset into neighbors[] per atom [capacity].
-    std::vector<int> neighbors; ///< Flat neighbor indices [total_pairs].
-    int total_pairs = 0;        ///< Total entries in neighbors[].
+    std::vector<int> ilist;      ///< I atom indices [capacity].
+    std::vector<int> numneigh;   ///< Number of neighbors per atom [capacity].
+    std::vector<int> firstneigh; ///< Offset into neighbors[] per atom [capacity].
+    std::vector<int> neighbors;  ///< Flat neighbor indices [total_pairs].
+    int total_pairs = 0;         ///< Total entries in neighbors[].
 
     // Every neighbor j names an explicit Cartesian row, including periodic
     // images prepared by Comm. Displacement is always r_i - r_j; neither
@@ -75,21 +78,23 @@ struct PairList {
     /// but-unwritten slack is lazily mapped and not resident, so `size()` is
     /// the figure that subtracts cleanly against peak RSS in the driver memory
     /// summary.
-    std::size_t bytes() const {
-        return (ilist.size() + numneigh.size() + firstneigh.size()
-                + neighbors.size())
-               * sizeof(int);
+    std::size_t bytes() const
+    {
+        return (ilist.size() + numneigh.size() + firstneigh.size() + neighbors.size()) * sizeof(int);
     }
 
     /// @brief Zero-overhead pair iteration (half list).
     /// @tparam F Callable with signature void(int i, int j[, int entry]).
     template <typename F>
-    void for_each_pair(F&& func) const {
-        for (int ii = 0; ii < inum; ++ii) {
+    void for_each_pair(F&& func) const
+    {
+        for (int ii = 0; ii < inum; ++ii)
+        {
             int i = ilist[ii];
             int jnum_i = numneigh[i];
             int offset = firstneigh[i];
-            for (int jj = 0; jj < jnum_i; ++jj) {
+            for (int jj = 0; jj < jnum_i; ++jj)
+            {
                 int j = neighbors[offset + jj];
                 if constexpr (std::is_invocable_v<F&, int, int, int>)
                     func(i, j, offset + jj);
@@ -102,13 +107,16 @@ struct PairList {
     /// @brief OpenMP-parallel pair iteration.
     /// @tparam F Callable with signature void(int i, int j[, int entry]).
     template <typename F>
-    void for_each_pair_omp(F&& func) const {
+    void for_each_pair_omp(F&& func) const
+    {
 #pragma omp parallel for schedule(static)
-        for (int ii = 0; ii < inum; ++ii) {
+        for (int ii = 0; ii < inum; ++ii)
+        {
             int i = ilist[ii];
             int jnum_i = numneigh[i];
             int offset = firstneigh[i];
-            for (int jj = 0; jj < jnum_i; ++jj) {
+            for (int jj = 0; jj < jnum_i; ++jj)
+            {
                 int j = neighbors[offset + jj];
                 if constexpr (std::is_invocable_v<F&, int, int, int>)
                     func(i, j, offset + jj);

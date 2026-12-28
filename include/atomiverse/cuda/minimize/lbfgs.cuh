@@ -48,19 +48,25 @@
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/minimize/conv_check.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace minimizer {
+namespace ATV
+{
+namespace cuda
+{
+namespace minimizer
+{
 
 /// @brief L-BFGS Optimizer component (two-loop recursion on device).
-class LBFGS : public cuda::Optimizer {
+class LBFGS : public cuda::Optimizer
+{
   public:
     /// @brief Construct L-BFGS step.
     /// @param memory    Number of correction pairs to store (default 5).
     /// @param alpha0    Initial step size [Angstrom^2/eV] (default 0.01).
     /// @param max_ls    Maximum backtracking attempts per step (default 10).
     explicit LBFGS(int memory = 5, double alpha0 = 0.01, int max_ls = 10)
-        : memory_(memory), alpha0_(alpha0), max_ls_(max_ls) {}
+        : memory_(memory), alpha0_(alpha0), max_ls_(max_ls)
+    {
+    }
 
     /// @brief Enable the backtracking line search (Armijo condition).
     ///
@@ -73,8 +79,8 @@ class LBFGS : public cuda::Optimizer {
     /// @param min_alpha  Smallest trial alpha; failure at the floor or budget
     ///                   restores the origin and throws (default 1e-6).
     /// @return Reference to self for chaining.
-    LBFGS& line_search(double c1 = 1e-4, double contract = 0.5,
-                       double min_alpha = 1e-6) {
+    LBFGS& line_search(double c1 = 1e-4, double contract = 0.5, double min_alpha = 1e-6)
+    {
         ls_enabled_ = true;
         ls_c1_ = c1;
         ls_contract_ = contract;
@@ -92,7 +98,8 @@ class LBFGS : public cuda::Optimizer {
     /* role via Optimizer base */
 
     /// @brief Default bindings: direction, bounded line search, measurement.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::line_search, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
@@ -111,9 +118,7 @@ class LBFGS : public cuda::Optimizer {
     double max_force() const { return conv_.max_force(); }
 
     /// @brief Per-step optimization trace.
-    const std::vector<ATV::minimizer::OptRecord>& trace() const {
-        return trace_;
-    }
+    const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
     int memory_;    ///< Correction-pair capacity.
@@ -136,8 +141,7 @@ class LBFGS : public cuda::Optimizer {
     mixed_t* d_s_ = nullptr;     ///< Position-difference ring (memory × 3N).
     mixed_t* d_y_ = nullptr;     ///< Gradient-difference ring (memory × 3N).
     mixed_t* d_q_ = nullptr;     ///< Two-loop scratch q → r (3N).
-    mixed_t* d_dir_ =
-        nullptr; ///< Search direction (3N, persists for rollback).
+    mixed_t* d_dir_ = nullptr;   ///< Search direction (3N, persists for rollback).
     mixed_t* d_alpha_ = nullptr; ///< Two-loop a_k scalars (memory).
     ImageInt* d_image_prev_ = nullptr;
     acc_t* d_dot_ = nullptr; ///< Per-iteration reductions (y·s, y·y, max|d|,
@@ -146,9 +150,8 @@ class LBFGS : public cuda::Optimizer {
     /// Device pair ring: {n_stored, oldest, spare} then slot[memory]. The
     /// curvature test and the ring bookkeeping run on the device.
     int* d_ring_state_ = nullptr;
-    acc_t* d_rho_ = nullptr; ///< 1/(y·s) then y·y per pair buffer.
-    acc_t* d_ls_ =
-        nullptr; ///< Device {trial α, g·d, origin energy} line-search scalars.
+    acc_t* d_rho_ = nullptr;       ///< 1/(y·s) then y·y per pair buffer.
+    acc_t* d_ls_ = nullptr;        ///< Device {trial α, g·d, origin energy} line-search scalars.
     void* d_line_state_ = nullptr; ///< Device line-search state.
     int* h_verdict_ = nullptr;     ///< Mapped host word: the device verdict.
     int* d_verdict_ = nullptr;     ///< Device alias of `h_verdict_`.

@@ -8,11 +8,14 @@
 
 #include <array>
 
-namespace ATV {
-namespace semiempirical {
+namespace ATV
+{
+namespace semiempirical
+{
 
 /// @brief One element's AM1 MNDO-form parameters.
-struct AM1Parameter {
+struct AM1Parameter
+{
     int atomic_number = 0;
     const char* symbol = "";
 
@@ -57,13 +60,9 @@ struct AM1Parameter {
     /// @brief STO-6G overlap and legacy electrostatic units.
     bool sto6g = false;
     /// @brief Length of one Bohr in Å for two-center integrals.
-    constexpr double bohr_angstrom() const {
-        return sto6g ? 0.529177249 : 0.529177210903;
-    }
+    constexpr double bohr_angstrom() const { return sto6g ? 0.529177249 : 0.529177210903; }
     /// @brief Hartree in eV for two-center integrals.
-    constexpr double hartree_ev() const {
-        return sto6g ? 27.21 : 27.211386245988;
-    }
+    constexpr double hartree_ev() const { return sto6g ? 27.21 : 27.211386245988; }
 };
 
 /// @brief Return AM1 parameters for atomic number `z`, or null when absent.

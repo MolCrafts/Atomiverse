@@ -6,21 +6,19 @@
 #include "atomiverse/core/role.h"
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Writes outside the process (files, logs, …).
-class Recorder : public Component {
+class Recorder : public Component
+{
   public:
     /// @brief Kind default: I/O reports under Output.
     /// @return `ProfileCategory::output`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::output;
-    }
-    Role role() const override {
-        return RoleFlag::FrameImmutable | RoleFlag::Deferred
-               | RoleFlag::ExternalIO;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::output; }
+    Role role() const override { return RoleFlag::FrameImmutable | RoleFlag::Deferred | RoleFlag::ExternalIO; }
 };
 
 } // namespace cuda

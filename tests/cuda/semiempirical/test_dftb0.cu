@@ -7,7 +7,8 @@ using namespace ATV;
 using ATV::cuda::semiempirical::DFTB0;
 namespace qm = atv_test::semiempirical;
 
-TEST(DFTB0, ForcesMatchCpuForDirectedSpAndPp) {
+TEST(DFTB0, ForcesMatchCpuForDirectedSpAndPp)
+{
     auto compare = [](cpu::Frame& f) {
         // The single-precision Frame has no coordinate correction. Round once
         // before either solve so both methods see the same bond lengths.
@@ -20,21 +21,17 @@ TEST(DFTB0, ForcesMatchCpuForDirectedSpAndPp) {
         DFTB0 method;
         method.calc_forces(f);
         constexpr double tol = sizeof(ATV::cuda::force_t) == 8 ? 1e-9 : 1e-4;
-        EXPECT_NEAR(f.meta.get(kEnergy), ref.meta.get(kEnergy),
-                    tol * std::abs(ref.meta.get(kEnergy)));
+        EXPECT_NEAR(f.meta.get(kEnergy), ref.meta.get(kEnergy), tol * std::abs(ref.meta.get(kEnergy)));
         EXPECT_EQ(f.meta.get(kEnergyElectronic), method.last_energy());
-        for (int i = 0; i < f.nlocal(); i++) {
+        for (int i = 0; i < f.nlocal(); i++)
+        {
             auto check = [&](auto key, const char* component) {
                 double want = ref.span(key)[i];
                 const double got = f.span(key)[i];
-                const double bound =
-                    tol * (std::abs(want) < 1e-10 ? 1 : std::abs(want));
-                EXPECT_TRUE(std::isfinite(want) && std::isfinite(got)
-                            && std::abs(got - want) <= bound)
-                    << "atoms=" << f.nlocal() << " atom=" << i
-                    << " component=" << component << " reference=" << want
-                    << " actual=" << got << " error=" << std::abs(got - want)
-                    << " bound=" << bound;
+                const double bound = tol * (std::abs(want) < 1e-10 ? 1 : std::abs(want));
+                EXPECT_TRUE(std::isfinite(want) && std::isfinite(got) && std::abs(got - want) <= bound)
+                    << "atoms=" << f.nlocal() << " atom=" << i << " component=" << component << " reference=" << want
+                    << " actual=" << got << " error=" << std::abs(got - want) << " bound=" << bound;
             };
             check(kAtom_charge, "charge");
             check(kAtom_fx, "fx");
@@ -42,13 +39,14 @@ TEST(DFTB0, ForcesMatchCpuForDirectedSpAndPp) {
             check(kAtom_fz, "fz");
         }
     };
-    for (int count : {1, 6}) {
+    for (int count : {1, 6})
+    {
         auto water = qm::make_water();
         cpu::Frame f(count * 3);
         f.box = cpu::Box::cubic(30);
-        for (int i = 0; i < 3 * count; i++) {
-            f.span(kAtom_atomic_number)[i] =
-                water.span(kAtom_atomic_number)[i % 3];
+        for (int i = 0; i < 3 * count; i++)
+        {
+            f.span(kAtom_atomic_number)[i] = water.span(kAtom_atomic_number)[i % 3];
             f.span(kAtom_mass)[i] = water.span(kAtom_mass)[i % 3];
             f.span(kAtom_tag)[i] = i + 1;
             f.span(kAtom_x)[i] = water.span(kAtom_x)[i % 3];
@@ -72,7 +70,8 @@ TEST(DFTB0, ForcesMatchCpuForDirectedSpAndPp) {
                                  {17.928, 15.31, 5.766}};
     cpu::Frame urea(8);
     urea.box = cpu::Box::cubic(80);
-    for (int i = 0; i < urea.nlocal(); ++i) {
+    for (int i = 0; i < urea.nlocal(); ++i)
+    {
         urea.span(kAtom_atomic_number)[i] = z[i];
         urea.span(kAtom_mass)[i] = 1;
         urea.span(kAtom_tag)[i] = i + 1;
@@ -83,20 +82,21 @@ TEST(DFTB0, ForcesMatchCpuForDirectedSpAndPp) {
     compare(urea);
 }
 
-TEST(DFTB0, RunPreservesForcesAndMatchesCpu) {
+TEST(DFTB0, RunPreservesForcesAndMatchesCpu)
+{
     auto f = qm::make_water();
     f.span(kAtom_fx)[0] = 17;
     cpu::semiempirical::DFTB0 ref;
     ref.calc_energy(std::as_const(f));
     DFTB0 method;
     method.calc_energy(f);
-    EXPECT_NEAR(method.last_energy(), ref.last_energy(),
-                sizeof(ATV::cuda::force_t) == 8 ? 1e-9 : 1e-4);
+    EXPECT_NEAR(method.last_energy(), ref.last_energy(), sizeof(ATV::cuda::force_t) == 8 ? 1e-9 : 1e-4);
     EXPECT_EQ(f.span(kAtom_fx)[0], 17);
     ASSERT_EQ(method.last_charges().size(), 3);
 }
 
-TEST(DFTB0, RunRejectsInvalidGeometryAndBasis) {
+TEST(DFTB0, RunRejectsInvalidGeometryAndBasis)
+{
     auto f = qm::make_water();
     DFTB0 method;
     f.span(kAtom_x)[1] = 0;
@@ -107,12 +107,14 @@ TEST(DFTB0, RunRejectsInvalidGeometryAndBasis) {
     EXPECT_THROW(method.calc_energy(f), std::invalid_argument);
 }
 
-TEST(DFTB0, ForcesRejectSingularOverlapWithoutPublishing) {
+TEST(DFTB0, ForcesRejectSingularOverlapWithoutPublishing)
+{
     // Above 32 AOs the shared solver leaves the cuSOLVER path. The first
     // two H sites have unit mio overlap despite their nonzero separation.
     cpu::Frame f(34);
     f.box = cpu::Box::cubic(80);
-    for (int i = 0; i < f.nlocal(); ++i) {
+    for (int i = 0; i < f.nlocal(); ++i)
+    {
         f.span(kAtom_atomic_number)[i] = 1;
         f.span(kAtom_mass)[i] = 1.008;
         f.span(kAtom_tag)[i] = i + 1;

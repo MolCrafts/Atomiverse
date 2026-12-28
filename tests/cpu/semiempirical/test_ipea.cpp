@@ -20,26 +20,32 @@ using namespace ATV::cpu::semiempirical;
 
 namespace qm = atv_test::semiempirical;
 
-TEST(IPEA, BuildRejectsUnsupportedElement) {
+TEST(IPEA, BuildRejectsUnsupportedElement)
+{
     IPEA ipea;
     auto f = qm::make_fluorine_atom();
     cpu::Context ctx;
-    try {
+    try
+    {
         ipea.build({ctx, f});
         FAIL() << "expected throw for unsupported Z";
-    } catch (const std::runtime_error& e) {
+    }
+    catch (const std::runtime_error& e)
+    {
         const std::string message(e.what());
         EXPECT_NE(message.find("unsupported element"), std::string::npos);
         EXPECT_NE(message.find("H/C/N/O"), std::string::npos);
     }
 }
 
-TEST(IPEA, LaunchConvergesSccOnWater) {
+TEST(IPEA, LaunchConvergesSccOnWater)
+{
     IPEA ipea;
     qm::expect_scc_converges_on_water(ipea);
 }
 
-TEST(IPEA, LaunchComputesVipVeaOnlyWhenRequested) {
+TEST(IPEA, LaunchComputesVipVeaOnlyWhenRequested)
+{
     {
         // Flags off: no vertical IP / EA.
         IPEA ipea;
@@ -67,7 +73,8 @@ TEST(IPEA, LaunchComputesVipVeaOnlyWhenRequested) {
     EXPECT_LT(ipea.last_scc_residual(), ipea.scc_tol);
 }
 
-TEST(IPEA, LaunchRefreshesGeometryAndRetainsNeutralForcesAfterIonSolves) {
+TEST(IPEA, LaunchRefreshesGeometryAndRetainsNeutralForcesAfterIonSolves)
+{
     cpu::Context ctx;
     IPEA method;
     auto f = qm::make_ch4();
@@ -85,12 +92,10 @@ TEST(IPEA, LaunchRefreshesGeometryAndRetainsNeutralForcesAfterIonSolves) {
     fresh.launch({ctx, reference, 0, 0});
     EXPECT_NE(initial, method.last_energy());
     EXPECT_DOUBLE_EQ(fresh.last_energy(), method.last_energy());
-    for (int i = 0; i < displaced.nlocal(); ++i) {
-        EXPECT_DOUBLE_EQ(displaced.span(kAtom_fx)[i],
-                         reference.span(kAtom_fx)[i]);
-        EXPECT_DOUBLE_EQ(displaced.span(kAtom_fy)[i],
-                         reference.span(kAtom_fy)[i]);
-        EXPECT_DOUBLE_EQ(displaced.span(kAtom_fz)[i],
-                         reference.span(kAtom_fz)[i]);
+    for (int i = 0; i < displaced.nlocal(); ++i)
+    {
+        EXPECT_DOUBLE_EQ(displaced.span(kAtom_fx)[i], reference.span(kAtom_fx)[i]);
+        EXPECT_DOUBLE_EQ(displaced.span(kAtom_fy)[i], reference.span(kAtom_fy)[i]);
+        EXPECT_DOUBLE_EQ(displaced.span(kAtom_fz)[i], reference.span(kAtom_fz)[i]);
     }
 }

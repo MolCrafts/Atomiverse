@@ -36,10 +36,16 @@
 
 #include "atomiverse/cpu/dynamics/gauss_thermostat.h"
 
-namespace ATV::cpu::md::internal {
+namespace ATV::cpu::md::internal
+{
 
 /// @brief How one Cartesian axis enters the constrained kinetic energy.
-enum class GaussAxis : unsigned char { Barycentric, Species, Free };
+enum class GaussAxis : unsigned char
+{
+    Barycentric,
+    Species,
+    Free
+};
 
 /// @brief Three read-only per-atom rows (x, y, z components).
 using ConstRows3 = std::array<const double*, 3>;
@@ -47,7 +53,8 @@ using ConstRows3 = std::array<const double*, 3>;
 using Rows3 = std::array<double*, 3>;
 
 /// @brief The constraint geometry of one `GaussThermostat`.
-class GaussConstraint {
+class GaussConstraint
+{
   public:
     GaussConstraint() = default;
     /// @param kind Which kinetic temperature is constrained.
@@ -68,20 +75,17 @@ class GaussConstraint {
     /// @brief Peculiar velocities of rows [0, n): `w = v − group mean` on
     ///        constrained axes, 0 on a free axis.
     /// @throws std::invalid_argument for a type that was not bound.
-    void peculiar(int n, const double* mass, const int* type, ConstRows3 v,
-                  Rows3 w) const;
+    void peculiar(int n, const double* mass, const int* type, ConstRows3 v, Rows3 w) const;
 
     /// @brief \(\alpha = \sum m\,w\cdot a / \sum m |w|^2\) [1/time].
-    static double multiplier(int n, const double* mass, ConstRows3 w,
-                             ConstRows3 a);
+    static double multiplier(int n, const double* mass, ConstRows3 w, ConstRows3 a);
 
     /// @brief \(\sum_i m_i |w_i|^2\) (twice the constrained kinetic energy,
     ///        mass·velocity² units).
     static double twice_kinetic(int n, const double* mass, ConstRows3 w);
 
   private:
-    std::array<GaussAxis, 3> mode_{
-        GaussAxis::Barycentric, GaussAxis::Barycentric, GaussAxis::Barycentric};
+    std::array<GaussAxis, 3> mode_{GaussAxis::Barycentric, GaussAxis::Barycentric, GaussAxis::Barycentric};
     int n_atoms_ = 0;
     std::vector<int> species_of_type_; ///< type → dense species, −1 absent
     int n_species_ = 0;

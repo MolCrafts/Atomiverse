@@ -23,11 +23,15 @@
 #include <array>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
-namespace internal {
+namespace internal
+{
 
 /// @brief PBE-MBD@rsSCS energy [Hartree], without ionic force evaluation.
 /// @param Z Atomic numbers; positions and optional volume ratios match its size.
@@ -39,17 +43,15 @@ namespace internal {
 /// @param vol_ratio Optional positive finite V/V_free; empty means one.
 /// @param k_mesh Periodic mesh with positive components; null selects {2,2,2}.
 /// @throws std::runtime_error for invalid physical input.
-double mbd_rsscs_energy(const std::vector<int>& Z,
-                        const std::vector<std::array<double, 3>>& pos_bohr,
-                        const double cell_bohr[3], bool periodic,
-                        double beta = 0.83, double a_fermi = 6.0,
-                        const std::vector<double>& vol_ratio = {},
-                        const int* k_mesh = nullptr);
+double mbd_rsscs_energy(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos_bohr,
+                        const double cell_bohr[3], bool periodic, double beta = 0.83, double a_fermi = 6.0,
+                        const std::vector<double>& vol_ratio = {}, const int* k_mesh = nullptr);
 
 } // namespace internal
 
 /// @brief Result of an MBD evaluation.
-struct MbdResult {
+struct MbdResult
+{
     double energy = 0.0; ///< Dispersion energy [Hartree].
     /// @brief Forces \(F_A = -\partial E/\partial R_A\) [Hartree/Bohr].
     std::vector<std::array<double, 3>> forces;
@@ -68,12 +70,9 @@ struct MbdResult {
 ///                  (length-3 pointer; nullptr ⇒ {2,2,2}); ignored when
 ///                  isolated. Each component must be ≥ 1.
 /// @return Energy [Hartree] and forces [Hartree/Bohr].
-MbdResult mbd_rsscs_pbe(const std::vector<int>& Z,
-                        const std::vector<std::array<double, 3>>& pos_bohr,
-                        const double cell_bohr[3], bool periodic,
-                        double beta = 0.83, double a_fermi = 6.0,
-                        const std::vector<double>& vol_ratio = {},
-                        const int* k_mesh = nullptr);
+MbdResult mbd_rsscs_pbe(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos_bohr,
+                        const double cell_bohr[3], bool periodic, double beta = 0.83, double a_fermi = 6.0,
+                        const std::vector<double>& vol_ratio = {}, const int* k_mesh = nullptr);
 
 } // namespace gpw
 } // namespace cpu

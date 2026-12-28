@@ -20,9 +20,11 @@
 #include "atomiverse/cpu/minimize/minimize.h"
 #include "atomiverse/cpu/semiempirical/am1.h"
 
-namespace {
+namespace
+{
 
-ATV::cpu::Frame make_water() {
+ATV::cpu::Frame make_water()
+{
     ATV::cpu::Frame f(3);
     f.span(ATV::kAtom_atomic_number)[0] = 8;
     f.span(ATV::kAtom_x)[0] = 0.0;
@@ -36,28 +38,29 @@ ATV::cpu::Frame make_water() {
     f.span(ATV::kAtom_x)[2] = -0.26;
     f.span(ATV::kAtom_y)[2] = 1.0;
     f.span(ATV::kAtom_z)[2] = 0.0;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         f.span(ATV::kAtom_tag)[i] = i + 1;
-        f.span(ATV::kAtom_mass)[i] =
-            (f.span(ATV::kAtom_atomic_number)[i] == 8) ? 15.999 : 1.008;
+        f.span(ATV::kAtom_mass)[i] = (f.span(ATV::kAtom_atomic_number)[i] == 8) ? 15.999 : 1.008;
     }
     f.box = ATV::cpu::Box::cubic(20.0);
     return f;
 }
 
-double max_force(const ATV::cpu::Frame& f) {
+double max_force(const ATV::cpu::Frame& f)
+{
     double m = 0.0;
-    for (int i = 0; i < f.nlocal(); ++i) {
-        m = std::max(m, std::hypot(f.span(ATV::kAtom_fx)[i],
-                                   f.span(ATV::kAtom_fy)[i],
-                                   f.span(ATV::kAtom_fz)[i]));
+    for (int i = 0; i < f.nlocal(); ++i)
+    {
+        m = std::max(m, std::hypot(f.span(ATV::kAtom_fx)[i], f.span(ATV::kAtom_fy)[i], f.span(ATV::kAtom_fz)[i]));
     }
     return m;
 }
 
 } // namespace
 
-int main() {
+int main()
+{
     using namespace ATV;
     log_init(LogConfig{.level = spdlog::level::info});
     ATV_INFO("=== Atomiverse: AM1 water (energy, ΔHf, forces, Minimize) ===");
@@ -72,8 +75,7 @@ int main() {
         const auto& r = method.calc_energy(frame);
         ATV_INFO("AM1: converged={}  E={:.6f} eV  ΔHf={:.3f} kcal/mol  "
                  "iters={}",
-                 r.converged, r.total_energy_ev, r.heat_of_formation_kcal_mol,
-                 r.iterations);
+                 r.converged, r.total_energy_ev, r.heat_of_formation_kcal_mol, r.iterations);
     }
 
     // ── 2. Evaluate + forces (public Component path) ──────────────────
@@ -83,8 +85,7 @@ int main() {
         eval.on(evaluate::Phase::evaluate).add(cpu::semiempirical::AM1{});
         eval.build();
         eval.run(frame);
-        ATV_INFO("Evaluate: E={:.6f} eV  max|F|={:.4f} eV/Å  q_O={:.4f}",
-                 frame.meta.get(kEnergy), max_force(frame),
+        ATV_INFO("Evaluate: E={:.6f} eV  max|F|={:.4f} eV/Å  q_O={:.4f}", frame.meta.get(kEnergy), max_force(frame),
                  frame.span(kAtom_charge)[0]);
     }
 
@@ -110,8 +111,7 @@ int main() {
 
         ATV_INFO("Minimize: E {:.6f} → {:.6f} eV  max|F| {:.4f} → {:.4f}  "
                  "converged={}  reason={}",
-                 e0, frame.meta.get(kEnergy), f0, max_force(frame),
-                 opt.converged(), opt.stop_reason());
+                 e0, frame.meta.get(kEnergy), f0, max_force(frame), opt.converged(), opt.stop_reason());
     }
 
     ATV_INFO("Done. Tutorial: docs/tutorial/ch17-semiempirical-am1.md");

@@ -14,17 +14,28 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
-namespace comm {
+namespace ATV
+{
+namespace cpu
+{
+namespace comm
+{
 
-enum class PackKind : std::uint8_t { Comm, Border, Exchange, Reverse };
+enum class PackKind : std::uint8_t
+{
+    Comm,
+    Border,
+    Exchange,
+    Reverse
+};
 
 /// @brief Human name of a wire, for diagnostics.
 /// @param kind Wire kind.
 /// @return Static string naming the wire.
-constexpr const char* pack_kind_name(PackKind kind) noexcept {
-    switch (kind) {
+constexpr const char* pack_kind_name(PackKind kind) noexcept
+{
+    switch (kind)
+    {
     case PackKind::Comm:
         return "refresh";
     case PackKind::Border:
@@ -48,7 +59,8 @@ constexpr const char* pack_kind_name(PackKind kind) noexcept {
 /// entry point and no method has to re-check that the caller selected the
 /// right one. That check used to be the first line of six near-identical free
 /// functions.
-struct PackPlan {
+struct PackPlan
+{
     PackKind kind = PackKind::Exchange;
     std::uint64_t fingerprint = 0;
     std::uint64_t frame_generation = 0;
@@ -97,8 +109,7 @@ struct PackPlan {
     /// @param out Destination buffer.
     /// @param capacity Bytes available at `out`.
     /// @return Bytes written.
-    std::size_t pack(const Frame& frame, const int* rows, int n,
-                     const double shift[3], std::byte* out,
+    std::size_t pack(const Frame& frame, const int* rows, int n, const double shift[3], std::byte* out,
                      std::size_t capacity) const;
 
     /// @brief Scatter `n` wire rows into the contiguous run at `first`.
@@ -107,8 +118,7 @@ struct PackPlan {
     /// @param first First destination row.
     /// @param data Payload from the matching `pack`.
     /// @param size Payload size [bytes].
-    void unpack(Frame& frame, int n, int first, const std::byte* data,
-                std::size_t size) const;
+    void unpack(Frame& frame, int n, int first, const std::byte* data, std::size_t size) const;
 
     /// @brief A self swap's `pack` + `unpack` without the wire (packed straight
     ///        into `x[firstrecv]`): rows `rows[k]` land on rows `first + k`.
@@ -119,8 +129,7 @@ struct PackPlan {
     /// @param shift Periodic image displacement per axis [Angstrom].
     /// @return False, copying nothing, when a field has several columns;
     ///         that plan goes through `pack` and `unpack`.
-    bool copy_rows(Frame& frame, const int* rows, int n, int first,
-                   const double shift[3]) const;
+    bool copy_rows(Frame& frame, const int* rows, int n, int first, const double shift[3]) const;
 
     // ── reverse wire: contiguous source, scattered destination ────────
 
@@ -133,8 +142,7 @@ struct PackPlan {
     /// @brief Fold a reverse payload onto the owner rows in `rows`, `+=`.
     /// @param rows Owner row indices, one per packed row.
     /// @param in Payload from the matching `pack_rows`.
-    void accumulate(const std::vector<int>& rows,
-                    const std::vector<std::byte>& in) const;
+    void accumulate(const std::vector<int>& rows, const std::vector<std::byte>& in) const;
 
     /// @brief A self swap's `pack_rows` + `accumulate` without the wire:
     ///        ghost row `first + k` is added onto `rows[k]`.
@@ -152,8 +160,7 @@ struct PackPlan {
     /// @param out Destination buffer.
     /// @param capacity Bytes available at `out`.
     /// @return Bytes written.
-    std::size_t pack_row(const Frame& frame, int row, std::byte* out,
-                         std::size_t capacity) const;
+    std::size_t pack_row(const Frame& frame, int row, std::byte* out, std::size_t capacity) const;
 
     /// @brief Unpack one whole atom. Non-const: an incoming topology count
     ///        can force a re-stride, which refreshes this plan in place.
@@ -162,8 +169,7 @@ struct PackPlan {
     /// @param data Payload from the matching `pack_row`.
     /// @param size Payload size [bytes].
     /// @return Bytes consumed.
-    std::size_t unpack_row(Frame& frame, int row, const std::byte* data,
-                           std::size_t size);
+    std::size_t unpack_row(Frame& frame, int row, const std::byte* data, std::size_t size);
 };
 
 /// @brief Compile a wire plan from the folded ghost contract.
@@ -186,10 +192,8 @@ struct PackPlan {
 /// @param kind Which wire.
 /// @param contract Folded ghost contract naming the fields this wire carries.
 /// @return Compiled plan.
-PackPlan make_wire_plan(Frame& frame, PackKind kind,
-                        const GhostContract& contract);
-PackPlan make_wire_plan(const Frame& frame, PackKind kind,
-                        const GhostContract& contract);
+PackPlan make_wire_plan(Frame& frame, PackKind kind, const GhostContract& contract);
+PackPlan make_wire_plan(const Frame& frame, PackKind kind, const GhostContract& contract);
 
 PackPlan make_exchange_plan(const Frame& frame);
 PackPlan make_exchange_plan(Frame& frame);
@@ -213,8 +217,7 @@ std::uint64_t column_schema_fingerprint(const std::vector<ColumnRef>& fields);
 
 /// Fail before an MPI payload operation when ranks disagree.  The MPI owner
 /// must compare/all-reduce this value collectively before point-to-point I/O.
-void require_schema_fingerprint(const PackPlan& local,
-                                std::uint64_t remote_fingerprint);
+void require_schema_fingerprint(const PackPlan& local, std::uint64_t remote_fingerprint);
 
 /// @brief Multiply two sizes, throwing rather than wrapping.
 ///

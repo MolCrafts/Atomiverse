@@ -10,7 +10,8 @@
 
 using ATV::cpu::gpw::DiagonalizeStage;
 
-TEST(DiagonalizeStage, DefaultBindingsTargetDiagonalizePhase) {
+TEST(DiagonalizeStage, DefaultBindingsTargetDiagonalizePhase)
+{
     bool skip = false;
     auto nop = []() {};
     DiagonalizeStage stage(nop, skip);
@@ -20,7 +21,8 @@ TEST(DiagonalizeStage, DefaultBindingsTargetDiagonalizePhase) {
     EXPECT_EQ(bindings[0].phase, ATV::slot_of(ATV::gpw::Phase::diagonalize));
 }
 
-TEST(DiagonalizeStage, NameIsGpwDiagonalizeStage) {
+TEST(DiagonalizeStage, NameIsGpwDiagonalizeStage)
+{
     bool skip = false;
     auto nop = []() {};
     DiagonalizeStage stage(nop, skip);

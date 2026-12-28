@@ -9,16 +9,21 @@
 #include <limits>
 #include <stdexcept>
 
-namespace ATV {
-namespace cpu {
-namespace mc {
+namespace ATV
+{
+namespace cpu
+{
+namespace mc
+{
 
-void Transaction::reserve_rows(const cpu::Frame& source, int rows) {
+void Transaction::reserve_rows(const cpu::Frame& source, int rows)
+{
     prepare_patch_(source, rows);
     touched_.reserve(rows);
 }
 
-void Transaction::begin(Verb v, const cpu::Frame& f, int displacement_rows) {
+void Transaction::begin(Verb v, const cpu::Frame& f, int displacement_rows)
+{
     clear();
     verb = v;
     nlocal_before_ = f.nlocal();
@@ -36,29 +41,30 @@ void Transaction::begin(Verb v, const cpu::Frame& f, int displacement_rows) {
         prepare_patch_(f, 2);
 }
 
-void Transaction::record_touch(const cpu::Frame& f, int row) {
+void Transaction::record_touch(const cpu::Frame& f, int row)
+{
     const int k = static_cast<int>(touched_.size());
     if (source_frame_ != &f)
-        throw std::logic_error(
-            "mc::Transaction::record_touch: source Frame differs from begin()");
+        throw std::logic_error("mc::Transaction::record_touch: source Frame differs from begin()");
     prepare_patch_(f, k + 1);
     patch_.copy_row_from(f, k, row);
     touched_.push_back(static_cast<LocalInt>(row));
     patch_.set_nlocal(k + 1);
 }
 
-void Transaction::record_box(const cpu::Frame& f) {
+void Transaction::record_box(const cpu::Frame& f)
+{
     if (box_recorded_)
         return;
     patch_.box = f.box;
     box_recorded_ = true;
 }
 
-void Transaction::rollback(cpu::Frame& f) {
+void Transaction::rollback(cpu::Frame& f)
+{
     if (nlocal_before_ < 0)
-        throw std::logic_error(
-            "mc::Transaction::rollback: no proposal recorded (begin() never "
-            "ran)");
+        throw std::logic_error("mc::Transaction::rollback: no proposal recorded (begin() never "
+                               "ran)");
     // Population first (an Insert's appended rows fall off the end), then the
     // touched rows (a Delete's victim and the compaction survivor's end row
     // both come back from the patch — rows past `nlocal` are ghost slots that
@@ -72,16 +78,17 @@ void Transaction::rollback(cpu::Frame& f) {
         f.box = patch_.box;
 }
 
-double Transaction::require_log_proposal_ratio() const {
-    if (!log_proposal_ratio || std::isnan(*log_proposal_ratio)
-        || *log_proposal_ratio == std::numeric_limits<double>::infinity())
-        throw std::invalid_argument(
-            "MC proposal must declare a valid log proposal ratio (zero for the "
-            "reference move)");
+double Transaction::require_log_proposal_ratio() const
+{
+    if (!log_proposal_ratio || std::isnan(*log_proposal_ratio) ||
+        *log_proposal_ratio == std::numeric_limits<double>::infinity())
+        throw std::invalid_argument("MC proposal must declare a valid log proposal ratio (zero for the "
+                                    "reference move)");
     return *log_proposal_ratio;
 }
 
-void Transaction::clear() {
+void Transaction::clear()
+{
     verb = Verb::None;
     log_proposal_ratio.reset();
     exchange_mass.reset();
@@ -92,17 +99,20 @@ void Transaction::clear() {
     box_recorded_ = false;
 }
 
-void Transaction::prepare_patch_(const cpu::Frame& source, int required_rows) {
+void Transaction::prepare_patch_(const cpu::Frame& source, int required_rows)
+{
     if (required_rows < 0)
-        throw std::invalid_argument(
-            "mc::Transaction: required patch rows must be non-negative");
+        throw std::invalid_argument("mc::Transaction: required patch rows must be non-negative");
 
     const cpu::Block& atoms = source.block("atoms");
-    if (cloned_from_ != &atoms || cloned_generation_ != atoms.generation()) {
+    if (cloned_from_ != &atoms || cloned_generation_ != atoms.generation())
+    {
         patch_ = source.clone_structure(std::max(1, required_rows));
         cloned_from_ = &atoms;
         cloned_generation_ = atoms.generation();
-    } else if (patch_.capacity() < required_rows) {
+    }
+    else if (patch_.capacity() < required_rows)
+    {
         patch_.grow(required_rows);
     }
 }

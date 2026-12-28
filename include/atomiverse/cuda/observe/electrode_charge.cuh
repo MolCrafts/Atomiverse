@@ -4,15 +4,19 @@
 #include "atomiverse/cuda/component/observer.cuh"
 #include "atomiverse/cuda/device/compat/thrust/device_vector.h"
 
-namespace ATV::python {
+namespace ATV::python
+{
 struct ElectrodeBoundary;
 template <class Charge>
 struct ElectrodeAttachments;
 } // namespace ATV::python
 
-namespace ATV::cuda {
-namespace internal {
-struct ElectrodeCapture {
+namespace ATV::cuda
+{
+namespace internal
+{
+struct ElectrodeCapture
+{
     BigInt* labels;
     double* values;
     BigInt first;
@@ -21,13 +25,13 @@ struct ElectrodeCapture {
 } // namespace internal
 
 /// @brief Sum current owned charges in requested type order, available after retrieval.
-class ElectrodeChargeObserver final : public Observer {
+class ElectrodeChargeObserver final : public Observer
+{
   public:
     /// @brief Select electrodes by distinct atom type.
     /// @param electrode_types Nonempty list of type IDs.
     /// @param capture_every Step stride, zero disables retention.
-    explicit ElectrodeChargeObserver(std::vector<int> electrode_types,
-                                     BigInt capture_every = 0);
+    explicit ElectrodeChargeObserver(std::vector<int> electrode_types, BigInt capture_every = 0);
 
     /// @brief Reserve history before each native MD run.
     /// @param steps Upcoming step budget.
@@ -59,7 +63,8 @@ class ElectrodeChargeObserver final : public Observer {
 
     std::string name() const override { return "electrode_charge"; }
     bool graph_capturable() const override { return true; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +40)};
     }
     void build(const BuildContext&) override;

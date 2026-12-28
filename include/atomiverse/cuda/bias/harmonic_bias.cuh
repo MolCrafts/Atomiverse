@@ -6,8 +6,10 @@
 #include "atomiverse/cpu/bias/rmsd_cv.h"
 #include "atomiverse/cuda/component/potential.cuh"
 
-namespace ATV::cuda::bias {
-namespace internal {
+namespace ATV::cuda::bias
+{
+namespace internal
+{
 struct Record;
 struct SelectedTag;
 } // namespace internal
@@ -15,25 +17,22 @@ struct SelectedTag;
 /// @brief Harmonic restraint on aligned RMSD, distance, angle or signed dihedral.
 /// All selected tags must be unique and locally owned. The displacement
 /// from the centre is not wrapped across the torsion branch cut.
-class HarmonicBias final : public Potential {
+class HarmonicBias final : public Potential
+{
   public:
     /// @brief Take ownership of the reference snapshot.
     /// @param cv Equal-weight reference CV with unique tags.
     /// @param k Positive spring constant [eV/Å² in metal units].
     /// @param center Target RMSD [Å].
-    HarmonicBias(std::unique_ptr<cpu::bias::RmsdCV> cv, double k,
-                 double center);
+    HarmonicBias(std::unique_ptr<cpu::bias::RmsdCV> cv, double k, double center);
     /// @brief Copy the tagged tuple from a built-in collective variable.
     /// @param cv Owned CPU DistanceCV, AngleCV or DihedralCV.
     /// @param k Positive spring constant [energy / CV unit squared].
     /// @param center Window centre [run length unit or radians].
-    HarmonicBias(std::unique_ptr<cpu::bias::CollectiveVariable> cv, double k,
-                 double center);
+    HarmonicBias(std::unique_ptr<cpu::bias::CollectiveVariable> cv, double k, double center);
 
     std::string name() const override { return "harmonic_bias"; }
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     bool graph_capturable() const override { return true; }
     void build(const BuildContext&) override;
     void invalidate_inputs(InputChange, const BuildContext&) override;

@@ -4,11 +4,13 @@
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "atomiverse/cuda/scf/uhf.cuh"
 
-namespace ATV::cuda::scf {
+namespace ATV::cuda::scf
+{
 
 /// @brief Spin-conserving Tamm–Dancoff response of a standalone UHF solve.
 template <>
-class TDA<UHF> {
+class TDA<UHF>
+{
   public:
     /// @brief Borrow a UHF reference.
     /// @param mf Reference that must outlive this solver.
@@ -31,7 +33,8 @@ class TDA<UHF> {
 #ifndef ATV_GPU_HIP
 /// @brief Cartesian TDHF on a standalone closed-shell RHF reference.
 template <>
-class TDHF<RHF> {
+class TDHF<RHF>
+{
   public:
     /// @brief Borrow a reference that outlives the response calculation.
     /// @param mf Standalone method, converged before calc_energy().
@@ -40,9 +43,8 @@ class TDHF<RHF> {
     /// @param n_states Root count in [1, occupied × virtual].
     /// @param channel Spin channel.
     /// @return Energies [eV], dipoles [e·Bohr] and dimensionless strengths.
-    cpu::scf::ExcitedStatesResult
-    solve(int n_states, cpu::scf::ExcitationChannel channel =
-                            cpu::scf::ExcitationChannel::singlet) const;
+    cpu::scf::ExcitedStatesResult solve(
+        int n_states, cpu::scf::ExcitationChannel channel = cpu::scf::ExcitationChannel::singlet) const;
 
   private:
     const RHF& mf_;

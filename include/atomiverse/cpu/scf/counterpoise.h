@@ -35,9 +35,12 @@
 
 #include "atomiverse/cpu/frame/group_mask.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Boys–Bernardi counterpoise energies [Hartree].
 ///
@@ -47,7 +50,8 @@ namespace scf {
 ///   bsse = (e_a_ghost − e_a) + (e_b_ghost − e_b) ≤ 0
 ///   e_int_cp  = e_dimer − e_a_ghost − e_b_ghost
 ///   e_int_raw = e_dimer − e_a − e_b
-struct CounterpoiseResult {
+struct CounterpoiseResult
+{
     double e_dimer = 0;   ///< E_AB^{AB} dimer energy [Hartree].
     double e_a = 0;       ///< E_A^A monomer A in its own basis [Hartree].
     double e_b = 0;       ///< E_B^B monomer B in its own basis [Hartree].
@@ -67,7 +71,8 @@ struct CounterpoiseResult {
 /// Set atoms.group_mask to 1 for A and 2 for B. Both fragments must have even electron counts.
 /// Each leg clears SCF history to avoid seeding a different Hamiltonian.
 /// The method retains diagnostics from the last attempted SCF.
-class Counterpoise {
+class Counterpoise
+{
   public:
     /// @brief Run the five-SCF Boys–Bernardi counterpoise sequence.
     ///
@@ -88,30 +93,27 @@ class Counterpoise {
     /// @throws std::runtime_error when any of the five SCFs fails to
     ///         converge (no fallback).
     template <typename Method>
-    CounterpoiseResult run(const Frame& dimer, Method& m) const {
+    CounterpoiseResult run(const Frame& dimer, Method& m) const
+    {
         if (m.charge != 0)
-            throw std::invalid_argument(
-                "cpu::scf::Counterpoise: the method must be neutral "
-                "(charge 0); charged fragments are out of scope");
+            throw std::invalid_argument("cpu::scf::Counterpoise: the method must be neutral "
+                                        "(charge 0); charged fragments are out of scope");
 
         if (!dimer.has("atoms", "group_mask"))
-            throw std::invalid_argument(
-                "Counterpoise: set atoms.group_mask to 1 for A or 2 for B");
+            throw std::invalid_argument("Counterpoise: set atoms.group_mask to 1 for A or 2 for B");
         const auto mask = dimer.span(kAtomGroupMask);
         if (!dimer.has("atoms", "atomic_number"))
-            throw std::invalid_argument(
-                "Counterpoise: supply atoms.atomic_number for both fragments");
+            throw std::invalid_argument("Counterpoise: supply atoms.atomic_number for both fragments");
         const auto z = dimer.span(kAtom_atomic_number);
         std::array<int, 2> parity{};
         std::vector<int> monomer_a, monomer_b;
-        for (int i = 0; i < dimer.nlocal(); ++i) {
+        for (int i = 0; i < dimer.nlocal(); ++i)
+        {
             const int fragment = mask[i];
             if (fragment != 1 && fragment != 2)
-                throw std::invalid_argument(
-                    "Counterpoise: set atoms.group_mask to 1 for A or 2 for B");
+                throw std::invalid_argument("Counterpoise: set atoms.group_mask to 1 for A or 2 for B");
             if (z[i] < 1 || z[i] > 118)
-                throw std::invalid_argument(
-                    "Counterpoise: set atoms.atomic_number to 1 through 118");
+                throw std::invalid_argument("Counterpoise: set atoms.atomic_number to 1 through 118");
             parity[fragment - 1] ^= z[i] & 1;
             (fragment == 1 ? monomer_a : monomer_b).push_back(i);
         }
@@ -124,10 +126,12 @@ class Counterpoise {
                                         "fragments with even electron counts");
 
         // RAII restore of the caller's ghost_atoms.
-        struct Restore {
+        struct Restore
+        {
             Method& m;
             std::vector<int> ghost;
-            ~Restore() {
+            ~Restore()
+            {
                 m.ghost_atoms = std::move(ghost);
                 m.reset_history();
             }
@@ -135,14 +139,12 @@ class Counterpoise {
 
         CounterpoiseResult r;
 
-        auto solve = [&](const Frame& frame, const std::vector<int>& ghosts,
-                         int leg, const char* name) {
+        auto solve = [&](const Frame& frame, const std::vector<int>& ghosts, int leg, const char* name) {
             m.reset_history();
             m.ghost_atoms = ghosts;
             m.calc_energy(frame);
             if (!m.converged())
-                throw std::runtime_error(std::string("cpu::scf::Counterpoise: ")
-                                         + name + " SCF did not converge");
+                throw std::runtime_error(std::string("cpu::scf::Counterpoise: ") + name + " SCF did not converge");
             r.iterations[leg] = m.iterations();
             return m.energy();
         };
@@ -164,7 +166,8 @@ class Counterpoise {
     /// @param dimer Full complex geometry.
     /// @param idx   Local atom indices to copy (must be in range).
     /// @return New Frame with `idx.size()` atoms and the dimer's box.
-    static Frame sub_frame_(const Frame& dimer, const std::vector<int>& idx) {
+    static Frame sub_frame_(const Frame& dimer, const std::vector<int>& idx)
+    {
         const int n = static_cast<int>(idx.size());
         Frame sub(n);
         const auto sx = dimer.span(kAtom_x);
@@ -175,7 +178,8 @@ class Counterpoise {
         auto dy = sub.span(kAtom_y);
         auto dz = sub.span(kAtom_z);
         auto dt = sub.span(kAtom_atomic_number);
-        for (int k = 0; k < n; ++k) {
+        for (int k = 0; k < n; ++k)
+        {
             const int i = idx[static_cast<std::size_t>(k)];
             dx[k] = sx[i];
             dy[k] = sy[i];

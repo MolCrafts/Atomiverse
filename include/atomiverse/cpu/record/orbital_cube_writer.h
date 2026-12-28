@@ -17,19 +17,27 @@
 #include "atomiverse/cpu/record/cube.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV {
-namespace cpu {
-namespace recorder {
+namespace ATV
+{
+namespace cpu
+{
+namespace recorder
+{
 
 /// @brief Channel selector for orbital evaluation.
-enum class OrbitalSpin { Alpha, Beta };
+enum class OrbitalSpin
+{
+    Alpha,
+    Beta
+};
 
 /// @brief Molecular-orbital cube writer.
 ///
 /// Same step convention as `DensityCubeWriter`: initial state at setup, the
 /// state after every `stride`-th completed iteration, the final state on an
 /// early stop; the file is overwritten each time.
-class OrbitalCubeWriter : public cpu::Component {
+class OrbitalCubeWriter : public cpu::Component
+{
   public:
     /// @brief Construct with automatic bounding-box grid.
     /// @param handle     Shared view of the method's state.
@@ -39,14 +47,12 @@ class OrbitalCubeWriter : public cpu::Component {
     /// @param padding    Bounding-box padding [Bohr].
     /// @param spacing    Isotropic grid spacing [Bohr].
     /// @param stride     Write every N iterations (< 1 clamped to 1).
-    OrbitalCubeWriter(scf::MeanFieldOutputs handle, std::string filename,
-                      int mo_index, OrbitalSpin spin = OrbitalSpin::Alpha,
-                      double padding = 4.0, double spacing = 0.25,
+    OrbitalCubeWriter(scf::MeanFieldOutputs handle, std::string filename, int mo_index,
+                      OrbitalSpin spin = OrbitalSpin::Alpha, double padding = 4.0, double spacing = 0.25,
                       int stride = 1);
 
     /// @brief Construct with an explicit grid.
-    OrbitalCubeWriter(scf::MeanFieldOutputs handle, std::string filename,
-                      int mo_index, OrbitalSpin spin, CubeGrid grid,
+    OrbitalCubeWriter(scf::MeanFieldOutputs handle, std::string filename, int mo_index, OrbitalSpin spin, CubeGrid grid,
                       int stride = 1);
 
     std::string name() const override { return "orbital_cube_writer"; }

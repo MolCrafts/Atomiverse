@@ -1,11 +1,14 @@
 #pragma once
 #include "atomiverse/cuda/device/compat/cuda_runtime.h"
 
-namespace ATV::cuda::scf::internal {
-struct KrhfTotals {
+namespace ATV::cuda::scf::internal
+{
+struct KrhfTotals
+{
     double mu, entropy, electrons;
 };
-struct KrhfState {
+struct KrhfState
+{
     KrhfTotals current, evaluated;
     double energy, free_energy, delta, residual;
     double lo, hi, low_error, high_error;
@@ -17,7 +20,8 @@ struct KrhfState {
 
 // All pointers refer to engine storage. valid maps compact retained bands
 // into the padded k-major arrays.
-struct KrhfBands {
+struct KrhfBands
+{
     int nk, count, pairs;
     double sigma;
     const int* valid;
@@ -27,7 +31,6 @@ struct KrhfBands {
 
     void fill(const int* infos, cudaStream_t stream) const;
     void save(cudaStream_t stream) const;
-    void check(const double* electronic, double enuc, double tol,
-               cudaStream_t stream) const;
+    void check(const double* electronic, double enuc, double tol, cudaStream_t stream) const;
 };
 } // namespace ATV::cuda::scf::internal

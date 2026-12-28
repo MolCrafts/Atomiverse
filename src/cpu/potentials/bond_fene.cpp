@@ -12,21 +12,24 @@
 #include <omp.h>
 #endif
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-BondFene::BondFene(std::vector<double> K, std::vector<double> R0)
-    : K_(std::move(K)), R0_(std::move(R0)) {
+BondFene::BondFene(std::vector<double> K, std::vector<double> R0) : K_(std::move(K)), R0_(std::move(R0))
+{
     if (K_.size() != R0_.size() || K_.empty())
-        throw std::invalid_argument(
-            "BondFene: K and R0 must match and be non-empty");
-    for (std::size_t t = 0; t < K_.size(); ++t) {
+        throw std::invalid_argument("BondFene: K and R0 must match and be non-empty");
+    for (std::size_t t = 0; t < K_.size(); ++t)
+    {
         if (!(K_[t] > 0.0) || !(R0_[t] > 0.0))
             throw std::invalid_argument("BondFene: K and R0 must be > 0");
     }
 }
 
-void BondFene::build(const BuildContext& ctx) {
+void BondFene::build(const BuildContext& ctx)
+{
     int n_threads = 1;
 #ifdef _OPENMP
     n_threads = omp_get_max_threads();
@@ -35,7 +38,8 @@ void BondFene::build(const BuildContext& ctx) {
         arena->reserve(n_threads, ctx.frame.capacity());
 }
 
-void BondFene::compute(const LaunchContext& ctx) {
+void BondFene::compute(const LaunchContext& ctx)
+{
     auto& f = ctx.frame;
     const auto num_bond = f.span(kAtom_num_bond);
     const auto bond_atom = f.span(kAtom_bond_atom);
@@ -44,14 +48,18 @@ void BondFene::compute(const LaunchContext& ctx) {
     const md::ResolveView rv(ctx);
     const int nlocal = rv.n_local();
 
-    if (cache_.stale(ctx)) {
+    if (cache_.stale(ctx))
+    {
         cache_.flat.clear();
         cache_.dropped_at_build = 0;
-        for (int i = 0; i < nlocal; ++i) {
+        for (int i = 0; i < nlocal; ++i)
+        {
             const int nb = num_bond[i];
-            for (int m = 0; m < nb; ++m) {
+            for (int m = 0; m < nb; ++m)
+            {
                 const int j = rv.resolve(bond_atom(i, m));
-                if (j < 0) {
+                if (j < 0)
+                {
                     ++cache_.dropped_at_build;
                     continue;
                 }
@@ -79,53 +87,56 @@ void BondFene::compute(const LaunchContext& ctx) {
     // Each chunk keeps its own energy and virial and stores them once;
     // ForcePass sums the chunks in order (deterministic per thread count).
     md::ForcePass forces(ctx);
-    forces.for_each_chunk(
-        n_tuples, [&](int c, int t_begin, int t_end, md::ForceRows tf) {
-            double energy_total = 0;
-            md::Voigt6 vir_local;
+    forces.for_each_chunk(n_tuples, [&](int c, int t_begin, int t_end, md::ForceRows tf) {
+        double energy_total = 0;
+        md::Voigt6 vir_local;
 
-            for (int t = t_begin; t < t_end; ++t) {
-                const int i = tup[3 * t + 0];
-                const int j = tup[3 * t + 1];
-                const int type = tup[3 * t + 2];
-                if (type < 0 || static_cast<std::size_t>(type) >= K_.size()) {
-                    bad_type.fetch_add(1, std::memory_order_relaxed);
-                    continue;
-                }
-
-                double dx = x_ptr[i] - x_ptr[j];
-                double dy = y_ptr[i] - y_ptr[j];
-                double dz = z_ptr[i] - z_ptr[j];
-                f.box.min_image(dx, dy, dz);
-
-                const double r2 = dx * dx + dy * dy + dz * dz;
-                const double r = std::sqrt(r2);
-                const FeneTerm<double> term = fene_term(r, K_[type], R0_[type]);
-                if (term.overstretched) {
-                    overstretched.fetch_add(1, std::memory_order_relaxed);
-                    continue;
-                }
-
-                energy_total += term.energy;
-                const double fpair = term.fpair;
-
-                const double fx_val = fpair * dx;
-                const double fy_val = fpair * dy;
-                const double fz_val = fpair * dz;
-
-                if (ctx.forces_requested) {
-                    tf.fx[i] += fx_val;
-                    tf.fx[j] -= fx_val;
-                    tf.fy[i] += fy_val;
-                    tf.fy[j] -= fy_val;
-                    tf.fz[i] += fz_val;
-                    tf.fz[j] -= fz_val;
-                }
-
-                vir_local.add_pair(dx, dy, dz, fx_val, fy_val, fz_val);
+        for (int t = t_begin; t < t_end; ++t)
+        {
+            const int i = tup[3 * t + 0];
+            const int j = tup[3 * t + 1];
+            const int type = tup[3 * t + 2];
+            if (type < 0 || static_cast<std::size_t>(type) >= K_.size())
+            {
+                bad_type.fetch_add(1, std::memory_order_relaxed);
+                continue;
             }
-            forces.store(c, energy_total, vir_local);
-        });
+
+            double dx = x_ptr[i] - x_ptr[j];
+            double dy = y_ptr[i] - y_ptr[j];
+            double dz = z_ptr[i] - z_ptr[j];
+            f.box.min_image(dx, dy, dz);
+
+            const double r2 = dx * dx + dy * dy + dz * dz;
+            const double r = std::sqrt(r2);
+            const FeneTerm<double> term = fene_term(r, K_[type], R0_[type]);
+            if (term.overstretched)
+            {
+                overstretched.fetch_add(1, std::memory_order_relaxed);
+                continue;
+            }
+
+            energy_total += term.energy;
+            const double fpair = term.fpair;
+
+            const double fx_val = fpair * dx;
+            const double fy_val = fpair * dy;
+            const double fz_val = fpair * dz;
+
+            if (ctx.forces_requested)
+            {
+                tf.fx[i] += fx_val;
+                tf.fx[j] -= fx_val;
+                tf.fy[i] += fy_val;
+                tf.fy[j] -= fy_val;
+                tf.fz[i] += fz_val;
+                tf.fz[j] -= fz_val;
+            }
+
+            vir_local.add_pair(dx, dy, dz, fx_val, fy_val, fz_val);
+        }
+        forces.store(c, energy_total, vir_local);
+    });
     const double energy_total = forces.energy();
     const md::Voigt6 vir = forces.virial();
 

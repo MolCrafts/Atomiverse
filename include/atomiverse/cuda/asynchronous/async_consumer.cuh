@@ -36,29 +36,32 @@
 #include "atomiverse/cuda/asynchronous/capture_buffer.cuh"
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Base of every CUDA asynchronous consumer.
-class AsyncConsumer : public Component, public CaptureSink {
+class AsyncConsumer : public Component, public CaptureSink
+{
   public:
     /// @brief Captured-state consumers (writers) report under Output.
     /// @return `ProfileCategory::output`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::output;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::output; }
     /// @brief The per-atom columns `consume` reads.
     virtual CaptureColumns capture_columns() const = 0;
 
     /// @brief Bytes of this consumer's device payload block, fixed at build
     ///        (0: none). @see payload_source
-    virtual std::uint64_t payload_bytes(const BuildContext& ctx) const {
+    virtual std::uint64_t payload_bytes(const BuildContext& ctx) const
+    {
         (void)ctx;
         return 0;
     }
 
     /// @brief Fires after completed steps N, 2N, … (`frequency() = N`).
-    int frequency_phase() const override {
+    int frequency_phase() const override
+    {
         const int every = frequency();
         return every > 0 ? every - 1 : 0;
     }
@@ -108,7 +111,8 @@ class AsyncConsumer : public Component, public CaptureSink {
     virtual void on_destroy(const DestroyContext& ctx) { (void)ctx; }
     /// @brief Skip this launch (e.g. the SCF density is not there yet).
     ///        Requires `graph_capturable() == false`.
-    virtual bool can_run(const LaunchContext& ctx) const {
+    virtual bool can_run(const LaunchContext& ctx) const
+    {
         (void)ctx;
         return true;
     }
@@ -117,7 +121,8 @@ class AsyncConsumer : public Component, public CaptureSink {
     virtual void require_open() const {}
     /// @brief Device source of the payload block (`payload_bytes` bytes),
     ///        resolved at each launch. Default: none.
-    virtual const void* payload_source(const LaunchContext& ctx) const {
+    virtual const void* payload_source(const LaunchContext& ctx) const
+    {
         (void)ctx;
         return nullptr;
     }
@@ -139,20 +144,17 @@ class AsyncConsumer : public Component, public CaptureSink {
 };
 
 /// @brief Asynchronous observer: `Observer` role.
-class AsyncObserver : public AsyncConsumer {
+class AsyncObserver : public AsyncConsumer
+{
   public:
-    Role role() const override {
-        return RoleFlag::FrameImmutable | RoleFlag::Deferred;
-    }
+    Role role() const override { return RoleFlag::FrameImmutable | RoleFlag::Deferred; }
 };
 
 /// @brief Asynchronous recorder: `Recorder` role (external I/O).
-class AsyncRecorder : public AsyncConsumer {
+class AsyncRecorder : public AsyncConsumer
+{
   public:
-    Role role() const override {
-        return RoleFlag::FrameImmutable | RoleFlag::Deferred
-               | RoleFlag::ExternalIO;
-    }
+    Role role() const override { return RoleFlag::FrameImmutable | RoleFlag::Deferred | RoleFlag::ExternalIO; }
 };
 
 } // namespace cuda

@@ -6,7 +6,8 @@
 
 #include "atomiverse/cpu/evaluate/evaluate.h"
 
-namespace ATV::cpu::path::internal {
+namespace ATV::cpu::path::internal
+{
 
 inline constexpr std::array kPosition{kAtom_x, kAtom_y, kAtom_z};
 inline constexpr std::array kForce{kAtom_fx, kAtom_fy, kAtom_fz};
@@ -15,11 +16,13 @@ inline constexpr std::array kForce{kAtom_fx, kAtom_fy, kAtom_fz};
 /// alive while the algorithm asks for forces at many geometries. It works on a
 /// Frame of its own. A neighbor rebuild wraps the rows of that copy only, so
 /// the algorithm keeps continuous coordinates.
-class StaticForces : public Evaluate {
+class StaticForces : public Evaluate
+{
   public:
     /// Components live from here to close(). Leaving early, by an exception,
     /// releases them too.
-    class Session {
+    class Session
+    {
       public:
         Session(StaticForces& forces, const Frame& like);
         Session(const Session&) = delete;
@@ -44,9 +47,7 @@ class StaticForces : public Evaluate {
     Verdict judge(BigInt iteration, const Frame& at);
 
     using Evaluate::metrics;
-    bool has_neighbor_list() const {
-        return this->scan_pending_infra_().has_neighbor_list;
-    }
+    bool has_neighbor_list() const { return this->scan_pending_infra_().has_neighbor_list; }
 
   protected:
     void install_defaults() override;

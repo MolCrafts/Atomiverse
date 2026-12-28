@@ -1,10 +1,12 @@
 #include "../special_bonds_helpers.h"
 #include "atomiverse/cpu/potentials/internal/special_pair_rows.h"
 
-namespace {
+namespace
+{
 using namespace ATV;
 
-TEST(SpecialPairRows, RowsReuseStorageAcrossListGrowthAndTagChanges) {
+TEST(SpecialPairRows, RowsReuseStorageAcrossListGrowthAndTagChanges)
+{
     auto frame = atv_test::potentials::four_atom_chain();
     auto pairs = atv_test::potentials::only_14();
     cpu::internal::SpecialPairRows cache;
@@ -31,7 +33,8 @@ TEST(SpecialPairRows, RowsReuseStorageAcrossListGrowthAndTagChanges) {
     EXPECT_EQ(moved.scales[1], 0.5);
 }
 
-TEST(SpecialPairRows, RowsResolveTagCollisionsBeforeExcludingNeighbors) {
+TEST(SpecialPairRows, RowsResolveTagCollisionsBeforeExcludingNeighbors)
+{
     auto frame = atv_test::potentials::four_atom_chain();
     frame.span(kAtom_tag)[3] = 1025;
     auto pairs = atv_test::potentials::only_14();

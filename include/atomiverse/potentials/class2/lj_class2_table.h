@@ -7,7 +7,8 @@
 
 #include <vector>
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief `LJTypeTable` with class2 mixing and tail.
 ///
@@ -17,7 +18,8 @@ namespace ATV {
 /// lj1 = 18εσ⁹, lj2 = 18εσ⁶, lj3 = 2εσ⁹, lj4 = 3εσ⁶, so with r3inv = r⁻³,
 /// r6inv = r⁻⁶: F·r̂/r = r⁻² r6inv (lj1 r3inv − lj2) and E = r6inv (lj3 r3inv −
 /// lj4). No energy shift, no r⁻⁴ term.
-class LJClass2TypeTable : public LJTypeTable {
+class LJClass2TypeTable : public LJTypeTable
+{
   public:
     using LJTypeTable::LJTypeTable;
 

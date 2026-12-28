@@ -18,39 +18,46 @@
 #include <thrust/complex.h>
 #include <utility>
 
-namespace ATV::cuda::scf {
-namespace {
+namespace ATV::cuda::scf
+{
+namespace
+{
 using Z = thrust::complex<double>;
 using Phase = ATV::scf::Phase;
 
-struct Result {
+struct Result
+{
     double energy, electronic, delta;
     int iteration, accepted, failed;
 };
 
 // Matrices are column major with stride n*n even at reduced rank.
 // AO and pair products are contiguous along the FFT grid.
-struct Arrays {
+struct Arrays
+{
     int nk, n, g, modes;
     double volume, enuc;
     double *coords, *points, *cj, *ck, *terms, *sum, *eps, *sorted;
     int *rank, *valid, *order, *occ, *snapshot;
-    Z *ao, *h, *x, *dm, *f, *j, *ex, *work, *weighted, *source, *phase,
-        *vectors, *tmp, *projected, *coeff;
+    Z *ao, *h, *x, *dm, *f, *j, *ex, *work, *weighted, *source, *phase, *vectors, *tmp, *projected, *coeff;
     Result* result;
 };
 
-__global__ void charge_density(Arrays a) {
+__global__ void charge_density(Arrays a)
+{
     int r = blockIdx.x * blockDim.x + threadIdx.x;
     if (r >= a.g)
         return;
     double rho = 0;
-    for (int k = 0; k < a.nk; k++) {
+    for (int k = 0; k < a.nk; k++)
+    {
         auto ao = a.ao + k * a.n * a.g + r;
         auto d = a.dm + k * a.n * a.n;
-        for (int j = 0; j < a.n; j++) {
+        for (int j = 0; j < a.n; j++)
+        {
             Z v{};
-            for (int i = 0; i < a.n; i++) {
+            for (int i = 0; i < a.n; i++)
+            {
                 int t = j * a.n + i;
                 v += ao[i * a.g] * (d[t] + d[t + a.nk * a.n * a.n]);
             }
@@ -60,19 +67,22 @@ __global__ void charge_density(Arrays a) {
     a.work[r] = Z(rho / a.nk, 0);
 }
 
-__global__ void scale_fft(Z* data, const double* coul, int g, int count) {
+__global__ void scale_fft(Z* data, const double* coul, int g, int count)
+{
     int t = blockIdx.x * blockDim.x + threadIdx.x;
     if (t < count)
         data[t] *= coul[t % g] / g;
 }
 
-__global__ void weight_j(Arrays a, int k) {
+__global__ void weight_j(Arrays a, int k)
+{
     int t = blockIdx.x * blockDim.x + threadIdx.x;
     if (t < a.n * a.g)
         a.weighted[t] = a.ao[k * a.n * a.g + t] * a.work[t % a.g].real();
 }
 
-__global__ void exchange_source(Arrays a, int k) {
+__global__ void exchange_source(Arrays a, int k)
+{
     int t = blockIdx.x * blockDim.x + threadIdx.x;
     if (t >= 2 * a.n * a.g)
         return;
@@ -84,34 +94,36 @@ __global__ void exchange_source(Arrays a, int k) {
     a.source[t] = v;
 }
 
-__global__ void phase_shift(Arrays a, int k, int l) {
+__global__ void phase_shift(Arrays a, int k, int l)
+{
     int r = blockIdx.x * blockDim.x + threadIdx.x;
     if (r >= a.g)
         return;
     double angle = 0;
     for (int i = 0; i < 3; i++)
-        angle +=
-            a.coords[3 * r + i] * (a.points[3 * l + i] - a.points[3 * k + i]);
+        angle += a.coords[3 * r + i] * (a.points[3 * l + i] - a.points[3 * k + i]);
     a.phase[r] = Z(cos(angle), sin(angle));
 }
 
-__global__ void pair_products(Arrays a, int k, int l) {
+__global__ void pair_products(Arrays a, int k, int l)
+{
     int t = blockIdx.x * blockDim.x + threadIdx.x;
     if (t >= a.n * a.n * a.g)
         return;
     int r = t % a.g, i = t / a.g / a.n, j = t / a.g % a.n;
-    a.work[t] = conj(a.ao[(k * a.n + i) * a.g + r] * a.phase[r])
-                * a.ao[(l * a.n + j) * a.g + r];
+    a.work[t] = conj(a.ao[(k * a.n + i) * a.g + r] * a.phase[r]) * a.ao[(l * a.n + j) * a.g + r];
 }
 
-__global__ void contract_pair(Arrays a) {
+__global__ void contract_pair(Arrays a)
+{
     int t = blockIdx.x * blockDim.x + threadIdx.x;
     int size = a.n * a.g;
     if (t >= size)
         return;
     int r = t % a.g, i = t / a.g;
     Z alpha{}, beta{};
-    for (int j = 0; j < a.n; j++) {
+    for (int j = 0; j < a.n; j++)
+    {
         Z v = a.work[(i * a.n + j) * a.g + r];
         alpha += v * a.source[j * a.g + r];
         beta += v * a.source[size + j * a.g + r];
@@ -120,7 +132,8 @@ __global__ void contract_pair(Arrays a) {
     a.weighted[size + t] = beta * a.phase[r];
 }
 
-__global__ void assemble(Arrays a) {
+__global__ void assemble(Arrays a)
+{
     int t = blockIdx.x * blockDim.x + threadIdx.x;
     int size = a.nk * a.n * a.n;
     if (t >= 2 * size)
@@ -134,7 +147,8 @@ __global__ void assemble(Arrays a) {
 
 // One independent small Hermitian matrix per lane. Apply U^H A U,
 // U = [c s; -conj(s) c]. A fixed sweep budget avoids host info polling.
-__global__ void jacobi(Arrays a) {
+__global__ void jacobi(Arrays a)
+{
     int b = blockIdx.x * blockDim.x + threadIdx.x;
     if (b >= 2 * a.nk || a.result->accepted)
         return;
@@ -144,29 +158,35 @@ __global__ void jacobi(Arrays a) {
     internal::kpoint_jacobi(h, v, n, m, &a.result->failed);
 }
 
-__global__ void spectrum(Arrays a, int spin) {
+__global__ void spectrum(Arrays a, int spin)
+{
     int t = blockIdx.x * blockDim.x + threadIdx.x;
-    if (t < a.modes) {
+    if (t < a.modes)
+    {
         int i = a.valid[t] + spin * a.nk * a.n;
         a.eps[t] = a.projected[i * a.n + i % a.n].real();
     }
 }
-__global__ void occupy(Arrays a, int spin, int count) {
+__global__ void occupy(Arrays a, int spin, int count)
+{
     int t = blockIdx.x * blockDim.x + threadIdx.x;
     if (t < a.modes)
         a.occ[spin * a.nk * a.n + a.order[t]] = t < count;
 }
-__global__ void mask_columns(Arrays a) {
+__global__ void mask_columns(Arrays a)
+{
     int t = blockIdx.x * blockDim.x + threadIdx.x;
     if (t < 2 * a.nk * a.n * a.n && !a.occ[t / a.n])
         a.coeff[t] = Z{};
 }
-__global__ void save_population(Arrays a) {
+__global__ void save_population(Arrays a)
+{
     int t = blockIdx.x * blockDim.x + threadIdx.x;
     if (t < 2 * a.modes && !a.result->accepted)
         a.snapshot[t] = a.occ[t / a.modes * a.nk * a.n + a.valid[t % a.modes]];
 }
-__global__ void check_energy(Arrays a, double tol) {
+__global__ void check_energy(Arrays a, double tol)
+{
     auto& r = *a.result;
     if (r.accepted)
         return;
@@ -180,11 +200,13 @@ __global__ void check_energy(Arrays a, double tol) {
     r.accepted = !r.failed && r.delta < tol;
 }
 
-void require_fft(cufftResult status) {
+void require_fft(cufftResult status)
+{
     if (status != CUFFT_SUCCESS)
         throw std::runtime_error("KUHF cuFFT error " + std::to_string(status));
 }
-void require_blas(cublasStatus_t status) {
+void require_blas(cublasStatus_t status)
+{
     if (status != CUBLAS_STATUS_SUCCESS)
         throw std::runtime_error("KUHF cuBLAS error " + std::to_string(status));
 }
@@ -192,7 +214,8 @@ void require_blas(cublasStatus_t status) {
 constexpr int threads = 128;
 int blocks(int n) { return (n - 1) / threads + 1; }
 
-struct Engine {
+struct Engine
+{
     Arrays a{};
     int counts[2]{};
     cudaStream_t stream{};
@@ -203,7 +226,8 @@ struct Engine {
     cudaGraphExec_t exec{};
     void* scratch{};
     size_t bytes{};
-    ~Engine() {
+    ~Engine()
+    {
         if (exec)
             cudaGraphExecDestroy(exec);
         if (graph)
@@ -218,40 +242,40 @@ struct Engine {
             cudaFree(ptr);
     }
     template <class T>
-    void allocate(T*& p, size_t n, const void* data = nullptr) {
+    void allocate(T*& p, size_t n, const void* data = nullptr)
+    {
         ATV_CUDA_CHECK(device_malloc(&p, n * sizeof(T)));
         storage.push_back(p);
         if (data)
-            ATV_CUDA_CHECK(cudaMemcpyAsync(p, data, n * sizeof(T),
-                                           cudaMemcpyHostToDevice, stream));
+            ATV_CUDA_CHECK(cudaMemcpyAsync(p, data, n * sizeof(T), cudaMemcpyHostToDevice, stream));
         else
             ATV_CUDA_CHECK(cudaMemsetAsync(p, 0, n * sizeof(T), stream));
     }
 
-    void plan(cufftHandle& handle, int* mesh, int count) {
+    void plan(cufftHandle& handle, int* mesh, int count)
+    {
         require_fft(cufftCreate(&handle));
         require_fft(cufftSetAutoAllocation(handle, 0));
         size_t size = 0;
-        require_fft(cufftMakePlanMany(handle, 3, mesh, nullptr, 1, a.g, nullptr,
-                                      1, a.g, CUFFT_Z2Z, count, &size));
+        require_fft(cufftMakePlanMany(handle, 3, mesh, nullptr, 1, a.g, nullptr, 1, a.g, CUFFT_Z2Z, count, &size));
         require_fft(cufftSetStream(handle, stream));
-        if (size) {
+        if (size)
+        {
             char* work;
             allocate(work, size);
             require_fft(cufftSetWorkArea(handle, work));
         }
     }
 
-    void open(cpu::scf::internal::KrhfStatic& s, const KUHF& method,
-              cudaStream_t st) {
+    void open(cpu::scf::internal::KrhfStatic& s, const KUHF& method, cudaStream_t st)
+    {
         stream = st;
         counts[0] = method.n_alpha;
         counts[1] = method.n_beta;
         int n = a.n = s.nao, k = a.nk = s.nk, g = a.g = s.ng;
-        if (1LL * n * n * g > INT_MAX || 2LL * k * n * n > INT_MAX
-            || 2LL * k * n * g > INT_MAX || 1LL * k * k * g > INT_MAX)
-            throw std::runtime_error(
-                "KUHF grid exceeds device indexing capacity");
+        if (1LL * n * n * g > INT_MAX || 2LL * k * n * n > INT_MAX || 2LL * k * n * g > INT_MAX ||
+            1LL * k * k * g > INT_MAX)
+            throw std::runtime_error("KUHF grid exceeds device indexing capacity");
         int size = k * n * n;
         a.volume = s.vol;
         a.enuc = s.enuc;
@@ -268,10 +292,12 @@ struct Engine {
         allocate(a.ck, k * k * g, s.coul_k.data());
         std::vector<Z> ao(k * n * g), h(size), x(size);
         for (int b = 0; b < k; b++)
-            for (int i = 0; i < n; i++) {
+            for (int i = 0; i < n; i++)
+            {
                 for (int r = 0; r < g; r++)
                     ao[(b * n + i) * g + r] = Z(s.ao[(b * g + r) * n + i]);
-                for (int j = 0; j < n; j++) {
+                for (int j = 0; j < n; j++)
+                {
                     h[(b * n + i) * n + j] = Z(s.H[(b * n + j) * n + i]);
                     x[(b * n + i) * n + j] = Z(s.X[(b * n + j) * n + i]);
                 }
@@ -300,11 +326,9 @@ struct Engine {
         allocate(a.occ, 2 * k * n);
         allocate(a.snapshot, 2 * a.modes);
         size_t sort_bytes = 0;
-        ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
-            nullptr, sort_bytes, a.eps, a.sorted, a.valid, a.order, a.modes, 0,
-            64, stream));
-        ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, bytes, a.terms, a.sum,
-                                              2 * size, stream));
+        ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(nullptr, sort_bytes, a.eps, a.sorted, a.valid, a.order, a.modes,
+                                                       0, 64, stream));
+        ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, bytes, a.terms, a.sum, 2 * size, stream));
         bytes = std::max(bytes, sort_bytes);
         char* temp;
         allocate(temp, bytes);
@@ -325,87 +349,88 @@ struct Engine {
     }
 
     // Square AO output. Repeated inputs use a zero batch stride.
-    void gemm(cublasOperation_t left, cublasOperation_t right, int inner,
-              Z* lhs, int ld, int ls, Z* rhs, int rd, int rs, Z* out, int count,
-              double scale = 1, bool add = false) {
+    void gemm(cublasOperation_t left, cublasOperation_t right, int inner, Z* lhs, int ld, int ls, Z* rhs, int rd,
+              int rs, Z* out, int count, double scale = 1, bool add = false)
+    {
         cuDoubleComplex alpha{scale, 0}, beta{add ? 1. : 0., 0};
         int n = a.n;
-        require_blas(cublasZgemmStridedBatched(
-            blas, left, right, n, n, inner, &alpha,
-            reinterpret_cast<cuDoubleComplex*>(lhs), ld, ls,
-            reinterpret_cast<cuDoubleComplex*>(rhs), rd, rs, &beta,
-            reinterpret_cast<cuDoubleComplex*>(out), n, n * n, count));
+        require_blas(cublasZgemmStridedBatched(blas, left, right, n, n, inner, &alpha,
+                                               reinterpret_cast<cuDoubleComplex*>(lhs), ld, ls,
+                                               reinterpret_cast<cuDoubleComplex*>(rhs), rd, rs, &beta,
+                                               reinterpret_cast<cuDoubleComplex*>(out), n, n * n, count));
     }
-    void convolve(cufftHandle plan, const double* coul, int count) {
+    void convolve(cufftHandle plan, const double* coul, int count)
+    {
         auto w = reinterpret_cast<cufftDoubleComplex*>(a.work);
         require_fft(cufftExecZ2Z(plan, w, w, CUFFT_FORWARD));
-        scale_fft<<<blocks(count), threads, 0, stream>>>(a.work, coul, a.g,
-                                                         count);
+        scale_fft<<<blocks(count), threads, 0, stream>>>(a.work, coul, a.g, count);
         require_fft(cufftExecZ2Z(plan, w, w, CUFFT_INVERSE));
     }
 
-    void fock() {
+    void fock()
+    {
         int n = a.n, k = a.nk, g = a.g, s = n * n;
         charge_density<<<blocks(g), threads, 0, stream>>>(a);
         convolve(jplan, a.cj, g);
-        for (int i = 0; i < k; i++) {
+        for (int i = 0; i < k; i++)
+        {
             weight_j<<<blocks(n * g), threads, 0, stream>>>(a, i);
-            gemm(CUBLAS_OP_C, CUBLAS_OP_N, g, a.ao + i * n * g, g, 0,
-                 a.weighted, g, 0, a.j + i * s, 1, a.volume / g);
+            gemm(CUBLAS_OP_C, CUBLAS_OP_N, g, a.ao + i * n * g, g, 0, a.weighted, g, 0, a.j + i * s, 1, a.volume / g);
         }
-        for (int l = 0; l < k; l++) {
+        for (int l = 0; l < k; l++)
+        {
             exchange_source<<<blocks(2 * n * g), threads, 0, stream>>>(a, l);
-            for (int i = 0; i < k; i++) {
+            for (int i = 0; i < k; i++)
+            {
                 phase_shift<<<blocks(g), threads, 0, stream>>>(a, i, l);
                 pair_products<<<blocks(s * g), threads, 0, stream>>>(a, i, l);
                 convolve(kplan, a.ck + (l * k + i) * g, s * g);
                 contract_pair<<<blocks(n * g), threads, 0, stream>>>(a);
                 for (int sp = 0; sp < 2; sp++)
-                    gemm(CUBLAS_OP_T, CUBLAS_OP_N, g, a.weighted + sp * n * g,
-                         g, 0, a.ao + i * n * g, g, 0, a.ex + (sp * k + i) * s,
-                         1, a.volume / g / k, l != 0);
+                    gemm(CUBLAS_OP_T, CUBLAS_OP_N, g, a.weighted + sp * n * g, g, 0, a.ao + i * n * g, g, 0,
+                         a.ex + (sp * k + i) * s, 1, a.volume / g / k, l != 0);
             }
         }
         assemble<<<blocks(2 * k * s), threads, 0, stream>>>(a);
         size_t capacity = bytes;
-        ATV_CUDA_CHECK(cub::DeviceReduce::Sum(scratch, capacity, a.terms, a.sum,
-                                              2 * k * s, stream));
+        ATV_CUDA_CHECK(cub::DeviceReduce::Sum(scratch, capacity, a.terms, a.sum, 2 * k * s, stream));
         save_population<<<blocks(2 * a.modes), threads, 0, stream>>>(a);
     }
 
-    void diagonalize(Z* f) {
+    void diagonalize(Z* f)
+    {
         int n = a.n, k = a.nk, s = n * n;
-        for (int sp = 0; sp < 2; sp++) {
+        for (int sp = 0; sp < 2; sp++)
+        {
             int off = sp * k * s;
-            gemm(CUBLAS_OP_N, CUBLAS_OP_N, n, f + (f == a.h ? 0 : off), n, s,
-                 a.x, n, s, a.tmp + off, k);
-            gemm(CUBLAS_OP_C, CUBLAS_OP_N, n, a.x, n, s, a.tmp + off, n, s,
-                 a.projected + off, k);
+            gemm(CUBLAS_OP_N, CUBLAS_OP_N, n, f + (f == a.h ? 0 : off), n, s, a.x, n, s, a.tmp + off, k);
+            gemm(CUBLAS_OP_C, CUBLAS_OP_N, n, a.x, n, s, a.tmp + off, n, s, a.projected + off, k);
         }
         jacobi<<<blocks(2 * k), threads, 0, stream>>>(a);
-        for (int sp = 0; sp < 2; sp++) {
+        for (int sp = 0; sp < 2; sp++)
+        {
             int off = sp * k * s;
-            gemm(CUBLAS_OP_N, CUBLAS_OP_N, n, a.x, n, s, a.vectors + off, n, s,
-                 a.coeff + off, k);
+            gemm(CUBLAS_OP_N, CUBLAS_OP_N, n, a.x, n, s, a.vectors + off, n, s, a.coeff + off, k);
         }
     }
-    void density() {
-        for (int sp = 0; sp < 2; sp++) {
+    void density()
+    {
+        for (int sp = 0; sp < 2; sp++)
+        {
             spectrum<<<blocks(a.modes), threads, 0, stream>>>(a, sp);
             size_t capacity = bytes;
-            ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
-                scratch, capacity, a.eps, a.sorted, a.valid, a.order, a.modes,
-                0, 64, stream));
+            ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(scratch, capacity, a.eps, a.sorted, a.valid, a.order,
+                                                           a.modes, 0, 64, stream));
             occupy<<<blocks(a.modes), threads, 0, stream>>>(a, sp, counts[sp]);
         }
         int n = a.n, s = n * n;
         mask_columns<<<blocks(2 * a.nk * s), threads, 0, stream>>>(a);
-        gemm(CUBLAS_OP_N, CUBLAS_OP_C, n, a.coeff, n, s, a.coeff, n, s, a.dm,
-             2 * a.nk);
+        gemm(CUBLAS_OP_N, CUBLAS_OP_C, n, a.coeff, n, s, a.coeff, n, s, a.dm, 2 * a.nk);
     }
 };
 
-class EnergyDelta final : public cuda::Criterion {
+class EnergyDelta final : public cuda::Criterion
+{
     double tol_;
 
   public:
@@ -414,29 +439,31 @@ class EnergyDelta final : public cuda::Criterion {
     bool contributes_to_convergence() const override { return true; }
     bool accepted = false;
     void enqueue(Engine& e) { check_energy<<<1, 1, 0, e.stream>>>(e.a, tol_); }
-    Verdict verdict(const cuda::LoopState&) override {
-        return accepted ? Verdict::Converged : Verdict::Continue;
-    }
+    Verdict verdict(const cuda::LoopState&) override { return accepted ? Verdict::Converged : Verdict::Continue; }
 };
 
-class Stage final : public cuda::Component {
+class Stage final : public cuda::Component
+{
     Engine*& engine_;
     Phase phase_;
     const char* name_;
     EnergyDelta& criterion_;
 
   public:
-    Stage(Engine*& engine, Phase phase, const char* name,
-          EnergyDelta& criterion)
-        : engine_(engine), phase_(phase), name_(name), criterion_(criterion) {}
+    Stage(Engine*& engine, Phase phase, const char* name, EnergyDelta& criterion)
+        : engine_(engine), phase_(phase), name_(name), criterion_(criterion)
+    {
+    }
     std::string name() const override { return name_; }
     bool graph_capturable() const override { return true; }
     Phase phase() const { return phase_; }
-    void launch(const cuda::LaunchContext& ctx) override {
+    void launch(const cuda::LaunchContext& ctx) override
+    {
         if (!ctx.at(phase_))
             return;
         auto& e = *engine_;
-        switch (phase_) {
+        switch (phase_)
+        {
         case Phase::fock:
             e.fock();
             break;
@@ -458,23 +485,23 @@ class Stage final : public cuda::Component {
 };
 } // namespace
 
-struct KuhfLoop {
+struct KuhfLoop
+{
     Engine* engine = nullptr;
     EnergyDelta criterion;
-    Stage stages[ATV::slot_count<Phase>()]{
-        {engine, Phase::fock, "kuhf_fock", criterion},
-        {engine, Phase::mix, "kuhf_mix", criterion},
-        {engine, Phase::diagonalize, "kuhf_diagonalize", criterion},
-        {engine, Phase::density, "kuhf_density", criterion},
-        {engine, Phase::check, "kuhf_check", criterion}};
+    Stage stages[ATV::slot_count<Phase>()]{{engine, Phase::fock, "kuhf_fock", criterion},
+                                           {engine, Phase::mix, "kuhf_mix", criterion},
+                                           {engine, Phase::diagonalize, "kuhf_diagonalize", criterion},
+                                           {engine, Phase::density, "kuhf_density", criterion},
+                                           {engine, Phase::check, "kuhf_check", criterion}};
     explicit KuhfLoop(double tol) : criterion(tol) {}
 };
 
-KUHF::KUHF(cpu::scf::BasisSet basis_in, std::array<int, 3> mesh, int alpha,
-           int beta, int charge_in, double tol_in, int cap)
-    : basis(basis_in), k_mesh(mesh), n_alpha(alpha), n_beta(beta),
-      charge(charge_in), tol(tol_in), max_iter(cap),
-      loop_(std::make_unique<KuhfLoop>(tol)) {
+KUHF::KUHF(cpu::scf::BasisSet basis_in, std::array<int, 3> mesh, int alpha, int beta, int charge_in, double tol_in,
+           int cap)
+    : basis(basis_in), k_mesh(mesh), n_alpha(alpha), n_beta(beta), charge(charge_in), tol(tol_in), max_iter(cap),
+      loop_(std::make_unique<KuhfLoop>(tol))
+{
     for (auto& stage : loop_->stages)
         on(stage.phase()).add_ref(stage);
     add_criterion_ref(loop_->criterion);
@@ -483,7 +510,8 @@ KUHF::KUHF(cpu::scf::BasisSet basis_in, std::array<int, 3> mesh, int alpha,
 KUHF::KUHF(KUHF&&) noexcept = default;
 KUHF::~KUHF() { release_backend_(); }
 
-void KUHF::release_backend_() {
+void KUHF::release_backend_()
+{
     if (loop_)
         loop_->engine = nullptr;
     if (!backend_)
@@ -494,32 +522,28 @@ void KUHF::release_backend_() {
     built_plugins_.clear();
 }
 
-void KUHF::solve(cpu::Frame& frame) {
+void KUHF::solve(cpu::Frame& frame)
+{
     if (!(tol > 0) || max_iter < 1)
-        throw std::runtime_error(
-            "KUHF: tol must be positive and max_iter >= 1");
+        throw std::runtime_error("KUHF: tol must be positive and max_iter >= 1");
     // A single replayable iteration has no per-step host admission or
     // polling. Recompile to include mounts made after construction.
     if (criteria_.size() != 1 || criteria_.front() != &loop_->criterion)
-        throw std::invalid_argument(
-            "KUHF: only kuhf_energy_delta can terminate the device loop");
+        throw std::invalid_argument("KUHF: only kuhf_energy_delta can terminate the device loop");
     build();
-    for (const auto& slot : plan().slots) {
+    for (const auto& slot : plan().slots)
+    {
         auto& stage = loop_->stages[slot.phase];
         for (const auto& op : slot.ops)
-            if (op.component != &stage || !op.component->graph_capturable()
-                || op.scheduling != Scheduling::blocking || op.frequency != 0
-                || op.frequency_phase != 0)
-                throw std::invalid_argument(
-                    "KUHF: unsupported device stage or schedule: "
-                    + op.component->name());
+            if (op.component != &stage || !op.component->graph_capturable() || op.scheduling != Scheduling::blocking ||
+                op.frequency != 0 || op.frequency_phase != 0)
+                throw std::invalid_argument("KUHF: unsupported device stage or schedule: " + op.component->name());
         if (slot.ops.size() != 1)
-            throw std::invalid_argument("KUHF: expected exactly one "
-                                        + stage.name());
+            throw std::invalid_argument("KUHF: expected exactly one " + stage.name());
     }
-    auto input = cpu::scf::internal::kuhf_assemble(frame, basis, k_mesh.data(),
-                                                   n_alpha, n_beta, charge);
-    try {
+    auto input = cpu::scf::internal::kuhf_assemble(frame, basis, k_mesh.data(), n_alpha, n_beta, charge);
+    try
+    {
         setup_pass(frame);
         auto& ctx = backend_->context();
         auto stream = static_cast<cudaStream_t>(ctx.stream);
@@ -528,15 +552,18 @@ void KUHF::solve(cpu::Frame& frame) {
         loop_->engine = &e;
         std::vector<int> masks(2 * e.a.modes);
         Result result{};
-        ATV_CUDA_CHECK(
-            cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
-        try {
-            for (const auto& slot : plan().slots) {
+        ATV_CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
+        try
+        {
+            for (const auto& slot : plan().slots)
+            {
                 cuda::LaunchContext lc{ctx, backend_->frame(), slot.phase, 0};
                 slot.ops.front().component->launch(lc);
             }
             ATV_CUDA_CHECK(cudaGetLastError());
-        } catch (...) {
+        }
+        catch (...)
+        {
             cudaStreamEndCapture(stream, &e.graph);
             throw;
         }
@@ -545,49 +572,47 @@ void KUHF::solve(cpu::Frame& frame) {
         ATV_CUDA_CHECK(cudaGraphUpload(e.exec, stream));
         for (int i = 0; i < max_iter; i++)
             ATV_CUDA_CHECK(cudaGraphLaunch(e.exec, stream));
-        ATV_CUDA_CHECK(cudaMemcpyAsync(&result, e.a.result, sizeof(result),
-                                       cudaMemcpyDeviceToHost, stream));
-        ATV_CUDA_CHECK(cudaMemcpyAsync(masks.data(), e.a.snapshot,
-                                       masks.size() * sizeof(int),
-                                       cudaMemcpyDeviceToHost, stream));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(&result, e.a.result, sizeof(result), cudaMemcpyDeviceToHost, stream));
+        ATV_CUDA_CHECK(
+            cudaMemcpyAsync(masks.data(), e.a.snapshot, masks.size() * sizeof(int), cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         if (result.failed)
-            throw std::runtime_error(
-                "KUHF: nonfinite energy or Hermitian eigensolver failure");
+            throw std::runtime_error("KUHF: nonfinite energy or Hermitian eigensolver failure");
         metrics_.energy = result.energy * units::kHartreeInEv;
         metrics_.energy_change = result.delta * units::kHartreeInEv;
         loop_->criterion.accepted = result.accepted;
         if (poll_criteria_(result.iteration - 1) != Verdict::Converged)
-            throw std::runtime_error("KUHF: SCF did not converge in "
-                                     + std::to_string(max_iter)
-                                     + " iterations");
+            throw std::runtime_error("KUHF: SCF did not converge in " + std::to_string(max_iter) + " iterations");
         energy_ha_ = result.energy;
         electronic_ha_ = result.electronic;
         iterations_ = result.iteration;
         occupations_ = std::move(masks);
-    } catch (...) {
+    }
+    catch (...)
+    {
         release_backend_();
         throw;
     }
     release_backend_();
 }
-void KUHF::calc_energy(const cpu::Frame& frame) {
-    auto scratch = units::needs_conversion(frame, "electronic")
-                       ? units::convert(frame, "electronic")
-                       : cpu::Frame(frame);
+void KUHF::calc_energy(const cpu::Frame& frame)
+{
+    auto scratch =
+        units::needs_conversion(frame, "electronic") ? units::convert(frame, "electronic") : cpu::Frame(frame);
     solve(scratch);
 }
-void KUHF::calc_energy(cpu::Frame& frame) {
-    if (units::needs_conversion(frame, "electronic")) {
-        units::evaluate_in(frame, "electronic",
-                           [&](cpu::Frame& native) { calc_energy(native); });
+void KUHF::calc_energy(cpu::Frame& frame)
+{
+    if (units::needs_conversion(frame, "electronic"))
+    {
+        units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) { calc_energy(native); });
         return;
     }
     solve(frame);
-    frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) =
-        energy_ha_ * units::kHartreeInEv;
+    frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) = energy_ha_ * units::kHartreeInEv;
 }
-cpu::scf::GradientResult KUHF::calc_forces(cpu::Frame&) {
+cpu::scf::GradientResult KUHF::calc_forces(cpu::Frame&)
+{
     throw std::runtime_error("KUHF: missing kernel kuhf_nuclear_forces");
 }
 } // namespace ATV::cuda::scf

@@ -12,22 +12,26 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/criterion.h"
 
-namespace ATV::cpu::semiempirical {
-namespace internal {
+namespace ATV::cpu::semiempirical
+{
+namespace internal
+{
 
 /// @brief One SCC stage. The body is the caller's physics for that phase.
-class SccStep : public cpu::Component {
+class SccStep : public cpu::Component
+{
   public:
-    SccStep(ATV::scc::Phase phase, std::string component_name,
-            std::function<void()> step)
-        : phase_(phase), name_(std::move(component_name)),
-          step_(std::move(step)) {}
+    SccStep(ATV::scc::Phase phase, std::string component_name, std::function<void()> step)
+        : phase_(phase), name_(std::move(component_name)), step_(std::move(step))
+    {
+    }
 
     std::string name() const override { return name_; }
 
     void set_step(std::function<void()> step) { step_ = std::move(step); }
 
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         if (!ctx.at(phase_))
             return;
         if (step_)
@@ -41,27 +45,28 @@ class SccStep : public cpu::Component {
 };
 
 /// @brief Charge-residual requirement. Does not recompute the residual.
-class SccResidual : public cpu::Criterion {
+class SccResidual : public cpu::Criterion
+{
   public:
-    SccResidual(const double& residual, const double& tol,
-                const double* energy_change = nullptr, double energy_tol = 0)
-        : residual_(residual), tol_(tol), energy_change_(energy_change),
-          energy_tol_(energy_tol) {}
+    SccResidual(const double& residual, const double& tol, const double* energy_change = nullptr, double energy_tol = 0)
+        : residual_(residual), tol_(tol), energy_change_(energy_change), energy_tol_(energy_tol)
+    {
+    }
 
     bool contributes_to_convergence() const override { return true; }
     std::string name() const override { return "scc_residual"; }
     void launch(const cpu::LaunchContext&) override {}
 
-    ATV::Verdict verdict(const cpu::LoopState&) override {
+    ATV::Verdict verdict(const cpu::LoopState&) override
+    {
         return accepts() ? ATV::Verdict::Converged : ATV::Verdict::Continue;
     }
 
-    bool accepts() const {
+    bool accepts() const
+    {
         if (!std::isfinite(residual_) || residual_ < 0.0)
-            throw std::runtime_error(
-                "SCC: invalid or unpublished charge residual");
-        return residual_ < tol_
-               && (!energy_change_ || *energy_change_ < energy_tol_);
+            throw std::runtime_error("SCC: invalid or unpublished charge residual");
+        return residual_ < tol_ && (!energy_change_ || *energy_change_ < energy_tol_);
     }
 
   private:

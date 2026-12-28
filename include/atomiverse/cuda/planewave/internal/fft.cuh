@@ -6,10 +6,14 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cufft.h>
 
-namespace ATV {
-namespace cuda {
-namespace pw {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace pw
+{
+namespace internal
+{
 
 /// @brief 3D FFT plans (cuFFT) for the plane-wave SCF grid.
 ///
@@ -24,7 +28,8 @@ namespace internal {
 /// stays resident on the GPU between transforms per the no-implicit-transfer
 /// rule. Double precision (D2Z / Z2D / Z2Z) matches the CPU `fftw_complex`
 /// scratch and the energy tolerances of the SCF.
-class FFTPlan3D {
+class FFTPlan3D
+{
     cufftHandle r2c_ = 0; ///< real → Hermitian complex (D2Z)
     cufftHandle c2r_ = 0; ///< Hermitian complex → real (Z2D)
     cufftHandle c2c_ = 0; ///< full complex → complex (Z2Z), fwd and bwd

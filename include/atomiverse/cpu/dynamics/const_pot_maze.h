@@ -25,22 +25,24 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Mass-zero constrained (SHAKE-like) constant-potential charges.
 ///
 /// Parameters are public members — no Config bag. Composes as a thin owner
 /// of `ConstPotBO` (elastance build, RHS, write-back are reused, never
 /// duplicated).
-class ConstPotMaZe : public cpu::Component {
+class ConstPotMaZe : public cpu::Component
+{
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     bool requires_full_frame() const override { return true; }
     /// @param eta Gaussian charge width \(\eta\) [1/Å] for electrode sites.
     explicit ConstPotMaZe(double eta);
@@ -56,7 +58,8 @@ class ConstPotMaZe : public cpu::Component {
     /// @brief Declares the mid-step charge rewrite (owned ConstPotBO writes).
     bool updates_owned_charges() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
     }
 

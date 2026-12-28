@@ -71,7 +71,8 @@
 using namespace ATV;
 using namespace atv_perf;
 
-namespace {
+namespace
+{
 
 using namespace atv_perf::liquid;
 constexpr double kDt = 0.002;
@@ -85,25 +86,21 @@ constexpr double kMolTemperature = 300.0; // [K]
 constexpr double kDOH = 0.9572, kDHH = 1.5139;
 constexpr double kCC = 1.529, kCH = 1.09, kHCC = 1.9321;
 
-std::array<double, 3> rotate(std::array<double, 3> v, double a, double b,
-                             double c) {
-    v = {v[0], std::cos(a) * v[1] - std::sin(a) * v[2],
-         std::sin(a) * v[1] + std::cos(a) * v[2]};
-    v = {std::cos(b) * v[0] + std::sin(b) * v[2], v[1],
-         -std::sin(b) * v[0] + std::cos(b) * v[2]};
-    return {std::cos(c) * v[0] - std::sin(c) * v[1],
-            std::sin(c) * v[0] + std::cos(c) * v[1], v[2]};
+std::array<double, 3> rotate(std::array<double, 3> v, double a, double b, double c)
+{
+    v = {v[0], std::cos(a) * v[1] - std::sin(a) * v[2], std::sin(a) * v[1] + std::cos(a) * v[2]};
+    v = {std::cos(b) * v[0] + std::sin(b) * v[2], v[1], -std::sin(b) * v[0] + std::cos(b) * v[2]};
+    return {std::cos(c) * v[0] - std::sin(c) * v[1], std::sin(c) * v[0] + std::cos(c) * v[1], v[2]};
 }
 
 /// Place `side`^3 copies of a rigid molecule (`body`, centre-of-mass frame)
 /// on a cubic lattice with jittered orientations and Maxwell velocities at
 /// 300 K; tags equal rows. The constraints project the velocities on the
 /// first step.
-cpu::Frame molecular_lattice(int side, double spacing,
-                             const std::vector<std::array<double, 3>>& body,
-                             const std::vector<double>& mass,
-                             const std::vector<int>& type,
-                             const std::vector<double>& charge, double tilt) {
+cpu::Frame molecular_lattice(int side, double spacing, const std::vector<std::array<double, 3>>& body,
+                             const std::vector<double>& mass, const std::vector<int>& type,
+                             const std::vector<double>& charge, double tilt)
+{
     const int per = static_cast<int>(body.size());
     const int n = side * side * side * per;
     const double L = side * spacing;
@@ -115,20 +112,17 @@ cpu::Frame molecular_lattice(int side, double spacing,
     int i = 0;
     for (int ix = 0; ix < side; ++ix)
         for (int iy = 0; iy < side; ++iy)
-            for (int iz = 0; iz < side; ++iz) {
+            for (int iz = 0; iz < side; ++iz)
+            {
                 const double a = u(rng), b = u(rng), c = u(rng);
-                const double com[3] = {(ix + 0.5) * spacing,
-                                       (iy + 0.5) * spacing,
-                                       (iz + 0.5) * spacing};
-                for (int s = 0; s < per; ++s, ++i) {
-                    const auto r =
-                        rotate(body[static_cast<std::size_t>(s)], a, b, c);
+                const double com[3] = {(ix + 0.5) * spacing, (iy + 0.5) * spacing, (iz + 0.5) * spacing};
+                for (int s = 0; s < per; ++s, ++i)
+                {
+                    const auto r = rotate(body[static_cast<std::size_t>(s)], a, b, c);
                     const double m = mass[static_cast<std::size_t>(s)];
                     const double sv =
-                        std::sqrt(kUnits.boltzmann_constant() * kMolTemperature
-                                  / (kUnits.kinetic_energy.scale() * m));
-                    const double v[3] = {normal(rng) * sv, normal(rng) * sv,
-                                         normal(rng) * sv};
+                        std::sqrt(kUnits.boltzmann_constant() * kMolTemperature / (kUnits.kinetic_energy.scale() * m));
+                    const double v[3] = {normal(rng) * sv, normal(rng) * sv, normal(rng) * sv};
                     f.span(kAtom_x)[i] = std::fmod(com[0] + r[0] + L, L);
                     f.span(kAtom_y)[i] = std::fmod(com[1] + r[1] + L, L);
                     f.span(kAtom_z)[i] = std::fmod(com[2] + r[2] + L, L);
@@ -138,14 +132,14 @@ cpu::Frame molecular_lattice(int side, double spacing,
                     f.span(kAtom_mass)[i] = m;
                     f.span(kAtom_type)[i] = type[static_cast<std::size_t>(s)];
                     f.span(kAtom_tag)[i] = i;
-                    f.span(kAtom_charge)[i] =
-                        charge[static_cast<std::size_t>(s)];
+                    f.span(kAtom_charge)[i] = charge[static_cast<std::size_t>(s)];
                     for (int d = 0; d < 3; ++d)
                         p[d] += m * v[d];
                     m_sum += m;
                 }
             }
-    for (int k = 0; k < n; ++k) {
+    for (int k = 0; k < n; ++k)
+    {
         f.span(kAtom_vx)[k] -= p[0] / m_sum;
         f.span(kAtom_vy)[k] -= p[1] / m_sum;
         f.span(kAtom_vz)[k] -= p[2] / m_sum;
@@ -158,14 +152,14 @@ cpu::Frame molecular_lattice(int side, double spacing,
 
 /// Rigid TIP3P water at ~1 g/cm³ (3.104 Å lattice); the O-H bonds and the
 /// H-O-H angle exist for the exclusions only.
-cpu::Frame make_water(int side) {
+cpu::Frame make_water(int side)
+{
     const double half = 0.5 * kDHH, h = std::sqrt(kDOH * kDOH - half * half);
     const double m_o = 15.9994, m_h = 1.008, yo = 2 * m_h * h / (m_o + 2 * m_h);
-    auto f = molecular_lattice(
-        side, 3.104,
-        {{0.0, yo, 0.0}, {-half, yo - h, 0.0}, {half, yo - h, 0.0}},
-        {m_o, m_h, m_h}, {0, 1, 1}, {-0.834, 0.417, 0.417}, 0.3);
-    for (int k = 0; k < f.nlocal() / 3; ++k) {
+    auto f = molecular_lattice(side, 3.104, {{0.0, yo, 0.0}, {-half, yo - h, 0.0}, {half, yo - h, 0.0}},
+                               {m_o, m_h, m_h}, {0, 1, 1}, {-0.834, 0.417, 0.417}, 0.3);
+    for (int k = 0; k < f.nlocal() / 3; ++k)
+    {
         f.add_bond(3 * k, 3 * k + 1, 0);
         f.add_bond(3 * k, 3 * k + 2, 0);
         f.add_angle(3 * k + 1, 3 * k, 3 * k + 2, 0);
@@ -175,37 +169,41 @@ cpu::Frame make_water(int side) {
 }
 
 /// Staggered OPLS-like ethane at the liquid density (4.5 Å lattice).
-cpu::Frame make_ethane(int side) {
+cpu::Frame make_ethane(int side)
+{
     const double tp = M_PI - kHCC;
     std::vector<std::array<double, 3>> body(8);
     body[0] = {-0.5 * kCC, 0.0, 0.0};
     body[1] = {0.5 * kCC, 0.0, 0.0};
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < 3; ++k)
+    {
         const double p1 = 2.0 * M_PI * k / 3.0, p2 = p1 + M_PI / 3.0;
-        body[2 + k] = {-0.5 * kCC - kCH * std::cos(tp),
-                       kCH * std::sin(tp) * std::cos(p1),
+        body[2 + k] = {-0.5 * kCC - kCH * std::cos(tp), kCH * std::sin(tp) * std::cos(p1),
                        kCH * std::sin(tp) * std::sin(p1)};
-        body[5 + k] = {0.5 * kCC + kCH * std::cos(tp),
-                       kCH * std::sin(tp) * std::cos(p2),
+        body[5 + k] = {0.5 * kCC + kCH * std::cos(tp), kCH * std::sin(tp) * std::cos(p2),
                        kCH * std::sin(tp) * std::sin(p2)};
     }
     std::vector<double> mass(8, 1.008), charge(8, 0.06);
     std::vector<int> type(8, 1);
-    for (int c = 0; c < 2; ++c) {
+    for (int c = 0; c < 2; ++c)
+    {
         mass[static_cast<std::size_t>(c)] = 12.011;
         charge[static_cast<std::size_t>(c)] = -0.18;
         type[static_cast<std::size_t>(c)] = 0;
     }
     auto f = molecular_lattice(side, 4.5, body, mass, type, charge, M_PI);
-    for (int m = 0; m < f.nlocal() / 8; ++m) {
+    for (int m = 0; m < f.nlocal() / 8; ++m)
+    {
         const int b = 8 * m;
         f.add_bond(b, b + 1, 0);
-        for (int h = 0; h < 3; ++h) {
+        for (int h = 0; h < 3; ++h)
+        {
             f.add_bond(b, b + 2 + h, 1);
             f.add_bond(b + 1, b + 5 + h, 1);
             f.add_angle(b + 2 + h, b, b + 1, 0);
             f.add_angle(b + 5 + h, b + 1, b, 0);
-            for (int g = h + 1; g < 3; ++g) {
+            for (int g = h + 1; g < 3; ++g)
+            {
                 f.add_angle(b + 2 + h, b, b + 2 + g, 1);
                 f.add_angle(b + 5 + h, b + 1, b + 5 + g, 1);
             }
@@ -217,19 +215,19 @@ cpu::Frame make_ethane(int side) {
     return f;
 }
 
-void write_state(std::ostream& out, const cpu::Frame& f, int rebuilds) {
-    out << std::hexfloat << "energy " << f.meta.get(kEnergy) << "\nkinetic "
-        << f.meta.get(kKinetic) << "\nrebuilds " << std::dec << rebuilds
-        << std::hexfloat << '\n';
+void write_state(std::ostream& out, const cpu::Frame& f, int rebuilds)
+{
+    out << std::hexfloat << "energy " << f.meta.get(kEnergy) << "\nkinetic " << f.meta.get(kKinetic) << "\nrebuilds "
+        << std::dec << rebuilds << std::hexfloat << '\n';
     for (int i = 0; i < f.nlocal(); ++i)
-        out << f.span(kAtom_x)[i] << ' ' << f.span(kAtom_y)[i] << ' '
-            << f.span(kAtom_z)[i] << ' ' << f.span(kAtom_vx)[i] << ' '
-            << f.span(kAtom_vy)[i] << ' ' << f.span(kAtom_vz)[i] << '\n';
+        out << f.span(kAtom_x)[i] << ' ' << f.span(kAtom_y)[i] << ' ' << f.span(kAtom_z)[i] << ' '
+            << f.span(kAtom_vx)[i] << ' ' << f.span(kAtom_vy)[i] << ' ' << f.span(kAtom_vz)[i] << '\n';
 }
 
 /// Force-field classes of one backend, so the MD driver and both twins of
 /// the initial-energy check are assembled by the same code.
-struct CpuFF {
+struct CpuFF
+{
     using NeighborList = cpu::md::NeighborList<>;
     using PairLJCut = cpu::PairLJCut;
     using PairLJCutCoulLong = cpu::PairLJCutCoulLong;
@@ -238,7 +236,8 @@ struct CpuFF {
     using AngleHarmonic = cpu::AngleHarmonic;
     using DihedralFourier = cpu::DihedralFourier;
 };
-struct CudaFF {
+struct CudaFF
+{
     using NeighborList = cuda::NeighborList;
     using PairLJCut = cuda::PairLJCut;
     using PairLJCutCoulLong = cuda::PairLJCutCoulLong;
@@ -248,9 +247,16 @@ struct CudaFF {
     using DihedralFourier = cuda::DihedralFourier;
 };
 
-enum class System { liquid, ions, water, ethane };
+enum class System
+{
+    liquid,
+    ions,
+    water,
+    ethane
+};
 
-System system_of(std::string_view v) {
+System system_of(std::string_view v)
+{
     if (v == "water-settle")
         return System::water;
     if (v == "ethane-rattle")
@@ -260,13 +266,13 @@ System system_of(std::string_view v) {
     return System::liquid;
 }
 
-double cutoff_of(System s) {
-    return s == System::water || s == System::ethane ? kMolCutoff : kCutoff;
-}
+double cutoff_of(System s) { return s == System::water || s == System::ethane ? kMolCutoff : kCutoff; }
 
 /// Edge of the cubic box make_system(s, side) builds [Å].
-double box_length(System s, int side) {
-    switch (s) {
+double box_length(System s, int side)
+{
+    switch (s)
+    {
     case System::water:
         return side * 3.104;
     case System::ethane:
@@ -281,16 +287,18 @@ double box_length(System s, int side) {
 /// The minimum-image convention needs a box of at least twice the cutoff; a
 /// smaller --size is not a smaller benchmark but a different model (an atom
 /// meets its own images), so it is refused rather than timed.
-void require_minimum_image(System s, int side) {
+void require_minimum_image(System s, int side)
+{
     const double box = box_length(s, side), need = 2.0 * cutoff_of(s);
     if (side < 1 || box < need)
-        throw UsageError(
-            "--size " + std::to_string(side) + ": box " + std::to_string(box)
-            + " Å is below twice the cutoff (" + std::to_string(need) + " Å)");
+        throw UsageError("--size " + std::to_string(side) + ": box " + std::to_string(box) +
+                         " Å is below twice the cutoff (" + std::to_string(need) + " Å)");
 }
 
-cpu::Frame make_system(System s, int side) {
-    switch (s) {
+cpu::Frame make_system(System s, int side)
+{
+    switch (s)
+    {
     case System::water:
         return make_water(side);
     case System::ethane:
@@ -306,36 +314,30 @@ cpu::Frame make_system(System s, int side) {
 /// Mount the variant's force field (pair, PME, bonded) on @p d; PME goes
 /// to @p kspace_phase.
 template <class FF, class D, class P>
-void add_force_field(D& d, System s, P kspace_phase) {
-    switch (s) {
+void add_force_field(D& d, System s, P kspace_phase)
+{
+    switch (s)
+    {
     case System::liquid:
         d.set_evaluator(typename FF::PairLJCut{kEps, kSigma, kCutoff});
         return;
     case System::ions: {
         constexpr double alpha = 0.3;
-        d.set_evaluator(typename FF::PairLJCutCoulLong{
-            {{0, 0, kEps, kSigma}}, alpha, kCutoff});
+        d.set_evaluator(typename FF::PairLJCutCoulLong{{{0, 0, kEps, kSigma}}, alpha, kCutoff});
         d.on(kspace_phase).add(typename FF::KSpacePME{alpha, 1.0, 5}, 100);
         return;
     }
     case System::water:
         d.set_evaluator(typename FF::PairLJCutCoulLong{
-            {{0, 0, 0.00660, 3.1507}, {1, 1, 0.0, 1.0}, {0, 1, 0.0, 1.0}},
-            kMolAlpha,
-            kMolCutoff});
+            {{0, 0, 0.00660, 3.1507}, {1, 1, 0.0, 1.0}, {0, 1, 0.0, 1.0}}, kMolAlpha, kMolCutoff});
         d.on(kspace_phase).add(typename FF::KSpacePME{kMolAlpha, 1.0, 5}, 100);
         return;
     case System::ethane:
-        d.set_evaluator(
-            typename FF::PairLJCutCoulLong{{{0, 0, 0.002862, 3.5},
-                                            {1, 1, 0.001301, 2.5},
-                                            {0, 1, 0.001930, 2.958}},
-                                           kMolAlpha,
-                                           kMolCutoff});
+        d.set_evaluator(typename FF::PairLJCutCoulLong{
+            {{0, 0, 0.002862, 3.5}, {1, 1, 0.001301, 2.5}, {0, 1, 0.001930, 2.958}}, kMolAlpha, kMolCutoff});
         d.on(kspace_phase).add(typename FF::KSpacePME{kMolAlpha, 1.0, 5}, 100);
         d.set_evaluator(typename FF::BondHarmonic{{11.62, 14.74}, {kCC, kCH}});
-        d.set_evaluator(
-            typename FF::AngleHarmonic{{1.626, 1.431}, {kHCC, 1.8814}});
+        d.set_evaluator(typename FF::AngleHarmonic{{1.626, 1.431}, {kHCC, 1.8814}});
         d.set_evaluator(typename FF::DihedralFourier{{{{0.0065, 3, 0.0}}}});
         return;
     }
@@ -343,7 +345,8 @@ void add_force_field(D& d, System s, P kspace_phase) {
 
 /// Potential energy [eV] of @p frame under the variant's force field.
 template <class FF, class Eval>
-double single_point(System s, cpu::Frame frame) {
+double single_point(System s, cpu::Frame frame)
+{
     Eval eval;
     eval.set_units("metal");
     eval.set_neighbor(typename FF::NeighborList{cutoff_of(s)});
@@ -357,11 +360,11 @@ ATV_PERF_CASE(s, {"md.residency",
                   Backend::cuda,
                   Scope::steady_loop,
                   "steady-state CUDA MD steps (LJ, PME, constrained liquids)",
-                  {"lj-nve", "lj-nh", "lj-npt", "lj-langevin", "lj-brownian",
-                   "lj-deform", "lj-nvelimit", "lj-sllod", "ion-pme",
-                   "water-settle", "ethane-rattle"},
+                  {"lj-nve", "lj-nh", "lj-npt", "lj-langevin", "lj-brownian", "lj-deform", "lj-nvelimit", "lj-sllod",
+                   "ion-pme", "water-settle", "ethane-rattle"},
                   0.03,
-                  2e-5}) {
+                  2e-5})
+{
     const std::string name(s.variant());
     const int side = s.size(16);
     const BigInt steps = s.steps(400);
@@ -372,11 +375,9 @@ ATV_PERF_CASE(s, {"md.residency",
 
     const double e_cpu = single_point<CpuFF, cpu::Evaluate>(sys, frame);
     const double e_cuda = single_point<CudaFF, cuda::Evaluate>(sys, frame);
-    s.check_cpu_twin(
-        "initial_potential_energy", e_cuda, e_cpu, 0.0, twin::energy_rtol(),
-        "eV",
-        "same force field, cutoff, PME grid and order on cpu::Evaluate; "
-        "differs by summation order (FP64) or float accumulation");
+    s.check_cpu_twin("initial_potential_energy", e_cuda, e_cpu, 0.0, twin::energy_rtol(), "eV",
+                     "same force field, cutoff, PME grid and order on cpu::Evaluate; "
+                     "differs by summation order (FP64) or float accumulation");
 
     // The default reserve measures the initial list: the ordered water
     // lattice packs its clusters tightly, and the melted liquid needs ~6
@@ -390,41 +391,50 @@ ATV_PERF_CASE(s, {"md.residency",
     sim.set_units("metal");
     sim.set_neighbor_ref(neighbor);
     add_force_field<CudaFF>(sim, sys, md::Phase::force);
-    if (sys == System::water || sys == System::ethane) {
+    if (sys == System::water || sys == System::ethane)
+    {
         const double dt = 0.002; // ps
         sim.set_integrator(cuda::md::VelocityVerlet{dt});
-        if (sys == System::water) {
+        if (sys == System::water)
+        {
             cuda::md::FixSettle settle{dt, kDOH, kDHH};
             for (int k = 0; k < frame.nlocal() / 3; ++k)
                 settle.add_water(3 * k, 3 * k + 1, 3 * k + 2);
             sim.set_observer(std::move(settle));
-        } else {
+        }
+        else
+        {
             cuda::md::FixRattle rattle{dt};
             rattle.constrain_bond(1, kCH);
             sim.set_observer(std::move(rattle));
         }
-    } else if (name == "lj-npt") {
-        sim.set_integrator(cuda::md::NoseHooverNH{kTemperature, 100 * kDt,
-                                                  kPressure, 1000 * kDt, kDt});
-    } else if (name == "lj-brownian") {
+    }
+    else if (name == "lj-npt")
+    {
+        sim.set_integrator(cuda::md::NoseHooverNH{kTemperature, 100 * kDt, kPressure, 1000 * kDt, kDt});
+    }
+    else if (name == "lj-brownian")
+    {
         sim.set_integrator(cuda::md::Brownian{kDt, 1.0, kTemperature, 5});
-    } else if (name == "lj-nvelimit") {
+    }
+    else if (name == "lj-nvelimit")
+    {
         sim.set_integrator(cuda::md::NVELimit{kDt, 0.05});
-    } else if (name == "lj-sllod") {
-        sim.set_integrator(cuda::md::NvtSllod{kTemperature, 100 * kDt, kDt,
-                                              1e-3, md::kFlowXY, 3});
-    } else {
+    }
+    else if (name == "lj-sllod")
+    {
+        sim.set_integrator(cuda::md::NvtSllod{kTemperature, 100 * kDt, kDt, 1e-3, md::kFlowXY, 3});
+    }
+    else
+    {
         sim.set_integrator(cuda::md::VelocityVerlet{kDt});
     }
     if (name == "lj-nh")
         sim.set_thermostat(cuda::md::NoseHoover{kTemperature, 100 * kDt, kDt});
     if (name == "lj-langevin")
-        sim.set_thermostat(cuda::md::FixLangevin{kTemperature, kTemperature,
-                                                 100 * kDt, kDt, 5u});
+        sim.set_thermostat(cuda::md::FixLangevin{kTemperature, kTemperature, 100 * kDt, kDt, 5u});
     if (name == "lj-deform")
-        sim.on(md::Phase::initial_integrate)
-            .add(cuda::md::Deform{cuda::md::Deform::Mode::erate, 1e-4, kDt, 0},
-                 200);
+        sim.on(md::Phase::initial_integrate).add(cuda::md::Deform{cuda::md::Deform::Mode::erate, 1e-4, kDt, 0}, 200);
     sim.build();
     s.instrument(sim);
 
@@ -432,68 +442,67 @@ ATV_PERF_CASE(s, {"md.residency",
     s.warmup([&] { sim.run(frame, kWarmSteps); });
     const double e0 = frame.meta.get(kEnergy) + frame.meta.get(kKinetic);
     const int rebuilds0 = neighbor.rebuild_count();
-    s.measure(static_cast<double>(steps), "step",
-              [&] { sim.run(frame, steps); });
+    s.measure(static_cast<double>(steps), "step", [&] { sim.run(frame, steps); });
     s.attach(sim);
-    s.metric("neighbor_rebuilds", neighbor.rebuild_count() - rebuilds0,
-             "count");
+    s.metric("neighbor_rebuilds", neighbor.rebuild_count() - rebuilds0, "count");
     s.metric("atoms", frame.nlocal(), "count");
-    if (name == "lj-nve") {
+    if (name == "lj-nve")
+    {
         const double t_ps = static_cast<double>(s.repeats() * steps) * kDt;
         const double e1 = frame.meta.get(kEnergy) + frame.meta.get(kKinetic);
-        s.check_invariant("nve_drift", (e1 - e0) / (frame.nlocal() * t_ps),
-                          1e-4, "eV/atom/ps",
+        s.check_invariant("nve_drift", (e1 - e0) / (frame.nlocal() * t_ps), 1e-4, "eV/atom/ps",
                           "velocity Verlet at 2 fs on a truncated LJ liquid "
                           "conserves E_pot + E_kin to a bounded random walk; a "
                           "broken force/integrator pair drifts orders above");
     }
-    s.artifact("final_state", [&](std::ostream& out) {
-        write_state(out, frame, neighbor.rebuild_count());
-    });
+    s.artifact("final_state", [&](std::ostream& out) { write_state(out, frame, neighbor.rebuild_count()); });
 }
 
 // Count active force phases, including setup and accepted or rejected trials.
 // The launch count alone also includes predicated-off trial slots.
-__global__ void count_force(BigInt* calls, const int* enabled) {
+__global__ void count_force(BigInt* calls, const int* enabled)
+{
     if (!enabled || *enabled)
         ++*calls;
 }
 
-class ForceProbe final : public cuda::Component,
-                         public cuda::minimizer::internal::PredicatedForce {
+class ForceProbe final : public cuda::Component, public cuda::minimizer::internal::PredicatedForce
+{
     BigInt* device_ = nullptr;
 
   public:
     BigInt calls = 0;
     std::string name() const override { return "force_probe"; }
-    void build(const cuda::BuildContext&) override {
+    void build(const cuda::BuildContext&) override
+    {
         ATV_CUDA_CHECK(cuda::device_malloc(&device_, sizeof(BigInt)));
         ATV_CUDA_CHECK(cudaMemset(device_, 0, sizeof(BigInt)));
     }
-    void launch(const cuda::LaunchContext& ctx) override {
+    void launch(const cuda::LaunchContext& ctx) override
+    {
         if (!ctx.initializing_forces && !ctx.runtime.opt.batch)
             throw std::logic_error("L-BFGS benchmark requires device policies");
-        count_force<<<1, 1, 0, static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
-            device_, ctx.runtime.opt.enabled);
+        count_force<<<1, 1, 0, static_cast<cudaStream_t>(ctx.runtime.stream)>>>(device_, ctx.runtime.opt.enabled);
     }
-    void on_retrieve(const cuda::BuildContext&) override {
-        ATV_CUDA_CHECK(cudaMemcpy(&calls, device_, sizeof(BigInt),
-                                  cudaMemcpyDeviceToHost));
+    void on_retrieve(const cuda::BuildContext&) override
+    {
+        ATV_CUDA_CHECK(cudaMemcpy(&calls, device_, sizeof(BigInt), cudaMemcpyDeviceToHost));
     }
-    void destroy(const cuda::DestroyContext&) override {
+    void destroy(const cuda::DestroyContext&) override
+    {
         cudaFree(device_);
         device_ = nullptr;
     }
 };
 
-ATV_PERF_CASE(s,
-              {"minimize.lbfgs",
-               Backend::cuda,
-               Scope::difference,
-               "CUDA L-BFGS iterations (forces included), long minus short run",
-               {"lbfgs", "lbfgs-ls"},
-               0.03,
-               2e-5}) {
+ATV_PERF_CASE(s, {"minimize.lbfgs",
+                  Backend::cuda,
+                  Scope::difference,
+                  "CUDA L-BFGS iterations (forces included), long minus short run",
+                  {"lbfgs", "lbfgs-ls"},
+                  0.03,
+                  2e-5})
+{
     const int side = s.size(16);
     const bool line_search = s.variant() == "lbfgs-ls";
     require_minimum_image(System::liquid, side);
@@ -519,8 +528,7 @@ ATV_PERF_CASE(s,
     auto max_force = [](const cpu::Frame& f) {
         double m = 0;
         for (int i = 0; i < f.nlocal(); ++i)
-            m = std::max({m, std::abs(double(f.span(kAtom_fx)[i])),
-                          std::abs(double(f.span(kAtom_fy)[i])),
+            m = std::max({m, std::abs(double(f.span(kAtom_fx)[i])), std::abs(double(f.span(kAtom_fy)[i])),
                           std::abs(double(f.span(kAtom_fz)[i]))});
         return m;
     };
@@ -539,22 +547,17 @@ ATV_PERF_CASE(s,
     const cpu::Frame at_end = evaluated(last);
     const double e_start = at_start.meta.get(kEnergy);
     const double e_cpu = at_end.meta.get(kEnergy);
-    s.check_cpu_twin("final_potential_energy", last.meta.get(kEnergy), e_cpu,
-                     0.0, twin::energy_rtol(), "eV",
+    s.check_cpu_twin("final_potential_energy", last.meta.get(kEnergy), e_cpu, 0.0, twin::energy_rtol(), "eV",
                      "cpu::Evaluate at the positions the CUDA minimizer "
                      "committed: its reported energy is that geometry's; "
                      "summation order (FP64) or float arithmetic apart");
-    s.check_invariant("energy_increase", std::max(0.0, e_cpu - e_start), 0.0,
-                      "eV",
+    s.check_invariant("energy_increase", std::max(0.0, e_cpu - e_start), 0.0, "eV",
                       "L-BFGS descends from the displaced lattice: a final "
                       "energy above the start is a broken step");
-    s.check_invariant(
-        "max_force_ratio",
-        std::max(0.0, max_force(at_end) / max_force(at_start) - 0.5), 0.0,
-        "fraction",
-        "200 + --steps L-BFGS iterations from a 0.4 A "
-        "displacement leave the largest force well below half "
-        "its start; a stalled optimizer does not");
+    s.check_invariant("max_force_ratio", std::max(0.0, max_force(at_end) / max_force(at_start) - 0.5), 0.0, "fraction",
+                      "200 + --steps L-BFGS iterations from a 0.4 A "
+                      "displacement leave the largest force well below half "
+                      "its start; a stalled optimizer does not");
 }
 
 } // namespace

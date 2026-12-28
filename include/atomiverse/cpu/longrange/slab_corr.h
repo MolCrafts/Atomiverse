@@ -13,8 +13,10 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/units.h"
 
-namespace ATV {
-namespace longrange {
+namespace ATV
+{
+namespace longrange
+{
 
 /// @brief Yeh–Berkowitz energy for the global dipole (and optional net Q).
 /// @param mz      Global dipole \(M_z = \sum q_i z_i\) [e·Å].
@@ -24,15 +26,12 @@ namespace longrange {
 /// @param zprd_slab Extended z period \(L_z f\) [Å].
 /// @param qqrd2e The run's Coulomb constant.
 /// @return \(E_{\mathrm{slab}}\) [energy] (`qqrd2e` times the geometric sum).
-inline double slab_corr_energy(double mz, double q_total, double mz_r2,
-                               double volume, double zprd_slab, double qqrd2e) {
+inline double slab_corr_energy(double mz, double q_total, double mz_r2, double volume, double zprd_slab, double qqrd2e)
+{
     const double ke = qqrd2e;
     const double two_pi = 2.0 * ATV::units::pi;
     // e_slabcorr = 2π (Mz² − Q·Σ q z² − Q² Lz'²/12) / V'
-    const double raw = two_pi
-                       * (mz * mz - q_total * mz_r2
-                          - q_total * q_total * zprd_slab * zprd_slab / 12.0)
-                       / volume;
+    const double raw = two_pi * (mz * mz - q_total * mz_r2 - q_total * q_total * zprd_slab * zprd_slab / 12.0) / volume;
     return ke * raw;
 }
 
@@ -45,12 +44,13 @@ inline double slab_corr_energy(double mz, double q_total, double mz_r2,
 /// @param volume  Extended k-space volume [Å³].
 /// @param qqrd2e The run's Coulomb constant.
 /// @param[in,out] fz Force z accumulators [force], length @p n.
-inline void slab_corr_add_forces(const StorageReal* q, const StorageReal* z,
-                                 int n, double mz, double q_total,
-                                 double volume, double qqrd2e, AccReal* fz) {
+inline void slab_corr_add_forces(const StorageReal* q, const StorageReal* z, int n, double mz, double q_total,
+                                 double volume, double qqrd2e, AccReal* fz)
+{
     // ffact = ke * (−4π / V');  Fz_i += ffact * q_i * (Mz − Q z_i)
     const double ffact = qqrd2e * (-4.0 * ATV::units::pi / volume);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const double qi = static_cast<double>(q[i]);
         if (qi == 0.0)
             continue;
@@ -59,13 +59,14 @@ inline void slab_corr_add_forces(const StorageReal* q, const StorageReal* z,
 }
 
 /// @brief Accumulate local \(M_z\), \(Q\), and \(\sum q z^2\) over @p n atoms.
-inline void slab_dipole_partial(const StorageReal* q, const StorageReal* z,
-                                int n, double& mz, double& q_sum,
-                                double& mz_r2) {
+inline void slab_dipole_partial(const StorageReal* q, const StorageReal* z, int n, double& mz, double& q_sum,
+                                double& mz_r2)
+{
     mz = 0.0;
     q_sum = 0.0;
     mz_r2 = 0.0;
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const double qi = static_cast<double>(q[i]);
         const double zi = static_cast<double>(z[i]);
         mz += qi * zi;

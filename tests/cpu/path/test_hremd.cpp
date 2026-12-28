@@ -3,7 +3,8 @@
 
 using namespace ATV;
 
-TEST(HRemd, RunRejectsNonPositiveThermostatTau) {
+TEST(HRemd, RunRejectsNonPositiveThermostatTau)
+{
     cpu::Frame f(2);
     f.span(kAtom_mass)[0] = f.span(kAtom_mass)[1] = 39.948;
     cpu::path::HRemd h({0., 1.});

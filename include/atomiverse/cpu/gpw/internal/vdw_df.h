@@ -23,12 +23,16 @@
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief Result of a vdW-DF / vdW-DF2 nonlocal evaluation.
-struct VdwDfResult {
+struct VdwDfResult
+{
     double energy = 0.0; ///< E_c^{nl} [Hartree].
     /// Local KS potential V_nl [Hartree] on the grid (empty if energy-only).
     std::vector<double> v_r;
@@ -46,8 +50,7 @@ constexpr double kVdwDfQCut = 5.0;
 /// @param rho   Total density [e/Bohr³], length N.
 /// @param sigma |∇ρ|² [e²/Bohr⁸], length N.
 /// @param q0    Output q₀ [1/Bohr], length N (resized).
-void vdw_df_q0(const std::vector<double>& rho, const std::vector<double>& sigma,
-               std::vector<double>& q0);
+void vdw_df_q0(const std::vector<double>& rho, const std::vector<double>& sigma, std::vector<double>& q0);
 
 /// @brief Compute q₀(ρ, σ) with explicit Z_ab (DF1 or DF2).
 ///
@@ -55,8 +58,7 @@ void vdw_df_q0(const std::vector<double>& rho, const std::vector<double>& sigma,
 /// @param sigma |∇ρ|² [e²/Bohr⁸], length N.
 /// @param q0    Output q₀ [1/Bohr], length N (resized).
 /// @param zab   Gradient-correction prefactor (kVdwDf1Zab or kVdwDf2Zab).
-void vdw_df_q0(const std::vector<double>& rho, const std::vector<double>& sigma,
-               std::vector<double>& q0, double zab);
+void vdw_df_q0(const std::vector<double>& rho, const std::vector<double>& sigma, std::vector<double>& q0, double zab);
 
 /// @brief Nonlocal vdW-DF (DRSLL / DF1) energy (+ optional potential).
 ///
@@ -65,10 +67,8 @@ void vdw_df_q0(const std::vector<double>& rho, const std::vector<double>& sigma,
 /// @param grad_rho   Physical Cartesian ∇ρ on the grid [e/Bohr⁴].
 /// @param potential  If true, fill `VdwDfResult::v_r` (SC KS potential).
 /// @return E_c^{nl} [Hartree] and optional V_nl.
-VdwDfResult vdw_df_drsll(const UniformGrid& grid,
-                         const std::vector<double>& rho,
-                         const std::array<std::vector<double>, 3>& grad_rho,
-                         bool potential = false);
+VdwDfResult vdw_df_drsll(const UniformGrid& grid, const std::vector<double>& rho,
+                         const std::array<std::vector<double>, 3>& grad_rho, bool potential = false);
 
 /// @brief Nonlocal vdW-DF2 (LMKLL / DF2) energy (+ optional potential).
 ///
@@ -79,13 +79,12 @@ VdwDfResult vdw_df_drsll(const UniformGrid& grid,
 /// @param grad_rho   Physical Cartesian ∇ρ on the grid [e/Bohr⁴].
 /// @param potential  If true, fill `VdwDfResult::v_r`.
 /// @return E_c^{nl} [Hartree] and optional V_nl.
-VdwDfResult vdw_df_lmkll(const UniformGrid& grid,
-                         const std::vector<double>& rho,
-                         const std::array<std::vector<double>, 3>& grad_rho,
-                         bool potential = false);
+VdwDfResult vdw_df_lmkll(const UniformGrid& grid, const std::vector<double>& rho,
+                         const std::array<std::vector<double>, 3>& grad_rho, bool potential = false);
 
 /// @brief Result of a nonlocal vdW evaluation on a uniform grid.
-struct NonlocalVdwOnGrid {
+struct NonlocalVdwOnGrid
+{
     double energy = 0.0;     ///< E_c^{nl} [Hartree].
     std::vector<double> v_r; ///< V_nl [Hartree] (empty if !potential).
 };
@@ -102,10 +101,8 @@ struct NonlocalVdwOnGrid {
 /// @param rvv10      rVV10.
 /// @param potential  If true, fill `v_r`.
 /// @return Energy [Ha] and optional real-space potential.
-NonlocalVdwOnGrid nonlocal_vdw_on_grid(const UniformGrid& grid,
-                                       const std::vector<double>& rho,
-                                       bool vdw_df, bool vdw_df2, bool rvv10,
-                                       bool potential);
+NonlocalVdwOnGrid nonlocal_vdw_on_grid(const UniformGrid& grid, const std::vector<double>& rho, bool vdw_df,
+                                       bool vdw_df2, bool rvv10, bool potential);
 
 } // namespace gpw
 } // namespace cpu

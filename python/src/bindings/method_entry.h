@@ -17,7 +17,8 @@
 #include <nanobind/nanobind.h>
 
 /// @brief Refuse a solve that the MPI launcher cannot dispatch.
-inline void require_no_launcher() {
+inline void require_no_launcher()
+{
     if (ATV::cpu::task::LauncherGate{}.active())
         throw std::runtime_error("this method has no MPI single-point task "
                                  "payload; run without the launcher");
@@ -27,11 +28,11 @@ inline void require_no_launcher() {
 ///        values, and a Frame without force columns gets none.
 /// @param work Evaluated Frame; loses the force columns `frame` lacks.
 /// @param frame Borrowed molpy.Frame the geometry came from.
-inline void publish_energy(ATV::cpu::Frame& work, molrs::FrameRef& frame) {
+inline void publish_energy(ATV::cpu::Frame& work, molrs::FrameRef& frame)
+{
     const auto columns = molrs::frame_block_columns(frame, "atoms");
     for (const char* key : {"fx", "fy", "fz"})
-        if (std::none_of(columns.begin(), columns.end(),
-                         [&](const auto& name) { return name == key; }))
+        if (std::none_of(columns.begin(), columns.end(), [&](const auto& name) { return name == key; }))
             work.block("atoms").erase(key);
     ATV::cpu::to_molpy(work, frame);
 }
@@ -40,7 +41,8 @@ inline void publish_energy(ATV::cpu::Frame& work, molrs::FrameRef& frame) {
 /// @param method Borrowed method; its `last_*()` accessors are populated.
 /// @param frame_obj A `molpy.Frame`, unchanged when the evaluation fails.
 template <class Method>
-void method_energy(Method& method, nb::object frame_obj) {
+void method_energy(Method& method, nb::object frame_obj)
+{
     require_no_launcher();
     auto frame = borrow_molpy_frame(frame_obj);
     auto work = ATV::cpu::from_molpy(*frame);
@@ -56,7 +58,8 @@ void method_energy(Method& method, nb::object frame_obj) {
 /// @param method Borrowed method; its `last_*()` accessors are populated.
 /// @param frame_obj A `molpy.Frame`, unchanged when the evaluation fails.
 template <class Method>
-ForceArray method_forces(Method& method, nb::object frame_obj) {
+ForceArray method_forces(Method& method, nb::object frame_obj)
+{
     auto frame = borrow_molpy_frame(frame_obj);
     auto work = ATV::cpu::from_molpy(*frame);
     {
@@ -66,7 +69,8 @@ ForceArray method_forces(Method& method, nb::object frame_obj) {
     const int n = work.nlocal();
     std::vector<double> flat(static_cast<std::size_t>(3 * n));
     int axis = 0;
-    for (auto key : {ATV::kAtom_fx, ATV::kAtom_fy, ATV::kAtom_fz}) {
+    for (auto key : {ATV::kAtom_fx, ATV::kAtom_fy, ATV::kAtom_fz})
+    {
         const auto* column = work.span(key).data();
         for (int i = 0; i < n; ++i)
             flat[static_cast<std::size_t>(3 * i + axis)] = column[i];
@@ -78,7 +82,8 @@ ForceArray method_forces(Method& method, nb::object frame_obj) {
 
 /// @brief `method_forces` for a method without an MPI task payload.
 template <class Method>
-ForceArray local_forces(Method& method, nb::object frame_obj) {
+ForceArray local_forces(Method& method, nb::object frame_obj)
+{
     require_no_launcher();
     return method_forces(method, frame_obj);
 }
@@ -86,9 +91,9 @@ ForceArray local_forces(Method& method, nb::object frame_obj) {
 /// @brief Bind `calc_energy(frame)` and `calc_forces(frame)`.
 /// @param cls Python class of the method.
 template <class Method, class... Extra>
-void bind_entries(nb::class_<Method, Extra...>& cls) {
-    cls.def("calc_energy", &method_energy<Method>, nb::arg("frame"),
-            "Write energy and charges; keep existing forces.")
+void bind_entries(nb::class_<Method, Extra...>& cls)
+{
+    cls.def("calc_energy", &method_energy<Method>, nb::arg("frame"), "Write energy and charges; keep existing forces.")
         .def("calc_forces", &local_forces<Method>, nb::arg("frame"),
              "Write energy, charges and forces; return the (N, 3) forces in "
              "Frame units.");
@@ -97,15 +102,15 @@ void bind_entries(nb::class_<Method, Extra...>& cls) {
 /// @brief Bind the results that every semiempirical method keeps.
 /// @param cls Python class of the method.
 template <class Method, class... Extra>
-void bind_last_results(nb::class_<Method, Extra...>& cls) {
+void bind_last_results(nb::class_<Method, Extra...>& cls)
+{
     cls.def(
            "last_energy", [](const Method& m) { return m.last_energy(); },
            "Energy of the last evaluation in the units of its Frame, equal to "
            "frame.meta['energy']. NaN before the first evaluation and after a "
            "failed one.")
         .def(
-            "last_charges",
-            [](const Method& m) { return to_vector_array(m.last_charges()); },
+            "last_charges", [](const Method& m) { return to_vector_array(m.last_charges()); },
             "Atomic charges [e] of the last evaluation, copied in Frame order. "
             "Empty before the first evaluation and after a failed one.");
 }
@@ -113,37 +118,31 @@ void bind_last_results(nb::class_<Method, Extra...>& cls) {
 /// @brief Bind the convergence record of a self-consistent method.
 /// @param cls Python class of the method.
 template <class Method, class... Extra>
-void bind_last_scc(nb::class_<Method, Extra...>& cls) {
+void bind_last_scc(nb::class_<Method, Extra...>& cls)
+{
     cls.def(
-           "last_scc_iterations",
-           [](const Method& m) { return m.last_scc_iterations(); },
+           "last_scc_iterations", [](const Method& m) { return m.last_scc_iterations(); },
            "Self-consistency iterations of the last solve.")
         .def(
-            "last_scc_residual",
-            [](const Method& m) { return m.last_scc_residual(); },
+            "last_scc_residual", [](const Method& m) { return m.last_scc_residual(); },
             "Residual of the last solve, in the units of its tolerance.");
 }
 
 /// @brief Bind the finite-temperature results.
 /// @param cls Python class of the method.
 template <class Method, class... Extra>
-void bind_last_thermal(nb::class_<Method, Extra...>& cls) {
+void bind_last_thermal(nb::class_<Method, Extra...>& cls)
+{
     cls.def(
-           "last_internal_energy",
-           [](const Method& m) { return m.last_internal_energy(); },
+           "last_internal_energy", [](const Method& m) { return m.last_internal_energy(); },
            "Energy before the entropy term, in the units of last_energy(), "
            "which is the free energy.")
         .def(
-            "last_entropy", [](const Method& m) { return m.last_entropy(); },
-            "Electronic entropy in k_B.")
+            "last_entropy", [](const Method& m) { return m.last_entropy(); }, "Electronic entropy in k_B.")
         .def(
-            "last_electron_count",
-            [](const Method& m) { return m.last_electron_count(); },
+            "last_electron_count", [](const Method& m) { return m.last_electron_count(); },
             "Electrons in the last density.")
         .def(
-            "last_occupations",
-            [](const Method& m) {
-                return to_vector_array(m.last_occupations());
-            },
+            "last_occupations", [](const Method& m) { return to_vector_array(m.last_occupations()); },
             "Orbital occupations [e], copied in energy order.");
 }

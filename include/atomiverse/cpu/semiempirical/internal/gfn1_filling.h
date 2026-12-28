@@ -10,31 +10,31 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace ATV::cpu::semiempirical::internal {
+namespace ATV::cpu::semiempirical::internal
+{
 
-class Gfn1Filling {
+class Gfn1Filling
+{
   public:
-    struct HartreeWidth {
+    struct HartreeWidth
+    {
         double value;
     };
     Gfn1Filling(int orbitals, int pairs, double kelvin, int unpaired = 0)
-        : Gfn1Filling(
-              orbitals, pairs,
-              HartreeWidth{electronic::internal::Gfn1Fermi::width(kelvin)},
-              unpaired) {
+        : Gfn1Filling(orbitals, pairs, HartreeWidth{electronic::internal::Gfn1Fermi::width(kelvin)}, unpaired)
+    {
         // Open shells use the k_B [Eh/K] of the reference data.
         // Preserve the existing paired GFN1 and DFTB width convention.
         if (unpaired && width_ > 0)
             width_ = kelvin * 3.166808578545117e-6;
     }
     Gfn1Filling(int orbitals, int pairs, HartreeWidth width, int unpaired = 0)
-        : pairs_(pairs), unpaired_(unpaired), width_(width.value) {
+        : pairs_(pairs), unpaired_(unpaired), width_(width.value)
+    {
         if (!std::isfinite(width_) || width_ < 0)
             throw std::invalid_argument("Invalid Fermi width");
-        if (orbitals <= 0 || pairs < 0 || pairs > orbitals || unpaired < 0
-            || unpaired > orbitals - pairs)
-            throw std::invalid_argument(
-                "GFN1: electron count outside orbital capacity");
+        if (orbitals <= 0 || pairs < 0 || pairs > orbitals || unpaired < 0 || unpaired > orbitals - pairs)
+            throw std::invalid_argument("GFN1: electron count outside orbital capacity");
         if (unpaired && width_ > 0)
             alpha_.resize(orbitals);
         eps_.resize(orbitals);
@@ -45,20 +45,21 @@ class Gfn1Filling {
     }
 
     // Sorted orbital energies [Eh]. Entropy includes both spins in units of kB.
-    void fill(const linalg::RealVector& spectrum, double to_ha = 1.) {
+    void fill(const linalg::RealVector& spectrum, double to_ha = 1.)
+    {
         if (spectrum.size() != occ.size())
             throw std::invalid_argument("GFN1: spectrum size mismatch");
-        for (std::size_t i = 0; i < occ.size(); ++i) {
-            if (!std::isfinite(spectrum[i])
-                || (i && spectrum[i] < spectrum[i - 1]))
-                throw std::invalid_argument(
-                    "GFN1: expected a finite sorted spectrum");
+        for (std::size_t i = 0; i < occ.size(); ++i)
+        {
+            if (!std::isfinite(spectrum[i]) || (i && spectrum[i] < spectrum[i - 1]))
+                throw std::invalid_argument("GFN1: expected a finite sorted spectrum");
             eps_[i] = spectrum[i] * to_ha;
         }
         entropy = 0;
         if (width_ == 0)
             return;
-        if (!unpaired_) {
+        if (!unpaired_)
+        {
             entropy = channel(pairs_, 2, occ);
             return;
         }
@@ -68,7 +69,8 @@ class Gfn1Filling {
             occ[i] += alpha_[i];
     }
 
-    int active_columns() const {
+    int active_columns() const
+    {
         int active = static_cast<int>(occ.size());
         while (active && occ[active - 1] == 0)
             --active;
@@ -76,13 +78,13 @@ class Gfn1Filling {
     }
 
     // P is a Gram matrix. W can be indefinite and needs signed scaling.
-    void density(const linalg::RealMatrix& C, linalg::RealMatrix& result,
-                 bool energy_weighted, int half_band = -1) {
+    void density(const linalg::RealMatrix& C, linalg::RealMatrix& result, bool energy_weighted, int half_band = -1)
+    {
         const int n = static_cast<int>(occ.size());
         const int active = active_columns();
-        for (int j = 0; j < active; ++j) {
-            const double w =
-                energy_weighted ? occ[j] * eps_[j] : std::sqrt(occ[j]);
+        for (int j = 0; j < active; ++j)
+        {
+            const double w = energy_weighted ? occ[j] * eps_[j] : std::sqrt(occ[j]);
             for (int i = 0; i < n; ++i)
                 scaled_(i, j) = w * C(i, j);
         }
@@ -90,30 +92,30 @@ class Gfn1Filling {
         // During SCC only entries within the overlap band are read.
         // Form lower panels with the original leading dimension, including
         // all occupied columns. Entries outside the band are unspecified.
-        if (!energy_weighted && half_band >= 0 && half_band < n - 1) {
+        if (!energy_weighted && half_band >= 0 && half_band < n - 1)
+        {
             constexpr int block = 128;
-            for (int j = 0; j < n; j += block) {
+            for (int j = 0; j < n; j += block)
+            {
                 const int width = std::min(block, n - j);
                 const int rows = std::min(n - j, width + half_band);
                 const auto* panel = scaled_.data() + j;
-                linalg::internal::gemm('N', 'T', rows, width, active, 1., panel,
-                                       n, panel, n, 0., &result(j, j), n);
+                linalg::internal::gemm('N', 'T', rows, width, active, 1., panel, n, panel, n, 0., &result(j, j), n);
                 for (int k = j; k < j + width; ++k)
                     for (int i = k + 1; i < std::min(n, k + half_band + 1); ++i)
                         result(k, i) = result(i, k);
             }
             return;
         }
-        if (!energy_weighted) {
-            linalg::internal::syrk_lower('N', n, active, 1., scaled_.data(), n,
-                                         0., result.data(), n);
+        if (!energy_weighted)
+        {
+            linalg::internal::syrk_lower('N', n, active, 1., scaled_.data(), n, 0., result.data(), n);
             for (int j = 0; j < n; ++j)
                 for (int i = j + 1; i < n; ++i)
                     result(j, i) = result(i, j);
             return;
         }
-        linalg::internal::gemm('N', 'T', n, n, active, 1., scaled_.data(), n,
-                               C.data(), n, 0., result.data(), n);
+        linalg::internal::gemm('N', 'T', n, n, active, 1., scaled_.data(), n, C.data(), n, 0., result.data(), n);
     }
 
     double ts_eh() const { return width_ * entropy; }
@@ -121,35 +123,31 @@ class Gfn1Filling {
     double entropy = 0;
 
   private:
-    double channel(int count, int degeneracy, std::vector<double>& out) const {
-        if (count == 0 || count == static_cast<int>(out.size())) {
+    double channel(int count, int degeneracy, std::vector<double>& out) const
+    {
+        if (count == 0 || count == static_cast<int>(out.size()))
+        {
             std::fill(out.begin(), out.end(), count ? degeneracy : 0);
             return 0;
         }
         constexpr auto fd = electronic::Smearing::fermi_dirac;
         // Sum deviations from integer filling so the residual retains its
         // precision even when one ulp of the total exceeds the SCC gate.
-        electronic::internal::Gfn1Fermi fermi(
-            eps_.data(), static_cast<int>(eps_.size()), count, width_);
-        for (int step = 0; step < 64; ++step) {
+        electronic::internal::Gfn1Fermi fermi(eps_.data(), static_cast<int>(eps_.size()), count, width_);
+        for (int step = 0; step < 64; ++step)
+        {
             long double residual = 0;
             double slope = 0;
             double spin_entropy = 0;
-            for (std::size_t i = 0; i < occ.size(); ++i) {
+            for (std::size_t i = 0; i < occ.size(); ++i)
+            {
                 const double x = (eps_[i] - fermi.ref) / width_ - fermi.mu;
-                const double tail =
-                    std::abs(x) > 50
-                        ? 0
-                        : electronic::smear_f_spinless(std::abs(x), fd);
+                const double tail = std::abs(x) > 50 ? 0 : electronic::smear_f_spinless(std::abs(x), fd);
                 out[i] = degeneracy * (x < 0 ? 1 - tail : tail);
-                residual +=
-                    out[i]
-                    - (i < static_cast<std::size_t>(count) ? degeneracy : 0.);
+                residual += out[i] - (i < static_cast<std::size_t>(count) ? degeneracy : 0.);
                 slope += degeneracy * tail * (1 - tail);
-                spin_entropy +=
-                    degeneracy == 2
-                        ? electronic::smear_entropy_band(x, 0, 1, fd)
-                        : electronic::smear_entropy_spinor(x, 0, 1, fd);
+                spin_entropy += degeneracy == 2 ? electronic::smear_entropy_band(x, 0, 1, fd)
+                                                : electronic::smear_entropy_spinor(x, 0, 1, fd);
             }
             if (std::abs(residual) <= 1e-13)
                 return spin_entropy;

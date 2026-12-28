@@ -31,8 +31,7 @@
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
-#if defined(ATV_HAS_MD) && defined(ATV_HAS_NEIGHBOR)                           \
-    && defined(ATV_HAS_POTENTIALS)
+#if defined(ATV_HAS_MD) && defined(ATV_HAS_NEIGHBOR) && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cuda/component/observer.cuh"
 #include "atomiverse/cuda/dynamics/md.cuh"
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
@@ -43,13 +42,15 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 // ── Kernel-dispatch probes ──────────────────────────────────────────────────
 
 /// @brief Fixed-point word of a 1 eV/Angstrom force (`precision.cuh`).
 /// @return Encoded word; AddOne adds it once per launch.
-cuda::fixed_t unit_force_word() {
+cuda::fixed_t unit_force_word()
+{
     cuda::fixed_t word{};
     cuda::encode_force(1.0, word);
     return word;
@@ -60,53 +61,57 @@ cuda::fixed_t unit_force_word() {
 /// @return Decoded unit force.
 double unit_force() { return cuda::decode_force<double>(unit_force_word()); }
 
-__global__ void add_one_k(cuda::fixed_t* fx, cuda::fixed_t* fy,
-                          cuda::fixed_t* fz, cuda::fixed_t one,
-                          cuda::ForceFault* fault, const int* n_ptr) {
+__global__ void add_one_k(cuda::fixed_t* fx, cuda::fixed_t* fy, cuda::fixed_t* fz, cuda::fixed_t one,
+                          cuda::ForceFault* fault, const int* n_ptr)
+{
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx < *n_ptr) {
+    if (idx < *n_ptr)
+    {
         cuda::add_fixed(fx, idx, one, fault);
         cuda::add_fixed(fy, idx, one, fault);
         cuda::add_fixed(fz, idx, one, fault);
     }
 }
 
-class AddOne : public cuda::Component {
+class AddOne : public cuda::Component
+{
   public:
     std::string name() const override { return "add_one"; }
-    void launch(const cuda::LaunchContext& ctx) override {
+    void launch(const cuda::LaunchContext& ctx) override
+    {
         auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         auto& frame = ctx.frame;
         int block = 256;
         int grid = (static_cast<int>(ctx.frame.n_atoms()) + block - 1) / block;
         if (grid < 1)
             grid = 1;
-        add_one_k<<<grid, block, 0, stream>>>(
-            frame.atoms.fx, frame.atoms.fy, frame.atoms.fz, unit_force_word(),
-            frame.force_fault, frame.atoms.d_size);
+        add_one_k<<<grid, block, 0, stream>>>(frame.atoms.fx, frame.atoms.fy, frame.atoms.fz, unit_force_word(),
+                                              frame.force_fault, frame.atoms.d_size);
     }
 };
 
-__global__ void double_vel_k(cuda::mixed_t* vx, const int* n_ptr) {
+__global__ void double_vel_k(cuda::mixed_t* vx, const int* n_ptr)
+{
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx < *n_ptr)
         vx[idx] *= cuda::mixed_t(2);
 }
 
-__global__ void level_force_k(cuda::fixed_t* force, cuda::ForceFault* fault,
-                              double value) {
+__global__ void level_force_k(cuda::fixed_t* force, cuda::ForceFault* fault, double value)
+{
     cuda::store_force(force, 0, value, fault);
 }
 
-class LevelForce : public cuda::Component {
+class LevelForce : public cuda::Component
+{
   public:
     LevelForce(md::RespaTerm term, double value) : term_(term), value_(value) {}
     std::string name() const override { return "level_force"; }
     std::optional<md::RespaTerm> respa_term() const override { return term_; }
-    void launch(const cuda::LaunchContext& ctx) override {
+    void launch(const cuda::LaunchContext& ctx) override
+    {
         auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
-        level_force_k<<<1, 1, 0, stream>>>(ctx.frame.atoms.fz,
-                                           ctx.frame.force_fault, value_);
+        level_force_k<<<1, 1, 0, stream>>>(ctx.frame.atoms.fz, ctx.frame.force_fault, value_);
     }
 
   private:
@@ -114,45 +119,49 @@ class LevelForce : public cuda::Component {
     double value_;
 };
 
-class DoubleVel : public cuda::Component {
+class DoubleVel : public cuda::Component
+{
   public:
     std::string name() const override { return "double_vel"; }
     Scheduling scheduling() const override { return Scheduling::deferrable; }
-    void launch(const cuda::LaunchContext& ctx) override {
+    void launch(const cuda::LaunchContext& ctx) override
+    {
         auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         auto& frame = ctx.frame;
         int block = 256;
         int grid = (static_cast<int>(ctx.frame.n_atoms()) + block - 1) / block;
         if (grid < 1)
             grid = 1;
-        double_vel_k<<<grid, block, 0, stream>>>(frame.atoms.vx,
-                                                 frame.atoms.d_size);
+        double_vel_k<<<grid, block, 0, stream>>>(frame.atoms.vx, frame.atoms.d_size);
     }
 };
 
-class FreqDoubler : public cuda::Component {
+class FreqDoubler : public cuda::Component
+{
   public:
     std::string name() const override { return "freq_doubler"; }
     int frequency() const override { return 3; }
-    void launch(const cuda::LaunchContext& ctx) override {
+    void launch(const cuda::LaunchContext& ctx) override
+    {
         auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         auto& frame = ctx.frame;
         int block = 256;
         int grid = (static_cast<int>(ctx.frame.n_atoms()) + block - 1) / block;
         if (grid < 1)
             grid = 1;
-        double_vel_k<<<grid, block, 0, stream>>>(frame.atoms.vx,
-                                                 frame.atoms.d_size);
+        double_vel_k<<<grid, block, 0, stream>>>(frame.atoms.vx, frame.atoms.d_size);
     }
 };
 
 /// AddOne that joins step graphs and counts its host-side launches: a
 /// replayed step does not call `launch`.
-class CapturedAddOne : public AddOne {
+class CapturedAddOne : public AddOne
+{
   public:
     std::string name() const override { return "captured_add_one"; }
     bool graph_capturable() const override { return true; }
-    void launch(const cuda::LaunchContext& ctx) override {
+    void launch(const cuda::LaunchContext& ctx) override
+    {
         ++host_launches;
         AddOne::launch(ctx);
     }
@@ -161,15 +170,16 @@ class CapturedAddOne : public AddOne {
 
 // ── Request probes ──────────────────────────────────────────────────────────
 
-class RequestProbe : public cuda::Component {
+class RequestProbe : public cuda::Component
+{
   public:
     std::string name() const override { return "request_probe"; }
     bool provides_force() const override { return true; }
     std::uint64_t graph_epoch() const override { return epoch; }
     std::uint64_t epoch = 0;
-    void launch(const cuda::LaunchContext& ctx) override {
-        observed = {nullptr, ctx.forces_requested, ctx.stress_requested,
-                    ctx.initializing_forces, ctx.trial_evaluation};
+    void launch(const cuda::LaunchContext& ctx) override
+    {
+        observed = {nullptr, ctx.forces_requested, ctx.stress_requested, ctx.initializing_forces, ctx.trial_evaluation};
         ++calls;
         if (fail)
             throw std::runtime_error("injected dispatch failure");
@@ -179,10 +189,12 @@ class RequestProbe : public cuda::Component {
     bool fail = false;
 };
 
-class HistoryProbe : public cuda::Component, public EvaluationHistory {
+class HistoryProbe : public cuda::Component, public EvaluationHistory
+{
   public:
     std::string name() const override { return "history_probe"; }
-    void launch(const cuda::LaunchContext& ctx) override {
+    void launch(const cuda::LaunchContext& ctx) override
+    {
         auto& transaction = *ctx.runtime.exec.evaluation_transaction;
         EvaluationTransaction::Scope borrowed(transaction);
         transaction.enlist(*this);
@@ -190,11 +202,13 @@ class HistoryProbe : public cuda::Component, public EvaluationHistory {
         borrowed.accept();
         EXPECT_EQ(commits, 0);
     }
-    void commit_evaluation() noexcept override {
+    void commit_evaluation() noexcept override
+    {
         pending = false;
         ++commits;
     }
-    void discard_evaluation() noexcept override {
+    void discard_evaluation() noexcept override
+    {
         pending = false;
         ++discards;
     }
@@ -204,11 +218,13 @@ class HistoryProbe : public cuda::Component, public EvaluationHistory {
 
 // ── Nested-driver probes ────────────────────────────────────────────────────
 
-class BorrowedProbe : public cuda::Component {
+class BorrowedProbe : public cuda::Component
+{
   public:
     explicit BorrowedProbe(std::string label) : label_(std::move(label)) {}
     std::string name() const override { return label_; }
-    void launch(const cuda::LaunchContext&) override {
+    void launch(const cuda::LaunchContext&) override
+    {
         ++launches;
         if (fail_launch)
             throw std::runtime_error("probe launch failure");
@@ -220,21 +236,17 @@ class BorrowedProbe : public cuda::Component {
     std::string label_;
 };
 
-class BorrowedNode : public cuda::Driver<evaluate::Phase>,
-                     public cuda::DriverNode {
+class BorrowedNode : public cuda::Driver<evaluate::Phase>, public cuda::DriverNode
+{
   public:
-    void build_on(cuda::Context& ctx, cuda::Frame& frame) override {
-        build_borrowed_(ctx, frame);
-    }
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
-                          int) override {
+    void build_on(cuda::Context& ctx, cuda::Frame& frame) override { build_borrowed_(ctx, frame); }
+    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int) override
+    {
         step_borrowed_(ctx, frame, iteration);
         ++iteration;
         return 1;
     }
-    void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override {
-        destroy_borrowed_(ctx, frame);
-    }
+    void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override { destroy_borrowed_(ctx, frame); }
     int iteration = 0;
 
   protected:
@@ -242,7 +254,8 @@ class BorrowedNode : public cuda::Driver<evaluate::Phase>,
 };
 
 // Declare after probes/nodes: cleanup must run while their borrowed addresses live.
-struct Session {
+struct Session
+{
     cuda::Backend backend;
     Session() { backend.init(); }
     ~Session() { backend.shutdown(); }
@@ -250,20 +263,23 @@ struct Session {
 
 // ── Input-refresh probe ─────────────────────────────────────────────────────
 
-class InputProbe : public cuda::Component {
+class InputProbe : public cuda::Component
+{
   public:
     std::string name() const override { return "input_probe"; }
     void build(const cuda::BuildContext&) override { ++builds; }
     void launch(const cuda::LaunchContext&) override { ++launches; }
     void destroy(const cuda::DestroyContext&) override { ++destroys; }
-    bool supports_input_changes(InputChange changes) const override {
+    bool supports_input_changes(InputChange changes) const override
+    {
         return identity || Component::supports_input_changes(changes);
     }
-    void invalidate_inputs(InputChange changes,
-                           const cuda::BuildContext&) override {
+    void invalidate_inputs(InputChange changes, const cuda::BuildContext&) override
+    {
         ++invalidations;
         seen = changes;
-        if (fail) {
+        if (fail)
+        {
             fail = false;
             throw std::runtime_error("input cache refresh failure");
         }
@@ -273,7 +289,8 @@ class InputProbe : public cuda::Component {
     InputChange seen = InputChange::None;
 };
 
-Plan<cuda::Component> input_plan(InputProbe& probe) {
+Plan<cuda::Component> input_plan(InputProbe& probe)
+{
     Plan<cuda::Component> plan;
     plan.kind = PhaseKind::MD;
     plan.slots.push_back({slot_of(md::Phase::force), {{&probe}}});
@@ -282,24 +299,26 @@ Plan<cuda::Component> input_plan(InputProbe& probe) {
 
 // ── Per-step evaluation demand (LAMMPS `ev_set`) ────────────────────────────
 
-#if defined(ATV_HAS_MD) && defined(ATV_HAS_NEIGHBOR)                           \
-    && defined(ATV_HAS_POTENTIALS)
+#if defined(ATV_HAS_MD) && defined(ATV_HAS_NEIGHBOR) && defined(ATV_HAS_POTENTIALS)
 /// Host-only probe: records the step's evaluation flags; demands what the
 /// test configures.
-class DemandProbe : public cuda::Observer {
+class DemandProbe : public cuda::Observer
+{
   public:
-    struct Seen {
+    struct Seen
+    {
         BigInt step;
         bool energy, virial;
     };
-    DemandProbe(cuda::EvaluationDemand demand,
-                std::shared_ptr<std::vector<Seen>> seen)
-        : demand_(demand), seen_(std::move(seen)) {}
+    DemandProbe(cuda::EvaluationDemand demand, std::shared_ptr<std::vector<Seen>> seen)
+        : demand_(demand), seen_(std::move(seen))
+    {
+    }
     std::string name() const override { return "demand_probe"; }
     cuda::EvaluationDemand demand() const override { return demand_; }
-    void launch(const cuda::LaunchContext& ctx) override {
-        seen_->push_back(
-            {ctx.step, ctx.energy_requested, ctx.stress_requested});
+    void launch(const cuda::LaunchContext& ctx) override
+    {
+        seen_->push_back({ctx.step, ctx.energy_requested, ctx.stress_requested});
     }
 
   private:
@@ -307,14 +326,16 @@ class DemandProbe : public cuda::Observer {
     std::shared_ptr<std::vector<Seen>> seen_;
 };
 
-cpu::Frame make_lattice() {
+cpu::Frame make_lattice()
+{
     const int side = 6, n = side * side * side;
     const double spacing = 3.9;
     cpu::Frame frame(n);
     int i = 0;
     for (int x = 0; x < side; ++x)
         for (int y = 0; y < side; ++y)
-            for (int z = 0; z < side; ++z, ++i) {
+            for (int z = 0; z < side; ++z, ++i)
+            {
                 frame.span(kAtom_x)[i] = (x + 0.5) * spacing;
                 frame.span(kAtom_y)[i] = (y + 0.5) * spacing;
                 frame.span(kAtom_z)[i] = (z + 0.5) * spacing + 0.1 * (x % 2);
@@ -339,8 +360,10 @@ constexpr double kEps = 0.0104, kSigma = 3.4, kCutoff = 8.5;
 
 // ── step / run ──────────────────────────────────────────────────────────────
 
-TEST(Backend, PrepareRunRejectsOverflowOnlyInSumOfRespaLevels) {
-    for (double sign : {-1., 1.}) {
+TEST(Backend, PrepareRunRejectsOverflowOnlyInSumOfRespaLevels)
+{
+    for (double sign : {-1., 1.})
+    {
         SCOPED_TRACE(sign);
         constexpr double outer_force = 1.5e6;
         cpu::Frame frame(1);
@@ -348,8 +371,7 @@ TEST(Backend, PrepareRunRejectsOverflowOnlyInSumOfRespaLevels) {
         frame.span(kAtom_tag)[0] = 41;
         frame.box = cpu::Box::cubic(10.);
         md::Respa schedule({2});
-        LevelForce inner(md::RespaTerm::bond, sign * 1.e6),
-            outer(md::RespaTerm::pair, sign * outer_force);
+        LevelForce inner(md::RespaTerm::bond, sign * 1.e6), outer(md::RespaTerm::pair, sign * outer_force);
         PlanBuilder<cuda::Component> builder;
         builder.add({slot_of(md::Phase::force), 0, &inner});
         builder.add({slot_of(md::Phase::force), 1, &outer});
@@ -365,14 +387,16 @@ TEST(Backend, PrepareRunRejectsOverflowOnlyInSumOfRespaLevels) {
         backend.sync();
         cuda::fixed_t retained{}, last_level{};
         ASSERT_TRUE(cuda::encode_force(sign * outer_force, last_level));
-        ASSERT_EQ(cudaMemcpy(&retained, backend.frame().atoms.fz,
-                             sizeof(retained), cudaMemcpyDeviceToHost),
+        ASSERT_EQ(cudaMemcpy(&retained, backend.frame().atoms.fz, sizeof(retained), cudaMemcpyDeviceToHost),
                   cudaSuccess);
         EXPECT_EQ(retained, last_level);
-        try {
+        try
+        {
             cuda::throw_if_force_fault(backend.frame());
             FAIL() << "Two representable levels overflow their sum";
-        } catch (const std::runtime_error& e) {
+        }
+        catch (const std::runtime_error& e)
+        {
             const std::string message = e.what();
             EXPECT_NE(message.find("fixed-point force sum"), std::string::npos);
             EXPECT_NE(message.find("atom tag 41,"), std::string::npos);
@@ -381,7 +405,8 @@ TEST(Backend, PrepareRunRejectsOverflowOnlyInSumOfRespaLevels) {
     }
 }
 
-TEST(Backend, StepLaunchesPlannedKernel) {
+TEST(Backend, StepLaunchesPlannedKernel)
+{
     cpu::Frame frame(32);
     {
         auto mass = frame.span(kAtom_mass);
@@ -419,12 +444,14 @@ TEST(Backend, StepLaunchesPlannedKernel) {
     backend.shutdown();
 }
 
-TEST(Backend, StepRunsBlockingAndDeferrableComponents) {
+TEST(Backend, StepRunsBlockingAndDeferrableComponents)
+{
     cpu::Frame frame(32);
     {
         auto mass = frame.span(kAtom_mass);
         auto vx = frame.span(kAtom_vx);
-        for (int i = 0; i < 32; ++i) {
+        for (int i = 0; i < 32; ++i)
+        {
             mass[i] = 1.0;
             vx[i] = 1.0;
         }
@@ -459,7 +486,8 @@ TEST(Backend, StepRunsBlockingAndDeferrableComponents) {
     {
         auto fx = frame.span(kAtom_fx);
         auto vx = frame.span(kAtom_vx);
-        for (int i = 0; i < 32; ++i) {
+        for (int i = 0; i < 32; ++i)
+        {
             EXPECT_DOUBLE_EQ(fx[i], unit_force());
             EXPECT_DOUBLE_EQ(vx[i], 2.0);
         }
@@ -468,7 +496,8 @@ TEST(Backend, StepRunsBlockingAndDeferrableComponents) {
     backend.shutdown();
 }
 
-TEST(Backend, StepRecordsComponentSitesOfGraphedSteps) {
+TEST(Backend, StepRecordsComponentSitesOfGraphedSteps)
+{
     cpu::Frame frame(32);
     {
         auto mass = frame.span(kAtom_mass);
@@ -495,12 +524,11 @@ TEST(Backend, StepRecordsComponentSitesOfGraphedSteps) {
     const Profile& profile = backend.profile();
     std::uint64_t calls = 0, launches = 0;
     for (std::size_t i = 0; i < profile.size(); ++i)
-        if (profile.key(static_cast<SiteId>(i)).component
-            == "captured_add_one") {
+        if (profile.key(static_cast<SiteId>(i)).component == "captured_add_one")
+        {
             const auto id = static_cast<SiteId>(i);
             calls += profile.stat(id).calls;
-            launches +=
-                profile.metrics(id)[static_cast<std::size_t>(Metric::launches)];
+            launches += profile.metrics(id)[static_cast<std::size_t>(Metric::launches)];
         }
     EXPECT_EQ(calls, static_cast<std::uint64_t>(kSteps));
     // Host enqueues are counted apart from timed calls: replays add none.
@@ -513,7 +541,8 @@ TEST(Backend, StepRecordsComponentSitesOfGraphedSteps) {
     backend.shutdown();
 }
 
-TEST(Backend, LoadKeepsStepGraphsOfUnchangedBindings) {
+TEST(Backend, LoadKeepsStepGraphsOfUnchangedBindings)
+{
     cpu::Frame frame(32);
     {
         auto mass = frame.span(kAtom_mass);
@@ -548,7 +577,8 @@ TEST(Backend, LoadKeepsStepGraphsOfUnchangedBindings) {
     backend.shutdown();
 }
 
-TEST(Backend, LoadInvalidatesInitialForceOnChangedKernelArgument) {
+TEST(Backend, LoadInvalidatesInitialForceOnChangedKernelArgument)
+{
     RequestProbe probe;
     Plan<cuda::Component> plan;
     plan.kind = PhaseKind::MD;
@@ -564,15 +594,19 @@ TEST(Backend, LoadInvalidatesInitialForceOnChangedKernelArgument) {
     EXPECT_TRUE(probe.observed.initializing_forces);
 }
 
-TEST(Backend, BuildPlanCountsComponentAllocationsOnItsSite) {
-    class Allocating : public AddOne {
+TEST(Backend, BuildPlanCountsComponentAllocationsOnItsSite)
+{
+    class Allocating : public AddOne
+    {
       public:
         std::string name() const override { return "allocating"; }
-        void build(const cuda::BuildContext&) override {
+        void build(const cuda::BuildContext&) override
+        {
             ATV_CUDA_CHECK(cuda::device_malloc(&a_, 256));
             ATV_CUDA_CHECK(cuda::device_malloc(&b_, 64));
         }
-        void destroy(const cuda::DestroyContext&) override {
+        void destroy(const cuda::DestroyContext&) override
+        {
             cudaFree(a_);
             cudaFree(b_);
         }
@@ -593,7 +627,8 @@ TEST(Backend, BuildPlanCountsComponentAllocationsOnItsSite) {
     backend.build_components();
     const Profile& profile = backend.profile();
     bool found = false;
-    for (std::size_t i = 0; i < profile.size(); ++i) {
+    for (std::size_t i = 0; i < profile.size(); ++i)
+    {
         const auto id = static_cast<SiteId>(i);
         if (profile.key(id).component != "allocating")
             continue;
@@ -607,7 +642,8 @@ TEST(Backend, BuildPlanCountsComponentAllocationsOnItsSite) {
     backend.shutdown();
 }
 
-TEST(Backend, StepCountsFaultWordCopiesOnRuntimeSite) {
+TEST(Backend, StepCountsFaultWordCopiesOnRuntimeSite)
+{
     cpu::Frame frame(8);
     {
         auto mass = frame.span(kAtom_mass);
@@ -630,15 +666,14 @@ TEST(Backend, StepCountsFaultWordCopiesOnRuntimeSite) {
     const Profile& profile = backend.profile();
     std::uint64_t bytes = 0;
     for (std::size_t i = 0; i < profile.size(); ++i)
-        if (profile.key(static_cast<SiteId>(i)).path()
-            == "md/runtime/fault_poll")
-            bytes += profile.metrics(static_cast<SiteId>(
-                i))[static_cast<std::size_t>(Metric::bytes_d2h)];
+        if (profile.key(static_cast<SiteId>(i)).path() == "md/runtime/fault_poll")
+            bytes += profile.metrics(static_cast<SiteId>(i))[static_cast<std::size_t>(Metric::bytes_d2h)];
     EXPECT_EQ(bytes, sizeof(unsigned));
     backend.shutdown();
 }
 
-TEST(Backend, StepCommitsHistoryOnlyOnCompleteStep) {
+TEST(Backend, StepCommitsHistoryOnlyOnCompleteStep)
+{
     HistoryProbe history;
     RequestProbe trailing;
     Plan<cuda::Component> plan;
@@ -660,12 +695,14 @@ TEST(Backend, StepCommitsHistoryOnlyOnCompleteStep) {
     backend.shutdown();
 }
 
-TEST(Backend, RunHonoursComponentFrequency) {
+TEST(Backend, RunHonoursComponentFrequency)
+{
     cpu::Frame frame(32);
     {
         auto mass = frame.span(kAtom_mass);
         auto vx = frame.span(kAtom_vx);
-        for (int i = 0; i < 32; ++i) {
+        for (int i = 0; i < 32; ++i)
+        {
             mass[i] = 1.0;
             vx[i] = 1.0;
         }
@@ -705,9 +742,9 @@ TEST(Backend, RunHonoursComponentFrequency) {
 //    asks for, the reported final step always evaluates the energy, and the
 //    retrieved energy is that of the final state (driven through cuda::md::MD).
 
-#if defined(ATV_HAS_MD) && defined(ATV_HAS_NEIGHBOR)                           \
-    && defined(ATV_HAS_POTENTIALS)
-TEST(Backend, StepRequestsEnergyAndVirialOnConsumerCadenceAndReportStep) {
+#if defined(ATV_HAS_MD) && defined(ATV_HAS_NEIGHBOR) && defined(ATV_HAS_POTENTIALS)
+TEST(Backend, StepRequestsEnergyAndVirialOnConsumerCadenceAndReportStep)
+{
     auto frame = make_lattice();
     auto seen = std::make_shared<std::vector<DemandProbe::Seen>>();
     cuda::md::MD sim;
@@ -717,20 +754,20 @@ TEST(Backend, StepRequestsEnergyAndVirialOnConsumerCadenceAndReportStep) {
     // Energy every 3 steps; a second consumer wants the virial every 4.
     sim.on(md::Phase::end_of_step)
         .add(DemandProbe{{true, false, 3}, seen}, 50)
-        .add(DemandProbe{{false, true, 4},
-                         std::make_shared<std::vector<DemandProbe::Seen>>()},
-             51);
+        .add(DemandProbe{{false, true, 4}, std::make_shared<std::vector<DemandProbe::Seen>>()}, 51);
     sim.build();
     sim.run(frame, 10); // steps 0..9; 9 is the report step
     ASSERT_EQ(seen->size(), 10u);
-    for (const auto& s : *seen) {
+    for (const auto& s : *seen)
+    {
         EXPECT_EQ(s.energy, s.step % 3 == 0 || s.step == 9) << s.step;
         // The report step also evaluates the virial: someone demands it.
         EXPECT_EQ(s.virial, s.step % 4 == 0 || s.step == 9) << s.step;
     }
 }
 
-TEST(Backend, StepEvaluatesEnergyOfFinalStateOnReportStep) {
+TEST(Backend, StepEvaluatesEnergyOfFinalStateOnReportStep)
+{
     // No thermo, no barostat: no step but the last evaluates the energy.
     auto frame = make_lattice();
     cuda::md::MD sim;
@@ -755,7 +792,8 @@ TEST(Backend, StepEvaluatesEnergyOfFinalStateOnReportStep) {
 
 // ── execute_phases / prepare_run ────────────────────────────────────────────
 
-TEST(Backend, ExecutePhasesCombinesSlotAndInheritedRequests) {
+TEST(Backend, ExecutePhasesCombinesSlotAndInheritedRequests)
+{
     RequestProbe probe;
     Plan<cuda::Component> plan;
     plan.slots.push_back({0, {{&probe}}});
@@ -778,12 +816,12 @@ TEST(Backend, ExecutePhasesCombinesSlotAndInheritedRequests) {
     EXPECT_TRUE(probe.observed.trial_evaluation);
 }
 
-TEST(Backend, ExecutePhasesRecordsNestedDriverSites) {
+TEST(Backend, ExecutePhasesRecordsNestedDriverSites)
+{
     BorrowedProbe probe("inner_probe");
     BorrowedNode child;
     child.on(evaluate::Phase::evaluate).add_ref(probe);
-    auto slot = backend_traits<cuda::device_tag>::nested_slot(
-        std::unique_ptr<BorrowedNode>{}, &child, 1, false, false);
+    auto slot = backend_traits<cuda::device_tag>::nested_slot(std::unique_ptr<BorrowedNode>{}, &child, 1, false, false);
     Session session;
     session.backend.enable_profiling(ProfileLevel::components);
     Plan<cuda::Component> parent;
@@ -799,7 +837,8 @@ TEST(Backend, ExecutePhasesRecordsNestedDriverSites) {
     const Profile& profile = session.backend.profile();
     std::uint64_t nested_calls = 0;
     std::uint64_t inner_calls = 0;
-    for (std::size_t i = 0; i < profile.size(); ++i) {
+    for (std::size_t i = 0; i < profile.size(); ++i)
+    {
         const ProfileKey key = profile.key(static_cast<SiteId>(i));
         if (key.component == "nested_driver")
             nested_calls += profile.stat(static_cast<SiteId>(i)).calls;
@@ -814,7 +853,8 @@ TEST(Backend, ExecutePhasesRecordsNestedDriverSites) {
     session.backend.destroy_components();
 }
 
-TEST(Backend, PrepareRunRetriesAfterFailureWithoutLeakingIntent) {
+TEST(Backend, PrepareRunRetriesAfterFailureWithoutLeakingIntent)
+{
     RequestProbe probe;
     Plan<cuda::Component> plan;
     plan.kind = PhaseKind::Minimizer;
@@ -839,7 +879,8 @@ TEST(Backend, PrepareRunRetriesAfterFailureWithoutLeakingIntent) {
 
 // ── refresh_inputs ──────────────────────────────────────────────────────────
 
-TEST(Backend, RefreshInputsReusesStorageAndInvalidatesNumericEdits) {
+TEST(Backend, RefreshInputsReusesStorageAndInvalidatesNumericEdits)
+{
     cpu::Frame frame(1);
     frame.span(kAtom_mass)[0] = 1;
     frame.span(kAtom_type)[0] = 1;
@@ -879,7 +920,8 @@ TEST(Backend, RefreshInputsReusesStorageAndInvalidatesNumericEdits) {
     EXPECT_EQ(probe.destroys, 1);
 }
 
-TEST(Backend, RefreshInputsRejectsIdentityChangeBeforeMutation) {
+TEST(Backend, RefreshInputsRejectsIdentityChangeBeforeMutation)
+{
     cpu::Frame frame(1);
     frame.span(kAtom_type)[0] = 1;
     InputProbe probe;
@@ -894,9 +936,7 @@ TEST(Backend, RefreshInputsRejectsIdentityChangeBeforeMutation) {
     EXPECT_THROW(backend.refresh_inputs(frame), std::invalid_argument);
     EXPECT_EQ(probe.invalidations, 0);
     int type = 0;
-    ASSERT_EQ(cudaMemcpy(&type, backend.frame().atoms.type, sizeof(type),
-                         cudaMemcpyDeviceToHost),
-              cudaSuccess);
+    ASSERT_EQ(cudaMemcpy(&type, backend.frame().atoms.type, sizeof(type), cudaMemcpyDeviceToHost), cudaSuccess);
     EXPECT_EQ(type, 1);
     EXPECT_EQ(frame.span(kAtom_type)[0], 8);
     frame.span(kAtom_type)[0] = 1;
@@ -904,7 +944,8 @@ TEST(Backend, RefreshInputsRejectsIdentityChangeBeforeMutation) {
     backend.shutdown();
 }
 
-TEST(Backend, RefreshInputsKeepsComponentsSupportingPopulationChange) {
+TEST(Backend, RefreshInputsKeepsComponentsSupportingPopulationChange)
+{
     cpu::Frame frame(1);
     frame.span(kAtom_type)[0] = 1;
     InputProbe probe;
@@ -931,7 +972,8 @@ TEST(Backend, RefreshInputsKeepsComponentsSupportingPopulationChange) {
     EXPECT_EQ(probe.destroys, 1);
 }
 
-TEST(Backend, RefreshInputsRestoresCheckpointAfterFailedRefresh) {
+TEST(Backend, RefreshInputsRestoresCheckpointAfterFailedRefresh)
+{
     cpu::Frame frame(1);
     frame.span(kAtom_x)[0] = 0.25;
     InputProbe probe;
@@ -950,9 +992,7 @@ TEST(Backend, RefreshInputsRestoresCheckpointAfterFailedRefresh) {
     frame.span(kAtom_x)[0] = 0.25;
     cuda::ForceFault fault{};
     fault.kinds = cuda::ForceFault::kConversion;
-    ASSERT_EQ(cudaMemcpy(backend.frame().force_fault, &fault, sizeof(fault),
-                         cudaMemcpyHostToDevice),
-              cudaSuccess);
+    ASSERT_EQ(cudaMemcpy(backend.frame().force_fault, &fault, sizeof(fault), cudaMemcpyHostToDevice), cudaSuccess);
     EXPECT_NO_THROW(backend.refresh_inputs(frame));
     backend.retrieve(frame);
     EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[0], 0.25);

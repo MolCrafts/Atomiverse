@@ -6,18 +6,19 @@
 #include <string>
 #include <vector>
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 
 /// @brief Fixed Gaussian and point charges with a hard real-space cutoff.
-class PairGaussianCoul : public Pair {
+class PairGaussianCoul : public Pair
+{
   public:
     /// @brief Construct the single-device Gaussian Coulomb potential.
     /// @param cutoff Strict interaction radius [Å].
     /// @param eta_by_type Finite inverse widths [Å⁻¹] by atom type. Nonpositive
     /// entries denote points. An empty table denotes all points.
     /// @param include_self Add each owned Gaussian's self energy once.
-    PairGaussianCoul(double cutoff, std::vector<double> eta_by_type,
-                     bool include_self = true);
+    PairGaussianCoul(double cutoff, std::vector<double> eta_by_type, bool include_self = true);
     ~PairGaussianCoul() override;
     PairGaussianCoul(PairGaussianCoul&&) noexcept;
     PairGaussianCoul& operator=(PairGaussianCoul&&) noexcept;
@@ -30,8 +31,7 @@ class PairGaussianCoul : public Pair {
     std::string name() const override { return "gaussian/coul"; }
     bool graph_capturable() const override { return true; }
     void build(const BuildContext& ctx) override;
-    void invalidate_inputs(InputChange changes,
-                           const BuildContext& ctx) override;
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
     void destroy(const DestroyContext&) override;
 
   protected:

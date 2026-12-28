@@ -22,14 +22,18 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV
+{
+namespace cpu
+{
+namespace vib
+{
 
 /// @brief Structural component that symmetrizes the assembled Hessian.
 ///
 /// `role() == None`; reads/writes only the shared workspace, no frame field.
-class Symmetrize : public cpu::Component {
+class Symmetrize : public cpu::Component
+{
   public:
     /// @brief Construct bound to a driver-owned workspace.
     /// @param ws Non-owning pointer to the shared Hessian workspace.
@@ -41,7 +45,8 @@ class Symmetrize : public cpu::Component {
     /// @brief Default binding: `vib::Phase::diagonalize` @ -1 (before any
     ///        future diagonalizer at that phase).
     /// @return Single binding placing this at the diagonalize phase.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::vib::Phase::diagonalize, -1)};
     }
 
@@ -54,14 +59,15 @@ class Symmetrize : public cpu::Component {
     /// still-zero rows. The guard restricts the projection to the
     /// finalize pass.
     /// @param ctx Launch context; `ctx.step` is the displacement index.
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         const int dim = 3 * ws_->n_atoms;
         if (ctx.step < 2 * dim)
             return; // not the finalize pass yet.
         for (int i = 0; i < dim; ++i)
-            for (int j = i + 1; j < dim; ++j) {
-                const double avg =
-                    0.5 * (ws_->hessian(i, j) + ws_->hessian(j, i));
+            for (int j = i + 1; j < dim; ++j)
+            {
+                const double avg = 0.5 * (ws_->hessian(i, j) + ws_->hessian(j, i));
                 ws_->hessian(i, j) = avg;
                 ws_->hessian(j, i) = avg;
             }

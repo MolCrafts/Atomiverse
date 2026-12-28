@@ -20,13 +20,18 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief One primitive: contraction coefficient (radial norm included) and l.
-struct PgtoSpec {
+struct PgtoSpec
+{
     int l = 0;
     double alpha = 0.0;
     double c_scaled = 0.0;
@@ -39,9 +44,7 @@ struct PgtoSpec {
 /// @param nprim      Count.
 /// @param precision  Integral target (dimensionless threshold).
 /// @return Odd mesh {nx,ny,nz}.
-std::array<int, 3> fft_mesh_orthorhombic(const double L_bohr[3],
-                                         const PgtoSpec* prims, int nprim,
-                                         double precision);
+std::array<int, 3> fft_mesh_orthorhombic(const double L_bohr[3], const PgtoSpec* prims, int nprim, double precision);
 
 /// @brief Real-space lattice cutoff [Bohr] from the most diffuse primitive
 ///        (overlap + kinetic penalty).
@@ -54,17 +57,16 @@ double lattice_rcut(const PgtoSpec* prims, int nprim, double precision);
 /// @param natm    Atom count.
 /// @param L_bohr  Orthorhombic edges [Bohr].
 /// @param precision Relative cutoff.
-double ewald_nuclear(const double* Z, const double (*R)[3], int natm,
-                     const double L_bohr[3], double precision);
+double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const double L_bohr[3], double precision);
 
 /// @brief Γ-centered Monkhorst–Pack points [1/Bohr], not wrapped into the first
 ///        zone (the default). Gamma is index 0. `k = s · b`, `b = 2π inv(aᵀ)`.
-void monkhorst_kpts(const int nmesh[3], const double L_bohr[3],
-                    std::vector<std::array<double, 3>>& k_out);
+void monkhorst_kpts(const int nmesh[3], const double L_bohr[3], std::vector<std::array<double, 3>>& k_out);
 
 /// @brief In-place 3D FFT, NumPy `fftn` / `ifftn` normalization and
 ///        C-order index `iz + nz*(iy + ny*ix)`.
-class KpointFft {
+class KpointFft
+{
   public:
     /// @brief Prepare both transform directions and one scratch grid.
     /// @param mesh Grid dimensions in x, y, z order.
@@ -78,8 +80,7 @@ class KpointFft {
     /// @param input Source grid, reused as intermediate storage.
     /// @param output Destination grid in C order.
     /// @param inverse Apply the normalized inverse when true.
-    void transform(std::span<std::complex<double>> input,
-                   std::span<std::complex<double>> output, bool inverse) const;
+    void transform(std::span<std::complex<double>> input, std::span<std::complex<double>> output, bool inverse) const;
 
   private:
     std::array<int, 3> mesh_;
@@ -89,7 +90,8 @@ class KpointFft {
 
 /// @brief Density-independent k-point HF quantities (geometry, basis, Hcore, AO).
 ///        The SCF step consumes these; it does not rebuild them.
-struct KrhfStatic {
+struct KrhfStatic
+{
     int mesh[3]{};
     int nk = 0;
     int nao = 0;
@@ -112,7 +114,8 @@ struct KrhfStatic {
 
 /// @brief Device setup descriptors. When requested, KrhfStatic omits the
 /// grids, overlap ranks and matrices that the device computes.
-struct KrhfGrid {
+struct KrhfGrid
+{
     std::vector<std::array<double, 3>> images, centers;
     std::vector<int> offsets;
     std::vector<double> alpha, coeff;
@@ -123,9 +126,7 @@ struct KrhfGrid {
 };
 
 /// @brief Build the density-independent KRHF workspace (no SCF).
-KrhfStatic krhf_assemble(const Frame& frame, BasisSet basis,
-                         const int k_mesh[3], int charge,
-                         KrhfGrid* grid = nullptr);
+KrhfStatic krhf_assemble(const Frame& frame, BasisSet basis, const int k_mesh[3], int charge, KrhfGrid* grid = nullptr);
 
 /// @brief Pack the same static arrays for mesh-wide unrestricted populations.
 /// @param frame Orthorhombic geometry [Å].
@@ -135,9 +136,7 @@ KrhfStatic krhf_assemble(const Frame& frame, BasisSet basis,
 /// @param n_beta Beta electron count across the mesh.
 /// @param charge Cell charge [e].
 /// @return Density-independent arrays. Restricted nocc is unused.
-KrhfStatic kuhf_assemble(const Frame& frame, BasisSet basis,
-                         const int k_mesh[3], int n_alpha, int n_beta,
-                         int charge);
+KrhfStatic kuhf_assemble(const Frame& frame, BasisSet basis, const int k_mesh[3], int n_alpha, int n_beta, int charge);
 
 /// @brief One restricted k-point SCF state. The driver walks it; this type
 ///        does not decide convergence.
@@ -159,9 +158,7 @@ using KrhfCycleOwner = std::unique_ptr<KrhfCycle, void (*)(KrhfCycle*)>;
 /// @param k_mesh Monkhorst–Pack divisions.
 /// @param charge Cell charge [e].
 /// @param sigma Fermi width [Ha], zero for integer filling.
-KrhfCycleOwner krhf_cycle_open(const Frame& frame, BasisSet basis,
-                               const int k_mesh[3], int charge,
-                               double sigma = 0);
+KrhfCycleOwner krhf_cycle_open(const Frame& frame, BasisSet basis, const int k_mesh[3], int charge, double sigma = 0);
 
 /// Occupations used for the most recent energy trace.
 const KrhfFilling& krhf_cycle_filling(const KrhfCycle& cycle);
@@ -210,8 +207,7 @@ using KuhfCycleOwner = std::unique_ptr<KuhfCycle, void (*)(KuhfCycle*)>;
 /// @param n_beta β electrons across the mesh (`KUHF.nelec`).
 /// @param charge Cell charge [e]. `n_alpha + n_beta` must equal
 ///        `(ΣZ)*nk − charge`.
-KuhfCycleOwner kuhf_cycle_open(const Frame& frame, BasisSet basis,
-                               const int k_mesh[3], int n_alpha, int n_beta,
+KuhfCycleOwner kuhf_cycle_open(const Frame& frame, BasisSet basis, const int k_mesh[3], int n_alpha, int n_beta,
                                int charge);
 
 /// @brief `KUHF.get_veff` + `energy_elec` for the current spin densities.

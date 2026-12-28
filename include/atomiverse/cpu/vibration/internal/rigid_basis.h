@@ -2,9 +2,11 @@
 #include <array>
 #include <vector>
 
-namespace ATV::cpu::vib::internal {
+namespace ATV::cpu::vib::internal
+{
 /// Principal axes and rotational constants for the rotor classification.
-struct Rotor {
+struct Rotor
+{
     Rotor(const std::vector<double>& mass, const std::vector<double>& r0);
     double mass_sum = 0.0;           // amu
     std::vector<double> coords;      // mass-centered, Bohr
@@ -14,7 +16,8 @@ struct Rotor {
 };
 
 /// Mass-weighted translations followed by principal-axis rotations.
-struct RigidBasis {
+struct RigidBasis
+{
     /// @brief Classify a rotor and assemble its independent rigid columns.
     /// @param mass Atomic masses in amu.
     /// @param r0 Atom-major Cartesian coordinates in Å.

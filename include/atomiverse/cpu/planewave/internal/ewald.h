@@ -9,10 +9,14 @@
 #include <span>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
+namespace internal
+{
 
 /// @brief Ewald ion–ion energy and forces for classical point charges.
 ///
@@ -21,7 +25,8 @@ namespace internal {
 /// Ion-ion precision is independent of the electronic plane-wave cutoff.
 /// Forces differentiate the same energy; self/background have zero ionic
 /// position derivatives.
-class EwaldSummation {
+class EwaldSummation
+{
     AccReal e_real_ = 0, e_recip_ = 0, e_self_ = 0;
     AccReal e_background_ = 0;
     AccReal alpha_ = AccReal(1);
@@ -34,12 +39,9 @@ class EwaldSummation {
     /// @param pos_ang Positions [Å].
     /// @param charges Point charges (nuclear Z or valence, same as energy path).
     /// @param cell Simulation cell [Å].
-    EwaldSummation(const std::vector<Vec3>& pos_ang,
-                   const std::vector<AccReal>& charges, const cpu::Box& cell);
+    EwaldSummation(const std::vector<Vec3>& pos_ang, const std::vector<AccReal>& charges, const cpu::Box& cell);
 
-    AccReal total_energy() const {
-        return e_real_ + e_recip_ + e_self_ + e_background_;
-    }
+    AccReal total_energy() const { return e_real_ + e_recip_ + e_self_ + e_background_; }
     AccReal real_energy() const { return e_real_; }
     AccReal recip_energy() const { return e_recip_; }
     AccReal self_energy() const { return e_self_; }

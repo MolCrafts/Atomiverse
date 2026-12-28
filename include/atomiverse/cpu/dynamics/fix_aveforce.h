@@ -7,19 +7,20 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV::cpu::md {
+namespace ATV::cpu::md
+{
 
 /// @brief Replace selected force components by their group means plus offsets.
 /// Single-rank Verlet only. Adds no energy or virial.
-class FixAveForce final : public Component {
+class FixAveForce final : public Component
+{
   public:
     /// @brief Specify constant offsets. A missing offset preserves that axis.
     /// @param fx X offset in run force units.
     /// @param fy Y offset in run force units.
     /// @param fz Z offset in run force units.
     /// @param type_id Positive current atom type, omitted for all owned atoms.
-    FixAveForce(std::optional<double> fx, std::optional<double> fy,
-                std::optional<double> fz,
+    FixAveForce(std::optional<double> fx, std::optional<double> fy, std::optional<double> fz,
                 std::optional<int> type_id = std::nullopt);
 
     /// @brief Read the last group total before replacement, including disabled axes.
@@ -32,9 +33,7 @@ class FixAveForce final : public Component {
 
     /// @brief Account for time spent averaging forces.
     /// @return Modify category.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
 
     /// @brief Advertise the force contribution.
     /// @return Always true.
@@ -42,7 +41,8 @@ class FixAveForce final : public Component {
 
     /// @brief Average forces after force evaluation.
     /// @return MD phase and order.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +105)};
     }
 

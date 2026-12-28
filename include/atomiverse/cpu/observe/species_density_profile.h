@@ -29,8 +29,10 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/observer.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Per-species planar number-density profile observer.
 ///
@@ -38,7 +40,8 @@ namespace cpu {
 /// are ctor args — no public Config bag. Bind at MD `end_of_step` (default);
 /// each launch overwrites the instantaneous profile and accumulates the
 /// run mean.
-class SpeciesDensityProfile : public Observer {
+class SpeciesDensityProfile : public Observer
+{
   public:
     /// @brief Construct a planar per-species density-profile observer.
     /// @param species_types Atom type ids, distinct, one entry per species; must be
@@ -48,28 +51,22 @@ class SpeciesDensityProfile : public Observer {
     /// @param z_max Right edge of the binning window in run length units (\(> z_{\min}\)).
     /// @throws std::invalid_argument on empty or duplicate type list, non-positive bin
     ///         count, or a nonfinite or nonpositive bin width.
-    SpeciesDensityProfile(std::vector<int> species_types, int n_bins,
-                          double z_min, double z_max)
-        : types_(std::move(species_types)), n_bins_(n_bins), z_min_(z_min),
-          z_max_(z_max) {
+    SpeciesDensityProfile(std::vector<int> species_types, int n_bins, double z_min, double z_max)
+        : types_(std::move(species_types)), n_bins_(n_bins), z_min_(z_min), z_max_(z_max)
+    {
         if (types_.empty())
-            throw std::invalid_argument(
-                "SpeciesDensityProfile: need at least one species type");
+            throw std::invalid_argument("SpeciesDensityProfile: need at least one species type");
         if (n_bins_ <= 0)
-            throw std::invalid_argument(
-                "SpeciesDensityProfile: n_bins must be > 0");
+            throw std::invalid_argument("SpeciesDensityProfile: n_bins must be > 0");
         for (auto it = types_.begin(); it != types_.end(); ++it)
             if (std::find(types_.begin(), it, *it) != it)
-                throw std::invalid_argument(
-                    "SpeciesDensityProfile: species types must be distinct");
+                throw std::invalid_argument("SpeciesDensityProfile: species types must be distinct");
         dz_ = (z_max_ - z_min_) / static_cast<double>(n_bins_);
         if (!(dz_ > 0) || !std::isfinite(dz_))
-            throw std::invalid_argument(
-                "SpeciesDensityProfile: need finite z_min < z_max and positive "
-                "finite bin width");
+            throw std::invalid_argument("SpeciesDensityProfile: need finite z_min < z_max and positive "
+                                        "finite bin width");
         counts_.assign(types_.size(), 0);
-        const std::size_t cells =
-            types_.size() * static_cast<std::size_t>(n_bins_);
+        const std::size_t cells = types_.size() * static_cast<std::size_t>(n_bins_);
         density_.assign(cells, 0.0);
         mean_sum_.assign(cells, 0.0);
     }
@@ -79,7 +76,8 @@ class SpeciesDensityProfile : public Observer {
     std::string name() const override { return "species_density_profile"; }
 
     /// @brief Default phase: end of MD step (after integration).
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +46)};
     }
 
@@ -106,7 +104,8 @@ class SpeciesDensityProfile : public Observer {
     /// @brief Bin-center coordinate in run length units.
     /// @param i Bin index in \([0, n_{\mathrm{bins}})\).
     /// @return \(z_i = z_{\min} + (i+\tfrac12)\Delta z\).
-    double z_center(int i) const {
+    double z_center(int i) const
+    {
         if (i < 0 || i >= n_bins_)
             throw std::out_of_range("SpeciesDensityProfile: bin out of range");
         return z_min_ + (static_cast<double>(i) + 0.5) * dz_;
@@ -116,9 +115,7 @@ class SpeciesDensityProfile : public Observer {
     ///        launch, one value per bin in inverse cubic run length units.
     /// @param s Species index.
     /// @return Pointer to `n_bins()` contiguous values.
-    const double* density(std::size_t s) const {
-        return density_.data() + s * static_cast<std::size_t>(n_bins_);
-    }
+    const double* density(std::size_t s) const { return density_.data() + s * static_cast<std::size_t>(n_bins_); }
 
     /// @brief Run-mean density profile of species `s` over all launches
     ///        since construction or the last `reset()`, in inverse cubic run
@@ -126,12 +123,12 @@ class SpeciesDensityProfile : public Observer {
     /// @param s Species index.
     /// @param i Bin index.
     /// @return \(\langle\rho_s(z_i)\rangle\); 0 before the first launch.
-    double mean_density(std::size_t s, int i) const {
+    double mean_density(std::size_t s, int i) const
+    {
         if (n_samples_ == 0)
             return 0.0;
-        return mean_sum_[s * static_cast<std::size_t>(n_bins_)
-                         + static_cast<std::size_t>(i)]
-               / static_cast<double>(n_samples_);
+        return mean_sum_[s * static_cast<std::size_t>(n_bins_) + static_cast<std::size_t>(i)] /
+               static_cast<double>(n_samples_);
     }
 
     /// @brief Number of accumulated launches in the run mean.
@@ -144,7 +141,8 @@ class SpeciesDensityProfile : public Observer {
     long binned_count(std::size_t s) const { return counts_.at(s); }
 
     /// @brief Clear the run-mean accumulation (instantaneous kept).
-    void reset() {
+    void reset()
+    {
         std::fill(mean_sum_.begin(), mean_sum_.end(), 0.0);
         n_samples_ = 0;
     }

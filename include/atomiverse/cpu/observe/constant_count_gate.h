@@ -25,23 +25,29 @@
 #include "atomiverse/core/types.h"
 #include "atomiverse/cpu/frame/box.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Latches the first snapshot's atom count and rejects (while counting)
 /// frames whose count differs.
-class ConstantCountGate {
+class ConstantCountGate
+{
   public:
     /// @brief Admit or reject one snapshot.
     /// @param n atom count of the incoming snapshot.
     /// @return true when admitted (first frame latches `n`; later frames must
     /// match it).
-    bool admit(int n) {
-        if (n_atoms_ == 0) {
+    bool admit(int n)
+    {
+        if (n_atoms_ == 0)
+        {
             n_atoms_ = n;
             return true;
         }
-        if (n != n_atoms_) {
+        if (n != n_atoms_)
+        {
             ++n_rejected_;
             return false;
         }
@@ -65,11 +71,13 @@ class ConstantCountGate {
 /// the refusal in `on_snapshot`, records it here and reports the tally in
 /// `finalize()`, instead of stopping the run (which an escaping exception
 /// would do).
-class RejectedFrames {
+class RejectedFrames
+{
   public:
     /// @brief Count one refused frame; the first reason is kept verbatim.
     /// @param why the exception molpy raised for the frame.
-    void record(const std::exception& why) {
+    void record(const std::exception& why)
+    {
         if (count_ == 0)
             first_reason_ = why.what();
         ++count_;
@@ -88,38 +96,37 @@ class RejectedFrames {
 /// @brief Keep correlator rows tied to stable atom tags and equally spaced captures.
 /// Atom replacement or a missing capture invalidates a time correlation rather
 /// than silently joining unrelated atoms or compressing its time axis.
-class CorrelationInput {
+class CorrelationInput
+{
   public:
-    void pack(std::vector<double>& out, std::span<const std::int64_t> tags,
-              std::span<const double> a, std::span<const double> b,
-              std::span<const double> c, int n, BigInt step, int stride) {
+    void pack(std::vector<double>& out, std::span<const std::int64_t> tags, std::span<const double> a,
+              std::span<const double> b, std::span<const double> c, int n, BigInt step, int stride)
+    {
         const auto count = static_cast<std::size_t>(n);
-        if (tags.size() < count || a.size() < count || b.size() < count
-            || c.size() < count)
-            throw std::runtime_error(
-                "correlator snapshot lacks tags or captured fields");
+        if (tags.size() < count || a.size() < count || b.size() < count || c.size() < count)
+            throw std::runtime_error("correlator snapshot lacks tags or captured fields");
         if (ready_ && static_cast<std::int64_t>(step) - last_step_ != stride)
-            throw std::runtime_error(
-                "correlator snapshots are not equally spaced");
+            throw std::runtime_error("correlator snapshots are not equally spaced");
         order_.resize(count);
         std::iota(order_.begin(), order_.end(), 0);
-        std::sort(order_.begin(), order_.end(),
-                  [&](int i, int j) { return tags[i] < tags[j]; });
-        for (std::size_t i = 0; i < count; ++i) {
+        std::sort(order_.begin(), order_.end(), [&](int i, int j) { return tags[i] < tags[j]; });
+        for (std::size_t i = 0; i < count; ++i)
+        {
             const auto tag = tags[order_[i]];
             if (tag <= 0 || (i && tag == tags[order_[i - 1]]))
-                throw std::runtime_error(
-                    "correlator requires unique positive atom tags");
+                throw std::runtime_error("correlator requires unique positive atom tags");
             if (ready_ && (count != tags_.size() || tag != tags_[i]))
                 throw std::runtime_error("correlator atom identities changed");
         }
-        if (!ready_) {
+        if (!ready_)
+        {
             tags_.resize(count);
             for (std::size_t i = 0; i < count; ++i)
                 tags_[i] = tags[order_[i]];
         }
         out.resize(3 * count);
-        for (std::size_t i = 0; i < count; ++i) {
+        for (std::size_t i = 0; i < count; ++i)
+        {
             const int row = order_[i];
             out[i] = a[row];
             out[count + i] = b[row];
@@ -140,13 +147,13 @@ class CorrelationInput {
 /// double.
 /// @param box the snapshot's cell [Å].
 /// @return the nine values of `box.cell()` [Å], row-major.
-inline std::array<double, 9> cell_matrix(const Box& box) {
+inline std::array<double, 9> cell_matrix(const Box& box)
+{
     std::array<double, 9> h{};
     const auto& c = box.cell();
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j)
-            h[static_cast<std::size_t>(i * 3 + j)] =
-                static_cast<double>(c(i, j));
+            h[static_cast<std::size_t>(i * 3 + j)] = static_cast<double>(c(i, j));
     return h;
 }
 
@@ -156,12 +163,13 @@ inline std::array<double, 9> cell_matrix(const Box& box) {
 /// @param scratch reused across frames — resized once, no steady-state
 /// allocation. @param a,b,c per-atom source fields (e.g. x/y/z or vx/vy/vz).
 /// @param n number of owned atoms to copy from each field.
-inline void pack_blocked(std::vector<double>& scratch,
-                         std::span<const double> a, std::span<const double> b,
-                         std::span<const double> c, int n) {
+inline void pack_blocked(std::vector<double>& scratch, std::span<const double> a, std::span<const double> b,
+                         std::span<const double> c, int n)
+{
     const auto un = static_cast<std::size_t>(n);
     scratch.resize(3 * un);
-    for (std::size_t i = 0; i < un; ++i) {
+    for (std::size_t i = 0; i < un; ++i)
+    {
         scratch[i] = a[i];
         scratch[un + i] = b[i];
         scratch[2 * un + i] = c[i];

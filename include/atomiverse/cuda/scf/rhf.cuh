@@ -49,11 +49,15 @@
 #include "atomiverse/cuda/observe/lowdin.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace scf {
+namespace ATV
+{
+namespace cuda
+{
+namespace scf
+{
 
-namespace internal {
+namespace internal
+{
 class PolarResponse;
 }
 struct RhfLoopState;
@@ -62,7 +66,8 @@ template <class Method>
 class CCSD;
 class SelectedCI;
 class ADC;
-namespace internal {
+namespace internal
+{
 class EspFit;
 struct IpRequest;
 } // namespace internal
@@ -81,9 +86,8 @@ class FCI;
 /// in/out only. The self-consistency loop is this Driver. Private device
 /// scratch is released on return. Standalone results retain the device
 /// orbitals, ERIs and shell data for response methods until the next solve or destruction.
-class RHF : public cuda::Driver<ATV::scf::Phase>,
-            public cuda::DriverNode,
-            public cuda::HF {
+class RHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, public cuda::HF
+{
   public:
     bool uses_electronic_frame() const override { return true; }
     /// @brief Basis set (set at construction only).
@@ -117,9 +121,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     bool embed_self_energy = true;
     /// @brief Reaction forces from the last standalone force evaluation.
     /// @return Forces in input order [eV/Å], empty after energy-only runs.
-    const std::vector<cpu::EmbeddingForce>& embedding_site_forces() const {
-        return site_forces_;
-    }
+    const std::vector<cpu::EmbeddingForce>& embedding_site_forces() const { return site_forces_; }
 
     /// @brief Construct RHF parameters (primary public form).
     /// @param basis_in Basis set (e.g. `BasisSet::STO3G`).
@@ -128,9 +130,8 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// @param max_iter_in Max SCF iterations [dimensionless].
     /// @param level_shift_in Virtual level shift [Hartree].
     /// @param compute_force_in Nested force assembly default.
-    explicit RHF(cpu::scf::BasisSet basis_in = cpu::scf::BasisSet::STO3G,
-                 int charge_in = 0, double tol_in = 1e-9, int max_iter_in = 100,
-                 double level_shift_in = 0.0, bool compute_force_in = true);
+    explicit RHF(cpu::scf::BasisSet basis_in = cpu::scf::BasisSet::STO3G, int charge_in = 0, double tol_in = 1e-9,
+                 int max_iter_in = 100, double level_shift_in = 0.0, bool compute_force_in = true);
 
     /// @brief Destroy owned device SCF workspace (defined in .cu).
     ~RHF() override;
@@ -141,12 +142,14 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     RHF& operator=(const RHF&) = delete;
 
     /// @brief Enable / disable force assembly for nested Evaluate paths.
-    RHF& with_gradient(bool enabled) & noexcept {
+    RHF& with_gradient(bool enabled) & noexcept
+    {
         compute_force = enabled;
         return *this;
     }
     /// @brief Enable / disable force assembly (rvalue chain).
-    RHF&& with_gradient(bool enabled) && noexcept {
+    RHF&& with_gradient(bool enabled) && noexcept
+    {
         compute_force = enabled;
         return std::move(*this);
     }
@@ -171,8 +174,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// @param budget SCF iterations; `< 0` or `0` uses `max_iter`.
     /// @return Iterations executed.
     /// @throws std::runtime_error when the SCF does not converge.
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
 
     /// @brief Drop a live device workspace, if `run_nested` was interrupted.
     void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override;
@@ -207,11 +209,11 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// @brief Total energy of the last successful standalone solve [Hartree].
     /// @throws std::logic_error Before standalone success, after failure, or
     /// after a nested solve; nested results reside on the parent's Frame.
-    double energy() const {
+    double energy() const
+    {
         if (!energy_available_)
-            throw std::logic_error(
-                "cuda::scf::RHF::energy: no successful standalone result; "
-                "nested energy is on the parent Frame");
+            throw std::logic_error("cuda::scf::RHF::energy: no successful standalone result; "
+                                   "nested energy is on the parent Frame");
         return energy_ha_;
     }
 
@@ -248,14 +250,12 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     friend class MP2;
     friend class RTTDHF;
     using AfterSCF = std::function<void(const SCFWorkspace&)>;
-    void run_(cpu::Frame& frame, const AfterSCF& after,
-              Populations* populations = nullptr);
+    void run_(cpu::Frame& frame, const AfterSCF& after, Populations* populations = nullptr);
     friend class CCSD<RHF>;
     friend class internal::EspFit;
     friend class SelectedCI;
     friend class ADC;
-    void run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip,
-                       internal::EspFit* esp = nullptr);
+    void run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip, internal::EspFit* esp = nullptr);
     friend class TDA<RHF>;
     friend class DirectRPA<RHF>;
     friend class TDHF<RHF>;
@@ -274,21 +274,16 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// @param host_current Nuclear Z was read at this call's host Frame boundary.
     /// @return Iterations executed.
     template <class Correlation = MP2>
-    int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
-                    bool nuclear_forces, bool host_current = false,
-                    Correlation* correlation = nullptr, bool accumulate = false,
-                    SelectedCI* selected = nullptr,
-                    internal::IpRequest* ip = nullptr,
-                    internal::EspFit* esp = nullptr, const AfterSCF& after = {},
-                    internal::PolarResponse* response = nullptr,
-                    Populations* populations = nullptr);
+    int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nuclear_forces, bool host_current = false,
+                    Correlation* correlation = nullptr, bool accumulate = false, SelectedCI* selected = nullptr,
+                    internal::IpRequest* ip = nullptr, internal::EspFit* esp = nullptr, const AfterSCF& after = {},
+                    internal::PolarResponse* response = nullptr, Populations* populations = nullptr);
 
     /// @brief Walk this Driver's Plan once (one SCF iteration).
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);
 
     /// @brief Allocate the private workspace for the nuclei in `host_Z_`.
-    void assemble_(cuda::Context& ctx, cuda::Frame& frame,
-                   bool response_reference, internal::PolarResponse* response);
+    void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool response_reference, internal::PolarResponse* response);
 
     /// @brief Setup of a nested method: read Z, then `assemble_`.
     void mount_(cuda::Context& ctx, cuda::Frame& frame);

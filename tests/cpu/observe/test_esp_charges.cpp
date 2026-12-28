@@ -16,43 +16,35 @@
 using ATV::cpu::ChelpgCharges;
 using ATV::cpu::MKCharges;
 
-TEST(MKCharges, FitPotentialRecoversPointChargesOnGrid) {
-    check_neutral(MKCharges{}, 364);
-}
+TEST(MKCharges, FitPotentialRecoversPointChargesOnGrid) { check_neutral(MKCharges{}, 364); }
 
-TEST(MKCharges, FitPotentialCancelsOppositeErrorsAtOneProbe) {
-    check_inconsistent_samples(MKCharges{});
-}
+TEST(MKCharges, FitPotentialCancelsOppositeErrorsAtOneProbe) { check_inconsistent_samples(MKCharges{}); }
 
-TEST(MKCharges, FitPotentialHoldsNonzeroTotalChargeExactly) {
-    check_ion(MKCharges{});
-}
+TEST(MKCharges, FitPotentialHoldsNonzeroTotalChargeExactly) { check_ion(MKCharges{}); }
 
-TEST(MKCharges, FitPotentialReturnsFiniteMinimumNormForCoincidentSites) {
+TEST(MKCharges, FitPotentialReturnsFiniteMinimumNormForCoincidentSites)
+{
     check_coincident(MKCharges{}, 0.0);
     check_coincident(MKCharges{}, 1e-9);
 }
 
-TEST(MKCharges, FitPotentialConvertsDeclaredPotentialGeometryAndChargeUnits) {
-    check_units(MKCharges{});
-}
+TEST(MKCharges, FitPotentialConvertsDeclaredPotentialGeometryAndChargeUnits) { check_units(MKCharges{}); }
 
-TEST(MKCharges, FitPotentialRejectsMismatchedSamples) {
-    check_mismatch(MKCharges{});
-}
+TEST(MKCharges, FitPotentialRejectsMismatchedSamples) { check_mismatch(MKCharges{}); }
 
-TEST(MKCharges, GridRejectsElementWithoutBondiRadius) {
+TEST(MKCharges, GridRejectsElementWithoutBondiRadius)
+{
     EXPECT_THROW(MKCharges{}.grid(gold_atom()), std::invalid_argument);
 }
 
-TEST(ChelpgCharges, FitPotentialRecoversPointChargesOnGrid) {
-    check_neutral(ChelpgCharges{}, 8485);
-}
+TEST(ChelpgCharges, FitPotentialRecoversPointChargesOnGrid) { check_neutral(ChelpgCharges{}, 8485); }
 
-TEST(ChelpgCharges, FitPotentialResolvesOddSiteAndProbeCounts) {
+TEST(ChelpgCharges, FitPotentialResolvesOddSiteAndProbeCounts)
+{
     const std::vector<double> expected{1.25, -0.75, 0.5, -1.5, 1.5};
     cpu::Frame frame(5);
-    for (int a = 0; a < 5; ++a) {
+    for (int a = 0; a < 5; ++a)
+    {
         frame.span(kAtom_atomic_number)[a] = 1;
         frame.span(kAtom_x)[a] = 1.7 * a;
         frame.span(kAtom_y)[a] = 0.3 * (a % 2);
@@ -69,42 +61,34 @@ TEST(ChelpgCharges, FitPotentialResolvesOddSiteAndProbeCounts) {
         EXPECT_NEAR(q[a], expected[a], 1e-9);
 }
 
-TEST(ChelpgCharges, FitPotentialCancelsOppositeErrorsAtOneProbe) {
-    check_inconsistent_samples(ChelpgCharges{});
-}
+TEST(ChelpgCharges, FitPotentialCancelsOppositeErrorsAtOneProbe) { check_inconsistent_samples(ChelpgCharges{}); }
 
-TEST(ChelpgCharges, FitPotentialHoldsNonzeroTotalChargeExactly) {
-    check_ion(ChelpgCharges{});
-}
+TEST(ChelpgCharges, FitPotentialHoldsNonzeroTotalChargeExactly) { check_ion(ChelpgCharges{}); }
 
-TEST(ChelpgCharges, FitPotentialReturnsFiniteMinimumNormForCoincidentSites) {
+TEST(ChelpgCharges, FitPotentialReturnsFiniteMinimumNormForCoincidentSites)
+{
     check_coincident(ChelpgCharges{}, 0.0);
     check_coincident(ChelpgCharges{}, 1e-9);
 }
 
-TEST(ChelpgCharges,
-     FitPotentialConvertsDeclaredPotentialGeometryAndChargeUnits) {
-    check_units(ChelpgCharges{});
-}
+TEST(ChelpgCharges, FitPotentialConvertsDeclaredPotentialGeometryAndChargeUnits) { check_units(ChelpgCharges{}); }
 
-TEST(ChelpgCharges, FitPotentialRejectsMismatchedSamples) {
-    check_mismatch(ChelpgCharges{});
-}
+TEST(ChelpgCharges, FitPotentialRejectsMismatchedSamples) { check_mismatch(ChelpgCharges{}); }
 
-TEST(ChelpgCharges, GridRejectsElementWithoutBondiRadius) {
+TEST(ChelpgCharges, GridRejectsElementWithoutBondiRadius)
+{
     EXPECT_THROW(ChelpgCharges{}.grid(gold_atom()), std::invalid_argument);
 }
 
-TEST(ChelpgCharges, GridRejectsEmptyGeometry) {
-    EXPECT_THROW(ChelpgCharges{}.grid(ATV::cpu::Frame(0)),
-                 std::invalid_argument);
+TEST(ChelpgCharges, GridRejectsEmptyGeometry)
+{
+    EXPECT_THROW(ChelpgCharges{}.grid(ATV::cpu::Frame(0)), std::invalid_argument);
 }
 
-TEST(ChelpgCharges, GridRejectsInvalidSpacingAndPadding) {
+TEST(ChelpgCharges, GridRejectsInvalidSpacingAndPadding)
+{
     const auto frame = h2o_frame();
     EXPECT_THROW(ChelpgCharges{0.0}.grid(frame), std::invalid_argument);
     EXPECT_THROW((ChelpgCharges{0.3, -1.0}.grid(frame)), std::invalid_argument);
-    EXPECT_THROW(
-        ChelpgCharges{std::numeric_limits<double>::infinity()}.grid(frame),
-        std::invalid_argument);
+    EXPECT_THROW(ChelpgCharges{std::numeric_limits<double>::infinity()}.grid(frame), std::invalid_argument);
 }

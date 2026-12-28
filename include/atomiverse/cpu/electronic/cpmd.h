@@ -75,9 +75,12 @@
 
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV {
-namespace cpu {
-namespace electronic {
+namespace ATV
+{
+namespace cpu
+{
+namespace electronic
+{
 
 /// @brief Car–Parrinello occupied-orbital propagator with electronic RATTLE
 ///        and optional Nosé–Hoover electronic thermostat.
@@ -88,7 +91,8 @@ namespace electronic {
 /// `advance(H, S, dt_fs)` after the KS matrix at the current density has
 /// been built. Electronic kinetic energy uses the **velocity-RATTLE**
 /// \(\dot C\) (after NH rescaling when thermostatted).
-class Cpmd {
+class Cpmd
+{
   public:
     /// @brief Construct with the fictitious electronic mass.
     /// @param mu_au Fictitious mass \(\mu\) in atomic units (electron mass
@@ -176,8 +180,7 @@ class Cpmd {
     /// @param Cdot_occ Electronic velocity [a.u. time\(^{-1}\)], same shape as
     ///        `C_occ`.
     /// @throws std::invalid_argument on empty / shape mismatch.
-    void seed(const linalg::RealMatrix& C_occ,
-              const linalg::RealMatrix& Cdot_occ);
+    void seed(const linalg::RealMatrix& C_occ, const linalg::RealMatrix& Cdot_occ);
 
     /// @brief Re-orthonormalize \(C\) under a new metric \(S\) (nuclei moved)
     ///        and project \(\dot C\) onto the velocity constraint manifold.
@@ -218,8 +221,7 @@ class Cpmd {
     /// @throws std::runtime_error when the position-RATTLE residual stays above
     ///         1e-8, or when the Nosé–Hoover half-step produces a non-finite
     ///         velocity-rescaling factor.
-    void advance(const linalg::RealMatrix& H, const linalg::RealMatrix& S,
-                 double dt_fs, double occ = 2.0);
+    void advance(const linalg::RealMatrix& H, const linalg::RealMatrix& S, double dt_fs, double occ = 2.0);
 
     /// @brief Drop electronic history (geometry discontinuity / restart):
     ///        clears \(C\), \(\dot C\), the energies and the Nosé–Hoover state,
@@ -261,7 +263,8 @@ class Cpmd {
 /// half-steps); with real-valued inputs the complex propagator reproduces
 /// `Cpmd` exactly (Γ-limit solver identity, unit-pinned). The GPW consumer
 /// engages one thermostatted instance per (k, σ) channel.
-class CpmdCplx {
+class CpmdCplx
+{
   public:
     /// @brief Construct with the fictitious electronic mass.
     /// @param mu_au Fictitious mass \(\mu\) [a.u., in units of the electron
@@ -343,8 +346,7 @@ class CpmdCplx {
     /// @param Cdot_occ Electronic velocity [a.u. time\(^{-1}\)], same shape as
     ///        `C_occ`.
     /// @throws std::invalid_argument on empty / shape mismatch.
-    void seed(const linalg::CplxMatrix& C_occ,
-              const linalg::CplxMatrix& Cdot_occ);
+    void seed(const linalg::CplxMatrix& C_occ, const linalg::CplxMatrix& Cdot_occ);
 
     /// @brief Löwdin-transport \(C\) under a new \(S_k\) and velocity-project
     ///        \(\dot C\) — the geometry-change (not time-step) update.
@@ -375,8 +377,7 @@ class CpmdCplx {
     /// @throws std::runtime_error when the position-RATTLE residual stays above
     ///         1e-8, or when the Nosé–Hoover half-step produces a non-finite
     ///         velocity-rescaling factor.
-    void advance(const linalg::CplxMatrix& H, const linalg::CplxMatrix& S,
-                 double dt_fs, double occ = 2.0);
+    void advance(const linalg::CplxMatrix& H, const linalg::CplxMatrix& S, double dt_fs, double occ = 2.0);
 
     /// @brief Drop electronic history (geometry discontinuity / restart):
     ///        `ready()` becomes false and a fresh `seed` is required.

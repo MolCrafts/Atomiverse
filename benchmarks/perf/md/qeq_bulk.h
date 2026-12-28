@@ -2,16 +2,17 @@
 #pragma once
 #include <cmath>
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 
-ATV_PERF_CASE(s, {qeq_backend == Backend::cpu ? "md.qeq-bulk-cpu"
-                                              : "md.qeq-bulk-cuda",
+ATV_PERF_CASE(s, {qeq_backend == Backend::cpu ? "md.qeq-bulk-cpu" : "md.qeq-bulk-cuda",
                   qeq_backend,
                   Scope::steady_loop,
                   "Point QEq and shifted Coulomb at reduced density 0.8",
-                  {"fixed"}}) {
+                  {"fixed"}})
+{
     const int side = s.size(36);
     if (side < 8 || side % 2 || side > 1290)
         throw UsageError("QEq requires an even side in [8,1290]");
@@ -20,7 +21,8 @@ ATV_PERF_CASE(s, {qeq_backend == Backend::cpu ? "md.qeq-bulk-cpu"
     const double spacing = std::cbrt(1. / 0.8);
     cpu::Frame f(n);
     f.box = cpu::Box::cubic(side * spacing);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const int x = i % side, y = i / side % side, z = i / side / side;
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_type)[i] = 1 + (x + y + z) % 2;
@@ -46,8 +48,7 @@ ATV_PERF_CASE(s, {qeq_backend == Backend::cpu ? "md.qeq-bulk-cpu"
     s.warmup(advance);
     s.measure(steps, "step", advance);
     s.attach(sim);
-    s.check_invariant("neutrality", qeq.net_charge(), 1e-12, "lj",
-                      "Constrained total charge");
+    s.check_invariant("neutrality", qeq.net_charge(), 1e-12, "lj", "Constrained total charge");
     s.metric("objective", qeq.qeq_energy(), "lj");
     s.metric("pair", f.meta.get(kEnergy), "lj");
     s.metric("atoms", n, "atoms");

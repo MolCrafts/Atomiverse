@@ -49,12 +49,16 @@
 
 #include "atomiverse/cpu/gpw/gpw.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief Result of a periodic multi-k MLWF calculation on GPW.
-struct PeriodicWannierResult {
+struct PeriodicWannierResult
+{
     /// Wannier centroids \(\langle\mathbf r\rangle_n\) [Å].
     /// Collinear spin: α manifold first, then β.
     std::vector<std::array<double, 3>> centers;
@@ -92,7 +96,8 @@ struct PeriodicWannierResult {
 /// system is 4 identical Si-like atoms with 8 occupied orbitals **per channel**.
 /// Collinear UKS localizes each spin channel separately (see
 /// `PeriodicWannierResult`).
-class PeriodicWannier {
+class PeriodicWannier
+{
   public:
     /// @brief Monkhorst–Pack mesh per dimension for the MLWF k-grid
     ///        (dimensionless; default 2). Applied to `GpwDft::k_mesh` for the

@@ -12,7 +12,8 @@
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 
-namespace ATV::cuda::internal {
+namespace ATV::cuda::internal
+{
 
 /// @brief Lattice shift that the image flags of atom `i` stand for: the
 ///        caller's own geometry, continued. Right for any size of molecule.
@@ -20,13 +21,11 @@ namespace ATV::cuda::internal {
 /// @param image Image flags, three per atom.
 /// @param i Atom row.
 /// @return Shift in the length unit of the cell.
-__device__ __forceinline__ double3 image_offset(const Box& box,
-                                                const ImageInt* image, int i) {
-    const double n[3] = {double(image[3 * i]), double(image[3 * i + 1]),
-                         double(image[3 * i + 2])};
+__device__ __forceinline__ double3 image_offset(const Box& box, const ImageInt* image, int i)
+{
+    const double n[3] = {double(image[3 * i]), double(image[3 * i + 1]), double(image[3 * i + 2])};
     const auto row = [&](int d) {
-        return box.cell[3 * d] * n[0] + box.cell[3 * d + 1] * n[1]
-               + box.cell[3 * d + 2] * n[2];
+        return box.cell[3 * d] * n[0] + box.cell[3 * d + 1] * n[1] + box.cell[3 * d + 2] * n[2];
     };
     return {row(0), row(1), row(2)};
 }
@@ -36,11 +35,10 @@ __device__ __forceinline__ double3 image_offset(const Box& box,
 /// @param box Resolved cell.
 /// @param i Atom row.
 /// @return Position in the length unit of the Frame.
-__device__ __forceinline__ double3 open_position(const Frame::Atoms& a,
-                                                 const Box& box, int i) {
+__device__ __forceinline__ double3 open_position(const Frame::Atoms& a, const Box& box, int i)
+{
     const auto shift = image_offset(box, a.image, i);
-    return {load_position(a.x, a.x_corr, i) + shift.x,
-            load_position(a.y, a.y_corr, i) + shift.y,
+    return {load_position(a.x, a.x_corr, i) + shift.x, load_position(a.y, a.y_corr, i) + shift.y,
             load_position(a.z, a.z_corr, i) + shift.z};
 }
 

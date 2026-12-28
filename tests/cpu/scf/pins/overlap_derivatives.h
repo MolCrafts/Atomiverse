@@ -13,26 +13,27 @@
 #include <string>
 #include <vector>
 #include <xtensor-blas/xlinalg.hpp>
-namespace overlap_derivatives_cpu_fixture {
+namespace overlap_derivatives_cpu_fixture
+{
 using namespace ATV;
 using namespace ATV::cpu::scf;
-struct Fixture {
+struct Fixture
+{
     std::string name;
     int natm, ncart, nsph, nbas, charge, spin;
     std::vector<int> z;
     std::vector<double> xyz, w, wcart, cart, sph, pulay_cart, pulay_sph;
-    void read(atv_test::Reference& in) {
-        in(name, natm, ncart, nsph, nbas, charge, spin, z, xyz, w, wcart, cart,
-           sph, pulay_cart, pulay_sph);
+    void read(atv_test::Reference& in)
+    {
+        in(name, natm, ncart, nsph, nbas, charge, spin, z, xyz, w, wcart, cart, sph, pulay_cart, pulay_sph);
     }
 };
-inline std::vector<Fixture> load() {
-    return atv_test::Reference::load<std::vector<Fixture>>(
-        "overlap_derivatives");
-}
-inline cpu::Frame frame(const Fixture& c) {
+inline std::vector<Fixture> load() { return atv_test::Reference::load<std::vector<Fixture>>("overlap_derivatives"); }
+inline cpu::Frame frame(const Fixture& c)
+{
     cpu::Frame f(c.natm);
-    for (int a = 0; a < c.natm; ++a) {
+    for (int a = 0; a < c.natm; ++a)
+    {
         f.span(kAtom_atomic_number)[a] = c.z[a];
         f.span(kAtom_x)[a] = c.xyz[3 * a] * units::kBohrInAngstrom;
         f.span(kAtom_y)[a] = c.xyz[3 * a + 1] * units::kBohrInAngstrom;
@@ -40,21 +41,23 @@ inline cpu::Frame frame(const Fixture& c) {
     }
     return f;
 }
-struct Basis {
+struct Basis
+{
     AtomList atoms;
     ShellList shells;
     xt::xtensor<double, 2> c2s;
-    explicit Basis(const Fixture& f) : atoms(frame(f), f.charge) {
+    explicit Basis(const Fixture& f) : atoms(frame(f), f.charge)
+    {
         atoms.apply_ecp("def2-ECP");
         shells = ShellList(atoms, BasisSet::Def2TZVPPD);
         (void)internal::IntegralWorkspace::overlap(shells, &c2s);
-        if (int(shells.shells.size()) != f.ncart
-            || int(c2s.shape()[1]) != f.nsph
-            || int(blocks_from_shells(shells.shells).size()) != f.nbas)
+        if (int(shells.shells.size()) != f.ncart || int(c2s.shape()[1]) != f.nsph ||
+            int(blocks_from_shells(shells.shells).size()) != f.nbas)
             throw std::runtime_error("overlap basis dimensions");
     }
     std::vector<double> transform() const { return {c2s.begin(), c2s.end()}; }
-    void geometry(const std::vector<double>& xyz) {
+    void geometry(const std::vector<double>& xyz)
+    {
         if (xyz.size() != 3 * atoms.atoms.size())
             throw std::runtime_error("reference geometry size");
         for (std::size_t a = 0; a < atoms.atoms.size(); ++a)
@@ -65,22 +68,21 @@ struct Basis {
                 shells.shells[i].center[d] = xyz[3 * shells.atom_of[i] + d];
     }
 };
-struct Result {
+struct Result
+{
     std::vector<double> cart, sph, pulay;
 };
-inline Result cpu_reference(const Basis& basis, const std::vector<double>& w,
-                            bool spherical = true) {
+inline Result cpu_reference(const Basis& basis, const std::vector<double>& w, bool spherical = true)
+{
     auto blocks = blocks_from_shells(basis.shells.shells);
-    int nb = blocks.size(), nc = basis.shells.shells.size(),
-        ns = basis.c2s.shape()[1], n = spherical ? ns : nc;
+    int nb = blocks.size(), nc = basis.shells.shells.size(), ns = basis.c2s.shape()[1], n = spherical ? ns : nc;
     if (w.size() != std::size_t(n) * n)
         throw std::runtime_error("reference W dimensions");
     RealMatrix wm = RealMatrix::from_shape({std::size_t(n), std::size_t(n)});
     std::copy(w.begin(), w.end(), wm.begin());
     RealMatrix wc;
     if (spherical)
-        wc = xt::linalg::dot(basis.c2s,
-                             xt::linalg::dot(wm, xt::transpose(basis.c2s)));
+        wc = xt::linalg::dot(basis.c2s, xt::linalg::dot(wm, xt::transpose(basis.c2s)));
     else
         wc = wm;
     int np = nb * (nb + 1) / 2;
@@ -90,11 +92,11 @@ inline Result cpu_reference(const Basis& basis, const std::vector<double>& w,
     for (auto& a : blocks)
         sloc.push_back(sloc.back() + 2 * a.l + 1);
     for (int a = 0; a < nb; ++a)
-        for (int b = 0; b <= a; ++b) {
+        for (int b = 0; b <= a; ++b)
+        {
             pairs.push_back({a, b});
             co.push_back(co.back() + 6 * blocks[a].n_cart * blocks[b].n_cart);
-            so.push_back(so.back()
-                         + 6 * (2 * blocks[a].l + 1) * (2 * blocks[b].l + 1));
+            so.push_back(so.back() + 6 * (2 * blocks[a].l + 1) * (2 * blocks[b].l + 1));
         }
     Result r;
     r.cart.resize(co.back());
@@ -106,7 +108,8 @@ inline Result cpu_reference(const Basis& basis, const std::vector<double>& w,
 // OverlapDerivative units. Scheduling alone is parallel; no CPU production
 // kernel is replaced, and no excluded ownership/gradient code is called.
 #pragma omp parallel for schedule(dynamic, 4)
-    for (int p = 0; p < np; ++p) {
+    for (int p = 0; p < np; ++p)
+    {
         auto [a, b] = pairs[p];
         auto& A = blocks[a];
         auto& B = blocks[b];
@@ -119,82 +122,75 @@ inline Result cpu_reference(const Basis& basis, const std::vector<double>& w,
             for (int j = 0; j < B.n_cart; ++j)
                 for (int ap = 0; ap < A.n_prim; ++ap)
                     for (int bp = 0; bp < B.n_prim; ++bp)
-                        for (int d = 0; d < 3; ++d) {
+                        for (int d = 0; d < 3; ++d)
+                        {
                             double coeff = A.coeff[ap] * B.coeff[bp];
-                            int raised[3] = {aang[i][0], aang[i][1],
-                                             aang[i][2]};
+                            int raised[3] = {aang[i][0], aang[i][1], aang[i][2]};
                             ++raised[d];
-                            double v = 2 * A.alpha[ap]
-                                       * native::overlap_prim_3d(
-                                           raised, bang[j], A.alpha[ap],
-                                           A.center, B.alpha[bp], B.center);
-                            if (aang[i][d]) {
+                            double v =
+                                2 * A.alpha[ap] *
+                                native::overlap_prim_3d(raised, bang[j], A.alpha[ap], A.center, B.alpha[bp], B.center);
+                            if (aang[i][d])
+                            {
                                 raised[d] -= 2;
-                                v -= aang[i][d]
-                                     * native::overlap_prim_3d(
-                                         raised, bang[j], A.alpha[ap], A.center,
-                                         B.alpha[bp], B.center);
+                                v -= aang[i][d] * native::overlap_prim_3d(raised, bang[j], A.alpha[ap], A.center,
+                                                                          B.alpha[bp], B.center);
                             }
                             out[d * count + i * B.n_cart + j] += coeff * v;
                             raised[0] = bang[j][0];
                             raised[1] = bang[j][1];
                             raised[2] = bang[j][2];
                             ++raised[d];
-                            v = 2 * B.alpha[bp]
-                                * native::overlap_prim_3d(
-                                    aang[i], raised, A.alpha[ap], A.center,
-                                    B.alpha[bp], B.center);
-                            if (bang[j][d]) {
+                            v = 2 * B.alpha[bp] *
+                                native::overlap_prim_3d(aang[i], raised, A.alpha[ap], A.center, B.alpha[bp], B.center);
+                            if (bang[j][d])
+                            {
                                 raised[d] -= 2;
-                                v -= bang[j][d]
-                                     * native::overlap_prim_3d(
-                                         aang[i], raised, A.alpha[ap], A.center,
-                                         B.alpha[bp], B.center);
+                                v -= bang[j][d] * native::overlap_prim_3d(aang[i], raised, A.alpha[ap], A.center,
+                                                                          B.alpha[bp], B.center);
                             }
-                            out[(3 + d) * count + i * B.n_cart + j] +=
-                                coeff * v;
+                            out[(3 + d) * count + i * B.n_cart + j] += coeff * v;
                         }
         for (int i = 0; i < A.n_cart; ++i)
-            for (int j = 0; j < B.n_cart; ++j) {
-                double weight =
-                    wc(A.ao_start + i, B.ao_start + j)
-                    + (a == b ? 0. : wc(B.ao_start + j, A.ao_start + i));
+            for (int j = 0; j < B.n_cart; ++j)
+            {
+                double weight = wc(A.ao_start + i, B.ao_start + j) + (a == b ? 0. : wc(B.ao_start + j, A.ao_start + i));
                 for (int k = 0; k < 6; ++k)
                     partial[p][k] -= weight * out[k * count + i * B.n_cart + j];
             }
-        if (spherical) {
+        if (spherical)
+        {
             int sa = 2 * A.l + 1, sb = 2 * B.l + 1;
             for (int k = 0; k < 6; ++k)
                 for (int i = 0; i < sa; ++i)
-                    for (int j = 0; j < sb; ++j) {
+                    for (int j = 0; j < sb; ++j)
+                    {
                         double v = 0.;
                         for (int u = 0; u < A.n_cart; ++u)
                             if (basis.c2s(A.ao_start + u, sloc[a] + i) != 0.)
                                 for (int t = 0; t < B.n_cart; ++t)
-                                    if (basis.c2s(B.ao_start + t, sloc[b] + j)
-                                        != 0.)
-                                        v += basis.c2s(A.ao_start + u,
-                                                       sloc[a] + i)
-                                             * out[k * count + u * B.n_cart + t]
-                                             * basis.c2s(B.ao_start + t,
-                                                         sloc[b] + j);
+                                    if (basis.c2s(B.ao_start + t, sloc[b] + j) != 0.)
+                                        v += basis.c2s(A.ao_start + u, sloc[a] + i) *
+                                             out[k * count + u * B.n_cart + t] * basis.c2s(B.ao_start + t, sloc[b] + j);
                         r.sph[so[p] + k * sa * sb + i * sb + j] = v;
                     }
         }
     }
     for (int p = 0; p < np; ++p)
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             r.pulay[3 * pairs[p].first + d] += partial[p][d];
             r.pulay[3 * pairs[p].second + d] += partial[p][3 + d];
         }
     return r;
 }
-inline double error(const std::vector<double>& a,
-                    const std::vector<double>& b) {
+inline double error(const std::vector<double>& a, const std::vector<double>& b)
+{
     if (a.size() != b.size())
         throw std::runtime_error("overlap output dimension");
     double err = 0.;
-    for (std::size_t i = 0; i < a.size(); ++i) {
+    for (std::size_t i = 0; i < a.size(); ++i)
+    {
         double e = std::abs(a[i] - b[i]);
         if (!std::isfinite(e))
             throw std::runtime_error("nonfinite overlap output");
@@ -202,16 +198,16 @@ inline double error(const std::vector<double>& a,
     }
     return err;
 }
-inline double translation(const std::vector<double>& cart,
-                          const std::vector<native::ShellBlock>& blocks) {
+inline double translation(const std::vector<double>& cart, const std::vector<native::ShellBlock>& blocks)
+{
     double err = 0.;
     std::size_t offset = 0;
     for (int a = 0; a < int(blocks.size()); ++a)
-        for (int b = 0; b <= a; ++b) {
+        for (int b = 0; b <= a; ++b)
+        {
             int n = blocks[a].n_cart * blocks[b].n_cart;
             for (int k = 0; k < 3 * n; ++k)
-                err = std::max(
-                    err, std::abs(cart[offset + k] + cart[offset + 3 * n + k]));
+                err = std::max(err, std::abs(cart[offset + k] + cart[offset + 3 * n + k]));
             offset += 6 * n;
         }
     return err;

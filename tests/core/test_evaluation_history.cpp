@@ -10,12 +10,15 @@
 
 #include "atomiverse/core/evaluation_history.h"
 
-namespace {
+namespace
+{
 
 /// Participant that counts how often it was committed and discarded.
-struct History final : ATV::EvaluationHistory {
+struct History final : ATV::EvaluationHistory
+{
     int accepted = 1, candidate = 2, commits = 0, discards = 0;
-    void commit_evaluation() noexcept override {
+    void commit_evaluation() noexcept override
+    {
         accepted = candidate;
         ++commits;
     }
@@ -24,14 +27,16 @@ struct History final : ATV::EvaluationHistory {
 
 } // namespace
 
-TEST(EvaluationTransaction, EnlistRejectsCallOutsideScope) {
+TEST(EvaluationTransaction, EnlistRejectsCallOutsideScope)
+{
     ATV::EvaluationTransaction transaction;
     History history;
     EXPECT_THROW(transaction.enlist(history), std::logic_error);
     EXPECT_TRUE(transaction.empty());
 }
 
-TEST(EvaluationTransaction, EnlistIgnoresDuplicateParticipant) {
+TEST(EvaluationTransaction, EnlistIgnoresDuplicateParticipant)
+{
     ATV::EvaluationTransaction transaction;
     History history;
     {
@@ -45,7 +50,8 @@ TEST(EvaluationTransaction, EnlistIgnoresDuplicateParticipant) {
     EXPECT_EQ(history.discards, 0);
 }
 
-TEST(EvaluationTransaction, ScopeAcceptOfNestedScopeLeavesCommitToOwner) {
+TEST(EvaluationTransaction, ScopeAcceptOfNestedScopeLeavesCommitToOwner)
+{
     ATV::EvaluationTransaction transaction;
     History history;
     {
@@ -66,8 +72,8 @@ TEST(EvaluationTransaction, ScopeAcceptOfNestedScopeLeavesCommitToOwner) {
     EXPECT_TRUE(transaction.empty());
 }
 
-TEST(EvaluationTransaction,
-     ScopeDestructorDiscardsEveryUnacceptedParticipantAndAllowsRetry) {
+TEST(EvaluationTransaction, ScopeDestructorDiscardsEveryUnacceptedParticipantAndAllowsRetry)
+{
     ATV::EvaluationTransaction transaction;
     History first, second;
     {
@@ -89,7 +95,8 @@ TEST(EvaluationTransaction,
     EXPECT_TRUE(transaction.empty());
 }
 
-TEST(EvaluationTransaction, ScopeDestructorDiscardsWhenAnExceptionUnwinds) {
+TEST(EvaluationTransaction, ScopeDestructorDiscardsWhenAnExceptionUnwinds)
+{
     ATV::EvaluationTransaction transaction;
     History history;
     EXPECT_THROW(

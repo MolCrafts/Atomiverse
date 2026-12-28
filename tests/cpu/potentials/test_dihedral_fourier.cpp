@@ -14,14 +14,16 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// Generic non-planar 4-atom chain (φ not a special angle).
-cpu::Frame make_chain() {
+cpu::Frame make_chain()
+{
     cpu::Frame frame(4);
-    const double xyz[4][3] = {
-        {0.1, -0.2, 0.3}, {1.4, 0.1, 0.2}, {1.9, 1.5, -0.1}, {3.1, 1.8, 0.9}};
-    for (int i = 0; i < 4; ++i) {
+    const double xyz[4][3] = {{0.1, -0.2, 0.3}, {1.4, 0.1, 0.2}, {1.9, 1.5, -0.1}, {3.1, 1.8, 0.9}};
+    for (int i = 0; i < 4; ++i)
+    {
         frame.span(kAtom_x)[i] = xyz[i][0];
         frame.span(kAtom_y)[i] = xyz[i][1];
         frame.span(kAtom_z)[i] = xyz[i][2];
@@ -36,8 +38,10 @@ cpu::Frame make_chain() {
 }
 
 template <typename Pot>
-double eval_torsion(cpu::Frame& frame, Pot& pot) {
-    for (int i = 0; i < frame.nlocal(); ++i) {
+double eval_torsion(cpu::Frame& frame, Pot& pot)
+{
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
         frame.span(kAtom_fx)[i] = 0;
         frame.span(kAtom_fy)[i] = 0;
         frame.span(kAtom_fz)[i] = 0;
@@ -51,22 +55,14 @@ double eval_torsion(cpu::Frame& frame, Pot& pot) {
     return frame.meta.get(kEnergy);
 }
 
-double dihedral_phi(const cpu::Frame& f) {
-    auto p = [&](int i) {
-        return std::vector<double>{f.span(kAtom_x)[i], f.span(kAtom_y)[i],
-                                   f.span(kAtom_z)[i]};
-    };
-    auto sub = [](auto a, auto b) {
-        return std::vector<double>{a[0] - b[0], a[1] - b[1], a[2] - b[2]};
-    };
+double dihedral_phi(const cpu::Frame& f)
+{
+    auto p = [&](int i) { return std::vector<double>{f.span(kAtom_x)[i], f.span(kAtom_y)[i], f.span(kAtom_z)[i]}; };
+    auto sub = [](auto a, auto b) { return std::vector<double>{a[0] - b[0], a[1] - b[1], a[2] - b[2]}; };
     auto cross = [](auto a, auto b) {
-        return std::vector<double>{a[1] * b[2] - a[2] * b[1],
-                                   a[2] * b[0] - a[0] * b[2],
-                                   a[0] * b[1] - a[1] * b[0]};
+        return std::vector<double>{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
     };
-    auto dot = [](auto a, auto b) {
-        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    };
+    auto dot = [](auto a, auto b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
     const auto b1 = sub(p(1), p(0)), b2 = sub(p(2), p(1)), b3 = sub(p(3), p(2));
     const auto n1 = cross(b1, b2), n2 = cross(b2, b3);
     const auto m = cross(n1, n2);
@@ -74,12 +70,12 @@ double dihedral_phi(const cpu::Frame& f) {
     return std::atan2(dot(m, b2) / b2n, dot(n1, n2));
 }
 
-const std::vector<std::vector<cpu::TorsionTerm>> kTerms = {
-    {{0.035, 1, M_PI}, {0.017, 2, 0.0}, {0.041, 3, 0.7}}};
+const std::vector<std::vector<cpu::TorsionTerm>> kTerms = {{{0.035, 1, M_PI}, {0.017, 2, 0.0}, {0.041, 3, 0.7}}};
 
 } // namespace
 
-TEST(DihedralFourier, LaunchEnergyIsSumOfTerms) {
+TEST(DihedralFourier, LaunchEnergyIsSumOfTerms)
+{
     auto frame = make_chain();
     const double phi = dihedral_phi(frame);
     double expect = 0.0;
@@ -90,7 +86,8 @@ TEST(DihedralFourier, LaunchEnergyIsSumOfTerms) {
     EXPECT_NEAR(frame.meta.get(kEnergyDihedral), expect, 1e-14);
 }
 
-TEST(DihedralFourier, LaunchWithOneTermMatchesDihedralCharmm) {
+TEST(DihedralFourier, LaunchWithOneTermMatchesDihedralCharmm)
+{
     auto f1 = make_chain();
     auto f2 = make_chain();
     cpu::DihedralFourier fourier({{{0.04, 3, 0.4}}});
@@ -100,7 +97,8 @@ TEST(DihedralFourier, LaunchWithOneTermMatchesDihedralCharmm) {
         EXPECT_DOUBLE_EQ(f1.span(kAtom_fx)[i], f2.span(kAtom_fx)[i]);
 }
 
-TEST(DihedralFourier, LaunchSkipsAllZeroType) {
+TEST(DihedralFourier, LaunchSkipsAllZeroType)
+{
     auto frame = make_chain();
     // Name the table. `{{}}` is ambiguous on GCC 11: it also matches the
     // implicit copy and move constructors.
@@ -110,15 +108,15 @@ TEST(DihedralFourier, LaunchSkipsAllZeroType) {
     EXPECT_EQ(frame.span(kAtom_fx)[0], 0.0);
 }
 
-TEST(DihedralFourier, ConstructorRejectsBadParams) {
+TEST(DihedralFourier, ConstructorRejectsBadParams)
+{
     EXPECT_THROW(cpu::DihedralFourier({}), std::invalid_argument);
-    EXPECT_THROW(cpu::DihedralFourier({{{1.0, 7, 0.0}}}),
-                 std::invalid_argument);
-    EXPECT_THROW(cpu::DihedralFourier({{{NAN, 1, 0.0}}}),
-                 std::invalid_argument);
+    EXPECT_THROW(cpu::DihedralFourier({{{1.0, 7, 0.0}}}), std::invalid_argument);
+    EXPECT_THROW(cpu::DihedralFourier({{{NAN, 1, 0.0}}}), std::invalid_argument);
 }
 
-TEST(DihedralFourier, LaunchThrowsOnTypeBeyondTable) {
+TEST(DihedralFourier, LaunchThrowsOnTypeBeyondTable)
+{
     auto frame = make_chain();
     frame.span(kAtom_dihedral_type)(1, 0) = 3; // type beyond the table
     cpu::DihedralFourier pot(kTerms);

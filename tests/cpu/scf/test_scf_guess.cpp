@@ -11,7 +11,8 @@
 
 using namespace ATV;
 
-TEST(SCFInitialGuess, ConstructorLeavesAlphaAndBetaUnset) {
+TEST(SCFInitialGuess, ConstructorLeavesAlphaAndBetaUnset)
+{
     cpu::scf::SCFInitialGuess guess;
     EXPECT_FALSE(guess.has_alpha);
     EXPECT_FALSE(guess.has_beta);

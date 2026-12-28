@@ -8,7 +8,8 @@
 /// nothing is parsed at build/test/run time.
 #pragma once
 
-namespace ATV::dispersion::internal {
+namespace ATV::dispersion::internal
+{
 
 /// @brief Number of free-atom TS rows (Z = 1 .. kTsNFree).
 constexpr int kTsNFree = 102;

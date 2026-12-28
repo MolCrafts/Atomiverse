@@ -12,10 +12,11 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-ProfileKey key(const char* component,
-               ProfileCategory category = ProfileCategory::pair) {
+ProfileKey key(const char* component, ProfileCategory category = ProfileCategory::pair)
+{
     return ProfileKey{"md", "force", category, component, ""};
 }
 
@@ -23,24 +24,27 @@ ProfileKey key(const char* component,
 
 // ── free functions ─────────────────────────────────────────────────────────
 
-TEST(ProfileNames, CategoryNameIsLowerCase) {
+TEST(ProfileNames, CategoryNameIsLowerCase)
+{
     EXPECT_EQ(category_name(ProfileCategory::kspace), "kspace");
     EXPECT_EQ(category_name(ProfileCategory::electronic), "electronic");
 }
 
-TEST(ProfileNames, ParseProfileLevelRoundTripsLevelName) {
-    for (auto level : {ProfileLevel::off, ProfileLevel::components,
-                       ProfileLevel::scopes, ProfileLevel::trace})
+TEST(ProfileNames, ParseProfileLevelRoundTripsLevelName)
+{
+    for (auto level : {ProfileLevel::off, ProfileLevel::components, ProfileLevel::scopes, ProfileLevel::trace})
         EXPECT_EQ(parse_profile_level(level_name(level)), level);
 }
 
-TEST(ProfileNames, ParseProfileLevelThrowsOnUnknownName) {
+TEST(ProfileNames, ParseProfileLevelThrowsOnUnknownName)
+{
     EXPECT_THROW(parse_profile_level("verbose"), std::invalid_argument);
 }
 
 // ── ProfileKey ─────────────────────────────────────────────────────────────
 
-TEST(ProfileKey, PathJoinsNodePhaseComponentScope) {
+TEST(ProfileKey, PathJoinsNodePhaseComponentScope)
+{
     ProfileKey k = key("lj_cut");
     EXPECT_EQ(k.path(), "md/force/lj_cut");
     k.scope = "pppm/fft";
@@ -49,7 +53,8 @@ TEST(ProfileKey, PathJoinsNodePhaseComponentScope) {
 
 // ── ProfileSite ────────────────────────────────────────────────────────────
 
-TEST(ProfileSite, ConstructorInternsEqualLiteralsToOneId) {
+TEST(ProfileSite, ConstructorInternsEqualLiteralsToOneId)
+{
     const ProfileSite a("test_profile/region");
     const ProfileSite b("test_profile/region");
     EXPECT_EQ(a.id(), b.id());
@@ -58,17 +63,18 @@ TEST(ProfileSite, ConstructorInternsEqualLiteralsToOneId) {
 
 // ── Profile ────────────────────────────────────────────────────────────────
 
-TEST(Profile, RegisterSiteIsIdempotent) {
+TEST(Profile, RegisterSiteIsIdempotent)
+{
     Profile p("cpu", "steady_clock");
     const SiteId a = p.register_site(key("lj_cut"));
-    const SiteId b =
-        p.register_site(key("bond_harmonic", ProfileCategory::bond));
+    const SiteId b = p.register_site(key("bond_harmonic", ProfileCategory::bond));
     EXPECT_EQ(p.register_site(key("lj_cut")), a);
     EXPECT_NE(a, b);
     EXPECT_EQ(p.size(), 2u);
 }
 
-TEST(Profile, RegisterSiteAppendsOrdinalForSecondInstance) {
+TEST(Profile, RegisterSiteAppendsOrdinalForSecondInstance)
+{
     Profile p("cpu", "steady_clock");
     const int first = 0;
     const int second = 0;
@@ -81,30 +87,33 @@ TEST(Profile, RegisterSiteAppendsOrdinalForSecondInstance) {
     EXPECT_EQ(p.register_site(key("lj_cut"), &first), a);
 }
 
-TEST(Profile, CategoryOfScopeSiteIsParentCategory) {
+TEST(Profile, CategoryOfScopeSiteIsParentCategory)
+{
     Profile p("cpu", "steady_clock");
     const SiteId parent = p.register_site(key("pme", ProfileCategory::kspace));
     const ProfileSite fft("test_profile/category_fft");
-    EXPECT_EQ(p.category(p.scope_site(parent, fft.id())),
-              ProfileCategory::kspace);
+    EXPECT_EQ(p.category(p.scope_site(parent, fft.id())), ProfileCategory::kspace);
     EXPECT_EQ(p.category(kNoSite), ProfileCategory::other);
 }
 
-TEST(Profile, DropCountsLostSamples) {
+TEST(Profile, DropCountsLostSamples)
+{
     Profile p("cuda", "cuda_event");
     p.drop(3);
     EXPECT_EQ(p.dropped_samples(), 3u);
     EXPECT_NE(p.json().find("\"incomplete\":true"), std::string::npos);
 }
 
-TEST(Profile, RegisterSiteThrowsOnScopeKey) {
+TEST(Profile, RegisterSiteThrowsOnScopeKey)
+{
     Profile p("cpu", "steady_clock");
     ProfileKey k = key("pppm");
     k.scope = "pppm/fft";
     EXPECT_THROW(p.register_site(k), std::invalid_argument);
 }
 
-TEST(Profile, RecordAccumulatesMinMax) {
+TEST(Profile, RecordAccumulatesMinMax)
+{
     Profile p("cpu", "steady_clock");
     const SiteId s = p.register_site(key("lj_cut"));
     p.record(s, 2.0);
@@ -117,7 +126,8 @@ TEST(Profile, RecordAccumulatesMinMax) {
     EXPECT_DOUBLE_EQ(st.sumsq_s2, 5.0);
 }
 
-TEST(Profile, RecordDropsWhenSiteUnknown) {
+TEST(Profile, RecordDropsWhenSiteUnknown)
+{
     Profile p("cpu", "steady_clock");
     p.record(kNoSite, 1.0);
     p.record(7, 1.0);
@@ -125,7 +135,8 @@ TEST(Profile, RecordDropsWhenSiteUnknown) {
     EXPECT_EQ(p.size(), 0u);
 }
 
-TEST(Profile, ScopeSiteComposesParentKey) {
+TEST(Profile, ScopeSiteComposesParentKey)
+{
     Profile p("cpu", "steady_clock");
     const SiteId parent = p.register_site(key("pppm", ProfileCategory::kspace));
     const ProfileSite fft("test_profile/fft");
@@ -137,7 +148,8 @@ TEST(Profile, ScopeSiteComposesParentKey) {
     EXPECT_EQ(p.key(s).category, ProfileCategory::kspace);
 }
 
-TEST(Profile, AddAccumulatesMetric) {
+TEST(Profile, AddAccumulatesMetric)
+{
     Profile p("cpu", "steady_clock");
     const SiteId s = p.register_site(key("lj_cut"));
     p.add(s, Metric::bytes_h2d, 10);
@@ -145,7 +157,8 @@ TEST(Profile, AddAccumulatesMetric) {
     EXPECT_EQ(p.metrics(s)[static_cast<std::size_t>(Metric::bytes_h2d)], 15u);
 }
 
-TEST(Profile, TraceKeepsEventsOnlyAtTraceLevel) {
+TEST(Profile, TraceKeepsEventsOnlyAtTraceLevel)
+{
     Profile p("cpu", "steady_clock");
     const SiteId s = p.register_site(key("lj_cut"));
     p.set_level(ProfileLevel::scopes);
@@ -158,7 +171,8 @@ TEST(Profile, TraceKeepsEventsOnlyAtTraceLevel) {
     EXPECT_EQ(p.trace_events()[0].t1_ns, 20);
 }
 
-TEST(Profile, SetLoopAccumulatesWallAndSteps) {
+TEST(Profile, SetLoopAccumulatesWallAndSteps)
+{
     Profile p("cpu", "steady_clock");
     p.set_loop(0.5, 1, 10, 4);
     p.set_loop(0.25, 1, 11, 5);
@@ -168,7 +182,8 @@ TEST(Profile, SetLoopAccumulatesWallAndSteps) {
     EXPECT_EQ(p.nghost(), 5);
 }
 
-TEST(Profile, ResetKeepsSites) {
+TEST(Profile, ResetKeepsSites)
+{
     Profile p("cpu", "steady_clock");
     const SiteId s = p.register_site(key("lj_cut"));
     p.record(s, 1.0);
@@ -180,7 +195,8 @@ TEST(Profile, ResetKeepsSites) {
     EXPECT_EQ(p.register_site(key("lj_cut")), s);
 }
 
-TEST(Profile, SuspensionRestoresLevel) {
+TEST(Profile, SuspensionRestoresLevel)
+{
     Profile p("cpu", "steady_clock");
     p.set_level(ProfileLevel::scopes);
     {
@@ -190,22 +206,21 @@ TEST(Profile, SuspensionRestoresLevel) {
     EXPECT_EQ(p.level(), ProfileLevel::scopes);
 }
 
-TEST(Profile, ByCategorySumsComponentSitesOnly) {
+TEST(Profile, ByCategorySumsComponentSitesOnly)
+{
     Profile p("cpu", "steady_clock");
-    const SiteId a =
-        p.register_site(key("bond_harmonic", ProfileCategory::bond));
-    const SiteId b =
-        p.register_site(key("angle_harmonic", ProfileCategory::bond));
+    const SiteId a = p.register_site(key("bond_harmonic", ProfileCategory::bond));
+    const SiteId b = p.register_site(key("angle_harmonic", ProfileCategory::bond));
     const ProfileSite region("test_profile/bonded");
     p.record(a, 1.0);
     p.record(b, 2.0);
     p.record(p.scope_site(a, region.id()), 4.0);
     const auto cats = p.by_category();
-    EXPECT_DOUBLE_EQ(
-        cats[static_cast<std::size_t>(ProfileCategory::bond)].total_s, 3.0);
+    EXPECT_DOUBLE_EQ(cats[static_cast<std::size_t>(ProfileCategory::bond)].total_s, 3.0);
 }
 
-TEST(Profile, SiteTableHashChangesWithSites) {
+TEST(Profile, SiteTableHashChangesWithSites)
+{
     Profile p("cpu", "steady_clock");
     Profile q("cpu", "steady_clock");
     p.register_site(key("lj_cut"));
@@ -215,7 +230,8 @@ TEST(Profile, SiteTableHashChangesWithSites) {
     EXPECT_NE(p.site_table_hash(), q.site_table_hash());
 }
 
-TEST(Profile, SetRanksThrowsOnSizeMismatch) {
+TEST(Profile, SetRanksThrowsOnSizeMismatch)
+{
     Profile p("cpu", "steady_clock");
     p.register_site(key("lj_cut"));
     EXPECT_EQ(p.ranks(), nullptr);
@@ -227,7 +243,8 @@ TEST(Profile, SetRanksThrowsOnSizeMismatch) {
     EXPECT_DOUBLE_EQ(p.ranks()->sites[0].max, 3.0);
 }
 
-TEST(Profile, JsonListsEverySite) {
+TEST(Profile, JsonListsEverySite)
+{
     Profile p("cpu", "steady_clock");
     p.set_level(ProfileLevel::components);
     const SiteId a = p.register_site(key("lj_cut"));

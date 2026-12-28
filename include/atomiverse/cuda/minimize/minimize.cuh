@@ -55,9 +55,12 @@
 #include "atomiverse/cuda/minimize/cell_relax.cuh"
 #include "atomiverse/cuda/minimize/projected_gradient.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace minimizer {
+namespace ATV
+{
+namespace cuda
+{
+namespace minimizer
+{
 
 /// @brief CUDA energy-minimization preset.
 ///
@@ -80,11 +83,13 @@ namespace minimizer {
 ///
 /// Inheritance: Minimize → cuda::Driver<minimizer::Phase> →
 /// Driver<minimizer::Phase, cuda::device_tag>.
-class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
+class Minimize : public cuda::Driver<ATV::minimizer::Phase>
+{
   public:
     /// @brief Construct the minimizer, binding the phase-agnostic `Zero*`
     ///        infrastructure components to `minimizer::Phase::force`.
-    Minimize() {
+    Minimize()
+    {
         on(ATV::minimizer::Phase::force).add(ZeroForces{}, -1000);
         on(ATV::minimizer::Phase::force).add(ZeroEnergy{}, -999);
         on(ATV::minimizer::Phase::force).add(ZeroStress{}, -998);
@@ -106,18 +111,18 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
     /// cuda::Driver.
 
     /// @brief Configure the optimization algorithm.
-    template <typename O,
-              std::enable_if_t<!std::is_lvalue_reference_v<O>, int> = 0>
-    Minimize& set_optimizer(O&& o) {
+    template <typename O, std::enable_if_t<!std::is_lvalue_reference_v<O>, int> = 0>
+    Minimize& set_optimizer(O&& o)
+    {
         const std::string n = o.name();
         this->mount_singular_(optimizer_set_, n, "set_optimizer", nullptr,
                               [&] { this->bind_defaults(std::forward<O>(o)); });
         return *this;
     }
     template <typename O>
-    Minimize& set_optimizer_ref(O& o) {
-        this->mount_singular_(optimizer_set_, o.name(), "set_optimizer", &o,
-                              [&] { this->bind_defaults_ref(o); });
+    Minimize& set_optimizer_ref(O& o)
+    {
+        this->mount_singular_(optimizer_set_, o.name(), "set_optimizer", &o, [&] { this->bind_defaults_ref(o); });
         return *this;
     }
     template <typename O>
@@ -125,7 +130,8 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
 
   protected:
     /// @brief Optimizer + energy or force plugin.
-    void validate_components() const override {
+    void validate_components() const override
+    {
         this->require_optimizer();
         this->require_energy_or_force();
     }
@@ -138,16 +144,17 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
     /// tolerances, overridden wholesale with
     /// `min.add_criterion(cuda::ForceConverged{ftol, …})` before `build()`. Same rule and
     /// same defaults as `cpu::minimizer::Minimize`.
-    void install_defaults() override {
+    void install_defaults() override
+    {
         if (!this->has_convergence_criterion())
             this->add_criterion(cuda::ForceConverged{});
         const auto s = this->scan_pending_infra_();
-        this->throw_if_missing_neighbor_list_(
-            s, "cuda::minimizer::Minimize",
-            "Add `min.set_neighbor(cuda::NeighborList{cutoff})`.");
+        this->throw_if_missing_neighbor_list_(s, "cuda::minimizer::Minimize",
+                                              "Add `min.set_neighbor(cuda::NeighborList{cutoff})`.");
     }
 
-    void clear_singular_on_unfix_(std::string_view name_or_id) override {
+    void clear_singular_on_unfix_(std::string_view name_or_id) override
+    {
         if (optimizer_set_ && *optimizer_set_ == name_or_id)
             optimizer_set_.reset();
     }

@@ -18,19 +18,21 @@
 #include <mpi.h>
 #endif
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-void publish_global_dof(Context& ctx, const Frame& frame, int n_constraints) {
+void publish_global_dof(Context& ctx, const Frame& frame, int n_constraints)
+{
     long long n_global = frame.nlocal();
 
 #ifdef ATV_HAS_MPI
     // Frame records the owned rows on this rank; reduce owners only.
-    if (ctx.mpi_size > 1 && ctx.md.dd != nullptr
-        && ctx.md.dd->cart_comm != MPI_COMM_NULL) {
+    if (ctx.mpi_size > 1 && ctx.md.dd != nullptr && ctx.md.dd->cart_comm != MPI_COMM_NULL)
+    {
         long long n_local = frame.nlocal();
-        MPI_Allreduce(&n_local, &n_global, 1, MPI_LONG_LONG, MPI_SUM,
-                      ctx.md.dd->cart_comm);
+        MPI_Allreduce(&n_local, &n_global, 1, MPI_LONG_LONG, MPI_SUM, ctx.md.dd->cart_comm);
     }
 #endif
 
@@ -44,34 +46,30 @@ void publish_global_dof(Context& ctx, const Frame& frame, int n_constraints) {
     // publish the honest count and let them, rather than refusing to run a driver
     // that has nothing to do with constraints.
     if (n_constraints > 0 && ndof <= 0)
-        throw std::runtime_error(
-            "publish_global_dof: the constraints leave no degrees of freedom ("
-            + std::to_string(ndof) + ") — " + std::to_string(n_constraints)
-            + " constraints on " + std::to_string(n_global) + " atoms");
+        throw std::runtime_error("publish_global_dof: the constraints leave no degrees of freedom (" +
+                                 std::to_string(ndof) + ") — " + std::to_string(n_constraints) + " constraints on " +
+                                 std::to_string(n_global) + " atoms");
 
     ctx.md.n_dof_global = static_cast<int>(ndof > 0 ? ndof : 0);
 }
 
-void publish_constraints_by_type(Context& ctx, std::vector<BigInt>& tallies,
-                                 bool known) {
+void publish_constraints_by_type(Context& ctx, std::vector<BigInt>& tallies, bool known)
+{
 #ifdef ATV_HAS_MPI
-    if (ctx.mpi_size > 1 && ctx.md.dd != nullptr
-        && ctx.md.dd->cart_comm != MPI_COMM_NULL) {
+    if (ctx.mpi_size > 1 && ctx.md.dd != nullptr && ctx.md.dd->cart_comm != MPI_COMM_NULL)
+    {
         int known_local = known ? 1 : 0;
         int known_all = 0;
-        MPI_Allreduce(&known_local, &known_all, 1, MPI_INT, MPI_MIN,
-                      ctx.md.dd->cart_comm);
+        MPI_Allreduce(&known_local, &known_all, 1, MPI_INT, MPI_MIN, ctx.md.dd->cart_comm);
         known = known_all != 0;
         long long size_local = static_cast<long long>(tallies.size());
         long long size_all = 0;
-        MPI_Allreduce(&size_local, &size_all, 1, MPI_LONG_LONG, MPI_MAX,
-                      ctx.md.dd->cart_comm);
+        MPI_Allreduce(&size_local, &size_all, 1, MPI_LONG_LONG, MPI_MAX, ctx.md.dd->cart_comm);
         tallies.resize(static_cast<std::size_t>(size_all), 0);
         std::vector<long long> send(tallies.begin(), tallies.end());
         std::vector<long long> recv(send.size(), 0);
         if (!send.empty())
-            MPI_Allreduce(send.data(), recv.data(),
-                          static_cast<int>(send.size()), MPI_LONG_LONG, MPI_SUM,
+            MPI_Allreduce(send.data(), recv.data(), static_cast<int>(send.size()), MPI_LONG_LONG, MPI_SUM,
                           ctx.md.dd->cart_comm);
         tallies.assign(recv.begin(), recv.end());
     }

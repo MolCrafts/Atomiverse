@@ -20,12 +20,14 @@ using namespace ATV::cpu::semiempirical;
 
 namespace qm = atv_test::semiempirical;
 
-TEST(GFN0, LaunchRejectsUnsupportedElement) {
+TEST(GFN0, LaunchRejectsUnsupportedElement)
+{
     GFN0 gfn0;
     qm::expect_launch_rejects_fluorine(gfn0, {"unsupported"});
 }
 
-TEST(GFN0, LaunchGivesFiniteNegativeWaterEnergy) {
+TEST(GFN0, LaunchGivesFiniteNegativeWaterEnergy)
+{
     auto f = qm::make_water();
     cpu::Context ctx;
     GFN0 gfn0;
@@ -37,7 +39,8 @@ TEST(GFN0, LaunchGivesFiniteNegativeWaterEnergy) {
     EXPECT_NEAR(f.span(kAtom_charge)[0], -0.70179664, 1e-7);
 }
 
-TEST(GFN0, LaunchRetainsDispersionBeyondOrbitalOverlap) {
+TEST(GFN0, LaunchRetainsDispersionBeyondOrbitalOverlap)
+{
     auto f = qm::make_h2(25.0);
     cpu::Context ctx;
     GFN0 method;
@@ -48,12 +51,14 @@ TEST(GFN0, LaunchRetainsDispersionBeyondOrbitalOverlap) {
     EXPECT_LT(f.span(kAtom_fx)[1], 0);
 }
 
-TEST(GFN0, LaunchReplacesChargesWithConstrainedEEQ) {
+TEST(GFN0, LaunchReplacesChargesWithConstrainedEEQ)
+{
     auto f = qm::make_water();
     cpu::Context ctx;
     GFN0 gfn0{2};
     gfn0.build({ctx, f});
-    for (bool forces : {false, true}) {
+    for (bool forces : {false, true})
+    {
         auto q = f.span(kAtom_charge);
         std::fill_n(q.data(), 3, 99);
         gfn0.launch({ctx, f, 0, 0, forces});
@@ -61,19 +66,21 @@ TEST(GFN0, LaunchReplacesChargesWithConstrainedEEQ) {
     }
 }
 
-TEST(GFN0, LaunchRejectsInvalidOccupation) {
+TEST(GFN0, LaunchRejectsInvalidOccupation)
+{
     auto f = qm::make_water();
     cpu::Context ctx;
-    for (int charge : {1, 8, -10}) {
+    for (int charge : {1, 8, -10})
+    {
         GFN0 gfn0{charge};
         gfn0.build({ctx, f});
-        qm::expect_throw_has<std::runtime_error>(
-            [&] { gfn0.launch({ctx, f, 0, 0}); },
-            {charge == -10 ? "basis" : "electron count"});
+        qm::expect_throw_has<std::runtime_error>([&] { gfn0.launch({ctx, f, 0, 0}); },
+                                                 {charge == -10 ? "basis" : "electron count"});
     }
 }
 
-TEST(GFN0, LaunchClearsResponseAfterGeometryAndForceChanges) {
+TEST(GFN0, LaunchClearsResponseAfterGeometryAndForceChanges)
+{
     cpu::Context ctx;
     GFN0 method;
     auto water = qm::make_water();
@@ -96,7 +103,8 @@ TEST(GFN0, LaunchClearsResponseAfterGeometryAndForceChanges) {
             EXPECT_EQ(stretched.span(key)[i], reference.span(key)[i]);
 }
 
-TEST(GFN0, BuildResizesResponseForLargerFrame) {
+TEST(GFN0, BuildResizesResponseForLargerFrame)
+{
     cpu::Context ctx;
     GFN0 method;
     auto hydrogen = qm::make_h2();

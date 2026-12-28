@@ -3,15 +3,15 @@
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV::cuda::scf::internal {
+namespace ATV::cuda::scf::internal
+{
 
 /// Standalone s/p embedding, owned for one RHF calculation.
-class PointCharges {
+class PointCharges
+{
   public:
     PointCharges() = default;
-    void prepare(const SCFWorkspace& ws,
-                 const std::vector<cpu::EmbeddingSite>& sites, bool self,
-                 void* stream);
+    void prepare(const SCFWorkspace& ws, const std::vector<cpu::EmbeddingSite>& sites, bool self, void* stream);
     PointCharges(const PointCharges&) = delete;
     PointCharges& operator=(const PointCharges&) = delete;
     ~PointCharges();

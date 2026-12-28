@@ -12,24 +12,27 @@
 #include <cmath>
 #include <cstdint>
 
-namespace ATV {
+namespace ATV
+{
 
-namespace cuda {
-namespace md {
+namespace cuda
+{
+namespace md
+{
 
-namespace {
+namespace
+{
 
 // Drag and noise are computed in integration precision and added to the
 // fixed-point force like every other classical contribution.
-__global__ void
-apply_langevin(const mixed_t* __restrict__ vx, const mixed_t* __restrict__ vy,
-               const mixed_t* __restrict__ vz, fixed_t* __restrict__ fx,
-               fixed_t* __restrict__ fy, fixed_t* __restrict__ fz,
-               const mixed_t* __restrict__ mass,
-               const std::int64_t* __restrict__ tag, ForceFault* fault,
-               std::uint64_t seed, const long long* step_ptr, long long step,
-               bool setup, ATV::md::internal::LangevinRamp ramp, mixed_t damp,
-               mixed_t dt, mixed_t ftm2v, mixed_t boltz, mixed_t mvv2e, int n) {
+__global__ void apply_langevin(const mixed_t* __restrict__ vx, const mixed_t* __restrict__ vy,
+                               const mixed_t* __restrict__ vz, fixed_t* __restrict__ fx, fixed_t* __restrict__ fy,
+                               fixed_t* __restrict__ fz, const mixed_t* __restrict__ mass,
+                               const std::int64_t* __restrict__ tag, ForceFault* fault, std::uint64_t seed,
+                               const long long* step_ptr, long long step, bool setup,
+                               ATV::md::internal::LangevinRamp ramp, mixed_t damp, mixed_t dt, mixed_t ftm2v,
+                               mixed_t boltz, mixed_t mvv2e, int n)
+{
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
@@ -43,16 +46,14 @@ apply_langevin(const mixed_t* __restrict__ vx, const mixed_t* __restrict__ vy,
     // gfactor1 (drag): `-m / (damp · ftm2v)`. Force = gfactor1 · v.
     const mixed_t gfactor1 = -m / (damp * ftm2v);
     // gfactor2 (random): `sqrt(2 m kB T_live / (damp · dt · mvv2e)) / ftm2v`.
-    const mixed_t gfactor2_inside =
-        mixed_t(2) * m * boltz * T_live / (damp * dt * mvv2e);
+    const mixed_t gfactor2_inside = mixed_t(2) * m * boltz * T_live / (damp * dt * mvv2e);
     const mixed_t gfactor2 = sqrt(gfactor2_inside) / ftm2v;
 
     // Two normal2_double calls consume eight 32-bit outputs per step.
     // Global tags select subsequences, so sorting/migration needs no RNG state.
     curandStatePhilox4_32_10_t state;
     // Keep a distinct 2^62-output window from initialization and Brownian.
-    curand_init(seed, static_cast<unsigned long long>(tag[i]),
-                (2ull << 62) + 8ull * counter, &state);
+    curand_init(seed, static_cast<unsigned long long>(tag[i]), (2ull << 62) + 8ull * counter, &state);
     const double2 xy = curand_normal2_double(&state);
     const double2 zw = curand_normal2_double(&state);
 
@@ -63,12 +64,14 @@ apply_langevin(const mixed_t* __restrict__ vx, const mixed_t* __restrict__ vy,
 
 } // anonymous namespace
 
-void FixLangevin::before_launch(const LaunchContext& ctx) {
+void FixLangevin::before_launch(const LaunchContext& ctx)
+{
     // Host mirror of the device setpoint for T_target(); no device work.
     T_live_ = ramp_.target(ctx.step, ctx.initializing_forces);
 }
 
-void FixLangevin::launch(const LaunchContext& ctx) {
+void FixLangevin::launch(const LaunchContext& ctx)
+{
     ATV::md::internal::validate_langevin_level(ctx);
 
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
@@ -78,14 +81,11 @@ void FixLangevin::launch(const LaunchContext& ctx) {
     int grid = cuda::grid_size(n);
     // The setup force pass runs eagerly before the device step is synced:
     // it keys on the host step.
-    const long long* step_ptr =
-        ctx.initializing_forces ? nullptr : ctx.runtime.device_step;
+    const long long* step_ptr = ctx.initializing_forces ? nullptr : ctx.runtime.device_step;
     apply_langevin<<<grid, block, 0, stream>>>(
-        frame.atoms.vx, frame.atoms.vy, frame.atoms.vz, frame.atoms.fx,
-        frame.atoms.fy, frame.atoms.fz, frame.atoms.mass, frame.atoms.tag,
-        frame.force_fault, seed_, step_ptr, static_cast<long long>(ctx.step),
-        ctx.initializing_forces, ramp_, static_cast<mixed_t>(damp_),
-        static_cast<mixed_t>(dt_),
+        frame.atoms.vx, frame.atoms.vy, frame.atoms.vz, frame.atoms.fx, frame.atoms.fy, frame.atoms.fz,
+        frame.atoms.mass, frame.atoms.tag, frame.force_fault, seed_, step_ptr, static_cast<long long>(ctx.step),
+        ctx.initializing_forces, ramp_, static_cast<mixed_t>(damp_), static_cast<mixed_t>(dt_),
         static_cast<mixed_t>(ctx.runtime.units.velocity_impulse.scale()),
         static_cast<mixed_t>(ctx.runtime.units.boltzmann_constant()),
         static_cast<mixed_t>(ctx.runtime.units.kinetic_energy.scale()), n);

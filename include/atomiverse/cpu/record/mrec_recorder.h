@@ -37,8 +37,10 @@
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include "atomiverse/cpu/record/mrec.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Append the current frame to a `*.mrec` trajectory every `freq` steps.
 ///
@@ -83,7 +85,8 @@ namespace cpu {
 /// (`md::mpi::gather_for_root_io`, tag-ordered) in lockstep and only rank 0
 /// appends the complete frame. The gather scratch and the writer are
 /// members, reused across launches.
-class MrecRecorder : public cpu::Recorder, public cpu::TimestepConsumer {
+class MrecRecorder : public cpu::Recorder, public cpu::TimestepConsumer
+{
   public:
     /// @brief Construct.
     /// @param filename    Output store [non-empty, `*.mrec`]. Minted on the
@@ -99,8 +102,7 @@ class MrecRecorder : public cpu::Recorder, public cpu::TimestepConsumer {
     ///                    power loss. Automatic landings never sync.
     /// @throws std::invalid_argument if `filename` is empty or does not end in
     ///         `.mrec`, or `freq < 1`.
-    MrecRecorder(std::string filename, int freq, std::uint64_t flush_every = 0,
-                 bool durable = true);
+    MrecRecorder(std::string filename, int freq, std::uint64_t flush_every = 0, bool durable = true);
 
     std::string name() const override { return "mrec"; }
     /* role via Recorder base */
@@ -108,7 +110,8 @@ class MrecRecorder : public cpu::Recorder, public cpu::TimestepConsumer {
     /// @brief Default binding: after the MD step is complete, behind the
     ///        observers that publish per-step quantities (order +10).
     /// @return One binding on `md::Phase::end_of_step`.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +10)};
     }
 
@@ -172,8 +175,8 @@ class MrecRecorder : public cpu::Recorder, public cpu::TimestepConsumer {
     /// @param time     `step * dt` [style time]; meaningful only when
     ///                 `has_time`.
     /// @param has_time Whether an integrator published a dt.
-    virtual void append_frame(const cpu::Frame& frame, std::int64_t step,
-                              double time, bool has_time) {
+    virtual void append_frame(const cpu::Frame& frame, std::int64_t step, double time, bool has_time)
+    {
         writer_.append(frame, step, time, has_time);
     }
 

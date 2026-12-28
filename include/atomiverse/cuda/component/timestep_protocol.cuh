@@ -10,14 +10,17 @@
 /// and the same messages as the CPU driver.
 #pragma once
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Supply side: a component that owns the MD integration step.
 ///
 /// Implemented by the CUDA integrators (`VelocityVerlet`, `NVELimit`,
 /// `NoseHooverNH`, `NvtSllod`, `Brownian`).
-class TimestepProvider {
+class TimestepProvider
+{
   public:
     virtual ~TimestepProvider() = default;
 
@@ -27,7 +30,8 @@ class TimestepProvider {
 };
 
 /// @brief Demand side: a component that must know the nuclear dt.
-class TimestepConsumer {
+class TimestepConsumer
+{
   public:
     virtual ~TimestepConsumer() = default;
 

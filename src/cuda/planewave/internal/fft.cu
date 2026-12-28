@@ -7,45 +7,49 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV {
-namespace cuda {
-namespace pw {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace pw
+{
+namespace internal
+{
 
-namespace {
-void check_cufft(cufftResult r, const char* what) {
+namespace
+{
+void check_cufft(cufftResult r, const char* what)
+{
     if (r != CUFFT_SUCCESS)
-        throw std::runtime_error(std::string("cuda::pw FFTPlan3D: ") + what
-                                 + " failed (cufftResult "
-                                 + std::to_string(static_cast<int>(r)) + ")");
+        throw std::runtime_error(std::string("cuda::pw FFTPlan3D: ") + what + " failed (cufftResult " +
+                                 std::to_string(static_cast<int>(r)) + ")");
 }
-void check_cuda(cudaError_t e, const char* what) {
+void check_cuda(cudaError_t e, const char* what)
+{
     if (e != cudaSuccess)
-        throw std::runtime_error(std::string("cuda::pw FFTPlan3D: ") + what
-                                 + " failed (" + cudaGetErrorString(e) + ")");
+        throw std::runtime_error(std::string("cuda::pw FFTPlan3D: ") + what + " failed (" + cudaGetErrorString(e) +
+                                 ")");
 }
 } // namespace
 
-FFTPlan3D::FFTPlan3D(int nx, int ny, int nz, cudaStream_t stream)
-    : nx_(nx), ny_(ny), nz_(nz), stream_(stream) {
+FFTPlan3D::FFTPlan3D(int nx, int ny, int nz, cudaStream_t stream) : nx_(nx), ny_(ny), nz_(nz), stream_(stream)
+{
     nr_ = nx * ny * nz;
     nc_ = (nx / 2 + 1) * ny * nz;
 
     // cuFFT takes dims slowest-first; pass (nz, ny, nx) so the contiguous axis
     // is x — matching the plans of the CPU class and the `ix + nx*(iy + ny*iz)`
     // indexing used throughout the plane-wave code.
-    try {
-        check_cufft(cufftPlan3d(&r2c_, nz, ny, nx, CUFFT_D2Z),
-                    "cufftPlan3d D2Z");
-        check_cufft(cufftPlan3d(&c2r_, nz, ny, nx, CUFFT_Z2D),
-                    "cufftPlan3d Z2D");
-        check_cufft(cufftPlan3d(&c2c_, nz, ny, nx, CUFFT_Z2Z),
-                    "cufftPlan3d Z2Z");
-        check_cuda(ATV::cuda::device_malloc(&d_cbuf_,
-                                            static_cast<size_t>(nc_)
-                                                * sizeof(cufftDoubleComplex)),
+    try
+    {
+        check_cufft(cufftPlan3d(&r2c_, nz, ny, nx, CUFFT_D2Z), "cufftPlan3d D2Z");
+        check_cufft(cufftPlan3d(&c2r_, nz, ny, nx, CUFFT_Z2D), "cufftPlan3d Z2D");
+        check_cufft(cufftPlan3d(&c2c_, nz, ny, nx, CUFFT_Z2Z), "cufftPlan3d Z2Z");
+        check_cuda(ATV::cuda::device_malloc(&d_cbuf_, static_cast<size_t>(nc_) * sizeof(cufftDoubleComplex)),
                    "cudaMalloc scratch");
-    } catch (...) {
+    }
+    catch (...)
+    {
         if (r2c_)
             cufftDestroy(r2c_);
         if (c2r_)
@@ -59,7 +63,8 @@ FFTPlan3D::FFTPlan3D(int nx, int ny, int nz, cudaStream_t stream)
     set_stream(stream_);
 }
 
-FFTPlan3D::~FFTPlan3D() {
+FFTPlan3D::~FFTPlan3D()
+{
     if (r2c_)
         cufftDestroy(r2c_);
     if (c2r_)
@@ -70,38 +75,38 @@ FFTPlan3D::~FFTPlan3D() {
         cudaFree(d_cbuf_);
 }
 
-void FFTPlan3D::set_stream(cudaStream_t stream) {
+void FFTPlan3D::set_stream(cudaStream_t stream)
+{
     stream_ = stream;
     check_cufft(cufftSetStream(r2c_, stream_), "cufftSetStream r2c");
     check_cufft(cufftSetStream(c2r_, stream_), "cufftSetStream c2r");
     check_cufft(cufftSetStream(c2c_, stream_), "cufftSetStream c2c");
 }
 
-void FFTPlan3D::r2c(const double* d_in, cufftDoubleComplex* d_out) {
+void FFTPlan3D::r2c(const double* d_in, cufftDoubleComplex* d_out)
+{
     // cuFFT exec is not const-correct but does not modify the D2Z input.
-    check_cufft(cufftExecD2Z(r2c_, const_cast<double*>(d_in), d_out),
-                "cufftExecD2Z");
+    check_cufft(cufftExecD2Z(r2c_, const_cast<double*>(d_in), d_out), "cufftExecD2Z");
 }
 
-void FFTPlan3D::c2r(const cufftDoubleComplex* d_in, double* d_out) {
+void FFTPlan3D::c2r(const cufftDoubleComplex* d_in, double* d_out)
+{
     // cuFFT Z2D destroys its input; copy into scratch first so the caller's
     // buffer is preserved (matches the CPU class's memcpy-into-cbuf_ behavior).
-    check_cuda(
-        cudaMemcpyAsync(d_cbuf_, d_in,
-                        static_cast<size_t>(nc_) * sizeof(cufftDoubleComplex),
-                        cudaMemcpyDeviceToDevice, stream_),
-        "cudaMemcpyAsync c2r in");
+    check_cuda(cudaMemcpyAsync(d_cbuf_, d_in, static_cast<size_t>(nc_) * sizeof(cufftDoubleComplex),
+                               cudaMemcpyDeviceToDevice, stream_),
+               "cudaMemcpyAsync c2r in");
     check_cufft(cufftExecZ2D(c2r_, d_cbuf_, d_out), "cufftExecZ2D");
 }
 
-void FFTPlan3D::c2c_fwd(cufftDoubleComplex* d_inout) {
-    check_cufft(cufftExecZ2Z(c2c_, d_inout, d_inout, CUFFT_FORWARD),
-                "cufftExecZ2Z forward");
+void FFTPlan3D::c2c_fwd(cufftDoubleComplex* d_inout)
+{
+    check_cufft(cufftExecZ2Z(c2c_, d_inout, d_inout, CUFFT_FORWARD), "cufftExecZ2Z forward");
 }
 
-void FFTPlan3D::c2c_bwd(cufftDoubleComplex* d_inout) {
-    check_cufft(cufftExecZ2Z(c2c_, d_inout, d_inout, CUFFT_INVERSE),
-                "cufftExecZ2Z inverse");
+void FFTPlan3D::c2c_bwd(cufftDoubleComplex* d_inout)
+{
+    check_cufft(cufftExecZ2Z(c2c_, d_inout, d_inout, CUFFT_INVERSE), "cufftExecZ2Z inverse");
 }
 
 } // namespace internal

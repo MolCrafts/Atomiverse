@@ -8,17 +8,20 @@
 #include "atomiverse/core/oscillating_efield.h"
 #include "atomiverse/cpu/component/owned_range.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
-void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx) {
+void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx)
+{
     ATV::md::internal::validate_oscillating_field(*this);
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 
-    const bool advanced = ATV::md::internal::field_after_drift(
-        ctx.stage, ctx.runtime.exec.initializing_forces);
+    const bool advanced = ATV::md::internal::field_after_drift(ctx.stage, ctx.runtime.exec.initializing_forces);
     const double oscillation = std::cos(omega_t(ctx.step + advanced));
     last_Ex_ = Ex0 * oscillation;
     last_Ey_ = Ey0 * oscillation;
@@ -29,10 +32,10 @@ void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx) {
     const double force_ez = field_units(last_Ez_);
 
     // Unwrapped energy needs orthorhombic image · L.
-    if (!f.box.is_orthorhombic()) {
-        throw std::runtime_error(
-            "FixOscillatingEfield: triclinic boxes are not supported in this "
-            "foothold (need orthorhombic image unwrap)");
+    if (!f.box.is_orthorhombic())
+    {
+        throw std::runtime_error("FixOscillatingEfield: triclinic boxes are not supported in this "
+                                 "foothold (need orthorhombic image unwrap)");
     }
     const double lx = f.box.length(0);
     const double ly = f.box.length(1);
@@ -51,22 +54,21 @@ void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx) {
     const bool want_force = ctx.forces_requested;
 
 #pragma omp parallel for reduction(+ : u) schedule(static)
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const double qi = static_cast<double>(q[i]);
         const double fxi = qi * force_ex;
         const double fyi = qi * force_ey;
         const double fzi = qi * force_ez;
-        if (want_force) {
+        if (want_force)
+        {
             fx[i] += fxi;
             fy[i] += fyi;
             fz[i] += fzi;
         }
-        const double xu =
-            static_cast<double>(x[i]) + static_cast<double>(image(i, 0)) * lx;
-        const double yu =
-            static_cast<double>(y[i]) + static_cast<double>(image(i, 1)) * ly;
-        const double zu =
-            static_cast<double>(z[i]) + static_cast<double>(image(i, 2)) * lz;
+        const double xu = static_cast<double>(x[i]) + static_cast<double>(image(i, 0)) * lx;
+        const double yu = static_cast<double>(y[i]) + static_cast<double>(image(i, 1)) * ly;
+        const double zu = static_cast<double>(z[i]) + static_cast<double>(image(i, 2)) * lz;
         // U += -F · r^u  (constant-path formula at frozen E(t))
         u -= fxi * xu + fyi * yu + fzi * zu;
     }

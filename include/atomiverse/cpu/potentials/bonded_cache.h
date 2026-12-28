@@ -32,15 +32,19 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/component/owned_range.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Cache of resolved bonded tuples (flat int array, fixed stride).
 ///
 /// Layout: `stride` ints per tuple, kernel-defined (e.g. bond: `{i, j,
 /// type}`; angle: `{i, j, k, type}`; dihedral: `{i, j, k, l, type}`).
-struct BondedTupleCache {
+struct BondedTupleCache
+{
     /// @brief Flattened resolved tuples (local row indices + type).
     std::vector<int> flat;
 
@@ -55,14 +59,15 @@ struct BondedTupleCache {
 
     /// @brief True when the cache must be rebuilt before use.
     /// @param ctx Launch context (reads `dd` generation counters).
-    bool stale(const cpu::LaunchContext& ctx) const {
-        return !built_ || frame_ != &ctx.frame
-               || row_revision_ != ctx.frame.row_revision()
-               || block_generation_ != ctx.frame.block("atoms").generation();
+    bool stale(const cpu::LaunchContext& ctx) const
+    {
+        return !built_ || frame_ != &ctx.frame || row_revision_ != ctx.frame.row_revision() ||
+               block_generation_ != ctx.frame.block("atoms").generation();
     }
 
     /// @brief Record the Frame and row identity used to resolve these tuples.
-    void mark_built(const cpu::LaunchContext& ctx) {
+    void mark_built(const cpu::LaunchContext& ctx)
+    {
         built_ = true;
         frame_ = &ctx.frame;
         row_revision_ = ctx.frame.row_revision();
@@ -71,32 +76,33 @@ struct BondedTupleCache {
 
     /// @brief Fail together before any rank computes an incomplete force field.
     /// Called by every rank even when its cache has no local tuples.
-    void require_complete(const cpu::LaunchContext& ctx, const char* kernel,
-                          std::string_view invalid = {}) const {
+    void require_complete(const cpu::LaunchContext& ctx, const char* kernel, std::string_view invalid = {}) const
+    {
         // Give malformed topology priority over missing partners in the same reduction.
-        enum : int { complete, missing_partner, invalid_topology };
+        enum : int
+        {
+            complete,
+            missing_partner,
+            invalid_topology
+        };
         int failure = dropped_at_build ? missing_partner : complete;
         if (!invalid.empty())
             failure = invalid_topology;
 #ifdef ATV_HAS_MPI
         if (multi_rank_dd(ctx.runtime))
-            MPI_Allreduce(MPI_IN_PLACE, &failure, 1, MPI_INT, MPI_MAX,
-                          ctx.runtime.md.dd->cart_comm);
+            MPI_Allreduce(MPI_IN_PLACE, &failure, 1, MPI_INT, MPI_MAX, ctx.runtime.md.dd->cart_comm);
 #endif
         if (failure == invalid_topology)
-            throw std::runtime_error(std::string(kernel) + ": "
-                                     + (invalid.empty()
-                                            ? "invalid topology on another rank"
-                                            : std::string(invalid)));
+            throw std::runtime_error(std::string(kernel) + ": " +
+                                     (invalid.empty() ? "invalid topology on another rank" : std::string(invalid)));
         if (failure == missing_partner)
-            throw std::runtime_error(
-                std::string(kernel)
-                + ": bonded partner is absent from owned/ghost rows; "
-                  "check topology tags and increase the communication halo");
+            throw std::runtime_error(std::string(kernel) + ": bonded partner is absent from owned/ghost rows; "
+                                                           "check topology tags and increase the communication halo");
     }
 
     /// @brief Drop contents and force a rebuild on next use.
-    void clear() {
+    void clear()
+    {
         flat.clear();
         flat.shrink_to_fit();
         rows = 0;

@@ -3,25 +3,26 @@
 #include "atomiverse/cpu/replica/replica_expansion.h"
 #include <limits>
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 
 // Five images of a periodic dimer lattice at 2/64 atoms per cubic angstrom.
 // The stretched initial endpoint wins collapse, so repeated runs start alike.
 template <class InteriorStep, class Driver>
-void measure_band(Session& s, Driver& driver) {
+void measure_band(Session& s, Driver& driver)
+{
     const int side = s.size(29);
     const auto budget = s.steps(32);
-    if (side < 1 || side > 1023 || budget < 1
-        || budget > std::numeric_limits<int>::max())
-        throw UsageError(
-            "Use a side in [1,1023] and a positive int evaluation budget");
+    if (side < 1 || side > 1023 || budget < 1 || budget > std::numeric_limits<int>::max())
+        throw UsageError("Use a side in [1,1023] and a positive int evaluation budget");
     const int bonds = side * side * side;
     const int n = 2 * bonds;
     cpu::Frame f(n);
     f.box = cpu::Box::cubic(4. * side);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const int j = i / 2;
         f.span(kAtom_tag)[i] = i;
         f.span(kAtom_mass)[i] = 16;
@@ -39,14 +40,11 @@ void measure_band(Session& s, Driver& driver) {
         end.span(kAtom_x)[i] -= .5;
     cpu::LinearInterpolation expansion(std::move(end), 5);
     driver.set_units("metal");
-    driver.on(path::Phase::search_direction)
-        .add(InteriorStep{n, static_cast<int>(budget)}, 0);
+    driver.on(path::Phase::search_direction).add(InteriorStep{n, static_cast<int>(budget)}, 0);
     s.instrument(driver);
     driver.build();
     int completed = 0;
-    auto run = [&] {
-        completed = driver.run(f, expansion, static_cast<int>(budget));
-    };
+    auto run = [&] { completed = driver.run(f, expansion, static_cast<int>(budget)); };
     s.warmup(run);
     s.measure(budget, "evaluation", run);
     s.attach(driver);
@@ -54,10 +52,8 @@ void measure_band(Session& s, Driver& driver) {
     s.metric("bonds", bonds, "count");
     s.metric("images", expansion.n_replicas(), "count");
     s.metric("evaluations", completed, "count");
-    s.check_invariant("budget", completed - budget, 0, "count",
-                      "Fixed band budget");
-    s.check_invariant("energy", f.meta.get(kEnergy) - .125 * bonds,
-                      1e-9 * bonds, "eV",
+    s.check_invariant("budget", completed - budget, 0, "count", "Fixed band budget");
+    s.check_invariant("energy", f.meta.get(kEnergy) - .125 * bonds, 1e-9 * bonds, "eV",
                       "Stretched endpoint has K=0.5 and displacement 0.5");
 }
 } // namespace

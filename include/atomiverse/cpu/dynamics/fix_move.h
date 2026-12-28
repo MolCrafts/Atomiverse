@@ -15,9 +15,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Impose \(\mathbf{r}(t)=\mathbf{r}_0+\mathbf{v}t\) on atoms of one type.
 ///
@@ -26,20 +29,19 @@ namespace md {
 /// timestep. Origins are unwrapped at build and follow tags through sorting.
 /// Force projection at setup and after each force evaluation leaves the
 /// interaction energy and virial intact. No pulling spring is applied.
-class FixMove : public cpu::Component, public cpu::TimestepConsumer {
+class FixMove : public cpu::Component, public cpu::TimestepConsumer
+{
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     /// @brief Consume the enclosing integrator's timestep [time].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
-    void set_timestep(double timestep) override {
+    void set_timestep(double timestep) override
+    {
         if (!std::isfinite(timestep) || timestep <= 0.0)
-            throw std::invalid_argument(
-                "FixMove: timestep must be finite and positive");
+            throw std::invalid_argument("FixMove: timestep must be finite and positive");
         dt = timestep;
     }
 
@@ -50,7 +52,9 @@ class FixMove : public cpu::Component, public cpu::TimestepConsumer {
     /// @param type_id Atom type to move
     /// @param dt Timestep [time] used to advance the imposed trajectory
     FixMove(double vx, double vy, double vz, int type_id, double dt) noexcept
-        : vx(vx), vy(vy), vz(vz), type_id(type_id), dt(dt) {}
+        : vx(vx), vy(vy), vz(vz), type_id(type_id), dt(dt)
+    {
+    }
 
     double vx = 0.0, vy = 0.0, vz = 0.0;
     int type_id = 0;
@@ -61,7 +65,8 @@ class FixMove : public cpu::Component, public cpu::TimestepConsumer {
 
     std::string name() const override { return "fix_move"; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, +200),
                 ATV::make_binding(ATV::md::Phase::post_force, +150)};
     }

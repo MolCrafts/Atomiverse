@@ -20,14 +20,19 @@
 
 #include <cmath>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
-namespace detail {
+namespace detail
+{
 
 /// @brief `value^k` via simple loop (k <= kMaxL so the loop body is tiny).
-[[nodiscard]] inline double pow_int(double v, int k) {
+[[nodiscard]] inline double pow_int(double v, int k)
+{
     double r = 1.0;
     for (int i = 0; i < k; ++i)
         r *= v;
@@ -35,8 +40,8 @@ namespace detail {
 }
 
 /// @brief Polynomial value P = dx^nx dy^ny dz^nz.
-[[nodiscard]] inline double poly_val(int nx, int ny, int nz, double dx,
-                                     double dy, double dz) {
+[[nodiscard]] inline double poly_val(int nx, int ny, int nz, double dx, double dy, double dz)
+{
     return pow_int(dx, nx) * pow_int(dy, ny) * pow_int(dz, nz);
 }
 
@@ -44,49 +49,47 @@ namespace detail {
 ///        dP/dr_i for P = dx^nx dy^ny dz^nz, with exponents (nx,ny,nz).
 ///
 /// The axis parameter selects: 0 = d/dx, 1 = d/dy, 2 = d/dz.
-[[nodiscard]] inline double poly_grad(int axis, int nx, int ny, int nz,
-                                      double dx, double dy, double dz) {
-    switch (axis) {
+[[nodiscard]] inline double poly_grad(int axis, int nx, int ny, int nz, double dx, double dy, double dz)
+{
+    switch (axis)
+    {
     case 0:
-        return (nx == 0) ? 0.0
-                         : nx * pow_int(dx, nx - 1) * pow_int(dy, ny)
-                               * pow_int(dz, nz);
+        return (nx == 0) ? 0.0 : nx * pow_int(dx, nx - 1) * pow_int(dy, ny) * pow_int(dz, nz);
     case 1:
-        return (ny == 0) ? 0.0
-                         : ny * pow_int(dx, nx) * pow_int(dy, ny - 1)
-                               * pow_int(dz, nz);
+        return (ny == 0) ? 0.0 : ny * pow_int(dx, nx) * pow_int(dy, ny - 1) * pow_int(dz, nz);
     default:
-        return (nz == 0) ? 0.0
-                         : nz * pow_int(dx, nx) * pow_int(dy, ny)
-                               * pow_int(dz, nz - 1);
+        return (nz == 0) ? 0.0 : nz * pow_int(dx, nx) * pow_int(dy, ny) * pow_int(dz, nz - 1);
     }
 }
 
 /// @brief Second-derivative polynomial d²P / (dr_i dr_j).
-[[nodiscard]] inline double poly_hess(int i, int j, int nx, int ny, int nz,
-                                      double dx, double dy, double dz) {
+[[nodiscard]] inline double poly_hess(int i, int j, int nx, int ny, int nz, double dx, double dy, double dz)
+{
     int n[3] = {nx, ny, nz};
     double d[3] = {dx, dy, dz};
-    if (i == j) {
+    if (i == j)
+    {
         if (n[i] < 2)
             return 0.0;
         int nn[3] = {nx, ny, nz};
         nn[i] -= 2;
-        return static_cast<double>(n[i]) * (n[i] - 1) * pow_int(d[0], nn[0])
-               * pow_int(d[1], nn[1]) * pow_int(d[2], nn[2]);
-    } else {
+        return static_cast<double>(n[i]) * (n[i] - 1) * pow_int(d[0], nn[0]) * pow_int(d[1], nn[1]) *
+               pow_int(d[2], nn[2]);
+    }
+    else
+    {
         if (n[i] == 0 || n[j] == 0)
             return 0.0;
         int nn[3] = {nx, ny, nz};
         nn[i] -= 1;
         nn[j] -= 1;
-        return static_cast<double>(n[i]) * n[j] * pow_int(d[0], nn[0])
-               * pow_int(d[1], nn[1]) * pow_int(d[2], nn[2]);
+        return static_cast<double>(n[i]) * n[j] * pow_int(d[0], nn[0]) * pow_int(d[1], nn[1]) * pow_int(d[2], nn[2]);
     }
 }
 
 /// @brief Decode sh.cart -> (nx, ny, nz) via the canonical order of `cart.h`.
-inline void cart_exponents(const native::Shell& sh, int n[3]) {
+inline void cart_exponents(const native::Shell& sh, int n[3])
+{
     int table[kMaxNCart][3];
     fill_cart_comps(sh.l, table);
     n[0] = table[sh.cart][0];
@@ -102,8 +105,8 @@ inline void cart_exponents(const native::Shell& sh, int n[3]) {
 /// @param ry Grid point y [Bohr].
 /// @param rz Grid point z [Bohr].
 /// @return Basis function value phi(r).
-inline double eval_basis(const native::Shell& sh, double rx, double ry,
-                         double rz) {
+inline double eval_basis(const native::Shell& sh, double rx, double ry, double rz)
+{
     double dx = rx - sh.center[0];
     double dy = ry - sh.center[1];
     double dz = rz - sh.center[2];
@@ -129,8 +132,9 @@ inline double eval_basis(const native::Shell& sh, double rx, double ry,
 /// d/dr_i [P(r) * f(r)] = (dP/dr_i) * f + P * (df/dr_i)
 ///   where P = dx^nx dy^ny dz^nz and f = radial part.
 ///   df/dr_i = s-type radial gradient = sum_k c_k * (-2 alpha_k d_i) exp(-alpha_k r²).
-inline void eval_basis_grad(const native::Shell& sh, double rx, double ry,
-                            double rz, double& gx, double& gy, double& gz) {
+inline void eval_basis_grad(const native::Shell& sh, double rx, double ry, double rz, double& gx, double& gy,
+                            double& gz)
+{
     double dx = rx - sh.center[0];
     double dy = ry - sh.center[1];
     double dz = rz - sh.center[2];
@@ -144,7 +148,8 @@ inline void eval_basis_grad(const native::Shell& sh, double rx, double ry,
         return;
     // Radial f and df/dr_i.
     double f = 0, dfx = 0, dfy = 0, dfz = 0;
-    for (int k = 0; k < sh.n_prim; ++k) {
+    for (int k = 0; k < sh.n_prim; ++k)
+    {
         double e = sh.coeff[k] * std::exp(-sh.alpha[k] * r2);
         f += e;
         double fac = -2.0 * sh.alpha[k] * e;
@@ -152,7 +157,8 @@ inline void eval_basis_grad(const native::Shell& sh, double rx, double ry,
         dfy += fac * dy;
         dfz += fac * dz;
     }
-    if (sh.l == 0) {
+    if (sh.l == 0)
+    {
         gx = dfx;
         gy = dfy;
         gz = dfz;
@@ -170,10 +176,10 @@ inline void eval_basis_grad(const native::Shell& sh, double rx, double ry,
 }
 
 /// @brief Fused evaluation of basis function value, gradient, and Hessian.
-inline void eval_basis_all(const native::Shell& sh, double rx, double ry,
-                           double rz, double& val, double& gx, double& gy,
-                           double& gz, double& hxx, double& hxy, double& hxz,
-                           double& hyy, double& hyz, double& hzz) {
+inline void eval_basis_all(const native::Shell& sh, double rx, double ry, double rz, double& val, double& gx,
+                           double& gy, double& gz, double& hxx, double& hxy, double& hxz, double& hyy, double& hyz,
+                           double& hzz)
+{
     double dx = rx - sh.center[0];
     double dy = ry - sh.center[1];
     double dz = rz - sh.center[2];
@@ -190,7 +196,8 @@ inline void eval_basis_all(const native::Shell& sh, double rx, double ry,
     double f = 0;
     double df[3] = {0, 0, 0};
     double d2f[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
-    for (int k = 0; k < sh.n_prim; ++k) {
+    for (int k = 0; k < sh.n_prim; ++k)
+    {
         double a = sh.alpha[k];
         double e = sh.coeff[k] * std::exp(-a * r2);
         double a2 = a * a;
@@ -209,7 +216,8 @@ inline void eval_basis_all(const native::Shell& sh, double rx, double ry,
     d2f[1][0] = d2f[0][1];
     d2f[2][0] = d2f[0][2];
     d2f[2][1] = d2f[1][2];
-    if (sh.l == 0) {
+    if (sh.l == 0)
+    {
         val = f;
         gx = df[0];
         gy = df[1];
@@ -247,9 +255,9 @@ inline void eval_basis_all(const native::Shell& sh, double rx, double ry,
 }
 
 /// @brief Fused evaluation of basis function value and gradient.
-inline void eval_basis_val_grad(const native::Shell& sh, double rx, double ry,
-                                double rz, double& val, double& gx, double& gy,
-                                double& gz) {
+inline void eval_basis_val_grad(const native::Shell& sh, double rx, double ry, double rz, double& val, double& gx,
+                                double& gy, double& gz)
+{
     double dx = rx - sh.center[0];
     double dy = ry - sh.center[1];
     double dz = rz - sh.center[2];
@@ -262,7 +270,8 @@ inline void eval_basis_val_grad(const native::Shell& sh, double rx, double ry,
     if (min_alpha * r2 > 36.0)
         return;
     double f = 0, dfx = 0, dfy = 0, dfz = 0;
-    for (int k = 0; k < sh.n_prim; ++k) {
+    for (int k = 0; k < sh.n_prim; ++k)
+    {
         double a = sh.alpha[k];
         double e = sh.coeff[k] * std::exp(-a * r2);
         f += e;
@@ -271,7 +280,8 @@ inline void eval_basis_val_grad(const native::Shell& sh, double rx, double ry,
         dfy += fac * dy;
         dfz += fac * dz;
     }
-    if (sh.l == 0) {
+    if (sh.l == 0)
+    {
         val = f;
         gx = dfx;
         gy = dfy;

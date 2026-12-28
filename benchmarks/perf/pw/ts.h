@@ -3,19 +3,20 @@
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 #include "si_supercell.h"
 
-namespace atv_perf::pw_si {
+namespace atv_perf::pw_si
+{
 using namespace ATV;
 using namespace atv_perf;
 
 template <class Method>
-void measure_ts(Session& s, const char* name) {
+void measure_ts(Session& s, const char* name)
+{
     const int n = size_of(s);
     auto frame = make_si_supercell(n);
     // Break the degeneracies of the ideal conventional cell.
     frame.span(kAtom_x)[0] += 0.04;
     frame.span(kAtom_y)[0] += 0.02;
-    auto si = std::make_shared<cpu::pw::UpfPseudopotential>(
-        source_path("tests/data/pw/Si_nlcc.upf"));
+    auto si = std::make_shared<cpu::pw::UpfPseudopotential>(source_path("tests/data/pw/Si_nlcc.upf"));
     Method method({si}, 12, 1, cpu::xc::XCType::PBE, ATV::pw::TS{});
     method.smearing = electronic::Smearing::fermi_dirac;
     method.fft_grid = {48 * n, 48 * n, 48 * n};

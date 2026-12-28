@@ -15,19 +15,21 @@
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief Spin-adapted non-separable AO pair density for dense ERI contraction.
 /// @param t2 Dimensionless canonical doubles amplitudes [i,j,a,b].
 /// @param Co Occupied AO coefficients [p,i].
 /// @param Cv Virtual AO coefficients [p,a].
 /// @return Pair-symmetrized density [p,q,r,s].
-xt::xtensor<double, 4> mp2_pair_density(const xt::xtensor<double, 4>& t2,
-                                        const RealMatrix& Co,
-                                        const RealMatrix& Cv);
+xt::xtensor<double, 4> mp2_pair_density(const xt::xtensor<double, 4>& t2, const RealMatrix& Co, const RealMatrix& Cv);
 
 /// @brief Analytic RMP2 nuclear forces [eV/Å] on the total MP2 energy
 ///        E_HF + E_corr.
@@ -39,9 +41,7 @@ xt::xtensor<double, 4> mp2_pair_density(const xt::xtensor<double, 4>& t2,
 /// @return Forces [eV/Å] and total MP2 energy [eV].
 /// @throws std::invalid_argument on open-shell / empty ERI / n_virt=0 /
 ///         frozen-core requests (caller must pass a full-valence reference).
-GradientResult mp2_analytic_forces(const Frame& frame,
-                                   const internal::IntegralView& pack,
-                                   const SlaterDeterminant& det,
+GradientResult mp2_analytic_forces(const Frame& frame, const internal::IntegralView& pack, const SlaterDeterminant& det,
                                    double e_scf_ha, double e_corr_ha);
 
 /// @brief Analytic UMP2 nuclear forces [eV/Å] on E_UHF + E_corr.
@@ -53,10 +53,8 @@ GradientResult mp2_analytic_forces(const Frame& frame,
 /// @return Forces [eV/Å] and total UMP2 energy [eV].
 /// @throws std::invalid_argument on restricted / empty ERI / spherical /
 ///         missing virtual on either spin.
-GradientResult ump2_analytic_forces(const Frame& frame,
-                                    const internal::IntegralView& pack,
-                                    const SlaterDeterminant& det,
-                                    double e_scf_ha, double e_corr_ha);
+GradientResult ump2_analytic_forces(const Frame& frame, const internal::IntegralView& pack,
+                                    const SlaterDeterminant& det, double e_scf_ha, double e_corr_ha);
 
 } // namespace internal
 } // namespace scf

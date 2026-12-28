@@ -42,9 +42,9 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/gpw/g0w0.h"           // G0W0Result
-#include "atomiverse/cpu/gpw/gaussian_basis.h" // GaussianBasis
-#include "atomiverse/cpu/gpw/gth_potential.h" // GthPotential, GthNonlocalChannel
+#include "atomiverse/cpu/gpw/g0w0.h"              // G0W0Result
+#include "atomiverse/cpu/gpw/gaussian_basis.h"    // GaussianBasis
+#include "atomiverse/cpu/gpw/gth_potential.h"     // GthPotential, GthNonlocalChannel
 #include "atomiverse/cpu/gpw/internal/dftd3.h"    // kD3SumCutoffBohr
 #include "atomiverse/cpu/gpw/internal/gpw_atom.h" // internal::GpwAtom
 #include "atomiverse/cpu/gpw/internal/gpw_workspace.h"
@@ -60,19 +60,28 @@
 #include "atomiverse/electronic/smearing.h"
 #include "atomiverse/molpy.hpp"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
-namespace internal {
+namespace internal
+{
 struct GpwGeometry;
 } // namespace internal
 
 /// @brief Gross symmetrized PS or atom-local elementwise PS.
-enum class PlusUProjector { GrossMulliken, NetMulliken };
+enum class PlusUProjector
+{
+    GrossMulliken,
+    NetMulliken
+};
 
 /// @brief Final unscaled net occupations in contracted AO order.
-struct PlusUOccupation {
+struct PlusUOccupation
+{
     int atom;                 ///< Zero-based Frame row.
     int l;                    ///< Shell angular momentum.
     linalg::RealMatrix alpha; ///< Alpha occupations [electrons].
@@ -82,14 +91,13 @@ struct PlusUOccupation {
 /// @brief Dudarev DFT+U on one element / angular-momentum shell.
 ///
 /// Parameters are constructor args / members — no `PlusUConfig` bag.
-struct PlusU {
-    molrs::Element element =
-        molrs::Element::H; ///< Correlated element (e.g. Ni).
-    int l = 2; ///< Angular momentum of the correlated shell (d → 2).
-    double u_minus_j_ev = 0.0; ///< Effective U−J [eV]; converted to Ha inside.
+struct PlusU
+{
+    molrs::Element element = molrs::Element::H; ///< Correlated element (e.g. Ni).
+    int l = 2;                                  ///< Angular momentum of the correlated shell (d → 2).
+    double u_minus_j_ev = 0.0;                  ///< Effective U−J [eV]; converted to Ha inside.
 
-    PlusUProjector projector =
-        PlusUProjector::GrossMulliken; ///< One convention per solve.
+    PlusUProjector projector = PlusUProjector::GrossMulliken; ///< One convention per solve.
 
     PlusU() = default;
     /// @brief Select a correlated shell.
@@ -97,28 +105,30 @@ struct PlusU {
     /// @param l Angular momentum.
     /// @param u_minus_j_ev Effective interaction [eV].
     /// @param projector Net requires Γ UKS without OT or smearing.
-    PlusU(molrs::Element element, int l, double u_minus_j_ev,
-          PlusUProjector projector = PlusUProjector::GrossMulliken)
-        : element(element), l(l), u_minus_j_ev(u_minus_j_ev),
-          projector(projector) {}
+    PlusU(molrs::Element element, int l, double u_minus_j_ev, PlusUProjector projector = PlusUProjector::GrossMulliken)
+        : element(element), l(l), u_minus_j_ev(u_minus_j_ev), projector(projector)
+    {
+    }
 };
 
 /// @brief Per-element GPW inputs: contracted Gaussian basis + GTH potential.
 ///
 /// The method maps every atom's Z (`kAtom_atomic_number`) onto the matching entry of
 /// `GpwDft::kinds`; a Z with no entry throws at `build()` / `calc_energy()`.
-struct Kind {
+struct Kind
+{
     molrs::Element element; ///< Element this entry applies to.
-    GaussianBasis
-        basis;        ///< Contracted Gaussian basis (e.g. DZVP-MOLOPT-SR-GTH).
-    GthPotential pot; ///< GTH pseudopotential (e.g. GTH-PADE-q1).
+    GaussianBasis basis;    ///< Contracted Gaussian basis (e.g. DZVP-MOLOPT-SR-GTH).
+    GthPotential pot;       ///< GTH pseudopotential (e.g. GTH-PADE-q1).
 
     /// @brief Bind one element to its basis and pseudopotential.
     /// @param element Element (Z) the entry applies to.
     /// @param basis Contracted Gaussian basis for that element.
     /// @param pot GTH pseudopotential for that element.
     Kind(molrs::Element element, GaussianBasis basis, GthPotential pot)
-        : element(element), basis(std::move(basis)), pot(std::move(pot)) {}
+        : element(element), basis(std::move(basis)), pot(std::move(pot))
+    {
+    }
 };
 
 /// @brief Reject an `XCType` GPW does not evaluate.
@@ -127,8 +137,10 @@ struct Kind {
 /// hybrids, range-separated hybrids, double hybrids and Custom throw.
 /// A wider catalog than this method implements is allowed; this does not
 /// add the missing kernels.
-inline void require_gpw_xc(xc::XCType xc) {
-    switch (xc) {
+inline void require_gpw_xc(xc::XCType xc)
+{
+    switch (xc)
+    {
     case xc::XCType::PADE:
     case xc::XCType::PBE:
     case xc::XCType::PBEsol:
@@ -138,28 +150,26 @@ inline void require_gpw_xc(xc::XCType xc) {
     case xc::XCType::OptB88VdW:
         return;
     default:
-        throw std::invalid_argument(
-            "GpwDft: XCType is not a GPW functional (PADE, PBE, PBEsol, "
-            "RevPBE, RPBE, BLYP, OptB88VdW)");
+        throw std::invalid_argument("GpwDft: XCType is not a GPW functional (PADE, PBE, PBEsol, "
+                                    "RevPBE, RPBE, BLYP, OptB88VdW)");
     }
 }
 
 /// @brief GPW SCF result with an energy decomposition.
-struct GpwResult {
+struct GpwResult
+{
     /// @brief Count doubly occupied Bloch orbitals from fixed RKS coefficients.
     /// @return Column counts in mesh order, empty for Γ-only, UKS or smearing.
     /// @throws std::logic_error if the orbital dimensions disagree.
     std::vector<std::size_t> fixed_rks_columns() const;
 
-    double e_total =
-        0.0; ///< total energy [Hartree] (free energy \(F\) when smearing).
+    double e_total = 0.0;    ///< total energy [Hartree] (free energy \(F\) when smearing).
     double e_kinetic = 0.0;  ///< Tr(P T)  (RKS: closed P; UKS: Tr((Pα+Pβ)T)).
     double e_loc_sr = 0.0;   ///< Tr(P V_loc^sr).
     double e_nonlocal = 0.0; ///< Tr(P V_nl).
-    double e_es = 0.0; ///< total electrostatic (Hartree + e-ion-lr + ion-ion).
-    double e_xc = 0.0; ///< XC energy.
-    double e_disp =
-        0.0; ///< DFT-D2/D3/D4/TS/MBD/XDM/vdW-DF/DF2/rVV10 dispersion [Hartree] (0 when off).
+    double e_es = 0.0;       ///< total electrostatic (Hartree + e-ion-lr + ion-ion).
+    double e_xc = 0.0;       ///< XC energy.
+    double e_disp = 0.0;     ///< DFT-D2/D3/D4/TS/MBD/XDM/vdW-DF/DF2/rVV10 dispersion [Hartree] (0 when off).
     /// @brief Fermi level \(\mu\) [Hartree] when metallic smearing is on (0 if fixed occ).
     double e_fermi = 0.0;
     /// @brief Entropy contribution \(-\sigma S\) [Hartree] folded into free energy (0 if fixed).
@@ -169,8 +179,7 @@ struct GpwResult {
     /// @brief Hirshfeld volume ratios \(V/V_{\mathrm{free}}\) when
     ///        `GpwDft::hirshfeld` was set (empty for free-atom TS/MBD).
     std::vector<double> volume_ratios;
-    double e_dftu =
-        0.0; ///< Dudarev DFT+U energy [Hartree] (0 when plus_u empty).
+    double e_dftu = 0.0; ///< Dudarev DFT+U energy [Hartree] (0 when plus_u empty).
     /// @brief Net blocks for active shells in atom then input order.
     std::vector<PlusUOccupation> plus_u_occupations;
     /// @name k-point sampling payload (populated by multi-k RKS or multi-k UKS;
@@ -238,8 +247,8 @@ struct GpwResult {
     /// RKS: `P == build_density_matrix(C, n_occ, ·, 2)` from the closed H.
     /// UKS: `C`/`P`/`eps` are α; `C_beta`/`P_beta`/`eps_beta` are β.
     /// @{
-    linalg::RealMatrix C; ///< MO coefficients α (or RKS), columns = orbitals.
-    linalg::RealMatrix P; ///< Density matrix α (or RKS closed-shell P).
+    linalg::RealMatrix C;         ///< MO coefficients α (or RKS), columns = orbitals.
+    linalg::RealMatrix P;         ///< Density matrix α (or RKS closed-shell P).
     std::vector<double> eps;      ///< Orbital energies α (or RKS) [Hartree].
     linalg::RealMatrix C_beta;    ///< UKS β MO coefficients (empty for RKS).
     linalg::RealMatrix P_beta;    ///< UKS β density (empty for RKS).
@@ -254,10 +263,8 @@ struct GpwResult {
     /// fills `H_ks_k` / `S_k` (size == `n_kpts`) instead of the Γ fields;
     /// multi-k UKS additionally fills `H_ks_k_beta`.
     /// @{
-    linalg::RealMatrix
-        H_ks; ///< KS matrix H[P] / \(H_\alpha\) [Hartree] (nb × nb).
-    linalg::RealMatrix
-        H_ks_beta; ///< UKS \(H_\beta\) [Hartree] (empty for RKS).
+    linalg::RealMatrix H_ks;      ///< KS matrix H[P] / \(H_\alpha\) [Hartree] (nb × nb).
+    linalg::RealMatrix H_ks_beta; ///< UKS \(H_\beta\) [Hartree] (empty for RKS).
     /// @brief Same-geometry Γ overlap (nb × nb), exported with C/P after
     /// normal or partial RKS/UKS SCF and for fixed-density evaluation.
     linalg::RealMatrix S;
@@ -307,7 +314,8 @@ struct GpwResult {
 /// public shape (members + `build`/`calc_energy`/`last_result` + forces/stress family);
 /// stage footholds under `cuda/gpw/internal/` compose under it and are never
 /// the user API.
-class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
+class GpwDft : public cpu::Driver<ATV::gpw::Phase>
+{
   public:
     bool requires_full_frame() const override { return true; }
     /// Un-hide `cpu::Driver::build()` (Plan compile) alongside `build(frame)`.
@@ -346,9 +354,9 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     /// @brief Maximum orthonormal KS-density commutator for DIIS [Hartree].
     /// Tighten alongside tol when differentiating forces (phonons/Hessians).
     double residual_tol = 1e-5;
-    double eps_default = 1e-8; ///< Gaussian-tail cutoff.
-    double mix = 0.5;          ///< linear density-mixing (diis_depth == 0).
-    int diis_depth = 6;        ///< Pulay DIIS history depth.
+    double eps_default = 1e-8;      ///< Gaussian-tail cutoff.
+    double mix = 0.5;               ///< linear density-mixing (diis_depth == 0).
+    int diis_depth = 6;             ///< Pulay DIIS history depth.
     double lindep_threshold = 1e-8; ///< S-eigenvalue keep threshold.
     double level_shift = 0.0;       ///< virtual level shift [Hartree].
     bool nonperiodic = false;       ///< isolated (MT) Poisson solver.
@@ -364,8 +372,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     /// cutoff [Bohr] is the full pair distance. C6 [Ry Bohr⁶] and R0 [Bohr] can
     /// be overridden.
     std::optional<ATV::pw::D2> d2;
-    bool d3 =
-        false; ///< Grimme DFT-D3 zero damping (PBE). Exclusive vs d3bj/d4/ts/mbd/xdm.
+    bool d3 = false; ///< Grimme DFT-D3 zero damping (PBE). Exclusive vs d3bj/d4/ts/mbd/xdm.
     /// @brief Grimme DFT-D3 Becke–Johnson damping (PBE parameters). Mutually
     /// exclusive with `d3` / `d4` / `ts` / `mbd` / `xdm`.
     bool d3bj = false; ///< Grimme DFT-D3(BJ) dispersion.
@@ -429,8 +436,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     ///        density-dependent). Requires `ts` or `mbd`. RKS and UKS (Γ and
     ///        multi-k); UKS uses \(\rho=\rho_\alpha+\rho_\beta\). Free-atom
     ///        path remains the default when false.
-    bool hirshfeld =
-        false; ///< Hirshfeld volume ratios for TS/MBD. Gives an energy only.
+    bool hirshfeld = false; ///< Hirshfeld volume ratios for TS/MBD. Gives an energy only.
     /// @brief OT minimizer instead of diagonalization (Γ RKS / Γ UKS,
     ///        including Γ-UKS + Dudarev DFT+U via `plus_u`, multi-k
     ///        closed-shell RKS, multi-k RKS + metallic FD/MP smearing,
@@ -459,8 +465,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     ///        length as `k_point_weights` (finite weights with a nonzero total
     ///        are normalized to unit sum).
     std::vector<std::array<double, 3>> k_points;
-    std::vector<double>
-        k_point_weights; ///< Relative weights for `k_points` [dimensionless].
+    std::vector<double> k_point_weights; ///< Relative weights for `k_points` [dimensionless].
     /// @brief Dudarev PLUS_U entries (empty = off). U−J in eV on each entry.
     std::vector<PlusU> plus_u;
     /// @brief MP2 virtual-space cap for `mp2()` (0 = all kept virtuals).
@@ -505,8 +510,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     /// @param kinds One basis and GTH potential per element.
     /// @param xc Exchange–correlation functional.
     /// @param dispersion Optional periodic D2 correction (disabled by default).
-    GpwDft(std::vector<Kind> kinds, xc::XCType xc,
-           std::optional<ATV::pw::D2> dispersion = {});
+    GpwDft(std::vector<Kind> kinds, xc::XCType xc, std::optional<ATV::pw::D2> dispersion = {});
 
     /// @brief GPW Kohn–Sham method.
     /// @param kinds One basis + GTH entry per element in the Frames to solve.
@@ -514,8 +518,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     /// @param xc Exchange–correlation functional.
     /// @param subgrid_cutoffs_ry Optional descending list of coarser cutoffs [Ry].
     /// @param dispersion Optional periodic D2 correction (disabled by default).
-    GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc,
-           std::vector<double> subgrid_cutoffs_ry = {},
+    GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc, std::vector<double> subgrid_cutoffs_ry = {},
            std::optional<ATV::pw::D2> dispersion = {});
     ~GpwDft() override;
     GpwDft(const GpwDft&) = delete;
@@ -622,8 +625,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     ///        Zero is rejected unless `max_iter==0` selects the existing
     ///        warm fixed-density mode.
     /// @return SCF iterations.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
     /// @brief Detach from the parent Runtime.
     /// @param rt Parent Runtime.
     void destroy_on(cpu::Runtime& rt) override;
@@ -765,33 +767,26 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     /// @throws std::logic_error when called before `build()`.
     /// @throws std::invalid_argument for partial / wrong-spin / wrong-path
     ///         guesses or shape / count mismatch.
-    GpwResult&
-    run_atoms_(const Frame* source_frame, std::vector<internal::GpwAtom> atoms,
-               const linalg::RealMatrix* guess_C = nullptr,
-               const linalg::RealMatrix* guess_P = nullptr,
-               const linalg::RealMatrix* guess_P_beta = nullptr,
-               const std::vector<linalg::CplxMatrix>* guess_P_k = nullptr,
-               const std::vector<linalg::CplxMatrix>* guess_P_k_beta = nullptr);
+    GpwResult& run_atoms_(const Frame* source_frame, std::vector<internal::GpwAtom> atoms,
+                          const linalg::RealMatrix* guess_C = nullptr, const linalg::RealMatrix* guess_P = nullptr,
+                          const linalg::RealMatrix* guess_P_beta = nullptr,
+                          const std::vector<linalg::CplxMatrix>* guess_P_k = nullptr,
+                          const std::vector<linalg::CplxMatrix>* guess_P_k_beta = nullptr);
 
     /// @brief Γ overlap \(S\) at `atoms` — basis assembly only; bit-identical
     ///        to the `GpwResult::S` of a fixed-density run at that geometry.
     /// @throws std::invalid_argument on the k-point path.
-    linalg::RealMatrix
-    overlap_atoms_(const std::vector<internal::GpwAtom>& atoms) const;
+    linalg::RealMatrix overlap_atoms_(const std::vector<internal::GpwAtom>& atoms) const;
 
     /// @brief Multi-k Bloch overlaps \(S_k\) at `atoms` (k-point twin of
     ///        `overlap_atoms_`).
     /// @throws std::invalid_argument on the Γ path.
-    std::vector<linalg::CplxMatrix>
-    overlap_k_atoms_(const std::vector<internal::GpwAtom>& atoms) const;
+    std::vector<linalg::CplxMatrix> overlap_k_atoms_(const std::vector<internal::GpwAtom>& atoms) const;
 
     /// @brief Full SCF body (was free `run_gpw_scf_impl`); owns path dispatch.
-    GpwResult run_impl_(const internal::GpwGeometry& geometry,
-                        internal::GpwWorkspace& workspace,
-                        const linalg::RealMatrix* guess_C,
-                        const linalg::RealMatrix* guess_P,
-                        const linalg::RealMatrix* guess_P_beta,
-                        const std::vector<linalg::CplxMatrix>* guess_P_k,
+    GpwResult run_impl_(const internal::GpwGeometry& geometry, internal::GpwWorkspace& workspace,
+                        const linalg::RealMatrix* guess_C, const linalg::RealMatrix* guess_P,
+                        const linalg::RealMatrix* guess_P_beta, const std::vector<linalg::CplxMatrix>* guess_P_k,
                         const std::vector<linalg::CplxMatrix>* guess_P_k_beta);
 
     /// @brief Wire path-local stage Ops + compile Plan (rebinds after move).
@@ -800,15 +795,13 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     ///             once `GpwConverged` accepts the published values.
     /// @param diag `gpw::Phase::diagonalize` body.
     /// @param dens `gpw::Phase::density` body.
-    void ensure_path_stages_(KsBuildStage::Op ks, MixStage::Op mix,
-                             DiagonalizeStage::Op diag, DensityStage::Op dens,
+    void ensure_path_stages_(KsBuildStage::Op ks, MixStage::Op mix, DiagonalizeStage::Op diag, DensityStage::Op dens,
                              bool respect_nostop = true);
 
     /// @brief Path-local Op factory: receives the published energy, residual
     /// and previous energy [Ha], returns stage Ops.
     using PathOpFactory =
-        std::function<std::tuple<KsBuildStage::Op, MixStage::Op,
-                                 DiagonalizeStage::Op, DensityStage::Op>(
+        std::function<std::tuple<KsBuildStage::Op, MixStage::Op, DiagonalizeStage::Op, DensityStage::Op>(
             double& e_total, double& err_norm, const double& prev_energy)>;
 
     /// @brief Wire factory Ops onto the published values and run the loop.
@@ -818,16 +811,14 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     /// @param max_iter SCF iteration budget (dimensionless).
     /// @param res Result buffer (writes iters / e_total / converged).
     /// @return True when the loop's criteria converged.
-    bool drive_path_diis_(PathOpFactory factory, double tol,
-                          double residual_tol, int max_iter, GpwResult& res);
+    bool drive_path_diis_(PathOpFactory factory, double tol, double residual_tol, int max_iter, GpwResult& res);
 
     /// @brief One OT measurement and orbital-update operation per Driver step.
     /// Measurement returns the physical residual and its limit this step.
     /// Update returns true only for an exhausted bounded polish, never success.
     using OtMeasure = std::function<OtResidual(int)>;
     using OtUpdate = std::function<bool(int)>;
-    bool drive_path_ot_(OtMeasure measure, OtUpdate update, double tol,
-                        int max_iter, GpwResult& res);
+    bool drive_path_ot_(OtMeasure measure, OtUpdate update, double tol, int max_iter, GpwResult& res);
 
     /// @brief Drop wired stages / Plan / criteria so the next ensure rebinds.
     void reset_built_driver_();
@@ -844,32 +835,24 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     /// @brief Γ RKS DIIS: seed RealMatrix loop state, wire Ops, drive stages.
     /// @return true if the residual gate fired (Driver converged).
     bool drive_gamma_rks_diis_(
-        linalg::RealMatrix P, const linalg::RealMatrix& S,
-        const linalg::RealMatrix& X, linalg::RealMatrix C_prev, int n_occ,
-        int nb, bool use_diis, double mix, double level_shift, int max_iter,
-        double tol, double diis_err_tol, int diis_depth,
-        std::function<void(const linalg::RealMatrix& P, linalg::RealMatrix& H,
-                           double& e_total)>
-            build_H,
+        linalg::RealMatrix P, const linalg::RealMatrix& S, const linalg::RealMatrix& X, linalg::RealMatrix C_prev,
+        int n_occ, int nb, bool use_diis, double mix, double level_shift, int max_iter, double tol, double diis_err_tol,
+        int diis_depth,
+        std::function<void(const linalg::RealMatrix& P, linalg::RealMatrix& H, double& e_total)> build_H,
         GpwResult& res);
 
     /// @brief Γ UKS DIIS: wire dual-spin Ops, drive stages.
     /// @return true if the residual gate fired (Driver converged).
-    bool drive_gamma_uks_diis_(
-        linalg::RealMatrix& Pa, linalg::RealMatrix& Pb,
-        linalg::RealMatrix& Ca_prev, linalg::RealMatrix& Cb_prev,
-        const linalg::RealMatrix& S, const linalg::RealMatrix& X, int n_alpha,
-        int n_beta, int nb, bool use_diis, double mix, double level_shift,
-        int max_iter, double tol, double diis_err_tol, int diis_depth,
-        bool do_dftu,
-        std::function<
-            std::tuple<linalg::RealMatrix, linalg::RealMatrix, double>(
-                const linalg::RealMatrix& Pa, const linalg::RealMatrix& Pb)>
-            build_uks_H,
-        GpwResult& res);
+    bool drive_gamma_uks_diis_(linalg::RealMatrix& Pa, linalg::RealMatrix& Pb, linalg::RealMatrix& Ca_prev,
+                               linalg::RealMatrix& Cb_prev, const linalg::RealMatrix& S, const linalg::RealMatrix& X,
+                               int n_alpha, int n_beta, int nb, bool use_diis, double mix, double level_shift,
+                               int max_iter, double tol, double diis_err_tol, int diis_depth, bool do_dftu,
+                               std::function<std::tuple<linalg::RealMatrix, linalg::RealMatrix, double>(
+                                   const linalg::RealMatrix& Pa, const linalg::RealMatrix& Pb)>
+                                   build_uks_H,
+                               GpwResult& res);
 
-    std::array<double, 3>
-        cell_{}; ///< Orthorhombic cell [Bohr] (from Frame box).
+    std::array<double, 3> cell_{}; ///< Orthorhombic cell [Bohr] (from Frame box).
     std::unique_ptr<const internal::GpwGeometry> geometry_;
     internal::GpwWorkspace workspace_;
     GpwResult result_;       ///< Owned result buffer (last run).
@@ -882,8 +865,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     cpu::Runtime* host_runtime_ = nullptr;
     /// True during a nested solve: `drive_stage_loop_` steps on the host.
     bool nested_active_ = false;
-    int nested_budget_ =
-        -1; ///< Call-scoped cap; public max_iter never changes.
+    int nested_budget_ = -1; ///< Call-scoped cap; public max_iter never changes.
 
     // ── Published loop values + Γ RKS loop matrices (path Ops capture) ──
     linalg::RealMatrix loop_P_;
@@ -923,9 +905,8 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
 /// @param h Dimensionless strain step (default 2e-3).
 /// @param axes Per-axis mask (x,y,z); masked axes report exactly 0.
 /// @return Voigt stress [eV/Å³].
-std::array<double, 6>
-gpw_stress_fd(const Frame& frame, const GpwDft& method, double h = 2e-3,
-              const std::array<bool, 3>& axes = {true, true, true});
+std::array<double, 6> gpw_stress_fd(const Frame& frame, const GpwDft& method, double h = 2e-3,
+                                    const std::array<bool, 3>& axes = {true, true, true});
 
 } // namespace gpw
 } // namespace cpu

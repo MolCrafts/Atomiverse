@@ -22,10 +22,13 @@
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cuda/frame/box.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
-namespace md {
+namespace md
+{
 class DistanceConstraints;
 }
 struct PairList;
@@ -42,7 +45,8 @@ class EventRing;
 ///
 /// CUDA MD nonbonded path is the **cluster/tile engine** only (see
 /// docs/developer/project-contract.md). There is no style enum.
-struct DynamicsServices {
+struct DynamicsServices
+{
     /// Global thermal DOF, published by the backend before component build.
     BigInt n_dof_global = 0;
     /// @brief Constraints per owning-atom type, published with
@@ -103,7 +107,8 @@ struct DynamicsServices {
 /// Non-owning: a Driver owns its own `IterationStatus` and `ConvergenceMetrics` and points
 /// these here for the duration of its loop. So a nested driver's components write to
 /// the NESTED loop's status, never the parent's. Mirrors `cpu::LoopServices`.
-struct LoopServices {
+struct LoopServices
+{
     /// @brief Stop channel. A component may set `stop_requested`; it must NOT set
     /// `converged` — declaring success is a Criterion's job, not a component's.
     IterationStatus* status = nullptr;
@@ -116,7 +121,8 @@ struct LoopServices {
 /// @brief Requests inherited by a nested loop on the same Backend.
 /// These flags describe evaluation intent, not physical Frame state. A nested
 /// slot narrows output requests and restores this slice even when it throws.
-struct ExecServices {
+struct ExecServices
+{
     /// Public run convention inherited by children while a fixed-convention
     /// solver temporarily prepares Context::units for its numeric arrays.
     /// Borrowed only for the synchronous unit-boundary scope.
@@ -125,22 +131,22 @@ struct ExecServices {
     bool stress_requested = true;
     bool initializing_forces = false;
     bool trial_evaluation = false;
-    Backend* backend =
-        nullptr; ///< Borrowed execution owner; never a second runtime.
+    Backend* backend = nullptr; ///< Borrowed execution owner; never a second runtime.
     EvaluationTransaction* evaluation_transaction = nullptr;
     bool energy_requested = true;
 };
 
-namespace minimizer::internal {
+namespace minimizer::internal
+{
 struct Batch;
 }
 
-struct OptimizationServices {
+struct OptimizationServices
+{
     minimizer::internal::Batch* batch = nullptr;
-    const int* enabled =
-        nullptr; ///< Device phase predicate, null outside bounded submission.
-    const int* fixed = nullptr; ///< Borrowed device atoms.fixed for this run.
-    int mobile = 0;             ///< Mobile rows when fixed is non-null.
+    const int* enabled = nullptr; ///< Device phase predicate, null outside bounded submission.
+    const int* fixed = nullptr;   ///< Borrowed device atoms.fixed for this run.
+    int mobile = 0;               ///< Mobile rows when fixed is non-null.
     /// Reentrant force-phase service owned by the active minimizer: enqueues
     /// one force-phase evaluation on the stream (no sync, no fault check —
     /// the caller judges the trial on the device).
@@ -152,7 +158,8 @@ struct OptimizationServices {
 ///
 /// Components must launch kernels onto these streams, never the default
 /// stream.
-struct Context {
+struct Context
+{
     void* stream = nullptr; ///< Main CUDA stream (cast to cudaStream_t in .cu).
 
     /// @brief The run's unit style (publisher: the Driver, before any component
@@ -160,8 +167,7 @@ struct Context {
     ///        needs here and passes them to its kernels as launch arguments.
     ///        @see cpu::Context::units
     units::UnitSystem units = units::UnitSystem::lj();
-    void* defer_stream =
-        nullptr; ///< Secondary stream for deferrable operations.
+    void* defer_stream = nullptr; ///< Secondary stream for deferrable operations.
 
     /// @brief The backend's profiling handle (owned by the Backend): what
     ///        `ATV_PROFILE_SCOPE(ctx, "...")` brackets on (`ctx.stream` of the

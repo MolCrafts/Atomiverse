@@ -17,24 +17,29 @@
 #include <xtensor/containers/xarray.hpp>
 #include <xtensor/io/xnpy.hpp>
 
-namespace atv_test {
+namespace atv_test
+{
 
-class Reference {
+class Reference
+{
   public:
     explicit Reference(const std::string& name)
         : values_(xt::load_npy<double>(
-              (std::filesystem::path(__FILE__).parent_path().parent_path()
-               / "data/reference" / (name + ".npy"))
-                  .string())) {}
+              (std::filesystem::path(__FILE__).parent_path().parent_path() / "data/reference" / (name + ".npy"))
+                  .string()))
+    {
+    }
 
     template <class... Fields>
-    void operator()(Fields&... fields) {
+    void operator()(Fields&... fields)
+    {
         (field(fields), ...);
     }
 
     /// One value that is the whole file.
     template <class T>
-    static T load(const std::string& name) {
+    static T load(const std::string& name)
+    {
         Reference in(name);
         T value{};
         in(value);
@@ -44,7 +49,8 @@ class Reference {
     }
 
   private:
-    const double* take(std::size_t n) {
+    const double* take(std::size_t n)
+    {
         if (n > values_.size() - at_)
             throw std::runtime_error("reference file too short");
         at_ += n;
@@ -53,19 +59,29 @@ class Reference {
     std::size_t count() { return static_cast<std::size_t>(*take(1)); }
 
     template <class T>
-    void field(T& x) {
-        if constexpr (std::is_arithmetic_v<T>) {
+    void field(T& x)
+    {
+        if constexpr (std::is_arithmetic_v<T>)
+        {
             x = static_cast<T>(*take(1));
-        } else if constexpr (std::is_same_v<T, std::string>) {
+        }
+        else if constexpr (std::is_same_v<T, std::string>)
+        {
             x.resize(count());
             std::copy_n(take(x.size()), x.size(), x.begin());
-        } else if constexpr (requires { x.read(*this); }) {
+        }
+        else if constexpr (requires { x.read(*this); })
+        {
             x.read(*this);
-        } else if constexpr (requires { x.shape(1); }) {
+        }
+        else if constexpr (requires { x.shape(1); })
+        {
             const std::size_t rows = count(), cols = count();
             x.resize({rows, cols});
             std::copy_n(take(rows * cols), rows * cols, x.data());
-        } else {
+        }
+        else
+        {
             if constexpr (requires { x.resize(1); })
                 x.resize(count());
             for (auto& element : x)

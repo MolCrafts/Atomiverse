@@ -12,9 +12,12 @@
 #include "atomiverse/cpu/component/bias.h"
 #include "atomiverse/cpu/component/curvature_protocol.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Apply a uniform electric field to charged atoms (run units).
 ///
@@ -54,13 +57,13 @@ namespace md {
 /// ── Not in scope (see spec `external-efield-md`) ──────────────────────
 /// variable (`v_`) fields, region keyword, dipole torque, energy keyword
 /// for minimization-only variable energy.
-class FixEfield : public cpu::Bias, public cpu::ExternalDrive {
+class FixEfield : public cpu::Bias, public cpu::ExternalDrive
+{
   public:
     /// @param Ex Electric field x-component [run electric field].
     /// @param Ey Electric field y-component [run electric field].
     /// @param Ez Electric field z-component [run electric field].
-    FixEfield(double Ex, double Ey, double Ez) noexcept
-        : Ex(Ex), Ey(Ey), Ez(Ez) {}
+    FixEfield(double Ex, double Ey, double Ez) noexcept : Ex(Ex), Ey(Ey), Ez(Ez) {}
 
     /// Field components [run electric field] — public members (no Config bag).
     double Ex = 0.0;
@@ -71,26 +74,22 @@ class FixEfield : public cpu::Bias, public cpu::ExternalDrive {
     /// @brief The field force is added on the outermost rRESPA level only.
     bool supports_respa() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         // After physical forces; before final velocity half-kick.
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
 
-    void build(const BuildContext& ctx) override {
-        field_units_ = ctx.runtime.units.electric_field;
-    }
+    void build(const BuildContext& ctx) override { field_units_ = ctx.runtime.units.electric_field; }
     /// @brief Invalidate the initial Verlet force after a parameter edit.
     /// @return Revision of the current constant bias arguments.
-    std::uint64_t force_revision() const override {
-        return revision_.observe(Ex, Ey, Ez);
-    }
+    std::uint64_t force_revision() const override { return revision_.observe(Ex, Ey, Ez); }
 
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
 
     const ExternalDrive* as_external_drive() const override { return this; }
     /// @brief F −= q E qe2f on owned rows (the force `launch` adds).
-    void subtract_drive_force(const LaunchContext& ctx, int n, double* fx,
-                              double* fy, double* fz) const override;
+    void subtract_drive_force(const LaunchContext& ctx, int n, double* fx, double* fy, double* fz) const override;
     void launch(const cpu::LaunchContext& ctx) override;
 
     /// @return Last field energy contribution written this launch [run energy].

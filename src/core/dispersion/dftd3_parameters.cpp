@@ -13,10 +13,13 @@
 
 #include "atomiverse/core/dispersion/dftd3_tables.h"
 
-namespace ATV {
-namespace dispersion {
+namespace ATV
+{
+namespace dispersion
+{
 
-namespace {
+namespace
+{
 
 /// Angstrom -> Bohr conversion factor.
 constexpr double kAngToBohr = 1.0 / 0.52917720859;
@@ -25,30 +28,36 @@ constexpr double kK2 = 4.0 / 3.0;
 
 /// @brief Decode a packed element index (Z + 1000*(ref-1)) -> (Z, ref).
 /// Reference stride 1000, the encoding of `tables::kC6RefSupported`.
-void decode_index(int encoded, int& z, int& ref_index) {
+void decode_index(int encoded, int& z, int& ref_index)
+{
     z = encoded;
     ref_index = 1;
-    while (z > 1000) {
+    while (z > 1000)
+    {
         z -= 1000;
         ref_index += 1;
     }
 }
 
 /// Fill the compiled-in element tables (rcov, r2r4, r0ab).
-void fill_element_tables(D3Params& p) {
-    for (int z = 1; z <= 103 && z <= kMaxElem; ++z) {
+void fill_element_tables(D3Params& p)
+{
+    for (int z = 1; z <= 103 && z <= kMaxElem; ++z)
+    {
         p.rcov[z] = kK2 * tables::kRcovPyykko[z - 1] * kAngToBohr;
-        const double dum =
-            0.5 * tables::kR2r4Raw[z - 1] * std::sqrt(static_cast<double>(z));
+        const double dum = 0.5 * tables::kR2r4Raw[z - 1] * std::sqrt(static_cast<double>(z));
         p.r2r4[z] = std::sqrt(dum);
     }
     // Unpack the lower-triangular r0ab table: k runs i=1..N, j=1..i.
     int k = 0;
-    for (int i = 1; i <= 103; ++i) {
-        for (int j = 1; j <= i; ++j) {
+    for (int i = 1; i <= 103; ++i)
+    {
+        for (int j = 1; j <= i; ++j)
+        {
             const double v = tables::kR0abTri[k] * kAngToBohr;
             ++k;
-            if (i <= kMaxElem && j <= kMaxElem) {
+            if (i <= kMaxElem && j <= kMaxElem)
+            {
                 p.r0ab[i][j] = v;
                 p.r0ab[j][i] = v;
             }
@@ -57,8 +66,8 @@ void fill_element_tables(D3Params& p) {
 }
 
 /// Insert one CN-resolved C6 reference record, symmetrized over (a,b).
-void add_c6_record(D3Params& p, double c6, double fiat, double fjat, double cna,
-                   double cnb) {
+void add_c6_record(D3Params& p, double c6, double fiat, double fjat, double cna, double cnb)
+{
     int za = 0, ra = 0, zb = 0, rb = 0;
     decode_index(static_cast<int>(std::lround(fiat)), za, ra);
     decode_index(static_cast<int>(std::lround(fjat)), zb, rb);
@@ -71,15 +80,18 @@ void add_c6_record(D3Params& p, double c6, double fiat, double fjat, double cna,
 
 } // namespace
 
-D3Params::D3Params() {
+D3Params::D3Params()
+{
     fill_element_tables(*this);
-    for (int i = 0; i < tables::kNC6RefSupported; ++i) {
+    for (int i = 0; i < tables::kNC6RefSupported; ++i)
+    {
         const double* r = tables::kC6RefSupported[i];
         add_c6_record(*this, r[0], r[1], r[2], r[3], r[4]);
     }
 }
 
-bool D3Params::supports_element(int z) {
+bool D3Params::supports_element(int z)
+{
     for (int s : tables::kD3SupportedZ)
         if (s == z)
             return true;

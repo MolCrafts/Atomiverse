@@ -14,15 +14,18 @@
 #include <cub/device/device_reduce.cuh>
 #include <cub/device/device_scan.cuh>
 
-namespace ATV::cuda::path {
-namespace {
+namespace ATV::cuda::path
+{
+namespace
+{
 constexpr int width = 256;
 using Handle = cudaGraphConditionalHandle;
 using Control = minimizer::internal::State;
 using Phase = ATV::evaluate::Phase;
 constexpr BigInt chunk = minimizer::internal::TraceBlock::capacity;
 using ATV::path::internal::CompensatedSum;
-struct Band {
+struct Band
+{
     int n, m, size, tiles;
     double *x, *trial, *force, *p, *energy, *norm, *fraction, *maximum;
     int* left;
@@ -31,20 +34,21 @@ struct Band {
 };
 
 // Decided on the device, together with the update it judges.
-class BandConverged final : public Criterion {
+class BandConverged final : public Criterion
+{
   public:
     std::string name() const override { return "all_replicas_converged"; }
     bool contributes_to_convergence() const override { return true; }
-    Verdict verdict(const LoopState&) override {
-        throw std::logic_error("StringMethod: the band is on the device");
-    }
-    __device__ static Verdict vote(double max_force, double tol) {
+    Verdict verdict(const LoopState&) override { throw std::logic_error("StringMethod: the band is on the device"); }
+    __device__ static Verdict vote(double max_force, double tol)
+    {
         return max_force < tol ? Verdict::Converged : Verdict::Continue;
     }
 };
 
 // One tile covers consecutive atoms of one image. Only block sums contend.
-__device__ void accumulate(double value, double* out) {
+__device__ void accumulate(double value, double* out)
+{
     using Reduce = cub::BlockReduce<double, width>;
     __shared__ typename Reduce::TempStorage temp;
     double sum = Reduce(temp).Sum(value);
@@ -54,34 +58,36 @@ __device__ void accumulate(double value, double* out) {
 }
 // The atomic returns the preceding sum, so each tile can recover the
 // rounding error of its own addition without ordering tiles.
-__device__ void accumulate(double value, CompensatedSum* out) {
+__device__ void accumulate(double value, CompensatedSum* out)
+{
     using Reduce = cub::BlockReduce<CompensatedSum, width>;
     __shared__ typename Reduce::TempStorage temp;
     auto sum = Reduce(temp).Sum(CompensatedSum{value, 0});
-    if (threadIdx.x == 0) {
+    if (threadIdx.x == 0)
+    {
         double previous = atomicAdd(&out->high, sum.high);
-        auto addition =
-            CompensatedSum{previous, 0} + CompensatedSum{sum.high, 0};
+        auto addition = CompensatedSum{previous, 0} + CompensatedSum{sum.high, 0};
         atomicAdd(&out->low, addition.low + sum.low);
     }
     __syncthreads();
 }
-__device__ int atom(Band b) {
-    return (blockIdx.x % b.tiles) * width + threadIdx.x;
-}
-__global__ void expand(Band b) {
+__device__ int atom(Band b) { return (blockIdx.x % b.tiles) * width + threadIdx.x; }
+__global__ void expand(Band b)
+{
     int j = blockIdx.x * width + threadIdx.x;
     if (j >= b.size)
         return;
     int i = j / b.n;
     double t = double(i) / (b.m - 1);
-    for (int k = j; k < 3 * b.size; k += b.size) {
+    for (int k = j; k < 3 * b.size; k += b.size)
+    {
         int a = k - i * b.n;
         b.x[k] = fma(1 - t, b.trial[a], t * b.trial[a + b.size - b.n]);
     }
 }
 // Image i enters the Frame that the evaluators are bound to ...
-__global__ void load(Frame f, Band b, int i) {
+__global__ void load(Frame f, Band b, int i)
+{
     int a = blockIdx.x * width + threadIdx.x;
     if (a >= b.n)
         return;
@@ -91,12 +97,13 @@ __global__ void load(Frame f, Band b, int i) {
     store_position(f.atoms.z, f.atoms.z_corr, a, b.x[j + 2 * b.size]);
 }
 // ... and leaves its energy and forces in the band.
-__global__ void collect(Frame f, Band b, int i) {
+__global__ void collect(Frame f, Band b, int i)
+{
     int a = blockIdx.x * width + threadIdx.x;
-    if (!a) {
+    if (!a)
+    {
         b.energy[i] = f.scalars->energy;
-        if (!forces_consumable(f.force_fault, f.atoms.tag, 0)
-            || !isfinite(b.energy[i]))
+        if (!forces_consumable(f.force_fault, f.atoms.tag, 0) || !isfinite(b.energy[i]))
             atomicExch(&b.state->failure, 1);
     }
     if (a >= b.n)
@@ -106,13 +113,15 @@ __global__ void collect(Frame f, Band b, int i) {
     b.force[j + b.size] = decode_force<double>(f.atoms.fy[a]);
     b.force[j + 2 * b.size] = decode_force<double>(f.atoms.fz[a]);
 }
-__global__ void tangents(Band b) {
+__global__ void tangents(Band b)
+{
     int i = blockIdx.x / b.tiles, a = atom(b);
     if (!i || i == b.m - 1)
         return;
     double c2 = 0, fc = 0;
     if (a < b.n)
-        for (int k = i * b.n + a; k < 3 * b.size; k += b.size) {
+        for (int k = i * b.n + a; k < 3 * b.size; k += b.size)
+        {
             double c = b.x[k + b.n] - b.x[k - b.n];
             b.p[k] = c;
             c2 = fma(c, c, c2);
@@ -121,16 +130,19 @@ __global__ void tangents(Band b) {
     accumulate(c2, b.chord + i);
     accumulate(fc, b.dot + i);
 }
-__global__ void project(Band b) {
+__global__ void project(Band b)
+{
     int i = blockIdx.x / b.tiles, a = atom(b);
     if (!i || i == b.m - 1)
         return;
     double p2 = 0;
-    if (a < b.n) {
+    if (a < b.n)
+    {
         double chord = b.chord[i].high + b.chord[i].low;
         double dot = b.dot[i].high + b.dot[i].low;
         double factor = chord > 0 ? dot / chord : 0;
-        for (int k = i * b.n + a; k < 3 * b.size; k += b.size) {
+        for (int k = i * b.n + a; k < 3 * b.size; k += b.size)
+        {
             double v = fma(-factor, b.p[k], b.force[k]);
             b.p[k] = v;
             p2 = fma(v, v, p2);
@@ -138,7 +150,8 @@ __global__ void project(Band b) {
     }
     accumulate(p2, b.norm + i);
 }
-__global__ void advance(Band b, double step) {
+__global__ void advance(Band b, double step)
+{
     int j = blockIdx.x * width + threadIdx.x;
     if (j >= b.size)
         return;
@@ -152,31 +165,35 @@ __global__ void advance(Band b, double step) {
     for (int k = j; k < 3 * b.size; k += b.size)
         b.trial[k] = fma(scale, b.p[k], b.x[k]);
 }
-__global__ void distances(Band b) {
+__global__ void distances(Band b)
+{
     int i = blockIdx.x / b.tiles, a = atom(b);
     if (!i)
         return;
     double r2 = 0;
     if (a < b.n)
-        for (int k = i * b.n + a; k < 3 * b.size; k += b.size) {
+        for (int k = i * b.n + a; k < 3 * b.size; k += b.size)
+        {
             double delta = b.trial[k] - b.trial[k - b.n];
             r2 = fma(delta, delta, r2);
         }
     accumulate(r2, b.arc + i);
 }
-__global__ void lengths(Band b) {
+__global__ void lengths(Band b)
+{
     int i = blockIdx.x * width + threadIdx.x;
     if (i < b.m)
         b.prefix[i] = {sqrt(b.arc[i].high + b.arc[i].low), 0};
 }
-__global__ void brackets(Band b) {
+__global__ void brackets(Band b)
+{
     int i = blockIdx.x * width + threadIdx.x;
     if (!i || i >= b.m - 1)
         return;
-    double total = b.prefix[b.m - 1].high,
-           target = total * (double(i) / (b.m - 1));
+    double total = b.prefix[b.m - 1].high, target = total * (double(i) / (b.m - 1));
     int lo = 0, hi = b.m - 1;
-    while (hi - lo > 1) {
+    while (hi - lo > 1)
+    {
         int mid = lo + (hi - lo) / 2;
         if (b.prefix[mid].high < target)
             lo = mid;
@@ -187,7 +204,8 @@ __global__ void brackets(Band b) {
     b.left[i] = total > 0 ? lo : i;
     b.fraction[i] = span > 0 ? (target - b.prefix[lo].high) / span : 0;
 }
-__global__ void redistribute(Band b) {
+__global__ void redistribute(Band b)
+{
     int j = blockIdx.x * width + threadIdx.x;
     if (j >= b.size)
         return;
@@ -195,15 +213,15 @@ __global__ void redistribute(Band b) {
     if (!i || i == b.m - 1)
         return;
     double t = b.fraction[i];
-    for (int k = j; k < 3 * b.size; k += b.size) {
+    for (int k = j; k < 3 * b.size; k += b.size)
+    {
         int l = k + (b.left[i] - i) * b.n;
         b.x[k] = fma(1 - t, b.trial[l], t * b.trial[l + b.n]);
     }
 }
-__global__ void enter(Control* s, Handle h) {
-    cudaGraphSetConditional(h, s->enabled);
-}
-__global__ void finish(Band b, Handle h, BigInt budget, double tol) {
+__global__ void enter(Control* s, Handle h) { cudaGraphSetConditional(h, s->enabled); }
+__global__ void finish(Band b, Handle h, BigInt budget, double tol)
+{
     auto& s = *b.state;
     ++s.completed;
     if (!isfinite(b.prefix[b.m - 1].high))
@@ -212,13 +230,13 @@ __global__ void finish(Band b, Handle h, BigInt budget, double tol) {
     driver::internal::DeviceVerdict decision;
     decision.add(0, BandConverged::vote(s.metrics.max_force, tol), true);
     s.decision = decision;
-    s.enabled = !s.failure && s.completed < budget
-                && decision.result() == Verdict::Continue;
+    s.enabled = !s.failure && s.completed < budget && decision.result() == Verdict::Continue;
     cudaGraphSetConditional(h, s.enabled && s.completed % chunk != 0);
 }
 
 /// Device storage and the captured loop of one run.
-struct Relaxation {
+struct Relaxation
+{
     Backend& backend;
     cudaStream_t stream, side = nullptr;
     const long long* previous_step;
@@ -230,9 +248,11 @@ struct Relaxation {
     void* scratch = nullptr;
 
     explicit Relaxation(Backend& b)
-        : backend(b), stream(static_cast<cudaStream_t>(b.context().stream)),
-          previous_step(b.context().device_step) {}
-    ~Relaxation() {
+        : backend(b), stream(static_cast<cudaStream_t>(b.context().stream)), previous_step(b.context().device_step)
+    {
+    }
+    ~Relaxation()
+    {
         // Callbacks borrow the batch, also on the error path.
         cudaStreamSynchronize(stream);
         backend.context().device_step = previous_step;
@@ -246,23 +266,20 @@ struct Relaxation {
     }
 
     /// Fills @p host with the planes x, force, projection and the energies.
-    Control run(const StringMethod& method, const cpu::Frame (&ends)[2],
-                std::vector<double>& host) {
+    Control run(const StringMethod& method, const cpu::Frame (&ends)[2], std::vector<double>& host)
+    {
         const int n = ends[0].nlocal(), m = method.n_images;
-        const int size = n * m, tiles = (n + width - 1) / width,
-                  blocks = tiles * m, flat = (size + width - 1) / width,
+        const int size = n * m, tiles = (n + width - 1) / width, blocks = tiles * m, flat = (size + width - 1) / width,
                   images = (m + width - 1) / width;
         const size_t plane = 3ULL * size;
-        ATV_CUDA_CHECK(
-            device_malloc(&data, (4 * plane + 11ULL * m + 1) * sizeof(double)));
+        ATV_CUDA_CHECK(device_malloc(&data, (4 * plane + 11ULL * m + 1) * sizeof(double)));
         ATV_CUDA_CHECK(device_malloc(&left, m * sizeof(int)));
         ATV_CUDA_CHECK(device_malloc(&clock, sizeof(long long)));
         ATV_CUDA_CHECK(cudaMemsetAsync(clock, 0, sizeof(long long), stream));
         ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&side, cudaStreamNonBlocking));
         batch.prepare(false, stream);
         const Control start{};
-        ATV_CUDA_CHECK(cudaMemcpy(batch.device, &start, sizeof(start),
-                                  cudaMemcpyHostToDevice));
+        ATV_CUDA_CHECK(cudaMemcpy(batch.device, &start, sizeof(start), cudaMemcpyHostToDevice));
         double* e = data + 4 * plane;
         auto sums = reinterpret_cast<CompensatedSum*>(e + 2LL * m);
         const Band b{n,
@@ -284,14 +301,14 @@ struct Relaxation {
                      sums + 2LL * m,
                      sums + 3LL * m};
         host.resize(3 * plane + m);
-        for (int i : {0, m - 1}) {
+        for (int i : {0, m - 1})
+        {
             size_t offset = size_t(i) * n;
-            for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
-                std::copy_n(ends[i != 0].span(key).data(), n,
-                            host.data() + offset);
-                ATV_CUDA_CHECK(cudaMemcpyAsync(
-                    b.trial + offset, host.data() + offset, n * sizeof(double),
-                    cudaMemcpyHostToDevice, stream));
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            {
+                std::copy_n(ends[i != 0].span(key).data(), n, host.data() + offset);
+                ATV_CUDA_CHECK(cudaMemcpyAsync(b.trial + offset, host.data() + offset, n * sizeof(double),
+                                               cudaMemcpyHostToDevice, stream));
                 offset += size;
             }
         }
@@ -301,7 +318,8 @@ struct Relaxation {
         backend.context().device_step = clock;
         Frame& f = backend.frame();
         auto evaluate_band = [&](cudaStream_t lane) {
-            for (int i = 0; i < m; ++i) {
+            for (int i = 0; i < m; ++i)
+            {
                 load<<<tiles, width, 0, lane>>>(f, b, i);
                 internal::evaluate_static(backend, lane);
                 collect<<<tiles, width, 0, lane>>>(f, b, i);
@@ -310,43 +328,36 @@ struct Relaxation {
         evaluate_band(stream);
         internal::require_capturable(method.plan(), "StringMethod");
         size_t reduce = 0, scan = 0;
-        ATV_CUDA_CHECK(cub::DeviceReduce::Max(nullptr, reduce, b.norm,
-                                              b.maximum, m, stream));
-        ATV_CUDA_CHECK(cub::DeviceScan::InclusiveSum(nullptr, scan, b.prefix,
-                                                     b.prefix, m, stream));
+        ATV_CUDA_CHECK(cub::DeviceReduce::Max(nullptr, reduce, b.norm, b.maximum, m, stream));
+        ATV_CUDA_CHECK(cub::DeviceScan::InclusiveSum(nullptr, scan, b.prefix, b.prefix, m, stream));
         ATV_CUDA_CHECK(device_malloc(&scratch, std::max(reduce, scan)));
         // The loop starts on an evaluated band and leaves an evaluated band.
         graphs.build([&](int) {
-            ATV_CUDA_CHECK(cudaStreamBeginCapture(
-                stream, cudaStreamCaptureModeThreadLocal));
+            ATV_CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
             graph_capture::splice_conditional(
-                stream, side, cudaGraphCondTypeWhile,
-                [&](Handle h) { enter<<<1, 1, 0, stream>>>(b.state, h); },
+                stream, side, cudaGraphCondTypeWhile, [&](Handle h) { enter<<<1, 1, 0, stream>>>(b.state, h); },
                 [&](cudaStream_t lane, Handle h) {
                     // Everything behind the energies.
-                    ATV_CUDA_CHECK(cudaMemsetAsync(
-                        b.norm, 0, 7ULL * m * sizeof(double), lane));
+                    ATV_CUDA_CHECK(cudaMemsetAsync(b.norm, 0, 7ULL * m * sizeof(double), lane));
                     tangents<<<blocks, width, 0, lane>>>(b);
                     project<<<blocks, width, 0, lane>>>(b);
-                    ATV_CUDA_CHECK(cub::DeviceReduce::Max(
-                        scratch, reduce, b.norm, b.maximum, m, lane));
+                    ATV_CUDA_CHECK(cub::DeviceReduce::Max(scratch, reduce, b.norm, b.maximum, m, lane));
                     advance<<<flat, width, 0, lane>>>(b, method.step);
                     distances<<<blocks, width, 0, lane>>>(b);
                     lengths<<<images, width, 0, lane>>>(b);
-                    ATV_CUDA_CHECK(cub::DeviceScan::InclusiveSum(
-                        scratch, scan, b.prefix, b.prefix, m, lane));
+                    ATV_CUDA_CHECK(cub::DeviceScan::InclusiveSum(scratch, scan, b.prefix, b.prefix, m, lane));
                     brackets<<<images, width, 0, lane>>>(b);
                     redistribute<<<flat, width, 0, lane>>>(b);
                     evaluate_band(lane);
-                    finish<<<1, 1, 0, lane>>>(b, h, method.max_iter,
-                                              method.f_tol);
+                    finish<<<1, 1, 0, lane>>>(b, h, method.max_iter, method.f_tol);
                 });
             cudaGraph_t graph;
             ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
             return graph;
         });
         ATV_CUDA_CHECK(cudaGetLastError());
-        for (BigInt remaining = method.max_iter; remaining > 0;) {
+        for (BigInt remaining = method.max_iter; remaining > 0;)
+        {
             const auto count = batch.next_chunk(remaining);
             if (!count)
                 break;
@@ -356,45 +367,43 @@ struct Relaxation {
         }
         Control control{};
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-        ATV_CUDA_CHECK(cudaMemcpy(&control, b.state, sizeof(control),
-                                  cudaMemcpyDeviceToHost));
-        ATV_CUDA_CHECK(cudaMemcpy(host.data(), b.x, plane * sizeof(double),
-                                  cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(&control, b.state, sizeof(control), cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(host.data(), b.x, plane * sizeof(double), cudaMemcpyDeviceToHost));
         // Force, projection and energy are contiguous.
-        ATV_CUDA_CHECK(cudaMemcpy(host.data() + plane, b.force,
-                                  (2 * plane + m) * sizeof(double),
-                                  cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(
+            cudaMemcpy(host.data() + plane, b.force, (2 * plane + m) * sizeof(double), cudaMemcpyDeviceToHost));
         return control;
     }
 };
 
 } // namespace
 
-StringMethod::StringMethod(int images, double length, BigInt budget,
-                           double tolerance)
-    : n_images(images), step(length), max_iter(budget), f_tol(tolerance) {
+StringMethod::StringMethod(int images, double length, BigInt budget, double tolerance)
+    : n_images(images), step(length), max_iter(budget), f_tol(tolerance)
+{
     cpu::path::internal::validate_string(n_images, step, max_iter, f_tol);
     on(Phase::prepare).add(ZeroForces{}, -1000);
     on(Phase::prepare).add(ZeroEnergy{}, -999);
     on(Phase::prepare).add(ZeroStress{}, -998);
 }
 
-void StringMethod::install_defaults() {
+void StringMethod::install_defaults()
+{
     if (criteria_.empty())
         add_criterion(BandConverged{});
 }
 
-void StringMethod::validate_components() const {
+void StringMethod::validate_components() const
+{
     if (criteria_.size() != 1 || !dynamic_cast<BandConverged*>(criteria_[0]))
-        throw std::invalid_argument(
-            "cuda::path::StringMethod judges the band by f_tol only. Use "
-            "cpu::path::StringMethod with other criteria");
+        throw std::invalid_argument("cuda::path::StringMethod judges the band by f_tol only. Use "
+                                    "cpu::path::StringMethod with other criteria");
     require_force();
-    throw_if_missing_neighbor_list_(
-        scan_pending_infra_(), "cuda::path::StringMethod", "Use set_neighbor.");
+    throw_if_missing_neighbor_list_(scan_pending_infra_(), "cuda::path::StringMethod", "Use set_neighbor.");
 }
 
-BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
+BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end)
+{
     ready_ = false;
     mutable_outer_status().reset();
     cpu::path::internal::validate_string(n_images, step, max_iter, f_tol);
@@ -404,7 +413,8 @@ BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
     build();
     internal::require_static_schedule(plan(), "StringMethod");
     cpu::Frame work = start;
-    try {
+    try
+    {
         setup_pass(work);
         Control control;
         ends_[0] = work;
@@ -421,40 +431,50 @@ BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
         count_ = n_images;
         ready_ = true;
         return control.completed;
-    } catch (...) {
-        try {
+    }
+    catch (...)
+    {
+        try
+        {
             backend_->shutdown();
-        } catch (...) {
+        }
+        catch (...)
+        {
         }
         built_plugins_.clear();
         throw;
     }
 }
 
-double StringMethod::energy(int i) const {
+double StringMethod::energy(int i) const
+{
     if (!ready_)
         throw std::runtime_error("StringMethod: run first");
     if (i < 0 || i >= count_)
         throw std::out_of_range("StringMethod: image index");
     return band_[band_.size() - count_ + i];
 }
-double StringMethod::max_energy() const {
+double StringMethod::max_energy() const
+{
     if (!ready_)
         throw std::runtime_error("StringMethod: run first");
     return *std::max_element(band_.end() - count_, band_.end());
 }
-void StringMethod::image(int i, cpu::Frame& out) const {
+void StringMethod::image(int i, cpu::Frame& out) const
+{
     const double value = energy(i);
     out = ends_[i == count_ - 1];
     const size_t n = out.nlocal();
     size_t offset = i * n;
-    for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz}) {
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         std::copy_n(band_.data() + offset, n, out.span(key).data());
         offset += count_ * n;
     }
     out.meta.get(kEnergy) = value;
 }
-std::vector<double> StringMethod::projected_force(int i) const {
+std::vector<double> StringMethod::projected_force(int i) const
+{
     if (!ready_)
         throw std::runtime_error("StringMethod: run first");
     if (i < 1 || i >= count_ - 1)

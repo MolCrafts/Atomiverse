@@ -21,24 +21,26 @@ using namespace ATV;
 
 namespace cube_test = atv_test::record;
 
-namespace {
+namespace
+{
 
-std::string fresh_tmp(const std::string& stem) {
-    const auto path = std::filesystem::temp_directory_path()
-                      / (stem + std::to_string(::getpid()) + ".cube");
+std::string fresh_tmp(const std::string& stem)
+{
+    const auto path = std::filesystem::temp_directory_path() / (stem + std::to_string(::getpid()) + ".cube");
     std::filesystem::remove(path);
     return path.string();
 }
 
 } // namespace
 
-TEST(DensityCubeWriter, ConstructorRejectsNullHandle) {
+TEST(DensityCubeWriter, ConstructorRejectsNullHandle)
+{
     cpu::scf::MeanFieldOutputs empty{};
-    EXPECT_THROW(cpu::recorder::DensityCubeWriter(empty, "/tmp/x.cube"),
-                 std::invalid_argument);
+    EXPECT_THROW(cpu::recorder::DensityCubeWriter(empty, "/tmp/x.cube"), std::invalid_argument);
 }
 
-TEST(DensityCubeWriter, LaunchWritesDensityOfTheDeterminant) {
+TEST(DensityCubeWriter, LaunchWritesDensityOfTheDeterminant)
+{
     const cube_test::TwoGaussians gaussians;
     const auto path = fresh_tmp("atv_rho_");
     cpu::recorder::DensityCubeWriter writer{gaussians.outputs(), path,
@@ -58,7 +60,8 @@ TEST(DensityCubeWriter, LaunchWritesDensityOfTheDeterminant) {
     std::filesystem::remove(path);
 }
 
-TEST(DensityCubeWriter, LaunchWritesNothingBeforeTheDeterminantIsReady) {
+TEST(DensityCubeWriter, LaunchWritesNothingBeforeTheDeterminantIsReady)
+{
     const cube_test::TwoGaussians gaussians;
     *gaussians.ready = false;
     const auto path = fresh_tmp("atv_rho_unready_");
@@ -69,7 +72,8 @@ TEST(DensityCubeWriter, LaunchWritesNothingBeforeTheDeterminantIsReady) {
 }
 
 // Early stop after 3 iterations at stride 2: writes 0, 2 and the final 3.
-TEST(DensityCubeWriter, FinalOutputWritesEarlyStopState) {
+TEST(DensityCubeWriter, FinalOutputWritesEarlyStopState)
+{
     const cube_test::TwoGaussians gaussians;
     const auto path = fresh_tmp("atv_rho_steps_");
     cpu::recorder::DensityCubeWriter writer{gaussians.outputs(), path,

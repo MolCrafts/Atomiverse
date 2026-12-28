@@ -10,10 +10,12 @@
 #include <memory>
 #include <stdexcept>
 
-namespace atv_perf {
+namespace atv_perf
+{
 
 template <class Method>
-void pz81_derivatives(Session& s) {
+void pz81_derivatives(Session& s)
+{
     using namespace ATV;
     const bool spin = s.variant() == "h3";
     const int n = s.size(2);
@@ -23,8 +25,7 @@ void pz81_derivatives(Session& s) {
     const int atoms = spin ? 3 : 2;
     const int electrons = copies * (spin ? 3 : 6);
     constexpr double al[][3] = {{.35, .42, .65}, {2.32, 1.93, 1.76}};
-    constexpr double h[][3] = {
-        {1.2, 1.1, 1}, {2.1, 1.6, 1.3}, {1.6, 2.25, 1.8}};
+    constexpr double h[][3] = {{1.2, 1.1, 1}, {2.1, 1.6, 1.3}, {1.6, 2.25, 1.8}};
     cpu::Frame frame(copies * atoms);
     Mat3 cell{};
     cell(0, 0) = 4.2 * n;
@@ -35,7 +36,8 @@ void pz81_derivatives(Session& s) {
     cell(2, 2) = 3.8;
     frame.box.set_cell(cell);
     for (int c = 0; c < copies; ++c)
-        for (int j = 0; j < atoms; ++j) {
+        for (int j = 0; j < atoms; ++j)
+        {
             int i = c * atoms + j;
             const double* r = spin ? h[j] : al[j];
             frame.span(kAtom_tag)[i] = i + 1;
@@ -52,8 +54,7 @@ void pz81_derivatives(Session& s) {
     auto sample = [&] {
         std::shared_ptr<const electronic::NormConservingPotential> nc;
         if (spin)
-            nc = std::make_shared<cpu::pw::GthPseudopotential>(
-                molrs::Element::H, "GTH-PBE-q1");
+            nc = std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1");
         else
             nc = std::make_shared<cpu::pw::UpfPseudopotential>(path);
         Method method{{nc}, spin ? 6. : 16., 1, cpu::xc::XCType::PZ81};
@@ -74,9 +75,8 @@ void pz81_derivatives(Session& s) {
         moment = result.magnetization;
         iterations = result.iterations;
         auto stress = method.calc_stress(frame);
-        if (!method.last_result().converged
-            || !std::all_of(stress.begin(), stress.end(),
-                            [](double x) { return std::isfinite(x); }))
+        if (!method.last_result().converged ||
+            !std::all_of(stress.begin(), stress.end(), [](double x) { return std::isfinite(x); }))
             throw std::runtime_error("PZ81 stress SCF failed");
     };
     s.warmup(sample);
@@ -86,10 +86,8 @@ void pz81_derivatives(Session& s) {
     s.metric("force_iterations", iterations, "count");
     s.metric("energy", energy, "Ha");
     s.metric("magnetization", moment, "electrons");
-    s.check_invariant("population", population - electrons, 1e-8, "electrons",
-                      "NC valence charge per replicated cell");
+    s.check_invariant("population", population - electrons, 1e-8, "electrons", "NC valence charge per replicated cell");
     if (copies == 1)
-        s.check_oracle("energy", energy, spin ? -1.428805885 : -3.93508309,
-                       1e-5, 0, "Ha", "QE 7.6");
+        s.check_oracle("energy", energy, spin ? -1.428805885 : -3.93508309, 1e-5, 0, "Ha", "QE 7.6");
 }
 } // namespace atv_perf

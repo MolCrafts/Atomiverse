@@ -22,34 +22,39 @@
 #include "atomiverse/cpu/communication/domain.h"
 #endif
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 static constexpr double kEwaldF = 1.1283791670955126;
 
-CoulLong::CoulLong(double alpha, double cutoff)
-    : alpha_(alpha), cutoff_(cutoff), cutoff_sq_(cutoff * cutoff) {
+CoulLong::CoulLong(double alpha, double cutoff) : alpha_(alpha), cutoff_(cutoff), cutoff_sq_(cutoff * cutoff)
+{
     if (alpha <= 0.0)
         throw std::invalid_argument("CoulLong: alpha must be > 0");
     if (cutoff <= 0.0)
         throw std::invalid_argument("CoulLong: cutoff must be > 0");
 }
 
-CoulLong& CoulLong::set_special_bonds(double s12, double s13, double s14) & {
+CoulLong& CoulLong::set_special_bonds(double s12, double s13, double s14) &
+{
     s12_ = s12;
     s13_ = s13;
     s14_ = s14;
     return *this;
 }
 
-CoulLong CoulLong::set_special_bonds(double s12, double s13, double s14) && {
+CoulLong CoulLong::set_special_bonds(double s12, double s13, double s14) &&
+{
     s12_ = s12;
     s13_ = s13;
     s14_ = s14;
     return std::move(*this);
 }
 
-void CoulLong::build(const BuildContext& ctx) {
+void CoulLong::build(const BuildContext& ctx)
+{
     loop_.reset();
     curvature_.reset();
     int n_threads = 1;
@@ -71,19 +76,22 @@ void CoulLong::build(const BuildContext& ctx) {
     special_.rebuild(ctx.frame, n_owners);
 }
 
-namespace {
+namespace
+{
 
 /// Real-space Ewald pair with the special-bond convention of a reciprocal-space
 /// partner: the erfc part is unscaled; scaled / excluded bonded pairs subtract
 /// the (1-f)·qq/r plain-Coulomb share the reciprocal sum added for them, so
 /// zero-scale (1-2/1-3) pairs stay in the walk.
-struct CoulLongKernel {
+struct CoulLongKernel
+{
     const StorageReal* q = nullptr;
     const TagInt* tag = nullptr; ///< non-null with special bonds
     const md::SpecialScaleTable* special = nullptr;
     double rc_sq = 0, alpha = 0, qqr2e = 1;
 
-    struct Row {
+    struct Row
+    {
         int i;
         double qi;
     };
@@ -94,12 +102,13 @@ struct CoulLongKernel {
 
     /// erfc(αr)/r and its force factor for every survivor, one SIMD batch at a
     /// time (`ewald_erfc.h`); the walk pads `r2` past `n`.
-    void prepare(const Row&, const double* r2, int n, md::PairChunk& c) const {
+    void prepare(const Row&, const double* r2, int n, md::PairChunk& c) const
+    {
         md::ewald_pair_factors(r2, n, alpha, c.a, c.b);
     }
 
-    md::PairTerm operator()(const Row& ri, const md::PairSite& p,
-                            const md::PairChunk& c) const {
+    md::PairTerm operator()(const Row& ri, const md::PairSite& p, const md::PairChunk& c) const
+    {
         const double qj = q[p.j];
         if (qj == 0.0)
             return {};
@@ -107,7 +116,8 @@ struct CoulLongKernel {
         double energy = qq * c.a[p.k];
         double fpair = qq * c.b[p.k];
         const double sc = special ? special->scale_owner(ri.i, tag[p.j]) : 1.0;
-        if (sc != 1.0) {
+        if (sc != 1.0)
+        {
             const double r2inv = 1.0 / p.r2;
             const double comp = (1.0 - sc) * qq * std::sqrt(r2inv);
             energy -= comp;
@@ -119,16 +129,19 @@ struct CoulLongKernel {
 
 } // namespace
 
-void CoulLong::launch(const LaunchContext& ctx) {
+void CoulLong::launch(const LaunchContext& ctx)
+{
     auto& f = ctx.frame;
-    if (!ctx.runtime.md.pair_list) {
+    if (!ctx.runtime.md.pair_list)
+    {
         throw std::runtime_error("CoulLong::launch: runtime.md.pair_list is "
                                  "null. Add a NeighborList "
                                  "to the force phase ahead of CoulLong.");
     }
     const auto& pairs = *ctx.runtime.md.pair_list;
 
-    if (any_special_ && pairs.version != special_version_) {
+    if (any_special_ && pairs.version != special_version_)
+    {
         special_.s12 = s12_;
         special_.s13 = s13_;
         special_.s14 = s14_;
@@ -138,8 +151,7 @@ void CoulLong::launch(const LaunchContext& ctx) {
 
     CoulLongKernel kernel;
     kernel.q = std::as_const(f).span(kAtom_charge);
-    kernel.tag =
-        any_special_ ? std::as_const(f).span(kAtom_tag).data() : nullptr;
+    kernel.tag = any_special_ ? std::as_const(f).span(kAtom_tag).data() : nullptr;
     kernel.special = any_special_ ? &special_ : nullptr;
     kernel.rc_sq = cutoff_sq_;
     kernel.alpha = alpha_;
@@ -152,17 +164,20 @@ void CoulLong::launch(const LaunchContext& ctx) {
         sums.virial.flush_to(f.meta.get(kStress));
 }
 
-namespace {
+namespace
+{
 
 /// Radial derivatives of the real-space Ewald pair (class comment of
 /// `CoulLong`), special scales as in `CoulLongKernel`.
-struct CoulLongCurvature {
+struct CoulLongCurvature
+{
     const StorageReal* q = nullptr;
     const TagInt* tag = nullptr; ///< non-null with special bonds
     const md::SpecialScaleTable* special = nullptr;
     double rc_sq = 0, alpha = 0, qqr2e = 1;
 
-    struct Row {
+    struct Row
+    {
         int i;
         double qi;
     };
@@ -173,22 +188,22 @@ struct CoulLongCurvature {
 
     /// erfc(αr) into chunk.a and e^{−α²r²} into chunk.b for every survivor, one
     /// SIMD batch at a time (`ewald_erfc.h`).
-    void prepare(const Row&, const int*, int n, md::CurvatureChunk& c) const {
+    void prepare(const Row&, const int*, int n, md::CurvatureChunk& c) const
+    {
         using B = xsimd::batch<double>;
         constexpr int W = static_cast<int>(B::size);
         const B a(alpha), inv_a(1.0 / alpha);
-        for (int k = 0; k < n; k += W) {
+        for (int k = 0; k < n; k += W)
+        {
             B erfc_x, exp_m;
-            md::ewald_erfc_exp(a * B::load_aligned(c.r + k),
-                               B::load_aligned(c.inv_r + k) * inv_a, erfc_x,
-                               exp_m);
+            md::ewald_erfc_exp(a * B::load_aligned(c.r + k), B::load_aligned(c.inv_r + k) * inv_a, erfc_x, exp_m);
             erfc_x.store_aligned(c.a + k);
             exp_m.store_aligned(c.b + k);
         }
     }
 
-    md::RadialCurvature operator()(const Row& ri, const md::PairSite& p,
-                                   const md::CurvatureChunk& ch) const {
+    md::RadialCurvature operator()(const Row& ri, const md::PairSite& p, const md::CurvatureChunk& ch) const
+    {
         const double qq = qqr2e * ri.qi * q[p.j];
         if (qq == 0.0)
             return {};
@@ -201,9 +216,7 @@ struct CoulLongCurvature {
         const double expm2 = ch.b[p.k];
         // erfc(αr)/r and the plain-Coulomb remainder −(1−s)/r.
         const double g1 = -erfcv * inv_r2 - c * expm2 * inv_r;
-        const double g2 = 2.0 * erfcv * inv_r2 * inv_r
-                          + 2.0 * c * expm2 * inv_r2
-                          + 2.0 * alpha * alpha * c * expm2;
+        const double g2 = 2.0 * erfcv * inv_r2 * inv_r + 2.0 * c * expm2 * inv_r2 + 2.0 * alpha * alpha * c * expm2;
         const double rem = 1.0 - sc;
         md::RadialCurvature k;
         k.d1 = qq * (g1 + rem * inv_r2);
@@ -217,13 +230,12 @@ struct CoulLongCurvature {
 } // namespace
 
 // The pairs of launch(): the published half list, special scales included.
-void CoulLong::add_curvature(const LaunchContext& ctx,
-                             const CurvatureRows& rows) {
+void CoulLong::add_curvature(const LaunchContext& ctx, const CurvatureRows& rows)
+{
     const Frame& f = ctx.frame;
     CoulLongCurvature kernel;
     kernel.q = std::as_const(f).span(kAtom_charge).data();
-    kernel.tag =
-        any_special_ ? std::as_const(f).span(kAtom_tag).data() : nullptr;
+    kernel.tag = any_special_ ? std::as_const(f).span(kAtom_tag).data() : nullptr;
     kernel.special = any_special_ ? &special_ : nullptr;
     kernel.rc_sq = cutoff_sq_;
     kernel.alpha = alpha_;
@@ -231,7 +243,8 @@ void CoulLong::add_curvature(const LaunchContext& ctx,
     curvature_.run(ctx, rows, /*use_list=*/true, "CoulLong", kernel);
 }
 
-void CoulLong::destroy(const DestroyContext&) {
+void CoulLong::destroy(const DestroyContext&)
+{
     special_.clear();
     any_special_ = false;
     special_version_ = 0;

@@ -6,30 +6,32 @@
 using namespace ATV;
 using namespace atv_test::potentials;
 
-TEST(AngleCharmm, ConstructorRejectsInvalidTables) {
+TEST(AngleCharmm, ConstructorRejectsInvalidTables)
+{
     EXPECT_THROW(cuda::AngleCharmm({}, {}, {}, {}), std::invalid_argument);
-    EXPECT_THROW(cuda::AngleCharmm({1}, {1}, {2}, {2, 3}),
-                 std::invalid_argument);
-    EXPECT_THROW(cuda::AngleCharmm({1}, {1}, {NAN}, {2}),
-                 std::invalid_argument);
+    EXPECT_THROW(cuda::AngleCharmm({1}, {1}, {2}, {2, 3}), std::invalid_argument);
+    EXPECT_THROW(cuda::AngleCharmm({1}, {1}, {NAN}, {2}), std::invalid_argument);
 }
 
-TEST(AngleCharmm, BuildRejectsUnknownType) {
+TEST(AngleCharmm, BuildRejectsUnknownType)
+{
     ChainsDeviceInput input(chains_frame());
     cuda::AngleCharmm angle({1}, {2}, {0}, {0});
     EXPECT_THROW(angle.build({input.context, input.frame}), std::runtime_error);
 }
 
-TEST(AngleCharmm, LaunchReportsCombinedAngleEnergy) {
+TEST(AngleCharmm, LaunchReportsCombinedAngleEnergy)
+{
     expect_bonded_term(cpu::AngleCharmm({1, 2}, {2, 1}, {3, 4}, {1, 2}),
-                       cuda::AngleCharmm({1, 2}, {2, 1}, {3, 4}, {1, 2}),
-                       kEnergyAngle);
+                       cuda::AngleCharmm({1, 2}, {2, 1}, {3, 4}, {1, 2}), kEnergyAngle);
 }
 
-TEST(AngleCharmm, LaunchUsesLegImagesAndHandlesCoincidentEndpoints) {
+TEST(AngleCharmm, LaunchUsesLegImagesAndHandlesCoincidentEndpoints)
+{
     cpu::Frame host(6);
     host.box = cpu::Box::cubic(kBondedBox);
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         host.span(kAtom_tag)[i] = i;
         host.span(kAtom_mass)[i] = 1;
     }
@@ -41,8 +43,7 @@ TEST(AngleCharmm, LaunchUsesLegImagesAndHandlesCoincidentEndpoints) {
     host.add_angle(0, 1, 2, 0);
     host.add_angle(3, 4, 5, 1);
     ChainsDeviceInput input(host);
-    cuda::AngleCharmm angle({2, 0}, {units::pi / 2 - 0.5, 0}, {2.5, 1},
-                            {6.5, 2});
+    cuda::AngleCharmm angle({2, 0}, {units::pi / 2 - 0.5, 0}, {2.5, 1}, {6.5, 2});
     angle.build({input.context, input.frame});
     angle.launch({input.context, input.frame, 0, 0});
     cuda::to_cpu(input.frame, host);
@@ -60,7 +61,8 @@ TEST(AngleCharmm, LaunchUsesLegImagesAndHandlesCoincidentEndpoints) {
         EXPECT_EQ(host.span(kAtom_fx)[i], 0);
 }
 
-TEST(AngleCharmm, LaunchHonorsDisabledAndUnrequestedTallies) {
+TEST(AngleCharmm, LaunchHonorsDisabledAndUnrequestedTallies)
+{
     auto host = chains_frame();
     ChainsDeviceInput input(host);
     cuda::AngleCharmm angle({1, 2}, {2, 1}, {0, 0}, {1, 2});
@@ -82,10 +84,12 @@ TEST(AngleCharmm, LaunchHonorsDisabledAndUnrequestedTallies) {
     EXPECT_NE(host.span(kAtom_fx)[0], 0);
 }
 
-TEST(AngleCharmm, LaunchFloorsOnlyTheBendDenominator) {
+TEST(AngleCharmm, LaunchFloorsOnlyTheBendDenominator)
+{
     cpu::Frame host(3);
     host.box = cpu::Box::cubic(kBondedBox);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         host.span(kAtom_tag)[i] = i;
         host.span(kAtom_mass)[i] = 1;
         host.span(kAtom_x)[i] = i;

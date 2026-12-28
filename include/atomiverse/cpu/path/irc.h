@@ -8,12 +8,16 @@
 
 #include "atomiverse/cpu/path/internal/static_forces.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV
+{
+namespace cpu
+{
+namespace vib
+{
 struct HessianResult;
 }
-namespace path {
+namespace path
+{
 
 /// @brief Intrinsic reaction coordinate of all atoms from a first-order saddle.
 ///
@@ -27,7 +31,8 @@ namespace path {
 /// Mount the forces with `set_evaluator` and any neighbor list with
 /// `set_neighbor`. Rows with `atoms.fixed` do not move. Distances along the
 /// path are in length·mass^(1/2) of the run's units.
-class Irc : private internal::StaticForces {
+class Irc : private internal::StaticForces
+{
   public:
     /// @brief Configure both branches.
     /// @param step Longest step along the path [length·mass^(1/2)].
@@ -35,8 +40,7 @@ class Irc : private internal::StaticForces {
     /// @param f_tol Largest atomic force at which a branch ends [force].
     /// @param kick Displacement along the mode away from the saddle
     ///        [length·mass^(1/2)].
-    explicit Irc(double step = 0.01, BigInt max_steps = 500,
-                 double f_tol = 1e-3, double kick = 0.05);
+    explicit Irc(double step = 0.01, BigInt max_steps = 500, double f_tol = 1e-3, double kick = 0.05);
 
     using StaticForces::add_criterion;
     using StaticForces::set_evaluator;
@@ -61,22 +65,16 @@ class Irc : private internal::StaticForces {
 
     /// @brief Read the forward energies.
     /// @return Energies in frame units starting at the kick, valid until rerun.
-    const std::vector<double>& forward_energies() const {
-        return result_().forward.energies;
-    }
+    const std::vector<double>& forward_energies() const { return result_().forward.energies; }
     /// @brief Read the forward reaction coordinate.
     /// @return Path length from the saddle at each image [length·mass^(1/2)].
-    const std::vector<double>& forward_coordinates() const {
-        return result_().forward.coordinates;
-    }
+    const std::vector<double>& forward_coordinates() const { return result_().forward.coordinates; }
     /// @brief Read the forward endpoint.
     /// @return Last energy in frame units.
     double forward_final_energy() const { return forward_energies().back(); }
     /// @brief Read the largest force at the forward endpoint.
     /// @return Largest atomic force magnitude in frame units.
-    double forward_final_max_force() const {
-        return result_().forward.max_force;
-    }
+    double forward_final_max_force() const { return result_().forward.max_force; }
     /// @brief Count forward updates.
     /// @return Completed moves excluding the kick.
     BigInt forward_updates() const { return forward_energies().size() - 1; }
@@ -86,28 +84,20 @@ class Irc : private internal::StaticForces {
     /// @brief Copy an evaluated forward image.
     /// @param i Zero-based sample index.
     /// @param out Destination with coordinates, energy and forces in frame units.
-    void forward_image(BigInt i, cpu::Frame& out) const {
-        image_(result_().forward, i, out);
-    }
+    void forward_image(BigInt i, cpu::Frame& out) const { image_(result_().forward, i, out); }
 
     /// @brief Read the backward energies.
     /// @return Energies in frame units starting at the kick, valid until rerun.
-    const std::vector<double>& backward_energies() const {
-        return result_().backward.energies;
-    }
+    const std::vector<double>& backward_energies() const { return result_().backward.energies; }
     /// @brief Read the backward reaction coordinate.
     /// @return Path length from the saddle at each image [length·mass^(1/2)].
-    const std::vector<double>& backward_coordinates() const {
-        return result_().backward.coordinates;
-    }
+    const std::vector<double>& backward_coordinates() const { return result_().backward.coordinates; }
     /// @brief Read the backward endpoint.
     /// @return Last energy in frame units.
     double backward_final_energy() const { return backward_energies().back(); }
     /// @brief Read the largest force at the backward endpoint.
     /// @return Largest atomic force magnitude in frame units.
-    double backward_final_max_force() const {
-        return result_().backward.max_force;
-    }
+    double backward_final_max_force() const { return result_().backward.max_force; }
     /// @brief Count backward updates.
     /// @return Completed moves excluding the kick.
     BigInt backward_updates() const { return backward_energies().size() - 1; }
@@ -117,18 +107,18 @@ class Irc : private internal::StaticForces {
     /// @brief Copy an evaluated backward image.
     /// @param i Zero-based sample index.
     /// @param out Destination with coordinates, energy and forces in frame units.
-    void backward_image(BigInt i, cpu::Frame& out) const {
-        image_(result_().backward, i, out);
-    }
+    void backward_image(BigInt i, cpu::Frame& out) const { image_(result_().backward, i, out); }
 
   private:
-    struct Branch {
+    struct Branch
+    {
         std::vector<double> energies, coordinates;
         std::vector<double> samples; ///< x, y, z, fx, fy, fz columns per image.
         double max_force = 0;
         bool converged = false;
     };
-    struct Result {
+    struct Result
+    {
         cpu::Frame saddle;
         double energy = 0;
         Branch forward, backward;

@@ -12,9 +12,12 @@
 
 #include <cmath>
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief Per-axis half-count of lattice images covering a radius `rcut`.
 ///
@@ -25,12 +28,10 @@ namespace gpw {
 /// @param rcut Reach of the integrand [Bohr] (e.g. twice the basis radius for a
 ///        Gaussian *pair*).
 /// @param m Output: half-count per axis; images run t_d ∈ [-m[d], m[d]].
-inline void image_counts(const double L[3], bool periodic, double rcut,
-                         int m[3]) {
+inline void image_counts(const double L[3], bool periodic, double rcut, int m[3])
+{
     for (int d = 0; d < 3; ++d)
-        m[d] = (periodic && L[d] > 0.0)
-                   ? static_cast<int>(std::ceil(rcut / L[d] - 1e-12))
-                   : 0;
+        m[d] = (periodic && L[d] > 0.0) ? static_cast<int>(std::ceil(rcut / L[d] - 1e-12)) : 0;
 }
 
 /// @brief Image counts for a PAIR lattice sum over centers anywhere in the cell.
@@ -50,8 +51,8 @@ inline void image_counts(const double L[3], bool periodic, double rcut,
 /// @param periodic false ⇒ all counts 0 (isolated).
 /// @param rcut     Largest pair reach [Bohr] (e.g. 2·rmax).
 /// @param m        Out: images to sum per axis.
-inline void pair_image_counts(const double L[3], bool periodic, double rcut,
-                              int m[3]) {
+inline void pair_image_counts(const double L[3], bool periodic, double rcut, int m[3])
+{
     image_counts(L, periodic, rcut, m);
     if (periodic)
         for (int d = 0; d < 3; ++d)

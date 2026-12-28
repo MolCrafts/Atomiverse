@@ -12,15 +12,15 @@
 
 using namespace ATV;
 
-TEST(SteepestDescent, LaunchWrapsAtomAndCountsImageCrossing) {
+TEST(SteepestDescent, LaunchWrapsAtomAndCountsImageCrossing)
+{
     // Δx = α F / m · force_to_accel = 0.2 Å.
     atv_test::minimize::expect_step_counts_crossing(
-        ATV::cuda::minimizer::SteepestDescent(
-            0.2 / units::UnitSystem::lj().velocity_impulse.scale()),
-        0.2);
+        ATV::cuda::minimizer::SteepestDescent(0.2 / units::UnitSystem::lj().velocity_impulse.scale()), 0.2);
 }
 
-TEST(SteepestDescent, LaunchUsesExactEncodedForceStep) {
+TEST(SteepestDescent, LaunchUsesExactEncodedForceStep)
+{
     using namespace atv_test::minimize;
     auto host = edge_atom(0);
     EdgeDevice dev(host);
@@ -32,23 +32,22 @@ TEST(SteepestDescent, LaunchUsesExactEncodedForceStep) {
     // Mixed uses whole force ticks with a double coordinate correction.
     // FP64 retains residual ticks. FP32 rounds the decoded force to one.
     constexpr double scale = ATV::cuda::kForceFixedScale;
-    const double force =
-        ATV::cuda::kPrecisionMode == ATV::cuda::PrecisionMode::Mixed
-            ? std::trunc(scale) / scale
-            : 1.;
+    const double force = ATV::cuda::kPrecisionMode == ATV::cuda::PrecisionMode::Mixed ? std::trunc(scale) / scale : 1.;
     EXPECT_EQ(host.span(kAtom_x)[0], 3 * force);
 }
 
-TEST(SteepestDescent, ConstructorRejectsInvalidMultiplierOrLimit) {
+TEST(SteepestDescent, ConstructorRejectsInvalidMultiplierOrLimit)
+{
     using SD = ATV::cuda::minimizer::SteepestDescent;
-    for (double bad : {0., -1., std::numeric_limits<double>::infinity(),
-                       std::numeric_limits<double>::quiet_NaN()}) {
+    for (double bad : {0., -1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+    {
         EXPECT_THROW((void)SD{bad}, std::invalid_argument);
         EXPECT_THROW((void)SD(1, bad), std::invalid_argument);
     }
 }
 
-TEST(SteepestDescent, LaunchProjectsBeforeWrappingAndHonorsDisabledStep) {
+TEST(SteepestDescent, LaunchProjectsBeforeWrappingAndHonorsDisabledStep)
+{
     using namespace atv_test::minimize;
     auto host = edge_atom(9.875);
     EdgeDevice dev(host);

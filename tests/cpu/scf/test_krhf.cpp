@@ -25,7 +25,8 @@
 
 using namespace ATV;
 
-TEST(KRHF, ConstructorStoresKMeshChargeAndTolerance) {
+TEST(KRHF, ConstructorStoresKMeshChargeAndTolerance)
+{
     cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 0, 1e-9, 40};
     EXPECT_EQ(krhf.k_mesh[0], 2);
     EXPECT_EQ(krhf.k_mesh[1], 1);
@@ -35,51 +36,47 @@ TEST(KRHF, ConstructorStoresKMeshChargeAndTolerance) {
     EXPECT_EQ(krhf.sigma_ha, 0);
 }
 
-TEST(KRHF, ConstructorRejectsInvalidWidth) {
-    for (double width : {-0.1, std::numeric_limits<double>::infinity(),
-                         std::numeric_limits<double>::quiet_NaN()})
-        EXPECT_THROW(cpu::scf::KRHF(cpu::scf::BasisSet::STO3G, {1, 1, 1}, 0,
-                                    1e-9, 40, width),
-                     std::invalid_argument);
+TEST(KRHF, ConstructorRejectsInvalidWidth)
+{
+    for (double width : {-0.1, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW(cpu::scf::KRHF(cpu::scf::BasisSet::STO3G, {1, 1, 1}, 0, 1e-9, 40, width), std::invalid_argument);
 }
 
-TEST(KRHF, DefaultBudgetIsIterationCap) {
+TEST(KRHF, DefaultBudgetIsIterationCap)
+{
     cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 0, 1e-9, 40};
     EXPECT_EQ(krhf.default_budget(), krhf.max_iter);
 }
 
-TEST(KRHF, PlanHoldsOneStagePerScfPhaseAndEnergyCriterion) {
-    static_assert(
-        std::is_base_of_v<cpu::Driver<ATV::scf::Phase>, cpu::scf::KRHF>,
-        "cpu::scf::KRHF must be cpu::Driver<scf::Phase>");
-    static_assert(std::is_base_of_v<cpu::DriverNode, cpu::scf::KRHF>,
-                  "cpu::scf::KRHF must be a nestable DriverNode");
-    static_assert(std::is_base_of_v<cpu::HF, cpu::scf::KRHF>,
-                  "cpu::scf::KRHF must carry the HF tag");
-    static_assert(!std::is_base_of_v<cpu::Component, cpu::scf::KRHF>,
-                  "cpu::scf::KRHF must not be a Component");
+TEST(KRHF, PlanHoldsOneStagePerScfPhaseAndEnergyCriterion)
+{
+    static_assert(std::is_base_of_v<cpu::Driver<ATV::scf::Phase>, cpu::scf::KRHF>,
+                  "cpu::scf::KRHF must be cpu::Driver<scf::Phase>");
+    static_assert(std::is_base_of_v<cpu::DriverNode, cpu::scf::KRHF>, "cpu::scf::KRHF must be a nestable DriverNode");
+    static_assert(std::is_base_of_v<cpu::HF, cpu::scf::KRHF>, "cpu::scf::KRHF must carry the HF tag");
+    static_assert(!std::is_base_of_v<cpu::Component, cpu::scf::KRHF>, "cpu::scf::KRHF must not be a Component");
 
     cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 0, 1e-9, 40};
     atv_test::scf::expect_plan_has_one_stage_per_phase(
         krhf,
-        std::array<ATV::scf::Phase, 5>{
-            ATV::scf::Phase::fock, ATV::scf::Phase::mix,
-            ATV::scf::Phase::diagonalize, ATV::scf::Phase::density,
-            ATV::scf::Phase::check},
-        std::array<const char*, 5>{"krhf_fock", "krhf_mix", "krhf_diagonalize",
-                                   "krhf_density", "krhf_check"},
+        std::array<ATV::scf::Phase, 5>{ATV::scf::Phase::fock, ATV::scf::Phase::mix, ATV::scf::Phase::diagonalize,
+                                       ATV::scf::Phase::density, ATV::scf::Phase::check},
+        std::array<const char*, 5>{"krhf_fock", "krhf_mix", "krhf_diagonalize", "krhf_density", "krhf_check"},
         "krhf_energy_delta");
 }
 
-TEST(KRHF, ForcesThrowsNamingTheMissingKernel) {
+TEST(KRHF, ForcesThrowsNamingTheMissingKernel)
+{
     cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 0, 1e-9, 40};
     cpu::Frame frame;
-    try {
+    try
+    {
         krhf.calc_forces(frame);
         FAIL() << "forces must throw";
-    } catch (const std::runtime_error& e) {
-        EXPECT_NE(std::string(e.what()).find("krhf_nuclear_forces"),
-                  std::string::npos);
+    }
+    catch (const std::runtime_error& e)
+    {
+        EXPECT_NE(std::string(e.what()).find("krhf_nuclear_forces"), std::string::npos);
     }
 }
 

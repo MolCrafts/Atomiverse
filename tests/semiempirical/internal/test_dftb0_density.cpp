@@ -3,7 +3,8 @@
 
 using ATV::semiempirical::internal::Dftb0Density;
 
-TEST(Dftb0Density, ResidualRetainsCancellationBelowOneUlp) {
+TEST(Dftb0Density, ResidualRetainsCancellationBelowOneUlp)
+{
     const double c[]{1, 1, 1}, eps[]{1};
     const double h[]{1, 0, 0, 1e-18, 0, 0, -1, 0, 0}, s[9]{};
     double sc, low, r;
@@ -11,7 +12,8 @@ TEST(Dftb0Density, ResidualRetainsCancellationBelowOneUlp) {
     EXPECT_DOUBLE_EQ(r, 1e-18);
 }
 
-TEST(Dftb0Density, CorrectionSeparatesOccupiedMetricAndVirtualMixing) {
+TEST(Dftb0Density, CorrectionSeparatesOccupiedMetricAndVirtualMixing)
+{
     const double c[]{1, 0, 0, 1}, eps[]{-2, 3};
     const double sc[]{1, 0}, low[]{2e-17, 0}, r[]{3e-17, 5e-17};
     double x[2], y[2];
@@ -30,7 +32,8 @@ TEST(Dftb0Density, CorrectionSeparatesOccupiedMetricAndVirtualMixing) {
     EXPECT_DOUBLE_EQ(y[1], 2e-17);
 }
 
-TEST(Dftb0Density, ContractKeepsSignedWeightedCorrection) {
+TEST(Dftb0Density, ContractKeepsSignedWeightedCorrection)
+{
     const double c[]{1, 0}, eps[]{-2}, cx[]{0, 1e-18}, cy[]{0, -2e-18};
     double p[2], w[2];
     Dftb0Density{2, 1, c, eps}.contract(1, cx, cy, p, w);
@@ -38,7 +41,8 @@ TEST(Dftb0Density, ContractKeepsSignedWeightedCorrection) {
     EXPECT_DOUBLE_EQ(w[1], -4e-18);
 }
 
-TEST(Dftb0Density, CorrectionTileStraddlesOccupationBoundary) {
+TEST(Dftb0Density, CorrectionTileStraddlesOccupationBoundary)
+{
     const double c[]{1, 2, 3, 4}, ct[]{1, 3, 2, 4}, eps[]{-2, 3};
     const double sc[]{1, 0}, low[]{2e-17, 0}, r[]{1, 3};
     double x[2], y[2];

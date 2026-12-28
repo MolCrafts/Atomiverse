@@ -28,11 +28,14 @@
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Dipole + traceless quadrupole observer over MeanFieldOutputs.
-class MultipoleObserver : public Observer {
+class MultipoleObserver : public Observer
+{
   public:
     /// @brief Wire to a mean-field method's shared outputs.
     /// @param handle The method's `result_handle()` (determinant + shells +
@@ -71,8 +74,7 @@ class MultipoleObserver : public Observer {
 
   private:
     void prepare_(const units::PhysicalUnits&);
-    units::Conversion position_to_bohr_, dipole_to_run_, quadrupole_to_run_,
-        origin_to_run_;
+    units::Conversion position_to_bohr_, dipole_to_run_, quadrupole_to_run_, origin_to_run_;
     scf::MeanFieldOutputs handle_;
     MetaMap pending_;
     static constexpr int width = scf::kMaxNCartOrbital;

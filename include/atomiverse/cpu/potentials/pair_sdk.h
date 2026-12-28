@@ -11,10 +11,12 @@
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/potentials/internal/special_pair_rows.h"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 
 /// @brief 6.75 ε [(σ/r)^9 − (σ/r)^6], normalized to minimum −ε before shifting.
-class PairSDK final : public Potential, public NeighborConsumer {
+class PairSDK final : public Potential, public NeighborConsumer
+{
   public:
     /// @brief Uniform coefficients, independent of atom type.
     /// @param epsilon Well depth [energy].
@@ -22,8 +24,7 @@ class PairSDK final : public Potential, public NeighborConsumer {
     /// @param cutoff Interaction radius [length].
     /// @param shift Subtract the cutoff energy.
     /// @param special Dimensionless 1-2, 1-3 and 1-4 weights in [0,1].
-    PairSDK(double epsilon, double sigma, double cutoff, bool shift = false,
-            std::array<double, 3> special = {1, 1, 1});
+    PairSDK(double epsilon, double sigma, double cutoff, bool shift = false, std::array<double, 3> special = {1, 1, 1});
 
     /// @brief Symmetric type table with no mixing.
     /// @param coeffs (i,j) to ε [energy], σ [length] and optional
@@ -31,8 +32,7 @@ class PairSDK final : public Potential, public NeighborConsumer {
     /// @param cutoff Default radius [length].
     /// @param shift Subtract each pair's cutoff energy.
     /// @param special Dimensionless 1-2, 1-3 and 1-4 weights in [0,1].
-    PairSDK(const std::map<std::pair<int, int>, std::vector<double>>& coeffs,
-            double cutoff, bool shift = false,
+    PairSDK(const std::map<std::pair<int, int>, std::vector<double>>& coeffs, double cutoff, bool shift = false,
             std::array<double, 3> special = {1, 1, 1});
 
     /// @brief Identify the pair style.
@@ -48,15 +48,11 @@ class PairSDK final : public Potential, public NeighborConsumer {
 
     /// @brief Expose this consumer to the neighbor provider.
     /// @return This object's neighbor contract.
-    const NeighborConsumer* as_neighbor_consumer() const override {
-        return this;
-    }
+    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
 
     /// @brief Assign this interaction to the pair level of rRESPA.
     /// @return Pair force term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::pair;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
 
     /// @brief Request stable partner identities for typed runs.
     /// @return Required ghost fields.
@@ -70,9 +66,11 @@ class PairSDK final : public Potential, public NeighborConsumer {
     void launch(const LaunchContext& ctx) override;
 
   private:
-    struct Entry {
+    struct Entry
+    {
         double rc2, a, b, na, mb, offset;
-        md::PairTerm radial(double q, double t, double w) const {
+        md::PairTerm radial(double q, double t, double w) const
+        {
             const double s = t * t;
             return {w * q * s * (na * t - mb), w * (s * (a * t - b) - offset)};
         }

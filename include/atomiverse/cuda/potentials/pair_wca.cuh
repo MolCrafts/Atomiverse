@@ -5,10 +5,12 @@
 #include <memory>
 #include <string>
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 
 /// @brief Weeks–Chandler–Andersen repulsion on the neighbor list's cluster tiles.
-class PairWCA : public Pair {
+class PairWCA : public Pair
+{
   public:
     /// @brief Construct with parameters in the run's units.
     /// @param epsilon Well depth of the parent LJ [eV].

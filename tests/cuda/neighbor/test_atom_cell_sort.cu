@@ -38,7 +38,8 @@ using ATV::cuda::md::nlist::apply_permutation_owned;
 using ATV::cuda::md::nlist::AtomCellSortBuffers;
 using ATV::cuda::md::nlist::cell_sort_owned;
 
-namespace {
+namespace
+{
 
 // Fixture topology strides — set on the frame via reserve_topology
 // (per-atom topology column widths are runtime values now).
@@ -51,7 +52,8 @@ constexpr int MS = 16;
 /// site plus a small tag-dependent offset (< 2e-4, far from any cell face)
 /// that FP32 cannot represent exactly, so in mixed mode the correction
 /// columns carry per-atom data the sort must move too.
-double lattice_coord(int idx, int n_side, double spacing, int axis) {
+double lattice_coord(int idx, int n_side, double spacing, int axis)
+{
     const int stride = axis == 0 ? n_side * n_side : (axis == 1 ? n_side : 1);
     const int site = (idx / stride) % n_side;
     return (double(site) + 0.5) * spacing + 1e-7 * double(idx) * (axis + 1);
@@ -61,7 +63,8 @@ double lattice_coord(int idx, int n_side, double spacing, int axis) {
 /// fully populated per-atom bonded SoA whose entries are a deterministic
 /// function of the atom's global tag — so we can detect any cross-array
 /// permutation mismatch after the sort.
-cpu::Frame make_bonded_lattice(int n_side, double spacing) {
+cpu::Frame make_bonded_lattice(int n_side, double spacing)
+{
     const int n = n_side * n_side * n_side;
     const double box_len = double(n_side) * spacing;
 
@@ -99,7 +102,8 @@ cpu::Frame make_bonded_lattice(int n_side, double spacing) {
     int idx = 0;
     for (int ix = 0; ix < n_side; ++ix)
         for (int iy = 0; iy < n_side; ++iy)
-            for (int iz = 0; iz < n_side; ++iz) {
+            for (int iz = 0; iz < n_side; ++iz)
+            {
                 x[idx] = lattice_coord(idx, n_side, spacing, 0);
                 y[idx] = lattice_coord(idx, n_side, spacing, 1);
                 z[idx] = lattice_coord(idx, n_side, spacing, 2);
@@ -123,18 +127,21 @@ cpu::Frame make_bonded_lattice(int n_side, double spacing) {
                 // is an actual tag in the uploaded frame.
                 const TagInt t = static_cast<TagInt>(idx);
                 num_bond[idx] = 2;
-                for (int m = 0; m < MB; ++m) {
+                for (int m = 0; m < MB; ++m)
+                {
                     bond_atom(idx, m) = (t * 100 + m) % n;
                     bond_type(idx, m) = idx % 4 + m;
                 }
                 num_angle[idx] = 1;
-                for (int m = 0; m < MA; ++m) {
+                for (int m = 0; m < MA; ++m)
+                {
                     angle_atom(idx, 2 * m + 0) = (t * 200 + 2 * m) % n;
                     angle_atom(idx, 2 * m + 1) = (t * 200 + 2 * m + 1) % n;
                     angle_type(idx, m) = idx % 5 + m;
                 }
                 num_dihedral[idx] = 1;
-                for (int m = 0; m < MD; ++m) {
+                for (int m = 0; m < MD; ++m)
+                {
                     dihedral_atom(idx, 3 * m + 0) = (t * 300 + 3 * m) % n;
                     dihedral_atom(idx, 3 * m + 1) = (t * 300 + 3 * m + 1) % n;
                     dihedral_atom(idx, 3 * m + 2) = (t * 300 + 3 * m + 2) % n;
@@ -152,18 +159,18 @@ cpu::Frame make_bonded_lattice(int n_side, double spacing) {
 }
 
 template <typename T>
-std::vector<T> read_back(const T* d_ptr, std::size_t count) {
+std::vector<T> read_back(const T* d_ptr, std::size_t count)
+{
     std::vector<T> h(count);
     if (count > 0)
-        EXPECT_EQ(cudaMemcpy(h.data(), d_ptr, count * sizeof(T),
-                             cudaMemcpyDeviceToHost),
-                  cudaSuccess);
+        EXPECT_EQ(cudaMemcpy(h.data(), d_ptr, count * sizeof(T), cudaMemcpyDeviceToHost), cudaSuccess);
     return h;
 }
 
 // Compute the host-side cell index using the SAME convention as the primitive
 // (and nlist_direct.cu::cell_of): cell = (cx*dy + cy)*dz + cz.
-int host_cell_of(double x, double y, double z, double L, int dim) {
+int host_cell_of(double x, double y, double z, double L, int dim)
+{
     auto comp = [&](double q) {
         double f = q / L;
         f -= std::floor(f);
@@ -181,7 +188,8 @@ int host_cell_of(double x, double y, double z, double L, int dim) {
 } // namespace
 
 // ── (a) consistent permutation + (c) non-decreasing cell index ──────────────
-TEST(AtomCellSort, CellSortOwnedPermutesEveryArrayConsistentlyAndSortsByCell) {
+TEST(AtomCellSort, CellSortOwnedPermutesEveryArrayConsistentlyAndSortsByCell)
+{
     const int n_side = 8; // 512 atoms across multiple cells
     const double spacing = 1.5;
     const int dim = 4; // 4^3 = 64 cells
@@ -194,8 +202,7 @@ TEST(AtomCellSort, CellSortOwnedPermutesEveryArrayConsistentlyAndSortsByCell) {
     cuda::materialize_per_atom_bonded(d, frame);
 
     AtomCellSortBuffers buf;
-    cell_sort_owned(d, cuda::force_t(L), cuda::force_t(L), cuda::force_t(L),
-                    dim, dim, dim, /*periodic=*/true, buf);
+    cell_sort_owned(d, cuda::force_t(L), cuda::force_t(L), cuda::force_t(L), dim, dim, dim, /*periodic=*/true, buf);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     // Read back the sorted per-atom arrays.
@@ -203,7 +210,8 @@ TEST(AtomCellSort, CellSortOwnedPermutesEveryArrayConsistentlyAndSortsByCell) {
     auto h_y = read_back(d.atoms.y, n);
     auto h_z = read_back(d.atoms.z, n);
     std::vector<cuda::pos_t> h_corr[3];
-    if constexpr (cuda::kPositionCorrection) {
+    if constexpr (cuda::kPositionCorrection)
+    {
         h_corr[0] = read_back(d.atoms.x_corr, n);
         h_corr[1] = read_back(d.atoms.y_corr, n);
         h_corr[2] = read_back(d.atoms.z_corr, n);
@@ -217,13 +225,13 @@ TEST(AtomCellSort, CellSortOwnedPermutesEveryArrayConsistentlyAndSortsByCell) {
     auto h_bond_atom = read_back(d.atoms.bond_atom, std::size_t(n) * MB);
     auto h_bond_type = read_back(d.atoms.bond_type, std::size_t(n) * MB);
     auto h_angle_atom = read_back(d.atoms.angle_atom, std::size_t(n) * 2 * MA);
-    auto h_dihedral_atom =
-        read_back(d.atoms.dihedral_atom, std::size_t(n) * 3 * MD);
+    auto h_dihedral_atom = read_back(d.atoms.dihedral_atom, std::size_t(n) * 3 * MD);
     auto h_special = read_back(d.atoms.special, std::size_t(n) * MS);
 
     // (c) cell index non-decreasing across sorted rows.
     int prev_cell = -1;
-    for (int k = 0; k < n; ++k) {
+    for (int k = 0; k < n; ++k)
+    {
         int cell = host_cell_of(h_x[k], h_y[k], h_z[k], L, dim);
         EXPECT_GE(cell, prev_cell) << "row " << k << " out of cell order";
         prev_cell = cell;
@@ -233,7 +241,8 @@ TEST(AtomCellSort, CellSortOwnedPermutesEveryArrayConsistentlyAndSortsByCell) {
     // payload as a function of the original tag; since tags were identity, the
     // original index of sorted row k is exactly h_tag[k]. Verify EVERY array
     // matches the value the original index would have produced.
-    for (int k = 0; k < n; ++k) {
+    for (int k = 0; k < n; ++k)
+    {
         const std::int64_t orig = h_tag[k];
         ASSERT_GE(orig, 0);
         ASSERT_LT(orig, n);
@@ -244,37 +253,30 @@ TEST(AtomCellSort, CellSortOwnedPermutesEveryArrayConsistentlyAndSortsByCell) {
         // Stored coordinate pair (primary + correction) moved with the atom:
         // bitwise equal to the host split of the original coordinate.
         const cuda::pos_t* h_pos[3] = {h_x.data(), h_y.data(), h_z.data()};
-        for (int axis = 0; axis < 3; ++axis) {
+        for (int axis = 0; axis < 3; ++axis)
+        {
             cuda::pos_t hi, lo = cuda::pos_t(0);
-            cuda::split_position(cuda::mixed_t(StorageReal(lattice_coord(
-                                     int(orig), n_side, spacing, axis))),
-                                 hi, lo);
+            cuda::split_position(cuda::mixed_t(StorageReal(lattice_coord(int(orig), n_side, spacing, axis))), hi, lo);
             EXPECT_EQ(h_pos[axis][k], hi) << "row " << k << " axis " << axis;
             if constexpr (cuda::kPositionCorrection)
-                EXPECT_EQ(h_corr[axis][k], lo)
-                    << "row " << k << " axis " << axis;
+                EXPECT_EQ(h_corr[axis][k], lo) << "row " << k << " axis " << axis;
         }
         EXPECT_DOUBLE_EQ(double(h_charge[k]), (orig % 2 == 0) ? 0.5 : -0.5);
 
-        EXPECT_EQ(int(h_image[std::size_t(k) * 3 + 0]),
-                  int(ATV::ImageInt(orig % 3 - 1)));
-        EXPECT_EQ(int(h_image[std::size_t(k) * 3 + 1]),
-                  int(ATV::ImageInt(orig % 5 - 2)));
-        EXPECT_EQ(int(h_image[std::size_t(k) * 3 + 2]),
-                  int(ATV::ImageInt(orig % 7 - 3)));
+        EXPECT_EQ(int(h_image[std::size_t(k) * 3 + 0]), int(ATV::ImageInt(orig % 3 - 1)));
+        EXPECT_EQ(int(h_image[std::size_t(k) * 3 + 1]), int(ATV::ImageInt(orig % 5 - 2)));
+        EXPECT_EQ(int(h_image[std::size_t(k) * 3 + 2]), int(ATV::ImageInt(orig % 7 - 3)));
 
         EXPECT_EQ(h_num_bond[k], 2);
-        for (int m = 0; m < MB; ++m) {
-            EXPECT_EQ(h_bond_atom[std::size_t(k) * MB + m],
-                      (orig * 100 + m) % n);
+        for (int m = 0; m < MB; ++m)
+        {
+            EXPECT_EQ(h_bond_atom[std::size_t(k) * MB + m], (orig * 100 + m) % n);
             EXPECT_EQ(h_bond_type[std::size_t(k) * MB + m], int(orig % 4 + m));
         }
         for (int m = 0; m < 2 * MA; ++m)
-            EXPECT_EQ(h_angle_atom[std::size_t(k) * 2 * MA + m],
-                      (orig * 200 + m) % n);
+            EXPECT_EQ(h_angle_atom[std::size_t(k) * 2 * MA + m], (orig * 200 + m) % n);
         for (int m = 0; m < 3 * MD; ++m)
-            EXPECT_EQ(h_dihedral_atom[std::size_t(k) * 3 * MD + m],
-                      (orig * 300 + m) % n);
+            EXPECT_EQ(h_dihedral_atom[std::size_t(k) * 3 * MD + m], (orig * 300 + m) % n);
         for (int m = 0; m < MS; ++m)
             EXPECT_EQ(h_special[std::size_t(k) * MS + m], (orig * 400 + m) % n);
     }
@@ -283,7 +285,8 @@ TEST(AtomCellSort, CellSortOwnedPermutesEveryArrayConsistentlyAndSortsByCell) {
 }
 
 // ── identity columns exist on the device only when the host carries them ──
-TEST(AtomCellSort, CellSortOwnedSkipsAbsentIdentityColumn) {
+TEST(AtomCellSort, CellSortOwnedSkipsAbsentIdentityColumn)
+{
     const int n_side = 4;
     const double spacing = 1.5;
     const double L = double(n_side) * spacing;
@@ -294,8 +297,7 @@ TEST(AtomCellSort, CellSortOwnedSkipsAbsentIdentityColumn) {
     EXPECT_NE(d.atoms.type, nullptr);
     EXPECT_EQ(d.atoms.atomic_number, nullptr);
     AtomCellSortBuffers buf;
-    cell_sort_owned(d, cuda::force_t(L), cuda::force_t(L), cuda::force_t(L), 2,
-                    2, 2, /*periodic=*/true, buf);
+    cell_sort_owned(d, cuda::force_t(L), cuda::force_t(L), cuda::force_t(L), 2, 2, 2, /*periodic=*/true, buf);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
     auto h_tag = read_back(d.atoms.tag, n);
     auto h_type = read_back(d.atoms.type, n);
@@ -305,7 +307,8 @@ TEST(AtomCellSort, CellSortOwnedSkipsAbsentIdentityColumn) {
 }
 
 // ── (b) permute∘inverse == identity, byte-for-byte ──────────────────────────
-TEST(AtomCellSort, ApplyPermutationOwnedInverseRestoresEveryArray) {
+TEST(AtomCellSort, ApplyPermutationOwnedInverseRestoresEveryArray)
+{
     const int n_side = 8;
     const double spacing = 1.5;
     const int dim = 4;
@@ -323,8 +326,7 @@ TEST(AtomCellSort, ApplyPermutationOwnedInverseRestoresEveryArray) {
     cuda::materialize_per_atom_bonded(d, frame);
 
     AtomCellSortBuffers buf;
-    cell_sort_owned(d, cuda::force_t(L), cuda::force_t(L), cuda::force_t(L),
-                    dim, dim, dim, true, buf);
+    cell_sort_owned(d, cuda::force_t(L), cuda::force_t(L), cuda::force_t(L), dim, dim, dim, true, buf);
     // Undo with the inverse produced by the sort.
     apply_permutation_owned(d, buf.inverse.data(), n, buf);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
@@ -340,14 +342,12 @@ TEST(AtomCellSort, ApplyPermutationOwnedInverseRestoresEveryArray) {
         auto hb = read_back(db, c);
         EXPECT_EQ(ha, hb);
     };
-    auto eq_i64 = [&](const std::int64_t* da, const std::int64_t* db,
-                      std::size_t c) {
+    auto eq_i64 = [&](const std::int64_t* da, const std::int64_t* db, std::size_t c) {
         auto ha = read_back(da, c);
         auto hb = read_back(db, c);
         EXPECT_EQ(ha, hb);
     };
-    auto eq_img = [&](const ATV::ImageInt* da, const ATV::ImageInt* db,
-                      std::size_t c) {
+    auto eq_img = [&](const ATV::ImageInt* da, const ATV::ImageInt* db, std::size_t c) {
         auto ha = read_back(da, c);
         auto hb = read_back(db, c);
         EXPECT_EQ(ha, hb);
@@ -357,7 +357,8 @@ TEST(AtomCellSort, ApplyPermutationOwnedInverseRestoresEveryArray) {
     eq_r(d.atoms.x, ref.atoms.x, un);
     eq_r(d.atoms.y, ref.atoms.y, un);
     eq_r(d.atoms.z, ref.atoms.z, un);
-    if constexpr (cuda::kPositionCorrection) {
+    if constexpr (cuda::kPositionCorrection)
+    {
         eq_r(d.atoms.x_corr, ref.atoms.x_corr, un);
         eq_r(d.atoms.y_corr, ref.atoms.y_corr, un);
         eq_r(d.atoms.z_corr, ref.atoms.z_corr, un);

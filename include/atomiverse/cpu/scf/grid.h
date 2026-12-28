@@ -12,25 +12,28 @@
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Single quadrature grid point with position and weight.
-struct GridPoint {
-    double x, y, z; ///< Position in Bohr.
-    double
-        weight; ///< Quadrature weight (includes radial, angular, and Becke partition).
-    int parent_atom; ///< Index of the atom this point is centered on (the
-                     ///< atom whose atomic quadrature generated it). The
-                     ///< point rides rigidly with this atom; needed by the
-                     ///< XC grid-response nuclear gradient.
-    double volume =
-        0.0; ///< Signed radial/angular volume before Becke partition (Bohr^3).
+struct GridPoint
+{
+    double x, y, z;      ///< Position in Bohr.
+    double weight;       ///< Quadrature weight (includes radial, angular, and Becke partition).
+    int parent_atom;     ///< Index of the atom this point is centered on (the
+                         ///< atom whose atomic quadrature generated it). The
+                         ///< point rides rigidly with this atom; needed by the
+                         ///< XC grid-response nuclear gradient.
+    double volume = 0.0; ///< Signed radial/angular volume before Becke partition (Bohr^3).
 };
 
 /// @brief A single radial quadrature point.
-struct RadialPoint {
+struct RadialPoint
+{
     double r; ///< Radius in Bohr.
     double w; ///< Quadrature weight, includes r^2 Jacobian (so integrals
               ///< of f(r) over 3-space are sum_i w_i * f(r_i) * 4*pi).
@@ -53,14 +56,19 @@ struct RadialPoint {
 ///                   per-element (n_rad) counts and angular pruning in five
 ///                   radial regions, bounded by a per-period maximum order (302
 ///                   for Z <= 10, 434 for Z > 10).
-enum class GridLevel { SG0, SG1, Fine };
+enum class GridLevel
+{
+    SG0,
+    SG1,
+    Fine
+};
 
 /// @brief Molecular integration grid: atom-centered DFT quadrature points.
-struct MolecularGrid {
-    std::vector<GridPoint>
-        points; ///< Points with abs(weight)>1e-30, including signed weights.
-    int n_radial = 0;  ///< Radial points per atom.
-    int n_angular = 0; ///< Lebedev angular points per atom.
+struct MolecularGrid
+{
+    std::vector<GridPoint> points; ///< Points with abs(weight)>1e-30, including signed weights.
+    int n_radial = 0;              ///< Radial points per atom.
+    int n_angular = 0;             ///< Lebedev angular points per atom.
 
     /// @brief Empty grid (no points); populated later by copy/move
     ///        assignment (e.g. a supplied fixed grid or a level-built one).
@@ -79,8 +87,7 @@ struct MolecularGrid {
     /// @param level Named grid quality level.
     /// @param n_radial Radial point count (only used for `GridLevel::SG0`).
     /// @param n_angular Angular point count (only used for `GridLevel::SG0`).
-    MolecularGrid(const native::Atom* atoms, int natm, GridLevel level,
-                  int n_radial = 50, int n_angular = 110);
+    MolecularGrid(const native::Atom* atoms, int natm, GridLevel level, int n_radial = 50, int n_angular = 110);
 };
 
 /// @brief Lebedev angular order to use at a single radial shell.
@@ -100,8 +107,8 @@ struct MolecularGrid {
 /// @param uniform_order Angular order to return for ::GridLevel::SG0.
 /// @return Lebedev angular order; one of
 ///         {6, 38, 50, 86, 110, 194, 302, 590, 770}.
-int lebedev_order_for_shell(GridLevel level, int Z, double r, double R,
-                            int radial_index, int n_radial, int uniform_order);
+int lebedev_order_for_shell(GridLevel level, int Z, double r, double R, int radial_index, int n_radial,
+                            int uniform_order);
 
 /// @brief Euler-Maclaurin radial quadrature for the SG-1 parent grid.
 ///
@@ -147,8 +154,7 @@ std::vector<RadialPoint> radial_grid_euler_maclaurin(int n, double R);
 ///                `d(w_parent)/dR_{A,d}` in units of 1/Bohr.
 /// @return The normalized Becke partition weight of `parent` at this grid
 ///         point (dimensionless).
-double becke_weight_derivative(const native::Atom* atoms, int natm, double rx,
-                               double ry, double rz, int parent,
+double becke_weight_derivative(const native::Atom* atoms, int natm, double rx, double ry, double rz, int parent,
                                GridLevel level, double* dw_out);
 
 /// @brief Bragg-Slater atomic radius for element Z, in Bohr.

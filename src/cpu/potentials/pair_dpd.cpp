@@ -11,34 +11,33 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-PairDpd::PairDpd(double a, double gamma, double temperature, double cutoff,
-                 double dt, std::uint64_t seed)
+PairDpd::PairDpd(double a, double gamma, double temperature, double cutoff, double dt, std::uint64_t seed)
     : Pair(cutoff), a_default_(a), gamma_(gamma), temperature_(temperature),
-      single_point_scale_(potentials::internal::dpd_inv_sqrt_dt(dt)),
-      inv_sqrt_dt_(single_point_scale_), seed_(seed) {
+      single_point_scale_(potentials::internal::dpd_inv_sqrt_dt(dt)), inv_sqrt_dt_(single_point_scale_), seed_(seed)
+{
     potentials::internal::validate_dpd(a, gamma, temperature, cutoff);
 }
 
-PairDpd::PairDpd(std::vector<std::vector<double>> a_matrix, double gamma,
-                 double temperature, double cutoff, double dt,
+PairDpd::PairDpd(std::vector<std::vector<double>> a_matrix, double gamma, double temperature, double cutoff, double dt,
                  std::uint64_t seed)
-    : PairDpd(0, gamma, temperature, cutoff, dt, seed) {
+    : PairDpd(0, gamma, temperature, cutoff, dt, seed)
+{
     potentials::internal::validate_dpd_matrix(a_matrix);
     a_mat_ = std::move(a_matrix);
 }
 
-void PairDpd::set_timestep(double dt) {
-    inv_sqrt_dt_ = potentials::internal::dpd_inv_sqrt_dt(dt);
-}
+void PairDpd::set_timestep(double dt) { inv_sqrt_dt_ = potentials::internal::dpd_inv_sqrt_dt(dt); }
 
-void PairDpd::compute(const LaunchContext& ctx) {
+void PairDpd::compute(const LaunchContext& ctx)
+{
     auto& f = ctx.frame;
     // Fluctuation-dissipation: σ = sqrt(2 k_B T γ) in the run's units.
-    const double sigma = std::sqrt(
-        2.0 * gamma_ * ctx.runtime.units.boltzmann_constant() * temperature_);
+    const double sigma = std::sqrt(2.0 * gamma_ * ctx.runtime.units.boltzmann_constant() * temperature_);
     const double rc = pair_cutoff();
     // The single-amplitude form needs no force-field type; only the
     // per-type `a_matrix` form reads (and so requires) the column.
@@ -74,24 +73,22 @@ void PairDpd::compute(const LaunchContext& ctx) {
     // stream its predecessor ended on (`set_step`).
     // Setup uses the preceding draw: at zero this is the reserved -1
     // stream, and live re-preparation repeats the last completed step.
-    const std::uint64_t stream_step =
-        static_cast<std::uint64_t>(stream_origin_)
-        + static_cast<std::uint64_t>(ctx.step)
-        - (ctx.runtime.exec.initializing_forces ? 1 : 0);
+    const std::uint64_t stream_step = static_cast<std::uint64_t>(stream_origin_) +
+                                      static_cast<std::uint64_t>(ctx.step) -
+                                      (ctx.runtime.exec.initializing_forces ? 1 : 0);
 
     // The per-type amplitude table throws on a type outside it; surface that
     // here, serially, rather than inside the threaded walk.
     if (type)
         for (int i = 0; i < f.n_total(); ++i)
-            if (type[i] < 0
-                || static_cast<std::size_t>(type[i]) >= a_mat_.size())
-                throw std::runtime_error(
-                    "PairDpd: atom type out of a_matrix range");
+            if (type[i] < 0 || static_cast<std::size_t>(type[i]) >= a_mat_.size())
+                throw std::runtime_error("PairDpd: atom type out of a_matrix range");
 
     // F^R draws from a pair-seeded stream (seed, step, the two tags), never
     // from thread order, so a threaded run is as reproducible as the rest
     // of the chunk-owned walk.
-    struct Kernel {
+    struct Kernel
+    {
         const PairDpd* self;
         const int* type;
         const TagInt* tag;
@@ -102,40 +99,27 @@ void PairDpd::compute(const LaunchContext& ctx) {
         double cutoff_sq() const { return rc * rc; }
         int row(int i) const { return i; }
 
-        md::PairTermX operator()(int i, const md::PairSite& p,
-                                 const md::PairChunk&) const {
+        md::PairTermX operator()(int i, const md::PairSite& p, const md::PairChunk&) const
+        {
             const int j = p.j;
-            const double aij =
-                type ? self->a_mat_[static_cast<std::size_t>(type[i])]
-                                   [static_cast<std::size_t>(type[j])]
-                     : self->a_default_;
+            const double aij = type ? self->a_mat_[static_cast<std::size_t>(type[i])][static_cast<std::size_t>(type[j])]
+                                    : self->a_default_;
             const potentials::internal::DpdPair pair{p.r2, rc, aij};
             if (pair.weight == 0)
                 return {};
             double force = pair.conservative;
-            if (self->gamma_ != 0) {
-                const double dot = p.dx * (vx[i] - vx[j])
-                                   + p.dy * (vy[i] - vy[j])
-                                   + p.dz * (vz[i] - vz[j]);
-                const double theta = potentials::internal::dpd_gaussian(
-                    self->seed_, stream_step, tag[i], tag[j]);
-                force = pair.force(dot, self->gamma_, sigma, self->inv_sqrt_dt_,
-                                   theta);
+            if (self->gamma_ != 0)
+            {
+                const double dot = p.dx * (vx[i] - vx[j]) + p.dy * (vy[i] - vy[j]) + p.dz * (vz[i] - vz[j]);
+                const double theta = potentials::internal::dpd_gaussian(self->seed_, stream_step, tag[i], tag[j]);
+                force = pair.force(dot, self->gamma_, sigma, self->inv_sqrt_dt_, theta);
             }
-            return {.fpair = force,
-                    .energy = pair.energy,
-                    .fvirial = pair.conservative};
+            return {.fpair = force, .energy = pair.energy, .fvirial = pair.conservative};
         }
     };
-    const Kernel kernel{this,
-                        type,
-                        tags.data(),
-                        f.span(kAtom_vx).data(),
-                        f.span(kAtom_vy).data(),
-                        f.span(kAtom_vz).data(),
-                        rc,
-                        sigma,
-                        stream_step};
+    const Kernel kernel{
+        this, type,  tags.data(), f.span(kAtom_vx).data(), f.span(kAtom_vy).data(), f.span(kAtom_vz).data(),
+        rc,   sigma, stream_step};
     loop_.run(ctx, kernel, "PairDpd").flush_to(ctx);
 }
 

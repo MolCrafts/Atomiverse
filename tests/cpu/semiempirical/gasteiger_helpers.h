@@ -5,16 +5,19 @@
 #include <cmath>
 #include <gtest/gtest.h>
 
-namespace atv_test {
+namespace atv_test
+{
 template <class Driver, class Method>
-void check_gasteiger_reorder() {
+void check_gasteiger_reorder()
+{
     using namespace ATV;
     using Gas = cpu::semiempirical::GasteigerCharges;
     constexpr TagInt tags[] = {41, 7, 83, 19, 23, 11};
     const char* labels[] = {"c3", "o3", "h", "h", "h", "f"};
     auto populate = [&](cpu::Frame& f, std::array<int, 6> order, bool swap) {
         f.clear_tag_index();
-        for (int i = 0; i < 6; ++i) {
+        for (int i = 0; i < 6; ++i)
+        {
             const int atom = order[i];
             f.span(kAtom_tag)[i] = tags[atom];
             f.span(kAtom_type)[i] = Gas::type_id(labels[atom]);
@@ -43,14 +46,14 @@ void check_gasteiger_reorder() {
     host.build();
     host.run(reference);
     EXPECT_NE(initial, reference.span(kAtom_charge)[5]);
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         const int atom = order[i];
         EXPECT_EQ(frame.span(kAtom_tag)[i], tags[atom]);
         EXPECT_EQ(frame.span(kAtom_type)[i], reference.span(kAtom_type)[atom]);
         EXPECT_EQ(frame.span(kAtom_x)[i], atom + 0.25);
         const double expected = reference.span(kAtom_charge)[atom];
-        EXPECT_NEAR(frame.span(kAtom_charge)[i], expected,
-                    1e-9 * std::abs(expected));
+        EXPECT_NEAR(frame.span(kAtom_charge)[i], expected, 1e-9 * std::abs(expected));
     }
 }
 } // namespace atv_test

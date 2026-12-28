@@ -29,7 +29,8 @@
 #include "atomiverse/cpu/minimize/triclinic_cell_relax.h"
 #include "atomiverse/cpu/task/task_spec.h"
 
-namespace ATV::cpu::task::internal {
+namespace ATV::cpu::task::internal
+{
 
 /// @brief Build a `FIRE` with all eight knobs assigned.
 /// @param p Typed FIRE params (pseudo-timesteps [fs], mixing and caps).
@@ -45,14 +46,12 @@ cpu::minimizer::FIRE tuned_fire(const FIREParams& p);
 ///
 /// @param p Typed isotropic relax params (pressure [eV/Å³], gains).
 /// @return Optimizer ready for any registration path.
-cpu::minimizer::IsotropicCellRelax
-tuned_isotropic_cell_relax(const IsotropicCellRelaxParams& p);
+cpu::minimizer::IsotropicCellRelax tuned_isotropic_cell_relax(const IsotropicCellRelaxParams& p);
 
 /// @brief Build an `AnisotropicCellRelax` with its five member knobs assigned.
 /// @param p Typed orthorhombic relax params (pressure [eV/Å³], gains, mask).
 /// @return Optimizer ready for any registration path.
-cpu::minimizer::AnisotropicCellRelax
-tuned_anisotropic_cell_relax(const AnisotropicCellRelaxParams& p);
+cpu::minimizer::AnisotropicCellRelax tuned_anisotropic_cell_relax(const AnisotropicCellRelaxParams& p);
 
 /// @brief Build a `TriclinicCellRelax` with its member knob assigned.
 ///
@@ -61,14 +60,12 @@ tuned_anisotropic_cell_relax(const AnisotropicCellRelaxParams& p);
 ///
 /// @param p Typed full-cell relax params (strain gain, cap, modulus).
 /// @return Optimizer ready for any registration path.
-cpu::minimizer::TriclinicCellRelax
-tuned_triclinic_cell_relax(const TriclinicCellRelaxParams& p);
+cpu::minimizer::TriclinicCellRelax tuned_triclinic_cell_relax(const TriclinicCellRelaxParams& p);
 
 /// @brief Build a `JointIsotropicRelax` with its three member knobs assigned.
 /// @param p Typed joint relax params (pressure [eV/Å³], atom step [Å], gains).
 /// @return Optimizer ready for any registration path.
-cpu::minimizer::JointIsotropicRelax
-tuned_joint_isotropic_relax(const JointIsotropicRelaxParams& p);
+cpu::minimizer::JointIsotropicRelax tuned_joint_isotropic_relax(const JointIsotropicRelaxParams& p);
 
 /// @brief Attach the task's single stop policy to the minimizer.
 ///
@@ -84,7 +81,6 @@ tuned_joint_isotropic_relax(const JointIsotropicRelaxParams& p);
 ///
 /// @param driver    Target minimizer driver, still unbuilt.
 /// @param criterion The typed stop policy carried by the `MinimizeTask`.
-void add_minimize_criterion(minimizer::Minimize& driver,
-                            const MinimizeCriterionParams& criterion);
+void add_minimize_criterion(minimizer::Minimize& driver, const MinimizeCriterionParams& criterion);
 
 } // namespace ATV::cpu::task::internal

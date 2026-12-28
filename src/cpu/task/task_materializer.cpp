@@ -68,8 +68,10 @@
 #endif
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 
-namespace ATV::cpu::task {
-namespace {
+namespace ATV::cpu::task
+{
+namespace
+{
 
 // Only the MD replay names it.
 #if defined(ATV_HAS_MD) && !defined(ATV_HAS_KSPACE)
@@ -87,7 +89,8 @@ namespace {
 /// the two diagnostics from drifting apart.
 ///
 /// @throws std::runtime_error Always, naming the flag to rebuild with.
-[[noreturn]] void throw_kspace_not_built() {
+[[noreturn]] void throw_kspace_not_built()
+{
     throw std::runtime_error("KSpacePME requires ATV_BUILD_KSPACE=ON (PME "
                              "reciprocal solver not compiled in)");
 }
@@ -108,7 +111,8 @@ namespace {
 /// wall; one thrower is what keeps the two diagnostics from drifting apart.
 ///
 /// @throws std::runtime_error Always, naming the flag to rebuild with.
-[[noreturn]] void throw_io_not_built() {
+[[noreturn]] void throw_io_not_built()
+{
     throw std::runtime_error("XyzRecorder requires ATV_BUILD_IO=ON "
                              "(trajectory writer not compiled in)");
 }
@@ -121,14 +125,15 @@ namespace {
 ///        where it would be constructed — never a silent trajectory-less run).
 /// @throws std::runtime_error naming the flags when the writer is absent.
 #ifdef ATV_HAS_IO
-cpu::MrecRecorder mrec_recorder(const MrecRecorderParams& p) {
+cpu::MrecRecorder mrec_recorder(const MrecRecorderParams& p)
+{
     return cpu::MrecRecorder{p.path, p.every, p.flush_every, p.durable};
 }
 #else
-[[noreturn]] void throw_mrec_not_built() {
-    throw std::runtime_error(
-        "MrecRecorder requires ATV_BUILD_IO=ON (trajectory writer not "
-        "compiled in)");
+[[noreturn]] void throw_mrec_not_built()
+{
+    throw std::runtime_error("MrecRecorder requires ATV_BUILD_IO=ON (trajectory writer not "
+                             "compiled in)");
 }
 #endif
 #endif
@@ -149,7 +154,8 @@ cpu::MrecRecorder mrec_recorder(const MrecRecorderParams& p) {
 /// wall; one thrower is what keeps the two diagnostics from drifting apart.
 ///
 /// @throws std::runtime_error Always, naming the flag to rebuild with.
-[[noreturn]] void throw_pw_not_built() {
+[[noreturn]] void throw_pw_not_built()
+{
     throw std::runtime_error("PW requires ATV_BUILD_PW=ON "
                              "(plane-wave solver not compiled in)");
 }
@@ -167,7 +173,8 @@ cpu::MrecRecorder mrec_recorder(const MrecRecorderParams& p) {
 /// categorical setter, single point — hits this one thrower.
 ///
 /// @throws std::runtime_error Always, naming the flag to rebuild with.
-[[noreturn]] void throw_semiempirical_not_built() {
+[[noreturn]] void throw_semiempirical_not_built()
+{
     throw std::runtime_error("AM1 requires ATV_BUILD_SEMIEMPIRICAL=ON "
                              "(semiempirical domain not compiled in)");
 }
@@ -181,7 +188,8 @@ cpu::MrecRecorder mrec_recorder(const MrecRecorderParams& p) {
 /// the driver would be constructed.
 ///
 /// @throws std::runtime_error Always, naming the flag to rebuild with.
-[[noreturn]] void throw_md_not_built() {
+[[noreturn]] void throw_md_not_built()
+{
     throw std::runtime_error("MDTask requires ATV_BUILD_MD=ON "
                              "(molecular dynamics not compiled in)");
 }
@@ -190,7 +198,8 @@ cpu::MrecRecorder mrec_recorder(const MrecRecorderParams& p) {
 #ifndef ATV_HAS_EVALUATE
 /// @brief Reject a single-point task when the Evaluate domain is disabled.
 /// @throws std::runtime_error Always, naming the required build flag.
-[[noreturn]] void throw_evaluate_not_built() {
+[[noreturn]] void throw_evaluate_not_built()
+{
     throw std::runtime_error("SinglePointTask requires ATV_BUILD_EVALUATE=ON "
                              "(single-point evaluation not compiled in)");
 }
@@ -203,7 +212,8 @@ cpu::MrecRecorder mrec_recorder(const MrecRecorderParams& p) {
 /// its optimizers were compiled out.
 ///
 /// @throws std::runtime_error Always, naming the flag to rebuild with.
-[[noreturn]] void throw_minimizer_not_built() {
+[[noreturn]] void throw_minimizer_not_built()
+{
     throw std::runtime_error("MinimizeTask requires ATV_BUILD_MINIMIZER=ON "
                              "(geometry optimization not compiled in)");
 }
@@ -227,8 +237,8 @@ cpu::MrecRecorder mrec_recorder(const MrecRecorderParams& p) {
 /// @param n_steps Step budget of the owning MDTask — ramp span `[0, n_steps]`.
 /// @return Thermostat with its ramp span wired, ready for either
 ///         registration path (explicit binding or categorical setter).
-cpu::md::FixLangevin ramped_fix_langevin(const FixLangevinParams& p,
-                                         std::int64_t n_steps) {
+cpu::md::FixLangevin ramped_fix_langevin(const FixLangevinParams& p, std::int64_t n_steps)
+{
     cpu::md::FixLangevin lang{p.T_start, p.T_stop, p.damp, p.dt, p.seed};
     lang.set_run_span(0, n_steps);
     return lang;
@@ -247,11 +257,10 @@ cpu::md::FixLangevin ramped_fix_langevin(const FixLangevinParams& p,
 /// @param n_steps Step budget of the owning MDTask — ramp span `[0, n_steps]`.
 /// @return Integrator with its ramp span wired, ready for either
 ///         registration path (explicit binding or categorical setter).
-cpu::md::NoseHooverNH ramped_nose_hoover_nh(const NoseHooverNhParams& p,
-                                            std::int64_t n_steps) {
-    cpu::md::NoseHooverNH nh{p.T_target,    p.tau_T, p.P_target, p.tau_P,
-                             p.dt,          p.drag,  p.mtchain,  p.mpchain,
-                             p.couple_axis, p.T_stop};
+cpu::md::NoseHooverNH ramped_nose_hoover_nh(const NoseHooverNhParams& p, std::int64_t n_steps)
+{
+    cpu::md::NoseHooverNH nh{p.T_target, p.tau_T,   p.P_target, p.tau_P,       p.dt,
+                             p.drag,     p.mtchain, p.mpchain,  p.couple_axis, p.T_stop};
     nh.set_run_span(0, n_steps);
     return nh;
 }
@@ -269,9 +278,9 @@ cpu::md::NoseHooverNH ramped_nose_hoover_nh(const NoseHooverNhParams& p,
 ///          density residual tolerance, energy tolerance [eV]).
 /// @return The method, ready to mount.
 #ifdef ATV_HAS_SEMIEMPIRICAL
-cpu::semiempirical::AM1 am1_method(const AM1Params& p) {
-    return cpu::semiempirical::AM1{p.charge, p.multiplicity, p.max_iter,
-                                   p.density_tol, p.energy_tol};
+cpu::semiempirical::AM1 am1_method(const AM1Params& p)
+{
+    return cpu::semiempirical::AM1{p.charge, p.multiplicity, p.max_iter, p.density_tol, p.energy_tol};
 }
 #endif
 
@@ -292,30 +301,28 @@ cpu::semiempirical::AM1 am1_method(const AM1Params& p) {
 /// @param p Typed plane-wave params (cutoff [Ry], k-mesh, SCF tolerance and
 ///          cap, mixing, functional, spin, smearing [Ry]).
 /// @return The configured method, ready for either registration path.
-cpu::pw::PW pw_method(const PWParams& p) {
-    std::vector<std::shared_ptr<const electronic::NormConservingPotential>>
-        potentials;
+cpu::pw::PW pw_method(const PWParams& p)
+{
+    std::vector<std::shared_ptr<const electronic::NormConservingPotential>> potentials;
     potentials.reserve(p.potentials.size());
-    for (const auto& input : p.potentials) {
-        switch (input.format) {
+    for (const auto& input : p.potentials)
+    {
+        switch (input.format)
+        {
         case PWPotentialFormat::gth:
             potentials.push_back(std::make_shared<cpu::pw::GthPseudopotential>(
-                static_cast<molrs::Element>(input.atomic_number),
-                input.source));
+                static_cast<molrs::Element>(input.atomic_number), input.source));
             break;
         case PWPotentialFormat::upf:
-            potentials.push_back(
-                std::make_shared<cpu::pw::UpfPseudopotential>(input.source));
+            potentials.push_back(std::make_shared<cpu::pw::UpfPseudopotential>(input.source));
             if (potentials.back()->atomic_number() != input.atomic_number)
-                throw std::invalid_argument(
-                    "PWParams: UPF atomic number mismatch");
+                throw std::invalid_argument("PWParams: UPF atomic number mismatch");
             break;
         default:
             throw std::invalid_argument("PWParams: unknown potential format");
         }
     }
-    cpu::pw::PW pw{std::move(potentials), p.ecut_ry, p.k_mesh,
-                   static_cast<cpu::xc::XCType>(p.xc)};
+    cpu::pw::PW pw{std::move(potentials), p.ecut_ry, p.k_mesh, static_cast<cpu::xc::XCType>(p.xc)};
     pw.tol = p.tol;
     pw.max_iter = p.max_iter;
     pw.mix_beta = p.mix_beta;
@@ -352,15 +359,15 @@ cpu::pw::PW pw_method(const PWParams& p) {
 /// @param entry   Typed params + optional explicit phase binding.
 /// @param n_steps Step budget of the owning MDTask — the ramp span
 ///                `[0, n_steps]` handed to the temperature-ramping components.
-void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
-                       std::int64_t n_steps) {
+void register_md_entry(md::MD& driver, const MDComponentEntry& entry, std::int64_t n_steps)
+{
     std::visit(
         [&](const auto& p) {
             using P = std::decay_t<decltype(p)>;
-            if (entry.binding) {
+            if (entry.binding)
+            {
                 auto bind = [&](auto component) {
-                    driver.on(entry.binding->phase)
-                        .add(std::move(component), entry.binding->order);
+                    driver.on(entry.binding->phase).add(std::move(component), entry.binding->order);
                 };
                 if constexpr (std::is_same_v<P, PairLJCutParams>)
                     bind(internal::make_pair_lj_cut(p));
@@ -370,8 +377,7 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
                     bind(cpu::BondHarmonic{p.K, p.r0});
                 else if constexpr (std::is_same_v<P, AngleHarmonicParams>)
                     bind(cpu::AngleHarmonic{p.K, p.theta0});
-                else if constexpr (std::is_same_v<P,
-                                                  DihedralMultiHarmonicParams>)
+                else if constexpr (std::is_same_v<P, DihedralMultiHarmonicParams>)
                     bind(cpu::DihedralMultiHarmonic{p.Cn});
                 else if constexpr (std::is_same_v<P, PairMorseParams>)
                     bind(cpu::PairMorse{p.D, p.alpha, p.r0, p.cutoff});
@@ -391,15 +397,13 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
                 else if constexpr (std::is_same_v<P, PairDpdParams>)
                     // The scalar-amplitude constructor; the multi-component
                     // `a_matrix` one has no wire mirror.
-                    bind(cpu::PairDpd{p.a, p.gamma, p.temperature, p.cutoff,
-                                      p.dt, p.seed});
+                    bind(cpu::PairDpd{p.a, p.gamma, p.temperature, p.cutoff, p.dt, p.seed});
                 else if constexpr (std::is_same_v<P, BondFeneParams>)
                     bind(cpu::BondFene{p.K, p.R0});
                 else if constexpr (std::is_same_v<P, DihedralCharmmParams>)
                     bind(p.weights.empty() && p.lj14.empty()
                              ? cpu::DihedralCharmm{p.K, p.n, p.delta}
-                             : cpu::DihedralCharmm{p.K, p.n, p.delta, p.weights,
-                                                   p.lj14});
+                             : cpu::DihedralCharmm{p.K, p.n, p.delta, p.weights, p.lj14});
                 else if constexpr (std::is_same_v<P, ImproperHarmonicParams>)
                     bind(cpu::ImproperHarmonic{p.K, p.chi0});
                 else if constexpr (std::is_same_v<P, AngleCosineParams>)
@@ -412,7 +416,8 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
                     bind(internal::make_coul_long(p));
                 else if constexpr (std::is_same_v<P, PairLJCutCoulLongParams>)
                     bind(internal::make_pair_lj_cut_coul_long(p));
-                else if constexpr (std::is_same_v<P, KSpacePmeParams>) {
+                else if constexpr (std::is_same_v<P, KSpacePmeParams>)
+                {
 #ifdef ATV_HAS_KSPACE
                     // Move-only (it owns FFT plans): the prvalue goes straight
                     // into the sink, no named local to move from.
@@ -420,13 +425,16 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
 #else
                     throw_kspace_not_built();
 #endif
-                } else if constexpr (std::is_same_v<P, KSpacePppmParams>) {
+                }
+                else if constexpr (std::is_same_v<P, KSpacePppmParams>)
+                {
 #ifdef ATV_HAS_KSPACE
                     bind(p.template component<cpu::KSpacePPPM>());
 #else
                     throw_kspace_not_built();
 #endif
-                } else if constexpr (std::is_same_v<P, VelocityVerletParams>)
+                }
+                else if constexpr (std::is_same_v<P, VelocityVerletParams>)
                     bind(cpu::md::VelocityVerlet{p.dt});
                 else if constexpr (std::is_same_v<P, InitVelocityParams>)
                     bind(cpu::md::InitVelocity{p.temperature, p.seed});
@@ -443,44 +451,49 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
                 else if constexpr (std::is_same_v<P, FixLangevinParams>)
                     bind(ramped_fix_langevin(p, n_steps));
                 else if constexpr (std::is_same_v<P, FixCsvrParams>)
-                    bind(cpu::md::FixCSVR{p.T_start, p.tau, p.dt, p.seed,
-                                          p.types, csvr_bias(p.bias)});
+                    bind(cpu::md::FixCSVR{p.T_start, p.tau, p.dt, p.seed, p.types, csvr_bias(p.bias)});
                 else if constexpr (std::is_same_v<P, NoseHooverNhParams>)
                     bind(ramped_nose_hoover_nh(p, n_steps));
                 else if constexpr (std::is_same_v<P, ParrinelloRahmanNptParams>)
                     // No temperature ramp on PR-NPT — no span to install.
-                    bind(cpu::md::ParrinelloRahmanNPT{p.T_target, p.P_target,
-                                                      p.tau_T, p.tau_P, p.dt});
+                    bind(cpu::md::ParrinelloRahmanNPT{p.T_target, p.P_target, p.tau_T, p.tau_P, p.dt});
                 else if constexpr (std::is_same_v<P, BerendsenBarostatParams>)
-                    bind(cpu::md::Barostat{p.P_target, p.tau_P, p.dt,
-                                           p.bulk_modulus});
-                else if constexpr (std::is_same_v<P, AM1Params>) {
+                    bind(cpu::md::Barostat{p.P_target, p.tau_P, p.dt, p.bulk_modulus});
+                else if constexpr (std::is_same_v<P, AM1Params>)
+                {
 #ifdef ATV_HAS_SEMIEMPIRICAL
                     bind(am1_method(p));
 #else
                     throw_semiempirical_not_built();
 #endif
-                } else if constexpr (std::is_same_v<P, PWParams>) {
+                }
+                else if constexpr (std::is_same_v<P, PWParams>)
+                {
 #ifdef ATV_HAS_PW
                     bind(pw_method(p));
 #else
                     throw_pw_not_built();
 #endif
-                } else if constexpr (std::is_same_v<P, ThermoParams>)
+                }
+                else if constexpr (std::is_same_v<P, ThermoParams>)
                     bind(cpu::Thermo{p.freq});
-                else if constexpr (std::is_same_v<P, XyzRecorderParams>) {
+                else if constexpr (std::is_same_v<P, XyzRecorderParams>)
+                {
 #ifdef ATV_HAS_IO
                     bind(cpu::XyzRecorder{p.filename, p.freq});
 #else
                     throw_io_not_built();
 #endif
-                } else if constexpr (std::is_same_v<P, MrecRecorderParams>) {
+                }
+                else if constexpr (std::is_same_v<P, MrecRecorderParams>)
+                {
 #ifdef ATV_HAS_IO
                     bind(mrec_recorder(p));
 #else
                     throw_mrec_not_built();
 #endif
-                } else
+                }
+                else
                     static_assert(detail::unsupported_component_v<P>);
                 return;
             }
@@ -496,8 +509,7 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
             else if constexpr (std::is_same_v<P, DihedralMultiHarmonicParams>)
                 driver.set_evaluator(cpu::DihedralMultiHarmonic{p.Cn});
             else if constexpr (std::is_same_v<P, PairMorseParams>)
-                driver.set_evaluator(
-                    cpu::PairMorse{p.D, p.alpha, p.r0, p.cutoff});
+                driver.set_evaluator(cpu::PairMorse{p.D, p.alpha, p.r0, p.cutoff});
             else if constexpr (std::is_same_v<P, PairBuckParams>)
                 driver.set_evaluator(cpu::PairBuck{p.A, p.rho, p.C, p.cutoff});
             else if constexpr (std::is_same_v<P, PairBornParams>)
@@ -507,16 +519,13 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
             else if constexpr (std::is_same_v<P, PairWcaParams>)
                 driver.set_evaluator(cpu::PairWCA{p.epsilon, p.sigma});
             else if constexpr (std::is_same_v<P, PairDpdParams>)
-                driver.set_evaluator(cpu::PairDpd{p.a, p.gamma, p.temperature,
-                                                  p.cutoff, p.dt, p.seed});
+                driver.set_evaluator(cpu::PairDpd{p.a, p.gamma, p.temperature, p.cutoff, p.dt, p.seed});
             else if constexpr (std::is_same_v<P, BondFeneParams>)
                 driver.set_evaluator(cpu::BondFene{p.K, p.R0});
             else if constexpr (std::is_same_v<P, DihedralCharmmParams>)
-                driver.set_evaluator(
-                    p.weights.empty() && p.lj14.empty()
-                        ? cpu::DihedralCharmm{p.K, p.n, p.delta}
-                        : cpu::DihedralCharmm{p.K, p.n, p.delta, p.weights,
-                                              p.lj14});
+                driver.set_evaluator(p.weights.empty() && p.lj14.empty()
+                                         ? cpu::DihedralCharmm{p.K, p.n, p.delta}
+                                         : cpu::DihedralCharmm{p.K, p.n, p.delta, p.weights, p.lj14});
             else if constexpr (std::is_same_v<P, ImproperHarmonicParams>)
                 driver.set_evaluator(cpu::ImproperHarmonic{p.K, p.chi0});
             else if constexpr (std::is_same_v<P, AngleCosineParams>)
@@ -531,26 +540,28 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
                 driver.set_evaluator(internal::make_coul_long(p));
             else if constexpr (std::is_same_v<P, PairLJCutCoulLongParams>)
                 driver.set_evaluator(internal::make_pair_lj_cut_coul_long(p));
-            else if constexpr (std::is_same_v<P, KSpacePmeParams>) {
+            else if constexpr (std::is_same_v<P, KSpacePmeParams>)
+            {
 #ifdef ATV_HAS_KSPACE
                 // Move-only (it owns FFT plans): the prvalue goes straight into
                 // the owning setter, no named local to move from.
-                driver.set_evaluator(
-                    cpu::KSpacePME{p.alpha, p.grid_spacing, p.order});
+                driver.set_evaluator(cpu::KSpacePME{p.alpha, p.grid_spacing, p.order});
 #else
                 throw_kspace_not_built();
 #endif
-            } else if constexpr (std::is_same_v<P, KSpacePppmParams>) {
+            }
+            else if constexpr (std::is_same_v<P, KSpacePppmParams>)
+            {
 #ifdef ATV_HAS_KSPACE
                 driver.set_evaluator(p.template component<cpu::KSpacePPPM>());
 #else
                 throw_kspace_not_built();
 #endif
-            } else if constexpr (std::is_same_v<P, VelocityVerletParams>)
+            }
+            else if constexpr (std::is_same_v<P, VelocityVerletParams>)
                 driver.set_integrator(cpu::md::VelocityVerlet{p.dt});
             else if constexpr (std::is_same_v<P, InitVelocityParams>)
-                driver.set_observer(
-                    cpu::md::InitVelocity{p.temperature, p.seed});
+                driver.set_observer(cpu::md::InitVelocity{p.temperature, p.seed});
             else if constexpr (std::is_same_v<P, ZeroMomentumParams>)
                 driver.set_observer(cpu::md::ZeroMomentum{p.every});
             else if constexpr (std::is_same_v<P, FixShakeParams>)
@@ -560,50 +571,53 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
             else if constexpr (std::is_same_v<P, FixLincsParams>)
                 driver.set_observer(p.template component<cpu::md::FixLincs>());
             else if constexpr (std::is_same_v<P, NoseHooverParams>)
-                driver.set_thermostat(
-                    cpu::md::NoseHoover{p.T_start, p.tau_T, p.dt});
+                driver.set_thermostat(cpu::md::NoseHoover{p.T_start, p.tau_T, p.dt});
             else if constexpr (std::is_same_v<P, FixLangevinParams>)
                 driver.set_thermostat(ramped_fix_langevin(p, n_steps));
             else if constexpr (std::is_same_v<P, FixCsvrParams>)
-                driver.set_thermostat(cpu::md::FixCSVR{p.T_start, p.tau, p.dt,
-                                                       p.seed, p.types,
-                                                       csvr_bias(p.bias)});
+                driver.set_thermostat(cpu::md::FixCSVR{p.T_start, p.tau, p.dt, p.seed, p.types, csvr_bias(p.bias)});
             else if constexpr (std::is_same_v<P, NoseHooverNhParams>)
                 driver.set_integrator(ramped_nose_hoover_nh(p, n_steps));
             else if constexpr (std::is_same_v<P, ParrinelloRahmanNptParams>)
                 // No temperature ramp on PR-NPT — no span to install.
-                driver.set_integrator(cpu::md::ParrinelloRahmanNPT{
-                    p.T_target, p.P_target, p.tau_T, p.tau_P, p.dt});
+                driver.set_integrator(cpu::md::ParrinelloRahmanNPT{p.T_target, p.P_target, p.tau_T, p.tau_P, p.dt});
             else if constexpr (std::is_same_v<P, BerendsenBarostatParams>)
-                driver.set_barostat(cpu::md::Barostat{p.P_target, p.tau_P, p.dt,
-                                                      p.bulk_modulus});
-            else if constexpr (std::is_same_v<P, AM1Params>) {
+                driver.set_barostat(cpu::md::Barostat{p.P_target, p.tau_P, p.dt, p.bulk_modulus});
+            else if constexpr (std::is_same_v<P, AM1Params>)
+            {
 #ifdef ATV_HAS_SEMIEMPIRICAL
                 driver.set_evaluator(am1_method(p));
 #else
                 throw_semiempirical_not_built();
 #endif
-            } else if constexpr (std::is_same_v<P, PWParams>) {
+            }
+            else if constexpr (std::is_same_v<P, PWParams>)
+            {
 #ifdef ATV_HAS_PW
                 driver.set_evaluator(pw_method(p));
 #else
                 throw_pw_not_built();
 #endif
-            } else if constexpr (std::is_same_v<P, ThermoParams>)
+            }
+            else if constexpr (std::is_same_v<P, ThermoParams>)
                 driver.set_thermo(p.freq);
-            else if constexpr (std::is_same_v<P, XyzRecorderParams>) {
+            else if constexpr (std::is_same_v<P, XyzRecorderParams>)
+            {
 #ifdef ATV_HAS_IO
                 driver.set_record(cpu::XyzRecorder{p.filename, p.freq});
 #else
                 throw_io_not_built();
 #endif
-            } else if constexpr (std::is_same_v<P, MrecRecorderParams>) {
+            }
+            else if constexpr (std::is_same_v<P, MrecRecorderParams>)
+            {
 #ifdef ATV_HAS_IO
                 driver.set_record(mrec_recorder(p));
 #else
                 throw_mrec_not_built();
 #endif
-            } else
+            }
+            else
                 static_assert(detail::unsupported_component_v<P>);
         },
         entry.params);
@@ -619,15 +633,15 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
 ///
 /// @param driver Target minimizer driver.
 /// @param entry  Typed params + optional explicit phase binding.
-void register_minimize_entry(minimizer::Minimize& driver,
-                             const MinimizeComponentEntry& entry) {
+void register_minimize_entry(minimizer::Minimize& driver, const MinimizeComponentEntry& entry)
+{
     std::visit(
         [&](const auto& p) {
             using P = std::decay_t<decltype(p)>;
-            if (entry.binding) {
+            if (entry.binding)
+            {
                 auto bind = [&](auto component) {
-                    driver.on(entry.binding->phase)
-                        .add(std::move(component), entry.binding->order);
+                    driver.on(entry.binding->phase).add(std::move(component), entry.binding->order);
                 };
                 if constexpr (std::is_same_v<P, PairLJCutParams>)
                     bind(internal::make_pair_lj_cut(p));
@@ -641,8 +655,7 @@ void register_minimize_entry(minimizer::Minimize& driver,
                     bind(internal::tuned_fire(p));
                 else if constexpr (std::is_same_v<P, IsotropicCellRelaxParams>)
                     bind(internal::tuned_isotropic_cell_relax(p));
-                else if constexpr (std::is_same_v<P,
-                                                  AnisotropicCellRelaxParams>)
+                else if constexpr (std::is_same_v<P, AnisotropicCellRelaxParams>)
                     bind(internal::tuned_anisotropic_cell_relax(p));
                 else if constexpr (std::is_same_v<P, TriclinicCellRelaxParams>)
                     bind(internal::tuned_triclinic_cell_relax(p));
@@ -657,8 +670,7 @@ void register_minimize_entry(minimizer::Minimize& driver,
             else if constexpr (std::is_same_v<P, NeighborListParams>)
                 driver.set_neighbor(cpu::md::NeighborList<>{p.cutoff, p.skin});
             else if constexpr (std::is_same_v<P, LBFGSParams>)
-                driver.set_optimizer(
-                    cpu::minimizer::LBFGS{p.memory, p.alpha0, p.max_ls});
+                driver.set_optimizer(cpu::minimizer::LBFGS{p.memory, p.alpha0, p.max_ls});
             else if constexpr (std::is_same_v<P, CGParams>)
                 driver.set_optimizer(cpu::minimizer::CG{p.alpha0});
             else if constexpr (std::is_same_v<P, FIREParams>)
@@ -680,8 +692,10 @@ void register_minimize_entry(minimizer::Minimize& driver,
 
 } // namespace
 
-TaskMaterializer::TaskMaterializer(const TaskSpec& spec) : kind_(spec.kind()) {
-    if (kind_ == TaskKind::MD) {
+TaskMaterializer::TaskMaterializer(const TaskSpec& spec) : kind_(spec.kind())
+{
+    if (kind_ == TaskKind::MD)
+    {
 #ifdef ATV_HAS_MD
         const auto& task = spec.md();
         budget_ = task.n_steps;
@@ -697,7 +711,8 @@ TaskMaterializer::TaskMaterializer(const TaskSpec& spec) : kind_(spec.kind()) {
 #endif
     }
 
-    if (kind_ == TaskKind::SinglePoint) {
+    if (kind_ == TaskKind::SinglePoint)
+    {
 #ifndef ATV_HAS_EVALUATE
         throw_evaluate_not_built();
 #elif defined(ATV_HAS_SEMIEMPIRICAL)
@@ -706,8 +721,7 @@ TaskMaterializer::TaskMaterializer(const TaskSpec& spec) : kind_(spec.kind()) {
         eval_->set_units(units::style_name(spec.single_point().units));
         eval_->set_serial_on_replica();
         eval_->on(ATV::evaluate::Phase::evaluate)
-            .add(semiempirical::AM1{p.charge, p.multiplicity, p.max_iter,
-                                    p.density_tol, p.energy_tol});
+            .add(semiempirical::AM1{p.charge, p.multiplicity, p.max_iter, p.density_tol, p.energy_tol});
         eval_->build();
         return;
 #else
@@ -732,16 +746,19 @@ TaskMaterializer::TaskMaterializer(const TaskSpec& spec) : kind_(spec.kind()) {
 // The constructor refuses a task kind whose domain is compiled out, so the
 // guarded branches below are the only ones a live materializer can reach.
 
-TaskResult TaskMaterializer::run(cpu::Frame& frame) {
+TaskResult TaskMaterializer::run(cpu::Frame& frame)
+{
     completed_dd_.reset();
 #ifdef ATV_HAS_MD
-    if (kind_ == TaskKind::MD) {
+    if (kind_ == TaskKind::MD)
+    {
         const auto iterations = md_->run(frame, budget_);
         return TaskResult{iterations, md_->converged(), md_->stop_reason()};
     }
 #endif
 #ifdef ATV_HAS_EVALUATE
-    if (kind_ == TaskKind::SinglePoint) {
+    if (kind_ == TaskKind::SinglePoint)
+    {
         eval_->run(frame);
         return TaskResult{1, false, {}};
     }
@@ -750,14 +767,14 @@ TaskResult TaskMaterializer::run(cpu::Frame& frame) {
     auto completed = minimize_->run_detached(frame, budget_);
     const auto iterations = completed.iterations;
     completed_dd_ = std::move(completed.decomposition);
-    return TaskResult{iterations, minimize_->converged(),
-                      minimize_->stop_reason()};
+    return TaskResult{iterations, minimize_->converged(), minimize_->stop_reason()};
 #else
     throw_minimizer_not_built();
 #endif
 }
 
-std::unique_ptr<md::mpi::DomainDecomposition> TaskMaterializer::release_dd() {
+std::unique_ptr<md::mpi::DomainDecomposition> TaskMaterializer::release_dd()
+{
 #ifdef ATV_HAS_MD
     if (kind_ == TaskKind::MD)
         return md_->release_dd();
@@ -767,7 +784,8 @@ std::unique_ptr<md::mpi::DomainDecomposition> TaskMaterializer::release_dd() {
     return nullptr;
 }
 
-const Plan<cpu::Component>& TaskMaterializer::plan() const {
+const Plan<cpu::Component>& TaskMaterializer::plan() const
+{
 #ifdef ATV_HAS_MD
     if (kind_ == TaskKind::MD)
         return md_->plan();

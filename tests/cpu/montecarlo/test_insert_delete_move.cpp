@@ -20,18 +20,16 @@ using namespace ATV;
 using Verb = cpu::mc::Transaction::Verb;
 using atv_test::montecarlo::MoverHarness;
 
-TEST(InsertDeleteMove, ConstructorRejectsInvalidArguments) {
-    EXPECT_THROW((cpu::mc::InsertDeleteMove{0, 18, 1.0}),
-                 std::invalid_argument);
-    EXPECT_THROW((cpu::mc::InsertDeleteMove{1, 18, 0.0}),
-                 std::invalid_argument);
-    EXPECT_THROW((cpu::mc::InsertDeleteMove{1, 119, 1.0}),
-                 std::invalid_argument);
-    EXPECT_THROW((cpu::mc::InsertDeleteMove{1, -1, 1.0}),
-                 std::invalid_argument);
+TEST(InsertDeleteMove, ConstructorRejectsInvalidArguments)
+{
+    EXPECT_THROW((cpu::mc::InsertDeleteMove{0, 18, 1.0}), std::invalid_argument);
+    EXPECT_THROW((cpu::mc::InsertDeleteMove{1, 18, 0.0}), std::invalid_argument);
+    EXPECT_THROW((cpu::mc::InsertDeleteMove{1, 119, 1.0}), std::invalid_argument);
+    EXPECT_THROW((cpu::mc::InsertDeleteMove{1, -1, 1.0}), std::invalid_argument);
 }
 
-TEST(InsertDeleteMove, LaunchRejectsMixedOrBondedFrameBeforeMutation) {
+TEST(InsertDeleteMove, LaunchRejectsMixedOrBondedFrameBeforeMutation)
+{
     MoverHarness h{3};
     cpu::mc::InsertDeleteMove mover{1, 18, 39.948};
     h.frame.span(kAtom_type)[1] = 2;
@@ -45,14 +43,17 @@ TEST(InsertDeleteMove, LaunchRejectsMixedOrBondedFrameBeforeMutation) {
     EXPECT_EQ(h.frame.nlocal(), 3);
 }
 
-TEST(InsertDeleteMove, LaunchInsertionAppendsZeroedRowInsideCell) {
+TEST(InsertDeleteMove, LaunchInsertionAppendsZeroedRowInsideCell)
+{
     MoverHarness h{3};
     cpu::mc::InsertDeleteMove mv{1, 18, 39.948};
     // Drive until an insertion happens (coin is 50/50).
-    while (true) {
+    while (true)
+    {
         const int n_before = h.frame.nlocal();
         mv.launch(h.launch());
-        if (h.txn.verb == Verb::Insert) {
+        if (h.txn.verb == Verb::Insert)
+        {
             const int slot = n_before;
             ASSERT_EQ(h.frame.nlocal(), n_before + 1);
             EXPECT_GE(h.frame.span(kAtom_x)[slot], 0.0);
@@ -73,14 +74,17 @@ TEST(InsertDeleteMove, LaunchInsertionAppendsZeroedRowInsideCell) {
     }
 }
 
-TEST(InsertDeleteMove, LaunchInsertionStampsOnlyIdentityColumnsFrameCarries) {
+TEST(InsertDeleteMove, LaunchInsertionStampsOnlyIdentityColumnsFrameCarries)
+{
     MoverHarness h{3};
     h.frame.block("atoms").erase(kAtom_atomic_number.key);
     cpu::mc::InsertDeleteMove mv{1, 18, 39.948};
-    while (true) {
+    while (true)
+    {
         const int n_before = h.frame.nlocal();
         mv.launch(h.launch());
-        if (h.txn.verb == Verb::Insert) {
+        if (h.txn.verb == Verb::Insert)
+        {
             EXPECT_EQ(h.frame.span(kAtom_type)[n_before], 1);
             EXPECT_FALSE(h.frame.has("atoms", "atomic_number"));
             break;
@@ -89,23 +93,23 @@ TEST(InsertDeleteMove, LaunchInsertionStampsOnlyIdentityColumnsFrameCarries) {
     }
 }
 
-TEST(InsertDeleteMove, LaunchDeletionCompactsAndRollbackResurrects) {
+TEST(InsertDeleteMove, LaunchDeletionCompactsAndRollbackResurrects)
+{
     MoverHarness h{4};
     const cpu::Frame before = h.frame;
     cpu::mc::InsertDeleteMove mv{1, 18, 39.948};
-    while (true) {
+    while (true)
+    {
         mv.launch(h.launch());
-        if (h.txn.verb == Verb::Delete) {
+        if (h.txn.verb == Verb::Delete)
+        {
             EXPECT_EQ(h.frame.nlocal(), 3);
             h.txn.rollback(h.frame);
             ASSERT_EQ(h.frame.nlocal(), 4);
-            for (int i = 0; i < 4; ++i) {
-                EXPECT_EQ(h.frame.span(ATV::kAtom_x)[i],
-                          before.span(ATV::kAtom_x)[i])
-                    << i;
-                EXPECT_EQ(h.frame.span(ATV::kAtom_tag)[i],
-                          before.span(ATV::kAtom_tag)[i])
-                    << i;
+            for (int i = 0; i < 4; ++i)
+            {
+                EXPECT_EQ(h.frame.span(ATV::kAtom_x)[i], before.span(ATV::kAtom_x)[i]) << i;
+                EXPECT_EQ(h.frame.span(ATV::kAtom_tag)[i], before.span(ATV::kAtom_tag)[i]) << i;
             }
             break;
         }
@@ -113,7 +117,8 @@ TEST(InsertDeleteMove, LaunchDeletionCompactsAndRollbackResurrects) {
     }
 }
 
-TEST(InsertDeleteMove, LaunchDeletionRollbackSurvivesGhostSlotOverwrite) {
+TEST(InsertDeleteMove, LaunchDeletionRollbackSurvivesGhostSlotOverwrite)
+{
     // Once nlocal drops, the compaction survivor's end row is the first ghost
     // slot, and the trial's borders write a periodic image into it. Rollback
     // must not rely on that row still holding the survivor.
@@ -121,22 +126,21 @@ TEST(InsertDeleteMove, LaunchDeletionRollbackSurvivesGhostSlotOverwrite) {
     const cpu::Frame before = h.frame;
     cpu::mc::InsertDeleteMove mv{1, 18, 39.948};
     int deletions = 0;
-    while (deletions < 24) {
+    while (deletions < 24)
+    {
         mv.launch(h.launch());
-        if (h.txn.verb == Verb::Delete) {
+        if (h.txn.verb == Verb::Delete)
+        {
             ++deletions;
             const int freed = h.frame.nlocal();
             h.frame.span(ATV::kAtom_x)[freed] = -999.0; // a ghost image lands
             h.frame.span(ATV::kAtom_tag)[freed] = 77;
             h.txn.rollback(h.frame);
             ASSERT_EQ(h.frame.nlocal(), 4);
-            for (int i = 0; i < 4; ++i) {
-                EXPECT_EQ(h.frame.span(ATV::kAtom_x)[i],
-                          before.span(ATV::kAtom_x)[i])
-                    << i;
-                EXPECT_EQ(h.frame.span(ATV::kAtom_tag)[i],
-                          before.span(ATV::kAtom_tag)[i])
-                    << i;
+            for (int i = 0; i < 4; ++i)
+            {
+                EXPECT_EQ(h.frame.span(ATV::kAtom_x)[i], before.span(ATV::kAtom_x)[i]) << i;
+                EXPECT_EQ(h.frame.span(ATV::kAtom_tag)[i], before.span(ATV::kAtom_tag)[i]) << i;
             }
             continue;
         }
@@ -144,11 +148,13 @@ TEST(InsertDeleteMove, LaunchDeletionRollbackSurvivesGhostSlotOverwrite) {
     }
 }
 
-TEST(InsertDeleteMove, LaunchDeletionFromEmptyFrameProposesNothing) {
+TEST(InsertDeleteMove, LaunchDeletionFromEmptyFrameProposesNothing)
+{
     MoverHarness h{0};
     cpu::mc::InsertDeleteMove mv{1, 18, 39.948};
     int none_seen = 0;
-    for (int k = 0; k < 40; ++k) {
+    for (int k = 0; k < 40; ++k)
+    {
         mv.launch(h.launch());
         if (h.txn.verb == Verb::None)
             ++none_seen; // the N = 0 deletion branch

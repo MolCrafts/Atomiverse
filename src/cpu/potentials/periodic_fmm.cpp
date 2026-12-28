@@ -6,8 +6,10 @@
 #include <utility>
 #include <xsimd/xsimd.hpp>
 
-namespace ATV::cpu {
-namespace {
+namespace ATV::cpu
+{
+namespace
+{
 using C = std::complex<double>;
 using Point = std::array<double, 3>;
 using ATV::longrange::solid_index;
@@ -17,16 +19,20 @@ constexpr int a[] = {0, 1, 2, 0, 0, 1}, b[] = {0, 1, 2, 1, 2, 2};
 double sign(int m) { return m % 2 ? -1. : 1.; }
 
 // All factorial-scaled regular harmonics in one triangular recurrence.
-void regular(int p, Point r, C* out) {
+void regular(int p, Point r, C* out)
+{
     const C xy(r[0], r[1]);
     double rr = std::norm(xy) + r[2] * r[2];
     out[0] = 1;
-    for (int n = 1; n <= p; ++n) {
-        for (int m = 0; m <= n; ++m) {
+    for (int n = 1; n <= p; ++n)
+    {
+        for (int m = 0; m <= n; ++m)
+        {
             C v;
             if (m == n)
                 v = xy * out[solid_index(n - 1, m - 1)] / (2. * n);
-            else {
+            else
+            {
                 v = (2 * n - 1) * r[2] * out[solid_index(n - 1, m)];
                 if (m < n - 1)
                     v -= rr * out[solid_index(n - 2, m)];
@@ -39,18 +45,18 @@ void regular(int p, Point r, C* out) {
     }
 }
 
-std::array<C, 3> gradient(const C* r, int n, int m) {
-    auto get = [&](int k) {
-        return std::abs(k) < n ? r[solid_index(n - 1, k)] : C{};
-    };
-    return {.5 * (get(m - 1) - get(m + 1)),
-            C(0, .5) * (get(m - 1) + get(m + 1)), get(m)};
+std::array<C, 3> gradient(const C* r, int n, int m)
+{
+    auto get = [&](int k) { return std::abs(k) < n ? r[solid_index(n - 1, k)] : C{}; };
+    return {.5 * (get(m - 1) - get(m + 1)), C(0, .5) * (get(m - 1) + get(m + 1)), get(m)};
 }
 
 // Lower regularized gamma via its positive series when Q-1 loses digits.
-double lower(double s, double x) {
+double lower(double s, double x)
+{
     double term = 1, sum = 1;
-    for (int i = 1; term > 1e-17 * sum; ++i) {
+    for (int i = 1; term > 1e-17 * sum; ++i)
+    {
         term *= x / (s + i);
         sum += term;
     }
@@ -59,17 +65,15 @@ double lower(double s, double x) {
 } // namespace
 
 PeriodicFMM::PeriodicFMM(int order, int shells, Point special, int capacity)
-    : p_(order), shells_(shells), capacity_(capacity) {
+    : p_(order), shells_(shells), capacity_(capacity)
+{
     if (capacity < 1)
-        throw std::invalid_argument(
-            "PeriodicFMM: positive leaf capacity required");
+        throw std::invalid_argument("PeriodicFMM: positive leaf capacity required");
     if (p_ < 8 || p_ > 36 || shells_ < 2 || shells_ > 6)
-        throw std::invalid_argument(
-            "PeriodicFMM: use order 8..36 and shells 2..6");
+        throw std::invalid_argument("PeriodicFMM: use order 8..36 and shells 2..6");
     for (double s : special)
         if (!std::isfinite(s))
-            throw std::invalid_argument(
-                "PeriodicFMM: provide finite special scales");
+            throw std::invalid_argument("PeriodicFMM: provide finite special scales");
     special_.s12 = special[0];
     special_.s13 = special[1];
     special_.s14 = special[2];
@@ -77,22 +81,23 @@ PeriodicFMM::PeriodicFMM(int order, int shells, Point special, int capacity)
 
 // Radix-two butterflies across leaf boxes, with all harmonic channels
 // contiguous. The same ordering applies to seven-channel strain panels.
-void PeriodicFMM::transform(C* data, int width, bool inverse) const {
+void PeriodicFMM::transform(C* data, int width, bool inverse) const
+{
     const int g = grid_;
     if (g == 1)
         return;
-    for (int stride : {1, g, g * g}) {
+    for (int stride : {1, g, g * g})
+    {
 #ifdef _OPENMP
 #pragma omp parallel for
 #endif
-        for (int row = 0; row < g * g; ++row) {
+        for (int row = 0; row < g * g; ++row)
+        {
             auto at = [&](int i) {
-                return data
-                       + size_t((row / stride) * stride * g + row % stride
-                                + i * stride)
-                             * width;
+                return data + size_t((row / stride) * stride * g + row % stride + i * stride) * width;
             };
-            for (int i = 1, j = 0; i < g; ++i) {
+            for (int i = 1, j = 0; i < g; ++i)
+            {
                 int bit = g / 2;
                 for (; j & bit; bit /= 2)
                     j ^= bit;
@@ -102,13 +107,15 @@ void PeriodicFMM::transform(C* data, int width, bool inverse) const {
             }
             for (int half = 1; half < g; half *= 2)
                 for (int i = 0; i < g; i += 2 * half)
-                    for (int j = 0; j < half; ++j) {
+                    for (int j = 0; j < half; ++j)
+                    {
                         C w = roots_[j * (g / (2 * half))];
                         if (inverse)
                             w = std::conj(w);
                         C* left = at(i + j);
                         C* right = at(i + j + half);
-                        for (int k = 0; k < width; ++k) {
+                        for (int k = 0; k < width; ++k)
+                        {
                             C z = right[k] * w;
                             right[k] = left[k] - z;
                             left[k] += z;
@@ -118,43 +125,42 @@ void PeriodicFMM::transform(C* data, int width, bool inverse) const {
     }
 }
 
-void PeriodicFMM::build(const BuildContext& ctx) {
+void PeriodicFMM::build(const BuildContext& ctx)
+{
     const auto& f = ctx.frame;
     count_ = f.nlocal();
     if (ctx.runtime.mpi_size != 1 || !f.box.is_orthorhombic() || count_ < 1)
-        throw std::invalid_argument(
-            "PeriodicFMM: use one rank and a nonempty orthorhombic cell");
-    for (int d = 0; d < 3; ++d) {
+        throw std::invalid_argument("PeriodicFMM: use one rank and a nonempty orthorhombic cell");
+    for (int d = 0; d < 3; ++d)
+    {
         box_[d] = f.box.cell()(d, d);
         if (!f.box.periodic()[d] || !(box_[d] > 0) || !std::isfinite(box_[d]))
-            throw std::invalid_argument(
-                "PeriodicFMM: set three finite periodic lengths");
+            throw std::invalid_argument("PeriodicFMM: set three finite periodic lengths");
     }
     const double length = *std::min_element(box_.begin(), box_.end());
     if (*std::max_element(box_.begin(), box_.end()) > 1.5 * length)
-        throw std::invalid_argument(
-            "PeriodicFMM: aspect ratio must be at most 1.5");
-    if (special_.active() && f.has_bonded()) {
+        throw std::invalid_argument("PeriodicFMM: aspect ratio must be at most 1.5");
+    if (special_.active() && f.has_bonded())
+    {
         const auto bonds = f.span(kAtom_num_bond);
         const auto counts = f.span(kAtom_nspecial);
         for (int i = 0; i < count_; ++i)
             if (bonds[i] && !counts(i, 0))
-                throw std::invalid_argument(
-                    "PeriodicFMM: call Frame::build_special_list() after "
-                    "adding bonds");
+                throw std::invalid_argument("PeriodicFMM: call Frame::build_special_list() after "
+                                            "adding bonds");
     }
     special_.rebuild(f, count_);
     if (special_.active() && special_.tag_to_owner.size() != size_t(count_))
         throw std::invalid_argument("PeriodicFMM: provide unique tags");
-    if (special_.active()) {
+    if (special_.active())
+    {
         const TagInt* tags = std::as_const(f).span(kAtom_tag);
         tags_.assign(tags, tags + count_);
         for (int i = 0; i < count_; ++i)
-            for (auto [partner, scale] : special_.by_owner[i]) {
-                if (!special_.tag_to_owner.contains(partner)
-                    || special_.scale(partner, tags[i]) != scale)
-                    throw std::invalid_argument(
-                        "PeriodicFMM: provide symmetric owned special pairs");
+            for (auto [partner, scale] : special_.by_owner[i])
+            {
+                if (!special_.tag_to_owner.contains(partner) || special_.scale(partner, tags[i]) != scale)
+                    throw std::invalid_argument("PeriodicFMM: provide symmetric owned special pairs");
             }
     }
     x_.resize(count_);
@@ -165,10 +171,8 @@ void PeriodicFMM::build(const BuildContext& ctx) {
     grid_ = 1;
     while (1LL * capacity_ * grid_ * grid_ * grid_ < count_)
         grid_ *= 2;
-    if (1LL * grid_ * grid_ * grid_ * solid_ncoef(p_)
-        > std::numeric_limits<int>::max())
-        throw std::length_error(
-            "PeriodicFMM: increase leaf_capacity to reduce grid storage");
+    if (1LL * grid_ * grid_ * grid_ * solid_ncoef(p_) > std::numeric_limits<int>::max())
+        throw std::length_error("PeriodicFMM: increase leaf_capacity to reduce grid storage");
     const int g = grid_, cells = g * g * g;
     roots_.resize(g);
     for (int j = 0; j < g; ++j)
@@ -182,73 +186,71 @@ void PeriodicFMM::build(const BuildContext& ctx) {
     local_.resize(size_t(cells) * size);
     moments_.resize(local_.size());
     basis_.resize(local_.size());
-    const double alpha = 1.6,
-                 vol = box_[0] * box_[1] * box_[2] / (length * length * length);
+    const double alpha = 1.6, vol = box_[0] * box_[1] * box_[2] / (length * length * length);
 #ifdef _OPENMP
 #pragma omp parallel for
 #endif
-    for (int cell = 0; cell < cells; ++cell) {
+    for (int cell = 0; cell < cells; ++cell)
+    {
         C* basis = basis_.data() + cell * size;
         C* kernel = lattice_.data() + size_t(cell) * 7 * size;
         const int shift[] = {cell % g, (cell / g) % g, cell / (g * g)};
         // Central self limit and zero-mean constant. The latter cancels
         // in a neutral system. Keep its strain derivative for completeness.
-        kernel[0] = -pi / (alpha * alpha * vol)
-                    - (cell == 0 ? 2 * alpha / std::sqrt(pi) : 0);
+        kernel[0] = -pi / (alpha * alpha * vol) - (cell == 0 ? 2 * alpha / std::sqrt(pi) : 0);
         for (int h = 0; h < 3; ++h)
             kernel[1 + h] = pi / (alpha * alpha * vol);
-        for (bool reciprocal : {false, true}) {
+        for (bool reciprocal : {false, true})
+        {
             const int limit = reciprocal ? 9 : std::max(shells_, 6);
             for (int i = -limit; i <= limit; ++i)
                 for (int j = -limit; j <= limit; ++j)
-                    for (int k = -limit; k <= limit; ++k) {
+                    for (int k = -limit; k <= limit; ++k)
+                    {
                         Point r{double(i), double(j), double(k)};
                         double rr = 0, phase = 0;
                         bool near = true;
-                        for (int d = 0; d < 3; ++d) {
+                        for (int d = 0; d < 3; ++d)
+                        {
                             phase += 2 * pi * r[d] * shift[d] / g;
-                            near = near
-                                   && std::abs(r[d] * g + shift[d]) <= shells_;
+                            near = near && std::abs(r[d] * g + shift[d]) <= shells_;
                             r[d] = reciprocal ? r[d] * 2 * pi * length / box_[d]
-                                              : (r[d] + double(shift[d]) / g)
-                                                    * box_[d] / length;
+                                              : (r[d] + double(shift[d]) / g) * box_[d] / length;
                             rr += r[d] * r[d];
                         }
                         if (rr == 0)
                             continue;
-                        double x = reciprocal ? rr / (4 * alpha * alpha)
-                                              : alpha * alpha * rr;
+                        double x = reciprocal ? rr / (4 * alpha * alpha) : alpha * alpha * rr;
                         if (x > 90 && (reciprocal || !near))
                             continue;
                         regular(p_, r, basis);
-                        const double trig[] = {std::cos(phase),
-                                               std::sin(phase)};
+                        const double trig[] = {std::cos(phase), std::sin(phase)};
                         double odd = 1;
-                        for (int n = 0; n <= p_; ++n) {
+                        for (int n = 0; n <= p_; ++n)
+                        {
                             if (n)
                                 odd *= 2 * n - 1;
                             double w, dw;
-                            if (reciprocal) {
-                                w = trig[n % 2] * sign(n / 2) * 4 * pi
-                                    * std::exp(-x) / (vol * rr * odd);
+                            if (reciprocal)
+                            {
+                                w = trig[n % 2] * sign(n / 2) * 4 * pi * std::exp(-x) / (vol * rr * odd);
                                 dw = -2 * (1 + x) * w / rr;
-                            } else {
+                            }
+                            else
+                            {
                                 double s = n + .5, inv = std::pow(rr, -s);
-                                double q = std::erfc(std::sqrt(x)),
-                                       term =
-                                           2 * std::sqrt(x / pi) * std::exp(-x);
-                                for (int l = 0; l < n; ++l) {
+                                double q = std::erfc(std::sqrt(x)), term = 2 * std::sqrt(x / pi) * std::exp(-x);
+                                for (int l = 0; l < n; ++l)
+                                {
                                     q += term;
                                     term *= x / (l + 1.5);
                                 }
-                                w = inv
-                                    * (!near ? q
-                                             : (x < s ? -lower(s, x) : q - 1));
+                                w = inv * (!near ? q : (x < s ? -lower(s, x) : q - 1));
                                 dw = -2 * s * (w + inv * term) / rr;
                             }
-                            double factorial =
-                                std::tgamma(n + 1) * std::tgamma(n + 1);
-                            for (int m = 0; m <= n; ++m) {
+                            double factorial = std::tgamma(n + 1) * std::tgamma(n + 1);
+                            for (int m = 0; m <= n; ++m)
+                            {
                                 if (m)
                                     factorial *= double(n + m) / (n - m + 1);
                                 int index = solid_index(n, m);
@@ -256,16 +258,11 @@ void PeriodicFMM::build(const BuildContext& ctx) {
                                 auto grad = gradient(basis, n, m);
                                 auto entry = kernel + 7 * index;
                                 entry[0] += w * v;
-                                for (int h = 0; h < 6; ++h) {
-                                    int u = reciprocal ? a[h] : b[h],
-                                        t = reciprocal ? b[h] : a[h];
-                                    C derivative = (w * factorial * grad[u]
-                                                    + dw * r[u] * v)
-                                                   * r[t];
-                                    entry[h + 1] +=
-                                        reciprocal ? -derivative
-                                                         - (h < 3 ? w * v : C{})
-                                                   : derivative;
+                                for (int h = 0; h < 6; ++h)
+                                {
+                                    int u = reciprocal ? a[h] : b[h], t = reciprocal ? b[h] : a[h];
+                                    C derivative = (w * factorial * grad[u] + dw * r[u] * v) * r[t];
+                                    entry[h + 1] += reciprocal ? -derivative - (h < 3 ? w * v : C{}) : derivative;
                                 }
                             }
                         }
@@ -274,48 +271,47 @@ void PeriodicFMM::build(const BuildContext& ctx) {
         for (int n = 1; n <= p_; ++n)
             for (int m = 1; m <= n; ++m)
                 for (int h = 0; h < 7; ++h)
-                    kernel[7 * solid_index(n, -m) + h] =
-                        sign(m) * std::conj(kernel[7 * solid_index(n, m) + h]);
+                    kernel[7 * solid_index(n, -m) + h] = sign(m) * std::conj(kernel[7 * solid_index(n, m) + h]);
     }
     // Source minus target offsets require the positive-sign transform.
     transform(lattice_.data(), 7 * size, true);
 }
 
-void PeriodicFMM::launch(const LaunchContext& ctx) {
+void PeriodicFMM::launch(const LaunchContext& ctx)
+{
     auto& f = ctx.frame;
     if (f.nlocal() != count_ || !f.box.is_orthorhombic())
-        throw std::runtime_error(
-            "PeriodicFMM: rebuild after cell or count change");
+        throw std::runtime_error("PeriodicFMM: rebuild after cell or count change");
     const double length = *std::min_element(box_.begin(), box_.end());
     Point side{}, dipole{};
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         if (f.box.cell()(d, d) != box_[d] || !f.box.periodic()[d])
             throw std::runtime_error("PeriodicFMM: rebuild after cell change");
         side[d] = box_[d] / length;
     }
     const double ke = ctx.runtime.units.coulomb_constant() / length;
     const StorageReal* q = std::as_const(f).span(kAtom_charge);
-    const StorageReal* xyz[] = {f.span(kAtom_x), f.span(kAtom_y),
-                                f.span(kAtom_z)};
+    const StorageReal* xyz[] = {f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z)};
     const int g = grid_, cells = g * g * g, size = solid_ncoef(p_);
     std::fill(start_.begin(), start_.end(), 0);
     double charge = 0, correction = 0, norm = 0;
     std::fill(moments_.begin(), moments_.end(), C{});
-    for (int i = 0; i < count_; ++i) {
+    for (int i = 0; i < count_; ++i)
+    {
         // Neumaier compensation preserves cancellation across groups of like charges.
         const double qi = q[i];
         const double next = charge + qi;
-        correction += std::abs(charge) >= std::abs(qi) ? (charge - next) + qi
-                                                       : (qi - next) + charge;
+        correction += std::abs(charge) >= std::abs(qi) ? (charge - next) + qi : (qi - next) + charge;
         charge = next;
         norm += std::abs(qi);
         Point r{};
         int bin = 0, stride = 1;
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             double s = xyz[d][i] / box_[d];
             if (!std::isfinite(s))
-                throw std::invalid_argument(
-                    "PeriodicFMM: provide finite positions");
+                throw std::invalid_argument("PeriodicFMM: provide finite positions");
             r[d] = (s - std::floor(s) - .5) * side[d];
             int idx = std::min(g - 1, int((s - std::floor(s)) * g));
             bin += stride * idx;
@@ -327,11 +323,11 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
         ++start_[bin];
     }
     if (!std::isfinite(norm) || std::abs(charge + correction) > 1e-13 * norm)
-        throw std::invalid_argument(
-            "PeriodicFMM: provide finite neutral charges");
+        throw std::invalid_argument("PeriodicFMM: provide finite neutral charges");
     for (int h = 1; h <= cells; ++h)
         start_[h] += start_[h - 1];
-    for (int i = count_ - 1; i >= 0; --i) {
+    for (int i = count_ - 1; i >= 0; --i)
+    {
         int row = --start_[bin_[i]];
         rows_[row] = i;
         charges_[row] = q[i];
@@ -343,15 +339,16 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
 #ifdef _OPENMP
 #pragma omp parallel for
 #endif
-    for (int cell = 0; cell < cells; ++cell) {
+    for (int cell = 0; cell < cells; ++cell)
+    {
         C* basis = basis_.data() + size * cell;
         C* moment = moments_.data() + size * cell;
-        for (int row = start_[cell]; row < start_[cell + 1]; ++row) {
+        for (int row = start_[cell]; row < start_[cell + 1]; ++row)
+        {
             regular(p_, offsets_[rows_[row]], basis);
             for (int n = 0; n <= p_; ++n)
                 for (int m = -n; m <= n; ++m)
-                    moment[solid_index(n, m)] +=
-                        charges_[row] * basis[solid_index(n, -m)];
+                    moment[solid_index(n, m)] += charges_[row] * basis[solid_index(n, -m)];
         }
     }
     transform(moments_.data(), size, false);
@@ -359,15 +356,18 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
 #ifdef _OPENMP
 #pragma omp parallel for reduction(+ : energy, w[ : 6])
 #endif
-    for (int cell = 0; cell < cells; ++cell) {
+    for (int cell = 0; cell < cells; ++cell)
+    {
         const C* moment = moments_.data() + size * cell;
         const C* kernel = lattice_.data() + size_t(cell) * size * 7;
         C* local = local_.data() + size * cell;
         for (int j = 0; j <= p_; ++j)
-            for (int k = -j; k <= j; ++k) {
+            for (int k = -j; k <= j; ++k)
+            {
                 C l{}, strain[6] = {};
                 for (int n = 0; n + j <= p_; ++n)
-                    for (int m = -n; m <= n; ++m) {
+                    for (int m = -n; m <= n; ++m)
+                    {
                         const C* entry = kernel + 7 * solid_index(n + j, m - k);
                         C factor = sign(n + m + k) * moment[solid_index(n, m)];
                         l += factor * entry[0];
@@ -376,9 +376,7 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
                                 strain[h] += factor * entry[1 + h];
                     }
                 local[solid_index(j, k)] = l / double(cells);
-                C weight = .5 * ke * sign(k)
-                           * std::conj(moment[solid_index(j, k)])
-                           / double(cells);
+                C weight = .5 * ke * sign(k) * std::conj(moment[solid_index(j, k)]) / double(cells);
                 energy += std::real(weight * l);
                 for (int h = 0; h < 6; ++h)
                     w[h] -= std::real(weight * strain[h]);
@@ -386,7 +384,8 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
     }
     transform(local_.data(), size, true);
     const double c = 2 * pi * ke / (3 * side[0] * side[1] * side[2]);
-    for (double d : dipole) {
+    for (double d : dipole)
+    {
         totals.energy -= c * d * d;
         for (int h = 0; h < 3; ++h)
             totals.virial.v[h] -= c * d * d;
@@ -394,9 +393,11 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
 #ifdef _OPENMP
 #pragma omp parallel for reduction(+ : w[ : 6])
 #endif
-    for (int cell = 0; cell < cells; ++cell) {
+    for (int cell = 0; cell < cells; ++cell)
+    {
         C* basis = basis_.data() + size * cell;
-        for (int row = start_[cell]; row < start_[cell + 1]; ++row) {
+        for (int row = start_[cell]; row < start_[cell + 1]; ++row)
+        {
             int i = rows_[row];
             auto& force = forces_[i];
             auto r = offsets_[i];
@@ -404,13 +405,11 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
             for (int d = 0; d < 3; ++d)
                 force[d] = 2 * c * q[i] * dipole[d];
             for (int n = 1; n <= p_; ++n)
-                for (int m = -n; m <= n; ++m) {
+                for (int m = -n; m <= n; ++m)
+                {
                     auto g = gradient(basis, n, m);
                     for (int d = 0; d < 3; ++d)
-                        force[d] -=
-                            ke * q[i]
-                            * std::real(local_[size * cell + solid_index(n, m)]
-                                        * g[d]);
+                        force[d] -= ke * q[i] * std::real(local_[size * cell + solid_index(n, m)] * g[d]);
                 }
             for (int h = 0; h < 6; ++h)
                 w[h] += r[a[h]] * force[b[h]];
@@ -420,38 +419,32 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
 #ifdef _OPENMP
 #pragma omp parallel for reduction(+ : energy, w[ : 6])
 #endif
-    for (int row = 0; row < count_; ++row) {
+    for (int row = 0; row < count_; ++row)
+    {
         int i = rows_[row], cell = bin_[i];
         auto& force = forces_[i];
         // Accumulate across image boxes and reduce each SIMD sum once per atom.
         using B = xsimd::batch<double>;
-        B ax(0.), ay(0.), az(0.), ae(0.), axx(0.), ayy(0.), azz(0.), axy(0.),
-            axz(0.), ayz(0.);
-        double fx = 0, fy = 0, fz = 0, e = 0, xx = 0, yy = 0, zz = 0, xy = 0,
-               xz = 0, yz = 0;
+        B ax(0.), ay(0.), az(0.), ae(0.), axx(0.), ayy(0.), azz(0.), axy(0.), axz(0.), ayz(0.);
+        double fx = 0, fy = 0, fz = 0, e = 0, xx = 0, yy = 0, zz = 0, xy = 0, xz = 0, yz = 0;
         for (int u = -shells_; u <= shells_; ++u)
             for (int v = -shells_; v <= shells_; ++v)
-                for (int t = -shells_; t <= shells_; ++t) {
-                    int other = ((cell + u) & (g - 1))
-                                + g * ((cell / g + v) & (g - 1))
-                                + g * g * ((cell / (g * g) + t) & (g - 1));
-                    double x = x_[row] - u * side[0] / g,
-                           y = y_[row] - v * side[1] / g,
-                           z = z_[row] - t * side[2] / g;
+                for (int t = -shells_; t <= shells_; ++t)
+                {
+                    int other = ((cell + u) & (g - 1)) + g * ((cell / g + v) & (g - 1)) +
+                                g * g * ((cell / (g * g) + t) & (g - 1));
+                    double x = x_[row] - u * side[0] / g, y = y_[row] - v * side[1] / g, z = z_[row] - t * side[2] / g;
                     const bool central = !u && !v && !t;
                     // Keep the self lane out of vector division. The scalar tail
                     // handles the rest of the central box and incomplete batches.
                     int j = start_[other];
                     int stop = central ? row : start_[other + 1];
-                    for (; j + int(B::size) <= stop; j += B::size) {
-                        B dx = B(x) - B::load_unaligned(x_.data() + j),
-                          dy = B(y) - B::load_unaligned(y_.data() + j),
+                    for (; j + int(B::size) <= stop; j += B::size)
+                    {
+                        B dx = B(x) - B::load_unaligned(x_.data() + j), dy = B(y) - B::load_unaligned(y_.data() + j),
                           dz = B(z) - B::load_unaligned(z_.data() + j);
-                        B inv =
-                            B(1.) / xsimd::sqrt(dx * dx + dy * dy + dz * dz);
-                        B pair = B(ke * q[i])
-                                 * B::load_unaligned(charges_.data() + j) * inv,
-                          h = pair * inv * inv;
+                        B inv = B(1.) / xsimd::sqrt(dx * dx + dy * dy + dz * dz);
+                        B pair = B(ke * q[i]) * B::load_unaligned(charges_.data() + j) * inv, h = pair * inv * inv;
                         ae += pair;
                         ax += h * dx;
                         ay += h * dy;
@@ -463,14 +456,13 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
                         axz += h * dx * dz;
                         ayz += h * dy * dz;
                     }
-                    for (; j < start_[other + 1]; ++j) {
+                    for (; j < start_[other + 1]; ++j)
+                    {
                         if (central && row == j)
                             continue;
                         double dx = x - x_[j], dy = y - y_[j], dz = z - z_[j];
-                        double rr = dx * dx + dy * dy + dz * dz,
-                               inv = 1 / std::sqrt(rr);
-                        double pair = ke * q[i] * charges_[j] * inv,
-                               h = pair * inv * inv;
+                        double rr = dx * dx + dy * dy + dz * dz, inv = 1 / std::sqrt(rr);
+                        double pair = ke * q[i] * charges_[j] * inv, h = pair * inv * inv;
                         e += pair;
                         fx += h * dx;
                         fy += h * dy;
@@ -509,53 +501,56 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
     totals.energy += energy;
     for (int h = 0; h < 6; ++h)
         totals.virial.v[h] += w[h];
-    if (special_.active()) {
+    if (special_.active())
+    {
         const TagInt* tags = std::as_const(f).span(kAtom_tag);
         for (auto& entry : special_.tag_to_owner)
             entry.second = -1;
-        for (int i = 0; i < count_; ++i) {
+        for (int i = 0; i < count_; ++i)
+        {
             auto it = special_.tag_to_owner.find(tags[i]);
             if (it == special_.tag_to_owner.end() || it->second != -1)
-                throw std::invalid_argument(
-                    "PeriodicFMM: rebuild after changing tags");
+                throw std::invalid_argument("PeriodicFMM: rebuild after changing tags");
             it->second = i;
         }
         const auto counts = f.span(kAtom_nspecial);
         const auto partners = f.span(kAtom_special);
-        for (int i = 0; i < count_; ++i) {
+        for (int i = 0; i < count_; ++i)
+        {
             const int current = special_.tag_to_owner.at(tags_[i]);
             size_t matches = 0;
-            for (int k = 0; k < counts(current, 2); ++k) {
+            for (int k = 0; k < counts(current, 2); ++k)
+            {
                 double weight = k < counts(current, 0)   ? special_.s12
                                 : k < counts(current, 1) ? special_.s13
                                                          : special_.s14;
-                if (weight != 1.) {
+                if (weight != 1.)
+                {
                     if (special_.scale_owner(i, partners(current, k)) != weight)
-                        throw std::runtime_error(
-                            "PeriodicFMM: rebuild after topology change");
+                        throw std::runtime_error("PeriodicFMM: rebuild after topology change");
                     ++matches;
                 }
             }
             if (matches != special_.by_owner[i].size())
-                throw std::runtime_error(
-                    "PeriodicFMM: rebuild after topology change");
+                throw std::runtime_error("PeriodicFMM: rebuild after topology change");
         }
         for (int i = 0; i < count_; ++i)
-            for (auto [tag, s] : special_.by_owner[i]) {
+            for (auto [tag, s] : special_.by_owner[i])
+            {
                 if (tags_[i] >= tag)
                     continue;
-                int row = special_.tag_to_owner.at(tags_[i]),
-                    j = special_.tag_to_owner.at(tag);
+                int row = special_.tag_to_owner.at(tags_[i]), j = special_.tag_to_owner.at(tag);
                 Point delta{};
                 double rr = 0;
-                for (int d = 0; d < 3; ++d) {
-                    delta[d] = std::remainder(
-                        double(xyz[d][row] - xyz[d][j]) / length, side[d]);
+                for (int d = 0; d < 3; ++d)
+                {
+                    delta[d] = std::remainder(double(xyz[d][row] - xyz[d][j]) / length, side[d]);
                     rr += delta[d] * delta[d];
                 }
                 double e = ke * (s - 1) * q[row] * q[j] / std::sqrt(rr);
                 totals.energy += e;
-                for (int d = 0; d < 3; ++d) {
+                for (int d = 0; d < 3; ++d)
+                {
                     forces_[row][d] += e * delta[d] / rr;
                     forces_[j][d] -= e * delta[d] / rr;
                 }
@@ -563,7 +558,8 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
                     totals.virial.v[h] += e * delta[a[h]] * delta[b[h]] / rr;
             }
     }
-    if (ctx.forces_requested) {
+    if (ctx.forces_requested)
+    {
         AccReal* out[] = {f.span(kAtom_fx), f.span(kAtom_fy), f.span(kAtom_fz)};
         for (int i = 0; i < count_; ++i)
             for (int d = 0; d < 3; ++d)

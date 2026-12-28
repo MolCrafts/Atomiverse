@@ -19,33 +19,34 @@
 #include <vector>
 #include <xtensor-blas/xlinalg.hpp>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
-void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
-                                      const internal::IntegralView& integrals,
-                                      const xt::xtensor<double, 2>& P_total_sph,
-                                      const SlaterDeterminant& det,
-                                      MeanFieldType method, SpinType spin,
-                                      xc::XCType xc_type) {
+void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,
+                                      const xt::xtensor<double, 2>& P_total_sph, const SlaterDeterminant& det,
+                                      MeanFieldType method, SpinType spin, xc::XCType xc_type)
+{
     const int natm = static_cast<int>(integrals.atoms.size());
-    if (spin == SpinType::Generalized) {
+    if (spin == SpinType::Generalized)
+    {
         if (method != MeanFieldType::HF)
-            throw std::runtime_error(
-                "accumulate_two_electron_gradient: GHF is HF-only — no KS "
-                "spinor gradient in this link.");
+            throw std::runtime_error("accumulate_two_electron_gradient: GHF is HF-only — no KS "
+                                     "spinor gradient in this link.");
         if (!det.generalized())
-            throw std::invalid_argument(
-                "accumulate_two_electron_gradient: SpinType::Generalized "
-                "requires a generalized (spinor) SlaterDeterminant.");
+            throw std::invalid_argument("accumulate_two_electron_gradient: SpinType::Generalized "
+                                        "requires a generalized (spinor) SlaterDeterminant.");
         using Spin = SlaterDeterminant::Spin;
         xt::xtensor<double, 2> Paa = det.spin_block(Spin::alpha, Spin::alpha);
         xt::xtensor<double, 2> Pab = det.spin_block(Spin::alpha, Spin::beta);
         xt::xtensor<double, 2> Pba = det.spin_block(Spin::beta, Spin::alpha);
         xt::xtensor<double, 2> Pbb = det.spin_block(Spin::beta, Spin::beta);
         xt::xtensor<double, 2> Pc = P_total_sph;
-        if (integrals.spherical()) {
+        if (integrals.spherical())
+        {
             const auto& c2s = integrals.c2s;
             const auto ct = xt::transpose(c2s);
             auto to_cart = [&](xt::xtensor<double, 2> M) {
@@ -67,31 +68,30 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
         const int n_pairs = static_cast<int>(bpl.pairs.size());
         const int nT = omp_get_max_threads();
         std::vector<xt::xtensor<double, 2>> grad_local(
-            nT, xt::zeros<double>({static_cast<std::size_t>(natm),
-                                   static_cast<std::size_t>(3)}));
+            nT, xt::zeros<double>({static_cast<std::size_t>(natm), static_cast<std::size_t>(3)}));
 
         // P(y,x) = P(x,y)^T in spin space. Averaging the ordered
         // exchange trace over the eight ERI permutations therefore gives
         // two Frobenius products with equal weights, even for Pab != Pba.
         const auto product = [&](int i, int j, int k, int l) {
-            return Paa(i, j) * Paa(k, l) + Pbb(i, j) * Pbb(k, l)
-                   + Pab(i, j) * Pab(k, l) + Pba(i, j) * Pba(k, l);
+            return Paa(i, j) * Paa(k, l) + Pbb(i, j) * Pbb(k, l) + Pab(i, j) * Pab(k, l) + Pba(i, j) * Pba(k, l);
         };
 #pragma omp parallel
         {
             std::vector<double> deriv_A, deriv_B, deriv_C;
             auto& Gl = grad_local[omp_get_thread_num()];
 #pragma omp for schedule(static, 1)
-            for (int left = 0; left < n_pairs; ++left) {
+            for (int left = 0; left < n_pairs; ++left)
+            {
                 const auto& bra = bpl.pairs[left];
                 const int ia = bra.si, ib = bra.sj;
-                for (int right = 0; right <= left; ++right) {
+                for (int right = 0; right <= left; ++right)
+                {
                     const auto& ket = bpl.pairs[right];
                     const int ic = ket.si, id = ket.sj;
                     // All AO tuples remain inside each block, so only count
                     // distinct permutations of the four block labels.
-                    const int mult = (ia == ib ? 1 : 2) * (ic == id ? 1 : 2)
-                                     * (left == right ? 1 : 2);
+                    const int mult = (ia == ib ? 1 : 2) * (ic == id ? 1 : 2) * (left == right ? 1 : 2);
                     const auto& Bsi = bpl.blocks[ia];
                     const auto& Bsj = bpl.blocks[ib];
                     const auto& Bsk = bpl.blocks[ic];
@@ -109,36 +109,32 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
                     deriv_A.assign(3 * block_n, 0.0);
                     deriv_B.assign(3 * block_n, 0.0);
                     deriv_C.assign(3 * block_n, 0.0);
-                    native::internal::rys_eri_block_deriv_abc(
-                        Bsi, Bsj, Bsk, Bsl, deriv_A.data(), deriv_B.data(),
-                        deriv_C.data());
+                    native::internal::rys_eri_block_deriv_abc(Bsi, Bsj, Bsk, Bsl, deriv_A.data(), deriv_B.data(),
+                                                              deriv_C.data());
 
-                    for (int ia_ao = 0; ia_ao < na; ++ia_ao) {
+                    for (int ia_ao = 0; ia_ao < na; ++ia_ao)
+                    {
                         const int i = i0 + ia_ao;
-                        for (int ib_ao = 0; ib_ao < nb; ++ib_ao) {
+                        for (int ib_ao = 0; ib_ao < nb; ++ib_ao)
+                        {
                             const int j = j0 + ib_ao;
-                            for (int ic_ao = 0; ic_ao < nc; ++ic_ao) {
+                            for (int ic_ao = 0; ic_ao < nc; ++ic_ao)
+                            {
                                 const int k = k0 + ic_ao;
-                                for (int id_ao = 0; id_ao < nd; ++id_ao) {
+                                for (int id_ao = 0; id_ao < nd; ++id_ao)
+                                {
                                     const int l = l0 + id_ao;
                                     const double factor =
-                                        0.5 * mult
-                                        * (Pc(i, j) * Pc(k, l)
-                                           - 0.5
-                                                 * (product(j, k, i, l)
-                                                    + product(i, k, j, l)));
+                                        0.5 * mult *
+                                        (Pc(i, j) * Pc(k, l) - 0.5 * (product(j, k, i, l) + product(i, k, j, l)));
                                     if (std::abs(factor) < 1e-18)
                                         continue;
-                                    const int ao_idx =
-                                        ((ia_ao * nb + ib_ao) * nc + ic_ao) * nd
-                                        + id_ao;
-                                    for (int axis = 0; axis < 3; ++axis) {
-                                        const double dA =
-                                            deriv_A[axis * block_n + ao_idx];
-                                        const double dB =
-                                            deriv_B[axis * block_n + ao_idx];
-                                        const double dC =
-                                            deriv_C[axis * block_n + ao_idx];
+                                    const int ao_idx = ((ia_ao * nb + ib_ao) * nc + ic_ao) * nd + id_ao;
+                                    for (int axis = 0; axis < 3; ++axis)
+                                    {
+                                        const double dA = deriv_A[axis * block_n + ao_idx];
+                                        const double dB = deriv_B[axis * block_n + ao_idx];
+                                        const double dC = deriv_C[axis * block_n + ao_idx];
                                         const double dD = -(dA + dB + dC);
                                         Gl(atom_i, axis) += factor * dA;
                                         Gl(atom_j, axis) += factor * dB;
@@ -162,22 +158,20 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
     // and Schwarz bound. Hoisted ONCE (density() returns by value); the
     // restricted branches read only P_total, so skip the build there.
     xt::xtensor<double, 2> Pa_det, Pb_det;
-    if (spin != SpinType::Restricted) {
+    if (spin != SpinType::Restricted)
+    {
         Pa_det = det.density(SlaterDeterminant::Spin::alpha);
         Pb_det = det.density(SlaterDeterminant::Spin::beta);
     }
-    accumulate_two_electron_gradient(grad, integrals, P_total_sph, Pa_det,
-                                     Pb_det, method, spin, xc_type);
+    accumulate_two_electron_gradient(grad, integrals, P_total_sph, Pa_det, Pb_det, method, spin, xc_type);
 }
 
-void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
-                                      const internal::IntegralView& integrals,
+void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,
                                       const xt::xtensor<double, 2>& P_total_sph,
-                                      const xt::xtensor<double, 2>& P_alpha_in,
-                                      const xt::xtensor<double, 2>& P_beta_in,
-                                      MeanFieldType method, SpinType spin,
-                                      xc::XCType xc_type,
-                                      const internal::CisDerivative* cis) {
+                                      const xt::xtensor<double, 2>& P_alpha_in, const xt::xtensor<double, 2>& P_beta_in,
+                                      MeanFieldType method, SpinType spin, xc::XCType xc_type,
+                                      const internal::CisDerivative* cis)
+{
     const auto t_total = LogClock::now();
     const int natm = static_cast<int>(integrals.atoms.size());
     // The on-the-fly ERI-derivative engines index Cartesian AOs; n is the
@@ -185,10 +179,9 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
     const int n = integrals.n_ao_cart();
     const bool is_ks = (method == MeanFieldType::KS);
     if (spin == SpinType::Generalized)
-        throw std::invalid_argument(
-            "accumulate_two_electron_gradient: SpinType::Generalized needs "
-            "the spinor determinant (four spin blocks) — use the "
-            "SlaterDeterminant overload.");
+        throw std::invalid_argument("accumulate_two_electron_gradient: SpinType::Generalized needs "
+                                    "the spinor determinant (four spin blocks) — use the "
+                                    "SlaterDeterminant overload.");
     // ROHF feeds the unrestricted (per-spin density) branch unchanged: its
     // α/β densities from shared spatial orbitals give the correct open-shell
     // J−K exchange contraction.
@@ -197,7 +190,8 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
     // The restricted branches read only P_total, so the per-spin copies are
     // taken (and back-transformed below) for the open-shell path only.
     xt::xtensor<double, 2> Pa, Pb;
-    if (!restricted) {
+    if (!restricted)
+    {
         Pa = P_alpha_in;
         Pb = P_beta_in;
     }
@@ -213,24 +207,24 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
     // spherical pack, or the original for a Cartesian pack (no transform).
     internal::CisDerivative cart;
     xt::xtensor<double, 2> P_total_cart;
-    if (integrals.spherical()) {
+    if (integrals.spherical())
+    {
         const auto& c2s = integrals.c2s;
         const auto ct = xt::transpose(c2s);
-        if (cis) {
-            cart.relaxed =
-                xt::linalg::dot(c2s, xt::linalg::dot(cis->relaxed, ct));
-            cart.transition =
-                xt::linalg::dot(c2s, xt::linalg::dot(cis->transition, ct));
+        if (cis)
+        {
+            cart.relaxed = xt::linalg::dot(c2s, xt::linalg::dot(cis->relaxed, ct));
+            cart.transition = xt::linalg::dot(c2s, xt::linalg::dot(cis->transition, ct));
             cis = &cart;
         }
         P_total_cart = xt::linalg::dot(c2s, xt::linalg::dot(P_total_sph, ct));
-        if (!restricted) {
+        if (!restricted)
+        {
             Pa = xt::linalg::dot(c2s, xt::linalg::dot(Pa, ct));
             Pb = xt::linalg::dot(c2s, xt::linalg::dot(Pb, ct));
         }
     }
-    const xt::xtensor<double, 2>& P_total =
-        integrals.spherical() ? P_total_cart : P_total_sph;
+    const xt::xtensor<double, 2>& P_total = integrals.spherical() ? P_total_cart : P_total_sph;
 
     // Exact-exchange (K-channel) fraction.
     //
@@ -266,13 +260,16 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
 
     // Shell-block → atom mapping (each block is single-centered).
     std::vector<int> block_to_atom(bpl.blocks.size(), -1);
-    for (std::size_t b = 0; b < bpl.blocks.size(); ++b) {
+    for (std::size_t b = 0; b < bpl.blocks.size(); ++b)
+    {
         const auto& Bl = bpl.blocks[b];
-        for (int a = 0; a < natm; ++a) {
+        for (int a = 0; a < natm; ++a)
+        {
             const double dx = Bl.center[0] - integrals.atoms[a].pos[0];
             const double dy = Bl.center[1] - integrals.atoms[a].pos[1];
             const double dz = Bl.center[2] - integrals.atoms[a].pos[2];
-            if (dx * dx + dy * dy + dz * dz < 1e-20) {
+            if (dx * dx + dy * dy + dz * dz < 1e-20)
+            {
                 block_to_atom[b] = a;
                 break;
             }
@@ -295,7 +292,8 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
         if (D_max < 1.0)
             D_max = 1.0; // keep Schwarz conservative at startup
     }
-    if (cis) {
+    if (cis)
+    {
         const double t = xt::amax(xt::abs(cis->transition))();
         D_max += 2 * D_max * xt::amax(xt::abs(cis->relaxed))() + 3 * t * t;
     }
@@ -305,8 +303,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
     // cancellation and assign shell-pair rows cyclically for repeatable sums.
     const int nT = omp_get_max_threads();
     std::vector<xt::xtensor<long double, 2>> grad_local(
-        nT, xt::zeros<long double>(
-                {static_cast<std::size_t>(natm), static_cast<std::size_t>(3)}));
+        nT, xt::zeros<long double>({static_cast<std::size_t>(natm), static_cast<std::size_t>(3)}));
 
     std::vector<std::vector<double>> scratch(nT);
     const auto t_two_e = LogClock::now();
@@ -315,7 +312,8 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
               natm, n, bpl.blocks.size(), n_bpairs);
 
 #pragma omp parallel for schedule(static, 1)
-    for (int left = 0; left < n_bpairs; ++left) {
+    for (int left = 0; left < n_bpairs; ++left)
+    {
         const int tid = omp_get_thread_num();
         auto& Gl = grad_local[tid];
         const auto& bp_l = bpl.pairs[left];
@@ -327,7 +325,8 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
         const int atom_j = block_to_atom[bp_l.sj];
         const bool diag_bra = (bp_l.si == bp_l.sj);
 
-        for (int right = 0; right <= left; ++right) {
+        for (int right = 0; right <= left; ++right)
+        {
             const auto& bp_r = bpl.pairs[right];
             if (bp_l.schwarz * bp_r.schwarz * D_max < schwarz_tol)
                 continue;
@@ -350,12 +349,15 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
             // The other atom receives its negative by translation invariance.
             const int atoms[] = {atom_i, atom_j, atom_k, atom_l};
             int lone = -1;
-            if (atom_i == atom_j) {
+            if (atom_i == atom_j)
+            {
                 if (atom_k == atom_i)
                     lone = 3;
                 else if (atom_l == atom_i)
                     lone = 2;
-            } else if (atom_k == atom_l) {
+            }
+            else if (atom_k == atom_l)
+            {
                 if (atom_i == atom_k)
                     lone = 1;
                 else if (atom_j == atom_k)
@@ -367,18 +369,20 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
             buf.assign(stride * count * (beta_lr != 0.0 ? 2 : 1), 0.0);
             double* deriv_A = buf.data();
             double* lr_A = deriv_A + stride * count;
-            if (lone >= 0) {
+            if (lone >= 0)
+            {
                 native::rys_eri_block_deriv(Bsi, Bsj, Bsk, Bsl, lone, deriv_A);
-            } else {
-                native::internal::rys_eri_block_deriv_abc(
-                    Bsi, Bsj, Bsk, Bsl, deriv_A, deriv_A + stride,
-                    deriv_A + 2 * stride);
             }
-            if (beta_lr != 0.0) {
+            else
+            {
+                native::internal::rys_eri_block_deriv_abc(Bsi, Bsj, Bsk, Bsl, deriv_A, deriv_A + stride,
+                                                          deriv_A + 2 * stride);
+            }
+            if (beta_lr != 0.0)
+            {
                 for (int h = 0; h < count; ++h)
-                    native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl,
-                                                    lone >= 0 ? lone : h,
-                                                    rsh.mu, lr_A + h * stride);
+                    native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl, lone >= 0 ? lone : h, rsh.mu,
+                                                    lr_A + h * stride);
             }
             // Multiplicities are BLOCK-level: within a canonical shell-block
             // quartet we iterate every AO tuple and rely on
@@ -390,19 +394,22 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
             const int mult_right = diag_ket ? 1 : 2;
             const int mult = mult_left * mult_right * bra_ket_m;
 
-            for (int ia = 0; ia < na; ++ia) {
+            for (int ia = 0; ia < na; ++ia)
+            {
                 const int i = i0 + ia;
-                for (int ib = 0; ib < nb; ++ib) {
+                for (int ib = 0; ib < nb; ++ib)
+                {
                     const int j = j0 + ib;
 
-                    for (int ic = 0; ic < nc; ++ic) {
+                    for (int ic = 0; ic < nc; ++ic)
+                    {
                         const int k = k0 + ic;
-                        for (int id = 0; id < nd; ++id) {
+                        for (int id = 0; id < nd; ++id)
+                        {
                             const int l = l0 + id;
 
                             // Coulomb factor (J): +0.5·mult·P_ij·P_kl
-                            const double factor_J =
-                                0.5 * mult * P_total(i, j) * P_total(k, l);
+                            const double factor_J = 0.5 * mult * P_total(i, j) * P_total(k, l);
 
                             // Unscaled exchange density factor. Bare and
                             // erf-attenuated integral derivatives carry their
@@ -417,34 +424,33 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
                             // so canonical + mult recovers the full sum.
                             // Both exchange operators use that same factor.
                             double factor_K = 0.0;
-                            if (do_exchange) {
-                                if (restricted) {
-                                    factor_K =
-                                        -0.25 * mult * 0.5
-                                        * (P_total(i, k) * P_total(j, l)
-                                           + P_total(j, k) * P_total(i, l));
-                                } else {
-                                    factor_K = -0.5 * mult * 0.5
-                                               * (Pa(i, k) * Pa(j, l)
-                                                  + Pa(j, k) * Pa(i, l)
-                                                  + Pb(i, k) * Pb(j, l)
-                                                  + Pb(j, k) * Pb(i, l));
+                            if (do_exchange)
+                            {
+                                if (restricted)
+                                {
+                                    factor_K = -0.25 * mult * 0.5 *
+                                               (P_total(i, k) * P_total(j, l) + P_total(j, k) * P_total(i, l));
+                                }
+                                else
+                                {
+                                    factor_K = -0.5 * mult * 0.5 *
+                                               (Pa(i, k) * Pa(j, l) + Pa(j, k) * Pa(i, l) + Pb(i, k) * Pb(j, l) +
+                                                Pb(j, k) * Pb(i, l));
                                 }
                             }
                             const double factor =
-                                factor_J + alpha_hf * factor_K
-                                + (cis ? mult * cis->weight(P_total, i, j, k, l)
-                                       : 0.0);
+                                factor_J + alpha_hf * factor_K + (cis ? mult * cis->weight(P_total, i, j, k, l) : 0.0);
                             const double factor_lr = beta_lr * factor_K;
                             if (std::abs(factor) + std::abs(factor_lr) < 1e-18)
                                 continue;
 
-                            const int ao_idx =
-                                ((ia * nb + ib) * nc + ic) * nd + id;
-                            for (int axis = 0; axis < 3; ++axis) {
+                            const int ao_idx = ((ia * nb + ib) * nc + ic) * nd + id;
+                            for (int axis = 0; axis < 3; ++axis)
+                            {
                                 const int idx = axis * block_n + ao_idx;
                                 const double dA = deriv_A[idx];
-                                if (lone >= 0) {
+                                if (lone >= 0)
+                                {
                                     double term = factor * dA;
                                     if (beta_lr != 0.0)
                                         term += factor_lr * lr_A[idx];
@@ -460,12 +466,11 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
                                 Gl(atom_j, axis) += factor * dB;
                                 Gl(atom_k, axis) += factor * dC;
                                 Gl(atom_l, axis) += factor * dD;
-                                if (beta_lr != 0.0) {
+                                if (beta_lr != 0.0)
+                                {
                                     const double a = factor_lr * lr_A[idx];
-                                    const double b =
-                                        factor_lr * lr_A[stride + idx];
-                                    const double c =
-                                        factor_lr * lr_A[2 * stride + idx];
+                                    const double b = factor_lr * lr_A[stride + idx];
+                                    const double c = factor_lr * lr_A[2 * stride + idx];
                                     Gl(atom_i, axis) += a;
                                     Gl(atom_j, axis) += b;
                                     Gl(atom_k, axis) += c;
@@ -481,17 +486,16 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
 
     // Round once after combining the extended-precision partial gradients.
     for (int atom = 0; atom < natm; ++atom)
-        for (int axis = 0; axis < 3; ++axis) {
+        for (int axis = 0; axis < 3; ++axis)
+        {
             long double sum = grad(atom, axis);
             for (const auto& Gl : grad_local)
                 sum += Gl(atom, axis);
             grad(atom, axis) = static_cast<double>(sum);
         }
 
-    ATV_DEBUG("[gradient] two_e block-deriv done ms={:.1f}",
-              elapsed_ms(t_two_e));
-    ATV_DEBUG("[gradient] two_e contraction total_ms={:.1f}",
-              elapsed_ms(t_total));
+    ATV_DEBUG("[gradient] two_e block-deriv done ms={:.1f}", elapsed_ms(t_two_e));
+    ATV_DEBUG("[gradient] two_e contraction total_ms={:.1f}", elapsed_ms(t_total));
 }
 
 } // namespace scf

@@ -5,10 +5,14 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
+namespace internal
+{
 
 /// @brief Second- and third-order SCC energy and atomic potential for DFTB3.
 ///
@@ -37,7 +41,8 @@ namespace internal {
 ///
 /// Units: Hubbard U and \f$U^{\mathrm{d}}\f$ [eV], distances [Å], energies
 /// [eV], potentials [eV/e].
-class Dftb3Scc {
+class Dftb3Scc
+{
   public:
     /// @brief Freeze the Hubbard data and geometry of one SCC solve.
     /// @param hubbard_u Per-atom Hubbard U [eV], size n.
@@ -47,25 +52,20 @@ class Dftb3Scc {
     ///        image already applied; diagonal ignored).
     /// @throws std::invalid_argument on an empty or size-mismatched input,
     ///         or when any Hubbard derivative is zero or non-finite.
-    Dftb3Scc(std::vector<double> hubbard_u,
-             std::vector<double> hubbard_derivative,
-             std::vector<double> distance);
+    Dftb3Scc(std::vector<double> hubbard_u, std::vector<double> hubbard_derivative, std::vector<double> distance);
 
     /// @brief Molecular 3ob kernel, with raw distances in Bohr, U and
     /// derivatives in Ha and species as atomic numbers. All output units
     /// below use Ha instead of eV and Bohr instead of Å for this overload.
     /// The on-site directed coefficient is half the Hubbard derivative.
-    Dftb3Scc(std::vector<double> u_ha, std::vector<double> du_ha,
-             std::vector<double> distance_bohr,
+    Dftb3Scc(std::vector<double> u_ha, std::vector<double> du_ha, std::vector<double> distance_bohr,
              const std::vector<int>& species);
 
     /// @brief Reserve molecular pair storage for a fixed atom count.
     explicit Dftb3Scc(int atoms);
     /// @brief Refill every pair from the current 3ob parameters and geometry.
-    void refresh(const std::vector<double>& u_ha,
-                 const std::vector<double>& du_ha,
-                 const std::vector<double>& distance_bohr,
-                 const std::vector<int>& species);
+    void refresh(const std::vector<double>& u_ha, const std::vector<double>& du_ha,
+                 const std::vector<double>& distance_bohr, const std::vector<int>& species);
 
     /// @brief Number of atoms.
     int size() const { return n_; }
@@ -121,8 +121,7 @@ class Dftb3Scc {
     /// @param b Atom index B (0-based).
     /// @param dq Mulliken charge fluctuations Δq [e], size n.
     /// @return \f$\partial(E^{(2)}+E^{(3)})_{AB}/\partial R\f$ [eV/Å].
-    double pair_energy_distance_derivative(int a, int b,
-                                           const std::vector<double>& dq) const;
+    double pair_energy_distance_derivative(int a, int b, const std::vector<double>& dq) const;
 
     /// @brief Second-order SCC energy \f$E^{(2)}\f$ [eV].
     /// @param dq Mulliken charge fluctuations Δq [e], size n.
@@ -138,15 +137,13 @@ class Dftb3Scc {
     ///        \f$V^{(2)}_A=\partial E^{(2)}/\partial\Delta q_A\f$ [eV/e].
     /// @param dq Mulliken charge fluctuations Δq [e], size n.
     /// @return Per-atom \f$V^{(2)}\f$ [eV/e], size n.
-    std::vector<double>
-    second_order_potential(const std::vector<double>& dq) const;
+    std::vector<double> second_order_potential(const std::vector<double>& dq) const;
 
     /// @brief Third-order atomic potential
     ///        \f$V^{(3)}_A=\partial E^{(3)}/\partial\Delta q_A\f$ [eV/e].
     /// @param dq Mulliken charge fluctuations Δq [e], size n.
     /// @return Per-atom \f$V^{(3)}\f$ [eV/e], size n.
-    std::vector<double>
-    third_order_potential(const std::vector<double>& dq) const;
+    std::vector<double> third_order_potential(const std::vector<double>& dq) const;
 
     /// @brief Full SCC atomic potential
     ///        \f$\partial(E^{(2)}+E^{(3)})/\partial\Delta q_A\f$ [eV/e].
@@ -155,8 +152,7 @@ class Dftb3Scc {
     std::vector<double> potential(const std::vector<double>& dq) const;
 
     /// Write the molecular potential into preallocated SCC storage.
-    void molecular_potential(const std::vector<double>& q,
-                             std::vector<double>& v) const;
+    void molecular_potential(const std::vector<double>& q, std::vector<double>& v) const;
 
     static double screening_cutoff(double ua, double ub);
 
@@ -167,7 +163,8 @@ class Dftb3Scc {
     std::vector<double> u_;
     std::vector<double> ud_;
     std::vector<double> r_;
-    struct Pair {
+    struct Pair
+    {
         double gamma, radial, directed, mixed;
     };
     std::vector<Pair> pairs_;

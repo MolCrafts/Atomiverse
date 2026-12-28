@@ -26,10 +26,14 @@
 #include "atomiverse/cuda/scf/internal/hf_control.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace scf
+{
+namespace internal
+{
 
 class DeltaScf;
 class EigenSolver;
@@ -40,7 +44,8 @@ class ConvergenceCheck;
 class UhfMinaoGuess;
 
 /// @brief Beta-spin matrices. Alpha lives on `SCFWorkspace` between stages.
-struct UhfBeta {
+struct UhfBeta
+{
     prec_t* H = nullptr;
     prec_t* P = nullptr;
     prec_t* P_old = nullptr;
@@ -53,29 +58,29 @@ struct UhfBeta {
 };
 
 /// @brief Private CUDA UHF workspace (device integrals only).
-class UhfScfCycle {
+class UhfScfCycle
+{
   public:
     /// @brief STO-3G s/p shell list already packed by the driver.
-    UhfScfCycle(int n_shells, int n_ao, int n_prim, const double* alpha_mol,
-                const double* coeff_mol, const int* L_mol,
-                const int* atom_of_mol, int n_alpha, int n_beta, double tol,
-                double level_shift, const int* atomic_numbers, int natm);
+    UhfScfCycle(int n_shells, int n_ao, int n_prim, const double* alpha_mol, const double* coeff_mol, const int* L_mol,
+                const int* atom_of_mol, int n_alpha, int n_beta, double tol, double level_shift,
+                const int* atomic_numbers, int natm);
     ~UhfScfCycle();
 
     /// @copydoc RhfScfCycle::build
     void build(void* stream, cuda::Frame& frame);
     /// @copydoc RhfScfCycle::refresh
-    void refresh(void* stream, cuda::Frame& frame, const Box& box,
-                 EriPairOrder& order, const double* positions_bohr = nullptr);
+    void refresh(void* stream, cuda::Frame& frame, const Box& box, EriPairOrder& order,
+                 const double* positions_bohr = nullptr);
     /// @brief Reset DIIS and seed both densities.
     void begin(void* stream);
     /// @brief Device record of the current solve.
     const HfStatus* status() const { return control_->status(); }
     /// @copydoc RhfScfCycle::iterate
     template <class Step>
-    HfStatus iterate(cuda::Frame& frame, int cap, Step&& step) {
-        return control_->iterate(workspace_, &beta_, &frame.scalars->energy,
-                                 cap, std::forward<Step>(step));
+    HfStatus iterate(cuda::Frame& frame, int cap, Step&& step)
+    {
+        return control_->iterate(workspace_, &beta_, &frame.scalars->energy, cap, std::forward<Step>(step));
     }
     DeltaScf* delta = nullptr;
     /// @brief Start the excited solve of `delta` from the accepted orbitals.

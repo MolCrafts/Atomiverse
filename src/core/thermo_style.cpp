@@ -11,34 +11,31 @@
 
 #include "atomiverse/core/units.h"
 
-namespace ATV {
+namespace ATV
+{
 
-namespace {
+namespace
+{
 
-struct Entry {
+struct Entry
+{
     const char* keyword;
     ThermoKeyword column;
     const char* header; // thermo column name
 };
 
 constexpr Entry kEntries[] = {
-    {"step", ThermoKeyword::Step, "Step"},
-    {"temp", ThermoKeyword::Temp, "Temp"},
-    {"pe", ThermoKeyword::Pe, "PotEng"},
-    {"ke", ThermoKeyword::Ke, "KinEng"},
-    {"etotal", ThermoKeyword::Etotal, "TotEng"},
-    {"econserve", ThermoKeyword::Econserve, "Econserve"},
-    {"press", ThermoKeyword::Press, "Press"},
-    {"pxx", ThermoKeyword::Pxx, "Pxx"},
-    {"pyy", ThermoKeyword::Pyy, "Pyy"},
-    {"pzz", ThermoKeyword::Pzz, "Pzz"},
-    {"pxy", ThermoKeyword::Pxy, "Pxy"},
-    {"pxz", ThermoKeyword::Pxz, "Pxz"},
-    {"pyz", ThermoKeyword::Pyz, "Pyz"},
-    {"vol", ThermoKeyword::Vol, "Volume"},
+    {"step", ThermoKeyword::Step, "Step"},       {"temp", ThermoKeyword::Temp, "Temp"},
+    {"pe", ThermoKeyword::Pe, "PotEng"},         {"ke", ThermoKeyword::Ke, "KinEng"},
+    {"etotal", ThermoKeyword::Etotal, "TotEng"}, {"econserve", ThermoKeyword::Econserve, "Econserve"},
+    {"press", ThermoKeyword::Press, "Press"},    {"pxx", ThermoKeyword::Pxx, "Pxx"},
+    {"pyy", ThermoKeyword::Pyy, "Pyy"},          {"pzz", ThermoKeyword::Pzz, "Pzz"},
+    {"pxy", ThermoKeyword::Pxy, "Pxy"},          {"pxz", ThermoKeyword::Pxz, "Pxz"},
+    {"pyz", ThermoKeyword::Pyz, "Pyz"},          {"vol", ThermoKeyword::Vol, "Volume"},
 };
 
-const Entry& entry(ThermoKeyword column) {
+const Entry& entry(ThermoKeyword column)
+{
     for (const auto& e : kEntries)
         if (e.column == column)
             return e;
@@ -46,8 +43,10 @@ const Entry& entry(ThermoKeyword column) {
 }
 
 // Voigt slot of a pressure-tensor column, -1 for the isotropic pressure.
-int voigt(ThermoKeyword column) {
-    switch (column) {
+int voigt(ThermoKeyword column)
+{
+    switch (column)
+    {
     case ThermoKeyword::Pxx:
         return 0;
     case ThermoKeyword::Pyy:
@@ -65,76 +64,66 @@ int voigt(ThermoKeyword column) {
     }
 }
 
-bool is_pressure(ThermoKeyword column) {
-    return column == ThermoKeyword::Press || voigt(column) >= 0;
-}
+bool is_pressure(ThermoKeyword column) { return column == ThermoKeyword::Press || voigt(column) >= 0; }
 
 } // namespace
 
-ThermoStyle::ThermoStyle()
-    : ThermoStyle(
-          std::vector<std::string>{"step", "temp", "pe", "ke", "etotal"}) {}
+ThermoStyle::ThermoStyle() : ThermoStyle(std::vector<std::string>{"step", "temp", "pe", "ke", "etotal"}) {}
 
-ThermoStyle::ThermoStyle(const std::vector<std::string>& keywords) {
+ThermoStyle::ThermoStyle(const std::vector<std::string>& keywords)
+{
     if (keywords.empty())
         throw std::invalid_argument("thermo_style: no keywords");
-    for (const auto& keyword : keywords) {
-        const auto* found =
-            std::find_if(std::begin(kEntries), std::end(kEntries),
-                         [&](const Entry& e) { return keyword == e.keyword; });
-        if (found == std::end(kEntries)) {
+    for (const auto& keyword : keywords)
+    {
+        const auto* found = std::find_if(std::begin(kEntries), std::end(kEntries),
+                                         [&](const Entry& e) { return keyword == e.keyword; });
+        if (found == std::end(kEntries))
+        {
             std::string known;
             for (const auto& e : kEntries)
                 known += std::string(known.empty() ? "" : " ") + e.keyword;
-            throw std::invalid_argument("thermo_style: unknown keyword '"
-                                        + keyword + "' (supported: " + known
-                                        + ")");
+            throw std::invalid_argument("thermo_style: unknown keyword '" + keyword + "' (supported: " + known + ")");
         }
-        if (std::find(columns_.begin(), columns_.end(), found->column)
-            != columns_.end())
-            throw std::invalid_argument("thermo_style: repeated keyword '"
-                                        + keyword + "'");
+        if (std::find(columns_.begin(), columns_.end(), found->column) != columns_.end())
+            throw std::invalid_argument("thermo_style: repeated keyword '" + keyword + "'");
         columns_.push_back(found->column);
     }
 }
 
-bool ThermoStyle::needs_energy() const {
+bool ThermoStyle::needs_energy() const
+{
     return std::any_of(columns_.begin(), columns_.end(), [](ThermoKeyword c) {
-        return c == ThermoKeyword::Pe || c == ThermoKeyword::Etotal
-               || c == ThermoKeyword::Econserve;
+        return c == ThermoKeyword::Pe || c == ThermoKeyword::Etotal || c == ThermoKeyword::Econserve;
     });
 }
 
-bool ThermoStyle::needs_virial() const {
-    return std::any_of(columns_.begin(), columns_.end(), is_pressure);
-}
+bool ThermoStyle::needs_virial() const { return std::any_of(columns_.begin(), columns_.end(), is_pressure); }
 
-std::string ThermoStyle::header() const {
+std::string ThermoStyle::header() const
+{
     std::string out;
     for (auto column : columns_)
-        out += column == ThermoKeyword::Step
-                   ? fmt::format("{:>10s}", entry(column).header)
-                   : fmt::format(" {:>15s}", entry(column).header);
+        out += column == ThermoKeyword::Step ? fmt::format("{:>10s}", entry(column).header)
+                                             : fmt::format(" {:>15s}", entry(column).header);
     return out;
 }
 
-std::string ThermoStyle::line(const ThermoSample& s) const {
+std::string ThermoStyle::line(const ThermoSample& s) const
+{
     std::string out;
     // P = (K + W) / V · nktv2p, in the run's pressure unit.
-    auto pressure = [&](int a) {
-        return s.volume > 0 ? (s.virial[a] + s.kinetic[a]) / s.volume * s.nktv2p
-                            : 0.0;
-    };
-    for (auto column : columns_) {
+    auto pressure = [&](int a) { return s.volume > 0 ? (s.virial[a] + s.kinetic[a]) / s.volume * s.nktv2p : 0.0; };
+    for (auto column : columns_)
+    {
         double value = 0;
-        switch (column) {
+        switch (column)
+        {
         case ThermoKeyword::Step:
             out += fmt::format("{:10d}", static_cast<long long>(s.step));
             continue;
         case ThermoKeyword::Temp:
-            value = s.ndof > 0
-                        ? 2.0 * s.ke / (static_cast<double>(s.ndof) * s.boltz)
-                        : 0.0;
+            value = s.ndof > 0 ? 2.0 * s.ke / (static_cast<double>(s.ndof) * s.boltz) : 0.0;
             break;
         case ThermoKeyword::Pe:
             value = s.pe;

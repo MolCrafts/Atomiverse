@@ -11,9 +11,12 @@
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
 
 /// @brief GFN1-xTB Helmholtz free energy and analytic nuclear forces for H/C/N/O.
 ///
@@ -36,7 +39,8 @@ namespace semiempirical {
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(gfn1));
 ///   // FD Hessian of the analytic G: cpu::vib::Hessian + on(vib::Phase::force).
 /// @endcode
-class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator {
+class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator
+{
   public:
     /// @brief SCC residual tolerance on max |Δq| over shells [e].
     double scc_tol = 1e-8;
@@ -56,8 +60,7 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator {
     /// @param charge Net molecular charge [e].
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
     /// @param electronic_temperature Finite, nonnegative electronic temperature [K].
-    explicit GFN1(int charge = 0, int multiplicity = 1,
-                  double electronic_temperature = 0);
+    explicit GFN1(int charge = 0, int multiplicity = 1, double electronic_temperature = 0);
 
     std::string name() const override { return "gfn1"; }
 
@@ -81,9 +84,7 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator {
     /// @brief Total energy before the electronic entropy correction.
     /// @return Internal energy in the units of last_energy(), which is the
     ///         Helmholtz free energy U − TS.
-    double last_internal_energy() const {
-        return internal_energy_ * energy_scale_;
-    }
+    double last_internal_energy() const { return internal_energy_ * energy_scale_; }
     /// @brief Last SCC residual max|Δq_shell| [e].
     double last_scc_residual() const { return scc_residual_; }
     /// @brief SCC iterations of the last solve.

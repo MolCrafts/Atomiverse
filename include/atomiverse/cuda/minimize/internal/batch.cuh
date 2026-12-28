@@ -10,15 +10,20 @@
 #include <mutex>
 #include <vector>
 
-namespace ATV::cuda::minimizer {
+namespace ATV::cuda::minimizer
+{
 class ConvCheck;
-namespace internal {
+namespace internal
+{
 void throw_line_failure(int failure, const Frame& frame);
 
 // Internal opt-in for evaluators whose entire force phase honors opt.enabled.
-struct PredicatedForce {};
+struct PredicatedForce
+{
+};
 
-struct State {
+struct State
+{
     int enabled = 1;
     int failure = 0;
     bool internal_invalid = false, internal_exhausted = false;
@@ -29,20 +34,23 @@ struct State {
     ConvergenceMetrics metrics;
 };
 
-struct TraceBlock {
+struct TraceBlock
+{
     static constexpr BigInt capacity = 32;
     int size;
     ATV::minimizer::OptRecord records[capacity];
 };
 
-struct Batch {
+struct Batch
+{
     State* device = nullptr;
     TraceBlock* block = nullptr;
     TraceBlock* pinned = nullptr;
     std::exception_ptr delivery_error;
     void prepare(bool retain_trace, cudaStream_t stream);
     // Only after stream completion, before submitting a fresh run.
-    void restart() {
+    void restart()
+    {
         terminal = false;
         delivery_error = nullptr;
     }

@@ -4,10 +4,13 @@
 #include "atomiverse/cpu/scf/internal/becke_grid.h"
 #include "atomiverse/cuda/scf/internal/ts_pairs.cuh"
 #include "atomiverse/cuda/scf/internal/ts_response.cuh"
-namespace ATV::cuda::scf {
+namespace ATV::cuda::scf
+{
 class TkatchenkoScheffler;
-namespace internal {
-class TsGrid {
+namespace internal
+{
+class TsGrid
+{
   public:
     TsGrid(const cpu::Frame& frame, double sr, double damping);
     ~TsGrid();
@@ -34,8 +37,7 @@ class TsGrid {
     thrust::device_vector<Atom> free_atoms, scaled;
     thrust::device_vector<TsContribution> terms;
     thrust::device_vector<int> invalid;
-    thrust::device_vector<double> volumes, gradient, phi, product, potential,
-        adjustments;
+    thrust::device_vector<double> volumes, gradient, phi, product, potential, adjustments;
 };
 } // namespace internal
 } // namespace ATV::cuda::scf

@@ -20,9 +20,11 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-cpu::scf::internal::IntegralWorkspace pack_at(double z_h_ang) {
+cpu::scf::internal::IntegralWorkspace pack_at(double z_h_ang)
+{
     cpu::Frame f(2);
     f.span(kAtom_atomic_number)[0] = 1;
     f.span(kAtom_atomic_number)[1] = 1;
@@ -43,18 +45,18 @@ cpu::scf::internal::IntegralWorkspace pack_at(double z_h_ang) {
 }
 
 /// Analytic dh^X2C/dR on the H2/STO-3G geometry z_H = 0.74 Å.
-xt::xtensor<double, 4>
-analytic_gradient(const cpu::scf::internal::IntegralWorkspace& p0) {
+xt::xtensor<double, 4> analytic_gradient(const cpu::scf::internal::IntegralWorkspace& p0)
+{
     const auto view = p0.view();
     const cpu::scf::IntegralDerivPack dpack{view};
     const auto dW = cpu::scf::pvp_nuclear_deriv(view);
-    return cpu::scf::internal::x2c_hcore_gradient(
-        p0.S, p0.T, p0.V, p0.W, dpack.dS, dpack.dT, dpack.dV, dW);
+    return cpu::scf::internal::x2c_hcore_gradient(p0.S, p0.T, p0.V, p0.W, dpack.dS, dpack.dT, dpack.dV, dW);
 }
 
 } // namespace
 
-TEST(X2c, X2cHcoreGradientMatchesCentralDifferenceOnH2) {
+TEST(X2c, X2cHcoreGradientMatchesCentralDifferenceOnH2)
+{
     constexpr double z0 = 0.74;
     constexpr double delta_bohr = 1e-5;
     const double delta_ang = delta_bohr * units::kBohrInAngstrom;
@@ -65,21 +67,20 @@ TEST(X2c, X2cHcoreGradientMatchesCentralDifferenceOnH2) {
 
     const auto pp = pack_at(z0 + delta_ang);
     const auto pm = pack_at(z0 - delta_ang);
-    const cpu::scf::internal::X2cWorkspace wp{
-        cpu::scf::RealMatrix(pp.S), cpu::scf::RealMatrix(pp.T),
-        cpu::scf::RealMatrix(pp.V), cpu::scf::RealMatrix(pp.W)};
-    const cpu::scf::internal::X2cWorkspace wm{
-        cpu::scf::RealMatrix(pm.S), cpu::scf::RealMatrix(pm.T),
-        cpu::scf::RealMatrix(pm.V), cpu::scf::RealMatrix(pm.W)};
+    const cpu::scf::internal::X2cWorkspace wp{cpu::scf::RealMatrix(pp.S), cpu::scf::RealMatrix(pp.T),
+                                              cpu::scf::RealMatrix(pp.V), cpu::scf::RealMatrix(pp.W)};
+    const cpu::scf::internal::X2cWorkspace wm{cpu::scf::RealMatrix(pm.S), cpu::scf::RealMatrix(pm.T),
+                                              cpu::scf::RealMatrix(pm.V), cpu::scf::RealMatrix(pm.W)};
 
     const int n = p0.n_basis;
     ASSERT_EQ(static_cast<int>(dh.shape(0)), 2);
     ASSERT_EQ(static_cast<int>(dh.shape(2)), n);
     double max_err = 0.0;
-    for (int i = 0; i < n; ++i) {
-        for (int j = 0; j < n; ++j) {
-            const double fd =
-                (wp.hcore()(i, j) - wm.hcore()(i, j)) / (2.0 * delta_bohr);
+    for (int i = 0; i < n; ++i)
+    {
+        for (int j = 0; j < n; ++j)
+        {
+            const double fd = (wp.hcore()(i, j) - wm.hcore()(i, j)) / (2.0 * delta_bohr);
             const double err = std::abs(fd - dh(1, 2, i, j));
             if (err > max_err)
                 max_err = err;
@@ -90,7 +91,8 @@ TEST(X2c, X2cHcoreGradientMatchesCentralDifferenceOnH2) {
 
 // Translational invariance of the core operator along z: the two atomic
 // z-derivatives cancel element-wise.
-TEST(X2c, X2cHcoreGradientIsTranslationallyInvariant) {
+TEST(X2c, X2cHcoreGradientIsTranslationallyInvariant)
+{
     const auto p0 = pack_at(0.74);
     ASSERT_GT(p0.W.size(), 0u);
     const auto dh = analytic_gradient(p0);
@@ -98,7 +100,8 @@ TEST(X2c, X2cHcoreGradientIsTranslationallyInvariant) {
     ASSERT_EQ(static_cast<int>(dh.shape(0)), 2);
     ASSERT_EQ(static_cast<int>(dh.shape(2)), n);
     for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) {
+        for (int j = 0; j < n; ++j)
+        {
             const double net = dh(0, 2, i, j) + dh(1, 2, i, j);
             EXPECT_LT(std::abs(net), 1e-8) << "i=" << i << " j=" << j;
         }
@@ -107,15 +110,15 @@ TEST(X2c, X2cHcoreGradientIsTranslationallyInvariant) {
 // With S=T=I and V=W=0 the two electronic levels are degenerate.
 // Each solves E(E+2c²)=2c². A symmetric perturbation of V acts
 // within this doublet with weight equal to the large-component norm.
-TEST(X2c, X2cHcoreGradientPreservesDegenerateDoubletResponse) {
+TEST(X2c, X2cHcoreGradientPreservesDegenerateDoubletResponse)
+{
     constexpr double c = 2.0;
     const xt::xtensor<double, 2> identity = {{1., 0.}, {0., 1.}};
     const xt::xtensor<double, 2> zero = xt::zeros<double>({2, 2});
     const xt::xtensor<double, 4> fixed = xt::zeros<double>({1, 3, 2, 2});
     auto dv = fixed;
     dv(0, 1, 0, 1) = dv(0, 1, 1, 0) = 1.;
-    const auto dh = cpu::scf::internal::x2c_hcore_gradient(
-        identity, identity, zero, zero, fixed, fixed, dv, fixed, c);
+    const auto dh = cpu::scf::internal::x2c_hcore_gradient(identity, identity, zero, zero, fixed, fixed, dv, fixed, c);
     const double e = c * c * (std::sqrt(1. + 2. / (c * c)) - 1.);
     const double weight = 1. / (1. + e * e / (2. * c * c));
     EXPECT_NEAR(dh(0, 1, 0, 1), weight, 1e-12);

@@ -50,9 +50,12 @@
 
 #include "atomiverse/cpu/gpw/gpw.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief Result of a Berry-phase polarization calculation on GPW.
 ///
@@ -62,7 +65,8 @@ namespace gpw {
 /// ionic valence is even, else as for spin (quantum 1). Collinear
 /// spin: factor 1 per channel, `p_frac` wrapped into \((-0.5,0.5]\)
 /// (quantum 1).
-struct BerryPolarizationResult {
+struct BerryPolarizationResult
+{
     /// String-averaged electronic Berry phase per direction [rad].
     /// Closed-shell: single-manifold \(\varphi\). Collinear: mean of the
     /// two spin phases \((\varphi_\uparrow+\varphi_\downarrow)/2\).
@@ -94,7 +98,8 @@ struct BerryPolarizationResult {
 /// and averages \(\operatorname{Im}\ln\det M\) over the \(N_\perp^2\)
 /// strings. Occupied-only determinants make the phase gauge-invariant under
 /// band mixing at interior string points.
-class BerryPolarization {
+class BerryPolarization
+{
   public:
     /// @brief Transverse mesh per direction (\(N_\perp^2\) strings,
     ///        dimensionless).

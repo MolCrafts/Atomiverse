@@ -6,7 +6,8 @@
 /// singular subspace is a failed solve rather than a second elimination.
 #pragma once
 
-namespace ATV::cpu::linalg {
+namespace ATV::cpu::linalg
+{
 
 /// @brief Solve the unit-sum Pulay system for a row-major m-by-m Gram matrix.
 /// @param gram         Row-major residual inner products, m*m entries.

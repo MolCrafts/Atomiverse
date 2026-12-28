@@ -11,19 +11,23 @@
 #include "atomiverse/core/lj_type_table.h"
 #include "atomiverse/cuda/potentials/pair.cuh"
 
-namespace ATV::internal {
+namespace ATV::internal
+{
 struct Charmm14;
 }
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Lennard-Jones 12-6 pair potential evaluator (CUDA).
 ///
 /// Must be explicitly bound to a force phase (cross-driver component).
 /// Requires a populated PairList published on `cuda::Context::pair_list`
 /// by a NeighborList component.
-class PairLJCut : public Pair {
+class PairLJCut : public Pair
+{
   public:
     /// @brief Construct with LJ parameters.
     /// @param epsilon Well depth [eV].

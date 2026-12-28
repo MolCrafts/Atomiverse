@@ -17,7 +17,8 @@
 using namespace ATV;
 
 /// An energy-only launch (forces not requested) leaves the forces alone.
-TEST(ZeroForces, LaunchLeavesForcesWhenForcesNotRequested) {
+TEST(ZeroForces, LaunchLeavesForcesWhenForcesNotRequested)
+{
     cpu::Frame frame(1);
     cpu::Context ctx;
     frame.span(kAtom_fx)[0] = 2.0;
@@ -31,7 +32,8 @@ TEST(ZeroForces, LaunchLeavesForcesWhenForcesNotRequested) {
 }
 
 /// An energy-only launch (stress not requested) leaves the stress alone.
-TEST(ZeroStress, LaunchLeavesStressWhenStressNotRequested) {
+TEST(ZeroStress, LaunchLeavesStressWhenStressNotRequested)
+{
     cpu::Frame frame(1);
     cpu::Context ctx;
     frame.meta.get(kStress).fill(5.0);
@@ -44,7 +46,8 @@ TEST(ZeroStress, LaunchLeavesStressWhenStressNotRequested) {
 /// Exact equality, not a tolerance: zeroing writes the literal 0. The clear is
 /// unconditional (a second launch clears a new, negative electronic term), and
 /// kinetic energy and stress are not touched.
-TEST(ZeroEnergy, LaunchClearsTotalAndEveryEnergyTermOnly) {
+TEST(ZeroEnergy, LaunchClearsTotalAndEveryEnergyTermOnly)
+{
     cpu::Frame frame;
     frame.meta.set(kEnergy, 1.5);
     frame.meta.set(kEnergyPair, 0.5);
@@ -71,16 +74,14 @@ TEST(ZeroEnergy, LaunchClearsTotalAndEveryEnergyTermOnly) {
     EXPECT_EQ(frame.meta.get(kEnergyImproper), 0.0);
     EXPECT_EQ(frame.meta.get(kEnergyChargingWork), 0.0);
     EXPECT_EQ(static_cast<double>(frame.meta.get(kEnergyElectronic)), 0.0)
-        << "ZeroEnergy left kEnergyElectronic at "
-        << static_cast<double>(frame.meta.get(kEnergyElectronic))
+        << "ZeroEnergy left kEnergyElectronic at " << static_cast<double>(frame.meta.get(kEnergyElectronic))
         << " — a per-term key that is not cleared in lockstep with kEnergy "
            "accumulates across steps and breaks `kEnergy == sum of terms`";
     // ZeroEnergy must NOT touch kinetic or stress.
     EXPECT_EQ(frame.meta.get(kKinetic), 99.0);
     EXPECT_EQ(frame.meta.get(kStress)[0], 1.0);
 
-    frame.meta.get(kEnergyElectronic) =
-        -12.5; // sign matters: ES terms are negative
+    frame.meta.get(kEnergyElectronic) = -12.5; // sign matters: ES terms are negative
     zero.launch(cpu::LaunchContext{runtime, frame, 0, 0});
     EXPECT_EQ(static_cast<double>(frame.meta.get(kEnergyElectronic)), 0.0);
 }

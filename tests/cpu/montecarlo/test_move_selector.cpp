@@ -31,10 +31,12 @@
 using namespace ATV;
 using atv_test::montecarlo::MoverHarness;
 
-namespace {
+namespace
+{
 
 /// @brief Mover that only counts its launches and proposes nothing.
-struct CountingMover : cpu::Mover {
+struct CountingMover : cpu::Mover
+{
     explicit CountingMover(int& calls) : calls(calls) {}
     int& calls;
     std::string name() const override { return "count_draw"; }
@@ -43,18 +45,17 @@ struct CountingMover : cpu::Mover {
 
 } // namespace
 
-TEST(MoveSelector, AddRejectsNonPositiveOrNonFiniteWeight) {
-    EXPECT_THROW(cpu::mc::MoveSelector{}.add(cpu::mc::TranslateMove{0.2}, 0.0),
-                 std::invalid_argument);
+TEST(MoveSelector, AddRejectsNonPositiveOrNonFiniteWeight)
+{
+    EXPECT_THROW(cpu::mc::MoveSelector{}.add(cpu::mc::TranslateMove{0.2}, 0.0), std::invalid_argument);
     int b = 0;
     cpu::mc::MoveSelector mix;
     mix.add(CountingMover(b), 3);
-    EXPECT_THROW(
-        mix.add(CountingMover(b), std::numeric_limits<double>::infinity()),
-        std::invalid_argument);
+    EXPECT_THROW(mix.add(CountingMover(b), std::numeric_limits<double>::infinity()), std::invalid_argument);
 }
 
-TEST(MoveSelector, BuildRejectsEmptySelector) {
+TEST(MoveSelector, BuildRejectsEmptySelector)
+{
     MoverHarness h{1};
     cpu::mc::MoveSelector empty;
     cpu::BuildContext bctx{h.ctx, h.frame};
@@ -63,7 +64,8 @@ TEST(MoveSelector, BuildRejectsEmptySelector) {
 
 /// One leaf per launch, never a retry after an empty proposal, and a nested
 /// selector's leaves are drawn at the nested selector's share of the weight.
-TEST(MoveSelector, LaunchFiresOneLeafAtConfiguredWeights) {
+TEST(MoveSelector, LaunchFiresOneLeafAtConfiguredWeights)
+{
     cpu::Frame frame(0);
     cpu::Context context;
     std::mt19937_64 rng(335);
@@ -81,10 +83,10 @@ TEST(MoveSelector, LaunchFiresOneLeafAtConfiguredWeights) {
     EXPECT_NEAR(a, 250, 55);
 }
 
-TEST(MoveSelector, LaunchSkipsBootstrapPassWithoutDrawing) {
+TEST(MoveSelector, LaunchSkipsBootstrapPassWithoutDrawing)
+{
     MoverHarness h{4};
-    cpu::mc::MoveSelector sel =
-        cpu::mc::MoveSelector{}.add(cpu::mc::TranslateMove{0.1}, 1.0);
+    cpu::mc::MoveSelector sel = cpu::mc::MoveSelector{}.add(cpu::mc::TranslateMove{0.1}, 1.0);
     const auto rng_before = h.rng; // no RNG consumption on bootstrap
     sel.launch(h.launch(/*step=*/-1));
     EXPECT_EQ(h.txn.size(), 0u);
@@ -92,7 +94,8 @@ TEST(MoveSelector, LaunchSkipsBootstrapPassWithoutDrawing) {
 }
 
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
-TEST(MoveSelector, AddOnTemporaryKeepsChainOwnedByDriver) {
+TEST(MoveSelector, AddOnTemporaryKeepsChainOwnedByDriver)
+{
     // Regression pin for a real dangling-pointer bug: `MoveSelector{}.add(…)`
     // used to yield an LVALUE reference to the temporary, so Driver::add took
     // its non-owning branch and kept a raw pointer into a dead object —

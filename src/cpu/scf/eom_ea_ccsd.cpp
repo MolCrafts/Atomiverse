@@ -4,15 +4,15 @@
 #include "atomiverse/cpu/scf/internal/eom_ea_ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/eom_ip_ccsd_pack.h"
 
-namespace ATV::cpu::scf::internal {
+namespace ATV::cpu::scf::internal
+{
 using linalg::internal::gemm;
 
-EomEa::EomEa(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s,
-             const xt::xtensor<double, 4>& doubles,
+EomEa::EomEa(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s, const xt::xtensor<double, 4>& doubles,
              const xt::xtensor<double, 1>& eps)
-    : o(s.shape()[0]), v(s.shape()[1]), space(v, o, v), t(doubles),
-      diag(space.dimension()), direct({s.size(), s.size()}),
-      exchange(direct.shape()), g(t.shape()) {
+    : o(s.shape()[0]), v(s.shape()[1]), space(v, o, v), t(doubles), diag(space.dimension()),
+      direct({s.size(), s.size()}), exchange(direct.shape()), g(t.shape())
+{
     ChargedIntermediates shared(e, s, t, eps);
     const int vv = v * v;
     const size_t V = v, O = o;
@@ -23,49 +23,46 @@ EomEa::EomEa(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s,
     for (int k = 0; k < o; ++k)
         for (int l = 0; l < o; ++l)
             for (int c = 0; c < v; ++c)
-                for (int d = 0; d < v; ++d) {
+                for (int d = 0; d < v; ++d)
+                {
                     integrals(k, l, c, d) = e(k, o + c, l, o + d);
                     tau(k, l, c, d) = t(k, l, c, d) + s(k, c) * s(l, d);
-                    g(k, l, c, d) =
-                        2 * e(k, o + c, l, o + d) - e(k, o + d, l, o + c);
+                    g(k, l, c, d) = 2 * e(k, o + c, l, o + d) - e(k, o + d, l, o + c);
                 }
     // Wvvvv(ab,cd) = tau^T(ab,kl) G(kl,cd) plus the bare and T1 terms.
-    gemm('N', 'T', vv, vv, o * o, 1, integrals.data(), vv, tau.data(), vv, 0,
-         w.data(), vv);
+    gemm('N', 'T', vv, vv, o * o, 1, integrals.data(), vv, tau.data(), vv, 0, w.data(), vv);
     for (int a = 0; a < v; ++a)
         for (int b = 0; b < v; ++b)
             for (int c = 0; c < v; ++c)
-                for (int d = 0; d < v; ++d) {
+                for (int d = 0; d < v; ++d)
+                {
                     double z = e(o + a, o + c, o + b, o + d);
                     for (int k = 0; k < o; ++k)
-                        z -= s(k, b) * e(k, o + d, o + a, o + c)
-                             + s(k, a) * e(k, o + c, o + b, o + d);
+                        z -= s(k, b) * e(k, o + d, o + a, o + c) + s(k, a) * e(k, o + c, o + b, o + d);
                     w(a, b, c, d) += z;
                 }
     // Fuse Fov with the antisymmetrized Wvovv for the 2p1h -> 1p block.
     for (int j = 0; j < o; ++j)
         for (int a = 0; a < v; ++a)
             for (int b = 0; b < v; ++b)
-                for (int c = 0; c < v; ++c) {
-                    double y = 2 * e(j, o + b, o + c, o + a)
-                               - e(j, o + a, o + c, o + b);
+                for (int c = 0; c < v; ++c)
+                {
+                    double y = 2 * e(j, o + b, o + c, o + a) - e(j, o + a, o + c, o + b);
                     if (a == c)
                         y += 2 * shared.f(j, b);
                     if (b == c)
                         y -= shared.f(j, a);
                     double z = e(j, o + b, o + c, o + a);
-                    for (int k = 0; k < o; ++k) {
+                    for (int k = 0; k < o; ++k)
+                    {
                         y -= s(k, c) * g(k, j, a, b);
-                        z -= shared.b(k, j, a, c) * s(k, b)
-                             + shared.a(k, j, b, c) * s(k, a)
-                             + shared.f(k, c) * t(k, j, a, b);
+                        z -= shared.b(k, j, a, c) * s(k, b) + shared.a(k, j, b, c) * s(k, a) +
+                             shared.f(k, c) * t(k, j, a, b);
                         for (int l = 0; l < o; ++l)
                             z += e(k, o + c, l, j) * tau(k, l, a, b);
                         for (int d = 0; d < v; ++d)
-                            z += e(k, o + d, o + a, o + c)
-                                     * (2 * t(k, j, d, b) - t(k, j, b, d))
-                                 - e(k, o + c, o + a, o + d) * t(k, j, d, b)
-                                 - e(k, o + c, o + b, o + d) * t(j, k, d, a);
+                            z += e(k, o + d, o + a, o + c) * (2 * t(k, j, d, b) - t(k, j, b, d)) -
+                                 e(k, o + c, o + a, o + d) * t(k, j, d, b) - e(k, o + c, o + b, o + d) * t(j, k, d, a);
                     }
                     for (int d = 0; d < v; ++d)
                         z += w(a, b, c, d) * s(j, d);
@@ -79,11 +76,12 @@ EomEa::EomEa(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s,
         diag[a] = lvv(a, a);
     for (int j = 0; j < o; ++j)
         for (int a = 0; a < v; ++a)
-            for (int b = 0; b < v; ++b) {
-                double z = diag[a] + diag[b] - loo(j, j) + w(a, b, a, b)
-                           + (2 - (a == b)) * shared.a(j, j, b, b)
-                           - shared.b(j, j, a, a) - shared.b(j, j, b, b);
-                for (int k = 0; k < o; ++k) {
+            for (int b = 0; b < v; ++b)
+            {
+                double z = diag[a] + diag[b] - loo(j, j) + w(a, b, a, b) + (2 - (a == b)) * shared.a(j, j, b, b) -
+                           shared.b(j, j, a, a) - shared.b(j, j, b, b);
+                for (int k = 0; k < o; ++k)
+                {
                     z -= g(k, j, a, b) * t(k, j, a, b);
                     direct(j * v + a, k * v + b) = shared.a(k, j, a, b);
                     exchange(j * v + a, k * v + b) = shared.b(k, j, a, b);
@@ -92,7 +90,8 @@ EomEa::EomEa(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s,
             }
 }
 
-EomEa::Vector EomEa::apply(const Vector& x) const {
+EomEa::Vector EomEa::apply(const Vector& x) const
+{
     if (x.size() != diag.size())
         throw std::invalid_argument("EA vector dimension");
     const int vv = v * v, n = o * vv, width = o * v;
@@ -108,32 +107,31 @@ EomEa::Vector EomEa::apply(const Vector& x) const {
     gemm('N', 'T', vv, o, o, -1, r, vv, loo.data(), o, 1, z, vv);
     gemm('T', 'N', v, width, v, 1, lvv.data(), v, r, v, 1, z, v);
     for (int j = 0; j < o; ++j)
-        gemm('N', 'N', v, v, v, 1, r + j * vv, v, lvv.data(), v, 1, z + j * vv,
-             v);
+        gemm('N', 'N', v, v, v, 1, r + j * vv, v, lvv.data(), v, 1, z + j * vv, v);
     // Columns share one spectator particle. Pack both orders once.
     for (int a = 0; a < v; ++a)
         for (int j = 0; j < o; ++j)
-            for (int b = 0; b < v; ++b) {
+            for (int b = 0; b < v; ++b)
+            {
                 size_t p = a * width + j * v + b;
                 panel[p] = r[j * vv + a * v + b];
                 panel[n + p] = r[j * vv + b * v + a];
                 panel[2ULL * n + p] = 2 * panel[p] - panel[n + p];
             }
-    gemm('T', 'N', width, 2 * v, width, -1, exchange.data(), width,
-         panel.data(), width, 0, out.data(), width);
-    gemm('T', 'N', width, v, width, 1, direct.data(), width,
-         panel.data() + 2ULL * n, width, 1, out.data(), width);
+    gemm('T', 'N', width, 2 * v, width, -1, exchange.data(), width, panel.data(), width, 0, out.data(), width);
+    gemm('T', 'N', width, v, width, 1, direct.data(), width, panel.data() + 2ULL * n, width, 1, out.data(), width);
     for (int a = 0; a < v; ++a)
         for (int j = 0; j < o; ++j)
-            for (int b = 0; b < v; ++b) {
+            for (int b = 0; b < v; ++b)
+            {
                 size_t p = a * width + j * v + b;
                 z[j * vv + a * v + b] += out[p];
                 z[j * vv + b * v + a] += out[n + p];
             }
     return y;
 }
-EOMEACCSDResult EomEa::solve(int roots) const {
-    return charged_davidson<EOMEACCSDResult>(
-        diag, roots, [this](const Vector& x) { return apply(x); });
+EOMEACCSDResult EomEa::solve(int roots) const
+{
+    return charged_davidson<EOMEACCSDResult>(diag, roots, [this](const Vector& x) { return apply(x); });
 }
 } // namespace ATV::cpu::scf::internal

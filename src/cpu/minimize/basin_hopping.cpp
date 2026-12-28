@@ -5,23 +5,24 @@
 #include <mpi.h>
 #endif
 
-namespace ATV::cpu::minimizer {
+namespace ATV::cpu::minimizer
+{
 
-void internal::BasinAcceptance::on_start(const LoopState& state) {
+void internal::BasinAcceptance::on_start(const LoopState& state)
+{
     attempts = accepted = 0;
     probability = 0;
     last_accepted = improved = false;
     energy = lowest = state.frame.meta.get(kEnergy);
     if (!converged || !std::isfinite(energy))
-        throw std::runtime_error(
-            "BasinHopping requires a converged, finite initial minimum");
+        throw std::runtime_error("BasinHopping requires a converged, finite initial minimum");
     thermal = state.runtime.units.thermal_energy(temperature);
     if (!std::isfinite(thermal) || thermal <= 0)
-        throw std::invalid_argument(
-            "BasinHopping requires finite positive kBT");
+        throw std::invalid_argument("BasinHopping requires finite positive kBT");
 }
 
-Outcome internal::BasinAcceptance::after_stages(const LoopState& state) {
+Outcome internal::BasinAcceptance::after_stages(const LoopState& state)
+{
     ++attempts;
     probability = 0;
     last_accepted = improved = false;
@@ -31,8 +32,7 @@ Outcome internal::BasinAcceptance::after_stages(const LoopState& state) {
     if (!std::isfinite(trial))
         throw std::runtime_error("BasinHopping requires finite trial energy");
     probability = trial <= energy ? 1 : std::exp((energy - trial) / thermal);
-    if (trial > energy
-        && std::uniform_real_distribution<double>{}(rng) >= probability)
+    if (trial > energy && std::uniform_real_distribution<double>{}(rng) >= probability)
         return Outcome::Rollback;
     ++accepted;
     last_accepted = true;
@@ -43,46 +43,45 @@ Outcome internal::BasinAcceptance::after_stages(const LoopState& state) {
     return Outcome::Commit;
 }
 
-void internal::BasinSnapshots::promote(Frame&& trial, bool improved) {
+void internal::BasinSnapshots::promote(Frame&& trial, bool improved)
+{
     current = std::move(trial);
     if (improved)
         best = current;
 }
 
-BasinHopping::BasinHopping(Minimize& local, double temperature,
-                           double displacement, std::uint64_t seed,
+BasinHopping::BasinHopping(Minimize& local, double temperature, double displacement, std::uint64_t seed,
                            BigInt max_iter)
-    : local_(local), displacement_(displacement), seed_(seed),
-      max_iter_(max_iter),
-      acceptance_(set_outcome(internal::BasinAcceptance{temperature})) {
-    if (!std::isfinite(temperature) || temperature <= 0
-        || !std::isfinite(displacement) || displacement <= 0 || max_iter <= 0)
+    : local_(local), displacement_(displacement), seed_(seed), max_iter_(max_iter),
+      acceptance_(set_outcome(internal::BasinAcceptance{temperature}))
+{
+    if (!std::isfinite(temperature) || temperature <= 0 || !std::isfinite(displacement) || displacement <= 0 ||
+        max_iter <= 0)
         throw std::invalid_argument("BasinHopping requires finite positive "
                                     "temperature, displacement and max_iter");
 }
 
-void BasinHopping::validate_components() const {
+void BasinHopping::validate_components() const
+{
     bool has_energy = false;
     bool has_force = false;
-    for (const auto* component : local_.plan().components()) {
+    for (const auto* component : local_.plan().components())
+    {
         has_energy = has_energy || component->provides_energy();
         has_force = has_force || component->provides_force();
-        if (dynamic_cast<const Optimizer*>(component)
-            && component->requires_system_stress())
-            throw std::invalid_argument(
-                "BasinHopping requires a fixed-cell optimizer");
+        if (dynamic_cast<const Optimizer*>(component) && component->requires_system_stress())
+            throw std::invalid_argument("BasinHopping requires a fixed-cell optimizer");
     }
     if (!has_energy)
-        throw std::invalid_argument(
-            "BasinHopping requires energy. Register an energy source with "
-            "Minimize.set_evaluator().");
+        throw std::invalid_argument("BasinHopping requires energy. Register an energy source with "
+                                    "Minimize.set_evaluator().");
     if (!has_force)
-        throw std::invalid_argument(
-            "BasinHopping requires forces. Register a force source with "
-            "Minimize.set_evaluator().");
+        throw std::invalid_argument("BasinHopping requires forces. Register a force source with "
+                                    "Minimize.set_evaluator().");
 }
 
-BigInt BasinHopping::run(Frame& frame, BigInt hops) {
+BigInt BasinHopping::run(Frame& frame, BigInt hops)
+{
     if (hops < 0)
         throw std::invalid_argument("BasinHopping requires nonnegative hops");
 #ifdef ATV_HAS_MPI
@@ -105,12 +104,11 @@ BigInt BasinHopping::run(Frame& frame, BigInt hops) {
     start_outcome_(initial, context);
     internal::BasinSnapshots snapshots{std::move(initial)};
     std::uniform_real_distribution<double> move(-displacement_, displacement_);
-    for (BigInt i = 0; i < hops; ++i) {
+    for (BigInt i = 0; i < hops; ++i)
+    {
         Frame trial(snapshots.current);
-        const auto* fixed =
-            masked ? trial.span(internal::kAtomFixed).data() : nullptr;
-        for (auto axis :
-             {trial.span(kAtom_x), trial.span(kAtom_y), trial.span(kAtom_z)})
+        const auto* fixed = masked ? trial.span(internal::kAtomFixed).data() : nullptr;
+        for (auto axis : {trial.span(kAtom_x), trial.span(kAtom_y), trial.span(kAtom_z)})
             for (int atom = 0; atom < trial.nlocal(); ++atom)
                 if (!fixed || !fixed[atom])
                     axis[atom] += move(acceptance_.rng);

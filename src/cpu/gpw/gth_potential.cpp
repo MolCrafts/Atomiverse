@@ -8,20 +8,25 @@
 
 #include "atomiverse/cpu/gpw/basis_data/gpw_tables.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
-GthPotential::GthPotential(molrs::Element element, std::string_view name)
-    : element(element), name(name) {
-    for (const auto* row : basis_data::kGthPotentials) {
+GthPotential::GthPotential(molrs::Element element, std::string_view name) : element(element), name(name)
+{
+    for (const auto* row : basis_data::kGthPotentials)
+    {
         if (row->z != static_cast<int>(element) || name != row->name)
             continue;
         this->zion = row->zion;
         this->rloc = row->rloc;
         this->cloc.assign(row->cloc, row->cloc + row->n_cloc);
         this->channels.reserve(row->n_channels);
-        for (unsigned long c = 0; c < row->n_channels; ++c) {
+        for (unsigned long c = 0; c < row->n_channels; ++c)
+        {
             const auto& ch = row->channels[c];
             GthNonlocalChannel out;
             out.l = ch.l;
@@ -35,10 +40,8 @@ GthPotential::GthPotential(molrs::Element element, std::string_view name)
     std::string supported;
     for (const auto* row : basis_data::kGthPotentials)
         supported += std::string(" ") + row->symbol + ":" + row->name;
-    throw std::runtime_error("GthPotential: no in-tree entry for Z="
-                             + std::to_string(static_cast<int>(element))
-                             + " name='" + std::string(name)
-                             + "'. Supported:" + supported);
+    throw std::runtime_error("GthPotential: no in-tree entry for Z=" + std::to_string(static_cast<int>(element)) +
+                             " name='" + std::string(name) + "'. Supported:" + supported);
 }
 
 } // namespace gpw

@@ -48,12 +48,12 @@ using cpu::scf::RealVector;
 using cpu::scf::internal::EigenSolver;
 
 // Structural contract of the stage under test.
-static_assert(std::is_base_of_v<cpu::Component, cpu::scf::DiagonalizeStage>,
-              "DiagonalizeStage is a Component");
+static_assert(std::is_base_of_v<cpu::Component, cpu::scf::DiagonalizeStage>, "DiagonalizeStage is a Component");
 static_assert(!std::is_base_of_v<cpu::Component, EigenSolver>,
               "EigenSolver stays a closed numeric kernel, not a Component");
 
-namespace {
+namespace
+{
 
 // SOSCF wiring stand-in: soscf disabled, keeping every path bit-identical to
 // the plain EigenSolver.
@@ -61,7 +61,8 @@ const bool kNoSoscf = false;
 
 } // namespace
 
-TEST(DiagonalizeStage, LaunchReproducesEigenSolverStepRestricted) {
+TEST(DiagonalizeStage, LaunchReproducesEigenSolverStepRestricted)
+{
     RealMatrix F = sym2(2.0, 0.3, 1.0);
     RealMatrix S = sample_S();
     RealMatrix X = sample_X(); // unused when n_dropped==0
@@ -69,8 +70,7 @@ TEST(DiagonalizeStage, LaunchReproducesEigenSolverStepRestricted) {
 
     RealMatrix C_a, C_b;
     RealVector eig_a, eig_b;
-    cpu::scf::DiagonalizeStage diag(/*restricted=*/true, F, F, S, X, n_dropped,
-                                    C_a, C_b, eig_a, eig_b,
+    cpu::scf::DiagonalizeStage diag(/*restricted=*/true, F, F, S, X, n_dropped, C_a, C_b, eig_a, eig_b,
                                     /*soscf=*/nullptr, kNoSoscf);
     cpu::Context rt;
     cpu::Frame fr = atv_test::make_trivial_frame();
@@ -88,7 +88,8 @@ TEST(DiagonalizeStage, LaunchReproducesEigenSolverStepRestricted) {
     EXPECT_TRUE(MatBitEqual(C_b, C_ref));
 }
 
-TEST(DiagonalizeStage, LaunchReproducesEigenSolverStepUnrestricted) {
+TEST(DiagonalizeStage, LaunchReproducesEigenSolverStepUnrestricted)
+{
     RealMatrix Fa = sym2(2.0, 0.3, 1.0);
     RealMatrix Fb = sym2(1.5, 0.1, 0.9);
     RealMatrix S = sample_S();
@@ -97,8 +98,7 @@ TEST(DiagonalizeStage, LaunchReproducesEigenSolverStepUnrestricted) {
 
     RealMatrix C_a, C_b;
     RealVector eig_a, eig_b;
-    cpu::scf::DiagonalizeStage diag(/*restricted=*/false, Fa, Fb, S, X,
-                                    n_dropped, C_a, C_b, eig_a, eig_b,
+    cpu::scf::DiagonalizeStage diag(/*restricted=*/false, Fa, Fb, S, X, n_dropped, C_a, C_b, eig_a, eig_b,
                                     /*soscf=*/nullptr, kNoSoscf);
     cpu::Context rt;
     cpu::Frame fr = atv_test::make_trivial_frame();
@@ -116,7 +116,8 @@ TEST(DiagonalizeStage, LaunchReproducesEigenSolverStepUnrestricted) {
     EXPECT_TRUE(MatBitEqual(C_b, Cb_ref));
 }
 
-TEST(DiagonalizeStage, LaunchUsesStepOrthogonalWhenColumnsDropped) {
+TEST(DiagonalizeStage, LaunchUsesStepOrthogonalWhenColumnsDropped)
+{
     RealMatrix F = sym2(2.0, 0.3, 1.0);
     RealMatrix S = sample_S(); // unused on the orthogonal path
     RealMatrix X = sample_X(); // the (possibly rectangular) transform
@@ -124,8 +125,7 @@ TEST(DiagonalizeStage, LaunchUsesStepOrthogonalWhenColumnsDropped) {
 
     RealMatrix C_a, C_b;
     RealVector eig_a, eig_b;
-    cpu::scf::DiagonalizeStage diag(/*restricted=*/true, F, F, S, X, n_dropped,
-                                    C_a, C_b, eig_a, eig_b,
+    cpu::scf::DiagonalizeStage diag(/*restricted=*/true, F, F, S, X, n_dropped, C_a, C_b, eig_a, eig_b,
                                     /*soscf=*/nullptr, kNoSoscf);
     cpu::Context rt;
     cpu::Frame fr = atv_test::make_trivial_frame();

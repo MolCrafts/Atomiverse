@@ -16,8 +16,10 @@
 #include "atomiverse/cpu/io/frame_writer.h"
 #include "atomiverse/cuda/asynchronous/async_consumer.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief XYZ trajectory recorder.
 ///
@@ -41,14 +43,13 @@ namespace cuda {
 /// @code{.cpp}
 /// sim.on(md::Phase::end_of_step).add(XyzRecorder{"traj.xyz", 10});
 /// @endcode
-class XyzRecorder : public AsyncRecorder {
+class XyzRecorder : public AsyncRecorder
+{
   public:
-    XyzRecorder(std::string filename, int every = 1)
-        : filename_(std::move(filename)), every_(every) {
+    XyzRecorder(std::string filename, int every = 1) : filename_(std::move(filename)), every_(every)
+    {
         if (every_ < 1)
-            throw std::invalid_argument(
-                "cuda::XyzRecorder: every must be >= 1 step, got "
-                + std::to_string(every_));
+            throw std::invalid_argument("cuda::XyzRecorder: every must be >= 1 step, got " + std::to_string(every_));
     }
 
     ~XyzRecorder() override = default;
@@ -56,29 +57,29 @@ class XyzRecorder : public AsyncRecorder {
     XyzRecorder& operator=(XyzRecorder&&) noexcept = default;
 
     std::string name() const override { return "xyz_recorder"; }
-    std::string capture_name() const override {
-        return "cuda::XyzRecorder: writing '" + filename_ + "'";
-    }
+    std::string capture_name() const override { return "cuda::XyzRecorder: writing '" + filename_ + "'"; }
     int frequency() const override { return every_; }
 
-    CaptureColumns capture_columns() const override {
+    CaptureColumns capture_columns() const override
+    {
         CaptureColumns c;
         c.positions = true;
         return c;
     }
 
   protected:
-    void on_build(const BuildContext& ctx) override {
+    void on_build(const BuildContext& ctx) override
+    {
         if (!ctx.frame.atoms.atomic_number)
-            throw std::invalid_argument(
-                std::string("cuda::XyzRecorder: device frame has no species "
-                            "column; ")
-                + atom_field_how_to("atomic_number"));
+            throw std::invalid_argument(std::string("cuda::XyzRecorder: device frame has no species "
+                                                    "column; ") +
+                                        atom_field_how_to("atomic_number"));
         // First frame of each build truncates any pre-existing file.
         wrote_any_ = false;
     }
 
-    void consume(const CaptureView& v) override {
+    void consume(const CaptureView& v) override
+    {
         const auto n = static_cast<std::size_t>(v.n_atoms);
         species_.assign(v.atomic_number, v.atomic_number + n);
         dx_.assign(v.x, v.x + n);

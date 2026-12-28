@@ -10,9 +10,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/mover.h"
 
-namespace ATV {
-namespace cpu {
-namespace mc {
+namespace ATV
+{
+namespace cpu
+{
+namespace mc
+{
 
 /// @brief Monte Carlo trial move for μVT: with equal probability, either
 ///        **insert** one atom at a uniform position in the cell or **delete**
@@ -36,7 +39,8 @@ namespace mc {
 /// N = 0 is simply rejected".
 ///
 /// Role `Mover`, capabilities `None`. Bound to `sampling::Phase::propose`.
-class InsertDeleteMove : public cpu::Mover {
+class InsertDeleteMove : public cpu::Mover
+{
   public:
     /// @param type Force-field type stamped on inserted atoms (must be > 0;
     ///        written when the Frame carries `kAtom_type`).
@@ -59,7 +63,8 @@ class InsertDeleteMove : public cpu::Mover {
     /* role via Mover base */
 
     /// @brief Default binding: the `propose` phase, order 0.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::sampling::Phase::propose, 0)};
     }
 
@@ -72,7 +77,7 @@ class InsertDeleteMove : public cpu::Mover {
   private:
     int type_;          ///< Force-field type stamped on inserted atoms.
     int atomic_number_; ///< Species Z stamped on inserted atoms.
-    double mass_; ///< Mass in the run unit system stamped on inserted atoms.
+    double mass_;       ///< Mass in the run unit system stamped on inserted atoms.
 };
 
 } // namespace mc

@@ -23,14 +23,16 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-class RequestProbe : public cuda::Component {
+class RequestProbe : public cuda::Component
+{
   public:
     std::string name() const override { return "request_probe"; }
-    void launch(const cuda::LaunchContext& ctx) override {
-        observed = {nullptr, ctx.forces_requested, ctx.stress_requested,
-                    ctx.initializing_forces, ctx.trial_evaluation};
+    void launch(const cuda::LaunchContext& ctx) override
+    {
+        observed = {nullptr, ctx.forces_requested, ctx.stress_requested, ctx.initializing_forces, ctx.trial_evaluation};
         ++calls;
         if (fail)
             throw std::runtime_error("injected dispatch failure");
@@ -40,7 +42,8 @@ class RequestProbe : public cuda::Component {
     bool fail = false;
 };
 
-class RequestNode : public cuda::DriverNode {
+class RequestNode : public cuda::DriverNode
+{
   public:
     bool provides_energy() const { return energy; }
     bool provides_force() const { return force; }
@@ -48,8 +51,8 @@ class RequestNode : public cuda::DriverNode {
     bool requires_system_stress() const { return stress_required; }
     void build_on(cuda::Context&, cuda::Frame&) override {}
     void destroy_on(cuda::Context&, cuda::Frame&) override {}
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
-                          int budget) override {
+    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override
+    {
         runtime = &ctx;
         device_frame = &frame;
         seen_budget = budget;
@@ -75,18 +78,18 @@ class RequestNode : public cuda::DriverNode {
     ConvergenceMetrics metrics;
 };
 
-class InputNode : public cuda::DriverNode {
+class InputNode : public cuda::DriverNode
+{
   public:
     void build_on(cuda::Context&, cuda::Frame&) override {}
     void destroy_on(cuda::Context&, cuda::Frame&) override {}
-    int run_nested_erased(cuda::Context&, cuda::Frame&, int) override {
-        return 0;
-    }
-    bool supports_input_changes(InputChange changes) const override {
+    int run_nested_erased(cuda::Context&, cuda::Frame&, int) override { return 0; }
+    bool supports_input_changes(InputChange changes) const override
+    {
         return !has_input_change(changes, InputChange::Charge);
     }
-    void invalidate_inputs(InputChange changes, cuda::Context& ctx,
-                           cuda::Frame& frame) override {
+    void invalidate_inputs(InputChange changes, cuda::Context& ctx, cuda::Frame& frame) override
+    {
         seen = changes;
         runtime = &ctx;
         device = &frame;
@@ -100,10 +103,10 @@ class InputNode : public cuda::DriverNode {
 
 } // namespace
 
-TEST(BackendTraits, NestedSlotForwardsLiveNodeCapabilities) {
+TEST(BackendTraits, NestedSlotForwardsLiveNodeCapabilities)
+{
     RequestNode node;
-    auto slot = backend_traits<cuda::device_tag>::nested_slot(
-        std::unique_ptr<RequestNode>{}, &node, 1, true, true);
+    auto slot = backend_traits<cuda::device_tag>::nested_slot(std::unique_ptr<RequestNode>{}, &node, 1, true, true);
     EXPECT_TRUE(slot->provides_energy());
     EXPECT_TRUE(slot->provides_force());
     EXPECT_TRUE(slot->provides_system_stress());
@@ -116,10 +119,10 @@ TEST(BackendTraits, NestedSlotForwardsLiveNodeCapabilities) {
     EXPECT_TRUE(slot->requires_system_stress());
 }
 
-TEST(BackendTraits, NestedSlotForwardsInputPreflightAndInvalidation) {
+TEST(BackendTraits, NestedSlotForwardsInputPreflightAndInvalidation)
+{
     InputNode node;
-    auto slot = backend_traits<cuda::device_tag>::nested_slot(
-        std::unique_ptr<InputNode>{}, &node, -1, false, false);
+    auto slot = backend_traits<cuda::device_tag>::nested_slot(std::unique_ptr<InputNode>{}, &node, -1, false, false);
     cuda::Context ctx;
     cuda::Frame frame;
     EXPECT_FALSE(slot->supports_input_changes(InputChange::Charge));
@@ -131,15 +134,15 @@ TEST(BackendTraits, NestedSlotForwardsInputPreflightAndInvalidation) {
     EXPECT_EQ(node.device, &frame);
 }
 
-TEST(BackendTraits, NestedSlotLaunchPropagatesRequestsAndRestoresParent) {
+TEST(BackendTraits, NestedSlotLaunchPropagatesRequestsAndRestoresParent)
+{
     cuda::Context runtime;
     cuda::Frame frame;
     IterationStatus parent_status;
     ConvergenceMetrics parent_metrics;
     runtime.loop = {&parent_status, &parent_metrics};
     RequestNode node;
-    auto slot = backend_traits<cuda::device_tag>::nested_slot(
-        std::unique_ptr<RequestNode>{}, &node, 7, true, true);
+    auto slot = backend_traits<cuda::device_tag>::nested_slot(std::unique_ptr<RequestNode>{}, &node, 7, true, true);
     cuda::LaunchContext launch{runtime, frame, 0, 2};
     launch.forces_requested = false;
     launch.stress_requested = false;
@@ -161,11 +164,12 @@ TEST(BackendTraits, NestedSlotLaunchPropagatesRequestsAndRestoresParent) {
     EXPECT_EQ(runtime.loop.metrics, &parent_metrics);
 }
 
-TEST(BackendTraits, NestedSlotLaunchCountsIterationsOnRunningSite) {
+TEST(BackendTraits, NestedSlotLaunchCountsIterationsOnRunningSite)
+{
     Profile profile{"cuda", "cuda_event"};
     profile.set_level(ProfileLevel::components);
-    const SiteId site = profile.register_site(ProfileKey{
-        "md", "force", ProfileCategory::electronic, "nested_driver", ""});
+    const SiteId site =
+        profile.register_site(ProfileKey{"md", "force", ProfileCategory::electronic, "nested_driver", ""});
     cuda::EventRing ring(4);
     ring.init(profile);
     cuda::Context runtime;
@@ -173,23 +177,20 @@ TEST(BackendTraits, NestedSlotLaunchCountsIterationsOnRunningSite) {
     cuda::Frame frame;
     RequestNode node;
     node.iterations = 6;
-    auto slot = backend_traits<cuda::device_tag>::nested_slot(
-        std::unique_ptr<RequestNode>{}, &node, 7, true, true);
+    auto slot = backend_traits<cuda::device_tag>::nested_slot(std::unique_ptr<RequestNode>{}, &node, 7, true, true);
     profile.set_active(site); // the Backend marks the launch in flight
     slot->launch({runtime, frame, 0, 0});
     slot->launch({runtime, frame, 0, 1});
-    EXPECT_EQ(
-        profile.metrics(site)[static_cast<std::size_t>(Metric::iterations)],
-        12u);
+    EXPECT_EQ(profile.metrics(site)[static_cast<std::size_t>(Metric::iterations)], 12u);
 }
 
-TEST(BackendTraits, NestedSlotLaunchCannotWidenParentRequests) {
+TEST(BackendTraits, NestedSlotLaunchCannotWidenParentRequests)
+{
     cuda::Context runtime;
     cuda::Frame frame;
     runtime.exec = {nullptr, false, false, true, true};
     RequestNode node;
-    auto slot = backend_traits<cuda::device_tag>::nested_slot(
-        std::unique_ptr<RequestNode>{}, &node, 1, true, true);
+    auto slot = backend_traits<cuda::device_tag>::nested_slot(std::unique_ptr<RequestNode>{}, &node, 1, true, true);
     cuda::LaunchContext launch{runtime, frame, 0, 0};
     launch.forces_requested = true;
     launch.stress_requested = true;
@@ -202,15 +203,15 @@ TEST(BackendTraits, NestedSlotLaunchCannotWidenParentRequests) {
     EXPECT_TRUE(node.seen.trial_evaluation);
 }
 
-TEST(BackendTraits, NestedSlotLaunchRestoresParentAfterFailure) {
+TEST(BackendTraits, NestedSlotLaunchRestoresParentAfterFailure)
+{
     cuda::Context runtime;
     cuda::Frame frame;
     IterationStatus parent_status;
     ConvergenceMetrics parent_metrics;
     runtime.loop = {&parent_status, &parent_metrics};
     RequestNode node;
-    auto slot = backend_traits<cuda::device_tag>::nested_slot(
-        std::unique_ptr<RequestNode>{}, &node, 1, true, true);
+    auto slot = backend_traits<cuda::device_tag>::nested_slot(std::unique_ptr<RequestNode>{}, &node, 1, true, true);
     node.fail = true;
     EXPECT_THROW(slot->launch({runtime, frame, 0, 0}), std::runtime_error);
     EXPECT_EQ(runtime.loop.status, &parent_status);
@@ -227,13 +228,13 @@ TEST(BackendTraits, NestedSlotLaunchRestoresParentAfterFailure) {
     EXPECT_FALSE(node.seen.trial_evaluation);
 }
 
-TEST(BackendTraits, NestedSlotLaunchAndsStressVetoAndRestoresParent) {
+TEST(BackendTraits, NestedSlotLaunchAndsStressVetoAndRestoresParent)
+{
     cuda::Context runtime;
     cuda::Frame frame;
     RequestNode node;
     node.stress = false;
-    auto slot = backend_traits<cuda::device_tag>::nested_slot(
-        std::unique_ptr<RequestNode>{}, &node, 1, true, true);
+    auto slot = backend_traits<cuda::device_tag>::nested_slot(std::unique_ptr<RequestNode>{}, &node, 1, true, true);
     node.fail = true;
     EXPECT_THROW(slot->launch({runtime, frame, 0, 0}), std::runtime_error);
     EXPECT_TRUE(node.seen.forces_requested);

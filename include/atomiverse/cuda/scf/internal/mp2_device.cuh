@@ -10,12 +10,14 @@
 #include "atomiverse/cuda/frame/frame.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV::cuda::scf::internal {
+namespace ATV::cuda::scf::internal
+{
 
 struct UhfBeta;
 
 /// @brief Owned correlation scratch, allocated before the reference iteration.
-class MP2Device {
+class MP2Device
+{
   public:
     MP2Device() = default;
     ~MP2Device();
@@ -23,22 +25,21 @@ class MP2Device {
     MP2Device& operator=(const MP2Device&) = delete;
 
     /// Allocate all scratch during setup.
-    void build(const SCFWorkspace& ws, int frozen, double os_scale,
-               double ss_scale, std::size_t budget, cuda::Frame& frame,
-               cudaStream_t stream, const UhfBeta* beta = nullptr);
+    void build(const SCFWorkspace& ws, int frozen, double os_scale, double ss_scale, std::size_t budget,
+               cuda::Frame& frame, cudaStream_t stream, const UhfBeta* beta = nullptr);
     /// Start one solve. With `accumulate` the total is added to the energy
     /// already on the Frame.
     void begin(const cuda::Frame& frame, bool accumulate, cudaStream_t stream);
     /// Four cuBLAS contractions per occupied tile; fused CUB term reduction.
-    void evaluate(const SCFWorkspace& ws, cuda::Frame& frame,
-                  cudaStream_t stream);
+    void evaluate(const SCFWorkspace& ws, cuda::Frame& frame, cudaStream_t stream);
     /// Wait and throw if any solve since the last call was invalid.
     void validate(cudaStream_t stream) const;
     /// Final physical-result readback; throws on invalid denominators/results.
     cpu::scf::MP2Result result(cudaStream_t stream, double& reference_energy);
 
   private:
-    struct SpinBlock {
+    struct SpinBlock
+    {
         const double *ci, *cj, *ei, *ej;
         int oi, oj;
         bool same_spin;

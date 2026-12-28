@@ -28,35 +28,34 @@ using atv_test::potentials::run_cpu;
 using atv_test::potentials::run_cuda;
 
 // Real-space Coulomb + Ewald (self, reciprocal and background terms).
-TEST(CoulLong, LaunchReportsEnergyInPairTermLikeCpuUnderEwald) {
-    const cpu::Frame c = run_cpu(lattice_frame(), cpu::CoulLong(kAlpha, kCut),
-                                 cpu::KSpaceEwald(kAlpha, 1e-10));
-    const cpu::Frame g = run_cuda(lattice_frame(), cuda::CoulLong(kAlpha, kCut),
-                                  cuda::KSpaceEwald(kAlpha, 1e-10));
+TEST(CoulLong, LaunchReportsEnergyInPairTermLikeCpuUnderEwald)
+{
+    const cpu::Frame c = run_cpu(lattice_frame(), cpu::CoulLong(kAlpha, kCut), cpu::KSpaceEwald(kAlpha, 1e-10));
+    const cpu::Frame g = run_cuda(lattice_frame(), cuda::CoulLong(kAlpha, kCut), cuda::KSpaceEwald(kAlpha, 1e-10));
     atv_test::potentials::expect_only_term(g, c, kEnergyPair, kMeshParity);
 }
 
 #ifdef ATV_HAS_KSPACE
-TEST(CoulLong, LaunchReportsEnergyInPairTermLikeCpuUnderPme) {
-    const cpu::Frame c = run_cpu(lattice_frame(), cpu::CoulLong(kAlpha, kCut),
-                                 cpu::KSpacePME(kAlpha, 0.5, 6));
-    const cpu::Frame g = run_cuda(lattice_frame(), cuda::CoulLong(kAlpha, kCut),
-                                  cuda::KSpacePME(kAlpha, 0.5, 6));
+TEST(CoulLong, LaunchReportsEnergyInPairTermLikeCpuUnderPme)
+{
+    const cpu::Frame c = run_cpu(lattice_frame(), cpu::CoulLong(kAlpha, kCut), cpu::KSpacePME(kAlpha, 0.5, 6));
+    const cpu::Frame g = run_cuda(lattice_frame(), cuda::CoulLong(kAlpha, kCut), cuda::KSpacePME(kAlpha, 0.5, 6));
     atv_test::potentials::expect_only_term(g, c, kEnergyPair, kMeshParity);
 }
 #endif
 
-TEST(CoulLong, LaunchMatchesCpuEnergyForceAndVirialOnNaClMelt) {
+TEST(CoulLong, LaunchMatchesCpuEnergyForceAndVirialOnNaClMelt)
+{
     nacl_parity::expect_energy_force_virial_match_cpu(
         {/*born=*/false, /*coulomb=*/true, /*tail=*/false, /*field=*/0.0});
 }
 
-TEST(CoulLong, LaunchCorrectsBondedEnergyForceAndVirial) {
-    nacl_parity::expect_energy_force_virial_match_cpu(
-        {.born = false, .weighted = true});
+TEST(CoulLong, LaunchCorrectsBondedEnergyForceAndVirial)
+{
+    nacl_parity::expect_energy_force_virial_match_cpu({.born = false, .weighted = true});
 }
 
-TEST(CoulLong, AddCurvatureCorrectsBareHessian) {
-    nacl_parity::expect_curvature_matches_cpu(
-        {.born = false, .weighted = true});
+TEST(CoulLong, AddCurvatureCorrectsBareHessian)
+{
+    nacl_parity::expect_curvature_matches_cpu({.born = false, .weighted = true});
 }

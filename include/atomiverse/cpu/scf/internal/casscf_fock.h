@@ -7,7 +7,8 @@
 #include <vector>
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV::cpu::scf::internal {
+namespace ATV::cpu::scf::internal
+{
 
 class ExactJK;
 
@@ -15,14 +16,14 @@ class ExactJK;
 constexpr int casscf_row_width(int a) { return a + a * a * a; }
 
 /// @brief Inactive Fock matrix and the two active-pair ERI blocks [Ha].
-struct CasscfIntegrals {
-    CasscfIntegrals(const xt::xtensor<double, 4>& eri, int orbitals, int active,
-                    const ExactJK* cache = nullptr, std::size_t nao = 0);
+struct CasscfIntegrals
+{
+    CasscfIntegrals(const xt::xtensor<double, 4>& eri, int orbitals, int active, const ExactJK* cache = nullptr,
+                    std::size_t nao = 0);
     CasscfIntegrals(const CasscfIntegrals&) = delete;
     CasscfIntegrals& operator=(const CasscfIntegrals&) = delete;
     /// Refresh the blocks for the current MO coefficients.
-    void transform(const xt::xtensor<double, 2>& h,
-                   const xt::xtensor<double, 2>& C, int core);
+    void transform(const xt::xtensor<double, 2>& h, const xt::xtensor<double, 2>& C, int core);
     double bare_core_trace = 0;
     xt::xtensor<double, 2> inactive;
     xt::xtensor<double, 4> coulomb, exchange; // (pq|uv), (pu|qv)
@@ -45,10 +46,9 @@ struct CasscfIntegrals {
 /// @param F Output [Ha] on the diagonal and between different orbital subspaces.
 ///         Unused within-subspace off-diagonal entries default to zero.
 /// @param complete Include occupied off-diagonals for the Pulay term.
-void casscf_fock(const CasscfIntegrals& mo, const xt::xtensor<double, 2>& one,
-                 const xt::xtensor<double, 4>& two, int core,
-                 std::span<double> integrals, std::span<double> density,
-                 xt::xtensor<double, 2>& F, bool complete = false);
+void casscf_fock(const CasscfIntegrals& mo, const xt::xtensor<double, 2>& one, const xt::xtensor<double, 4>& two,
+                 int core, std::span<double> integrals, std::span<double> density, xt::xtensor<double, 2>& F,
+                 bool complete = false);
 
 /// @brief Fixed-CI diagonal orbital Hessian at the starting orbitals.
 /// @param mo Inactive and active-pair MO blocks [Ha].
@@ -57,10 +57,8 @@ void casscf_fock(const CasscfIntegrals& mo, const xt::xtensor<double, 2>& one,
 /// @param F Generalized Fock matrix [Ha].
 /// @param ncore Number of doubly occupied inactive orbitals.
 /// @param curvature Output [Ha] indexed by core and active orbital.
-void casscf_core_active_curvature(const CasscfIntegrals& mo,
-                                  const xt::xtensor<double, 2>& act1,
-                                  const xt::xtensor<double, 4>& act2,
-                                  const xt::xtensor<double, 2>& F, int ncore,
+void casscf_core_active_curvature(const CasscfIntegrals& mo, const xt::xtensor<double, 2>& act1,
+                                  const xt::xtensor<double, 4>& act2, const xt::xtensor<double, 2>& F, int ncore,
                                   xt::xtensor<double, 2>& curvature);
 
 } // namespace ATV::cpu::scf::internal

@@ -8,13 +8,17 @@
 #include <limits>
 #include <stdexcept>
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
+namespace internal
+{
 
-GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut,
-                                const Vec3& k, int max_points) {
+GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut, const Vec3& k, int max_points)
+{
     auto recip = cell_bohr.recip_cell();
     Vec3 b0{recip(0, 0), recip(1, 0), recip(2, 0)};
     Vec3 b1{recip(0, 1), recip(1, 1), recip(2, 1)};
@@ -23,12 +27,12 @@ GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut,
     AccReal gmax = std::sqrt(AccReal(2) * ecut);
     constexpr auto limit = std::numeric_limits<int>::max();
     AccReal points = 1;
-    for (const auto& b : {b0, b1, b2}) {
+    for (const auto& b : {b0, b1, b2})
+    {
         const auto radius = gmax / b.norm();
         points *= 2 * (std::floor(radius) + 2);
         if (!std::isfinite(points) || points > max_points)
-            throw std::invalid_argument(
-                "PW reciprocal mesh exceeds integer range");
+            throw std::invalid_argument("PW reciprocal mesh exceeds integer range");
     }
     int hmax = static_cast<int>(gmax / b0.norm()) + 1;
     int kmax = static_cast<int>(gmax / b1.norm()) + 1;
@@ -45,43 +49,44 @@ GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut,
     // for Berry-phase strings sampled at fractional labels near 1.
     const Mat3& A = cell_bohr.cell(); // columns a_i [Bohr]
     int lo[3], hi[3];
-    for (int i = 0; i < 3; ++i) {
-        const AccReal an = std::sqrt(A(0, i) * A(0, i) + A(1, i) * A(1, i)
-                                     + A(2, i) * A(2, i));
+    for (int i = 0; i < 3; ++i)
+    {
+        const AccReal an = std::sqrt(A(0, i) * A(0, i) + A(1, i) * A(1, i) + A(2, i) * A(2, i));
         const AccReal two_pi = AccReal(2) * units::pi;
-        const AccReal fi =
-            (A(0, i) * k[0] + A(1, i) * k[1] + A(2, i) * k[2]) / two_pi;
+        const AccReal fi = (A(0, i) * k[0] + A(1, i) * k[1] + A(2, i) * k[2]) / two_pi;
         const AccReal hw = gmax * an / two_pi;
         if (!(std::abs(fi) + hw < limit / 2 - 4))
-            throw std::invalid_argument(
-                "PW reciprocal index exceeds integer range");
+            throw std::invalid_argument("PW reciprocal index exceeds integer range");
         lo[i] = static_cast<int>(std::floor(-fi - hw)) - 1;
         hi[i] = static_cast<int>(std::ceil(-fi + hw)) + 1;
     }
 
-    struct GV {
+    struct GV
+    {
         Vec3 v;
         AccReal e;
         int hi, ki, li;
     };
     std::vector<GV> tmp;
 
-    for (int h = lo[0]; h <= hi[0]; ++h) {
-        for (int kk = lo[1]; kk <= hi[1]; ++kk) {
-            for (int l = lo[2]; l <= hi[2]; ++l) {
+    for (int h = lo[0]; h <= hi[0]; ++h)
+    {
+        for (int kk = lo[1]; kk <= hi[1]; ++kk)
+        {
+            for (int l = lo[2]; l <= hi[2]; ++l)
+            {
                 Vec3 g = b0 * AccReal(h) + b1 * AccReal(kk) + b2 * AccReal(l);
                 Vec3 kpg = {g[0] + k[0], g[1] + k[1], g[2] + k[2]};
                 AccReal e = AccReal(0.5) * kpg.norm_squared();
-                if (e <= ecut + AccReal(1e-12)) {
+                if (e <= ecut + AccReal(1e-12))
+                {
                     tmp.push_back({g, e, h, kk, l});
                 }
             }
         }
     }
 
-    std::sort(tmp.begin(), tmp.end(), [](const GV& a, const GV& b) {
-        return a.v.norm_squared() < b.v.norm_squared();
-    });
+    std::sort(tmp.begin(), tmp.end(), [](const GV& a, const GV& b) { return a.v.norm_squared() < b.v.norm_squared(); });
 
     GVectorList result;
     result.kvec = k;
@@ -90,7 +95,8 @@ GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut,
     result.h.reserve(tmp.size());
     result.k.reserve(tmp.size());
     result.l.reserve(tmp.size());
-    for (auto& t : tmp) {
+    for (auto& t : tmp)
+    {
         result.g.push_back(t.v);
         result.ekin.push_back(t.e);
         result.h.push_back(t.hi);

@@ -13,12 +13,16 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV
+{
+namespace cpu
+{
+namespace vib
+{
 
 /// @brief Structural component: full \(3N\) dynamical-matrix eigensolve.
-class PhononDiagonalizer : public cpu::Component {
+class PhononDiagonalizer : public cpu::Component
+{
   public:
     /// @param ws Non-owning pointer to the shared Hessian workspace.
     explicit PhononDiagonalizer(HessianWorkspace* ws) : ws_(ws) {}
@@ -26,7 +30,8 @@ class PhononDiagonalizer : public cpu::Component {
     std::string name() const override { return "phonon_diagonalizer"; }
 
     /// @brief Default binding: `vib::Phase::diagonalize` @ +1 (after MassWeighting).
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::vib::Phase::diagonalize, +1)};
     }
 

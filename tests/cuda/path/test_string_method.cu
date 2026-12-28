@@ -8,14 +8,15 @@
 using namespace ATV;
 
 // Coordinates and forces pass through the columns of the device Frame.
-constexpr double kTol =
-    ATV::cuda::kPrecisionMode == ATV::cuda::PrecisionMode::Double ? 1e-9 : 1e-6;
+constexpr double kTol = ATV::cuda::kPrecisionMode == ATV::cuda::PrecisionMode::Double ? 1e-9 : 1e-6;
 
-TEST(StringMethod, RunMatchesCpuAcrossTilesAndPartialChunks) {
+TEST(StringMethod, RunMatchesCpuAcrossTilesAndPartialChunks)
+{
     constexpr int n = 513;
     cpu::Frame a(n), b(n);
     a.box = b.box = cpu::Box::cubic(20);
-    for (int j = 0; j < n; ++j) {
+    for (int j = 0; j < n; ++j)
+    {
         a.span(kAtom_x)[j] = -0.9 + j * 0.0001;
         b.span(kAtom_x)[j] = 0.8 + j * 0.0002;
         a.span(kAtom_y)[j] = 0.25;
@@ -28,26 +29,28 @@ TEST(StringMethod, RunMatchesCpuAcrossTilesAndPartialChunks) {
     device.set_evaluator(atv_test::DeviceDoubleWell{});
     ASSERT_EQ(device.run(a, b), ref.run(a, b));
     EXPECT_FALSE(device.converged());
-    for (int i = 0; i < 7; ++i) {
+    for (int i = 0; i < 7; ++i)
+    {
         cpu::Frame x, y;
         ref.image(i, x);
         device.image(i, y);
-        EXPECT_NEAR(device.energy(i), ref.energy(i),
-                    kTol * std::abs(ref.energy(i)));
-        for (auto key :
-             {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz}) {
+        EXPECT_NEAR(device.energy(i), ref.energy(i), kTol * std::abs(ref.energy(i)));
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz})
+        {
             auto u = x.span(key), v = y.span(key);
             for (int j = 0; j < n; ++j)
                 ASSERT_NEAR(u[j], v[j], kTol);
         }
-        if (i && i < 6) {
+        if (i && i < 6)
+        {
             auto p = ref.projected_force(i), q = device.projected_force(i);
             for (int j = 0; j < 3 * n; ++j)
                 ASSERT_NEAR(p[j], q[j], kTol);
         }
     }
 }
-TEST(StringMethod, RunStopsAfterFirstCollapsedUpdate) {
+TEST(StringMethod, RunStopsAfterFirstCollapsedUpdate)
+{
     cpu::Frame a(1);
     a.box = cpu::Box::cubic(20);
     a.span(kAtom_x)[0] = 1;
@@ -69,7 +72,8 @@ TEST(StringMethod, RunStopsAfterFirstCollapsedUpdate) {
     EXPECT_FALSE(device.converged());
 }
 
-TEST(StringMethod, ProjectedForceRetainsSmallTangentContribution) {
+TEST(StringMethod, ProjectedForceRetainsSmallTangentContribution)
+{
     // All y chords are one. Opposing large forces in different tiles leave a
     // dot product of -2^-34, divided by 1024 in the projection.
     cpu::Frame a(1024), b(1024);
@@ -77,7 +81,8 @@ TEST(StringMethod, ProjectedForceRetainsSmallTangentContribution) {
     a.span(kAtom_y)[0] = 0x1p20;
     a.span(kAtom_y)[256] = 0x1p-34;
     a.span(kAtom_y)[512] = -0x1p20;
-    for (int j = 0; j < 1024; ++j) {
+    for (int j = 0; j < 1024; ++j)
+    {
         b.span(kAtom_y)[j] = a.span(kAtom_y)[j] + .5;
         a.span(kAtom_y)[j] -= .5;
     }
@@ -88,7 +93,8 @@ TEST(StringMethod, ProjectedForceRetainsSmallTangentContribution) {
     EXPECT_NEAR(device.projected_force(1)[3 * 1023 + 1], 0x1p-44, 0x1p-51);
 }
 
-TEST(StringMethod, RunRejectsMissingEvaluatorAndSecondCriterion) {
+TEST(StringMethod, RunRejectsMissingEvaluatorAndSecondCriterion)
+{
     cpu::Frame a(1);
     a.box = cpu::Box::cubic(20);
     ATV::cuda::path::StringMethod bare(3), judged(3);

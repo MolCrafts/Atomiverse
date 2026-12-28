@@ -11,16 +11,21 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cufft.h>
 
-namespace ATV {
-namespace cuda {
-namespace gpw {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace gpw
+{
+namespace internal
+{
 
 /// @brief Device-resident spectral derivative engine for one orthorhombic grid.
 ///
 /// Owns cuFFT r2c/c2r plans and half-complex scratch. Caller owns the real
 /// field buffers. All scientific work stays on device.
-class SpectralFftDevice {
+class SpectralFftDevice
+{
     int n0_ = 0, n1_ = 0, n2_ = 0, n2c_ = 0;
     long ntot_ = 0, ncplx_ = 0;
     double inv_n_ = 0.0;
@@ -37,8 +42,7 @@ class SpectralFftDevice {
     /// @brief Build plans + scratch for grid shape / cell.
     /// @param grid Orthorhombic grid (n, L in Bohr).
     /// @param stream CUDA stream (default stream if null).
-    explicit SpectralFftDevice(const GpwGridDesc& grid,
-                               cudaStream_t stream = nullptr);
+    explicit SpectralFftDevice(const GpwGridDesc& grid, cudaStream_t stream = nullptr);
     ~SpectralFftDevice();
 
     SpectralFftDevice(const SpectralFftDevice&) = delete;
@@ -54,8 +58,7 @@ class SpectralFftDevice {
     /// @brief Spectral ∇·v for real periodic vector field components.
     /// @param d_vx, d_vy, d_vz Components, each length npts.
     /// @param d_div Output divergence, length npts.
-    void divergence(const double* d_vx, const double* d_vy, const double* d_vz,
-                    double* d_div);
+    void divergence(const double* d_vx, const double* d_vy, const double* d_vz, double* d_div);
 
     long ntot() const { return ntot_; }
     cudaStream_t stream() const { return stream_; }

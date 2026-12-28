@@ -5,11 +5,10 @@
 
 using namespace ATV;
 
-TEST(KUHF, ConstructorMatchesCpuSpinAndMeshControls) {
-    cpu::scf::KUHF host{
-        cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-12, 17};
-    cuda::scf::KUHF device{host.basis,  host.k_mesh, host.n_alpha, host.n_beta,
-                           host.charge, host.tol,    host.max_iter};
+TEST(KUHF, ConstructorMatchesCpuSpinAndMeshControls)
+{
+    cpu::scf::KUHF host{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-12, 17};
+    cuda::scf::KUHF device{host.basis, host.k_mesh, host.n_alpha, host.n_beta, host.charge, host.tol, host.max_iter};
     EXPECT_EQ(device.k_mesh, host.k_mesh);
     EXPECT_EQ(device.n_alpha, host.n_alpha);
     EXPECT_EQ(device.n_beta, host.n_beta);
@@ -17,17 +16,18 @@ TEST(KUHF, ConstructorMatchesCpuSpinAndMeshControls) {
     EXPECT_EQ(device.tol, host.tol);
 }
 
-TEST(KUHF, ForcesRejectsUnsupportedGradient) {
+TEST(KUHF, ForcesRejectsUnsupportedGradient)
+{
     cuda::scf::KUHF device{cpu::scf::BasisSet::STO3G, {1, 1, 1}, 1, 1};
     cpu::Frame frame(2);
     EXPECT_THROW(device.calc_forces(frame), std::runtime_error);
 }
 
-TEST(KUHF, RunRejectsInvalidMeshPopulationBeforeWriteback) {
+TEST(KUHF, RunRejectsInvalidMeshPopulationBeforeWriteback)
+{
     cpu::Frame frame(1);
     frame.span(kAtom_atomic_number)[0] = 1;
-    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] =
-        0;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
     frame.box = cpu::Box::cubic(2.0);
     frame.meta.get(kEnergy) = 11;
     frame.meta.get(kEnergyElectronic) = 12;
@@ -38,7 +38,8 @@ TEST(KUHF, RunRejectsInvalidMeshPopulationBeforeWriteback) {
     EXPECT_EQ(device.iterations(), 0);
 }
 
-TEST(KUHF, RunRejectsInvalidDevicePoliciesBeforeAssembly) {
+TEST(KUHF, RunRejectsInvalidDevicePoliciesBeforeAssembly)
+{
     cpu::Frame frame(1);
     cuda::ForceConverged extra;
     cuda::scf::KUHF policies{cpu::scf::BasisSet::STO3G, {1, 1, 1}, 1, 0};
@@ -47,11 +48,13 @@ TEST(KUHF, RunRejectsInvalidDevicePoliciesBeforeAssembly) {
 
     cuda::scf::KUHF stages{cpu::scf::BasisSet::STO3G, {1, 1, 1}, 1, 0};
     stages.on(ATV::scf::Phase::check).add_ref(extra);
-    try {
+    try
+    {
         stages.calc_energy(frame);
         FAIL() << "accepted a host-only stage";
-    } catch (const std::invalid_argument& error) {
-        EXPECT_NE(std::string(error.what()).find(extra.name()),
-                  std::string::npos);
+    }
+    catch (const std::invalid_argument& error)
+    {
+        EXPECT_NE(std::string(error.what()).find(extra.name()), std::string::npos);
     }
 }

@@ -6,10 +6,12 @@
 #include <span>
 #include <vector>
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 /// @brief Single-device minimum-image polarization, excluding charge-charge energy.
 /// Install a cluster neighbor list. Diagnostics are available after retrieval.
-class PimInducedDipole final : public Potential, public NeighborConsumer {
+class PimInducedDipole final : public Potential, public NeighborConsumer
+{
   public:
     /// @brief Set the bulk ion model and self-consistency threshold.
     /// @param cutoff Real-space multipole cutoff [Å] (must be > 0).
@@ -19,8 +21,7 @@ class PimInducedDipole final : public Potential, public NeighborConsumer {
     ///        typical 0.39).
     /// @param pol_tol Induced-dipole SCC threshold on max |\Deltaμ| [e·Å].
     /// @param pol_max_iter Maximum SCC iterations.
-    PimInducedDipole(double cutoff, std::vector<double> alpha_by_type,
-                     double thole_a = 0.39, double pol_tol = 1e-10,
+    PimInducedDipole(double cutoff, std::vector<double> alpha_by_type, double thole_a = 0.39, double pol_tol = 1e-10,
                      int pol_max_iter = 100);
 
     /// Cutoff [Å] — public (no Config bag).
@@ -56,9 +57,7 @@ class PimInducedDipole final : public Potential, public NeighborConsumer {
 
     std::string name() const override { return "pim_induced_dipole"; }
     double neighbor_cutoff() const override { return cutoff; }
-    const NeighborConsumer* as_neighbor_consumer() const override {
-        return this;
-    }
+    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     void build(const BuildContext&) override;
     void launch(const LaunchContext&) override;
     void on_retrieve(const BuildContext&) override;

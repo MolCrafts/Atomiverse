@@ -12,23 +12,24 @@
 
 #include "../../support/model_surfaces.h"
 
-namespace {
+namespace
+{
 using namespace ATV;
 using cpu::path::Dimer;
 using namespace cpu::path::internal;
 using atv_test::FrameFunction;
 
-TEST(Dimer, ConstructorRejectsInvalidSearchParameters) {
+TEST(Dimer, ConstructorRejectsInvalidSearchParameters)
+{
     EXPECT_THROW(Dimer(0), std::invalid_argument);
     EXPECT_THROW(Dimer(.01, -1), std::invalid_argument);
     EXPECT_THROW(Dimer(.01, .03, 0), std::invalid_argument);
     EXPECT_THROW(Dimer(.01, .03, 1, NAN), std::invalid_argument);
-    EXPECT_THROW(
-        Dimer(.01, .03, 1, .01, std::numeric_limits<double>::infinity()),
-        std::invalid_argument);
+    EXPECT_THROW(Dimer(.01, .03, 1, .01, std::numeric_limits<double>::infinity()), std::invalid_argument);
 }
 
-TEST(DimerRotation, ConstructorProjectsFullEndpointDifference) {
+TEST(DimerRotation, ConstructorProjectsFullEndpointDifference)
+{
     std::array mode{.6, .8, 0.};
     std::array d{-.024, .032, 0.};
     DimerRotation r(mode, d, .01);
@@ -39,16 +40,18 @@ TEST(DimerRotation, ConstructorProjectsFullEndpointDifference) {
     EXPECT_NEAR(r.derivative, -3.84, 1e-14);
 }
 
-TEST(DimerRotation, TrialAngleHandlesFlatAndUnresolvableDirections) {
+TEST(DimerRotation, TrialAngleHandlesFlatAndUnresolvableDirections)
+{
     const std::array mode{1., 0., 0.};
     std::array flat{0., 1., 0.}, tiny{1., 1e-10, 0.};
-    EXPECT_DOUBLE_EQ(DimerRotation(mode, flat, .01).trial_angle(),
-                     std::atan(1.0));
+    EXPECT_DOUBLE_EQ(DimerRotation(mode, flat, .01).trial_angle(), std::atan(1.0));
     EXPECT_EQ(DimerRotation(mode, tiny, .01).trial_angle(), 0);
 }
 
-TEST(DimerRotation, MinimumAngleSelectsNegativeModeFromEitherSide) {
-    for (double x : {.6, .8}) {
+TEST(DimerRotation, MinimumAngleSelectsNegativeModeFromEitherSide)
+{
+    for (double x : {.6, .8})
+    {
         const double y = std::sqrt(1 - x * x);
         std::array mode{x, y, 0.}, d{-.04 * x, .04 * y, 0.}, trial{0., 0., 0.};
         DimerRotation r(mode, d, .01);
@@ -63,7 +66,8 @@ TEST(DimerRotation, MinimumAngleSelectsNegativeModeFromEitherSide) {
     }
 }
 
-TEST(DimerRotation, AtSaddleRequiresBothStrictThresholdsAndNegativeCurvature) {
+TEST(DimerRotation, AtSaddleRequiresBothStrictThresholdsAndNegativeCurvature)
+{
     const std::array mode{1., 0., 0.};
     std::array d{.04, .001, 0.};
     DimerRotation r(mode, d, .01);
@@ -76,8 +80,10 @@ TEST(DimerRotation, AtSaddleRequiresBothStrictThresholdsAndNegativeCurvature) {
     EXPECT_FALSE(r.at_saddle(0, .02, .002));
 }
 
-TEST(Dimer, ReflectForceIsInvariantUnderModeReversalAcrossAtoms) {
-    for (double sign : {1., -1.}) {
+TEST(Dimer, ReflectForceIsInvariantUnderModeReversalAcrossAtoms)
+{
+    for (double sign : {1., -1.})
+    {
         const std::array mode{.6 * sign, 0., 0., .8 * sign, 0., 0.};
         std::array f{-.3, 0., 0., .4, 0., 0.};
         EXPECT_NEAR(reflect_force(f, mode), .5, 1e-14);
@@ -86,7 +92,8 @@ TEST(Dimer, ReflectForceIsInvariantUnderModeReversalAcrossAtoms) {
     }
 }
 
-TEST(Dimer, RunRechecksLastRotationBeforeAcceptingStationaryPoint) {
+TEST(Dimer, RunRechecksLastRotationBeforeAcceptingStationaryPoint)
+{
     cpu::Frame f(1);
     Dimer d(.01, .03, 1, 1e-10, .02, 42);
     int calls = 0;
@@ -101,7 +108,8 @@ TEST(Dimer, RunRechecksLastRotationBeforeAcceptingStationaryPoint) {
     EXPECT_EQ(calls, 7);
 }
 
-TEST(Dimer, RunDoesNotTranslateAtZeroForceWithUnresolvedRotation) {
+TEST(Dimer, RunDoesNotTranslateAtZeroForceWithUnresolvedRotation)
+{
     cpu::Frame f(1);
     Dimer d(.01, .03, 1, 1e-10, .02, 42);
     d.set_evaluator(FrameFunction{[](cpu::Frame& p) {
@@ -116,7 +124,8 @@ TEST(Dimer, RunDoesNotTranslateAtZeroForceWithUnresolvedRotation) {
     EXPECT_EQ(f.span(kAtom_z)[0], 0);
 }
 
-TEST(Dimer, RunReturnsPhysicalForceAfterCappedTranslation) {
+TEST(Dimer, RunReturnsPhysicalForceAfterCappedTranslation)
+{
     cpu::Frame f(1);
     f.span(kAtom_x)[0] = .15;
     f.span(kAtom_y)[0] = .2;
@@ -142,7 +151,8 @@ TEST(Dimer, RunReturnsPhysicalForceAfterCappedTranslation) {
     EXPECT_NEAR(d.max_force(), 2 * std::hypot(x, y), 1e-14);
 }
 
-TEST(Dimer, RunRequiresAgreementWithAddedCriterion) {
+TEST(Dimer, RunRequiresAgreementWithAddedCriterion)
+{
     cpu::Frame f(1);
     f.span(kAtom_x)[0] = .02;
     auto saddle = FrameFunction{[](cpu::Frame& p) {
@@ -162,7 +172,8 @@ TEST(Dimer, RunRequiresAgreementWithAddedCriterion) {
     EXPECT_FALSE(strict.converged());
 }
 
-TEST(Dimer, RunRejectsMissingEvaluatorNonfinitePositionAndFixedAtoms) {
+TEST(Dimer, RunRejectsMissingEvaluatorNonfinitePositionAndFixedAtoms)
+{
     cpu::Frame f(1);
     Dimer d;
     EXPECT_THROW(d.run(f, 1), std::runtime_error);
@@ -170,8 +181,7 @@ TEST(Dimer, RunRejectsMissingEvaluatorNonfinitePositionAndFixedAtoms) {
     f.span(kAtom_y)[0] = NAN;
     EXPECT_THROW(d.run(f, 1), std::domain_error);
     f.span(kAtom_y)[0] = 0;
-    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
-                                      kColNone, kDynamicFieldId});
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     EXPECT_THROW(d.run(f, 1), std::invalid_argument);
 }
 } // namespace

@@ -9,10 +9,12 @@
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
 
-TEST(NDDOSystem, ConstructorRejectsEmptyOddAndOverfullSinglets) {
+TEST(NDDOSystem, ConstructorRejectsEmptyOddAndOverfullSinglets)
+{
     cpu::Frame frame(2);
     frame.span(kAtom_atomic_number)[0] = frame.span(kAtom_atomic_number)[1] = 1;
-    for (int charge : {2, 1, -3, -4, std::numeric_limits<int>::min()}) {
+    for (int charge : {2, 1, -3, -4, std::numeric_limits<int>::min()})
+    {
         SCOPED_TRACE(charge);
         EXPECT_THROW((NDDOSystem{frame, charge, 1}), std::runtime_error);
     }
@@ -21,7 +23,8 @@ TEST(NDDOSystem, ConstructorRejectsEmptyOddAndOverfullSinglets) {
     EXPECT_EQ(full.n_beta, 2);
 }
 
-TEST(NddoSystem, InitialDiagonalDensityGuessDistributesChargeOverAllOrbitals) {
+TEST(NddoSystem, InitialDiagonalDensityGuessDistributesChargeOverAllOrbitals)
+{
     cpu::Frame frame(5);
     auto z = frame.span(kAtom_atomic_number);
     z[0] = 7;

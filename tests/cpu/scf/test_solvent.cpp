@@ -10,13 +10,16 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-cpu::Frame hydroxide(double z) {
+cpu::Frame hydroxide(double z)
+{
     cpu::Frame f(2);
     units::annotate(f, "metal");
     f.box = cpu::Box::cubic(30.0);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_x)[i] = 0.1 * i;
         f.span(kAtom_y)[i] = 0.05 * i;
         f.span(kAtom_tag)[i] = i + 1;
@@ -30,7 +33,8 @@ cpu::Frame hydroxide(double z) {
     return f;
 }
 
-cpu::scf::WithSolvent<cpu::scf::RHF> in_water(cpu::scf::SolventModel model) {
+cpu::scf::WithSolvent<cpu::scf::RHF> in_water(cpu::scf::SolventModel model)
+{
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/-1};
     rhf.tol = 1e-12;
     return {std::move(rhf), model, 78.4};
@@ -38,9 +42,10 @@ cpu::scf::WithSolvent<cpu::scf::RHF> in_water(cpu::scf::SolventModel model) {
 
 } // namespace
 
-TEST(WithSolvent, CalcForcesIsTheNegativeEnergySlope) {
-    for (auto model :
-         {cpu::scf::SolventModel::CPCM, cpu::scf::SolventModel::IEFPCM}) {
+TEST(WithSolvent, CalcForcesIsTheNegativeEnergySlope)
+{
+    for (auto model : {cpu::scf::SolventModel::CPCM, cpu::scf::SolventModel::IEFPCM})
+    {
         auto method = in_water(model);
         const auto energy = [&](double z) {
             auto f = hydroxide(z);
@@ -59,7 +64,8 @@ TEST(WithSolvent, CalcForcesIsTheNegativeEnergySlope) {
     }
 }
 
-TEST(WithSolvent, CalcEnergyOfAConstFrameGivesTheSameEnergy) {
+TEST(WithSolvent, CalcEnergyOfAConstFrameGivesTheSameEnergy)
+{
     auto method = in_water(cpu::scf::SolventModel::CPCM);
     auto frame = hydroxide(0.95);
     method.calc_energy(frame);

@@ -50,9 +50,12 @@
 #include "atomiverse/cpu/minimize/line_search.h"
 #include "atomiverse/cpu/minimize/minimize.h"
 
-namespace ATV {
-namespace cpu {
-namespace minimizer {
+namespace ATV
+{
+namespace cpu
+{
+namespace minimizer
+{
 
 /// @brief L-BFGS Optimizer component.
 ///
@@ -76,7 +79,8 @@ namespace minimizer {
 /// same origin. If that fails too, the origin is kept and the loop is asked
 /// to stop (`stop_reason() == "lbfgs_line_search_failed"`, not converged);
 /// only an evaluator failure during a trial is an exception.
-class LBFGS : public cpu::Optimizer {
+class LBFGS : public cpu::Optimizer
+{
   public:
     /// @brief Construct L-BFGS step.
     /// @param memory    Number of correction pairs to store (default 5).
@@ -110,14 +114,14 @@ class LBFGS : public cpu::Optimizer {
     /// @param max_step  Max trial displacement [Å]; caps alpha (default 0.2).
     /// @param min_alpha Alpha floor before giving up (default 1e-8).
     /// @return Reference to self for chaining.
-    LBFGS& line_search(LineSearchMode mode = LineSearchMode::StrongWolfe,
-                       double c1 = 1e-4, double c2 = 0.9, double max_step = 0.2,
-                       double min_alpha = 1e-8);
+    LBFGS& line_search(LineSearchMode mode = LineSearchMode::StrongWolfe, double c1 = 1e-4, double c2 = 0.9,
+                       double max_step = 0.2, double min_alpha = 1e-8);
 
     std::string name() const override { return "lbfgs"; }
     /* role via Optimizer base */
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::line_search, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
@@ -134,9 +138,7 @@ class LBFGS : public cpu::Optimizer {
     int line_search_recoveries() const { return ls_recoveries_; }
 
     /// @brief Per-step optimization trace.
-    const std::vector<ATV::minimizer::OptRecord>& trace() const {
-        return trace_;
-    }
+    const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
     std::optional<int> mobile_;
@@ -152,9 +154,8 @@ class LBFGS : public cpu::Optimizer {
     /// is its second caller, which is when extraction is due — not before.
     std::unique_ptr<LbfgsHistory> hist_;
 
-    std::vector<double>
-        direction_;             ///< Search direction (this component's own).
-    bool x_prev_valid_ = false; ///< False after migration reshuffles rows.
+    std::vector<double> direction_; ///< Search direction (this component's own).
+    bool x_prev_valid_ = false;     ///< False after migration reshuffles rows.
 
     // Per-step workspaces, sized once in build() — no launch() allocation.
     std::vector<double> x_ws_;

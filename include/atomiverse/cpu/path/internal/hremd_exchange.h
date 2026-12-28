@@ -3,7 +3,8 @@
 #include "atomiverse/cpu/path/hremd.h"
 #include <cmath>
 
-namespace ATV::cpu::path::internal {
+namespace ATV::cpu::path::internal
+{
 void swap_configurations(Frame& fi, Frame& fj);
 // REST2 has already matched both replicas by tag.
 void swap_configurations(Frame& fi, Frame& fj, const TagIndex& row_of_j);
@@ -12,16 +13,18 @@ void swap_configurations(Frame& fi, Frame& fj, const TagIndex& row_of_j);
 // keeping the live replica's MD row layout intact.
 std::vector<Replica> ordered_output(const ReplicaSet& band, const Frame& out);
 
-inline double exchange_probability(double beta, double delta) {
+inline double exchange_probability(double beta, double delta)
+{
     const double arg = -beta * delta;
     return arg >= 0 ? 1.0 : std::exp(arg);
 }
 
 template <class Draw, class Refresh>
-void hremd_exchange_round(ReplicaSet& band, double beta, bool even,
-                          HRemd::EnergyFn energy, void* user, Draw draw,
-                          Refresh refresh, int& attempts, int& accepts) {
-    for (int i = even ? 0 : 1; i + 1 < band.size(); i += 2) {
+void hremd_exchange_round(ReplicaSet& band, double beta, bool even, HRemd::EnergyFn energy, void* user, Draw draw,
+                          Refresh refresh, int& attempts, int& accepts)
+{
+    for (int i = even ? 0 : 1; i + 1 < band.size(); i += 2)
+    {
         ++attempts;
         auto& fi = band.frame(i);
         auto& fj = band.frame(i + 1);
@@ -30,9 +33,9 @@ void hremd_exchange_round(ReplicaSet& band, double beta, bool even,
         const double Uj_xj = energy(fj, lj, user);
         const double Ui_xj = energy(fj, li, user);
         const double Uj_xi = energy(fi, lj, user);
-        const double probability =
-            exchange_probability(beta, (Ui_xj + Uj_xi) - (Ui_xi + Uj_xj));
-        if (draw() < probability) {
+        const double probability = exchange_probability(beta, (Ui_xj + Uj_xi) - (Ui_xi + Uj_xj));
+        if (draw() < probability)
+        {
             swap_configurations(fi, fj);
             // Re-evaluate each slot on its incoming coordinates and velocities.
             // The CSVR heat belongs to the bath and stays in that slot.
@@ -40,10 +43,10 @@ void hremd_exchange_round(ReplicaSet& band, double beta, bool even,
             refresh(i + 1, fj);
             fi.meta.get(kEnergy) = Ui_xj;
             fj.meta.get(kEnergy) = Uj_xi;
-            for (auto* f : {&fi, &fj}) {
+            for (auto* f : {&fi, &fj})
+            {
                 auto& m = f->meta;
-                m.get(kConserved) =
-                    m.get(kEnergy) + m.get(kKinetic) + m.get(kThermostatEnergy);
+                m.get(kConserved) = m.get(kEnergy) + m.get(kKinetic) + m.get(kThermostatEnergy);
             }
             ++accepts;
         }

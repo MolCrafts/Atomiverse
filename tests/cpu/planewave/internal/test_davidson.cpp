@@ -23,13 +23,15 @@
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
 
-namespace {
+namespace
+{
 namespace pwt = atv_test::planewave;
 using Complex = std::complex<AccReal>;
 
 /// Sixteen 1D plane waves at k=.17 in V(x)=-0.2+0.3*cos(x)+0.4*sin(x).
 /// Fills `ws`/`modes` and returns the independent dense Hamiltonian.
-cpu::linalg::CplxMatrix cosine_problem(PWWorkspace& ws, GVectorList& modes) {
+cpu::linalg::CplxMatrix cosine_problem(PWWorkspace& ws, GVectorList& modes)
+{
     constexpr int ng = 16, nx = 32;
     ws.n_g = ng;
     ws.nr = ws.fft_nx = nx;
@@ -40,7 +42,8 @@ cpu::linalg::CplxMatrix cosine_problem(PWWorkspace& ws, GVectorList& modes) {
     modes.ekin.resize(ng);
     ws.V_eff_r = xt::zeros<AccReal>({nx});
     cpu::linalg::CplxMatrix exact = xt::zeros<std::complex<double>>({ng, ng});
-    for (int i = 0; i < ng; ++i) {
+    for (int i = 0; i < ng; ++i)
+    {
         const int h = i - ng / 2;
         modes.h.push_back(h);
         modes.k.push_back(0);
@@ -48,13 +51,15 @@ cpu::linalg::CplxMatrix cosine_problem(PWWorkspace& ws, GVectorList& modes) {
         modes.g.push_back({double(h), 0, 0});
         modes.ekin[i] = 0.5 * (h + 0.17) * (h + 0.17);
         exact(i, i) = modes.ekin[i] - 0.2;
-        if (i > 0) {
+        if (i > 0)
+        {
             // V(x)=-0.2+0.3*cos(x)+0.4*sin(x); V(+G)=0.15-0.2i.
             exact(i, i - 1) = {0.15, -0.2};
             exact(i - 1, i) = {0.15, 0.2};
         }
     }
-    for (int x = 0; x < nx; ++x) {
+    for (int x = 0; x < nx; ++x)
+    {
         const double angle = 2 * std::acos(-1.0) * x / nx;
         ws.V_eff_r[x] = -0.2 + 0.3 * std::cos(angle) + 0.4 * std::sin(angle);
     }
@@ -62,14 +67,16 @@ cpu::linalg::CplxMatrix cosine_problem(PWWorkspace& ws, GVectorList& modes) {
 }
 } // namespace
 
-TEST(DavidsonSolver, PrepareSeedsCachesBothMembersOfSplitKineticPair) {
+TEST(DavidsonSolver, PrepareSeedsCachesBothMembersOfSplitKineticPair)
+{
     PWWorkspace ws;
     GVectorList modes{};
     ws.gvec = &modes;
     ws.n_g = 5;
     ws.nr = ws.fft_nx = 8;
     ws.fft_ny = ws.fft_nz = 1;
-    for (int h = -2; h <= 2; ++h) {
+    for (int h = -2; h <= 2; ++h)
+    {
         modes.h.push_back(h);
         modes.k.push_back(0);
         modes.l.push_back(0);
@@ -84,7 +91,8 @@ TEST(DavidsonSolver, PrepareSeedsCachesBothMembersOfSplitKineticPair) {
         EXPECT_EQ(seeds[5 * j], std::conj(seeds[5 * j + 4]));
 }
 
-TEST(DavidsonSolver, StepMatchesDenseSpectrumAndResidualAtTolerance) {
+TEST(DavidsonSolver, StepMatchesDenseSpectrumAndResidualAtTolerance)
+{
     constexpr int ng = 16, bands = 2;
     GVectorList modes;
     PWWorkspace ws;
@@ -94,20 +102,22 @@ TEST(DavidsonSolver, StepMatchesDenseSpectrumAndResidualAtTolerance) {
     cpu::linalg::eigh_hermitian(exact, reference, eigenvectors);
     DavidsonSolver solver(bands, 1e-3, 40);
     solver.prepare(ws);
-    for (double tolerance : {1e-3, 1e-8}) {
+    for (double tolerance : {1e-3, 1e-8})
+    {
         SCOPED_TRACE(tolerance);
         solver.set_tolerance(tolerance);
         solver.step(ws);
-        for (int band = 0; band < bands; ++band) {
+        for (int band = 0; band < bands; ++band)
+        {
             EXPECT_NEAR(ws.eigenvalues[band], reference[band], tolerance);
             double residual2 = 0;
             Complex norm{};
-            for (int i = 0; i < ng; ++i) {
+            for (int i = 0; i < ng; ++i)
+            {
                 Complex value{};
                 for (int j = 0; j < ng; ++j)
                     value += exact(i, j) * ws.wfc(band, j);
-                residual2 +=
-                    std::norm(value - ws.eigenvalues[band] * ws.wfc(band, i));
+                residual2 += std::norm(value - ws.eigenvalues[band] * ws.wfc(band, i));
                 norm += std::conj(ws.wfc(band, i)) * ws.wfc(band, i);
             }
             EXPECT_NEAR(norm.real(), 1.0, 1e-12);
@@ -120,7 +130,8 @@ TEST(DavidsonSolver, StepMatchesDenseSpectrumAndResidualAtTolerance) {
     }
 }
 
-TEST(DavidsonSolver, StepRebindsEqualSizeSpheresOnSkewFrequencyLine) {
+TEST(DavidsonSolver, StepRebindsEqualSizeSpheresOnSkewFrequencyLine)
+{
     GVectorList modes;
     PWWorkspace ws;
     cosine_problem(ws, modes);
@@ -130,10 +141,9 @@ TEST(DavidsonSolver, StepRebindsEqualSizeSpheresOnSkewFrequencyLine) {
     ws.nr = ws.fft_nx * ws.fft_ny * ws.fft_nz;
     ws.fft = std::make_unique<FFTPlan3D>(ws.fft_nx, ws.fft_ny, ws.fft_nz);
     ws.V_eff_r = xt::zeros<AccReal>({ws.nr});
-    for (int index = 0; index < ws.nr; ++index) {
-        const double phase = double(index % 17) / 17
-                             - double(index / 17 % 5) / 5
-                             + double(index / 85) / 3;
+    for (int index = 0; index < ws.nr; ++index)
+    {
+        const double phase = double(index % 17) / 17 - double(index / 17 % 5) / 5 + double(index / 85) / 3;
         ws.V_eff_r[index] = 0.4 * std::cos(2 * std::acos(-1.0) * phase);
     }
     DavidsonSolver solver(2, 1e-9, 40);
@@ -141,7 +151,8 @@ TEST(DavidsonSolver, StepRebindsEqualSizeSpheresOnSkewFrequencyLine) {
     solver.step(ws);
     const double uncoupled = modes.ekin[8];
     EXPECT_NEAR(ws.eigenvalues[0], uncoupled, 1e-10);
-    for (int mode = 0; mode < ws.n_g; ++mode) {
+    for (int mode = 0; mode < ws.n_g; ++mode)
+    {
         modes.k[mode] = -modes.h[mode];
         modes.l[mode] = modes.h[mode];
     }
@@ -150,11 +161,11 @@ TEST(DavidsonSolver, StepRebindsEqualSizeSpheresOnSkewFrequencyLine) {
     std::vector<Complex> image(ws.n_g);
     pw_apply_h(ws, ws.wfc.data(), image.data());
     for (int mode = 0; mode < ws.n_g; ++mode)
-        EXPECT_NEAR(std::abs(image[mode] - ws.eigenvalues[0] * ws.wfc(0, mode)),
-                    0, 1e-9);
+        EXPECT_NEAR(std::abs(image[mode] - ws.eigenvalues[0] * ws.wfc(0, mode)), 0, 1e-9);
 }
 
-TEST(DavidsonSolver, StepPreservesDegeneratePairWithDependentWarmColumns) {
+TEST(DavidsonSolver, StepPreservesDegeneratePairWithDependentWarmColumns)
+{
     constexpr int grid = 2048;
     GVectorList modes;
     PWWorkspace ws;
@@ -173,8 +184,10 @@ TEST(DavidsonSolver, StepPreservesDegeneratePairWithDependentWarmColumns) {
     EXPECT_NEAR(ws.eigenvalues[0], 0.25, 1e-12);
     EXPECT_NEAR(ws.eigenvalues[1], 0.75, 1e-12);
     EXPECT_NEAR(ws.eigenvalues[2], 0.75, 1e-12);
-    for (int row = 0; row < ws.n_g; ++row) {
-        for (int col = 0; col < ws.n_g; ++col) {
+    for (int row = 0; row < ws.n_g; ++row)
+    {
+        for (int col = 0; col < ws.n_g; ++col)
+        {
             Complex projector{};
             for (int band : {1, 2})
                 projector += ws.wfc(band, row) * std::conj(ws.wfc(band, col));
@@ -184,7 +197,8 @@ TEST(DavidsonSolver, StepPreservesDegeneratePairWithDependentWarmColumns) {
     }
 }
 
-TEST(DavidsonSolver, StepRebindsTranslatedAndWideFourierSupports) {
+TEST(DavidsonSolver, StepRebindsTranslatedAndWideFourierSupports)
+{
     constexpr int nx = 8, ny = 12, nz = 5;
     GVectorList modes;
     modes.h = {-2, 1};
@@ -203,36 +217,37 @@ TEST(DavidsonSolver, StepRebindsTranslatedAndWideFourierSupports) {
     solver.prepare(ws);
     // Only the middle sphere exceeds the pruned y bandwidth. The same
     // harmonic in V couples each pair with <1|V|0> = -i/2.
-    for (int dy : {2, 7, 5}) {
+    for (int dy : {2, 7, 5})
+    {
         SCOPED_TRACE(dy);
         modes.k = {-3, dy - 3};
         modes.g = {{-2, -3, 1}, {1, double(dy - 3), -1}};
         for (int z = 0; z < nz; ++z)
             for (int y = 0; y < ny; ++y)
-                for (int x = 0; x < nx; ++x) {
-                    const double phase =
-                        3.0 * x / nx + double(dy * y) / ny - 2.0 * z / nz;
-                    ws.V_eff_r[x + nx * (y + ny * z)] =
-                        std::sin(2 * std::acos(-1.) * phase);
+                for (int x = 0; x < nx; ++x)
+                {
+                    const double phase = 3.0 * x / nx + double(dy * y) / ny - 2.0 * z / nz;
+                    ws.V_eff_r[x + nx * (y + ny * z)] = std::sin(2 * std::acos(-1.) * phase);
                 }
         solver.step(ws);
         const double energy = 1.5 - std::sqrt(.5);
         EXPECT_NEAR(ws.eigenvalues[0], energy, 1e-12);
-        EXPECT_LT(std::abs((1 - energy) * ws.wfc(0, 0)
-                           + Complex(0, .5) * ws.wfc(0, 1)),
-                  1e-12);
+        EXPECT_LT(std::abs((1 - energy) * ws.wfc(0, 0) + Complex(0, .5) * ws.wfc(0, 1)), 1e-12);
     }
 }
 
-TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors) {
+TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors)
+{
     // Three s seeds exercise a paired transform and an odd tail. At Γ
     // there is also a self-conjugate coefficient. At k=1/2 the partner
     // of h is -1-h, and the free-electron ground state is twofold.
-    for (double k : {0., .5}) {
+    for (double k : {0., .5})
+    {
         SCOPED_TRACE(k);
         GVectorList modes;
         modes.kvec = {k, 0, 0};
-        for (int h = k == 0 ? -1 : -2; h <= 1; ++h) {
+        for (int h = k == 0 ? -1 : -2; h <= 1; ++h)
+        {
             modes.h.push_back(h);
             modes.k.push_back(0);
             modes.l.push_back(0);
@@ -256,7 +271,8 @@ TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors) {
         ws.bind({modes, projectors, orbitals});
         DavidsonSolver solver(3, 1e-11, 8);
         solver.prepare(ws);
-        for (int variant = 0; variant < 3; ++variant) {
+        for (int variant = 0; variant < 3; ++variant)
+        {
             SCOPED_TRACE(variant);
             // The final variant singles out one of a conjugate pair.
             // It breaks time reversal even though the sphere is closed.
@@ -265,8 +281,7 @@ TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors) {
                 atom[0].beta_G(0, 0) = variant == 2 ? 1. : 0.;
             const double amplitude = variant == 0 ? 0. : .4;
             for (int x = 0; x < 8; ++x)
-                ws.V_eff_r[x] =
-                    amplitude * std::sin(2 * std::acos(-1.) * x / 8);
+                ws.V_eff_r[x] = amplitude * std::sin(2 * std::acos(-1.) * x / 8);
             ws.wfc = xt::xarray<Complex>{};
             std::vector<Complex> seeds;
             // Force multiple tiles for both real and complex columns.
@@ -279,17 +294,14 @@ TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors) {
             EXPECT_EQ(panel.overlaps.size(), 4u);
             EXPECT_TRUE(std::isfinite(panel.overlaps.front()));
             ASSERT_EQ(seeds.size(), 3u * ng);
-            for (int b = 0; b < 3; ++b) {
+            for (int b = 0; b < 3; ++b)
+            {
                 const auto* v = ws.wfc.data() + b * ng;
-                for (int i = 0; i < ng; ++i) {
+                for (int i = 0; i < ng; ++i)
+                {
                     if (variant != 2)
-                        EXPECT_LT(
-                            std::abs(seeds[b * ng + i]
-                                     - std::conj(seeds[(b + 1) * ng - 1 - i])),
-                            1e-12);
-                    Complex r = (modes.ekin[i] + (i == 0 ? shift : 0.)
-                                 - ws.eigenvalues[b])
-                                * v[i];
+                        EXPECT_LT(std::abs(seeds[b * ng + i] - std::conj(seeds[(b + 1) * ng - 1 - i])), 1e-12);
+                    Complex r = (modes.ekin[i] + (i == 0 ? shift : 0.) - ws.eigenvalues[b]) * v[i];
                     if (i > 0)
                         r -= Complex(0, amplitude / 2) * v[i - 1];
                     if (i + 1 < ng)
@@ -297,7 +309,8 @@ TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors) {
                     EXPECT_LT(std::abs(r), 1e-11);
                 }
             }
-            if (k == .5 && variant == 0) {
+            if (k == .5 && variant == 0)
+            {
                 EXPECT_NEAR(ws.eigenvalues[0], .125, 1e-12);
                 EXPECT_NEAR(ws.eigenvalues[1], .125, 1e-12);
             }
@@ -305,7 +318,8 @@ TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors) {
     }
 }
 
-TEST(DavidsonSolver, StepExpandsSelfModeThroughImaginaryProjectorPair) {
+TEST(DavidsonSolver, StepExpandsSelfModeThroughImaginaryProjectorPair)
+{
     GVectorList modes;
     modes.h = {-1, 0, 1};
     modes.k = modes.l = {0, 0, 0};
@@ -334,11 +348,11 @@ TEST(DavidsonSolver, StepExpandsSelfModeThroughImaginaryProjectorPair) {
     EXPECT_NEAR(ws.eigenvalues[0], -.5, 1e-12);
     EXPECT_NEAR(std::norm(ws.wfc(0, 1)), 2. / 3., 1e-12);
     for (int i : {0, 2})
-        EXPECT_LT(std::abs(ws.wfc(0, i) - .5 * beta(0, i) * ws.wfc(0, 1)),
-                  1e-12);
+        EXPECT_LT(std::abs(ws.wfc(0, i) - .5 * beta(0, i) * ws.wfc(0, 1)), 1e-12);
 }
 
-TEST(DavidsonSolver, StepReusesOnlyGeometrySeedsWhenLocalPotentialChanges) {
+TEST(DavidsonSolver, StepReusesOnlyGeometrySeedsWhenLocalPotentialChanges)
+{
     GVectorList modes;
     PWWorkspace ws;
     cosine_problem(ws, modes);
@@ -356,7 +370,8 @@ TEST(DavidsonSolver, StepReusesOnlyGeometrySeedsWhenLocalPotentialChanges) {
         EXPECT_NEAR(ws.eigenvalues[band], previous[band] + .375, 1e-9);
 }
 
-TEST(DavidsonSolver, StepEnrichesDeficientAndHighResidualPredictors) {
+TEST(DavidsonSolver, StepEnrichesDeficientAndHighResidualPredictors)
+{
     GVectorList modes;
     PWWorkspace ws;
     cosine_problem(ws, modes);
@@ -368,7 +383,8 @@ TEST(DavidsonSolver, StepEnrichesDeficientAndHighResidualPredictors) {
 
     // Both guesses lie inside the kinetic seed span. One sweep with
     // enrichment must recover the same Ritz values as the cold solve.
-    for (int second : {8, 9}) {
+    for (int second : {8, 9})
+    {
         ws.wfc.fill(Complex{});
         ws.wfc(0, 8) = 1;
         ws.wfc(1, second) = 1;
@@ -378,7 +394,8 @@ TEST(DavidsonSolver, StepEnrichesDeficientAndHighResidualPredictors) {
     }
 }
 
-TEST(DavidsonSolver, StepRefinesTrialBeforeIndependentAcceptance) {
+TEST(DavidsonSolver, StepRefinesTrialBeforeIndependentAcceptance)
+{
     GVectorList modes;
     PWWorkspace ws;
     cosine_problem(ws, modes);
@@ -408,26 +425,26 @@ TEST(DavidsonSolver, StepRefinesTrialBeforeIndependentAcceptance) {
     EXPECT_LE(residual(), 1e-11);
 }
 
-TEST(DavidsonSolver, StepRetainsSmallIndependentPreconditionedResidual) {
+TEST(DavidsonSolver, StepRetainsSmallIndependentPreconditionedResidual)
+{
     GVectorList modes;
     PWWorkspace ws;
     cosine_problem(ws, modes);
     for (int point = 0; point < ws.nr; ++point)
-        ws.V_eff_r[point] =
-            4e-12 * std::cos(2 * std::acos(-1.) * 5 * point / ws.nr);
+        ws.V_eff_r[point] = 4e-12 * std::cos(2 * std::acos(-1.) * 5 * point / ws.nr);
     DavidsonSolver solver(1, 1e-13, 10);
     solver.prepare(ws);
     solver.step(ws);
     const auto center = ws.wfc(0, 8);
-    for (int side : {3, 13}) {
-        const auto residual =
-            (modes.ekin[side] - ws.eigenvalues[0]) * ws.wfc(0, side)
-            + 2e-12 * center;
+    for (int side : {3, 13})
+    {
+        const auto residual = (modes.ekin[side] - ws.eigenvalues[0]) * ws.wfc(0, side) + 2e-12 * center;
         EXPECT_LE(std::abs(residual), 1e-13);
     }
 }
 
-TEST(DavidsonSolver, StepReturnsRitzApproximationWhenIterationBudgetIsSpent) {
+TEST(DavidsonSolver, StepReturnsRitzApproximationWhenIterationBudgetIsSpent)
+{
     // A one-sweep budget returns its Ritz approximation without silently
     // doing the converged solve. The same independent H measures its residual.
     constexpr int ng = 16, bands = 2;
@@ -439,21 +456,23 @@ TEST(DavidsonSolver, StepReturnsRitzApproximationWhenIterationBudgetIsSpent) {
     limited.prepare(ws);
     limited.step(ws);
     double largest_residual2 = 0;
-    for (int band = 0; band < bands; ++band) {
+    for (int band = 0; band < bands; ++band)
+    {
         double residual2 = 0;
-        for (int i = 0; i < ng; ++i) {
+        for (int i = 0; i < ng; ++i)
+        {
             Complex value{};
             for (int j = 0; j < ng; ++j)
                 value += exact(i, j) * ws.wfc(band, j);
-            residual2 +=
-                std::norm(value - ws.eigenvalues[band] * ws.wfc(band, i));
+            residual2 += std::norm(value - ws.eigenvalues[band] * ws.wfc(band, i));
         }
         largest_residual2 = std::max(largest_residual2, residual2);
     }
     EXPECT_GT(std::sqrt(largest_residual2), 1e-8);
 }
 
-TEST(DavidsonSolver, StepRetainsComplexRitzPairAcrossCapacityRestart) {
+TEST(DavidsonSolver, StepRetainsComplexRitzPairAcrossCapacityRestart)
+{
     GVectorList modes;
     PWWorkspace ws;
     const auto exact = cosine_problem(ws, modes);
@@ -461,7 +480,8 @@ TEST(DavidsonSolver, StepRetainsComplexRitzPairAcrossCapacityRestart) {
     limited.step(ws);
     const double before = ws.eigenvalues[0];
     double seed_residual2 = 0;
-    for (int row = 6; row <= 9; ++row) {
+    for (int row = 6; row <= 9; ++row)
+    {
         Complex image{};
         for (int col = 0; col < ws.n_g; ++col)
             image += exact(row, col) * ws.wfc(0, col);
@@ -480,7 +500,8 @@ TEST(DavidsonSolver, StepRetainsComplexRitzPairAcrossCapacityRestart) {
     EXPECT_NEAR(ws.eigenvalues[0], reference[0], 1e-10);
     double residual2 = 0;
     double norm2 = 0;
-    for (int row = 0; row < ws.n_g; ++row) {
+    for (int row = 0; row < ws.n_g; ++row)
+    {
         Complex image{};
         for (int col = 0; col < ws.n_g; ++col)
             image += exact(row, col) * ws.wfc(0, col);
@@ -491,14 +512,16 @@ TEST(DavidsonSolver, StepRetainsComplexRitzPairAcrossCapacityRestart) {
     EXPECT_LE(std::sqrt(residual2), 1e-10);
 }
 
-TEST(DavidsonSolver, StepResolvesClusterWithinFrozenSweepBudget) {
+TEST(DavidsonSolver, StepResolvesClusterWithinFrozenSweepBudget)
+{
     GVectorList modes;
     PWWorkspace ws;
     auto exact = cosine_problem(ws, modes);
     // Flatten the dispersion so the lowest cosine modes cluster above
     // a large constant potential, as in an almost vacant spin channel.
     ws.V_eff_r += 60.;
-    for (int i = 0; i < ws.n_g; ++i) {
+    for (int i = 0; i < ws.n_g; ++i)
+    {
         modes.ekin[i] *= .001;
         exact(i, i) = 59.8 + modes.ekin[i];
     }
@@ -509,7 +532,8 @@ TEST(DavidsonSolver, StepResolvesClusterWithinFrozenSweepBudget) {
     solver.step(ws);
     EXPECT_NEAR(ws.eigenvalues[0], reference[0], 1e-10);
     double residual2 = 0;
-    for (int i = 0; i < ws.n_g; ++i) {
+    for (int i = 0; i < ws.n_g; ++i)
+    {
         Complex image{};
         for (int j = 0; j < ws.n_g; ++j)
             image += exact(i, j) * ws.wfc(0, j);
@@ -518,7 +542,8 @@ TEST(DavidsonSolver, StepResolvesClusterWithinFrozenSweepBudget) {
     EXPECT_LE(std::sqrt(residual2), 1e-10);
 }
 
-TEST(DavidsonSolver, StepReseedsOutsideWarmSubspaceWhenHamiltonianChanges) {
+TEST(DavidsonSolver, StepReseedsOutsideWarmSubspaceWhenHamiltonianChanges)
+{
     constexpr int ng = 3, nx = 8;
     GVectorList modes;
     PWWorkspace ws;
@@ -530,7 +555,8 @@ TEST(DavidsonSolver, StepReseedsOutsideWarmSubspaceWhenHamiltonianChanges) {
     ws.gvec = &modes;
     modes.ekin.resize(ng);
     ws.V_eff_r = xt::zeros<AccReal>({nx});
-    for (int h = -1; h <= 1; ++h) {
+    for (int h = -1; h <= 1; ++h)
+    {
         modes.h.push_back(h);
         modes.k.push_back(0);
         modes.l.push_back(0);
@@ -555,12 +581,12 @@ TEST(DavidsonSolver, StepReseedsOutsideWarmSubspaceWhenHamiltonianChanges) {
     EXPECT_NEAR(std::abs(ws.wfc(0, 0)), 1.0, 1e-12);
     double residual2 = 0;
     for (int ig = 0; ig < ng; ++ig)
-        residual2 +=
-            std::norm((modes.ekin[ig] - ws.eigenvalues[0]) * ws.wfc(0, ig));
+        residual2 += std::norm((modes.ekin[ig] - ws.eigenvalues[0]) * ws.wfc(0, ig));
     EXPECT_LE(std::sqrt(residual2), 1e-10);
 }
 
-TEST(DavidsonSolver, StepExpandsToLastIndependentFourierDirection) {
+TEST(DavidsonSolver, StepExpandsToLastIndependentFourierDirection)
+{
     constexpr int ng = 5, nx = 16;
     GVectorList modes;
     PWWorkspace ws;
@@ -573,19 +599,22 @@ TEST(DavidsonSolver, StepExpandsToLastIndependentFourierDirection) {
     modes.ekin.resize(ng);
     ws.V_eff_r = xt::zeros<AccReal>({nx});
     cpu::linalg::CplxMatrix exact = xt::zeros<Complex>({ng, ng});
-    for (int h = 0; h < ng; ++h) {
+    for (int h = 0; h < ng; ++h)
+    {
         modes.h.push_back(h);
         modes.k.push_back(0);
         modes.l.push_back(0);
         modes.g.push_back({double(h), 0, 0});
         modes.ekin[h] = 0.5 * h * h;
         exact(h, h) = modes.ekin[h];
-        if (h > 0) {
+        if (h > 0)
+        {
             exact(h, h - 1) = {0.15, -0.2};
             exact(h - 1, h) = {0.15, 0.2};
         }
     }
-    for (int x = 0; x < nx; ++x) {
+    for (int x = 0; x < nx; ++x)
+    {
         const double angle = 2 * std::acos(-1.0) * x / nx;
         ws.V_eff_r[x] = 0.3 * std::cos(angle) + 0.4 * std::sin(angle);
     }
@@ -600,7 +629,8 @@ TEST(DavidsonSolver, StepExpandsToLastIndependentFourierDirection) {
     solver.step(ws);
     EXPECT_NEAR(ws.eigenvalues[0], reference[0], 1e-10);
     double residual2 = 0;
-    for (int i = 0; i < ng; ++i) {
+    for (int i = 0; i < ng; ++i)
+    {
         Complex value{};
         for (int j = 0; j < ng; ++j)
             value += exact(i, j) * ws.wfc(0, j);
@@ -609,17 +639,18 @@ TEST(DavidsonSolver, StepExpandsToLastIndependentFourierDirection) {
     EXPECT_LE(std::sqrt(residual2), 1e-10);
 }
 
-TEST(Davidson, PwApplyHMatchesAnalyticGaussianKbHamiltonian) {
+TEST(Davidson, PwApplyHMatchesAnalyticGaussianKbHamiltonian)
+{
     using Cx = std::complex<AccReal>;
     const auto original = pwt::gaussian_kb();
-    for (int l = 0; l <= 3; ++l) {
+    for (int l = 0; l <= 3; ++l)
+    {
         auto data = original.upf;
         data.kb.resize(1);
         data.kb[0].l = l;
         constexpr double alpha = 0.6, strength = -0.7;
         for (std::size_t ir = 0; ir < data.r.size(); ++ir)
-            data.kb[0].beta[ir] = std::pow(data.r[ir], l + 1)
-                                  * std::exp(-alpha * data.r[ir] * data.r[ir]);
+            data.kb[0].beta[ir] = std::pow(data.r[ir], l + 1) * std::exp(-alpha * data.r[ir] * data.r[ir]);
         data.d_ij = {strength};
         GVectorList modes;
         std::vector<Vec3> positions;
@@ -640,23 +671,23 @@ TEST(Davidson, PwApplyHMatchesAnalyticGaussianKbHamiltonian) {
         std::vector<Cx> result(4);
         FftBuffer<fftw_complex> work(ws.nr);
         // Same shapes, different cell metric, Bloch k and atomic geometry.
-        for (int geometry = 0; geometry < 2; ++geometry) {
+        for (int geometry = 0; geometry < 2; ++geometry)
+        {
             SCOPED_TRACE(l);
             SCOPED_TRACE(geometry);
             ws.omega = geometry == 0 ? 64 : 125;
             const double scale = geometry == 0 ? 1 : .8;
             modes.g = {{0, 0, 0}, {scale, 0, 0}, {-scale, 0, 0}, {0, scale, 0}};
-            modes.kvec =
-                geometry == 0 ? Vec3{.17, -.1, .07} : Vec3{-.11, .23, .13};
-            positions = geometry == 0
-                            ? std::vector<Vec3>{{.2, -.4, .7}, {1.3, .6, -.2}}
-                            : std::vector<Vec3>{{-.5, .3, 1.1}, {.8, -1.2, .4}};
+            modes.kvec = geometry == 0 ? Vec3{.17, -.1, .07} : Vec3{-.11, .23, .13};
+            positions = geometry == 0 ? std::vector<Vec3>{{.2, -.4, .7}, {1.3, .6, -.2}}
+                                      : std::vector<Vec3>{{-.5, .3, 1.1}, {.8, -1.2, .4}};
             for (int g = 0; g < 4; ++g)
                 modes.ekin[g] = .5 * (modes.g[g] + modes.kvec).norm_squared();
             setup_kb_projectors(projectors, modes, data, positions, ws.omega);
             ws.atom_pos_bohr = positions;
             ws.kb_proj = projectors;
-            for (const auto& atom : ws.kb_proj) {
+            for (const auto& atom : ws.kb_proj)
+            {
                 ASSERT_EQ(atom[0].beta_G.dimension(), 2u);
                 EXPECT_EQ(atom[0].beta_G.shape()[0], std::size_t(2 * l + 1));
                 EXPECT_EQ(atom[0].beta_G.shape()[1], 4u);
@@ -664,61 +695,58 @@ TEST(Davidson, PwApplyHMatchesAnalyticGaussianKbHamiltonian) {
             pw_apply_h(ws, psi.data(), result.data(), work.data());
             // Independent dense H(G,H) = T + Σ D β(G) conj(β(H));
             // checks the complex BLAS conjugation/layout at roundoff scale.
-            for (int g = 0; g < 4; ++g) {
+            for (int g = 0; g < 4; ++g)
+            {
                 Cx dense_action{};
-                for (int h = 0; h < 4; ++h) {
+                for (int h = 0; h < 4; ++h)
+                {
                     Cx matrix_element = g == h ? Cx(modes.ekin[g], 0) : Cx{};
                     for (const auto& atom : ws.kb_proj)
                         for (const auto& projector : atom)
                             for (int m = 0; m < 2 * projector.l + 1; ++m)
                                 matrix_element +=
-                                    projector.d * projector.beta_G(m, g)
-                                    * std::conj(projector.beta_G(m, h));
+                                    projector.d * projector.beta_G(m, g) * std::conj(projector.beta_G(m, h));
                     dense_action += matrix_element * psi[h];
                 }
                 EXPECT_NEAR(result[g].real(), dense_action.real(), 1e-12);
                 EXPECT_NEAR(result[g].imag(), dense_action.imag(), 1e-12);
             }
-            for (int g = 0; g < 4; ++g) {
+            for (int g = 0; g < 4; ++g)
+            {
                 const Vec3 q = modes.g[g] + modes.kvec;
                 Cx expected = modes.ekin[g] * psi[g];
-                for (int h = 0; h < 4; ++h) {
+                for (int h = 0; h < 4; ++h)
+                {
                     const Vec3 p = modes.g[h] + modes.kvec;
-                    const double cosine =
-                        (q[0] * p[0] + q[1] * p[1] + q[2] * p[2])
-                        / (q.norm() * p.norm());
-                    const double legendre =
-                        l == 0   ? 1
-                        : l == 1 ? cosine
-                        : l == 2 ? .5 * (3 * cosine * cosine - 1)
-                                 : .5 * cosine * (5 * cosine * cosine - 3);
-                    const double radial =
-                        strength * 4 * M_PI / ws.omega * (2 * l + 1) * legendre
-                        * pwt::gaussian_radial(l, alpha, q.norm())
-                        * pwt::gaussian_radial(l, alpha, p.norm());
-                    for (const auto& position : ws.atom_pos_bohr) {
+                    const double cosine = (q[0] * p[0] + q[1] * p[1] + q[2] * p[2]) / (q.norm() * p.norm());
+                    const double legendre = l == 0   ? 1
+                                            : l == 1 ? cosine
+                                            : l == 2 ? .5 * (3 * cosine * cosine - 1)
+                                                     : .5 * cosine * (5 * cosine * cosine - 3);
+                    const double radial = strength * 4 * M_PI / ws.omega * (2 * l + 1) * legendre *
+                                          pwt::gaussian_radial(l, alpha, q.norm()) *
+                                          pwt::gaussian_radial(l, alpha, p.norm());
+                    for (const auto& position : ws.atom_pos_bohr)
+                    {
                         const Vec3 delta = q - p;
-                        const double phase = delta[0] * position[0]
-                                             + delta[1] * position[1]
-                                             + delta[2] * position[2];
-                        expected += radial
-                                    * Cx(std::cos(phase), -std::sin(phase))
-                                    * psi[h];
+                        const double phase = delta[0] * position[0] + delta[1] * position[1] + delta[2] * position[2];
+                        expected += radial * Cx(std::cos(phase), -std::sin(phase)) * psi[h];
                     }
                 }
                 EXPECT_NEAR(result[g].real(), expected.real(), 2e-6);
                 EXPECT_NEAR(result[g].imag(), expected.imag(), 2e-6);
             }
             projectors[0][0].beta_G = xt::xarray<Cx>{};
-            EXPECT_THROW(pw_apply_h(ws, psi.data(), result.data(), work.data()),
-                         std::invalid_argument);
+            EXPECT_THROW(pw_apply_h(ws, psi.data(), result.data(), work.data()), std::invalid_argument);
         }
     }
 }
 
-TEST(Davidson, PwApplyHIsInvariantUnderProjectorNormalizationScale) {
+TEST(Davidson, PwApplyHIsInvariantUnderProjectorNormalizationScale)
+{
     using namespace nc_gauge_test;
-    for (bool nonzero_k : {false, true}) {
+    for (bool nonzero_k : {false, true})
+    {
         const auto g = modes(nonzero_k);
         const auto c = wave(g);
         const auto original = potential(1, nonzero_k, 3);
@@ -728,25 +756,23 @@ TEST(Davidson, PwApplyHIsInvariantUnderProjectorNormalizationScale) {
         const auto expected = full_d_h(original, ref, c);
         AccReal nonlocal_norm = 0;
         for (std::size_t i = 0; i < c.size(); ++i)
-            nonlocal_norm +=
-                std::norm(expected[i] - g.ekin[i % g.count()] * c[i]);
+            nonlocal_norm += std::norm(expected[i] - g.ekin[i % g.count()] * c[i]);
         ASSERT_GT(nonlocal_norm,
                   1e-4); // The old screens must be distinguishable.
-        for (AccReal scale : {AccReal(1), AccReal(1e9), AccReal(1e-35)}) {
-            SCOPED_TRACE(::testing::Message()
-                         << "k=" << nonzero_k << " scale=" << scale);
+        for (AccReal scale : {AccReal(1), AccReal(1e9), AccReal(1e-35)})
+        {
+            SCOPED_TRACE(::testing::Message() << "k=" << nonzero_k << " scale=" << scale);
             const auto d = potential(scale, nonzero_k, 3);
             PWSetup p;
             PWWorkspace p_ws;
             prepare(p, p_ws, d, g, c);
             std::vector<C> actual(c.size());
             for (int b = 0; b < 3; ++b)
-                pw_apply_h(p_ws, c.data() + b * g.count(),
-                           actual.data() + b * g.count());
-            for (std::size_t i = 0; i < c.size(); ++i) {
+                pw_apply_h(p_ws, c.data() + b * g.count(), actual.data() + b * g.count());
+            for (std::size_t i = 0; i < c.size(); ++i)
+            {
                 const AccReal gate = 1e-8 + 1e-7 * std::abs(expected[i]);
-                EXPECT_LE(std::abs(actual[i] - expected[i]), gate)
-                    << "component " << i;
+                EXPECT_LE(std::abs(actual[i] - expected[i]), gate) << "component " << i;
             }
         }
     }

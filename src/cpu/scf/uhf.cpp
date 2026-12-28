@@ -15,13 +15,16 @@
 #include "atomiverse/cpu/scf/slater_determinant.h"
 #include "atomiverse/cpu/units/frame.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
-UHF::UHF(BasisSet basis_in, int na, int nb, int charge_in, double tol_in,
-         int max_iter_in)
-    : MeanFieldMethod<UHF>(basis_in, charge_in), n_alpha(na), n_beta(nb) {
+UHF::UHF(BasisSet basis_in, int na, int nb, int charge_in, double tol_in, int max_iter_in)
+    : MeanFieldMethod<UHF>(basis_in, charge_in), n_alpha(na), n_beta(nb)
+{
     spin_ = SpinType::Unrestricted;
     method_ = MeanFieldType::HF;
     init_guess = InitGuess::Hcore;
@@ -31,13 +34,14 @@ UHF::UHF(BasisSet basis_in, int na, int nb, int charge_in, double tol_in,
     tol = tol_in;
     max_iter = max_iter_in;
 }
-void UHF::resolve_occupation(int) {
+void UHF::resolve_occupation(int)
+{
     n_alpha_ = n_alpha;
     n_beta_ = n_beta;
 }
 
-SCFInitialGuess UHF::initial_density(const Frame& frame,
-                                     RealMatrix* overlap) const {
+SCFInitialGuess UHF::initial_density(const Frame& frame, RealMatrix* overlap) const
+{
     if (units::needs_conversion(frame, "electronic"))
         return initial_density(units::convert(frame, "electronic"), overlap);
 
@@ -63,22 +67,18 @@ SCFInitialGuess UHF::initial_density(const Frame& frame,
     return {start.P_alpha_, start.P_beta_, true, true};
 }
 
-DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
-                              const SCFInitialGuess* guess) {
+DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style, const SCFInitialGuess* guess)
+{
     *has_result_sp_ = false;
     if (style != MomStyle::MOM && style != MomStyle::IMOM)
-        throw std::invalid_argument(
-            "UHF::delta_scf: style must be MomStyle::MOM or MomStyle::IMOM "
-            "(Off is plain Aufbau and collapses non-Aufbau seeds)");
+        throw std::invalid_argument("UHF::delta_scf: style must be MomStyle::MOM or MomStyle::IMOM "
+                                    "(Off is plain Aufbau and collapses non-Aufbau seeds)");
     if (n_alpha <= 0 || n_beta < 0)
-        throw std::invalid_argument(
-            "UHF::delta_scf: set n_alpha / n_beta before calling (got n_alpha="
-            + std::to_string(n_alpha) + ", n_beta=" + std::to_string(n_beta)
-            + ")");
+        throw std::invalid_argument("UHF::delta_scf: set n_alpha / n_beta before calling (got n_alpha=" +
+                                    std::to_string(n_alpha) + ", n_beta=" + std::to_string(n_beta) + ")");
 
     using Spin = SlaterDeterminant::Spin;
-    PromotionScope restore{*this, mom, std::move(mom_ref_C_alpha_),
-                           std::move(mom_ref_C_beta_), frame};
+    PromotionScope restore{*this, mom, std::move(mom_ref_C_alpha_), std::move(mom_ref_C_beta_), frame};
     mom = MomStyle::Off;
 
     // Closed-shell counts: warm-start UHF from a fresh RHF density so the
@@ -86,15 +86,16 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
     // seed selects the configured initial guess without warm-starting from a
     // previous excited determinant.
     SCFInitialGuess ground_seed;
-    if (!guess && n_alpha == n_beta) {
+    if (!guess && n_alpha == n_beta)
+    {
         RHF rhf{basis, charge, tol, max_iter};
         rhf.ghost_atoms = ghost_atoms;
         rhf.ecp = ecp;
         rhf.calc_energy(std::as_const(frame));
-        if (!rhf.converged()) {
-            throw std::runtime_error(
-                "UHF::delta_scf: closed-shell RHF warm-start did not converge ("
-                + rhf.stop_reason() + ")");
+        if (!rhf.converged())
+        {
+            throw std::runtime_error("UHF::delta_scf: closed-shell RHF warm-start did not converge (" +
+                                     rhf.stop_reason() + ")");
         }
         const RealMatrix Pa = rhf.determinant().density(Spin::alpha);
         ground_seed.P_alpha = Pa;
@@ -104,10 +105,9 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
     }
 
     calc_energy(std::as_const(frame), guess ? guess : &ground_seed);
-    if (!converged()) {
-        throw std::runtime_error(
-            "UHF::delta_scf: ground-state SCF did not converge ("
-            + stop_reason() + ")");
+    if (!converged())
+    {
+        throw std::runtime_error("UHF::delta_scf: ground-state SCF did not converge (" + stop_reason() + ")");
     }
     const double e_gs = energy();
     const int ground_iterations = iterations();
@@ -116,9 +116,7 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
     mom = style;
     calc_energy(frame, &seed);
     if (!converged())
-        throw std::runtime_error(
-            "UHF::delta_scf: excited-state MOM/IMOM SCF did not converge ("
-            + stop_reason() + ")");
+        throw std::runtime_error("UHF::delta_scf: excited-state MOM/IMOM SCF did not converge (" + stop_reason() + ")");
 
     DeltaScfResult out;
     out.ground_iterations = ground_iterations;

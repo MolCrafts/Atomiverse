@@ -21,19 +21,25 @@
 #include "atomiverse/core/periodic_torsion.h"
 #include "atomiverse/cuda/component/potential.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 class DihedralCharmm;
 
 /// @brief Device term table + the launch over one 4-body topology list.
-class PeriodicTorsionSet {
+class PeriodicTorsionSet
+{
   public:
     /// @brief Which topology list the set walks (owner = atom j).
-    enum class Topology { Dihedral, Improper };
+    enum class Topology
+    {
+        Dihedral,
+        Improper
+    };
 
     /// @throws std::invalid_argument as `TorsionTable`.
-    PeriodicTorsionSet(std::vector<std::vector<TorsionTerm>> terms,
-                       Topology topology, const char* style);
+    PeriodicTorsionSet(std::vector<std::vector<TorsionTerm>> terms, Topology topology, const char* style);
     ~PeriodicTorsionSet();
     PeriodicTorsionSet(PeriodicTorsionSet&&) noexcept;
     PeriodicTorsionSet& operator=(PeriodicTorsionSet&&) noexcept;
@@ -56,29 +62,24 @@ class PeriodicTorsionSet {
 };
 
 /// @brief CHARMM dihedral: V = K (1 + cos(nφ − δ)).
-class DihedralCharmm : public Potential {
+class DihedralCharmm : public Potential
+{
   public:
     /// @brief A bonded style reports under Bond.
     /// @return `ProfileCategory::bond`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::bond;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief rRESPA: computes on the `dihedral` level.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::dihedral;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::dihedral; }
     /// @param K Force constants per type [eV]; @param n multiplicities
     ///        (≥ 1); @param delta phases [rad].
-    DihedralCharmm(std::vector<double> K, std::vector<int> n,
-                   std::vector<double> delta);
+    DihedralCharmm(std::vector<double> K, std::vector<int> n, std::vector<double> delta);
     /// @brief Add cutoff-free LJ and Coulomb energies to the pair tally.
     /// @param K Angular amplitudes [energy].
     /// @param n Multiplicities [dimensionless].
     /// @param delta Phases [rad].
     /// @param weights Endpoint fractions per dihedral type [0,1].
     /// @param lj14 Symmetric LJ rows [energy, length], without cutoffs.
-    DihedralCharmm(std::vector<double> K, std::vector<int> n,
-                   std::vector<double> delta, std::vector<double> weights,
+    DihedralCharmm(std::vector<double> K, std::vector<int> n, std::vector<double> delta, std::vector<double> weights,
                    std::vector<LJTypeCoeff> lj14);
 
     std::string name() const override { return "charmm_dihedral"; }
@@ -90,24 +91,19 @@ class DihedralCharmm : public Potential {
 
   private:
     friend struct ATV::internal::Charmm14;
-    static void
-    check_endpoints(const Frame& frame,
-                    const std::vector<const ATV::internal::Charmm14*>& terms);
+    static void check_endpoints(const Frame& frame, const std::vector<const ATV::internal::Charmm14*>& terms);
     PeriodicTorsionSet set_;
 };
 
 /// @brief Fourier dihedral: Σ_m K_m (1 + cos(n_m φ − δ_m)).
-class DihedralFourier : public Potential {
+class DihedralFourier : public Potential
+{
   public:
     /// @brief A bonded style reports under Bond.
     /// @return `ProfileCategory::bond`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::bond;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief rRESPA: computes on the `dihedral` level.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::dihedral;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::dihedral; }
     explicit DihedralFourier(std::vector<std::vector<TorsionTerm>> terms);
     std::string name() const override { return "fourier_dihedral"; }
     Role role() const override { return 0; }
@@ -121,17 +117,14 @@ class DihedralFourier : public Potential {
 };
 
 /// @brief CVFF improper: V = K (1 + d cos(n φ)), d = ±1.
-class ImproperCvff : public Potential {
+class ImproperCvff : public Potential
+{
   public:
     /// @brief A bonded style reports under Bond.
     /// @return `ProfileCategory::bond`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::bond;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief rRESPA: computes on the `improper` level.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::improper;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::improper; }
     ImproperCvff(std::vector<double> K, std::vector<int> d, std::vector<int> n);
     std::string name() const override { return "cvff_improper"; }
     Role role() const override { return 0; }

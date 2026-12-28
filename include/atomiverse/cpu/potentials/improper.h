@@ -4,20 +4,19 @@
 
 #include "atomiverse/cpu/component/potential.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-class ImproperPotential : public Potential {
+class ImproperPotential : public Potential
+{
   public:
     /// @brief A bonded style reports under Bond.
     /// @return `ProfileCategory::bond`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::bond;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief rRESPA: computes on the `improper` level.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::improper;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::improper; }
     void launch(const LaunchContext& ctx) final { compute(ctx); }
     /// A classical bonded term is a pure function of the geometry.
     bool trial_invariant() const override { return true; }

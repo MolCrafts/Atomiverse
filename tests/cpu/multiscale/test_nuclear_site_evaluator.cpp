@@ -8,7 +8,8 @@
 
 using namespace ATV;
 
-TEST(NuclearSiteEvaluator, EvaluateAccumulatesOppositeOrderedForces) {
+TEST(NuclearSiteEvaluator, EvaluateAccumulatesOppositeOrderedForces)
+{
     cpu::Context ctx;
     cpu::Frame f(1);
     f.span(kAtom_atomic_number)[0] = 2;
@@ -26,18 +27,19 @@ TEST(NuclearSiteEvaluator, EvaluateAccumulatesOppositeOrderedForces) {
     EXPECT_DOUBLE_EQ(site[1].fy, -k);
 }
 
-TEST(NuclearSiteEvaluator, EvaluateRejectsCoincidentSite) {
+TEST(NuclearSiteEvaluator, EvaluateRejectsCoincidentSite)
+{
     cpu::Context ctx;
     cpu::Frame f(1);
     f.span(kAtom_atomic_number)[0] = 1;
     cpu::NuclearSiteEvaluator engine;
     engine.embedding_sites(1) = {{0, 0, 0, 1}};
     engine.prepare({ctx, f});
-    EXPECT_THROW(engine.evaluate({ctx, f, 0, 0, false, false}),
-                 std::invalid_argument);
+    EXPECT_THROW(engine.evaluate({ctx, f, 0, 0, false, false}), std::invalid_argument);
 }
 
-TEST(NuclearSiteEvaluator, SetSiteSelfEnergyRejectsSitePairs) {
+TEST(NuclearSiteEvaluator, SetSiteSelfEnergyRejectsSitePairs)
+{
     cpu::NuclearSiteEvaluator engine;
     EXPECT_THROW(engine.set_site_self_energy(true), std::invalid_argument);
 }

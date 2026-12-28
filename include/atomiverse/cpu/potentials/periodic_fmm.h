@@ -4,19 +4,19 @@
 #include <array>
 #include <complex>
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 /// @brief Complete conducting Coulomb interaction for fixed neutral periodic
 /// orthorhombic cells on one rank. Do not add another Coulomb term.
-class PeriodicFMM final : public Potential {
+class PeriodicFMM final : public Potential
+{
   public:
     /// @brief Select the harmonic truncation and explicit image region.
     /// @param order Maximum total harmonic degree (8 through 36).
     /// @param shells Number of explicit image layers per axis (2 through 6).
     /// @param special Dimensionless 1-2, 1-3 and 1-4 Coulomb scales.
     /// @param leaf_capacity Target maximum mean particles per leaf.
-    PeriodicFMM(int order = 32, int shells = 4,
-                std::array<double, 3> special = {1, 1, 1},
-                int leaf_capacity = 96);
+    PeriodicFMM(int order = 32, int shells = 4, std::array<double, 3> special = {1, 1, 1}, int leaf_capacity = 96);
     /// @brief Identify this interaction.
     /// @return Component name.
     std::string name() const override { return "periodic/fmm"; }

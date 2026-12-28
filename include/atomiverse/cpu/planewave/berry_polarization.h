@@ -36,9 +36,12 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/pw.h"
 
-namespace ATV {
-namespace cpu {
-namespace pw {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
 
 /// @brief Result of a Berry-phase polarization calculation.
 ///
@@ -46,7 +49,8 @@ namespace pw {
 /// units of the elementary charge \(e\). Closed-shell with even ionic valences:
 /// `p_frac` wrapped into \((-1,1]\) (quantum 2). Odd valences or collinear spin:
 /// `p_frac` wrapped into \((-0.5,0.5]\) (quantum 1).
-struct BerryPolarizationResult {
+struct BerryPolarizationResult
+{
     /// String-averaged electronic Berry phase per direction [rad].
     /// Closed-shell: single-manifold \(\varphi\). Collinear: mean of the
     /// two spin phases \((\varphi_\uparrow+\varphi_\downarrow)/2\).
@@ -77,7 +81,8 @@ struct BerryPolarizationResult {
 /// band mixing at interior string points; the closing link
 /// \(k_{J-1}\to k_0+\mathbf b_i\) uses the periodic-gauge coefficient
 /// shift \(c_{n,k_0+\mathbf b}(\mathbf G)=c_{n,k_0}(\mathbf G+\mathbf b)\).
-class BerryPolarization {
+class BerryPolarization
+{
   public:
     /// @brief Transverse mesh per direction (\(N_\perp^2\) strings,
     ///        dimensionless).
@@ -103,8 +108,7 @@ class BerryPolarization {
     /// @param method Plane-wave method (members only; not mutated).
     /// @param frame  Atom positions [Å], types (Z), simulation cell.
     /// @return Owned `BerryPolarizationResult` (fractional [e], dipole [e Å]).
-    BerryPolarizationResult compute(const PW& method,
-                                    const cpu::Frame& frame) const;
+    BerryPolarizationResult compute(const PW& method, const cpu::Frame& frame) const;
 };
 
 } // namespace pw

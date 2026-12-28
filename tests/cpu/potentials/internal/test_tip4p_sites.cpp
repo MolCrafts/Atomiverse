@@ -2,10 +2,12 @@
 #include <gtest/gtest.h>
 using namespace ATV;
 
-TEST(Tip4pSites, RefreshUsesClosestImagesAndUpdatesWithoutRebuilding) {
+TEST(Tip4pSites, RefreshUsesClosestImagesAndUpdatesWithoutRebuilding)
+{
     cpu::Frame f(3);
     f.box = cpu::Box(Mat3::diagonal(10, 10, 10));
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_type)[i] = i ? 2 : 1;
         f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0;
@@ -25,7 +27,8 @@ TEST(Tip4pSites, RefreshUsesClosestImagesAndUpdatesWithoutRebuilding) {
     EXPECT_DOUBLE_EQ(sites.mx_[0], 9.75);
     EXPECT_DOUBLE_EQ(sites.mx_[1], 1);
 }
-TEST(Tip4pSites, ScatterAddsTheTransposeToAtomicForces) {
+TEST(Tip4pSites, ScatterAddsTheTransposeToAtomicForces)
+{
     cpu::Frame f(3);
     cpu::internal::Tip4pSites sites;
     sites.prepare(3);
@@ -34,7 +37,8 @@ TEST(Tip4pSites, ScatterAddsTheTransposeToAtomicForces) {
     sites.h2_ = {1};
     sites.clear_forces(3);
     sites.fx = {8, 1, -2};
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         f.span(kAtom_fx)[i] = 3;
         f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
     }

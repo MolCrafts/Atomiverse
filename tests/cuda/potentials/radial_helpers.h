@@ -8,19 +8,19 @@
 #include <cmath>
 #include <gtest/gtest.h>
 
-namespace radial {
+namespace radial
+{
 using namespace ATV;
 
-inline void check(double expected, double actual) {
+inline void check(double expected, double actual)
+{
     // FP32 force math includes high powers and cutoff subtraction.
-    EXPECT_NEAR(actual, expected,
-                std::abs(expected)
-                    * atv_test::tolerance<cuda::force_t>(1e-9, 128));
+    EXPECT_NEAR(actual, expected, std::abs(expected) * atv_test::tolerance<cuda::force_t>(1e-9, 128));
 }
 
 template <class HostPair, class DevicePair>
-void compare(HostPair host, DevicePair device,
-             void (*prepare)(cpu::Frame&) = nullptr) {
+void compare(HostPair host, DevicePair device, void (*prepare)(cpu::Frame&) = nullptr)
+{
     cpu::Evaluate cpu_eval;
     cuda::Evaluate gpu_eval;
     cpu_eval.set_units("metal");
@@ -33,13 +33,16 @@ void compare(HostPair host, DevicePair device,
     gpu_eval.build();
     // Oblique image pair exercises all six virials. The last pass must
     // clear the derivative even with no interactions.
-    for (double coupling : {0.25, 1., 0.5}) {
+    for (double coupling : {0.25, 1., 0.5})
+    {
         if constexpr (requires { host.lambda; })
             host.lambda = device.lambda = coupling;
         cpu::Frame a(2), b(2);
-        for (auto* f : {&a, &b}) {
+        for (auto* f : {&a, &b})
+        {
             f->box = cpu::Box::cubic(12);
-            for (int i = 0; i < 2; ++i) {
+            for (int i = 0; i < 2; ++i)
+            {
                 f->span(kAtom_tag)[i] = i;
                 f->span(kAtom_type)[i] = 0;
                 f->span(kAtom_mass)[i] = 1;
@@ -55,9 +58,9 @@ void compare(HostPair host, DevicePair device,
         gpu_eval.run(b);
         check(a.meta.get(kEnergy), b.meta.get(kEnergy));
         check(a.meta.get(kEnergyPair), b.meta.get(kEnergyPair));
-        for (int i = 0; i < 2; ++i) {
-            const int j =
-                a.span(kAtom_tag)[i] == b.span(kAtom_tag)[i] ? i : 1 - i;
+        for (int i = 0; i < 2; ++i)
+        {
+            const int j = a.span(kAtom_tag)[i] == b.span(kAtom_tag)[i] ? i : 1 - i;
             for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
                 check(a.span(key)[i], b.span(key)[j]);
         }
@@ -68,7 +71,8 @@ void compare(HostPair host, DevicePair device,
     }
 }
 template <class Pair>
-void overlap(Pair pair, bool coulomb) {
+void overlap(Pair pair, bool coulomb)
+{
     cuda::Evaluate eval;
     eval.set_units("metal");
     eval.set_neighbor(cuda::NeighborList{3, 0.3});
@@ -76,7 +80,8 @@ void overlap(Pair pair, bool coulomb) {
     eval.build();
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(12);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         frame.span(kAtom_tag)[i] = i;
         frame.span(kAtom_type)[i] = 0;
         frame.span(kAtom_mass)[i] = frame.span(kAtom_charge)[i] = 1;
@@ -89,7 +94,8 @@ void overlap(Pair pair, bool coulomb) {
     EXPECT_GT(pair.dU_dlambda(), 0);
     pair.lambda = 1;
     EXPECT_THROW(eval.run(frame), std::runtime_error);
-    if (coulomb) {
+    if (coulomb)
+    {
         frame.span(kAtom_charge)[0] = 0;
         eval.run(frame);
         EXPECT_EQ(frame.meta.get(kEnergy), 0);

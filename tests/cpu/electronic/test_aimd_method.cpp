@@ -11,9 +11,11 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/electronic/aimd_method.h"
 
-namespace {
+namespace
+{
 // A final, move-only method can be composed but cannot be subclassed.
-struct MethodProbe final {
+struct MethodProbe final
+{
     MethodProbe() = default;
     MethodProbe(const MethodProbe&) = delete;
     MethodProbe(MethodProbe&&) = default;
@@ -28,7 +30,8 @@ struct MethodProbe final {
     bool timestep_required() const { return cpmd; }
     void set_timestep(double value) { dt = value; }
     void build_on(ATV::cpu::Runtime&) { ++builds; }
-    int run_nested_erased(ATV::cpu::Context&, ATV::cpu::Frame&, int budget) {
+    int run_nested_erased(ATV::cpu::Context&, ATV::cpu::Frame&, int budget)
+    {
         ++launches;
         return budget;
     }
@@ -36,10 +39,9 @@ struct MethodProbe final {
 };
 } // namespace
 
-TEST(CarParrinelloMethod,
-     ConstructorComposesMethodThroughNodeAndClockProtocols) {
-    ATV::cpu::electronic::CarParrinelloMethod<MethodProbe> cp{MethodProbe{},
-                                                              1000};
+TEST(CarParrinelloMethod, ConstructorComposesMethodThroughNodeAndClockProtocols)
+{
+    ATV::cpu::electronic::CarParrinelloMethod<MethodProbe> cp{MethodProbe{}, 1000};
     ATV::cpu::DriverNode& node = cp;
     ASSERT_NE(node.timestep_consumer(), nullptr);
     node.timestep_consumer()->set_timestep(0.25);
@@ -58,13 +60,13 @@ TEST(CarParrinelloMethod,
     EXPECT_EQ(cp.method().destroys, 1);
 }
 
-TEST(CarParrinelloMethod, ConstructorRejectsNegativeElectronicMass) {
-    EXPECT_THROW((ATV::cpu::electronic::CarParrinelloMethod<MethodProbe>{
-                     MethodProbe{}, -1}),
-                 std::invalid_argument);
+TEST(CarParrinelloMethod, ConstructorRejectsNegativeElectronicMass)
+{
+    EXPECT_THROW((ATV::cpu::electronic::CarParrinelloMethod<MethodProbe>{MethodProbe{}, -1}), std::invalid_argument);
 }
 
-TEST(XlBomdMethod, ConstructorSetsXlPolicyOnOwnedMethod) {
+TEST(XlBomdMethod, ConstructorSetsXlPolicyOnOwnedMethod)
+{
     ATV::cpu::electronic::XlBomdMethod<MethodProbe> xl{MethodProbe{}, 7};
     EXPECT_TRUE(xl.method().xl_bomd);
     EXPECT_EQ(xl.method().xl_bomd_k, 7);

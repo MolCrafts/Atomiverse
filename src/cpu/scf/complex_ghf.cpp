@@ -19,29 +19,43 @@
 #include <string>
 #include <utility>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace
+{
 
 using internal::ComplexGhfCycleOwner;
 
-ComplexGhfCycleOwner* require_cycle(ComplexGhfCycleOwner* cycle) {
+ComplexGhfCycleOwner* require_cycle(ComplexGhfCycleOwner* cycle)
+{
     if (!cycle || !*cycle)
         throw std::runtime_error("cpu::scf::ComplexGHF: SCF cycle is not open");
     return cycle;
 }
 
 /// One plan op for every SCF phase. Mix is CDIIS (`hf.get_fock`).
-class Stage : public cpu::Component {
+class Stage : public cpu::Component
+{
   public:
-    enum class Kind { Fock, Mix, Diag, Density, Check };
+    enum class Kind
+    {
+        Fock,
+        Mix,
+        Diag,
+        Density,
+        Check
+    };
 
-    Stage(ComplexGhfCycleOwner* cycle, Kind kind)
-        : cycle_(cycle), kind_(kind) {}
+    Stage(ComplexGhfCycleOwner* cycle, Kind kind) : cycle_(cycle), kind_(kind) {}
 
-    std::string name() const override {
-        switch (kind_) {
+    std::string name() const override
+    {
+        switch (kind_)
+        {
         case Kind::Fock:
             return "complex_ghf_fock";
         case Kind::Mix:
@@ -56,29 +70,33 @@ class Stage : public cpu::Component {
         throw std::logic_error("cpu::scf::ComplexGHF: unknown stage");
     }
 
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         // Bound to one phase, so the runtime only calls this on that phase.
         auto& cycle = **require_cycle(cycle_);
-        if (kind_ == Kind::Fock) {
+        if (kind_ == Kind::Fock)
+        {
             // GHF.get_jk / get_veff, then hf.energy_elec + energy_tot.
             internal::complex_ghf_cycle_fock(cycle);
             return;
         }
-        if (kind_ == Kind::Mix) {
+        if (kind_ == Kind::Mix)
+        {
             internal::complex_ghf_cycle_mix(cycle);
             return;
         }
-        if (kind_ == Kind::Diag) {
+        if (kind_ == Kind::Diag)
+        {
             internal::complex_ghf_cycle_diagonalize(cycle);
             return;
         }
-        if (kind_ == Kind::Density) {
+        if (kind_ == Kind::Density)
+        {
             internal::complex_ghf_cycle_density(cycle);
             return;
         }
         if (!ctx.runtime.loop.metrics)
-            throw std::runtime_error(
-                "cpu::scf::ComplexGHF: check stage has no ConvergenceMetrics");
+            throw std::runtime_error("cpu::scf::ComplexGHF: check stage has no ConvergenceMetrics");
         const double ha = internal::complex_ghf_cycle_energy(cycle);
         const double dha = internal::complex_ghf_cycle_delta(cycle);
         ctx.runtime.loop.metrics->energy = ha * units::kHartreeInEv;
@@ -92,10 +110,10 @@ class Stage : public cpu::Component {
 
 /// @brief Two successive |ΔE| steps. Matches the previous spinor gate:
 ///        one close step is not enough. Does not write loop status.
-class EnergyDelta : public cpu::Criterion {
+class EnergyDelta : public cpu::Criterion
+{
   public:
-    explicit EnergyDelta(double tol_ha)
-        : tol_ev_(tol_ha * units::kHartreeInEv) {}
+    explicit EnergyDelta(double tol_ha) : tol_ev_(tol_ha * units::kHartreeInEv) {}
 
     std::string name() const override { return "complex_ghf_energy_delta"; }
 
@@ -104,12 +122,14 @@ class EnergyDelta : public cpu::Criterion {
     void launch(const cpu::LaunchContext&) override {}
 
     /// @brief Forget history so the next solve starts on its first energy.
-    void reset_history() {
+    void reset_history()
+    {
         seen_ = false;
         was_close_ = false;
     }
 
-    ATV::Verdict verdict(const cpu::LoopState& s) override {
+    ATV::Verdict verdict(const cpu::LoopState& s) override
+    {
         const bool close = seen_ && s.metrics.energy_change < tol_ev_;
         const bool done = close && was_close_;
         was_close_ = close;
@@ -125,28 +145,29 @@ class EnergyDelta : public cpu::Criterion {
     bool was_close_ = false;
 };
 
-void require_controls(double tol, int max_iter) {
+void require_controls(double tol, int max_iter)
+{
     if (!(tol > 0.0) || max_iter < 1)
-        throw std::invalid_argument(
-            "complex_ghf: tol must be positive and max_iter >= 1");
+        throw std::invalid_argument("complex_ghf: tol must be positive and max_iter >= 1");
 }
 
 } // namespace
 
-struct ComplexGHF::Loop {
+struct ComplexGHF::Loop
+{
     /// Opens one SCF cycle and drops it on every exit, including a throw.
-    struct Hold {
+    struct Hold
+    {
         Loop* loop = nullptr;
 
-        Hold(Loop& loop_in, const Frame& frame, BasisSet basis, int charge,
-             bool x2c)
-            : loop(&loop_in) {
+        Hold(Loop& loop_in, const Frame& frame, BasisSet basis, int charge, bool x2c) : loop(&loop_in)
+        {
             loop->criterion.reset_history();
-            loop->cycle =
-                internal::complex_ghf_cycle_open(frame, basis, charge, x2c);
+            loop->cycle = internal::complex_ghf_cycle_open(frame, basis, charge, x2c);
         }
 
-        ~Hold() {
+        ~Hold()
+        {
             if (loop)
                 loop->cycle.reset();
         }
@@ -155,8 +176,7 @@ struct ComplexGHF::Loop {
         Hold& operator=(const Hold&) = delete;
     };
 
-    internal::ComplexGhfCycleOwner cycle{nullptr,
-                                         &internal::complex_ghf_cycle_delete};
+    internal::ComplexGhfCycleOwner cycle{nullptr, &internal::complex_ghf_cycle_delete};
     Stage fock;
     Stage mix;
     Stage diag;
@@ -165,16 +185,16 @@ struct ComplexGHF::Loop {
     EnergyDelta criterion;
 
     explicit Loop(double tol_ha)
-        : fock(&cycle, Stage::Kind::Fock), mix(&cycle, Stage::Kind::Mix),
-          diag(&cycle, Stage::Kind::Diag),
-          density(&cycle, Stage::Kind::Density),
-          check(&cycle, Stage::Kind::Check), criterion(tol_ha) {}
+        : fock(&cycle, Stage::Kind::Fock), mix(&cycle, Stage::Kind::Mix), diag(&cycle, Stage::Kind::Diag),
+          density(&cycle, Stage::Kind::Density), check(&cycle, Stage::Kind::Check), criterion(tol_ha)
+    {
+    }
 };
 
-ComplexGHF::ComplexGHF(BasisSet basis_in, int charge_in, double tol_in,
-                       int max_iter_in, bool x2c_in)
-    : basis(basis_in), charge(charge_in), tol(tol_in), max_iter(max_iter_in),
-      x2c(x2c_in), loop_(std::make_unique<Loop>(tol)) {
+ComplexGHF::ComplexGHF(BasisSet basis_in, int charge_in, double tol_in, int max_iter_in, bool x2c_in)
+    : basis(basis_in), charge(charge_in), tol(tol_in), max_iter(max_iter_in), x2c(x2c_in),
+      loop_(std::make_unique<Loop>(tol))
+{
     this->on(ATV::scf::Phase::fock).add_ref(loop_->fock);
     this->on(ATV::scf::Phase::mix).add_ref(loop_->mix);
     this->on(ATV::scf::Phase::diagonalize).add_ref(loop_->diag);
@@ -185,7 +205,8 @@ ComplexGHF::ComplexGHF(BasisSet basis_in, int charge_in, double tol_in,
     this->build();
 }
 
-ComplexGHF::~ComplexGHF() {
+ComplexGHF::~ComplexGHF()
+{
     if (loop_)
         loop_->cycle.reset();
     // Drop built stages while the heap loop is still alive.
@@ -193,50 +214,59 @@ ComplexGHF::~ComplexGHF() {
 }
 
 ComplexGHF::ComplexGHF(ComplexGHF&& other) noexcept
-    : cpu::Driver<ATV::scf::Phase>(std::move(other)), HF(std::move(other)),
-      basis(other.basis), charge(other.charge), tol(other.tol),
-      max_iter(other.max_iter), x2c(other.x2c), loop_(std::move(other.loop_)),
-      energy_ha_(other.energy_ha_), iterations_(other.iterations_) {}
+    : cpu::Driver<ATV::scf::Phase>(std::move(other)), HF(std::move(other)), basis(other.basis), charge(other.charge),
+      tol(other.tol), max_iter(other.max_iter), x2c(other.x2c), loop_(std::move(other.loop_)),
+      energy_ha_(other.energy_ha_), iterations_(other.iterations_)
+{
+}
 
-void ComplexGHF::destroy_on(cpu::Runtime& rt) {
+void ComplexGHF::destroy_on(cpu::Runtime& rt)
+{
     if (loop_)
         loop_->cycle.reset();
     cpu::Driver<ATV::scf::Phase>::destroy_on(rt);
 }
 
-void ComplexGHF::commit(Frame& frame, int executed, int cap, Write write) {
+void ComplexGHF::commit(Frame& frame, int executed, int cap, Write write)
+{
     const double last = internal::complex_ghf_cycle_energy(*loop_->cycle);
-    if (!this->converged()) {
-        throw std::runtime_error(
-            "ComplexGHF: SCF did not converge in " + std::to_string(cap)
-            + " iterations (last |energy| = " + std::to_string(last) + " Ha)");
+    if (!this->converged())
+    {
+        throw std::runtime_error("ComplexGHF: SCF did not converge in " + std::to_string(cap) +
+                                 " iterations (last |energy| = " + std::to_string(last) + " Ha)");
     }
     energy_ha_ = last;
     iterations_ = executed;
     if (write == Write::None)
         return;
     const double e_ev = energy_ha_ * units::kHartreeInEv;
-    if (write == Write::Accumulate) {
+    if (write == Write::Accumulate)
+    {
         frame.meta.get(kEnergy) += e_ev;
         frame.meta.get(kEnergyElectronic) += e_ev;
-    } else {
+    }
+    else
+    {
         frame.meta.get(kEnergy) = e_ev;
         frame.meta.get(kEnergyElectronic) = e_ev;
     }
 }
 
-void ComplexGHF::solve(Frame& frame, Write write) {
-    if (units::needs_conversion(frame, "electronic")) {
-        units::evaluate_in(frame, "electronic",
-                           [&](Frame& native) { solve(native, write); });
+void ComplexGHF::solve(Frame& frame, Write write)
+{
+    if (units::needs_conversion(frame, "electronic"))
+    {
+        units::evaluate_in(frame, "electronic", [&](Frame& native) { solve(native, write); });
         return;
     }
     require_controls(tol, max_iter);
     this->setup_pass(frame);
-    try {
+    try
+    {
         Loop::Hold hold(*loop_, frame, basis, charge, x2c);
         int executed = 0;
-        for (int it = 0; it < max_iter; ++it) {
+        for (int it = 0; it < max_iter; ++it)
+        {
             this->mutable_outer_status().reset();
             this->step_once(it);
             ++executed;
@@ -245,44 +275,46 @@ void ComplexGHF::solve(Frame& frame, Write write) {
         }
         commit(frame, executed, max_iter, write);
         this->teardown_pass();
-    } catch (...) {
+    }
+    catch (...)
+    {
         this->teardown_pass();
         throw;
     }
 }
 
-void ComplexGHF::calc_energy(const Frame& frame) {
+void ComplexGHF::calc_energy(const Frame& frame)
+{
     Frame scratch(frame);
     solve(scratch, Write::None);
 }
 
 void ComplexGHF::calc_energy(Frame& frame) { solve(frame, Write::Overwrite); }
 
-int ComplexGHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
-                                  int budget) {
-    if (units::needs_conversion(frame, "electronic")) {
+int ComplexGHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+{
+    if (units::needs_conversion(frame, "electronic"))
+    {
         return units::evaluate_in(frame, "electronic", [&](Frame& native) {
             Runtime::ScopedFrame binding(*ctx.exec.runtime, native);
             return run_nested_erased(ctx, native, budget);
         });
     }
     if (!ctx.exec.runtime)
-        throw std::runtime_error(
-            "cpu::scf::ComplexGHF: nested run has no Runtime");
+        throw std::runtime_error("cpu::scf::ComplexGHF: nested run has no Runtime");
     require_controls(tol, max_iter);
     Loop::Hold hold(*loop_, frame, basis, charge, x2c);
     const int cap = budget > 0 ? budget : max_iter;
-    const int executed =
-        cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap);
+    const int executed = cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap);
     commit(frame, executed, cap, Write::Accumulate);
     return executed;
 }
 
-GradientResult ComplexGHF::calc_forces(Frame& /*frame*/) {
-    throw std::runtime_error(
-        "ComplexGHF::calc_forces: analytic complex-spinor nuclear forces are "
-        "not "
-        "implemented (missing kernel complex_ghf_nuclear_forces)");
+GradientResult ComplexGHF::calc_forces(Frame& /*frame*/)
+{
+    throw std::runtime_error("ComplexGHF::calc_forces: analytic complex-spinor nuclear forces are "
+                             "not "
+                             "implemented (missing kernel complex_ghf_nuclear_forces)");
 }
 
 } // namespace scf

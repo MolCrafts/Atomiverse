@@ -20,7 +20,8 @@
 #include "atomiverse/cpu/observe/constant_count_gate.h"
 #include "atomiverse/cpu/observe/trajectory_metrics.h"
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief MD async velocity-autocorrelation observer.
 ///
@@ -29,7 +30,8 @@ namespace ATV {
 /// DOF-averaged VACF(t) over lags `0..=resolution`. It writes no file.
 /// Requires a constant atom count across the captured window (single-rank /
 /// no migration).
-class VACF : public cpu::md::AsyncObserver {
+class VACF : public cpu::md::AsyncObserver
+{
   public:
     /// @param dt         time between captured frames [fs] (> 0).
     /// @param resolution max lag [captured frames] (>= 1); bounds the velocity
@@ -47,7 +49,8 @@ class VACF : public cpu::md::AsyncObserver {
     /* role via Observer base */
     int frequency() const override { return freq_; }
 
-    CaptureColumns capture_columns() const override {
+    CaptureColumns capture_columns() const override
+    {
         CaptureColumns m;
         m.tags = true;
         m.velocities = true;
@@ -71,9 +74,9 @@ class VACF : public cpu::md::AsyncObserver {
 
     cpu::CorrelationInput input_;
     bool invalid_input_ = false;
-    cpu::ConstantCountGate gate_;  ///< constant-atom-count admission gate
-    cpu::RejectedFrames rejected_; ///< frames the molpy accumulator refused
-    std::vector<double> scratch_;  ///< reused blocked vx|vy|vz buffer
+    cpu::ConstantCountGate gate_;             ///< constant-atom-count admission gate
+    cpu::RejectedFrames rejected_;            ///< frames the molpy accumulator refused
+    std::vector<double> scratch_;             ///< reused blocked vx|vy|vz buffer
     cpu::compute::CorrelatorAccumulator acc_; ///< molpy streaming VACF state
     int n_frames_ = 0;
     std::vector<double> vacf_curve_;

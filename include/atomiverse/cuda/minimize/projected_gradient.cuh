@@ -6,9 +6,11 @@
 #include <map>
 #include <memory>
 
-namespace ATV::cuda::minimizer {
+namespace ATV::cuda::minimizer
+{
 /// @brief Require both distance feasibility and tangent stationarity.
-class DistanceConverged final : public Criterion {
+class DistanceConverged final : public Criterion
+{
   public:
     /// @brief Set simultaneous stopping thresholds.
     /// @param force Maximum atomic projected force norm [force].
@@ -31,7 +33,8 @@ class DistanceConverged final : public Criterion {
 };
 
 /// @brief Fixed-cell projected descent on selected Frame bonds, with DistanceConverged.
-class ProjectedGradient final : public Optimizer {
+class ProjectedGradient final : public Optimizer
+{
   public:
     /// @brief Select constraints by bond type.
     /// @param targets Bond type to target length [length].
@@ -40,10 +43,8 @@ class ProjectedGradient final : public Optimizer {
     /// @param tolerance Fractional distance tolerance.
     /// @param projections Newton correction budget per component.
     /// @param trials Armijo evaluation budget.
-    explicit ProjectedGradient(std::map<int, double> targets,
-                               double scale = 0.1, double max_step = 0.2,
-                               double tolerance = 1e-12, int projections = 32,
-                               int trials = 32);
+    explicit ProjectedGradient(std::map<int, double> targets, double scale = 0.1, double max_step = 0.2,
+                               double tolerance = 1e-12, int projections = 32, int trials = 32);
     ~ProjectedGradient() override;
     ProjectedGradient(ProjectedGradient&&) noexcept;
     /// @brief Identify the optimizer.

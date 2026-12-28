@@ -26,12 +26,16 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Result of a Foster–Boys localization of occupied MOs.
-struct WannierResult {
+struct WannierResult
+{
     /// Orbital centroids \(\langle\mathbf r\rangle_i\) [Å].
     std::vector<std::array<double, 3>> centers;
     /// Orbital spreads \(\Omega_i = \langle r^2\rangle_i - |\langle\mathbf r\rangle_i|^2\)
@@ -52,7 +56,8 @@ struct WannierResult {
 /// Consumes a restricted `MeanFieldOutputs` view (determinant + Cartesian
 /// shells + optional c2s). Origin of the multipole integrals is the
 /// simulation Cartesian origin (0,0,0) in Bohr.
-class WannierCenters {
+class WannierCenters
+{
   public:
     /// @brief Maximum number of full occupied-pair Jacobi sweeps
     ///        (dimensionless, default 200).
@@ -71,8 +76,7 @@ class WannierCenters {
     /// @throws std::invalid_argument when `outs` is not ready, open-shell,
     ///         generalized, or has no occupied orbitals; std::invalid_argument
     ///         when `max_sweeps < 1` or `tol <= 0`.
-    WannierResult compute(const MeanFieldOutputs& outs,
-                          const cpu::Frame& frame) const;
+    WannierResult compute(const MeanFieldOutputs& outs, const cpu::Frame& frame) const;
 };
 
 /// @brief Optimal Foster–Boys pair angle \(\gamma = \frac14\operatorname{atan2}(B,A)\)

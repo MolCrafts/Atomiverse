@@ -14,7 +14,8 @@
 #include <span>
 #include <vector>
 
-namespace ATV::cpu::pw::internal {
+namespace ATV::cpu::pw::internal
+{
 
 /// @brief Core charge ρ_c(G) of the cell and its per-species form factors.
 ///
@@ -31,7 +32,8 @@ namespace ATV::cpu::pw::internal {
 /// on atom a is Ω Σ_G Re[i G V_xc*(G) e^{−iG·R_a}] f_s(|G|) and the core strain
 /// term adds Ω Σ_G Re[V_xc*(G) slope(G)] G_i G_j; the volume part already sits
 /// in the XC point virial of the augmented density.
-class CoreCorrection {
+class CoreCorrection
+{
   public:
     /// @brief Tabulate the form factors of every core-corrected species on
     ///        @p modes and reset the cell sums. Leaves the object empty when
@@ -41,10 +43,8 @@ class CoreCorrection {
     /// @param volume Cell volume Ω [Bohr³].
     /// @throws std::invalid_argument for an empty sphere, a nonpositive or
     ///         nonfinite volume, or a core mesh shorter than three points.
-    void
-    prepare(const GVectorList& modes,
-            std::span<const std::shared_ptr<const NcPotentialData>> species,
-            AccReal volume);
+    void prepare(const GVectorList& modes, std::span<const std::shared_ptr<const NcPotentialData>> species,
+                 AccReal volume);
 
     /// @brief Add one species' atoms to ρ_c(G) and slope(G) at one mode.
     /// @param kind Species index (no-op for a species without a core).
@@ -58,22 +58,16 @@ class CoreCorrection {
 
     /// @brief Core charge ρ_c(G) [Bohr⁻³] on the density sphere.
     /// @return Empty without NLCC.
-    std::span<const std::complex<AccReal>> density() const noexcept {
-        return density_;
-    }
+    std::span<const std::complex<AccReal>> density() const noexcept { return density_; }
 
     /// @brief Σ_a e^{−iG·R_a} f′_s(|G|)/|G| [Bohr⁻¹] on the density sphere.
     /// @return Empty without NLCC.
-    std::span<const std::complex<AccReal>> slope_over_g() const noexcept {
-        return slope_over_g_;
-    }
+    std::span<const std::complex<AccReal>> slope_over_g() const noexcept { return slope_over_g_; }
 
     /// @brief Form factors f_s(|G|) [Bohr⁻³] indexed by species, then mode.
     /// @return One row per species (zeros for a species without a core);
     ///         empty without NLCC.
-    const std::vector<std::vector<AccReal>>& form_factors() const noexcept {
-        return form_factor_;
-    }
+    const std::vector<std::vector<AccReal>>& form_factors() const noexcept { return form_factor_; }
 
     /// @brief Add the core strain term Ω Σ_G Re[V*(G) slope(G)] G_i G_j to
     ///        an extensive virial [Ha].
@@ -83,8 +77,7 @@ class CoreCorrection {
     ///        collinear spin), one per mode.
     /// @param virial xx, yy, zz, xy, xz, yz accumulator [Ha].
     /// @throws std::invalid_argument when @p potential has the wrong length.
-    void add_virial(const GVectorList& modes, AccReal volume,
-                    std::span<const std::complex<AccReal>> potential,
+    void add_virial(const GVectorList& modes, AccReal volume, std::span<const std::complex<AccReal>> potential,
                     std::array<AccReal, 6>& virial) const;
 
   private:

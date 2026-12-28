@@ -38,7 +38,8 @@
 
 #include "atomiverse/cpu/longrange/grid_remap.h"
 
-namespace ATV::longrange {
+namespace ATV::longrange
+{
 
 /// @brief Split @p n into two factors as equal as possible.
 /// @param n Rank count, ≥ 1.
@@ -46,7 +47,8 @@ namespace ATV::longrange {
 std::array<int, 2> pencil_bifactor(int n);
 
 /// @brief One forward / backward plan pair for a fixed mesh and brick tiling.
-class PencilFft {
+class PencilFft
+{
   public:
     /// @brief Build the plans. Collective over @p comm.
     /// @param comm   Communicator whose ranks own the brick tiling.
@@ -57,8 +59,7 @@ class PencilFft {
     ///               and receive their brick. `1 ≤ active ≤ size(comm)`.
     /// @throws std::invalid_argument on a bad mesh or @p active.
     /// @throws std::runtime_error when a transform cannot be planned.
-    PencilFft(MPI_Comm comm, const std::array<int, 3>& mesh,
-              const std::array<int, 6>& brick, int active);
+    PencilFft(MPI_Comm comm, const std::array<int, 3>& mesh, const std::array<int, 6>& brick, int active);
     ~PencilFft();
     PencilFft(const PencilFft&) = delete;
     PencilFft& operator=(const PencilFft&) = delete;

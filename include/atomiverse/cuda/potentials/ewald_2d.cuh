@@ -3,12 +3,14 @@
 #include "atomiverse/cuda/potentials/pair.cuh"
 #include <memory>
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 /// @brief Complete neutral xy-periodic point-charge interaction.
 /// Use a single GPU, fixed orthorhombic cell and fixed charges.
 /// The z image count tracks open motion. Rebuild before the occupied span
 /// grows by more than 1/alpha. Install once without other Coulomb or k-space terms.
-class Ewald2D final : public Pair {
+class Ewald2D final : public Pair
+{
   public:
     /// @brief Select real and reciprocal truncations.
     /// @param alpha Screening coefficient [inverse run length].
@@ -26,10 +28,9 @@ class Ewald2D final : public Pair {
     /// @brief Check whether cached modes and tile charges remain valid.
     /// @param changes Frame edits since the last evaluation.
     /// @return False if identity, cell or charge changed.
-    bool supports_input_changes(InputChange changes) const override {
-        return !has_input_change(changes, InputChange::Identity
-                                              | InputChange::Cell
-                                              | InputChange::Charge);
+    bool supports_input_changes(InputChange changes) const override
+    {
+        return !has_input_change(changes, InputChange::Identity | InputChange::Cell | InputChange::Charge);
     }
     /// @brief Validate the slab and prepare device tables.
     /// @param ctx Driver setup context.

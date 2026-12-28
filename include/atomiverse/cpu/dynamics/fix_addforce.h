@@ -10,9 +10,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/bias.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Add a constant force to atoms of one type (metal units).
 ///
@@ -35,14 +38,14 @@ namespace md {
 /// ── Not in scope (see spec `constant-force-pull-ion`) ──────────────── forces
 /// that vary in space or time, region selection, a user-defined energy, the
 /// RESPA level, a pulling spring, and a virial tally for the added force.
-class FixAddForce : public cpu::Bias {
+class FixAddForce : public cpu::Bias
+{
   public:
     /// @param Fx Force x-component [eV/Å] (metal units).
     /// @param Fy Force y-component [eV/Å].
     /// @param Fz Force z-component [eV/Å].
     /// @param type_id Atom type to accelerate (matches `kAtom_type`).
-    FixAddForce(double Fx, double Fy, double Fz, int type_id) noexcept
-        : Fx(Fx), Fy(Fy), Fz(Fz), type_id(type_id) {}
+    FixAddForce(double Fx, double Fy, double Fz, int type_id) noexcept : Fx(Fx), Fy(Fy), Fz(Fz), type_id(type_id) {}
 
     /// Force components [eV/Å] — public members (no Config bag).
     double Fx = 0.0;
@@ -53,16 +56,15 @@ class FixAddForce : public cpu::Bias {
 
     std::string name() const override { return "fix_addforce"; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         // After physical forces; before final velocity half-kick.
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
 
     /// @brief Invalidate the initial Verlet force after a parameter edit.
     /// @return Revision of the current constant bias arguments.
-    std::uint64_t force_revision() const override {
-        return revision_.observe(Fx, Fy, Fz, type_id);
-    }
+    std::uint64_t force_revision() const override { return revision_.observe(Fx, Fy, Fz, type_id); }
 
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const cpu::LaunchContext& ctx) override;

@@ -13,10 +13,13 @@
 #include <omp.h>
 #endif
 
-namespace ATV {
-namespace longrange {
+namespace ATV
+{
+namespace longrange
+{
 
-namespace {
+namespace
+{
 
 /// Atoms per stack block of the kernels. S(k) is summed block by block in
 /// atom order, so the block (not the team) fixes its rounding.
@@ -43,7 +46,8 @@ constexpr std::int64_t kMinColumnsPerThread = 4;
 constexpr std::int64_t kPairsPerPhaseEntry = 8;
 
 /// Items [begin, end) of thread `rank` out of `team` over `n` items.
-void team_range(int n, int rank, int team, int& begin, int& end) {
+void team_range(int n, int rank, int team, int& begin, int& end)
+{
     begin = static_cast<int>(static_cast<long long>(n) * rank / team);
     end = static_cast<int>(static_cast<long long>(n) * (rank + 1) / team);
 }
@@ -57,11 +61,12 @@ void team_range(int n, int rank, int team, int& begin, int& end) {
 /// remainder, which GCC's default -ffp-contract=fast fuses into different
 /// multiply-adds (x86-64-v4, 512-bit body): their 4-thread forces left the
 /// 1-thread bits.
-struct AtomBlocks {
-    explicit AtomBlocks(int n_atoms) : n(n_atoms) {
+struct AtomBlocks
+{
+    explicit AtomBlocks(int n_atoms) : n(n_atoms)
+    {
         const int share = (n + kAtomBlocks - 1) / kAtomBlocks;
-        const int quantized = (share + kAtomBlockQuantum - 1)
-                              / kAtomBlockQuantum * kAtomBlockQuantum;
+        const int quantized = (share + kAtomBlockQuantum - 1) / kAtomBlockQuantum * kAtomBlockQuantum;
         size = std::clamp(quantized, kMinAtomBlock, kBlock);
         count = (n + size - 1) / size;
     }
@@ -75,18 +80,20 @@ struct AtomBlocks {
 
 /// exp(i (mx b₀ + my b₁)·r_j) for atoms [j0, j0 + jn), times q_j when `q`
 /// is given. A negative power is the conjugate of the tabulated one.
-void column_phase(const EwaldPhases& ph, int mx, int my, int j0, int jn,
-                  const StorageReal* q, double* __restrict pr,
-                  double* __restrict pi) {
+void column_phase(const EwaldPhases& ph, int mx, int my, int j0, int jn, const StorageReal* q, double* __restrict pr,
+                  double* __restrict pi)
+{
     const double* __restrict cx = ph.cos_row(0, std::abs(mx)) + j0;
     const double* __restrict sx = ph.sin_row(0, std::abs(mx)) + j0;
     const double* __restrict cy = ph.cos_row(1, std::abs(my)) + j0;
     const double* __restrict sy = ph.sin_row(1, std::abs(my)) + j0;
     const double gx = mx < 0 ? -1.0 : 1.0;
     const double gy = my < 0 ? -1.0 : 1.0;
-    if (q == nullptr) {
+    if (q == nullptr)
+    {
 #pragma omp simd
-        for (int j = 0; j < jn; ++j) {
+        for (int j = 0; j < jn; ++j)
+        {
             const double ux = gx * sx[j], uy = gy * sy[j];
             pr[j] = cx[j] * cy[j] - ux * uy;
             pi[j] = cx[j] * uy + ux * cy[j];
@@ -95,7 +102,8 @@ void column_phase(const EwaldPhases& ph, int mx, int my, int j0, int jn,
     }
     const StorageReal* __restrict qj = q + j0;
 #pragma omp simd
-    for (int j = 0; j < jn; ++j) {
+    for (int j = 0; j < jn; ++j)
+    {
         const double ux = gx * sx[j], uy = gy * sy[j];
         pr[j] = qj[j] * (cx[j] * cy[j] - ux * uy);
         pi[j] = qj[j] * (cx[j] * uy + ux * cy[j]);
@@ -104,10 +112,12 @@ void column_phase(const EwaldPhases& ph, int mx, int my, int j0, int jn,
 
 } // namespace
 
-bool EwaldSum::rebuild(const Mat3& inv_cell) {
+bool EwaldSum::rebuild(const Mat3& inv_cell)
+{
     // Reciprocal basis b_i = 2π · (row i of cell⁻¹); g = Σ m_i b_i.
     const double tp = 2.0 * ATV::units::pi;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         b_[i][0] = tp * inv_cell(i, 0);
         b_[i][1] = tp * inv_cell(i, 1);
         b_[i][2] = tp * inv_cell(i, 2);
@@ -117,28 +127,25 @@ bool EwaldSum::rebuild(const Mat3& inv_cell) {
     const double gcut = 2.0 * alpha_ * std::sqrt(-std::log(accuracy_));
     const double gcut2 = gcut * gcut;
     int kmax[3];
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         // m_i = a_i dot G / (2*pi): reciprocal vector norms alone
         // underestimate the integer range when basis vectors cancel.
-        const double a_norm =
-            std::sqrt(cell(0, i) * cell(0, i) + cell(1, i) * cell(1, i)
-                      + cell(2, i) * cell(2, i));
+        const double a_norm = std::sqrt(cell(0, i) * cell(0, i) + cell(1, i) * cell(1, i) + cell(2, i) * cell(2, i));
         kmax[i] = std::max(1, static_cast<int>(std::ceil(gcut * a_norm / tp)));
     }
 
-    const std::size_t max_vectors =
-        static_cast<std::size_t>(2 * kmax[0] + 1)
-            * static_cast<std::size_t>(2 * kmax[1] + 1)
-            * static_cast<std::size_t>(2 * kmax[2] + 1)
-        - 1;
-    const std::size_t max_columns = static_cast<std::size_t>(2 * kmax[0] + 1)
-                                    * static_cast<std::size_t>(2 * kmax[1] + 1);
-    const bool capacity_grows =
-        kx_.capacity() < max_vectors || ky_.capacity() < max_vectors
-        || kz_.capacity() < max_vectors || kw_.capacity() < max_vectors
-        || kvterm_.capacity() < max_vectors
-        || columns_.capacity() < max_columns;
-    if (capacity_grows) {
+    const std::size_t max_vectors = static_cast<std::size_t>(2 * kmax[0] + 1) *
+                                        static_cast<std::size_t>(2 * kmax[1] + 1) *
+                                        static_cast<std::size_t>(2 * kmax[2] + 1) -
+                                    1;
+    const std::size_t max_columns =
+        static_cast<std::size_t>(2 * kmax[0] + 1) * static_cast<std::size_t>(2 * kmax[1] + 1);
+    const bool capacity_grows = kx_.capacity() < max_vectors || ky_.capacity() < max_vectors ||
+                                kz_.capacity() < max_vectors || kw_.capacity() < max_vectors ||
+                                kvterm_.capacity() < max_vectors || columns_.capacity() < max_columns;
+    if (capacity_grows)
+    {
         kx_.reserve(max_vectors);
         ky_.reserve(max_vectors);
         kz_.reserve(max_vectors);
@@ -159,7 +166,8 @@ bool EwaldSum::rebuild(const Mat3& inv_cell) {
     // (not 2π/V over the full sphere).
     for (int mx = -kmax[0]; mx <= kmax[0]; ++mx)
         for (int my = -kmax[1]; my <= kmax[1]; ++my)
-            for (int mz = -kmax[2]; mz <= kmax[2]; ++mz) {
+            for (int mz = -kmax[2]; mz <= kmax[2]; ++mz)
+            {
                 if (mx == 0 && my == 0 && mz == 0)
                     continue;
                 if (mz < 0)
@@ -182,9 +190,8 @@ bool EwaldSum::rebuild(const Mat3& inv_cell) {
                 kvterm_.push_back(-2.0 * (1.0 / g2 + inv4a2));
                 // The kept m₂ of one (m₀, m₁) are consecutive (the sphere
                 // is convex); a gap would still open a new column.
-                if (columns_.empty() || columns_.back().mx != mx
-                    || columns_.back().my != my
-                    || columns_.back().mz0 + (k - columns_.back().begin) != mz)
+                if (columns_.empty() || columns_.back().mx != mx || columns_.back().my != my ||
+                    columns_.back().mz0 + (k - columns_.back().begin) != mz)
                     columns_.push_back({mx, my, mz, k, k});
                 ++columns_.back().end;
                 mmax_[0] = std::max(mmax_[0], std::abs(mx));
@@ -196,34 +203,28 @@ bool EwaldSum::rebuild(const Mat3& inv_cell) {
 
 // Each kernel opens the whole team or none (`cpu::device::team_for`): once both
 // its (k-vector, atom) pairs and its atom blocks or columns fill two threads.
-int EwaldSum::atom_team_(int n) const {
-    const auto pairs =
-        static_cast<std::int64_t>(n)
-        * static_cast<std::int64_t>(kx_.size() + columns_.size());
-    return std::min(cpu::device::team_for(
-                        pairs, static_cast<std::int64_t>(kPairsPerThread)),
+int EwaldSum::atom_team_(int n) const
+{
+    const auto pairs = static_cast<std::int64_t>(n) * static_cast<std::int64_t>(kx_.size() + columns_.size());
+    return std::min(cpu::device::team_for(pairs, static_cast<std::int64_t>(kPairsPerThread)),
                     cpu::device::team_for(AtomBlocks(n).count, 1));
 }
 
-int EwaldSum::column_team_(int n) const {
-    const auto pairs =
-        static_cast<std::int64_t>(n)
-        * static_cast<std::int64_t>(kx_.size() + columns_.size());
-    const auto entries =
-        static_cast<std::int64_t>(n) * (mmax_[0] + mmax_[1] + mmax_[2] + 3);
-    return std::min(
-        {cpu::device::team_for(pairs,
-                               static_cast<std::int64_t>(kPairsPerThread)),
-         cpu::device::team_for(static_cast<std::int64_t>(columns_.size()),
-                               kMinColumnsPerThread),
-         cpu::device::team_for(pairs, kPairsPerPhaseEntry * entries)});
+int EwaldSum::column_team_(int n) const
+{
+    const auto pairs = static_cast<std::int64_t>(n) * static_cast<std::int64_t>(kx_.size() + columns_.size());
+    const auto entries = static_cast<std::int64_t>(n) * (mmax_[0] + mmax_[1] + mmax_[2] + 3);
+    return std::min({cpu::device::team_for(pairs, static_cast<std::int64_t>(kPairsPerThread)),
+                     cpu::device::team_for(static_cast<std::int64_t>(columns_.size()), kMinColumnsPerThread),
+                     cpu::device::team_for(pairs, kPairsPerPhaseEntry * entries)});
 }
 
-void EwaldSum::phases(const StorageReal* x, const StorageReal* y,
-                      const StorageReal* z, int n, EwaldPhases& out) const {
+void EwaldSum::phases(const StorageReal* x, const StorageReal* y, const StorageReal* z, int n, EwaldPhases& out) const
+{
     out.n = n;
     out.mmax = mmax_;
-    for (int a = 0; a < 3; ++a) {
+    for (int a = 0; a < 3; ++a)
+    {
         const std::size_t rows = static_cast<std::size_t>(mmax_[a]) + 1;
         out.re[a].resize(rows * static_cast<std::size_t>(n));
         out.im[a].resize(rows * static_cast<std::size_t>(n));
@@ -241,17 +242,21 @@ void EwaldSum::phases(const StorageReal* x, const StorageReal* y,
 #endif
         int b0, b1;
         team_range(blocks.count, rank, size, b0, b1);
-        for (int b = b0; b < b1; ++b) {
+        for (int b = b0; b < b1; ++b)
+        {
             const int j0 = blocks.begin(b), j1 = blocks.end(b);
-            for (int a = 0; a < 3; ++a) {
+            for (int a = 0; a < 3; ++a)
+            {
                 double* __restrict re = out.re[a].data();
                 double* __restrict im = out.im[a].data();
                 const double ba0 = b_[a][0], ba1 = b_[a][1], ba2 = b_[a][2];
-                for (int j = j0; j < j1; ++j) {
+                for (int j = j0; j < j1; ++j)
+                {
                     const double phase = ba0 * x[j] + ba1 * y[j] + ba2 * z[j];
                     re[j] = 1.0;
                     im[j] = 0.0;
-                    if (mmax_[a] > 0) {
+                    if (mmax_[a] > 0)
+                    {
                         re[n + j] = std::cos(phase);
                         im[n + j] = std::sin(phase);
                     }
@@ -259,13 +264,15 @@ void EwaldSum::phases(const StorageReal* x, const StorageReal* y,
                 // exp(i m θ) = exp(i (m−1) θ) · exp(i θ).
                 const double* __restrict c1 = re + n;
                 const double* __restrict s1 = im + n;
-                for (int m = 2; m <= mmax_[a]; ++m) {
+                for (int m = 2; m <= mmax_[a]; ++m)
+                {
                     const double* __restrict cp = re + (m - 1) * std::size_t(n);
                     const double* __restrict sp = im + (m - 1) * std::size_t(n);
                     double* __restrict cm = re + m * std::size_t(n);
                     double* __restrict sm = im + m * std::size_t(n);
 #pragma omp simd
-                    for (int j = j0; j < j1; ++j) {
+                    for (int j = j0; j < j1; ++j)
+                    {
                         cm[j] = cp[j] * c1[j] - sp[j] * s1[j];
                         sm[j] = sp[j] * c1[j] + cp[j] * s1[j];
                     }
@@ -275,29 +282,34 @@ void EwaldSum::phases(const StorageReal* x, const StorageReal* y,
     }
 }
 
-void EwaldSum::structure_factor(const EwaldPhases& ph, const StorageReal* q,
-                                int n, double* sr, double* si) const {
+void EwaldSum::structure_factor(const EwaldPhases& ph, const StorageReal* q, int n, double* sr, double* si) const
+{
     const int n_columns = static_cast<int>(columns_.size());
     const int team = column_team_(n);
 #pragma omp parallel for num_threads(team) if (team > 1) schedule(dynamic, 1)
-    for (int c = 0; c < n_columns; ++c) {
+    for (int c = 0; c < n_columns; ++c)
+    {
         const Column col = columns_[c];
-        for (int k = col.begin; k < col.end; ++k) {
+        for (int k = col.begin; k < col.end; ++k)
+        {
             sr[k] = 0.0;
             si[k] = 0.0;
         }
         alignas(64) double qr[kBlock];
         alignas(64) double qi[kBlock];
-        for (int j0 = 0; j0 < n; j0 += kBlock) {
+        for (int j0 = 0; j0 < n; j0 += kBlock)
+        {
             const int jn = std::min(kBlock, n - j0);
             column_phase(ph, col.mx, col.my, j0, jn, q, qr, qi);
-            for (int k = col.begin; k < col.end; ++k) {
+            for (int k = col.begin; k < col.end; ++k)
+            {
                 const int mz = col.mz0 + (k - col.begin);
                 const double* __restrict cz = ph.cos_row(2, mz) + j0;
                 const double* __restrict sz = ph.sin_row(2, mz) + j0;
                 double re = 0.0, im = 0.0;
 #pragma omp simd reduction(+ : re, im)
-                for (int j = 0; j < jn; ++j) {
+                for (int j = 0; j < jn; ++j)
+                {
                     re += qr[j] * cz[j] - qi[j] * sz[j];
                     im += qr[j] * sz[j] + qi[j] * cz[j];
                 }
@@ -310,9 +322,9 @@ void EwaldSum::structure_factor(const EwaldPhases& ph, const StorageReal* q,
 
 // F_j = 2K q_j Σ_k A_k Im(e^{ik·r_j} S̄_k) k, with k = (m₀b₀ + m₁b₁) + m₂b₂
 // split per column: Σ_k t_k k = (m₀b₀ + m₁b₁) Σ t_k + b₂ Σ m₂ t_k.
-void EwaldSum::add_forces(const EwaldPhases& ph, const StorageReal* q, int n,
-                          double volume, const double* sr, const double* si,
-                          AccReal* fx, AccReal* fy, AccReal* fz) const {
+void EwaldSum::add_forces(const EwaldPhases& ph, const StorageReal* q, int n, double volume, const double* sr,
+                          const double* si, AccReal* fx, AccReal* fy, AccReal* fz) const
+{
     // Half-sphere: energy prefactor is 4π k_e / V; force factor uses 2·ug.
     const double K2 = 2.0 * (qqrd2e_ * 4.0 * ATV::units::pi / volume);
     const double* __restrict kw = kw_.data();
@@ -330,17 +342,20 @@ void EwaldSum::add_forces(const EwaldPhases& ph, const StorageReal* q, int n,
         alignas(64) double pr[kBlock], pi[kBlock];
         alignas(64) double t1[kBlock], t2[kBlock];
         alignas(64) double ax[kBlock], ay[kBlock], az[kBlock];
-        for (int b = b0; b < b1; ++b) {
+        for (int b = b0; b < b1; ++b)
+        {
             const int j0 = blocks.begin(b);
             const int jn = blocks.end(b) - j0;
             std::fill_n(ax, jn, 0.0);
             std::fill_n(ay, jn, 0.0);
             std::fill_n(az, jn, 0.0);
-            for (const Column& col : columns_) {
+            for (const Column& col : columns_)
+            {
                 column_phase(ph, col.mx, col.my, j0, jn, nullptr, pr, pi);
                 std::fill_n(t1, jn, 0.0);
                 std::fill_n(t2, jn, 0.0);
-                for (int k = col.begin; k < col.end; ++k) {
+                for (int k = col.begin; k < col.end; ++k)
+                {
                     const int mz = col.mz0 + (k - col.begin);
                     const double* __restrict cz = ph.cos_row(2, mz) + j0;
                     const double* __restrict sz = ph.sin_row(2, mz) + j0;
@@ -348,9 +363,9 @@ void EwaldSum::add_forces(const EwaldPhases& ph, const StorageReal* q, int n,
                     const double m2 = mz;
                     // t = A (sin(k·r) S_r − cos(k·r) S_i)
 #pragma omp simd
-                    for (int j = 0; j < jn; ++j) {
-                        const double t = pr[j] * (ar * sz[j] - ai * cz[j])
-                                         + pi[j] * (ar * cz[j] + ai * sz[j]);
+                    for (int j = 0; j < jn; ++j)
+                    {
+                        const double t = pr[j] * (ar * sz[j] - ai * cz[j]) + pi[j] * (ar * cz[j] + ai * sz[j]);
                         t1[j] += t;
                         t2[j] += m2 * t;
                     }
@@ -360,13 +375,15 @@ void EwaldSum::add_forces(const EwaldPhases& ph, const StorageReal* q, int n,
                 const double g2 = col.mx * b_[0][2] + col.my * b_[1][2];
                 const double c0 = b_[2][0], c1 = b_[2][1], c2 = b_[2][2];
 #pragma omp simd
-                for (int j = 0; j < jn; ++j) {
+                for (int j = 0; j < jn; ++j)
+                {
                     ax[j] += g0 * t1[j] + c0 * t2[j];
                     ay[j] += g1 * t1[j] + c1 * t2[j];
                     az[j] += g2 * t1[j] + c2 * t2[j];
                 }
             }
-            for (int j = 0; j < jn; ++j) {
+            for (int j = 0; j < jn; ++j)
+            {
                 const double s = K2 * q[j0 + j];
                 fx[j0 + j] += s * ax[j];
                 fy[j0 + j] += s * ay[j];
@@ -377,29 +394,32 @@ void EwaldSum::add_forces(const EwaldPhases& ph, const StorageReal* q, int n,
 }
 
 // T(k) = Σ_j q_j (k·u_j) e^{ik·r_j}; per column k·u = (m₀b₀ + m₁b₁)·u + m₂ b₂·u.
-void EwaldSum::directional_factor(const EwaldPhases& ph, const StorageReal* q,
-                                  const double* ux, const double* uy,
-                                  const double* uz, int n, double* tr,
-                                  double* ti) const {
+void EwaldSum::directional_factor(const EwaldPhases& ph, const StorageReal* q, const double* ux, const double* uy,
+                                  const double* uz, int n, double* tr, double* ti) const
+{
     const int n_columns = static_cast<int>(columns_.size());
     const int team = column_team_(n);
 #pragma omp parallel for num_threads(team) if (team > 1) schedule(dynamic, 1)
-    for (int c = 0; c < n_columns; ++c) {
+    for (int c = 0; c < n_columns; ++c)
+    {
         const Column col = columns_[c];
-        for (int k = col.begin; k < col.end; ++k) {
+        for (int k = col.begin; k < col.end; ++k)
+        {
             tr[k] = 0.0;
             ti[k] = 0.0;
         }
         alignas(64) double pr[kBlock], pi[kBlock];
         alignas(64) double ar[kBlock], ai[kBlock], br[kBlock], bi[kBlock];
-        for (int j0 = 0; j0 < n; j0 += kBlock) {
+        for (int j0 = 0; j0 < n; j0 += kBlock)
+        {
             const int jn = std::min(kBlock, n - j0);
             column_phase(ph, col.mx, col.my, j0, jn, q, pr, pi);
             const double g0 = col.mx * b_[0][0] + col.my * b_[1][0];
             const double g1 = col.mx * b_[0][1] + col.my * b_[1][1];
             const double g2 = col.mx * b_[0][2] + col.my * b_[1][2];
 #pragma omp simd
-            for (int j = 0; j < jn; ++j) {
+            for (int j = 0; j < jn; ++j)
+            {
                 const double u0 = ux[j0 + j], u1 = uy[j0 + j], u2 = uz[j0 + j];
                 const double w = g0 * u0 + g1 * u1 + g2 * u2;
                 const double v = b_[2][0] * u0 + b_[2][1] * u1 + b_[2][2] * u2;
@@ -408,14 +428,16 @@ void EwaldSum::directional_factor(const EwaldPhases& ph, const StorageReal* q,
                 br[j] = v * pr[j];
                 bi[j] = v * pi[j];
             }
-            for (int k = col.begin; k < col.end; ++k) {
+            for (int k = col.begin; k < col.end; ++k)
+            {
                 const int mz = col.mz0 + (k - col.begin);
                 const double m2 = mz;
                 const double* __restrict cz = ph.cos_row(2, mz) + j0;
                 const double* __restrict sz = ph.sin_row(2, mz) + j0;
                 double re = 0.0, im = 0.0;
 #pragma omp simd reduction(+ : re, im)
-                for (int j = 0; j < jn; ++j) {
+                for (int j = 0; j < jn; ++j)
+                {
                     const double xr = ar[j] + m2 * br[j];
                     const double xi = ai[j] + m2 * bi[j];
                     re += xr * cz[j] - xi * sz[j];
@@ -431,13 +453,11 @@ void EwaldSum::directional_factor(const EwaldPhases& ph, const StorageReal* q,
 // The header's three sums per atom j, with c + i s = e^{ik·r_j}: each sum
 // over k of a term times k is split per column as
 // (m₀b₀ + m₁b₁) Σ term + b₂ Σ m₂ term.
-void EwaldSum::add_curvature(const EwaldPhases& ph, const StorageReal* q,
-                             const double* ux, const double* uy,
-                             const double* uz, int n, double volume,
-                             const double* sr, const double* si,
-                             const double* tr, const double* ti, double* hx,
-                             double* hy, double* hz, double* lap, double* gx,
-                             double* gy, double* gz) const {
+void EwaldSum::add_curvature(const EwaldPhases& ph, const StorageReal* q, const double* ux, const double* uy,
+                             const double* uz, int n, double volume, const double* sr, const double* si,
+                             const double* tr, const double* ti, double* hx, double* hy, double* hz, double* lap,
+                             double* gx, double* gy, double* gz) const
+{
     const double K = qqrd2e_ * 4.0 * ATV::units::pi / volume;
     const double* __restrict kx = kx_.data();
     const double* __restrict ky = ky_.data();
@@ -457,41 +477,43 @@ void EwaldSum::add_curvature(const EwaldPhases& ph, const StorageReal* q,
         alignas(64) double pr[kBlock], pi[kBlock], ku0[kBlock], ku2[kBlock];
         alignas(64) double h1[kBlock], h2[kBlock], g1[kBlock], g2[kBlock];
         alignas(64) double ah[3][kBlock], ag[3][kBlock], al[kBlock];
-        for (int b = b0; b < b1; ++b) {
+        for (int b = b0; b < b1; ++b)
+        {
             const int j0 = blocks.begin(b);
             const int jn = blocks.end(b) - j0;
-            for (int d = 0; d < 3; ++d) {
+            for (int d = 0; d < 3; ++d)
+            {
                 std::fill_n(ah[d], jn, 0.0);
                 std::fill_n(ag[d], jn, 0.0);
             }
             std::fill_n(al, jn, 0.0);
             for (int j = 0; j < jn; ++j)
-                ku2[j] = b_[2][0] * ux[j0 + j] + b_[2][1] * uy[j0 + j]
-                         + b_[2][2] * uz[j0 + j];
-            for (const Column& col : columns_) {
+                ku2[j] = b_[2][0] * ux[j0 + j] + b_[2][1] * uy[j0 + j] + b_[2][2] * uz[j0 + j];
+            for (const Column& col : columns_)
+            {
                 column_phase(ph, col.mx, col.my, j0, jn, nullptr, pr, pi);
                 const double c0 = col.mx * b_[0][0] + col.my * b_[1][0];
                 const double c1 = col.mx * b_[0][1] + col.my * b_[1][1];
                 const double c2 = col.mx * b_[0][2] + col.my * b_[1][2];
                 for (int j = 0; j < jn; ++j)
-                    ku0[j] =
-                        c0 * ux[j0 + j] + c1 * uy[j0 + j] + c2 * uz[j0 + j];
+                    ku0[j] = c0 * ux[j0 + j] + c1 * uy[j0 + j] + c2 * uz[j0 + j];
                 std::fill_n(h1, jn, 0.0);
                 std::fill_n(h2, jn, 0.0);
                 std::fill_n(g1, jn, 0.0);
                 std::fill_n(g2, jn, 0.0);
-                for (int k = col.begin; k < col.end; ++k) {
+                for (int k = col.begin; k < col.end; ++k)
+                {
                     const int mz = col.mz0 + (k - col.begin);
                     const double m2 = mz;
                     const double* __restrict cz = ph.cos_row(2, mz) + j0;
                     const double* __restrict sz = ph.sin_row(2, mz) + j0;
-                    const double k2 =
-                        kx[k] * kx[k] + ky[k] * ky[k] + kz[k] * kz[k];
+                    const double k2 = kx[k] * kx[k] + ky[k] * ky[k] + kz[k] * kz[k];
                     const double w = kw[k], wk2 = kw[k] * k2;
                     const double s_r = sr[k], s_i = si[k];
                     const double t_r = tr[k], t_i = ti[k];
 #pragma omp simd
-                    for (int j = 0; j < jn; ++j) {
+                    for (int j = 0; j < jn; ++j)
+                    {
                         const double c = pr[j] * cz[j] - pi[j] * sz[j];
                         const double s = pr[j] * sz[j] + pi[j] * cz[j];
                         const double cs = c * s_r + s * s_i;
@@ -506,16 +528,19 @@ void EwaldSum::add_curvature(const EwaldPhases& ph, const StorageReal* q,
                     }
                 }
                 const double cc[3] = {c0, c1, c2};
-                for (int d = 0; d < 3; ++d) {
+                for (int d = 0; d < 3; ++d)
+                {
                     const double e = b_[2][d];
 #pragma omp simd
-                    for (int j = 0; j < jn; ++j) {
+                    for (int j = 0; j < jn; ++j)
+                    {
                         ah[d][j] += cc[d] * h1[j] + e * h2[j];
                         ag[d][j] += cc[d] * g1[j] + e * g2[j];
                     }
                 }
             }
-            for (int j = 0; j < jn; ++j) {
+            for (int j = 0; j < jn; ++j)
+            {
                 const double a = 2.0 * K * q[j0 + j];
                 hx[j0 + j] += a * ah[0][j];
                 hy[j0 + j] += a * ah[1][j];
@@ -529,9 +554,9 @@ void EwaldSum::add_curvature(const EwaldPhases& ph, const StorageReal* q,
     }
 }
 
-void EwaldSum::reciprocal_energy_virial(const double* sr, const double* si,
-                                        double volume, double& e_recip,
-                                        double stress[6]) const {
+void EwaldSum::reciprocal_energy_virial(const double* sr, const double* si, double volume, double& e_recip,
+                                        double stress[6]) const
+{
     const int ng = static_cast<int>(kx_.size());
     // Half-sphere prefactor 4π k_e / V (see rebuild() hemisphere filter).
     const double K = qqrd2e_ * 4.0 * ATV::units::pi / volume;
@@ -542,7 +567,8 @@ void EwaldSum::reciprocal_energy_virial(const double* sr, const double* si,
     const double* __restrict kvt = kvterm_.data();
     e_recip = 0;
     double s_xx = 0, s_yy = 0, s_zz = 0, s_xy = 0, s_xz = 0, s_yz = 0;
-    for (int k = 0; k < ng; ++k) {
+    for (int k = 0; k < ng; ++k)
+    {
         const double sk2 = sr[k] * sr[k] + si[k] * si[k];
         const double ug = K * kw[k] * sk2;
         e_recip += ug;
@@ -562,7 +588,8 @@ void EwaldSum::reciprocal_energy_virial(const double* sr, const double* si,
     stress[5] = s_yz;
 }
 
-void EwaldSum::clear() noexcept {
+void EwaldSum::clear() noexcept
+{
     std::vector<double>().swap(kx_);
     std::vector<double>().swap(ky_);
     std::vector<double>().swap(kz_);
@@ -572,11 +599,10 @@ void EwaldSum::clear() noexcept {
     mmax_ = {0, 0, 0};
 }
 
-std::size_t EwaldSum::memory_bytes() const noexcept {
-    return (kx_.capacity() + ky_.capacity() + kz_.capacity() + kw_.capacity()
-            + kvterm_.capacity())
-               * sizeof(double)
-           + columns_.capacity() * sizeof(Column);
+std::size_t EwaldSum::memory_bytes() const noexcept
+{
+    return (kx_.capacity() + ky_.capacity() + kz_.capacity() + kw_.capacity() + kvterm_.capacity()) * sizeof(double) +
+           columns_.capacity() * sizeof(Column);
 }
 
 } // namespace longrange

@@ -2,9 +2,11 @@
 #include "atomiverse/cpu/scf/tkatchenko_scheffler.h"
 #include "atomiverse/cuda/scf/rhf.cuh"
 
-namespace ATV::cuda::scf {
+namespace ATV::cuda::scf
+{
 /// @brief Isolated post-RHF TS with relaxed Hirshfeld forces (H, C, O).
-class TkatchenkoScheffler {
+class TkatchenkoScheffler
+{
   public:
     /// @brief Borrow an RHF method for the lifetime of this property.
     /// @param hf Vacuum STO-3G RHF method.
@@ -17,8 +19,8 @@ class TkatchenkoScheffler {
     cpu::scf::GradientResult calc_forces(cpu::Frame& frame);
     /// @brief Results for one atom in Frame order, in atomic units.
     using Atom = cpu::scf::TkatchenkoScheffler::Atom;
-    std::size_t grid_points = 0; ///< Signed quadrature size before screening.
-    std::vector<Atom> atoms;     ///< Scaled parameters of the last calculation.
+    std::size_t grid_points = 0;         ///< Signed quadrature size before screening.
+    std::vector<Atom> atoms;             ///< Scaled parameters of the last calculation.
     cpu::scf::GradientResult correction; ///< TS alone [eV and eV/Å].
     xt::xtensor<double, 2> fixed_forces; ///< Fixed-volume TS forces [Ha/Bohr].
   private:

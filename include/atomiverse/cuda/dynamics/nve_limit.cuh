@@ -17,9 +17,12 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV
+{
+namespace cuda
+{
+namespace md
+{
 
 /// Raw launch wrappers for the NVE/limit half-steps, callable outside the
 /// Component/LaunchContext path (used by the multi-GPU PE driver, which owns
@@ -38,10 +41,8 @@ namespace md {
 /// @param step Step index stamped on a force fault.
 /// @param stream CUDA stream.
 /// @param step_ptr Device step copy read instead of `step` (null: `step`).
-void launch_nve_limit_initial(Frame& frame, int n, const cuda::Box& box,
-                              mixed_t dt, mixed_t ftm2v, mixed_t xmax,
-                              long long step, cudaStream_t stream = 0,
-                              const long long* step_ptr = nullptr);
+void launch_nve_limit_initial(Frame& frame, int n, const cuda::Box& box, mixed_t dt, mixed_t ftm2v, mixed_t xmax,
+                              long long step, cudaStream_t stream = 0, const long long* step_ptr = nullptr);
 /// @brief Second NVE/limit half-step on rows [0, n) of `frame`.
 /// @param frame Device frame (velocities, fixed-point forces); with
 ///        `row_counts` set the rows stop at its device owned count.
@@ -52,17 +53,14 @@ void launch_nve_limit_initial(Frame& frame, int n, const cuda::Box& box,
 /// @param step Step index stamped on a force fault.
 /// @param stream CUDA stream.
 /// @param step_ptr Device step copy read instead of `step` (null: `step`).
-void launch_nve_limit_final(Frame& frame, int n, mixed_t dt, mixed_t ftm2v,
-                            mixed_t xmax, long long step,
-                            cudaStream_t stream = 0,
-                            const long long* step_ptr = nullptr);
+void launch_nve_limit_final(Frame& frame, int n, mixed_t dt, mixed_t ftm2v, mixed_t xmax, long long step,
+                            cudaStream_t stream = 0, const long long* step_ptr = nullptr);
 
-class NVELimit : public cuda::Integrator, public cuda::TimestepProvider {
+class NVELimit : public cuda::Integrator, public cuda::TimestepProvider
+{
   public:
     /// @brief Publishes the step to `cuda::md::MD` (timestep protocol).
-    const cuda::TimestepProvider* as_timestep_provider() const override {
-        return this;
-    }
+    const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @return The constructor `dt` [fs].
     double timestep() const override { return dt_; }
     /// @brief Construct NVE/limit integrator.
@@ -75,7 +73,8 @@ class NVELimit : public cuda::Integrator, public cuda::TimestepProvider {
     /* role via Integrator base */
     /// @brief Write-set: velocity Verlet with a per-step displacement cap.
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0)};
     }
@@ -85,8 +84,7 @@ class NVELimit : public cuda::Integrator, public cuda::TimestepProvider {
 
     /// @brief Refuse atoms without a usable mass before the upload.
     /// @throws std::invalid_argument naming the first offending atom.
-    void check_frame(const cpu::Frame& frame,
-                     int massless_sites) const override;
+    void check_frame(const cpu::Frame& frame, int massless_sites) const override;
 
     void launch(const LaunchContext& ctx) override;
 

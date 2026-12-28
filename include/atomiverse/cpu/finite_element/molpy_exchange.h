@@ -21,7 +21,8 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/molpy.hpp"
 
-namespace ATV::cpu::fem {
+namespace ATV::cpu::fem
+{
 
 /// @brief Read a mesh and the columns of the given unknowns.
 /// @param src      The molpy.Frame.
@@ -36,7 +37,6 @@ Frame from_molpy(const molrs::FrameRef& src, std::span<const Unknown> unknowns);
 /// @param dst      The molpy.Frame it was read from.
 /// @param unknowns Unknowns to write.
 /// @throws std::invalid_argument if dst has another number of nodes.
-void to_molpy(const Frame& src, molrs::FrameRef& dst,
-              std::span<const Unknown> unknowns);
+void to_molpy(const Frame& src, molrs::FrameRef& dst, std::span<const Unknown> unknowns);
 
 } // namespace ATV::cpu::fem

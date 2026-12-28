@@ -8,13 +8,15 @@
 #include <memory>
 #include <vector>
 
-namespace ATV::cpu::path {
+namespace ATV::cpu::path
+{
 /// @brief Microcanonical physical-mass ring polymer with unwrapped bead coordinates.
 ///
 /// A free or trapped ring moves by one exact rotation of its modes. With
 /// evaluators the ring is an MD run whose integrator kicks the beads and
 /// rotates the free ring, and whose force term evaluates every bead.
-class Rpmd {
+class Rpmd
+{
   public:
     /// @brief Initialize a deterministic ring.
     /// @param beads Number of copies (at least two).
@@ -22,14 +24,14 @@ class Rpmd {
     /// @param dt Time increment in run units.
     /// @param trap Isotropic stiffness in energy per squared length.
     /// @param system Run units.
-    Rpmd(int beads, double temperature, double dt, double trap = 0,
-         units::UnitSystem system = units::UnitSystem::lj());
+    Rpmd(int beads, double temperature, double dt, double trap = 0, units::UnitSystem system = units::UnitSystem::lj());
     /// @brief Append an evaluator before the first run. Every bead gets a copy.
     /// @param evaluator Component, or a method that carries its own loop.
     /// @return This ring.
     /// @throws std::invalid_argument With a trap.
     template <std::copy_constructible Evaluator>
-    Rpmd& set_evaluator(Evaluator evaluator) {
+    Rpmd& set_evaluator(Evaluator evaluator)
+    {
         for (int b = 0; b < p_; ++b)
             evaluators(b).set_evaluator(Evaluator(evaluator));
         return *this;
@@ -38,7 +40,8 @@ class Rpmd {
     /// @param list Neighbor list, copied for every bead.
     /// @return This ring.
     template <std::copy_constructible List>
-    Rpmd& set_neighbor(List list) {
+    Rpmd& set_neighbor(List list)
+    {
         for (int b = 0; b < p_; ++b)
             evaluators(b).set_neighbor(List(list));
         return *this;
@@ -50,10 +53,10 @@ class Rpmd {
     /// @return This ring.
     /// @throws std::invalid_argument With a trap.
     template <std::copy_constructible Evaluator>
-    Rpmd& set_slow_evaluator(Evaluator evaluator, int contracted_beads) {
+    Rpmd& set_slow_evaluator(Evaluator evaluator, int contracted_beads)
+    {
         for (int a = 0; a < contracted_beads || a == 0; ++a)
-            slow_evaluators(a, contracted_beads)
-                .set_evaluator(Evaluator(evaluator));
+            slow_evaluators(a, contracted_beads).set_evaluator(Evaluator(evaluator));
         return *this;
     }
     /// @brief Mount evaluators and a neighbor list on one bead, for components

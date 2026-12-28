@@ -13,19 +13,22 @@
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/component/optimizer.h"
 
-namespace ATV {
-namespace cpu {
-namespace minimizer {
+namespace ATV
+{
+namespace cpu
+{
+namespace minimizer
+{
 
 /// @brief Joint isotropic cell + atom steepest-descent Optimizer.
-class JointIsotropicRelax : public Optimizer {
+class JointIsotropicRelax : public Optimizer
+{
   public:
-    double P_target = 0.0;   ///< Target pressure [style pressure].
-    double atom_step = 0.01; ///< Atom step along unit force [Å].
-    double alpha0 = 0.05;    ///< Relative scale gain (dimensionless).
-    double max_scale = 0.05; ///< Cap on |s−1| per step.
-    double bulk_mod = units::
-        kStyleDefault; ///< Soft bulk modulus [style pressure]; `units::kStyleDefault`
+    double P_target = 0.0;                  ///< Target pressure [style pressure].
+    double atom_step = 0.01;                ///< Atom step along unit force [Å].
+    double alpha0 = 0.05;                   ///< Relative scale gain (dimensionless).
+    double max_scale = 0.05;                ///< Cap on |s−1| per step.
+    double bulk_mod = units::kStyleDefault; ///< Soft bulk modulus [style pressure]; `units::kStyleDefault`
     ///< (the default) is 1 eV/Å³ in the run's style (1.6e6 bar, 1.58e6 atm;
     ///< 1 in lj).
 
@@ -33,15 +36,15 @@ class JointIsotropicRelax : public Optimizer {
 
     /// @param P_target_ev_a3 Target pressure [style pressure].
     /// @param atom_step_a Atom step length [Å].
-    explicit JointIsotropicRelax(double P_target_ev_a3,
-                                 double atom_step_a = 0.01);
+    explicit JointIsotropicRelax(double P_target_ev_a3, double atom_step_a = 0.01);
 
     std::string name() const override { return "joint_isotropic_relax"; }
     /// @brief Reads the system stress (kStress) every iteration.
     /// @return True.
     bool requires_system_stress() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::line_search, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};

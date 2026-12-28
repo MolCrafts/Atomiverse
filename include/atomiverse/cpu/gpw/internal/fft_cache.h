@@ -21,32 +21,40 @@
 #include <fftw3.h>
 #include <new>
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief RAII `fftw_malloc` buffer (SIMD-aligned). Idempotent `resize`.
 /// @tparam T Element type (`double` or `fftw_complex`).
 template <typename T>
-class FftBuffer {
+class FftBuffer
+{
     T* p_ = nullptr;
     std::size_t n_ = 0;
 
   public:
     FftBuffer() = default;
     explicit FftBuffer(std::size_t n) { resize(n); }
-    ~FftBuffer() {
+    ~FftBuffer()
+    {
         if (p_)
             fftw_free(p_);
     }
     FftBuffer(const FftBuffer&) = delete;
     FftBuffer& operator=(const FftBuffer&) = delete;
-    FftBuffer(FftBuffer&& o) noexcept : p_(o.p_), n_(o.n_) {
+    FftBuffer(FftBuffer&& o) noexcept : p_(o.p_), n_(o.n_)
+    {
         o.p_ = nullptr;
         o.n_ = 0;
     }
-    FftBuffer& operator=(FftBuffer&& o) noexcept {
-        if (this != &o) {
+    FftBuffer& operator=(FftBuffer&& o) noexcept
+    {
+        if (this != &o)
+        {
             if (p_)
                 fftw_free(p_);
             p_ = o.p_;
@@ -58,7 +66,8 @@ class FftBuffer {
     }
 
     /// @brief Ensure capacity for `n` elements (no-op when unchanged).
-    void resize(std::size_t n) {
+    void resize(std::size_t n)
+    {
         if (n == n_)
             return;
         if (p_)
@@ -79,7 +88,8 @@ class FftBuffer {
 /// real length `n0*n1*n2` and Hermitian length `n0*n1*(n2/2+1)`. Extra `r2`/`c2`
 /// slots support the GGA gradient path (separate work arrays). Multi-out
 /// (`howmany=3`) buffers/plans fuse Cartesian gradient/divergence FFTs.
-class R2cFft {
+class R2cFft
+{
   public:
     /// @brief Thread-local instance for this shape (created on first use).
     static R2cFft& for_shape(int n0, int n1, int n2);
@@ -108,18 +118,18 @@ class R2cFft {
     /// @brief Forward r2c on the primary buffers: `r` → `c`.
     void execute_r2c() { fftw_execute_dft_r2c(fwd_, r(), c()); }
     /// @brief Backward c2r on the primary buffers: `c` → `r` (plan lazy).
-    void execute_c2r() {
+    void execute_c2r()
+    {
         ensure_backward_plan();
         fftw_execute_dft_c2r(bwd_, c(), r());
     }
     /// @brief Backward c2r: `c2` → `r2` (gradient / multi-buffer paths).
     void execute_c2r_alt();
     /// @brief Forward r2c on caller-owned arrays of matching size/alignment.
-    void execute_r2c(double* in, fftw_complex* out) {
-        fftw_execute_dft_r2c(fwd_, in, out);
-    }
+    void execute_r2c(double* in, fftw_complex* out) { fftw_execute_dft_r2c(fwd_, in, out); }
     /// @brief Backward c2r on caller-owned arrays of matching size/alignment.
-    void execute_c2r(fftw_complex* in, double* out) {
+    void execute_c2r(fftw_complex* in, double* out)
+    {
         ensure_backward_plan();
         fftw_execute_dft_c2r(bwd_, in, out);
     }
@@ -155,7 +165,8 @@ class R2cFft {
 };
 
 /// @brief Cached out-of-place c2c forward/backward plans for multigrid DFT.
-class C2cFft {
+class C2cFft
+{
   public:
     /// @brief Thread-local instance for this shape (created on first use).
     static C2cFft& for_shape(int n0, int n1, int n2);

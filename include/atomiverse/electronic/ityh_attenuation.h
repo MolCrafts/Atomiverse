@@ -2,11 +2,13 @@
 /// @brief Large-argument ITYH short-range exchange attenuation.
 #pragma once
 
-namespace ATV::electronic::internal {
+namespace ATV::electronic::internal
+{
 
 inline constexpr double kItyhSeriesStart = 1.0;
 
-struct ItyhAttenuation {
+struct ItyhAttenuation
+{
     double value, scaled_derivative, g;
 };
 
@@ -17,7 +19,8 @@ struct ItyhAttenuation {
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
-    inline ItyhAttenuation ityh_series(double a) {
+    inline ItyhAttenuation ityh_series(double a)
+{
     constexpr double coeff[] = {1. / 36,
                                 -1. / 960,
                                 1. / 26880,
@@ -34,7 +37,8 @@ __host__ __device__
 #ifdef __CUDACC__
 #pragma unroll
 #endif
-    for (int j = 9; j >= 0; --j) {
+    for (int j = 9; j >= 0; --j)
+    {
         dp = p + q * dp;
         p = coeff[j] + q * p;
     }

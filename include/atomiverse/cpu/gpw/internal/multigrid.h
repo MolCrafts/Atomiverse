@@ -26,14 +26,18 @@
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief A multigrid: `levels[0]` is the finest (at CUTOFF); coarser levels
 /// follow at geometrically smaller cutoffs. The finest grid is the reference on
 /// which Poisson + XC run.
-struct MultiGrid {
+struct MultiGrid
+{
     std::vector<UniformGrid> levels;     ///< finest first.
     std::vector<double> level_cutoff_ry; ///< per-level density cutoff [Ry].
 };
@@ -47,34 +51,26 @@ struct MultiGrid {
 /// @param subgrid_cutoffs_ry Explicit cutoffs for levels 1 through ngrids-1 [Ry].
 /// @param commensurate Halve each axis per level. Otherwise select FFTSG lengths at each cutoff.
 /// @return Grid dimensions and density cutoff for each level, finest first.
-MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids,
-                         double progression_factor = 3.0,
-                         std::span<const double> subgrid_cutoffs_ry = {},
-                         bool commensurate = false);
+MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids, double progression_factor = 3.0,
+                         std::span<const double> subgrid_cutoffs_ry = {}, bool commensurate = false);
 
 /// @brief Assign each basis function to the coarsest level that resolves its
 ///        sharpest primitive using rel_cutoff times the Gaussian exponent.
 /// @return level index per basis function, length basis.size().
-std::vector<int> assign_levels(const MultiGrid& mg,
-                               const std::vector<GridBasisFunction>& basis,
-                               double rel_cutoff);
+std::vector<int> assign_levels(const MultiGrid& mg, const std::vector<GridBasisFunction>& basis, double rel_cutoff);
 
 /// @brief Prolong (interpolate) a coarse-grid field onto the fine grid by
 ///        periodic trilinear interpolation. @p periodic wraps indices.
-std::vector<double> prolong_trilinear(const UniformGrid& coarse,
-                                      const UniformGrid& fine,
-                                      const std::vector<double>& f_coarse,
-                                      bool periodic);
+std::vector<double> prolong_trilinear(const UniformGrid& coarse, const UniformGrid& fine,
+                                      const std::vector<double>& f_coarse, bool periodic);
 
 /// @brief Restrict a fine-grid field onto the coarse grid as the EXACT transpose
 ///        of `prolong_trilinear` (the same trilinear weights, scattered) times
 ///        the cell-volume-per-point ratio so that ⟨V_fine, P f_coarse⟩_fine =
 ///        ⟨R V_fine, f_coarse⟩_coarse — i.e. integration is the adjoint of
 ///        collocation across the level transfer.
-std::vector<double> restrict_transpose(const UniformGrid& fine,
-                                       const UniformGrid& coarse,
-                                       const std::vector<double>& f_fine,
-                                       bool periodic);
+std::vector<double> restrict_transpose(const UniformGrid& fine, const UniformGrid& coarse,
+                                       const std::vector<double>& f_fine, bool periodic);
 
 /// @brief Prolong (interpolate) a coarse-grid field onto the fine grid by
 ///        SPECTRAL (band-limited / Fourier) interpolation — the shape-exact
@@ -98,9 +94,7 @@ std::vector<double> restrict_transpose(const UniformGrid& fine,
 /// @param f_coarse Coarse-grid field, length coarse.npts().
 /// @param periodic When false, defers to `prolong_trilinear`.
 /// @return Fine-grid field, length fine.npts().
-std::vector<double> prolong_fft(const UniformGrid& coarse,
-                                const UniformGrid& fine,
-                                const std::vector<double>& f_coarse,
+std::vector<double> prolong_fft(const UniformGrid& coarse, const UniformGrid& fine, const std::vector<double>& f_coarse,
                                 bool periodic);
 
 /// @brief Restrict a fine-grid field onto the coarse grid as the EXACT ADJOINT
@@ -122,9 +116,7 @@ std::vector<double> prolong_fft(const UniformGrid& coarse,
 /// @param f_fine Fine-grid field, length fine.npts().
 /// @param periodic When false, defers to `restrict_transpose`.
 /// @return Coarse-grid field, length coarse.npts().
-std::vector<double> restrict_fft(const UniformGrid& fine,
-                                 const UniformGrid& coarse,
-                                 const std::vector<double>& f_fine,
+std::vector<double> restrict_fft(const UniformGrid& fine, const UniformGrid& coarse, const std::vector<double>& f_fine,
                                  bool periodic);
 
 /// @brief One primitive-pair PRODUCT Gaussian, assigned to a grid level.
@@ -141,28 +133,29 @@ std::vector<double> restrict_fft(const UniformGrid& fine,
 /// `gweight` is geometry-fixed (it excludes P_μν); the per-SCF density weight is
 /// P[mu*nb+nu]·gweight, applied at collocation time. The KS scatter target is the
 /// (mu,nu) element.
-struct GridProduct {
+struct GridProduct
+{
     double p = 0.0;           ///< combined exponent α_a + α_b.
     double pc[3] = {0, 0, 0}; ///< product center P_ab [Bohr].
     double ra[3] = {0, 0, 0}; ///< bra primitive center (shifted image) [Bohr].
     double rb[3] = {0, 0, 0}; ///< ket primitive center (shifted image) [Bohr].
     int la[3] = {0, 0, 0};    ///< bra Cartesian powers.
     int lb[3] = {0, 0, 0};    ///< ket Cartesian powers.
-    double k = 0.0; ///< Gaussian product prefactor exp(−α_a α_b/p |r_a−r_b|²).
+    double k = 0.0;           ///< Gaussian product prefactor exp(−α_a α_b/p |r_a−r_b|²).
     int ua = 0,
-        ub = 0; ///< indices into ProductSet::prims (bra, ket cartesian prim).
-    int level = 0; ///< assigned grid level (index into MultiGrid::levels).
+        ub = 0;           ///< indices into ProductSet::prims (bra, ket cartesian prim).
+    int level = 0;        ///< assigned grid level (index into MultiGrid::levels).
     int t[3] = {0, 0, 0}; ///< ket image shift (lattice cells; bra stays home).
     bool periodic = true; ///< Sum translated support across grid faces.
-    int tcell = 0; ///< index of `t` in ProductSet::cells (Bloch phase lookup).
+    int tcell = 0;        ///< index of `t` in ProductSet::cells (Bloch phase lookup).
 };
 
 /// @brief One spherical basis function μ that a cartesian primitive feeds, with
 ///        its real-solid-harmonic expansion coefficient.
-struct PrimContrib {
-    int mu = 0; ///< basis-function index (KS row/col target).
-    double coeff =
-        0.0; ///< harmonic·contraction coefficient of this cartesian term in μ.
+struct PrimContrib
+{
+    int mu = 0;         ///< basis-function index (KS row/col target).
+    double coeff = 0.0; ///< harmonic·contraction coefficient of this cartesian term in μ.
 };
 
 /// @brief A UNIQUE cartesian primitive (α, center, Cartesian powers l) shared by
@@ -171,14 +164,14 @@ struct PrimContrib {
 ///        contributor pairs — removes the spherical→cartesian redundancy (the same
 ///        monomial recurs across d_z²/d_x²-y², etc.) and the per-monomial
 ///        window recompute.
-struct PrimRef {
+struct PrimRef
+{
     double alpha = 0.0;           ///< Gaussian exponent.
     double center[3] = {0, 0, 0}; ///< home-cell center [Bohr].
     int l[3] = {0, 0, 0};         ///< Cartesian powers.
     int cbeg = 0,
-        cn = 0; ///< contributor slice [cbeg, cbeg+cn) in ProductSet::contribs.
-    double maxc =
-        0.0; ///< max |coeff| over contributors (for the build screen).
+        cn = 0;        ///< contributor slice [cbeg, cbeg+cn) in ProductSet::contribs.
+    double maxc = 0.0; ///< max |coeff| over contributors (for the build screen).
 };
 
 /// @brief Geometry-fixed collint shell task — contiguous monoms in
@@ -187,33 +180,31 @@ struct PrimRef {
 ///        cartesian-prim monom array). Per-SCF collocate / integrate iterates
 ///        tasks; monoms stay the expansion of one geometry batch (shell-prim
 ///        pair × angular products × image).
-struct CollintTask {
+struct CollintTask
+{
     int transpose_cell = -1; ///< Reverse image sharing this periodic integral.
-    bool transposed =
-        false; ///< Visited through its transpose except for center derivatives.
-    double radius =
-        -1;       ///< Fixed shell window [Bohr], negative for adaptive windows.
-    int beg = 0;  ///< inclusive start index into `by_level[l]`.
-    int end = 0;  ///< exclusive end index into `by_level[l]`.
-    int lpx = 0;  ///< max monom (la_x + lb_x) in the task.
-    int lpy = 0;  ///< max monom (la_y + lb_y).
-    int lpz = 0;  ///< max monom (la_z + lb_z).
-    int Ltot = 0; ///< max |la|+|lb| over monoms (window / radius).
+    bool transposed = false; ///< Visited through its transpose except for center derivatives.
+    double radius = -1;      ///< Fixed shell window [Bohr], negative for adaptive windows.
+    int beg = 0;             ///< inclusive start index into `by_level[l]`.
+    int end = 0;             ///< exclusive end index into `by_level[l]`.
+    int lpx = 0;             ///< max monom (la_x + lb_x) in the task.
+    int lpy = 0;             ///< max monom (la_y + lb_y).
+    int lpz = 0;             ///< max monom (la_z + lb_z).
+    int Ltot = 0;            ///< max |la|+|lb| over monoms (window / radius).
     /// max_i maxc(ua)·maxc(ub)·|k| — geometry magnitude for integrate screen.
     double geom_mag = 0.0;
 };
 
 /// @brief Products partitioned by grid level, plus the unique cartesian-primitive
 ///        table and the flat contributor pool the products index into.
-struct ProductSet {
-    std::vector<std::vector<GridProduct>>
-        by_level; ///< products per level (index ua/ub into prims).
+struct ProductSet
+{
+    std::vector<std::vector<GridProduct>> by_level; ///< products per level (index ua/ub into prims).
     /// Per-level shell tasks (geometry batches). Parallel to `by_level`; each
     /// task's [beg, end) indexes a contiguous monom run of one geometry.
     std::vector<std::vector<CollintTask>> tasks_by_level;
-    std::vector<PrimRef> prims; ///< unique cartesian primitives.
-    std::vector<PrimContrib>
-        contribs; ///< flat contributor pool (sliced by PrimRef).
+    std::vector<PrimRef> prims;        ///< unique cartesian primitives.
+    std::vector<PrimContrib> contribs; ///< flat contributor pool (sliced by PrimRef).
     /// Distinct ket image shifts over all products, lexicographically sorted;
     /// `GridProduct::tcell` indexes this list. Size 1 (the home cell) for an
     /// isolated system; the Γ path ignores it (every cell weighs by the same P).
@@ -235,10 +226,8 @@ struct ProductSet {
 ///        (isolated) uses the single in-box pair.
 /// @param screen_orbitals Use primitive orbital radii and common density/potential windows.
 /// @param mt_wrap_products Wrap home-pair support independently of image enumeration.
-ProductSet build_products(const MultiGrid& mg,
-                          const std::vector<GridBasisFunction>& basis,
-                          const double L[3], double rel_cutoff, double eps,
-                          bool periodic, bool screen_orbitals = false,
+ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFunction>& basis, const double L[3],
+                          double rel_cutoff, double eps, bool periodic, bool screen_orbitals = false,
                           bool mt_wrap_products = false);
 
 /// @brief Collocate every product assigned to one level into ρ_level, weighted by
@@ -252,12 +241,9 @@ ProductSet build_products(const MultiGrid& mg,
 /// @param nb Basis size (row stride of `P`).
 /// @param P Density matrix, row-major nb×nb.
 /// @param eps Collocation-window screening tolerance.
-std::vector<double> collocate_products(const UniformGrid& grid,
-                                       const std::vector<GridProduct>& prods,
-                                       const std::vector<CollintTask>& tasks,
-                                       const std::vector<PrimRef>& prims,
-                                       const std::vector<PrimContrib>& contribs,
-                                       int nb, const std::vector<double>& P,
+std::vector<double> collocate_products(const UniformGrid& grid, const std::vector<GridProduct>& prods,
+                                       const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
+                                       const std::vector<PrimContrib>& contribs, int nb, const std::vector<double>& P,
                                        double eps);
 
 /// @brief Integrate a level potential against every product on that level and
@@ -266,31 +252,30 @@ std::vector<double> collocate_products(const UniformGrid& grid,
 ///        exp(−p|r_g−P_ab|²)·V_level(r_g). Adjointness keeps the KS matrix the
 ///        exact gradient of the collocated energy.
 /// @return Row-major nb×nb KS contribution from this level.
-std::vector<double> integrate_products(
-    const UniformGrid& grid, const std::vector<GridProduct>& prods,
-    const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
-    const std::vector<PrimContrib>& contribs, int nb,
-    const std::vector<double>& V_level, double eps);
+std::vector<double> integrate_products(const UniformGrid& grid, const std::vector<GridProduct>& prods,
+                                       const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
+                                       const std::vector<PrimContrib>& contribs, int nb,
+                                       const std::vector<double>& V_level, double eps);
 
-namespace internal {
+namespace internal
+{
 /// @brief Nuclear-center gradient of the potential energy from product density.
 /// @param mg Product grid hierarchy. @param products Geometry-fixed products.
 /// @param nb AO count. @param P Symmetric row-major density matrix.
 /// @param potential Potential on the finest grid [Hartree].
 /// @param basis_atoms Nuclear owner of each AO. @param n_atoms Nuclei count.
 /// @param eps Gaussian-tail screening. @return Center gradients [Ha/Bohr].
-std::vector<std::array<double, 3>> multigrid_density_center_gradient(
-    const MultiGrid& mg, const ProductSet& products, int nb,
-    const std::vector<double>& P, const std::vector<double>& potential,
-    const std::vector<int>& basis_atoms, int n_atoms, double eps);
+std::vector<std::array<double, 3>> multigrid_density_center_gradient(const MultiGrid& mg, const ProductSet& products,
+                                                                     int nb, const std::vector<double>& P,
+                                                                     const std::vector<double>& potential,
+                                                                     const std::vector<int>& basis_atoms, int n_atoms,
+                                                                     double eps);
 
 /// Same center derivative with D(t) from Hermitian Bloch densities.
 /// The image-cell relation is D(-t) = D(t)^T.
 std::vector<std::array<double, 3>> multigrid_density_center_gradient_cells(
-    const MultiGrid& mg, const ProductSet& products, int nb,
-    const std::vector<std::vector<double>>& D,
-    const std::vector<double>& potential, const std::vector<int>& basis_atoms,
-    int n_atoms, double eps);
+    const MultiGrid& mg, const ProductSet& products, int nb, const std::vector<std::vector<double>>& D,
+    const std::vector<double>& potential, const std::vector<int>& basis_atoms, int n_atoms, double eps);
 } // namespace internal
 
 /// @brief `collocate_products` with a per-image-cell density-matrix stack —
@@ -300,11 +285,10 @@ std::vector<std::array<double, 3>> multigrid_density_center_gradient_cells(
 ///        shift), which reduces to the Γ path when every D[c] is the same P.
 /// @param D One row-major nb×nb real matrix per `ProductSet::cells` entry.
 /// @return Level density ρ_level, length grid.npts().
-std::vector<double> collocate_products_cells(
-    const UniformGrid& grid, const std::vector<GridProduct>& prods,
-    const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
-    const std::vector<PrimContrib>& contribs, int nb,
-    const std::vector<std::vector<double>>& D, double eps);
+std::vector<double> collocate_products_cells(const UniformGrid& grid, const std::vector<GridProduct>& prods,
+                                             const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
+                                             const std::vector<PrimContrib>& contribs, int nb,
+                                             const std::vector<std::vector<double>>& D, double eps);
 
 /// @brief `integrate_products` resolved per image cell — the EXACT transpose of
 ///        `collocate_products_cells`: each product's ∫V·shape scatters into the
@@ -314,9 +298,8 @@ std::vector<double> collocate_products_cells(
 /// @param ncells Number of image cells (`ProductSet::cells.size()`).
 /// @return One row-major nb×nb real matrix per image cell.
 std::vector<std::vector<double>> integrate_products_cells(
-    const UniformGrid& grid, const std::vector<GridProduct>& prods,
-    const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
-    const std::vector<PrimContrib>& contribs, int nb,
+    const UniformGrid& grid, const std::vector<GridProduct>& prods, const std::vector<CollintTask>& tasks,
+    const std::vector<PrimRef>& prims, const std::vector<PrimContrib>& contribs, int nb,
     const std::vector<double>& V_level, std::size_t ncells, double eps);
 
 // ── Multi-level MAIN product path (single owner for Γ + multi-k SCF) ─────
@@ -336,36 +319,28 @@ std::vector<std::vector<double>> integrate_products_cells(
 /// @param P Row-major density matrix nb×nb.
 /// @param eps Collocation screening tolerance.
 /// @return Total density on the finest level, length `mg.levels[0].npts()`.
-std::vector<double> multigrid_collocate_rho(const MultiGrid& mg,
-                                            const ProductSet& products, int nb,
-                                            const std::vector<double>& P,
-                                            double eps);
+std::vector<double> multigrid_collocate_rho(const MultiGrid& mg, const ProductSet& products, int nb,
+                                            const std::vector<double>& P, double eps);
 
 /// @brief Fine-grid density from a Bloch D(t) stack (multi-k MAIN path).
 /// @param D One row-major nb×nb real matrix per `products.cells` entry.
 /// @return Total density on the finest level.
-std::vector<double>
-multigrid_collocate_rho_cells(const MultiGrid& mg, const ProductSet& products,
-                              int nb, const std::vector<std::vector<double>>& D,
-                              double eps);
+std::vector<double> multigrid_collocate_rho_cells(const MultiGrid& mg, const ProductSet& products, int nb,
+                                                  const std::vector<std::vector<double>>& D, double eps);
 
 /// @brief Integrate fine V_eff into the Γ KS matrix contribution — multi-level
 ///        spectral restrict + product integrate (exact adjoint of
 ///        `multigrid_collocate_rho`).
 /// @param veff Fine-grid effective potential, length `mg.levels[0].npts()`.
 /// @return Row-major nb×nb real KS grid contribution.
-std::vector<double> multigrid_integrate_veff(const MultiGrid& mg,
-                                             const ProductSet& products, int nb,
-                                             const std::vector<double>& veff,
-                                             double eps);
+std::vector<double> multigrid_integrate_veff(const MultiGrid& mg, const ProductSet& products, int nb,
+                                             const std::vector<double>& veff, double eps);
 
 /// @brief Integrate fine V_eff into the per-image-cell real KS stack (multi-k
 ///        MAIN path) — exact adjoint of `multigrid_collocate_rho_cells`.
 /// @return One row-major nb×nb real matrix per `products.cells` entry.
-std::vector<std::vector<double>>
-multigrid_integrate_veff_cells(const MultiGrid& mg, const ProductSet& products,
-                               int nb, const std::vector<double>& veff,
-                               double eps);
+std::vector<std::vector<double>> multigrid_integrate_veff_cells(const MultiGrid& mg, const ProductSet& products, int nb,
+                                                                const std::vector<double>& veff, double eps);
 
 } // namespace gpw
 } // namespace cpu

@@ -9,32 +9,32 @@
 #include <atomiverse/cuda/device/compat/thrust/device_vector.h>
 #include <memory>
 
-namespace ATV::cpu::scf {
+namespace ATV::cpu::scf
+{
 class SlaterDeterminant;
 }
 
-namespace ATV::cuda::scf::internal {
+namespace ATV::cuda::scf::internal
+{
 
 /// Occupation selection (MOM/IMOM) of the excited solve.
-class DeltaScf {
+class DeltaScf
+{
   public:
-    DeltaScf(int n, int na, int nb, cpu::scf::MomStyle style,
-             cudaStream_t stream);
+    DeltaScf(int n, int na, int nb, cpu::scf::MomStyle style, cudaStream_t stream);
     /// @param ws,beta Accepted ground-state orbitals; receives the densities.
-    void promote(cublasHandle_t handle, SCFWorkspace& ws, UhfBeta& beta,
-                 int from, int to);
-    const double* select(int spin, cublasHandle_t handle, const double* C,
-                         double* prime, const double* S);
+    void promote(cublasHandle_t handle, SCFWorkspace& ws, UhfBeta& beta, int from, int to);
+    const double* select(int spin, cublasHandle_t handle, const double* C, double* prime, const double* S);
     /// Keep the occupations when iteration `step` has just been accepted.
     void keep_occupations(const HfStatus* status, int step);
     /// Read back the accepted excited determinant.
-    std::unique_ptr<cpu::scf::SlaterDeterminant>
-    retrieve(const SCFWorkspace& ws, const UhfBeta& beta);
+    std::unique_ptr<cpu::scf::SlaterDeterminant> retrieve(const SCFWorkspace& ws, const UhfBeta& beta);
 
     bool excited() const { return excited_; }
 
   private:
-    struct Spin {
+    struct Spin
+    {
         int k;
         thrust::device_vector<double> weighted, occupied, mask, occupations;
         Spin(int n, int count);

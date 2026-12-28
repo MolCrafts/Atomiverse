@@ -18,15 +18,18 @@ using ATV::longrange::LocalExpansion;
 using ATV::longrange::MultipoleExpansion;
 using ATV::longrange::regular_solid;
 
-TEST(MultipoleExpansion, ConstructorRejectsNegativeOrder) {
+TEST(MultipoleExpansion, ConstructorRejectsNegativeOrder)
+{
     EXPECT_THROW(MultipoleExpansion(-1, Vec3::zeros()), std::invalid_argument);
 }
 
-TEST(LocalExpansion, ConstructorRejectsNegativeOrder) {
+TEST(LocalExpansion, ConstructorRejectsNegativeOrder)
+{
     EXPECT_THROW(LocalExpansion(-1, Vec3::zeros()), std::invalid_argument);
 }
 
-TEST(MultipoleExpansion, EvaluateOfCentredChargeIsExactCoulomb) {
+TEST(MultipoleExpansion, EvaluateOfCentredChargeIsExactCoulomb)
+{
     // Single charge at the expansion centre → M_00 = q, Φ = q/r.
     MultipoleExpansion M(4, Vec3{0, 0, 0});
     M.accumulate(2.5, Vec3{0, 0, 0});
@@ -34,7 +37,8 @@ TEST(MultipoleExpansion, EvaluateOfCentredChargeIsExactCoulomb) {
     EXPECT_NEAR(M.evaluate(p), 2.5 / 5.0, 1e-12);
 }
 
-TEST(MultipoleExpansion, EvaluateConvergesGeometricallyWithOrder) {
+TEST(MultipoleExpansion, EvaluateConvergesGeometricallyWithOrder)
+{
     // Source at (0.1, -0.2, 0.15); evaluate at (3, 0, 0). Separation ratio
     // c ≈ 3 / 0.27 ≈ 11 — error should drop geometrically with p.
     const Vec3 src{0.1, -0.2, 0.15};
@@ -43,7 +47,8 @@ TEST(MultipoleExpansion, EvaluateConvergesGeometricallyWithOrder) {
     const AccReal exact = q / (eval - src).norm();
 
     AccReal prev_err = 1e300;
-    for (int p = 0; p <= 10; ++p) {
+    for (int p = 0; p <= 10; ++p)
+    {
         MultipoleExpansion M(p, Vec3::zeros());
         M.accumulate(q, src);
         const AccReal approx = M.evaluate(eval);
@@ -57,7 +62,8 @@ TEST(MultipoleExpansion, EvaluateConvergesGeometricallyWithOrder) {
     }
 }
 
-TEST(MultipoleExpansion, RegularSolidTimesIrregularSolidIsInverseDistance) {
+TEST(MultipoleExpansion, RegularSolidTimesIrregularSolidIsInverseDistance)
+{
     // R_00 I_00 = 1/r.
     const Vec3 r{1.2, -0.7, 0.4};
     const auto R = regular_solid(0, 0, r);

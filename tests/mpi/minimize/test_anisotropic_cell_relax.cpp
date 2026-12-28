@@ -12,7 +12,8 @@
 
 using namespace ATV;
 
-TEST(AnisotropicCellRelax, BuildFailsEveryRankWhenOneRankMasksEveryAxis) {
+TEST(AnisotropicCellRelax, BuildFailsEveryRankWhenOneRankMasksEveryAxis)
+{
     atv_test::minimize::WorldContext w;
     auto& context = w.context;
     cpu::Frame frame(1);
@@ -23,14 +24,13 @@ TEST(AnisotropicCellRelax, BuildFailsEveryRankWhenOneRankMasksEveryAxis) {
     EXPECT_THROW(optimizer.build({context, frame}), std::invalid_argument);
 }
 
-TEST(AnisotropicCellRelax,
-     LaunchRejectsCellStepOnOneRanksBadPressureOrParameter) {
-    atv_test::minimize::expect_one_bad_pressure_or_parameter_rejects_cell_step<
-        cpu::minimizer::AnisotropicCellRelax>();
+TEST(AnisotropicCellRelax, LaunchRejectsCellStepOnOneRanksBadPressureOrParameter)
+{
+    atv_test::minimize::expect_one_bad_pressure_or_parameter_rejects_cell_step<cpu::minimizer::AnisotropicCellRelax>();
 }
 
-TEST(AnisotropicCellRelax, LaunchScalesOwnedRowsAndInvalidatesHalo) {
-    atv_test::minimize::
-        expect_cell_scaling_preserves_ghosts_and_invalidates_halo<
-            cpu::minimizer::AnisotropicCellRelax>();
+TEST(AnisotropicCellRelax, LaunchScalesOwnedRowsAndInvalidatesHalo)
+{
+    atv_test::minimize::expect_cell_scaling_preserves_ghosts_and_invalidates_halo<
+        cpu::minimizer::AnisotropicCellRelax>();
 }

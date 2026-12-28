@@ -20,10 +20,13 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
-class GraphRing {
+class GraphRing
+{
   public:
     static constexpr int kDepth = 3;
 
@@ -31,10 +34,13 @@ class GraphRing {
     GraphRing(const GraphRing&) = delete;
     GraphRing& operator=(const GraphRing&) = delete;
     GraphRing(GraphRing&& o) noexcept { *this = static_cast<GraphRing&&>(o); }
-    GraphRing& operator=(GraphRing&& o) noexcept {
-        if (this != &o) {
+    GraphRing& operator=(GraphRing&& o) noexcept
+    {
+        if (this != &o)
+        {
             reset();
-            for (int i = 0; i < kDepth; ++i) {
+            for (int i = 0; i < kDepth; ++i)
+            {
                 exec_[i] = o.exec_[i];
                 o.exec_[i] = nullptr;
                 graph_[i] = o.graph_[i];
@@ -47,15 +53,17 @@ class GraphRing {
     ~GraphRing() { reset(); }
 
     /// @brief Instantiate every slot from `graph` (the caller keeps it).
-    void instantiate(cudaGraph_t graph) {
+    void instantiate(cudaGraph_t graph)
+    {
         reset();
-        for (auto& exec : exec_) {
+        for (auto& exec : exec_)
+        {
             const cudaError_t e = cudaGraphInstantiate(&exec, graph, 0);
-            if (e != cudaSuccess) {
+            if (e != cudaSuccess)
+            {
                 exec = nullptr;
                 reset();
-                throw std::runtime_error(std::string("GraphRing: instantiate: ")
-                                         + cudaGetErrorString(e));
+                throw std::runtime_error(std::string("GraphRing: instantiate: ") + cudaGetErrorString(e));
             }
         }
     }
@@ -65,16 +73,18 @@ class GraphRing {
     ///        instantiated only once, so each slot needs a fresh capture. The
     ///        ring keeps each slot's graph until `reset()`.
     template <typename Make>
-    void build(Make&& make) {
+    void build(Make&& make)
+    {
         reset();
-        for (int i = 0; i < kDepth; ++i) {
+        for (int i = 0; i < kDepth; ++i)
+        {
             graph_[i] = make(i);
             const cudaError_t e = cudaGraphInstantiate(&exec_[i], graph_[i], 0);
-            if (e != cudaSuccess) {
+            if (e != cudaSuccess)
+            {
                 exec_[i] = nullptr;
                 reset();
-                throw std::runtime_error(std::string("GraphRing: instantiate: ")
-                                         + cudaGetErrorString(e));
+                throw std::runtime_error(std::string("GraphRing: instantiate: ") + cudaGetErrorString(e));
             }
         }
     }
@@ -87,20 +97,24 @@ class GraphRing {
     cudaGraphExec_t exec(int slot) const noexcept { return exec_[slot]; }
 
     /// @brief Launch the next instance on `stream`.
-    cudaError_t launch(cudaStream_t stream) {
+    cudaError_t launch(cudaStream_t stream)
+    {
         const cudaError_t e = cudaGraphLaunch(exec_[next_], stream);
         next_ = (next_ + 1) % kDepth;
         return e;
     }
 
-    void reset() noexcept {
+    void reset() noexcept
+    {
         for (auto& exec : exec_)
-            if (exec) {
+            if (exec)
+            {
                 cudaGraphExecDestroy(exec);
                 exec = nullptr;
             }
         for (auto& graph : graph_)
-            if (graph) {
+            if (graph)
+            {
                 cudaGraphDestroy(graph);
                 graph = nullptr;
             }
@@ -113,30 +127,31 @@ class GraphRing {
     int next_ = 0;
 };
 
-namespace graph_capture {
+namespace graph_capture
+{
 
-inline void check(cudaError_t e, const char* what) {
+inline void check(cudaError_t e, const char* what)
+{
     if (e != cudaSuccess)
-        throw std::runtime_error(std::string("graph capture: ") + what + ": "
-                                 + cudaGetErrorString(e));
+        throw std::runtime_error(std::string("graph capture: ") + what + ": " + cudaGetErrorString(e));
 }
 
 /// @brief True while `stream` records into a graph (a step segment).
-inline bool active(cudaStream_t stream) {
+inline bool active(cudaStream_t stream)
+{
     cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
     check(cudaStreamIsCapturing(stream, &status), "status");
     return status == cudaStreamCaptureStatusActive;
 }
 
 /// @brief Make `node` the only tail of the capture on `stream`.
-inline void set_tail(cudaStream_t stream, cudaGraphNode_t node) {
+inline void set_tail(cudaStream_t stream, cudaGraphNode_t node)
+{
 #ifdef ATV_GPU_HIP
-    check(cudaStreamUpdateCaptureDependencies(stream, &node, 1,
-                                              cudaStreamSetCaptureDependencies),
+    check(cudaStreamUpdateCaptureDependencies(stream, &node, 1, cudaStreamSetCaptureDependencies),
           "update dependencies");
 #else
-    check(cudaStreamUpdateCaptureDependencies(stream, &node, nullptr, 1,
-                                              cudaStreamSetCaptureDependencies),
+    check(cudaStreamUpdateCaptureDependencies(stream, &node, nullptr, 1, cudaStreamSetCaptureDependencies),
           "update dependencies");
 #endif
 }
@@ -144,23 +159,19 @@ inline void set_tail(cudaStream_t stream, cudaGraphNode_t node) {
 /// @brief Embed a prebuilt graph into the capture on `stream` as a child
 ///        node, so a component with its own graph joins the step graph
 ///        instead of costing a separate launch.
-inline void splice(cudaStream_t stream, cudaGraph_t child) {
+inline void splice(cudaStream_t stream, cudaGraph_t child)
+{
     cudaStreamCaptureStatus status;
     cudaGraph_t graph = nullptr;
     const cudaGraphNode_t* deps = nullptr;
     std::size_t count = 0;
 #ifdef ATV_GPU_HIP
-    check(cudaStreamGetCaptureInfo(stream, &status, nullptr, &graph, &deps,
-                                   &count),
-          "capture info");
+    check(cudaStreamGetCaptureInfo(stream, &status, nullptr, &graph, &deps, &count), "capture info");
 #else
-    check(cudaStreamGetCaptureInfo(stream, &status, nullptr, &graph, &deps,
-                                   nullptr, &count),
-          "capture info");
+    check(cudaStreamGetCaptureInfo(stream, &status, nullptr, &graph, &deps, nullptr, &count), "capture info");
 #endif
     cudaGraphNode_t node = nullptr;
-    check(cudaGraphAddChildGraphNode(&node, graph, deps, count, child),
-          "child node");
+    check(cudaGraphAddChildGraphNode(&node, graph, deps, count, child), "child node");
     set_tail(stream, node);
 }
 
@@ -169,40 +180,35 @@ inline void splice(cudaStream_t stream, cudaGraph_t child) {
 ///        `body(side, handle)` records the conditional body on the idle `side`
 ///        stream. The gate kernel sets the handle on the device.
 template <typename Gate, typename Body>
-void splice_conditional(cudaStream_t stream, cudaStream_t side,
-                        cudaGraphConditionalNodeType type, Gate&& gate,
-                        Body&& body) {
+void splice_conditional(cudaStream_t stream, cudaStream_t side, cudaGraphConditionalNodeType type, Gate&& gate,
+                        Body&& body)
+{
     cudaStreamCaptureStatus status;
     cudaGraph_t graph = nullptr;
     const cudaGraphNode_t* deps = nullptr;
     std::size_t count = 0;
-    check(cudaStreamGetCaptureInfo(stream, &status, nullptr, &graph, &deps,
-                                   nullptr, &count),
-          "capture info");
+    check(cudaStreamGetCaptureInfo(stream, &status, nullptr, &graph, &deps, nullptr, &count), "capture info");
     cudaGraphConditionalHandle handle;
-    check(cudaGraphConditionalHandleCreate(&handle, graph, 0,
-                                           cudaGraphCondAssignDefault),
-          "conditional handle");
+    check(cudaGraphConditionalHandleCreate(&handle, graph, 0, cudaGraphCondAssignDefault), "conditional handle");
     gate(handle);
-    check(cudaStreamGetCaptureInfo(stream, &status, nullptr, &graph, &deps,
-                                   nullptr, &count),
-          "capture info");
+    check(cudaStreamGetCaptureInfo(stream, &status, nullptr, &graph, &deps, nullptr, &count), "capture info");
     cudaGraphNodeParams params{};
     params.type = cudaGraphNodeTypeConditional;
     params.conditional.handle = handle;
     params.conditional.type = type;
     params.conditional.size = 1;
     cudaGraphNode_t node = nullptr;
-    check(cudaGraphAddNode(&node, graph, deps, nullptr, count, &params),
-          "conditional node");
+    check(cudaGraphAddNode(&node, graph, deps, nullptr, count, &params), "conditional node");
     set_tail(stream, node);
-    check(cudaStreamBeginCaptureToGraph(side, params.conditional.phGraph_out[0],
-                                        nullptr, nullptr, 0,
+    check(cudaStreamBeginCaptureToGraph(side, params.conditional.phGraph_out[0], nullptr, nullptr, 0,
                                         cudaStreamCaptureModeThreadLocal),
           "capture body");
-    try {
+    try
+    {
         body(side, handle);
-    } catch (...) {
+    }
+    catch (...)
+    {
         cudaGraph_t discard = nullptr;
         cudaStreamEndCapture(side, &discard);
         throw;

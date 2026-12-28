@@ -16,9 +16,12 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/td_dftb2.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
 
 /// @brief Which static SK parameter set DFTB2 / DFTB3 uses.
 ///
@@ -27,7 +30,8 @@ namespace semiempirical {
 /// **not** part of the SK set — they are explicit user input
 /// (`DFTB3::hubbard_du_ha`, `DFTB2::spin_w_ha`), both [Ha] (atomic units — NOT
 /// eV). Renaming `MioSketch` is out of scope.
-enum class DftbSkSet {
+enum class DftbSkSet
+{
     /// @brief Sentinel: the method has not been told which SK set to use.
     ///
     /// DFTB3 defaults here and will not pick a set — `DFTB3::launch` throws
@@ -55,7 +59,8 @@ enum class DftbSkSet {
 /// the Ewald-summed \(1/R\) interaction of every periodic image, which does not
 /// vanish for a neutral cell because the charge distribution still has a
 /// dipole.
-enum class DftbBoundary {
+enum class DftbBoundary
+{
     /// Isolated molecule: no lattice images anywhere in \(H^0\), \(S\),
     /// \(\gamma\) or the repulsive.
     cluster = 0,
@@ -154,9 +159,8 @@ enum class DftbBoundary {
 /// `Component&` when that subobject sits at offset zero. With the Driver first,
 /// every Python `set_evaluator(dftb2)` handed the engine a misaligned
 /// Component.
-class DFTB2 : public cpu::Semiempirical,
-              public cpu::Driver<ATV::scc::Phase>,
-              public cpu::QmEvaluator {
+class DFTB2 : public cpu::Semiempirical, public cpu::Driver<ATV::scc::Phase>, public cpu::QmEvaluator
+{
   public:
     /// @brief SCC tolerance on the largest absolute input-output change [e]
     /// in atomic charge or active spin (atomic for HOAO, per shell for resolved spin).
@@ -297,8 +301,8 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
     /// @param electronic_temperature Restricted molecular Fermi temperature [K].
     /// @param d3_atm Include ATM triples (requires d3 when evaluating).
-    explicit DFTB2(DftbSkSet sk_set, int charge = 0, int multiplicity = 1,
-                   double electronic_temperature = 0, bool d3_atm = false);
+    explicit DFTB2(DftbSkSet sk_set, int charge = 0, int multiplicity = 1, double electronic_temperature = 0,
+                   bool d3_atm = false);
     /// @brief Restricted Gamma occupations of the last solve.
     /// @return Electrons per orbital, empty outside restricted Gamma, valid
     ///         until the next evaluation.
@@ -312,9 +316,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Last total energy before the entropy subtraction.
     /// @return Internal energy in the units of last_energy(), which is the
     ///         Mermin free energy including repulsion and dispersion.
-    double last_internal_energy() const {
-        return internal_energy_ * energy_scale_;
-    }
+    double last_internal_energy() const { return internal_energy_ * energy_scale_; }
     /// @brief Release the SCC plan before its private stage storage.
     ~DFTB2() override;
     /// @brief Transfer an unmounted method and its persistent SCC stages.
@@ -348,9 +350,7 @@ class DFTB2 : public cpu::Semiempirical,
     bool requires_tag_index() const override { return false; }
     /// @brief Expose this concrete SCC loop to the parent lifecycle ledger.
     /// @return This method's DriverNode.
-    cpu::DriverNode* nested_node() const override {
-        return const_cast<DFTB2*>(this);
-    }
+    cpu::DriverNode* nested_node() const override { return const_cast<DFTB2*>(this); }
     /// @brief Default nested SCC budget.
     /// @return max_scc iterations.
     int default_budget() const override { return max_scc; }
@@ -359,8 +359,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param frame Parent geometry and additive output fields.
     /// @param budget Maximum SCC iterations.
     /// @return SCC iterations executed for the physical geometry.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
 
     /// @brief Extrapolate the SCC starting charges from previous launches.
     ///
@@ -531,10 +530,8 @@ class DFTB2 : public cpu::Semiempirical,
     /// @throws std::invalid_argument when `n_states`, either window, or
     ///         `coupling_scale` is out of range, or when `channel` is
     ///         `triplet` and `spin_w_ha` is empty.
-    TdDftbResult td_casida(const Frame& frame, int n_states,
-                           TdDftbChannel channel = TdDftbChannel::singlet,
-                           int n_occ_window = 0, int n_virt_window = 0,
-                           double coupling_scale = 1.0) const;
+    TdDftbResult td_casida(const Frame& frame, int n_states, TdDftbChannel channel = TdDftbChannel::singlet,
+                           int n_occ_window = 0, int n_virt_window = 0, double coupling_scale = 1.0) const;
 
   protected:
     void validate_components() const override {}
@@ -542,8 +539,7 @@ class DFTB2 : public cpu::Semiempirical,
     bool phase_wants_stress(ATV::scc::Phase) const override { return false; }
 
   private:
-    void compute(const Frame& frame, bool forces, bool stress,
-                 bool history_step, Runtime* host);
+    void compute(const Frame& frame, bool forces, bool stress, bool history_step, Runtime* host);
     void publish(Frame& frame, bool forces, bool stress, bool accumulate) const;
     void accept_units(const Frame& frame);
     struct Workspace;

@@ -32,21 +32,27 @@
 #include <stdexcept>
 #include <string>
 
-enum class XCScope { Shared, CpuMolecular, CpuPw, CpuMolecularAndPw, CpuPoint };
+enum class XCScope
+{
+    Shared,
+    CpuMolecular,
+    CpuPw,
+    CpuMolecularAndPw,
+    CpuPoint
+};
 
-struct XCName {
+struct XCName
+{
     const char* name;
     ATV::cpu::xc::XCType type;
     XCScope scope = XCScope::Shared;
 
-    constexpr bool available_in(XCScope requested) const {
-        return scope == XCScope::Shared || scope == requested
-               || (requested == XCScope::CpuPoint
-                   && type == ATV::cpu::xc::XCType::PW92)
-               || (scope == XCScope::CpuMolecularAndPw
-                   && (requested == XCScope::CpuPw
-                       || requested == XCScope::CpuMolecular
-                       || requested == XCScope::CpuPoint));
+    constexpr bool available_in(XCScope requested) const
+    {
+        return scope == XCScope::Shared || scope == requested ||
+               (requested == XCScope::CpuPoint && type == ATV::cpu::xc::XCType::PW92) ||
+               (scope == XCScope::CpuMolecularAndPw &&
+                (requested == XCScope::CpuPw || requested == XCScope::CpuMolecular || requested == XCScope::CpuPoint));
     }
 };
 
@@ -78,10 +84,11 @@ inline constexpr XCName kXCNames[] = {
 /// @return The matching enumerator.
 /// @throws std::invalid_argument (Python `ValueError`) on an unsupported
 ///         name, listing every supported functional — no fallback.
-inline ATV::cpu::xc::XCType xc_from_name(const std::string& name,
-                                         XCScope scope = XCScope::Shared) {
+inline ATV::cpu::xc::XCType xc_from_name(const std::string& name, XCScope scope = XCScope::Shared)
+{
     std::string supported;
-    for (const auto& entry : kXCNames) {
+    for (const auto& entry : kXCNames)
+    {
         if (!entry.available_in(scope))
             continue;
         if (name == entry.name)
@@ -90,8 +97,7 @@ inline ATV::cpu::xc::XCType xc_from_name(const std::string& name,
             supported += ", ";
         supported += entry.name;
     }
-    throw std::invalid_argument("unknown exchange-correlation functional '"
-                                + name + "'; supported: " + supported);
+    throw std::invalid_argument("unknown exchange-correlation functional '" + name + "'; supported: " + supported);
 }
 
 /// @brief `XCType` → the name `xc_from_name` accepts for it.
@@ -102,13 +108,11 @@ inline ATV::cpu::xc::XCType xc_from_name(const std::string& name,
 ///         table — that is a binding left behind by a new functional, not a
 ///         user error, and silently returning "unknown" would make the
 ///         property round-trip lie.
-inline std::string xc_name(ATV::cpu::xc::XCType xc,
-                           XCScope scope = XCScope::Shared) {
+inline std::string xc_name(ATV::cpu::xc::XCType xc, XCScope scope = XCScope::Shared)
+{
     for (const auto& entry : kXCNames)
         if (xc == entry.type && entry.available_in(scope))
             return entry.name;
-    throw std::invalid_argument(
-        "exchange-correlation functional enumerator "
-        + std::to_string(static_cast<int>(xc))
-        + " has no name in the Python binding table (xc_names.h)");
+    throw std::invalid_argument("exchange-correlation functional enumerator " + std::to_string(static_cast<int>(xc)) +
+                                " has no name in the Python binding table (xc_names.h)");
 }

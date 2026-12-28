@@ -36,13 +36,18 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
-namespace mpi {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
+namespace mpi
+{
 
 /// @brief Non-uniform brick load balancer based on a global atom histogram.
-class Rebalance : public cpu::Component {
+class Rebalance : public cpu::Component
+{
   public:
     /// @param every Step interval between balance passes. Default 1000.
     /// @param n_bins Bins per axis for the global histogram. Default 256;
@@ -58,7 +63,8 @@ class Rebalance : public cpu::Component {
 
     /// @brief Default binding: `end_of_step @ +1000`.
     /// @return Binding tuple list.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, 1000)};
     }
 

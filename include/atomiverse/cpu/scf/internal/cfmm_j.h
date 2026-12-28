@@ -24,17 +24,22 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief Continuous-FMM workspace for the Coulomb matrix J[P] [Hartree].
 ///
 /// Construct once per molecular shape; #prepare classifies shell-pair
 /// distributions and builds complementary near/far interaction tables;
 /// #j is called every SCF iteration with the current total density.
-class CfmmJ {
+class CfmmJ
+{
   public:
     /// @brief Own copies of the Cartesian engine shells and build parameters.
     /// @param shells     Cartesian AO shells (internal::IntegralWorkspace::shells layout);
@@ -49,8 +54,7 @@ class CfmmJ {
     ///                   default 1e-10.
     /// @throws std::invalid_argument on bad order/threshold; std::runtime_error
     ///         if shells is empty.
-    CfmmJ(const std::vector<native::Shell>& shells, int order, double threshold,
-          double schwarz_thr = 1e-10);
+    CfmmJ(const std::vector<native::Shell>& shells, int order, double threshold, double schwarz_thr = 1e-10);
 
     /// @brief Multipole truncation order p.
     int order() const { return order_; }
@@ -92,20 +96,17 @@ class CfmmJ {
     bool distribution_spherical(int d) const;
 
     /// @brief Near-field (direct ERI) canonical distribution-pair list.
-    const std::vector<std::pair<int, int>>& near_pairs() const {
-        return near_pairs_;
-    }
+    const std::vector<std::pair<int, int>>& near_pairs() const { return near_pairs_; }
 
     /// @brief Far-field (multipole) canonical distribution-pair list.
-    const std::vector<std::pair<int, int>>& far_pairs() const {
-        return far_pairs_;
-    }
+    const std::vector<std::pair<int, int>>& far_pairs() const { return far_pairs_; }
 
     /// @brief AO indices (i ≥ j) of distribution d.
     std::pair<int, int> distribution_aos(int d) const;
 
   private:
-    struct Dist {
+    struct Dist
+    {
         int i = 0;              ///< AO index i (i ≥ j)
         int j = 0;              ///< AO index j
         double schwarz = 0;     ///< √(ij|ij) [Hartree^{1/2}]

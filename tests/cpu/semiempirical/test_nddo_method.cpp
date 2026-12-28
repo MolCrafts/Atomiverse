@@ -27,20 +27,22 @@ using ATV::cpu::semiempirical::RM1;
 /// The minimizer may skip the committed replay of an accepted line-search trial
 /// only if the trial already kept its density; Monte Carlo trials and the
 /// initial force preparation keep nothing.
-TEST(NddoMethod, EvaluateKeepsDensityOfLineSearchTrialsOnly) {
+TEST(NddoMethod, EvaluateKeepsDensityOfLineSearchTrialsOnly)
+{
     EXPECT_TRUE(AM1{}.trial_invariant());
     cpu::Frame frame(2);
     frame.span(kAtom_atomic_number)[0] = frame.span(kAtom_atomic_number)[1] = 1;
     frame.span(kAtom_z)[1] = 0.74;
     frame.box = cpu::Box::cubic(20.0);
-    struct Case {
+    struct Case
+    {
         bool initializing, trial, line_search, keeps;
     };
     for (const auto& [initializing, trial, line_search, keeps] :
-         {Case{false, false, false, true}, Case{false, true, true, true},
-          Case{false, true, false, false}, Case{true, false, false, false}}) {
-        SCOPED_TRACE(testing::Message()
-                     << initializing << trial << line_search);
+         {Case{false, false, false, true}, Case{false, true, true, true}, Case{false, true, false, false},
+          Case{true, false, false, false}})
+    {
+        SCOPED_TRACE(testing::Message() << initializing << trial << line_search);
         cpu::Context ctx;
         ctx.exec.initializing_forces = initializing;
         ctx.exec.trial_evaluation = trial;
@@ -51,7 +53,8 @@ TEST(NddoMethod, EvaluateKeepsDensityOfLineSearchTrialsOnly) {
     }
 }
 
-TEST(NddoMethod, MoveConstructorKeepsPersistentStageAndCriterionAddresses) {
+TEST(NddoMethod, MoveConstructorKeepsPersistentStageAndCriterionAddresses)
+{
     const auto check = []<typename Method>() {
         Method original;
         ASSERT_EQ(original.plan().slots.size(), 4u);
@@ -69,16 +72,16 @@ TEST(NddoMethod, MoveConstructorKeepsPersistentStageAndCriterionAddresses) {
     check.operator()<RM1>();
 }
 
-TEST(NddoMethod, MoveConstructorRejectsMountedMethodWithoutReleasingLifecycle) {
+TEST(NddoMethod, MoveConstructorRejectsMountedMethodWithoutReleasingLifecycle)
+{
     const auto check = []<typename Method>() {
-        struct Probe : ATV::cpu::Component {
+        struct Probe : ATV::cpu::Component
+        {
             int builds = 0, destroys = 0;
             std::string name() const override { return "nddo_lifecycle_probe"; }
             void build(const ATV::cpu::BuildContext&) override { ++builds; }
             void launch(const ATV::cpu::LaunchContext&) override {}
-            void destroy(const ATV::cpu::DestroyContext&) override {
-                ++destroys;
-            }
+            void destroy(const ATV::cpu::DestroyContext&) override { ++destroys; }
         } probe;
         ATV::cpu::Frame frame(1);
         ATV::cpu::Runtime runtime;
@@ -105,7 +108,8 @@ TEST(NddoMethod, MoveConstructorRejectsMountedMethodWithoutReleasingLifecycle) {
     check.operator()<RM1>();
 }
 
-TEST(NddoMethod, DefaultBudgetIsUnbounded) {
+TEST(NddoMethod, DefaultBudgetIsUnbounded)
+{
     cpu::semiempirical::RM1 method{/*charge=*/1, /*multiplicity=*/1};
     EXPECT_EQ(method.default_budget(), -1);
 }

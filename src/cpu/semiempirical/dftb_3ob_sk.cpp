@@ -8,7 +8,8 @@
 // library for the same reason `eigensolve.h` declares its LAPACK entry points
 // by hand: these are rank-k updates on raw buffers in the SCC inner loop, and
 // they must not go through an expression-template temporary.
-namespace ATV::cpu::semiempirical::internal {
+namespace ATV::cpu::semiempirical::internal
+{
 using basis_data::kDftb3obElements;
 using basis_data::kDftb3obNElements;
 using basis_data::kDftb3obNPairs;
@@ -21,33 +22,26 @@ constexpr double kBohr2A = 0.529177210903;
 /// is `n_occ * n_ao^2` element accesses with the inner index striding the
 /// leading dimension — 7.2e9 cache-hostile accesses **per SCC iteration** at
 /// n_ao = 2432.
-void build_density(const linalg::RealMatrix& C, int n_ao, int n_occ,
-                   double fill, linalg::RealMatrix& P) {
+void build_density(const linalg::RealMatrix& C, int n_ao, int n_occ, double fill, linalg::RealMatrix& P)
+{
     const double beta = 0.0;
-    dgemm_("N", "T", &n_ao, &n_ao, &n_occ, &fill, C.data(), &n_ao, C.data(),
-           &n_ao, &beta, P.data(), &n_ao);
+    dgemm_("N", "T", &n_ao, &n_ao, &n_occ, &fill, C.data(), &n_ao, C.data(), &n_ao, &beta, P.data(), &n_ao);
 }
 
-void weighted_density(const linalg::RealMatrix& C,
-                      const linalg::RealVector& eps_orb, int n_ao, int n_occ,
-                      double fill, linalg::RealMatrix& W,
-                      std::vector<double>& scaled) {
+void weighted_density(const linalg::RealMatrix& C, const linalg::RealVector& eps_orb, int n_ao, int n_occ, double fill,
+                      linalg::RealMatrix& W, std::vector<double>& scaled)
+{
     const double beta = 0;
-    scaled.resize(static_cast<std::size_t>(n_ao)
-                  * static_cast<std::size_t>(n_occ));
-    for (int o = 0; o < n_occ; ++o) {
+    scaled.resize(static_cast<std::size_t>(n_ao) * static_cast<std::size_t>(n_occ));
+    for (int o = 0; o < n_occ; ++o)
+    {
         const double e = eps_orb(o);
-        const double* col =
-            C.data()
-            + static_cast<std::size_t>(o) * static_cast<std::size_t>(n_ao);
-        double* dst =
-            scaled.data()
-            + static_cast<std::size_t>(o) * static_cast<std::size_t>(n_ao);
+        const double* col = C.data() + static_cast<std::size_t>(o) * static_cast<std::size_t>(n_ao);
+        double* dst = scaled.data() + static_cast<std::size_t>(o) * static_cast<std::size_t>(n_ao);
         for (int mu = 0; mu < n_ao; ++mu)
             dst[mu] = e * col[mu];
     }
-    dgemm_("N", "T", &n_ao, &n_ao, &n_occ, &fill, scaled.data(), &n_ao,
-           C.data(), &n_ao, &beta, W.data(), &n_ao);
+    dgemm_("N", "T", &n_ao, &n_ao, &n_occ, &fill, scaled.data(), &n_ao, C.data(), &n_ao, &beta, W.data(), &n_ao);
 }
 
 /// @brief Diagonal of \f$PS\f$ — the Mulliken AO populations.
@@ -56,14 +50,14 @@ void weighted_density(const linalg::RealMatrix& C,
 /// symmetric, so this is a column-wise elementwise product: \f$O(N^2)\f$.
 /// Forming the whole \f$PS\f$ product to read its diagonal is \f$O(N^3)\f$
 /// for the same numbers.
-void ps_diagonal(const linalg::RealMatrix& P, const linalg::RealMatrix& S,
-                 int n_ao, std::vector<double>& out) {
+void ps_diagonal(const linalg::RealMatrix& P, const linalg::RealMatrix& S, int n_ao, std::vector<double>& out)
+{
     out.assign(static_cast<std::size_t>(n_ao), 0.0);
     const double* __restrict pd = P.data();
     const double* __restrict sd = S.data();
-    for (int nu = 0; nu < n_ao; ++nu) {
-        const std::size_t off =
-            static_cast<std::size_t>(nu) * static_cast<std::size_t>(n_ao);
+    for (int nu = 0; nu < n_ao; ++nu)
+    {
+        const std::size_t off = static_cast<std::size_t>(nu) * static_cast<std::size_t>(n_ao);
         const double* __restrict pc = pd + off;
         const double* __restrict sc = sd + off;
         for (int mu = 0; mu < n_ao; ++mu)
@@ -72,7 +66,8 @@ void ps_diagonal(const linalg::RealMatrix& P, const linalg::RealMatrix& S,
 }
 
 /// Σ_μν A_μν B_μν — Tr(AB) for the symmetric density/Hamiltonian pair.
-double trace_product(const linalg::RealMatrix& a, const linalg::RealMatrix& b) {
+double trace_product(const linalg::RealMatrix& a, const linalg::RealMatrix& b)
+{
     const int n = static_cast<int>(a.shape(0));
     double t = 0;
     for (int mu = 0; mu < n; ++mu)
@@ -83,26 +78,26 @@ double trace_product(const linalg::RealMatrix& a, const linalg::RealMatrix& b) {
 
 // ── 3ob-3-1 path (internal Ha / Bohr; public eV / Å) ───────────────────
 
-const Dftb3obElement& element_3ob(int z) {
+const Dftb3obElement& element_3ob(int z)
+{
     for (std::size_t i = 0; i < kDftb3obNElements; ++i)
         if (kDftb3obElements[i].z == z)
             return kDftb3obElements[i];
-    throw std::runtime_error("ThreeOb: unsupported element Z="
-                             + std::to_string(z) + " (H/C/N/O only)");
+    throw std::runtime_error("ThreeOb: unsupported element Z=" + std::to_string(z) + " (H/C/N/O only)");
 }
 
-const Dftb3obPair& pair_3ob(int za, int zb) {
+const Dftb3obPair& pair_3ob(int za, int zb)
+{
     for (std::size_t i = 0; i < kDftb3obNPairs; ++i)
         if (kDftb3obPairs[i].z_a == za && kDftb3obPairs[i].z_b == zb)
             return kDftb3obPairs[i];
-    throw std::runtime_error("ThreeOb: no SK table for pair Z="
-                             + std::to_string(za) + "-" + std::to_string(zb));
+    throw std::runtime_error("ThreeOb: no SK table for pair Z=" + std::to_string(za) + "-" + std::to_string(zb));
 }
 
 // Uniform eight-point Lagrange interpolation. Accumulate all eight
 // channels together so each point is read exactly once.
-static void interp_3ob_sk(const Dftb3obPair& p, double r, double out[8],
-                          double* derivative = nullptr) {
+static void interp_3ob_sk(const Dftb3obPair& p, double r, double out[8], double* derivative = nullptr)
+{
     if (derivative)
         std::fill_n(derivative, 8, 0.);
     std::fill_n(out, 8, 0.);
@@ -112,17 +107,18 @@ static void interp_3ob_sk(const Dftb3obPair& p, double r, double out[8],
     int last = std::clamp(static_cast<int>(r / p.grid) + 4, 8, p.n_grid);
     auto sample = [&](double distance, double* y, double* slope = nullptr) {
         const double x = distance / p.grid - (last - 7);
-        for (int i = 0; i < 8; ++i) {
+        for (int i = 0; i < 8; ++i)
+        {
             // Product rule without division by x-j, including exact knots.
             double w = 1, dw = 0;
             for (int j = 0; j < 8; ++j)
-                if (i != j) {
+                if (i != j)
+                {
                     dw = (dw * (x - j) + w) / (i - j);
                     w *= (x - j) / (i - j);
                 }
             const auto& t = p.sk[last - 8 + i];
-            const double v[] = {t.h_ss, t.h_sp, t.h_pps, t.h_ppp,
-                                t.s_ss, t.s_sp, t.s_pps, t.s_ppp};
+            const double v[] = {t.h_ss, t.h_sp, t.h_pps, t.h_ppp, t.s_ss, t.s_sp, t.s_pps, t.s_ppp};
             for (int k = 0; k < 8; ++k)
                 y[k] += w * v[k];
             if (slope)
@@ -130,7 +126,8 @@ static void interp_3ob_sk(const Dftb3obPair& p, double r, double out[8],
                     slope[k] += dw * v[k] / p.grid;
         }
     };
-    if (r < end) {
+    if (r < end)
+    {
         sample(r, out, derivative);
         return;
     }
@@ -142,9 +139,9 @@ static void interp_3ob_sk(const Dftb3obPair& p, double r, double out[8],
     sample(end, m);
     sample(end + h, u);
     const double x = end + 1 - r;
-    for (int k = 0; k < 8; ++k) {
-        const double d = (l[k] - u[k]) / (2 * h),
-                     dd = (l[k] + u[k] - 2 * m[k]) / (h * h);
+    for (int k = 0; k < 8; ++k)
+    {
+        const double d = (l[k] - u[k]) / (2 * h), dd = (l[k] + u[k] - 2 * m[k]) / (h * h);
         const double a = 10 * m[k] - 4 * d + 0.5 * dd;
         const double b = -15 * m[k] + 7 * d - dd;
         const double c = 6 * m[k] - 3 * d + 0.5 * dd;
@@ -154,22 +151,26 @@ static void interp_3ob_sk(const Dftb3obPair& p, double r, double out[8],
     }
 }
 
-double rep_3ob(const Dftb3obPair& p, double r_bohr) {
+double rep_3ob(const Dftb3obPair& p, double r_bohr)
+{
     if (r_bohr >= p.rep_cutoff)
         return 0.0;
     // First interval start
     const double r0 = p.rep_int[0];
     if (r_bohr < r0)
         return std::exp(-p.rep_a1 * r_bohr + p.rep_a2) + p.rep_a3;
-    for (int i = 0; i < p.n_rep_int; ++i) {
+    for (int i = 0; i < p.n_rep_int; ++i)
+    {
         const double* iv = p.rep_int + static_cast<std::size_t>(i) * 8;
         const double ra = iv[0];
         const double rb = iv[1];
-        if (r_bohr < rb || std::abs(r_bohr - rb) < 1e-14) {
+        if (r_bohr < rb || std::abs(r_bohr - rb) < 1e-14)
+        {
             const double dr = r_bohr - ra;
             double e = 0;
             double pow = 1.0;
-            for (int k = 0; k < 6; ++k) {
+            for (int k = 0; k < 6; ++k)
+            {
                 e += iv[2 + k] * pow;
                 pow *= dr;
             }
@@ -180,23 +181,27 @@ double rep_3ob(const Dftb3obPair& p, double r_bohr) {
 }
 
 /// dE_rep/dR [Ha/Bohr] of the 3ob repulsive (exp + spline).
-double rep_3ob_dr(const Dftb3obPair& p, double r_bohr) {
+double rep_3ob_dr(const Dftb3obPair& p, double r_bohr)
+{
     if (r_bohr >= p.rep_cutoff)
         return 0.0;
     const double r0 = p.rep_int[0];
     if (r_bohr < r0)
         return -p.rep_a1 * std::exp(-p.rep_a1 * r_bohr + p.rep_a2);
-    for (int i = 0; i < p.n_rep_int; ++i) {
+    for (int i = 0; i < p.n_rep_int; ++i)
+    {
         const double* iv = p.rep_int + static_cast<std::size_t>(i) * 8;
         const double ra = iv[0];
         const double rb = iv[1];
-        if (r_bohr < rb || std::abs(r_bohr - rb) < 1e-14) {
+        if (r_bohr < rb || std::abs(r_bohr - rb) < 1e-14)
+        {
             const double dr = r_bohr - ra;
             // e = c0 + c1 dr + c2 dr^2 + ... + c5 dr^5
             // de/dr = c1 + 2 c2 dr + ... + 5 c5 dr^4
             double de = 0;
             double pow = 1.0;
-            for (int k = 1; k < 6; ++k) {
+            for (int k = 1; k < 6; ++k)
+            {
                 de += static_cast<double>(k) * iv[2 + k] * pow;
                 pow *= dr;
             }
@@ -206,10 +211,9 @@ double rep_3ob_dr(const Dftb3obPair& p, double r_bohr) {
     return 0.0;
 }
 
-void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
-                       int za, int zb, double dx, double dy, double dz,
-                       double r, linalg::RealMatrix& H0, linalg::RealMatrix& S,
-                       int ia0, int ib0) {
+void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb, int za, int zb, double dx, double dy,
+                       double dz, double r, linalg::RealMatrix& H0, linalg::RealMatrix& S, int ia0, int ib0)
+{
     if (r < 1e-12)
         return;
     const double inv_r = 1.0 / r;
@@ -224,7 +228,8 @@ void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
     double Sss = ch[4], Ssp = ch[5], Spps = ch[6], Sppp = ch[7];
     // A_p-B_s uses B_s-A_p with the bond direction reversed.
     double Hps = Hsp, Sps = Ssp;
-    if (ea.n_ao == 4 && za != zb) {
+    if (ea.n_ao == 4 && za != zb)
+    {
         const Dftb3obPair& p_ba = pair_3ob(zb, za);
         double rev[8];
         interp_3ob_sk(p_ba, r, rev);
@@ -240,20 +245,25 @@ void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
     };
 
     set_hs(0, 0, Hss, Sss);
-    if (ea.n_ao >= 1 && eb.n_ao == 4) {
+    if (ea.n_ao >= 1 && eb.n_ao == 4)
+    {
         set_hs(0, 1, l * Hsp, l * Ssp);
         set_hs(0, 2, m * Hsp, m * Ssp);
         set_hs(0, 3, n * Hsp, n * Ssp);
     }
-    if (ea.n_ao == 4 && eb.n_ao >= 1) {
+    if (ea.n_ao == 4 && eb.n_ao >= 1)
+    {
         set_hs(1, 0, -l * Hps, -l * Sps);
         set_hs(2, 0, -m * Hps, -m * Sps);
         set_hs(3, 0, -n * Hps, -n * Sps);
     }
-    if (ea.n_ao == 4 && eb.n_ao == 4) {
+    if (ea.n_ao == 4 && eb.n_ao == 4)
+    {
         const double dir[3] = {l, m, n};
-        for (int a = 0; a < 3; ++a) {
-            for (int b = 0; b < 3; ++b) {
+        for (int a = 0; a < 3; ++a)
+        {
+            for (int b = 0; b < 3; ++b)
+            {
                 const double d_ab = (a == b) ? 1.0 : 0.0;
                 const double hv = dir[a] * dir[b] * (Hpps - Hppp) + d_ab * Hppp;
                 const double sv = dir[a] * dir[b] * (Spps - Sppp) + d_ab * Sppp;
@@ -264,10 +274,9 @@ void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
 }
 
 /// SK block derivatives w.r.t. bond vector R_B − R_A [Bohr] (3ob tables).
-void fill_sk_block_deriv_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
-                             int za, int zb, double dx, double dy, double dz,
-                             double r, linalg::RealMatrix dH0[3],
-                             linalg::RealMatrix dS[3], int ia0, int ib0) {
+void fill_sk_block_deriv_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb, int za, int zb, double dx, double dy,
+                             double dz, double r, linalg::RealMatrix dH0[3], linalg::RealMatrix dS[3], int ia0, int ib0)
+{
     if (r < 1e-12)
         return;
     const double inv_r = 1.0 / r;
@@ -283,7 +292,8 @@ void fill_sk_block_deriv_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
     // A_p-B_s uses B_s-A_p with the bond direction reversed.
     double Hps = Hsp, Sps = Ssp;
     double dHps = dHsp, dSps = dSsp;
-    if (ea.n_ao == 4 && za != zb) {
+    if (ea.n_ao == 4 && za != zb)
+    {
         const Dftb3obPair& p_ba = pair_3ob(zb, za);
         double rev[8], drev[8];
         interp_3ob_sk(p_ba, r, rev, drev);
@@ -298,52 +308,55 @@ void fill_sk_block_deriv_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
         return (dab - dir[alpha] * dir[k]) * inv_r;
     };
 
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < 3; ++k)
+    {
         const double dr_dk = dir[k];
         dH0[k](ia0, ib0) = dHss * dr_dk;
         dS[k](ia0, ib0) = dSss * dr_dk;
 
-        if (ea.n_ao >= 1 && eb.n_ao == 4) {
-            for (int a = 0; a < 3; ++a) {
-                dH0[k](ia0, ib0 + 1 + a) =
-                    ddir(a, k) * Hsp + dir[a] * dHsp * dr_dk;
-                dS[k](ia0, ib0 + 1 + a) =
-                    ddir(a, k) * Ssp + dir[a] * dSsp * dr_dk;
+        if (ea.n_ao >= 1 && eb.n_ao == 4)
+        {
+            for (int a = 0; a < 3; ++a)
+            {
+                dH0[k](ia0, ib0 + 1 + a) = ddir(a, k) * Hsp + dir[a] * dHsp * dr_dk;
+                dS[k](ia0, ib0 + 1 + a) = ddir(a, k) * Ssp + dir[a] * dSsp * dr_dk;
             }
         }
-        if (ea.n_ao == 4 && eb.n_ao >= 1) {
-            for (int a = 0; a < 3; ++a) {
-                dH0[k](ia0 + 1 + a, ib0) =
-                    -(ddir(a, k) * Hps + dir[a] * dHps * dr_dk);
-                dS[k](ia0 + 1 + a, ib0) =
-                    -(ddir(a, k) * Sps + dir[a] * dSps * dr_dk);
+        if (ea.n_ao == 4 && eb.n_ao >= 1)
+        {
+            for (int a = 0; a < 3; ++a)
+            {
+                dH0[k](ia0 + 1 + a, ib0) = -(ddir(a, k) * Hps + dir[a] * dHps * dr_dk);
+                dS[k](ia0 + 1 + a, ib0) = -(ddir(a, k) * Sps + dir[a] * dSps * dr_dk);
             }
         }
-        if (ea.n_ao == 4 && eb.n_ao == 4) {
+        if (ea.n_ao == 4 && eb.n_ao == 4)
+        {
             const double dHsig = dHpps - dHppp;
             const double dSsig = dSpps - dSppp;
             const double Hsig = Hpps - Hppp;
             const double Ssig = Spps - Sppp;
-            for (int a = 0; a < 3; ++a) {
-                for (int b = 0; b < 3; ++b) {
+            for (int a = 0; a < 3; ++a)
+            {
+                for (int b = 0; b < 3; ++b)
+                {
                     const double dab = (a == b) ? 1.0 : 0.0;
-                    dH0[k](ia0 + 1 + a, ib0 + 1 + b) =
-                        (ddir(a, k) * dir[b] + dir[a] * ddir(b, k)) * Hsig
-                        + dir[a] * dir[b] * dHsig * dr_dk + dab * dHppp * dr_dk;
-                    dS[k](ia0 + 1 + a, ib0 + 1 + b) =
-                        (ddir(a, k) * dir[b] + dir[a] * ddir(b, k)) * Ssig
-                        + dir[a] * dir[b] * dSsig * dr_dk + dab * dSppp * dr_dk;
+                    dH0[k](ia0 + 1 + a, ib0 + 1 + b) = (ddir(a, k) * dir[b] + dir[a] * ddir(b, k)) * Hsig +
+                                                       dir[a] * dir[b] * dHsig * dr_dk + dab * dHppp * dr_dk;
+                    dS[k](ia0 + 1 + a, ib0 + 1 + b) = (ddir(a, k) * dir[b] + dir[a] * ddir(b, k)) * Ssig +
+                                                      dir[a] * dir[b] * dSsig * dr_dk + dab * dSppp * dr_dk;
                 }
             }
         }
     }
 }
 
-ForceScratch3ob::ForceScratch3ob(int orbitals, int occupied)
-    : scaled(static_cast<std::size_t>(orbitals) * occupied) {
+ForceScratch3ob::ForceScratch3ob(int orbitals, int occupied) : scaled(static_cast<std::size_t>(orbitals) * occupied)
+{
     const auto m = static_cast<std::size_t>(orbitals);
     W.resize({m, m});
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         dH0[i].resize({4, 4});
         dS[i].resize({4, 4});
     }
@@ -361,23 +374,19 @@ ForceScratch3ob::ForceScratch3ob(int orbitals, int occupied)
 /// exactly — the pair virial below is FD-exact, not an approximation.
 ///
 /// @param vol_a3 Cell volume Ω [Å³]; only read when `stress_voigt` is non-null.
-void analytic_forces_3ob(
-    ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ,
-    const std::vector<const Dftb3obElement*>& el, const std::vector<int>& ao0,
-    const std::vector<int>& Z, const std::vector<double>& x_b,
-    const std::vector<double>& y_b, const std::vector<double>& z_b,
-    const std::vector<double>& dq, const linalg::RealMatrix& C,
-    const linalg::RealVector& eps, AccReal* fx, AccReal* fy, AccReal* fz,
-    bool want_forces, double* stress_voigt /* nullable, length 6 */,
-    double vol_a3, const Dftb3Scc* third, const std::vector<double>& dV,
-    const linalg::RealMatrix& P, Dftb3Lattice* lattice, bool weighted_ready) {
+void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ,
+                         const std::vector<const Dftb3obElement*>& el, const std::vector<int>& ao0,
+                         const std::vector<int>& Z, const std::vector<double>& x_b, const std::vector<double>& y_b,
+                         const std::vector<double>& z_b, const std::vector<double>& dq, const linalg::RealMatrix& C,
+                         const linalg::RealVector& eps, AccReal* fx, AccReal* fy, AccReal* fz, bool want_forces,
+                         double* stress_voigt /* nullable, length 6 */, double vol_a3, const Dftb3Scc* third,
+                         const std::vector<double>& dV, const linalg::RealMatrix& P, Dftb3Lattice* lattice,
+                         bool weighted_ready)
+{
     auto dist = [&](int i, int j, double& dx, double& dy, double& dz) {
-        dx =
-            x_b[static_cast<std::size_t>(j)] - x_b[static_cast<std::size_t>(i)];
-        dy =
-            y_b[static_cast<std::size_t>(j)] - y_b[static_cast<std::size_t>(i)];
-        dz =
-            z_b[static_cast<std::size_t>(j)] - z_b[static_cast<std::size_t>(i)];
+        dx = x_b[static_cast<std::size_t>(j)] - x_b[static_cast<std::size_t>(i)];
+        dy = y_b[static_cast<std::size_t>(j)] - y_b[static_cast<std::size_t>(i)];
+        dz = z_b[static_cast<std::size_t>(j)] - z_b[static_cast<std::size_t>(i)];
         return std::sqrt(dx * dx + dy * dy + dz * dz);
     };
 
@@ -386,8 +395,7 @@ void analytic_forces_3ob(
         weighted_density(C, eps, n_ao, n_occ, 2.0, W, scaled);
 
     // Ha/Bohr → eV/Å: F_eV_A = F_Ha_Bohr * kHa2eV / kBohr2A
-    const double fscale =
-        third ? units::kHartreePerBohrInEvPerAngstrom : kHa2eV / kBohr2A;
+    const double fscale = third ? units::kHartreePerBohrInEvPerAngstrom : kHa2eV / kBohr2A;
 
     // One SK block spans at most 4×4 AOs (s + p). Sizing this scratch by the
     // whole basis and re-zeroing it per pair-image made the force walk
@@ -397,7 +405,8 @@ void analytic_forces_3ob(
     // ∂E/∂ε in Voigt order [Ha] (strain is dimensionless), before −1/Ω.
     double dE_de[6] = {0, 0, 0, 0, 0, 0};
 
-    for (int a = 0; a < n_at; ++a) {
+    for (int a = 0; a < n_at; ++a)
+    {
         const auto& ea = *el[static_cast<std::size_t>(a)];
         const int ia = ao0[static_cast<std::size_t>(a)];
         auto bond = [&](int b, double dx, double dy, double dz, double r) {
@@ -406,19 +415,19 @@ void analytic_forces_3ob(
             const double dir[3] = {dx / r, dy / r, dz / r};
             double dE_dbond[3] = {0, 0, 0}; // ∂E/∂bond [Ha/Bohr]
 
-            if (r <= internal::sk_cutoff_3ob(Z[a], Z[b])) {
-                fill_sk_block_deriv_3ob(ea, eb, Z[static_cast<std::size_t>(a)],
-                                        Z[static_cast<std::size_t>(b)], dx, dy,
+            if (r <= internal::sk_cutoff_3ob(Z[a], Z[b]))
+            {
+                fill_sk_block_deriv_3ob(ea, eb, Z[static_cast<std::size_t>(a)], Z[static_cast<std::size_t>(b)], dx, dy,
                                         dz, r, dH0, dS, 0, 0);
-                const double shift = 0.5
-                                     * (dV[static_cast<std::size_t>(a)]
-                                        + dV[static_cast<std::size_t>(b)]);
+                const double shift = 0.5 * (dV[static_cast<std::size_t>(a)] + dV[static_cast<std::size_t>(b)]);
                 const int na = ea.n_ao;
                 const int nb = eb.n_ao;
-                for (int k = 0; k < 3; ++k) {
+                for (int k = 0; k < 3; ++k)
+                {
                     double acc = 0;
                     for (int i = 0; i < na; ++i)
-                        for (int j = 0; j < nb; ++j) {
+                        for (int j = 0; j < nb; ++j)
+                        {
                             const double p = P(ia + i, ib + j);
                             const double w = W(ia + i, ib + j);
                             const double dh = dH0[k](i, j);
@@ -432,21 +441,19 @@ void analytic_forces_3ob(
             const double charge_gradient =
                 lattice ? 0.
                 : third ? third->pair_energy_distance_derivative(a, b, dq)
-                        : dq[a] * dq[b]
-                              * dftb_gamma::dgamma_dr_au(r, ea.hubbard_u,
-                                                         eb.hubbard_u);
+                        : dq[a] * dq[b] * dftb_gamma::dgamma_dr_au(r, ea.hubbard_u, eb.hubbard_u);
             for (int k = 0; k < 3; ++k)
                 dE_dbond[k] += charge_gradient * dir[k];
 
-            const auto& pr = pair_3ob(Z[static_cast<std::size_t>(a)],
-                                      Z[static_cast<std::size_t>(b)]);
+            const auto& pr = pair_3ob(Z[static_cast<std::size_t>(a)], Z[static_cast<std::size_t>(b)]);
             const double dErep_dr = rep_3ob_dr(pr, r);
             for (int k = 0; k < 3; ++k)
                 dE_dbond[k] += dErep_dr * dir[k];
 
             // F = −∂E/∂R; bond = R_B − R_A ⇒ F_A += ∂E/∂bond, F_B −= ∂E/∂bond
             // after converting Ha/Bohr → eV/Å.
-            if (want_forces && fx && fy && fz) {
+            if (want_forces && fx && fy && fz)
+            {
                 const double fax = dE_dbond[0] * fscale;
                 const double fay = dE_dbond[1] * fscale;
                 const double faz = dE_dbond[2] * fscale;
@@ -458,7 +465,8 @@ void analytic_forces_3ob(
                 fz[b] -= static_cast<AccReal>(faz);
             }
 
-            if (stress_voigt) {
+            if (stress_voigt)
+            {
                 // Pair virial, Voigt order and sign taken from the restricted
                 // MioSketch path: off-diagonals are doubled because the affine
                 // strain is symmetric (ε_αβ = ε_βα = h). [Ha], bond in Bohr.
@@ -471,11 +479,15 @@ void analytic_forces_3ob(
                 dE_de[5] += dE_dbond[1] * R[2] + dE_dbond[2] * R[1]; // yz
             }
         };
-        if (lattice) {
+        if (lattice)
+        {
             for (const auto& image : lattice->bonds(a))
                 bond(image.b, image.x, image.y, image.z, image.r);
-        } else {
-            for (int b = a + 1; b < n_at; ++b) {
+        }
+        else
+        {
+            for (int b = a + 1; b < n_at; ++b)
+            {
                 double dx, dy, dz;
                 const double r = dist(a, b, dx, dy, dz);
                 if (r >= 1e-12)
@@ -485,10 +497,10 @@ void analytic_forces_3ob(
     }
     if (lattice)
         lattice->add_forces(dq, fx, fy, fz);
-    if (stress_voigt) {
+    if (stress_voigt)
+    {
         if (vol_a3 <= 0.0)
-            throw std::runtime_error(
-                "DFTB2(ThreeOb): non-positive box volume for stress");
+            throw std::runtime_error("DFTB2(ThreeOb): non-positive box volume for stress");
         // ∂E/∂ε [Ha] → [eV]; Ω [Å³] ⇒ σ [eV/Å³].
         for (int v = 0; v < 6; ++v)
             stress_voigt[v] = -dE_de[v] * kHa2eV / vol_a3;

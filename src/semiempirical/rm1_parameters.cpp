@@ -14,9 +14,12 @@
 #include "atomiverse/semiempirical/am1_parameters.h"
 #include <stdexcept>
 #include <string>
-namespace ATV {
-namespace semiempirical {
-namespace {
+namespace ATV
+{
+namespace semiempirical
+{
+namespace
+{
 constexpr AM1Parameter kRM1Parameters[] = {
     // H (1)
     {1,
@@ -267,8 +270,10 @@ constexpr AM1Parameter kRM1Parameters[] = {
 };
 } // namespace
 
-const AM1Parameter* rm1_parameter(int z) noexcept {
-    for (const auto& p : kRM1Parameters) {
+const AM1Parameter* rm1_parameter(int z) noexcept
+{
+    for (const auto& p : kRM1Parameters)
+    {
         if (p.atomic_number == z)
             return &p;
     }

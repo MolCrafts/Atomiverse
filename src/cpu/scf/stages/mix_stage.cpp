@@ -13,11 +13,15 @@
 
 #include "atomiverse/cpu/scf/internal/level_shift.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
-void MixStage::launch(const cpu::LaunchContext& ctx) {
+void MixStage::launch(const cpu::LaunchContext& ctx)
+{
     if (!ctx.at(ATV::scf::Phase::mix))
         return;
 
@@ -38,7 +42,8 @@ void MixStage::launch(const cpu::LaunchContext& ctx) {
     // Newton rotation of that C is meaningless (observed: MINAO + SOSCF
     // diverged by ~7 Hartree). One Roothaan diagonalize+density round first
     // synchronizes C with the guess; SOSCF may take over from iteration 1.
-    if (soscf_ && !soscf_active_ && iter_ >= 1) {
+    if (soscf_ && !soscf_active_ && iter_ >= 1)
+    {
         double err_inf = xt::amax(xt::abs(err_alpha_))();
         if (!restricted_)
             err_inf = std::max(err_inf, xt::amax(xt::abs(err_beta_))());
@@ -52,11 +57,13 @@ void MixStage::launch(const cpu::LaunchContext& ctx) {
     // switch tolerance, an EDIIS/ADIIS run permanently hands over to CDIIS
     // (EDIIS/ADIIS stall near convergence — far-field mixers only).
     bool cdiis_now = (mixer_kind_ == MixerKind::CDIIS) || switched_;
-    if (!cdiis_now) {
+    if (!cdiis_now)
+    {
         double err_max = xt::amax(xt::abs(err_alpha_))();
         if (!restricted_)
             err_max = std::max(err_max, xt::amax(xt::abs(err_beta_))());
-        if (err_max < mixer_switch_tol_) {
+        if (err_max < mixer_switch_tol_)
+        {
             switched_ = true;
             cdiis_now = true;
         }
@@ -66,34 +73,46 @@ void MixStage::launch(const cpu::LaunchContext& ctx) {
     // source-correct Gaussian history; EDIIS/ADIIS
     // extrapolate from their own (F, D[, E]) histories and push the
     // UNSHIFTED Fock exactly like CDIIS does.
-    if (use_diis_ && iter_ >= diis_start_iter_) {
-        if (cdiis_now) {
-            if (restricted_) {
+    if (use_diis_ && iter_ >= diis_start_iter_)
+    {
+        if (cdiis_now)
+        {
+            if (restricted_)
+            {
                 F_alpha_ = diis_.step(F_alpha_, err_alpha_);
                 F_beta_ = F_alpha_;
-            } else {
-                auto [Fa_diis, Fb_diis] =
-                    diis_.step(F_alpha_, err_alpha_, F_beta_, err_beta_);
+            }
+            else
+            {
+                auto [Fa_diis, Fb_diis] = diis_.step(F_alpha_, err_alpha_, F_beta_, err_beta_);
                 F_alpha_ = Fa_diis;
                 F_beta_ = Fb_diis;
             }
-        } else if (mixer_kind_ == MixerKind::EDIIS_CDIIS) {
-            if (restricted_) {
+        }
+        else if (mixer_kind_ == MixerKind::EDIIS_CDIIS)
+        {
+            if (restricted_)
+            {
                 F_alpha_ = ediis_.step(F_alpha_, P_alpha_, energy_);
                 F_beta_ = F_alpha_;
-            } else {
-                auto [Fa_e, Fb_e] =
-                    ediis_.step(F_alpha_, P_alpha_, F_beta_, P_beta_, energy_);
+            }
+            else
+            {
+                auto [Fa_e, Fb_e] = ediis_.step(F_alpha_, P_alpha_, F_beta_, P_beta_, energy_);
                 F_alpha_ = Fa_e;
                 F_beta_ = Fb_e;
             }
-        } else { // MixerKind::ADIIS_CDIIS
-            if (restricted_) {
+        }
+        else
+        { // MixerKind::ADIIS_CDIIS
+            if (restricted_)
+            {
                 F_alpha_ = adiis_.step(F_alpha_, P_alpha_);
                 F_beta_ = F_alpha_;
-            } else {
-                auto [Fa_a, Fb_a] =
-                    adiis_.step(F_alpha_, P_alpha_, F_beta_, P_beta_);
+            }
+            else
+            {
+                auto [Fa_a, Fb_a] = adiis_.step(F_alpha_, P_alpha_, F_beta_, P_beta_);
                 F_alpha_ = Fa_a;
                 F_beta_ = Fb_a;
             }
@@ -104,19 +123,21 @@ void MixStage::launch(const cpu::LaunchContext& ctx) {
     // its error and extrapolated the unshifted Fock) and strictly before
     // diagonalization. Restricted D_occ = 0.5*P (occupancy-1 convention);
     // unrestricted P_sigma is already S-idempotent.
-    if (internal::level_shift_active(level_shift_, !restricted_)) {
+    if (internal::level_shift_active(level_shift_, !restricted_))
+    {
         auto shift = [&](RealMatrix& fock, const RealMatrix& density) {
-            internal::apply_level_shift(fock, S_, density, level_shift_,
-                                        !restricted_, &shift_product_,
-                                        shift_output_);
+            internal::apply_level_shift(fock, S_, density, level_shift_, !restricted_, &shift_product_, shift_output_);
             std::swap(fock, shift_output_);
         };
-        if (restricted_) {
+        if (restricted_)
+        {
             for (std::size_t i = 0; i < P_alpha_.size(); ++i)
                 shift_density_.data()[i] = 0.5 * P_alpha_.data()[i];
             shift(F_alpha_, shift_density_);
             F_beta_ = F_alpha_;
-        } else {
+        }
+        else
+        {
             shift(F_alpha_, P_alpha_);
             shift(F_beta_, P_beta_);
         }

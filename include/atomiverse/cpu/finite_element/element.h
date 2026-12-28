@@ -11,16 +11,19 @@
 
 #include "atomiverse/core/vec3.h"
 
-namespace ATV::cpu::fem {
+namespace ATV::cpu::fem
+{
 
 /// @brief A point of a quadrature rule on the reference element.
-struct QuadraturePoint {
+struct QuadraturePoint
+{
     Vec3 at;       ///< reference position
     double weight; ///< the weights add up to the reference volume
 };
 
 /// @brief A node of a flat face and its share of a uniform flux.
-struct FaceNode {
+struct FaceNode
+{
     int node;     ///< index in `Element::nodes`
     double share; ///< the shares of a face add up to one
 };
@@ -30,15 +33,17 @@ using Face = std::vector<FaceNode>;
 
 /// @brief One side of a convex reference element: a point is inside where
 ///        `normal · at + offset >= 0`.
-struct Side {
+struct Side
+{
     Vec3 normal;
     double offset;
 };
 
 /// @brief All that tells one element from another.
-struct ElementTable {
-    int dimension; ///< number of reference coordinates: 1 or 3
-    int order;     ///< degree up to which every polynomial is reproduced
+struct ElementTable
+{
+    int dimension;           ///< number of reference coordinates: 1 or 3
+    int order;               ///< degree up to which every polynomial is reproduced
     std::vector<Vec3> nodes; ///< reference positions; the corners come first
     /// The shape functions span these monomials x^i y^j z^k, one per node.
     std::vector<std::array<int, 3>> monomials;
@@ -61,7 +66,8 @@ struct ElementTable {
 ///     LinearTriangularPrism() : Element(ElementTable{...}) {}
 /// };
 /// @endcode
-class Element {
+class Element
+{
   public:
     /// @throws std::invalid_argument if the monomials do not determine one
     ///         shape function per node, the points or sides are missing, or
@@ -104,20 +110,23 @@ class Element {
 
 /// @brief Two nodes on a line; the gradient is constant. Its measure is a
 ///        length, so a weak form on it carries the cross-section.
-class LinearSegment final : public Element {
+class LinearSegment final : public Element
+{
   public:
     LinearSegment();
 };
 
 /// @brief Four nodes; the gradient is constant.
-class LinearTetrahedron final : public Element {
+class LinearTetrahedron final : public Element
+{
   public:
     LinearTetrahedron();
 };
 
 /// @brief Ten nodes: the corners, then the middles of the edges 01, 12, 02,
 ///        03, 13 and 23 (the order of VTK). The gradient is linear.
-class QuadraticTetrahedron final : public Element {
+class QuadraticTetrahedron final : public Element
+{
   public:
     QuadraticTetrahedron();
 };
@@ -126,7 +135,8 @@ class QuadraticTetrahedron final : public Element {
 ///        order of VTK). Linear along each edge. The shares of a face are
 ///        those of a parallelogram. Too stiff in bending; use
 ///        `QuadraticHexahedron` there.
-class LinearHexahedron final : public Element {
+class LinearHexahedron final : public Element
+{
   public:
     LinearHexahedron();
 };
@@ -135,7 +145,8 @@ class LinearHexahedron final : public Element {
 ///        around the bottom, around the top and up the sides (the order of
 ///        VTK). Quadratic along each edge. The shares of a face are those of a
 ///        parallelogram; its corners have negative ones.
-class QuadraticHexahedron final : public Element {
+class QuadraticHexahedron final : public Element
+{
   public:
     QuadraticHexahedron();
 };
@@ -148,17 +159,14 @@ class QuadraticHexahedron final : public Element {
 ///                 length [m] for a segment.
 /// @return false, without visiting the point, once the element is flat or
 ///         inverted there.
-[[nodiscard]] bool
-integrate(const Element& element, std::span<const Vec3> position,
-          const std::function<void(std::span<const Vec3>, double)>& visit);
+[[nodiscard]] bool integrate(const Element& element, std::span<const Vec3> position,
+                             const std::function<void(std::span<const Vec3>, double)>& visit);
 
 /// @brief Find a point of space in an element placed there.
 /// @param element  The reference element.
 /// @param position Position of each node [m].
 /// @param point    The point [m].
 /// @return Its reference position, or nothing if it is outside the element.
-[[nodiscard]] std::optional<Vec3> locate(const Element& element,
-                                         std::span<const Vec3> position,
-                                         const Vec3& point);
+[[nodiscard]] std::optional<Vec3> locate(const Element& element, std::span<const Vec3> position, const Vec3& point);
 
 } // namespace ATV::cpu::fem

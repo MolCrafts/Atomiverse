@@ -10,7 +10,8 @@
 
 using namespace ATV::cpu::semiempirical::basis_data;
 
-TEST(Gfn0Tables, ElementsCoverHcno) {
+TEST(Gfn0Tables, ElementsCoverHcno)
+{
     EXPECT_EQ(kGfn0NElements, 4u);
     int mask = 0;
     for (std::size_t i = 0; i < kGfn0NElements; ++i)

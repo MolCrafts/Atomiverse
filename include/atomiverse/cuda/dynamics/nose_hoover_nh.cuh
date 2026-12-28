@@ -43,19 +43,21 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV
+{
+namespace cuda
+{
+namespace md
+{
 
 /// @brief CUDA Nosé–Hoover integrator. Same parameters, NPH rule (t0 from
 ///        `T_target` or the starting temperature, kept across runs) and Trotter
 ///        ordering as `cpu::md::NoseHooverNH`.
-class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
+class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider
+{
   public:
     /// @brief Publishes the step to `cuda::md::MD` (timestep protocol).
-    const cuda::TimestepProvider* as_timestep_provider() const override {
-        return this;
-    }
+    const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @return The constructor `dt` [fs].
     double timestep() const override { return dt_; }
     /// @brief Construct the integrator for temperature or pressure coupling.
@@ -69,14 +71,14 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
     /// @param mpchain Number of barostat chain variables.
     /// @param couple_axis Axes whose lengths respond to pressure.
     /// @param T_stop Final temperature of the ramp [run temperature units].
-    NoseHooverNH(double T_target, double tau_T, double P_target, double tau_P,
-                 double dt, double drag = 0.0, int mtchain = 3, int mpchain = 3,
-                 std::array<bool, 3> couple_axis = {true, true, true},
+    NoseHooverNH(double T_target, double tau_T, double P_target, double tau_P, double dt, double drag = 0.0,
+                 int mtchain = 3, int mpchain = 3, std::array<bool, 3> couple_axis = {true, true, true},
                  double T_stop = -1.0);
 
     /// @brief Set the temperature-ramp run span `[nfirst, nlast]`.
     /// @return `*this`, chainable.
-    NoseHooverNH& set_run_span(std::int64_t nfirst, std::int64_t nlast) {
+    NoseHooverNH& set_run_span(std::int64_t nfirst, std::int64_t nlast)
+    {
         nfirst_ = nfirst;
         nlast_ = nlast;
         ++epoch_;
@@ -94,11 +96,10 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
     /// @brief Reference temperature [K]: the live setpoint with a
     ///        thermostat, else the barostat t0 (0 before the first build).
     /// @return Thermostat target or barostat reference temperature [run temperature units].
-    double reference_temperature() const noexcept {
-        return thermostat_ ? T_live_ : t0_;
-    }
+    double reference_temperature() const noexcept { return thermostat_ ? T_live_ : t0_; }
 
-    bool changes_box(int stage) const override {
+    bool changes_box(int stage) const override
+    {
         return barostat_ && stage == slot_of(ATV::md::Phase::initial_integrate);
     }
     std::string name() const override { return "nose_hoover_nh"; }
@@ -113,7 +114,8 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
     /// @brief Write-set: MTK: propagates x and v, and scales the cell.
     /// @brief Reads — consumes `Stress` to drive ε̇ via `update_eps_dot_`.
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::end_of_step, -40)};
@@ -129,8 +131,7 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
     void initialize_forces(const LaunchContext& ctx) override;
     /// @brief Refuse atoms without a usable mass before the upload.
     /// @throws std::invalid_argument naming the first offending atom.
-    void check_frame(const cpu::Frame& frame,
-                     int massless_sites) const override;
+    void check_frame(const cpu::Frame& frame, int massless_sites) const override;
 
     void build(const BuildContext& ctx) override;
     /// @brief Host mirror of the ramped target (`T_target()`).

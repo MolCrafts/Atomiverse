@@ -9,12 +9,17 @@
 #include <limits>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
+namespace internal
+{
 
-struct GVectorList {
+struct GVectorList
+{
     std::vector<Vec3> g;       // G-vectors in Cartesian coords [1/Bohr]
     std::vector<AccReal> ekin; // kinetic energy 0.5*|k+G|^2 [Hartree]
     std::vector<int> h, k, l;  // integer indices: G = h*b0 + k*b1 + l*b2
@@ -31,9 +36,8 @@ struct GVectorList {
     int count() const { return static_cast<int>(g.size()); }
 };
 
-GVectorList
-enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut, const Vec3& k,
-                    int max_points = std::numeric_limits<int>::max());
+GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut, const Vec3& k,
+                                int max_points = std::numeric_limits<int>::max());
 
 } // namespace internal
 } // namespace pw

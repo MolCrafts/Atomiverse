@@ -22,9 +22,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV
+{
+namespace cuda
+{
+namespace md
+{
 
 /// @brief NVT SLLOD with one strain-rate direction and velocity remap. Supply
 /// peculiar velocities on input. After integration the Frame holds laboratory
@@ -34,12 +37,11 @@ namespace md {
 /// Parameters as `cpu::md::NvtSllod`: temperature [K], `Tdamp` [fs],
 /// timestep [fs], engineering rate [1/fs], Voigt direction 0..5
 /// (`x y z yz xz xy`) and the Nosé–Hoover chain length `tchain` (default 1).
-class NvtSllod : public cuda::Integrator, public cuda::TimestepProvider {
+class NvtSllod : public cuda::Integrator, public cuda::TimestepProvider
+{
   public:
     /// @brief Publishes the step to `cuda::md::MD` (timestep protocol).
-    const cuda::TimestepProvider* as_timestep_provider() const override {
-        return this;
-    }
+    const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @return The constructor `dt_fs` [fs].
     double timestep() const override { return dt_; }
     /// @param temperature_K Target temperature [K].
@@ -48,15 +50,15 @@ class NvtSllod : public cuda::Integrator, public cuda::TimestepProvider {
     /// @param rate_per_fs Engineering strain rate [1/fs].
     /// @param direction Voigt index 0..5: x y z yz xz xy.
     /// @param tchain Nosé–Hoover chain length (>= 1).
-    NvtSllod(double temperature_K, double tau_fs, double dt_fs,
-             double rate_per_fs, int direction, int tchain = 1);
+    NvtSllod(double temperature_K, double tau_fs, double dt_fs, double rate_per_fs, int direction, int tchain = 1);
     ~NvtSllod() override;
     NvtSllod(NvtSllod&&) noexcept;
     NvtSllod& operator=(NvtSllod&&) noexcept;
 
-    bool changes_box(int stage) const override {
-        return stage == slot_of(ATV::md::Phase::end_of_step)
-               || (can_flip_ && stage == slot_of(ATV::md::Phase::pre_exchange));
+    bool changes_box(int stage) const override
+    {
+        return stage == slot_of(ATV::md::Phase::end_of_step) ||
+               (can_flip_ && stage == slot_of(ATV::md::Phase::pre_exchange));
     }
     /// @brief A shear direction (yz, xz, xy) writes a tilt factor, so the
     ///        plan must dispatch general-cell kernels from the first step.
@@ -65,24 +67,21 @@ class NvtSllod : public cuda::Integrator, public cuda::TimestepProvider {
     std::string name() const override { return "nvt_sllod"; }
     Role role() const override { return 0; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
-        return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
-                ATV::make_binding(ATV::md::Phase::pre_exchange, 0),
-                ATV::make_binding(ATV::md::Phase::final_integrate, 0),
-                ATV::make_binding(ATV::md::Phase::end_of_step, 0)};
+    std::vector<DefaultBinding> default_bindings() const override
+    {
+        return {
+            ATV::make_binding(ATV::md::Phase::initial_integrate, 0), ATV::make_binding(ATV::md::Phase::pre_exchange, 0),
+            ATV::make_binding(ATV::md::Phase::final_integrate, 0), ATV::make_binding(ATV::md::Phase::end_of_step, 0)};
     }
 
     /// @brief Kernels read the device step; the first-step kick and
     ///        measurement are host state folded into the graph epoch.
     bool graph_capturable() const override { return true; }
-    std::uint64_t graph_epoch() const override {
-        return (kicked_ ? 1u : 0u) | (measured_ ? 2u : 0u);
-    }
+    std::uint64_t graph_epoch() const override { return (kicked_ ? 1u : 0u) | (measured_ ? 2u : 0u); }
 
     /// @brief Refuse atoms without a usable mass before the upload.
     /// @throws std::invalid_argument naming the first offending atom.
-    void check_frame(const cpu::Frame& frame,
-                     int massless_sites) const override;
+    void check_frame(const cpu::Frame& frame, int massless_sites) const override;
 
     void build(const BuildContext& ctx) override;
     /// @brief Host strain clock and edge-positivity check (no device work).

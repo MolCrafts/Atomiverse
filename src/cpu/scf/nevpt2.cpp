@@ -17,24 +17,21 @@
 #include "atomiverse/cpu/scf/internal/nevpt2_contractions.h"
 #include "atomiverse/cpu/scf/internal/nevpt2_pack.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
-NEVPT2Result nevpt2_energy(CasscfCycle& cycle) {
+NEVPT2Result nevpt2_energy(CasscfCycle& cycle)
+{
     const auto& ints = cycle.ints;
     const int ncas = cycle.ncas;
-    const double correction = internal::nevpt2_correction(
-        cycle.h_mo, cycle.first, cycle.ci.ground, cycle.ncore, ncas, ints.V_nuc,
-        cycle.C, !cycle.packed_eri.empty());
-    return {cycle.e_cas + correction,
-            correction,
-            cycle.e_cas,
-            ncas,
-            cycle.nelecas,
-            cycle.ncore,
-            cycle.n_mo - cycle.ncore - ncas,
-            true};
+    const double correction = internal::nevpt2_correction(cycle.h_mo, cycle.first, cycle.ci.ground, cycle.ncore, ncas,
+                                                          ints.V_nuc, cycle.C, !cycle.packed_eri.empty());
+    return {cycle.e_cas + correction,        correction, cycle.e_cas, ncas, cycle.nelecas, cycle.ncore,
+            cycle.n_mo - cycle.ncore - ncas, true};
 }
 
 } // namespace scf

@@ -16,9 +16,12 @@
 #include "atomiverse/cpu/scf/gradient_result.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Mean-field method plus a continuum solvent.
 ///
@@ -27,7 +30,8 @@ namespace scf {
 /// method, not `eps = 0` on `MeanFieldMethod`.
 /// @tparam Method Concrete mean-field type (`RHF`, `UHF`, `RKS`, `UKS`, …).
 template <typename Method>
-class WithSolvent {
+class WithSolvent
+{
   public:
     /// @brief The mean-field method. Configure basis, charge, and tolerance
     ///        here. Do not call `mf.calc_energy` if the solvent must be active —
@@ -49,15 +53,16 @@ class WithSolvent {
     /// @param model Solvent model.
     /// @param eps Dielectric constant ε (dimensionless); `eps > 0` turns the
     ///        reaction field on.
-    WithSolvent(Method method, SolventModel model, double eps)
-        : mf(std::move(method)), model(model), eps(eps) {
+    WithSolvent(Method method, SolventModel model, double eps) : mf(std::move(method)), model(model), eps(eps)
+    {
         bind_();
     }
 
     /// @brief SCF with the reaction field in the Fock build.
     /// @param frame Geometry [Å]. Energy [eV] written to `kEnergy`.
     /// @param guess Optional density guess.
-    void calc_energy(Frame& frame, const SCFInitialGuess* guess = nullptr) {
+    void calc_energy(Frame& frame, const SCFInitialGuess* guess = nullptr)
+    {
         bind_();
         mf.calc_energy(frame, guess);
     }
@@ -65,8 +70,8 @@ class WithSolvent {
     /// @brief Const-geometry SCF. Does not write Frame meta.
     /// @param frame Geometry [Å], left untouched.
     /// @param guess Optional density guess.
-    void calc_energy(const Frame& frame,
-                     const SCFInitialGuess* guess = nullptr) {
+    void calc_energy(const Frame& frame, const SCFInitialGuess* guess = nullptr)
+    {
         bind_();
         mf.calc_energy(frame, guess);
     }
@@ -75,8 +80,8 @@ class WithSolvent {
     /// @param frame Geometry. Forces and energy written on the frame.
     /// @param guess Optional density guess.
     /// @return Forces and total free energy.
-    GradientResult calc_forces(Frame& frame,
-                               const SCFInitialGuess* guess = nullptr) {
+    GradientResult calc_forces(Frame& frame, const SCFInitialGuess* guess = nullptr)
+    {
         bind_();
         return mf.calc_forces(frame, guess);
     }
@@ -86,7 +91,8 @@ class WithSolvent {
     double e_solvent() const { return mf.e_solvent_; }
 
   private:
-    void bind_() {
+    void bind_()
+    {
         mf.solvent_eps_ = eps;
         mf.solvent_radii_scale_ = radii_scale;
         mf.solvent_x_ = x;

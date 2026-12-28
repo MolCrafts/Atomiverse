@@ -9,36 +9,40 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "result_units.h"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 
-namespace semiempirical::internal {
+namespace semiempirical::internal
+{
 
-double energy_per_ev(const Frame& frame) {
+double energy_per_ev(const Frame& frame)
+{
     if (!units::has_frame_units(frame))
         return 1;
-    const auto run = units::PhysicalUnits::from_style(
-        units::frame_profile(frame), units::reduced_reference(frame));
+    const auto run = units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame));
     const auto native = units::PhysicalUnits::from_style("electronic");
     return units::convert(1., native.energy(), run.energy());
 }
 
-double pressure_per_ev_a3(const Frame& frame) {
+double pressure_per_ev_a3(const Frame& frame)
+{
     if (!units::has_frame_units(frame))
         return 1;
-    const auto run = units::PhysicalUnits::from_style(
-        units::frame_profile(frame), units::reduced_reference(frame));
+    const auto run = units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame));
     const auto native = units::PhysicalUnits::from_style("electronic");
     return units::convert(1., native.pressure(), run.pressure());
 }
 
 } // namespace semiempirical::internal
 
-void Semiempirical::clear_results_() {
+void Semiempirical::clear_results_()
+{
     energy_scale_ = std::numeric_limits<double>::quiet_NaN();
     charges_.clear();
 }
 
-void Semiempirical::accept_results_(const Frame& frame) {
+void Semiempirical::accept_results_(const Frame& frame)
+{
     energy_scale_ = semiempirical::internal::energy_per_ev(frame);
 }
 
@@ -46,7 +50,8 @@ void Semiempirical::calc_energy(Frame& frame) { evaluate_alone_(frame, false); }
 
 void Semiempirical::calc_forces(Frame& frame) { evaluate_alone_(frame, true); }
 
-void Semiempirical::evaluate_alone_(Frame& frame, bool forces) {
+void Semiempirical::evaluate_alone_(Frame& frame, bool forces)
+{
     // launch() accumulates, and an SCC can fail after a partial write.
     clear_results_();
     Frame work = frame;
@@ -60,14 +65,20 @@ void Semiempirical::evaluate_alone_(Frame& frame, bool forces) {
     Context context;
     context.exec.forces_requested = forces;
     context.exec.stress_requested = false;
-    try {
+    try
+    {
         build({context, work});
         launch({context, work, 0, 0, forces, false});
-    } catch (...) {
+    }
+    catch (...)
+    {
         // Report the evaluation failure even if the teardown also fails.
-        try {
+        try
+        {
             destroy({context, work});
-        } catch (...) {
+        }
+        catch (...)
+        {
         }
         throw;
     }
@@ -75,12 +86,10 @@ void Semiempirical::evaluate_alone_(Frame& frame, bool forces) {
 
     frame.meta.get(kEnergy) = work.meta.get(kEnergy);
     frame.meta.get(kEnergyElectronic) = work.meta.get(kEnergyElectronic);
-    std::copy_n(work.span(kAtom_charge).data(), frame.nlocal(),
-                frame.span(kAtom_charge).data());
+    std::copy_n(work.span(kAtom_charge).data(), frame.nlocal(), frame.span(kAtom_charge).data());
     if (forces)
         for (auto key : columns)
-            std::copy_n(work.span(key).data(), frame.nlocal(),
-                        frame.span(key).data());
+            std::copy_n(work.span(key).data(), frame.nlocal(), frame.span(key).data());
 }
 
 } // namespace ATV::cpu

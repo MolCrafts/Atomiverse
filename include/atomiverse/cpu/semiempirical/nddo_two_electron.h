@@ -7,11 +7,15 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
 
-struct NDDOTwoCenterIntegralBlock {
+struct NDDOTwoCenterIntegralBlock
+{
     int atom_i = -1;
     int atom_j = -1;
     int n_pairs_i = 0;
@@ -31,12 +35,8 @@ struct NDDOTwoCenterIntegralBlock {
 /// — resolution belongs at the launch boundary). Callers hoist
 /// `frame.span(kAtom_x)` etc. once per build.
 /// @param out Caller-owned s/p block, overwritten in its active region.
-void build_two_center_integral_block(const NDDOSystem& system,
-                                     const StorageReal* sp_x,
-                                     const StorageReal* sp_y,
-                                     const StorageReal* sp_z, int atom_i,
-                                     int atom_j,
-                                     NDDOTwoCenterIntegralBlock& out);
+void build_two_center_integral_block(const NDDOSystem& system, const StorageReal* sp_x, const StorageReal* sp_y,
+                                     const StorageReal* sp_z, int atom_i, int atom_j, NDDOTwoCenterIntegralBlock& out);
 
 } // namespace semiempirical
 } // namespace cpu

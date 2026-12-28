@@ -30,29 +30,30 @@
 using namespace ATV;
 using atv_test::montecarlo::initialize_polymer;
 
-namespace {
-struct CandidateEnergy : cpu::Potential {
+namespace
+{
+struct CandidateEnergy : cpu::Potential
+{
     std::string name() const override { return "cbmc_candidate_energy"; }
     int calls = 0;
     bool fail = false;
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         ++calls;
         EXPECT_TRUE(ctx.runtime.exec.trial_evaluation);
         EXPECT_GE(ctx.runtime.mc.proposal->patch().capacity(), 1);
         EXPECT_FALSE(ctx.forces_requested);
         if (fail)
             throw std::runtime_error("candidate score failed");
-        ctx.frame.meta.get(kEnergy) +=
-            (polymer_point(ctx.frame, 1) - polymer_point(ctx.frame, 0))
-                .norm_squared();
+        ctx.frame.meta.get(kEnergy) += (polymer_point(ctx.frame, 1) - polymer_point(ctx.frame, 0)).norm_squared();
     }
 };
 } // namespace
 
-TEST(TorsionMove, LaunchPreservesCrossBoundaryBondLengthsAndRollsBack) {
+TEST(TorsionMove, LaunchPreservesCrossBoundaryBondLengthsAndRollsBack)
+{
     cpu::Frame frame(4);
-    initialize_polymer(
-        frame, {{28, 15, 15}, {29.5, 15, 15}, {0.5, 16, 15}, {1.5, 16, 16}});
+    initialize_polymer(frame, {{28, 15, 15}, {29.5, 15, 15}, {0.5, 16, 15}, {1.5, 16, 16}});
     const cpu::Frame before = frame;
     cpu::Context context;
     std::mt19937_64 rng(1232);
@@ -74,40 +75,32 @@ TEST(TorsionMove, LaunchPreservesCrossBoundaryBondLengthsAndRollsBack) {
     for (int i = 1; i < 4; ++i)
         EXPECT_NEAR(length(frame, i), length(before_coords, i), 1e-5);
     txn.rollback(frame);
-    for (int i = 0; i < frame.nlocal(); ++i) {
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
         EXPECT_EQ(frame.span(kAtom_z)[i], before.span(kAtom_z)[i]);
         for (int d = 0; d < 3; ++d)
-            EXPECT_EQ(frame.span(kAtom_image)(i, d),
-                      before.span(kAtom_image)(i, d));
+            EXPECT_EQ(frame.span(kAtom_image)(i, d), before.span(kAtom_image)(i, d));
     }
 }
 
-TEST(PolymerClosureMove, ConstructorRejectsWrongPathLengths) {
-    struct CustomClosure : cpu::mc::PolymerClosureMove {
-        CustomClosure(std::vector<TagInt> path, bool parallel)
-            : PolymerClosureMove({path}, 0.2, parallel, true) {}
+TEST(PolymerClosureMove, ConstructorRejectsWrongPathLengths)
+{
+    struct CustomClosure : cpu::mc::PolymerClosureMove
+    {
+        CustomClosure(std::vector<TagInt> path, bool parallel) : PolymerClosureMove({path}, 0.2, parallel, true) {}
     };
 
-    EXPECT_THROW(CustomClosure({11, 12, 13, 14, 15, 16, 17, 18, 19}, false),
-                 std::invalid_argument);
-    EXPECT_THROW(CustomClosure({11, 12, 13, 14, 15, 16, 17}, false),
-                 std::invalid_argument);
-    EXPECT_THROW(CustomClosure({11, 12, 13, 14, 15, 16, 17}, true),
-                 std::invalid_argument);
-    EXPECT_THROW(CustomClosure({11, 12, 13, 14, 15}, true),
-                 std::invalid_argument);
+    EXPECT_THROW(CustomClosure({11, 12, 13, 14, 15, 16, 17, 18, 19}, false), std::invalid_argument);
+    EXPECT_THROW(CustomClosure({11, 12, 13, 14, 15, 16, 17}, false), std::invalid_argument);
+    EXPECT_THROW(CustomClosure({11, 12, 13, 14, 15, 16, 17}, true), std::invalid_argument);
+    EXPECT_THROW(CustomClosure({11, 12, 13, 14, 15}, true), std::invalid_argument);
 }
 
-TEST(ConRotMove, LaunchClosesAnchorsAndPreservesBondsAndAngles) {
+TEST(ConRotMove, LaunchClosesAnchorsAndPreservesBondsAndAngles)
+{
     cpu::Frame frame(8);
-    initialize_polymer(frame, {{3, 6, 10},
-                               {4, 6, 10},
-                               {5, 7, 10},
-                               {6, 7, 12},
-                               {7, 9, 13},
-                               {8, 9, 12},
-                               {9, 9, 13},
-                               {10, 8, 12}});
+    initialize_polymer(
+        frame, {{3, 6, 10}, {4, 6, 10}, {5, 7, 10}, {6, 7, 12}, {7, 9, 13}, {8, 9, 12}, {9, 9, 13}, {10, 8, 12}});
     auto before = frame;
     cpu::Context context;
     std::mt19937_64 rng(973);
@@ -119,35 +112,27 @@ TEST(ConRotMove, LaunchClosesAnchorsAndPreservesBondsAndAngles) {
     move.launch(launch);
     ASSERT_EQ(txn.size(), 4u);
     EXPECT_TRUE(std::isfinite(txn.require_log_proposal_ratio()));
-    EXPECT_GT((polymer_point(frame, 2) - polymer_point(before, 2)).norm(),
-              1e-6);
+    EXPECT_GT((polymer_point(frame, 2) - polymer_point(before, 2)).norm(), 1e-6);
     for (const int i : {0, 1, 6, 7})
-        EXPECT_DOUBLE_EQ(
-            (polymer_point(frame, i) - polymer_point(before, i)).norm(), 0);
-    for (int i = 1; i < frame.nlocal(); ++i) {
+        EXPECT_DOUBLE_EQ((polymer_point(frame, i) - polymer_point(before, i)).norm(), 0);
+    for (int i = 1; i < frame.nlocal(); ++i)
+    {
         const auto b = polymer_point(frame, i) - polymer_point(frame, i - 1);
         const auto b0 = polymer_point(before, i) - polymer_point(before, i - 1);
         EXPECT_NEAR(b.norm(), b0.norm(), 1e-5);
-        if (i + 1 < frame.nlocal()) {
-            const auto next =
-                polymer_point(frame, i + 1) - polymer_point(frame, i);
-            const auto next0 =
-                polymer_point(before, i + 1) - polymer_point(before, i);
-            EXPECT_NEAR(b.normalized().dot(next.normalized()),
-                        b0.normalized().dot(next0.normalized()), 1e-5);
+        if (i + 1 < frame.nlocal())
+        {
+            const auto next = polymer_point(frame, i + 1) - polymer_point(frame, i);
+            const auto next0 = polymer_point(before, i + 1) - polymer_point(before, i);
+            EXPECT_NEAR(b.normalized().dot(next.normalized()), b0.normalized().dot(next0.normalized()), 1e-5);
         }
     }
 }
 
-TEST(ParallelRotationMove, LaunchTranslatesOutgoingChainRigidly) {
+TEST(ParallelRotationMove, LaunchTranslatesOutgoingChainRigidly)
+{
     cpu::Frame frame(7);
-    initialize_polymer(frame, {{3, 6, 10},
-                               {4, 6, 10},
-                               {5, 7, 10},
-                               {6, 7, 12},
-                               {7, 9, 13},
-                               {8, 9, 12},
-                               {9, 9, 13}});
+    initialize_polymer(frame, {{3, 6, 10}, {4, 6, 10}, {5, 7, 10}, {6, 7, 12}, {7, 9, 13}, {8, 9, 12}, {9, 9, 13}});
     auto before = frame;
     cpu::Context context;
     std::mt19937_64 rng(973);
@@ -160,16 +145,17 @@ TEST(ParallelRotationMove, LaunchTranslatesOutgoingChainRigidly) {
     ASSERT_EQ(txn.size(), 5u);
     const auto shift = polymer_point(frame, 3) - polymer_point(before, 3);
     EXPECT_GT(shift.norm(), 1e-6);
-    for (int i = 4; i < frame.nlocal(); ++i) {
+    for (int i = 4; i < frame.nlocal(); ++i)
+    {
         const auto delta = polymer_point(frame, i) - polymer_point(before, i);
         EXPECT_NEAR((delta - shift).norm(), 0, 1e-5);
     }
 }
 
-TEST(ExtendedCBMCMove, LaunchReplaysEnergyAndRollsBackFailedCandidate) {
+TEST(ExtendedCBMCMove, LaunchReplaysEnergyAndRollsBackFailedCandidate)
+{
     cpu::Frame frame(4);
-    initialize_polymer(frame,
-                       {{7, 12, 12}, {8, 12, 12}, {9, 12, 12}, {8, 13, 12}});
+    initialize_polymer(frame, {{7, 12, 12}, {8, 12, 12}, {9, 12, 12}, {8, 13, 12}});
     frame.span(kAtom_num_bond)[2] = 0;
     frame.add_bond(12, 14, 0);
     frame.build_special_list();
@@ -193,19 +179,14 @@ TEST(ExtendedCBMCMove, LaunchReplaysEnergyAndRollsBackFailedCandidate) {
     EXPECT_EQ(mc.run(frame, 1), 1);
     EXPECT_GE(energy.calls,
               9); // bootstrap, failed score, two trial pools, final score
-    const auto energy_ref =
-        (polymer_point(frame, 1) - polymer_point(frame, 0)).norm_squared();
+    const auto energy_ref = (polymer_point(frame, 1) - polymer_point(frame, 0)).norm_squared();
     EXPECT_NEAR(mc.current_energy(), energy_ref, 1e-10);
 }
 
-TEST(GeneralizedReptationMove, LaunchRestoresBondAndExclusionListsOnRollback) {
+TEST(GeneralizedReptationMove, LaunchRestoresBondAndExclusionListsOnRollback)
+{
     cpu::Frame frame(6);
-    initialize_polymer(frame, {{3, 6, 10},
-                               {4, 6, 10},
-                               {5, 6, 10},
-                               {6, 9, 12},
-                               {7, 9, 12},
-                               {8, 9, 12}});
+    initialize_polymer(frame, {{3, 6, 10}, {4, 6, 10}, {5, 6, 10}, {6, 9, 12}, {7, 9, 12}, {8, 9, 12}});
     // Split the chain after row 2. Its bond to row 3 is stored on row 2.
     frame.span(kAtom_num_bond)[2] = 0;
     frame.build_special_list();
@@ -226,29 +207,26 @@ TEST(GeneralizedReptationMove, LaunchRestoresBondAndExclusionListsOnRollback) {
     EXPECT_TRUE(std::isfinite(txn.require_log_proposal_ratio()));
 
     const auto nspecial = frame.span(kAtom_nspecial);
-    EXPECT_EQ(
-        std::accumulate(frame.span(kAtom_num_bond).data(),
-                        frame.span(kAtom_num_bond).data() + frame.nlocal(), 0),
-        4);
+    EXPECT_EQ(std::accumulate(frame.span(kAtom_num_bond).data(), frame.span(kAtom_num_bond).data() + frame.nlocal(), 0),
+              4);
     int endpoints = 0;
     for (int i = 0; i < frame.nlocal(); ++i)
         endpoints += (nspecial(i, 0) == 1);
     EXPECT_EQ(endpoints, 4);
 
     txn.rollback(frame);
-    for (int i = 0; i < frame.nlocal(); ++i) {
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
         EXPECT_EQ(frame.span(kAtom_x)[i], before.span(kAtom_x)[i]);
-        EXPECT_EQ(frame.span(kAtom_num_bond)[i],
-                  before.span(kAtom_num_bond)[i]);
-        EXPECT_EQ(frame.span(kAtom_bond_atom)(i, 0),
-                  before.span(kAtom_bond_atom)(i, 0));
+        EXPECT_EQ(frame.span(kAtom_num_bond)[i], before.span(kAtom_num_bond)[i]);
+        EXPECT_EQ(frame.span(kAtom_bond_atom)(i, 0), before.span(kAtom_bond_atom)(i, 0));
         for (int col = 0; col < 3; ++col)
-            EXPECT_EQ(frame.span(kAtom_nspecial)(i, col),
-                      before.span(kAtom_nspecial)(i, col));
+            EXPECT_EQ(frame.span(kAtom_nspecial)(i, col), before.span(kAtom_nspecial)(i, col));
     }
 }
 
-TEST(ReptationMove, LaunchLogProposalRatioAccountsForBothEndpointDensities) {
+TEST(ReptationMove, LaunchLogProposalRatioAccountsForBothEndpointDensities)
+{
     cpu::Frame frame(4);
     initialize_polymer(frame, {{6, 6, 10}, {7, 6, 10}, {8, 6, 10}, {9, 6, 10}});
     cpu::Context context;
@@ -263,20 +241,20 @@ TEST(ReptationMove, LaunchLogProposalRatioAccountsForBothEndpointDensities) {
     ASSERT_EQ(txn.size(), 4u);
     double sum_squared = 0;
     for (int i = 1; i < 4; ++i)
-        sum_squared += (polymer_point(frame, i) - polymer_point(frame, i - 1))
-                           .norm_squared();
-    EXPECT_NEAR(txn.require_log_proposal_ratio(),
-                (sum_squared - 3.0) / (2 * sigma * sigma), 1e-5);
+        sum_squared += (polymer_point(frame, i) - polymer_point(frame, i - 1)).norm_squared();
+    EXPECT_NEAR(txn.require_log_proposal_ratio(), (sum_squared - 3.0) / (2 * sigma * sigma), 1e-5);
 }
 
-TEST(AtomIdentityExchangeMove, BuildIndexesAllOwnedTags) {
+TEST(AtomIdentityExchangeMove, BuildIndexesAllOwnedTags)
+{
     cpu::Context context;
     cpu::mc::AtomIdentityExchangeMove move({{17, 83}});
     cpu::Component& component = move;
     cpu::Frame frame(2);
     frame.span(kAtom_tag)[0] = 17;
     frame.span(kAtom_tag)[1] = 83;
-    for (int count : {0, 1, 2}) {
+    for (int count : {0, 1, 2})
+    {
         frame.clear_tag_index();
         frame.rebuild_tag_index(0, count);
         component.build({context, frame});
@@ -286,8 +264,8 @@ TEST(AtomIdentityExchangeMove, BuildIndexesAllOwnedTags) {
     }
 }
 
-TEST(AtomIdentityExchangeMove,
-     BuildRejectsDuplicateOrMissingTagsDespiteStaleIndex) {
+TEST(AtomIdentityExchangeMove, BuildRejectsDuplicateOrMissingTagsDespiteStaleIndex)
+{
     cpu::Context context;
     cpu::mc::AtomIdentityExchangeMove move({{17, 83}});
     cpu::Component& component = move;
@@ -301,7 +279,8 @@ TEST(AtomIdentityExchangeMove,
     EXPECT_THROW(component.build({context, frame}), std::invalid_argument);
 }
 
-TEST(AtomIdentityExchangeMove, LaunchIsInvolutionAtFixedComposition) {
+TEST(AtomIdentityExchangeMove, LaunchIsInvolutionAtFixedComposition)
+{
     cpu::Context context;
     std::mt19937_64 rng(33);
     cpu::mc::Transaction txn;
@@ -309,7 +288,8 @@ TEST(AtomIdentityExchangeMove, LaunchIsInvolutionAtFixedComposition) {
     context.mc.proposal = &txn;
     cpu::mc::AtomIdentityExchangeMove move({{17, 83}});
     cpu::Frame frame(6);
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         frame.span(kAtom_tag)[i] = 17 + 33 * i;
         frame.span(kAtom_mass)[i] = 1 + i;
         frame.span(kAtom_charge)[i] = 1 - i;
@@ -321,29 +301,30 @@ TEST(AtomIdentityExchangeMove, LaunchIsInvolutionAtFixedComposition) {
     }
     frame.rebuild_tag_index(0, 6);
     cpu::LaunchContext launch{context, frame, 0, 0};
-    for (bool bonded : {false, true}) {
-        if (bonded) {
+    for (bool bonded : {false, true})
+    {
+        if (bonded)
+        {
             frame.add_bond(17, 50, 1);
             frame.add_bond(50, 83, 1);
             frame.add_angle(116, 149, 182, 0);
         }
         const cpu::Frame before = frame;
         auto check = [&](bool swapped) {
-            for (int i = 0; i < 6; ++i) {
+            for (int i = 0; i < 6; ++i)
+            {
                 const int source = swapped && i < 3 ? 2 - i : i;
                 EXPECT_EQ(frame.span(kAtom_x)[i], before.span(kAtom_x)[source]);
                 EXPECT_EQ(frame.span(kAtom_y)[i], before.span(kAtom_y)[source]);
                 EXPECT_EQ(frame.span(kAtom_z)[i], before.span(kAtom_z)[source]);
                 for (int d = 0; d < 3; ++d)
-                    EXPECT_EQ(frame.span(kAtom_image)(i, d),
-                              before.span(kAtom_image)(source, d));
+                    EXPECT_EQ(frame.span(kAtom_image)(i, d), before.span(kAtom_image)(source, d));
                 EXPECT_EQ(frame.span(kAtom_tag)[i], before.span(kAtom_tag)[i]);
-                EXPECT_EQ(frame.span(kAtom_mass)[i],
-                          before.span(kAtom_mass)[i]);
-                EXPECT_EQ(frame.span(kAtom_charge)[i],
-                          before.span(kAtom_charge)[i]);
+                EXPECT_EQ(frame.span(kAtom_mass)[i], before.span(kAtom_mass)[i]);
+                EXPECT_EQ(frame.span(kAtom_charge)[i], before.span(kAtom_charge)[i]);
             }
-            if (bonded) {
+            if (bonded)
+            {
                 EXPECT_EQ(frame.span(kAtom_bond_atom)(0, 0), 50);
                 EXPECT_EQ(frame.span(kAtom_bond_atom)(1, 0), 83);
             }
@@ -361,7 +342,8 @@ TEST(AtomIdentityExchangeMove, LaunchIsInvolutionAtFixedComposition) {
     }
 }
 
-TEST(AtomIdentityExchangeMove, LaunchRejectsInvalidSitesBeforeTouchingRows) {
+TEST(AtomIdentityExchangeMove, LaunchRejectsInvalidSitesBeforeTouchingRows)
+{
     cpu::Context context;
     std::mt19937_64 rng(33);
     cpu::mc::Transaction txn;
@@ -369,7 +351,8 @@ TEST(AtomIdentityExchangeMove, LaunchRejectsInvalidSitesBeforeTouchingRows) {
     context.mc.proposal = &txn;
     cpu::mc::AtomIdentityExchangeMove move({{11, 13}});
     cpu::Frame base(5);
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 5; ++i)
+    {
         base.span(kAtom_tag)[i] = 11 + i;
         base.span(kAtom_x)[i] = 2 * i;
         base.span(kAtom_image)(i, 1) = i;
@@ -379,7 +362,8 @@ TEST(AtomIdentityExchangeMove, LaunchRejectsInvalidSitesBeforeTouchingRows) {
         cpu::LaunchContext launch{context, frame, 0, 0};
         EXPECT_THROW(move.launch(launch), std::invalid_argument);
         EXPECT_EQ(txn.size(), 0u);
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < 5; ++i)
+        {
             EXPECT_EQ(frame.span(kAtom_x)[i], 2 * i);
             EXPECT_EQ(frame.span(kAtom_image)(i, 1), i);
         }
@@ -417,59 +401,60 @@ TEST(AtomIdentityExchangeMove, LaunchRejectsInvalidSitesBeforeTouchingRows) {
     EXPECT_EQ(txn.size(), 0u);
 }
 
-TEST(CBMCMove, ConstructorRejectsDuplicateTags) {
-    EXPECT_THROW(cpu::mc::CBMCMove({{11, 12, 11}}, 1, 1, 0),
-                 std::invalid_argument);
+TEST(CBMCMove, ConstructorRejectsDuplicateTags)
+{
+    EXPECT_THROW(cpu::mc::CBMCMove({{11, 12, 11}}, 1, 1, 0), std::invalid_argument);
 }
 
-TEST(CBMCMove, LaunchScoresOnlyMovingCoordinatesAndRestoresImages) {
+TEST(CBMCMove, LaunchScoresOnlyMovingCoordinatesAndRestoresImages)
+{
     cpu::mc::CBMCMove terminal({{11, 12, 13}}, 3, 0.5, 1);
     atv_test::montecarlo::check_cbmc_coordinates(terminal, 12);
     cpu::mc::CBMCMove unbiased({{11, 12, 13}}, 1, 0.5, 0);
     atv_test::montecarlo::check_cbmc_coordinates(unbiased, 0);
 }
 
-TEST(ExtendedCBMCMove, LaunchScoresOnlyMovingCoordinatesAndRestoresImages) {
+TEST(ExtendedCBMCMove, LaunchScoresOnlyMovingCoordinatesAndRestoresImages)
+{
     cpu::mc::ExtendedCBMCMove bridge({{11, 12, 13, 14}}, 3, 0.5, 1);
     atv_test::montecarlo::check_cbmc_coordinates(bridge, 12);
 }
 
-TEST(CBMCMove, LaunchTranslatesOnlySinglyAttachedTrees) {
+TEST(CBMCMove, LaunchTranslatesOnlySinglyAttachedTrees)
+{
     atv_test::montecarlo::check_cbmc_trees<cpu::mc::CBMCMove>(false);
 }
 
-TEST(ExtendedCBMCMove, LaunchTranslatesOnlySinglyAttachedTrees) {
+TEST(ExtendedCBMCMove, LaunchTranslatesOnlySinglyAttachedTrees)
+{
     atv_test::montecarlo::check_cbmc_trees<cpu::mc::ExtendedCBMCMove>(true);
 }
 
-TEST(CBMCMove, LaunchRejectsForksChordsAndDuplicateEdges) {
+TEST(CBMCMove, LaunchRejectsForksChordsAndDuplicateEdges)
+{
     atv_test::montecarlo::check_cbmc_invalid_edges<cpu::mc::CBMCMove>();
 }
 
-TEST(ExtendedCBMCMove, LaunchRejectsForksChordsAndDuplicateEdges) {
+TEST(ExtendedCBMCMove, LaunchRejectsForksChordsAndDuplicateEdges)
+{
     atv_test::montecarlo::check_cbmc_invalid_edges<cpu::mc::ExtendedCBMCMove>();
 }
 
-TEST(ConRotMove, LaunchWeightsBothLocalRoots) {
-    check_closure<cpu::mc::ConRotMove, 8>(false);
-}
-TEST(ParallelRotationMove, LaunchWeightsBothLocalRoots) {
-    check_closure<cpu::mc::ParallelRotationMove, 6>(false);
-}
-TEST(ConRotMove, LaunchIncludesUnequalRootCountsInBothDirections) {
+TEST(ConRotMove, LaunchWeightsBothLocalRoots) { check_closure<cpu::mc::ConRotMove, 8>(false); }
+TEST(ParallelRotationMove, LaunchWeightsBothLocalRoots) { check_closure<cpu::mc::ParallelRotationMove, 6>(false); }
+TEST(ConRotMove, LaunchIncludesUnequalRootCountsInBothDirections)
+{
     check_closure<cpu::mc::ConRotMove, 8>(false, true);
 }
-TEST(ParallelRotationMove, LaunchSamplesBothDirectionsWithRigidTail) {
+TEST(ParallelRotationMove, LaunchSamplesBothDirectionsWithRigidTail)
+{
     check_closure<cpu::mc::ParallelRotationMove, 6>(false, true);
 }
-TEST(ConRotMove, LaunchRejectsSingularPlanarChain) {
-    check_closure<cpu::mc::ConRotMove, 8>(true);
-}
-TEST(ParallelRotationMove, LaunchRejectsSingularPlanarChain) {
-    check_closure<cpu::mc::ParallelRotationMove, 6>(true);
-}
+TEST(ConRotMove, LaunchRejectsSingularPlanarChain) { check_closure<cpu::mc::ConRotMove, 8>(true); }
+TEST(ParallelRotationMove, LaunchRejectsSingularPlanarChain) { check_closure<cpu::mc::ParallelRotationMove, 6>(true); }
 
-TEST(GeneralizedReptationMove, BuildRejectsRingsAndInvalidBendingTopology) {
+TEST(GeneralizedReptationMove, BuildRejectsRingsAndInvalidBendingTopology)
+{
     atv_test::montecarlo::MoverHarness h(4);
     auto& f = h.frame;
     initialize_polymer(f, {{1, 2, 3}, {2, 2, 3}, {3, 3, 3}, {4, 3, 3}});
@@ -503,8 +488,8 @@ TEST(GeneralizedReptationMove, BuildRejectsRingsAndInvalidBendingTopology) {
     EXPECT_THROW(build(), std::invalid_argument);
 }
 
-TEST(GeneralizedReptationMove,
-     LaunchTransfersBendingCenterAndRestoresTouchedRows) {
+TEST(GeneralizedReptationMove, LaunchTransfersBendingCenterAndRestoresTouchedRows)
+{
     atv_test::montecarlo::MoverHarness h(10);
     auto& f = h.frame;
     initialize_polymer(f, {{29, 1, 1},
@@ -526,13 +511,13 @@ TEST(GeneralizedReptationMove,
     bool dimer = false;
     bool positive = false, negative = false;
     auto terminal_length2 = [](cpu::Frame& frame, int row) {
-        const int neighbor = frame.meta.get(cpu::kTagIndex)
-                                 .at(frame.span(kAtom_special)(row, 0));
+        const int neighbor = frame.meta.get(cpu::kTagIndex).at(frame.span(kAtom_special)(row, 0));
         auto delta = polymer_point(frame, row) - polymer_point(frame, neighbor);
         frame.box.min_image(delta.x(), delta.y(), delta.z());
         return delta.norm_squared();
     };
-    for (int trial = 0; trial < 160; ++trial) {
+    for (int trial = 0; trial < 160; ++trial)
+    {
         auto before = f;
         h.txn.clear();
         move.launch(h.launch());
@@ -541,28 +526,25 @@ TEST(GeneralizedReptationMove,
         ++transfers;
         ASSERT_LE(h.txn.size(), 7u);
         const int donor = h.txn.touched(0);
-        const double log_ratio =
-            0.5
-            * (terminal_length2(f, donor) - terminal_length2(before, donor));
+        const double log_ratio = 0.5 * (terminal_length2(f, donor) - terminal_length2(before, donor));
         EXPECT_NEAR(h.txn.require_log_proposal_ratio(), log_ratio, 1e-12);
         positive |= log_ratio > 0;
         negative |= log_ratio < 0;
         auto rebuilt = f;
         rebuilt.build_special_list();
-        for (int i = 0; i < 10; ++i) {
+        for (int i = 0; i < 10; ++i)
+        {
             for (int j = 0; j < 3; ++j)
-                ASSERT_EQ(f.span(kAtom_nspecial)(i, j),
-                          rebuilt.span(kAtom_nspecial)(i, j));
+                ASSERT_EQ(f.span(kAtom_nspecial)(i, j), rebuilt.span(kAtom_nspecial)(i, j));
             for (int j = 0; j < rebuilt.span(kAtom_nspecial)(i, 2); ++j)
-                EXPECT_EQ(f.span(kAtom_special)(i, j),
-                          rebuilt.span(kAtom_special)(i, j));
+                EXPECT_EQ(f.span(kAtom_special)(i, j), rebuilt.span(kAtom_special)(i, j));
             dimer |= f.span(kAtom_nspecial)(i, 2) == 1;
             const bool center = f.span(kAtom_nspecial)(i, 0) == 2;
             ASSERT_EQ(f.span(kAtom_num_angle)[i], center);
-            if (center) {
+            if (center)
+            {
                 EXPECT_EQ(f.span(kAtom_angle_type)(i, 0), 3);
-                auto a = f.span(kAtom_angle_atom)(i, 0),
-                     b = f.span(kAtom_angle_atom)(i, 1);
+                auto a = f.span(kAtom_angle_atom)(i, 0), b = f.span(kAtom_angle_atom)(i, 1);
                 EXPECT_EQ(std::min(a, b), f.span(kAtom_special)(i, 0));
                 EXPECT_EQ(std::max(a, b), f.span(kAtom_special)(i, 1));
             }
@@ -570,32 +552,25 @@ TEST(GeneralizedReptationMove,
         if (transfers % 2)
             continue;
         h.txn.rollback(f);
-        for (int i = 0; i < 10; ++i) {
+        for (int i = 0; i < 10; ++i)
+        {
             EXPECT_EQ(f.span(kAtom_tag)[i], before.span(kAtom_tag)[i]);
-            EXPECT_EQ(
-                (polymer_point(f, i) - polymer_point(before, i)).norm_squared(),
-                0);
-            EXPECT_EQ(f.span(kAtom_num_bond)[i],
-                      before.span(kAtom_num_bond)[i]);
-            EXPECT_EQ(f.span(kAtom_num_angle)[i],
-                      before.span(kAtom_num_angle)[i]);
-            EXPECT_EQ(f.span(kAtom_angle_type)(i, 0),
-                      before.span(kAtom_angle_type)(i, 0));
-            for (int j = 0; j < 2; ++j) {
-                EXPECT_EQ(f.span(kAtom_angle_atom)(i, j),
-                          before.span(kAtom_angle_atom)(i, j));
-                EXPECT_EQ(f.span(kAtom_bond_atom)(i, j),
-                          before.span(kAtom_bond_atom)(i, j));
+            EXPECT_EQ((polymer_point(f, i) - polymer_point(before, i)).norm_squared(), 0);
+            EXPECT_EQ(f.span(kAtom_num_bond)[i], before.span(kAtom_num_bond)[i]);
+            EXPECT_EQ(f.span(kAtom_num_angle)[i], before.span(kAtom_num_angle)[i]);
+            EXPECT_EQ(f.span(kAtom_angle_type)(i, 0), before.span(kAtom_angle_type)(i, 0));
+            for (int j = 0; j < 2; ++j)
+            {
+                EXPECT_EQ(f.span(kAtom_angle_atom)(i, j), before.span(kAtom_angle_atom)(i, j));
+                EXPECT_EQ(f.span(kAtom_bond_atom)(i, j), before.span(kAtom_bond_atom)(i, j));
             }
-            for (int j = 0; j < 3; ++j) {
-                EXPECT_EQ(f.span(kAtom_image)(i, j),
-                          before.span(kAtom_image)(i, j));
-                EXPECT_EQ(f.span(kAtom_nspecial)(i, j),
-                          before.span(kAtom_nspecial)(i, j));
+            for (int j = 0; j < 3; ++j)
+            {
+                EXPECT_EQ(f.span(kAtom_image)(i, j), before.span(kAtom_image)(i, j));
+                EXPECT_EQ(f.span(kAtom_nspecial)(i, j), before.span(kAtom_nspecial)(i, j));
             }
             for (int j = 0; j < 6; ++j)
-                EXPECT_EQ(f.span(kAtom_special)(i, j),
-                          before.span(kAtom_special)(i, j));
+                EXPECT_EQ(f.span(kAtom_special)(i, j), before.span(kAtom_special)(i, j));
         }
     }
     EXPECT_GT(transfers, 10);

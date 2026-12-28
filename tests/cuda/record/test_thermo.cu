@@ -20,17 +20,17 @@
 using namespace ATV;
 using namespace atv_test::record;
 
-namespace {
+namespace
+{
 
 /// @brief Thermo `step pe ke` rows of a run over the chunks `runs`.
-std::vector<std::vector<double>>
-thermo_rows(int every, const std::vector<int>& runs, const std::string& path) {
+std::vector<std::vector<double>> thermo_rows(int every, const std::vector<int>& runs, const std::string& path)
+{
     {
         cpu::Frame frame = make_frame();
         cuda::md::MD sim;
         mount_cuda_lj(sim);
-        sim.on(md::Phase::end_of_step)
-            .add(cuda::Thermo{every, {"step", "pe", "ke"}, path}, +20);
+        sim.on(md::Phase::end_of_step).add(cuda::Thermo{every, {"step", "pe", "ke"}, path}, +20);
         sim.build();
         for (int n : runs)
             sim.run(frame, n);
@@ -40,9 +40,10 @@ thermo_rows(int every, const std::vector<int>& runs, const std::string& path) {
 
 /// @brief Each row is the state after `row[0]` steps (8 significant
 ///        digits printed).
-void expect_rows_are_oracle_states(
-    const std::vector<std::vector<double>>& rows) {
-    for (const auto& r : rows) {
+void expect_rows_are_oracle_states(const std::vector<std::vector<double>>& rows)
+{
+    for (const auto& r : rows)
+    {
         ASSERT_EQ(r.size(), 3u);
         SCOPED_TRACE("step " + std::to_string(r[0]));
         const cpu::Frame ref = cuda_state_after(static_cast<int>(r[0]));
@@ -52,7 +53,8 @@ void expect_rows_are_oracle_states(
     }
 }
 
-std::vector<long long> steps_of(const std::vector<std::vector<double>>& rows) {
+std::vector<long long> steps_of(const std::vector<std::vector<double>>& rows)
+{
     std::vector<long long> steps;
     for (const auto& r : rows)
         steps.push_back(static_cast<long long>(r[0]));
@@ -61,10 +63,12 @@ std::vector<long long> steps_of(const std::vector<std::vector<double>>& rows) {
 
 } // namespace
 
-TEST(Thermo, ConsumeUsesUnitsCapturedAtBuild) {
+TEST(Thermo, ConsumeUsesUnitsCapturedAtBuild)
+{
     // Drive the consumer deterministically after the producer has entered a
     // fixed-convention electronic solver, as an async worker is allowed to do.
-    struct Consumer : cuda::Thermo {
+    struct Consumer : cuda::Thermo
+    {
         using cuda::Thermo::consume;
         using cuda::Thermo::on_build;
         using cuda::Thermo::on_destroy;
@@ -96,7 +100,8 @@ TEST(Thermo, ConsumeUsesUnitsCapturedAtBuild) {
 }
 
 // A fresh 6-step run at every 2 prints steps 0, 2, 4, 6.
-TEST(Thermo, ConsumePrintsStatesAfterZeroThroughNSteps) {
+TEST(Thermo, ConsumePrintsStatesAfterZeroThroughNSteps)
+{
     const std::string path = fresh_tmp("atv_cuda_thermo_fresh.dat");
     const auto rows = thermo_rows(2, {6}, path);
     EXPECT_EQ(steps_of(rows), (std::vector<long long>{0, 2, 4, 6}));
@@ -106,7 +111,8 @@ TEST(Thermo, ConsumePrintsStatesAfterZeroThroughNSteps) {
 
 // The last step of a run is printed off cadence (LAMMPS `next_thermo =
 // MIN(next_thermo, update->laststep)`).
-TEST(Thermo, SamplesFinalStepPrintsLastStepOffCadence) {
+TEST(Thermo, SamplesFinalStepPrintsLastStepOffCadence)
+{
     const std::string path = fresh_tmp("atv_cuda_thermo_last.dat");
     const auto rows = thermo_rows(2, {5}, path);
     EXPECT_EQ(steps_of(rows), (std::vector<long long>{0, 2, 4, 5}));
@@ -116,7 +122,8 @@ TEST(Thermo, SamplesFinalStepPrintsLastStepOffCadence) {
 
 // Every run opens with the current state (LAMMPS `Output::setup` runs
 // `thermo->compute(0)` on every run), so step 4 opens the second run too.
-TEST(Thermo, SetupOutputOpensContinuedRunWithCurrentState) {
+TEST(Thermo, SetupOutputOpensContinuedRunWithCurrentState)
+{
     const std::string path = fresh_tmp("atv_cuda_thermo_continued.dat");
     const auto rows = thermo_rows(2, {4, 4}, path);
     EXPECT_EQ(steps_of(rows), (std::vector<long long>{0, 2, 4, 4, 6, 8}));
@@ -126,7 +133,8 @@ TEST(Thermo, SetupOutputOpensContinuedRunWithCurrentState) {
 
 // LAMMPS `thermo 0`: the first and the last step of every run only — the
 // cadence never fires; the setup line and the reported final step do.
-TEST(Thermo, FrequencyZeroPrintsOnlyFirstAndLastStep) {
+TEST(Thermo, FrequencyZeroPrintsOnlyFirstAndLastStep)
+{
     const std::string path = fresh_tmp("atv_cuda_thermo_zero.dat");
     auto rows = thermo_rows(0, {6}, path);
     EXPECT_EQ(steps_of(rows), (std::vector<long long>{0, 6}));

@@ -23,11 +23,14 @@
 #include "atomiverse/cuda/component/curvature_protocol.cuh"
 #include "atomiverse/cuda/component/observer.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief One configurational-temperature evaluation.
-struct ConfigurationalSample {
+struct ConfigurationalSample
+{
     double force_sq = 0.0;    ///< \(N = \sum_i |F_i|^2\) [eV²/Å²]
     double laplacian = 0.0;   ///< \(D = \sum_i \nabla_i^2 U\) [eV/Å²]
     double temperature = 0.0; ///< \(T_{C1} = N/(k_B D)\) [K]
@@ -39,7 +42,8 @@ struct ConfigurationalSample {
 /// `evaluate()` only enqueues kernels: the interaction force into `u`, every
 /// source's \(H u\), Laplacian and Laplacian gradient, and the reduction of
 /// \(N\) and \(D\) into `sums()`.
-class CurvatureAssembly {
+class CurvatureAssembly
+{
   public:
     CurvatureAssembly() = default;
     CurvatureAssembly(const CurvatureAssembly&) = delete;
@@ -49,8 +53,7 @@ class CurvatureAssembly {
     ~CurvatureAssembly();
 
     /// @brief The run's force terms (`CurvatureConsumer::set_curvature_terms`).
-    void set_terms(std::vector<CurvatureSource*> sources,
-                   std::vector<const ExternalDrive*> drives);
+    void set_terms(std::vector<CurvatureSource*> sources, std::vector<const ExternalDrive*> drives);
 
     /// @brief Allocate the rows for the frame capacity.
     /// @throws std::runtime_error without a `CurvatureSource`, or with
@@ -84,25 +87,25 @@ class CurvatureAssembly {
 /// The averaged temperature is the ratio of the averaged sums,
 /// \(\langle N\rangle / (k_B \langle D\rangle)\). Values are read back from
 /// the device when `run()` returns (iron law 10).
-class ConfigurationalTemperature : public Observer, public CurvatureConsumer {
+class ConfigurationalTemperature : public Observer, public CurvatureConsumer
+{
   public:
     /// @param every Sampling stride in steps (>= 1).
     explicit ConfigurationalTemperature(int every = 1);
     ~ConfigurationalTemperature() override;
     ConfigurationalTemperature(ConfigurationalTemperature&&) noexcept;
-    ConfigurationalTemperature&
-    operator=(ConfigurationalTemperature&&) noexcept;
+    ConfigurationalTemperature& operator=(ConfigurationalTemperature&&) noexcept;
 
     std::string name() const override { return "configurational_temperature"; }
     int frequency() const override { return every_; }
     bool graph_capturable() const override { return true; }
     std::uint64_t graph_epoch() const override { return assembly_.epoch(); }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, 200)};
     }
     CurvatureConsumer* as_curvature_consumer() override { return this; }
-    void set_curvature_terms(std::vector<CurvatureSource*> sources,
-                             std::vector<const ExternalDrive*> drives) override;
+    void set_curvature_terms(std::vector<CurvatureSource*> sources, std::vector<const ExternalDrive*> drives) override;
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
     /// @brief Start of a run: a new average (the CPU observer's rule).

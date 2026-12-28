@@ -5,11 +5,13 @@
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 
 /// @brief Single-type Lennard-Jones evaluated at signed distance r − delta.
 /// Excludes r >= cutoff + delta. Coincident sites and r = delta are singular.
-class PairLJExpand final : public Potential, public NeighborConsumer {
+class PairLJExpand final : public Potential, public NeighborConsumer
+{
   public:
     /// @brief Construct an expanded (radially shifted) LJ interaction in run
     ///        units.
@@ -19,8 +21,7 @@ class PairLJExpand final : public Potential, public NeighborConsumer {
     /// @param cutoff Positive nominal cutoff [length].
     /// @param energy_shift Subtract ordinary LJ at cutoff + delta. This can
     /// leave an energy discontinuity for nonzero delta.
-    PairLJExpand(double epsilon, double sigma, double delta, double cutoff,
-                 bool energy_shift = true);
+    PairLJExpand(double epsilon, double sigma, double delta, double cutoff, bool energy_shift = true);
 
     /// @brief Identify this interaction.
     /// @return The pair style name.
@@ -36,9 +37,7 @@ class PairLJExpand final : public Potential, public NeighborConsumer {
 
     /// @brief Assign this force to the pair level of rRESPA.
     /// @return Pair force term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::pair;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
 
     /// @brief Reserve pair scratch and reset the row partition.
     /// @param ctx Build context containing frame capacity.

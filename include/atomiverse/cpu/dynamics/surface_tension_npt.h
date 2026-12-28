@@ -5,9 +5,12 @@
 
 #include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Semi-isotropic MTK NPT with constant surface tension \(\gamma\).
 ///
@@ -29,7 +32,8 @@ namespace md {
 ///
 /// @see NoseHooverNH::set_couple_xy, NoseHooverNH::set_surface_tension
 /// @see Martyna, Tobias, Klein, J. Chem. Phys. 101, 4177 (1994)
-class SurfaceTensionNPT : public NoseHooverNH {
+class SurfaceTensionNPT : public NoseHooverNH
+{
   public:
     /// @brief Construct an NPγT integrator (parameters assigned immediately).
     /// @param T_target   Target temperature [K].
@@ -43,12 +47,11 @@ class SurfaceTensionNPT : public NoseHooverNH {
     /// @param drag Optional NHC drag; 0 disables.
     /// @param mtchain    Atom NHC length (default 3).
     /// @param mpchain    Barostat NHC length (default 3).
-    SurfaceTensionNPT(double T_target, double tau_T, double P_normal,
-                      double gamma, double tau_P, double dt, int n_surfaces = 2,
-                      double drag = 0.0, int mtchain = 3, int mpchain = 3)
-        : NoseHooverNH(T_target, tau_T, P_normal, tau_P, dt, drag, mtchain,
-                       mpchain, /*couple_axis=*/{true, true, true},
-                       /*T_stop=*/-1.0) {
+    SurfaceTensionNPT(double T_target, double tau_T, double P_normal, double gamma, double tau_P, double dt,
+                      int n_surfaces = 2, double drag = 0.0, int mtchain = 3, int mpchain = 3)
+        : NoseHooverNH(T_target, tau_T, P_normal, tau_P, dt, drag, mtchain, mpchain, /*couple_axis=*/{true, true, true},
+                       /*T_stop=*/-1.0)
+    {
         set_surface_tension(gamma, n_surfaces);
     }
 

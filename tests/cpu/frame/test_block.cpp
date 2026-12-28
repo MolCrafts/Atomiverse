@@ -14,31 +14,30 @@
 
 using namespace ATV;
 
-TEST(Block, InsertRejectsCollisions) {
+TEST(Block, InsertRejectsCollisions)
+{
     cpu::Frame frame(2);
-    const cpu::ColumnSpec scalar{
-        ColDType::Storage, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId};
+    const cpu::ColumnSpec scalar{ColDType::Storage, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId};
     EXPECT_THROW(frame.block("atoms").insert("x", scalar), cpu::column_error);
     frame.block("atoms").insert("rho", scalar);
     EXPECT_THROW(frame.block("atoms").insert("rho", scalar), cpu::column_error);
-    EXPECT_THROW(
-        frame.block("atoms").insert(
-            "bad", cpu::ColumnSpec{ColDType::Storage, 0, ColGroup::Core, 0,
-                                   kColNone, kDynamicFieldId}),
-        std::invalid_argument);
+    EXPECT_THROW(frame.block("atoms").insert(
+                     "bad", cpu::ColumnSpec{ColDType::Storage, 0, ColGroup::Core, 0, kColNone, kDynamicFieldId}),
+                 std::invalid_argument);
 }
 
-TEST(Block, InsertInvalidatesOutstandingSpans) {
+TEST(Block, InsertInvalidatesOutstandingSpans)
+{
     cpu::Frame frame(3);
     auto x = frame.span(kAtom_x);
-    frame.block("atoms").insert(
-        "rho", cpu::ColumnSpec{ColDType::Storage, 1, ColGroup::Core, 0,
-                               kColNone, kDynamicFieldId});
+    frame.block("atoms").insert("rho",
+                                cpu::ColumnSpec{ColDType::Storage, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     EXPECT_TRUE(x.stale());
     EXPECT_THROW(static_cast<void>(x.data()), cpu::stale_handle_error);
 }
 
-TEST(Block, UnsetLastsUntilSomeoneMayWriteTheColumn) {
+TEST(Block, UnsetLastsUntilSomeoneMayWriteTheColumn)
+{
     cpu::Frame frame(2);
     auto& atoms = frame.block("atoms");
     EXPECT_FALSE(atoms.unset("charge"));
@@ -55,6 +54,5 @@ TEST(Block, UnsetLastsUntilSomeoneMayWriteTheColumn) {
     EXPECT_TRUE(atoms.unset("mass"));
     EXPECT_TRUE(copy.block("atoms").unset("charge"));
     EXPECT_THROW(atoms.mark_unset("no_such_column"), std::exception);
-    EXPECT_THROW(static_cast<void>(atoms.unset("no_such_column")),
-                 std::exception);
+    EXPECT_THROW(static_cast<void>(atoms.unset("no_such_column")), std::exception);
 }

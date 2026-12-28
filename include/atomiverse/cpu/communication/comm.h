@@ -14,8 +14,10 @@
 ///     DOI 10.1016/j.cpc.2021.108171
 #pragma once
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 struct LaunchContext;
 
@@ -38,7 +40,8 @@ using Packer = ForwardPacker;
 /// Owned by `communication::DomainRuntime` and published non-owning as
 /// `ctx.md.comm`. Users never construct a concrete communicator. The
 /// constructor of `CommBrick` is private.
-class Comm {
+class Comm
+{
   public:
     virtual ~Comm() = default;
 

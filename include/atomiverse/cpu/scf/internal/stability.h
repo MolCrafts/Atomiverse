@@ -13,19 +13,23 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief Lowest-root solver of the (A + B) channel blocks of a borrowed
 ///        OrbitalHessian. Construction is wiring only; each query solves.
-class StabilityAnalysis {
+class StabilityAnalysis
+{
   public:
     /// @brief Bind the kernel whose (A + B) channels are analyzed.
     /// @param hessian Orbital Hessian kernel (borrowed; must outlive this).
-    explicit StabilityAnalysis(const OrbitalHessian& hessian)
-        : hessian_(hessian) {}
+    explicit StabilityAnalysis(const OrbitalHessian& hessian) : hessian_(hessian) {}
 
     /// @brief Rotation-space size at or below which `lowest` uses the dense
     ///        eigensolve; above it, the matrix-free Davidson path
@@ -54,7 +58,8 @@ class StabilityAnalysis {
     double lowest_davidson(Channel ch) const;
 
     /// Eigenpair of one solve: value [Hartree] + unit-norm vector.
-    struct Root {
+    struct Root
+    {
         double value = 0.0;
         RealVector vector;
     };
@@ -74,7 +79,8 @@ class StabilityAnalysis {
 class ExactJK;
 
 /// Real RHF A+B action without an AO tensor or MO quarter transforms.
-class StabilityResponse {
+class StabilityResponse
+{
   public:
     /// Borrow the J/K engine and extract the integer-occupied and virtual MOs.
     StabilityResponse(const SlaterDeterminant& det, const ExactJK& jk);

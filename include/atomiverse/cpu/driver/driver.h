@@ -94,8 +94,10 @@
 #include "atomiverse/cpu/driver/outcome_policy.h"
 #include "atomiverse/cpu/record/thermo.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Phase traits for each workflow's phase enum.
 ///
@@ -110,28 +112,32 @@ struct PhaseTraits;
 /// dedicated `neighbor` phase; the other workflows have no separate phase, so
 /// it folds into `eval_phase` just before the force evaluators (order -10).
 template <>
-struct PhaseTraits<ATV::md::Phase> {
+struct PhaseTraits<ATV::md::Phase>
+{
     static constexpr auto eval_phase = ATV::md::Phase::force;
     static constexpr auto neighbor_phase = ATV::md::Phase::neighbor;
     static constexpr auto end_phase = ATV::md::Phase::end_of_step;
 };
 
 template <>
-struct PhaseTraits<ATV::minimizer::Phase> {
+struct PhaseTraits<ATV::minimizer::Phase>
+{
     static constexpr auto eval_phase = ATV::minimizer::Phase::force;
     static constexpr auto neighbor_phase = ATV::minimizer::Phase::force;
     static constexpr auto end_phase = ATV::minimizer::Phase::end_of_step;
 };
 
 template <>
-struct PhaseTraits<ATV::evaluate::Phase> {
+struct PhaseTraits<ATV::evaluate::Phase>
+{
     static constexpr auto eval_phase = ATV::evaluate::Phase::evaluate;
     static constexpr auto neighbor_phase = ATV::evaluate::Phase::evaluate;
     static constexpr auto end_phase = ATV::evaluate::Phase::finalize;
 };
 
 template <>
-struct PhaseTraits<ATV::vib::Phase> {
+struct PhaseTraits<ATV::vib::Phase>
+{
     static constexpr auto eval_phase = ATV::vib::Phase::force;
     static constexpr auto neighbor_phase = ATV::vib::Phase::force;
     static constexpr auto end_phase = ATV::vib::Phase::end_of_step;
@@ -143,7 +149,8 @@ struct PhaseTraits<ATV::vib::Phase> {
 /// `energy` just ahead of the evaluator (order -10, before ZeroEnergy at -999
 /// runs first and the evaluator at 0 last).
 template <>
-struct PhaseTraits<ATV::sampling::Phase> {
+struct PhaseTraits<ATV::sampling::Phase>
+{
     static constexpr auto eval_phase = ATV::sampling::Phase::energy;
     static constexpr auto neighbor_phase = ATV::sampling::Phase::energy;
     static constexpr auto end_phase = ATV::sampling::Phase::end_of_step;
@@ -155,7 +162,8 @@ struct PhaseTraits<ATV::sampling::Phase> {
 /// inherited from Driver do not instantiate — the whole reason the
 /// specialization exists as a separate step from adding the enum.
 template <>
-struct PhaseTraits<ATV::path::Phase> {
+struct PhaseTraits<ATV::path::Phase>
+{
     static constexpr auto eval_phase = ATV::path::Phase::force;
     static constexpr auto neighbor_phase = ATV::path::Phase::force;
     static constexpr auto end_phase = ATV::path::Phase::end_of_step;
@@ -169,7 +177,8 @@ struct PhaseTraits<ATV::path::Phase> {
 /// categorical setters inherited from Driver do not instantiate — the whole
 /// reason the specialization exists as a separate step from adding the enum.
 template <>
-struct PhaseTraits<ATV::scf::Phase> {
+struct PhaseTraits<ATV::scf::Phase>
+{
     static constexpr auto eval_phase = ATV::scf::Phase::fock;
     static constexpr auto neighbor_phase = ATV::scf::Phase::fock;
     static constexpr auto end_phase = ATV::scf::Phase::check;
@@ -178,7 +187,8 @@ struct PhaseTraits<ATV::scf::Phase> {
 /// GPW (`cpu::gpw::GpwDft : Driver<gpw::Phase>`): KS build is the energy slot;
 /// no neighbor list; end-of-iteration is `check` (convergence Criterion).
 template <>
-struct PhaseTraits<ATV::gpw::Phase> {
+struct PhaseTraits<ATV::gpw::Phase>
+{
     static constexpr auto eval_phase = ATV::gpw::Phase::ks_build;
     static constexpr auto neighbor_phase = ATV::gpw::Phase::ks_build;
     static constexpr auto end_phase = ATV::gpw::Phase::check;
@@ -187,7 +197,8 @@ struct PhaseTraits<ATV::gpw::Phase> {
 /// PW (`cpu::pw::PW : Driver<pw::Phase>`): Veff is the energy slot; no
 /// neighbor list; end-of-iteration is `check` (density residual Criterion).
 template <>
-struct PhaseTraits<ATV::pw::Phase> {
+struct PhaseTraits<ATV::pw::Phase>
+{
     static constexpr auto eval_phase = ATV::pw::Phase::veff;
     static constexpr auto neighbor_phase = ATV::pw::Phase::veff;
     static constexpr auto end_phase = ATV::pw::Phase::check;
@@ -196,7 +207,8 @@ struct PhaseTraits<ATV::pw::Phase> {
 /// NDDO (`AM1` / `RM1 : Driver<nddo::Phase>`): the rebuilt Fock is the
 /// energy slot; no neighbor list; end-of-iteration is `check`.
 template <>
-struct PhaseTraits<ATV::nddo::Phase> {
+struct PhaseTraits<ATV::nddo::Phase>
+{
     static constexpr auto eval_phase = ATV::nddo::Phase::fock;
     static constexpr auto neighbor_phase = ATV::nddo::Phase::fock;
     static constexpr auto end_phase = ATV::nddo::Phase::check;
@@ -205,7 +217,8 @@ struct PhaseTraits<ATV::nddo::Phase> {
 /// SCC (`SccDriver : Driver<scc::Phase>`): the Hamiltonian shift is the
 /// energy slot; no neighbor list; end-of-iteration is `check`.
 template <>
-struct PhaseTraits<ATV::scc::Phase> {
+struct PhaseTraits<ATV::scc::Phase>
+{
     static constexpr auto eval_phase = ATV::scc::Phase::shift;
     static constexpr auto neighbor_phase = ATV::scc::Phase::shift;
     static constexpr auto end_phase = ATV::scc::Phase::check;
@@ -215,7 +228,8 @@ struct PhaseTraits<ATV::scc::Phase> {
 /// `Driver<cc::Phase>`): the correlation energy is published at `energy`;
 /// there is no neighbor list; the amplitude residual is judged at `check`.
 template <>
-struct PhaseTraits<ATV::cc::Phase> {
+struct PhaseTraits<ATV::cc::Phase>
+{
     static constexpr auto eval_phase = ATV::cc::Phase::energy;
     static constexpr auto neighbor_phase = ATV::cc::Phase::energy;
     static constexpr auto end_phase = ATV::cc::Phase::check;
@@ -225,7 +239,8 @@ struct PhaseTraits<ATV::cc::Phase> {
 /// is the energy slot; there is no neighbor list; the orbital-gradient
 /// residual is judged at `check`.
 template <>
-struct PhaseTraits<ATV::mc::Phase> {
+struct PhaseTraits<ATV::mc::Phase>
+{
     static constexpr auto eval_phase = ATV::mc::Phase::casci;
     static constexpr auto neighbor_phase = ATV::mc::Phase::casci;
     static constexpr auto end_phase = ATV::mc::Phase::check;
@@ -233,32 +248,32 @@ struct PhaseTraits<ATV::mc::Phase> {
 
 /// @brief CPU-backend loop node — the one class every CPU preset derives from.
 template <typename PhaseEnum>
-class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
-               public cpu::DriverNode {
+class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::DriverNode
+{
   public:
     using Base = ATV::Driver<PhaseEnum, cpu::device_tag>;
     using Traits = PhaseTraits<PhaseEnum>;
 
-    bool supports_input_changes(InputChange changes) const override {
+    bool supports_input_changes(InputChange changes) const override
+    {
         for (const auto* component : this->plan_.components())
             if (!component->supports_input_changes(changes))
                 return false;
         return true;
     }
-    void invalidate_inputs(InputChange changes,
-                           cpu::Runtime& runtime) override {
+    void invalidate_inputs(InputChange changes, cpu::Runtime& runtime) override
+    {
         for (auto* component : this->plan_.components())
-            component->invalidate_inputs(changes,
-                                         {runtime.context(), runtime.frame()});
+            component->invalidate_inputs(changes, {runtime.context(), runtime.frame()});
     }
 
     /// @brief End the owned run and release its Runtime; the next run starts fresh.
     /// @throws std::logic_error during dispatch or while mounted on a parent.
-    void shutdown() override {
+    void shutdown() override
+    {
         this->require_mutable_();
         if (attached_runtime_)
-            throw std::logic_error(
-                "a mounted driver must be released by its parent Runtime");
+            throw std::logic_error("a mounted driver must be released by its parent Runtime");
         flush_live_();
         if (this->backend_)
             this->backend_->destroy_components();
@@ -273,7 +288,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// visible to validation and the compiled Plan), `validate_components()`
     /// second (so the auto-injected set counts toward role/capability
     /// requirements), `Base::build()` last.
-    void build() {
+    void build()
+    {
         this->require_mutable_();
         install_defaults();
         // The skin follows the unit style: a list without an explicit skin
@@ -303,11 +319,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         // so the hot loop never asks the question: the Runtime reads
         // `slot.forces_requested` and ANDs it with the Context's nesting
         // channel when it constructs each LaunchContext.
-        for (auto& s : this->plan_.slots) {
-            s.forces_requested =
-                phase_wants_forces(static_cast<PhaseEnum>(s.phase));
-            s.stress_requested =
-                phase_wants_stress(static_cast<PhaseEnum>(s.phase));
+        for (auto& s : this->plan_.slots)
+        {
+            s.forces_requested = phase_wants_forces(static_cast<PhaseEnum>(s.phase));
+            s.stress_requested = phase_wants_stress(static_cast<PhaseEnum>(s.phase));
         }
         // Recompiling the table does not refresh an already-bound Runtime.
         rebind_pending_ = live_;
@@ -326,7 +341,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// itself after startup. Call before `build()`.
     ///
     /// @param n Thread count; values < 1 are ignored.
-    void set_threads(int n) {
+    void set_threads(int n)
+    {
         if (n < 1)
             return;
         if (!this->backend_)
@@ -343,11 +359,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// @throws std::runtime_error if none / several match or if the remaining
     ///         set fails `validate_components`.
     /// @throws std::logic_error if called during dispatch.
-    void unfix(std::string_view name_or_id) {
+    void unfix(std::string_view name_or_id)
+    {
         this->require_mutable_();
-        this->unmount_(
-            name_or_id, launching_,
-            [&](cpu::Component* c) { release_mounted_(c); }, criteria_);
+        this->unmount_(name_or_id, launching_, [&](cpu::Component* c) { release_mounted_(c); }, criteria_);
         auto clear_slot = [&](std::optional<std::string>& slot) {
             if (slot && *slot == name_or_id)
                 slot.reset();
@@ -366,7 +381,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// DD topology, so `set_frame` never partitions. For molecular
     /// whole-system evaluators (AM1/SCF/PW single points). Call before
     /// `build()`.
-    void set_serial_on_replica() {
+    void set_serial_on_replica()
+    {
         if (!this->backend_)
             this->backend_ = std::make_unique<typename Base::BackendT>();
         this->backend_->set_serial_on_replica();
@@ -410,22 +426,22 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     virtual bool phase_wants_forces(PhaseEnum /*phase*/) const { return true; }
 
     /// @brief Stress policy; energy-only phases default to neither derivative.
-    virtual bool phase_wants_stress(PhaseEnum phase) const {
-        return phase_wants_forces(phase);
-    }
+    virtual bool phase_wants_stress(PhaseEnum phase) const { return phase_wants_forces(phase); }
 
     /// @brief Walk every **component** pending binding (driver-nodes skipped).
     /// Components with multiple `default_bindings()` entries appear once
     /// per binding — duplicate-tolerant predicates expected.
     template <typename Fn>
-    void for_each_pending(Fn&& fn) const {
+    void for_each_pending(Fn&& fn) const
+    {
         for (const auto& pb : this->pending_)
             fn(*pb.component);
     }
 
     /// @brief Mutable component walk.
     template <typename Fn>
-    void for_each_pending_mut(Fn&& fn) {
+    void for_each_pending_mut(Fn&& fn)
+    {
         for (auto& pb : this->pending_)
             fn(*pb.component);
     }
@@ -436,8 +452,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// reciprocal pair can be explicitly bound in Evaluate, Minimize, Path,
     /// or a user-defined CPU loop.  Components opt in through a typed protocol;
     /// components with multiple phase bindings are deduplicated by identity.
-    void validate_long_range_contract_() const {
-        struct Found {
+    void validate_long_range_contract_() const
+    {
+        struct Found
+        {
             const cpu::Component* component = nullptr;
             cpu::LongRangeContract contract{};
         };
@@ -458,19 +476,18 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
             if (!participant)
                 return;
 
-            const cpu::LongRangeContract contract =
-                participant->long_range_contract();
-            if (!std::isfinite(contract.alpha)
-                || contract.alpha <= AccReal(0)) {
-                throw std::runtime_error(
-                    "Driver::build(): long-range component '" + c.name()
-                    + "' reports invalid alpha "
-                    + std::to_string(static_cast<double>(contract.alpha)));
+            const cpu::LongRangeContract contract = participant->long_range_contract();
+            if (!std::isfinite(contract.alpha) || contract.alpha <= AccReal(0))
+            {
+                throw std::runtime_error("Driver::build(): long-range component '" + c.name() +
+                                         "' reports invalid alpha " +
+                                         std::to_string(static_cast<double>(contract.alpha)));
             }
 
             std::optional<Found>* slot = nullptr;
             const char* role_name = nullptr;
-            switch (contract.role) {
+            switch (contract.role)
+            {
             case cpu::LongRangeRole::RealSpace:
                 slot = &real;
                 role_name = "real-space";
@@ -480,58 +497,50 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
                 role_name = "reciprocal-space";
                 break;
             default:
-                throw std::runtime_error(
-                    "Driver::build(): long-range component '" + c.name()
-                    + "' reports an unknown role");
+                throw std::runtime_error("Driver::build(): long-range component '" + c.name() +
+                                         "' reports an unknown role");
             }
 
-            if (*slot) {
-                throw std::runtime_error(
-                    "Driver::build(): duplicate " + std::string(role_name)
-                    + " long-range components '" + (*slot)->component->name()
-                    + "' and '" + c.name() + "'");
+            if (*slot)
+            {
+                throw std::runtime_error("Driver::build(): duplicate " + std::string(role_name) +
+                                         " long-range components '" + (*slot)->component->name() + "' and '" +
+                                         c.name() + "'");
             }
             *slot = Found{&c, contract};
         });
 
         if (!real && !reciprocal)
             return;
-        if ((!real && reciprocal->contract.isolated)
-            || (!reciprocal && real->contract.isolated))
+        if ((!real && reciprocal->contract.isolated) || (!reciprocal && real->contract.isolated))
             return;
-        if (!real) {
-            throw std::runtime_error(
-                "Driver::build(): reciprocal-space long-range component '"
-                + reciprocal->component->name()
-                + "' requires exactly one real-space partner");
+        if (!real)
+        {
+            throw std::runtime_error("Driver::build(): reciprocal-space long-range component '" +
+                                     reciprocal->component->name() + "' requires exactly one real-space partner");
         }
-        if (!reciprocal) {
-            throw std::runtime_error(
-                "Driver::build(): real-space long-range component '"
-                + real->component->name()
-                + "' requires exactly one reciprocal-space partner");
+        if (!reciprocal)
+        {
+            throw std::runtime_error("Driver::build(): real-space long-range component '" + real->component->name() +
+                                     "' requires exactly one reciprocal-space partner");
         }
 
         if (real->contract.sites != reciprocal->contract.sites)
-            throw std::runtime_error(
-                "Driver::build(): long-range charge site mismatch");
+            throw std::runtime_error("Driver::build(): long-range charge site mismatch");
         const AccReal a = real->contract.alpha;
         const AccReal b = reciprocal->contract.alpha;
-        const AccReal scale =
-            std::max(AccReal(1), std::max(std::abs(a), std::abs(b)));
-        const AccReal tolerance =
-            AccReal(64) * std::numeric_limits<AccReal>::epsilon() * scale;
-        if (std::abs(a - b) > tolerance) {
-            throw std::runtime_error(
-                "Driver::build(): long-range alpha mismatch between '"
-                + real->component->name() + "' ("
-                + std::to_string(static_cast<double>(a)) + ") and '"
-                + reciprocal->component->name() + "' ("
-                + std::to_string(static_cast<double>(b)) + ")");
+        const AccReal scale = std::max(AccReal(1), std::max(std::abs(a), std::abs(b)));
+        const AccReal tolerance = AccReal(64) * std::numeric_limits<AccReal>::epsilon() * scale;
+        if (std::abs(a - b) > tolerance)
+        {
+            throw std::runtime_error("Driver::build(): long-range alpha mismatch between '" + real->component->name() +
+                                     "' (" + std::to_string(static_cast<double>(a)) + ") and '" +
+                                     reciprocal->component->name() + "' (" + std::to_string(static_cast<double>(b)) +
+                                     ")");
         }
 
-        if (stress_is_consumed
-            && !reciprocal->component->provides_system_stress()) {
+        if (stress_is_consumed && !reciprocal->component->provides_system_stress())
+        {
             // Reciprocal kspace may accumulate virial into frame stress; if it
             // does not, a system-stress Observer must be present in the Plan.
             // Soft check: only error when no stress provider exists at all.
@@ -543,32 +552,34 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// @brief One-time setup — backend init, plan load, set frame, build components.
     /// Resets outer_status before the run so a stale flag from a prior
     /// invocation cannot leak into this one.
-    void setup_pass(cpu::Frame& frame) {
+    void setup_pass(cpu::Frame& frame)
+    {
         // An uncompiled component would be skipped without a word.
         if (!this->is_built())
             build();
         if (!units::has_frame_units(frame))
-            units::annotate(frame, uses_electronic_frame()
-                                       ? "electronic"
-                                       : this->units_.name());
-        if (ATV::units::has_frame_units(frame)) {
-            if (uses_electronic_frame()) {
+            units::annotate(frame, uses_electronic_frame() ? "electronic" : this->units_.name());
+        if (ATV::units::has_frame_units(frame))
+        {
+            if (uses_electronic_frame())
+            {
                 if (units::needs_conversion(frame, "electronic"))
                     throw std::invalid_argument("electronic driver requires a "
                                                 "prepared electronic Frame");
-            } else
+            }
+            else
                 units::require_frame_units(frame, this->units_.style);
         }
         if (!this->backend_)
             this->backend_ = std::make_unique<typename Base::BackendT>();
         this->backend_->enable_driver_unwind();
-        try {
+        try
+        {
             this->backend_->init();
             // One unit style for the run, on the Context before any component
             // builds (components read it in build()/launch()).
             this->backend_->context().units =
-                uses_electronic_frame() ? units::UnitSystem::electronic()
-                                        : units::for_frame(this->units_, frame);
+                uses_electronic_frame() ? units::UnitSystem::electronic() : units::for_frame(this->units_, frame);
             this->units_bound_ = true;
             if constexpr (std::is_same_v<PhaseEnum, ATV::md::Phase>)
                 negotiate_timestep_(&this->backend_->context().units);
@@ -587,7 +598,9 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
             this->mutation_lock_ = &this->backend_->dispatch_active();
             status_.reset();
             metrics_ = ConvergenceMetrics{};
-        } catch (...) {
+        }
+        catch (...)
+        {
             this->backend_->unwind_failed_run();
             this->mutation_lock_ = nullptr;
             live_ = false;
@@ -599,8 +612,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
 
     /// @brief Single iteration through the compiled Plan.
     /// @param iter_index Index of the iteration to execute (0-based).
-    void step_once(BigInt iter_index) {
-        struct Guard {
+    void step_once(BigInt iter_index)
+    {
+        struct Guard
+        {
             bool& flag;
             explicit Guard(bool& f) : flag(f) { flag = true; }
             ~Guard() { flag = false; }
@@ -630,27 +645,28 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// @param frame The frame this call will run on.
     /// @return True if this call started a fresh run (so the caller can do its
     ///         once-per-run seeding, e.g. MC's bootstrap energy pass).
-    bool begin_run_(cpu::Frame& frame) {
+    bool begin_run_(cpu::Frame& frame)
+    {
         this->require_mutable_();
         if (attached_runtime_)
-            throw std::logic_error(
-                "a mounted driver must run through its parent Runtime");
-        if (this->backend_ && this->backend_->failed()) {
+            throw std::logic_error("a mounted driver must run through its parent Runtime");
+        if (this->backend_ && this->backend_->failed())
+        {
             live_ = false;
             frame_ptr_ = nullptr;
             built_plugins_.clear();
         }
-        if (live_ && frame_ptr_ != &frame) {
+        if (live_ && frame_ptr_ != &frame)
+        {
             this->backend_->destroy_components();
             live_ = false;
             built_plugins_.clear();
         }
-        if (live_) {
-            if (this->units_.style == units::Style::lj
-                && units::reduced_reference(frame)
-                       != this->backend_->context().units.reference())
-                throw std::invalid_argument(
-                    "units: LJ reference changed during a continued run");
+        if (live_)
+        {
+            if (this->units_.style == units::Style::lj &&
+                units::reduced_reference(frame) != this->backend_->context().units.reference())
+                throw std::invalid_argument("units: LJ reference changed during a continued run");
             validate_long_range_contract_();
             validate_components();
             flush_new_mounts_();
@@ -684,7 +700,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// Clears `frame_ptr_` too: the frame this run was bound to may be about to die, and
     /// a stale address here would make the next `begin_run_` compare against — or even
     /// dereference — freed storage if the next frame lands in the same slot.
-    void flush_live_() {
+    void flush_live_()
+    {
         if (live_ && this->backend_)
             this->backend_->destroy_components();
         live_ = false;
@@ -711,8 +728,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// @param frame Frame carrying the trial state.
     /// @param iteration Index of the iteration just completed.
     /// @return The policy's decision.
-    Outcome decide_outcome_(const cpu::Frame& frame, BigInt iteration,
-                            const cpu::Context& context) {
+    Outcome decide_outcome_(const cpu::Frame& frame, BigInt iteration, const cpu::Context& context)
+    {
         Runtime::DispatchScope dispatch(context.exec.runtime);
         if (!outcome_)
             return Outcome::Commit;
@@ -723,7 +740,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// @brief Let the outcome policy seed itself from the initial configuration.
     ///        Called once per fresh run, after the bootstrap pass. @see Metropolis
     /// @param frame Frame carrying the initial (bootstrap-evaluated) state.
-    void start_outcome_(const cpu::Frame& frame, const cpu::Context& context) {
+    void start_outcome_(const cpu::Frame& frame, const cpu::Context& context)
+    {
         Runtime::DispatchScope dispatch(context.exec.runtime);
         if (!outcome_)
             return;
@@ -739,7 +757,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     virtual void emit_run_summary(std::string_view /*stage*/) {}
 
     /// @brief Tear down — destroy components + shut down backend.
-    void teardown_pass() {
+    void teardown_pass()
+    {
         // Normal completion: every asynchronous capture is consumed, and a
         // consumer failure fails the run, before it reports success.
         this->backend_->drain_capture();
@@ -753,7 +772,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// Distributed result assembly gathers owner rows after component
     /// destruction but before the Cartesian communicator is released. This
     /// boundary enforces that ordering without extending Runtime lifetime.
-    std::unique_ptr<md::mpi::DomainDecomposition> teardown_pass_releasing_dd() {
+    std::unique_ptr<md::mpi::DomainDecomposition> teardown_pass_releasing_dd()
+    {
         this->backend_->drain_capture();
         this->backend_->destroy_components();
         auto dd = this->backend_->release_dd();
@@ -780,9 +800,9 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// @param iteration Index of the iteration just completed.
     /// @return The reduced verdict; also folds `stop_requested` (which a *component* may
     ///         set — components request stops, they never declare convergence).
-    Verdict poll_criteria_(BigInt iteration) {
-        return poll_criteria_(iteration, this->backend_->frame(),
-                              this->backend_->context());
+    Verdict poll_criteria_(BigInt iteration)
+    {
+        return poll_criteria_(iteration, this->backend_->frame(), this->backend_->context());
     }
 
     /// @brief Poll on a BORROWED runtime — the nested form.
@@ -795,39 +815,45 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// @param frame The system state as it now stands.
     /// @param ctx The Context of the Runtime executing this loop.
     /// @return The reduced verdict.
-    Verdict poll_criteria_(BigInt iteration, const cpu::Frame& frame,
-                           const cpu::Context& ctx) {
+    Verdict poll_criteria_(BigInt iteration, const cpu::Frame& frame, const cpu::Context& ctx)
+    {
         Runtime::DispatchScope dispatch(ctx.exec.runtime);
         const cpu::LoopState st{iteration, frame, ctx, metrics_};
         // A run with guards alone has no success condition. Encode the negation
         // of conjunction so one MPI_MAX also handles any-rank stops and errors.
-        int flags[3] = {status_.stop_requested ? 1 : 0,
-                        has_convergence_criterion() ? 0 : 1, 0};
+        int flags[3] = {status_.stop_requested ? 1 : 0, has_convergence_criterion() ? 0 : 1, 0};
         std::string convergence_reason;
-        for (auto* c : criteria_) {
+        for (auto* c : criteria_)
+        {
             const Verdict cv = c->verdict(st);
             const bool requirement = c->contributes_to_convergence();
-            if (cv == Verdict::Stop) {
+            if (cv == Verdict::Stop)
+            {
                 if (!flags[0])
                     status_.reason = c->name();
                 flags[0] = 1;
             }
-            if (requirement) {
+            if (requirement)
+            {
                 if (cv != Verdict::Converged)
                     flags[1] = 1;
                 else if (convergence_reason.empty())
                     convergence_reason = c->name();
-            } else if (cv == Verdict::Converged) {
+            }
+            else if (cv == Verdict::Converged)
+            {
                 flags[2] = 1;
             }
         }
         const bool local_stop = flags[0] != 0;
         const Verdict v = reduce_verdict_(flags, ctx);
-        if (v == Verdict::Converged) {
+        if (v == Verdict::Converged)
+        {
             status_.converged = true;
             status_.reason = std::move(convergence_reason);
         }
-        if (v == Verdict::Stop) {
+        if (v == Verdict::Stop)
+        {
             status_.converged = false;
             status_.stop_requested = true;
             if (!local_stop)
@@ -838,9 +864,9 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
 
     /// @brief Convenience: throw a clear exception when a required role or
     /// capability is absent at `validate_components()` time.
-    [[noreturn]] static void throw_missing(const char* what) {
-        throw std::runtime_error(std::string("driver build: missing required ")
-                                 + what);
+    [[noreturn]] static void throw_missing(const char* what)
+    {
+        throw std::runtime_error(std::string("driver build: missing required ") + what);
     }
 
   public:
@@ -862,16 +888,16 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     void compile() { this->build(); }
 
     /// @brief `cpu::DriverNode` — compile Plan and build components on the parent Runtime.
-    void build_on(cpu::Runtime& rt) override {
+    void build_on(cpu::Runtime& rt) override
+    {
         if (attached_runtime_ || live_)
-            throw std::logic_error(
-                "driver is already attached to a live Runtime");
-        this->adopt_parent_units_(rt.context().exec.inherited_units
-                                      ? *rt.context().exec.inherited_units
-                                      : rt.context().units);
+            throw std::logic_error("driver is already attached to a live Runtime");
+        this->adopt_parent_units_(rt.context().exec.inherited_units ? *rt.context().exec.inherited_units
+                                                                    : rt.context().units);
         compile();
         const int parent_dof = rt.context().md.n_dof_global;
-        struct RestoreDof {
+        struct RestoreDof
+        {
             int& value;
             int saved;
             ~RestoreDof() { value = saved; }
@@ -888,13 +914,11 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     }
 
     /// @brief `cpu::DriverNode` — run this loop nested on a borrowed Context/Frame.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& f,
-                          int budget) override {
-        return run_nested(ctx, f, budget);
-    }
+    int run_nested_erased(cpu::Context& ctx, cpu::Frame& f, int budget) override { return run_nested(ctx, f, budget); }
 
     /// @brief `cpu::DriverNode` — destroy components on the parent Runtime.
-    void destroy_on(cpu::Runtime& rt) override {
+    void destroy_on(cpu::Runtime& rt) override
+    {
         attached_runtime_ = nullptr;
         this->mutation_lock_ = nullptr;
         frame_ptr_ = nullptr;
@@ -903,7 +927,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         rt.destroy_plan(this->plan());
     }
 
-    void refresh_on(cpu::Runtime& rt) override {
+    void refresh_on(cpu::Runtime& rt) override
+    {
         if (!attached_runtime_)
             return;
         if (attached_runtime_ != &rt)
@@ -912,30 +937,26 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         flush_new_mounts_();
     }
 
-    const Plan<cpu::Component>* execution_plan() const override {
-        return attached_runtime_ ? &this->plan_ : nullptr;
-    }
+    const Plan<cpu::Component>* execution_plan() const override { return attached_runtime_ ? &this->plan_ : nullptr; }
 
     /// @brief Default nested budget (presets may override; methods set max_iter in 04b).
     int default_budget() const override { return 0; }
 
     /// @brief Whether this loop or a descendant needs every atom on each rank.
-    bool requires_full_frame() const override {
+    bool requires_full_frame() const override
+    {
         bool needed = false;
-        for_each_pending([&](const cpu::Component& c) {
-            needed = needed || c.requires_full_frame();
-        });
+        for_each_pending([&](const cpu::Component& c) { needed = needed || c.requires_full_frame(); });
         for (const auto* c : criteria_)
             needed = needed || c->requires_full_frame();
         return needed;
     }
 
     /// @brief Whether this loop or a descendant resolves global tags.
-    bool requires_tag_index() const override {
+    bool requires_tag_index() const override
+    {
         bool needed = false;
-        this->for_each_pending([&](const cpu::Component& c) {
-            needed = needed || c.requires_tag_index();
-        });
+        this->for_each_pending([&](const cpu::Component& c) { needed = needed || c.requires_tag_index(); });
         for (const auto& slot : this->plan().slots)
             for (const auto& op : slot.ops)
                 if (op.component)
@@ -967,7 +988,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// @return Iterations actually executed (≤ `budget`).
     /// @throws std::runtime_error if no Runtime is published (the driver was not nested
     ///         under a running parent).
-    int run_nested(cpu::Context& ctx, cpu::Frame& frame, int budget) {
+    int run_nested(cpu::Context& ctx, cpu::Frame& frame, int budget)
+    {
         cpu::Runtime* runtime = ctx.exec.runtime;
         if (!runtime)
             throw std::runtime_error("Driver::run_nested: no Runtime on the "
@@ -977,12 +999,14 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
 
         // Point the Context at THIS loop's status + metrics, and remember the parent's.
         const LoopServices parent_loop = ctx.loop;
-        struct RestoreLoop {
+        struct RestoreLoop
+        {
             cpu::Context& ctx;
             LoopServices saved;
             cpu::Frame& frame;
             ResolutionWindow window;
-            ~RestoreLoop() {
+            ~RestoreLoop()
+            {
                 ctx.loop = saved;
                 frame.restore_resolution_window(window);
             }
@@ -994,11 +1018,11 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         metrics_ = ConvergenceMetrics{};
 
         const bool continuous = this->plan_.kind == PhaseKind::MD;
-        cpu::Runtime::ScopedPlan active_plan(*runtime, this->plan_,
-                                             continuous ? step_counter_ : 0);
+        cpu::Runtime::ScopedPlan active_plan(*runtime, this->plan_, continuous ? step_counter_ : 0);
         // The child's DOF count is the child's; the parent's thermostats read
         // theirs again after return (same guard as `build_on`).
-        struct RestoreDof {
+        struct RestoreDof
+        {
             int& value;
             int saved;
             ~RestoreDof() { value = saved; }
@@ -1014,14 +1038,16 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         int iters = 0;
         bool stopped = false;
         const bool parent_last_step = ctx.md.is_last_step;
-        for (int s = 0; s < budget; ++s) {
+        for (int s = 0; s < budget; ++s)
+        {
             status_.reset();
             if (continuous || minimizer)
                 ctx.md.is_last_step = (s == budget - 1);
             const BigInt step = continuous ? next_step_() : s;
             runtime->step_plan(this->plan_, step);
             ++iters;
-            if (poll_criteria_(step, frame, ctx) != Verdict::Continue) {
+            if (poll_criteria_(step, frame, ctx) != Verdict::Continue)
+            {
                 stopped = true;
                 break;
             }
@@ -1050,14 +1076,15 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// Identity is the **type**, not the setter name. Bound at
     /// `Traits::eval_phase` order 0 via `on().add`. Prefer
     /// `on(phase).add(...)` when you need an explicit phase/order.
-    template <typename E,
-              std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
-    void set_evaluator(E&& e) {
+    template <typename E, std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
+    void set_evaluator(E&& e)
+    {
         this->on(Traits::eval_phase).add(std::forward<E>(e), /*order=*/0);
     }
 
     template <typename E>
-    void set_evaluator_ref(E& e) {
+    void set_evaluator_ref(E& e)
+    {
         this->on(Traits::eval_phase).add_ref(e, /*order=*/0);
     }
 
@@ -1070,15 +1097,15 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// into `eval_phase` just ahead of the force evaluators.
     template <typename N>
         requires(!std::is_lvalue_reference_v<N>)
-    void set_neighbor(N&& n_comp) {
-        set_singular_at_owned_(std::forward<N>(n_comp), neighbor_set_,
-                               "set_neighbor", Traits::neighbor_phase, -10);
+    void set_neighbor(N&& n_comp)
+    {
+        set_singular_at_owned_(std::forward<N>(n_comp), neighbor_set_, "set_neighbor", Traits::neighbor_phase, -10);
     }
 
     template <typename N>
-    void set_neighbor_ref(N& n_comp) {
-        set_singular_at_ref_(n_comp, neighbor_set_, "set_neighbor_ref",
-                             Traits::neighbor_phase, -10);
+    void set_neighbor_ref(N& n_comp)
+    {
+        set_singular_at_ref_(n_comp, neighbor_set_, "set_neighbor_ref", Traits::neighbor_phase, -10);
     }
 
     template <typename N>
@@ -1087,12 +1114,14 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// @brief Add a derived-quantity observer. Plural.
     template <typename Obs>
         requires(!std::is_lvalue_reference_v<Obs>)
-    void set_observer(Obs&& obs) {
+    void set_observer(Obs&& obs)
+    {
         this->bind_defaults(std::forward<Obs>(obs));
     }
 
     template <typename Obs>
-    void set_observer_ref(Obs& obs) {
+    void set_observer_ref(Obs& obs)
+    {
         this->bind_defaults_ref(obs);
     }
 
@@ -1102,12 +1131,14 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// @brief Add a recorder / I/O sink. Plural.
     template <typename R>
         requires(!std::is_lvalue_reference_v<R>)
-    void set_record(R&& r) {
+    void set_record(R&& r)
+    {
         this->bind_defaults(std::forward<R>(r));
     }
 
     template <typename R>
-    void set_record_ref(R& r) {
+    void set_record_ref(R& r)
+    {
         this->bind_defaults_ref(r);
     }
 
@@ -1119,10 +1150,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
 
     /// @brief Whether a successful-convergence requirement is attached.
     /// @return True if any registered criterion contributes to convergence.
-    bool has_convergence_criterion() const {
-        return std::any_of(
-            criteria_.begin(), criteria_.end(),
-            [](const auto* c) { return c->contributes_to_convergence(); });
+    bool has_convergence_criterion() const
+    {
+        return std::any_of(criteria_.begin(), criteria_.end(),
+                           [](const auto* c) { return c->contributes_to_convergence(); });
     }
 
     /// @brief Attach a termination Criterion. All requirements must converge.
@@ -1144,13 +1175,12 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// @tparam C A cpu::Criterion subclass (rvalue only; use `add_criterion_ref`
     ///         to borrow).
     /// @param c Criterion instance, moved in (owned by this driver).
-    template <typename C,
-              std::enable_if_t<!std::is_lvalue_reference_v<C>, int> = 0>
-    void add_criterion(C&& c) {
+    template <typename C, std::enable_if_t<!std::is_lvalue_reference_v<C>, int> = 0>
+    void add_criterion(C&& c)
+    {
         this->require_mutable_();
         using D = std::decay_t<C>;
-        static_assert(std::is_base_of_v<cpu::Criterion, D>,
-                      "add_criterion requires a cpu::Criterion subclass");
+        static_assert(std::is_base_of_v<cpu::Criterion, D>, "add_criterion requires a cpu::Criterion subclass");
         auto owned = std::make_unique<D>(std::forward<C>(c));
         cpu::Criterion* raw = owned.get();
         criteria_owned_.push_back(std::move(owned));
@@ -1167,10 +1197,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// @tparam C A cpu::Criterion subclass.
     /// @param c Criterion instance, borrowed (caller retains ownership).
     template <typename C>
-    void add_criterion_ref(C& c) {
+    void add_criterion_ref(C& c)
+    {
         this->require_mutable_();
-        static_assert(std::is_base_of_v<cpu::Criterion, C>,
-                      "add_criterion_ref requires a cpu::Criterion subclass");
+        static_assert(std::is_base_of_v<cpu::Criterion, C>, "add_criterion_ref requires a cpu::Criterion subclass");
         criteria_.push_back(&c);
         if (!c.default_bindings().empty())
             this->bind_defaults_ref(c);
@@ -1192,11 +1222,11 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// @return Reference to the policy, so a preset can query its state
     ///         (`MC::current_energy()` reads Metropolis's cached energy).
     template <typename P>
-    std::decay_t<P>& set_outcome(P&& p) {
+    std::decay_t<P>& set_outcome(P&& p)
+    {
         this->require_mutable_();
         using D = std::decay_t<P>;
-        static_assert(std::is_base_of_v<cpu::OutcomePolicy, D>,
-                      "set_outcome requires a cpu::OutcomePolicy subclass");
+        static_assert(std::is_base_of_v<cpu::OutcomePolicy, D>, "set_outcome requires a cpu::OutcomePolicy subclass");
         auto owned = std::make_unique<D>(std::forward<P>(p));
         D* raw = owned.get();
         outcome_ = std::move(owned);
@@ -1222,14 +1252,14 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     ///        each run only.
     /// @param keywords column keywords; empty selects the default
     ///        `step temp pe ke etotal`.
-    void set_thermo(int every, std::vector<std::string> keywords = {}) {
-        if (thermo_every_) {
+    void set_thermo(int every, std::vector<std::string> keywords = {})
+    {
+        if (thermo_every_)
+        {
             if (*thermo_every_ == every && thermo_keywords_ == keywords)
                 return;
-            throw std::invalid_argument(
-                "set_thermo already configured with cadence "
-                + std::to_string(*thermo_every_)
-                + "; rejected a re-call with a different cadence or style");
+            throw std::invalid_argument("set_thermo already configured with cadence " + std::to_string(*thermo_every_) +
+                                        "; rejected a re-call with a different cadence or style");
         }
         ATV::cpu::Thermo thermo{every, keywords}; // validates the keywords
         thermo_every_ = every;
@@ -1247,10 +1277,11 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
 
     /// @brief Backend side of unmounting `c`: destroy it if a live run built
     ///        it, and drop it as a criterion.
-    void release_mounted_(cpu::Component* c) {
-        auto* runtime =
-            attached_runtime_ ? attached_runtime_ : this->backend_.get();
-        if (live_ && runtime && built_plugins_.count(c)) {
+    void release_mounted_(cpu::Component* c)
+    {
+        auto* runtime = attached_runtime_ ? attached_runtime_ : this->backend_.get();
+        if (live_ && runtime && built_plugins_.count(c))
+        {
             Plan<cpu::Component> one;
             one.slots.resize(1);
             one.slots[0].phase = 0;
@@ -1262,8 +1293,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
             built_plugins_.erase(c);
         }
         std::erase(criteria_, c);
-        std::erase_if(criteria_owned_,
-                      [c](const auto& owned) { return owned.get() == c; });
+        std::erase_if(criteria_owned_, [c](const auto& owned) { return owned.get() == c; });
     }
 
     /// @brief Mount a singular component named `n` with `mount()`. A filled
@@ -1273,16 +1303,16 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     ///        that already occupies the slot changes nothing.
     /// @throws std::invalid_argument when the slot holds another name.
     template <typename Mount>
-    void mount_singular_(std::optional<std::string>& slot, const std::string& n,
-                         const char* setter_name,
-                         const cpu::Component* incoming, Mount&& mount) {
+    void mount_singular_(std::optional<std::string>& slot, const std::string& n, const char* setter_name,
+                         const cpu::Component* incoming, Mount&& mount)
+    {
         this->require_mutable_();
         cpu::Component* old = nullptr;
-        if (slot) {
+        if (slot)
+        {
             if (*slot != n)
-                throw std::invalid_argument(
-                    std::string(setter_name) + " already configured with '"
-                    + *slot + "', rejected re-call with '" + n + "'");
+                throw std::invalid_argument(std::string(setter_name) + " already configured with '" + *slot +
+                                            "', rejected re-call with '" + n + "'");
             old = this->mounted_named_(n, criteria_);
             if (old == incoming)
                 return;
@@ -1292,10 +1322,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         if (!old)
             return;
         const auto planned = this->plan_.components();
-        const bool in_plan =
-            std::find(planned.begin(), planned.end(), old) != planned.end();
-        this->erase_mounted_(old,
-                             [&](cpu::Component* c) { release_mounted_(c); });
+        const bool in_plan = std::find(planned.begin(), planned.end(), old) != planned.end();
+        this->erase_mounted_(old, [&](cpu::Component* c) { release_mounted_(c); });
         // A compiled plan (or a live run) must not keep the retired one.
         if (live_ || in_plan)
             rebind_from_live_table_();
@@ -1305,45 +1333,40 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// A same-name re-call replaces the mounted component; another name
     /// throws.
     template <typename C>
-    void set_singular_default_owned_(C&& comp, std::optional<std::string>& slot,
-                                     const char* setter_name) {
+    void set_singular_default_owned_(C&& comp, std::optional<std::string>& slot, const char* setter_name)
+    {
         static_assert(!std::is_lvalue_reference_v<C>);
         const std::string n = comp.name();
-        mount_singular_(slot, n, setter_name, nullptr,
-                        [&] { this->bind_defaults(std::forward<C>(comp)); });
+        mount_singular_(slot, n, setter_name, nullptr, [&] { this->bind_defaults(std::forward<C>(comp)); });
     }
 
     /// @brief Borrowing counterpart of `set_singular_default_owned_`.
     template <typename C>
-    void set_singular_default_ref_(C& comp, std::optional<std::string>& slot,
-                                   const char* setter_name) {
+    void set_singular_default_ref_(C& comp, std::optional<std::string>& slot, const char* setter_name)
+    {
         const std::string n = comp.name();
-        mount_singular_(slot, n, setter_name, &comp,
-                        [&] { this->bind_defaults_ref(comp); });
+        mount_singular_(slot, n, setter_name, &comp, [&] { this->bind_defaults_ref(comp); });
     }
 
     /// @brief Singular setter at an explicit phase / order. Used for
     /// components without `default_bindings()` (NeighborList) or where
     /// the categorical API pins a specific slot.
     template <typename C>
-    void set_singular_at_owned_(C&& comp, std::optional<std::string>& slot,
-                                const char* setter_name, PhaseEnum phase,
-                                int order) {
+    void set_singular_at_owned_(C&& comp, std::optional<std::string>& slot, const char* setter_name, PhaseEnum phase,
+                                int order)
+    {
         static_assert(!std::is_lvalue_reference_v<C>);
         const std::string n = comp.name();
-        mount_singular_(slot, n, setter_name, nullptr, [&] {
-            this->on(phase).add(std::forward<C>(comp), order);
-        });
+        mount_singular_(slot, n, setter_name, nullptr, [&] { this->on(phase).add(std::forward<C>(comp), order); });
     }
 
     /// @brief Borrowing counterpart of `set_singular_at_owned_`.
     template <typename C>
-    void set_singular_at_ref_(C& comp, std::optional<std::string>& slot,
-                              const char* setter_name, PhaseEnum phase,
-                              int order) {
+    void set_singular_at_ref_(C& comp, std::optional<std::string>& slot, const char* setter_name, PhaseEnum phase,
+                              int order)
+    {
         const std::string n = comp.name();
-        mount_singular_(slot, n, setter_name, &comp,
-                        [&] { this->on(phase).add_ref(comp, order); });
+        mount_singular_(slot, n, setter_name, &comp, [&] { this->on(phase).add_ref(comp, order); });
     }
 
   protected:
@@ -1352,26 +1375,28 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// @brief Aggregate of pending-component facts that `install_defaults()`
     /// uses to decide what to auto-inject and what to throw about. Single
     /// pass over `pending_` populates everything.
-    struct InfraScan {
-        bool needs_stress = false; ///< Some pending component reads Stress.
-        bool has_neighbor_list = false; ///< NeighborList already there.
-        bool has_constraint = false; ///< A Constraint component is registered.
-        bool has_charge_updater =
-            false; ///< A component rewrites owned charges mid-step.
-        bool has_energy = false;     ///< Some plugin provides_energy().
-        bool has_force = false;      ///< Some plugin provides_force().
-        bool has_integrator = false; ///< An Integrator kind is registered.
-        bool has_optimizer = false;  ///< An Optimizer kind is registered.
-        bool has_mover = false;      ///< A Mover kind is registered.
-        bool has_hessian = false;    ///< Some plugin provides_hessian().
+    struct InfraScan
+    {
+        bool needs_stress = false;          ///< Some pending component reads Stress.
+        bool has_neighbor_list = false;     ///< NeighborList already there.
+        bool has_constraint = false;        ///< A Constraint component is registered.
+        bool has_charge_updater = false;    ///< A component rewrites owned charges mid-step.
+        bool has_energy = false;            ///< Some plugin provides_energy().
+        bool has_force = false;             ///< Some plugin provides_force().
+        bool has_integrator = false;        ///< An Integrator kind is registered.
+        bool has_optimizer = false;         ///< An Optimizer kind is registered.
+        bool has_mover = false;             ///< A Mover kind is registered.
+        bool has_hessian = false;           ///< Some plugin provides_hessian().
         std::string neighbor_consumer_name; ///< First `NeighborConsumer`.
     };
 
-    void refresh_constraints_() {
+    void refresh_constraints_()
+    {
         constraint_providers_.clear();
         std::unordered_set<const cpu::ConstraintProvider*> seen;
         for_each_pending([&](const cpu::Component& c) {
-            if (const cpu::ConstraintProvider* cp = c.as_constraint()) {
+            if (const cpu::ConstraintProvider* cp = c.as_constraint())
+            {
                 if (seen.insert(cp).second)
                     constraint_providers_.push_back(cp);
             }
@@ -1390,10 +1415,12 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// simply wrong once anything is constrained, and the failure is silent: rigid
     /// water reports T ~33 % low and every thermostat drives to the wrong setpoint.
     /// @param frame The frame whose atom count sets `3N`.
-    void publish_dof_(cpu::Frame& frame, cpu::Context& context) {
+    void publish_dof_(cpu::Frame& frame, cpu::Context& context)
+    {
         int n_con = 0;
         context.md.n_massless_sites = 0;
-        for (const cpu::ConstraintProvider* cp : constraint_providers_) {
+        for (const cpu::ConstraintProvider* cp : constraint_providers_)
+        {
             n_con += cp->n_constraints(context, frame);
             context.md.n_massless_sites += cp->n_massless_sites();
         }
@@ -1405,10 +1432,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         const bool typed = frame.has("atoms", "type");
         if (typed)
             for (const cpu::ConstraintProvider* cp : constraint_providers_)
-                cp->count_constraints_by_type(context, frame,
-                                              constraints_by_type_);
-        cpu::publish_constraints_by_type(context, constraints_by_type_,
-                                         typed || n_con == 0);
+                cp->count_constraints_by_type(context, frame, constraints_by_type_);
+        cpu::publish_constraints_by_type(context, constraints_by_type_, typed || n_con == 0);
     }
 
     /// Constraint components, captured at `build()` while the pending list still
@@ -1424,14 +1449,16 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// through the slot built at `on(phase).add`. Integrator / Optimizer /
     /// Mover stay kind probes. No family type list, no `name()==langevin`.
     /// @brief Does a pending component or a criterion read the system stress?
-    bool stress_consumed_() const {
+    bool stress_consumed_() const
+    {
         bool consumed = scan_pending_infra_().needs_stress;
         for (const auto* c : criteria_)
             consumed = consumed || c->requires_system_stress();
         return consumed;
     }
 
-    InfraScan scan_pending_infra_() const {
+    InfraScan scan_pending_infra_() const
+    {
         InfraScan s;
         for_each_pending([&](const cpu::Component& c) {
             if (c.provides_energy())
@@ -1454,7 +1481,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
                 s.has_constraint = true;
             if (c.updates_owned_charges())
                 s.has_charge_updater = true;
-            if (c.as_neighbor_consumer()) {
+            if (c.as_neighbor_consumer())
+            {
                 if (s.neighbor_consumer_name.empty())
                     s.neighbor_consumer_name = c.name();
             }
@@ -1463,38 +1491,45 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     }
 
     /// @brief Throw unless some plugin provides energy.
-    void require_energy() const {
+    void require_energy() const
+    {
         if (!scan_pending_infra_().has_energy)
             throw_missing("energy source");
     }
     /// @brief Throw unless some plugin provides force.
-    void require_force() const {
+    void require_force() const
+    {
         if (!scan_pending_infra_().has_force)
             throw_missing("force source");
     }
     /// @brief Throw unless some plugin provides energy or force.
-    void require_energy_or_force() const {
+    void require_energy_or_force() const
+    {
         const InfraScan s = scan_pending_infra_();
         if (!s.has_energy && !s.has_force)
             throw_missing("energy or force source");
     }
     /// @brief Throw unless an Integrator is registered.
-    void require_integrator() const {
+    void require_integrator() const
+    {
         if (!scan_pending_infra_().has_integrator)
             throw_missing("Integrator");
     }
     /// @brief Throw unless an Optimizer is registered.
-    void require_optimizer() const {
+    void require_optimizer() const
+    {
         if (!scan_pending_infra_().has_optimizer)
             throw_missing("Optimizer");
     }
     /// @brief Throw unless a Mover is registered.
-    void require_mover() const {
+    void require_mover() const
+    {
         if (!scan_pending_infra_().has_mover)
             throw_missing("Mover");
     }
     /// @brief Throw unless some plugin assembles Hessian rows.
-    void require_hessian() const {
+    void require_hessian() const
+    {
         if (!scan_pending_infra_().has_hessian)
             throw_missing("hessian accumulator");
     }
@@ -1503,7 +1538,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// driver-specific instruction printed in the throw message
     /// (`set_evaluator` is the same, but the variable name differs:
     /// `sim` / `opt` / `eval`).
-    bool pending_named_(std::string_view n) const {
+    bool pending_named_(std::string_view n) const
+    {
         bool found = false;
         for_each_pending([&](const cpu::Component& c) {
             if (c.name() == n)
@@ -1512,47 +1548,48 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         return found;
     }
 
-    void mark_built_from_pending_() {
+    void mark_built_from_pending_()
+    {
         built_plugins_.clear();
-        for_each_pending_mut(
-            [&](cpu::Component& c) { built_plugins_.insert(&c); });
+        for_each_pending_mut([&](cpu::Component& c) { built_plugins_.insert(&c); });
         for (auto* c : criteria_)
             built_plugins_.insert(c);
     }
 
     /// Compile physical ownership and clocks before any component build.
     /// Registration through setters and through on().add has the same contract.
-    void compile_physical_contract_() {
+    void compile_physical_contract_()
+    {
         const cpu::Component* integrator = nullptr;
         const cpu::Component* neighbor = nullptr;
         std::unordered_set<const cpu::Component*> seen;
         this->for_each_pending([&](const cpu::Component& c) {
             if (!seen.insert(&c).second)
                 return;
-            if (c.as_neighbor_provider()) {
+            if (c.as_neighbor_provider())
+            {
                 if (neighbor)
-                    throw std::runtime_error(
-                        "driver build: multiple NeighborProvider owners: '"
-                        + neighbor->name() + "' and '" + c.name() + "'");
+                    throw std::runtime_error("driver build: multiple NeighborProvider owners: '" + neighbor->name() +
+                                             "' and '" + c.name() + "'");
                 neighbor = &c;
             }
-            if constexpr (std::is_same_v<PhaseEnum, ATV::md::Phase>) {
-                if (dynamic_cast<const cpu::Integrator*>(&c)) {
+            if constexpr (std::is_same_v<PhaseEnum, ATV::md::Phase>)
+            {
+                if (dynamic_cast<const cpu::Integrator*>(&c))
+                {
                     if (integrator)
-                        throw std::runtime_error(
-                            "MD::build(): multiple Integrator owners: '"
-                            + integrator->name() + "' and '" + c.name()
-                            + "'; exactly one clock may own the run");
+                        throw std::runtime_error("MD::build(): multiple Integrator owners: '" + integrator->name() +
+                                                 "' and '" + c.name() + "'; exactly one clock may own the run");
                     integrator = &c;
                 }
             }
         });
-        if (neighbor) {
+        if (neighbor)
+        {
             (void)neighbor->as_neighbor_provider()->validated_skin();
             this->for_each_pending([&](const cpu::Component& c) {
                 if (const auto* consumer = c.as_neighbor_consumer())
-                    neighbor->as_neighbor_provider()->validate_coverage(
-                        *consumer, neighbor->name(), c.name());
+                    neighbor->as_neighbor_provider()->validate_coverage(*consumer, neighbor->name(), c.name());
             });
         }
         if constexpr (std::is_same_v<PhaseEnum, ATV::md::Phase>)
@@ -1569,7 +1606,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// with a `CurvatureConsumer` mounted, every `provides_force()` term
     /// must be a `CurvatureSource` or an `ExternalDrive`.
     /// @see cpu/component/curvature_protocol.h
-    void negotiate_curvature_() {
+    void negotiate_curvature_()
+    {
         std::vector<cpu::CurvatureConsumer*> consumers;
         std::unordered_set<const cpu::CurvatureConsumer*> seen_consumers;
         this->for_each_pending_mut([&](cpu::Component& c) {
@@ -1593,17 +1631,17 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
             if (drive)
                 drives.push_back(drive);
             if (c.provides_force() && !source && !drive)
-                throw std::runtime_error(
-                    "driver build: force term '" + c.name()
-                    + "' supplies no curvature (CurvatureSource) and is not "
-                      "an ExternalDrive, so the configurational temperature "
-                      "cannot account for it");
+                throw std::runtime_error("driver build: force term '" + c.name() +
+                                         "' supplies no curvature (CurvatureSource) and is not "
+                                         "an ExternalDrive, so the configurational temperature "
+                                         "cannot account for it");
         });
         for (cpu::CurvatureConsumer* cc : consumers)
             cc->set_curvature_terms(sources, drives);
     }
 
-    void negotiate_timestep_(const units::UnitSystem* prepared = nullptr) {
+    void negotiate_timestep_(const units::UnitSystem* prepared = nullptr)
+    {
         // ── The nuclear timestep is single-sourced from the integrator ────
         //
         // The integrator owns the clock. Anything that must advance on the
@@ -1615,7 +1653,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         // `TimestepProvider` and pushed here, when the live contract is compiled
         // — i.e. strictly before any component `build()` — so a consumer can
         // already validate it in its own build.
-        struct PublishedDt {
+        struct PublishedDt
+        {
             std::string owner;
             double dt_fs;
         };
@@ -1634,20 +1673,17 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         // anything consumes the dt: one of them is wrong and the engine cannot
         // know which. Name BOTH — naming one leaves the user diffing the whole
         // component set for the other.
-        for (std::size_t i = 1; i < published.size(); ++i) {
+        for (std::size_t i = 1; i < published.size(); ++i)
+        {
             const double a = published[0].dt_fs;
             const double b = published[i].dt_fs;
             const double diff = std::fabs(a - b);
             const double scale = std::max(std::fabs(a), std::fabs(b));
-            const bool disagree =
-                std::isfinite(diff) ? diff > 1e-12 * scale : !(a == b);
+            const bool disagree = std::isfinite(diff) ? diff > 1e-12 * scale : !(a == b);
             if (disagree)
-                throw std::runtime_error(
-                    "MD::build(): conflicting MD timesteps — integrator '"
-                    + published[0].owner + "' publishes " + std::to_string(a)
-                    + " fs, integrator '" + published[i].owner + "' publishes "
-                    + std::to_string(b)
-                    + " fs; exactly one clock may own the run");
+                throw std::runtime_error("MD::build(): conflicting MD timesteps — integrator '" + published[0].owner +
+                                         "' publishes " + std::to_string(a) + " fs, integrator '" + published[i].owner +
+                                         "' publishes " + std::to_string(b) + " fs; exactly one clock may own the run");
         }
 
         // Collect the consumers BEFORE validating anything: whether the
@@ -1659,71 +1695,63 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         // entirely well defined. The CONFLICT check above is different in kind
         // and stays unconditional: two clocks are ambiguous whether or not
         // anybody reads them.
-        struct PendingConsumer {
+        struct PendingConsumer
+        {
             cpu::TimestepConsumer* consumer;
             std::string owner;
         };
         std::vector<PendingConsumer> consumers;
         std::unordered_set<const cpu::TimestepConsumer*> seen_consumers;
-        auto collect_dt = [&](cpu::TimestepConsumer* tc,
-                              const std::string& who) {
+        auto collect_dt = [&](cpu::TimestepConsumer* tc, const std::string& who) {
             // Dedup for the same reason as the providers: one consumer object
             // must be handed the dt exactly once, not once per binding.
             if (!tc || !seen_consumers.insert(tc).second)
                 return;
             consumers.push_back({tc, who});
         };
-        this->for_each_pending_mut([&](cpu::Component& c) {
-            collect_dt(c.as_timestep_consumer(), c.name());
-        });
+        this->for_each_pending_mut([&](cpu::Component& c) { collect_dt(c.as_timestep_consumer(), c.name()); });
 
-        if (!consumers.empty()) {
+        if (!consumers.empty())
+        {
             // Validity is checked once, before the FIRST push: no consumer may
             // receive a dt the engine already knows is unusable.
-            if (!published.empty()
-                && (!(published[0].dt_fs > 0.0)
-                    || !std::isfinite(published[0].dt_fs)))
-                throw std::runtime_error("MD::build(): integrator '"
-                                         + published[0].owner
-                                         + "' publishes an unusable timestep "
-                                         + std::to_string(published[0].dt_fs)
-                                         + " fs (must be finite and > 0)");
+            if (!published.empty() && (!(published[0].dt_fs > 0.0) || !std::isfinite(published[0].dt_fs)))
+                throw std::runtime_error("MD::build(): integrator '" + published[0].owner +
+                                         "' publishes an unusable timestep " + std::to_string(published[0].dt_fs) +
+                                         " fs (must be finite and > 0)");
 
-            for (const PendingConsumer& pc : consumers) {
-                if (published.empty()) {
+            for (const PendingConsumer& pc : consumers)
+            {
+                if (published.empty())
+                {
                     if (pc.consumer->timestep_required())
-                        throw std::runtime_error(
-                            "MD::build(): '" + pc.owner
-                            + "' requires the nuclear timestep, but no "
-                              "registered component implements "
-                              "TimestepProvider; add an MD integrator (e.g. "
-                              "sim.set_integrator(cpu::md::VelocityVerlet{dt}"
-                              "))");
+                        throw std::runtime_error("MD::build(): '" + pc.owner +
+                                                 "' requires the nuclear timestep, but no "
+                                                 "registered component implements "
+                                                 "TimestepProvider; add an MD integrator (e.g. "
+                                                 "sim.set_integrator(cpu::md::VelocityVerlet{dt}"
+                                                 "))");
                     // opt-in means opt-in: never push an unasked-for dt
                     continue;
                 }
                 const auto& clock = prepared ? *prepared : this->units_;
                 // LJ physical clocks become available only after binding the
                 // serialized reference from the execution Frame.
-                if (!prepared && clock.style == units::Style::lj
-                    && pc.consumer->timestep_in_femtoseconds())
+                if (!prepared && clock.style == units::Style::lj && pc.consumer->timestep_in_femtoseconds())
                     continue;
-                if (pc.consumer->timestep_in_femtoseconds()
-                    && clock.style == units::Style::lj)
+                if (pc.consumer->timestep_in_femtoseconds() && clock.style == units::Style::lj)
                     (void)clock.physical();
-                pc.consumer->set_timestep(
-                    pc.consumer->timestep_in_femtoseconds()
-                        ? clock.time_from_femtoseconds.inverse(
-                              published[0].dt_fs)
-                        : published[0].dt_fs);
+                pc.consumer->set_timestep(pc.consumer->timestep_in_femtoseconds()
+                                              ? clock.time_from_femtoseconds.inverse(published[0].dt_fs)
+                                              : published[0].dt_fs);
             }
         }
     }
 
-    void flush_new_mounts_() {
+    void flush_new_mounts_()
+    {
         compile_physical_contract_();
-        auto* runtime =
-            attached_runtime_ ? attached_runtime_ : this->backend_.get();
+        auto* runtime = attached_runtime_ ? attached_runtime_ : this->backend_.get();
         if (!runtime)
             return;
         Plan<cpu::Component> additions;
@@ -1731,8 +1759,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
             if (!built_plugins_.contains(c))
                 additions.lifecycle_only.push_back(c);
         for (const auto& binding : this->pending_)
-            if (binding.component
-                && !built_plugins_.contains(binding.component))
+            if (binding.component && !built_plugins_.contains(binding.component))
                 additions.lifecycle_only.push_back(binding.component);
         // Runtime rolls back the entire batch if any new object fails to build.
         runtime->build_plan(additions);
@@ -1746,9 +1773,11 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
 
     bool rebind_pending_ = false;
 
-    void rebind_from_live_table_() {
+    void rebind_from_live_table_()
+    {
         PlanBuilder<cpu::Component> builder;
-        for (auto& pb : this->pending_) {
+        for (auto& pb : this->pending_)
+        {
             typename PlanBuilder<cpu::Component>::Entry e;
             e.phase = pb.phase;
             e.order = pb.order;
@@ -1761,11 +1790,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         next.stress_consumed = stress_consumed_();
         next.kind = kind_of(PhaseEnum{});
         next.phase_names = phase_names(PhaseEnum{});
-        for (auto& s : next.slots) {
-            s.forces_requested =
-                phase_wants_forces(static_cast<PhaseEnum>(s.phase));
-            s.stress_requested =
-                phase_wants_stress(static_cast<PhaseEnum>(s.phase));
+        for (auto& s : next.slots)
+        {
+            s.forces_requested = phase_wants_forces(static_cast<PhaseEnum>(s.phase));
+            s.stress_requested = phase_wants_stress(static_cast<PhaseEnum>(s.phase));
         }
         if (next == this->plan_ && !rebind_pending_)
             return;
@@ -1783,16 +1811,14 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         rebind_pending_ = false;
     }
 
-    void throw_if_missing_neighbor_list_(const InfraScan& s,
-                                         const char* driver_name,
-                                         const char* setter_help) const {
-        if (!s.neighbor_consumer_name.empty() && !s.has_neighbor_list) {
-            throw std::runtime_error(std::string(driver_name)
-                                     + "::build(): component '"
-                                     + s.neighbor_consumer_name
-                                     + "' is a NeighborConsumer but no "
-                                       "neighbor list was registered. "
-                                     + setter_help);
+    void throw_if_missing_neighbor_list_(const InfraScan& s, const char* driver_name, const char* setter_help) const
+    {
+        if (!s.neighbor_consumer_name.empty() && !s.has_neighbor_list)
+        {
+            throw std::runtime_error(std::string(driver_name) + "::build(): component '" + s.neighbor_consumer_name +
+                                     "' is a NeighborConsumer but no "
+                                     "neighbor list was registered. " +
+                                     setter_help);
         }
     }
 
@@ -1800,21 +1826,20 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// @param flags Stop, unsatisfied convergence, invalid guard success flags.
     /// @param ctx Runtime communicator context.
     /// @return Stop for any stop; Converged only when no requirement is pending.
-    Verdict reduce_verdict_(int (&flags)[3], const cpu::Context& ctx) const {
+    Verdict reduce_verdict_(int (&flags)[3], const cpu::Context& ctx) const
+    {
 #ifdef ATV_HAS_MPI
         const auto* dd = ctx.md.dd;
         if (ctx.mpi_size > 1 && dd && dd->cart_comm != MPI_COMM_NULL)
-            MPI_Allreduce(MPI_IN_PLACE, flags, 3, MPI_INT, MPI_MAX,
-                          dd->cart_comm);
+            MPI_Allreduce(MPI_IN_PLACE, flags, 3, MPI_INT, MPI_MAX, dd->cart_comm);
 #else
         (void)ctx;
 #endif
         // Throw only after the reduction: a violation on one rank must not
         // leave other ranks continuing into the next collective.
         if (flags[2])
-            throw std::logic_error(
-                "Criterion returned Converged without declaring "
-                "contributes_to_convergence()");
+            throw std::logic_error("Criterion returned Converged without declaring "
+                                   "contributes_to_convergence()");
         if (flags[0])
             return Verdict::Stop;
         return flags[1] ? Verdict::Continue : Verdict::Converged;
@@ -1834,12 +1859,11 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     std::unique_ptr<cpu::OutcomePolicy> outcome_;
 
     // Continuation bookkeeping — shared by the time-like presets (MD, MC).
-    cpu::Runtime* attached_runtime_ =
-        nullptr;             ///< Borrowed parent, never owned.
-    bool live_ = false;      ///< Backend live between first run() and teardown.
-    bool launching_ = false; ///< True only inside `step_once`.
-    cpu::Frame* frame_ptr_ = nullptr; ///< Frame bound by the live run.
-    BigInt step_counter_ = 0; ///< Cumulative step index across run() calls.
+    cpu::Runtime* attached_runtime_ = nullptr; ///< Borrowed parent, never owned.
+    bool live_ = false;                        ///< Backend live between first run() and teardown.
+    bool launching_ = false;                   ///< True only inside `step_once`.
+    cpu::Frame* frame_ptr_ = nullptr;          ///< Frame bound by the live run.
+    BigInt step_counter_ = 0;                  ///< Cumulative step index across run() calls.
     std::unordered_set<cpu::Component*> built_plugins_;
 
   private:

@@ -2,11 +2,13 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cuda/driver/internal/device_verdict.cuh"
 
-namespace ATV::cuda::gpw::internal {
+namespace ATV::cuda::gpw::internal
+{
 
 // Device state of one SCF. The density gate precedes criterion composition:
 // another requirement can prolong a run without changing its accepted P.
-struct ScfControl {
+struct ScfControl
+{
     driver::internal::DeviceVerdict decision;
     ConvergenceMetrics metrics{};
     int enabled = 1;
@@ -18,7 +20,8 @@ struct ScfControl {
     __device__ bool updating() const { return enabled && !error && !retain; }
 };
 
-struct History {
+struct History
+{
     int count, start, latest;
     bool valid;
 };

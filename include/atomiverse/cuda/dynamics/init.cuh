@@ -12,9 +12,12 @@
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/component/zero.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV
+{
+namespace cuda
+{
+namespace md
+{
 
 /// @brief Removes net linear COM momentum every `freq` steps.
 ///
@@ -38,7 +41,8 @@ namespace md {
 /// contract (integrity components are exempt).
 ///
 /// @see cpu::md::ZeroLinearMomentum for the CPU reference implementation.
-class ZeroMomentum : public Component {
+class ZeroMomentum : public Component
+{
   public:
     /// @brief Construct momentum-removal component.
     /// @param freq Subtract every `freq` `end_of_step` invocations (default 1).
@@ -59,7 +63,8 @@ class ZeroMomentum : public Component {
     /// @brief Default binding: `end_of_step @ +25` — after thermo/recorder
     ///        writers (`+20`) and the integrator's `end_of_step` slot.
     /// @return Single binding.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +25)};
     }
 
@@ -116,18 +121,16 @@ class ZeroMomentum : public Component {
 /// @code{.cpp}
 /// sim.set_observer(md::InitVelocity{300.0, 42});  // 300 K, seed 42
 /// @endcode
-class InitVelocity : public Component {
+class InitVelocity : public Component
+{
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     /// @brief Construct velocity initializer.
     /// @param temperature Target temperature [K].
     /// @param seed Random number seed.
-    InitVelocity(double temperature, unsigned seed)
-        : temperature_(temperature), seed_(seed) {}
+    InitVelocity(double temperature, unsigned seed) : temperature_(temperature), seed_(seed) {}
 
     /// @brief Component name.
     /// @return "init_velocity".
@@ -137,14 +140,14 @@ class InitVelocity : public Component {
 
     /// @brief Default bindings: initial_integrate at order -2000 (before integrator).
     /// @return Single binding to initial_integrate.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -2000)};
     }
 
     /// @brief Refuse atoms without a usable mass before the upload.
     /// @throws std::invalid_argument naming the first offending atom.
-    void check_frame(const cpu::Frame& frame,
-                     int massless_sites) const override;
+    void check_frame(const cpu::Frame& frame, int massless_sites) const override;
 
     /// @brief Generate Maxwell-Boltzmann velocities on device, remove COM velocity.
     /// @param ctx Build context.

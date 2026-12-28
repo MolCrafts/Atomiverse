@@ -14,9 +14,12 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV
+{
+namespace cpu
+{
+namespace vib
+{
 
 /// @brief Finite-difference step size in Angstrom.
 ///
@@ -30,7 +33,8 @@ inline constexpr double kHessianStepAngstrom = 1.0e-3;
 ///
 /// Sized once by the driver in `build()` from `N = frame.nlocal()`.
 /// Lifetime: owned by `cpu::vib::Hessian`; components hold raw pointers.
-struct HessianWorkspace {
+struct HessianWorkspace
+{
     /// @brief Number of atoms `N`.
     int n_atoms = 0;
 
@@ -127,7 +131,8 @@ struct HessianWorkspace {
     ///        from the driver's `build()`; no allocation occurs in any
     ///        component `launch()`.
     /// @param n Number of atoms.
-    void allocate(int n) {
+    void allocate(int n)
+    {
         n_atoms = n;
         const int dim = 3 * n;
         r0.assign(dim, 0.0);

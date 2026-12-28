@@ -22,11 +22,14 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Fused `lj/cut/coul/long` with multi-type LJ and Amber specials.
-class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
+class PairLJCutCoulLong : public Pair, public LongRangeParticipant
+{
   public:
     /// @brief The fused kernel reads the neighbour charge (`q_ptr[j]`) and
     /// force-field type (`type_ptr[j]`, the LJ table index).
@@ -35,9 +38,7 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
         GhostField::read_stable(kAtom_charge, "PairLJCutCoulLong"),
         GhostField::read_stable(kAtom_type, "PairLJCutCoulLong"),
     };
-    std::span<const GhostField> declare_ghosts() const override {
-        return kGhosts;
-    }
+    std::span<const GhostField> declare_ghosts() const override { return kGhosts; }
 
     /// @brief Construct from LJ type rows.
     ///
@@ -52,19 +53,16 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
     /// @param cutoff  Coulomb cutoff and global LJ cutoff [Å].
     /// @throws std::invalid_argument on an empty table, a bad row, or a
     ///         non-positive α / cutoff.
-    PairLJCutCoulLong(std::vector<LJTypeCoeff> coeffs, double alpha,
-                      double cutoff);
+    PairLJCutCoulLong(std::vector<LJTypeCoeff> coeffs, double alpha, double cutoff);
 
     std::string name() const override { return "lj/cut/coul/long"; }
     /// A pure function of the geometry (no trial-dependent state).
     bool trial_invariant() const override { return true; }
 
-    const LongRangeParticipant* as_long_range_participant() const override {
-        return this;
-    }
-    LongRangeContract long_range_contract() const override {
-        return {LongRangeRole::RealSpace, alpha_, AccReal(cut_coul_),
-                AccReal(0)};
+    const LongRangeParticipant* as_long_range_participant() const override { return this; }
+    LongRangeContract long_range_contract() const override
+    {
+        return {LongRangeRole::RealSpace, alpha_, AccReal(cut_coul_), AccReal(0)};
     }
 
     /// @brief Amber `special_bonds amber`: LJ (0,0,0.5), coul (0,0,5/6).
@@ -72,10 +70,8 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
     PairLJCutCoulLong set_special_bonds_amber() &&;
 
     /// @brief Explicit LJ / Coulomb special scales.
-    PairLJCutCoulLong& set_special_bonds(double lj12, double lj13, double lj14,
-                                         double c12, double c13, double c14) &;
-    PairLJCutCoulLong set_special_bonds(double lj12, double lj13, double lj14,
-                                        double c12, double c13, double c14) &&;
+    PairLJCutCoulLong& set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13, double c14) &;
+    PairLJCutCoulLong set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13, double c14) &&;
 
     /// @brief Change ONE entry of the LJ coefficient table after
     ///        construction (same semantics as `PairLJCut::set_type_coeff`).

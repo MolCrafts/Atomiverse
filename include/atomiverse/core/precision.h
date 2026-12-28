@@ -57,7 +57,8 @@
 
 #include <cstdint>
 
-namespace ATV {
+namespace ATV
+{
 
 // ─────────────────────────── Floating-point tiers ───────────────────────────
 

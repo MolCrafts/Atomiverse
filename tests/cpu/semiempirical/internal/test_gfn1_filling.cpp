@@ -5,26 +5,26 @@
 
 using ATV::cpu::semiempirical::internal::Gfn1Filling;
 
-TEST(Gfn1Filling, ConstructorRejectsInvalidTemperatureAndCapacity) {
+TEST(Gfn1Filling, ConstructorRejectsInvalidTemperatureAndCapacity)
+{
     EXPECT_THROW(Gfn1Filling(2, 1, -1), std::invalid_argument);
-    EXPECT_THROW(Gfn1Filling(2, 1, std::numeric_limits<double>::quiet_NaN()),
-                 std::invalid_argument);
+    EXPECT_THROW(Gfn1Filling(2, 1, std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
     EXPECT_THROW(Gfn1Filling(2, 3, 300), std::invalid_argument);
     EXPECT_THROW(Gfn1Filling(2, -1, 300), std::invalid_argument);
     EXPECT_THROW(Gfn1Filling(2, 1, 0, -1), std::invalid_argument);
-    EXPECT_THROW(Gfn1Filling(2, 1, 0, std::numeric_limits<int>::max()),
-                 std::invalid_argument);
+    EXPECT_THROW(Gfn1Filling(2, 1, 0, std::numeric_limits<int>::max()), std::invalid_argument);
 }
 
-TEST(Gfn1Filling, FillRejectsInvalidSpectrumEvenForIntegerPairs) {
+TEST(Gfn1Filling, FillRejectsInvalidSpectrumEvenForIntegerPairs)
+{
     Gfn1Filling f(2, 1, 0);
     EXPECT_THROW(f.fill({0.}), std::invalid_argument);
     EXPECT_THROW(f.fill({1., 0.}), std::invalid_argument);
-    EXPECT_THROW(f.fill({0., std::numeric_limits<double>::quiet_NaN()}),
-                 std::invalid_argument);
+    EXPECT_THROW(f.fill({0., std::numeric_limits<double>::quiet_NaN()}), std::invalid_argument);
 }
 
-TEST(Gfn1Filling, FillConservesCountAcrossDegenerateAndSplitSpectra) {
+TEST(Gfn1Filling, FillConservesCountAcrossDegenerateAndSplitSpectra)
+{
     // An explicit positive width bypasses the GFN1 kelvin cutoff.
     Gfn1Filling tiny(2, 1, Gfn1Filling::HartreeWidth{1e-8});
     tiny.fill({0., 0.});
@@ -37,8 +37,7 @@ TEST(Gfn1Filling, FillConservesCountAcrossDegenerateAndSplitSpectra) {
     EXPECT_EQ(oxygen.occ[0], 2.);
     for (int i = 1; i < 4; ++i)
         EXPECT_NEAR(oxygen.occ[i], 4. / 3., 1e-13);
-    EXPECT_NEAR(std::accumulate(oxygen.occ.begin(), oxygen.occ.end(), 0.), 6.,
-                1e-13);
+    EXPECT_NEAR(std::accumulate(oxygen.occ.begin(), oxygen.occ.end(), 0.), 6., 1e-13);
 
     Gfn1Filling f(2, 1, 10000);
     f.fill({0., 0.});
@@ -55,16 +54,16 @@ TEST(Gfn1Filling, FillConservesCountAcrossDegenerateAndSplitSpectra) {
     auto levels = ATV::cpu::linalg::RealVector::from_shape({864});
     levels.fill(-1.);
     large.fill(levels);
-    EXPECT_NEAR(std::accumulate(large.occ.begin(), large.occ.end(), 0.L), 640.,
-                1e-13);
+    EXPECT_NEAR(std::accumulate(large.occ.begin(), large.occ.end(), 0.L), 640., 1e-13);
     Gfn1Filling uneven(4, 1, 10000);
     uneven.fill({-0.12, -0.08, 0.01, 0.05});
-    EXPECT_NEAR(std::accumulate(uneven.occ.begin(), uneven.occ.end(), 0.), 2,
-                1e-13);
+    EXPECT_NEAR(std::accumulate(uneven.occ.begin(), uneven.occ.end(), 0.), 2, 1e-13);
 }
 
-TEST(Gfn1Filling, FillKeepsIntegerLimitsEntropyFree) {
-    for (int pairs = 0; pairs <= 2; ++pairs) {
+TEST(Gfn1Filling, FillKeepsIntegerLimitsEntropyFree)
+{
+    for (int pairs = 0; pairs <= 2; ++pairs)
+    {
         Gfn1Filling f(2, pairs, pairs == 1 ? 0.1 : 20000);
         f.fill({0., 0.});
         EXPECT_EQ(f.occ[0], pairs > 0 ? 2 : 0);
@@ -73,10 +72,10 @@ TEST(Gfn1Filling, FillKeepsIntegerLimitsEntropyFree) {
     }
 }
 
-TEST(Gfn1Filling, DensityUsesSignedFractionalWeights) {
+TEST(Gfn1Filling, DensityUsesSignedFractionalWeights)
+{
     Gfn1Filling f(2, 1, 10000);
-    const double e = ATV::units::kB_ev_per_k * 10000 * ATV::units::kEvInHartree
-                     * std::log(3.);
+    const double e = ATV::units::kB_ev_per_k * 10000 * ATV::units::kEvInHartree * std::log(3.);
     f.fill({-e, e});
     ATV::cpu::linalg::RealMatrix C = {{0.6, 0.8}, {0.8, -0.6}}, P, W;
     f.density(C, P, false);
@@ -88,7 +87,8 @@ TEST(Gfn1Filling, DensityUsesSignedFractionalWeights) {
     EXPECT_NEAR(W(0, 0), -0.22 * e, 1e-13);
 }
 
-TEST(Gfn1Filling, DensityOverwritesBothTrianglesWithNoOccupiedColumns) {
+TEST(Gfn1Filling, DensityOverwritesBothTrianglesWithNoOccupiedColumns)
+{
     Gfn1Filling empty(2, 0, 0);
     empty.fill({-1., 1.});
     ATV::cpu::linalg::RealMatrix C = {{1., 0.}, {0., 1.}}, P = C;
@@ -98,15 +98,13 @@ TEST(Gfn1Filling, DensityOverwritesBothTrianglesWithNoOccupiedColumns) {
         EXPECT_EQ(value, 0.);
 }
 
-TEST(Gfn1Filling, DensityWeightsSinglesInBothContractions) {
+TEST(Gfn1Filling, DensityWeightsSinglesInBothContractions)
+{
     Gfn1Filling f(3, 1, 0.1, 1);
     f.fill({-1., 0.5, 1.});
     EXPECT_EQ(f.active_columns(), 2);
     EXPECT_EQ(f.entropy, 0.);
-    ATV::cpu::linalg::RealMatrix C = {{0.6, 0.8, 0.},
-                                      {0.8, -0.6, 0.},
-                                      {0., 0., 1.}},
-                                 P, W;
+    ATV::cpu::linalg::RealMatrix C = {{0.6, 0.8, 0.}, {0.8, -0.6, 0.}, {0., 0., 1.}}, P, W;
     f.density(C, P, false);
     f.density(C, W, true);
     EXPECT_NEAR(P(0, 0), 1.36, 1e-14);
@@ -116,12 +114,15 @@ TEST(Gfn1Filling, DensityWeightsSinglesInBothContractions) {
     EXPECT_EQ(W(2, 2), 0.);
 }
 
-TEST(Gfn1Filling, FillConservesSeparateSpinsAcrossRepeatedSpectra) {
-    for (int beta : {0, 1}) {
+TEST(Gfn1Filling, FillConservesSeparateSpinsAcrossRepeatedSpectra)
+{
+    for (int beta : {0, 1})
+    {
         Gfn1Filling f(2, beta, 300, 1);
         f.fill({-1., 1.});
         EXPECT_EQ(f.entropy, 0.);
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 2; ++i)
+        {
             f.fill({0., 0.});
             EXPECT_EQ(f.occ[0], beta + 0.5);
             EXPECT_EQ(f.occ[1], beta + 0.5);
@@ -130,7 +131,8 @@ TEST(Gfn1Filling, FillConservesSeparateSpinsAcrossRepeatedSpectra) {
     }
 }
 
-TEST(Gfn1Filling, DensityMatchesFullGramAcrossPanelBoundary) {
+TEST(Gfn1Filling, DensityMatchesFullGramAcrossPanelBoundary)
+{
     constexpr int n = 135;
     Gfn1Filling f(n, 1, 0., 1);
     ATV::cpu::linalg::RealVector levels;
@@ -140,7 +142,8 @@ TEST(Gfn1Filling, DensityMatchesFullGramAcrossPanelBoundary) {
     ATV::cpu::linalg::RealMatrix C, full, band;
     C.resize({n, n});
     C.fill(0.);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         C(i, 0) = i * 0.001;
         C(i, 1) = 1. - C(i, 0);
     }

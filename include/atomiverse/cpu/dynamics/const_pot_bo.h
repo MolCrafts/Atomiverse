@@ -20,15 +20,19 @@
 #include "atomiverse/cpu/electrodes/charge_aspc.h"
 #include "atomiverse/cpu/electrodes/internal/gaussian_ewald_2d.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 class ElastanceObserver;
-namespace md {
+namespace md
+{
 
 /// @brief One electrode group: all atoms of a given type, controlled either
 ///        at fixed applied potential \(\Psi\) [V] (const-Ψ, default) or at
 ///        fixed total charge \(Q\) [e] (const-Q).
-struct ElectrodeGroup {
+struct ElectrodeGroup
+{
     int type = 0;     ///< Atom type (matches `kAtom_type`).
     double psi = 0.0; ///< Applied electrostatic potential [V] (const-Ψ).
     /// Per-group Gaussian width [1/Å]; 0 = inherit the shared solver `eta`.
@@ -83,13 +87,12 @@ struct ElectrodeGroup {
 /// of that type form one group. Duplicate or absent types fail at build.
 /// Prescribed totals override neutrality. Site tags fix membership at build.
 /// Set rebuild_matrix_every_step for moving electrodes or a changing cell.
-class ConstPotBO : public cpu::Component {
+class ConstPotBO : public cpu::Component
+{
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     bool requires_full_frame() const override { return true; }
     /// @param eta Gaussian charge width \(\eta\) [1/Å] (shared default for
     ///            every electrode group registered without its own width).
@@ -156,7 +159,8 @@ class ConstPotBO : public cpu::Component {
     ///        `ChargePacker` through `ctx.md.comm->forward_comm`.
     bool updates_owned_charges() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         // Before pair/kspace force so they see updated charges; after Zero*.
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
     }
@@ -221,8 +225,7 @@ class ConstPotBO : public cpu::Component {
     /// Shared Gaussian width [1/Å] for groups registered without their own
     /// \(\eta_e\) (2-arg `add_electrode`). Per-group widths override it.
     double eta = 1.979;
-    bool electroneutrality =
-        true; ///< Project electrode net charge (see global_*).
+    bool electroneutrality = true; ///< Project electrode net charge (see global_*).
     /// When true with `electroneutrality`, enforce global neutrality
     /// \(\sum_i Q_i = -\sum_j q_j^{\mathrm{electrolyte}}\) (Scalfi). When false
     /// (default), enforce electrode-only \(\sum Q_i=0\).
@@ -288,14 +291,14 @@ class ConstPotBO : public cpu::Component {
 
   private:
     friend class cpu::ElastanceObserver;
-    double alpha_ = 0, cutoff_ = 0, accuracy_ = 0, offset_ = 0,
-           projected_error_ = 0;
+    double alpha_ = 0, cutoff_ = 0, accuracy_ = 0, offset_ = 0, projected_error_ = 0;
     using Kernel = electrodes::internal::GaussianEwald2D;
     std::optional<Kernel> slab_;
     std::vector<Kernel::Position> positions_, cached_sites_;
     std::vector<double> widths_;
     std::vector<electrodes::internal::SlabPair> site_pairs_;
-    struct SlabPartial {
+    struct SlabPartial
+    {
         double energy;
         std::array<double, 6> virial;
         std::vector<Kernel::Position> forces;
@@ -326,17 +329,17 @@ class ConstPotBO : public cpu::Component {
     /// Per-group potentials after the last solve [run energy/charge]: applied for const-Ψ,
     /// solved response for const-Q. Empty before the first solve.
     std::vector<double> solved_psi_;
-    std::vector<double> Q_;        ///< Solved charges [e].
-    std::vector<double> b_;        ///< Electrolyte potential [V].
-    std::vector<double> A_;        ///< Row-major elastance [V/e].
-    std::vector<double> A_work_;   ///< Factorization workspace.
-    std::vector<double> total_Q_;  ///< Per-group totals [e].
-    std::vector<int> constrained_; ///< Prescribed groups in registration order.
-    std::vector<int> column_; ///< Constraint per site, -1 if unconstrained.
+    std::vector<double> Q_;                      ///< Solved charges [e].
+    std::vector<double> b_;                      ///< Electrolyte potential [V].
+    std::vector<double> A_;                      ///< Row-major elastance [V/e].
+    std::vector<double> A_work_;                 ///< Factorization workspace.
+    std::vector<double> total_Q_;                ///< Per-group totals [e].
+    std::vector<int> constrained_;               ///< Prescribed groups in registration order.
+    std::vector<int> column_;                    ///< Constraint per site, -1 if unconstrained.
     std::vector<std::vector<double>> responses_; ///< Columns of A^-1 D.
-    std::vector<double> schur_; ///< Cholesky factor of D^T A^-1 D.
+    std::vector<double> schur_;                  ///< Cholesky factor of D^T A^-1 D.
     std::vector<double> multipliers_;
-    std::vector<char> is_elec_; ///< Current row mask after tag refresh.
+    std::vector<char> is_elec_;                    ///< Current row mask after tag refresh.
     std::vector<std::array<double, 3>> ion_field_; ///< Point-ion field by site.
     bool matrix_ready_ = false;
     double residual_ = 0.0;
@@ -355,8 +358,7 @@ class ConstPotBO : public cpu::Component {
     void solve_(bool use_history);
     /// @brief CG solve \(A x = b\) (row-major SPD \(A\)), starting from \(x\).
     /// @return Iteration count.
-    int cg_solve_(const std::vector<double>& A, int n,
-                  const std::vector<double>& b, std::vector<double>& x);
+    int cg_solve_(const std::vector<double>& A, int n, const std::vector<double>& b, std::vector<double>& x);
     void write_charges_(cpu::Frame& frame) const;
     void write_electrode_forces_(cpu::Frame& frame) const;
 

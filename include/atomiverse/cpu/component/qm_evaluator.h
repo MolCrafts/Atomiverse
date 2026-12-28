@@ -18,14 +18,17 @@
 
 #include "atomiverse/cpu/component/component.h" // BuildContext / LaunchContext
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief One external MM-like embedding charge (public currency).
 ///
 /// Positions in Å, charge in e. Used by mean-field `point_charges` and by
 /// the private embedding gradient path. Not a Config bag — a plain value type.
-struct EmbeddingSite {
+struct EmbeddingSite
+{
     double x = 0; ///< Position x [Å].
     double y = 0; ///< Position y [Å].
     double z = 0; ///< Position z [Å].
@@ -36,7 +39,8 @@ struct EmbeddingSite {
 ///
 /// Components in eV/Å. Filled by the analytic embedding gradient when
 /// `point_charges` is non-empty; empty otherwise.
-struct EmbeddingForce {
+struct EmbeddingForce
+{
     double fx = 0; ///< Force x [eV/Å].
     double fy = 0; ///< Force y [eV/Å].
     double fz = 0; ///< Force z [eV/Å].
@@ -48,7 +52,8 @@ class EmbeddingEvaluator; // capability probe target
 ///
 /// Lifecycle matches Component (`prepare` ≈ build, `evaluate` ≈ launch) but
 /// is **not** registered into a Plan — couplings call these methods directly.
-class QmEvaluator {
+class QmEvaluator
+{
   public:
     virtual ~QmEvaluator() = default;
 
@@ -80,20 +85,19 @@ class QmEvaluator {
 /// Probed via `QmEvaluator::as_embedding()` (default nullptr). Site forces of the
 /// last forces-enabled evaluate satisfy Σ_QM F + Σ_MM F = 0 when site
 /// self-energy is off.
-class EmbeddingEvaluator {
+class EmbeddingEvaluator
+{
   public:
     virtual ~EmbeddingEvaluator() = default;
 
     /// @brief Access engine-owned site storage, reserving at setup.
     /// @param capacity Minimum number of sites, or zero to reuse storage.
     /// @return Ordered positions [Å] and charges [e] to fill before evaluation.
-    virtual std::vector<EmbeddingSite>&
-    embedding_sites(std::size_t capacity) = 0;
+    virtual std::vector<EmbeddingSite>& embedding_sites(std::size_t capacity) = 0;
 
     /// @brief Site forces [eV/Å] of the last forces-enabled evaluate, ordered
     ///        as stored in `embedding_sites`.
-    virtual const std::vector<EmbeddingForce>&
-    embedding_site_forces() const = 0;
+    virtual const std::vector<EmbeddingForce>& embedding_site_forces() const = 0;
 
     /// @brief false ⇒ MM–MM Coulomb among the sites is excluded (additive
     ///        QM/MM; MM–MM belongs to the force field). Default true.

@@ -9,13 +9,17 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Singlet EOM-CC2 electronic excitation energies on a closed-shell
 ///        RHF → CC2 reference.
-struct EOMCC2Result {
+struct EOMCC2Result
+{
     /// @brief Singlet excitation energies ω [eV], ascending (dense non-symmetric
     ///        eigen-solve of the spin-orbital EOM-EE Jacobian at CC2 amplitudes,
     ///        singlet-selected).

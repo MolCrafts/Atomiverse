@@ -9,39 +9,44 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 
-namespace ATV::cuda {
-namespace {
+namespace ATV::cuda
+{
+namespace
+{
 using path::Phase;
 using Selection = cub::KeyValuePair<int, double>;
 
-struct Progress {
+struct Progress
+{
     long long completed;
     int satisfied;
     Selection selected;
     std::int64_t step;
 };
 
-struct Energy {
-    __host__ __device__ double operator()(const SystemScalars& s) const {
-        return s.energy;
-    }
+struct Energy
+{
+    __host__ __device__ double operator()(const SystemScalars& s) const { return s.energy; }
 };
 
 // Only slab bases are owned. The backend retains its descriptor and sticky
 // force fault, including while an image is temporarily bound for capture.
-struct Storage {
+struct Storage
+{
     std::vector<void*> allocations;
     cudaGraph_t graph{};
     cudaGraphExec_t exec{};
     template <class T>
-    T* allocate(size_t count) {
+    T* allocate(size_t count)
+    {
         T* p{};
         allocations.push_back(nullptr);
         ATV_CUDA_CHECK(device_malloc(&p, count * sizeof(T)));
         allocations.back() = p;
         return p;
     }
-    ~Storage() {
+    ~Storage()
+    {
         if (exec)
             cudaGraphExecDestroy(exec);
         if (graph)
@@ -51,8 +56,8 @@ struct Storage {
     }
 };
 
-__global__ void initialize(ReplicaBand band, Frame initial, std::int64_t step,
-                           double* linear_params) {
+__global__ void initialize(ReplicaBand band, Frame initial, std::int64_t step, double* linear_params)
+{
     int j = blockIdx.x * blockDim.x + threadIdx.x;
     if (j >= band.size)
         return;
@@ -66,8 +71,8 @@ __global__ void initialize(ReplicaBand band, Frame initial, std::int64_t step,
         f.box[d] = initial.box[d];
 }
 
-__global__ void expand(ReplicaBand band, Frame initial, const StorageReal* end,
-                       int n) {
+__global__ void expand(ReplicaBand band, Frame initial, const StorageReal* end, int n)
+{
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     int j = blockIdx.y;
     if (i >= n)
@@ -94,20 +99,21 @@ __global__ void expand(ReplicaBand band, Frame initial, const StorageReal* end,
         b.image[3 * i + d] = a.image[3 * i + d];
 }
 
-__global__ void all_replicas_converged(Progress* p, int count, int budget,
-                                       cudaGraphConditionalHandle handle) {
+__global__ void all_replicas_converged(Progress* p, int count, int budget, cudaGraphConditionalHandle handle)
+{
     ++p->completed;
-    cudaGraphSetConditional(handle,
-                            p->satisfied != count && p->completed < budget);
+    cudaGraphSetConditional(handle, p->satisfied != count && p->completed < budget);
 }
 
-__global__ void gather(ReplicaBand band, Progress* p, Frame out, int n) {
+__global__ void gather(ReplicaBand band, Progress* p, Frame out, int n)
+{
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
     int j = p->selected.key;
     auto& f = band.frames[j];
-    if (i == 0) {
+    if (i == 0)
+    {
         *out.scalars = *f.scalars;
         p->step = band.steps[j];
     }
@@ -116,7 +122,8 @@ __global__ void gather(ReplicaBand band, Progress* p, Frame out, int n) {
     b.x[i] = a.x[i];
     b.y[i] = a.y[i];
     b.z[i] = a.z[i];
-    if constexpr (kPositionCorrection) {
+    if constexpr (kPositionCorrection)
+    {
         b.x_corr[i] = a.x_corr[i];
         b.y_corr[i] = a.y_corr[i];
         b.z_corr[i] = a.z_corr[i];
@@ -124,52 +131,40 @@ __global__ void gather(ReplicaBand band, Progress* p, Frame out, int n) {
 }
 } // namespace
 
-PathDriver::PathDriver() {
-    on(Phase::force)
-        .add(ZeroForces{}, -1000)
-        .add(ZeroEnergy{}, -999)
-        .add(ZeroStress{}, -998);
-}
+PathDriver::PathDriver() { on(Phase::force).add(ZeroForces{}, -1000).add(ZeroEnergy{}, -999).add(ZeroStress{}, -998); }
 
-void PathDriver::validate_components() const {
+void PathDriver::validate_components() const
+{
     if (has_criterion())
         throw std::invalid_argument("PathDriver cannot replay host criteria");
     require_force();
     require_optimizer();
-    for (auto& binding : pending_) {
+    for (auto& binding : pending_)
+    {
         auto& c = *binding.component;
-        bool supported =
-            binding.phase == slot_of(Phase::force)
-                ? (typeid(c) == typeid(BondHarmonic)
-                   || typeid(c) == typeid(ZeroForces)
-                   || typeid(c) == typeid(ZeroEnergy)
-                   || typeid(c) == typeid(ZeroStress))
-                : dynamic_cast<const BandOperation*>(&c) != nullptr;
-        if (!supported || !c.graph_capturable() || c.frequency() > 1
-            || c.frequency_phase() != 0
-            || c.scheduling() != Scheduling::blocking
-            || c.changes_box(binding.phase))
-            throw std::invalid_argument("Unsupported CUDA path component: "
-                                        + c.name());
+        bool supported = binding.phase == slot_of(Phase::force)
+                             ? (typeid(c) == typeid(BondHarmonic) || typeid(c) == typeid(ZeroForces) ||
+                                typeid(c) == typeid(ZeroEnergy) || typeid(c) == typeid(ZeroStress))
+                             : dynamic_cast<const BandOperation*>(&c) != nullptr;
+        if (!supported || !c.graph_capturable() || c.frequency() > 1 || c.frequency_phase() != 0 ||
+            c.scheduling() != Scheduling::blocking || c.changes_box(binding.phase))
+            throw std::invalid_argument("Unsupported CUDA path component: " + c.name());
     }
 }
 
-int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion,
-                    int max_iter) {
+int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion, int max_iter)
+{
     if (plan_.slots.empty())
         throw std::logic_error("Call PathDriver::build before run");
-    const auto* linear =
-        typeid(expansion) == typeid(cpu::LinearInterpolation)
-            ? &static_cast<const cpu::LinearInterpolation&>(expansion)
-            : nullptr;
+    const auto* linear = typeid(expansion) == typeid(cpu::LinearInterpolation)
+                             ? &static_cast<const cpu::LinearInterpolation&>(expansion)
+                             : nullptr;
     if (!linear && typeid(expansion) != typeid(cpu::IdentityReplication))
         throw std::invalid_argument("Unsupported CUDA replica expansion");
     const int n = frame.nlocal(), m = expansion.n_replicas();
-    if (m < 2 || m > 65535 || n <= 0
-        || (linear && linear->final_.nlocal() != n))
-        throw std::invalid_argument(
-            "PathDriver needs matching nonempty endpoints and 2..65535 linear "
-            "or identity images");
+    if (m < 2 || m > 65535 || n <= 0 || (linear && linear->final_.nlocal() != n))
+        throw std::invalid_argument("PathDriver needs matching nonempty endpoints and 2..65535 linear "
+                                    "or identity images");
     status_.reset();
     if (max_iter <= 0)
         return 0;
@@ -177,7 +172,8 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion,
     Storage storage;
     Progress result{};
     ReplicaBand band{};
-    try {
+    try
+    {
         setup_pass(staging);
         auto& runtime = backend_->context();
         auto stream = static_cast<cudaStream_t>(runtime.stream);
@@ -185,25 +181,25 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion,
         const Frame owner = active;
         size_t stride = owner.capacity(), rows = stride * m;
         auto xyz = storage.allocate<pos_t>(3 * rows);
-        auto corr =
-            kPositionCorrection ? storage.allocate<pos_t>(3 * rows) : nullptr;
+        auto corr = kPositionCorrection ? storage.allocate<pos_t>(3 * rows) : nullptr;
         auto velocity = storage.allocate<mixed_t>(3 * rows);
         auto force = storage.allocate<fixed_t>(3 * rows);
         auto image = storage.allocate<ImageInt>(3 * rows);
         auto cells = storage.allocate<geom_t>(9 * m);
         auto scalars = storage.allocate<SystemScalars>(m);
         auto params = storage.allocate<double>(m);
-        band = {storage.allocate<Frame>(m), params,
-                storage.allocate<std::int64_t>(m), storage.allocate<int>(m), m};
+        band = {storage.allocate<Frame>(m), params, storage.allocate<std::int64_t>(m), storage.allocate<int>(m), m};
         std::vector<Frame> views(m, owner);
-        for (int j = 0; j < m; ++j) {
+        for (int j = 0; j < m; ++j)
+        {
             auto& f = views[j];
             auto& a = f.atoms;
             size_t offset = 3 * j * stride;
             a.x = xyz + offset;
             a.y = a.x + stride;
             a.z = a.y + stride;
-            if constexpr (kPositionCorrection) {
+            if constexpr (kPositionCorrection)
+            {
                 a.x_corr = corr + offset;
                 a.y_corr = a.x_corr + stride;
                 a.z_corr = a.y_corr + stride;
@@ -218,69 +214,62 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion,
             f.box = cells + 9 * j;
             f.scalars = scalars + j;
         }
-        ATV_CUDA_CHECK(cudaMemcpy(band.frames, views.data(), sizeof(Frame) * m,
-                                  cudaMemcpyHostToDevice));
+        ATV_CUDA_CHECK(cudaMemcpy(band.frames, views.data(), sizeof(Frame) * m, cudaMemcpyHostToDevice));
         StorageReal* end = nullptr;
-        if (linear) {
+        if (linear)
+        {
             end = storage.allocate<StorageReal>(3 * size_t(n));
             size_t axis = 0;
-            for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            {
                 const StorageReal* source = linear->final_.span(key);
-                ATV_CUDA_CHECK(cudaMemcpy(end + axis * n, source,
-                                          n * sizeof(StorageReal),
-                                          cudaMemcpyHostToDevice));
+                ATV_CUDA_CHECK(cudaMemcpy(end + axis * n, source, n * sizeof(StorageReal), cudaMemcpyHostToDevice));
                 ++axis;
             }
-        } else {
-            const auto& identity =
-                static_cast<const cpu::IdentityReplication&>(expansion);
-            ATV_CUDA_CHECK(cudaMemcpy(params, identity.parameters_.data(),
-                                      m * sizeof(double),
-                                      cudaMemcpyHostToDevice));
+        }
+        else
+        {
+            const auto& identity = static_cast<const cpu::IdentityReplication&>(expansion);
+            ATV_CUDA_CHECK(cudaMemcpy(params, identity.parameters_.data(), m * sizeof(double), cudaMemcpyHostToDevice));
         }
         auto p = storage.allocate<Progress>(1);
         size_t sum_bytes = 0, max_bytes = 0;
         auto energies = thrust::make_transform_iterator(scalars, Energy{});
-        ATV_CUDA_CHECK(cub::DeviceReduce::Sum(
-            nullptr, sum_bytes, band.converged, &p->satisfied, m, stream));
+        ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, sum_bytes, band.converged, &p->satisfied, m, stream));
         if (linear)
-            ATV_CUDA_CHECK(cub::DeviceReduce::ArgMax(
-                nullptr, max_bytes, energies, &p->selected, m, stream));
+            ATV_CUDA_CHECK(cub::DeviceReduce::ArgMax(nullptr, max_bytes, energies, &p->selected, m, stream));
         auto scratch = storage.allocate<char>(std::max(sum_bytes, max_bytes));
         runtime.replicas = &band;
         runtime.device_step = &p->completed;
 
         ATV_CUDA_CHECK(cudaGraphCreate(&storage.graph, 0));
         cudaGraphConditionalHandle handle;
-        ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
-            &handle, storage.graph, 1, cudaGraphCondAssignDefault));
+        ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&handle, storage.graph, 1, cudaGraphCondAssignDefault));
         cudaGraphNodeParams node{};
         node.type = cudaGraphNodeTypeConditional;
         node.conditional.type = cudaGraphCondTypeWhile;
         node.conditional.handle = handle;
         node.conditional.size = 1;
         cudaGraphNode_t loop;
-        ATV_CUDA_CHECK(
-            cudaGraphAddNode(&loop, storage.graph, nullptr, nullptr, 0, &node));
+        ATV_CUDA_CHECK(cudaGraphAddNode(&loop, storage.graph, nullptr, nullptr, 0, &node));
         cudaGraph_t captured{};
-        ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
-            stream, node.conditional.phGraph_out[0], nullptr, nullptr, 0,
-            cudaStreamCaptureModeThreadLocal));
-        try {
-            for (auto& f : views) {
+        ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream, node.conditional.phGraph_out[0], nullptr, nullptr, 0,
+                                                     cudaStreamCaptureModeThreadLocal));
+        try
+        {
+            for (auto& f : views)
+            {
                 active = f;
-                backend_->execute_phases(0, slot_of(Phase::force),
-                                         slot_of(Phase::couple));
+                backend_->execute_phases(0, slot_of(Phase::force), slot_of(Phase::couple));
             }
             active = owner;
-            ATV_CUDA_CHECK(
-                cudaMemsetAsync(band.converged, 0, m * sizeof(int), stream));
-            backend_->execute_phases(0, slot_of(Phase::couple),
-                                     slot_of(Phase::COUNT));
-            ATV_CUDA_CHECK(cub::DeviceReduce::Sum(
-                scratch, sum_bytes, band.converged, &p->satisfied, m, stream));
+            ATV_CUDA_CHECK(cudaMemsetAsync(band.converged, 0, m * sizeof(int), stream));
+            backend_->execute_phases(0, slot_of(Phase::couple), slot_of(Phase::COUNT));
+            ATV_CUDA_CHECK(cub::DeviceReduce::Sum(scratch, sum_bytes, band.converged, &p->satisfied, m, stream));
             all_replicas_converged<<<1, 1, 0, stream>>>(p, m, max_iter, handle);
-        } catch (...) {
+        }
+        catch (...)
+        {
             active = owner;
             cudaStreamEndCapture(stream, &captured);
             throw;
@@ -289,24 +278,27 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion,
         ATV_CUDA_CHECK(cudaGraphInstantiate(&storage.exec, storage.graph, 0));
         int tiles = (n - 1) / 256 + 1;
         ATV_CUDA_CHECK(cudaMemsetAsync(p, 0, sizeof(Progress), stream));
-        initialize<<<(m + 255) / 256, 256, 0, stream>>>(
-            band, owner, frame.meta.get(kStep), linear ? params : nullptr);
+        initialize<<<(m + 255) / 256, 256, 0, stream>>>(band, owner, frame.meta.get(kStep), linear ? params : nullptr);
         expand<<<dim3(tiles, m), 256, 0, stream>>>(band, owner, end, n);
         ATV_CUDA_CHECK(cudaGraphLaunch(storage.exec, stream));
         // CUB ArgMax returns the first occurrence on equal energies.
         if (linear)
-            ATV_CUDA_CHECK(cub::DeviceReduce::ArgMax(
-                scratch, max_bytes, energies, &p->selected, m, stream));
+            ATV_CUDA_CHECK(cub::DeviceReduce::ArgMax(scratch, max_bytes, energies, &p->selected, m, stream));
         gather<<<tiles, 256, 0, stream>>>(band, p, owner, n);
         ATV_CUDA_CHECK(cudaGetLastError());
         teardown_pass(staging, false);
-        ATV_CUDA_CHECK(
-            cudaMemcpy(&result, p, sizeof(result), cudaMemcpyDeviceToHost));
-    } catch (...) {
-        if (backend_ && backend_->context().stream) {
-            try {
+        ATV_CUDA_CHECK(cudaMemcpy(&result, p, sizeof(result), cudaMemcpyDeviceToHost));
+    }
+    catch (...)
+    {
+        if (backend_ && backend_->context().stream)
+        {
+            try
+            {
                 backend_->shutdown();
-            } catch (...) {
+            }
+            catch (...)
+            {
                 // Preserve the original capture, execution or retrieval error.
             }
         }
@@ -314,7 +306,8 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion,
         throw;
     }
     staging.meta.get(kStep) = result.step;
-    for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+    {
         const StorageReal* src = staging.span(key);
         StorageReal* dst = frame.span(key);
         std::copy_n(src, n, dst);

@@ -28,14 +28,17 @@ using cpu::scf::internal::Channel;
 using cpu::scf::internal::IntegralWorkspace;
 using cpu::scf::internal::XcResponseKernel;
 
-namespace {
+namespace
+{
 
-cpu::Frame make_water() {
+cpu::Frame make_water()
+{
     cpu::Frame f(3);
     const double y[3] = {0.0, 0.7572, -0.7572};
     const double z[3] = {0.1173, -0.4692, -0.4692};
     const int Z[3] = {8, 1, 1};
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         f.span(kAtom_x)[i] = 0.0;
         f.span(kAtom_y)[i] = y[i];
         f.span(kAtom_z)[i] = z[i];
@@ -46,13 +49,13 @@ cpu::Frame make_water() {
 }
 
 /// Core-Hamiltonian determinant: Hcore C = S C ε, five doubly occupied.
-SlaterDeterminant core_determinant(const IntegralWorkspace& pack) {
+SlaterDeterminant core_determinant(const IntegralWorkspace& pack)
+{
     auto [s, U] = xt::linalg::eigh(pack.S);
     RealMatrix X = U;
     for (std::size_t c = 0; c < s.size(); ++c)
         xt::view(X, xt::all(), c) /= std::sqrt(s(c));
-    const RealMatrix Hp = xt::linalg::dot(
-        xt::transpose(X), RealMatrix(xt::linalg::dot(pack.Hcore, X)));
+    const RealMatrix Hp = xt::linalg::dot(xt::transpose(X), RealMatrix(xt::linalg::dot(pack.Hcore, X)));
     auto [eps, V] = xt::linalg::eigh(Hp);
     const RealMatrix C = xt::linalg::dot(X, V);
     RealVector occ = xt::zeros<double>({eps.size()});
@@ -61,22 +64,24 @@ SlaterDeterminant core_determinant(const IntegralWorkspace& pack) {
     return SlaterDeterminant{C, RealVector(eps), occ, 5};
 }
 
-struct Water {
+struct Water
+{
     cpu::Frame frame = make_water();
     IntegralWorkspace pack{frame, cpu::scf::BasisSet::STO3G, 0,
                            /*compute_eri=*/true};
     SlaterDeterminant det = core_determinant(pack);
-    cpu::scf::MolecularGrid grid{pack.view().atoms.data(), 3,
-                                 cpu::scf::GridLevel::SG0, 50, 110};
+    cpu::scf::MolecularGrid grid{pack.view().atoms.data(), 3, cpu::scf::GridLevel::SG0, 50, 110};
 };
 
-const Water& water() {
+const Water& water()
+{
     static const Water w;
     return w;
 }
 
 /// Fixed trial vector of length n_ov = 10.
-RealVector trial_vector() {
+RealVector trial_vector()
+{
     RealVector v = xt::zeros<double>({std::size_t(10)});
     for (int p = 0; p < 10; ++p)
         v(p) = 0.1 * (p + 1) - 0.4;
@@ -85,12 +90,14 @@ RealVector trial_vector() {
 
 } // namespace
 
-TEST(XcResponseKernel, ApplyMatchesDenseColumns) {
+TEST(XcResponseKernel, ApplyMatchesDenseColumns)
+{
     const Water& w = water();
-    for (auto type :
-         {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE, cpu::xc::XCType::B3LYP,
-          cpu::xc::XCType::CAMB3LYP, cpu::xc::XCType::OptB88VdW}) {
-        for (Channel ch : {Channel::singlet, Channel::triplet}) {
+    for (auto type : {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE, cpu::xc::XCType::B3LYP, cpu::xc::XCType::CAMB3LYP,
+                      cpu::xc::XCType::OptB88VdW})
+    {
+        for (Channel ch : {Channel::singlet, Channel::triplet})
+        {
             const XcResponseKernel K{w.det, w.pack.view(), type, w.grid, ch};
             ASSERT_EQ(K.n_ov(), 10);
             const RealMatrix M = K.dense();
@@ -99,17 +106,17 @@ TEST(XcResponseKernel, ApplyMatchesDenseColumns) {
             const RealVector Mv = xt::linalg::dot(M, v);
             for (int p = 0; p < 10; ++p)
                 // The GPW fit shifts molecular optB88 below the generic bound.
-                EXPECT_NEAR(Kv(p), Mv(p),
-                            type == cpu::xc::XCType::OptB88VdW ? 1e-9 : 1e-7);
+                EXPECT_NEAR(Kv(p), Mv(p), type == cpu::xc::XCType::OptB88VdW ? 1e-9 : 1e-7);
         }
     }
 }
 
-TEST(XcResponseKernel, DenseIsSymmetric) {
+TEST(XcResponseKernel, DenseIsSymmetric)
+{
     const Water& w = water();
-    for (Channel ch : {Channel::singlet, Channel::triplet}) {
-        const XcResponseKernel K{w.det, w.pack.view(), cpu::xc::XCType::PBE,
-                                 w.grid, ch};
+    for (Channel ch : {Channel::singlet, Channel::triplet})
+    {
+        const XcResponseKernel K{w.det, w.pack.view(), cpu::xc::XCType::PBE, w.grid, ch};
         ASSERT_EQ(K.n_ov(), 10);
         const RealMatrix M = K.dense();
         for (int p = 0; p < 10; ++p)
@@ -119,11 +126,12 @@ TEST(XcResponseKernel, DenseIsSymmetric) {
 }
 
 // Linear in v: the step is normalized to the trial direction.
-TEST(XcResponseKernel, ApplyIsLinearInTrialVector) {
+TEST(XcResponseKernel, ApplyIsLinearInTrialVector)
+{
     const Water& w = water();
-    for (Channel ch : {Channel::singlet, Channel::triplet}) {
-        const XcResponseKernel K{w.det, w.pack.view(), cpu::xc::XCType::PBE,
-                                 w.grid, ch};
+    for (Channel ch : {Channel::singlet, Channel::triplet})
+    {
+        const XcResponseKernel K{w.det, w.pack.view(), cpu::xc::XCType::PBE, w.grid, ch};
         ASSERT_EQ(K.n_ov(), 10);
         const RealVector v = trial_vector();
         const RealVector Kv = K.apply(v);
@@ -133,7 +141,8 @@ TEST(XcResponseKernel, ApplyIsLinearInTrialVector) {
     }
 }
 
-TEST(XcResponseKernel, ApplyMatchesDirectionalDerivativeOfVxc) {
+TEST(XcResponseKernel, ApplyMatchesDirectionalDerivativeOfVxc)
+{
     // (K v)_jb = C_jᵀ [dV_xc^α/dε along δP_α = D, δP_β = ±D] C_b, checked
     // against an independent coarse central difference of the grid engine.
     const Water& w = water();
@@ -150,21 +159,18 @@ TEST(XcResponseKernel, ApplyMatchesDirectionalDerivativeOfVxc) {
         for (int i = 0; i < no; ++i)
             for (int mu = 0; mu < 7; ++mu)
                 for (int nu = 0; nu < 7; ++nu)
-                    D(mu, nu) +=
-                        0.5 * v(a * no + i)
-                        * (C(mu, i) * C(nu, no + a) + C(mu, no + a) * C(nu, i));
-    for (auto type : {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE,
-                      cpu::xc::XCType::CAMB3LYP}) {
+                    D(mu, nu) += 0.5 * v(a * no + i) * (C(mu, i) * C(nu, no + a) + C(mu, no + a) * C(nu, i));
+    for (auto type : {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE, cpu::xc::XCType::CAMB3LYP})
+    {
         const cpu::xc::BuiltinXc functional(type);
-        for (Channel ch : {Channel::singlet, Channel::triplet}) {
+        for (Channel ch : {Channel::singlet, Channel::triplet})
+        {
             const double sb = ch == Channel::singlet ? 1.0 : -1.0;
             const auto central = [&](double h) {
-                const auto xp = cpu::scf::evaluate_xc_batched(
-                    w.grid, view.shells, 7, RealMatrix(P0 + h * D),
-                    RealMatrix(P0 + sb * h * D), functional);
-                const auto xm = cpu::scf::evaluate_xc_batched(
-                    w.grid, view.shells, 7, RealMatrix(P0 - h * D),
-                    RealMatrix(P0 - sb * h * D), functional);
+                const auto xp = cpu::scf::evaluate_xc_batched(w.grid, view.shells, 7, RealMatrix(P0 + h * D),
+                                                              RealMatrix(P0 + sb * h * D), functional);
+                const auto xm = cpu::scf::evaluate_xc_batched(w.grid, view.shells, 7, RealMatrix(P0 - h * D),
+                                                              RealMatrix(P0 - sb * h * D), functional);
                 return RealMatrix((xp.Vxc_alpha - xm.Vxc_alpha) / (2 * h));
             };
             // Richardson-extrapolated O(h^4) reference with steps unlike the
@@ -173,7 +179,8 @@ TEST(XcResponseKernel, ApplyMatchesDirectionalDerivativeOfVxc) {
             const XcResponseKernel K{w.det, view, type, w.grid, ch};
             const RealVector Kv = K.apply(v);
             for (int b = 0; b < nv; ++b)
-                for (int j = 0; j < no; ++j) {
+                for (int j = 0; j < no; ++j)
+                {
                     double ref = 0.0;
                     for (int mu = 0; mu < 7; ++mu)
                         for (int nu = 0; nu < 7; ++nu)

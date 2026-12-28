@@ -40,29 +40,28 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 constexpr double kEnergyRelativeTolerance = 1.0e-9;
 
 // FCC lattice, quarter-cell shifted off the slab boundaries so no site lands
 // exactly on a partition cut (mirrors test_lj_nve's make_fcc_argon rationale).
-cpu::Frame make_fcc_argon(int n_cells, double a_lat) {
+cpu::Frame make_fcc_argon(int n_cells, double a_lat)
+{
     const int n = n_cells * n_cells * n_cells * 4;
     cpu::Frame frame(n);
-    const double basis[4][3] = {
-        {0.0, 0.0, 0.0}, {0.5, 0.5, 0.0}, {0.5, 0.0, 0.5}, {0.0, 0.5, 0.5}};
+    const double basis[4][3] = {{0.0, 0.0, 0.0}, {0.5, 0.5, 0.0}, {0.5, 0.0, 0.5}, {0.0, 0.5, 0.5}};
     const double shift = 0.25 * a_lat;
     int idx = 0;
     for (int ix = 0; ix < n_cells; ++ix)
         for (int iy = 0; iy < n_cells; ++iy)
             for (int iz = 0; iz < n_cells; ++iz)
-                for (int b = 0; b < 4; ++b) {
-                    frame.span(ATV::kAtom_x)[idx] =
-                        (static_cast<double>(ix) + basis[b][0]) * a_lat + shift;
-                    frame.span(ATV::kAtom_y)[idx] =
-                        (static_cast<double>(iy) + basis[b][1]) * a_lat + shift;
-                    frame.span(ATV::kAtom_z)[idx] =
-                        (static_cast<double>(iz) + basis[b][2]) * a_lat + shift;
+                for (int b = 0; b < 4; ++b)
+                {
+                    frame.span(ATV::kAtom_x)[idx] = (static_cast<double>(ix) + basis[b][0]) * a_lat + shift;
+                    frame.span(ATV::kAtom_y)[idx] = (static_cast<double>(iy) + basis[b][1]) * a_lat + shift;
+                    frame.span(ATV::kAtom_z)[idx] = (static_cast<double>(iz) + basis[b][2]) * a_lat + shift;
                     frame.span(ATV::kAtom_mass)[idx] = 39.948;
                     frame.span(ATV::kAtom_type)[idx] = 18;
                     frame.span(ATV::kAtom_vx)[idx] = 0.0;
@@ -76,7 +75,8 @@ cpu::Frame make_fcc_argon(int n_cells, double a_lat) {
 
 // Shifted LJ 12-6 pair energy, replicating PairLJCut exactly (4ε(s12-s6)
 // minus the value at the cutoff). Returns 0 outside the cutoff.
-double lj_pair_energy(double r2, double eps, double sigma, double cutoff) {
+double lj_pair_energy(double r2, double eps, double sigma, double cutoff)
+{
     const double cutoff_sq = cutoff * cutoff;
     if (r2 >= cutoff_sq)
         return 0.0;
@@ -89,20 +89,18 @@ double lj_pair_energy(double r2, double eps, double sigma, double cutoff) {
     return 4.0 * eps * (r6inv * r6inv - r6inv) - v_shift;
 }
 
-double brute_force_lj_energy(const cpu::Frame& frame, double eps, double sigma,
-                             double cutoff) {
+double brute_force_lj_energy(const cpu::Frame& frame, double eps, double sigma, double cutoff)
+{
     const int n = frame.nlocal();
-    const double lx = frame.box.cell()(0, 0), ly = frame.box.cell()(1, 1),
-                 lz = frame.box.cell()(2, 2);
+    const double lx = frame.box.cell()(0, 0), ly = frame.box.cell()(1, 1), lz = frame.box.cell()(2, 2);
     double e = 0.0;
-    for (int i = 0; i < n; ++i) {
-        for (int j = i + 1; j < n; ++j) {
-            double dx =
-                frame.span(ATV::kAtom_x)[i] - frame.span(ATV::kAtom_x)[j];
-            double dy =
-                frame.span(ATV::kAtom_y)[i] - frame.span(ATV::kAtom_y)[j];
-            double dz =
-                frame.span(ATV::kAtom_z)[i] - frame.span(ATV::kAtom_z)[j];
+    for (int i = 0; i < n; ++i)
+    {
+        for (int j = i + 1; j < n; ++j)
+        {
+            double dx = frame.span(ATV::kAtom_x)[i] - frame.span(ATV::kAtom_x)[j];
+            double dy = frame.span(ATV::kAtom_y)[i] - frame.span(ATV::kAtom_y)[j];
+            double dz = frame.span(ATV::kAtom_z)[i] - frame.span(ATV::kAtom_z)[j];
             // Minimum image (multi-wrap safe).
             while (dx > 0.5 * lx)
                 dx -= lx;
@@ -116,8 +114,7 @@ double brute_force_lj_energy(const cpu::Frame& frame, double eps, double sigma,
                 dz -= lz;
             while (dz < -0.5 * lz)
                 dz += lz;
-            e +=
-                lj_pair_energy(dx * dx + dy * dy + dz * dz, eps, sigma, cutoff);
+            e += lj_pair_energy(dx * dx + dy * dy + dz * dz, eps, sigma, cutoff);
         }
     }
     return e;
@@ -127,7 +124,8 @@ double brute_force_lj_energy(const cpu::Frame& frame, double eps, double sigma,
 
 // ── Absolute LJ energy matches brute force at 1 and 8 ranks ─────────────
 
-TEST(PairLJCut, ComputeMatchesBruteForceEnergyOnOneOrEightRanks) {
+TEST(PairLJCut, ComputeMatchesBruteForceEnergyOnOneOrEightRanks)
+{
     int world_size = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world_size);
     ASSERT_TRUE(atv_test::world_size_is({1, 8}));
@@ -145,8 +143,7 @@ TEST(PairLJCut, ComputeMatchesBruteForceEnergyOnOneOrEightRanks) {
     ASSERT_GT(std::abs(e_bf), 1e-9) << "degenerate oracle energy";
 
     cpu::md::MD sim;
-    sim.set_integrator(
-        cpu::md::VelocityVerlet{0.0}); // dt = 0 → positions frozen
+    sim.set_integrator(cpu::md::VelocityVerlet{0.0}); // dt = 0 → positions frozen
     sim.set_neighbor(cpu::md::NeighborList<>{cutoff});
     sim.on(ATV::md::Phase::force).add(cpu::PairLJCut{eps, sigma, cutoff});
     sim.build();
@@ -160,8 +157,7 @@ TEST(PairLJCut, ComputeMatchesBruteForceEnergyOnOneOrEightRanks) {
     int my_rank = 0;
     MPI_Comm_rank(MPI_COMM_WORLD, &my_rank);
     EXPECT_LT(rel, kEnergyRelativeTolerance)
-        << "rank " << my_rank << " world=" << world_size
-        << ": distributed LJ energy " << e_dist
+        << "rank " << my_rank << " world=" << world_size << ": distributed LJ energy " << e_dist
         << " disagrees with brute force " << e_bf << " (rel=" << rel
         << ") — multi-rank neighbor pair set or per-pair-shift kernel is wrong";
 }

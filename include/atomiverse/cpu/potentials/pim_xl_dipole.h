@@ -26,8 +26,10 @@
 #include "atomiverse/cpu/electronic/xl_bomd.h"
 #include "atomiverse/cpu/potentials/pim_induced_dipole.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Extended-Lagrangian bulk PIM dipole Potential (iEL/SCF).
 ///
@@ -36,7 +38,8 @@ namespace cpu {
 /// dynamics with the converged result. Energy and forces on Frame are exactly
 /// the owned solver's (SCC-converged Hellmann–Feynman), so the fixed point at
 /// a stationary geometry is the plain SCF PIM answer.
-class PimXlDipole : public Potential {
+class PimXlDipole : public Potential
+{
   public:
     bool requires_full_frame() const override { return true; }
     /// @param cutoff Real-space multipole cutoff [Å] (must be > 0).
@@ -48,9 +51,8 @@ class PimXlDipole : public Potential {
     ///        JCP 130, 214109 (2009); history depth K+1).
     /// @param pol_tol Induced-dipole SCC threshold on max |Δμ| [e·Å].
     /// @param pol_max_iter Maximum SCC iterations per step.
-    PimXlDipole(double cutoff, std::vector<double> alpha_by_type,
-                double thole_a = 0.39, int xl_order = 5, double pol_tol = 1e-10,
-                int pol_max_iter = 100);
+    PimXlDipole(double cutoff, std::vector<double> alpha_by_type, double thole_a = 0.39, int xl_order = 5,
+                double pol_tol = 1e-10, int pol_max_iter = 100);
 
     std::string name() const override { return "pim_xl_dipole"; }
 

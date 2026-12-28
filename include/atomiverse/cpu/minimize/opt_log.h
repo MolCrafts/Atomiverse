@@ -20,9 +20,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/recorder.h"
 
-namespace ATV {
-namespace cpu {
-namespace minimizer {
+namespace ATV
+{
+namespace cpu
+{
+namespace minimizer
+{
 
 /// @brief TSV logger for geometry-optimization diagnostics.
 ///
@@ -41,7 +44,8 @@ namespace minimizer {
 /// cross-rank reduction (the launch is collective under multi-rank);
 /// only rank 0 writes the file / stdout row. After an atom-migration
 /// reshuffle the step_norm reference is invalid and the row reports 0.
-class OptLog : public cpu::Recorder {
+class OptLog : public cpu::Recorder
+{
   public:
     /// @brief Construct.
     /// @param filename   Output TSV path.
@@ -51,7 +55,8 @@ class OptLog : public cpu::Recorder {
     std::string name() const override { return "opt_log"; }
     /* role via Recorder base */
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::end_of_step, 0)};
     }
 

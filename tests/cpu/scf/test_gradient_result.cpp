@@ -13,9 +13,11 @@
 using ATV::cpu::scf::FromHartreeBohr;
 using ATV::cpu::scf::GradientResult;
 
-namespace {
+namespace
+{
 
-TEST(GradientResult, ConstructorFromHartreeBohrConvertsUnitsAndFlipsSign) {
+TEST(GradientResult, ConstructorFromHartreeBohrConvertsUnitsAndFlipsSign)
+{
     // dE/dR in Hartree/Bohr. 1 Hartree = 27.211386245988 eV (CODATA 2018),
     // 1 Bohr = 0.52917721092 Angstrom (CODATA 2010).
     xt::xtensor<double, 2> gradient = {{0.1, -0.2, 0.05}};
@@ -30,13 +32,15 @@ TEST(GradientResult, ConstructorFromHartreeBohrConvertsUnitsAndFlipsSign) {
     EXPECT_NEAR(g.energy, -1.5 * 27.211386245988, 1e-12);
 }
 
-TEST(GradientResult, ConstructorDefaultIsZeroEnergyAndEmptyForces) {
+TEST(GradientResult, ConstructorDefaultIsZeroEnergyAndEmptyForces)
+{
     GradientResult g{};
     EXPECT_DOUBLE_EQ(g.energy, 0.0);
     EXPECT_EQ(g.forces.size(), 0u);
 }
 
-TEST(GradientResult, ConstructorFromEvStoresArgumentsVerbatim) {
+TEST(GradientResult, ConstructorFromEvStoresArgumentsVerbatim)
+{
     xt::xtensor<double, 2> forces_ev = {{1.0, -2.0, 3.0}, {-4.0, 5.0, -6.0}};
 
     GradientResult g{forces_ev, 2.0}; // eV/Angstrom, eV — verbatim

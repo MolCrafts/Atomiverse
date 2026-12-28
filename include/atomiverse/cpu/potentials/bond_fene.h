@@ -9,14 +9,17 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Finite extensible nonlinear elastic bond (per bond type).
 ///
 /// \(U=-\frac12 K R_0^2\ln(1-(r/R_0)^2)\) for \(r<R_0\); throws if \(r\ge R_0\).
 /// \(K\) [eV/Å²], \(R_0\) [Å].
-class BondFene : public Bond {
+class BondFene : public Bond
+{
   public:
     /// @param K Spring constants per bond type [eV/Å²].
     /// @param R0 Maximum extensions per bond type [Å].

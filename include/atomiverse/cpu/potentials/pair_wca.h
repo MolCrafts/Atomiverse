@@ -7,13 +7,16 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief WCA pair: LJ 12-6 cut and shifted at \(r_c = 2^{1/6}\sigma\).
 ///
 /// Purely repulsive; \(U(r_c)=0\), \(F(r_c)=0\).
-class PairWCA : public Pair {
+class PairWCA : public Pair
+{
   public:
     /// @param epsilon Well depth of the parent LJ [eV].
     /// @param sigma   Length scale [Å].
@@ -21,9 +24,7 @@ class PairWCA : public Pair {
 
     std::string name() const override { return "wca"; }
 
-    const NeighborConsumer* as_neighbor_consumer() const final {
-        return nullptr;
-    }
+    const NeighborConsumer* as_neighbor_consumer() const final { return nullptr; }
 
     /// @brief Forget the walk's cached row partition.
     void build(const BuildContext&) override { loop_.reset(); }

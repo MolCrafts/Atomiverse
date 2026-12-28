@@ -19,10 +19,14 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include <memory>
 
-namespace ATV {
-namespace cuda {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace scf
+{
+namespace internal
+{
 class HermiteIntegrals;
 }
 
@@ -30,59 +34,53 @@ class HermiteIntegrals;
 ///
 /// Column-major dense matrices (cuBLAS convention), dimension n x n.
 /// Owned by the method private cycle, not by `cuda::Frame`.
-struct SCFWorkspace {
-    prec_t* H = nullptr; ///< Effective Hamiltonian / Fock matrix [device, n*n].
-    prec_t* P = nullptr; ///< Density matrix [device, n*n].
-    prec_t* P_old = nullptr; ///< Previous density matrix [device, n*n].
-    prec_t* C =
-        nullptr; ///< Eigenvectors / MO coefficients [device, n*n, col-major].
-    prec_t* C_prime =
-        nullptr; ///< Previous-iteration orthonormal-basis eigenvectors C'
-                 ///< [device, n*n, col-major]. Snapshotted after each
-                 ///< diagonalize; the occupied block builds the level-shift
-                 ///< projector P'_occ = C'_occ C'_occ^T (hf-robust-03).
-    prec_t* eig = nullptr;  ///< Eigenvalues / orbital energies [device, n].
-    prec_t* work = nullptr; ///< Scratch buffer [device, n*n].
-    int n = 0;              ///< Matrix dimension (host-cached).
-    int n_occ = 0;          ///< Occupation count (host-cached).
+struct SCFWorkspace
+{
+    prec_t* H = nullptr;       ///< Effective Hamiltonian / Fock matrix [device, n*n].
+    prec_t* P = nullptr;       ///< Density matrix [device, n*n].
+    prec_t* P_old = nullptr;   ///< Previous density matrix [device, n*n].
+    prec_t* C = nullptr;       ///< Eigenvectors / MO coefficients [device, n*n, col-major].
+    prec_t* C_prime = nullptr; ///< Previous-iteration orthonormal-basis eigenvectors C'
+                               ///< [device, n*n, col-major]. Snapshotted after each
+                               ///< diagonalize; the occupied block builds the level-shift
+                               ///< projector P'_occ = C'_occ C'_occ^T (hf-robust-03).
+    prec_t* eig = nullptr;     ///< Eigenvalues / orbital energies [device, n].
+    prec_t* work = nullptr;    ///< Scratch buffer [device, n*n].
+    int n = 0;                 ///< Matrix dimension (host-cached).
+    int n_occ = 0;             ///< Occupation count (host-cached).
 
-    prec_t* Hcore = nullptr; ///< Core Hamiltonian T+V [device, n*n].
-    prec_t* S =
-        nullptr; ///< Overlap matrix [device, n*n] (DIIS error e=Xᵀ[F,P]_S X).
-    prec_t* X =
-        nullptr; ///< Orthogonalizer X, X^T S X = I on retained modes [device, n*n].
+    prec_t* Hcore = nullptr;   ///< Core Hamiltonian T+V [device, n*n].
+    prec_t* S = nullptr;       ///< Overlap matrix [device, n*n] (DIIS error e=Xᵀ[F,P]_S X).
+    prec_t* X = nullptr;       ///< Orthogonalizer X, X^T S X = I on retained modes [device, n*n].
     prec_t* F_prime = nullptr; ///< Transformed Fock X^T*F*X [device, n*n].
     prec_t* ERI = nullptr;     ///< Two-electron integrals [device, n^4].
     double* d_V_nuc = nullptr; ///< Nuclear repulsion [Hartree], device scalar.
 
     // -- Device SCF control (no scientific D2H during the SCF loop) --
-    prec_t* d_residual = nullptr; ///< ||P−P_old||_F, device scalar.
-    int* d_converged = nullptr;   ///< This iteration met the criteria, device.
+    prec_t* d_residual = nullptr;       ///< ||P−P_old||_F, device scalar.
+    int* d_converged = nullptr;         ///< This iteration met the criteria, device.
     prec_t* d_scalar_scratch = nullptr; ///< cuBLAS results, one per spin [2].
-    prec_t* d_W = nullptr; ///< Energy-weighted density for device forces [n×n].
-    double* d_gradient = nullptr; ///< Analytic force scratch [3*natm, Ha/Bohr].
+    prec_t* d_W = nullptr;              ///< Energy-weighted density for device forces [n×n].
+    double* d_gradient = nullptr;       ///< Analytic force scratch [3*natm, Ha/Bohr].
 
     // -- Basis data for GPU-native integral kernels --
-    prec_t* d_shell_alpha = nullptr; ///< Exponents [device, n_shells * n_prim].
-    prec_t* d_shell_coeff =
-        nullptr; ///< Normalized coefficients [device, n_shells * n_prim].
-    prec_t* d_shell_center =
-        nullptr; ///< Shell centers [device, n_shells * 3] (Bohr).
-    int* d_shell_atom = nullptr; ///< Atom owning each shell [device, n_shells].
-    int* d_shell_L =
-        nullptr; ///< Angular momentum per shell [device, n_shells].
-    int* d_ao_shell = nullptr; ///< Shell index of each AO [device, n_ao].
-    int* d_ao_cart = nullptr;  ///< Cart component within shell [device, n_ao].
-    int* d_atom_Z = nullptr;   ///< Nuclear charges [device, natm].
-    prec_t* d_atom_pos = nullptr; ///< Atom positions [device, natm * 3] (Bohr).
-    int* d_nprim = nullptr;       ///< Ragged counts or null for fixed stride.
-    int* d_prim_off = nullptr;    ///< Ragged primitive offsets.
-    double* d_c2s = nullptr;      ///< Normalized Cartesian-to-spherical matrix.
-    int n_cart = 0;               ///< Cartesian density dimension.
-    int max_l = 0;                ///< Highest shell angular momentum.
-    int n_prim = 0;               ///< Primitives per shell (host-cached).
-    int n_shells = 0;             ///< Number of shells (host-cached).
-    int natm = 0;                 ///< Number of atoms (host-cached).
+    prec_t* d_shell_alpha = nullptr;  ///< Exponents [device, n_shells * n_prim].
+    prec_t* d_shell_coeff = nullptr;  ///< Normalized coefficients [device, n_shells * n_prim].
+    prec_t* d_shell_center = nullptr; ///< Shell centers [device, n_shells * 3] (Bohr).
+    int* d_shell_atom = nullptr;      ///< Atom owning each shell [device, n_shells].
+    int* d_shell_L = nullptr;         ///< Angular momentum per shell [device, n_shells].
+    int* d_ao_shell = nullptr;        ///< Shell index of each AO [device, n_ao].
+    int* d_ao_cart = nullptr;         ///< Cart component within shell [device, n_ao].
+    int* d_atom_Z = nullptr;          ///< Nuclear charges [device, natm].
+    prec_t* d_atom_pos = nullptr;     ///< Atom positions [device, natm * 3] (Bohr).
+    int* d_nprim = nullptr;           ///< Ragged counts or null for fixed stride.
+    int* d_prim_off = nullptr;        ///< Ragged primitive offsets.
+    double* d_c2s = nullptr;          ///< Normalized Cartesian-to-spherical matrix.
+    int n_cart = 0;                   ///< Cartesian density dimension.
+    int max_l = 0;                    ///< Highest shell angular momentum.
+    int n_prim = 0;                   ///< Primitives per shell (host-cached).
+    int n_shells = 0;                 ///< Number of shells (host-cached).
+    int natm = 0;                     ///< Number of atoms (host-cached).
     /// True when every shell is s (l=0) — pure-s force kernel is valid.
     bool pure_s_shells = false;
     /// True when device s/p integral path owns shell SoA + AO maps.
@@ -92,9 +90,7 @@ struct SCFWorkspace {
     bool response_reference = false; ///< Tight-gradient RHF for propagation.
 
     /// @brief Mix the transformed Fock and retain the physical AO Fock.
-    bool orthonormal_diis() const {
-        return hermite || response_reference || polar_response;
-    }
+    bool orthonormal_diis() const { return hermite || response_reference || polar_response; }
 };
 
 } // namespace scf

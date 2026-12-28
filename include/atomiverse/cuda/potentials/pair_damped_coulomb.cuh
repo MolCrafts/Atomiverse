@@ -4,10 +4,13 @@
 #include "atomiverse/cuda/component/potential.cuh"
 #include <memory>
 
-namespace ATV::cuda {
-namespace internal {
+namespace ATV::cuda
+{
+namespace internal
+{
 template <bool DSF>
-class DampedPair final : public Potential, public NeighborConsumer {
+class DampedPair final : public Potential, public NeighborConsumer
+{
   public:
     /// @brief Standalone damped electrostatics on cluster tiles.
     /// @param alpha Nonnegative damping [inverse run length].
@@ -27,7 +30,8 @@ class DampedPair final : public Potential, public NeighborConsumer {
     /// @param s13 1–3 weight.
     /// @param s14 1–4 weight.
     /// @return Configured evaluator.
-    DampedPair set_special_bonds(double s12, double s13, double s14) && {
+    DampedPair set_special_bonds(double s12, double s13, double s14) &&
+    {
         set_special_bonds(s12, s13, s14);
         return std::move(*this);
     }
@@ -39,14 +43,10 @@ class DampedPair final : public Potential, public NeighborConsumer {
     bool graph_capturable() const override { return true; }
     /// @brief Schedule this force at the pair level.
     /// @return Pair term for rRESPA.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::pair;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
     /// @brief Request a neighbor list.
     /// @return This evaluator's neighbor requirements.
-    const NeighborConsumer* as_neighbor_consumer() const override {
-        return this;
-    }
+    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     /// @brief Interaction radius.
     /// @return Cutoff in run length units.
     double pair_cutoff() const { return cutoff_; }
@@ -55,8 +55,7 @@ class DampedPair final : public Potential, public NeighborConsumer {
     double neighbor_cutoff() const override { return pair_cutoff(); }
     void launch(const LaunchContext& ctx) override;
     void build(const BuildContext& ctx) override;
-    void invalidate_inputs(InputChange changes,
-                           const BuildContext& ctx) override;
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
     void destroy(const DestroyContext&) override;
 
   private:

@@ -30,8 +30,10 @@
 #include "atomiverse/cpu/component/recorder.h"
 #include "atomiverse/cpu/record/xyz.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Append the current geometry to an XYZ trajectory every `freq` steps.
 ///
@@ -65,7 +67,8 @@ namespace cpu {
 /// (`md::mpi::gather_for_root_io`, tag-ordered) in lockstep and only rank 0
 /// writes the complete geometry. The gather scratch and the XYZ writer are
 /// members, reused across launches (no allocation on the steady-state path).
-class XyzRecorder : public cpu::Recorder {
+class XyzRecorder : public cpu::Recorder
+{
   public:
     /// @brief Construct.
     /// @param filename Output XYZ path [non-empty]. Truncated on the first
@@ -82,7 +85,8 @@ class XyzRecorder : public cpu::Recorder {
     /// @brief Default binding: after the MD step is complete, behind the
     ///        observers that publish per-step quantities (order +10).
     /// @return One binding on `md::Phase::end_of_step`.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +10)};
     }
 

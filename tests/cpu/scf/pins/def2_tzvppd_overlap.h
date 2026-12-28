@@ -8,25 +8,30 @@
 #include <string_view>
 #include <vector>
 
-namespace def2_tzvppd_reference {
+namespace def2_tzvppd_reference
+{
 
-struct Atom {
+struct Atom
+{
     int z;
     double bohr[3];
     int core;
     void read(atv_test::Reference& in) { in(z, bohr, core); }
 };
-struct CoreEntry {
+struct CoreEntry
+{
     int i, j;
     double hartree;
     void read(atv_test::Reference& in) { in(i, j, hartree); }
 };
-struct AO {
+struct AO
+{
     int atom, l, occurrence;
     std::string harmonic;
     void read(atv_test::Reference& in) { in(atom, l, occurrence, harmonic); }
 };
-struct Molecule {
+struct Molecule
+{
     std::string name;
     std::vector<Atom> atoms;
     std::vector<AO> order;
@@ -34,14 +39,12 @@ struct Molecule {
     int derivative_rows; // the functions of the first atom
     std::vector<double> bra_derivative;
     std::vector<CoreEntry> core;
-    void read(atv_test::Reference& in) {
-        in(name, atoms, order, overlap, derivative_rows, bra_derivative, core);
-    }
+    void read(atv_test::Reference& in) { in(name, atoms, order, overlap, derivative_rows, bra_derivative, core); }
 };
 /// "water", "methyl bromide", "methyl iodide" or "27 atoms".
-inline const Molecule& molecule(std::string_view name) {
-    static const auto all =
-        atv_test::Reference::load<std::vector<Molecule>>("def2_tzvppd_overlap");
+inline const Molecule& molecule(std::string_view name)
+{
+    static const auto all = atv_test::Reference::load<std::vector<Molecule>>("def2_tzvppd_overlap");
     for (const auto& m : all)
         if (m.name == name)
             return m;

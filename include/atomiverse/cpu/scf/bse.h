@@ -27,12 +27,16 @@
 #include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/tdhf.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Singlet BSE@G0W0 excitation spectrum of a closed-shell RHF reference.
-struct BSEResult {
+struct BSEResult
+{
     /// @brief Excitation energies ω_0n [eV], ascending (lowest `n_states`).
     std::vector<double> energy_ev;
 
@@ -52,7 +56,8 @@ struct BSEResult {
 /// Instantiated for `RHF`.
 /// @tparam Method Concrete mean-field type.
 template <typename Method>
-class BSE {
+class BSE
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).

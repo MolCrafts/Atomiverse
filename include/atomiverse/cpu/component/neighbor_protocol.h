@@ -20,14 +20,20 @@
 
 #include "atomiverse/core/precision.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 class Frame;
 struct Context;
 
 /// Each consumer selects its counting convention independently.
-enum class NeighborListMode { Half, Full };
+enum class NeighborListMode
+{
+    Half,
+    Full
+};
 
 /// @brief Consumer side of the neighbor-list contract: a component that
 ///        requires a neighbor structure covering its interaction cutoff.
@@ -35,7 +41,8 @@ enum class NeighborListMode { Half, Full };
 /// The category drivers throw at `build()` when a consumer is registered
 /// without a neighbor structure. `Runtime` sizes `ctx.md.comm` from
 /// `NeighborProvider::neighbor_reach()`.
-class NeighborConsumer {
+class NeighborConsumer
+{
   public:
     virtual ~NeighborConsumer() = default;
 
@@ -47,9 +54,7 @@ class NeighborConsumer {
     /// @return Cutoff radius [Å]; `0` = no cutoff declared.
     virtual AccReal neighbor_cutoff() const = 0;
 
-    virtual NeighborListMode neighbor_list_mode() const {
-        return NeighborListMode::Half;
-    }
+    virtual NeighborListMode neighbor_list_mode() const { return NeighborListMode::Half; }
 
     /// @brief Require neighbour rows centred on ghosts as well as owners.
     /// Independent of full/half pair counting; ordinary full lists (e.g. SW)
@@ -75,7 +80,8 @@ class NeighborConsumer {
 ///
 /// Publishes independent half/full views in Context. Providers receive the
 /// current consumer requirements and the driver's row-order constraints.
-class NeighborProvider {
+class NeighborProvider
+{
   public:
     virtual ~NeighborProvider() = default;
 
@@ -84,12 +90,11 @@ class NeighborProvider {
 
     /// Compile the union of current consumers; replacement, not sticky opt-in.
     /// A provider supporting only half lists must reject a full-list request.
-    virtual void configure_lists(bool half, bool full,
-                                 bool ghost_rows = false) {
+    virtual void configure_lists(bool half, bool full, bool ghost_rows = false)
+    {
         (void)half;
         if (full || ghost_rows)
-            throw std::runtime_error(
-                "neighbor provider does not support full lists");
+            throw std::runtime_error("neighbor provider does not support full lists");
     }
 
     /// @brief Forbid the spatial reorder of owned rows for the rest of this
@@ -126,32 +131,28 @@ class NeighborProvider {
     virtual void apply_default_skin(double skin) { (void)skin; }
 
     /// @brief Validate the radii and return the allowed relative displacement.
-    double validated_skin() const {
+    double validated_skin() const
+    {
         const double cutoff = supported_cutoff();
         const double reach = neighbor_reach();
-        if (!std::isfinite(cutoff) || cutoff < 0 || !std::isfinite(reach)
-            || reach < cutoff)
-            throw std::runtime_error(
-                "neighbor provider requires finite nonnegative interaction "
-                "cutoff "
-                "and enumeration reach >= interaction cutoff");
+        if (!std::isfinite(cutoff) || cutoff < 0 || !std::isfinite(reach) || reach < cutoff)
+            throw std::runtime_error("neighbor provider requires finite nonnegative interaction "
+                                     "cutoff "
+                                     "and enumeration reach >= interaction cutoff");
         return reach - cutoff;
     }
 
     /// @brief Reject a consumer whose interaction radius consumes the skin.
-    void validate_coverage(const NeighborConsumer& consumer,
-                           const std::string& provider_name,
-                           const std::string& consumer_name) const {
+    void validate_coverage(const NeighborConsumer& consumer, const std::string& provider_name,
+                           const std::string& consumer_name) const
+    {
         (void)validated_skin();
         const double supported = supported_cutoff();
         const double required = consumer.neighbor_cutoff();
         if (!std::isfinite(required) || required < 0 || required > supported)
-            throw std::runtime_error(
-                "neighbor provider '" + provider_name
-                + "' supports interaction cutoff " + std::to_string(supported)
-                + ", but consumer '" + consumer_name + "' requires "
-                + std::to_string(required)
-                + "; the Verlet skin is not interaction coverage");
+            throw std::runtime_error("neighbor provider '" + provider_name + "' supports interaction cutoff " +
+                                     std::to_string(supported) + ", but consumer '" + consumer_name + "' requires " +
+                                     std::to_string(required) + "; the Verlet skin is not interaction coverage");
     }
 
     /// @brief Reneighbor decision — one `nflag` for the whole step.
@@ -169,7 +170,8 @@ class NeighborProvider {
     ///        displacements on every pass, so a large line-search step cannot
     ///        hide inside the delay window.
     /// @return `true` if this step should exchange + borders + rebuild.
-    virtual bool decide_reneighbor(Context& rt, Frame& frame, bool md_cadence) {
+    virtual bool decide_reneighbor(Context& rt, Frame& frame, bool md_cadence)
+    {
         (void)rt;
         (void)frame;
         (void)md_cadence;

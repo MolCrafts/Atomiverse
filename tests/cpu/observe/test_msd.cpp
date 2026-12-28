@@ -18,17 +18,16 @@
 
 using ATV::cpu::compute::LinearFit;
 
-namespace {
+namespace
+{
 // Two atoms with known linear displacement: atom 0 moves +a per frame along x,
 // atom 1 moves +b per frame along y. One frame, blocked x|y|z.
-std::vector<double> ballistic_frame(double a, double b, int t) {
-    return {a * t, 0.0, 0.0, b * t, 0.0, 0.0};
-}
+std::vector<double> ballistic_frame(double a, double b, int t) { return {a * t, 0.0, 0.0, b * t, 0.0, 0.0}; }
 
 // The MSD curve of `n_frames` ballistic frames `dt` apart.
-ATV::cpu::compute::TimeCorrelation
-ballistic_curve(const ATV::cpu::compute::MSD& msd, double a, double b,
-                int n_frames, double dt) {
+ATV::cpu::compute::TimeCorrelation ballistic_curve(const ATV::cpu::compute::MSD& msd, double a, double b, int n_frames,
+                                                   double dt)
+{
     auto acc = msd.accumulator();
     for (int t = 0; t < n_frames; ++t)
         acc.push(ballistic_frame(a, b, t), dt);
@@ -36,12 +35,13 @@ ballistic_curve(const ATV::cpu::compute::MSD& msd, double a, double b,
 }
 
 /// @brief Storage behind one hand-built snapshot view.
-struct BallisticFrame {
+struct BallisticFrame
+{
     std::vector<std::int64_t> tag{1, 2};
     std::vector<double> x, y, z;
     ATV::cpu::FrameSnapshot snap;
-    BallisticFrame(double a, double b, int t, double box)
-        : x{a * t, 0.0}, y{0.0, b * t}, z{0.0, 0.0} {
+    BallisticFrame(double a, double b, int t, double box) : x{a * t, 0.0}, y{0.0, b * t}, z{0.0, 0.0}
+    {
         snap.step = t;
         snap.n_owned = 2;
         snap.tag = tag;
@@ -57,7 +57,8 @@ struct BallisticFrame {
 // D = LinearFit slope / (2·3); for MSD = c·i² the slope over consecutive lags
 // s..e is c·(s + e)/dt (see LinearFit.ComputeFitsLineOverRequestedWindow in
 // test_trajectory_metrics.cpp).
-TEST(MSD, FinalizeComputesCurveAndEinsteinDiffusionFromSnapshots) {
+TEST(MSD, FinalizeComputesCurveAndEinsteinDiffusionFromSnapshots)
+{
     const double a = 1.0, b = 2.0, dt = 2.0, c = (a * a + b * b) / 2.0;
     const int window = 4, n_frames = 7;
 
@@ -73,16 +74,15 @@ TEST(MSD, FinalizeComputesCurveAndEinsteinDiffusionFromSnapshots) {
         EXPECT_NEAR(curve[t], c * t * t, 1e-9) << "lag " << t;
     EXPECT_EQ(msd.lag_times(), (std::vector<double>{0, 2, 4, 6, 8}));
 
-    const auto fit = LinearFit{0.2, 0.8}.compute(
-        ballistic_curve(ATV::cpu::compute::MSD{window}, a, b, n_frames, dt));
-    EXPECT_NEAR(msd.diffusion(),
-                c * (fit.fit_start + fit.fit_end) / dt / (2.0 * 3), 1e-9);
+    const auto fit = LinearFit{0.2, 0.8}.compute(ballistic_curve(ATV::cpu::compute::MSD{window}, a, b, n_frames, dt));
+    EXPECT_NEAR(msd.diffusion(), c * (fit.fit_start + fit.fit_end) / dt / (2.0 * 3), 1e-9);
 }
 
 // Fewer than window + 1 frames: molpy refuses the unresolved lags, so the
 // observer leaves curve empty / D NaN (finalize never
 // throws — it runs on the Runtime's shutdown path).
-TEST(MSD, FinalizeLeavesNoResultForTooShortRun) {
+TEST(MSD, FinalizeLeavesNoResultForTooShortRun)
+{
     ATV::MSD msd{/*dt=*/1.0, /*freq=*/0, /*window=*/5};
     for (int t = 0; t < 3; ++t)
         msd.on_snapshot(BallisticFrame(1.0, 2.0, t, 100.0).snap);
@@ -93,14 +93,16 @@ TEST(MSD, FinalizeLeavesNoResultForTooShortRun) {
 
 // A step longer than half the cell height is a wrapped trajectory: molpy
 // refuses that snapshot and the observer counts only accepted frames.
-TEST(MSD, OnSnapshotSkipsWrappedStep) {
+TEST(MSD, OnSnapshotSkipsWrappedStep)
+{
     ATV::MSD msd{/*dt=*/1.0, /*freq=*/0, /*window=*/1};
     msd.on_snapshot(BallisticFrame(1.0, 2.0, 0, /*box=*/10.0).snap);
     msd.on_snapshot(BallisticFrame(6.0, 0.0, 1, /*box=*/10.0).snap); // 6 Å > 5
     EXPECT_EQ(msd.n_frames(), 1);
 }
 
-TEST(MSD, ConstructorRejectsNonPositiveDtOrWindow) {
+TEST(MSD, ConstructorRejectsNonPositiveDtOrWindow)
+{
     EXPECT_THROW((ATV::MSD{0.0, 0, 4}), std::invalid_argument);
     EXPECT_THROW((ATV::MSD{1.0, 0, 0}), std::invalid_argument);
 }

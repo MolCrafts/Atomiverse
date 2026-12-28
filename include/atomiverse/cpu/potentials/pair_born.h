@@ -17,8 +17,10 @@
 #include "atomiverse/cpu/potentials/pair_curvature.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief One Born–Mayer–Huggins type-pair coefficient entry.
 ///
@@ -28,7 +30,8 @@ namespace cpu {
 /// while the atomic number lives in `kAtom_atomic_number`. A Na–Cl row keys
 /// whatever type ids the frame gives Na and Cl, e.g. `{0, 1}`. Symmetric
 /// table: (i,j) and (j,i) share the same parameters.
-struct BornTypeCoeff {
+struct BornTypeCoeff
+{
     int type_i;   ///< first atom type (frame `kAtom_type`)
     int type_j;   ///< second atom type
     double A;     ///< Born–Mayer prefactor [eV]
@@ -94,7 +97,8 @@ struct BornTypeCoeff {
 /// molten/crystalline salt the Born–Mayer wall is the entire repulsive half of
 /// the pressure, and a constant-pressure run without it collapses the cell onto
 /// the Madelung attraction.
-class PairBorn : public Pair, public CurvatureSource {
+class PairBorn : public Pair, public CurvatureSource
+{
   public:
     bool requires_full_frame() const override { return true; }
     /// @param A      Born–Mayer prefactor [eV] (must be ≥ 0).
@@ -103,8 +107,7 @@ class PairBorn : public Pair, public CurvatureSource {
     /// @param C      Dispersion coefficient [eV·Å⁶] (must be ≥ 0).
     /// @param D      \(r^{-8}\) coefficient [eV·Å⁸].
     /// @param cutoff Pair cutoff [Å] (must be > 0).
-    PairBorn(double A, double rho, double sigma, double C, double D,
-             double cutoff);
+    PairBorn(double A, double rho, double sigma, double C, double D, double cutoff);
 
     /// @brief Multi-type Fumi–Tosi table constructor.
     ///
@@ -137,8 +140,7 @@ class PairBorn : public Pair, public CurvatureSource {
     PairBorn set_tail_correction(bool on) &&;
 
     CurvatureSource* as_curvature_source() override { return this; }
-    void add_curvature(const LaunchContext& ctx,
-                       const CurvatureRows& rows) override;
+    void add_curvature(const LaunchContext& ctx, const CurvatureRows& rows) override;
 
     /// @brief True when a per-type coefficient table is active.
     bool is_multi_type() const { return multi_; }
@@ -147,20 +149,20 @@ class PairBorn : public Pair, public CurvatureSource {
     static constexpr std::array kTypedGhosts = {
         GhostField::read_stable(kAtom_type, "PairBorn"),
     };
-    std::span<const GhostField> declare_ghosts() const override {
+    std::span<const GhostField> declare_ghosts() const override
+    {
         if (multi_)
             return kTypedGhosts;
         return {};
     }
 
     /// @brief O(N²) path: withdraw neighbor-list gate.
-    const NeighborConsumer* as_neighbor_consumer() const final {
-        return nullptr;
-    }
+    const NeighborConsumer* as_neighbor_consumer() const final { return nullptr; }
 
     /// @brief Forget the walks' cached row partitions and the tail's type
     ///        counts (they belong to the frame of this build).
-    void build(const BuildContext&) override {
+    void build(const BuildContext&) override
+    {
         loop_.reset();
         curvature_.reset();
         tail_ready_ = false;
@@ -170,7 +172,8 @@ class PairBorn : public Pair, public CurvatureSource {
     void compute(const LaunchContext& ctx) override;
 
   private:
-    struct Entry {
+    struct Entry
+    {
         double A = 0;
         double inv_rho = 0;
         double sigma = 0;
@@ -205,7 +208,7 @@ class PairBorn : public Pair, public CurvatureSource {
     /// E_tail = etail_pref_/V; each diagonal virial += ptail_pref_/V.
     double etail_pref_ = 0.0, ptail_pref_ = 0.0;
 
-    md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
+    md::PairLoop loop_;           ///< shared CPU pair walk (cached row partition)
     md::CurvatureLoop curvature_; ///< its curvature twin (`add_curvature`)
 };
 

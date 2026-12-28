@@ -8,15 +8,18 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 struct PairList;
 struct ForceFault;
-namespace internal {
+namespace internal
+{
 
 // Each output tile keeps one 32-atom I cluster and 32 arbitrary sorted J
 // slots. Masks remain row-oriented: bit j of mask[32*tile+i] selects J lane j.
 // Partial tiles have J=-1 and zero mask bits in their padding columns.
-struct PackedTileWorkspace {
+struct PackedTileWorkspace
+{
     int* counts = nullptr;          // num_clusters+1, last count is zero.
     int* offsets = nullptr;         // exclusive scan of counts; the tile
                                     // count is offsets[num_clusters].
@@ -38,8 +41,7 @@ std::size_t packed_tiles_scan_bytes(int num_clusters);
 // `capacity` writes nothing and raises ForceFault::kCapacity on `fault`
 // (null: ignored). Graph-capturable; no allocation, geometric
 // approximations, or per-atom fallback.
-void pack_tiles(const PairList& source, const PackedTileWorkspace& work,
-                ForceFault* fault,
+void pack_tiles(const PairList& source, const PackedTileWorkspace& work, ForceFault* fault,
                 cudaStream_t stream ATV_REBUILD_GATE_DEFAULT);
 
 } // namespace internal

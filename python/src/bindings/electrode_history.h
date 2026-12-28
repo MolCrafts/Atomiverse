@@ -5,20 +5,21 @@
 #include <stdexcept>
 #include <vector>
 
-namespace ATV::python {
+namespace ATV::python
+{
 
 // The MD handle keeps each borrowed observer alive. Registration and
 // destruction run under the GIL, outside the simulation loop.
 template <class Charge>
-struct ElectrodeAttachments {
+struct ElectrodeAttachments
+{
     inline static std::set<const Charge*> capturing;
     std::vector<Charge*> observers;
 
-    void attach(Charge& observer) {
-        if (std::find(observers.begin(), observers.end(), &observer)
-            != observers.end())
-            throw std::invalid_argument(
-                "ElectrodeChargeObserver already registered");
+    void attach(Charge& observer)
+    {
+        if (std::find(observers.begin(), observers.end(), &observer) != observers.end())
+            throw std::invalid_argument("ElectrodeChargeObserver already registered");
         if (observer.every_ && capturing.contains(&observer))
             throw std::invalid_argument("ElectrodeChargeObserver already "
                                         "attached to another MD driver");
@@ -27,14 +28,16 @@ struct ElectrodeAttachments {
             capturing.insert(&observer);
     }
 
-    ~ElectrodeAttachments() {
+    ~ElectrodeAttachments()
+    {
         for (auto* observer : observers)
             capturing.erase(observer);
     }
 };
 
 template <class Charge>
-std::vector<std::vector<double>> electrode_samples(const Charge& obs) {
+std::vector<std::vector<double>> electrode_samples(const Charge& obs)
+{
     const auto& data = obs.sample_charges();
     const auto width = obs.n_electrodes();
     std::vector<std::vector<double>> rows;

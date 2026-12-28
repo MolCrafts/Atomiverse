@@ -6,22 +6,23 @@
 #include "d3_helpers.h"
 #include <gtest/gtest.h>
 
-namespace {
+namespace
+{
 using namespace ATV;
 
-TEST(D3Zero, LaunchMatchesCpuAcrossDirectedTiles) {
-    atv_test::check_d3_tiles<cpu::scf::D3Zero, cuda::scf::D3Zero>(
-        1, 0.722, 1.217, 1, 8, 12);
+TEST(D3Zero, LaunchMatchesCpuAcrossDirectedTiles)
+{
+    atv_test::check_d3_tiles<cpu::scf::D3Zero, cuda::scf::D3Zero>(1, 0.722, 1.217, 1, 8, 12);
 }
 
-TEST(D3Zero, LaunchAddsEnergyOnlyWhenRequested) {
-    atv_test::check_d3_energy_requests<cuda::scf::D3Zero>();
-}
+TEST(D3Zero, LaunchAddsEnergyOnlyWhenRequested) { atv_test::check_d3_energy_requests<cuda::scf::D3Zero>(); }
 
-TEST(D3Zero, LaunchRejectsCoincidentAtomsEvenWithoutForces) {
+TEST(D3Zero, LaunchRejectsCoincidentAtomsEvenWithoutForces)
+{
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(100);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_atomic_number)[i] = 6;
         for (auto k : {kAtom_x, kAtom_y, kAtom_z})
@@ -35,7 +36,8 @@ TEST(D3Zero, LaunchRejectsCoincidentAtomsEvenWithoutForces) {
     EXPECT_THROW(eval.run(f), std::runtime_error);
 }
 
-TEST(D3Zero, BuildRejectsInsufficientCoverage) {
+TEST(D3Zero, BuildRejectsInsufficientCoverage)
+{
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(100);
     f.span(kAtom_tag)[0] = 1;
@@ -50,7 +52,8 @@ TEST(D3Zero, BuildRejectsInsufficientCoverage) {
     EXPECT_THROW(eval.run(f), std::invalid_argument);
 }
 
-TEST(D3Zero, LaunchKeepsAMoleculeAcrossTheCellFaceWhole) {
+TEST(D3Zero, LaunchKeepsAMoleculeAcrossTheCellFaceWhole)
+{
     atv_test::check_molecule_across_face([](cuda::Evaluate& eval) {
         eval.set_neighbor(cuda::NeighborList{7, 0.5});
         eval.set_evaluator(cuda::scf::D3Zero{1, 0.722, 1.217, 1, 8, 12});

@@ -19,25 +19,28 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 
-namespace atv_test::dynamics {
+namespace atv_test::dynamics
+{
 
 /// Six unit-length dimers along x, y and z (two per axis), rotating with
 /// tangential velocity 0.1; bonds 2c+1 - 2c+2 of type 0 (zero-force spring).
-inline ATV::cpu::Frame straddling_dimers() {
+inline ATV::cpu::Frame straddling_dimers()
+{
     using namespace ATV;
     cpu::Frame f(12);
     f.box = cpu::Box::cubic(24);
     const ColKey<StorageReal> pos[3] = {kAtom_x, kAtom_y, kAtom_z};
     const ColKey<StorageReal> vel[3] = {kAtom_vx, kAtom_vy, kAtom_vz};
-    for (int c = 0; c < 6; ++c) {
+    for (int c = 0; c < 6; ++c)
+    {
         const int axis = c % 3;
-        for (int a = 0; a < 2; ++a) {
+        for (int a = 0; a < 2; ++a)
+        {
             int i = 2 * c + a;
             f.span(kAtom_mass)[i] = 1;
             f.span(kAtom_tag)[i] = i + 1;
             for (int d = 0; d < 3; ++d)
-                f.span(pos[d])[i] =
-                    d == axis ? 12 + (a ? 0.5 : -0.5) : (c < 3 ? 6 : 18);
+                f.span(pos[d])[i] = d == axis ? 12 + (a ? 0.5 : -0.5) : (c < 3 ? 6 : 18);
             f.span(vel[(axis + 1) % 3])[i] = a ? 0.1 : -0.1;
         }
     }
@@ -48,7 +51,8 @@ inline ATV::cpu::Frame straddling_dimers() {
     return f;
 }
 
-inline double stress_trace(const ATV::cpu::Frame& f) {
+inline double stress_trace(const ATV::cpu::Frame& f)
+{
     const auto& w = f.meta.get(ATV::kStress);
     return w[0] + w[1] + w[2];
 }
@@ -57,7 +61,8 @@ inline double stress_trace(const ATV::cpu::Frame& f) {
 /// bond type 0 rigid (dt 0.002, tolerance 1e-13), then hand the built driver
 /// and the dimer frame to `check`.
 template <class Constraint, class Check>
-void with_constrained_dimers(Check&& check) {
+void with_constrained_dimers(Check&& check)
+{
     using namespace ATV;
     auto f = straddling_dimers();
     cpu::md::MD sim;
@@ -75,7 +80,8 @@ void with_constrained_dimers(Check&& check) {
 /// @brief Force initialization (run 0) writes the reaction virial of each
 ///        cross-rank pair once: trace -0.12 for six dimers.
 template <class Constraint>
-void expect_cross_rank_initial_virial() {
+void expect_cross_rank_initial_virial()
+{
     with_constrained_dimers<Constraint>([](auto& sim, ATV::cpu::Frame& f) {
         sim.run(f, 0);
         EXPECT_NEAR(stress_trace(f), -0.12, 1e-8);
@@ -85,7 +91,8 @@ void expect_cross_rank_initial_virial() {
 /// @brief After one constrained step the virial trace cancels twice the
 ///        kinetic energy (zero molecular pressure) under decomposition.
 template <class Constraint>
-void expect_cross_rank_zero_molecular_pressure() {
+void expect_cross_rank_zero_molecular_pressure()
+{
     with_constrained_dimers<Constraint>([](auto& sim, ATV::cpu::Frame& f) {
         sim.run(f, 0);
         sim.run(f, 1);

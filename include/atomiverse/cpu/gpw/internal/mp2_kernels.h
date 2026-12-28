@@ -17,13 +17,17 @@
 #include <vector>
 
 #include "atomiverse/cpu/gpw/internal/collocate.h" // CompactBasisGrid, UniformGrid
-#include "atomiverse/cpu/gpw/internal/kpoints.h" // KpointBasisGrid, CplxMatrix
-#include "atomiverse/cpu/linalg/matrix.h"        // RealMatrix, CplxMatrix
+#include "atomiverse/cpu/gpw/internal/kpoints.h"   // KpointBasisGrid, CplxMatrix
+#include "atomiverse/cpu/linalg/matrix.h"          // RealMatrix, CplxMatrix
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
+namespace internal
+{
 
 using Cplx = std::complex<double>;
 
@@ -36,8 +40,7 @@ using Cplx = std::complex<double>;
 /// @param np Number of MO columns.
 /// @return Row-major (np × npts): value of MO `p0+p` at grid point g is
 ///         `out[p*npts + g]`.
-std::vector<double> mo_on_grid(const CompactBasisGrid& cbg,
-                               const linalg::RealMatrix& C, int p0, int np);
+std::vector<double> mo_on_grid(const CompactBasisGrid& cbg, const linalg::RealMatrix& C, int p0, int np);
 
 /// @brief Occupied–virtual MO repulsion tensor (ia|jb) via per-pair Poisson.
 ///
@@ -54,10 +57,8 @@ std::vector<double> mo_on_grid(const CompactBasisGrid& cbg,
 /// @param nonperiodic true → truncated-Coulomb (MT-class) isolated solver.
 /// @return Row-major ((n_occ·n_virt) × (n_occ·n_virt)) tensor,
 ///         `(ia|jb) = out[(i*n_virt+a)*n_occ*n_virt + j*n_virt+b]` [Hartree].
-std::vector<double> mo_eri_ovov(const UniformGrid& grid,
-                                const std::vector<double>& psi_occ, int n_occ,
-                                const std::vector<double>& psi_virt, int n_virt,
-                                bool nonperiodic);
+std::vector<double> mo_eri_ovov(const UniformGrid& grid, const std::vector<double>& psi_occ, int n_occ,
+                                const std::vector<double>& psi_virt, int n_virt, bool nonperiodic);
 
 /// @brief Periodic RI-GPW (ia|jb) via plane-wave Coulomb intermediates.
 ///
@@ -75,9 +76,8 @@ std::vector<double> mo_eri_ovov(const UniformGrid& grid,
 /// @param psi_virt Virtual MO values, row-major (n_virt × npts).
 /// @param n_virt   Virtual count.
 /// @return Same layout as `mo_eri_ovov` [Hartree].
-std::vector<double>
-mo_eri_ovov_ri(const UniformGrid& grid, const std::vector<double>& psi_occ,
-               int n_occ, const std::vector<double>& psi_virt, int n_virt);
+std::vector<double> mo_eri_ovov_ri(const UniformGrid& grid, const std::vector<double>& psi_occ, int n_occ,
+                                   const std::vector<double>& psi_virt, int n_virt);
 
 /// @brief Canonical closed-shell MP2 doubles sum (real orbitals).
 ///
@@ -89,10 +89,8 @@ mo_eri_ovov_ri(const UniformGrid& grid, const std::vector<double>& psi_occ,
 /// @param eps_virt Virtual orbital energies (length n_virt) [Hartree].
 /// @param e_os Out: unscaled opposite-spin part [Hartree].
 /// @param e_ss Out: unscaled same-spin part [Hartree].
-void mp2_rhf_energy(const std::vector<double>& v_ovov,
-                    const std::vector<double>& eps_occ,
-                    const std::vector<double>& eps_virt, double& e_os,
-                    double& e_ss);
+void mp2_rhf_energy(const std::vector<double>& v_ovov, const std::vector<double>& eps_occ,
+                    const std::vector<double>& eps_virt, double& e_os, double& e_ss);
 
 /// @brief Cross-spin occupied–virtual MO repulsion tensor
 ///        \((i_\alpha a_\alpha|j_\beta b_\beta)\) via per-pair Poisson.
@@ -102,23 +100,19 @@ void mp2_rhf_energy(const std::vector<double>& v_ovov,
 /// `(ia|jb) = out[(i·n_virt_a+a)·nov_b + j·n_virt_b+b]`. No
 /// \((ia|jb)=(jb|ia)\) fill — the two spin channels may differ in size.
 /// @param nonperiodic true → MT isolated Poisson; false → periodic FFT.
-std::vector<double>
-mo_eri_ovov_ab(const UniformGrid& grid, const std::vector<double>& psi_occ_a,
-               int n_occ_a, const std::vector<double>& psi_virt_a, int n_virt_a,
-               const std::vector<double>& psi_occ_b, int n_occ_b,
-               const std::vector<double>& psi_virt_b, int n_virt_b,
-               bool nonperiodic);
+std::vector<double> mo_eri_ovov_ab(const UniformGrid& grid, const std::vector<double>& psi_occ_a, int n_occ_a,
+                                   const std::vector<double>& psi_virt_a, int n_virt_a,
+                                   const std::vector<double>& psi_occ_b, int n_occ_b,
+                                   const std::vector<double>& psi_virt_b, int n_virt_b, bool nonperiodic);
 
 /// @brief Periodic RI-GPW cross-spin \((i_\alpha a_\alpha|j_\beta b_\beta)\).
 ///
 /// Same layout as `mo_eri_ovov_ab`; numerically matches the Poisson path
 /// on a periodic cell (Parseval / PW resolution of the pair density).
-std::vector<double>
-mo_eri_ovov_ab_ri(const UniformGrid& grid, const std::vector<double>& psi_occ_a,
-                  int n_occ_a, const std::vector<double>& psi_virt_a,
-                  int n_virt_a, const std::vector<double>& psi_occ_b,
-                  int n_occ_b, const std::vector<double>& psi_virt_b,
-                  int n_virt_b);
+std::vector<double> mo_eri_ovov_ab_ri(const UniformGrid& grid, const std::vector<double>& psi_occ_a, int n_occ_a,
+                                      const std::vector<double>& psi_virt_a, int n_virt_a,
+                                      const std::vector<double>& psi_occ_b, int n_occ_b,
+                                      const std::vector<double>& psi_virt_b, int n_virt_b);
 
 /// @brief Canonical unrestricted MP2 doubles sum (real orbitals; Γ).
 ///
@@ -136,19 +130,17 @@ mo_eri_ovov_ab_ri(const UniformGrid& grid, const std::vector<double>& psi_occ_a,
 /// @param eps_occ_b / eps_virt_b β orbital energies [Ha].
 /// @param e_os Out: unscaled opposite-spin [Hartree].
 /// @param e_ss Out: unscaled same-spin (αα+ββ) [Hartree].
-void mp2_uhf_energy(
-    const std::vector<double>& v_aa, const std::vector<double>& v_bb,
-    const std::vector<double>& v_ab, const std::vector<double>& eps_occ_a,
-    const std::vector<double>& eps_virt_a, const std::vector<double>& eps_occ_b,
-    const std::vector<double>& eps_virt_b, double& e_os, double& e_ss);
+void mp2_uhf_energy(const std::vector<double>& v_aa, const std::vector<double>& v_bb, const std::vector<double>& v_ab,
+                    const std::vector<double>& eps_occ_a, const std::vector<double>& eps_virt_a,
+                    const std::vector<double>& eps_occ_b, const std::vector<double>& eps_virt_b, double& e_os,
+                    double& e_ss);
 
 /// @brief Complex Bloch MO values on the density grid from pre-summed
 ///        \(\chi_\mu^k(g)\).
 /// @param kbg K-point basis grid. @param ik k index.
 /// @param C   MO coefficients (nb × n_mo). @param p0 first column. @param np count.
 /// @return Row-major (np × npts) complex MO values.
-std::vector<Cplx> mo_on_grid_k(const KpointBasisGrid& kbg, int ik,
-                               const linalg::CplxMatrix& C, int p0, int np);
+std::vector<Cplx> mo_on_grid_k(const KpointBasisGrid& kbg, int ik, const linalg::CplxMatrix& C, int p0, int np);
 
 /// @brief Multi-k closed-shell RI-GPW MP2 (momentum-conserving).
 ///
@@ -165,14 +157,12 @@ std::vector<Cplx> mo_on_grid_k(const KpointBasisGrid& kbg, int ik,
 /// @param k_weights Quadrature weights (Σ = 1; equal-weight foothold).
 /// @param e_os Out: unscaled opposite-spin [Hartree].
 /// @param e_ss Out: unscaled same-spin [Hartree].
-void mp2_rhf_energy_kpoints(const UniformGrid& grid,
-                            const std::vector<std::vector<Cplx>>& psi_occ_k,
+void mp2_rhf_energy_kpoints(const UniformGrid& grid, const std::vector<std::vector<Cplx>>& psi_occ_k,
                             const std::vector<std::vector<Cplx>>& psi_virt_k,
                             const std::vector<std::vector<double>>& eps_occ_k,
                             const std::vector<std::vector<double>>& eps_virt_k,
-                            const std::vector<std::array<double, 3>>& k_frac,
-                            const std::vector<double>& k_weights, double& e_os,
-                            double& e_ss);
+                            const std::vector<std::array<double, 3>>& k_frac, const std::vector<double>& k_weights,
+                            double& e_os, double& e_ss);
 
 /// @brief Multi-k unrestricted RI-GPW MP2 (momentum-conserving; complex
 ///        Bloch α/β).
@@ -196,14 +186,10 @@ void mp2_rhf_energy_kpoints(const UniformGrid& grid,
 /// @param e_ss Out: unscaled same-spin (αα+ββ) [Hartree].
 void mp2_uhf_energy_kpoints(
     const UniformGrid& grid, const std::vector<std::vector<Cplx>>& psi_occ_a_k,
-    const std::vector<std::vector<Cplx>>& psi_virt_a_k,
-    const std::vector<std::vector<Cplx>>& psi_occ_b_k,
-    const std::vector<std::vector<Cplx>>& psi_virt_b_k,
-    const std::vector<std::vector<double>>& eps_occ_a_k,
-    const std::vector<std::vector<double>>& eps_virt_a_k,
-    const std::vector<std::vector<double>>& eps_occ_b_k,
-    const std::vector<std::vector<double>>& eps_virt_b_k,
-    const std::vector<std::array<double, 3>>& k_frac,
+    const std::vector<std::vector<Cplx>>& psi_virt_a_k, const std::vector<std::vector<Cplx>>& psi_occ_b_k,
+    const std::vector<std::vector<Cplx>>& psi_virt_b_k, const std::vector<std::vector<double>>& eps_occ_a_k,
+    const std::vector<std::vector<double>>& eps_virt_a_k, const std::vector<std::vector<double>>& eps_occ_b_k,
+    const std::vector<std::vector<double>>& eps_virt_b_k, const std::vector<std::array<double, 3>>& k_frac,
     const std::vector<double>& k_weights, double& e_os, double& e_ss);
 
 /// @brief Closed-shell direct RPA (dRPA) correlation via the Furche
@@ -226,10 +212,9 @@ void mp2_uhf_energy_kpoints(
 /// @param omega    Out: positive \(\Omega_s\) ascending [Hartree], length
 ///                 \(n_{\mathrm{occ}}\cdot n_{\mathrm{virt}}\).
 /// @throws std::runtime_error when (A−B) is not PD or any \(\Omega^2\le 0\).
-void direct_rpa_rhf_energy(const std::vector<double>& v_ovov,
-                           const std::vector<double>& eps_occ,
-                           const std::vector<double>& eps_virt, double& e_corr,
-                           double& tr_A, std::vector<double>& omega);
+void direct_rpa_rhf_energy(const std::vector<double>& v_ovov, const std::vector<double>& eps_occ,
+                           const std::vector<double>& eps_virt, double& e_corr, double& tr_A,
+                           std::vector<double>& omega);
 
 /// @brief Multi-k closed-shell RI-GPW direct RPA (dRPA) via **finite-\(q\)
 ///        inter-\(k\)** Furche plasmon formula on complex Bloch orbitals.
@@ -260,14 +245,13 @@ void direct_rpa_rhf_energy(const std::vector<double>& v_ovov,
 ///               (= \(N_k^2 n_{\mathrm{ov}}\) when every ordered pair lands).
 /// @throws std::invalid_argument on shape / weight errors.
 /// @throws std::runtime_error when (A−B) not PD or any \(\Omega^2\le 0\).
-void direct_rpa_rhf_energy_kpoints(
-    const UniformGrid& grid, const std::vector<std::vector<Cplx>>& psi_occ_k,
-    const std::vector<std::vector<Cplx>>& psi_virt_k,
-    const std::vector<std::vector<double>>& eps_occ_k,
-    const std::vector<std::vector<double>>& eps_virt_k,
-    const std::vector<std::array<double, 3>>& k_frac,
-    const std::vector<double>& k_weights, double& e_corr, double& tr_A,
-    std::vector<double>& omega);
+void direct_rpa_rhf_energy_kpoints(const UniformGrid& grid, const std::vector<std::vector<Cplx>>& psi_occ_k,
+                                   const std::vector<std::vector<Cplx>>& psi_virt_k,
+                                   const std::vector<std::vector<double>>& eps_occ_k,
+                                   const std::vector<std::vector<double>>& eps_virt_k,
+                                   const std::vector<std::array<double, 3>>& k_frac,
+                                   const std::vector<double>& k_weights, double& e_corr, double& tr_A,
+                                   std::vector<double>& omega);
 
 /// @brief Multi-k **finite-\(q\) inter-\(k\) unrestricted dRPA** (URPA)
 ///        correlation energy (spin-conserving α→α ⊕ β→β).
@@ -297,16 +281,11 @@ void direct_rpa_rhf_energy_kpoints(
 /// @throws std::runtime_error when (A−B) not PD or any \(\Omega^2\le 0\).
 void direct_rpa_uhf_energy_kpoints(
     const UniformGrid& grid, const std::vector<std::vector<Cplx>>& psi_occ_a_k,
-    const std::vector<std::vector<Cplx>>& psi_virt_a_k,
-    const std::vector<std::vector<Cplx>>& psi_occ_b_k,
-    const std::vector<std::vector<Cplx>>& psi_virt_b_k,
-    const std::vector<std::vector<double>>& eps_occ_a_k,
-    const std::vector<std::vector<double>>& eps_virt_a_k,
-    const std::vector<std::vector<double>>& eps_occ_b_k,
-    const std::vector<std::vector<double>>& eps_virt_b_k,
-    const std::vector<std::array<double, 3>>& k_frac,
-    const std::vector<double>& k_weights, double& e_corr, double& tr_A,
-    std::vector<double>& omega);
+    const std::vector<std::vector<Cplx>>& psi_virt_a_k, const std::vector<std::vector<Cplx>>& psi_occ_b_k,
+    const std::vector<std::vector<Cplx>>& psi_virt_b_k, const std::vector<std::vector<double>>& eps_occ_a_k,
+    const std::vector<std::vector<double>>& eps_virt_a_k, const std::vector<std::vector<double>>& eps_occ_b_k,
+    const std::vector<std::vector<double>>& eps_virt_b_k, const std::vector<std::array<double, 3>>& k_frac,
+    const std::vector<double>& k_weights, double& e_corr, double& tr_A, std::vector<double>& omega);
 
 /// @brief Full dRPA result including X/Y amplitudes (G0W0 screening).
 ///
@@ -315,7 +294,8 @@ void direct_rpa_uhf_energy_kpoints(
 /// `[s, ia]` with shape \(n_{\mathrm{ov}}\times n_{\mathrm{ov}}\)
 /// (state s, OV component ia). Same science as molecular
 /// `OrbitalHessian::direct_rpa` (including the \(X,Y\) reconstruction).
-struct DirectRpaAmplitudes {
+struct DirectRpaAmplitudes
+{
     double e_corr = 0.0;       ///< Furche \(E_c\) [Hartree].
     double tr_A = 0.0;         ///< \(\mathrm{Tr}\,A\) [Hartree].
     std::vector<double> omega; ///< \(\Omega_s\) ascending [Hartree].
@@ -325,10 +305,8 @@ struct DirectRpaAmplitudes {
 
 /// @brief dRPA Hermitian reduction with X/Y amplitudes for spectral G0W0.
 /// @see direct_rpa_rhf_energy
-void direct_rpa_rhf(const std::vector<double>& v_ovov,
-                    const std::vector<double>& eps_occ,
-                    const std::vector<double>& eps_virt,
-                    DirectRpaAmplitudes& out);
+void direct_rpa_rhf(const std::vector<double>& v_ovov, const std::vector<double>& eps_occ,
+                    const std::vector<double>& eps_virt, DirectRpaAmplitudes& out);
 
 /// @brief Spin-conserving unrestricted dRPA (α→α ⊕ β→β) with X/Y amplitudes
 ///        for spectral UGW screening.
@@ -357,11 +335,10 @@ void direct_rpa_rhf(const std::vector<double>& v_ovov,
 ///             OV space (α then β).
 /// @throws std::invalid_argument on size mismatch or empty both channels.
 /// @throws std::runtime_error when (A−B) is not PD or any \(\Omega^2\le 0\).
-void direct_rpa_uhf(
-    const std::vector<double>& v_aa, const std::vector<double>& v_bb,
-    const std::vector<double>& v_ab, const std::vector<double>& eps_occ_a,
-    const std::vector<double>& eps_virt_a, const std::vector<double>& eps_occ_b,
-    const std::vector<double>& eps_virt_b, DirectRpaAmplitudes& out);
+void direct_rpa_uhf(const std::vector<double>& v_aa, const std::vector<double>& v_bb, const std::vector<double>& v_ab,
+                    const std::vector<double>& eps_occ_a, const std::vector<double>& eps_virt_a,
+                    const std::vector<double>& eps_occ_b, const std::vector<double>& eps_virt_b,
+                    DirectRpaAmplitudes& out);
 
 /// @brief Real-space Coulomb potentials \(V_{ia}(r)\) of every OV pair density
 ///        \(\rho_{ia}=\psi_i\psi_a\) (periodic FFT Poisson, G=0 dropped).
@@ -369,11 +346,8 @@ void direct_rpa_uhf(
 /// Shared intermediate for RI-style `(ia|jb)` and spectral G0W0 transition
 /// densities. Memory \(\mathcal O(n_{\mathrm{ov}} N_g)\).
 /// @return Row-major `(n_occ·n_virt) × npts` potentials [Hartree].
-std::vector<double> mo_pair_potentials_ov(const UniformGrid& grid,
-                                          const std::vector<double>& psi_occ,
-                                          int n_occ,
-                                          const std::vector<double>& psi_virt,
-                                          int n_virt);
+std::vector<double> mo_pair_potentials_ov(const UniformGrid& grid, const std::vector<double>& psi_occ, int n_occ,
+                                          const std::vector<double>& psi_virt, int n_virt);
 
 /// @brief Diagonal HF exchange \(\Sigma_{x,p}=-\sum_i^{\mathrm{occ}}(pi|pi)\)
 ///        [Hartree] via truncated (MT) Coulomb on pair densities
@@ -382,9 +356,7 @@ std::vector<double> mo_pair_potentials_ov(const UniformGrid& grid,
 /// @param n_mo   Total spatial MOs.
 /// @param n_occ  Occupied count.
 /// @return Length-`n_mo` vector of \(\Sigma_{x,p}\) [Hartree].
-std::vector<double> exchange_diag_mt(const UniformGrid& grid,
-                                     const std::vector<double>& psi_mo,
-                                     int n_mo, int n_occ);
+std::vector<double> exchange_diag_mt(const UniformGrid& grid, const std::vector<double>& psi_mo, int n_mo, int n_occ);
 
 /// @brief Multi-k **finite-\(q\) inter-\(k\)** spectral G0W0 quasiparticle
 ///        energies (product multi-k path).
@@ -414,16 +386,13 @@ std::vector<double> exchange_diag_mt(const UniformGrid& grid,
 /// @param all_converged Out: true when every Newton solve succeeded.
 /// @throws std::invalid_argument on shape / weight errors.
 /// @throws std::runtime_error when dRPA reduction is ill-conditioned.
-void spectral_g0w0_rhf_kpoints(const UniformGrid& grid,
-                               const std::vector<std::vector<Cplx>>& psi_mo_k,
+void spectral_g0w0_rhf_kpoints(const UniformGrid& grid, const std::vector<std::vector<Cplx>>& psi_mo_k,
                                const std::vector<std::vector<double>>& eps_k,
-                               const std::vector<std::array<double, 3>>& k_frac,
-                               const std::vector<double>& k_weights, int n_occ,
-                               int n_virt, const std::vector<double>& vxc_r,
+                               const std::vector<std::array<double, 3>>& k_frac, const std::vector<double>& k_weights,
+                               int n_occ, int n_virt, const std::vector<double>& vxc_r,
                                std::vector<std::vector<double>>& qp_energy_k,
                                std::vector<std::vector<double>>& sigma_x_k,
-                               std::vector<std::vector<double>>& vxc_diag_k,
-                               bool& all_converged);
+                               std::vector<std::vector<double>>& vxc_diag_k, bool& all_converged);
 
 /// @brief Multi-k **finite-\(q\) inter-\(k\) unrestricted spectral G0W0**
 ///        (UGW) quasiparticle energies on UKS Bloch orbitals.
@@ -443,19 +412,15 @@ void spectral_g0w0_rhf_kpoints(const UniformGrid& grid,
 /// @param vxc_a_r                 Spin-α local XC potential on the grid [Ha].
 /// @param qp_energy_k / sigma_x_k / vxc_diag_k Out: α-channel [nk][n_mo_a].
 /// @param all_converged Out: true when every α Newton solve succeeded.
-void spectral_g0w0_uhf_kpoints(const UniformGrid& grid,
-                               const std::vector<std::vector<Cplx>>& psi_mo_a_k,
+void spectral_g0w0_uhf_kpoints(const UniformGrid& grid, const std::vector<std::vector<Cplx>>& psi_mo_a_k,
                                const std::vector<std::vector<Cplx>>& psi_mo_b_k,
                                const std::vector<std::vector<double>>& eps_a_k,
                                const std::vector<std::vector<double>>& eps_b_k,
-                               const std::vector<std::array<double, 3>>& k_frac,
-                               const std::vector<double>& k_weights, int n_oa,
-                               int n_va, int n_ob, int n_vb,
-                               const std::vector<double>& vxc_a_r,
+                               const std::vector<std::array<double, 3>>& k_frac, const std::vector<double>& k_weights,
+                               int n_oa, int n_va, int n_ob, int n_vb, const std::vector<double>& vxc_a_r,
                                std::vector<std::vector<double>>& qp_energy_k,
                                std::vector<std::vector<double>>& sigma_x_k,
-                               std::vector<std::vector<double>>& vxc_diag_k,
-                               bool& all_converged);
+                               std::vector<std::vector<double>>& vxc_diag_k, bool& all_converged);
 
 } // namespace internal
 } // namespace gpw

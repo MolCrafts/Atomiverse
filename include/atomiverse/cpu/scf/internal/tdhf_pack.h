@@ -26,21 +26,27 @@
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/internal/xc_response_kernel.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 // Host diagnostics shared by direct and matrix-free RPA solves.
 // Inputs are the metric and squared norms accumulated by either backend.
-struct TdhfResidual {
+struct TdhfResidual
+{
     double metric, plus_squared, minus_squared, norm_squared;
     bool converged(bool singlet, int root, int count) const;
 };
 
 /// @brief Lowest-roots excitation solver bound to one channel of a borrowed
 ///        OrbitalHessian. Construction is wiring only; each call solves.
-class TDHFPack {
+class TDHFPack
+{
   public:
     /// @brief Bind the A/B kernel and the excitation channel to solve.
     ///
@@ -52,9 +58,10 @@ class TDHFPack {
     /// @param alpha_hf Exact-exchange fraction in [0, 1].
     /// @param fxc      Optional f^xc kernel bound to the same channel
     ///                 (borrowed; must outlive this).
-    TDHFPack(const OrbitalHessian& hessian, Channel ch, double alpha_hf = 1.0,
-             const XcResponseKernel* fxc = nullptr)
-        : hessian_(hessian), ch_(ch), alpha_hf_(alpha_hf), fxc_(fxc) {}
+    TDHFPack(const OrbitalHessian& hessian, Channel ch, double alpha_hf = 1.0, const XcResponseKernel* fxc = nullptr)
+        : hessian_(hessian), ch_(ch), alpha_hf_(alpha_hf), fxc_(fxc)
+    {
+    }
 
     /// @brief Rotation-space size at or below which the solvers build the
     ///        dense matrices. Full RPA spectra always use dense matrices.
@@ -63,7 +70,8 @@ class TDHFPack {
     int dense_threshold = 512;
 
     /// @brief Lowest excitation roots of one solve.
-    struct Roots {
+    struct Roots
+    {
         /// @brief Excitation energies ω [Hartree], ascending, size n_states.
         RealVector omega;
         /// @brief Excitation amplitudes X, shape [n_states, n_ov], composite
@@ -100,14 +108,13 @@ class TDHFPack {
     Roots rpa(int n_states, std::span<const Transition> pairs = {}) const;
 
   private:
-    Roots tda_dense_(int n_states) const;    ///< Explicit A build + eigh.
-    Roots tda_davidson_(int n_states) const; ///< Matrix-free block Davidson.
-    Roots rpa_dense_(int n_states, std::span<const Transition> pairs = {})
-        const;                                    ///< Dense reduced form.
-    Roots rpa_davidson_(int n_states) const;      ///< Reduced-subspace scheme.
-    void check_n_states_(int n_states) const;     ///< [1, n_ov] gate (throws).
-    RealVector plus_(const RealVector& v) const;  ///< (A+B)·v.
-    RealVector minus_(const RealVector& v) const; ///< (A−B)·v.
+    Roots tda_dense_(int n_states) const;                                         ///< Explicit A build + eigh.
+    Roots tda_davidson_(int n_states) const;                                      ///< Matrix-free block Davidson.
+    Roots rpa_dense_(int n_states, std::span<const Transition> pairs = {}) const; ///< Dense reduced form.
+    Roots rpa_davidson_(int n_states) const;                                      ///< Reduced-subspace scheme.
+    void check_n_states_(int n_states) const;                                     ///< [1, n_ov] gate (throws).
+    RealVector plus_(const RealVector& v) const;                                  ///< (A+B)·v.
+    RealVector minus_(const RealVector& v) const;                                 ///< (A−B)·v.
 
     const OrbitalHessian& hessian_;         ///< Borrowed kernel.
     Channel ch_;                            ///< Bound excitation channel.

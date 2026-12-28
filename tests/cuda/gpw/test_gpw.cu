@@ -27,21 +27,24 @@ using ATV::cpu::gpw::GaussianBasis;
 using ATV::cpu::gpw::GthPotential;
 using ATV::cpu::xc::XCType;
 
-namespace {
+namespace
+{
 
-std::vector<ATV::cpu::gpw::internal::GpwAtom> h2_atoms() {
+std::vector<ATV::cpu::gpw::internal::GpwAtom> h2_atoms()
+{
     const auto basis = GaussianBasis(molrs::Element::H, "DZV-GTH-PADE");
     const auto pot = GthPotential(molrs::Element::H, "GTH-PADE-q1");
     const double a[3] = {5.5, 6.0, 6.0}, b[3] = {6.5, 6.0, 6.0};
-    return {ATV::cpu::gpw::internal::GpwAtom(a, basis, pot, 1),
-            ATV::cpu::gpw::internal::GpwAtom(b, basis, pot, 1)};
+    return {ATV::cpu::gpw::internal::GpwAtom(a, basis, pot, 1), ATV::cpu::gpw::internal::GpwAtom(b, basis, pot, 1)};
 }
 
-ATV::cpu::Frame h2_frame() {
+ATV::cpu::Frame h2_frame()
+{
     using namespace ATV;
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(12.0 * units::kBohrInAngstrom);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         frame.span(kAtom_atomic_number)[i] = 1;
         frame.span(kAtom_x)[i] = (5.5 + i) * units::kBohrInAngstrom;
         frame.span(kAtom_y)[i] = 6.0 * units::kBohrInAngstrom;
@@ -55,20 +58,22 @@ ATV::cpu::Frame h2_frame() {
     return frame;
 }
 
-ATV::cuda::gpw::GpwDft frame_method() {
-    return {
-        {{molrs::Element::H, GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
-          GthPotential(molrs::Element::H, "GTH-PADE-q1")}},
-        80.0,
-        XCType::PADE};
+ATV::cuda::gpw::GpwDft frame_method()
+{
+    return {{{molrs::Element::H, GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
+              GthPotential(molrs::Element::H, "GTH-PADE-q1")}},
+            80.0,
+            XCType::PADE};
 }
 
-void expect_frame_outputs_preserved(const ATV::cpu::Frame& frame) {
+void expect_frame_outputs_preserved(const ATV::cpu::Frame& frame)
+{
     using namespace ATV;
     EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), 17.5);
     const MetaF64x6 expected_virial = {1, 2, 3, 4, 5, 6};
     EXPECT_EQ(frame.meta.get(kStress), expected_virial);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[i], 3.0 + i);
         EXPECT_DOUBLE_EQ(frame.span(kAtom_fy)[i], 5.0 + i);
         EXPECT_DOUBLE_EQ(frame.span(kAtom_fz)[i], 7.0 + i);
@@ -77,8 +82,8 @@ void expect_frame_outputs_preserved(const ATV::cpu::Frame& frame) {
 
 /// Both overloads of `calc_energy()` throw `Exception` and publish nothing.
 template <typename Exception>
-void expect_run_rejected(ATV::cuda::gpw::GpwDft& method,
-                         ATV::cpu::Frame& frame) {
+void expect_run_rejected(ATV::cuda::gpw::GpwDft& method, ATV::cpu::Frame& frame)
+{
     EXPECT_THROW(method.calc_energy(std::as_const(frame)), Exception);
     expect_frame_outputs_preserved(frame);
     EXPECT_THROW(method.calc_energy(frame), Exception);
@@ -87,38 +92,40 @@ void expect_run_rejected(ATV::cuda::gpw::GpwDft& method,
 
 /// `calc_forces()` throws `Exception` and publishes nothing.
 template <typename Exception>
-void expect_forces_rejected(ATV::cuda::gpw::GpwDft& method,
-                            ATV::cpu::Frame& frame) {
+void expect_forces_rejected(ATV::cuda::gpw::GpwDft& method, ATV::cpu::Frame& frame)
+{
     EXPECT_THROW(method.calc_forces(frame), Exception);
     expect_frame_outputs_preserved(frame);
 }
 
 /// `calc_stress()` throws `Exception` and publishes nothing.
 template <typename Exception>
-void expect_stress_rejected(ATV::cuda::gpw::GpwDft& method,
-                            ATV::cpu::Frame& frame) {
+void expect_stress_rejected(ATV::cuda::gpw::GpwDft& method, ATV::cpu::Frame& frame)
+{
     EXPECT_THROW(method.calc_stress(frame), Exception);
     expect_frame_outputs_preserved(frame);
 }
 
 /// Shear the cell of a Frame the method was already built on.
-void shear_cell(ATV::cpu::Frame& frame) {
+void shear_cell(ATV::cpu::Frame& frame)
+{
     auto cell = frame.box.cell();
     cell(0, 1) = 0.1;
     frame.box.set_cell(cell);
 }
 
 /// Residual tolerances that `validate_slice_` must refuse.
-std::vector<double> invalid_residual_tolerances() {
-    return {0., -1., std::numeric_limits<double>::quiet_NaN(),
-            std::numeric_limits<double>::infinity()};
+std::vector<double> invalid_residual_tolerances()
+{
+    return {0., -1., std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()};
 }
 
 } // namespace
 
 // ── Constructor ────────────────────────────────────────────────────────────
 
-TEST(GpwDft, ConstructorDefaultsOmittedGridToCp2kMultigrid) {
+TEST(GpwDft, ConstructorDefaultsOmittedGridToCp2kMultigrid)
+{
     ATV::cuda::gpw::GpwDft method{{}, XCType::PBE};
     EXPECT_DOUBLE_EQ(method.cutoff_ry, 280.0);
     EXPECT_EQ(method.ngrids, 4);
@@ -128,7 +135,8 @@ TEST(GpwDft, ConstructorDefaultsOmittedGridToCp2kMultigrid) {
 
 // ── build ──────────────────────────────────────────────────────────────────
 
-TEST(ScfAssembly, ConstructorPreparesRealMatricesAndIonicGridOnlyAtGamma) {
+TEST(ScfAssembly, ConstructorPreparesRealMatricesAndIonicGridOnlyAtGamma)
+{
     using ATV::cuda::gpw::internal::GpwDftAccess;
     auto method = frame_method();
     auto frame = h2_frame();
@@ -141,12 +149,12 @@ TEST(ScfAssembly, ConstructorPreparesRealMatricesAndIonicGridOnlyAtGamma) {
     // Both the orthogonalizer and cold-start orbitals are S-orthonormal.
     for (const auto* matrix : {&gamma.X, &gamma.C0})
         for (int i = 0; i < n; ++i)
-            for (int j = 0; j < n; ++j) {
+            for (int j = 0; j < n; ++j)
+            {
                 double overlap = 0;
                 for (int a = 0; a < n; ++a)
                     for (int b = 0; b < n; ++b)
-                        overlap +=
-                            (*matrix)(a, i) * gamma.S(a, b) * (*matrix)(b, j);
+                        overlap += (*matrix)(a, i) * gamma.S(a, b) * (*matrix)(b, j);
                 EXPECT_NEAR(overlap, i == j ? 1.0 : 0.0, 1e-12);
             }
     const GpwDftAccess::ScfAssembly warm(method, h2_atoms(), &gamma.X);
@@ -168,7 +176,8 @@ TEST(ScfAssembly, ConstructorPreparesRealMatricesAndIonicGridOnlyAtGamma) {
     EXPECT_TRUE(bloch.v_locsr.empty());
 }
 
-TEST(GpwDft, BuildAcceptsMultiKMesh) {
+TEST(GpwDft, BuildAcceptsMultiKMesh)
+{
     auto frame = h2_frame();
     auto method = frame_method();
     method.n_occ = 1;
@@ -177,8 +186,10 @@ TEST(GpwDft, BuildAcceptsMultiKMesh) {
     EXPECT_NO_THROW(method.build(frame));
 }
 
-TEST(GpwDft, BuildRejectsInvalidResidualTolerance) {
-    for (double invalid : invalid_residual_tolerances()) {
+TEST(GpwDft, BuildRejectsInvalidResidualTolerance)
+{
+    for (double invalid : invalid_residual_tolerances())
+    {
         auto frame = h2_frame();
         auto method = frame_method();
         method.build(frame);
@@ -190,13 +201,15 @@ TEST(GpwDft, BuildRejectsInvalidResidualTolerance) {
 
 // ── run ────────────────────────────────────────────────────────────────────
 
-TEST(GpwDft, RunRejectsUnbuiltMethod) {
+TEST(GpwDft, RunRejectsUnbuiltMethod)
+{
     auto frame = h2_frame();
     auto method = frame_method();
     expect_run_rejected<std::logic_error>(method, frame);
 }
 
-TEST(GpwDft, RunRejectsCellShearedAfterBuild) {
+TEST(GpwDft, RunRejectsCellShearedAfterBuild)
+{
     auto frame = h2_frame();
     auto method = frame_method();
     method.build(frame);
@@ -204,7 +217,8 @@ TEST(GpwDft, RunRejectsCellShearedAfterBuild) {
     expect_run_rejected<std::invalid_argument>(method, frame);
 }
 
-TEST(GpwDft, RunRejectsUnsupportedSettingsAfterBuild) {
+TEST(GpwDft, RunRejectsUnsupportedSettingsAfterBuild)
+{
     auto frame = h2_frame();
     auto method = frame_method();
     method.build(frame);
@@ -212,15 +226,19 @@ TEST(GpwDft, RunRejectsUnsupportedSettingsAfterBuild) {
     expect_run_rejected<std::invalid_argument>(method, frame);
 }
 
-TEST(GpwDft, RunRejectsUnsupportedScfExtensionsBeforeDispatch) {
-    struct HostOnly final : ATV::cuda::Criterion {
+TEST(GpwDft, RunRejectsUnsupportedScfExtensionsBeforeDispatch)
+{
+    struct HostOnly final : ATV::cuda::Criterion
+    {
         std::string name() const override { return "host_only"; }
-        ATV::Verdict verdict(const ATV::cuda::LoopState&) override {
+        ATV::Verdict verdict(const ATV::cuda::LoopState&) override
+        {
             ADD_FAILURE() << "host policy polled during CUDA GPW";
             return ATV::Verdict::Stop;
         }
     } extension;
-    for (bool criterion : {true, false}) {
+    for (bool criterion : {true, false})
+    {
         auto frame = h2_frame();
         auto method = frame_method();
         method.build(frame);
@@ -232,8 +250,10 @@ TEST(GpwDft, RunRejectsUnsupportedScfExtensionsBeforeDispatch) {
     }
 }
 
-TEST(GpwDft, RunRejectsInvalidResidualTolerance) {
-    for (double invalid : invalid_residual_tolerances()) {
+TEST(GpwDft, RunRejectsInvalidResidualTolerance)
+{
+    for (double invalid : invalid_residual_tolerances())
+    {
         auto frame = h2_frame();
         auto method = frame_method();
         method.build(frame);
@@ -244,13 +264,15 @@ TEST(GpwDft, RunRejectsInvalidResidualTolerance) {
 
 // ── forces ─────────────────────────────────────────────────────────────────
 
-TEST(GpwDft, ForcesRejectsUnbuiltMethod) {
+TEST(GpwDft, ForcesRejectsUnbuiltMethod)
+{
     auto frame = h2_frame();
     auto method = frame_method();
     expect_forces_rejected<std::logic_error>(method, frame);
 }
 
-TEST(GpwDft, ForcesRejectsCellShearedAfterBuild) {
+TEST(GpwDft, ForcesRejectsCellShearedAfterBuild)
+{
     auto frame = h2_frame();
     auto method = frame_method();
     method.build(frame);
@@ -258,7 +280,8 @@ TEST(GpwDft, ForcesRejectsCellShearedAfterBuild) {
     expect_forces_rejected<std::invalid_argument>(method, frame);
 }
 
-TEST(GpwDft, ForcesRejectsUnsupportedSettingsAfterBuild) {
+TEST(GpwDft, ForcesRejectsUnsupportedSettingsAfterBuild)
+{
     auto frame = h2_frame();
     auto method = frame_method();
     method.build(frame);
@@ -266,8 +289,10 @@ TEST(GpwDft, ForcesRejectsUnsupportedSettingsAfterBuild) {
     expect_forces_rejected<std::invalid_argument>(method, frame);
 }
 
-TEST(GpwDft, ForcesRejectsInvalidResidualTolerance) {
-    for (double invalid : invalid_residual_tolerances()) {
+TEST(GpwDft, ForcesRejectsInvalidResidualTolerance)
+{
+    for (double invalid : invalid_residual_tolerances())
+    {
         auto frame = h2_frame();
         auto method = frame_method();
         method.build(frame);
@@ -278,13 +303,15 @@ TEST(GpwDft, ForcesRejectsInvalidResidualTolerance) {
 
 // ── stress ─────────────────────────────────────────────────────────────────
 
-TEST(GpwDft, StressRejectsUnbuiltMethod) {
+TEST(GpwDft, StressRejectsUnbuiltMethod)
+{
     auto frame = h2_frame();
     auto method = frame_method();
     expect_stress_rejected<std::logic_error>(method, frame);
 }
 
-TEST(GpwDft, StressRejectsCellShearedAfterBuild) {
+TEST(GpwDft, StressRejectsCellShearedAfterBuild)
+{
     auto frame = h2_frame();
     auto method = frame_method();
     method.build(frame);
@@ -292,7 +319,8 @@ TEST(GpwDft, StressRejectsCellShearedAfterBuild) {
     expect_stress_rejected<std::invalid_argument>(method, frame);
 }
 
-TEST(GpwDft, StressRejectsUnsupportedSettingsAfterBuild) {
+TEST(GpwDft, StressRejectsUnsupportedSettingsAfterBuild)
+{
     auto frame = h2_frame();
     auto method = frame_method();
     method.build(frame);
@@ -300,8 +328,10 @@ TEST(GpwDft, StressRejectsUnsupportedSettingsAfterBuild) {
     expect_stress_rejected<std::invalid_argument>(method, frame);
 }
 
-TEST(GpwDft, StressRejectsInvalidResidualTolerance) {
-    for (double invalid : invalid_residual_tolerances()) {
+TEST(GpwDft, StressRejectsInvalidResidualTolerance)
+{
+    for (double invalid : invalid_residual_tolerances())
+    {
         auto frame = h2_frame();
         auto method = frame_method();
         method.build(frame);
@@ -310,22 +340,22 @@ TEST(GpwDft, StressRejectsInvalidResidualTolerance) {
     }
 }
 
-TEST(GpwDft, StressRejectsInvalidStrainStepBeforeEvaluatingFrame) {
+TEST(GpwDft, StressRejectsInvalidStrainStepBeforeEvaluatingFrame)
+{
     auto frame = h2_frame();
     auto method = frame_method();
     // Probe validation precedes the unbuilt-method check and every CUDA call.
-    for (double h :
-         {0.0, -1.0, 0.1, 0.2, std::numeric_limits<double>::infinity(),
-          -std::numeric_limits<double>::infinity(),
-          std::numeric_limits<double>::quiet_NaN()}) {
+    for (double h : {0.0, -1.0, 0.1, 0.2, std::numeric_limits<double>::infinity(),
+                     -std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+    {
         method.stress_strain_h = h;
-        EXPECT_THROW(method.calc_stress(frame), std::invalid_argument)
-            << "h=" << h;
+        EXPECT_THROW(method.calc_stress(frame), std::invalid_argument) << "h=" << h;
         expect_frame_outputs_preserved(frame);
     }
 }
 
-TEST(GpwDft, StressRejectsFullyMaskedAxesBeforeEvaluatingFrame) {
+TEST(GpwDft, StressRejectsFullyMaskedAxesBeforeEvaluatingFrame)
+{
     auto frame = h2_frame();
     auto method = frame_method();
     method.stress_axes = {false, false, false};
@@ -335,7 +365,8 @@ TEST(GpwDft, StressRejectsFullyMaskedAxesBeforeEvaluatingFrame) {
 
 // ── forces_from_state_ (through `internal::GpwDftAccess`) ──────────────────
 
-TEST(GpwDft, ForcesFromStateRejectsGeometryWithoutGrids) {
+TEST(GpwDft, ForcesFromStateRejectsGeometryWithoutGrids)
+{
     auto frame = h2_frame();
     auto method = frame_method();
     method.n_occ = 1;
@@ -346,18 +377,17 @@ TEST(GpwDft, ForcesFromStateRejectsGeometryWithoutGrids) {
     scf.C = xt::zeros<double>({2, 2});
     scf.eps = {0.0, 0.0};
     // Unit-only state injection: no public Frame entry accepts missing grids.
-    const ATV::cpu::gpw::internal::GpwGeometry geometry(
-        {}, {12., 12., 12.}, 5., 1e-10, true,
-        ATV::cpu::gpw::internal::GpwGridTables::none);
+    const ATV::cpu::gpw::internal::GpwGeometry geometry({}, {12., 12., 12.}, 5., 1e-10, true,
+                                                        ATV::cpu::gpw::internal::GpwGridTables::none);
     const ATV::cpu::gpw::internal::GpwWorkspace workspace;
-    EXPECT_THROW(ATV::cuda::gpw::internal::GpwDftAccess::forces_from_state(
-                     method, geometry, scf, workspace),
+    EXPECT_THROW(ATV::cuda::gpw::internal::GpwDftAccess::forces_from_state(method, geometry, scf, workspace),
                  std::runtime_error);
 }
 
 // UKS is admitted past the first-slice check: the throw (here from the empty
 // geometry) must come from host assembly, not from a UKS rejection.
-TEST(GpwDft, ForcesFromStateAdmitsUksPastFirstSliceCheck) {
+TEST(GpwDft, ForcesFromStateAdmitsUksPastFirstSliceCheck)
+{
     auto frame = h2_frame();
     auto method = frame_method();
     method.n_alpha = 1;
@@ -365,24 +395,25 @@ TEST(GpwDft, ForcesFromStateAdmitsUksPastFirstSliceCheck) {
     method.build(frame);
     ATV::cuda::gpw::GpwResult scf;
     scf.converged = true;
-    const ATV::cpu::gpw::internal::GpwGeometry geometry(
-        {}, {12., 12., 12.}, 5., 1e-10, true,
-        ATV::cpu::gpw::internal::GpwGridTables::none);
+    const ATV::cpu::gpw::internal::GpwGeometry geometry({}, {12., 12., 12.}, 5., 1e-10, true,
+                                                        ATV::cpu::gpw::internal::GpwGridTables::none);
     const ATV::cpu::gpw::internal::GpwWorkspace workspace;
-    try {
-        (void)ATV::cuda::gpw::internal::GpwDftAccess::forces_from_state(
-            method, geometry, scf, workspace);
+    try
+    {
+        (void)ATV::cuda::gpw::internal::GpwDftAccess::forces_from_state(method, geometry, scf, workspace);
         FAIL() << "expected host-assembly throw";
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception& e)
+    {
         const std::string msg = e.what();
-        EXPECT_EQ(msg.find("UKS forces not on device"), std::string::npos)
-            << msg;
+        EXPECT_EQ(msg.find("UKS forces not on device"), std::string::npos) << msg;
     }
 }
 
 // ── stress_from_state_ (through `internal::GpwDftAccess`) ──────────────────
 
-TEST(GpwDft, StressFromStateRejectsMultiKResultWithoutPayload) {
+TEST(GpwDft, StressFromStateRejectsMultiKResultWithoutPayload)
+{
     auto frame = h2_frame();
     auto method = frame_method();
     method.n_occ = 1;
@@ -394,11 +425,11 @@ TEST(GpwDft, StressFromStateRejectsMultiKResultWithoutPayload) {
     // Unit-only access: a full multi-k payload must come from a real solve.
     using Access = ATV::cuda::gpw::internal::GpwDftAccess;
     const auto geometry = Access::assemble_geometry(method, h2_atoms());
-    EXPECT_THROW(Access::stress_from_state(method, geometry, fake, {}),
-                 std::exception);
+    EXPECT_THROW(Access::stress_from_state(method, geometry, fake, {}), std::exception);
 }
 
-TEST(GpwDft, StressFromStateRejectsUnconvergedResult) {
+TEST(GpwDft, StressFromStateRejectsUnconvergedResult)
+{
     auto frame = h2_frame();
     auto method = frame_method();
     method.build(frame);
@@ -406,7 +437,6 @@ TEST(GpwDft, StressFromStateRejectsUnconvergedResult) {
     fake.converged = false;
     using Access = ATV::cuda::gpw::internal::GpwDftAccess;
     const auto geometry = Access::assemble_geometry(method, h2_atoms());
-    EXPECT_THROW(Access::stress_from_state(method, geometry, fake, {}),
-                 std::invalid_argument);
+    EXPECT_THROW(Access::stress_from_state(method, geometry, fake, {}), std::invalid_argument);
     expect_frame_outputs_preserved(frame);
 }

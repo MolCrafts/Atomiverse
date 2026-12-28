@@ -5,25 +5,24 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
 
-namespace ATV::cpu::minimizer::internal {
+namespace ATV::cpu::minimizer::internal
+{
 
 // Feed the existing collective parameter check. A disconnected atom can have
 // finite force and virial even when its coordinates cannot be remapped.
-inline bool invalid_cell_state(const LaunchContext& ctx) {
+inline bool invalid_cell_state(const LaunchContext& ctx)
+{
     const auto& f = ctx.frame;
     const auto x = f.span(kAtom_x);
     const auto y = f.span(kAtom_y);
     const auto z = f.span(kAtom_z);
     const int n = owned_count(ctx);
     int invalid = 0;
-#pragma omp parallel for simd schedule(static)                                 \
-    reduction(| : invalid) if (parallel : n >= kParallelMinElements)
+#pragma omp parallel for simd schedule(static) reduction(| : invalid) if (parallel : n >= kParallelMinElements)
     for (int i = 0; i < n; ++i)
-        invalid |=
-            !std::isfinite(x[i]) | !std::isfinite(y[i]) | !std::isfinite(z[i]);
+        invalid |= !std::isfinite(x[i]) | !std::isfinite(y[i]) | !std::isfinite(z[i]);
     const double volume = f.box.volume();
-    return invalid || !std::isfinite(f.meta.get(kEnergy)) || !(volume > 0)
-           || !std::isfinite(volume);
+    return invalid || !std::isfinite(f.meta.get(kEnergy)) || !(volume > 0) || !std::isfinite(volume);
 }
 
 } // namespace ATV::cpu::minimizer::internal

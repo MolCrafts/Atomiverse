@@ -21,18 +21,20 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 // Two normalized arms and angular derivatives propagate rounding at the
 // 20 Å box scale.
-constexpr double kTolerance =
-    atv_test::tolerance<ATV::cuda::force_t>(1e-11, 16 * 20);
+constexpr double kTolerance = atv_test::tolerance<ATV::cuda::force_t>(1e-11, 16 * 20);
 
 const std::vector<double> kAngleK = {1.4, 0.8};
 const std::vector<double> kTheta0 = {1.9, 2.3}; // rad
 
-void initialize(cpu::Frame& frame) {
-    for (int i = 0; i < frame.nlocal(); ++i) {
+void initialize(cpu::Frame& frame)
+{
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
         frame.span(kAtom_tag)[i] = i;
         frame.span(kAtom_mass)[i] = 1;
     }
@@ -41,12 +43,14 @@ void initialize(cpu::Frame& frame) {
 }
 
 // Component-author test harness: no Driver, MD step, or force-field solve.
-struct DeviceInput {
+struct DeviceInput
+{
     ATV::cuda::Frame frame;
     ATV::cuda::Context context;
-    explicit DeviceInput(const cpu::Frame& source)
-        : frame(cpu::to_cuda(source)) {
-        for (int d = 0; d < 3; ++d) {
+    explicit DeviceInput(const cpu::Frame& source) : frame(cpu::to_cuda(source))
+    {
+        for (int d = 0; d < 3; ++d)
+        {
             context.host_box.cell[4 * d] = 20;
             context.host_box.inv_l[d] = 1.0 / 20.0;
             context.host_box.half_l[d] = 10;
@@ -57,12 +61,14 @@ struct DeviceInput {
 
 } // namespace
 
-TEST(AngleHarmonic, BuildUploadsEveryTypeInWorkPrecision) {
+TEST(AngleHarmonic, BuildUploadsEveryTypeInWorkPrecision)
+{
     cpu::Frame host(6);
     initialize(host);
     const double x[] = {1, 0, 0, 7, 5, 5};
     const double y[] = {0, 0, 1, 0, 0, 0.5};
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         host.span(kAtom_x)[i] = x[i];
         host.span(kAtom_y)[i] = y[i];
     }
@@ -77,29 +83,31 @@ TEST(AngleHarmonic, BuildUploadsEveryTypeInWorkPrecision) {
     angle.destroy({input.context, input.frame});
 
     const double d0 = units::pi / 2 - 1.1, d1 = units::pi / 2 - 2.2;
-    EXPECT_NEAR(host.meta.get(kEnergy), 1.75 * d0 * d0 + 4.5 * d1 * d1,
-                kTolerance);
+    EXPECT_NEAR(host.meta.get(kEnergy), 1.75 * d0 * d0 + 4.5 * d1 * d1, kTolerance);
     const double g0 = 2 * 1.75 * d0, g1 = 2 * 4.5 * d1;
     const double expected_x[] = {0, -g0, g0, 0, -2 * g1, 2 * g1};
     const double expected_y[] = {g0, -g0, 0, g1 / 2, -g1 / 2, 0};
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         EXPECT_NEAR(host.span(kAtom_fx)[i], expected_x[i], kTolerance);
         EXPECT_NEAR(host.span(kAtom_fy)[i], expected_y[i], kTolerance);
         EXPECT_NEAR(host.span(kAtom_fz)[i], 0.0, kTolerance);
     }
 }
 
-TEST(AngleHarmonic, LaunchReportsEnergyInAngleTermLikeCpu) {
-    atv_test::potentials::expect_bonded_term(
-        cpu::AngleHarmonic(kAngleK, kTheta0),
-        cuda::AngleHarmonic(kAngleK, kTheta0), kEnergyAngle);
+TEST(AngleHarmonic, LaunchReportsEnergyInAngleTermLikeCpu)
+{
+    atv_test::potentials::expect_bonded_term(cpu::AngleHarmonic(kAngleK, kTheta0),
+                                             cuda::AngleHarmonic(kAngleK, kTheta0), kEnergyAngle);
 }
 
-TEST(AngleHarmonic, ConstructorRejectsInvalidTables) {
+TEST(AngleHarmonic, ConstructorRejectsInvalidTables)
+{
     atv_test::potentials::expect_invalid_angle_tables<cuda::AngleHarmonic>();
 }
 
-TEST(AngleHarmonic, LaunchRegularizesNearlyStraightBend) {
+TEST(AngleHarmonic, LaunchRegularizesNearlyStraightBend)
+{
     cpu::Frame host(3);
     initialize(host);
     host.span(kAtom_x)[0] = -1;
@@ -116,8 +124,6 @@ TEST(AngleHarmonic, LaunchRegularizesNearlyStraightBend) {
     const double tilt = std::atan(0.0005);
     const double delta = units::pi - tilt - 2;
     // acos near -1 amplifies cosine roundoff by 1/sin(tilt).
-    constexpr double tol =
-        atv_test::tolerance<cuda::force_t>(1e-10, 4 / 0.0005);
-    EXPECT_NEAR(host.span(kAtom_fy)[0], 2 * delta * std::sin(tilt) / 0.001,
-                tol);
+    constexpr double tol = atv_test::tolerance<cuda::force_t>(1e-10, 4 / 0.0005);
+    EXPECT_NEAR(host.span(kAtom_fy)[0], 2 * delta * std::sin(tilt) / 0.001, tol);
 }

@@ -44,12 +44,16 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/electronic/smearing.h"
 
-namespace ATV {
-namespace cpu {
-namespace pw {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
 
 class PW;
-namespace internal {
+namespace internal
+{
 std::array<double, 6> pw_stress_fd_impl(const Frame&, const PW&, double);
 struct StressProbe;
 struct FinalBandState;
@@ -67,7 +71,8 @@ class DensityBuilder;
 } // namespace internal
 
 /// @brief Result of a plane-wave DFT total energy calculation.
-struct PWResult {
+struct PWResult
+{
     double energy = 0;      ///< Total energy [Ry], dispersion included.
     double energy_ha = 0;   ///< Total energy [Hartree].
     bool converged = false; ///< Whether SCF converged within max_iter.
@@ -79,7 +84,7 @@ struct PWResult {
     double magnetization = 0;
     double e_fermi = 0;    ///< Fermi level [Ry] (0 if fixed occupations).
     double n_elec_occ = 0; ///< \(\sum w f\) after last iteration.
-    double n_dn = 0; ///< Spin-down electrons (half the count if restricted).
+    double n_dn = 0;       ///< Spin-down electrons (half the count if restricted).
     std::vector<double>
         scf_occupations; ///< Last smeared collinear SCF, spin/k/band order, unweighted. Empty otherwise.
     /// @brief Certified smeared collinear levels [Ha] in spin/k/band order.
@@ -108,7 +113,8 @@ struct PWResult {
 /// structures rebuild inside each `calc_energy()` (AIMD / optimize safe).
 /// All product SCF paths are driven by the same Driver stages with
 /// path-local StepFn bodies (restricted / collinear × fixed / smear).
-class PW : public cpu::Driver<ATV::pw::Phase> {
+class PW : public cpu::Driver<ATV::pw::Phase>
+{
   public:
     bool uses_electronic_frame() const override { return true; }
 
@@ -118,9 +124,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
 
     // ── Identity (constructor arguments, fixed after construction) ────
     /// @brief Immutable shared NC physics; execution state belongs to this PW.
-    const std::vector<
-        std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
-        potentials;
+    const std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>> potentials;
     /// @brief Wavefunction cutoff [Ry].
     const double ecut_ry;
     /// @brief Resolved charge-density cutoff [Ry].
@@ -185,12 +189,9 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// functionals.
     /// @throws std::invalid_argument for an incompatible PW92 selection, a null potential, for D3 with a
     ///         functional other than PBE, or for invalid D2 parameters.
-    PW(std::vector<
-           std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
-           potentials,
-       double ecut_ry, int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
-       ATV::pw::Dispersion dispersion = {}, bool rounded_pw92 = false,
-       std::optional<double> ecutrho_ry = {});
+    PW(std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>> potentials, double ecut_ry,
+       int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE, ATV::pw::Dispersion dispersion = {},
+       bool rounded_pw92 = false, std::optional<double> ecutrho_ry = {});
 
     ~PW();
     PW(PW&&);
@@ -314,8 +315,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// @return SCF iterations.
     /// @throws std::runtime_error when the SCF does not converge within
     ///         `max_iter`; nothing is added to the frame.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
     /// @brief Detach from the parent Runtime.
     /// @param rt Parent Runtime.
     void destroy_on(cpu::Runtime& rt) override;
@@ -326,21 +326,15 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
   private:
     friend class internal::Derivatives;
     friend struct internal::StressProbe;
-    friend internal::GroundState internal::solve_ground_state(const Frame&,
-                                                              const PW&);
-    friend std::array<double, 6> internal::pw_stress_fd_impl(const Frame&,
-                                                             const PW&, double);
+    friend internal::GroundState internal::solve_ground_state(const Frame&, const PW&);
+    friend std::array<double, 6> internal::pw_stress_fd_impl(const Frame&, const PW&, double);
     PWResult& run_native_(const Frame& frame, const PW* spin_reference);
-    void evaluate_(const Frame& frame,
-                   std::vector<std::array<double, 3>>* forces,
-                   std::array<double, 6>* stress,
+    void evaluate_(const Frame& frame, std::vector<std::array<double, 3>>* forces, std::array<double, 6>* stress,
                    internal::FinalBandState* analytic_state = nullptr);
     /// @brief Electronic forces [eV/Å] and stress [eV/Å³] of the SCF that
     ///        `evaluate_` ran or reused (no dispersion).
-    void electronic_derivatives_(const Frame& frame,
-                                 std::vector<std::array<double, 3>>* forces,
-                                 std::array<double, 6>* stress,
-                                 internal::FinalBandState* analytic_state);
+    void electronic_derivatives_(const Frame& frame, std::vector<std::array<double, 3>>* forces,
+                                 std::array<double, 6>* stress, internal::FinalBandState* analytic_state);
     /// @brief Dispersion term of the last `calc_energy()` geometry; null without one.
     std::unique_ptr<internal::DispersionTerm> dispersion_term_;
     std::unique_ptr<const internal::PWSetup> setup_;
@@ -351,11 +345,8 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     std::unique_ptr<internal::FinalStateCache> final_state_;
     /// @brief Wire path-local stage StepFns + compile Plan (rebuilds each drive).
     /// The tolerances [Bohr⁻³, Ha] go to `PwConverged`.
-    void ensure_driver_built_(VeffStage::StepFn veff,
-                              DiagonalizeStage::StepFn diag,
-                              DensityStage::StepFn dens, MixStage::StepFn mix,
-                              AccReal density_tolerance,
-                              AccReal band_tolerance);
+    void ensure_driver_built_(VeffStage::StepFn veff, DiagonalizeStage::StepFn diag, DensityStage::StepFn dens,
+                              MixStage::StepFn mix, AccReal density_tolerance, AccReal band_tolerance);
 
     /// @brief Drop wired stages / Plan / criteria so the next ensure rebinds.
     void reset_built_driver_();
@@ -367,8 +358,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// @param max_iter_in SCF iteration budget (dimensionless).
     /// @param res Result buffer (writes iterations / converged).
     /// @param reference Geometry of a standalone loop.
-    void drive_stage_loop_(int max_iter_in, PWResult& res,
-                           const cpu::Frame& reference);
+    void drive_stage_loop_(int max_iter_in, PWResult& res, const cpu::Frame& reference);
 
     bool built_ = false;
     std::unique_ptr<internal::PoissonSolver> poisson_;
@@ -416,8 +406,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
 /// @throws std::runtime_error when a displaced SCF does not converge.
 /// @throws std::invalid_argument when @p h_ang <= 0 or the frame has no
 ///         atoms, plus anything the \(6N\) `PW::calc_energy` calls themselves throw.
-std::vector<std::array<double, 3>>
-pw_forces_fd(const cpu::Frame& frame, const PW& method, double h_ang = 1e-3);
+std::vector<std::array<double, 3>> pw_forces_fd(const cpu::Frame& frame, const PW& method, double h_ang = 1e-3);
 
 /// @brief Strain finite-difference cell stress oracle [eV/Å³] (Voigt).
 ///
@@ -435,8 +424,7 @@ pw_forces_fd(const cpu::Frame& frame, const PW& method, double h_ang = 1e-3);
 /// @param h Dimensionless strain step (must be > 0).
 /// @return Six compression-positive Voigt components in the frame stress units.
 /// @throws std::runtime_error if a strained SCF fails to converge.
-std::array<double, 6> pw_stress_fd(const cpu::Frame& frame, const PW& method,
-                                   double h = 2e-3);
+std::array<double, 6> pw_stress_fd(const cpu::Frame& frame, const PW& method, double h = 2e-3);
 
 } // namespace pw
 } // namespace cpu

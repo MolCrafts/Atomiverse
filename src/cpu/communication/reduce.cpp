@@ -16,14 +16,19 @@
 #include <mpi.h>
 #endif
 
-namespace ATV {
-namespace cpu {
-namespace md {
-namespace mpi {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
+namespace mpi
+{
 
 #ifdef ATV_HAS_MPI
 
-void Reduce::launch(const cpu::LaunchContext& ctx) {
+void Reduce::launch(const cpu::LaunchContext& ctx)
+{
     if (ctx.runtime.mpi_size <= 1)
         return;
     auto* dd = ctx.runtime.md.dd;
@@ -42,8 +47,8 @@ void Reduce::launch(const cpu::LaunchContext& ctx) {
     // last step keeps the globally-reduced scalars valid for the common "read
     // Frame metadata after run()" pattern, so the cadence is safe whenever no
     // *per-step* consumer reads them.
-    if (!ctx.runtime.exec.initializing_forces && every_ > 1
-        && !ctx.runtime.md.is_last_step && ((ctx.step + 1) % every_) != 0)
+    if (!ctx.runtime.exec.initializing_forces && every_ > 1 && !ctx.runtime.md.is_last_step &&
+        ((ctx.step + 1) % every_) != 0)
         return;
 
     auto& f = ctx.frame;

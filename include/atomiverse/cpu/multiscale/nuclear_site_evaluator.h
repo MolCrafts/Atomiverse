@@ -4,18 +4,17 @@
 
 #include "atomiverse/cpu/component/qm_evaluator.h"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 /// @brief Cross Coulomb term for QmmmElectrostatic, with no electrons,
 /// nuclear repulsion within the QM region or site self-energy.
 /// Use set_evaluator(NuclearSiteEvaluator{}) on the coupling.
-class NuclearSiteEvaluator final : public QmEvaluator,
-                                   public EmbeddingEvaluator {
+class NuclearSiteEvaluator final : public QmEvaluator, public EmbeddingEvaluator
+{
   public:
     /// @brief Identify this engine in coupling diagnostics.
     /// @return Engine label.
-    std::string qm_evaluator_name() const override {
-        return "NuclearSiteEvaluator";
-    }
+    std::string qm_evaluator_name() const override { return "NuclearSiteEvaluator"; }
     /// @brief Access the embedding capability.
     /// @return This engine.
     EmbeddingEvaluator* as_embedding() override { return this; }
@@ -31,9 +30,7 @@ class NuclearSiteEvaluator final : public QmEvaluator,
     std::vector<EmbeddingSite>& embedding_sites(std::size_t capacity) override;
     /// @brief Read the last site reactions.
     /// @return Forces in site order [eV/Å].
-    const std::vector<EmbeddingForce>& embedding_site_forces() const override {
-        return forces_;
-    }
+    const std::vector<EmbeddingForce>& embedding_site_forces() const override { return forces_; }
     /// @brief Require exclusion of site self-energy.
     /// @param enabled Must be false for this cross-only engine.
     void set_site_self_energy(bool enabled) override;

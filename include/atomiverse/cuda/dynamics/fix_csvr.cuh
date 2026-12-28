@@ -15,9 +15,12 @@
 #include <string>
 #include <vector>
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV
+{
+namespace cuda
+{
+namespace md
+{
 
 /// @brief CUDA sibling of `cpu::md::FixCSVR`: same law, same group and bias
 ///        semantics, same per-step random stream (`core/csvr.h`), so a CPU
@@ -34,7 +37,8 @@ namespace md {
 ///
 /// `N_f` is fixed at `build()`: the whole system's `n_dof_global`, or for a
 /// type group `3 N_g − 3 − Σ_{t∈g} n_constraints_by_type[t]`. Single GPU.
-class FixCSVR : public cuda::Thermostat, public cuda::TimestepConsumer {
+class FixCSVR : public cuda::Thermostat, public cuda::TimestepConsumer
+{
   public:
     /// @brief Whole-system thermostat, no bias.
     /// @param T_start Target / ramp-start temperature [K].
@@ -47,8 +51,8 @@ class FixCSVR : public cuda::Thermostat, public cuda::TimestepConsumer {
     /// @param bias  Velocity bias removed before measuring/rescaling.
     /// @throws std::invalid_argument for a negative type or a non-finite /
     ///         non-positive T_start, tau or dt.
-    FixCSVR(double T_start, double tau, double dt, std::uint32_t seed,
-            std::vector<int> types, ATV::md::TemperatureBias bias);
+    FixCSVR(double T_start, double tau, double dt, std::uint32_t seed, std::vector<int> types,
+            ATV::md::TemperatureBias bias);
     ~FixCSVR() override;
     FixCSVR(FixCSVR&&) noexcept;
     FixCSVR& operator=(FixCSVR&&) noexcept;
@@ -59,13 +63,15 @@ class FixCSVR : public cuda::Thermostat, public cuda::TimestepConsumer {
     void set_timestep(double dt_fs) override;
 
     /// @brief Ramp end temperature [K] over the span of `set_run_span`.
-    FixCSVR& set_T_stop(double T_stop) {
+    FixCSVR& set_T_stop(double T_stop)
+    {
         T_stop_ = T_stop;
         ++epoch_;
         return *this;
     }
     /// @brief Ramp run span `[nfirst, nlast]` (MD step indices).
-    FixCSVR& set_run_span(std::int64_t nfirst, std::int64_t nlast) {
+    FixCSVR& set_run_span(std::int64_t nfirst, std::int64_t nlast)
+    {
         nfirst_ = nfirst;
         nlast_ = nlast;
         ++epoch_;
@@ -76,7 +82,8 @@ class FixCSVR : public cuda::Thermostat, public cuda::TimestepConsumer {
     Role role() const override { return 0; }
     bool graph_capturable() const override { return true; }
     std::uint64_t graph_epoch() const override { return epoch_; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +100)};
     }
     void build(const BuildContext& ctx) override;

@@ -14,25 +14,22 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Every potential-energy accumulator a force evaluation adds to:
 ///        the total and its per-term shares. `ZeroEnergy` clears them and a
 ///        rRESPA step stores and sums them per level.
 inline constexpr const MetaKey<double>* kEnergyAccumulators[] = {
-    &kEnergy,
-    &kEnergyPair,
-    &kEnergyBond,
-    &kEnergyAngle,
-    &kEnergyDihedral,
-    &kEnergyImproper,
-    &kEnergyChargingWork,
-    &kEnergyElectronic};
+    &kEnergy,         &kEnergyPair,     &kEnergyBond,         &kEnergyAngle,
+    &kEnergyDihedral, &kEnergyImproper, &kEnergyChargingWork, &kEnergyElectronic};
 
 /// @brief Zero all owned-row forces. Phase-agnostic — driver binds to its
 /// own phase. Ghost rows are zeroed by `CommBrick` when it (re)populates them.
-class ZeroForces : public cpu::Component {
+class ZeroForces : public cpu::Component
+{
   public:
     /// @brief rRESPA: clears on every level.
     bool supports_respa() const override { return true; }
@@ -45,7 +42,8 @@ class ZeroForces : public cpu::Component {
 
 /// @brief Zero potential energy (total + per-term decomposition).
 /// Phase-agnostic — driver binds to its own phase.
-class ZeroEnergy : public cpu::Component {
+class ZeroEnergy : public cpu::Component
+{
   public:
     /// @brief rRESPA: clears on every level.
     bool supports_respa() const override { return true; }
@@ -60,7 +58,8 @@ class ZeroEnergy : public cpu::Component {
 ///
 /// Stress accumulation by force kernels (LJ pair virial, future bonded
 /// virials) requires a clean baseline at the start of each step.
-class ZeroStress : public cpu::Component {
+class ZeroStress : public cpu::Component
+{
   public:
     /// @brief rRESPA: clears on every level.
     bool supports_respa() const override { return true; }
@@ -72,7 +71,8 @@ class ZeroStress : public cpu::Component {
 };
 
 /// @brief Zero kinetic energy. Phase-agnostic — driver binds to its own phase.
-class ZeroKinetic : public cpu::Component {
+class ZeroKinetic : public cpu::Component
+{
   public:
     bool supports_input_changes(InputChange) const override { return true; }
     bool trial_invariant() const override { return true; }

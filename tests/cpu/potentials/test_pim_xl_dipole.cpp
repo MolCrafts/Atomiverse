@@ -16,11 +16,13 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// Two-site ± toy of the pim-induced-dipole-bulk regression: q=+1 α=1.0 at
 /// the origin, q=−1 α=1.5 at (r,0,0), L=50 (min-image ≡ free space).
-cpu::Frame ion_pair(double r) {
+cpu::Frame ion_pair(double r)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
@@ -42,8 +44,10 @@ cpu::Frame ion_pair(double r) {
     return f;
 }
 
-void zero_forces(cpu::Frame& f) {
-    for (int i = 0; i < f.nlocal(); ++i) {
+void zero_forces(cpu::Frame& f)
+{
+    for (int i = 0; i < f.nlocal(); ++i)
+    {
         f.span(kAtom_fx)[i] = 0;
         f.span(kAtom_fy)[i] = 0;
         f.span(kAtom_fz)[i] = 0;
@@ -55,31 +59,33 @@ const std::vector<double> kAlpha{0.0, 1.0, 1.5};
 
 } // namespace
 
-TEST(PimXlDipole, ConstructorRejectsBadXlOrder) {
-    EXPECT_THROW(cpu::PimXlDipole(20.0, kAlpha, 0.39, /*xl_order=*/2),
-                 std::invalid_argument);
-    EXPECT_THROW(cpu::PimXlDipole(20.0, kAlpha, 0.39, /*xl_order=*/10),
-                 std::invalid_argument);
+TEST(PimXlDipole, ConstructorRejectsBadXlOrder)
+{
+    EXPECT_THROW(cpu::PimXlDipole(20.0, kAlpha, 0.39, /*xl_order=*/2), std::invalid_argument);
+    EXPECT_THROW(cpu::PimXlDipole(20.0, kAlpha, 0.39, /*xl_order=*/10), std::invalid_argument);
 }
 
-TEST(PimXlDipole, ConstructorRejectsBadPimParameters) {
+TEST(PimXlDipole, ConstructorRejectsBadPimParameters)
+{
     EXPECT_THROW(cpu::PimXlDipole(-1.0, kAlpha), std::invalid_argument);
     EXPECT_THROW(cpu::PimXlDipole(20.0, {0.0, -1.0}), std::invalid_argument);
 }
 
-TEST(PimXlDipole, NameIsPimXlDipole) {
+TEST(PimXlDipole, NameIsPimXlDipole)
+{
     cpu::PimXlDipole xl(20.0, kAlpha, 0.39, /*xl_order=*/7);
     EXPECT_EQ(xl.name(), "pim_xl_dipole");
 }
 
-TEST(PimXlDipole, PropagatorHasConstructedOrder) {
+TEST(PimXlDipole, PropagatorHasConstructedOrder)
+{
     cpu::PimXlDipole xl(20.0, kAlpha, 0.39, /*xl_order=*/7);
     EXPECT_EQ(xl.propagator().order(), 7);
-    EXPECT_DOUBLE_EQ(xl.propagator().kappa(),
-                     cpu::electronic::XlBomd(7).kappa());
+    EXPECT_DOUBLE_EQ(xl.propagator().kappa(), cpu::electronic::XlBomd(7).kappa());
 }
 
-TEST(PimXlDipole, LaunchColdMatchesPimInducedDipole) {
+TEST(PimXlDipole, LaunchColdMatchesPimInducedDipole)
+{
     auto fa = ion_pair(3.0);
     auto fb = ion_pair(3.0);
     cpu::Context ctx;
@@ -99,14 +105,16 @@ TEST(PimXlDipole, LaunchColdMatchesPimInducedDipole) {
     ASSERT_EQ(xl.last_mu().size(), pim.last_mu().size());
     for (std::size_t k = 0; k < pim.last_mu().size(); ++k)
         EXPECT_DOUBLE_EQ(xl.last_mu()[k], pim.last_mu()[k]);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         EXPECT_DOUBLE_EQ(fb.span(kAtom_fx)[i], fa.span(kAtom_fx)[i]);
         EXPECT_DOUBLE_EQ(fb.span(kAtom_fy)[i], fa.span(kAtom_fy)[i]);
         EXPECT_DOUBLE_EQ(fb.span(kAtom_fz)[i], fa.span(kAtom_fz)[i]);
     }
 }
 
-TEST(PimXlDipole, LaunchWarmStartConvergesFasterAtFixedGeometry) {
+TEST(PimXlDipole, LaunchWarmStartConvergesFasterAtFixedGeometry)
+{
     auto f = ion_pair(3.0);
     cpu::Context ctx;
     cpu::PimXlDipole xl(20.0, kAlpha, 0.39, 5, 1e-12, 200);
@@ -127,7 +135,8 @@ TEST(PimXlDipole, LaunchWarmStartConvergesFasterAtFixedGeometry) {
     EXPECT_LT(xl.last_aux_error(), 1e-10);
 }
 
-TEST(PimXlDipole, LaunchColdRestartsOnAtomCountChange) {
+TEST(PimXlDipole, LaunchColdRestartsOnAtomCountChange)
+{
     auto f2 = ion_pair(3.0);
     cpu::Context ctx;
     cpu::PimXlDipole xl(20.0, kAlpha, 0.39, 5, 1e-12, 200);
@@ -141,7 +150,8 @@ TEST(PimXlDipole, LaunchColdRestartsOnAtomCountChange) {
     const double gx[3] = {0.0, 3.0, 6.0};
     const double gq[3] = {1.0, -1.0, 1.0};
     const int gt[3] = {1, 2, 1};
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         g.span(kAtom_x)[i] = gx[i];
         g.span(kAtom_y)[i] = 0;
         g.span(kAtom_z)[i] = 0;
@@ -159,7 +169,8 @@ TEST(PimXlDipole, LaunchColdRestartsOnAtomCountChange) {
     EXPECT_EQ(xl.last_mu().size(), 9u);
 }
 
-TEST(PimXlDipole, ResetDropsAuxHistory) {
+TEST(PimXlDipole, ResetDropsAuxHistory)
+{
     auto f = ion_pair(3.0);
     cpu::Context ctx;
     cpu::PimXlDipole xl(20.0, kAlpha, 0.39, 5, 1e-12, 200);
@@ -177,7 +188,8 @@ TEST(PimXlDipole, ResetDropsAuxHistory) {
     EXPECT_TRUE(xl.last_pol_converged());
 }
 
-TEST(PimXlDipole, LaunchDuringForceInitializationPreservesAuxHistory) {
+TEST(PimXlDipole, LaunchDuringForceInitializationPreservesAuxHistory)
+{
     auto frame = ion_pair(3.0);
     cpu::Context context;
     cpu::PimXlDipole xl(20.0, kAlpha, 0.39, 5, 1e-12, 200);
@@ -205,7 +217,8 @@ TEST(PimXlDipole, LaunchDuringForceInitializationPreservesAuxHistory) {
     EXPECT_NE(xl.propagator().aux()(0, 0), before(0, 0));
 }
 
-TEST(PimXlDipole, LaunchDuringTrialEvaluationPreservesAuxHistory) {
+TEST(PimXlDipole, LaunchDuringTrialEvaluationPreservesAuxHistory)
+{
     auto frame = ion_pair(3.0);
     cpu::Context context;
     cpu::PimXlDipole xl(20.0, kAlpha, 0.39, 5, 1e-12, 200);

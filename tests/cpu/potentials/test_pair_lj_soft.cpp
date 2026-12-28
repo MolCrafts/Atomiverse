@@ -22,9 +22,11 @@ using namespace ATV;
 
 namespace pot_test = atv_test::potentials;
 
-namespace {
+namespace
+{
 
-cpu::Frame dimer(double r) {
+cpu::Frame dimer(double r)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
@@ -40,7 +42,8 @@ cpu::Frame dimer(double r) {
     return f;
 }
 
-cpu::md::PairList half_list() {
+cpu::md::PairList half_list()
+{
     cpu::md::PairList pairs;
     pairs.inum = 1;
     pairs.ilist = {0};
@@ -52,19 +55,20 @@ cpu::md::PairList half_list() {
     return pairs;
 }
 
-void zero_ef(cpu::Frame& f) {
+void zero_ef(cpu::Frame& f)
+{
     f.meta.get(kEnergy) = 0;
     f.meta.get(kEnergyPair) = 0;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
     }
 }
 
-double soft_energy_closed(double eps, double sigma, double rc, double r,
-                          double lam, double alpha, double p) {
+double soft_energy_closed(double eps, double sigma, double rc, double r, double lam, double alpha, double p)
+{
     const double sigma6 = std::pow(sigma, 6);
-    const double r_lam = std::pow(
-        alpha * sigma6 * std::pow(1.0 - lam, p) + std::pow(r, 6), 1.0 / 6.0);
+    const double r_lam = std::pow(alpha * sigma6 * std::pow(1.0 - lam, p) + std::pow(r, 6), 1.0 / 6.0);
     const double sr = sigma / r_lam;
     const double sr6 = std::pow(sr, 6);
     const double sr12 = sr6 * sr6;
@@ -76,7 +80,8 @@ double soft_energy_closed(double eps, double sigma, double rc, double r,
 }
 
 /// Energy of the λ-dependent dimer of the TI tests at `lam`.
-double energy_at_lambda(double lam, cpu::Frame f, cpu::md::PairList& pairs) {
+double energy_at_lambda(double lam, cpu::Frame f, cpu::md::PairList& pairs)
+{
     f.meta.get(kEnergy) = 0;
     f.meta.get(kEnergyPair) = 0;
     for (int i = 0; i < 2; ++i)
@@ -93,22 +98,26 @@ double energy_at_lambda(double lam, cpu::Frame f, cpu::md::PairList& pairs) {
 
 } // namespace
 
-TEST(PairLJSoft, NameIsLjSoft) {
+TEST(PairLJSoft, NameIsLjSoft)
+{
     cpu::PairLJSoft soft(0.5, 3.0, 8.0);
     EXPECT_EQ(soft.name(), "lj/soft");
 }
 
-TEST(PairLJSoft, ConstructorDefaultsLambdaToOne) {
+TEST(PairLJSoft, ConstructorDefaultsLambdaToOne)
+{
     cpu::PairLJSoft soft(0.5, 3.0, 8.0);
     EXPECT_DOUBLE_EQ(soft.lambda, 1.0);
 }
 
-TEST(PairLJSoft, PairCutoffReturnsConstructorCutoff) {
+TEST(PairLJSoft, PairCutoffReturnsConstructorCutoff)
+{
     cpu::PairLJSoft soft(0.5, 3.0, 8.0);
     EXPECT_DOUBLE_EQ(soft.pair_cutoff(), 8.0);
 }
 
-TEST(PairLJSoft, LaunchAtLambdaOneMatchesPairLJCut) {
+TEST(PairLJSoft, LaunchAtLambdaOneMatchesPairLJCut)
+{
     const double eps = 0.5, sigma = 3.0, rc = 8.0, r = sigma;
     auto pairs = half_list();
 
@@ -136,7 +145,8 @@ TEST(PairLJSoft, LaunchAtLambdaOneMatchesPairLJCut) {
     EXPECT_NEAR(f_soft.span(kAtom_fx)[1], f_hard.span(kAtom_fx)[1], 1e-12);
 }
 
-TEST(PairLJSoft, LaunchGivesFiniteClosedFormEnergyNearContact) {
+TEST(PairLJSoft, LaunchGivesFiniteClosedFormEnergyNearContact)
+{
     const double eps = 0.5, sigma = 3.0, rc = 8.0;
     const double r = 1e-8, lam = 0.5, alpha = 0.5, p = 1.0;
     auto pairs = half_list();
@@ -157,7 +167,8 @@ TEST(PairLJSoft, LaunchGivesFiniteClosedFormEnergyNearContact) {
     EXPECT_NEAR(E, E_ref, 1e-10);
 }
 
-TEST(PairLJSoft, LaunchAtLambdaZeroGivesZeroEnergyAndForce) {
+TEST(PairLJSoft, LaunchAtLambdaZeroGivesZeroEnergyAndForce)
+{
     const double eps = 0.5, sigma = 3.0, rc = 8.0, r = 3.0;
     auto pairs = half_list();
     auto f = dimer(r);
@@ -176,7 +187,8 @@ TEST(PairLJSoft, LaunchAtLambdaZeroGivesZeroEnergyAndForce) {
     EXPECT_NEAR(f.span(kAtom_fx)[1], 0.0, 1e-14);
 }
 
-TEST(PairLJSoft, LaunchForceMatchesFiniteDifference) {
+TEST(PairLJSoft, LaunchForceMatchesFiniteDifference)
+{
     const double eps = 0.5, sigma = 3.0, rc = 8.0;
     const double r0 = sigma, lam = 0.5, alpha = 0.5, p = 1.0;
     const double h = 1e-5;
@@ -216,7 +228,8 @@ TEST(PairLJSoft, LaunchForceMatchesFiniteDifference) {
 
 // ── ∂U/∂λ (fixed-geometry Kirkwood TI) ──────────────────────────────────
 
-TEST(PairLJSoft, DUDlambdaMatchesFiniteDifference) {
+TEST(PairLJSoft, DUDlambdaMatchesFiniteDifference)
+{
     auto pairs = half_list();
     auto f = dimer(3.0);
     f.meta.get(kEnergy) = 0;
@@ -233,20 +246,21 @@ TEST(PairLJSoft, DUDlambdaMatchesFiniteDifference) {
     soft.destroy({ctx, f});
 
     const double h = 1e-6;
-    const double fd = (energy_at_lambda(0.5 + h, dimer(3.0), pairs)
-                       - energy_at_lambda(0.5 - h, dimer(3.0), pairs))
-                      / (2.0 * h);
+    const double fd =
+        (energy_at_lambda(0.5 + h, dimer(3.0), pairs) - energy_at_lambda(0.5 - h, dimer(3.0), pairs)) / (2.0 * h);
     EXPECT_NEAR(dU, fd, 1e-6 * std::max(1.0, std::fabs(fd)));
 }
 
-TEST(PairLJSoft, DUDlambdaIntegratesToEnergyDifference) {
+TEST(PairLJSoft, DUDlambdaIntegratesToEnergyDifference)
+{
     auto pairs = half_list();
     const double U0 = energy_at_lambda(0.0, dimer(3.0), pairs);
     const double U1 = energy_at_lambda(1.0, dimer(3.0), pairs);
     // Composite trapezoid with dense λ grid (Beutler ∂U/∂λ is smooth on (0,1]).
     const int N = 400;
     double integral = 0;
-    for (int i = 0; i <= N; ++i) {
+    for (int i = 0; i <= N; ++i)
+    {
         const double lam = static_cast<double>(i) / N;
         auto f = dimer(3.0);
         f.meta.get(kEnergy) = 0;
@@ -267,7 +281,7 @@ TEST(PairLJSoft, DUDlambdaIntegratesToEnergyDifference) {
     EXPECT_NEAR(integral, U1 - U0, 1e-5);
 }
 
-TEST(PairLJSoft, LaunchAppliesForceAndStressRequestsIndependently) {
-    pot_test::expect_force_and_stress_requests_independent(
-        cpu::PairLJSoft{0.01, 1.0, pot_test::kVirialCutoff});
+TEST(PairLJSoft, LaunchAppliesForceAndStressRequestsIndependently)
+{
+    pot_test::expect_force_and_stress_requests_independent(cpu::PairLJSoft{0.01, 1.0, pot_test::kVirialCutoff});
 }

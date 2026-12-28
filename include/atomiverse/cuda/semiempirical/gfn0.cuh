@@ -3,11 +3,13 @@
 #include "atomiverse/cuda/component/semiempirical.cuh"
 #include <memory>
 
-namespace ATV::cuda::semiempirical {
+namespace ATV::cuda::semiempirical
+{
 /// @brief Closed-shell molecular GFN0-xTB for H/C/N/O.
 /// Publishes energy and requested analytic forces in the run units and replaces
 /// the Frame charges with Hamiltonian EEQ charges, including on energy-only calls.
-class GFN0 final : public Semiempirical {
+class GFN0 final : public Semiempirical
+{
   public:
     /// @brief Construct a non-iterative GFN0 evaluator.
     /// @param charge Net molecular charge [e].

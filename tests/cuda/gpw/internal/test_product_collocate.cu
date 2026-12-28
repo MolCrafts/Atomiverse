@@ -26,21 +26,23 @@ using ATV::cuda::gpw::internal::collocate_products;
 using ATV::cuda::gpw::internal::CollocateGridDesc;
 using ATV::cuda::gpw::internal::DeviceProduct;
 
-namespace {
+namespace
+{
 
-void check_cuda(cudaError_t e, const char* what) {
-    ASSERT_EQ(e, cudaSuccess) << what << ": " << cudaGetErrorString(e);
-}
+void check_cuda(cudaError_t e, const char* what) { ASSERT_EQ(e, cudaSuccess) << what << ": " << cudaGetErrorString(e); }
 
-void* dmalloc(size_t bytes) {
+void* dmalloc(size_t bytes)
+{
     void* p = nullptr;
     EXPECT_EQ(cudaMalloc(&p, bytes), cudaSuccess);
     return p;
 }
 
-UniformGrid cubic_grid(int n, double L) {
+UniformGrid cubic_grid(int n, double L)
+{
     UniformGrid g;
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         g.n[d] = n;
         g.L[d] = L;
         g.origin[d] = 0.0;
@@ -48,9 +50,11 @@ UniformGrid cubic_grid(int n, double L) {
     return g;
 }
 
-CollocateGridDesc to_desc(const UniformGrid& g) {
+CollocateGridDesc to_desc(const UniformGrid& g)
+{
     CollocateGridDesc d;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         d.n[i] = g.n[i];
         d.L[i] = g.L[i];
         d.origin[i] = g.origin[i];
@@ -58,11 +62,13 @@ CollocateGridDesc to_desc(const UniformGrid& g) {
     return d;
 }
 
-DeviceProduct make_ss(double p, const double pc[3], double weight) {
+DeviceProduct make_ss(double p, const double pc[3], double weight)
+{
     DeviceProduct q;
     q.p = p;
     q.weight = weight;
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         q.pc[d] = pc[d];
         q.ra[d] = pc[d];
         q.rb[d] = pc[d];
@@ -72,11 +78,13 @@ DeviceProduct make_ss(double p, const double pc[3], double weight) {
     return q;
 }
 
-GridProduct to_grid_product(const DeviceProduct& q) {
+GridProduct to_grid_product(const DeviceProduct& q)
+{
     GridProduct g;
     g.p = q.p;
     g.k = 1.0; // weight already carries k · P · coeffs
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         g.pc[d] = q.pc[d];
         g.ra[d] = q.ra[d];
         g.rb[d] = q.rb[d];
@@ -89,14 +97,16 @@ GridProduct to_grid_product(const DeviceProduct& q) {
 /// Host continuous product shape — raw displacements (no PBC). Equal to the
 /// device shape for interior centres; also used to prove the edge under-count
 /// vs collint/device min-image.
-double host_product_shape(const DeviceProduct& q, const double r[3]) {
+double host_product_shape(const DeviceProduct& q, const double r[3])
+{
     if (q.weight == 0.0)
         return 0.0;
     const double dx = r[0] - q.pc[0];
     const double dy = r[1] - q.pc[1];
     const double dz = r[2] - q.pc[2];
     double v = q.weight * std::exp(-q.p * (dx * dx + dy * dy + dz * dz));
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         double da = r[d] - q.ra[d];
         double db = r[d] - q.rb[d];
         for (int i = 0; i < q.la[d]; ++i)
@@ -107,11 +117,12 @@ double host_product_shape(const DeviceProduct& q, const double r[3]) {
     return v;
 }
 
-std::vector<double> host_collocate(const UniformGrid& grid,
-                                   const std::vector<DeviceProduct>& prods) {
+std::vector<double> host_collocate(const UniformGrid& grid, const std::vector<DeviceProduct>& prods)
+{
     const long ng = grid.npts();
     std::vector<double> rho(static_cast<std::size_t>(ng), 0.0);
-    for (long i = 0; i < ng; ++i) {
+    for (long i = 0; i < ng; ++i)
+    {
         double r[3];
         grid.point(i, r);
         for (const auto& q : prods)
@@ -120,12 +131,12 @@ std::vector<double> host_collocate(const UniformGrid& grid,
     return rho;
 }
 
-std::vector<double> cpu_collint(const UniformGrid& grid,
-                                const std::vector<DeviceProduct>& prods,
-                                double eps = 1e-14) {
+std::vector<double> cpu_collint(const UniformGrid& grid, const std::vector<DeviceProduct>& prods, double eps = 1e-14)
+{
     const long ng = grid.npts();
     std::vector<double> rho(static_cast<std::size_t>(ng), 0.0);
-    for (const auto& q : prods) {
+    for (const auto& q : prods)
+    {
         GridProduct gp = to_grid_product(q);
         const double mag = std::abs(q.weight);
         collint_collocate_product(grid, gp, q.weight, mag, eps, rho.data());
@@ -133,36 +144,30 @@ std::vector<double> cpu_collint(const UniformGrid& grid,
     return rho;
 }
 
-std::vector<double> run_device(const UniformGrid& grid,
-                               const std::vector<DeviceProduct>& prods) {
+std::vector<double> run_device(const UniformGrid& grid, const std::vector<DeviceProduct>& prods)
+{
     const long ng = grid.npts();
     const int nprod = static_cast<int>(prods.size());
-    auto* d_prods = static_cast<DeviceProduct*>(
-        dmalloc(static_cast<size_t>(nprod) * sizeof(DeviceProduct)));
-    auto* d_rho =
-        static_cast<double*>(dmalloc(static_cast<size_t>(ng) * sizeof(double)));
-    check_cuda(cudaMemcpy(d_prods, prods.data(),
-                          static_cast<size_t>(nprod) * sizeof(DeviceProduct),
-                          cudaMemcpyHostToDevice),
-               "H2D prods");
-    check_cuda(cudaMemset(d_rho, 0, static_cast<size_t>(ng) * sizeof(double)),
-               "zero rho");
+    auto* d_prods = static_cast<DeviceProduct*>(dmalloc(static_cast<size_t>(nprod) * sizeof(DeviceProduct)));
+    auto* d_rho = static_cast<double*>(dmalloc(static_cast<size_t>(ng) * sizeof(double)));
+    check_cuda(
+        cudaMemcpy(d_prods, prods.data(), static_cast<size_t>(nprod) * sizeof(DeviceProduct), cudaMemcpyHostToDevice),
+        "H2D prods");
+    check_cuda(cudaMemset(d_rho, 0, static_cast<size_t>(ng) * sizeof(double)), "zero rho");
 
     collocate_products(to_desc(grid), d_prods, nprod, d_rho);
     check_cuda(cudaDeviceSynchronize(), "sync collocate");
 
     std::vector<double> rho(static_cast<std::size_t>(ng));
-    check_cuda(cudaMemcpy(rho.data(), d_rho,
-                          static_cast<size_t>(ng) * sizeof(double),
-                          cudaMemcpyDeviceToHost),
+    check_cuda(cudaMemcpy(rho.data(), d_rho, static_cast<size_t>(ng) * sizeof(double), cudaMemcpyDeviceToHost),
                "D2H rho");
     cudaFree(d_prods);
     cudaFree(d_rho);
     return rho;
 }
 
-double max_abs_diff(const std::vector<double>& a,
-                    const std::vector<double>& b) {
+double max_abs_diff(const std::vector<double>& a, const std::vector<double>& b)
+{
     EXPECT_EQ(a.size(), b.size());
     double m = 0.0;
     for (std::size_t i = 0; i < a.size(); ++i)
@@ -170,7 +175,8 @@ double max_abs_diff(const std::vector<double>& a,
     return m;
 }
 
-double max_abs(const std::vector<double>& a) {
+double max_abs(const std::vector<double>& a)
+{
     double m = 0.0;
     for (double v : a)
         m = std::max(m, std::abs(v));
@@ -180,7 +186,8 @@ double max_abs(const std::vector<double>& a) {
 } // namespace
 
 // ── s–s product: device matches continuous host (PBC) + CPU collint ───────
-TEST(ProductCollocate, CollocateProductsMatchesContinuousShapeAndCollintForSS) {
+TEST(ProductCollocate, CollocateProductsMatchesContinuousShapeAndCollintForSS)
+{
     // Small Γ grid; tight Gaussian so collint support covers significant mass.
     // Center well inside the cell ⇒ min-image ≡ raw displacement.
     UniformGrid grid = cubic_grid(16, 8.0);
@@ -201,12 +208,12 @@ TEST(ProductCollocate, CollocateProductsMatchesContinuousShapeAndCollintForSS) {
     const double max_c = max_abs_diff(rho_dev, rho_cpu);
     // Absolute floor + relative: collint window truncation vs full formula.
     const double tol = 1e-10 * peak + 1e-14;
-    EXPECT_LE(max_c, tol) << "device vs collint max|Δρ|=" << max_c
-                          << " peak=" << peak << " tol=" << tol;
+    EXPECT_LE(max_c, tol) << "device vs collint max|Δρ|=" << max_c << " peak=" << peak << " tol=" << tol;
 }
 
 // ── Multi-center s–s products (water-like) ────────────────────────────────
-TEST(ProductCollocate, CollocateProductsMatchesCollintForSeveralSSProducts) {
+TEST(ProductCollocate, CollocateProductsMatchesCollintForSeveralSSProducts)
+{
     UniformGrid grid = cubic_grid(20, 10.0);
     std::vector<DeviceProduct> prods;
     {
@@ -232,13 +239,14 @@ TEST(ProductCollocate, CollocateProductsMatchesCollintForSeveralSSProducts) {
 }
 
 // ── p-type monom (la_z=1): collint cab→cxyz path ──────────────────────────
-TEST(ProductCollocate,
-     CollocateProductsMatchesContinuousShapeAndCollintForPType) {
+TEST(ProductCollocate, CollocateProductsMatchesContinuousShapeAndCollintForPType)
+{
     UniformGrid grid = cubic_grid(16, 8.0);
     DeviceProduct q;
     q.p = 2.0;
     q.weight = 0.9;
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         q.pc[d] = 4.0;
         q.ra[d] = 4.0;
         q.rb[d] = 4.0;
@@ -272,33 +280,29 @@ TEST(ProductCollocate,
 
 // ── ∫ρ device reduction vs host Kahan (energy-class) ──────────────────────
 // The density is laid down with the single-product wrapper `collocate_product`.
-TEST(ProductCollocate, CollocateIntegrateRhoMatchesHostKahanSum) {
+TEST(ProductCollocate, CollocateIntegrateRhoMatchesHostKahanSum)
+{
     UniformGrid grid = cubic_grid(18, 9.0);
     const double pc[3] = {4.5, 4.5, 4.5};
     std::vector<DeviceProduct> prods = {make_ss(1.5, pc, 1.0)};
 
     const long ng = grid.npts();
     auto* d_prods = static_cast<DeviceProduct*>(dmalloc(sizeof(DeviceProduct)));
-    auto* d_rho =
-        static_cast<double*>(dmalloc(static_cast<size_t>(ng) * sizeof(double)));
+    auto* d_rho = static_cast<double*>(dmalloc(static_cast<size_t>(ng) * sizeof(double)));
     auto* d_sum = static_cast<double*>(dmalloc(sizeof(double)));
-    check_cuda(cudaMemcpy(d_prods, prods.data(), sizeof(DeviceProduct),
-                          cudaMemcpyHostToDevice),
-               "H2D");
-    check_cuda(cudaMemset(d_rho, 0, static_cast<size_t>(ng) * sizeof(double)),
-               "zero");
+    check_cuda(cudaMemcpy(d_prods, prods.data(), sizeof(DeviceProduct), cudaMemcpyHostToDevice), "H2D");
+    check_cuda(cudaMemset(d_rho, 0, static_cast<size_t>(ng) * sizeof(double)), "zero");
     collocate_product(to_desc(grid), d_prods, d_rho);
     collocate_integrate_rho(d_rho, ng, grid.weight(), d_sum);
     check_cuda(cudaDeviceSynchronize(), "sync");
 
     double sum_dev = 0.0;
-    check_cuda(
-        cudaMemcpy(&sum_dev, d_sum, sizeof(double), cudaMemcpyDeviceToHost),
-        "D2H sum");
+    check_cuda(cudaMemcpy(&sum_dev, d_sum, sizeof(double), cudaMemcpyDeviceToHost), "D2H sum");
 
     const auto rho_host = host_collocate(grid, prods);
     double sum = 0.0, c = 0.0;
-    for (double v : rho_host) {
+    for (double v : rho_host)
+    {
         const double y = v - c;
         const double t = sum + y;
         c = (t - sum) - y;
@@ -317,7 +321,8 @@ TEST(ProductCollocate, CollocateIntegrateRhoMatchesHostKahanSum) {
 // ── Edge-centered s–s: PBC min-image vs collint (product-collocate-pbc) ───
 // Without wrap, charge on the far face is lost (~half for a tight Gaussian
 // near a face). With min-image, device matches collint charge and ρ peak.
-TEST(ProductCollocate, CollocateProductsWrapsEdgeCenteredProductLikeCollint) {
+TEST(ProductCollocate, CollocateProductsWrapsEdgeCenteredProductLikeCollint)
+{
     UniformGrid grid = cubic_grid(24, 8.0);
     // Center near the x=0 face; Gaussian support crosses the PBC boundary.
     const double pc[3] = {0.15, 4.0, 4.0};
@@ -327,7 +332,8 @@ TEST(ProductCollocate, CollocateProductsWrapsEdgeCenteredProductLikeCollint) {
     const auto rho_cpu = cpu_collint(grid, prods, /*eps=*/1e-16);
 
     double sum_dev = 0.0, sum_cpu = 0.0;
-    for (std::size_t i = 0; i < rho_dev.size(); ++i) {
+    for (std::size_t i = 0; i < rho_dev.size(); ++i)
+    {
         sum_dev += rho_dev[i];
         sum_cpu += rho_cpu[i];
     }
@@ -349,19 +355,18 @@ TEST(ProductCollocate, CollocateProductsWrapsEdgeCenteredProductLikeCollint) {
         sum_nowrap += v;
     sum_nowrap *= grid.weight();
     EXPECT_LT(sum_nowrap, 0.85 * sum_cpu)
-        << "sanity: no-wrap charge should miss boundary mass; nowrap="
-        << sum_nowrap << " collint=" << sum_cpu;
+        << "sanity: no-wrap charge should miss boundary mass; nowrap=" << sum_nowrap << " collint=" << sum_cpu;
 
     const double peak = max_abs(rho_cpu);
     ASSERT_GT(peak, 1e-6);
     const double max_c = max_abs_diff(rho_dev, rho_cpu);
     const double tol = 1e-8 * peak + 1e-12;
-    EXPECT_LE(max_c, tol) << "edge PBC max|Δρ|=" << max_c << " peak=" << peak
-                          << " tol=" << tol;
+    EXPECT_LE(max_c, tol) << "edge PBC max|Δρ|=" << max_c << " peak=" << peak << " tol=" << tol;
 }
 
 // ── Zero weight is a no-op ────────────────────────────────────────────────
-TEST(ProductCollocate, CollocateProductsLeavesDensityZeroForZeroWeight) {
+TEST(ProductCollocate, CollocateProductsLeavesDensityZeroForZeroWeight)
+{
     UniformGrid grid = cubic_grid(8, 6.0);
     const double pc[3] = {3.0, 3.0, 3.0};
     DeviceProduct q = make_ss(1.0, pc, 0.0);
@@ -373,14 +378,12 @@ TEST(ProductCollocate, CollocateProductsLeavesDensityZeroForZeroWeight) {
 }
 
 // ── Empty product list launches nothing ───────────────────────────────────
-TEST(ProductCollocate, CollocateProductsAcceptsEmptyProductList) {
+TEST(ProductCollocate, CollocateProductsAcceptsEmptyProductList)
+{
     UniformGrid grid = cubic_grid(8, 6.0);
     // nprod = 0 must not touch buffer.
-    auto* d_rho = static_cast<double*>(
-        dmalloc(static_cast<size_t>(grid.npts()) * sizeof(double)));
-    check_cuda(cudaMemset(d_rho, 0xFF,
-                          static_cast<size_t>(grid.npts()) * sizeof(double)),
-               "poison");
+    auto* d_rho = static_cast<double*>(dmalloc(static_cast<size_t>(grid.npts()) * sizeof(double)));
+    check_cuda(cudaMemset(d_rho, 0xFF, static_cast<size_t>(grid.npts()) * sizeof(double)), "poison");
     collocate_products(to_desc(grid), nullptr, 0, d_rho);
     check_cuda(cudaDeviceSynchronize(), "sync empty");
     // Leave poisoned pattern (no write). Just ensure launch succeeds.

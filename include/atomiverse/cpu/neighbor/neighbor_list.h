@@ -51,9 +51,12 @@
 #include "atomiverse/cpu/neighbor/cell_list.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Neighbor list component -- builds and maintains spatial index.
 /// @tparam Strategy Spatial indexing strategy (CellList by default).
@@ -67,13 +70,12 @@ namespace md {
 /// when cadence permits. Defaults: `every=1`, `delay=0`, `check=true` (see the
 /// table above).
 template <typename Strategy = CellList>
-class NeighborList : public cpu::Component, public cpu::NeighborProvider {
+class NeighborList : public cpu::Component, public cpu::NeighborProvider
+{
   public:
     /// @brief Neighbor-list builds report under Neigh.
     /// @return `ProfileCategory::neigh`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::neigh;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::neigh; }
     Role role() const override { return role_bit(RoleFlag::FrameImmutable); }
 
     /// @param cutoff Interaction cutoff [Angstrom].
@@ -86,11 +88,10 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider {
     /// @param check Displacement-gated rebuild (default `true`). `false` skips
     ///        the skin displacement test, so the list rebuilds on every
     ///        `every`/`delay`-eligible step.
-    explicit NeighborList(double cutoff, double skin = -1.0, int every = 1,
-                          int delay = 0, bool check = true)
-        : strategy_(cutoff, skin), cutoff_(cutoff),
-          every_(every < 1 ? 1 : every), delay_(delay < 0 ? 0 : delay),
-          check_(check) {
+    explicit NeighborList(double cutoff, double skin = -1.0, int every = 1, int delay = 0, bool check = true)
+        : strategy_(cutoff, skin), cutoff_(cutoff), every_(every < 1 ? 1 : every), delay_(delay < 0 ? 0 : delay),
+          check_(check)
+    {
         skin_explicit_ = skin >= 0;
         pairs_.cutoff = cutoff;
         full_pairs_.cutoff = cutoff;
@@ -101,13 +102,13 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider {
     /// @param nfreq Sort at the first reneighbor after this many MD steps.
     /// @param binsize Bin edge [Å]; `≤ 0` → `0.5 * (cutoff + skin)`.
     /// @param enabled Master enable.
-    NeighborList& set_atom_sort(int nfreq, double binsize = 0.0,
-                                bool enabled = true) & {
+    NeighborList& set_atom_sort(int nfreq, double binsize = 0.0, bool enabled = true) &
+    {
         sort_state_.configure(nfreq, binsize, enabled);
         return *this;
     }
-    NeighborList set_atom_sort(int nfreq, double binsize = 0.0,
-                               bool enabled = true) && {
+    NeighborList set_atom_sort(int nfreq, double binsize = 0.0, bool enabled = true) &&
+    {
         set_atom_sort(nfreq, binsize, enabled);
         return std::move(*this);
     }
@@ -117,9 +118,7 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider {
 
     /// @brief Supply side of the neighbor contract — the driver
     /// infrastructure scan probes this typed accessor, not `name()`.
-    const cpu::NeighborProvider* as_neighbor_provider() const override {
-        return this;
-    }
+    const cpu::NeighborProvider* as_neighbor_provider() const override { return this; }
 
     /// @brief Mutable supply side, for a driver that configures the list.
     cpu::NeighborProvider* neighbor_provider() override { return this; }
@@ -133,28 +132,27 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider {
     /// @return Enumeration radius [Angstrom].
     AccReal supported_cutoff() const override { return cutoff_; }
 
-    void apply_default_skin(double skin) override {
+    void apply_default_skin(double skin) override
+    {
         if (!skin_explicit_)
             strategy_.set_skin(skin);
     }
 
-    AccReal neighbor_reach() const override {
-        return static_cast<AccReal>(cutoff_ + strategy_.skin());
-    }
+    AccReal neighbor_reach() const override { return static_cast<AccReal>(cutoff_ + strategy_.skin()); }
 
-    void activate(cpu::Context& rt) override {
+    void activate(cpu::Context& rt) override
+    {
         rt.md.atom_sort = &sort_state_;
         rt.md.pair_list = want_half_ ? &pairs_ : nullptr;
         rt.md.full_pair_list = want_full_ ? &full_pairs_ : nullptr;
     }
 
-    void configure_lists(bool half, bool full,
-                         bool ghost_rows = false) override {
+    void configure_lists(bool half, bool full, bool ghost_rows = false) override
+    {
         if (ghost_rows && !full)
-            throw std::invalid_argument(
-                "ghost neighbour rows require a full list");
-        if (half != want_half_ || full != want_full_
-            || ghost_rows != want_ghost_rows_) {
+            throw std::invalid_argument("ghost neighbour rows require a full list");
+        if (half != want_half_ || full != want_full_ || ghost_rows != want_ghost_rows_)
+        {
             want_half_ = half;
             want_full_ = full;
             want_ghost_rows_ = ghost_rows;
@@ -165,19 +163,16 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider {
     /// @brief Decide whether this step rebuilds the list. Increments `ago_`.
     ///        Sort cadence is stamped from `LaunchContext::step` at the
     ///        sort site, not from this call.
-    bool decide_reneighbor(cpu::Context& rt, cpu::Frame& frame,
-                           bool md_cadence) override {
+    bool decide_reneighbor(cpu::Context& rt, cpu::Frame& frame, bool md_cadence) override
+    {
         ++ago_;
         // `grid_stale()` is true on every NPT step (the cell matrix is
         // compared exactly). That must not bypass delay/check: a sub-skin
         // rescaling is absorbed by the Verlet list, and bin sizes are
         // refreshed inside `launch()` when a rebuild does happen.
-        if (lists_stale_ || frame.nlocal() != saved_owned_
-            || frame.n_total() != saved_active_
-            || strategy_.geometry_forces_rebuild(frame)
-            || (rt.md.dd
-                && (rt.md.dd->partition_dirty
-                    || rt.md.dd->halo_generation != last_halo_generation_)))
+        if (lists_stale_ || frame.nlocal() != saved_owned_ || frame.n_total() != saved_active_ ||
+            strategy_.geometry_forces_rebuild(frame) ||
+            (rt.md.dd && (rt.md.dd->partition_dirty || rt.md.dd->halo_generation != last_halo_generation_)))
             return true;
         // Minimization checks displacements on every step: every=1, delay=0,
         // check on.
@@ -194,13 +189,13 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider {
         for (int r = 0; r < 3; ++r)
             for (int c = 0; c < 3; ++c)
                 cell_now[3 * r + c] = frame.box.cell()(r, c);
-        const double limit = ATV::md::skin_trigger_sq(
-            saved_cell_.data(), cell_now, strategy_.skin());
+        const double limit = ATV::md::skin_trigger_sq(saved_cell_.data(), cell_now, strategy_.skin());
         if (limit < 0.0)
             return true;
         // Owners move continuously between rebuilds. Runtime wraps only before
         // exchange, never between checks.
-        for (int i = 0; i < saved_owned_; ++i) {
+        for (int i = 0; i < saved_owned_; ++i)
+        {
             const double dx = x[i] - saved_positions_[i][0];
             const double dy = y[i] - saved_positions_[i][1];
             const double dz = z[i] - saved_positions_[i][2];
@@ -213,7 +208,8 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider {
     /// @brief Drop the spatial sort permanently (see `NeighborProvider`).
     void forbid_row_reordering() override { sort_state_.enabled = false; }
 
-    void build(const cpu::BuildContext& ctx) override {
+    void build(const cpu::BuildContext& ctx) override
+    {
         reinit_strategy(ctx.runtime, ctx.frame);
         saved_positions_.reserve(ctx.frame.capacity());
         saved_owned_ = saved_active_ = -1;
@@ -226,7 +222,8 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider {
     // Runtime is the sole caller that decides whether this rebuild operation
     // runs. Initial build happens after exchange/sort/borders, just like every
     // later rebuild; lifecycle allocation never publishes a pre-halo CSR.
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         if (strategy_dd_ != ctx.runtime.md.dd)
             reinit_strategy(ctx.runtime, ctx.frame);
         const int n_active = ctx.frame.n_total();
@@ -245,12 +242,12 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider {
                 saved_cell_[3 * r + c] = ctx.frame.box.cell()(r, c);
         ago_ = 0;
         ++n_rebuilds_;
-        last_halo_generation_ =
-            ctx.runtime.md.dd ? ctx.runtime.md.dd->halo_generation : 0;
+        last_halo_generation_ = ctx.runtime.md.dd ? ctx.runtime.md.dd->halo_generation : 0;
         activate(ctx.runtime);
     }
 
-    void destroy(const cpu::DestroyContext& ctx) override {
+    void destroy(const cpu::DestroyContext& ctx) override
+    {
         if (ctx.runtime.md.pair_list == &pairs_)
             ctx.runtime.md.pair_list = nullptr;
         if (ctx.runtime.md.full_pair_list == &full_pairs_)
@@ -279,26 +276,27 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider {
 
     /// @brief Resident heap bytes: the CSR neighbor list + the spatial index.
     /// Classified under the "Neighbor" category by the driver memory summary.
-    std::size_t memory_bytes() const override {
-        return pairs_.bytes() + full_pairs_.bytes() + strategy_.bytes()
-               + saved_positions_.capacity() * sizeof(Vec3);
+    std::size_t memory_bytes() const override
+    {
+        return pairs_.bytes() + full_pairs_.bytes() + strategy_.bytes() + saved_positions_.capacity() * sizeof(Vec3);
     }
 
   private:
     /// Reuse one spatial index for the independently requested counting modes.
-    void refresh_(const cpu::Context&, cpu::Frame& f, int n_active) {
+    void refresh_(const cpu::Context&, cpu::Frame& f, int n_active)
+    {
         const int n_local = f.nlocal();
-        if (want_full_) {
-            const int n_rows =
-                n_local >= 0 && !want_ghost_rows_ ? n_local : n_active;
+        if (want_full_)
+        {
+            const int n_rows = n_local >= 0 && !want_ghost_rows_ ? n_local : n_active;
             strategy_.refresh_full(f, n_active, full_pairs_, n_rows);
             ++full_pairs_.version;
             full_pairs_.inum = n_local;
         }
-        if (want_half_) {
+        if (want_half_)
+        {
             if (want_full_)
-                strategy_.derive_half(f, n_active, full_pairs_, pairs_,
-                                      n_local);
+                strategy_.derive_half(f, n_active, full_pairs_, pairs_, n_local);
             else
                 strategy_.refresh_half(f, n_active, pairs_, n_local);
             pairs_.n_rows = n_active;
@@ -312,7 +310,8 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider {
     /// the current frame.box.  Called from `build()` (one-time setup)
     /// and from `launch()` whenever `frame.box` has drifted enough that
     /// the cell-grid sizing is stale.
-    void reinit_strategy(const cpu::Context& rt, cpu::Frame& f) {
+    void reinit_strategy(const cpu::Context& rt, cpu::Frame& f)
+    {
         // The strategy is sized and filtered by the VERLET reach, not the
         // bare cutoff: a list built to `cutoff` alone drops every pair in
         // the skin band and stops being reusable between rebuilds.
@@ -320,9 +319,12 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider {
         // driver applied, so this is exactly what the strategy derives.)
         const double cutoff_skin = cutoff_ + strategy_.skin();
         strategy_dd_ = rt.md.dd;
-        if (strategy_dd_) {
+        if (strategy_dd_)
+        {
             strategy_.init_extended(f, cutoff_skin, rt.md.dd, f.capacity());
-        } else {
+        }
+        else
+        {
             strategy_.init(f, cutoff_skin);
         }
     }

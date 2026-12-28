@@ -40,9 +40,12 @@
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/record/profile_report.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief CPU MD simulation driver.
 ///
@@ -96,7 +99,8 @@ namespace md {
 /// sim.build();
 /// sim.run(frame, 1000);
 /// @endcode
-class MD : public Driver<ATV::md::Phase> {
+class MD : public Driver<ATV::md::Phase>
+{
   public:
     /// @brief Flush the deferred component `destroy()` of a live continuable run.
     ~MD() { this->flush_live_(); }
@@ -110,7 +114,8 @@ class MD : public Driver<ATV::md::Phase> {
     /// @param n_steps Step budget.
     /// @return Number of iterations actually executed (may be below the
     ///         budget when a user criterion stops the loop).
-    BigInt run(cpu::Frame& frame, BigInt n_steps) {
+    BigInt run(cpu::Frame& frame, BigInt n_steps)
+    {
         if (n_steps < 0)
             throw std::invalid_argument("MD step budget must be nonnegative");
         setup_only_ = n_steps == 0;
@@ -129,7 +134,8 @@ class MD : public Driver<ATV::md::Phase> {
             for (const auto& op : slot.ops)
                 if (auto* bias = dynamic_cast<cpu::Bias*>(op.component))
                     ++bindings[bias];
-        for (auto [bias, count] : bindings) {
+        for (auto [bias, count] : bindings)
+        {
             if (n_steps > std::numeric_limits<BigInt>::max() / count)
                 throw std::overflow_error("MD bias launch budget overflow");
             bias->reserve_history(n_steps * count);
@@ -140,7 +146,8 @@ class MD : public Driver<ATV::md::Phase> {
         // steps.
         this->backend_->setup_output(this->step_counter_);
         BigInt iterations = 0;
-        for (BigInt s = 0; s < n_steps; ++s) {
+        for (BigInt s = 0; s < n_steps; ++s)
+        {
             this->mutable_outer_status().reset();
             // Flag the final step so cadence-gated end-of-step collectives
             // (mpi::Reduce under set_scalar_reduce_every > 1) always publish
@@ -163,16 +170,13 @@ class MD : public Driver<ATV::md::Phase> {
         return iterations;
     }
 
-    MD() {
+    MD()
+    {
         // Force/energy accumulators every force eval. Stress zeroing is
         // opt-in in install_defaults() (NVT does not need a stress tensor),
         // and Verlet nflag skips exchange on forward_comm steps.
-        this->on(ATV::md::Phase::pre_force)
-            .add(ZeroForces{}, -1000)
-            .add(ZeroEnergy{}, -999);
-        this->on(ATV::md::Phase::end_of_step)
-            .add(ZeroKinetic{}, -1000)
-            .add(KineticEnergy{}, -100);
+        this->on(ATV::md::Phase::pre_force).add(ZeroForces{}, -1000).add(ZeroEnergy{}, -999);
+        this->on(ATV::md::Phase::end_of_step).add(ZeroKinetic{}, -1000).add(KineticEnergy{}, -100);
     }
 
     // ─── MD-specific categorical setters ────────────────────────────
@@ -183,16 +187,16 @@ class MD : public Driver<ATV::md::Phase> {
     /// @brief Configure the time integrator.
     template <typename I>
         requires(!std::is_lvalue_reference_v<I>)
-    MD& set_integrator(I&& integ) {
-        this->set_singular_default_owned_(std::forward<I>(integ),
-                                          integrator_set_, "set_integrator");
+    MD& set_integrator(I&& integ)
+    {
+        this->set_singular_default_owned_(std::forward<I>(integ), integrator_set_, "set_integrator");
         return *this;
     }
 
     template <typename I>
-    MD& set_integrator_ref(I& integ) {
-        this->set_singular_default_ref_(integ, integrator_set_,
-                                        "set_integrator_ref");
+    MD& set_integrator_ref(I& integ)
+    {
+        this->set_singular_default_ref_(integ, integrator_set_, "set_integrator_ref");
         return *this;
     }
 
@@ -203,13 +207,15 @@ class MD : public Driver<ATV::md::Phase> {
     /// preserved.
     template <typename T>
         requires(!std::is_lvalue_reference_v<T>)
-    MD& set_thermostat(T&& t) {
+    MD& set_thermostat(T&& t)
+    {
         this->bind_defaults(std::forward<T>(t));
         return *this;
     }
 
     template <typename T>
-    MD& set_thermostat_ref(T& t) {
+    MD& set_thermostat_ref(T& t)
+    {
         this->bind_defaults_ref(t);
         return *this;
     }
@@ -220,7 +226,8 @@ class MD : public Driver<ATV::md::Phase> {
     /// @brief Add a barostat. Plural.
     template <typename Bs>
         requires(!std::is_lvalue_reference_v<Bs>)
-    MD& set_barostat(Bs&& b) {
+    MD& set_barostat(Bs&& b)
+    {
         this->bind_defaults(std::forward<Bs>(b));
         return *this;
     }
@@ -240,19 +247,21 @@ class MD : public Driver<ATV::md::Phase> {
     /// before.
     ///
     /// @param cfg NVT configuration (dt, T, tau, thermostat kind, seed, ramp).
-    MD& set_nvt(const NVT& cfg) {
+    MD& set_nvt(const NVT& cfg)
+    {
         this->set_integrator(VelocityVerlet{cfg.dt});
-        if (cfg.thermo == NVT::Thermostat::CSVR) {
+        if (cfg.thermo == NVT::Thermostat::CSVR)
+        {
             FixCSVR th{cfg.T, cfg.tau, cfg.dt, cfg.seed};
             if (cfg.has_ramp())
-                th.set_T_stop(cfg.T_stop)
-                    .set_run_span(cfg.ramp_first, cfg.ramp_last);
+                th.set_T_stop(cfg.T_stop).set_run_span(cfg.ramp_first, cfg.ramp_last);
             this->bind_defaults(std::move(th));
-        } else {
+        }
+        else
+        {
             NoseHoover th{cfg.T, cfg.tau, cfg.dt};
             if (cfg.has_ramp())
-                th.set_T_stop(cfg.T_stop)
-                    .set_run_span(cfg.ramp_first, cfg.ramp_last);
+                th.set_T_stop(cfg.T_stop).set_run_span(cfg.ramp_first, cfg.ramp_last);
             this->bind_defaults(std::move(th));
         }
         return *this;
@@ -266,10 +275,10 @@ class MD : public Driver<ATV::md::Phase> {
     /// (`ATV::md::respa_op_levels`).
     /// @param schedule Levels, loop counts and term levels; checked here.
     /// @return `*this`.
-    MD& set_respa(ATV::md::Respa schedule) {
+    MD& set_respa(ATV::md::Respa schedule)
+    {
         if (this->live_)
-            throw std::logic_error(
-                "run_style respa must be chosen before the first run()");
+            throw std::logic_error("run_style respa must be chosen before the first run()");
         schedule.check();
         respa_.emplace(std::move(schedule));
         return *this;
@@ -289,7 +298,8 @@ class MD : public Driver<ATV::md::Phase> {
     /// barostat is active — those integrate the global temperature/pressure
     /// every step. Set N to align with the thermo / recorder sampling stride so
     /// sampled steps see globally-reduced scalars.
-    MD& set_scalar_reduce_every(int every) {
+    MD& set_scalar_reduce_every(int every)
+    {
         scalar_reduce_every_ = every < 1 ? 1 : every;
         return *this;
     }
@@ -305,7 +315,8 @@ class MD : public Driver<ATV::md::Phase> {
     /// through. Without this, every new MD ⇒ new Backend ⇒ new DD ⇒
     /// `first_partition=true` re-scan that misinterprets the previous
     /// stage's stale frame tail as owned atoms.
-    void adopt_dd(std::unique_ptr<cpu::md::mpi::DomainDecomposition> dd) {
+    void adopt_dd(std::unique_ptr<cpu::md::mpi::DomainDecomposition> dd)
+    {
         using Base = ATV::Driver<ATV::md::Phase, cpu::device_tag>;
         if (!this->backend_)
             this->backend_ = std::make_unique<typename Base::BackendT>();
@@ -316,7 +327,8 @@ class MD : public Driver<ATV::md::Phase> {
     ///
     /// Call AFTER the last `run()` of this stage and BEFORE letting this
     /// MD destruct. Returns nullptr if no DD is owned.
-    std::unique_ptr<cpu::md::mpi::DomainDecomposition> release_dd() {
+    std::unique_ptr<cpu::md::mpi::DomainDecomposition> release_dd()
+    {
         if (!this->backend_)
             return nullptr;
         return this->backend_->release_dd();
@@ -329,34 +341,33 @@ class MD : public Driver<ATV::md::Phase> {
     /// while the profile records components (the CPU default);
     /// `enable_profiling(ProfileLevel::off)` silences it. Collective over the
     /// domain communicator; rendered on rank 0.
-    void emit_run_summary(std::string_view stage) override {
-        if (!this->backend_
-            || this->backend_->profile().level() < ProfileLevel::components)
+    void emit_run_summary(std::string_view stage) override
+    {
+        if (!this->backend_ || this->backend_->profile().level() < ProfileLevel::components)
             return;
         const cpu::Context& ctx = this->backend_->context();
-        cpu::emit_profile_table(
-            cpu::reduce_profile(this->backend_->profile(), ctx), stage);
+        cpu::emit_profile_table(cpu::reduce_profile(this->backend_->profile(), ctx), stage);
         cpu::emit_memory_table(
-            cpu::reduce_memory(this->backend_->collect_component_memory(),
-                               cpu::read_peak_rss_kb(), ctx),
-            stage);
+            cpu::reduce_memory(this->backend_->collect_component_memory(), cpu::read_peak_rss_kb(), ctx), stage);
     }
 
   protected:
-    void validate_components() const override {
+    void validate_components() const override
+    {
         this->require_integrator();
         this->require_force();
     }
 
-    void publish_schedule_(cpu::Context& context) override {
+    void publish_schedule_(cpu::Context& context) override
+    {
         if (respa_ && context.mpi_size > 1)
-            throw std::runtime_error(
-                "run_style respa runs on a single rank only");
+            throw std::runtime_error("run_style respa runs on a single rank only");
         context.md.setup_only = setup_only_;
         context.md.respa = respa_ ? &*respa_ : nullptr;
     }
 
-    void install_defaults() override {
+    void install_defaults() override
+    {
         const auto s = this->scan_pending_infra_();
 
         // Global scalar reduction (single-rank no-op). Same on().add path
@@ -377,9 +388,8 @@ class MD : public Driver<ATV::md::Phase> {
         // owned by the plugin packer
         // (`ctx.md.comm->forward_comm(*this)` / `ChargePacker`).
 
-        this->throw_if_missing_neighbor_list_(
-            s, "MD",
-            "Add `sim.set_neighbor(cpu::md::NeighborList<>{cutoff, skin})`.");
+        this->throw_if_missing_neighbor_list_(s, "MD",
+                                              "Add `sim.set_neighbor(cpu::md::NeighborList<>{cutoff, skin})`.");
     }
 
   private:

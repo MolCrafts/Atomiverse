@@ -26,9 +26,11 @@
 using namespace ATV;
 using namespace ATV::cpu::vib;
 
-namespace {
+namespace
+{
 
-struct PhononHandle {
+struct PhononHandle
+{
     // The frame must outlive driver teardown. All output belongs to the
     // result, so never write a displaced frame back into the caller.
     cpu::Frame unit{0};
@@ -38,19 +40,22 @@ struct PhononHandle {
 
     PhononHandle(int a, int b, int c) : driver(a, b, c) {}
 
-    Phonon& configurable() {
+    Phonon& configurable()
+    {
         if (built)
             throw std::runtime_error("Configure Phonon before the first run()");
         return driver;
     }
 
-    PhononResult run(nb::object frame) {
+    PhononResult run(nb::object frame)
+    {
         std::unique_lock lock(running, std::try_to_lock);
         if (!lock)
             throw std::runtime_error("This Phonon is already running");
         auto ref = borrow_molpy_frame(frame);
         unit = cpu::from_molpy_for_run(*ref, driver.units().name());
-        if (!built) {
+        if (!built)
+        {
             driver.build();
             built = true;
         }
@@ -59,7 +64,8 @@ struct PhononHandle {
     }
 };
 
-MatrixArray rows_array(const auto& rows, std::size_t columns) {
+MatrixArray rows_array(const auto& rows, std::size_t columns)
+{
     std::vector<double> data;
     data.reserve(rows.size() * columns);
     for (const auto& row : rows)
@@ -69,11 +75,10 @@ MatrixArray rows_array(const auto& rows, std::size_t columns) {
 
 } // namespace
 
-void bind_phonon(nb::module_& m) {
+void bind_phonon(nb::module_& m)
+{
     using R = PhononResult;
-    nb::class_<R>(
-        m, "PhononResult",
-        "Supercell Gamma spectrum with all 3N modes, including translations.")
+    nb::class_<R>(m, "PhononResult", "Supercell Gamma spectrum with all 3N modes, including translations.")
         .def_ro("n_atoms", &R::n_atoms)
         .def_ro("n_unit", &R::n_unit)
         .def_ro("na", &R::na)
@@ -82,36 +87,26 @@ void bind_phonon(nb::module_& m) {
         .def_ro("frequency_units", &R::frequency_units)
         .def_ro("hessian_units", &R::hessian_units)
         .def_prop_ro(
-            "frequencies",
-            [](const R& r) {
-                return to_vector_array(
-                    {r.frequencies.data(), r.frequencies.size()});
-            },
+            "frequencies", [](const R& r) { return to_vector_array({r.frequencies.data(), r.frequencies.size()}); },
             nb::rv_policy::move, "Ascending signed wavenumbers (3N,) in cm^-1.")
         .def_prop_ro(
             "hessian",
             [](const R& r) {
-                return to_matrix_array({r.hessian.data(), r.hessian.size()},
-                                       r.hessian.shape(0), r.hessian.shape(1));
+                return to_matrix_array({r.hessian.data(), r.hessian.size()}, r.hessian.shape(0), r.hessian.shape(1));
             },
-            nb::rv_policy::move,
-            "Cartesian force constants (3N, 3N) in eV/Angstrom^2.")
+            nb::rv_policy::move, "Cartesian force constants (3N, 3N) in eV/Angstrom^2.")
         .def_prop_ro(
             "normal_modes",
             [](const R& r) {
-                return to_matrix_array(
-                    {r.normal_modes.data(), r.normal_modes.size()},
-                    r.normal_modes.shape(0), r.normal_modes.shape(1));
+                return to_matrix_array({r.normal_modes.data(), r.normal_modes.size()}, r.normal_modes.shape(0),
+                                       r.normal_modes.shape(1));
             },
-            nb::rv_policy::move,
-            "Mass-weighted eigenvectors as columns (3N, 3N).");
+            nb::rv_policy::move, "Mass-weighted eigenvectors as columns (3N, 3N).");
 
     nb::class_<PhononHandle> phonon(m, "Phonon",
                                     "Periodic finite differences in metal "
                                     "units. Configure before the first run.");
-    phonon
-        .def(nb::init<int, int, int>(), nb::arg("na") = 1, nb::arg("nb") = 1,
-             nb::arg("nc") = 1)
+    phonon.def(nb::init<int, int, int>(), nb::arg("na") = 1, nb::arg("nb") = 1, nb::arg("nc") = 1)
         .def("run", &PhononHandle::run, nb::arg("frame"),
              "Return a PhononResult without modifying the molpy unit cell. "
              "Masses follow atomic_number (Z=1..18).");
@@ -119,8 +114,7 @@ void bind_phonon(nb::module_& m) {
     phonon.def(
         "set_evaluator",
         [](PhononHandle& self, const cpu::task::PairLJCutParams& p) {
-            self.configurable().set_evaluator(
-                cpu::task::internal::make_pair_lj_cut(p));
+            self.configurable().set_evaluator(cpu::task::internal::make_pair_lj_cut(p));
         },
         nb::arg("comp"), "Append an LJCut force source (eV, Angstrom).");
 #endif
@@ -128,36 +122,27 @@ void bind_phonon(nb::module_& m) {
     phonon.def(
         "set_neighbor",
         [](PhononHandle& self, const cpu::task::NeighborListParams& p) {
-            self.configurable().set_neighbor(
-                cpu::md::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
+            self.configurable().set_neighbor(cpu::md::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
         },
-        nb::arg("comp"),
-        "Install a NeighborList checked on every displacement.");
+        nb::arg("comp"), "Install a NeighborList checked on every displacement.");
 #endif
 
     using Bands = PhononDispersionResult;
-    nb::class_<Bands>(m, "PhononDispersionResult",
-                      "Unit-cell phonons on a reciprocal path.")
+    nb::class_<Bands>(m, "PhononDispersionResult", "Unit-cell phonons on a reciprocal path.")
         .def_ro("na", &Bands::na)
         .def_ro("nb", &Bands::nb)
         .def_ro("nc", &Bands::nc)
         .def_ro("n_atoms_unit", &Bands::n_atoms_unit)
         .def_ro("n_branches", &Bands::n_branches)
         .def_prop_ro(
-            "qfrac", [](const Bands& r) { return rows_array(r.qfrac, 3); },
-            nb::rv_policy::move, "Fractional reciprocal coordinates (Q, 3).")
+            "qfrac", [](const Bands& r) { return rows_array(r.qfrac, 3); }, nb::rv_policy::move,
+            "Fractional reciprocal coordinates (Q, 3).")
         .def_prop_ro(
-            "frequencies_cm",
-            [](const Bands& r) {
-                return rows_array(r.frequencies_cm, r.n_branches);
-            },
-            nb::rv_policy::move,
-            "Ascending signed wavenumbers (Q, 3n) in cm^-1.");
+            "frequencies_cm", [](const Bands& r) { return rows_array(r.frequencies_cm, r.n_branches); },
+            nb::rv_policy::move, "Ascending signed wavenumbers (Q, 3n) in cm^-1.");
 
     using Path = PhononDispersion;
-    nb::class_<Path>(
-        m, "PhononDispersion",
-        "Interpolate a supercell Hessian using shortest periodic images.")
+    nb::class_<Path>(m, "PhononDispersion", "Interpolate a supercell Hessian using shortest periodic images.")
         .def(nb::init<>())
         .def_prop_rw(
             "qfrac", [](const Path& p) { return rows_array(p.qfrac, 3); },
@@ -165,9 +150,8 @@ void bind_phonon(nb::module_& m) {
                 for (const auto& q : points)
                     for (double x : q)
                         if (!std::isfinite(x))
-                            throw std::invalid_argument(
-                                "qfrac must contain finite fractional "
-                                "coordinates");
+                            throw std::invalid_argument("qfrac must contain finite fractional "
+                                                        "coordinates");
                 p.qfrac = std::move(points);
             },
             nb::rv_policy::move,
@@ -181,12 +165,10 @@ void bind_phonon(nb::module_& m) {
                 auto ref = borrow_molpy_frame(unit);
                 auto frame = cpu::from_molpy_for_run(*ref, "metal");
                 if (frame.nlocal() != result.n_unit)
-                    throw std::invalid_argument(
-                        "unit atom count must match PhononResult.n_unit");
+                    throw std::invalid_argument("unit atom count must match PhononResult.n_unit");
                 auto snapshot = path;
                 nb::gil_scoped_release release;
-                return snapshot.compute(result.hessian, frame, result.na,
-                                        result.nb, result.nc);
+                return snapshot.compute(result.hessian, frame, result.na, result.nb, result.nc);
             },
             nb::arg("result"), nb::arg("unit"),
             "Return PhononDispersionResult using the original unit frame and "

@@ -12,15 +12,18 @@
 
 #include "../../../support/model_surfaces.h"
 
-namespace {
+namespace
+{
 using namespace ATV;
 using atv_test::FrameFunction;
 using cpu::path::internal::StaticForces;
 
-cpu::Frame lj_pair(double x0, double x1) {
+cpu::Frame lj_pair(double x0, double x1)
+{
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(10);
-    for (int i : {0, 1}) {
+    for (int i : {0, 1})
+    {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_type)[i] = 1;
         f.span(kAtom_mass)[i] = 1;
@@ -30,11 +33,13 @@ cpu::Frame lj_pair(double x0, double x1) {
 }
 
 /// Counts the calls and the live builds of one component.
-class Counter final : public cpu::Potential {
+class Counter final : public cpu::Potential
+{
   public:
     int builds = 0, launches = 0, live = 0;
     std::string name() const override { return "counter"; }
-    void build(const cpu::BuildContext&) override {
+    void build(const cpu::BuildContext&) override
+    {
         ++builds;
         ++live;
     }
@@ -42,14 +47,16 @@ class Counter final : public cpu::Potential {
     void destroy(const cpu::DestroyContext&) override { --live; }
 };
 
-TEST(StaticForces, EvaluateLeavesPositionsUnwrappedAtNeighborRebuild) {
+TEST(StaticForces, EvaluateLeavesPositionsUnwrappedAtNeighborRebuild)
+{
     StaticForces forces;
     forces.set_neighbor(cpu::md::NeighborList<>{2.5, .3});
     forces.set_evaluator(cpu::PairLJCut{1, 1, 2.5}.set_energy_shift(false));
     auto f = lj_pair(9.4, 10.9);
     StaticForces::Session session(forces, f);
     // The second jump is far beyond the skin.
-    for (double shift : {0., 37.}) {
+    for (double shift : {0., 37.})
+    {
         f.span(kAtom_x)[0] = 9.4 + shift;
         f.span(kAtom_x)[1] = 10.9 + shift;
         forces.evaluate(f);
@@ -62,7 +69,8 @@ TEST(StaticForces, EvaluateLeavesPositionsUnwrappedAtNeighborRebuild) {
     session.close();
 }
 
-TEST(StaticForces, SessionKeepsComponentsAliveAndReleasesThemOnError) {
+TEST(StaticForces, SessionKeepsComponentsAliveAndReleasesThemOnError)
+{
     Counter counter;
     StaticForces forces;
     forces.set_evaluator_ref(counter);
@@ -90,7 +98,8 @@ TEST(StaticForces, SessionKeepsComponentsAliveAndReleasesThemOnError) {
     EXPECT_EQ(counter.builds, 3);
 }
 
-TEST(StaticForces, EvaluateRejectsNonfiniteOutputAndChangedAtomCount) {
+TEST(StaticForces, EvaluateRejectsNonfiniteOutputAndChangedAtomCount)
+{
     double energy = 0, force = NAN;
     StaticForces forces;
     forces.set_evaluator(FrameFunction{[&](cpu::Frame& f) {
@@ -106,12 +115,12 @@ TEST(StaticForces, EvaluateRejectsNonfiniteOutputAndChangedAtomCount) {
     EXPECT_THROW(forces.evaluate(two), std::invalid_argument);
 }
 
-TEST(StaticForces, MeasurePublishesFreeAtomsOnly) {
+TEST(StaticForces, MeasurePublishesFreeAtomsOnly)
+{
     StaticForces forces;
     forces.set_evaluator(FrameFunction{[](cpu::Frame&) {}});
     cpu::Frame f(2);
-    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
-                                      kColNone, kDynamicFieldId});
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     f.span(minimizer::kAtomFixed)[1] = 1;
     StaticForces::Session session(forces, f);
     f.span(kAtom_fx)[0] = 3;

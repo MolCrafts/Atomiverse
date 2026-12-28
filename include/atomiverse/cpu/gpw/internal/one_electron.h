@@ -13,19 +13,21 @@
 
 #include "atomiverse/cpu/gpw/internal/collocate.h" // GridPrimitive, GridBasisFunction
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
-namespace internal {
+namespace internal
+{
 
 inline constexpr double kGammaPairScreen = 1e-12;
 
 /// Maximum Gaussian-product prefactor among the primitive pairs. Use the
 /// nearest image for periodic axes before deciding whether to skip an AO pair.
-double pair_overlap_bound(const GridBasisFunction& a,
-                          const GridBasisFunction& b, const double cell[3],
-                          bool periodic);
+double pair_overlap_bound(const GridBasisFunction& a, const GridBasisFunction& b, const double cell[3], bool periodic);
 
 } // namespace internal
 
@@ -42,23 +44,20 @@ double prim_overlap(const GridPrimitive& a, const GridPrimitive& b);
 /// @return Complex overlap; q=0 recovers prim_overlap(a,b).
 /// @throws std::invalid_argument for non-positive/non-finite exponents or
 ///         Cartesian angular powers outside the Hermite table's [0,8] range.
-std::complex<double> prim_overlap_fourier(const GridPrimitive& a,
-                                          const GridPrimitive& b,
-                                          const double q[3]);
+std::complex<double> prim_overlap_fourier(const GridPrimitive& a, const GridPrimitive& b, const double q[3]);
 
 /// @brief Kinetic-energy integral ⟨a|-½∇²|b⟩ of two primitive Gaussians.
 double prim_kinetic(const GridPrimitive& a, const GridPrimitive& b);
 
 /// @brief Fused ⟨a|b⟩ and ⟨a|-½∇²|b⟩ sharing the Hermite tables (hot STVnl path).
-void prim_ST(const GridPrimitive& a, const GridPrimitive& b, double& s_out,
-             double& t_out);
+void prim_ST(const GridPrimitive& a, const GridPrimitive& b, double& s_out, double& t_out);
 
 /// @brief Contracted ⟨a|b(·−T)⟩ and kinetic over all prim pairs, with **local**
 ///        Hermite tables reused across monoms that share (α, center). Hot path
 ///        for multi-k STVnl setup (one call per lattice image of an AO pair).
 /// @param T Lattice translation applied to every ket primitive center [Bohr].
-void contracted_ST_shift(const GridBasisFunction& a, const GridBasisFunction& b,
-                         const double T[3], double& s_out, double& t_out);
+void contracted_ST_shift(const GridBasisFunction& a, const GridBasisFunction& b, const double T[3], double& s_out,
+                         double& t_out);
 
 /// @brief Overlap of two contracted basis functions (sum over primitive pairs).
 double overlap(const GridBasisFunction& a, const GridBasisFunction& b);
@@ -76,22 +75,18 @@ double kinetic(const GridBasisFunction& a, const GridBasisFunction& b);
 /// @param reach Sum of the two functions' radii [Bohr]; an image whose shifted
 ///        center-center distance exceeds it is skipped (no primitive can
 ///        contribute), so close pairs cost only the T=0 term.
-double overlap(const GridBasisFunction& a, const GridBasisFunction& b,
-               const double L[3], const int m[3], double reach);
+double overlap(const GridBasisFunction& a, const GridBasisFunction& b, const double L[3], const int m[3], double reach);
 
 /// @brief Γ-point periodic kinetic energy T_ab = Σ_T ⟨a | −½∇² | b(·−T)⟩.
-double kinetic(const GridBasisFunction& a, const GridBasisFunction& b,
-               const double L[3], const int m[3], double reach);
+double kinetic(const GridBasisFunction& a, const GridBasisFunction& b, const double L[3], const int m[3], double reach);
 
 /// @brief Fused Γ-point periodic S and T over the same live image set.
 ///        Prefer this when both operators are needed (avoids a second image
 ///        sweep). Pure s–s and mixed-angular (L≤d, shell-centered) pairs use
 ///        SIMD on the image axis when the live image count is slab-class;
 ///        otherwise scalar Hermite via contracted_ST_shift.
-void contracted_ST_periodic(const GridBasisFunction& a,
-                            const GridBasisFunction& b, const double L[3],
-                            const int m[3], double reach, double& s_out,
-                            double& t_out);
+void contracted_ST_periodic(const GridBasisFunction& a, const GridBasisFunction& b, const double L[3], const int m[3],
+                            double reach, double& s_out, double& t_out);
 
 } // namespace gpw
 } // namespace cpu

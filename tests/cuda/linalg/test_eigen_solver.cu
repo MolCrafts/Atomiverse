@@ -4,16 +4,18 @@
 #include <limits>
 #include <vector>
 
-namespace {
+namespace
+{
 using ATV::cuda::linalg::EigenSolver;
-TEST(EigenSolver, BuildRejectsMatrixIndexOverflow) {
+TEST(EigenSolver, BuildRejectsMatrixIndexOverflow)
+{
     EigenSolver solver;
     double dummy;
-    EXPECT_THROW(solver.build(46341, &dummy, &dummy, nullptr),
-                 std::invalid_argument);
+    EXPECT_THROW(solver.build(46341, &dummy, &dummy, nullptr), std::invalid_argument);
 }
 
-TEST(EigenSolver, LaunchSolvesOrthogonalizedGeneralizedProblem) {
+TEST(EigenSolver, LaunchSolvesOrthogonalizedGeneralizedProblem)
+{
     // S=diag(4,1), H={{8,2},{2,2}}, X=S^(-1/2). Check H C=S C e
     // after the X backtransform, without assuming eigenvector signs.
     double host[10] = {2, 1, 1, 2};
@@ -21,14 +23,13 @@ TEST(EigenSolver, LaunchSolvesOrthogonalizedGeneralizedProblem) {
     int* info;
     ATV_CUDA_CHECK(cudaMalloc(&data, sizeof(host)));
     ATV_CUDA_CHECK(cudaMalloc(&info, 2 * sizeof(int)));
-    ATV_CUDA_CHECK(
-        cudaMemcpy(data, host, sizeof(host), cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(data, host, sizeof(host), cudaMemcpyHostToDevice));
     EigenSolver solver;
     solver.build(2, data + 4, data + 8, nullptr);
     solver.launch(2, data, data + 4, data + 8, nullptr, info);
-    ATV_CUDA_CHECK(
-        cudaMemcpy(host, data, sizeof(host), cudaMemcpyDeviceToHost));
-    for (int j = 0; j < 2; ++j) {
+    ATV_CUDA_CHECK(cudaMemcpy(host, data, sizeof(host), cudaMemcpyDeviceToHost));
+    for (int j = 0; j < 2; ++j)
+    {
         double x = 0.5 * host[4 + 2 * j], y = host[5 + 2 * j], e = host[8 + j];
         EXPECT_NEAR(e, 1 + 2 * j, 1e-13);
         EXPECT_NEAR(8 * x + 2 * y, 4 * x * e, 1e-13);
@@ -40,13 +41,15 @@ TEST(EigenSolver, LaunchSolvesOrthogonalizedGeneralizedProblem) {
     ATV_CUDA_CHECK(cudaFree(info));
 }
 
-TEST(EigenSolver, LaunchResolvesRepeatedIllConditionedPairsBeyondHfRange) {
+TEST(EigenSolver, LaunchResolvesRepeatedIllConditionedPairsBeyondHfRange)
+{
     // Each 2x2 block has eigenvalues delta and 2+delta. An unpaired
     // unit entry exercises the bye in the odd-order rotation schedule.
     constexpr int n = 257;
     constexpr double delta = 1e-10;
     std::vector<double> h(n * n);
-    for (int i = 0; i < n - 1; i += 2) {
+    for (int i = 0; i < n - 1; i += 2)
+    {
         h[i * (n + 1)] = h[(i + 1) * (n + 1)] = 1 + delta;
         h[i * (n + 1) + 1] = 1;
     }
@@ -62,28 +65,22 @@ TEST(EigenSolver, LaunchResolvesRepeatedIllConditionedPairsBeyondHfRange) {
     auto* values = vectors + n * n;
     EigenSolver solver;
     solver.build(n, vectors, values, nullptr);
-    ATV_CUDA_CHECK(cudaMemcpy(data, h.data(), n * n * sizeof(double),
-                              cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(data, h.data(), n * n * sizeof(double), cudaMemcpyHostToDevice));
     solver.launch(n, data, vectors, values, nullptr, info);
     int status[2];
-    ATV_CUDA_CHECK(
-        cudaMemcpy(status, info, sizeof(status), cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(status, info, sizeof(status), cudaMemcpyDeviceToHost));
     EXPECT_EQ(status[0], 0);
     EXPECT_EQ(status[1], 0);
-    ATV_CUDA_CHECK(cudaMemcpy(h.data(), values, n * sizeof(double),
-                              cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(h.data(), values, n * sizeof(double), cudaMemcpyDeviceToHost));
     for (int i = 0; i < n; ++i)
-        EXPECT_NEAR(h[i],
-                    i < n / 2    ? delta
-                    : i == n / 2 ? 1.
-                                 : 2 + delta,
-                    1e-13);
-    ATV_CUDA_CHECK(cudaMemcpy(h.data(), vectors, n * n * sizeof(double),
-                              cudaMemcpyDeviceToHost));
-    for (int col = 0; col < n; ++col) {
+        EXPECT_NEAR(h[i], i < n / 2 ? delta : i == n / 2 ? 1. : 2 + delta, 1e-13);
+    ATV_CUDA_CHECK(cudaMemcpy(h.data(), vectors, n * n * sizeof(double), cudaMemcpyDeviceToHost));
+    for (int col = 0; col < n; ++col)
+    {
         double norm2 = 0;
         int block = -1;
-        for (int row = 0; row < n; ++row) {
+        for (int row = 0; row < n; ++row)
+        {
             const double x = h[col * n + row];
             if (x == 0)
                 continue;
@@ -98,8 +95,10 @@ TEST(EigenSolver, LaunchResolvesRepeatedIllConditionedPairsBeyondHfRange) {
     ATV_CUDA_CHECK(cudaFree(data));
 }
 
-TEST(EigenSolver, LaunchKeepsFirstErrorUntilIndependentRun) {
-    for (int n : {2, 33, 257}) {
+TEST(EigenSolver, LaunchKeepsFirstErrorUntilIndependentRun)
+{
+    for (int n : {2, 33, 257})
+    {
         EigenSolver solver;
         double* data;
         int* info;
@@ -113,24 +112,21 @@ TEST(EigenSolver, LaunchKeepsFirstErrorUntilIndependentRun) {
             h[i * (n + 1)] = n - i;
         h[0] = std::numeric_limits<double>::quiet_NaN();
         ATV_CUDA_CHECK(cudaMemset(info, 0, 3 * sizeof(int)));
-        ATV_CUDA_CHECK(cudaMemcpy(data, h.data(), n * n * sizeof(double),
-                                  cudaMemcpyHostToDevice));
+        ATV_CUDA_CHECK(cudaMemcpy(data, h.data(), n * n * sizeof(double), cudaMemcpyHostToDevice));
         solver.launch(n, data, vectors, values, nullptr, info, info + 2);
         h[0] = n;
-        ATV_CUDA_CHECK(
-            cudaMemcpy(data, h.data(), sizeof(double), cudaMemcpyHostToDevice));
-        for (int run = 0; run < 2; ++run) {
+        ATV_CUDA_CHECK(cudaMemcpy(data, h.data(), sizeof(double), cudaMemcpyHostToDevice));
+        for (int run = 0; run < 2; ++run)
+        {
             if (run)
                 ATV_CUDA_CHECK(cudaMemset(info + 2, 0, sizeof(int)));
             solver.launch(n, data, vectors, values, nullptr, info, info + 2);
             int status[3];
-            ATV_CUDA_CHECK(cudaMemcpy(status, info, sizeof(status),
-                                      cudaMemcpyDeviceToHost));
+            ATV_CUDA_CHECK(cudaMemcpy(status, info, sizeof(status), cudaMemcpyDeviceToHost));
             EXPECT_EQ(status[0], 0);
             EXPECT_EQ(status[1], 0);
             EXPECT_EQ(status[2], run ? 0 : n + 2);
-            ATV_CUDA_CHECK(cudaMemcpy(h.data(), values, n * sizeof(double),
-                                      cudaMemcpyDeviceToHost));
+            ATV_CUDA_CHECK(cudaMemcpy(h.data(), values, n * sizeof(double), cudaMemcpyDeviceToHost));
             for (int i = 0; i < n; ++i)
                 EXPECT_NEAR(h[i], i + 1, 1e-12);
         }

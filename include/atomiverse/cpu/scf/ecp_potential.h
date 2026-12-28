@@ -13,9 +13,12 @@
 #include "atomiverse/cpu/scf/basis_data/basis_table.h"
 #include "atomiverse/molpy.hpp"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Semi-local effective core potential of one element/parameterization:
 ///        U = U_L + Σ_{l<L} Σ_m |lm⟩ (U_l − U_L) ⟨lm|, each channel a Gaussian
@@ -25,12 +28,12 @@ namespace scf {
 /// parameter constructor plus a table-lookup constructor over the checked-in
 /// def2-ECP data. `channels` is sorted by ascending l with the local part
 /// U_L last (see `basis_data::AtomEcp`).
-struct EcpPotential {
-    molrs::Element element; ///< Chemical element (molpy enum, Z = value).
-    std::string name;       ///< Parameterization family, e.g. "def2-ECP".
-    int n_core = 0;         ///< Core electrons replaced by the ECP.
-    std::vector<basis_data::EcpChannel>
-        channels; ///< Projector channels (U_l − U_L), then local U_L last.
+struct EcpPotential
+{
+    molrs::Element element;                       ///< Chemical element (molpy enum, Z = value).
+    std::string name;                             ///< Parameterization family, e.g. "def2-ECP".
+    int n_core = 0;                               ///< Core electrons replaced by the ECP.
+    std::vector<basis_data::EcpChannel> channels; ///< Projector channels (U_l − U_L), then local U_L last.
 
     /// @brief Construct an explicitly supplied potential without a lookup.
     /// @param element  Chemical element owning the potential.
@@ -38,10 +41,10 @@ struct EcpPotential {
     /// @param n_core   Number of core electrons replaced [dimensionless].
     /// @param channels Complete channel payload, local U_L last (exponents
     ///                 [Bohr^-2], coefficients [Hartree]).
-    EcpPotential(molrs::Element element, std::string name, int n_core,
-                 std::vector<basis_data::EcpChannel> channels)
-        : element(element), name(std::move(name)), n_core(n_core),
-          channels(std::move(channels)) {}
+    EcpPotential(molrs::Element element, std::string name, int n_core, std::vector<basis_data::EcpChannel> channels)
+        : element(element), name(std::move(name)), n_core(n_core), channels(std::move(channels))
+    {
+    }
 
     /// @brief Look up a published ECP parameterization from the in-tree table.
     ///
@@ -63,8 +66,7 @@ struct EcpPotential {
     /// @return The Z-indexed static table.
     /// @throws std::runtime_error naming the supported families for an
     ///         unknown name — no fallback.
-    static const std::vector<basis_data::AtomEcp>&
-    family_table(std::string_view name);
+    static const std::vector<basis_data::AtomEcp>& family_table(std::string_view name);
 
     /// @brief IUPAC element symbol for atomic number `Z` (Z = 1..86).
     ///

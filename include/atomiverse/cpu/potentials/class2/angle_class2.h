@@ -3,9 +3,11 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/potentials/class2/coefficients.h"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 /// @brief Class2 angle with per-type physical coefficients.
-class AngleClass2 final : public Angle {
+class AngleClass2 final : public Angle
+{
   public:
     /// @brief Construct the evaluator from topology-type coefficients.
     /// @param rows Coefficients in run units keyed by original topology type ID.

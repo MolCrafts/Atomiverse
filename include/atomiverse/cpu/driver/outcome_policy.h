@@ -38,14 +38,17 @@
 #include "atomiverse/cpu/component/criterion.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Per-iteration commit/rollback policy. Asked once, after the stages have run.
 ///
 /// Like `Criterion`, deliberately **not** a template: it sees a `LoopState` and never
 /// a phase, so one policy serves any workflow.
-class OutcomePolicy {
+class OutcomePolicy
+{
   public:
     virtual ~OutcomePolicy() = default;
 
@@ -74,7 +77,8 @@ class OutcomePolicy {
 ///
 /// This is a `Sampling`-flavoured policy but nothing in the loop knows that: it reads
 /// `frame.meta.get(kEnergy)` and returns an `Outcome`.
-class Metropolis : public OutcomePolicy {
+class Metropolis : public OutcomePolicy
+{
   public:
     /// @brief Construct the NVT acceptance test.
     ///
@@ -88,11 +92,10 @@ class Metropolis : public OutcomePolicy {
     /// @param rng The run's single RNG stream. Must outlive this policy (the driver owns
     ///        it and publishes it on the Context).
     /// @throws std::invalid_argument if `temperature_K <= 0`.
-    Metropolis(AccReal temperature_K, std::mt19937_64& rng)
-        : temperature_(temperature_K), rng_(rng) {
+    Metropolis(AccReal temperature_K, std::mt19937_64& rng) : temperature_(temperature_K), rng_(rng)
+    {
         if (!std::isfinite(temperature_K) || temperature_K <= AccReal(0))
-            throw std::invalid_argument(
-                "Metropolis: temperature must be > 0 K");
+            throw std::invalid_argument("Metropolis: temperature must be > 0 K");
     }
 
     /// @brief Stable identifier, for diagnostics.
@@ -104,9 +107,7 @@ class Metropolis : public OutcomePolicy {
     ///        measured against zero and is meaningless.
     /// @param s Loop state after the bootstrap pass; `s.frame.meta.get(kEnergy)` [eV] is
     ///        the initial configuration's energy.
-    void on_start(const cpu::LoopState& s) override {
-        e_cur_ = s.frame.meta.get(kEnergy);
-    }
+    void on_start(const cpu::LoopState& s) override { e_cur_ = s.frame.meta.get(kEnergy); }
 
     /// @brief Apply the acceptance test to the trial energy now in the frame.
     ///
@@ -125,13 +126,14 @@ class Metropolis : public OutcomePolicy {
     ///         `Rollback`, with no draw, for an empty (`None`) proposal.
     /// @throws std::runtime_error when the proposal is not published, or on a
     ///         `Box` / `Insert` / `Delete` trial verb (no canonical rule).
-    Outcome after_stages(const cpu::LoopState& s) override {
+    Outcome after_stages(const cpu::LoopState& s) override
+    {
         const mc::Transaction* txn = s.runtime.mc.proposal;
         if (txn == nullptr)
-            throw std::runtime_error(
-                "Metropolis: ctx.mc.proposal not published — must run under an "
-                "MC preset");
-        switch (txn->verb) {
+            throw std::runtime_error("Metropolis: ctx.mc.proposal not published — must run under an "
+                                     "MC preset");
+        switch (txn->verb)
+        {
         case mc::Transaction::Verb::None:
             // An empty proposal (a Mover with nothing to propose: TranslateMove
             // on `nlocal() == 0`, InsertDeleteMove deleting from N == 0) is
@@ -144,24 +146,22 @@ class Metropolis : public OutcomePolicy {
         case mc::Transaction::Verb::Displace:
             break;
         case mc::Transaction::Verb::Box:
-            throw std::runtime_error(
-                "Metropolis: no canonical (NVT) acceptance rule for a Box "
-                "trial verb — configure MC with set_npt for the P*dV and "
-                "N*ln(V'/V) terms.");
+            throw std::runtime_error("Metropolis: no canonical (NVT) acceptance rule for a Box "
+                                     "trial verb — configure MC with set_npt for the P*dV and "
+                                     "N*ln(V'/V) terms.");
         case mc::Transaction::Verb::Insert:
         case mc::Transaction::Verb::Delete:
-            throw std::runtime_error(
-                "Metropolis: no canonical (NVT) acceptance rule for an "
-                "Insert/Delete trial verb — configure MC with set_gcmc for "
-                "the V/(Lambda^3 N) chemical-potential prefactor.");
+            throw std::runtime_error("Metropolis: no canonical (NVT) acceptance rule for an "
+                                     "Insert/Delete trial verb — configure MC with set_gcmc for "
+                                     "the V/(Lambda^3 N) chemical-potential prefactor.");
         }
         const AccReal e_trial = s.frame.meta.get(kEnergy);
         const AccReal dE = e_trial - e_cur_;
         const double correction = txn->require_log_proposal_ratio();
         ++n_attempts_;
         const double beta = 1.0 / s.runtime.units.thermal_energy(temperature_);
-        if (correction != -std::numeric_limits<double>::infinity()
-            && accept_(correction - beta * dE)) {
+        if (correction != -std::numeric_limits<double>::infinity() && accept_(correction - beta * dE))
+        {
             e_cur_ = e_trial; // the frame already holds the move
             ++n_accepts_;
             return Outcome::Commit;
@@ -182,24 +182,23 @@ class Metropolis : public OutcomePolicy {
     long long accepts() const { return n_accepts_; }
 
     /// @brief Accepted fraction of attempted moves, in [0,1] (0 if none attempted).
-    double acceptance_ratio() const {
-        return n_attempts_ > 0 ? static_cast<double>(n_accepts_)
-                                     / static_cast<double>(n_attempts_)
-                               : 0.0;
+    double acceptance_ratio() const
+    {
+        return n_attempts_ > 0 ? static_cast<double>(n_accepts_) / static_cast<double>(n_attempts_) : 0.0;
     }
 
   private:
-    bool accept_(double log_ratio) {
+    bool accept_(double log_ratio)
+    {
         if (log_ratio >= 0.0)
             return true;
         std::uniform_real_distribution<double> u(0.0, 1.0);
         return u(rng_) < std::exp(log_ratio);
     }
 
-    AccReal temperature_; ///< Ensemble temperature [K].
-    std::mt19937_64&
-        rng_;           ///< The run's single RNG stream, shared with the Mover.
-    AccReal e_cur_ = 0; ///< Energy of the last accepted state [eV].
+    AccReal temperature_;      ///< Ensemble temperature [K].
+    std::mt19937_64& rng_;     ///< The run's single RNG stream, shared with the Mover.
+    AccReal e_cur_ = 0;        ///< Energy of the last accepted state [eV].
     long long n_attempts_ = 0; ///< Trial moves attempted (lifetime).
     long long n_accepts_ = 0;  ///< Trial moves accepted (lifetime).
 };

@@ -4,9 +4,12 @@
 
 #include "atomiverse/cpu/scf/nevpt2.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 struct CasscfCycle;
 

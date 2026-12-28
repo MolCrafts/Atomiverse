@@ -9,7 +9,7 @@
 
 using namespace ATV;
 
-TEST(FIRE, LaunchFailsEveryRankOnOneRanksNonfiniteForce) {
-    atv_test::minimize::expect_one_bad_force_fails_every_rank<
-        cpu::minimizer::FIRE>();
+TEST(FIRE, LaunchFailsEveryRankOnOneRanksNonfiniteForce)
+{
+    atv_test::minimize::expect_one_bad_force_fails_every_rank<cpu::minimizer::FIRE>();
 }

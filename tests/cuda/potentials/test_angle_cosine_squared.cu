@@ -5,34 +5,37 @@
 using namespace ATV;
 using namespace atv_test::potentials;
 
-TEST(AngleCosineSquared, ConstructorRejectsInvalidTables) {
+TEST(AngleCosineSquared, ConstructorRejectsInvalidTables)
+{
     EXPECT_THROW(cuda::AngleCosineSquared({}, {}), std::invalid_argument);
     EXPECT_THROW(cuda::AngleCosineSquared({1}, {2, 3}), std::invalid_argument);
     EXPECT_THROW(cuda::AngleCosineSquared({1}, {NAN}), std::invalid_argument);
 }
 
-TEST(AngleCosineSquared, ProfileCategoryReportsBondedWork) {
-    EXPECT_EQ(cuda::AngleCosineSquared({1}, {2}).profile_category(),
-              ProfileCategory::bond);
+TEST(AngleCosineSquared, ProfileCategoryReportsBondedWork)
+{
+    EXPECT_EQ(cuda::AngleCosineSquared({1}, {2}).profile_category(), ProfileCategory::bond);
 }
 
-TEST(AngleCosineSquared, RespaTermUsesAngleLevel) {
-    EXPECT_EQ(cuda::AngleCosineSquared({1}, {2}).respa_term(),
-              ATV::md::RespaTerm::angle);
+TEST(AngleCosineSquared, RespaTermUsesAngleLevel)
+{
+    EXPECT_EQ(cuda::AngleCosineSquared({1}, {2}).respa_term(), ATV::md::RespaTerm::angle);
 }
 
-TEST(AngleCosineSquared, BuildRejectsUnknownType) {
+TEST(AngleCosineSquared, BuildRejectsUnknownType)
+{
     ChainsDeviceInput input(chains_frame());
     cuda::AngleCosineSquared angle({1}, {2});
     EXPECT_THROW(angle.build({input.context, input.frame}), std::runtime_error);
 }
 
-TEST(AngleCosineSquared, LaunchReportsPerTypeAngleEnergy) {
-    expect_bonded_term(cpu::AngleCosineSquared({1, 2}, {2, 1}),
-                       cuda::AngleCosineSquared({1, 2}, {2, 1}), kEnergyAngle);
+TEST(AngleCosineSquared, LaunchReportsPerTypeAngleEnergy)
+{
+    expect_bonded_term(cpu::AngleCosineSquared({1, 2}, {2, 1}), cuda::AngleCosineSquared({1, 2}, {2, 1}), kEnergyAngle);
 }
 
-TEST(AngleCosineSquared, LaunchHonorsDisabledAndUnrequestedTallies) {
+TEST(AngleCosineSquared, LaunchHonorsDisabledAndUnrequestedTallies)
+{
     auto host = chains_frame();
     ChainsDeviceInput input(host);
     cuda::AngleCosineSquared angle({1, 2}, {2, 1});
@@ -54,11 +57,14 @@ TEST(AngleCosineSquared, LaunchHonorsDisabledAndUnrequestedTallies) {
     EXPECT_NE(host.span(kAtom_fx)[0], 0);
 }
 
-TEST(AngleCosineSquared, LaunchHandlesEmptyAndCollinearTriples) {
-    for (int endpoint : {0, 1, -1}) {
+TEST(AngleCosineSquared, LaunchHandlesEmptyAndCollinearTriples)
+{
+    for (int endpoint : {0, 1, -1})
+    {
         cpu::Frame host(3);
         host.box = cpu::Box::cubic(kBondedBox);
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 3; ++i)
+        {
             host.span(kAtom_tag)[i] = i;
             host.span(kAtom_mass)[i] = 1;
         }
@@ -74,7 +80,8 @@ TEST(AngleCosineSquared, LaunchHandlesEmptyAndCollinearTriples) {
         cuda::to_cpu(input.frame, host);
         angle.destroy({input.context, input.frame});
         EXPECT_EQ(host.meta.get(kEnergyAngle), endpoint == -1 ? 8 : 0);
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 3; ++i)
+        {
             EXPECT_EQ(host.span(kAtom_fx)[i], 0);
             EXPECT_EQ(host.span(kAtom_fy)[i], 0);
             EXPECT_EQ(host.span(kAtom_fz)[i], 0);
@@ -84,10 +91,12 @@ TEST(AngleCosineSquared, LaunchHandlesEmptyAndCollinearTriples) {
     }
 }
 
-TEST(AngleCosineSquared, LaunchRejectsZeroArm) {
+TEST(AngleCosineSquared, LaunchRejectsZeroArm)
+{
     cpu::Frame host(4);
     host.box = cpu::Box::cubic(kBondedBox);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         host.span(kAtom_tag)[i] = i;
         host.span(kAtom_mass)[i] = 1;
     }
@@ -101,8 +110,7 @@ TEST(AngleCosineSquared, LaunchRejectsZeroArm) {
     angle.build({input.context, input.frame});
     angle.launch({input.context, input.frame, 0, 0});
     double energy;
-    ATV_CUDA_CHECK(cudaMemcpy(&energy, &input.frame.scalars->energy_angle,
-                              sizeof(energy), cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(&energy, &input.frame.scalars->energy_angle, sizeof(energy), cudaMemcpyDeviceToHost));
     EXPECT_EQ(energy, 2);
     EXPECT_THROW(cuda::to_cpu(input.frame, host), std::runtime_error);
     angle.destroy({input.context, input.frame});

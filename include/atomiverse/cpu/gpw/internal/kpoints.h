@@ -39,26 +39,35 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-#include "atomiverse/cpu/gpw/gpw.h" // internal::GpwAtom, GridBasisFunction
+#include "atomiverse/cpu/gpw/gpw.h"           // internal::GpwAtom, GridBasisFunction
 #include "atomiverse/cpu/linalg/eigensolve.h" // eigh_hermitian
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
+namespace internal
+{
 
 /// @brief Complex dense matrix (row-major), the k-space sibling of RealMatrix.
 using CplxMatrix = xt::xtensor<std::complex<double>, 2>;
 
 /// Run independent local Bloch operations and propagate failures in mesh order.
 template <class Op>
-void for_each_k(int first, int nk, int stride, Op op) {
+void for_each_k(int first, int nk, int stride, Op op)
+{
     std::vector<std::exception_ptr> errors(nk);
 #pragma omp parallel for schedule(static)
-    for (int ik = first; ik < nk; ik += stride) {
-        try {
+    for (int ik = first; ik < nk; ik += stride)
+    {
+        try
+        {
             op(ik);
-        } catch (...) {
+        }
+        catch (...)
+        {
             errors[ik] = std::current_exception();
         }
     }
@@ -71,7 +80,8 @@ void for_each_k(int first, int nk, int stride, Op op) {
 CplxMatrix occupied_density_k(const CplxMatrix& C, std::span<const double> occ);
 
 /// @brief One sampled k-point: fractional coordinates and quadrature weight.
-struct KPoint {
+struct KPoint
+{
     double frac[3] = {0, 0, 0}; ///< κ, fractional reciprocal coordinates.
     double weight = 1.0;        ///< Σ w = 1 over the sampled set.
 };
@@ -83,35 +93,27 @@ struct KPoint {
 /// @param gamma_centered Shift even subdivisions so the mesh contains Γ.
 /// @return Fractional reciprocal coordinates with normalized weights.
 /// @throws std::invalid_argument when any N_d < 1.
-std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal,
-                                   bool gamma_centered = false);
+std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal, bool gamma_centered = false);
 
-void validate_k_sampling(const int mesh[3],
-                         std::span<const std::array<double, 3>> points,
-                         std::span<const double> weights,
-                         bool gamma_centered = false);
+void validate_k_sampling(const int mesh[3], std::span<const std::array<double, 3>> points,
+                         std::span<const double> weights, bool gamma_centered = false);
 
 /// Explicit points retain their order and their weights are normalized to unity.
-std::vector<KPoint>
-sample_kpoints(const int mesh[3], bool time_reversal,
-               std::span<const std::array<double, 3>> points,
-               std::span<const double> weights, bool gamma_centered = false);
+std::vector<KPoint> sample_kpoints(const int mesh[3], bool time_reversal, std::span<const std::array<double, 3>> points,
+                                   std::span<const double> weights, bool gamma_centered = false);
 
 /// Energy-weighted density from flattened occupied Bloch orbitals.
-CplxMatrix
-energy_weighted_from_occ(const std::vector<std::complex<double>>& C_occ,
-                         const std::vector<double>& eps, int nb, int n_occ,
-                         double occ = 2.0);
+CplxMatrix energy_weighted_from_occ(const std::vector<std::complex<double>>& C_occ, const std::vector<double>& eps,
+                                    int nb, int n_occ, double occ = 2.0);
 
-CplxMatrix energy_weighted_from_frac(const CplxMatrix& C,
-                                     const std::vector<double>& eps,
+CplxMatrix energy_weighted_from_frac(const CplxMatrix& C, const std::vector<double>& eps,
                                      const std::vector<double>& occupations);
 
 /// @brief Physical reciprocal-space data for one AO Fourier-overlap link.
-struct FourierOverlapLink {
-    std::array<double, 3>
-        ket_frac{};                 ///< Ket Bloch k in fractional coordinates.
-    std::array<double, 3> q_bohr{}; ///< Unwrapped ket-minus-bra step [Bohr⁻¹].
+struct FourierOverlapLink
+{
+    std::array<double, 3> ket_frac{}; ///< Ket Bloch k in fractional coordinates.
+    std::array<double, 3> q_bohr{};   ///< Unwrapped ket-minus-bra step [Bohr⁻¹].
 };
 
 /// @brief Exact cross-k AO operators for all requested links in one batch.
@@ -132,11 +134,11 @@ struct FourierOverlapLink {
 /// @throws std::invalid_argument for incompatible dimensions or invalid
 ///         cell/image/link parameters. Primitive-domain errors propagate
 ///         after the row workers join.
-std::vector<std::vector<std::complex<double>>>
-build_fourier_overlap_links(const std::vector<GridBasisFunction>& basis,
-                            const std::vector<double>& radii, const double L[3],
-                            const int m[3], double screen,
-                            std::span<const FourierOverlapLink> links);
+std::vector<std::vector<std::complex<double>>> build_fourier_overlap_links(const std::vector<GridBasisFunction>& basis,
+                                                                           const std::vector<double>& radii,
+                                                                           const double L[3], const int m[3],
+                                                                           double screen,
+                                                                           std::span<const FourierOverlapLink> links);
 
 /// @brief Add one weighted Bloch density into a real-space image-cell stack.
 /// @param P Hermitian row-major density matrix at one sampled k point.
@@ -145,32 +147,27 @@ build_fourier_overlap_links(const std::vector<GridBasisFunction>& basis,
 /// @param density_stack Accumulator: D[t] += weight * Re(P * phases[t]);
 ///        one preallocated row-major nb*nb matrix per image cell.
 /// @throws std::invalid_argument if matrix or stack shapes do not match.
-void accumulate_bloch_density_stack(
-    const CplxMatrix& P, double weight,
-    std::span<const std::complex<double>> phases,
-    std::vector<std::vector<double>>& density_stack);
+void accumulate_bloch_density_stack(const CplxMatrix& P, double weight, std::span<const std::complex<double>> phases,
+                                    std::vector<std::vector<double>>& density_stack);
 
 /// Collocation phases in the order of the supplied k points and image cells.
-std::vector<std::vector<std::complex<double>>>
-build_bloch_cell_phases(std::span<const KPoint> kpoints,
-                        std::span<const std::array<int, 3>> cells);
+std::vector<std::vector<std::complex<double>>> build_bloch_cell_phases(std::span<const KPoint> kpoints,
+                                                                       std::span<const std::array<int, 3>> cells);
 
 /// Real-space density stack from the selected rank-local or complete k set.
-std::vector<std::vector<double>>
-build_bloch_density_stack(const GpwGeometry& geometry,
-                          std::span<const CplxMatrix> density,
-                          std::size_t first_k = 0, std::size_t stride = 1);
+std::vector<std::vector<double>> build_bloch_density_stack(const GpwGeometry& geometry,
+                                                           std::span<const CplxMatrix> density, std::size_t first_k = 0,
+                                                           std::size_t stride = 1);
 
 /// Fold the real-space potential stack with the conjugate collocation phases.
-CplxMatrix
-phase_bloch_potential(int nb, const std::vector<std::vector<double>>& potential,
-                      std::span<const std::complex<double>> phases);
+CplxMatrix phase_bloch_potential(int nb, const std::vector<std::vector<double>>& potential,
+                                 std::span<const std::complex<double>> phases);
 
 /// Primitive radii shared by analytic Bloch integrals and their derivatives.
-struct OrbitalSupport {
+struct OrbitalSupport
+{
     std::map<std::array<double, 4>, double> radii;
-    OrbitalSupport(const std::vector<GridBasisFunction>& basis,
-                   double eps_default);
+    OrbitalSupport(const std::vector<GridBasisFunction>& basis, double eps_default);
     double radius(const GridPrimitive& p) const;
 };
 
@@ -190,26 +187,18 @@ struct OrbitalSupport {
 /// @param kpts  Sampled k-points.
 /// @param S_k   Out: per-k overlap, resized to kpts.size() (nb × nb).
 /// @param T_k   Out: per-k kinetic energy [Hartree].
-void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis,
-                             const std::vector<double>& radii,
-                             const double L[3], const int m[3], double screen,
-                             const std::vector<KPoint>& kpts,
-                             std::vector<CplxMatrix>& S_k,
-                             std::vector<CplxMatrix>& T_k,
-                             double eps_default = 0);
+void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis, const std::vector<double>& radii,
+                             const double L[3], const int m[3], double screen, const std::vector<KPoint>& kpts,
+                             std::vector<CplxMatrix>& S_k, std::vector<CplxMatrix>& T_k, double eps_default = 0);
 
 /// Add the analytic GTH short-range potential to each Bloch matrix.
-void add_local_k(std::vector<CplxMatrix>& matrices,
-                 const std::vector<GridBasisFunction>& basis,
-                 const std::vector<GpwAtom>& atoms, const double L[3],
-                 const std::vector<KPoint>& kpts, double eps);
+void add_local_k(std::vector<CplxMatrix>& matrices, const std::vector<GridBasisFunction>& basis,
+                 const std::vector<GpwAtom>& atoms, const double L[3], const std::vector<KPoint>& kpts, double eps);
 
 /// Differentiate the screened local operator using translation invariance.
-void add_local_k_forces(
-    const GpwGeometry& geometry,
-    const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
-    std::span<const int> owner, std::span<const CplxMatrix> density, double eps,
-    std::vector<std::array<double, 3>>& force);
+void add_local_k_forces(const GpwGeometry& geometry, const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
+                        std::span<const int> owner, std::span<const CplxMatrix> density, double eps,
+                        std::vector<std::array<double, 3>>& force);
 
 /// @brief Phased Kleinman-Bylander GTH nonlocal matrices V_nl^k (adds onto
 ///        `V_k`, which must be pre-sized nb × nb per k).
@@ -226,29 +215,24 @@ void add_local_k_forces(
 /// @param L     Cell edges [Bohr]. @param mimg Image half-counts.
 /// @param screen Drop threshold for negligible projector overlaps.
 /// @param kpts  Sampled k-points.
-void add_nonlocal_kb_k(std::vector<CplxMatrix>& V_k,
-                       const std::vector<GridBasisFunction>& basis,
-                       const std::vector<GpwAtom>& atoms,
-                       const std::vector<double>& radii, const double L[3],
-                       const int mimg[3], double screen,
-                       const std::vector<KPoint>& kpts, double eps_default = 0);
+void add_nonlocal_kb_k(std::vector<CplxMatrix>& V_k, const std::vector<GridBasisFunction>& basis,
+                       const std::vector<GpwAtom>& atoms, const std::vector<double>& radii, const double L[3],
+                       const int mimg[3], double screen, const std::vector<KPoint>& kpts, double eps_default = 0);
 
 /// Stream Γ force coefficients in atomic units before the density is known.
 /// The callback receives atom, Cartesian axis, AO row, AO column and the
 /// multiplier of P(row,column), including both symmetric derivatives.
-void gamma_projector_force_terms(
-    const GpwGeometry& geometry,
-    const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
-    std::span<const int> owner, double screen,
-    const std::function<void(int, int, int, int, double)>& emit);
+void gamma_projector_force_terms(const GpwGeometry& geometry,
+                                 const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
+                                 std::span<const int> owner, double screen,
+                                 const std::function<void(int, int, int, int, double)>& emit);
 
 /// Contract the derivative of the same separable Bloch operator with P_k.
 template <class Matrix>
-void add_nonlocal_kb_k_forces(
-    const GpwGeometry& geometry,
-    const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
-    std::span<const int> owner, std::span<const Matrix> density, double screen,
-    std::vector<std::array<double, 3>>& force, double eps_default = 0);
+void add_nonlocal_kb_k_forces(const GpwGeometry& geometry,
+                              const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
+                              std::span<const int> owner, std::span<const Matrix> density, double screen,
+                              std::vector<std::array<double, 3>>& force, double eps_default = 0);
 
 /// @brief Per-k pre-summed complex basis-on-grid values.
 ///
@@ -259,7 +243,8 @@ void add_nonlocal_kb_k_forces(
 /// the images — the per-iteration cost is O(n_active · nb²) per k independent
 /// of how many lattice images a diffuse function spans (the regime of MOLOPT
 /// bases in few-Bohr cells).
-struct KpointBasisGrid {
+struct KpointBasisGrid
+{
     std::vector<long> gidx; ///< active grid-point linear indices.
     /// Dense per-point values: chi[k][a * nb + u] = χ_u^{k_k}(g_a).
     std::vector<std::vector<std::complex<double>>> chi;
@@ -272,26 +257,23 @@ struct KpointBasisGrid {
 ///        per basis function; Gaussian value reused across k, phase per image).
 /// @param grid Uniform density grid. @param basis Global basis.
 /// @param kpts Sampled k-points. @param eps Gaussian tail drop threshold.
-KpointBasisGrid
-build_kpoint_basis_grid(const UniformGrid& grid,
-                        const std::vector<GridBasisFunction>& basis,
-                        const std::vector<KPoint>& kpts, double eps);
+KpointBasisGrid build_kpoint_basis_grid(const UniformGrid& grid, const std::vector<GridBasisFunction>& basis,
+                                        const std::vector<KPoint>& kpts, double eps);
 
 /// @brief Accumulate w_k · ρ_k(r) into `rho` (length npts) from Hermitian P_k.
 /// @param kbg Pre-summed basis grid. @param ik k index into kbg.chi.
 /// @param P_k Hermitian density matrix at k. @param wk k weight.
-void collocate_density_k(const KpointBasisGrid& kbg, int ik,
-                         const CplxMatrix& P_k, double wk,
+void collocate_density_k(const KpointBasisGrid& kbg, int ik, const CplxMatrix& P_k, double wk,
                          std::vector<double>& rho);
 
 /// @brief Integrate V^k(μν) = Σ_g w V(g) conj(χ_μ^k) χ_ν^k for one k.
-CplxMatrix integrate_potential_k(const KpointBasisGrid& kbg, int ik,
-                                 const std::vector<double>& V_r);
+CplxMatrix integrate_potential_k(const KpointBasisGrid& kbg, int ik, const std::vector<double>& V_r);
 
 /// @brief Canonical-orthogonalization transform for one k:
 ///        X_k = U_kept diag(s^{−1/2}) with S_k = U diag(s) U†, dropping
 ///        overlap eigenvalues s < tau (never amplifying near-null directions).
-struct KOrth {
+struct KOrth
+{
     CplxMatrix X;      ///< nb × m transform, X† S_k X = I_m.
     int n_dropped = 0; ///< dropped directions (s < tau).
     double s_min = 0;  ///< smallest raw overlap eigenvalue.
@@ -305,8 +287,7 @@ struct KOrth {
 
 /// @brief Diagonalize H_k in the canonical-orthogonal basis:
 ///        (X† H X) C' = C' ε, C = X C'. Returns ascending ε and C (nb × m).
-std::pair<std::vector<double>, CplxMatrix> diagonalize_k(const CplxMatrix& H_k,
-                                                         const KOrth& orth);
+std::pair<std::vector<double>, CplxMatrix> diagonalize_k(const CplxMatrix& H_k, const KOrth& orth);
 
 /// @brief Natural orbitals of a Bloch density: \(P_k S_k c = n c\), solved as
 ///        \(X^\dagger (S_k P_k S_k) X\,c' = n\,c'\), \(c = X c'\) — the
@@ -317,14 +298,12 @@ std::pair<std::vector<double>, CplxMatrix> diagonalize_k(const CplxMatrix& H_k,
 /// @param orth Canonical orthogonalizer of `S_k`.
 /// @return Ascending occupations [dimensionless] and S-orthonormal natural
 ///         orbitals (nb × m); the most occupied are the rightmost columns.
-std::pair<std::vector<double>, CplxMatrix>
-natural_orbitals_k(const CplxMatrix& P_k, const CplxMatrix& S_k,
-                   const KOrth& orth);
+std::pair<std::vector<double>, CplxMatrix> natural_orbitals_k(const CplxMatrix& P_k, const CplxMatrix& S_k,
+                                                              const KOrth& orth);
 
 /// @brief k-space DIIS error vector e = X†(H P S − S P H)X — the complex
 ///        sibling of `linalg::diis_error`; → 0 at self-consistency.
-CplxMatrix k_diis_error(const CplxMatrix& H, const CplxMatrix& P,
-                        const CplxMatrix& S, const CplxMatrix& X);
+CplxMatrix k_diis_error(const CplxMatrix& H, const CplxMatrix& P, const CplxMatrix& S, const CplxMatrix& X);
 
 /// @brief k-summed Pulay DIIS on the per-k KS matrices.
 ///
@@ -332,24 +311,23 @@ CplxMatrix k_diis_error(const CplxMatrix& H, const CplxMatrix& P,
 /// commutator residual e^k = X†(H_k P_k S_k − S_k P_k H_k)X — the standard
 /// k-point generalization of the Γ `linalg::DIISMixer`. The magnitudes
 /// define a nonnegative residual norm for signed quadrature rules.
-class KDiis {
+class KDiis
+{
   public:
     using Reducer = std::function<void(double*, int)>;
     /// @param max_vectors History depth (≥ 1). @param weights k weights.
     /// @param sum Optional in-place reduction of the packed Pulay block.
     /// Empty means local histories; the helper never chooses a communicator.
     KDiis(int max_vectors, std::vector<double> weights, Reducer sum = {})
-        : max_vectors_(max_vectors), weights_(std::move(weights)),
-          sum_(std::move(sum)) {
+        : max_vectors_(max_vectors), weights_(std::move(weights)), sum_(std::move(sum))
+    {
         if (max_vectors < 1)
-            throw std::invalid_argument(
-                "KDiis: history depth must be positive");
+            throw std::invalid_argument("KDiis: history depth must be positive");
     }
 
     /// @brief Store {H_k}, {e_k} and return the extrapolated {H_k}.
     ///        Latest H during warm-up or on a singular B system.
-    std::vector<CplxMatrix> step(const std::vector<CplxMatrix>& H,
-                                 const std::vector<CplxMatrix>& e);
+    std::vector<CplxMatrix> step(const std::vector<CplxMatrix>& H, const std::vector<CplxMatrix>& e);
 
   private:
     int max_vectors_;

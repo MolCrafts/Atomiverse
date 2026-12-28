@@ -12,12 +12,16 @@
 /// Ostlund.
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Canonical closed-shell MP3 energy (RMP3).
-struct MP3Result {
+struct MP3Result
+{
     /// @brief Total correlation \(E^{(2)}+E^{(3)}\) [Hartree].
     double e_corr = 0.0;
     /// @brief Total energy = scf.energy + e_corr [Hartree].

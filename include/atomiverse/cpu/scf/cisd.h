@@ -11,12 +11,16 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief CIS(D) excitation energies and the parent CIS roots they correct.
-struct CISDResult {
+struct CISDResult
+{
     /// @brief CIS(D) excitation energies ω_CIS(D) = ω_CIS + U + V [eV],
     ///        ascending in the parent CIS order (same root indexing as
     ///        `TDA<RHF>::solve`).
@@ -36,7 +40,8 @@ struct CISDResult {
 /// singles are the same TDA roots as `TDA<RHF>::solve`.
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
-class CISD {
+class CISD
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).

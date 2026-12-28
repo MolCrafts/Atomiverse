@@ -18,12 +18,17 @@
 #include <vector>
 #include <xtensor/containers/xarray.hpp>
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
+namespace internal
+{
 
-struct PWWorkspace {
+struct PWWorkspace
+{
     int n_g = 0;
     int nr = 0, nc = 0; // real and complex FFT grid sizes
     int fft_nx = 0, fft_ny = 0, fft_nz = 0;
@@ -43,7 +48,8 @@ struct PWWorkspace {
     /// @brief Restricted XC input density ρ_v(G) + ρ_c(G).
     /// @param index Density-sphere index.
     /// @return Valence plus core density [Bohr⁻³].
-    std::complex<AccReal> xc_density(int index) const {
+    std::complex<AccReal> xc_density(int index) const
+    {
         return core_G.empty() ? rho_G[index] : rho_G[index] + core_G[index];
     }
 
@@ -51,13 +57,14 @@ struct PWWorkspace {
     /// @param index Density-sphere index.
     /// @param spin Channel 0 (↑) or 1 (↓).
     /// @return Channel valence plus half the core density [Bohr⁻³].
-    std::complex<AccReal> xc_density(int index, int spin) const {
+    std::complex<AccReal> xc_density(int index, int spin) const
+    {
         const auto valence = rho_spin_G[spin][index];
-        return core_G.empty() ? valence
-                              : valence + AccReal(0.5) * core_G[index];
+        return core_G.empty() ? valence : valence + AccReal(0.5) * core_G[index];
     }
 
-    void bind(PWKPointView point) {
+    void bind(PWKPointView point)
+    {
         gvec = &point.modes;
         n_g = gvec->count();
         kb_proj = point.projectors;
@@ -66,13 +73,9 @@ struct PWWorkspace {
 
     PWKPointView point() const { return {*gvec, kb_proj, atom_wfc}; }
 
-    PWProjectorView projectors() const {
-        return {*gvec, kb_proj, atom_pos_bohr, omega};
-    }
+    PWProjectorView projectors() const { return {*gvec, kb_proj, atom_pos_bohr, omega}; }
 
-    PWDensityView density() const {
-        return {{rho_G.data(), rho_G.size()}, rho_spin_G, nspin};
-    }
+    PWDensityView density() const { return {{rho_G.data(), rho_G.size()}, rho_spin_G, nspin}; }
 
     // FFT plan for r2c / c2r transforms
     std::unique_ptr<FFTPlan3D> fft;
@@ -85,7 +88,7 @@ struct PWWorkspace {
     xt::xarray<AccReal> rho_r;                   // real-space density
     xt::xarray<AccReal> V_xc_r;                  // real-space XC potential
     xt::xarray<AccReal> eigenvalues;             // per-band eigenvalues
-    xt::xarray<AccReal> V_eff_r; // V_eff on real-space grid [Hartree]
+    xt::xarray<AccReal> V_eff_r;                 // V_eff on real-space grid [Hartree]
 
     // Wavefunctions: wfc[b][ig] for band b, G-vector ig
     xt::xarray<std::complex<AccReal>> wfc;

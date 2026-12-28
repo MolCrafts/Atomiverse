@@ -10,13 +10,17 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Singlet EOM-EE-CCSD electronic excitation energies on a closed-shell
 ///        RHF → CCSD reference.
-struct EOMEECCSDResult {
+struct EOMEECCSDResult
+{
     /// @brief Singlet excitation energies ω [eV], ascending (dense non-symmetric
     ///        eigen-solve of the spin-orbital EOM-EE Jacobian, singlet-selected).
     std::vector<double> energy_ev;

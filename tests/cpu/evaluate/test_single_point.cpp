@@ -12,14 +12,17 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// @brief H2, 0.74 Angstrom. Symmetry fixes its STO-3G orbitals, so the SCF
 ///        converges as soon as it can compare two energies.
-cpu::Frame make_h2() {
+cpu::Frame make_h2()
+{
     cpu::Frame f(2);
     f.span(kAtom_z)[1] = 0.74;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_atomic_number)[i] = 1;
         f.span(kAtom_mass)[i] = 1.008;
     }
@@ -29,11 +32,13 @@ cpu::Frame make_h2() {
 
 } // namespace
 
-TEST(SinglePoint, SinglePointRunsBorrowedMethodAndPublishesItsEnergy) {
+TEST(SinglePoint, SinglePointRunsBorrowedMethodAndPublishesItsEnergy)
+{
     auto frame = make_h2();
     cpu::scf::RHF direct{cpu::scf::BasisSet::STO3G};
     cpu::scf::RHF borrowed{cpu::scf::BasisSet::STO3G};
-    for (auto* method : {&direct, &borrowed}) {
+    for (auto* method : {&direct, &borrowed})
+    {
         method->with_gradient(false);
         method->set_threads(1);
     }
@@ -41,6 +46,5 @@ TEST(SinglePoint, SinglePointRunsBorrowedMethodAndPublishesItsEnergy) {
     frame.meta.get(kEnergy) = 0;
     cpu::single_point(frame, borrowed);
     EXPECT_NEAR(borrowed.energy(), direct.energy(), 1e-11); // [Hartree]
-    EXPECT_NEAR(frame.meta.get(kEnergy),
-                borrowed.energy() * units::kHartreeInEv, 1e-9);
+    EXPECT_NEAR(frame.meta.get(kEnergy), borrowed.energy() * units::kHartreeInEv, 1e-9);
 }

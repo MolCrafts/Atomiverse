@@ -17,7 +17,8 @@
 using namespace ATV;
 using cpu::scf::EcpPotential;
 
-TEST(EcpPotential, ConstructorLooksUpDef2EcpEntryOfAu) {
+TEST(EcpPotential, ConstructorLooksUpDef2EcpEntryOfAu)
+{
     const EcpPotential au{molrs::Element::Au, "def2-ECP"};
     EXPECT_EQ(au.n_core, 60);
     ASSERT_EQ(au.channels.size(), 4u);
@@ -25,11 +26,15 @@ TEST(EcpPotential, ConstructorLooksUpDef2EcpEntryOfAu) {
 }
 
 // All-electron element in the family: throws, names supported entries.
-TEST(EcpPotential, ConstructorRejectsElementWithoutEcpNamingSupportedOnes) {
-    try {
+TEST(EcpPotential, ConstructorRejectsElementWithoutEcpNamingSupportedOnes)
+{
+    try
+    {
         EcpPotential o{molrs::Element::O, "def2-ECP"};
         FAIL() << "expected std::runtime_error";
-    } catch (const std::runtime_error& e) {
+    }
+    catch (const std::runtime_error& e)
+    {
         const std::string msg = e.what();
         EXPECT_NE(msg.find("def2-ECP"), std::string::npos) << msg;
         EXPECT_NE(msg.find("Supported"), std::string::npos) << msg;
@@ -38,12 +43,15 @@ TEST(EcpPotential, ConstructorRejectsElementWithoutEcpNamingSupportedOnes) {
 }
 
 // Unknown family name: throws, names the supported family.
-TEST(EcpPotential, ConstructorRejectsUnknownFamilyNamingSupportedOne) {
-    try {
+TEST(EcpPotential, ConstructorRejectsUnknownFamilyNamingSupportedOne)
+{
+    try
+    {
         EcpPotential i{molrs::Element::I, "stuttgart-rlc"};
         FAIL() << "expected std::runtime_error";
-    } catch (const std::runtime_error& e) {
-        EXPECT_NE(std::string(e.what()).find("def2-ECP"), std::string::npos)
-            << e.what();
+    }
+    catch (const std::runtime_error& e)
+    {
+        EXPECT_NE(std::string(e.what()).find("def2-ECP"), std::string::npos) << e.what();
     }
 }

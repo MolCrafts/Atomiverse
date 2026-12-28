@@ -7,9 +7,11 @@
 
 #include "atomiverse/cpu/linalg/internal/density_product.h"
 
-namespace ATV::cpu::scf {
+namespace ATV::cpu::scf
+{
 
-RealMatrix SlaterDeterminant::density_of_(const Channel& ch) {
+RealMatrix SlaterDeterminant::density_of_(const Channel& ch)
+{
     const int n = static_cast<int>(ch.C.shape()[0]);
     int occupied = 0;
     for (double f : ch.occupation)
@@ -23,22 +25,23 @@ RealMatrix SlaterDeterminant::density_of_(const Channel& ch) {
     // one-sided weighted product and column-major output.
     const bool transposed = n >= 256;
     const auto shape =
-        transposed
-            ? std::array<std::size_t, 2>{static_cast<std::size_t>(occupied),
-                                         static_cast<std::size_t>(n)}
-            : std::array<std::size_t, 2>{static_cast<std::size_t>(n),
-                                         static_cast<std::size_t>(occupied)};
+        transposed ? std::array<std::size_t, 2>{static_cast<std::size_t>(occupied), static_cast<std::size_t>(n)}
+                   : std::array<std::size_t, 2>{static_cast<std::size_t>(n), static_cast<std::size_t>(occupied)};
     RealMatrix selected = RealMatrix::from_shape(shape);
     RealMatrix weighted = RealMatrix::from_shape(shape);
-    if (transposed) {
-        for (int begin = 0; begin < n; begin += 16) {
+    if (transposed)
+    {
+        for (int begin = 0; begin < n; begin += 16)
+        {
             int column = 0;
-            for (std::size_t j = 0; j < ch.occupation.size(); ++j) {
+            for (std::size_t j = 0; j < ch.occupation.size(); ++j)
+            {
                 const double f = ch.occupation(j);
                 if (f == 0.0)
                     continue; // Exclude the column before reading coefficients.
                 const double* source = ch.C.data() + j * n;
-                for (int i = begin; i < std::min(n, begin + 16); ++i) {
+                for (int i = begin; i < std::min(n, begin + 16); ++i)
+                {
                     const auto offset = column + std::size_t(occupied) * i;
                     selected.data()[offset] = source[i];
                     weighted.data()[offset] = source[i] * f;
@@ -46,30 +49,32 @@ RealMatrix SlaterDeterminant::density_of_(const Channel& ch) {
                 ++column;
             }
         }
-    } else {
+    }
+    else
+    {
         int column = 0;
-        for (std::size_t j = 0; j < ch.occupation.size(); ++j) {
+        for (std::size_t j = 0; j < ch.occupation.size(); ++j)
+        {
             const double f = ch.occupation(j);
             if (f == 0.0)
                 continue;
             const double* source = ch.C.data() + j * n;
             double* right = selected.data() + std::size_t(column) * n;
             double* left = weighted.data() + std::size_t(column) * n;
-            for (int i = 0; i < n; ++i) {
+            for (int i = 0; i < n; ++i)
+            {
                 right[i] = source[i];
                 left[i] = source[i] * f;
             }
             ++column;
         }
     }
-    RealMatrix density = RealMatrix::from_shape(
-        {static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
+    RealMatrix density = RealMatrix::from_shape({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
     if (transposed)
-        linalg::internal::density_product(n, occupied, 1.0, weighted.data(),
-                                          selected.data(), density.data());
+        linalg::internal::density_product(n, occupied, 1.0, weighted.data(), selected.data(), density.data());
     else
-        linalg::internal::gemm('N', 'T', n, n, occupied, 1.0, weighted.data(),
-                               n, selected.data(), n, 0.0, density.data(), n);
+        linalg::internal::gemm('N', 'T', n, n, occupied, 1.0, weighted.data(), n, selected.data(), n, 0.0,
+                               density.data(), n);
     return density;
 }
 

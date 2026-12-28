@@ -24,15 +24,18 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/component/potential.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Bulk PIM self-consistent induced-dipole Potential.
 ///
 /// Many-body (SCC) — inherits `Potential`, not `Pair`. O(N²) all-pairs
 /// foothold (NeighborConsumer withdrawn); production neighbor-list path
 /// deferred.
-class PimInducedDipole : public Potential {
+class PimInducedDipole : public Potential
+{
   public:
     bool requires_full_frame() const override { return true; }
     /// @param cutoff Real-space multipole cutoff [Å] (must be > 0).
@@ -42,8 +45,7 @@ class PimInducedDipole : public Potential {
     ///        typical 0.39).
     /// @param pol_tol Induced-dipole SCC threshold on max |\Deltaμ| [e·Å].
     /// @param pol_max_iter Maximum SCC iterations.
-    PimInducedDipole(double cutoff, std::vector<double> alpha_by_type,
-                     double thole_a = 0.39, double pol_tol = 1e-10,
+    PimInducedDipole(double cutoff, std::vector<double> alpha_by_type, double thole_a = 0.39, double pol_tol = 1e-10,
                      int pol_max_iter = 100);
 
     /// Cutoff [Å] — public (no Config bag).

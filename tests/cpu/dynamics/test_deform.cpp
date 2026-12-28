@@ -11,11 +11,9 @@
 
 #include "cpu/dynamics/timestep_helpers.h"
 
-TEST(Deform, SetTimestepReplacesConstructorTimestep) {
+TEST(Deform, SetTimestepReplacesConstructorTimestep)
+{
     atv_test::dynamics::expect_consumer_uses_published_timestep(
-        [](double dt) {
-            return ATV::cpu::md::Deform(ATV::cpu::md::Deform::Mode::erate, 0.01,
-                                        dt);
-        },
+        [](double dt) { return ATV::cpu::md::Deform(ATV::cpu::md::Deform::Mode::erate, 0.01, dt); },
         ATV::md::Phase::end_of_step);
 }

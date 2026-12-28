@@ -16,20 +16,23 @@
 #include <algorithm>
 #include <utility>
 
-namespace ATV::cuda::minimizer {
-namespace {
+namespace ATV::cuda::minimizer
+{
+namespace
+{
 using internal::State;
 
-__global__ void decide(State* state, const Verdict* votes, const bool* required,
-                       std::size_t count, const ForceFault* fault) {
+__global__ void decide(State* state, const Verdict* votes, const bool* required, std::size_t count,
+                       const ForceFault* fault)
+{
     if (!state->enabled)
         return;
     driver::internal::DeviceVerdict decision;
-    decision.stopped = state->internal_invalid || state->internal_exhausted
-                       || state->distance_failed;
+    decision.stopped = state->internal_invalid || state->internal_exhausted || state->distance_failed;
     for (std::size_t i = 0; i < count; ++i)
         decision.add(i, votes[i], required[i]);
-    if (fault && fault->kinds) {
+    if (fault && fault->kinds)
+    {
         state->fault = *fault;
         decision.stopped = true;
     }
@@ -39,7 +42,8 @@ __global__ void decide(State* state, const Verdict* votes, const bool* required,
 }
 } // namespace
 
-internal::Batch::~Batch() {
+internal::Batch::~Batch()
+{
     cudaFree(device);
     cudaFree(block);
     cudaFreeHost(pinned);
@@ -48,7 +52,8 @@ internal::Batch::~Batch() {
     cudaFree(requirements);
 }
 
-void internal::Batch::prepare(bool retain_trace, cudaStream_t stream) {
+void internal::Batch::prepare(bool retain_trace, cudaStream_t stream)
+{
     ATV_CUDA_CHECK(device_malloc(&device, sizeof(State)));
     ATV_CUDA_CHECK(cudaMallocHost(&enabled, sizeof(int)));
     if (!retain_trace)
@@ -58,39 +63,37 @@ void internal::Batch::prepare(bool retain_trace, cudaStream_t stream) {
     ATV_CUDA_CHECK(cudaMemsetAsync(block, 0, sizeof(TraceBlock), stream));
 }
 
-BigInt internal::Batch::next_chunk(BigInt remaining) {
+BigInt internal::Batch::next_chunk(BigInt remaining)
+{
     std::unique_lock lock(mutex);
-    space.wait(lock, [this] {
-        return terminal || outstanding < (single_step ? 1 : 2);
-    });
-    return terminal ? 0
-                    : std::min(remaining,
-                               single_step ? BigInt{1} : TraceBlock::capacity);
+    space.wait(lock, [this] { return terminal || outstanding < (single_step ? 1 : 2); });
+    return terminal ? 0 : std::min(remaining, single_step ? BigInt{1} : TraceBlock::capacity);
 }
 
-void internal::Batch::publish(cudaStream_t stream) {
+void internal::Batch::publish(cudaStream_t stream)
+{
     // The producer admits one chunk at a time. Until its callback is
     // queued, only older chunks can retire. Stream order protects both
     // pinned slots from reuse while the callback reads them.
-    ATV_CUDA_CHECK(cudaMemcpyAsync(enabled, &device->enabled, sizeof(int),
-                                   cudaMemcpyDeviceToHost, stream));
-    if (block) {
-        ATV_CUDA_CHECK(cudaMemcpyAsync(pinned, block, sizeof(TraceBlock),
-                                       cudaMemcpyDeviceToHost, stream));
-        ATV_CUDA_CHECK(
-            cudaMemsetAsync(&block->size, 0, sizeof(block->size), stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(enabled, &device->enabled, sizeof(int), cudaMemcpyDeviceToHost, stream));
+    if (block)
+    {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(pinned, block, sizeof(TraceBlock), cudaMemcpyDeviceToHost, stream));
+        ATV_CUDA_CHECK(cudaMemsetAsync(&block->size, 0, sizeof(block->size), stream));
     }
     auto deliver = [](void* data) noexcept {
         auto& batch = *static_cast<Batch*>(data);
-        if (batch.pinned && !batch.delivery_error) {
-            try {
-                if (batch.pinned->size < 0
-                    || batch.pinned->size > TraceBlock::capacity)
+        if (batch.pinned && !batch.delivery_error)
+        {
+            try
+            {
+                if (batch.pinned->size < 0 || batch.pinned->size > TraceBlock::capacity)
                     throw std::logic_error("invalid minimizer trace size");
                 auto* first = batch.pinned->records;
-                batch.trace->insert(batch.trace->end(), first,
-                                    first + batch.pinned->size);
-            } catch (...) {
+                batch.trace->insert(batch.trace->end(), first, first + batch.pinned->size);
+            }
+            catch (...)
+            {
                 batch.delivery_error = std::current_exception();
             }
         }
@@ -105,23 +108,26 @@ void internal::Batch::publish(cudaStream_t stream) {
         std::lock_guard lock(mutex);
         ++outstanding;
     }
-    try {
+    try
+    {
 #ifdef ATV_GPU_HIP
         ATV_CUDA_CHECK(hipLaunchHostFunc(stream, deliver, this));
 #else
         ATV_CUDA_CHECK(cudaLaunchHostFunc(stream, deliver, this));
 #endif
-    } catch (...) {
+    }
+    catch (...)
+    {
         std::lock_guard lock(mutex);
         --outstanding;
         throw;
     }
 }
 
-BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
+BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter)
+{
     if (max_iter < 0)
-        throw std::invalid_argument(
-            "Minimize iteration budget must be nonnegative");
+        throw std::invalid_argument("Minimize iteration budget must be nonnegative");
     bool descent = false;
     internal::CellRun* cell = nullptr;
     for_each_pending_mut([&](Component& c) {
@@ -133,23 +139,22 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
         if (auto* joint = dynamic_cast<JointIsotropicRelax*>(&c))
             cell = &joint->run_;
     });
-    if (cell) {
+    if (cell)
+    {
         cpu::minimizer::internal::require_unconstrained_cell(frame);
         if (!(frame.box.volume() > 0) || !std::isfinite(frame.box.volume()))
-            throw std::invalid_argument(
-                "Cell relaxation requires positive finite volume");
+            throw std::invalid_argument("Cell relaxation requires positive finite volume");
         cell->stop_on_nan = false;
     }
     const auto mobile = cpu::minimizer::internal::mobile_count(frame, false);
-    if (descent) {
+    if (descent)
+    {
         const auto mass = std::as_const(frame).span(kAtom_mass);
-        const int* fixed =
-            mobile ? frame.span(ATV::minimizer::kAtomFixed).data() : nullptr;
-        for (int i = 0; i < frame.nlocal(); ++i) {
-            if ((!fixed || !fixed[i])
-                && (!std::isfinite(mass[i]) || mass[i] <= 0))
-                throw std::invalid_argument(
-                    "Set finite positive atoms.mass for every mobile atom");
+        const int* fixed = mobile ? frame.span(ATV::minimizer::kAtomFixed).data() : nullptr;
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            if ((!fixed || !fixed[i]) && (!std::isfinite(mass[i]) || mass[i] <= 0))
+                throw std::invalid_argument("Set finite positive atoms.mass for every mobile atom");
         }
     }
     // Keep the immutable mask alive through graph destruction, including
@@ -157,20 +162,21 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
     std::unique_ptr<int, decltype(&cudaFree)> mask(nullptr, cudaFree);
     internal::Batch batch;
     State result{};
-    try {
+    try
+    {
         // Wilson incidence omits fixed columns when components build.
         if (!backend_)
             backend_ = std::make_unique<cuda::Backend>();
         auto& context = backend_->context();
         auto& opt = context.opt;
-        if (mobile && *mobile != frame.nlocal()) {
+        if (mobile && *mobile != frame.nlocal())
+        {
             const auto bytes = frame.nlocal() * sizeof(int);
             int* device = nullptr;
             ATV_CUDA_CHECK(device_malloc(&device, bytes));
             mask.reset(device);
-            ATV_CUDA_CHECK(cudaMemcpy(
-                device, frame.span(ATV::minimizer::kAtomFixed).data(), bytes,
-                cudaMemcpyHostToDevice));
+            ATV_CUDA_CHECK(
+                cudaMemcpy(device, frame.span(ATV::minimizer::kAtomFixed).data(), bytes, cudaMemcpyHostToDevice));
         }
         opt.fixed = mask.get();
         opt.mobile = mobile.value_or(frame.nlocal());
@@ -183,54 +189,47 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
         // without a phase predicate. Preserve its exact launch count.
         for_each_pending([&](const Component& component) {
             const auto& t = typeid(component);
-            const bool traced = t == typeid(CG) || t == typeid(LBFGS)
-                                || t == typeid(SteepestDescent);
+            const bool traced = t == typeid(CG) || t == typeid(LBFGS) || t == typeid(SteepestDescent);
             retain_trace |= traced;
-            if (t != typeid(ZeroForces) && t != typeid(ZeroEnergy)
-                && t != typeid(ZeroStress) && t != typeid(BondHarmonic)
-                && t != typeid(PairLJCut) && t != typeid(NeighborList)
-                && t != typeid(AngleHarmonic) && t != typeid(DihedralFourier)
-                && t != typeid(InternalCoordinates) && !traced
-                && t != typeid(FIRE) && t != typeid(ProjectedGradient)
-                && t != typeid(IsotropicCellRelax)
-                && t != typeid(AnisotropicCellRelax)
-                && t != typeid(JointIsotropicRelax)
-                && !dynamic_cast<const internal::PredicatedForce*>(&component)
-                && !dynamic_cast<const Criterion*>(&component)
-                && !dynamic_cast<const AsyncConsumer*>(&component))
+            if (t != typeid(ZeroForces) && t != typeid(ZeroEnergy) && t != typeid(ZeroStress) &&
+                t != typeid(BondHarmonic) && t != typeid(PairLJCut) && t != typeid(NeighborList) &&
+                t != typeid(AngleHarmonic) && t != typeid(DihedralFourier) && t != typeid(InternalCoordinates) &&
+                !traced && t != typeid(FIRE) && t != typeid(ProjectedGradient) && t != typeid(IsotropicCellRelax) &&
+                t != typeid(AnisotropicCellRelax) && t != typeid(JointIsotropicRelax) &&
+                !dynamic_cast<const internal::PredicatedForce*>(&component) &&
+                !dynamic_cast<const Criterion*>(&component) && !dynamic_cast<const AsyncConsumer*>(&component))
                 resident = false;
         });
         {
             DispatchGuard guard{*this};
-            if (cell && max_iter > 0) {
+            if (cell && max_iter > 0)
+            {
                 batch.single_step = !resident;
                 resident = true;
             }
-            for (auto* criterion : criteria_) {
+            for (auto* criterion : criteria_)
+            {
                 auto* p = dynamic_cast<PressureConverged*>(criterion);
                 auto* s = dynamic_cast<StressConverged*>(criterion);
-                if (p || s) {
+                if (p || s)
+                {
                     if (!cell)
-                        throw std::invalid_argument(
-                            "Cell criteria require a cell optimizer");
+                        throw std::invalid_argument("Cell criteria require a cell optimizer");
                     const double unit = context.units.ev_per_cubic_angstrom();
                     internal::CellRule rule =
-                        p ? internal::CellRule{p->target_,
-                                               units::resolve_style_default(
-                                                   p->tolerance_, 1e-5 * unit)}
-                          : internal::CellRule{
-                                s->target_,
-                                units::resolve_style_default(s->tolerance_,
-                                                             1e-4 * unit),
-                                {s->axes_[0], s->axes_[1], s->axes_[2]}};
+                        p ? internal::CellRule{p->target_, units::resolve_style_default(p->tolerance_, 1e-5 * unit)}
+                          : internal::CellRule{s->target_,
+                                               units::resolve_style_default(s->tolerance_, 1e-4 * unit),
+                                               {s->axes_[0], s->axes_[1], s->axes_[2]}};
                     policies.push_back(rule.bind(cell->device));
-                } else {
+                }
+                else
+                {
                     if (cell && dynamic_cast<StopOnNaN*>(criterion))
                         cell->stop_on_nan = true;
                     policies.push_back(criterion->device_policy());
                     if (cell && !policies.back())
-                        throw std::invalid_argument(
-                            "Cell relaxation requires device criteria");
+                        throw std::invalid_argument("Cell relaxation requires device criteria");
                 }
                 resident &= bool(policies.back());
             }
@@ -239,41 +238,35 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
         for (auto* component : this->plan_.components())
             if (auto* p = dynamic_cast<ProjectedGradient*>(component))
                 projected = p;
-        auto* distance =
-            criteria_.size() == 1
-                ? dynamic_cast<DistanceConverged*>(criteria_.front())
-                : nullptr;
-        if (projected) {
+        auto* distance = criteria_.size() == 1 ? dynamic_cast<DistanceConverged*>(criteria_.front()) : nullptr;
+        if (projected)
+        {
             if (!distance)
                 throw std::invalid_argument("Use DistanceConverged alone "
                                             "with CUDA ProjectedGradient");
             for (const auto& slot : this->plan_.slots)
                 for (const auto& op : slot.ops)
                     if (op.component->changes_box(slot.phase))
-                        throw std::invalid_argument(
-                            "ProjectedGradient requires a fixed cell");
+                        throw std::invalid_argument("ProjectedGradient requires a fixed cell");
             // Unpredicated extensions must see exactly the committed steps.
             batch.single_step = !resident;
             resident = max_iter > 0;
             projected->prepare(frame, {context, backend_->frame()});
-        } else if (distance)
-            throw std::invalid_argument(
-                "Use DistanceConverged with CUDA ProjectedGradient");
-        if (resident) {
+        }
+        else if (distance)
+            throw std::invalid_argument("Use DistanceConverged with CUDA ProjectedGradient");
+        if (resident)
+        {
             batch.prepare(retain_trace, stream);
             const auto count = criteria_.size();
             auto required = std::make_unique<bool[]>(count);
             for (std::size_t i = 0; i < count; ++i)
                 required[i] = criteria_[i]->contributes_to_convergence();
+            ATV_CUDA_CHECK(device_malloc(&batch.votes, count * sizeof(Verdict)));
+            ATV_CUDA_CHECK(device_malloc(&batch.requirements, count * sizeof(bool)));
+            ATV_CUDA_CHECK(cudaMemcpy(batch.device, &result, sizeof(State), cudaMemcpyHostToDevice));
             ATV_CUDA_CHECK(
-                device_malloc(&batch.votes, count * sizeof(Verdict)));
-            ATV_CUDA_CHECK(
-                device_malloc(&batch.requirements, count * sizeof(bool)));
-            ATV_CUDA_CHECK(cudaMemcpy(batch.device, &result, sizeof(State),
-                                      cudaMemcpyHostToDevice));
-            ATV_CUDA_CHECK(cudaMemcpy(batch.requirements, required.get(),
-                                      count * sizeof(bool),
-                                      cudaMemcpyHostToDevice));
+                cudaMemcpy(batch.requirements, required.get(), count * sizeof(bool), cudaMemcpyHostToDevice));
             opt.batch = &batch;
             opt.enabled = &batch.device->enabled;
         }
@@ -291,35 +284,39 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
         this->backend_->set_report_step(max_iter - 1);
         BigInt iters = 0;
         bool stopped = false;
-        if (!resident) {
-            for (BigInt s = 0; s < max_iter; ++s) {
+        if (!resident)
+        {
+            for (BigInt s = 0; s < max_iter; ++s)
+            {
                 this->mutable_outer_status().reset();
                 step_once(s);
                 ++iters;
-                if (this->poll_criteria_(s) != Verdict::Continue) {
+                if (this->poll_criteria_(s) != Verdict::Continue)
+                {
                     stopped = true;
                     break;
                 }
             }
-        } else {
+        }
+        else
+        {
             DispatchGuard guard{*this};
             BigInt s = 0;
-            while (s < max_iter) {
+            while (s < max_iter)
+            {
                 // Ramp from one iteration to a full trace block. Early
                 // convergence then leaves few predicated trials in flight.
-                const auto count =
-                    batch.next_chunk(std::min(s + 1, max_iter - s));
+                const auto count = batch.next_chunk(std::min(s + 1, max_iter - s));
                 if (!count)
                     break;
                 const auto end = s + count;
-                for (; s < end; ++s) {
+                for (; s < end; ++s)
+                {
                     step_once(s);
                     for (std::size_t i = 0; i < policies.size(); ++i)
-                        policies[i](&batch.device->metrics, s, opt.enabled,
-                                    batch.votes + i, context.stream);
-                    decide<<<1, 1, 0, stream>>>(
-                        batch.device, batch.votes, batch.requirements,
-                        policies.size(), backend_->frame().force_fault);
+                        policies[i](&batch.device->metrics, s, opt.enabled, batch.votes + i, context.stream);
+                    decide<<<1, 1, 0, stream>>>(batch.device, batch.votes, batch.requirements, policies.size(),
+                                                backend_->frame().force_fault);
                 }
                 batch.publish(stream);
                 if (batch.single_step && status_.stop_requested)
@@ -327,16 +324,17 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
             }
 
             ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-            ATV_CUDA_CHECK(cudaMemcpy(&result, batch.device, sizeof(State),
-                                      cudaMemcpyDeviceToHost));
+            ATV_CUDA_CHECK(cudaMemcpy(&result, batch.device, sizeof(State), cudaMemcpyDeviceToHost));
             if (batch.delivery_error)
                 std::rethrow_exception(batch.delivery_error);
             if (result.failure)
                 internal::throw_line_failure(result.failure, backend_->frame());
             iters = result.completed;
-            if (!result.decision.invalid) {
+            if (!result.decision.invalid)
+            {
                 metrics_ = result.metrics;
-                if (batch.check) {
+                if (batch.check)
+                {
                     batch.check->last_energy_ = metrics_.energy;
                     batch.check->max_force_ = metrics_.max_force;
                 }
@@ -344,11 +342,11 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
                     cuda::throw_if_force_fault(backend_->frame());
             }
             if (result.internal_invalid)
-                throw std::runtime_error(
-                    "Invalid internal geometry or unresolved Wilson gradient");
+                throw std::runtime_error("Invalid internal geometry or unresolved Wilson gradient");
             if (result.internal_exhausted)
                 mutable_outer_status().reason = "internal_line_search_failed";
-            if (status_.stop_requested) {
+            if (status_.stop_requested)
+            {
                 result.decision.stopped = true;
                 result.decision.reason = driver::internal::DeviceVerdict::none;
             }
@@ -369,12 +367,18 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
         opt.batch = nullptr;
         teardown_pass(frame);
         return iters;
-    } catch (...) {
+    }
+    catch (...)
+    {
         // The backend ledger owns partial builds and reverse destruction.
-        if (this->backend_) {
-            try {
+        if (this->backend_)
+        {
+            try
+            {
                 this->backend_->shutdown();
-            } catch (...) {
+            }
+            catch (...)
+            {
             }
         }
         this->built_plugins_.clear();

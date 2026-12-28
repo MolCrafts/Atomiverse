@@ -6,12 +6,15 @@
 #include <span>
 #include <vector>
 
-namespace ATV::cpu::scf {
+namespace ATV::cpu::scf
+{
 /// @brief Isolated two-body XDM(BJ) for neutral restricted H/O molecules.
-class XDM {
+class XDM
+{
   public:
     /// @brief Caller-supplied neutral atom data in atomic units.
-    struct Reference {
+    struct Reference
+    {
         int z;         ///< Atomic number.
         double volume; ///< Free volume [Bohr³].
         double alpha;  ///< Free polarizability [Bohr³].
@@ -20,11 +23,13 @@ class XDM {
         std::vector<std::array<double, 4>> spline;
     };
     /// @brief Squared moments [Bohr², Bohr⁴, Bohr⁶], volume and alpha [Bohr³], population [e].
-    struct Atom {
+    struct Atom
+    {
         double m1, m2, m3, volume, alpha, population;
     };
     /// @brief Dispersion coefficients [Ha Bohr^n] and damped radius [Bohr].
-    struct Pair {
+    struct Pair
+    {
         double c6, c8, c10, radius;
     };
 
@@ -33,14 +38,12 @@ class XDM {
     /// @param a1 BJ scale (dimensionless).
     /// @param a2 BJ offset [Å].
     /// @param references One neutral reference per element.
-    XDM(BasisSet basis, double a1, double a2,
-        std::vector<Reference> references);
+    XDM(BasisSet basis, double a1, double a2, std::vector<Reference> references);
     /// @brief Evaluate the correction and replace the diagnostics.
     /// @param frame Isolated geometry [Å] and atomic numbers.
     /// @param determinant Matched restricted orbitals in Atomiverse AO order.
     /// @return Correction energy [Ha].
-    double calc_energy(const Frame& frame,
-                       const SlaterDeterminant& determinant);
+    double calc_energy(const Frame& frame, const SlaterDeterminant& determinant);
     /// @brief Integrated atomic properties. @return Frame-ordered diagnostics.
     std::span<const Atom> atoms() const { return atoms_; }
     /// @brief Explicit forces holding moments and damping fixed. @return Ha/Bohr.

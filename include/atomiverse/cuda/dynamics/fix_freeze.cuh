@@ -8,11 +8,13 @@
 
 #include <memory>
 
-namespace ATV::cuda::md {
+namespace ATV::cuda::md
+{
 
 /// @brief Hold one atom type at its original positions through both Verlet kicks.
 /// Attach with MD::set_observer. Positions follow stable tags across row moves.
-class FixFreeze : public cuda::Constraint, public cuda::ConstraintProvider {
+class FixFreeze : public cuda::Constraint, public cuda::ConstraintProvider
+{
   public:
     /// @brief Select the wall atoms.
     /// @param type_id Force-field type index in kAtom_type (dimensionless).
@@ -25,20 +27,17 @@ class FixFreeze : public cuda::Constraint, public cuda::ConstraintProvider {
     int type_id() const noexcept { return type_id_; }
     std::string name() const override { return "fix_freeze"; }
     bool graph_capturable() const override { return true; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +1000),
                 ATV::make_binding(ATV::md::Phase::post_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, +200)};
     }
-    const cuda::ConstraintProvider* as_constraint() const override {
-        return this;
-    }
+    const cuda::ConstraintProvider* as_constraint() const override { return this; }
     BigInt n_constraints(const cpu::Frame& frame) const override;
-    void count_constraints_by_type(const cpu::Frame& frame,
-                                   std::vector<BigInt>& by_type) const override;
+    void count_constraints_by_type(const cpu::Frame& frame, std::vector<BigInt>& by_type) const override;
     void build(const BuildContext& ctx) override;
-    void invalidate_inputs(InputChange changes,
-                           const BuildContext& ctx) override;
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext& ctx) override;
     void destroy(const DestroyContext&) override;

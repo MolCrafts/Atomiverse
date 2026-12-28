@@ -7,15 +7,18 @@
 
 #include <xtensor-blas/xlinalg.hpp>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 // Dense-input adapter for internal post-HF/operator consumers. All exact
 // contractions use the same s8 engine; SCF retains its engine across iterations.
 
-void internal::IntegralView::coulomb_exchange_fused(const RealMatrix& P_total,
-                                                    RealMatrix& G) const {
+void internal::IntegralView::coulomb_exchange_fused(const RealMatrix& P_total, RealMatrix& G) const
+{
     internal::ExactJK engine;
     engine.prepare(*this);
     RealMatrix J, K;

@@ -13,7 +13,8 @@
 /// @return The matching enumerator.
 /// @throws std::invalid_argument (Python `ValueError`) on an unsupported
 ///         name, listing every supported name — no fallback basis.
-inline ATV::cpu::scf::BasisSet basis_from_name(const std::string& name) {
+inline ATV::cpu::scf::BasisSet basis_from_name(const std::string& name)
+{
     using ATV::cpu::scf::BasisSet;
     static constexpr std::pair<const char*, BasisSet> kTable[] = {
         {"STO-3G", BasisSet::STO3G},
@@ -28,13 +29,13 @@ inline ATV::cpu::scf::BasisSet basis_from_name(const std::string& name) {
         {"cc-pVDZ", BasisSet::CcPVDZ},
     };
     std::string supported;
-    for (const auto& [key, value] : kTable) {
+    for (const auto& [key, value] : kTable)
+    {
         if (name == key)
             return value;
         if (!supported.empty())
             supported += ", ";
         supported += key;
     }
-    throw std::invalid_argument("unknown basis set '" + name
-                                + "'; supported: " + supported);
+    throw std::invalid_argument("unknown basis set '" + name + "'; supported: " + supported);
 }

@@ -5,20 +5,24 @@
 #include <string>
 #include <vector>
 
-namespace xc_density_reference {
+namespace xc_density_reference
+{
 
-struct Case {
+struct Case
+{
     std::string name;
     int nao;
     std::vector<double> ao, dm, rho;
     void read(atv_test::Reference& in) { in(name, nao, ao, dm, rho); }
 };
-struct Table {
+struct Table
+{
     std::vector<double> atoms, coords;
     std::vector<Case> cases;
     void read(atv_test::Reference& in) { in(atoms, coords, cases); }
 };
-inline const Table& table() {
+inline const Table& table()
+{
     static const auto all = atv_test::Reference::load<Table>("xc_density");
     return all;
 }

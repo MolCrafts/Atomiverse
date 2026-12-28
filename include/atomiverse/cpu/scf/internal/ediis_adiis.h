@@ -37,22 +37,27 @@
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief EDIIS: energy-DIIS Fock mixer over a (F, D, E) history.
 ///
 /// DOI 10.1063/1.1470195. Dual-channel histories share one coefficient set
 /// (spin-summed trace metric), mirroring `DIISMixer`.
-class EDIISMixer {
+class EDIISMixer
+{
   public:
     /// @param max_vectors Maximum number of stored (F, D, E) iterates.
-    explicit EDIISMixer(int max_vectors = 6) : max_vectors_(max_vectors) {
+    explicit EDIISMixer(int max_vectors = 6) : max_vectors_(max_vectors)
+    {
         if (max_vectors < 1)
-            throw std::invalid_argument(
-                "EDIISMixer: history depth must be positive");
+            throw std::invalid_argument("EDIISMixer: history depth must be positive");
     }
 
     /// @brief Store a new iterate and return the EDIIS-combined Fock pair.
@@ -63,9 +68,8 @@ class EDIISMixer {
     /// @param energy  SCF total (or electronic — any constant shift drops
     ///                out under Σc = 1) energy of this iterate [Hartree].
     /// @return Combined (F̃_α, F̃_β) = Σ_i c_i (F_α,i, F_β,i) [Hartree].
-    std::pair<RealMatrix, RealMatrix>
-    step(const RealMatrix& F_alpha, const RealMatrix& D_alpha,
-         const RealMatrix& F_beta, const RealMatrix& D_beta, double energy);
+    std::pair<RealMatrix, RealMatrix> step(const RealMatrix& F_alpha, const RealMatrix& D_alpha,
+                                           const RealMatrix& F_beta, const RealMatrix& D_beta, double energy);
 
     /// @brief Single-channel convenience (restricted SCF; D is the total,
     ///        factor-2 density).
@@ -97,8 +101,7 @@ class EDIISMixer {
     std::deque<double> E_;
     std::vector<double> c_;
 
-    void push_(const RealMatrix& Fa, const RealMatrix& Da, const RealMatrix& Fb,
-               const RealMatrix& Db, double energy);
+    void push_(const RealMatrix& Fa, const RealMatrix& Da, const RealMatrix& Fb, const RealMatrix& Db, double energy);
     void solve_();
 };
 
@@ -107,13 +110,14 @@ class EDIISMixer {
 /// DOI 10.1063/1.3304922. Energy-free: the objective uses only density and
 /// Fock differences against the latest iterate. Dual-channel histories share
 /// one coefficient set (spin-summed trace metric), mirroring `DIISMixer`.
-class ADIISMixer {
+class ADIISMixer
+{
   public:
     /// @param max_vectors Maximum number of stored (F, D) iterates.
-    explicit ADIISMixer(int max_vectors = 6) : max_vectors_(max_vectors) {
+    explicit ADIISMixer(int max_vectors = 6) : max_vectors_(max_vectors)
+    {
         if (max_vectors < 1)
-            throw std::invalid_argument(
-                "ADIISMixer: history depth must be positive");
+            throw std::invalid_argument("ADIISMixer: history depth must be positive");
     }
 
     /// @brief Store a new iterate and return the ADIIS-combined Fock pair.
@@ -122,10 +126,8 @@ class ADIISMixer {
     /// @param F_beta  β Fock matrix [Hartree].
     /// @param D_beta  β density matrix paired with `F_beta` (dimensionless).
     /// @return Combined (F̃_α, F̃_β) = Σ_i c_i (F_α,i, F_β,i) [Hartree].
-    std::pair<RealMatrix, RealMatrix> step(const RealMatrix& F_alpha,
-                                           const RealMatrix& D_alpha,
-                                           const RealMatrix& F_beta,
-                                           const RealMatrix& D_beta);
+    std::pair<RealMatrix, RealMatrix> step(const RealMatrix& F_alpha, const RealMatrix& D_alpha,
+                                           const RealMatrix& F_beta, const RealMatrix& D_beta);
 
     /// @brief Single-channel convenience (restricted SCF; D is the total,
     ///        factor-2 density).
@@ -155,8 +157,7 @@ class ADIISMixer {
     std::deque<RealMatrix> Fa_, Fb_, Da_, Db_;
     std::vector<double> c_;
 
-    void push_(const RealMatrix& Fa, const RealMatrix& Da, const RealMatrix& Fb,
-               const RealMatrix& Db);
+    void push_(const RealMatrix& Fa, const RealMatrix& Da, const RealMatrix& Fb, const RealMatrix& Db);
     void solve_();
 };
 

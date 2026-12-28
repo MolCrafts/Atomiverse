@@ -11,10 +11,12 @@
 #include <string>
 #include <vector>
 
-namespace ATV::cpu::md {
+namespace ATV::cpu::md
+{
 /// @brief Constant-velocity radial spring on a group's unwrapped center of mass.
 /// Setup and each Verlet step advance the target once. All quantities use run units.
-class FixSmdCvel final : public cpu::Bias, public cpu::TimestepConsumer {
+class FixSmdCvel final : public cpu::Bias, public cpu::TimestepConsumer
+{
   public:
     /// @brief Start a tether with target equal to the initial projected radius.
     /// @param K Positive stiffness [energy/length²].
@@ -24,17 +26,16 @@ class FixSmdCvel final : public cpu::Bias, public cpu::TimestepConsumer {
     /// @param type_id Select this initial atom type instead of a group mask.
     /// @param group_mask Select atoms sharing any of these positive bits in kAtomGroupMask. Omit both selectors for all atoms.
     /// @param mode Steering law, currently only "cvel".
-    FixSmdCvel(double K, double velocity,
-               std::array<std::optional<double>, 3> anchor, double r0 = 0,
-               std::optional<int> type_id = std::nullopt,
-               std::optional<int> group_mask = std::nullopt,
+    FixSmdCvel(double K, double velocity, std::array<std::optional<double>, 3> anchor, double r0 = 0,
+               std::optional<int> type_id = std::nullopt, std::optional<int> group_mask = std::nullopt,
                const std::string& mode = "cvel");
     /// @brief Identify the bias.
     /// @return Diagnostic name.
     std::string name() const override { return "fix_smd_cvel"; }
     /// @brief Schedule after physical forces.
     /// @return Verlet post-force binding.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, 100)};
     }
     /// @brief Request identity tracking for sparse selections.
@@ -54,14 +55,10 @@ class FixSmdCvel final : public cpu::Bias, public cpu::TimestepConsumer {
     void build(const BuildContext& ctx) override;
     /// @brief Apply the setup force before the first kick.
     /// @param ctx Initial or refreshed force request.
-    void initialize_forces(const LaunchContext& ctx) override {
-        evaluate(ctx, ctx.step);
-    }
+    void initialize_forces(const LaunchContext& ctx) override { evaluate(ctx, ctx.step); }
     /// @brief Add the spring contribution after drift.
     /// @param ctx Production force request.
-    void launch(const LaunchContext& ctx) override {
-        evaluate(ctx, ctx.step + 1);
-    }
+    void launch(const LaunchContext& ctx) override { evaluate(ctx, ctx.step + 1); }
     /// @brief Release the trajectory.
     /// @param ctx Ending run.
     void destroy(const DestroyContext& ctx) override;
@@ -102,7 +99,7 @@ class FixSmdCvel final : public cpu::Bias, public cpu::TimestepConsumer {
     double dt_ = 0, inv_mass_ = 0;
     std::optional<BigInt> last_step_;
     std::array<double, 3> direction_{}, com_{}, force_{};
-    double projected_force_ = 0, current_target_ = 0, next_target_ = 0,
-           distance_ = 0, last_energy_ = 0, accumulated_work_ = 0;
+    double projected_force_ = 0, current_target_ = 0, next_target_ = 0, distance_ = 0, last_energy_ = 0,
+           accumulated_work_ = 0;
 };
 } // namespace ATV::cpu::md

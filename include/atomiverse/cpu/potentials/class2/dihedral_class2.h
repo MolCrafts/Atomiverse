@@ -3,9 +3,11 @@
 #include "atomiverse/cpu/potentials/dihedral.h"
 #include "atomiverse/potentials/class2/coefficients.h"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 /// @brief Class2 dihedral with per-type physical coefficients.
-class DihedralClass2 final : public Dihedral {
+class DihedralClass2 final : public Dihedral
+{
   public:
     /// @brief Construct the evaluator from topology-type coefficients.
     /// @param rows Coefficients in run units keyed by original topology type ID.

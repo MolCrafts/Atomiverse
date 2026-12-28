@@ -6,7 +6,8 @@
 
 #include "atomiverse/core/unit_constants.h"
 
-namespace ATV::scf::internal {
+namespace ATV::scf::internal
+{
 
 /// Remove roundoff in the normal force on nuclei fixed by a Cartesian
 /// reflection. Positions are in Bohr, forces in eV/angstrom. Distinct
@@ -15,12 +16,13 @@ template <class Position, class Charge, class Force>
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
-    inline void project_rhf_reflection(int n, int d, Position pos, Charge z,
-                                       Force force) {
+    inline void project_rhf_reflection(int n, int d, Position pos, Charge z, Force force)
+{
     if (!n)
         return;
     double lo = pos(0)[d], hi = lo;
-    for (int i = 1; i < n; ++i) {
+    for (int i = 1; i < n; ++i)
+    {
         const double x = pos(i)[d];
         if (x < lo)
             lo = x;
@@ -29,17 +31,19 @@ __host__ __device__
     }
     const double plane = (lo + hi) * 0.5;
     const int u = (d + 1) % 3, v = (d + 2) % 3;
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const double x = pos(i)[d];
         if (x == plane)
             continue;
         bool paired = false;
-        for (int j = 0; j < n; ++j) {
+        for (int j = 0; j < n; ++j)
+        {
             const double y = pos(j)[d];
             // Check the inverse too: subtraction can swallow a small offset.
-            if (x + y == 2 * plane && 2 * plane - x == y && 2 * plane - y == x
-                && z(i) == z(j) && pos(i)[u] == pos(j)[u]
-                && pos(i)[v] == pos(j)[v]) {
+            if (x + y == 2 * plane && 2 * plane - x == y && 2 * plane - y == x && z(i) == z(j) &&
+                pos(i)[u] == pos(j)[u] && pos(i)[v] == pos(j)[v])
+            {
                 paired = true;
                 break;
             }
@@ -49,8 +53,7 @@ __host__ __device__
     }
     // Geometry alone does not exclude a symmetry-broken determinant.
     // Preserve resolved normal forces even on an exact mirror plane.
-    constexpr double noise = 64 * std::numeric_limits<double>::epsilon()
-                             * units::kHartreePerBohrInEvPerAngstrom;
+    constexpr double noise = 64 * std::numeric_limits<double>::epsilon() * units::kHartreePerBohrInEvPerAngstrom;
     for (int i = 0; i < n; ++i)
         if (pos(i)[d] == plane && force(i) >= -noise && force(i) <= noise)
             force(i) = 0;

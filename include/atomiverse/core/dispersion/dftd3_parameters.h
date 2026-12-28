@@ -23,14 +23,17 @@
 #include <array>
 #include <vector>
 
-namespace ATV {
-namespace dispersion {
+namespace ATV
+{
+namespace dispersion
+{
 
 /// @brief Largest atomic number supported by the D3 tables.
 constexpr int kMaxElem = 94;
 
 /// @brief Reference-state entry of the CN-resolved C6 table for one element pair.
-struct D3C6Ref {
+struct D3C6Ref
+{
     double c6 = 0.0;   ///< Reference C6^AB [a.u.] for this (CN_A, CN_B) pair.
     double cn_a = 0.0; ///< Reference coordination number of A.
     double cn_b = 0.0; ///< Reference coordination number of B.
@@ -41,7 +44,8 @@ struct D3C6Ref {
 /// `rcov`, `r2r4` and `r0ab` are indexed by atomic number Z (1-based; index 0
 /// unused). `c6ab[za][zb]` is the list of reference states for that ordered
 /// element pair (symmetric: both (za,zb) and (zb,za) are populated).
-struct D3Params {
+struct D3Params
+{
     /// @brief k2-folded covalent radii [Bohr], rcov[Z] = (4/3)*rcov_Pyykko*bohr.
     std::array<double, kMaxElem + 1> rcov{};
     /// @brief Processed r2r4 [a.u.], r2r4[Z] = sqrt(0.5*r2r4_raw*sqrt(Z)).
@@ -49,8 +53,7 @@ struct D3Params {
     /// @brief Cutoff radii r0ab[Za][Zb] [Bohr] (symmetric).
     std::array<std::array<double, kMaxElem + 1>, kMaxElem + 1> r0ab{};
     /// @brief CN-resolved reference C6 states per ordered element pair.
-    std::array<std::array<std::vector<D3C6Ref>, kMaxElem + 1>, kMaxElem + 1>
-        c6ab{};
+    std::array<std::array<std::vector<D3C6Ref>, kMaxElem + 1>, kMaxElem + 1> c6ab{};
 
     /// @brief Build the full parameter set from the in-tree tables.
     ///

@@ -21,20 +21,24 @@
 #include "atomiverse/cuda/scf/internal/solver_context.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief Device CDIIS mixer for closed-shell RHF (single spin channel).
-class DIISMixer {
+class DIISMixer
+{
   public:
     /// @param max_vectors Maximum stored (F, e) pairs (CPU default 8).
     /// @param start_iter First iteration index at which history is pushed
     ///                   (CPU `diis_start_iter`, default 1).
     /// @param level_shift Virtual-orbital shift λ [Hartree]; |λ| ≤ 1e-4 no-op.
-    explicit DIISMixer(int max_vectors = 8, int start_iter = 1,
-                       double level_shift = 0.0);
+    explicit DIISMixer(int max_vectors = 8, int start_iter = 1, double level_shift = 0.0);
 
     /// @brief Allocate device history + scratch sized from `ws.n`.
     void build(const SolverContext& ctx, SCFWorkspace& ws);
@@ -49,8 +53,7 @@ class DIISMixer {
     /// @param other Matching beta workspace for the joint solve.
     /// @param polishing Optional device flag. While it is nonzero, the outputs
     ///        hold the bare Fock matrix: no extrapolation and no level shift.
-    void step(const SolverContext& ctx, SCFWorkspace& ws,
-              DIISMixer* partner = nullptr, SCFWorkspace* other = nullptr,
+    void step(const SolverContext& ctx, SCFWorkspace& ws, DIISMixer* partner = nullptr, SCFWorkspace* other = nullptr,
               const int* polishing = nullptr);
 
     /// @brief Measure the error of the bare Fock matrix before `step`.
@@ -70,8 +73,7 @@ class DIISMixer {
 
   private:
     void push_(const SolverContext& ctx, SCFWorkspace& ws, int slot);
-    void finish_(const SolverContext& ctx, SCFWorkspace& scf,
-                 const int* polishing);
+    void finish_(const SolverContext& ctx, SCFWorkspace& scf, const int* polishing);
     void measure_error_(const SolverContext& ctx, SCFWorkspace& ws);
     void transform_fock_(const SolverContext& ctx, SCFWorkspace& ws);
     int max_vectors_ = 8;
@@ -82,20 +84,17 @@ class DIISMixer {
 
     void* cublas_handle_ = nullptr;
     void* cusolver_handle_ = nullptr;
-    prec_t* d_F_hist_ =
-        nullptr; ///< [max_vectors * n * n] Fock history (orthonormal for Hermite RHF).
-    prec_t* d_e_hist_ = nullptr; ///< [max_vectors * n * n] DIIS error history.
-    prec_t* d_err_ = nullptr;    ///< Current error matrix [n * n].
-    prec_t* d_temp1_ = nullptr;  ///< Scratch [n * n].
-    prec_t* d_temp2_ = nullptr;  ///< Scratch [n * n].
-    prec_t* d_B_ = nullptr;     ///< Device B block [max_vectors * max_vectors].
-    prec_t* d_pulay_ = nullptr; ///< Augmented Pulay matrix [(max_vectors+1)^2].
-    prec_t* d_c_ =
-        nullptr; ///< Coefficients + Lagrange multiplier [max_vectors+1].
-    prec_t* d_solver_work_ =
-        nullptr;              ///< cuSOLVER LU workspace (setup-reserved).
-    int* d_pivots_ = nullptr; ///< LU pivot indices [max_vectors+1].
-    int* d_info_ = nullptr;   ///< Device factorization/solve status [2].
+    prec_t* d_F_hist_ = nullptr;      ///< [max_vectors * n * n] Fock history (orthonormal for Hermite RHF).
+    prec_t* d_e_hist_ = nullptr;      ///< [max_vectors * n * n] DIIS error history.
+    prec_t* d_err_ = nullptr;         ///< Current error matrix [n * n].
+    prec_t* d_temp1_ = nullptr;       ///< Scratch [n * n].
+    prec_t* d_temp2_ = nullptr;       ///< Scratch [n * n].
+    prec_t* d_B_ = nullptr;           ///< Device B block [max_vectors * max_vectors].
+    prec_t* d_pulay_ = nullptr;       ///< Augmented Pulay matrix [(max_vectors+1)^2].
+    prec_t* d_c_ = nullptr;           ///< Coefficients + Lagrange multiplier [max_vectors+1].
+    prec_t* d_solver_work_ = nullptr; ///< cuSOLVER LU workspace (setup-reserved).
+    int* d_pivots_ = nullptr;         ///< LU pivot indices [max_vectors+1].
+    int* d_info_ = nullptr;           ///< Device factorization/solve status [2].
     int n_ = 0;
     bool built_ = false;
 };

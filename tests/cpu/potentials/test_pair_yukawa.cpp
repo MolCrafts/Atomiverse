@@ -17,9 +17,11 @@ using namespace ATV;
 
 namespace pot_test = atv_test::potentials;
 
-namespace {
+namespace
+{
 
-cpu::Frame dimer(double r) {
+cpu::Frame dimer(double r)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
@@ -37,7 +39,8 @@ cpu::Frame dimer(double r) {
 
 } // namespace
 
-TEST(PairYukawa, LaunchMatchesAnalyticShiftedEnergyAndForce) {
+TEST(PairYukawa, LaunchMatchesAnalyticShiftedEnergyAndForce)
+{
     const double A = 2.0, kappa = 0.5, rc = 10.0, r = 3.0;
     const double U_un = A * std::exp(-kappa * r) / r;
     const double U_rc = A * std::exp(-kappa * rc) / rc;
@@ -71,12 +74,14 @@ TEST(PairYukawa, LaunchMatchesAnalyticShiftedEnergyAndForce) {
 
 // ── Virial and requests ──────────────────────────────────────────────────
 
-namespace {
+namespace
+{
 constexpr double kYukA = 10.0;    // [eV Å]
 constexpr double kYukKappa = 0.5; // [Å⁻¹]
 } // namespace
 
-TEST(PairYukawa, LaunchVirialMatchesPairSum) {
+TEST(PairYukawa, LaunchVirialMatchesPairSum)
+{
     cpu::Frame f = pot_test::cluster(1.0);
     cpu::PairYukawa yuk{kYukA, kYukKappa, pot_test::kVirialCutoff};
     pot_test::expect_virial_matches_pair_sum(
@@ -91,15 +96,14 @@ TEST(PairYukawa, LaunchVirialMatchesPairSum) {
         1.0);
 }
 
-TEST(PairYukawa, LaunchVirialTraceIsMinusThreeVdEdV) {
+TEST(PairYukawa, LaunchVirialTraceIsMinusThreeVdEdV)
+{
     pot_test::expect_virial_trace_is_minus_three_v_dedv(
-        [] {
-            return cpu::PairYukawa{kYukA, kYukKappa, pot_test::kVirialCutoff};
-        },
+        [] { return cpu::PairYukawa{kYukA, kYukKappa, pot_test::kVirialCutoff}; },
         [](double l) { return pot_test::cluster(l); }, 1.0);
 }
 
-TEST(PairYukawa, LaunchAppliesForceAndStressRequestsIndependently) {
-    pot_test::expect_force_and_stress_requests_independent(
-        cpu::PairYukawa{kYukA, kYukKappa, pot_test::kVirialCutoff});
+TEST(PairYukawa, LaunchAppliesForceAndStressRequestsIndependently)
+{
+    pot_test::expect_force_and_stress_requests_independent(cpu::PairYukawa{kYukA, kYukKappa, pot_test::kVirialCutoff});
 }

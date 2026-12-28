@@ -23,31 +23,35 @@
 // Optional: a BLAS may expose its own thread count. Look it up at run time so a
 // build against any other BLAS still links. A weak undefined symbol does that
 // on ELF and is rejected by the Mach-O linker. See configure_threads().
-namespace {
-int blas_thread_count() {
+namespace
+{
+int blas_thread_count()
+{
     using Fn = int (*)();
     static Fn fn = nullptr;
     static bool resolved = false;
-    if (!resolved) {
-        fn = reinterpret_cast<Fn>(
-            dlsym(RTLD_DEFAULT, "openblas_get_num_threads"));
+    if (!resolved)
+    {
+        fn = reinterpret_cast<Fn>(dlsym(RTLD_DEFAULT, "openblas_get_num_threads"));
         resolved = true;
     }
     return fn ? fn() : 0;
 }
 } // namespace
 
-namespace ATV {
-namespace cpu {
-namespace device {
+namespace ATV
+{
+namespace cpu
+{
+namespace device
+{
 
 DeviceRuntime::DeviceRuntime() { enable_profiling(ProfileLevel::components); }
 
-void DeviceRuntime::set_threads(Context& ctx, int n) {
-    ctx.n_threads = (n < 1) ? 0 : n;
-}
+void DeviceRuntime::set_threads(Context& ctx, int n) { ctx.n_threads = (n < 1) ? 0 : n; }
 
-void DeviceRuntime::configure_threads(Context& ctx) {
+void DeviceRuntime::configure_threads(Context& ctx)
+{
 #ifdef _OPENMP
     if (ctx.n_threads > 0)
         omp_set_num_threads(ctx.n_threads);
@@ -74,9 +78,11 @@ void DeviceRuntime::configure_threads(Context& ctx) {
     // So this does not recommend a setting. It reports the one state that is
     // unambiguously wrong: several OpenMP threads while BLAS runs on one.
     static bool s_threading_warned = false;
-    if (!s_threading_warned && ctx.n_threads > 1) {
+    if (!s_threading_warned && ctx.n_threads > 1)
+    {
         const int blas_threads = blas_thread_count();
-        if (blas_threads == 1) {
+        if (blas_threads == 1)
+        {
             int my_rank = 0;
 #ifdef ATV_HAS_MPI
             int mpi_init_check = 0;
@@ -84,18 +90,17 @@ void DeviceRuntime::configure_threads(Context& ctx) {
             if (mpi_init_check)
                 MPI_Comm_rank(MPI_COMM_WORLD, &my_rank);
 #endif
-            if (my_rank == 0) {
+            if (my_rank == 0)
+            {
                 const char* bind = std::getenv("OMP_PROC_BIND");
                 const char* places = std::getenv("OMP_PLACES");
-                std::fprintf(
-                    stderr,
-                    "[atv] warning: n_threads=%d but BLAS reports 1 thread "
-                    "(OMP_PROC_BIND=%s, OMP_PLACES=%s). Any OpenMP affinity "
-                    "setting collapses an OpenMP-threaded BLAS to one thread; "
-                    "unset both if this run is BLAS-bound (SCF, GPW, "
-                    "plane-wave, DFTB SCC).\n",
-                    ctx.n_threads, bind ? bind : "(unset)",
-                    places ? places : "(unset)");
+                std::fprintf(stderr,
+                             "[atv] warning: n_threads=%d but BLAS reports 1 thread "
+                             "(OMP_PROC_BIND=%s, OMP_PLACES=%s). Any OpenMP affinity "
+                             "setting collapses an OpenMP-threaded BLAS to one thread; "
+                             "unset both if this run is BLAS-bound (SCF, GPW, "
+                             "plane-wave, DFTB SCC).\n",
+                             ctx.n_threads, bind ? bind : "(unset)", places ? places : "(unset)");
                 std::fflush(stderr);
             }
             s_threading_warned = true;
@@ -105,12 +110,12 @@ void DeviceRuntime::configure_threads(Context& ctx) {
 
 void DeviceRuntime::publish_profile(Context& ctx) { ctx.profile = &profile_; }
 
-void DeviceRuntime::enable_profiling(ProfileLevel level) {
+void DeviceRuntime::enable_profiling(ProfileLevel level)
+{
     profile_.set_level(level);
     profile_.reset();
     profile_.set_trace_origin_ns(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(
-            std::chrono::steady_clock::now().time_since_epoch())
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
             .count());
 }
 

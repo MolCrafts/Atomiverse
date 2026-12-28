@@ -7,8 +7,10 @@
 #include <memory>
 #include <span>
 
-namespace ATV::cuda::semiempirical {
-namespace internal {
+namespace ATV::cuda::semiempirical
+{
+namespace internal
+{
 struct NddoWorkspace;
 }
 /// @brief Self-consistency driver of the CUDA NDDO methods.
@@ -17,9 +19,8 @@ struct NddoWorkspace;
 /// differ only in their published parameters, so each is this driver with
 /// another `SemiEmpiricalMethod`. It owns diagonalize → density → fock → check
 /// and the criterion. Device matrices persist across solves.
-class NddoMethod : public cuda::Driver<ATV::nddo::Phase>,
-                   public cuda::DriverNode,
-                   public EvaluationHistory {
+class NddoMethod : public cuda::Driver<ATV::nddo::Phase>, public cuda::DriverNode, public EvaluationHistory
+{
   public:
     bool uses_electronic_frame() const override { return true; }
     const int charge, multiplicity;
@@ -66,8 +67,7 @@ class NddoMethod : public cuda::Driver<ATV::nddo::Phase>,
     bool supports_input_changes(InputChange changes) const override;
     void invalidate_inputs(InputChange, cuda::Context&, cuda::Frame&) override;
 
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
     void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override;
     void shutdown() override;
     void commit_evaluation() noexcept override;
@@ -76,9 +76,8 @@ class NddoMethod : public cuda::Driver<ATV::nddo::Phase>,
   protected:
     /// @param method Parameter set.
     /// @param multiplicity Values above one need AM1.
-    NddoMethod(ATV::semiempirical::SemiEmpiricalMethod method, int charge,
-               int multiplicity, int max_iter, double density_tol,
-               double energy_tol);
+    NddoMethod(ATV::semiempirical::SemiEmpiricalMethod method, int charge, int multiplicity, int max_iter,
+               double density_tol, double energy_tol);
     NddoMethod(NddoMethod&& other);
     NddoMethod(const NddoMethod& other);
     void validate_components() const override {}
@@ -92,10 +91,8 @@ class NddoMethod : public cuda::Driver<ATV::nddo::Phase>,
     bool has_result_() const noexcept;
     void start_();
     void standalone_(const cpu::Frame& frame);
-    ATV::semiempirical::NDDOResult& run_host_(const cpu::Frame& frame,
-                                              bool force_request);
-    int solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
-               bool accumulate);
+    ATV::semiempirical::NDDOResult& run_host_(const cpu::Frame& frame, bool force_request);
+    int solve_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool accumulate);
     void release_backend_();
     std::unique_ptr<internal::NddoWorkspace> workspace_;
     cuda::Context* attached_ = nullptr;

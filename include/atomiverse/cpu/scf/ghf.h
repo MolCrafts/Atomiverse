@@ -7,9 +7,12 @@
 
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Generalized Hartree–Fock — the mean-field method whose molecular
 ///        orbitals are two-component real spinors φ_i = (φ_i^α; φ_i^β), each
@@ -41,7 +44,8 @@ namespace scf {
 /// fallback): `mp2()`, `fci()`, `soscf`, `level_shift`, EDIIS/ADIIS mixers,
 /// the ASPC predictor, and non-Hcore initial guesses. Uses
 /// the automatic exact J/K engine, including nonsymmetric spin blocks.
-class GHF : public MeanFieldMethod<GHF> {
+class GHF : public MeanFieldMethod<GHF>
+{
   public:
     /// @brief Total electron count N (dimensionless; the spinor aufbau fills
     ///        the lowest N of the 2n spinors with occupation 1 each).

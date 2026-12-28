@@ -9,10 +9,13 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-class AngleHarmonic : public Angle {
+class AngleHarmonic : public Angle
+{
   public:
     /// @param K Force constants per angle type [eV/rad²].
     /// @param theta0 Equilibrium angles per angle type [radians].

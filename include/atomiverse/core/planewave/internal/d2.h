@@ -16,7 +16,8 @@
 #define ATV_D2_HD
 #endif
 
-namespace ATV::pw::internal::d2 {
+namespace ATV::pw::internal::d2
+{
 
 /// @brief Damping steepness β (Grimme 2006, d = 20).
 inline constexpr double kSteepness = 20;
@@ -26,13 +27,15 @@ inline constexpr double kSteepness = 20;
 inline constexpr double kSaturation = 40;
 
 /// @brief One species pair: the scaled coefficient and the radius sum.
-struct D2Pair {
+struct D2Pair
+{
     double c6;     ///< s6 √(C6_i C6_j) [Ha Bohr⁶].
     double radius; ///< R0_i + R0_j [Bohr], > 0.
 };
 
 /// @brief Energy of one pair image and its derivative in r².
-struct PairTerm {
+struct PairTerm
+{
     double energy;     ///< −c6 f/r⁶ [Ha].
     double derivative; ///< ∂energy/∂r² [Ha/Bohr²].
 };
@@ -44,16 +47,15 @@ struct PairTerm {
 /// @param pair Coefficient and radius sum of the species pair.
 /// @param squared Squared distance r² [Bohr²], > 0.
 /// @return Energy [Ha] and its r² derivative [Ha/Bohr²].
-ATV_D2_HD inline PairTerm pair(const D2Pair& pair, double squared) {
+ATV_D2_HD inline PairTerm pair(const D2Pair& pair, double squared)
+{
     const double scaled = kSteepness * std::sqrt(squared) / pair.radius;
     const double argument = scaled - kSteepness; // x
     const double tail = argument < kSaturation ? std::exp(-argument) : 0;
     const double damping = 1 / (1 + tail);
     const double inverse = 1 / squared;
-    const double attraction =
-        pair.c6 * damping * inverse * inverse * inverse; // A
-    return {-attraction,
-            0.5 * attraction * inverse * (6 - scaled * tail * damping)};
+    const double attraction = pair.c6 * damping * inverse * inverse * inverse; // A
+    return {-attraction, 0.5 * attraction * inverse * (6 - scaled * tail * damping)};
 }
 
 } // namespace ATV::pw::internal::d2

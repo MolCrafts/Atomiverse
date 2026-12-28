@@ -12,12 +12,15 @@
 #include <limits>
 #include <utility>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
-std::vector<native::ShellBlock>
-blocks_from_shells(const std::vector<native::Shell>& shells) {
+std::vector<native::ShellBlock> blocks_from_shells(const std::vector<native::Shell>& shells)
+{
     const int n_shells = static_cast<int>(shells.size());
     std::vector<native::ShellBlock> blocks;
     blocks.reserve(shells.size());
@@ -27,8 +30,8 @@ blocks_from_shells(const std::vector<native::Shell>& shells) {
     return blocks;
 }
 
-ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints,
-                                       double thr) {
+ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints, double thr)
+{
     const int n = ints.n_ao_cart(); // Cartesian engine dimension
     const int n_raw_shells = static_cast<int>(ints.shells.size());
 
@@ -45,7 +48,8 @@ ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints,
     // alpha/coeff pointers into it.
     sbl.block_data.resize(n_blocks);
     int ao_idx = 0;
-    for (int i = 0; i < n_blocks; ++i) {
+    for (int i = 0; i < n_blocks; ++i)
+    {
         // ao_idx marches with the block; shell_data is indexed by
         // AO-level shell idx, and consecutive AOs in one block share
         // the same shell_data entry, so taking the first one suffices.
@@ -56,8 +60,7 @@ ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints,
     }
     (void)n_raw_shells;
 
-    ATV_DEBUG("[shell_pair] block grouping done n_basis={} n_blocks={}", n,
-              n_blocks);
+    ATV_DEBUG("[shell_pair] block grouping done n_basis={} n_blocks={}", n, n_blocks);
 
     // ── Step 2: Canonical block pairs + Schwarz bounds ────────────────
     // For each canonical pair (si >= sj), compute the block-level Schwarz
@@ -66,11 +69,12 @@ ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints,
     int n_screened = 0;
 
     // Reuse the self-ERI buffer, clearing only the current quartet.
-    double blk_buf[kMaxNCartOrbital * kMaxNCartOrbital * kMaxNCartOrbital
-                   * kMaxNCartOrbital];
+    double blk_buf[kMaxNCartOrbital * kMaxNCartOrbital * kMaxNCartOrbital * kMaxNCartOrbital];
 
-    for (int si = 0; si < n_blocks; ++si) {
-        for (int sj = 0; sj <= si; ++sj) {
+    for (int si = 0; si < n_blocks; ++si)
+    {
+        for (int sj = 0; sj <= si; ++sj)
+        {
             const native::ShellBlock& Bsi = sbl.blocks[si];
             const native::ShellBlock& Bsj = sbl.blocks[sj];
             const int na = Bsi.n_cart, nb = Bsj.n_cart;
@@ -84,7 +88,8 @@ ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints,
             // Block-level Schwarz bound: sqrt(max_{ia,ib} blk[ia,ib,ia,ib])
             double max_sq = 0.0;
             for (int ia = 0; ia < na; ++ia)
-                for (int ib = 0; ib < nb; ++ib) {
+                for (int ib = 0; ib < nb; ++ib)
+                {
                     // Index: [ia,ib,ia,ib] in layout (na, nb, na, nb)
                     const int idx = ((ia * nb + ib) * na + ia) * nb + ib;
                     if (blk_buf[idx] > max_sq)
@@ -92,9 +97,12 @@ ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints,
                 }
 
             const double schwarz = std::sqrt(std::max(0.0, max_sq));
-            if (schwarz > thr) {
+            if (schwarz > thr)
+            {
                 sbl.pairs.push_back({si, sj, schwarz});
-            } else {
+            }
+            else
+            {
                 ++n_screened;
             }
         }

@@ -2,14 +2,16 @@
 /// @brief Phase-independent accumulator initialization shared by all workflows.
 #pragma once
 #include "atomiverse/cuda/component/component.cuh"
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 /// @brief Zeros force arrays (fx, fy, fz) on device using cudaMemsetAsync.
 ///
 /// Phase-agnostic infrastructure component — the driver binds it to its
 /// own phase via explicit `on(phase).add()` (md::MD binds it at
 /// pre_force, order -1000). Uses the DMA engine (cudaMemsetAsync), not a
 /// compute kernel.
-class ZeroForces : public Component {
+class ZeroForces : public Component
+{
   public:
     /// @brief rRESPA: clears on every level.
     bool supports_respa() const override { return true; }
@@ -36,7 +38,8 @@ class ZeroForces : public Component {
 /// own phase via explicit `on(phase).add()` (md::MD binds it at
 /// pre_force, order -999). Uses the DMA engine (cudaMemsetAsync), not a
 /// compute kernel.
-class ZeroEnergy : public Component {
+class ZeroEnergy : public Component
+{
   public:
     /// @brief rRESPA: clears on every level.
     bool supports_respa() const override { return true; }
@@ -61,7 +64,8 @@ class ZeroEnergy : public Component {
 ///
 /// Phase-agnostic — MD binds at `pre_force @ -998`, Minimize at
 /// `force @ -998`, Evaluate at `prepare @ -998`. Mirrors `cpu::ZeroStress`.
-class ZeroStress : public Component {
+class ZeroStress : public Component
+{
   public:
     /// @brief rRESPA: clears on every level.
     bool supports_respa() const override { return true; }
@@ -80,7 +84,8 @@ class ZeroStress : public Component {
 /// MD binds it at pre_force (order -999): every accumulator a step fills is
 /// produced after it (forces at force, KE and kinetic stress at end_of_step),
 /// and everything read before it (initial_integrate) is the previous step's.
-class ZeroScalars : public Component {
+class ZeroScalars : public Component
+{
   public:
     /// @brief rRESPA: clears on every level.
     bool supports_respa() const override { return true; }

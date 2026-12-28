@@ -7,28 +7,31 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
 
-struct NDDOHCoreResult {
+struct NDDOHCoreResult
+{
     std::vector<double> packed_hcore;
     double nuclear_repulsion_ev = 0.0;
     bool includes_two_center_terms = false;
 };
 
 /// @brief Builds the NDDO one-electron matrix.
-class NDDOHCoreBuilder {
+class NDDOHCoreBuilder
+{
   public:
     /// @brief AM1 one-center plus s/p two-center terms.
     ///
     /// Resolves x/y/z once then delegates to the raw-pointer overload (13.7×).
-    NDDOHCoreResult build(const NDDOSystem& system,
-                          const cpu::Frame& frame) const;
+    NDDOHCoreResult build(const NDDOSystem& system, const cpu::Frame& frame) const;
 
     /// @brief Same as `build(system, frame)` with caller-hoisted coords [Å].
-    NDDOHCoreResult build(const NDDOSystem& system, const StorageReal* sp_x,
-                          const StorageReal* sp_y,
+    NDDOHCoreResult build(const NDDOSystem& system, const StorageReal* sp_x, const StorageReal* sp_y,
                           const StorageReal* sp_z) const;
 
     /// @brief Same-atom diagonal terms.

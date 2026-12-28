@@ -17,9 +17,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/thermostat.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief CSVR thermostat — canonical sampling through velocity rescaling.
 ///
@@ -55,14 +58,15 @@ namespace md {
 ///
 /// Supports the `T_start`→`T_stop` linear ramp of `cpu::md::NoseHoover`
 /// via `set_T_stop` + `set_run_span`.
-class FixCSVR : public cpu::Thermostat, public cpu::TimestepConsumer {
+class FixCSVR : public cpu::Thermostat, public cpu::TimestepConsumer
+{
   public:
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
-    void set_timestep(double dt) override {
+    void set_timestep(double dt) override
+    {
         if (!std::isfinite(dt) || dt <= 0.0)
-            throw std::invalid_argument(
-                "FixCSVR: timestep must be finite and positive");
+            throw std::invalid_argument("FixCSVR: timestep must be finite and positive");
         dt_ = dt;
     }
 
@@ -79,12 +83,13 @@ class FixCSVR : public cpu::Thermostat, public cpu::TimestepConsumer {
     /// @param bias  Velocity bias removed before measuring/rescaling.
     /// @throws std::invalid_argument for a negative type, a non-finite or
     ///         non-positive T_start / tau / dt.
-    FixCSVR(double T_start, double tau, double dt, std::uint32_t seed,
-            std::vector<int> types, ATV::md::TemperatureBias bias);
+    FixCSVR(double T_start, double tau, double dt, std::uint32_t seed, std::vector<int> types,
+            ATV::md::TemperatureBias bias);
 
     std::string name() const override { return "fix_csvr"; }
     /// @brief Applied once per step, after the velocity-Verlet step.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +100)};
     }
     void build(const cpu::BuildContext& ctx) override;
@@ -93,13 +98,15 @@ class FixCSVR : public cpu::Thermostat, public cpu::TimestepConsumer {
     /// @brief Set the ramp end temperature [K]; enables the linear ramp
     ///        over the span set by `set_run_span`. Default `= T_start`.
     /// @return `*this`, for chaining before registration.
-    FixCSVR& set_T_stop(double T_stop) {
+    FixCSVR& set_T_stop(double T_stop)
+    {
         T_stop_ = T_stop;
         return *this;
     }
     /// @brief Set the ramp run span `[nfirst, nlast]` in MD step indices.
     /// @return `*this`, for chaining before registration.
-    FixCSVR& set_run_span(std::int64_t nfirst, std::int64_t nlast) {
+    FixCSVR& set_run_span(std::int64_t nfirst, std::int64_t nlast)
+    {
         nfirst_ = nfirst;
         nlast_ = nlast;
         return *this;
@@ -116,10 +123,10 @@ class FixCSVR : public cpu::Thermostat, public cpu::TimestepConsumer {
     ATV::md::TemperatureBias bias() const noexcept { return bias_; }
 
   private:
-    bool in_group_(int type) const {
-        return types_.empty()
-               || (type >= 0 && static_cast<std::size_t>(type) < member_.size()
-                   && member_[static_cast<std::size_t>(type)] != 0);
+    bool in_group_(int type) const
+    {
+        return types_.empty() || (type >= 0 && static_cast<std::size_t>(type) < member_.size() &&
+                                  member_[static_cast<std::size_t>(type)] != 0);
     }
 
     double T_start_;     ///< Ramp start / target temperature [K].

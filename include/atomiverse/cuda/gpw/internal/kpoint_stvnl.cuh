@@ -14,17 +14,22 @@
 
 #include "atomiverse/cpu/gpw/gpw.h" // GpwAtom, GridBasisFunction
 
-namespace ATV {
-namespace cuda {
-namespace gpw {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace gpw
+{
+namespace internal
+{
 
 /// @brief Device phased STVnl workspace (one multi-k geometry setup).
 ///
 /// Matrices are nb×nb row-major complex per k:
 ///   out[ik * nb * nb + u * nb + t] = M_k(u,t)
 /// Hermiticity: upper triangle computed, lower filled by conjugate.
-class KpointStvnlDevice {
+class KpointStvnlDevice
+{
   public:
     KpointStvnlDevice() = default;
     ~KpointStvnlDevice() { destroy(); }
@@ -51,12 +56,9 @@ class KpointStvnlDevice {
     /// @param screen  Pair Gaussian-product screen threshold.
     /// @param k_frac  nk×3 fractional κ (row-major).
     /// @param nk      Number of k-points.
-    void compute(cudaStream_t stream,
-                 const std::vector<cpu::gpw::GridBasisFunction>& basis,
-                 const std::vector<double>& radii,
-                 const std::vector<cpu::gpw::internal::GpwAtom>& atoms,
-                 const double cell[3], const int mimg[3], double screen,
-                 const double* k_frac, int nk);
+    void compute(cudaStream_t stream, const std::vector<cpu::gpw::GridBasisFunction>& basis,
+                 const std::vector<double>& radii, const std::vector<cpu::gpw::internal::GpwAtom>& atoms,
+                 const double cell[3], const int mimg[3], double screen, const double* k_frac, int nk);
 
     /// @brief Download \(S_k\) (length nk·nb·nb complex, row-major per k).
     void download_S(std::complex<double>* out) const;

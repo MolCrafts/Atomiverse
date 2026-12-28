@@ -23,45 +23,49 @@
 
 #include "atomiverse/cpu/communication/domain.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-PairCoulCut::PairCoulCut(double cutoff)
-    : PairPotential(cutoff), cutoff_sq_(cutoff * cutoff) {
+PairCoulCut::PairCoulCut(double cutoff) : PairPotential(cutoff), cutoff_sq_(cutoff * cutoff)
+{
     if (cutoff <= 0.0)
         throw std::invalid_argument("PairCoulCut: cutoff must be > 0");
 }
 
-PairCoulCut& PairCoulCut::set_coulomb_constant(double k) & {
+PairCoulCut& PairCoulCut::set_coulomb_constant(double k) &
+{
     if (!(k > 0.0) || !std::isfinite(k))
-        throw std::invalid_argument(
-            "PairCoulCut: the Coulomb constant must be finite and > 0");
+        throw std::invalid_argument("PairCoulCut: the Coulomb constant must be finite and > 0");
     coulomb_ = k;
     return *this;
 }
 
-PairCoulCut PairCoulCut::set_coulomb_constant(double k) && {
+PairCoulCut PairCoulCut::set_coulomb_constant(double k) &&
+{
     set_coulomb_constant(k);
     return std::move(*this);
 }
 
-PairCoulCut& PairCoulCut::set_special_bonds(double s12, double s13,
-                                            double s14) & {
+PairCoulCut& PairCoulCut::set_special_bonds(double s12, double s13, double s14) &
+{
     s12_ = s12;
     s13_ = s13;
     s14_ = s14;
     return *this;
 }
 
-PairCoulCut PairCoulCut::set_special_bonds(double s12, double s13,
-                                           double s14) && {
+PairCoulCut PairCoulCut::set_special_bonds(double s12, double s13, double s14) &&
+{
     s12_ = s12;
     s13_ = s13;
     s14_ = s14;
     return std::move(*this);
 }
 
-void PairCoulCut::build(const BuildContext& ctx) {
+void PairCoulCut::build(const BuildContext& ctx)
+{
     // The Coulomb constant of the run's units unless the model states its own.
     qqr2e_ = coulomb_ > 0.0 ? coulomb_ : ctx.runtime.units.coulomb_constant();
     loop_.reset();
@@ -69,7 +73,8 @@ void PairCoulCut::build(const BuildContext& ctx) {
     special_.build(ctx.frame, s12_, s13_, s14_);
 }
 
-namespace {
+namespace
+{
 
 /// coul/cut: E = k q_i q_j / r inside the cutoff, scaled by the special weight
 /// of the walked CSR slot. The row walk is a SIMD ket loop (as in PairLJCut;
@@ -77,7 +82,8 @@ namespace {
 /// partners at a time with the same arithmetic as the scalar tail,
 /// out-of-cutoff (and coincident) lanes masked to zero, batch accumulators
 /// reduced once per row.
-struct CoulCutKernel {
+struct CoulCutKernel
+{
     const StorageReal* px = nullptr;
     const StorageReal* py = nullptr;
     const StorageReal* pz = nullptr;
@@ -85,28 +91,30 @@ struct CoulCutKernel {
     const double* scales = nullptr; ///< per CSR slot; null: weight 1
     double rc_sq = 0, qqr2e = 1;
 
-    struct Row {
+    struct Row
+    {
         double qqi; ///< k · q_i
     };
 
     double cutoff_sq() const { return rc_sq; }
     Row row(int i) const { return {qqr2e * q[i]}; }
 
-    md::PairTerm term(const Row& ri, int j, double sc, double r2) const {
+    md::PairTerm term(const Row& ri, int j, double sc, double r2) const
+    {
         // E = k qi qj / r, F = E / r^2 * d: one sqrt, one divide.
         const double rinv = 1.0 / std::sqrt(r2);
         const double prefactor = sc * ri.qqi * q[j] * rinv;
         return {prefactor * rinv * rinv, prefactor};
     }
 
-    md::PairTerm operator()(const Row& ri, const md::PairSite& p,
-                            const md::PairChunk&) const {
+    md::PairTerm operator()(const Row& ri, const md::PairSite& p, const md::PairChunk&) const
+    {
         return term(ri, p.j, scales ? scales[p.entry] : 1.0, p.r2);
     }
 
-    void walk(const md::PairRows& L, int ii_begin, int ii_end,
-              md::ForceRows rows, md::PairAcc& acc, bool do_forces,
-              bool do_virial) const {
+    void walk(const md::PairRows& L, int ii_begin, int ii_end, md::ForceRows rows, md::PairAcc& acc, bool do_forces,
+              bool do_virial) const
+    {
         if (do_virial)
             walk_rows<true>(L, ii_begin, ii_end, rows, acc, do_forces);
         else
@@ -116,8 +124,9 @@ struct CoulCutKernel {
     // Dispatch once per chunk. A runtime guard inside the SIMD reduction
     // lost virial terms with GCC 14.3 at -O3 -march=native.
     template <bool Virial>
-    void walk_rows(const md::PairRows& L, int ii_begin, int ii_end,
-                   md::ForceRows rows, md::PairAcc& acc, bool do_forces) const {
+    void walk_rows(const md::PairRows& L, int ii_begin, int ii_end, md::ForceRows rows, md::PairAcc& acc,
+                   bool do_forces) const
+    {
         // Restrict-qualified locals: the scatter must not alias the
         // coordinates for the loads to stay hoisted.
         const StorageReal* __restrict x = px;
@@ -132,7 +141,8 @@ struct CoulCutKernel {
         alignas(64) double xj_buf[16], yj_buf[16], zj_buf[16], qj_buf[16];
         alignas(64) double fxp_buf[16], fyp_buf[16], fzp_buf[16];
 
-        for (int ii = ii_begin; ii < ii_end; ++ii) {
+        for (int ii = ii_begin; ii < ii_end; ++ii)
+        {
             const int i = L.ilist[ii];
             const Row ri = row(i);
             if (ri.qqi == 0.0)
@@ -142,15 +152,16 @@ struct CoulCutKernel {
             const int* __restrict nb = L.neighbors + entry0;
             const double xi = x[i], yi = y[i], zi = z[i];
             const double qqi = ri.qqi;
-            const double* __restrict sc_row =
-                scales ? scales + entry0 : nullptr;
+            const double* __restrict sc_row = scales ? scales + entry0 : nullptr;
             int jj = 0;
             const batch_t v_xi(xi), v_yi(yi), v_zi(zi), v_qqi(qqi);
             batch_t acc_fx(0.0), acc_fy(0.0), acc_fz(0.0), acc_e(0.0);
             batch_t acc_xx(0.0), acc_yy(0.0), acc_zz(0.0);
             batch_t acc_xy(0.0), acc_xz(0.0), acc_yz(0.0);
-            for (; jj + W <= jnum; jj += W) {
-                for (int lane = 0; lane < W; ++lane) {
+            for (; jj + W <= jnum; jj += W)
+            {
+                for (int lane = 0; lane < W; ++lane)
+                {
                     const int j = nb[jj + lane];
                     xj_buf[lane] = x[j];
                     yj_buf[lane] = y[j];
@@ -162,13 +173,10 @@ struct CoulCutKernel {
                 const batch_t v_dz = v_zi - batch_t::load_aligned(zj_buf);
                 const batch_t v_r2 = v_dx * v_dx + v_dy * v_dy + v_dz * v_dz;
                 const auto mask = (v_r2 < v_rc_sq) && (v_r2 != v_zero);
-                const batch_t v_sc =
-                    sc_row ? batch_t::load_unaligned(sc_row + jj) : v_one;
-                const batch_t v_rinv =
-                    v_one / xsimd::sqrt(xsimd::select(mask, v_r2, v_one));
-                const batch_t v_pref = xsimd::select(
-                    mask, v_sc * v_qqi * batch_t::load_aligned(qj_buf) * v_rinv,
-                    v_zero);
+                const batch_t v_sc = sc_row ? batch_t::load_unaligned(sc_row + jj) : v_one;
+                const batch_t v_rinv = v_one / xsimd::sqrt(xsimd::select(mask, v_r2, v_one));
+                const batch_t v_pref =
+                    xsimd::select(mask, v_sc * v_qqi * batch_t::load_aligned(qj_buf) * v_rinv, v_zero);
                 const batch_t v_fpair = v_pref * v_rinv * v_rinv;
                 const batch_t v_fxp = v_dx * v_fpair;
                 const batch_t v_fyp = v_dy * v_fpair;
@@ -177,7 +185,8 @@ struct CoulCutKernel {
                 acc_fy = acc_fy + v_fyp;
                 acc_fz = acc_fz + v_fzp;
                 acc_e = acc_e + v_pref;
-                if constexpr (Virial) {
+                if constexpr (Virial)
+                {
                     acc_xx = acc_xx + v_dx * v_fxp;
                     acc_yy = acc_yy + v_dy * v_fyp;
                     acc_zz = acc_zz + v_dz * v_fzp;
@@ -185,11 +194,13 @@ struct CoulCutKernel {
                     acc_xz = acc_xz + v_dx * v_fzp;
                     acc_yz = acc_yz + v_dy * v_fzp;
                 }
-                if (do_forces) {
+                if (do_forces)
+                {
                     v_fxp.store_aligned(fxp_buf);
                     v_fyp.store_aligned(fyp_buf);
                     v_fzp.store_aligned(fzp_buf);
-                    for (int lane = 0; lane < W; ++lane) {
+                    for (int lane = 0; lane < W; ++lane)
+                    {
                         const int j = nb[jj + lane];
                         fx[j] -= fxp_buf[lane];
                         fy[j] -= fyp_buf[lane];
@@ -202,7 +213,8 @@ struct CoulCutKernel {
             double fi_z = xsimd::reduce_add(acc_fz);
             double e_i = xsimd::reduce_add(acc_e);
             double a_xx = 0, a_yy = 0, a_zz = 0, a_xy = 0, a_xz = 0, a_yz = 0;
-            if constexpr (Virial) {
+            if constexpr (Virial)
+            {
                 a_xx = xsimd::reduce_add(acc_xx);
                 a_yy = xsimd::reduce_add(acc_yy);
                 a_zz = xsimd::reduce_add(acc_zz);
@@ -211,7 +223,8 @@ struct CoulCutKernel {
                 a_yz = xsimd::reduce_add(acc_yz);
             }
             // ── Scalar tail (last jnum % W partners).
-            for (; jj < jnum; ++jj) {
+            for (; jj < jnum; ++jj)
+            {
                 const int j = nb[jj];
                 const double dx = xi - x[j];
                 const double dy = yi - y[j];
@@ -219,20 +232,21 @@ struct CoulCutKernel {
                 const double r2 = dx * dx + dy * dy + dz * dz;
                 if (r2 >= rc_sq || r2 == 0.0)
                     continue;
-                const md::PairTerm t =
-                    term(ri, j, scales ? scales[entry0 + jj] : 1.0, r2);
+                const md::PairTerm t = term(ri, j, scales ? scales[entry0 + jj] : 1.0, r2);
                 const double fxp = dx * t.fpair;
                 const double fyp = dy * t.fpair;
                 const double fzp = dz * t.fpair;
                 fi_x += fxp;
                 fi_y += fyp;
                 fi_z += fzp;
-                if (do_forces) {
+                if (do_forces)
+                {
                     fx[j] -= fxp;
                     fy[j] -= fyp;
                     fz[j] -= fzp;
                 }
-                if constexpr (Virial) {
+                if constexpr (Virial)
+                {
                     a_xx += dx * fxp;
                     a_yy += dy * fyp;
                     a_zz += dz * fzp;
@@ -242,7 +256,8 @@ struct CoulCutKernel {
                 }
                 e_i += t.energy;
             }
-            if (do_forces) {
+            if (do_forces)
+            {
                 fx[i] += fi_x;
                 fy[i] += fi_y;
                 fz[i] += fi_z;
@@ -260,11 +275,12 @@ struct CoulCutKernel {
 
 } // namespace
 
-void PairCoulCut::compute(const LaunchContext& ctx) {
+void PairCoulCut::compute(const LaunchContext& ctx)
+{
     auto& f = ctx.frame;
-    if (!ctx.runtime.md.pair_list) {
-        throw std::runtime_error(
-            "PairCoulCut::launch: runtime.md.pair_list is null");
+    if (!ctx.runtime.md.pair_list)
+    {
+        throw std::runtime_error("PairCoulCut::launch: runtime.md.pair_list is null");
     }
     const auto& pairs = *ctx.runtime.md.pair_list;
 
@@ -279,9 +295,7 @@ void PairCoulCut::compute(const LaunchContext& ctx) {
     kernel.rc_sq = cutoff_sq_;
     kernel.qqr2e = qqr2e_;
     const md::PairTotals sums =
-        direct ? loop_.run(ctx, rows,
-                           internal::SpecialPairRows::Direct{
-                               kernel, special_.topology(f)})
+        direct ? loop_.run(ctx, rows, internal::SpecialPairRows::Direct{kernel, special_.topology(f)})
                : loop_.run(ctx, rows, kernel);
 
     f.meta.get(kEnergy) += sums.energy;
@@ -290,7 +304,8 @@ void PairCoulCut::compute(const LaunchContext& ctx) {
         sums.virial.flush_to(f.meta.get(kStress));
 }
 
-void PairCoulCut::destroy(const DestroyContext&) {
+void PairCoulCut::destroy(const DestroyContext&)
+{
     special_ = {};
     loop_.reset();
 }

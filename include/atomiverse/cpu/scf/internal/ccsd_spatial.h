@@ -24,16 +24,20 @@
 #include "atomiverse/cpu/scf/internal/integral_view.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief One closed-shell spatial CCSD amplitude state.
 ///
 /// Construction builds denominators, the MP2 T₂ guess, and the DIIS
 /// buffers. Each later call is one amplitude stage. This type does not
 /// decide convergence.
-struct CcsdSpatialCycle {
+struct CcsdSpatialCycle
+{
     /// @brief Denominators, MP2 T₂ guess, and DIIS buffers.
     /// @param ints Integral pack with the dense ERI tensor materialized.
     /// @param det Converged closed-shell RHF determinant.
@@ -46,9 +50,8 @@ struct CcsdSpatialCycle {
     /// @throws std::invalid_argument on open-shell / missing ERI / non-aufbau
     ///         denominators (no silent fallback). No virtuals is a trivial
     ///         zero-correlation state.
-    CcsdSpatialCycle(const internal::IntegralView& ints,
-                     const SlaterDeterminant& det, double e_scf_ha,
-                     bool diis_on, bool cc2_on = false, int frozen = 0);
+    CcsdSpatialCycle(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha, bool diis_on,
+                     bool cc2_on = false, int frozen = 0);
 
     /// @brief Canonical restricted perturbative triples.
     /// @return Energy increment [Hartree].
@@ -98,32 +101,19 @@ struct CcsdSpatialCycle {
 
   private:
     void update_cc2_doubles();
-    void update_ccsd_doubles(const xt::xtensor<double, 2>& Fvv,
-                             const xt::xtensor<double, 2>& Foo);
+    void update_ccsd_doubles(const xt::xtensor<double, 2>& Fvv, const xt::xtensor<double, 2>& Foo);
     xt::xtensor<double, 4> direct_exchange_kcd, direct_exchange_kld;
     xt::xtensor<double, 2> occupied_product, virtual_product;
     xt::xtensor<double, 4> pajb, iajb;
     xt::xtensor<double, 3> virtual_panel, occupied_panel;
 
     double OO(int i, int j, int k, int l) const { return eri(i, j, k, l); }
-    double OVOV(int i, int a, int j, int b) const {
-        return eri(i, no + a, j, no + b);
-    }
-    double OOVV(int i, int j, int a, int b) const {
-        return eri(i, j, no + a, no + b);
-    }
-    double OVVO(int i, int a, int b, int j) const {
-        return eri(i, no + a, no + b, j);
-    }
-    double OVVV(int i, int a, int b, int c) const {
-        return eri(i, no + a, no + b, no + c);
-    }
-    double OVOO(int i, int a, int j, int k) const {
-        return eri(i, no + a, j, k);
-    }
-    double VVVV(int a, int b, int c, int d) const {
-        return eri(no + a, no + b, no + c, no + d);
-    }
+    double OVOV(int i, int a, int j, int b) const { return eri(i, no + a, j, no + b); }
+    double OOVV(int i, int j, int a, int b) const { return eri(i, j, no + a, no + b); }
+    double OVVO(int i, int a, int b, int j) const { return eri(i, no + a, no + b, j); }
+    double OVVV(int i, int a, int b, int c) const { return eri(i, no + a, no + b, no + c); }
+    double OVOO(int i, int a, int j, int k) const { return eri(i, no + a, j, k); }
+    double VVVV(int a, int b, int c, int d) const { return eri(no + a, no + b, no + c, no + d); }
 };
 
 } // namespace scf

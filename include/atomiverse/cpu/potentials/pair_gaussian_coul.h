@@ -22,13 +22,16 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Gaussian / point Coulomb pair potential for electrode MD footholds.
 ///
 /// Parameters are constructor arguments — no public `*Config` bag.
-class PairGaussianCoul : public Pair {
+class PairGaussianCoul : public Pair
+{
   public:
     /// @brief Construct with a hard cutoff and per-type Gaussian widths.
     ///
@@ -42,8 +45,7 @@ class PairGaussianCoul : public Pair {
     /// @param include_self If true (default), add Gaussian self-energy
     ///                     \(\frac12\texttt{coulomb}\,q_i^2 G_{ii}\) for
     ///                     Gaussian types.
-    PairGaussianCoul(double cutoff, std::vector<double> eta_by_type,
-                     bool include_self = true);
+    PairGaussianCoul(double cutoff, std::vector<double> eta_by_type, bool include_self = true);
 
     /// @brief The Gaussian Coulomb kernel reads the NEIGHBOUR charge, and a
     /// neighbour is a ghost across every cut.
@@ -57,9 +59,7 @@ class PairGaussianCoul : public Pair {
         GhostField::read_stable(kAtom_charge, "PairGaussianCoul"),
         GhostField::read_stable(kAtom_type, "PairGaussianCoul"),
     };
-    std::span<const GhostField> declare_ghosts() const override {
-        return kGhosts;
-    }
+    std::span<const GhostField> declare_ghosts() const override { return kGhosts; }
 
     std::string name() const override { return "gaussian/coul"; }
 
@@ -93,17 +93,17 @@ class PairGaussianCoul : public Pair {
     /// without any sign that a parameter was missing.
     /// @throws std::out_of_range if the table is non-empty and @p type is
     ///         outside it.
-    double eta_of(int type) const {
+    double eta_of(int type) const
+    {
         if (eta_by_type_.empty())
             return 0.0;
         if (type < 0 || static_cast<std::size_t>(type) >= eta_by_type_.size())
-            throw std::out_of_range(
-                "PairGaussianCoul: atom type " + std::to_string(type)
-                + " has no Gaussian width. The table passed to the constructor "
-                  "covers types 0.."
-                + std::to_string(eta_by_type_.size() - 1)
-                + "; list every type (use eta <= 0 for a point charge), or "
-                  "pass an empty table to make every atom a point charge.");
+            throw std::out_of_range("PairGaussianCoul: atom type " + std::to_string(type) +
+                                    " has no Gaussian width. The table passed to the constructor "
+                                    "covers types 0.." +
+                                    std::to_string(eta_by_type_.size() - 1) +
+                                    "; list every type (use eta <= 0 for a point charge), or "
+                                    "pass an empty table to make every atom a point charge.");
         return eta_by_type_[static_cast<std::size_t>(type)];
     }
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)

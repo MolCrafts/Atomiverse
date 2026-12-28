@@ -9,48 +9,47 @@
 #include <stdexcept>
 #include <utility>
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
-void FixMove::build(const BuildContext& ctx) {
+void FixMove::build(const BuildContext& ctx)
+{
     if (multi_rank_dd(ctx.runtime))
-        throw std::runtime_error(
-            "FixMove: spatial decomposition is unsupported; "
-            "trajectory origins are not migrated");
-    if (!std::isfinite(dt) || dt <= 0 || !std::isfinite(vx)
-        || !std::isfinite(vy) || !std::isfinite(vz))
-        throw std::invalid_argument(
-            "FixMove: velocity and timestep must be finite; dt > 0");
+        throw std::runtime_error("FixMove: spatial decomposition is unsupported; "
+                                 "trajectory origins are not migrated");
+    if (!std::isfinite(dt) || dt <= 0 || !std::isfinite(vx) || !std::isfinite(vy) || !std::isfinite(vz))
+        throw std::invalid_argument("FixMove: velocity and timestep must be finite; dt > 0");
     origins_.clear();
     origin_step_.reset();
     origin_set_ = false;
-    internal::for_each_move_origin(
-        ctx.frame, owned_count(ctx), type_id,
-        [&](int, TagInt tag, const auto& origin) {
-            if (!origins_.emplace(tag, origin).second)
-                throw std::invalid_argument(
-                    "FixMove: selected atoms must have unique global tags");
-        });
+    internal::for_each_move_origin(ctx.frame, owned_count(ctx), type_id, [&](int, TagInt tag, const auto& origin) {
+        if (!origins_.emplace(tag, origin).second)
+            throw std::invalid_argument("FixMove: selected atoms must have unique global tags");
+    });
     if (origins_.empty())
         throw std::runtime_error("FixMove: no atoms of requested type");
     origin_set_ = true;
 }
 
-void FixMove::initialize_forces(const LaunchContext& ctx) {
+void FixMove::initialize_forces(const LaunchContext& ctx)
+{
     // Continuation can refresh forces without rebuilding the origins.
     if (!origin_step_)
         origin_step_ = ctx.step;
     launch(ctx);
 }
 
-void FixMove::launch(const LaunchContext& ctx) {
+void FixMove::launch(const LaunchContext& ctx)
+{
     if (!origin_set_)
         return;
     if (multi_rank_dd(ctx.runtime))
-        throw std::runtime_error(
-            "FixMove: spatial decomposition is unsupported; "
-            "trajectory origins are not migrated");
+        throw std::runtime_error("FixMove: spatial decomposition is unsupported; "
+                                 "trajectory origins are not migrated");
     const int n = owned_count(ctx);
     const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
     const auto type = ctx.frame.span(kAtom_type);
@@ -58,12 +57,13 @@ void FixMove::launch(const LaunchContext& ctx) {
     // existing origin to a different atom. New selected identities need build.
     for (int i = 0; i < n; ++i)
         if (static_cast<int>(type[i]) == type_id && !origins_.contains(tags[i]))
-            throw std::runtime_error(
-                "FixMove: selected atom has no trajectory origin; rebuild "
-                "after changing atom identities");
+            throw std::runtime_error("FixMove: selected atom has no trajectory origin; rebuild "
+                                     "after changing atom identities");
     // post_force: zero force so integrator does not fight the constraint.
-    if (ctx.at(ATV::md::Phase::post_force)) {
-        if (ctx.forces_requested) {
+    if (ctx.at(ATV::md::Phase::post_force))
+    {
+        if (ctx.forces_requested)
+        {
             auto fx = ctx.frame.span(kAtom_fx);
             auto fy = ctx.frame.span(kAtom_fy);
             auto fz = ctx.frame.span(kAtom_fz);
@@ -85,10 +85,10 @@ void FixMove::launch(const LaunchContext& ctx) {
     auto vz_a = ctx.frame.span(kAtom_vz);
     const auto image = std::as_const(ctx.frame).span(kAtom_image);
     // The driver numbers the first drift zero.
-    const double t =
-        static_cast<double>(ctx.step - origin_step_.value_or(0) + 1) * dt;
+    const double t = static_cast<double>(ctx.step - origin_step_.value_or(0) + 1) * dt;
     bool first = true;
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         if (static_cast<int>(type[i]) != type_id)
             continue;
         const auto& origin = origins_.at(tags[i]);
@@ -101,14 +101,16 @@ void FixMove::launch(const LaunchContext& ctx) {
         vx_a[i] = static_cast<StorageReal>(vx);
         vy_a[i] = static_cast<StorageReal>(vy);
         vz_a[i] = static_cast<StorageReal>(vz);
-        if (first) {
+        if (first)
+        {
             last_z_ = origin[2] + vz * t;
             first = false;
         }
     }
 }
 
-void FixMove::destroy(const DestroyContext&) {
+void FixMove::destroy(const DestroyContext&)
+{
     origins_.clear();
     origin_step_.reset();
     origin_set_ = false;

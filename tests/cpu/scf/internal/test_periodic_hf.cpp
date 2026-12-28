@@ -22,10 +22,11 @@
 
 using namespace ATV::cpu::scf;
 
-namespace {
+namespace
+{
 
-native::ShellBlock s_shell(const double* alpha, const double* coeff,
-                           const double* xyz, int ao) {
+native::ShellBlock s_shell(const double* alpha, const double* coeff, const double* xyz, int ao)
+{
     native::ShellBlock s{};
     s.n_prim = 1;
     s.alpha = alpha;
@@ -41,7 +42,8 @@ native::ShellBlock s_shell(const double* alpha, const double* coeff,
 
 } // namespace
 
-TEST(PeriodicHf, ExchangeLatticeIsConvergedBeforeExtraImageShell) {
+TEST(PeriodicHf, ExchangeLatticeIsConvergedBeforeExtraImageShell)
+{
     // Compact α = 2.0 s primitives. At L = 6 Bohr the |T| = 18 Bohr
     // (m = 3) images are already ~exp(−2·18²) and must not move K.
     const double alpha = 2.0;
@@ -75,25 +77,25 @@ TEST(PeriodicHf, ExchangeLatticeIsConvergedBeforeExtraImageShell) {
     for (int i = 0; i < 2; ++i)
         for (int j = 0; j < 2; ++j)
             worst = std::max(worst, std::abs(K2(i, j) - K3(i, j)));
-    EXPECT_LT(worst, 1e-8) << "K2(0,0)=" << K2(0, 0) << " K3(0,0)=" << K3(0, 0)
-                           << " K2(0,1)=" << K2(0, 1)
+    EXPECT_LT(worst, 1e-8) << "K2(0,0)=" << K2(0, 0) << " K3(0,0)=" << K3(0, 0) << " K2(0,1)=" << K2(0, 1)
                            << " K3(0,1)=" << K3(0, 1);
 }
 
-TEST(PeriodicHf, LatticeSpecKeepsOnlyTZeroForMolecularWindow) {
+TEST(PeriodicHf, LatticeSpecKeepsOnlyTZeroForMolecularWindow)
+{
     const double L[3] = {40.0, 40.0, 40.0};
     const auto spec = internal::lattice_spec(L, /*rcut=*/12.0);
     EXPECT_FALSE(spec.has_extra());
     EXPECT_EQ(spec.m[0], 0);
 }
 
-TEST(PeriodicHf, ExchangeLatticeReturnsSymmetricK) {
+TEST(PeriodicHf, ExchangeLatticeReturnsSymmetricK)
+{
     const double alpha = 1.0;
     const double coeff = native::phys_norm(1.0);
     const double xyz0[3] = {0.0, 0.0, 0.0};
     const double xyz1[3] = {1.4, 0.0, 0.0};
-    const std::vector<native::ShellBlock> blocks{
-        s_shell(&alpha, &coeff, xyz0, 0), s_shell(&alpha, &coeff, xyz1, 1)};
+    const std::vector<native::ShellBlock> blocks{s_shell(&alpha, &coeff, xyz0, 0), s_shell(&alpha, &coeff, xyz1, 1)};
     RealMatrix P({2, 2});
     P.fill(0.0);
     P(0, 0) = P(1, 1) = 1.0;
@@ -105,7 +107,8 @@ TEST(PeriodicHf, ExchangeLatticeReturnsSymmetricK) {
     EXPECT_NEAR(K(0, 1), K(1, 0), 1e-12);
 }
 
-TEST(PeriodicHf, ApplyGammaImagesKeepsOverlapSymmetricWithPositiveDiagonal) {
+TEST(PeriodicHf, ApplyGammaImagesKeepsOverlapSymmetricWithPositiveDiagonal)
+{
     using namespace ATV;
     cpu::Frame f(2);
     f.span(kAtom_atomic_number)[0] = f.span(kAtom_atomic_number)[1] = 1;
@@ -127,7 +130,8 @@ TEST(PeriodicHf, ApplyGammaImagesKeepsOverlapSymmetricWithPositiveDiagonal) {
 
     const int n = ws.n_basis;
     double smin = 1e300;
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         EXPECT_NEAR(ws.S(i, i), ws.S(i, i), 0.0);
         smin = std::min(smin, ws.S(i, i));
         for (int j = 0; j < i; ++j)

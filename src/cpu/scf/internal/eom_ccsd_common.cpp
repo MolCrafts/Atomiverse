@@ -18,17 +18,21 @@
 
 #include "atomiverse/cpu/linalg/eigensolve.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
-namespace {
+namespace
+{
 using T2 = xt::xtensor<double, 4>;
 using T1 = xt::xtensor<double, 2>;
 } // namespace
 
-xt::xtensor<double, 4> make_tau(const xt::xtensor<double, 4>& t2,
-                                const xt::xtensor<double, 2>& t1, double fac) {
+xt::xtensor<double, 4> make_tau(const xt::xtensor<double, 4>& t2, const xt::xtensor<double, 2>& t1, double fac)
+{
     const std::size_t no = t1.shape(0);
     const std::size_t nv = t1.shape(1);
     xt::xtensor<double, 4> tau = t2;
@@ -36,7 +40,8 @@ xt::xtensor<double, 4> make_tau(const xt::xtensor<double, 4>& t2,
     for (std::size_t i = 0; i < no; ++i)
         for (std::size_t j = 0; j < no; ++j)
             for (std::size_t a = 0; a < nv; ++a)
-                for (std::size_t b = 0; b < nv; ++b) {
+                for (std::size_t b = 0; b < nv; ++b)
+                {
                     const double t1t1_ijab = c * t1(i, a) * t1(j, b);
                     const double t1t1_jiab = c * t1(j, a) * t1(i, b);
                     const double a_ij = t1t1_ijab - t1t1_jiab;
@@ -48,7 +53,8 @@ xt::xtensor<double, 4> make_tau(const xt::xtensor<double, 4>& t2,
     return tau;
 }
 
-EomImds::EomImds(const CCSDSolution& sol) {
+EomImds::EomImds(const CCSDSolution& sol)
+{
     const int no = sol.no;
     const int nv = sol.nv;
     const std::size_t No = static_cast<std::size_t>(no);
@@ -72,7 +78,8 @@ EomImds::EomImds(const CCSDSolution& sol) {
     // Fae = fvv - 0.5 fov·t1 + t1·ovvv^T - 0.5 tau_h·oovv
     T1 ccFvv = fvv;
     for (int a = 0; a < nv; ++a)
-        for (int e = 0; e < nv; ++e) {
+        for (int e = 0; e < nv; ++e)
+        {
             double s = ccFvv(a, e);
             for (int m = 0; m < no; ++m)
                 s -= 0.5 * fov(m, e) * t1(m, a);
@@ -87,7 +94,8 @@ EomImds::EomImds(const CCSDSolution& sol) {
         }
     T1 ccFoo = foo;
     for (int m = 0; m < no; ++m)
-        for (int i = 0; i < no; ++i) {
+        for (int i = 0; i < no; ++i)
+        {
             double s = ccFoo(m, i);
             for (int e = 0; e < nv; ++e)
                 s += 0.5 * fov(m, e) * t1(i, e);
@@ -102,7 +110,8 @@ EomImds::EomImds(const CCSDSolution& sol) {
         }
     T1 ccFov = fov;
     for (int m = 0; m < no; ++m)
-        for (int e = 0; e < nv; ++e) {
+        for (int e = 0; e < nv; ++e)
+        {
             double s = ccFov(m, e);
             for (int n = 0; n < no; ++n)
                 for (int f = 0; f < nv; ++f)
@@ -113,7 +122,8 @@ EomImds::EomImds(const CCSDSolution& sol) {
     // EOM F = cc_F with extra ½ t1 contractions
     T1 Fvv = ccFvv;
     for (int a = 0; a < nv; ++a)
-        for (int e = 0; e < nv; ++e) {
+        for (int e = 0; e < nv; ++e)
+        {
             double s = Fvv(a, e);
             for (int m = 0; m < no; ++m)
                 s -= 0.5 * t1(m, a) * ccFov(m, e);
@@ -121,7 +131,8 @@ EomImds::EomImds(const CCSDSolution& sol) {
         }
     T1 Foo = ccFoo;
     for (int m = 0; m < no; ++m)
-        for (int i = 0; i < no; ++i) {
+        for (int i = 0; i < no; ++i)
+        {
             double s = Foo(m, i);
             for (int e = 0; e < nv; ++e)
                 s += 0.5 * t1(i, e) * ccFov(m, e);
@@ -134,9 +145,11 @@ EomImds::EomImds(const CCSDSolution& sol) {
     for (int m = 0; m < no; ++m)
         for (int n = 0; n < no; ++n)
             for (int i = 0; i < no; ++i)
-                for (int j = 0; j < no; ++j) {
+                for (int j = 0; j < no; ++j)
+                {
                     double s = ccWoooo(m, n, i, j);
-                    for (int e = 0; e < nv; ++e) {
+                    for (int e = 0; e < nv; ++e)
+                    {
                         s += t1(j, e) * ooov(m, n, i, e);
                         s -= t1(i, e) * ooov(m, n, j, e);
                     }
@@ -150,7 +163,8 @@ EomImds::EomImds(const CCSDSolution& sol) {
     for (int m = 0; m < no; ++m)
         for (int n = 0; n < no; ++n)
             for (int i = 0; i < no; ++i)
-                for (int j = 0; j < no; ++j) {
+                for (int j = 0; j < no; ++j)
+                {
                     double s = Woooo(m, n, i, j);
                     for (int e = 0; e < nv; ++e)
                         for (int f = 0; f < nv; ++f)
@@ -163,10 +177,12 @@ EomImds::EomImds(const CCSDSolution& sol) {
     for (int a = 0; a < nv; ++a)
         for (int b = 0; b < nv; ++b)
             for (int e = 0; e < nv; ++e)
-                for (int f = 0; f < nv; ++f) {
+                for (int f = 0; f < nv; ++f)
+                {
                     double s = ccWvvvv(a, b, e, f);
                     double tmp_baef = 0.0, tmp_abef = 0.0;
-                    for (int m = 0; m < no; ++m) {
+                    for (int m = 0; m < no; ++m)
+                    {
                         tmp_baef += t1(m, b) * ovvv(m, a, f, e);
                         tmp_abef += t1(m, a) * ovvv(m, b, f, e);
                     }
@@ -181,7 +197,8 @@ EomImds::EomImds(const CCSDSolution& sol) {
     for (int a = 0; a < nv; ++a)
         for (int b = 0; b < nv; ++b)
             for (int e = 0; e < nv; ++e)
-                for (int f = 0; f < nv; ++f) {
+                for (int f = 0; f < nv; ++f)
+                {
                     double s = Wvvvv(a, b, e, f);
                     for (int m = 0; m < no; ++m)
                         for (int n = 0; n < no; ++n)
@@ -195,7 +212,8 @@ EomImds::EomImds(const CCSDSolution& sol) {
     for (int m = 0; m < no; ++m)
         for (int b = 0; b < nv; ++b)
             for (int e = 0; e < nv; ++e)
-                for (int j = 0; j < no; ++j) {
+                for (int j = 0; j < no; ++j)
+                {
                     double s = -ovov(m, b, j, e);
                     for (int f = 0; f < nv; ++f)
                         s += t1(j, f) * ovvv(m, b, e, f);
@@ -214,7 +232,8 @@ EomImds::EomImds(const CCSDSolution& sol) {
     for (int m = 0; m < no; ++m)
         for (int b = 0; b < nv; ++b)
             for (int e = 0; e < nv; ++e)
-                for (int j = 0; j < no; ++j) {
+                for (int j = 0; j < no; ++j)
+                {
                     double s = Wovvo(m, b, e, j);
                     for (int n = 0; n < no; ++n)
                         for (int f = 0; f < nv; ++f)
@@ -227,7 +246,8 @@ EomImds::EomImds(const CCSDSolution& sol) {
     for (int m = 0; m < no; ++m)
         for (int n = 0; n < no; ++n)
             for (int i = 0; i < no; ++i)
-                for (int e = 0; e < nv; ++e) {
+                for (int e = 0; e < nv; ++e)
+                {
                     double s = Wooov(m, n, i, e);
                     for (int f = 0; f < nv; ++f)
                         s += t1(i, f) * oovv(m, n, f, e); // mnfe with f,e
@@ -240,7 +260,8 @@ EomImds::EomImds(const CCSDSolution& sol) {
     for (int a = 0; a < nv; ++a)
         for (int m = 0; m < no; ++m)
             for (int e = 0; e < nv; ++e)
-                for (int f = 0; f < nv; ++f) {
+                for (int f = 0; f < nv; ++f)
+                {
                     double s = -ovvv(m, a, e, f);
                     for (int n = 0; n < no; ++n)
                         s -= t1(n, a) * oovv(n, m, e, f);
@@ -252,7 +273,8 @@ EomImds::EomImds(const CCSDSolution& sol) {
     for (int m = 0; m < no; ++m)
         for (int b = 0; b < nv; ++b)
             for (int i = 0; i < no; ++i)
-                for (int j = 0; j < no; ++j) {
+                for (int j = 0; j < no; ++j)
+                {
                     // eris.ooov.conj().T(2,3,0,1) → ooov(i,j,m,b) for real
                     double s = ooov(i, j, m, b);
                     // -Fov · t2
@@ -268,7 +290,8 @@ EomImds::EomImds(const CCSDSolution& sol) {
                     // tmp1 = ooov · t2 : Σ_ne ooov(m,n,i,e) t2(j,n,b,e)  P(ij)
                     double t1a = 0.0, t1b = 0.0;
                     for (int n = 0; n < no; ++n)
-                        for (int e = 0; e < nv; ++e) {
+                        for (int e = 0; e < nv; ++e)
+                        {
                             t1a += ooov(m, n, i, e) * t2(j, n, b, e);
                             t1b += ooov(m, n, j, e) * t2(i, n, b, e);
                         }
@@ -276,17 +299,17 @@ EomImds::EomImds(const CCSDSolution& sol) {
                     // tmp2 = t1 · ovvo − t1 t2 oovv : P(ij)
                     // ovvo(m,b,e,j) = -ovov(m,b,j,e)
                     double u1 = 0.0, u2 = 0.0;
-                    for (int e = 0; e < nv; ++e) {
+                    for (int e = 0; e < nv; ++e)
+                    {
                         u1 += t1(i, e) * (-ovov(m, b, j, e));
                         u2 += t1(j, e) * (-ovov(m, b, i, e));
                     }
                     for (int n = 0; n < no; ++n)
                         for (int e = 0; e < nv; ++e)
-                            for (int f = 0; f < nv; ++f) {
-                                u1 -= t1(i, e) * t2(n, j, b, f)
-                                      * oovv(m, n, e, f);
-                                u2 -= t1(j, e) * t2(n, i, b, f)
-                                      * oovv(m, n, e, f);
+                            for (int f = 0; f < nv; ++f)
+                            {
+                                u1 -= t1(i, e) * t2(n, j, b, f) * oovv(m, n, e, f);
+                                u2 -= t1(j, e) * t2(n, i, b, f) * oovv(m, n, e, f);
                             }
                     s += u1 - u2;
                     Wovoo(m, b, i, j) = s;
@@ -297,7 +320,8 @@ EomImds::EomImds(const CCSDSolution& sol) {
     for (int a = 0; a < nv; ++a)
         for (int b = 0; b < nv; ++b)
             for (int e = 0; e < nv; ++e)
-                for (int i = 0; i < no; ++i) {
+                for (int i = 0; i < no; ++i)
+                {
                     // eris_vvvo = -ovvv.transpose(2,3,1,0)
                     // eris_vvvo[a,b,e,i] = -ovvv(i,e,a,b)
                     double s = -ovvv(i, e, a, b);
@@ -312,7 +336,8 @@ EomImds::EomImds(const CCSDSolution& sol) {
                     // -P(ab) ovvv · t2 : tmp1 = Σ_mf ovvv(m,b,e,f) t2(m,i,a,f)
                     double v1 = 0.0, v2 = 0.0;
                     for (int m = 0; m < no; ++m)
-                        for (int f = 0; f < nv; ++f) {
+                        for (int f = 0; f < nv; ++f)
+                        {
                             v1 += ovvv(m, b, e, f) * t2(m, i, a, f);
                             v2 += ovvv(m, a, e, f) * t2(m, i, b, f);
                         }
@@ -320,17 +345,17 @@ EomImds::EomImds(const CCSDSolution& sol) {
                     // -P(ab) (t1·ovvo − t1 t2 oovv)
                     // ovvo(m,b,e,i) = -ovov(m,b,i,e)
                     double w1 = 0.0, w2 = 0.0;
-                    for (int m = 0; m < no; ++m) {
+                    for (int m = 0; m < no; ++m)
+                    {
                         w1 += t1(m, a) * (-ovov(m, b, i, e));
                         w2 += t1(m, b) * (-ovov(m, a, i, e));
                     }
                     for (int m = 0; m < no; ++m)
                         for (int n = 0; n < no; ++n)
-                            for (int f = 0; f < nv; ++f) {
-                                w1 -= t1(m, a) * t2(n, i, b, f)
-                                      * oovv(m, n, e, f);
-                                w2 -= t1(m, b) * t2(n, i, a, f)
-                                      * oovv(m, n, e, f);
+                            for (int f = 0; f < nv; ++f)
+                            {
+                                w1 -= t1(m, a) * t2(n, i, b, f) * oovv(m, n, e, f);
+                                w2 -= t1(m, b) * t2(n, i, a, f) * oovv(m, n, e, f);
                             }
                     s -= w1 - w2;
                     // + Wvvvv · t1
@@ -356,15 +381,14 @@ EomImds::EomImds(const CCSDSolution& sol) {
     this->nv = nv;
 }
 
-std::vector<EigPair> eig_dense(const std::vector<std::vector<double>>& H,
-                               const char* label) {
+std::vector<EigPair> eig_dense(const std::vector<std::vector<double>>& H, const char* label)
+{
     const int n = static_cast<int>(H.size());
     if (n == 0)
         return {};
     // RealMatrix is column-major, so A(i,j) = H[i][j] reproduces the old
     // hand-rolled column-major buffer bit-for-bit under dgeev.
-    linalg::RealMatrix A = xt::zeros<double>(
-        {static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
+    linalg::RealMatrix A = xt::zeros<double>({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
     for (int j = 0; j < n; ++j)
         for (int i = 0; i < n; ++i)
             A(static_cast<std::size_t>(i), static_cast<std::size_t>(j)) =
@@ -372,15 +396,16 @@ std::vector<EigPair> eig_dense(const std::vector<std::vector<double>>& H,
     linalg::RealVector wr, wi;
     linalg::eig_nonsymmetric(A, wr, wi, nullptr, label);
     std::vector<EigPair> out(static_cast<std::size_t>(n));
-    for (int j = 0; j < n; ++j) {
+    for (int j = 0; j < n; ++j)
+    {
         out[static_cast<std::size_t>(j)].wr = wr(static_cast<std::size_t>(j));
         out[static_cast<std::size_t>(j)].wi = wi(static_cast<std::size_t>(j));
     }
     return out;
 }
 
-std::vector<EigPair> eig_dense(const std::vector<std::vector<double>>& H,
-                               const char* label, bool want_vectors) {
+std::vector<EigPair> eig_dense(const std::vector<std::vector<double>>& H, const char* label, bool want_vectors)
+{
     const int n = static_cast<int>(H.size());
     if (n == 0)
         return {};
@@ -388,8 +413,7 @@ std::vector<EigPair> eig_dense(const std::vector<std::vector<double>>& H,
     // hand-rolled column-major buffer bit-for-bit under dgeev. eig_nonsymmetric
     // returns vr with column j = right eigenvector j, matching the old
     // vr[i + j*n] read.
-    linalg::RealMatrix A = xt::zeros<double>(
-        {static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
+    linalg::RealMatrix A = xt::zeros<double>({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
     for (int j = 0; j < n; ++j)
         for (int i = 0; i < n; ++i)
             A(static_cast<std::size_t>(i), static_cast<std::size_t>(j)) =
@@ -399,16 +423,16 @@ std::vector<EigPair> eig_dense(const std::vector<std::vector<double>>& H,
     linalg::RealMatrix* vr_ptr = want_vectors ? &vr : nullptr;
     linalg::eig_nonsymmetric(A, wr, wi, vr_ptr, label);
     std::vector<EigPair> out(static_cast<std::size_t>(n));
-    for (int j = 0; j < n; ++j) {
+    for (int j = 0; j < n; ++j)
+    {
         out[static_cast<std::size_t>(j)].wr = wr(static_cast<std::size_t>(j));
         out[static_cast<std::size_t>(j)].wi = wi(static_cast<std::size_t>(j));
-        if (want_vectors) {
-            out[static_cast<std::size_t>(j)].vr.resize(
-                static_cast<std::size_t>(n));
+        if (want_vectors)
+        {
+            out[static_cast<std::size_t>(j)].vr.resize(static_cast<std::size_t>(n));
             for (int i = 0; i < n; ++i)
-                out[static_cast<std::size_t>(j)]
-                    .vr[static_cast<std::size_t>(i)] = vr(
-                    static_cast<std::size_t>(i), static_cast<std::size_t>(j));
+                out[static_cast<std::size_t>(j)].vr[static_cast<std::size_t>(i)] =
+                    vr(static_cast<std::size_t>(i), static_cast<std::size_t>(j));
         }
     }
     return out;

@@ -11,16 +11,20 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
-namespace pw {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
 
 /// @brief Effective-potential build stage for the plane-wave Driver loop.
 ///
 /// Invokes a path-local step (Poisson → XC → Veff; collinear uses spin XC
 /// and may defer per-spin Veff into diagonalize) supplied by the method at
 /// wire time. Self-guards on `pw::Phase::veff`.
-class VeffStage : public cpu::Component {
+class VeffStage : public cpu::Component
+{
   public:
     /// @brief Zero-arg step body for one Veff assembly.
     using StepFn = std::function<void()>;
@@ -34,13 +38,15 @@ class VeffStage : public cpu::Component {
 
     /// @brief Default binding: `pw::Phase::veff` @ 0.
     /// @return Single binding vector.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::pw::Phase::veff, 0)};
     }
 
     /// @brief Build Veff from the current density.
     /// @param ctx Launch context; self-guards on `pw::Phase::veff`.
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         if (!ctx.at(ATV::pw::Phase::veff))
             return;
         step_();

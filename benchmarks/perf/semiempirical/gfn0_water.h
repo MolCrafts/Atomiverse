@@ -6,9 +6,11 @@
 
 #include "nddo_water.h"
 
-namespace atv_perf {
+namespace atv_perf
+{
 template <class Driver, class Method>
-void gfn0_water(Session& s) {
+void gfn0_water(Session& s)
+{
     using namespace ATV;
     const int waters = s.size(16);
     const BigInt calls = s.steps(5);
@@ -28,11 +30,14 @@ void gfn0_water(Session& s) {
     if (!fresh)
         setup(reused);
     auto run = [&] {
-        if (fresh) {
+        if (fresh)
+        {
             Driver eval;
             setup(eval);
             eval.run(frame);
-        } else {
+        }
+        else
+        {
             reused.run(frame);
         }
     };
@@ -45,20 +50,16 @@ void gfn0_water(Session& s) {
         auto col = frame.span(key);
         return std::accumulate(col.data(), col.data() + frame.nlocal(), 0.0);
     };
-    s.check_invariant("net_charge", sum(kAtom_charge), 1e-9, "e",
-                      "neutral cluster");
-    s.check_invariant("net_force",
-                      std::hypot(sum(kAtom_fx), sum(kAtom_fy), sum(kAtom_fz)),
-                      1e-8, "eV/A", "translation invariance");
-    if (waters == 1) {
+    s.check_invariant("net_charge", sum(kAtom_charge), 1e-9, "e", "neutral cluster");
+    s.check_invariant("net_force", std::hypot(sum(kAtom_fx), sum(kAtom_fy), sum(kAtom_fz)), 1e-8, "eV/A",
+                      "translation invariance");
+    if (waters == 1)
+    {
         constexpr auto pin = "xtb 6.8.0 h2o_gfn0_offeq_grad";
-        s.check_oracle("energy", frame.meta.get(kEnergy),
-                       -4.366816418333 * 27.211386245988, 1e-3, 0, "eV", pin);
-        s.check_oracle("oxygen_charge", frame.span(kAtom_charge)[0],
-                       -0.70179664, 1e-7, 0, "e", pin);
-        s.check_oracle("oxygen_fx", frame.span(kAtom_fx)[0],
-                       3.4755571770244e-4 * 27.211386245988 / 0.52917726, 1e-4,
-                       0, "eV/A", pin);
+        s.check_oracle("energy", frame.meta.get(kEnergy), -4.366816418333 * 27.211386245988, 1e-3, 0, "eV", pin);
+        s.check_oracle("oxygen_charge", frame.span(kAtom_charge)[0], -0.70179664, 1e-7, 0, "e", pin);
+        s.check_oracle("oxygen_fx", frame.span(kAtom_fx)[0], 3.4755571770244e-4 * 27.211386245988 / 0.52917726, 1e-4, 0,
+                       "eV/A", pin);
     }
 }
 } // namespace atv_perf

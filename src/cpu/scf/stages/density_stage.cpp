@@ -18,75 +18,71 @@
 #include "atomiverse/cpu/linalg/density.h"
 #include "atomiverse/cpu/scf/internal/mean_field_energy.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
-DensityStage::DensityStage(
-    bool restricted, bool is_hf, double damping, const RealMatrix& C_alpha,
-    const RealMatrix& C_beta, const RealMatrix& F_alpha,
-    const RealMatrix& F_beta, const RealMatrix& Hcore, const RealMatrix& J,
-    const int& n_alpha, const int& n_beta, const int& n_basis,
-    const bool& diis_active, const double& e_xc_grid,
-    const double& e_exact_exchange, const double& v_nuc, RealMatrix& P_alpha,
-    RealMatrix& P_beta, double& e_total, double& e_one, double& e_coulomb,
-    bool generalized, const double& e_solvent, const double& e_pcm_fock_half,
-    const RealMatrix& S, const MomStyle& mom_style, RealMatrix& mom_ref_C_alpha,
-    RealMatrix& mom_ref_C_beta)
-    : restricted_(restricted), is_hf_(is_hf), generalized_(generalized),
-      damping_(damping), C_alpha_(C_alpha), C_beta_(C_beta), F_alpha_(F_alpha),
-      F_beta_(F_beta), Hcore_(Hcore), J_(J), S_(S), n_alpha_(n_alpha),
-      n_beta_(n_beta), n_basis_(n_basis), diis_active_(diis_active),
-      e_xc_grid_(e_xc_grid), e_exact_exchange_(e_exact_exchange), v_nuc_(v_nuc),
-      e_solvent_(e_solvent), e_pcm_fock_half_(e_pcm_fock_half),
-      mom_style_(mom_style), P_alpha_(P_alpha), P_beta_(P_beta),
-      mom_ref_C_alpha_(mom_ref_C_alpha), mom_ref_C_beta_(mom_ref_C_beta),
-      e_total_(e_total), e_one_(e_one), e_coulomb_(e_coulomb) {}
+DensityStage::DensityStage(bool restricted, bool is_hf, double damping, const RealMatrix& C_alpha,
+                           const RealMatrix& C_beta, const RealMatrix& F_alpha, const RealMatrix& F_beta,
+                           const RealMatrix& Hcore, const RealMatrix& J, const int& n_alpha, const int& n_beta,
+                           const int& n_basis, const bool& diis_active, const double& e_xc_grid,
+                           const double& e_exact_exchange, const double& v_nuc, RealMatrix& P_alpha, RealMatrix& P_beta,
+                           double& e_total, double& e_one, double& e_coulomb, bool generalized, const double& e_solvent,
+                           const double& e_pcm_fock_half, const RealMatrix& S, const MomStyle& mom_style,
+                           RealMatrix& mom_ref_C_alpha, RealMatrix& mom_ref_C_beta)
+    : restricted_(restricted), is_hf_(is_hf), generalized_(generalized), damping_(damping), C_alpha_(C_alpha),
+      C_beta_(C_beta), F_alpha_(F_alpha), F_beta_(F_beta), Hcore_(Hcore), J_(J), S_(S), n_alpha_(n_alpha),
+      n_beta_(n_beta), n_basis_(n_basis), diis_active_(diis_active), e_xc_grid_(e_xc_grid),
+      e_exact_exchange_(e_exact_exchange), v_nuc_(v_nuc), e_solvent_(e_solvent), e_pcm_fock_half_(e_pcm_fock_half),
+      mom_style_(mom_style), P_alpha_(P_alpha), P_beta_(P_beta), mom_ref_C_alpha_(mom_ref_C_alpha),
+      mom_ref_C_beta_(mom_ref_C_beta), e_total_(e_total), e_one_(e_one), e_coulomb_(e_coulomb)
+{
+}
 
-std::vector<DefaultBinding> DensityStage::default_bindings() const {
+std::vector<DefaultBinding> DensityStage::default_bindings() const
+{
     return {ATV::make_binding(ATV::scf::Phase::density, 0)};
 }
 
-void DensityStage::build(const cpu::BuildContext& ctx) {
+void DensityStage::build(const cpu::BuildContext& ctx)
+{
     (void)ctx;
     density_.prepare(n_basis_);
     alpha_ = {};
     beta_ = {};
 }
 
-void DensityStage::select_(const RealMatrix& C, RealMatrix& C_ref, int n_occ,
-                           Selection& selected) {
+void DensityStage::select_(const RealMatrix& C, RealMatrix& C_ref, int n_occ, Selection& selected)
+{
     const int n_basis = n_basis_;
     const int n_mo = static_cast<int>(C.shape()[1]);
     selected.mask = xt::zeros<double>({n_mo});
-    if (n_occ == 0) {
+    if (n_occ == 0)
+    {
         selected.occupied.resize({static_cast<std::size_t>(n_basis), 0});
         return;
     }
     if (n_occ > n_mo)
-        throw std::invalid_argument("DensityStage MOM: n_occ="
-                                    + std::to_string(n_occ)
-                                    + " exceeds n_mo=" + std::to_string(n_mo));
-    if (static_cast<int>(C_ref.shape()[0]) != n_basis
-        || static_cast<int>(C_ref.shape()[1]) != n_occ)
-        throw std::invalid_argument("DensityStage MOM: reference C_ref is "
-                                    + std::to_string(C_ref.shape()[0]) + "x"
-                                    + std::to_string(C_ref.shape()[1])
-                                    + " but expected " + std::to_string(n_basis)
-                                    + "x" + std::to_string(n_occ));
-    if (static_cast<int>(S_.shape()[0]) != n_basis
-        || static_cast<int>(S_.shape()[1]) != n_basis)
-        throw std::invalid_argument(
-            "DensityStage MOM: overlap S dimension mismatch");
+        throw std::invalid_argument("DensityStage MOM: n_occ=" + std::to_string(n_occ) +
+                                    " exceeds n_mo=" + std::to_string(n_mo));
+    if (static_cast<int>(C_ref.shape()[0]) != n_basis || static_cast<int>(C_ref.shape()[1]) != n_occ)
+        throw std::invalid_argument("DensityStage MOM: reference C_ref is " + std::to_string(C_ref.shape()[0]) + "x" +
+                                    std::to_string(C_ref.shape()[1]) + " but expected " + std::to_string(n_basis) +
+                                    "x" + std::to_string(n_occ));
+    if (static_cast<int>(S_.shape()[0]) != n_basis || static_cast<int>(S_.shape()[1]) != n_basis)
+        throw std::invalid_argument("DensityStage MOM: overlap S dimension mismatch");
 
     // s_ij = (C_ref^T S C)_{ij}; score_j = Σ_i s_ij². S is symmetric. Cache S R
     // for the frozen reference throughout a solve.
     if (mom_style_ == MomStyle::MOM || selected.metric_reference.size() == 0)
         selected.metric_reference = xt::linalg::dot(S_, C_ref);
-    const RealMatrix proj =
-        xt::linalg::dot(xt::transpose(selected.metric_reference), C);
+    const RealMatrix proj = xt::linalg::dot(xt::transpose(selected.metric_reference), C);
     std::vector<double> score(static_cast<std::size_t>(n_mo), 0.0);
-    for (int j = 0; j < n_mo; ++j) {
+    for (int j = 0; j < n_mo; ++j)
+    {
         double s = 0.0;
         for (int i = 0; i < n_occ; ++i)
             s += proj(i, j) * proj(i, j);
@@ -95,13 +91,12 @@ void DensityStage::select_(const RealMatrix& C, RealMatrix& C_ref, int n_occ,
     std::vector<int> order(static_cast<std::size_t>(n_mo));
     std::iota(order.begin(), order.end(), 0);
     std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
-        return score[static_cast<std::size_t>(a)]
-               > score[static_cast<std::size_t>(b)];
+        return score[static_cast<std::size_t>(a)] > score[static_cast<std::size_t>(b)];
     });
 
-    selected.occupied.resize(
-        {static_cast<std::size_t>(n_basis), static_cast<std::size_t>(n_occ)});
-    for (int k = 0; k < n_occ; ++k) {
+    selected.occupied.resize({static_cast<std::size_t>(n_basis), static_cast<std::size_t>(n_occ)});
+    for (int k = 0; k < n_occ; ++k)
+    {
         const int j = order[k];
         selected.mask(j) = 1;
         xt::view(selected.occupied, xt::all(), k) = xt::view(C, xt::all(), j);
@@ -110,11 +105,13 @@ void DensityStage::select_(const RealMatrix& C, RealMatrix& C_ref, int n_occ,
         C_ref = selected.occupied;
 }
 
-void DensityStage::launch(const cpu::LaunchContext& ctx) {
+void DensityStage::launch(const cpu::LaunchContext& ctx)
+{
     if (!ctx.at(ATV::scf::Phase::density))
         return;
 
-    if (generalized_) {
+    if (generalized_)
+    {
         // GHF spinor path: single channel at dimension 2n. New density
         // P = C_occ C_occᵀ over the lowest n_alpha (= N) spinors, damping
         // toward the retained OLD spinor density, and the single-channel HF
@@ -131,8 +128,7 @@ void DensityStage::launch(const cpu::LaunchContext& ctx) {
         e_coulomb_ = 0; // folded into ½Tr[P(H+F)] for HF (never split out)
         // Free-energy convention: peel ½ Tr[V_pcm P] out of ½ Tr[(H+F)P]
         // and replace with ΔG_el (both zero when solvent is off).
-        e_total_ = double(0.5) * xt::sum((Hcore_ + F_alpha_) * P_old)() + v_nuc_
-                   - e_pcm_fock_half_ + e_solvent_;
+        e_total_ = double(0.5) * xt::sum((Hcore_ + F_alpha_) * P_old)() + v_nuc_ - e_pcm_fock_half_ + e_solvent_;
         P_alpha_ = std::move(P_new);
         P_beta_ = P_alpha_;
         return;
@@ -147,24 +143,29 @@ void DensityStage::launch(const cpu::LaunchContext& ctx) {
 
     // 4. Build new density (Aufbau or MOM/IMOM projection scores).
     RealMatrix P_alpha_new, P_beta_new;
-    if (use_mom) {
+    if (use_mom)
+    {
         select_(C_alpha_, mom_ref_C_alpha_, n_alpha_, alpha_);
-        P_alpha_new = linalg::build_density_matrix(alpha_.occupied, n_alpha_, n,
-                                                   restricted ? 2.0 : 1.0);
-        if (!restricted) {
+        P_alpha_new = linalg::build_density_matrix(alpha_.occupied, n_alpha_, n, restricted ? 2.0 : 1.0);
+        if (!restricted)
+        {
             select_(C_beta_, mom_ref_C_beta_, n_beta_, beta_);
-            P_beta_new =
-                linalg::build_density_matrix(beta_.occupied, n_beta_, n, 1.0);
+            P_beta_new = linalg::build_density_matrix(beta_.occupied, n_beta_, n, 1.0);
         }
-    } else if (restricted) {
+    }
+    else if (restricted)
+    {
         P_alpha_new = density_.step(C_alpha_, n_alpha_, n, double(2));
-    } else {
+    }
+    else
+    {
         P_alpha_new = density_.step(C_alpha_, n_alpha_, n);
         P_beta_new = density_.step(C_beta_, n_beta_, n);
     }
 
     // 5. Damping (damping = fraction of OLD retained).
-    if (!diis_active) {
+    if (!diis_active)
+    {
         P_alpha_new = (1.0 - damping) * P_alpha_new + damping * P_alpha_;
         if (!restricted)
             P_beta_new = (1.0 - damping) * P_beta_new + damping * P_beta_;
@@ -172,9 +173,9 @@ void DensityStage::launch(const cpu::LaunchContext& ctx) {
 
     // Evaluate at the density that produced J and XC. Mixing in the
     // new density leaves a first-order energy error near stationarity.
-    const internal::MeanFieldEnergy e = internal::mean_field_energy_at_density(
-        restricted, is_hf_, Hcore_, F_alpha_, F_beta_, J_, P_alpha_, P_beta_,
-        e_xc_grid_, e_exact_exchange_, v_nuc_, e_solvent_, e_pcm_fock_half_);
+    const internal::MeanFieldEnergy e =
+        internal::mean_field_energy_at_density(restricted, is_hf_, Hcore_, F_alpha_, F_beta_, J_, P_alpha_, P_beta_,
+                                               e_xc_grid_, e_exact_exchange_, v_nuc_, e_solvent_, e_pcm_fock_half_);
 
     // Publish: new density (old-in/new-out) and the branch energies.
     P_alpha_ = std::move(P_alpha_new);

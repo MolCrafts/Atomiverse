@@ -44,32 +44,34 @@
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV {
-namespace cpu {
-namespace linalg {
+namespace ATV
+{
+namespace cpu
+{
+namespace linalg
+{
 
-namespace internal {
+namespace internal
+{
 // U diag(lambda^p) scales columns. Reuse the overlap eigensystem when
 // canonical and symmetric orthogonalizers are needed together.
-inline RealMatrix power_from_eigenpairs(const auto& lambda, const auto& U,
-                                        double p, double floor,
-                                        std::string_view label) {
+inline RealMatrix power_from_eigenpairs(const auto& lambda, const auto& U, double p, double floor,
+                                        std::string_view label)
+{
     const int n = static_cast<int>(U.shape(0));
     RealMatrix scaled = U;
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const double lam_eff = std::max(lambda(i), floor);
         const double value = std::pow(lam_eff, p);
         if (!std::isfinite(value))
-            throw std::runtime_error(
-                std::string(label) + ": non-finite eigenvalue power ("
-                + std::to_string(lam_eff) + "^" + std::to_string(p)
-                + ") — raise floor to bound the near-null direction");
+            throw std::runtime_error(std::string(label) + ": non-finite eigenvalue power (" + std::to_string(lam_eff) +
+                                     "^" + std::to_string(p) + ") — raise floor to bound the near-null direction");
         for (int j = 0; j < n; ++j)
             scaled(j, i) *= value;
     }
     RealMatrix result = RealMatrix::from_shape(scaled.shape());
-    cdiis_product('N', 'T', n, n, n, scaled.data(), n, U.data(), n,
-                  result.data(), n);
+    cdiis_product('N', 'T', n, n, n, scaled.data(), n, U.data(), n, result.data(), n);
     return result;
 }
 } // namespace internal
@@ -96,8 +98,8 @@ inline RealMatrix power_from_eigenpairs(const auto& lambda, const auto& U,
 /// @return M^p as a symmetric n × n matrix (units = M-eigenvalue-units^p).
 /// @throws std::runtime_error when the clamp still yields a non-finite entry
 ///         (e.g. 0^p with p < 0 under the default floor) — no fallback value.
-inline RealMatrix sym_power(const RealMatrix& M, double p, double floor = 0.0,
-                            std::string_view label = "sym_power") {
+inline RealMatrix sym_power(const RealMatrix& M, double p, double floor = 0.0, std::string_view label = "sym_power")
+{
     auto [lambda, U] = xt::linalg::eigh(M);
     return internal::power_from_eigenpairs(lambda, U, p, floor, label);
 }
@@ -112,7 +114,8 @@ inline RealMatrix sym_power(const RealMatrix& M, double p, double floor = 0.0,
 /// XᵀSX = I_m. Near-linear-dependent directions (s_i → 0) are dropped
 /// instead of amplified, which is what keeps Roothaan–Hall solvable when
 /// the basis approaches linear dependence.
-struct CanonicalOrth {
+struct CanonicalOrth
+{
     RealMatrix X;      ///< n × m transform, XᵀSX = I_m (dimensionless).
     int n_dropped = 0; ///< Number of eigen-directions dropped (s_i < tau).
     double s_min = 0;  ///< Raw smallest eigenvalue of S, before filtering.
@@ -134,33 +137,33 @@ struct CanonicalOrth {
     ///            lindep_threshold).
     /// @throws std::runtime_error when every column would be dropped
     ///         (no fallback values).
-    CanonicalOrth(const RealMatrix& S, double tau) {
+    CanonicalOrth(const RealMatrix& S, double tau)
+    {
         const int n = static_cast<int>(S.shape(0));
         auto [s_eig, U] = xt::linalg::eigh(S); // ascending eigenvalues
         s_min = s_eig(0);
 
         int first_kept = 0;
-        if (tau > 0) {
+        if (tau > 0)
+        {
             while (first_kept < n && s_eig(first_kept) < tau)
                 ++first_kept;
         }
         n_dropped = first_kept;
         const int m = n - n_dropped;
         if (m == 0)
-            throw std::runtime_error(
-                "CanonicalOrth: every overlap eigenvalue below tau="
-                + std::to_string(tau) + " (s_max="
-                + std::to_string(s_eig(n - 1)) + ") — no basis left");
+            throw std::runtime_error("CanonicalOrth: every overlap eigenvalue below tau=" + std::to_string(tau) +
+                                     " (s_max=" + std::to_string(s_eig(n - 1)) + ") — no basis left");
 
         X = xt::zeros<double>({n, m});
-        for (int j = 0; j < m; ++j) {
+        for (int j = 0; j < m; ++j)
+        {
             const double inv_sqrt = 1.0 / std::sqrt(s_eig(first_kept + j));
             for (int i = 0; i < n; ++i)
                 X(i, j) = U(i, first_kept + j) * inv_sqrt;
         }
         if (n_dropped == 0)
-            lowdin = internal::power_from_eigenpairs(s_eig, U, -0.5, 0.0,
-                                                     "sym_power");
+            lowdin = internal::power_from_eigenpairs(s_eig, U, -0.5, 0.0, "sym_power");
     }
 };
 
@@ -172,9 +175,7 @@ struct CanonicalOrth {
 /// a factory for a type (the same factory-ban exception `sym_power` documents).
 /// @param S Symmetric positive-definite overlap matrix (dimensionless), n × n.
 /// @return X = S^{-1/2} (n × n, dimensionless).
-inline RealMatrix build_orthogonalization_matrix(const RealMatrix& S) {
-    return sym_power(S, -0.5);
-}
+inline RealMatrix build_orthogonalization_matrix(const RealMatrix& S) { return sym_power(S, -0.5); }
 
 /// @brief Diagonalize Fock in the orthogonal basis (two-step path):
 ///        diagonalize \(X^\top F X\), then map the eigenvectors back with \(X\).
@@ -189,24 +190,20 @@ inline RealMatrix build_orthogonalization_matrix(const RealMatrix& S) {
 ///          (m = n for `build_orthogonalization_matrix`).
 /// @return (orbital energies [Hartree], m of them, ascending; coefficients in
 ///         the original atomic-orbital basis, n × m, dimensionless).
-inline std::pair<RealVector, RealMatrix> diagonalize_fock(const RealMatrix& F,
-                                                          const RealMatrix& X) {
+inline std::pair<RealVector, RealMatrix> diagonalize_fock(const RealMatrix& F, const RealMatrix& X)
+{
     if (F.shape(0) != F.shape(1) || F.shape(0) != X.shape(0))
-        throw std::invalid_argument(
-            "diagonalize_fock: incompatible F and X dimensions");
+        throw std::invalid_argument("diagonalize_fock: incompatible F and X dimensions");
     const int n = static_cast<int>(X.shape(0));
     const int rank = static_cast<int>(X.shape(1));
     // Reuse the F X buffer for the back-transformed eigenvectors. The
     // canonical basis can have fewer columns than the AO basis.
     RealMatrix C = RealMatrix::from_shape(X.shape());
     RealMatrix F_prime = RealMatrix::from_shape({X.shape(1), X.shape(1)});
-    internal::cdiis_product('N', 'N', n, rank, n, F.data(), n, X.data(), n,
-                            C.data(), n);
-    internal::cdiis_product('T', 'N', rank, rank, n, X.data(), n, C.data(), n,
-                            F_prime.data(), rank);
+    internal::cdiis_product('N', 'N', n, rank, n, F.data(), n, X.data(), n, C.data(), n);
+    internal::cdiis_product('T', 'N', rank, rank, n, X.data(), n, C.data(), n, F_prime.data(), rank);
     auto [eig, C_prime] = xt::linalg::eigh(F_prime);
-    internal::cdiis_product('N', 'N', n, rank, rank, X.data(), n,
-                            C_prime.data(), rank, C.data(), n);
+    internal::cdiis_product('N', 'N', n, rank, rank, X.data(), n, C_prime.data(), rank, C.data(), n);
     return {std::move(eig), std::move(C)};
 }
 
@@ -225,22 +222,21 @@ inline std::pair<RealVector, RealMatrix> diagonalize_fock(const RealMatrix& F,
 /// @return (occupations [dimensionless], m of them, ascending; S-orthonormal
 ///         natural orbitals in the AO basis, n × m). The most occupied
 ///         orbitals are the rightmost columns.
-inline std::pair<RealVector, RealMatrix> natural_orbitals(const RealMatrix& P,
-                                                          const RealMatrix& S,
-                                                          const RealMatrix& X) {
+inline std::pair<RealVector, RealMatrix> natural_orbitals(const RealMatrix& P, const RealMatrix& S, const RealMatrix& X)
+{
     return diagonalize_fock(xt::linalg::dot(S, xt::linalg::dot(P, S)), X);
 }
 
 /// @brief Reusable LAPACK workspace for F C = S C ε, with SPD overlap.
 /// Allocated at construction; solve reuses every application-owned buffer.
-class GeneralizedEigenSolver {
+class GeneralizedEigenSolver
+{
   public:
     /// @param n Matrix dimension (positive, within LAPACK integer limits).
-    explicit GeneralizedEigenSolver(int n) : n_(n) {
-        if (n <= 0
-            || 1.0 + 6.0 * n + 2.0 * n * n > std::numeric_limits<int>::max())
-            throw std::invalid_argument(
-                "GeneralizedEigenSolver: invalid dimension");
+    explicit GeneralizedEigenSolver(int n) : n_(n)
+    {
+        if (n <= 0 || 1.0 + 6.0 * n + 2.0 * n * n > std::numeric_limits<int>::max())
+            throw std::invalid_argument("GeneralizedEigenSolver: invalid dimension");
         C_.resize({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
         B_.resize(C_.shape());
         eig_.resize({static_cast<std::size_t>(n)});
@@ -251,14 +247,14 @@ class GeneralizedEigenSolver {
     /// @brief Solve using retained buffers; throws on invalid input or LAPACK failure.
     /// @param F Symmetric Hamiltonian, n × n; eigenvalues use its energy unit.
     /// @param S Symmetric positive definite overlap, n × n (dimensionless).
-    void solve(const RealMatrix& F, const RealMatrix& S) {
+    void solve(const RealMatrix& F, const RealMatrix& S)
+    {
         if (F.shape() != C_.shape() || S.shape() != C_.shape())
-            throw std::invalid_argument(
-                "GeneralizedEigenSolver: matrix shape mismatch");
-        for (std::size_t i = 0; i < F.size(); ++i) {
+            throw std::invalid_argument("GeneralizedEigenSolver: matrix shape mismatch");
+        for (std::size_t i = 0; i < F.size(); ++i)
+        {
             if (!std::isfinite(F.data()[i]) || !std::isfinite(S.data()[i]))
-                throw std::invalid_argument(
-                    "GeneralizedEigenSolver: non-finite matrix");
+                throw std::invalid_argument("GeneralizedEigenSolver: non-finite matrix");
         }
         // RealMatrix owns contiguous column-major storage. Default array
         // iterators traverse rows, striding across columns on both sides.
@@ -271,17 +267,13 @@ class GeneralizedEigenSolver {
         const int liwork = static_cast<int>(iwork_.size());
         int info = 0;
         // Explicit documented workspace: the bundled LAPACK query is unreliable.
-        dsygvd_(&itype, &jobz, &uplo, &n_, C_.data(), &n_, B_.data(), &n_,
-                eig_.data(), work_.data(), &lwork, iwork_.data(), &liwork,
-                &info);
+        dsygvd_(&itype, &jobz, &uplo, &n_, C_.data(), &n_, B_.data(), &n_, eig_.data(), work_.data(), &lwork,
+                iwork_.data(), &liwork, &info);
         if (info != 0)
-            throw std::runtime_error(
-                "GeneralizedEigenSolver: dsygvd failed, info="
-                + std::to_string(info));
+            throw std::runtime_error("GeneralizedEigenSolver: dsygvd failed, info=" + std::to_string(info));
         for (double e : eig_)
             if (!std::isfinite(e))
-                throw std::runtime_error(
-                    "GeneralizedEigenSolver: non-finite eigenvalue");
+                throw std::runtime_error("GeneralizedEigenSolver: non-finite eigenvalue");
     }
 
     /// @brief Ascending orbital energies, valid after a successful solve.
@@ -304,8 +296,8 @@ class GeneralizedEigenSolver {
 /// @param S Positive definite overlap, n × n (dimensionless).
 /// @return Ascending eigenvalues in F's units and column eigenvectors.
 /// @throws std::runtime_error on LAPACK failure, including non-SPD overlap.
-inline std::pair<RealVector, RealMatrix>
-diagonalize_fock_generalized(const RealMatrix& F, const RealMatrix& S) {
+inline std::pair<RealVector, RealMatrix> diagonalize_fock_generalized(const RealMatrix& F, const RealMatrix& S)
+{
     GeneralizedEigenSolver solver(static_cast<int>(F.shape(0)));
     solver.solve(F, S);
     return {solver.eigenvalues(), solver.eigenvectors()};
@@ -341,9 +333,9 @@ diagonalize_fock_generalized(const RealMatrix& F, const RealMatrix& S) {
 ///              `(row, col)` accessor. No transposition is done here.
 /// @param label Diagnostic tag folded into the throw message on dgeev failure.
 /// @throws std::runtime_error when dgeev returns info != 0 — no fallback value.
-inline void eig_nonsymmetric(const RealMatrix& A, RealVector& wr,
-                             RealVector& wi, RealMatrix* vr = nullptr,
-                             std::string_view label = "eig_nonsymmetric") {
+inline void eig_nonsymmetric(const RealMatrix& A, RealVector& wr, RealVector& wi, RealMatrix* vr = nullptr,
+                             std::string_view label = "eig_nonsymmetric")
+{
     const int n = static_cast<int>(A.shape(0));
     RealMatrix a_work = A; // dgeev overwrites its input; keep the caller's A
     wr = xt::zeros<double>({n});
@@ -356,7 +348,8 @@ inline void eig_nonsymmetric(const RealMatrix& A, RealVector& wr,
     const int ldvr = (vr != nullptr) ? n : 1;
     double vl_unused = 0.0;
     double* vr_ptr = &vl_unused; // dummy target when JOBVR='N'
-    if (vr != nullptr) {
+    if (vr != nullptr)
+    {
         *vr = xt::zeros<double>({n, n}); // column-major, matches dgeev's VR
         vr_ptr = vr->data();
     }
@@ -367,11 +360,10 @@ inline void eig_nonsymmetric(const RealMatrix& A, RealVector& wr,
     std::vector<double> work(static_cast<std::size_t>(lwork));
     int info = 0;
 
-    dgeev_(&jobvl, &jobvr, &n, a_work.data(), &lda, wr.data(), wi.data(),
-           &vl_unused, &ldvl, vr_ptr, &ldvr, work.data(), &lwork, &info);
+    dgeev_(&jobvl, &jobvr, &n, a_work.data(), &lda, wr.data(), wi.data(), &vl_unused, &ldvl, vr_ptr, &ldvr, work.data(),
+           &lwork, &info);
     if (info != 0)
-        throw std::runtime_error(std::string(label) + ": dgeev failed, info="
-                                 + std::to_string(info));
+        throw std::runtime_error(std::string(label) + ": dgeev failed, info=" + std::to_string(info));
 }
 
 /// @brief Complex Hermitian eigensolve A = V diag(w) V† (LAPACK zheevd).
@@ -387,15 +379,14 @@ inline void eig_nonsymmetric(const RealMatrix& A, RealVector& wr,
 /// @param w Out: ascending eigenvalues (n, units of A).
 /// @param V Out: n × n eigenvectors, columns = eigenvectors (dimensionless).
 /// @throws std::runtime_error on zheevd failure — no fallback.
-inline void eigh_hermitian(const CplxMatrix& A, std::vector<double>& w,
-                           CplxMatrix& V) {
+inline void eigh_hermitian(const CplxMatrix& A, std::vector<double>& w, CplxMatrix& V)
+{
     const int n = static_cast<int>(A.shape(0));
     // Stage the LOGICAL matrix column-major so LAPACK sees exactly A.
     std::vector<std::complex<double>> buf(static_cast<std::size_t>(n) * n);
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j)
-            buf[static_cast<std::size_t>(i) + static_cast<std::size_t>(j) * n] =
-                A(i, j);
+            buf[static_cast<std::size_t>(i) + static_cast<std::size_t>(j) * n] = A(i, j);
     w.assign(static_cast<std::size_t>(n), 0.0);
 
     // Documented zheevd minima for JOBZ='V': LWORK >= 2N + N^2,
@@ -411,18 +402,15 @@ inline void eigh_hermitian(const CplxMatrix& A, std::vector<double>& w,
     std::vector<int> iwork(static_cast<std::size_t>(liwork));
     int info = 0;
     // A and WORK cross as interleaved re/im doubles — see the zheevd_ binding.
-    zheevd_(&jobz, &uplo, &n, reinterpret_cast<double*>(buf.data()), &n,
-            w.data(), reinterpret_cast<double*>(work.data()), &lwork,
-            rwork.data(), &lrwork, iwork.data(), &liwork, &info);
+    zheevd_(&jobz, &uplo, &n, reinterpret_cast<double*>(buf.data()), &n, w.data(),
+            reinterpret_cast<double*>(work.data()), &lwork, rwork.data(), &lrwork, iwork.data(), &liwork, &info);
     if (info != 0)
-        throw std::runtime_error("linalg::eigh_hermitian: zheevd failed, info="
-                                 + std::to_string(info));
+        throw std::runtime_error("linalg::eigh_hermitian: zheevd failed, info=" + std::to_string(info));
     // Columns of the column-major result are the eigenvectors.
     V = xt::zeros<std::complex<double>>({n, n});
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j)
-            V(i, j) = buf[static_cast<std::size_t>(i)
-                          + static_cast<std::size_t>(j) * n];
+            V(i, j) = buf[static_cast<std::size_t>(i) + static_cast<std::size_t>(j) * n];
 }
 
 } // namespace linalg

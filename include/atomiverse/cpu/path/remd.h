@@ -18,9 +18,12 @@
 #include "atomiverse/cpu/replica/replica_expansion.h"
 #include "atomiverse/cpu/replica/replica_set.h"
 
-namespace ATV {
-namespace cpu {
-namespace path {
+namespace ATV
+{
+namespace cpu
+{
+namespace path
+{
 
 /// @brief Simple REMD driver: outer exchange loop + per-replica MD programs.
 ///
@@ -45,7 +48,8 @@ namespace path {
 /// Phys.* **126**, 014101 (2007)) at `temperatures[i]` to replica `i` — the
 /// standard REMD choice, canonical-correct and gentle on the dynamics.
 /// `thermostat_tau` is its coupling time.
-class Remd {
+class Remd
+{
   public:
     /// @brief Strictly increasing temperature ladder [style temperature], size ≥ 2.
     std::vector<double> temperatures;
@@ -67,13 +71,12 @@ class Remd {
     /// @param dt Nested MD timestep [style time].
     /// @param steps_per_exchange Nested MD steps between exchanges (≥ 1).
     /// @param seed Master RNG seed.
-    explicit Remd(std::vector<double> temperatures, double dt = 1.0,
-                  int steps_per_exchange = 10, std::uint64_t seed = 1);
+    explicit Remd(std::vector<double> temperatures, double dt = 1.0, int steps_per_exchange = 10,
+                  std::uint64_t seed = 1);
 
     /// @brief Install the force program builder: called once per replica at setup
     /// with the replica temperature. Must register pair/neighbor/etc. on `md`.
-    using ProgramBuilder = void (*)(cpu::md::MD& md, double temperature,
-                                    void* user);
+    using ProgramBuilder = void (*)(cpu::md::MD& md, double temperature, void* user);
     /// @brief Set the callback that installs forces before the first run.
     /// @param builder Callback invoked for each replica.
     /// @param user Borrowed callback data.

@@ -28,44 +28,51 @@
 #include "atomiverse/cpu/scf/minao_data.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
-namespace {
+namespace
+{
 
 // Component zero owns the normalized radial data shared by a contraction.
-struct MinaoAO {
+struct MinaoAO
+{
     std::vector<double> data; // [n_prim alpha] + [n_prim coeff (normalized)]
     native::Shell shell;
     double occupation;
 };
 
-static void build_minao_ao_list(const internal::IntegralView& integrals,
-                                std::vector<MinaoAO>& out) {
+static void build_minao_ao_list(const internal::IntegralView& integrals, std::vector<MinaoAO>& out)
+{
     out.clear();
-    for (const auto& atom : integrals.atoms) {
+    for (const auto& atom : integrals.atoms)
+    {
         if (atom.Z == 0) // Ghost basis functions remain in the target.
             continue;
         const auto* basis = minao::element_basis(atom.Z);
         if (basis == nullptr)
-            throw std::runtime_error("MINAO: unsupported element Z="
-                                     + std::to_string(atom.Z));
+            throw std::runtime_error("MINAO: unsupported element Z=" + std::to_string(atom.Z));
 
         int ao_in_elem = 0;
-        for (int sh = 0; sh < basis->n_shells; ++sh) {
+        for (int sh = 0; sh < basis->n_shells; ++sh)
+        {
             const auto& mshell = basis->shells[sh];
             const int np = mshell.n_prim;
-            for (int c = 0; c < mshell.n_contract; ++c) {
+            for (int c = 0; c < mshell.n_contract; ++c)
+            {
                 // One contraction -> (2l+1) Cartesian AOs sharing the same radial part.
                 // Compute the normalized-primitive coefficients once per contraction.
                 std::vector<double> base(2 * np);
-                for (int p = 0; p < np; ++p) {
+                for (int p = 0; p < np; ++p)
+                {
                     base[p] = mshell.alpha[p];
                     // primitive physical normalization
-                    double N = (mshell.l == 0)
-                                   ? native::phys_norm(mshell.alpha[p])
-                                   : native::phys_norm_p(mshell.alpha[p]);
+                    double N =
+                        (mshell.l == 0) ? native::phys_norm(mshell.alpha[p]) : native::phys_norm_p(mshell.alpha[p]);
                     // coeff layout in minao_data: row-major [n_prim][n_contract]
                     double raw_c = mshell.coeff[p * mshell.n_contract + c];
                     base[np + p] = raw_c * N;
@@ -89,7 +96,8 @@ static void build_minao_ao_list(const internal::IntegralView& integrals,
                     base[np + p] *= inv_norm;
 
                 const int degen = 2 * mshell.l + 1; // l=0 -> 1, l=1 -> 3
-                for (int cart = 0; cart < degen; ++cart) {
+                for (int cart = 0; cart < degen; ++cart)
+                {
                     MinaoAO ao;
                     if (cart == 0)
                         ao.data = std::move(base); // Keeps probe pointers.
@@ -106,8 +114,8 @@ static void build_minao_ao_list(const internal::IntegralView& integrals,
 
 } // namespace
 
-bool minao_supported(const internal::IntegralView& integrals, int* missing_z,
-                     bool allow_spherical) {
+bool minao_supported(const internal::IntegralView& integrals, int* missing_z, bool allow_spherical)
+{
     if (missing_z)
         *missing_z = 0;
     // Preserve the HF starting density, which can select the SCF root.
@@ -117,8 +125,10 @@ bool minao_supported(const internal::IntegralView& integrals, int* missing_z,
     // them onto a valence-only pack would over-count the (removed) core.
     if (integrals.has_ecp)
         return false;
-    for (const auto& atom : integrals.atoms) {
-        if (atom.Z != 0 && !minao::has_minao(atom.Z)) {
+    for (const auto& atom : integrals.atoms)
+    {
+        if (atom.Z != 0 && !minao::has_minao(atom.Z))
+        {
             if (missing_z)
                 *missing_z = atom.Z;
             return false;
@@ -127,7 +137,8 @@ bool minao_supported(const internal::IntegralView& integrals, int* missing_z,
     return true;
 }
 
-RealMatrix build_minao_density(const internal::IntegralView& integrals) {
+RealMatrix build_minao_density(const internal::IntegralView& integrals)
+{
     // ── 1. Build MINAO AO list (and owning storage) ─────────────────────
     std::vector<MinaoAO> minao_aos;
     build_minao_ao_list(integrals, minao_aos);
@@ -157,16 +168,17 @@ RealMatrix build_minao_density(const internal::IntegralView& integrals) {
 #ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
 #endif
-    for (int j = 0; j < static_cast<int>(blocks.size()); ++j) {
+    for (int j = 0; j < static_cast<int>(blocks.size()); ++j)
+    {
         const auto& b = blocks[j];
         double buf[kMaxNCart * kMaxNCart];
-        for (const auto& a : target) {
+        for (const auto& a : target)
+        {
             std::fill_n(buf, a.n_cart * b.n_cart, 0.0);
             native::overlap_block(a, b, buf);
             for (int ib = 0; ib < b.n_cart; ++ib)
                 for (int ia = 0; ia < a.n_cart; ++ia)
-                    S_cross(a.ao_start + ia, b.ao_start + ib) =
-                        buf[ia * b.n_cart + ib];
+                    S_cross(a.ao_start + ia, b.ao_start + ib) = buf[ia * b.n_cart + ib];
         }
     }
 

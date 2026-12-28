@@ -5,10 +5,12 @@
 #include <memory>
 #include <string>
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 
 /// @brief Shifted Yukawa on the neighbor list's cluster tiles.
-class PairYukawa : public Pair {
+class PairYukawa : public Pair
+{
   public:
     /// @brief Construct with parameters in the run's units.
     /// @param A Amplitude [eV·Å] (prefactor of exp(−κr)/r).

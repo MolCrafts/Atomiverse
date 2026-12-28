@@ -17,10 +17,12 @@
 using namespace ATV;
 using cpu::PotentialProfile;
 
-namespace {
+namespace
+{
 
 /// Two-sheet parallel plate: +Q at z=5.5, −Q at z=14.5; box 10×10×20.
-cpu::Frame two_sheet_plate(double Q = 1.0) {
+cpu::Frame two_sheet_plate(double Q = 1.0)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 5.0;
     f.span(kAtom_y)[0] = 5.0;
@@ -44,7 +46,8 @@ cpu::Frame two_sheet_plate(double Q = 1.0) {
 
 } // namespace
 
-TEST(PotentialProfile, LaunchSolvesParallelPlateFieldAndPotentialDrop) {
+TEST(PotentialProfile, LaunchSolvesParallelPlateFieldAndPotentialDrop)
+{
     // Closed form: σ = 0.01 e/Å², E = 4π ke σ
     constexpr double ke = units::UnitSystem::lj().coulomb_constant();
     constexpr double four_pi_ke = 4.0 * units::pi * ke;
@@ -81,29 +84,28 @@ TEST(PotentialProfile, LaunchSolvesParallelPlateFieldAndPotentialDrop) {
     EXPECT_NEAR(obs.rho()[14], -sigma / obs.dz(), 1e-12);
 }
 
-TEST(PotentialProfile, ZCenterOffsetsFromLeftEdgeByHalfABin) {
+TEST(PotentialProfile, ZCenterOffsetsFromLeftEdgeByHalfABin)
+{
     const PotentialProfile profile(4, -3.0, 5.0);
     EXPECT_DOUBLE_EQ(profile.z_center(0), -2.0);
     EXPECT_DOUBLE_EQ(profile.z_center(3), 4.0);
 }
 
-TEST(PotentialProfile, ConstructorRejectsInvalidBinsAndWindows) {
+TEST(PotentialProfile, ConstructorRejectsInvalidBinsAndWindows)
+{
     EXPECT_THROW(PotentialProfile(0, 0.0, 10.0), std::invalid_argument);
     EXPECT_THROW(PotentialProfile(-1, 0.0, 10.0), std::invalid_argument);
     EXPECT_THROW(PotentialProfile(10, 5.0, 5.0), std::invalid_argument);
     EXPECT_THROW(PotentialProfile(10, 5.0, 4.0), std::invalid_argument);
     using Limits = std::numeric_limits<double>;
-    EXPECT_THROW(PotentialProfile(10, -Limits::infinity(), 0.0),
-                 std::invalid_argument);
-    EXPECT_THROW(PotentialProfile(10, 0.0, Limits::infinity()),
-                 std::invalid_argument);
-    EXPECT_THROW(PotentialProfile(10, -Limits::max(), Limits::max()),
-                 std::invalid_argument);
-    EXPECT_THROW(PotentialProfile(10, 0.0, Limits::denorm_min()),
-                 std::invalid_argument);
+    EXPECT_THROW(PotentialProfile(10, -Limits::infinity(), 0.0), std::invalid_argument);
+    EXPECT_THROW(PotentialProfile(10, 0.0, Limits::infinity()), std::invalid_argument);
+    EXPECT_THROW(PotentialProfile(10, -Limits::max(), Limits::max()), std::invalid_argument);
+    EXPECT_THROW(PotentialProfile(10, 0.0, Limits::denorm_min()), std::invalid_argument);
 }
 
-TEST(PotentialProfile, LaunchRejectsMissingBoxBeforePublishingDrop) {
+TEST(PotentialProfile, LaunchRejectsMissingBoxBeforePublishingDrop)
+{
     auto frame = two_sheet_plate();
     frame.box = cpu::Box{};
     PotentialProfile obs(20, 0.0, 20.0);
@@ -113,7 +115,8 @@ TEST(PotentialProfile, LaunchRejectsMissingBoxBeforePublishingDrop) {
     EXPECT_FALSE(frame.meta.contains(kPotentialDrop.key));
 }
 
-TEST(PotentialProfile, LaunchGivesZeroProfileWhenNoChargeInWindow) {
+TEST(PotentialProfile, LaunchGivesZeroProfileWhenNoChargeInWindow)
+{
     cpu::Frame f(1);
     f.span(kAtom_x)[0] = 0.0;
     f.span(kAtom_y)[0] = 0.0;

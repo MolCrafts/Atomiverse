@@ -8,31 +8,33 @@
 #include <span>
 #include <vector>
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 class Frame;
 }
 
-namespace ATV::electronic {
+namespace ATV::electronic
+{
 class NormConservingPotential;
 }
 
-namespace ATV::cpu::pw::internal {
+namespace ATV::cpu::pw::internal
+{
 
 /// Atom-order assignment of the element providers and their ionic charges.
-struct NcComposition {
+struct NcComposition
+{
     std::vector<std::size_t> atom_species;
     std::vector<AccReal> ionic_charges;
     int n_elec = 0;
 };
 
-using NcProviders = std::span<
-    const std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>;
+using NcProviders = std::span<const std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>;
 
 void validate_nc_providers(NcProviders potentials, const char* solver);
 
 /// Resolve zero-based atoms.pw_species slots, or infer unique providers by Z.
-NcComposition assign_nc_species(const cpu::Frame& frame,
-                                NcProviders potentials);
+NcComposition assign_nc_species(const cpu::Frame& frame, NcProviders potentials);
 
 /// @brief Radius beyond which the local and core-charge transforms drop
 ///        radial samples [Bohr].
@@ -45,7 +47,8 @@ inline constexpr AccReal kRadialCutoffRadius = AccReal(10);
 
 /// Physical radial data only. Fourier tables and electronic state belong to
 /// PWSetup/PWWorkspace, never to a shared potential provider.
-struct NcPotentialData {
+struct NcPotentialData
+{
     int atomic_number = 0;
     int z_val = 0;
     int l_max = 0;
@@ -54,13 +57,14 @@ struct NcPotentialData {
     std::vector<AccReal> v_loc;    ///< Local potential [Ha].
     std::vector<AccReal> rho_atom; ///< Optional 4*pi*r^2*rho [Bohr^-1].
     std::vector<AccReal> rho_core; ///< Optional NLCC core density [Bohr^-3].
-    struct KBProjector {
+    struct KBProjector
+    {
         int l = 0;
         std::vector<AccReal> beta;     ///< r*p(r) [Bohr^-1/2].
         std::size_t radial_points = 0; ///< Exact integration prefix.
     };
     std::vector<KBProjector> kb;
-    std::vector<AccReal> d_ij; ///< Real symmetric full matrix [Ha], row-major.
+    std::vector<AccReal> d_ij;             ///< Real symmetric full matrix [Ha], row-major.
     std::vector<std::vector<AccReal>> chi; ///< Optional r*R(r) [Bohr^-1/2].
     std::vector<int> lchi;
     std::vector<AccReal> oc;
@@ -82,8 +86,7 @@ struct NcPotentialData {
 };
 
 /// Resolve the same slot or unique-Z mapping against admitted radial data.
-NcComposition assign_nc_species(
-    const cpu::Frame& frame,
-    std::span<const std::shared_ptr<const NcPotentialData>> species);
+NcComposition assign_nc_species(const cpu::Frame& frame,
+                                std::span<const std::shared_ptr<const NcPotentialData>> species);
 
 } // namespace ATV::cpu::pw::internal

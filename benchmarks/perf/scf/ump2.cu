@@ -10,7 +10,8 @@
 #include <string>
 #include <vector>
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 namespace wc = atv_perf::water_chain;
@@ -21,7 +22,8 @@ ATV_PERF_CASE(s, {"scf.ump2",
                   "paired CPU and CUDA UMP2, STO-3G water-chain cation",
                   {"cold", "warm", "seeded"},
                   0.03,
-                  1e-4}) {
+                  1e-4})
+{
     auto [frame, guess] = wc::cation(s);
     const int waters = s.size(4);
     const int alpha = 5 * waters, beta = alpha - 1;
@@ -37,11 +39,11 @@ ATV_PERF_CASE(s, {"scf.ump2",
     double cpu_seconds = 0, cuda_seconds = 0;
     wc::Result ref{}, result{};
     const auto pair = [&] {
-        if (cold || !host) {
+        if (cold || !host)
+        {
             wc::reset_host(host, alpha);
             cpu_mp2.emplace(*host);
-            gpu_mp2.emplace(device.emplace(basis, alpha, beta, 1, 1e-12,
-                                           wc::kMaxIterations));
+            gpu_mp2.emplace(device.emplace(basis, alpha, beta, 1, 1e-12, wc::kMaxIterations));
         }
         using Clock = std::chrono::steady_clock;
         const auto start = Clock::now();
@@ -49,8 +51,7 @@ ATV_PERF_CASE(s, {"scf.ump2",
         const auto middle = Clock::now();
         result = gpu_mp2->calc_energy(gpu_frame, &guess);
         const auto end = Clock::now();
-        const double cpu =
-            std::chrono::duration<double>(middle - start).count();
+        const double cpu = std::chrono::duration<double>(middle - start).count();
         const double gpu = std::chrono::duration<double>(end - middle).count();
         samples.emplace_back(cpu, gpu);
         cpu_seconds += cpu;
@@ -64,7 +65,8 @@ ATV_PERF_CASE(s, {"scf.ump2",
     samples.clear();
     cpu_seconds = cuda_seconds = 0;
     s.measure(1, "pair", pair);
-    for (std::size_t i = 0; i < samples.size(); ++i) {
+    for (std::size_t i = 0; i < samples.size(); ++i)
+    {
         s.metric("cpu_sample_" + std::to_string(i), samples[i].first, "s");
         s.metric("cuda_sample_" + std::to_string(i), samples[i].second, "s");
     }
@@ -80,13 +82,10 @@ ATV_PERF_CASE(s, {"scf.ump2",
     s.metric("cuda_iterations", device->iterations(), "count");
     s.metric("cpu_converged", host->converged(), "bool");
     s.metric("cuda_converged", device->converged(), "bool");
-    s.check_cpu_twin("e_uhf", device->energy(), host->energy(), 0, 1e-9, "Ha",
-                     why);
+    s.check_cpu_twin("e_uhf", device->energy(), host->energy(), 0, 1e-9, "Ha", why);
     s.check_cpu_twin("e_tot", result.e_tot, ref.e_tot, 0, 1e-9, "Ha", why);
     s.check_cpu_twin("e_corr", result.e_corr, ref.e_corr, 0, 1e-9, "Ha", why);
-    s.check_cpu_twin("e_os", result.e_corr_os, ref.e_corr_os, 0, 1e-9, "Ha",
-                     why);
-    s.check_cpu_twin("e_ss", result.e_corr_ss, ref.e_corr_ss, 0, 1e-9, "Ha",
-                     why);
+    s.check_cpu_twin("e_os", result.e_corr_os, ref.e_corr_os, 0, 1e-9, "Ha", why);
+    s.check_cpu_twin("e_ss", result.e_corr_ss, ref.e_corr_ss, 0, 1e-9, "Ha", why);
 }
 } // namespace

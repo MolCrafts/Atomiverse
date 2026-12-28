@@ -14,16 +14,18 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "water_chain.h"
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 namespace wc = atv_perf::water_chain;
 
-struct CpuMp2 {
-    cpu::scf::RHF hf{cpu::scf::BasisSet::STO3G, 0, wc::kScfTol,
-                     wc::kMaxIterations};
+struct CpuMp2
+{
+    cpu::scf::RHF hf{cpu::scf::BasisSet::STO3G, 0, wc::kScfTol, wc::kMaxIterations};
     std::unique_ptr<cpu::scf::MP2<cpu::scf::RHF>> mp2;
-    CpuMp2() {
+    CpuMp2()
+    {
         hf.init_guess = cpu::scf::InitGuess::Hcore;
         hf.damping_factor = 0;
         hf.diis_start_iter = 1;
@@ -38,7 +40,8 @@ ATV_PERF_CASE(s, {"scf.mp2-cpu",
                   "complete CPU RHF + canonical MP2 call, STO-3G water chain",
                   {"cold", "warm"},
                   0.03,
-                  1e-4}) {
+                  1e-4})
+{
     const int waters = s.size(4);
     if (waters < 1 || waters > 32)
         throw UsageError("--size must be in [1, 32]");
@@ -51,10 +54,13 @@ ATV_PERF_CASE(s, {"scf.mp2-cpu",
         methods.push_back(std::make_unique<CpuMp2>());
     s.warmup([&] {
         auto f = prototype;
-        if (cold) {
+        if (cold)
+        {
             CpuMp2 m;
             m.mp2->calc_energy(f);
-        } else { // calls of the reused instance
+        }
+        else
+        { // calls of the reused instance
             methods.front()->hf.reset_history();
             methods.front()->mp2->calc_energy(f);
         }

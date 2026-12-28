@@ -59,9 +59,12 @@
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/minimize/conv_check.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace minimizer {
+namespace ATV
+{
+namespace cuda
+{
+namespace minimizer
+{
 
 /// @brief Polak-Ribière+ or Fletcher–Reeves conjugate-gradient Optimizer.
 ///
@@ -69,15 +72,16 @@ namespace minimizer {
 /// planar 3N `mixed_t` device buffers allocated in `build()` and released
 /// in `destroy()` — no allocation in `launch()`. Buffers are zeroed at
 /// build so the first step follows the force.
-class CG : public cuda::Optimizer {
+class CG : public cuda::Optimizer
+{
   public:
     /// @brief Construct CG optimizer.
     /// @param alpha0    Step size [Angstrom^2/eV] (default 0.01).
     /// @param formula Direction recurrence (default Polak–Ribière+).
-    explicit CG(double alpha0 = 0.01,
-                ATV::minimizer::CGFormula formula =
-                    ATV::minimizer::CGFormula::PolakRibierePlus)
-        : alpha0_(alpha0), formula_(formula) {}
+    explicit CG(double alpha0 = 0.01, ATV::minimizer::CGFormula formula = ATV::minimizer::CGFormula::PolakRibierePlus)
+        : alpha0_(alpha0), formula_(formula)
+    {
+    }
 
     /// @brief Component name.
     /// @return "cg".
@@ -89,7 +93,8 @@ class CG : public cuda::Optimizer {
     /* role via Optimizer base */
 
     /// @brief Default bindings: search_direction + convergence_check.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
     }
@@ -107,9 +112,7 @@ class CG : public cuda::Optimizer {
     double max_force() const { return conv_.max_force(); }
 
     /// @brief Per-step optimization trace.
-    const std::vector<ATV::minimizer::OptRecord>& trace() const {
-        return trace_;
-    }
+    const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
     double alpha0_; ///< Step size [Angstrom^2/eV].
@@ -126,7 +129,7 @@ class CG : public cuda::Optimizer {
     mixed_t* d_xprev_ = nullptr; ///< Pre-step positions (3N).
     mixed_t* d_gprev_ = nullptr; ///< Previous gradient (3N).
     mixed_t* d_dprev_ = nullptr; ///< Previous search direction (3N).
-    acc_t* d_pr_ = nullptr; ///< Device {num, den, beta, g·d_prev (FR only)}.
+    acc_t* d_pr_ = nullptr;      ///< Device {num, den, beta, g·d_prev (FR only)}.
 
     ConvCheck conv_;
     std::vector<ATV::minimizer::OptRecord> trace_;

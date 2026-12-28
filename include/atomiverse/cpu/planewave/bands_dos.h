@@ -47,12 +47,16 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/pw.h"
 
-namespace ATV {
-namespace cpu {
-namespace pw {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
 
 /// @brief Result of a band-structure (NSCF path) calculation.
-struct BandsResult {
+struct BandsResult
+{
     /// Fractional k-points used for the path (same order as eigenvalues).
     std::vector<std::array<double, 3>> kfrac;
     /// Eigenvalues \(\varepsilon_n(\mathbf{k})\) [Ry], layout `[ik][ib]`.
@@ -84,7 +88,8 @@ struct BandsResult {
 };
 
 /// @brief Result of a Gaussian-broadened density of states.
-struct DosResult {
+struct DosResult
+{
     std::vector<double> energy_ry; ///< Bin centres [Ry].
     /// DOS \(D(E)\) [states / Ry / cell]. Restricted: each band carries
     /// spin degeneracy 2. Collinear: total \(D = D_\alpha + D_\beta\) with
@@ -102,10 +107,9 @@ struct DosResult {
     /// (target \(\approx n_e\)). For fixed occupations \(E_\ast=E_\mathrm{vbm}\);
     /// for metallic smearing \(E_\ast=E_F\) (`e_fermi_ry`).
     double n_elec_to_vbm = 0;
-    double e_vbm_ry = 0; ///< Valence-band maximum [Ry] (fixed-occ / gapped).
-    double e_cbm_ry = 0; ///< Conduction-band minimum [Ry].
-    double gap_ry =
-        0; ///< \(E_\mathrm{cbm}-E_\mathrm{vbm}\) [Ry] (0 if no empty).
+    double e_vbm_ry = 0;   ///< Valence-band maximum [Ry] (fixed-occ / gapped).
+    double e_cbm_ry = 0;   ///< Conduction-band minimum [Ry].
+    double gap_ry = 0;     ///< \(E_\mathrm{cbm}-E_\mathrm{vbm}\) [Ry] (0 if no empty).
     double e_fermi_ry = 0; ///< Fermi level [Ry] (0 if fixed occupations).
     bool scf_converged = false;
     /// @brief SCF free energy \(F\) (smear) or total energy [Ry].
@@ -129,7 +133,8 @@ struct DosResult {
 /// a shared chemical potential over spin-orbitals (same as `PW::calc_energy`),
 /// free \(M\), free energy \(F\), then per-spin NSCF. Path gap reporting
 /// uses the integer-fill seed from `multiplicity` when empty states exist.
-class Bands {
+class Bands
+{
   public:
     /// @brief Total bands to diagonalize per spin channel (valence + conduction).
     ///        Silicon has 4 occupied valence bands (\(n_e=8\); \(N_\sigma=4\)
@@ -170,7 +175,8 @@ class Bands {
 /// chemical potential and free magnetization. Freeze each spin potential,
 /// recompute the shared \(\mu\) on the DOS mesh and integrate the total
 /// \(D\) to this mesh Fermi level.
-class Dos {
+class Dos
+{
   public:
     /// @brief DOS k-mesh per dimension (MP \(k_\mathrm{mesh}^3\)).
     int k_mesh = 4;

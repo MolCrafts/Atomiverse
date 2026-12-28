@@ -55,19 +55,25 @@
 #include "atomiverse/cuda/potentials/dihedral.cuh"
 #include "atomiverse/cuda/potentials/pair.cuh"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 class Frame;
 }
-namespace cuda {
+namespace cuda
+{
 class EventRing;
-namespace md {
+namespace md
+{
 
-namespace nlist {
+namespace nlist
+{
 struct AtomCellSortBuffers; // reused per-slot cell-sort scratch (impl detail)
 }
 
-class MultiGpu {
+class MultiGpu
+{
   public:
     /// @param n_gpus  Subdomains / GPUs to use (<=0 ⇒ all visible).
     explicit MultiGpu(int n_gpus = -1);
@@ -79,7 +85,8 @@ class MultiGpu {
     ///        integrators and force fields use (ftm2v, qqrd2e, boltz, ...) is
     ///        read from it; set it before `partition`.
     /// @throws std::invalid_argument on an unknown style.
-    void set_units(std::string_view style) {
+    void set_units(std::string_view style)
+    {
         units_ = units::from_style(style);
         for (auto& c : ctx_)
             c.units = units_;
@@ -103,8 +110,7 @@ class MultiGpu {
     ///        64).
     /// @throws std::invalid_argument for an atom without a positive mass: the
     ///         subdomains integrate their atoms.
-    void partition(const cpu::Frame& global, double ghost_headroom = 0.5,
-                   double migrate_headroom = 0.1);
+    void partition(const cpu::Frame& global, double ghost_headroom = 0.5, double migrate_headroom = 0.1);
 
     /// Owned atom count on subdomain `slot` (reads the device: waits for it).
     int n_local(int slot) const;
@@ -176,12 +182,9 @@ class MultiGpu {
     /// (`dihedral_C`, per-type 5-coeff multi/harmonic) components are created
     /// only when their coefficient lists are non-empty. The optional factories
     /// override the concrete styles. Setup: synchronizes.
-    void setup_bonded(std::vector<double> bond_K, std::vector<double> bond_r0,
-                      std::vector<double> angle_K = {},
-                      std::vector<double> angle_theta0 = {},
-                      std::vector<std::array<double, 5>> dihedral_C = {},
-                      BondFactory bond_factory = {},
-                      AngleFactory angle_factory = {},
+    void setup_bonded(std::vector<double> bond_K, std::vector<double> bond_r0, std::vector<double> angle_K = {},
+                      std::vector<double> angle_theta0 = {}, std::vector<std::array<double, 5>> dihedral_C = {},
+                      BondFactory bond_factory = {}, AngleFactory angle_factory = {},
                       DihedralFactory dihedral_factory = {});
 
     /// Compute cross-GPU bonded forces: zero each subdomain's force rows, run
@@ -230,8 +233,7 @@ class MultiGpu {
     /// Run `steps` of velocity-Verlet NVE across the GPUs (brute-force LJ):
     /// each step rebuilds the halo, recomputes forces (owned, from
     /// owned+ghost), and integrates owned atoms. No migration.
-    void run_nve(int steps, double dt, double cutoff, double epsilon,
-                 double sigma);
+    void run_nve(int steps, double dt, double cutoff, double epsilon, double sigma);
 
     // ── Cluster neighbor-list force path (production) ──────────────────────
 
@@ -244,8 +246,8 @@ class MultiGpu {
     /// `pair_factory` builds the pair style per subdomain; when empty, the
     /// default builds `PairLJCut(epsilon, sigma, cutoff)` with stress gated
     /// off. A custom factory ignores epsilon/sigma.
-    void setup_force_engine(double cutoff, double epsilon, double sigma,
-                            double skin = -1.0, PairFactory pair_factory = {});
+    void setup_force_engine(double cutoff, double epsilon, double sigma, double skin = -1.0,
+                            PairFactory pair_factory = {});
 
     /// Attach a reciprocal-space `cuda::KSpace` component per subdomain (built
     /// by `kspace_factory` and `build()`-initialized). Optional; call after
@@ -274,8 +276,7 @@ class MultiGpu {
     /// Velocity-Verlet NVE using the cluster neighbor-list force path.
     /// `reneigh_every` steps between full migrate + halo + neighbor rebuilds;
     /// positions are forward-communicated on the intervening steps.
-    void run_nve_nlist(int steps, double dt, double cutoff, double epsilon,
-                       double sigma, double skin = -1.0,
+    void run_nve_nlist(int steps, double dt, double cutoff, double epsilon, double sigma, double skin = -1.0,
                        int reneigh_every = 10);
 
     /// Velocity-Verlet NVE using the combined pair + bonded force path
@@ -309,7 +310,8 @@ class MultiGpu {
 
   private:
     /// The profiled phases of the step loops and of `reneighbor`.
-    enum class Phase : std::uint8_t {
+    enum class Phase : std::uint8_t
+    {
         vv_first,
         integrate_first,
         reneighbor,
@@ -339,38 +341,40 @@ class MultiGpu {
     Profile profile_{"cuda", "cuda_event"};
     std::vector<std::unique_ptr<EventRing>> rings_; ///< one per device
     /// Site of each phase on each device, registered by `enable_profiling`.
-    std::vector<std::array<SiteId, static_cast<std::size_t>(Phase::kCount)>>
-        phase_sites_;
+    std::vector<std::array<SiteId, static_cast<std::size_t>(Phase::kCount)>> phase_sites_;
 
     /// Byte layout of one halo transfer of `rows` reserved rows: a 16-byte
     /// header (live row count), then column segments of `rows` entries.
-    struct HaloLayout {
+    struct HaloLayout
+    {
         int rows = 0;
         std::size_t x = 0, y = 0, z = 0, tag = 0, type = 0; ///< build columns
-        std::size_t fx = 0, fy = 0, fz = 0; ///< reverse (force) columns
+        std::size_t fx = 0, fy = 0, fz = 0;                 ///< reverse (force) columns
         std::size_t build_bytes = 0, forward_bytes = 0, reverse_bytes = 0;
         std::size_t bytes = 0; ///< blob size (widest direction)
     };
     /// One halo transfer (one src subdomain → one dst face neighbor), fixed
     /// by the grid; its device state is refreshed by every `build_halo`.
-    struct HaloPlan {
+    struct HaloPlan
+    {
         int src = 0, dst = 0, axis = 0;
         int mode = 0; ///< 0 low face, 1 high face, 2 either (dims == 2)
         HaloLayout layout;
         // src device
-        int* idx = nullptr;       ///< [src capacity] selected source rows
-        int* selected = nullptr;  ///< [1] rows selected (may exceed reserve)
-        char* blob_src = nullptr; ///< forward send / reverse receive
+        int* idx = nullptr;                   ///< [src capacity] selected source rows
+        int* selected = nullptr;              ///< [1] rows selected (may exceed reserve)
+        char* blob_src = nullptr;             ///< forward send / reverse receive
         cudaEvent_t forward_copied = nullptr; ///< forward copy issued
         cudaEvent_t src_free = nullptr;       ///< blob_src no longer read
         // dst device
-        int* landed = nullptr;    ///< [2] {first ghost row, rows}
-        char* blob_dst = nullptr; ///< forward receive / reverse send
+        int* landed = nullptr;                ///< [2] {first ghost row, rows}
+        char* blob_dst = nullptr;             ///< forward receive / reverse send
         cudaEvent_t reverse_copied = nullptr; ///< reverse copy issued
         cudaEvent_t dst_free = nullptr;       ///< blob_dst no longer read
     };
     /// One migration channel (src → dst != src).
-    struct MigrationChannel {
+    struct MigrationChannel
+    {
         char* send = nullptr;         ///< [src] packed leavers
         char* recv = nullptr;         ///< [dst] received copy
         int* landed = nullptr;        ///< [dst, 2] {first row, rows}
@@ -395,9 +399,7 @@ class MultiGpu {
     /// Build the per-slot pair style over the published neighbor list and
     /// republish the device exclusion lists (setup only).
     void build_pairs_();
-    cudaStream_t stream_(int slot) const {
-        return static_cast<cudaStream_t>(dm_.stream(slot));
-    }
+    cudaStream_t stream_(int slot) const { return static_cast<cudaStream_t>(dm_.stream(slot)); }
 
     DeviceManager dm_;
     std::unique_ptr<SpatialGrid> grid_;
@@ -406,20 +408,19 @@ class MultiGpu {
     /// halo send snapshots per axis, migration keep count}.
     std::vector<int*> counts_;
     std::vector<HaloPlan> halo_plan_;
-    double halo_cutoff_ =
-        -1.0; ///< widest cutoff the plan reserves were sized for
+    double halo_cutoff_ = -1.0; ///< widest cutoff the plan reserves were sized for
     double ghost_headroom_ = 0.5;
     int n_global_ = 0;
     double box_L_[3] = {0, 0, 0}; // global orthorhombic box edge lengths
 
     // Migration (count() > 1), sized at partition.
-    int migrate_rows_ = 0; ///< rows one channel carries
+    int migrate_rows_ = 0;                               ///< rows one channel carries
     std::vector<std::vector<MigrationChannel>> channel_; ///< [src][dst]
-    std::vector<int*> owner_;   ///< [capacity] owner slot of each row
-    std::vector<int*> mig_idx_; ///< [capacity] selected leaver rows
-    std::vector<int*> mig_sel_; ///< [count()] leavers per destination
-    std::vector<int*> holes_;   ///< [2 * capacity + 2] holes | fillers | counts
-    std::vector<void*> scratch_; ///< CUB temp storage per slot
+    std::vector<int*> owner_;                            ///< [capacity] owner slot of each row
+    std::vector<int*> mig_idx_;                          ///< [capacity] selected leaver rows
+    std::vector<int*> mig_sel_;                          ///< [count()] leavers per destination
+    std::vector<int*> holes_;                            ///< [2 * capacity + 2] holes | fillers | counts
+    std::vector<void*> scratch_;                         ///< CUB temp storage per slot
     std::vector<std::size_t> scratch_bytes_;
 
     // Cluster force engine (one per subdomain); built by setup_force_engine.
@@ -430,8 +431,7 @@ class MultiGpu {
     std::vector<std::unique_ptr<cuda::KSpace>> kspace_; // reciprocal (optional)
     // Reused per-slot cell-sort scratch (no allocation in steady state).
     std::vector<std::unique_ptr<nlist::AtomCellSortBuffers>> sort_buf_;
-    bool cell_sort_ =
-        false; ///< sort owned atoms each reneighbor (setup choice)
+    bool cell_sort_ = false; ///< sort owned atoms each reneighbor (setup choice)
     bool engine_ready_ = false;
     double force_cutoff_ = 0, force_skin_ = 0;
 

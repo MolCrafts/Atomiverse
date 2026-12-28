@@ -4,11 +4,13 @@
 
 #include "atomiverse/cpu/scf/fci.h"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 class Frame;
 }
 
-namespace ATV::cuda::scf {
+namespace ATV::cuda::scf
+{
 class RHF;
 
 /// @brief Full CI for a supported reference method.
@@ -17,7 +19,8 @@ class FCI;
 
 /// @brief Dense closed-shell full CI over all orbitals of a borrowed RHF.
 template <>
-class FCI<RHF> {
+class FCI<RHF>
+{
   public:
     /// @brief Bind the reference used to generate the canonical orbitals.
     /// @param mf CUDA RHF that outlives the calculation.

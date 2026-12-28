@@ -18,15 +18,18 @@
 #include "cuda/dynamics/virial_demand.cuh"
 #include "cuda/precision_helpers.h"
 
-namespace ATV {
-namespace {
+namespace ATV
+{
+namespace
+{
 template <class Sites, class Driver, class Verlet, class Bond>
-cpu::Frame snapshot() {
+cpu::Frame snapshot()
+{
     cpu::Frame f(7);
     f.box = cpu::Box::cubic(12);
-    constexpr double xyz[][3] = {
-        {11.8, 4, 5}, {.8, 4.3, 5.2}, {11.6, 5.1, 4.7}, {1.2, 5.4, 6.8}};
-    for (int i = 0; i < 7; ++i) {
+    constexpr double xyz[][3] = {{11.8, 4, 5}, {.8, 4.3, 5.2}, {11.6, 5.1, 4.7}, {1.2, 5.4, 6.8}};
+    for (int i = 0; i < 7; ++i)
+    {
         f.span(kAtom_tag)[i] = 20 - i;
         f.span(kAtom_type)[i] = i < 4 ? 0 : i == 4 ? 1 : 2;
         f.span(kAtom_mass)[i] = i < 4 ? 12 : 0;
@@ -43,7 +46,8 @@ cpu::Frame snapshot() {
     sites.add_out_of_plane3(15, 20, 19, 18, .21, .32, .46);
     sites.add_out_of_plane3(14, 20, 19, 18, .21, .32, -.46);
     typename Sites::Place place(sites);
-    if constexpr (std::is_same_v<Driver, cuda::md::MD>) {
+    if constexpr (std::is_same_v<Driver, cuda::md::MD>)
+    {
         EXPECT_EQ(place.as_constraint(), &place);
         EXPECT_EQ(place.n_constraints(f), 9);
         std::vector<BigInt> counts;
@@ -66,7 +70,8 @@ cpu::Frame snapshot() {
     return f;
 }
 
-TEST(Redistribute, DefaultBindingsFollowLoadsAndPrecedeConstraints) {
+TEST(Redistribute, DefaultBindingsFollowLoadsAndPrecedeConstraints)
+{
     using namespace cuda::md;
     VirtualSites sites;
     const auto order = [](const cuda::Component& component) {
@@ -85,29 +90,28 @@ TEST(Redistribute, DefaultBindingsFollowLoadsAndPrecedeConstraints) {
     EXPECT_GT(order(FixRattle{.001}), scatter);
 }
 
-TEST(VirtualSites, LaunchMatchesCpuWithSharedParentsAcrossPeriodicFace) {
-    const auto host = snapshot<cpu::md::VirtualSites, cpu::md::MD,
-                               cpu::md::VelocityVerlet, cpu::BondHarmonic>();
-    const auto gpu = snapshot<cuda::md::VirtualSites, cuda::md::MD,
-                              cuda::md::VelocityVerlet, cuda::BondHarmonic>();
+TEST(VirtualSites, LaunchMatchesCpuWithSharedParentsAcrossPeriodicFace)
+{
+    const auto host = snapshot<cpu::md::VirtualSites, cpu::md::MD, cpu::md::VelocityVerlet, cpu::BondHarmonic>();
+    const auto gpu = snapshot<cuda::md::VirtualSites, cuda::md::MD, cuda::md::VelocityVerlet, cuda::BondHarmonic>();
     // FP32 bond distances subtract wrapped coordinates up to 12 A, then
     // contribute to four bonds and six force moments.
     auto compare = [](double x, double y) {
-        EXPECT_NEAR(x, y,
-                    atv_test::tolerance<cuda::force_t>(
-                        x == 0 ? 1e-12 : 1e-9 * std::abs(x), 12 * 4 * 6));
+        EXPECT_NEAR(x, y, atv_test::tolerance<cuda::force_t>(x == 0 ? 1e-12 : 1e-9 * std::abs(x), 12 * 4 * 6));
     };
     compare(host.meta.get(kEnergy), gpu.meta.get(kEnergy));
     for (int d = 0; d < 6; ++d)
         compare(host.meta.get(kStress)[d], gpu.meta.get(kStress)[d]);
-    for (int i = 0; i < 7; ++i) {
+    for (int i = 0; i < 7; ++i)
+    {
         double dx = gpu.span(kAtom_x)[i] - host.span(kAtom_x)[i];
         double dy = gpu.span(kAtom_y)[i] - host.span(kAtom_y)[i];
         double dz = gpu.span(kAtom_z)[i] - host.span(kAtom_z)[i];
         host.box.min_image(dx, dy, dz);
         for (double delta : {dx, dy, dz})
             compare(0, delta);
-        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        {
             compare(host.span(key)[i], gpu.span(key)[i]);
             if (i >= 4)
                 EXPECT_EQ(gpu.span(key)[i], 0);

@@ -29,43 +29,48 @@
 
 using namespace ATV;
 
-namespace ATV::cpu::path {
+namespace ATV::cpu::path
+{
 
 // The optimizer already packs the evaluated coordinates and negative projected
 // forces before moving. Keep matching physical metadata for export.
-class EvaluatedBand final : public Component {
+class EvaluatedBand final : public Component
+{
   public:
-    EvaluatedBand(const NebCoupling& coupling, const BandLBFGS& optimizer,
-                  int count)
-        : coupling_(coupling), optimizer_(optimizer), energies_(count),
-          stresses_(count) {}
+    EvaluatedBand(const NebCoupling& coupling, const BandLBFGS& optimizer, int count)
+        : coupling_(coupling), optimizer_(optimizer), energies_(count), stresses_(count)
+    {
+    }
     std::string name() const override { return "evaluated_band"; }
-    void launch(const LaunchContext& ctx) override {
+    void launch(const LaunchContext& ctx) override
+    {
         auto& band = *ctx.runtime.path.replicas;
         if (coupling_.undefined_tangent_)
-            throw std::invalid_argument(
-                "NEB: undefined tangent; check image spacing and energies");
+            throw std::invalid_argument("NEB: undefined tangent; check image spacing and energies");
         if (coupling_.climbing_ && coupling_.climbing_image() < 0)
             band.set_converged(1, false);
-        for (int i = 0; i < band.size(); ++i) {
+        for (int i = 0; i < band.size(); ++i)
+        {
             energies_[i] = band.frame(i).meta.get(kEnergy);
             stresses_[i] = band.frame(i).meta.get(kStress);
-            if (!std::isfinite(energies_[i])
-                || !std::isfinite(optimizer_.image_max_force_[i]))
+            if (!std::isfinite(energies_[i]) || !std::isfinite(optimizer_.image_max_force_[i]))
                 throw std::runtime_error("NEB: nonfinite energy or force");
         }
     }
 
-    void write(int image, Frame& f) const {
+    void write(int image, Frame& f) const
+    {
         f.meta.get(kEnergy) = energies_[image];
         f.meta.get(kEnergyBond) = energies_[image];
         f.meta.get(kStress) = stresses_[image];
         constexpr std::array positions{kAtom_x, kAtom_y, kAtom_z};
         constexpr std::array forces{kAtom_fx, kAtom_fy, kAtom_fz};
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             auto x = f.span(positions[d]);
             auto force = f.span(forces[d]);
-            for (int i = 0; i < f.nlocal(); ++i) {
+            for (int i = 0; i < f.nlocal(); ++i)
+            {
                 const int j = (image * f.nlocal() + i) * 3 + d;
                 x[i] = optimizer_.x_[j];
                 force[i] = -optimizer_.g_[j];
@@ -81,16 +86,16 @@ class EvaluatedBand final : public Component {
 };
 } // namespace ATV::cpu::path
 
-namespace {
-cpu::Frame endpoint(nb::object obj) {
+namespace
+{
+cpu::Frame endpoint(nb::object obj)
+{
     auto ref = borrow_molpy_frame(obj);
-    if (!has_molpy_column(*ref, "atoms", "tag")
-        || !molrs::frame_has_block(*ref, "bonds")
-        || !molrs::frame_block_n_rows(*ref, "bonds"))
+    if (!has_molpy_column(*ref, "atoms", "tag") || !molrs::frame_has_block(*ref, "bonds") ||
+        !molrs::frame_block_n_rows(*ref, "bonds"))
         throw std::invalid_argument("NEB requires atoms.tag and bonds");
     for (auto block : {"angles", "dihedrals", "impropers"})
-        if (molrs::frame_has_block(*ref, block)
-            && molrs::frame_block_n_rows(*ref, block))
+        if (molrs::frame_has_block(*ref, block) && molrs::frame_block_n_rows(*ref, block))
             throw std::invalid_argument("NEB supports bond topology only");
     auto f = cpu::from_molpy(*ref);
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
@@ -100,48 +105,54 @@ cpu::Frame endpoint(nb::object obj) {
     return f;
 }
 
-auto bonds(const cpu::Frame& f) {
+auto bonds(const cpu::Frame& f)
+{
     std::vector<std::array<TagInt, 3>> rows;
     for (int i = 0; i < f.nlocal(); ++i)
-        for (int j = 0; j < f.span(kAtom_num_bond)[i]; ++j) {
-            const TagInt a = f.span(kAtom_tag)[i],
-                         b = f.span(kAtom_bond_atom)(i, j);
-            rows.push_back({std::min(a, b), std::max(a, b),
-                            f.span(kAtom_bond_type)(i, j)});
+        for (int j = 0; j < f.span(kAtom_num_bond)[i]; ++j)
+        {
+            const TagInt a = f.span(kAtom_tag)[i], b = f.span(kAtom_bond_atom)(i, j);
+            rows.push_back({std::min(a, b), std::max(a, b), f.span(kAtom_bond_type)(i, j)});
         }
     std::sort(rows.begin(), rows.end());
     return rows;
 }
 
-struct PythonIrc : python::PathHandle<cpu::path::Irc> {
+struct PythonIrc : python::PathHandle<cpu::path::Irc>
+{
     using PathHandle::PathHandle;
 
-    const cpu::path::Irc& idle() const {
+    const cpu::path::Irc& idle() const
+    {
         require_idle();
         return method;
     }
 
     template <class Mode>
-    void run(nb::object saddle, const Mode& mode) {
+    void run(nb::object saddle, const Mode& mode)
+    {
         require_idle();
         auto copy = saddle.attr("copy")();
-        auto frame = cpu::internal::materialize(
-            *borrow_molpy_frame(copy), cpu::internal::EmptyHost::reject, {},
-            std::nullopt, {}, cpu::internal::FixedAtoms::import_mask);
+        auto frame = cpu::internal::materialize(*borrow_molpy_frame(copy), cpu::internal::EmptyHost::reject, {},
+                                                std::nullopt, {}, cpu::internal::FixedAtoms::import_mask);
         method.set_units(units::frame_profile(frame));
         // The evaluator and a failed run leave the last result's input alone.
         std::swap(prototype, copy);
-        try {
+        try
+        {
             Running guard(running);
             nb::gil_scoped_release release;
             method.run(frame, mode);
-        } catch (...) {
+        }
+        catch (...)
+        {
             std::swap(prototype, copy);
             throw;
         }
     }
 
-    nb::object image(BigInt i, bool forward) const {
+    nb::object image(BigInt i, bool forward) const
+    {
         cpu::Frame f;
         if (forward)
             idle().forward_image(i, f);
@@ -151,7 +162,8 @@ struct PythonIrc : python::PathHandle<cpu::path::Irc> {
     }
 };
 
-struct NEB {
+struct NEB
+{
     cpu::Frame final;
     int count;
     double spring;
@@ -166,22 +178,20 @@ struct NEB {
     int climbing_image = -1;
     nb::tuple images;
 
-    NEB(nb::object end, int n, double k, bool climbing, int after, double tol,
-        double step, int m)
-        : final(endpoint(end)), count(n), spring(k), climb(climbing),
-          warmup(after), ftol(tol), max_step(step), memory(m) {
-        if (n < 3 || after < 0 || m < 1
-            || n > std::numeric_limits<int>::max() / 3 / final.nlocal())
-            throw std::invalid_argument(
-                "NEB requires n_images >= 3 within band capacity, climb_after "
-                ">= 0 and memory >= 1");
+    NEB(nb::object end, int n, double k, bool climbing, int after, double tol, double step, int m)
+        : final(endpoint(end)), count(n), spring(k), climb(climbing), warmup(after), ftol(tol), max_step(step),
+          memory(m)
+    {
+        if (n < 3 || after < 0 || m < 1 || n > std::numeric_limits<int>::max() / 3 / final.nlocal())
+            throw std::invalid_argument("NEB requires n_images >= 3 within band capacity, climb_after "
+                                        ">= 0 and memory >= 1");
         for (double v : {k, tol, step})
             if (!std::isfinite(v) || v <= 0)
-                throw std::invalid_argument(
-                    "spring_k, ftol and max_step must be finite and positive");
+                throw std::invalid_argument("spring_k, ftol and max_step must be finite and positive");
     }
 
-    void set_evaluator(nb::object value) {
+    void set_evaluator(nb::object value)
+    {
         if (!nb::isinstance<cpu::task::BondHarmonicParams>(value)
 #ifdef ATV_HAS_CLASS2
             && !nb::isinstance<cpu::BondClass2>(value)
@@ -191,16 +201,15 @@ struct NEB {
         evaluator = std::move(value);
     }
 
-    int run(nb::object start, int budget) {
+    int run(nb::object start, int budget)
+    {
         if (!evaluator || budget < 1)
-            throw std::invalid_argument(
-                "NEB requires set_evaluator and max_iter >= 1");
+            throw std::invalid_argument("NEB requires set_evaluator and max_iter >= 1");
         auto initial = endpoint(start);
         auto end = final;
         int n = initial.nlocal();
         if (!end.restore_import_order(initial.span(kAtom_tag).data(), n))
-            throw std::invalid_argument(
-                "NEB endpoints need matching unique tags");
+            throw std::invalid_argument("NEB endpoints need matching unique tags");
         const auto style = python::check_endpoints(initial, end, "NEB");
         const auto topology = bonds(initial);
         if (topology != bonds(end))
@@ -216,28 +225,23 @@ struct NEB {
         driver.on(Phase::force).add(cpu::ZeroStress{}, -998);
 #ifdef ATV_HAS_CLASS2
         if (nb::isinstance<cpu::BondClass2>(evaluator))
-            driver.on(Phase::force)
-                .add(cpu::BondClass2(
-                    nb::cast<const cpu::BondClass2&>(evaluator).rows()));
+            driver.on(Phase::force).add(cpu::BondClass2(nb::cast<const cpu::BondClass2&>(evaluator).rows()));
         else
 #endif
         {
-            const auto& p =
-                nb::cast<const cpu::task::BondHarmonicParams&>(evaluator);
-            for (const auto& bond : topology) {
+            const auto& p = nb::cast<const cpu::task::BondHarmonicParams&>(evaluator);
+            for (const auto& bond : topology)
+            {
                 const auto type = static_cast<std::size_t>(bond[2]);
-                if (type >= p.K.size() || type >= p.r0.size()
-                    || !std::isfinite(p.K[type]) || !std::isfinite(p.r0[type]))
-                    throw std::invalid_argument(
-                        "NEB requires finite K and r0 for each bond type");
+                if (type >= p.K.size() || type >= p.r0.size() || !std::isfinite(p.K[type]) ||
+                    !std::isfinite(p.r0[type]))
+                    throw std::invalid_argument("NEB requires finite K and r0 for each bond type");
             }
             driver.on(Phase::force).add(cpu::BondHarmonic{p.K, p.r0});
         }
         driver.on(Phase::couple).add_ref(coupling);
         driver.on(Phase::search_direction).add_ref(optimizer);
-        driver.on(Phase::convergence_check)
-            .add_ref(optimizer)
-            .add_ref(result, 1);
+        driver.on(Phase::convergence_check).add_ref(optimizer).add_ref(result, 1);
         int steps;
         {
             nb::gil_scoped_release release;
@@ -245,7 +249,8 @@ struct NEB {
             steps = driver.run(initial, expansion, budget);
         }
         nb::list output;
-        for (int i = 0; i < count; ++i) {
+        for (int i = 0; i < count; ++i)
+        {
             result.write(i, initial);
             auto image = start.attr("copy")();
             cpu::to_molpy(initial, *borrow_molpy_frame(image));
@@ -263,32 +268,27 @@ struct NEB {
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
 void bind_cuda_string(nb::module_& m);
 #endif
-void bind_path(nb::module_& m) {
+void bind_path(nb::module_& m)
+{
     bind_mecp(m);
     ATV::python::bind_eigenvector_following(m);
-    auto string =
-        python::bind_string<cpu::path::StringMethod>(m, "StringMethod");
+    auto string = python::bind_string<cpu::path::StringMethod>(m, "StringMethod");
     python::bind_path_evaluators(string);
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
     bind_cuda_string(m);
 #endif
-    nb::class_<PythonIrc> irc(
-        m, "Irc", nb::type_slots(python::path_gc_slots<PythonIrc>()),
-        "Intrinsic reaction coordinate of all atoms: steepest descent in "
-        "mass-weighted coordinates (Gonzalez and Schlegel 1989) to both sides "
-        "of a saddle. step and kick are in length*mass**0.5, f_tol is the "
-        "largest atomic force at which a branch ends.");
+    nb::class_<PythonIrc> irc(m, "Irc", nb::type_slots(python::path_gc_slots<PythonIrc>()),
+                              "Intrinsic reaction coordinate of all atoms: steepest descent in "
+                              "mass-weighted coordinates (Gonzalez and Schlegel 1989) to both sides "
+                              "of a saddle. step and kick are in length*mass**0.5, f_tol is the "
+                              "largest atomic force at which a branch ends.");
     python::bind_path_evaluators(irc);
-    irc.def(nb::init<double, BigInt, double, double>(), nb::arg("step") = 0.01,
-            nb::arg("max_steps") = 500, nb::arg("f_tol") = 0.001,
-            nb::arg("kick") = 0.05)
+    irc.def(nb::init<double, BigInt, double, double>(), nb::arg("step") = 0.01, nb::arg("max_steps") = 500,
+            nb::arg("f_tol") = 0.001, nb::arg("kick") = 0.05)
         .def(
             "run",
-            [](PythonIrc& s, nb::object saddle,
-               nb::ndarray<nb::ro, double, nb::c_contig, nb::device::cpu>
-                   mode) {
-                s.run(std::move(saddle),
-                      std::span<const double>(mode.data(), mode.size()));
+            [](PythonIrc& s, nb::object saddle, nb::ndarray<nb::ro, double, nb::c_contig, nb::device::cpu> mode) {
+                s.run(std::move(saddle), std::span<const double>(mode.data(), mode.size()));
             },
             nb::arg("saddle"), nb::arg("mode"),
             "Follow both signs of a mass-weighted mode, such as the first "
@@ -298,107 +298,72 @@ void bind_path(nb::module_& m) {
 #ifdef ATV_HAS_VIB
         .def(
             "run",
-            [](PythonIrc& s, nb::object saddle,
-               const cpu::vib::HessianResult& hessian) {
+            [](PythonIrc& s, nb::object saddle, const cpu::vib::HessianResult& hessian) {
                 s.run(std::move(saddle), hessian);
             },
-            nb::arg("saddle"), nb::arg("hessian"),
-            "Follow the one imaginary mode of a HessianResult.")
+            nb::arg("saddle"), nb::arg("hessian"), "Follow the one imaginary mode of a HessianResult.")
 #endif
         .def_prop_ro(
-            "saddle_energy",
-            [](const PythonIrc& s) { return s.idle().saddle_energy(); },
-            "Energy of the saddle point.")
+            "saddle_energy", [](const PythonIrc& s) { return s.idle().saddle_energy(); }, "Energy of the saddle point.")
         .def_prop_ro(
             "forward_coordinates",
-            [](const PythonIrc& s) {
-                return nb::tuple(nb::cast(s.idle().forward_coordinates()));
-            },
+            [](const PythonIrc& s) { return nb::tuple(nb::cast(s.idle().forward_coordinates())); },
             "Path length from the saddle at each image, length*mass**0.5.")
         .def_prop_ro(
             "backward_coordinates",
-            [](const PythonIrc& s) {
-                return nb::tuple(nb::cast(s.idle().backward_coordinates()));
-            },
+            [](const PythonIrc& s) { return nb::tuple(nb::cast(s.idle().backward_coordinates())); },
             "Path length from the saddle at each image, length*mass**0.5.")
         .def_prop_ro(
-            "forward_energies",
-            [](const PythonIrc& s) {
-                return nb::tuple(nb::cast(s.idle().forward_energies()));
-            },
+            "forward_energies", [](const PythonIrc& s) { return nb::tuple(nb::cast(s.idle().forward_energies())); },
             "Energy tuple starting at the kick.")
         .def_prop_ro(
-            "forward_final_energy",
-            [](const PythonIrc& s) { return s.idle().forward_final_energy(); },
+            "forward_final_energy", [](const PythonIrc& s) { return s.idle().forward_final_energy(); },
             "Last evaluated energy.")
         .def_prop_ro(
-            "forward_final_max_force",
-            [](const PythonIrc& s) {
-                return s.idle().forward_final_max_force();
-            },
+            "forward_final_max_force", [](const PythonIrc& s) { return s.idle().forward_final_max_force(); },
             "Largest atomic force at the last accepted image.")
         .def_prop_ro(
-            "forward_updates",
-            [](const PythonIrc& s) { return s.idle().forward_updates(); },
+            "forward_updates", [](const PythonIrc& s) { return s.idle().forward_updates(); },
             "Completed moves excluding the kick.")
         .def_prop_ro(
-            "forward_converged",
-            [](const PythonIrc& s) { return s.idle().forward_converged(); },
+            "forward_converged", [](const PythonIrc& s) { return s.idle().forward_converged(); },
             "True if the force fell below f_tol, false at exhaustion.")
         .def(
-            "forward_image",
-            [](const PythonIrc& s, BigInt i) { return s.image(i, true); },
-            nb::arg("i"), "Copy evaluated Frame i, starting at zero.")
+            "forward_image", [](const PythonIrc& s, BigInt i) { return s.image(i, true); }, nb::arg("i"),
+            "Copy evaluated Frame i, starting at zero.")
         .def_prop_ro(
-            "backward_energies",
-            [](const PythonIrc& s) {
-                return nb::tuple(nb::cast(s.idle().backward_energies()));
-            },
+            "backward_energies", [](const PythonIrc& s) { return nb::tuple(nb::cast(s.idle().backward_energies())); },
             "Energy tuple starting at the kick.")
         .def_prop_ro(
-            "backward_final_energy",
-            [](const PythonIrc& s) { return s.idle().backward_final_energy(); },
+            "backward_final_energy", [](const PythonIrc& s) { return s.idle().backward_final_energy(); },
             "Last evaluated energy.")
         .def_prop_ro(
-            "backward_final_max_force",
-            [](const PythonIrc& s) {
-                return s.idle().backward_final_max_force();
-            },
+            "backward_final_max_force", [](const PythonIrc& s) { return s.idle().backward_final_max_force(); },
             "Largest atomic force at the last accepted image.")
         .def_prop_ro(
-            "backward_updates",
-            [](const PythonIrc& s) { return s.idle().backward_updates(); },
+            "backward_updates", [](const PythonIrc& s) { return s.idle().backward_updates(); },
             "Completed moves excluding the kick.")
         .def_prop_ro(
-            "backward_converged",
-            [](const PythonIrc& s) { return s.idle().backward_converged(); },
+            "backward_converged", [](const PythonIrc& s) { return s.idle().backward_converged(); },
             "True if the force fell below f_tol, false at exhaustion.")
         .def(
-            "backward_image",
-            [](const PythonIrc& s, BigInt i) { return s.image(i, false); },
-            nb::arg("i"), "Copy evaluated Frame i, starting at zero.");
+            "backward_image", [](const PythonIrc& s, BigInt i) { return s.image(i, false); }, nb::arg("i"),
+            "Copy evaluated Frame i, starting at zero.");
 
     nb::class_<NEB>(m, "NEB",
                     "Cartesian nudged elastic band. Use matching tagged bond "
                     "Frames in one unit style. Spring is energy/length², ftol "
                     "energy/length and max_step length.")
-        .def(
-            nb::init<nb::object, int, double, bool, int, double, double, int>(),
-            nb::arg("final_frame"), nb::arg("n_images"), nb::arg("spring_k"),
-            nb::arg("climbing") = true, nb::arg("climb_after") = 5,
-            nb::arg("ftol") = 0.05, nb::arg("max_step") = 0.05,
-            nb::arg("memory") = 8)
-        .def("set_evaluator", &NEB::set_evaluator, nb::arg("evaluator"),
-             "Select a harmonic or Class2 bond evaluator.")
+        .def(nb::init<nb::object, int, double, bool, int, double, double, int>(), nb::arg("final_frame"),
+             nb::arg("n_images"), nb::arg("spring_k"), nb::arg("climbing") = true, nb::arg("climb_after") = 5,
+             nb::arg("ftol") = 0.05, nb::arg("max_step") = 0.05, nb::arg("memory") = 8)
+        .def("set_evaluator", &NEB::set_evaluator, nb::arg("evaluator"), "Select a harmonic or Class2 bond evaluator.")
         .def("run", &NEB::run, nb::arg("initial_frame"), nb::arg("max_iter"),
              "Return iterations executed. Inspect converged before using the "
              "barrier.")
         .def_ro("iterations", &NEB::iterations)
         .def_ro("converged", &NEB::converged)
-        .def_ro(
-            "climbing_image", &NEB::climbing_image,
-            "Zero-based climbing index or -1 during warmup or ordinary NEB.")
-        .def_ro(
-            "images", &NEB::images,
-            "Last evaluated Frames with physical energy and projected forces.");
+        .def_ro("climbing_image", &NEB::climbing_image,
+                "Zero-based climbing index or -1 during warmup or ordinary NEB.")
+        .def_ro("images", &NEB::images, "Last evaluated Frames with physical energy and projected forces.");
 }

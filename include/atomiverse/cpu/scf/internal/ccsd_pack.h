@@ -9,13 +9,17 @@
 #include "atomiverse/cpu/scf/ccsd.h"
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Converged spin-orbital CCSD amplitudes and antisymmetrized MO blocks
 ///        shared by EOM-EE, EOM-CC2 and EOM-SF (private).
-struct CCSDSolution {
+struct CCSDSolution
+{
     CCSDResult result;
     /// Spin-orbital T₁ [no, nv] and T₂ [no, no, nv, nv] (physicist ⟨⟩).
     xt::xtensor<double, 2> t1;
@@ -53,8 +57,7 @@ struct CCSDSolution {
 /// @param ground Energies of the converged amplitudes [Hartree].
 /// @return Amplitudes, Fock blocks and ⟨pq||rs⟩ blocks, α before β. Without
 ///         virtual orbitals only the sizes and `ground` are set.
-CCSDSolution spin_orbital_solution(const CcsdSpatialCycle& cycle,
-                                   const xt::xtensor<double, 1>& eps,
+CCSDSolution spin_orbital_solution(const CcsdSpatialCycle& cycle, const xt::xtensor<double, 1>& eps,
                                    const CCSDResult& ground);
 
 } // namespace scf

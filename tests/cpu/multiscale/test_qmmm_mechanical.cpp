@@ -17,17 +17,18 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-void insert_qm_mask(cpu::Frame& f) {
-    f.blocks.at("atoms").insert(
-        "qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone,
-                              kDynamicFieldId});
+void insert_qm_mask(cpu::Frame& f)
+{
+    f.blocks.at("atoms").insert("qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
 }
 
 } // namespace
 
-TEST(QmmmMechanical, BuildRejectsMissingEngine) {
+TEST(QmmmMechanical, BuildRejectsMissingEngine)
+{
     cpu::Frame f(2);
     f.span(kAtom_atomic_number)[0] = 1;
     f.span(kAtom_type)[0] = 1;
@@ -43,7 +44,8 @@ TEST(QmmmMechanical, BuildRejectsMissingEngine) {
     EXPECT_THROW(m.build({ctx, f}), std::runtime_error);
 }
 
-TEST(QmmmMechanical, LaunchAddsQmPlusMmEnergy) {
+TEST(QmmmMechanical, LaunchAddsQmPlusMmEnergy)
+{
     cpu::Frame f(3);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_x)[1] = 0.74;
@@ -78,11 +80,11 @@ TEST(QmmmMechanical, LaunchAddsQmPlusMmEnergy) {
     qmmm.launch(lc);
     EXPECT_TRUE(std::isfinite(qmmm.last_qm_energy()));
     EXPECT_TRUE(std::isfinite(qmmm.last_mm_energy()));
-    EXPECT_NEAR(f.meta.get(kEnergy),
-                qmmm.last_qm_energy() + qmmm.last_mm_energy(), 1e-10);
+    EXPECT_NEAR(f.meta.get(kEnergy), qmmm.last_qm_energy() + qmmm.last_mm_energy(), 1e-10);
 }
 
-TEST(QmmmMechanical, LaunchComputesClassicalCoulombOfQmChargesWithMm) {
+TEST(QmmmMechanical, LaunchComputesClassicalCoulombOfQmChargesWithMm)
+{
     // H2 QM (q=0 on both) + MM site at 2 Å with q=-1; put q=1 on first H.
     // Classical coul only from QM charges × MM charge.
     cpu::Frame f(3);
@@ -117,7 +119,6 @@ TEST(QmmmMechanical, LaunchComputesClassicalCoulombOfQmChargesWithMm) {
     f.meta.get(kEnergy) = 0;
     q2.launch(lc);
     // only H0–MM at r=2: ke * 1 * (-1) / 2
-    const double want =
-        units::UnitSystem::lj().coulomb_constant() * (1.0) * (-1.0) / 2.0;
+    const double want = units::UnitSystem::lj().coulomb_constant() * (1.0) * (-1.0) / 2.0;
     EXPECT_NEAR(q2.last_coul_energy(), want, 1e-12);
 }

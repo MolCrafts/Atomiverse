@@ -22,16 +22,21 @@
 
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_sk_tables.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
+namespace internal
+{
 
 /// @brief The mio-1-1 parameter set for one ordered element pair.
 ///
 /// Stateless w.r.t. geometry (grids are static `constexpr`); holds a pointer
 /// into `kMioSkPairs`. Public units are Atomiverse — Å in, eV out.
-class MioSkTable {
+class MioSkTable
+{
   public:
     /// @brief Look up the transcribed table for ordered (Z_A, Z_B).
     /// @param za Atomic number of the first (row) centre.
@@ -41,83 +46,60 @@ class MioSkTable {
 
     /// @brief Range of the tabulated H⁰/S grid, including the taper.
     /// @return Separation beyond which H⁰ and S are identically zero [Å].
-    double cutoff() const {
-        return (static_cast<double>(data_->n_grid) * data_->grid_dist_bohr
-                + basis_data::kMioSk_distFudge_Bohr)
-               * basis_data::kMioSk_BohrToA;
+    double cutoff() const
+    {
+        return (static_cast<double>(data_->n_grid) * data_->grid_dist_bohr + basis_data::kMioSk_distFudge_Bohr) *
+               basis_data::kMioSk_BohrToA;
     }
 
-    double hopping_ss(double r_A) const {
-        return grid_value(data_->H_sss, r_A * basis_data::kMioSk_AToBohr)
-               * basis_data::kMioSk_HaToEV;
+    double hopping_ss(double r_A) const
+    {
+        return grid_value(data_->H_sss, r_A * basis_data::kMioSk_AToBohr) * basis_data::kMioSk_HaToEV;
     }
-    double hopping_sp(double r_A) const {
-        return grid_value(data_->H_sps, r_A * basis_data::kMioSk_AToBohr)
-               * basis_data::kMioSk_HaToEV;
+    double hopping_sp(double r_A) const
+    {
+        return grid_value(data_->H_sps, r_A * basis_data::kMioSk_AToBohr) * basis_data::kMioSk_HaToEV;
     }
-    double hopping_pps(double r_A) const {
-        return grid_value(data_->H_pps, r_A * basis_data::kMioSk_AToBohr)
-               * basis_data::kMioSk_HaToEV;
+    double hopping_pps(double r_A) const
+    {
+        return grid_value(data_->H_pps, r_A * basis_data::kMioSk_AToBohr) * basis_data::kMioSk_HaToEV;
     }
-    double hopping_ppp(double r_A) const {
-        return grid_value(data_->H_ppp, r_A * basis_data::kMioSk_AToBohr)
-               * basis_data::kMioSk_HaToEV;
-    }
-
-    double overlap_ss(double r_A) const {
-        return grid_value(data_->S_sss, r_A * basis_data::kMioSk_AToBohr);
-    }
-    double overlap_sp(double r_A) const {
-        return grid_value(data_->S_sps, r_A * basis_data::kMioSk_AToBohr);
-    }
-    double overlap_pps(double r_A) const {
-        return grid_value(data_->S_pps, r_A * basis_data::kMioSk_AToBohr);
-    }
-    double overlap_ppp(double r_A) const {
-        return grid_value(data_->S_ppp, r_A * basis_data::kMioSk_AToBohr);
+    double hopping_ppp(double r_A) const
+    {
+        return grid_value(data_->H_ppp, r_A * basis_data::kMioSk_AToBohr) * basis_data::kMioSk_HaToEV;
     }
 
-    double d_hopping_ss_dr(double r_A) const {
-        return grid_derivative(data_->H_sss, r_A) * basis_data::kMioSk_HaToEV;
-    }
-    double d_hopping_sp_dr(double r_A) const {
-        return grid_derivative(data_->H_sps, r_A) * basis_data::kMioSk_HaToEV;
-    }
-    double d_hopping_pps_dr(double r_A) const {
-        return grid_derivative(data_->H_pps, r_A) * basis_data::kMioSk_HaToEV;
-    }
-    double d_hopping_ppp_dr(double r_A) const {
-        return grid_derivative(data_->H_ppp, r_A) * basis_data::kMioSk_HaToEV;
-    }
-    double d_overlap_ss_dr(double r_A) const {
-        return grid_derivative(data_->S_sss, r_A);
-    }
-    double d_overlap_sp_dr(double r_A) const {
-        return grid_derivative(data_->S_sps, r_A);
-    }
-    double d_overlap_pps_dr(double r_A) const {
-        return grid_derivative(data_->S_pps, r_A);
-    }
-    double d_overlap_ppp_dr(double r_A) const {
-        return grid_derivative(data_->S_ppp, r_A);
-    }
+    double overlap_ss(double r_A) const { return grid_value(data_->S_sss, r_A * basis_data::kMioSk_AToBohr); }
+    double overlap_sp(double r_A) const { return grid_value(data_->S_sps, r_A * basis_data::kMioSk_AToBohr); }
+    double overlap_pps(double r_A) const { return grid_value(data_->S_pps, r_A * basis_data::kMioSk_AToBohr); }
+    double overlap_ppp(double r_A) const { return grid_value(data_->S_ppp, r_A * basis_data::kMioSk_AToBohr); }
+
+    double d_hopping_ss_dr(double r_A) const { return grid_derivative(data_->H_sss, r_A) * basis_data::kMioSk_HaToEV; }
+    double d_hopping_sp_dr(double r_A) const { return grid_derivative(data_->H_sps, r_A) * basis_data::kMioSk_HaToEV; }
+    double d_hopping_pps_dr(double r_A) const { return grid_derivative(data_->H_pps, r_A) * basis_data::kMioSk_HaToEV; }
+    double d_hopping_ppp_dr(double r_A) const { return grid_derivative(data_->H_ppp, r_A) * basis_data::kMioSk_HaToEV; }
+    double d_overlap_ss_dr(double r_A) const { return grid_derivative(data_->S_sss, r_A); }
+    double d_overlap_sp_dr(double r_A) const { return grid_derivative(data_->S_sps, r_A); }
+    double d_overlap_pps_dr(double r_A) const { return grid_derivative(data_->S_pps, r_A); }
+    double d_overlap_ppp_dr(double r_A) const { return grid_derivative(data_->S_ppp, r_A); }
 
     /// @brief Pair repulsive energy from the mio-1-1 spline.
     /// @param r_A Nuclear separation [Å].
     /// @return E_rep(r) [eV]; zero at or beyond the spline cutoff.
-    double repulsive(double r_A) const {
+    double repulsive(double r_A) const
+    {
         const double rr = r_A * basis_data::kMioSk_AToBohr;
         if (rr < 1e-12 || rr >= data_->rep_cutoff_bohr)
             return 0.0;
-        if (rr < data_->x_start_bohr[0]) {
-            const double e_ha =
-                std::exp(-data_->exp_coeffs[0] * rr + data_->exp_coeffs[1])
-                + data_->exp_coeffs[2];
+        if (rr < data_->x_start_bohr[0])
+        {
+            const double e_ha = std::exp(-data_->exp_coeffs[0] * rr + data_->exp_coeffs[1]) + data_->exp_coeffs[2];
             return e_ha * basis_data::kMioSk_HaToEV;
         }
         std::size_t lo = 0;
         std::size_t hi = data_->n_spline;
-        while (hi - lo > 1) {
+        while (hi - lo > 1)
+        {
             const std::size_t mid = (lo + hi) / 2;
             if (data_->x_start_bohr[mid] <= rr)
                 lo = mid;
@@ -127,12 +109,16 @@ class MioSkTable {
         const std::size_t i_match = lo;
         const double dr = rr - data_->x_start_bohr[i_match];
         double e_ha = 0.0;
-        if (i_match + 1 < data_->n_spline) {
+        if (i_match + 1 < data_->n_spline)
+        {
             const double* c = &data_->sp_coeffs[4 * i_match];
             e_ha = c[0] + c[1] * dr + c[2] * dr * dr + c[3] * dr * dr * dr;
-        } else {
+        }
+        else
+        {
             double xh = 1.0;
-            for (int ii = 0; ii < 6; ++ii) {
+            for (int ii = 0; ii < 6; ++ii)
+            {
                 e_ha += data_->sp_last_coeffs[ii] * xh;
                 xh *= dr;
             }
@@ -143,19 +129,22 @@ class MioSkTable {
     /// @brief Radial derivative of the mio-1-1 repulsive spline.
     /// @param r_A Nuclear separation [Å].
     /// @return dE_rep/dr [eV/Å].
-    double d_repulsive_dr(double r_A) const {
+    double d_repulsive_dr(double r_A) const
+    {
         const double rr = r_A * basis_data::kMioSk_AToBohr;
         if (rr < 1e-12 || rr >= data_->rep_cutoff_bohr)
             return 0.0;
         double de_drr_ha = 0.0;
-        if (rr < data_->x_start_bohr[0]) {
-            de_drr_ha =
-                -data_->exp_coeffs[0]
-                * std::exp(-data_->exp_coeffs[0] * rr + data_->exp_coeffs[1]);
-        } else {
+        if (rr < data_->x_start_bohr[0])
+        {
+            de_drr_ha = -data_->exp_coeffs[0] * std::exp(-data_->exp_coeffs[0] * rr + data_->exp_coeffs[1]);
+        }
+        else
+        {
             std::size_t lo = 0;
             std::size_t hi = data_->n_spline;
-            while (hi - lo > 1) {
+            while (hi - lo > 1)
+            {
                 const std::size_t mid = (lo + hi) / 2;
                 if (data_->x_start_bohr[mid] <= rr)
                     lo = mid;
@@ -164,76 +153,77 @@ class MioSkTable {
             }
             const std::size_t i_match = lo;
             const double dr = rr - data_->x_start_bohr[i_match];
-            if (i_match + 1 < data_->n_spline) {
+            if (i_match + 1 < data_->n_spline)
+            {
                 const double* c = &data_->sp_coeffs[4 * i_match];
                 de_drr_ha = c[1] + 2.0 * c[2] * dr + 3.0 * c[3] * dr * dr;
-            } else {
+            }
+            else
+            {
                 const double* c = data_->sp_last_coeffs;
-                de_drr_ha = c[1] + 2.0 * c[2] * dr + 3.0 * c[3] * dr * dr
-                            + 4.0 * c[4] * dr * dr * dr
-                            + 5.0 * c[5] * dr * dr * dr * dr;
+                de_drr_ha = c[1] + 2.0 * c[2] * dr + 3.0 * c[3] * dr * dr + 4.0 * c[4] * dr * dr * dr +
+                            5.0 * c[5] * dr * dr * dr * dr;
             }
         }
-        return de_drr_ha * basis_data::kMioSk_HaToEV
-               * basis_data::kMioSk_AToBohr;
+        return de_drr_ha * basis_data::kMioSk_HaToEV * basis_data::kMioSk_AToBohr;
     }
 
   private:
     const basis_data::MioSkPairData* data_;
 
-    static const basis_data::MioSkPairData& lookup(int za, int zb) {
-        for (std::size_t i = 0; i < basis_data::kMioSkNPairs; ++i) {
-            if (basis_data::kMioSkPairs[i].za == za
-                && basis_data::kMioSkPairs[i].zb == zb)
+    static const basis_data::MioSkPairData& lookup(int za, int zb)
+    {
+        for (std::size_t i = 0; i < basis_data::kMioSkNPairs; ++i)
+        {
+            if (basis_data::kMioSkPairs[i].za == za && basis_data::kMioSkPairs[i].zb == zb)
                 return basis_data::kMioSkPairs[i];
         }
-        throw std::runtime_error("MioSkTable: no mio-1-1 table for pair Z="
-                                 + std::to_string(za) + "-"
-                                 + std::to_string(zb));
+        throw std::runtime_error("MioSkTable: no mio-1-1 table for pair Z=" + std::to_string(za) + "-" +
+                                 std::to_string(zb));
     }
 
-    double grid_derivative(const double* tab, double r_A) const {
+    double grid_derivative(const double* tab, double r_A) const
+    {
         constexpr double h = 1.0e-5; // Å
         const double rp = (r_A + h) * basis_data::kMioSk_AToBohr;
-        const double rm =
-            std::max(r_A - h, 1.0e-8) * basis_data::kMioSk_AToBohr;
+        const double rm = std::max(r_A - h, 1.0e-8) * basis_data::kMioSk_AToBohr;
         return (grid_value(tab, rp) - grid_value(tab, rm)) / (2.0 * h);
     }
 
-    static double poly_interp(const double* xp, const double* yp, int nn,
-                              double xx) {
+    static double poly_interp(const double* xp, const double* yp, int nn, double xx)
+    {
         std::vector<double> X(static_cast<std::size_t>(nn + 1));
         std::vector<double> C(static_cast<std::size_t>(nn + 1));
         std::vector<double> D(static_cast<std::size_t>(nn + 1));
-        for (int i = 1; i <= nn; ++i) {
+        for (int i = 1; i <= nn; ++i)
+        {
             X[static_cast<std::size_t>(i)] = xp[i - 1];
             C[static_cast<std::size_t>(i)] = yp[i - 1];
             D[static_cast<std::size_t>(i)] = yp[i - 1];
         }
-        int iCl =
-            static_cast<int>(std::ceil((xx - X[1]) / std::abs(X[2] - X[1])));
+        int iCl = static_cast<int>(std::ceil((xx - X[1]) / std::abs(X[2] - X[1])));
         if (iCl < 1)
             iCl = 1;
         if (iCl > nn)
             iCl = nn;
         double yy = yp[iCl - 1];
         iCl = iCl - 1;
-        for (int mm = 1; mm <= nn - 1; ++mm) {
-            for (int ii = 1; ii <= nn - mm; ++ii) {
-                double rTmp = X[static_cast<std::size_t>(ii)]
-                              - X[static_cast<std::size_t>(ii + mm)];
-                rTmp = (C[static_cast<std::size_t>(ii + 1)]
-                        - D[static_cast<std::size_t>(ii)])
-                       / rTmp;
-                C[static_cast<std::size_t>(ii)] =
-                    (X[static_cast<std::size_t>(ii)] - xx) * rTmp;
-                D[static_cast<std::size_t>(ii)] =
-                    (X[static_cast<std::size_t>(ii + mm)] - xx) * rTmp;
+        for (int mm = 1; mm <= nn - 1; ++mm)
+        {
+            for (int ii = 1; ii <= nn - mm; ++ii)
+            {
+                double rTmp = X[static_cast<std::size_t>(ii)] - X[static_cast<std::size_t>(ii + mm)];
+                rTmp = (C[static_cast<std::size_t>(ii + 1)] - D[static_cast<std::size_t>(ii)]) / rTmp;
+                C[static_cast<std::size_t>(ii)] = (X[static_cast<std::size_t>(ii)] - xx) * rTmp;
+                D[static_cast<std::size_t>(ii)] = (X[static_cast<std::size_t>(ii + mm)] - xx) * rTmp;
             }
             double dyy;
-            if (2 * iCl < nn - mm) {
+            if (2 * iCl < nn - mm)
+            {
                 dyy = C[static_cast<std::size_t>(iCl + 1)];
-            } else {
+            }
+            else
+            {
                 dyy = D[static_cast<std::size_t>(iCl)];
                 iCl = iCl - 1;
             }
@@ -242,23 +232,25 @@ class MioSkTable {
         return yy;
     }
 
-    double grid_value(const double* tab, double r_bohr) const {
+    double grid_value(const double* tab, double r_bohr) const
+    {
         constexpr int nInterNew = 8;
         constexpr int nRightInterNew = 4;
         constexpr double deltaR = 1.0e-5;
         const int leng = static_cast<int>(data_->n_grid);
         const double incr = data_->grid_dist_bohr;
-        const double rMax = static_cast<double>(leng) * incr
-                            + basis_data::kMioSk_distFudge_Bohr;
+        const double rMax = static_cast<double>(leng) * incr + basis_data::kMioSk_distFudge_Bohr;
         const int ind = static_cast<int>(std::floor(r_bohr / incr));
         if (r_bohr >= rMax)
             return 0.0;
-        if (ind < leng) {
+        if (ind < leng)
+        {
             int iLast = std::min(leng, ind + nRightInterNew);
             iLast = std::max(iLast, nInterNew);
             double xa[nInterNew];
             double ya[nInterNew];
-            for (int ii = 1; ii <= nInterNew; ++ii) {
+            for (int ii = 1; ii <= nInterNew; ++ii)
+            {
                 xa[ii - 1] = static_cast<double>(iLast - nInterNew + ii) * incr;
                 ya[ii - 1] = tab[iLast - nInterNew + ii - 1];
             }
@@ -268,14 +260,13 @@ class MioSkTable {
         const int iLast = leng;
         double xa[nInterNew];
         double ya[nInterNew];
-        for (int ii = 1; ii <= nInterNew; ++ii) {
+        for (int ii = 1; ii <= nInterNew; ++ii)
+        {
             xa[ii - 1] = static_cast<double>(iLast - nInterNew + ii) * incr;
             ya[ii - 1] = tab[iLast - nInterNew + ii - 1];
         }
-        const double y0 =
-            poly_interp(xa, ya, nInterNew, xa[nInterNew - 1] - deltaR);
-        const double y2 =
-            poly_interp(xa, ya, nInterNew, xa[nInterNew - 1] + deltaR);
+        const double y0 = poly_interp(xa, ya, nInterNew, xa[nInterNew - 1] - deltaR);
+        const double y2 = poly_interp(xa, ya, nInterNew, xa[nInterNew - 1] + deltaR);
         const double y1 = ya[nInterNew - 1];
         const double y1p = (y2 - y0) / (2.0 * deltaR);
         const double y1pp = (y2 + y0 - 2.0 * y1) / (deltaR * deltaR);

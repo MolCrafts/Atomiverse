@@ -16,16 +16,20 @@
 #include <omp.h>
 #endif
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
-Barostat::Barostat(double P_target, double tau_P, double dt,
-                   double bulk_modulus)
-    : P_target_(P_target), tau_P_(tau_P), dt_(dt), bulk_modulus_(bulk_modulus) {
+Barostat::Barostat(double P_target, double tau_P, double dt, double bulk_modulus)
+    : P_target_(P_target), tau_P_(tau_P), dt_(dt), bulk_modulus_(bulk_modulus)
+{
 }
 
-void Barostat::launch(const cpu::LaunchContext& ctx) {
+void Barostat::launch(const cpu::LaunchContext& ctx)
+{
     if (!enabled_)
         return;
     auto& f = ctx.frame;
@@ -45,12 +49,9 @@ void Barostat::launch(const cpu::LaunchContext& ctx) {
     // evaluated at the end of the step). This `+trace/(3V)` convention is
     // identical to `NoseHooverNH`. In the run's pressure unit (× nktv2p), like
     // P_target and the bulk modulus (in pressure units).
-    const double P =
-        ATV::md::isotropic_pressure(f.meta.get(kStress).data(),
-                                    f.meta.get(kStressKinetic).data(), V)
-        * ctx.runtime.units.pressure.scale();
-    const double mu =
-        ATV::md::berendsen_dilation(P, P_target_, dt_, tau_P_, bulk_modulus_);
+    const double P = ATV::md::isotropic_pressure(f.meta.get(kStress).data(), f.meta.get(kStressKinetic).data(), V) *
+                     ctx.runtime.units.pressure.scale();
+    const double mu = ATV::md::berendsen_dilation(P, P_target_, dt_, tau_P_, bulk_modulus_);
 
     // Scale box edges. Single-rank or multi-rank: deterministic, identical
     // computation on every rank (P, V, μ are all global) so the box stays
@@ -64,7 +65,8 @@ void Barostat::launch(const cpu::LaunchContext& ctx) {
     StorageReal* __restrict sp_y = f.span(kAtom_y);
     StorageReal* __restrict sp_z = f.span(kAtom_z);
 #pragma omp parallel for schedule(static)
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         sp_x[i] *= mu;
         sp_y[i] *= mu;
         sp_z[i] *= mu;
@@ -77,9 +79,11 @@ void Barostat::launch(const cpu::LaunchContext& ctx) {
     // evaluators see owner→ghost separations corrupted by `(μ-1)*pos`. So
     // cached ghosts get the same dilation as owned atoms.
     const int n_total = force_count(ctx);
-    if (n_total > n) {
+    if (n_total > n)
+    {
 #pragma omp parallel for schedule(static)
-        for (int i = n; i < n_total; ++i) {
+        for (int i = n; i < n_total; ++i)
+        {
             sp_x[i] *= mu;
             sp_y[i] *= mu;
             sp_z[i] *= mu;
@@ -92,7 +96,8 @@ void Barostat::launch(const cpu::LaunchContext& ctx) {
     // fractions, and the subdomain-local cell grid derives its extents
     // from these bounds; letting them go stale degrades both as the box
     // breathes.
-    if (cpu::multi_rank_dd(ctx.runtime)) {
+    if (cpu::multi_rank_dd(ctx.runtime))
+    {
         ctx.runtime.md.dd->compute_sublo_subhi(f.box);
     }
 }

@@ -13,9 +13,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Uniaxial affine deformation.
 ///
@@ -41,25 +44,25 @@ namespace md {
 ///
 /// Bound at `initial_integrate @ +200`, after VelocityVerlet (+0) and
 /// NoseHoover (+100).
-class Deform : public cpu::Component, public cpu::TimestepConsumer {
+class Deform : public cpu::Component, public cpu::TimestepConsumer
+{
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     /// @brief Consume the enclosing integrator's timestep [fs].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
-    void set_timestep(double timestep) override {
+    void set_timestep(double timestep) override
+    {
         if (!std::isfinite(timestep) || timestep <= 0.0)
-            throw std::invalid_argument(
-                "Deform: timestep must be finite and positive");
+            throw std::invalid_argument("Deform: timestep must be finite and positive");
         dt_ = timestep;
     }
 
     /// @brief Strain mode.
-    enum class Mode {
+    enum class Mode
+    {
         /// Engineering strain: target edge `L = L0*(1 + R*t_elapsed)`,
         /// referenced to the activation-time length `L0`.
         erate,
@@ -80,7 +83,8 @@ class Deform : public cpu::Component, public cpu::TimestepConsumer {
     std::string name() const override { return "deform"; }
     /* role via Integrator base */
     /// @brief Write-set: affine remap of coordinates as the box strains.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 200)};
     }
 
@@ -109,13 +113,12 @@ class Deform : public cpu::Component, public cpu::TimestepConsumer {
     Mode mode() const noexcept { return mode_; }
 
   private:
-    Mode mode_;      ///< erate (engineering) or trate (true strain)
-    double rate_;    ///< strain rate R [1/fs]
-    double dt_;      ///< MD step size [fs]
-    int axis_;       ///< deformed axis: 0=x, 1=y, 2=z
-    double L0_{0.0}; ///< deformed-axis edge at activation [Angstrom]
-    BigInt origin_step_{
-        -1}; ///< step index at activation; -1 = not yet snapshotted
+    Mode mode_;              ///< erate (engineering) or trate (true strain)
+    double rate_;            ///< strain rate R [1/fs]
+    double dt_;              ///< MD step size [fs]
+    int axis_;               ///< deformed axis: 0=x, 1=y, 2=z
+    double L0_{0.0};         ///< deformed-axis edge at activation [Angstrom]
+    BigInt origin_step_{-1}; ///< step index at activation; -1 = not yet snapshotted
 };
 
 } // namespace md

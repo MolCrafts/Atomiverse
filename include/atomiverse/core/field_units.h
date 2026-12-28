@@ -6,10 +6,13 @@
 #include "atomiverse/core/quantity.h"
 #include <optional>
 #include <string_view>
-namespace ATV::units {
+namespace ATV::units
+{
 template <class Context>
-constexpr Unit field_unit(AtomFieldId field, const Context& context) {
-    switch (field) {
+constexpr Unit field_unit(AtomFieldId field, const Context& context)
+{
+    switch (field)
+    {
     case AtomFieldId::x:
     case AtomFieldId::y:
     case AtomFieldId::z:
@@ -54,15 +57,13 @@ constexpr Unit field_unit(AtomFieldId field, const Context& context) {
 /// Exact schema declarations for floating metadata; an absent declaration
 /// must fail at a conversion boundary. Extensive stress has energy units.
 template <class Context>
-std::optional<Unit> metadata_unit(std::string_view key,
-                                  const Context& context) {
-    if (key == kEnergy.key || key == kEnergyPair.key || key == kEnergyBond.key
-        || key == kEnergyAngle.key || key == kEnergyDihedral.key
-        || key == kEnergyImproper.key || key == kEnergyChargingWork.key
-        || key == kEnergyElectronic.key || key == kEnergyElectronKinetic.key
-        || key == kEnergyElectronThermostat.key || key == kKinetic.key
-        || key == kConserved.key || key == kThermostatEnergy.key
-        || key == kStress.key || key == kStressKinetic.key)
+std::optional<Unit> metadata_unit(std::string_view key, const Context& context)
+{
+    if (key == kEnergy.key || key == kEnergyPair.key || key == kEnergyBond.key || key == kEnergyAngle.key ||
+        key == kEnergyDihedral.key || key == kEnergyImproper.key || key == kEnergyChargingWork.key ||
+        key == kEnergyElectronic.key || key == kEnergyElectronKinetic.key || key == kEnergyElectronThermostat.key ||
+        key == kKinetic.key || key == kConserved.key || key == kThermostatEnergy.key || key == kStress.key ||
+        key == kStressKinetic.key)
         return context.energy();
     if (key == kDipole.key)
         return context.charge() * context.length();
@@ -88,9 +89,7 @@ std::optional<Unit> metadata_unit(std::string_view key,
     if (key == "units_lj_length_m")
         return Unit{length_dimension, 1., 0};
     if (key == "units_lj_energy_j")
-        return Unit{mass_dimension * length_dimension * length_dimension
-                        / time_dimension / time_dimension,
-                    1., 0};
+        return Unit{mass_dimension * length_dimension * length_dimension / time_dimension / time_dimension, 1., 0};
     return {};
 }
 } // namespace ATV::units

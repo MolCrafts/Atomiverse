@@ -22,14 +22,18 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 class PathDriver;
 } // namespace cuda
-namespace cpu {
+namespace cpu
+{
 
 /// @brief One replica: a Frame plus the scalar that distinguishes it from its siblings.
-struct Replica {
+struct Replica
+{
     cpu::Frame frame; ///< This replica's own copy of the system state.
 
     /// @brief The scalar that makes this replica different from the others.
@@ -46,7 +50,8 @@ struct Replica {
 };
 
 /// @brief Abstract strategy: one Frame in, N replicas out (and back again).
-class ReplicaExpansion {
+class ReplicaExpansion
+{
   public:
     virtual ~ReplicaExpansion() = default;
 
@@ -66,8 +71,7 @@ class ReplicaExpansion {
     ///
     /// @param replicas The advanced replica set.
     /// @param out The caller's Frame, overwritten with the result geometry.
-    virtual void collapse(const std::vector<Replica>& replicas,
-                          cpu::Frame& out) const = 0;
+    virtual void collapse(const std::vector<Replica>& replicas, cpu::Frame& out) const = 0;
 };
 
 /// @brief Interpolate between the run's initial Frame and a final Frame (NEB).
@@ -82,7 +86,8 @@ class ReplicaExpansion {
 /// for real reaction paths, where atoms can be interpolated straight through each other
 /// — IDPP (Smidstrup et al., J. Chem. Phys. 140, 214106 (2014)) is the fix, and it is a
 /// second ReplicaExpansion, not a flag on this one.
-class LinearInterpolation : public ReplicaExpansion {
+class LinearInterpolation : public ReplicaExpansion
+{
   public:
     /// @param final_state Geometry of the product state. Must match the initial Frame's
     ///        atom count — a band between systems with different atoms is not a band.
@@ -99,8 +104,7 @@ class LinearInterpolation : public ReplicaExpansion {
     /// energy replica" and "the climbing image" are the same row, and reading the energy
     /// keeps this correct even for a plain (non-climbing) band, where it degrades
     /// gracefully to the best available estimate rather than silently returning image 0.
-    void collapse(const std::vector<Replica>& replicas,
-                  cpu::Frame& out) const override;
+    void collapse(const std::vector<Replica>& replicas, cpu::Frame& out) const override;
 
   private:
     /// @cond
@@ -117,16 +121,15 @@ class LinearInterpolation : public ReplicaExpansion {
 /// proof that `ReplicaExpansion` is a general strategy and not an NEB constructor
 /// wearing a strategy's name. If the abstraction only ever admitted one implementation,
 /// it would not have earned the indirection.
-class IdentityReplication : public ReplicaExpansion {
+class IdentityReplication : public ReplicaExpansion
+{
   public:
     /// @param parameters One entry per replica — the temperature ladder, the bead
     ///        indices, the bias centres. Its length IS the replica count, so a caller
     ///        cannot ask for 8 replicas and supply 7 temperatures.
     explicit IdentityReplication(std::vector<double> parameters);
 
-    int n_replicas() const override {
-        return static_cast<int>(parameters_.size());
-    }
+    int n_replicas() const override { return static_cast<int>(parameters_.size()); }
     std::vector<Replica> expand(const cpu::Frame& initial) const override;
 
     /// @brief Collapse to replica 0.
@@ -134,8 +137,7 @@ class IdentityReplication : public ReplicaExpansion {
     /// For REMD that is the physical (lowest-temperature) ensemble; for PIMD the
     /// centroid would be the right answer instead. Whichever it is, it belongs to the
     /// expansion — which is the argument this class exists to make.
-    void collapse(const std::vector<Replica>& replicas,
-                  cpu::Frame& out) const override;
+    void collapse(const std::vector<Replica>& replicas, cpu::Frame& out) const override;
 
   private:
     /// @cond

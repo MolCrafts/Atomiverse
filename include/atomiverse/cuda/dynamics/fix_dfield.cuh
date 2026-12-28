@@ -7,18 +7,19 @@
 #include "atomiverse/cuda/observe/internal/polarization.cuh"
 #include <cstdint>
 
-namespace ATV::cuda::md {
+namespace ATV::cuda::md
+{
 /// @brief Displacement field on owned charges in an orthorhombic cell.
 /// Vacuum coupling is -D·μ. With feedback the z term becomes the
 /// Zhang–Sprik electric enthalpy. Neither contributes to the virial.
-class FixDfield : public cuda::Potential {
+class FixDfield : public cuda::Potential
+{
   public:
     /// @brief Set the displacement vector in the run's field units.
     /// @param Dx x field [V/Å in real and metal].
     /// @param Dy y field [V/Å in real and metal].
     /// @param Dz z field [V/Å in real and metal].
-    FixDfield(double Dx, double Dy, double Dz) noexcept
-        : Dx(Dx), Dy(Dy), Dz(Dz) {}
+    FixDfield(double Dx, double Dy, double Dz) noexcept : Dx(Dx), Dy(Dy), Dz(Dz) {}
     FixDfield(const FixDfield&) = default;
     FixDfield(FixDfield&&) noexcept = default;
 
@@ -26,7 +27,8 @@ class FixDfield : public cuda::Potential {
     ///        revision and device storage.
     /// @param other Source of the displacement vector and feedback flag.
     /// @return This fix.
-    FixDfield& operator=(const FixDfield& other) noexcept {
+    FixDfield& operator=(const FixDfield& other) noexcept
+    {
         Dx = other.Dx;
         Dy = other.Dy;
         Dz = other.Dz;
@@ -34,29 +36,25 @@ class FixDfield : public cuda::Potential {
         return *this;
     }
 
-    double Dx, Dy, Dz; ///< Displacement components in run field units.
+    double Dx, Dy, Dz;                  ///< Displacement components in run field units.
     bool polarization_feedback = false; ///< Enable constant-D feedback along z.
 
     std::string name() const override { return "fix_dfield"; }
     bool graph_capturable() const override { return true; }
-    std::uint64_t graph_epoch() const override {
-        return revision_.observe(Dx, Dy, Dz, polarization_feedback);
-    }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::uint64_t graph_epoch() const override { return revision_.observe(Dx, Dy, Dz, polarization_feedback); }
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
-    void build(const BuildContext& ctx) override {
-        moments_.prepare(ctx, polarization_feedback);
-    }
+    void build(const BuildContext& ctx) override { moments_.prepare(ctx, polarization_feedback); }
     bool supports_input_changes(InputChange) const override { return true; }
-    void invalidate_inputs(InputChange, const BuildContext& ctx) override {
+    void invalidate_inputs(InputChange, const BuildContext& ctx) override
+    {
         moments_.prepare(ctx, polarization_feedback);
     }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext& ctx) override;
-    void on_retrieve(const BuildContext& ctx) override {
-        moments_.retrieve(ctx);
-    }
+    void on_retrieve(const BuildContext& ctx) override { moments_.retrieve(ctx); }
     void destroy(const DestroyContext& ctx) override { moments_.release(ctx); }
 
     /// @brief Read the last retrieved field contribution.

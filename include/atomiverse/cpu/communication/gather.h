@@ -23,18 +23,23 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/precision.h"
 
-namespace ATV {
+namespace ATV
+{
 
-namespace cpu {
+namespace cpu
+{
 
 class Frame;
 
-namespace md {
-namespace mpi {
+namespace md
+{
+namespace mpi
+{
 
 struct DomainDecomposition;
 
-struct GatheredColumn {
+struct GatheredColumn
+{
     std::string key;
     ColDType dtype = ColDType::Storage;
     int cols = 1;
@@ -50,7 +55,8 @@ struct GatheredColumn {
 /// in ascending order so callers see a deterministic atom order regardless of
 /// the underlying decomposition. On non-root ranks: every per-atom field is
 /// empty (size 0); only `n_total` and `box` are populated for ergonomics.
-struct GatheredFrame {
+struct GatheredFrame
+{
     /// @brief Total atom count across all ranks (populated on every rank).
     int n_total = 0;
     /// @brief Root rank that holds the data (defaults to 0).
@@ -121,8 +127,7 @@ struct GatheredFrame {
 /// @param dd Domain decomposition state (for `n_local` and the active comm).
 /// @param root Rank index that receives the gathered data. Defaults to 0.
 /// @return Gathered frame -- populated on `root`, empty buffers on others.
-GatheredFrame gather_to_root(const cpu::Frame& frame,
-                             const DomainDecomposition& dd, int root = 0);
+GatheredFrame gather_to_root(const cpu::Frame& frame, const DomainDecomposition& dd, int root = 0);
 
 /// @brief Materialize a `GatheredFrame` into a host `cpu::Frame` (root-side
 /// I/O convenience for recorders that consume `Frame`-shaped geometry, e.g.

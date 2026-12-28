@@ -14,10 +14,14 @@
 
 #include <omp.h>
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
-namespace {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
+namespace
+{
 
 // The planner is process-global and not thread-safe. Guard create/destroy only,
 // with the planner lock shared by every CPU FFT (fft_threads.h); execute of
@@ -41,9 +45,9 @@ constexpr unsigned kManyPlanFlags = FFTW_ESTIMATE;
 // ── R2cFft ──────────────────────────────────────────────────────────────────
 
 R2cFft::R2cFft(int n0, int n1, int n2)
-    : n0_(n0), n1_(n1), n2_(n2), n2c_(n2 / 2 + 1),
-      ntot_(static_cast<long>(n0) * n1 * n2),
-      ncplx_(static_cast<long>(n0) * n1 * n2c_) {
+    : n0_(n0), n1_(n1), n2_(n2), n2c_(n2 / 2 + 1), ntot_(static_cast<long>(n0) * n1 * n2),
+      ncplx_(static_cast<long>(n0) * n1 * n2c_)
+{
     if (n0 <= 0 || n1 <= 0 || n2 <= 0)
         throw std::invalid_argument("R2cFft: non-positive grid shape");
     r_.resize(static_cast<std::size_t>(ntot_));
@@ -57,7 +61,8 @@ R2cFft::R2cFft(int n0, int n1, int n2)
         throw std::runtime_error("R2cFft: fftw_plan_dft_r2c_3d failed");
 }
 
-void R2cFft::ensure_backward_plan() {
+void R2cFft::ensure_backward_plan()
+{
     if (bwd_)
         return;
     // MEASURE may destroy both arrays. A caller can already have populated
@@ -69,14 +74,14 @@ void R2cFft::ensure_backward_plan() {
     if (bwd_)
         return;
     device::ensure_fft_threads(ntot_);
-    bwd_ = fftw_plan_dft_c2r_3d(n0_, n1_, n2_, planning_c.data(),
-                                planning_r.data(), kPlanFlags);
+    bwd_ = fftw_plan_dft_c2r_3d(n0_, n1_, n2_, planning_c.data(), planning_r.data(), kPlanFlags);
     if (!bwd_)
         throw std::runtime_error("R2cFft: fftw_plan_dft_c2r_3d failed");
 }
 
 // Lazy howmany=3 plans + buffers for GGA paths only (see R2cFft ctor).
-void R2cFft::ensure_many_plans() {
+void R2cFft::ensure_many_plans()
+{
     if (many_fwd_ && many_bwd_)
         return;
     r_many_.resize(static_cast<std::size_t>(3 * ntot_));
@@ -102,7 +107,8 @@ void R2cFft::ensure_many_plans() {
             /*istride=*/1, /*idist=*/static_cast<int>(ncplx_), rbuf,
             /*onembed=*/nullptr, /*ostride=*/1,
             /*odist=*/static_cast<int>(ntot_), kManyPlanFlags);
-    if (!many_fwd_ || !many_bwd_) {
+    if (!many_fwd_ || !many_bwd_)
+    {
         if (many_fwd_)
             fftw_destroy_plan(many_fwd_);
         if (many_bwd_)
@@ -112,7 +118,8 @@ void R2cFft::ensure_many_plans() {
     }
 }
 
-R2cFft::~R2cFft() {
+R2cFft::~R2cFft()
+{
     std::lock_guard<std::mutex> lock(device::fft_planner_mutex());
     if (fwd_)
         fftw_destroy_plan(fwd_);
@@ -125,44 +132,52 @@ R2cFft::~R2cFft() {
     fwd_ = bwd_ = many_fwd_ = many_bwd_ = nullptr;
 }
 
-double* R2cFft::r2() {
+double* R2cFft::r2()
+{
     if (r2_.size() != static_cast<std::size_t>(ntot_))
         r2_.resize(static_cast<std::size_t>(ntot_));
     return r2_.data();
 }
 
-fftw_complex* R2cFft::c2() {
+fftw_complex* R2cFft::c2()
+{
     if (c2_.size() != static_cast<std::size_t>(ncplx_))
         c2_.resize(static_cast<std::size_t>(ncplx_));
     return c2_.data();
 }
 
-double* R2cFft::r_many() {
+double* R2cFft::r_many()
+{
     ensure_many_plans();
     return r_many_.data();
 }
 
-fftw_complex* R2cFft::c_many() {
+fftw_complex* R2cFft::c_many()
+{
     ensure_many_plans();
     return c_many_.data();
 }
 
-void R2cFft::execute_c2r_alt() {
+void R2cFft::execute_c2r_alt()
+{
     ensure_backward_plan();
     fftw_execute_dft_c2r(bwd_, c2(), r2());
 }
 
-void R2cFft::execute_many_r2c() {
+void R2cFft::execute_many_r2c()
+{
     ensure_many_plans();
     fftw_execute_dft_r2c(many_fwd_, r_many_.data(), c_many_.data());
 }
 
-void R2cFft::execute_many_c2r() {
+void R2cFft::execute_many_c2r()
+{
     ensure_many_plans();
     fftw_execute_dft_c2r(many_bwd_, c_many_.data(), r_many_.data());
 }
 
-R2cFft& R2cFft::for_shape(int n0, int n1, int n2) {
+R2cFft& R2cFft::for_shape(int n0, int n1, int n2)
+{
     // Thread-local map: each OpenMP thread owns its plans + scratch (no
     // buffer races). First touch of a shape pays MEASURE plan cost once.
     using OwnedFft = std::unique_ptr<R2cFft, void (*)(R2cFft*)>;
@@ -181,19 +196,18 @@ R2cFft& R2cFft::for_shape(int n0, int n1, int n2) {
 
 // ── C2cFft ──────────────────────────────────────────────────────────────────
 
-C2cFft::C2cFft(int n0, int n1, int n2)
-    : n0_(n0), n1_(n1), n2_(n2), ntot_(static_cast<long>(n0) * n1 * n2) {
+C2cFft::C2cFft(int n0, int n1, int n2) : n0_(n0), n1_(n1), n2_(n2), ntot_(static_cast<long>(n0) * n1 * n2)
+{
     if (n0 <= 0 || n1 <= 0 || n2 <= 0)
         throw std::invalid_argument("C2cFft: non-positive grid shape");
     in_.resize(static_cast<std::size_t>(ntot_));
     out_.resize(static_cast<std::size_t>(ntot_));
     std::lock_guard<std::mutex> lock(device::fft_planner_mutex());
     device::ensure_fft_threads(ntot_);
-    fwd_ =
-        fftw_plan_dft_3d(n0_, n1_, n2_, in(), out(), FFTW_FORWARD, kPlanFlags);
-    bwd_ =
-        fftw_plan_dft_3d(n0_, n1_, n2_, in(), out(), FFTW_BACKWARD, kPlanFlags);
-    if (!fwd_ || !bwd_) {
+    fwd_ = fftw_plan_dft_3d(n0_, n1_, n2_, in(), out(), FFTW_FORWARD, kPlanFlags);
+    bwd_ = fftw_plan_dft_3d(n0_, n1_, n2_, in(), out(), FFTW_BACKWARD, kPlanFlags);
+    if (!fwd_ || !bwd_)
+    {
         if (fwd_)
             fftw_destroy_plan(fwd_);
         if (bwd_)
@@ -203,7 +217,8 @@ C2cFft::C2cFft(int n0, int n1, int n2)
     }
 }
 
-C2cFft::~C2cFft() {
+C2cFft::~C2cFft()
+{
     std::lock_guard<std::mutex> lock(device::fft_planner_mutex());
     if (fwd_)
         fftw_destroy_plan(fwd_);
@@ -212,7 +227,8 @@ C2cFft::~C2cFft() {
     fwd_ = bwd_ = nullptr;
 }
 
-C2cFft& C2cFft::for_shape(int n0, int n1, int n2) {
+C2cFft& C2cFft::for_shape(int n0, int n1, int n2)
+{
     using OwnedFft = std::unique_ptr<C2cFft, void (*)(C2cFft*)>;
     thread_local std::map<ShapeKey, OwnedFft> cache;
     const ShapeKey key{n0, n1, n2};

@@ -28,16 +28,19 @@
 using namespace ATV;
 using namespace ATV::cpu::scf;
 
-namespace {
+namespace
+{
 
 /// Pin comparison: 1e-10 relative for large-magnitude entries, 1e-10
 /// absolute below magnitude 1.
-void expect_pin(double got, double want, const char* what) {
+void expect_pin(double got, double want, const char* what)
+{
     const double tol = 1e-10 * std::max(1.0, std::fabs(want));
     EXPECT_NEAR(got, want, tol) << what;
 }
 
-cpu::Frame single_atom_frame(int Z) {
+cpu::Frame single_atom_frame(int Z)
+{
     cpu::Frame f(1);
     f.span(kAtom_atomic_number)[0] = Z;
     f.span(kAtom_x)[0] = 0.0;
@@ -47,9 +50,11 @@ cpu::Frame single_atom_frame(int Z) {
     return f;
 }
 
-cpu::Frame h2_frame(double bond_ang = 0.74) {
+cpu::Frame h2_frame(double bond_ang = 0.74)
+{
     cpu::Frame f(2);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_atomic_number)[i] = 1;
         f.span(kAtom_x)[i] = 0.0;
         f.span(kAtom_y)[i] = 0.0;
@@ -63,7 +68,8 @@ cpu::Frame h2_frame(double bond_ang = 0.74) {
 /// H2/STO-3G at 0.74 Å with the dense ERI tensor, its def2-JKFIT fit and the
 /// Hcore-guess density P = 2 C_occ C_occᵀ (n_occ = 1). One Fock-level set-up,
 /// no SCF loop.
-struct H2Fit {
+struct H2Fit
+{
     cpu::Frame frame = h2_frame();
     internal::IntegralWorkspace pack{frame, BasisSet::STO3G, 0,
                                      /*compute_eri=*/true};
@@ -71,7 +77,8 @@ struct H2Fit {
     RealMatrix C; ///< Hcore-guess MO coefficients.
     RealMatrix P; ///< Hcore-guess total density.
 
-    H2Fit() {
+    H2Fit()
+    {
         internal::EigenSolver es;
         auto [eig, C_mo] = es.step(pack.Hcore, pack.S);
         C = C_mo;
@@ -82,7 +89,8 @@ struct H2Fit {
 };
 
 /// max_ij |A_ij − B_ij| over the n × n block.
-double max_abs_diff(const RealMatrix& A, const RealMatrix& B, int n) {
+double max_abs_diff(const RealMatrix& A, const RealMatrix& B, int n)
+{
     double d = 0.0;
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j)
@@ -101,7 +109,8 @@ double max_abs_diff(const RealMatrix& A, const RealMatrix& B, int n) {
 // This exercises the WHOLE aux chain — static table, g 2-center Rys
 // integrals, Cartesian→spherical g transform, and the self-normalized
 // aux c2s — against PySCF's spherical convention with no rescaling.
-TEST(DensityFitting, MetricMatchesPyscfSphericalMetricOfOxygen) {
+TEST(DensityFitting, MetricMatchesPyscfSphericalMetricOfOxygen)
+{
     cpu::Frame f = single_atom_frame(8);
     internal::IntegralWorkspace pack{f, BasisSet::STO3G};
     internal::DensityFitting df(pack.shells, pack.atoms, AuxBasis::Def2JKFIT);
@@ -120,21 +129,21 @@ TEST(DensityFitting, MetricMatchesPyscfSphericalMetricOfOxygen) {
 }
 
 // ── Whitening algebra: W·V·Wᵀ = I to 1e-12. ──────────────────────────
-TEST(DensityFitting, VInvSqrtWhitensMetricToIdentity) {
+TEST(DensityFitting, VInvSqrtWhitensMetricToIdentity)
+{
     cpu::Frame f = h2_frame();
     internal::IntegralWorkspace pack{f, BasisSet::STO3G};
     internal::DensityFitting df(pack.shells, pack.atoms, AuxBasis::Def2JKFIT);
 
     const auto& V = df.metric();
     const auto& W = df.v_inv_sqrt();
-    const RealMatrix I_test =
-        xt::linalg::dot(W, RealMatrix(xt::linalg::dot(V, xt::transpose(W))));
+    const RealMatrix I_test = xt::linalg::dot(W, RealMatrix(xt::linalg::dot(V, xt::transpose(W))));
     const int n = df.n_aux();
     for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) {
+        for (int j = 0; j < n; ++j)
+        {
             const double want = (i == j) ? 1.0 : 0.0;
-            EXPECT_NEAR(I_test(i, j), want, 1e-12)
-                << "W·V·Wᵀ deviates at (" << i << "," << j << ")";
+            EXPECT_NEAR(I_test(i, j), want, 1e-12) << "W·V·Wᵀ deviates at (" << i << "," << j << ")";
         }
 }
 
@@ -151,29 +160,30 @@ TEST(DensityFitting, VInvSqrtWhitensMetricToIdentity) {
 
 // The fitted 4-index tensor itself must reproduce the dense ERIs to
 // fit accuracy: (μν|λσ)_fit = Σ_P B_{μν,P} B_{λσ,P}.
-TEST(DensityFitting, BTensorReproducesDenseEriToFitAccuracy) {
+TEST(DensityFitting, BTensorReproducesDenseEriToFitAccuracy)
+{
     const H2Fit h2;
     const auto& B = h2.df.b_tensor();
     const int n = h2.pack.n_basis;
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j)
             for (int k = 0; k < n; ++k)
-                for (int l = 0; l < n; ++l) {
+                for (int l = 0; l < n; ++l)
+                {
                     double v = 0.0;
                     for (int p = 0; p < h2.df.n_aux(); ++p)
                         v += B(i * n + j, p) * B(k * n + l, p);
-                    EXPECT_NEAR(v, h2.pack.ERI(i, j, k, l), 2e-4)
-                        << "fitted (" << i << j << "|" << k << l << ")";
+                    EXPECT_NEAR(v, h2.pack.ERI(i, j, k, l), 2e-4) << "fitted (" << i << j << "|" << k << l << ")";
                 }
 }
 
 // Dense exact J from the stored ERI tensor (chemist notation):
 //   J_kl = Σ_ij (ij|kl) P_ji.
-TEST(DensityFitting, JFittedMatchesDenseJWithinFitError) {
+TEST(DensityFitting, JFittedMatchesDenseJWithinFitError)
+{
     const H2Fit h2;
     const std::vector<std::size_t> ax01{0, 1}, ax10{1, 0};
-    const RealMatrix J_exact =
-        xt::linalg::tensordot(h2.pack.ERI, h2.P, ax01, ax10);
+    const RealMatrix J_exact = xt::linalg::tensordot(h2.pack.ERI, h2.P, ax01, ax10);
     const RealMatrix J_fit = h2.df.j_fitted(h2.P);
     const double dj = max_abs_diff(J_fit, J_exact, h2.pack.n_basis);
     EXPECT_LT(dj, 2e-4) << "‖J_fit − J_exact‖∞ beyond the documented bound";
@@ -182,11 +192,11 @@ TEST(DensityFitting, JFittedMatchesDenseJWithinFitError) {
 
 // Dense exact K from the stored ERI tensor (chemist notation):
 //   K_il = Σ_jk (ij|kl) P_jk.
-TEST(DensityFitting, KFittedFromDensityMatchesDenseKWithinFitError) {
+TEST(DensityFitting, KFittedFromDensityMatchesDenseKWithinFitError)
+{
     const H2Fit h2;
     const std::vector<std::size_t> ax12{1, 2}, ax01{0, 1};
-    const RealMatrix K_exact =
-        xt::linalg::tensordot(h2.pack.ERI, h2.P, ax12, ax01);
+    const RealMatrix K_exact = xt::linalg::tensordot(h2.pack.ERI, h2.P, ax12, ax01);
     const RealMatrix K_fit = h2.df.k_fitted_from_density(h2.P);
     const double dk = max_abs_diff(K_fit, K_exact, h2.pack.n_basis);
     EXPECT_LT(dk, 2e-4) << "‖K_fit − K_exact‖∞ beyond the documented bound";
@@ -195,12 +205,12 @@ TEST(DensityFitting, KFittedFromDensityMatchesDenseKWithinFitError) {
 
 // Route consistency: the B half-transform on C_occ√2 must agree with
 // the density-eigendecomposition route to solver precision.
-TEST(DensityFitting, KFittedMatchesDensityRouteOnOccupiedOrbitals) {
+TEST(DensityFitting, KFittedMatchesDensityRouteOnOccupiedOrbitals)
+{
     const H2Fit h2;
     const auto& pack = h2.pack;
     const RealMatrix K_fit = h2.df.k_fitted_from_density(h2.P);
-    RealMatrix C_occ = xt::zeros<double>(
-        {std::size_t(pack.n_basis), std::size_t(pack.n_occ())});
+    RealMatrix C_occ = xt::zeros<double>({std::size_t(pack.n_basis), std::size_t(pack.n_occ())});
     for (int i = 0; i < pack.n_basis; ++i)
         for (int o = 0; o < pack.n_occ(); ++o)
             C_occ(i, o) = std::sqrt(2.0) * h2.C(i, o);
@@ -208,24 +218,21 @@ TEST(DensityFitting, KFittedMatchesDensityRouteOnOccupiedOrbitals) {
     for (int i = 0; i < pack.n_basis; ++i)
         for (int j = 0; j < pack.n_basis; ++j)
             EXPECT_NEAR(K_half(i, j), K_fit(i, j), 1e-11)
-                << "k_fitted(C_occ) vs k_fitted_from_density(P) at (" << i
-                << "," << j << ")";
+                << "k_fitted(C_occ) vs k_fitted_from_density(P) at (" << i << "," << j << ")";
 }
 
 // ── Indefinite density: the signed single-pass level-3 exchange equals the
 //    literal fitted contraction K_il = Σ_P Σ_jk B^P_ij P_jk B^P_kl (water,
 //    def2-SVP: d shells, Cartesian engine AOs). ────────────────────────
-TEST(DensityFitting,
-     KFittedFromDensityMatchesLiteralContractionOfIndefiniteDensity) {
+TEST(DensityFitting, KFittedFromDensityMatchesLiteralContractionOfIndefiniteDensity)
+{
     // A distant O adds a partial AO tile with screened water pairs.
     // The indefinite density still couples both fragments in exchange.
     cpu::Frame f(4);
     const int z[] = {8, 1, 1, 8};
-    const double xyz[][3] = {{0, 0, 0.1173},
-                             {0, 0.7572, -0.4692},
-                             {0, -0.7572, -0.4692},
-                             {12, 0, 0}};
-    for (int i = 0; i < 4; ++i) {
+    const double xyz[][3] = {{0, 0, 0.1173}, {0, 0.7572, -0.4692}, {0, -0.7572, -0.4692}, {12, 0, 0}};
+    for (int i = 0; i < 4; ++i)
+    {
         f.span(kAtom_atomic_number)[i] = z[i];
         f.span(kAtom_x)[i] = xyz[i][0];
         f.span(kAtom_y)[i] = xyz[i][1];
@@ -242,20 +249,22 @@ TEST(DensityFitting,
     const auto& B = df.b_tensor();
     RealMatrix Kref = xt::zeros<double>({std::size_t(n), std::size_t(n)});
     std::vector<double> T(static_cast<std::size_t>(n) * n);
-    for (int a = 0; a < df.n_aux(); ++a) {
+    for (int a = 0; a < df.n_aux(); ++a)
+    {
         for (int i = 0; i < n; ++i)
-            for (int k = 0; k < n; ++k) {
+            for (int k = 0; k < n; ++k)
+            {
                 double v = 0.0;
                 for (int j = 0; j < n; ++j)
                     v += B(i * n + j, a) * P(j, k);
                 T[static_cast<std::size_t>(i) * n + k] = v;
             }
         for (int i = 0; i < n; ++i)
-            for (int l = 0; l < n; ++l) {
+            for (int l = 0; l < n; ++l)
+            {
                 double v = 0.0;
                 for (int k = 0; k < n; ++k)
-                    v += T[static_cast<std::size_t>(i) * n + k]
-                         * B(k * n + l, a);
+                    v += T[static_cast<std::size_t>(i) * n + k] * B(k * n + l, a);
                 Kref(i, l) += v;
             }
     }
@@ -267,10 +276,9 @@ TEST(DensityFitting,
 
 // ── Near-singular auxiliary metric throws (two H at 1e-7 Å duplicate
 //    every auxiliary function → Cholesky pivot collapse). ─────────────
-TEST(DensityFitting, ConstructorRejectsNearSingularMetric) {
+TEST(DensityFitting, ConstructorRejectsNearSingularMetric)
+{
     cpu::Frame f = h2_frame(1e-7);
     internal::IntegralWorkspace pack{f, BasisSet::STO3G};
-    EXPECT_THROW(
-        internal::DensityFitting(pack.shells, pack.atoms, AuxBasis::Def2JKFIT),
-        std::runtime_error);
+    EXPECT_THROW(internal::DensityFitting(pack.shells, pack.atoms, AuxBasis::Def2JKFIT), std::runtime_error);
 }

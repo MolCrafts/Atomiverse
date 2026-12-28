@@ -6,11 +6,15 @@
 #include "atomiverse/cpu/scf/mp3.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
-namespace internal {
+namespace internal
+{
 class ExactJK;
 }
 
@@ -29,10 +33,8 @@ class ExactJK;
 /// @param n_frozen Lowest occupied spatial MOs frozen (0 = full correlation).
 /// @param cached_jk Optional RHF cache from this same geometry and AO basis.
 /// @return MP3 correlation pieces and total energy [Hartree].
-MP3Result mp3_energy(const internal::IntegralView& ints,
-                     const SlaterDeterminant& det, double e_scf_ha,
-                     int n_frozen = 0,
-                     const internal::ExactJK* cached_jk = nullptr);
+MP3Result mp3_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
+                     int n_frozen = 0, const internal::ExactJK* cached_jk = nullptr);
 
 } // namespace scf
 } // namespace cpu

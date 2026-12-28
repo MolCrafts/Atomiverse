@@ -24,40 +24,39 @@ using ATV::cpu::gpw::solve_poisson;
 using ATV::cpu::gpw::solve_poisson_mt;
 using ATV::cpu::gpw::UniformGrid;
 
-namespace {
+namespace
+{
 
 // Normalized Gaussian charge of width sigma centered in the box, on the grid.
 std::vector<double> gaussian_density(const UniformGrid& g, double sigma,
-                                     const std::array<double, 3>& offset = {
-                                         0, 0, 0}) {
-    const double c[3] = {g.origin[0] + 0.5 * g.L[0] + offset[0],
-                         g.origin[1] + 0.5 * g.L[1] + offset[1],
+                                     const std::array<double, 3>& offset = {0, 0, 0})
+{
+    const double c[3] = {g.origin[0] + 0.5 * g.L[0] + offset[0], g.origin[1] + 0.5 * g.L[1] + offset[1],
                          g.origin[2] + 0.5 * g.L[2] + offset[2]};
     const double s2 = sigma * sigma;
     const double norm = std::pow(2.0 * M_PI * s2, -1.5);
     std::vector<double> rho(static_cast<std::size_t>(g.npts()));
-    for (long i = 0; i < g.npts(); ++i) {
+    for (long i = 0; i < g.npts(); ++i)
+    {
         double r[3];
         g.point(i, r);
-        const double d2 = (r[0] - c[0]) * (r[0] - c[0])
-                          + (r[1] - c[1]) * (r[1] - c[1])
-                          + (r[2] - c[2]) * (r[2] - c[2]);
+        const double d2 = (r[0] - c[0]) * (r[0] - c[0]) + (r[1] - c[1]) * (r[1] - c[1]) + (r[2] - c[2]) * (r[2] - c[2]);
         rho[static_cast<std::size_t>(i)] = norm * std::exp(-d2 / (2.0 * s2));
     }
     return rho;
 }
 
-double analytic_self_energy(double sigma) {
-    return 1.0 / (2.0 * sigma * std::sqrt(M_PI));
-}
+double analytic_self_energy(double sigma) { return 1.0 / (2.0 * sigma * std::sqrt(M_PI)); }
 
 } // namespace
 
-TEST(MtPoisson, SolvePoissonMtMatchesAnalyticGaussianPotential) {
+TEST(MtPoisson, SolvePoissonMtMatchesAnalyticGaussianPotential)
+{
     const double L = 16.0, sigma = 1.0;
     const double cell[3] = {L, L, L};
     // These cutoffs give 72 and 75 points per axis.
-    for (double cutoff : {192.0, 200.0}) {
+    for (double cutoff : {192.0, 200.0})
+    {
         SCOPED_TRACE(cutoff);
         UniformGrid g = make_uniform_grid(cell, cutoff);
         const std::vector<double> rho = gaussian_density(g, sigma);
@@ -69,36 +68,35 @@ TEST(MtPoisson, SolvePoissonMtMatchesAnalyticGaussianPotential) {
         const int n = g.n[0];
         const int half = n / 2;
         double max_rel = 0.0;
-        for (int di = 2; di < n / 2; ++di) {
-            const long idx =
-                (static_cast<long>(half + di) * n + half) * n + half;
+        for (int di = 2; di < n / 2; ++di)
+        {
+            const long idx = (static_cast<long>(half + di) * n + half) * n + half;
             double point[3];
             g.point(idx, point);
-            const double r = std::hypot(point[0] - L / 2, point[1] - L / 2,
-                                        point[2] - L / 2);
+            const double r = std::hypot(point[0] - L / 2, point[1] - L / 2, point[2] - L / 2);
             if (r > 0.6 * 0.5 * L)
                 break;
             const double v_num = mt.v_r[static_cast<std::size_t>(idx)];
             const double v_ana = std::erf(r / (std::sqrt(2.0) * sigma)) / r;
-            max_rel =
-                std::max(max_rel, std::abs(v_num - v_ana) / std::abs(v_ana));
+            max_rel = std::max(max_rel, std::abs(v_num - v_ana) / std::abs(v_ana));
         }
         EXPECT_LT(max_rel, 5e-3) << "max rel potential error = " << max_rel;
 
         // Self-energy.
         const double e_ana = analytic_self_energy(sigma);
-        EXPECT_NEAR(mt.e_hartree, e_ana, 5e-3 * e_ana)
-            << "E_mt=" << mt.e_hartree << " analytic=" << e_ana;
+        EXPECT_NEAR(mt.e_hartree, e_ana, 5e-3 * e_ana) << "E_mt=" << mt.e_hartree << " analytic=" << e_ana;
     }
 }
 
-TEST(MtPoisson, SolvePoissonMtIsBoxSizeIndependentUnlikePeriodic) {
+TEST(MtPoisson, SolvePoissonMtIsBoxSizeIndependentUnlikePeriodic)
+{
     const double sigma = 1.0;
     const double e_ana = analytic_self_energy(sigma);
 
     double e_mt[2], e_per[2];
     int k = 0;
-    for (double L : {16.0, 24.0}) {
+    for (double L : {16.0, 24.0})
+    {
         const double cell[3] = {L, L, L};
         UniformGrid g = make_uniform_grid(cell, 200.0);
         const std::vector<double> rho = gaussian_density(g, sigma);
@@ -117,7 +115,8 @@ TEST(MtPoisson, SolvePoissonMtIsBoxSizeIndependentUnlikePeriodic) {
     EXPECT_GT(std::abs(e_per[0] - e_per[1]), std::abs(e_mt[0] - e_mt[1]));
 }
 
-TEST(MtPoisson, SolvePoissonMtRetainsInteractionBeyondInscribedSphere) {
+TEST(MtPoisson, SolvePoissonMtRetainsInteractionBeyondInscribedSphere)
+{
     const double cell[3] = {24, 24, 24};
     const auto g = make_uniform_grid(cell, 100);
     // Width keeps pair-density tails negligible at half-cell separations;
@@ -131,7 +130,6 @@ TEST(MtPoisson, SolvePoissonMtRetainsInteractionBeyondInscribedSphere) {
     // separation exceeds its inscribed sphere. Isolated electrostatics must
     // retain the analytic interaction between the two normalized Gaussians.
     const double distance = 2 * std::sqrt(2.0) * shift;
-    const double expected = 2 * analytic_self_energy(sigma)
-                            + std::erf(distance / (2 * sigma)) / distance;
+    const double expected = 2 * analytic_self_energy(sigma) + std::erf(distance / (2 * sigma)) / distance;
     EXPECT_NEAR(solve_poisson_mt(g, rho).e_hartree, expected, 1e-5);
 }

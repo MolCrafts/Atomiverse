@@ -4,19 +4,21 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace ATV::cpu::md {
-FixSetForce::FixSetForce(std::optional<double> fx, std::optional<double> fy,
-                         std::optional<double> fz, std::optional<int> type_id)
-    : force_{fx, fy, fz}, type_id_(type_id) {
+namespace ATV::cpu::md
+{
+FixSetForce::FixSetForce(std::optional<double> fx, std::optional<double> fy, std::optional<double> fz,
+                         std::optional<int> type_id)
+    : force_{fx, fy, fz}, type_id_(type_id)
+{
     for (auto axis : force_)
         if (axis && !std::isfinite(*axis))
-            throw std::invalid_argument(
-                "FixSetForce: supply finite forces or None");
+            throw std::invalid_argument("FixSetForce: supply finite forces or None");
     if (type_id && *type_id <= 0)
         throw std::invalid_argument("FixSetForce: supply a positive type_id");
 }
 
-void FixSetForce::build(const BuildContext& ctx) {
+void FixSetForce::build(const BuildContext& ctx)
+{
     if (ctx.runtime.mpi_size != 1 || ctx.runtime.md.respa)
         throw std::runtime_error("FixSetForce: use single-rank Verlet");
     if (!type_id_)
@@ -26,11 +28,11 @@ void FixSetForce::build(const BuildContext& ctx) {
     const auto types = ctx.frame.span(kAtom_type);
     for (int i = 0, n = owned_count(ctx); i < n; ++i)
         if (types[i] <= 0)
-            throw std::invalid_argument(
-                "FixSetForce: supply positive atoms.type_id values");
+            throw std::invalid_argument("FixSetForce: supply positive atoms.type_id values");
 }
 
-void FixSetForce::launch(const LaunchContext& ctx) {
+void FixSetForce::launch(const LaunchContext& ctx)
+{
     if (!ctx.forces_requested)
         return;
     const int n = owned_count(ctx);
@@ -40,9 +42,9 @@ void FixSetForce::launch(const LaunchContext& ctx) {
     [[maybe_unused]] const int team = device::team_for(n, 4096);
     auto apply = [&]<int Mask>(auto selected) {
         double x = 0, y = 0, z = 0;
-#pragma omp parallel for schedule(static)                                      \
-    num_threads(team) if (parallel : team > 1) reduction(+ : x, y, z)
-        for (int i = 0; i < n; ++i) {
+#pragma omp parallel for schedule(static) num_threads(team) if (parallel : team > 1) reduction(+ : x, y, z)
+        for (int i = 0; i < n; ++i)
+        {
             if (!selected(i))
                 continue;
             x += fx[i];
@@ -57,11 +59,10 @@ void FixSetForce::launch(const LaunchContext& ctx) {
         }
         original_ = {x, y, z};
     };
-    const int mask = int(force_[0].has_value())
-                     | (int(force_[1].has_value()) << 1)
-                     | (int(force_[2].has_value()) << 2);
+    const int mask = int(force_[0].has_value()) | (int(force_[1].has_value()) << 1) | (int(force_[2].has_value()) << 2);
     auto dispatch = [&](auto selected) {
-        switch (mask) {
+        switch (mask)
+        {
         case 0:
             return apply.template operator()<0>(selected);
         case 1:
@@ -80,10 +81,12 @@ void FixSetForce::launch(const LaunchContext& ctx) {
             return apply.template operator()<7>(selected);
         }
     };
-    if (type_id_) {
+    if (type_id_)
+    {
         const int* types = ctx.frame.span(kAtom_type);
         dispatch([types, id = *type_id_](int i) { return types[i] == id; });
-    } else
+    }
+    else
         dispatch([](int) { return true; });
 }
 } // namespace ATV::cpu::md

@@ -12,10 +12,13 @@
 #include "atomiverse/cuda/component/potential.cuh"
 #include "atomiverse/cuda/device/compat/thrust/device_vector.h"
 
-namespace ATV::cuda::md {
+namespace ATV::cuda::md
+{
 
-namespace internal {
-struct SpringOrigin {
+namespace internal
+{
+struct SpringOrigin
+{
     std::int64_t tag;
     double r[3];
     bool selected;
@@ -27,21 +30,22 @@ struct SpringOrigin {
 /// Selection and origins persist across continued Verlet runs. Each spring
 /// contributes K |d|² / 2 to potential energy and no virial, where d is the
 /// displacement projected onto the requested Cartesian axes.
-class FixSpringSelf final : public cuda::Potential {
+class FixSpringSelf final : public cuda::Potential
+{
   public:
     /// @brief Define the springs for one live trajectory.
     /// @param K Positive stiffness [run energy / length²].
     /// @param direction Cartesian axes (xyz, xy, xz, yz, x, y or z).
     /// @param type_id Initial Frame atom type, or all atoms if omitted.
-    FixSpringSelf(double K, std::string direction = "xyz",
-                  std::optional<int> type_id = std::nullopt);
+    FixSpringSelf(double K, std::string direction = "xyz", std::optional<int> type_id = std::nullopt);
 
     /// @brief Identify the component.
     /// @return Diagnostic name.
     std::string name() const override { return "fix_spring_self"; }
     /// @brief Schedule after physical forces.
     /// @return Verlet post-force binding.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, 100)};
     }
     /// @brief Report whether spring evaluation supports CUDA graph capture.
@@ -53,17 +57,13 @@ class FixSpringSelf final : public cuda::Potential {
     /// @brief Report which Frame changes the live spring can handle.
     /// @param changes Flags describing the changed inputs.
     /// @return True for all flags. Identity changes require valid atom tags.
-    bool supports_input_changes(
-        [[maybe_unused]] InputChange changes) const override {
-        return true;
-    }
+    bool supports_input_changes([[maybe_unused]] InputChange changes) const override { return true; }
     /// @brief Remap rows by tag on identity changes, preserving the initial
     /// selection and unwrapped origins. Other changes need no remapping.
     /// @param changes Flags describing the changed inputs.
     /// @param ctx Updated Frame and runtime.
     /// @return Nothing.
-    void invalidate_inputs(InputChange changes,
-                           const BuildContext& ctx) override;
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
     /// @brief Publish the latest spring energy to last_energy() at run retrieval.
     /// @param ctx Frame and runtime at retrieval.
     /// @return Nothing.

@@ -1,6 +1,7 @@
 #pragma once
 
-namespace ATV::path::internal {
+namespace ATV::path::internal
+{
 
 #ifdef __CUDACC__
 #define ATV_ARC_HD __host__ __device__
@@ -10,15 +11,14 @@ namespace ATV::path::internal {
 
 // Preserve small contributions through cancellation in the tangent dot
 // product and through differences of adjacent arc coordinates.
-struct CompensatedSum {
+struct CompensatedSum
+{
     double high, low;
-    ATV_ARC_HD void operator+=(double value) {
-        *this = *this + CompensatedSum{value, 0};
-    }
-    ATV_ARC_HD CompensatedSum operator+(CompensatedSum other) const {
+    ATV_ARC_HD void operator+=(double value) { *this = *this + CompensatedSum{value, 0}; }
+    ATV_ARC_HD CompensatedSum operator+(CompensatedSum other) const
+    {
         double s = high + other.high, b = s - high;
-        double error =
-            ((high - (s - b)) + (other.high - b)) + (low + other.low);
+        double error = ((high - (s - b)) + (other.high - b)) + (low + other.low);
         double h = s + error;
         return {h, error - (h - s)};
     }

@@ -33,32 +33,32 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// @brief Quadratic mock force field F(R) = -K.(R - R0) [eV/Angstrom].
 ///        Atom-major flatten: coordinate index = 3*atom + axis.
-std::function<cpu::scf::GradientResult(cpu::Frame&)>
-mock_forces(xt::xtensor<double, 2> K, std::vector<double> r0) {
-    return [K = std::move(K),
-            r0 = std::move(r0)](cpu::Frame& f) -> cpu::scf::GradientResult {
+std::function<cpu::scf::GradientResult(cpu::Frame&)> mock_forces(xt::xtensor<double, 2> K, std::vector<double> r0)
+{
+    return [K = std::move(K), r0 = std::move(r0)](cpu::Frame& f) -> cpu::scf::GradientResult {
         const int natm = f.nlocal();
         const int n3 = 3 * natm;
         auto x = f.span(kAtom_x);
         auto y = f.span(kAtom_y);
         auto z = f.span(kAtom_z);
         std::vector<double> R(static_cast<std::size_t>(n3));
-        for (int a = 0; a < natm; ++a) {
+        for (int a = 0; a < natm; ++a)
+        {
             R[static_cast<std::size_t>(3 * a + 0)] = static_cast<double>(x[a]);
             R[static_cast<std::size_t>(3 * a + 1)] = static_cast<double>(y[a]);
             R[static_cast<std::size_t>(3 * a + 2)] = static_cast<double>(z[a]);
         }
         xt::xtensor<double, 2> forces = xt::zeros<double>({natm, 3});
-        for (int row = 0; row < n3; ++row) {
+        for (int row = 0; row < n3; ++row)
+        {
             double frow = 0.0;
             for (int col = 0; col < n3; ++col)
-                frow += -K(row, col)
-                        * (R[static_cast<std::size_t>(col)]
-                           - r0[static_cast<std::size_t>(col)]);
+                frow += -K(row, col) * (R[static_cast<std::size_t>(col)] - r0[static_cast<std::size_t>(col)]);
             forces(row / 3, row % 3) = frow;
         }
         cpu::scf::GradientResult g;
@@ -69,17 +69,16 @@ mock_forces(xt::xtensor<double, 2> K, std::vector<double> r0) {
 }
 
 /// @brief Build an all-H frame at reference geometry r0 (Angstrom, atom-major).
-cpu::Frame make_frame(const std::vector<double>& r0) {
+cpu::Frame make_frame(const std::vector<double>& r0)
+{
     const int natm = static_cast<int>(r0.size() / 3);
     cpu::Frame f(natm);
-    for (int a = 0; a < natm; ++a) {
+    for (int a = 0; a < natm; ++a)
+    {
         f.span(kAtom_atomic_number)[a] = 1;
-        f.span(kAtom_x)[a] =
-            static_cast<StorageReal>(r0[static_cast<std::size_t>(3 * a + 0)]);
-        f.span(kAtom_y)[a] =
-            static_cast<StorageReal>(r0[static_cast<std::size_t>(3 * a + 1)]);
-        f.span(kAtom_z)[a] =
-            static_cast<StorageReal>(r0[static_cast<std::size_t>(3 * a + 2)]);
+        f.span(kAtom_x)[a] = static_cast<StorageReal>(r0[static_cast<std::size_t>(3 * a + 0)]);
+        f.span(kAtom_y)[a] = static_cast<StorageReal>(r0[static_cast<std::size_t>(3 * a + 1)]);
+        f.span(kAtom_z)[a] = static_cast<StorageReal>(r0[static_cast<std::size_t>(3 * a + 2)]);
     }
     f.box = cpu::Box::cubic(20.0);
     return f;
@@ -87,30 +86,28 @@ cpu::Frame make_frame(const std::vector<double>& r0) {
 
 // Happy path + ordering: asymmetric 6x6 K with distinct diagonals -> the
 // template returns 1/2 (K + K^T) with atom-major (col = 3A+d) index layout.
-TEST(NuclearHessian, CentralDifferenceNuclearHessianRejectsNonfiniteForces) {
+TEST(NuclearHessian, CentralDifferenceNuclearHessianRejectsNonfiniteForces)
+{
     auto frame = make_frame({0., 0., 0.});
     xt::xtensor<double, 2> K = xt::zeros<double>({3, 3});
     K(0, 0) = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_THROW(cpu::scf::central_difference_nuclear_hessian(
-                     frame, mock_forces(K, {0., 0., 0.})),
-                 std::runtime_error);
+    EXPECT_THROW(cpu::scf::central_difference_nuclear_hessian(frame, mock_forces(K, {0., 0., 0.})), std::runtime_error);
 }
 
-TEST(NuclearHessian,
-     CentralDifferenceNuclearHessianPreservesGeometryOnFailure) {
+TEST(NuclearHessian, CentralDifferenceNuclearHessianPreservesGeometryOnFailure)
+{
     auto frame = make_frame({1., 2., 3.});
     auto fail = [](cpu::Frame& displaced) -> cpu::scf::GradientResult {
         displaced.span(kAtom_y)[0] = 0;
         throw std::runtime_error("failed gradient");
     };
-    EXPECT_THROW(cpu::scf::central_difference_nuclear_hessian(frame, fail),
-                 std::runtime_error);
+    EXPECT_THROW(cpu::scf::central_difference_nuclear_hessian(frame, fail), std::runtime_error);
     EXPECT_EQ(frame.span(kAtom_x)[0], 1.);
     EXPECT_EQ(frame.span(kAtom_y)[0], 2.);
 }
 
-TEST(NuclearHessian,
-     CentralDifferenceNuclearHessianRecoversSymmetrizedQuadraticStiffness) {
+TEST(NuclearHessian, CentralDifferenceNuclearHessianRecoversSymmetrizedQuadraticStiffness)
+{
     // Exactly-representable reference geometry (Angstrom), atom-major.
     const std::vector<double> r0 = {0.0, 0.5,   1.25,  // atom 0 (x,y,z)
                                     2.0, -0.75, 0.25}; // atom 1 (x,y,z)
@@ -132,20 +129,19 @@ TEST(NuclearHessian,
     K(1, 0) = -1.0; // symmetric part 0.0
 
     cpu::Frame frame = make_frame(r0);
-    cpu::vib::HessianResult H =
-        cpu::scf::central_difference_nuclear_hessian(frame, mock_forces(K, r0));
+    cpu::vib::HessianResult H = cpu::scf::central_difference_nuclear_hessian(frame, mock_forces(K, r0));
 
     EXPECT_EQ(H.n_atoms, 2);
     ASSERT_EQ(H.hessian.shape()[0], 6u);
     ASSERT_EQ(H.hessian.shape()[1], 6u);
     for (int i = 0; i < 6; ++i)
         for (int j = 0; j < 6; ++j)
-            EXPECT_NEAR(H.hessian(i, j), 0.5 * (K(i, j) + K(j, i)), 1e-8)
-                << "mismatch at (" << i << "," << j << ")";
+            EXPECT_NEAR(H.hessian(i, j), 0.5 * (K(i, j) + K(j, i)), 1e-8) << "mismatch at (" << i << "," << j << ")";
 }
 
 // Edge: geometry is restored to the reference r0 exactly at exit.
-TEST(NuclearHessian, CentralDifferenceNuclearHessianRestoresReferenceGeometry) {
+TEST(NuclearHessian, CentralDifferenceNuclearHessianRestoresReferenceGeometry)
+{
     const std::vector<double> r0 = {0.0, 0.5, 1.25, 2.0, -0.75, 0.25};
     xt::xtensor<double, 2> K = xt::zeros<double>({6, 6});
     for (int i = 0; i < 6; ++i)
@@ -157,20 +153,18 @@ TEST(NuclearHessian, CentralDifferenceNuclearHessianRestoresReferenceGeometry) {
     auto x = frame.span(kAtom_x);
     auto y = frame.span(kAtom_y);
     auto z = frame.span(kAtom_z);
-    for (int a = 0; a < 2; ++a) {
-        EXPECT_DOUBLE_EQ(static_cast<double>(x[a]),
-                         r0[static_cast<std::size_t>(3 * a + 0)]);
-        EXPECT_DOUBLE_EQ(static_cast<double>(y[a]),
-                         r0[static_cast<std::size_t>(3 * a + 1)]);
-        EXPECT_DOUBLE_EQ(static_cast<double>(z[a]),
-                         r0[static_cast<std::size_t>(3 * a + 2)]);
+    for (int a = 0; a < 2; ++a)
+    {
+        EXPECT_DOUBLE_EQ(static_cast<double>(x[a]), r0[static_cast<std::size_t>(3 * a + 0)]);
+        EXPECT_DOUBLE_EQ(static_cast<double>(y[a]), r0[static_cast<std::size_t>(3 * a + 1)]);
+        EXPECT_DOUBLE_EQ(static_cast<double>(z[a]), r0[static_cast<std::size_t>(3 * a + 2)]);
     }
 }
 
 // Edge: single atom (3x3) with a symmetric K -> 1/2 (K + K^T) == K
 // (symmetrization is idempotent on symmetric input).
-TEST(NuclearHessian,
-     CentralDifferenceNuclearHessianReturnsSymmetricStiffnessForSingleAtom) {
+TEST(NuclearHessian, CentralDifferenceNuclearHessianReturnsSymmetricStiffnessForSingleAtom)
+{
     const std::vector<double> r0 = {0.0, 0.0, 0.0};
     xt::xtensor<double, 2> K = xt::zeros<double>({3, 3});
     K(0, 0) = 11.0;
@@ -181,8 +175,7 @@ TEST(NuclearHessian,
     K(1, 2) = K(2, 1) = 5.0;
 
     cpu::Frame frame = make_frame(r0);
-    cpu::vib::HessianResult H =
-        cpu::scf::central_difference_nuclear_hessian(frame, mock_forces(K, r0));
+    cpu::vib::HessianResult H = cpu::scf::central_difference_nuclear_hessian(frame, mock_forces(K, r0));
 
     EXPECT_EQ(H.n_atoms, 1);
     ASSERT_EQ(H.hessian.shape()[0], 3u);

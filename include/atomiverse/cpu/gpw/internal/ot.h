@@ -28,19 +28,23 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
+namespace internal
+{
 
 using cpu::linalg::RealMatrix;
 
 /// @brief OT parameterization `C(x) = C0 cos(U) + x sinc(U)`.
-RealMatrix ot_parameterize(const RealMatrix& C0, const RealMatrix& x,
-                           const RealMatrix& S);
+RealMatrix ot_parameterize(const RealMatrix& C0, const RealMatrix& x, const RealMatrix& S);
 
 /// @brief FULL_KINETIC OT preconditioner `M = T + S` (geometry-fixed).
-class OtPrecond {
+class OtPrecond
+{
   public:
     OtPrecond(const RealMatrix& T, const RealMatrix& S);
     RealMatrix apply(const RealMatrix& g) const;
@@ -56,14 +60,14 @@ class OtPrecond {
 /// generalized eigenvalue sits at `max(1.5(ε_min−ε_HOMO), energy_gap)`. Dense
 /// SPD inverse via eigendecomposition. Default `energy_gap = 0.08` Ha. Built
 /// once per OUTER_SCF period.
-class OtPrecondSingleInverse {
+class OtPrecondSingleInverse
+{
   public:
     /// @param H KS matrix [nb×nb] [Ha]
     /// @param S Overlap [nb×nb]
     /// @param C Occupied coeffs [nb×no], `Cᵀ S C = I`
     /// @param energy_gap Minimum virtual shift [Ha]
-    OtPrecondSingleInverse(const RealMatrix& H, const RealMatrix& S,
-                           const RealMatrix& C, double energy_gap = 0.08);
+    OtPrecondSingleInverse(const RealMatrix& H, const RealMatrix& S, const RealMatrix& C, double energy_gap = 0.08);
 
     RealMatrix apply(const RealMatrix& g) const;
 
@@ -74,15 +78,15 @@ class OtPrecondSingleInverse {
 /// @brief Lowest generalized eigenvectors of \(HC = SC\varepsilon\).
 /// @param H KS matrix [Ha]. @param S Overlap. @param n_occ Occupied columns.
 /// @return S-orthonormal occupied orbitals, one per column.
-RealMatrix occupied_eigenvectors(const RealMatrix& H, const RealMatrix& S,
-                                 int n_occ);
+RealMatrix occupied_eigenvectors(const RealMatrix& H, const RealMatrix& S, int n_occ);
 
 /// @brief OT orbital DIIS with a descent check on S-tangent variables.
 ///
 /// History stores `(x_i, e_i)` with `e = −stepsize · P⁻¹ g`. New point
 /// `x ← Σ c_i (x_i + e_i)`; if the step is not a descent direction under
 /// SAFE_DIIS, fall back to steepest descent `x_cur + e_cur`.
-class OtOrbitalDiis {
+class OtOrbitalDiis
+{
   public:
     /// @param depth DIIS history length (default 7)
     /// @param stepsize Fixed OT step (default 0.15)
@@ -95,8 +99,7 @@ class OtOrbitalDiis {
     /// @param g Current OT gradient [nb×no]
     /// @param precond_g Preconditioned gradient `P⁻¹ g` (not yet scaled)
     /// @return Updated OT variables [nb×no]
-    RealMatrix step(const RealMatrix& x, const RealMatrix& g,
-                    const RealMatrix& precond_g);
+    RealMatrix step(const RealMatrix& x, const RealMatrix& g, const RealMatrix& precond_g);
 
     /// @brief DIIS search direction for Armijo (re-anchored product path).
     ///
@@ -122,33 +125,29 @@ class OtOrbitalDiis {
 
 // ── Complex (Bloch / multi-k) OT ───────────────────────────────────────────
 
-linalg::CplxMatrix ot_parameterize_k(const linalg::CplxMatrix& C0,
-                                     const linalg::CplxMatrix& x,
+linalg::CplxMatrix ot_parameterize_k(const linalg::CplxMatrix& C0, const linalg::CplxMatrix& x,
                                      const linalg::CplxMatrix& S);
 
-class OtPrecondSingleInverseK {
+class OtPrecondSingleInverseK
+{
   public:
-    OtPrecondSingleInverseK(const linalg::CplxMatrix& H,
-                            const linalg::CplxMatrix& S,
-                            const linalg::CplxMatrix& C);
+    OtPrecondSingleInverseK(const linalg::CplxMatrix& H, const linalg::CplxMatrix& S, const linalg::CplxMatrix& C);
     linalg::CplxMatrix apply(const linalg::CplxMatrix& g) const;
 
   private:
     linalg::CplxMatrix m_inv_;
 };
 
-struct OtFixedResultK {
+struct OtFixedResultK
+{
     linalg::CplxMatrix C;
     double band_energy = 0.0;
     int iters = 0;
     bool converged = false;
 };
 
-OtFixedResultK ot_minimize_fixed_k(const linalg::CplxMatrix& H,
-                                   const linalg::CplxMatrix& S,
-                                   const linalg::CplxMatrix& T,
-                                   const linalg::CplxMatrix& C0, double tol,
-                                   int max_iter);
+OtFixedResultK ot_minimize_fixed_k(const linalg::CplxMatrix& H, const linalg::CplxMatrix& S,
+                                   const linalg::CplxMatrix& T, const linalg::CplxMatrix& C0, double tol, int max_iter);
 
 } // namespace internal
 } // namespace gpw

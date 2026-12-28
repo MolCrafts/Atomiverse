@@ -3,9 +3,11 @@
 #include "atomiverse/cpu/potentials/improper.h"
 #include "atomiverse/potentials/class2/coefficients.h"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 /// @brief Class2 improper with per-type physical coefficients.
-class ImproperClass2 final : public Improper {
+class ImproperClass2 final : public Improper
+{
   public:
     /// @brief Construct the evaluator from topology-type coefficients.
     /// @param rows Coefficients in run units keyed by original topology type ID.

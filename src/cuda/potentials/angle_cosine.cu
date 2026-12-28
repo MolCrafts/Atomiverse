@@ -19,16 +19,19 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
-struct AngleCosine::State {
+struct AngleCosine::State
+{
     force_t* d_K = nullptr;
     int n_types = 0;
 };
 
-AngleCosine::AngleCosine(std::vector<double> K)
-    : K_(std::move(K)), state_(std::make_unique<State>()) {
+AngleCosine::AngleCosine(std::vector<double> K) : K_(std::move(K)), state_(std::make_unique<State>())
+{
     if (K_.empty())
         throw std::invalid_argument("AngleCosine: K must be non-empty");
     for (double k : K_)
@@ -40,16 +43,16 @@ AngleCosine::~AngleCosine() = default;
 AngleCosine::AngleCosine(AngleCosine&&) noexcept = default;
 AngleCosine& AngleCosine::operator=(AngleCosine&&) noexcept = default;
 
-namespace {
+namespace
+{
 
 __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void cosine_angle_k(
-    const pos_t* __restrict__ x, const pos_t* __restrict__ y,
-    const pos_t* __restrict__ z, fixed_t* __restrict__ fx,
-    fixed_t* __restrict__ fy, fixed_t* __restrict__ fz, ForceFault* fault,
-    EnergyTerm energy, acc_t* __restrict__ stress, const int* __restrict__ ai,
-    const int* __restrict__ aj, const int* __restrict__ ak,
-    const int* __restrict__ at, const force_t* __restrict__ K,
-    cuda::Box box_arg, int n_angles, const int* __restrict__ live) {
+    const pos_t* __restrict__ x, const pos_t* __restrict__ y, const pos_t* __restrict__ z, fixed_t* __restrict__ fx,
+    fixed_t* __restrict__ fy, fixed_t* __restrict__ fz, ForceFault* fault, EnergyTerm energy,
+    acc_t* __restrict__ stress, const int* __restrict__ ai, const int* __restrict__ aj, const int* __restrict__ ak,
+    const int* __restrict__ at, const force_t* __restrict__ K, cuda::Box box_arg, int n_angles,
+    const int* __restrict__ live)
+{
     const auto box = box_arg.current().as<force_t>();
     const int idx = blockIdx.x * blockDim.x + threadIdx.x;
 
@@ -58,7 +61,8 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void cosine_angle_k(
     acc_t my_v[6] = {};
     DeferredForceAdds<9> adds;
 
-    if (idx < n_angles && idx < *live) {
+    if (idx < n_angles && idx < *live)
+    {
         const int i = ai[idx], j = aj[idx], k = ak[idx];
         // delx1 = x[i1] - x[i2], delx2 = x[i3] - x[i2] (i2 = centre).
         force_t d1[3] = {x[i] - x[j], y[i] - y[j], z[i] - z[j]};
@@ -66,8 +70,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void cosine_angle_k(
         box.min_image(d1[0], d1[1], d1[2]);
         box.min_image(d2[0], d2[1], d2[2]);
 
-        const AngleCosineTerm<force_t> term =
-            angle_cosine_term<force_t>(K[at[idx]], d1, d2);
+        const AngleCosineTerm<force_t> term = angle_cosine_term<force_t>(K[at[idx]], d1, d2);
         v = acc_t(term.energy);
 
         adds.add(0, fx, i, term.f1[0], fault);
@@ -89,20 +92,20 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void cosine_angle_k(
         my_v[5] = acc_t(d1[1] * term.f1[2] + d2[1] * term.f3[2]);
     }
 
-    ::cuda::std::array<acc_t, 7> my_vals = {v,       my_v[0], my_v[1], my_v[2],
-                                            my_v[3], my_v[4], my_v[5]};
+    ::cuda::std::array<acc_t, 7> my_vals = {v, my_v[0], my_v[1], my_v[2], my_v[3], my_v[4], my_v[5]};
     // Null energy/stress: the step has no eflag/vflag. The pointers are
     // uniform, so skipping the collective is safe.
-    if (energy || stress != nullptr) {
-        using Reduce =
-            cub::BlockReduce<::cuda::std::array<acc_t, 7>, kDefaultBlock>;
+    if (energy || stress != nullptr)
+    {
+        using Reduce = cub::BlockReduce<::cuda::std::array<acc_t, 7>, kDefaultBlock>;
         __shared__ typename Reduce::TempStorage reduction;
-        const auto out =
-            Reduce(reduction).Reduce(my_vals, SumComponents<acc_t, 7>{});
-        if (threadIdx.x == 0) {
+        const auto out = Reduce(reduction).Reduce(my_vals, SumComponents<acc_t, 7>{});
+        if (threadIdx.x == 0)
+        {
             if (energy)
                 energy.add(out[0]);
-            if (stress != nullptr) {
+            if (stress != nullptr)
+            {
 #pragma unroll
                 for (int c = 0; c < 6; ++c)
                     atomicAdd(&stress[c], out[c + 1]);
@@ -114,7 +117,8 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void cosine_angle_k(
 
 } // anonymous namespace
 
-void AngleCosine::build(const BuildContext& ctx) {
+void AngleCosine::build(const BuildContext& ctx)
+{
     const int nt = static_cast<int>(K_.size());
     state_->n_types = nt;
 
@@ -122,26 +126,24 @@ void AngleCosine::build(const BuildContext& ctx) {
     // default `supports_input_changes` rejects identity edits, so the angle
     // list cannot change under a built component.
     const int na = ctx.frame.n_angles();
-    if (na > 0) {
+    if (na > 0)
+    {
         std::vector<int> types(static_cast<std::size_t>(na));
-        ATV_CUDA_CHECK(cudaMemcpy(types.data(), ctx.frame.angles.type,
-                                  types.size() * sizeof(int),
-                                  cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(
+            cudaMemcpy(types.data(), ctx.frame.angles.type, types.size() * sizeof(int), cudaMemcpyDeviceToHost));
         for (int t : types)
             if (t < 0 || t >= nt)
-                throw std::invalid_argument(
-                    "AngleCosine: angle type " + std::to_string(t)
-                    + " outside the K table of " + std::to_string(nt));
+                throw std::invalid_argument("AngleCosine: angle type " + std::to_string(t) +
+                                            " outside the K table of " + std::to_string(nt));
     }
 
     const std::vector<force_t> K_dev(K_.begin(), K_.end());
-    ATV_CUDA_CHECK(
-        ATV::cuda::device_malloc(&state_->d_K, nt * sizeof(force_t)));
-    ATV_CUDA_CHECK(cudaMemcpy(state_->d_K, K_dev.data(), nt * sizeof(force_t),
-                              cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state_->d_K, nt * sizeof(force_t)));
+    ATV_CUDA_CHECK(cudaMemcpy(state_->d_K, K_dev.data(), nt * sizeof(force_t), cudaMemcpyHostToDevice));
 }
 
-void AngleCosine::compute(const LaunchContext& ctx) {
+void AngleCosine::compute(const LaunchContext& ctx)
+{
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& f = ctx.frame;
     const int na = f.n_angles();
@@ -150,15 +152,14 @@ void AngleCosine::compute(const LaunchContext& ctx) {
     const int block = kDefaultBlock;
     const int grid = grid_size(na);
     cosine_angle_k<<<grid, block, 0, stream>>>(
-        f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.fx, f.atoms.fy, f.atoms.fz,
-        f.force_fault,
+        f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.fx, f.atoms.fy, f.atoms.fz, f.force_fault,
         energy_term(f.scalars, EnergyKind::Angle, ctx.energy_requested),
-        ctx.stress_requested ? &f.scalars->stress[0] : nullptr, f.angles.atomi,
-        f.angles.atomj, f.angles.atomk, f.angles.type, state_->d_K,
-        ctx.runtime.host_box, na, f.angles.n_angles);
+        ctx.stress_requested ? &f.scalars->stress[0] : nullptr, f.angles.atomi, f.angles.atomj, f.angles.atomk,
+        f.angles.type, state_->d_K, ctx.runtime.host_box, na, f.angles.n_angles);
 }
 
-void AngleCosine::destroy(const DestroyContext& /*ctx*/) {
+void AngleCosine::destroy(const DestroyContext& /*ctx*/)
+{
     if (state_->d_K)
         cudaFree(state_->d_K);
     *state_ = {};

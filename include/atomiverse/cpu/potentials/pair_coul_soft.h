@@ -24,31 +24,31 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Soft-core Coulomb pair Potential (CPU).
 ///
 /// Construct with (cutoff, σ_C); optional soft-core α and p (defaults 0.5, 1).
 /// Mutate public `lambda` ∈ [0,1] between Evaluate/MD runs for one-leg FEP.
-class PairCoulSoft : public Pair {
+class PairCoulSoft : public Pair
+{
   public:
     /// @brief Alchemical coupling (dimensionless). Default 1 = hard cut Coulomb.
     double lambda = 1.0;
 
     /// @brief Invalidate the initial force when the coupling changes.
     /// @return The bit representation of the dimensionless coupling.
-    std::uint64_t force_revision() const override {
-        return std::bit_cast<std::uint64_t>(lambda);
-    }
+    std::uint64_t force_revision() const override { return std::bit_cast<std::uint64_t>(lambda); }
 
     /// @param cutoff  Interaction cutoff on raw r [Å].
     /// @param sigma_c Soft-core length parameter [Å] (> 0).
     /// @param alpha   Soft-core strength (dimensionless, default 0.5).
     /// @param p       Soft-core λ power (dimensionless, default 1).
     /// @throws std::invalid_argument if any length/α/p is non-positive.
-    PairCoulSoft(double cutoff, double sigma_c, double alpha = 0.5,
-                 double p = 1.0);
+    PairCoulSoft(double cutoff, double sigma_c, double alpha = 0.5, double p = 1.0);
 
     /// @brief The softened Coulomb kernel reads the NEIGHBOUR charge, and a
     /// neighbour is a ghost across every cut.
@@ -61,9 +61,7 @@ class PairCoulSoft : public Pair {
     static constexpr std::array kGhosts = {
         GhostField::read_stable(kAtom_charge, "PairCoulSoft"),
     };
-    std::span<const GhostField> declare_ghosts() const override {
-        return kGhosts;
-    }
+    std::span<const GhostField> declare_ghosts() const override { return kGhosts; }
 
     std::string name() const override { return "coul/soft"; }
 

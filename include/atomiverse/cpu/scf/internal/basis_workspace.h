@@ -12,11 +12,15 @@
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
-namespace internal {
+namespace internal
+{
 struct EcpCenter;
 }
 
@@ -27,7 +31,8 @@ struct EcpCenter;
 /// nuclear repulsion, and electron counting exclude them, while
 /// `basis_z[i]` keeps the true elemental Z for ShellList table lookup
 /// so their basis functions still enter the AO space.
-struct AtomList {
+struct AtomList
+{
     std::vector<native::Atom> atoms;
     /// @brief True elemental Z for each atom (parallel to `atoms`). Used
     ///        only for basis-table lookup; retains the original element
@@ -36,8 +41,7 @@ struct AtomList {
     int n_electrons = 0;
 
     /// Apply a resolved ECP family to real atoms, retaining elemental basis Z.
-    std::vector<internal::EcpCenter> apply_ecp(std::string_view family,
-                                               bool x2c = false);
+    std::vector<internal::EcpCenter> apply_ecp(std::string_view family, bool x2c = false);
 
     AtomList() = default;
     /// @brief Build from Frame geometry.
@@ -47,15 +51,14 @@ struct AtomList {
     ///                    Z → 0 for nuclear/electron terms). Empty = none.
     /// @throws std::out_of_range when a ghost index is outside
     ///         `[0, nlocal)`.
-    AtomList(const Frame& frame, int charge = 0,
-             const std::vector<int>& ghost_atoms = {});
+    AtomList(const Frame& frame, int charge = 0, const std::vector<int>& ghost_atoms = {});
 };
 
 /// @brief Private: shells + owned coefficient storage for one basis.
-struct ShellList {
+struct ShellList
+{
     std::vector<native::Shell> shells;
-    std::vector<int>
-        atom_of; ///< Per-AO ownership, separate from kernel descriptors.
+    std::vector<int> atom_of; ///< Per-AO ownership, separate from kernel descriptors.
     std::vector<std::vector<double>> shell_storage;
     int n_basis = 0;
     BasisSet basis = BasisSet::STO3G;
@@ -66,8 +69,7 @@ struct ShellList {
     /// @param atoms Atom list (Bohr positions + Z / basis_z).
     /// @param basis Orbital basis identifier.
     /// @param normalize_sto3g Use unit-norm STO-3G contractions.
-    ShellList(const AtomList& atoms, BasisSet basis,
-              bool normalize_sto3g = false);
+    ShellList(const AtomList& atoms, BasisSet basis, bool normalize_sto3g = false);
 
     /// @brief Auxiliary (density-fitting) shell list — same table→shell
     ///        conversion as the orbital path, but allows l up to kMaxL
@@ -80,12 +82,14 @@ struct ShellList {
 
     ShellList(const ShellList& o) { copy_from(o); }
     ShellList(ShellList&& o) noexcept { move_from(std::move(o)); }
-    ShellList& operator=(const ShellList& o) {
+    ShellList& operator=(const ShellList& o)
+    {
         if (this != &o)
             copy_from(o);
         return *this;
     }
-    ShellList& operator=(ShellList&& o) noexcept {
+    ShellList& operator=(ShellList&& o) noexcept
+    {
         if (this != &o)
             move_from(std::move(o));
         return *this;

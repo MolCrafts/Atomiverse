@@ -11,24 +11,25 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/potentials/internal/pim.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 using potentials::internal::pim_damping;
 
-PimInducedDipole::PimInducedDipole(double cutoff_,
-                                   std::vector<double> alpha_by_type_,
-                                   double thole_a_, double pol_tol_,
+PimInducedDipole::PimInducedDipole(double cutoff_, std::vector<double> alpha_by_type_, double thole_a_, double pol_tol_,
                                    int pol_max_iter_)
-    : cutoff(cutoff_), thole_a(thole_a_), pol_tol(pol_tol_),
-      pol_max_iter(pol_max_iter_), alpha_by_type(std::move(alpha_by_type_)) {
+    : cutoff(cutoff_), thole_a(thole_a_), pol_tol(pol_tol_), pol_max_iter(pol_max_iter_),
+      alpha_by_type(std::move(alpha_by_type_))
+{
     potentials::internal::validate_pim(*this);
 }
 
-void PimInducedDipole::build(const BuildContext& ctx) {
+void PimInducedDipole::build(const BuildContext& ctx)
+{
     potentials::internal::validate_pim(*this);
     // Match Frame::grow's initial allocation for small, growing systems.
-    const auto capacity =
-        static_cast<std::size_t>(std::max(64, ctx.frame.capacity()));
+    const auto capacity = static_cast<std::size_t>(std::max(64, ctx.frame.capacity()));
     alpha_.resize(capacity);
     inv_root_.resize(capacity);
     e_perm_.resize(3 * capacity);
@@ -36,10 +37,12 @@ void PimInducedDipole::build(const BuildContext& ctx) {
     last_mu_.reserve(3 * capacity);
 }
 
-void PimInducedDipole::launch(const LaunchContext& ctx) {
+void PimInducedDipole::launch(const LaunchContext& ctx)
+{
     auto& f = ctx.frame;
     const int n = f.nlocal();
-    if (n <= 0) {
+    if (n <= 0)
+    {
         e_pol_ = 0;
         last_mu_.clear();
         mu_guess.clear();
@@ -63,15 +66,16 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
                                  "Frame beyond the SCC workspace");
     const double a3 = thole_a * thole_a * thole_a;
     bool any_pol = false;
-    for (int i = 0; i < n; ++i) {
-        const auto site = potentials::internal::pim_site(
-            type[i], alpha_by_type.data(), alpha_by_type.size());
+    for (int i = 0; i < n; ++i)
+    {
+        const auto site = potentials::internal::pim_site(type[i], alpha_by_type.data(), alpha_by_type.size());
         alpha_[i] = site.alpha;
         inv_root_[i] = site.inv_root;
         any_pol |= site.alpha > 0;
     }
 
-    if (!any_pol) {
+    if (!any_pol)
+    {
         e_pol_ = 0;
         last_mu_.assign(3 * count, 0.0);
         mu_guess.clear();
@@ -86,11 +90,13 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
     // Permanent field E^perm [e/Å²] (Gaussian electrostatics, damped).
     std::fill_n(e_perm_.begin(), 3 * count, 0.0);
 #pragma omp parallel for schedule(static)
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         if (alpha_[i] == 0)
             continue;
         double* field = e_perm_.data() + 3 * i;
-        for (int j = 0; j < n; ++j) {
+        for (int j = 0; j < n; ++j)
+        {
             if (i == j)
                 continue;
             double dx = x[i] - x[j];
@@ -101,8 +107,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
             if (r2 >= rc2 || !(r2 > 0.0))
                 continue;
             const double r = std::sqrt(r2);
-            const auto d =
-                pim_damping(r, a3 * inv_root_[i] * inv_root_[j], tt_b);
+            const auto d = pim_damping(r, a3 * inv_root_[i] * inv_root_[j], tt_b);
             const double fac = d.l3 * d.f3 * charge[j] / (r2 * r);
             field[0] += fac * dx;
             field[1] += fac * dy;
@@ -112,9 +117,12 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
 
     // SCC: μ = α (E^perm + T·μ) — warm-started from mu_guess when supplied
     // (extended-Lagrangian / predictor owners), cold from μ = 0 otherwise.
-    if (mu_guess.size() == 3 * count) {
+    if (mu_guess.size() == 3 * count)
+    {
         last_mu_ = mu_guess;
-    } else {
+    }
+    else
+    {
         last_mu_.assign(3 * count, 0.0);
     }
     mu_guess.clear();
@@ -122,17 +130,20 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
 
     int it = 0;
     bool ok = false;
-    for (; it < pol_max_iter; ++it) {
+    for (; it < pol_max_iter; ++it)
+    {
         std::copy_n(e_perm_.begin(), 3 * count, next_mu_.begin());
 
         // Accumulate the field in the next dipole buffer, then scale by α.
 #pragma omp parallel for schedule(static)
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             const double ai = alpha_[i];
             if (!(ai > 0.0))
                 continue;
             double* next = next_mu_.data() + 3 * i;
-            for (int j = 0; j < n; ++j) {
+            for (int j = 0; j < n; ++j)
+            {
                 if (i == j)
                     continue;
                 const double aj = alpha_[j];
@@ -148,8 +159,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
                 const double r = std::sqrt(r2);
                 const double r3 = r2 * r;
                 const double r5 = r3 * r2;
-                const auto d =
-                    pim_damping(r, a3 * inv_root_[i] * inv_root_[j], tt_b);
+                const auto d = pim_damping(r, a3 * inv_root_[i] * inv_root_[j], tt_b);
                 const double f3 = d.l3 * d.f3 / r3;
                 const double f5 = d.l5 * d.f5 / r5;
                 const double* muj = last_mu_.data() + 3 * j;
@@ -161,23 +171,26 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
         }
 
         double dmax = 0.0;
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             const double ai = alpha_[i];
-            for (int c = 0; c < 3; ++c) {
+            for (int c = 0; c < 3; ++c)
+            {
                 const auto idx = static_cast<std::size_t>(3 * i + c);
                 next_mu_[idx] *= ai;
                 const double delta = std::abs(next_mu_[idx] - last_mu_[idx]);
-                if (!std::isfinite(delta)) {
+                if (!std::isfinite(delta))
+                {
                     last_pol_iters_ = it + 1;
                     last_pol_converged_ = false;
-                    throw std::runtime_error(
-                        "PimInducedDipole: nonfinite SCC update");
+                    throw std::runtime_error("PimInducedDipole: nonfinite SCC update");
                 }
                 dmax = std::max(dmax, delta);
             }
         }
         last_mu_.swap(next_mu_);
-        if (dmax < pol_tol) {
+        if (dmax < pol_tol)
+        {
             ok = true;
             ++it;
             break;
@@ -186,15 +199,13 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
     last_pol_iters_ = it;
     last_pol_converged_ = ok;
     if (!ok)
-        throw std::runtime_error(
-            "PimInducedDipole: induced-dipole SCC did not converge");
+        throw std::runtime_error("PimInducedDipole: induced-dipole SCC did not converge");
 
     // E_pol = −½ Σ μ · E^perm  [eV]
     double e = 0.0;
-    for (std::size_t i = 0; i < 3 * count; i += 3) {
-        e -= 0.5
-             * (last_mu_[i] * e_perm_[i] + last_mu_[i + 1] * e_perm_[i + 1]
-                + last_mu_[i + 2] * e_perm_[i + 2]);
+    for (std::size_t i = 0; i < 3 * count; i += 3)
+    {
+        e -= 0.5 * (last_mu_[i] * e_perm_[i] + last_mu_[i + 1] * e_perm_[i + 1] + last_mu_[i + 2] * e_perm_[i + 2]);
     }
     e_pol_ = k * e;
     f.meta.get(kEnergy) += e_pol_;
@@ -215,14 +226,15 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
     // Berendsen, NPH) read this trace, so PIM under NPT barostats on the full
     // polarization pressure.
     double v_xx = 0, v_yy = 0, v_zz = 0, v_xy = 0, v_xz = 0, v_yz = 0;
-#pragma omp parallel for schedule(static)                                      \
-    reduction(+ : v_xx, v_yy, v_zz, v_xy, v_xz, v_yz)
-    for (int i = 0; i < n; ++i) {
+#pragma omp parallel for schedule(static) reduction(+ : v_xx, v_yy, v_zz, v_xy, v_xz, v_yz)
+    for (int i = 0; i < n; ++i)
+    {
         const double qi = charge[i];
         const double* mui = last_mu_.data() + 3 * i;
         double fix = 0, fiy = 0, fiz = 0;
 
-        for (int j = 0; j < n; ++j) {
+        for (int j = 0; j < n; ++j)
+        {
             if (i == j)
                 continue;
             const double qj = charge[j];
@@ -238,15 +250,11 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
             if (r2 >= rc2 || !(r2 > 0.0))
                 continue;
             const double r = std::sqrt(r2);
-            const auto d =
-                pim_damping(r, a3 * inv_root_[i] * inv_root_[j], tt_b);
+            const auto d = pim_damping(r, a3 * inv_root_[i] * inv_root_[j], tt_b);
             const double u = mui[0] * dx + mui[1] * dy + mui[2] * dz;
             const double v = muj[0] * dx + muj[1] * dy + muj[2] * dz;
-            const double dot =
-                mui[0] * muj[0] + mui[1] * muj[1] + mui[2] * muj[2];
-            const auto [radial, ci, cj] =
-                potentials::internal::pim_force_coefficients(d, r, r2, qi, qj,
-                                                             u, v, dot);
+            const double dot = mui[0] * muj[0] + mui[1] * muj[1] + mui[2] * muj[2];
+            const auto [radial, ci, cj] = potentials::internal::pim_force_coefficients(d, r, r2, qi, qj, u, v, dot);
             const double fpx = ci * mui[0] + cj * muj[0] + radial * dx;
             const double fpy = ci * mui[1] + cj * muj[1] + radial * dy;
             const double fpz = ci * mui[2] + cj * muj[2] + radial * dz;
@@ -266,7 +274,8 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
         }
 
         // Convert Gaussian force (e²/Å²) → eV/Å
-        if (ctx.forces_requested) {
+        if (ctx.forces_requested)
+        {
             fx[i] += k * fix;
             fy[i] += k * fiy;
             fz[i] += k * fiz;
@@ -274,7 +283,8 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
     }
 
     // Convert Gaussian virial (e²/Å) → eV, publish to the shared stress meta.
-    if (ctx.stress_requested) {
+    if (ctx.stress_requested)
+    {
         f.meta.get(kStress)[0] += k * v_xx;
         f.meta.get(kStress)[1] += k * v_yy;
         f.meta.get(kStress)[2] += k * v_zz;

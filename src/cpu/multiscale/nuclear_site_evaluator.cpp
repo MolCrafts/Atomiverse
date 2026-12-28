@@ -11,27 +11,30 @@
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 
-void NuclearSiteEvaluator::set_site_self_energy(bool enabled) {
+void NuclearSiteEvaluator::set_site_self_energy(bool enabled)
+{
     if (enabled)
-        throw std::invalid_argument(
-            "NuclearSiteEvaluator only computes cross interactions");
+        throw std::invalid_argument("NuclearSiteEvaluator only computes cross interactions");
 }
 
-std::vector<EmbeddingSite>&
-NuclearSiteEvaluator::embedding_sites(std::size_t capacity) {
+std::vector<EmbeddingSite>& NuclearSiteEvaluator::embedding_sites(std::size_t capacity)
+{
     sites_.reserve(capacity);
     forces_.reserve(capacity);
     return sites_;
 }
 
-void NuclearSiteEvaluator::prepare(const BuildContext& ctx) {
+void NuclearSiteEvaluator::prepare(const BuildContext& ctx)
+{
     threads_ = omp_get_max_threads();
     partial_.resize(threads_ * ctx.frame.nlocal());
 }
 
-void NuclearSiteEvaluator::evaluate(const LaunchContext& ctx) {
+void NuclearSiteEvaluator::evaluate(const LaunchContext& ctx)
+{
     auto& f = ctx.frame;
     const auto x = f.span(kAtom_x);
     const auto y = f.span(kAtom_y);
@@ -42,9 +45,9 @@ void NuclearSiteEvaluator::evaluate(const LaunchContext& ctx) {
     using Batch = xsimd::batch<double>;
     constexpr auto width = Batch::size;
     const auto batches = (sites_.size() + width - 1) / width;
-    const int workers =
-        std::min<std::size_t>(threads_, std::max<std::size_t>(1, batches));
-    if (forces) {
+    const int workers = std::min<std::size_t>(threads_, std::max<std::size_t>(1, batches));
+    if (forces)
+    {
         forces_.resize(sites_.size());
         std::fill_n(partial_.begin(), workers * n, EmbeddingForce{});
     }
@@ -52,14 +55,15 @@ void NuclearSiteEvaluator::evaluate(const LaunchContext& ctx) {
     double energy = 0;
     bool invalid = false;
     // Each worker owns complete sites and a private slice of nuclear forces.
-#pragma omp parallel for schedule(static)                                      \
-    num_threads(workers) if (workers > 1) reduction(+ : energy)                \
+#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1) reduction(+ : energy)                  \
     reduction(|| : invalid)
-    for (std::size_t b = 0; b < batches; ++b) {
+    for (std::size_t b = 0; b < batches; ++b)
+    {
         const auto first = b * width;
         const auto count = std::min(width, sites_.size() - first);
         double sx[width], sy[width], sz[width], q[width];
-        for (std::size_t lane = 0; lane < width; ++lane) {
+        for (std::size_t lane = 0; lane < width; ++lane)
+        {
             // Pad with a real position so distance checks remain valid.
             const auto& site = sites_[first + (lane < count ? lane : 0)];
             sx[lane] = site.x;
@@ -73,18 +77,20 @@ void NuclearSiteEvaluator::evaluate(const LaunchContext& ctx) {
         const auto charge = Batch::load_unaligned(q);
         auto* local = partial_.data() + omp_get_thread_num() * n;
         Batch sum(0.), rx(0.), ry(0.), rz(0.);
-        for (int i = 0; i < n; ++i) {
-            const auto dx = Batch(x[i]) - X, dy = Batch(y[i]) - Y,
-                       dz = Batch(z[i]) - Z;
+        for (int i = 0; i < n; ++i)
+        {
+            const auto dx = Batch(x[i]) - X, dy = Batch(y[i]) - Y, dz = Batch(z[i]) - Z;
             const auto r2 = dx * dx + dy * dy + dz * dz;
-            if (!xsimd::all((r2 > Batch(0.)) & xsimd::isfinite(r2))) {
+            if (!xsimd::all((r2 > Batch(0.)) & xsimd::isfinite(r2)))
+            {
                 invalid = true;
                 continue;
             }
             const auto inv = Batch(1.) / xsimd::sqrt(r2);
             const auto pair = charge * Batch(species[i]) * inv;
             sum += pair;
-            if (forces) {
+            if (forces)
+            {
                 const auto scale = pair * inv * inv;
                 const auto ax = scale * dx, ay = scale * dy, az = scale * dz;
                 local[i].fx += xsimd::reduce_add(ax);
@@ -96,7 +102,8 @@ void NuclearSiteEvaluator::evaluate(const LaunchContext& ctx) {
             }
         }
         energy += xsimd::reduce_add(sum);
-        if (forces) {
+        if (forces)
+        {
             rx.store_unaligned(sx);
             ry.store_unaligned(sy);
             rz.store_unaligned(sz);
@@ -105,9 +112,8 @@ void NuclearSiteEvaluator::evaluate(const LaunchContext& ctx) {
         }
     }
     if (invalid || !std::isfinite(energy))
-        throw std::invalid_argument(
-            "NuclearSiteEvaluator requires finite charges and positive finite "
-            "nuclear-site distances");
+        throw std::invalid_argument("NuclearSiteEvaluator requires finite charges and positive finite "
+                                    "nuclear-site distances");
     f.meta.get(kEnergy) = energy;
     if (!forces)
         return;
@@ -115,7 +121,8 @@ void NuclearSiteEvaluator::evaluate(const LaunchContext& ctx) {
     auto fy = f.span(kAtom_fy);
     auto fz = f.span(kAtom_fz);
     for (int t = 0; t < workers; ++t)
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             const auto& a = partial_[t * n + i];
             fx[i] += a.fx;
             fy[i] += a.fy;

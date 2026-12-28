@@ -105,9 +105,12 @@
 #include "atomiverse/cuda/dynamics/kinetic_energy.cuh"
 #include "atomiverse/cuda/record/thermo.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV
+{
+namespace cuda
+{
+namespace md
+{
 
 /// @brief CUDA MD preset — a `cuda::Driver<md::Phase>` with the MD phase
 ///        sequence and the 11-method categorical setter API that mirrors
@@ -118,11 +121,13 @@ namespace md {
 /// `add()` / `on(phase).add()` escape hatch).
 ///
 /// @see cuda::minimizer::Minimize for the energy minimizer preset
-class MD : public cuda::Driver<ATV::md::Phase> {
+class MD : public cuda::Driver<ATV::md::Phase>
+{
   public:
     /// @brief Construct MD driver, binding the phase-agnostic Zero* and
     ///        KineticEnergy infrastructure components to `md::Phase`.
-    MD() {
+    MD()
+    {
         on(ATV::md::Phase::pre_force).add(ZeroForces{}, -1000);
         on(ATV::md::Phase::pre_force).add(ZeroScalars{}, -999);
         on(ATV::md::Phase::end_of_step).add(KineticEnergy{}, -100);
@@ -156,16 +161,15 @@ class MD : public cuda::Driver<ATV::md::Phase> {
     /// @param frame Host-resident system state; transferred H2D, advanced
     ///        on the device, retrieved D2H, updated in place.
     /// @param n_steps Step budget [dimensionless step count].
-    BigInt run(cpu::Frame& frame, BigInt n_steps) {
-        if (live_ && frame_ptr_ == &frame
-            && this->units_.style == units::Style::lj
-            && units::reduced_reference(frame)
-                   != this->backend_->context().units.reference())
-            throw std::invalid_argument(
-                "units: LJ reference changed during a continued run");
+    BigInt run(cpu::Frame& frame, BigInt n_steps)
+    {
+        if (live_ && frame_ptr_ == &frame && this->units_.style == units::Style::lj &&
+            units::reduced_reference(frame) != this->backend_->context().units.reference())
+            throw std::invalid_argument("units: LJ reference changed during a continued run");
         if (n_steps < 0)
             throw std::invalid_argument("MD step budget must be nonnegative");
-        if (live_ && frame_ptr_ != &frame) {
+        if (live_ && frame_ptr_ != &frame)
+        {
             // The previous successful chunk already wrote back. Retrieving
             // again here could overwrite caller edits made since that return.
             live_ = false;
@@ -173,14 +177,18 @@ class MD : public cuda::Driver<ATV::md::Phase> {
             this->backend_->shutdown();
             this->built_plugins_.clear();
         }
-        try {
-            if (!live_) {
+        try
+        {
+            if (!live_)
+            {
                 setup_only_ = n_steps == 0;
                 setup_pass(frame);
                 frame_ptr_ = &frame;
                 step_counter_ = 0;
                 live_ = true;
-            } else {
+            }
+            else
+            {
                 this->flush_new_mounts_(&frame);
                 this->backend_->refresh_inputs(frame);
             }
@@ -193,7 +201,8 @@ class MD : public cuda::Driver<ATV::md::Phase> {
             this->backend_->set_report_step(step_counter_ + n_steps - 1);
             BigInt iterations = 0;
             bool early = false;
-            for (BigInt s = 0; s < n_steps; ++s) {
+            for (BigInt s = 0; s < n_steps; ++s)
+            {
                 this->mutable_outer_status().reset();
                 step_once(step_counter_);
                 ++step_counter_;
@@ -202,7 +211,8 @@ class MD : public cuda::Driver<ATV::md::Phase> {
                 // steps only burns GPU time. retrieve() reports it.
                 if (this->backend_->fault_observed())
                     break;
-                if (this->poll_criteria_(s) != Verdict::Continue) {
+                if (this->poll_criteria_(s) != Verdict::Continue)
+                {
                     early = s + 1 < n_steps;
                     break;
                 }
@@ -221,13 +231,20 @@ class MD : public cuda::Driver<ATV::md::Phase> {
             (void)frame.span(kAtom_image);
             (void)frame.span(kAtom_tag);
             return iterations;
-        } catch (...) {
-            if (this->backend_) {
+        }
+        catch (...)
+        {
+            if (this->backend_)
+            {
                 this->backend_->mark_inputs_dirty();
-                if (!live_) {
-                    try {
+                if (!live_)
+                {
+                    try
+                    {
                         this->backend_->shutdown();
-                    } catch (...) {
+                    }
+                    catch (...)
+                    {
                     }
                     this->built_plugins_.clear();
                 }
@@ -240,11 +257,16 @@ class MD : public cuda::Driver<ATV::md::Phase> {
         }
     }
 
-    ~MD() {
-        if (this->backend_) {
-            try {
+    ~MD()
+    {
+        if (this->backend_)
+        {
+            try
+            {
                 this->backend_->shutdown();
-            } catch (...) {
+            }
+            catch (...)
+            {
             }
         }
     }
@@ -257,36 +279,36 @@ class MD : public cuda::Driver<ATV::md::Phase> {
     /// @brief Configure the bond force evaluator. Bound at
     ///        `md::Phase::force @ 0`.
     template <typename B>
-    MD& set_bond(B&& b) {
-        set_singular_at_(std::forward<B>(b), bond_set_, "set_bond",
-                         ATV::md::Phase::force, 0);
+    MD& set_bond(B&& b)
+    {
+        set_singular_at_(std::forward<B>(b), bond_set_, "set_bond", ATV::md::Phase::force, 0);
         return *this;
     }
 
     /// @brief Configure the angle force evaluator. Bound at
     ///        `md::Phase::force @ 0`.
     template <typename A>
-    MD& set_angle(A&& a) {
-        set_singular_at_(std::forward<A>(a), angle_set_, "set_angle",
-                         ATV::md::Phase::force, 0);
+    MD& set_angle(A&& a)
+    {
+        set_singular_at_(std::forward<A>(a), angle_set_, "set_angle", ATV::md::Phase::force, 0);
         return *this;
     }
 
     /// @brief Configure the dihedral force evaluator. Bound at
     ///        `md::Phase::force @ 0`.
     template <typename D>
-    MD& set_dihedral(D&& d) {
-        set_singular_at_(std::forward<D>(d), dihedral_set_, "set_dihedral",
-                         ATV::md::Phase::force, 0);
+    MD& set_dihedral(D&& d)
+    {
+        set_singular_at_(std::forward<D>(d), dihedral_set_, "set_dihedral", ATV::md::Phase::force, 0);
         return *this;
     }
 
     /// @brief Configure the time integrator. Bound via the integrator's own
     ///        `default_bindings()`.
     template <typename I>
-    MD& set_integrator(I&& integ) {
-        set_singular_default_(std::forward<I>(integ), integrator_set_,
-                              "set_integrator");
+    MD& set_integrator(I&& integ)
+    {
+        set_singular_default_(std::forward<I>(integ), integrator_set_, "set_integrator");
         return *this;
     }
 
@@ -295,16 +317,18 @@ class MD : public cuda::Driver<ATV::md::Phase> {
     ///        `NoseHooverNH` so it can set the temperature-ramp span.
     /// @param integ Integrator; must outlive this driver.
     template <typename I>
-    MD& set_integrator_ref(I& integ) {
-        this->mount_singular_(integrator_set_, integ.name(), "set_integrator",
-                              &integ, [&] { this->bind_defaults_ref(integ); });
+    MD& set_integrator_ref(I& integ)
+    {
+        this->mount_singular_(integrator_set_, integ.name(), "set_integrator", &integ,
+                              [&] { this->bind_defaults_ref(integ); });
         return *this;
     }
 
     /// @brief Add a thermostat. Plural: each call appends; insertion order
     /// preserved.
     template <typename T>
-    MD& set_thermostat(T&& t) {
+    MD& set_thermostat(T&& t)
+    {
         this->bind_defaults(std::forward<T>(t));
         return *this;
     }
@@ -313,7 +337,8 @@ class MD : public cuda::Driver<ATV::md::Phase> {
     /// The Python CUDA driver keeps the Langevin and calls
     /// `set_run_span` before a continued cool.
     template <typename T>
-    MD& set_thermostat_ref(T& t) {
+    MD& set_thermostat_ref(T& t)
+    {
         this->bind_defaults_ref(t);
         return *this;
     }
@@ -322,7 +347,8 @@ class MD : public cuda::Driver<ATV::md::Phase> {
     /// the virial every step; `KineticEnergy` writes the kinetic stress every
     /// step regardless.
     template <typename Bs>
-    MD& set_barostat(Bs&& b) {
+    MD& set_barostat(Bs&& b)
+    {
         this->bind_defaults(std::forward<Bs>(b));
         return *this;
     }
@@ -335,14 +361,14 @@ class MD : public cuda::Driver<ATV::md::Phase> {
     ///        of each run only.
     /// @param keywords column keywords; empty selects the default
     ///        `step temp pe ke etotal`.
-    MD& set_thermo(int every, std::vector<std::string> keywords = {}) {
-        if (thermo_every_) {
+    MD& set_thermo(int every, std::vector<std::string> keywords = {})
+    {
+        if (thermo_every_)
+        {
             if (*thermo_every_ == every && thermo_keywords_ == keywords)
                 return *this;
-            throw std::invalid_argument(
-                "set_thermo already configured with cadence "
-                + std::to_string(*thermo_every_)
-                + "; rejected a re-call with a different cadence or style");
+            throw std::invalid_argument("set_thermo already configured with cadence " + std::to_string(*thermo_every_) +
+                                        "; rejected a re-call with a different cadence or style");
         }
         cuda::Thermo thermo{every, keywords}; // validates the keywords
         thermo_every_ = every;
@@ -357,10 +383,10 @@ class MD : public cuda::Driver<ATV::md::Phase> {
     ///        `cpu::md::MD::set_respa`.
     /// @param schedule Levels, loop counts and term levels; checked here.
     /// @return `*this`.
-    MD& set_respa(ATV::md::Respa schedule) {
+    MD& set_respa(ATV::md::Respa schedule)
+    {
         if (live_)
-            throw std::logic_error(
-                "run_style respa must be chosen before the first run()");
+            throw std::logic_error("run_style respa must be chosen before the first run()");
         schedule.check();
         respa_.emplace(std::move(schedule));
         return *this;
@@ -370,13 +396,15 @@ class MD : public cuda::Driver<ATV::md::Phase> {
     const ATV::md::Respa* respa() const { return respa_ ? &*respa_ : nullptr; }
 
   protected:
-    void publish_schedule_(cuda::Context& context) override {
+    void publish_schedule_(cuda::Context& context) override
+    {
         context.md.setup_only = setup_only_;
         context.md.respa = respa_ ? &*respa_ : nullptr;
     }
 
     /// @brief Integrator + force plugin (`provides_force()`, including Langevin).
-    void validate_components() const override {
+    void validate_components() const override
+    {
         this->require_integrator();
         this->require_force();
     }
@@ -394,15 +422,14 @@ class MD : public cuda::Driver<ATV::md::Phase> {
     ///
     /// **No default handler.** A time budget is not a policy — MD stops when the steps
     /// run out, and anything else the user wants is a `Criterion` they attach.
-    void install_defaults() override {
+    void install_defaults() override
+    {
         const auto s = this->scan_pending_infra_();
 
         // Energy and virial are evaluated per step on demand (each component's
         // `demand()`); no build-time gating.
 
-        this->throw_if_missing_neighbor_list_(
-            s, "cuda::md::MD",
-            "Add `sim.set_neighbor(cuda::NeighborList{cutoff})`.");
+        this->throw_if_missing_neighbor_list_(s, "cuda::md::MD", "Add `sim.set_neighbor(cuda::NeighborList{cutoff})`.");
 
         negotiate_timestep_();
     }
@@ -416,12 +443,12 @@ class MD : public cuda::Driver<ATV::md::Phase> {
     /// different clocks throw naming both; a consumer that requires a dt
     /// throws when nothing provides one; an unusable dt (not finite, <= 0) is
     /// refused before the first push.
-    void prepare_clocks_(const units::UnitSystem& prepared) override {
-        negotiate_timestep_(&prepared);
-    }
+    void prepare_clocks_(const units::UnitSystem& prepared) override { negotiate_timestep_(&prepared); }
 
-    void negotiate_timestep_(const units::UnitSystem* prepared = nullptr) {
-        struct PublishedDt {
+    void negotiate_timestep_(const units::UnitSystem* prepared = nullptr)
+    {
+        struct PublishedDt
+        {
             std::string owner;
             double dt_fs;
         };
@@ -433,20 +460,17 @@ class MD : public cuda::Driver<ATV::md::Phase> {
                 return;
             published.push_back({c.name(), p->timestep()});
         });
-        for (std::size_t i = 1; i < published.size(); ++i) {
+        for (std::size_t i = 1; i < published.size(); ++i)
+        {
             const double a = published[0].dt_fs;
             const double b = published[i].dt_fs;
             const double diff = std::fabs(a - b);
             const double scale = std::max(std::fabs(a), std::fabs(b));
-            const bool disagree =
-                std::isfinite(diff) ? diff > 1e-12 * scale : !(a == b);
+            const bool disagree = std::isfinite(diff) ? diff > 1e-12 * scale : !(a == b);
             if (disagree)
-                throw std::runtime_error(
-                    "MD::build(): conflicting MD timesteps — integrator '"
-                    + published[0].owner + "' publishes " + std::to_string(a)
-                    + " fs, integrator '" + published[i].owner + "' publishes "
-                    + std::to_string(b)
-                    + " fs; exactly one clock may own the run");
+                throw std::runtime_error("MD::build(): conflicting MD timesteps — integrator '" + published[0].owner +
+                                         "' publishes " + std::to_string(a) + " fs, integrator '" + published[i].owner +
+                                         "' publishes " + std::to_string(b) + " fs; exactly one clock may own the run");
         }
         std::vector<std::pair<cuda::TimestepConsumer*, std::string>> consumers;
         std::unordered_set<const cuda::TimestepConsumer*> seen_consumers;
@@ -457,38 +481,33 @@ class MD : public cuda::Driver<ATV::md::Phase> {
         });
         if (consumers.empty())
             return;
-        if (!published.empty()
-            && (!(published[0].dt_fs > 0.0)
-                || !std::isfinite(published[0].dt_fs)))
-            throw std::runtime_error("MD::build(): integrator '"
-                                     + published[0].owner
-                                     + "' publishes an unusable timestep "
-                                     + std::to_string(published[0].dt_fs)
-                                     + " fs (must be finite and > 0)");
-        for (auto& [consumer, owner] : consumers) {
-            if (published.empty()) {
+        if (!published.empty() && (!(published[0].dt_fs > 0.0) || !std::isfinite(published[0].dt_fs)))
+            throw std::runtime_error("MD::build(): integrator '" + published[0].owner +
+                                     "' publishes an unusable timestep " + std::to_string(published[0].dt_fs) +
+                                     " fs (must be finite and > 0)");
+        for (auto& [consumer, owner] : consumers)
+        {
+            if (published.empty())
+            {
                 if (consumer->timestep_required())
-                    throw std::runtime_error(
-                        "MD::build(): '" + owner
-                        + "' requires the nuclear timestep, but no registered "
-                          "component implements TimestepProvider");
+                    throw std::runtime_error("MD::build(): '" + owner +
+                                             "' requires the nuclear timestep, but no registered "
+                                             "component implements TimestepProvider");
                 continue;
             }
             const auto& clock = prepared ? *prepared : this->units_;
-            if (!prepared && clock.style == units::Style::lj
-                && consumer->timestep_in_femtoseconds())
+            if (!prepared && clock.style == units::Style::lj && consumer->timestep_in_femtoseconds())
                 continue;
-            if (consumer->timestep_in_femtoseconds()
-                && clock.style == units::Style::lj)
+            if (consumer->timestep_in_femtoseconds() && clock.style == units::Style::lj)
                 (void)clock.physical();
-            consumer->set_timestep(
-                consumer->timestep_in_femtoseconds()
-                    ? clock.time_from_femtoseconds.inverse(published[0].dt_fs)
-                    : published[0].dt_fs);
+            consumer->set_timestep(consumer->timestep_in_femtoseconds()
+                                       ? clock.time_from_femtoseconds.inverse(published[0].dt_fs)
+                                       : published[0].dt_fs);
         }
     }
 
-    void clear_singular_on_unfix_(std::string_view name_or_id) override {
+    void clear_singular_on_unfix_(std::string_view name_or_id) override
+    {
         auto clear_slot = [&](std::optional<std::string>& slot) {
             if (slot && *slot == name_or_id)
                 slot.reset();
@@ -505,23 +524,20 @@ class MD : public cuda::Driver<ATV::md::Phase> {
     /// components without `default_bindings()` (NeighborList) or where
     /// the categorical API pins a specific slot.
     template <typename C>
-    void set_singular_at_(C&& comp, std::optional<std::string>& slot,
-                          const char* setter_name, ATV::md::Phase phase,
-                          int order) {
+    void set_singular_at_(C&& comp, std::optional<std::string>& slot, const char* setter_name, ATV::md::Phase phase,
+                          int order)
+    {
         const std::string n = comp.name();
-        this->mount_singular_(slot, n, setter_name, nullptr, [&] {
-            this->on(phase).add(std::forward<C>(comp), order);
-        });
+        this->mount_singular_(slot, n, setter_name, nullptr,
+                              [&] { this->on(phase).add(std::forward<C>(comp), order); });
     }
 
     /// @brief Singular setter using the component's `default_bindings()`.
     template <typename C>
-    void set_singular_default_(C&& comp, std::optional<std::string>& slot,
-                               const char* setter_name) {
+    void set_singular_default_(C&& comp, std::optional<std::string>& slot, const char* setter_name)
+    {
         const std::string n = comp.name();
-        this->mount_singular_(slot, n, setter_name, nullptr, [&] {
-            this->bind_defaults(std::forward<C>(comp));
-        });
+        this->mount_singular_(slot, n, setter_name, nullptr, [&] { this->bind_defaults(std::forward<C>(comp)); });
     }
 
   private:

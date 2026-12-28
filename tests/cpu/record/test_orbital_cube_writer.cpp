@@ -21,54 +21,53 @@ using namespace ATV;
 
 namespace cube_test = atv_test::record;
 
-namespace {
+namespace
+{
 
-std::string fresh_tmp(const std::string& stem) {
-    const auto path = std::filesystem::temp_directory_path()
-                      / (stem + std::to_string(::getpid()) + ".cube");
+std::string fresh_tmp(const std::string& stem)
+{
+    const auto path = std::filesystem::temp_directory_path() / (stem + std::to_string(::getpid()) + ".cube");
     std::filesystem::remove(path);
     return path.string();
 }
 
 } // namespace
 
-TEST(OrbitalCubeWriter, ConstructorRejectsNullHandle) {
+TEST(OrbitalCubeWriter, ConstructorRejectsNullHandle)
+{
     cpu::scf::MeanFieldOutputs empty{};
-    EXPECT_THROW(
-        cpu::recorder::OrbitalCubeWriter(empty, "/tmp/x.cube", 0,
-                                         cpu::recorder::OrbitalSpin::Alpha),
-        std::invalid_argument);
+    EXPECT_THROW(cpu::recorder::OrbitalCubeWriter(empty, "/tmp/x.cube", 0, cpu::recorder::OrbitalSpin::Alpha),
+                 std::invalid_argument);
 }
 
 // The coefficient of MO 1 is negative. The largest lobe is written positive, so
 // viewers that draw only the positive isosurface show it.
-TEST(OrbitalCubeWriter, LaunchWritesOrbitalWithPositiveLargestLobe) {
+TEST(OrbitalCubeWriter, LaunchWritesOrbitalWithPositiveLargestLobe)
+{
     const cube_test::TwoGaussians gaussians;
-    for (int mo : {0, 1}) {
+    for (int mo : {0, 1})
+    {
         SCOPED_TRACE(mo);
         const auto path = fresh_tmp("atv_mo_");
-        cpu::recorder::OrbitalCubeWriter writer{
-            gaussians.outputs(), path, mo, cpu::recorder::OrbitalSpin::Alpha,
-            /*padding=*/3.0,
-            /*spacing=*/0.25};
+        cpu::recorder::OrbitalCubeWriter writer{gaussians.outputs(), path, mo, cpu::recorder::OrbitalSpin::Alpha,
+                                                /*padding=*/3.0,
+                                                /*spacing=*/0.25};
         cube_test::drive_output(writer, 1, false);
         cube_test::expect_samples(cube_test::parse_cube(path),
-                                  [&](double x, double y, double z) {
-                                      return gaussians.value(mo, x, y, z);
-                                  });
+                                  [&](double x, double y, double z) { return gaussians.value(mo, x, y, z); });
         std::filesystem::remove(path);
     }
 }
 
 // Budget exhausted at stride 2 over 3 iterations: 0 and 2 only.
-TEST(OrbitalCubeWriter, LaunchWritesOnStrideOnly) {
+TEST(OrbitalCubeWriter, LaunchWritesOnStrideOnly)
+{
     const cube_test::TwoGaussians gaussians;
     const auto path = fresh_tmp("atv_mo_steps_");
-    cpu::recorder::OrbitalCubeWriter writer{
-        gaussians.outputs(), path, 0, cpu::recorder::OrbitalSpin::Alpha,
-        /*padding=*/1.0,
-        /*spacing=*/0.5,
-        /*stride=*/2};
+    cpu::recorder::OrbitalCubeWriter writer{gaussians.outputs(), path, 0, cpu::recorder::OrbitalSpin::Alpha,
+                                            /*padding=*/1.0,
+                                            /*spacing=*/0.5,
+                                            /*stride=*/2};
     cube_test::drive_output(writer, 3, /*early_stop=*/false);
     EXPECT_EQ(writer.n_writes(), 2);
     EXPECT_EQ(writer.last_step_written(), 2);

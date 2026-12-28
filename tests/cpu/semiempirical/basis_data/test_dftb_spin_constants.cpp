@@ -10,11 +10,13 @@
 
 using namespace ATV::cpu::semiempirical;
 
-namespace {
+namespace
+{
 
-const basis_data::DftbSpinConstant*
-find_spin(const std::vector<basis_data::DftbSpinConstant>& table, int z) {
-    for (const auto& row : table) {
+const basis_data::DftbSpinConstant* find_spin(const std::vector<basis_data::DftbSpinConstant>& table, int z)
+{
+    for (const auto& row : table)
+    {
         if (row.z == z)
             return &row;
     }
@@ -23,7 +25,8 @@ find_spin(const std::vector<basis_data::DftbSpinConstant>& table, int z) {
 
 } // namespace
 
-TEST(DftbSpinConstants, PbeTableMatchesPublishedOxygenAndHydrogenRows) {
+TEST(DftbSpinConstants, PbeTableMatchesPublishedOxygenAndHydrogenRows)
+{
     const auto* o = find_spin(basis_data::kDftbSpinConstantsPbeHa, 8);
     ASSERT_NE(o, nullptr);
     EXPECT_EQ(o->n_shell, 2);
@@ -38,7 +41,8 @@ TEST(DftbSpinConstants, PbeTableMatchesPublishedOxygenAndHydrogenRows) {
     EXPECT_EQ(h->w_ha[0][0], -0.072);
 }
 
-TEST(DftbSpinConstants, LdaTableMatchesPublishedHydrogenRow) {
+TEST(DftbSpinConstants, LdaTableMatchesPublishedHydrogenRow)
+{
     const auto* h = find_spin(basis_data::kDftbSpinConstantsLdaHa, 1);
     ASSERT_NE(h, nullptr);
     EXPECT_EQ(h->n_shell, 1);

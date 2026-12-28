@@ -11,10 +11,14 @@
 /// @see rys_eri.cpp   for the caller (2D-VRR + HRR + primitive loop).
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace native {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace native
+{
 
 /// @brief Compute Rys quadrature roots u[i] and weights w[i] for the Boys
 ///        integrand t^{2m} exp(-x t^2).

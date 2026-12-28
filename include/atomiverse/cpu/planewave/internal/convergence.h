@@ -8,10 +8,14 @@
 #include "atomiverse/core/precision.h"
 #include <algorithm>
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
+namespace internal
+{
 
 /// @brief Final Davidson band-residual norm per unit SCF density tolerance.
 ///
@@ -25,7 +29,8 @@ inline constexpr AccReal kBandResidualPerScfTolerance = AccReal(0.1);
 /// @param scf_tolerance SCF tolerance on the unmixed density-residual L2 norm
 ///        (dimensionless).
 /// @return Band residual norm threshold [Ha].
-inline AccReal band_residual_target(double scf_tolerance) {
+inline AccReal band_residual_target(double scf_tolerance)
+{
     return AccReal(scf_tolerance) * kBandResidualPerScfTolerance;
 }
 
@@ -39,9 +44,9 @@ inline constexpr double kFixedBandGuard = 1e-3, kFixedBandFloor = 1e-13;
 /// Pulay extrapolates densities formed from independently restarted bands.
 /// Leave three guard digits for the resulting orbital error in derivatives.
 /// Stop adding guard digits at 1e-13 Ha, near the FP64 residual floor.
-inline AccReal fixed_band_solve_target(AccReal target) {
-    return std::min(target, std::max(AccReal(kFixedBandFloor),
-                                     target * AccReal(kFixedBandGuard)));
+inline AccReal fixed_band_solve_target(AccReal target)
+{
+    return std::min(target, std::max(AccReal(kFixedBandFloor), target * AccReal(kFixedBandGuard)));
 }
 
 /// @brief Density stopping threshold for explicit-grid closed shells.
@@ -52,7 +57,8 @@ inline AccReal fixed_band_solve_target(AccReal target) {
 /// gradient over the whole cell. Unlike the stationary total energy it
 /// is first order in those errors. Retain four guard digits down to the
 /// numerical noise of the Fourier density.
-inline AccReal fixed_grid_density_target(AccReal tol) {
+inline AccReal fixed_grid_density_target(AccReal tol)
+{
     return std::min(tol, std::max(AccReal(2e-14), tol * AccReal(1e-4)));
 }
 
@@ -77,12 +83,10 @@ inline constexpr int kFinalSolveSweeps = 40;
 /// @param certified Band residual norm the solve is checked against [Ha].
 /// @param restricted_fixed Keep the SCF guard digits for fixed closed shells.
 /// @return Working residual [Ha] with at least the final-solve margin.
-inline AccReal final_band_solve_target(AccReal certified,
-                                       bool restricted_fixed = false) {
+inline AccReal final_band_solve_target(AccReal certified, bool restricted_fixed = false)
+{
     const auto limit = certified * kFinalSolveMargin;
-    return restricted_fixed
-               ? std::min(limit, fixed_band_solve_target(certified))
-               : limit;
+    return restricted_fixed ? std::min(limit, fixed_band_solve_target(certified)) : limit;
 }
 
 /// @brief Adaptive Davidson residual schedule for SCF iterations.
@@ -97,7 +101,8 @@ inline AccReal final_band_solve_target(AccReal certified,
 /// band solve at τ_final (`at_target()`), so the converged state is the one
 /// a fixed τ_final would give. Used by the CPU and CUDA restricted SCF loops;
 /// fixed occupations solve to `fixed_band_solve_target(τ_i)`.
-class BandTolerance {
+class BandTolerance
+{
   public:
     /// @brief Loose starting threshold [Ha].
     static constexpr AccReal kInitialHa = AccReal(1e-3);
@@ -126,12 +131,12 @@ class BandTolerance {
 };
 
 /// @brief Converged when ‖ρ_out(G) − ρ_in(G)‖₂ < tol after warmup.
-class ConvergenceCheck {
+class ConvergenceCheck
+{
   public:
     /// @param tol    Convergence tolerance on the unmixed residual L2 norm.
     /// @param warmup Iterations to skip before testing (mixer settling).
-    explicit ConvergenceCheck(AccReal tol, int warmup = 2)
-        : tol_(tol), warmup_(warmup) {}
+    explicit ConvergenceCheck(AccReal tol, int warmup = 2) : tol_(tol), warmup_(warmup) {}
 
     /// @brief Reset the iteration counter (call once per SCF run).
     void reset() { iter_ = 0; }

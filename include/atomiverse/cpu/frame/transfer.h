@@ -11,8 +11,10 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/frame/frame.cuh"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Transfer CPU Frame to a new CUDA Frame (allocate + H2D copy).
 ///

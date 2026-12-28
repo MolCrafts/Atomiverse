@@ -28,10 +28,12 @@
 
 #include <mpi.h>
 
-namespace ATV::longrange {
+namespace ATV::longrange
+{
 
 /// @brief One redistribution plan.
-class GridRemap {
+class GridRemap
+{
   public:
     /// @brief Build the plan. Collective over @p comm (two `MPI_Allgather`).
     /// @param comm    Communicator whose ranks own the two tilings.
@@ -41,8 +43,8 @@ class GridRemap {
     /// @param permute Output storage permutation, 0, 1 or 2.
     /// @param tag     MPI tag of this plan's messages.
     /// @throws std::invalid_argument on a bad @p nqty or @p permute.
-    GridRemap(MPI_Comm comm, const std::array<int, 6>& in,
-              const std::array<int, 6>& out, int nqty, int permute, int tag);
+    GridRemap(MPI_Comm comm, const std::array<int, 6>& in, const std::array<int, 6>& out, int nqty, int permute,
+              int tag);
 
     /// @brief Move the data: post receives, pack and send, copy the part
     ///        that stays on this rank, unpack.
@@ -58,14 +60,16 @@ class GridRemap {
 
   private:
     /// Strides and counts of one packed block.
-    struct PackPlan {
+    struct PackPlan
+    {
         int nfast = 0;         ///< elements (permuted) or values along i
         int nmid = 0;          ///< elements along j
         int nslow = 0;         ///< elements along k
         int nstride_line = 0;  ///< value stride between successive lines
         int nstride_plane = 0; ///< value stride between successive planes
     };
-    struct Message {
+    struct Message
+    {
         int proc = -1;  ///< partner rank
         int offset = 0; ///< first value in the data array
         int size = 0;   ///< values in the message

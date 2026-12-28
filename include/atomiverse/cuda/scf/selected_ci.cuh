@@ -4,12 +4,14 @@
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 #include <cuda_runtime.h>
 
-namespace ATV::cuda::scf {
+namespace ATV::cuda::scf
+{
 class RHF;
 
 /// @brief Device-resident variational selected CI for closed-shell RHF.
 /// Requires CUDA 12.4 or newer. The Jacobi projection supports up to 32 columns.
-class SelectedCI {
+class SelectedCI
+{
   public:
     /// @brief Borrow the reference for the lifetime of this method.
     /// @param rhf Real closed-shell reference.

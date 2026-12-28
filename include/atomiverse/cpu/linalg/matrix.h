@@ -10,9 +10,12 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV {
-namespace cpu {
-namespace linalg {
+namespace ATV
+{
+namespace cpu
+{
+namespace linalg
+{
 
 using RealMatrix = xt::xtensor<double, 2, xt::layout_type::column_major>;
 using RealVector = xt::xtensor<double, 1>;

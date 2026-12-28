@@ -3,11 +3,13 @@
 ///        flow, transverse) and configurational Nosé–Hoover.
 #pragma once
 
-namespace ATV::cpu::md {
+namespace ATV::cpu::md
+{
 
 /// @brief Which kinetic temperature a Gaussian thermostat holds constant
 ///        (J. Petravic and J. Delhommelle, J. Chem. Phys. 118, 7477 (2003)).
-enum class GaussKind {
+enum class GaussKind
+{
     /// Barycentric kinetic temperature, eq. (9): every axis relative to the
     /// centre-of-mass velocity.
     Kinetic,
@@ -27,7 +29,8 @@ enum class GaussKind {
 /// degrees of freedom (`Kinetic` \(3N-3\), `Flow` \(3N-2-n_\nu\),
 /// `Transverse` \(2N-2\)). The paper normalises its temperatures by \(3N\)
 /// (eqs. 2, 4) instead; the two differ by \(N_\mathrm{dof}/3N\).
-struct GaussThermostat {
+struct GaussThermostat
+{
     GaussKind kind = GaussKind::Kinetic;
     double temperature = 0.0; ///< Target T [K] (> 0).
     int axis = 0;             ///< Field axis 0..2 (`Flow`, `Transverse`).
@@ -69,9 +72,10 @@ struct GaussThermostat {
 /// (\(\sum F\cdot HF \approx 4.7\times10^3\) eV³/Å⁴) \(Q = 20\) gives a
 /// period of about 0.3 ps. `Q` is extensive: scale it with the number of
 /// atoms to keep that period.
-struct ConfigurationalThermostat {
+struct ConfigurationalThermostat
+{
     double temperature = 0.0; ///< Target \(T_0\) [K] (> 0).
-    double Q = 0.0; ///< Thermostat mass [energy³·time²/length⁴] (> 0).
+    double Q = 0.0;           ///< Thermostat mass [energy³·time²/length⁴] (> 0).
 };
 
 } // namespace ATV::cpu::md

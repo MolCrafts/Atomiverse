@@ -17,14 +17,19 @@
 #include <complex>
 #include <vector>
 
-namespace ATV {
-namespace cuda {
-namespace gpw {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace gpw
+{
+namespace internal
+{
 struct ScfControl;
 
 /// @brief Multi-k device Pulay DIIS + complex eigen + density (closed-shell).
-class KpointDiisEigenDevice {
+class KpointDiisEigenDevice
+{
   public:
     KpointDiisEigenDevice() = default;
     ~KpointDiisEigenDevice() { destroy(); }
@@ -42,8 +47,7 @@ class KpointDiisEigenDevice {
     /// @param n_occ       Occupied orbitals for density.
     /// @param occ_factor  Density occupancy (2 closed-shell RKS).
     /// @param weights     Length-nk quadrature weights. B_ij uses their magnitudes.
-    void build(cudaStream_t stream, int nk, int n, int max_m, int max_vectors,
-               int n_occ, double occ_factor,
+    void build(cudaStream_t stream, int nk, int n, int max_m, int max_vectors, int n_occ, double occ_factor,
                const std::vector<double>& weights);
 
     /// @brief Upload geometry-fixed S (n×n) and X (n×m_k), **row-major host**.
@@ -52,8 +56,7 @@ class KpointDiisEigenDevice {
     /// @param S_host Row-major Hermitian overlap, length n*n.
     /// @param X_host Row-major Löwdin transform, length n*m_k.
     /// @param m_k Orthonormal column count at this k (1 ≤ m_k ≤ max_m).
-    void upload_SX_k(int ik, const std::complex<double>* S_host,
-                     const std::complex<double>* X_host, int m_k);
+    void upload_SX_k(int ik, const std::complex<double>* S_host, const std::complex<double>* X_host, int m_k);
 
     /// @brief Upload / refresh density P_k (n×n, row-major host Hermitian).
     void upload_P_k(int ik, const std::complex<double>* P_host);
@@ -107,10 +110,8 @@ class KpointDiisEigenDevice {
     void diis_extrapolate_(ScfControl* control);
     void diagonalize_and_density_k_(int ik, ScfControl* control = nullptr);
 
-    void host_rm_to_dev_cm_(const std::complex<double>* rm, void* d_cm,
-                            int rows, int cols) const;
-    void dev_cm_to_host_rm_(const void* d_cm, std::complex<double>* rm,
-                            int rows, int cols) const;
+    void host_rm_to_dev_cm_(const std::complex<double>* rm, void* d_cm, int rows, int cols) const;
+    void dev_cm_to_host_rm_(const void* d_cm, std::complex<double>* rm, int rows, int cols) const;
 
     cudaStream_t stream_ = nullptr;
     void* cublas_ = nullptr;

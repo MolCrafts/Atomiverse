@@ -20,20 +20,26 @@
 
 #include <omp.h>
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
-namespace {
+namespace
+{
 
 // Per-dimension reciprocal-lattice spacing.
-struct GInfo {
+struct GInfo
+{
     int n0, n1, n2, n2c;
     long ntot, ncplx;
     double gu[3];
 };
 
-GInfo make_ginfo(const UniformGrid& grid) {
+GInfo make_ginfo(const UniformGrid& grid)
+{
     GInfo g;
     g.n0 = grid.n[0];
     g.n1 = grid.n[1];
@@ -48,7 +54,8 @@ GInfo make_ginfo(const UniformGrid& grid) {
 }
 
 // An even-axis Nyquist mode is its own conjugate and has zero real derivative.
-double derivative_wavevector(int index, int n, double spacing) {
+double derivative_wavevector(int index, int n, double spacing)
+{
     if (2 * index == n)
         return 0.0;
     return (index <= n / 2 ? index : index - n) * spacing;
@@ -56,14 +63,18 @@ double derivative_wavevector(int index, int n, double spacing) {
 
 // Both derivatives use the same r2c layout. Only z varies within a row.
 template <typename Operation>
-void for_each_wavevector(const GInfo& g, Operation apply) {
+void for_each_wavevector(const GInfo& g, Operation apply)
+{
 #pragma omp parallel for collapse(2) schedule(static)
-    for (int x = 0; x < g.n0; ++x) {
-        for (int y = 0; y < g.n1; ++y) {
+    for (int x = 0; x < g.n0; ++x)
+    {
+        for (int y = 0; y < g.n1; ++y)
+        {
             const double gx = derivative_wavevector(x, g.n0, g.gu[0]);
             const double gy = derivative_wavevector(y, g.n1, g.gu[1]);
             const long row = (static_cast<long>(x) * g.n1 + y) * g.n2c;
-            for (int z = 0; z < g.n2c; ++z) {
+            for (int z = 0; z < g.n2c; ++z)
+            {
                 const double gz = derivative_wavevector(z, g.n2, g.gu[2]);
                 apply(row + z, gx, gy, gz);
             }
@@ -73,8 +84,8 @@ void for_each_wavevector(const GInfo& g, Operation apply) {
 
 } // namespace
 
-std::array<std::vector<double>, 3> gradient(const UniformGrid& grid,
-                                            const std::vector<double>& f) {
+std::array<std::vector<double>, 3> gradient(const UniformGrid& grid, const std::vector<double>& f)
+{
     const GInfo g = make_ginfo(grid);
     R2cFft& fft = R2cFft::for_shape(g.n0, g.n1, g.n2);
     double* rbuf = fft.r();
@@ -84,10 +95,8 @@ std::array<std::vector<double>, 3> gradient(const UniformGrid& grid,
 
     // Contiguous pack — avoid OMP-parallel element scatter on the hot path.
     if (static_cast<long>(f.size()) != g.ntot)
-        throw std::invalid_argument(
-            "gradient: f length must equal grid.npts()");
-    std::memcpy(rbuf, f.data(),
-                static_cast<std::size_t>(g.ntot) * sizeof(double));
+        throw std::invalid_argument("gradient: f length must equal grid.npts()");
+    std::memcpy(rbuf, f.data(), static_cast<std::size_t>(g.ntot) * sizeof(double));
     fft.execute_r2c(); // rbuf -> fhat
 
     // Fuse spectral multiply for all 3 Cartesian derivatives into c_many.
@@ -109,7 +118,8 @@ std::array<std::vector<double>, 3> gradient(const UniformGrid& grid,
 
     std::array<std::vector<double>, 3> out;
     const double inv_n = 1.0 / static_cast<double>(g.ntot);
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         out[d].resize(static_cast<std::size_t>(g.ntot));
         const double* src = r_many + static_cast<long>(d) * g.ntot;
         double* dst = out[d].data();
@@ -120,8 +130,8 @@ std::array<std::vector<double>, 3> gradient(const UniformGrid& grid,
     return out;
 }
 
-std::vector<double> divergence(const UniformGrid& grid,
-                               const std::array<std::vector<double>, 3>& v) {
+std::vector<double> divergence(const UniformGrid& grid, const std::array<std::vector<double>, 3>& v)
+{
     const GInfo g = make_ginfo(grid);
     R2cFft& fft = R2cFft::for_shape(g.n0, g.n1, g.n2);
     double* r_many = fft.r_many();
@@ -129,10 +139,10 @@ std::vector<double> divergence(const UniformGrid& grid,
     fftw_complex* acc = fft.c2();
     double* rout = fft.r2();
 
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         if (static_cast<long>(v[d].size()) != g.ntot)
-            throw std::invalid_argument(
-                "divergence: v component length must equal grid.npts()");
+            throw std::invalid_argument("divergence: v component length must equal grid.npts()");
         std::memcpy(r_many + static_cast<long>(d) * g.ntot, v[d].data(),
                     static_cast<std::size_t>(g.ntot) * sizeof(double));
     }
@@ -144,10 +154,8 @@ std::vector<double> divergence(const UniformGrid& grid,
         const long by = idx + g.ncplx;
         const long bz = idx + 2 * g.ncplx;
         // accumulate i*g * fhat = (-g*im, g*re)
-        const double re =
-            -gx * c_many[bx][1] - gy * c_many[by][1] - gz * c_many[bz][1];
-        const double im =
-            gx * c_many[bx][0] + gy * c_many[by][0] + gz * c_many[bz][0];
+        const double re = -gx * c_many[bx][1] - gy * c_many[by][1] - gz * c_many[bz][1];
+        const double im = gx * c_many[bx][0] + gy * c_many[by][0] + gz * c_many[bz][0];
         acc[idx][0] = re;
         acc[idx][1] = im;
     });

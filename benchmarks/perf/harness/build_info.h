@@ -4,7 +4,8 @@
 ///        build when the commit or the dirty state changed.
 #pragma once
 
-namespace atv_perf::build_info {
+namespace atv_perf::build_info
+{
 extern const char* const kGitSha;            ///< "" when git is unavailable
 extern const bool kGitDirtyKnown;            ///< false when git is unavailable
 extern const bool kGitDirty;                 ///< tracked files differ from HEAD

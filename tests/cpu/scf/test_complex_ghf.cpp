@@ -23,9 +23,11 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-cpu::Frame h2() {
+cpu::Frame h2()
+{
     cpu::Frame f(2);
     f.span(kAtom_atomic_number)[0] = 1;
     f.span(kAtom_atomic_number)[1] = 1;
@@ -41,49 +43,51 @@ cpu::Frame h2() {
 
 } // namespace
 
-TEST(ComplexGHF, ConstructorStoresChargeToleranceAndX2cFlag) {
+TEST(ComplexGHF, ConstructorStoresChargeToleranceAndX2cFlag)
+{
     cpu::scf::ComplexGHF ghf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80, true};
     EXPECT_EQ(ghf.charge, 0);
     EXPECT_DOUBLE_EQ(ghf.tol, 1e-10);
     EXPECT_TRUE(ghf.x2c);
 }
 
-TEST(ComplexGHF, DefaultBudgetIsIterationCap) {
+TEST(ComplexGHF, DefaultBudgetIsIterationCap)
+{
     cpu::scf::ComplexGHF ghf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80, true};
     EXPECT_EQ(ghf.default_budget(), ghf.max_iter);
 }
 
-TEST(ComplexGHF, PlanHoldsOneStagePerScfPhaseAndEnergyCriterion) {
-    static_assert(
-        std::is_base_of_v<cpu::Driver<ATV::scf::Phase>, cpu::scf::ComplexGHF>,
-        "cpu::scf::ComplexGHF must be cpu::Driver<scf::Phase>");
+TEST(ComplexGHF, PlanHoldsOneStagePerScfPhaseAndEnergyCriterion)
+{
+    static_assert(std::is_base_of_v<cpu::Driver<ATV::scf::Phase>, cpu::scf::ComplexGHF>,
+                  "cpu::scf::ComplexGHF must be cpu::Driver<scf::Phase>");
     static_assert(std::is_base_of_v<cpu::DriverNode, cpu::scf::ComplexGHF>,
                   "cpu::scf::ComplexGHF must be a nestable DriverNode");
-    static_assert(std::is_base_of_v<cpu::HF, cpu::scf::ComplexGHF>,
-                  "cpu::scf::ComplexGHF must carry the HF tag");
+    static_assert(std::is_base_of_v<cpu::HF, cpu::scf::ComplexGHF>, "cpu::scf::ComplexGHF must carry the HF tag");
     static_assert(!std::is_base_of_v<cpu::Component, cpu::scf::ComplexGHF>,
                   "cpu::scf::ComplexGHF must not be a Component");
 
     cpu::scf::ComplexGHF ghf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80, true};
     atv_test::scf::expect_plan_has_one_stage_per_phase(
         ghf,
-        std::array<ATV::scf::Phase, 5>{
-            ATV::scf::Phase::fock, ATV::scf::Phase::mix,
-            ATV::scf::Phase::diagonalize, ATV::scf::Phase::density,
-            ATV::scf::Phase::check},
-        std::array<const char*, 5>{"complex_ghf_fock", "complex_ghf_mix",
-                                   "complex_ghf_diagonalize",
+        std::array<ATV::scf::Phase, 5>{ATV::scf::Phase::fock, ATV::scf::Phase::mix, ATV::scf::Phase::diagonalize,
+                                       ATV::scf::Phase::density, ATV::scf::Phase::check},
+        std::array<const char*, 5>{"complex_ghf_fock", "complex_ghf_mix", "complex_ghf_diagonalize",
                                    "complex_ghf_density", "complex_ghf_check"},
         "complex_ghf_energy_delta");
 }
 
-TEST(ComplexGHF, ForcesThrowsNamingTheMissingKernel) {
+TEST(ComplexGHF, ForcesThrowsNamingTheMissingKernel)
+{
     cpu::Frame frame = h2();
     cpu::scf::ComplexGHF ghf{cpu::scf::BasisSet::STO3G};
-    try {
+    try
+    {
         ghf.calc_forces(frame);
         FAIL() << "forces returned";
-    } catch (const std::runtime_error& err) {
+    }
+    catch (const std::runtime_error& err)
+    {
         const std::string msg = err.what();
         EXPECT_NE(msg.find("complex_ghf_nuclear_forces"), std::string::npos);
     }

@@ -25,17 +25,21 @@
 #include <mpi.h>
 #endif
 
-namespace ATV {
+namespace ATV
+{
 
 struct Mat3;
 
-namespace cpu {
+namespace cpu
+{
 
 class Frame;
 class Box;
 
-namespace md {
-namespace mpi {
+namespace md
+{
+namespace mpi
+{
 
 /// @brief MD spatial domain decomposition state for a single rank.
 ///
@@ -68,7 +72,8 @@ namespace mpi {
 ///
 /// Frame alone owns nlocal, nghost and capacity. Domain state describes
 /// spatial ownership and derived tag lookup, never mirrors Frame row extents.
-struct DomainDecomposition {
+struct DomainDecomposition
+{
 #ifdef ATV_HAS_MPI
     /// @brief Borrowed communicator for the brick topology.
     MPI_Comm cart_comm = MPI_COMM_NULL;
@@ -84,12 +89,11 @@ struct DomainDecomposition {
     /// (periodic wrap NOT applied — caller wraps). The single source of
     /// truth for the rank ↔ coords convention; `dest_rank_for` and the
     /// benchmark-side ownership pre-filters use it. (A two-level node
-    int rank_of(int cx, int cy, int cz) const noexcept {
-        return cx * (dims[1] * dims[2]) + cy * dims[2] + cz;
-    }
+    int rank_of(int cx, int cy, int cz) const noexcept { return cx * (dims[1] * dims[2]) + cy * dims[2] + cz; }
 
     /// @brief Inverse of `rank_of`: grid coords of `rank`.
-    void coords_of(int rank, int out[3]) const noexcept {
+    void coords_of(int rank, int out[3]) const noexcept
+    {
         out[0] = rank / (dims[1] * dims[2]);
         out[1] = (rank / dims[2]) % dims[1];
         out[2] = rank % dims[2];
@@ -250,8 +254,7 @@ struct DomainDecomposition {
     ///        yet known (falls back to a near-cubic factorization).
     /// @param ly Box edge along y [Angstrom].
     /// @param lz Box edge along z [Angstrom].
-    void init_topology(MPI_Comm world, double lx = 0.0, double ly = 0.0,
-                       double lz = 0.0);
+    void init_topology(MPI_Comm world, double lx = 0.0, double ly = 0.0, double lz = 0.0);
 
     /// @brief Pick the processor grid `dims_out[3]` (product == world_size)
     /// that minimizes the per-rank halo surface for a box of edge lengths
@@ -271,8 +274,7 @@ struct DomainDecomposition {
     /// @param ly Box edge along y [Angstrom].
     /// @param lz Box edge along z [Angstrom].
     /// @param dims_out Chosen factorization {dx, dy, dz}, dx*dy*dz == P.
-    static void choose_dims(int world_size, double lx, double ly, double lz,
-                            int dims_out[3]);
+    static void choose_dims(int world_size, double lx, double ly, double lz, int dims_out[3]);
 
     /// @brief Partition atoms across ranks by spatial position.
     ///

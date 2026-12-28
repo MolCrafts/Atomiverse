@@ -31,8 +31,10 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Löwdin net charges q_A = Z_A − Σ_{μ∈A}(S^{1/2} P S^{1/2})_{μμ}
 ///        with P the total density P^α + P^β of the handle's determinant.
@@ -44,8 +46,7 @@ namespace cpu {
 /// @return Per-atom Löwdin net charges in Frame charge units, indexed by Frame atom order.
 /// @throws std::invalid_argument when the handle is null or not ready.
 /// @throws std::runtime_error when a shell center matches no atom position.
-std::vector<double> lowdin_charge(const scf::MeanFieldOutputs& outputs,
-                                  const Frame& frame);
+std::vector<double> lowdin_charge(const scf::MeanFieldOutputs& outputs, const Frame& frame);
 
 /// @brief Löwdin spin densities σ_A = Σ_{μ∈A}(S^{1/2}(P^α−P^β)S^{1/2})_{μμ}.
 ///
@@ -56,8 +57,7 @@ std::vector<double> lowdin_charge(const scf::MeanFieldOutputs& outputs,
 /// @return Per-atom Löwdin spin populations [electrons], indexed by Frame atom order.
 /// @throws std::invalid_argument when the handle is null or not ready.
 /// @throws std::runtime_error when a shell center matches no atom position.
-std::vector<double> lowdin_spin(const scf::MeanFieldOutputs& outputs,
-                                const Frame& frame);
+std::vector<double> lowdin_spin(const scf::MeanFieldOutputs& outputs, const Frame& frame);
 
 } // namespace cpu
 } // namespace ATV

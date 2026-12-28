@@ -12,10 +12,14 @@
 
 #include <cmath>
 
-namespace ATV {
-namespace cpu {
-namespace vib {
-namespace nist {
+namespace ATV
+{
+namespace cpu
+{
+namespace vib
+{
+namespace nist
+{
 
 /// @brief Pi to double precision.
 inline constexpr double PI = 3.141592653589793;
@@ -64,8 +68,7 @@ inline constexpr double HARTREE2EV = HARTREE2J / E_CHARGE;
 /// `H[Hartree/Bohr^2] = H[eV/Angstrom^2] * (eV in Hartree) * (Bohr in
 /// Angstrom)^2`. Link 1 stores the numerical Hessian in eV/Angstrom^2;
 /// `MassWeighting` multiplies by this factor before mass-weighting.
-inline constexpr double EV_PER_ANG2_TO_HARTREE_PER_BOHR2 =
-    (1.0 / HARTREE2EV) * (BOHR * BOHR);
+inline constexpr double EV_PER_ANG2_TO_HARTREE_PER_BOHR2 = (1.0 / HARTREE2EV) * (BOHR * BOHR);
 
 /// @brief Boltzmann constant [J/K] — CODATA-2014.
 inline constexpr double BOLTZMANN = 1.38064852e-23;
@@ -76,10 +79,7 @@ inline constexpr double BOLTZMANN = 1.38064852e-23;
 /// is not `constexpr` before C++26, so this is an `inline` accessor function
 /// rather than a `constexpr` variable.
 /// @return The au-frequency-to-Hz conversion factor.
-inline double au2hz() {
-    return std::sqrt(HARTREE2J / (ATOMIC_MASS * BOHR_SI * BOHR_SI))
-           / (2.0 * PI);
-}
+inline double au2hz() { return std::sqrt(HARTREE2J / (ATOMIC_MASS * BOHR_SI * BOHR_SI)) / (2.0 * PI); }
 
 /// @brief Conversion factor: a unit `freq_au` -> wavenumber [cm^-1].
 ///

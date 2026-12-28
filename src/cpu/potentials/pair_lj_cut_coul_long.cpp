@@ -5,20 +5,21 @@
 #include "internal/screened_lj_compute.h"
 #include <algorithm>
 #include <limits>
-namespace ATV::cpu {
-PairLJCutCoulLong::PairLJCutCoulLong(std::vector<LJTypeCoeff> coeffs,
-                                     double alpha, double cutoff)
-    : Pair(cutoff), alpha_(alpha), cut_coul_(cutoff),
-      cut_coulsq_(cutoff * cutoff),
+namespace ATV::cpu
+{
+PairLJCutCoulLong::PairLJCutCoulLong(std::vector<LJTypeCoeff> coeffs, double alpha, double cutoff)
+    : Pair(cutoff), alpha_(alpha), cut_coul_(cutoff), cut_coulsq_(cutoff * cutoff),
       // Refuses an empty table and a non-positive cutoff.
-      table_(std::move(coeffs), cutoff) {
+      table_(std::move(coeffs), cutoff)
+{
     if (!(alpha > 0.0))
         throw std::invalid_argument("PairLJCutCoulLong: alpha must be > 0");
     refresh_cutoff_();
     set_special_bonds_amber();
 }
 
-void PairLJCutCoulLong::refresh_cutoff_() {
+void PairLJCutCoulLong::refresh_cutoff_()
+{
     // The pair cutoff is max(cut_lj[i][j], cut_coul); the force cutoff is the
     // largest of those, and the neighbor list must cover it.
     const double rc = std::max(cut_coul_, table_.max_cutoff());
@@ -26,43 +27,47 @@ void PairLJCutCoulLong::refresh_cutoff_() {
     cut_sq_ = rc * rc;
 }
 
-PairLJCutCoulLong& PairLJCutCoulLong::set_type_coeff(const LJTypeCoeff& row) & {
+PairLJCutCoulLong& PairLJCutCoulLong::set_type_coeff(const LJTypeCoeff& row) &
+{
     table_.set_coeff(row);
     refresh_cutoff_();
     return *this;
 }
 
-PairLJCutCoulLong PairLJCutCoulLong::set_type_coeff(const LJTypeCoeff& row) && {
+PairLJCutCoulLong PairLJCutCoulLong::set_type_coeff(const LJTypeCoeff& row) &&
+{
     set_type_coeff(row);
     return std::move(*this);
 }
 
-PairLJCutCoulLong&
-PairLJCutCoulLong::set_r4_attraction(std::vector<R4TypeCoeff> rows) & {
+PairLJCutCoulLong& PairLJCutCoulLong::set_r4_attraction(std::vector<R4TypeCoeff> rows) &
+{
     table_.set_r4(std::move(rows));
     refresh_cutoff_();
     return *this;
 }
 
-PairLJCutCoulLong
-PairLJCutCoulLong::set_r4_attraction(std::vector<R4TypeCoeff> rows) && {
+PairLJCutCoulLong PairLJCutCoulLong::set_r4_attraction(std::vector<R4TypeCoeff> rows) &&
+{
     set_r4_attraction(std::move(rows));
     return std::move(*this);
 }
 
-PairLJCutCoulLong& PairLJCutCoulLong::set_special_bonds_amber() & {
+PairLJCutCoulLong& PairLJCutCoulLong::set_special_bonds_amber() &
+{
     // AMBER 1-4 scales.
     return set_special_bonds(0.0, 0.0, 0.5, 0.0, 0.0, 5.0 / 6.0);
 }
 
-PairLJCutCoulLong PairLJCutCoulLong::set_special_bonds_amber() && {
+PairLJCutCoulLong PairLJCutCoulLong::set_special_bonds_amber() &&
+{
     set_special_bonds_amber();
     return std::move(*this);
 }
 
-PairLJCutCoulLong&
-PairLJCutCoulLong::set_special_bonds(double lj12, double lj13, double lj14,
-                                     double c12, double c13, double c14) & {
+PairLJCutCoulLong& PairLJCutCoulLong::set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13,
+                                                        double c14) &
+{
     lj12_ = lj12;
     lj13_ = lj13;
     lj14_ = lj14;
@@ -72,65 +77,72 @@ PairLJCutCoulLong::set_special_bonds(double lj12, double lj13, double lj14,
     return *this;
 }
 
-PairLJCutCoulLong PairLJCutCoulLong::set_special_bonds(double lj12, double lj13,
-                                                       double lj14, double c12,
-                                                       double c13,
-                                                       double c14) && {
+PairLJCutCoulLong PairLJCutCoulLong::set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13,
+                                                       double c14) &&
+{
     set_special_bonds(lj12, lj13, lj14, c12, c13, c14);
     return std::move(*this);
 }
 
-PairLJCutCoulLong& PairLJCutCoulLong::set_compute_stress(bool on) & {
+PairLJCutCoulLong& PairLJCutCoulLong::set_compute_stress(bool on) &
+{
     compute_stress_ = on;
     return *this;
 }
-PairLJCutCoulLong PairLJCutCoulLong::set_compute_stress(bool on) && {
+PairLJCutCoulLong PairLJCutCoulLong::set_compute_stress(bool on) &&
+{
     compute_stress_ = on;
     return std::move(*this);
 }
 
-PairLJCutCoulLong& PairLJCutCoulLong::set_energy_shift(bool on) & {
+PairLJCutCoulLong& PairLJCutCoulLong::set_energy_shift(bool on) &
+{
     energy_shift_ = on;
     return *this;
 }
-PairLJCutCoulLong PairLJCutCoulLong::set_energy_shift(bool on) && {
+PairLJCutCoulLong PairLJCutCoulLong::set_energy_shift(bool on) &&
+{
     energy_shift_ = on;
     return std::move(*this);
 }
 
-PairLJCutCoulLong& PairLJCutCoulLong::set_tail_correction(bool on) & {
+PairLJCutCoulLong& PairLJCutCoulLong::set_tail_correction(bool on) &
+{
     tail_ = on;
     walk_.invalidate_tail();
     return *this;
 }
-PairLJCutCoulLong PairLJCutCoulLong::set_tail_correction(bool on) && {
+PairLJCutCoulLong PairLJCutCoulLong::set_tail_correction(bool on) &&
+{
     set_tail_correction(on);
     return std::move(*this);
 }
 
-PairLJCutCoulLong& PairLJCutCoulLong::set_force_switch(double inner) & {
+PairLJCutCoulLong& PairLJCutCoulLong::set_force_switch(double inner) &
+{
     switch_inner_ = ATV::internal::LJForceSwitch::checked_inner(inner);
     return *this;
 }
-PairLJCutCoulLong PairLJCutCoulLong::set_force_switch(double inner) && {
+PairLJCutCoulLong PairLJCutCoulLong::set_force_switch(double inner) &&
+{
     set_force_switch(inner);
     return std::move(*this);
 }
 
-void PairLJCutCoulLong::build(const BuildContext& ctx) {
+void PairLJCutCoulLong::build(const BuildContext& ctx)
+{
     // The table must span every type the Frame carries; a type no row
     // names has no LJ site.
     const int* type = ctx.frame.span(kAtom_type);
     int max_type = -1;
-    for (int i = 0; i < ctx.frame.nlocal(); ++i) {
+    for (int i = 0; i < ctx.frame.nlocal(); ++i)
+    {
         if (type[i] < 0)
-            throw std::runtime_error(
-                "PairLJCutCoulLong: atom types must be >= 0");
+            throw std::runtime_error("PairLJCutCoulLong: atom types must be >= 0");
         max_type = std::max(max_type, type[i]);
     }
     if (max_type == std::numeric_limits<int>::max())
-        throw std::invalid_argument(
-            "PairLJCutCoulLong: type count exceeds the integer range");
+        throw std::invalid_argument("PairLJCutCoulLong: type count exceeds the integer range");
     const bool switched = switch_inner_ > 0;
     if (switched && tail_)
         throw std::invalid_argument("PairLJCutCoulLong: the LJ tail correction "
@@ -141,15 +153,15 @@ void PairLJCutCoulLong::build(const BuildContext& ctx) {
     internal::LJForceSwitch::build(table_, switch_inner_, switch_pairs_);
     walk_.build(ctx, {lj12_, lj13_, lj14_}, {c12_, c13_, c14_}, switched);
 }
-void PairLJCutCoulLong::compute(const LaunchContext& ctx) {
+void PairLJCutCoulLong::compute(const LaunchContext& ctx)
+{
     walk_.compute(
-        ctx, table_, alpha_, cut_coulsq_, cut_sq_, compute_stress_, tail_,
-        [](double r6inv) { return r6inv; },
+        ctx, table_, alpha_, cut_coulsq_, cut_sq_, compute_stress_, tail_, [](double r6inv) { return r6inv; },
         switch_pairs_.empty() ? nullptr : switch_pairs_.data(), switch_inner_);
 }
 void PairLJCutCoulLong::destroy(const DestroyContext&) { walk_.destroy(); }
-std::size_t PairLJCutCoulLong::memory_bytes() const {
-    return walk_.memory_bytes()
-           + switch_pairs_.capacity() * sizeof(internal::LJForceSwitch);
+std::size_t PairLJCutCoulLong::memory_bytes() const
+{
+    return walk_.memory_bytes() + switch_pairs_.capacity() * sizeof(internal::LJForceSwitch);
 }
 } // namespace ATV::cpu

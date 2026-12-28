@@ -26,8 +26,10 @@
 #include "atomiverse/core/quantity.h"
 #include <cmath>
 
-namespace ATV {
-namespace units {
+namespace ATV
+{
+namespace units
+{
 
 inline constexpr double elementary_charge_si = 1.602176634e-19;
 inline constexpr double avogadro = 6.02214076e23;
@@ -46,33 +48,50 @@ inline constexpr double kAngstromInBohr = 1.8897261245650618;
 inline constexpr double kEvInHartree = 1.0 / 27.211386245988;
 inline constexpr double kDegreeInRad = 3.14159265358979323846 / 180.0;
 inline constexpr double kEvPerAngstromInHartreePerBohr =
-    (1.0 / 27.211386245988)
-    / 1.8897261245650618; // = (1 eV / 1 Å) in (Hartree / Bohr)
+    (1.0 / 27.211386245988) / 1.8897261245650618; // = (1 eV / 1 Å) in (Hartree / Bohr)
 
 inline constexpr double kBohrInAngstrom = 1.0 / kAngstromInBohr;
 
 /// Electric dipole: 1 atomic unit (e*Bohr) in Debye (NIST value).
 inline constexpr double kAuDipoleInDebye = 2.541746473;
 inline constexpr double kHartreeInEv = 1.0 / kEvInHartree;
-inline constexpr double kHartreePerBohrInEvPerAngstrom =
-    1.0 / kEvPerAngstromInHartreePerBohr;
+inline constexpr double kHartreePerBohrInEvPerAngstrom = 1.0 / kEvPerAngstromInHartreePerBohr;
 /// Pressure / stress: 1 Hartree/Bohr³ in eV/Å³.
 inline constexpr double kHartreePerBohr3InEvPerAngstrom3 =
     kHartreeInEv / (kBohrInAngstrom * kBohrInAngstrom * kBohrInAngstrom);
 
 // ── Dimension enums ──────────────────────────────────────────────────
 
-enum class Length { Bohr, Angstrom };
-enum class Energy { Hartree, eV };
-enum class Angle { Rad, Degree };
-enum class Force { HartreePerBohr, eVPerAngstrom };
+enum class Length
+{
+    Bohr,
+    Angstrom
+};
+enum class Energy
+{
+    Hartree,
+    eV
+};
+enum class Angle
+{
+    Rad,
+    Degree
+};
+enum class Force
+{
+    HartreePerBohr,
+    eVPerAngstrom
+};
 
 // ── Enum-dispatched factor lookup (internal) ────────────────────────
 
-namespace detail {
+namespace detail
+{
 
-[[nodiscard]] inline constexpr double factor(Length u) {
-    switch (u) {
+[[nodiscard]] inline constexpr double factor(Length u)
+{
+    switch (u)
+    {
     case Length::Bohr:
         return 1.0;
     case Length::Angstrom:
@@ -85,8 +104,10 @@ namespace detail {
     throw "units::factor: unhandled unit enum value";
 }
 
-[[nodiscard]] inline constexpr double factor(Energy u) {
-    switch (u) {
+[[nodiscard]] inline constexpr double factor(Energy u)
+{
+    switch (u)
+    {
     case Energy::Hartree:
         return 1.0;
     case Energy::eV:
@@ -99,8 +120,10 @@ namespace detail {
     throw "units::factor: unhandled unit enum value";
 }
 
-[[nodiscard]] inline constexpr double factor(Angle u) {
-    switch (u) {
+[[nodiscard]] inline constexpr double factor(Angle u)
+{
+    switch (u)
+    {
     case Angle::Rad:
         return 1.0;
     case Angle::Degree:
@@ -113,8 +136,10 @@ namespace detail {
     throw "units::factor: unhandled unit enum value";
 }
 
-[[nodiscard]] inline constexpr double factor(Force u) {
-    switch (u) {
+[[nodiscard]] inline constexpr double factor(Force u)
+{
+    switch (u)
+    {
     case Force::HartreePerBohr:
         return 1.0;
     case Force::eVPerAngstrom:
@@ -132,7 +157,8 @@ namespace detail {
 // ── Single public convert() per dimension ────────────────────────────
 
 template <typename Dim>
-[[nodiscard]] inline constexpr double convert(double x, Dim from, Dim to) {
+[[nodiscard]] inline constexpr double convert(double x, Dim from, Dim to)
+{
     return x * detail::factor(from) / detail::factor(to);
 }
 
@@ -170,8 +196,7 @@ inline constexpr double atm_to_ev_per_a3 = 6.324209069697368e-7;
 //
 //   acceleration [Å/fs²] = force_to_accel    * (force[eV/Å] / mass[amu])
 //   KE [eV]              = 0.5 * mass_v2_to_energy * mass[amu] * v² [Å²/fs²]
-inline constexpr double mass_v2_to_energy =
-    (1.e-3 / avogadro) * 1.e10 / elementary_charge_si;
+inline constexpr double mass_v2_to_energy = (1.e-3 / avogadro) * 1.e10 / elementary_charge_si;
 inline constexpr double force_to_accel = 1.0 / mass_v2_to_energy;
 
 // Electrostatic coupling of one elementary-charge pair at 1 Å, in eV
@@ -181,8 +206,7 @@ inline constexpr double coulomb = coulomb_si * elementary_charge_si / 1.e-10;
 
 /// Planck constant in eV·fs (CODATA 2018, 4.135667696e-15 eV·s).
 /// Classical MD uses the run's `UnitSystem::hplanck`, not this.
-inline constexpr double h_planck_ev_fs =
-    planck_si / elementary_charge_si * 1.e15;
+inline constexpr double h_planck_ev_fs = planck_si / elementary_charge_si * 1.e15;
 
 } // namespace units
 

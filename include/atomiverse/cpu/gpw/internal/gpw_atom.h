@@ -19,31 +19,34 @@
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 class GpwDft;
 struct GpwResult;
 
-namespace internal {
+namespace internal
+{
 
 struct GpwGeometry;
 struct GpwWorkspace;
 
 /// @brief One atom's GPW data: valence charge, basis, and GTH pseudopotential.
-struct GpwAtom {
-    double z_val = 0.0;        ///< valence charge (electrons it contributes).
-    int z = 0;                 ///< atomic number Z (for DFT-D3; 0 = unset).
-    double pos[3] = {0, 0, 0}; ///< position [Bohr].
-    std::vector<GridBasisFunction>
-        basis; ///< contracted GTOs, already centered at pos.
+struct GpwAtom
+{
+    double z_val = 0.0;                   ///< valence charge (electrons it contributes).
+    int z = 0;                            ///< atomic number Z (for DFT-D3; 0 = unset).
+    double pos[3] = {0, 0, 0};            ///< position [Bohr].
+    std::vector<GridBasisFunction> basis; ///< contracted GTOs, already centered at pos.
     /// @brief Angular momentum ℓ of each entry in `basis` (same length; for DFT+U).
     std::vector<int> basis_l;
-    double rloc = 0.0;        ///< GTH local radius.
-    std::vector<double> cloc; ///< GTH local short-range C coefficients.
-    std::vector<GthNonlocalChannel>
-        nonlocal; ///< GTH nonlocal projector channels.
+    double rloc = 0.0;                        ///< GTH local radius.
+    std::vector<double> cloc;                 ///< GTH local short-range C coefficients.
+    std::vector<GthNonlocalChannel> nonlocal; ///< GTH nonlocal projector channels.
 
     GpwAtom() = default;
 
@@ -60,8 +63,7 @@ struct GpwAtom {
     /// @param basis Contracted Gaussian basis to center at `pos`.
     /// @param pot   GTH pseudopotential (local + nonlocal channels).
     /// @param z     Atomic number Z (needed only for DFT-D3, GpwDft.d3).
-    GpwAtom(const double pos[3], const GaussianBasis& basis,
-            const GthPotential& pot, int z = 0);
+    GpwAtom(const double pos[3], const GaussianBasis& basis, const GthPotential& pot, int z = 0);
 };
 
 /// @brief GPW cell [Bohr] from a Frame box [Å].
@@ -86,7 +88,8 @@ void require_converged(const GpwResult& result, int max_iter);
 /// reach the private atom-level bodies the Frame entries forward to. Only
 /// engine code (GPW internals, `GPWEvaluator`, the CUDA product shell and
 /// unit tests of internal kernels) may call them.
-struct GpwDftAccess {
+struct GpwDftAccess
+{
     /// @brief Disqualify the previous SCF before validating a new frame.
     /// @param m Method whose reference must converge again.
     static void invalidate_reference(GpwDft& m);
@@ -112,27 +115,22 @@ struct GpwDftAccess {
     /// @param guess_P_k Optional multi-k initial densities (RKS / UKS α).
     /// @param guess_P_k_beta Optional multi-k UKS β initial densities.
     /// @return The method's owned result (valid until the next run).
-    static GpwResult&
-    run(GpwDft& m, const std::vector<GpwAtom>& atoms,
-        const linalg::RealMatrix* guess_C = nullptr,
-        const linalg::RealMatrix* guess_P = nullptr,
-        const linalg::RealMatrix* guess_P_beta = nullptr,
-        const std::vector<linalg::CplxMatrix>* guess_P_k = nullptr,
-        const std::vector<linalg::CplxMatrix>* guess_P_k_beta = nullptr);
+    static GpwResult& run(GpwDft& m, const std::vector<GpwAtom>& atoms, const linalg::RealMatrix* guess_C = nullptr,
+                          const linalg::RealMatrix* guess_P = nullptr, const linalg::RealMatrix* guess_P_beta = nullptr,
+                          const std::vector<linalg::CplxMatrix>* guess_P_k = nullptr,
+                          const std::vector<linalg::CplxMatrix>* guess_P_k_beta = nullptr);
 
     /// @brief Γ overlap S at `atoms` (basis assembly only).
     /// @param m Built method (Γ path).
     /// @param atoms Geometry [Bohr].
     /// @return S [nb × nb], dimensionless.
-    static linalg::RealMatrix overlap(const GpwDft& m,
-                                      const std::vector<GpwAtom>& atoms);
+    static linalg::RealMatrix overlap(const GpwDft& m, const std::vector<GpwAtom>& atoms);
 
     /// @brief Multi-k Bloch overlaps S_k at `atoms`.
     /// @param m Built method (k path).
     /// @param atoms Geometry [Bohr].
     /// @return One S_k [nb × nb] per sampled k.
-    static std::vector<linalg::CplxMatrix>
-    overlap_k(const GpwDft& m, const std::vector<GpwAtom>& atoms);
+    static std::vector<linalg::CplxMatrix> overlap_k(const GpwDft& m, const std::vector<GpwAtom>& atoms);
 
     /// @brief Unbuilt copy of every parameter, the kinds and the cell.
     /// @param m Source method.
@@ -145,8 +143,7 @@ struct GpwDftAccess {
     /// @param frame Geometry [Å] + Z.
     /// @return One `GpwAtom` per local atom.
     /// @throws std::invalid_argument when a Z has no configured `Kind`.
-    static std::vector<GpwAtom> atoms_from_frame(const GpwDft& m,
-                                                 const Frame& frame);
+    static std::vector<GpwAtom> atoms_from_frame(const GpwDft& m, const Frame& frame);
 
     /// @brief Read-only operators and potentials from the most recent run.
     static const GpwGeometry& geometry(const GpwDft& m);

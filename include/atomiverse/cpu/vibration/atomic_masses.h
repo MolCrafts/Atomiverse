@@ -21,9 +21,12 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV
+{
+namespace cpu
+{
+namespace vib
+{
 
 /// @brief Standard atomic weight of element `Z` in amu (IUPAC-2013).
 ///
@@ -35,8 +38,10 @@ namespace vib {
 /// @return Isotope-averaged standard atomic weight [amu].
 /// @throws std::invalid_argument if `Z` is outside the supported range
 ///         (Python `ValueError`).
-inline double mass_amu(int Z) {
-    switch (Z) {
+inline double mass_amu(int Z)
+{
+    switch (Z)
+    {
     case 1:
         return 1.008; // H
     case 2:
@@ -74,9 +79,8 @@ inline double mass_amu(int Z) {
     case 18:
         return 39.948; // Ar
     default:
-        throw std::invalid_argument(
-            "cpu::vib::mass_amu: unsupported atomic number Z="
-            + std::to_string(Z) + " (IUPAC-2013 table covers Z=1..18)");
+        throw std::invalid_argument("cpu::vib::mass_amu: unsupported atomic number Z=" + std::to_string(Z) +
+                                    " (IUPAC-2013 table covers Z=1..18)");
     }
 }
 
@@ -92,8 +96,10 @@ inline double mass_amu(int Z) {
 /// @return IUPAC element symbol (e.g. `"C"`).
 /// @throws std::invalid_argument if `Z` is outside the supported range
 ///         (Python `ValueError`).
-inline std::string element_symbol(int Z) {
-    switch (Z) {
+inline std::string element_symbol(int Z)
+{
+    switch (Z)
+    {
     case 1:
         return "H";
     case 2:
@@ -131,9 +137,8 @@ inline std::string element_symbol(int Z) {
     case 18:
         return "Ar";
     default:
-        throw std::invalid_argument(
-            "cpu::vib::element_symbol: unsupported atomic number Z="
-            + std::to_string(Z) + " (symbol table covers Z=1..18)");
+        throw std::invalid_argument("cpu::vib::element_symbol: unsupported atomic number Z=" + std::to_string(Z) +
+                                    " (symbol table covers Z=1..18)");
     }
 }
 

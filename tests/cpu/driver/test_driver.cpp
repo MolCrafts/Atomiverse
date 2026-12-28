@@ -93,27 +93,34 @@ using atv_test::StubOptimizer;
 using atv_test::StubProbeEnergy;
 using atv_test::StubProbeForce;
 
-namespace {
+namespace
+{
 
-bool message_mentions(const std::exception& e, const std::string& needle) {
+bool message_mentions(const std::exception& e, const std::string& needle)
+{
     return std::string(e.what()).find(needle) != std::string::npos;
 }
 
 /// `d.build()` must throw a `std::runtime_error` whose message names `needle`.
 template <typename D>
-void expect_build_error(D& d, const std::string& needle) {
-    try {
+void expect_build_error(D& d, const std::string& needle)
+{
+    try
+    {
         d.build();
-        ADD_FAILURE() << "expected build() to throw, mentioning '" << needle
-                      << "'";
-    } catch (const std::runtime_error& e) {
+        ADD_FAILURE() << "expected build() to throw, mentioning '" << needle << "'";
+    }
+    catch (const std::runtime_error& e)
+    {
         EXPECT_TRUE(message_mentions(e, needle)) << e.what();
     }
 }
 
-cpu::Frame two_atoms() {
+cpu::Frame two_atoms()
+{
     cpu::Frame f(2);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_x)[i] = 0.5 * i;
         f.span(kAtom_y)[i] = 0.0;
         f.span(kAtom_z)[i] = 0.0;
@@ -124,7 +131,8 @@ cpu::Frame two_atoms() {
     return f;
 }
 
-cpu::Frame one_atom() {
+cpu::Frame one_atom()
+{
     cpu::Frame f(1);
     f.span(kAtom_x)[0] = 1.0;
     f.span(kAtom_y)[0] = 1.0;
@@ -135,7 +143,8 @@ cpu::Frame one_atom() {
 }
 
 template <typename PhaseEnum>
-void fill_slots(Plan<cpu::Component>& plan) {
+void fill_slots(Plan<cpu::Component>& plan)
+{
     plan.slots.resize(static_cast<std::size_t>(slot_count<PhaseEnum>()));
     for (int p = 0; p < slot_count<PhaseEnum>(); ++p)
         plan.slots[static_cast<std::size_t>(p)].phase = p;
@@ -143,7 +152,8 @@ void fill_slots(Plan<cpu::Component>& plan) {
 
 // ── Lifecycle probes ────────────────────────────────────────────────────────
 
-struct ProbeState {
+struct ProbeState
+{
     int builds = 0;
     int launches = 0;
     int destroys = 0;
@@ -151,25 +161,26 @@ struct ProbeState {
 
 /// Potential bound at `evaluate`, whose destructor reports into a shared
 /// state so a test can see who destroyed it and when.
-class LifetimeProbe final : public cpu::Potential {
+class LifetimeProbe final : public cpu::Potential
+{
   public:
-    explicit LifetimeProbe(std::shared_ptr<ProbeState> state)
-        : state_(std::move(state)) {}
+    explicit LifetimeProbe(std::shared_ptr<ProbeState> state) : state_(std::move(state)) {}
 
     LifetimeProbe(const LifetimeProbe&) = delete;
     LifetimeProbe& operator=(const LifetimeProbe&) = delete;
-    LifetimeProbe(LifetimeProbe&& other) noexcept
-        : state_(std::move(other.state_)) {}
+    LifetimeProbe(LifetimeProbe&& other) noexcept : state_(std::move(other.state_)) {}
     LifetimeProbe& operator=(LifetimeProbe&&) = delete;
 
-    ~LifetimeProbe() override {
+    ~LifetimeProbe() override
+    {
         if (state_)
             ++state_->destroys;
     }
 
     std::string name() const override { return "lifetime_probe"; }
     Role role() const override { return 0; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {make_binding(evaluate::Phase::evaluate, 0)};
     }
     void build(const cpu::BuildContext&) override { ++state_->builds; }
@@ -179,19 +190,23 @@ class LifetimeProbe final : public cpu::Potential {
     std::shared_ptr<ProbeState> state_;
 };
 
-class FailingLifecycleProbe : public cpu::Potential {
+class FailingLifecycleProbe : public cpu::Potential
+{
   public:
     std::string name() const override { return "failing_lifecycle_probe"; }
-    void build(const cpu::BuildContext&) override {
+    void build(const cpu::BuildContext&) override
+    {
         if (fail_build)
             throw std::runtime_error("build failure");
         ++builds;
     }
-    void launch(const cpu::LaunchContext&) override {
+    void launch(const cpu::LaunchContext&) override
+    {
         if (fail_launch)
             throw std::runtime_error("launch failure");
     }
-    void destroy(const cpu::DestroyContext& ctx) override {
+    void destroy(const cpu::DestroyContext& ctx) override
+    {
         ++destroys;
         observed_rows = ctx.frame.nlocal();
     }
@@ -200,12 +215,14 @@ class FailingLifecycleProbe : public cpu::Potential {
     std::size_t observed_rows = 0;
 };
 
-class LifecycleProbe : public cpu::Component {
+class LifecycleProbe : public cpu::Component
+{
   public:
     explicit LifecycleProbe(std::string label) : label_(std::move(label)) {}
     std::string name() const override { return label_; }
     void build(const cpu::BuildContext&) override { ++builds; }
-    void launch(const cpu::LaunchContext&) override {
+    void launch(const cpu::LaunchContext&) override
+    {
         ++launches;
         if (action)
             action();
@@ -218,7 +235,8 @@ class LifecycleProbe : public cpu::Component {
     std::string label_;
 };
 
-class CountedObs : public cpu::Observer {
+class CountedObs : public cpu::Observer
+{
   public:
     std::string name() const override { return "counted_obs"; }
     void build(const cpu::BuildContext&) override { ++builds; }
@@ -230,11 +248,13 @@ class CountedObs : public cpu::Observer {
 };
 
 /// Unmounts `counted_obs` from inside its own launch.
-class LaunchUnfixer : public cpu::Observer {
+class LaunchUnfixer : public cpu::Observer
+{
   public:
     cpu::md::MD* host = nullptr;
     std::string name() const override { return "launch_unfixer"; }
-    void launch(const cpu::LaunchContext&) override {
+    void launch(const cpu::LaunchContext&) override
+    {
         if (host)
             host->unfix("counted_obs");
     }
@@ -242,11 +262,13 @@ class LaunchUnfixer : public cpu::Observer {
 
 /// Records `LaunchContext::forces_requested` on every launch. A plain
 /// Component, so it never doubles as a preset's energy source.
-class ForcesFlagProbe final : public cpu::Component {
+class ForcesFlagProbe final : public cpu::Component
+{
   public:
     explicit ForcesFlagProbe(std::string tag) : tag_(std::move(tag)) {}
     std::string name() const override { return tag_; }
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         ++launches;
         if (ctx.forces_requested)
             ++true_launches;
@@ -262,14 +284,17 @@ class ForcesFlagProbe final : public cpu::Component {
 };
 
 /// Records which Runtime, decomposition and frame its build / launch saw.
-class RuntimeProbe : public cpu::Component {
+class RuntimeProbe : public cpu::Component
+{
   public:
     std::string name() const override { return "runtime_probe"; }
-    void build(const cpu::BuildContext& ctx) override {
+    void build(const cpu::BuildContext& ctx) override
+    {
         ++builds;
         build_runtime = ctx.runtime.exec.runtime;
     }
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         ++calls;
         launch_runtime = ctx.runtime.exec.runtime;
         launch_dd = ctx.runtime.md.dd;
@@ -284,16 +309,19 @@ class RuntimeProbe : public cpu::Component {
 };
 
 /// Counts build/launch/destroy; publishes zero force after `at` calls.
-class ConvergeAt : public cpu::Component {
+class ConvergeAt : public cpu::Component
+{
   public:
     explicit ConvergeAt(int at) : at_(at) {}
     std::string name() const override { return "converge_at"; }
     void build(const cpu::BuildContext&) override { ++builds; }
     void destroy(const cpu::DestroyContext&) override { ++destroys; }
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         const bool done = (calls >= at_);
         ++calls;
-        if (auto* m = ctx.runtime.loop.metrics) {
+        if (auto* m = ctx.runtime.loop.metrics)
+        {
             m->max_force = done ? 0.0 : 1e3;
             m->rms_force = done ? 0.0 : 1e3;
             m->energy_change = done ? 0.0 : 1e3;
@@ -309,12 +337,15 @@ class ConvergeAt : public cpu::Component {
 };
 
 /// Publishes a fixed force into the active loop's metrics.
-class PublishForce : public cpu::Component {
+class PublishForce : public cpu::Component
+{
   public:
     explicit PublishForce(double f) : f_(f) {}
     std::string name() const override { return "publish_force"; }
-    void launch(const cpu::LaunchContext& ctx) override {
-        if (auto* m = ctx.runtime.loop.metrics) {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
+        if (auto* m = ctx.runtime.loop.metrics)
+        {
             m->max_force = f_;
             m->rms_force = f_;
             m->energy_change = f_;
@@ -327,11 +358,13 @@ class PublishForce : public cpu::Component {
 };
 
 /// Counts its launches and runs an optional action.
-class ActionHook : public cpu::Component {
+class ActionHook : public cpu::Component
+{
   public:
     std::function<void(const cpu::LaunchContext&)> action;
     std::string name() const override { return "hook"; }
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         if (action)
             action(ctx);
     }
@@ -339,7 +372,8 @@ class ActionHook : public cpu::Component {
 
 /// A Verlet neighbor provider whose supported cutoff is min(2.5, reach) [Å]:
 /// its enumeration reach includes the skin, its interaction cutoff does not.
-class SpyNeighbor : public cpu::Component, public cpu::NeighborProvider {
+class SpyNeighbor : public cpu::Component, public cpu::NeighborProvider
+{
   public:
     int n_decide = 0;
     int delay = 10;
@@ -347,26 +381,24 @@ class SpyNeighbor : public cpu::Component, public cpu::NeighborProvider {
     std::string name() const override { return "spy_neighbor"; }
     bool verlet_engine() const override { return true; }
     NeighborProvider* neighbor_provider() override { return this; }
-    const NeighborProvider* as_neighbor_provider() const override {
-        return this;
-    }
+    const NeighborProvider* as_neighbor_provider() const override { return this; }
     void forbid_row_reordering() override {}
     double supported_cutoff() const override { return std::min(2.5, reach); }
     double neighbor_reach() const override { return reach; }
-    bool decide_reneighbor(cpu::Context&, cpu::Frame&, bool) override {
+    bool decide_reneighbor(cpu::Context&, cpu::Frame&, bool) override
+    {
         ++n_decide;
         return n_decide >= delay;
     }
     void launch(const cpu::LaunchContext&) override {}
 };
 
-class CutoffConsumer : public cpu::Component, public cpu::NeighborConsumer {
+class CutoffConsumer : public cpu::Component, public cpu::NeighborConsumer
+{
   public:
     double cutoff = 2.7;
     std::string name() const override { return "cutoff_consumer"; }
-    const cpu::NeighborConsumer* as_neighbor_consumer() const override {
-        return this;
-    }
+    const cpu::NeighborConsumer* as_neighbor_consumer() const override { return this; }
     AccReal neighbor_cutoff() const override { return cutoff; }
     // Halo width is a different contract; a wider halo cannot repair the CSR.
     AccReal halo_cutoff() const override { return 5; }
@@ -374,11 +406,13 @@ class CutoffConsumer : public cpu::Component, public cpu::NeighborConsumer {
 };
 
 /// Evaluate-kind default bindings, for the kind gate of an MD driver.
-class EvaluateKindProbe : public cpu::Component {
+class EvaluateKindProbe : public cpu::Component
+{
   public:
     std::string name() const override { return "evaluate_kind_probe"; }
     Role role() const override { return 0; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {make_binding(evaluate::Phase::evaluate, 0)};
     }
     void launch(const cpu::LaunchContext&) override {}
@@ -388,18 +422,18 @@ class EvaluateKindProbe : public cpu::Component {
 
 /// A stop-only guard written outside the library (LAMMPS `fix halt`): it
 /// reads the frame (kinetic energy) and the context (DOF count).
-class StopWhenTooHot : public cpu::Criterion {
+class StopWhenTooHot : public cpu::Criterion
+{
   public:
     explicit StopWhenTooHot(double t_max) : t_max_(t_max) {}
     std::string name() const override { return "stop_when_too_hot"; }
     void launch(const cpu::LaunchContext&) override {} // verdict-only
-    Verdict verdict(const cpu::LoopState& s) override {
+    Verdict verdict(const cpu::LoopState& s) override
+    {
         const int ndof = s.runtime.md.n_dof_global;
         if (ndof <= 0)
             return Verdict::Continue;
-        const double T =
-            2.0 * s.frame.meta.get(kKinetic)
-            / (ndof * units::UnitSystem::lj().boltzmann_constant());
+        const double T = 2.0 * s.frame.meta.get(kKinetic) / (ndof * units::UnitSystem::lj().boltzmann_constant());
         return (T > t_max_) ? Verdict::Stop : Verdict::Continue;
     }
 
@@ -408,17 +442,17 @@ class StopWhenTooHot : public cpu::Criterion {
 };
 
 /// Returns Converged without declaring itself a convergence requirement.
-class UndeclaredSuccess : public cpu::Criterion {
+class UndeclaredSuccess : public cpu::Criterion
+{
   public:
     std::string name() const override { return "undeclared_success"; }
     void launch(const cpu::LaunchContext&) override {}
-    Verdict verdict(const cpu::LoopState&) override {
-        return Verdict::Converged;
-    }
+    Verdict verdict(const cpu::LoopState&) override { return Verdict::Converged; }
 };
 
 /// A no-op `scf::Phase::fock` stage that counts its launches.
-class StageProbe : public cpu::Component {
+class StageProbe : public cpu::Component
+{
   public:
     std::string name() const override { return "scf_stage_probe"; }
     void launch(const cpu::LaunchContext&) override { ++launches; }
@@ -426,12 +460,14 @@ class StageProbe : public cpu::Component {
 };
 
 /// Always votes Continue; records how many stages had run at its first poll.
-class ContinueCriterion : public cpu::Criterion {
+class ContinueCriterion : public cpu::Criterion
+{
   public:
     explicit ContinueCriterion(const StageProbe* stage) : stage_(stage) {}
     std::string name() const override { return "continue_criterion"; }
     void launch(const cpu::LaunchContext&) override {}
-    Verdict verdict(const cpu::LoopState&) override {
+    Verdict verdict(const cpu::LoopState&) override
+    {
         if (polls == 0 && stage_)
             stage_at_first_poll = stage_->launches;
         ++polls;
@@ -446,13 +482,15 @@ class ContinueCriterion : public cpu::Criterion {
 
 /// Continue for the first `at` polls, then Converged. It only RETURNS a
 /// verdict; it cannot write the loop's status.
-class ConvergeAfter : public cpu::Criterion {
+class ConvergeAfter : public cpu::Criterion
+{
   public:
     bool contributes_to_convergence() const override { return true; }
     explicit ConvergeAfter(int at) : at_(at) {}
     std::string name() const override { return "converge_after"; }
     void launch(const cpu::LaunchContext&) override {}
-    Verdict verdict(const cpu::LoopState&) override {
+    Verdict verdict(const cpu::LoopState&) override
+    {
         const bool done = polls >= at_;
         ++polls;
         return done ? Verdict::Converged : Verdict::Continue;
@@ -463,23 +501,27 @@ class ConvergeAfter : public cpu::Criterion {
     int at_;
 };
 
-class AlwaysConverged : public cpu::Criterion {
+class AlwaysConverged : public cpu::Criterion
+{
   public:
     bool contributes_to_convergence() const override { return true; }
     std::string name() const override { return "always_converged"; }
     void launch(const cpu::LaunchContext&) override {}
-    Verdict verdict(const cpu::LoopState&) override {
+    Verdict verdict(const cpu::LoopState&) override
+    {
         ++polls;
         return Verdict::Converged;
     }
     int polls = 0;
 };
 
-class AlwaysStop : public cpu::Criterion {
+class AlwaysStop : public cpu::Criterion
+{
   public:
     std::string name() const override { return "always_stop"; }
     void launch(const cpu::LaunchContext&) override {}
-    Verdict verdict(const cpu::LoopState&) override {
+    Verdict verdict(const cpu::LoopState&) override
+    {
         ++polls;
         return Verdict::Stop;
     }
@@ -489,7 +531,8 @@ class AlwaysStop : public cpu::Criterion {
 // ── Loop nodes ──────────────────────────────────────────────────────────────
 
 /// Exposes the poll and the outer status / metrics of an MD-phase loop.
-class PollDriver : public cpu::Driver<md::Phase> {
+class PollDriver : public cpu::Driver<md::Phase>
+{
   public:
     void validate_components() const override {}
     using cpu::Driver<md::Phase>::poll_criteria_;
@@ -499,11 +542,14 @@ class PollDriver : public cpu::Driver<md::Phase> {
 
 /// A loop over `scf::Phase` whose `run()` composes the protected loop
 /// primitives: `budget` iterations, polling after the stages of each.
-struct ScfPhaseProbe : cpu::Driver<scf::Phase> {
-    int run(cpu::Frame& frame, int budget) {
+struct ScfPhaseProbe : cpu::Driver<scf::Phase>
+{
+    int run(cpu::Frame& frame, int budget)
+    {
         setup_pass(frame);
         int iters = 0;
-        for (int s = 0; s < budget; ++s) {
+        for (int s = 0; s < budget; ++s)
+        {
             mutable_outer_status().reset();
             step_once(s);
             ++iters;
@@ -519,12 +565,15 @@ struct ScfPhaseProbe : cpu::Driver<scf::Phase> {
 };
 
 /// Minimal loop over md::Phase — a PARENT with the same primitive `run()`.
-class OuterLoop : public cpu::Driver<md::Phase> {
+class OuterLoop : public cpu::Driver<md::Phase>
+{
   public:
-    int run(cpu::Frame& frame, int budget) {
+    int run(cpu::Frame& frame, int budget)
+    {
         setup_pass(frame);
         int iters = 0;
-        for (int s = 0; s < budget; ++s) {
+        for (int s = 0; s < budget; ++s)
+        {
             mutable_outer_status().reset();
             step_once(s);
             ++iters;
@@ -540,7 +589,8 @@ class OuterLoop : public cpu::Driver<md::Phase> {
 };
 
 /// Minimal loop over minimizer::Phase — a CHILD with a different enum.
-class InnerLoop : public cpu::Driver<minimizer::Phase> {
+class InnerLoop : public cpu::Driver<minimizer::Phase>
+{
   public:
     int default_budget() const override { return 10; }
 
@@ -549,9 +599,11 @@ class InnerLoop : public cpu::Driver<minimizer::Phase> {
 };
 
 /// A loop over `scf::Phase` that sets up, steps once and tears down.
-class DirectScfLoop : public cpu::Driver<scf::Phase> {
+class DirectScfLoop : public cpu::Driver<scf::Phase>
+{
   public:
-    void run(cpu::Frame& frame) {
+    void run(cpu::Frame& frame)
+    {
         setup_pass(frame);
         step_once(0);
         teardown_pass();
@@ -562,7 +614,8 @@ class DirectScfLoop : public cpu::Driver<scf::Phase> {
 };
 
 /// A sampling loop whose live run is opened by hand.
-class LiveLoop : public cpu::Driver<sampling::Phase> {
+class LiveLoop : public cpu::Driver<sampling::Phase>
+{
   public:
     void validate_components() const override {}
     using Driver::begin_run_;
@@ -571,7 +624,8 @@ class LiveLoop : public cpu::Driver<sampling::Phase> {
 };
 
 /// An MD-phase loop whose `run()` only opens (or refreshes) the live run.
-class ContractDriver : public cpu::Driver<md::Phase> {
+class ContractDriver : public cpu::Driver<md::Phase>
+{
   public:
     ~ContractDriver() { this->flush_live_(); }
     void run(cpu::Frame& frame, int) { this->begin_run_(frame); }
@@ -582,13 +636,15 @@ class ContractDriver : public cpu::Driver<md::Phase> {
 
 /// Counts `install_defaults()` and injects the integrator from inside it —
 /// chaining to `MD::install_defaults()` so MD's own infrastructure stays.
-class HookCounterDynamics : public cpu::md::MD {
+class HookCounterDynamics : public cpu::md::MD
+{
   public:
     int install_calls = 0;
     StubIntegrator integ;
 
   protected:
-    void install_defaults() override {
+    void install_defaults() override
+    {
         ++install_calls;
         cpu::md::MD::install_defaults();
         this->on(md::Phase::initial_integrate).add_ref(integ);
@@ -598,27 +654,20 @@ class HookCounterDynamics : public cpu::md::MD {
 /// A long-range half that opts into the typed protocol — proves the Driver
 /// keys on `as_long_range_participant()`, not on concrete CoulLong / Ewald
 /// classes or component names.
-class LongRangeStub final : public cpu::Potential,
-                            public cpu::LongRangeParticipant {
+class LongRangeStub final : public cpu::Potential, public cpu::LongRangeParticipant
+{
   public:
-    LongRangeStub(std::string name, cpu::LongRangeRole role, double alpha,
-                  bool provides_stress = false)
-        : name_(std::move(name)), contract_{role, alpha, 0, 0},
-          provides_stress_(provides_stress) {}
+    LongRangeStub(std::string name, cpu::LongRangeRole role, double alpha, bool provides_stress = false)
+        : name_(std::move(name)), contract_{role, alpha, 0, 0}, provides_stress_(provides_stress)
+    {
+    }
 
     std::string name() const override { return name_; }
     Role role() const override { return 0; }
     bool provides_system_stress() const override { return provides_stress_; }
-    const cpu::LongRangeParticipant*
-    as_long_range_participant() const override {
-        return this;
-    }
-    cpu::LongRangeContract long_range_contract() const override {
-        return contract_;
-    }
-    std::vector<DefaultBinding> default_bindings() const override {
-        return {make_binding(md::Phase::force)};
-    }
+    const cpu::LongRangeParticipant* as_long_range_participant() const override { return this; }
+    cpu::LongRangeContract long_range_contract() const override { return contract_; }
+    std::vector<DefaultBinding> default_bindings() const override { return {make_binding(md::Phase::force)}; }
     void launch(const cpu::LaunchContext&) override {}
 
   private:
@@ -627,21 +676,24 @@ class LongRangeStub final : public cpu::Potential,
     bool provides_stress_ = false;
 };
 
-class StressConsumerStub final : public cpu::Component {
+class StressConsumerStub final : public cpu::Component
+{
   public:
     std::string name() const override { return "stress-consumer"; }
     bool requires_system_stress() const override { return true; }
-    std::vector<DefaultBinding> default_bindings() const override {
-        return {make_binding(md::Phase::final_integrate)};
-    }
+    std::vector<DefaultBinding> default_bindings() const override { return {make_binding(md::Phase::final_integrate)}; }
     void launch(const cpu::LaunchContext&) override {}
 };
 
 /// The message of the `build()` error, or "" (and a failure) if none.
-std::string build_error(cpu::md::MD& sim) {
-    try {
+std::string build_error(cpu::md::MD& sim)
+{
+    try
+    {
         sim.build();
-    } catch (const std::runtime_error& err) {
+    }
+    catch (const std::runtime_error& err)
+    {
         return err.what();
     }
     ADD_FAILURE() << "expected MD::build() to reject the component graph";
@@ -656,18 +708,16 @@ constexpr double kOtherDt = 1.0; // [fs] — a DIFFERENT, conflicting one
 /// @brief Test-only integrator that publishes a timestep [fs] through the
 /// protocol. Deliberately not one of the shipping integrators: the push walk
 /// must key on the typed accessor, never on a concrete class or a name.
-class TimestepProviderStub final : public ATV::cpu::Integrator,
-                                   public ATV::cpu::TimestepProvider {
+class TimestepProviderStub final : public ATV::cpu::Integrator, public ATV::cpu::TimestepProvider
+{
   public:
-    TimestepProviderStub(std::string name, double dt_fs)
-        : name_(std::move(name)), dt_fs_(dt_fs) {}
+    TimestepProviderStub(std::string name, double dt_fs) : name_(std::move(name)), dt_fs_(dt_fs) {}
 
     std::string name() const override { return name_; }
-    const ATV::cpu::TimestepProvider* as_timestep_provider() const override {
-        return this;
-    }
+    const ATV::cpu::TimestepProvider* as_timestep_provider() const override { return this; }
     double timestep() const override { return dt_fs_; }
-    std::vector<ATV::DefaultBinding> default_bindings() const override {
+    std::vector<ATV::DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0)};
     }
     void launch(const ATV::cpu::LaunchContext&) override {}
@@ -683,11 +733,10 @@ class TimestepProviderStub final : public ATV::cpu::Integrator,
 /// `set_timestep` reproduces the documented contract of the real consumers
 /// (`GPWEvaluator`, later `MeanFieldMethod`): a dt that is not finite and > 0
 /// is rejected where it arrives, so a bad value can never be stored.
-class TimestepConsumerStub final : public ATV::cpu::Component,
-                                   public ATV::cpu::TimestepConsumer {
+class TimestepConsumerStub final : public ATV::cpu::Component, public ATV::cpu::TimestepConsumer
+{
   public:
-    TimestepConsumerStub(std::string name, bool required)
-        : name_(std::move(name)), required_(required) {}
+    TimestepConsumerStub(std::string name, bool required) : name_(std::move(name)), required_(required) {}
 
     int set_calls = 0;
     int build_calls = 0;
@@ -698,24 +747,23 @@ class TimestepConsumerStub final : public ATV::cpu::Component,
     ATV::cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return required_; }
 
-    void set_timestep(double dt_fs) override {
+    void set_timestep(double dt_fs) override
+    {
         if (!(dt_fs > 0.0) || !std::isfinite(dt_fs))
-            throw std::invalid_argument(
-                name_ + ": timestep must be finite and > 0 [fs], got "
-                + std::to_string(dt_fs));
+            throw std::invalid_argument(name_ + ": timestep must be finite and > 0 [fs], got " + std::to_string(dt_fs));
         ++set_calls;
         received_dt_fs = dt_fs;
     }
 
     /// @brief True once a usable nuclear dt has been received.
-    bool holds_usable_dt() const {
-        return received_dt_fs > 0.0 && std::isfinite(received_dt_fs);
-    }
+    bool holds_usable_dt() const { return received_dt_fs > 0.0 && std::isfinite(received_dt_fs); }
 
-    std::vector<ATV::DefaultBinding> default_bindings() const override {
+    std::vector<ATV::DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, 0)};
     }
-    void build(const ATV::cpu::BuildContext&) override {
+    void build(const ATV::cpu::BuildContext&) override
+    {
         ++build_calls;
         dt_known_at_build = holds_usable_dt();
     }
@@ -730,17 +778,17 @@ class TimestepConsumerStub final : public ATV::cpu::Component,
 
 /// A force term that resolves its own atoms by tag and owns no topology —
 /// the `FixSettle` shape, reduced to the one declaration under test.
-class TagNamingPotential : public cpu::Potential {
+class TagNamingPotential : public cpu::Potential
+{
   public:
     explicit TagNamingPotential(bool declares) : declares_(declares) {}
     std::string name() const override { return "tag_naming"; }
     bool requires_tag_index() const override { return declares_; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::evaluate::Phase::evaluate, 0)};
     }
-    void launch(const cpu::LaunchContext& ctx) override {
-        ctx.frame.meta.get(kEnergy) += 0.0;
-    }
+    void launch(const cpu::LaunchContext& ctx) override { ctx.frame.meta.get(kEnergy) += 0.0; }
 
   private:
     bool declares_;
@@ -749,10 +797,12 @@ class TagNamingPotential : public cpu::Potential {
 #ifdef ATV_HAS_POTENTIALS
 /// A force term with no curvature: a uniform push that is not declared an
 /// external drive.
-class UndeclaredPush : public cpu::Potential {
+class UndeclaredPush : public cpu::Potential
+{
   public:
     std::string name() const override { return "undeclared_push"; }
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         for (int i = 0; i < ctx.frame.nlocal(); ++i)
             ctx.frame.span(kAtom_fx)[i] += 0.01;
     }
@@ -765,7 +815,8 @@ class UndeclaredPush : public cpu::Potential {
 
 /// `install_defaults()` runs once per build and BEFORE `validate_components()`:
 /// the integrator it injects satisfies MD's required role.
-TEST(Driver, BuildInstallsDefaultsBeforeValidation) {
+TEST(Driver, BuildInstallsDefaultsBeforeValidation)
+{
     HookCounterDynamics d;
     StubForceEvaluator force;
     d.on(md::Phase::force).add_ref(force);
@@ -776,7 +827,8 @@ TEST(Driver, BuildInstallsDefaultsBeforeValidation) {
 
 /// `phase_wants_forces` defaults to true: the force / evaluate slots of the
 /// presets that do not override it launch requesting forces.
-TEST(Driver, BuildRequestsForcesOnEveryPhaseByDefault) {
+TEST(Driver, BuildRequestsForcesOnEveryPhaseByDefault)
+{
     {
         SCOPED_TRACE("MD force");
         cpu::Frame frame = make_trivial_frame(2);
@@ -790,8 +842,7 @@ TEST(Driver, BuildRequestsForcesOnEveryPhaseByDefault) {
         sim.build();
         sim.run(frame, /*n_steps=*/1);
         ASSERT_GT(probe.launches, 0);
-        EXPECT_EQ(probe.false_launches, 0)
-            << "MD's force phase was launched energy-only";
+        EXPECT_EQ(probe.false_launches, 0) << "MD's force phase was launched energy-only";
         EXPECT_EQ(probe.true_launches, probe.launches);
     }
 #ifdef ATV_HAS_MINIMIZER
@@ -809,8 +860,7 @@ TEST(Driver, BuildRequestsForcesOnEveryPhaseByDefault) {
         opt.build();
         opt.run(frame, /*max_iter=*/1);
         ASSERT_GT(probe.launches, 0);
-        EXPECT_EQ(probe.false_launches, 0)
-            << "Minimize's force phase was launched energy-only";
+        EXPECT_EQ(probe.false_launches, 0) << "Minimize's force phase was launched energy-only";
         EXPECT_EQ(probe.true_launches, probe.launches);
     }
 #endif
@@ -825,14 +875,15 @@ TEST(Driver, BuildRequestsForcesOnEveryPhaseByDefault) {
         e.build();
         e.run(frame);
         ASSERT_GT(probe.launches, 0);
-        EXPECT_EQ(probe.false_launches, 0)
-            << "Evaluate's evaluate phase was launched energy-only";
+        EXPECT_EQ(probe.false_launches, 0) << "Evaluate's evaluate phase was launched energy-only";
         EXPECT_EQ(probe.true_launches, probe.launches);
     }
 }
 
-TEST(Driver, BuildRetainsMountsAndRecompilesSamePlan) {
-    class LiveProbe : public cpu::Potential {
+TEST(Driver, BuildRetainsMountsAndRecompilesSamePlan)
+{
+    class LiveProbe : public cpu::Potential
+    {
       public:
         std::string name() const override { return "live_probe"; }
         void launch(const cpu::LaunchContext&) override {}
@@ -855,18 +906,19 @@ TEST(Driver, BuildRetainsMountsAndRecompilesSamePlan) {
     eval.build();
     const auto& second = eval.plan();
     ASSERT_EQ(first.slots.size(), second.slots.size());
-    for (std::size_t s = 0; s < first.slots.size(); ++s) {
+    for (std::size_t s = 0; s < first.slots.size(); ++s)
+    {
         ASSERT_EQ(first.slots[s].ops.size(), second.slots[s].ops.size());
         for (std::size_t o = 0; o < first.slots[s].ops.size(); ++o)
-            EXPECT_EQ(first.slots[s].ops[o].component,
-                      second.slots[s].ops[o].component);
+            EXPECT_EQ(first.slots[s].ops[o].component, second.slots[s].ops[o].component);
     }
 }
 
 /// The neighbor list must cover each consumer's interaction cutoff — its
 /// supported cutoff, which excludes the skin — at build and again when a
 /// consumer is mounted on a live run.
-TEST(Driver, BuildRejectsInteractionCutoffBeyondNeighborCoverage) {
+TEST(Driver, BuildRejectsInteractionCutoffBeyondNeighborCoverage)
+{
     SpyNeighbor neighbor;
     neighbor.reach = 2.8;
     CutoffConsumer consumer, added;
@@ -884,17 +936,18 @@ TEST(Driver, BuildRejectsInteractionCutoffBeyondNeighborCoverage) {
 
 /// A real-space long-range half needs exactly one reciprocal-space partner,
 /// and vice versa (`validate_long_range_contract_`).
-TEST(Driver, BuildRejectsUnpairedLongRangeHalf) {
-    struct Case {
+TEST(Driver, BuildRejectsUnpairedLongRangeHalf)
+{
+    struct Case
+    {
         const char* name;
         cpu::LongRangeRole role;
         const char* missing;
     };
     for (const Case c :
-         {Case{"real-half", cpu::LongRangeRole::RealSpace,
-               "exactly one reciprocal-space partner"},
-          Case{"reciprocal-half", cpu::LongRangeRole::ReciprocalSpace,
-               "exactly one real-space partner"}}) {
+         {Case{"real-half", cpu::LongRangeRole::RealSpace, "exactly one reciprocal-space partner"},
+          Case{"reciprocal-half", cpu::LongRangeRole::ReciprocalSpace, "exactly one real-space partner"}})
+    {
         SCOPED_TRACE(c.name);
         cpu::md::MD sim;
         sim.set_integrator(cpu::md::VelocityVerlet{1.0});
@@ -906,15 +959,13 @@ TEST(Driver, BuildRejectsUnpairedLongRangeHalf) {
 }
 
 /// Two halves of one role are rejected, naming both by `name()`.
-TEST(Driver, BuildRejectsDuplicateLongRangeRole) {
+TEST(Driver, BuildRejectsDuplicateLongRangeRole)
+{
     cpu::md::MD sim;
     sim.set_integrator(cpu::md::VelocityVerlet{1.0});
-    sim.set_evaluator(
-        LongRangeStub{"real-a", cpu::LongRangeRole::RealSpace, 0.3});
-    sim.set_evaluator(
-        LongRangeStub{"real-b", cpu::LongRangeRole::RealSpace, 0.3});
-    sim.set_evaluator(
-        LongRangeStub{"reciprocal", cpu::LongRangeRole::ReciprocalSpace, 0.3});
+    sim.set_evaluator(LongRangeStub{"real-a", cpu::LongRangeRole::RealSpace, 0.3});
+    sim.set_evaluator(LongRangeStub{"real-b", cpu::LongRangeRole::RealSpace, 0.3});
+    sim.set_evaluator(LongRangeStub{"reciprocal", cpu::LongRangeRole::ReciprocalSpace, 0.3});
     const std::string error = build_error(sim);
     EXPECT_NE(error.find("duplicate real-space"), std::string::npos);
     EXPECT_NE(error.find("real-a"), std::string::npos);
@@ -922,13 +973,12 @@ TEST(Driver, BuildRejectsDuplicateLongRangeRole) {
 }
 
 /// The two halves must split the interaction at the same Ewald alpha.
-TEST(Driver, BuildRejectsLongRangeAlphaMismatch) {
+TEST(Driver, BuildRejectsLongRangeAlphaMismatch)
+{
     cpu::md::MD sim;
     sim.set_integrator(cpu::md::VelocityVerlet{1.0});
-    sim.set_evaluator(
-        LongRangeStub{"real", cpu::LongRangeRole::RealSpace, 0.3});
-    sim.set_evaluator(
-        LongRangeStub{"reciprocal", cpu::LongRangeRole::ReciprocalSpace, 0.31});
+    sim.set_evaluator(LongRangeStub{"real", cpu::LongRangeRole::RealSpace, 0.3});
+    sim.set_evaluator(LongRangeStub{"reciprocal", cpu::LongRangeRole::ReciprocalSpace, 0.31});
     const std::string error = build_error(sim);
     EXPECT_NE(error.find("alpha mismatch"), std::string::npos);
     EXPECT_NE(error.find("real"), std::string::npos);
@@ -937,37 +987,33 @@ TEST(Driver, BuildRejectsLongRangeAlphaMismatch) {
 
 /// A matched pair builds as ordinary components, also next to a stress
 /// consumer: the halves only need to agree on alpha.
-TEST(Driver, BuildAcceptsMatchedLongRangePair) {
+TEST(Driver, BuildAcceptsMatchedLongRangePair)
+{
     {
         cpu::md::MD sim;
         sim.set_integrator(cpu::md::VelocityVerlet{1.0});
-        sim.set_evaluator(
-            LongRangeStub{"real", cpu::LongRangeRole::RealSpace, 0.3});
-        sim.set_evaluator(LongRangeStub{
-            "reciprocal", cpu::LongRangeRole::ReciprocalSpace, 0.3});
+        sim.set_evaluator(LongRangeStub{"real", cpu::LongRangeRole::RealSpace, 0.3});
+        sim.set_evaluator(LongRangeStub{"reciprocal", cpu::LongRangeRole::ReciprocalSpace, 0.3});
         EXPECT_NO_THROW(sim.build());
     }
     {
         cpu::md::MD sim;
         sim.set_integrator(cpu::md::VelocityVerlet{1.0});
-        sim.set_evaluator(
-            LongRangeStub{"real", cpu::LongRangeRole::RealSpace, 0.3});
-        sim.set_evaluator(LongRangeStub{
-            "reciprocal", cpu::LongRangeRole::ReciprocalSpace, 0.3,
-            /*provides_stress=*/false});
+        sim.set_evaluator(LongRangeStub{"real", cpu::LongRangeRole::RealSpace, 0.3});
+        sim.set_evaluator(LongRangeStub{"reciprocal", cpu::LongRangeRole::ReciprocalSpace, 0.3,
+                                        /*provides_stress=*/false});
         sim.set_observer(StressConsumerStub{});
         EXPECT_NO_THROW(sim.build());
     }
 }
 
 /// One participant bound at two phases is one half, not a duplicate.
-TEST(Driver, BuildCountsMultiPhaseLongRangeParticipantOnce) {
+TEST(Driver, BuildCountsMultiPhaseLongRangeParticipantOnce)
+{
     cpu::md::MD sim;
     sim.set_integrator(cpu::md::VelocityVerlet{1.0});
-    sim.set_evaluator(
-        LongRangeStub{"real", cpu::LongRangeRole::RealSpace, 0.3});
-    LongRangeStub reciprocal{"reciprocal", cpu::LongRangeRole::ReciprocalSpace,
-                             0.3};
+    sim.set_evaluator(LongRangeStub{"real", cpu::LongRangeRole::RealSpace, 0.3});
+    LongRangeStub reciprocal{"reciprocal", cpu::LongRangeRole::ReciprocalSpace, 0.3};
     sim.on(md::Phase::force).add_ref(reciprocal);
     sim.on(md::Phase::end_of_step).add_ref(reciprocal);
     EXPECT_NO_THROW(sim.build());
@@ -977,11 +1023,11 @@ TEST(Driver, BuildCountsMultiPhaseLongRangeParticipantOnce) {
 /// With a curvature consumer mounted, a force term that is neither a
 /// `CurvatureSource` nor an `ExternalDrive` is refused at build
 /// (`negotiate_curvature_`). The throw is the driver's, not the observer's.
-TEST(Driver, BuildRejectsForceTermWithoutCurvatureSource) {
+TEST(Driver, BuildRejectsForceTermWithoutCurvatureSource)
+{
     cpu::Evaluate eval;
     eval.set_units("metal");
-    eval.set_evaluator(
-        cpu::PairBorn{nacl_fixture::tosi_fumi(), nacl_fixture::kCut});
+    eval.set_evaluator(cpu::PairBorn{nacl_fixture::tosi_fumi(), nacl_fixture::kCut});
     eval.on(evaluate::Phase::evaluate).add(UndeclaredPush{}, 5);
     cpu::ConfigurationalTemperature observer;
     eval.on(evaluate::Phase::finalize).add_ref(observer);
@@ -998,7 +1044,8 @@ TEST(Driver, BuildRejectsForceTermWithoutCurvatureSource) {
 /// naming one leaves the user diffing the whole component set for the other.
 /// Unconditional: no consumer is registered here, so this is not "the push
 /// failed", it is "the clock is ambiguous".
-TEST(Driver, BuildRejectsConflictingTimestepProvidersNamingBoth) {
+TEST(Driver, BuildRejectsConflictingTimestepProvidersNamingBoth)
+{
     TimestepProviderStub fast{"stub_integrator_dt_half", kDt};
     TimestepProviderStub slow{"stub_integrator_dt_one", kOtherDt};
     atv_test::NoOpForce force;
@@ -1008,17 +1055,21 @@ TEST(Driver, BuildRejectsConflictingTimestepProvidersNamingBoth) {
     sim.on(md::Phase::initial_integrate).add_ref(slow, 10);
     sim.set_observer_ref(force);
 
-    try {
+    try
+    {
         sim.build();
         FAIL() << "expected MD::build() to reject two disagreeing timesteps";
-    } catch (const std::runtime_error& e) {
+    }
+    catch (const std::runtime_error& e)
+    {
         EXPECT_TRUE(message_mentions(e, "stub_integrator_dt_half")) << e.what();
         EXPECT_TRUE(message_mentions(e, "stub_integrator_dt_one")) << e.what();
     }
 }
 
 /// Equal timestep values do not make two independent integrators one owner.
-TEST(Driver, BuildRejectsTwoTimestepProvidersWithEqualTimesteps) {
+TEST(Driver, BuildRejectsTwoTimestepProvidersWithEqualTimesteps)
+{
     TimestepProviderStub one{"stub_integrator_a", kDt};
     TimestepProviderStub two{"stub_integrator_b", kDt};
     atv_test::NoOpForce force;
@@ -1035,7 +1086,8 @@ TEST(Driver, BuildRejectsTwoTimestepProvidersWithEqualTimesteps) {
 }
 
 /// One provider bound at both integration phases is one clock, not two.
-TEST(Driver, BuildAcceptsOneProviderBoundToBothIntegrationPhases) {
+TEST(Driver, BuildAcceptsOneProviderBoundToBothIntegrationPhases)
+{
     TimestepProviderStub clock{"clock", kDt};
     TimestepConsumerStub consumer{"consumer", true};
     atv_test::NoOpForce force;
@@ -1052,7 +1104,8 @@ TEST(Driver, BuildAcceptsOneProviderBoundToBothIntegrationPhases) {
 /// the exact silent-wrong-answer this protocol exists to kill. The message must
 /// name the consumer AND the protocol, so the fix ("add an MD integrator") is
 /// readable from the error alone.
-TEST(Driver, BuildRejectsRequiredTimestepConsumerWithoutProvider) {
+TEST(Driver, BuildRejectsRequiredTimestepConsumerWithoutProvider)
+{
     StubIntegrator integrator; // an Integrator, but NO provider
     atv_test::NoOpForce force;
     TimestepConsumerStub consumer{"stub_dt_consumer", /*required=*/true};
@@ -1062,11 +1115,14 @@ TEST(Driver, BuildRejectsRequiredTimestepConsumerWithoutProvider) {
     sim.set_observer_ref(force);
     sim.set_observer_ref(consumer);
 
-    try {
+    try
+    {
         sim.build();
         FAIL() << "expected MD::build() to reject a required timestep consumer "
                   "with no TimestepProvider";
-    } catch (const std::runtime_error& e) {
+    }
+    catch (const std::runtime_error& e)
+    {
         EXPECT_TRUE(message_mentions(e, "stub_dt_consumer")) << e.what();
         EXPECT_TRUE(message_mentions(e, "TimestepProvider")) << e.what();
     }
@@ -1076,7 +1132,8 @@ TEST(Driver, BuildRejectsRequiredTimestepConsumerWithoutProvider) {
 /// Opt-in means opt-in: a consumer that declares it can run without a dt is
 /// not a reason to demand an integrator protocol, and it is never handed one
 /// it did not ask for when no provider exists.
-TEST(Driver, BuildAcceptsOptionalTimestepConsumerWithoutProvider) {
+TEST(Driver, BuildAcceptsOptionalTimestepConsumerWithoutProvider)
+{
     StubIntegrator integrator; // no provider
     atv_test::NoOpForce force;
     TimestepConsumerStub consumer{"stub_dt_consumer", /*required=*/false};
@@ -1093,12 +1150,14 @@ TEST(Driver, BuildAcceptsOptionalTimestepConsumerWithoutProvider) {
 
 /// A published dt of 0 fs or +inf fs fails the build and never reaches a
 /// consumer as a stored value.
-TEST(Driver, BuildRejectsNonPositiveOrNonFiniteProviderTimestep) {
+TEST(Driver, BuildRejectsNonPositiveOrNonFiniteProviderTimestep)
+{
     const std::pair<const char*, double> cases[] = {
         {"stub_integrator_dt_zero", 0.0},
         {"stub_integrator_dt_inf", std::numeric_limits<double>::infinity()},
     };
-    for (const auto& [label, dt] : cases) {
+    for (const auto& [label, dt] : cases)
+    {
         SCOPED_TRACE(label);
         TimestepProviderStub provider{label, dt};
         atv_test::NoOpForce force;
@@ -1109,11 +1168,13 @@ TEST(Driver, BuildRejectsNonPositiveOrNonFiniteProviderTimestep) {
         sim.set_observer_ref(force);
         sim.set_observer_ref(consumer);
 
-        try {
+        try
+        {
             sim.build();
-            ADD_FAILURE() << "expected MD::build() to reject a published dt of "
-                          << dt << " fs";
-        } catch (const std::exception& e) {
+            ADD_FAILURE() << "expected MD::build() to reject a published dt of " << dt << " fs";
+        }
+        catch (const std::exception& e)
+        {
             EXPECT_EQ(consumer.set_calls, 0) << e.what();
             EXPECT_FALSE(consumer.holds_usable_dt()) << e.what();
         }
@@ -1123,7 +1184,8 @@ TEST(Driver, BuildRejectsNonPositiveOrNonFiniteProviderTimestep) {
 /// The push runs at the END of `install_defaults()`, i.e. inside driver
 /// `build()` and strictly before any component `build()` — that ordering is
 /// what lets a consumer validate its own dt at build time.
-TEST(Driver, BuildPushesTimestepBeforeComponentBuild) {
+TEST(Driver, BuildPushesTimestepBeforeComponentBuild)
+{
     atv_test::NoOpForce force;
     TimestepConsumerStub consumer{"stub_dt_consumer", /*required=*/true};
     cpu::md::MD sim;
@@ -1135,20 +1197,19 @@ TEST(Driver, BuildPushesTimestepBeforeComponentBuild) {
 
     EXPECT_EQ(consumer.set_calls, 1);
     EXPECT_DOUBLE_EQ(consumer.received_dt_fs, kDt);
-    EXPECT_EQ(consumer.build_calls, 0)
-        << "driver build() must push before the component build() pass";
+    EXPECT_EQ(consumer.build_calls, 0) << "driver build() must push before the component build() pass";
 
     // MD defers the component build() pass to the first run; one no-op step is
     // enough to fire it and read back what the consumer saw.
     auto frame = make_trivial_frame();
     sim.run(frame, /*n_steps=*/1);
     EXPECT_EQ(consumer.build_calls, 1);
-    EXPECT_TRUE(consumer.dt_known_at_build)
-        << "the pushed dt must be visible inside the consumer's build()";
+    EXPECT_TRUE(consumer.dt_known_at_build) << "the pushed dt must be visible inside the consumer's build()";
 }
 
 /// A consumer mounted between runs receives the clock before its own build.
-TEST(Driver, RunPushesTimestepToLiveAddedConsumerBeforeItsBuild) {
+TEST(Driver, RunPushesTimestepToLiveAddedConsumerBeforeItsBuild)
+{
     atv_test::NoOpForce force;
     TimestepConsumerStub consumer{"live_consumer", true};
     cpu::md::MD sim;
@@ -1164,7 +1225,8 @@ TEST(Driver, RunPushesTimestepToLiveAddedConsumerBeforeItsBuild) {
 }
 
 /// A second provider mounted between runs is refused before any dispatch.
-TEST(Driver, RunRejectsLiveAddedSecondTimestepProvider) {
+TEST(Driver, RunRejectsLiveAddedSecondTimestepProvider)
+{
     TimestepProviderStub first{"first", kDt}, second{"second", kDt};
     atv_test::NoOpForce force;
     cpu::md::MD sim;
@@ -1180,7 +1242,8 @@ TEST(Driver, RunRejectsLiveAddedSecondTimestepProvider) {
 
 /// The driver reports a tag-index need exactly when one of its components
 /// declares one (a parent reads this through the nested slot).
-TEST(Driver, RequiresTagIndexReflectsItsComponents) {
+TEST(Driver, RequiresTagIndexReflectsItsComponents)
+{
     cpu::Evaluate without;
     without.set_evaluator(TagNamingPotential{false});
     EXPECT_FALSE(without.requires_tag_index());
@@ -1192,7 +1255,8 @@ TEST(Driver, RequiresTagIndexReflectsItsComponents) {
 
 // ════ require_*: the role gates the presets' validation calls ══════════════
 
-TEST(Driver, RequireEnergyOrForceAcceptsPotentialOrProbeOnlySource) {
+TEST(Driver, RequireEnergyOrForceAcceptsPotentialOrProbeOnlySource)
+{
     {
         cpu::Evaluate eval; // probe-only energy source, not a Potential kind
         StubProbeEnergy energy;
@@ -1217,7 +1281,8 @@ TEST(Driver, RequireEnergyOrForceAcceptsPotentialOrProbeOnlySource) {
 #endif
 }
 
-TEST(Driver, RequireEnergyOrForceRejectsBareComponent) {
+TEST(Driver, RequireEnergyOrForceRejectsBareComponent)
+{
     {
         cpu::Evaluate eval;
         StubBareInfra bare;
@@ -1236,7 +1301,8 @@ TEST(Driver, RequireEnergyOrForceRejectsBareComponent) {
 #endif
 }
 
-TEST(Driver, RequireForceAcceptsPotentialOrProbeOnlyForce) {
+TEST(Driver, RequireForceAcceptsPotentialOrProbeOnlyForce)
+{
     {
         cpu::md::MD sim;
         StubIntegrator integ;
@@ -1255,7 +1321,8 @@ TEST(Driver, RequireForceAcceptsPotentialOrProbeOnlyForce) {
     }
 }
 
-TEST(Driver, RequireForceRejectsSourceWithoutForce) {
+TEST(Driver, RequireForceRejectsSourceWithoutForce)
+{
     {
         SCOPED_TRACE("energy-only probe");
         cpu::md::MD sim;
@@ -1278,7 +1345,8 @@ TEST(Driver, RequireForceRejectsSourceWithoutForce) {
 
 /// MD's own `install_defaults()` injects infrastructure only — never a
 /// component that would satisfy the required Integrator role.
-TEST(Driver, RequireIntegratorRejectsDriverWithoutIntegrator) {
+TEST(Driver, RequireIntegratorRejectsDriverWithoutIntegrator)
+{
     {
         cpu::md::MD sim;
         StubProbeForce force;
@@ -1294,7 +1362,8 @@ TEST(Driver, RequireIntegratorRejectsDriverWithoutIntegrator) {
 }
 
 #ifdef ATV_HAS_MINIMIZER
-TEST(Driver, RequireOptimizerRejectsDriverWithoutOptimizer) {
+TEST(Driver, RequireOptimizerRejectsDriverWithoutOptimizer)
+{
     {
         cpu::minimizer::Minimize opt;
         StubProbeEnergy energy;
@@ -1312,7 +1381,8 @@ TEST(Driver, RequireOptimizerRejectsDriverWithoutOptimizer) {
 
 // ════ Categorical setters: ownership and the workflow-kind gate ════════════
 
-TEST(Driver, SetEvaluatorOwnsRvalue) {
+TEST(Driver, SetEvaluatorOwnsRvalue)
+{
     auto state = std::make_shared<ProbeState>();
     {
         cpu::Evaluate eval;
@@ -1327,7 +1397,8 @@ TEST(Driver, SetEvaluatorOwnsRvalue) {
     EXPECT_EQ(state->destroys, 1);
 }
 
-TEST(Driver, SetEvaluatorTakesOwnershipOfUniquePointer) {
+TEST(Driver, SetEvaluatorTakesOwnershipOfUniquePointer)
+{
     auto state = std::make_shared<ProbeState>();
     {
         cpu::Evaluate eval;
@@ -1341,14 +1412,15 @@ TEST(Driver, SetEvaluatorTakesOwnershipOfUniquePointer) {
     EXPECT_EQ(state->destroys, 1);
 }
 
-TEST(Driver, SetEvaluatorRejectsNullUniquePointer) {
+TEST(Driver, SetEvaluatorRejectsNullUniquePointer)
+{
     cpu::Evaluate eval;
     std::unique_ptr<LifetimeProbe> null_probe;
-    EXPECT_THROW(eval.set_evaluator(std::move(null_probe)),
-                 std::invalid_argument);
+    EXPECT_THROW(eval.set_evaluator(std::move(null_probe)), std::invalid_argument);
 }
 
-TEST(Driver, SetEvaluatorRefBorrows) {
+TEST(Driver, SetEvaluatorRefBorrows)
+{
     auto state = std::make_shared<ProbeState>();
     {
         LifetimeProbe probe(state);
@@ -1368,7 +1440,8 @@ TEST(Driver, SetEvaluatorRefBorrows) {
 #ifdef ATV_HAS_POTENTIALS
 /// A second evaluator of the same class replaces the first (weak: only the
 /// absence of a throw is asserted).
-TEST(Driver, SetEvaluatorAcceptsSecondCallOfSameType) {
+TEST(Driver, SetEvaluatorAcceptsSecondCallOfSameType)
+{
     cpu::md::MD sim;
     EXPECT_NO_THROW(sim.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 6.0}));
     EXPECT_NO_THROW(sim.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 6.0}));
@@ -1378,7 +1451,8 @@ TEST(Driver, SetEvaluatorAcceptsSecondCallOfSameType) {
 #ifdef ATV_HAS_NEIGHBOR
 /// Same-name idempotent path (weak: only the absence of a throw is
 /// asserted; the different-name rejection is not covered).
-TEST(Driver, SetNeighborAcceptsSecondCallOfSameType) {
+TEST(Driver, SetNeighborAcceptsSecondCallOfSameType)
+{
     cpu::md::MD sim;
     EXPECT_NO_THROW(sim.set_neighbor(cpu::md::NeighborList<>{6.0, 0.3}));
     EXPECT_NO_THROW(sim.set_neighbor(cpu::md::NeighborList<>{6.0, 0.3}));
@@ -1389,7 +1463,8 @@ TEST(Driver, SetNeighborAcceptsSecondCallOfSameType) {
 /// AIMD-style explicit force binding: `set_evaluator` binds at the loop's
 /// eval phase and does not consult `default_bindings`, so a nested
 /// electronic method is legal on MD's force slot.
-TEST(Driver, SetEvaluatorAcceptsNestedElectronicMethod) {
+TEST(Driver, SetEvaluatorAcceptsNestedElectronicMethod)
+{
     cpu::md::MD sim;
     EXPECT_NO_THROW(sim.set_evaluator(cpu::semiempirical::AM1{}));
 }
@@ -1397,14 +1472,18 @@ TEST(Driver, SetEvaluatorAcceptsNestedElectronicMethod) {
 
 /// `set_observer` binds through `default_bindings()` and refuses bindings of
 /// another workflow, naming BOTH workflows.
-TEST(Driver, SetObserverRejectsForeignKindBindings) {
+TEST(Driver, SetObserverRejectsForeignKindBindings)
+{
     {
         cpu::Evaluate ev;
-        try {
+        try
+        {
             ev.set_observer(cpu::md::VelocityVerlet{0.01});
             ADD_FAILURE() << "expected throw — MD-kind default bindings "
                              "registered into an Evaluate driver";
-        } catch (const std::runtime_error& e) {
+        }
+        catch (const std::runtime_error& e)
+        {
             EXPECT_TRUE(message_mentions(e, "MD")) << e.what();
             EXPECT_TRUE(message_mentions(e, "Evaluate")) << e.what();
         }
@@ -1412,11 +1491,14 @@ TEST(Driver, SetObserverRejectsForeignKindBindings) {
 #ifdef ATV_HAS_MINIMIZER
     {
         cpu::minimizer::Minimize opt;
-        try {
+        try
+        {
             opt.set_observer(cpu::md::VelocityVerlet{0.01});
             ADD_FAILURE() << "expected throw — MD-kind default bindings "
                              "registered into a Minimize driver";
-        } catch (const std::runtime_error& e) {
+        }
+        catch (const std::runtime_error& e)
+        {
             EXPECT_TRUE(message_mentions(e, "MD")) << e.what();
             EXPECT_TRUE(message_mentions(e, "Minimizer")) << e.what();
         }
@@ -1425,20 +1507,26 @@ TEST(Driver, SetObserverRejectsForeignKindBindings) {
 #ifdef ATV_HAS_PATH
     {
         cpu::md::MD sim;
-        try {
+        try
+        {
             sim.set_observer(cpu::path::NebCoupling{1.0});
             ADD_FAILURE() << "MD accepted a Path-kind component";
-        } catch (const std::exception& e) {
+        }
+        catch (const std::exception& e)
+        {
             EXPECT_TRUE(message_mentions(e, "Path")) << e.what();
             EXPECT_TRUE(message_mentions(e, "MD")) << e.what();
         }
     }
     {
         cpu::PathDriver neb;
-        try {
+        try
+        {
             neb.set_observer(cpu::md::VelocityVerlet{1.0});
             ADD_FAILURE() << "Path accepted an MD-kind component";
-        } catch (const std::exception& e) {
+        }
+        catch (const std::exception& e)
+        {
             EXPECT_TRUE(message_mentions(e, "MD")) << e.what();
             EXPECT_TRUE(message_mentions(e, "Path")) << e.what();
         }
@@ -1446,14 +1534,18 @@ TEST(Driver, SetObserverRejectsForeignKindBindings) {
 #endif
 }
 
-TEST(Driver, SetObserverRefRejectsForeignKindBindings) {
+TEST(Driver, SetObserverRefRejectsForeignKindBindings)
+{
     cpu::md::MD sim;
     EvaluateKindProbe probe;
-    try {
+    try
+    {
         sim.set_observer_ref(probe);
         FAIL() << "expected throw — Evaluate-kind default bindings "
                   "registered into an MD driver";
-    } catch (const std::runtime_error& e) {
+    }
+    catch (const std::runtime_error& e)
+    {
         EXPECT_TRUE(message_mentions(e, "Evaluate")) << e.what();
         EXPECT_TRUE(message_mentions(e, "MD")) << e.what();
     }
@@ -1463,14 +1555,14 @@ TEST(Driver, SetObserverRefRejectsForeignKindBindings) {
 
 /// A polled criterion is built and destroyed with the plan's components
 /// (`Plan::lifecycle_only`), and `unfix` removes it from the plan.
-TEST(Driver, AddCriterionRefJoinsComponentLifecycle) {
-    class Criterion : public cpu::Criterion {
+TEST(Driver, AddCriterionRefJoinsComponentLifecycle)
+{
+    class Criterion : public cpu::Criterion
+    {
       public:
         std::string name() const override { return "polled_lifetime"; }
         void launch(const cpu::LaunchContext&) override {}
-        Verdict verdict(const cpu::LoopState&) override {
-            return Verdict::Continue;
-        }
+        Verdict verdict(const cpu::LoopState&) override { return Verdict::Continue; }
         void build(const cpu::BuildContext&) override { ++builds; }
         void destroy(const cpu::DestroyContext&) override { ++destroys; }
         int builds = 0, destroys = 0;
@@ -1497,7 +1589,8 @@ TEST(Driver, AddCriterionRefJoinsComponentLifecycle) {
 
 /// Both registration forms (owned rvalue, borrowed lvalue) are polled once per
 /// iteration, AFTER the stages of that iteration; Continue never ends a loop.
-TEST(Driver, PollCriteriaRunsOncePerIterationAfterStages) {
+TEST(Driver, PollCriteriaRunsOncePerIterationAfterStages)
+{
     cpu::Frame frame = make_trivial_frame();
 
     StageProbe stage;
@@ -1513,14 +1606,14 @@ TEST(Driver, PollCriteriaRunsOncePerIterationAfterStages) {
 
     EXPECT_EQ(stage.launches, iters);
     EXPECT_EQ(watcher.polls, iters);
-    EXPECT_EQ(watcher.stage_at_first_poll, 1)
-        << "the driver polled the criterion before running the iteration's "
-           "stages";
+    EXPECT_EQ(watcher.stage_at_first_poll, 1) << "the driver polled the criterion before running the iteration's "
+                                                 "stages";
 }
 
 /// A Converged vote ends the loop, and only the driver's poll flips
 /// `converged()` and names the `stop_reason()`.
-TEST(Driver, PollCriteriaSetsConvergedAndStopReason) {
+TEST(Driver, PollCriteriaSetsConvergedAndStopReason)
+{
     cpu::Frame frame = make_trivial_frame();
 
     // Continue on polls 0,1 then Converged on poll 2 — the loop ends on
@@ -1533,8 +1626,7 @@ TEST(Driver, PollCriteriaSetsConvergedAndStopReason) {
 
     const int iters = probe.run(frame, /*budget=*/10);
 
-    EXPECT_EQ(iters, 3)
-        << "budget was not exhausted; the criterion ended the loop";
+    EXPECT_EQ(iters, 3) << "budget was not exhausted; the criterion ended the loop";
     EXPECT_EQ(crit.polls, 3);
     EXPECT_TRUE(probe.converged());
     EXPECT_EQ(probe.stop_reason(), "converge_after");
@@ -1554,14 +1646,19 @@ TEST(Driver, PollCriteriaSetsConvergedAndStopReason) {
 /// Every convergence requirement must agree, whatever the registration order:
 /// atomic equilibrium does not imply cell equilibrium (and vice versa), and a
 /// force tolerance cannot bypass a partially converged replica chain.
-TEST(Driver, PollCriteriaRequiresEveryConvergenceCriterion) {
-    for (bool reverse : {false, true}) {
+TEST(Driver, PollCriteriaRequiresEveryConvergenceCriterion)
+{
+    for (bool reverse : {false, true})
+    {
         SCOPED_TRACE(reverse ? "pressure first" : "force first");
         PollDriver driver;
-        if (reverse) {
+        if (reverse)
+        {
             driver.add_criterion(cpu::PressureConverged{0, 0.1});
             driver.add_criterion(cpu::ForceConverged{});
-        } else {
+        }
+        else
+        {
             driver.add_criterion(cpu::ForceConverged{});
             driver.add_criterion(cpu::PressureConverged{0, 0.1});
         }
@@ -1592,7 +1689,8 @@ TEST(Driver, PollCriteriaRequiresEveryConvergenceCriterion) {
     }
 }
 
-TEST(Driver, PollCriteriaPreservesComponentStopAndStillPollsEveryCriterion) {
+TEST(Driver, PollCriteriaPreservesComponentStopAndStillPollsEveryCriterion)
+{
     AlwaysStop guard;
     AlwaysConverged requirement;
     PollDriver driver;
@@ -1613,7 +1711,8 @@ TEST(Driver, PollCriteriaPreservesComponentStopAndStillPollsEveryCriterion) {
 /// A stop guard is neutral until it stops; then Stop beats Converged in the
 /// same iteration, whatever the registration order, and the stopping
 /// criterion is credited as the reason.
-TEST(Driver, PollCriteriaLetsStopOverrideConverged) {
+TEST(Driver, PollCriteriaLetsStopOverrideConverged)
+{
     {
         SCOPED_TRACE("guard registered first");
         PollDriver driver;
@@ -1644,7 +1743,8 @@ TEST(Driver, PollCriteriaLetsStopOverrideConverged) {
 }
 
 /// With no criterion, or with stop-only guards, a loop never converges.
-TEST(Driver, PollCriteriaDoesNotConvergeWithoutConvergenceCriterion) {
+TEST(Driver, PollCriteriaDoesNotConvergeWithoutConvergenceCriterion)
+{
     PollDriver driver;
     cpu::Frame frame(1);
     cpu::Context context;
@@ -1653,12 +1753,12 @@ TEST(Driver, PollCriteriaDoesNotConvergeWithoutConvergenceCriterion) {
     EXPECT_FALSE(driver.has_convergence_criterion());
     context.md.n_dof_global = 3;
     EXPECT_EQ(driver.poll_criteria_(1, frame, context), Verdict::Continue);
-    frame.meta.get(kKinetic) =
-        3 * units::UnitSystem::lj().boltzmann_constant() * 1000;
+    frame.meta.get(kKinetic) = 3 * units::UnitSystem::lj().boltzmann_constant() * 1000;
     EXPECT_EQ(driver.poll_criteria_(2, frame, context), Verdict::Stop);
 }
 
-TEST(Driver, PollCriteriaRejectsConvergedFromGuard) {
+TEST(Driver, PollCriteriaRejectsConvergedFromGuard)
+{
     PollDriver driver;
     driver.add_criterion(UndeclaredSuccess{});
     cpu::Frame frame(1);
@@ -1669,7 +1769,8 @@ TEST(Driver, PollCriteriaRejectsConvergedFromGuard) {
 
 // ════ run(): failure unwinding ═════════════════════════════════════════════
 
-TEST(Driver, RunDestroysComponentsWhileFrameLivesAfterLaunchFailure) {
+TEST(Driver, RunDestroysComponentsWhileFrameLivesAfterLaunchFailure)
+{
     FailingLifecycleProbe probe;
     cpu::Evaluate driver;
     driver.set_evaluator_ref(probe);
@@ -1690,7 +1791,8 @@ TEST(Driver, RunDestroysComponentsWhileFrameLivesAfterLaunchFailure) {
     EXPECT_EQ(probe.destroys, 2);
 }
 
-TEST(Driver, RunUnwindsPartialBuildFailureBeforeRetry) {
+TEST(Driver, RunUnwindsPartialBuildFailureBeforeRetry)
+{
     FailingLifecycleProbe first, second;
     first.fail_launch = second.fail_launch = false;
     second.fail_build = true;
@@ -1710,7 +1812,8 @@ TEST(Driver, RunUnwindsPartialBuildFailureBeforeRetry) {
     EXPECT_EQ(second.destroys, 1);
 }
 
-TEST(Driver, RunDetachesNestedChildAfterFailure) {
+TEST(Driver, RunDetachesNestedChildAfterFailure)
+{
     FailingLifecycleProbe shared;
     DirectScfLoop child, parent;
     child.on(scf::Phase::check).add_ref(shared);
@@ -1720,11 +1823,13 @@ TEST(Driver, RunDetachesNestedChildAfterFailure) {
     cpu::Frame frame(1);
     // Throw inside the child rather than the parent's first shared binding.
     shared.fail_launch = false;
-    class Throwing : public cpu::Component {
+    class Throwing : public cpu::Component
+    {
       public:
         bool fail = true;
         std::string name() const override { return "nested_throwing"; }
-        void launch(const cpu::LaunchContext&) override {
+        void launch(const cpu::LaunchContext&) override
+        {
             if (fail)
                 throw std::runtime_error("nested failure");
         }
@@ -1740,8 +1845,10 @@ TEST(Driver, RunDetachesNestedChildAfterFailure) {
     EXPECT_EQ(shared.destroys, 2);
 }
 
-TEST(Driver, RunBuildsChildSharedAcrossStagesOnce) {
-    class Probe : public cpu::Component {
+TEST(Driver, RunBuildsChildSharedAcrossStagesOnce)
+{
+    class Probe : public cpu::Component
+    {
       public:
         int builds = 0, destroys = 0, launches = 0;
         std::string name() const override { return "shared_nested_probe"; }
@@ -1770,12 +1877,14 @@ TEST(Driver, RunBuildsChildSharedAcrossStagesOnce) {
 
 /// A live component bound to one more phase gets the binding at the next
 /// run without being built a second time.
-TEST(Driver, BeginRunBindsNewPhaseOfLiveComponentWithoutRebuilding) {
+TEST(Driver, BeginRunBindsNewPhaseOfLiveComponentWithoutRebuilding)
+{
     auto frame = make_trivial_frame();
     StubIntegrator integ;
     StubProbeForce force;
     CountedObs obs;
-    class LiveMD : public cpu::md::MD {
+    class LiveMD : public cpu::md::MD
+    {
       public:
         using cpu::md::MD::begin_run_;
         using cpu::md::MD::flush_live_;
@@ -1799,7 +1908,8 @@ TEST(Driver, BeginRunBindsNewPhaseOfLiveComponentWithoutRebuilding) {
 
 /// A binding added to (or unfixed from) a mounted child is built (or
 /// destroyed) on the shared Runtime before the parent's next dispatch.
-TEST(Driver, BeginRunRefreshesNestedLiveBindings) {
+TEST(Driver, BeginRunRefreshesNestedLiveBindings)
+{
     using P = sampling::Phase;
     cpu::Frame frame(1);
     LifecycleProbe first("first"), added("added");
@@ -1828,34 +1938,32 @@ TEST(Driver, BeginRunRefreshesNestedLiveBindings) {
 
 /// A constraint mounted on a live run whose ghost contract fails to refresh
 /// is retried at the next run, which then publishes its DOF reduction.
-TEST(Driver, BeginRunRetriesFailedConstraintRefresh) {
-    class LiveMD : public cpu::md::MD {
+TEST(Driver, BeginRunRetriesFailedConstraintRefresh)
+{
+    class LiveMD : public cpu::md::MD
+    {
       public:
         using cpu::md::MD::begin_run_;
         using cpu::md::MD::flush_live_;
         int dof() const { return this->backend_->context().md.n_dof_global; }
     } sim;
-    class Constraint : public cpu::Component, public cpu::ConstraintProvider {
+    class Constraint : public cpu::Component, public cpu::ConstraintProvider
+    {
       public:
         std::string name() const override { return "live_constraint"; }
         void launch(const cpu::LaunchContext&) override {}
-        const cpu::ConstraintProvider* as_constraint() const override {
-            return this;
-        }
-        int n_constraints(const cpu::Context&,
-                          const cpu::Frame&) const override {
-            return 1;
-        }
-        void
-        count_constraints_by_type(const cpu::Context&, const cpu::Frame&,
-                                  std::vector<BigInt>& by_type) const override {
+        const cpu::ConstraintProvider* as_constraint() const override { return this; }
+        int n_constraints(const cpu::Context&, const cpu::Frame&) const override { return 1; }
+        void count_constraints_by_type(const cpu::Context&, const cpu::Frame&,
+                                       std::vector<BigInt>& by_type) const override
+        {
             cpu::tally_constraints(by_type, 0, 1);
         }
-        std::span<const GhostField> declare_ghosts() const override {
-            static constexpr GhostField invalid[] = {GhostField::read_stable(
-                "missing", ColDType::Storage, 1, "live_constraint")};
-            return fail ? std::span<const GhostField>(invalid)
-                        : std::span<const GhostField>{};
+        std::span<const GhostField> declare_ghosts() const override
+        {
+            static constexpr GhostField invalid[] = {
+                GhostField::read_stable("missing", ColDType::Storage, 1, "live_constraint")};
+            return fail ? std::span<const GhostField>(invalid) : std::span<const GhostField>{};
         }
         bool fail = true;
     } constraint;
@@ -1878,7 +1986,8 @@ TEST(Driver, BeginRunRetriesFailedConstraintRefresh) {
     sim.flush_live_();
 }
 
-TEST(Driver, UnfixDestroysAndUnmountsComponent) {
+TEST(Driver, UnfixDestroysAndUnmountsComponent)
+{
     cpu::md::MD sim;
     StubIntegrator integ;
     StubProbeForce force;
@@ -1899,7 +2008,8 @@ TEST(Driver, UnfixDestroysAndUnmountsComponent) {
 
 /// One object bound at two phases is one plugin, not two namesakes: `unfix`
 /// takes it out of every slot and destroys it once.
-TEST(Driver, UnfixRemovesEveryBindingOfOneComponent) {
+TEST(Driver, UnfixRemovesEveryBindingOfOneComponent)
+{
     cpu::md::MD sim;
     StubIntegrator integ;
     StubProbeForce force;
@@ -1921,47 +2031,51 @@ TEST(Driver, UnfixRemovesEveryBindingOfOneComponent) {
             EXPECT_NE(op.component, &obs);
 }
 
-TEST(Driver, UnfixRejectsUnknownName) {
+TEST(Driver, UnfixRejectsUnknownName)
+{
     cpu::md::MD sim;
     StubIntegrator integ;
     StubProbeForce force;
     sim.on(md::Phase::initial_integrate).add_ref(integ);
     sim.on(md::Phase::force).add_ref(force);
     sim.build();
-    try {
+    try
+    {
         sim.unfix("nope");
         FAIL();
-    } catch (const std::runtime_error& e) {
-        EXPECT_NE(std::string(e.what()).find("no plugin named"),
-                  std::string::npos)
-            << e.what();
+    }
+    catch (const std::runtime_error& e)
+    {
+        EXPECT_NE(std::string(e.what()).find("no plugin named"), std::string::npos) << e.what();
     }
 }
 
-TEST(Driver, UnfixRejectsRemovingLastForceSource) {
+TEST(Driver, UnfixRejectsRemovingLastForceSource)
+{
     cpu::md::MD sim;
     StubIntegrator integ;
     StubProbeForce force;
     sim.on(md::Phase::initial_integrate).add_ref(integ);
     sim.on(md::Phase::force).add_ref(force);
     sim.build();
-    try {
+    try
+    {
         sim.unfix("stub_probe_force");
         FAIL();
-    } catch (const std::runtime_error& e) {
-        EXPECT_NE(std::string(e.what()).find("missing required"),
-                  std::string::npos)
-            << e.what();
-        EXPECT_TRUE(
-            std::string(e.what()).find("force source") != std::string::npos
-            || std::string(e.what()).find("set_evaluator") != std::string::npos
-            || std::string(e.what()).find("on(") != std::string::npos)
+    }
+    catch (const std::runtime_error& e)
+    {
+        EXPECT_NE(std::string(e.what()).find("missing required"), std::string::npos) << e.what();
+        EXPECT_TRUE(std::string(e.what()).find("force source") != std::string::npos ||
+                    std::string(e.what()).find("set_evaluator") != std::string::npos ||
+                    std::string(e.what()).find("on(") != std::string::npos)
             << e.what();
     }
     EXPECT_FALSE(sim.is_mounted(PluginIdentity{&force}));
 }
 
-TEST(Driver, UnfixRejectsCallDuringLaunch) {
+TEST(Driver, UnfixRejectsCallDuringLaunch)
+{
     cpu::md::MD sim;
     StubIntegrator integ;
     StubProbeForce force;
@@ -1978,7 +2092,8 @@ TEST(Driver, UnfixRejectsCallDuringLaunch) {
     EXPECT_TRUE(sim.is_mounted(PluginIdentity{&obs}));
 }
 
-TEST(Driver, ShutdownReleasesLiveComponentsAndAllowsRestart) {
+TEST(Driver, ShutdownReleasesLiveComponentsAndAllowsRestart)
+{
     using P = sampling::Phase;
     cpu::Frame frame(1);
     LifecycleProbe probe("shutdown_probe");
@@ -1987,8 +2102,7 @@ TEST(Driver, ShutdownReleasesLiveComponentsAndAllowsRestart) {
     loop.build();
     loop.begin_run_(frame);
     probe.action = [&] { loop.shutdown(); };
-    EXPECT_THROW(loop.runtime().step_stage(slot_of(P::energy), 0),
-                 std::logic_error);
+    EXPECT_THROW(loop.runtime().step_stage(slot_of(P::energy), 0), std::logic_error);
     // Shutdown itself is refused during dispatch. Its escaping exception
     // aborts the Driver-owned run while all mounted objects still live.
     EXPECT_EQ(probe.destroys, 1);
@@ -2009,7 +2123,8 @@ TEST(Driver, ShutdownReleasesLiveComponentsAndAllowsRestart) {
     EXPECT_EQ(probe.destroys, 3);
 }
 
-TEST(Driver, ShutdownRejectsMountedChild) {
+TEST(Driver, ShutdownRejectsMountedChild)
+{
     using P = sampling::Phase;
     cpu::Frame frame(1);
     LifecycleProbe probe("nested_shutdown_probe");
@@ -2028,7 +2143,8 @@ TEST(Driver, ShutdownRejectsMountedChild) {
 // ════ Nesting: build_on, run_nested ════════════════════════════════════════
 
 /// A node built on one Runtime cannot be acquired by another parent's.
-TEST(Driver, BuildOnRejectsSecondRuntime) {
+TEST(Driver, BuildOnRejectsSecondRuntime)
+{
     FailingLifecycleProbe probe;
     probe.fail_launch = false;
     DirectScfLoop child, other_parent;
@@ -2053,15 +2169,16 @@ TEST(Driver, BuildOnRejectsSecondRuntime) {
 
 /// A nested loop that throws still hands the parent back its loop status,
 /// metrics and resolution window.
-TEST(Driver, RunNestedRestoresParentLoopOnException) {
-    class Throwing : public cpu::Component {
+TEST(Driver, RunNestedRestoresParentLoopOnException)
+{
+    class Throwing : public cpu::Component
+    {
       public:
         std::string name() const override { return "throwing"; }
-        void launch(const cpu::LaunchContext&) override {
-            throw std::runtime_error("nested failure");
-        }
+        void launch(const cpu::LaunchContext&) override { throw std::runtime_error("nested failure"); }
     } throwing;
-    class Loop : public cpu::Driver<scf::Phase> {
+    class Loop : public cpu::Driver<scf::Phase>
+    {
         void validate_components() const override {}
     } inner;
     inner.on(scf::Phase::check).add_ref(throwing);
@@ -2077,8 +2194,7 @@ TEST(Driver, RunNestedRestoresParentLoopOnException) {
     runtime.context().loop.metrics = &parent_metrics;
     frame.begin_resolution_window(123);
     const auto before = frame.resolution_window();
-    EXPECT_THROW(inner.run_nested(runtime.context(), frame, 1),
-                 std::runtime_error);
+    EXPECT_THROW(inner.run_nested(runtime.context(), frame, 1), std::runtime_error);
     EXPECT_EQ(runtime.context().loop.status, &parent_status);
     EXPECT_EQ(runtime.context().loop.metrics, &parent_metrics);
     const auto after = frame.resolution_window();
@@ -2089,7 +2205,8 @@ TEST(Driver, RunNestedRestoresParentLoopOnException) {
 
 /// Inner convergence does NOT stop the outer loop: the verdict lands on the
 /// child's own status, which stays inspectable after the parent run.
-TEST(Driver, RunNestedKeepsConvergenceOnTheChild) {
+TEST(Driver, RunNestedKeepsConvergenceOnTheChild)
+{
     cpu::Frame frame = two_atoms();
 
     InnerLoop inner;
@@ -2106,11 +2223,9 @@ TEST(Driver, RunNestedKeepsConvergenceOnTheChild) {
 
     const int outer_iters = outer.run(frame, /*budget=*/5);
 
-    EXPECT_EQ(outer_iters, 5)
-        << "the inner loop stopped the outer loop — the bug that "
-           "shipped in probe 2 and again in probe 3";
-    EXPECT_FALSE(outer.converged())
-        << "the parent adopted its child's verdict; status is not per-loop";
+    EXPECT_EQ(outer_iters, 5) << "the inner loop stopped the outer loop — the bug that "
+                                 "shipped in probe 2 and again in probe 3";
+    EXPECT_FALSE(outer.converged()) << "the parent adopted its child's verdict; status is not per-loop";
 
     EXPECT_TRUE(inner.converged());
     EXPECT_EQ(inner.stop_reason(), "force_converged");
@@ -2118,7 +2233,8 @@ TEST(Driver, RunNestedKeepsConvergenceOnTheChild) {
 
 /// One Runtime for the whole tree: the child builds and launches on the
 /// parent's Runtime, decomposition and frame.
-TEST(Driver, RunNestedSharesParentRuntime) {
+TEST(Driver, RunNestedSharesParentRuntime)
+{
     cpu::Frame frame = two_atoms();
 
     InnerLoop inner;
@@ -2142,7 +2258,8 @@ TEST(Driver, RunNestedSharesParentRuntime) {
 
 /// `build()` compiles plans without running them; the child is built once
 /// per parent run and spends its budget on every parent iteration.
-TEST(Driver, RunNestedSpendsBudgetPerParentIteration) {
+TEST(Driver, RunNestedSpendsBudgetPerParentIteration)
+{
     cpu::Frame frame = two_atoms();
 
     InnerLoop inner;
@@ -2153,8 +2270,7 @@ TEST(Driver, RunNestedSpendsBudgetPerParentIteration) {
     outer.on(md::Phase::end_of_step).add_ref(inner, /*order=*/0, /*budget=*/3);
 
     outer.build();
-    EXPECT_EQ(inner_comp.builds, 0)
-        << "build() compiles Plans; it must not run them";
+    EXPECT_EQ(inner_comp.builds, 0) << "build() compiles Plans; it must not run them";
 
     outer.run(frame, /*budget=*/4);
 
@@ -2166,19 +2282,18 @@ TEST(Driver, RunNestedSpendsBudgetPerParentIteration) {
 
 /// A nested MD continues its own step counter across invocations (initial
 /// forces at the current step), and restarts it when rebuilt.
-TEST(Driver, RunNestedKeepsMdClockAcrossInvocations) {
-    class NestedMd : public cpu::Driver<md::Phase> {
+TEST(Driver, RunNestedKeepsMdClockAcrossInvocations)
+{
+    class NestedMd : public cpu::Driver<md::Phase>
+    {
         void validate_components() const override {}
     } child;
     ActionHook force, observer;
     std::vector<int> setup_steps, force_steps, observer_steps;
     force.action = [&](const cpu::LaunchContext& ctx) {
-        (ctx.runtime.exec.initializing_forces ? setup_steps : force_steps)
-            .push_back(ctx.step);
+        (ctx.runtime.exec.initializing_forces ? setup_steps : force_steps).push_back(ctx.step);
     };
-    observer.action = [&](const cpu::LaunchContext& ctx) {
-        observer_steps.push_back(ctx.step);
-    };
+    observer.action = [&](const cpu::LaunchContext& ctx) { observer_steps.push_back(ctx.step); };
     child.on(md::Phase::force).add_ref(force);
     child.on(md::Phase::end_of_step).add_ref(observer);
     auto frame = one_atom();
@@ -2203,7 +2318,8 @@ TEST(Driver, RunNestedKeepsMdClockAcrossInvocations) {
     child.destroy_on(runtime);
 }
 
-TEST(Driver, EnableProfilingSetsLevel) {
+TEST(Driver, EnableProfilingSetsLevel)
+{
     cpu::Evaluate eval;
     eval.enable_profiling(ProfileLevel::scopes);
     EXPECT_EQ(eval.profile().level(), ProfileLevel::scopes);
@@ -2211,7 +2327,8 @@ TEST(Driver, EnableProfilingSetsLevel) {
     EXPECT_EQ(eval.profile().level(), ProfileLevel::off);
 }
 
-TEST(Driver, ProfileEmptyBeforeRun) {
+TEST(Driver, ProfileEmptyBeforeRun)
+{
     cpu::Evaluate eval;
     EXPECT_EQ(eval.profile().size(), 0u);
     EXPECT_EQ(eval.profile().steps(), 0);

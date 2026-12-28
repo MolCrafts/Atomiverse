@@ -9,13 +9,15 @@
 #include <optional>
 #include <vector>
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 /// @brief Complete point-charge electrostatics for a neutral orthorhombic slab.
 /// Periodic in x and y only. Use once with a half list and no other Coulomb
 /// or k-space term. The z image count tracks open motion. Rebuild
 /// before the occupied span grows by more than 1/alpha. No bonded exclusions
 /// or neutralizing background.
-class Ewald2D final : public Potential, public NeighborConsumer {
+class Ewald2D final : public Potential, public NeighborConsumer
+{
   public:
     /// @brief Set the real-space split and reciprocal truncation.
     /// @param alpha Screening coefficient [inverse run length].
@@ -28,17 +30,15 @@ class Ewald2D final : public Potential, public NeighborConsumer {
     std::string name() const override { return "ewald/2d"; }
     /// @brief Request the driver’s half neighbor list.
     /// @return This consumer.
-    const NeighborConsumer* as_neighbor_consumer() const override {
-        return this;
-    }
+    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     /// @brief Report real-space reach.
     /// @return Cutoff in run length units.
     AccReal neighbor_cutoff() const override { return cutoff_; }
     /// @brief Specify fields read on neighbor images.
     /// @return Stable charge requirement.
-    std::span<const GhostField> declare_ghosts() const override {
-        static constexpr std::array fields = {
-            GhostField::read_stable(kAtom_charge, "Ewald2D")};
+    std::span<const GhostField> declare_ghosts() const override
+    {
+        static constexpr std::array fields = {GhostField::read_stable(kAtom_charge, "Ewald2D")};
         return fields;
     }
     /// @brief Validate the slab and reserve reciprocal scratch.
@@ -57,7 +57,8 @@ class Ewald2D final : public Potential, public NeighborConsumer {
     using Phase = std::complex<double>;
     std::vector<double> open_z_;
     std::vector<Phase> normal_;
-    struct Partial {
+    struct Partial
+    {
         std::vector<Phase> planar, phase;
         std::vector<std::array<double, 3>> force;
         double energy, xx, yy, xy;

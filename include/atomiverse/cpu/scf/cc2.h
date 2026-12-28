@@ -9,12 +9,16 @@
 /// `calc_energy(Frame&)` writes eV to `kEnergy`.
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Closed-shell CC2 energy on a converged RHF reference.
-struct CC2Result {
+struct CC2Result
+{
     /// @brief CC2 correlation energy E_CC2 − E_HF [Hartree] (≤ 0).
     double e_corr = 0.0;
     /// @brief Total energy E_HF + E_corr [Hartree].

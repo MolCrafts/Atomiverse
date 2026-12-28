@@ -9,17 +9,20 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
-struct AngleHarmonic::State {
+struct AngleHarmonic::State
+{
     force_t* d_K = nullptr;
     force_t* d_theta0 = nullptr; // in radians
 };
 
 AngleHarmonic::AngleHarmonic(std::vector<double> K, std::vector<double> theta0)
-    : K_(std::move(K)), theta0_(std::move(theta0)),
-      state_(std::make_unique<State>()) {
+    : K_(std::move(K)), theta0_(std::move(theta0)), state_(std::make_unique<State>())
+{
     ATV::internal::validate_angle_harmonic(K_, theta0_);
 }
 
@@ -27,26 +30,26 @@ AngleHarmonic::~AngleHarmonic() = default;
 AngleHarmonic::AngleHarmonic(AngleHarmonic&&) noexcept = default;
 AngleHarmonic& AngleHarmonic::operator=(AngleHarmonic&&) noexcept = default;
 
-void AngleHarmonic::build(const BuildContext& ctx) {
+void AngleHarmonic::build(const BuildContext& ctx)
+{
     int nt = static_cast<int>(K_.size());
-    internal::require_topology_types(name().c_str(), ctx.frame.angles.type,
-                                     ctx.frame.n_angles(), nt);
+    internal::require_topology_types(name().c_str(), ctx.frame.angles.type, ctx.frame.n_angles(), nt);
     const std::vector<force_t> theta0_dev(theta0_.begin(), theta0_.end());
     const std::vector<force_t> K_dev(K_.begin(), K_.end());
 
     ATV::cuda::device_malloc(&state_->d_K, nt * sizeof(force_t));
     ATV::cuda::device_malloc(&state_->d_theta0, nt * sizeof(force_t));
-    cudaMemcpy(state_->d_K, K_dev.data(), nt * sizeof(force_t),
-               cudaMemcpyHostToDevice);
-    cudaMemcpy(state_->d_theta0, theta0_dev.data(), nt * sizeof(force_t),
-               cudaMemcpyHostToDevice);
+    cudaMemcpy(state_->d_K, K_dev.data(), nt * sizeof(force_t), cudaMemcpyHostToDevice);
+    cudaMemcpy(state_->d_theta0, theta0_dev.data(), nt * sizeof(force_t), cudaMemcpyHostToDevice);
 }
 
-void AngleHarmonic::compute(const LaunchContext& ctx) {
+void AngleHarmonic::compute(const LaunchContext& ctx)
+{
     internal::launch_harmonic_angle<false>(ctx, state_->d_K, state_->d_theta0);
 }
 
-void AngleHarmonic::destroy(const DestroyContext& /*ctx*/) {
+void AngleHarmonic::destroy(const DestroyContext& /*ctx*/)
+{
     cudaFree(state_->d_K);
     cudaFree(state_->d_theta0);
     *state_ = {};

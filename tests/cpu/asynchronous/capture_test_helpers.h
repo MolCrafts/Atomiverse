@@ -30,8 +30,10 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
-namespace atv_test {
-namespace asynchronous {
+namespace atv_test
+{
+namespace asynchronous
+{
 
 using namespace ATV;
 using namespace std::chrono_literals;
@@ -46,9 +48,11 @@ constexpr double kBox = 30.0;   // [Å]
 
 /// @brief Ten argon atoms 3.5 Å apart (repulsive: every step moves them)
 ///        with a deterministic velocity field.
-inline cpu::Frame make_frame() {
+inline cpu::Frame make_frame()
+{
     cpu::Frame frame(kN);
-    for (int i = 0; i < kN; ++i) {
+    for (int i = 0; i < kN; ++i)
+    {
         frame.span(kAtom_x)[i] = 8.0 + 3.5 * static_cast<double>(i % 5);
         frame.span(kAtom_y)[i] = 10.0 + 3.5 * static_cast<double>(i / 5);
         frame.span(kAtom_z)[i] = 15.0;
@@ -62,27 +66,31 @@ inline cpu::Frame make_frame() {
     return frame;
 }
 
-inline void mount_lj(cpu::md::MD& sim) {
+inline void mount_lj(cpu::md::MD& sim)
+{
     sim.on(md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
 }
 
 /// Per-atom (by tag) x and vx of one state.
-struct State {
+struct State
+{
     std::map<std::int64_t, double> x, vx;
 };
 
 /// @brief Oracle: the fixture after exactly `steps` steps of a fresh driver
 ///        with no consumer.
-inline State state_after(int steps) {
+inline State state_after(int steps)
+{
     cpu::Frame frame = make_frame();
     cpu::md::MD sim;
     mount_lj(sim);
     sim.build();
     sim.run(frame, steps);
     State s;
-    for (int i = 0; i < frame.nlocal(); ++i) {
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
         s.x[frame.span(kAtom_tag)[i]] = frame.span(kAtom_x)[i];
         s.vx[frame.span(kAtom_tag)[i]] = frame.span(kAtom_vx)[i];
     }
@@ -91,29 +99,33 @@ inline State state_after(int steps) {
 
 /// @brief Test consumer: keeps every delivered (step, x, vx by tag);
 ///        optionally slow, optionally failing at one step.
-class Probe : public cpu::md::AsyncObserver {
+class Probe : public cpu::md::AsyncObserver
+{
   public:
-    Probe(std::string name, int every, std::chrono::milliseconds delay = 0ms,
-          BigInt fail_at = -1)
-        : name_(std::move(name)), every_(every), delay_(delay),
-          fail_at_(fail_at) {}
+    Probe(std::string name, int every, std::chrono::milliseconds delay = 0ms, BigInt fail_at = -1)
+        : name_(std::move(name)), every_(every), delay_(delay), fail_at_(fail_at)
+    {
+    }
 
     std::string name() const override { return name_; }
     int frequency() const override { return every_; }
-    CaptureColumns capture_columns() const override {
+    CaptureColumns capture_columns() const override
+    {
         CaptureColumns c;
         c.positions = true;
         c.velocities = true;
         c.tags = true;
         return c;
     }
-    void on_snapshot(const cpu::FrameSnapshot& snap) override {
+    void on_snapshot(const cpu::FrameSnapshot& snap) override
+    {
         if (delay_.count() > 0)
             std::this_thread::sleep_for(delay_);
         if (snap.step == fail_at_)
             throw std::runtime_error("injected: cannot write 'probe.out'");
         State s;
-        for (int i = 0; i < snap.n_owned; ++i) {
+        for (int i = 0; i < snap.n_owned; ++i)
+        {
             s.x[snap.tag[i]] = snap.x[i];
             s.vx[snap.tag[i]] = snap.vx[i];
         }
@@ -137,28 +149,32 @@ class Probe : public cpu::md::AsyncObserver {
 
 /// @brief Every delivered frame is the state of an independent run of that
 ///        many steps.
-inline void expect_oracle_states(Probe& probe) {
+inline void expect_oracle_states(Probe& probe)
+{
     ASSERT_EQ(probe.steps.size(), probe.states.size());
-    for (std::size_t f = 0; f < probe.steps.size(); ++f) {
+    for (std::size_t f = 0; f < probe.steps.size(); ++f)
+    {
         SCOPED_TRACE(probe.name() + " step " + std::to_string(probe.steps[f]));
         const State want = state_after(static_cast<int>(probe.steps[f]));
         ASSERT_EQ(probe.states[f].x.size(), want.x.size());
-        for (const auto& [tag, x] : want.x) {
+        for (const auto& [tag, x] : want.x)
+        {
             EXPECT_NEAR(probe.states[f].x.at(tag), x, 1e-12) << "tag " << tag;
-            EXPECT_NEAR(probe.states[f].vx.at(tag), want.vx.at(tag), 1e-14)
-                << "tag " << tag;
+            EXPECT_NEAR(probe.states[f].vx.at(tag), want.vx.at(tag), 1e-14) << "tag " << tag;
         }
     }
 }
 
-inline std::vector<BigInt> every_k(int k, int n) {
+inline std::vector<BigInt> every_k(int k, int n)
+{
     std::vector<BigInt> v;
     for (int s = 0; s <= n; s += k)
         v.push_back(s);
     return v;
 }
 
-inline CaptureColumns probe_columns() {
+inline CaptureColumns probe_columns()
+{
     CaptureColumns c;
     c.positions = c.velocities = c.tags = true;
     return c;

@@ -22,7 +22,8 @@
 #define ATV_PW_HOST_DEVICE
 #endif
 
-namespace ATV::cpu::pw::internal {
+namespace ATV::cpu::pw::internal
+{
 
 /// Highest admitted scalar projector angular momentum (f channel).
 inline constexpr int kMaxProjectorAngular = 3;
@@ -30,26 +31,28 @@ inline constexpr int kMaxProjectorAngular = 3;
 inline constexpr int kMaxProjectorComponents = 2 * kMaxProjectorAngular + 1;
 
 /// @brief One real solid harmonic and its Cartesian gradient.
-struct SolidHarmonic {
+struct SolidHarmonic
+{
     double value;       ///< h_lm(q) = |q|^l Y_lm(q̂).
     double gradient[3]; ///< ∂h_lm/∂q_x, ∂h_lm/∂q_y, ∂h_lm/∂q_z.
 };
 
 /// @brief Complex number re + i·im, usable in host and device code.
-struct ProjectorPhase {
+struct ProjectorPhase
+{
     double re; ///< Real part.
     double im; ///< Imaginary part.
 };
 
 /// @brief Reject an angular momentum outside 0..kMaxProjectorAngular
 ///        (throws on the host, traps on the device; never a fallback value).
-ATV_PW_HOST_DEVICE inline void reject_projector_angular() {
+ATV_PW_HOST_DEVICE inline void reject_projector_angular()
+{
 #if defined(__CUDA_ARCH__)
     __trap();
 #else
-    throw std::invalid_argument(
-        "projector harmonics: angular momentum l must be in [0, 3] and the "
-        "component in [0, 2l]");
+    throw std::invalid_argument("projector harmonics: angular momentum l must be in [0, 3] and the "
+                                "component in [0, 2l]");
 #endif
 }
 
@@ -58,8 +61,8 @@ ATV_PW_HOST_DEVICE inline void reject_projector_angular() {
 /// @param m Component index m + l, 0..2l (m = −l..l).
 /// @param x,y,z Cartesian components of q (any length unit).
 /// @return Value and Cartesian gradient of the degree-l polynomial.
-ATV_PW_HOST_DEVICE inline SolidHarmonic
-real_solid_harmonic(int l, int m, double x, double y, double z) {
+ATV_PW_HOST_DEVICE inline SolidHarmonic real_solid_harmonic(int l, int m, double x, double y, double z)
+{
     // Normalizations √((2l+1)/(4π)·(l−|m|)!/(l+|m|)!·(2−δ_m0)) with the
     // polynomial prefactors folded in, to double precision.
     constexpr double s0 = 0.28209479177387814; // √(1/(4π))
@@ -70,12 +73,14 @@ real_solid_harmonic(int l, int m, double x, double y, double z) {
     constexpr double f2 = 2.890611442640554;   // √(105/(4π))
     constexpr double f1 = 0.4570457994644658;  // √(21/(32π))
     constexpr double f0 = 0.3731763325901154;  // √(7/(16π))
-    if (l < 0 || l > kMaxProjectorAngular || m < 0 || m > 2 * l) {
+    if (l < 0 || l > kMaxProjectorAngular || m < 0 || m > 2 * l)
+    {
         reject_projector_angular();
         return {0, {0, 0, 0}};
     }
     const double xx = x * x, yy = y * y, zz = z * z;
-    switch (l * 8 + m) {
+    switch (l * 8 + m)
+    {
     case 0: // s
         return {s0, {0, 0, 0}};
     case 8: // p_y
@@ -89,33 +94,25 @@ real_solid_harmonic(int l, int m, double x, double y, double z) {
     case 17: // d_yz
         return {d2 * y * z, {0, d2 * z, d2 * y}};
     case 18: // d_z²
-        return {d0 * (2 * zz - xx - yy),
-                {-2 * d0 * x, -2 * d0 * y, 4 * d0 * z}};
+        return {d0 * (2 * zz - xx - yy), {-2 * d0 * x, -2 * d0 * y, 4 * d0 * z}};
     case 19: // d_xz
         return {d2 * x * z, {d2 * z, 0, d2 * x}};
     case 20: // d_x²−y²
         return {d2 * (xx - yy) / 2, {d2 * x, -d2 * y, 0}};
     case 24: // f_y(3x²−y²)
-        return {f3 * y * (3 * xx - yy),
-                {6 * f3 * x * y, 3 * f3 * (xx - yy), 0}};
+        return {f3 * y * (3 * xx - yy), {6 * f3 * x * y, 3 * f3 * (xx - yy), 0}};
     case 25: // f_xyz
         return {f2 * x * y * z, {f2 * y * z, f2 * x * z, f2 * x * y}};
     case 26: // f_y(4z²−x²−y²)
-        return {f1 * y * (4 * zz - xx - yy),
-                {-2 * f1 * x * y, f1 * (4 * zz - xx - 3 * yy), 8 * f1 * y * z}};
+        return {f1 * y * (4 * zz - xx - yy), {-2 * f1 * x * y, f1 * (4 * zz - xx - 3 * yy), 8 * f1 * y * z}};
     case 27: // f_z(2z²−3x²−3y²)
-        return {
-            f0 * z * (2 * zz - 3 * xx - 3 * yy),
-            {-6 * f0 * x * z, -6 * f0 * y * z, 3 * f0 * (2 * zz - xx - yy)}};
+        return {f0 * z * (2 * zz - 3 * xx - 3 * yy), {-6 * f0 * x * z, -6 * f0 * y * z, 3 * f0 * (2 * zz - xx - yy)}};
     case 28: // f_x(4z²−x²−y²)
-        return {f1 * x * (4 * zz - xx - yy),
-                {f1 * (4 * zz - 3 * xx - yy), -2 * f1 * x * y, 8 * f1 * x * z}};
+        return {f1 * x * (4 * zz - xx - yy), {f1 * (4 * zz - 3 * xx - yy), -2 * f1 * x * y, 8 * f1 * x * z}};
     case 29: // f_z(x²−y²)
-        return {f2 * z * (xx - yy) / 2,
-                {f2 * x * z, -f2 * y * z, f2 * (xx - yy) / 2}};
+        return {f2 * z * (xx - yy) / 2, {f2 * x * z, -f2 * y * z, f2 * (xx - yy) / 2}};
     default: // 30, f_x(x²−3y²): the range check admits nothing else
-        return {f3 * x * (xx - 3 * yy),
-                {3 * f3 * (xx - yy), -6 * f3 * x * y, 0}};
+        return {f3 * x * (xx - 3 * yy), {3 * f3 * (xx - yy), -6 * f3 * x * y, 0}};
     }
 }
 
@@ -126,8 +123,8 @@ real_solid_harmonic(int l, int m, double x, double y, double z) {
 /// @param r |q|; at r ≤ 1e-16 every l > 0 harmonic is returned as 0 (its
 ///        radial factor q^l vanishes there in every caller).
 /// @return Y_lm(q̂).
-ATV_PW_HOST_DEVICE inline double
-real_spherical_harmonic(int l, int m, double x, double y, double z, double r) {
+ATV_PW_HOST_DEVICE inline double real_spherical_harmonic(int l, int m, double x, double y, double z, double r)
+{
     const double h = real_solid_harmonic(l, m, x, y, z).value;
     if (l == 0)
         return h;
@@ -142,8 +139,10 @@ real_spherical_harmonic(int l, int m, double x, double y, double z, double r) {
 /// @brief Projector phase (−i)^l.
 /// @param l Angular momentum, 0..3.
 /// @return (−i)^l as re + i·im.
-ATV_PW_HOST_DEVICE inline ProjectorPhase minus_i_power(int l) {
-    switch (l) {
+ATV_PW_HOST_DEVICE inline ProjectorPhase minus_i_power(int l)
+{
+    switch (l)
+    {
     case 0:
         return {1, 0};
     case 1:

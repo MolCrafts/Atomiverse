@@ -15,20 +15,24 @@
 
 using namespace ATV;
 
-namespace {
-void build_lj(cpu::md::MD& md, double /*T*/, void*) {
+namespace
+{
+void build_lj(cpu::md::MD& md, double /*T*/, void*)
+{
     md.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 8.5});
     md.set_neighbor(cpu::md::NeighborList<>{8.5, 0.3});
 }
 
 /// Argon-ish simple-cubic block, dense enough that the pair energy is real.
-cpu::Frame lj_block(int side, double spacing) {
+cpu::Frame lj_block(int side, double spacing)
+{
     const int n = side * side * side;
     cpu::Frame f(n);
     int row = 0;
     for (int i = 0; i < side; ++i)
         for (int j = 0; j < side; ++j)
-            for (int k = 0; k < side; ++k) {
+            for (int k = 0; k < side; ++k)
+            {
                 f.span(kAtom_x)[row] = (i + 0.5) * spacing;
                 f.span(kAtom_y)[row] = (j + 0.5) * spacing;
                 f.span(kAtom_z)[row] = (k + 0.5) * spacing;
@@ -43,7 +47,8 @@ cpu::Frame lj_block(int side, double spacing) {
 }
 } // namespace
 
-TEST(Remd, RunAttemptsExchangesEachRound) {
+TEST(Remd, RunAttemptsExchangesEachRound)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
@@ -51,7 +56,8 @@ TEST(Remd, RunAttemptsExchangesEachRound) {
     f.span(kAtom_x)[1] = 4.0;
     f.span(kAtom_y)[1] = 0;
     f.span(kAtom_z)[1] = 0;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_mass)[i] = 39.948;
         f.span(kAtom_type)[i] = 0;
         f.span(kAtom_tag)[i] = i + 1;
@@ -68,12 +74,13 @@ TEST(Remd, RunAttemptsExchangesEachRound) {
     EXPECT_EQ(f.nlocal(), 2);
 }
 
-TEST(Remd, ConstructorRejectsNonMonotoneTemperatures) {
-    EXPECT_THROW(cpu::path::Remd({300.0, 200.0}, 1.0, 1, 1),
-                 std::invalid_argument);
+TEST(Remd, ConstructorRejectsNonMonotoneTemperatures)
+{
+    EXPECT_THROW(cpu::path::Remd({300.0, 200.0}, 1.0, 1, 1), std::invalid_argument);
 }
 
-TEST(Remd, RunRejectsNonPositiveThermostatTau) {
+TEST(Remd, RunRejectsNonPositiveThermostatTau)
+{
     cpu::Frame f = lj_block(2, 4.0);
     cpu::path::Remd remd({100.0, 200.0}, 1.0, 1, 1);
     remd.set_program_builder(&build_lj, nullptr);
@@ -83,16 +90,17 @@ TEST(Remd, RunRejectsNonPositiveThermostatTau) {
 
 namespace exchange = cpu::path::internal;
 
-TEST(Remd, ExchangeProbabilityMatchesSugitaOkamotoPins) {
+TEST(Remd, ExchangeProbabilityMatchesSugitaOkamotoPins)
+{
     const double kb = units::from_style("metal").boltzmann_constant();
     EXPECT_NEAR(exchange::exchange_probability(kb, 200, 600, 0.1, 0), 1, 1e-12);
     EXPECT_NEAR(exchange::exchange_probability(kb, 200, 600, 0, 0), 1, 1e-12);
-    EXPECT_NEAR(exchange::exchange_probability(kb, 200, 600, 0, 0.03),
-                0.3133445760074662, 1e-12);
+    EXPECT_NEAR(exchange::exchange_probability(kb, 200, 600, 0, 0.03), 0.3133445760074662, 1e-12);
     EXPECT_EQ(exchange::exchange_probability(kb, 200, 600, 0, 100), 0);
 }
 
-TEST(Remd, SwapReplicasPairsByTagAndRescalesVelocities) {
+TEST(Remd, SwapReplicasPairsByTagAndRescalesVelocities)
+{
     auto a = lj_block(2, 4), b = a;
     std::swap(b.span(kAtom_tag)[0], b.span(kAtom_tag)[1]);
     a.span(kAtom_x)[0] = 3;
@@ -126,7 +134,8 @@ TEST(Remd, SwapReplicasPairsByTagAndRescalesVelocities) {
     EXPECT_EQ(b.meta.get(kEnergyBond), 2);
 }
 
-TEST(Remd, CollapseColdRestoresInputOrderAndRejectsUnknownTags) {
+TEST(Remd, CollapseColdRestoresInputOrderAndRejectsUnknownTags)
+{
     auto frame = lj_block(2, 4);
     cpu::IdentityReplication ladder({200, 600});
     cpu::ReplicaSet band(frame, ladder);
@@ -138,6 +147,5 @@ TEST(Remd, CollapseColdRestoresInputOrderAndRejectsUnknownTags) {
     EXPECT_EQ(frame.span(kAtom_x)[0], 12);
     EXPECT_EQ(frame.meta.get(kEnergy), 17);
     cold.span(kAtom_tag)[0] = 99;
-    EXPECT_THROW(exchange::collapse_cold(band, ladder, frame),
-                 std::runtime_error);
+    EXPECT_THROW(exchange::collapse_cold(band, ladder, frame), std::runtime_error);
 }

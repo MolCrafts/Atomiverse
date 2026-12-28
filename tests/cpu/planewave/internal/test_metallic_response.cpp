@@ -10,7 +10,8 @@ using namespace ATV::cpu::pw::internal;
 using Cx = std::complex<double>;
 using ATV::electronic::Smearing;
 
-TEST(MetallicResponse, ApplyUsesSignedDividedDifferencesAndConservesCharge) {
+TEST(MetallicResponse, ApplyUsesSignedDividedDifferencesAndConservesCharge)
+{
     const double eps[] = {0, 2}, occ[] = {1, -0.02};
     MetallicResponse response(eps, occ, 0, 1, Smearing::methfessel_paxton, 1);
     const Cx u[] = {1, 0, 0, 1}, vu[] = {1, Cx(0, 2), Cx(0, -2), 3};
@@ -24,7 +25,8 @@ TEST(MetallicResponse, ApplyUsesSignedDividedDifferencesAndConservesCharge) {
     EXPECT_EQ(out[2], std::conj(out[1]));
 }
 
-TEST(MetallicResponse, ProjectCancelsUniformShiftAcrossWeightedPoints) {
+TEST(MetallicResponse, ProjectCancelsUniformShiftAcrossWeightedPoints)
+{
     const double eps[] = {2}, occ[] = {-0.02};
     MetallicResponse response(eps, occ, 0, 1, Smearing::methfessel_paxton, 1);
     const Cx u[] = {1}, vu[] = {3};
@@ -38,36 +40,35 @@ TEST(MetallicResponse, ProjectCancelsUniformShiftAcrossWeightedPoints) {
     EXPECT_NEAR(std::abs(out[0]), 0, 1e-15);
 }
 
-TEST(MetallicResponse, ApplyRespectsRotationsOfDegenerateBands) {
+TEST(MetallicResponse, ApplyRespectsRotationsOfDegenerateBands)
+{
     // V = diag(1,-1) in the original basis, off-diagonal after rotation.
     const double a = std::sqrt(.5);
     const Cx u[] = {a, a, a, -a}, vu[] = {a, -a, a, a};
-    for (double gap : {0., 1e-12}) {
+    for (double gap : {0., 1e-12})
+    {
         const double eps[] = {0, gap}, occ[] = {1, 1};
-        MetallicResponse response(eps, occ, 0, 1, Smearing::methfessel_paxton,
-                                  1);
+        MetallicResponse response(eps, occ, 0, 1, Smearing::methfessel_paxton, 1);
         Cx matrix[4], out[4];
         ChargeConstraint charge;
         response.project(2, u, vu, matrix, 1, charge);
         response.apply(2, u, matrix, charge.shift(), out);
         for (int i = 0; i < 4; ++i)
-            EXPECT_NEAR(
-                std::abs(out[i] + 1.5 / std::sqrt(std::numbers::pi) * vu[i]), 0,
-                1e-14);
+            EXPECT_NEAR(std::abs(out[i] + 1.5 / std::sqrt(std::numbers::pi) * vu[i]), 0, 1e-14);
     }
 }
 
 // δρ for a perturbation inside the band space is the derivative of the
 // Fermi function of the matrix H + λV. For V diagonal it is f'(ε) V.
-TEST(MetallicResponse, ApplyUsesFermiFunctionDerivativeAtCoincidentLevels) {
+TEST(MetallicResponse, ApplyUsesFermiFunctionDerivativeAtCoincidentLevels)
+{
     const double width = 0.5, e = 0.3;
     const double f = 1 / (1 + std::exp(e / width));
-    for (double gap : {0., 1e-9, 1e-3}) {
+    for (double gap : {0., 1e-9, 1e-3})
+    {
         const double eps[] = {e - gap / 2, e + gap / 2};
-        const double occ[] = {2 / (1 + std::exp(eps[0] / width)),
-                              2 / (1 + std::exp(eps[1] / width))};
-        const MetallicResponse response(eps, occ, 0, width,
-                                        Smearing::fermi_dirac, 1);
+        const double occ[] = {2 / (1 + std::exp(eps[0] / width)), 2 / (1 + std::exp(eps[1] / width))};
+        const MetallicResponse response(eps, occ, 0, width, Smearing::fermi_dirac, 1);
         const Cx u[] = {1, 0, 0, 1}, vu[] = {0, 1, 1, 0};
         Cx matrix[4], out[4];
         ChargeConstraint charge;
@@ -78,7 +79,8 @@ TEST(MetallicResponse, ApplyUsesFermiFunctionDerivativeAtCoincidentLevels) {
     }
 }
 
-TEST(ChargeConstraint, ShiftDistinguishesGapFromSignedCancellation) {
+TEST(ChargeConstraint, ShiftDistinguishesGapFromSignedCancellation)
+{
     EXPECT_EQ(ChargeConstraint{}.shift(), 0);
     const ChargeConstraint cancellation{1, 1e-16, 2};
     EXPECT_THROW(cancellation.shift(), std::runtime_error);

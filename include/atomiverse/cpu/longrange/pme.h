@@ -34,11 +34,14 @@
 #include "atomiverse/cpu/longrange/kspace.h"
 #include "atomiverse/cpu/longrange/pme_influence.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Smooth Particle-Mesh Ewald reciprocal-space electrostatics.
-class KSpacePME : public cpu::KSpace {
+class KSpacePME : public cpu::KSpace
+{
   public:
     /// @param alpha        Ewald splitting parameter α [1/Å]. Must match the
     ///                     real-space `CoulLong` α.
@@ -55,10 +58,12 @@ class KSpacePME : public cpu::KSpace {
     KSpacePME& operator=(KSpacePME&&) = delete;
 
     std::string name() const override { return "pme"; }
-    LongRangeContract long_range_contract() const override {
+    LongRangeContract long_range_contract() const override
+    {
         return {LongRangeRole::ReciprocalSpace, alpha_, AccReal(0), AccReal(0)};
     }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::force, 100)};
     }
 

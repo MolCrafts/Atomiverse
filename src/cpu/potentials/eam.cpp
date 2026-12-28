@@ -16,14 +16,19 @@
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/eam_data/eam_tables.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-EAMPotential::EAMPotential(molrs::Element element, std::string_view name) {
+EAMPotential::EAMPotential(molrs::Element element, std::string_view name)
+{
     const int z = static_cast<int>(element);
-    for (unsigned long k = 0; k < eam_data::kSuttonChenCount; ++k) {
+    for (unsigned long k = 0; k < eam_data::kSuttonChenCount; ++k)
+    {
         const eam_data::SuttonChenRow& row = eam_data::kSuttonChen[k];
-        if (row.z == z && name == row.name) {
+        if (row.z == z && name == row.name)
+        {
             n_ = row.n;
             m_ = row.m;
             eps_ = row.eps;
@@ -34,13 +39,11 @@ EAMPotential::EAMPotential(molrs::Element element, std::string_view name) {
     }
     // No fallback: an unsupported element or name is a programming error, not a
     // reason to silently substitute something plausible.
-    throw std::out_of_range("EAMPotential: no parameterization '"
-                            + std::string(name)
-                            + "' for Z=" + std::to_string(z));
+    throw std::out_of_range("EAMPotential: no parameterization '" + std::string(name) + "' for Z=" + std::to_string(z));
 }
 
-EAM::EAM(EAMPotential potential, double cutoff)
-    : pot_(potential), cutoff_(cutoff) {
+EAM::EAM(EAMPotential potential, double cutoff) : pot_(potential), cutoff_(cutoff)
+{
     if (!std::isfinite(cutoff) || cutoff <= 0.0)
         throw std::invalid_argument("EAM: cutoff must be finite and positive");
     // Sutton-Chen is a power law with no intrinsic range. Shift the pair term so
@@ -49,7 +52,8 @@ EAM::EAM(EAMPotential potential, double cutoff)
     phi_shift_ = pot_.phi(cutoff);
 }
 
-void EAM::build(const cpu::BuildContext& ctx) {
+void EAM::build(const cpu::BuildContext& ctx)
+{
     const std::size_t n = static_cast<std::size_t>(ctx.frame.nlocal());
     rho_.assign(n, 0.0);
     dF_.assign(n, 0.0);
@@ -62,38 +66,37 @@ void EAM::build(const cpu::BuildContext& ctx) {
     rho_threads_.assign(threads > 1 ? threads : 0, std::vector<double>(n));
 }
 
-int EAM::pack_forward_comm(int n, const int* list, double* buf,
-                           int /*pbc_flag*/, const int* /*pbc*/) {
+int EAM::pack_forward_comm(int n, const int* list, double* buf, int /*pbc_flag*/, const int* /*pbc*/)
+{
     for (int k = 0; k < n; ++k)
         buf[k] = dF_[static_cast<std::size_t>(list[k])];
     return n;
 }
 
-void EAM::unpack_forward_comm(int n, int first, const double* buf) {
-    std::copy_n(buf, n, dF_.begin() + first);
-}
+void EAM::unpack_forward_comm(int n, int first, const double* buf) { std::copy_n(buf, n, dF_.begin() + first); }
 
-int EAM::pack_reverse_comm(int n, int first, double* buf) {
+int EAM::pack_reverse_comm(int n, int first, double* buf)
+{
     std::copy_n(rho_.begin() + first, n, buf);
     return n;
 }
 
-void EAM::unpack_reverse_comm(int n, const int* list, const double* buf) {
+void EAM::unpack_reverse_comm(int n, const int* list, const double* buf)
+{
     for (int k = 0; k < n; ++k)
         rho_[static_cast<std::size_t>(list[k])] += buf[k];
 }
 
-void EAM::launch(const cpu::LaunchContext& ctx) {
+void EAM::launch(const cpu::LaunchContext& ctx)
+{
     cpu::Frame& f = ctx.frame;
     const cpu::md::PairList* pl = ctx.runtime.md.pair_list;
     if (pl == nullptr)
         throw std::runtime_error("EAM: no half neighbor list published");
     const bool distributed =
-        cpu::multi_rank_dd(ctx.runtime)
-        || (ctx.runtime.md.dd && ctx.runtime.md.comm && f.nghost() > 0);
+        cpu::multi_rank_dd(ctx.runtime) || (ctx.runtime.md.dd && ctx.runtime.md.comm && f.nghost() > 0);
     if (distributed && ctx.runtime.md.comm == nullptr)
-        throw std::runtime_error(
-            "EAM: spatial decomposition requires a communicator");
+        throw std::runtime_error("EAM: spatial decomposition requires a communicator");
     const int n_active = cpu::force_count(ctx);
     const int n_owned = cpu::owned_count(ctx);
     rho_.resize(static_cast<std::size_t>(n_active));
@@ -121,8 +124,7 @@ void EAM::launch(const cpu::LaunchContext& ctx) {
         double e_total = 0.0;
         md::Voigt6 vir;
         double* v = vir.v;
-        double* __restrict density =
-            rho_threads_.empty() ? rho_.data() : rho_threads_[tid].data();
+        double* __restrict density = rho_threads_.empty() ? rho_.data() : rho_threads_[tid].data();
         std::fill_n(density, n_active, 0.0);
         double* __restrict fx_ptr = force.fx;
         double* __restrict fy_ptr = force.fy;
@@ -131,12 +133,14 @@ void EAM::launch(const cpu::LaunchContext& ctx) {
         // Newton on: each half-list pair contributes density to both endpoints.
         // Ghost contributions then return to owners.
 #pragma omp for schedule(static)
-        for (int ii = 0; ii < pl->inum; ++ii) {
+        for (int ii = 0; ii < pl->inum; ++ii)
+        {
             const int i = pl->ilist[ii];
             const int off = pl->firstneigh[i];
             const int nn = pl->numneigh[i];
             double rho_i = density[i];
-            for (int jj = 0; jj < nn; ++jj) {
+            for (int jj = 0; jj < nn; ++jj)
+            {
                 const int j = pl->neighbors[off + jj];
                 double dx = x_ptr[i] - x_ptr[j];
                 double dy = y_ptr[i] - y_ptr[j];
@@ -152,9 +156,11 @@ void EAM::launch(const cpu::LaunchContext& ctx) {
         }
         // Finish density reduction before rank communication; MPI remains on
         // the initiating thread.
-        if (!rho_threads_.empty()) {
+        if (!rho_threads_.empty())
+        {
 #pragma omp for schedule(static)
-            for (int i = 0; i < n_active; ++i) {
+            for (int i = 0; i < n_active; ++i)
+            {
                 double value = 0.0;
                 for (int thread = 0; thread < team_size; ++thread)
                     value += rho_threads_[thread][i];
@@ -164,12 +170,12 @@ void EAM::launch(const cpu::LaunchContext& ctx) {
 #pragma omp master
         {
             if (distributed)
-                ctx.runtime.md.comm->reverse_comm(
-                    static_cast<ReversePacker&>(*this));
+                ctx.runtime.md.comm->reverse_comm(static_cast<ReversePacker&>(*this));
         }
 #pragma omp barrier
 #pragma omp for schedule(static)
-        for (int i = 0; i < n_owned; ++i) {
+        for (int i = 0; i < n_owned; ++i)
+        {
             const double rho = rho_[static_cast<std::size_t>(i)];
             dF_[static_cast<std::size_t>(i)] = pot_.dF(rho);
             e_total += pot_.F(rho);
@@ -177,16 +183,17 @@ void EAM::launch(const cpu::LaunchContext& ctx) {
 #pragma omp master
         {
             if (distributed)
-                ctx.runtime.md.comm->forward_comm(
-                    static_cast<ForwardPacker&>(*this));
+                ctx.runtime.md.comm->forward_comm(static_cast<ForwardPacker&>(*this));
         }
 #pragma omp barrier
 #pragma omp for schedule(static)
-        for (int ii = 0; ii < pl->inum; ++ii) {
+        for (int ii = 0; ii < pl->inum; ++ii)
+        {
             const int i = pl->ilist[ii];
             const int off = pl->firstneigh[i];
             const int nn = pl->numneigh[i];
-            for (int jj = 0; jj < nn; ++jj) {
+            for (int jj = 0; jj < nn; ++jj)
+            {
                 const int j = pl->neighbors[off + jj];
                 double dx = x_ptr[i] - x_ptr[j];
                 double dy = y_ptr[i] - y_ptr[j];
@@ -199,13 +206,13 @@ void EAM::launch(const cpu::LaunchContext& ctx) {
                 e_total += phi - phi_shift_;
                 if (!ctx.forces_requested && !ctx.stress_requested)
                     continue;
-                const double dE_dr = -(pot_.n() * phi
-                                       + (dF_[static_cast<std::size_t>(i)]
-                                          + dF_[static_cast<std::size_t>(j)])
-                                             * pot_.m() * pot_.f(r))
-                                     / r;
+                const double dE_dr =
+                    -(pot_.n() * phi +
+                      (dF_[static_cast<std::size_t>(i)] + dF_[static_cast<std::size_t>(j)]) * pot_.m() * pot_.f(r)) /
+                    r;
                 const double fpair = -dE_dr / r;
-                if (ctx.forces_requested) {
+                if (ctx.forces_requested)
+                {
                     fx_ptr[i] += fpair * dx;
                     fy_ptr[i] += fpair * dy;
                     fz_ptr[i] += fpair * dz;
@@ -213,7 +220,8 @@ void EAM::launch(const cpu::LaunchContext& ctx) {
                     fy_ptr[j] -= fpair * dy;
                     fz_ptr[j] -= fpair * dz;
                 }
-                if (ctx.stress_requested) {
+                if (ctx.stress_requested)
+                {
                     v[0] += dx * fpair * dx;
                     v[1] += dy * fpair * dy;
                     v[2] += dz * fpair * dz;
@@ -232,7 +240,8 @@ void EAM::launch(const cpu::LaunchContext& ctx) {
         forces.virial().flush_to(f.meta.get(kStress));
 }
 
-void EAM::destroy(const cpu::DestroyContext&) {
+void EAM::destroy(const cpu::DestroyContext&)
+{
     rho_.clear();
     dF_.clear();
     rho_threads_.clear();

@@ -22,14 +22,19 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV {
-namespace cuda {
-namespace gpw {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace gpw
+{
+namespace internal
+{
 struct ScfControl;
 
 /// @brief Device AO DIIS + eigen + density for one spin channel (RKS or UKS).
-class AoDiisEigenDevice {
+class AoDiisEigenDevice
+{
   public:
     AoDiisEigenDevice() = default;
     ~AoDiisEigenDevice() { destroy(); }
@@ -49,8 +54,7 @@ class AoDiisEigenDevice {
     /// @param n_occ      Occupied orbitals for density / level-shift projector.
     /// @param occ_factor Density occupancy (2 closed-shell RKS; 1 UKS channel).
     /// @param level_shift Virtual shift λ [Hartree]; ≤ 0 disables.
-    void build(cudaStream_t stream, int n, int m, int max_vectors, int n_occ,
-               double occ_factor, double level_shift);
+    void build(cudaStream_t stream, int n, int m, int max_vectors, int n_occ, double occ_factor, double level_shift);
 
     /// @brief Upload geometry-fixed S (n×n) and X (n×m), column-major.
     void upload_SX(const double* S_host, const double* X_host);
@@ -85,16 +89,14 @@ class AoDiisEigenDevice {
     /// @param control Device verdict and SCF state, null for a standalone step.
     /// @param point_scatter True when individual grid points atomically update H.
     /// @param relative_shift Dimensionless diagonal regularization of the error Gram.
-    void advance(ScfControl* control = nullptr, bool point_scatter = false,
-                 double relative_shift = 0.);
+    void advance(ScfControl* control = nullptr, bool point_scatter = false, double relative_shift = 0.);
 
     /// Coupled UKS Pulay step: sum both error Grams and use one coefficient
     /// vector for both H histories, then the original two eigen/density steps.
     /// Matching dimensions/stream/history are checked before either mutates.
     /// Empty-spin channels are allowed. Scientific matrices stay on device;
     /// the two channels share a device Pulay solve.
-    void advance_paired(AoDiisEigenDevice& other,
-                        ScfControl* control = nullptr);
+    void advance_paired(AoDiisEigenDevice& other, ScfControl* control = nullptr);
 
     /// @brief Free device memory and handles.
     void destroy();
@@ -144,11 +146,9 @@ class AoDiisEigenDevice {
     friend struct PairedDiisProbe; // internal component-unit access only
     void ensure_built_() const;
     void form_error_(); ///< d_err_ = Xᵀ(HPS−SPH)X using d_H_
-    void diis_extrapolate_(
-        ScfControl* control, AoDiisEigenDevice* beta, double pivot_floor,
-        double relative_shift = 0.); ///< d_H_ ← extrapolated H (or unchanged)
-    void diagonalize_and_density_(ScfControl* control, double* density,
-                                  const double* physical_H = nullptr);
+    void diis_extrapolate_(ScfControl* control, AoDiisEigenDevice* beta, double pivot_floor,
+                           double relative_shift = 0.); ///< d_H_ ← extrapolated H (or unchanged)
+    void diagonalize_and_density_(ScfControl* control, double* density, const double* physical_H = nullptr);
 
     cudaStream_t stream_ = nullptr;
     void* cublas_ = nullptr;
@@ -168,23 +168,22 @@ class AoDiisEigenDevice {
     int hist_count_ = 0;
     int hist_start_ = 0;
 
-    double* d_S_ = nullptr; ///< n×n
-    double* d_X_ = nullptr; ///< n×m
-    double* d_W_ = nullptr; ///< n*n physical energy-weighted density
-    double* d_physical_P_ =
-        nullptr; ///< n*n occupied projector from the final physical Hamiltonian
-    double* d_P_ = nullptr;      ///< n×n
-    double* d_H_ = nullptr;      ///< n×n work / extrapolated H
-    double* d_C_ = nullptr;      ///< n×m AO MOs
-    double* d_Cp_ = nullptr;     ///< m×m orthonormal eigenvectors (syevd)
-    double* d_eig_ = nullptr;    ///< m
-    double* d_err_ = nullptr;    ///< m×m DIIS residual
-    double* d_t1_ = nullptr;     ///< scratch max(n×n, n×m, m×m)
-    double* d_t2_ = nullptr;     ///< scratch
-    double* d_t3_ = nullptr;     ///< scratch n×n (PH copy / commutator aux)
-    double* d_H_hist_ = nullptr; ///< max_vectors × n×n
-    double* d_e_hist_ = nullptr; ///< max_vectors × m×m
-    double* d_c_ = nullptr;      ///< Pulay workspace
+    double* d_S_ = nullptr;          ///< n×n
+    double* d_X_ = nullptr;          ///< n×m
+    double* d_W_ = nullptr;          ///< n*n physical energy-weighted density
+    double* d_physical_P_ = nullptr; ///< n*n occupied projector from the final physical Hamiltonian
+    double* d_P_ = nullptr;          ///< n×n
+    double* d_H_ = nullptr;          ///< n×n work / extrapolated H
+    double* d_C_ = nullptr;          ///< n×m AO MOs
+    double* d_Cp_ = nullptr;         ///< m×m orthonormal eigenvectors (syevd)
+    double* d_eig_ = nullptr;        ///< m
+    double* d_err_ = nullptr;        ///< m×m DIIS residual
+    double* d_t1_ = nullptr;         ///< scratch max(n×n, n×m, m×m)
+    double* d_t2_ = nullptr;         ///< scratch
+    double* d_t3_ = nullptr;         ///< scratch n×n (PH copy / commutator aux)
+    double* d_H_hist_ = nullptr;     ///< max_vectors × n×n
+    double* d_e_hist_ = nullptr;     ///< max_vectors × m×m
+    double* d_c_ = nullptr;          ///< Pulay workspace
     double* d_sy_work_ = nullptr;
     int* d_info_ = nullptr;
     size_t sy_lwork_ = 0;

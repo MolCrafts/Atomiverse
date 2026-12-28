@@ -17,11 +17,13 @@
 using namespace ATV;
 using namespace ATV::cpu::gpw;
 
-namespace {
+namespace
+{
 constexpr double kA2B = 1.0 / 0.52917720859;
 
 /// @brief One Si atom in a tetragonal cell (positions and box in Å).
-ATV::cpu::Frame si_frame() {
+ATV::cpu::Frame si_frame()
+{
     const double a = 5.43 * kA2B;
     const double b2a = ATV::units::kBohrInAngstrom;
     ATV::cpu::Frame atoms(1);
@@ -29,20 +31,20 @@ ATV::cpu::Frame si_frame() {
     atoms.span(ATV::kAtom_x)[0] = 0.0;
     atoms.span(ATV::kAtom_y)[0] = 0.0;
     atoms.span(ATV::kAtom_z)[0] = 0.0;
-    atoms.box = ATV::cpu::Box::orthorhombic(a / std::sqrt(2.0) * b2a,
-                                            a / std::sqrt(2.0) * b2a, a * b2a);
+    atoms.box = ATV::cpu::Box::orthorhombic(a / std::sqrt(2.0) * b2a, a / std::sqrt(2.0) * b2a, a * b2a);
     return atoms;
 }
 
 /// @brief The Si kind list used by the compute-guard tests.
-std::vector<Kind> si_kinds() {
-    return {Kind{molrs::Element::Si,
-                 GaussianBasis(molrs::Element::Si, "DZVP-MOLOPT-GTH"),
+std::vector<Kind> si_kinds()
+{
+    return {Kind{molrs::Element::Si, GaussianBasis(molrs::Element::Si, "DZVP-MOLOPT-GTH"),
                  GthPotential(molrs::Element::Si, "GTH-PBE-q4")}};
 }
 
 /// @brief A one-string request along x.
-BerryPolarization x_string_request() {
+BerryPolarization x_string_request()
+{
     BerryPolarization berry;
     berry.k_perp = 1;
     berry.k_string = 2;
@@ -51,7 +53,8 @@ BerryPolarization x_string_request() {
 }
 } // namespace
 
-TEST(BerryPolarization, ComputeRejectsSmearing) {
+TEST(BerryPolarization, ComputeRejectsSmearing)
+{
     ATV::cpu::Frame atoms = si_frame();
     GpwDft method{si_kinds(), /*cutoff_ry=*/50.0, ATV::cpu::xc::XCType::PADE};
     method.n_occ = 2;
@@ -63,7 +66,8 @@ TEST(BerryPolarization, ComputeRejectsSmearing) {
     EXPECT_THROW(berry.compute(method, atoms), std::invalid_argument);
 }
 
-TEST(BerryPolarization, ComputeRejectsEmptyOccupiedManifold) {
+TEST(BerryPolarization, ComputeRejectsEmptyOccupiedManifold)
+{
     ATV::cpu::Frame atoms = si_frame();
     GpwDft method{si_kinds(), /*cutoff_ry=*/50.0, ATV::cpu::xc::XCType::PADE};
     method.n_occ = 2;

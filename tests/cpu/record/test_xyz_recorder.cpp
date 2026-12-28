@@ -42,7 +42,8 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 // ── Deterministic LJ fixture ────────────────────────────────────────────
 //
@@ -59,14 +60,15 @@ constexpr double kDt = 1.0;      // [fs]
 constexpr double kSpacing = 3.8; // [Å]
 
 /// @brief Two rows of five argon atoms in a 30 Å cubic box (type 18 → "Ar").
-cpu::Frame make_lj_frame() {
+cpu::Frame make_lj_frame()
+{
     cpu::Frame frame(kN);
-    for (int i = 0; i < kN; ++i) {
+    for (int i = 0; i < kN; ++i)
+    {
         const int col = i % 5;
         const int row = i / 5;
         frame.span(ATV::kAtom_x)[i] = 8.0 + kSpacing * static_cast<double>(col);
-        frame.span(ATV::kAtom_y)[i] =
-            10.0 + kSpacing * static_cast<double>(row);
+        frame.span(ATV::kAtom_y)[i] = 10.0 + kSpacing * static_cast<double>(row);
         frame.span(ATV::kAtom_z)[i] = 15.0;
         frame.span(ATV::kAtom_mass)[i] = 39.948;
         frame.span(ATV::kAtom_atomic_number)[i] = 18; // argon
@@ -80,7 +82,8 @@ cpu::Frame make_lj_frame() {
 /// @brief One parsed XYZ frame: `cpu::XYZ` emits the molpy extended-XYZ
 ///        layout — count line, comment line (`Lattice=… <meta…> Properties=…`),
 ///        then one `species x y z` line per atom.
-struct XyzFrame {
+struct XyzFrame
+{
     int n_atoms = 0;
     std::string comment;
     std::vector<std::string> species;
@@ -93,37 +96,34 @@ struct XyzFrame {
 /// line that does not read as `symbol x y z` throws rather than silently
 /// yielding fewer frames — a recorder that half-writes must not read as a
 /// recorder that wrote fewer frames.
-std::vector<XyzFrame> parse_xyz(const std::string& path) {
+std::vector<XyzFrame> parse_xyz(const std::string& path)
+{
     std::ifstream is(path);
     if (!is)
         throw std::runtime_error("parse_xyz: cannot open " + path);
     std::vector<XyzFrame> frames;
     std::string line;
-    while (std::getline(is, line)) {
+    while (std::getline(is, line))
+    {
         XyzFrame f;
         {
             std::istringstream ss(line);
             if (!(ss >> f.n_atoms))
-                throw std::runtime_error(
-                    "parse_xyz: atom-count line did not parse as an int: '"
-                    + line + "'");
+                throw std::runtime_error("parse_xyz: atom-count line did not parse as an int: '" + line + "'");
         }
         if (!std::getline(is, f.comment))
-            throw std::runtime_error(
-                "parse_xyz: frame truncated before its comment line");
+            throw std::runtime_error("parse_xyz: frame truncated before its comment line");
         f.species.reserve(static_cast<std::size_t>(f.n_atoms));
         f.pos.reserve(static_cast<std::size_t>(f.n_atoms));
-        for (int i = 0; i < f.n_atoms; ++i) {
+        for (int i = 0; i < f.n_atoms; ++i)
+        {
             if (!std::getline(is, line))
-                throw std::runtime_error("parse_xyz: frame truncated at atom "
-                                         + std::to_string(i));
+                throw std::runtime_error("parse_xyz: frame truncated at atom " + std::to_string(i));
             std::istringstream ss(line);
             std::string symbol;
             std::array<double, 3> r{};
             if (!(ss >> symbol >> r[0] >> r[1] >> r[2]))
-                throw std::runtime_error(
-                    "parse_xyz: atom line did not parse as 'symbol x y z': '"
-                    + line + "'");
+                throw std::runtime_error("parse_xyz: atom line did not parse as 'symbol x y z': '" + line + "'");
             f.species.push_back(symbol);
             f.pos.push_back(r);
         }
@@ -133,7 +133,8 @@ std::vector<XyzFrame> parse_xyz(const std::string& path) {
 }
 
 /// @brief Fresh tmp path for one test, pre-cleaned.
-std::string fresh_tmp_path(const char* name) {
+std::string fresh_tmp_path(const char* name)
+{
     const auto p = std::filesystem::temp_directory_path() / name;
     std::error_code ec;
     std::filesystem::remove(p, ec);
@@ -142,11 +143,11 @@ std::string fresh_tmp_path(const char* name) {
 
 /// @brief One deterministic LJ MD run whose only recorder is an owned
 ///        `XyzRecorder{path, freq}`.
-void run_lj_md_with_recorder(const std::string& path, int freq, int n_steps) {
+void run_lj_md_with_recorder(const std::string& path, int freq, int n_steps)
+{
     cpu::Frame frame = make_lj_frame();
     cpu::md::MD sim;
-    sim.on(ATV::md::Phase::force)
-        .add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+    sim.on(ATV::md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(ATV::md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
     sim.set_record(cpu::XyzRecorder{path, freq});
@@ -163,7 +164,8 @@ void run_lj_md_with_recorder(const std::string& path, int freq, int n_steps) {
 // whose completed-step count is a multiple of freq writes another, so a
 // 10-step run at freq 5 writes steps 0, 5 and 10 — **3 frames**, the final
 // state included.
-TEST(XyzRecorder, NFramesWrittenCountsFramesOnDisk) {
+TEST(XyzRecorder, NFramesWrittenCountsFramesOnDisk)
+{
     const std::string path = fresh_tmp_path("atv_xyz_recorder_cadence.xyz");
 
     // Borrowed (`set_record_ref`) so `n_frames_written()` is still reachable
@@ -173,10 +175,8 @@ TEST(XyzRecorder, NFramesWrittenCountsFramesOnDisk) {
     {
         cpu::Frame frame = make_lj_frame();
         cpu::md::MD sim;
-        sim.on(ATV::md::Phase::force)
-            .add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
-        sim.on(ATV::md::Phase::force)
-            .add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
+        sim.on(ATV::md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+        sim.on(ATV::md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
         sim.set_integrator(cpu::md::VelocityVerlet{kDt});
         sim.set_record_ref(rec);
         sim.build();
@@ -185,11 +185,10 @@ TEST(XyzRecorder, NFramesWrittenCountsFramesOnDisk) {
 
     ASSERT_TRUE(std::filesystem::exists(path));
     const auto frames = parse_xyz(path);
-    EXPECT_EQ(frames.size(), 3u)
-        << "a 10-step run at freq 5 writes steps 0, 5 and 10";
-    EXPECT_EQ(rec.n_frames_written(), 3)
-        << "the accessor must count the frames actually written";
-    for (std::size_t i = 0; i < frames.size(); ++i) {
+    EXPECT_EQ(frames.size(), 3u) << "a 10-step run at freq 5 writes steps 0, 5 and 10";
+    EXPECT_EQ(rec.n_frames_written(), 3) << "the accessor must count the frames actually written";
+    for (std::size_t i = 0; i < frames.size(); ++i)
+    {
         SCOPED_TRACE("frame " + std::to_string(i));
         EXPECT_EQ(frames[i].n_atoms, kN);
         EXPECT_EQ(frames[i].pos.size(), static_cast<std::size_t>(kN));
@@ -204,7 +203,8 @@ TEST(XyzRecorder, NFramesWrittenCountsFramesOnDisk) {
 // The first launched write truncates, every later write of the SAME recorder
 // appends. A second, fresh recorder on the same path therefore starts the
 // file over — it must not extend the previous run's trajectory.
-TEST(XyzRecorder, LaunchTruncatesExistingFileOnFirstWrite) {
+TEST(XyzRecorder, LaunchTruncatesExistingFileOnFirstWrite)
+{
     const std::string path = fresh_tmp_path("atv_xyz_recorder_truncate.xyz");
 
     run_lj_md_with_recorder(path, /*freq=*/2, /*n_steps=*/6);
@@ -215,8 +215,7 @@ TEST(XyzRecorder, LaunchTruncatesExistingFileOnFirstWrite) {
 
     run_lj_md_with_recorder(path, /*freq=*/2, /*n_steps=*/6);
     const auto second = parse_xyz(path);
-    EXPECT_EQ(second.size(), first.size())
-        << "a fresh recorder must truncate the file, not append 2x frames";
+    EXPECT_EQ(second.size(), first.size()) << "a fresh recorder must truncate the file, not append 2x frames";
 
     std::error_code ec;
     std::filesystem::remove(path, ec);
@@ -228,7 +227,8 @@ TEST(XyzRecorder, LaunchTruncatesExistingFileOnFirstWrite) {
 // count line, comment line carrying the cell and the typed meta the recorder
 // stamps, then `symbol x y z` per atom. The meta ORDER inside the comment is
 // not asserted — molpy iterates a hash map, so only presence is stable.
-TEST(XyzRecorder, LaunchWritesFrameWithLatticeStepAndFiniteCoordinates) {
+TEST(XyzRecorder, LaunchWritesFrameWithLatticeStepAndFiniteCoordinates)
+{
     const std::string path = fresh_tmp_path("atv_xyz_recorder_content.xyz");
 
     run_lj_md_with_recorder(path, /*freq=*/1, /*n_steps=*/1);
@@ -246,7 +246,8 @@ TEST(XyzRecorder, LaunchWritesFrameWithLatticeStepAndFiniteCoordinates) {
     EXPECT_NE(f.comment.find("step="), std::string::npos) << f.comment;
 
     ASSERT_EQ(f.species.size(), static_cast<std::size_t>(kN));
-    for (int i = 0; i < kN; ++i) {
+    for (int i = 0; i < kN; ++i)
+    {
         SCOPED_TRACE("atom " + std::to_string(i));
         EXPECT_EQ(f.species[static_cast<std::size_t>(i)], "Ar");
         for (int d = 0; d < 3; ++d)
@@ -267,13 +268,16 @@ TEST(XyzRecorder, LaunchWritesFrameWithLatticeStepAndFiniteCoordinates) {
 // timestep twice (`last_dump`). The oracle is not the recorder: each frame
 // is compared with an independent driver that ran exactly that many steps.
 
-namespace {
+namespace
+{
 
 /// @brief The fixture compressed to 3.5 Å with a deterministic velocity
 ///        field: every step moves every atom by ~1e-3 Å.
-cpu::Frame make_moving_lj_frame() {
+cpu::Frame make_moving_lj_frame()
+{
     cpu::Frame frame(kN);
-    for (int i = 0; i < kN; ++i) {
+    for (int i = 0; i < kN; ++i)
+    {
         frame.span(ATV::kAtom_x)[i] = 8.0 + 3.5 * static_cast<double>(i % 5);
         frame.span(ATV::kAtom_y)[i] = 10.0 + 3.5 * static_cast<double>(i / 5);
         frame.span(ATV::kAtom_z)[i] = 15.0;
@@ -287,16 +291,17 @@ cpu::Frame make_moving_lj_frame() {
     return frame;
 }
 
-void mount_lj(cpu::md::MD& sim) {
-    sim.on(ATV::md::Phase::force)
-        .add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+void mount_lj(cpu::md::MD& sim)
+{
+    sim.on(ATV::md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(ATV::md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
 }
 
 /// @brief Oracle: the moving fixture after exactly `steps` steps of a fresh
 ///        driver with no recorder.
-cpu::Frame state_after(int steps) {
+cpu::Frame state_after(int steps)
+{
     cpu::Frame frame = make_moving_lj_frame();
     cpu::md::MD sim;
     mount_lj(sim);
@@ -306,7 +311,8 @@ cpu::Frame state_after(int steps) {
 }
 
 /// @brief The `step=N` value of an extended-XYZ comment line.
-long long comment_step(const std::string& comment) {
+long long comment_step(const std::string& comment)
+{
     const auto at = comment.find("step=");
     if (at == std::string::npos)
         throw std::runtime_error("no step= in '" + comment + "'");
@@ -315,18 +321,21 @@ long long comment_step(const std::string& comment) {
 
 /// @brief Every written atom sits on a distinct oracle atom (positions are
 ///        rows in no particular order, so match by nearest position).
-void expect_frame_is(const XyzFrame& f, const cpu::Frame& ref) {
+void expect_frame_is(const XyzFrame& f, const cpu::Frame& ref)
+{
     ASSERT_EQ(f.n_atoms, kN);
     std::vector<bool> used(kN, false);
-    for (int i = 0; i < kN; ++i) {
+    for (int i = 0; i < kN; ++i)
+    {
         const auto& p = f.pos[static_cast<std::size_t>(i)];
         int best = -1;
         double best_d = 1e300;
-        for (int j = 0; j < kN; ++j) {
-            const double d = std::abs(p[0] - ref.span(ATV::kAtom_x)[j])
-                             + std::abs(p[1] - ref.span(ATV::kAtom_y)[j])
-                             + std::abs(p[2] - ref.span(ATV::kAtom_z)[j]);
-            if (d < best_d) {
+        for (int j = 0; j < kN; ++j)
+        {
+            const double d = std::abs(p[0] - ref.span(ATV::kAtom_x)[j]) + std::abs(p[1] - ref.span(ATV::kAtom_y)[j]) +
+                             std::abs(p[2] - ref.span(ATV::kAtom_z)[j]);
+            if (d < best_d)
+            {
                 best_d = d;
                 best = j;
             }
@@ -342,7 +351,8 @@ void expect_frame_is(const XyzFrame& f, const cpu::Frame& ref) {
 
 // A fresh 6-step run at freq 3 writes steps 0, 3, 6, each frame the state
 // after exactly that many steps; the last is the state run() handed back.
-TEST(XyzRecorder, LaunchWritesStateAfterEachCompletedCadenceStep) {
+TEST(XyzRecorder, LaunchWritesStateAfterEachCompletedCadenceStep)
+{
     const std::string path = fresh_tmp_path("atv_xyz_recorder_lammps.xyz");
     cpu::Frame frame = make_moving_lj_frame();
     {
@@ -360,11 +370,11 @@ TEST(XyzRecorder, LaunchWritesStateAfterEachCompletedCadenceStep) {
         const cpu::Frame a = state_after(3), b = state_after(4);
         double d = 0.0;
         for (int j = 0; j < kN; ++j)
-            d = std::max(
-                d, std::abs(a.span(ATV::kAtom_x)[j] - b.span(ATV::kAtom_x)[j]));
+            d = std::max(d, std::abs(a.span(ATV::kAtom_x)[j] - b.span(ATV::kAtom_x)[j]));
         ASSERT_GT(d, 1e-5);
     }
-    for (std::size_t f = 0; f < frames.size(); ++f) {
+    for (std::size_t f = 0; f < frames.size(); ++f)
+    {
         SCOPED_TRACE("frame " + std::to_string(f));
         EXPECT_EQ(comment_step(frames[f].comment), want[f]);
         expect_frame_is(frames[f], state_after(static_cast<int>(want[f])));
@@ -376,7 +386,8 @@ TEST(XyzRecorder, LaunchWritesStateAfterEachCompletedCadenceStep) {
 
 // Continued `run(cpu::Frame&, …)` calls extend one trajectory and write the
 // boundary step once.
-TEST(XyzRecorder, SetupOutputSkipsBoundaryStepAlreadyWritten) {
+TEST(XyzRecorder, SetupOutputSkipsBoundaryStepAlreadyWritten)
+{
     const std::string path = fresh_tmp_path("atv_xyz_recorder_continued.xyz");
     {
         cpu::Frame frame = make_moving_lj_frame();
@@ -389,7 +400,8 @@ TEST(XyzRecorder, SetupOutputSkipsBoundaryStepAlreadyWritten) {
     }
     const auto frames = parse_xyz(path);
     ASSERT_EQ(frames.size(), 5u);
-    for (std::size_t f = 0; f < frames.size(); ++f) {
+    for (std::size_t f = 0; f < frames.size(); ++f)
+    {
         SCOPED_TRACE("frame " + std::to_string(f));
         const long long step = comment_step(frames[f].comment);
         EXPECT_EQ(step, static_cast<long long>(2 * f));
@@ -406,7 +418,8 @@ TEST(XyzRecorder, SetupOutputSkipsBoundaryStepAlreadyWritten) {
 
 #ifdef ATV_HAS_MINIMIZER
 
-TEST(XyzRecorder, FinalOutputWritesEarlyStopState) {
+TEST(XyzRecorder, FinalOutputWritesEarlyStopState)
+{
     namespace mo = atv_test::minimize_output;
     const std::string path = mo::fresh_tmp("atv_min_xyzrec_stop.xyz");
     {
@@ -414,16 +427,14 @@ TEST(XyzRecorder, FinalOutputWritesEarlyStopState) {
         cpu::minimizer::Minimize opt;
         mo::mount(opt);
         opt.add_criterion(mo::StopAfter{5});
-        opt.on(minimizer::Phase::end_of_step)
-            .add(cpu::XyzRecorder{path, 2}, +10);
+        opt.on(minimizer::Phase::end_of_step).add(cpu::XyzRecorder{path, 2}, +10);
         opt.build();
         opt.run(frame, 50);
     }
     const auto frames = mo::read_xyz(path);
     EXPECT_EQ(mo::steps_of(frames), (std::vector<long long>{0, 2, 4, 5}));
     for (const auto& f : frames)
-        mo::expect_positions_are(f.pos,
-                                 mo::state_after(static_cast<int>(f.step)));
+        mo::expect_positions_are(f.pos, mo::state_after(static_cast<int>(f.step)));
     std::error_code ec;
     std::filesystem::remove(path, ec);
 }

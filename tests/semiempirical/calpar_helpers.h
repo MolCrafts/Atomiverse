@@ -21,13 +21,15 @@
 
 #include "atomiverse/semiempirical/am1_parameters.h"
 
-namespace atv_test::semiempirical {
+namespace atv_test::semiempirical
+{
 
 /// @brief One electron-volt in atomic units, MOPAC `conref_C.F90` fpcref(1,4).
 inline constexpr double kMopacEv = 27.211386245988;
 
 /// @brief The six values MOPAC `calpar.F90` derives for one element.
-struct CalparDerived {
+struct CalparDerived
+{
     double eisol; ///< free-atom NDDO energy [eV]
     double dd;    ///< s-p dipole charge separation [Bohr]
     double qq;    ///< p-p quadrupole charge separation [Bohr]
@@ -39,24 +41,25 @@ struct CalparDerived {
 /// @brief Re-derive MOPAC's `calpar.F90` block for one parameter row.
 /// @param p Table row (primary parameters only are read).
 /// @return The six derived values in MOPAC's units.
-inline CalparDerived calpar(const ATV::semiempirical::AM1Parameter& p) {
+inline CalparDerived calpar(const ATV::semiempirical::AM1Parameter& p)
+{
     const int k = p.iop;
     const int l = std::min(k, 6 - k);
     const double gssc = std::max(p.ios - 1, 0);
     const double gspc = static_cast<double>(p.ios) * k;
-    const double gp2c =
-        static_cast<double>((k * (k - 1)) / 2) + 0.25 * l * (l - 1);
+    const double gp2c = static_cast<double>((k * (k - 1)) / 2) + 0.25 * l * (l - 1);
     const double gppc = -0.25 * l * (l - 1);
     const double hspc = -0.5 * k * p.ios;
     const double hsp = std::max(1.0e-7, p.hsp);
     const double hpp = std::max(0.1, 0.5 * (p.gpp - p.gp2));
 
     CalparDerived d{};
-    d.eisol = p.uss * p.ios + p.upp * p.iop + p.udd * p.iod + p.gss * gssc
-              + p.gpp * gppc + p.gsp * gspc + p.gp2 * gp2c + hsp * hspc;
+    d.eisol = p.uss * p.ios + p.upp * p.iop + p.udd * p.iod + p.gss * gssc + p.gpp * gppc + p.gsp * gspc +
+              p.gp2 * gp2c + hsp * hspc;
     d.am = p.gss / kMopacEv;
 
-    if (p.zp < 1.0e-8) { // s-only valence shell (H): MOPAC's post-loop branch
+    if (p.zp < 1.0e-8)
+    { // s-only valence shell (H): MOPAC's post-loop branch
         d.dd = 0.0;
         d.qq = 0.0;
         d.ad = d.am;
@@ -67,8 +70,8 @@ inline CalparDerived calpar(const ATV::semiempirical::AM1Parameter& p) {
 
     // Principal quantum number of the valence shell (MOPAC `nspqn`).
     const double qn = (p.iop > 0) ? p.principal_p : p.principal_s;
-    d.dd = (2.0 * qn + 1.0) * std::pow(4.0 * p.zs * p.zp, qn + 0.5)
-           / std::pow(p.zs + p.zp, 2.0 * qn + 2.0) / std::sqrt(3.0);
+    d.dd = (2.0 * qn + 1.0) * std::pow(4.0 * p.zs * p.zp, qn + 0.5) / std::pow(p.zs + p.zp, 2.0 * qn + 2.0) /
+           std::sqrt(3.0);
     d.qq = std::sqrt((4.0 * qn * qn + 6.0 * qn + 2.0) / 20.0) / p.zp;
 
     // AD solves  hsp/ev = 0.5 x - 0.5 / sqrt(4 dd^2 + 1/x^2), 5 secant steps
@@ -76,12 +79,11 @@ inline CalparDerived calpar(const ATV::semiempirical::AM1Parameter& p) {
     const double dd2 = d.dd * d.dd;
     double x1 = std::cbrt(hsp / (kMopacEv * dd2));
     double x2 = x1 + 0.04;
-    for (int j = 0; j < 5; ++j) {
+    for (int j = 0; j < 5; ++j)
+    {
         const double dx = x2 - x1;
-        const double f1 =
-            0.5 * x1 - 0.5 / std::sqrt(4.0 * dd2 + 1.0 / (x1 * x1));
-        const double f2 =
-            0.5 * x2 - 0.5 / std::sqrt(4.0 * dd2 + 1.0 / (x2 * x2));
+        const double f1 = 0.5 * x1 - 0.5 / std::sqrt(4.0 * dd2 + 1.0 / (x1 * x1));
+        const double f2 = 0.5 * x2 - 0.5 / std::sqrt(4.0 * dd2 + 1.0 / (x2 * x2));
         if (std::abs(f2 - f1) < 1.0e-25)
             break;
         const double x3 = x1 + dx * (hsp / kMopacEv - f1) / (f2 - f1);
@@ -96,14 +98,13 @@ inline CalparDerived calpar(const ATV::semiempirical::AM1Parameter& p) {
     const double qq2 = d.qq * d.qq;
     double y1 = std::pow(16.0 * hpp / (kMopacEv * 48.0 * qq2 * qq2), 0.2);
     double y2 = y1 + 0.04;
-    for (int j = 0; j < 5; ++j) {
+    for (int j = 0; j < 5; ++j)
+    {
         const double dy = y2 - y1;
-        const double f1 = 0.25 * y1
-                          - 0.5 / std::sqrt(4.0 * qq2 + 1.0 / (y1 * y1))
-                          + 0.25 / std::sqrt(8.0 * qq2 + 1.0 / (y1 * y1));
-        const double f2 = 0.25 * y2
-                          - 0.5 / std::sqrt(4.0 * qq2 + 1.0 / (y2 * y2))
-                          + 0.25 / std::sqrt(8.0 * qq2 + 1.0 / (y2 * y2));
+        const double f1 =
+            0.25 * y1 - 0.5 / std::sqrt(4.0 * qq2 + 1.0 / (y1 * y1)) + 0.25 / std::sqrt(8.0 * qq2 + 1.0 / (y1 * y1));
+        const double f2 =
+            0.25 * y2 - 0.5 / std::sqrt(4.0 * qq2 + 1.0 / (y2 * y2)) + 0.25 / std::sqrt(8.0 * qq2 + 1.0 / (y2 * y2));
         if (std::abs(f2 - f1) < 1.0e-25)
             break;
         const double y3 = y1 + dy * (hpp / kMopacEv - f1) / (f2 - f1);
@@ -114,11 +115,10 @@ inline CalparDerived calpar(const ATV::semiempirical::AM1Parameter& p) {
     return d;
 }
 
-inline void
-expect_row_matches_calpar(const ATV::semiempirical::AM1Parameter& p) {
+inline void expect_row_matches_calpar(const ATV::semiempirical::AM1Parameter& p)
+{
     const CalparDerived d = calpar(p);
-    SCOPED_TRACE(testing::Message()
-                 << "Z=" << p.atomic_number << " " << p.symbol);
+    SCOPED_TRACE(testing::Message() << "Z=" << p.atomic_number << " " << p.symbol);
     EXPECT_NEAR(p.eisol, d.eisol, 1.0e-7) << "eisol [eV]";
     EXPECT_NEAR(p.dd, d.dd, 1.0e-8) << "dd [Bohr]";
     EXPECT_NEAR(p.qq, d.qq, 1.0e-8) << "qq [Bohr]";

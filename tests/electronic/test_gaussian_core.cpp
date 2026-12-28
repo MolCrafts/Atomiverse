@@ -20,14 +20,15 @@
 
 #include "atomiverse/electronic/gaussian_core.h"
 
-namespace {
+namespace
+{
 using namespace ATV::gaussian_core;
 constexpr int aa[6] = {0, 1, 2, 0, 0, 1};
 constexpr int bb[6] = {0, 1, 2, 1, 2, 2};
 const std::array<double, 3> cell{2.7, 3.1, 3.7};
-const std::vector<Site> sites{{{.13, .42, .27}, 1, .41},
-                              {{1.24, 1.66, 2.16}, 4, .73}};
-struct Observation {
+const std::vector<Site> sites{{{.13, .42, .27}, 1, .41}, {{1.24, 1.66, 2.16}, 4, .73}};
+struct Observation
+{
     double energy = 0;
     std::vector<std::array<double, 3>> force;
     std::array<double, 6> virial{};
@@ -35,46 +36,49 @@ struct Observation {
 // Energy, forces and virial summed over model.pairs(). The loop is the same
 // arithmetic as the GPW adapter cpu/gpw/internal/core_overlap.h, written here
 // so this test does not need the GPW module.
-Observation observe(const Model& model, std::size_t n) {
+Observation observe(const Model& model, std::size_t n)
+{
     Observation out;
     out.force.resize(n);
-    for (const auto& pair : model.pairs()) {
+    for (const auto& pair : model.pairs())
+    {
         const auto value = evaluate_pair(pair);
         out.energy += value.energy;
         if (pair.atom_a != pair.atom_b)
-            for (int k = 0; k < 3; ++k) {
+            for (int k = 0; k < 3; ++k)
+            {
                 const double f = value.force_over_r * pair.displacement[k];
                 out.force[pair.atom_a][k] += f;
                 out.force[pair.atom_b][k] -= f;
             }
         for (int k = 0; k < 6; ++k)
-            out.virial[k] += value.force_over_r * pair.displacement[aa[k]]
-                             * pair.displacement[bb[k]];
+            out.virial[k] += value.force_over_r * pair.displacement[aa[k]] * pair.displacement[bb[k]];
     }
     return out;
 }
 // Independent ordered sum: all A/B and +/- images, with an explicit 1/2.
 // It neither builds the production model nor calls its scalar radial law.
-Observation ordered(const std::vector<Site>& input,
-                    const std::array<double, 3>& lengths, int images,
-                    int strain = -1, double h = 0) {
+Observation ordered(const std::vector<Site>& input, const std::array<double, 3>& lengths, int images, int strain = -1,
+                    double h = 0)
+{
     Observation out;
     out.force.resize(input.size());
     for (std::size_t a = 0; a < input.size(); ++a)
         for (std::size_t b = 0; b < input.size(); ++b)
             for (int x = -images; x <= images; ++x)
                 for (int y = -images; y <= images; ++y)
-                    for (int z = -images; z <= images; ++z) {
+                    for (int z = -images; z <= images; ++z)
+                    {
                         if (a == b && x == 0 && y == 0 && z == 0)
                             continue;
                         const int image[3] = {x, y, z};
                         double d[3], r2 = 0;
                         for (int k = 0; k < 3; ++k)
-                            d[k] = input[a].position[k] - input[b].position[k]
-                                   - image[k] * lengths[k];
+                            d[k] = input[a].position[k] - input[b].position[k] - image[k] * lengths[k];
                         // F=I+epsilon acts on both the positions and the
                         // lattice image. Sigma stays fixed in atomic units.
-                        if (strain >= 0) {
+                        if (strain >= 0)
+                        {
                             const double old[3] = {d[0], d[1], d[2]};
                             d[aa[strain]] += h * old[bb[strain]];
                             if (aa[strain] != bb[strain])
@@ -84,19 +88,15 @@ Observation ordered(const std::vector<Site>& input,
                             r2 += v * v;
                         const double r = std::sqrt(r2);
                         const double g =
-                            1
-                            / std::sqrt(2
-                                        * (input[a].sigma * input[a].sigma
-                                           + input[b].sigma * input[b].sigma));
+                            1 / std::sqrt(2 * (input[a].sigma * input[a].sigma + input[b].sigma * input[b].sigma));
                         const double q = input[a].charge * input[b].charge;
                         const double energy = q * std::erfc(g * r) / r;
-                        const double c = q
-                                         * (std::erfc(g * r) / (r * r * r)
-                                            + 2 * g / std::sqrt(std::acos(-1.0))
-                                                  * std::exp(-g * g * r2) / r2);
+                        const double c = q * (std::erfc(g * r) / (r * r * r) +
+                                              2 * g / std::sqrt(std::acos(-1.0)) * std::exp(-g * g * r2) / r2);
                         out.energy += .5 * energy;
                         if (a != b)
-                            for (int k = 0; k < 3; ++k) {
+                            for (int k = 0; k < 3; ++k)
+                            {
                                 out.force[a][k] += .5 * c * d[k];
                                 out.force[b][k] -= .5 * c * d[k];
                             }
@@ -105,8 +105,8 @@ Observation ordered(const std::vector<Site>& input,
                     }
     return out;
 }
-void compare(const Observation& got, const Observation& expected,
-             double tolerance = 3e-14) {
+void compare(const Observation& got, const Observation& expected, double tolerance = 3e-14)
+{
     EXPECT_NEAR(got.energy, expected.energy, tolerance);
     ASSERT_EQ(got.force.size(), expected.force.size());
     for (std::size_t a = 0; a < got.force.size(); ++a)
@@ -118,17 +118,18 @@ void compare(const Observation& got, const Observation& expected,
 
 } // namespace
 
-TEST(GaussianCore, MakeModelIsInvariantToLatticeTranslationsOfSingleSites) {
+TEST(GaussianCore, MakeModelIsInvariantToLatticeTranslationsOfSingleSites)
+{
     auto moved = sites;
     const int shifts[2][3] = {{17, -23, 11}, {-31, 9, -15}};
     for (int a = 0; a < 2; ++a)
         for (int k = 0; k < 3; ++k)
             moved[a].position[k] += shifts[a][k] * cell[k];
-    compare(observe(make_model(moved, cell, true), 2),
-            observe(make_model(sites, cell, true), 2));
+    compare(observe(make_model(moved, cell, true), 2), observe(make_model(sites, cell, true), 2));
 }
 
-TEST(GaussianCore, MakeModelIsolatedUsesActualSeparationWithoutMinimumImage) {
+TEST(GaussianCore, MakeModelIsolatedUsesActualSeparationWithoutMinimumImage)
+{
     auto moved = sites;
     const int shifts[2][3] = {{17, -23, 11}, {-31, 9, -15}};
     for (int a = 0; a < 2; ++a)
@@ -142,11 +143,12 @@ TEST(GaussianCore, MakeModelIsolatedUsesActualSeparationWithoutMinimumImage) {
     compare(translated, ordered(moved, cell, 0));
 }
 
-TEST(GaussianCore,
-     MakeModelKeepsTailBudgetsAndPhysicalScalingAtSmallLengthScale) {
+TEST(GaussianCore, MakeModelKeepsTailBudgetsAndPhysicalScalingAtSmallLengthScale)
+{
     auto tiny = sites;
     auto small_cell = cell;
-    for (auto& site : tiny) {
+    for (auto& site : tiny)
+    {
         site.sigma *= 1e-3;
         for (double& p : site.position)
             p *= 1e-3;
@@ -168,7 +170,8 @@ TEST(GaussianCore,
     compare(scaled, observe(make_model(sites, cell, true), 2));
 }
 
-TEST(GaussianCore, ImageTailBoundsDominateIndependentLargerImageSum) {
+TEST(GaussianCore, ImageTailBoundsDominateIndependentLargerImageSum)
+{
     // A deliberately short one-atom cube leaves observable tails. Verify the
     // complete tensor norm, especially in Bohr scales below one.
     const std::array<double, 3> lengths{.0027, .0031, .0037};
@@ -179,7 +182,8 @@ TEST(GaussianCore, ImageTailBoundsDominateIndependentLargerImageSum) {
     const auto bound = detail::image_tail(gamma, 16, lengths, {0, 0, 0});
     EXPECT_LE(std::abs(large.energy - short_sum.energy), bound.energy);
     double norm2 = 0;
-    for (int k = 0; k < 6; ++k) {
+    for (int k = 0; k < 6; ++k)
+    {
         const double d = large.virial[k] - short_sum.virial[k];
         norm2 += (k < 3 ? 1 : 2) * d * d;
     }
@@ -188,23 +192,21 @@ TEST(GaussianCore, ImageTailBoundsDominateIndependentLargerImageSum) {
     // energy/virial tail; mixed-site force tails are bounded below.
     auto mixed = sites;
     mixed[1].position[2] = 1.8; // Each base separation is <= L_k/2.
-    for (auto& site : mixed) {
+    for (auto& site : mixed)
+    {
         site.sigma *= 1e-3;
         for (double& p : site.position)
             p *= 1e-3;
     }
     const auto mixed_large = ordered(mixed, lengths, 8);
     const auto mixed_short = ordered(mixed, lengths, 0);
-    const double mixed_gamma =
-        1
-        / std::sqrt(2
-                    * (mixed[0].sigma * mixed[0].sigma
-                       + mixed[1].sigma * mixed[1].sigma));
-    const auto mixed_bound =
-        detail::image_tail(mixed_gamma, 4, lengths, {0, 0, 0});
-    for (int a = 0; a < 2; ++a) {
+    const double mixed_gamma = 1 / std::sqrt(2 * (mixed[0].sigma * mixed[0].sigma + mixed[1].sigma * mixed[1].sigma));
+    const auto mixed_bound = detail::image_tail(mixed_gamma, 4, lengths, {0, 0, 0});
+    for (int a = 0; a < 2; ++a)
+    {
         double f2 = 0;
-        for (int k = 0; k < 3; ++k) {
+        for (int k = 0; k < 3; ++k)
+        {
             const double d = mixed_large.force[a][k] - mixed_short.force[a][k];
             f2 += d * d;
         }
@@ -212,7 +214,8 @@ TEST(GaussianCore, ImageTailBoundsDominateIndependentLargerImageSum) {
     }
 }
 
-TEST(GaussianCore, MakeModelRejectsInvalidAndSingularInputs) {
+TEST(GaussianCore, MakeModelRejectsInvalidAndSingularInputs)
+{
     auto bad = sites;
     bad[1].sigma = 0;
     EXPECT_THROW(make_model(bad, cell, true), std::invalid_argument);

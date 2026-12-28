@@ -22,26 +22,26 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// Diamond-cubic silicon, optionally distorted — several call sites below.
-cpu::Frame silicon(double a0, int n_cell, double jitter) {
-    const double b[8][3] = {
-        {0, 0, 0},     {0.25, 0.25, 0.25}, {0.5, 0.5, 0}, {0.75, 0.75, 0.25},
-        {0.5, 0, 0.5}, {0.75, 0.25, 0.75}, {0, 0.5, 0.5}, {0.25, 0.75, 0.75}};
+cpu::Frame silicon(double a0, int n_cell, double jitter)
+{
+    const double b[8][3] = {{0, 0, 0},     {0.25, 0.25, 0.25}, {0.5, 0.5, 0}, {0.75, 0.75, 0.25},
+                            {0.5, 0, 0.5}, {0.75, 0.25, 0.75}, {0, 0.5, 0.5}, {0.25, 0.75, 0.75}};
     const int n = 8 * n_cell * n_cell * n_cell;
     cpu::Frame f(n);
     int idx = 0;
     for (int ix = 0; ix < n_cell; ++ix)
         for (int iy = 0; iy < n_cell; ++iy)
             for (int iz = 0; iz < n_cell; ++iz)
-                for (int k = 0; k < 8; ++k) {
+                for (int k = 0; k < 8; ++k)
+                {
                     const double j = jitter * std::sin(double(11 * idx + 5));
                     f.span(ATV::kAtom_x)[idx] = (double(ix) + b[k][0]) * a0 + j;
-                    f.span(ATV::kAtom_y)[idx] =
-                        (double(iy) + b[k][1]) * a0 - 0.6 * j;
-                    f.span(ATV::kAtom_z)[idx] =
-                        (double(iz) + b[k][2]) * a0 + 0.4 * j;
+                    f.span(ATV::kAtom_y)[idx] = (double(iy) + b[k][1]) * a0 - 0.6 * j;
+                    f.span(ATV::kAtom_z)[idx] = (double(iz) + b[k][2]) * a0 + 0.4 * j;
                     f.span(ATV::kAtom_mass)[idx] = 28.0855;
                     f.span(ATV::kAtom_type)[idx] = 14;
                     ++idx;
@@ -51,7 +51,8 @@ cpu::Frame silicon(double a0, int n_cell, double jitter) {
 }
 
 /// Single-point SW energy — one call per FD displacement, i.e. many.
-double energy_of(cpu::Frame& f) {
+double energy_of(cpu::Frame& f)
+{
     const cpu::SWPotential p(molrs::Element::Si, "stillinger-weber");
     cpu::Evaluate eval;
     eval.set_neighbor(cpu::md::NeighborList<>{p.cutoff(), 0.3, 1, 0, true});
@@ -64,17 +65,17 @@ double energy_of(cpu::Frame& f) {
 
 } // namespace
 
-TEST(SWPotential, ConstructorThrowsOnUnsupportedElementOrParameterization) {
+TEST(SWPotential, ConstructorThrowsOnUnsupportedElementOrParameterization)
+{
     EXPECT_NO_THROW(cpu::SWPotential(molrs::Element::Si, "stillinger-weber"));
-    EXPECT_THROW(cpu::SWPotential(molrs::Element::Si, "nope"),
-                 std::out_of_range);
-    EXPECT_THROW(cpu::SWPotential(molrs::Element::Cu, "stillinger-weber"),
-                 std::out_of_range);
+    EXPECT_THROW(cpu::SWPotential(molrs::Element::Si, "nope"), std::out_of_range);
+    EXPECT_THROW(cpu::SWPotential(molrs::Element::Cu, "stillinger-weber"), std::out_of_range);
 }
 
 /// Both terms vanish identically at the cutoff a*sigma — SW has no discontinuity
 /// to shift away, unlike a power-law potential.
-TEST(SWPotential, Phi2AndGVanishAtCutoff) {
+TEST(SWPotential, Phi2AndGVanishAtCutoff)
+{
     const cpu::SWPotential p(molrs::Element::Si, "stillinger-weber");
     const double rc = p.cutoff();
     EXPECT_NEAR(rc, 1.80 * 2.0951, 1e-12);
@@ -86,10 +87,12 @@ TEST(SWPotential, Phi2AndGVanishAtCutoff) {
     EXPECT_LT(std::fabs(p.g(rc - 1e-3)), 1e-6);
 }
 
-TEST(SWPotential, Dphi2AndDgMatchFiniteDifference) {
+TEST(SWPotential, Dphi2AndDgMatchFiniteDifference)
+{
     const cpu::SWPotential p(molrs::Element::Si, "stillinger-weber");
     const double h = 1e-7;
-    for (double r : {2.0, 2.35, 2.8, 3.2, 3.6}) {
+    for (double r : {2.0, 2.35, 2.8, 3.2, 3.6})
+    {
         const double fd = (p.phi2(r + h) - p.phi2(r - h)) / (2 * h);
         EXPECT_NEAR(p.dphi2(r), fd, 1e-5 * std::fabs(fd) + 1e-7) << "r=" << r;
         const double gfd = (p.g(r + h) - p.g(r - h)) / (2 * h);
@@ -100,7 +103,8 @@ TEST(SWPotential, Dphi2AndDgMatchFiniteDifference) {
 /// The angular term is minimized at the tetrahedral angle — this is the physics
 /// SW was built to encode, and it is what makes silicon prefer the diamond
 /// structure over a close-packed one.
-TEST(SWPotential, CosTheta0IsTetrahedral) {
+TEST(SWPotential, CosTheta0IsTetrahedral)
+{
     const cpu::SWPotential p(molrs::Element::Si, "stillinger-weber");
     const double cos0 = p.cos_theta0();
     EXPECT_EQ(cos0, -0.333333333333); // LAMMPS 22 Jul 2025 Si.sw
@@ -118,7 +122,8 @@ TEST(SWPotential, CosTheta0IsTetrahedral) {
     EXPECT_GT(ang(120.0), 1e-3);
 }
 
-TEST(StillingerWeber, LaunchHonoursRequestsWithFullListPairOwnership) {
+TEST(StillingerWeber, LaunchHonoursRequestsWithFullListPairOwnership)
+{
     const cpu::SWPotential p{molrs::Element::Si, "stillinger-weber"};
     constexpr double r = 2.35;
     constexpr double h = 1e-6;
@@ -126,20 +131,21 @@ TEST(StillingerWeber, LaunchHonoursRequestsWithFullListPairOwnership) {
     const TagInt top = std::numeric_limits<TagInt>::max();
     // Exercise both parity branches, both tag orders, and tags whose sum
     // would overflow. A two-atom full list has no angular contribution.
-    for (const auto tags : {std::array<TagInt, 2>{top - 1, top},
-                            std::array<TagInt, 2>{top, top - 1},
-                            std::array<TagInt, 2>{top - 2, top},
-                            std::array<TagInt, 2>{top, top - 2}}) {
-        for (bool forces : {false, true}) {
-            for (bool stress : {false, true}) {
+    for (const auto tags : {std::array<TagInt, 2>{top - 1, top}, std::array<TagInt, 2>{top, top - 1},
+                            std::array<TagInt, 2>{top - 2, top}, std::array<TagInt, 2>{top, top - 2}})
+    {
+        for (bool forces : {false, true})
+        {
+            for (bool stress : {false, true})
+            {
                 SCOPED_TRACE(::testing::Message()
-                             << "tags=" << tags[0] << ',' << tags[1]
-                             << " forces=" << forces << " stress=" << stress);
+                             << "tags=" << tags[0] << ',' << tags[1] << " forces=" << forces << " stress=" << stress);
                 cpu::Frame frame(2);
                 frame.box = cpu::Box::cubic(20.0);
                 frame.span(kAtom_x)[0] = 1.0;
                 frame.span(kAtom_x)[1] = 1.0 + r;
-                for (int i = 0; i < 2; ++i) {
+                for (int i = 0; i < 2; ++i)
+                {
                     frame.span(kAtom_tag)[i] = tags[i];
                     frame.span(kAtom_fx)[i] = 7.0;
                     frame.span(kAtom_fy)[i] = 8.0;
@@ -147,8 +153,7 @@ TEST(StillingerWeber, LaunchHonoursRequestsWithFullListPairOwnership) {
                 }
                 for (int d = 0; d < 6; ++d)
                     frame.meta.get(kStress)[d] = 10.0 + d;
-                ATV::test::PeriodicNeighborFixture fixture(frame,
-                                                           p.cutoff() + 0.3);
+                ATV::test::PeriodicNeighborFixture fixture(frame, p.cutoff() + 0.3);
                 auto& context = fixture.context;
                 cpu::md::NeighborList<> neighbors{p.cutoff(), 0.3, 1, 0, true};
                 neighbors.configure_lists(false, true);
@@ -158,16 +163,14 @@ TEST(StillingerWeber, LaunchHonoursRequestsWithFullListPairOwnership) {
                 potential.build({context, frame});
                 potential.launch({context, frame, 0, 0, forces, stress});
                 EXPECT_NEAR(frame.meta.get(kEnergy), p.phi2(r), 1e-12);
-                EXPECT_NEAR(frame.span(kAtom_fx)[0],
-                            7.0 + (forces ? derivative : 0.0), 1e-8);
-                EXPECT_NEAR(frame.span(kAtom_fx)[1],
-                            7.0 - (forces ? derivative : 0.0), 1e-8);
-                for (int i = 0; i < 2; ++i) {
+                EXPECT_NEAR(frame.span(kAtom_fx)[0], 7.0 + (forces ? derivative : 0.0), 1e-8);
+                EXPECT_NEAR(frame.span(kAtom_fx)[1], 7.0 - (forces ? derivative : 0.0), 1e-8);
+                for (int i = 0; i < 2; ++i)
+                {
                     EXPECT_DOUBLE_EQ(frame.span(kAtom_fy)[i], 8.0);
                     EXPECT_DOUBLE_EQ(frame.span(kAtom_fz)[i], 9.0);
                 }
-                EXPECT_NEAR(frame.meta.get(kStress)[0],
-                            10.0 - (stress ? r * derivative : 0.0), 1e-8);
+                EXPECT_NEAR(frame.meta.get(kStress)[0], 10.0 - (stress ? r * derivative : 0.0), 1e-8);
                 for (int d = 1; d < 6; ++d)
                     EXPECT_DOUBLE_EQ(frame.meta.get(kStress)[d], 10.0 + d);
                 potential.destroy({context, frame});
@@ -178,8 +181,8 @@ TEST(StillingerWeber, LaunchHonoursRequestsWithFullListPairOwnership) {
 }
 
 #ifdef _OPENMP
-TEST(StillingerWeber,
-     LaunchInSerializedNestedTeamDoesNotReuseStaleThreadBuffers) {
+TEST(StillingerWeber, LaunchInSerializedNestedTeamDoesNotReuseStaleThreadBuffers)
+{
     const int previous_threads = omp_get_max_threads();
     const int previous_dynamic = omp_get_dynamic();
     const int previous_levels = omp_get_max_active_levels();
@@ -194,8 +197,7 @@ TEST(StillingerWeber,
     neighbors.configure_lists(false, true);
     neighbors.build({context, frame});
     neighbors.launch({context, frame, 0, 0});
-    auto potential = cpu::StillingerWeber{
-        cpu::SWPotential{molrs::Element::Si, "stillinger-weber"}};
+    auto potential = cpu::StillingerWeber{cpu::SWPotential{molrs::Element::Si, "stillinger-weber"}};
     potential.build({context, frame});
     potential.launch({context, frame, 0, 0, true, true});
     // Direct launches outside a slot walk land the shared
@@ -224,8 +226,7 @@ TEST(StillingerWeber,
         for (int i = 0; i < frame.nlocal(); ++i)
             EXPECT_NEAR(frame.span(column)[i], expected.span(column)[i], 1e-10);
     for (int d = 0; d < 6; ++d)
-        EXPECT_NEAR(frame.meta.get(kStress)[d], expected.meta.get(kStress)[d],
-                    1e-9);
+        EXPECT_NEAR(frame.meta.get(kStress)[d], expected.meta.get(kStress)[d], 1e-9);
     const cpu::Frame before_energy = frame;
     frame.meta.get(kEnergy) = frame.meta.get(kEnergyPair) = 0.0;
     potential.launch({context, frame, 0, 0, false, false});
@@ -235,20 +236,18 @@ TEST(StillingerWeber,
     EXPECT_NEAR(frame.meta.get(kEnergy), expected.meta.get(kEnergy), 1e-10);
     for (const auto column : {kAtom_fx, kAtom_fy, kAtom_fz})
         for (int i = 0; i < frame.nlocal(); ++i)
-            EXPECT_DOUBLE_EQ(frame.span(column)[i],
-                             before_energy.span(column)[i]);
+            EXPECT_DOUBLE_EQ(frame.span(column)[i], before_energy.span(column)[i]);
     for (int d = 0; d < 6; ++d)
-        EXPECT_DOUBLE_EQ(frame.meta.get(kStress)[d],
-                         before_energy.meta.get(kStress)[d]);
+        EXPECT_DOUBLE_EQ(frame.meta.get(kStress)[d], before_energy.meta.get(kStress)[d]);
     // The angular derivatives are also needed for stress-only requests, while
     // force-only requests must preserve an already populated stress tensor.
-    for (bool forces : {false, true}) {
+    for (bool forces : {false, true})
+    {
         frame = before_energy;
         frame.meta.get(kEnergy) = frame.meta.get(kEnergyPair) = 0.0;
         if (forces)
             for (const auto column : {kAtom_fx, kAtom_fy, kAtom_fz})
-                std::fill_n(frame.span(column).data() + frame.nlocal(),
-                            frame.nghost(), 0.0);
+                std::fill_n(frame.span(column).data() + frame.nlocal(), frame.nghost(), 0.0);
         potential.launch({context, frame, 0, 0, forces, !forces});
         context.md.chunk_forces->flush();
         if (forces)
@@ -257,14 +256,10 @@ TEST(StillingerWeber,
         for (const auto column : {kAtom_fx, kAtom_fy, kAtom_fz})
             for (int i = 0; i < frame.nlocal(); ++i)
                 EXPECT_NEAR(frame.span(column)[i],
-                            before_energy.span(column)[i]
-                                + (forces ? expected.span(column)[i] : 0.0),
-                            1e-10);
+                            before_energy.span(column)[i] + (forces ? expected.span(column)[i] : 0.0), 1e-10);
         for (int d = 0; d < 6; ++d)
             EXPECT_NEAR(frame.meta.get(kStress)[d],
-                        before_energy.meta.get(kStress)[d]
-                            + (forces ? 0.0 : expected.meta.get(kStress)[d]),
-                        1e-9);
+                        before_energy.meta.get(kStress)[d] + (forces ? 0.0 : expected.meta.get(kStress)[d]), 1e-9);
     }
     potential.destroy({context, frame});
     neighbors.destroy({context, frame});
@@ -274,7 +269,8 @@ TEST(StillingerWeber,
 }
 #endif
 
-TEST(StillingerWeber, LaunchKeepsAngularLegsAndVirialOfTriclinicSelfImages) {
+TEST(StillingerWeber, LaunchKeepsAngularLegsAndVirialOfTriclinicSelfImages)
+{
     const cpu::SWPotential potential(molrs::Element::Si, "stillinger-weber");
     Mat3 cell = Mat3::diagonal(3.2, 3.3, 3.4);
     cell(0, 1) = 0.4;
@@ -286,23 +282,23 @@ TEST(StillingerWeber, LaunchKeepsAngularLegsAndVirialOfTriclinicSelfImages) {
         double energy = 0.0;
         for (int x = -2; x <= 2; ++x)
             for (int y = -2; y <= 2; ++y)
-                for (int z = -2; z <= 2; ++z) {
+                for (int z = -2; z <= 2; ++z)
+                {
                     if (x == 0 && y == 0 && z == 0)
                         continue;
-                    const Vec3 leg =
-                        box.to_cartesian(Vec3{double(x), double(y), double(z)});
+                    const Vec3 leg = box.to_cartesian(Vec3{double(x), double(y), double(z)});
                     if (leg.norm() >= potential.cutoff())
                         continue;
                     energy += 0.5 * potential.phi2(leg.norm());
                     legs.push_back(leg);
                 }
         for (std::size_t j = 0; j < legs.size(); ++j)
-            for (std::size_t k = j + 1; k < legs.size(); ++k) {
+            for (std::size_t k = j + 1; k < legs.size(); ++k)
+            {
                 const double rj = legs[j].norm(), rk = legs[k].norm();
                 const double cosine = legs[j].dot(legs[k]) / (rj * rk);
                 const double delta = cosine - potential.cos_theta0();
-                energy += potential.lambda_eps() * potential.g(rj)
-                          * potential.g(rk) * delta * delta;
+                energy += potential.lambda_eps() * potential.g(rj) * potential.g(rk) * delta * delta;
             }
         return energy;
     };
@@ -316,8 +312,7 @@ TEST(StillingerWeber, LaunchKeepsAngularLegsAndVirialOfTriclinicSelfImages) {
     ATV::test::PeriodicNeighborFixture fixture(frame, potential.cutoff() + 0.2);
     auto& context = fixture.context;
     cpu::md::CellList cells(potential.cutoff(), 0.2);
-    cells.init_extended(frame, potential.cutoff() + 0.2, context.md.dd,
-                        frame.capacity());
+    cells.init_extended(frame, potential.cutoff() + 0.2, context.md.dd, frame.capacity());
     cells.build(frame);
     auto pairs = cells.build_full(frame);
     ASSERT_GT(pairs.total_pairs, 2);
@@ -333,32 +328,36 @@ TEST(StillingerWeber, LaunchKeepsAngularLegsAndVirialOfTriclinicSelfImages) {
     constexpr int first[] = {0, 1, 2, 0, 0, 1};
     constexpr int second[] = {0, 1, 2, 1, 2, 2};
     constexpr double h = 1e-6;
-    for (int k = 0; k < 6; ++k) {
+    for (int k = 0; k < 6; ++k)
+    {
         Mat3 plus = cell, minus = cell;
-        for (int col = 0; col < 3; ++col) {
+        for (int col = 0; col < 3; ++col)
+        {
             plus(first[k], col) += h * cell(second[k], col);
             minus(first[k], col) -= h * cell(second[k], col);
         }
         const double expected = -(oracle(plus) - oracle(minus)) / (2 * h);
-        EXPECT_NEAR(frame.meta.get(kStress)[k], expected, 1e-6)
-            << "component " << k;
+        EXPECT_NEAR(frame.meta.get(kStress)[k], expected, 1e-6) << "component " << k;
     }
     sw.destroy({context, frame});
 }
 
-TEST(StillingerWeber, ConstructorSelectsBinaryCutoffAndSpeciesContract) {
+TEST(StillingerWeber, ConstructorSelectsBinaryCutoffAndSpeciesContract)
+{
     cpu::StillingerWeber sw{"GaN"};
     EXPECT_DOUBLE_EQ(sw.neighbor_cutoff(), 3.36);
     EXPECT_EQ(sw.declare_ghosts().size(), 2u);
     EXPECT_THROW(cpu::StillingerWeber{"GaAs"}, std::out_of_range);
 }
 
-TEST(StillingerWeber, LaunchUsesDistinctGaAndNLegsAtBoundary) {
+TEST(StillingerWeber, LaunchUsesDistinctGaAndNLegsAtBoundary)
+{
     // The two neighbors are outside each other's cutoff. Only Ga at
     // (0.5,4,4) contributes an angle, with one leg crossing the x face.
     cpu::Frame frame(3);
     frame.box = cpu::Box::cubic(12);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         frame.span(kAtom_tag)[i] = i;
         frame.span(kAtom_atomic_number)[i] = i == 2 ? 7 : 31;
         frame.span(kAtom_x)[i] = i == 1 ? 9.9 : i == 2 ? 1.7 : .5;
@@ -366,7 +365,8 @@ TEST(StillingerWeber, LaunchUsesDistinctGaAndNLegsAtBoundary) {
         frame.span(kAtom_z)[i] = 4;
     }
     double angular = 0;
-    for (bool full : {true, false}) {
+    for (bool full : {true, false})
+    {
         cpu::Evaluate eval;
         cpu::StillingerWeber sw{"GaN", full};
         eval.set_neighbor(cpu::md::NeighborList<>{sw.neighbor_cutoff(), .3});
@@ -377,12 +377,12 @@ TEST(StillingerWeber, LaunchUsesDistinctGaAndNLegsAtBoundary) {
     }
     const double delta = -.6 + .333333333333;
     const double expected =
-        32.5 * 1.6136914 * delta * delta
-        * std::exp(1.2 * (2.1 / (2.6 - 3.36) + 1.695 / (2 - 3.051)));
+        32.5 * 1.6136914 * delta * delta * std::exp(1.2 * (2.1 / (2.6 - 3.36) + 1.695 / (2 - 3.051)));
     EXPECT_NEAR(angular, expected, 1e-13);
 }
 
-TEST(StillingerWeber, LaunchRejectsUnknownSpecies) {
+TEST(StillingerWeber, LaunchRejectsUnknownSpecies)
+{
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(12);
     frame.span(kAtom_atomic_number)[0] = 14;
@@ -394,7 +394,8 @@ TEST(StillingerWeber, LaunchRejectsUnknownSpecies) {
     EXPECT_THROW(sw.launch({ctx, frame, 0, 0}), std::invalid_argument);
 }
 
-TEST(StillingerWeber, LaunchCountsAnglesAcrossLongRowBatches) {
+TEST(StillingerWeber, LaunchCountsAnglesAcrossLongRowBatches)
+{
     // Synthetic single-center CSR. Odd tags give every pair to its other
     // endpoint. Parallel legs all have the same known angular energy.
     constexpr int n = 131;
@@ -405,7 +406,8 @@ TEST(StillingerWeber, LaunchCountsAnglesAcrossLongRowBatches) {
     pairs.ilist = {0};
     pairs.firstneigh = {0};
     pairs.numneigh = {n};
-    for (int i = 0; i <= n; ++i) {
+    for (int i = 0; i <= n; ++i)
+    {
         frame.span(kAtom_tag)[i] = i ? 2 * i - 1 : 0;
         frame.span(kAtom_x)[i] = i ? 12 : 10;
         frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 10;

@@ -9,15 +9,19 @@
 
 #include "atomiverse/core/profile.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 class Context;
 
-namespace device {
+namespace device
+{
 
 /// @brief Owns CPU thread configuration and the run's profile.
-class DeviceRuntime {
+class DeviceRuntime
+{
   public:
     /// @brief A profile at the CPU default level, `ProfileLevel::components`
     ///        (it feeds the end-of-run summary).

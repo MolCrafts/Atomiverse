@@ -4,20 +4,22 @@
 
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 class MD;
 }
 
 /// @brief Collective-variable or external bias (energy + forces).
-class Bias : public Component {
+class Bias : public Component
+{
   public:
     /// @brief Kind default: time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     bool provides_energy() const override { return true; }
     bool provides_force() const override { return true; }
 

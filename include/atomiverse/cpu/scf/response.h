@@ -15,9 +15,12 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/vibration/hessian_result.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 struct SCFInitialGuess;
 
@@ -33,7 +36,8 @@ struct SCFInitialGuess;
 /// weighting is applied.
 /// @tparam Method `RHF`, `UHF`, `RKS`, `UKS`, `ROHF`, or `MP2<RHF>`.
 template <typename Method>
-class Hessian {
+class Hessian
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method (not copied).
@@ -44,8 +48,7 @@ class Hessian {
     /// @param guess Optional density guess for the reference SCF (UHF/UKS
     ///        multi-minima). Ignored by callers that pass nullptr.
     /// @return Symmetric `[3N, 3N]` Hessian. Frequency fields stay empty.
-    vib::HessianResult run(Frame& frame,
-                           const SCFInitialGuess* guess = nullptr);
+    vib::HessianResult run(Frame& frame, const SCFInitialGuess* guess = nullptr);
 
   private:
     Method* mf_ = nullptr;
@@ -58,7 +61,8 @@ class Hessian {
 /// and returns α_ab = ∂μ_a/∂F_b [a.u.].
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
-class Polarizability {
+class Polarizability
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).
@@ -81,7 +85,8 @@ class Polarizability {
 /// RHF→UHF spin-symmetry breaking (triplet channel). The solution is stable
 /// in a channel iff the lowest eigenvalue of that channel's (A + B) block is
 /// non-negative. Produced by `Stability<RHF>::run`, not a member of `RHF`.
-struct StabilityResult {
+struct StabilityResult
+{
     /// @brief Lowest eigenvalue of the singlet (A + B) block [Hartree].
     double internal_eigenvalue = 0.0;
     /// @brief Lowest eigenvalue of the triplet (A + B) block [Hartree].
@@ -104,7 +109,8 @@ struct StabilityResult {
 /// Call `mf.calc_energy` first, then `run`. Not a method of `RHF` or `MeanFieldMethod`.
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
-class Stability {
+class Stability
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).

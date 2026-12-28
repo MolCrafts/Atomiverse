@@ -20,16 +20,20 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/vec3.h"
 
-namespace ATV {
-namespace longrange {
+namespace ATV
+{
+namespace longrange
+{
 
-namespace detail {
+namespace detail
+{
 
 /// @brief Inverse complementary error function erfc⁻¹(y) for y ∈ (0, 2).
 ///
 /// Rational starter + Halley refinement of erfc. Accurate to ~1e-14 relative
 /// on (1e-16, 1.9) — enough for extent thresholds used in CFMM (ε ≥ 1e-14).
-inline AccReal erfc_inv(AccReal y) {
+inline AccReal erfc_inv(AccReal y)
+{
     if (!(y > AccReal(0) && y < AccReal(2)))
         throw std::invalid_argument("erfc_inv: argument must lie in (0, 2)");
     if (y == AccReal(1))
@@ -40,16 +44,17 @@ inline AccReal erfc_inv(AccReal y) {
     // Beasley–Springer–Moro style seed for |z| not near 1, else asymptotic.
     AccReal x;
     const AccReal az = std::fabs(z);
-    if (az <= AccReal(0.7)) {
+    if (az <= AccReal(0.7))
+    {
         // erf⁻¹ rational approx (Winitzki-like).
         constexpr AccReal kPi = AccReal(3.14159265358979323846);
         const AccReal a = AccReal(0.147);
-        const AccReal t =
-            AccReal(2) / (kPi * a) + std::log(AccReal(1) - z * z) / AccReal(2);
+        const AccReal t = AccReal(2) / (kPi * a) + std::log(AccReal(1) - z * z) / AccReal(2);
         const AccReal u = std::log(AccReal(1) - z * z) / a;
-        x = (z > 0 ? AccReal(1) : AccReal(-1))
-            * std::sqrt(std::sqrt(t * t - u) - t);
-    } else {
+        x = (z > 0 ? AccReal(1) : AccReal(-1)) * std::sqrt(std::sqrt(t * t - u) - t);
+    }
+    else
+    {
         // Asymptotic: erfc(x) ~ exp(-x²)/(x√π) ⇒ x² ≈ -log(y · x · √π)
         constexpr AccReal kPi = AccReal(3.14159265358979323846);
         AccReal yy = (y < AccReal(1)) ? y : (AccReal(2) - y);
@@ -63,7 +68,8 @@ inline AccReal erfc_inv(AccReal y) {
 
     // Halley refinement on f(x) = erfc(x) - y.
     constexpr AccReal kPi = AccReal(3.14159265358979323846);
-    for (int it = 0; it < 6; ++it) {
+    for (int it = 0; it < 6; ++it)
+    {
         const AccReal err = std::erfc(x) - y;
         // d(erfc)/dx = -2/√π exp(-x²), d²(erfc)/dx² = 4x/√π exp(-x²)
         const AccReal e = std::exp(-x * x);
@@ -83,21 +89,20 @@ inline AccReal erfc_inv(AccReal y) {
 ///
 /// Value type: constructed with (ζ, ε_thr), immediately computes r_ext.
 /// Formula (WJGH 1994): r_ext = √(2/ζ) · erfc⁻¹(ε_thr) [Bohr].
-class GaussianExtent {
+class GaussianExtent
+{
   public:
     /// @brief Construct and evaluate the extent.
     /// @param zeta      Total product exponent ζ = ζ_a + ζ_b [Bohr⁻²]; must be > 0.
     /// @param threshold Multipole penetration threshold ε_thr ∈ (0, 1]
     ///                  (dimensionless charge fraction outside the ball).
     /// @throws std::invalid_argument if zeta ≤ 0 or threshold not in (0, 1].
-    GaussianExtent(AccReal zeta, AccReal threshold)
-        : zeta_(zeta), threshold_(threshold) {
+    GaussianExtent(AccReal zeta, AccReal threshold) : zeta_(zeta), threshold_(threshold)
+    {
         if (!(zeta_ > AccReal(0)))
-            throw std::invalid_argument(
-                "GaussianExtent: zeta must be > 0 [Bohr^-2]");
+            throw std::invalid_argument("GaussianExtent: zeta must be > 0 [Bohr^-2]");
         if (!(threshold_ > AccReal(0) && threshold_ <= AccReal(1)))
-            throw std::invalid_argument(
-                "GaussianExtent: threshold must lie in (0, 1]");
+            throw std::invalid_argument("GaussianExtent: threshold must lie in (0, 1]");
         // r_ext = √(2/ζ) · erfc⁻¹(ε). For ε = 1, erfc⁻¹(1) = 0 ⇒ r_ext = 0.
         r_ext_ = std::sqrt(AccReal(2) / zeta_) * detail::erfc_inv(threshold_);
     }
@@ -122,8 +127,8 @@ class GaussianExtent {
     /// @param b   Extent of distribution B.
     /// @param cb  Centre of B [Bohr].
     /// @return Whether multipole (far-field) interaction is permitted.
-    static bool well_separated(const GaussianExtent& a, const Vec3& ca,
-                               const GaussianExtent& b, const Vec3& cb) {
+    static bool well_separated(const GaussianExtent& a, const Vec3& ca, const GaussianExtent& b, const Vec3& cb)
+    {
         const AccReal r = (ca - cb).norm();
         return r > (a.r_ext() + b.r_ext());
     }

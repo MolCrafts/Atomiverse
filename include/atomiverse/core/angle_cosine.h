@@ -14,11 +14,13 @@
 
 #include <cmath>
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief Energy and the two end-atom forces of one cosine angle.
 template <typename T>
-struct AngleCosineTerm {
+struct AngleCosineTerm
+{
     T energy; ///< \(K(1+\cos\theta)\) [eV].
     T f1[3];  ///< Force on the first end atom [eV/Å].
     T f3[3];  ///< Force on the third end atom [eV/Å]; centre gets −(f1+f3).
@@ -36,8 +38,8 @@ struct AngleCosineTerm {
 /// @param d2 Minimum-image vector end atom 3 − centre [Å].
 /// @return Energy [eV] and the forces on the two end atoms [eV/Å].
 template <typename T>
-ATV_ANGLE_COSINE_HD inline AngleCosineTerm<T>
-angle_cosine_term(T K, const T d1[3], const T d2[3]) {
+ATV_ANGLE_COSINE_HD inline AngleCosineTerm<T> angle_cosine_term(T K, const T d1[3], const T d2[3])
+{
     const T rsq1 = d1[0] * d1[0] + d1[1] * d1[1] + d1[2] * d1[2];
     const T rsq2 = d2[0] * d2[0] + d2[1] * d2[1] + d2[2] * d2[2];
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
@@ -59,7 +61,8 @@ angle_cosine_term(T K, const T d1[3], const T d2[3]) {
 
     AngleCosineTerm<T> out;
     out.energy = K * (T(1) + c);
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         out.f1[d] = a11 * d1[d] + a12 * d2[d];
         out.f3[d] = a22 * d2[d] + a12 * d1[d];
     }

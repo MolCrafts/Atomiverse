@@ -7,9 +7,12 @@
 
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Restricted open-shell Hartree–Fock — the spin-pure open-shell
 ///        mean-field method: ONE set of spatial orbitals (closed / open /
@@ -41,11 +44,11 @@ namespace scf {
 /// DOI 10.1103/RevModPhys.32.179; Guest & Saunders, Mol. Phys. 28, 819
 /// (1974); Tsuchimochi & Scuseria, J. Chem. Phys. 133, 141102 (2010),
 /// DOI 10.1063/1.3503173.
-class ROHF : public MeanFieldMethod<ROHF> {
+class ROHF : public MeanFieldMethod<ROHF>
+{
   public:
     const int n_alpha; ///< Alpha (spin-up) electrons.
-    const int
-        n_beta; ///< Beta (spin-down) electrons; requires n_alpha ≥ n_beta.
+    const int n_beta;  ///< Beta (spin-down) electrons; requires n_alpha ≥ n_beta.
 
     /// @brief Construct ROHF (Hcore guess, 0.7 damping, DIIS 6 vectors from
     ///        iteration 5, energy tolerance 1e-8 Ha).

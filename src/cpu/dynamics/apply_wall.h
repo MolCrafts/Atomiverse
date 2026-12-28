@@ -4,9 +4,11 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/owned_range.h"
 
-namespace ATV::cpu::md::internal {
+namespace ATV::cpu::md::internal
+{
 template <class Wall>
-double apply_wall(const LaunchContext& ctx, const Wall& wall) {
+double apply_wall(const LaunchContext& ctx, const Wall& wall)
+{
     auto& frame = ctx.frame;
     const int n = owned_count(ctx);
     if (!n)
@@ -24,12 +26,11 @@ double apply_wall(const LaunchContext& ctx, const Wall& wall) {
     if (bad < n)
         wall.throw_contact(bad, x[bad]);
 
-    auto* force =
-        ctx.forces_requested ? frame.span(forces[wall.axis]).data() : nullptr;
+    auto* force = ctx.forces_requested ? frame.span(forces[wall.axis]).data() : nullptr;
     double energy = 0, virial = 0, reaction = 0;
-#pragma omp parallel for schedule(static) if (n >= 1024)                       \
-    reduction(+ : energy, virial, reaction)
-    for (int i = 0; i < n; ++i) {
+#pragma omp parallel for schedule(static) if (n >= 1024) reduction(+ : energy, virial, reaction)
+    for (int i = 0; i < n; ++i)
+    {
         const double d = wall.side * (wall.plane - x[i]);
         if (d >= wall.cutoff)
             continue;

@@ -8,11 +8,15 @@
 
 #include <cmath>
 
-namespace ATV {
-namespace cpu {
-namespace xc {
+namespace ATV
+{
+namespace cpu
+{
+namespace xc
+{
 
-namespace {
+namespace
+{
 
 // Padé coefficients (paramagnetic set).
 constexpr double a0 = 0.4581652932831429e+0;
@@ -45,15 +49,21 @@ constexpr double kRhoMin = 1.0e-12;
 /// @brief Spin-interpolation function f(x) and its derivative df/dx.
 /// f(x) = ((1+x)^(4/3) + (1-x)^(4/3) - 2) / (2^(4/3) - 2), with the |x| >= 1
 /// limits of one vanishing spin density.
-void spin_function(double x, double& f, double& df) {
+void spin_function(double x, double& f, double& df)
+{
     const double fxfac = 1.0 / (std::pow(2.0, f43) - 2.0);
-    if (x <= -1.0) {
+    if (x <= -1.0)
+    {
         f = 1.0;
         df = -f43 * fxfac * std::pow(2.0, f13);
-    } else if (x >= 1.0) {
+    }
+    else if (x >= 1.0)
+    {
         f = 1.0;
         df = f43 * fxfac * std::pow(2.0, f13);
-    } else {
+    }
+    else
+    {
         const double xp = std::pow(1.0 + x, f43) + std::pow(1.0 - x, f43) - 2.0;
         f = xp * fxfac;
         df = (std::pow(1.0 + x, f13) - std::pow(1.0 - x, f13)) * fxfac * f43;
@@ -62,9 +72,11 @@ void spin_function(double x, double& f, double& df) {
 
 } // namespace
 
-namespace detail {
+namespace detail
+{
 
-PadePoint pade_lsd(double rho_a, double rho_b) {
+PadePoint pade_lsd(double rho_a, double rho_b)
+{
     PadePoint out;
     const double rhoab = rho_a + rho_b;
     if (rhoab < kRhoMin)
@@ -92,8 +104,7 @@ PadePoint pade_lsd(double rho_a, double rho_b) {
     const double p = fa0 + (fa1 + (fa2 + fa3 * rs) * rs) * rs;
     const double q = (fb1 + (fb2 + (fb3 + fb4 * rs) * rs) * rs) * rs;
     const double dpv = fa1 + (2.0 * fa2 + 3.0 * fa3 * rs) * rs;
-    const double dq =
-        fb1 + (2.0 * fb2 + (3.0 * fb3 + 4.0 * fb4 * rs) * rs) * rs;
+    const double dq = fb1 + (2.0 * fb2 + (3.0 * fb3 + 4.0 * fb4 * rs) * rs) * rs;
     const double xp = da0 + (da1 + (da2 + da3 * rs) * rs) * rs;
     const double xq = (db1 + (db2 + (db3 + db4 * rs) * rs) * rs) * rs;
 

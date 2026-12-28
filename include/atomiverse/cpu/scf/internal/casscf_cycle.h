@@ -25,19 +25,24 @@
 #include "atomiverse/cpu/scf/internal/integral_view.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Orbital state for one closed-shell CASSCF macro cycle.
 ///
 /// Construction validates the active space and copies the reference MO
 /// coefficients. Each later call is one stage. This type does not decide
 /// convergence.
-struct CasscfCycle {
+struct CasscfCycle
+{
     // Standalone optimization uses active-pair blocks (null cache for dense ERIs).
     // NEVPT2 retains a quarter transform (empty span for dense ERIs).
-    struct Nevpt2Reference {
+    struct Nevpt2Reference
+    {
         std::span<const double> packed;
         double energy_tol;
     };
@@ -53,10 +58,8 @@ struct CasscfCycle {
     /// @param source Borrowed Coulomb cache or NEVPT2 pair rows [Ha].
     /// @throws std::invalid_argument on open-shell, missing ERI, or an
     ///         active space that does not fit the reference.
-    CasscfCycle(const internal::IntegralView& view,
-                const SlaterDeterminant& det, double e_scf_ha, int ncas_in,
-                int nelecas_in, Source source = nullptr,
-                std::span<const double> weights = {});
+    CasscfCycle(const internal::IntegralView& view, const SlaterDeterminant& det, double e_scf_ha, int ncas_in,
+                int nelecas_in, Source source = nullptr, std::span<const double> weights = {});
 
     /// @brief Apply the orbital step stored by the previous `gradient`.
     ///        The first call is the identity (`rotate_mo` with u = 1).
@@ -76,9 +79,7 @@ struct CasscfCycle {
 
     /// @brief Orbital residual after `gradient` [Hartree].
     /// @return max |g_pq| without weights, or the packed Fock norm with weights.
-    double residual() const {
-        return weights.empty() ? gmax : orbital_gradient_norm;
-    }
+    double residual() const { return weights.empty() ? gmax : orbital_gradient_norm; }
 
     internal::IntegralView ints;
     xt::xtensor<double, 2> C;
@@ -88,8 +89,7 @@ struct CasscfCycle {
     std::span<const double> packed_eri;
     std::vector<double> first, second, third;
     // Restore the symmetric AO pair in each contiguous triangular row.
-    static void unpack_pairs(const double* source, double* dest,
-                             std::size_t rows, std::size_t n);
+    static void unpack_pairs(const double* source, double* dest, std::size_t rows, std::size_t n);
     xt::xtensor<double, 4> ijkp; ///< (pk|ij), with p contiguous.
     xt::xtensor<double, 2> h_eff;
     xt::xtensor<double, 4> g_act;
@@ -106,11 +106,9 @@ struct CasscfCycle {
     double density_change = std::numeric_limits<double>::infinity();
     xt::xtensor<double, 2> density, fock;
     xt::xtensor<double, 4> active_pair_density, pair_density;
-    xt::xtensor<double, 2>
-        active_density; ///< Spin-summed active 1-RDM from gradient().
+    xt::xtensor<double, 2> active_density; ///< Spin-summed active 1-RDM from gradient().
     std::vector<std::pair<int, int>> pairs;
-    std::vector<double>
-        grad; ///< Negative orbital derivatives in pair order [Ha].
+    std::vector<double> grad; ///< Negative orbital derivatives in pair order [Ha].
     /// @brief SCF total stored at construction [Hartree].
     double e_scf = 0.0;
     /// @brief Last active-space CI energy [Hartree].
@@ -124,8 +122,7 @@ struct CasscfCycle {
     int n_act = 0;
     std::optional<internal::CasscfIntegrals> mo;
     xt::xtensor<double, 2> inverse_hessian, accepted_C, curvature;
-    std::vector<double> integrals, packed_density, previous_gradient, step, y,
-        by;
+    std::vector<double> integrals, packed_density, previous_gradient, step, y, by;
     bool rejected = false;
     bool signed_model = false;
     bool have_accepted = false;

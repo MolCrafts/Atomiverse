@@ -10,27 +10,29 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/dftd4.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
-void add_dispersion_forces(const Frame& frame, bool d4, GradientResult& gr) {
+void add_dispersion_forces(const Frame& frame, bool d4, GradientResult& gr)
+{
     if (!d4)
         return;
     const auto f_disp = D4{}.calc_forces(frame);
     const int natm = static_cast<int>(gr.forces.shape()[0]);
     if (static_cast<int>(f_disp.size()) != natm)
-        throw std::runtime_error(
-            "add_dispersion_forces: the dispersion evaluator returned "
-            + std::to_string(f_disp.size()) + " force triples for "
-            + std::to_string(natm) + " atoms");
+        throw std::runtime_error("add_dispersion_forces: the dispersion evaluator returned " +
+                                 std::to_string(f_disp.size()) + " force triples for " + std::to_string(natm) +
+                                 " atoms");
     for (int A = 0; A < natm; ++A)
         for (int d = 0; d < 3; ++d)
-            gr.forces(A, d) += units::convert(
-                f_disp[static_cast<std::size_t>(A)]
-                      [static_cast<std::size_t>(d)],
-                units::Force::HartreePerBohr, units::Force::eVPerAngstrom);
+            gr.forces(A, d) += units::convert(f_disp[static_cast<std::size_t>(A)][static_cast<std::size_t>(d)],
+                                              units::Force::HartreePerBohr, units::Force::eVPerAngstrom);
 }
 
 } // namespace internal

@@ -4,26 +4,32 @@
 
 #include "atomiverse/cuda/driver/driver.cuh"
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 /// @brief Both the neighbor refresh and the score belong to the trial.
 template <>
-struct PhaseTraits<sampling::Phase> {
+struct PhaseTraits<sampling::Phase>
+{
     static constexpr auto eval_phase = sampling::Phase::energy;
     static constexpr auto neighbor_phase = sampling::Phase::energy;
     static constexpr auto end_phase = sampling::Phase::end_of_step;
 };
 
-namespace mc {
-namespace internal {
+namespace mc
+{
+namespace internal
+{
 struct Transaction;
-struct Trial {
+struct Trial
+{
     int row; // -1 means an empty proposal
     double displacement[3], uniform;
 };
 } // namespace internal
 
 /// @brief Uniform single-atom displacement in a cube.
-class TranslateMove : public Component {
+class TranslateMove : public Component
+{
   public:
     /// @brief Construct a translation proposal.
     /// @param delta Positive half-width in run length units.
@@ -47,7 +53,8 @@ class TranslateMove : public Component {
 };
 
 /// @brief Single-device canonical Metropolis sampling with shifted PairLJCut.
-class MC final : public Driver<sampling::Phase> {
+class MC final : public Driver<sampling::Phase>
+{
   public:
     /// @brief Construct a chain with a persistent Philox stream.
     /// @param temperature Positive run temperature (K or reduced).
@@ -59,17 +66,17 @@ class MC final : public Driver<sampling::Phase> {
     /// @param move Owned single-row proposer.
     /// @return This chain.
     template <class M>
-    MC& set_mover(M&& move) {
-        this->set_singular_at_owned_(std::forward<M>(move), mover_, "set_mover",
-                                     sampling::Phase::propose, 0);
+    MC& set_mover(M&& move)
+    {
+        this->set_singular_at_owned_(std::forward<M>(move), mover_, "set_mover", sampling::Phase::propose, 0);
         return *this;
     }
     /// @brief Borrow a translation component for the lifetime of its binding.
     /// @param move Single-row proposer.
     /// @return This chain.
-    MC& set_mover_ref(TranslateMove& move) {
-        set_singular_at_ref_(move, mover_, "set_mover_ref",
-                             sampling::Phase::propose, 0);
+    MC& set_mover_ref(TranslateMove& move)
+    {
+        set_singular_at_ref_(move, mover_, "set_mover_ref", sampling::Phase::propose, 0);
         return *this;
     }
     /// @brief Score the input and resolve a fixed number of proposals.
@@ -88,13 +95,12 @@ class MC final : public Driver<sampling::Phase> {
     double current_energy() const { return energy_; }
     /// @brief Fraction of committed trials.
     /// @return Zero before the first trial.
-    double acceptance_ratio() const {
-        return attempts_ ? double(accepts_) / attempts_ : 0.;
-    }
+    double acceptance_ratio() const { return attempts_ ? double(accepts_) / attempts_ : 0.; }
 
   private:
     void validate_components() const override;
-    void clear_singular_on_unfix_(std::string_view id) override {
+    void clear_singular_on_unfix_(std::string_view id) override
+    {
         if (mover_ && *mover_ == id)
             mover_.reset();
     }

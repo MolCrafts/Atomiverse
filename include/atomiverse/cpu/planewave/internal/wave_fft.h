@@ -12,10 +12,14 @@
 #include <memory>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
+namespace internal
+{
 
 /// @brief Complex FFT on the bound k-sphere's translated support box.
 ///
@@ -25,7 +29,8 @@ namespace internal {
 /// and y axes, `PrunedFFT3D` skips the empty y columns and z sticks. An
 /// unprepared instance, or a sphere too wide to fit, uses the workspace's
 /// full transform.
-class WaveFFT {
+class WaveFFT
+{
   public:
     /// @brief Plan the pruned transforms for the workspace grid (idempotent
     ///        while the grid is unchanged).
@@ -43,16 +48,15 @@ class WaveFFT {
     /// @param ws Workspace bound to the current k-point.
     /// @param psi ws.n_g sphere coefficients.
     /// @param grid ws.nr complex points, `fftw_malloc`-aligned (overwritten).
-    void inverse(const PWWorkspace& ws, const std::complex<AccReal>* psi,
-                 fftw_complex* grid) const;
+    void inverse(const PWWorkspace& ws, const std::complex<AccReal>* psi, fftw_complex* grid) const;
 
     /// @brief T·ψ + V_eff·ψ on the sphere (the local part of H·ψ).
     /// @param ws Workspace with V_eff_r and kinetic energies [Ha].
     /// @param psi ws.n_g sphere coefficients.
     /// @param result ws.n_g output coefficients [Ha].
     /// @param grid ws.nr complex scratch points, `fftw_malloc`-aligned.
-    void apply_local(const PWWorkspace& ws, const std::complex<AccReal>* psi,
-                     std::complex<AccReal>* result, fftw_complex* grid) const;
+    void apply_local(const PWWorkspace& ws, const std::complex<AccReal>* psi, std::complex<AccReal>* result,
+                     fftw_complex* grid) const;
 
   private:
     std::unique_ptr<PrunedFFT3D> pruned_;

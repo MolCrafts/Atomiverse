@@ -8,10 +8,13 @@
 
 #include "atomiverse/cuda/potentials/bond.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
-class BondHarmonic : public Bond {
+class BondHarmonic : public Bond
+{
   public:
     /// @param K  Spring constants per bond type [eV/Å²].
     /// @param r0 Equilibrium distances per bond type [Å].

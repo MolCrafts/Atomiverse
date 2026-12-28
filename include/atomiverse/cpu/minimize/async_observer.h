@@ -14,15 +14,20 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/asynchronous/async_consumer.h"
 
-namespace ATV {
-namespace cpu {
-namespace minimizer {
+namespace ATV
+{
+namespace cpu
+{
+namespace minimizer
+{
 
 /// @brief Minimizer asynchronous observer
 ///        (binds `minimizer::Phase::end_of_step @ +20`).
-class AsyncObserver : public cpu::AsyncConsumer {
+class AsyncObserver : public cpu::AsyncConsumer
+{
   public:
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::end_of_step, 20)};
     }
 };

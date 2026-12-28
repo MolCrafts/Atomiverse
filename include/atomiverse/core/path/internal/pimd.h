@@ -3,20 +3,21 @@
 #include "atomiverse/core/units.h"
 #include <cmath>
 #include <stdexcept>
-namespace ATV::path::internal {
-inline double pimd_mass(const auto& masses, int nlocal) {
+namespace ATV::path::internal
+{
+inline double pimd_mass(const auto& masses, int nlocal)
+{
     if (nlocal <= 0)
         throw std::invalid_argument("Pimd: supply at least one atom");
     const double mass = masses[0];
     for (int i = 0; i < nlocal; ++i)
         if (!(mass > 0) || !std::isfinite(mass) || masses[i] != mass)
-            throw std::invalid_argument(
-                "Pimd: supply equal finite positive atom masses");
+            throw std::invalid_argument("Pimd: supply equal finite positive atom masses");
     return mass;
 }
 
-inline double pimd_spring(double temperature_K, int n_beads, double mass_amu,
-                          const units::UnitSystem& u) {
+inline double pimd_spring(double temperature_K, int n_beads, double mass_amu, const units::UnitSystem& u)
+{
     // ℏ = hplanck / 2π. m_eff = mvv2e * m. β = 1/(boltz T), run's units.
     const double hbar = u.planck_constant() / (2.0 * units::pi);
     const double kT = u.boltzmann_constant() * temperature_K;
@@ -26,8 +27,8 @@ inline double pimd_spring(double temperature_K, int n_beads, double mass_amu,
     return m_eff * static_cast<double>(n_beads) / (beta_hbar * beta_hbar);
 }
 
-inline void validate_pimd(int n_beads, double temperature, double dt,
-                          BigInt steps_per_block, double k_external) {
+inline void validate_pimd(int n_beads, double temperature, double dt, BigInt steps_per_block, double k_external)
+{
     if (n_beads < 2)
         throw std::invalid_argument("Pimd: n_beads must be ≥ 2");
     if (!(temperature > 0.0) || !std::isfinite(temperature))
@@ -40,8 +41,8 @@ inline void validate_pimd(int n_beads, double temperature, double dt,
         throw std::invalid_argument("Pimd: k_external must be ≥ 0");
 }
 
-inline double free_rg2(int n_beads, double temperature, double mass_amu_,
-                       const units::UnitSystem& units) {
+inline double free_rg2(int n_beads, double temperature, double mass_amu_, const units::UnitSystem& units)
+{
     // 3D free ring polymer (single particle):
     // ⟨R_g²⟩ = (ℏ² β / (4 m_eff)) (1 − 1/P²), run's units.
     // Ref: Tuckerman, Statistical Mechanics; Chandler & Wolynes (1981).

@@ -14,8 +14,10 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 class Frame;
 
@@ -33,7 +35,8 @@ class Frame;
 /// std::vector<double> v = vv.volumes(bulk_gold);   // [Å³] per frame row
 /// conp.site_volume = v;                            // TF companion
 /// @endcode
-class VoronoiVolume {
+class VoronoiVolume
+{
   public:
     VoronoiVolume() = default;
 

@@ -19,8 +19,10 @@
 
 #include "atomiverse/core/ghost_contract.h"
 
-namespace atv_test {
-namespace potentials {
+namespace atv_test
+{
+namespace potentials
+{
 
 /// @brief `style.declare_ghosts()` reads the ghost `charge` column at
 ///        `stable` freshness.
@@ -30,7 +32,8 @@ namespace potentials {
 /// Asking for `step` here would put charge on every step's refresh message
 /// for every run that mounts a Coulomb style.
 template <class Style>
-void expect_declares_ghost_charge_read_at_stable_freshness(const Style& style) {
+void expect_declares_ghost_charge_read_at_stable_freshness(const Style& style)
+{
     using namespace ATV;
     GhostContract c;
     c.declare(style.declare_ghosts());

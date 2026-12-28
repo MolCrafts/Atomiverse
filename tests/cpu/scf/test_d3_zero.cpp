@@ -5,22 +5,23 @@
 #include <gtest/gtest.h>
 #include <limits>
 
-namespace {
+namespace
+{
 using namespace ATV;
 using cpu::scf::D3Zero;
 
-TEST(D3Zero, ConstructorRejectsInvalidParameters) {
+TEST(D3Zero, ConstructorRejectsInvalidParameters)
+{
     EXPECT_THROW(D3Zero(-1), std::invalid_argument);
-    EXPECT_THROW(D3Zero(1, std::numeric_limits<double>::quiet_NaN()),
-                 std::invalid_argument);
+    EXPECT_THROW(D3Zero(1, std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
     EXPECT_THROW(D3Zero(1, 1, 0), std::invalid_argument);
-    EXPECT_THROW(D3Zero(1, 1, 1, std::numeric_limits<double>::infinity()),
-                 std::invalid_argument);
+    EXPECT_THROW(D3Zero(1, 1, 1, std::numeric_limits<double>::infinity()), std::invalid_argument);
     EXPECT_THROW(D3Zero(1, 1, 1, 1, 0), std::invalid_argument);
     EXPECT_THROW(D3Zero(1, 1, 1, 1, 40, -1), std::invalid_argument);
 }
 
-TEST(D3Zero, LaunchAccumulatesInRunUnitsAndHonorsForceRequests) {
+TEST(D3Zero, LaunchAccumulatesInRunUnitsAndHonorsForceRequests)
+{
     cpu::Frame f(2);
     f.span(kAtom_atomic_number)[0] = 1;
     f.span(kAtom_atomic_number)[1] = 2;
@@ -58,16 +59,17 @@ TEST(D3Zero, LaunchAccumulatesInRunUnitsAndHonorsForceRequests) {
     f.span(kAtom_x)[1] = 6 * units::kBohrInAngstrom;
     d3.launch({ctx, f, 0, 0, true, false});
     EXPECT_NEAR(f.meta.get(kEnergy), energy * units::kHartreeInEv, 1e-16);
-    EXPECT_NEAR(f.span(kAtom_fx)[0],
-                force * (1 + units::kHartreePerBohrInEvPerAngstrom), 1e-16);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], force * (1 + units::kHartreePerBohrInEvPerAngstrom), 1e-16);
 }
 
-TEST(D3Zero, LaunchIncludesCoordinationDerivativeAfterDisplacement) {
+TEST(D3Zero, LaunchIncludesCoordinationDerivativeAfterDisplacement)
+{
     cpu::Frame f(3);
     cpu::Context ctx;
     ctx.units = units::from_style("electron");
     D3Zero d3;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         f.span(kAtom_atomic_number)[i] = i == 0 ? 6 : 8;
         f.span(kAtom_x)[i] = i == 2 ? -4 : 0;
         f.span(kAtom_y)[i] = i == 2 ? 3 : 0;

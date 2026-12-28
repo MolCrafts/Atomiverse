@@ -23,9 +23,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV
+{
+namespace cuda
+{
+namespace md
+{
 
 /// @brief Computes kinetic energy: KE = 0.5 * mvv2e * sum(m_i * v_i^2) [eV].
 ///
@@ -35,25 +38,23 @@ namespace md {
 /// `provides_energy()` / `provides_force()` stay false: kinetic energy
 /// is a structural diagnostic, not a plugin energy/force source, so
 /// `cuda::md::MD` validation does not count it toward `require_force()`.
-class KineticEnergy : public Component {
+class KineticEnergy : public Component
+{
   public:
     /// @brief A per-step observable reports under Modify, as the Observer Kind does.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     bool supports_input_changes(InputChange) const override { return true; }
     /// @brief Component name.
     /// @return "kinetic_energy".
     std::string name() const override { return "kinetic_energy"; }
     bool graph_capturable() const override { return true; }
-    Role role() const override {
-        return RoleFlag::FrameImmutable | RoleFlag::Deferred;
-    }
+    Role role() const override { return RoleFlag::FrameImmutable | RoleFlag::Deferred; }
 
     /// @brief Default bindings: end_of_step at order -100.
     /// @return Single binding to end_of_step.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, -100)};
     }
 

@@ -16,9 +16,12 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
 
 /// @brief Spin symmetry of the excitation out of a closed-shell SCC-DFTB2
 ///        reference (dimensionless selector).
@@ -33,7 +36,11 @@ namespace semiempirical {
 ///   `spin_w_ha` itself is [Ha] (atomic units — NOT eV) and must be set or
 ///   `DFTB2::td_casida` throws. Same collapse as collinear ground-state
 ///   `launch()`.
-enum class TdDftbChannel { singlet, triplet };
+enum class TdDftbChannel
+{
+    singlet,
+    triplet
+};
 
 /// @brief Vertical excitation energies and the assembled Casida quantities of
 ///        one TD-DFTB linear-response solve.
@@ -41,7 +48,8 @@ enum class TdDftbChannel { singlet, triplet };
 /// Vertical excitation energies, Casida matrix, and oscillator strengths.
 /// Excited-state gradients are still out of scope. Every field is a plain
 /// value type; nothing here is an input parameter bag.
-struct TdDftbResult {
+struct TdDftbResult
+{
     /// @brief Excitation energies \(\omega_n\) [eV], ascending,
     ///        `n_states` entries.
     std::vector<double> energy_ev;

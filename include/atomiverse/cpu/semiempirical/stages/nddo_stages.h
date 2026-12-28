@@ -12,12 +12,16 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/criterion.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
 
 /// @brief One NDDO SCF stage. The step body is supplied by `NddoMethod`.
-class NddoStep : public cpu::Component {
+class NddoStep : public cpu::Component
+{
   public:
     bool supports_input_changes(InputChange) const override { return true; }
     /// @brief Zero-argument body for this phase.
@@ -27,8 +31,9 @@ class NddoStep : public cpu::Component {
     /// @param component_name Component `name()`.
     /// @param step Body invoked when the launch is at `phase`.
     NddoStep(ATV::nddo::Phase phase, std::string component_name, StepFn step)
-        : phase_(phase), name_(std::move(component_name)),
-          step_(std::move(step)) {}
+        : phase_(phase), name_(std::move(component_name)), step_(std::move(step))
+    {
+    }
 
     /// @brief Component name.
     /// @return The name given at construction.
@@ -36,13 +41,12 @@ class NddoStep : public cpu::Component {
 
     /// @brief Default binding: `phase` at order 0.
     /// @return Single binding.
-    std::vector<DefaultBinding> default_bindings() const override {
-        return {ATV::make_binding(phase_, 0)};
-    }
+    std::vector<DefaultBinding> default_bindings() const override { return {ATV::make_binding(phase_, 0)}; }
 
     /// @brief Run the step when `ctx` is at this phase.
     /// @param ctx Launch context.
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         if (!ctx.at(phase_))
             return;
         step_();
@@ -59,7 +63,8 @@ class NddoStep : public cpu::Component {
 /// Both residuals must be inside their tolerances (`<=`). The method accepts
 /// a warm-start density only after its complete requested evaluation succeeds.
 /// This class does not recompute the residuals.
-class NddoConverged : public cpu::Criterion {
+class NddoConverged : public cpu::Criterion
+{
   public:
     bool supports_input_changes(InputChange) const override { return true; }
     /// @brief This criterion must be satisfied for the loop to converge.
@@ -70,16 +75,17 @@ class NddoConverged : public cpu::Criterion {
     /// @param energy_residual |ΔE| of this iteration [eV].
     /// @param density_tol Density tolerance. Inclusive.
     /// @param energy_tol Energy tolerance [eV]. Inclusive.
-    NddoConverged(const double& density_residual, const double& energy_residual,
-                  double density_tol, double energy_tol)
-        : density_residual_(density_residual),
-          energy_residual_(energy_residual), density_tol_(density_tol),
-          energy_tol_(energy_tol) {}
+    NddoConverged(const double& density_residual, const double& energy_residual, double density_tol, double energy_tol)
+        : density_residual_(density_residual), energy_residual_(energy_residual), density_tol_(density_tol),
+          energy_tol_(energy_tol)
+    {
+    }
 
     /// @brief Update the numeric controls without rebinding the residuals.
     /// @param density_tol Density tolerance (dimensionless), validated by the solver.
     /// @param energy_tol Energy tolerance [eV], validated by the solver.
-    void set_tolerances(double density_tol, double energy_tol) {
+    void set_tolerances(double density_tol, double energy_tol)
+    {
         density_tol_ = density_tol;
         energy_tol_ = energy_tol;
     }
@@ -90,13 +96,15 @@ class NddoConverged : public cpu::Criterion {
 
     /// @brief Bind to `nddo::Phase::check`.
     /// @return Single binding.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::nddo::Phase::check, 0)};
     }
 
     /// @brief No-op measure. `scf_check` already published the residuals.
     /// @param ctx Launch context.
-    void launch(const LaunchContext& ctx) override {
+    void launch(const LaunchContext& ctx) override
+    {
         if (!ctx.at(ATV::nddo::Phase::check))
             return;
     }
@@ -104,10 +112,10 @@ class NddoConverged : public cpu::Criterion {
     /// @brief Judge the published residuals.
     /// @param state Unused.
     /// @return `Converged` when both residuals are inside their tolerances.
-    ATV::Verdict verdict(const cpu::LoopState& state) override {
+    ATV::Verdict verdict(const cpu::LoopState& state) override
+    {
         (void)state;
-        const bool met = density_residual_ <= density_tol_
-                         && energy_residual_ <= energy_tol_;
+        const bool met = density_residual_ <= density_tol_ && energy_residual_ <= energy_tol_;
         return met ? ATV::Verdict::Converged : ATV::Verdict::Continue;
     }
 

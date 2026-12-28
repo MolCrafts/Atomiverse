@@ -40,14 +40,18 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV
+{
+namespace cpu
+{
+namespace vib
+{
 
 /// @brief Phonon dispersion spectrum on a list of fractional q-points.
 ///
 /// Frame purity: \(\omega(\mathbf{q})\) lives here, never on Frame.
-struct PhononDispersionResult {
+struct PhononDispersionResult
+{
     /// @brief Fractional q-points (crystal coordinates of the unit cell).
     std::vector<std::array<double, 3>> qfrac;
 
@@ -73,7 +77,8 @@ struct PhononDispersionResult {
 /// `PhononResult::hessian` (or any equivalent matrix in the same atom
 /// order). Empty `qfrac` at call time fills the diamond path
 /// (`set_diamond_path(4)`).
-class PhononDispersion {
+class PhononDispersion
+{
   public:
     /// @brief Fractional q-list. Empty → `set_diamond_path(4)` inside `compute`.
     std::vector<std::array<double, 3>> qfrac;
@@ -97,8 +102,7 @@ class PhononDispersion {
     /// @param nc         Supercell repeats along \(\mathbf{c}\) (≥1).
     /// @return Owned spectrum; frequencies [cm⁻¹].
     /// @throws std::invalid_argument on shape / factor / atom-count mismatch.
-    PhononDispersionResult compute(const xt::xtensor<double, 2>& hessian_sc,
-                                   const cpu::Frame& unit, int na, int nb,
+    PhononDispersionResult compute(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit, int na, int nb,
                                    int nc) const;
 
     /// @brief Raw Cartesian Fourier force constants C(q) [eV/Å²].
@@ -116,11 +120,10 @@ class PhononDispersion {
     /// @param q_frac Fractional wavevector in the unit reciprocal basis.
     /// @param max_asymmetry Optional raw max |C−C†|/2 [eV/Å²].
     /// @return Raw complex [3N,3N] matrix at q.
-    xt::xtensor<std::complex<double>, 2>
-    force_constants_at_q(const xt::xtensor<double, 2>& hessian_sc,
-                         const cpu::Frame& unit, int na, int nb, int nc,
-                         const std::array<double, 3>& q_frac,
-                         double* max_asymmetry = nullptr) const;
+    xt::xtensor<std::complex<double>, 2> force_constants_at_q(const xt::xtensor<double, 2>& hessian_sc,
+                                                              const cpu::Frame& unit, int na, int nb, int nc,
+                                                              const std::array<double, 3>& q_frac,
+                                                              double* max_asymmetry = nullptr) const;
 
     /// @brief Frequencies [cm⁻¹] at a single fractional q (ascending).
     ///
@@ -129,10 +132,8 @@ class PhononDispersion {
     /// @param na,nb,nc   Supercell factors of `hessian_sc`.
     /// @param q_frac     Fractional wavevector.
     /// @return Length-\(3N\) wavenumbers [cm⁻¹], ascending.
-    std::vector<double>
-    frequencies_at_q(const xt::xtensor<double, 2>& hessian_sc,
-                     const cpu::Frame& unit, int na, int nb, int nc,
-                     const std::array<double, 3>& q_frac) const;
+    std::vector<double> frequencies_at_q(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit, int na,
+                                         int nb, int nc, const std::array<double, 3>& q_frac) const;
 };
 
 } // namespace vib

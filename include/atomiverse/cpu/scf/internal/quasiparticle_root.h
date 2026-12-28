@@ -5,7 +5,8 @@
 #include <cmath>
 #include <utility>
 
-namespace ATV::cpu::scf::internal {
+namespace ATV::cpu::scf::internal
+{
 
 /// @brief Solve \(\omega = \varepsilon + v_x - v_{xc} + \mathrm{Re}\Sigma_c(\omega)\).
 ///
@@ -19,23 +20,23 @@ namespace ATV::cpu::scf::internal {
 /// @param[out] root Last iterate [Hartree]; the solution when true is returned.
 /// @return Whether step and residual both fell below 1e-8 Hartree.
 template <class SelfEnergy>
-bool solve_quasiparticle(double eps, double shift,
-                         const SelfEnergy& self_energy, double& root) {
+bool solve_quasiparticle(double eps, double shift, const SelfEnergy& self_energy, double& root)
+{
     constexpr double tol = 1e-8;
     constexpr int max_iter = 100;
-    const auto residual = [&](double w) {
-        return w - eps - (self_energy(w) + shift);
-    };
+    const auto residual = [&](double w) { return w - eps - (self_energy(w) + shift); };
     double a = eps;
     double b = eps * (1.0 + 1e-4) + (eps >= 0 ? 1e-4 : -1e-4);
     double fa = residual(a);
     double fb = residual(b);
-    if (std::abs(fb) < std::abs(fa)) {
+    if (std::abs(fb) < std::abs(fa))
+    {
         std::swap(a, b);
         std::swap(fa, fb);
     }
     root = b;
-    for (int it = 0; it < max_iter; ++it) {
+    for (int it = 0; it < max_iter; ++it)
+    {
         if (!std::isfinite(fa) || !std::isfinite(fb) || fa == fb)
             return false;
         // Divide by the larger residual to keep the ratio bounded.

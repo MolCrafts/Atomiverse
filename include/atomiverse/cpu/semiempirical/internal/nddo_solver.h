@@ -15,13 +15,16 @@
 #include "atomiverse/cpu/semiempirical/nddo_matrix.h"
 // internal only
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
 
-struct NDDOConfig {
-    ATV::semiempirical::SemiEmpiricalMethod method =
-        ATV::semiempirical::SemiEmpiricalMethod::AM1;
+struct NDDOConfig
+{
+    ATV::semiempirical::SemiEmpiricalMethod method = ATV::semiempirical::SemiEmpiricalMethod::AM1;
     int charge = 0;
     int multiplicity = 1;
     int max_iter = 200;
@@ -30,7 +33,8 @@ struct NDDOConfig {
     bool sto6g = false;
 };
 
-struct NDDOScfState {
+struct NDDOScfState
+{
     std::vector<double> initial_diagonal_density;
     std::vector<double> initial_packed_density;
     std::vector<double> initial_spin_density;
@@ -57,7 +61,8 @@ struct NDDOScfState {
 /// F P - P F) for the next diagonalization; energy and the density/energy
 /// convergence residuals always use the unextrapolated F(P).
 /// Forces feed Evaluate / MD / Minimize through `AM1` / `RM1`.
-class NDDOSolver {
+class NDDOSolver
+{
   public:
     explicit NDDOSolver(NDDOConfig config);
 
@@ -124,9 +129,7 @@ class NDDOSolver {
     /// or a non-finite derivative.
     ATV::semiempirical::NDDOResult& compute_forces(cpu::Frame& frame);
 
-    const ATV::semiempirical::NDDOResult& last_result() const {
-        return result_;
-    }
+    const ATV::semiempirical::NDDOResult& last_result() const { return result_; }
     const NDDOConfig& config() const { return config_; }
     const NDDOSystem& system() const { return system_; }
     const NDDOScfState& state() const { return state_; }
@@ -138,7 +141,8 @@ class NDDOSolver {
 
   private:
     /// Per-thread force workspace, retained across force evaluations.
-    struct ForceThread {
+    struct ForceThread
+    {
         NDDOSystem pair;
         std::vector<double> forces;
     };
@@ -146,16 +150,13 @@ class NDDOSolver {
     int dense_thread_count_() const noexcept;
     /// F(P) of the current SCF density, from cached two-center blocks.
     void build_scf_focks_();
-    double commutator_(const std::vector<double>& fock,
-                       const std::vector<double>& density, double* error);
+    double commutator_(const std::vector<double>& fock, const std::vector<double>& density, double* error);
     /// Pulay DIIS on F(P): fills `scf_fock_diis_` and the commutator norm.
     void extrapolate_fock_();
     /// One (i, j) pair's fixed-density gradient added into `forces`.
-    void
-    accumulate_pair_force_(int i, int j,
-                           const std::array<const StorageReal*, 3>& coordinates,
-                           const std::vector<double>& projector,
-                           NDDOSystem& pair, std::vector<double>& forces) const;
+    void accumulate_pair_force_(int i, int j, const std::array<const StorageReal*, 3>& coordinates,
+                                const std::vector<double>& projector, NDDOSystem& pair,
+                                std::vector<double>& forces) const;
 
   private:
     NDDOConfig config_;
@@ -189,8 +190,7 @@ class NDDOSolver {
     std::vector<double> scf_coeff_;
     /// Pulay history: packed F(P), strict-lower commutators and their Gram.
     static constexpr int kDiisVectors = 6;
-    std::array<std::vector<double>, kDiisVectors> diis_fock_, diis_error_,
-        beta_history_;
+    std::array<std::vector<double>, kDiisVectors> diis_fock_, diis_error_, beta_history_;
     std::array<double, kDiisVectors * kDiisVectors> diis_gram_{};
     int diis_count_ = 0, diis_next_ = 0;
     std::vector<double> diis_f_, diis_p_, diis_fp_; ///< Dense n x n scratch.

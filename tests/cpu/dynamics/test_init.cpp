@@ -7,10 +7,12 @@
 #include <gtest/gtest.h>
 #include <stdexcept>
 
-namespace {
+namespace
+{
 
 /// Two atoms of masses 1 and 3 whose total momentum is +4 along x.
-ATV::cpu::Frame drifting_pair() {
+ATV::cpu::Frame drifting_pair()
+{
     ATV::cpu::Frame frame(2);
     frame.span(ATV::kAtom_mass)[0] = 1;
     frame.span(ATV::kAtom_mass)[1] = 3;
@@ -19,36 +21,42 @@ ATV::cpu::Frame drifting_pair() {
     return frame;
 }
 
-double momentum_x(ATV::cpu::Frame& frame) {
-    return frame.span(ATV::kAtom_mass)[0] * frame.span(ATV::kAtom_vx)[0]
-           + frame.span(ATV::kAtom_mass)[1] * frame.span(ATV::kAtom_vx)[1];
+double momentum_x(ATV::cpu::Frame& frame)
+{
+    return frame.span(ATV::kAtom_mass)[0] * frame.span(ATV::kAtom_vx)[0] +
+           frame.span(ATV::kAtom_mass)[1] * frame.span(ATV::kAtom_vx)[1];
 }
 
 } // namespace
 
-TEST(ZeroMomentum, ConstructorRejectsNonPositiveInterval) {
+TEST(ZeroMomentum, ConstructorRejectsNonPositiveInterval)
+{
     EXPECT_THROW(ATV::cpu::md::ZeroMomentum{0}, std::invalid_argument);
     EXPECT_THROW(ATV::cpu::md::ZeroMomentum{-3}, std::invalid_argument);
 }
 
-TEST(ZeroMomentum, LaunchRemovesDriftOnlyOnStepsDivisibleByInterval) {
+TEST(ZeroMomentum, LaunchRemovesDriftOnlyOnStepsDivisibleByInterval)
+{
     ATV::cpu::Context context;
     ATV::cpu::md::ZeroMomentum zero{4};
     const int slot = ATV::slot_of(ATV::md::Phase::end_of_step);
-    for (const ATV::BigInt step : {1, 2, 3, 5, 6}) {
+    for (const ATV::BigInt step : {1, 2, 3, 5, 6})
+    {
         ATV::cpu::Frame frame = drifting_pair();
         zero.launch({context, frame, slot, step});
         EXPECT_DOUBLE_EQ(momentum_x(frame), 4) << "step " << step;
     }
     // The decision follows the step, not how often launch() ran before.
-    for (const ATV::BigInt step : {0, 4, 8}) {
+    for (const ATV::BigInt step : {0, 4, 8})
+    {
         ATV::cpu::Frame frame = drifting_pair();
         zero.launch({context, frame, slot, step});
         EXPECT_NEAR(momentum_x(frame), 0, 1e-15) << "step " << step;
     }
 }
 
-TEST(InitVelocity, BuildLeavesOnlyADeclaredMasslessSiteAtRest) {
+TEST(InitVelocity, BuildLeavesOnlyADeclaredMasslessSiteAtRest)
+{
     ATV::cpu::Frame frame(3);
     for (int i = 0; i < 3; ++i)
         frame.span(ATV::kAtom_tag)[i] = i + 1;

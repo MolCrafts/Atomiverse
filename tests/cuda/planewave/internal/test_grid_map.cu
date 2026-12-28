@@ -12,20 +12,24 @@
 using ATV::cuda::pw::internal::gather_halfcomplex_to_g;
 using ATV::cuda::pw::internal::scatter_g_to_halfcomplex;
 
-namespace {
-void* dmalloc(size_t bytes) {
+namespace
+{
+void* dmalloc(size_t bytes)
+{
     void* p = nullptr;
     EXPECT_EQ(cudaMalloc(&p, bytes), cudaSuccess);
     return p;
 }
 
 // Host fold identical to the CPU pad loops and the device fold_index.
-int host_fold(int h, int k, int l, int nx, int ny, int nz, bool& conj) {
+int host_fold(int h, int k, int l, int nx, int ny, int nz, bool& conj)
+{
     int kx = ((h % nx) + nx) % nx;
     int ky = ((k % ny) + ny) % ny;
     int kz = ((l % nz) + nz) % nz;
     conj = false;
-    if (kx > nx / 2) {
+    if (kx > nx / 2)
+    {
         kx = nx - kx;
         ky = (ny - ky) % ny;
         kz = (nz - kz) % nz;
@@ -36,18 +40,21 @@ int host_fold(int h, int k, int l, int nx, int ny, int nz, bool& conj) {
 
 // Build a collision-free G list (one G per folded index) spanning fold and
 // no-fold paths, with random complex values.
-struct GList {
+struct GList
+{
     std::vector<int> h, k, l;
     std::vector<cufftDoubleComplex> val;
 };
-GList make_glist(int nx, int ny, int nz, unsigned seed) {
+GList make_glist(int nx, int ny, int nz, unsigned seed)
+{
     GList g;
     std::mt19937 rng(seed);
     std::uniform_real_distribution<double> dist(-1, 1);
     std::vector<char> used(static_cast<size_t>((nx / 2 + 1) * ny * nz), 0);
     for (int h = -nx / 2; h <= nx / 2; ++h)
         for (int k = -ny / 2; k <= ny / 2; ++k)
-            for (int l = -nz / 2; l <= nz / 2; ++l) {
+            for (int l = -nz / 2; l <= nz / 2; ++l)
+            {
                 bool conj;
                 int idx = host_fold(h, k, l, nx, ny, nz, conj);
                 if (used[idx])
@@ -62,7 +69,8 @@ GList make_glist(int nx, int ny, int nz, unsigned seed) {
 }
 } // namespace
 
-TEST(GridMap, ScatterGToHalfcomplexMatchesHostFold) {
+TEST(GridMap, ScatterGToHalfcomplexMatchesHostFold)
+{
     const int nx = 8, ny = 6, nz = 4;
     const int nc = (nx / 2 + 1) * ny * nz;
     GList g = make_glist(nx, ny, nz, 11);
@@ -70,23 +78,21 @@ TEST(GridMap, ScatterGToHalfcomplexMatchesHostFold) {
 
     // Host scatter reference.
     std::vector<cufftDoubleComplex> ref(nc, {0.0, 0.0});
-    for (int ig = 0; ig < n_g; ++ig) {
+    for (int ig = 0; ig < n_g; ++ig)
+    {
         bool conj;
         int idx = host_fold(g.h[ig], g.k[ig], g.l[ig], nx, ny, nz, conj);
         ref[idx].x = g.val[ig].x;
         ref[idx].y = conj ? -g.val[ig].y : g.val[ig].y;
     }
 
-    auto* d_val = static_cast<cufftDoubleComplex*>(
-        dmalloc(n_g * sizeof(cufftDoubleComplex)));
+    auto* d_val = static_cast<cufftDoubleComplex*>(dmalloc(n_g * sizeof(cufftDoubleComplex)));
     auto* d_h = static_cast<int*>(dmalloc(n_g * sizeof(int)));
     auto* d_k = static_cast<int*>(dmalloc(n_g * sizeof(int)));
     auto* d_l = static_cast<int*>(dmalloc(n_g * sizeof(int)));
-    auto* d_hc = static_cast<cufftDoubleComplex*>(
-        dmalloc(nc * sizeof(cufftDoubleComplex)));
+    auto* d_hc = static_cast<cufftDoubleComplex*>(dmalloc(nc * sizeof(cufftDoubleComplex)));
 
-    cudaMemcpy(d_val, g.val.data(), n_g * sizeof(cufftDoubleComplex),
-               cudaMemcpyHostToDevice);
+    cudaMemcpy(d_val, g.val.data(), n_g * sizeof(cufftDoubleComplex), cudaMemcpyHostToDevice);
     cudaMemcpy(d_h, g.h.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
     cudaMemcpy(d_k, g.k.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
     cudaMemcpy(d_l, g.l.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
@@ -95,11 +101,11 @@ TEST(GridMap, ScatterGToHalfcomplexMatchesHostFold) {
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<cufftDoubleComplex> hc(nc);
-    cudaMemcpy(hc.data(), d_hc, nc * sizeof(cufftDoubleComplex),
-               cudaMemcpyDeviceToHost);
+    cudaMemcpy(hc.data(), d_hc, nc * sizeof(cufftDoubleComplex), cudaMemcpyDeviceToHost);
 
     double max_err = 0;
-    for (int i = 0; i < nc; ++i) {
+    for (int i = 0; i < nc; ++i)
+    {
         max_err = std::max(max_err, std::abs(hc[i].x - ref[i].x));
         max_err = std::max(max_err, std::abs(hc[i].y - ref[i].y));
     }
@@ -124,7 +130,8 @@ TEST(GridMap, ScatterGToHalfcomplexMatchesHostFold) {
 // last. The CPU pad loop has the same collision (last G in the list wins), so
 // the two backends can disagree there. Unreachable in practice: the PW FFT
 // grid is ~2× the G-sphere extent, so |h| never reaches nx/2.
-TEST(GridMap, ScatterGToHalfcomplexStoresHermitianPairConsistently) {
+TEST(GridMap, ScatterGToHalfcomplexStoresHermitianPairConsistently)
+{
     const int nx = 8, ny = 6, nz = 4;
     const int nc = (nx / 2 + 1) * ny * nz;
 
@@ -134,7 +141,8 @@ TEST(GridMap, ScatterGToHalfcomplexStoresHermitianPairConsistently) {
     int n_folded = 0;
     for (int h = 1; h <= 3; ++h) // 0 < kx < nx/2 ⇒ −G folds back onto +G
         for (int k : {0, 1, -2})
-            for (int l : {0, 1}) {
+            for (int l : {0, 1})
+            {
                 const cufftDoubleComplex v{dist(rng), dist(rng)};
                 g.h.push_back(h);
                 g.k.push_back(k);
@@ -156,12 +164,13 @@ TEST(GridMap, ScatterGToHalfcomplexStoresHermitianPairConsistently) {
     std::vector<cufftDoubleComplex> ref(nc, {0.0, 0.0});
     std::vector<char> touched(static_cast<size_t>(nc), 0);
     int n_collisions = 0;
-    for (int ig = 0; ig < n_g; ++ig) {
+    for (int ig = 0; ig < n_g; ++ig)
+    {
         bool conj;
         int idx = host_fold(g.h[ig], g.k[ig], g.l[ig], nx, ny, nz, conj);
-        cufftDoubleComplex stored{g.val[ig].x,
-                                  conj ? -g.val[ig].y : g.val[ig].y};
-        if (touched[idx]) {
+        cufftDoubleComplex stored{g.val[ig].x, conj ? -g.val[ig].y : g.val[ig].y};
+        if (touched[idx])
+        {
             ++n_collisions;
             ASSERT_NEAR(ref[idx].x, stored.x, 1e-15);
             ASSERT_NEAR(ref[idx].y, stored.y, 1e-15);
@@ -172,16 +181,13 @@ TEST(GridMap, ScatterGToHalfcomplexStoresHermitianPairConsistently) {
     // If nothing collided the test proves nothing about write agreement.
     ASSERT_EQ(n_collisions, n_folded);
 
-    auto* d_val = static_cast<cufftDoubleComplex*>(
-        dmalloc(n_g * sizeof(cufftDoubleComplex)));
+    auto* d_val = static_cast<cufftDoubleComplex*>(dmalloc(n_g * sizeof(cufftDoubleComplex)));
     auto* d_h = static_cast<int*>(dmalloc(n_g * sizeof(int)));
     auto* d_k = static_cast<int*>(dmalloc(n_g * sizeof(int)));
     auto* d_l = static_cast<int*>(dmalloc(n_g * sizeof(int)));
-    auto* d_hc = static_cast<cufftDoubleComplex*>(
-        dmalloc(nc * sizeof(cufftDoubleComplex)));
+    auto* d_hc = static_cast<cufftDoubleComplex*>(dmalloc(nc * sizeof(cufftDoubleComplex)));
 
-    cudaMemcpy(d_val, g.val.data(), n_g * sizeof(cufftDoubleComplex),
-               cudaMemcpyHostToDevice);
+    cudaMemcpy(d_val, g.val.data(), n_g * sizeof(cufftDoubleComplex), cudaMemcpyHostToDevice);
     cudaMemcpy(d_h, g.h.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
     cudaMemcpy(d_k, g.k.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
     cudaMemcpy(d_l, g.l.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
@@ -190,11 +196,11 @@ TEST(GridMap, ScatterGToHalfcomplexStoresHermitianPairConsistently) {
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<cufftDoubleComplex> hc(nc);
-    cudaMemcpy(hc.data(), d_hc, nc * sizeof(cufftDoubleComplex),
-               cudaMemcpyDeviceToHost);
+    cudaMemcpy(hc.data(), d_hc, nc * sizeof(cufftDoubleComplex), cudaMemcpyDeviceToHost);
 
     double max_err = 0;
-    for (int i = 0; i < nc; ++i) {
+    for (int i = 0; i < nc; ++i)
+    {
         max_err = std::max(max_err, std::abs(hc[i].x - ref[i].x));
         max_err = std::max(max_err, std::abs(hc[i].y - ref[i].y));
     }
@@ -207,24 +213,21 @@ TEST(GridMap, ScatterGToHalfcomplexStoresHermitianPairConsistently) {
     cudaFree(d_hc);
 }
 
-TEST(GridMap, GatherHalfcomplexToGInvertsScatter) {
+TEST(GridMap, GatherHalfcomplexToGInvertsScatter)
+{
     const int nx = 10, ny = 8, nz = 6;
     const int nc = (nx / 2 + 1) * ny * nz;
     GList g = make_glist(nx, ny, nz, 29);
     const int n_g = static_cast<int>(g.h.size());
 
-    auto* d_val = static_cast<cufftDoubleComplex*>(
-        dmalloc(n_g * sizeof(cufftDoubleComplex)));
-    auto* d_out = static_cast<cufftDoubleComplex*>(
-        dmalloc(n_g * sizeof(cufftDoubleComplex)));
+    auto* d_val = static_cast<cufftDoubleComplex*>(dmalloc(n_g * sizeof(cufftDoubleComplex)));
+    auto* d_out = static_cast<cufftDoubleComplex*>(dmalloc(n_g * sizeof(cufftDoubleComplex)));
     auto* d_h = static_cast<int*>(dmalloc(n_g * sizeof(int)));
     auto* d_k = static_cast<int*>(dmalloc(n_g * sizeof(int)));
     auto* d_l = static_cast<int*>(dmalloc(n_g * sizeof(int)));
-    auto* d_hc = static_cast<cufftDoubleComplex*>(
-        dmalloc(nc * sizeof(cufftDoubleComplex)));
+    auto* d_hc = static_cast<cufftDoubleComplex*>(dmalloc(nc * sizeof(cufftDoubleComplex)));
 
-    cudaMemcpy(d_val, g.val.data(), n_g * sizeof(cufftDoubleComplex),
-               cudaMemcpyHostToDevice);
+    cudaMemcpy(d_val, g.val.data(), n_g * sizeof(cufftDoubleComplex), cudaMemcpyHostToDevice);
     cudaMemcpy(d_h, g.h.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
     cudaMemcpy(d_k, g.k.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
     cudaMemcpy(d_l, g.l.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
@@ -234,11 +237,11 @@ TEST(GridMap, GatherHalfcomplexToGInvertsScatter) {
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<cufftDoubleComplex> out(n_g);
-    cudaMemcpy(out.data(), d_out, n_g * sizeof(cufftDoubleComplex),
-               cudaMemcpyDeviceToHost);
+    cudaMemcpy(out.data(), d_out, n_g * sizeof(cufftDoubleComplex), cudaMemcpyDeviceToHost);
 
     double max_err = 0;
-    for (int ig = 0; ig < n_g; ++ig) {
+    for (int ig = 0; ig < n_g; ++ig)
+    {
         max_err = std::max(max_err, std::abs(out[ig].x - g.val[ig].x));
         max_err = std::max(max_err, std::abs(out[ig].y - g.val[ig].y));
     }
@@ -252,25 +255,22 @@ TEST(GridMap, GatherHalfcomplexToGInvertsScatter) {
     cudaFree(d_hc);
 }
 
-TEST(GridMap, GatherHalfcomplexToGAppliesScale) {
+TEST(GridMap, GatherHalfcomplexToGAppliesScale)
+{
     const int nx = 8, ny = 8, nz = 8;
     const int nc = (nx / 2 + 1) * ny * nz;
     GList g = make_glist(nx, ny, nz, 5);
     const int n_g = static_cast<int>(g.h.size());
     const double scale = 1.0 / static_cast<double>(nx * ny * nz); // 1/nr style
 
-    auto* d_val = static_cast<cufftDoubleComplex*>(
-        dmalloc(n_g * sizeof(cufftDoubleComplex)));
-    auto* d_out = static_cast<cufftDoubleComplex*>(
-        dmalloc(n_g * sizeof(cufftDoubleComplex)));
+    auto* d_val = static_cast<cufftDoubleComplex*>(dmalloc(n_g * sizeof(cufftDoubleComplex)));
+    auto* d_out = static_cast<cufftDoubleComplex*>(dmalloc(n_g * sizeof(cufftDoubleComplex)));
     auto* d_h = static_cast<int*>(dmalloc(n_g * sizeof(int)));
     auto* d_k = static_cast<int*>(dmalloc(n_g * sizeof(int)));
     auto* d_l = static_cast<int*>(dmalloc(n_g * sizeof(int)));
-    auto* d_hc = static_cast<cufftDoubleComplex*>(
-        dmalloc(nc * sizeof(cufftDoubleComplex)));
+    auto* d_hc = static_cast<cufftDoubleComplex*>(dmalloc(nc * sizeof(cufftDoubleComplex)));
 
-    cudaMemcpy(d_val, g.val.data(), n_g * sizeof(cufftDoubleComplex),
-               cudaMemcpyHostToDevice);
+    cudaMemcpy(d_val, g.val.data(), n_g * sizeof(cufftDoubleComplex), cudaMemcpyHostToDevice);
     cudaMemcpy(d_h, g.h.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
     cudaMemcpy(d_k, g.k.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
     cudaMemcpy(d_l, g.l.data(), n_g * sizeof(int), cudaMemcpyHostToDevice);
@@ -280,11 +280,11 @@ TEST(GridMap, GatherHalfcomplexToGAppliesScale) {
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<cufftDoubleComplex> out(n_g);
-    cudaMemcpy(out.data(), d_out, n_g * sizeof(cufftDoubleComplex),
-               cudaMemcpyDeviceToHost);
+    cudaMemcpy(out.data(), d_out, n_g * sizeof(cufftDoubleComplex), cudaMemcpyDeviceToHost);
 
     double max_err = 0;
-    for (int ig = 0; ig < n_g; ++ig) {
+    for (int ig = 0; ig < n_g; ++ig)
+    {
         max_err = std::max(max_err, std::abs(out[ig].x - g.val[ig].x * scale));
         max_err = std::max(max_err, std::abs(out[ig].y - g.val[ig].y * scale));
     }

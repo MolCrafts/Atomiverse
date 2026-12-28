@@ -10,13 +10,15 @@
 #include <ostream>
 #include <string>
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-inline constexpr char kPressureSeriesHeader[] =
-    "# step strain -pxx* -pyy* -pzz* -pyz* -pxz* -pxy* lx ly lz yz xz xy\n";
+inline constexpr char kPressureSeriesHeader[] = "# step strain -pxx* -pyy* -pzz* -pyz* -pxz* -pxy* lx ly lz yz xz xy\n";
 
-struct PressureSeriesRow {
+struct PressureSeriesRow
+{
     long long step = 0;
     double strain = 0;
     /// −P* in salamander order: xx, yy, zz, yz, xz, xy.
@@ -31,15 +33,15 @@ struct PressureSeriesRow {
 /// (L − L0) / L0. Shear strain is the new tilt over the perpendicular
 /// edge at capture (yz and xz over lz0, xy over ly0).
 /// @return false when an edge, the volume, or ε is not positive.
-inline bool pressure_series_row(const double stress[6], const double kinetic[6],
-                                const double cell[9], const double cell0[9],
-                                int direction, double epsilon_ev,
-                                long long step, PressureSeriesRow& row,
-                                std::string& error) {
+inline bool pressure_series_row(const double stress[6], const double kinetic[6], const double cell[9],
+                                const double cell0[9], int direction, double epsilon_ev, long long step,
+                                PressureSeriesRow& row, std::string& error)
+{
     const double lx = cell[0];
     const double ly = cell[4];
     const double lz = cell[8];
-    if (!(lx > 0.0) || !(ly > 0.0) || !(lz > 0.0) || !(epsilon_ev > 0.0)) {
+    if (!(lx > 0.0) || !(ly > 0.0) || !(lz > 0.0) || !(epsilon_ev > 0.0))
+    {
         error = "pressure series: edge or epsilon is not positive";
         return false;
     }
@@ -57,11 +59,13 @@ inline bool pressure_series_row(const double stress[6], const double kinetic[6],
         strain = cell[2] / cell0[8];
     else if (direction == 5)
         strain = cell[1] / cell0[4];
-    else {
+    else
+    {
         error = "pressure series: direction must be 0..5";
         return false;
     }
-    if (!std::isfinite(strain)) {
+    if (!std::isfinite(strain))
+    {
         error = "pressure series: strain is not finite";
         return false;
     }
@@ -75,26 +79,24 @@ inline bool pressure_series_row(const double stress[6], const double kinetic[6],
     row.box[3] = cell[5];
     row.box[4] = cell[2];
     row.box[5] = cell[1];
-    for (int i = 0; i < 6; ++i) {
-        const double p_star =
-            (stress[src[i]] + kinetic[src[i]]) / volume / epsilon_ev;
+    for (int i = 0; i < 6; ++i)
+    {
+        const double p_star = (stress[src[i]] + kinetic[src[i]]) / volume / epsilon_ev;
         row.minus_p_star[i] = -p_star;
     }
     error.clear();
     return true;
 }
 
-inline void write_pressure_series_row(std::ostream& out,
-                                      const PressureSeriesRow& row) {
+inline void write_pressure_series_row(std::ostream& out, const PressureSeriesRow& row)
+{
     char line[512];
     std::snprintf(line, sizeof(line),
                   "%lld %.16e %.16e %.16e %.16e %.16e %.16e %.16e %.16e %.16e "
                   "%.16e %.16e %.16e %.16e\n",
-                  static_cast<long long>(row.step), row.strain,
-                  row.minus_p_star[0], row.minus_p_star[1], row.minus_p_star[2],
-                  row.minus_p_star[3], row.minus_p_star[4], row.minus_p_star[5],
-                  row.box[0], row.box[1], row.box[2], row.box[3], row.box[4],
-                  row.box[5]);
+                  static_cast<long long>(row.step), row.strain, row.minus_p_star[0], row.minus_p_star[1],
+                  row.minus_p_star[2], row.minus_p_star[3], row.minus_p_star[4], row.minus_p_star[5], row.box[0],
+                  row.box[1], row.box[2], row.box[3], row.box[4], row.box[5]);
     out << line;
 }
 

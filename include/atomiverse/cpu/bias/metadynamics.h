@@ -20,12 +20,16 @@
 #include "atomiverse/cpu/bias/collective_variable.h"
 #include "atomiverse/cpu/component/bias.h"
 
-namespace ATV {
-namespace cpu {
-namespace bias {
+namespace ATV
+{
+namespace cpu
+{
+namespace bias
+{
 
 /// @brief N-dimensional well-tempered metadynamics Bias.
-class Metadynamics : public cpu::Bias {
+class Metadynamics : public cpu::Bias
+{
   public:
     /// @param cvs Owned collective variables (size n ≥ 1).
     /// @param height Initial hill height h0 [eV].
@@ -33,9 +37,8 @@ class Metadynamics : public cpu::Bias {
     /// @param temperature T [K] for the well-tempered factor.
     /// @param bias_factor γ ≥ 1 (γ=1 → constant height).
     /// @param pace Deposit one hill every this many launches (≥ 1).
-    Metadynamics(std::vector<std::unique_ptr<CollectiveVariable>> cvs,
-                 double height, std::vector<double> sigma, double temperature,
-                 double bias_factor = 10.0, int pace = 10);
+    Metadynamics(std::vector<std::unique_ptr<CollectiveVariable>> cvs, double height, std::vector<double> sigma,
+                 double temperature, double bias_factor = 10.0, int pace = 10);
 
     std::string name() const override { return "metadynamics"; }
 

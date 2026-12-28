@@ -17,7 +17,8 @@
 #include "atomiverse/molpy.hpp"
 #include "rust/cxx.h"
 
-namespace ATV::cpu::internal {
+namespace ATV::cpu::internal
+{
 
 /// @brief Build the exchange frame of one frame of atoms.
 ///
@@ -30,23 +31,18 @@ namespace ATV::cpu::internal {
 /// `molpy_atomic_numbers`). @param x,y,z per-atom coordinates [Å].
 /// @param h row-major 3×3 cell matrix H [Å], or empty for no cell.
 /// @return the frame, owned by the caller.
-inline ::rust::Box<molrs::FrameRef>
-molpy_atoms_frame(const std::vector<std::uint64_t>& atomic_number,
-                  const std::vector<double>& x, const std::vector<double>& y,
-                  const std::vector<double>& z, ::rust::Slice<const double> h) {
+inline ::rust::Box<molrs::FrameRef> molpy_atoms_frame(const std::vector<std::uint64_t>& atomic_number,
+                                                      const std::vector<double>& x, const std::vector<double>& y,
+                                                      const std::vector<double>& z, ::rust::Slice<const double> h)
+{
     auto frame = molrs::frame_new();
-    molrs::frame_set_column_u64(*frame, "atoms", "atomic_number",
-                                {atomic_number.data(), atomic_number.size()});
+    molrs::frame_set_column_u64(*frame, "atoms", "atomic_number", {atomic_number.data(), atomic_number.size()});
     molrs::frame_set_column_f64(*frame, "atoms", "x", {x.data(), x.size()});
     molrs::frame_set_column_f64(*frame, "atoms", "y", {y.data(), y.size()});
     molrs::frame_set_column_f64(*frame, "atoms", "z", {z.data(), z.size()});
     if (h.size() != 0)
-        molrs::frame_set_box(
-            *frame, h,
-            ::rust::Slice<const double>(
-                std::array<double, 3>{0.0, 0.0, 0.0}.data(), 3),
-            ::rust::Slice<const bool>(
-                std::array<bool, 3>{true, true, true}.data(), 3));
+        molrs::frame_set_box(*frame, h, ::rust::Slice<const double>(std::array<double, 3>{0.0, 0.0, 0.0}.data(), 3),
+                             ::rust::Slice<const bool>(std::array<bool, 3>{true, true, true}.data(), 3));
     return frame;
 }
 

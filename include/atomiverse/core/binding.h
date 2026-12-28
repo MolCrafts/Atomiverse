@@ -2,7 +2,8 @@
 /// @brief DefaultBinding -- shared between CPU and CUDA component bases. CUDA-free header.
 #pragma once
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief Workflow discriminant for the phase index carried by a DefaultBinding.
 ///
@@ -11,14 +12,25 @@ namespace ATV {
 /// told apart across workflows. `PhaseKind` records which workflow's enum a
 /// binding was built from, letting `bind_defaults()` reject a component whose
 /// default bindings target a different workflow at registration time.
-enum class PhaseKind { MD, Minimizer, Evaluate, Vib, Sampling, Path, SCF };
+enum class PhaseKind
+{
+    MD,
+    Minimizer,
+    Evaluate,
+    Vib,
+    Sampling,
+    Path,
+    SCF
+};
 
 /// @brief Human-readable workflow name for a PhaseKind.
 /// @param k Workflow discriminant.
 /// @return Static string: "MD", "Minimizer", "Evaluate", "Vib", "Sampling",
 ///         "Path" or "SCF".
-constexpr const char* phase_kind_name(PhaseKind k) {
-    switch (k) {
+constexpr const char* phase_kind_name(PhaseKind k)
+{
+    switch (k)
+    {
     case PhaseKind::MD:
         return "MD";
     case PhaseKind::Minimizer:
@@ -45,7 +57,8 @@ constexpr const char* phase_kind_name(PhaseKind k) {
 /// no default member initializer: any legacy two-field `{phase, order}`
 /// aggregate initializer fails to compile, which is the migration
 /// completeness gate.
-struct DefaultBinding {
+struct DefaultBinding
+{
     PhaseKind kind; ///< Workflow whose Phase enum `phase` indexes into.
     int phase;      ///< Target phase index.
     int order;      ///< Ordering within phase (lower = earlier).

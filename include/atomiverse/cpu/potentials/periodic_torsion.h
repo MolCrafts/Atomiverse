@@ -25,19 +25,27 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 class DihedralCharmm;
 
 using ATV::TorsionTerm;
 
-namespace md {
+namespace md
+{
 
 /// @brief Per-type periodic torsion terms + the bonded loop that sums them.
-class PeriodicTorsionSet {
+class PeriodicTorsionSet
+{
   public:
     /// @brief Which per-atom topology columns the set walks.
-    enum class Topology { Dihedral, Improper };
+    enum class Topology
+    {
+        Dihedral,
+        Improper
+    };
 
     /// @param terms Terms per type (index = 0-based type id); a type with no
     ///        terms, or only K = 0 terms, has no angular contribution.
@@ -45,8 +53,7 @@ class PeriodicTorsionSet {
     /// @param style Name used in error messages and drop reports.
     /// @throws std::invalid_argument on an empty table, a non-finite K or δ,
     ///         or a multiplicity outside [0, 6].
-    PeriodicTorsionSet(std::vector<std::vector<TorsionTerm>> terms,
-                       Topology topology, const char* style);
+    PeriodicTorsionSet(std::vector<std::vector<TorsionTerm>> terms, Topology topology, const char* style);
 
     /// @brief Skip the virial when nothing consumes stress.
     /// @param on true to accumulate the 4-body virial when requested.

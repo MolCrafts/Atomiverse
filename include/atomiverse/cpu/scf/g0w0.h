@@ -14,12 +14,16 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Diagonal G0W0 quasiparticle energies of a closed-shell RHF reference.
-struct G0W0Result {
+struct G0W0Result
+{
     /// @brief Quasiparticle orbital energies ε_p^QP [Hartree], same order as
     ///        the RHF MO spectrum (not re-sorted).
     std::vector<double> qp_energy_ha;
@@ -50,7 +54,8 @@ struct G0W0Result {
 /// method of `RHF` or `MeanFieldMethod`. Call `mf.calc_energy` first.
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
-class G0W0 {
+class G0W0
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).

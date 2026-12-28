@@ -17,11 +17,11 @@
 #include "atomiverse/cpu/finite_element/weak_form.h"
 #include "atomiverse/cpu/frame/box.h"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 
 /// Node velocity, in the run's velocity unit.
-inline constexpr std::array kNodeVelocity{fem::node_column<AccReal>("vx"),
-                                          fem::node_column<AccReal>("vy"),
+inline constexpr std::array kNodeVelocity{fem::node_column<AccReal>("vx"), fem::node_column<AccReal>("vy"),
                                           fem::node_column<AccReal>("vz")};
 
 /// @brief Moves an elastic mesh with the velocity Verlet step of the atoms.
@@ -44,7 +44,8 @@ inline constexpr std::array kNodeVelocity{fem::node_column<AccReal>("vx"),
 /// solid.set_weak_form(std::make_shared<fem::Elasticity>(youngs, poisson));
 /// sim.set_observer_ref(solid);
 /// @endcode
-class ElasticSolid : public Bias, public TimestepConsumer {
+class ElasticSolid : public Bias, public TimestepConsumer
+{
   public:
     /// @param density Density of the solid [mass/volume], or its mass per length
     ///                for segments; positive.
@@ -74,8 +75,7 @@ class ElasticSolid : public Bias, public TimestepConsumer {
     ///         which the solid is certain to be unstable, or an rRESPA run.
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
-    void invalidate_inputs(InputChange changes,
-                           const BuildContext& ctx) override;
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
 
     /// @return Elastic energy less the work of the loads, at the last force
     ///         evaluation [energy].

@@ -51,18 +51,23 @@
 #include <utility>
 #include <vector>
 
-namespace ATV::cpu::pw::internal {
+namespace ATV::cpu::pw::internal
+{
 struct PWSetup;
 struct PWWorkspace;
 } // namespace ATV::cpu::pw::internal
 
-namespace ATV::cuda::pw::internal {
+namespace ATV::cuda::pw::internal
+{
 class PeriodicDispersion;
 } // namespace ATV::cuda::pw::internal
 
-namespace ATV {
-namespace cuda {
-namespace pw {
+namespace ATV
+{
+namespace cuda
+{
+namespace pw
+{
 
 /// @brief Result type shared verbatim with the CPU method (energy in Ry).
 using PWResult = ::ATV::cpu::pw::PWResult;
@@ -94,14 +99,13 @@ using PWResult = ::ATV::cpu::pw::PWResult;
 /// `std::runtime_error` instead and publish nothing.
 struct PwLoopState;
 
-class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
+class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode
+{
   public:
     bool uses_electronic_frame() const override { return true; }
     // ── Identity (constructor arguments, fixed after construction) ────
     /// @brief Shared immutable NC providers, keyed by atomic number.
-    const std::vector<
-        std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
-        potentials;
+    const std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>> potentials;
     /// @brief Wavefunction cutoff [Ry].
     const double ecut_ry;
     /// @brief Monkhorst-Pack mesh size per dimension (dimensionless).
@@ -163,11 +167,8 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @param dispersion Dispersion term; default none.
     /// @throws std::invalid_argument for D3 with a functional other than
     ///         PBE or for invalid D2 parameters (as the CPU `PW`).
-    PW(std::vector<
-           std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
-           potentials,
-       double ecut_ry, int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
-       ATV::pw::Dispersion dispersion = {});
+    PW(std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>> potentials, double ecut_ry,
+       int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE, ATV::pw::Dispersion dispersion = {});
     ~PW() override;
     /// @brief Move an unattached method; a live Runtime binding rejects moves.
     PW(PW&&);
@@ -252,8 +253,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override;
     /// @brief Evaluate on the parent's execution, accumulating requested outputs.
     /// @throws std::runtime_error if the SCF does not converge in `budget`.
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
     /// @brief Detach stages without destroying the parent execution owner.
     void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override;
 
@@ -264,33 +264,30 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     void validate_members() const;
     void release_backend_();
     void drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget);
-    std::array<int, 2>
-    prepare_(const cpu::Frame& geometry, cpu::pw::internal::PWSetup& problem,
-             cpu::pw::internal::PWWorkspace& workspace) const;
-    enum class DerivativePublication { ordinary, device_committed };
-    DerivativePublication
-    evaluate_(const cpu::Frame& geometry,
-              const cpu::pw::internal::PWSetup& problem,
-              cpu::pw::internal::PWWorkspace& workspace,
-              const std::array<int, 2>& spin_occupations, cuda::Context& ctx,
-              cuda::Frame& frame, int budget,
-              std::vector<std::array<double, 3>>* forces_out,
-              std::array<double, 6>* stress_out,
-              cuda::Frame* force_target = nullptr, bool* stress_kept = nullptr);
+    std::array<int, 2> prepare_(const cpu::Frame& geometry, cpu::pw::internal::PWSetup& problem,
+                                cpu::pw::internal::PWWorkspace& workspace) const;
+    enum class DerivativePublication
+    {
+        ordinary,
+        device_committed
+    };
+    DerivativePublication evaluate_(const cpu::Frame& geometry, const cpu::pw::internal::PWSetup& problem,
+                                    cpu::pw::internal::PWWorkspace& workspace,
+                                    const std::array<int, 2>& spin_occupations, cuda::Context& ctx, cuda::Frame& frame,
+                                    int budget, std::vector<std::array<double, 3>>* forces_out,
+                                    std::array<double, 6>* stress_out, cuda::Frame* force_target = nullptr,
+                                    bool* stress_kept = nullptr);
     /// @brief The SCF and its electronic derivatives (`evaluate_` without
     ///        the dispersion term).
-    DerivativePublication
-    evaluate_electronic_(const cpu::Frame& geometry,
-                         const cpu::pw::internal::PWSetup& problem,
-                         cpu::pw::internal::PWWorkspace& workspace,
-                         const std::array<int, 2>& spin_occupations,
-                         cuda::Context& ctx, cuda::Frame& frame, int budget,
-                         std::vector<std::array<double, 3>>* forces_out,
-                         std::array<double, 6>* stress_out,
-                         cuda::Frame* force_target, bool* stress_kept);
+    DerivativePublication evaluate_electronic_(const cpu::Frame& geometry, const cpu::pw::internal::PWSetup& problem,
+                                               cpu::pw::internal::PWWorkspace& workspace,
+                                               const std::array<int, 2>& spin_occupations, cuda::Context& ctx,
+                                               cuda::Frame& frame, int budget,
+                                               std::vector<std::array<double, 3>>* forces_out,
+                                               std::array<double, 6>* stress_out, cuda::Frame* force_target,
+                                               bool* stress_kept);
     friend class cpu::pw::internal::Derivatives;
-    PWResult& evaluate_(const cpu::Frame& geometry,
-                        std::vector<std::array<double, 3>>* forces_out,
+    PWResult& evaluate_(const cpu::Frame& geometry, std::vector<std::array<double, 3>>* forces_out,
                         std::array<double, 6>* stress_out);
 
     bool built_ = false;
@@ -299,7 +296,8 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @brief Closed-form cell stress σ [eV/Å³] assembled with the last
     ///        standalone `calc_forces()` from the same final ensemble; `calc_stress()`
     ///        at an equal `SolveKey` returns it instead of another SCF.
-    struct CachedStress {
+    struct CachedStress
+    {
         cpu::pw::internal::SolveKey key;
         std::array<double, 6> sigma;
     };

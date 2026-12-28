@@ -22,17 +22,22 @@
 #include <mpi.h>
 #endif
 
-namespace ATV {
-namespace cpu {
-namespace md {
-namespace {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
+namespace
+{
 
-void read_upper(const Mat3& cell, double h[6]) {
+void read_upper(const Mat3& cell, double h[6])
+{
     const double lower[3] = {cell(1, 0), cell(2, 0), cell(2, 1)};
-    for (double v : lower) {
+    for (double v : lower)
+    {
         if (v != 0.0)
-            throw std::invalid_argument(
-                "NvtSllod: cell lower triangle must be zero");
+            throw std::invalid_argument("NvtSllod: cell lower triangle must be zero");
     }
     h[0] = cell(0, 0);
     h[1] = cell(1, 1);
@@ -42,7 +47,8 @@ void read_upper(const Mat3& cell, double h[6]) {
     h[5] = cell(0, 1);
 }
 
-void write_upper(Box& box, const double h[6]) {
+void write_upper(Box& box, const double h[6])
+{
     Mat3 cell = box.cell();
     cell(0, 0) = h[0];
     cell(1, 1) = h[1];
@@ -58,10 +64,9 @@ void write_upper(Box& box, const double h[6]) {
 
 } // namespace
 
-NvtSllod::NvtSllod(double temperature_K, double tau_fs, double dt_fs,
-                   double rate_per_fs, int direction, int tchain)
-    : T_(temperature_K), tau_(tau_fs), dt_(dt_fs), rate_(rate_per_fs),
-      dir_(direction), tchain_(tchain) {
+NvtSllod::NvtSllod(double temperature_K, double tau_fs, double dt_fs, double rate_per_fs, int direction, int tchain)
+    : T_(temperature_K), tau_(tau_fs), dt_(dt_fs), rate_(rate_per_fs), dir_(direction), tchain_(tchain)
+{
     if (!(T_ > 0.0) || !std::isfinite(T_))
         throw std::invalid_argument("NvtSllod: temperature must be positive");
     if (!(tau_ > 0.0) || !std::isfinite(tau_))
@@ -71,13 +76,13 @@ NvtSllod::NvtSllod(double temperature_K, double tau_fs, double dt_fs,
     if (!std::isfinite(rate_))
         throw std::invalid_argument("NvtSllod: rate must be finite");
     if (dir_ < 0 || dir_ > 5)
-        throw std::invalid_argument(
-            "NvtSllod: direction must be 0..5 (x y z yz xz xy)");
+        throw std::invalid_argument("NvtSllod: direction must be 0..5 (x y z yz xz xy)");
     if (tchain_ < 1)
         throw std::invalid_argument("NvtSllod: tchain must be at least 1");
 }
 
-void NvtSllod::build(const cpu::BuildContext& ctx) {
+void NvtSllod::build(const cpu::BuildContext& ctx)
+{
     internal::require_masses(ctx.frame, 0, "NvtSllod");
     n_dof_ = static_cast<int>(ctx.runtime.md.n_dof_global);
     armed_ = false;
@@ -88,29 +93,29 @@ void NvtSllod::build(const cpu::BuildContext& ctx) {
     eta_dot_.assign(tchain_, 0.0);
     eta_mass_.assign(tchain_, 0.0);
     if (n_dof_ > 0)
-        ATV::md::sllod_chain_masses(
-            eta_mass_.data(), tchain_, static_cast<double>(n_dof_),
-            ctx.runtime.units.boltzmann_constant() * T_, tau_);
+        ATV::md::sllod_chain_masses(eta_mass_.data(), tchain_, static_cast<double>(n_dof_),
+                                    ctx.runtime.units.boltzmann_constant() * T_, tau_);
     ke_current_ = 0;
     ke_valid_ = false;
 }
 
-void NvtSllod::capture_(const cpu::LaunchContext& ctx) {
+void NvtSllod::capture_(const cpu::LaunchContext& ctx)
+{
     read_upper(ctx.frame.box.cell(), flow_.h0);
     for (int i = 0; i < 6; ++i)
         flow_.h[i] = flow_.h0[i];
     flow_.rate = rate_;
     flow_.dt = dt_;
     flow_.dir = dir_;
-    ATV::md::sllod_erate_rates(flow_.h0, rate_, dir_, flow_.h_rate,
-                               flow_.h_ratelo);
+    ATV::md::sllod_erate_rates(flow_.h0, rate_, dir_, flow_.h_rate, flow_.h_ratelo);
     if (!ATV::md::sllod_refresh(flow_))
         throw std::invalid_argument("NvtSllod: box edge must be positive");
     armed_ = true;
 }
 
 // KE of the velocity relative to the streaming profile at the current position.
-double NvtSllod::peculiar_ke_(const cpu::LaunchContext& ctx) const {
+double NvtSllod::peculiar_ke_(const cpu::LaunchContext& ctx) const
+{
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
     const StorageReal* __restrict mass = f.span(kAtom_mass);
@@ -123,10 +128,10 @@ double NvtSllod::peculiar_ke_(const cpu::LaunchContext& ctx) const {
 
     double ke_local = 0;
 #pragma omp parallel for schedule(static) reduction(+ : ke_local)
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         double bx, by, bz;
-        ATV::md::sllod_deform_bias(x[i], y[i], z[i], flow_.h_inv, flow_.h_rate,
-                                   flow_.h_ratelo, bx, by, bz);
+        ATV::md::sllod_deform_bias(x[i], y[i], z[i], flow_.h_inv, flow_.h_rate, flow_.h_ratelo, bx, by, bz);
         const double px = vx[i] - bx;
         const double py = vy[i] - by;
         const double pz = vz[i] - bz;
@@ -136,10 +141,9 @@ double NvtSllod::peculiar_ke_(const cpu::LaunchContext& ctx) const {
 
     double ke = ke_local;
 #ifdef ATV_HAS_MPI
-    if (ctx.runtime.mpi_size > 1 && ctx.runtime.md.dd
-        && ctx.runtime.md.dd->cart_comm != MPI_COMM_NULL) {
-        MPI_Allreduce(&ke_local, &ke, 1, MPI_DOUBLE, MPI_SUM,
-                      ctx.runtime.md.dd->cart_comm);
+    if (ctx.runtime.mpi_size > 1 && ctx.runtime.md.dd && ctx.runtime.md.dd->cart_comm != MPI_COMM_NULL)
+    {
+        MPI_Allreduce(&ke_local, &ke, 1, MPI_DOUBLE, MPI_SUM, ctx.runtime.md.dd->cart_comm);
     }
 #endif
     return ke;
@@ -148,17 +152,18 @@ double NvtSllod::peculiar_ke_(const cpu::LaunchContext& ctx) const {
 // The streaming velocity is removed before the scaling and restored after it.
 // `measure` computes the peculiar kinetic energy; initial_integrate reuses the
 // value the previous half-step left scaled.
-void NvtSllod::thermostat_(const cpu::LaunchContext& ctx, bool measure) {
+void NvtSllod::thermostat_(const cpu::LaunchContext& ctx, bool measure)
+{
     // Shear still accelerates a single atom without a thermostat.
     double scale = 1.0;
-    if (n_dof_ > 0 && eta_mass_[0] > 0.0) {
+    if (n_dof_ > 0 && eta_mass_[0] > 0.0)
+    {
         if (measure || !ke_valid_)
             ke_current_ = peculiar_ke_(ctx);
         ke_valid_ = true;
 
         const double kT = ctx.runtime.units.boltzmann_constant() * T_;
-        scale = ATV::md::sllod_nhc_half(eta_.data(), eta_dot_.data(),
-                                        eta_mass_.data(), tchain_, ke_current_,
+        scale = ATV::md::sllod_nhc_half(eta_.data(), eta_dot_.data(), eta_mass_.data(), tchain_, ke_current_,
                                         n_dof_ * kT, kT, dt_);
     }
 
@@ -171,13 +176,14 @@ void NvtSllod::thermostat_(const cpu::LaunchContext& ctx, bool measure) {
     const StorageReal* __restrict y = f.span(kAtom_y);
     const StorageReal* __restrict z = f.span(kAtom_z);
 #pragma omp parallel for schedule(static)
-    for (int i = 0; i < n; ++i) {
-        ATV::md::sllod_velocity_half(flow_, scale, x[i], y[i], z[i], vx[i],
-                                     vy[i], vz[i]);
+    for (int i = 0; i < n; ++i)
+    {
+        ATV::md::sllod_velocity_half(flow_, scale, x[i], y[i], z[i], vx[i], vy[i], vz[i]);
     }
 }
 
-void NvtSllod::nve_v_(const cpu::LaunchContext& ctx) {
+void NvtSllod::nve_v_(const cpu::LaunchContext& ctx)
+{
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
     const StorageReal* __restrict mass = f.span(kAtom_mass);
@@ -189,7 +195,8 @@ void NvtSllod::nve_v_(const cpu::LaunchContext& ctx) {
     const AccReal* __restrict fz = f.span(kAtom_fz);
     const double dtf = ctx.runtime.units.velocity_impulse(0.5 * dt_);
 #pragma omp parallel for schedule(static)
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const double dtfm = dtf / mass[i];
         vx[i] += dtfm * fx[i];
         vy[i] += dtfm * fy[i];
@@ -199,7 +206,8 @@ void NvtSllod::nve_v_(const cpu::LaunchContext& ctx) {
 
 // Drift under shear. Keep coordinates continuous for the Verlet displacement
 // check until a flip guarantees a rebuild.
-void NvtSllod::nve_x_(const cpu::LaunchContext& ctx) {
+void NvtSllod::nve_x_(const cpu::LaunchContext& ctx)
+{
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
     StorageReal* __restrict x = f.span(kAtom_x);
@@ -211,21 +219,24 @@ void NvtSllod::nve_x_(const cpu::LaunchContext& ctx) {
     const bool shear_flip = dir_ >= 3 && ATV::md::sllod_flip_pending(flow_);
     auto image = f.span(kAtom_image);
 #pragma omp parallel for schedule(static)
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         double px = x[i], py = y[i], pz = z[i];
         double ux = vx[i], uy = vy[i], uz = vz[i];
-        if (shear_flip) {
+        if (shear_flip)
+        {
             // Only crossings outstanding before this drift need a velocity
             // jump. Translate in the old cell, preserving r + dt*v - H*n.
             // pre_exchange remaps new crossings without a second jump.
             double dx = ux, dy = uy, dz = uz;
             int shift[3];
-            ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flow_.h, flow_.h_inv,
-                               flow_.h_rate, shift);
+            ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flow_.h, flow_.h_inv, flow_.h_rate, shift);
             for (int d = 0; d < 3; ++d)
                 image(i, d) += shift[d];
             ATV::md::sllod_drift(flow_, px, py, pz, dx, dy, dz);
-        } else {
+        }
+        else
+        {
             ATV::md::sllod_drift(flow_, px, py, pz, ux, uy, uz);
         }
         x[i] = px;
@@ -239,9 +250,11 @@ void NvtSllod::nve_x_(const cpu::LaunchContext& ctx) {
 
 // A flip (new tilts, image flip, remap) wraps without a velocity jump. The
 // later periodic wrap sees an already wrapped atom on that step.
-void NvtSllod::pre_exchange_(const cpu::LaunchContext& ctx) {
+void NvtSllod::pre_exchange_(const cpu::LaunchContext& ctx)
+{
     const bool flip = ATV::md::sllod_flip_pending(flow_);
-    if (flip) {
+    if (flip)
+    {
         ATV::md::sllod_apply_flip(flow_);
         if (!ATV::md::sllod_refresh(flow_))
             throw std::invalid_argument("NvtSllod: box edge must be positive");
@@ -258,17 +271,15 @@ void NvtSllod::pre_exchange_(const cpu::LaunchContext& ctx) {
     auto image = f.span(kAtom_image);
     const int flips[3] = {flow_.flip[0], flow_.flip[1], flow_.flip[2]};
 #pragma omp parallel for schedule(static)
-    for (int i = 0; i < n; ++i) {
-        int box[3] = {static_cast<int>(image(i, 0)),
-                      static_cast<int>(image(i, 1)),
-                      static_cast<int>(image(i, 2))};
+    for (int i = 0; i < n; ++i)
+    {
+        int box[3] = {static_cast<int>(image(i, 0)), static_cast<int>(image(i, 1)), static_cast<int>(image(i, 2))};
         if (flip)
             ATV::md::sllod_image_flip(box[0], box[1], box[2], flips);
         double px = x[i], py = y[i], pz = z[i];
         double ux = vx[i], uy = vy[i], uz = vz[i];
         int shift[3];
-        ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flow_.h, flow_.h_inv,
-                           flip ? nullptr : flow_.h_rate, shift);
+        ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flow_.h, flow_.h_inv, flip ? nullptr : flow_.h_rate, shift);
         for (int d = 0; d < 3; ++d)
             image(i, d) = static_cast<ImageInt>(box[d] + shift[d]);
         x[i] = px;
@@ -281,14 +292,15 @@ void NvtSllod::pre_exchange_(const cpu::LaunchContext& ctx) {
     flow_.flip[0] = flow_.flip[1] = flow_.flip[2] = 0;
 }
 
-void NvtSllod::end_of_step_(const cpu::LaunchContext& ctx) {
+void NvtSllod::end_of_step_(const cpu::LaunchContext& ctx)
+{
     const long long next = step_ + 1;
-    if (dir_ < 3) {
+    if (dir_ < 3)
+    {
         double h_new[6];
         ATV::md::sllod_box_at(flow_.h0, rate_, dt_, dir_, next, h_new);
         if (!(h_new[dir_] > 0.0))
-            throw std::invalid_argument(
-                "NvtSllod: deformed edge is not positive");
+            throw std::invalid_argument("NvtSllod: deformed edge is not positive");
     }
     const double shift = ATV::md::sllod_advance_box(flow_, next);
     if (!ATV::md::sllod_refresh(flow_))
@@ -299,10 +311,12 @@ void NvtSllod::end_of_step_(const cpu::LaunchContext& ctx) {
     if (ATV::md::sllod_flip_pending(flow_))
         ctx.runtime.md.reneighbor_requested = true;
 
-    if (shift != 0.0) {
+    if (shift != 0.0)
+    {
         auto& f = ctx.frame;
         StorageReal* coord = nullptr;
-        switch (dir_) {
+        switch (dir_)
+        {
         case 0:
             coord = f.span(kAtom_x);
             break;
@@ -321,11 +335,14 @@ void NvtSllod::end_of_step_(const cpu::LaunchContext& ctx) {
     step_ = next;
 }
 
-void NvtSllod::launch(const cpu::LaunchContext& ctx) {
+void NvtSllod::launch(const cpu::LaunchContext& ctx)
+{
     if (!armed_)
         capture_(ctx);
-    if (ctx.at(ATV::md::Phase::initial_integrate)) {
-        if (!kicked_) {
+    if (ctx.at(ATV::md::Phase::initial_integrate))
+    {
+        if (!kicked_)
+        {
             auto& f = ctx.frame;
             const int n = owned_count(ctx);
             StorageReal* vx = f.span(kAtom_vx);
@@ -335,10 +352,10 @@ void NvtSllod::launch(const cpu::LaunchContext& ctx) {
             const StorageReal* y = f.span(kAtom_y);
             const StorageReal* z = f.span(kAtom_z);
 #pragma omp parallel for schedule(static)
-            for (int i = 0; i < n; ++i) {
+            for (int i = 0; i < n; ++i)
+            {
                 double ux = vx[i], uy = vy[i], uz = vz[i];
-                ATV::md::sllod_apply_bias(ux, uy, uz, x[i], y[i], z[i], flow_.h,
-                                          flow_.grad_u, 0.0);
+                ATV::md::sllod_apply_bias(ux, uy, uz, x[i], y[i], z[i], flow_.h, flow_.grad_u, 0.0);
                 vx[i] = ux;
                 vy[i] = uy;
                 vz[i] = uz;
@@ -348,12 +365,18 @@ void NvtSllod::launch(const cpu::LaunchContext& ctx) {
         thermostat_(ctx, /*measure=*/false);
         nve_v_(ctx);
         nve_x_(ctx);
-    } else if (ctx.at(ATV::md::Phase::pre_exchange)) {
+    }
+    else if (ctx.at(ATV::md::Phase::pre_exchange))
+    {
         pre_exchange_(ctx);
-    } else if (ctx.at(ATV::md::Phase::final_integrate)) {
+    }
+    else if (ctx.at(ATV::md::Phase::final_integrate))
+    {
         nve_v_(ctx);
         thermostat_(ctx, /*measure=*/true);
-    } else if (ctx.at(ATV::md::Phase::end_of_step)) {
+    }
+    else if (ctx.at(ATV::md::Phase::end_of_step))
+    {
         end_of_step_(ctx);
     }
 }

@@ -5,35 +5,35 @@
 #include <stdexcept>
 #include <utility>
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 static constexpr int kChargesPerThread = 16;
 
-PbSphere::PbSphere(std::array<double, 3> center, double radius,
-                   double solute_dielectric, double solvent_dielectric,
+PbSphere::PbSphere(std::array<double, 3> center, double radius, double solute_dielectric, double solvent_dielectric,
                    double kappa, int order)
-    : center_(center), radius_(radius), inside_(solute_dielectric),
-      outside_(solvent_dielectric), kappa_(kappa), order_(order) {
+    : center_(center), radius_(radius), inside_(solute_dielectric), outside_(solvent_dielectric), kappa_(kappa),
+      order_(order)
+{
     for (double c : center)
         if (!std::isfinite(c))
             throw std::invalid_argument("PbSphere: supply a finite center");
     for (double v : {radius_, inside_, outside_})
         if (!(v > 0 && std::isfinite(v)))
-            throw std::invalid_argument(
-                "PbSphere: supply finite positive radius and permittivities");
+            throw std::invalid_argument("PbSphere: supply finite positive radius and permittivities");
     if (!(kappa >= 0 && std::isfinite(kappa * radius)) || order < 0)
         throw std::invalid_argument("PbSphere: supply nonnegative order and "
                                     "finite nonnegative kappa times radius");
 }
 
-void PbSphere::build(const BuildContext& ctx) {
+void PbSphere::build(const BuildContext& ctx)
+{
     if (!ctx.frame.has("atoms", kAtom_charge.key))
         throw std::invalid_argument("PbSphere: supply atoms.charge");
     if (ctx.runtime.units.dielectric != 1)
         throw std::invalid_argument("PbSphere: set global dielectric to one");
     scale_ = ctx.runtime.units.coulomb_constant() / inside_ / radius_;
     auto* arena = ctx.runtime.md.chunk_forces;
-    const int threads =
-        arena ? device::team_for(ctx.frame.capacity(), kChargesPerThread) : 1;
+    const int threads = arena ? device::team_for(ctx.frame.capacity(), kChargesPerThread) : 1;
     const size_t side = static_cast<size_t>(order_) + 1;
     if (side > modes_.max_size() / (side + 1) * 2)
         throw std::length_error("PbSphere: order too large");
@@ -49,7 +49,8 @@ void PbSphere::build(const BuildContext& ctx) {
     const long double x = kappa_ * radius_, ei = inside_, eo = outside_;
     long double t = x;
     std::vector<double> b(side);
-    for (int l = 0; l <= order_; ++l) {
+    for (int l = 0; l <= order_; ++l)
+    {
         if (l)
             t = x * (x / (2.L * l - 1 + t));
         b[l] = ((ei - eo) * (l + 1) - eo * t) / (ei * l + eo * (l + 1 + t));
@@ -57,21 +58,22 @@ void PbSphere::build(const BuildContext& ctx) {
     // Pack each fixed-m recurrence contiguously. The conjugate negative
     // orders give the same real contraction, hence the factor two.
     size_t k = 0;
-    for (int m = 0; m <= order_; ++m) {
+    for (int m = 0; m <= order_; ++m)
+    {
         const double mm = double(m) * m;
         // On the diagonal the first factor multiplies x+iy instead of z.
         const double diagonal = m ? std::sqrt((2. * m - 1) / (2. * m)) : 1;
-        for (int l = m; l <= order_; ++l) {
+        for (int l = m; l <= order_; ++l)
+        {
             const double inv = l == m ? 0 : 1 / std::sqrt(double(l) * l - mm);
-            modes_[k++] = {
-                l == m ? diagonal : (2. * l - 1) * inv,
-                l == m ? 0 : std::sqrt(double(l - 1) * (l - 1) - mm) * inv,
-                (m ? 2 : 1) * b[l]};
+            modes_[k++] = {l == m ? diagonal : (2. * l - 1) * inv,
+                           l == m ? 0 : std::sqrt(double(l - 1) * (l - 1) - mm) * inv, (m ? 2 : 1) * b[l]};
         }
     }
 }
 
-void PbSphere::launch(const LaunchContext& ctx) {
+void PbSphere::launch(const LaunchContext& ctx)
+{
     const cpu::internal::OpenPositions open(ctx.frame);
     auto& f = ctx.frame;
     const int n = f.nlocal();
@@ -79,12 +81,12 @@ void PbSphere::launch(const LaunchContext& ctx) {
     const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
     // Normalizing first can round a boundary point into the interior.
     const long double radius = radius_;
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const long double dx = static_cast<long double>(x[i]) - center_[0];
         const long double dy = static_cast<long double>(y[i]) - center_[1];
         const long double dz = static_cast<long double>(z[i]) - center_[2];
-        if (!std::isfinite(q[i])
-            || !(dx * dx + dy * dy + dz * dz < radius * radius))
+        if (!std::isfinite(q[i]) || !(dx * dx + dy * dy + dz * dz < radius * radius))
             throw std::invalid_argument("PbSphere: supply finite charges and "
                                         "positions strictly inside the sphere");
     }
@@ -93,8 +95,7 @@ void PbSphere::launch(const LaunchContext& ctx) {
     const int team = pass.team(n, kChargesPerThread);
     const size_t count = modes_.size();
     if (moments_.size() / count < static_cast<size_t>(team))
-        throw std::runtime_error(
-            "PbSphere: rebuild after increasing thread count");
+        throw std::runtime_error("PbSphere: rebuild after increasing thread count");
     pass.open(team, team, n);
 #pragma omp parallel num_threads(team) if (team > 1)
     {
@@ -110,8 +111,7 @@ void PbSphere::launch(const LaunchContext& ctx) {
         // Normalized regular solid harmonics. Carry the three Cartesian
         // derivatives only when contracting the finished moments.
         auto sweep = [&]<bool gradient>(int i) {
-            const std::array u{(x[i] - center_[0]) / radius_,
-                               (y[i] - center_[1]) / radius_,
+            const std::array u{(x[i] - center_[0]) / radius_, (y[i] - center_[1]) / radius_,
                                (z[i] - center_[2]) / radius_};
             const Complex xy(u[0], u[1]);
             const double r2 = std::norm(xy) + u[2] * u[2];
@@ -120,38 +120,44 @@ void PbSphere::launch(const LaunchContext& ctx) {
             Harmonic diagonal{};
             diagonal[0] = 1;
             size_t k = 0;
-            for (int m = 0; m <= order_; ++m) {
-                if (m) {
+            for (int m = 0; m <= order_; ++m)
+            {
+                if (m)
+                {
                     const double s = modes_[k].linear;
                     const Complex prev = diagonal[0];
                     for (auto& h : diagonal)
                         h *= s * xy;
-                    if constexpr (gradient) {
+                    if constexpr (gradient)
+                    {
                         diagonal[1] += s * prev;
                         diagonal[2] += Complex(0, s) * prev;
                     }
                 }
                 Harmonic older{}, last = diagonal;
-                for (int l = m; l <= order_; ++l, ++k) {
-                    if (l > m) {
+                for (int l = m; l <= order_; ++l, ++k)
+                {
+                    if (l > m)
+                    {
                         const auto& mode = modes_[k];
                         Harmonic next;
                         for (size_t d = 0; d < next.size(); ++d)
-                            next[d] = mode.linear * u[2] * last[d]
-                                      - mode.radial * r2 * older[d];
-                        if constexpr (gradient) {
+                            next[d] = mode.linear * u[2] * last[d] - mode.radial * r2 * older[d];
+                        if constexpr (gradient)
+                        {
                             for (int d = 0; d < 3; ++d)
-                                next[d + 1] -=
-                                    2 * mode.radial * u[d] * older[0];
+                                next[d + 1] -= 2 * mode.radial * u[d] * older[0];
                             next[3] += mode.linear * last[0];
                         }
                         older = last;
                         last = next;
                     }
-                    if constexpr (gradient) {
+                    if constexpr (gradient)
+                    {
                         for (int d = 0; d < 3; ++d)
                             force[d] += std::real(moments_[k] * last[d + 1]);
-                    } else
+                    }
+                    else
                         local[k] += double(q[i]) * last[0];
                 }
             }
@@ -163,7 +169,8 @@ void PbSphere::launch(const LaunchContext& ctx) {
         for (int i = 0; i < n; ++i)
             sweep.template operator()<false>(i);
 #pragma omp for schedule(static)
-        for (size_t k = 0; k < count; ++k) {
+        for (size_t k = 0; k < count; ++k)
+        {
             Complex sum = moments_[k];
             for (int t = 1; t < workers; ++t)
                 sum += moments_[t * count + k];
@@ -171,19 +178,21 @@ void PbSphere::launch(const LaunchContext& ctx) {
             moments_[k] = modes_[k].weight * std::conj(sum);
         }
         md::Voigt6 virial;
-        if (ctx.forces_requested || ctx.stress_requested) {
+        if (ctx.forces_requested || ctx.stress_requested)
+        {
             const auto rows = pass.rows(tid);
 #pragma omp for schedule(static)
-            for (int i = 0; i < n; ++i) {
+            for (int i = 0; i < n; ++i)
+            {
                 auto [fx, fy, fz] = sweep.template operator()<true>(i);
-                if (ctx.forces_requested) {
+                if (ctx.forces_requested)
+                {
                     rows.fx[i] += fx;
                     rows.fy[i] += fy;
                     rows.fz[i] += fz;
                 }
                 if (ctx.stress_requested)
-                    virial.add_pair(x[i] - center_[0], y[i] - center_[1],
-                                    z[i] - center_[2], fx, fy, fz);
+                    virial.add_pair(x[i] - center_[0], y[i] - center_[1], z[i] - center_[2], fx, fy, fz);
             }
         }
         pass.store(tid, partial, virial);

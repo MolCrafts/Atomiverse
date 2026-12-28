@@ -24,42 +24,47 @@
 #include "atomiverse/cpu/scf/nuclear_hessian.h"
 #include "atomiverse/cpu/scf/post_hf.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace
+{
 
-void refuse_x2c_hessian(bool x2c) {
+void refuse_x2c_hessian(bool x2c)
+{
     if (!x2c)
         return;
-    throw std::runtime_error(
-        "Hessian::run: the analytic CPHF Hessian is not implemented for "
-        "x2c=true (second derivatives of the one-electron X2C Hamiltonian). "
-        "This path still differentiates T+V.");
+    throw std::runtime_error("Hessian::run: the analytic CPHF Hessian is not implemented for "
+                             "x2c=true (second derivatives of the one-electron X2C Hamiltonian). "
+                             "This path still differentiates T+V.");
 }
 
 } // namespace
 
 template <typename Method>
-Hessian<Method>::Hessian(Method& mf) : mf_(&mf) {}
+Hessian<Method>::Hessian(Method& mf) : mf_(&mf)
+{
+}
 
 template <typename Method>
-Polarizability<Method>::Polarizability(Method& mf) : mf_(&mf) {}
+Polarizability<Method>::Polarizability(Method& mf) : mf_(&mf)
+{
+}
 
 template <typename Method>
-vib::HessianResult Hessian<Method>::run(Frame& frame,
-                                        const SCFInitialGuess* guess) {
+vib::HessianResult Hessian<Method>::run(Frame& frame, const SCFInitialGuess* guess)
+{
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return run(native, guess);
-        });
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return run(native, guess); });
     Method& mf = *mf_;
     refuse_x2c_hessian(mf.x2c);
     if (mf.ri != RI::None)
-        throw std::runtime_error(
-            "Hessian::run: the analytic Hessian is not wired for density "
-            "fitting (RI) — derivative three-center integrals are a "
-            "follow-up chain link; use ri = RI::None (no silent fallback)");
+        throw std::runtime_error("Hessian::run: the analytic Hessian is not wired for density "
+                                 "fitting (RI) — derivative three-center integrals are a "
+                                 "follow-up chain link; use ri = RI::None (no silent fallback)");
 
     // Fresh SCF at this geometry (writes the eV energy to frame.meta).
     mf.calc_energy(frame, guess);
@@ -67,13 +72,11 @@ vib::HessianResult Hessian<Method>::run(Frame& frame,
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
     // Shared guard: non-convergence, spherical-harmonic pack, ECP pack.
-    check_hessian_preconditions("Hessian::run", mf.converged(),
-                                mf.stop_reason(), pack);
+    check_hessian_preconditions("Hessian::run", mf.converged(), mf.stop_reason(), pack);
 
     // Dense working-dimension ERI (stability() precedent): reuse the
     // materialized tensor when the run kept one, else rebuild.
-    const xt::xtensor<double, 4> eri =
-        (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
+    const xt::xtensor<double, 4> eri = (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
 
     // The shared link-08 kernel — throws std::invalid_argument when
     // n_virt = 0 (no occ→virt response exists, e.g. He/STO-3G).
@@ -104,16 +107,15 @@ vib::HessianResult Hessian<Method>::run(Frame& frame,
     xt::xtensor<double, 2> apt = xt::zeros<double>({3 * natm, 3});
     {
         const int n = pack.n_basis;
-        const double origin[3] = {0.0, 0.0,
-                                  0.0}; // origin-free for neutral dμ/dR
+        const double origin[3] = {0.0, 0.0, 0.0}; // origin-free for neutral dμ/dR
         const MultipoleIntegrals mp0{pack.shells.data(), n, origin};
         const double h = 1e-4; // Bohr
-        for (int A = 0; A < natm; ++A) {
+        for (int A = 0; A < natm; ++A)
+        {
             const double* ap = pack.atoms[A].pos;
-            const auto on_A = [&](const double* c) {
-                return c[0] == ap[0] && c[1] == ap[1] && c[2] == ap[2];
-            };
-            for (int j = 0; j < 3; ++j) {
+            const auto on_A = [&](const double* c) { return c[0] == ap[0] && c[1] == ap[1] && c[2] == ap[2]; };
+            for (int j = 0; j < 3; ++j)
+            {
                 const int x = 3 * A + j;
                 const RealMatrix dP = cphf.density_response(x);
                 std::vector<native::Shell> shp = pack.shells;
@@ -126,19 +128,16 @@ vib::HessianResult Hessian<Method>::run(Frame& frame,
                         s.center[j] -= h;
                 const MultipoleIntegrals mpp{shp.data(), n, origin};
                 const MultipoleIntegrals mpm{shm.data(), n, origin};
-                for (int a = 0; a < 3; ++a) {
-                    const xt::xtensor<double, 2> dr =
-                        (mpp.dipole(a) - mpm.dipole(a)) / (2.0 * h);
-                    apt(x, a) = -xt::sum(dP * mp0.dipole(a))()
-                                - xt::sum(P * dr)()
-                                + (a == j ? pack.atoms[A].Z : 0.0);
+                for (int a = 0; a < 3; ++a)
+                {
+                    const xt::xtensor<double, 2> dr = (mpp.dipole(a) - mpm.dipole(a)) / (2.0 * h);
+                    apt(x, a) = -xt::sum(dP * mp0.dipole(a))() - xt::sum(P * dr)() + (a == j ? pack.atoms[A].Z : 0.0);
                 }
             }
         }
     }
 
-    const double to_ev_ang2 =
-        units::kHartreeInEv / (units::kBohrInAngstrom * units::kBohrInAngstrom);
+    const double to_ev_ang2 = units::kHartreeInEv / (units::kBohrInAngstrom * units::kBohrInAngstrom);
     vib::HessianResult out;
     out.n_atoms = natm;
     out.hessian = H_ha * to_ev_ang2;
@@ -147,7 +146,8 @@ vib::HessianResult Hessian<Method>::run(Frame& frame,
 }
 
 template <typename Method>
-xt::xtensor<double, 2> Polarizability<Method>::run() const {
+xt::xtensor<double, 2> Polarizability<Method>::run() const
+{
     const Method& mf = *mf_;
     if (!mf.has_result())
         throw std::runtime_error("Polarizability::run: no SCF result — call "
@@ -155,8 +155,7 @@ xt::xtensor<double, 2> Polarizability<Method>::run() const {
 
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
-    const xt::xtensor<double, 4> eri =
-        (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
+    const xt::xtensor<double, 4> eri = (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
 
     // Link-08 singlet (A+B) — throws std::invalid_argument when n_virt = 0.
     const internal::OrbitalHessian oh{det, eri};
@@ -188,7 +187,8 @@ xt::xtensor<double, 2> Polarizability<Method>::run() const {
     // only after response; keep the convention for charged systems).
     double origin[3] = {0.0, 0.0, 0.0};
     double zsum = 0.0;
-    for (const auto& A : pack.atoms) {
+    for (const auto& A : pack.atoms)
+    {
         const double z = static_cast<double>(A.Z);
         zsum += z;
         origin[0] += z * A.pos[0];
@@ -196,29 +196,26 @@ xt::xtensor<double, 2> Polarizability<Method>::run() const {
         origin[2] += z * A.pos[2];
     }
     if (zsum == 0.0)
-        throw std::invalid_argument(
-            "Polarizability::run: total nuclear charge is zero — center of "
-            "nuclear charge is undefined");
+        throw std::invalid_argument("Polarizability::run: total nuclear charge is zero — center of "
+                                    "nuclear charge is undefined");
     origin[0] /= zsum;
     origin[1] /= zsum;
     origin[2] /= zsum;
 
-    const MultipoleIntegrals mi{pack.shells.data(),
-                                static_cast<int>(pack.shells.size()), origin};
+    const MultipoleIntegrals mi{pack.shells.data(), static_cast<int>(pack.shells.size()), origin};
     const int nov = nv * no;
     // B^a_ai = ⟨a|r_a|i⟩ = (C_vᵀ r_a C_o)_ai  [Bohr]; matches ExternalField
     // ∂h/∂F_a (electron charge −1 a.u. → h += F · r).
     xt::xtensor<double, 2> B = xt::zeros<double>({3, nov});
-    for (int axis = 0; axis < 3; ++axis) {
+    for (int axis = 0; axis < 3; ++axis)
+    {
         xt::xtensor<double, 2> D = mi.dipole(axis);
-        if (pack.spherical()) {
+        if (pack.spherical())
+        {
             const auto& c2s = pack.c2s;
-            D = xt::linalg::dot(
-                xt::transpose(c2s),
-                xt::xtensor<double, 2>(xt::linalg::dot(D, c2s)));
+            D = xt::linalg::dot(xt::transpose(c2s), xt::xtensor<double, 2>(xt::linalg::dot(D, c2s)));
         }
-        const RealMatrix r_vo =
-            xt::linalg::dot(xt::transpose(Cv), xt::linalg::dot(D, Co));
+        const RealMatrix r_vo = xt::linalg::dot(xt::transpose(Cv), xt::linalg::dot(D, Co));
         for (int a = 0; a < nv; ++a)
             for (int i = 0; i < no; ++i)
                 B(axis, a * no + i) = r_vo(a, i);
@@ -233,8 +230,7 @@ xt::xtensor<double, 2> Polarizability<Method>::run() const {
             rhs(p, b) = -B(b, p);
     const auto checked_norm = [](const RealMatrix& m) {
         if (!xt::all(xt::isfinite(m)))
-            throw std::runtime_error(
-                "Polarizability::run: nonfinite CPHF matrix");
+            throw std::runtime_error("Polarizability::run: nonfinite CPHF matrix");
         return xt::linalg::norm(m, xt::linalg::normorder::inf);
     };
     const double h_norm = checked_norm(Aplus);
@@ -244,13 +240,13 @@ xt::xtensor<double, 2> Polarizability<Method>::run() const {
     const RealMatrix residual = xt::linalg::dot(Aplus, U) - rhs;
     // Cross multiplication also requires an exact zero residual at zero scale.
     if (!std::isfinite(scale) || checked_norm(residual) > 1e-11 * scale)
-        throw std::runtime_error(
-            "Polarizability::run: excessive CPHF residual");
+        throw std::runtime_error("Polarizability::run: excessive CPHF residual");
 
     // α_ab = −4 Σ_ai U^b_ai ⟨a|r_a|i⟩  [a.u.].
     xt::xtensor<double, 2> alpha = xt::zeros<double>({3, 3});
     for (int a = 0; a < 3; ++a)
-        for (int b = 0; b < 3; ++b) {
+        for (int b = 0; b < 3; ++b)
+        {
             double acc = 0.0;
             for (int p = 0; p < nov; ++p)
                 acc += U(p, b) * B(a, p);
@@ -260,10 +256,10 @@ xt::xtensor<double, 2> Polarizability<Method>::run() const {
         throw std::runtime_error("Polarizability::run: nonfinite response");
     // Check reciprocity on the raw tensor before removing roundoff.
     for (int a = 0; a < 3; ++a)
-        for (int b = 0; b < a; ++b) {
+        for (int b = 0; b < a; ++b)
+        {
             if (std::abs(alpha(a, b) - alpha(b, a)) > 1e-10)
-                throw std::runtime_error(
-                    "Polarizability::run: asymmetric response");
+                throw std::runtime_error("Polarizability::run: asymmetric response");
             const double s = 0.5 * alpha(a, b) + 0.5 * alpha(b, a);
             alpha(a, b) = s;
             alpha(b, a) = s;
@@ -271,7 +267,8 @@ xt::xtensor<double, 2> Polarizability<Method>::run() const {
     return alpha;
 }
 
-namespace {
+namespace
+{
 /// Numerical-zero guard on the stability eigenvalues [Hartree].
 constexpr double kStabilityZeroTol = 1e-8;
 /// Rotation amplitude [rad] of the leading external-instability component.
@@ -279,37 +276,40 @@ constexpr double kRotationTheta = 0.3490658503988659;
 } // namespace
 
 template <typename Method>
-Stability<Method>::Stability(const Method& mf) : mf_(&mf) {}
+Stability<Method>::Stability(const Method& mf) : mf_(&mf)
+{
+}
 
 template <typename Method>
-StabilityResult Stability<Method>::run() const {
+StabilityResult Stability<Method>::run() const
+{
     const Method& mf = *mf_;
     if (!mf.has_result())
-        throw std::runtime_error(
-            "Stability::run: no SCF result — call calc_energy(frame) first");
+        throw std::runtime_error("Stability::run: no SCF result — call calc_energy(frame) first");
 
     const SlaterDeterminant& det = mf.determinant();
     const auto pack = mf.integral_view_();
     const auto no_ref = det.n_electrons(SlaterDeterminant::Spin::alpha);
-    const auto nv_ref =
-        det.occupations(SlaterDeterminant::Spin::alpha).size() - no_ref;
+    const auto nv_ref = det.occupations(SlaterDeterminant::Spin::alpha).size() - no_ref;
     StabilityResult out;
     internal::StabilityAnalysis::Root triplet;
     const auto solve = [&](const auto& analysis) {
-        out.internal_eigenvalue =
-            analysis.lowest_pair(internal::Channel::singlet).value;
+        out.internal_eigenvalue = analysis.lowest_pair(internal::Channel::singlet).value;
         triplet = analysis.lowest_pair(internal::Channel::triplet);
     };
-    if (no_ref * nv_ref
-        > internal::StabilityAnalysis::default_dense_threshold) {
+    if (no_ref * nv_ref > internal::StabilityAnalysis::default_dense_threshold)
+    {
         internal::ExactJK local;
         const auto* jk = mf.post_hf_coulomb_cache_();
-        if (!jk) {
+        if (!jk)
+        {
             local.prepare(pack, mf.max_memory_mb);
             jk = &local;
         }
         solve(internal::StabilityResponse(det, *jk));
-    } else {
+    }
+    else
+    {
         xt::xtensor<double, 4> working;
         if (pack.ERI.size() == 0)
             working = pack.eri_working();
@@ -340,20 +340,19 @@ StabilityResult Stability<Method>::run() const {
         x_max = std::max(x_max, std::abs(mode(k)));
     const double scale = kRotationTheta / x_max;
 
-    RealMatrix K = xt::zeros<double>(
-        {static_cast<std::size_t>(n_mo), static_cast<std::size_t>(n_mo)});
+    RealMatrix K = xt::zeros<double>({static_cast<std::size_t>(n_mo), static_cast<std::size_t>(n_mo)});
     for (int a = 0; a < nv; ++a)
-        for (int i = 0; i < no; ++i) {
+        for (int i = 0; i < no; ++i)
+        {
             const double k_ai = scale * mode(a * no + i);
-            K(virt[static_cast<std::size_t>(a)],
-              occ[static_cast<std::size_t>(i)]) = k_ai;
-            K(occ[static_cast<std::size_t>(i)],
-              virt[static_cast<std::size_t>(a)]) = -k_ai;
+            K(virt[static_cast<std::size_t>(a)], occ[static_cast<std::size_t>(i)]) = k_ai;
+            K(occ[static_cast<std::size_t>(i)], virt[static_cast<std::size_t>(a)]) = -k_ai;
         }
 
     RealMatrix U = xt::eye<double>(static_cast<std::size_t>(n_mo));
     RealMatrix term = U;
-    for (int k = 1; k <= 40; ++k) {
+    for (int k = 1; k <= 40; ++k)
+    {
         term = xt::linalg::dot(term, K) / static_cast<double>(k);
         U = U + term;
         double t_max = 0.0;
@@ -368,30 +367,25 @@ StabilityResult Stability<Method>::run() const {
 }
 
 template <>
-vib::HessianResult Hessian<UHF>::run(Frame& frame,
-                                     const SCFInitialGuess* guess) {
+vib::HessianResult Hessian<UHF>::run(Frame& frame, const SCFInitialGuess* guess)
+{
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return run(native, guess);
-        });
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return run(native, guess); });
     UHF& mf = *mf_;
     refuse_x2c_hessian(mf.x2c);
     if (mf.ri != RI::None)
-        throw std::runtime_error(
-            "Hessian::run: the analytic Hessian is not wired for density "
-            "fitting (RI) — derivative three-center integrals are a "
-            "follow-up chain link; use ri = RI::None (no silent fallback)");
+        throw std::runtime_error("Hessian::run: the analytic Hessian is not wired for density "
+                                 "fitting (RI) — derivative three-center integrals are a "
+                                 "follow-up chain link; use ri = RI::None (no silent fallback)");
 
     // Fresh UHF, then UCPHF.
     mf.calc_energy(frame, guess);
 
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
-    check_hessian_preconditions("Hessian::run", mf.converged(),
-                                mf.stop_reason(), pack);
+    check_hessian_preconditions("Hessian::run", mf.converged(), mf.stop_reason(), pack);
 
-    const xt::xtensor<double, 4> eri =
-        (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
+    const xt::xtensor<double, 4> eri = (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
 
     using Spin = SlaterDeterminant::Spin;
     const RealMatrix Pa = det.density(Spin::alpha);
@@ -407,25 +401,26 @@ vib::HessianResult Hessian<UHF>::run(Frame& frame,
     const xt::xtensor<double, 2> H_ha = cphf.hessian();
 
     const int natm = static_cast<int>(frame.nlocal());
-    const double to_ev_ang2 =
-        units::kHartreeInEv / (units::kBohrInAngstrom * units::kBohrInAngstrom);
+    const double to_ev_ang2 = units::kHartreeInEv / (units::kBohrInAngstrom * units::kBohrInAngstrom);
     vib::HessianResult out;
     out.n_atoms = natm;
     out.hessian = H_ha * to_ev_ang2;
     return out;
 }
 
-namespace {
+namespace
+{
 
-void require_exact_eri(RI ri) {
+void require_exact_eri(RI ri)
+{
     if (ri != RI::None)
-        throw std::runtime_error(
-            "Hessian::run: the analytic Hessian is not wired for density "
-            "fitting (RI) — use ri = RI::None (no silent fallback)");
+        throw std::runtime_error("Hessian::run: the analytic Hessian is not wired for density "
+                                 "fitting (RI) — use ri = RI::None (no silent fallback)");
 }
 
 template <typename Method>
-void copy_scf_controls(const Method& src, Method& dst) {
+void copy_scf_controls(const Method& src, Method& dst)
+{
     dst.ecp = src.ecp;
     dst.tol = src.tol;
     dst.max_iter = src.max_iter;
@@ -439,7 +434,8 @@ void copy_scf_controls(const Method& src, Method& dst) {
 
 // Each MP2 displacement starts with a fresh RHF. Copy solver controls only.
 // Hessian::run rejects extensions that change the reference Hamiltonian.
-void copy_displaced_rhf_controls(const RHF& src, RHF& dst, int threads) {
+void copy_displaced_rhf_controls(const RHF& src, RHF& dst, int threads)
+{
     copy_scf_controls(src, dst);
     dst.conv_tol_grad = src.conv_tol_grad;
     dst.use_diis = src.use_diis;
@@ -457,7 +453,8 @@ void copy_displaced_rhf_controls(const RHF& src, RHF& dst, int threads) {
 }
 
 template <typename Method>
-void copy_grid_controls(const Method& src, Method& dst) {
+void copy_grid_controls(const Method& src, Method& dst)
+{
     dst.grid_level = src.grid_level;
     dst.n_radial = src.n_radial;
     dst.n_angular = src.n_angular;
@@ -465,30 +462,26 @@ void copy_grid_controls(const Method& src, Method& dst) {
 }
 
 template <typename Method>
-GradientResult forces_or_throw(Method& method, Frame& frame,
-                               const SCFInitialGuess* guess) {
+GradientResult forces_or_throw(Method& method, Frame& frame, const SCFInitialGuess* guess)
+{
     const GradientResult g = method.calc_forces(frame, guess);
     if (!method.converged())
-        throw std::runtime_error(
-            "Hessian::run: SCF failed on a displaced geometry");
+        throw std::runtime_error("Hessian::run: SCF failed on a displaced geometry");
     return g;
 }
 
 template <typename Method, typename Prepare, typename ForcesAt>
-vib::HessianResult finite_difference_hessian(Method& mf, Frame& frame,
-                                             const SCFInitialGuess* guess,
-                                             Prepare prepare,
-                                             ForcesAt forces_at) {
+vib::HessianResult finite_difference_hessian(Method& mf, Frame& frame, const SCFInitialGuess* guess, Prepare prepare,
+                                             ForcesAt forces_at)
+{
     require_exact_eri(mf.ri);
     mf.calc_energy(frame, guess);
     if (!mf.converged())
-        throw std::runtime_error(
-            "Hessian::calc_energy: SCF did not converge — no reference "
-            "wavefunction to differentiate ("
-            + mf.stop_reason() + ")");
+        throw std::runtime_error("Hessian::calc_energy: SCF did not converge — no reference "
+                                 "wavefunction to differentiate (" +
+                                 mf.stop_reason() + ")");
     prepare();
-    vib::HessianResult out =
-        central_difference_nuclear_hessian(frame, forces_at);
+    vib::HessianResult out = central_difference_nuclear_hessian(frame, forces_at);
     mf.calc_energy(frame, guess);
     return out;
 }
@@ -496,12 +489,10 @@ vib::HessianResult finite_difference_hessian(Method& mf, Frame& frame,
 } // namespace
 
 template <>
-vib::HessianResult Hessian<RKS>::run(Frame& frame,
-                                     const SCFInitialGuess* guess) {
+vib::HessianResult Hessian<RKS>::run(Frame& frame, const SCFInitialGuess* guess)
+{
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return run(native, guess);
-        });
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return run(native, guess); });
     RKS& mf = *mf_;
     // FD of analytic RKS forces. Full CPKS is not this path.
     return finite_difference_hessian(
@@ -515,12 +506,10 @@ vib::HessianResult Hessian<RKS>::run(Frame& frame,
 }
 
 template <>
-vib::HessianResult Hessian<ROHF>::run(Frame& frame,
-                                      const SCFInitialGuess* guess) {
+vib::HessianResult Hessian<ROHF>::run(Frame& frame, const SCFInitialGuess* guess)
+{
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return run(native, guess);
-        });
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return run(native, guess); });
     ROHF& mf = *mf_;
     // Differentiate analytic forces.
     return finite_difference_hessian(
@@ -533,12 +522,10 @@ vib::HessianResult Hessian<ROHF>::run(Frame& frame,
 }
 
 template <>
-vib::HessianResult Hessian<UKS>::run(Frame& frame,
-                                     const SCFInitialGuess* guess) {
+vib::HessianResult Hessian<UKS>::run(Frame& frame, const SCFInitialGuess* guess)
+{
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return run(native, guess);
-        });
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return run(native, guess); });
     UKS& mf = *mf_;
     SCFInitialGuess ref_guess;
     return finite_difference_hessian(
@@ -551,8 +538,7 @@ vib::HessianResult Hessian<UKS>::run(Frame& frame,
             ref_guess.has_beta = true;
         },
         [&](Frame& f) -> GradientResult {
-            UKS s(mf.basis, mf.n_alpha, mf.n_beta, mf.xc_functional(),
-                  mf.charge);
+            UKS s(mf.basis, mf.n_alpha, mf.n_beta, mf.xc_functional(), mf.charge);
             copy_scf_controls(mf, s);
             copy_grid_controls(mf, s);
             return forces_or_throw(s, f, &ref_guess);
@@ -560,27 +546,20 @@ vib::HessianResult Hessian<UKS>::run(Frame& frame,
 }
 
 template <>
-vib::HessianResult Hessian<MP2<RHF>>::run(Frame& frame,
-                                          const SCFInitialGuess* guess) {
+vib::HessianResult Hessian<MP2<RHF>>::run(Frame& frame, const SCFInitialGuess* guess)
+{
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return run(native, guess);
-        });
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return run(native, guess); });
     const auto& ref = *mf_->mf_;
     if (ref.solvent_eps_ > 0.0)
-        throw std::invalid_argument(
-            "MP2 Hessian does not support continuum solvation");
-    if (mf_->frozen != 0 || mf_->os_scale != 1 || mf_->ss_scale != 1
-        || ref.ri != RI::None || ref.coulomb != Coulomb::Direct
-        || angular_convention(ref.basis)
-               != basis_data::AngularConvention::Cartesian
-        || ref.periodic || ref.x2c || ref.d4 || !ref.ecp.empty()
-        || !ref.ghost_atoms.empty() || !ref.point_charges.empty()
-        || ref.external_field != std::array<double, 3>{}
-        || ref.mom != MomStyle::Off || ref.is_cpmd() || ref.is_xl_bomd())
-        throw std::invalid_argument(
-            "MP2 Hessian requires molecular Cartesian RHF, frozen=0, unscaled "
-            "all-electron MP2 and no reference extensions");
+        throw std::invalid_argument("MP2 Hessian does not support continuum solvation");
+    if (mf_->frozen != 0 || mf_->os_scale != 1 || mf_->ss_scale != 1 || ref.ri != RI::None ||
+        ref.coulomb != Coulomb::Direct || angular_convention(ref.basis) != basis_data::AngularConvention::Cartesian ||
+        ref.periodic || ref.x2c || ref.d4 || !ref.ecp.empty() || !ref.ghost_atoms.empty() ||
+        !ref.point_charges.empty() || ref.external_field != std::array<double, 3>{} || ref.mom != MomStyle::Off ||
+        ref.is_cpmd() || ref.is_xl_bomd())
+        throw std::invalid_argument("MP2 Hessian requires molecular Cartesian RHF, frozen=0, unscaled "
+                                    "all-electron MP2 and no reference extensions");
 
     mf_->calc_energy(frame, guess);
     return central_difference_nuclear_hessian(frame, [&](Frame& displaced) {

@@ -31,13 +31,17 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief GPW direct RPA correlation energy (RKS Γ/multi-k, or URPA@UKS
 ///        Γ/multi-k).
-struct RpaResult {
+struct RpaResult
+{
     /// @brief dRPA correlation energy \(E_c\) [Hartree] (typically < 0).
     double e_corr = 0.0;
     /// @brief Converged GPW SCF total energy [Hartree].

@@ -10,28 +10,34 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 
-namespace ATV {
-namespace cpu {
-namespace multiscale {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace multiscale
+{
+namespace internal
+{
 
-ClassicalNonbonded::ClassicalNonbonded(std::vector<LJTypeCoeff> lj,
-                                       double cutoff, bool with_coulomb)
-    : cutoff_(cutoff), cutoff2_(cutoff * cutoff), with_coulomb_(with_coulomb) {
+ClassicalNonbonded::ClassicalNonbonded(std::vector<LJTypeCoeff> lj, double cutoff, bool with_coulomb)
+    : cutoff_(cutoff), cutoff2_(cutoff * cutoff), with_coulomb_(with_coulomb)
+{
     if (!(cutoff > 0.0))
         throw std::invalid_argument("ClassicalNonbonded: cutoff must be > 0");
 
     std::unordered_map<int, PairParam> diag;
-    for (const auto& c : lj) {
+    for (const auto& c : lj)
+    {
         if (!(c.epsilon >= 0.0) || !(c.sigma > 0.0))
-            throw std::invalid_argument(
-                "ClassicalNonbonded: invalid LJ coefficients");
+            throw std::invalid_argument("ClassicalNonbonded: invalid LJ coefficients");
         table_[key_(c.type_i, c.type_j)] = {c.epsilon, c.sigma};
         if (c.type_i == c.type_j)
             diag[c.type_i] = {c.epsilon, c.sigma};
     }
-    for (auto it = diag.begin(); it != diag.end(); ++it) {
-        for (auto jt = std::next(it); jt != diag.end(); ++jt) {
+    for (auto it = diag.begin(); it != diag.end(); ++it)
+    {
+        for (auto jt = std::next(it); jt != diag.end(); ++jt)
+        {
             const auto k = key_(it->first, jt->first);
             if (table_.count(k))
                 continue;
@@ -43,19 +49,18 @@ ClassicalNonbonded::ClassicalNonbonded(std::vector<LJTypeCoeff> lj,
     }
 }
 
-ClassicalNonbonded::PairParam ClassicalNonbonded::lookup_(int ti,
-                                                          int tj) const {
+ClassicalNonbonded::PairParam ClassicalNonbonded::lookup_(int ti, int tj) const
+{
     auto it = table_.find(key_(ti, tj));
     if (it != table_.end())
         return it->second;
-    throw std::invalid_argument(
-        "ClassicalNonbonded: missing LJ pair coefficient (supply diagonals or "
-        "an explicit pair)");
+    throw std::invalid_argument("ClassicalNonbonded: missing LJ pair coefficient (supply diagonals or "
+                                "an explicit pair)");
 }
 
-double ClassicalNonbonded::launch(Frame& frame, const std::vector<int>& rows,
-                                  bool forces_requested, double qqrd2e,
-                                  double force_sign) const {
+double ClassicalNonbonded::launch(Frame& frame, const std::vector<int>& rows, bool forces_requested, double qqrd2e,
+                                  double force_sign) const
+{
     const int n = static_cast<int>(frame.nlocal());
     if (n == 0)
         return 0.0;
@@ -72,18 +77,21 @@ double ClassicalNonbonded::launch(Frame& frame, const std::vector<int>& rows,
     AccReal* fx = nullptr;
     AccReal* fy = nullptr;
     AccReal* fz = nullptr;
-    if (forces_requested) {
+    if (forces_requested)
+    {
         fx = frame.span(kAtom_fx);
         fy = frame.span(kAtom_fy);
         fz = frame.span(kAtom_fz);
     }
 
     double e = 0.0;
-    for (int a = 0; a < m; ++a) {
+    for (int a = 0; a < m; ++a)
+    {
         const int i = rows.empty() ? a : rows[a];
         const int ti = type[i];
         const double qi = with_coulomb_ ? charge[i] : 0.0;
-        for (int b = a + 1; b < m; ++b) {
+        for (int b = a + 1; b < m; ++b)
+        {
             const int j = rows.empty() ? b : rows[b];
             const int tj = type[j];
             double dx = x[j] - x[i];
@@ -99,12 +107,12 @@ double ClassicalNonbonded::launch(Frame& frame, const std::vector<int>& rows,
             if (p.eps == 0.0 && !coulomb)
                 continue;
             if (r2 == 0.0)
-                throw std::invalid_argument(
-                    "ClassicalNonbonded: coincident interacting sites at rows "
-                    + std::to_string(i) + " and " + std::to_string(j));
+                throw std::invalid_argument("ClassicalNonbonded: coincident interacting sites at rows " +
+                                            std::to_string(i) + " and " + std::to_string(j));
 
             double fpair = 0.0;
-            if (p.eps > 0.0) {
+            if (p.eps > 0.0)
+            {
                 const double r2inv = 1.0 / r2;
                 const double sig2 = p.sigma * p.sigma;
                 const double s2 = sig2 * r2inv;
@@ -115,13 +123,15 @@ double ClassicalNonbonded::launch(Frame& frame, const std::vector<int>& rows,
                 e += 4.0 * p.eps * (s6 * s6 - s6) - vshift;
                 fpair += 24.0 * p.eps * r2inv * (2.0 * s6 * s6 - s6);
             }
-            if (coulomb) {
+            if (coulomb)
+            {
                 const double r = std::sqrt(r2);
                 const double qq = qqrd2e * qi * charge[j];
                 e += qq / r;
                 fpair += qq / (r2 * r);
             }
-            if (fx && fpair != 0.0) {
+            if (fx && fpair != 0.0)
+            {
                 const double s = force_sign * fpair;
                 fx[i] -= s * dx;
                 fy[i] -= s * dy;

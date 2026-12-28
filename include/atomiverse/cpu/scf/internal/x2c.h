@@ -19,10 +19,14 @@
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief Speed of light in atomic units — 137.03599967994. At the 1e-5 Ha Ar
 ///        acceptance tolerance the sensitivity to the trailing digits is
@@ -35,7 +39,8 @@ inline constexpr double kLightSpeedAU = 137.03599967994;
 /// are n×n in the contracted AO basis (Cartesian or spherical — whatever
 /// the internal::IntegralWorkspace published). The speed of light is injectable so unit
 /// tests can drive the non-relativistic (c → ∞) limit.
-class X2cWorkspace {
+class X2cWorkspace
+{
   public:
     /// @brief Assemble h^X2C from one-electron integral blocks.
     /// @param S Overlap matrix (dimensionless), n × n, symmetric.
@@ -46,8 +51,8 @@ class X2cWorkspace {
     /// @throws std::invalid_argument on shape mismatch.
     /// @throws std::runtime_error when the large-component block C_L is
     ///         singular or the metric is not positive-definite.
-    X2cWorkspace(const RealMatrix& S, const RealMatrix& T, const RealMatrix& V,
-                 const RealMatrix& W, double c = kLightSpeedAU);
+    X2cWorkspace(const RealMatrix& S, const RealMatrix& T, const RealMatrix& V, const RealMatrix& W,
+                 double c = kLightSpeedAU);
 
     /// @brief Exact two-component one-electron core Hamiltonian.
     /// @return h^X2C [Hartree], n × n, symmetric.
@@ -58,9 +63,7 @@ class X2cWorkspace {
     ///        identity pin: equals the lowest eigenvalue of h^X2C for a
     ///        one-electron atom.
     /// @return Energy [Hartree].
-    [[nodiscard]] double lowest_positive_dirac() const {
-        return lowest_positive_dirac_;
-    }
+    [[nodiscard]] double lowest_positive_dirac() const { return lowest_positive_dirac_; }
 
   private:
     RealMatrix hcore_;
@@ -88,12 +91,11 @@ class X2cWorkspace {
 /// @throws std::runtime_error when the Dirac spectrum does not split into
 ///         n negative and n positive states, the overlap is not positive
 ///         definite, or the large-component block is singular.
-xt::xtensor<double, 4> x2c_hcore_gradient(
-    const xt::xtensor<double, 2>& S, const xt::xtensor<double, 2>& T,
-    const xt::xtensor<double, 2>& V, const xt::xtensor<double, 2>& W,
-    const xt::xtensor<double, 4>& dS, const xt::xtensor<double, 4>& dT,
-    const xt::xtensor<double, 4>& dV, const xt::xtensor<double, 4>& dW,
-    double c = kLightSpeedAU);
+xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S, const xt::xtensor<double, 2>& T,
+                                          const xt::xtensor<double, 2>& V, const xt::xtensor<double, 2>& W,
+                                          const xt::xtensor<double, 4>& dS, const xt::xtensor<double, 4>& dT,
+                                          const xt::xtensor<double, 4>& dV, const xt::xtensor<double, 4>& dW,
+                                          double c = kLightSpeedAU);
 
 } // namespace internal
 } // namespace scf

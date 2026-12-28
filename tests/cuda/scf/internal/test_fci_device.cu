@@ -7,21 +7,26 @@
 #include "atomiverse/cuda/scf/internal/fci_device.cuh"
 #include <gtest/gtest.h>
 
-namespace {
+namespace
+{
 using namespace ATV;
 
-TEST(FCIDevice, EvaluateDeviceMatchesDenseCiAcrossSolverRoutes) {
+TEST(FCIDevice, EvaluateDeviceMatchesDenseCiAcrossSolverRoutes)
+{
     cuda::Context ctx{};
     cuda::Frame frame{};
-    for (int n : {4, 5, 6}) {
+    for (int n : {4, 5, 6})
+    {
         SCOPED_TRACE(n);
         // D = 36, 100, 225. Symmetric factorized ERI including exchange.
         xt::xtensor<double, 2> h = xt::zeros<double>({n, n});
         xt::xtensor<double, 4> g = xt::zeros<double>({n, n, n, n});
         std::vector<double> identity(n * n);
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             identity[i + n * i] = 1;
-            for (int j = 0; j < n; ++j) {
+            for (int j = 0; j < n; ++j)
+            {
                 h(i, j) = i == j ? i - 3.0 : 0.07 / (1 + i + j);
                 for (int k = 0; k < n; ++k)
                     for (int l = 0; l < n; ++l)
@@ -37,8 +42,7 @@ TEST(FCIDevice, EvaluateDeviceMatchesDenseCiAcrossSolverRoutes) {
         scalars.energy = -9 * units::kHartreeInEv;
         auto upload = [](auto** address, const auto* data, size_t count) {
             ATV_CUDA_CHECK(cudaMalloc(address, count * sizeof(*data)));
-            ATV_CUDA_CHECK(cudaMemcpy(*address, data, count * sizeof(*data),
-                                      cudaMemcpyHostToDevice));
+            ATV_CUDA_CHECK(cudaMemcpy(*address, data, count * sizeof(*data), cudaMemcpyHostToDevice));
         };
         upload(&ws.C, identity.data(), identity.size());
         upload(&ws.Hcore, h.data(), h.size());
@@ -59,14 +63,14 @@ TEST(FCIDevice, EvaluateDeviceMatchesDenseCiAcrossSolverRoutes) {
     }
 }
 
-TEST(FCIDevice, PrepareDeviceRejectsOversizedSector) {
+TEST(FCIDevice, PrepareDeviceRejectsOversizedSector)
+{
     cuda::Context ctx{};
     cuda::Frame frame{};
     cuda::scf::SCFWorkspace ws;
     ws.n = 8;
     ws.n_occ = 4;
     cuda::scf::internal::FCIDevice device({ctx.stream, frame, 0});
-    EXPECT_THROW(device.prepare_device_(ws, ctx, frame, false),
-                 std::invalid_argument);
+    EXPECT_THROW(device.prepare_device_(ws, ctx, frame, false), std::invalid_argument);
 }
 } // namespace

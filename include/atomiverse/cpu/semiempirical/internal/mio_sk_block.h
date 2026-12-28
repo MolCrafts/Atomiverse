@@ -7,10 +7,14 @@
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
+namespace internal
+{
 
 /// @brief One ordered element pair (A,B) of the static mio-style SK tables,
 ///        evaluated at a bond vector.
@@ -35,16 +39,15 @@ namespace internal {
 ///
 /// Internal — never on a public include path. Units: distances [Å], H⁰ [eV],
 /// S dimensionless, derivatives per Å.
-class MioSketchPair {
+class MioSketchPair
+{
   public:
     /// @brief Bind one ordered element pair.
     /// @param a Element row of atom A (the block's row atom).
     /// @param b Element row of atom B (the block's column atom).
     /// @note Holds references to `constexpr` static table rows — construct at
     ///       the use site, do not outlive the caller's frame.
-    MioSketchPair(const basis_data::DftbElementRow& a,
-                  const basis_data::DftbElementRow& b)
-        : a_(a), b_(b) {}
+    MioSketchPair(const basis_data::DftbElementRow& a, const basis_data::DftbElementRow& b) : a_(a), b_(b) {}
 
     /// @brief Accumulate the directed A→B \f$H^0\f$ / \f$S\f$ block.
     /// @param dx Bond x component \f$R_{Bx}-R_{Ax}\f$ [Å].
@@ -55,8 +58,7 @@ class MioSketchPair {
     /// @param s AO-basis overlap (dimensionless), accumulated in place.
     /// @param ia0 First AO index of atom A.
     /// @param ib0 First AO index of atom B.
-    void add_block(double dx, double dy, double dz, double r,
-                   linalg::RealMatrix& h0, linalg::RealMatrix& s, int ia0,
+    void add_block(double dx, double dy, double dz, double r, linalg::RealMatrix& h0, linalg::RealMatrix& s, int ia0,
                    int ib0) const;
 
     /// @brief Assign the directed A→B \f$\partial H^0/\partial\mathbf{R}\f$ and
@@ -73,10 +75,8 @@ class MioSketchPair {
     ///        assignment contract.
     /// @param ia0 First AO index of atom A.
     /// @param ib0 First AO index of atom B.
-    void set_block_derivative(double dx, double dy, double dz, double r,
-                              linalg::RealMatrix (&dh0)[3],
-                              linalg::RealMatrix (&ds)[3], int ia0,
-                              int ib0) const;
+    void set_block_derivative(double dx, double dy, double dz, double r, linalg::RealMatrix (&dh0)[3],
+                              linalg::RealMatrix (&ds)[3], int ia0, int ib0) const;
 
   private:
     const basis_data::DftbElementRow& a_;

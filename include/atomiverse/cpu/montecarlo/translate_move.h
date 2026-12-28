@@ -9,9 +9,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/mover.h"
 
-namespace ATV {
-namespace cpu {
-namespace mc {
+namespace ATV
+{
+namespace cpu
+{
+namespace mc
+{
 
 /// @brief Monte Carlo trial move: displace one random atom by a uniform
 ///        vector in the symmetric box `[-δ, δ]³` [Å].
@@ -33,7 +36,8 @@ namespace mc {
 ///
 /// Role `Mover`, capabilities `None` (it moves atoms; it writes no energy /
 /// force field).
-class TranslateMove : public cpu::Mover {
+class TranslateMove : public cpu::Mover
+{
   public:
     /// @param delta Displacement half-width δ [Å] (must be > 0). Each axis is
     ///        displaced by a uniform draw in `[-δ, δ]`.
@@ -50,7 +54,8 @@ class TranslateMove : public cpu::Mover {
 
     /// @brief Default binding: the `propose` phase, order 0.
     /// @return One binding on `sampling::Phase::propose`.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::sampling::Phase::propose, 0)};
     }
 

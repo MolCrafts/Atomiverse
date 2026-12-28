@@ -9,11 +9,12 @@
 
 using namespace ATV;
 
-TEST(FixShake, InitializeForcesCountsEachCrossRankPairOnce) {
+TEST(FixShake, InitializeForcesCountsEachCrossRankPairOnce)
+{
     atv_test::dynamics::expect_cross_rank_initial_virial<cpu::md::FixShake>();
 }
 
-TEST(FixShake, LaunchKeepsZeroMolecularPressureAcrossRanks) {
-    atv_test::dynamics::expect_cross_rank_zero_molecular_pressure<
-        cpu::md::FixShake>();
+TEST(FixShake, LaunchKeepsZeroMolecularPressureAcrossRanks)
+{
+    atv_test::dynamics::expect_cross_rank_zero_molecular_pressure<cpu::md::FixShake>();
 }

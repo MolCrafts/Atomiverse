@@ -26,11 +26,15 @@
 #include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
-namespace internal {
+namespace internal
+{
 
 // Return P(t) for the potential or P'(t) - P(t)/2 for its derivative,
 // before multiplying by exp(-t/2). Carry the preceding power explicitly
@@ -39,13 +43,15 @@ template <bool Derivative>
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
-    inline double local_polynomial(const double* coefficients,
-                                   std::size_t count, double t) {
+    inline double local_polynomial(const double* coefficients, std::size_t count, double t)
+{
     double poly = 0.0, dpoly = 0.0;
     double power = 1.0, previous = 0.0;
-    for (std::size_t k = 0; k < count; ++k) {
+    for (std::size_t k = 0; k < count; ++k)
+    {
         poly += coefficients[k] * power;
-        if constexpr (Derivative) {
+        if constexpr (Derivative)
+        {
             if (k > 0)
                 dpoly += static_cast<double>(k) * coefficients[k] * previous;
             previous = power;
@@ -61,9 +67,8 @@ __host__ __device__
 /// @param periodic Use minimum-image displacements.
 /// @param local Potential [Ha], or nullptr for analytic local integrals.
 /// @return Ionic density [electrons/Bohr³] in grid order.
-std::vector<double> ionic_density(const UniformGrid& grid,
-                                  const std::vector<GpwAtom>& atoms,
-                                  bool periodic, std::vector<double>* local);
+std::vector<double> ionic_density(const UniformGrid& grid, const std::vector<GpwAtom>& atoms, bool periodic,
+                                  std::vector<double>* local);
 
 /// @brief Add the ionic core and optional local GTH Hellmann-Feynman forces.
 /// @param grid Real-space mesh [Bohr].
@@ -72,10 +77,8 @@ std::vector<double> ionic_density(const UniformGrid& grid,
 /// @param v_es Electrostatic potential [Ha] on the mesh.
 /// @param rho Electron density [e/Bohr³], or nullptr for analytic local integrals.
 /// @param forces Force accumulators [Ha/Bohr], one per atom.
-void add_ionic_grid_forces(const UniformGrid& grid,
-                           const std::vector<GpwAtom>& atoms, bool periodic,
-                           const std::vector<double>& v_es,
-                           const std::vector<double>* rho,
+void add_ionic_grid_forces(const UniformGrid& grid, const std::vector<GpwAtom>& atoms, bool periodic,
+                           const std::vector<double>& v_es, const std::vector<double>* rho,
                            std::vector<std::array<double, 3>>& forces);
 } // namespace internal
 

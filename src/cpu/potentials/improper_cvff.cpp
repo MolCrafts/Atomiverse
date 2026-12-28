@@ -11,13 +11,15 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
-ImproperCvff::ImproperCvff(std::vector<double> K, std::vector<int> d,
-                           std::vector<int> n)
-    : set_(cvff_torsion_terms(K, d, n),
-           md::PeriodicTorsionSet::Topology::Improper, "ImproperCvff") {}
+ImproperCvff::ImproperCvff(std::vector<double> K, std::vector<int> d, std::vector<int> n)
+    : set_(cvff_torsion_terms(K, d, n), md::PeriodicTorsionSet::Topology::Improper, "ImproperCvff")
+{
+}
 
 void ImproperCvff::build(const BuildContext& ctx) { set_.build(ctx); }
 

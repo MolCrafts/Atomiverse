@@ -3,7 +3,8 @@
 #include "ump2_chain.h"
 #include <optional>
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 namespace wc = atv_perf::water_chain;
@@ -14,7 +15,8 @@ ATV_PERF_CASE(s, {"scf.ump2-cpu",
                   "CPU UMP2, STO-3G water-chain cation",
                   {"cold", "warm", "seeded"},
                   0.03,
-                  1e-4}) {
+                  1e-4})
+{
     auto [frame, guess] = wc::cation(s);
     const int waters = s.size(4), alpha = 5 * waters;
     std::optional<cpu::scf::UHF> host;

@@ -12,10 +12,12 @@
 
 #include "atomiverse/core/input_change.h"
 
-namespace ATV {
+namespace ATV
+{
 template <typename Component>
 struct Plan;
-namespace cpu {
+namespace cpu
+{
 
 class Component;
 class Runtime;
@@ -28,7 +30,8 @@ class TimestepConsumer;
 /// Pure virtuals are the three nested lifecycle ops (compile+build_plan /
 /// run_nested / destroy_plan), plus a default inner budget for
 /// `on(phase).add(driver, budget=-1)`.
-class DriverNode {
+class DriverNode
+{
   public:
     virtual ~DriverNode() = default;
 
@@ -49,7 +52,8 @@ class DriverNode {
 
     /// Synchronize live bindings before the enclosing tree begins dispatch.
     virtual void refresh_on(Runtime&) {}
-    virtual bool supports_input_changes(InputChange changes) const {
+    virtual bool supports_input_changes(InputChange changes) const
+    {
         return !has_input_change(changes, InputChange::Identity);
     }
     virtual void invalidate_inputs(InputChange, Runtime&) {}

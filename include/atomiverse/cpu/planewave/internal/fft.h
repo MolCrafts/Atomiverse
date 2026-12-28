@@ -11,20 +11,24 @@
 #include <stdexcept>
 #include <type_traits>
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
+namespace internal
+{
 
 /// @brief Deleter that destroys a plan under the shared planner mutex.
-struct DestroyFftPlan {
+struct DestroyFftPlan
+{
     /// @brief Destroy @p plan (the planner is not thread-safe).
     /// @param plan Plan to destroy; null is ignored.
     void operator()(fftw_plan plan) const;
 };
 /// @brief Owning plan handle.
-using FftPlan =
-    std::unique_ptr<std::remove_pointer_t<fftw_plan>, DestroyFftPlan>;
+using FftPlan = std::unique_ptr<std::remove_pointer_t<fftw_plan>, DestroyFftPlan>;
 
 /// @brief One 3D plan set (r2c, c2r, in-place c2c) for an nx·ny·nz grid.
 ///
@@ -32,7 +36,8 @@ using FftPlan =
 /// Executions use the new-array interface on caller arrays: an array without
 /// SIMD alignment is staged through the plan's own buffers for r2c/c2r, and
 /// rejected for c2c (which has no staging buffer).
-class FFTPlan3D {
+class FFTPlan3D
+{
     fftw_plan fwd_ = nullptr;    // r2c: real → complex (Hermitian)
     fftw_plan bwd_ = nullptr;    // c2r: complex (Hermitian) → real
     fftw_plan fwd_cc_ = nullptr; // c2c forward: complex → complex
@@ -99,11 +104,12 @@ inline int fft_index(int mode, int n) { return (mode % n + n) % n; }
 /// @param nz Grid extent along z (points).
 /// @param conj Set to whether the stored value is the conjugate.
 /// @return Flat index in [0, (nx/2+1)·ny·nz).
-inline int half_complex_index(int h, int k, int l, int nx, int ny, int nz,
-                              bool& conj) {
+inline int half_complex_index(int h, int k, int l, int nx, int ny, int nz, bool& conj)
+{
     int x = fft_index(h, nx), y = fft_index(k, ny), z = fft_index(l, nz);
     conj = x > nx / 2;
-    if (conj) {
+    if (conj)
+    {
         x = nx - x;
         y = (ny - y) % ny;
         z = (nz - z) % nz;
@@ -123,10 +129,12 @@ inline int half_complex_index(int h, int k, int l, int nx, int ny, int nz,
 /// A mirrored window that would overlap itself falls back to all y rows.
 /// Plans use FFTW_ESTIMATE and are created and destroyed under
 /// `device::fft_planner_mutex()` with threads sized by the grid.
-class PrunedFFT3D {
+class PrunedFFT3D
+{
   public:
     /// @brief Storage of the transformed grid.
-    enum class Layout {
+    enum class Layout
+    {
         complex,     ///< In-place c2c on nx·ny·nz complex points.
         half_complex ///< r2c/c2r with (nx/2+1)·ny·nz complex modes.
     };
@@ -140,8 +148,7 @@ class PrunedFFT3D {
     ///        nx/2+1) that hold modes.
     /// @param active_y Leading y rows that hold modes.
     /// @param mirrored_y Whether rows [ny − active_y, ny) also hold modes.
-    PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x,
-                int active_y, bool mirrored_y);
+    PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x, int active_y, bool mirrored_y);
 
     /// @brief Unnormalized in-place forward c2c (complex layout).
     /// @param grid nr() complex points, `fftw_malloc`-aligned.
@@ -168,9 +175,7 @@ class PrunedFFT3D {
     /// @return Real-space points nx·ny·nz.
     int nr() const { return nx_ * ny_ * nz_; }
     /// @return Stored complex modes (nr() or (nx/2+1)·ny·nz).
-    int nc() const {
-        return layout_ == Layout::complex ? nr() : (nx_ / 2 + 1) * ny_ * nz_;
-    }
+    int nc() const { return layout_ == Layout::complex ? nr() : (nx_ / 2 + 1) * ny_ * nz_; }
 
   private:
     Layout layout_;
@@ -184,25 +189,30 @@ class PrunedFFT3D {
 ///        reallocating when the grid is unchanged.
 /// @tparam T Element type (`AccReal` or `fftw_complex`).
 template <typename T>
-class FftBuffer {
+class FftBuffer
+{
     T* p_ = nullptr;
     std::size_t n_ = 0;
 
   public:
     FftBuffer() = default;
     explicit FftBuffer(std::size_t n) { resize(n); }
-    ~FftBuffer() {
+    ~FftBuffer()
+    {
         if (p_)
             fftw_free(p_);
     }
     FftBuffer(const FftBuffer&) = delete;
     FftBuffer& operator=(const FftBuffer&) = delete;
-    FftBuffer(FftBuffer&& o) noexcept : p_(o.p_), n_(o.n_) {
+    FftBuffer(FftBuffer&& o) noexcept : p_(o.p_), n_(o.n_)
+    {
         o.p_ = nullptr;
         o.n_ = 0;
     }
-    FftBuffer& operator=(FftBuffer&& o) noexcept {
-        if (this != &o) {
+    FftBuffer& operator=(FftBuffer&& o) noexcept
+    {
+        if (this != &o)
+        {
             if (p_)
                 fftw_free(p_);
             p_ = o.p_;
@@ -214,7 +224,8 @@ class FftBuffer {
     }
 
     /// @brief Ensure capacity for `n` elements (no-op when unchanged).
-    void resize(std::size_t n) {
+    void resize(std::size_t n)
+    {
         if (n == n_)
             return;
         if (p_)

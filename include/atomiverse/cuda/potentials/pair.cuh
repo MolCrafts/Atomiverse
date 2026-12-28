@@ -11,16 +11,17 @@
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/component/neighbor_protocol.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Abstract base for non-bonded pair styles (CUDA backend).
-class Pair : public cuda::Potential, public NeighborConsumer {
+class Pair : public cuda::Potential, public NeighborConsumer
+{
   public:
     /// @brief rRESPA: computes on the `pair` level.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::pair;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
     Role role() const override { return 0; }
     ~Pair() override = default;
 

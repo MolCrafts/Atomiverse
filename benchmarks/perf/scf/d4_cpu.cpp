@@ -1,7 +1,8 @@
 #include "atomiverse/cpu/scf/dftd4.h"
 #include "water_chain.h"
 
-namespace {
+namespace
+{
 using namespace atv_perf;
 ATV_PERF_CASE(s, {"scf.d4-cpu",
                   Backend::cpu,
@@ -9,7 +10,8 @@ ATV_PERF_CASE(s, {"scf.d4-cpu",
                   "Isolated PBE-D4 energy and forces on a water chain",
                   {"pair", "atm"},
                   0.03,
-                  1e-4}) {
+                  1e-4})
+{
     const int waters = s.size(16);
     if (waters < 1)
         throw UsageError("--size must be positive");

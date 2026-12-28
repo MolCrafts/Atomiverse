@@ -12,16 +12,18 @@
 using ATV::cpu::scf::MultipoleIntegrals;
 using ATV::cpu::scf::native::Shell;
 
-namespace {
+namespace
+{
 
 constexpr double kPi = 3.14159265358979323846;
 
 /// Two single-primitive shells with raw (unnormalized) coefficients.
-struct TwoShells {
+struct TwoShells
+{
     double a_alpha[1], a_coeff[1], b_alpha[1], b_coeff[1];
     Shell sh[2];
-    TwoShells(double a, double b, double bx, int la = 0, int lb = 0,
-              int carta = 0, int cartb = 0) {
+    TwoShells(double a, double b, double bx, int la = 0, int lb = 0, int carta = 0, int cartb = 0)
+    {
         a_alpha[0] = a;
         a_coeff[0] = 1.0;
         b_alpha[0] = b;
@@ -34,7 +36,8 @@ struct TwoShells {
 } // namespace
 
 /// ⟨s_A|(x−Cx)|s_B⟩ = S_AB · (Px − Cx) for single-primitive s functions.
-TEST(MultipoleIntegrals, DipoleMatchesClosedFormOfTwoSGaussians) {
+TEST(MultipoleIntegrals, DipoleMatchesClosedFormOfTwoSGaussians)
+{
     const double a = 1.0, b = 2.0, bx = 1.0;
     TwoShells ts{a, b, bx};
     const double origin[3] = {0.3, 0.0, 0.0};
@@ -50,7 +53,8 @@ TEST(MultipoleIntegrals, DipoleMatchesClosedFormOfTwoSGaussians) {
 
 /// Translation identity M¹x(C′) = M¹x(C) + (Cx − C′x)·S, with the analytic
 /// s|s overlap as the S reference.
-TEST(MultipoleIntegrals, DipoleObeysOriginTranslationIdentity) {
+TEST(MultipoleIntegrals, DipoleObeysOriginTranslationIdentity)
+{
     const double a = 0.7, b = 1.3, bx = 0.9;
     TwoShells ts{a, b, bx};
     const double c1[3] = {0.0, 0.0, 0.0};
@@ -60,14 +64,14 @@ TEST(MultipoleIntegrals, DipoleObeysOriginTranslationIdentity) {
 
     const double p = a + b;
     const double S = std::pow(kPi / p, 1.5) * std::exp(-a * b / p * bx * bx);
-    for (int axis = 0; axis < 3; ++axis) {
-        for (int i = 0; i < 2; ++i) {
-            for (int j = 0; j < 2; ++j) {
-                const double s_ij =
-                    (i == j) ? std::pow(kPi / (2.0 * (i ? b : a)), 1.5) : S;
-                EXPECT_NEAR(
-                    m2.dipole(axis)(i, j),
-                    m1.dipole(axis)(i, j) + (c1[axis] - c2[axis]) * s_ij, 1e-13)
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        for (int i = 0; i < 2; ++i)
+        {
+            for (int j = 0; j < 2; ++j)
+            {
+                const double s_ij = (i == j) ? std::pow(kPi / (2.0 * (i ? b : a)), 1.5) : S;
+                EXPECT_NEAR(m2.dipole(axis)(i, j), m1.dipole(axis)(i, j) + (c1[axis] - c2[axis]) * s_ij, 1e-13)
                     << "axis " << axis << " (" << i << "," << j << ")";
             }
         }
@@ -75,7 +79,8 @@ TEST(MultipoleIntegrals, DipoleObeysOriginTranslationIdentity) {
 }
 
 /// The three dipole operator matrices are symmetric (p|s pair).
-TEST(MultipoleIntegrals, DipoleIsSymmetric) {
+TEST(MultipoleIntegrals, DipoleIsSymmetric)
+{
     TwoShells ts{0.8, 1.1, 0.6, /*la=*/1, /*lb=*/0, /*carta=*/0};
     const double origin[3] = {0.2, 0.1, -0.3};
     const MultipoleIntegrals m{ts.sh, 2, origin};
@@ -84,7 +89,8 @@ TEST(MultipoleIntegrals, DipoleIsSymmetric) {
 }
 
 /// The six second-moment operator matrices are symmetric (p|s pair).
-TEST(MultipoleIntegrals, SecondIsSymmetric) {
+TEST(MultipoleIntegrals, SecondIsSymmetric)
+{
     TwoShells ts{0.8, 1.1, 0.6, /*la=*/1, /*lb=*/0, /*carta=*/0};
     const double origin[3] = {0.2, 0.1, -0.3};
     const MultipoleIntegrals m{ts.sh, 2, origin};
@@ -95,7 +101,8 @@ TEST(MultipoleIntegrals, SecondIsSymmetric) {
 /// p-shell second moment: ⟨p_x|(x−0)²|p_x⟩ for a unit-coefficient primitive
 /// p_x at the origin with α = 1: ∫x⁴e^{−2x²}dx·(∫e^{−2y²}dy)² =
 /// (3/16)√(π/2)·(π/2) = (3/16)(π/2)^{3/2}.
-TEST(MultipoleIntegrals, SecondMatchesAnalyticPShellMoment) {
+TEST(MultipoleIntegrals, SecondMatchesAnalyticPShellMoment)
+{
     double alpha[1] = {1.0}, coeff[1] = {1.0};
     Shell px{1, alpha, coeff, {0.0, 0.0, 0.0}, /*l=*/1, /*cart=*/0};
     const double origin[3] = {0.0, 0.0, 0.0};
@@ -104,7 +111,6 @@ TEST(MultipoleIntegrals, SecondMatchesAnalyticPShellMoment) {
     EXPECT_NEAR(m.second(0)(0, 0), want, 1e-14); // xx
     // yy on p_x: ⟨x|y²|x⟩ = ∫x²e^{−2x²}·∫y²e^{−2y²}·∫e^{−2z²}
     //           = (1/4)√(π/2)·(1/4)√(π/2)·√(π/2) = (1/16)(π/2)^{3/2}.
-    EXPECT_NEAR(m.second(3)(0, 0), 1.0 / 16.0 * std::pow(kPi / 2.0, 1.5),
-                1e-14);
+    EXPECT_NEAR(m.second(3)(0, 0), 1.0 / 16.0 * std::pow(kPi / 2.0, 1.5), 1e-14);
     EXPECT_NEAR(m.second(1)(0, 0), 0.0, 1e-15); // xy odd
 }

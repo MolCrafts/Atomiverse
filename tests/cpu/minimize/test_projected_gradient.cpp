@@ -5,14 +5,18 @@
 #include <limits>
 
 using namespace ATV;
-namespace {
-struct ProjectedGradient : testing::Test {
+namespace
+{
+struct ProjectedGradient : testing::Test
+{
     cpu::Frame f{4};
     cpu::Context ctx;
     cpu::minimizer::ProjectedGradient opt{{{1, 2}}};
-    void SetUp() override {
+    void SetUp() override
+    {
         f.box = cpu::Box::cubic(20);
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 4; ++i)
+        {
             f.span(kAtom_tag)[i] = 3 * i + 1;
             f.span(kAtom_x)[i] = 1 + 3 * i;
         }
@@ -22,7 +26,8 @@ struct ProjectedGradient : testing::Test {
     }
 };
 } // namespace
-TEST_F(ProjectedGradient, BuildProjectsDisconnectedPeriodicBonds) {
+TEST_F(ProjectedGradient, BuildProjectsDisconnectedPeriodicBonds)
+{
     f.add_bond(7, 10, 1);
     f.span(kAtom_x)[1] = 18;
     opt.build({ctx, f});
@@ -32,16 +37,17 @@ TEST_F(ProjectedGradient, BuildProjectsDisconnectedPeriodicBonds) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_x)[3], 9.5);
 }
 
-TEST_F(ProjectedGradient, ConstructorRejectsInvalidTargetsAndBounds) {
+TEST_F(ProjectedGradient, ConstructorRejectsInvalidTargetsAndBounds)
+{
     using Method = cpu::minimizer::ProjectedGradient;
-    for (double d : {0., -1., std::numeric_limits<double>::infinity(),
-                     std::numeric_limits<double>::quiet_NaN()})
+    for (double d : {0., -1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
         EXPECT_THROW((Method({{1, d}}, 0.5)), std::invalid_argument);
     EXPECT_THROW((Method({{1, 2}}, 0.5, 0.1, 1.)), std::invalid_argument);
     EXPECT_THROW((Method({{1, 2}}, 0.5, 0.1, 1e-10, 0)), std::invalid_argument);
 }
 
-TEST_F(ProjectedGradient, BuildRejectsMissingOrContradictoryBonds) {
+TEST_F(ProjectedGradient, BuildRejectsMissingOrContradictoryBonds)
+{
     cpu::Frame empty(1);
     EXPECT_THROW(opt.build({ctx, empty}), std::invalid_argument);
     f.span(kAtom_bond_atom)(0, 0) = 99;
@@ -55,7 +61,8 @@ TEST_F(ProjectedGradient, BuildRejectsMissingOrContradictoryBonds) {
     EXPECT_THROW(opt.build({ctx, f}), std::invalid_argument);
 }
 
-TEST_F(ProjectedGradient, BuildRejectsSingularRowsAndExhaustionWithoutMoving) {
+TEST_F(ProjectedGradient, BuildRejectsSingularRowsAndExhaustionWithoutMoving)
+{
     f.span(kAtom_x)[1] = 1;
     EXPECT_THROW(opt.build({ctx, f}), std::domain_error);
     f.span(kAtom_x)[1] = 4;
@@ -67,9 +74,9 @@ TEST_F(ProjectedGradient, BuildRejectsSingularRowsAndExhaustionWithoutMoving) {
     EXPECT_THROW(opt.build({ctx, f}), std::domain_error);
 }
 
-TEST_F(ProjectedGradient, BuildRespectsFixedEndpointsAndRejectsInconsistency) {
-    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
-                                      kColNone, kDynamicFieldId});
+TEST_F(ProjectedGradient, BuildRespectsFixedEndpointsAndRejectsInconsistency)
+{
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     f.span(minimizer::kAtomFixed)[0] = 1;
     f.span(minimizer::kAtomFixed)[1] = 1;
     EXPECT_THROW(opt.build({ctx, f}), std::invalid_argument);
@@ -85,10 +92,9 @@ TEST_F(ProjectedGradient, BuildRespectsFixedEndpointsAndRejectsInconsistency) {
     EXPECT_DOUBLE_EQ(f.meta.get(kStress)[0], -8);
 }
 
-TEST_F(ProjectedGradient,
-       BuildAllowsCollinearTriangleOnlyForSatisfiedFixedRows) {
-    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
-                                      kColNone, kDynamicFieldId});
+TEST_F(ProjectedGradient, BuildAllowsCollinearTriangleOnlyForSatisfiedFixedRows)
+{
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     auto fixed = f.span(minimizer::kAtomFixed);
     fixed[0] = fixed[1] = fixed[2] = 1;
     f.add_bond(4, 7, 1);
@@ -102,15 +108,14 @@ TEST_F(ProjectedGradient,
     EXPECT_THROW(triangle.build({ctx, f}), std::invalid_argument);
 }
 
-TEST_F(ProjectedGradient, LaunchMeasuresCommittedMotionAcrossPeriodicBoundary) {
+TEST_F(ProjectedGradient, LaunchMeasuresCommittedMotionAcrossPeriodicBoundary)
+{
     ConvergenceMetrics metrics;
     ctx.loop.metrics = &metrics;
-    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
-                                      kColNone, kDynamicFieldId});
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     f.span(minimizer::kAtomFixed)[3] = 1;
     opt.build({ctx, f});
-    const cpu::LaunchContext pass{
-        ctx, f, slot_of(minimizer::Phase::convergence_check), 0};
+    const cpu::LaunchContext pass{ctx, f, slot_of(minimizer::Phase::convergence_check), 0};
     f.meta.get(kEnergy) = 3;
     opt.launch(pass);
     EXPECT_FALSE(metrics.has_displacement);
@@ -128,11 +133,14 @@ TEST_F(ProjectedGradient, LaunchMeasuresCommittedMotionAcrossPeriodicBoundary) {
     EXPECT_DOUBLE_EQ(metrics.rms_displacement, 0);
 }
 
-TEST_F(ProjectedGradient, LaunchSolvesSharedEndpointAndLongTreeTangents) {
-    for (int n : {3, 32}) {
+TEST_F(ProjectedGradient, LaunchSolvesSharedEndpointAndLongTreeTangents)
+{
+    for (int n : {3, 32})
+    {
         cpu::Frame chain(n);
         chain.box = cpu::Box::cubic(100);
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             chain.span(kAtom_tag)[i] = i + 1;
             chain.span(kAtom_x)[i] = 2.1 * i + 1;
         }
@@ -143,20 +151,18 @@ TEST_F(ProjectedGradient, LaunchSolvesSharedEndpointAndLongTreeTangents) {
         opt.build({ctx, chain});
         chain.span(kAtom_fx)[0] = n;
         chain.span(kAtom_fy)[1] = 3;
-        opt.launch(
-            {ctx, chain, slot_of(minimizer::Phase::convergence_check), 0});
-        for (int i = 0; i < n; ++i) {
-            EXPECT_NEAR(chain.span(kAtom_x)[i], 1 + 2 * i + 0.05 * (n - 1),
-                        1e-11);
-            EXPECT_NEAR(chain.span(minimizer::kProjectedGradient)(i, 0), -1,
-                        1e-11);
-            EXPECT_NEAR(chain.span(minimizer::kProjectedGradient)(i, 1),
-                        i == 1 ? -3 : 0, 1e-11);
+        opt.launch({ctx, chain, slot_of(minimizer::Phase::convergence_check), 0});
+        for (int i = 0; i < n; ++i)
+        {
+            EXPECT_NEAR(chain.span(kAtom_x)[i], 1 + 2 * i + 0.05 * (n - 1), 1e-11);
+            EXPECT_NEAR(chain.span(minimizer::kProjectedGradient)(i, 0), -1, 1e-11);
+            EXPECT_NEAR(chain.span(minimizer::kProjectedGradient)(i, 1), i == 1 ? -3 : 0, 1e-11);
         }
     }
 }
 
-TEST_F(ProjectedGradient, LaunchRestoresOriginOnRejectedOrThrowingTrials) {
+TEST_F(ProjectedGradient, LaunchRestoresOriginOnRejectedOrThrowingTrials)
+{
     IterationStatus status;
     ctx.loop.status = &status;
     opt.build({ctx, f});
@@ -173,8 +179,7 @@ TEST_F(ProjectedGradient, LaunchRestoresOriginOnRejectedOrThrowingTrials) {
         if (fail)
             throw std::runtime_error("trial");
     };
-    const cpu::LaunchContext search{ctx, f,
-                                    slot_of(minimizer::Phase::line_search), 0};
+    const cpu::LaunchContext search{ctx, f, slot_of(minimizer::Phase::line_search), 0};
     opt.launch(search);
     EXPECT_TRUE(status.stop_requested);
     EXPECT_FALSE(status.converged);
@@ -189,17 +194,18 @@ TEST_F(ProjectedGradient, LaunchRestoresOriginOnRejectedOrThrowingTrials) {
     EXPECT_DOUBLE_EQ(f.meta.get(kStress)[0], 0);
 }
 
-TEST_F(ProjectedGradient, LaunchRejectsCellChangesAndNonfiniteForces) {
+TEST_F(ProjectedGradient, LaunchRejectsCellChangesAndNonfiniteForces)
+{
     opt.build({ctx, f});
-    const cpu::LaunchContext pass{
-        ctx, f, slot_of(minimizer::Phase::convergence_check), 0};
+    const cpu::LaunchContext pass{ctx, f, slot_of(minimizer::Phase::convergence_check), 0};
     f.span(kAtom_fx)[1] = std::numeric_limits<double>::infinity();
     EXPECT_THROW(opt.launch(pass), std::runtime_error);
     f.box.scale_isotropic(1.01);
     EXPECT_THROW(opt.launch(pass), std::invalid_argument);
 }
 
-TEST(DistanceConverged, VerdictRequiresFeasibilityAndStationarity) {
+TEST(DistanceConverged, VerdictRequiresFeasibilityAndStationarity)
+{
     cpu::minimizer::DistanceConverged criterion{1e-10};
     cpu::Frame f(1);
     cpu::Context ctx;

@@ -24,10 +24,14 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
-namespace mpi {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
+namespace mpi
+{
 
 /// @brief Batched 20-double `MPI_Allreduce(SUM)` of the per-rank energy,
 /// kinetic, and stress partials. Single-rank: no-op (state already global).
@@ -44,7 +48,8 @@ namespace mpi {
 /// whose global scalars are pure diagnostics sampled at a known cadence — plain
 /// NVE / per-atom Langevin (the throughput stage) — where it elides the
 /// per-step latency-bound collective until thermo output.
-class Reduce : public cpu::Component {
+class Reduce : public cpu::Component
+{
   public:
     bool supports_input_changes(InputChange) const override { return true; }
     Reduce() = default;
@@ -52,7 +57,8 @@ class Reduce : public cpu::Component {
     std::string name() const override { return "reduce"; }
     /// Every-step reduction is trial-invariant; a cadence is not.
     bool trial_invariant() const override { return every_ == 1; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, -50)};
     }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }

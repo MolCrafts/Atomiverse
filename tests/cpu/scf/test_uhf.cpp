@@ -14,7 +14,8 @@
 using ATV::cpu::scf::BasisSet;
 using ATV::cpu::scf::UHF;
 
-TEST(UHF, ConstructorStoresBasisOccupationChargeToleranceAndIterationCap) {
+TEST(UHF, ConstructorStoresBasisOccupationChargeToleranceAndIterationCap)
+{
     const UHF uhf{BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/4,
                   /*charge=*/1,    /*tol=*/1e-12, /*max_iter=*/50};
     EXPECT_EQ(uhf.basis, BasisSet::STO3G);
@@ -25,7 +26,8 @@ TEST(UHF, ConstructorStoresBasisOccupationChargeToleranceAndIterationCap) {
     EXPECT_EQ(uhf.max_iter, 50);
 }
 
-TEST(UHF, ConstructorDefaultsChargeToleranceAndIterationCap) {
+TEST(UHF, ConstructorDefaultsChargeToleranceAndIterationCap)
+{
     const UHF uhf{BasisSet::STO3G, /*n_alpha=*/1, /*n_beta=*/0};
     EXPECT_EQ(uhf.n_alpha, 1);
     EXPECT_EQ(uhf.n_beta, 0);
@@ -34,7 +36,8 @@ TEST(UHF, ConstructorDefaultsChargeToleranceAndIterationCap) {
     EXPECT_EQ(uhf.max_iter, 100);
 }
 
-TEST(UHF, InitialDensityUsesProjectedSpinSeedsAndClearsEmptyChannels) {
+TEST(UHF, InitialDensityUsesProjectedSpinSeedsAndClearsEmptyChannels)
+{
     ATV::cpu::Frame frame(1);
     frame.span(ATV::kAtom_atomic_number)[0] = 11;
     UHF sodium{BasisSet::Pople631G, 6, 5};
@@ -57,8 +60,7 @@ TEST(UHF, InitialDensityUsesProjectedSpinSeedsAndClearsEmptyChannels) {
     const auto spherical = radical.initial_density(oh, &overlap);
     ASSERT_EQ(overlap.shape()[0], 19u);
     // PySCF 2.15.1 UHF.get_init_guess, OH, def2-SVP, breaksym=0.
-    EXPECT_NEAR(spherical.P_alpha(0, 0) * overlap(0, 0), 1.0819260541158786,
-                1e-9);
+    EXPECT_NEAR(spherical.P_alpha(0, 0) * overlap(0, 0), 1.0819260541158786, 1e-9);
     EXPECT_DOUBLE_EQ(spherical.P_alpha(0, 0), spherical.P_beta(0, 0));
 
     frame.span(ATV::kAtom_atomic_number)[0] = 1;
@@ -67,7 +69,8 @@ TEST(UHF, InitialDensityUsesProjectedSpinSeedsAndClearsEmptyChannels) {
     EXPECT_DOUBLE_EQ(hydrogen.initial_density(frame).P_beta(0, 0), 0.);
 }
 
-TEST(UHF, InitialDensityRejectsInvalidOccupationOrEmptyMetricSpace) {
+TEST(UHF, InitialDensityRejectsInvalidOccupationOrEmptyMetricSpace)
+{
     ATV::cpu::Frame frame(1);
     frame.span(ATV::kAtom_atomic_number)[0] = 1;
     const UHF wrong{BasisSet::STO3G, 1, 1};
@@ -78,21 +81,21 @@ TEST(UHF, InitialDensityRejectsInvalidOccupationOrEmptyMetricSpace) {
     EXPECT_THROW(hydrogen.initial_density(frame), std::runtime_error);
 }
 
-TEST(UHF, NameIsUhf) {
+TEST(UHF, NameIsUhf)
+{
     const UHF uhf{BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/4,
                   /*charge=*/1,    /*tol=*/1e-12, /*max_iter=*/50};
     EXPECT_EQ(uhf.name(), "uhf");
 }
 
-TEST(UHF, DeltaScfRejectsInvalidPolicyAndRestoresPolicyOnGroundError) {
+TEST(UHF, DeltaScfRejectsInvalidPolicyAndRestoresPolicyOnGroundError)
+{
     using ATV::cpu::scf::MomStyle;
     ATV::cpu::Frame frame(1);
     UHF uhf{BasisSet::STO3G, 1, 0};
     uhf.mom = MomStyle::MOM;
-    EXPECT_THROW(uhf.delta_scf(frame, 0, 1, MomStyle::Off),
-                 std::invalid_argument);
-    EXPECT_THROW(uhf.delta_scf(frame, 0, 1, static_cast<MomStyle>(99)),
-                 std::invalid_argument);
+    EXPECT_THROW(uhf.delta_scf(frame, 0, 1, MomStyle::Off), std::invalid_argument);
+    EXPECT_THROW(uhf.delta_scf(frame, 0, 1, static_cast<MomStyle>(99)), std::invalid_argument);
     frame.span(ATV::kAtom_atomic_number)[0] = 2; // He requires two electrons.
     EXPECT_THROW(uhf.delta_scf(frame, 0, 1), std::invalid_argument);
     EXPECT_EQ(uhf.mom, MomStyle::MOM);

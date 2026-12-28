@@ -9,19 +9,23 @@
 #define ATV_RMSD_HD
 #endif
 
-namespace ATV::bias::internal {
+namespace ATV::bias::internal
+{
 
 // Mean squares below 1e-20 nm² count as zero RMSD with zero gradient.
-ATV_RMSD_HD inline double rmsd_from_mean_square(double square_angstroms) {
+ATV_RMSD_HD inline double rmsd_from_mean_square(double square_angstroms)
+{
     return square_angstroms < 1e-18 ? 0 : sqrt(square_angstroms);
 }
 
 // C = sum(current * reference^T). Return the proper rotation reference -> current.
 // A zero covariance leaves every rotation optimal, so choose the identity.
-ATV_RMSD_HD inline bool rmsd_fit(const double c[3][3], double rotation[3][3]) {
+ATV_RMSD_HD inline bool rmsd_fit(const double c[3][3], double rotation[3][3])
+{
     double scale = 0;
     for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j) {
+        for (int j = 0; j < 3; ++j)
+        {
             const double v = fabs(c[i][j]);
             if (!(v <= DBL_MAX))
                 return false;
@@ -31,11 +35,12 @@ ATV_RMSD_HD inline bool rmsd_fit(const double c[3][3], double rotation[3][3]) {
     double a[4][4]{}, q[4][4]{};
     for (int i = 0; i < 4; ++i)
         q[i][i] = 1;
-    if (scale > 0) {
-        const double trace =
-            c[0][0] / scale + c[1][1] / scale + c[2][2] / scale;
+    if (scale > 0)
+    {
+        const double trace = c[0][0] / scale + c[1][1] / scale + c[2][2] / scale;
         a[0][0] = trace;
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 3; ++i)
+        {
             const int j = (i + 1) % 3, k = (i + 2) % 3;
             a[0][i + 1] = a[i + 1][0] = c[j][k] / scale - c[k][j] / scale;
             for (int m = 0; m < 3; ++m)
@@ -45,10 +50,12 @@ ATV_RMSD_HD inline bool rmsd_fit(const double c[3][3], double rotation[3][3]) {
     }
 
     // Cyclic symmetric Jacobi sweeps. Scaling bounds the matrix entries by 3.
-    for (int sweep = 0;; ++sweep) {
+    for (int sweep = 0;; ++sweep)
+    {
         bool changed = false;
         for (int i = 0; i < 3; ++i)
-            for (int j = i + 1; j < 4; ++j) {
+            for (int j = i + 1; j < 4; ++j)
+            {
                 const double b = a[i][j];
                 if (fabs(b) <= DBL_EPSILON)
                     continue;
@@ -59,8 +66,10 @@ ATV_RMSD_HD inline bool rmsd_fit(const double c[3][3], double rotation[3][3]) {
                 a[i][i] -= t * b;
                 a[j][j] += t * b;
                 a[i][j] = a[j][i] = 0;
-                for (int k = 0; k < 4; ++k) {
-                    if (k != i && k != j) {
+                for (int k = 0; k < 4; ++k)
+                {
+                    if (k != i && k != j)
+                    {
                         const double u = a[k][i], v = a[k][j];
                         a[k][i] = a[i][k] = cs * u - sn * v;
                         a[k][j] = a[j][k] = sn * u + cs * v;
@@ -84,8 +93,7 @@ ATV_RMSD_HD inline bool rmsd_fit(const double c[3][3], double rotation[3][3]) {
         norm2 += q[i][best] * q[i][best];
     // The eigenvector rotates current onto reference. Conjugate for the inverse.
     const double inv = 1 / sqrt(norm2);
-    const double w = q[0][best] * inv, x = -q[1][best] * inv,
-                 y = -q[2][best] * inv, z = -q[3][best] * inv;
+    const double w = q[0][best] * inv, x = -q[1][best] * inv, y = -q[2][best] * inv, z = -q[3][best] * inv;
     rotation[0][0] = 1 - 2 * (y * y + z * z);
     rotation[0][1] = 2 * (x * y - w * z);
     rotation[0][2] = 2 * (x * z + w * y);

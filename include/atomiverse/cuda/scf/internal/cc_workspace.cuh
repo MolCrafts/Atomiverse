@@ -6,9 +6,11 @@
 #include <cstddef>
 #include <utility>
 
-namespace ATV::cuda::scf::internal {
+namespace ATV::cuda::scf::internal
+{
 
-struct CcWorkspace {
+struct CcWorkspace
+{
     static constexpr std::size_t blas_bytes = 32u << 20;
     int capacity;
     std::size_t bytes;
@@ -17,7 +19,8 @@ struct CcWorkspace {
     std::size_t t, trial, driving, g, tau, foo, fvv, fov, wo, wv, x, y, u, p;
     std::size_t denom, history, errors;
 
-    CcWorkspace(int n, int occupied, bool diis) {
+    CcWorkspace(int n, int occupied, bool diis)
+    {
         const std::size_t o = occupied, v = n - occupied;
         const auto s = o * v, d = s * s, len = s + d;
         const int n3 = n * n * n, n4 = n3 * n;
@@ -26,9 +29,7 @@ struct CcWorkspace {
         capacity = std::min(n4, 4 * n3);
         const auto oo = o * o, vv = v * v;
         std::size_t cursor = blas_bytes / sizeof(double);
-        auto take = [&](std::size_t count) {
-            return std::exchange(cursor, cursor + count);
-        };
+        auto take = [&](std::size_t count) { return std::exchange(cursor, cursor + count); };
         mo = take(n4);
         // Only mo survives rotation. Reuse its scratch for iteration.
         rotation = cursor;

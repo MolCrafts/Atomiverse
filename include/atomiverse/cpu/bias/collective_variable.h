@@ -6,12 +6,16 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
-namespace bias {
+namespace ATV
+{
+namespace cpu
+{
+namespace bias
+{
 
 /// @brief Narrow CV protocol: scalar ξ(R) and optional ∇_R ξ into caller storage.
-class CollectiveVariable {
+class CollectiveVariable
+{
   public:
     virtual ~CollectiveVariable() = default;
 

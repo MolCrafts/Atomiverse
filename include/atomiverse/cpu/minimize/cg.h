@@ -34,12 +34,16 @@
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/minimize/line_search.h"
 
-namespace ATV {
-namespace cpu {
-namespace minimizer {
+namespace ATV
+{
+namespace cpu
+{
+namespace minimizer
+{
 
 /// @brief Nonlinear conjugate-gradient Optimizer.
-class CG : public cpu::Optimizer {
+class CG : public cpu::Optimizer
+{
   public:
     /// @brief Construct CG optimizer.
     ///
@@ -47,9 +51,7 @@ class CG : public cpu::Optimizer {
     /// `cpu::ForceConverged` criterion (`opt.add_criterion(...)`).
     /// @param alpha0    Step size [Å²/eV] (default 0.01).
     /// @param formula Direction recurrence (default Polak–Ribière+).
-    explicit CG(double alpha0 = 0.01,
-                ATV::minimizer::CGFormula formula =
-                    ATV::minimizer::CGFormula::PolakRibierePlus);
+    explicit CG(double alpha0 = 0.01, ATV::minimizer::CGFormula formula = ATV::minimizer::CGFormula::PolakRibierePlus);
 
     /// @brief Select the line-search policy used at the `line_search` phase.
     ///
@@ -64,14 +66,14 @@ class CG : public cpu::Optimizer {
     /// @param max_step  Max trial displacement [Å]; caps alpha (default 0.2).
     /// @param min_alpha Alpha floor (default 1e-8).
     /// @return Reference to self for chaining.
-    CG& line_search(LineSearchMode mode = LineSearchMode::StrongWolfe,
-                    double c1 = 1e-4, double c2 = 0.1, double max_step = 0.2,
-                    double min_alpha = 1e-8);
+    CG& line_search(LineSearchMode mode = LineSearchMode::StrongWolfe, double c1 = 1e-4, double c2 = 0.1,
+                    double max_step = 0.2, double min_alpha = 1e-8);
 
     std::string name() const override { return "cg"; }
     /* role via Optimizer base */
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::line_search, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
@@ -81,9 +83,7 @@ class CG : public cpu::Optimizer {
     void launch(const cpu::LaunchContext& ctx) override;
 
     double max_force() const { return max_force_; }
-    const std::vector<ATV::minimizer::OptRecord>& trace() const {
-        return trace_;
-    }
+    const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
     std::optional<int> mobile_;
@@ -92,8 +92,7 @@ class CG : public cpu::Optimizer {
     ATV::minimizer::CGFormula formula_;
 
     /// @brief `d = -g` over `[0, dim)`; returns the local partial `gᵀg`.
-    static double steepest_descent_(const std::vector<double>& g,
-                                    std::vector<double>& d, int dim);
+    static double steepest_descent_(const std::vector<double>& g, std::vector<double>& d, int dim);
 
     // Line search. Default StrongWolfe (c2=0.1 for CG); `line_search()` overrides.
     LineSearchMode ls_mode_ = LineSearchMode::StrongWolfe;

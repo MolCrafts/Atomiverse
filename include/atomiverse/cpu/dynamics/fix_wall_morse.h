@@ -5,12 +5,14 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/bias.h"
 
-namespace ATV::cpu::md {
+namespace ATV::cpu::md
+{
 
 /// @brief Fixed Morse face acting on owned atoms. Energy is shifted at
 /// cutoff. Force and energy vanish at and beyond cutoff. Contact at or
 /// behind the plane throws before this face deposits any contribution.
-class FixWallMorse final : public Bias {
+class FixWallMorse final : public Bias
+{
   public:
     /// @brief Construct a single face in run units.
     /// @param axis Normal dimension (0=x, 1=y, 2=z).
@@ -20,15 +22,15 @@ class FixWallMorse final : public Bias {
     /// @param alpha Positive finite inverse range [1/length].
     /// @param r0 Nonnegative finite equilibrium separation [length].
     /// @param cutoff Positive finite interaction range [length].
-    FixWallMorse(int axis, int side, double wall_pos, double epsilon,
-                 double alpha, double r0, double cutoff);
+    FixWallMorse(int axis, int side, double wall_pos, double epsilon, double alpha, double r0, double cutoff);
 
     /// @brief Identify this bias.
     /// @return Component name.
     std::string name() const override { return "fix_wall_morse"; }
     /// @brief Schedule after the ordinary force evaluation.
     /// @return MD post-force binding.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
     /// @brief Apply the wall before the first MD kick.
@@ -42,10 +44,12 @@ class FixWallMorse final : public Bias {
     double last_reaction() const noexcept { return reaction_; }
 
   private:
-    struct Face {
+    struct Face
+    {
         int axis, side;
         double plane, cutoff, epsilon, alpha, r0, amplitude, offset;
-        struct Point {
+        struct Point
+        {
             double energy, normal_force;
         };
         Point evaluate(double d) const;

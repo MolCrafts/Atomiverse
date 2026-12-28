@@ -7,7 +7,8 @@
 using ATV::bias::internal::rmsd_fit;
 using ATV::bias::internal::rmsd_from_mean_square;
 
-TEST(RmsdFit, RmsdFromMeanSquareAppliesStrictCutoff) {
+TEST(RmsdFit, RmsdFromMeanSquareAppliesStrictCutoff)
+{
     constexpr double cutoff = 1e-18;
     const double above = std::nextafter(cutoff, 1.0);
     EXPECT_EQ(rmsd_from_mean_square(std::nextafter(cutoff, 0.0)), 0.0);
@@ -15,12 +16,12 @@ TEST(RmsdFit, RmsdFromMeanSquareAppliesStrictCutoff) {
     EXPECT_EQ(rmsd_from_mean_square(above), std::sqrt(above));
 }
 
-TEST(RmsdFit, RmsdFitMapsReferenceToCurrentAcrossScales) {
+TEST(RmsdFit, RmsdFitMapsReferenceToCurrentAcrossScales)
+{
     // Rotation by pi about (1,2,2)/3 followed by a quarter turn around z.
-    const double expected[][3] = {{-4. / 9, 1. / 9, -8. / 9},
-                                  {-7. / 9, 4. / 9, 4. / 9},
-                                  {4. / 9, 8. / 9, -1. / 9}};
-    for (double scale : {1e-200, 1., 1e200}) {
+    const double expected[][3] = {{-4. / 9, 1. / 9, -8. / 9}, {-7. / 9, 4. / 9, 4. / 9}, {4. / 9, 8. / 9, -1. / 9}};
+    for (double scale : {1e-200, 1., 1e200})
+    {
         double c[3][3], q[3][3];
         for (int i = 0; i < 3; ++i)
             for (int j = 0; j < 3; ++j)
@@ -32,7 +33,8 @@ TEST(RmsdFit, RmsdFitMapsReferenceToCurrentAcrossScales) {
     }
 }
 
-TEST(RmsdFit, RmsdFitRejectsNonfiniteCovariance) {
+TEST(RmsdFit, RmsdFitRejectsNonfiniteCovariance)
+{
     double c[3][3]{}, q[3][3];
     c[0][2] = NAN;
     EXPECT_FALSE(rmsd_fit(c, q));

@@ -13,17 +13,20 @@
 
 #include <type_traits>
 
-namespace ATV {
+namespace ATV
+{
 
 template <typename PhaseEnum, typename DeviceTag>
-void Driver<PhaseEnum, DeviceTag>::run(frame_type& frame, int n_steps) {
+void Driver<PhaseEnum, DeviceTag>::run(frame_type& frame, int n_steps)
+{
     if (!backend_)
         backend_ = std::make_unique<BackendT>();
     traits::run(*backend_, frame, plan_, units_, n_steps);
 }
 
 template <typename PhaseEnum, typename DeviceTag>
-void Driver<PhaseEnum, DeviceTag>::enable_profiling(ProfileLevel level) {
+void Driver<PhaseEnum, DeviceTag>::enable_profiling(ProfileLevel level)
+{
     require_mutable_();
     if (!backend_)
         backend_ = std::make_unique<BackendT>();
@@ -31,7 +34,8 @@ void Driver<PhaseEnum, DeviceTag>::enable_profiling(ProfileLevel level) {
 }
 
 template <typename PhaseEnum, typename DeviceTag>
-const Profile& Driver<PhaseEnum, DeviceTag>::profile() const {
+const Profile& Driver<PhaseEnum, DeviceTag>::profile() const
+{
     if (backend_)
         return backend_->profile();
     static const Profile empty{traits::profile_backend, traits::profile_clock};
@@ -39,9 +43,11 @@ const Profile& Driver<PhaseEnum, DeviceTag>::profile() const {
 }
 
 template <typename PhaseEnum, typename DeviceTag>
-void Driver<PhaseEnum, DeviceTag>::shutdown() {
+void Driver<PhaseEnum, DeviceTag>::shutdown()
+{
     require_mutable_();
-    if (backend_) {
+    if (backend_)
+    {
         backend_->shutdown();
         backend_.reset();
     }

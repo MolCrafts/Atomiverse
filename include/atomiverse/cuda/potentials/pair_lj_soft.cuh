@@ -5,10 +5,12 @@
 #include <memory>
 #include <string>
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 
 /// @brief Beutler soft-core Lennard-Jones on the neighbor list's cluster tiles.
-class PairLJSoft : public Pair {
+class PairLJSoft : public Pair
+{
   public:
     /// @brief Construct with parameters in the run's units.
     /// @param epsilon Well depth [eV].
@@ -17,8 +19,7 @@ class PairLJSoft : public Pair {
     /// @param alpha   Soft-core strength (dimensionless, default 0.5).
     /// @param p       Soft-core λ power (dimensionless, default 1).
     /// @throws std::invalid_argument if any length/energy/α/p is non-positive.
-    PairLJSoft(double epsilon, double sigma, double cutoff, double alpha = 0.5,
-               double p = 1.0);
+    PairLJSoft(double epsilon, double sigma, double cutoff, double alpha = 0.5, double p = 1.0);
     ~PairLJSoft() override;
     PairLJSoft(PairLJSoft&&) noexcept;
     PairLJSoft& operator=(PairLJSoft&&) noexcept;

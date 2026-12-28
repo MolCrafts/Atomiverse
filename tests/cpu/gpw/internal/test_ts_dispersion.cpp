@@ -15,11 +15,13 @@
 
 using ATV::cpu::gpw::ts_pbe;
 
-namespace {
+namespace
+{
 
 constexpr double kAngToBohr = 1.0 / 0.52917720859;
 
-std::vector<std::array<double, 3>> water_dimer_bohr() {
+std::vector<std::array<double, 3>> water_dimer_bohr()
+{
     const double ang[6][3] = {
         {0.000000, 0.000000, 0.000000},  // O
         {0.758602, 0.000000, 0.504284},  // H
@@ -41,12 +43,12 @@ const std::vector<int> kZ = {8, 1, 1, 8, 1, 1};
 
 // Volume-scaled TS: analytic forces match the central difference of the
 // energy at fixed Hirshfeld volumes.
-TEST(TsDispersion, TsPbeForcesMatchFiniteDifferenceAtFixedVolumes) {
+TEST(TsDispersion, TsPbeForcesMatchFiniteDifferenceAtFixedVolumes)
+{
     auto pos = water_dimer_bohr();
     const double cell0[3] = {0.0, 0.0, 0.0};
     const std::vector<double> v = {0.74, 0.65, 0.65, 0.72, 0.58, 0.58};
-    const auto r =
-        ts_pbe(kZ, pos, cell0, /*periodic=*/false, 94.2, 0.94, 20.0, v);
+    const auto r = ts_pbe(kZ, pos, cell0, /*periodic=*/false, 94.2, 0.94, 20.0, v);
     ASSERT_EQ(r.forces.size(), 6u);
     EXPECT_TRUE(std::isfinite(r.energy));
     EXPECT_LT(r.energy, 0.0);
@@ -54,15 +56,15 @@ TEST(TsDispersion, TsPbeForcesMatchFiniteDifferenceAtFixedVolumes) {
     const double h = 1.0e-5;
     double max_err = 0.0;
     auto pos_fd = pos;
-    for (std::size_t i = 0; i < 6; ++i) {
-        for (int d = 0; d < 3; ++d) {
+    for (std::size_t i = 0; i < 6; ++i)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
             const double save = pos_fd[i][d];
             pos_fd[i][d] = save + h;
-            const double ep =
-                ts_pbe(kZ, pos_fd, cell0, false, 94.2, 0.94, 20.0, v).energy;
+            const double ep = ts_pbe(kZ, pos_fd, cell0, false, 94.2, 0.94, 20.0, v).energy;
             pos_fd[i][d] = save - h;
-            const double em =
-                ts_pbe(kZ, pos_fd, cell0, false, 94.2, 0.94, 20.0, v).energy;
+            const double em = ts_pbe(kZ, pos_fd, cell0, false, 94.2, 0.94, 20.0, v).energy;
             pos_fd[i][d] = save;
             const double fd = -(ep - em) / (2.0 * h);
             max_err = std::max(max_err, std::abs(fd - r.forces[i][d]));

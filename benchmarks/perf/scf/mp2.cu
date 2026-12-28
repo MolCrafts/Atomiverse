@@ -23,23 +23,25 @@
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "water_chain.h"
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 namespace wc = atv_perf::water_chain;
 
-struct CudaMp2 {
+struct CudaMp2
+{
     cuda::scf::RHF hf;
     cuda::scf::MP2 mp2;
     explicit CudaMp2(std::size_t budget)
-        : hf{cpu::scf::BasisSet::STO3G, 0,   wc::kScfTol,
-             wc::kMaxIterations,        0.0, false},
-          mp2{hf, budget} {}
+        : hf{cpu::scf::BasisSet::STO3G, 0, wc::kScfTol, wc::kMaxIterations, 0.0, false}, mp2{hf, budget}
+    {
+    }
 };
 
-wc::Result cpu_mp2(cpu::Frame frame) {
-    cpu::scf::RHF hf{cpu::scf::BasisSet::STO3G, 0, wc::kScfTol,
-                     wc::kMaxIterations};
+wc::Result cpu_mp2(cpu::Frame frame)
+{
+    cpu::scf::RHF hf{cpu::scf::BasisSet::STO3G, 0, wc::kScfTol, wc::kMaxIterations};
     hf.init_guess = cpu::scf::InitGuess::Hcore;
     hf.damping_factor = 0;
     hf.diis_start_iter = 1;
@@ -54,7 +56,8 @@ ATV_PERF_CASE(s, {"scf.mp2",
                   "complete CUDA RHF + canonical MP2 call, STO-3G water chain",
                   {"cold", "warm"},
                   0.03,
-                  1e-4}) {
+                  1e-4})
+{
     const int waters = s.size(4);
     if (waters < 1 || waters > 32)
         throw UsageError("--size must be in [1, 32]");
@@ -81,10 +84,13 @@ ATV_PERF_CASE(s, {"scf.mp2",
         methods.push_back(std::make_unique<CudaMp2>(budget));
     s.warmup([&] {
         auto f = prototype;
-        if (cold) {
+        if (cold)
+        {
             CudaMp2 m{budget};
             m.mp2.calc_energy(f);
-        } else {
+        }
+        else
+        {
             methods.front()->mp2.calc_energy(f);
         }
         ATV_CUDA_CHECK(cudaDeviceSynchronize());
@@ -109,17 +115,12 @@ ATV_PERF_CASE(s, {"scf.mp2",
 
     const auto ref = cpu_mp2(prototype);
     wc::require(ref);
-    constexpr const char* why =
-        "cpu::scf RHF + MP2 on the same chain; both SCFs converge to 1e-10, "
-        "from different guesses and stopping criteria";
-    s.check_cpu_twin("e_tot", last.e_tot, ref.e_tot, wc::kEnergyTolHa, 0.0,
-                     "Ha", why);
-    s.check_cpu_twin("e_corr", last.e_corr, ref.e_corr, wc::kEnergyTolHa, 0.0,
-                     "Ha", why);
-    s.check_cpu_twin("e_os", last.e_corr_os, ref.e_corr_os, wc::kEnergyTolHa,
-                     0.0, "Ha", why);
-    s.check_cpu_twin("e_ss", last.e_corr_ss, ref.e_corr_ss, wc::kEnergyTolHa,
-                     0.0, "Ha", why);
+    constexpr const char* why = "cpu::scf RHF + MP2 on the same chain; both SCFs converge to 1e-10, "
+                                "from different guesses and stopping criteria";
+    s.check_cpu_twin("e_tot", last.e_tot, ref.e_tot, wc::kEnergyTolHa, 0.0, "Ha", why);
+    s.check_cpu_twin("e_corr", last.e_corr, ref.e_corr, wc::kEnergyTolHa, 0.0, "Ha", why);
+    s.check_cpu_twin("e_os", last.e_corr_os, ref.e_corr_os, wc::kEnergyTolHa, 0.0, "Ha", why);
+    s.check_cpu_twin("e_ss", last.e_corr_ss, ref.e_corr_ss, wc::kEnergyTolHa, 0.0, "Ha", why);
     wc::check_pins(s, last, waters);
 }
 

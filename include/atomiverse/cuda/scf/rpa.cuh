@@ -3,10 +3,12 @@
 #include "atomiverse/cpu/scf/rpa.h"
 #include "atomiverse/cuda/scf/rhf.cuh"
 
-namespace ATV::cuda::scf {
+namespace ATV::cuda::scf
+{
 /// @brief All-electron direct RPA on standalone closed-shell RHF orbitals.
 template <>
-class DirectRPA<RHF> {
+class DirectRPA<RHF>
+{
   public:
     /// @brief Borrow the reference, including any subsequent standalone solve.
     /// @param mf RHF method that outlives this object.

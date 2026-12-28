@@ -37,14 +37,16 @@
 #define ATV_MD_HD
 #endif
 
-namespace ATV::md {
+namespace ATV::md
+{
 
 /// @brief Number of Nordsieck values per variable (y and five derivatives).
 inline constexpr int kGearValues = 6;
 
 /// @brief Predictor: \(z \leftarrow P z\) in place (Pascal triangle).
 /// @param z Scaled Nordsieck vector, \(z_0 = y\) … \(z_5\).
-ATV_MD_HD inline void gear_predict(double* z) {
+ATV_MD_HD inline void gear_predict(double* z)
+{
     for (int i = 0; i < kGearValues - 1; ++i)
         for (int j = kGearValues - 2; j >= i; --j)
             z[j] += z[j + 1];
@@ -57,7 +59,8 @@ ATV_MD_HD inline void gear_predict(double* z) {
 ///
 /// Written out rather than looped over a coefficient table so device code
 /// needs no constant-memory array.
-ATV_MD_HD inline void gear_correct(double* z, double h_rate) {
+ATV_MD_HD inline void gear_correct(double* z, double h_rate)
+{
     const double delta = h_rate - z[1];
     z[0] += (95.0 / 288.0) * delta;
     z[1] += delta;

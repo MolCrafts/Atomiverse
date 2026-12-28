@@ -23,10 +23,12 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// @brief Fill row `i` with distinct, recognizable values keyed by `seed`.
-void fill_row(cpu::Frame& frame, int i, double seed) {
+void fill_row(cpu::Frame& frame, int i, double seed)
+{
     frame.span(kAtom_x)[i] = seed + 0.1;
     frame.span(kAtom_y)[i] = seed + 0.2;
     frame.span(kAtom_z)[i] = seed + 0.3;
@@ -48,17 +50,17 @@ void fill_row(cpu::Frame& frame, int i, double seed) {
 
 /// @brief Registry extension column `rho` (one StorageReal per row) that
 ///        migrates and is exchanged.
-const ColKey<StorageReal> kRhoKey{"atoms", "rho", kDynamicFieldId,
-                                  ColDType::Storage};
+const ColKey<StorageReal> kRhoKey{"atoms", "rho", kDynamicFieldId, ColDType::Storage};
 
-void insert_rho(cpu::Frame& frame) {
+void insert_rho(cpu::Frame& frame)
+{
     frame.block("atoms").insert(
-        "rho", cpu::ColumnSpec{ColDType::Storage, 1, ColGroup::Core, 0,
-                               kColMigrate | kColExchange, kDynamicFieldId});
+        "rho", cpu::ColumnSpec{ColDType::Storage, 1, ColGroup::Core, 0, kColMigrate | kColExchange, kDynamicFieldId});
 }
 
 /// @brief Four atoms with an improper 0-1-2-3 and its tag index built.
-cpu::Frame make_right_angle_improper() {
+cpu::Frame make_right_angle_improper()
+{
     cpu::Frame frame(4);
     frame.span(ATV::kAtom_x)[0] = 0.0;
     frame.span(ATV::kAtom_y)[0] = 0.0;
@@ -72,7 +74,8 @@ cpu::Frame make_right_angle_improper() {
     frame.span(ATV::kAtom_x)[3] = 1.0;
     frame.span(ATV::kAtom_y)[3] = 1.0;
     frame.span(ATV::kAtom_z)[3] = 1.0;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         frame.span(ATV::kAtom_mass)[i] = 12.0;
         frame.span(ATV::kAtom_type)[i] = 0;
     }
@@ -83,7 +86,8 @@ cpu::Frame make_right_angle_improper() {
     return frame;
 }
 
-GhostContract folded(std::span<const GhostField> fields) {
+GhostContract folded(std::span<const GhostField> fields)
+{
     GhostContract c;
     c.declare(fields);
     return c;
@@ -93,24 +97,25 @@ GhostContract folded(std::span<const GhostField> fields) {
 
 // ── Constructor: schema binding and defaults ───────────────────────────────
 
-TEST(Frame, ConstructorBindsEverySchemaColumnOnce) {
+TEST(Frame, ConstructorBindsEverySchemaColumnOnce)
+{
     cpu::Frame frame(16385);
     frame.reserve_topology(2, 1, 1, 6);
     std::set<std::string> keys;
-    for (const auto& [key, column] : frame.block("atoms").columns()) {
+    for (const auto& [key, column] : frame.block("atoms").columns())
+    {
         (void)column;
         EXPECT_TRUE(keys.insert(key).second) << "duplicate schema key " << key;
     }
-    EXPECT_EQ(static_cast<int>(frame.block("atoms").columns().size()),
-              kAtomFieldCount);
+    EXPECT_EQ(static_cast<int>(frame.block("atoms").columns().size()), kAtomFieldCount);
     EXPECT_EQ(static_cast<int>(keys.size()), kAtomFieldCount);
     for (const FieldSpec& spec : kAtomFieldSpecs)
-        EXPECT_EQ(keys.count(spec.key), 1u)
-            << "missing schema key " << spec.key;
+        EXPECT_EQ(keys.count(spec.key), 1u) << "missing schema key " << spec.key;
 }
 
 // Two columns, one meaning each, both allocated by Frame(n).
-TEST(Frame, ConstructorAllocatesDistinctTypeAndSpeciesColumns) {
+TEST(Frame, ConstructorAllocatesDistinctTypeAndSpeciesColumns)
+{
     cpu::Frame frame(2);
     ASSERT_TRUE(frame.has("atoms", "type"));
     ASSERT_TRUE(frame.has("atoms", "atomic_number"));
@@ -121,22 +126,26 @@ TEST(Frame, ConstructorAllocatesDistinctTypeAndSpeciesColumns) {
     EXPECT_NE(kAtom_type.wire_id, kAtom_atomic_number.wire_id);
 }
 
-TEST(Frame, ConstructorSeedsIdentityTags) {
+TEST(Frame, ConstructorSeedsIdentityTags)
+{
     constexpr int n = 16385;
     cpu::Frame frame(n);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         EXPECT_EQ(frame.span(ATV::kAtom_tag)[i], static_cast<std::int64_t>(i))
             << "tag at index " << i << " should equal i by default";
     }
 }
 
-TEST(Frame, ConstructorZerosImage) {
+TEST(Frame, ConstructorZerosImage)
+{
     constexpr int n = 16385;
     cpu::Frame frame(n);
-    for (int i = 0; i < n; ++i) {
-        for (int d = 0; d < 3; ++d) {
-            EXPECT_EQ(frame.span(ATV::kAtom_image)(i, d),
-                      static_cast<ATV::ImageInt>(0))
+    for (int i = 0; i < n; ++i)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            EXPECT_EQ(frame.span(ATV::kAtom_image)(i, d), static_cast<ATV::ImageInt>(0))
                 << "image(" << i << "," << d << ") should default to 0";
         }
     }
@@ -145,7 +154,8 @@ TEST(Frame, ConstructorZerosImage) {
 // Per-atom SoA fields are sized to capacity `nmax` (LAMMPS DELTA growth,
 // floored at 64), not exactly `n`; `image` is a `[nmax, 3]` array with the
 // same row count as the other per-atom fields.
-TEST(Frame, ConstructorSizesRowsToCapacity) {
+TEST(Frame, ConstructorSizesRowsToCapacity)
+{
     constexpr int n = 37;
     cpu::Frame frame(n);
     EXPECT_GE(frame.capacity(), n);
@@ -155,7 +165,8 @@ TEST(Frame, ConstructorSizesRowsToCapacity) {
 
 /// Every per-term energy scalar and both stress tensors of the typed meta
 /// block start at zero.
-TEST(Frame, ConstructorZerosEnergyAndStressMeta) {
+TEST(Frame, ConstructorZerosEnergyAndStressMeta)
+{
     cpu::Frame frame;
     EXPECT_EQ(frame.meta.get(kEnergy), 0.0);
     EXPECT_EQ(frame.meta.get(kEnergyPair), 0.0);
@@ -168,7 +179,8 @@ TEST(Frame, ConstructorZerosEnergyAndStressMeta) {
     EXPECT_EQ(frame.meta.get(kConserved), 0.0);
     const auto& stress = frame.meta.get(kStress);
     const auto& stress_kinetic = frame.meta.get(kStressKinetic);
-    for (int k = 0; k < 6; ++k) {
+    for (int k = 0; k < 6; ++k)
+    {
         EXPECT_EQ(stress[static_cast<std::size_t>(k)], 0.0);
         EXPECT_EQ(stress_kinetic[static_cast<std::size_t>(k)], 0.0);
     }
@@ -176,12 +188,14 @@ TEST(Frame, ConstructorZerosEnergyAndStressMeta) {
 
 // ── reserve_topology / has / span ──────────────────────────────────────────
 
-TEST(Frame, ReserveTopologySetsTopologyColumnWidths) {
+TEST(Frame, ReserveTopologySetsTopologyColumnWidths)
+{
     cpu::Frame frame(4);
     frame.reserve_topology(2, 1, 1, 6);
     const auto refs = frame.block("atoms").resolve_columns();
     ASSERT_EQ(static_cast<int>(refs.size()), kAtomFieldCount);
-    for (const auto& ref : refs) {
+    for (const auto& ref : refs)
+    {
         int expected = 1;
         if (ref.key == "image" || ref.key == "nspecial")
             expected = 3;
@@ -205,7 +219,8 @@ TEST(Frame, ReserveTopologySetsTopologyColumnWidths) {
     }
 }
 
-TEST(Frame, HasTracksLazyTopologyColumns) {
+TEST(Frame, HasTracksLazyTopologyColumns)
+{
     cpu::Frame frame(3);
     EXPECT_TRUE(frame.has("atoms", "x"));
     EXPECT_TRUE(frame.has("atoms", "num_bond")); // counts always present
@@ -219,7 +234,8 @@ TEST(Frame, HasTracksLazyTopologyColumns) {
     EXPECT_FALSE(frame.has("bonds", "x"));
 }
 
-TEST(Frame, SpanResolvesTypedColumns) {
+TEST(Frame, SpanResolvesTypedColumns)
+{
     cpu::Frame frame(3);
     auto x = frame.span(kAtom_x);
     x[1] = StorageReal(4.5);
@@ -231,37 +247,36 @@ TEST(Frame, SpanResolvesTypedColumns) {
     EXPECT_EQ(frame.span(ATV::kAtom_image)(2, 1), 7);
 }
 
-TEST(Frame, SpanRejectsUnknownKeyAndWrongType) {
+TEST(Frame, SpanRejectsUnknownKeyAndWrongType)
+{
     cpu::Frame frame(2);
-    EXPECT_THROW(frame.span(ColKey<StorageReal>{
-                     "atoms", "nope", kDynamicFieldId, ColDType::Storage}),
+    EXPECT_THROW(frame.span(ColKey<StorageReal>{"atoms", "nope", kDynamicFieldId, ColDType::Storage}),
                  cpu::column_error);
-    EXPECT_THROW(
-        frame.span(ColKey<int>{"atoms", "x", kDynamicFieldId, ColDType::Int}),
-        cpu::column_error);
-    EXPECT_THROW(frame.span(ColKey<StorageReal>{"bonds", "x", kDynamicFieldId,
-                                                ColDType::Storage}),
-                 cpu::column_error);
+    EXPECT_THROW(frame.span(ColKey<int>{"atoms", "x", kDynamicFieldId, ColDType::Int}), cpu::column_error);
+    EXPECT_THROW(frame.span(ColKey<StorageReal>{"bonds", "x", kDynamicFieldId, ColDType::Storage}), cpu::column_error);
 }
 
 // ── A left-out identity column ─────────────────────────────────────────────
 
 /// A left-out identity column throws the how-to on read.
-TEST(Frame, SpanOfErasedColumnThrowsHowTo) {
+TEST(Frame, SpanOfErasedColumnThrowsHowTo)
+{
     cpu::Frame frame(2);
     frame.block("atoms").erase(kAtom_atomic_number.key);
-    try {
+    try
+    {
         (void)frame.span(kAtom_atomic_number);
         FAIL() << "a removed species column must not read";
-    } catch (const cpu::column_error& e) {
-        EXPECT_NE(std::string(e.what()).find("atoms.atomic_number"),
-                  std::string::npos)
-            << e.what();
+    }
+    catch (const cpu::column_error& e)
+    {
+        EXPECT_NE(std::string(e.what()).find("atoms.atomic_number"), std::string::npos) << e.what();
     }
 }
 
 /// ...stays out of a structural clone...
-TEST(Frame, CloneStructureKeepsErasedColumnOut) {
+TEST(Frame, CloneStructureKeepsErasedColumnOut)
+{
     cpu::Frame frame(2);
     frame.block("atoms").erase(kAtom_atomic_number.key);
     const cpu::Frame clone = frame.clone_structure(4);
@@ -270,7 +285,8 @@ TEST(Frame, CloneStructureKeepsErasedColumnOut) {
 }
 
 /// ...and comes back zero-filled through insert_field.
-TEST(Frame, InsertFieldRestoresErasedColumnZeroFilled) {
+TEST(Frame, InsertFieldRestoresErasedColumnZeroFilled)
+{
     cpu::Frame frame(2);
     frame.block("atoms").erase(kAtom_atomic_number.key);
     frame.insert_field(AtomFieldId::atomic_number);
@@ -282,7 +298,8 @@ TEST(Frame, InsertFieldRestoresErasedColumnZeroFilled) {
 
 // ── grow / set_nlocal ──────────────────────────────────────────────────────
 
-TEST(Frame, GrowPreservesLiveRowsAndZeroesTail) {
+TEST(Frame, GrowPreservesLiveRowsAndZeroesTail)
+{
     // Regression pin for a real data-loss bug: grow() trusted
     // xt::xtensor::resize to keep the prefix, and it does NOT — the first
     // GCMC insertion past the initial capacity (a chunked 64 → 4160 grow)
@@ -290,16 +307,17 @@ TEST(Frame, GrowPreservesLiveRowsAndZeroesTail) {
     // Markov chain on a NaN energy. grow() now reallocates through
     // set_capacity's explicit copy.
     cpu::Frame frame(45); // ctor floors capacity at 64
-    for (int i = 0; i < 45; ++i) {
+    for (int i = 0; i < 45; ++i)
+    {
         fill_row(frame, i, 10.0 * i);
         frame.span(kAtom_tag)[i] = 1000 + i;
     }
     const int nmax0 = frame.capacity();
     frame.grow(frame.capacity() + 1); // forces the chunked reallocation
     ASSERT_GT(frame.capacity(), nmax0);
-    for (int i = 0; i < 45; ++i) {
-        EXPECT_EQ(frame.span(kAtom_x)[i], StorageReal(10.0 * i + 0.1))
-            << "row " << i;
+    for (int i = 0; i < 45; ++i)
+    {
+        EXPECT_EQ(frame.span(kAtom_x)[i], StorageReal(10.0 * i + 0.1)) << "row " << i;
         EXPECT_EQ(frame.span(kAtom_vz)[i], StorageReal(10.0 * i + 0.6));
         EXPECT_EQ(frame.span(kAtom_mass)[i], StorageReal(10.0 * i + 1.0));
         EXPECT_EQ(frame.span(kAtom_tag)[i], 1000 + i);
@@ -311,7 +329,8 @@ TEST(Frame, GrowPreservesLiveRowsAndZeroesTail) {
 
 /// A registry extension column survives a chunked reallocation (the probe-4
 /// bug class), with a zeroed tail.
-TEST(Frame, GrowPreservesExtensionColumn) {
+TEST(Frame, GrowPreservesExtensionColumn)
+{
     cpu::Frame frame(3);
     insert_rho(frame);
     EXPECT_TRUE(frame.has("atoms", "rho"));
@@ -326,7 +345,8 @@ TEST(Frame, GrowPreservesExtensionColumn) {
     EXPECT_EQ(rho[frame.capacity() - 1], StorageReal(0)); // zeroed tail
 }
 
-TEST(Frame, SetNlocalUpdatesMetaCount) {
+TEST(Frame, SetNlocalUpdatesMetaCount)
+{
     cpu::Frame frame(5);
     EXPECT_EQ(frame.meta.get(kNLocal), 5);
     frame.set_nlocal(3);
@@ -335,15 +355,15 @@ TEST(Frame, SetNlocalUpdatesMetaCount) {
 
 // ── copy_row ───────────────────────────────────────────────────────────────
 
-TEST(Frame, CopyRowCopiesEveryAtomColumn) {
+TEST(Frame, CopyRowCopiesEveryAtomColumn)
+{
     cpu::Frame frame(4);
     fill_row(frame, 3, 30.0);
     fill_row(frame, 1, 10.0);
 
     frame.copy_row(1, 3);
 
-#define EXPECT_COLUMN_COPIED(key)                                              \
-    EXPECT_EQ(frame.span(key)[1], frame.span(key)[3])
+#define EXPECT_COLUMN_COPIED(key) EXPECT_EQ(frame.span(key)[1], frame.span(key)[3])
     EXPECT_COLUMN_COPIED(kAtom_x);
     EXPECT_COLUMN_COPIED(kAtom_y);
     EXPECT_COLUMN_COPIED(kAtom_z);
@@ -363,7 +383,8 @@ TEST(Frame, CopyRowCopiesEveryAtomColumn) {
         EXPECT_EQ(image(1, d), image(3, d));
 }
 
-TEST(Frame, CopyRowCopiesExtensionColumn) {
+TEST(Frame, CopyRowCopiesExtensionColumn)
+{
     cpu::Frame frame(3);
     insert_rho(frame);
     auto rho = frame.span(kRhoKey);
@@ -372,7 +393,8 @@ TEST(Frame, CopyRowCopiesExtensionColumn) {
     EXPECT_EQ(rho[1], StorageReal(2.5));
 }
 
-TEST(Frame, CopyRowCopiesTopology) {
+TEST(Frame, CopyRowCopiesTopology)
+{
     cpu::Frame frame(4);
     // Tags are identity by construction; bond 0-3 is owned by atom 0
     // (first endpoint), angle 0-3-2 by its center atom 3.
@@ -384,21 +406,18 @@ TEST(Frame, CopyRowCopiesTopology) {
     frame.copy_row(1, 3);
 
     EXPECT_EQ(frame.span(kAtom_num_angle)[1], frame.span(kAtom_num_angle)[3]);
-    EXPECT_EQ(frame.span(kAtom_angle_atom)(1, 0),
-              frame.span(kAtom_angle_atom)(3, 0));
-    EXPECT_EQ(frame.span(kAtom_angle_atom)(1, 1),
-              frame.span(kAtom_angle_atom)(3, 1));
-    EXPECT_EQ(frame.span(kAtom_angle_type)(1, 0),
-              frame.span(kAtom_angle_type)(3, 0));
+    EXPECT_EQ(frame.span(kAtom_angle_atom)(1, 0), frame.span(kAtom_angle_atom)(3, 0));
+    EXPECT_EQ(frame.span(kAtom_angle_atom)(1, 1), frame.span(kAtom_angle_atom)(3, 1));
+    EXPECT_EQ(frame.span(kAtom_angle_type)(1, 0), frame.span(kAtom_angle_type)(3, 0));
 
     frame.copy_row(2, 0); // bond owner row moves too
     EXPECT_EQ(frame.span(kAtom_num_bond)[2], 1);
-    EXPECT_EQ(frame.span(kAtom_bond_atom)(2, 0),
-              frame.span(kAtom_bond_atom)(0, 0));
+    EXPECT_EQ(frame.span(kAtom_bond_atom)(2, 0), frame.span(kAtom_bond_atom)(0, 0));
     EXPECT_EQ(frame.span(kAtom_bond_type)(2, 0), 7);
 }
 
-TEST(Frame, CopyRowOntoItselfIsNoOp) {
+TEST(Frame, CopyRowOntoItselfIsNoOp)
+{
     cpu::Frame frame(2);
     fill_row(frame, 0, 5.0);
     frame.copy_row(0, 0);
@@ -408,28 +427,34 @@ TEST(Frame, CopyRowOntoItselfIsNoOp) {
 
 // ── acquire_tag ────────────────────────────────────────────────────────────
 
-TEST(Frame, AcquireTagSeedsPastLiveMaximum) {
+TEST(Frame, AcquireTagSeedsPastLiveMaximum)
+{
     cpu::Frame frame(3);                // identity tags 0,1,2
     frame.span(ATV::kAtom_tag)[1] = 41; // a restart-style sparse tag
     EXPECT_EQ(frame.acquire_tag(), 42);
     EXPECT_EQ(frame.acquire_tag(), 43); // monotonic thereafter
 }
 
-TEST(Frame, AcquireTagStaysUniqueAcrossInsertDeleteCycles) {
+TEST(Frame, AcquireTagStaysUniqueAcrossInsertDeleteCycles)
+{
     // ac-004: 1000 random insert/delete cycles never produce a duplicate
     // tag. Delete = compact-last-into-victim (the GCMC deletion primitive);
     // insert = write a fresh row at nlocal with acquire_tag().
     cpu::Frame frame(8);
     std::mt19937_64 rng(2026u);
 
-    for (int cycle = 0; cycle < 1000; ++cycle) {
+    for (int cycle = 0; cycle < 1000; ++cycle)
+    {
         std::uniform_int_distribution<int> coin(0, 1);
-        if (frame.nlocal() > 1 && coin(rng)) {
+        if (frame.nlocal() > 1 && coin(rng))
+        {
             std::uniform_int_distribution<int> pick(0, frame.nlocal() - 1);
             const int victim = pick(rng);
             frame.copy_row(victim, frame.nlocal() - 1);
             frame.set_nlocal(frame.nlocal() - 1);
-        } else {
+        }
+        else
+        {
             const int row = frame.nlocal();
             if (row + 1 > frame.capacity())
                 frame.grow(row + 1);
@@ -439,14 +464,14 @@ TEST(Frame, AcquireTagStaysUniqueAcrossInsertDeleteCycles) {
         std::set<TagInt> seen;
         const auto tags = frame.span(kAtom_tag);
         for (int i = 0; i < frame.nlocal(); ++i)
-            EXPECT_TRUE(seen.insert(tags[i]).second)
-                << "duplicate tag " << tags[i] << " at cycle " << cycle;
+            EXPECT_TRUE(seen.insert(tags[i]).second) << "duplicate tag " << tags[i] << " at cycle " << cycle;
     }
 }
 
 // ── Topology ───────────────────────────────────────────────────────────────
 
-TEST(Frame, AddImproperCountsSeparatelyFromDihedrals) {
+TEST(Frame, AddImproperCountsSeparatelyFromDihedrals)
+{
     auto frame = make_right_angle_improper();
     frame.add_dihedral(0, 1, 2, 3, 0);
     EXPECT_EQ(frame.span(kAtom_num_improper)[1], 1);
@@ -455,7 +480,8 @@ TEST(Frame, AddImproperCountsSeparatelyFromDihedrals) {
 
 // ── Resolution discipline (ac-003) ──────────────────────────────────────────
 
-TEST(Frame, ResolutionCountCountsSpanAndHasLookups) {
+TEST(Frame, ResolutionCountCountsSpanAndHasLookups)
+{
     cpu::Frame frame(2);
     frame.begin_resolution_window(4);
     (void)frame.span(kAtom_x);
@@ -465,18 +491,19 @@ TEST(Frame, ResolutionCountCountsSpanAndHasLookups) {
     EXPECT_NO_THROW(frame.end_resolution_window("ok_component"));
 }
 
-TEST(Frame, EndResolutionWindowThrowsOverBudget) {
+TEST(Frame, EndResolutionWindowThrowsOverBudget)
+{
     cpu::Frame frame(2);
     frame.begin_resolution_window(2);
     for (int i = 0; i < 5; ++i)
         (void)frame.span(kAtom_x);
-    EXPECT_THROW(frame.end_resolution_window("greedy_component"),
-                 std::logic_error);
+    EXPECT_THROW(frame.end_resolution_window("greedy_component"), std::logic_error);
 }
 
 // ── Generation-aware stale handles (frame-block-04 ac-010) ─────────────────
 
-TEST(Frame, GrowInvalidatesOutstandingSpans) {
+TEST(Frame, GrowInvalidatesOutstandingSpans)
+{
     cpu::Frame frame(2);
     auto x = frame.span(kAtom_x);
     x[0] = 1.0;
@@ -490,7 +517,8 @@ TEST(Frame, GrowInvalidatesOutstandingSpans) {
     EXPECT_EQ(x2[0], StorageReal(1.0));
 }
 
-TEST(Frame, BuildSpecialListTraversesAcrossRootPartitions) {
+TEST(Frame, BuildSpecialListTraversesAcrossRootPartitions)
+{
     constexpr int n = 4097;
     cpu::Frame frame(n);
     frame.rebuild_tag_index(0, n);
@@ -501,9 +529,11 @@ TEST(Frame, BuildSpecialListTraversesAcrossRootPartitions) {
 
     const auto counts = frame.span(kAtom_nspecial);
     const auto values = frame.span(kAtom_special);
-    for (int row = 0; row < n; ++row) {
+    for (int row = 0; row < n; ++row)
+    {
         int slot = 0;
-        for (int depth = 1; depth <= 3; ++depth) {
+        for (int depth = 1; depth <= 3; ++depth)
+        {
             if (row >= depth)
                 EXPECT_EQ(values(row, slot++), row - depth);
             if (row + depth < n)
@@ -513,7 +543,8 @@ TEST(Frame, BuildSpecialListTraversesAcrossRootPartitions) {
     }
 }
 
-TEST(Frame, AddBondInvalidatesTopologySpans) {
+TEST(Frame, AddBondInvalidatesTopologySpans)
+{
     cpu::Frame frame(2);
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, 2);
@@ -529,7 +560,8 @@ TEST(Frame, AddBondInvalidatesTopologySpans) {
 
 // ── Row revision ───────────────────────────────────────────────────────────
 
-TEST(Frame, RowRevisionChangesOnRowIdentityNotOnPositions) {
+TEST(Frame, RowRevisionChangesOnRowIdentityNotOnPositions)
+{
     cpu::Frame f(4);
     const auto r0 = f.row_revision();
     f.span(kAtom_x)[0] = 1.5; // position refresh
@@ -555,7 +587,8 @@ TEST(Frame, RowRevisionChangesOnRowIdentityNotOnPositions) {
 // contract says what the mounted components need, and a shortfall throws
 // with a how-to rather than defaulting to something plausible.
 
-TEST(Frame, CheckGhostsAcceptsFrameCarryingEveryField) {
+TEST(Frame, CheckGhostsAcceptsFrameCarryingEveryField)
+{
     cpu::Frame f(4);
     GhostContract c = base_fields::engine_contract();
     constexpr std::array extra = {
@@ -568,18 +601,21 @@ TEST(Frame, CheckGhostsAcceptsFrameCarryingEveryField) {
 /// A declared field the Frame does not carry is refused, and the message
 /// names it — the systematic form of docs/developer/project-contract.md's
 /// per-component rule.
-TEST(Frame, CheckGhostsNamesEveryMissingFieldAndHowTo) {
+TEST(Frame, CheckGhostsNamesEveryMissingFieldAndHowTo)
+{
     cpu::Frame f(4);
     constexpr std::array table = {
         GhostField::read_each_step("x", ColDType::Storage, 1, "test"),
-        GhostField::read_stable("definitely_not_a_column", ColDType::Storage, 1,
-                                "test"),
+        GhostField::read_stable("definitely_not_a_column", ColDType::Storage, 1, "test"),
         GhostField::read_stable("also_missing", ColDType::Storage, 1, "test"),
     };
-    try {
+    try
+    {
         cpu::check_ghosts(folded(table), f, "unit test");
         FAIL() << "a short Frame must be refused";
-    } catch (const std::runtime_error& e) {
+    }
+    catch (const std::runtime_error& e)
+    {
         const std::string what = e.what();
         EXPECT_NE(what.find("definitely_not_a_column"), std::string::npos);
         EXPECT_NE(what.find("also_missing"), std::string::npos);
@@ -592,7 +628,8 @@ TEST(Frame, CheckGhostsNamesEveryMissingFieldAndHowTo) {
 /// A field that is present but the WRONG TYPE is the case a bare name list
 /// cannot see, and it is the one that corrupts a wire silently rather than
 /// loudly.
-TEST(Frame, ValidateGhostsReportsWrongDtype) {
+TEST(Frame, ValidateGhostsReportsWrongDtype)
+{
     cpu::Frame f(4);
     // charge really is StorageReal in the Frame; declare it as an integer.
     constexpr std::array table = {
@@ -607,7 +644,8 @@ TEST(Frame, ValidateGhostsReportsWrongDtype) {
 
 /// A field present with the wrong WIDTH is reported too — `image` is three
 /// components, and something declaring it scalar would read one third of it.
-TEST(Frame, ValidateGhostsReportsWrongWidth) {
+TEST(Frame, ValidateGhostsReportsWrongWidth)
+{
     cpu::Frame f(4);
     constexpr std::array table = {
         GhostField::read_stable("image", ColDType::Image, 1, "NarrowComponent"),
@@ -619,7 +657,8 @@ TEST(Frame, ValidateGhostsReportsWrongWidth) {
 
 /// EVERY problem, not the first — fixing a contract one build at a time is
 /// what makes a schema hateful.
-TEST(Frame, ValidateGhostsReportsEveryProblemAtOnce) {
+TEST(Frame, ValidateGhostsReportsEveryProblemAtOnce)
+{
     cpu::Frame f(4);
     constexpr std::array table = {
         GhostField::read_each_step("x", ColDType::Storage, 1, "ok"),
@@ -631,12 +670,14 @@ TEST(Frame, ValidateGhostsReportsEveryProblemAtOnce) {
     EXPECT_EQ(cpu::validate_ghosts(c, f).size(), 3u);
 }
 
-TEST(Frame, AddBondRejectsUnknownEndpoint) {
+TEST(Frame, AddBondRejectsUnknownEndpoint)
+{
     cpu::Frame f(4);
     EXPECT_THROW(f.add_bond(0, 99, 1), std::runtime_error);
 }
 
-TEST(Frame, BuildSpecialListOrdersUniquePartnersByDistanceThenRow) {
+TEST(Frame, BuildSpecialListOrdersUniquePartnersByDistanceThenRow)
+{
     {
         cpu::Frame frame(6);
         const std::array<TagInt, 6> tags{10, 70, 30, 40, 50, 60};
@@ -753,7 +794,8 @@ TEST(Frame, BuildSpecialListOrdersUniquePartnersByDistanceThenRow) {
         f.add_bond(0, 3, 0);
         f.build_special_list();
         const auto counts = f.span(kAtom_nspecial);
-        for (int shell = 0; shell < 3; ++shell) {
+        for (int shell = 0; shell < 3; ++shell)
+        {
             EXPECT_EQ(counts(2, shell), 0);
             EXPECT_EQ(counts(3, shell), 2);
             EXPECT_EQ(counts(1, shell), shell == 0 ? 1 : 2);
@@ -789,17 +831,20 @@ TEST(Frame, BuildSpecialListOrdersUniquePartnersByDistanceThenRow) {
     }
 }
 
-TEST(Frame, AddAngleRejectsUnknownEndpoint) {
+TEST(Frame, AddAngleRejectsUnknownEndpoint)
+{
     cpu::Frame f(4);
     EXPECT_THROW(f.add_angle(0, 99, 2, 1), std::runtime_error);
 }
 
-TEST(Frame, AddDihedralRejectsUnknownEndpoint) {
+TEST(Frame, AddDihedralRejectsUnknownEndpoint)
+{
     cpu::Frame f(4);
     EXPECT_THROW(f.add_dihedral(99, 1, 2, 3, 1), std::runtime_error);
 }
 
-TEST(Frame, AddImproperRejectsUnknownEndpoint) {
+TEST(Frame, AddImproperRejectsUnknownEndpoint)
+{
     cpu::Frame f(4);
     EXPECT_THROW(f.add_improper(0, 1, 2, 99, 1), std::runtime_error);
 }

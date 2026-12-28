@@ -67,7 +67,8 @@ using atv_test::NoOpForce;
 using atv_test::StubForceEvaluator;
 using atv_test::StubIntegrator;
 
-namespace {
+namespace
+{
 
 constexpr double kCutoff = 6.0;
 constexpr double kEps = 0.0104;
@@ -82,26 +83,30 @@ constexpr double kP = 0.0;
 /// `install_infra()` has injected canonical providers but before the
 /// Plan is compiled). The snapshot lets us assert the auto-injection
 /// rules through introspection rather than runtime side effects.
-class IntrospectMD : public ATV::cpu::md::MD {
+class IntrospectMD : public ATV::cpu::md::MD
+{
   public:
     mutable std::map<std::string, int> name_counts;
 
   protected:
-    void validate_components() const override {
-        for_each_pending(
-            [&](const ATV::cpu::Component& c) { ++name_counts[c.name()]; });
+    void validate_components() const override
+    {
+        for_each_pending([&](const ATV::cpu::Component& c) { ++name_counts[c.name()]; });
         ATV::cpu::md::MD::validate_components();
     }
 };
 
 /// A component may REQUEST a stop. It may not declare convergence — there is no longer
 /// any field it could write to do so.
-struct StopAtStep : ATV::cpu::Component {
+struct StopAtStep : ATV::cpu::Component
+{
     int stop_at;
     explicit StopAtStep(int s) : stop_at(s) {}
     std::string name() const override { return "stop_at_step"; }
-    void launch(const ATV::cpu::LaunchContext& ctx) override {
-        if (ctx.step >= stop_at && ctx.runtime.loop.status) {
+    void launch(const ATV::cpu::LaunchContext& ctx) override
+    {
+        if (ctx.step >= stop_at && ctx.runtime.loop.status)
+        {
             ctx.runtime.loop.status->stop_requested = true;
             ctx.runtime.loop.status->reason = "stop-requested";
         }
@@ -110,7 +115,8 @@ struct StopAtStep : ATV::cpu::Component {
 
 /// A user-written criterion, defined outside the library's own vocabulary. THIS is the
 /// thing that was impossible before: "stop or not" was a private `if` inside a driver.
-class ConvergeAtIteration : public ATV::cpu::Criterion {
+class ConvergeAtIteration : public ATV::cpu::Criterion
+{
   public:
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
@@ -119,9 +125,9 @@ class ConvergeAtIteration : public ATV::cpu::Criterion {
     explicit ConvergeAtIteration(int at) : at_(at) {}
     std::string name() const override { return "converge_at_iteration"; }
     void launch(const ATV::cpu::LaunchContext&) override {} // verdict-only
-    ATV::Verdict verdict(const ATV::cpu::LoopState& s) override {
-        return (s.iteration >= at_) ? ATV::Verdict::Converged
-                                    : ATV::Verdict::Continue;
+    ATV::Verdict verdict(const ATV::cpu::LoopState& s) override
+    {
+        return (s.iteration >= at_) ? ATV::Verdict::Converged : ATV::Verdict::Continue;
     }
 
   private:
@@ -130,67 +136,73 @@ class ConvergeAtIteration : public ATV::cpu::Criterion {
 
 /// @brief Per-phase (phase, order, name) signature of a compiled Plan.
 /// Two Plans are "Plan-equivalent" iff their signatures match exactly.
-struct PlanSig {
+struct PlanSig
+{
     std::vector<std::tuple<int, std::string>> rows; // (phase, name)
 
     bool operator==(const PlanSig& o) const { return rows == o.rows; }
 };
 
-PlanSig signature_of(const ATV::cpu::md::MD& sim) {
+PlanSig signature_of(const ATV::cpu::md::MD& sim)
+{
     PlanSig s;
     const auto& p = sim.plan();
-    for (const auto& slot : p.slots) {
-        for (const auto& op : slot.ops) {
+    for (const auto& slot : p.slots)
+    {
+        for (const auto& op : slot.ops)
+        {
             s.rows.emplace_back(slot.phase, op.component->name());
         }
     }
     return s;
 }
 
-std::string render(const PlanSig& s) {
+std::string render(const PlanSig& s)
+{
     std::string out;
-    for (const auto& row : s.rows) {
-        out += "  phase=" + std::to_string(std::get<0>(row))
-               + " name=" + std::get<1>(row) + "\n";
+    for (const auto& row : s.rows)
+    {
+        out += "  phase=" + std::to_string(std::get<0>(row)) + " name=" + std::get<1>(row) + "\n";
     }
     return out;
 }
 
-class CustomEndOfStepHook : public ATV::cpu::Component {
+class CustomEndOfStepHook : public ATV::cpu::Component
+{
   public:
     std::string name() const override { return "custom_eos_hook"; }
     void launch(const ATV::cpu::LaunchContext&) override {}
 };
 
 /// Constraint and charge-updater stubs for the plan scan.
-class StubConstraint : public ATV::cpu::Constraint,
-                       public ATV::cpu::ConstraintProvider {
+class StubConstraint : public ATV::cpu::Constraint, public ATV::cpu::ConstraintProvider
+{
   public:
     std::string name() const override { return "stub_constraint"; }
-    const ATV::cpu::ConstraintProvider* as_constraint() const override {
-        return this;
+    const ATV::cpu::ConstraintProvider* as_constraint() const override { return this; }
+    int n_constraints(const ATV::cpu::Context&, const ATV::cpu::Frame&) const override { return 0; }
+    void count_constraints_by_type(const ATV::cpu::Context&, const ATV::cpu::Frame&,
+                                   std::vector<ATV::BigInt>&) const override
+    {
     }
-    int n_constraints(const ATV::cpu::Context&,
-                      const ATV::cpu::Frame&) const override {
-        return 0;
-    }
-    void count_constraints_by_type(const ATV::cpu::Context&,
-                                   const ATV::cpu::Frame&,
-                                   std::vector<ATV::BigInt>&) const override {}
     void launch(const ATV::cpu::LaunchContext&) override {}
 };
 
-class StubCharge : public ATV::cpu::Component {
+class StubCharge : public ATV::cpu::Component
+{
   public:
     std::string name() const override { return "stub_charge"; }
     bool updates_owned_charges() const override { return true; }
     void launch(const ATV::cpu::LaunchContext&) override {}
 };
 
-bool plan_has_name(const ATV::cpu::md::MD& sim, const char* needle) {
+bool plan_has_name(const ATV::cpu::md::MD& sim, const char* needle)
+{
     std::unordered_set<std::string> names;
-    for (const auto& slot : sim.plan().slots) {
-        for (const auto& op : slot.ops) {
+    for (const auto& slot : sim.plan().slots)
+    {
+        for (const auto& op : slot.ops)
+        {
             if (op.component)
                 names.insert(op.component->name());
         }
@@ -199,8 +211,8 @@ bool plan_has_name(const ATV::cpu::md::MD& sim, const char* needle) {
 }
 
 /// @brief Component-name sequence of one compiled Plan phase slot.
-std::vector<std::string> slot_names(const ATV::Plan<ATV::cpu::Component>& plan,
-                                    std::size_t phase) {
+std::vector<std::string> slot_names(const ATV::Plan<ATV::cpu::Component>& plan, std::size_t phase)
+{
     std::vector<std::string> names;
     for (const auto& op : plan.slots[phase].ops)
         names.push_back(op.component->name());
@@ -212,7 +224,8 @@ std::vector<std::string> slot_names(const ATV::Plan<ATV::cpu::Component>& plan,
 // ─── run(): stopping rule ───────────────────────────────────────────
 
 /// A) No criterion ⇒ no early exit. The budget is the only termination.
-TEST(MD, RunWithoutCriterionSpendsFullBudget) {
+TEST(MD, RunWithoutCriterionSpendsFullBudget)
+{
     using namespace ATV;
     // Components BEFORE the driver: `cpu::md::MD` is continuable, so the component
     // destroy() pass is deferred to ~MD — the driver must be destroyed first (declared
@@ -231,7 +244,8 @@ TEST(MD, RunWithoutCriterionSpendsFullBudget) {
     EXPECT_EQ(integ.step_count, 5);
 }
 
-TEST(MD, RunCompilesComponentsMountedAfterTheLastBuild) {
+TEST(MD, RunCompilesComponentsMountedAfterTheLastBuild)
+{
     using namespace ATV;
     StubIntegrator integ;
     StubForceEvaluator force;
@@ -254,9 +268,11 @@ TEST(MD, RunCompilesComponentsMountedAfterTheLastBuild) {
     EXPECT_THROW(empty.run(other, 1), std::runtime_error);
 }
 
-TEST(MD, RunReservesHistoryForEveryBindingOfTheSameBias) {
+TEST(MD, RunReservesHistoryForEveryBindingOfTheSameBias)
+{
     using namespace ATV;
-    struct CountingBias : cpu::Bias {
+    struct CountingBias : cpu::Bias
+    {
         BigInt budget = 0;
         std::string name() const override { return "counting_bias"; }
         void reserve_history(BigInt launches) override { budget = launches; }
@@ -273,14 +289,14 @@ TEST(MD, RunReservesHistoryForEveryBindingOfTheSameBias) {
     EXPECT_EQ(bias.budget, 8);
 }
 
-TEST(MD, RunRejectsNestedHistoryBiasBeforeStepping) {
+TEST(MD, RunRejectsNestedHistoryBiasBeforeStepping)
+{
     using namespace ATV;
-    struct HistoryBias : cpu::Bias {
+    struct HistoryBias : cpu::Bias
+    {
         std::string name() const override { return "history_bias"; }
         bool requires_md_history() const override { return true; }
-        void launch(const cpu::LaunchContext&) override {
-            ADD_FAILURE() << "History bias launched without a budget";
-        }
+        void launch(const cpu::LaunchContext&) override { ADD_FAILURE() << "History bias launched without a budget"; }
     } bias;
     StubIntegrator inner_integ, outer_integ;
     StubForceEvaluator force;
@@ -292,18 +308,21 @@ TEST(MD, RunRejectsNestedHistoryBiasBeforeStepping) {
     outer.on(md::Phase::end_of_step).add_ref(inner, 0, 5);
     outer.build();
     auto frame = make_trivial_frame();
-    try {
+    try
+    {
         outer.run(frame, 1);
         FAIL() << "Expected nested history rejection";
-    } catch (const std::invalid_argument& error) {
-        EXPECT_NE(std::string(error.what()).find("history_bias: use MD"),
-                  std::string::npos);
+    }
+    catch (const std::invalid_argument& error)
+    {
+        EXPECT_NE(std::string(error.what()).find("history_bias: use MD"), std::string::npos);
     }
     EXPECT_EQ(outer_integ.step_count, 0);
 }
 
 /// B) A component that requests a stop still stops the loop.
-TEST(MD, RunStopsAfterStepThatRequestsStop) {
+TEST(MD, RunStopsAfterStepThatRequestsStop)
+{
     using namespace ATV;
     StubIntegrator integ;
     StubForceEvaluator force;
@@ -325,7 +344,8 @@ TEST(MD, RunStopsAfterStepThatRequestsStop) {
 /// C) THE NEW CAPABILITY: a user criterion halts an MD run. Dynamics does not "ignore
 /// converged" any more — it simply has no default criterion, so nothing converges it
 /// unless the user says what convergence would mean.
-TEST(MD, RunStopsWhenUserCriterionConverges) {
+TEST(MD, RunStopsWhenUserCriterionConverges)
+{
     using namespace ATV;
     StubIntegrator integ;
     StubForceEvaluator force;
@@ -338,13 +358,13 @@ TEST(MD, RunStopsWhenUserCriterionConverges) {
 
     auto frame = make_trivial_frame();
     d.run(frame, /*n_steps=*/10);
-    EXPECT_EQ(integ.step_count, 3)
-        << "iterations 0,1,2 run; the criterion halts after 2";
+    EXPECT_EQ(integ.step_count, 3) << "iterations 0,1,2 run; the criterion halts after 2";
 }
 
 // ─── categorical setters vs raw on().add() ─────────────────────────
 
-TEST(MD, SetIntegratorBindsVelocityVerletLikeRawAddPath) {
+TEST(MD, SetIntegratorBindsVelocityVerletLikeRawAddPath)
+{
     using namespace ATV;
     cpu::md::MD via_setters;
     via_setters.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
@@ -360,8 +380,7 @@ TEST(MD, SetIntegratorBindsVelocityVerletLikeRawAddPath) {
     via_raw.on(md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     // set_neighbor binds at the dedicated `neighbor` phase @ -10 (the
     // LAMMPS-granular skeleton), so the raw mirror must too.
-    via_raw.on(md::Phase::neighbor)
-        .add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+    via_raw.on(md::Phase::neighbor).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
     // VelocityVerlet::default_bindings() = {initial_integrate @ 0,
     // final_integrate @ 0} — the kick-drift-kick split. BOTH, one instance.
     via_raw.on(md::Phase::initial_integrate).add_ref(vv, 0);
@@ -370,19 +389,17 @@ TEST(MD, SetIntegratorBindsVelocityVerletLikeRawAddPath) {
 
     const auto sa = signature_of(via_setters);
     const auto sr = signature_of(via_raw);
-    EXPECT_EQ(sa, sr) << "categorical setters:\n"
-                      << render(sa) << "raw add() path:\n"
-                      << render(sr);
+    EXPECT_EQ(sa, sr) << "categorical setters:\n" << render(sa) << "raw add() path:\n" << render(sr);
 }
 
-TEST(MD, SetIntegratorBindsNoseHooverNHLikeRawAddPath) {
+TEST(MD, SetIntegratorBindsNoseHooverNHLikeRawAddPath)
+{
     using namespace ATV;
 
     cpu::md::MD via_setters;
     via_setters.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
     via_setters.set_neighbor(cpu::md::NeighborList<>{kCutoff, kSkin});
-    via_setters.set_integrator(
-        cpu::md::NoseHooverNH{300.0, 100.0, 0.0, 1000.0, kDt});
+    via_setters.set_integrator(cpu::md::NoseHooverNH{300.0, 100.0, 0.0, 1000.0, kDt});
     via_setters.build();
 
     // The multi-phase component is declared before the driver that
@@ -391,8 +408,7 @@ TEST(MD, SetIntegratorBindsNoseHooverNHLikeRawAddPath) {
 
     cpu::md::MD via_raw;
     via_raw.on(md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
-    via_raw.on(md::Phase::neighbor)
-        .add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+    via_raw.on(md::Phase::neighbor).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
     // NoseHooverNH::default_bindings() = {initial_integrate @ 0,
     // final_integrate @ 0, end_of_step @ -40} — the MTK half-steps plus the
     // chain/barostat bookkeeping. All three, one instance.
@@ -403,12 +419,11 @@ TEST(MD, SetIntegratorBindsNoseHooverNHLikeRawAddPath) {
 
     const auto sa = signature_of(via_setters);
     const auto sr = signature_of(via_raw);
-    EXPECT_EQ(sa, sr) << "categorical setters:\n"
-                      << render(sa) << "raw add() path:\n"
-                      << render(sr);
+    EXPECT_EQ(sa, sr) << "categorical setters:\n" << render(sa) << "raw add() path:\n" << render(sr);
 }
 
-TEST(MD, OnAddPlacesCustomHookBesideSetterComponents) {
+TEST(MD, OnAddPlacesCustomHookBesideSetterComponents)
+{
     using namespace ATV;
     cpu::md::MD sim;
     sim.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
@@ -421,15 +436,16 @@ TEST(MD, OnAddPlacesCustomHookBesideSetterComponents) {
     const auto sig = signature_of(sim);
     bool found = false;
     int found_phase = -1;
-    for (const auto& row : sig.rows) {
-        if (std::get<1>(row) == "custom_eos_hook") {
+    for (const auto& row : sig.rows)
+    {
+        if (std::get<1>(row) == "custom_eos_hook")
+        {
             found = true;
             found_phase = std::get<0>(row);
             break;
         }
     }
-    EXPECT_TRUE(found) << "custom hook missing from compiled Plan:\n"
-                       << render(sig);
+    EXPECT_TRUE(found) << "custom hook missing from compiled Plan:\n" << render(sig);
     EXPECT_EQ(found_phase, ATV::slot_of(md::Phase::end_of_step));
 }
 
@@ -438,9 +454,11 @@ TEST(MD, OnAddPlacesCustomHookBesideSetterComponents) {
 // LAMMPS `fix ID style args` with an existing ID of the same style: the new
 // one replaces the old. A free atom (its partner beyond the cutoff) moves
 // v·dt per step, so the dt it moved by names the integrator that ran.
-TEST(MD, SetIntegratorReplacesIntegratorOfSameType) {
+TEST(MD, SetIntegratorReplacesIntegratorOfSameType)
+{
     ATV::cpu::Frame frame(2);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         frame.span(ATV::kAtom_x)[i] = 5.0 + 20.0 * i;
         frame.span(ATV::kAtom_y)[i] = 15.0;
         frame.span(ATV::kAtom_z)[i] = 15.0;
@@ -456,24 +474,24 @@ TEST(MD, SetIntegratorReplacesIntegratorOfSameType) {
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{2.0});
     sim.build();
     sim.run(frame, 3);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         const int tag = static_cast<int>(frame.span(ATV::kAtom_tag)[i]);
-        EXPECT_NEAR(frame.span(ATV::kAtom_x)[i],
-                    5.0 + 20.0 * (tag - 1) + 0.25 * 2.0 * 3, 1e-12);
+        EXPECT_NEAR(frame.span(ATV::kAtom_x)[i], 5.0 + 20.0 * (tag - 1) + 0.25 * 2.0 * 3, 1e-12);
     }
 }
 
-TEST(MD, SetIntegratorRejectsDifferentTypeAfterFirst) {
+TEST(MD, SetIntegratorRejectsDifferentTypeAfterFirst)
+{
     ATV::cpu::md::MD sim;
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{kDt});
-    EXPECT_THROW(sim.set_integrator(
-                     ATV::cpu::md::NoseHooverNH{kT, 100.0, kP, 1000.0, kDt}),
-                 std::invalid_argument);
+    EXPECT_THROW(sim.set_integrator(ATV::cpu::md::NoseHooverNH{kT, 100.0, kP, 1000.0, kDt}), std::invalid_argument);
 }
 
 // ─── build(): infrastructure mounts ────────────────────────────────
 
-TEST(MD, BuildMountsDefaultPlanShape) {
+TEST(MD, BuildMountsDefaultPlanShape)
+{
     ATV::cpu::md::MD sim;
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{0.01});
     NoOpForce force;
@@ -481,68 +499,58 @@ TEST(MD, BuildMountsDefaultPlanShape) {
     sim.build();
 
     const auto& plan = sim.plan();
-    ASSERT_EQ(plan.slots.size(),
-              static_cast<std::size_t>(ATV::md::Phase::COUNT));
+    ASSERT_EQ(plan.slots.size(), static_cast<std::size_t>(ATV::md::Phase::COUNT));
     using P = ATV::md::Phase;
     EXPECT_EQ(slot_names(plan, static_cast<std::size_t>(P::initial_integrate)),
               (std::vector<std::string>{"velocity_verlet"}));
-    EXPECT_TRUE(
-        slot_names(plan, static_cast<std::size_t>(P::post_integrate)).empty());
-    EXPECT_TRUE(
-        slot_names(plan, static_cast<std::size_t>(P::pre_exchange)).empty());
-    EXPECT_TRUE(
-        slot_names(plan, static_cast<std::size_t>(P::pre_neighbor)).empty());
-    EXPECT_TRUE(
-        slot_names(plan, static_cast<std::size_t>(P::neighbor)).empty());
+    EXPECT_TRUE(slot_names(plan, static_cast<std::size_t>(P::post_integrate)).empty());
+    EXPECT_TRUE(slot_names(plan, static_cast<std::size_t>(P::pre_exchange)).empty());
+    EXPECT_TRUE(slot_names(plan, static_cast<std::size_t>(P::pre_neighbor)).empty());
+    EXPECT_TRUE(slot_names(plan, static_cast<std::size_t>(P::neighbor)).empty());
     // zero_stress is a default too: force styles accumulate the virial on
     // every force phase, and without it an unconsumed `stress` summed over
     // all steps (and was exported so by to_molpy / the recorders).
     EXPECT_EQ(slot_names(plan, static_cast<std::size_t>(P::pre_force)),
-              (std::vector<std::string>{"zero_forces", "zero_energy",
-                                        "zero_stress"}));
-    EXPECT_EQ(slot_names(plan, static_cast<std::size_t>(P::force)),
-              (std::vector<std::string>{"noop_force"}));
-    EXPECT_TRUE(
-        slot_names(plan, static_cast<std::size_t>(P::post_force)).empty());
+              (std::vector<std::string>{"zero_forces", "zero_energy", "zero_stress"}));
+    EXPECT_EQ(slot_names(plan, static_cast<std::size_t>(P::force)), (std::vector<std::string>{"noop_force"}));
+    EXPECT_TRUE(slot_names(plan, static_cast<std::size_t>(P::post_force)).empty());
     EXPECT_EQ(slot_names(plan, static_cast<std::size_t>(P::final_integrate)),
               (std::vector<std::string>{"velocity_verlet"}));
-    EXPECT_EQ(
-        slot_names(plan, static_cast<std::size_t>(P::end_of_step)),
-        (std::vector<std::string>{"zero_kinetic", "kinetic_energy", "reduce"}));
+    EXPECT_EQ(slot_names(plan, static_cast<std::size_t>(P::end_of_step)),
+              (std::vector<std::string>{"zero_kinetic", "kinetic_energy", "reduce"}));
 }
 
 // With a pair evaluator and a neighbor list the plan keeps `reduce` and
 // mounts none of the retired halo / migration plugins.
-TEST(MD, BuildMountsReduceWithoutHaloPluginsForNeighborList) {
+TEST(MD, BuildMountsReduceWithoutHaloPluginsForNeighborList)
+{
     ATV::cpu::md::MD sim;
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{1.0});
     sim.set_evaluator(ATV::cpu::PairLJCut{kEps, kSigma, kCutoff});
     sim.set_neighbor(ATV::cpu::md::NeighborList<>{kCutoff, kSkin});
     sim.build();
 
-    EXPECT_TRUE(plan_has_name(sim, "reduce"))
-        << "Reduce must stay on the MD Plan";
+    EXPECT_TRUE(plan_has_name(sim, "reduce")) << "Reduce must stay on the MD Plan";
     for (const char* dead :
-         {"halo_send", "halo_recv", "migrate", "halo_refresh_x",
-          "halo_refresh_v", "halo_refresh_q", "halo_refresh"})
-        EXPECT_FALSE(plan_has_name(sim, dead))
-            << "dead comm plugin still on the MD Plan: " << dead;
+         {"halo_send", "halo_recv", "migrate", "halo_refresh_x", "halo_refresh_v", "halo_refresh_q", "halo_refresh"})
+        EXPECT_FALSE(plan_has_name(sim, dead)) << "dead comm plugin still on the MD Plan: " << dead;
 }
 
-TEST(MD, BuildMountsZeroStressOnceBeforeForce) {
+TEST(MD, BuildMountsZeroStressOnceBeforeForce)
+{
     IntrospectMD sim;
     sim.set_evaluator(ATV::cpu::PairLJCut{kEps, kSigma, kCutoff});
     sim.set_neighbor(ATV::cpu::md::NeighborList<>{kCutoff, kSkin});
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{kDt});
-    for (int compile = 0; compile < 2; ++compile) {
+    for (int compile = 0; compile < 2; ++compile)
+    {
         sim.name_counts.clear();
         ASSERT_NO_THROW(sim.build());
         EXPECT_EQ(sim.name_counts["zero_stress"], 1);
         for (const auto& slot : sim.plan().slots)
             for (const auto& op : slot.ops)
                 if (op.component->name() == "zero_stress")
-                    EXPECT_EQ(slot.phase,
-                              ATV::slot_of(ATV::md::Phase::pre_force));
+                    EXPECT_EQ(slot.phase, ATV::slot_of(ATV::md::Phase::pre_force));
     }
 }
 
@@ -550,10 +558,12 @@ TEST(MD, BuildMountsZeroStressOnceBeforeForce) {
 // consumes it: two-row argon frozen in place (v = 0, dt = 1e-9 fs) gives the
 // same virial after one step as after three. A missing ZeroStress made it a
 // running sum over the setup evaluation and every step (2× vs 4×).
-TEST(MD, RunLeavesPerStepVirialInUnconsumedStress) {
+TEST(MD, RunLeavesPerStepVirialInUnconsumedStress)
+{
     auto run = [](int steps) {
         ATV::cpu::Frame frame(10);
-        for (int i = 0; i < 10; ++i) {
+        for (int i = 0; i < 10; ++i)
+        {
             frame.span(ATV::kAtom_x)[i] = 8.0 + 3.8 * (i % 5);
             frame.span(ATV::kAtom_y)[i] = 10.0 + 3.8 * (i / 5);
             frame.span(ATV::kAtom_z)[i] = 15.0;
@@ -573,27 +583,31 @@ TEST(MD, RunLeavesPerStepVirialInUnconsumedStress) {
     const auto three = run(3);
     ASSERT_NE(one[0], 0.0) << "the LJ rows must produce a virial";
     for (int c = 0; c < 6; ++c)
-        EXPECT_NEAR(three[c], one[c], 1e-12 + 1e-9 * std::abs(one[c]))
-            << "stress[" << c << "]";
+        EXPECT_NEAR(three[c], one[c], 1e-12 + 1e-9 * std::abs(one[c])) << "stress[" << c << "]";
 }
 
-TEST(MD, BuildRejectsPairEvaluatorWithoutNeighborList) {
+TEST(MD, BuildRejectsPairEvaluatorWithoutNeighborList)
+{
     ATV::cpu::md::MD sim;
     sim.set_evaluator(ATV::cpu::PairLJCut{kEps, kSigma, kCutoff});
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{kDt});
     // No set_neighbor → install_infra throws naming the offending evaluator.
-    try {
+    try
+    {
         sim.build();
         FAIL() << "expected throw — pair evaluator registered without "
                   "set_neighbor";
-    } catch (const std::runtime_error& e) {
+    }
+    catch (const std::runtime_error& e)
+    {
         const std::string msg = e.what();
         EXPECT_NE(msg.find("neighbor"), std::string::npos) << msg;
         EXPECT_NE(msg.find("lj"), std::string::npos) << msg;
     }
 }
 
-TEST(MD, BuildAcceptsPairEvaluatorWithNeighborList) {
+TEST(MD, BuildAcceptsPairEvaluatorWithNeighborList)
+{
     ATV::cpu::md::MD sim;
     sim.set_evaluator(ATV::cpu::PairLJCut{kEps, kSigma, kCutoff});
     sim.set_neighbor(ATV::cpu::md::NeighborList<>{kCutoff, kSkin});
@@ -603,7 +617,8 @@ TEST(MD, BuildAcceptsPairEvaluatorWithNeighborList) {
 
 // Constraint and charge-updater ghost refresh is owned by the plugin packer
 // (`forward_comm(*this)` / `ChargePacker`), not by a plan op.
-TEST(MD, BuildAddsNoHaloRefreshOpForConstraintOrChargeUpdater) {
+TEST(MD, BuildAddsNoHaloRefreshOpForConstraintOrChargeUpdater)
+{
     using namespace ATV;
     cpu::md::MD sim;
     sim.set_integrator(cpu::md::VelocityVerlet{1.0});
@@ -621,7 +636,8 @@ TEST(MD, BuildAddsNoHaloRefreshOpForConstraintOrChargeUpdater) {
 }
 
 #ifdef ATV_HAS_HF
-TEST(MD, BuildAcceptsNestedRhfMethodDriverAtForcePhase) {
+TEST(MD, BuildAcceptsNestedRhfMethodDriverAtForcePhase)
+{
     using namespace ATV;
     cpu::md::MD sim;
     sim.set_integrator(cpu::md::VelocityVerlet{0.5});
@@ -630,20 +646,21 @@ TEST(MD, BuildAcceptsNestedRhfMethodDriverAtForcePhase) {
 }
 #endif
 
-TEST(MD, SetRespaStoresValidatedLevelSchedule) {
+TEST(MD, SetRespaStoresValidatedLevelSchedule)
+{
     ATV::cpu::md::MD driver;
     EXPECT_EQ(driver.respa(), nullptr);
     driver.set_respa(ATV::md::Respa({4}));
     ASSERT_NE(driver.respa(), nullptr);
     EXPECT_EQ(driver.respa()->loop(0), 4);
     ATV::md::Respa invalid({4});
-    invalid.set_level(ATV::md::RespaTerm::bond, 2)
-        .set_level(ATV::md::RespaTerm::pair, 1);
+    invalid.set_level(ATV::md::RespaTerm::bond, 2).set_level(ATV::md::RespaTerm::pair, 1);
     EXPECT_THROW(driver.set_respa(invalid), std::invalid_argument);
     EXPECT_EQ(driver.respa()->loop(0), 4);
 }
 
-TEST(MD, SetRespaIsRefusedAfterTheFirstRun) {
+TEST(MD, SetRespaIsRefusedAfterTheFirstRun)
+{
     using namespace ATV;
     StubIntegrator integ;
     StubForceEvaluator force;
@@ -657,23 +674,22 @@ TEST(MD, SetRespaIsRefusedAfterTheFirstRun) {
 }
 
 /// Constant force of the pair term, spring -x of any other term.
-struct RespaForce : ATV::cpu::Potential {
+struct RespaForce : ATV::cpu::Potential
+{
     ATV::md::RespaTerm term;
     int launches = 0;
     explicit RespaForce(ATV::md::RespaTerm t) : term(t) {}
     std::string name() const override { return "respa_term"; }
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return term;
-    }
-    void launch(const ATV::cpu::LaunchContext& ctx) override {
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return term; }
+    void launch(const ATV::cpu::LaunchContext& ctx) override
+    {
         ++launches;
-        ctx.frame.span(ATV::kAtom_fx)[0] +=
-            term == ATV::md::RespaTerm::pair ? 0.5
-                                             : -ctx.frame.span(ATV::kAtom_x)[0];
+        ctx.frame.span(ATV::kAtom_fx)[0] += term == ATV::md::RespaTerm::pair ? 0.5 : -ctx.frame.span(ATV::kAtom_x)[0];
     }
 };
 
-TEST(MD, RunRefusesComponentsWithoutRespaHooks) {
+TEST(MD, RunRefusesComponentsWithoutRespaHooks)
+{
     using namespace ATV;
     const auto refusal = [](auto mount) -> std::string {
         RespaForce pair(md::RespaTerm::pair);
@@ -683,19 +699,20 @@ TEST(MD, RunRefusesComponentsWithoutRespaHooks) {
         d.on(md::Phase::force).add_ref(pair);
         mount(d);
         auto frame = make_trivial_frame(2);
-        try {
+        try
+        {
             d.build();
             d.run(frame, 1);
-        } catch (const std::invalid_argument& e) {
+        }
+        catch (const std::invalid_argument& e)
+        {
             return e.what();
         }
         return "";
     };
     using cpu::md::MD;
     const std::pair<const char*, std::string> cases[] = {
-        {"nve_limit", refusal([](MD& d) {
-             d.set_integrator(cpu::md::NVELimit(0.01, 0.1));
-         })},
+        {"nve_limit", refusal([](MD& d) { d.set_integrator(cpu::md::NVELimit(0.01, 0.1)); })},
         {"nose_hoover", refusal([](MD& d) {
              d.set_integrator(cpu::md::VelocityVerlet{0.01});
              d.set_thermostat(cpu::md::NoseHoover{1.0, 1.0, 0.01});
@@ -705,16 +722,17 @@ TEST(MD, RunRefusesComponentsWithoutRespaHooks) {
              d.on(md::Phase::post_force).add(cpu::md::FixAddForce{1, 0, 0, 1});
          })},
     };
-    for (const auto& [name, message] : cases) {
+    for (const auto& [name, message] : cases)
+    {
         EXPECT_NE(message.find(name), std::string::npos) << message;
-        EXPECT_NE(message.find("run_style respa"), std::string::npos)
-            << name << ": " << message;
+        EXPECT_NE(message.find("run_style respa"), std::string::npos) << name << ": " << message;
     }
 }
 
 /// One rRESPA step of a unit mass under a constant outer force and an inner
 /// spring -x, against the kicks and drifts written out by hand.
-TEST(MD, RunIntegratesEveryRespaLevelWithItsOwnStep) {
+TEST(MD, RunIntegratesEveryRespaLevelWithItsOwnStep)
+{
     using namespace ATV;
     constexpr double dt = 0.2, h = dt / 2;
     RespaForce bond(md::RespaTerm::bond), pair(md::RespaTerm::pair);
@@ -730,7 +748,8 @@ TEST(MD, RunIntegratesEveryRespaLevelWithItsOwnStep) {
     d.run(frame, 1);
 
     double x = 1.0, v = 0.5 * dt * 0.5;
-    for (int inner = 0; inner < 2; ++inner) {
+    for (int inner = 0; inner < 2; ++inner)
+    {
         v += 0.5 * h * -x;
         x += h * v;
         v += 0.5 * h * -x;
@@ -746,7 +765,8 @@ TEST(MD, RunIntegratesEveryRespaLevelWithItsOwnStep) {
 /// `run 0` of tests/data/unit_styles/<style>/in.single.lmp in LAMMPS
 /// 22 Jul 2025 - Update 5, printed with %.17g. The forces (atom by atom, one
 /// style after another) are tests/data/reference/unit_style_forces.npy.
-struct UnitStyleRow {
+struct UnitStyleRow
+{
     const char* style;
     double skin, gewald; // `neighbor`, `kspace_modify gewald`
     int mesh;            // 0: no charges
@@ -770,8 +790,8 @@ const UnitStyleRow kUnitStyles[] = {
      0,
      0,
      0,
-     {0.23521643077854515, 0.0079430846011020999, -0.31155627882627057,
-      0.25495607881329041, -0.034500539718361346, 0.14460681043605406},
+     {0.23521643077854515, 0.0079430846011020999, -0.31155627882627057, 0.25495607881329041, -0.034500539718361346,
+      0.14460681043605406},
      1,
      1},
     {"real",
@@ -786,8 +806,8 @@ const UnitStyleRow kUnitStyles[] = {
      21.496231631369312,
      13.845250571499834,
      7.1892294701501021,
-     {-1770.7075146088371, 214.72295247441696, -547.70476470772894,
-      -127.25860478513584, -178.28374651219718, -331.0270736765176},
+     {-1770.7075146088371, 214.72295247441696, -547.70476470772894, -127.25860478513584, -178.28374651219718,
+      -331.0270736765176},
      48.88821291 * 48.88821291,
      0.0019872067},
     {"metal",
@@ -802,8 +822,8 @@ const UnitStyleRow kUnitStyles[] = {
      0,
      0,
      0,
-     {57083.46174554741, 55604.98302773457, 53536.80253389389,
-      -1597.7705622179128, -2565.944840141676, -0.22469133799141566},
+     {57083.46174554741, 55604.98302773457, 53536.80253389389, -1597.7705622179128, -2565.944840141676,
+      -0.22469133799141566},
      1.0364269e-4,
      8.617343e-5},
     {"si",
@@ -818,8 +838,8 @@ const UnitStyleRow kUnitStyles[] = {
      0,
      0,
      0,
-     {446535091.63639385, 419572493.73805767, 401708670.20391285,
-      20012137.363948949, -53339043.902669728, -26215216.719833761},
+     {446535091.63639385, 419572493.73805767, 401708670.20391285, 20012137.363948949, -53339043.902669728,
+      -26215216.719833761},
      1,
      1.3806504e-23},
     {"electron",
@@ -834,18 +854,20 @@ const UnitStyleRow kUnitStyles[] = {
      0,
      0,
      0,
-     {446519889.9367595, 419519034.9020973, 401786984.36930317,
-      19979417.742302697, -53373325.606422536, -26220732.96332321},
+     {446519889.9367595, 419519034.9020973, 401786984.36930317, 19979417.742302697, -53373325.606422536,
+      -26220732.96332321},
      1.06657236,
      3.16681534e-6},
 };
 
 /// Energy terms, forces, temperature and pressure of a run at step 0. They
 /// agree only if every factor the engine multiplies is the selected style's.
-TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle) {
+TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
+{
     using namespace ATV;
     atv_test::Reference reference("unit_style_forces");
-    for (const auto& row : kUnitStyles) {
+    for (const auto& row : kUnitStyles)
+    {
         SCOPED_TRACE(row.style);
         std::vector<double> forces;
         reference(forces);
@@ -853,26 +875,25 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle) {
         if (row.mesh)
             continue;
 #endif
-        const auto dir = std::filesystem::path(__FILE__).parent_path()
-                         / "../../data/unit_styles" / row.style;
+        const auto dir = std::filesystem::path(__FILE__).parent_path() / "../../data/unit_styles" / row.style;
         const auto ff = cpu::load_lammps_coeffs((dir / "system.ff").string());
         const double* sl = ff.special_lj;
         const double* sc = ff.special_coul;
         cpu::md::MD sim;
         sim.set_units(row.style);
         sim.set_threads(1);
-        sim.set_neighbor(
-            cpu::md::NeighborList<>{ff.pair_cut_lj, row.skin, 1, 0, false});
-        if (row.mesh) {
+        sim.set_neighbor(cpu::md::NeighborList<>{ff.pair_cut_lj, row.skin, 1, 0, false});
+        if (row.mesh)
+        {
 #ifdef ATV_HAS_KSPACE
-            sim.set_evaluator(
-                cpu::PairLJCutCoulLong{ff.lj, row.gewald, ff.pair_cut_lj}
-                    .set_special_bonds(sl[0], sl[1], sl[2], sc[0], sc[1], sc[2])
-                    .set_energy_shift(ff.energy_shift));
-            sim.set_evaluator(
-                cpu::KSpacePPPM{row.gewald, {row.mesh, row.mesh, row.mesh}, 5});
+            sim.set_evaluator(cpu::PairLJCutCoulLong{ff.lj, row.gewald, ff.pair_cut_lj}
+                                  .set_special_bonds(sl[0], sl[1], sl[2], sc[0], sc[1], sc[2])
+                                  .set_energy_shift(ff.energy_shift));
+            sim.set_evaluator(cpu::KSpacePPPM{row.gewald, {row.mesh, row.mesh, row.mesh}, 5});
 #endif
-        } else {
+        }
+        else
+        {
             sim.set_evaluator(cpu::PairLJCut{ff.lj, ff.pair_cut_lj}
                                   .set_special_bonds(sl[0], sl[1], sl[2])
                                   .set_energy_shift(ff.energy_shift));
@@ -882,12 +903,10 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle) {
         if (!ff.angle_K.empty())
             sim.set_evaluator(cpu::AngleHarmonic{ff.angle_K, ff.angle_theta0});
         if (ff.has_charmm)
-            sim.set_evaluator(cpu::DihedralCharmm{ff.dihedral_charmm_K,
-                                                  ff.dihedral_charmm_n,
-                                                  ff.dihedral_charmm_delta});
-        if (ff.has_improper_cvff)
             sim.set_evaluator(
-                cpu::ImproperCvff{ff.improper_K, ff.improper_d, ff.improper_n});
+                cpu::DihedralCharmm{ff.dihedral_charmm_K, ff.dihedral_charmm_n, ff.dihedral_charmm_delta});
+        if (ff.has_improper_cvff)
+            sim.set_evaluator(cpu::ImproperCvff{ff.improper_K, ff.improper_d, ff.improper_n});
         sim.set_integrator(cpu::md::VelocityVerlet{1.0});
         sim.build();
         auto f = cpu::load_lammps_data((dir / "data.lmp").string(), row.style);
@@ -903,36 +922,25 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle) {
         EXPECT_NEAR(f.meta.get(kEnergyImproper), row.improper, 1e-6 * tol);
 
         ASSERT_EQ(forces.size(), 3u * f.nlocal());
-        const auto by_size = [](double a, double b) {
-            return std::abs(a) < std::abs(b);
-        };
-        const double largest =
-            std::abs(*std::max_element(forces.begin(), forces.end(), by_size));
-        const AccReal* const force[] = {f.span(kAtom_fx).data(),
-                                        f.span(kAtom_fy).data(),
-                                        f.span(kAtom_fz).data()};
+        const auto by_size = [](double a, double b) { return std::abs(a) < std::abs(b); };
+        const double largest = std::abs(*std::max_element(forces.begin(), forces.end(), by_size));
+        const AccReal* const force[] = {f.span(kAtom_fx).data(), f.span(kAtom_fy).data(), f.span(kAtom_fz).data()};
         for (int i = 0; i < f.nlocal(); ++i)
             for (int d = 0; d < 3; ++d)
-                EXPECT_NEAR(force[d][i], forces[3 * f.span(kAtom_tag)[i] + d],
-                            1e-6 * largest);
+                EXPECT_NEAR(force[d][i], forces[3 * f.span(kAtom_tag)[i] + d], 1e-6 * largest);
 
         // The reference with the constants of today instead of its rounded ones.
         const auto u = units::from_style(row.style);
-        const double kinetic =
-            row.kinetic / row.mass_v2 * u.kinetic_energy(1.0);
+        const double kinetic = row.kinetic / row.mass_v2 * u.kinetic_energy(1.0);
         EXPECT_NEAR(f.meta.get(kKinetic), kinetic, 1e-12 * kinetic);
         const double kT = 2 * f.meta.get(kKinetic) / (3 * f.nlocal() - 3);
-        EXPECT_NEAR(kT * row.mass_v2 / u.kinetic_energy(1.0),
-                    row.temperature * row.boltzmann,
+        EXPECT_NEAR(kT * row.mass_v2 / u.kinetic_energy(1.0), row.temperature * row.boltzmann,
                     1e-10 * row.temperature * row.boltzmann);
 
-        const double scale = std::abs(*std::max_element(
-            row.pressure.begin(), row.pressure.end(), by_size));
+        const double scale = std::abs(*std::max_element(row.pressure.begin(), row.pressure.end(), by_size));
         for (int a = 0; a < 6; ++a)
-            EXPECT_NEAR((f.meta.get(kStress)[a] + f.meta.get(kStressKinetic)[a])
-                            / f.box.volume() * u.pressure.scale(),
-                        row.pressure[a],
-                        1e-6 * (std::abs(row.pressure[a]) + scale))
+            EXPECT_NEAR((f.meta.get(kStress)[a] + f.meta.get(kStressKinetic)[a]) / f.box.volume() * u.pressure.scale(),
+                        row.pressure[a], 1e-6 * (std::abs(row.pressure[a]) + scale))
                 << "component " << a;
     }
 }

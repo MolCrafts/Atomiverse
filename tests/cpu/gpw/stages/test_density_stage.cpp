@@ -12,7 +12,8 @@
 
 using ATV::cpu::gpw::DensityStage;
 
-TEST(DensityStage, DefaultBindingsTargetDensityPhase) {
+TEST(DensityStage, DefaultBindingsTargetDensityPhase)
+{
     bool skip = false;
     auto nop = []() {};
     DensityStage stage(nop, skip);
@@ -22,14 +23,16 @@ TEST(DensityStage, DefaultBindingsTargetDensityPhase) {
     EXPECT_EQ(bindings[0].phase, ATV::slot_of(ATV::gpw::Phase::density));
 }
 
-TEST(DensityStage, NameIsGpwDensityStage) {
+TEST(DensityStage, NameIsGpwDensityStage)
+{
     bool skip = false;
     auto nop = []() {};
     DensityStage stage(nop, skip);
     EXPECT_EQ(stage.name(), "gpw_density_stage");
 }
 
-TEST(DensityStage, LaunchPreservesAcceptedDensityWhenGateHolds) {
+TEST(DensityStage, LaunchPreservesAcceptedDensityWhenGateHolds)
+{
     bool skip = false;
     int updates = 0;
     DensityStage stage([&] { ++updates; }, skip);

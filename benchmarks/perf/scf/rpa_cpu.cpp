@@ -5,7 +5,8 @@
 #include "atomiverse/cpu/scf/rpa.h"
 #include "rpa_benchmark.h"
 
-namespace {
+namespace
+{
 using namespace atv_perf;
 using namespace ATV::cpu::scf;
 
@@ -15,7 +16,8 @@ ATV_PERF_CASE(s, {"scf.rpa-cpu",
                   "RHF + direct RPA, STO-3G water chain",
                   {"warm", "response"},
                   0.03,
-                  1e-4}) {
+                  1e-4})
+{
     RHF hf{BasisSet::STO3G, 0, 1e-12, water_chain::kMaxIterations};
     hf.init_guess = InitGuess::Hcore;
     hf.damping_factor = 0;

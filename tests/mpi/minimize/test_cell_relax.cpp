@@ -10,14 +10,12 @@
 
 using namespace ATV;
 
-TEST(IsotropicCellRelax,
-     LaunchRejectsCellStepOnOneRanksBadPressureOrParameter) {
-    atv_test::minimize::expect_one_bad_pressure_or_parameter_rejects_cell_step<
-        cpu::minimizer::IsotropicCellRelax>();
+TEST(IsotropicCellRelax, LaunchRejectsCellStepOnOneRanksBadPressureOrParameter)
+{
+    atv_test::minimize::expect_one_bad_pressure_or_parameter_rejects_cell_step<cpu::minimizer::IsotropicCellRelax>();
 }
 
-TEST(IsotropicCellRelax, LaunchScalesOwnedRowsAndInvalidatesHalo) {
-    atv_test::minimize::
-        expect_cell_scaling_preserves_ghosts_and_invalidates_halo<
-            cpu::minimizer::IsotropicCellRelax>();
+TEST(IsotropicCellRelax, LaunchScalesOwnedRowsAndInvalidatesHalo)
+{
+    atv_test::minimize::expect_cell_scaling_preserves_ghosts_and_invalidates_halo<cpu::minimizer::IsotropicCellRelax>();
 }

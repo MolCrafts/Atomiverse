@@ -19,16 +19,21 @@
 #include "atomiverse/cpu/scf/internal/density_fitting.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integral_view.h"
-#include "atomiverse/cpu/scf/scf_enums.h" // MeanFieldType / SpinType / RI / Coulomb
+#include "atomiverse/cpu/scf/scf_enums.h"      // MeanFieldType / SpinType / RI / Coulomb
 #include "atomiverse/cpu/scf/xc_grid_engine.h" // XCGridBasis (per-geometry cache)
 #include "atomiverse/cpu/xc/xc_functional.h"   // xc::XCType
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
-struct FockResult {
+struct FockResult
+{
     RealMatrix F_alpha;     ///< α-channel Fock matrix [n × n].
     RealMatrix F_beta;      ///< β-channel Fock matrix [n × n].
     RealMatrix J;           ///< Coulomb J built from the total density.
@@ -43,7 +48,8 @@ struct FockResult {
     double E_exact_exchange = 0;
 };
 
-class HamiltonianBuilder {
+class HamiltonianBuilder
+{
   public:
     HamiltonianBuilder() = default;
 
@@ -74,28 +80,23 @@ class HamiltonianBuilder {
     ///                   `ri != RI::None` throws (J route is exclusive).
     /// @param cfmm_order Multipole truncation order p for CFMM (default 10).
     /// @param cfmm_threshold Extent threshold ε_thr for CFMM (default 1e-9).
-    void prepare(const internal::IntegralView& integrals, bool is_hf,
-                 xc::XCType xc_type, double hybrid_alpha_override,
-                 GridLevel grid_level, int n_radial, int n_angular,
-                 const MolecularGrid* fixed_grid, RI ri = RI::None,
-                 AuxBasis aux_basis = AuxBasis::Def2JKFIT,
-                 Coulomb coulomb = Coulomb::Direct, int cfmm_order = 10,
-                 double cfmm_threshold = 1e-9, double max_memory_mb = 4000.0,
-                 bool mpi = false);
+    void prepare(const internal::IntegralView& integrals, bool is_hf, xc::XCType xc_type, double hybrid_alpha_override,
+                 GridLevel grid_level, int n_radial, int n_angular, const MolecularGrid* fixed_grid, RI ri = RI::None,
+                 AuxBasis aux_basis = AuxBasis::Def2JKFIT, Coulomb coulomb = Coulomb::Direct, int cfmm_order = 10,
+                 double cfmm_threshold = 1e-9, double max_memory_mb = 4000.0, bool mpi = false);
 
     /// Exact J/K in the working AO basis for several densities in one
     /// integral pass, also for nonsymmetric spin blocks (incremental per
     /// request channel).
-    void exact_jk(std::span<const JKRequest> requests) const {
-        exact_.step(requests);
-    }
+    void exact_jk(std::span<const JKRequest> requests) const { exact_.step(requests); }
 
     [[nodiscard]] const ExactJK& attenuated_engine() const { return exact_lr_; }
     [[nodiscard]] const ExactJK& coulomb_engine() const { return exact_; }
 
     /// @brief Borrow the fit until the next prepare().
     /// @return Whitened Cartesian AO pairs by spherical auxiliary function.
-    [[nodiscard]] const RealMatrix& fitted_pairs() const {
+    [[nodiscard]] const RealMatrix& fitted_pairs() const
+    {
         if (!df_)
             throw std::logic_error("SCF density fitting was not prepared");
         return df_->b_tensor();
@@ -108,10 +109,8 @@ class HamiltonianBuilder {
     /// @param P_alpha    α density (full density when restricted).
     /// @param P_beta     β density (alias of P_alpha when restricted).
     /// @return Filled FockResult.
-    FockResult
-    step(const internal::IntegralView& integrals, bool restricted,
-         const RealMatrix& P_alpha, const RealMatrix& P_beta,
-         const ATV::electronic::XcFunctional* functional = nullptr) const;
+    FockResult step(const internal::IntegralView& integrals, bool restricted, const RealMatrix& P_alpha,
+                    const RealMatrix& P_beta, const ATV::electronic::XcFunctional* functional = nullptr) const;
 
   private:
     bool is_hf_ = true;
@@ -128,7 +127,7 @@ class HamiltonianBuilder {
     /// loop. `mutable` because `step()` is const. Memory is the screened
     /// block product (see xc_grid_engine.h).
     mutable XCGridBasis xc_basis_;
-    RI ri_ = RI::None; ///< Density-fitting mode set by prepare().
+    RI ri_ = RI::None;                  ///< Density-fitting mode set by prepare().
     Coulomb coulomb_ = Coulomb::Direct; ///< J-matrix algorithm.
     /// RI workspace ((μν|P), metric Cholesky, B tensor); null when
     /// `ri_ == RI::None` — the exact path never touches it.

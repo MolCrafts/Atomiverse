@@ -3,10 +3,12 @@
 #include <memory>
 #include <vector>
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 /// @brief K(cos θ − cos θ₀)² on independently imaged Frame angle legs.
 /// Collinear legs are valid, zero-length legs cause a force fault.
-class AngleCosineSquared : public Potential {
+class AngleCosineSquared : public Potential
+{
   public:
     /// @brief Specify equally sized finite tables indexed from zero.
     /// @param K Bend stiffness [energy].
@@ -22,14 +24,10 @@ class AngleCosineSquared : public Potential {
     std::string name() const override { return "cosine_squared_angle"; }
     /// @brief Group bonded work in the profiler.
     /// @return The bond category.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::bond;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief Select the angle force level for rRESPA.
     /// @return The angle term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::angle;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::angle; }
     /// @brief Report CUDA graph support.
     /// @return Always true.
     bool graph_capturable() const override { return true; }

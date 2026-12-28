@@ -50,7 +50,8 @@
 #define ATV_PPPM_HD
 #endif
 
-namespace ATV::longrange {
+namespace ATV::longrange
+{
 
 /// Offset that keeps the truncating cast of a slightly negative grid coordinate
 /// on the floor (`int(-0.75) = 0` otherwise).
@@ -59,9 +60,7 @@ inline constexpr int kPppmOffset = 16384;
 /// @brief First stencil offset, `nlower = -(order-1)/2`.
 /// @param order Charge-assignment order (count), ≥ 2.
 /// @return nlower (grid points, ≤ 0).
-ATV_PPPM_HD inline int pppm_stencil_lower(int order) {
-    return -(order - 1) / 2;
-}
+ATV_PPPM_HD inline int pppm_stencil_lower(int order) { return -(order - 1) / 2; }
 
 /// @brief Last stencil offset, `nupper = order/2`.
 /// @param order Charge-assignment order (count), ≥ 2.
@@ -71,9 +70,7 @@ ATV_PPPM_HD inline int pppm_stencil_upper(int order) { return order / 2; }
 /// @brief Fraction added before the floor.
 /// @param order Charge-assignment order (count).
 /// @return 0.5 for odd orders (nearest grid point), 0 for even orders.
-ATV_PPPM_HD inline double pppm_stencil_shift(int order) {
-    return (order % 2) ? 0.5 : 0.0;
-}
+ATV_PPPM_HD inline double pppm_stencil_shift(int order) { return (order % 2) ? 0.5 : 0.0; }
 
 /// @brief Grid point of a charge and its B-spline offset.
 ///
@@ -86,7 +83,8 @@ ATV_PPPM_HD inline double pppm_stencil_shift(int order) {
 /// @param order Charge-assignment order (count).
 /// @param[out] frac B-spline argument (dimensionless) in [0, 1).
 /// @return nx (grid index; may equal K at the upper edge).
-ATV_PPPM_HD inline int pppm_particle_map(double u, int order, double& frac) {
+ATV_PPPM_HD inline int pppm_particle_map(double u, int order, double& frac)
+{
     const double shifted = u + pppm_stencil_shift(order);
     const int nx = static_cast<int>(shifted + kPppmOffset) - kPppmOffset;
     frac = shifted - static_cast<double>(nx);
@@ -98,7 +96,8 @@ ATV_PPPM_HD inline int pppm_particle_map(double u, int order, double& frac) {
 /// @param n Requested points along one axis (count).
 /// @return The PPPM mesh size (count).
 /// @throws std::overflow_error when no such size fits an int.
-inline int pppm_fft_size(int n) {
+inline int pppm_fft_size(int n)
+{
     auto ok = [](int m) {
         for (int p : {2, 3, 5})
             while (m % p == 0)
@@ -107,21 +106,20 @@ inline int pppm_fft_size(int n) {
     };
     if (n < 4)
         n = 4;
-    while (!ok(n)) {
+    while (!ok(n))
+    {
         if (n == std::numeric_limits<int>::max())
-            throw std::overflow_error(
-                "KSpacePPPM: FFT dimension exceeds int indexing");
+            throw std::overflow_error("KSpacePPPM: FFT dimension exceeds int indexing");
         ++n;
     }
     return n;
 }
 
 /// @brief Signed mode index `i - K*(2*i/K)`. Nyquist of an even mesh is −K/2.
-ATV_PPPM_HD inline int pppm_signed_mode(int m, int mesh) {
-    return m - mesh * ((2 * m) / mesh);
-}
+ATV_PPPM_HD inline int pppm_signed_mode(int m, int mesh) { return m - mesh * ((2 * m) / mesh); }
 
-ATV_PPPM_HD inline double pppm_powsinxx(double arg, int twoorder) {
+ATV_PPPM_HD inline double pppm_powsinxx(double arg, int twoorder)
+{
     if (::fabs(arg) < 1e-12)
         return 1.0;
     const double s = ::sin(arg) / arg;
@@ -132,17 +130,17 @@ ATV_PPPM_HD inline double pppm_powsinxx(double arg, int twoorder) {
 }
 
 /// @brief Γ(2n) coefficients of the PPPM denominator. `gf_b` has `order` slots.
-inline void pppm_gf_b_fill(int order, double* gf_b) {
+inline void pppm_gf_b_fill(int order, double* gf_b)
+{
     for (int l = 0; l < order; ++l)
         gf_b[l] = 0.0;
     if (order < 1)
         return;
     gf_b[0] = 1.0;
-    for (int m = 1; m < order; ++m) {
+    for (int m = 1; m < order; ++m)
+    {
         for (int l = m; l > 0; --l)
-            gf_b[l] = 4.0
-                      * (gf_b[l] * (l - m) * (l - m - 0.5)
-                         - gf_b[l - 1] * (l - m - 1) * (l - m - 1));
+            gf_b[l] = 4.0 * (gf_b[l] * (l - m) * (l - m - 0.5) - gf_b[l - 1] * (l - m - 1) * (l - m - 1));
         gf_b[0] = 4.0 * (gf_b[0] * (0 - m) * (0 - m - 0.5));
     }
     long double ifact = 1;
@@ -158,12 +156,13 @@ inline void pppm_gf_b_fill(int order, double* gf_b) {
 /// @param order Charge-assignment order (count).
 /// @param x,y,z sin²(π h_d / K_d) per axis (dimensionless).
 /// @return (Σ_l b_l x^l · Σ_l b_l y^l · Σ_l b_l z^l)² (dimensionless).
-ATV_PPPM_HD inline double pppm_gf_denom_scalar(const double* gf_b, int order,
-                                               double x, double y, double z) {
+ATV_PPPM_HD inline double pppm_gf_denom_scalar(const double* gf_b, int order, double x, double y, double z)
+{
     // Horner in sin², then (Sx Sy Sz)². The polynomial is Σ W²; the ik
     // influence divides by |Σ W²|².
     double sx = 0, sy = 0, sz = 0;
-    for (int l = order - 1; l >= 0; --l) {
+    for (int l = order - 1; l >= 0; --l)
+    {
         sx = gf_b[l] + sx * x;
         sy = gf_b[l] + sy * y;
         sz = gf_b[l] + sz * z;
@@ -180,9 +179,10 @@ ATV_PPPM_HD inline double pppm_gf_denom_scalar(const double* gf_b, int order,
 /// upper-triangular H with a positive diagonal is read directly.
 /// @param cell Row-major cell H [Å], lattice vectors in columns.
 /// @param[out] h (lx, ly, lz, yz, xz, xy) [Å].
-ATV_PPPM_HD inline void pppm_reduced_box(const double* cell, double h[6]) {
-    if (cell[3] == 0.0 && cell[6] == 0.0 && cell[7] == 0.0 && cell[0] > 0.0
-        && cell[4] > 0.0 && cell[8] > 0.0) {
+ATV_PPPM_HD inline void pppm_reduced_box(const double* cell, double h[6])
+{
+    if (cell[3] == 0.0 && cell[6] == 0.0 && cell[7] == 0.0 && cell[0] > 0.0 && cell[4] > 0.0 && cell[8] > 0.0)
+    {
         h[0] = cell[0];
         h[1] = cell[4];
         h[2] = cell[8];
@@ -216,11 +216,12 @@ ATV_PPPM_HD inline void pppm_reduced_box(const double* cell, double h[6]) {
 }
 
 /// @brief Cartesian wavevector of integer mode (h0, h1, h2) [1/Å].
-ATV_PPPM_HD inline void pppm_wavevector(int h0, int h1, int h2,
-                                        const double* inv, double k[3]) {
+ATV_PPPM_HD inline void pppm_wavevector(int h0, int h1, int h2, const double* inv, double k[3])
+{
     const int h[3] = {h0, h1, h2};
     const double twopi = 2.0 * ATV::units::pi;
-    for (int r = 0; r < 3; ++r) {
+    for (int r = 0; r < 3; ++r)
+    {
         double m = 0.0;
         for (int d = 0; d < 3; ++d)
             m += static_cast<double>(h[d]) * inv[3 * d + r];
@@ -239,10 +240,9 @@ ATV_PPPM_HD inline void pppm_wavevector(int h0, int h1, int h2,
 /// @param gf_b  Denominator coefficients from pppm_gf_b_fill, `order` slots.
 /// @param inv Row-major inverse cell [1/Å].
 /// @return G(k) [Å²]; 0 for the zero mode.
-ATV_PPPM_HD inline double pppm_green_ik(int h0, int h1, int h2,
-                                        const double* cell, const int K[3],
-                                        double alpha, int order,
-                                        const double* gf_b, const double* inv) {
+ATV_PPPM_HD inline double pppm_green_ik(int h0, int h1, int h2, const double* cell, const int K[3], double alpha,
+                                        int order, const double* gf_b, const double* inv)
+{
     if (h0 == 0 && h1 == 0 && h2 == 0)
         return 0.0;
     double k[3];
@@ -255,8 +255,7 @@ ATV_PPPM_HD inline double pppm_green_ik(int h0, int h1, int h2,
     const double sn0 = ::sin(pi * static_cast<double>(h[0]) / K[0]);
     const double sn1 = ::sin(pi * static_cast<double>(h[1]) / K[1]);
     const double sn2 = ::sin(pi * static_cast<double>(h[2]) / K[2]);
-    const double denominator =
-        pppm_gf_denom_scalar(gf_b, order, sn0 * sn0, sn1 * sn1, sn2 * sn2);
+    const double denominator = pppm_gf_denom_scalar(gf_b, order, sn0 * sn0, sn1 * sn1, sn2 * sn2);
     if (!(denominator > 1e-30))
         return 0.0;
 
@@ -270,33 +269,31 @@ ATV_PPPM_HD inline double pppm_green_ik(int h0, int h1, int h2,
         tmp[d] = (alpha / (pi * static_cast<double>(K[d]))) * hoc;
     double lbox[6];
     pppm_reduced_box(cell, lbox);
-    const double bound[3] = {
-        lbox[0] * tmp[0], ::fabs(lbox[5]) * tmp[0] + lbox[1] * tmp[1],
-        ::fabs(lbox[4]) * tmp[0] + ::fabs(lbox[3]) * tmp[1] + lbox[2] * tmp[2]};
+    const double bound[3] = {lbox[0] * tmp[0], ::fabs(lbox[5]) * tmp[0] + lbox[1] * tmp[1],
+                             ::fabs(lbox[4]) * tmp[0] + ::fabs(lbox[3]) * tmp[1] + lbox[2] * tmp[2]};
     int nb[3];
     for (int d = 0; d < 3; ++d)
         nb[d] = static_cast<int>(bound[d]);
     const int twoorder = 2 * order;
     const double twopi = 2.0 * pi;
     double sum1 = 0.0;
-    for (int nx = -nb[0]; nx <= nb[0]; ++nx) {
-        const double argx =
-            pi * (static_cast<double>(h0) / K[0] + static_cast<double>(nx));
+    for (int nx = -nb[0]; nx <= nb[0]; ++nx)
+    {
+        const double argx = pi * (static_cast<double>(h0) / K[0] + static_cast<double>(nx));
         const double wx = pppm_powsinxx(argx, twoorder);
-        for (int ny = -nb[1]; ny <= nb[1]; ++ny) {
-            const double argy =
-                pi * (static_cast<double>(h1) / K[1] + static_cast<double>(ny));
+        for (int ny = -nb[1]; ny <= nb[1]; ++ny)
+        {
+            const double argy = pi * (static_cast<double>(h1) / K[1] + static_cast<double>(ny));
             const double wy = pppm_powsinxx(argy, twoorder);
-            for (int nz = -nb[2]; nz <= nb[2]; ++nz) {
-                const double argz = pi
-                                    * (static_cast<double>(h2) / K[2]
-                                       + static_cast<double>(nz));
+            for (int nz = -nb[2]; nz <= nb[2]; ++nz)
+            {
+                const double argz = pi * (static_cast<double>(h2) / K[2] + static_cast<double>(nz));
                 const double wz = pppm_powsinxx(argz, twoorder);
                 const int nalias[3] = {nx, ny, nz};
                 double q[3] = {k[0], k[1], k[2]};
-                for (int d = 0; d < 3; ++d) {
-                    const double shift = twopi * static_cast<double>(K[d])
-                                         * static_cast<double>(nalias[d]);
+                for (int d = 0; d < 3; ++d)
+                {
+                    const double shift = twopi * static_cast<double>(K[d]) * static_cast<double>(nalias[d]);
                     for (int r = 0; r < 3; ++r)
                         q[r] += shift * inv[3 * d + r];
                 }
@@ -326,7 +323,8 @@ ATV_PPPM_HD inline double pppm_green_ik(int h0, int h1, int h2,
 ///    the full transform. Away from Nyquist indices p = −h and this is k G;
 ///  * `virial[c]` — G(δ_ab + vt m_a m_b), m = k/(2π), vt = −2(1/|m|² + π²/α²),
 ///    averaged over m and p like `green`. Order xx, yy, zz, xy, xz, yz.
-struct PppmHalfMode {
+struct PppmHalfMode
+{
     double green = 0.0;    ///< Energy weight [Å²].
     double ik[3] = {};     ///< ik coefficient [Å].
     double virial[6] = {}; ///< Virial coefficient [Å²].
@@ -336,24 +334,21 @@ struct PppmHalfMode {
 /// @param m0,m1,m2 Stored mode indices, m_d ∈ [0, K_d), m2 ≤ K2/2.
 /// @param cell,K,alpha,order,gf_b,inv As for pppm_green_ik.
 /// @param want_virial Fill `virial` (otherwise left zero).
-ATV_PPPM_HD inline PppmHalfMode
-pppm_half_mode(int m0, int m1, int m2, const double* cell, const int K[3],
-               double alpha, int order, const double* gf_b, const double* inv,
-               bool want_virial) {
+ATV_PPPM_HD inline PppmHalfMode pppm_half_mode(int m0, int m1, int m2, const double* cell, const int K[3], double alpha,
+                                               int order, const double* gf_b, const double* inv, bool want_virial)
+{
     const int m[3] = {m0, m1, m2};
     int h[3], p[3];
     bool negated = true;
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         h[d] = pppm_signed_mode(m[d], K[d]);
         p[d] = pppm_signed_mode((K[d] - m[d]) % K[d], K[d]);
         negated = negated && (p[d] == -h[d]);
     }
-    const double G =
-        pppm_green_ik(h[0], h[1], h[2], cell, K, alpha, order, gf_b, inv);
+    const double G = pppm_green_ik(h[0], h[1], h[2], cell, K, alpha, order, gf_b, inv);
     // G is even under h → −h; only a Nyquist partner needs its own sum.
-    const double Gp = negated ? G
-                              : pppm_green_ik(p[0], p[1], p[2], cell, K, alpha,
-                                              order, gf_b, inv);
+    const double Gp = negated ? G : pppm_green_ik(p[0], p[1], p[2], cell, K, alpha, order, gf_b, inv);
     double k[3], kp[3];
     pppm_wavevector(h[0], h[1], h[2], inv, k);
     pppm_wavevector(p[0], p[1], p[2], inv, kp);
@@ -362,14 +357,16 @@ pppm_half_mode(int m0, int m1, int m2, const double* cell, const int K[3],
     out.green = interior ? 0.5 * (G + Gp) : G;
     for (int a = 0; a < 3; ++a)
         out.ik[a] = 0.5 * (k[a] * G - kp[a] * Gp);
-    if (want_virial) {
+    if (want_virial)
+    {
         const double pi = ATV::units::pi;
         const double pi2_alpha2 = pi * pi / (alpha * alpha);
         const double inv_twopi = 0.5 / pi;
         const double* kv[2] = {k, kp};
         const double gv[2] = {G, Gp};
         const double wv[2] = {interior ? 0.5 : 1.0, interior ? 0.5 : 0.0};
-        for (int t = 0; t < 2; ++t) {
+        for (int t = 0; t < 2; ++t)
+        {
             const double g = gv[t] * wv[t];
             if (g == 0.0)
                 continue;
@@ -395,21 +392,19 @@ pppm_half_mode(int m0, int m1, int m2, const double* cell, const int K[3],
 /// @param[out] green  n values [Å²].
 /// @param[out] ik     3·n values [Å], or nullptr.
 /// @param[out] virial 6·n values [Å²], or nullptr.
-inline void pppm_fill_half_modes(const int K[3], const double* cell,
-                                 const double* inv, double alpha, int order,
-                                 double* green, double* ik, double* virial) {
+inline void pppm_fill_half_modes(const int K[3], const double* cell, const double* inv, double alpha, int order,
+                                 double* green, double* ik, double* virial)
+{
     double gf_b[12] = {};
     pppm_gf_b_fill(order, gf_b);
     const int n2 = K[2] / 2 + 1;
     const long long n = static_cast<long long>(K[0]) * K[1] * n2;
     for (int m0 = 0; m0 < K[0]; ++m0)
         for (int m1 = 0; m1 < K[1]; ++m1)
-            for (int m2 = 0; m2 < n2; ++m2) {
-                const long long idx =
-                    m2 + static_cast<long long>(n2) * (m1 + K[1] * m0);
-                const PppmHalfMode hm =
-                    pppm_half_mode(m0, m1, m2, cell, K, alpha, order, gf_b, inv,
-                                   virial != nullptr);
+            for (int m2 = 0; m2 < n2; ++m2)
+            {
+                const long long idx = m2 + static_cast<long long>(n2) * (m1 + K[1] * m0);
+                const PppmHalfMode hm = pppm_half_mode(m0, m1, m2, cell, K, alpha, order, gf_b, inv, virial != nullptr);
                 green[idx] = hm.green;
                 if (ik)
                     for (int a = 0; a < 3; ++a)

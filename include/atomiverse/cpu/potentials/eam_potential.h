@@ -8,8 +8,10 @@
 
 #include "atomiverse/molpy.hpp"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Analytic embedded-atom-method potential for one element.
 ///
@@ -33,7 +35,8 @@ namespace cpu {
 ///
 /// Constructed by lookup, never by a factory function; an unsupported element or
 /// parameterization name throws (no fallback).
-class EAMPotential {
+class EAMPotential
+{
   public:
     /// @brief Look up an analytic-EAM parameterization.
     /// @param element Chemical element (molpy periodic-table enum).
@@ -47,9 +50,7 @@ class EAMPotential {
 
     /// @brief d(phi)/dr [eV/Angstrom].
     /// @param r Separation [Angstrom].
-    double dphi(double r) const {
-        return -n_ * eps_ * integer_power(a_ / r, n_) / r;
-    }
+    double dphi(double r) const { return -n_ * eps_ * integer_power(a_ / r, n_) / r; }
 
     /// @brief Density contribution f(r) of one neighbour [dimensionless].
     /// @param r Separation [Angstrom].
@@ -71,7 +72,8 @@ class EAMPotential {
     /// evaluate this. Guarded here so a stray isolated atom cannot inject a NaN
     /// into the whole force array.
     /// @param rho Local density [dimensionless].
-    double dF(double rho) const {
+    double dF(double rho) const
+    {
         if (rho <= 0.0)
             return 0.0;
         return -0.5 * eps_ * c_ / std::sqrt(rho);
@@ -91,9 +93,11 @@ class EAMPotential {
   private:
     // All published Sutton-Chen exponents are nonnegative integers. Avoid
     // general real-power log/exp work in the two neighbor passes.
-    static double integer_power(double base, unsigned exponent) {
+    static double integer_power(double base, unsigned exponent)
+    {
         double value = 1.0;
-        while (exponent != 0) {
+        while (exponent != 0)
+        {
             if ((exponent & 1u) != 0)
                 value *= base;
             base *= base;

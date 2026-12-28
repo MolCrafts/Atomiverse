@@ -16,15 +16,19 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 
-namespace atv_test {
-namespace potentials {
+namespace atv_test
+{
+namespace potentials
+{
 
 /// @brief Four atoms: A-B-C-D chain so A–D is 1-4 via build_special_list;
 ///        +1 e on A, -1 e on D.
-inline ATV::cpu::Frame four_atom_chain() {
+inline ATV::cpu::Frame four_atom_chain()
+{
     using namespace ATV;
     cpu::Frame f(4);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         f.span(kAtom_x)[i] = 1.5 * i;
         f.span(kAtom_y)[i] = 0;
         f.span(kAtom_z)[i] = 0;
@@ -45,7 +49,8 @@ inline ATV::cpu::Frame four_atom_chain() {
 }
 
 /// @brief Pair list containing only the 1-4 pair (atoms 0 and 3).
-inline ATV::cpu::md::PairList only_14() {
+inline ATV::cpu::md::PairList only_14()
+{
     ATV::cpu::md::PairList pairs;
     pairs.inum = 4;
     pairs.ilist = {0, 1, 2, 3};
@@ -57,11 +62,13 @@ inline ATV::cpu::md::PairList only_14() {
     return pairs;
 }
 
-inline void zero_forces_energy(ATV::cpu::Frame& f) {
+inline void zero_forces_energy(ATV::cpu::Frame& f)
+{
     using namespace ATV;
     f.meta.get(kEnergy) = 0;
     f.meta.get(kEnergyPair) = 0;
-    for (int i = 0; i < f.nlocal(); ++i) {
+    for (int i = 0; i < f.nlocal(); ++i)
+    {
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
     }
 }
@@ -71,7 +78,8 @@ inline void zero_forces_energy(ATV::cpu::Frame& f) {
 ///
 /// @param make Builds a fresh style with every special weight at its default.
 template <class Make>
-void expect_half_one_four_weight_halves_energy_and_force(Make make) {
+void expect_half_one_four_weight_halves_energy_and_force(Make make)
+{
     using namespace ATV;
     auto f = four_atom_chain();
     auto pairs = only_14();
@@ -99,18 +107,19 @@ void expect_half_one_four_weight_halves_energy_and_force(Make make) {
     const double fx0_half = f.span(kAtom_fx)[0];
 
     EXPECT_NEAR(e_half, 0.5 * e_full, 1e-12 * std::abs(e_full));
-    EXPECT_NEAR(fx0_half, 0.5 * fx0_full,
-                1e-10 * std::max(1.0, std::abs(fx0_full)));
+    EXPECT_NEAR(fx0_half, 0.5 * fx0_full, 1e-10 * std::max(1.0, std::abs(fx0_full)));
 }
 
 /// Change the source without advancing its version. The new second row
 /// contains eight ordinary partners and one retained 1–4 after filtering.
 template <class Pair>
-void expect_filtered_source_change(Pair pair) {
+void expect_filtered_source_change(Pair pair)
+{
     using namespace ATV;
     cpu::Frame f(13);
     f.box = cpu::Box::cubic(40);
-    for (int i = 0; i < 13; ++i) {
+    for (int i = 0; i < 13; ++i)
+    {
         f.span(kAtom_tag)[i] = i;
         f.span(kAtom_charge)[i] = 1;
         f.span(kAtom_x)[i] = i == 0 ? 0 : 2;
@@ -135,7 +144,8 @@ void expect_filtered_source_change(Pair pair) {
     second.neighbors = {0, 1, 5, 6, 7, 3, 8, 9, 10, 11, 12, 2};
     second.total_pairs = 12;
     cpu::Context ctx;
-    for (double weight : {0.5, 1.0}) {
+    for (double weight : {0.5, 1.0})
+    {
         pair.set_special_bonds(0, 0, weight);
         ctx.md.pair_list = &first;
         pair.build({ctx, f});
@@ -155,8 +165,7 @@ void expect_filtered_source_change(Pair pair) {
             EXPECT_NEAR(f.meta.get(kEnergy), (9 + weight) * energy, 1e-12);
             EXPECT_NEAR(f.span(kAtom_fx)[0], (9 + weight) * force, 1e-12);
             EXPECT_NEAR(f.span(kAtom_fx)[3], -weight * force, 1e-12);
-            EXPECT_NEAR(f.meta.get(kStress)[0],
-                        request ? (9 + weight) * stress : 0, 1e-12);
+            EXPECT_NEAR(f.meta.get(kStress)[0], request ? (9 + weight) * stress : 0, 1e-12);
         };
         check(false);
         check(true);

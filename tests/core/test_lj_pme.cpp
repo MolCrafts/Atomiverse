@@ -5,36 +5,38 @@ using namespace ATV;
 using namespace ATV::longrange;
 using namespace ATV::longrange::internal;
 
-TEST(LJPme, LjBinomialWeightReconstructsArithmeticCrossCoefficient) {
+TEST(LJPme, LjBinomialWeightReconstructsArithmeticCrossCoefficient)
+{
     LJTypeTable table({{0, 0, .5, 1.3}, {1, 1, 2., .7}}, 4.);
     table.build(2, false);
     double cross = 0;
     for (int i = 0; i <= 6; ++i)
-        cross += lj_binomial_weight(table(0, 0), i)
-                 * lj_binomial_weight(table(1, 1), 6 - i);
+        cross += lj_binomial_weight(table(0, 0), i) * lj_binomial_weight(table(1, 1), 6 - i);
     EXPECT_NEAR(cross, 4., 1e-14);
 }
 
-TEST(LJPme, LjScreenedScalesOnlyBareLJ) {
+TEST(LJPme, LjScreenedScalesOnlyBareLJ)
+{
     LJPairCoeff c;
     c.lj3 = 3;
     c.lj4 = 2;
-    for (double scale : {0., .5, 1.}) {
+    for (double scale : {0., .5, 1.})
+    {
         const auto term = lj_screened(1., 1., scale, c);
         EXPECT_NEAR(term.energy, scale + 2 - 5 / std::exp(1.), 1e-14);
         EXPECT_NEAR(term.fpair, 24 * scale + 12 - 32 / std::exp(1.), 1e-14);
     }
 }
 
-TEST(LJPme, LjSelfAddsDiagonalEnergy) {
-    EXPECT_DOUBLE_EQ(lj_self(.5, 12.), 1. / 64);
-}
+TEST(LJPme, LjSelfAddsDiagonalEnergy) { EXPECT_DOUBLE_EQ(lj_self(.5, 12.), 1. / 64); }
 
-TEST(LJPme, LjZeroPrefactorUsesNegativeVolumeTerm) {
+TEST(LJPme, LjZeroPrefactorUsesNegativeVolumeTerm)
+{
     EXPECT_NEAR(lj_zero_prefactor(1.), -std::pow(units::pi, 1.5) / 6, 1e-15);
 }
 
-TEST(LJPme, LjHalfModeFoldsNyquistAndAllShears) {
+TEST(LJPme, LjHalfModeFoldsNyquistAndAllShears)
+{
     const int mesh[] = {8, 8, 8}, origin[] = {0, 0, 0}, m[] = {4, 4, 1};
     const double lengths[] = {8, 8, 8};
     double gf[5];
@@ -53,7 +55,8 @@ TEST(LJPme, LjHalfModeFoldsNyquistAndAllShears) {
     EXPECT_EQ(h.virial[5], 0);
 }
 
-TEST(LJChannels, ResolveRetainsNegativeEigenmodeOfExplicitTable) {
+TEST(LJChannels, ResolveRetainsNegativeEigenmodeOfExplicitTable)
+{
     LJTypeTable table({{0, 0, 1, 1}, {2, 2, 1, 1}, {0, 2, 2, 1}}, 3);
     table.build(3, false);
     LJChannels fields;

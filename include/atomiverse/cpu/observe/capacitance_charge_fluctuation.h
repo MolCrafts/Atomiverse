@@ -39,15 +39,18 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/observer.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Running capacitance estimate from electrode charge fluctuations.
 ///
 /// Construct with electrode type ids (index 0 = primary \(Q\)), temperature
 /// [K], and optional applied potential difference \(\Delta\Psi\) [V] for the
 /// integral route. Parameters are ctor args — no public Config bag.
-class CapacitanceChargeFluctuation : public Observer {
+class CapacitanceChargeFluctuation : public Observer
+{
   public:
     /// @brief Construct capacitance / charge-fluctuation observer.
     /// @param electrode_types Atom type ids (non-empty); index 0 is primary \(Q\).
@@ -55,27 +58,24 @@ class CapacitanceChargeFluctuation : public Observer {
     /// @param delta_psi_V Applied electrode potential difference \(\Delta\Psi\)
     ///        [V]; 0 disables integral capacitance (returns NaN).
     /// @throws std::invalid_argument if types empty or \(T \le 0\).
-    CapacitanceChargeFluctuation(std::vector<int> electrode_types,
-                                 double temperature_K, double delta_psi_V = 0.0)
-        : electrode_types_(std::move(electrode_types)),
-          temperature_K_(temperature_K), delta_psi_V_(delta_psi_V) {
+    CapacitanceChargeFluctuation(std::vector<int> electrode_types, double temperature_K, double delta_psi_V = 0.0)
+        : electrode_types_(std::move(electrode_types)), temperature_K_(temperature_K), delta_psi_V_(delta_psi_V)
+    {
         if (electrode_types_.empty())
             throw std::invalid_argument("CapacitanceChargeFluctuation: need at "
                                         "least one electrode type");
         if (!(temperature_K_ > 0.0))
-            throw std::invalid_argument(
-                "CapacitanceChargeFluctuation: temperature_K must be > 0");
+            throw std::invalid_argument("CapacitanceChargeFluctuation: temperature_K must be > 0");
         last_totals_.assign(electrode_types_.size(), 0.0);
     }
 
     /// @brief Component identifier.
     /// @return `"capacitance_charge_fluctuation"`.
-    std::string name() const override {
-        return "capacitance_charge_fluctuation";
-    }
+    std::string name() const override { return "capacitance_charge_fluctuation"; }
 
     /// @brief Default phase: end of MD step (after charge update).
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +50)};
     }
 
@@ -84,7 +84,8 @@ class CapacitanceChargeFluctuation : public Observer {
     void launch(const LaunchContext& ctx) override;
 
     /// @brief Clear accumulated moments (keeps parameters).
-    void reset() {
+    void reset()
+    {
         n_samples_ = 0;
         mean_q_ = 0.0;
         m2_q_ = 0.0;
@@ -124,9 +125,7 @@ class CapacitanceChargeFluctuation : public Observer {
 
     /// @brief Population variance of the primary charge [e²].
     /// @return \(\mathrm{Var}(Q)\), zero before sampling.
-    double charge_variance() const {
-        return n_samples_ == 0 ? 0.0 : m2_q_ / static_cast<double>(n_samples_);
-    }
+    double charge_variance() const { return n_samples_ == 0 ? 0.0 : m2_q_ / static_cast<double>(n_samples_); }
 
     /// @brief Differential capacitance \(C_{\mathrm{diff}}=\mathrm{Var}(Q)/(k_B T)\) [e/V].
     /// @return Last published \(C_{\mathrm{diff}}\) (0 before any sample).

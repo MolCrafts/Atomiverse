@@ -5,10 +5,12 @@
 #include <memory>
 #include <string>
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 
 /// @brief Shifted Buckingham on the neighbor list's cluster tiles.
-class PairBuck : public Pair {
+class PairBuck : public Pair
+{
   public:
     /// @brief Construct with parameters in the run's units.
     /// @param A      Born–Mayer prefactor [eV] (must be ≥ 0).

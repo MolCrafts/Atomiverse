@@ -7,11 +7,14 @@
 #ifdef _OPENMP
 #include <omp.h>
 #endif
-namespace cdiis_test {
-struct Threads {
+namespace cdiis_test
+{
+struct Threads
+{
 #ifdef _OPENMP
     const int previous = omp_get_max_threads();
-    Threads() {
+    Threads()
+    {
         const char* value = std::getenv("OMP_NUM_THREADS");
         const int requested = value ? std::stoi(value) : previous;
         omp_set_num_threads(requested);

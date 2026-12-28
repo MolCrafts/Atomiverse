@@ -13,12 +13,16 @@
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief Hartree result on the grid.
-struct HartreeOnGrid {
+struct HartreeOnGrid
+{
     double e_hartree = 0.0;       ///< Hartree energy 1/2 ∫ρV_H [Hartree].
     std::vector<double> j_matrix; ///< Coulomb KS block J_uv, row-major nb x nb.
 };
@@ -28,8 +32,7 @@ struct HartreeOnGrid {
 /// @param basis Basis functions.
 /// @param P     Density matrix, row-major nbasis x nbasis.
 /// @return E_H and J_uv (= ∫ φ_u V_H φ_v).
-HartreeOnGrid hartree_grid(const UniformGrid& grid,
-                           const std::vector<GridBasisFunction>& basis,
+HartreeOnGrid hartree_grid(const UniformGrid& grid, const std::vector<GridBasisFunction>& basis,
                            const std::vector<double>& P);
 
 } // namespace gpw

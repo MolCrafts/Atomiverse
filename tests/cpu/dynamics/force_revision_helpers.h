@@ -4,9 +4,11 @@
 
 #include <gtest/gtest.h>
 
-namespace atv_test {
+namespace atv_test
+{
 template <class Fix>
-void check_force_revision(Fix& fix, double& x, double& y, double& z) {
+void check_force_revision(Fix& fix, double& x, double& y, double& z)
+{
     // Assign fresh fixes after the first observation at each address.
     Fix copy_target = fix;
     Fix move_target = fix;

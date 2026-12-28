@@ -12,8 +12,10 @@
 #include <string>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Write one frame to a standard-XYZ file (element + coordinates).
 ///
@@ -26,11 +28,9 @@ namespace cpu {
 /// @throws std::invalid_argument on a negative atomic number;
 /// std::runtime_error (molpy, path attached) on Z > 118, a length mismatch
 /// or a singular H.
-void write_xyz_frame(const std::string& path,
-                     const std::vector<int>& atomic_number,
-                     const std::vector<double>& x, const std::vector<double>& y,
-                     const std::vector<double>& z,
-                     const std::array<double, 9>& box_h, bool append);
+void write_xyz_frame(const std::string& path, const std::vector<int>& atomic_number, const std::vector<double>& x,
+                     const std::vector<double>& y, const std::vector<double>& z, const std::array<double, 9>& box_h,
+                     bool append);
 
 /// @brief Write one frame plus named per-atom fields as a `*.mrec` record
 ///        whose `frame` section is that frame (molpy' Zarr-v3 scientific
@@ -52,14 +52,9 @@ void write_xyz_frame(const std::string& path,
 /// length other than n_fields × n_atoms, or a reserved / repeated field name;
 /// std::runtime_error (molpy, path attached) on Z > 118, a coordinate count
 /// other than the atom count or a singular H.
-void write_mrec_frame(const std::string& path,
-                      const std::vector<int>& atomic_number,
-                      const std::vector<double>& x,
-                      const std::vector<double>& y,
-                      const std::vector<double>& z,
-                      const std::array<double, 9>& box_h,
-                      const std::vector<std::string>& field_names,
-                      const std::vector<double>& field_data);
+void write_mrec_frame(const std::string& path, const std::vector<int>& atomic_number, const std::vector<double>& x,
+                      const std::vector<double>& y, const std::vector<double>& z, const std::array<double, 9>& box_h,
+                      const std::vector<std::string>& field_names, const std::vector<double>& field_data);
 
 } // namespace cpu
 } // namespace ATV

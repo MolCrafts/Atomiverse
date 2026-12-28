@@ -1,11 +1,13 @@
 #pragma once
 #include "atomiverse/cuda/driver/driver.cuh"
 
-namespace ATV::cuda::path {
+namespace ATV::cuda::path
+{
 /// @brief Resident saddle search. Mount graph-capturable, row-preserving
 /// physical forces with set_evaluator and their neighbor list with set_neighbor.
 /// Each evaluation is a static force call with no dynamics time advance.
-class Dimer : public Driver<ATV::evaluate::Phase> {
+class Dimer : public Driver<ATV::evaluate::Phase>
+{
   public:
     double delta;       ///< Half-separation [Å].
     double dR;          ///< Maximum translation [Å].
@@ -20,9 +22,8 @@ class Dimer : public Driver<ATV::evaluate::Phase> {
     /// @param rot_tol Rotational force threshold [eV/Å].
     /// @param f_tol Reflected force threshold [eV/Å].
     /// @param seed Initial mode seed.
-    explicit Dimer(double delta = .01, double dR = .05, int max_rotations = 8,
-                   double rot_tol = .001, double f_tol = .05,
-                   std::uint64_t seed = 1);
+    explicit Dimer(double delta = .01, double dR = .05, int max_rotations = 8, double rot_tol = .001,
+                   double f_tol = .05, std::uint64_t seed = 1);
     /// @brief Select the planar analytic saddle instead of mounting evaluators.
     /// @param kx Stable spring constant [eV/Å²].
     /// @param ky Unstable spring magnitude [eV/Å²].

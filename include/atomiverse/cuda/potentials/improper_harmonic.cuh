@@ -8,11 +8,13 @@
 
 #include "atomiverse/cuda/component/potential.cuh"
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 
 /// @brief Evaluate K (χ − χ₀)² on Frame improper tuples, with signed χ in
 ///        [−π, π] and no wrapping of the displacement.
-class ImproperHarmonic final : public Potential {
+class ImproperHarmonic final : public Potential
+{
   public:
     /// @brief Construct from coefficients indexed by improper type.
     /// @param K Force constants [run energy units/rad²].
@@ -28,14 +30,10 @@ class ImproperHarmonic final : public Potential {
     std::string name() const override { return "harmonic_improper"; }
     /// @brief Classify the potential for profiling.
     /// @return The bonded category.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::bond;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief Select the rRESPA level.
     /// @return The improper term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::improper;
-    }
+    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::improper; }
     /// @brief Report CUDA graph support.
     /// @return True for the allocation-free launch.
     bool graph_capturable() const override { return true; }

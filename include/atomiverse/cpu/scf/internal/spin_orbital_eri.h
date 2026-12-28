@@ -22,14 +22,18 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Spin-orbital label: spatial MO index plus spin channel. A two-int
 ///        tag value (not a parameter bag), used to gather the chemist MO ERI
 ///        and compare spins in `antisym_eri`.
-struct SpinOrbital {
+struct SpinOrbital
+{
     int spat; ///< Spatial MO index.
     int spin; ///< Spin channel (0 = α, 1 = β).
 
@@ -37,9 +41,7 @@ struct SpinOrbital {
     /// @param so Packed spin-orbital index (`spat = so>>1`, `spin = so&1`).
     /// @return The `{spat, spin}` label (zero-cost, usable in a constant
     ///         expression).
-    static constexpr SpinOrbital from_packed(int so) {
-        return SpinOrbital{so >> 1, so & 1};
-    }
+    static constexpr SpinOrbital from_packed(int so) { return SpinOrbital{so >> 1, so & 1}; }
 };
 
 /// @brief Antisymmetrized spin-orbital ERI
@@ -52,9 +54,9 @@ struct SpinOrbital {
 /// @param r First ket spin-orbital.
 /// @param s Second ket spin-orbital.
 /// @return \f$\langle pq\Vert rs\rangle\f$ [Hartree].
-inline double antisym_eri(const xt::xtensor<double, 4>& g, const SpinOrbital& p,
-                          const SpinOrbital& q, const SpinOrbital& r,
-                          const SpinOrbital& s) {
+inline double antisym_eri(const xt::xtensor<double, 4>& g, const SpinOrbital& p, const SpinOrbital& q,
+                          const SpinOrbital& r, const SpinOrbital& s)
+{
     double v = 0.0;
     if (p.spin == r.spin && q.spin == s.spin)
         v += g(p.spat, r.spat, q.spat, s.spat); // (pr|qs)
@@ -73,10 +75,9 @@ inline double antisym_eri(const xt::xtensor<double, 4>& g, const SpinOrbital& p,
 /// @param r First ket packed spin-orbital index.
 /// @param s Second ket packed spin-orbital index.
 /// @return \f$\langle pq\Vert rs\rangle\f$ [Hartree].
-inline double antisym_eri(const xt::xtensor<double, 4>& g, int p, int q, int r,
-                          int s) {
-    return antisym_eri(g, SpinOrbital::from_packed(p),
-                       SpinOrbital::from_packed(q), SpinOrbital::from_packed(r),
+inline double antisym_eri(const xt::xtensor<double, 4>& g, int p, int q, int r, int s)
+{
+    return antisym_eri(g, SpinOrbital::from_packed(p), SpinOrbital::from_packed(q), SpinOrbital::from_packed(r),
                        SpinOrbital::from_packed(s));
 }
 
@@ -95,15 +96,15 @@ inline double antisym_eri(const xt::xtensor<double, 4>& g, int p, int q, int r,
 /// @return The strictly negative denominator \f$\Delta_{ij}^{ab}\f$ [Hartree].
 /// @throws std::invalid_argument when \f$\Delta \ge 0\f$ (degenerate /
 ///         non-aufbau reference) or the denominator is nonfinite.
-inline double mp_denominator(double e_i, double e_j, double e_a, double e_b) {
+inline double mp_denominator(double e_i, double e_j, double e_a, double e_b)
+{
     const double denom = e_i + e_j - e_a - e_b;
     if (!std::isfinite(denom))
-        throw std::invalid_argument(
-            "mp_denominator: nonfinite orbital-energy denominator.");
-    if (denom >= 0.0) {
-        throw std::invalid_argument(
-            "mp_denominator: non-negative orbital-energy denominator; "
-            "reference is degenerate or non-aufbau.");
+        throw std::invalid_argument("mp_denominator: nonfinite orbital-energy denominator.");
+    if (denom >= 0.0)
+    {
+        throw std::invalid_argument("mp_denominator: non-negative orbital-energy denominator; "
+                                    "reference is degenerate or non-aufbau.");
     }
     return denom;
 }

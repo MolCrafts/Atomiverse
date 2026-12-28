@@ -34,22 +34,24 @@ using ATV::cuda::gpw::internal::CollocateGridDesc;
 using ATV::cuda::gpw::internal::DeviceForceAtom;
 using ATV::cuda::gpw::internal::kMaxCloc;
 
-namespace {
+namespace
+{
 
-void check_cuda(cudaError_t e) {
-    ASSERT_EQ(e, cudaSuccess) << cudaGetErrorString(e);
-}
+void check_cuda(cudaError_t e) { ASSERT_EQ(e, cudaSuccess) << cudaGetErrorString(e); }
 
 template <typename T>
-T* d_alloc(std::size_t n) {
+T* d_alloc(std::size_t n)
+{
     T* p = nullptr;
     check_cuda(cudaMalloc(&p, n * sizeof(T)));
     return p;
 }
 
-CollocateGridDesc to_coll(const UniformGrid& g) {
+CollocateGridDesc to_coll(const UniformGrid& g)
+{
     CollocateGridDesc d;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         d.n[i] = g.n[i];
         d.L[i] = g.L[i];
         d.origin[i] = g.origin[i];
@@ -58,30 +60,28 @@ CollocateGridDesc to_coll(const UniformGrid& g) {
 }
 
 // Host twin of ionic HF (matches assemble_gpw_forces ionic term).
-void host_ionic_hf(const UniformGrid& grid, const std::vector<GpwAtom>& atoms,
-                   const std::vector<double>& v_es, bool periodic,
-                   std::vector<std::array<double, 3>>& forces) {
+void host_ionic_hf(const UniformGrid& grid, const std::vector<GpwAtom>& atoms, const std::vector<double>& v_es,
+                   bool periodic, std::vector<std::array<double, 3>>& forces)
+{
     const long ng = grid.npts();
     const double wgt = grid.weight();
-    for (std::size_t A = 0; A < atoms.size(); ++A) {
+    for (std::size_t A = 0; A < atoms.size(); ++A)
+    {
         const GpwAtom& Aatom = atoms[A];
         const double s2 = Aatom.rloc * Aatom.rloc;
         if (!(s2 > 0.0) || Aatom.z_val == 0.0)
             continue;
         const double norm = Aatom.z_val * std::pow(2.0 * M_PI * s2, -1.5);
         std::array<double, 3> acc = {0.0, 0.0, 0.0};
-        for (long g = 0; g < ng; ++g) {
+        for (long g = 0; g < ng; ++g)
+        {
             double r[3];
             grid.point(g, r);
-            double d[3] = {r[0] - Aatom.pos[0], r[1] - Aatom.pos[1],
-                           r[2] - Aatom.pos[2]};
+            double d[3] = {r[0] - Aatom.pos[0], r[1] - Aatom.pos[1], r[2] - Aatom.pos[2]};
             if (periodic)
                 for (int k = 0; k < 3; ++k)
                     d[k] -= grid.L[k] * std::nearbyint(d[k] / grid.L[k]);
-            const double gauss =
-                norm
-                * std::exp(-(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
-                           / (2.0 * s2));
+            const double gauss = norm * std::exp(-(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / (2.0 * s2));
             const double vg = v_es[static_cast<std::size_t>(g)] * gauss / s2;
             for (int k = 0; k < 3; ++k)
                 acc[k] += vg * d[k];
@@ -93,7 +93,8 @@ void host_ionic_hf(const UniformGrid& grid, const std::vector<GpwAtom>& atoms,
 
 } // namespace
 
-TEST(GpwForces, AccumulateIonicHfForcesDeviceMatchesHost) {
+TEST(GpwForces, AccumulateIonicHfForcesDeviceMatchesHost)
+{
     const double cell[3] = {6.0, 6.0, 6.0};
     UniformGrid grid = make_uniform_grid(cell, 40.0);
     const long ng = grid.npts();
@@ -110,7 +111,8 @@ TEST(GpwForces, AccumulateIonicHfForcesDeviceMatchesHost) {
 
     // Synthetic V_es = x (linear → nonzero ionic force).
     std::vector<double> v_es(static_cast<std::size_t>(ng));
-    for (long g = 0; g < ng; ++g) {
+    for (long g = 0; g < ng; ++g)
+    {
         double r[3];
         grid.point(g, r);
         v_es[static_cast<std::size_t>(g)] = r[0];
@@ -130,19 +132,15 @@ TEST(GpwForces, AccumulateIonicHfForcesDeviceMatchesHost) {
     double* d_ves = d_alloc<double>(static_cast<std::size_t>(ng));
     double* d_f = d_alloc<double>(3);
     DeviceForceAtom* d_a = d_alloc<DeviceForceAtom>(1);
-    check_cuda(cudaMemcpy(d_ves, v_es.data(),
-                          static_cast<size_t>(ng) * sizeof(double),
-                          cudaMemcpyHostToDevice));
+    check_cuda(cudaMemcpy(d_ves, v_es.data(), static_cast<size_t>(ng) * sizeof(double), cudaMemcpyHostToDevice));
     check_cuda(cudaMemcpy(d_a, &ha, sizeof(ha), cudaMemcpyHostToDevice));
     check_cuda(cudaMemset(d_f, 0, 3 * sizeof(double)));
 
-    ATV::cuda::gpw::internal::accumulate_ionic_hf_forces_device(
-        to_coll(grid), d_a, 1, d_ves, true, d_f);
+    ATV::cuda::gpw::internal::accumulate_ionic_hf_forces_device(to_coll(grid), d_a, 1, d_ves, true, d_f);
     check_cuda(cudaDeviceSynchronize());
 
     double F_dev[3] = {0, 0, 0};
-    check_cuda(
-        cudaMemcpy(F_dev, d_f, 3 * sizeof(double), cudaMemcpyDeviceToHost));
+    check_cuda(cudaMemcpy(F_dev, d_f, 3 * sizeof(double), cudaMemcpyDeviceToHost));
     cudaFree(d_ves);
     cudaFree(d_f);
     cudaFree(d_a);
@@ -154,7 +152,8 @@ TEST(GpwForces, AccumulateIonicHfForcesDeviceMatchesHost) {
     EXPECT_GT(std::abs(F_host[0][0]), 1e-8); // non-vacuous
 }
 
-TEST(GpwForces, AccumulateLocalPpHfForcesDeviceMatchesHost) {
+TEST(GpwForces, AccumulateLocalPpHfForcesDeviceMatchesHost)
+{
     const double cell[3] = {6.0, 6.0, 6.0};
     UniformGrid grid = make_uniform_grid(cell, 40.0);
     const long ng = grid.npts();
@@ -170,17 +169,16 @@ TEST(GpwForces, AccumulateLocalPpHfForcesDeviceMatchesHost) {
 
     // Synthetic density offset from nucleus.
     std::vector<double> rho(static_cast<std::size_t>(ng), 0.0);
-    for (long g = 0; g < ng; ++g) {
+    for (long g = 0; g < ng; ++g)
+    {
         double r[3];
         grid.point(g, r);
         const double dx = r[0] - 3.2, dy = r[1] - 3.0, dz = r[2] - 3.0;
-        rho[static_cast<std::size_t>(g)] =
-            std::exp(-(dx * dx + dy * dy + dz * dz) / 0.5);
+        rho[static_cast<std::size_t>(g)] = std::exp(-(dx * dx + dy * dy + dz * dz) / 0.5);
     }
 
     std::vector<std::array<double, 3>> F_host(1, {0.0, 0.0, 0.0});
-    ATV::cpu::gpw::internal::add_ionic_grid_forces(
-        grid, atoms, true, std::vector<double>(ng, 0.0), &rho, F_host);
+    ATV::cpu::gpw::internal::add_ionic_grid_forces(grid, atoms, true, std::vector<double>(ng, 0.0), &rho, F_host);
 
     DeviceForceAtom ha{};
     ha.pos[0] = a.pos[0];
@@ -195,19 +193,15 @@ TEST(GpwForces, AccumulateLocalPpHfForcesDeviceMatchesHost) {
     double* d_rho = d_alloc<double>(static_cast<std::size_t>(ng));
     double* d_f = d_alloc<double>(3);
     DeviceForceAtom* d_a = d_alloc<DeviceForceAtom>(1);
-    check_cuda(cudaMemcpy(d_rho, rho.data(),
-                          static_cast<size_t>(ng) * sizeof(double),
-                          cudaMemcpyHostToDevice));
+    check_cuda(cudaMemcpy(d_rho, rho.data(), static_cast<size_t>(ng) * sizeof(double), cudaMemcpyHostToDevice));
     check_cuda(cudaMemcpy(d_a, &ha, sizeof(ha), cudaMemcpyHostToDevice));
     check_cuda(cudaMemset(d_f, 0, 3 * sizeof(double)));
 
-    ATV::cuda::gpw::internal::accumulate_local_pp_hf_forces_device(
-        to_coll(grid), d_a, 1, d_rho, true, d_f);
+    ATV::cuda::gpw::internal::accumulate_local_pp_hf_forces_device(to_coll(grid), d_a, 1, d_rho, true, d_f);
     check_cuda(cudaDeviceSynchronize());
 
     double F_dev[3] = {0, 0, 0};
-    check_cuda(
-        cudaMemcpy(F_dev, d_f, 3 * sizeof(double), cudaMemcpyDeviceToHost));
+    check_cuda(cudaMemcpy(F_dev, d_f, 3 * sizeof(double), cudaMemcpyDeviceToHost));
     cudaFree(d_rho);
     cudaFree(d_f);
     cudaFree(d_a);
@@ -218,41 +212,49 @@ TEST(GpwForces, AccumulateLocalPpHfForcesDeviceMatchesHost) {
     EXPECT_GT(std::abs(F_host[0][0]), 1e-8);
 }
 
-namespace {
-struct ResidentTestBuffers {
+namespace
+{
+struct ResidentTestBuffers
+{
     std::vector<double*> pointers;
-    ~ResidentTestBuffers() {
+    ~ResidentTestBuffers()
+    {
         for (auto* pointer : pointers)
             cudaFree(pointer);
     }
-    double* upload(const std::vector<double>& source, cudaStream_t stream) {
+    double* upload(const std::vector<double>& source, cudaStream_t stream)
+    {
         double* pointer = nullptr;
         const auto error = cudaMalloc(&pointer, source.size() * sizeof(double));
         if (error != cudaSuccess)
             throw std::runtime_error(cudaGetErrorString(error));
         pointers.push_back(pointer);
-        check_cuda(cudaMemcpyAsync(pointer, source.data(),
-                                   source.size() * sizeof(double),
-                                   cudaMemcpyHostToDevice, stream));
+        check_cuda(
+            cudaMemcpyAsync(pointer, source.data(), source.size() * sizeof(double), cudaMemcpyHostToDevice, stream));
         check_cuda(cudaStreamSynchronize(stream));
         return pointer;
     }
 };
-struct ResidentTestStream {
+struct ResidentTestStream
+{
     cudaStream_t stream = nullptr;
-    ResidentTestStream() {
+    ResidentTestStream()
+    {
         const auto error = cudaStreamCreate(&stream);
         if (error != cudaSuccess)
             throw std::runtime_error(cudaGetErrorString(error));
     }
-    ~ResidentTestStream() {
+    ~ResidentTestStream()
+    {
         cudaStreamSynchronize(stream);
         cudaStreamDestroy(stream);
     }
 };
-CollocateGridDesc resident_test_grid() {
+CollocateGridDesc resident_test_grid()
+{
     CollocateGridDesc grid;
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < 3; ++k)
+    {
         grid.n[k] = 2;
         grid.L[k] = 2;
         grid.origin[k] = 0;
@@ -262,7 +264,8 @@ CollocateGridDesc resident_test_grid() {
 }
 } // namespace
 
-TEST(GpwForceWorkspace, EvaluatePreservesSmallTermsAcrossCancellation) {
+TEST(GpwForceWorkspace, EvaluatePreservesSmallTermsAcrossCancellation)
+{
     using ATV::cuda::gpw::internal::AoForceEntry;
     using ATV::cuda::gpw::internal::GpwForceWorkspace;
     ResidentTestStream execution;
@@ -275,7 +278,8 @@ TEST(GpwForceWorkspace, EvaluatePreservesSmallTermsAcrossCancellation) {
     auto* potential = scientific.upload(zero, execution.stream);
     // Include both signs of half a coarse tick and many fractional carries.
     std::vector<AoForceEntry> entries;
-    for (int sign : {-1, 1}) {
+    for (int sign : {-1, 1})
+    {
         const int lane = sign < 0 ? 0 : 1;
         entries.push_back({lane, 0, 1, 0});
         entries.push_back({lane, 0, sign * 0x1p-60, 0});
@@ -285,60 +289,47 @@ TEST(GpwForceWorkspace, EvaluatePreservesSmallTermsAcrossCancellation) {
         entries.push_back({lane, 0, -sign * 257 * 0x1p-13, 0});
     }
     GpwForceWorkspace workspace;
-    workspace.build(resident_test_grid(), empty, empty, {0},
-                    std::vector<DeviceForceAtom>(1), entries, {},
+    workspace.build(resident_test_grid(), empty, empty, {0}, std::vector<DeviceForceAtom>(1), entries, {},
                     execution.stream);
     workspace.evaluate(matrix, matrix, potential, potential, false);
     double force[3];
-    check_cuda(cudaMemcpyAsync(force, workspace.d_forces(), sizeof(force),
-                               cudaMemcpyDeviceToHost, execution.stream));
+    check_cuda(cudaMemcpyAsync(force, workspace.d_forces(), sizeof(force), cudaMemcpyDeviceToHost, execution.stream));
     check_cuda(cudaStreamSynchronize(execution.stream));
     EXPECT_EQ(force[0], -0x1p-60);
     EXPECT_EQ(force[1], 0x1p-60);
     EXPECT_EQ(force[2], 0);
 }
 
-TEST(GpwForceWorkspace, BuildGridRejectsMalformedSparseTables) {
+TEST(GpwForceWorkspace, BuildGridRejectsMalformedSparseTables)
+{
     ATV::cuda::gpw::internal::GpwForceWorkspace workspace;
-    ATV::cpu::gpw::CompactBasisGrid basis{.gidx = {1, 4},
-                                          .off = {0, 3, 2},
-                                          .fu = {0, 1},
-                                          .fv = {.75, .5},
-                                          .npts = 6};
-    EXPECT_THROW(workspace.build_grid(basis, 2, nullptr),
-                 std::invalid_argument);
+    ATV::cpu::gpw::CompactBasisGrid basis{.gidx = {1, 4}, .off = {0, 3, 2}, .fu = {0, 1}, .fv = {.75, .5}, .npts = 6};
+    EXPECT_THROW(workspace.build_grid(basis, 2, nullptr), std::invalid_argument);
     basis.off = {0, 1, 1};
-    EXPECT_THROW(workspace.build_grid(basis, 2, nullptr),
-                 std::invalid_argument);
+    EXPECT_THROW(workspace.build_grid(basis, 2, nullptr), std::invalid_argument);
     basis.off.back() = 2;
     basis.fu.back() = 2;
-    EXPECT_THROW(workspace.build_grid(basis, 2, nullptr),
-                 std::invalid_argument);
+    EXPECT_THROW(workspace.build_grid(basis, 2, nullptr), std::invalid_argument);
     basis.fu.back() = 1;
     basis.gidx.back() = basis.npts;
-    EXPECT_THROW(workspace.build_grid(basis, 2, nullptr),
-                 std::invalid_argument);
+    EXPECT_THROW(workspace.build_grid(basis, 2, nullptr), std::invalid_argument);
 }
 
-TEST(GpwForceWorkspace, BuildRejectsOutOfRangeDerivativeFunction) {
+TEST(GpwForceWorkspace, BuildRejectsOutOfRangeDerivativeFunction)
+{
     using namespace ATV::cuda::gpw::internal;
     GpwForceWorkspace workspace;
     const ATV::cpu::gpw::CompactBasisGrid basis{.off = {0}, .npts = 8};
-    const ATV::cpu::gpw::CompactBasisGrid derivative{
-        .gidx = {1}, .off = {0, 1}, .fu = {3}, .fv = {.5}, .npts = 8};
-    EXPECT_THROW(workspace.build(resident_test_grid(), basis, derivative, {0},
-                                 std::vector<DeviceForceAtom>(1), {}, {},
-                                 nullptr),
-                 std::invalid_argument);
+    const ATV::cpu::gpw::CompactBasisGrid derivative{.gidx = {1}, .off = {0, 1}, .fu = {3}, .fv = {.5}, .npts = 8};
+    EXPECT_THROW(
+        workspace.build(resident_test_grid(), basis, derivative, {0}, std::vector<DeviceForceAtom>(1), {}, {}, nullptr),
+        std::invalid_argument);
 }
 
-TEST(GpwForceWorkspace, CollocateMatchesCpuOnScreenedBasis) {
-    const ATV::cpu::gpw::CompactBasisGrid basis{.gidx = {1, 4},
-                                                .off = {0, 1, 4},
-                                                .fu = {2, 0, 1, 2},
-                                                .fv = {.75, .5, -.25, .125},
-                                                .npts = 6,
-                                                .weight = .125};
+TEST(GpwForceWorkspace, CollocateMatchesCpuOnScreenedBasis)
+{
+    const ATV::cpu::gpw::CompactBasisGrid basis{
+        .gidx = {1, 4}, .off = {0, 1, 4}, .fu = {2, 0, 1, 2}, .fv = {.75, .5, -.25, .125}, .npts = 6, .weight = .125};
     const std::vector<double> density = {2, .3, -.4, .3, 1, .2, -.4, .2, .5};
     const auto expected = ATV::cpu::gpw::collocate_density(basis, 3, density);
     ResidentTestStream boundary;
@@ -347,15 +338,15 @@ TEST(GpwForceWorkspace, CollocateMatchesCpuOnScreenedBasis) {
     workspace.build_grid(basis, 3, boundary.stream);
     workspace.collocate(buffers.upload(density, boundary.stream));
     std::vector<double> rho(expected.size());
-    check_cuda(cudaMemcpyAsync(rho.data(), workspace.d_rho(),
-                               rho.size() * sizeof(double),
-                               cudaMemcpyDeviceToHost, boundary.stream));
+    check_cuda(cudaMemcpyAsync(rho.data(), workspace.d_rho(), rho.size() * sizeof(double), cudaMemcpyDeviceToHost,
+                               boundary.stream));
     check_cuda(cudaStreamSynchronize(boundary.stream));
     for (std::size_t i = 0; i < rho.size(); ++i)
         EXPECT_NEAR(rho[i], expected[i], 1e-14 * std::abs(expected[i])) << i;
 }
 
-TEST(GpwForceWorkspace, IntegrateMatchesCpuOnScreenedBasis) {
+TEST(GpwForceWorkspace, IntegrateMatchesCpuOnScreenedBasis)
+{
     ATV::cpu::gpw::CompactBasisGrid basis;
     basis.npts = 8;
     basis.weight = .125;
@@ -364,8 +355,7 @@ TEST(GpwForceWorkspace, IntegrateMatchesCpuOnScreenedBasis) {
     basis.fu = {0, 2, 1, 0, 2};
     basis.fv = {.8, .3, -.5, -.2, .7};
     const std::vector<double> potential = {1, 2, 3, -4, 5, 6, 7, 8};
-    const auto expected =
-        ATV::cpu::gpw::integrate_potential(basis, 3, potential);
+    const auto expected = ATV::cpu::gpw::integrate_potential(basis, 3, potential);
     ResidentTestStream boundary;
     ResidentTestBuffers buffers;
     ATV::cuda::gpw::internal::GpwForceWorkspace workspace;
@@ -374,21 +364,22 @@ TEST(GpwForceWorkspace, IntegrateMatchesCpuOnScreenedBasis) {
     std::vector<double> matrix(9, 1);
     auto* output = buffers.upload(matrix, boundary.stream);
     workspace.integrate(field, output);
-    check_cuda(cudaMemcpyAsync(matrix.data(), output,
-                               matrix.size() * sizeof(double),
-                               cudaMemcpyDeviceToHost, boundary.stream));
+    check_cuda(cudaMemcpyAsync(matrix.data(), output, matrix.size() * sizeof(double), cudaMemcpyDeviceToHost,
+                               boundary.stream));
     check_cuda(cudaStreamSynchronize(boundary.stream));
     for (int i = 0; i < 9; ++i)
         EXPECT_NEAR(matrix[i], expected[i], 1e-14);
 }
 
-TEST(GpwForceWorkspace, CollocateIncludesRowsBeyondOneWarp) {
+TEST(GpwForceWorkspace, CollocateIncludesRowsBeyondOneWarp)
+{
     constexpr int n = 35;
     ATV::cpu::gpw::CompactBasisGrid basis;
     basis.npts = 1;
     basis.gidx = {0};
     basis.off = {0, n};
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         basis.fu.push_back(i);
         basis.fv.push_back(1);
     }
@@ -396,39 +387,33 @@ TEST(GpwForceWorkspace, CollocateIncludesRowsBeyondOneWarp) {
     ResidentTestBuffers buffers;
     ATV::cuda::gpw::internal::GpwForceWorkspace workspace;
     workspace.build_grid(basis, n, boundary.stream);
-    workspace.collocate(
-        buffers.upload(std::vector<double>(n * n, 1), boundary.stream));
+    workspace.collocate(buffers.upload(std::vector<double>(n * n, 1), boundary.stream));
     double value;
-    check_cuda(cudaMemcpyAsync(&value, workspace.d_rho(), sizeof(value),
-                               cudaMemcpyDeviceToHost, boundary.stream));
+    check_cuda(cudaMemcpyAsync(&value, workspace.d_rho(), sizeof(value), cudaMemcpyDeviceToHost, boundary.stream));
     check_cuda(cudaStreamSynchronize(boundary.stream));
     EXPECT_DOUBLE_EQ(value, n * n);
 }
 
-TEST(GpwForceWorkspace, IntegrateRetainsSmallTermsAcrossCancellation) {
-    const ATV::cpu::gpw::CompactBasisGrid basis{.gidx = {0, 1, 2},
-                                                .off = {0, 1, 2, 3},
-                                                .fu = {0, 0, 0},
-                                                .fv = {1, 1, 1},
-                                                .npts = 3,
-                                                .weight = 1};
+TEST(GpwForceWorkspace, IntegrateRetainsSmallTermsAcrossCancellation)
+{
+    const ATV::cpu::gpw::CompactBasisGrid basis{
+        .gidx = {0, 1, 2}, .off = {0, 1, 2, 3}, .fu = {0, 0, 0}, .fv = {1, 1, 1}, .npts = 3, .weight = 1};
     ResidentTestStream boundary;
     ResidentTestBuffers buffers;
     ATV::cuda::gpw::internal::GpwForceWorkspace workspace;
     workspace.build_grid(basis, 1, boundary.stream);
-    const auto* field =
-        buffers.upload(std::vector<double>{1, 0x1p-60, -1}, boundary.stream);
+    const auto* field = buffers.upload(std::vector<double>{1, 0x1p-60, -1}, boundary.stream);
     auto* output = buffers.upload(std::vector<double>{0}, boundary.stream);
     workspace.integrate(field, output);
     workspace.integrate(field, output);
     double value;
-    check_cuda(cudaMemcpyAsync(&value, output, sizeof(value),
-                               cudaMemcpyDeviceToHost, boundary.stream));
+    check_cuda(cudaMemcpyAsync(&value, output, sizeof(value), cudaMemcpyDeviceToHost, boundary.stream));
     check_cuda(cudaStreamSynchronize(boundary.stream));
     EXPECT_EQ(value, 0x1p-60);
 }
 
-TEST(GpwForceWorkspace, EvaluateContractsSparseAoAndGridTermsFromDeviceState) {
+TEST(GpwForceWorkspace, EvaluateContractsSparseAoAndGridTermsFromDeviceState)
+{
     using ATV::cuda::gpw::internal::AoForceEntry;
     using ATV::cuda::gpw::internal::GpwForceWorkspace;
     ResidentTestStream execution;
@@ -447,8 +432,7 @@ TEST(GpwForceWorkspace, EvaluateContractsSparseAoAndGridTermsFromDeviceState) {
     cbgd.fv = {.1, -.2, 100, .05, .12};
     std::vector<int> owner = {0, 0};
     std::vector<DeviceForceAtom> atoms(1); // No ionic/local operator terms.
-    std::vector<AoForceEntry> entries = {
-        {0, 0, .5, -.3}, {1, 1, -.4, .2}, {2, 3, 0, -.6}, {0, 1, 1.2, 0}};
+    std::vector<AoForceEntry> entries = {{0, 0, .5, -.3}, {1, 1, -.4, .2}, {2, 3, 0, -.6}, {0, 1, 1.2, 0}};
     std::vector<double> P = {1, .2, .2, .7}, W = {.9, -.15, -.15, .3};
     std::vector<double> veff(8, 0), v_es(8, 0);
     veff[1] = .7;
@@ -458,8 +442,7 @@ TEST(GpwForceWorkspace, EvaluateContractsSparseAoAndGridTermsFromDeviceState) {
     auto* d_veff = scientific.upload(veff, execution.stream);
     auto* d_v_es = scientific.upload(v_es, execution.stream);
     GpwForceWorkspace workspace;
-    workspace.build(resident_test_grid(), cbg, cbgd, owner, atoms, entries, {},
-                    execution.stream);
+    workspace.build(resident_test_grid(), cbg, cbgd, owner, atoms, entries, {}, execution.stream);
     // Host mirrors no longer contain usable science or even geometry. The
     // force body must consume its immutable cold tables and device P/W/grids.
     const double poison = std::numeric_limits<double>::quiet_NaN();
@@ -471,12 +454,10 @@ TEST(GpwForceWorkspace, EvaluateContractsSparseAoAndGridTermsFromDeviceState) {
     workspace.evaluate(d_P, d_W, d_veff, d_v_es, true);
     double actual_force[3];
     std::vector<double> rho(8);
-    check_cuda(cudaMemcpyAsync(actual_force, workspace.d_forces(),
-                               sizeof(actual_force), cudaMemcpyDeviceToHost,
+    check_cuda(cudaMemcpyAsync(actual_force, workspace.d_forces(), sizeof(actual_force), cudaMemcpyDeviceToHost,
                                execution.stream));
-    check_cuda(cudaMemcpyAsync(rho.data(), workspace.d_rho(),
-                               rho.size() * sizeof(double),
-                               cudaMemcpyDeviceToHost, execution.stream));
+    check_cuda(cudaMemcpyAsync(rho.data(), workspace.d_rho(), rho.size() * sizeof(double), cudaMemcpyDeviceToHost,
+                               execution.stream));
     check_cuda(cudaStreamSynchronize(execution.stream));
     // Independent scalar matrix products for the predeclared tiny fixture:
     // AO=(−.03,.10,−.42); grid=(−.1204,.1012,.0432).
@@ -484,16 +465,11 @@ TEST(GpwForceWorkspace, EvaluateContractsSparseAoAndGridTermsFromDeviceState) {
     EXPECT_NEAR(actual_force[1], .2012, 1e-13);
     EXPECT_NEAR(actual_force[2], -.3768, 1e-13);
     for (int point = 0; point < 8; ++point)
-        EXPECT_NEAR(rho[point],
-                    point == 1   ? .799
-                    : point == 6 ? .327
-                                 : 0,
-                    1e-14);
+        EXPECT_NEAR(rho[point], point == 1 ? .799 : point == 6 ? .327 : 0, 1e-14);
     // evaluate() may reuse the same immutable geometry for another resident
     // call; force scratch is reset, so the second result must not double.
     workspace.evaluate(d_P, d_W, d_veff, d_v_es, true);
-    check_cuda(cudaMemcpyAsync(actual_force, workspace.d_forces(),
-                               sizeof(actual_force), cudaMemcpyDeviceToHost,
+    check_cuda(cudaMemcpyAsync(actual_force, workspace.d_forces(), sizeof(actual_force), cudaMemcpyDeviceToHost,
                                execution.stream));
     check_cuda(cudaStreamSynchronize(execution.stream));
     EXPECT_NEAR(actual_force[0], -.1504, 1e-13);
@@ -501,8 +477,8 @@ TEST(GpwForceWorkspace, EvaluateContractsSparseAoAndGridTermsFromDeviceState) {
     EXPECT_NEAR(actual_force[2], -.3768, 1e-13);
 }
 
-TEST(GpwForceWorkspace,
-     EvaluateNeedsNoWeightMatrixForEmptyAoEntriesAndZeroCharge) {
+TEST(GpwForceWorkspace, EvaluateNeedsNoWeightMatrixForEmptyAoEntriesAndZeroCharge)
+{
     using ATV::cuda::gpw::internal::GpwForceWorkspace;
     ResidentTestStream execution;
     ResidentTestBuffers scientific;
@@ -521,18 +497,14 @@ TEST(GpwForceWorkspace,
     auto* d_veff = scientific.upload(potential, execution.stream);
     auto* d_v_es = scientific.upload(zero_es, execution.stream);
     GpwForceWorkspace workspace;
-    workspace.build(resident_test_grid(), cbg, cbgd, {0, 0},
-                    std::vector<DeviceForceAtom>(1), {}, {}, execution.stream);
-    EXPECT_THROW(workspace.evaluate(nullptr, nullptr, d_veff, d_v_es, true),
-                 std::invalid_argument);
+    workspace.build(resident_test_grid(), cbg, cbgd, {0, 0}, std::vector<DeviceForceAtom>(1), {}, {}, execution.stream);
+    EXPECT_THROW(workspace.evaluate(nullptr, nullptr, d_veff, d_v_es, true), std::invalid_argument);
     workspace.evaluate(d_P, nullptr, d_veff, d_v_es, true);
     double force[3];
     std::vector<double> rho(8);
-    check_cuda(cudaMemcpyAsync(force, workspace.d_forces(), sizeof(force),
-                               cudaMemcpyDeviceToHost, execution.stream));
-    check_cuda(cudaMemcpyAsync(rho.data(), workspace.d_rho(),
-                               rho.size() * sizeof(double),
-                               cudaMemcpyDeviceToHost, execution.stream));
+    check_cuda(cudaMemcpyAsync(force, workspace.d_forces(), sizeof(force), cudaMemcpyDeviceToHost, execution.stream));
+    check_cuda(cudaMemcpyAsync(rho.data(), workspace.d_rho(), rho.size() * sizeof(double), cudaMemcpyDeviceToHost,
+                               execution.stream));
     check_cuda(cudaStreamSynchronize(execution.stream));
     for (double value : force)
         EXPECT_DOUBLE_EQ(value, 0);
@@ -540,8 +512,8 @@ TEST(GpwForceWorkspace,
         EXPECT_DOUBLE_EQ(value, 0);
 }
 
-TEST(GpwForceWorkspace,
-     EvaluateMatchesCoreOverlapEnergyDerivativeAndSkipsSelfPair) {
+TEST(GpwForceWorkspace, EvaluateMatchesCoreOverlapEnergyDerivativeAndSkipsSelfPair)
+{
     using ATV::cuda::gpw::internal::GpwForceWorkspace;
     using ATV::gaussian_core::Pair;
     ResidentTestStream execution;
@@ -558,33 +530,30 @@ TEST(GpwForceWorkspace,
     auto* d_P = scientific.upload(zero_P, execution.stream);
     auto* d_potential = scientific.upload(potential, execution.stream);
     GpwForceWorkspace workspace;
-    workspace.build(resident_test_grid(), cbg, cbgd, {0},
-                    std::vector<DeviceForceAtom>(2), {}, pairs,
-                    execution.stream);
+    workspace.build(resident_test_grid(), cbg, cbgd, {0}, std::vector<DeviceForceAtom>(2), {}, pairs, execution.stream);
     const auto geometry_bytes = workspace.geometry_bytes();
     // Device force evaluation cannot use the old host pair geometry.
-    for (auto& pair : pairs) {
+    for (auto& pair : pairs)
+    {
         pair.atom_a = pair.atom_b = -1;
         pair.charge_product = std::numeric_limits<double>::quiet_NaN();
     }
     workspace.evaluate(d_P, nullptr, d_potential, d_potential, false);
     double force[6];
-    check_cuda(cudaMemcpyAsync(force, workspace.d_forces(), sizeof(force),
-                               cudaMemcpyDeviceToHost, execution.stream));
+    check_cuda(cudaMemcpyAsync(force, workspace.d_forces(), sizeof(force), cudaMemcpyDeviceToHost, execution.stream));
     check_cuda(cudaStreamSynchronize(execution.stream));
     auto energy = [](const std::array<double, 3>& displacement) {
-        const double r = std::sqrt(displacement[0] * displacement[0]
-                                   + displacement[1] * displacement[1]
-                                   + displacement[2] * displacement[2]);
+        const double r = std::sqrt(displacement[0] * displacement[0] + displacement[1] * displacement[1] +
+                                   displacement[2] * displacement[2]);
         return 2.5 * std::erfc(.7 * r) / r;
     };
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < 3; ++k)
+    {
         std::array<double, 3> plus = {.6, -.8, 1.2}, minus = plus;
         constexpr double h = 1e-5;
         plus[k] += h;
         minus[k] -= h;
-        const double expected =
-            -count * (energy(plus) - energy(minus)) / (2 * h);
+        const double expected = -count * (energy(plus) - energy(minus)) / (2 * h);
         EXPECT_NEAR(force[k], expected, 1e-8);
         EXPECT_NEAR(force[k + 3], -expected, 1e-8);
         EXPECT_NEAR(force[k] + force[k + 3], 0, 1e-13);
@@ -593,69 +562,57 @@ TEST(GpwForceWorkspace,
     // Reusing scratch resets the force instead of accumulating twice.
     workspace.evaluate(d_P, nullptr, d_potential, d_potential, false);
     double repeat[6];
-    check_cuda(cudaMemcpyAsync(repeat, workspace.d_forces(), sizeof(repeat),
-                               cudaMemcpyDeviceToHost, execution.stream));
+    check_cuda(cudaMemcpyAsync(repeat, workspace.d_forces(), sizeof(repeat), cudaMemcpyDeviceToHost, execution.stream));
     check_cuda(cudaStreamSynchronize(execution.stream));
     for (int k = 0; k < 6; ++k)
         EXPECT_NEAR(repeat[k], force[k], 1e-12);
 }
 
-TEST(GpwForceWorkspace, EvaluateAddsCallerGridTermWithoutCompactGrid) {
+TEST(GpwForceWorkspace, EvaluateAddsCallerGridTermWithoutCompactGrid)
+{
     using ATV::cuda::gpw::internal::GpwForceWorkspace;
     ResidentTestStream execution;
     ResidentTestBuffers scientific;
     const std::vector<double> term = {.25, -.5, .75, 1, -2, 3};
     auto* d_term = scientific.upload(term, execution.stream);
     auto* d_P = scientific.upload(std::vector<double>(4, 0), execution.stream);
-    auto* d_v_es =
-        scientific.upload(std::vector<double>(8, 0), execution.stream);
+    auto* d_v_es = scientific.upload(std::vector<double>(8, 0), execution.stream);
     GpwForceWorkspace workspace;
-    workspace.build(resident_test_grid(), {1, 0},
-                    std::vector<DeviceForceAtom>(2), {}, {}, execution.stream);
+    workspace.build(resident_test_grid(), {1, 0}, std::vector<DeviceForceAtom>(2), {}, {}, execution.stream);
     std::vector<int> owner(2, -1);
-    const GpwForceWorkspace::GridTerm add = [&](const int* d_owner,
-                                                double* d_forces,
-                                                unsigned long long*) {
-        check_cuda(cudaMemcpyAsync(owner.data(), d_owner, 2 * sizeof(int),
-                                   cudaMemcpyDeviceToHost, execution.stream));
-        check_cuda(cudaMemcpyAsync(d_forces, d_term,
-                                   term.size() * sizeof(double),
-                                   cudaMemcpyDeviceToDevice, execution.stream));
+    const GpwForceWorkspace::GridTerm add = [&](const int* d_owner, double* d_forces, unsigned long long*) {
+        check_cuda(cudaMemcpyAsync(owner.data(), d_owner, 2 * sizeof(int), cudaMemcpyDeviceToHost, execution.stream));
+        check_cuda(cudaMemcpyAsync(d_forces, d_term, term.size() * sizeof(double), cudaMemcpyDeviceToDevice,
+                                   execution.stream));
     };
     workspace.evaluate(d_P, nullptr, d_v_es, nullptr, add);
     std::vector<double> force(6);
-    check_cuda(cudaMemcpyAsync(force.data(), workspace.d_forces(),
-                               force.size() * sizeof(double),
+    check_cuda(cudaMemcpyAsync(force.data(), workspace.d_forces(), force.size() * sizeof(double),
                                cudaMemcpyDeviceToHost, execution.stream));
     check_cuda(cudaStreamSynchronize(execution.stream));
     EXPECT_EQ(owner, (std::vector<int>{1, 0}));
     EXPECT_EQ(force, term);
-    EXPECT_THROW(workspace.evaluate(d_P, nullptr, d_v_es, nullptr,
-                                    GpwForceWorkspace::GridTerm{}),
+    EXPECT_THROW(workspace.evaluate(d_P, nullptr, d_v_es, nullptr, GpwForceWorkspace::GridTerm{}),
                  std::invalid_argument);
     EXPECT_THROW(workspace.collocate(d_P), std::invalid_argument);
 }
 
-TEST(GpwForceWorkspace, BuildReusesAllocationsForSmallerGeometry) {
+TEST(GpwForceWorkspace, BuildReusesAllocationsForSmallerGeometry)
+{
     using ATV::cuda::gpw::internal::AoForceEntry;
     using ATV::cuda::gpw::internal::GpwForceWorkspace;
     ResidentTestStream execution;
     ResidentTestBuffers scientific;
     auto* d_P = scientific.upload(std::vector<double>(4, 2), execution.stream);
-    auto* d_v_es =
-        scientific.upload(std::vector<double>(8, 0), execution.stream);
-    const GpwForceWorkspace::GridTerm none = [](const int*, double*,
-                                                unsigned long long*) {};
+    auto* d_v_es = scientific.upload(std::vector<double>(8, 0), execution.stream);
+    const GpwForceWorkspace::GridTerm none = [](const int*, double*, unsigned long long*) {};
     const auto evaluate = [&](GpwForceWorkspace& workspace, int count) {
         // Each entry adds P * one_body to the force it names.
-        workspace.build(resident_test_grid(), {0, 1},
-                        std::vector<DeviceForceAtom>(2),
-                        std::vector<AoForceEntry>(count, {4, 0, 0, .25}), {},
-                        execution.stream);
+        workspace.build(resident_test_grid(), {0, 1}, std::vector<DeviceForceAtom>(2),
+                        std::vector<AoForceEntry>(count, {4, 0, 0, .25}), {}, execution.stream);
         workspace.evaluate(d_P, d_P, d_v_es, nullptr, none);
         std::vector<double> force(6);
-        check_cuda(cudaMemcpyAsync(force.data(), workspace.d_forces(),
-                                   force.size() * sizeof(double),
+        check_cuda(cudaMemcpyAsync(force.data(), workspace.d_forces(), force.size() * sizeof(double),
                                    cudaMemcpyDeviceToHost, execution.stream));
         check_cuda(cudaStreamSynchronize(execution.stream));
         return force;

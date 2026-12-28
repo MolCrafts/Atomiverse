@@ -26,13 +26,20 @@
 
 #include "atomiverse/core/log.h"
 
-namespace ATV {
-namespace report {
+namespace ATV
+{
+namespace report
+{
 
-enum class Align { Left, Right };
+enum class Align
+{
+    Left,
+    Right
+};
 
 /// @brief One column spec for an aligned table.
-struct Column {
+struct Column
+{
     std::string header;
     int width = 12;
     Align align = Align::Right;
@@ -41,19 +48,21 @@ struct Column {
 /// @brief An aligned text table. Cells are pre-formatted strings (callers
 /// format numbers as they like). `emit()` sends each rendered line through
 /// `report_logger()` at INFO (rank-0 console only).
-class Table {
+class Table
+{
   public:
-    Table(std::string title, std::vector<Column> cols)
-        : title_(std::move(title)), cols_(std::move(cols)) {}
+    Table(std::string title, std::vector<Column> cols) : title_(std::move(title)), cols_(std::move(cols)) {}
 
-    Table& row(std::vector<std::string> cells) {
+    Table& row(std::vector<std::string> cells)
+    {
         rows_.push_back(std::move(cells));
         return *this;
     }
 
     /// @brief Render the whole table (title + header + separator + rows) to a
     /// single string. Used by tests and by `emit()`.
-    std::string to_string() const {
+    std::string to_string() const
+    {
         std::ostringstream o;
         if (!title_.empty())
             o << title_ << '\n';
@@ -65,7 +74,8 @@ class Table {
     }
 
     /// @brief Emit the table line-by-line through the report logger.
-    void emit() const {
+    void emit() const
+    {
         auto& lg = report_logger();
         if (!lg.should_log(spdlog::level::info))
             return; // non-rank-0 / disabled: nothing to do
@@ -76,7 +86,8 @@ class Table {
     }
 
   private:
-    std::vector<std::string> headers() const {
+    std::vector<std::string> headers() const
+    {
         std::vector<std::string> h;
         h.reserve(cols_.size());
         for (const auto& c : cols_)
@@ -84,7 +95,8 @@ class Table {
         return h;
     }
 
-    std::string cell(std::size_t i, std::string_view s) const {
+    std::string cell(std::size_t i, std::string_view s) const
+    {
         const int w = cols_[i].width;
         std::ostringstream o;
         if (cols_[i].align == Align::Left)
@@ -94,9 +106,11 @@ class Table {
         return o.str();
     }
 
-    std::string render_row(const std::vector<std::string>& cells) const {
+    std::string render_row(const std::vector<std::string>& cells) const
+    {
         std::ostringstream o;
-        for (std::size_t i = 0; i < cols_.size(); ++i) {
+        for (std::size_t i = 0; i < cols_.size(); ++i)
+        {
             if (i)
                 o << "  ";
             o << cell(i, i < cells.size() ? cells[i] : std::string{});
@@ -104,9 +118,11 @@ class Table {
         return o.str();
     }
 
-    std::string separator() const {
+    std::string separator() const
+    {
         std::ostringstream o;
-        for (std::size_t i = 0; i < cols_.size(); ++i) {
+        for (std::size_t i = 0; i < cols_.size(); ++i)
+        {
             if (i)
                 o << "  ";
             o << std::string(static_cast<std::size_t>(cols_[i].width), '-');
@@ -123,13 +139,15 @@ class Table {
 /// rows are appended. All output goes to `metrics_logger()` (rank-0 metrics
 /// file). When no metrics file is configured the logger is off, so every call
 /// is a cheap no-op.
-class Csv {
+class Csv
+{
   public:
     explicit Csv(std::string_view header) { line(header); }
     void row(std::string_view r) { line(r); }
 
   private:
-    static void line(std::string_view s) {
+    static void line(std::string_view s)
+    {
         auto& lg = metrics_logger();
         if (lg.should_log(spdlog::level::info))
             lg.info("{}", s);
@@ -137,7 +155,8 @@ class Csv {
 };
 
 /// @brief Format a double with fixed precision (table cell helper).
-inline std::string fmt(double v, int precision = 4) {
+inline std::string fmt(double v, int precision = 4)
+{
     std::ostringstream o;
     o << std::fixed << std::setprecision(precision) << v;
     return o.str();

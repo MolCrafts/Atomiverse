@@ -8,16 +8,17 @@
 /// fundamental result quantities, never derived caches.
 #pragma once
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief Per-frame system scalar results, shared by every backend Frame.
 ///
 /// All values are device-resident on the owning Frame's device. Units follow
 /// the selected run style -- see `core/unit_system.h`. Virial and kinetic
 /// stress are extensive energies; pressure conversion belongs to the consumer.
-struct SystemScalars {
-    double energy =
-        0; ///< Potential energy [run energy] — sum of all evaluator contributions.
+struct SystemScalars
+{
+    double energy = 0; ///< Potential energy [run energy] — sum of all evaluator contributions.
 
     /// @brief Pair (non-bonded) potential energy [run energy].
     ///

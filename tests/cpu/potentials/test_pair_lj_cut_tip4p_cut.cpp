@@ -30,7 +30,8 @@ using namespace ATV;
 
 namespace pot_test = atv_test::potentials;
 
-namespace {
+namespace
+{
 
 // Classic Jorgensen TIP4P geometry / charges.
 constexpr double kROH = 0.9572;
@@ -45,27 +46,24 @@ constexpr double kQH = 0.52;
 // Offline pin — LAMMPS 30 Mar 2026 develop, units lj, shift yes,
 // thermo_modify norm no.
 constexpr double kPinE = 0.089967579970548813839;
-constexpr double kPinFx[6] = {
-    -0.34395137810991172067,   -0.073568282871541268442,
-    -0.0040156029677293472377, 0.34395137810991160965,
-    0.073568282871541296197,   0.0040156029677293515745};
-constexpr double kPinFz[6] = {
-    0.023047558770996984245,   -0.02189096183059165493,
-    -0.0011565969404053501324, 0.023047558770996998123,
-    -0.021890961830591634113,  -0.0011565969404053520839};
+constexpr double kPinFx[6] = {-0.34395137810991172067, -0.073568282871541268442, -0.0040156029677293472377,
+                              0.34395137810991160965,  0.073568282871541296197,  0.0040156029677293515745};
+constexpr double kPinFz[6] = {0.023047558770996984245, -0.02189096183059165493,  -0.0011565969404053501324,
+                              0.023047558770996998123, -0.021890961830591634113, -0.0011565969404053520839};
 
 double theta_rad() { return kThetaDeg * units::kDegreeInRad; }
 
 double eps_ev() { return cpu::kcal_per_mol_to_ev(kEpsKcal); }
 
-cpu::PairLJCutTip4pCut make_tip4p() {
-    return cpu::PairLJCutTip4pCut(/*type_O=*/0, /*type_H=*/1, kQDist, kROH,
-                                  theta_rad(), eps_ev(), kSigma, kCut, kCut)
+cpu::PairLJCutTip4pCut make_tip4p()
+{
+    return cpu::PairLJCutTip4pCut(/*type_O=*/0, /*type_H=*/1, kQDist, kROH, theta_rad(), eps_ev(), kSigma, kCut, kCut)
         .set_special_bonds(0.0, 0.0, 0.0);
 }
 
 /// Two waters matching oracle data.tip4p_dimer_metal (types 0=O, 1=H).
-cpu::Frame tip4p_dimer() {
+cpu::Frame tip4p_dimer()
+{
     const double half = 0.5 * theta_rad();
     const double s = std::sin(half), c = std::cos(half);
     // water1 at origin; water2 O at 2.8 Å, rotated π about z
@@ -97,7 +95,8 @@ cpu::Frame tip4p_dimer() {
     const int types[6] = {0, 1, 1, 0, 1, 1};
     const double mass[6] = {15.9994, 1.008, 1.008, 15.9994, 1.008, 1.008};
     const double q[6] = {kQO, kQH, kQH, kQO, kQH, kQH};
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         f.span(kAtom_type)[i] = types[i];
         f.span(kAtom_mass)[i] = mass[i];
         f.span(kAtom_charge)[i] = q[i];
@@ -116,10 +115,10 @@ cpu::Frame tip4p_dimer() {
     return f;
 }
 
-void run_eval(cpu::Frame& f, cpu::PairLJCutTip4pCut pair) {
+void run_eval(cpu::Frame& f, cpu::PairLJCutTip4pCut pair)
+{
     cpu::Evaluate eval;
-    eval.set_neighbor(
-        cpu::md::NeighborList<>{pair.neighbor_cutoff(), 0.3, 1, 0, true});
+    eval.set_neighbor(cpu::md::NeighborList<>{pair.neighbor_cutoff(), 0.3, 1, 0, true});
     eval.set_evaluator(std::move(pair));
     eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
@@ -128,11 +127,10 @@ void run_eval(cpu::Frame& f, cpu::PairLJCutTip4pCut pair) {
 
 } // namespace
 
-TEST(PairLJCutTip4pCut, RequiresTagIndexForHydrogenPartners) {
-    EXPECT_TRUE(make_tip4p().requires_tag_index());
-}
+TEST(PairLJCutTip4pCut, RequiresTagIndexForHydrogenPartners) { EXPECT_TRUE(make_tip4p().requires_tag_index()); }
 
-TEST(PairLJCutTip4pCut, AlphaIsQdistOverProjectedBond) {
+TEST(PairLJCutTip4pCut, AlphaIsQdistOverProjectedBond)
+{
     auto p = make_tip4p();
     // α = qdist / (cos(θ/2) r_OH)
     const double half = 0.5 * theta_rad();
@@ -140,14 +138,14 @@ TEST(PairLJCutTip4pCut, AlphaIsQdistOverProjectedBond) {
     EXPECT_NEAR(p.alpha(), alpha_ref, 1e-15);
 }
 
-TEST(PairLJCutTip4pCut, ComputeNewsitePlacesMSiteAtQdist) {
+TEST(PairLJCutTip4pCut, ComputeNewsitePlacesMSiteAtQdist)
+{
     auto p = make_tip4p();
     const double half = 0.5 * theta_rad();
     // Symmetric water: M at (0,0,qdist) when O at origin, H's at ±x, +z
     double xM, yM, zM;
     const double s = std::sin(half), c = std::cos(half);
-    p.compute_newsite(0, 0, 0, kROH * s, 0, kROH * c, -kROH * s, 0, kROH * c,
-                      xM, yM, zM);
+    p.compute_newsite(0, 0, 0, kROH * s, 0, kROH * c, -kROH * s, 0, kROH * c, xM, yM, zM);
     EXPECT_NEAR(xM, 0.0, 1e-12);
     EXPECT_NEAR(yM, 0.0, 1e-12);
     EXPECT_NEAR(zM, kQDist, 1e-10); // dual-gate geometry: OM = qdist
@@ -155,11 +153,13 @@ TEST(PairLJCutTip4pCut, ComputeNewsitePlacesMSiteAtQdist) {
     EXPECT_NEAR(om, kQDist, 1e-10);
 }
 
-TEST(PairLJCutTip4pCut, LaunchMatchesLammpsPinAtZeroListVersion) {
+TEST(PairLJCutTip4pCut, LaunchMatchesLammpsPinAtZeroListVersion)
+{
     auto frame = tip4p_dimer();
     cpu::md::PairList pairs;
     pairs.inum = frame.nlocal();
-    for (int i = 0; i < frame.nlocal(); ++i) {
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
         pairs.ilist.push_back(i);
         pairs.firstneigh.push_back(static_cast<int>(pairs.neighbors.size()));
         pairs.numneigh.push_back(frame.nlocal() - i - 1);
@@ -174,20 +174,24 @@ TEST(PairLJCutTip4pCut, LaunchMatchesLammpsPinAtZeroListVersion) {
     pair.build({context, frame});
     pair.launch({context, frame, 0, 0, true, true});
     EXPECT_NEAR(frame.meta.get(kEnergy), kPinE, 1e-8);
-    for (int i = 0; i < frame.nlocal(); ++i) {
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
         EXPECT_NEAR(frame.span(kAtom_fx)[i], kPinFx[i], 1e-6);
         EXPECT_NEAR(frame.span(kAtom_fz)[i], kPinFz[i], 1e-6);
     }
     pair.destroy({context, frame});
 }
 
-namespace {
+namespace
+{
 
 /// Every-pair half list over `n` rows, stamped with `version`.
-cpu::md::PairList all_pairs(int n, unsigned long long version) {
+cpu::md::PairList all_pairs(int n, unsigned long long version)
+{
     cpu::md::PairList pairs;
     pairs.inum = n;
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         pairs.ilist.push_back(i);
         pairs.firstneigh.push_back(static_cast<int>(pairs.neighbors.size()));
         pairs.numneigh.push_back(n - i - 1);
@@ -201,7 +205,8 @@ cpu::md::PairList all_pairs(int n, unsigned long long version) {
 
 } // namespace
 
-TEST(PairLJCutTip4pCut, LaunchResolvesHydrogenPartnersAfterRowReorder) {
+TEST(PairLJCutTip4pCut, LaunchResolvesHydrogenPartnersAfterRowReorder)
+{
     // `atom_modify sort` renumbers rows at a rebuild and keeps the row count;
     // the cached O→H rows must be re-resolved from tags at that rebuild.
     auto frame = tip4p_dimer();
@@ -219,42 +224,41 @@ TEST(PairLJCutTip4pCut, LaunchResolvesHydrogenPartnersAfterRowReorder) {
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, frame.nlocal());
     for (int i = 0; i < 6; ++i)
-        frame.span(kAtom_fx)[i] = frame.span(kAtom_fy)[i] =
-            frame.span(kAtom_fz)[i] = 0;
+        frame.span(kAtom_fx)[i] = frame.span(kAtom_fy)[i] = frame.span(kAtom_fz)[i] = 0;
     frame.meta.get(kEnergy) = 0;
     auto rebuilt = all_pairs(frame.nlocal(), 1);
     context.md.pair_list = &rebuilt;
     pair.launch({context, frame, 0, 1, true, true});
 
     EXPECT_NEAR(frame.meta.get(kEnergy), kPinE, 1e-8);
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         const auto atom = frame.span(kAtom_tag)[i] - 1;
-        EXPECT_NEAR(frame.span(kAtom_fx)[i], kPinFx[atom], 1e-6)
-            << "tag " << atom + 1;
-        EXPECT_NEAR(frame.span(kAtom_fz)[i], kPinFz[atom], 1e-6)
-            << "tag " << atom + 1;
+        EXPECT_NEAR(frame.span(kAtom_fx)[i], kPinFx[atom], 1e-6) << "tag " << atom + 1;
+        EXPECT_NEAR(frame.span(kAtom_fz)[i], kPinFz[atom], 1e-6) << "tag " << atom + 1;
     }
     pair.destroy({context, frame});
 }
 
-TEST(PairLJCutTip4pCut, LaunchThroughNeighborListMatchesLammpsPin) {
+TEST(PairLJCutTip4pCut, LaunchThroughNeighborListMatchesLammpsPin)
+{
     cpu::Frame f = tip4p_dimer();
     run_eval(f, make_tip4p());
     const double E = f.meta.get(kEnergy);
     EXPECT_NEAR(E, kPinE, 1e-8) << "E=" << E;
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         const auto atom = f.span(kAtom_tag)[i] - 1;
         ASSERT_GE(atom, 0);
         ASSERT_LT(atom, 6);
-        EXPECT_NEAR(f.span(kAtom_fx)[i], kPinFx[atom], 1e-6)
-            << "tag " << atom + 1;
+        EXPECT_NEAR(f.span(kAtom_fx)[i], kPinFx[atom], 1e-6) << "tag " << atom + 1;
         EXPECT_NEAR(f.span(kAtom_fy)[i], 0.0, 1e-10) << "tag " << atom + 1;
-        EXPECT_NEAR(f.span(kAtom_fz)[i], kPinFz[atom], 1e-6)
-            << "tag " << atom + 1;
+        EXPECT_NEAR(f.span(kAtom_fz)[i], kPinFz[atom], 1e-6) << "tag " << atom + 1;
     }
     // Newton III (total force)
     double fx = 0, fy = 0, fz = 0;
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         fx += f.span(kAtom_fx)[i];
         fy += f.span(kAtom_fy)[i];
         fz += f.span(kAtom_fz)[i];
@@ -264,19 +268,18 @@ TEST(PairLJCutTip4pCut, LaunchThroughNeighborListMatchesLammpsPin) {
     EXPECT_NEAR(fz, 0.0, 1e-10);
 }
 
-TEST(PairLJCutTip4pCut, ConstructorRejectsBadTheta) {
-    EXPECT_THROW(
-        cpu::PairLJCutTip4pCut(0, 1, 0.15, 0.9572, 0.0, 0.01, 3.0, 10.0),
-        std::invalid_argument);
+TEST(PairLJCutTip4pCut, ConstructorRejectsBadTheta)
+{
+    EXPECT_THROW(cpu::PairLJCutTip4pCut(0, 1, 0.15, 0.9572, 0.0, 0.01, 3.0, 10.0), std::invalid_argument);
 }
 
-TEST(PairLJCutTip4pCut, DeclareGhostsReadsChargeAtStableFreshness) {
-    const cpu::PairLJCutTip4pCut tip4p{
-        /*type_O=*/0,          /*type_H=*/1,
-        /*qdist=*/0.15,
-        /*r_oh=*/0.9572,       /*theta_hoh=*/1.82421813,
-        /*epsilon_OO=*/0.0067,
-        /*sigma_OO=*/3.1589,   /*cut_lj=*/9.0};
+TEST(PairLJCutTip4pCut, DeclareGhostsReadsChargeAtStableFreshness)
+{
+    const cpu::PairLJCutTip4pCut tip4p{/*type_O=*/0,          /*type_H=*/1,
+                                       /*qdist=*/0.15,
+                                       /*r_oh=*/0.9572,       /*theta_hoh=*/1.82421813,
+                                       /*epsilon_OO=*/0.0067,
+                                       /*sigma_OO=*/3.1589,   /*cut_lj=*/9.0};
     pot_test::expect_declares_ghost_charge_read_at_stable_freshness(tip4p);
 }
 
@@ -290,7 +293,8 @@ TEST(PairLJCutTip4pCut, DeclareGhostsReadsChargeAtStableFreshness) {
 // would be wrong. `atomic_virial` checks that from the forces alone, without
 // knowing any of this.
 
-namespace {
+namespace
+{
 constexpr double kVirThetaHOH = 1.82421813; // [rad] = 104.52°
 constexpr double kVirEps = 0.006721;        // [eV] ≈ 0.155 kcal/mol
 constexpr double kVirSigma = 3.15365;       // [Å]
@@ -304,20 +308,19 @@ constexpr int kNWater = 4;
 /// requires. Everything — centres, intramolecular geometry and the cell —
 /// scales with λ, so the M site scales with it too (it is affine in the atom
 /// positions) and the whole configuration is an affine image of λ = 1.
-cpu::Frame water_cluster(double lambda) {
+cpu::Frame water_cluster(double lambda)
+{
     const double half = 0.5 * kVirThetaHOH;
     const double sh = std::sin(half), ch = std::cos(half);
     cpu::Frame f(3 * kNWater);
-    for (int m = 0; m < kNWater; ++m) {
+    for (int m = 0; m < kNWater; ++m)
+    {
         const double a = 1.9 * m + 0.4;
         const double ox = 0.45 * (4.6 * std::sin(a) + 1.2 * std::cos(2.3 * a));
-        const double oy =
-            0.45 * (4.6 * std::cos(1.7 * a) + 0.8 * std::sin(3.1 * a));
-        const double oz =
-            0.45 * (4.6 * std::sin(2.3 * a + 0.7) + 1.1 * std::cos(a));
+        const double oy = 0.45 * (4.6 * std::cos(1.7 * a) + 0.8 * std::sin(3.1 * a));
+        const double oz = 0.45 * (4.6 * std::sin(2.3 * a + 0.7) + 1.1 * std::cos(a));
         const double phi = 0.83 * m + 0.21, psi = 0.57 * m + 1.13;
-        auto rot = [&](double vx, double vy, double vz, double& rx, double& ry,
-                       double& rz) {
+        auto rot = [&](double vx, double vy, double vz, double& rx, double& ry, double& rz) {
             const double x1 = std::cos(phi) * vx - std::sin(phi) * vy;
             const double y1 = std::sin(phi) * vx + std::cos(phi) * vy;
             rx = x1;
@@ -335,7 +338,8 @@ cpu::Frame water_cluster(double lambda) {
         const int ty[3] = {0, 1, 1};
         const double mass[3] = {15.9994, 1.008, 1.008};
         const double q[3] = {kQO, kQH, kQH};
-        for (int k = 0; k < 3; ++k) {
+        for (int k = 0; k < 3; ++k)
+        {
             f.span(kAtom_x)[iO + k] = lambda * px[k];
             f.span(kAtom_y)[iO + k] = lambda * py[k];
             f.span(kAtom_z)[iO + k] = lambda * pz[k];
@@ -348,7 +352,8 @@ cpu::Frame water_cluster(double lambda) {
     f.box = cpu::Box::cubic(kVirBox * lambda);
     f.clear_tag_index();
     f.rebuild_tag_index(0, f.nlocal());
-    for (int m = 0; m < kNWater; ++m) {
+    for (int m = 0; m < kNWater; ++m)
+    {
         const TagInt t = 3 * m + 1;
         f.add_bond(t, t + 1, 0);
         f.add_bond(t, t + 2, 0);
@@ -358,15 +363,16 @@ cpu::Frame water_cluster(double lambda) {
     return f;
 }
 
-cpu::PairLJCutTip4pCut make_virial_tip4p() {
-    return cpu::PairLJCutTip4pCut(/*type_O=*/0, /*type_H=*/1, kQDist, kROH,
-                                  kVirThetaHOH, kVirEps, kVirSigma, kVirCut,
+cpu::PairLJCutTip4pCut make_virial_tip4p()
+{
+    return cpu::PairLJCutTip4pCut(/*type_O=*/0, /*type_H=*/1, kQDist, kROH, kVirThetaHOH, kVirEps, kVirSigma, kVirCut,
                                   kVirCut)
         .set_special_bonds(0.0, 0.0, 0.0);
 }
 } // namespace
 
-TEST(PairLJCutTip4pCut, LaunchVirialMatchesRedistributedAtomicSum) {
+TEST(PairLJCutTip4pCut, LaunchVirialMatchesRedistributedAtomicSum)
+{
     cpu::Frame f = water_cluster(1.0);
     auto tip4p = make_virial_tip4p();
     double e = 0;
@@ -375,7 +381,8 @@ TEST(PairLJCutTip4pCut, LaunchVirialMatchesRedistributedAtomicSum) {
 
     // Σ x ⊗ f is origin-independent only when the total force vanishes.
     double sfx = 0, sfy = 0, sfz = 0;
-    for (int i = 0; i < 3 * kNWater; ++i) {
+    for (int i = 0; i < 3 * kNWater; ++i)
+    {
         sfx += f.span(kAtom_fx)[i];
         sfy += f.span(kAtom_fy)[i];
         sfz += f.span(kAtom_fz)[i];
@@ -386,27 +393,24 @@ TEST(PairLJCutTip4pCut, LaunchVirialMatchesRedistributedAtomicSum) {
 
     const pot_test::Voigt want = pot_test::atomic_virial(f);
     for (int k = 0; k < 6; ++k)
-        EXPECT_NEAR(got.v[k], want.v[k],
-                    1e-9 * std::max(1.0, std::fabs(want.v[k])))
-            << "Voigt component " << k;
+        EXPECT_NEAR(got.v[k], want.v[k], 1e-9 * std::max(1.0, std::fabs(want.v[k]))) << "Voigt component " << k;
     // Non-vacuity guard: the cluster virial is ~0.045 on the lj row
     // (qqrd2e = 1), the Coulomb part 14.4x below its metal value.
     EXPECT_GT(std::fabs(want.trace()), 0.01);
 }
 
-TEST(PairLJCutTip4pCut, LaunchVirialTraceIsMinusThreeVdEdV) {
+TEST(PairLJCutTip4pCut, LaunchVirialTraceIsMinusThreeVdEdV)
+{
     // ~0.045 on the lj row
-    pot_test::expect_virial_trace_is_minus_three_v_dedv(
-        [] { return make_virial_tip4p(); },
-        [](double l) { return water_cluster(l); }, 0.01);
+    pot_test::expect_virial_trace_is_minus_three_v_dedv([] { return make_virial_tip4p(); },
+                                                        [](double l) { return water_cluster(l); }, 0.01);
 }
 
-TEST(PairLJCutTip4pCut, NeighborCutoffCoversBothSiteOffsetsAndLJ) {
+TEST(PairLJCutTip4pCut, NeighborCutoffCoversBothSiteOffsetsAndLJ)
+{
     EXPECT_DOUBLE_EQ(make_tip4p().neighbor_cutoff(), kCut + 2 * kQDist);
-    const cpu::PairLJCutTip4pCut longer_lj{
-        0, 1, kQDist, kROH, theta_rad(), eps_ev(), kSigma, kCut, 5};
+    const cpu::PairLJCutTip4pCut longer_lj{0, 1, kQDist, kROH, theta_rad(), eps_ev(), kSigma, kCut, 5};
     EXPECT_DOUBLE_EQ(longer_lj.neighbor_cutoff(), kCut);
-    const cpu::PairLJCutTip4pCut default_coul{
-        0, 1, kQDist, kROH, theta_rad(), eps_ev(), kSigma, 5};
+    const cpu::PairLJCutTip4pCut default_coul{0, 1, kQDist, kROH, theta_rad(), eps_ev(), kSigma, 5};
     EXPECT_DOUBLE_EQ(default_coul.neighbor_cutoff(), 5 + 2 * kQDist);
 }

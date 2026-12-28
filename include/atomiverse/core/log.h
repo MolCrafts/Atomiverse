@@ -40,28 +40,30 @@
 #include <utility>
 #include <vector>
 
-namespace ATV {
+namespace ATV
+{
 
 using LogClock = std::chrono::steady_clock;
 
 /// @brief Elapsed wall time in milliseconds.
-inline double elapsed_ms(LogClock::time_point start,
-                         LogClock::time_point end = LogClock::now()) {
+inline double elapsed_ms(LogClock::time_point start, LogClock::time_point end = LogClock::now())
+{
     return std::chrono::duration<double, std::milli>(end - start).count();
 }
 
 /// @brief Full logging configuration. Env vars (read in `log_init`) override
 /// these fields: ATV_LOG_LEVEL, ATV_LOG_FILE, ATV_LOG_PER_RANK_DIR,
 /// ATV_LOG_CONSOLE_ALL, ATV_METRICS_FILE, ATV_LOG_CATEGORIES.
-struct LogConfig {
+struct LogConfig
+{
     spdlog::level::level_enum level = spdlog::level::info; ///< default/global
     int mpi_rank = 0;
     int mpi_size = 1;
     bool console = true;            ///< colored console sink
     bool console_rank0_only = true; ///< gate console to rank 0
     std::string logfile;            ///< "" = none; rank-0 file sink
-    std::string per_rank_dir; ///< "" = none; <dir>/atv.rank<N>.log (all ranks)
-    std::string metrics_file; ///< "" = none; CSV/JSON sink on report logger
+    std::string per_rank_dir;       ///< "" = none; <dir>/atv.rank<N>.log (all ranks)
+    std::string metrics_file;       ///< "" = none; CSV/JSON sink on report logger
     /// Per-category level overrides, e.g. {{"comm", trace}, {"scf", warn}}.
     std::vector<std::pair<std::string, spdlog::level::level_enum>> categories;
 };
@@ -109,22 +111,18 @@ bool log_initialized();
 // The subsystem logger pointer is resolved once per call site (function-local
 // static) so repeated logging never re-looks-up the registry. Compile-time
 // level elision (SPDLOG_ACTIVE_LEVEL) still applies.
-#define ATV_LOG_CAT_IMPL_(SPDLOG_MACRO, cat, ...)                              \
-    do {                                                                       \
-        static ::spdlog::logger* _atv_cat_lg = ::ATV::cat_logger(cat);         \
-        SPDLOG_MACRO(_atv_cat_lg, __VA_ARGS__);                                \
+#define ATV_LOG_CAT_IMPL_(SPDLOG_MACRO, cat, ...)                                                                      \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        static ::spdlog::logger* _atv_cat_lg = ::ATV::cat_logger(cat);                                                 \
+        SPDLOG_MACRO(_atv_cat_lg, __VA_ARGS__);                                                                        \
     } while (0)
 
-#define ATV_TRACE_CAT(cat, ...)                                                \
-    ATV_LOG_CAT_IMPL_(SPDLOG_LOGGER_TRACE, cat, __VA_ARGS__)
-#define ATV_DEBUG_CAT(cat, ...)                                                \
-    ATV_LOG_CAT_IMPL_(SPDLOG_LOGGER_DEBUG, cat, __VA_ARGS__)
-#define ATV_INFO_CAT(cat, ...)                                                 \
-    ATV_LOG_CAT_IMPL_(SPDLOG_LOGGER_INFO, cat, __VA_ARGS__)
-#define ATV_WARN_CAT(cat, ...)                                                 \
-    ATV_LOG_CAT_IMPL_(SPDLOG_LOGGER_WARN, cat, __VA_ARGS__)
-#define ATV_ERROR_CAT(cat, ...)                                                \
-    ATV_LOG_CAT_IMPL_(SPDLOG_LOGGER_ERROR, cat, __VA_ARGS__)
+#define ATV_TRACE_CAT(cat, ...) ATV_LOG_CAT_IMPL_(SPDLOG_LOGGER_TRACE, cat, __VA_ARGS__)
+#define ATV_DEBUG_CAT(cat, ...) ATV_LOG_CAT_IMPL_(SPDLOG_LOGGER_DEBUG, cat, __VA_ARGS__)
+#define ATV_INFO_CAT(cat, ...) ATV_LOG_CAT_IMPL_(SPDLOG_LOGGER_INFO, cat, __VA_ARGS__)
+#define ATV_WARN_CAT(cat, ...) ATV_LOG_CAT_IMPL_(SPDLOG_LOGGER_WARN, cat, __VA_ARGS__)
+#define ATV_ERROR_CAT(cat, ...) ATV_LOG_CAT_IMPL_(SPDLOG_LOGGER_ERROR, cat, __VA_ARGS__)
 
 // Per-subsystem sugar (optional; the _CAT form is the primitive).
 #define ATV_MD_INFO(...) ATV_INFO_CAT("md", __VA_ARGS__)

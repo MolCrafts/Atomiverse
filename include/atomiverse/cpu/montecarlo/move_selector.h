@@ -19,9 +19,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/mover.h"
 
-namespace ATV {
-namespace cpu {
-namespace mc {
+namespace ATV
+{
+namespace cpu
+{
+namespace mc
+{
 
 /// @brief A Mover of Movers: each trial it draws which child move type to
 ///        attempt, with the configured weights, and fires exactly that one.
@@ -47,7 +50,8 @@ namespace mc {
 /// Children are held by `shared_ptr` so the selector stays copyable through
 /// the driver's forwarding setters; a selector is configured once and never
 /// mutated after registration.
-class MoveSelector : public cpu::Mover {
+class MoveSelector : public cpu::Mover
+{
   public:
     /// @brief Construct an empty selector; populate with `add`.
     MoveSelector() = default;
@@ -67,18 +71,18 @@ class MoveSelector : public cpu::Mover {
     /// @throws std::invalid_argument on a non-positive weight or a non-Mover.
     template <typename M>
         requires std::derived_from<std::decay_t<M>, Mover>
-    MoveSelector& add(M&& m, double weight) & {
-        add_child(std::make_shared<std::decay_t<M>>(std::forward<M>(m)),
-                  weight);
+    MoveSelector& add(M&& m, double weight) &
+    {
+        add_child(std::make_shared<std::decay_t<M>>(std::forward<M>(m)), weight);
         return *this;
     }
 
     /// @brief Rvalue-chain overload of `add` (see above).
     template <typename M>
         requires std::derived_from<std::decay_t<M>, Mover>
-    MoveSelector&& add(M&& m, double weight) && {
-        add_child(std::make_shared<std::decay_t<M>>(std::forward<M>(m)),
-                  weight);
+    MoveSelector&& add(M&& m, double weight) &&
+    {
+        add_child(std::make_shared<std::decay_t<M>>(std::forward<M>(m)), weight);
         return std::move(*this);
     }
 
@@ -91,33 +95,41 @@ class MoveSelector : public cpu::Mover {
     /* role via Mover base */
 
     /// @brief Default binding: the `propose` phase, order 0.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::sampling::Phase::propose, 0)};
     }
 
     /// @brief Forward one-time allocation to every child.
     /// @throws std::runtime_error if no child was added.
-    void build(const cpu::BuildContext& ctx) override {
+    void build(const cpu::BuildContext& ctx) override
+    {
         if (children_.empty())
-            throw std::runtime_error(
-                "MoveSelector: no child movers — add(mover, weight) at least "
-                "one");
+            throw std::runtime_error("MoveSelector: no child movers — add(mover, weight) at least "
+                                     "one");
         if (active_)
             throw std::logic_error("MoveSelector: already active in a run");
         std::unordered_set<const Mover*> seen;
         validate_tree_(seen);
         std::size_t built = 0;
-        try {
-            for (const auto& entry : children_) {
+        try
+        {
+            for (const auto& entry : children_)
+            {
                 entry.second->build(ctx);
                 ++built;
             }
-        } catch (...) {
-            while (built > 0) {
-                try {
-                    children_[--built].second->destroy(
-                        {ctx.runtime, ctx.frame});
-                } catch (...) {
+        }
+        catch (...)
+        {
+            while (built > 0)
+            {
+                try
+                {
+                    children_[--built].second->destroy({ctx.runtime, ctx.frame});
+                }
+                catch (...)
+                {
                     // Keep the original build error.
                 }
             }
@@ -130,19 +142,22 @@ class MoveSelector : public cpu::Mover {
     ///        pass — no draw, so the RNG stream stays aligned with a
     ///        single-mover run).
     /// @param ctx Launch context; reads `runtime.mc.rng`.
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         if (ctx.step < 0)
             return;
         std::mt19937_64* rng = ctx.runtime.mc.rng;
-        if (rng == nullptr) {
-            throw std::runtime_error(
-                "MoveSelector::launch: ctx.mc.rng not published — "
-                "MoveSelector must run under an MC preset");
+        if (rng == nullptr)
+        {
+            throw std::runtime_error("MoveSelector::launch: ctx.mc.rng not published — "
+                                     "MoveSelector must run under an MC preset");
         }
         std::uniform_real_distribution<double> u(0.0, total_weight_);
         const double draw = u(*rng);
-        for (auto& [cumulative, child] : children_) {
-            if (draw < cumulative) {
+        for (auto& [cumulative, child] : children_)
+        {
+            if (draw < cumulative)
+            {
                 child->launch(ctx);
                 return;
             }
@@ -151,12 +166,17 @@ class MoveSelector : public cpu::Mover {
     }
 
     /// @brief Forward teardown to every child.
-    void destroy(const cpu::DestroyContext& ctx) override {
+    void destroy(const cpu::DestroyContext& ctx) override
+    {
         std::exception_ptr failure;
-        for (auto it = children_.rbegin(); it != children_.rend(); ++it) {
-            try {
+        for (auto it = children_.rbegin(); it != children_.rend(); ++it)
+        {
+            try
+            {
                 it->second->destroy(ctx);
-            } catch (...) {
+            }
+            catch (...)
+            {
                 if (!failure)
                     failure = std::current_exception();
             }
@@ -166,64 +186,61 @@ class MoveSelector : public cpu::Mover {
             std::rethrow_exception(failure);
     }
 
-    bool changes_connectivity() const override {
-        return std::ranges::any_of(children_, [](const auto& entry) {
-            return entry.second->changes_connectivity();
-        });
+    bool changes_connectivity() const override
+    {
+        return std::ranges::any_of(children_, [](const auto& entry) { return entry.second->changes_connectivity(); });
     }
 
-    bool requires_full_frame() const override {
-        return std::ranges::any_of(children_, [](const auto& entry) {
-            return entry.second->requires_full_frame();
-        });
+    bool requires_full_frame() const override
+    {
+        return std::ranges::any_of(children_, [](const auto& entry) { return entry.second->requires_full_frame(); });
     }
 
-    bool requires_tag_index() const override {
-        return std::ranges::any_of(children_, [](const auto& entry) {
-            return entry.second->requires_tag_index();
-        });
+    bool requires_tag_index() const override
+    {
+        return std::ranges::any_of(children_, [](const auto& entry) { return entry.second->requires_tag_index(); });
     }
 
     /// Register a polymorphic mover with shared ownership.
-    MoveSelector& add_child(std::shared_ptr<Mover> child, double weight) {
+    MoveSelector& add_child(std::shared_ptr<Mover> child, double weight)
+    {
         if (active_)
-            throw std::logic_error(
-                "MoveSelector: cannot add movers during a run");
-        if (!child || contains_(child.get())
-            || (dynamic_cast<const MoveSelector*>(child.get()) != nullptr
-                && static_cast<const MoveSelector&>(*child).contains_(this)))
-            throw std::invalid_argument(
-                "MoveSelector: a mover must be non-null and may not be "
-                "repeated or create a cycle");
+            throw std::logic_error("MoveSelector: cannot add movers during a run");
+        if (!child || contains_(child.get()) ||
+            (dynamic_cast<const MoveSelector*>(child.get()) != nullptr &&
+             static_cast<const MoveSelector&>(*child).contains_(this)))
+            throw std::invalid_argument("MoveSelector: a mover must be non-null and may not be "
+                                        "repeated or create a cycle");
         const double total = total_weight_ + weight;
         if (!std::isfinite(total) || !(total > total_weight_))
-            throw std::invalid_argument(
-                "MoveSelector: weight must be finite, positive and "
-                "representable in the sum");
+            throw std::invalid_argument("MoveSelector: weight must be finite, positive and "
+                                        "representable in the sum");
         children_.emplace_back(total, std::move(child));
         total_weight_ = total;
         return *this;
     }
 
   private:
-    void validate_tree_(std::unordered_set<const Mover*>& seen) const {
+    void validate_tree_(std::unordered_set<const Mover*>& seen) const
+    {
         if (!seen.insert(this).second)
-            throw std::invalid_argument(
-                "MoveSelector: repeated selector instance");
-        for (const auto& entry : children_) {
+            throw std::invalid_argument("MoveSelector: repeated selector instance");
+        for (const auto& entry : children_)
+        {
             const auto* child = entry.second.get();
             if (const auto* selector = dynamic_cast<const MoveSelector*>(child))
                 selector->validate_tree_(seen);
             else if (!seen.insert(child).second)
-                throw std::invalid_argument(
-                    "MoveSelector: repeated mover instance");
+                throw std::invalid_argument("MoveSelector: repeated mover instance");
         }
     }
 
-    bool contains_(const Mover* needle) const {
+    bool contains_(const Mover* needle) const
+    {
         if (needle == this)
             return true;
-        for (const auto& entry : children_) {
+        for (const auto& entry : children_)
+        {
             const auto* child = entry.second.get();
             if (child == needle)
                 return true;

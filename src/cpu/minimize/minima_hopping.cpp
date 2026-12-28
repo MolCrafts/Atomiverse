@@ -9,40 +9,45 @@
 #include <mpi.h>
 #endif
 
-namespace ATV::cpu::minimizer {
-Verdict internal::EscapeMinimum::verdict(const LoopState& state) {
+namespace ATV::cpu::minimizer
+{
+Verdict internal::EscapeMinimum::verdict(const LoopState& state)
+{
     const double e = state.frame.meta.get(kEnergy);
     if (!std::isfinite(e))
         throw std::runtime_error("Nonfinite MD escape energy");
-    if (e > previous) {
+    if (e > previous)
+    {
         rising = true;
         if (descending && --remaining == 0)
             return Verdict::Stop;
         descending = false;
-    } else {
+    }
+    else
+    {
         if (e < previous && rising)
             descending = true;
-        if (descending && remaining == 1) {
+        if (descending && remaining == 1)
+        {
             auto out = valley.begin();
             for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-                out = std::copy_n(state.frame.span(key).data(),
-                                  state.frame.nlocal(), out);
+                out = std::copy_n(state.frame.span(key).data(), state.frame.nlocal(), out);
         }
     }
     previous = e;
     return Verdict::Continue;
 }
 
-internal::HoppingPolicy::Minimum::Minimum(const Frame& f)
-    : energy(f.meta.get(kEnergy)) {
+internal::HoppingPolicy::Minimum::Minimum(const Frame& f) : energy(f.meta.get(kEnergy))
+{
     const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
     positions.reserve(f.nlocal());
     for (int i = 0; i < f.nlocal(); ++i)
         positions.emplace_back(x[i] - x[0], y[i] - y[0], z[i] - z[0]);
 }
 
-bool internal::HoppingPolicy::Minimum::matches(const Minimum& other,
-                                               double tol) const {
+bool internal::HoppingPolicy::Minimum::matches(const Minimum& other, double tol) const
+{
     // Choose both anchor tags on the reference only, so symmetry ties
     // cannot select different axes on the trial. Rows are frozen throughout.
     size_t a = 0, b = 0;
@@ -56,19 +61,20 @@ bool internal::HoppingPolicy::Minimum::matches(const Minimum& other,
         return false;
     auto x = positions[a].normalized(), u = other.positions[a].normalized();
     for (size_t i = 1; i < positions.size(); ++i)
-        if (x.cross(positions[i]).norm_squared()
-            > x.cross(positions[b]).norm_squared())
+        if (x.cross(positions[i]).norm_squared() > x.cross(positions[b]).norm_squared())
             b = i;
     auto z = x.cross(positions[b]), w = u.cross(other.positions[b]);
     const bool linear = z.norm() <= tol;
-    if (!linear) {
+    if (!linear)
+    {
         if (w.norm() == 0)
             return false;
         z = z.normalized();
         w = w.normalized();
     }
     auto y = z.cross(x), v = w.cross(u);
-    for (size_t i = 1; i < positions.size(); ++i) {
+    for (size_t i = 1; i < positions.size(); ++i)
+    {
         const auto &p = positions[i], &q = other.positions[i];
         auto mapped = x * q.dot(u);
         if (!linear)
@@ -81,7 +87,8 @@ bool internal::HoppingPolicy::Minimum::matches(const Minimum& other,
     return true;
 }
 
-void internal::HoppingPolicy::on_start(const LoopState& s) {
+void internal::HoppingPolicy::on_start(const LoopState& s)
+{
     history.clear();
     attempts = accepted = 0;
     k = initial_k;
@@ -90,23 +97,24 @@ void internal::HoppingPolicy::on_start(const LoopState& s) {
     trial = NAN;
     current = best = s.frame.meta.get(kEnergy);
     if (!converged || !std::isfinite(current))
-        throw std::runtime_error(
-            "MinimaHopping requires a converged finite initial minimum");
+        throw std::runtime_error("MinimaHopping requires a converged finite initial minimum");
     history.emplace_back(s.frame);
 }
 
-Outcome internal::HoppingPolicy::after_stages(const LoopState& s) {
+Outcome internal::HoppingPolicy::after_stages(const LoopState& s)
+{
     ++attempts;
     improved = false;
     trial = escaped ? s.frame.meta.get(kEnergy) : NAN;
-    if (!escaped || !converged || !std::isfinite(trial)) {
+    if (!escaped || !converged || !std::isfinite(trial))
+    {
         result = escaped ? "quench_failed" : "md_exhausted";
         return Outcome::Rollback;
     }
     Minimum candidate(s.frame);
-    for (auto it = history.rbegin(); it != history.rend(); ++it) {
-        if (std::abs(trial - it->energy) > etol
-            || !it->matches(candidate, xtol))
+    for (auto it = history.rbegin(); it != history.rend(); ++it)
+    {
+        if (std::abs(trial - it->energy) > etol || !it->matches(candidate, xtol))
             continue;
         bool same = it == history.rbegin();
         k *= same ? beta1 : beta2;
@@ -114,7 +122,8 @@ Outcome internal::HoppingPolicy::after_stages(const LoopState& s) {
         return Outcome::Rollback;
     }
     k *= beta3;
-    if (trial - current >= d) {
+    if (trial - current >= d)
+    {
         d *= alpha2;
         result = "rejected";
         return Outcome::Rollback;
@@ -129,53 +138,44 @@ Outcome internal::HoppingPolicy::after_stages(const LoopState& s) {
     return Outcome::Commit;
 }
 
-MinimaHopping::MinimaHopping(Minimize& local, double timestep,
-                             double escape_energy, double threshold,
-                             BigInt mdmin, BigInt max_md_steps, BigInt max_iter,
-                             std::uint64_t seed, double beta1, double beta2,
-                             double beta3, double alpha1, double alpha2,
-                             double energy_tol, double distance_tol)
-    : local_(local), dt_(timestep), count_(mdmin), steps_(max_md_steps),
-      iterations_(max_iter), seed_(seed),
-      policy_(set_outcome(
-          internal::HoppingPolicy{escape_energy, threshold, beta1, beta2, beta3,
-                                  alpha1, alpha2, energy_tol, distance_tol})) {
-    for (double p : {timestep, escape_energy, threshold, beta1, beta2, beta3,
-                     alpha1, alpha2, energy_tol, distance_tol})
+MinimaHopping::MinimaHopping(Minimize& local, double timestep, double escape_energy, double threshold, BigInt mdmin,
+                             BigInt max_md_steps, BigInt max_iter, std::uint64_t seed, double beta1, double beta2,
+                             double beta3, double alpha1, double alpha2, double energy_tol, double distance_tol)
+    : local_(local), dt_(timestep), count_(mdmin), steps_(max_md_steps), iterations_(max_iter), seed_(seed),
+      policy_(set_outcome(internal::HoppingPolicy{escape_energy, threshold, beta1, beta2, beta3, alpha1, alpha2,
+                                                  energy_tol, distance_tol}))
+{
+    for (double p : {timestep, escape_energy, threshold, beta1, beta2, beta3, alpha1, alpha2, energy_tol, distance_tol})
         if (!std::isfinite(p) || p <= 0)
-            throw std::invalid_argument(
-                "MinimaHopping requires finite positive parameters");
-    if (mdmin <= 0 || max_md_steps <= 0 || max_iter <= 0 || beta1 <= 1
-        || beta2 <= 1 || beta3 >= 1 || alpha1 >= 1 || alpha2 <= 1)
-        throw std::invalid_argument(
-            "Invalid MinimaHopping budgets or adaptation factors");
+            throw std::invalid_argument("MinimaHopping requires finite positive parameters");
+    if (mdmin <= 0 || max_md_steps <= 0 || max_iter <= 0 || beta1 <= 1 || beta2 <= 1 || beta3 >= 1 || alpha1 >= 1 ||
+        alpha2 <= 1)
+        throw std::invalid_argument("Invalid MinimaHopping budgets or adaptation factors");
 }
 
-void MinimaHopping::validate_components() const {
+void MinimaHopping::validate_components() const
+{
     bool source = false;
-    for (auto* c : local_.plan().components()) {
-        if (dynamic_cast<Optimizer*>(c)) {
+    for (auto* c : local_.plan().components())
+    {
+        if (dynamic_cast<Optimizer*>(c))
+        {
             if (c->requires_system_stress())
-                throw std::invalid_argument(
-                    "MinimaHopping requires fixed-cell optimization");
-        } else if (dynamic_cast<Potential*>(c) && c->trial_invariant()
-                   && c->provides_energy() && c->provides_force())
+                throw std::invalid_argument("MinimaHopping requires fixed-cell optimization");
+        }
+        else if (dynamic_cast<Potential*>(c) && c->trial_invariant() && c->provides_energy() && c->provides_force())
             source = true;
-        else if (!c->neighbor_provider() && !dynamic_cast<Criterion*>(c)
-                 && !dynamic_cast<ZeroEnergy*>(c)
-                 && !dynamic_cast<ZeroForces*>(c)
-                 && !dynamic_cast<ZeroStress*>(c)
-                 && !dynamic_cast<md::mpi::Reduce*>(c))
-            throw std::invalid_argument("Unsupported MinimaHopping component: "
-                                        + c->name());
+        else if (!c->neighbor_provider() && !dynamic_cast<Criterion*>(c) && !dynamic_cast<ZeroEnergy*>(c) &&
+                 !dynamic_cast<ZeroForces*>(c) && !dynamic_cast<ZeroStress*>(c) && !dynamic_cast<md::mpi::Reduce*>(c))
+            throw std::invalid_argument("Unsupported MinimaHopping component: " + c->name());
     }
     if (!source)
         throw std::invalid_argument("MinimaHopping requires a trial-invariant "
                                     "classical energy and force source");
 }
 
-BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
-                          std::span<const Frame> directions) {
+BigInt MinimaHopping::run(Frame& frame, BigInt attempts, std::span<const Frame> directions)
+{
 #ifdef ATV_HAS_MPI
     int initialized = 0, ranks = 1;
     MPI_Initialized(&initialized);
@@ -184,14 +184,11 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
     if (ranks != 1)
         throw std::invalid_argument("MinimaHopping requires a single rank");
 #endif
-    if (attempts < 0
-        || (!directions.empty() && directions.size() != size_t(attempts)))
+    if (attempts < 0 || (!directions.empty() && directions.size() != size_t(attempts)))
         throw std::invalid_argument("Expected one velocity Frame per attempt");
     int n = frame.nlocal();
-    if (n < 2 || frame.has("atoms", "fixed")
-        || (frame.box.volume() > 0
-            && std::ranges::any_of(
-                frame.box.periodic(), [](bool p) { return p; })))
+    if (n < 2 || frame.has("atoms", "fixed") ||
+        (frame.box.volume() > 0 && std::ranges::any_of(frame.box.periodic(), [](bool p) { return p; })))
         throw std::invalid_argument("MinimaHopping requires at least two "
                                     "unconstrained nonperiodic atoms");
     local_.build();
@@ -202,33 +199,32 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
     std::normal_distribution<double> gaussian;
     const auto masses = frame.span(kAtom_mass);
     double total = 0;
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         if (!(masses[i] > 0 && std::isfinite(masses[i])))
             throw std::invalid_argument("Expected finite positive masses");
         total += masses[i];
     }
     if (!std::isfinite(total))
         throw std::invalid_argument("Expected finite total mass");
-    for (const auto& direction : directions) {
+    for (const auto& direction : directions)
+    {
         if (units::has_frame_units(direction))
             units::require_frame_units(direction, context.units.style);
-        if (direction.nlocal() != n
-            || units::for_frame(local_.units(), direction).reference()
-                   != context.units.reference())
+        if (direction.nlocal() != n ||
+            units::for_frame(local_.units(), direction).reference() != context.units.reference())
             throw std::invalid_argument("Incompatible velocity Frame");
         const auto tags = std::as_const(frame).span(kAtom_tag);
         const auto direction_tags = std::as_const(direction).span(kAtom_tag);
         const auto direction_masses = direction.span(kAtom_mass);
-        const auto velocities = {direction.span(kAtom_vx),
-                                 direction.span(kAtom_vy),
-                                 direction.span(kAtom_vz)};
+        const auto velocities = {direction.span(kAtom_vx), direction.span(kAtom_vy), direction.span(kAtom_vz)};
         bool relative = false;
-        for (int i = 0; i < n; ++i) {
-            if (direction_tags[i] != tags[i]
-                || direction_masses[i] != masses[i])
-                throw std::invalid_argument(
-                    "Velocity Frame tags and masses must match");
-            for (const auto& v : velocities) {
+        for (int i = 0; i < n; ++i)
+        {
+            if (direction_tags[i] != tags[i] || direction_masses[i] != masses[i])
+                throw std::invalid_argument("Velocity Frame tags and masses must match");
+            for (const auto& v : velocities)
+            {
                 if (!std::isfinite(v[i]))
                     throw std::invalid_argument("Expected finite velocities");
                 relative |= v[i] != v[0];
@@ -237,15 +233,17 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
         if (!relative)
             throw std::invalid_argument("Expected nonzero relative velocity");
     }
-    const auto& force =
-        local_.plan().slots[ATV::slot_of(ATV::minimizer::Phase::force)];
+    const auto& force = local_.plan().slots[ATV::slot_of(ATV::minimizer::Phase::force)];
     Frame initial(frame);
     // Open axes need positive lengths for halo setup. Size the bin grid
     // from coordinate spans without translating atoms or creating images.
     // CellList clamps outlying rows to edge bins and checks raw distances.
-    if (initial.box.volume() == 0) {
-        for (auto* component : local_.plan().components()) {
-            if (auto* neighbors = component->neighbor_provider()) {
+    if (initial.box.volume() == 0)
+    {
+        for (auto* component : local_.plan().components())
+        {
+            if (auto* neighbors = component->neighbor_provider())
+            {
                 const double padding = neighbors->supported_cutoff();
                 auto extent = [&](auto key) {
                     const auto* q = initial.span(key).data();
@@ -253,9 +251,7 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
                     return *hi - *lo + 2 * padding;
                 };
                 initial.box =
-                    Box(Mat3::diagonal(extent(kAtom_x), extent(kAtom_y),
-                                       extent(kAtom_z)),
-                        {false, false, false});
+                    Box(Mat3::diagonal(extent(kAtom_x), extent(kAtom_y), extent(kAtom_z)), {false, false, false});
                 break;
             }
         }
@@ -265,33 +261,34 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
     last_steps_ = 0;
     start_outcome_(initial, context);
     internal::BasinSnapshots snapshots{std::move(initial)};
-    for (BigInt step = 0; step < attempts; ++step) {
+    for (BigInt step = 0; step < attempts; ++step)
+    {
         Frame trial(snapshots.current);
         const Frame* dir = directions.empty() ? nullptr : &directions[step];
         double sum = 0;
-        for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz}) {
+        for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
+        {
             auto v = trial.span(key);
             const auto* velocity = dir ? dir->span(key).data() : nullptr;
             double momentum = 0;
-            for (int i = 0; i < n; ++i) {
-                v[i] = velocity ? velocity[i]
-                                : gaussian(rng) / std::sqrt(masses[i]);
+            for (int i = 0; i < n; ++i)
+            {
+                v[i] = velocity ? velocity[i] : gaussian(rng) / std::sqrt(masses[i]);
                 momentum += masses[i] * v[i];
             }
-            for (int i = 0; i < n; ++i) {
+            for (int i = 0; i < n; ++i)
+            {
                 v[i] -= momentum / total;
                 sum += masses[i] * v[i] * v[i];
             }
         }
         if (!(sum > 0 && std::isfinite(sum)))
-            throw std::invalid_argument(
-                "Expected finite nonzero relative motion");
-        double scale =
-            std::sqrt(2 * policy_.k / context.units.kinetic_energy(sum));
+            throw std::invalid_argument("Expected finite nonzero relative motion");
+        double scale = std::sqrt(2 * policy_.k / context.units.kinetic_energy(sum));
         if (!std::isfinite(scale) || scale <= 0)
-            throw std::invalid_argument(
-                "Expected a finite nonzero relative velocity");
-        for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz}) {
+            throw std::invalid_argument("Expected a finite nonzero relative velocity");
+        for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
+        {
             auto v = trial.span(key);
             for (int i = 0; i < n; ++i)
                 v[i] *= scale;
@@ -301,7 +298,8 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
             md::MD dynamics;
             dynamics.set_units(context.units.name());
             dynamics.set_integrator(md::VelocityVerlet{dt_});
-            for (auto* c : local_.plan().components()) {
+            for (auto* c : local_.plan().components())
+            {
                 if (c->neighbor_provider())
                     dynamics.set_neighbor_ref(*c);
             }
@@ -313,16 +311,17 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
             last_steps_ = dynamics.run(trial, steps_);
         }
         policy_.escaped = stop.remaining == 0;
-        if (policy_.escaped) {
+        if (policy_.escaped)
+        {
             // Minimize disables neighbor sorting. Check this invariant before
             // copying the saved rows or comparing with tag-aligned history.
-            if (trial.nlocal() != n
-                || !std::equal(std::as_const(frame).span(kAtom_tag).data(),
-                               std::as_const(frame).span(kAtom_tag).data() + n,
-                               std::as_const(trial).span(kAtom_tag).data()))
+            if (trial.nlocal() != n || !std::equal(std::as_const(frame).span(kAtom_tag).data(),
+                                                   std::as_const(frame).span(kAtom_tag).data() + n,
+                                                   std::as_const(trial).span(kAtom_tag).data()))
                 throw std::runtime_error("Escape changed atom tag order");
             auto src = stop.valley.begin();
-            for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            {
                 std::copy_n(src, n, trial.span(key).data());
                 src += n;
             }

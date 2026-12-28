@@ -10,9 +10,12 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Check for an all-electron pack with data for each real atom.
 /// @param integrals Target basis and atomic centers.
@@ -20,8 +23,7 @@ namespace scf {
 ///        or zero if no element caused the fallback.
 /// @param allow_spherical Enable spherical projection for full-rank UHF and KS guesses.
 /// @return Whether the MINAO projector supports this pack.
-bool minao_supported(const internal::IntegralView& integrals,
-                     int* missing_z = nullptr, bool allow_spherical = false);
+bool minao_supported(const internal::IntegralView& integrals, int* missing_z = nullptr, bool allow_spherical = false);
 
 /// @brief Build the RHF-style MINAO initial density matrix.
 ///

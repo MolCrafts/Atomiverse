@@ -8,19 +8,20 @@
 #include <string_view>
 #include <vector>
 
-namespace ATV::cuda::semiempirical {
+namespace ATV::cuda::semiempirical
+{
 
 /// @brief Fixed-geometry AM1-BCC or ABCG2 for closed-shell CHNO molecules.
-class AM1BCCCharges {
+class AM1BCCCharges
+{
   public:
     /// @brief Select AM1 controls and a graph correction.
     /// @param method AM1 molecular charge [e], spin and SCF controls. Only
     /// the parameters are used. The device SCF uses the stricter of
     /// the requested density tolerance and 1e-13 for charge accuracy.
     /// @param correction "bcc" or "abcg2".
-    explicit AM1BCCCharges(
-        const cpu::semiempirical::AM1& method = cpu::semiempirical::AM1{},
-        std::string_view correction = "bcc");
+    explicit AM1BCCCharges(const cpu::semiempirical::AM1& method = cpu::semiempirical::AM1{},
+                           std::string_view correction = "bcc");
 
     /// @brief Evaluate charges without changing the molecule.
     /// @param molecule Complete graph with coordinates in declared length units.
@@ -29,9 +30,7 @@ class AM1BCCCharges {
 
     /// @brief Inspect the most recent successful solve.
     /// @return Borrowed result with Mulliken charges [e] before correction.
-    const ATV::semiempirical::NDDOResult& last_am1_result() const {
-        return last_result_;
-    }
+    const ATV::semiempirical::NDDOResult& last_am1_result() const { return last_result_; }
 
     /// @brief Identify the graph correction.
     /// @return Selected parameter table name.

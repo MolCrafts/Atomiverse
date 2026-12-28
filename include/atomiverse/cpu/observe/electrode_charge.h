@@ -21,12 +21,15 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/observer.h"
 
-namespace ATV {
-namespace python {
+namespace ATV
+{
+namespace python
+{
 template <class Charge>
 struct ElectrodeAttachments;
 }
-namespace cpu {
+namespace cpu
+{
 
 /// @brief Per-electrode total charge observer for classical MD electrodes.
 
@@ -36,14 +39,14 @@ namespace cpu {
 /// `kAtom_charge`. Supply charges in the Frame's source units. Both
 /// `total_charge` and `total_charges` report totals in the driver's run
 /// units (coulombs for `si`, elementary charges for `metal`).
-class ElectrodeChargeObserver : public Observer {
+class ElectrodeChargeObserver : public Observer
+{
   public:
     /// @brief Construct with one type id per electrode.
     /// @param electrode_types Atom type ids (one entry per electrode); must be
     ///        non-empty. Parallel-plate foothold: `{left_type, right_type}`.
     /// @param capture_every Step stride, zero disables retention.
-    explicit ElectrodeChargeObserver(std::vector<int> electrode_types,
-                                     BigInt capture_every = 0);
+    explicit ElectrodeChargeObserver(std::vector<int> electrode_types, BigInt capture_every = 0);
 
     /// @brief Reserve history before each native MD run.
     /// @param steps Upcoming step budget.
@@ -63,7 +66,8 @@ class ElectrodeChargeObserver : public Observer {
     std::string name() const override { return "electrode_charge"; }
 
     /// @brief Default phase: end of MD step (after force / charge update).
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +40)};
     }
 

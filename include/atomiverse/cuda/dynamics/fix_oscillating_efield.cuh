@@ -8,15 +8,16 @@
 #include "atomiverse/cuda/component/potential.cuh"
 #include "atomiverse/cuda/component/timestep_protocol.cuh"
 
-namespace ATV::cuda::md {
+namespace ATV::cuda::md
+{
 
 /// @brief Apply q E0 cos(2π n dt / period + phase) in run units.
 ///
 /// Setup samples the completed step and Verlet samples the step after drift.
 /// Energy uses unwrapped coordinates and the field contributes no virial.
 /// A published integrator timestep replaces the constructor timestep.
-class FixOscillatingEfield : public cuda::Potential,
-                             public cuda::TimestepConsumer {
+class FixOscillatingEfield : public cuda::Potential, public cuda::TimestepConsumer
+{
   public:
     /// @brief Construct a uniform oscillating field.
     /// @param Ex0 x amplitude [run electric field].
@@ -25,9 +26,10 @@ class FixOscillatingEfield : public cuda::Potential,
     /// @param period Positive period [run time].
     /// @param dt Positive timestep [run time].
     /// @param phase Phase offset [rad].
-    FixOscillatingEfield(double Ex0, double Ey0, double Ez0, double period,
-                         double dt, double phase = 0.) noexcept
-        : Ex0(Ex0), Ey0(Ey0), Ez0(Ez0), period(period), dt(dt), phase(phase) {}
+    FixOscillatingEfield(double Ex0, double Ey0, double Ez0, double period, double dt, double phase = 0.) noexcept
+        : Ex0(Ex0), Ey0(Ey0), Ez0(Ez0), period(period), dt(dt), phase(phase)
+    {
+    }
 
     double Ex0, Ey0, Ez0; ///< Amplitude [run electric field].
     double period, dt;    ///< Period and timestep [run time].
@@ -43,12 +45,11 @@ class FixOscillatingEfield : public cuda::Potential,
     /// @brief Identify schedule changes at a run boundary.
     /// @return Hash of the six captured field parameters.
     std::uint64_t graph_epoch() const override;
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
-    void build(const BuildContext& ctx) override {
-        field_units_ = ctx.runtime.units.electric_field;
-    }
+    void build(const BuildContext& ctx) override { field_units_ = ctx.runtime.units.electric_field; }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext& ctx) override;
 

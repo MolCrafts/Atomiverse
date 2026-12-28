@@ -7,8 +7,10 @@
 
 #include <vector>
 
-namespace ATV::cuda::scf::internal {
-class PolarResponse {
+namespace ATV::cuda::scf::internal
+{
+class PolarResponse
+{
   public:
     PolarResponse() = default;
     ~PolarResponse();
@@ -16,8 +18,7 @@ class PolarResponse {
     PolarResponse& operator=(const PolarResponse&) = delete;
 
     void build(int n, int no, int ncart, cudaStream_t stream);
-    double retrieve(const SCFWorkspace& ws, cuda::Frame& frame,
-                    cudaStream_t stream);
+    double retrieve(const SCFWorkspace& ws, cuda::Frame& frame, cudaStream_t stream);
     std::vector<double> positions_bohr;
     std::vector<int> offsets;
     void prepare_moments(const SCFWorkspace& ws, cudaStream_t stream);
@@ -28,8 +29,7 @@ class PolarResponse {
     struct Packet;
     Packet *packet_ = nullptr, *host_ = nullptr;
     double *h_ = nullptr, *lu_ = nullptr, *first_ = nullptr, *second_ = nullptr;
-    double *rhs_ = nullptr, *u_ = nullptr, *residual_ = nullptr,
-           *work_ = nullptr;
+    double *rhs_ = nullptr, *u_ = nullptr, *residual_ = nullptr, *work_ = nullptr;
     int* pivots_ = nullptr;
     void* scratch_ = nullptr;
     std::size_t bytes_ = 0;

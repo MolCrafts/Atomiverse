@@ -29,14 +29,17 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// @brief Host frame of `n` atoms in an orthorhombic box of edge `L`.
-cpu::Frame make_frame(int n, double L) {
+cpu::Frame make_frame(int n, double L)
+{
     cpu::Frame f(n);
     f.set_nlocal(n);
     f.box.set_cell(Mat3::diagonal(L, L, L));
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         f.span(kAtom_x)[i] = 1.0 + i;
         f.span(kAtom_y)[i] = 2.0 + i;
         f.span(kAtom_z)[i] = 3.0 + i;
@@ -50,7 +53,8 @@ cpu::Frame make_frame(int n, double L) {
 
 } // namespace
 
-TEST(Transfer, ToCpuRestoresPositionsCopiedByToCuda) {
+TEST(Transfer, ToCpuRestoresPositionsCopiedByToCuda)
+{
     cpu::Frame frame(4);
     auto x = frame.span(kAtom_x);
     auto mass = frame.span(kAtom_mass);
@@ -74,7 +78,8 @@ TEST(Transfer, ToCpuRestoresPositionsCopiedByToCuda) {
     cuda::destroy(d_frame);
 }
 
-TEST(Transfer, ToCpuWithoutForcesKeepsHostForces) {
+TEST(Transfer, ToCpuWithoutForcesKeepsHostForces)
+{
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(10.0);
     frame.span(kAtom_mass)[0] = 1.0;
@@ -92,11 +97,11 @@ TEST(Transfer, ToCpuWithoutForcesKeepsHostForces) {
     cuda::destroy(resident);
 }
 
-TEST(Transfer, ToCpuLeavesColumnsTheCallerDidNotGiveUnset) {
+TEST(Transfer, ToCpuLeavesColumnsTheCallerDidNotGiveUnset)
+{
     cpu::Frame frame = make_frame(3, 20.0);
     auto& atoms = frame.block("atoms");
-    const char* const carried[] = {"vx", "vy",  "vz",     "fx",   "fy",
-                                   "fz", "tag", "charge", "image"};
+    const char* const carried[] = {"vx", "vy", "vz", "fx", "fy", "fz", "tag", "charge", "image"};
     for (const char* key : carried)
         atoms.mark_unset(key);
 
@@ -109,8 +114,7 @@ TEST(Transfer, ToCpuLeavesColumnsTheCallerDidNotGiveUnset) {
 
     // An atom crossed a face: its count is needed to unwrap the position.
     const ImageInt crossed = 1;
-    ATV_CUDA_CHECK(cudaMemcpy(device.atoms.image + 4, &crossed, sizeof(crossed),
-                              cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(device.atoms.image + 4, &crossed, sizeof(crossed), cudaMemcpyHostToDevice));
     cuda::to_cpu(device, frame);
     EXPECT_FALSE(atoms.unset("image"));
     EXPECT_EQ(frame.span(kAtom_image)(1, 1), 1);
@@ -120,36 +124,39 @@ TEST(Transfer, ToCpuLeavesColumnsTheCallerDidNotGiveUnset) {
     cuda::destroy(device);
 }
 
-TEST(Transfer, ToCudaKeepsVelocityAndMassAtIntegrationPrecision) {
+TEST(Transfer, ToCudaKeepsVelocityAndMassAtIntegrationPrecision)
+{
     cpu::Frame host = make_frame(3, 30.0);
     const double v[3] = {1.0 / 3.0, -2.0e-17 + 1.0e-3, 7.0 / 11.0};
     const double m[3] = {1.00794, 15.9994 + 1.0e-12, 12.011};
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         host.span(kAtom_vy)[i] = v[i];
         host.span(kAtom_mass)[i] = m[i];
     }
     cuda::Frame d = cpu::to_cuda(host);
     std::vector<cuda::mixed_t> mass(3);
-    ASSERT_EQ(cudaMemcpy(mass.data(), d.atoms.mass, 3 * sizeof(cuda::mixed_t),
-                         cudaMemcpyDeviceToHost),
-              cudaSuccess);
+    ASSERT_EQ(cudaMemcpy(mass.data(), d.atoms.mass, 3 * sizeof(cuda::mixed_t), cudaMemcpyDeviceToHost), cudaSuccess);
     for (int i = 0; i < 3; ++i)
         host.span(kAtom_vy)[i] = 0;
     cuda::to_cpu(d, host);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         EXPECT_EQ(host.span(kAtom_vy)[i], cuda::mixed_t(v[i]));
         EXPECT_EQ(mass[i], cuda::mixed_t(m[i]));
     }
     cuda::destroy(d);
 }
 
-TEST(Transfer, ToCudaFlattensTopologyIntoDeviceTables) {
+TEST(Transfer, ToCudaFlattensTopologyIntoDeviceTables)
+{
     cpu::Frame frame(4);
     auto x = frame.span(kAtom_x);
     auto y = frame.span(kAtom_y);
     auto z = frame.span(kAtom_z);
     auto mass = frame.span(kAtom_mass);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         x[i] = 1.53 * i;
         y[i] = 0.0;
         z[i] = 0.0;
@@ -181,7 +188,8 @@ TEST(Transfer, ToCudaFlattensTopologyIntoDeviceTables) {
     cuda::destroy(d_frame);
 }
 
-TEST(Transfer, ToCudaRejectsDuplicateTagsDespiteCompleteIndex) {
+TEST(Transfer, ToCudaRejectsDuplicateTagsDespiteCompleteIndex)
+{
     cpu::Frame host(2);
     host.span(kAtom_tag)[0] = 10;
     host.span(kAtom_tag)[1] = 20;
@@ -191,7 +199,8 @@ TEST(Transfer, ToCudaRejectsDuplicateTagsDespiteCompleteIndex) {
     EXPECT_THROW(cpu::to_cuda(host), std::runtime_error);
 }
 
-TEST(Transfer, ToCudaPreservesImproperEndpointOrder) {
+TEST(Transfer, ToCudaPreservesImproperEndpointOrder)
+{
     cpu::Frame host(4);
     const std::array<TagInt, 4> tags{80, 4, 91, 17};
     std::copy(tags.begin(), tags.end(), host.span(kAtom_tag).data());
@@ -204,9 +213,7 @@ TEST(Transfer, ToCudaPreservesImproperEndpointOrder) {
     EXPECT_EQ(device.n_impropers(), 1);
     auto read = [](const int* column) {
         int value = -1;
-        EXPECT_EQ(
-            cudaMemcpy(&value, column, sizeof(value), cudaMemcpyDeviceToHost),
-            cudaSuccess);
+        EXPECT_EQ(cudaMemcpy(&value, column, sizeof(value), cudaMemcpyDeviceToHost), cudaSuccess);
         return value;
     };
     EXPECT_EQ(read(device.impropers.atomi), 0);
@@ -217,19 +224,21 @@ TEST(Transfer, ToCudaPreservesImproperEndpointOrder) {
     cuda::destroy(device);
 }
 
-TEST(Transfer, ThrowIfForceFaultReportsSccResidualAlone) {
+TEST(Transfer, ThrowIfForceFaultReportsSccResidualAlone)
+{
     auto host = make_frame(1, 10);
     auto device = cpu::to_cuda(host);
     cuda::ForceFault fault{};
     fault.kinds = cuda::ForceFault::kScc;
     fault.scc_status = -5;
-    ASSERT_EQ(cudaMemcpy(device.force_fault, &fault, sizeof(fault),
-                         cudaMemcpyHostToDevice),
-              cudaSuccess);
-    try {
+    ASSERT_EQ(cudaMemcpy(device.force_fault, &fault, sizeof(fault), cudaMemcpyHostToDevice), cudaSuccess);
+    try
+    {
         cuda::throw_if_force_fault(device);
         ADD_FAILURE() << "Expected an SCC fault";
-    } catch (const std::runtime_error& error) {
+    }
+    catch (const std::runtime_error& error)
+    {
         EXPECT_STREQ(error.what(), "GFN1: invalid SCC residual");
     }
     cuda::destroy(device);

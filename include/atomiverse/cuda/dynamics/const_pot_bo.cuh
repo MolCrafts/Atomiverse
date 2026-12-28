@@ -4,14 +4,16 @@
 #include <memory>
 #include <vector>
 
-namespace ATV::cuda::md {
+namespace ATV::cuda::md
+{
 /// @brief Dense Gaussian Born–Oppenheimer electrode minimum on one GPU.
 /// Configure before build. Register at pre_force before charge consumers.
 /// Register each owned kAtom_type once across both control modes. All sites
 /// of that type form one group. Duplicate or absent types fail at build.
 /// Prescribed totals override neutrality. Site tags fix membership at build.
 /// Set rebuild_matrix_every_step for moving electrodes or a changing cell.
-class ConstPotBO : public Component {
+class ConstPotBO : public Component
+{
   public:
     /// @brief Set the default Gaussian width.
     /// @param eta Inverse length [1/Å].
@@ -39,16 +41,14 @@ class ConstPotBO : public Component {
     ConstPotBO add_electrode_charge(int type, double q) &&;
     std::string name() const override { return "const_pot_bo"; }
     bool updates_owned_charges() const override { return true; }
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     bool graph_capturable() const override { return true; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
     }
     void build(const BuildContext&) override;
-    void invalidate_inputs(InputChange changes,
-                           const BuildContext& ctx) override;
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
     void launch(const LaunchContext&) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void on_retrieve(const BuildContext&) override;
@@ -62,10 +62,7 @@ class ConstPotBO : public Component {
     /// @return Potential [run potential].
     double electrode_potential(size_t g) const { return groups_.at(g).psi; }
     /// @return Last minus first group potential [run potential].
-    double delta_psi() const {
-        return groups_.size() < 2 ? 0
-                                  : groups_.back().psi - groups_.front().psi;
-    }
+    double delta_psi() const { return groups_.size() < 2 ? 0 : groups_.back().psi - groups_.front().psi; }
     /// @return Absolute last group charge per potential difference.
     double capacitance() const;
     /// @return Absolute net electrode charge [e].
@@ -78,24 +75,19 @@ class ConstPotBO : public Component {
     int n_electrode() const { return static_cast<int>(q_.size()); }
     /// @return Site charges in tag order [e].
     const std::vector<double>& charges() const { return q_; }
-    double eta; ///< Default inverse width [1/Å].
-    bool electroneutrality =
-        true; ///< Project the net electrode charge unless conq.
-    bool global_electroneutrality =
-        false; ///< Include electrolyte charge in projection.
-    bool write_electrode_forces =
-        false; ///< Add point-ion forces to electrode sites only.
-    int xy_image_range =
-        0; ///< Explicit image radius in cells, zero selects minimum image.
-    bool rebuild_matrix_every_step =
-        false;                     ///< Recompute factors for moving sites.
-    double Ex = 0, Ey = 0, Ez = 0; ///< External field [run field].
+    double eta;                             ///< Default inverse width [1/Å].
+    bool electroneutrality = true;          ///< Project the net electrode charge unless conq.
+    bool global_electroneutrality = false;  ///< Include electrolyte charge in projection.
+    bool write_electrode_forces = false;    ///< Add point-ion forces to electrode sites only.
+    int xy_image_range = 0;                 ///< Explicit image radius in cells, zero selects minimum image.
+    bool rebuild_matrix_every_step = false; ///< Recompute factors for moving sites.
+    double Ex = 0, Ey = 0, Ez = 0;          ///< External field [run field].
     double l_tf = 0,
-           site_density = 0; ///< Screening length [Å] and density [1/Å³].
-    std::vector<double>
-        site_volume; ///< Optional volumes by initial Frame row [Å³].
+           site_density = 0;         ///< Screening length [Å] and density [1/Å³].
+    std::vector<double> site_volume; ///< Optional volumes by initial Frame row [Å³].
   private:
-    struct Group {
+    struct Group
+    {
         int type;
         double psi;
         double eta = 0;

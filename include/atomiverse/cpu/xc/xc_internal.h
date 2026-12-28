@@ -18,16 +18,19 @@
 #pragma once
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV {
-namespace cpu {
-namespace xc {
+namespace ATV
+{
+namespace cpu
+{
+namespace xc
+{
 
-namespace internal {
-constexpr bool supports_endpoint(XCType type,
-                                 electronic::PbeEndpoint endpoint) {
+namespace internal
+{
+constexpr bool supports_endpoint(XCType type, electronic::PbeEndpoint endpoint)
+{
     using electronic::PbeEndpoint;
-    return endpoint == PbeEndpoint::Native
-           || (endpoint == PbeEndpoint::LowDensity && type == XCType::PBE);
+    return endpoint == PbeEndpoint::Native || (endpoint == PbeEndpoint::LowDensity && type == XCType::PBE);
 }
 } // namespace internal
 
@@ -40,10 +43,8 @@ constexpr bool supports_endpoint(XCType type,
 /// @param flux Cartesian gradient derivatives [Ha Bohr].
 /// @param rounded_pw92 Use rounded PW92 coefficients.
 /// @return Points written, leaving the scalar tail to the caller.
-int restricted_pbe_batches(int n, const double* rho,
-                           const double* const grad[3], double* energy,
-                           double* potential, double* const flux[3],
-                           bool rounded_pw92 = false);
+int restricted_pbe_batches(int n, const double* rho, const double* const grad[3], double* energy, double* potential,
+                           double* const flux[3], bool rounded_pw92 = false);
 
 /// @brief RPA-parametrized Vosko-Wilk-Nusair LDA correlation, spin-polarized.
 ///
@@ -57,8 +58,7 @@ int restricted_pbe_batches(int n, const double* rho,
 /// @param[out] fc   Correlation energy density [Hartree/Bohr^3].
 /// @param[out] vc_a dfc/drho_alpha, alpha potential [Hartree].
 /// @param[out] vc_b dfc/drho_beta, beta potential [Hartree].
-void vwn_rpa_correlation(double rho_a, double rho_b, double& fc, double& vc_a,
-                         double& vc_b);
+void vwn_rpa_correlation(double rho_a, double rho_b, double& fc, double& vc_a, double& vc_b);
 
 /// @brief Becke-1988 GGA exchange for a single spin channel.
 ///
@@ -78,9 +78,8 @@ void vwn_rpa_correlation(double rho_a, double rho_b, double& fc, double& vc_a,
 /// @param[out] vsigma_ss d(rho_s*eps_x)/dsigma_ss [Hartree*Bohr^5].
 /// @param beta     B88 beta (default 0.0042; optB88-vdW uses 0.003368671161).
 /// @param gamma    B88 gamma (default 6.0; optB88-vdW uses 6.981317007977318).
-void b88_exchange_spin(double rho_s, double sigma_ss, double& ex_s,
-                       double& vrho_s, double& vsigma_ss, double beta = 0.0042,
-                       double gamma = 6.0);
+void b88_exchange_spin(double rho_s, double sigma_ss, double& ex_s, double& vrho_s, double& vsigma_ss,
+                       double beta = 0.0042, double gamma = 6.0);
 
 /// @brief Normalize summed B88 or ITYH spin energies to physical density.
 /// @param a Alpha density [Bohr^-3].
@@ -91,16 +90,14 @@ double b88_energy_density(double a, double b, double exchange);
 
 /// @brief Apply ITYH to an already evaluated B88 spin energy and derivatives.
 /// Inputs and outputs follow b88_exchange_spin in atomic units, mu in Bohr^-1.
-void attenuate_b88_spin(double rho_s, double mu, double ex, double vrho,
-                        double vsigma, double& ex_s, double& vrho_s,
+void attenuate_b88_spin(double rho_s, double mu, double ex, double vrho, double vsigma, double& ex_s, double& vrho_s,
                         double& vsigma_ss);
 
 /// @brief Iikura short-range B88 exchange for one spin channel.
 /// The erf partition uses a = mu/(2 k_GGA), with the B88 enhancement in
 /// k_GGA. Returns energy per volume and analytic rho/sigma derivatives.
 /// mu is in inverse Bohr; zero recovers full B88 exchange.
-void b88_short_range_exchange_spin(double rho_s, double sigma_ss, double mu,
-                                   double& ex_s, double& vrho_s,
+void b88_short_range_exchange_spin(double rho_s, double sigma_ss, double mu, double& ex_s, double& vrho_s,
                                    double& vsigma_ss);
 
 /// @brief Lee-Yang-Parr GGA correlation, spin-polarized, in the
@@ -122,10 +119,8 @@ void b88_short_range_exchange_spin(double rho_s, double sigma_ss, double mu,
 /// @param[out] vsigma_aa dfc/dsigma_aa [Hartree*Bohr^5].
 /// @param[out] vsigma_ab dfc/dsigma_ab [Hartree*Bohr^5].
 /// @param[out] vsigma_bb dfc/dsigma_bb [Hartree*Bohr^5].
-void lyp_correlation(double rho_a, double rho_b, double sigma_aa,
-                     double sigma_ab, double sigma_bb, double& fc, double& vc_a,
-                     double& vc_b, double& vsigma_aa, double& vsigma_ab,
-                     double& vsigma_bb);
+void lyp_correlation(double rho_a, double rho_b, double sigma_aa, double sigma_ab, double sigma_bb, double& fc,
+                     double& vc_a, double& vc_b, double& vsigma_aa, double& vsigma_ab, double& vsigma_bb);
 
 } // namespace xc
 } // namespace cpu

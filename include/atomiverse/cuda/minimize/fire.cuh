@@ -5,15 +5,18 @@
 #include "atomiverse/cuda/component/optimizer.cuh"
 #include "atomiverse/cuda/minimize/conv_check.cuh"
 
-namespace ATV::cuda::minimizer {
-namespace internal {
+namespace ATV::cuda::minimizer
+{
+namespace internal
+{
 struct FireState;
 }
 
 /// @brief Bitzek FIRE 1.0 with private pseudo-velocities and device-side mixing.
 /// Configure the parameters before building Minimize. The driver judges
 /// convergence from the shared ConvCheck measurements.
-class FIRE : public Optimizer {
+class FIRE : public Optimizer
+{
   public:
     double dt0 = 0.1;      ///< Initial pseudo-timestep [fs].
     double dt_max = 1.0;   ///< Upper pseudo-timestep bound [fs].
@@ -30,7 +33,8 @@ class FIRE : public Optimizer {
 
     /// @brief Register the move and metric phases.
     /// @return Bindings in the Minimize loop.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
     }

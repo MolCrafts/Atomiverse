@@ -14,19 +14,21 @@
 
 using ATV::cpu::gpw::GpwConverged;
 
-namespace {
+namespace
+{
 
 /// The values the KS stage publishes [Ha], one step from convergence.
-struct Published {
+struct Published
+{
     double previous = -1.0;
     double energy = -1.0 - 1e-9;
     double residual = 1e-6;
     double tol = 1e-8;
     double residual_tol = 1e-5;
-    GpwConverged criterion{previous, energy,       residual,
-                           tol,      residual_tol, /*respect_nostop=*/false};
+    GpwConverged criterion{previous, energy, residual, tol, residual_tol, /*respect_nostop=*/false};
 
-    ATV::Verdict verdict() {
+    ATV::Verdict verdict()
+    {
         ATV::cpu::Frame frame(1);
         ATV::cpu::Context context;
         ATV::ConvergenceMetrics metrics;
@@ -36,7 +38,8 @@ struct Published {
 
 } // namespace
 
-TEST(GpwConverged, DefaultBindingsTargetCheckPhase) {
+TEST(GpwConverged, DefaultBindingsTargetCheckPhase)
+{
     Published loop;
     const auto bindings = loop.criterion.default_bindings();
     ASSERT_EQ(bindings.size(), 1u);
@@ -44,7 +47,8 @@ TEST(GpwConverged, DefaultBindingsTargetCheckPhase) {
     EXPECT_EQ(bindings[0].phase, ATV::slot_of(ATV::gpw::Phase::check));
 }
 
-TEST(GpwConverged, VerdictRequiresBothThresholdsOnEveryPoll) {
+TEST(GpwConverged, VerdictRequiresBothThresholdsOnEveryPoll)
+{
     Published loop;
     EXPECT_EQ(loop.verdict(), ATV::Verdict::Converged);
     EXPECT_TRUE(loop.criterion.accepts());
@@ -56,13 +60,15 @@ TEST(GpwConverged, VerdictRequiresBothThresholdsOnEveryPoll) {
     EXPECT_FALSE(loop.criterion.accepts());
 }
 
-TEST(GpwConverged, VerdictNeverAcceptsFirstIteration) {
+TEST(GpwConverged, VerdictNeverAcceptsFirstIteration)
+{
     Published loop;
     loop.previous = std::numeric_limits<double>::quiet_NaN();
     EXPECT_EQ(loop.verdict(), ATV::Verdict::Continue);
 }
 
-TEST(GpwConverged, VerdictJudgesEnergyAloneAtInfiniteResidualLimit) {
+TEST(GpwConverged, VerdictJudgesEnergyAloneAtInfiniteResidualLimit)
+{
     Published loop;
     loop.residual = 1.0;
     loop.residual_tol = std::numeric_limits<double>::infinity();

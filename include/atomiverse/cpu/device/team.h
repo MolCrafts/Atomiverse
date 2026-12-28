@@ -26,12 +26,16 @@
 #include <omp.h>
 #endif
 
-namespace ATV {
-namespace cpu {
-namespace device {
+namespace ATV
+{
+namespace cpu
+{
+namespace device
+{
 
 /// @brief Threads the calling thread's next parallel region opens by default.
-inline int max_team() noexcept {
+inline int max_team() noexcept
+{
 #ifdef _OPENMP
     return std::max(omp_get_max_threads(), 1);
 #else
@@ -45,14 +49,14 @@ inline int max_team() noexcept {
 /// @param work Units of work in the region (any unit, ≥ 0).
 /// @param per_thread Units one thread must get to be worth opening (> 0).
 /// @param team The whole team (≥ 1).
-inline int team_for(std::int64_t work, std::int64_t per_thread,
-                    int team) noexcept {
-    return work >= 2 * std::max<std::int64_t>(per_thread, 1) ? std::max(team, 1)
-                                                             : 1;
+inline int team_for(std::int64_t work, std::int64_t per_thread, int team) noexcept
+{
+    return work >= 2 * std::max<std::int64_t>(per_thread, 1) ? std::max(team, 1) : 1;
 }
 
 /// @brief `team_for(work, per_thread, max_team())`.
-inline int team_for(std::int64_t work, std::int64_t per_thread) noexcept {
+inline int team_for(std::int64_t work, std::int64_t per_thread) noexcept
+{
     return team_for(work, per_thread, max_team());
 }
 

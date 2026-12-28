@@ -25,26 +25,36 @@
 
 #include "atomiverse/cpu/electronic/aspc_predictor.h"
 
-namespace ATV {
-namespace cpu {
-namespace electrodes {
+namespace ATV
+{
+namespace cpu
+{
+namespace electrodes
+{
 
-ChargeASPC::ChargeASPC(int order) : K_(-1) {
+ChargeASPC::ChargeASPC(int order) : K_(-1)
+{
     if (order < 0)
         throw std::invalid_argument("ChargeASPC: order must be ≥ 0");
     select_order_(order);
 }
 
-namespace {
+namespace
+{
 // The shared exact binomial routine limits the supported orders. Cache its
 // small rows once so a live BO solver can change order without allocating.
-const auto& predictor_weights() {
+const auto& predictor_weights()
+{
     static const auto rows = [] {
         std::vector<std::vector<double>> result;
-        for (int n = 1;; ++n) {
-            try {
+        for (int n = 1;; ++n)
+        {
+            try
+            {
                 result.push_back(electronic::kolafa_aspc_weights(n));
-            } catch (const std::overflow_error&) {
+            }
+            catch (const std::overflow_error&)
+            {
                 return result;
             }
         }
@@ -53,7 +63,8 @@ const auto& predictor_weights() {
 }
 } // namespace
 
-void ChargeASPC::prepare_(int dim) {
+void ChargeASPC::prepare_(int dim)
+{
     reset();
     const auto orders = predictor_weights().size();
     omega_.reserve(orders);
@@ -63,7 +74,8 @@ void ChargeASPC::prepare_(int dim) {
     dim_ = dim;
 }
 
-void ChargeASPC::select_order_(int order) {
+void ChargeASPC::select_order_(int order)
+{
     if (order == K_)
         return;
     const auto& rows = predictor_weights();
@@ -74,24 +86,27 @@ void ChargeASPC::select_order_(int order) {
     count_ = next_ = 0;
 }
 
-void ChargeASPC::record(const std::vector<double>& Q_scf) {
+void ChargeASPC::record(const std::vector<double>& Q_scf)
+{
     if (Q_scf.empty())
         throw std::invalid_argument("ChargeASPC::record: empty charge vector");
-    if (dim_ < 0) {
+    if (dim_ < 0)
+    {
         dim_ = static_cast<int>(Q_scf.size());
         history_.resize(K_ + 2);
         for (auto& slot : history_)
             slot.resize(dim_);
-    } else if (static_cast<int>(Q_scf.size()) != dim_)
-        throw std::invalid_argument(
-            "ChargeASPC::record: charge vector length changed");
+    }
+    else if (static_cast<int>(Q_scf.size()) != dim_)
+        throw std::invalid_argument("ChargeASPC::record: charge vector length changed");
 
     std::copy(Q_scf.begin(), Q_scf.end(), history_[next_].begin());
     next_ = (next_ + 1) % (K_ + 2);
     count_ = std::min(count_ + 1, K_ + 2);
 }
 
-bool ChargeASPC::predict(std::vector<double>& Q_predicted) const {
+bool ChargeASPC::predict(std::vector<double>& Q_predicted) const
+{
     if (count_ < K_ + 1)
         return false;
 
@@ -99,7 +114,8 @@ bool ChargeASPC::predict(std::vector<double>& Q_predicted) const {
     const int offset = next_ + 1;
     const std::size_t n = static_cast<std::size_t>(dim_);
     Q_predicted.assign(n, 0.0);
-    for (int k = 0; k <= K_; ++k) {
+    for (int k = 0; k <= K_; ++k)
+    {
         const double w = omega_[static_cast<std::size_t>(k)];
         const auto& hk = history_[(offset + k) % (K_ + 2)];
         for (std::size_t i = 0; i < n; ++i)
@@ -108,12 +124,14 @@ bool ChargeASPC::predict(std::vector<double>& Q_predicted) const {
     return true;
 }
 
-void ChargeASPC::reset() {
+void ChargeASPC::reset()
+{
     count_ = next_ = 0;
     dim_ = -1;
 }
 
-double ChargeASPC::coefficient(int k) const {
+double ChargeASPC::coefficient(int k) const
+{
     if (k < 0 || k > K_)
         throw std::out_of_range("ChargeASPC::coefficient");
     return omega_[static_cast<std::size_t>(k)];

@@ -4,7 +4,8 @@
 #include <numbers>
 using namespace ATV;
 using namespace ATV::cpu::scf;
-TEST(TsGrid, VolumesNormalizeTheStockholderAndScaleWithDensity) {
+TEST(TsGrid, VolumesNormalizeTheStockholderAndScaleWithDensity)
+{
     // A lone centre has unit stockholder weight. For rho = exp(-r²)
     // its third radial moment is 4 pi integral r^5 exp(-r²) dr = 4 pi.
     cpu::Frame single(1);
@@ -14,8 +15,7 @@ TEST(TsGrid, VolumesNormalizeTheStockholderAndScaleWithDensity) {
     one.shells[0] = {1, &alpha, &coeff, {0, 0, 0}, 0, 0};
     RealMatrix unit = xt::ones<double>({1, 1});
     const auto isolated = internal::TsGrid(one, unit).volumes();
-    EXPECT_NEAR(isolated[0] * internal::NeutralAtom(1).moment,
-                4 * std::numbers::pi, 1e-7);
+    EXPECT_NEAR(isolated[0] * internal::NeutralAtom(1).moment, 4 * std::numbers::pi, 1e-7);
 
     cpu::Frame f(2);
     f.span(kAtom_atomic_number)[0] = f.span(kAtom_atomic_number)[1] = 1;
@@ -31,7 +31,8 @@ TEST(TsGrid, VolumesNormalizeTheStockholderAndScaleWithDensity) {
     p *= 0;
     EXPECT_THROW(grid.volumes(), std::runtime_error);
 }
-TEST(TsGrid, ReverseContractsMovingGridAndDensityResponse) {
+TEST(TsGrid, ReverseContractsMovingGridAndDensityResponse)
+{
     cpu::Frame f(2);
     f.span(kAtom_atomic_number)[0] = f.span(kAtom_atomic_number)[1] = 1;
     f.span(kAtom_z)[1] = .8;
@@ -41,9 +42,7 @@ TEST(TsGrid, ReverseContractsMovingGridAndDensityResponse) {
     RealMatrix grad = xt::zeros<double>({2, 3});
     auto potential = internal::TsGrid(ints, p).reverse(lambda, grad);
     auto displaced = [&](double step) {
-        f.span(kAtom_z)[1] = .8
-                             + units::convert(step, units::Length::Bohr,
-                                              units::Length::Angstrom);
+        f.span(kAtom_z)[1] = .8 + units::convert(step, units::Length::Bohr, units::Length::Angstrom);
         internal::IntegralWorkspace shifted(f, BasisSet::STO3G);
         p(0, 0) = 1 + step;
         auto v = internal::TsGrid(shifted, p).volumes();
@@ -51,6 +50,5 @@ TEST(TsGrid, ReverseContractsMovingGridAndDensityResponse) {
     };
     double h = 1e-5;
     EXPECT_NEAR(grad(0, 2) + grad(1, 2), 0, 1e-12);
-    EXPECT_NEAR(grad(1, 2) + potential(0, 0),
-                (displaced(h) - displaced(-h)) / (2 * h), 1e-8);
+    EXPECT_NEAR(grad(1, 2) + potential(0, 0), (displaced(h) - displaced(-h)) / (2 * h), 1e-8);
 }

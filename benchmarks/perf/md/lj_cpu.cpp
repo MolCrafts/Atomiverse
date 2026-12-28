@@ -50,15 +50,18 @@
 #include "atomiverse/potentials/internal/sw_tables.h"
 #endif
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 
 /// A generic outer workflow: native nested Driver/ScopedPlan execution of the
 /// same MD, without a second MD implementation or another force path.
-class NestedWorkflow : public cpu::Driver<scf::Phase> {
+class NestedWorkflow : public cpu::Driver<scf::Phase>
+{
   public:
-    void run(cpu::Frame& frame) {
+    void run(cpu::Frame& frame)
+    {
         setup_pass(frame);
         step_once(0);
         teardown_pass();
@@ -68,10 +71,10 @@ class NestedWorkflow : public cpu::Driver<scf::Phase> {
     void validate_components() const override {}
 };
 
-class Snapshot : public cpu::Component {
+class Snapshot : public cpu::Component
+{
   public:
-    explicit Snapshot(std::function<void(const cpu::Frame&)> write)
-        : write_(std::move(write)) {}
+    explicit Snapshot(std::function<void(const cpu::Frame&)> write) : write_(std::move(write)) {}
     std::string name() const override { return "BenchmarkSnapshot"; }
     void launch(const cpu::LaunchContext& ctx) override { write_(ctx.frame); }
 
@@ -79,51 +82,46 @@ class Snapshot : public cpu::Component {
     std::function<void(const cpu::Frame&)> write_;
 };
 
-struct Model {
+struct Model
+{
     std::string name;
     int basis_size;
     double spacing, mass, thermal_energy, dt, cutoff;
 };
 
-Model model_of(std::string_view v) {
+Model model_of(std::string_view v)
+{
     const double kb_300 = 300.0 * 8.617333262145e-5;
     if (v == "lj")
-        return {
-            "lj",
-            1,
-            std::cbrt(1.0 / 0.8),
-            1.0,
-            1.0,
-            0.005 * std::sqrt(units::UnitSystem::lj().kinetic_energy.scale()),
-            2.5};
+        return {"lj", 1,   std::cbrt(1.0 / 0.8),
+                1.0,  1.0, 0.005 * std::sqrt(units::UnitSystem::lj().kinetic_energy.scale()),
+                2.5};
 #ifdef ATV_HAS_MOLPY
     if (v == "eam")
         return {"eam", 4, 3.61, 63.546, kb_300, 1.0, 5.5};
     if (v == "sw-lj")
         return {
-            "sw-lj",
-            8,
-            5.43,
-            28.0855,
-            kb_300,
-            0.5,
-            cpu::SWPotential(molrs::Element::Si, "stillinger-weber").cutoff()};
+            "sw-lj", 8, 5.43, 28.0855, kb_300, 0.5, cpu::SWPotential(molrs::Element::Si, "stillinger-weber").cutoff()};
 #endif
-    throw UsageError("md.lj-cpu variant " + std::string(v)
-                     + " needs ATV_BUILD_MOLPY=ON");
+    throw UsageError("md.lj-cpu variant " + std::string(v) + " needs ATV_BUILD_MOLPY=ON");
 }
 
-std::array<double, 3> parse_tilt(const std::string& text) {
+std::array<double, 3> parse_tilt(const std::string& text)
+{
     std::array<double, 3> t{};
     std::stringstream ss(text);
     std::string item;
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < 3; ++k)
+    {
         if (!std::getline(ss, item, ','))
             throw UsageError("--param tilt needs XY,XZ,YZ");
         std::size_t end = 0;
-        try {
+        try
+        {
             t[k] = std::stod(item, &end);
-        } catch (const std::exception&) {
+        }
+        catch (const std::exception&)
+        {
             end = 0;
         }
         if (end != item.size() || !std::isfinite(t[k]))
@@ -135,13 +133,12 @@ std::array<double, 3> parse_tilt(const std::string& text) {
 }
 
 /// The distorted crystal with Maxwell velocities (zero total momentum).
-cpu::Frame make_crystal(const Model& m, int side,
-                        const std::array<double, 3>& tilt) {
+cpu::Frame make_crystal(const Model& m, int side, const std::array<double, 3>& tilt)
+{
     const int n = side * side * side * m.basis_size;
     const double length = side * m.spacing;
-    constexpr double basis[8][3] = {
-        {0, 0, 0},       {0, .5, .5},     {.5, 0, .5},     {.5, .5, 0},
-        {.25, .25, .25}, {.25, .75, .75}, {.75, .25, .75}, {.75, .75, .25}};
+    constexpr double basis[8][3] = {{0, 0, 0},       {0, .5, .5},     {.5, 0, .5},     {.5, .5, 0},
+                                    {.25, .25, .25}, {.25, .75, .75}, {.75, .25, .75}, {.75, .75, .25}};
     cpu::Frame frame(n);
     Mat3 cell = Mat3::cubic(length);
     cell(0, 1) = tilt[0];
@@ -150,12 +147,11 @@ cpu::Frame make_crystal(const Model& m, int side,
     frame.box.set_cell(cell);
     std::mt19937 random(87287);
     std::normal_distribution<double> velocity(
-        0.0,
-        std::sqrt(m.thermal_energy
-                  * units::UnitSystem::lj().velocity_impulse.scale() / m.mass));
+        0.0, std::sqrt(m.thermal_energy * units::UnitSystem::lj().velocity_impulse.scale() / m.mass));
     double mean[3]{};
     const bool lj = m.name == "lj";
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         frame.span(kAtom_tag)[i] = i + 1;
         frame.span(kAtom_type)[i] = 1;
         frame.span(kAtom_mass)[i] = m.mass;
@@ -163,15 +159,9 @@ cpu::Frame make_crystal(const Model& m, int side,
         const double offset = lj ? 0.5 : 0.05;
         const double distortion = lj ? 0.01 : 0.001;
         // Small deterministic distortions make the force checks meaningful.
-        const double s[3] = {
-            (c / (side * side) + basis[b][0] + offset
-             + distortion * std::sin(i * 1.7))
-                / side,
-            ((c / side) % side + basis[b][1] + offset
-             + distortion * std::sin(i * 2.3))
-                / side,
-            (c % side + basis[b][2] + offset + distortion * std::sin(i * 3.1))
-                / side};
+        const double s[3] = {(c / (side * side) + basis[b][0] + offset + distortion * std::sin(i * 1.7)) / side,
+                             ((c / side) % side + basis[b][1] + offset + distortion * std::sin(i * 2.3)) / side,
+                             (c % side + basis[b][2] + offset + distortion * std::sin(i * 3.1)) / side};
         const auto r = frame.box.to_cartesian({s[0], s[1], s[2]});
         frame.span(kAtom_x)[i] = r[0];
         frame.span(kAtom_y)[i] = r[1];
@@ -180,7 +170,8 @@ cpu::Frame make_crystal(const Model& m, int side,
         mean[1] += frame.span(kAtom_vy)[i] = velocity(random);
         mean[2] += frame.span(kAtom_vz)[i] = velocity(random);
     }
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         frame.span(kAtom_vx)[i] -= mean[0] / n;
         frame.span(kAtom_vy)[i] -= mean[1] / n;
         frame.span(kAtom_vz)[i] -= mean[2] / n;
@@ -188,43 +179,41 @@ cpu::Frame make_crystal(const Model& m, int side,
     return frame;
 }
 
-void write_data(std::ostream& data, const cpu::Frame& frame, const Model& m,
-                double length, const std::array<double, 3>& tilt) {
+void write_data(std::ostream& data, const cpu::Frame& frame, const Model& m, double length,
+                const std::array<double, 3>& tilt)
+{
     const int n = frame.nlocal();
-    data << std::setprecision(17)
-         << "Shared ATV/LAMMPS CPU state; metal units\n\n"
-         << n << " atoms\n1 atom types\n\n0 " << length << " xlo xhi\n0 "
-         << length << " ylo yhi\n0 " << length << " zlo zhi\n";
+    data << std::setprecision(17) << "Shared ATV/LAMMPS CPU state; metal units\n\n"
+         << n << " atoms\n1 atom types\n\n0 " << length << " xlo xhi\n0 " << length << " ylo yhi\n0 " << length
+         << " zlo zhi\n";
     if (tilt[0] != 0 || tilt[1] != 0 || tilt[2] != 0)
         data << tilt[0] << ' ' << tilt[1] << ' ' << tilt[2] << " xy xz yz\n";
     data << "\nMasses\n\n1 " << m.mass << "\n\nAtoms # atomic\n\n";
     for (int i = 0; i < n; ++i)
-        data << frame.span(kAtom_tag)[i] << " 1 " << frame.span(kAtom_x)[i]
-             << ' ' << frame.span(kAtom_y)[i] << ' ' << frame.span(kAtom_z)[i]
-             << '\n';
+        data << frame.span(kAtom_tag)[i] << " 1 " << frame.span(kAtom_x)[i] << ' ' << frame.span(kAtom_y)[i] << ' '
+             << frame.span(kAtom_z)[i] << '\n';
     // ATV velocities are Å/fs here; LAMMPS metal reads Å/ps.
     data << "\nVelocities\n\n";
     for (int i = 0; i < n; ++i)
-        data << frame.span(kAtom_tag)[i] << ' '
-             << frame.span(kAtom_vx)[i] * 1000 << ' '
-             << frame.span(kAtom_vy)[i] * 1000 << ' '
-             << frame.span(kAtom_vz)[i] * 1000 << '\n';
+        data << frame.span(kAtom_tag)[i] << ' ' << frame.span(kAtom_vx)[i] * 1000 << ' '
+             << frame.span(kAtom_vy)[i] * 1000 << ' ' << frame.span(kAtom_vz)[i] * 1000 << '\n';
 }
 
 template <class D, class Phase>
-void add_model(D& d, const Model& m, Phase force_phase) {
-    if (m.name == "lj") {
+void add_model(D& d, const Model& m, Phase force_phase)
+{
+    if (m.name == "lj")
+    {
         d.set_evaluator(cpu::PairLJCut{1., 1., m.cutoff});
         return;
     }
 #ifdef ATV_HAS_MOLPY
-    if (m.name == "eam") {
-        d.set_evaluator(cpu::EAM{
-            cpu::EAMPotential{molrs::Element::Cu, "sutton-chen"}, m.cutoff});
+    if (m.name == "eam")
+    {
+        d.set_evaluator(cpu::EAM{cpu::EAMPotential{molrs::Element::Cu, "sutton-chen"}, m.cutoff});
         return;
     }
-    d.set_evaluator(cpu::StillingerWeber{
-        cpu::SWPotential(molrs::Element::Si, "stillinger-weber")});
+    d.set_evaluator(cpu::StillingerWeber{cpu::SWPotential(molrs::Element::Si, "stillinger-weber")});
     d.on(force_phase).add(cpu::PairLJCut{0.01, 2.0, m.cutoff});
 #else
     (void)force_phase;
@@ -234,35 +223,34 @@ void add_model(D& d, const Model& m, Phase force_phase) {
 /// Forces of rows @p rows by a direct shifted-LJ sum (ε = σ = 1) over every
 /// atom and every periodic image within the cutoff; @p cell columns are the
 /// lattice vectors.
-std::vector<double> direct_lj_forces(const cpu::Frame& f, const Mat3& cell,
-                                     double rc, const std::vector<int>& rows) {
+std::vector<double> direct_lj_forces(const cpu::Frame& f, const Mat3& cell, double rc, const std::vector<int>& rows)
+{
     const int n = f.nlocal();
     double width = cell(0, 0);
     for (int d = 0; d < 3; ++d)
         width = std::min(width, cell(d, d));
-    const double skew =
-        std::abs(cell(0, 1)) + std::abs(cell(0, 2)) + std::abs(cell(1, 2));
-    const int m =
-        static_cast<int>(std::ceil(rc / std::max(width - skew, 1e-3))) + 1;
+    const double skew = std::abs(cell(0, 1)) + std::abs(cell(0, 2)) + std::abs(cell(1, 2));
+    const int m = static_cast<int>(std::ceil(rc / std::max(width - skew, 1e-3))) + 1;
     const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
     std::vector<double> out;
     out.reserve(3 * rows.size());
-    for (const int i : rows) {
+    for (const int i : rows)
+    {
         double fi[3] = {};
         const double xi[3] = {x[i], y[i], z[i]};
-        for (int j = 0; j < n; ++j) {
+        for (int j = 0; j < n; ++j)
+        {
             const double xj[3] = {x[j], y[j], z[j]};
             for (int a = -m; a <= m; ++a)
                 for (int b = -m; b <= m; ++b)
-                    for (int c = -m; c <= m; ++c) {
+                    for (int c = -m; c <= m; ++c)
+                    {
                         if (j == i && a == 0 && b == 0 && c == 0)
                             continue;
                         double d[3];
                         for (int k = 0; k < 3; ++k)
-                            d[k] = xi[k] - xj[k] - a * cell(k, 0)
-                                   - b * cell(k, 1) - c * cell(k, 2);
-                        const double r2 =
-                            d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                            d[k] = xi[k] - xj[k] - a * cell(k, 0) - b * cell(k, 1) - c * cell(k, 2);
+                        const double r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
                         if (r2 >= rc * rc)
                             continue;
                         const double s6 = 1.0 / (r2 * r2 * r2);
@@ -278,9 +266,9 @@ std::vector<double> direct_lj_forces(const cpu::Frame& f, const Mat3& cell,
 
 /// Records the component with the largest |v - ref| (all are within atol
 /// iff that one is).
-void check_worst(Session& s, std::string_view name,
-                 const std::vector<double>& v, const std::vector<double>& ref,
-                 double atol, std::string_view unit, std::string_view why) {
+void check_worst(Session& s, std::string_view name, const std::vector<double>& v, const std::vector<double>& ref,
+                 double atol, std::string_view unit, std::string_view why)
+{
     std::size_t worst = 0;
     for (std::size_t k = 0; k < v.size(); ++k)
         if (!(std::abs(v[k] - ref[k]) <= std::abs(v[worst] - ref[worst])))
@@ -289,10 +277,12 @@ void check_worst(Session& s, std::string_view name,
 }
 
 /// Forces in tag order (drivers may sort rows spatially).
-std::vector<double> forces_by_tag(const cpu::Frame& f) {
+std::vector<double> forces_by_tag(const cpu::Frame& f)
+{
     const int n = f.nlocal();
     std::vector<double> out(3 * static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const auto t = static_cast<std::size_t>(f.span(kAtom_tag)[i] - 1);
         if (t >= static_cast<std::size_t>(n))
             throw std::runtime_error("md.lj-cpu: tags are not 1..N");
@@ -309,7 +299,8 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
                   "CPU MD steps: LJ, EAM or SW+LJ crystal (compare/lj-lammps)",
                   {"lj", "eam", "sw-lj"},
                   0.03,
-                  1e-5}) {
+                  1e-5})
+{
     const Model m = model_of(s.variant());
     const int side = s.size(6);
     const BigInt steps = s.steps(100);
@@ -320,10 +311,8 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
     const double length = side * m.spacing;
     // A box below twice the interaction range is a different model (atoms
     // meet their own images), not a smaller benchmark.
-    if (length - std::abs(tilt[0]) - std::abs(tilt[1]) - std::abs(tilt[2])
-        < 2.0 * (m.cutoff + 0.3))
-        throw UsageError("--size " + std::to_string(side)
-                         + ": the cell is below twice cutoff + skin");
+    if (length - std::abs(tilt[0]) - std::abs(tilt[1]) - std::abs(tilt[2]) < 2.0 * (m.cutoff + 0.3))
+        throw UsageError("--size " + std::to_string(side) + ": the cell is below twice cutoff + skin");
     cpu::Frame frame = make_crystal(m, side, tilt);
     Mat3 cell = Mat3::cubic(length);
     cell(0, 1) = tilt[0];
@@ -331,50 +320,39 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
     cell(1, 2) = tilt[2];
     const int rank = mpi_rank();
     const bool one_rank = mpi_size() == 1;
-    s.artifact("data", [&](std::ostream& out) {
-        write_data(out, frame, m, length, tilt);
-    });
+    s.artifact("data", [&](std::ostream& out) { write_data(out, frame, m, length, tilt); });
 #ifdef ATV_HAS_MOLPY
     if (m.name == "eam")
         s.artifact("eam", [&](std::ostream& table) {
             // The analytic potential as a LAMMPS setfl table; fine grids bound
             // the interpolation error; only the unused r < 1 Å is regularized.
-            const cpu::EAMPotential potential(molrs::Element::Cu,
-                                              "sutton-chen");
+            const cpu::EAMPotential potential(molrs::Element::Cu, "sutton-chen");
             constexpr double cutoff = 5.5, dr = 0.0001, drho = 0.005;
             constexpr int nr = 55001, nrho = 200001;
-            table << std::setprecision(17)
-                  << "Sutton-Chen Cu; DOI 10.1080/09500839008206493\n"
+            table << std::setprecision(17) << "Sutton-Chen Cu; DOI 10.1080/09500839008206493\n"
                   << "Analytic ATV parameters sampled for LAMMPS eam/alloy\n"
                   << "r<1 A regularized; benchmark never enters that interval\n"
                   << "1 Cu\n"
-                  << nrho << ' ' << drho << ' ' << nr << ' ' << dr << ' '
-                  << cutoff << "\n29 " << m.mass << " 3.61 FCC\n";
+                  << nrho << ' ' << drho << ' ' << nr << ' ' << dr << ' ' << cutoff << "\n29 " << m.mass
+                  << " 3.61 FCC\n";
             for (int i = 0; i < nrho; ++i)
                 table << potential.F(i * drho) << '\n';
             for (int i = 0; i < nr; ++i)
                 table << potential.f(std::max(1.0, i * dr)) << '\n';
             for (int i = 0; i < nr; ++i)
-                table << i * dr
-                             * (potential.phi(std::max(1.0, i * dr))
-                                - potential.phi(cutoff))
-                      << '\n';
+                table << i * dr * (potential.phi(std::max(1.0, i * dr)) - potential.phi(cutoff)) << '\n';
         });
     if (m.name == "sw-lj")
         s.artifact("sw", [&](std::ostream& table) {
             const auto& p = potentials::internal::si;
-            table << std::setprecision(17)
-                  << "# Original Si SW; DOI 10.1103/PhysRevB.31.5262\nSi Si Si "
-                  << p.eps << ' ' << p.sigma << ' ' << p.a << ' ' << p.lambda
-                  << ' ' << p.gamma << ' ' << p.cos_theta0 << ' ' << p.A << ' '
-                  << p.B << ' ' << p.p << ' ' << p.q << " 0.0\n";
+            table << std::setprecision(17) << "# Original Si SW; DOI 10.1103/PhysRevB.31.5262\nSi Si Si " << p.eps
+                  << ' ' << p.sigma << ' ' << p.a << ' ' << p.lambda << ' ' << p.gamma << ' ' << p.cos_theta0 << ' '
+                  << p.A << ' ' << p.B << ' ' << p.p << ' ' << p.q << " 0.0\n";
         });
 #endif
     const std::string suffix = ".rank" + std::to_string(rank) + ".csv";
     auto snapshot = [&](const cpu::Frame& state, const char* stage) {
-        s.artifact(
-            stage + suffix,
-            [&](std::ostream& out) { write_snapshot(out, state); }, true);
+        s.artifact(stage + suffix, [&](std::ostream& out) { write_snapshot(out, state); }, true);
     };
 
     cpu::md::MD sim;
@@ -393,9 +371,9 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
         for (int i = 0; i < state.nlocal(); i += stride)
             rows.push_back(i);
         direct = direct_lj_forces(state, cell, m.cutoff, rows);
-        const auto fx = state.span(kAtom_fx), fy = state.span(kAtom_fy),
-                   fz = state.span(kAtom_fz);
-        for (const int i : rows) {
+        const auto fx = state.span(kAtom_fx), fy = state.span(kAtom_fy), fz = state.span(kAtom_fz);
+        for (const int i : rows)
+        {
             initial.push_back(fx[i]);
             initial.push_back(fy[i]);
             initial.push_back(fz[i]);
@@ -404,18 +382,19 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
 
     NestedWorkflow workflow;
     double e0 = 0;
-    if (nested) {
+    if (nested)
+    {
         // One continuous child trajectory per outer run; the snapshot
         // component records the child's initial forces on the first run.
         bool first = true;
         workflow.on(scf::Phase::fock).add_ref(sim, 0, 0);
         workflow.on(scf::Phase::mix).add(Snapshot{[&](const cpu::Frame& st) {
-            if (std::exchange(first, false)) {
+            if (std::exchange(first, false))
+            {
                 initial_checks(st);
             }
         }});
-        workflow.on(scf::Phase::diagonalize)
-            .add_ref(sim, 0, static_cast<int>(steps));
+        workflow.on(scf::Phase::diagonalize).add_ref(sim, 0, static_cast<int>(steps));
         if (s.threads() > 0)
             workflow.set_threads(s.threads());
         workflow.build();
@@ -423,17 +402,17 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
         if (first)
             throw UsageError("--param nested=1 needs --warmup >= 1");
         e0 = frame.meta.get(kEnergy) + frame.meta.get(kKinetic);
-        s.measure(static_cast<double>(steps), "step",
-                  [&] { workflow.run(frame); });
-    } else {
+        s.measure(static_cast<double>(steps), "step", [&] { workflow.run(frame); });
+    }
+    else
+    {
         sim.build();
         s.instrument(sim);
         sim.run(frame, 0);
         initial_checks(frame);
         s.warmup([&] { sim.run(frame, steps); });
         e0 = frame.meta.get(kEnergy) + frame.meta.get(kKinetic);
-        s.measure(static_cast<double>(steps), "step",
-                  [&] { sim.run(frame, steps); });
+        s.measure(static_cast<double>(steps), "step", [&] { sim.run(frame, steps); });
         s.attach(sim);
     }
     snapshot(frame, "final");
@@ -449,17 +428,15 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
     // energy jump: a random walk, measured at 0.3% of E_kin over the default
     // runs, an order above the smooth models.
     const bool eam = m.name == "eam";
-    s.check_invariant(
-        "nve_energy_change", (e1 - e0) / ke, eam ? 2e-2 : 2e-3,
-        "fraction of E_kin",
-        eam ? "velocity Verlet NVE with Sutton-Chen cut at 5.5 A unsmoothed: "
-              "E_pot + E_kin random-walks by the cutoff-crossing jumps (0.3% "
-              "of E_kin measured over the default runs); a force that is not "
-              "the energy's gradient drifts far above 2%"
-            : "velocity Verlet NVE: E_pot + E_kin stays within an O(dt^2) "
-              "bounded error (cutoff crossings of the shifted potential "
-              "included); a force that is not the energy's gradient drifts "
-              "far above 0.2% of E_kin over these runs");
+    s.check_invariant("nve_energy_change", (e1 - e0) / ke, eam ? 2e-2 : 2e-3, "fraction of E_kin",
+                      eam ? "velocity Verlet NVE with Sutton-Chen cut at 5.5 A unsmoothed: "
+                            "E_pot + E_kin random-walks by the cutoff-crossing jumps (0.3% "
+                            "of E_kin measured over the default runs); a force that is not "
+                            "the energy's gradient drifts far above 2%"
+                          : "velocity Verlet NVE: E_pot + E_kin stays within an O(dt^2) "
+                            "bounded error (cutoff crossings of the shifted potential "
+                            "included); a force that is not the energy's gradient drifts "
+                            "far above 0.2% of E_kin over these runs");
     if (!direct.empty())
         check_worst(s, "initial_direct_force", initial, direct, 1e-9, "eV/A",
                     "independent direct sum over every atom and periodic "
@@ -474,11 +451,9 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
     const char* why = "fresh cpu::Evaluate at the final positions: the MD "
                       "loop's skin-reused neighbor list is rebuilt from "
                       "scratch; equal up to pair summation order";
-    s.check_cpu_twin("final_energy", frame.meta.get(kEnergy),
-                     fresh.meta.get(kEnergy), 1e-9 * frame.nlocal(), 0.0, "eV",
+    s.check_cpu_twin("final_energy", frame.meta.get(kEnergy), fresh.meta.get(kEnergy), 1e-9 * frame.nlocal(), 0.0, "eV",
                      why);
-    check_worst(s, "final_force", forces_by_tag(frame), forces_by_tag(fresh),
-                1e-9, "eV/A", why);
+    check_worst(s, "final_force", forces_by_tag(frame), forces_by_tag(fresh), 1e-9, "eV/A", why);
 }
 
 } // namespace

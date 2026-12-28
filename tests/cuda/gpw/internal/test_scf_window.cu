@@ -4,23 +4,26 @@
 #include <sstream>
 #include <string>
 
-namespace {
+namespace
+{
 using ATV::cuda::gpw::internal::ScfControl;
 using ATV::cuda::gpw::internal::ScfWindow;
 
-TEST(ScfWindow, AcquireStopsAfterFirstTerminalPublication) {
+TEST(ScfWindow, AcquireStopsAfterFirstTerminalPublication)
+{
     cudaStream_t stream;
     ATV_CUDA_CHECK(cudaStreamCreate(&stream));
     ScfControl* state;
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state, sizeof(ScfControl)));
-    for (int stop : {1, 2, 3, 7}) {
+    for (int stop : {1, 2, 3, 7})
+    {
         ScfWindow window(stream);
         int submitted = 0;
-        while (submitted < stop + ScfWindow::capacity && window.acquire()) {
+        while (submitted < stop + ScfWindow::capacity && window.acquire())
+        {
             ++submitted;
             // Later submissions deliberately report Continue to test stickiness.
-            ATV_CUDA_CHECK(cudaMemsetAsync(&state->enabled, submitted != stop,
-                                           sizeof(int), stream));
+            ATV_CUDA_CHECK(cudaMemsetAsync(&state->enabled, submitted != stop, sizeof(int), stream));
             window.submit(state, nullptr);
         }
         EXPECT_GE(submitted, stop);
@@ -33,9 +36,11 @@ TEST(ScfWindow, AcquireStopsAfterFirstTerminalPublication) {
     ATV_CUDA_CHECK(cudaStreamDestroy(stream));
 }
 
-TEST(ScfWindow, FinishDrainsShortTraceAfterSlotReuse) {
+TEST(ScfWindow, FinishDrainsShortTraceAfterSlotReuse)
+{
     using ATV::cuda::gpw::internal::ScfTrace;
-    struct Batch {
+    struct Batch
+    {
         ScfControl state{};
         ScfTrace rows[ScfWindow::chunk]{};
     } host{}, *device;
@@ -46,15 +51,15 @@ TEST(ScfWindow, FinishDrainsShortTraceAfterSlotReuse) {
         ScfWindow window(stream);
         testing::internal::CaptureStderr();
         constexpr int budget = ScfWindow::capacity * ScfWindow::chunk + 1;
-        for (int i = 0; i < budget; ++i) {
+        for (int i = 0; i < budget; ++i)
+        {
             host.rows[i % ScfWindow::chunk].energy = i;
             host.state.trace_count = i + 1;
             host.state.enabled = i + 1 < budget;
             if ((i + 1) % ScfWindow::chunk && i + 1 < budget)
                 continue;
             EXPECT_TRUE(window.acquire());
-            ATV_CUDA_CHECK(cudaMemcpyAsync(device, &host, sizeof(host),
-                                           cudaMemcpyHostToDevice, stream));
+            ATV_CUDA_CHECK(cudaMemcpyAsync(device, &host, sizeof(host), cudaMemcpyHostToDevice, stream));
             window.submit(&device->state, device->rows);
         }
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
@@ -63,10 +68,10 @@ TEST(ScfWindow, FinishDrainsShortTraceAfterSlotReuse) {
         const auto text = testing::internal::GetCapturedStderr();
         std::istringstream rows(text);
         std::string line;
-        for (int i = 0; i < budget; ++i) {
+        for (int i = 0; i < budget; ++i)
+        {
             ASSERT_TRUE(std::getline(rows, line));
-            EXPECT_NE(line.find(" E=" + std::to_string(i) + ".0000000000 "),
-                      std::string::npos);
+            EXPECT_NE(line.find(" E=" + std::to_string(i) + ".0000000000 "), std::string::npos);
         }
         EXPECT_FALSE(std::getline(rows, line));
     }

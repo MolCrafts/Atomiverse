@@ -89,19 +89,24 @@
 #include <omp.h>
 #endif
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief One pair's contribution: force on i is `fpair·(r_i − r_j)`.
-struct PairTerm {
+struct PairTerm
+{
     double fpair = 0.0;
     double energy = 0.0;
 };
 
 /// @brief `PairTerm` plus a style extra and the force factor the virial
 ///        takes (`fvirial`, in place of `fpair`).
-struct PairTermX {
+struct PairTermX
+{
     double fpair = 0.0;
     double energy = 0.0;
     double extra = 0.0;
@@ -109,11 +114,12 @@ struct PairTermX {
 };
 
 /// @brief One surviving pair as the kernel sees it.
-struct PairSite {
-    int j;     ///< partner row
-    int entry; ///< CSR slot of the pair in the walked list (−1: all pairs)
-    int k;     ///< survivor index within the current chunk
-    double r2; ///< |r_i − r_j|², inside the cutoff, nonzero by default
+struct PairSite
+{
+    int j;             ///< partner row
+    int entry;         ///< CSR slot of the pair in the walked list (−1: all pairs)
+    int k;             ///< survivor index within the current chunk
+    double r2;         ///< |r_i − r_j|², inside the cutoff, nonzero by default
     double dx, dy, dz; ///< r_i − r_j
 };
 
@@ -122,21 +128,24 @@ inline constexpr int kPairChunk = 512;
 
 /// @brief Per-chunk batch scratch a kernel's `prepare` may fill; padded so
 ///        SIMD batches may run past the last survivor.
-struct PairChunk {
+struct PairChunk
+{
     alignas(64) double a[kPairChunk + 16];
     alignas(64) double b[kPairChunk + 16];
 };
 
 /// @brief Energy and virial one `PairLoop::run` accumulated (forces went
 ///        to the frame / the shared chunk buffers).
-struct PairTotals {
+struct PairTotals
+{
     double energy = 0.0;
     Voigt6 virial;
     double extra = 0.0;
 
     /// @brief Add this walk's energy and requested virial to the frame.
     /// @param ctx Launch context for the accumulating frame.
-    void flush_to(const LaunchContext& ctx) const {
+    void flush_to(const LaunchContext& ctx) const
+    {
         auto& meta = ctx.frame.meta;
         meta.get(kEnergy) += energy;
         meta.get(kEnergyPair) += energy;
@@ -147,7 +156,8 @@ struct PairTotals {
 
 /// @brief A chunk's running energy and virial, for kernels that `walk`
 ///        their rows themselves.
-struct PairAcc {
+struct PairAcc
+{
     double energy = 0.0;
     Voigt6 virial;
 };
@@ -155,7 +165,8 @@ struct PairAcc {
 /// @brief A half list as `PairLoop` walks it: the published `PairList` or a
 ///        style's filtered copy of it. `source` + `version` identify it for
 ///        the cached row partition.
-struct PairRows {
+struct PairRows
+{
     int inum;
     const int* ilist;
     const int* numneigh;
@@ -164,14 +175,10 @@ struct PairRows {
     const void* source;
     unsigned long long version;
 
-    static PairRows of(const PairList& pl) {
-        return {pl.inum,
-                pl.ilist.data(),
-                pl.numneigh.data(),
-                pl.firstneigh.data(),
-                pl.neighbors.data(),
-                &pl,
-                pl.version};
+    static PairRows of(const PairList& pl)
+    {
+        return {pl.inum, pl.ilist.data(), pl.numneigh.data(), pl.firstneigh.data(), pl.neighbors.data(),
+                &pl,     pl.version};
     }
 };
 
@@ -179,28 +186,27 @@ struct PairRows {
 ///        `term(r2)` returns the `PairTerm` (use with CTAD,
 ///        `md::RadialKernel{cutoff_sq, [&](double r2) { ... }}`).
 template <class Term>
-struct RadialKernel {
+struct RadialKernel
+{
     double rc_sq;
     Term term;
 
     double cutoff_sq() const { return rc_sq; }
     int row(int) const { return 0; }
-    PairTerm operator()(int, const PairSite& p, const PairChunk&) const {
-        return term(p.r2);
-    }
+    PairTerm operator()(int, const PairSite& p, const PairChunk&) const { return term(p.r2); }
 };
 
-class PairLoop {
+class PairLoop
+{
   public:
     /// @brief Select an optional half list only if it covers the interaction.
     /// @param ctx Launch context with the published list.
     /// @param cutoff_sq Required squared cutoff in run length units squared.
     /// @return The covering list, or null for a minimum-image walk.
-    static const PairList* covering_list(const LaunchContext& ctx,
-                                         double cutoff_sq) {
+    static const PairList* covering_list(const LaunchContext& ctx, double cutoff_sq)
+    {
         const auto* list = ctx.runtime.md.pair_list;
-        return list && list->cutoff * list->cutoff >= cutoff_sq ? list
-                                                                : nullptr;
+        return list && list->cutoff * list->cutoff >= cutoff_sq ? list : nullptr;
     }
 
     /// @brief Evaluate a single-type radial law and accumulate its totals.
@@ -209,8 +215,8 @@ class PairLoop {
     /// @param law Unmasked radial force and energy kernel.
     /// @param style Style name for decomposition errors.
     template <class Law>
-    void run_radial(const LaunchContext& ctx, double cutoff, const Law& law,
-                    const char* style) {
+    void run_radial(const LaunchContext& ctx, double cutoff, const Law& law, const char* style)
+    {
         const auto term = [&](double r2) {
             const auto c = law.raw(r2);
             return PairTerm{c.fpair, c.energy};
@@ -224,25 +230,24 @@ class PairLoop {
     /// @param style Style name for error messages.
     /// @return Accumulated pair totals.
     template <class Kernel>
-    PairTotals run(const LaunchContext& ctx, const Kernel& kernel,
-                   const char* style) {
+    PairTotals run(const LaunchContext& ctx, const Kernel& kernel, const char* style)
+    {
         if (const auto* pairs = covering_list(ctx, kernel.cutoff_sq()))
             return run(ctx, PairRows::of(*pairs), kernel);
         if (multi_rank_dd(ctx.runtime))
-            throw std::runtime_error(std::string(style)
-                                     + ": spatial decomposition requires a "
-                                       "covering half neighbor list");
+            throw std::runtime_error(std::string(style) + ": spatial decomposition requires a "
+                                                          "covering half neighbor list");
         return all_pairs_(ctx, kernel);
     }
 
     /// @brief Walk `rows` (the published list or a style's filtered copy).
     template <class Kernel>
-    PairTotals run(const LaunchContext& ctx, const PairRows& rows,
-                   const Kernel& kernel);
+    PairTotals run(const LaunchContext& ctx, const PairRows& rows, const Kernel& kernel);
 
     /// @brief Reset the partition and reserve shared force buffers.
     /// @param ctx Build context with the frame capacity and optional arena.
-    void build(const BuildContext& ctx) {
+    void build(const BuildContext& ctx)
+    {
         reset();
         int n_threads = 1;
 #ifdef _OPENMP
@@ -259,7 +264,8 @@ class PairLoop {
     // Only kernels opting in can see zero distance. Report a singular
     // endpoint after the team joins, never throw inside an OpenMP region.
     template <class K>
-    static bool skip_zero_(const K& kernel, int i, int j, bool& singular) {
+    static bool skip_zero_(const K& kernel, int i, int j, bool& singular)
+    {
         if (i == j)
             return true;
         bool hard;
@@ -280,26 +286,21 @@ class PairLoop {
     using row_t_ = decltype(std::declval<const K&>().row(0));
     template <class K>
     static constexpr bool has_prepare_ =
-        requires(const K& k, const row_t_<K>& r, const double* p,
-                 PairChunk& c) { k.prepare(r, p, 0, c); };
+        requires(const K& k, const row_t_<K>& r, const double* p, PairChunk& c) { k.prepare(r, p, 0, c); };
     template <class K>
-    static constexpr bool has_prepare_rows_ =
-        requires(const K& k, const row_t_<K>& r, const double* p, const int* j,
-                 PairChunk& c) { k.prepare(r, p, j, 0, c); };
+    static constexpr bool has_prepare_rows_ = requires(const K& k, const row_t_<K>& r, const double* p, const int* j,
+                                                       PairChunk& c) { k.prepare(r, p, j, 0, c); };
     template <class K>
-    static constexpr bool has_skip_ =
-        requires(const K& k, const row_t_<K>& r) { bool(k.skip(r)); };
+    static constexpr bool has_skip_ = requires(const K& k, const row_t_<K>& r) { bool(k.skip(r)); };
     template <class K>
     static constexpr bool has_walk_ =
-        requires(const K& k, const PairRows& L, ForceRows f, PairAcc& a) {
-            k.walk(L, 0, 0, f, a, true, true);
-        };
+        requires(const K& k, const PairRows& L, ForceRows f, PairAcc& a) { k.walk(L, 0, 0, f, a, true, true); };
     template <class K>
-    static constexpr bool extended_ = std::is_same_v<
-        decltype(std::declval<const K&>()(
-            std::declval<const decltype(std::declval<const K&>().row(0))&>(),
-            std::declval<const PairSite&>(), std::declval<const PairChunk&>())),
-        PairTermX>;
+    static constexpr bool extended_ =
+        std::is_same_v<decltype(std::declval<const K&>()(
+                           std::declval<const decltype(std::declval<const K&>().row(0))&>(),
+                           std::declval<const PairSite&>(), std::declval<const PairChunk&>())),
+                       PairTermX>;
 
     template <class Kernel>
     PairTotals all_pairs_(const LaunchContext& ctx, const Kernel& kernel);
@@ -310,8 +311,8 @@ class PairLoop {
 };
 
 template <class Kernel>
-PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L,
-                         const Kernel& kernel_in) {
+PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L, const Kernel& kernel_in)
+{
     Frame& f = ctx.frame;
     const StorageReal* __restrict x = f.span(kAtom_x);
     const StorageReal* __restrict y = f.span(kAtom_y);
@@ -324,7 +325,8 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L,
     const bool do_force = ctx.forces_requested;
     const bool do_virial = ctx.stress_requested;
 
-    if (source_ != L.source || version_ != L.version) {
+    if (source_ != L.source || version_ != L.version)
+    {
         partition_.rebuild(L.inum, ilist, numneigh, firstneigh, neighbors);
         source_ = L.source;
         version_ = L.version;
@@ -337,17 +339,12 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L,
     // that walks its rows itself scatters to the listed rows.
     const int* __restrict owner = nullptr;
     if constexpr (!has_walk_<Kernel>)
-        if (ctx.runtime.md.image_owner != nullptr
-            && ctx.runtime.md.image_owner_rows == f.n_total())
+        if (ctx.runtime.md.image_owner != nullptr && ctx.runtime.md.image_owner_rows == f.n_total())
             owner = ctx.runtime.md.image_owner;
     // Rows past the list's highest reference receive nothing.
-    const int n_rows = owner != nullptr
-                           ? f.nlocal()
-                           : std::min(partition_.n_touch(), force_count(ctx));
-    const int team =
-        PairRowPartition::team_for(partition_.total(), n_rows, forces.team());
-    const int n_chunks =
-        PairRowPartition::chunks_for(partition_.total(), n_rows, team);
+    const int n_rows = owner != nullptr ? f.nlocal() : std::min(partition_.n_touch(), force_count(ctx));
+    const int team = PairRowPartition::team_for(partition_.total(), n_rows, forces.team());
+    const int n_chunks = PairRowPartition::chunks_for(partition_.total(), n_rows, team);
     forces.open(team, n_chunks, n_rows);
     const PairRowPartition& part = partition_;
     int next_chunk = 0; // dynamic pickup counter (more chunks than threads)
@@ -385,19 +382,21 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L,
             c = next_chunk++;
             return c;
         };
-        for (int c = own ? rank : pickup(); c < n_chunks;
-             c = own ? n_chunks : pickup()) {
+        for (int c = own ? rank : pickup(); c < n_chunks; c = own ? n_chunks : pickup())
+        {
             const ForceRows tf = forces.rows(c);
             double energy = 0.0, extra = 0.0;
             double v_xx = 0, v_yy = 0, v_zz = 0, v_xy = 0, v_xz = 0, v_yz = 0;
             const auto [ii_begin, ii_end] = part.range(c, n_chunks);
-            if constexpr (has_walk_<Kernel>) {
+            if constexpr (has_walk_<Kernel>)
+            {
                 PairAcc acc;
                 kernel.walk(L, ii_begin, ii_end, tf, acc, do_force, do_virial);
                 forces.store(c, acc.energy, acc.virial);
                 continue;
             }
-            for (int ii = ii_begin; ii < ii_end; ++ii) {
+            for (int ii = ii_begin; ii < ii_end; ++ii)
+            {
                 const int i = ilist[ii];
                 const auto ri = kernel.row(i);
                 if constexpr (has_skip_<Kernel>)
@@ -407,11 +406,13 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L,
                 const int off = firstneigh[i];
                 const double xi = x[i], yi = y[i], zi = z[i];
                 double fi_x = 0, fi_y = 0, fi_z = 0;
-                for (int base = 0; base < jnum; base += kPairChunk) {
+                for (int base = 0; base < jnum; base += kPairChunk)
+                {
                     const int nc = std::min(kPairChunk, jnum - base);
                     // Halo-resolved rows carry their own image: plain
                     // differences, no minimum image.
-                    for (int t = 0; t < nc; ++t) {
+                    for (int t = 0; t < nc; ++t)
+                    {
                         const int j = neighbors[off + base + t];
                         const double dx = xi - x[j];
                         const double dy = yi - y[j];
@@ -423,46 +424,48 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L,
                     }
                     // Ascending compaction keeps list order.
                     int ns = 0;
-                    for (int t = 0; t < nc; ++t) {
+                    for (int t = 0; t < nc; ++t)
+                    {
                         const double r2 = r2b[t];
                         surv[ns] = t;
                         r2s[ns] = r2;
-                        const bool skip =
-                            r2 == 0.0
-                            && skip_zero_(kernel, i, neighbors[off + base + t],
-                                          singular);
+                        const bool skip = r2 == 0.0 && skip_zero_(kernel, i, neighbors[off + base + t], singular);
                         ns += !(r2 >= rc_sq || skip);
                     }
-                    if constexpr (has_prepare_<Kernel>
-                                  || has_prepare_rows_<Kernel>) {
+                    if constexpr (has_prepare_<Kernel> || has_prepare_rows_<Kernel>)
+                    {
                         // Harmless padding for batch tails; never read back.
                         for (int p = ns; p < ns + 16; ++p)
                             r2s[p] = 1.0;
-                        if constexpr (has_prepare_rows_<Kernel>) {
+                        if constexpr (has_prepare_rows_<Kernel>)
+                        {
                             for (int k = 0; k < ns; ++k)
                                 js[k] = neighbors[off + base + surv[k]];
                             if (ns > 0)
                                 kernel.prepare(ri, r2s, js, ns, chunk);
-                        } else if (ns > 0) {
+                        }
+                        else if (ns > 0)
+                        {
                             kernel.prepare(ri, r2s, ns, chunk);
                         }
                     }
-                    for (int k = 0; k < ns; ++k) {
+                    for (int k = 0; k < ns; ++k)
+                    {
                         const int slot = surv[k];
                         const int entry = off + base + slot;
                         const int j = neighbors[entry];
                         const double dx = dxb[slot];
                         const double dy = dyb[slot];
                         const double dz = dzb[slot];
-                        const auto term = kernel(
-                            ri, PairSite{j, entry, k, r2b[slot], dx, dy, dz},
-                            chunk);
-                        if constexpr (extended_<Kernel>) {
-                            if (term.fpair == 0.0 && term.energy == 0.0
-                                && term.extra == 0.0 && term.fvirial == 0.0)
+                        const auto term = kernel(ri, PairSite{j, entry, k, r2b[slot], dx, dy, dz}, chunk);
+                        if constexpr (extended_<Kernel>)
+                        {
+                            if (term.fpair == 0.0 && term.energy == 0.0 && term.extra == 0.0 && term.fvirial == 0.0)
                                 continue;
                             extra += term.extra;
-                        } else {
+                        }
+                        else
+                        {
                             if (term.fpair == 0.0 && term.energy == 0.0)
                                 continue;
                         }
@@ -472,16 +475,19 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L,
                         fi_x += fxp;
                         fi_y += fyp;
                         fi_z += fzp;
-                        if (do_force) {
+                        if (do_force)
+                        {
                             const int js = owner != nullptr ? owner[j] : j;
                             tf.fx[js] -= fxp;
                             tf.fy[js] -= fyp;
                             tf.fz[js] -= fzp;
                         }
                         energy += term.energy;
-                        if (do_virial) {
+                        if (do_virial)
+                        {
                             double vx = fxp, vy = fyp, vz = fzp;
-                            if constexpr (extended_<Kernel>) {
+                            if constexpr (extended_<Kernel>)
+                            {
                                 vx = dx * term.fvirial;
                                 vy = dy * term.fvirial;
                                 vz = dz * term.fvirial;
@@ -495,28 +501,27 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L,
                         }
                     }
                 }
-                if (do_force) {
+                if (do_force)
+                {
                     const int is = owner != nullptr ? owner[i] : i;
                     tf.fx[is] += fi_x;
                     tf.fy[is] += fi_y;
                     tf.fz[is] += fi_z;
                 }
             }
-            forces.store(c, energy,
-                         Voigt6{{v_xx, v_yy, v_zz, v_xy, v_xz, v_yz}}, extra);
+            forces.store(c, energy, Voigt6{{v_xx, v_yy, v_zz, v_xy, v_xz, v_yz}}, extra);
         }
     }
     if (singular)
-        throw std::runtime_error(
-            "singular pair interaction at coincident sites");
+        throw std::runtime_error("singular pair interaction at coincident sites");
     return {forces.energy(), forces.virial(), forces.extra()};
 }
 
 /// No list (single process): every owned pair once, minimum image. Rows are
 /// cut so every chunk holds about the same number of the n(n−1)/2 pairs.
 template <class Kernel>
-PairTotals PairLoop::all_pairs_(const LaunchContext& ctx,
-                                const Kernel& kernel_in) {
+PairTotals PairLoop::all_pairs_(const LaunchContext& ctx, const Kernel& kernel_in)
+{
     Frame& f = ctx.frame;
     const int n = f.nlocal();
     const StorageReal* __restrict x = f.span(kAtom_x);
@@ -540,7 +545,8 @@ PairTotals PairLoop::all_pairs_(const LaunchContext& ctx,
             return n;
         const std::int64_t target = total * c / n_chunks;
         int lo = 0, hi = n;
-        while (lo < hi) {
+        while (lo < hi)
+        {
             const int mid = (lo + hi) / 2;
             if (before(mid) < target)
                 lo = mid + 1;
@@ -558,38 +564,43 @@ PairTotals PairLoop::all_pairs_(const LaunchContext& ctx,
         double r2one[16];
         std::fill(r2one, r2one + 16, 1.0);
 #pragma omp for schedule(dynamic, 1)
-        for (int c = 0; c < n_chunks; ++c) {
+        for (int c = 0; c < n_chunks; ++c)
+        {
             const ForceRows tf = forces.rows(c);
             double energy = 0.0, extra = 0.0;
             Voigt6 vir;
             const int i_end = cut(c + 1);
-            for (int i = cut(c); i < i_end; ++i) {
+            for (int i = cut(c); i < i_end; ++i)
+            {
                 const auto ri = kernel.row(i);
                 if constexpr (has_skip_<Kernel>)
                     if (kernel.skip(ri))
                         continue;
-                for (int j = i + 1; j < n; ++j) {
+                for (int j = i + 1; j < n; ++j)
+                {
                     double dx = x[i] - x[j];
                     double dy = y[i] - y[j];
                     double dz = z[i] - z[j];
                     f.box.min_image(dx, dy, dz);
                     const double r2 = dx * dx + dy * dy + dz * dz;
-                    if (r2 >= rc_sq
-                        || (r2 == 0.0 && skip_zero_(kernel, i, j, singular)))
+                    if (r2 >= rc_sq || (r2 == 0.0 && skip_zero_(kernel, i, j, singular)))
                         continue;
-                    if constexpr (has_prepare_rows_<Kernel>) {
+                    if constexpr (has_prepare_rows_<Kernel>)
+                    {
                         r2one[0] = r2;
                         kernel.prepare(ri, r2one, &j, 1, chunk);
-                    } else if constexpr (has_prepare_<Kernel>) {
+                    }
+                    else if constexpr (has_prepare_<Kernel>)
+                    {
                         r2one[0] = r2;
                         kernel.prepare(ri, r2one, 1, chunk);
                     }
-                    const auto term =
-                        kernel(ri, PairSite{j, -1, 0, r2, dx, dy, dz}, chunk);
+                    const auto term = kernel(ri, PairSite{j, -1, 0, r2, dx, dy, dz}, chunk);
                     const double fxp = dx * term.fpair;
                     const double fyp = dy * term.fpair;
                     const double fzp = dz * term.fpair;
-                    if (do_force) {
+                    if (do_force)
+                    {
                         tf.fx[i] += fxp;
                         tf.fy[i] += fyp;
                         tf.fz[i] += fzp;
@@ -598,12 +609,14 @@ PairTotals PairLoop::all_pairs_(const LaunchContext& ctx,
                         tf.fz[j] -= fzp;
                     }
                     energy += term.energy;
-                    if constexpr (extended_<Kernel>) {
+                    if constexpr (extended_<Kernel>)
+                    {
                         extra += term.extra;
                         if (do_virial)
-                            vir.add_pair(dx, dy, dz, dx * term.fvirial,
-                                         dy * term.fvirial, dz * term.fvirial);
-                    } else {
+                            vir.add_pair(dx, dy, dz, dx * term.fvirial, dy * term.fvirial, dz * term.fvirial);
+                    }
+                    else
+                    {
                         if (do_virial)
                             vir.add_pair(dx, dy, dz, fxp, fyp, fzp);
                     }
@@ -613,8 +626,7 @@ PairTotals PairLoop::all_pairs_(const LaunchContext& ctx,
         }
     }
     if (singular)
-        throw std::runtime_error(
-            "singular pair interaction at coincident sites");
+        throw std::runtime_error("singular pair interaction at coincident sites");
     return {forces.energy(), forces.virial(), forces.extra()};
 }
 

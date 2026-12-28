@@ -15,8 +15,10 @@
 #include "atomiverse/core/profile.h"
 #include "atomiverse/cpu/driver/runtime.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 struct Context;
 
@@ -53,15 +55,13 @@ std::size_t read_peak_rss_kb();
 /// @brief Cross-rank-reduced memory breakdown for one run/stage. Each
 /// `cat_bytes` entry is SUMMED across ranks (total footprint), while the
 /// peak-RSS stats are per-rank min/avg/max + sum.
-struct MemReport {
-    static constexpr int kNumCat =
-        6; ///< Atoms, Pair, Bonded, Neigh, Comm, Other
-    static constexpr std::array<std::string_view, kNumCat> kNames{
-        "Atoms", "Pair", "Bonded", "Neigh", "Comm", "Other"};
-    std::array<std::size_t, kNumCat>
-        cat_bytes{};                 ///< per-category, summed over ranks
-    std::size_t accounted_bytes = 0; ///< Σ cat_bytes (AV-attributed resident)
-    double rss_sum_mb = 0.0;         ///< Σ per-rank peak RSS
+struct MemReport
+{
+    static constexpr int kNumCat = 6; ///< Atoms, Pair, Bonded, Neigh, Comm, Other
+    static constexpr std::array<std::string_view, kNumCat> kNames{"Atoms", "Pair", "Bonded", "Neigh", "Comm", "Other"};
+    std::array<std::size_t, kNumCat> cat_bytes{}; ///< per-category, summed over ranks
+    std::size_t accounted_bytes = 0;              ///< Σ cat_bytes (AV-attributed resident)
+    double rss_sum_mb = 0.0;                      ///< Σ per-rank peak RSS
     double rss_min_mb = 0.0, rss_avg_mb = 0.0, rss_max_mb = 0.0;
     int ranks = 1;
 };
@@ -73,8 +73,7 @@ struct MemReport {
 /// @param peak_rss_kb This rank's peak RSS [kB].
 /// @param ctx The run's context (communicator owner).
 /// @return The reduced breakdown.
-MemReport reduce_memory(const ComponentMemory& local, std::size_t peak_rss_kb,
-                        const Context& ctx);
+MemReport reduce_memory(const ComponentMemory& local, std::size_t peak_rss_kb, const Context& ctx);
 
 /// @brief Emit the human-readable memory table (console, rank 0): per-category
 /// total + %RSS, the AV-accounted total, the unaccounted remainder

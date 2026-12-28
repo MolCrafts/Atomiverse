@@ -3,14 +3,15 @@
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
 #include <array>
 
-namespace ATV::cpu::scf::internal {
+namespace ATV::cpu::scf::internal
+{
 
 // Canonical Gauss–Stanton update shared by ground-state and EOM drivers.
 // Only independent spin-conserving entries enter the residual and Pulay history.
-class UccsdCycle {
+class UccsdCycle
+{
   public:
-    UccsdCycle(const IntegralView&, const SlaterDeterminant&, double reference,
-               bool diis);
+    UccsdCycle(const IntegralView&, const SlaterDeterminant&, double reference, bool diis);
     void update();
     void mix();
     void energy();
@@ -20,14 +21,14 @@ class UccsdCycle {
     bool trivial = false;
 
   private:
-    struct Excitation {
+    struct Excitation
+    {
         int i, j, a, b;
         double denominator;
     };
     std::vector<Excitation> excitations;
     xt::xtensor<double, 2> Fvv, Foo, Fme;
-    xt::xtensor<double, 4> tau, tau_h, Wmnij, Wabef, ladder, left, right, ring,
-        interaction;
+    xt::xtensor<double, 4> tau, tau_h, Wmnij, Wabef, ladder, left, right, ring, interaction;
     static constexpr int depth = 8;
     bool use_diis;
     int count = 0;

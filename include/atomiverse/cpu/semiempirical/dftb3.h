@@ -11,9 +11,12 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_hubbard_derivs.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
 
 /// @brief SCC-DFTB3 energy (+ optional analytic nuclear forces) for H/C/N/O.
 ///
@@ -64,7 +67,8 @@ namespace semiempirical {
 ///   dftb3.forces(frame);
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(dftb3));
 /// @endcode
-class DFTB3 : public cpu::Semiempirical {
+class DFTB3 : public cpu::Semiempirical
+{
   public:
     /// @brief SCC residual tolerance on max |Δq| (dimensionless e).
     double scc_tol = 1e-8;
@@ -97,22 +101,19 @@ class DFTB3 : public cpu::Semiempirical {
     /// @brief DFTB3.
     /// @param sk_set Slater–Koster parameter set (`Unset` throws on evaluation).
     explicit DFTB3(DftbSkSet sk_set)
-        : DFTB3(sk_set, sk_set == DftbSkSet::MioSketch
-                            ? DftbBoundary::lattice
-                            : DftbBoundary::cluster) {}
+        : DFTB3(sk_set, sk_set == DftbSkSet::MioSketch ? DftbBoundary::lattice : DftbBoundary::cluster)
+    {
+    }
 
     /// @brief Select a 3ob cluster or three-dimensional Γ lattice with Ewald SCC.
     /// @param sk_set Slater–Koster set.
     /// @param boundary Spatial boundary. MioSketch only accepts lattice.
     DFTB3(DftbSkSet sk_set, DftbBoundary boundary)
-        : mix_beta(sk_set == DftbSkSet::ThreeOb ? 0.65 : 0.3), sk_set(sk_set),
-          boundary(boundary) {
-        if ((boundary != DftbBoundary::cluster
-             && boundary != DftbBoundary::lattice)
-            || (sk_set == DftbSkSet::MioSketch
-                && boundary != DftbBoundary::lattice))
-            throw std::invalid_argument(
-                "DFTB3: unsupported boundary for SK set");
+        : mix_beta(sk_set == DftbSkSet::ThreeOb ? 0.65 : 0.3), sk_set(sk_set), boundary(boundary)
+    {
+        if ((boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice) ||
+            (sk_set == DftbSkSet::MioSketch && boundary != DftbBoundary::lattice))
+            throw std::invalid_argument("DFTB3: unsupported boundary for SK set");
     }
 
     /// @brief Component name token `"dftb3"` (dimensionless).

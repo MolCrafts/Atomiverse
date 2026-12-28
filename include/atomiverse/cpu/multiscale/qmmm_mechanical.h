@@ -12,8 +12,10 @@
 #include "atomiverse/cpu/multiscale/internal/qm_mm_vdw.h"
 #include "atomiverse/cpu/multiscale/internal/qm_subsystem.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Mechanical embedding: E_QM(vacuum) + E_QM–MM^{LJ} + E_QM–MM^{Coul}.
 ///
@@ -25,7 +27,8 @@ namespace cpu {
 /// External charges on a borrowed engine are cleared before evaluation.
 /// Classical cross-Coulomb reads both sides' `kAtom_charge` (QM charges may
 /// be nonzero — unlike electrostatic embedding).
-class QmmmMechanical : public Potential {
+class QmmmMechanical : public Potential
+{
   public:
     bool requires_full_frame() const override { return true; }
     /// @brief Couple real QM and MM sites with a single global cutoff.
@@ -40,16 +43,14 @@ class QmmmMechanical : public Potential {
     double& link_scale() { return sub_.link_scale; }
     /// @brief Control guess reuse on ordinary launches.
     /// @return Mutable history reset flag.
-    bool& reset_history_each_launch() {
-        return sub_.reset_history_each_launch();
-    }
+    bool& reset_history_each_launch() { return sub_.reset_history_each_launch(); }
 
     /// @brief Transfer the vacuum method to this coupling.
     /// @param e QM engine to own.
     /// @return This coupling.
-    template <typename E,
-              std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
-    QmmmMechanical& set_evaluator(E&& e) {
+    template <typename E, std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
+    QmmmMechanical& set_evaluator(E&& e)
+    {
         sub_.set_evaluator(std::forward<E>(e));
         return *this;
     }
@@ -57,7 +58,8 @@ class QmmmMechanical : public Potential {
     /// @param e QM engine that must outlive this coupling.
     /// @return This coupling.
     template <typename E>
-    QmmmMechanical& set_evaluator_ref(E& e) {
+    QmmmMechanical& set_evaluator_ref(E& e)
+    {
         sub_.set_evaluator_ref(e);
         return *this;
     }

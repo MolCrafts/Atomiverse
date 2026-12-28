@@ -8,10 +8,13 @@
 
 #include "atomiverse/cuda/potentials/bond.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
-class BondFene : public Bond {
+class BondFene : public Bond
+{
   public:
     /// @param K  Spring constants per bond type [eV/Å²].
     /// @param R0 Maximum extensions per bond type [Å].

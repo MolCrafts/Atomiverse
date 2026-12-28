@@ -9,45 +9,48 @@
 #include "atomiverse/cpu/montecarlo/gcmc.h"
 #include "atomiverse/cpu/montecarlo/npt_mc.h"
 
-namespace ATV::cpu::mc {
+namespace ATV::cpu::mc
+{
 
 using Phase = ATV::sampling::Phase;
 
 MC::MC(std::uint64_t seed, EmptyPlan) : rng_(seed) {}
 
-MC::MC(std::uint64_t seed) : MC(seed, EmptyPlan{}) {
-    this->on(Phase::energy)
-        .add(cpu::ZeroForces{}, -1000)
-        .add(cpu::ZeroEnergy{}, -999);
+MC::MC(std::uint64_t seed) : MC(seed, EmptyPlan{})
+{
+    this->on(Phase::energy).add(cpu::ZeroForces{}, -1000).add(cpu::ZeroEnergy{}, -999);
 }
 
-MC::MC(AccReal temperature_K, std::uint64_t seed) : MC(seed) {
-    set_nvt(temperature_K);
-}
+MC::MC(AccReal temperature_K, std::uint64_t seed) : MC(seed) { set_nvt(temperature_K); }
 
 MC::~MC() { this->flush_live_(); }
 
-MC& MC::set_nvt(AccReal temperature_K) {
+MC& MC::set_nvt(AccReal temperature_K)
+{
     this->set_outcome(cpu::Metropolis{temperature_K, rng_});
     return *this;
 }
 
-MC& MC::set_npt(AccReal temperature_K, AccReal pressure) {
+MC& MC::set_npt(AccReal temperature_K, AccReal pressure)
+{
     this->set_outcome(NptMetropolis{temperature_K, pressure, rng_});
     return *this;
 }
 
-MC& MC::set_gcmc(AccReal temperature_K, AccReal mu, AccReal mass) {
+MC& MC::set_gcmc(AccReal temperature_K, AccReal mu, AccReal mass)
+{
     this->set_outcome(GcmcMetropolis{temperature_K, mu, mass, rng_});
     return *this;
 }
 
-BigInt MC::run(cpu::Frame& frame, BigInt budget) {
+BigInt MC::run(cpu::Frame& frame, BigInt budget)
+{
     if (budget < 0)
         throw std::invalid_argument("MC step budget must be nonnegative");
     if (this->plan().kind != PhaseKind::Sampling)
         throw std::logic_error("Build the MC driver before running it");
-    if (this->begin_run_(frame)) {
+    if (this->begin_run_(frame))
+    {
         bootstrapped_ = false;
         changed_connectivity_ = false;
         current_energy_ = 0;
@@ -58,14 +61,17 @@ BigInt MC::run(cpu::Frame& frame, BigInt budget) {
     return completed;
 }
 
-void MC::publish_schedule_(cpu::Context& context) {
+void MC::publish_schedule_(cpu::Context& context)
+{
     // Movers size their rollback storage before the first proposal.
     context.mc.proposal = &proposal_;
 }
 
-void MC::build_on(cpu::Runtime& runtime) {
+void MC::build_on(cpu::Runtime& runtime)
+{
     auto& proposal = runtime.context().mc.proposal;
-    struct Restore {
+    struct Restore
+    {
         Transaction*& slot;
         Transaction* parent;
         ~Restore() { slot = parent; }
@@ -75,20 +81,22 @@ void MC::build_on(cpu::Runtime& runtime) {
     bootstrapped_ = false;
 }
 
-int MC::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
+int MC::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+{
     if (!ctx.exec.runtime)
-        throw std::runtime_error(
-            "MC nested execution requires a parent Runtime");
+        throw std::runtime_error("MC nested execution requires a parent Runtime");
     if (budget < 0)
         throw std::invalid_argument("MC step budget must be nonnegative");
     auto& runtime = *ctx.exec.runtime;
-    struct Restore {
+    struct Restore
+    {
         cpu::Context& ctx;
         SamplingServices mc;
         LoopServices loop;
         cpu::Frame& frame;
         ResolutionWindow window;
-        ~Restore() {
+        ~Restore()
+        {
             ctx.mc = mc;
             ctx.loop = loop;
             frame.restore_resolution_window(window);
@@ -101,12 +109,12 @@ int MC::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
     return static_cast<int>(advance_(runtime, frame, budget));
 }
 
-void MC::install_defaults() {
+void MC::install_defaults()
+{
     const auto scan = this->scan_pending_infra_();
-    this->throw_if_missing_neighbor_list_(
-        scan, "MC",
-        "Add `mc.set_neighbor(cpu::md::NeighborList<>{cutoff, skin, 1, 0, "
-        "true})`.");
+    this->throw_if_missing_neighbor_list_(scan, "MC",
+                                          "Add `mc.set_neighbor(cpu::md::NeighborList<>{cutoff, skin, 1, 0, "
+                                          "true})`.");
     // A geometry patch is indexed by row. Scoring must preserve row order
     // until the trial has been committed or rolled back.
     this->for_each_pending_mut([](cpu::Component& component) {
@@ -115,37 +123,31 @@ void MC::install_defaults() {
     });
 }
 
-void MC::validate_components() const {
+void MC::validate_components() const
+{
     this->require_mover();
     const auto& bindings = this->mounted();
-    const auto generators = std::count_if(
-        bindings.begin(), bindings.end(), [](const auto& binding) {
-            return binding.phase == ATV::slot_of(Phase::propose)
-                   && dynamic_cast<const cpu::Mover*>(binding.component)
-                          != nullptr;
-        });
+    const auto generators = std::count_if(bindings.begin(), bindings.end(), [](const auto& binding) {
+        return binding.phase == ATV::slot_of(Phase::propose) &&
+               dynamic_cast<const cpu::Mover*>(binding.component) != nullptr;
+    });
     if (generators != 1)
-        throw std::runtime_error(
-            "MC requires exactly one proposer; use MoveSelector to mix movers");
-    for (const auto& binding : bindings) {
-        if (binding.phase == ATV::slot_of(Phase::energy)
-            && binding.component->frequency() > 1)
-            throw std::runtime_error(
-                "MC energy components must run at every trial: "
-                + binding.component->name());
+        throw std::runtime_error("MC requires exactly one proposer; use MoveSelector to mix movers");
+    for (const auto& binding : bindings)
+    {
+        if (binding.phase == ATV::slot_of(Phase::energy) && binding.component->frequency() > 1)
+            throw std::runtime_error("MC energy components must run at every trial: " + binding.component->name());
     }
     this->require_energy();
     if (!this->outcome_)
-        throw std::runtime_error(
-            "MC requires an equilibrium outcome policy (set_nvt, set_npt, "
-            "set_gcmc or set_outcome)");
+        throw std::runtime_error("MC requires an equilibrium outcome policy (set_nvt, set_npt, "
+                                 "set_gcmc or set_outcome)");
 }
 
-bool MC::phase_wants_forces(Phase phase) const {
-    return phase != Phase::energy;
-}
+bool MC::phase_wants_forces(Phase phase) const { return phase != Phase::energy; }
 
-BigInt MC::advance_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt budget) {
+BigInt MC::advance_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt budget)
+{
     auto& context = runtime.context();
     context.mc.proposal = &proposal_;
     context.mc.rng = &rng_;
@@ -153,7 +155,8 @@ BigInt MC::advance_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt budget) {
     current_volume_ = frame.box.volume();
 
     BigInt completed = 0;
-    while (completed < budget) {
+    while (completed < budget)
+    {
         this->mutable_outer_status().reset();
         const BigInt step = this->step_counter_;
         if (!advance_step_(runtime, frame, step))
@@ -168,7 +171,8 @@ BigInt MC::advance_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt budget) {
     return completed;
 }
 
-void MC::prepare_sampling_(cpu::Runtime& runtime, cpu::Frame& frame) {
+void MC::prepare_sampling_(cpu::Runtime& runtime, cpu::Frame& frame)
+{
     if (bootstrapped_)
         return;
     score_(runtime, -1);
@@ -177,7 +181,8 @@ void MC::prepare_sampling_(cpu::Runtime& runtime, cpu::Frame& frame) {
     bootstrapped_ = true;
 }
 
-bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step) {
+bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step)
+{
     // A complete tag index is derived entirely from the rows in the
     // transaction. Avoid allocating one hash node per atom per trial.
     // Partial or stale maps must still be snapshotted verbatim.
@@ -196,7 +201,8 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step) {
     auto metadata_before = [&] {
         if (!derived_index)
             return frame.meta;
-        struct RestoreIndex {
+        struct RestoreIndex
+        {
             TagIndex& index;
             TagIndex saved;
             ~RestoreIndex() { index.swap(saved); }
@@ -215,18 +221,21 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step) {
     };
     proposal_.begin(Transaction::Verb::None, frame);
     Outcome outcome;
-    try {
+    try
+    {
         {
             auto& context = runtime.context();
             auto& evaluate_trial = context.mc.evaluate_trial;
-            struct RestoreEvaluator {
+            struct RestoreEvaluator
+            {
                 const std::function<AccReal()>*& evaluate;
                 const std::function<AccReal()>* saved;
                 ~RestoreEvaluator() { evaluate = saved; }
             } restore{evaluate_trial, evaluate_trial};
             const std::function<AccReal()> score_candidate = [&] {
                 auto& flag = context.exec.trial_evaluation;
-                struct RestoreFlag {
+                struct RestoreFlag
+                {
                     bool& flag;
                     bool saved;
                     ~RestoreFlag() { flag = saved; }
@@ -240,16 +249,21 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step) {
         }
         score_(runtime, step);
         outcome = this->decide_outcome_(frame, step, runtime.context());
-    } catch (...) {
+    }
+    catch (...)
+    {
         rollback();
         throw;
     }
     const auto verb = static_cast<std::size_t>(proposal_.verb);
-    if (outcome == Outcome::Rollback) {
+    if (outcome == Outcome::Rollback)
+    {
         rollback();
         // Evaluators can publish outputs outside the geometry patch.
         score_(runtime, step);
-    } else {
+    }
+    else
+    {
         current_energy_ = frame.meta.get(kEnergy);
         changed_connectivity_ |= proposal_.connectivity_changed;
         ++accepts_[verb];
@@ -258,9 +272,11 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step) {
     return true;
 }
 
-void MC::score_(cpu::Runtime& runtime, BigInt step) {
+void MC::score_(cpu::Runtime& runtime, BigInt step)
+{
     auto& exec = runtime.context().exec;
-    struct Restore {
+    struct Restore
+    {
         bool& flag;
         bool saved;
         ~Restore() { flag = saved; }
@@ -269,34 +285,40 @@ void MC::score_(cpu::Runtime& runtime, BigInt step) {
     runtime.step_stage(ATV::slot_of(Phase::energy), step);
 }
 
-long long MC::attempts() const {
+long long MC::attempts() const
+{
     require_trial_statistics_();
     return std::accumulate(attempts_.begin(), attempts_.end(), 0LL);
 }
 
 AccReal MC::current_energy() const { return current_energy_; }
 
-long long MC::accepts() const {
+long long MC::accepts() const
+{
     require_trial_statistics_();
     return std::accumulate(accepts_.begin(), accepts_.end(), 0LL);
 }
 
-long long MC::attempts(Transaction::Verb verb) const {
+long long MC::attempts(Transaction::Verb verb) const
+{
     require_trial_statistics_();
     return attempts_[static_cast<std::size_t>(verb)];
 }
 
-long long MC::accepts(Transaction::Verb verb) const {
+long long MC::accepts(Transaction::Verb verb) const
+{
     require_trial_statistics_();
     return accepts_[static_cast<std::size_t>(verb)];
 }
 
-double MC::acceptance_ratio() const {
+double MC::acceptance_ratio() const
+{
     const auto total = attempts();
     return total > 0 ? static_cast<double>(accepts()) / total : 0.0;
 }
 
-double MC::acceptance_ratio(Transaction::Verb verb) const {
+double MC::acceptance_ratio(Transaction::Verb verb) const
+{
     const auto total = attempts(verb);
     return total > 0 ? static_cast<double>(accepts(verb)) / total : 0.0;
 }

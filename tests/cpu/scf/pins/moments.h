@@ -5,26 +5,27 @@
 #include <string>
 #include <vector>
 
-namespace moment_reference {
+namespace moment_reference
+{
 
-struct Block {
+struct Block
+{
     int a, b, na, nb;
     std::vector<double> cart, sph;
     void read(atv_test::Reference& in) { in(a, b, na, nb, cart, sph); }
 };
-struct Case {
+struct Case
+{
     std::string name;
     int nao, charge, spin;
     std::vector<int> z;
     std::vector<double> xyz, density, mu, q;
     std::vector<Block> blocks;
-    void read(atv_test::Reference& in) {
-        in(name, nao, charge, spin, z, xyz, density, mu, q, blocks);
-    }
+    void read(atv_test::Reference& in) { in(name, nao, charge, spin, z, xyz, density, mu, q, blocks); }
 };
-inline const std::vector<Case>& cases() {
-    static const auto all =
-        atv_test::Reference::load<std::vector<Case>>("moments");
+inline const std::vector<Case>& cases()
+{
+    static const auto all = atv_test::Reference::load<std::vector<Case>>("moments");
     return all;
 }
 

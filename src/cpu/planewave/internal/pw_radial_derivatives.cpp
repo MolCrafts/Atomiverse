@@ -4,16 +4,20 @@
 #include <stdexcept>
 #include <vector>
 
-namespace ATV::cpu::pw::internal {
-namespace {
+namespace ATV::cpu::pw::internal
+{
+namespace
+{
 constexpr AccReal pi = AccReal(3.141592653589793238462643383279502884);
-void require_nonnegative_finite(AccReal value) {
+void require_nonnegative_finite(AccReal value)
+{
     if (!(value >= 0) || !std::isfinite(value))
         throw std::invalid_argument("NC reciprocal jet: invalid momentum");
 }
 } // namespace
 
-RegularizedBesselJet regularized_bessel_jet(int l, AccReal x) {
+RegularizedBesselJet regularized_bessel_jet(int l, AccReal x)
+{
     if (l < 0 || l > kMaxProjectorAngular)
         throw std::invalid_argument("NC reciprocal jet: scalar l<=3 only");
     require_nonnegative_finite(x);
@@ -21,32 +25,29 @@ RegularizedBesselJet regularized_bessel_jet(int l, AccReal x) {
     // successive-term ratio is <=1/[2(k+1)(2l+2k+3)] and decreases.
     // Accumulate value and k'_l(x)/x directly, without subtracting two
     // almost equal values or dividing a vanishing f_l by q^l.
-    if (x <= AccReal(1)) {
+    if (x <= AccReal(1))
+    {
         // b_l(0) = 1/(2l+1)!!.
-        constexpr AccReal leading_by_l[] = {
-            1, AccReal(1.0 / 3), AccReal(1.0 / 15), AccReal(1.0 / 105)};
+        constexpr AccReal leading_by_l[] = {1, AccReal(1.0 / 3), AccReal(1.0 / 15), AccReal(1.0 / 105)};
         const AccReal leading = leading_by_l[l];
         AccReal value = leading;
         AccReal derivative_term = -leading / AccReal(2 * l + 3);
         AccReal derivative = derivative_term;
         AccReal term = leading;
         const AccReal x2 = x * x;
-        for (int k = 1; k <= 32; ++k) {
+        for (int k = 1; k <= 32; ++k)
+        {
             term *= -x2 / (AccReal(2 * k) * AccReal(2 * l + 2 * k + 1));
             value += term;
-            if (k > 1) {
-                derivative_term *=
-                    -x2 / (AccReal(2 * (k - 1)) * AccReal(2 * l + 2 * k + 1));
+            if (k > 1)
+            {
+                derivative_term *= -x2 / (AccReal(2 * (k - 1)) * AccReal(2 * l + 2 * k + 1));
                 derivative += derivative_term;
             }
             // Bound both tails using their next ratios; at x<=1 and k>=2
             // a geometric factor <=2 bounds every remaining term.
-            if (k >= 2
-                && 2 * std::abs(term) <= std::numeric_limits<AccReal>::epsilon()
-                                             * std::abs(value)
-                && 2 * std::abs(derivative_term)
-                       <= std::numeric_limits<AccReal>::epsilon()
-                              * std::abs(derivative))
+            if (k >= 2 && 2 * std::abs(term) <= std::numeric_limits<AccReal>::epsilon() * std::abs(value) &&
+                2 * std::abs(derivative_term) <= std::numeric_limits<AccReal>::epsilon() * std::abs(derivative))
                 break;
         }
         return {value, derivative};
@@ -65,24 +66,29 @@ RegularizedBesselJet regularized_bessel_jet(int l, AccReal x) {
     return {j3 / (x * x * x), -j4 / (x * x * x * x)};
 }
 
-namespace {
-void require_local(const NcPotentialData& data) {
+namespace
+{
+void require_local(const NcPotentialData& data)
+{
     data.validate_radial_mesh();
     if (data.v_loc.size() != data.r.size())
         throw std::invalid_argument("NC reciprocal jet: local mesh mismatch");
 }
 
-void require_volume(AccReal omega) {
+void require_volume(AccReal omega)
+{
     if (!(omega > 0) || !std::isfinite(omega))
         throw std::invalid_argument("NC reciprocal jet: invalid volume");
 }
 
 // Finite G = 0 part: r [r V(r) + Z] without the erf screen (the αZ term), over
 // the radial prefix (kRadialCutoffRadius) like every local integral.
-LocalFourierJet local_zero(const NcPotentialData& data, AccReal omega) {
+LocalFourierJet local_zero(const NcPotentialData& data, AccReal omega)
+{
     std::vector<AccReal> value(data.cutoff_points());
     const AccReal z = static_cast<AccReal>(data.z_val);
-    for (std::size_t ir = 0; ir < value.size(); ++ir) {
+    for (std::size_t ir = 0; ir < value.size(); ++ir)
+    {
         const AccReal r = data.r[ir];
         value[ir] = r * (r * data.v_loc[ir] + z);
     }
@@ -90,45 +96,41 @@ LocalFourierJet local_zero(const NcPotentialData& data, AccReal omega) {
 }
 
 // Short-range jet plus the analytic erf-Coulomb part, g > 0.
-LocalFourierJet local_from_short_range(LocalFourierJet sr, AccReal z, AccReal g,
-                                       AccReal omega, bool slope) {
+LocalFourierJet local_from_short_range(LocalFourierJet sr, AccReal z, AccReal g, AccReal omega, bool slope)
+{
     const AccReal pref = 4 * pi / omega;
     const AccReal g2 = g * g;
     const AccReal screen = z * std::exp(-g2 / 4);
-    return {
-        pref * (sr.value - screen / g2),
-        !slope ? AccReal(0)
-               : pref * (sr.slope + screen * (AccReal(.5) / g + 2 / (g2 * g)))};
+    return {pref * (sr.value - screen / g2),
+            !slope ? AccReal(0) : pref * (sr.slope + screen * (AccReal(.5) / g + 2 / (g2 * g)))};
 }
 
 template <bool NeedDerivative>
-LocalFourierJet local_fourier_transform(const NcPotentialData& data, AccReal g,
-                                        AccReal omega) {
+LocalFourierJet local_fourier_transform(const NcPotentialData& data, AccReal g, AccReal omega)
+{
     require_nonnegative_finite(g);
     require_volume(omega);
     require_local(data);
     if (g * g < AccReal(1e-16)) // same branch as current operator
         return local_zero(data, omega);
-    return local_from_short_range(
-        nc_vloc_short_range_jet(data, g, NeedDerivative),
-        static_cast<AccReal>(data.z_val), g, omega, NeedDerivative);
+    return local_from_short_range(nc_vloc_short_range_jet(data, g, NeedDerivative), static_cast<AccReal>(data.z_val), g,
+                                  omega, NeedDerivative);
 }
 
 template <bool NeedDerivative>
-ProjectorRadialJet projector_radial_transform(const NcPotentialData& data,
-                                              std::size_t projector,
-                                              AccReal q) {
+ProjectorRadialJet projector_radial_transform(const NcPotentialData& data, std::size_t projector, AccReal q)
+{
     require_nonnegative_finite(q);
     data.validate_radial_mesh();
     if (projector >= data.kb.size())
         throw std::invalid_argument("NC reciprocal jet: invalid projector");
     const auto& p = data.kb[projector];
-    if (p.l < 0 || p.l > kMaxProjectorAngular || p.radial_points < 3
-        || p.radial_points > p.beta.size() || p.beta.size() > data.r.size())
+    if (p.l < 0 || p.l > kMaxProjectorAngular || p.radial_points < 3 || p.radial_points > p.beta.size() ||
+        p.beta.size() > data.r.size())
         throw std::invalid_argument("NC reciprocal jet: invalid radial prefix");
-    std::vector<AccReal> value(p.radial_points),
-        derivative(NeedDerivative ? p.radial_points : 0);
-    for (std::size_t ir = 0; ir < p.radial_points; ++ir) {
+    std::vector<AccReal> value(p.radial_points), derivative(NeedDerivative ? p.radial_points : 0);
+    for (std::size_t ir = 0; ir < p.radial_points; ++ir)
+    {
         const AccReal r = data.r[ir];
         const auto bessel = regularized_bessel_jet(p.l, q * r);
         const AccReal weight = std::pow(r, p.l + 1) * p.beta[ir];
@@ -143,14 +145,15 @@ ProjectorRadialJet projector_radial_transform(const NcPotentialData& data,
 }
 } // namespace
 
-LocalFourierJet nc_vloc_short_range_jet(const NcPotentialData& data, AccReal g,
-                                        bool slope) {
+LocalFourierJet nc_vloc_short_range_jet(const NcPotentialData& data, AccReal g, bool slope)
+{
     require_nonnegative_finite(g);
     require_local(data);
     const std::size_t points = data.cutoff_points(); // radial prefix
     std::vector<AccReal> value(points), derivative(slope ? points : 0);
     const AccReal z = static_cast<AccReal>(data.z_val);
-    for (std::size_t ir = 0; ir < points; ++ir) {
+    for (std::size_t ir = 0; ir < points; ++ir)
+    {
         const AccReal r = data.r[ir];
         const AccReal x = g * r;
         const AccReal a = r * (r * data.v_loc[ir] + z * std::erf(r));
@@ -158,48 +161,42 @@ LocalFourierJet nc_vloc_short_range_jet(const NcPotentialData& data, AccReal g,
         if (slope)
             derivative[ir] = -r * a * x * regularized_bessel_jet(1, x).value;
     }
-    return {data.integrate_radial(value),
-            slope ? data.integrate_radial(derivative) : AccReal(0)};
+    return {data.integrate_radial(value), slope ? data.integrate_radial(derivative) : AccReal(0)};
 }
 
-LocalFourierTable::LocalFourierTable(const NcPotentialData& data, AccReal omega,
-                                     bool slopes)
-    : data_(&data), omega_(omega),
-      zero_((require_volume(omega), require_local(data),
-             local_zero(data, omega))),
-      slopes_(slopes), short_range_([this, slopes](AccReal g) {
-          return nc_vloc_short_range_jet(*data_, g, slopes);
-      }) {}
+LocalFourierTable::LocalFourierTable(const NcPotentialData& data, AccReal omega, bool slopes)
+    : data_(&data), omega_(omega), zero_((require_volume(omega), require_local(data), local_zero(data, omega))),
+      slopes_(slopes), short_range_([this, slopes](AccReal g) { return nc_vloc_short_range_jet(*data_, g, slopes); })
+{
+}
 
-LocalFourierJet LocalFourierTable::operator()(AccReal g) {
+LocalFourierJet LocalFourierTable::operator()(AccReal g)
+{
     require_nonnegative_finite(g);
     if (g * g < AccReal(1e-16))
         return zero_;
-    return local_from_short_range(short_range_(g),
-                                  static_cast<AccReal>(data_->z_val), g, omega_,
-                                  slopes_);
+    return local_from_short_range(short_range_(g), static_cast<AccReal>(data_->z_val), g, omega_, slopes_);
 }
 
-LocalFourierJet nc_vloc_fourier_jet(const NcPotentialData& data, AccReal g,
-                                    AccReal omega) {
+LocalFourierJet nc_vloc_fourier_jet(const NcPotentialData& data, AccReal g, AccReal omega)
+{
     return local_fourier_transform<true>(data, g, omega);
 }
-AccReal nc_vloc_fourier_value(const NcPotentialData& data, AccReal g,
-                              AccReal omega) {
+AccReal nc_vloc_fourier_value(const NcPotentialData& data, AccReal g, AccReal omega)
+{
     return local_fourier_transform<false>(data, g, omega).value;
 }
-ProjectorRadialJet nc_projector_radial_jet(const NcPotentialData& data,
-                                           std::size_t projector, AccReal q) {
+ProjectorRadialJet nc_projector_radial_jet(const NcPotentialData& data, std::size_t projector, AccReal q)
+{
     return projector_radial_transform<true>(data, projector, q);
 }
-AccReal nc_projector_reduced_value(const NcPotentialData& data,
-                                   std::size_t projector, AccReal q) {
+AccReal nc_projector_reduced_value(const NcPotentialData& data, std::size_t projector, AccReal q)
+{
     return projector_radial_transform<false>(data, projector, q).value;
 }
 
-ProjectorCartesianJet nc_projector_cartesian_jet(const NcPotentialData& data,
-                                                 std::size_t projector,
-                                                 const Vec3& q) {
+ProjectorCartesianJet nc_projector_cartesian_jet(const NcPotentialData& data, std::size_t projector, const Vec3& q)
+{
     for (int k = 0; k < 3; ++k)
         if (!std::isfinite(q[k]))
             throw std::invalid_argument("NC reciprocal jet: nonfinite q");
@@ -208,26 +205,25 @@ ProjectorCartesianJet nc_projector_cartesian_jet(const NcPotentialData& data,
     return radial.cartesian(data.kb[projector].l, q);
 }
 
-ProjectorCartesianJet
-ProjectorRadialJet::cartesian(int angular, const Vec3& momentum) const {
+ProjectorCartesianJet ProjectorRadialJet::cartesian(int angular, const Vec3& momentum) const
+{
     if (angular < 0 || angular > kMaxProjectorAngular)
-        throw std::invalid_argument(
-            "NC reciprocal jet: invalid angular momentum");
+        throw std::invalid_argument("NC reciprocal jet: invalid angular momentum");
     ProjectorCartesianJet out{2 * angular + 1};
     std::array<AccReal, kMaxProjectorComponents> h{};
     std::array<std::array<AccReal, 3>, kMaxProjectorComponents> dh{};
-    for (int m = 0; m < out.components; ++m) {
-        const auto harmonic = real_solid_harmonic(angular, m, momentum[0],
-                                                  momentum[1], momentum[2]);
+    for (int m = 0; m < out.components; ++m)
+    {
+        const auto harmonic = real_solid_harmonic(angular, m, momentum[0], momentum[1], momentum[2]);
         h[m] = harmonic.value;
         for (int k = 0; k < 3; ++k)
             dh[m][k] = harmonic.gradient[k];
     }
-    for (int m = 0; m < out.components; ++m) {
+    for (int m = 0; m < out.components; ++m)
+    {
         out.value[m] = value * h[m];
         for (int k = 0; k < 3; ++k)
-            out.gradient[m][k] =
-                value * dh[m][k] + slope_over_q * momentum[k] * h[m];
+            out.gradient[m][k] = value * dh[m][k] + slope_over_q * momentum[k] * h[m];
     }
     return out;
 }

@@ -4,7 +4,8 @@
 #include <thrust/execution_policy.h>
 #include <thrust/system/hip/execution_policy.h>
 
-namespace thrust {
+namespace thrust
+{
 namespace cuda = hip;
 }
 #else

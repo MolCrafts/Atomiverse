@@ -23,13 +23,15 @@
 
 #include "atomiverse/core/unit_system.h"
 
-namespace ATV::longrange {
+namespace ATV::longrange
+{
 
 /// Largest order of the accuracy estimate (`acons` rows 1 … 7).
 inline constexpr int kPppmAccuracyMaxOrder = 7;
 
 /// @brief One `kspace_style pppm <accuracy>` setup.
-struct PppmAccuracyRequest {
+struct PppmAccuracyRequest
+{
     /// Relative RMS force accuracy (dimensionless, in (0, 1]). The absolute
     /// target is this times `unit_system.two_charge_force()`.
     double accuracy = 0.0;
@@ -53,7 +55,8 @@ struct PppmAccuracyRequest {
 };
 
 /// @brief The chosen α and mesh with the final error estimate.
-struct PppmAccuracyResult {
+struct PppmAccuracyResult
+{
     double alpha = 0.0;      ///< G vector α [1/Å] (`g_ewald`).
     int mesh[3] = {0, 0, 0}; ///< Grid points per axis (`n{x,y,z}_pppm`).
     int order = 0;           ///< Stencil order (count).
@@ -75,8 +78,7 @@ struct PppmAccuracyResult {
 /// @param alpha  α [1/length].
 /// @param order  Stencil order, in [1, 7].
 /// @return RMS force error contribution in the request's force unit.
-double pppm_estimate_ik_error(double h, double prd, long long natoms, double q2,
-                              double alpha, int order);
+double pppm_estimate_ik_error(double h, double prd, long long natoms, double q2, double alpha, int order);
 
 /// @brief Accuracy to parameters for ik PPPM: α, mesh and the final estimate.
 /// @throws std::invalid_argument on a non-positive accuracy, cutoff, natoms

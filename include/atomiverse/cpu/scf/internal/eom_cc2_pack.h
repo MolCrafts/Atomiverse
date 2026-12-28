@@ -5,9 +5,12 @@
 #include "atomiverse/cpu/scf/eom_cc2.h"
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Closed-shell EOM-CC2 singlet excitation energies.
 ///

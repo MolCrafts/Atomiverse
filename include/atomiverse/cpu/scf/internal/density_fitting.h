@@ -45,12 +45,17 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
-class DensityFitting {
+class DensityFitting
+{
   public:
     /// @brief Build the full RI workspace: (μν|P), V_PQ, Cholesky
     ///        whitening factor, and the contracted B tensor.
@@ -65,9 +70,8 @@ class DensityFitting {
     ///        (dimensionless): the Cholesky of V throws when
     ///        min(diag L)² < lindep_threshold · max(diag L)² (pivot² is
     ///        the metric-eigenvalue scale).
-    DensityFitting(const std::vector<native::Shell>& orbital_shells,
-                   const std::vector<native::Atom>& atoms, AuxBasis aux,
-                   double lindep_threshold = 1e-10);
+    DensityFitting(const std::vector<native::Shell>& orbital_shells, const std::vector<native::Atom>& atoms,
+                   AuxBasis aux, double lindep_threshold = 1e-10);
 
     /// @brief Cartesian engine AO dimension of the orbital index.
     /// @return n_ao (dimensionless count).
@@ -131,7 +135,8 @@ class DensityFitting {
     RealMatrix k_signed_(const RealMatrix& C, int n_pos) const;
 
     // Half-open ν support of each μ tile across all auxiliary slices.
-    struct Support {
+    struct Support
+    {
         int begin, end;
     };
     static constexpr int kTile = 32;

@@ -37,8 +37,10 @@
 #include "atomiverse/cpu/longrange/ewald_sum.h"
 #include "atomiverse/cpu/longrange/kspace.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Reciprocal-space Ewald summation for periodic electrostatics.
 ///
@@ -48,7 +50,8 @@ namespace cpu {
 /// current positions. Together with `CoulLong`'s real-space part the total
 /// Laplacian is \(-4\pi k_e\sum q^2/V\) for a neutral cell. Single
 /// process, 3D only (slab refused).
-class KSpaceEwald : public cpu::KSpace, public cpu::CurvatureSource {
+class KSpaceEwald : public cpu::KSpace, public cpu::CurvatureSource
+{
   public:
     /// @param alpha    Ewald splitting parameter α [1/Å]. Must match the
     ///                 real-space `CoulLong` α.
@@ -67,17 +70,17 @@ class KSpaceEwald : public cpu::KSpace, public cpu::CurvatureSource {
     double slab_factor = 0.0;
 
     std::string name() const override { return "ewald"; }
-    LongRangeContract long_range_contract() const override {
-        return {LongRangeRole::ReciprocalSpace, sum_.alpha(), AccReal(0),
-                sum_.accuracy()};
+    LongRangeContract long_range_contract() const override
+    {
+        return {LongRangeRole::ReciprocalSpace, sum_.alpha(), AccReal(0), sum_.accuracy()};
     }
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::force, 100)};
     }
 
     CurvatureSource* as_curvature_source() override { return this; }
-    void add_curvature(const LaunchContext& ctx,
-                       const CurvatureRows& rows) override;
+    void add_curvature(const LaunchContext& ctx, const CurvatureRows& rows) override;
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;

@@ -25,11 +25,15 @@
 #include <omp.h>
 #endif
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
-namespace {
+namespace
+{
 
 // Rows the binning pass gives a thread: a row is a few divisions, so a small
 // cell and its halo bin on the calling thread.
@@ -40,15 +44,18 @@ constexpr int kBinRowsPerThread = 8192;
 // ── CellList ─────────────────────────────────────────────────────
 
 CellList::CellList(double cutoff, double skin)
-    : cutoff_(cutoff), skin_(skin < 0 ? units::UnitSystem::lj().skin : skin),
-      cutoff_skin_(cutoff + skin_) {}
+    : cutoff_(cutoff), skin_(skin < 0 ? units::UnitSystem::lj().skin : skin), cutoff_skin_(cutoff + skin_)
+{
+}
 
-void CellList::set_skin(double skin) {
+void CellList::set_skin(double skin)
+{
     skin_ = skin;
     cutoff_skin_ = cutoff_ + skin;
 }
 
-void CellList::init(const cpu::Frame& frame, double cutoff_skin) {
+void CellList::init(const cpu::Frame& frame, double cutoff_skin)
+{
     cutoff_skin_ = cutoff_skin;
     // Whole-cell Cartesian window; caller supplies explicit image rows.
     dd_ = nullptr;
@@ -62,8 +69,9 @@ void CellList::init(const cpu::Frame& frame, double cutoff_skin) {
     binned_atoms_ = xt::zeros<int>({capacity_});
 }
 
-void CellList::init_extended(const cpu::Frame& frame, double cutoff_skin,
-                             const mpi::DomainDecomposition* dd, int capacity) {
+void CellList::init_extended(const cpu::Frame& frame, double cutoff_skin, const mpi::DomainDecomposition* dd,
+                             int capacity)
+{
     cutoff_skin_ = cutoff_skin;
     // Multi-rank: every decomposed axis bins only this rank's subdomain
     // plus a max(cutoff_skin, dd->ghost_shell_width) halo margin (extent +
@@ -79,7 +87,8 @@ void CellList::init_extended(const cpu::Frame& frame, double cutoff_skin,
     binned_atoms_ = xt::zeros<int>({capacity_});
 }
 
-double CellList::halo_pad_() const noexcept {
+double CellList::halo_pad_() const noexcept
+{
     // The two reaches answer different questions: cutoff_skin_ is how far a
     // PAIR may be found, dd_->ghost_shell_width is how far a GHOST may
     // actually be placed (CommBrick's max(pair cutoff, bonded extension),
@@ -89,18 +98,18 @@ double CellList::halo_pad_() const noexcept {
     // window — where bin_atoms's clamp folds them into the edge cell
     // silently. Take the deeper one. Zero (no halo built yet, or
     // single-rank) leaves today's cutoff_skin margin untouched.
-    return dd_ != nullptr ? std::max(cutoff_skin_, dd_->ghost_shell_width)
-                          : cutoff_skin_;
+    return dd_ != nullptr ? std::max(cutoff_skin_, dd_->ghost_shell_width) : cutoff_skin_;
 }
 
-void CellList::compute_grid(const cpu::Frame& frame) {
+void CellList::compute_grid(const cpu::Frame& frame)
+{
     triclinic_ = !frame.box.is_orthorhombic();
-    const auto bounds =
-        frame.box.cartesian_bounds(Vec3{0, 0, 0}, Vec3{1, 1, 1});
+    const auto bounds = frame.box.cartesian_bounds(Vec3{0, 0, 0}, Vec3{1, 1, 1});
     Vec3 local_lo, local_hi;
     {
         Vec3 lo, hi;
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             const double reach = halo_pad_() / frame.box.face_height(d);
             lo[d] = (dd_ ? dd_->sublo[d] : 0.0) - reach;
             hi[d] = (dd_ ? dd_->subhi[d] : 1.0) + reach;
@@ -109,7 +118,8 @@ void CellList::compute_grid(const cpu::Frame& frame) {
         local_lo = local.first;
         local_hi = local.second;
     }
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         bbox_lo_[d] = bounds.first[d];
         bbox_extent_[d] = bounds.second[d] - bounds.first[d];
     }
@@ -140,15 +150,15 @@ void CellList::compute_grid(const cpu::Frame& frame) {
     int nc[3];
     double cs[3];
     const double pad = halo_pad_();
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         const double L = bbox_extent_[d];
         // Bins are HALF the neighbor reach (binsize = 0.5 * cutoff+skin),
         // searched with a multi-cell distance-pruned stencil. Half-reach bins
         // cut the candidate volume per atom by ~1.8x against one-reach bins —
         // the stencil covers the reach exactly instead of rounding it up to
         // whole fat cells.
-        const int nc_global = std::max(
-            int(1), static_cast<int>(std::floor(L / (0.5 * cutoff_skin_))));
+        const int nc_global = std::max(int(1), static_cast<int>(std::floor(L / (0.5 * cutoff_skin_))));
         global_bins_[d] = nc_global;
         const double cs_d = L / nc_global;
         const double lo = local_lo[d] - bbox_lo_[d];
@@ -176,15 +186,17 @@ void CellList::compute_grid(const cpu::Frame& frame) {
     cell_offset_ = xt::zeros<int>({total_cells_});
 }
 
-bool CellList::grid_stale(const cpu::Frame& frame) const {
+bool CellList::grid_stale(const cpu::Frame& frame) const
+{
     for (int row = 0; row < 3; ++row)
         for (int col = 0; col < 3; ++col)
             if (frame.box.cell()(row, col) != box_at_last_build_(row, col))
                 return true;
-    if (dd_ != nullptr) {
-        for (int d = 0; d < 3; ++d) {
-            if (dd_->sublo[d] != sublo_at_grid_[d]
-                || dd_->subhi[d] != subhi_at_grid_[d])
+    if (dd_ != nullptr)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            if (dd_->sublo[d] != sublo_at_grid_[d] || dd_->subhi[d] != subhi_at_grid_[d])
                 return true;
             // A halo that deepened its ghost shell since the grid was
             // derived (box shrank into more hops, bonded extension grew)
@@ -198,12 +210,15 @@ bool CellList::grid_stale(const cpu::Frame& frame) const {
     return false;
 }
 
-double CellList::lattice_drift(const cpu::Frame& frame) const {
+double CellList::lattice_drift(const cpu::Frame& frame) const
+{
     const Mat3& now = frame.box.cell();
     double drift = 0.0;
-    for (int col = 0; col < 3; ++col) {
+    for (int col = 0; col < 3; ++col)
+    {
         double acc = 0.0;
-        for (int row = 0; row < 3; ++row) {
+        for (int row = 0; row < 3; ++row)
+        {
             const double d = now(row, col) - box_at_last_build_(row, col);
             acc += d * d;
         }
@@ -212,7 +227,8 @@ double CellList::lattice_drift(const cpu::Frame& frame) const {
     return drift;
 }
 
-bool CellList::geometry_forces_rebuild(const cpu::Frame& frame) const {
+bool CellList::geometry_forces_rebuild(const cpu::Frame& frame) const
+{
     // A pair just outside cutoff+skin enters the force cutoff only when a
     // lattice vector moves by more than the skin. Berendsen steps are far
     // smaller than that; the owner displacement check covers the affine
@@ -223,26 +239,24 @@ bool CellList::geometry_forces_rebuild(const cpu::Frame& frame) const {
         return false;
     if (halo_pad_() != halo_pad_at_grid_)
         return true;
-    for (int d = 0; d < 3; ++d) {
-        if (dd_->sublo[d] != sublo_at_grid_[d]
-            || dd_->subhi[d] != subhi_at_grid_[d])
+    for (int d = 0; d < 3; ++d)
+    {
+        if (dd_->sublo[d] != sublo_at_grid_[d] || dd_->subhi[d] != subhi_at_grid_[d])
             return true;
     }
     return false;
 }
 
-void CellList::build_stencil() {
+void CellList::build_stencil()
+{
     half_stencil_.clear();
     full_stencil_.clear();
 
     // Per-axis reach in cells. With half-reach bins this is 2; odd aspect
     // ratios or the nc==1 floor can make it 1 or 3.
-    const int rx =
-        std::max(1, static_cast<int>(std::ceil(cutoff_skin_ / csx_ - 1e-12)));
-    const int ry =
-        std::max(1, static_cast<int>(std::ceil(cutoff_skin_ / csy_ - 1e-12)));
-    const int rz =
-        std::max(1, static_cast<int>(std::ceil(cutoff_skin_ / csz_ - 1e-12)));
+    const int rx = std::max(1, static_cast<int>(std::ceil(cutoff_skin_ / csx_ - 1e-12)));
+    const int ry = std::max(1, static_cast<int>(std::ceil(cutoff_skin_ / csy_ - 1e-12)));
+    const int rz = std::max(1, static_cast<int>(std::ceil(cutoff_skin_ / csz_ - 1e-12)));
     stencil_reach_[0] = rx;
     stencil_reach_[1] = ry;
     stencil_reach_[2] = rz;
@@ -252,18 +266,18 @@ void CellList::build_stencil() {
     // cell: cells farther apart than the reach can never hold a pair and are
     // pruned outright.
     auto min_dist_sq = [&](int di, int dj, int dk) {
-        const double ddx =
-            di > 0 ? (di - 1) * csx_ : (di < 0 ? (di + 1) * csx_ : 0.0);
-        const double ddy =
-            dj > 0 ? (dj - 1) * csy_ : (dj < 0 ? (dj + 1) * csy_ : 0.0);
-        const double ddz =
-            dk > 0 ? (dk - 1) * csz_ : (dk < 0 ? (dk + 1) * csz_ : 0.0);
+        const double ddx = di > 0 ? (di - 1) * csx_ : (di < 0 ? (di + 1) * csx_ : 0.0);
+        const double ddy = dj > 0 ? (dj - 1) * csy_ : (dj < 0 ? (dj + 1) * csy_ : 0.0);
+        const double ddz = dk > 0 ? (dk - 1) * csz_ : (dk < 0 ? (dk + 1) * csz_ : 0.0);
         return ddx * ddx + ddy * ddy + ddz * ddz;
     };
 
-    for (int di = -rx; di <= rx; ++di) {
-        for (int dj = -ry; dj <= ry; ++dj) {
-            for (int dk = -rz; dk <= rz; ++dk) {
+    for (int di = -rx; di <= rx; ++di)
+    {
+        for (int dj = -ry; dj <= ry; ++dj)
+        {
+            for (int dk = -rz; dk <= rz; ++dk)
+            {
                 if (min_dist_sq(di, dj, dk) > rc_sq)
                     continue;
                 const int flat = (di * ncy_ + dj) * ncz_ + dk;
@@ -276,8 +290,7 @@ void CellList::build_stencil() {
                 // the j>i filter, forward cells unconditionally, and the
                 // backward image of a forward offset is never scanned.
                 const bool home = (di == 0 && dj == 0 && dk == 0);
-                const bool forward = (di > 0) || (di == 0 && dj > 0)
-                                     || (di == 0 && dj == 0 && dk > 0);
+                const bool forward = (di > 0) || (di == 0 && dj > 0) || (di == 0 && dj == 0 && dk > 0);
                 if (home || forward)
                     half_stencil_.push_back({di, dj, dk, flat});
             }
@@ -286,10 +299,12 @@ void CellList::build_stencil() {
     // Consecutive z bins occupy one span in binned_atoms_. Keep individual
     // offsets for clipped rows and list_team. The half stencil starts with
     // the home bin, which must retain its own ownership test.
-    for (auto* offsets : {&half_stencil_, &full_stencil_}) {
+    for (auto* offsets : {&half_stencil_, &full_stencil_})
+    {
         auto& bins = *offsets;
         const std::size_t first = offsets == &half_stencil_ ? 1 : 0;
-        for (std::size_t i = bins.size(); i > first + 1; --i) {
+        for (std::size_t i = bins.size(); i > first + 1; --i)
+        {
             auto& a = bins[i - 2];
             const auto& b = bins[i - 1];
             if (a.di == b.di && a.dj == b.dj && a.dk + 1 == b.dk)
@@ -298,14 +313,16 @@ void CellList::build_stencil() {
     }
 }
 
-void CellList::bin_atoms(const cpu::Frame& frame, int n_active) {
+void CellList::bin_atoms(const cpu::Frame& frame, int n_active)
+{
     int n = (n_active < 0) ? frame.n_total() : n_active;
     // Grow the per-atom arrays if the active count (n_local + n_ghost) exceeds
     // the capacity captured at init. Previously every rank held nlocal ==
     // global N so the init-time capacity always dominated; with right-sized
     // per-rank storage the ghost count can push `n` past it (and the frame
     // capacity can grow on a thin-subdomain halo overflow), so size on demand.
-    if (n > capacity_) {
+    if (n > capacity_)
+    {
         capacity_ = n;
         atom_cell_ = xt::zeros<int>({capacity_});
         binned_atoms_ = xt::zeros<int>({capacity_});
@@ -325,8 +342,7 @@ void CellList::bin_atoms(const cpu::Frame& frame, int n_active) {
     // Distinguish the canonical box from its images. A coordinate strictly
     // below L must stay in the last box bin even when division rounds to nbin;
     // x == L starts the upper image.
-    const auto global_bin = [](double x, double length, double size,
-                               int count) {
+    const auto global_bin = [](double x, double length, double size, int count) {
         if (x >= length)
             return static_cast<int>((x - length) / size) + count;
         if (x >= 0)
@@ -337,17 +353,15 @@ void CellList::bin_atoms(const cpu::Frame& frame, int n_active) {
     // Assign explicit Cartesian owner and image rows to their physical cells.
     const int team = device::team_for(n, kBinRowsPerThread);
 #pragma omp parallel for schedule(static) num_threads(team) if (team > 1)
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         double xi = sp_x[i];
         double yi = sp_y[i];
         double zi = sp_z[i];
 
-        int cx = global_bin(xi - bbox_lo_[0], lx, csx_, global_bins_[0])
-                 - bin_lo_[0];
-        int cy = global_bin(yi - bbox_lo_[1], ly, csy_, global_bins_[1])
-                 - bin_lo_[1];
-        int cz = global_bin(zi - bbox_lo_[2], lz, csz_, global_bins_[2])
-                 - bin_lo_[2];
+        int cx = global_bin(xi - bbox_lo_[0], lx, csx_, global_bins_[0]) - bin_lo_[0];
+        int cy = global_bin(yi - bbox_lo_[1], ly, csy_, global_bins_[1]) - bin_lo_[1];
+        int cz = global_bin(zi - bbox_lo_[2], lz, csz_, global_bins_[2]) - bin_lo_[2];
         cx = std::max(0, std::min(cx, ncx_ - 1));
         cy = std::max(0, std::min(cy, ncy_ - 1));
         cz = std::max(0, std::min(cz, ncz_ - 1));
@@ -374,14 +388,16 @@ void CellList::bin_atoms(const cpu::Frame& frame, int n_active) {
         bin_write_ptr_.resize(static_cast<std::size_t>(total_cells_));
     for (int c = 0; c < total_cells_; ++c)
         bin_write_ptr_[c] = cell_offset_[c];
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         int c = atom_cell_[i];
         binned_atoms_[bin_write_ptr_[c]] = i;
         bin_write_ptr_[c]++;
     }
 }
 
-void CellList::build(const cpu::Frame& frame, int n_active) {
+void CellList::build(const cpu::Frame& frame, int n_active)
+{
     // The NPT barostat (or Deform) may have rescaled the box since the
     // cell grid was last sized. `compute_grid()` derives the per-axis
     // cell counts (`ncx_/ncy_/ncz_`) and cell sizes (`csx_/csy_/csz_`)
@@ -396,7 +412,8 @@ void CellList::build(const cpu::Frame& frame, int n_active) {
     // last build — and, for the subdomain-local multi-rank grid, whenever this
     // rank's sublo/subhi moved (RCB rebalance, or NPT rescale propagated
     // through compute_sublo_subhi).
-    if (grid_stale(frame)) {
+    if (grid_stale(frame))
+    {
         compute_grid(frame);
         build_stencil();
     }
@@ -404,7 +421,8 @@ void CellList::build(const cpu::Frame& frame, int n_active) {
     box_at_last_build_ = frame.box.cell();
 }
 
-namespace {
+namespace
+{
 
 /// @brief Grow-never-shrink resize of a std::vector<int>. When
 /// `n <= current size` this is a no-op; when `n > current size` it
@@ -412,7 +430,8 @@ namespace {
 /// preserves existing contents. Used by `refresh_*` so the per-atom
 /// CSR arrays keep a monotonically-non-decreasing capacity across
 /// steady-state launches.
-inline void ensure_at_least(std::vector<int>& arr, std::size_t n) {
+inline void ensure_at_least(std::vector<int>& arr, std::size_t n)
+{
     if (arr.size() < n)
         arr.resize(n);
 }
@@ -425,20 +444,17 @@ constexpr std::int64_t kCandidatesPerThread = 16384;
 // `n_binned / n_cells` atoms on average: a long cutoff gives a few hundred
 // atoms enough candidates for the team, a short one leaves a small cell on
 // the calling thread.
-int list_team(int rows, std::size_t stencil_cells, int n_binned,
-              std::size_t n_cells) {
-    const std::int64_t per_row =
-        static_cast<std::int64_t>(stencil_cells) * std::max(n_binned, 1)
-        / static_cast<std::int64_t>(std::max<std::size_t>(n_cells, 1));
-    return device::team_for(std::int64_t{rows}
-                                * std::max<std::int64_t>(per_row, 1),
-                            kCandidatesPerThread);
+int list_team(int rows, std::size_t stencil_cells, int n_binned, std::size_t n_cells)
+{
+    const std::int64_t per_row = static_cast<std::int64_t>(stencil_cells) * std::max(n_binned, 1) /
+                                 static_cast<std::int64_t>(std::max<std::size_t>(n_cells, 1));
+    return device::team_for(std::int64_t{rows} * std::max<std::int64_t>(per_row, 1), kCandidatesPerThread);
 }
 
 } // namespace
 
-void CellList::refresh_half(const cpu::Frame& frame, int n_active,
-                            PairList& result, int n_local) const {
+void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& result, int n_local) const
+{
     const int n = (n_active < 0) ? static_cast<int>(frame.n_total()) : n_active;
     // Ghost ownership follows the Newton-on rule, independent of rank count.
     if (n_local < 0)
@@ -470,8 +486,7 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
     const int* __restrict binned_ptr = binned_atoms_.data();
     const auto& stencil = use_half ? half_stencil_ : full_stencil_;
     const int n_owned_rows = std::min(n_local, n);
-    const int n_threads =
-        list_team(n_owned_rows, stencil.size(), n, cell_count_.size());
+    const int n_threads = list_team(n_owned_rows, stencil.size(), n, cell_count_.size());
 
     // One row traversal for serial CSR and thread-private buffers. The
     // half/Newton stencil selects forward cells; only the home cell requires
@@ -487,20 +502,20 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
 
         // NPairBin: an interior stencil uses ibin + precomputed offset.
         // Boundary rows clip offsets to the allocated Cartesian window.
-        const bool interior =
-            cx0 >= stencil_reach_[0] && cx0 < ncx_ - stencil_reach_[0]
-            && cy0 >= stencil_reach_[1] && cy0 < ncy_ - stencil_reach_[1]
-            && cz0 >= stencil_reach_[2] && cz0 < ncz_ - stencil_reach_[2];
+        const bool interior = cx0 >= stencil_reach_[0] && cx0 < ncx_ - stencil_reach_[0] && cy0 >= stencil_reach_[1] &&
+                              cy0 < ncy_ - stencil_reach_[1] && cz0 >= stencil_reach_[2] &&
+                              cz0 < ncz_ - stencil_reach_[2];
 
-        for (std::size_t k = 0; k < stencil.size();) {
+        for (std::size_t k = 0; k < stencil.size();)
+        {
             const auto& s = stencil[k];
             const int run = interior ? s.run : 1;
             k += run;
             int cj = ci + s.flat;
-            if (!interior) {
+            if (!interior)
+            {
                 const int cx = cx0 + s.di, cy = cy0 + s.dj, cz = cz0 + s.dk;
-                if (cx < 0 || cx >= ncx_ || cy < 0 || cy >= ncy_ || cz < 0
-                    || cz >= ncz_)
+                if (cx < 0 || cx >= ncx_ || cy < 0 || cy >= ncy_ || cz < 0 || cz >= ncz_)
                     continue;
                 cj = (cx * ncy_ + cy) * ncz_ + cz;
             }
@@ -514,7 +529,8 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
             // Full-stencil: every cell rejects j<=i.
             const bool reject_le_i = !use_half || (cj == ci);
 
-            for (int idx = start; idx < end; ++idx) {
+            for (int idx = start; idx < end; ++idx)
+            {
                 int j = binned_ptr[idx];
                 if (j <= i && reject_le_i)
                     continue;
@@ -533,23 +549,32 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
                 // applying the tie-break there would drop the pair on both
                 // ranks. (`reject_le_i == !use_half || cj == ci` is exactly
                 // "this cell is scanned by both ranks".)
-                if (reject_le_i && j >= n_local) {
-                    if (triclinic_) {
+                if (reject_le_i && j >= n_local)
+                {
+                    if (triclinic_)
+                    {
                         const TagInt itag = tag_ptr[i], jtag = tag_ptr[j];
                         const bool odd = ((itag ^ jtag) & TagInt{1}) != 0;
                         if ((itag > jtag && !odd) || (itag < jtag && odd))
                             continue;
-                        if (itag == jtag) {
-                            if (std::abs(z_ptr[j] - zi) > 0.01) {
+                        if (itag == jtag)
+                        {
+                            if (std::abs(z_ptr[j] - zi) > 0.01)
+                            {
                                 if (z_ptr[j] < zi)
                                     continue;
-                            } else if (std::abs(y_ptr[j] - yi) > 0.01) {
+                            }
+                            else if (std::abs(y_ptr[j] - yi) > 0.01)
+                            {
                                 if (y_ptr[j] < yi)
                                     continue;
-                            } else if (x_ptr[j] < xi)
+                            }
+                            else if (x_ptr[j] < xi)
                                 continue;
                         }
-                    } else {
+                    }
+                    else
+                    {
                         if (x_ptr[j] < xi)
                             continue;
                         if (x_ptr[j] == xi && y_ptr[j] < yi)
@@ -569,21 +594,21 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
         }
     };
 
-    if (n_threads == 1 || n < n_threads) {
+    if (n_threads == 1 || n < n_threads)
+    {
         // NPairBin writes into a page and advances only for accepted pairs.
         // A row visits each binned atom at most once. Reserve a full row
         // for speculative stores even if only a subset of centres is active.
-        const std::size_t binned =
-            n_owned_rows > 0 ? bin_write_ptr_[total_cells_ - 1] : 0;
+        const std::size_t binned = n_owned_rows > 0 ? bin_write_ptr_[total_cells_ - 1] : 0;
         ensure_at_least(result.neighbors, static_cast<std::size_t>(n) * 32u);
         int cursor = 0;
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             result.firstneigh[i] = cursor;
-            if (i < n_owned_rows) {
-                if (static_cast<std::size_t>(cursor) + binned
-                    > result.neighbors.size())
-                    result.neighbors.resize(
-                        std::max(result.neighbors.size() * 2, cursor + binned));
+            if (i < n_owned_rows)
+            {
+                if (static_cast<std::size_t>(cursor) + binned > result.neighbors.size())
+                    result.neighbors.resize(std::max(result.neighbors.size() * 2, cursor + binned));
                 auto* out = result.neighbors.data();
                 enumerate_row(i, [&](int j, bool accepted) {
                     out[cursor] = j;
@@ -613,9 +638,9 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
     // for `neighbors`). Without this the buffers grow lazily as pair counts
     // drift, leaking a heap allocation into the MD hot loop after warm-up
     // (caught by MdNoAlloc). Capacities are retained across rebuilds.
-    const std::size_t pair_cap_hint =
-        static_cast<std::size_t>(n / n_threads + 1) * 32u;
-    for (auto& tp : thread_neighbors_) {
+    const std::size_t pair_cap_hint = static_cast<std::size_t>(n / n_threads + 1) * 32u;
+    for (auto& tp : thread_neighbors_)
+    {
         tp.clear();
         if (tp.capacity() < pair_cap_hint)
             tp.reserve(pair_cap_hint);
@@ -635,30 +660,26 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
         const int chunk = 1 + n_owned_rows / team_size;
         const int begin = std::min(tid * chunk, n_owned_rows);
         const int end = std::min(begin + chunk, n_owned_rows);
-        for (int i = begin; i < end; ++i) {
+        for (int i = begin; i < end; ++i)
+        {
             result.firstneigh[i] = static_cast<int>(my_neighbors.size());
             enumerate_row(i, [&](int j, bool accepted) {
                 if (accepted)
                     my_neighbors.push_back(j);
             });
-            result.numneigh[i] =
-                static_cast<int>(my_neighbors.size()) - result.firstneigh[i];
+            result.numneigh[i] = static_cast<int>(my_neighbors.size()) - result.firstneigh[i];
         }
 #pragma omp barrier
 #pragma omp single
         {
             thread_offsets_[0] = 0;
             for (int t = 0; t < team_size; ++t)
-                thread_offsets_[t + 1] =
-                    thread_offsets_[t]
-                    + static_cast<int>(thread_neighbors_[t].size());
+                thread_offsets_[t + 1] = thread_offsets_[t] + static_cast<int>(thread_neighbors_[t].size());
             result.total_pairs = thread_offsets_[team_size];
-            result.neighbors.resize(
-                static_cast<std::size_t>(result.total_pairs));
+            result.neighbors.resize(static_cast<std::size_t>(result.total_pairs));
         }
         const int offset = thread_offsets_[tid];
-        std::copy(my_neighbors.begin(), my_neighbors.end(),
-                  result.neighbors.begin() + offset);
+        std::copy(my_neighbors.begin(), my_neighbors.end(), result.neighbors.begin() + offset);
         for (int i = begin; i < end; ++i)
             result.firstneigh[i] += offset;
     }
@@ -667,14 +688,15 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
         result.firstneigh[i] = result.total_pairs;
 }
 
-PairList CellList::build_half(const cpu::Frame& frame, int n_active) const {
+PairList CellList::build_half(const cpu::Frame& frame, int n_active) const
+{
     PairList out;
     refresh_half(frame, n_active, out);
     return out;
 }
 
-void CellList::refresh_full(const cpu::Frame& frame, int n_active,
-                            PairList& result, int n_rows) const {
+void CellList::refresh_full(const cpu::Frame& frame, int n_active, PairList& result, int n_rows) const
+{
     const int n = (n_active < 0) ? static_cast<int>(frame.n_total()) : n_active;
     const int centres = n_rows < 0 ? frame.nlocal() : n_rows;
     if (n_rows < -1 || centres > n)
@@ -691,14 +713,14 @@ void CellList::refresh_full(const cpu::Frame& frame, int n_active,
     ensure_at_least(result.ilist, static_cast<std::size_t>(n));
     ensure_at_least(result.numneigh, static_cast<std::size_t>(n));
     ensure_at_least(result.firstneigh, static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         result.ilist[i] = i;
         result.numneigh[i] = 0;
     }
     result.inum = result.n_rows = centres;
 
-    const int n_threads =
-        list_team(centres, full_stencil_.size(), n, cell_count_.size());
+    const int n_threads = list_team(centres, full_stencil_.size(), n, cell_count_.size());
 
     // Member-state scratch reuse — same contract as the `refresh_half`
     // version. See the long comment above for the "no allocation in
@@ -711,9 +733,9 @@ void CellList::refresh_full(const cpu::Frame& frame, int n_active,
     // for `neighbors`). Without this the buffers grow lazily as pair counts
     // drift, leaking a heap allocation into the MD hot loop after warm-up
     // (caught by MdNoAlloc). Capacities are retained across rebuilds.
-    const std::size_t pair_cap_hint =
-        static_cast<std::size_t>(n / n_threads + 1) * 32u;
-    for (auto& tp : thread_neighbors_) {
+    const std::size_t pair_cap_hint = static_cast<std::size_t>(n / n_threads + 1) * 32u;
+    for (auto& tp : thread_neighbors_)
+    {
         tp.clear();
         if (tp.capacity() < pair_cap_hint)
             tp.reserve(pair_cap_hint);
@@ -731,27 +753,28 @@ void CellList::refresh_full(const cpu::Frame& frame, int n_active,
         const int chunk = 1 + centres / team_size;
         const int begin = std::min(tid * chunk, centres);
         const int end = std::min(begin + chunk, centres);
-        for (int i = begin; i < end; ++i) {
+        for (int i = begin; i < end; ++i)
+        {
             result.firstneigh[i] = static_cast<int>(my_neighbors.size());
             const int ci = atom_cell_[i];
             const int cz0 = ci % ncz_;
             const int cy0 = (ci / ncz_) % ncy_;
             const int cx0 = ci / (ncy_ * ncz_);
 
-            const bool interior =
-                cx0 >= stencil_reach_[0] && cx0 < ncx_ - stencil_reach_[0]
-                && cy0 >= stencil_reach_[1] && cy0 < ncy_ - stencil_reach_[1]
-                && cz0 >= stencil_reach_[2] && cz0 < ncz_ - stencil_reach_[2];
+            const bool interior = cx0 >= stencil_reach_[0] && cx0 < ncx_ - stencil_reach_[0] &&
+                                  cy0 >= stencil_reach_[1] && cy0 < ncy_ - stencil_reach_[1] &&
+                                  cz0 >= stencil_reach_[2] && cz0 < ncz_ - stencil_reach_[2];
 
-            for (std::size_t k = 0; k < full_stencil_.size();) {
+            for (std::size_t k = 0; k < full_stencil_.size();)
+            {
                 const auto& s = full_stencil_[k];
                 const int run = interior ? s.run : 1;
                 k += run;
                 int cj = ci + s.flat;
-                if (!interior) {
+                if (!interior)
+                {
                     const int cx = cx0 + s.di, cy = cy0 + s.dj, cz = cz0 + s.dk;
-                    if (cx < 0 || cx >= ncx_ || cy < 0 || cy >= ncy_ || cz < 0
-                        || cz >= ncz_)
+                    if (cx < 0 || cx >= ncx_ || cy < 0 || cy >= ncy_ || cz < 0 || cz >= ncz_)
                         continue;
                     cj = (cx * ncy_ + cy) * ncz_ + cz;
                 }
@@ -760,7 +783,8 @@ void CellList::refresh_full(const cpu::Frame& frame, int n_active,
                 const int last = cj + run - 1;
                 const int end = cell_offset_[last] + cell_count_[last];
 
-                for (int idx = start; idx < end; ++idx) {
+                for (int idx = start; idx < end; ++idx)
+                {
                     int j = binned_atoms_[idx];
                     if (j == i)
                         continue;
@@ -773,7 +797,8 @@ void CellList::refresh_full(const cpu::Frame& frame, int n_active,
                     // extended, or dual-image ghosts double-count.
 
                     double r2 = dx * dx + dy * dy + dz * dz;
-                    if (r2 < rc_sq) {
+                    if (r2 < rc_sq)
+                    {
                         my_neighbors.push_back(j);
                         ++result.numneigh[i];
                     }
@@ -785,16 +810,12 @@ void CellList::refresh_full(const cpu::Frame& frame, int n_active,
         {
             thread_offsets_[0] = 0;
             for (int t = 0; t < team_size; ++t)
-                thread_offsets_[t + 1] =
-                    thread_offsets_[t]
-                    + static_cast<int>(thread_neighbors_[t].size());
+                thread_offsets_[t + 1] = thread_offsets_[t] + static_cast<int>(thread_neighbors_[t].size());
             result.total_pairs = thread_offsets_[team_size];
-            result.neighbors.resize(
-                static_cast<std::size_t>(result.total_pairs));
+            result.neighbors.resize(static_cast<std::size_t>(result.total_pairs));
         }
         const int offset = thread_offsets_[tid];
-        std::copy(my_neighbors.begin(), my_neighbors.end(),
-                  result.neighbors.begin() + offset);
+        std::copy(my_neighbors.begin(), my_neighbors.end(), result.neighbors.begin() + offset);
         for (int i = begin; i < end; ++i)
             result.firstneigh[i] += offset;
     }
@@ -802,19 +823,19 @@ void CellList::refresh_full(const cpu::Frame& frame, int n_active,
         result.firstneigh[i] = result.total_pairs;
 }
 
-void CellList::derive_half(const cpu::Frame& frame, int n_active,
-                           const PairList& full, PairList& result,
-                           int n_local) const {
+void CellList::derive_half(const cpu::Frame& frame, int n_active, const PairList& full, PairList& result,
+                           int n_local) const
+{
     const int n = n_active < 0 ? frame.n_total() : n_active;
     const int owned = n_local < 0 ? frame.nlocal() : n_local;
-    if (&full == &result || owned > n || full.inum < owned
-        || full.n_rows < owned)
+    if (&full == &result || owned > n || full.inum < owned || full.n_rows < owned)
         throw std::invalid_argument("CellList half derivation requires a "
                                     "distinct full list covering owned rows");
     ensure_at_least(result.ilist, static_cast<std::size_t>(n));
     ensure_at_least(result.numneigh, static_cast<std::size_t>(n));
     ensure_at_least(result.firstneigh, static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         result.ilist[i] = i;
         result.numneigh[i] = 0;
     }
@@ -829,29 +850,41 @@ void CellList::derive_half(const cpu::Frame& frame, int n_active,
     // ownership so direct half and full-derived half share the same rule.
     const auto enumerate_row = [&](int i, const auto& append) {
         const int end = full.firstneigh[i] + full.numneigh[i];
-        for (int k = full.firstneigh[i]; k < end; ++k) {
+        for (int k = full.firstneigh[i]; k < end; ++k)
+        {
             const int j = full.neighbors[k];
-            if (j < owned) {
+            if (j < owned)
+            {
                 if (j <= i)
                     continue;
-            } else if (triclinic_) {
+            }
+            else if (triclinic_)
+            {
                 const bool odd = ((tags[i] ^ tags[j]) & TagInt{1}) != 0;
                 if ((tags[i] > tags[j] && !odd) || (tags[i] < tags[j] && odd))
                     continue;
-                if (tags[i] == tags[j]) {
-                    if (std::abs(z[j] - z[i]) > 0.01) {
+                if (tags[i] == tags[j])
+                {
+                    if (std::abs(z[j] - z[i]) > 0.01)
+                    {
                         if (z[j] < z[i])
                             continue;
-                    } else if (std::abs(y[j] - y[i]) > 0.01) {
+                    }
+                    else if (std::abs(y[j] - y[i]) > 0.01)
+                    {
                         if (y[j] < y[i])
                             continue;
-                    } else if (x[j] < x[i])
+                    }
+                    else if (x[j] < x[i])
                         continue;
                 }
-            } else {
+            }
+            else
+            {
                 if (z[j] < z[i])
                     continue;
-                if (z[j] == z[i]) {
+                if (z[j] == z[i])
+                {
                     if (y[j] < y[i])
                         continue;
                     if (y[j] == y[i] && x[j] < x[i])
@@ -863,24 +896,23 @@ void CellList::derive_half(const cpu::Frame& frame, int n_active,
     };
     // Every full-list entry of an owned row is one candidate.
     const int n_threads =
-        std::min(device::team_for(full.total_pairs, kCandidatesPerThread),
-                 device::team_for(owned, 1));
-    if (n_threads == 1) {
+        std::min(device::team_for(full.total_pairs, kCandidatesPerThread), device::team_for(owned, 1));
+    if (n_threads == 1)
+    {
         result.neighbors.clear();
-        for (int i = 0; i < owned; ++i) {
+        for (int i = 0; i < owned; ++i)
+        {
             result.firstneigh[i] = static_cast<int>(result.neighbors.size());
-            enumerate_row(i, [&](int k) {
-                result.neighbors.push_back(full.neighbors[k]);
-            });
-            result.numneigh[i] = static_cast<int>(result.neighbors.size())
-                                 - result.firstneigh[i];
+            enumerate_row(i, [&](int k) { result.neighbors.push_back(full.neighbors[k]); });
+            result.numneigh[i] = static_cast<int>(result.neighbors.size()) - result.firstneigh[i];
         }
         result.total_pairs = static_cast<int>(result.neighbors.size());
-    } else {
+    }
+    else
+    {
         if (static_cast<int>(thread_neighbors_.size()) < n_threads)
             thread_neighbors_.resize(static_cast<std::size_t>(n_threads));
-        ensure_at_least(thread_offsets_,
-                        static_cast<std::size_t>(n_threads + 1));
+        ensure_at_least(thread_offsets_, static_cast<std::size_t>(n_threads + 1));
         for (auto& neighbors : thread_neighbors_)
             neighbors.clear();
 #pragma omp parallel num_threads(n_threads)
@@ -894,28 +926,23 @@ void CellList::derive_half(const cpu::Frame& frame, int n_active,
             const int chunk = 1 + owned / team_size;
             const int begin = std::min(tid * chunk, owned);
             const int end = std::min(begin + chunk, owned);
-            for (int i = begin; i < end; ++i) {
+            for (int i = begin; i < end; ++i)
+            {
                 result.firstneigh[i] = static_cast<int>(neighbors.size());
-                enumerate_row(
-                    i, [&](int k) { neighbors.push_back(full.neighbors[k]); });
-                result.numneigh[i] =
-                    static_cast<int>(neighbors.size()) - result.firstneigh[i];
+                enumerate_row(i, [&](int k) { neighbors.push_back(full.neighbors[k]); });
+                result.numneigh[i] = static_cast<int>(neighbors.size()) - result.firstneigh[i];
             }
 #pragma omp barrier
 #pragma omp single
             {
                 thread_offsets_[0] = 0;
                 for (int t = 0; t < team_size; ++t)
-                    thread_offsets_[t + 1] =
-                        thread_offsets_[t]
-                        + static_cast<int>(thread_neighbors_[t].size());
+                    thread_offsets_[t + 1] = thread_offsets_[t] + static_cast<int>(thread_neighbors_[t].size());
                 result.total_pairs = thread_offsets_[team_size];
-                result.neighbors.resize(
-                    static_cast<std::size_t>(result.total_pairs));
+                result.neighbors.resize(static_cast<std::size_t>(result.total_pairs));
             }
             const int offset = thread_offsets_[tid];
-            std::copy(neighbors.begin(), neighbors.end(),
-                      result.neighbors.begin() + offset);
+            std::copy(neighbors.begin(), neighbors.end(), result.neighbors.begin() + offset);
             for (int i = begin; i < end; ++i)
                 result.firstneigh[i] += offset;
         }
@@ -924,19 +951,17 @@ void CellList::derive_half(const cpu::Frame& frame, int n_active,
         result.firstneigh[i] = result.total_pairs;
 }
 
-PairList CellList::build_full(const cpu::Frame& frame, int n_active) const {
+PairList CellList::build_full(const cpu::Frame& frame, int n_active) const
+{
     PairList out;
     refresh_full(frame, n_active, out);
     return out;
 }
 
-std::size_t CellList::bytes() const {
-    auto xt_bytes = [](const auto& a) {
-        return a.size()
-               * sizeof(typename std::decay_t<decltype(a)>::value_type);
-    };
-    std::size_t n = xt_bytes(atom_cell_) + xt_bytes(binned_atoms_)
-                    + xt_bytes(cell_count_) + xt_bytes(cell_offset_);
+std::size_t CellList::bytes() const
+{
+    auto xt_bytes = [](const auto& a) { return a.size() * sizeof(typename std::decay_t<decltype(a)>::value_type); };
+    std::size_t n = xt_bytes(atom_cell_) + xt_bytes(binned_atoms_) + xt_bytes(cell_count_) + xt_bytes(cell_offset_);
     // `size()` (live elements) ≈ resident pages; reserved slack is lazily
     // mapped and not resident, so this subtracts cleanly against peak RSS.
     n += (half_stencil_.size() + full_stencil_.size()) * sizeof(StencilOffset);

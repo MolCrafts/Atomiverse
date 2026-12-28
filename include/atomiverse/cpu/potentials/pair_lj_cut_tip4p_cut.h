@@ -26,8 +26,10 @@
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/special_scale.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief Cutoff LJ + cut Coulomb with TIP4P virtual M-site on oxygen.
 ///
@@ -43,7 +45,8 @@ namespace cpu {
 ///       /*cut_lj=*/10.0, /*cut_coul=*/10.0);
 ///   tip4p.set_special_bonds(0.0, 0.0, 0.0);
 /// @endcode
-class PairLJCutTip4pCut : public cpu::PairPotential {
+class PairLJCutTip4pCut : public cpu::PairPotential
+{
   public:
     /// @brief Set equilibrium water geometry and nonbonded parameters.
     /// @param type_O Oxygen type id (`kAtom_type`).
@@ -57,9 +60,8 @@ class PairLJCutTip4pCut : public cpu::PairPotential {
     /// @param cut_coul Coulomb cutoff [length]; if ≤ 0, equals `cut_lj`.
     /// @throws std::invalid_argument for negative qdist or epsilon_OO,
     ///         nonpositive r_oh, sigma_OO or cut_lj, or θ outside (0, π).
-    PairLJCutTip4pCut(int type_O, int type_H, double qdist, double r_oh,
-                      double theta_hoh, double epsilon_OO, double sigma_OO,
-                      double cut_lj, double cut_coul = -1.0);
+    PairLJCutTip4pCut(int type_O, int type_H, double qdist, double r_oh, double theta_hoh, double epsilon_OO,
+                      double sigma_OO, double cut_lj, double cut_coul = -1.0);
 
     /// @brief The Coulomb half of this style reads the NEIGHBOUR charge, and a
     /// neighbour is a ghost across every cut.
@@ -73,9 +75,7 @@ class PairLJCutTip4pCut : public cpu::PairPotential {
         GhostField::read_stable(kAtom_charge, "PairLJCutTip4pCut"),
         GhostField::read_stable(kAtom_type, "PairLJCutTip4pCut"),
     };
-    std::span<const GhostField> declare_ghosts() const override {
-        return kGhosts;
-    }
+    std::span<const GhostField> declare_ghosts() const override { return kGhosts; }
 
     /// @brief Resolve each oxygen's two hydrogen tags even without bonds.
     /// @return Always true, including after a neighbor rebuild.
@@ -85,9 +85,7 @@ class PairLJCutTip4pCut : public cpu::PairPotential {
 
     /// @brief Neighbor list must cover LJ and M-site Coulomb reach.
     /// @return Maximum of cut_lj and cut_coul + 2 qdist [length].
-    AccReal neighbor_cutoff() const override {
-        return static_cast<AccReal>(neigh_cut_);
-    }
+    AccReal neighbor_cutoff() const override { return static_cast<AccReal>(neigh_cut_); }
 
     /// @brief Special-bonds scales (applied to LJ and Coulomb).
     /// @param s12 Weight for 1-2 pairs (0 = exclude).
@@ -107,8 +105,7 @@ class PairLJCutTip4pCut : public cpu::PairPotential {
 
     /// @brief Place M for one water from O and two H Cartesian positions [length].
     ///        Displacement H−O is *not* min-imaged here (caller supplies images).
-    void compute_newsite(double xO, double yO, double zO, double xH1,
-                         double yH1, double zH1, double xH2, double yH2,
+    void compute_newsite(double xO, double yO, double zO, double xH1, double yH1, double zH1, double xH2, double yH2,
                          double zH2, double& xM, double& yM, double& zM) const;
 
     void build(const BuildContext& ctx) override;
@@ -145,8 +142,7 @@ class PairLJCutTip4pCut : public cpu::PairPotential {
     // version (reset when the neighbor list was just rebuilt).
     internal::Tip4pSites sites_;
     std::vector<int> filtered_neighbors_;
-    std::vector<int>
-        filtered_entries_; ///< Source entries retain periodic image shifts.
+    std::vector<int> filtered_entries_; ///< Source entries retain periodic image shifts.
     std::vector<int> filtered_numneigh_;
     std::vector<int> filtered_firstneigh_;
     std::vector<double> filtered_scale_;

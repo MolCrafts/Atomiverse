@@ -5,18 +5,17 @@
 #include <optional>
 #include <utility>
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 
-const std::vector<std::string> radial_styles{
-    "wca",  "yukawa",  "buck",      "morse",        "fene-wca",   "dsf",
-    "wolf", "lj-soft", "coul-soft", "lj-unshifted", "lj-shifted", "dpd"};
+const std::vector<std::string> radial_styles{"wca",  "yukawa",  "buck",      "morse",        "fene-wca",   "dsf",
+                                             "wolf", "lj-soft", "coul-soft", "lj-unshifted", "lj-shifted", "dpd"};
 
-ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu"
-                                                 : "md.radial-cuda",
-                  radial_backend, Scope::steady_loop,
-                  "Radial pair styles on a distorted lattice", radial_styles}) {
+ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu" : "md.radial-cuda", radial_backend,
+                  Scope::steady_loop, "Radial pair styles on a distorted lattice", radial_styles})
+{
     const int side = s.size(32);
     const BigInt steps = s.steps(100);
     if (side < 8 || side % 2 || side > 1290)
@@ -26,7 +25,8 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu"
     const double spacing = std::cbrt(1.0 / 0.8);
     cpu::Frame frame(n);
     frame.box = cpu::Box::cubic(side * spacing);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         frame.span(kAtom_tag)[i] = i;
         frame.span(kAtom_type)[i] = 0;
         frame.span(kAtom_mass)[i] = 1;
@@ -34,8 +34,7 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu"
         frame.span(kAtom_x)[i] = 0.25 + (i % side) * spacing + 0.01 * (i % 2);
         frame.span(kAtom_y)[i] = 0.25 + (i / side % side) * spacing;
         frame.span(kAtom_z)[i] = 0.25 + (i / side / side) * spacing;
-        frame.span(kAtom_vx)[i] = frame.span(kAtom_vy)[i] =
-            frame.span(kAtom_vz)[i] = 0;
+        frame.span(kAtom_vx)[i] = frame.span(kAtom_vy)[i] = frame.span(kAtom_vz)[i] = 0;
     }
 
     std::optional<backend::PairDpd> dpd;
@@ -58,8 +57,7 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu"
     else if (style == "morse")
         install(backend::PairMorse{1.5, 2, 1.1, 3});
     else if (style == "lj-unshifted" || style == "lj-shifted")
-        install(backend::PairLJCut{1, 1, 2.5}.set_energy_shift(
-            style == "lj-shifted"));
+        install(backend::PairLJCut{1, 1, 2.5}.set_energy_shift(style == "lj-shifted"));
     else if (style == "lj-soft")
         install(backend::PairLJSoft{1, 1, 3});
     else if (style == "coul-soft")
@@ -68,13 +66,16 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu"
         install(backend::PairCoulDSF{0.32, 3});
     else if (style == "wolf")
         install(backend::PairCoulWolf{0.32, 3});
-    else if (style == "dpd") {
+    else if (style == "dpd")
+    {
         dpd.emplace(25, 4.5, 1, 2.5, 1e-5, 37291);
         md.set_neighbor(RadialList{dpd->pair_cutoff(), 0.3});
         md.set_evaluator_ref(*dpd);
-    } else
+    }
+    else
         throw UsageError("unknown radial pair style");
-    if (style == "fene-wca") {
+    if (style == "fene-wca")
+    {
         frame.rebuild_tag_index(0, n);
         for (int i = 0; i < n; i += 2)
             frame.add_bond(i, i + 1, 0);
@@ -90,9 +91,11 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu"
     s.attach(md);
     double kinetic = 0;
     double momentum2 = 0;
-    for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz}) {
+    for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
+    {
         double momentum = 0;
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             const double v = frame.span(key)[i];
             kinetic += 0.5 * v * v;
             momentum += v;
@@ -101,9 +104,9 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu"
     }
     const double potential = frame.meta.get(kEnergy);
     s.metric("potential", potential, "lj");
-    if (dpd) {
-        s.metric("temperature", (2 * kinetic - momentum2 / n) / (3.0 * (n - 1)),
-                 "lj");
+    if (dpd)
+    {
+        s.metric("temperature", (2 * kinetic - momentum2 / n) / (3.0 * (n - 1)), "lj");
         s.metric("momentum", std::sqrt(momentum2), "lj");
 #ifdef __CUDACC__
         const int tiles = dpd->packed_tiles();
@@ -112,8 +115,7 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu"
 #endif
         return;
     }
-    s.check_invariant("nve_drift", (potential + kinetic - initial) / n, 1e-6,
-                      "lj/atom",
+    s.check_invariant("nve_drift", (potential + kinetic - initial) / n, 1e-6, "lj/atom",
                       "Velocity Verlet at dt=1e-5 with unit masses and zero "
                       "initial velocity");
 }

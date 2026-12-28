@@ -56,31 +56,38 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/task/task_spec.h"
 
-namespace ATV {
-namespace cpu {
-namespace task {
+namespace ATV
+{
+namespace cpu
+{
+namespace task
+{
 
 /// @brief Protocol verbs. Values start at 1 so a zero-initialized buffer is
 ///        never a valid command.
-enum class Command : std::int32_t {
+enum class Command : std::int32_t
+{
     RUN_TASK = 1, ///< One task follows: TaskSpec bytes + Frame broadcast.
     SHUTDOWN = 2, ///< Session over; WorkerLoop::run() returns.
 };
 
 /// @brief Fixed-size per-command header, broadcast as raw bytes.
-struct CommandHeader {
+struct CommandHeader
+{
     std::int32_t command = 0;       ///< A `Command` value.
     std::int64_t payload_bytes = 0; ///< TaskSpec byte count (RUN_TASK).
 };
 
 /// @brief One dispatched task's state and control-plane result.
-struct DispatchResult {
+struct DispatchResult
+{
     cpu::Frame frame;
     TaskResult control;
 };
 
 /// @brief Worker-side blocking command loop (ranks != root).
-class WorkerLoop {
+class WorkerLoop
+{
   public:
     /// @brief Validating constructor; makes no collective call.
     /// @param comm Communicator shared with the dispatcher (not owned; the
@@ -102,7 +109,8 @@ class WorkerLoop {
 };
 
 /// @brief Rank-0 dispatch endpoint: one broadcast per task, typed result back.
-class TaskDispatcher {
+class TaskDispatcher
+{
   public:
     /// @brief Validating constructor; makes no collective call, so the
     ///        launcher's `main` and the bindings' dispatch seam (a separate

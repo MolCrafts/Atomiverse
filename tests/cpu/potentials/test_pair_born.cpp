@@ -25,9 +25,11 @@ using namespace ATV;
 
 namespace pot_test = atv_test::potentials;
 
-namespace {
+namespace
+{
 
-cpu::Frame dimer(double r, int t0 = 0, int t1 = 0) {
+cpu::Frame dimer(double r, int t0 = 0, int t1 = 0)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
@@ -44,18 +46,19 @@ cpu::Frame dimer(double r, int t0 = 0, int t1 = 0) {
     return f;
 }
 
-double U_un(double A, double rho, double sigma, double C, double D, double r) {
-    return A * std::exp((sigma - r) / rho) - C / std::pow(r, 6)
-           + D / std::pow(r, 8);
+double U_un(double A, double rho, double sigma, double C, double D, double r)
+{
+    return A * std::exp((sigma - r) / rho) - C / std::pow(r, 6) + D / std::pow(r, 8);
 }
 
-double dUdr(double A, double rho, double sigma, double C, double D, double r) {
-    return -A / rho * std::exp((sigma - r) / rho) + 6.0 * C / std::pow(r, 7)
-           - 8.0 * D / std::pow(r, 9);
+double dUdr(double A, double rho, double sigma, double C, double D, double r)
+{
+    return -A / rho * std::exp((sigma - r) / rho) + 6.0 * C / std::pow(r, 7) - 8.0 * D / std::pow(r, 9);
 }
 
 /// Energy, per-tag forces and virial of one evaluation.
-struct Sums {
+struct Sums
+{
     double energy = 0;
     std::vector<double> f; ///< 3 per tag, tag-ordered
     double virial[6] = {};
@@ -64,13 +67,13 @@ struct Sums {
 /// Tosi–Fumi NaCl (64 jittered ions, L = 11.28 Å) under the multi-type
 /// table alone, with a `NeighborList` of interaction radius `list_cutoff`
 /// or none.
-Sums tosi_fumi_sums(double born_cutoff, std::optional<double> list_cutoff) {
+Sums tosi_fumi_sums(double born_cutoff, std::optional<double> list_cutoff)
+{
     using namespace nacl_fixture;
     cpu::Frame f = nacl(1500.0, 11);
     cpu::Evaluate eval;
     if (list_cutoff)
-        eval.set_neighbor(
-            cpu::md::NeighborList<>{*list_cutoff, 0.5, 1, 0, true});
+        eval.set_neighbor(cpu::md::NeighborList<>{*list_cutoff, 0.5, 1, 0, true});
     eval.set_evaluator(cpu::PairBorn{tosi_fumi(), born_cutoff});
     eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
@@ -78,7 +81,8 @@ Sums tosi_fumi_sums(double born_cutoff, std::optional<double> list_cutoff) {
     Sums s;
     s.energy = f.meta.get(kEnergy);
     s.f.resize(3 * kN);
-    for (int i = 0; i < kN; ++i) {
+    for (int i = 0; i < kN; ++i)
+    {
         const auto t = static_cast<std::size_t>(f.span(kAtom_tag)[i] - 1);
         s.f[3 * t] = f.span(kAtom_fx)[i];
         s.f[3 * t + 1] = f.span(kAtom_fy)[i];
@@ -90,7 +94,8 @@ Sums tosi_fumi_sums(double born_cutoff, std::optional<double> list_cutoff) {
 }
 
 /// Energy, forces and virial agree to `rel` of their largest magnitude.
-void expect_same_sums(const Sums& got, const Sums& want, double rel) {
+void expect_same_sums(const Sums& got, const Sums& want, double rel)
+{
     EXPECT_NEAR(got.energy, want.energy, rel * std::fabs(want.energy));
     double f_max = 0, v_max = 0;
     for (double v : want.f)
@@ -100,13 +105,13 @@ void expect_same_sums(const Sums& got, const Sums& want, double rel) {
     for (std::size_t k = 0; k < want.f.size(); ++k)
         EXPECT_NEAR(got.f[k], want.f[k], rel * f_max) << "force " << k;
     for (int k = 0; k < 6; ++k)
-        EXPECT_NEAR(got.virial[k], want.virial[k], rel * v_max)
-            << "virial " << k;
+        EXPECT_NEAR(got.virial[k], want.virial[k], rel * v_max) << "virial " << k;
 }
 
 } // namespace
 
-TEST(PairBorn, LaunchAcceptsHalfRowPointingToLowerLocalIndex) {
+TEST(PairBorn, LaunchAcceptsHalfRowPointingToLowerLocalIndex)
+{
     auto frame = dimer(2.5);
     cpu::md::PairList pairs;
     pairs.inum = 1;
@@ -122,16 +127,15 @@ TEST(PairBorn, LaunchAcceptsHalfRowPointingToLowerLocalIndex) {
     born.build({context, frame});
     born.launch({context, frame, 0, 0});
     EXPECT_NEAR(frame.meta.get(kEnergy),
-                U_un(1000.0, 3.0, 1.0, 50.0, 20.0, 2.5)
-                    - U_un(1000.0, 3.0, 1.0, 50.0, 20.0, 8.0),
-                1e-12);
-    EXPECT_NEAR(frame.span(kAtom_fx)[0],
-                dUdr(1000.0, 3.0, 1.0, 50.0, 20.0, 2.5), 1e-12);
+                U_un(1000.0, 3.0, 1.0, 50.0, 20.0, 2.5) - U_un(1000.0, 3.0, 1.0, 50.0, 20.0, 8.0), 1e-12);
+    EXPECT_NEAR(frame.span(kAtom_fx)[0], dUdr(1000.0, 3.0, 1.0, 50.0, 20.0, 2.5), 1e-12);
     born.destroy({context, frame});
 }
 
-TEST(PairBorn, LaunchMatchesAnalyticShiftedEnergyAndForce) {
-    struct Case {
+TEST(PairBorn, LaunchMatchesAnalyticShiftedEnergyAndForce)
+{
+    struct Case
+    {
         double A, rho, sigma, C, D, rc, r;
     };
     const Case cases[] = {
@@ -139,12 +143,12 @@ TEST(PairBorn, LaunchMatchesAnalyticShiftedEnergyAndForce) {
         {1000.0, 3.0, 1.0, 50.0, 20.0, 8.0, 2.5},
         {20.3548, 0.317, 2.755, 48.1771, 48.1771, 10.0, 2.8},
     };
-    for (const Case& c : cases) {
+    for (const Case& c : cases)
+    {
         SCOPED_TRACE(c.A);
         const double A = c.A, rho = c.rho, sigma = c.sigma, C = c.C, D = c.D;
         const double rc = c.rc, r = c.r;
-        const double U =
-            U_un(A, rho, sigma, C, D, r) - U_un(A, rho, sigma, C, D, rc);
+        const double U = U_un(A, rho, sigma, C, D, r) - U_un(A, rho, sigma, C, D, rc);
         const double du = dUdr(A, rho, sigma, C, D, r);
 
         auto f = dimer(r);
@@ -166,12 +170,12 @@ TEST(PairBorn, LaunchMatchesAnalyticShiftedEnergyAndForce) {
     }
 }
 
-TEST(PairBorn, LaunchEnergyVanishesAtCutoff) {
+TEST(PairBorn, LaunchEnergyVanishesAtCutoff)
+{
     const double A = 1000.0, rho = 3.0, sigma = 1.0, C = 50.0, D = 20.0;
     const double rc = 8.0;
     const double r = rc - 1e-6;
-    const double U =
-        U_un(A, rho, sigma, C, D, r) - U_un(A, rho, sigma, C, D, rc);
+    const double U = U_un(A, rho, sigma, C, D, r) - U_un(A, rho, sigma, C, D, rc);
 
     auto f = dimer(r);
     f.meta.get(kEnergy) = 0;
@@ -187,19 +191,18 @@ TEST(PairBorn, LaunchEnergyVanishesAtCutoff) {
     born.destroy({ctx, f});
 }
 
-TEST(PairBorn, LaunchSelectsMultiTypePairCoeffs) {
+TEST(PairBorn, LaunchSelectsMultiTypePairCoeffs)
+{
     // Na-Cl coeffs only — Na-Na must not interact when types differ.
     const double A = 20.3548, rho = 0.317, sigma = 2.755;
     const double C = 48.1771, D = 48.1771, rc = 10.0, r = 2.8;
-    const double U =
-        U_un(A, rho, sigma, C, D, r) - U_un(A, rho, sigma, C, D, rc);
+    const double U = U_un(A, rho, sigma, C, D, r) - U_un(A, rho, sigma, C, D, rc);
     const double du = dUdr(A, rho, sigma, C, D, r);
 
-    cpu::PairBorn born(
-        {{0, 1, A, rho, sigma, C, D},
-         {0, 0, 999.0, 0.3, 1.0, 0.0, 0.0}, // unused for unlike pair
-         {1, 1, 999.0, 0.3, 1.0, 0.0, 0.0}},
-        rc);
+    cpu::PairBorn born({{0, 1, A, rho, sigma, C, D},
+                        {0, 0, 999.0, 0.3, 1.0, 0.0, 0.0}, // unused for unlike pair
+                        {1, 1, 999.0, 0.3, 1.0, 0.0, 0.0}},
+                       rc);
     EXPECT_TRUE(born.is_multi_type());
 
     auto f = dimer(r, /*t0=*/0, /*t1=*/1);
@@ -217,33 +220,33 @@ TEST(PairBorn, LaunchSelectsMultiTypePairCoeffs) {
     born.destroy({ctx, f});
 }
 
-TEST(PairBorn, ConstructorRejectsInvalidParams) {
-    EXPECT_THROW(cpu::PairBorn(1.0, 0.0, 1.0, 1.0, 0.0, 5.0),
-                 std::invalid_argument);
-    EXPECT_THROW(cpu::PairBorn(1.0, 0.3, 1.0, 1.0, 0.0, 0.0),
-                 std::invalid_argument);
-    EXPECT_THROW(cpu::PairBorn(-1.0, 0.3, 1.0, 1.0, 0.0, 5.0),
-                 std::invalid_argument);
-    EXPECT_THROW(cpu::PairBorn(1.0, 0.3, 1.0, -1.0, 0.0, 5.0),
-                 std::invalid_argument);
-    EXPECT_THROW(cpu::PairBorn(std::vector<cpu::BornTypeCoeff>{}, 5.0),
-                 std::invalid_argument);
+TEST(PairBorn, ConstructorRejectsInvalidParams)
+{
+    EXPECT_THROW(cpu::PairBorn(1.0, 0.0, 1.0, 1.0, 0.0, 5.0), std::invalid_argument);
+    EXPECT_THROW(cpu::PairBorn(1.0, 0.3, 1.0, 1.0, 0.0, 0.0), std::invalid_argument);
+    EXPECT_THROW(cpu::PairBorn(-1.0, 0.3, 1.0, 1.0, 0.0, 5.0), std::invalid_argument);
+    EXPECT_THROW(cpu::PairBorn(1.0, 0.3, 1.0, -1.0, 0.0, 5.0), std::invalid_argument);
+    EXPECT_THROW(cpu::PairBorn(std::vector<cpu::BornTypeCoeff>{}, 5.0), std::invalid_argument);
 }
 
-TEST(PairBorn, NameIsBorn) {
+TEST(PairBorn, NameIsBorn)
+{
     cpu::PairBorn born(1.0, 0.3, 1.0, 1.0, 0.0, 5.0);
     EXPECT_EQ(born.name(), "born");
 }
 
-TEST(PairBorn, AsNeighborConsumerIsNull) {
+TEST(PairBorn, AsNeighborConsumerIsNull)
+{
     cpu::PairBorn born(1.0, 0.3, 1.0, 1.0, 0.0, 5.0);
     EXPECT_EQ(born.as_neighbor_consumer(), nullptr);
 }
 
-namespace {
+namespace
+{
 
 /// One Born evaluation of `f` (forces, energy and virial reset first).
-void evaluate_born(cpu::PairBorn& born, cpu::Frame& f) {
+void evaluate_born(cpu::PairBorn& born, cpu::Frame& f)
+{
     f.meta.get(kEnergy) = 0;
     for (int d = 0; d < 6; ++d)
         f.meta.get(kStress)[d] = 0;
@@ -258,7 +261,8 @@ void evaluate_born(cpu::PairBorn& born, cpu::Frame& f) {
 /// ∫_rc^∞ g(r) dr by composite Simpson in u = rc / r ∈ (0, 1]; the
 /// integrands here decay like r⁻⁴, so g(rc/u)·rc/u² → 0 as u → 0.
 template <class G>
-double integrate_to_infinity(double rc, G g) {
+double integrate_to_infinity(double rc, G g)
+{
     const int n = 20000; // even
     const double h = 1.0 / n;
     auto w = [&](double u) {
@@ -275,9 +279,11 @@ double integrate_to_infinity(double rc, G g) {
 
 /// Ions in a cubic cell; the tail depends on the type counts and the volume
 /// only, not on where they sit.
-cpu::Frame ions(int n_na, int n_cl, double box) {
+cpu::Frame ions(int n_na, int n_cl, double box)
+{
     cpu::Frame f(n_na + n_cl);
-    for (int i = 0; i < n_na + n_cl; ++i) {
+    for (int i = 0; i < n_na + n_cl; ++i)
+    {
         f.span(kAtom_x)[i] = 0.5 + 2.9 * i;
         f.span(kAtom_y)[i] = 0.3 * i;
         f.span(kAtom_z)[i] = 0.1;
@@ -291,19 +297,18 @@ cpu::Frame ions(int n_na, int n_cl, double box) {
 
 } // namespace
 
-TEST(PairBorn, SetEnergyShiftOffGivesBarePotential) {
+TEST(PairBorn, SetEnergyShiftOffGivesBarePotential)
+{
     const double A = 1000.0, rho = 3.0, sigma = 1.0, C = 50.0, D = 20.0;
     const double rc = 8.0, r = 2.5;
     auto shifted = dimer(r);
     auto bare = dimer(r);
     cpu::PairBorn on(A, rho, sigma, C, D, rc);
-    cpu::PairBorn off =
-        cpu::PairBorn(A, rho, sigma, C, D, rc).set_energy_shift(false);
+    cpu::PairBorn off = cpu::PairBorn(A, rho, sigma, C, D, rc).set_energy_shift(false);
     evaluate_born(on, shifted);
     evaluate_born(off, bare);
     EXPECT_NEAR(bare.meta.get(kEnergy), U_un(A, rho, sigma, C, D, r), 1e-12);
-    EXPECT_NEAR(shifted.meta.get(kEnergy) - bare.meta.get(kEnergy),
-                -U_un(A, rho, sigma, C, D, rc), 1e-12);
+    EXPECT_NEAR(shifted.meta.get(kEnergy) - bare.meta.get(kEnergy), -U_un(A, rho, sigma, C, D, rc), 1e-12);
     // The shift is a constant: identical forces.
     EXPECT_EQ(bare.span(kAtom_fx)[0], shifted.span(kAtom_fx)[0]);
 
@@ -316,16 +321,15 @@ TEST(PairBorn, SetEnergyShiftOffGivesBarePotential) {
     evaluate_born(t_on, f_on);
     evaluate_born(t_off, f_off);
     const auto& e = table[1];
-    EXPECT_NEAR(f_off.meta.get(kEnergy),
-                U_un(e.A, e.rho, e.sigma, e.C, e.D, 2.9), 1e-13);
-    EXPECT_NEAR(f_on.meta.get(kEnergy) - f_off.meta.get(kEnergy),
-                -U_un(e.A, e.rho, e.sigma, e.C, e.D, 9.0), 1e-13);
+    EXPECT_NEAR(f_off.meta.get(kEnergy), U_un(e.A, e.rho, e.sigma, e.C, e.D, 2.9), 1e-13);
+    EXPECT_NEAR(f_on.meta.get(kEnergy) - f_off.meta.get(kEnergy), -U_un(e.A, e.rho, e.sigma, e.C, e.D, 9.0), 1e-13);
 }
 
 // Oracle: the homogeneous-fluid tail as a numerical quadrature of the
 // potential itself, E = Σ_ij 2π N_i N_j/V ∫ r²U and W_αα = Σ_ij −(2π/3)
 // N_i N_j/V ∫ r³U' over [r_c, ∞), ordered type pairs.
-TEST(PairBorn, SetTailCorrectionEqualsIntegralOfPotential) {
+TEST(PairBorn, SetTailCorrectionEqualsIntegralOfPotential)
+{
     const auto table = nacl_fixture::tosi_fumi();
     const double rc = 5.0, box = 31.0;
     const int n_na = 4, n_cl = 6;
@@ -333,40 +337,30 @@ TEST(PairBorn, SetTailCorrectionEqualsIntegralOfPotential) {
 
     double e_want = 0.0, w_want = 0.0;
     for (int ti = 0; ti < 2; ++ti)
-        for (int tj = 0; tj < 2; ++tj) {
+        for (int tj = 0; tj < 2; ++tj)
+        {
             const auto& c = table[ti + tj]; // rows 00, 01, 11
-            const auto u = [&](double r) {
-                return U_un(c.A, c.rho, c.sigma, c.C, c.D, r);
-            };
-            const auto du = [&](double r) {
-                return dUdr(c.A, c.rho, c.sigma, c.C, c.D, r);
-            };
+            const auto u = [&](double r) { return U_un(c.A, c.rho, c.sigma, c.C, c.D, r); };
+            const auto du = [&](double r) { return dUdr(c.A, c.rho, c.sigma, c.C, c.D, r); };
             const double pairs = counts[ti] * counts[tj];
-            e_want +=
-                2.0 * M_PI * pairs * integrate_to_infinity(rc, [&](double r) {
-                    return r * r * u(r);
-                });
-            w_want += -(2.0 / 3.0) * M_PI * pairs
-                      * integrate_to_infinity(
-                          rc, [&](double r) { return r * r * r * du(r); });
+            e_want += 2.0 * M_PI * pairs * integrate_to_infinity(rc, [&](double r) { return r * r * u(r); });
+            w_want +=
+                -(2.0 / 3.0) * M_PI * pairs * integrate_to_infinity(rc, [&](double r) { return r * r * r * du(r); });
         }
     const double vol = box * box * box;
 
-    for (const bool shift : {true, false}) {
+    for (const bool shift : {true, false})
+    {
         auto f_on = ions(n_na, n_cl, box);
         auto f_off = ions(n_na, n_cl, box);
-        cpu::PairBorn with = cpu::PairBorn(table, rc)
-                                 .set_energy_shift(shift)
-                                 .set_tail_correction(true);
-        cpu::PairBorn without =
-            cpu::PairBorn(table, rc).set_energy_shift(shift);
+        cpu::PairBorn with = cpu::PairBorn(table, rc).set_energy_shift(shift).set_tail_correction(true);
+        cpu::PairBorn without = cpu::PairBorn(table, rc).set_energy_shift(shift);
         evaluate_born(with, f_on);
         evaluate_born(without, f_off);
-        EXPECT_NEAR(f_on.meta.get(kEnergy) - f_off.meta.get(kEnergy),
-                    e_want / vol, 1e-10 * std::abs(e_want / vol));
+        EXPECT_NEAR(f_on.meta.get(kEnergy) - f_off.meta.get(kEnergy), e_want / vol, 1e-10 * std::abs(e_want / vol));
         for (int d = 0; d < 3; ++d)
-            EXPECT_NEAR(f_on.meta.get(kStress)[d] - f_off.meta.get(kStress)[d],
-                        w_want / vol, 1e-10 * std::abs(w_want / vol));
+            EXPECT_NEAR(f_on.meta.get(kStress)[d] - f_off.meta.get(kStress)[d], w_want / vol,
+                        1e-10 * std::abs(w_want / vol));
         for (int d = 3; d < 6; ++d)
             EXPECT_EQ(f_on.meta.get(kStress)[d], f_off.meta.get(kStress)[d]);
     }
@@ -374,19 +368,16 @@ TEST(PairBorn, SetTailCorrectionEqualsIntegralOfPotential) {
     // Single-type form: every atom is the one Born type.
     const auto& c = table[2];
     const double n = n_na + n_cl;
-    const double e1 =
-        2.0 * M_PI * n * n * integrate_to_infinity(rc, [&](double r) {
-            return r * r * U_un(c.A, c.rho, c.sigma, c.C, c.D, r);
-        });
+    const double e1 = 2.0 * M_PI * n * n * integrate_to_infinity(rc, [&](double r) {
+                          return r * r * U_un(c.A, c.rho, c.sigma, c.C, c.D, r);
+                      });
     auto f_on = ions(n_na, n_cl, box);
     auto f_off = ions(n_na, n_cl, box);
-    cpu::PairBorn with = cpu::PairBorn(c.A, c.rho, c.sigma, c.C, c.D, rc)
-                             .set_tail_correction(true);
+    cpu::PairBorn with = cpu::PairBorn(c.A, c.rho, c.sigma, c.C, c.D, rc).set_tail_correction(true);
     cpu::PairBorn without(c.A, c.rho, c.sigma, c.C, c.D, rc);
     evaluate_born(with, f_on);
     evaluate_born(without, f_off);
-    EXPECT_NEAR(f_on.meta.get(kEnergy) - f_off.meta.get(kEnergy), e1 / vol,
-                1e-10 * std::abs(e1 / vol));
+    EXPECT_NEAR(f_on.meta.get(kEnergy) - f_off.meta.get(kEnergy), e1 / vol, 1e-10 * std::abs(e1 / vol));
 }
 
 // The multi-type table walks a NeighborList that covers its cutoff (owned
@@ -395,7 +386,8 @@ TEST(PairBorn, SetTailCorrectionEqualsIntegralOfPotential) {
 // rounding (the sums run in another order; measured below 1e-14). Cutoff
 // 5.6 Å, just inside L/2: every image but the nearest is out of range. A
 // list that stops short of the cutoff is never walked.
-TEST(PairBorn, LaunchMultiTypeOnCoveringListMatchesAllPairs) {
+TEST(PairBorn, LaunchMultiTypeOnCoveringListMatchesAllPairs)
+{
     constexpr double kCut = 5.6;
     const Sums all_pairs = tosi_fumi_sums(kCut, std::nullopt);
     ASSERT_NE(all_pairs.energy, 0.0);
@@ -409,37 +401,35 @@ TEST(PairBorn, LaunchMultiTypeOnCoveringListMatchesAllPairs) {
 // units. The shared NEMD fixture table must evaluate to that potential to
 // the 6 digits Valeriani print; a table short by any constant factor on C
 // or D misses by 1e-3 eV or more at these separations.
-TEST(PairBorn, LaunchReproducesPublishedTosiFumiPotential) {
+TEST(PairBorn, LaunchReproducesPublishedTosiFumiPotential)
+{
     constexpr double kKjPerMolPerEv = 96.48533212; // N_A e / 1000
     constexpr double kB = 3.1546;                  // [1/Å]
-    struct Row {
+    struct Row
+    {
         int ti, tj;
         double A, C, D, sigma, r;
     };
     const Row rows[] = {
-        {nacl_fixture::kNa, nacl_fixture::kNa, 25.4435, 101.1719, 48.1771,
-         2.340, 3.0},
-        {nacl_fixture::kNa, nacl_fixture::kCl, 20.3548, 674.4793, 837.0770,
-         2.755, 2.8},
-        {nacl_fixture::kCl, nacl_fixture::kCl, 15.2661, 6985.6786, 14031.5785,
-         3.170, 3.6},
+        {nacl_fixture::kNa, nacl_fixture::kNa, 25.4435, 101.1719, 48.1771, 2.340, 3.0},
+        {nacl_fixture::kNa, nacl_fixture::kCl, 20.3548, 674.4793, 837.0770, 2.755, 2.8},
+        {nacl_fixture::kCl, nacl_fixture::kCl, 15.2661, 6985.6786, 14031.5785, 3.170, 3.6},
     };
-    for (const Row& w : rows) {
-        const double want = (w.A * std::exp(kB * (w.sigma - w.r))
-                             - w.C / std::pow(w.r, 6) - w.D / std::pow(w.r, 8))
-                            / kKjPerMolPerEv;
+    for (const Row& w : rows)
+    {
+        const double want =
+            (w.A * std::exp(kB * (w.sigma - w.r)) - w.C / std::pow(w.r, 6) - w.D / std::pow(w.r, 8)) / kKjPerMolPerEv;
         auto f = dimer(w.r, w.ti, w.tj);
-        cpu::PairBorn born = cpu::PairBorn(nacl_fixture::tosi_fumi(), 9.0)
-                                 .set_energy_shift(false);
+        cpu::PairBorn born = cpu::PairBorn(nacl_fixture::tosi_fumi(), 9.0).set_energy_shift(false);
         evaluate_born(born, f);
-        EXPECT_NEAR(f.meta.get(kEnergy), want, 2e-6)
-            << "types " << w.ti << "-" << w.tj << " at r = " << w.r;
+        EXPECT_NEAR(f.meta.get(kEnergy), want, 2e-6) << "types " << w.ti << "-" << w.tj << " at r = " << w.r;
     }
 }
 
 // ── Virial and requests ──────────────────────────────────────────────────
 
-namespace {
+namespace
+{
 // Born–Mayer–Huggins, Tosi–Fumi Na+/Cl- unlike-pair row (see pair_born.h).
 constexpr double kVirA = 0.21096;   // [eV]
 constexpr double kVirRho = 0.317;   // [Å]
@@ -448,40 +438,36 @@ constexpr double kVirC = 4.3691;    // [eV Å⁶]
 constexpr double kVirD = 5.4176;    // [eV Å⁸]
 } // namespace
 
-TEST(PairBorn, LaunchVirialMatchesPairSum) {
+TEST(PairBorn, LaunchVirialMatchesPairSum)
+{
     cpu::Frame f = pot_test::cluster(1.0);
-    cpu::PairBorn born{kVirA, kVirRho, kVirSigma,
-                       kVirC, kVirD,   pot_test::kVirialCutoff};
+    cpu::PairBorn born{kVirA, kVirRho, kVirSigma, kVirC, kVirD, pot_test::kVirialCutoff};
     pot_test::expect_virial_matches_pair_sum(
         born, f, pot_test::kVirialCutoff,
         [&](int, int, double r2) {
             const double r = std::sqrt(r2);
             const double r6 = r2 * r2 * r2;
             const double r8 = r6 * r2;
-            const double dUdr =
-                -kVirA / kVirRho * std::exp((kVirSigma - r) / kVirRho)
-                + 6.0 * kVirC / (r6 * r) - 8.0 * kVirD / (r8 * r);
+            const double dUdr = -kVirA / kVirRho * std::exp((kVirSigma - r) / kVirRho) + 6.0 * kVirC / (r6 * r) -
+                                8.0 * kVirD / (r8 * r);
             return -dUdr / r;
         },
         1e-3);
 }
 
-TEST(PairBorn, LaunchVirialTraceIsMinusThreeVdEdV) {
+TEST(PairBorn, LaunchVirialTraceIsMinusThreeVdEdV)
+{
     pot_test::expect_virial_trace_is_minus_three_v_dedv(
-        [] {
-            return cpu::PairBorn{kVirA, kVirRho, kVirSigma,
-                                 kVirC, kVirD,   pot_test::kVirialCutoff};
-        },
+        [] { return cpu::PairBorn{kVirA, kVirRho, kVirSigma, kVirC, kVirD, pot_test::kVirialCutoff}; },
         [](double l) { return pot_test::cluster(l); }, 1e-3);
 }
 
-TEST(PairBorn, LaunchMultiTypeTableWritesSameVirial) {
+TEST(PairBorn, LaunchMultiTypeTableWritesSameVirial)
+{
     cpu::Frame f_single = pot_test::cluster(1.0);
     cpu::Frame f_multi = pot_test::cluster(1.0);
-    cpu::PairBorn single{kVirA, kVirRho, kVirSigma,
-                         kVirC, kVirD,   pot_test::kVirialCutoff};
-    cpu::PairBorn multi{std::vector<cpu::BornTypeCoeff>{
-                            {0, 0, kVirA, kVirRho, kVirSigma, kVirC, kVirD}},
+    cpu::PairBorn single{kVirA, kVirRho, kVirSigma, kVirC, kVirD, pot_test::kVirialCutoff};
+    cpu::PairBorn multi{std::vector<cpu::BornTypeCoeff>{{0, 0, kVirA, kVirRho, kVirSigma, kVirC, kVirD}},
                         pot_test::kVirialCutoff};
     double e_s = 0, e_m = 0;
     pot_test::Voigt s_s, s_m;
@@ -489,11 +475,11 @@ TEST(PairBorn, LaunchMultiTypeTableWritesSameVirial) {
     pot_test::run_style(multi, f_multi, e_m, s_m);
     EXPECT_NEAR(e_s, e_m, 1e-12 * std::max(1.0, std::fabs(e_s)));
     for (int k = 0; k < 6; ++k)
-        EXPECT_NEAR(s_s.v[k], s_m.v[k],
-                    1e-11 * std::max(1.0, std::fabs(s_s.v[k])));
+        EXPECT_NEAR(s_s.v[k], s_m.v[k], 1e-11 * std::max(1.0, std::fabs(s_s.v[k])));
 }
 
-TEST(PairBorn, LaunchAppliesForceAndStressRequestsIndependently) {
-    pot_test::expect_force_and_stress_requests_independent(cpu::PairBorn{
-        kVirA, kVirRho, kVirSigma, kVirC, kVirD, pot_test::kVirialCutoff});
+TEST(PairBorn, LaunchAppliesForceAndStressRequestsIndependently)
+{
+    pot_test::expect_force_and_stress_requests_independent(
+        cpu::PairBorn{kVirA, kVirRho, kVirSigma, kVirC, kVirD, pot_test::kVirialCutoff});
 }

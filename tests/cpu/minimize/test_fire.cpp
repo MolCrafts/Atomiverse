@@ -15,15 +15,18 @@ using namespace ATV;
 
 namespace opt_test = atv_test::minimize;
 
-namespace {
-class FIRE : public ::testing::Test {
+namespace
+{
+class FIRE : public ::testing::Test
+{
   protected:
     cpu::Frame frame{2};
     cpu::Context context;
     ConvergenceMetrics metrics;
     cpu::minimizer::FIRE fire;
 
-    void SetUp() override {
+    void SetUp() override
+    {
         frame.box = cpu::Box::cubic(40);
         context.loop.metrics = &metrics;
         fire.dt0 = 1;
@@ -36,20 +39,18 @@ class FIRE : public ::testing::Test {
         fire.build({context, frame});
     }
 
-    void move() {
-        fire.launch(
-            {context, frame, slot_of(minimizer::Phase::search_direction), 0});
-    }
+    void move() { fire.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0}); }
 
-    void measure(double energy) {
+    void measure(double energy)
+    {
         frame.meta.get(kEnergy) = energy;
-        fire.launch(
-            {context, frame, slot_of(minimizer::Phase::convergence_check), 0});
+        fire.launch({context, frame, slot_of(minimizer::Phase::convergence_check), 0});
     }
 };
 } // namespace
 
-TEST_F(FIRE, LaunchGrowsOnlyAfterThresholdAndSaturatesTimestep) {
+TEST_F(FIRE, LaunchGrowsOnlyAfterThresholdAndSaturatesTimestep)
+{
     frame.span(kAtom_fx)[0] = 1;
     move();
     EXPECT_EQ(frame.span(kAtom_x)[0], 1);
@@ -62,7 +63,8 @@ TEST_F(FIRE, LaunchGrowsOnlyAfterThresholdAndSaturatesTimestep) {
     EXPECT_EQ(frame.span(kAtom_x)[0], 7.125);
 }
 
-TEST_F(FIRE, LaunchMixesAcrossAtomsBeforeDecayingAlpha) {
+TEST_F(FIRE, LaunchMixesAcrossAtomsBeforeDecayingAlpha)
+{
     fire.n_min = 0;
     frame.span(kAtom_fx)[0] = 5;
     move();
@@ -80,7 +82,8 @@ TEST_F(FIRE, LaunchMixesAcrossAtomsBeforeDecayingAlpha) {
     EXPECT_EQ(frame.span(kAtom_y)[1], 43.3125);
 }
 
-TEST_F(FIRE, LaunchResetsMovingStateAtExactlyZeroPower) {
+TEST_F(FIRE, LaunchResetsMovingStateAtExactlyZeroPower)
+{
     frame.span(kAtom_fx)[0] = 1;
     move();
     frame.span(kAtom_fx)[0] = 0;
@@ -90,7 +93,8 @@ TEST_F(FIRE, LaunchResetsMovingStateAtExactlyZeroPower) {
     EXPECT_EQ(frame.span(kAtom_z)[0], 0.5);
 }
 
-TEST_F(FIRE, LaunchCapsEachVectorWithoutClippingInertiaOrFrameVelocity) {
+TEST_F(FIRE, LaunchCapsEachVectorWithoutClippingInertiaOrFrameVelocity)
+{
     fire.max_step = 2.5;
     frame.span(kAtom_vx)[0] = 9;
     frame.span(kAtom_fx)[0] = 3;
@@ -107,7 +111,8 @@ TEST_F(FIRE, LaunchCapsEachVectorWithoutClippingInertiaOrFrameVelocity) {
     EXPECT_EQ(frame.span(kAtom_vx)[0], 9);
 }
 
-TEST_F(FIRE, LaunchMeasuresAtomicForceAndComponentDisplacement) {
+TEST_F(FIRE, LaunchMeasuresAtomicForceAndComponentDisplacement)
+{
     measure(8);
     EXPECT_FALSE(metrics.has_displacement);
     EXPECT_EQ(metrics.energy_change, 1e30);
@@ -125,15 +130,18 @@ TEST_F(FIRE, LaunchMeasuresAtomicForceAndComponentDisplacement) {
     EXPECT_DOUBLE_EQ(metrics.rms_displacement, std::sqrt(25.0 / 6));
 }
 
-TEST_F(FIRE, LaunchRejectsNonfiniteForceBeforeCoordinatesOrMetricsChange) {
+TEST_F(FIRE, LaunchRejectsNonfiniteForceBeforeCoordinatesOrMetricsChange)
+{
     opt_test::expect_nonfinite_force_rejected(fire);
 }
 
-TEST_F(FIRE, LaunchReportsNoEnergyDifferenceOnFirstMeasurement) {
+TEST_F(FIRE, LaunchReportsNoEnergyDifferenceOnFirstMeasurement)
+{
     opt_test::expect_first_measurement_has_no_energy_difference(fire);
 }
 
-TEST_F(FIRE, LaunchTreatsThresholdSpeedAsColdEvenWithPositivePower) {
+TEST_F(FIRE, LaunchTreatsThresholdSpeedAsColdEvenWithPositivePower)
+{
     fire.n_min = 0;
     frame.span(kAtom_fx)[0] = 1e-30;
     move();
@@ -142,7 +150,8 @@ TEST_F(FIRE, LaunchTreatsThresholdSpeedAsColdEvenWithPositivePower) {
     EXPECT_EQ(frame.span(kAtom_x)[0], 1);
 }
 
-TEST_F(FIRE, LaunchSkipsMixAtThresholdForce) {
+TEST_F(FIRE, LaunchSkipsMixAtThresholdForce)
+{
     frame.span(kAtom_fx)[0] = 3;
     frame.span(kAtom_fy)[0] = 4;
     move();
@@ -153,13 +162,14 @@ TEST_F(FIRE, LaunchSkipsMixAtThresholdForce) {
     EXPECT_EQ(frame.span(kAtom_y)[0], 8);
 }
 
-TEST_F(FIRE, LaunchProjectsFixedRowsAndNormalizesByMobileCount) {
+TEST_F(FIRE, LaunchProjectsFixedRowsAndNormalizesByMobileCount)
+{
     opt_test::expect_projected_step<cpu::minimizer::FIRE>();
 }
 
-TEST_F(FIRE, LaunchExcludesAnchorReactionFromSecondMix) {
-    frame.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
-                                          kColNone, kDynamicFieldId});
+TEST_F(FIRE, LaunchExcludesAnchorReactionFromSecondMix)
+{
+    frame.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     frame.span(minimizer::kAtomFixed)[0] = 1;
     frame.span(minimizer::kAtomFixed)[1] = 0;
     fire.dt0 = 0.5;

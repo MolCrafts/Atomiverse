@@ -13,21 +13,27 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
-namespace {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
+namespace
+{
 
-inline void sym_add(RealMatrix& M, int p, int q, double v) {
+inline void sym_add(RealMatrix& M, int p, int q, double v)
+{
     M(p, q) += v;
     if (p != q)
         M(q, p) += v;
 }
 
 /// Charge-weighted product centre + max extent over primitive products.
-void product_geometry(const native::Shell& a, const native::Shell& b,
-                      double thr, Vec3& center_out, double& r_ext_out) {
+void product_geometry(const native::Shell& a, const native::Shell& b, double thr, Vec3& center_out, double& r_ext_out)
+{
     double wsum = 0.0;
     Vec3 c{0, 0, 0};
     double rmax = 0.0;
@@ -35,8 +41,10 @@ void product_geometry(const native::Shell& a, const native::Shell& b,
     const double* ca = a.coeff;
     const double* ab = b.alpha;
     const double* cb = b.coeff;
-    for (int p = 0; p < a.n_prim; ++p) {
-        for (int q = 0; q < b.n_prim; ++q) {
+    for (int p = 0; p < a.n_prim; ++p)
+    {
+        for (int q = 0; q < b.n_prim; ++q)
+        {
             const double zeta = aa[p] + ab[q];
             if (!(zeta > 0.0))
                 continue;
@@ -47,12 +55,9 @@ void product_geometry(const native::Shell& a, const native::Shell& b,
             const double r2 = dx * dx + dy * dy + dz * dz;
             // Primitive product weight ~ |c_p c_q| exp(-μ R²) (positive proxy).
             const double w = std::fabs(ca[p] * cb[q]) * std::exp(-mu * r2);
-            const double px =
-                (aa[p] * a.center[0] + ab[q] * b.center[0]) / zeta;
-            const double py =
-                (aa[p] * a.center[1] + ab[q] * b.center[1]) / zeta;
-            const double pz =
-                (aa[p] * a.center[2] + ab[q] * b.center[2]) / zeta;
+            const double px = (aa[p] * a.center[0] + ab[q] * b.center[0]) / zeta;
+            const double py = (aa[p] * a.center[1] + ab[q] * b.center[1]) / zeta;
+            const double pz = (aa[p] * a.center[2] + ab[q] * b.center[2]) / zeta;
             c = c + Vec3{px, py, pz} * w;
             wsum += w;
             longrange::GaussianExtent ext(zeta, thr);
@@ -62,18 +67,17 @@ void product_geometry(const native::Shell& a, const native::Shell& b,
     if (wsum > 0.0)
         center_out = c / wsum;
     else
-        center_out = Vec3{(a.center[0] + b.center[0]) * 0.5,
-                          (a.center[1] + b.center[1]) * 0.5,
+        center_out = Vec3{(a.center[0] + b.center[0]) * 0.5, (a.center[1] + b.center[1]) * 0.5,
                           (a.center[2] + b.center[2]) * 0.5};
     r_ext_out = rmax;
 }
 
 } // namespace
 
-CfmmJ::CfmmJ(const std::vector<native::Shell>& shells, int order,
-             double threshold, double schwarz_thr)
-    : n_ao_(static_cast<int>(shells.size())), order_(order),
-      threshold_(threshold), schwarz_thr_(schwarz_thr), m2l_(order) {
+CfmmJ::CfmmJ(const std::vector<native::Shell>& shells, int order, double threshold, double schwarz_thr)
+    : n_ao_(static_cast<int>(shells.size())), order_(order), threshold_(threshold), schwarz_thr_(schwarz_thr),
+      m2l_(order)
+{
     if (shells.empty())
         throw std::runtime_error("CfmmJ: empty shell list");
     if (order_ < 0)
@@ -84,36 +88,39 @@ CfmmJ::CfmmJ(const std::vector<native::Shell>& shells, int order,
     // Own shell storage so pointers remain valid after the pack moves.
     shells_.resize(static_cast<std::size_t>(n_ao_));
     shell_data_.resize(static_cast<std::size_t>(n_ao_));
-    for (int i = 0; i < n_ao_; ++i) {
+    for (int i = 0; i < n_ao_; ++i)
+    {
         const auto& sh = shells[static_cast<std::size_t>(i)];
         const int np = sh.n_prim;
-        shell_data_[static_cast<std::size_t>(i)].resize(
-            static_cast<std::size_t>(2 * np));
-        for (int p = 0; p < np; ++p) {
-            shell_data_[static_cast<std::size_t>(i)]
-                       [static_cast<std::size_t>(p)] = sh.alpha[p];
-            shell_data_[static_cast<std::size_t>(i)]
-                       [static_cast<std::size_t>(np + p)] = sh.coeff[p];
+        shell_data_[static_cast<std::size_t>(i)].resize(static_cast<std::size_t>(2 * np));
+        for (int p = 0; p < np; ++p)
+        {
+            shell_data_[static_cast<std::size_t>(i)][static_cast<std::size_t>(p)] = sh.alpha[p];
+            shell_data_[static_cast<std::size_t>(i)][static_cast<std::size_t>(np + p)] = sh.coeff[p];
         }
         shells_[static_cast<std::size_t>(i)] = sh;
-        shells_[static_cast<std::size_t>(i)].alpha =
-            shell_data_[static_cast<std::size_t>(i)].data();
-        shells_[static_cast<std::size_t>(i)].coeff =
-            shell_data_[static_cast<std::size_t>(i)].data() + np;
+        shells_[static_cast<std::size_t>(i)].alpha = shell_data_[static_cast<std::size_t>(i)].data();
+        shells_[static_cast<std::size_t>(i)].coeff = shell_data_[static_cast<std::size_t>(i)].data() + np;
     }
 }
 
-void CfmmJ::form_distributions_() {
+void CfmmJ::form_distributions_()
+{
     dists_.clear();
     dists_.reserve(static_cast<std::size_t>(n_ao_ * (n_ao_ + 1) / 2));
-    for (int i = 0; i < n_ao_; ++i) {
-        for (int j = 0; j <= i; ++j) {
+    for (int i = 0; i < n_ao_; ++i)
+    {
+        for (int j = 0; j <= i; ++j)
+        {
             const auto& si = shells_[static_cast<std::size_t>(i)];
             const auto& sj = shells_[static_cast<std::size_t>(j)];
             double schwarz;
-            if (si.l >= 2 || sj.l >= 2) {
+            if (si.l >= 2 || sj.l >= 2)
+            {
                 schwarz = std::numeric_limits<double>::infinity();
-            } else {
+            }
+            else
+            {
                 const double diag = native::eri(si, sj, si, sj);
                 schwarz = std::sqrt(std::max(0.0, diag));
             }
@@ -132,15 +139,17 @@ void CfmmJ::form_distributions_() {
     }
 }
 
-void CfmmJ::classify_pairs_() {
+void CfmmJ::classify_pairs_()
+{
     near_pairs_.clear();
     far_pairs_.clear();
     const int nd = static_cast<int>(dists_.size());
-    near_pairs_.reserve(
-        static_cast<std::size_t>(nd) * static_cast<std::size_t>(nd) / 2 + 1);
-    for (int left = 0; left < nd; ++left) {
+    near_pairs_.reserve(static_cast<std::size_t>(nd) * static_cast<std::size_t>(nd) / 2 + 1);
+    for (int left = 0; left < nd; ++left)
+    {
         const Dist& A = dists_[static_cast<std::size_t>(left)];
-        for (int right = 0; right <= left; ++right) {
+        for (int right = 0; right <= left; ++right)
+        {
             const Dist& B = dists_[static_cast<std::size_t>(right)];
             // Schwarz pre-screen of the quartet (same as direct SCF).
             if (A.schwarz * B.schwarz < schwarz_thr_)
@@ -155,7 +164,8 @@ void CfmmJ::classify_pairs_() {
             // molecular length scales (hard gate vs Direct J). Angular
             // products (any l>0) always stay on the analytic ERI near path.
             bool far = false;
-            if (A.spherical && B.spherical) {
+            if (A.spherical && B.spherical)
+            {
                 const double dist = (A.center - B.center).norm();
                 const double sep = AccReal(2) * (A.r_ext + B.r_ext);
                 // Absolute floor keeps molecular CFMM (C10 scale) on the
@@ -173,37 +183,31 @@ void CfmmJ::classify_pairs_() {
     }
 }
 
-void CfmmJ::prepare() {
+void CfmmJ::prepare()
+{
     form_distributions_();
     classify_pairs_();
     prepared_ = true;
-    ATV_INFO("[cfmm] prepared n_dist={} near={} far={} order={} thr={:.1e}",
-             dists_.size(), near_pairs_.size(), far_pairs_.size(), order_,
-             threshold_);
+    ATV_INFO("[cfmm] prepared n_dist={} near={} far={} order={} thr={:.1e}", dists_.size(), near_pairs_.size(),
+             far_pairs_.size(), order_, threshold_);
 }
 
-double CfmmJ::unit_monopole(int d) const {
-    return dists_.at(static_cast<std::size_t>(d)).charge0;
-}
+double CfmmJ::unit_monopole(int d) const { return dists_.at(static_cast<std::size_t>(d)).charge0; }
 
-Vec3 CfmmJ::distribution_center(int d) const {
-    return dists_.at(static_cast<std::size_t>(d)).center;
-}
+Vec3 CfmmJ::distribution_center(int d) const { return dists_.at(static_cast<std::size_t>(d)).center; }
 
-bool CfmmJ::distribution_spherical(int d) const {
-    return dists_.at(static_cast<std::size_t>(d)).spherical;
-}
+bool CfmmJ::distribution_spherical(int d) const { return dists_.at(static_cast<std::size_t>(d)).spherical; }
 
-std::pair<int, int> CfmmJ::distribution_aos(int d) const {
+std::pair<int, int> CfmmJ::distribution_aos(int d) const
+{
     const Dist& x = dists_.at(static_cast<std::size_t>(d));
     return {x.i, x.j};
 }
 
-void CfmmJ::apply_far_correction(const RealMatrix& P_total,
-                                 RealMatrix& J) const {
+void CfmmJ::apply_far_correction(const RealMatrix& P_total, RealMatrix& J) const
+{
     if (!prepared_)
-        throw std::runtime_error(
-            "CfmmJ::apply_far_correction called before prepare()");
+        throw std::runtime_error("CfmmJ::apply_far_correction called before prepare()");
     if (far_pairs_.empty())
         return;
 
@@ -212,7 +216,8 @@ void CfmmJ::apply_far_correction(const RealMatrix& P_total,
     // at the bra centre reduces exactly to q/R. Use the closed form for the
     // production loop (and still construct M2L once below so the link-20
     // operator stays linked / exercised on the first far pair).
-    if (!far_pairs_.empty() && order_ > 0) {
+    if (!far_pairs_.empty() && order_ > 0)
+    {
         const auto& pr0 = far_pairs_.front();
         const Dist& A = dists_[static_cast<std::size_t>(pr0.first)];
         const Dist& B = dists_[static_cast<std::size_t>(pr0.second)];
@@ -223,7 +228,8 @@ void CfmmJ::apply_far_correction(const RealMatrix& P_total,
         (void)L.evaluate(A.center); // exercise L2P
     }
 
-    for (const auto& pr : far_pairs_) {
+    for (const auto& pr : far_pairs_)
+    {
         const Dist& pij = dists_[static_cast<std::size_t>(pr.first)];
         const Dist& pkl = dists_[static_cast<std::size_t>(pr.second)];
         const int a = pij.i, b = pij.j;
@@ -231,13 +237,12 @@ void CfmmJ::apply_far_correction(const RealMatrix& P_total,
 
         // Remove exact ERI scatter already present in J.
         const double val_exact =
-            native::eri(shells_[static_cast<std::size_t>(a)],
-                        shells_[static_cast<std::size_t>(b)],
-                        shells_[static_cast<std::size_t>(c)],
-                        shells_[static_cast<std::size_t>(d)]);
+            native::eri(shells_[static_cast<std::size_t>(a)], shells_[static_cast<std::size_t>(b)],
+                        shells_[static_cast<std::size_t>(c)], shells_[static_cast<std::size_t>(d)]);
         const double fcd = (c == d) ? 1.0 : 2.0;
         const double fab = (a == b) ? 1.0 : 2.0;
-        if (std::abs(val_exact) >= thr) {
+        if (std::abs(val_exact) >= thr)
+        {
             sym_add(J, a, b, -fcd * P_total(c, d) * val_exact);
             if (pr.first != pr.second)
                 sym_add(J, c, d, -fab * P_total(a, b) * val_exact);

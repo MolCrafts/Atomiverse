@@ -21,7 +21,8 @@
 
 using ATV::cpu::gpw::GthPotential;
 
-namespace {
+namespace
+{
 constexpr double kTol = 1e-12; // the tables are exact decimal transcriptions
 } // namespace
 
@@ -29,7 +30,8 @@ constexpr double kTol = 1e-12; // the tables are exact decimal transcriptions
 // three nonlocal channels l=0 (3 proj), l=1 (2 proj), l=2 (1 proj). A table
 // that silently dropped the l=2 (d) channel would still "work" and be
 // physically wrong, so the channel structure is asserted.
-TEST(GthPotential, ConstructorLoadsZincPbeQ12WithDChannel) {
+TEST(GthPotential, ConstructorLoadsZincPbeQ12WithDChannel)
+{
     GthPotential p = GthPotential(molrs::Element::Zn, "GTH-PBE-q12");
     EXPECT_EQ(p.zion, 12);
     EXPECT_DOUBLE_EQ(p.rloc, 0.51000000);
@@ -56,7 +58,8 @@ TEST(GthPotential, ConstructorLoadsZincPbeQ12WithDChannel) {
 
 // Na GTH-PBE-q9 (semicore): occupation 3 6 -> zion 9; two channels l=0,1 each
 // with a single projector. No d channel.
-TEST(GthPotential, ConstructorLoadsSodiumPbeQ9) {
+TEST(GthPotential, ConstructorLoadsSodiumPbeQ9)
+{
     GthPotential p = GthPotential(molrs::Element::Na, "GTH-PBE-q9");
     EXPECT_EQ(p.zion, 9);
     EXPECT_DOUBLE_EQ(p.rloc, 0.18000000);
@@ -74,7 +77,8 @@ TEST(GthPotential, ConstructorLoadsSodiumPbeQ9) {
 }
 
 // Cl GTH-PBE-q7: occupation 2 5 -> zion 7; l=0 has a 2x2 h, l=1 a single proj.
-TEST(GthPotential, ConstructorLoadsChlorinePbeQ7) {
+TEST(GthPotential, ConstructorLoadsChlorinePbeQ7)
+{
     GthPotential p = GthPotential(molrs::Element::Cl, "GTH-PBE-q7");
     EXPECT_EQ(p.zion, 7);
     EXPECT_DOUBLE_EQ(p.rloc, 0.41000000);
@@ -93,7 +97,8 @@ TEST(GthPotential, ConstructorLoadsChlorinePbeQ7) {
     EXPECT_DOUBLE_EQ(p.channels[1].hij(0, 0), 4.33877527);
 }
 
-TEST(GthPotential, ConstructorLoadsCarbonPbeQ4) {
+TEST(GthPotential, ConstructorLoadsCarbonPbeQ4)
+{
     const GthPotential carbon(molrs::Element::C, "GTH-PBE-q4");
     EXPECT_EQ(carbon.zion, 4);
     EXPECT_DOUBLE_EQ(carbon.rloc, 0.33847124);
@@ -108,7 +113,8 @@ TEST(GthPotential, ConstructorLoadsCarbonPbeQ4) {
     EXPECT_DOUBLE_EQ(channel.hij(0, 0), 9.62248665);
 }
 
-TEST(GthPotential, ConstructorLoadsAluminiumPbeQ3) {
+TEST(GthPotential, ConstructorLoadsAluminiumPbeQ3)
+{
     const GthPotential p(molrs::Element::Al, "GTH-PBE-q3");
     EXPECT_EQ(p.zion, 3);
     ASSERT_EQ(p.channels.size(), 2u);
@@ -118,7 +124,8 @@ TEST(GthPotential, ConstructorLoadsAluminiumPbeQ3) {
 }
 
 // Si GTH-PBE-q4 (gpw-pbesol-si table row).
-TEST(GthPotential, ConstructorLoadsSiliconPbeQ4) {
+TEST(GthPotential, ConstructorLoadsSiliconPbeQ4)
+{
     const GthPotential si = GthPotential(molrs::Element::Si, "GTH-PBE-q4");
     EXPECT_EQ(si.zion, 4);
     EXPECT_NEAR(si.rloc, 0.44000000, kTol);
@@ -135,7 +142,8 @@ TEST(GthPotential, ConstructorLoadsSiliconPbeQ4) {
 }
 
 // The light elements of the slab + water.
-TEST(GthPotential, ConstructorLoadsOxygenAndHydrogenPbe) {
+TEST(GthPotential, ConstructorLoadsOxygenAndHydrogenPbe)
+{
     const GthPotential o = GthPotential(molrs::Element::O, "GTH-PBE-q6");
     EXPECT_EQ(o.zion, 6);
     EXPECT_GT(o.cloc.size(), 0u);
@@ -146,12 +154,12 @@ TEST(GthPotential, ConstructorLoadsOxygenAndHydrogenPbe) {
 
 // No fallback: an unknown potential name throws. A fallback value here would
 // be a silently wrong pseudopotential.
-TEST(GthPotential, ConstructorRejectsUnknownName) {
-    EXPECT_THROW(GthPotential(molrs::Element::Zn, "GTH-NOPE-q12"),
-                 std::runtime_error);
+TEST(GthPotential, ConstructorRejectsUnknownName)
+{
+    EXPECT_THROW(GthPotential(molrs::Element::Zn, "GTH-NOPE-q12"), std::runtime_error);
 }
 
-TEST(GthPotential, ConstructorRejectsUnsupportedElement) {
-    EXPECT_THROW(GthPotential(molrs::Element::Pu, "GTH-PBE-q1"),
-                 std::runtime_error);
+TEST(GthPotential, ConstructorRejectsUnsupportedElement)
+{
+    EXPECT_THROW(GthPotential(molrs::Element::Pu, "GTH-PBE-q1"), std::runtime_error);
 }

@@ -2,13 +2,13 @@
 #include <gtest/gtest.h>
 #include <numeric>
 using namespace ATV::cpu::scf;
-TEST(CphfPack, ContractDensityResponseMatchesForwardOverlapAndRotation) {
+TEST(CphfPack, ContractDensityResponseMatchesForwardOverlapAndRotation)
+{
     // Synthetic three-orbital problem with two occupied columns.
     internal::IntegralWorkspace pack;
     pack.S = xt::eye<double>(3);
     pack.ERI = xt::zeros<double>({3, 3, 3, 3});
-    SlaterDeterminant det{pack.S, RealVector{-1., -.4, .7},
-                          RealVector{1., 1., 0.}, 2};
+    SlaterDeterminant det{pack.S, RealVector{-1., -.4, .7}, RealVector{1., 1., 0.}, 2};
     internal::OrbitalHessian oh(det, pack.ERI);
     xt::xtensor<double, 4> ds = xt::zeros<double>({1, 3, 3, 3}), df = ds;
     ds(0, 0, 0, 1) = ds(0, 0, 1, 0) = .2;
@@ -17,19 +17,20 @@ TEST(CphfPack, ContractDensityResponseMatchesForwardOverlapAndRotation) {
     internal::CphfPack cp(det, oh, pack, pack.ERI, ds, df);
     RealMatrix v = {{.1, .2, .3}, {.2, .4, .5}, {.3, .5, .6}};
     cp.solve();
-    for (int threshold : {0, 256}) {
+    for (int threshold : {0, 256})
+    {
         cp.dense_threshold = threshold;
         auto grad = cp.contract_density_response(v);
-        for (int x = 0; x < 3; ++x) {
+        for (int x = 0; x < 3; ++x)
+        {
             auto dp = cp.density_response(x);
-            EXPECT_NEAR(grad(0, x),
-                        std::inner_product(dp.begin(), dp.end(), v.begin(), 0.),
-                        1e-13);
+            EXPECT_NEAR(grad(0, x), std::inner_product(dp.begin(), dp.end(), v.begin(), 0.), 1e-13);
         }
     }
 }
 
-TEST(CphfPack, SolveIterativeSatisfiesSingletEquationsForEachPerturbation) {
+TEST(CphfPack, SolveIterativeSatisfiesSingletEquationsForEachPerturbation)
+{
     internal::IntegralWorkspace pack;
     pack.S = xt::eye<double>(3);
     pack.ERI = xt::zeros<double>({3, 3, 3, 3});
@@ -40,8 +41,7 @@ TEST(CphfPack, SolveIterativeSatisfiesSingletEquationsForEachPerturbation) {
             for (int k = 0; k < 3; ++k)
                 for (int l = 0; l < 3; ++l)
                     pack.ERI(i, j, k, l) = q(i, j) * q(k, l);
-    SlaterDeterminant det{pack.S, RealVector{-1., .4, .7},
-                          RealVector{1., 0., 0.}, 1};
+    SlaterDeterminant det{pack.S, RealVector{-1., .4, .7}, RealVector{1., 0., 0.}, 1};
     internal::OrbitalHessian oh(det, pack.ERI);
     xt::xtensor<double, 4> ds = xt::zeros<double>({1, 3, 3, 3}), df = ds;
     df(0, 0, 1, 0) = df(0, 0, 0, 1) = .3;
@@ -50,9 +50,9 @@ TEST(CphfPack, SolveIterativeSatisfiesSingletEquationsForEachPerturbation) {
     cp.dense_threshold = 0;
     cp.solve();
     EXPECT_EQ(cp.iterations(), 2);
-    for (int x = 0; x < 3; ++x) {
-        const auto lhs =
-            cp.apply_lhs({cp.response()(x, 0), cp.response()(x, 1)});
+    for (int x = 0; x < 3; ++x)
+    {
+        const auto lhs = cp.apply_lhs({cp.response()(x, 0), cp.response()(x, 1)});
         for (int p = 0; p < 2; ++p)
             EXPECT_NEAR(lhs(p), -cp.rhs()(x, p), cp.cg_tol);
     }

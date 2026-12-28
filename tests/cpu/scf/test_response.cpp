@@ -16,36 +16,41 @@
 
 using namespace ATV;
 
-TEST(Polarizability, RunRejectsReferenceThatHasNotRun) {
+TEST(Polarizability, RunRejectsReferenceThatHasNotRun)
+{
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    EXPECT_THROW(cpu::scf::Polarizability<cpu::scf::RHF>{rhf}.run(),
-                 std::runtime_error);
+    EXPECT_THROW(cpu::scf::Polarizability<cpu::scf::RHF>{rhf}.run(), std::runtime_error);
 }
 
-TEST(Stability, RunRejectsReferenceThatHasNotRun) {
+TEST(Stability, RunRejectsReferenceThatHasNotRun)
+{
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     using Stab = cpu::scf::Stability<cpu::scf::RHF>;
     EXPECT_THROW(Stab{rhf}.run(), std::runtime_error);
 }
 
-TEST(Hessian, RunRejectsDensityFittedRHFBeforeSCF) {
+TEST(Hessian, RunRejectsDensityFittedRHFBeforeSCF)
+{
     using namespace cpu::scf;
     cpu::Frame frame(1);
     RHF rhf{BasisSet::STO3G};
-    for (auto fit : {RI::J, RI::JK}) {
+    for (auto fit : {RI::J, RI::JK})
+    {
         rhf.ri = fit;
-        try {
+        try
+        {
             Hessian{rhf}.run(frame);
-            FAIL()
-                << "Expected RI rejection before reading the incomplete Frame";
-        } catch (const std::runtime_error& error) {
-            EXPECT_NE(std::string_view(error.what()).find("density fitting"),
-                      std::string_view::npos);
+            FAIL() << "Expected RI rejection before reading the incomplete Frame";
+        }
+        catch (const std::runtime_error& error)
+        {
+            EXPECT_NE(std::string_view(error.what()).find("density fitting"), std::string_view::npos);
         }
     }
 }
 
-TEST(Hessian, RunRejectsUnsupportedMP2ReferencesBeforeSCF) {
+TEST(Hessian, RunRejectsUnsupportedMP2ReferencesBeforeSCF)
+{
     using namespace cpu::scf;
     cpu::Frame frame(1);
     RHF rhf{BasisSet::STO3G};
@@ -65,12 +70,14 @@ TEST(Hessian, RunRejectsUnsupportedMP2ReferencesBeforeSCF) {
 
     WithSolvent<RHF> solvated{RHF{BasisSet::STO3G}, SolventModel::CPCM, 78.4};
     MP2 mp_pcm{solvated.mf};
-    try {
+    try
+    {
         Hessian{mp_pcm}.run(frame);
         FAIL() << "Expected rejection before SCF";
-    } catch (const std::invalid_argument& error) {
-        EXPECT_STREQ(error.what(),
-                     "MP2 Hessian does not support continuum solvation");
+    }
+    catch (const std::invalid_argument& error)
+    {
+        EXPECT_STREQ(error.what(), "MP2 Hessian does not support continuum solvation");
     }
 }
 

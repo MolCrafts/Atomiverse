@@ -12,8 +12,10 @@
 #include <string>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 class Frame; // fwd — keeps this header CUDA-safe
 
@@ -25,7 +27,8 @@ class Frame; // fwd — keeps this header CUDA-safe
 /// throws with the how-to. Extraction
 /// scratch is reused across calls, so per-frame appends on a long-lived
 /// writer do not reallocate on the steady-state path.
-class XYZ {
+class XYZ
+{
   public:
     /// @brief Construct.
     /// @param filename Output XYZ path.

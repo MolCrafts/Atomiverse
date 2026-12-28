@@ -31,11 +31,14 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/replica/replica_expansion.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 /// @brief The band: N replicas expanded from one Frame, plus their collective status.
-class ReplicaSet {
+class ReplicaSet
+{
   public:
     /// @brief Expand `initial` through `expansion`.
     ///
@@ -47,8 +50,9 @@ class ReplicaSet {
     /// @param initial The Frame passed to `Driver::run()`.
     /// @param expansion The strategy; borrowed for the duration of this call only.
     ReplicaSet(const cpu::Frame& initial, const ReplicaExpansion& expansion)
-        : replicas_(expansion.expand(initial)),
-          converged_(replicas_.size(), false) {}
+        : replicas_(expansion.expand(initial)), converged_(replicas_.size(), false)
+    {
+    }
 
     /// @brief Number of replicas.
     int size() const { return static_cast<int>(replicas_.size()); }
@@ -81,7 +85,8 @@ class ReplicaSet {
     /// neighbours. A metric is something you measure; a verdict is something you decide,
     /// and those are different jobs. @see cpu::AllReplicasConverged
     /// @return Converged fraction in [0,1] (dimensionless).
-    double converged_fraction() const {
+    double converged_fraction() const
+    {
         if (converged_.empty())
             return 0.0;
         int n = 0;
@@ -92,10 +97,7 @@ class ReplicaSet {
     }
 
     /// @brief Fold the band back into the caller's single Frame. Frame in, Frame out.
-    void collapse_into(cpu::Frame& out,
-                       const ReplicaExpansion& expansion) const {
-        expansion.collapse(replicas_, out);
-    }
+    void collapse_into(cpu::Frame& out, const ReplicaExpansion& expansion) const { expansion.collapse(replicas_, out); }
 
   private:
     std::vector<Replica> replicas_;

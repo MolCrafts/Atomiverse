@@ -13,9 +13,12 @@
 #include "atomiverse/cpu/gpw/basis_data/hirshfeld_tables.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief Hirshfeld volume ratios \(v_A = V_A / V_A^{\mathrm{free}}\).
 ///
@@ -35,11 +38,9 @@ namespace gpw {
 /// @param pos_bohr  Positions [Bohr], length N.
 /// @param periodic  Whether the atoms have periodic images.
 /// @return Per-atom volume ratios (positive finite).
-std::vector<double>
-hirshfeld_volume_ratios(const UniformGrid& grid, const std::vector<double>& rho,
-                        const std::vector<int>& Z,
-                        const std::vector<std::array<double, 3>>& pos_bohr,
-                        bool periodic);
+std::vector<double> hirshfeld_volume_ratios(const UniformGrid& grid, const std::vector<double>& rho,
+                                            const std::vector<int>& Z,
+                                            const std::vector<std::array<double, 3>>& pos_bohr, bool periodic);
 
 } // namespace gpw
 } // namespace cpu

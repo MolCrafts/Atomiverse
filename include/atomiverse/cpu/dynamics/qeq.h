@@ -19,9 +19,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Charge equilibration minimizing
 /// \(E(q)=\sum_i(\chi_i q_i + \tfrac12\eta_i q_i^2)
@@ -43,21 +46,19 @@ namespace md {
 /// qeq.set_type(2, 8.741, 13.364);
 /// sim.on(md::Phase::pre_force).add(std::move(qeq));
 /// @endcode
-class QEq : public cpu::Component {
+class QEq : public cpu::Component
+{
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     bool requires_full_frame() const override { return true; }
     bool requires_tag_index() const override { return true; }
-    std::span<const GhostField> declare_ghosts() const override {
+    std::span<const GhostField> declare_ghosts() const override
+    {
         static constexpr GhostField fields[]{
-            GhostField::read_stable(kAtom_tag, "QEq"),
-            GhostField::read_each_step(kAtom_x, "QEq"),
-            GhostField::read_each_step(kAtom_y, "QEq"),
-            GhostField::read_each_step(kAtom_z, "QEq")};
+            GhostField::read_stable(kAtom_tag, "QEq"), GhostField::read_each_step(kAtom_x, "QEq"),
+            GhostField::read_each_step(kAtom_y, "QEq"), GhostField::read_each_step(kAtom_z, "QEq")};
         return fields;
     }
     /// @brief Construct a neutral model.
@@ -93,7 +94,8 @@ class QEq : public cpu::Component {
     ///        `ChargePacker` through `ctx.md.comm->forward_comm`.
     bool updates_owned_charges() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         // Before pair/kspace force components so they see equilibrated
         // charges; same slot as the const-potential electrode solvers.
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
@@ -128,7 +130,8 @@ class QEq : public cpu::Component {
     double qtot = 0.0;
 
   private:
-    struct TypeParam {
+    struct TypeParam
+    {
         int type;
         double chi; ///< [energy/charge]
         double eta; ///< [energy/charge²]
@@ -147,10 +150,10 @@ class QEq : public cpu::Component {
     void collect_params_(const cpu::Frame& frame);
     void validate_() const;
     void prepare_(const cpu::Frame& frame);
-    void dense_solve_(const cpu::Frame& frame, std::vector<double>& factor,
-                      units::Conversion length = {});
+    void dense_solve_(const cpu::Frame& frame, std::vector<double>& factor, units::Conversion length = {});
     using Pair = std::array<double, 2>;
-    struct Edge {
+    struct Edge
+    {
         int i, j;
         double weight;
     };

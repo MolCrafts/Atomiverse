@@ -4,34 +4,34 @@
 #include <cmath>
 #include <gtest/gtest.h>
 
-namespace {
+namespace
+{
 using namespace ATV;
 using cpu::PairSDK;
 namespace pt = atv_test::potentials;
 
-TEST(PairSDK, ConstructorRejectsInvalidCoefficients) {
+TEST(PairSDK, ConstructorRejectsInvalidCoefficients)
+{
     EXPECT_THROW(PairSDK(1, 1, 3, false, {0, 0, 1.1}), std::invalid_argument);
     EXPECT_THROW(PairSDK(-1, 1, 3), std::invalid_argument);
     EXPECT_THROW(PairSDK(1, 0, 3), std::invalid_argument);
     EXPECT_THROW(PairSDK(1, 1, 0), std::invalid_argument);
-    EXPECT_THROW(PairSDK({{{0, 0}, {1, 1}}, {{1, 1}, {2, 1}}}, 3),
-                 std::invalid_argument);
-    EXPECT_THROW(
-        PairSDK({{{0, 0}, {1, 1}}, {{1, 0}, {2, 1}}, {{0, 1}, {2, 1}}}, 3),
-        std::invalid_argument);
+    EXPECT_THROW(PairSDK({{{0, 0}, {1, 1}}, {{1, 1}, {2, 1}}}, 3), std::invalid_argument);
+    EXPECT_THROW(PairSDK({{{0, 0}, {1, 1}}, {{1, 0}, {2, 1}}, {{0, 1}, {2, 1}}}, 3), std::invalid_argument);
 }
 
-TEST(PairSDK, LaunchSelectsCrossWellAndTruncatesAtPairRadius) {
-    for (bool shift : {false, true}) {
-        for (double r : {1., std::cbrt(1.5), 2.}) {
+TEST(PairSDK, LaunchSelectsCrossWellAndTruncatesAtPairRadius)
+{
+    for (bool shift : {false, true})
+    {
+        for (double r : {1., std::cbrt(1.5), 2.})
+        {
             cpu::Frame f(2);
             f.box = cpu::Box::cubic(12);
             f.span(kAtom_x)[1] = r;
             f.span(kAtom_type)[0] = 1;
             f.span(kAtom_type)[1] = 0;
-            PairSDK pair(
-                {{{0, 0}, {1, 1}}, {{1, 1}, {1, 1, 4}}, {{0, 1}, {2, 1, 2}}}, 3,
-                shift);
+            PairSDK pair({{{0, 0}, {1, 1}}, {{1, 1}, {1, 1, 4}}, {{0, 1}, {2, 1, 2}}}, 3, shift);
             EXPECT_EQ(pair.pair_cutoff(), 4);
             double energy;
             pt::Voigt stress;
@@ -43,7 +43,8 @@ TEST(PairSDK, LaunchSelectsCrossWellAndTruncatesAtPairRadius) {
     }
 }
 
-TEST(PairSDK, LaunchScalesOneFour) {
+TEST(PairSDK, LaunchScalesOneFour)
+{
     auto f = pt::four_atom_chain();
     PairSDK pair(1, 1, 5, false, {0, 0, 0.5});
     double energy;
@@ -53,7 +54,8 @@ TEST(PairSDK, LaunchScalesOneFour) {
     EXPECT_EQ(f.span(kAtom_fx)[1], 0);
 }
 
-TEST(PairSDK, LaunchRejectsUnknownType) {
+TEST(PairSDK, LaunchRejectsUnknownType)
+{
     auto f = pt::four_atom_chain();
     f.span(kAtom_type)[3] = 1;
     PairSDK pair({{{0, 0}, {1, 1}}}, 5);
@@ -62,19 +64,21 @@ TEST(PairSDK, LaunchRejectsUnknownType) {
     EXPECT_THROW(pt::run_style(pair, f, energy, stress), std::invalid_argument);
 }
 
-TEST(PairSDK, LaunchVirialMatchesEnergyDerivative) {
-    pt::expect_virial_trace_is_minus_three_v_dedv(
-        [] { return PairSDK{1, 1, pt::kVirialCutoff, true}; },
-        [](double scale) { return pt::cluster(scale); }, 0.01);
+TEST(PairSDK, LaunchVirialMatchesEnergyDerivative)
+{
+    pt::expect_virial_trace_is_minus_three_v_dedv([] { return PairSDK{1, 1, pt::kVirialCutoff, true}; },
+                                                  [](double scale) { return pt::cluster(scale); }, 0.01);
 }
 
-TEST(PairSDK, LaunchGathersPermutedNeighborsAcrossCutoff) {
+TEST(PairSDK, LaunchGathersPermutedNeighborsAcrossCutoff)
+{
     cpu::Frame f(10);
     f.box = cpu::Box::cubic(20);
     auto pairs = pt::all_pairs_half(f.nlocal());
     pairs.inum = 1;
     // The first row has nine neighbors, including a scalar tail.
-    for (int j = 1; j <= 9; ++j) {
+    for (int j = 1; j <= 9; ++j)
+    {
         pairs.neighbors[j - 1] = (j * 2) % 9 + 1;
         f.span(kAtom_x)[j] = j % 2 ? 1 : 3;
         f.span(kAtom_y)[j] = j % 2 ? 2 : 0;
@@ -86,7 +90,8 @@ TEST(PairSDK, LaunchGathersPermutedNeighborsAcrossCutoff) {
     pair.build({ctx, f});
     pair.launch({ctx, f, 0, 0, true, false});
     // At r = sigma, the 9-6 force multiplier is 3 * 6.75 / sigma^2.
-    for (int j = 1; j <= 9; ++j) {
+    for (int j = 1; j <= 9; ++j)
+    {
         EXPECT_NEAR(f.span(kAtom_fx)[j], j % 2 ? 2.25 : 0, 1e-12);
         EXPECT_NEAR(f.span(kAtom_fy)[j], j % 2 ? 4.5 : 0, 1e-12);
         EXPECT_NEAR(f.span(kAtom_fz)[j], j % 2 ? 4.5 : 0, 1e-12);
@@ -97,7 +102,8 @@ TEST(PairSDK, LaunchGathersPermutedNeighborsAcrossCutoff) {
     EXPECT_NEAR(f.meta.get(kEnergyPair), 5 * 6.75 * t * t * (1 - t), 1e-12);
 }
 
-TEST(PairSDK, LaunchRejectsCoincidenceInsideForceBatch) {
+TEST(PairSDK, LaunchRejectsCoincidenceInsideForceBatch)
+{
     auto f = pt::cluster(1.);
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         f.span(key)[1] = f.span(key)[0];
@@ -109,8 +115,8 @@ TEST(PairSDK, LaunchRejectsCoincidenceInsideForceBatch) {
     EXPECT_THROW(pair.launch({ctx, f, 0, 0, true, false}), std::runtime_error);
 }
 
-TEST(PairSDK, LaunchHonorsIndependentForceAndStressRequests) {
-    pt::expect_force_and_stress_requests_independent(
-        PairSDK{1, 1, pt::kVirialCutoff});
+TEST(PairSDK, LaunchHonorsIndependentForceAndStressRequests)
+{
+    pt::expect_force_and_stress_requests_independent(PairSDK{1, 1, pt::kVirialCutoff});
 }
 } // namespace

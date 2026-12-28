@@ -3,16 +3,19 @@
 #include "atomiverse/cuda/path/dimer.cuh"
 #include <gtest/gtest.h>
 
-namespace {
+namespace
+{
 using namespace ATV;
 constexpr bool fp64 = cuda::kPrecisionMode == cuda::PrecisionMode::Double;
 
-TEST(Dimer, ConstructorRejectsInvalidSearchParameters) {
+TEST(Dimer, ConstructorRejectsInvalidSearchParameters)
+{
     EXPECT_THROW(cuda::path::Dimer(.01, .03, 0), std::invalid_argument);
     EXPECT_THROW(cuda::path::Dimer(.01, .03, 1, NAN), std::invalid_argument);
 }
 
-TEST(Dimer, RunRejectsNonfinitePosition) {
+TEST(Dimer, RunRejectsNonfinitePosition)
+{
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(20);
     f.span(kAtom_tag)[0] = 1;
@@ -23,7 +26,8 @@ TEST(Dimer, RunRejectsNonfinitePosition) {
     EXPECT_THROW(d.run(f, 1), std::domain_error);
 }
 
-TEST(Dimer, RunRestoresPhysicalPlanarSaddle) {
+TEST(Dimer, RunRestoresPhysicalPlanarSaddle)
+{
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(20);
     f.span(kAtom_mass)[0] = 1;
@@ -48,7 +52,8 @@ TEST(Dimer, RunRestoresPhysicalPlanarSaddle) {
     EXPECT_NEAR(f.meta.get(kEnergy), -.013552, tol);
 }
 
-TEST(Dimer, RunRequiresAgreementWithForceCriterion) {
+TEST(Dimer, RunRequiresAgreementWithForceCriterion)
+{
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(20);
     f.span(kAtom_mass)[0] = 1;
@@ -62,27 +67,30 @@ TEST(Dimer, RunRequiresAgreementWithForceCriterion) {
     EXPECT_NEAR(f.span(kAtom_x)[0], .02, fp64 ? 1e-12 : 1e-6);
 }
 
-__global__ void vote_at(BigInt iteration, const int* enabled, Verdict* vote) {
+__global__ void vote_at(BigInt iteration, const int* enabled, Verdict* vote)
+{
     if (*enabled)
         *vote = iteration == 8 ? Verdict::Stop : Verdict::Continue;
 }
 
-class StopAtNine final : public cuda::Criterion {
+class StopAtNine final : public cuda::Criterion
+{
   public:
     std::string name() const override { return "stop_at_nine"; }
-    Verdict verdict(const cuda::LoopState& state) override {
+    Verdict verdict(const cuda::LoopState& state) override
+    {
         return state.iteration == 8 ? Verdict::Stop : Verdict::Continue;
     }
-    DevicePolicy device_policy() const override {
-        return [](const ConvergenceMetrics*, BigInt iteration,
-                  const int* enabled, Verdict* vote, void* stream) {
-            vote_at<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
-                iteration, enabled, vote);
+    DevicePolicy device_policy() const override
+    {
+        return [](const ConvergenceMetrics*, BigInt iteration, const int* enabled, Verdict* vote, void* stream) {
+            vote_at<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(iteration, enabled, vote);
         };
     }
 };
 
-TEST(Dimer, RunHonorsGuardAcrossChunks) {
+TEST(Dimer, RunHonorsGuardAcrossChunks)
+{
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(20);
     f.span(kAtom_mass)[0] = 1;

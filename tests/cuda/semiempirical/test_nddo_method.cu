@@ -12,24 +12,28 @@
 #include <stdexcept>
 #include <type_traits>
 
-namespace {
+namespace
+{
 using namespace ATV::cuda::semiempirical;
 
 template <class Method>
-void expect_closed_shell_only() {
+void expect_closed_shell_only()
+{
     EXPECT_NO_THROW(Method());
     EXPECT_THROW(Method(1), std::invalid_argument);
     EXPECT_THROW(Method(0, 2), std::invalid_argument);
     EXPECT_THROW(Method(0, 1, 0), std::invalid_argument);
 }
 
-TEST(NddoMethod, ConstructorRejectsChargeAndOpenShell) {
+TEST(NddoMethod, ConstructorRejectsChargeAndOpenShell)
+{
     expect_closed_shell_only<RM1>();
     expect_closed_shell_only<MNDO>();
     expect_closed_shell_only<PM3>();
 }
 
-TEST(NddoMethod, LastResultsAreEmptyBeforeASolve) {
+TEST(NddoMethod, LastResultsAreEmptyBeforeASolve)
+{
     const PM3 method;
     EXPECT_TRUE(std::isnan(method.last_energy()));
     EXPECT_TRUE(std::isnan(method.last_heat_of_formation()));
@@ -37,9 +41,10 @@ TEST(NddoMethod, LastResultsAreEmptyBeforeASolve) {
     EXPECT_EQ(method.last_scc_iterations(), 0);
 }
 
-TEST(NddoMethod, LastEnergyUsesFrameUnits) {
-    if constexpr (ATV::cuda::kPrecisionMode != ATV::cuda::PrecisionMode::Double
-                  || !std::is_same_v<ATV::StorageReal, double>)
+TEST(NddoMethod, LastEnergyUsesFrameUnits)
+{
+    if constexpr (ATV::cuda::kPrecisionMode != ATV::cuda::PrecisionMode::Double ||
+                  !std::is_same_v<ATV::StorageReal, double>)
         GTEST_SKIP() << "CUDA NDDO needs FP64 Frame storage";
     auto metal = atv_test::semiempirical::make_water();
     metal.box = {}; // the CUDA methods take isolated molecules only
@@ -50,8 +55,7 @@ TEST(NddoMethod, LastEnergyUsesFrameUnits) {
     const double ev = method.last_energy();
     EXPECT_DOUBLE_EQ(ev, metal.meta.get(ATV::kEnergy));
     method.calc_energy(real);
-    EXPECT_NEAR(method.last_energy(), real.meta.get(ATV::kEnergy),
-                1e-12 * std::abs(method.last_energy()));
+    EXPECT_NEAR(method.last_energy(), real.meta.get(ATV::kEnergy), 1e-12 * std::abs(method.last_energy()));
     EXPECT_GT(std::abs(method.last_energy() / ev), 20);
     ASSERT_EQ(method.last_charges().size(), 3u);
     EXPECT_GT(method.last_scc_iterations(), 0);

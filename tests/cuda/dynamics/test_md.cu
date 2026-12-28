@@ -16,16 +16,19 @@
 #include "atomiverse/cuda/dynamics/md.cuh"
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 
-namespace {
+namespace
+{
 
 /// @brief The real `cuda::md::VelocityVerlet`, the integrator
 ///        `cuda::md::MD::validate_components()` accepts.
-class StubIntegrator : public ATV::cuda::md::VelocityVerlet {
+class StubIntegrator : public ATV::cuda::md::VelocityVerlet
+{
   public:
     StubIntegrator() : ATV::cuda::md::VelocityVerlet(/*dt [fs]=*/1.0) {}
 };
 
-class StubForceEvaluator : public ATV::cuda::Potential {
+class StubForceEvaluator : public ATV::cuda::Potential
+{
   public:
     std::string name() const override { return "stub_force"; }
     void launch(const ATV::cuda::LaunchContext&) override {}
@@ -34,7 +37,8 @@ class StubForceEvaluator : public ATV::cuda::Potential {
 } // namespace
 
 /// A time budget is not a policy: MD attaches no default handler.
-TEST(MD, BuildAttachesNoDefaultCriterion) {
+TEST(MD, BuildAttachesNoDefaultCriterion)
+{
     using namespace ATV;
     cuda::md::MD d;
     StubIntegrator integ;
@@ -45,39 +49,42 @@ TEST(MD, BuildAttachesNoDefaultCriterion) {
     EXPECT_FALSE(d.has_criterion());
 }
 
-TEST(MD, SetRespaStoresValidatedLevelSchedule) {
+TEST(MD, SetRespaStoresValidatedLevelSchedule)
+{
     ATV::cuda::md::MD driver;
     EXPECT_EQ(driver.respa(), nullptr);
     driver.set_respa(ATV::md::Respa({4}));
     ASSERT_NE(driver.respa(), nullptr);
     EXPECT_EQ(driver.respa()->loop(0), 4);
     ATV::md::Respa invalid({4});
-    invalid.set_level(ATV::md::RespaTerm::bond, 2)
-        .set_level(ATV::md::RespaTerm::pair, 1);
+    invalid.set_level(ATV::md::RespaTerm::bond, 2).set_level(ATV::md::RespaTerm::pair, 1);
     EXPECT_THROW(driver.set_respa(invalid), std::invalid_argument);
     EXPECT_EQ(driver.respa()->loop(0), 4);
 }
 
-namespace {
+namespace
+{
 
 /// Two free atoms whose Frame came without the listed state columns.
-ATV::cpu::Frame bare_frame() {
+ATV::cpu::Frame bare_frame()
+{
     using namespace ATV;
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(20.0);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         frame.span(kAtom_x)[i] = 5.0 + 5.0 * i;
         frame.span(kAtom_mass)[i] = 12.0;
     }
-    for (const char* key :
-         {"vx", "vy", "vz", "fx", "fy", "fz", "tag", "charge", "image"})
+    for (const char* key : {"vx", "vy", "vz", "fx", "fy", "fz", "tag", "charge", "image"})
         frame.block("atoms").mark_unset(key);
     return frame;
 }
 
 } // namespace
 
-TEST(MD, RunReturnsTheStateALaterRunContinuesFrom) {
+TEST(MD, RunReturnsTheStateALaterRunContinuesFrom)
+{
     using namespace ATV;
     auto frame = bare_frame();
     cuda::md::MD sim;
@@ -91,7 +98,8 @@ TEST(MD, RunReturnsTheStateALaterRunContinuesFrom) {
     EXPECT_TRUE(atoms.unset("charge"));
 }
 
-TEST(MD, RunCompilesComponentsMountedWithoutABuild) {
+TEST(MD, RunCompilesComponentsMountedWithoutABuild)
+{
     using namespace ATV;
     auto frame = bare_frame();
     for (const auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
@@ -108,7 +116,8 @@ TEST(MD, RunCompilesComponentsMountedWithoutABuild) {
     EXPECT_THROW(empty.run(other, 1), std::runtime_error);
 }
 
-TEST(MD, RunRefusesAZeroMassAtEveryRunBoundary) {
+TEST(MD, RunRefusesAZeroMassAtEveryRunBoundary)
+{
     using namespace ATV;
     auto frame = bare_frame();
     cuda::md::MD sim;

@@ -10,12 +10,16 @@
 /// zero** and E_NEVPT2 = E_CASSCF = E_FCI in this basis.
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Closed-shell strongly contracted NEVPT2 on a CASSCF reference.
-struct NEVPT2Result {
+struct NEVPT2Result
+{
     /// @brief Total NEVPT2 energy E_CASSCF + E_corr [Hartree].
     double e_nevpt2 = 0.0;
     /// @brief SC-NEVPT2 correlation correction vs CASSCF [Hartree] (≤ 0 when

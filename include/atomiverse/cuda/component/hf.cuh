@@ -6,11 +6,14 @@
 /// `provides_energy` / `provides_force` onto the slot Component.
 #pragma once
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Gaussian-basis electronic structure (HF and hybrid KS) kind tag.
-class HF {
+class HF
+{
   public:
     virtual ~HF() = default;
 

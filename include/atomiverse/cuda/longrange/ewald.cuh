@@ -21,11 +21,14 @@
 #include "atomiverse/cuda/component/curvature_protocol.cuh"
 #include "atomiverse/cuda/longrange/kspace.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Reciprocal-space Ewald summation for periodic electrostatics (CUDA).
-class KSpaceEwald : public KSpace, public CurvatureSource {
+class KSpaceEwald : public KSpace, public CurvatureSource
+{
   public:
     /// @brief Set the Ewald split and reciprocal cutoff.
     /// @param alpha Splitting parameter [1/length], `alpha > 0`. Match CoulLong.
@@ -37,9 +40,9 @@ class KSpaceEwald : public KSpace, public CurvatureSource {
     std::string name() const override { return "ewald"; }
 
     bool graph_capturable() const override { return true; }
-    LongRangeContract long_range_contract() const override {
-        return {LongRangeRole::ReciprocalSpace, AccReal(alpha_), AccReal(0),
-                AccReal(accuracy_)};
+    LongRangeContract long_range_contract() const override
+    {
+        return {LongRangeRole::ReciprocalSpace, AccReal(alpha_), AccReal(0), AccReal(accuracy_)};
     }
 
     /// @brief Record whether a consumer reads stress (enables the virial).
@@ -47,15 +50,14 @@ class KSpaceEwald : public KSpace, public CurvatureSource {
 
     // Charge-dependent background data (PME also captures it in a graph)
     // is fixed at build; reject edits until that cache has an update path.
-    bool supports_input_changes(InputChange changes) const override {
-        return !has_input_change(changes, InputChange::Identity)
-               && !has_input_change(changes, InputChange::Charge);
+    bool supports_input_changes(InputChange changes) const override
+    {
+        return !has_input_change(changes, InputChange::Identity) && !has_input_change(changes, InputChange::Charge);
     }
     CurvatureSource* as_curvature_source() override { return this; }
     /// @brief Reciprocal-space \(H u\), Laplacian and Laplacian gradient
     ///        from the structure factor of the step's force launch.
-    void add_curvature(const LaunchContext& ctx,
-                       const CurvatureRows& rows) override;
+    void add_curvature(const LaunchContext& ctx, const CurvatureRows& rows) override;
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;

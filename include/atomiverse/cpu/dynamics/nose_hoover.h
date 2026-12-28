@@ -14,9 +14,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/thermostat.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV
+{
+namespace cpu
+{
+namespace md
+{
 
 /// @brief Single-chain Nose-Hoover thermostat (Martyna et al., 1992).
 ///
@@ -47,15 +50,16 @@ namespace md {
 /// behavioural change for existing callers. `set_T_target` is retained
 /// for the segmented-run idiom (retune the setpoint between `run()`
 /// calls); the ramp is the continuous alternative.
-class NoseHoover : public cpu::Thermostat, public cpu::TimestepConsumer {
+class NoseHoover : public cpu::Thermostat, public cpu::TimestepConsumer
+{
   public:
     /// @brief Consume the enclosing integrator's timestep [fs].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
-    void set_timestep(double timestep) override {
+    void set_timestep(double timestep) override
+    {
         if (!std::isfinite(timestep) || timestep <= 0.0)
-            throw std::invalid_argument(
-                "NoseHoover: timestep must be finite and positive");
+            throw std::invalid_argument("NoseHoover: timestep must be finite and positive");
         dt_ = timestep;
     }
 
@@ -68,7 +72,8 @@ class NoseHoover : public cpu::Thermostat, public cpu::TimestepConsumer {
     std::string name() const override { return "nose_hoover"; }
     /* role via Thermostat base */
     /// @brief Write-set: rescales velocities by the thermostat factor.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, +100),
                 ATV::make_binding(ATV::md::Phase::final_integrate, +100)};
     }
@@ -104,7 +109,8 @@ class NoseHoover : public cpu::Thermostat, public cpu::TimestepConsumer {
     ///
     /// @param T_stop Ramp end temperature [K].
     /// @return `*this`, so the call can chain before registration.
-    NoseHoover& set_T_stop(double T_stop) {
+    NoseHoover& set_T_stop(double T_stop)
+    {
         T_stop_ = T_stop;
         return *this;
     }
@@ -120,7 +126,8 @@ class NoseHoover : public cpu::Thermostat, public cpu::TimestepConsumer {
     /// @param nfirst First MD step index of the run.
     /// @param nlast  Last MD step index of the run.
     /// @return `*this`, so the call can chain before registration.
-    NoseHoover& set_run_span(std::int64_t nfirst, std::int64_t nlast) {
+    NoseHoover& set_run_span(std::int64_t nfirst, std::int64_t nlast)
+    {
         nfirst_ = nfirst;
         nlast_ = nlast;
         return *this;

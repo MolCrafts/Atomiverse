@@ -31,7 +31,8 @@ using atv_test::basis_data::n_sph;
 
 // ── aug-cc-pVDZ table structure vs PySCF (after column split) ──────────
 
-TEST(AugCcpvdz, AugCcpvdzMatchesPyscfShellStructure) {
+TEST(AugCcpvdz, AugCcpvdzMatchesPyscfShellStructure)
+{
     const auto& t = cpu::scf::basis_data::aug_ccpvdz();
     ASSERT_GE(static_cast<int>(t.size()), 19); // Z=0..18
 
@@ -73,6 +74,4 @@ TEST(AugCcpvdz, AugCcpvdzMatchesPyscfShellStructure) {
 
 // ── Third period (Z = 11–18) ───────────────────────────────────────────
 
-TEST(AugCcpvdz, AugCcpvdzCarriesThirdPeriodRows) {
-    expect_rows_non_empty(cpu::scf::basis_data::aug_ccpvdz(), 11, 18);
-}
+TEST(AugCcpvdz, AugCcpvdzCarriesThirdPeriodRows) { expect_rows_non_empty(cpu::scf::basis_data::aug_ccpvdz(), 11, 18); }

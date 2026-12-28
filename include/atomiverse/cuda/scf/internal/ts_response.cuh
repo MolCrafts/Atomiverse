@@ -7,11 +7,12 @@
 #include <mutex>
 #include <thrust/device_vector.h>
 #endif
-namespace ATV::cuda::scf::internal {
-void ts_skeleton(const SCFWorkspace&, const double* density,
-                 const double* overlap, double* gradient, cudaStream_t);
+namespace ATV::cuda::scf::internal
+{
+void ts_skeleton(const SCFWorkspace&, const double* density, const double* overlap, double* gradient, cudaStream_t);
 #ifndef ATV_GPU_HIP
-class TsResponse {
+class TsResponse
+{
   public:
     TsResponse() = default;
     TsResponse(const TsResponse&) = delete;

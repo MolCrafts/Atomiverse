@@ -6,17 +6,21 @@
 using namespace ATV;
 using path::Phase;
 
-namespace {
-class NebCoupling : public testing::Test {
+namespace
+{
+class NebCoupling : public testing::Test
+{
   protected:
     cpu::Frame initial{1};
     cpu::ReplicaSet band{initial, cpu::IdentityReplication({0., 1., 2., 3.})};
     cpu::Context ctx;
     cpu::path::NebCoupling coupling{2., true, 1};
 
-    void SetUp() override {
+    void SetUp() override
+    {
         ctx.path.replicas = &band;
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 4; ++i)
+        {
             auto& f = band.frame(i);
             f.span(kAtom_x)[0] = i < 2 ? i : i + 1;
             f.span(kAtom_fx)[0] = 3;
@@ -27,10 +31,12 @@ class NebCoupling : public testing::Test {
     }
 };
 
-TEST_F(NebCoupling, LaunchProjectsAndSpringsBeforeClimbing) {
+TEST_F(NebCoupling, LaunchProjectsAndSpringsBeforeClimbing)
+{
     coupling.launch({ctx, initial, slot_of(Phase::couple), 0});
     EXPECT_EQ(coupling.climbing_image(), -1);
-    for (int i : {0, 3}) {
+    for (int i : {0, 3})
+    {
         EXPECT_EQ(band.frame(i).span(kAtom_fx)[0], 0);
         EXPECT_EQ(band.frame(i).span(kAtom_fy)[0], 0);
     }
@@ -39,7 +45,8 @@ TEST_F(NebCoupling, LaunchProjectsAndSpringsBeforeClimbing) {
     EXPECT_DOUBLE_EQ(band.frame(2).span(kAtom_fy)[0], 4.);
 }
 
-TEST_F(NebCoupling, LaunchReflectsHighestInteriorWithoutSpring) {
+TEST_F(NebCoupling, LaunchReflectsHighestInteriorWithoutSpring)
+{
     band.frame(3).meta.get(kEnergy) = 6;
     coupling.launch({ctx, initial, slot_of(Phase::couple), 1});
     EXPECT_EQ(coupling.climbing_image(), 2);
@@ -47,7 +54,8 @@ TEST_F(NebCoupling, LaunchReflectsHighestInteriorWithoutSpring) {
     EXPECT_DOUBLE_EQ(band.frame(2).span(kAtom_fy)[0], 4.);
 }
 
-TEST(BandLBFGS, LaunchRequiresEveryInteriorNormBelowTolerance) {
+TEST(BandLBFGS, LaunchRequiresEveryInteriorNormBelowTolerance)
+{
     cpu::Frame initial(1);
     cpu::ReplicaSet band(initial, cpu::IdentityReplication({0., 1., 2., 3.}));
     cpu::Context ctx;

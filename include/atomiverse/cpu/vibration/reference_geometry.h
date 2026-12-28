@@ -17,15 +17,19 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV
+{
+namespace cpu
+{
+namespace vib
+{
 
 /// @brief Structural component that snapshots the equilibrium geometry.
 ///
 /// `role() == None` (structural infrastructure, like `Zero*`); writes no
 /// frame field, so `capabilities() == None`.
-class ReferenceGeometry : public cpu::Component {
+class ReferenceGeometry : public cpu::Component
+{
   public:
     /// @brief Construct bound to a driver-owned workspace.
     /// @param ws Non-owning pointer to the shared Hessian workspace.
@@ -36,13 +40,15 @@ class ReferenceGeometry : public cpu::Component {
 
     /// @brief Default binding: `vib::Phase::setup` @ 0.
     /// @return Single binding placing this at the setup phase.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::vib::Phase::setup, 0)};
     }
 
     /// @brief Cache `R0` on the first pass; idempotent thereafter.
     /// @param ctx Launch context; `ctx.step` is the displacement index.
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         if (ws_->r0_ready)
             return;
         const int n = ctx.frame.nlocal();
@@ -50,7 +56,8 @@ class ReferenceGeometry : public cpu::Component {
         const StorageReal* __restrict sp_x = ctx.frame.span(kAtom_x);
         const StorageReal* __restrict sp_y = ctx.frame.span(kAtom_y);
         const StorageReal* __restrict sp_z = ctx.frame.span(kAtom_z);
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             ws_->r0[3 * i + 0] = sp_x[i];
             ws_->r0[3 * i + 1] = sp_y[i];
             ws_->r0[3 * i + 2] = sp_z[i];
@@ -59,8 +66,7 @@ class ReferenceGeometry : public cpu::Component {
     }
 
   private:
-    HessianWorkspace*
-        ws_; ///< Non-owning; outlives this component (driver-owned).
+    HessianWorkspace* ws_; ///< Non-owning; outlives this component (driver-owned).
 };
 
 } // namespace vib

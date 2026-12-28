@@ -6,26 +6,32 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
+namespace internal
+{
 
-ChargeMixer::ChargeMixer(double beta, int depth)
-    : beta_(beta), depth_(static_cast<std::size_t>(depth)) {
+ChargeMixer::ChargeMixer(double beta, int depth) : beta_(beta), depth_(static_cast<std::size_t>(depth))
+{
     if (depth < 1)
         throw std::invalid_argument("ChargeMixer: depth must be >= 1");
     reset(0, beta);
 }
 
-void ChargeMixer::reset(std::size_t size, double beta) {
+void ChargeMixer::reset(std::size_t size, double beta)
+{
     if (!(beta > 0.0) || beta > 1.0)
         throw std::invalid_argument("ChargeMixer: beta must be in (0, 1]");
     beta_ = beta;
     first_ = count_ = 0;
     x_.resize(depth_);
     f_.resize(depth_);
-    for (std::size_t j = 0; j < depth_; ++j) {
+    for (std::size_t j = 0; j < depth_; ++j)
+    {
         x_[j].resize(size);
         f_[j].resize(size);
     }
@@ -35,7 +41,8 @@ void ChargeMixer::reset(std::size_t size, double beta) {
     coefficients_.resize(depth_ + 1);
 }
 
-bool ChargeMixer::pulay_coefficients() {
+bool ChargeMixer::pulay_coefficients()
+{
     const std::size_t m = count_;
     const std::size_t dim = m + 1;
 
@@ -46,17 +53,18 @@ bool ChargeMixer::pulay_coefficients() {
     std::fill_n(rhs.begin(), dim, 0.0);
     double scale = 0.0;
     for (std::size_t i = 0; i < m; ++i)
-        for (std::size_t j = 0; j < m; ++j) {
+        for (std::size_t j = 0; j < m; ++j)
+        {
             double dot = 0.0;
             for (std::size_t k = 0; k < mixed_.size(); ++k)
-                dot +=
-                    f_[(first_ + i) % depth_][k] * f_[(first_ + j) % depth_][k];
+                dot += f_[(first_ + i) % depth_][k] * f_[(first_ + j) % depth_][k];
             B[i * dim + j] = dot;
             scale = std::max(scale, std::abs(dot));
         }
     if (!(scale > 0.0))
         return false;
-    for (std::size_t i = 0; i < m; ++i) {
+    for (std::size_t i = 0; i < m; ++i)
+    {
         // Normalize just the residual Gram block. This rescales the
         // Lagrange multiplier, leaving the minimizing weights unchanged.
         // Otherwise small independent residuals look singular alongside
@@ -72,20 +80,23 @@ bool ChargeMixer::pulay_coefficients() {
     // rejects only an exactly singular system. The residuals of a symmetric
     // molecule span fewer dimensions than the history, and weights solved from
     // pivots at rounding level carry noise into the populations.
-    for (std::size_t col = 0; col < dim; ++col) {
+    for (std::size_t col = 0; col < dim; ++col)
+    {
         std::size_t piv = col;
         for (std::size_t r = col + 1; r < dim; ++r)
             if (std::abs(B[r * dim + col]) > std::abs(B[piv * dim + col]))
                 piv = r;
         if (std::abs(B[piv * dim + col]) < 1e-14)
             return false;
-        if (piv != col) {
+        if (piv != col)
+        {
             for (std::size_t c = 0; c < dim; ++c)
                 std::swap(B[piv * dim + c], B[col * dim + c]);
             std::swap(rhs[piv], rhs[col]);
         }
         const double d = B[col * dim + col];
-        for (std::size_t r = col + 1; r < dim; ++r) {
+        for (std::size_t r = col + 1; r < dim; ++r)
+        {
             const double factor = B[r * dim + col] / d;
             if (factor == 0.0)
                 continue;
@@ -96,7 +107,8 @@ bool ChargeMixer::pulay_coefficients() {
     }
     auto& sol = coefficients_;
     std::fill_n(sol.begin(), dim, 0.0);
-    for (std::size_t ii = dim; ii-- > 0;) {
+    for (std::size_t ii = dim; ii-- > 0;)
+    {
         double s = rhs[ii];
         for (std::size_t c = ii + 1; c < dim; ++c)
             s -= B[ii * dim + c] * sol[c];
@@ -107,20 +119,21 @@ bool ChargeMixer::pulay_coefficients() {
     return true;
 }
 
-const std::vector<double>& ChargeMixer::next(const std::vector<double>& x_in,
-                                             const std::vector<double>& x_out) {
+const std::vector<double>& ChargeMixer::next(const std::vector<double>& x_in, const std::vector<double>& x_out)
+{
     if (x_in.empty() || x_in.size() != x_out.size())
-        throw std::invalid_argument(
-            "ChargeMixer: empty or size-mismatched population vectors");
+        throw std::invalid_argument("ChargeMixer: empty or size-mismatched population vectors");
 
     if (mixed_.size() != x_in.size())
         reset(x_in.size(), beta_);
-    if (count_ == depth_) {
+    if (count_ == depth_)
+    {
         first_ = (first_ + 1) % depth_;
         --count_;
     }
     const std::size_t row = (first_ + count_) % depth_;
-    for (std::size_t k = 0; k < x_in.size(); ++k) {
+    for (std::size_t k = 0; k < x_in.size(); ++k)
+    {
         x_[row][k] = x_in[k];
         f_[row][k] = x_out[k] - x_in[k];
     }
@@ -128,7 +141,8 @@ const std::vector<double>& ChargeMixer::next(const std::vector<double>& x_in,
 
     // Shrink the history until the DIIS system is solvable; a single retained
     // iterate degenerates to plain linear damping, which always is.
-    while (count_ > 1 && !pulay_coefficients()) {
+    while (count_ > 1 && !pulay_coefficients())
+    {
         first_ = (first_ + 1) % depth_;
         --count_;
     }
@@ -136,11 +150,11 @@ const std::vector<double>& ChargeMixer::next(const std::vector<double>& x_in,
         coefficients_[0] = 1.0;
 
     std::fill(mixed_.begin(), mixed_.end(), 0.0);
-    for (std::size_t j = 0; j < count_; ++j) {
+    for (std::size_t j = 0; j < count_; ++j)
+    {
         const std::size_t retained = (first_ + j) % depth_;
         for (std::size_t k = 0; k < mixed_.size(); ++k)
-            mixed_[k] +=
-                coefficients_[j] * (x_[retained][k] + beta_ * f_[retained][k]);
+            mixed_[k] += coefficients_[j] * (x_[retained][k] + beta_ * f_[retained][k]);
     }
     return mixed_;
 }

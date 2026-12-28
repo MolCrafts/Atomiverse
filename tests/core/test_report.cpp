@@ -15,7 +15,8 @@
 #include "atomiverse/core/report.h"
 
 using namespace ATV;
-TEST(Table, ToStringRendersTitleHeadersAndRows) {
+TEST(Table, ToStringRendersTitleHeadersAndRows)
+{
     report::Table t("My Title", {{"Section", 8, report::Align::Left}, {"avg"}});
     t.row({"Pair", "1.234"});
     const std::string s = t.to_string();
@@ -25,7 +26,8 @@ TEST(Table, ToStringRendersTitleHeadersAndRows) {
     EXPECT_NE(s.find("1.234"), std::string::npos);
 }
 
-TEST(Csv, RowWritesThroughMetricsFileSink) {
+TEST(Csv, RowWritesThroughMetricsFileSink)
+{
     const std::string path = "atv_test_metrics.csv";
     std::remove(path.c_str());
     LogConfig lc;

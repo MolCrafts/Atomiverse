@@ -15,10 +15,14 @@
 
 #include "atomiverse/cuda/gpw/internal/kpoint_basis.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace gpw {
-namespace internal {
+namespace ATV
+{
+namespace cuda
+{
+namespace gpw
+{
+namespace internal
+{
 
 /// @brief Device χ^k integrate + H_k assemble workspace (one multi-k run).
 ///
@@ -27,7 +31,8 @@ namespace internal {
 /// Matches host `KpointBasisGrid::chi[ik]`.
 ///
 /// H0 / H / Vmat are nb×nb row-major complex: out[u*nb+t] = M(u,t).
-class KpointIntegrateDevice {
+class KpointIntegrateDevice
+{
   public:
     KpointIntegrateDevice() = default;
     ~KpointIntegrateDevice() { destroy(); }

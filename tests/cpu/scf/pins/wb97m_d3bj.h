@@ -9,21 +9,21 @@
 #include <string>
 #include <vector>
 
-namespace wb97m_d3bj_pins {
+namespace wb97m_d3bj_pins
+{
 
-struct Case {
+struct Case
+{
     std::string name;
     std::vector<int> z;
     std::vector<std::array<double, 3>> position;
     double energy;
     std::vector<std::array<double, 3>> gradient;
-    void read(atv_test::Reference& in) {
-        in(name, z, position, energy, gradient);
-    }
+    void read(atv_test::Reference& in) { in(name, z, position, energy, gradient); }
 };
-inline const std::vector<Case>& cases() {
-    static const auto all =
-        atv_test::Reference::load<std::vector<Case>>("wb97m_d3bj");
+inline const std::vector<Case>& cases()
+{
+    static const auto all = atv_test::Reference::load<std::vector<Case>>("wb97m_d3bj");
     return all;
 }
 

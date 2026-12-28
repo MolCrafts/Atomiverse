@@ -48,17 +48,22 @@
 #include "atomiverse/cuda/observe/lowdin.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV::cpu::scf {
+namespace ATV::cpu::scf
+{
 struct SCFInitialGuess;
 }
-namespace ATV {
-namespace cuda {
-namespace scf {
+namespace ATV
+{
+namespace cuda
+{
+namespace scf
+{
 
 struct UhfLoopState;
 template <class Method>
 class CCSD;
-namespace internal {
+namespace internal
+{
 class UhfScfCycle;
 }
 template <class Method>
@@ -66,9 +71,8 @@ class TDA;
 class MP2;
 
 /// @brief Unrestricted Hartree–Fock on the CUDA backend.
-class UHF : public cuda::Driver<ATV::scf::Phase>,
-            public cuda::DriverNode,
-            public cuda::HF {
+class UHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, public cuda::HF
+{
   public:
     bool uses_electronic_frame() const override { return true; }
     /// @brief Basis set (set at construction only).
@@ -108,9 +112,8 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     /// @param max_iter_in Max SCF iterations.
     /// @param level_shift_in Virtual shift [Hartree], applied per spin.
     /// @param compute_force_in Nested force assembly default.
-    explicit UHF(cpu::scf::BasisSet basis_in, int n_alpha_in, int n_beta_in,
-                 int charge_in = 0, double tol_in = 1e-9, int max_iter_in = 100,
-                 double level_shift_in = 0.0, bool compute_force_in = true);
+    explicit UHF(cpu::scf::BasisSet basis_in, int n_alpha_in, int n_beta_in, int charge_in = 0, double tol_in = 1e-9,
+                 int max_iter_in = 100, double level_shift_in = 0.0, bool compute_force_in = true);
 
     ~UHF() override;
     /// @brief Release the standalone reference and its stream.
@@ -121,12 +124,14 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     UHF& operator=(const UHF&) = delete;
 
     /// @brief Enable or disable nested force assembly.
-    UHF& with_gradient(bool enabled) & noexcept {
+    UHF& with_gradient(bool enabled) & noexcept
+    {
         compute_force = enabled;
         return *this;
     }
     /// @brief Enable or disable nested force assembly (rvalue).
-    UHF&& with_gradient(bool enabled) && noexcept {
+    UHF&& with_gradient(bool enabled) && noexcept
+    {
         compute_force = enabled;
         return std::move(*this);
     }
@@ -136,8 +141,7 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     int default_budget() const override { return max_iter; }
 
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override;
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
     void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override;
 
     /// @brief One-shot SCF. Writes `kEnergy` [eV].
@@ -150,9 +154,8 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     /// @param to Virtual alpha MO index (zero based).
     /// @param style Frozen (IMOM) or updated (MOM) reference.
     /// @return Ground and excited totals [Ha], vertical gap [eV] and convergence.
-    cpu::scf::DeltaScfResult
-    delta_scf(cpu::Frame& frame, int from, int to,
-              cpu::scf::MomStyle style = cpu::scf::MomStyle::IMOM);
+    cpu::scf::DeltaScfResult delta_scf(cpu::Frame& frame, int from, int to,
+                                       cpu::scf::MomStyle style = cpu::scf::MomStyle::IMOM);
 
     /// @brief Read the last successful ΔSCF solution.
     /// @return Excited determinant with occupations in original MO order.
@@ -166,11 +169,11 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     /// @brief Total energy of the last successful standalone solve [Hartree].
     /// @throws std::logic_error Before standalone success, after failure, or
     /// after a nested solve; nested results reside on the parent's Frame.
-    double energy() const {
+    double energy() const
+    {
         if (!energy_available_)
-            throw std::logic_error(
-                "cuda::scf::UHF::energy: no successful standalone result; "
-                "nested energy is on the parent Frame");
+            throw std::logic_error("cuda::scf::UHF::energy: no successful standalone result; "
+                                   "nested energy is on the parent Frame");
         return energy_ha_;
     }
     /// @brief SCF iterations of the most recent solve.
@@ -193,15 +196,12 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     friend class TDA<UHF>;
     const internal::UhfScfCycle& reference_(void*& stream) const;
     friend class MP2;
-    void solve_(cpu::Frame& frame, MP2* mp2,
-                const cpu::scf::SCFInitialGuess* guess,
+    void solve_(cpu::Frame& frame, MP2* mp2, const cpu::scf::SCFInitialGuess* guess,
                 Populations* populations = nullptr);
     void cache_host_types(const cpu::Frame& frame);
     void wire_stages_();
-    int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
-                    bool host_current = false, MP2* mp2 = nullptr,
-                    const cpu::scf::SCFInitialGuess* guess = nullptr,
-                    Populations* populations = nullptr);
+    int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool host_current = false, MP2* mp2 = nullptr,
+                    const cpu::scf::SCFInitialGuess* guess = nullptr, Populations* populations = nullptr);
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);
     /// @brief Allocate the private workspace for the nuclei in `host_Z_`.
     void assemble_(cuda::Context& ctx, cuda::Frame& frame);

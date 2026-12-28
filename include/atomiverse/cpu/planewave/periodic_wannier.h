@@ -38,12 +38,16 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/pw.h"
 
-namespace ATV {
-namespace cpu {
-namespace pw {
+namespace ATV
+{
+namespace cpu
+{
+namespace pw
+{
 
 /// @brief Result of a periodic multi-k MLWF calculation.
-struct PeriodicWannierResult {
+struct PeriodicWannierResult
+{
     /// Wannier centroids \(\langle\mathbf r\rangle_n\) [Å].
     /// Collinear spin: α manifold first, then β.
     std::vector<std::array<double, 3>> centers;
@@ -84,7 +88,8 @@ struct PeriodicWannierResult {
 /// Gaussians at caller-supplied or auto diamond bond midpoints when the frame
 /// has two identical atoms on the diamond basis. Collinear spin localizes each
 /// channel separately (see `PeriodicWannierResult`).
-class PeriodicWannier {
+class PeriodicWannier
+{
   public:
     /// @brief Monkhorst–Pack mesh per dimension for the MLWF k-grid
     ///        (dimensionless; default 2). Independent of `PW::k_mesh` used for
@@ -117,8 +122,7 @@ class PeriodicWannier {
     /// @throws std::invalid_argument on metallic method, non-positive
     ///         mesh / step / tol, empty occupied manifold, or incompatible
     ///         spin multiplicity.
-    PeriodicWannierResult compute(const PW& method,
-                                  const cpu::Frame& frame) const;
+    PeriodicWannierResult compute(const PW& method, const cpu::Frame& frame) const;
 };
 
 /// @brief Four tetrahedral Si–Si bond midpoints of the diamond 2-atom cell

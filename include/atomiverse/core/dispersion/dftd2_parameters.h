@@ -13,16 +13,17 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV::dispersion {
+namespace ATV::dispersion
+{
 
 /// @brief Largest atomic number with tabulated D2 parameters (Rn).
 inline constexpr int kD2MaxElement = 86;
 
 /// @brief D2 parameters of one element, in Rydberg units.
-struct D2Element {
+struct D2Element
+{
     double c6_ry_bohr6; ///< Atomic C6 [Ry Bohr⁶] (C6_ij = √(C6_i C6_j)).
-    double
-        radius_bohr; ///< van der Waals radius R0 [Bohr] (R_ij = R0_i + R0_j).
+    double radius_bohr; ///< van der Waals radius R0 [Bohr] (R_ij = R0_i + R0_j).
 };
 
 /// @brief Grimme 2006 D2 table for Z = 1..86, index Z − 1.
@@ -119,12 +120,11 @@ inline constexpr std::array<D2Element, kD2MaxElement> kD2Elements{{
 /// @param atomic_number Atomic number Z.
 /// @return C6 [Ry Bohr⁶] and R0 [Bohr] of Z.
 /// @throws std::invalid_argument for Z outside 1..86 (no fallback value).
-inline D2Element d2_element(int atomic_number) {
+inline D2Element d2_element(int atomic_number)
+{
     if (atomic_number < 1 || atomic_number > kD2MaxElement)
-        throw std::invalid_argument(
-            "D2: no Grimme 2006 parameters for atomic number "
-            + std::to_string(atomic_number)
-            + " (core/dispersion/dftd2_parameters.h covers Z = 1..86)");
+        throw std::invalid_argument("D2: no Grimme 2006 parameters for atomic number " + std::to_string(atomic_number) +
+                                    " (core/dispersion/dftd2_parameters.h covers Z = 1..86)");
     return kD2Elements[atomic_number - 1];
 }
 

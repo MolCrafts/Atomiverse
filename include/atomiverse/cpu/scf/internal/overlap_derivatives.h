@@ -6,20 +6,20 @@
 #include <memory>
 #include <vector>
 
-namespace ATV::cpu::scf::internal {
+namespace ATV::cpu::scf::internal
+{
 // Method-owned, pre-scatter shell response; all arrays row-major.
 // Build owns immutable shell identities, primitive data, transforms and bounded
 // worker scratch. Geometry and W may change independently without rebuilding.
-class OverlapDerivatives {
+class OverlapDerivatives
+{
   public:
     OverlapDerivatives();
     ~OverlapDerivatives();
     OverlapDerivatives(const OverlapDerivatives&) = delete;
     OverlapDerivatives& operator=(const OverlapDerivatives&) = delete;
-    void build(const std::vector<native::Atom>& atoms,
-               const std::vector<native::Shell>& shells,
-               const std::vector<int>& owners, int nout,
-               const std::vector<double>& c2s,
+    void build(const std::vector<native::Atom>& atoms, const std::vector<native::Shell>& shells,
+               const std::vector<int>& owners, int nout, const std::vector<double>& c2s,
                std::size_t budget = 256ull << 20);
     // xyz[natom,3], Bohr. All shell centers follow their explicit owner IDs.
     void refresh_geometry(const double* xyz);

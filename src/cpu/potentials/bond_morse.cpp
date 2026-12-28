@@ -9,44 +9,45 @@
 #include <string>
 #include <xsimd/xsimd.hpp>
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 
-BondMorse::BondMorse(std::vector<double> D0, std::vector<double> alpha,
-                     std::vector<double> r0) {
+BondMorse::BondMorse(std::vector<double> D0, std::vector<double> alpha, std::vector<double> r0)
+{
     if (D0.empty() || D0.size() != alpha.size() || D0.size() != r0.size())
-        throw std::invalid_argument(
-            "BondMorse: supply matching nonempty D0, alpha and r0 tables");
+        throw std::invalid_argument("BondMorse: supply matching nonempty D0, alpha and r0 tables");
     coeffs_.reserve(D0.size());
-    for (std::size_t t = 0; t < D0.size(); ++t) {
+    for (std::size_t t = 0; t < D0.size(); ++t)
+    {
         for (double value : {D0[t], alpha[t], r0[t]})
             if (!std::isfinite(value) || value <= 0)
-                throw std::invalid_argument(
-                    "BondMorse: D0, alpha and r0 must be finite and positive");
+                throw std::invalid_argument("BondMorse: D0, alpha and r0 must be finite and positive");
         coeffs_.push_back({D0[t], alpha[t], r0[t], -2 * D0[t] * alpha[t]});
     }
 }
 
-void BondMorse::build(const BuildContext& ctx) {
-    cache_.flat.reserve(std::size_t{3} * ctx.frame.capacity()
-                        * ctx.frame.meta.get(kBondPerAtom));
+void BondMorse::build(const BuildContext& ctx)
+{
+    cache_.flat.reserve(std::size_t{3} * ctx.frame.capacity() * ctx.frame.meta.get(kBondPerAtom));
     if (auto* arena = ctx.runtime.md.chunk_forces)
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
-void BondMorse::launch(const LaunchContext& ctx) {
+void BondMorse::launch(const LaunchContext& ctx)
+{
     auto& f = ctx.frame;
-    if (cache_.stale(ctx)) {
+    if (cache_.stale(ctx))
+    {
         const md::ResolveView view(ctx);
         const auto counts = f.span(kAtom_num_bond);
         // Validate every owner before replacing the cached tuples.
         const auto slots = f.meta.get(kBondPerAtom);
-        for (int i = 0; i < view.n_local(); ++i) {
+        for (int i = 0; i < view.n_local(); ++i)
+        {
             const int count = counts[i];
             if (count < 0 || count > slots)
-                throw std::runtime_error("BondMorse: invalid bond count "
-                                         + std::to_string(count) + " on row "
-                                         + std::to_string(i) + ", expected [0, "
-                                         + std::to_string(slots) + "]");
+                throw std::runtime_error("BondMorse: invalid bond count " + std::to_string(count) + " on row " +
+                                         std::to_string(i) + ", expected [0, " + std::to_string(slots) + "]");
         }
         const auto partners = f.span(kAtom_bond_atom);
         const auto types = f.span(kAtom_bond_type);
@@ -54,24 +55,24 @@ void BondMorse::launch(const LaunchContext& ctx) {
         cache_.dropped_at_build = 0;
         cache_.rows = 0;
         for (int i = 0; i < view.n_local(); ++i)
-            for (int m = 0; m < counts[i]; ++m) {
+            for (int m = 0; m < counts[i]; ++m)
+            {
                 const int type = types(i, m);
-                if (type < 0
-                    || static_cast<std::size_t>(type) >= coeffs_.size()) {
+                if (type < 0 || static_cast<std::size_t>(type) >= coeffs_.size())
+                {
                     cache_.clear();
-                    throw std::invalid_argument(
-                        "BondMorse: supply a coefficient row for each "
-                        "zero-based bond type");
+                    throw std::invalid_argument("BondMorse: supply a coefficient row for each "
+                                                "zero-based bond type");
                 }
                 const int j = view.resolve(partners(i, m));
-                if (j < 0) {
+                if (j < 0)
+                {
                     ++cache_.dropped_at_build;
                     continue;
                 }
                 if (cache_.flat.size() + 3 > cache_.flat.capacity())
-                    throw std::runtime_error(
-                        "BondMorse: topology outgrew reserved storage, "
-                        "start a new run after expanding the Frame");
+                    throw std::runtime_error("BondMorse: topology outgrew reserved storage, "
+                                             "start a new run after expanding the Frame");
                 cache_.flat.insert(cache_.flat.end(), {i, j, type});
                 cache_.rows = std::max({cache_.rows, i + 1, j + 1});
             }
@@ -82,8 +83,7 @@ void BondMorse::launch(const LaunchContext& ctx) {
     if (!n)
         return;
     const auto* tuples = cache_.flat.data();
-    const StorageReal *x = f.span(kAtom_x), *y = f.span(kAtom_y),
-                      *z = f.span(kAtom_z);
+    const StorageReal *x = f.span(kAtom_x), *y = f.span(kAtom_y), *z = f.span(kAtom_z);
     md::ForcePass forces(ctx);
     forces.for_each_chunk(
         n, cache_.rows, md::ForcePass::kMinTermsPerThread,
@@ -92,7 +92,8 @@ void BondMorse::launch(const LaunchContext& ctx) {
                 return std::pair{0, 0};
             // Owners are ordered by row. Partners can lie on either side.
             int lo = tuples[3 * begin], hi = tuples[3 * (end - 1)];
-            for (int t = begin; t < end; ++t) {
+            for (int t = begin; t < end; ++t)
+            {
                 lo = std::min(lo, tuples[3 * t + 1]);
                 hi = std::max(hi, tuples[3 * t + 1]);
             }
@@ -100,12 +101,11 @@ void BondMorse::launch(const LaunchContext& ctx) {
         },
         [&](int c, int begin, int end, md::ForceRows rows) {
             md::Voigt6 virial;
-            const bool force = ctx.forces_requested,
-                       stress = ctx.stress_requested;
-            const auto scatter = [&](int i, int j, double dx, double dy,
-                                     double dz, double scale) {
+            const bool force = ctx.forces_requested, stress = ctx.stress_requested;
+            const auto scatter = [&](int i, int j, double dx, double dy, double dz, double scale) {
                 const double fx = scale * dx, fy = scale * dy, fz = scale * dz;
-                if (force) {
+                if (force)
+                {
                     rows.fx[i] += fx;
                     rows.fx[j] -= fx;
                     rows.fy[i] += fy;
@@ -122,10 +122,11 @@ void BondMorse::launch(const LaunchContext& ctx) {
             constexpr int W = B::size;
             int t = begin;
             B sum(0.);
-            for (; end - t >= W; t += W) {
-                alignas(64) double dx[W], dy[W], dz[W], depth[W], alpha[W],
-                    r0[W], prefactor[W], scale[W];
-                for (int k = 0; k < W; ++k) {
+            for (; end - t >= W; t += W)
+            {
+                alignas(64) double dx[W], dy[W], dz[W], depth[W], alpha[W], r0[W], prefactor[W], scale[W];
+                for (int k = 0; k < W; ++k)
+                {
                     const auto* bond = tuples + 3 * (t + k);
                     const int i = bond[0], j = bond[1];
                     const auto& p = coeffs_[bond[2]];
@@ -138,31 +139,27 @@ void BondMorse::launch(const LaunchContext& ctx) {
                     r0[k] = p.r0;
                     prefactor[k] = p.prefactor;
                 }
-                const B bx = B::load_aligned(dx), by = B::load_aligned(dy),
-                        bz = B::load_aligned(dz);
+                const B bx = B::load_aligned(dx), by = B::load_aligned(dy), bz = B::load_aligned(dz);
                 const B r = xsimd::sqrt(bx * bx + by * by + bz * bz);
-                const B q = xsimd::exp(-B::load_aligned(alpha)
-                                       * (r - B::load_aligned(r0))),
-                        u = B(1.) - q;
+                const B q = xsimd::exp(-B::load_aligned(alpha) * (r - B::load_aligned(r0))), u = B(1.) - q;
                 sum += B::load_aligned(depth) * u * u;
                 if (!force && !stress)
                     continue;
                 const auto overlap = r == B(0.);
                 const B denom = xsimd::select(overlap, B(1.), r);
-                xsimd::select(overlap, B(0.),
-                              B::load_aligned(prefactor) * u * q / denom)
-                    .store_aligned(scale);
-                for (int k = 0; k < W; ++k) {
+                xsimd::select(overlap, B(0.), B::load_aligned(prefactor) * u * q / denom).store_aligned(scale);
+                for (int k = 0; k < W; ++k)
+                {
                     const auto* bond = tuples + 3 * (t + k);
                     scatter(bond[0], bond[1], dx[k], dy[k], dz[k], scale[k]);
                 }
             }
             double energy = xsimd::reduce_add(sum);
-            for (; t < end; ++t) {
+            for (; t < end; ++t)
+            {
                 const int i = tuples[3 * t], j = tuples[3 * t + 1];
                 const auto& p = coeffs_[tuples[3 * t + 2]];
-                double dx = double(x[i]) - x[j], dy = double(y[i]) - y[j],
-                       dz = double(z[i]) - z[j];
+                double dx = double(x[i]) - x[j], dy = double(y[i]) - y[j], dz = double(z[i]) - z[j];
                 f.box.min_image(dx, dy, dz);
                 const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
                 const double q = std::exp(-p.alpha * (r - p.r0)), u = 1 - q;

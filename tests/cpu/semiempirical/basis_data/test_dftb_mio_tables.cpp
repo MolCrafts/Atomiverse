@@ -10,7 +10,8 @@
 
 using namespace ATV::cpu::semiempirical::basis_data;
 
-TEST(DftbMioTables, ElementsCoverHcno) {
+TEST(DftbMioTables, ElementsCoverHcno)
+{
     EXPECT_EQ(kDftbNElements, 4u);
     int mask = 0;
     for (std::size_t i = 0; i < kDftbNElements; ++i)

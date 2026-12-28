@@ -9,7 +9,8 @@
 #include <string>
 #include <vector>
 
-namespace ATV::cuda::scf::internal {
+namespace ATV::cuda::scf::internal
+{
 
 /// @brief Copy the atomic numbers of a device Frame to the host.
 ///
@@ -17,19 +18,17 @@ namespace ATV::cuda::scf::internal {
 /// driver rejects a change of the species while the method is mounted.
 /// @param method Class name for the error message.
 /// @throws std::invalid_argument without atoms or without a species column.
-inline void read_atomic_numbers(std::vector<int>& numbers,
-                                const cuda::Frame& frame, void* stream,
-                                const char* method) {
+inline void read_atomic_numbers(std::vector<int>& numbers, const cuda::Frame& frame, void* stream, const char* method)
+{
     const int n = frame.n_atoms();
     if (n <= 0 || !frame.atoms.atomic_number)
-        throw std::invalid_argument(
-            std::string("cuda::scf::") + method
-            + ": device frame has no atoms or no species column; "
-            + atom_field_how_to("atomic_number"));
+        throw std::invalid_argument(std::string("cuda::scf::") + method +
+                                    ": device frame has no atoms or no species column; " +
+                                    atom_field_how_to("atomic_number"));
     numbers.resize(static_cast<std::size_t>(n));
     const auto s = static_cast<cudaStream_t>(stream);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(numbers.data(), frame.atoms.atomic_number,
-                                   n * sizeof(int), cudaMemcpyDeviceToHost, s));
+    ATV_CUDA_CHECK(
+        cudaMemcpyAsync(numbers.data(), frame.atoms.atomic_number, n * sizeof(int), cudaMemcpyDeviceToHost, s));
     ATV_CUDA_CHECK(cudaStreamSynchronize(s));
 }
 

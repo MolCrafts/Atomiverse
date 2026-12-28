@@ -30,16 +30,17 @@
 using namespace ATV;
 using ATV::cpu::multiscale::internal::QmSubsystem;
 
-namespace {
+namespace
+{
 
-void insert_qm_mask(cpu::Frame& f) {
-    f.blocks.at("atoms").insert(
-        "qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone,
-                              kDynamicFieldId});
+void insert_qm_mask(cpu::Frame& f)
+{
+    f.blocks.at("atoms").insert("qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
 }
 
 /// One QM oxygen (tag 11) and one MM site (tag 22); no electronic solve.
-cpu::Frame make_probe_frame() {
+cpu::Frame make_probe_frame()
+{
     cpu::Frame frame(2);
     insert_qm_mask(frame);
     frame.span(cpu::kAtomQm)[0] = 1;
@@ -55,7 +56,8 @@ cpu::Frame make_probe_frame() {
     return frame;
 }
 
-struct ProbeEngine : cpu::QmEvaluator {
+struct ProbeEngine : cpu::QmEvaluator
+{
     cpu::Context* prepared = nullptr;
     cpu::Context* evaluated = nullptr;
     bool fail_prepare = false;
@@ -66,7 +68,8 @@ struct ProbeEngine : cpu::QmEvaluator {
     int resets = 0;
 
     std::string qm_evaluator_name() const override { return "context_probe"; }
-    void prepare(const cpu::BuildContext& ctx) override {
+    void prepare(const cpu::BuildContext& ctx) override
+    {
         prepared = &ctx.runtime;
         EXPECT_EQ(ctx.frame.nlocal(), 1);
         EXPECT_EQ(ctx.frame.span(kAtom_atomic_number)[0], 8);
@@ -76,7 +79,8 @@ struct ProbeEngine : cpu::QmEvaluator {
         if (fail_prepare)
             throw std::runtime_error("probe prepare failure");
     }
-    void evaluate(const cpu::LaunchContext& ctx) override {
+    void evaluate(const cpu::LaunchContext& ctx) override
+    {
         evaluated = &ctx.runtime;
         force = ctx.forces_requested;
         stress = ctx.stress_requested;
@@ -94,7 +98,8 @@ struct ProbeEngine : cpu::QmEvaluator {
 };
 
 #ifdef ATV_HAS_HF
-cpu::Frame make_h2o_ar() {
+cpu::Frame make_h2o_ar()
+{
     cpu::Frame f(4);
     f.span(kAtom_atomic_number)[0] = 8;
     f.span(kAtom_z)[0] = 0.1173;
@@ -126,7 +131,8 @@ cpu::Frame make_h2o_ar() {
 
 // The engine is prepared on the filled private frame with the parent
 // context; a failed build leaves nothing that can launch.
-TEST(QmSubsystem, BuildPreparesEngineOnPrivateFrameAndFailureBlocksLaunch) {
+TEST(QmSubsystem, BuildPreparesEngineOnPrivateFrameAndFailureBlocksLaunch)
+{
     auto frame = make_probe_frame();
     cpu::Runtime runtime;
     auto& context = runtime.context();
@@ -137,8 +143,7 @@ TEST(QmSubsystem, BuildPreparesEngineOnPrivateFrameAndFailureBlocksLaunch) {
     engine.fail_prepare = true;
     EXPECT_THROW(sub.build({context, frame}, 1, false), std::runtime_error);
     double energy = -1;
-    EXPECT_THROW(sub.launch({context, frame, 4, 37}, energy),
-                 std::runtime_error);
+    EXPECT_THROW(sub.launch({context, frame, 4, 37}, energy), std::runtime_error);
     EXPECT_EQ(engine.evaluated, nullptr);
     engine.fail_prepare = false;
     EXPECT_NO_THROW(sub.build({context, frame}, 1, false));
@@ -152,7 +157,8 @@ TEST(QmSubsystem, BuildPreparesEngineOnPrivateFrameAndFailureBlocksLaunch) {
 // The launch context (stage, step, force/stress requests, execution flags,
 // loop pointers) reaches the engine unchanged; history is reset only on
 // ordinary (non-setup, non-trial) launches.
-TEST(QmSubsystem, LaunchForwardsParentRequestsToEngine) {
+TEST(QmSubsystem, LaunchForwardsParentRequestsToEngine)
+{
     auto frame = make_probe_frame();
     cpu::Context context;
     IterationStatus status;
@@ -164,7 +170,8 @@ TEST(QmSubsystem, LaunchForwardsParentRequestsToEngine) {
     sub.reset_history_each_launch() = true;
     sub.build({context, frame}, 1, false);
     double energy = 0;
-    for (int mode = 0; mode < 3; ++mode) {
+    for (int mode = 0; mode < 3; ++mode)
+    {
         context.exec.initializing_forces = mode == 0;
         context.exec.trial_evaluation = mode == 1;
         context.exec.forces_requested = false;
@@ -192,7 +199,8 @@ TEST(QmSubsystem, LaunchForwardsParentRequestsToEngine) {
 
 // A failed evaluation scatters nothing into the parent frame and the next
 // launch succeeds.
-TEST(QmSubsystem, LaunchScattersNothingOnEngineFailureAndRetries) {
+TEST(QmSubsystem, LaunchScattersNothingOnEngineFailureAndRetries)
+{
     auto frame = make_probe_frame();
     cpu::Context context;
     context.exec.trial_evaluation = true;
@@ -204,8 +212,7 @@ TEST(QmSubsystem, LaunchScattersNothingOnEngineFailureAndRetries) {
     frame.span(kAtom_fx)[0] = 7;
     double energy = -1;
     engine.fail_evaluate = true;
-    EXPECT_THROW(sub.launch({context, frame, 0, 0}, energy),
-                 std::runtime_error);
+    EXPECT_THROW(sub.launch({context, frame, 0, 0}, energy), std::runtime_error);
     EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), 11);
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 7);
     EXPECT_DOUBLE_EQ(energy, -1);
@@ -220,7 +227,8 @@ TEST(QmSubsystem, LaunchScattersNothingOnEngineFailureAndRetries) {
 
 #ifdef ATV_HAS_HF
 
-TEST(QmSubsystem, BuildRejectsMissingMaskNamingColumn) {
+TEST(QmSubsystem, BuildRejectsMissingMaskNamingColumn)
+{
     cpu::Frame f(2);
     f.span(kAtom_atomic_number)[0] = 1;
     f.span(kAtom_atomic_number)[1] = 1;
@@ -230,18 +238,21 @@ TEST(QmSubsystem, BuildRejectsMissingMaskNamingColumn) {
     sub.set_evaluator(std::move(rhf));
     EXPECT_THROW(
         {
-            try {
+            try
+            {
                 sub.build({ctx, f}, 1);
-            } catch (const std::runtime_error& e) {
-                EXPECT_NE(std::string(e.what()).find("atoms.qm"),
-                          std::string::npos);
+            }
+            catch (const std::runtime_error& e)
+            {
+                EXPECT_NE(std::string(e.what()).find("atoms.qm"), std::string::npos);
                 throw;
             }
         },
         std::runtime_error);
 }
 
-TEST(QmSubsystem, BuildRejectsAllZeroMask) {
+TEST(QmSubsystem, BuildRejectsAllZeroMask)
+{
     auto f = make_h2o_ar();
     auto qm = f.span(cpu::kAtomQm);
     qm[0] = qm[1] = qm[2] = 0;
@@ -252,7 +263,8 @@ TEST(QmSubsystem, BuildRejectsAllZeroMask) {
     EXPECT_THROW(sub.build({ctx, f}, 1), std::runtime_error);
 }
 
-TEST(QmSubsystem, BuildRejectsNonzeroQmChargeForEmbedding) {
+TEST(QmSubsystem, BuildRejectsNonzeroQmChargeForEmbedding)
+{
     auto f = make_h2o_ar();
     f.span(kAtom_charge)[0] = 0.1;
     cpu::Context ctx;
@@ -263,7 +275,8 @@ TEST(QmSubsystem, BuildRejectsNonzeroQmChargeForEmbedding) {
 }
 
 #ifdef ATV_HAS_SEMIEMPIRICAL
-TEST(QmSubsystem, BuildRejectsNonEmbeddingEvaluatorByName) {
+TEST(QmSubsystem, BuildRejectsNonEmbeddingEvaluatorByName)
+{
     auto f = make_h2o_ar();
     cpu::Context ctx;
     QmSubsystem sub;
@@ -271,9 +284,12 @@ TEST(QmSubsystem, BuildRejectsNonEmbeddingEvaluatorByName) {
     sub.set_evaluator(std::move(am1));
     EXPECT_THROW(
         {
-            try {
+            try
+            {
                 sub.build({ctx, f}, 1);
-            } catch (const std::runtime_error& e) {
+            }
+            catch (const std::runtime_error& e)
+            {
                 EXPECT_NE(std::string(e.what()).find("am1"), std::string::npos);
                 throw;
             }
@@ -283,7 +299,8 @@ TEST(QmSubsystem, BuildRejectsNonEmbeddingEvaluatorByName) {
 
 #endif
 
-TEST(QmSubsystem, BuildRejectsMoreThanOneRank) {
+TEST(QmSubsystem, BuildRejectsMoreThanOneRank)
+{
     auto f = make_h2o_ar();
     cpu::Context ctx;
     QmSubsystem sub;
@@ -292,7 +309,8 @@ TEST(QmSubsystem, BuildRejectsMoreThanOneRank) {
     EXPECT_THROW(sub.build({ctx, f}, 2), std::runtime_error);
 }
 
-TEST(QmSubsystem, BuildAllocatesPrivateFrame) {
+TEST(QmSubsystem, BuildAllocatesPrivateFrame)
+{
     auto f = make_h2o_ar();
     cpu::Context ctx;
     QmSubsystem sub;
@@ -306,7 +324,8 @@ TEST(QmSubsystem, BuildAllocatesPrivateFrame) {
 
 // Covalent QM/MM cuts are derived from mask x bond topology. No bonds:
 // zero links (LJ-style QM/MM is still valid).
-TEST(QmSubsystem, BuildDerivesNoLinksWithoutBonds) {
+TEST(QmSubsystem, BuildDerivesNoLinksWithoutBonds)
+{
     cpu::Frame f(3);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_x)[1] = 0.74;
@@ -337,7 +356,8 @@ TEST(QmSubsystem, BuildDerivesNoLinksWithoutBonds) {
 }
 
 // A bond between a QM and an MM atom is one link cut.
-TEST(QmSubsystem, BuildDerivesLinkFromQmMmBond) {
+TEST(QmSubsystem, BuildDerivesLinkFromQmMmBond)
+{
     cpu::Frame f(3);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_x)[1] = 1.5;
@@ -351,8 +371,7 @@ TEST(QmSubsystem, BuildDerivesLinkFromQmMmBond) {
     f.span(kAtom_tag)[0] = 1;
     f.span(kAtom_tag)[1] = 2;
     f.span(kAtom_tag)[2] = 3;
-    f.span(kAtom_charge)[0] = f.span(kAtom_charge)[1] =
-        f.span(kAtom_charge)[2] = 0;
+    f.span(kAtom_charge)[0] = f.span(kAtom_charge)[1] = f.span(kAtom_charge)[2] = 0;
     f.box = cpu::Box::cubic(20);
     f.meta.get(kEnergy) = 0;
     insert_qm_mask(f);
@@ -386,7 +405,8 @@ TEST(QmSubsystem, BuildDerivesLinkFromQmMmBond) {
 }
 
 // A bond with both ends QM is not a link.
-TEST(QmSubsystem, BuildDerivesNoLinkFromQmQmBond) {
+TEST(QmSubsystem, BuildDerivesNoLinkFromQmQmBond)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_x)[1] = 0.74;
@@ -414,7 +434,8 @@ TEST(QmSubsystem, BuildDerivesNoLinkFromQmQmBond) {
 
 #endif // ATV_HAS_HF
 
-TEST(QmSubsystem, LaunchRejectsSameCountMaskSwapUntilRebuild) {
+TEST(QmSubsystem, LaunchRejectsSameCountMaskSwapUntilRebuild)
+{
     auto f = make_probe_frame();
     f.span(kAtom_atomic_number)[1] = 8;
     cpu::Context ctx;
@@ -432,7 +453,8 @@ TEST(QmSubsystem, LaunchRejectsSameCountMaskSwapUntilRebuild) {
     EXPECT_EQ(sub.qm_rows().front(), 1);
 }
 
-TEST(QmSubsystem, LaunchFollowsPreparedTagAfterReorder) {
+TEST(QmSubsystem, LaunchFollowsPreparedTagAfterReorder)
+{
     auto f = make_probe_frame();
     cpu::Context ctx;
     ProbeEngine probe;
@@ -449,16 +471,16 @@ TEST(QmSubsystem, LaunchFollowsPreparedTagAfterReorder) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 3);
 }
 
-TEST(QmSubsystem, LaunchClearsBorrowedSitesAndIgnoresChargesInVacuum) {
-    struct EmbeddedProbe : ProbeEngine, cpu::EmbeddingEvaluator {
+TEST(QmSubsystem, LaunchClearsBorrowedSitesAndIgnoresChargesInVacuum)
+{
+    struct EmbeddedProbe : ProbeEngine, cpu::EmbeddingEvaluator
+    {
         std::vector<cpu::EmbeddingSite> sites{cpu::EmbeddingSite{}};
         cpu::EmbeddingEvaluator* as_embedding() override { return this; }
-        std::vector<cpu::EmbeddingSite>& embedding_sites(std::size_t) override {
-            return sites;
-        }
+        std::vector<cpu::EmbeddingSite>& embedding_sites(std::size_t) override { return sites; }
         void set_site_self_energy(bool) override { ADD_FAILURE(); }
-        const std::vector<cpu::EmbeddingForce>&
-        embedding_site_forces() const override {
+        const std::vector<cpu::EmbeddingForce>& embedding_site_forces() const override
+        {
             ADD_FAILURE();
             static const std::vector<cpu::EmbeddingForce> empty;
             return empty;
@@ -476,11 +498,11 @@ TEST(QmSubsystem, LaunchClearsBorrowedSitesAndIgnoresChargesInVacuum) {
     EXPECT_EQ(frame.span(kAtom_fx)[1], 0);
 }
 
-TEST(QmSubsystem, LaunchSubtractsIntermediateRowsByTag) {
+TEST(QmSubsystem, LaunchSubtractsIntermediateRowsByTag)
+{
     auto f = make_probe_frame();
     f.block("atoms").insert("qm_intermediate",
-                            cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0,
-                                            kColNone, kDynamicFieldId});
+                            cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     auto mask = f.span(cpu::kAtomQmIntermediate);
     mask[0] = 1;
     mask[1] = 0;

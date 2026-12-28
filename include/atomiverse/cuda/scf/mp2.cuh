@@ -8,20 +8,24 @@
 #include "atomiverse/cpu/scf/mp2.h"
 #include "atomiverse/cuda/driver/driver_node.h"
 
-namespace ATV::cpu::scf {
+namespace ATV::cpu::scf
+{
 struct SCFInitialGuess;
 }
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 class Frame;
 }
 
-namespace ATV::cuda::scf {
+namespace ATV::cuda::scf
+{
 
 class RHF;
 class UHF;
 struct SCFWorkspace;
-namespace internal {
+namespace internal
+{
 class MP2Device;
 }
 
@@ -32,19 +36,18 @@ class MP2Device;
 /// energies and AO integrals remain on device through correlation. Only the
 /// final scalar result and requested Frame output are retrieved. Nuclear
 /// forces are unavailable; mounting in a force-requesting phase throws.
-class MP2 : public cuda::DriverNode {
+class MP2 : public cuda::DriverNode
+{
   public:
     bool uses_electronic_frame() const override { return true; }
     /// @brief Bind an RHF reference and bound additional correlation scratch.
     /// @param mf Borrowed CUDA RHF; must outlive this object.
     /// @param workspace_budget_bytes Maximum MP2 scratch [bytes], excluding HF.
-    explicit MP2(RHF& mf,
-                 std::size_t workspace_budget_bytes = 512u * 1024u * 1024u);
+    explicit MP2(RHF& mf, std::size_t workspace_budget_bytes = 512u * 1024u * 1024u);
     /// @brief Bind a UHF reference for standalone all-electron UMP2.
     /// @param mf Borrowed CUDA UHF that must outlive this object.
     /// @param workspace_budget_bytes Maximum MP2 scratch [bytes], excluding HF.
-    explicit MP2(UHF& mf,
-                 std::size_t workspace_budget_bytes = 512u * 1024u * 1024u);
+    explicit MP2(UHF& mf, std::size_t workspace_budget_bytes = 512u * 1024u * 1024u);
     /// @brief Release private device correlation storage.
     ~MP2() override;
     /// @brief Move the borrowed reference and private workspace.
@@ -70,8 +73,7 @@ class MP2 : public cuda::DriverNode {
     /// @param frame Geometry [Å], receives total energy [eV].
     /// @param guess Initial alpha and beta AO density matrices [dimensionless].
     /// @return Spin channels, correlation and total energy [Hartree].
-    cpu::scf::MP2Result calc_energy(cpu::Frame& frame,
-                                    const cpu::scf::SCFInitialGuess* guess);
+    cpu::scf::MP2Result calc_energy(cpu::Frame& frame, const cpu::scf::SCFInitialGuess* guess);
     /// @brief Solve HF then MP2 without writing the input Frame.
     /// @param frame Geometry [Å], read only.
     /// @return Spin channels, correlation and total energy [Hartree].
@@ -95,8 +97,7 @@ class MP2 : public cuda::DriverNode {
     /// @param frame Parent device Frame.
     /// @param budget Reference SCF iteration limit; <=0 uses the RHF cap.
     /// @return Reference SCF iterations executed.
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
-                          int budget) override;
+    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
     /// @brief Report an invalid energy of any nested solve of this run.
     /// @param ctx Parent CUDA context.
     void retrieve_nested(cuda::Context& ctx) override;
@@ -108,14 +109,10 @@ class MP2 : public cuda::DriverNode {
   private:
     friend class RHF;
     friend class UHF;
-    void prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx,
-                         cuda::Frame& frame, bool accumulate);
-    void evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx,
-                          cuda::Frame& frame, bool retrieve);
+    void prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame, bool accumulate);
+    void evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame, bool retrieve);
     double retrieve_result_(cuda::Context& ctx);
-    cpu::scf::MP2Result
-    solve_(cpu::Frame& frame, bool write,
-           const cpu::scf::SCFInitialGuess* guess = nullptr);
+    cpu::scf::MP2Result solve_(cpu::Frame& frame, bool write, const cpu::scf::SCFInitialGuess* guess = nullptr);
 
     UHF* uhf_ = nullptr;
     RHF* mf_ = nullptr;

@@ -8,9 +8,12 @@
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
 
 /// @brief Non-SCC DFTB / DFTB0 energy (+ optional forces) for H/C/N/O.
 ///
@@ -32,7 +35,8 @@ namespace semiempirical {
 ///   dftb0.forces(frame);
 ///   eval.on(evaluate::Phase::evaluate).add_ref(dftb0);
 /// @endcode
-class DFTB0 : public cpu::Semiempirical {
+class DFTB0 : public cpu::Semiempirical
+{
   public:
     /// @brief Construct the neutral closed-shell mio-1-1 method.
     DFTB0();

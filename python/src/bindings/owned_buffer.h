@@ -51,15 +51,12 @@ namespace nb = nanobind;
 /// @return An `Array` of `shape` owning its buffer; the buffer is released by
 ///         the array's capsule deleter, not by the caller.
 template <typename Array, typename Source>
-Array to_owned_array(std::span<const Source> values,
-                     std::initializer_list<std::size_t> shape) {
+Array to_owned_array(std::span<const Source> values, std::initializer_list<std::size_t> shape)
+{
     using Element = std::remove_const_t<typename Array::Scalar>;
     auto buffer = std::make_unique<Element[]>(values.size());
-    std::transform(
-        values.begin(), values.end(), buffer.get(),
-        [](const Source& value) { return static_cast<Element>(value); });
-    nb::capsule owner(buffer.get(), [](void* p) noexcept {
-        delete[] static_cast<Element*>(p);
-    });
+    std::transform(values.begin(), values.end(), buffer.get(),
+                   [](const Source& value) { return static_cast<Element>(value); });
+    nb::capsule owner(buffer.get(), [](void* p) noexcept { delete[] static_cast<Element*>(p); });
     return Array(buffer.release(), shape, owner);
 }

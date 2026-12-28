@@ -7,23 +7,23 @@
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/team.h"
 
-namespace ATV::cpu::md {
+namespace ATV::cpu::md
+{
 
-FixWallReflect::FixWallReflect(int axis, int side, double wall_pos)
-    : axis_(axis), side_(side), plane_(wall_pos) {
-    if (axis < 0 || axis > 2 || (side != -1 && side != 1)
-        || !std::isfinite(wall_pos))
-        throw std::invalid_argument(
-            "FixWallReflect: use axis 0..2, side -1 or +1 and finite wall_pos");
+FixWallReflect::FixWallReflect(int axis, int side, double wall_pos) : axis_(axis), side_(side), plane_(wall_pos)
+{
+    if (axis < 0 || axis > 2 || (side != -1 && side != 1) || !std::isfinite(wall_pos))
+        throw std::invalid_argument("FixWallReflect: use axis 0..2, side -1 or +1 and finite wall_pos");
 }
 
-void FixWallReflect::build(const BuildContext& ctx) {
+void FixWallReflect::build(const BuildContext& ctx)
+{
     if (ctx.frame.box.periodic()[axis_])
-        throw std::invalid_argument(
-            "FixWallReflect: make the wall axis nonperiodic");
+        throw std::invalid_argument("FixWallReflect: make the wall axis nonperiodic");
 }
 
-void FixWallReflect::launch(const LaunchContext& ctx) {
+void FixWallReflect::launch(const LaunchContext& ctx)
+{
     const ColKey<StorageReal> positions[] = {kAtom_x, kAtom_y, kAtom_z};
     const ColKey<StorageReal> velocities[] = {kAtom_vx, kAtom_vy, kAtom_vz};
     auto* __restrict x = ctx.frame.span(positions[axis_]).data();
@@ -33,10 +33,11 @@ void FixWallReflect::launch(const LaunchContext& ctx) {
     [[maybe_unused]] const int team = device::team_for(n, 4096);
     // One loop per face direction.
     auto reflect = [&]<bool low>() {
-#pragma omp parallel for simd schedule(static)                                 \
-    num_threads(team) if (parallel : team > 1)
-        for (int i = 0; i < n; ++i) {
-            if (low ? x[i] < c : x[i] > c) {
+#pragma omp parallel for simd schedule(static) num_threads(team) if (parallel : team > 1)
+        for (int i = 0; i < n; ++i)
+        {
+            if (low ? x[i] < c : x[i] > c)
+            {
                 x[i] = low ? c + (c - x[i]) : c - (x[i] - c);
                 v[i] = -v[i];
             }

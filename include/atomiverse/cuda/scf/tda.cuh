@@ -2,10 +2,12 @@
 #include "atomiverse/cpu/scf/tdhf.h"
 #include "atomiverse/cuda/scf/rhf.cuh"
 
-namespace ATV::cuda::scf {
+namespace ATV::cuda::scf
+{
 /// @brief Dense Cartesian CIS on a standalone closed-shell RHF reference.
 template <>
-class TDA<RHF> {
+class TDA<RHF>
+{
   public:
     /// @brief Borrow a reference that outlives the response calculation.
     /// @param mf Standalone method, converged before calc_energy().
@@ -14,9 +16,8 @@ class TDA<RHF> {
     /// @param n_states Root count in [1, occupied × virtual].
     /// @param channel Spin channel.
     /// @return Energies [eV], dipoles [e·Bohr] and dimensionless strengths.
-    cpu::scf::ExcitedStatesResult
-    solve(int n_states, cpu::scf::ExcitationChannel channel =
-                            cpu::scf::ExcitationChannel::singlet) const;
+    cpu::scf::ExcitedStatesResult solve(
+        int n_states, cpu::scf::ExcitationChannel channel = cpu::scf::ExcitationChannel::singlet) const;
 
   private:
     const RHF& mf_;

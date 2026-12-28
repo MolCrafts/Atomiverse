@@ -9,11 +9,13 @@
 #include <optional>
 #include <span>
 
-namespace ATV::cpu::minimizer {
+namespace ATV::cpu::minimizer
+{
 /// @brief Fixed-cell minimization on the manifold of selected bond lengths.
 /// Physical forces remain in fx/fy/fz. Stress includes the distance reactions.
 /// Use with DistanceConverged and optional atoms.fixed on one rank.
-class ProjectedGradient final : public Optimizer {
+class ProjectedGradient final : public Optimizer
+{
   public:
     /// @brief Select constraints by Frame bond type.
     /// @param targets Bond type to positive distance [run length].
@@ -22,10 +24,8 @@ class ProjectedGradient final : public Optimizer {
     /// @param tolerance Maximum fractional length error.
     /// @param projections Newton correction budget per component.
     /// @param trials Maximum number of backtracking trials.
-    explicit ProjectedGradient(std::map<int, double> targets,
-                               double scale = 0.1, double max_step = 0.2,
-                               double tolerance = 1e-12, int projections = 32,
-                               int trials = 32);
+    explicit ProjectedGradient(std::map<int, double> targets, double scale = 0.1, double max_step = 0.2,
+                               double tolerance = 1e-12, int projections = 32, int trials = 32);
     /// @brief Component identifier.
     /// @return Stable driver name.
     std::string name() const override { return "projected_gradient"; }
@@ -41,7 +41,8 @@ class ProjectedGradient final : public Optimizer {
 
   private:
     void setup_output(const LaunchContext& ctx) override;
-    struct Edge {
+    struct Edge
+    {
         int i, j;
         double target;
         Vec3 r;
@@ -63,7 +64,8 @@ class ProjectedGradient final : public Optimizer {
 };
 
 /// @brief Require both distance feasibility and tangent stationarity.
-class DistanceConverged final : public Criterion {
+class DistanceConverged final : public Criterion
+{
   public:
     /// @brief Set simultaneous stopping thresholds.
     /// @param force Maximum atomic projected force norm [force].

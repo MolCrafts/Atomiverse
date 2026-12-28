@@ -31,23 +31,26 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/minimize/minimize.h"
 
-namespace atv_test {
-namespace minimize {
+namespace atv_test
+{
+namespace minimize
+{
 
 // ── Contract checks on a bare optimizer component ─────────────────────────
 
 template <class Optimizer>
-void expect_projected_step() {
+void expect_projected_step()
+{
     using namespace ATV;
     Optimizer optimizer;
     cpu::Context ctx;
     ConvergenceMetrics metrics;
     ctx.loop.metrics = &metrics;
     cpu::Frame f(2);
-    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
-                                      kColNone, kDynamicFieldId});
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     // Rebuild the same optimizer across mixed, all-fixed and all-mobile masks.
-    for (int bits : {1, 3, 0}) {
+    for (int bits : {1, 3, 0})
+    {
         f.span(minimizer::kAtomFixed)[0] = bits & 1;
         f.span(minimizer::kAtomFixed)[1] = bits >> 1;
         f.span(kAtom_x)[0] = 2;
@@ -56,8 +59,7 @@ void expect_projected_step() {
         f.span(kAtom_fx)[1] = 3;
         optimizer.build({ctx, f});
         for (auto phase :
-             {minimizer::Phase::search_direction, minimizer::Phase::line_search,
-              minimizer::Phase::convergence_check})
+             {minimizer::Phase::search_direction, minimizer::Phase::line_search, minimizer::Phase::convergence_check})
             optimizer.launch({ctx, f, slot_of(phase), 0});
         EXPECT_EQ(f.span(kAtom_fx)[0], 12);
         if (bits)
@@ -70,30 +72,25 @@ void expect_projected_step() {
         else
             EXPECT_GT(dx, 0);
         EXPECT_EQ(metrics.max_force, bits == 3 ? 0 : bits ? 3 : 12);
-        EXPECT_DOUBLE_EQ(metrics.rms_force, std::sqrt(bits == 3 ? 0.
-                                                      : bits    ? 3.
-                                                                : 153. / 6));
+        EXPECT_DOUBLE_EQ(metrics.rms_force, std::sqrt(bits == 3 ? 0. : bits ? 3. : 153. / 6));
         if (bits)
             EXPECT_NEAR(metrics.rms_displacement, dx / std::sqrt(3.), 1e-14);
         f.span(kAtom_fx)[0] = std::numeric_limits<double>::infinity();
-        EXPECT_THROW(
-            optimizer.launch(
-                {ctx, f, slot_of(minimizer::Phase::convergence_check), 0}),
-            std::runtime_error);
+        EXPECT_THROW(optimizer.launch({ctx, f, slot_of(minimizer::Phase::convergence_check), 0}), std::runtime_error);
         optimizer.destroy({ctx, f});
     }
 }
 
 template <class Optimizer>
-void expect_fixed_rollback() {
+void expect_fixed_rollback()
+{
     using namespace ATV;
     Optimizer optimizer;
     cpu::Context ctx;
     IterationStatus status;
     ctx.loop.status = &status;
     cpu::Frame f(2);
-    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
-                                      kColNone, kDynamicFieldId});
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     f.span(minimizer::kAtomFixed)[0] = 1;
     f.span(kAtom_x)[0] = 2;
     f.span(kAtom_fx)[0] = 100;
@@ -101,8 +98,7 @@ void expect_fixed_rollback() {
     // Seed a positive curvature pair with a fixed step. The subsequent
     // rejection exercises LBFGS history reset and a steepest-descent retry.
     optimizer.build({ctx, f});
-    for (auto phase :
-         {minimizer::Phase::search_direction, minimizer::Phase::line_search})
+    for (auto phase : {minimizer::Phase::search_direction, minimizer::Phase::line_search})
         optimizer.launch({ctx, f, slot_of(phase), 0});
     const double origin = f.span(kAtom_x)[1];
     EXPECT_NEAR(origin, 0.01, 1e-8);
@@ -118,8 +114,7 @@ void expect_fixed_rollback() {
         f.meta.get(kStress)[2] = 0;
         f.meta.get(kEnergy) = 4;
     };
-    for (auto phase :
-         {minimizer::Phase::search_direction, minimizer::Phase::line_search})
+    for (auto phase : {minimizer::Phase::search_direction, minimizer::Phase::line_search})
         optimizer.launch({ctx, f, slot_of(phase), 0});
     EXPECT_GT(calls, 0);
     EXPECT_TRUE(status.stop_requested);
@@ -133,7 +128,8 @@ void expect_fixed_rollback() {
 }
 
 template <class Optimizer>
-void expect_cell_energy_change() {
+void expect_cell_energy_change()
+{
     using namespace ATV;
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(10);
@@ -152,7 +148,8 @@ void expect_cell_energy_change() {
 }
 
 template <class Optimizer>
-void expect_invalid_cell_state_rejected() {
+void expect_invalid_cell_state_rejected()
+{
     using namespace ATV;
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(10);
@@ -162,25 +159,24 @@ void expect_invalid_cell_state_rejected() {
     Optimizer optimizer;
     optimizer.build({ctx, f});
     optimizer.launch({ctx, f, slot_of(minimizer::Phase::search_direction), 0});
-    for (bool bad_energy : {false, true}) {
+    for (bool bad_energy : {false, true})
+    {
         const double bad = std::numeric_limits<double>::infinity();
         f.meta.get(kEnergy) = bad_energy ? bad : 0;
         f.span(kAtom_y)[1] = bad_energy ? 0 : bad;
-        EXPECT_THROW(optimizer.launch(
-                         {ctx, f, slot_of(minimizer::Phase::line_search), 0}),
-                     std::runtime_error);
+        EXPECT_THROW(optimizer.launch({ctx, f, slot_of(minimizer::Phase::line_search), 0}), std::runtime_error);
         EXPECT_EQ(f.span(kAtom_x)[0], 2);
         EXPECT_EQ(f.box.volume(), 1000);
     }
 }
 
 template <class Optimizer>
-void expect_cell_rejects_fixed() {
+void expect_cell_rejects_fixed()
+{
     using namespace ATV;
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(10);
-    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
-                                      kColNone, kDynamicFieldId});
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     f.span(minimizer::kAtomFixed)[0] = 1;
     cpu::Context ctx;
     Optimizer optimizer;
@@ -190,7 +186,8 @@ void expect_cell_rejects_fixed() {
 /// @brief A nonfinite force makes every phase throw before the coordinates
 ///        or the published metrics change.
 template <typename Optimizer>
-void expect_nonfinite_force_rejected(Optimizer& optimizer) {
+void expect_nonfinite_force_rejected(Optimizer& optimizer)
+{
     using namespace ATV;
     SCOPED_TRACE(optimizer.name());
     cpu::Frame frame(1);
@@ -204,10 +201,9 @@ void expect_nonfinite_force_rejected(Optimizer& optimizer) {
     context.loop.metrics = &metrics;
     optimizer.build({context, frame});
     for (auto phase :
-         {minimizer::Phase::search_direction, minimizer::Phase::line_search,
-          minimizer::Phase::convergence_check}) {
-        EXPECT_THROW(optimizer.launch({context, frame, slot_of(phase), 0}),
-                     std::runtime_error);
+         {minimizer::Phase::search_direction, minimizer::Phase::line_search, minimizer::Phase::convergence_check})
+    {
+        EXPECT_THROW(optimizer.launch({context, frame, slot_of(phase), 0}), std::runtime_error);
         EXPECT_EQ(frame.span(kAtom_x)[0], 2);
         EXPECT_EQ(metrics.max_force, 123);
     }
@@ -216,7 +212,8 @@ void expect_nonfinite_force_rejected(Optimizer& optimizer) {
 /// @brief The first convergence check has no previous energy: the published
 ///        energy change is the "no measurement" sentinel, not zero.
 template <typename Optimizer>
-void expect_first_measurement_has_no_energy_difference(Optimizer& optimizer) {
+void expect_first_measurement_has_no_energy_difference(Optimizer& optimizer)
+{
     using namespace ATV;
     SCOPED_TRACE(optimizer.name());
     cpu::Frame frame(1);
@@ -227,27 +224,28 @@ void expect_first_measurement_has_no_energy_difference(Optimizer& optimizer) {
     ConvergenceMetrics metrics;
     context.loop.metrics = &metrics;
     optimizer.build({context, frame});
-    optimizer.launch(
-        {context, frame, slot_of(minimizer::Phase::search_direction), 0});
-    optimizer.launch(
-        {context, frame, slot_of(minimizer::Phase::convergence_check), 0});
+    optimizer.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
+    optimizer.launch({context, frame, slot_of(minimizer::Phase::convergence_check), 0});
     EXPECT_GT(metrics.energy_change, 1e20);
     optimizer.destroy({context, frame});
 }
 
 /// Harmonic well E = ½ Σ x² (forces −x) with an optional energy penalty that
 /// makes every displaced trial look uphill, so a line search must fail.
-struct HarmonicWell {
+struct HarmonicWell
+{
     ATV::cpu::Frame& frame;
     bool uphill = false;
     double origin_energy = 0;
-    void evaluate() {
+    void evaluate()
+    {
         using namespace ATV;
         double e = 0;
-        for (int i = 0; i < frame.nlocal(); ++i) {
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
             for (auto [x, fx] :
-                 {std::pair{kAtom_x, kAtom_fx}, std::pair{kAtom_y, kAtom_fy},
-                  std::pair{kAtom_z, kAtom_fz}}) {
+                 {std::pair{kAtom_x, kAtom_fx}, std::pair{kAtom_y, kAtom_fy}, std::pair{kAtom_z, kAtom_fz}})
+            {
                 const double v = frame.span(x)[i];
                 e += 0.5 * v * v;
                 frame.span(fx)[i] = -v;
@@ -260,24 +258,21 @@ struct HarmonicWell {
 /// @brief One optimizer iteration on the well: direction, line search, the
 ///        committed force evaluation, convergence check.
 template <typename Optimizer>
-void optimizer_step(Optimizer& optimizer, ATV::cpu::Context& context,
-                    ATV::cpu::Frame& frame, HarmonicWell& well) {
+void optimizer_step(Optimizer& optimizer, ATV::cpu::Context& context, ATV::cpu::Frame& frame, HarmonicWell& well)
+{
     using namespace ATV;
-    optimizer.launch(
-        {context, frame, slot_of(minimizer::Phase::search_direction), 0});
-    optimizer.launch(
-        {context, frame, slot_of(minimizer::Phase::line_search), 0});
+    optimizer.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
+    optimizer.launch({context, frame, slot_of(minimizer::Phase::line_search), 0});
     well.evaluate();
-    optimizer.launch(
-        {context, frame, slot_of(minimizer::Phase::convergence_check), 0});
+    optimizer.launch({context, frame, slot_of(minimizer::Phase::convergence_check), 0});
 }
 
 /// @brief A line search whose every trial is uphill stops the loop
 ///        unconverged with `reason`, without throwing, and puts back the
 ///        origin, its forces and its energy.
 template <typename Optimizer>
-void expect_failed_line_search_stops_at_origin(Optimizer& optimizer,
-                                               const char* reason) {
+void expect_failed_line_search_stops_at_origin(Optimizer& optimizer, const char* reason)
+{
     using namespace ATV;
     SCOPED_TRACE(optimizer.name());
     cpu::Frame frame(2);
@@ -304,10 +299,8 @@ void expect_failed_line_search_stops_at_origin(Optimizer& optimizer,
     const double y1 = frame.span(kAtom_y)[1];
     well.origin_energy = frame.meta.get(kEnergy);
     well.uphill = true;
-    optimizer.launch(
-        {context, frame, slot_of(minimizer::Phase::search_direction), 0});
-    EXPECT_NO_THROW(optimizer.launch(
-        {context, frame, slot_of(minimizer::Phase::line_search), 0}));
+    optimizer.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
+    EXPECT_NO_THROW(optimizer.launch({context, frame, slot_of(minimizer::Phase::line_search), 0}));
     EXPECT_TRUE(status.stop_requested);
     EXPECT_FALSE(status.converged);
     EXPECT_EQ(status.reason, reason);
@@ -331,18 +324,19 @@ void expect_failed_line_search_stops_at_origin(Optimizer& optimizer,
 // accepted step was the last trial pays none — and the trajectory is the same
 // bit for bit, because the skipped evaluation would have reproduced the frame.
 
-inline constexpr double kReuseSpring[3] = {1.0, 2.5, 4.0}; // [eV/Å²]
-inline constexpr double kReuseCentre[2][3] = {{0.0, 0.0, 0.0},
-                                              {1.2, 0.0, 0.0}}; // [Å]
+inline constexpr double kReuseSpring[3] = {1.0, 2.5, 4.0};                       // [eV/Å²]
+inline constexpr double kReuseCentre[2][3] = {{0.0, 0.0, 0.0}, {1.2, 0.0, 0.0}}; // [Å]
 
 /// Anisotropic harmonic well, E = ½ Σ k_d (r − c)², counting its launches.
-class CountingWell : public ATV::cpu::Potential {
+class CountingWell : public ATV::cpu::Potential
+{
   public:
     explicit CountingWell(bool invariant) : invariant_(invariant) {}
     int trials = 0, committed = 0, initial = 0;
     std::string name() const override { return "counting_well"; }
     bool trial_invariant() const override { return invariant_; }
-    void launch(const ATV::cpu::LaunchContext& ctx) override {
+    void launch(const ATV::cpu::LaunchContext& ctx) override
+    {
         using namespace ATV;
         auto& f = ctx.frame;
         if (ctx.runtime.exec.initializing_forces)
@@ -358,14 +352,10 @@ class CountingWell : public ATV::cpu::Potential {
         AccReal* fy = f.span(kAtom_fy);
         AccReal* fz = f.span(kAtom_fz);
         double e = 0;
-        for (int i = 0; i < 2; ++i) {
-            const double d[3] = {x[i] - kReuseCentre[i][0],
-                                 y[i] - kReuseCentre[i][1],
-                                 z[i] - kReuseCentre[i][2]};
-            e +=
-                0.5
-                * (kReuseSpring[0] * d[0] * d[0] + kReuseSpring[1] * d[1] * d[1]
-                   + kReuseSpring[2] * d[2] * d[2]);
+        for (int i = 0; i < 2; ++i)
+        {
+            const double d[3] = {x[i] - kReuseCentre[i][0], y[i] - kReuseCentre[i][1], z[i] - kReuseCentre[i][2]};
+            e += 0.5 * (kReuseSpring[0] * d[0] * d[0] + kReuseSpring[1] * d[1] * d[1] + kReuseSpring[2] * d[2] * d[2]);
             fx[i] += -kReuseSpring[0] * d[0];
             fy[i] += -kReuseSpring[1] * d[1];
             fz[i] += -kReuseSpring[2] * d[2];
@@ -379,18 +369,21 @@ class CountingWell : public ATV::cpu::Potential {
 
 /// A force-phase component with no physics that does NOT declare itself
 /// trial-invariant (the default) — it must veto the reuse.
-class OpaqueHook : public ATV::cpu::Component {
+class OpaqueHook : public ATV::cpu::Component
+{
   public:
     std::string name() const override { return "opaque_hook"; }
     void launch(const ATV::cpu::LaunchContext&) override {}
 };
 
 /// @brief Two atoms displaced off the centres of the counting well.
-inline ATV::cpu::Frame reuse_displaced_pair() {
+inline ATV::cpu::Frame reuse_displaced_pair()
+{
     using namespace ATV;
     cpu::Frame f(2);
     const double x0[2][3] = {{0.40, 0.30, -0.20}, {1.65, -0.25, 0.35}};
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_x)[i] = x0[i][0];
         f.span(kAtom_y)[i] = x0[i][1];
         f.span(kAtom_z)[i] = x0[i][2];
@@ -406,7 +399,8 @@ inline ATV::cpu::Frame reuse_displaced_pair() {
 /// against a fixed reference.
 inline constexpr int kReuseIterations = 6;
 
-struct ReuseRun {
+struct ReuseRun
+{
     ATV::cpu::Frame frame;
     int trials, committed, initial;
 };
@@ -415,8 +409,8 @@ struct ReuseRun {
 /// @param invariant Whether the well declares itself trial-invariant.
 /// @param with_hook Also mount an `OpaqueHook` in the force phase.
 template <class Optimizer>
-ReuseRun run_on_counting_well(Optimizer optimizer, bool invariant,
-                              bool with_hook) {
+ReuseRun run_on_counting_well(Optimizer optimizer, bool invariant, bool with_hook)
+{
     using namespace ATV;
     ReuseRun r{reuse_displaced_pair(), 0, 0, 0};
     CountingWell well(invariant);
@@ -435,10 +429,11 @@ ReuseRun run_on_counting_well(Optimizer optimizer, bool invariant,
 }
 
 /// @brief Positions, forces and energy of the two atoms are bit-identical.
-inline void expect_same_state(const ATV::cpu::Frame& a,
-                              const ATV::cpu::Frame& b) {
+inline void expect_same_state(const ATV::cpu::Frame& a, const ATV::cpu::Frame& b)
+{
     using namespace ATV;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         EXPECT_EQ(a.span(kAtom_x)[i], b.span(kAtom_x)[i]);
         EXPECT_EQ(a.span(kAtom_y)[i], b.span(kAtom_y)[i]);
         EXPECT_EQ(a.span(kAtom_z)[i], b.span(kAtom_z)[i]);
@@ -453,7 +448,8 @@ inline void expect_same_state(const ATV::cpu::Frame& a,
 ///        accepted trial is skipped, and nothing else changes.
 /// @return The reusing run, for class-specific follow-up assertions.
 template <class Optimizer>
-ReuseRun expect_accepted_trial_forces_reused() {
+ReuseRun expect_accepted_trial_forces_reused()
+{
     const ReuseRun reuse = run_on_counting_well(Optimizer{}, true, false);
     const ReuseRun replay = run_on_counting_well(Optimizer{}, false, false);
     // Without reuse: one committed evaluation per iteration.

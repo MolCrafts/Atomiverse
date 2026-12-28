@@ -9,8 +9,7 @@
 #define cudaDeviceGetDefaultMemPool hipDeviceGetDefaultMemPool
 #define cudaDeviceProp hipDeviceProp_t
 #define cudaDeviceSynchronize hipDeviceSynchronize
-#define cudaDevAttrMaxSharedMemoryPerBlockOptin                                \
-    hipDeviceAttributeMaxSharedMemoryPerBlock
+#define cudaDevAttrMaxSharedMemoryPerBlockOptin hipDeviceAttributeMaxSharedMemoryPerBlock
 #define cudaDevAttrMultiProcessorCount hipDeviceAttributeMultiprocessorCount
 #define cudaDriverGetVersion hipDriverGetVersion
 #define cudaError hipError_t
@@ -31,8 +30,7 @@
 #define cudaFree hipFree
 #define cudaFreeAsync hipFreeAsync
 #define cudaFreeHost hipHostFree
-#define cudaFuncAttributeMaxDynamicSharedMemorySize                            \
-    hipFuncAttributeMaxDynamicSharedMemorySize
+#define cudaFuncAttributeMaxDynamicSharedMemorySize hipFuncAttributeMaxDynamicSharedMemorySize
 #define cudaFuncAttributes hipFuncAttributes
 #define cudaGetDevice hipGetDevice
 #define cudaGetDeviceCount hipGetDeviceCount
@@ -75,8 +73,7 @@
 #define cudaMemcpyPeerAsync hipMemcpyPeerAsync
 #define cudaMemset hipMemset
 #define cudaMemsetAsync hipMemsetAsync
-#define cudaOccupancyMaxActiveBlocksPerMultiprocessor                          \
-    hipOccupancyMaxActiveBlocksPerMultiprocessor
+#define cudaOccupancyMaxActiveBlocksPerMultiprocessor hipOccupancyMaxActiveBlocksPerMultiprocessor
 #define cudaProfilerStart hipProfilerStart
 #define cudaProfilerStop hipProfilerStop
 #define cudaRuntimeGetVersion hipRuntimeGetVersion
@@ -103,23 +100,21 @@
 #define cudaSuccess hipSuccess
 
 template <class T>
-inline hipError_t cudaHostGetDevicePointer(T** device, void* host,
-                                           unsigned flags) {
-    return hipHostGetDevicePointer(reinterpret_cast<void**>(device), host,
-                                   flags);
+inline hipError_t cudaHostGetDevicePointer(T** device, void* host, unsigned flags)
+{
+    return hipHostGetDevicePointer(reinterpret_cast<void**>(device), host, flags);
 }
 
 template <class Kernel>
-inline hipError_t cudaFuncGetAttributes(hipFuncAttributes* attrs,
-                                        Kernel kernel) {
+inline hipError_t cudaFuncGetAttributes(hipFuncAttributes* attrs, Kernel kernel)
+{
     return hipFuncGetAttributes(attrs, reinterpret_cast<const void*>(kernel));
 }
 
 template <class Kernel>
-inline hipError_t cudaFuncSetAttribute(Kernel kernel, hipFuncAttribute attr,
-                                       int value) {
-    return hipFuncSetAttribute(reinterpret_cast<const void*>(kernel), attr,
-                               value);
+inline hipError_t cudaFuncSetAttribute(Kernel kernel, hipFuncAttribute attr, int value)
+{
+    return hipFuncSetAttribute(reinterpret_cast<const void*>(kernel), attr, value);
 }
 #else
 #include <cuda_runtime.h>

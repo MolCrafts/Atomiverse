@@ -18,9 +18,12 @@
 /// `internal/mp2_kernels.h`.
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV
+{
+namespace cpu
+{
+namespace gpw
+{
 
 /// @brief GPW MP2 correlation energy (RKS/UKS Γ or multi-k; optional SCS).
 ///
@@ -29,7 +32,8 @@ namespace gpw {
 /// molecular `cpu::scf::MP2Result`). The reported `e_corr` applies the optional
 /// Grimme scales from the method members `mp2_os_scale` / `mp2_ss_scale`
 /// (defaults 1.0 recover plain MP2).
-struct Mp2Result {
+struct Mp2Result
+{
     double e_corr = 0.0; ///< Scaled MP2 correlation energy [Hartree] (< 0).
     /// @brief Unscaled opposite-spin correlation [Hartree].
     double e_corr_os = 0.0;

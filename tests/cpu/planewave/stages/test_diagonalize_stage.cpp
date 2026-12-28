@@ -9,7 +9,8 @@
 using ATV::cpu::pw::DiagonalizeStage;
 
 // The default binding targets the matching pw::Phase slot of the SCF loop.
-TEST(DiagonalizeStage, DefaultBindingsTargetDiagonalizeSlot) {
+TEST(DiagonalizeStage, DefaultBindingsTargetDiagonalizeSlot)
+{
     const DiagonalizeStage stage([]() {});
     const auto bindings = stage.default_bindings();
     ASSERT_EQ(bindings.size(), 1u);

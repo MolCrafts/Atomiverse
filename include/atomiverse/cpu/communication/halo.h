@@ -24,19 +24,24 @@
 #include <cstddef>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
+namespace ATV
+{
+namespace cpu
+{
 
 class Box;
 class Frame;
 
-namespace md {
-namespace mpi {
+namespace md
+{
+namespace mpi
+{
 struct DomainDecomposition;
 } // namespace mpi
 } // namespace md
 
-namespace comm {
+namespace comm
+{
 
 /// @brief One face exchange: the rows this rank ships out of one side of its
 /// subdomain, and where the ghosts coming back land.
@@ -51,7 +56,8 @@ namespace comm {
 /// `Halo::setup`; the index members (`sendlist`, `nrecv`, `firstrecv`)
 /// are refilled per rebuild by `Halo::rebuild_sendlist` /
 /// `Halo::commit_recv` and dropped by `Halo::invalidate`.
-struct Swap {
+struct Swap
+{
     /// @brief Axis this swap crosses: 0 = x, 1 = y, 2 = z.
     int dim = 0;
 
@@ -194,10 +200,12 @@ struct Swap {
 /// `NeighborList` + `CellList`: a default-constructed list is empty and
 /// `setup` is what makes it usable; bad input throws `std::runtime_error`
 /// with a how-to rather than degrading silently.
-class Halo {
+class Halo
+{
   public:
     /// @brief Per-direction periodic hops on each lattice axis.
-    struct HopNeed {
+    struct HopNeed
+    {
         int minus[3] = {0, 0, 0};
         int plus[3] = {0, 0, 0};
     };
@@ -207,33 +215,28 @@ class Halo {
     /// @param box Current lattice; face heights convert the physical shell.
     /// @param shell_width Halo reach [Angstrom].
     /// @return Hops toward each face. Uniform axes use floor(shell/width)+1.
-    static HopNeed derive_hops(const md::mpi::DomainDecomposition& dd,
-                               const Box& box, double shell_width);
+    static HopNeed derive_hops(const md::mpi::DomainDecomposition& dd, const Box& box, double shell_width);
     /// @brief Derive hops at an explicit grid coordinate.
     /// @param coords Grid coordinates used instead of dd.coords.
-    static HopNeed derive_hops(const md::mpi::DomainDecomposition& dd,
-                               const Box& box, double shell_width,
+    static HopNeed derive_hops(const md::mpi::DomainDecomposition& dd, const Box& box, double shell_width,
                                const int (&coords)[3]);
     /// @brief Rank-consistent rounds: O(1) uniform axes, cut-chain scan otherwise.
     /// @return Maximum send-direction reach per lattice axis.
-    static std::array<int, 3>
-    derive_uniform_rounds(const md::mpi::DomainDecomposition& dd,
-                          const Box& box, double shell_width);
+    static std::array<int, 3> derive_uniform_rounds(const md::mpi::DomainDecomposition& dd, const Box& box,
+                                                    double shell_width);
 
     /// @brief Expand local hop counts into fractional slab bands.
     /// @param dd Fractional sublo/subhi, cuts, grid and face partners.
     /// @param box Current simulation lattice.
     /// @param halo_cutoff Halo reach [Angstrom].
     /// @param my_rank Rank used to recognize local periodic copies.
-    void setup(const md::mpi::DomainDecomposition& dd, const Box& box,
-               double halo_cutoff, int my_rank);
+    void setup(const md::mpi::DomainDecomposition& dd, const Box& box, double halo_cutoff, int my_rank);
     /// @brief Expand at least the imposed rank-consistent rounds.
     /// @param rounds Minimum rounds per lattice axis; negative means zero.
-    void setup(const md::mpi::DomainDecomposition& dd, const Box& box,
-               double halo_cutoff, int my_rank, const int rounds[3]);
+    void setup(const md::mpi::DomainDecomposition& dd, const Box& box, double halo_cutoff, int my_rank,
+               const int rounds[3]);
     /// @brief Derive and expand rank-consistent rounds for production transport.
-    void setup_uniform(const md::mpi::DomainDecomposition& dd, const Box& box,
-                       double halo_cutoff, int my_rank);
+    void setup_uniform(const md::mpi::DomainDecomposition& dd, const Box& box, double halo_cutoff, int my_rank);
 
     /// @brief Refill one swap's send list from the current positions.
     ///
@@ -365,9 +368,7 @@ class Halo {
     /// like `std::vector::operator[]`.
     /// @param iswap Swap index in `[0, size())`.
     /// @return The swap's geometry and current indices.
-    const Swap& operator[](int iswap) const {
-        return swaps_[static_cast<std::size_t>(iswap)];
-    }
+    const Swap& operator[](int iswap) const { return swaps_[static_cast<std::size_t>(iswap)]; }
 
   private:
     /// @brief Expand a per-axis round count into the swap table.
@@ -381,8 +382,8 @@ class Halo {
     /// @param halo_cutoff Ghost shell width [Angstrom]; the round-1 band edge.
     /// @param my_rank This rank's id in the Cartesian communicator.
     /// @param rounds Hops to expand per axis (already reconciled and clamped).
-    void expand(const md::mpi::DomainDecomposition& dd, const Box& box,
-                double halo_cutoff, int my_rank, const int rounds[3]);
+    void expand(const md::mpi::DomainDecomposition& dd, const Box& box, double halo_cutoff, int my_rank,
+                const int rounds[3]);
 
     std::vector<Swap> swaps_;
     /// Reduced hops per axis (`max` of the two send directions); 0 = none.

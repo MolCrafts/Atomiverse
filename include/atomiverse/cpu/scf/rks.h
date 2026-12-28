@@ -6,9 +6,12 @@
 
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Restricted Kohn–Sham — Kohn–Sham density-functional theory (a
 ///        non-interacting orbital reference plus an exchange–correlation
@@ -16,7 +19,8 @@ namespace scf {
 ///        form, with spin-up (α) and spin-down (β) electrons sharing one set of
 ///        spatial orbitals. Defaults to the PBE functional on the Fine
 ///        integration grid.
-class RKS : public MeanFieldMethod<RKS> {
+class RKS : public MeanFieldMethod<RKS>
+{
   public:
     const xc::XCType xc; ///< Exchange–correlation functional.
 
@@ -32,9 +36,7 @@ class RKS : public MeanFieldMethod<RKS> {
     /// @brief Construct with an immutable external semi-local CPU XC provider.
     /// @param basis Gaussian basis. @param functional Batched XC provider.
     /// @param charge Molecular charge [e].
-    RKS(BasisSet basis,
-        std::shared_ptr<const ATV::electronic::XcFunctional> functional,
-        int charge = 0);
+    RKS(BasisSet basis, std::shared_ptr<const ATV::electronic::XcFunctional> functional, int charge = 0);
     std::string name() const { return "rks"; }
 
     /// @brief Electron count integrated on the last physical XC grid.

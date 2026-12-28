@@ -38,16 +38,20 @@
 #include "atomiverse/cpu/vibration/supercell.h"
 #include "atomiverse/cpu/vibration/symmetrize.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV
+{
+namespace cpu
+{
+namespace vib
+{
 
 /// @brief Finite-displacement Γ-point phonon preset (supercell-aware).
 ///
 /// Termination is a fixed \(6N_\mathrm{sc}\) displacement budget + one finalize
 /// pass (same budget shape as `Hessian`). Parameters are constructor args and
 /// public members — no `PhononConfig` bag.
-class Phonon : public Driver<ATV::vib::Phase> {
+class Phonon : public Driver<ATV::vib::Phase>
+{
   public:
     /// @brief Finite displacements require the complete supercell on each rank.
     bool requires_full_frame() const override { return true; }
@@ -66,11 +70,11 @@ class Phonon : public Driver<ATV::vib::Phase> {
     /// @param na_ Repeats along a [dimensionless].
     /// @param nb_ Repeats along b [dimensionless].
     /// @param nc_ Repeats along c [dimensionless].
-    Phonon(int na_, int nb_, int nc_) : na(na_), nb(nb_), nc(nc_) {
+    Phonon(int na_, int nb_, int nc_) : na(na_), nb(nb_), nc(nc_)
+    {
         this->set_units("metal");
         if (na < 1 || nb < 1 || nc < 1)
-            throw std::invalid_argument(
-                "Phonon: supercell factors na,nb,nc must be ≥ 1");
+            throw std::invalid_argument("Phonon: supercell factors na,nb,nc must be ≥ 1");
         // Structural FD chain (no molecular TR diagonalizer / thermochem).
         this->bind_defaults(ReferenceGeometry{workspace_.get()});
         this->bind_defaults(DisplaceStep{workspace_.get()});
@@ -96,12 +100,12 @@ class Phonon : public Driver<ATV::vib::Phase> {
     const PhononResult& last_result() const { return last_result_; }
 
   protected:
-    void install_defaults() override {
+    void install_defaults() override
+    {
         const auto s = this->scan_pending_infra_();
-        this->throw_if_missing_neighbor_list_(
-            s, "Phonon",
-            "Add `phonon.set_neighbor(cpu::md::NeighborList<>{cutoff, "
-            "skin})`.");
+        this->throw_if_missing_neighbor_list_(s, "Phonon",
+                                              "Add `phonon.set_neighbor(cpu::md::NeighborList<>{cutoff, "
+                                              "skin})`.");
         // The workspace (R0, Hessian rows/columns, normal modes) is indexed
         // by the row order the caller handed in, and DisplaceStep restores R0
         // by row. An atom sort at the setup rebuild or a later one would
@@ -113,14 +117,14 @@ class Phonon : public Driver<ATV::vib::Phase> {
         });
     }
 
-    void validate_components() const override {
+    void validate_components() const override
+    {
         this->require_force();
         this->require_hessian();
     }
 
   private:
-    std::unique_ptr<HessianWorkspace> workspace_{
-        std::make_unique<HessianWorkspace>()};
+    std::unique_ptr<HessianWorkspace> workspace_{std::make_unique<HessianWorkspace>()};
     PhononResult last_result_;
 };
 

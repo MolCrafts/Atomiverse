@@ -16,9 +16,11 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-cpu::Frame two_ions() {
+cpu::Frame two_ions()
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 1.0;
     f.span(kAtom_y)[0] = 0.0;
@@ -41,7 +43,8 @@ cpu::Frame two_ions() {
 
 } // namespace
 
-TEST(FixEfield, LaunchForceIsQTimesE) {
+TEST(FixEfield, LaunchForceIsQTimesE)
+{
     auto f = two_ions();
     const double Ex = 0.25, Ey = -0.1, Ez = 0.5;
     cpu::Context ctx;
@@ -56,7 +59,8 @@ TEST(FixEfield, LaunchForceIsQTimesE) {
     EXPECT_NEAR(f.span(kAtom_fz)[1], -1.0 * Ez, 1e-15);
 }
 
-TEST(FixEfield, LaunchEnergyIsMinusQDotE) {
+TEST(FixEfield, LaunchEnergyIsMinusQDotE)
+{
     auto f = two_ions();
     const double Ex = 0.1, Ey = 0.0, Ez = 0.0;
     // U = -q0*E*x0 - q1*E*x1 = -1*0.1*1 - (-1)*0.1*3 = -0.1 + 0.3 = 0.2
@@ -67,7 +71,8 @@ TEST(FixEfield, LaunchEnergyIsMinusQDotE) {
     EXPECT_NEAR(field.last_energy(), 0.2, 1e-15);
 }
 
-TEST(FixEfield, LaunchEnergyUsesUnwrappedPosition) {
+TEST(FixEfield, LaunchEnergyUsesUnwrappedPosition)
+{
     auto f = two_ions();
     // Atom 0: image_x = +1 → xu = 1 + 20 = 21
     f.span(kAtom_image)(0, 0) = static_cast<ATV::ImageInt>(1);
@@ -79,7 +84,8 @@ TEST(FixEfield, LaunchEnergyUsesUnwrappedPosition) {
     EXPECT_NEAR(f.meta.get(kEnergy), -1.8, 1e-12);
 }
 
-TEST(FixEfield, LaunchSkipsForceWhenForcesNotRequested) {
+TEST(FixEfield, LaunchSkipsForceWhenForcesNotRequested)
+{
     auto f = two_ions();
     cpu::Context ctx;
     cpu::md::FixEfield field(0.2, 0.0, 0.0);
@@ -90,7 +96,8 @@ TEST(FixEfield, LaunchSkipsForceWhenForcesNotRequested) {
     EXPECT_NEAR(f.meta.get(kEnergy), -0.2 * 1.0 + 0.2 * 3.0, 1e-15);
 }
 
-TEST(FixEfield, LaunchTriclinicUnwrapUsesEveryLatticeVector) {
+TEST(FixEfield, LaunchTriclinicUnwrapUsesEveryLatticeVector)
+{
     auto f = two_ions();
     // Columns are lattice vectors: a = (20,0,0), b = (3,18,0), c = (2,-1.5,16).
     Mat3 cell = Mat3::diagonal(20.0, 18.0, 16.0);
@@ -115,10 +122,11 @@ TEST(FixEfield, LaunchTriclinicUnwrapUsesEveryLatticeVector) {
     EXPECT_NEAR(f.span(kAtom_fz)[1], -Ez, 1e-15);
 }
 
-TEST(FixEfield, LaunchUsesPreparedForceAndEnergyUnitsInEveryStyle) {
-    const double expected[] = {1., 23.060547830619026,     1.,    1.,
-                               1., 1.9446903812113616e-10, 1000., 160.2176634};
-    for (int style = 0; style < units::kStyleCount; ++style) {
+TEST(FixEfield, LaunchUsesPreparedForceAndEnergyUnitsInEveryStyle)
+{
+    const double expected[] = {1., 23.060547830619026, 1., 1., 1., 1.9446903812113616e-10, 1000., 160.2176634};
+    for (int style = 0; style < units::kStyleCount; ++style)
+    {
         auto f = two_ions();
         cpu::Context ctx;
         ctx.units = units::from_style(static_cast<units::Style>(style));
@@ -135,7 +143,8 @@ TEST(FixEfield, LaunchUsesPreparedForceAndEnergyUnitsInEveryStyle) {
     }
 }
 
-TEST(FixEfield, ForceRevisionTracksComponents) {
+TEST(FixEfield, ForceRevisionTracksComponents)
+{
     cpu::md::FixEfield fix{1, 2, 3};
     atv_test::check_force_revision(fix, fix.Ex, fix.Ey, fix.Ez);
 }

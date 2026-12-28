@@ -12,9 +12,11 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-cpu::Frame right_angle_trimer() {
+cpu::Frame right_angle_trimer()
+{
     // i at (1,0,0), j at (0,0,0), k at (0,1,0) → angle π/2
     cpu::Frame f(3);
     f.span(kAtom_x)[0] = 1;
@@ -26,7 +28,8 @@ cpu::Frame right_angle_trimer() {
     f.span(kAtom_x)[2] = 0;
     f.span(kAtom_y)[2] = 1;
     f.span(kAtom_z)[2] = 0;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         f.span(kAtom_mass)[i] = 1.0;
         f.span(kAtom_type)[i] = 0;
         f.span(kAtom_tag)[i] = i + 1;
@@ -37,7 +40,8 @@ cpu::Frame right_angle_trimer() {
 
 } // namespace
 
-TEST(AngleCV, EvaluateReturnsRightAngle) {
+TEST(AngleCV, EvaluateReturnsRightAngle)
+{
     auto f = right_angle_trimer();
     cpu::bias::AngleCV cv(1, 2, 3);
     cv.build(f);
@@ -45,7 +49,8 @@ TEST(AngleCV, EvaluateReturnsRightAngle) {
     EXPECT_NEAR(th, 0.5 * ATV::units::pi, 1e-12);
 }
 
-TEST(AngleCV, EvaluateGradientMatchesFiniteDifference) {
+TEST(AngleCV, EvaluateGradientMatchesFiniteDifference)
+{
     auto f = right_angle_trimer();
     // Perturb slightly off right angle for nonzero sin.
     f.span(kAtom_x)[2] = 0.1;
@@ -55,28 +60,24 @@ TEST(AngleCV, EvaluateGradientMatchesFiniteDifference) {
     std::vector<double> g(9, 0.0);
     const double th0 = cv.evaluate(f, g.data());
     const double h = 1e-6;
-    for (int a = 0; a < 3; ++a) {
-        for (int d = 0; d < 3; ++d) {
+    for (int a = 0; a < 3; ++a)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
             auto fp = f;
             auto fm = f;
-            StorageReal* xp = (d == 0)   ? fp.span(kAtom_x)
-                              : (d == 1) ? fp.span(kAtom_y)
-                                         : fp.span(kAtom_z);
-            StorageReal* xm = (d == 0)   ? fm.span(kAtom_x)
-                              : (d == 1) ? fm.span(kAtom_y)
-                                         : fm.span(kAtom_z);
+            StorageReal* xp = (d == 0) ? fp.span(kAtom_x) : (d == 1) ? fp.span(kAtom_y) : fp.span(kAtom_z);
+            StorageReal* xm = (d == 0) ? fm.span(kAtom_x) : (d == 1) ? fm.span(kAtom_y) : fm.span(kAtom_z);
             xp[a] += h;
             xm[a] -= h;
-            const double gp =
-                (cv.evaluate(fp, nullptr) - cv.evaluate(fm, nullptr))
-                / (2.0 * h);
-            EXPECT_NEAR(g[3 * a + d], gp, 1e-5)
-                << "atom " << a << " dim " << d << " th0=" << th0;
+            const double gp = (cv.evaluate(fp, nullptr) - cv.evaluate(fm, nullptr)) / (2.0 * h);
+            EXPECT_NEAR(g[3 * a + d], gp, 1e-5) << "atom " << a << " dim " << d << " th0=" << th0;
         }
     }
 }
 
-TEST(AngleCV, EvaluateTracksVertexWithoutPublishedIndex) {
+TEST(AngleCV, EvaluateTracksVertexWithoutPublishedIndex)
+{
     auto f = right_angle_trimer();
     cpu::bias::AngleCV cv(1, 2, 3);
     cv.build(f);
@@ -85,7 +86,8 @@ TEST(AngleCV, EvaluateTracksVertexWithoutPublishedIndex) {
     EXPECT_NEAR(cv.evaluate(f, nullptr), units::pi / 4, 1e-12);
 }
 
-TEST(AngleCV, EvaluateZerosCollinearGradientAndRejectsZeroLeg) {
+TEST(AngleCV, EvaluateZerosCollinearGradientAndRejectsZeroLeg)
+{
     auto f = right_angle_trimer();
     cpu::bias::AngleCV cv(1, 2, 3);
     cv.build(f);
@@ -110,7 +112,8 @@ TEST(AngleCV, EvaluateZerosCollinearGradientAndRejectsZeroLeg) {
     EXPECT_THROW(cv.evaluate(f, nullptr), std::runtime_error);
 }
 
-TEST(AngleCV, EvaluateResolvesBendNearStraightDiagonal) {
+TEST(AngleCV, EvaluateResolvesBendNearStraightDiagonal)
+{
     auto f = right_angle_trimer();
     f.span(kAtom_y)[0] = 1;
     f.span(kAtom_x)[2] = f.span(kAtom_y)[2] = -1;

@@ -2,11 +2,13 @@
 /// @brief Instantiate only the molecular grid with separate multiply and add.
 #include "pbe_spin_grid.cuh"
 
-namespace ATV::cuda::xc::internal {
-struct LowDensitySpinPbe {
+namespace ATV::cuda::xc::internal
+{
+struct LowDensitySpinPbe
+{
     static constexpr double cutoff = electronic::internal::kSpinDensityFloor;
-    __device__ electronic::internal::PbeSpinValue
-    operator()(double a, double b, double aa, double ab, double bb) const {
+    __device__ electronic::internal::PbeSpinValue operator()(double a, double b, double aa, double ab, double bb) const
+    {
         return electronic::internal::pbe_low_density(a, b, aa, ab, bb);
     }
 };

@@ -21,40 +21,40 @@
 
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace internal
+{
 
 /// @brief Uniform external electric field in the core Hamiltonian.
-class ExternalField {
+class ExternalField
+{
   public:
     /// @brief Construct from field [a.u.] and QM nuclei; computes R₀.
     /// @param field      Electric field (Ex, Ey, Ez) [a.u. = Ha/(e·Bohr)].
     /// @param atoms      QM nuclei (Z, positions [Bohr]).
     /// @throws std::invalid_argument on non-finite field or empty atoms
     ///         with non-zero field, or zero total nuclear charge.
-    ExternalField(const std::array<double, 3>& field,
-                  const std::vector<native::Atom>& atoms);
+    ExternalField(const std::array<double, 3>& field, const std::vector<native::Atom>& atoms);
 
     /// @brief One-electron field matrix Σ_a F_a ⟨μ|(r−R₀)_a|ν⟩.
     /// @param shells Cartesian AO shell descriptors (engine convention).
     /// @return (n_cart × n_cart) matrix [Hartree]; caller sandwiches with
     ///         c2s when the pack is spherical.
-    [[nodiscard]] xt::xtensor<double, 2>
-    core_matrix(const std::vector<native::Shell>& shells) const;
+    [[nodiscard]] xt::xtensor<double, 2> core_matrix(const std::vector<native::Shell>& shells) const;
 
     /// @brief Classical nuclear field energy −Σ_A Z_A F · (R_A − R₀).
     /// @param atoms QM nuclei (Z, positions [Bohr]); typically the same
     ///              list used at construction.
     /// @return Energy contribution [Hartree].
-    [[nodiscard]] double
-    nuclear_energy(const std::vector<native::Atom>& atoms) const;
+    [[nodiscard]] double nuclear_energy(const std::vector<native::Atom>& atoms) const;
 
     /// @brief Expansion origin R₀ (center of nuclear charge) [Bohr].
-    [[nodiscard]] const std::array<double, 3>& origin_bohr() const {
-        return origin_;
-    }
+    [[nodiscard]] const std::array<double, 3>& origin_bohr() const { return origin_; }
 
     /// @brief Field components [a.u.].
     [[nodiscard]] const std::array<double, 3>& field() const { return field_; }

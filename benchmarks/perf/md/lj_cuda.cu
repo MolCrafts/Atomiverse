@@ -23,13 +23,15 @@
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "twin_tolerance.cuh"
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 
 constexpr double kCutoff = 2.5, kSkin = 0.3, kDensity = 0.8, kDt = 0.005;
 
-cpu::Frame make_lj(int n_side) {
+cpu::Frame make_lj(int n_side)
+{
     const int n = n_side * n_side * n_side;
     const double box = std::cbrt(double(n) / kDensity);
     const double spacing = box / double(n_side);
@@ -37,7 +39,8 @@ cpu::Frame make_lj(int n_side) {
     int idx = 0;
     for (int ix = 0; ix < n_side; ++ix)
         for (int iy = 0; iy < n_side; ++iy)
-            for (int iz = 0; iz < n_side; ++iz) {
+            for (int iz = 0; iz < n_side; ++iz)
+            {
                 frame.span(kAtom_x)[idx] = (ix + 0.5) * spacing;
                 frame.span(kAtom_y)[idx] = (iy + 0.5) * spacing;
                 frame.span(kAtom_z)[idx] = (iz + 0.5) * spacing;
@@ -60,13 +63,13 @@ ATV_PERF_CASE(s, {"md.lj-cluster",
                   "(compare/lj-lammps CUDA arm)",
                   {"lj-nve"},
                   0.03,
-                  2e-5}) {
+                  2e-5})
+{
     const int side = s.size(22);
     const BigInt steps = s.steps(100);
     const double box = std::cbrt(double(side) * side * side / kDensity);
     if (side < 2 || box < 2.0 * (kCutoff + kSkin))
-        throw UsageError("--size " + std::to_string(side)
-                         + ": the box is below twice cutoff + skin");
+        throw UsageError("--size " + std::to_string(side) + ": the box is below twice cutoff + skin");
     auto frame = make_lj(side);
 
     cpu::Frame twin_frame = frame;
@@ -85,23 +88,20 @@ ATV_PERF_CASE(s, {"md.lj-cluster",
     sim.build();
     s.instrument(sim);
     sim.run(frame, 0);
-    s.check_cpu_twin("initial_potential_energy", frame.meta.get(kEnergy),
-                     twin_frame.meta.get(kEnergy), 0.0, twin::energy_rtol(),
-                     "eps", twin::kWhy);
+    s.check_cpu_twin("initial_potential_energy", frame.meta.get(kEnergy), twin_frame.meta.get(kEnergy), 0.0,
+                     twin::energy_rtol(), "eps", twin::kWhy);
     s.warmup([&] { sim.run(frame, steps); });
     const double e0 = frame.meta.get(kEnergy) + frame.meta.get(kKinetic);
-    s.measure(static_cast<double>(steps), "step",
-              [&] { sim.run(frame, steps); });
+    s.measure(static_cast<double>(steps), "step", [&] { sim.run(frame, steps); });
     s.attach(sim);
     const double e1 = frame.meta.get(kEnergy) + frame.meta.get(kKinetic);
     s.metric("atoms", frame.nlocal(), "count");
     s.metric("final_energy", frame.meta.get(kEnergy), "eps");
-    s.check_invariant(
-        "nve_energy_change_per_atom", (e1 - e0) / frame.nlocal(), 1e-3, "eps",
-        "velocity Verlet at dt = 0.005 on the shifted LJ liquid keeps "
-        "E_pot + E_kin within an O(dt^2) bounded error (float accumulation in "
-        "mixed mode included), orders below 1e-3 eps/atom; a force that is "
-        "not the energy's gradient drifts past it");
+    s.check_invariant("nve_energy_change_per_atom", (e1 - e0) / frame.nlocal(), 1e-3, "eps",
+                      "velocity Verlet at dt = 0.005 on the shifted LJ liquid keeps "
+                      "E_pot + E_kin within an O(dt^2) bounded error (float accumulation in "
+                      "mixed mode included), orders below 1e-3 eps/atom; a force that is "
+                      "not the energy's gradient drifts past it");
 }
 
 } // namespace

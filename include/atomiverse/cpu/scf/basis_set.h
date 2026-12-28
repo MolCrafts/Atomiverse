@@ -7,21 +7,25 @@
 
 #include "atomiverse/cpu/scf/basis_data/basis_table.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Identifier for a Gaussian basis set.
-enum class BasisSet {
-    STO3G,       ///< Minimal STO-3G (s/sp). Production baseline.
-    Pople631G,   ///< 6-31G split-valence (no polarization).
-    Pople631Gs,  ///< 6-31G* (d polarization on heavy atoms).
-    Pople631pGs, ///< 6-31+G* (heavy-atom diffuse sp + d polarization).
-    Def2SVP,     ///< def2-SVP (Ahlrichs split-valence polarized).
-    Def2TZVP,    ///< def2-TZVP (triple-zeta).
-    AugCcPVDZ,   ///< aug-cc-pVDZ (Dunning DZ + diffuse augmentation).
-    CcPVDZ,      ///< cc-pVDZ (Dunning DZ). Table covers H and O.
-    Def2TZVPPD,  ///< def2-TZVPPD (diffuse triple-zeta with polarization).
+enum class BasisSet
+{
+    STO3G,               ///< Minimal STO-3G (s/sp). Production baseline.
+    Pople631G,           ///< 6-31G split-valence (no polarization).
+    Pople631Gs,          ///< 6-31G* (d polarization on heavy atoms).
+    Pople631pGs,         ///< 6-31+G* (heavy-atom diffuse sp + d polarization).
+    Def2SVP,             ///< def2-SVP (Ahlrichs split-valence polarized).
+    Def2TZVP,            ///< def2-TZVP (triple-zeta).
+    AugCcPVDZ,           ///< aug-cc-pVDZ (Dunning DZ + diffuse augmentation).
+    CcPVDZ,              ///< cc-pVDZ (Dunning DZ). Table covers H and O.
+    Def2TZVPPD,          ///< def2-TZVPPD (diffuse triple-zeta with polarization).
     Def2TZVPPDCartesian, ///< Same def2-TZVPPD contractions in Cartesian AOs.
 };
 
@@ -39,7 +43,8 @@ enum class BasisSet {
 /// auxiliary dimension at unchanged accuracy (Weigend, PCCP 8, 1057
 /// (2006), DOI 10.1039/b515623h). One table therefore serves both
 /// `RI::J` and `RI::JK`.
-enum class AuxBasis {
+enum class AuxBasis
+{
     Def2JKFIT, ///< def2 universal JKFIT (Weigend 2002); spherical, ≤ g.
 };
 

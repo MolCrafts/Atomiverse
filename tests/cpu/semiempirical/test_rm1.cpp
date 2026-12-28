@@ -15,23 +15,27 @@
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
 
-TEST(RM1, ConstructorStoresCharge) {
+TEST(RM1, ConstructorStoresCharge)
+{
     RM1 method{/*charge=*/1, /*multiplicity=*/1};
     EXPECT_EQ(method.charge, 1);
 }
 
-TEST(RM1, QmEvaluatorNameIsRm1) {
+TEST(RM1, QmEvaluatorNameIsRm1)
+{
     RM1 method;
     EXPECT_EQ(method.qm_evaluator_name(), "rm1");
 }
 
-TEST(RM1, AsEmbeddingIsNull) {
+TEST(RM1, AsEmbeddingIsNull)
+{
     // RM1 is a mechanical-embedding QM evaluator only.
     RM1 method;
     EXPECT_EQ(method.as_embedding(), nullptr);
 }
 
-TEST(RM1, BuildRejectsUnsupportedElement) {
+TEST(RM1, BuildRejectsUnsupportedElement)
+{
     cpu::Frame f(1);
     f.span(kAtom_atomic_number)[0] = 2; // He
     f.span(kAtom_mass)[0] = 4.0;

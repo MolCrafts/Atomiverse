@@ -29,12 +29,16 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/recorder.h"
 
-namespace ATV {
-namespace cpu {
-namespace minimizer {
+namespace ATV
+{
+namespace cpu
+{
+namespace minimizer
+{
 
 /// @brief Writer that persists a single-frame XYZ of the final geometry.
-class FinalGeometry : public cpu::Recorder {
+class FinalGeometry : public cpu::Recorder
+{
   public:
     /// @brief Construct.
     /// @param filename Output XYZ path (overwritten once at end of run).
@@ -43,7 +47,8 @@ class FinalGeometry : public cpu::Recorder {
     std::string name() const override { return "final_geometry"; }
     /* role via Recorder base */
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         // Run late in end_of_step so that converged-step forces/energy have
         // already been written to the frame by earlier components.
         return {ATV::make_binding(ATV::minimizer::Phase::end_of_step, 10)};

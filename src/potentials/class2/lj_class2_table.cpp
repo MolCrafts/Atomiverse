@@ -6,9 +6,11 @@
 #include <cmath>
 #include <numbers>
 
-namespace ATV {
+namespace ATV
+{
 
-void LJClass2TypeTable::build(int n_types) {
+void LJClass2TypeTable::build(int n_types)
+{
     resolve(
         n_types, false,
         [](const LJPairCoeff& a, const LJPairCoeff& b, LJPairCoeff& p) {
@@ -16,8 +18,7 @@ void LJClass2TypeTable::build(int n_types) {
             const double sum = a3 * a3 + b3 * b3;
             p.sigma = std::pow(0.5 * sum, 1. / 6);
             p.epsilon = 2 * std::sqrt(a.epsilon * b.epsilon) * a3 * b3 / sum;
-            p.cut_lj = std::pow(
-                0.5 * (std::pow(a.cut_lj, 6) + std::pow(b.cut_lj, 6)), 1. / 6);
+            p.cut_lj = std::pow(0.5 * (std::pow(a.cut_lj, 6) + std::pow(b.cut_lj, 6)), 1. / 6);
         },
         [](LJPairCoeff& p, bool) {
             const double e6 = p.epsilon * std::pow(p.sigma, 6);
@@ -29,17 +30,15 @@ void LJClass2TypeTable::build(int n_types) {
         });
 }
 
-LJTail LJClass2TypeTable::tail(const std::vector<double>& counts) const {
-    return sum_tail(
-        counts,
-        [](double e, double sigma, double rc, double ni, double nj) -> LJTail {
-            if (e == 0)
-                return {};
-            const double s3 = std::pow(sigma, 3), c3 = std::pow(rc, 3);
-            const double c =
-                2 * std::numbers::pi * ni * nj * e * s3 * s3 / (c3 * c3);
-            return {c * (s3 - 3 * c3) / 3, c * (s3 - 2 * c3)};
-        });
+LJTail LJClass2TypeTable::tail(const std::vector<double>& counts) const
+{
+    return sum_tail(counts, [](double e, double sigma, double rc, double ni, double nj) -> LJTail {
+        if (e == 0)
+            return {};
+        const double s3 = std::pow(sigma, 3), c3 = std::pow(rc, 3);
+        const double c = 2 * std::numbers::pi * ni * nj * e * s3 * s3 / (c3 * c3);
+        return {c * (s3 - 3 * c3) / 3, c * (s3 - 2 * c3)};
+    });
 }
 
 } // namespace ATV

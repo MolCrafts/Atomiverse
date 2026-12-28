@@ -1,7 +1,8 @@
 #pragma once
 #include "atomiverse/cpu/scf/npa.h"
 
-namespace ATV::cuda::scf {
+namespace ATV::cuda::scf
+{
 class RHF;
 class UHF;
 
@@ -9,7 +10,8 @@ class UHF;
 /// Use an all-electron basis without ghost centers. RHF permits shells
 /// through f. UHF requires STO-3G with only s and p shells on every atom.
 template <class Method>
-class NPA {
+class NPA
+{
     static_assert(std::is_same_v<Method, RHF> || std::is_same_v<Method, UHF>);
 
   public:

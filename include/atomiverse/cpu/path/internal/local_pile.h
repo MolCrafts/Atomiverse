@@ -5,20 +5,21 @@
 
 #include "atomiverse/cpu/dynamics/internal/gauss_stream.h"
 
-namespace ATV::cpu::path::internal {
+namespace ATV::cpu::path::internal
+{
 
 // Local PILE (Ceriotti et al., JCP 133, 124104, Sec. II.C).
-class LocalPile {
+class LocalPile
+{
   public:
-    struct Transition {
+    struct Transition
+    {
         double damping, noise;
-        double apply(double velocity, double gaussian) const {
-            return damping * velocity + noise * gaussian;
-        }
+        double apply(double velocity, double gaussian) const { return damping * velocity + noise * gaussian; }
     };
 
-    LocalPile(int beads, std::size_t width, double mass, double thermal_energy,
-              double spring, double dt, double tau, std::uint64_t seed);
+    LocalPile(int beads, std::size_t width, double mass, double thermal_energy, double spring, double dt, double tau,
+              std::uint64_t seed);
     void half_step(std::span<double> velocities);
 
     const double dt, mass, thermal_energy;

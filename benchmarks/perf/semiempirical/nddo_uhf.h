@@ -6,15 +6,16 @@
 #include <limits>
 #include <memory>
 
-namespace atv_perf::nddo_uhf {
+namespace atv_perf::nddo_uhf
+{
 template <class Method>
-void measure(Session& s) {
+void measure(Session& s)
+{
     using namespace ATV;
     nddo_water::require_single_thread(s);
     const int groups = s.size(3);
     if (groups < 1 || groups > (std::numeric_limits<int>::max() - 10) / 6)
-        throw UsageError(
-            "expected a positive methylene count within the AO index range");
+        throw UsageError("expected a positive methylene count within the AO index range");
     const bool peroxy = s.variant().starts_with("peroxy-");
     cpu::Frame frame(4 + 3 * groups + peroxy);
     int i = 0;
@@ -29,7 +30,8 @@ void measure(Session& s) {
     atom(7, 14.007, 0, 0, 0);
     atom(1, 1.008, -.83, .58, 0);
     atom(1, 1.008, 0, -.58, .83);
-    for (int j = 1; j <= groups; ++j) {
+    for (int j = 1; j <= groups; ++j)
+    {
         const double x = j * 1.252;
         atom(6, 12.011, x, j % 2 ? .885 : 0, 0);
         for (double z : {-.89, .89})
@@ -48,8 +50,7 @@ void measure(Session& s) {
         method->calc_forces(frame);
     };
     call();
-    nddo_water::check_twin(s, method->last_result(), twin,
-                           "doublet, fresh CPU AM1 at the same geometry");
+    nddo_water::check_twin(s, method->last_result(), twin, "doublet, fresh CPU AM1 at the same geometry");
     s.warmup(call);
     s.measure(1, "call", call);
     const auto& result = method->last_result();

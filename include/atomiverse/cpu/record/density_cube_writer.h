@@ -28,9 +28,12 @@
 #include "atomiverse/cpu/record/cube.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV {
-namespace cpu {
-namespace recorder {
+namespace ATV
+{
+namespace cpu
+{
+namespace recorder
+{
 
 /// @brief Electron-density cube writer.
 ///
@@ -39,7 +42,8 @@ namespace recorder {
 /// every `stride`-th completed iteration, and the final state when a criterion
 /// stops the run early — the file is overwritten each time, so it ends as the
 /// final state's. `last_step_written()` names the state in the file.
-class DensityCubeWriter : public cpu::Component {
+class DensityCubeWriter : public cpu::Component
+{
   public:
     /// @brief Construct with automatic bounding-box grid.
     /// @param handle     Shared view of the method's state.
@@ -47,13 +51,11 @@ class DensityCubeWriter : public cpu::Component {
     /// @param padding    Bounding-box padding [Bohr].
     /// @param spacing    Isotropic grid spacing [Bohr].
     /// @param stride     Write every N steps (0 or 1 = every step).
-    DensityCubeWriter(scf::MeanFieldOutputs handle, std::string filename,
-                      double padding = 4.0, double spacing = 0.25,
+    DensityCubeWriter(scf::MeanFieldOutputs handle, std::string filename, double padding = 4.0, double spacing = 0.25,
                       int stride = 1);
 
     /// @brief Construct with an explicit grid.
-    DensityCubeWriter(scf::MeanFieldOutputs handle, std::string filename,
-                      CubeGrid grid, int stride = 1);
+    DensityCubeWriter(scf::MeanFieldOutputs handle, std::string filename, CubeGrid grid, int stride = 1);
 
     std::string name() const override { return "density_cube_writer"; }
 

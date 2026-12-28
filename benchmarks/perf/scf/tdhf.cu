@@ -3,7 +3,8 @@
 #include "water_chain.h"
 #include <chrono>
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 
@@ -13,11 +14,11 @@ ATV_PERF_CASE(s, {"scf.tdhf",
                   "Paired RHF and lowest singlet RPA on a STO-3G water chain",
                   {"warm"},
                   0.03,
-                  1e-4}) {
+                  1e-4})
+{
     int n = s.size(7);
     if (n < 1 || n > 30)
-        throw UsageError(
-            "expected 1 to 30 waters within the Cartesian AO limit");
+        throw UsageError("expected 1 to 30 waters within the Cartesian AO limit");
     auto frame = water_chain::make(n);
     auto device_frame = frame;
     constexpr auto basis = cpu::scf::BasisSet::STO3G;
@@ -27,10 +28,8 @@ ATV_PERF_CASE(s, {"scf.tdhf",
     device.with_gradient(false);
     cpu::scf::TDHF<cpu::scf::RHF> cpu_response{host};
     cuda::scf::TDHF<cuda::scf::RHF> gpu_response{device};
-    double cpu_total = 0, gpu_total = 0, cpu_time = 0, gpu_time = 0, ref = 0,
-           value = 0;
-    auto run = [](auto& mf, auto& input, auto& response, double& total,
-                  double& elapsed) {
+    double cpu_total = 0, gpu_total = 0, cpu_time = 0, gpu_time = 0, ref = 0, value = 0;
+    auto run = [](auto& mf, auto& input, auto& response, double& total, double& elapsed) {
         using Clock = std::chrono::steady_clock;
         auto start = Clock::now();
         mf.calc_energy(input);
@@ -58,7 +57,6 @@ ATV_PERF_CASE(s, {"scf.tdhf",
     s.metric("occupied", 5 * n, "count");
     s.metric("virtual", 2 * n, "count");
     s.metric("pairs", 10 * n * n, "count");
-    s.check_cpu_twin("singlet", value, ref, 0, 1e-9, "eV",
-                     "Lowest RHF singlet on the same water chain");
+    s.check_cpu_twin("singlet", value, ref, 0, 1e-9, "eV", "Lowest RHF singlet on the same water chain");
 }
 } // namespace

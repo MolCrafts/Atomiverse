@@ -12,11 +12,11 @@
 #include "atomiverse/cpu/frame/meta.h"
 #include "atomiverse/molpy.hpp"
 
-namespace ATV::cpu::internal {
+namespace ATV::cpu::internal
+{
 
-#define ATV_ASSERT_META_ID(name)                                               \
-    static_assert(static_cast<std::uint8_t>(MetaDType::name)                   \
-                  == static_cast<std::uint8_t>(molrs::MetaType::name))
+#define ATV_ASSERT_META_ID(name)                                                                                       \
+    static_assert(static_cast<std::uint8_t>(MetaDType::name) == static_cast<std::uint8_t>(molrs::MetaType::name))
 ATV_ASSERT_META_ID(Bool);
 ATV_ASSERT_META_ID(I32);
 ATV_ASSERT_META_ID(I64);
@@ -35,20 +35,23 @@ ATV_ASSERT_META_ID(F64x9);
 #undef ATV_ASSERT_META_ID
 
 template <typename T, std::size_t N>
-void append_values(rust::Vec<T>& destination, const std::array<T, N>& source) {
+void append_values(rust::Vec<T>& destination, const std::array<T, N>& source)
+{
     for (const T value : source)
         destination.push_back(value);
 }
 
 // A std::vector, not a rust::Vec: the bridge passes metadata one value at a
 // time (`frame_set_meta`), so cxx emits no `rust::Vec<KeyedMetaValue>`.
-inline std::vector<molrs::KeyedMetaValue>
-encode_molpy_meta(const MetaMap& meta) {
+inline std::vector<molrs::KeyedMetaValue> encode_molpy_meta(const MetaMap& meta)
+{
     std::vector<molrs::KeyedMetaValue> out;
-    for (const SerializableMetaRef& source : meta.serializable_entries()) {
+    for (const SerializableMetaRef& source : meta.serializable_entries())
+    {
         molrs::KeyedMetaValue entry{};
         entry.key = rust::String(std::string(source.key));
-        switch (source.dtype) {
+        switch (source.dtype)
+        {
         case MetaDType::Bool:
             entry.dtype = molrs::MetaType::Bool;
             entry.bool_value = std::get<bool>(*source.value);
@@ -75,8 +78,7 @@ encode_molpy_meta(const MetaMap& meta) {
             break;
         case MetaDType::String:
             entry.dtype = molrs::MetaType::String;
-            entry.string_value =
-                rust::String(std::get<std::string>(*source.value));
+            entry.string_value = rust::String(std::get<std::string>(*source.value));
             break;
         case MetaDType::Bool3: {
             entry.dtype = molrs::MetaType::Bool3;
@@ -113,8 +115,7 @@ encode_molpy_meta(const MetaMap& meta) {
             append_values(entry.f64_values, std::get<MetaF64x9>(*source.value));
             break;
         case MetaDType::TagIndexLocal:
-            throw meta_error(
-                "backend-local tag index reached the molpy meta encoder");
+            throw meta_error("backend-local tag index reached the molpy meta encoder");
         }
         out.push_back(std::move(entry));
     }
@@ -122,7 +123,8 @@ encode_molpy_meta(const MetaMap& meta) {
 }
 
 template <typename Array, typename RustVec>
-Array exact_array(const RustVec& values, const std::string& key) {
+Array exact_array(const RustVec& values, const std::string& key)
+{
     Array out{};
     if (values.size() != out.size())
         throw meta_error("molpy meta '" + key + "' has invalid vector width");
@@ -133,13 +135,14 @@ Array exact_array(const RustVec& values, const std::string& key) {
 
 /// Copy every metadata value of a molpy frame into `destination`, in the
 /// frame's insertion order (molpy `frame_meta_keys` + `frame_get_meta`).
-inline void decode_molpy_meta(const molrs::FrameRef& source,
-                              MetaMap& destination) {
-    for (const rust::String& raw_key : molrs::frame_meta_keys(source)) {
-        const molrs::KeyedMetaValue entry =
-            molrs::frame_get_meta(source, {raw_key.data(), raw_key.size()});
+inline void decode_molpy_meta(const molrs::FrameRef& source, MetaMap& destination)
+{
+    for (const rust::String& raw_key : molrs::frame_meta_keys(source))
+    {
+        const molrs::KeyedMetaValue entry = molrs::frame_get_meta(source, {raw_key.data(), raw_key.size()});
         const std::string key(entry.key.data(), entry.key.size());
-        switch (entry.dtype) {
+        switch (entry.dtype)
+        {
         case molrs::MetaType::Bool:
             destination.upsert_serializable(key, entry.bool_value);
             break;
@@ -159,41 +162,31 @@ inline void decode_molpy_meta(const molrs::FrameRef& source,
             destination.upsert_serializable(key, entry.f64_value);
             break;
         case molrs::MetaType::String:
-            destination.upsert_serializable(
-                key, std::string(entry.string_value.data(),
-                                 entry.string_value.size()));
+            destination.upsert_serializable(key, std::string(entry.string_value.data(), entry.string_value.size()));
             break;
         case molrs::MetaType::Bool3:
-            destination.upsert_serializable(
-                key, exact_array<MetaBool3>(entry.bool_values, key));
+            destination.upsert_serializable(key, exact_array<MetaBool3>(entry.bool_values, key));
             break;
         case molrs::MetaType::I32x3:
-            destination.upsert_serializable(
-                key, exact_array<MetaI32x3>(entry.i32_values, key));
+            destination.upsert_serializable(key, exact_array<MetaI32x3>(entry.i32_values, key));
             break;
         case molrs::MetaType::I64x3:
-            destination.upsert_serializable(
-                key, exact_array<MetaI64x3>(entry.i64_values, key));
+            destination.upsert_serializable(key, exact_array<MetaI64x3>(entry.i64_values, key));
             break;
         case molrs::MetaType::U32x3:
-            destination.upsert_serializable(
-                key, exact_array<MetaU32x3>(entry.u32_values, key));
+            destination.upsert_serializable(key, exact_array<MetaU32x3>(entry.u32_values, key));
             break;
         case molrs::MetaType::U64x3:
-            destination.upsert_serializable(
-                key, exact_array<MetaU64x3>(entry.u64_values, key));
+            destination.upsert_serializable(key, exact_array<MetaU64x3>(entry.u64_values, key));
             break;
         case molrs::MetaType::F64x3:
-            destination.upsert_serializable(
-                key, exact_array<MetaF64x3>(entry.f64_values, key));
+            destination.upsert_serializable(key, exact_array<MetaF64x3>(entry.f64_values, key));
             break;
         case molrs::MetaType::F64x6:
-            destination.upsert_serializable(
-                key, exact_array<MetaF64x6>(entry.f64_values, key));
+            destination.upsert_serializable(key, exact_array<MetaF64x6>(entry.f64_values, key));
             break;
         case molrs::MetaType::F64x9:
-            destination.upsert_serializable(
-                key, exact_array<MetaF64x9>(entry.f64_values, key));
+            destination.upsert_serializable(key, exact_array<MetaF64x9>(entry.f64_values, key));
             break;
         default:
             throw meta_error("molpy returned an unknown typed-meta ID");

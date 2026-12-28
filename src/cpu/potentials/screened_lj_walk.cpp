@@ -6,10 +6,11 @@
 #ifdef _OPENMP
 #include <omp.h>
 #endif
-namespace ATV::cpu::internal {
-void ScreenedLJWalk::build(const BuildContext& ctx, std::array<double, 3> lj,
-                           std::array<double, 3> coul,
-                           bool list_every_special) {
+namespace ATV::cpu::internal
+{
+void ScreenedLJWalk::build(const BuildContext& ctx, std::array<double, 3> lj, std::array<double, 3> coul,
+                           bool list_every_special)
+{
     scale_source_ = nullptr;
     loop_.reset();
     n_threads_ = 1;
@@ -23,7 +24,8 @@ void ScreenedLJWalk::build(const BuildContext& ctx, std::array<double, 3> lj,
     tail_ready_ = false;
     list_every_special_ = list_every_special;
     any_special_ = list_every_special;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         tier_lj_[i + 1] = lj[i];
         tier_coul_[i + 1] = coul[i];
         any_special_ |= lj[i] != 1 || coul[i] != 1;
@@ -31,8 +33,8 @@ void ScreenedLJWalk::build(const BuildContext& ctx, std::array<double, 3> lj,
     scale_version_ = 0;
 }
 
-void ScreenedLJWalk::rebuild_filtered_list(const Frame& f,
-                                           const md::PairList& pairs) {
+void ScreenedLJWalk::rebuild_filtered_list(const Frame& f, const md::PairList& pairs)
+{
     // One byte per pair, parallel to pairs.neighbors[] (no compact copy):
     // the special tier of (i, j), 0 for an ordinary pair. Rebuilt with the
     // list because atom sort and migration reorder owner rows.
@@ -48,13 +50,14 @@ void ScreenedLJWalk::rebuild_filtered_list(const Frame& f,
     special_off_.assign(static_cast<std::size_t>(n) + 1, 0);
     special_tag_.clear();
     special_tier_.clear();
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const int end[3] = {nspecial(i, 0), nspecial(i, 1), nspecial(i, 2)};
         int s = 0;
         for (int tier = 1; tier <= 3; ++tier)
-            for (; s < end[tier - 1]; ++s) {
-                if (!list_every_special_ && tier_lj_[tier] == 1.0
-                    && tier_coul_[tier] == 1.0)
+            for (; s < end[tier - 1]; ++s)
+            {
+                if (!list_every_special_ && tier_lj_[tier] == 1.0 && tier_coul_[tier] == 1.0)
                     continue;
                 const TagInt tj = special(i, s);
                 if (tj == tag[i])
@@ -62,8 +65,7 @@ void ScreenedLJWalk::rebuild_filtered_list(const Frame& f,
                 special_tag_.push_back(tj);
                 special_tier_.push_back(static_cast<std::uint8_t>(tier));
             }
-        special_off_[static_cast<std::size_t>(i) + 1] =
-            static_cast<int>(special_tag_.size());
+        special_off_[static_cast<std::size_t>(i) + 1] = static_cast<int>(special_tag_.size());
     }
 
     pair_tier_.assign(static_cast<std::size_t>(pairs.total_pairs), 0);
@@ -75,15 +77,18 @@ void ScreenedLJWalk::rebuild_filtered_list(const Frame& f,
     const TagInt* __restrict stag = special_tag_.data();
     const std::uint8_t* __restrict stier = special_tier_.data();
 #pragma omp parallel for schedule(static)
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const int s0 = soff[i], s1 = soff[i + 1];
         if (s0 == s1)
             continue; // already 0
         const int off = firstneigh[i];
-        for (int jj = 0; jj < numneigh[i]; ++jj) {
+        for (int jj = 0; jj < numneigh[i]; ++jj)
+        {
             const TagInt tj = tag[neighbors[off + jj]];
             for (int s = s0; s < s1; ++s)
-                if (stag[s] == tj) {
+                if (stag[s] == tj)
+                {
                     out[off + jj] = stier[s];
                     break;
                 }
@@ -91,7 +96,8 @@ void ScreenedLJWalk::rebuild_filtered_list(const Frame& f,
     }
 }
 
-void ScreenedLJWalk::destroy() {
+void ScreenedLJWalk::destroy()
+{
     special_off_.clear();
     special_tag_.clear();
     special_tier_.clear();
@@ -102,7 +108,8 @@ void ScreenedLJWalk::destroy() {
     // destroy → build cycle must keep the exclusions.
 }
 
-std::size_t ScreenedLJWalk::memory_bytes() const {
+std::size_t ScreenedLJWalk::memory_bytes() const
+{
     std::size_t b = 0;
     b += pair_tier_.capacity();
     b += special_tag_.capacity() * sizeof(TagInt);

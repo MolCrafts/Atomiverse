@@ -30,32 +30,36 @@
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
 
 /// @brief Result of batched XC grid integration.
-struct XCGridResult {
-    xt::xtensor<double, 2>
-        Vxc_alpha; ///< XC potential matrix (alpha) [n_basis × n_basis].
-    xt::xtensor<double, 2>
-        Vxc_beta; ///< XC potential matrix (beta) [n_basis × n_basis].
-    double E_xc;  ///< Total XC energy [Hartree].
-    double n_alpha_integrated; ///< Grid-integrated alpha electron count.
-    double n_beta_integrated;  ///< Grid-integrated beta electron count.
+struct XCGridResult
+{
+    xt::xtensor<double, 2> Vxc_alpha; ///< XC potential matrix (alpha) [n_basis × n_basis].
+    xt::xtensor<double, 2> Vxc_beta;  ///< XC potential matrix (beta) [n_basis × n_basis].
+    double E_xc;                      ///< Total XC energy [Hartree].
+    double n_alpha_integrated;        ///< Grid-integrated alpha electron count.
+    double n_beta_integrated;         ///< Grid-integrated beta electron count.
 };
 
 /// @brief Geometry-fixed, block-compacted AO-on-grid basis (internal
 ///        cache owned by the Fock builder and the response kernel; not a
 ///        user-facing configuration).
-struct XCGridBasis {
+struct XCGridBasis
+{
     /// Grid points per block.
     static constexpr int kBlockSize = 128;
     /// AO significance cutoff on |φ| and |∇φ| over a block.
     static constexpr double kAoCutoff = 1e-14;
 
     /// One block of consecutive grid points and its significant AOs.
-    struct Block {
+    struct Block
+    {
         int g0 = 0;            ///< First grid point.
         int ng = 0;            ///< Number of points.
         std::vector<int> ao;   ///< Significant Cartesian AO indices, ascending.
@@ -66,7 +70,7 @@ struct XCGridBasis {
     std::vector<Block> blocks; ///< Blocks covering the grid in order.
     int n_basis = 0;           ///< AO dimension of the produced matrices.
     bool gga = false;          ///< true → gradient blocks are populated.
-    bool built = false; ///< true → build() has run for the current geometry.
+    bool built = false;        ///< true → build() has run for the current geometry.
 
     /// @brief Evaluate and compact the AO values (and gradients for sigma or tau) of
     ///        every block, reusing the per-point basis evaluation of the cube
@@ -75,9 +79,7 @@ struct XCGridBasis {
     /// @param shells  Basis-function shell descriptors [n_basis].
     /// @param n_basis Number of basis functions.
     /// @param is_gga  true → also build gradient blocks.
-    void build(const MolecularGrid& grid,
-               const std::vector<native::Shell>& shells, int n_basis,
-               bool is_gga);
+    void build(const MolecularGrid& grid, const std::vector<native::Shell>& shells, int n_basis, bool is_gga);
 };
 
 /// @brief Blocked XC integration on a precomputed AO-on-grid basis.
@@ -92,11 +94,10 @@ struct XCGridBasis {
 /// @return XCGridResult with Vxc matrices, E_xc, and integration diagnostics.
 /// @throws std::invalid_argument for functionals needing ∇²ρ, or a
 ///         density / basis dimension mismatch.
-XCGridResult evaluate_xc_batched(
-    const XCGridBasis& aog, const MolecularGrid& grid,
-    const xt::xtensor<double, 2>& P_alpha, const xt::xtensor<double, 2>& P_beta,
-    const ATV::electronic::XcFunctional& functional,
-    ATV::electronic::XcSpin spin = ATV::electronic::XcSpin::Collinear);
+XCGridResult evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
+                                 const xt::xtensor<double, 2>& P_alpha, const xt::xtensor<double, 2>& P_beta,
+                                 const ATV::electronic::XcFunctional& functional,
+                                 ATV::electronic::XcSpin spin = ATV::electronic::XcSpin::Collinear);
 
 /// @brief Blocked XC integration that builds the AO basis for this call
 ///        (collinear spin convention).
@@ -107,12 +108,9 @@ XCGridResult evaluate_xc_batched(
 /// @param P_beta  Beta density matrix [n_basis × n_basis].
 /// @param functional Batched XC mathematical provider.
 /// @return XCGridResult with Vxc matrices, E_xc, and integration diagnostics.
-XCGridResult
-evaluate_xc_batched(const MolecularGrid& grid,
-                    const std::vector<native::Shell>& shells, int n_basis,
-                    const xt::xtensor<double, 2>& P_alpha,
-                    const xt::xtensor<double, 2>& P_beta,
-                    const ATV::electronic::XcFunctional& functional);
+XCGridResult evaluate_xc_batched(const MolecularGrid& grid, const std::vector<native::Shell>& shells, int n_basis,
+                                 const xt::xtensor<double, 2>& P_alpha, const xt::xtensor<double, 2>& P_beta,
+                                 const ATV::electronic::XcFunctional& functional);
 
 } // namespace scf
 } // namespace cpu
