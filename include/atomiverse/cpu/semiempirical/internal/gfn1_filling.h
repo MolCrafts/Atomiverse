@@ -21,7 +21,12 @@ class Gfn1Filling {
         : Gfn1Filling(
               orbitals, pairs,
               HartreeWidth{electronic::internal::Gfn1Fermi::width(kelvin)},
-              unpaired) {}
+              unpaired) {
+        // xtb 6.8.0 fermismear uses xtb_mctc_constants::kB [Eh/K].
+        // Preserve the existing paired GFN1 and DFTB width convention.
+        if (unpaired && width_ > 0)
+            width_ = kelvin * 3.166808578545117e-6;
+    }
     Gfn1Filling(int orbitals, int pairs, HartreeWidth width, int unpaired = 0)
         : pairs_(pairs), unpaired_(unpaired), width_(width.value) {
         if (!std::isfinite(width_) || width_ < 0)

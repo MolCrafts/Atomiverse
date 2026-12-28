@@ -860,8 +860,7 @@ void GFN1::launch(const LaunchContext& ctx) {
     electron_count_ = out.electron_count;
     entropy_ = out.entropy;
 
-    energy_ = internal_energy_
-              - units::kB_ev_per_k * electronic_temperature * entropy_;
+    energy_ = internal_energy_ - thermal.filling->ts_eh() * units::kHartreeInEv;
     scc_residual_ = out.residual;
     scc_iterations_ = out.iterations;
     f.meta.get(kEnergy) += energy_ * work_->energy;

@@ -60,4 +60,18 @@ TEST_F(Gfn1Predictor, DensityFillsInterleavedBlocksGlobally) {
             EXPECT_NEAR(p(i, j), expected, 1e-14);
         }
 }
+TEST_F(Gfn1Predictor, DensitySharesDegenerateLevelsAcrossBlocksAtFixedSpin) {
+    predictor.start(sys, 100);
+    ASSERT_TRUE(predictor.active());
+    auto h = sys.S, p = sys.S, scratch = sys.S;
+    ATV::cpu::linalg::RealVector energies = xt::zeros<double>({8});
+    Gfn1Filling filling(8, 2, 300, 2);
+    predictor.density(sys.S, h, energies, filling, p, scratch);
+    for (int i = 0; i < 8; ++i)
+        EXPECT_NEAR(p(i, i), 0.75, 1e-13);
+    EXPECT_NEAR(
+        filling.entropy,
+        8 * (std::log(2.) - 0.25 * std::log(0.25) - 0.75 * std::log(0.75)),
+        1e-12);
+}
 } // namespace
