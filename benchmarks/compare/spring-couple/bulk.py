@@ -54,7 +54,7 @@ timestep {DT}
             return
         sim.command("group A id 1:25000")
         sim.command("group B id 25001:50000")
-        sim.command(f"fix tether A spring couple {K} B 0.5 NULL -1 1")
+        sim.command(f"fix tether A spring couple B {K} 0.5 NULL -1 1")
         sim.command("fix_modify tether energy yes")
         start = perf_counter()
         sim.command(f"run {STEPS} post no")

@@ -17,7 +17,7 @@ group B id 2 3
 pair_style zero 3
 pair_coeff * *
 fix step all nve
-fix couple A spring couple 2.5 B 0.5 NULL -1 {r0}
+fix couple A spring couple B 2.5 0.5 NULL -1 {r0}
 fix_modify couple energy yes
 thermo_style custom step pe f_couple
 thermo_modify norm no
