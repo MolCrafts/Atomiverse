@@ -92,6 +92,14 @@ void bind_rpmd(nb::module_& m) {
              "Copy distinct initial bead Frames. For periodic rings supply ix, "
              "iy, iz on every bead or omit all three for shortest links.")
         .def(
+            "set_slow_evaluator",
+            [](H& h, const cpu::task::BondHarmonicParams& p, int m) {
+                h.driver.set_slow_evaluator(p.K, p.r0, m);
+            },
+            nb::arg("evaluator"), nb::arg("contracted_beads"),
+            "Evaluate nonperiodic harmonic bonds on an odd subset of Fourier "
+            "modes or the full ring. Set once before run.")
+        .def(
             "set_evaluator",
             [](H& h, const cpu::task::BondHarmonicParams& p) {
                 h.driver.set_evaluator(p.K, p.r0);

@@ -2,6 +2,7 @@
 #include "atomiverse/core/path/internal/pimd.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/path/internal/rpmd_contraction.h"
 #include "atomiverse/cpu/path/internal/rpmd_modes.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
@@ -61,7 +62,8 @@ Rpmd::Rpmd(int beads, double temperature, double dt, double trap,
     if (p_ > std::numeric_limits<int>::max() / 3)
         throw std::invalid_argument("Rpmd: too many beads");
 }
-void Rpmd::set_evaluator(std::vector<double> K, std::vector<double> r0) {
+void Rpmd::check_bonds(const std::vector<double>& K,
+                       const std::vector<double>& r0) const {
     if (owner_ || trap_ || cutoff_ || K.empty() || K.size() != r0.size())
         throw std::invalid_argument(
             "Rpmd: supply matching bond tables before run without a trap");
@@ -69,12 +71,25 @@ void Rpmd::set_evaluator(std::vector<double> K, std::vector<double> r0) {
         for (double x : *table)
             if (!std::isfinite(x) || x < 0)
                 throw std::invalid_argument("Rpmd: invalid bond parameter");
+}
+void Rpmd::set_slow_evaluator(std::vector<double> K, std::vector<double> r0,
+                              int contracted_beads) {
+    check_bonds(K, r0);
+    if (contracted_)
+        throw std::invalid_argument("Rpmd: only one slow group is supported");
+    internal::RpmdContraction::validate(p_, contracted_beads);
+    contracted_ = contracted_beads;
+    slow_K_ = std::move(K);
+    slow_r0_ = std::move(r0);
+}
+void Rpmd::set_evaluator(std::vector<double> K, std::vector<double> r0) {
+    check_bonds(K, r0);
     K_ = std::move(K);
     r0_ = std::move(r0);
 }
 void Rpmd::set_evaluator(double epsilon, double sigma, double cutoff,
                          bool shift) {
-    if (owner_ || trap_ || !K_.empty()
+    if (owner_ || trap_ || contracted_ || !K_.empty()
         || !(epsilon >= 0 && sigma > 0 && cutoff > 0) || !std::isfinite(epsilon)
         || !std::isfinite(sigma) || !std::isfinite(cutoff))
         throw std::invalid_argument("Rpmd: supply valid LJ parameters before "
@@ -125,7 +140,7 @@ void Rpmd::run(Frame& frame, BigInt steps) {
                 throw std::invalid_argument(
                     "Rpmd: supply a periodic orthorhombic box wider than twice "
                     "the cutoff");
-            if (f.box.periodic()[d] && (trap_ || !K_.empty()))
+            if (f.box.periodic()[d] && (trap_ || contracted_ || !K_.empty()))
                 throw std::invalid_argument(
                     "Rpmd: use a nonperiodic Frame for traps or bonds");
         }
@@ -229,15 +244,49 @@ void Rpmd::run(Frame& frame, BigInt steps) {
                 pass->evaluate(0);
         }
     }
+    std::optional<internal::RpmdContraction> contraction;
+    std::vector<std::unique_ptr<BeadPass>> slow;
+    const bool interacting = !passes.empty() || contracted_;
+    auto refresh_slow = [&](BigInt step) {
+        double energy = 0;
+        for (int a = 0; a < contracted_; ++a) {
+            slow[a]->evaluate(step);
+            energy += contraction->copy(a).meta.get(kEnergy);
+        }
+        contraction->expand(!passes.empty());
+        for (int b = 0; b < p_; ++b) {
+            auto& e = band_->frame(b).meta.get(kEnergy);
+            e = (passes.empty() ? 0 : e) + energy / contracted_;
+        }
+    };
+    if (contracted_) {
+        contraction.emplace(*band_, contracted_);
+        contraction->project();
+        for (int a = 0; a < contracted_; ++a) {
+            auto& pass = slow.emplace_back(
+                std::make_unique<BeadPass>(contraction->copy(a)));
+            pass->set_units(system.name());
+            pass->set_evaluator(BondHarmonic{slow_K_, slow_r0_});
+            pass->start(false);
+        }
+        if (!owner_)
+            refresh_slow(0);
+    }
     if (steps) {
         internal::RpmdModes modes(*band_, std::sqrt(omega2),
-                                  passes.empty() ? dt_ * steps : dt_, trap_,
+                                  !interacting ? dt_ * steps : dt_, trap_,
                                   scale);
-        if (passes.empty())
+        if (!interacting)
             modes.advance(0);
         else
             for (BigInt step = 0; step < steps; ++step) {
                 modes.advance(dt_ / 2);
+                if (contracted_) {
+                    for (auto& pass : passes)
+                        pass->evaluate(steps_ + step + 1);
+                    contraction->project();
+                    refresh_slow(steps_ + step + 1);
+                }
                 std::exception_ptr failure;
 #if defined(_OPENMP) && !defined(ATV_HAS_MPI)
 #pragma omp parallel for schedule(static) if (cutoff_                          \
@@ -245,7 +294,8 @@ void Rpmd::run(Frame& frame, BigInt steps) {
 #endif
                 for (int b = 0; b < p_; ++b) {
                     try {
-                        passes[b]->evaluate(steps_ + step + 1);
+                        if (!contracted_)
+                            passes[b]->evaluate(steps_ + step + 1);
                         auto& f = band_->frame(b);
                         auto mass = f.span(kAtom_mass);
                         for (int d = 0; d < 3; ++d) {
@@ -268,6 +318,8 @@ void Rpmd::run(Frame& frame, BigInt steps) {
     }
     for (auto& pass : passes)
         pass->teardown_pass();
+    for (auto& pass : slow)
+        pass->teardown_pass();
     potential_ = spring_ = kinetic_ = 0;
     auto mass = frame.span(kAtom_mass);
     for (int d = 0; d < 3; ++d) {
@@ -282,10 +334,10 @@ void Rpmd::run(Frame& frame, BigInt steps) {
                  a = f.span(force[d]);
             auto prev = band_->frame((b + p_ - 1) % p_).span(position[d]);
             auto& energy = f.meta.get(kEnergy);
-            if (passes.empty() && d == 0)
+            if (!interacting && d == 0)
                 energy = 0;
             for (int i = 0; i < n; ++i) {
-                if (passes.empty()) {
+                if (!interacting) {
                     a[i] = -trap_ * q[i];
                     energy += .5 * trap_ * q[i] * q[i];
                 }
