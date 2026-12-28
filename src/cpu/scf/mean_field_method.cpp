@@ -2172,19 +2172,6 @@ void MeanFieldMethod<D>::validate_cpmd_config_() const
     // full seed SCF is spent).
     if (!(cpmd_mu_ > 0.0) || !std::isfinite(cpmd_mu_))
         throw std::invalid_argument("MeanFieldMethod: cpmd_mu must be finite and > 0 (a.u. mass)");
-    if (cpmd_thermostat_)
-    {
-        if (!(cpmd_ekin_target_ha_ > 0.0) || !std::isfinite(cpmd_ekin_target_ha_))
-        {
-            throw std::invalid_argument("MeanFieldMethod: cpmd_thermostat requires "
-                                        "cpmd_ekin_target_ha finite and > 0 (Hartree)");
-        }
-        if (!(cpmd_tau_e_ > 0.0) || !std::isfinite(cpmd_tau_e_))
-        {
-            throw std::invalid_argument("MeanFieldMethod: cpmd_thermostat requires cpmd_tau_e finite "
-                                        "and > 0 (fs)");
-        }
-    }
     if (!compute_force_)
     {
         throw std::invalid_argument("MeanFieldMethod: cpmd requires set_compute_force(true) — the "
@@ -2236,7 +2223,7 @@ void MeanFieldMethod<D>::cpmd_seed_()
 
     cpmd_alpha_.emplace(cpmd_mu_);
     if (cpmd_thermostat_)
-        cpmd_alpha_->set_thermostat(cpmd_ekin_target_ha_, cpmd_tau_e_);
+        cpmd_alpha_->set_thermostat(*cpmd_thermostat_);
     cpmd_alpha_->seed(occupied(C_alpha_, n_alpha_, n));
 
     // UHF/UKS: the beta channel is independent (occ = 1 each). A doublet with
@@ -2250,7 +2237,7 @@ void MeanFieldMethod<D>::cpmd_seed_()
         }
         cpmd_beta_.emplace(cpmd_mu_);
         if (cpmd_thermostat_)
-            cpmd_beta_->set_thermostat(cpmd_ekin_target_ha_, cpmd_tau_e_);
+            cpmd_beta_->set_thermostat(*cpmd_thermostat_);
         cpmd_beta_->seed(occupied(C_beta_, n_beta_, n));
     }
     else

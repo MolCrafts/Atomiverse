@@ -15,6 +15,7 @@
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include "atomiverse/cpu/electronic/aspc_predictor.h"
 #include "atomiverse/cpu/electronic/cpmd.h"
+#include "atomiverse/cpu/electronic/electronic_thermostat.h"
 #include "atomiverse/cpu/electronic/xl_bomd.h"
 #include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/molpy.hpp"
@@ -163,9 +164,7 @@ class GPWEvaluator : public cpu::GPW, public cpu::TimestepConsumer
         double mu_au; ///< Fictitious mass \(\mu\) [electron masses].
         /// @brief Nosé–Hoover control of \(T_e\), one per spin and k point,
         ///        each with the full target.
-        bool thermostat = false;
-        double ekin_target_ha = 1e-5; ///< Target kinetic energy \(K_0\) [Hartree].
-        double tau_e_fs = 50.0;       ///< Coupling time \(\tau_e\) [fs].
+        std::optional<electronic::ElectronicThermostat> thermostat;
     };
 
     /// @brief Second-generation Car–Parrinello (Kühne et al., PRL 98, 066401

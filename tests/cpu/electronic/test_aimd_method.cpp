@@ -4,6 +4,7 @@
 ///        the nested-node / nuclear-clock protocols of `internal::MethodNode`)
 ///        and `XlBomdMethod` (XL policy on the owned method).
 
+#include <optional>
 #include <stdexcept>
 
 #include <gtest/gtest.h>
@@ -22,8 +23,9 @@ struct MethodProbe final
     MethodProbe& operator=(const MethodProbe&) = delete;
     MethodProbe& operator=(MethodProbe&&) = delete;
     ~MethodProbe() = default;
-    bool cpmd_ = false, cpmd_thermostat_ = false, xl_bomd_ = false;
-    double cpmd_mu_ = 0, cpmd_ekin_target_ha_ = 0, cpmd_tau_e_ = 0, dt = 0;
+    bool cpmd_ = false, xl_bomd_ = false;
+    std::optional<ATV::cpu::electronic::ElectronicThermostat> cpmd_thermostat_;
+    double cpmd_mu_ = 0, dt = 0;
     int xl_bomd_k_ = 0, builds = 0, launches = 0, destroys = 0;
     [[nodiscard]] bool provides_energy() const { return true; }
     [[nodiscard]] bool provides_force() const { return true; }
@@ -66,6 +68,17 @@ TEST(CarParrinelloMethod, ConstructorComposesMethodThroughNodeAndClockProtocols)
 TEST(CarParrinelloMethod, ConstructorRejectsNegativeElectronicMass)
 {
     EXPECT_THROW((ATV::cpu::electronic::CarParrinelloMethod<MethodProbe>{MethodProbe{}, -1}), std::invalid_argument);
+}
+
+TEST(CarParrinelloMethod, ConstructorHandsTheThermostatToTheMethod)
+{
+    using ATV::cpu::electronic::ElectronicThermostat;
+    ATV::cpu::electronic::CarParrinelloMethod<MethodProbe> free{MethodProbe{}, 1000};
+    EXPECT_FALSE(free.method().cpmd_thermostat_.has_value());
+    ATV::cpu::electronic::CarParrinelloMethod<MethodProbe> cp{MethodProbe{}, 1000, ElectronicThermostat{2e-5, 20.0}};
+    ASSERT_TRUE(cp.method().cpmd_thermostat_.has_value());
+    EXPECT_DOUBLE_EQ(cp.method().cpmd_thermostat_->ekin_target_ha(), 2e-5);
+    EXPECT_DOUBLE_EQ(cp.method().cpmd_thermostat_->tau_e_fs(), 20.0);
 }
 
 TEST(XlBomdMethod, ConstructorSetsXlPolicyOnOwnedMethod)

@@ -3,25 +3,12 @@
 
 #include "atomiverse/cpu/electronic/cpmd.h"
 
-#include <limits>
-#include <stdexcept>
-
 #include <gtest/gtest.h>
 #include <xtensor/generators/xbuilder.hpp>
 
 using ATV::cpu::electronic::Cpmd;
+using ATV::cpu::electronic::ElectronicThermostat;
 using ATV::cpu::linalg::RealMatrix;
-
-TEST(Cpmd, SetThermostatRejectsNonPositiveValues)
-{
-    Cpmd cp;
-    for (const double bad : {0.0, -1.0, std::numeric_limits<double>::quiet_NaN()})
-    {
-        EXPECT_THROW(cp.set_thermostat(bad, 1.0), std::invalid_argument);
-        EXPECT_THROW(cp.set_thermostat(0.01, bad), std::invalid_argument);
-    }
-    EXPECT_FALSE(cp.thermostat());
-}
 
 // One free electron (H = 0, S = 1): RATTLE keeps |C| = 1, so only the velocity
 // normal to C survives and only the thermostat can change its norm.
@@ -34,7 +21,7 @@ TEST(Cpmd, AdvanceCoolsElectronsAboveTheThermostatTarget)
 
     Cpmd free;
     Cpmd cooled;
-    cooled.set_thermostat(1e-6, 0.5);
+    cooled.set_thermostat(ElectronicThermostat{1e-6, 0.5});
     for (auto* cp : {&free, &cooled})
     {
         cp->seed(c, velocity);
