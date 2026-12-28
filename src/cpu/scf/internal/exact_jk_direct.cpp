@@ -376,12 +376,18 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
     // transpose of the forward ones. Equal shell pairs already include
     // both directions, so digest those at half weight before unfolding.
     bool symmetric = mk == 1;
-    for (int i = 0; symmetric && i < n_; ++i)
-        for (int j = 0; j < i; ++j)
-            if (pk[0][i * n_ + j] != pk[0][j * n_ + i]) {
-                symmetric = false;
-                break;
-            }
+    // Test the input before C P C^T rounds its two triangles separately.
+    for (const auto& request : requests) {
+        if (!symmetric || !request.K)
+            continue;
+        const auto& p = *request.P;
+        for (size_t i = 0; symmetric && i < p.shape()[0]; ++i)
+            for (size_t j = 0; j < i; ++j)
+                if (p(i, j) != p(j, i)) {
+                    symmetric = false;
+                    break;
+                }
+    }
     auto start = LogClock::now();
     // Both orientations are bounded, even for signed/nonsymmetric densities.
     const auto bounds = [&](const auto& densities, auto& shell, auto& block,

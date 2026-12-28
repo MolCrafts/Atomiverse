@@ -1629,12 +1629,10 @@ static void rys_eri_dispatch(const ShellBlock& A, const ShellBlock& B,
 
     // The layout table maps canonical recurrence offsets to the original
     // output order for s/p/d, so these blocks can accumulate directly.
-    {
-        if (Ae.l < kCachedAngularKinds && Ce.l < kCachedAngularKinds) {
-            const int key = angular_key(A.l, B.l, C.l, D.l);
-            return rys_eri_block_canonical<Attenuated, Roots>(
-                Ae, Be, Ce, De, omega, out, products, key);
-        }
+    if (Ae.l < kCachedAngularKinds && Ce.l < kCachedAngularKinds) {
+        const int key = angular_key(A.l, B.l, C.l, D.l);
+        return rys_eri_block_canonical<Attenuated, Roots>(Ae, Be, Ce, De, omega,
+                                                          out, products, key);
     }
 
     const int nae = Ae.n_cart;
