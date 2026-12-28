@@ -142,6 +142,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "IPADC2Result": ("atomiverse.scf", "IPADC2Result", "cpu::scf::IPADC2Result"),
     "IPEA": ("atomiverse.semiempirical", "IPEA", "cpu::semiempirical::IPEA"),
     "Irc": ("atomiverse.path", "Irc", "cpu::path::Irc"),
+    "InternalCoordinates": ("atomiverse.minimizer", "InternalCoordinates", "cpu::minimizer::InternalCoordinates"),
     "IsotropicCellRelax": ("atomiverse.minimizer", "IsotropicCellRelax", "cpu::minimizer::IsotropicCellRelax"),
     "JointIsotropicRelax": ("atomiverse.minimizer", "JointIsotropicRelax", "cpu::minimizer::JointIsotropicRelax"),
     "k3obHubbardDerivsHa": ("atomiverse.semiempirical", "k3obHubbardDerivsHa", "cpu::semiempirical::basis_data::k3obHubbardDerivsHa"),
