@@ -52,11 +52,11 @@ struct GaussianBasis
     std::vector<GaussianBasisSet> sets; ///< contraction sets.
 
     /// @brief Construct an explicitly supplied basis without a lookup.
-    /// @param element Chemical element owning every supplied contraction set.
-    /// @param name    Identifier for the supplied basis.
-    /// @param sets    Complete contraction-set payload.
-    GaussianBasis(molrs::Element element, std::string name, std::vector<GaussianBasisSet> sets)
-        : element(element), name(std::move(name)), sets(std::move(sets))
+    /// @param species      Chemical element owning every supplied contraction set.
+    /// @param label        Identifier for the supplied basis.
+    /// @param contractions Complete contraction-set payload.
+    GaussianBasis(molrs::Element species, std::string label, std::vector<GaussianBasisSet> contractions)
+        : element(species), name(std::move(label)), sets(std::move(contractions))
     {
     }
 
@@ -65,9 +65,9 @@ struct GaussianBasis
     /// Provenance: MOLOPT — VandeVondele & Hutter, JCP 127, 114105 (2007); the
     /// GTH-PADE bases. Throws std::runtime_error naming the supported entries
     /// when (element, name) is not in the table — no fallback.
-    /// @param element Chemical element (e.g. `molrs::Element::O`).
-    /// @param name    Basis name (e.g. "DZVP-MOLOPT-SR-GTH").
-    GaussianBasis(molrs::Element element, std::string_view name);
+    /// @param species Chemical element (e.g. `molrs::Element::O`).
+    /// @param label   Basis name (e.g. "DZVP-MOLOPT-SR-GTH").
+    GaussianBasis(molrs::Element species, std::string_view label);
 };
 
 } // namespace ATV::cpu::gpw

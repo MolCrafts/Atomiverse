@@ -544,7 +544,9 @@ TEST(Kpoints, CollocateDensityKKeepsTinySupportAndSkipsZeroWeight)
     for (int g = 0; g < 7; ++g)
     {
         if (g != 3)
+        {
             EXPECT_DOUBLE_EQ(rho[g], 0.0);
+        }
     }
     const auto before = rho;
     collocate_density_k(grid, 0, P, 0.0, rho);

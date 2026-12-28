@@ -58,11 +58,11 @@ struct GpwAtom
     /// factor is irrelevant to the energy). Angular functions are the (2L+1)
     /// pure-spherical real solid harmonics from real_solid_harmonics(L), for
     /// any L.
-    /// @param pos   Atom position [Bohr]; z_val is taken from `pot.zion`.
-    /// @param basis Contracted Gaussian basis to center at `pos`.
-    /// @param pot   GTH pseudopotential (local + nonlocal channels).
-    /// @param z     Atomic number Z (needed only for DFT-D3, `ATV::gpw::D3`).
-    GpwAtom(const double pos[3], const GaussianBasis& basis, const GthPotential& pot, int z = 0);
+    /// @param position      Atom position [Bohr]; z_val is taken from `pot.zion`.
+    /// @param orbitals      Contracted Gaussian basis to center at `position`.
+    /// @param pot           GTH pseudopotential (local + nonlocal channels).
+    /// @param atomic_number Atomic number Z (needed only for DFT-D3, `ATV::gpw::D3`).
+    GpwAtom(const double position[3], const GaussianBasis& orbitals, const GthPotential& pot, int atomic_number = 0);
 };
 
 /// @brief GPW cell [Bohr] from a Frame box [Å].

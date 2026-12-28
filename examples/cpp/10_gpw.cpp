@@ -15,8 +15,8 @@
 /// slot through cpu::gpw::GPWEvaluator and run with cpu::single_point.
 ///
 /// Build:
-///   cmake -B build -DATV_BUILD_HF=ON -DATV_BUILD_PW=ON -DATV_BUILD_GPW=ON \
-///                  -DATV_BUILD_EXAMPLES=ON                 # needs FFTW3
+///   cmake -B build -DATV_BUILD_HF=ON -DATV_BUILD_PW=ON -DATV_BUILD_GPW=ON
+///   cmake -B build -DATV_BUILD_EXAMPLES=ON                  # needs FFTW3
 ///   cmake --build build --target 10_gpw
 ///
 /// Run (no external data needed — the GTH/MOLOPT tables are in-tree):

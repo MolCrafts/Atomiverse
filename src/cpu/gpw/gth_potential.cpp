@@ -11,7 +11,7 @@
 namespace ATV::cpu::gpw
 {
 
-GthPotential::GthPotential(molrs::Element element, std::string_view name) : element(element), name(name)
+GthPotential::GthPotential(molrs::Element species, std::string_view label) : element(species), name(label)
 {
     for (const auto* row : basis_data::kGthPotentials)
     {

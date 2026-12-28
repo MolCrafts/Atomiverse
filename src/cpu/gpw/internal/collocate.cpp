@@ -613,10 +613,10 @@ struct PanelTasks
                 const long n = grid.n[d];
                 for (long i = 0; i < win.width[d];)
                 {
-                    const int g = ((win.lo[d] + i) % n + n) % n;
-                    const int start = g % extent[d];
-                    const int length = std::min({win.width[d] - i, n - g, static_cast<long>(extent[d] - start)});
-                    segments[d].push_back({g / extent[d], start, length, i});
+                    const int at = ((win.lo[d] + i) % n + n) % n;
+                    const int start = at % extent[d];
+                    const int length = std::min({win.width[d] - i, n - at, static_cast<long>(extent[d] - start)});
+                    segments[d].push_back({at / extent[d], start, length, i});
                     i += length;
                 }
             }

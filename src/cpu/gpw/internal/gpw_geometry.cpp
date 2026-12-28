@@ -136,10 +136,11 @@ void GpwGeometry::assemble_bloch_grid(std::vector<KPoint> sampled, double eps)
     }
 }
 
-GpwAtom::GpwAtom(const double pos[3], const GaussianBasis& basis, const GthPotential& pot, int z)
-    : z_val(pot.zion), z(z), pos{pos[0], pos[1], pos[2]}, rloc(pot.rloc), cloc(pot.cloc), nonlocal(pot.channels)
+GpwAtom::GpwAtom(const double position[3], const GaussianBasis& orbitals, const GthPotential& pot, int atomic_number)
+    : z_val(pot.zion), z(atomic_number), pos{position[0], position[1], position[2]}, rloc(pot.rloc), cloc(pot.cloc),
+      nonlocal(pot.channels)
 {
-    for (const auto& set : basis.sets)
+    for (const auto& set : orbitals.sets)
     {
         int column = 0;
         for (int l = set.lmin; l <= set.lmax; ++l)
@@ -148,10 +149,10 @@ GpwAtom::GpwAtom(const double pos[3], const GaussianBasis& basis, const GthPoten
             {
                 for (const Harmonic& harmonic : harmonics()[l])
                 {
-                    GridBasisFunction function = contracted_function(set, column, l, harmonic, pos);
+                    GridBasisFunction function = contracted_function(set, column, l, harmonic, position);
                     if (function.empty())
                         continue;
-                    this->basis.push_back(std::move(function));
+                    basis.push_back(std::move(function));
                     basis_l.push_back(l);
                 }
             }
