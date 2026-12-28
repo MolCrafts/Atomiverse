@@ -1042,9 +1042,10 @@ void bind_scf(nb::module_& m) {
             },
             nb::rv_policy::move,
             "Cartesian transition moments in e Bohr, shape (n_states, 3).");
-    nb::class_<CIS>(m, "TDA",
-                    "CIS on a retained RHF reference. Call rhf.calc_energy(frame) "
-                    "before TDA.solve.")
+    nb::class_<CIS>(
+        m, "TDA",
+        "CIS on a retained RHF reference. Call rhf.calc_energy(frame) "
+        "before TDA.solve.")
         .def(
             "__init__",
             [](CIS* self, MethodHandle<RHF>& ref) {
@@ -1104,9 +1105,9 @@ void bind_scf(nb::module_& m) {
             "A fresh RHF is solved. Set analytic=False for central differences "
             "with h in Frame length units.");
     using TDHF = ATV::cpu::scf::TDHF<RHF>;
-    nb::class_<TDHF>(
-        m, "TDHF",
-        "Full TDHF on a retained RHF reference. Call rhf.calc_energy(frame) first.")
+    nb::class_<TDHF>(m, "TDHF",
+                     "Full TDHF on a retained RHF reference. Call "
+                     "rhf.calc_energy(frame) first.")
         .def(
             "__init__",
             [](TDHF* self, MethodHandle<RHF>& ref) {
@@ -1675,10 +1676,10 @@ void bind_scf(nb::module_& m) {
     bind_npa<ATV::cpu::scf::NPA>(uhf);
 
     using UHFTDA = ATV::cpu::scf::TDA<UHF>;
-    nb::class_<UHFTDA>(
-        m, "UHFTDA",
-        "Spin-conserving CIS on a retained UHF reference. Run mf.calc_energy(frame) "
-        "before requesting roots.")
+    nb::class_<UHFTDA>(m, "UHFTDA",
+                       "Spin-conserving CIS on a retained UHF reference. Run "
+                       "mf.calc_energy(frame) "
+                       "before requesting roots.")
         .def(
             "__init__",
             [](UHFTDA* self, const MethodHandle<UHF>& mf) {
@@ -2303,7 +2304,8 @@ void bind_scf(nb::module_& m) {
             nb::arg("n_states"),
             nb::arg("channel") = ExcitationChannel::singlet,
             nb::call_guard<nb::gil_scoped_release>(),
-            "Return the lowest n_states roots after mf.calc_energy(frame). RKS triplet "
+            "Return the lowest n_states roots after mf.calc_energy(frame). RKS "
+            "triplet "
             "dipoles and strengths vanish. UKS combines both spin blocks "
             "(at most 512 singles), ignores channel and reports singlet as "
             "a placeholder.");

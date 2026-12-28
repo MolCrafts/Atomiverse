@@ -539,8 +539,8 @@ void NddoMethod::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     if (!workspace_)
         throw std::logic_error("Moved-from CUDA NDDO");
     if (multiplicity > 1)
-        throw std::invalid_argument(
-            "CUDA unrestricted NDDO requires standalone calc_energy or calc_forces");
+        throw std::invalid_argument("CUDA unrestricted NDDO requires "
+                                    "standalone calc_energy or calc_forces");
     if (active_ || (attached_ && attached_ != &ctx))
         throw std::logic_error("CUDA NDDO is already attached");
     release_backend_();
