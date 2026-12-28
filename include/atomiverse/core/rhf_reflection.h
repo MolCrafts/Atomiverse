@@ -2,13 +2,16 @@
 /// @brief Reflection constraints on isolated RHF nuclear forces.
 #pragma once
 
-#include <algorithm>
 #include <limits>
 
 #include "atomiverse/core/unit_constants.h"
 
 namespace ATV::scf::internal
 {
+
+// Outside the function: device code may read the value but not call epsilon().
+inline constexpr double kReflectionNoise =
+    64 * std::numeric_limits<double>::epsilon() * units::kHartreePerBohrInEvPerAngstrom;
 
 /// Remove roundoff in the normal force on nuclei fixed by a Cartesian
 /// reflection. Positions are in Bohr, forces in eV/angstrom. Distinct
@@ -26,8 +29,9 @@ __host__ __device__
     for (int i = 1; i < n; ++i)
     {
         const double x = pos(i)[d];
-        lo = std::min(x, lo);
-        hi = std::max(x, hi);
+        // std::min and std::max are host functions: their result is undefined in a kernel.
+        lo = x < lo ? x : lo;
+        hi = x > hi ? x : hi;
     }
     const double plane = (lo + hi) * 0.5;
     const int u = (d + 1) % 3;
@@ -54,10 +58,9 @@ __host__ __device__
     }
     // Geometry alone does not exclude a symmetry-broken determinant.
     // Preserve resolved normal forces even on an exact mirror plane.
-    constexpr double noise = 64 * std::numeric_limits<double>::epsilon() * units::kHartreePerBohrInEvPerAngstrom;
     for (int i = 0; i < n; ++i)
     {
-        if (pos(i)[d] == plane && force(i) >= -noise && force(i) <= noise)
+        if (pos(i)[d] == plane && force(i) >= -kReflectionNoise && force(i) <= kReflectionNoise)
             force(i) = 0;
     }
 }
