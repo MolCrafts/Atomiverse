@@ -89,6 +89,16 @@ TEST_F(DihedralTable, LaunchInterpolatesClosingCellAndHonorsOutputRequests) {
     EXPECT_NEAR(frame.meta.get(kStress)[0], 1, 1e-14);
 }
 
+TEST_F(DihedralTable, LaunchDifferentiatesPeriodicEnergySpline) {
+    cpu::DihedralTable spline({{0, pi / 2, pi, 3 * pi / 2}}, {{2, 1, 0, 1}},
+                              {{}}, 4, true);
+    spline.build({ctx, frame});
+    spline.launch({ctx, frame, 0, 0});
+    EXPECT_DOUBLE_EQ(frame.meta.get(kEnergyDihedral), 1);
+    EXPECT_NEAR(frame.span(kAtom_fz)[0], -3 / pi, 1e-14);
+    spline.destroy({ctx, frame});
+}
+
 TEST_F(DihedralTable, LaunchRejectsNonfiniteAngleBeforeIndexing) {
     frame.span(kAtom_z)[3] = std::numeric_limits<double>::quiet_NaN();
     EXPECT_THROW(table.launch({ctx, frame, 0, 0}), std::runtime_error);

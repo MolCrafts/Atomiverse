@@ -17,9 +17,12 @@ def test_constructor_rejects_incomplete_tables():
 
 
 @pytest.mark.parametrize("driver_type", [Evaluate, MD])
-def test_set_evaluator_retains_temporary(driver_type, bonded_frame):
+@pytest.mark.parametrize("spline", [False, True])
+def test_set_evaluator_retains_temporary(driver_type, bonded_frame, spline):
     driver = driver_type(device="cpu", units="lj")
-    driver.set_evaluator(Table([[0, 3.141592653589793]], [[3, 1]], [[]], 4))
+    driver.set_evaluator(
+        Table([[0, 3.141592653589793]], [[3, 1]], [[]], 4, spline=spline)
+    )
     gc.collect()
     if driver_type is MD:
         driver.set_integrator(VelocityVerlet(0.001))

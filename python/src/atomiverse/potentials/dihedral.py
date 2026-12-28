@@ -24,7 +24,7 @@ TorsionTerm = _cpp.TorsionTerm
 #: per dihedral type_id. Use an empty sequence for an unused type.
 Fourier = _cpp.DihedralFourier
 
-#: Periodic linear energy and torque samples per type (rad, energy, energy/rad).
+#: Periodic linear or cubic energy and torque samples per type (rad, energy, energy/rad).
 #: An empty torque row selects centered differences on the uniform grid.
 Table = _cpp.DihedralTable
 

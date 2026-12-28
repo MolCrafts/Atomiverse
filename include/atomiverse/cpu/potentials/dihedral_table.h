@@ -6,7 +6,7 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 
 namespace ATV::cpu {
-/// @brief Periodic linear energy and torque tables indexed by dihedral type.
+/// @brief Periodic linear or cubic energy and torque tables indexed by dihedral type.
 class DihedralTable final : public Potential {
     using Samples = std::vector<std::vector<double>>;
 
@@ -17,8 +17,9 @@ class DihedralTable final : public Potential {
     /// @param torques Independent negative derivatives [energy/rad].
     /// An empty row requests centered differences on the uniform grid.
     /// @param points Number of grid points per turn (at least three).
+    /// @param spline Use periodic cubic splines, deriving missing torque from energy.
     DihedralTable(Samples angles, const Samples& energies,
-                  const Samples& torques, int points);
+                  const Samples& torques, int points, bool spline = false);
     /// @brief Identify the style in profiles.
     /// @return Component name.
     std::string name() const override { return "table_dihedral"; }
@@ -50,6 +51,12 @@ class DihedralTable final : public Potential {
         double energy, torque, de, dt;
     };
     std::vector<Entry> grid_;
+    struct Cubic {
+        double e2, e3, t2, t3;
+    };
+    std::vector<Cubic> cubic_;
+    template <bool Spline>
+    void accumulate(const LaunchContext& ctx);
     std::size_t points_;
     double inv_step_;
     md::BondedTupleCache cache_;

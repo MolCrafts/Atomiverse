@@ -1,4 +1,4 @@
-// Linear table convention from LAMMPS stable_22Jul2025_update4
+// Periodic table convention from LAMMPS stable_22Jul2025_update4
 // src/MOLECULE/dihedral_table.cpp (spline_table, compute_table) and .h (uf_lookup).
 #include "atomiverse/cpu/potentials/dihedral_table.h"
 #include "atomiverse/core/dihedral_geom.h"
@@ -15,10 +15,44 @@
 namespace ATV::cpu {
 namespace {
 constexpr double turn = 2 * std::numbers::pi;
+
+// Eliminate the first n-1 unknowns, retaining the last column as a
+// border. The periodic spline matrix is symmetric positive definite.
+std::vector<double> curvatures(const std::vector<double>& h,
+                               const std::vector<double>& y) {
+    const auto n = y.size(), last = n - 1;
+    std::vector<double> d(n), rhs(n), border(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto p = (i + n - 1) % n;
+        d[i] = 2 * (h[p] + h[i]);
+        rhs[i] = 6 * ((y[(i + 1) % n] - y[i]) / h[i] - (y[i] - y[p]) / h[p]);
+    }
+    border[0] = h[last];
+    border[last - 1] += h[last - 1];
+    for (std::size_t i = 0; i < last; ++i) {
+        const double b = border[i] / d[i];
+        d[last] -= b * border[i];
+        rhs[last] -= b * rhs[i];
+        if (i + 1 < last) {
+            const double a = h[i] / d[i];
+            d[i + 1] -= a * h[i];
+            rhs[i + 1] -= a * rhs[i];
+            border[i + 1] -= a * border[i];
+        }
+    }
+    rhs[last] /= d[last];
+    for (auto i = last; i-- > 0;) {
+        rhs[i] -= border[i] * rhs[last];
+        if (i + 1 < last)
+            rhs[i] -= h[i] * rhs[i + 1];
+        rhs[i] /= d[i];
+    }
+    return rhs;
 }
+} // namespace
 
 DihedralTable::DihedralTable(Samples angles, const Samples& energies,
-                             const Samples& torques, int points)
+                             const Samples& torques, int points, bool spline)
     : points_(points), inv_step_(points / turn) {
     if (points < 3 || angles.empty() || angles.size() != energies.size()
         || angles.size() != torques.size()
@@ -48,6 +82,7 @@ DihedralTable::DihedralTable(Samples angles, const Samples& energies,
             a = std::remainder(a, turn);
         const std::size_t first =
             std::min_element(x.begin(), x.end()) - x.begin();
+        std::vector<double> widths(spline ? n : 0);
         std::size_t bad = 0;
         for (std::size_t i = 0; i < n; ++i) {
             const auto prev = (i + n - 1) % n, next = (i + 1) % n;
@@ -56,6 +91,8 @@ DihedralTable::DihedralTable(Samples angles, const Samples& energies,
             if (left <= 0 || right <= 0)
                 throw std::invalid_argument(
                     "DihedralTable: indistinguishable periodic knots");
+            if (spline)
+                widths[i] = right;
             if (f.empty() || f[i] == 0)
                 continue;
             // LAMMPS weights each adjacent slope by its own interval.
@@ -68,6 +105,12 @@ DihedralTable::DihedralTable(Samples angles, const Samples& energies,
             throw std::invalid_argument(
                 "DihedralTable: inconsistent torques and energies");
 
+        std::vector<double> ec, tc;
+        if (spline) {
+            ec = curvatures(widths, e);
+            if (!f.empty())
+                tc = curvatures(widths, f);
+        }
         const auto base = grid_.size();
         grid_.resize(base + points_);
         Entry* row = grid_.data() + base;
@@ -85,8 +128,31 @@ DihedralTable::DihedralTable(Samples angles, const Samples& energies,
             entry.energy = std::lerp(e[lo], e[hi], fraction);
             if (!f.empty())
                 entry.torque = std::lerp(f[lo], f[hi], fraction);
+            if (spline) {
+                const double r = fraction, l = 1 - r,
+                             scale = (b - a) * (b - a) / 6;
+                const double left = (l * l * l - l) * scale,
+                             right = (r * r * r - r) * scale;
+                entry.energy += left * ec[lo] + right * ec[hi];
+                if (!f.empty())
+                    entry.torque += left * tc[lo] + right * tc[hi];
+            }
         }
-        if (f.empty())
+        if (spline) {
+            // Unit grid spacing makes curvatures derivatives in bin coordinates.
+            widths.assign(points_, 1);
+            std::vector<double> values(points_);
+            for (std::size_t j = 0; j < points_; ++j)
+                values[j] = row[j].energy;
+            ec = curvatures(widths, values);
+            if (!f.empty()) {
+                for (std::size_t j = 0; j < points_; ++j)
+                    values[j] = row[j].torque;
+                tc = curvatures(widths, values);
+            }
+            cubic_.resize(base + points_);
+        }
+        if (!spline && f.empty())
             for (std::size_t j = 0; j < points_; ++j)
                 row[j].torque = (row[(j + points_ - 1) % points_].energy
                                  - row[(j + 1) % points_].energy)
@@ -95,6 +161,28 @@ DihedralTable::DihedralTable(Samples angles, const Samples& energies,
             const auto& next = row[(j + 1) % points_];
             row[j].de = next.energy - row[j].energy;
             row[j].dt = next.torque - row[j].torque;
+            if (spline) {
+                const auto k = (j + 1) % points_;
+                auto& c = cubic_[base + j];
+                c.e2 = ec[j] / 2;
+                c.e3 = (ec[k] - ec[j]) / 6;
+                row[j].de -= c.e2 + c.e3;
+                if (f.empty()) {
+                    row[j].torque = -inv_step_ * row[j].de;
+                    row[j].dt = -2 * inv_step_ * c.e2;
+                    c.t2 = -3 * inv_step_ * c.e3;
+                    c.t3 = 0;
+                } else {
+                    c.t2 = tc[j] / 2;
+                    c.t3 = (tc[k] - tc[j]) / 6;
+                    row[j].dt -= c.t2 + c.t3;
+                }
+                if (!std::isfinite(c.e2) || !std::isfinite(c.e3)
+                    || !std::isfinite(c.t2) || !std::isfinite(c.t3)
+                    || !std::isfinite(row[j].torque))
+                    throw std::invalid_argument(
+                        "DihedralTable: cubic coefficient overflow");
+            }
             if (!std::isfinite(row[j].de) || !std::isfinite(row[j].dt))
                 throw std::invalid_argument(
                     "DihedralTable: grid difference overflow");
@@ -113,6 +201,14 @@ void DihedralTable::build(const BuildContext& ctx) {
 }
 
 void DihedralTable::launch(const LaunchContext& ctx) {
+    if (cubic_.empty())
+        accumulate<false>(ctx);
+    else
+        accumulate<true>(ctx);
+}
+
+template <bool Spline>
+void DihedralTable::accumulate(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     const bool rebuild = cache_.stale(ctx);
     std::string_view issue;
@@ -205,10 +301,16 @@ void DihedralTable::launch(const LaunchContext& ctx) {
                 const auto index = static_cast<std::size_t>(u);
                 const double fraction = u - index;
                 const auto& entry = grid_[type * points_ + index];
-                energy_total += entry.energy + fraction * entry.de;
+                double de = entry.de, dt = entry.dt;
+                if constexpr (Spline) {
+                    const auto& coeff = cubic_[type * points_ + index];
+                    de += fraction * (coeff.e2 + fraction * coeff.e3);
+                    dt += fraction * (coeff.t2 + fraction * coeff.t3);
+                }
+                energy_total += entry.energy + fraction * de;
                 if (!ctx.forces_requested && !ctx.stress_requested)
                     continue;
-                const double torque = entry.torque + fraction * entry.dt;
+                const double torque = entry.torque + fraction * dt;
                 double f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y,
                     f4z;
                 dihedral_geom::forces_from_dE_dphi(g, -torque, f1x, f1y, f1z,
