@@ -242,6 +242,8 @@ RealVector OrbitalHessian::sigma_plus(const RealVector& v, Channel ch,
                                     + " != n_ov = " + std::to_string(n_ov()));
     const double cw = coulomb_weight(ch);
     RealVector y = xt::zeros<double>({v.size()});
+    // The stability precheck applies this operator repeatedly.
+#pragma omp parallel for collapse(2) schedule(static) if (n_ov() > 512)
     for (int a = 0; a < nv_; ++a) {
         for (int i = 0; i < no_; ++i) {
             const int p = a * no_ + i;

@@ -520,6 +520,11 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const {
             return RealMatrix(xt::view(H, xt::range(0, m), xt::range(0, m)));
         };
         RealMatrix P = project(Wp, projected_p), Q = project(Wm, projected_q);
+        // As in TDA, the finite-difference XC response is defined by
+        // its symmetric part. At full rank V P is its exact action.
+        if (fxc_ && m == n)
+            gemm('N', 'N', n, n, n, 1., V.data(), n, P.data(), n, 0., Wp.data(),
+                 n);
         checked_modes(Q, "TDHFPack::rpa(davidson)");
         const RealMatrix Qh =
             linalg::sym_power(Q, 0.5, kAmBFloor, "TDHFPack::rpa(davidson)");
@@ -536,12 +541,14 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const {
 
         // Back-substituted Ritz pairs + the two residuals per root:
         //   r₁ = (A+B)(X+Y) − ω(X−Y),  r₂ = (A−B)(X−Y) − ω(X+Y).
-        std::vector<double> omega(static_cast<std::size_t>(k));
-        std::vector<RealVector> xpy(static_cast<std::size_t>(k)),
-            xmy(static_cast<std::size_t>(k)), r1(static_cast<std::size_t>(k)),
-            r2(static_cast<std::size_t>(k));
+        // A single unconverged sector can descend below an already
+        // converged neighbour. Expand a small block around the target.
+        const int active = cap < n ? std::min(m, std::max(k, 8)) : k;
+        std::vector<double> omega(active);
+        std::vector<RealVector> xpy(active), xmy(active), r1(active),
+            r2(active);
 
-        const int modes = std::min(m, 2 * k);
+        const int modes = std::min(m, 2 * active);
         RealMatrix C = xt::empty<double>({m, modes}),
                    D = xt::empty<double>({m, modes});
         gemm('N', 'N', m, modes, m, 1., Qh.data(), m, Z.data(), m, 0., C.data(),
@@ -550,7 +557,7 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const {
              D.data(), m);
         int pending = 0;
         double worst1 = 0., worst2 = 0.;
-        for (int s = 0; s < k; ++s) {
+        for (int s = 0; s < active; ++s) {
             check_omega2(w2(s), s);
             const double om = std::sqrt(w2(s));
             if (!(om > 0.) || !std::isfinite(om))
@@ -575,8 +582,10 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const {
                          norm2 = std::sqrt(vdot(rr2, rr2));
             if (!std::isfinite(norm1) || !std::isfinite(norm2))
                 throw std::runtime_error("TDHFPack::rpa: nonfinite residual");
-            worst1 = std::max(worst1, norm1);
-            worst2 = std::max(worst2, norm2);
+            if (s < k) {
+                worst1 = std::max(worst1, norm1);
+                worst2 = std::max(worst2, norm2);
+            }
             pending += (norm1 >= kDavidsonResTol) + (norm2 >= kDavidsonResTol);
             xpy[static_cast<std::size_t>(s)] = std::move(xp);
             xmy[static_cast<std::size_t>(s)] = std::move(xm);
@@ -587,7 +596,7 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const {
         ATV_SCF_DEBUG(
             "RPA Davidson iter={} size={} pending={} plus={} minus={}",
             iter + 1, m, pending, worst1, worst2);
-        if (!pending) {
+        if (std::max(worst1, worst2) < kDavidsonResTol) {
             Roots out;
             out.omega = xt::zeros<double>({static_cast<std::size_t>(k)});
             out.X = xt::zeros<double>(
@@ -612,10 +621,10 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const {
             // Keep both Ritz coordinates before guards. A common rotation
             // preserves their metric and both cached Hessian actions.
             std::vector<RealVector> basis;
-            const int limit = std::min({4 * k, cap - 2 * k, m});
-            for (int begin : {0, k})
+            const int limit = std::min({4 * active, cap - 2 * active, m});
+            for (int begin : {0, active})
                 for (const RealMatrix* panel : {&C, &D})
-                    for (int j = begin; j < std::min(begin + k, modes)
+                    for (int j = begin; j < std::min(begin + active, modes)
                                         && int(basis.size()) < limit;
                          ++j) {
                         RealVector t = xt::view(*panel, xt::all(), j);
@@ -643,7 +652,7 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const {
         }
         first = m;
         for (bool precondition : {true, false}) {
-            for (int s = 0; s < k && m < cap; ++s)
+            for (int s = 0; s < active && m < cap; ++s)
                 for (const RealVector* rv : {&r1[s], &r2[s]}) {
                     if (m == cap || std::sqrt(vdot(*rv, *rv)) < kDavidsonResTol)
                         continue;
@@ -1254,9 +1263,13 @@ ExcitedStatesResult TDHF<Method>::run(int n_states,
             "TDHF::run: no SCF result — call run(frame) first");
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
-    const xt::xtensor<double, 4> eri =
-        (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
-    const internal::OrbitalHessian hessian{det, eri};
+    const auto* cache =
+        pack.spherical() ? nullptr : mf.post_hf_coulomb_cache_();
+    xt::xtensor<double, 4> scratch;
+    if (!cache && !pack.ERI.size())
+        scratch = pack.eri_working();
+    const internal::OrbitalHessian hessian{
+        det, pack.ERI.size() ? pack.ERI : scratch, cache};
     const internal::Channel ch = internal_channel(channel);
 
     // Link-08 stability pre-check: an unstable (A + B) block makes the full
