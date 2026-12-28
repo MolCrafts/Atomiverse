@@ -42,6 +42,8 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "CC2Result": ("atomiverse.scf", "CC2Result", "cpu::scf::CC2Result"),
     "CCSD": ("atomiverse.scf", "CCSD", "cpu::scf::CCSD<RHF>"),
     "CCSDResult": ("atomiverse.scf", "CCSDResult", "cpu::scf::CCSDResult"),
+    "Counterpoise": ("atomiverse.scf", "Counterpoise", "cpu::scf::Counterpoise"),
+    "CounterpoiseResult": ("atomiverse.scf", "CounterpoiseResult", "cpu::scf::CounterpoiseResult"),
     "CG": ("atomiverse.minimizer", "CG", "cpu::minimizer::CG"),
     "CapacitanceChargeFluctuation": ("atomiverse.md", "CapacitanceChargeFluctuation", "cpu::CapacitanceChargeFluctuation"),
     "ChargeChargeAutocorr": ("atomiverse.md", "ChargeChargeAutocorr", "cpu::ChargeChargeAutocorr"),

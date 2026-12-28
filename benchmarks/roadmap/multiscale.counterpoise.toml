@@ -1,0 +1,9 @@
+chapter = "multiscale.md"
+label = "Counterpoise correction"
+scope = "Neutral closed-shell fragments at fixed geometry, Cartesian RHF/6-31G* water chains."
+rows = ["rhf.631gs.counterpoise"]
+cpu_rows = ["rhf.631gs.counterpoise"]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public scf.Counterpoise against five independent PySCF RHF energies and three differences."
