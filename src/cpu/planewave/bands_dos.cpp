@@ -84,7 +84,7 @@ void nscf_evals_ry(const internal::PWKMesh& mesh, const internal::GroundState& g
             // Empty states of a split spin manifold can require more expansions
             // than occupied SCF bands. Converged pairs still exit immediately.
             DavidsonSolver davidson(n_bands, final_band_solve_target(dav_tol), 100);
-            FftBuffer<fftw_complex> work(static_cast<std::size_t>(ws.nr));
+            device::FftBuffer<fftw_complex> work(static_cast<std::size_t>(ws.nr));
             std::vector<std::complex<AccReal>> hpsi;
             davidson.prepare(ws);
 

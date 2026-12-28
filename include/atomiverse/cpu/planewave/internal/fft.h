@@ -3,11 +3,11 @@
 #pragma once
 
 #include "atomiverse/core/precision.h"
+#include "atomiverse/cpu/device/fft_buffer.h"
 #include <array>
 #include <cstddef>
 #include <fftw3.h>
 #include <memory>
-#include <new>
 #include <stdexcept>
 #include <type_traits>
 
@@ -24,63 +24,6 @@ struct DestroyFftPlan
 /// @brief Owning plan handle.
 using FftPlan = std::unique_ptr<std::remove_pointer_t<fftw_plan>, DestroyFftPlan>;
 
-/// @brief RAII `fftw_malloc` buffer (SIMD-aligned), for pre-allocated
-///        step-helper scratch. `resize()` is idempotent for equal sizes,
-///        so `prepare()` can be re-invoked across geometry changes without
-///        reallocating when the grid is unchanged.
-/// @tparam T Element type (`AccReal` or `fftw_complex`).
-template <typename T>
-class FftBuffer
-{
-    T* p_ = nullptr;
-    std::size_t n_ = 0;
-
-  public:
-    FftBuffer() = default;
-    explicit FftBuffer(std::size_t n) { resize(n); }
-    ~FftBuffer()
-    {
-        if (p_)
-            fftw_free(p_);
-    }
-    FftBuffer(const FftBuffer&) = delete;
-    FftBuffer& operator=(const FftBuffer&) = delete;
-    FftBuffer(FftBuffer&& o) noexcept : p_(o.p_), n_(o.n_)
-    {
-        o.p_ = nullptr;
-        o.n_ = 0;
-    }
-    FftBuffer& operator=(FftBuffer&& o) noexcept
-    {
-        if (this != &o)
-        {
-            if (p_)
-                fftw_free(p_);
-            p_ = o.p_;
-            n_ = o.n_;
-            o.p_ = nullptr;
-            o.n_ = 0;
-        }
-        return *this;
-    }
-
-    /// @brief Ensure capacity for `n` elements (no-op when unchanged).
-    void resize(std::size_t n)
-    {
-        if (n == n_)
-            return;
-        if (p_)
-            fftw_free(p_);
-        p_ = static_cast<T*>(fftw_malloc(sizeof(T) * n));
-        if (!p_)
-            throw std::bad_alloc();
-        n_ = n;
-    }
-    T* data() { return p_; }
-    [[nodiscard]] const T* data() const { return p_; }
-    [[nodiscard]] std::size_t size() const { return n_; }
-};
-
 /// @brief One 3D plan set (r2c, c2r, in-place c2c) for an nx·ny·nz grid.
 ///
 /// Plans are created and destroyed under `device::fft_planner_mutex()`.
@@ -91,8 +34,8 @@ class FFTPlan3D
 {
     int nx_, ny_, nz_;
     int nr_, nc_; // real size, complex (half) size
-    FftBuffer<AccReal> rbuf_;
-    FftBuffer<fftw_complex> cbuf_;
+    device::FftBuffer<AccReal> rbuf_;
+    device::FftBuffer<fftw_complex> cbuf_;
     FftPlan fwd_;    // r2c: real → complex (Hermitian)
     FftPlan bwd_;    // c2r: complex (Hermitian) → real
     FftPlan fwd_cc_; // c2c forward: complex → complex

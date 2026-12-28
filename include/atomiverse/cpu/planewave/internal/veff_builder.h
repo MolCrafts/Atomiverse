@@ -5,6 +5,7 @@
 /// `cpu::Component` subclass and never registered into a Plan.
 #pragma once
 
+#include "atomiverse/cpu/device/fft_buffer.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 
 namespace ATV::cpu::pw::internal
@@ -23,7 +24,7 @@ class VeffBuilder
     void step(PWWorkspace& ws, PWWorkspace* bands = nullptr);
 
   private:
-    FftBuffer<fftw_complex> vg_;
+    device::FftBuffer<fftw_complex> vg_;
 };
 
 } // namespace ATV::cpu::pw::internal

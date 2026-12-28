@@ -18,6 +18,7 @@
 #include <fftw3.h>
 
 #include "atomiverse/cpu/device/chunked_range.h"
+#include "atomiverse/cpu/device/fft_buffer.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 #include "atomiverse/cpu/gpw/internal/fft_cache.h"
 
@@ -179,8 +180,8 @@ class NonlocalConvolution
     long npts_;
     int nz_;     ///< Points of the half spectrum along z.
     long waves_; ///< Plane waves of the half spectrum.
-    FftBuffer<double> real_;
-    FftBuffer<fftw_complex> reciprocal_;
+    device::FftBuffer<double> real_;
+    device::FftBuffer<fftw_complex> reciprocal_;
 };
 
 } // namespace ATV::cpu::gpw::internal

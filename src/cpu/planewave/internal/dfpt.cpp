@@ -898,7 +898,7 @@ class XcKernel
     void tabulate_(const PWWorkspace& ws, const GVectorList& gv0)
     {
         const auto nr = static_cast<std::size_t>(ws.nr);
-        FftBuffer<fftw_complex> work(nr);
+        device::FftBuffer<fftw_complex> work(nr);
         std::vector<std::vector<AccReal>> rho(channels_, std::vector<AccReal>(nr));
         for (int s = 0; s < channels_; ++s)
         {
@@ -964,7 +964,7 @@ std::vector<std::vector<Scalar>> bare_local_perturbations(const PWWorkspace& ws,
                                                           const GVectorList& shifted, const PWIons& ions,
                                                           std::span<const std::vector<AccReal>> form_factors)
 {
-    FftBuffer<fftw_complex> work(static_cast<std::size_t>(ws.nr));
+    device::FftBuffer<fftw_complex> work(static_cast<std::size_t>(ws.nr));
     std::vector<std::vector<Scalar>> out;
     std::vector<Cx> dv_g(static_cast<std::size_t>(gv0.count()));
     for (std::size_t ia = 0; ia < ions.atom_species.size(); ++ia)
@@ -1526,7 +1526,7 @@ class PerturbationSolver
     AccReal point_volume_;
     XCBuilder builder_;
     ResponseMixer mixer_;
-    FftBuffer<fftw_complex> orbital_, response_;
+    device::FftBuffer<fftw_complex> orbital_, response_;
     Fields dn_, dn_new_, dv_, dv_xc_; // one field per spin channel
     std::vector<Scalar> dv_hartree_, dn_total_;
     std::vector<Cx> dn_g_;

@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+using ATV::cpu::device::FftBuffer;
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
 

@@ -28,7 +28,7 @@ FFTPlan3D::FFTPlan3D(int nx, int ny, int nz)
     : nx_(nx), ny_(ny), nz_(nz), nr_(nx * ny * nz), nc_((nx / 2 + 1) * ny * nz), rbuf_(static_cast<size_t>(nr_)),
       cbuf_(static_cast<size_t>(nc_))
 {
-    FftBuffer<fftw_complex> planning_grid(static_cast<size_t>(nr_));
+    device::FftBuffer<fftw_complex> planning_grid(static_cast<size_t>(nr_));
     std::scoped_lock lock(device::fft_planner_mutex());
     device::ensure_fft_threads(nr_);
     fwd_.reset(fftw_plan_dft_r2c_3d(nz, ny, nx, rbuf_.data(), cbuf_.data(), FFTW_ESTIMATE | FFTW_PRESERVE_INPUT));
@@ -110,8 +110,8 @@ PrunedFFT3D::PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x, in
         mirrored_y = false;
     }
     const int plane = pitch * ny;
-    FftBuffer<AccReal> field{complex ? 0 : static_cast<std::size_t>(nr())};
-    FftBuffer<fftw_complex> modes{static_cast<std::size_t>(nc())};
+    device::FftBuffer<AccReal> field{complex ? 0 : static_cast<std::size_t>(nr())};
+    device::FftBuffer<fftw_complex> modes{static_cast<std::size_t>(nc())};
     auto* g = modes.data();
     auto* r = field.data();
     const fftw_iodim y{ny, pitch, pitch};

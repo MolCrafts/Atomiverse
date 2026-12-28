@@ -51,7 +51,7 @@ void pack_sphere_to_half(const GVectorList& gv, int ng, int nx, int ny, int nz, 
     }
 }
 
-using SpectralFields = std::array<FftBuffer<fftw_complex>, 4>;
+using SpectralFields = std::array<device::FftBuffer<fftw_complex>, 4>;
 using Spectrum = xt::xarray<std::complex<AccReal>>;
 
 // ρ(r) and, for GGA, the spectral ∇ρ(r) = IFFT[iGρ(G)] on a quadrature grid.

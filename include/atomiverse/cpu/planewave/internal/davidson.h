@@ -5,6 +5,7 @@
 /// `cpu::Component` subclass and never registered into a Plan.
 #pragma once
 
+#include "atomiverse/cpu/device/fft_buffer.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include "atomiverse/cpu/planewave/internal/wave_fft.h"
 #include <span>
@@ -104,7 +105,7 @@ class DavidsonSolver
     AccReal tol_;
     int max_iter_ = 50;
     bool adaptive_restart_;
-    FftBuffer<fftw_complex> work_buf_;
+    device::FftBuffer<fftw_complex> work_buf_;
     WaveFFT wave_fft_;
     ProjectorPanel panel_;
     std::vector<int> bands_, dropped_;

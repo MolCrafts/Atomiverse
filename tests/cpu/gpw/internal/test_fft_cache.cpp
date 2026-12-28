@@ -10,7 +10,7 @@
 
 #include "atomiverse/cpu/gpw/internal/fft_cache.h"
 
-using ATV::cpu::gpw::FftBuffer;
+using ATV::cpu::device::FftBuffer;
 using ATV::cpu::gpw::R2cFft;
 
 // Analytic inverse transform, without a forward-transform twin. The first c2r
