@@ -27,9 +27,9 @@ inline void bind_monkhorst_pack(nb::module_& m)
             },
             nb::arg("mesh") = std::array<int, 3>{1, 1, 1}, nb::arg("gamma_centered") = false,
             nb::arg("time_reversal") = true)
-        .def_rw("mesh", &MonkhorstPack::mesh, "Points along each reciprocal axis; (1, 1, 1) is Gamma alone.")
-        .def_rw("gamma_centered", &MonkhorstPack::gamma_centered,
+        .def_ro("mesh", &MonkhorstPack::mesh, "Points along each reciprocal axis; (1, 1, 1) is Gamma alone.")
+        .def_ro("gamma_centered", &MonkhorstPack::gamma_centered,
                 "Shift the mesh so that it contains Gamma. An odd mesh always does.")
-        .def_rw("time_reversal", &MonkhorstPack::time_reversal,
+        .def_ro("time_reversal", &MonkhorstPack::time_reversal,
                 "Keep one point of each pair (k, -k) with the weight of both.");
 }

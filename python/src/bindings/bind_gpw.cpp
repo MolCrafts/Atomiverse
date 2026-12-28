@@ -355,8 +355,8 @@ void bind_values(nb::module_& m)
                 new (self) KPointList{std::move(points), std::move(weights)};
             },
             nb::arg("points"), nb::arg("weights"))
-        .def_rw("points", &KPointList::points, "Fractional coordinates.")
-        .def_rw("weights", &KPointList::weights, "Relative weights, one per point.");
+        .def_ro("points", &KPointList::points, "Fractional coordinates.")
+        .def_ro("weights", &KPointList::weights, "Relative weights, one per point.");
 
     nb::enum_<PlusUProjector>(m, "GpwPlusUProjector", "Projector of the DFT+U occupation.")
         .value("GrossMulliken", PlusUProjector::GrossMulliken)
@@ -370,9 +370,9 @@ void bind_values(nb::module_& m)
             nb::arg("atomic_number"), nb::arg("l"), nb::arg("u_minus_j_ev"),
             nb::arg("projector") = PlusUProjector::GrossMulliken)
         .def_prop_ro("atomic_number", [](const PlusU& shell) { return static_cast<int>(shell.element); })
-        .def_rw("l", &PlusU::l, "Angular momentum of the shell.")
-        .def_rw("u_minus_j_ev", &PlusU::u_minus_j_ev, "Effective U-J [eV].")
-        .def_rw("projector", &PlusU::projector);
+        .def_ro("l", &PlusU::l, "Angular momentum of the shell.")
+        .def_ro("u_minus_j_ev", &PlusU::u_minus_j_ev, "Effective U-J [eV].")
+        .def_ro("projector", &PlusU::projector);
 
     nb::class_<D3>(m, "GpwD3", "Grimme D3 with the PBE parameters.")
         .def(
@@ -385,16 +385,16 @@ void bind_values(nb::module_& m)
         .def_prop_ro(
             "becke_johnson", [](const D3& model) { return model.damping == ATV::pw::D3Damping::bj; },
             "Becke-Johnson instead of zero damping.")
-        .def_rw("three_body", &D3::three_body, "Add the Axilrod-Teller-Muto term.")
-        .def_rw("cutoff_bohr", &D3::cutoff_bohr, "Pair and triple cutoff [Bohr].");
+        .def_ro("three_body", &D3::three_body, "Add the Axilrod-Teller-Muto term.")
+        .def_ro("cutoff_bohr", &D3::cutoff_bohr, "Pair and triple cutoff [Bohr].");
     nb::class_<D4>(m, "GpwD4", "Grimme D4 with the PBE parameters.")
         .def(
             "__init__", [](D4* self, bool three_body) { new (self) D4{three_body}; }, nb::arg("three_body") = false)
-        .def_rw("three_body", &D4::three_body, "Add the Axilrod-Teller-Muto term.");
+        .def_ro("three_body", &D4::three_body, "Add the Axilrod-Teller-Muto term.");
     nb::class_<TS>(m, "GpwTS", "Tkatchenko-Scheffler pair dispersion with the PBE parameters.")
         .def(
             "__init__", [](TS* self, bool hirshfeld) { new (self) TS{hirshfeld}; }, nb::arg("hirshfeld") = false)
-        .def_rw("hirshfeld", &TS::hirshfeld, "Scale by the Hirshfeld volumes of the density; energy only.");
+        .def_ro("hirshfeld", &TS::hirshfeld, "Scale by the Hirshfeld volumes of the density; energy only.");
     nb::class_<XDM>(m, "GpwXDM", "Exchange-hole dipole dispersion with the PBE parameters.").def(nb::init<>());
     nb::class_<MBD>(m, "GpwMBD", "Many-body dispersion MBD@rsSCS with the PBE parameters.")
         .def(
@@ -403,8 +403,8 @@ void bind_values(nb::module_& m)
                 new (self) MBD{k_mesh, hirshfeld};
             },
             nb::arg("k_mesh") = nb::none(), nb::arg("hirshfeld") = false)
-        .def_rw("k_mesh", &MBD::k_mesh, "Mesh of the periodic sum; None treats one cell as a cluster.")
-        .def_rw("hirshfeld", &MBD::hirshfeld, "Scale by the Hirshfeld volumes of the density; energy only.");
+        .def_ro("k_mesh", &MBD::k_mesh, "Mesh of the periodic sum; None treats one cell as a cluster.")
+        .def_ro("hirshfeld", &MBD::hirshfeld, "Scale by the Hirshfeld volumes of the density; energy only.");
     nb::enum_<NonlocalCorrelation>(m, "GpwNonlocalCorrelation", "Nonlocal correlation in the SCF; periodic cells only.")
         .value("vdw_df", NonlocalCorrelation::vdw_df)
         .value("vdw_df2", NonlocalCorrelation::vdw_df2)

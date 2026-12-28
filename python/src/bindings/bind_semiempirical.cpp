@@ -379,20 +379,19 @@ void bind_semiempirical(nb::module_& m)
                                  "[Hartree], in the order (w_ss, w_sp, w_ps, w_pp). Give a table of "
                                  "these to DFTB2.set_spin; the published PBE set is "
                                  "kDftbSpinConstantsPbeHa.")
-        .def(nb::init<>())
-        .def_rw("z", &DftbSpinConstant::z, "Atomic number Z (dimensionless).")
-        .def_rw("n_shell", &DftbSpinConstant::n_shell, "Valence shells: 1 (s only) or 2 (s+p).")
-        .def_prop_rw(
+        .def(
+            "__init__",
+            [](DftbSpinConstant* self, int z, int n_shell, const std::array<std::array<double, 2>, 2>& w_ha) {
+                new (self) DftbSpinConstant{z, n_shell, {{w_ha[0][0], w_ha[0][1]}, {w_ha[1][0], w_ha[1][1]}}};
+            },
+            nb::arg("z"), nb::arg("n_shell"), nb::arg("w_ha"))
+        .def_ro("z", &DftbSpinConstant::z, "Atomic number Z (dimensionless).")
+        .def_ro("n_shell", &DftbSpinConstant::n_shell, "Valence shells: 1 (s only) or 2 (s+p).")
+        .def_prop_ro(
             "w_ha",
             [](const DftbSpinConstant& s) {
                 return std::array<std::array<double, 2>, 2>{{std::array<double, 2>{s.w_ha[0][0], s.w_ha[0][1]},
                                                              std::array<double, 2>{s.w_ha[1][0], s.w_ha[1][1]}}};
-            },
-            [](DftbSpinConstant& s, const std::array<std::array<double, 2>, 2>& w) {
-                s.w_ha[0][0] = w[0][0];
-                s.w_ha[0][1] = w[0][1];
-                s.w_ha[1][0] = w[1][0];
-                s.w_ha[1][1] = w[1][1];
             },
             "Shell-resolved W_ll' [Ha]; row-major [[ss, sp], [ps, pp]].");
 
@@ -450,13 +449,13 @@ void bind_semiempirical(nb::module_& m)
             nb::arg("periodic") = DftbD3{}.periodic, nb::arg("three_body") = DftbD3{}.three_body,
             nb::arg("cutoff") = DftbD3{}.cutoff, nb::arg("s6") = DftbD3{}.s6, nb::arg("s8") = DftbD3{}.s8,
             nb::arg("a1") = DftbD3{}.a1, nb::arg("a2") = DftbD3{}.a2)
-        .def_rw("periodic", &DftbD3::periodic, "Sum over the images of an orthorhombic box.")
-        .def_rw("three_body", &DftbD3::three_body, "Include Axilrod-Teller-Muto triples (s9=1).")
-        .def_rw("cutoff", &DftbD3::cutoff, "Pair cutoff [Å]. CN and ATM edges are capped at 40 Bohr.")
-        .def_rw("s6", &DftbD3::s6, "C6 scale (dimensionless).")
-        .def_rw("s8", &DftbD3::s8, "C8 scale (dimensionless).")
-        .def_rw("a1", &DftbD3::a1, "BJ radius scale (dimensionless).")
-        .def_rw("a2", &DftbD3::a2, "BJ radius offset [Bohr].");
+        .def_ro("periodic", &DftbD3::periodic, "Sum over the images of an orthorhombic box.")
+        .def_ro("three_body", &DftbD3::three_body, "Include Axilrod-Teller-Muto triples (s9=1).")
+        .def_ro("cutoff", &DftbD3::cutoff, "Pair cutoff [Å]. CN and ATM edges are capped at 40 Bohr.")
+        .def_ro("s6", &DftbD3::s6, "C6 scale (dimensionless).")
+        .def_ro("s8", &DftbD3::s8, "C8 scale (dimensionless).")
+        .def_ro("a1", &DftbD3::a1, "BJ radius scale (dimensionless).")
+        .def_ro("a2", &DftbD3::a2, "BJ radius offset [Bohr].");
     bind_monkhorst_pack(m);
 
     // No Python base: DFTB2's cpu::Component base is not its first base

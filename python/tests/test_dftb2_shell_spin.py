@@ -65,7 +65,8 @@ def test_shell_spin_uses_non_pp_constants(entry):
         ss += 0.01
     else:
         sp += 0.005
-    nitrogen.w_ha = [[ss, sp], [sp, pp]]
+    changed = atv.semiempirical.DftbSpinConstant(7, nitrogen.n_shell, [[ss, sp], [sp, pp]])
+    table = [changed if row.z == 7 else row for row in table]
     d.set_spin(table, shell_resolved=True)
     assert np.max(abs(d.calc_forces(frame) - f)) > 1e-9
     assert abs(d.last_energy() - energy) > 1e-9
