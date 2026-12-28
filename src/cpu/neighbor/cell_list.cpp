@@ -565,16 +565,19 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
 
     if (n_threads == 1 || n < n_threads) {
         // NPairBin writes into a page and advances only for accepted pairs.
-        // A row visits each binned atom at most once, so n spare entries
-        // allow a speculative store without a capacity check per candidate.
+        // A row visits each binned atom at most once. Reserve a full row
+        // for speculative stores even if only a subset of centres is active.
+        const std::size_t binned =
+            n_owned_rows > 0 ? bin_write_ptr_[total_cells_ - 1] : 0;
         ensure_at_least(result.neighbors, static_cast<std::size_t>(n) * 32u);
         int cursor = 0;
         for (int i = 0; i < n; ++i) {
             result.firstneigh[i] = cursor;
             if (i < n_owned_rows) {
-                if (static_cast<std::size_t>(cursor) + n
+                if (static_cast<std::size_t>(cursor) + binned
                     > result.neighbors.size())
-                    result.neighbors.resize(result.neighbors.size() * 2);
+                    result.neighbors.resize(
+                        std::max(result.neighbors.size() * 2, cursor + binned));
                 auto* out = result.neighbors.data();
                 enumerate_row(i, [&](int j, bool accepted) {
                     out[cursor] = j;
