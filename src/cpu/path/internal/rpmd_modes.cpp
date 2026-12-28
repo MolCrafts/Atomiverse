@@ -39,12 +39,20 @@ RpmdModes::RpmdModes(ReplicaSet& band, double omega, double time, double trap,
             }
         }
 }
+void RpmdModes::kick(double half_dt) {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if (q_.size() >= 16384)
+#endif
+    for (size_t a = 0; a < axes_.size(); ++a) {
+        const auto x = axes_[a];
+        for (int i = 0; i < n_; ++i)
+            x.v[i] += half_dt * inverse_mass_[i] * x.f[i];
+    }
+}
 void RpmdModes::advance(double half_dt) {
-    // Kick each input once, without reading physical forces for pure rotations.
+    // A pure rotation never reads the physical forces.
     if (half_dt != 0)
-        for (auto x : axes_)
-            for (int i = 0; i < n_; ++i)
-                x.v[i] += half_dt * inverse_mass_[i] * x.f[i];
+        kick(half_dt);
     const int width = trapped_ ? n_ : 1;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (q_.size() >= 16384)

@@ -631,8 +631,11 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @brief Nested force/energy slot: one full SCF (+ optional forces).
     /// @param ctx Parent Context (borrowed; status isolation is internal).
     /// @param f   System state.
-    /// @param budget SCF iteration budget; <0 → `max_iter`.
+    /// @param budget SCF iteration budget; <0 → `max_iter`. A budget below
+    ///        `max_iter` asks for a truncated solve and accepts its result.
     /// @return SCF iterations actually executed.
+    /// @throws std::runtime_error when the SCF does not converge within
+    ///         `max_iter`; nothing is written to `f`.
     int run_nested_erased(cpu::Context& ctx, cpu::Frame& f,
                           int budget) override;
 
@@ -668,6 +671,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @return Forces + energy in eV / eV·Å⁻¹.
     /// @throws std::logic_error when `cpmd` is set (nested MD force slot only;
     ///         see `run`).
+    /// @throws std::runtime_error when the SCF does not converge.
     GradientResult forces(Frame& frame, const SCFInitialGuess* guess = nullptr);
 
     /// @brief The wavefunction of the most recent run (last iterate when not
@@ -897,6 +901,13 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     RealMatrix mom_ref_C_alpha_;
     RealMatrix mom_ref_C_beta_;
 
+    /// @brief What an SCF that misses its thresholds leaves behind.
+    enum class Unconverged {
+        accept, ///< Publish the last iterate; the caller reads `converged()`.
+        retry,  ///< Publish nothing; the caller solves again.
+        refuse, ///< Publish nothing and throw.
+    };
+
     /// @brief Options selecting which of the shared entry behaviors apply.
     ///        Private, per-call — routing flags, not a config bag.
     struct DriveOpts {
@@ -926,22 +937,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
         /// their documented Frame-out contract, and overwrite is the correct
         /// self-zeroing for a sole author that cannot have a co-author.
         bool accumulate = false;
-    };
-
-    /// @brief RAII guard: unwrap positions for the integral build on entry,
-    ///        restore the wrapped storage on exit (absorbs the old free
-    ///        `unwrap_for_scf`/`restore_wrapped`; no free helper functions).
-    class PositionGuard {
-      public:
-        PositionGuard(Frame& frame, bool active);
-        ~PositionGuard();
-        PositionGuard(const PositionGuard&) = delete;
-        PositionGuard& operator=(const PositionGuard&) = delete;
-
-      private:
-        Frame& frame_;
-        bool active_ = false;
-        std::vector<StorageReal> x_, y_, z_;
+        Unconverged unconverged = Unconverged::accept;
     };
 
     /// @brief THE funnel: guess ladder → prologue (per-run assembly) → Driver

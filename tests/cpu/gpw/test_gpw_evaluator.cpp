@@ -138,6 +138,24 @@ TEST(GPWEvaluator, LaunchRejectsCellShearedAfterBuild) {
     EXPECT_THROW(eval.launch({rt, frame, 0, 0}), std::invalid_argument);
 }
 
+// The energy alone is wanted, as in a Monte Carlo step.
+TEST(GPWEvaluator, LaunchRejectsUnconvergedScfWithoutWritingEnergy) {
+    auto frame = make_h2();
+    frame.meta.get(kEnergy) = 0.25;
+    auto eval = h2_eval(); // one SCF iteration
+    cpu::Context context;
+    cpu::BuildContext build{context, frame};
+    eval.build(build);
+    try {
+        eval.launch({context, frame, 0, 0});
+        FAIL() << "an unconverged energy reached the frame";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("did not converge"),
+                  std::string::npos);
+    }
+    EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), 0.25);
+}
+
 TEST(GPWEvaluator, LaunchRejectsIndependentMpiReplicas) {
     cpu::Frame frame; // Guard must precede even method geometry validation.
     auto eval = h2_eval();

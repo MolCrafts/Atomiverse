@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/scf/d3_zero.h"
 #include "atomiverse/core/dispersion/internal/d3_zero.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include <stdexcept>
 
@@ -38,6 +39,8 @@ void D3Zero::invalidate_inputs(InputChange, const BuildContext& ctx) {
 }
 
 void D3Zero::launch(const LaunchContext& ctx) {
+    const cpu::internal::OpenPositions open(
+        ctx.frame, cpu::internal::OpenPositions::From::images);
     auto& frame = ctx.frame;
     auto& ws = impl_->workspace;
     const auto n = frame.nlocal();

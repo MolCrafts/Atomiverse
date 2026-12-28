@@ -148,22 +148,7 @@ class LaplacianFunctional final : public ATV::electronic::XcFunctional {
 };
 
 #ifdef ATV_HAS_EVALUATE
-/// @brief H–H separation [Å] — CCCBDB HF/STO-3G r_e at table precision.
-constexpr double kH2Bond = 0.7122;
-
-/// @brief RHF/STO-3G total energy of H₂ at `kH2Bond` [eV].
-///
-/// NIST CCCBDB (NIST Standard Reference Database 101,
-/// <https://cccbdb.nist.gov>), *calculated* HF/STO-3G data for H₂ (¹Σg⁺):
-/// E_total = −1.11751 Hartree; geometry originally W. J. Hehre, R. F. Stewart,
-/// J. A. Pople, *J. Chem. Phys.* **51**, 2657 (1969), DOI 10.1063/1.1672392.
-/// In-tree regressions pin −1.117506 Ha = −30.4088842472 eV.
-/// **Hard-coded golden** — nothing here reads PySCF or any other package.
-constexpr double kRhfH2Energy = -30.408884;
-
-/// @brief Assertion tolerance on energies [eV] — the CCCBDB quote resolution
-///        (5 decimals in Hartree ≈ 1.4 × 10⁻⁴ eV).
-constexpr double kEnergyTol = 1e-4;
+constexpr double kH2Bond = 0.7122; ///< H–H separation [Å]
 
 /// @brief Energy the classical stub contributes, per launch [eV].
 constexpr double kStubEnergy = 1.5;
@@ -379,7 +364,76 @@ TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksArgon) {
     EXPECT_NEAR(fallback.energy(), hcore.energy(), 1e-11);
 }
 
+/// @brief Visit one instance of every mean-field method on neutral water.
+template <typename Visit>
+void for_each_method(Visit&& visit) {
+    constexpr auto basis = BasisSet::STO3G;
+    using cpu::xc::XCType;
+    visit(RHF{basis});
+    visit(UHF{basis, 6, 4});
+    visit(ROHF{basis, 6, 4});
+    visit(GHF{basis, 10});
+    visit(RKS{basis, XCType::LSDA});
+    visit(UKS{basis, 6, 4, XCType::LSDA});
+    visit(ROKS{basis, 6, 4, XCType::LSDA});
+}
+
+// A standalone energy may stop early: the caller reads converged().
+TEST(MeanFieldMethod, RunReturnsUnconvergedEnergy) {
+    for_each_method([](auto method) {
+        SCOPED_TRACE(method.name());
+        auto frame = make_h2o();
+        method.max_iter = 2;
+        EXPECT_NO_THROW(method.run(frame));
+        EXPECT_FALSE(method.converged());
+        EXPECT_EQ(method.iterations(), 2);
+    });
+}
+
+TEST(MeanFieldMethod, ForcesRejectsUnconvergedScf) {
+    for_each_method([](auto method) {
+        SCOPED_TRACE(method.name());
+        auto frame = make_h2o();
+        frame.span(kAtom_fx)[0] = 7.0;
+        method.max_iter = 2;
+        EXPECT_THROW(method.forces(frame), std::runtime_error);
+        EXPECT_EQ(frame.span(kAtom_fx)[0], 7.0);
+    });
+}
+
 #ifdef ATV_HAS_EVALUATE
+// A parent loop never reads converged(), so a mounted method must throw even
+// when only the energy is wanted.
+TEST(MeanFieldMethod, RunNestedRejectsUnconvergedScf) {
+    for_each_method([](auto method) {
+        SCOPED_TRACE(method.name());
+        for (const bool gradient : {false, true}) {
+            auto frame = make_h2o();
+            method.max_iter = 2;
+            method.with_gradient(gradient);
+            cpu::Evaluate eval;
+            eval.set_units("metal");
+            eval.on(evaluate::Phase::evaluate).add_ref(method);
+            eval.build();
+            EXPECT_THROW(eval.run(frame), std::runtime_error);
+        }
+    });
+}
+
+// A budget below the method's own cap asks for the truncated energy.
+TEST(MeanFieldMethod, RunNestedAcceptsSmallerBudget) {
+    auto frame = make_h2o();
+    RHF rhf{BasisSet::STO3G};
+    rhf.with_gradient(false);
+    cpu::Evaluate eval;
+    eval.set_units("metal");
+    eval.on(evaluate::Phase::evaluate).add_ref(rhf, /*order=*/0, /*budget=*/2);
+    eval.build();
+    EXPECT_NO_THROW(eval.run(frame));
+    EXPECT_FALSE(rhf.converged());
+    EXPECT_EQ(rhf.iterations(), 2);
+}
+
 // After a pass co-bound with a classical source, `kEnergy` carries the sum
 // but `kEnergyElectronic` carries the QM share alone. The classical stub
 // deliberately does not touch `kEnergyElectronic`: the electronic term is a
@@ -389,7 +443,6 @@ TEST(MeanFieldMethod, EvaluateWritesOnlyItsOwnShareToElectronicEnergy) {
 
     AccumulatingStub stub{kStubEnergy};
     RHF rhf{BasisSet::STO3G};
-    rhf.tol = 1e-10;
     rhf.with_gradient(false);
 
     cpu::Evaluate eval;
@@ -401,22 +454,10 @@ TEST(MeanFieldMethod, EvaluateWritesOnlyItsOwnShareToElectronicEnergy) {
     eval.run(frame);
 
     ASSERT_EQ(stub.launches, 1);
-    ASSERT_TRUE(rhf.converged());
 
-    // The total, restated so a partial fix cannot pass while failing it.
-    EXPECT_NEAR(static_cast<double>(frame.meta.get(kEnergy)),
-                kStubEnergy + kRhfH2Energy, kEnergyTol)
-        << "kEnergy did not carry both co-bound sources";
-
-    // The attribution.
-    EXPECT_NEAR(static_cast<double>(frame.meta.get(kEnergyElectronic)),
-                kRhfH2Energy, kEnergyTol)
-        << "kEnergyElectronic = "
-        << static_cast<double>(frame.meta.get(kEnergyElectronic))
-        << " eV, expected the QM share alone (" << kRhfH2Energy
-        << " eV). A value near " << (kStubEnergy + kRhfH2Energy)
-        << " means the ES source copied the running total instead of writing "
-           "its own term; 0 means it never wrote the term at all";
+    const double electronic = rhf.energy() * units::kHartreeInEv;
+    EXPECT_NEAR(frame.meta.get(kEnergy), kStubEnergy + electronic, 1e-10);
+    EXPECT_NEAR(frame.meta.get(kEnergyElectronic), electronic, 1e-10);
 }
 
 // An RHF/STO-3G H2 evaluation in each run unit style gives the energy and

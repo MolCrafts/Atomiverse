@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include <unordered_map>
+#include <utility>
 
 #include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/core/frame_schema.h"
@@ -123,7 +124,8 @@ void swap_replicas(Frame& left, Frame& right, double ti, double tj) {
     const int n = left.nlocal();
     if (n != right.nlocal())
         throw std::runtime_error("Remd: different atom counts");
-    const auto a = left.span(kAtom_tag), b = right.span(kAtom_tag);
+    const auto a = std::as_const(left).span(kAtom_tag),
+               b = std::as_const(right).span(kAtom_tag);
     // Independent neighbor sorts can permute the same atoms differently.
     const bool aligned = std::equal(a.data(), a.data() + n, b.data());
     std::unordered_map<TagInt, int> rows;
@@ -186,10 +188,11 @@ void swap_replicas(Frame& left, Frame& right, double ti, double tj) {
 void collapse_cold(ReplicaSet& band, const IdentityReplication& expansion,
                    Frame& out) {
     auto& cold = band.frame(0);
-    const auto tags = out.span(kAtom_tag).data();
+    const auto tags = std::as_const(out).span(kAtom_tag).data();
     const int n = out.nlocal();
     if (cold.nlocal() != n
-        || (!std::equal(tags, tags + n, cold.span(kAtom_tag).data())
+        || (!std::equal(tags, tags + n,
+                        std::as_const(cold).span(kAtom_tag).data())
             && !cold.restore_import_order(tags, n)))
         throw std::runtime_error("Remd: cold replica tags differ from input");
     band.collapse_into(out, expansion);

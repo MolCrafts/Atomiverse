@@ -15,11 +15,6 @@
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-TEST(FixLangevin, ProvidesForceIsTrue) {
-    ATV::cpu::md::FixLangevin langevin{300.0, 300.0, 100.0, 1.0, 1};
-    EXPECT_TRUE(langevin.provides_force());
-}
-
 TEST(FixLangevin, LaunchAddsMassScaledDragAtZeroTemperature) {
     ATV::cpu::Frame frame(1);
     frame.span(ATV::kAtom_tag)[0] = 1;

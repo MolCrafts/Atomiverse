@@ -1,12 +1,9 @@
 #include "atomiverse/cpu/path/rpmd.h"
 #include "atomiverse/core/path/internal/pimd.h"
-#include "atomiverse/cpu/evaluate/evaluate.h"
-#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/path/internal/rpmd_contraction.h"
 #include "atomiverse/cpu/path/internal/rpmd_modes.h"
-#include "atomiverse/cpu/potentials/bond_harmonic.h"
-#include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/units/frame.h"
+#include <exception>
 #include <numeric>
 
 namespace ATV::cpu::path {
@@ -14,37 +11,123 @@ namespace {
 constexpr std::array position{kAtom_x, kAtom_y, kAtom_z};
 constexpr std::array velocity{kAtom_vx, kAtom_vy, kAtom_vz};
 constexpr std::array force{kAtom_fx, kAtom_fy, kAtom_fz};
-class BeadPass final : public Evaluate {
-    // Runtime can wrap positions at a neighbor rebuild. Keep the cyclic
-    // springs on continuous coordinates even when just one bead crosses.
-    std::optional<Frame> cell_;
-    Frame& bead_;
+using Passes = std::vector<std::unique_ptr<internal::StaticForces>>;
 
+/// Velocity Verlet of the ring: the free ring rotates exactly between kicks.
+class RingIntegrator final : public Integrator, public TimestepProvider {
   public:
-    explicit BeadPass(Frame& bead) : bead_(bead) {}
-    void start(bool periodic_pair) {
-        build();
-        if (periodic_pair)
-            cell_.emplace(bead_);
-        setup_pass(cell_ ? *cell_ : bead_);
+    RingIntegrator(ReplicaSet& band, double omega, double dt, double scale)
+        : modes_(band, omega, dt, 0, scale), dt_(dt) {}
+    std::string name() const override { return "ring_polymer"; }
+    const TimestepProvider* as_timestep_provider() const override {
+        return this;
     }
-    using Evaluate::teardown_pass;
-    void evaluate(BigInt step) {
-        if (cell_)
-            for (auto key : position)
-                std::copy_n(bead_.span(key).data(), bead_.nlocal(),
-                            cell_->span(key).data());
-        EvaluationTransaction::Scope history(
-            backend_->evaluation_transaction());
-        step_once(step);
-        history.accept();
-        if (cell_) {
-            for (auto key : force)
-                std::copy_n(cell_->span(key).data(), bead_.nlocal(),
-                            bead_.span(key).data());
-            bead_.meta.get(kEnergy) = cell_->meta.get(kEnergy);
+    double timestep() const override { return dt_; }
+    std::vector<DefaultBinding> default_bindings() const override {
+        return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
+                ATV::make_binding(ATV::md::Phase::final_integrate, 0)};
+    }
+    void launch(const LaunchContext& ctx) override {
+        if (ctx.at(ATV::md::Phase::initial_integrate))
+            modes_.advance(dt_ / 2);
+        else
+            modes_.kick(dt_ / 2);
+    }
+
+  private:
+    internal::RpmdModes modes_;
+    double dt_;
+};
+
+/// Forces and energy of every bead, written to the bead Frames.
+class RingForces final : public Potential {
+  public:
+    RingForces(ReplicaSet& band, Passes& fast, Passes& slow)
+        : band_(&band), fast_(&fast), slow_(&slow) {
+        if (!slow.empty())
+            contraction_.emplace(band, int(slow.size()));
+        // Beads side by side pay off for the pair loops of a large ring.
+        parallel_ = size_t(band.frame(0).nlocal()) * fast.size() >= 16384
+                    && std::ranges::all_of(fast, [](const auto& pass) {
+                           return pass->has_neighbor_list();
+                       });
+    }
+    std::string name() const override { return "ring_polymer_forces"; }
+    std::vector<DefaultBinding> default_bindings() const override {
+        return {ATV::make_binding(ATV::md::Phase::force, 0)};
+    }
+    void build(const BuildContext&) override {
+        sessions_.clear();
+        for (size_t b = 0; b < fast_->size(); ++b)
+            open(*(*fast_)[b], band_->frame(int(b)));
+        if (!contraction_)
+            return;
+        contraction_->project();
+        for (size_t a = 0; a < slow_->size(); ++a)
+            open(*(*slow_)[a], contraction_->copy(int(a)));
+    }
+    void launch(const LaunchContext&) override {
+        complete_ = false;
+        evaluate_fast();
+        if (contraction_)
+            evaluate_slow();
+        ++evaluations_;
+        complete_ = true;
+    }
+    void destroy(const DestroyContext&) override {
+        // After a failure the sessions only release their components.
+        if (complete_)
+            for (auto& session : sessions_)
+                session->close();
+        sessions_.clear();
+    }
+
+  private:
+    void open(internal::StaticForces& pass, const Frame& like) {
+        sessions_.push_back(
+            std::make_unique<internal::StaticForces::Session>(pass, like));
+    }
+    void evaluate_fast() {
+        const int p = int(fast_->size());
+        std::exception_ptr failure;
+#if defined(_OPENMP) && !defined(ATV_HAS_MPI)
+#pragma omp parallel for schedule(static) if (parallel_)
+#endif
+        for (int b = 0; b < p; ++b) {
+            try {
+                (*fast_)[b]->evaluate(band_->frame(b), evaluations_);
+            } catch (...) {
+#ifdef _OPENMP
+#pragma omp critical(rpmd_error)
+#endif
+                if (!failure)
+                    failure = std::current_exception();
+            }
+        }
+        if (failure)
+            std::rethrow_exception(failure);
+    }
+    void evaluate_slow() {
+        contraction_->project();
+        double energy = 0;
+        for (size_t a = 0; a < slow_->size(); ++a) {
+            auto& copy = contraction_->copy(int(a));
+            (*slow_)[a]->evaluate(copy, evaluations_);
+            energy += copy.meta.get(kEnergy);
+        }
+        contraction_->expand(!fast_->empty());
+        for (int b = 0; b < band_->size(); ++b) {
+            auto& e = band_->frame(b).meta.get(kEnergy);
+            e = (fast_->empty() ? 0 : e) + energy / slow_->size();
         }
     }
+
+    ReplicaSet* band_;
+    Passes *fast_, *slow_;
+    std::optional<internal::RpmdContraction> contraction_;
+    std::vector<std::unique_ptr<internal::StaticForces::Session>> sessions_;
+    BigInt evaluations_ = 0;
+    bool parallel_ = false, complete_ = false;
 };
 bool fixed_input(std::string_view block, const ColumnRef& col) {
     return FrameInputSnapshot::state_input(block, col)
@@ -62,42 +145,40 @@ Rpmd::Rpmd(int beads, double temperature, double dt, double trap,
     if (p_ > std::numeric_limits<int>::max() / 3)
         throw std::invalid_argument("Rpmd: too many beads");
 }
-void Rpmd::check_bonds(const std::vector<double>& K,
-                       const std::vector<double>& r0) const {
-    if (owner_ || trap_ || cutoff_ || K.empty() || K.size() != r0.size())
+Evaluate& Rpmd::slot(Passes& passes, int count, int index) {
+    if (owner_)
+        throw std::logic_error("Rpmd: mount evaluators before the first run");
+    if (trap_)
         throw std::invalid_argument(
-            "Rpmd: supply matching bond tables before run without a trap");
-    for (const auto* table : {&K, &r0})
-        for (double x : *table)
-            if (!std::isfinite(x) || x < 0)
-                throw std::invalid_argument("Rpmd: invalid bond parameter");
+            "Rpmd: a trapped ring moves by exact rotations. Construct it "
+            "without a trap to use evaluators");
+    if (index < 0 || index >= count)
+        throw std::out_of_range("Rpmd: invalid bead");
+    if (passes.empty())
+        for (int i = 0; i < count; ++i)
+            passes.push_back(std::make_unique<internal::StaticForces>());
+    return *passes[index];
 }
-void Rpmd::set_slow_evaluator(std::vector<double> K, std::vector<double> r0,
-                              int contracted_beads) {
-    check_bonds(K, r0);
-    if (contracted_)
-        throw std::invalid_argument("Rpmd: only one slow group is supported");
+Evaluate& Rpmd::evaluators(int bead) { return slot(fast_, p_, bead); }
+Evaluate& Rpmd::slow_evaluators(int bead, int contracted_beads) {
     internal::RpmdContraction::validate(p_, contracted_beads);
-    contracted_ = contracted_beads;
-    slow_K_ = std::move(K);
-    slow_r0_ = std::move(r0);
+    if (!slow_.empty() && slow_.size() != size_t(contracted_beads))
+        throw std::invalid_argument(
+            "Rpmd: use one contracted bead count for all slow evaluators");
+    return slot(slow_, contracted_beads, bead);
 }
-void Rpmd::set_evaluator(std::vector<double> K, std::vector<double> r0) {
-    check_bonds(K, r0);
-    K_ = std::move(K);
-    r0_ = std::move(r0);
-}
-void Rpmd::set_evaluator(double epsilon, double sigma, double cutoff,
-                         bool shift) {
-    if (owner_ || trap_ || contracted_ || !K_.empty()
-        || !(epsilon >= 0 && sigma > 0 && cutoff > 0) || !std::isfinite(epsilon)
-        || !std::isfinite(sigma) || !std::isfinite(cutoff))
-        throw std::invalid_argument("Rpmd: supply valid LJ parameters before "
-                                    "run without bonds or a trap");
-    epsilon_ = epsilon;
-    sigma_ = sigma;
-    cutoff_ = cutoff;
-    shift_ = shift;
+void Rpmd::assemble(const units::UnitSystem& system, double omega,
+                    double scale) {
+    for (auto* passes : {&fast_, &slow_})
+        for (auto& pass : *passes)
+            pass->set_units(system.name());
+    centroid_ = std::make_unique<Frame>(band_->frame(0));
+    md_ = std::make_unique<md::MD>();
+    md_->set_units(system.name());
+    md_->enable_profiling(ProfileLevel::off);
+    md_->set_integrator(RingIntegrator{*band_, omega, dt_, scale});
+    md_->set_evaluator(RingForces{*band_, fast_, slow_});
+    md_->build();
 }
 void Rpmd::initialize(std::vector<Frame> frames, bool infer_images) {
     if (owner_ || frames.size() != size_t(p_))
@@ -112,6 +193,9 @@ const Frame& Rpmd::bead(int index) const {
     return band_->frame(index);
 }
 void Rpmd::run(Frame& frame, BigInt steps) {
+    if (failed_)
+        throw std::logic_error(
+            "Rpmd: an evaluation failed during the last run. Start a new ring");
     if (steps < 0 || steps > std::numeric_limits<BigInt>::max() - steps_)
         throw std::invalid_argument("Rpmd: invalid step count");
     if (owner_
@@ -135,14 +219,9 @@ void Rpmd::run(Frame& frame, BigInt steps) {
         if (units::has_frame_units(f))
             units::require_frame_units(f, units_.style);
         for (int d = 0; d < 3; ++d) {
-            if (cutoff_
-                && (!f.box.periodic()[d] || f.box.length(d) <= 2 * cutoff_))
+            if (f.box.periodic()[d] && trap_)
                 throw std::invalid_argument(
-                    "Rpmd: supply a periodic orthorhombic box wider than twice "
-                    "the cutoff");
-            if (f.box.periodic()[d] && (trap_ || contracted_ || !K_.empty()))
-                throw std::invalid_argument(
-                    "Rpmd: use a nonperiodic Frame for traps or bonds");
+                    "Rpmd: use a nonperiodic Frame for traps");
         }
         const auto masses = f.span(kAtom_mass);
         for (int i = 0; i < n; ++i) {
@@ -224,102 +303,17 @@ void Rpmd::run(Frame& frame, BigInt steps) {
     const double omega2 =
         p_ * ATV::path::internal::pimd_spring(temperature_, p_, 1., system)
         / scale;
-    std::vector<std::unique_ptr<BeadPass>> passes;
-    if (!K_.empty() || cutoff_) {
-        for (int b = 0; b < p_; ++b) {
-            auto& pass = passes.emplace_back(
-                std::make_unique<BeadPass>(band_->frame(b)));
-            pass->set_units(system.name());
-            if (cutoff_) {
-                pass->set_neighbor(
-                    md::NeighborList<>{cutoff_, .3 * sigma_}.set_atom_sort(
-                        0, 0, false));
-                pass->set_evaluator(
-                    PairLJCut{epsilon_, sigma_, cutoff_}.set_energy_shift(
-                        shift_));
-            } else
-                pass->set_evaluator(BondHarmonic{K_, r0_});
-            pass->start(cutoff_ > 0);
-            if (!owner_)
-                pass->evaluate(0);
-        }
-    }
-    std::optional<internal::RpmdContraction> contraction;
-    std::vector<std::unique_ptr<BeadPass>> slow;
-    const bool interacting = !passes.empty() || contracted_;
-    auto refresh_slow = [&](BigInt step) {
-        double energy = 0;
-        for (int a = 0; a < contracted_; ++a) {
-            slow[a]->evaluate(step);
-            energy += contraction->copy(a).meta.get(kEnergy);
-        }
-        contraction->expand(!passes.empty());
-        for (int b = 0; b < p_; ++b) {
-            auto& e = band_->frame(b).meta.get(kEnergy);
-            e = (passes.empty() ? 0 : e) + energy / contracted_;
-        }
-    };
-    if (contracted_) {
-        contraction.emplace(*band_, contracted_);
-        contraction->project();
-        for (int a = 0; a < contracted_; ++a) {
-            auto& pass = slow.emplace_back(
-                std::make_unique<BeadPass>(contraction->copy(a)));
-            pass->set_units(system.name());
-            pass->set_evaluator(BondHarmonic{slow_K_, slow_r0_});
-            pass->start(false);
-        }
-        if (!owner_)
-            refresh_slow(0);
-    }
-    if (steps) {
-        internal::RpmdModes modes(*band_, std::sqrt(omega2),
-                                  !interacting ? dt_ * steps : dt_, trap_,
-                                  scale);
-        if (!interacting)
-            modes.advance(0);
-        else
-            for (BigInt step = 0; step < steps; ++step) {
-                modes.advance(dt_ / 2);
-                if (contracted_) {
-                    for (auto& pass : passes)
-                        pass->evaluate(steps_ + step + 1);
-                    contraction->project();
-                    refresh_slow(steps_ + step + 1);
-                }
-                std::exception_ptr failure;
-#if defined(_OPENMP) && !defined(ATV_HAS_MPI)
-#pragma omp parallel for schedule(static) if (cutoff_                          \
-                                                  && size_t(n) * p_ >= 16384)
-#endif
-                for (int b = 0; b < p_; ++b) {
-                    try {
-                        if (!contracted_)
-                            passes[b]->evaluate(steps_ + step + 1);
-                        auto& f = band_->frame(b);
-                        auto mass = f.span(kAtom_mass);
-                        for (int d = 0; d < 3; ++d) {
-                            auto v = f.span(velocity[d]);
-                            auto g = f.span(force[d]);
-                            for (int i = 0; i < n; ++i)
-                                v[i] += dt_ * g[i] / (2 * scale * mass[i]);
-                        }
-                    } catch (...) {
-#ifdef _OPENMP
-#pragma omp critical(rpmd_error)
-#endif
-                        if (!failure)
-                            failure = std::current_exception();
-                    }
-                }
-                if (failure)
-                    std::rethrow_exception(failure);
-            }
-    }
-    for (auto& pass : passes)
-        pass->teardown_pass();
-    for (auto& pass : slow)
-        pass->teardown_pass();
+    const bool interacting = !fast_.empty() || !slow_.empty();
+    if (interacting) {
+        if (!md_)
+            assemble(system, std::sqrt(omega2), scale);
+        failed_ = true;
+        md_->run(*centroid_, steps);
+        failed_ = false;
+    } else if (steps)
+        internal::RpmdModes(*band_, std::sqrt(omega2), dt_ * steps, trap_,
+                            scale)
+            .advance(0);
     potential_ = spring_ = kinetic_ = 0;
     auto mass = frame.span(kAtom_mass);
     for (int d = 0; d < 3; ++d) {

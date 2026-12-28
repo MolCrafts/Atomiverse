@@ -1,6 +1,6 @@
 /// @file tests/cpu/scf/test_kuhf.cpp
 /// @brief Unit tests of `cpu::scf::KUHF` (cpu/scf/kuhf.h): what the constructor
-///        stores, the capability flags a parent driver reads, the plan the
+///        stores, the plan the
 ///        constructor builds, and the refusal of `forces()`. Driver shape
 ///        only, no SCF solve.
 
@@ -34,24 +34,6 @@ TEST(KUHF, ConstructorStoresKMeshOccupationChargeAndTolerance) {
     EXPECT_EQ(kuhf.n_beta, 1);
     EXPECT_EQ(kuhf.charge, 0);
     EXPECT_DOUBLE_EQ(kuhf.tol, 1e-9);
-}
-
-TEST(KUHF, ProvidesEnergyIsTrue) {
-    cpu::scf::KUHF kuhf{
-        cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-9, 40};
-    EXPECT_TRUE(kuhf.provides_energy());
-}
-
-TEST(KUHF, ProvidesForceIsFalse) {
-    cpu::scf::KUHF kuhf{
-        cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-9, 40};
-    EXPECT_FALSE(kuhf.provides_force());
-}
-
-TEST(KUHF, RequiresFullFrameIsTrue) {
-    cpu::scf::KUHF kuhf{
-        cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-9, 40};
-    EXPECT_TRUE(kuhf.requires_full_frame());
 }
 
 TEST(KUHF, DefaultBudgetIsIterationCap) {

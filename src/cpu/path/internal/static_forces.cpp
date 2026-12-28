@@ -1,0 +1,131 @@
+#include "atomiverse/cpu/path/internal/static_forces.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <utility>
+
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
+#include "atomiverse/cpu/units/frame.h"
+
+namespace ATV::cpu::path::internal {
+
+StaticForces::Session::Session(StaticForces& forces, const Frame& like)
+    : forces_(&forces) {
+    forces.build();
+    // The previous copy is released only now, after its components.
+    forces.frame_.emplace(like);
+    const auto tags = std::as_const(like).span(kAtom_tag);
+    forces.tags_.assign(tags.data(), tags.data() + like.nlocal());
+    forces.setup_pass(*forces.frame_);
+}
+
+StaticForces::Session::~Session() {
+    if (!forces_)
+        return;
+    forces_->backend_->unwind_failed_run();
+    forces_->mutation_lock_ = nullptr;
+}
+
+void StaticForces::Session::close() {
+    forces_->teardown_pass();
+    forces_ = nullptr;
+}
+
+void StaticForces::install_defaults() {
+    Evaluate::install_defaults();
+    // Forces return to the caller row by row.
+    this->for_each_pending_mut([](Component& c) {
+        if (NeighborProvider* list = c.neighbor_provider())
+            list->forbid_row_reordering();
+    });
+}
+
+void StaticForces::validate_components() const { this->require_force(); }
+
+void StaticForces::evaluate(Frame& at, BigInt step) {
+    Frame& work = *frame_;
+    const int n = static_cast<int>(tags_.size());
+    if (at.nlocal() != n)
+        throw std::invalid_argument("Path: atom count changed");
+    for (auto key : kPosition) {
+        const auto x = at.span(key);
+        if (!std::all_of(x.data(), x.data() + n,
+                         [](double v) { return std::isfinite(v); }))
+            throw std::domain_error("Path: nonfinite position");
+        std::copy_n(x.data(), n, work.span(key).data());
+    }
+    std::copy_n(at.span(kAtom_image).data(), 3 * n,
+                work.span(kAtom_image).data());
+
+    step_once(step);
+
+    if (work.nlocal() != n
+        || (!std::equal(tags_.begin(), tags_.end(),
+                        std::as_const(work).span(kAtom_tag).data())
+            && !work.restore_import_order(tags_.data(), n)))
+        throw std::domain_error("Path: evaluator changed atom identities");
+    if (!std::isfinite(work.meta.get(kEnergy)))
+        throw std::domain_error("Path: nonfinite energy");
+    for (auto key : kForce) {
+        const auto f = work.span(key);
+        if (!std::all_of(f.data(), f.data() + n,
+                         [](double v) { return std::isfinite(v); }))
+            throw std::domain_error("Path: nonfinite force");
+        std::copy_n(f.data(), n, at.span(key).data());
+    }
+    at.meta.get(kEnergy) = work.meta.get(kEnergy);
+    at.meta.get(kStress) = work.meta.get(kStress);
+    if (!units::has_frame_units(at))
+        units::annotate(at, units::frame_profile(work));
+}
+
+void StaticForces::measure(const Frame& at, bool first) {
+    const int n = at.nlocal();
+    const auto mobile = cpu::minimizer::internal::mobile_count(at, false);
+    const int* fixed =
+        mobile ? at.span(ATV::minimizer::kAtomFixed).data() : nullptr;
+    double force_max = 0, force_sum = 0, move_max = 0, move_sum = 0;
+    std::array<const StorageReal*, 3> x;
+    std::array<const AccReal*, 3> f;
+    for (int d = 0; d < 3; ++d) {
+        x[d] = at.span(kPosition[d]).data();
+        f[d] = at.span(kForce[d]).data();
+        last_[d].resize(n);
+    }
+    for (int i = 0; i < n; ++i) {
+        if (fixed && fixed[i])
+            continue;
+        double force2 = 0, move2 = 0;
+        for (int d = 0; d < 3; ++d) {
+            const double move = x[d][i] - last_[d][i];
+            force2 += f[d][i] * f[d][i];
+            move2 += move * move;
+        }
+        force_max = std::max(force_max, force2);
+        force_sum += force2;
+        move_max = std::max(move_max, move2);
+        move_sum += move2;
+    }
+    const double axes = std::max(1, 3 * mobile.value_or(n));
+    auto& m = metrics();
+    const double energy = at.meta.get(kEnergy);
+    m.energy_change = first ? std::numeric_limits<double>::max()
+                            : std::abs(energy - m.energy);
+    m.energy = energy;
+    m.max_force = std::sqrt(force_max);
+    m.rms_force = std::sqrt(force_sum / axes);
+    m.has_displacement = !first;
+    m.max_displacement = first ? 0 : std::sqrt(move_max);
+    m.rms_displacement = first ? 0 : std::sqrt(move_sum / axes);
+    for (int d = 0; d < 3; ++d)
+        std::copy_n(x[d], n, last_[d].data());
+}
+
+Verdict StaticForces::judge(BigInt iteration, const Frame& at) {
+    mutable_outer_status().reset();
+    return poll_criteria_(iteration, at, backend_->context());
+}
+
+} // namespace ATV::cpu::path::internal

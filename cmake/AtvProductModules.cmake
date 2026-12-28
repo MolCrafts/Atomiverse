@@ -1,7 +1,7 @@
 # AtvProductModules.cmake — product-module options, auto-enable DAG, HAS macros.
 #
 # Always-on core (no product gate): core/, frame/ (cpu::Frame only), driver/,
-# component/, async/, comm/, task/, toy scf/solve.cpp, direct Ewald,
+# component/, async/, comm/, task/, direct Ewald,
 # classical observers that do not call molpy CXX (virial, profiles, …).
 #
 # Product gates (default ON for monorepo/CI parity):

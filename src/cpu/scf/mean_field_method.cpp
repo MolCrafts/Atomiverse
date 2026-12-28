@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -31,6 +32,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/electronic/aspc_predictor.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/linalg/density.h" // build_density_matrix (CPMD fixed-density step)
 #include "atomiverse/cpu/linalg/eigensolve.h" // CanonicalOrth, build_orthogonalization_matrix
 #include "atomiverse/cpu/observe/mulliken.h"
@@ -105,8 +107,6 @@ void refuse_standalone_cpmd(bool cpmd, const char* entry) {
 
 } // namespace
 
-// ── PositionGuard: unwrap for the integral build, restore on exit ─────────────
-
 template <typename D>
 void MeanFieldMethod<D>::set_threads(int n) {
     if (n < 1)
@@ -115,51 +115,6 @@ void MeanFieldMethod<D>::set_threads(int n) {
     cpu::Driver<ATV::scf::Phase>::set_threads(n);
     if (n > 0)
         omp_set_num_threads(n);
-}
-
-template <typename D>
-MeanFieldMethod<D>::PositionGuard::PositionGuard(Frame& frame, bool active)
-    : frame_(frame), active_(active) {
-    if (!active_)
-        return;
-    const int n = static_cast<int>(frame_.nlocal());
-    const StorageReal* __restrict px = frame_.span(kAtom_x);
-    const StorageReal* __restrict py = frame_.span(kAtom_y);
-    const StorageReal* __restrict pz = frame_.span(kAtom_z);
-    x_.assign(px, px + n);
-    y_.assign(py, py + n);
-    z_.assign(pz, pz + n);
-    if (n <= 1)
-        return;
-    if (frame_.box.length(0) <= 0.0 || frame_.box.length(1) <= 0.0
-        || frame_.box.length(2) <= 0.0)
-        return;
-    StorageReal* __restrict sp_x = frame_.span(kAtom_x);
-    StorageReal* __restrict sp_y = frame_.span(kAtom_y);
-    StorageReal* __restrict sp_z = frame_.span(kAtom_z);
-    const double x0 = sp_x[0], y0 = sp_y[0], z0 = sp_z[0];
-    for (int i = 1; i < n; ++i) {
-        double dx = sp_x[i] - x0, dy = sp_y[i] - y0, dz = sp_z[i] - z0;
-        frame_.box.min_image(dx, dy, dz);
-        sp_x[i] = x0 + dx;
-        sp_y[i] = y0 + dy;
-        sp_z[i] = z0 + dz;
-    }
-}
-
-template <typename D>
-MeanFieldMethod<D>::PositionGuard::~PositionGuard() {
-    if (!active_)
-        return;
-    StorageReal* __restrict px = frame_.span(kAtom_x);
-    StorageReal* __restrict py = frame_.span(kAtom_y);
-    StorageReal* __restrict pz = frame_.span(kAtom_z);
-    const int n = static_cast<int>(x_.size());
-    for (int i = 0; i < n; ++i) {
-        px[i] = x_[static_cast<std::size_t>(i)];
-        py[i] = y_[static_cast<std::size_t>(i)];
-        pz[i] = z_[static_cast<std::size_t>(i)];
-    }
 }
 
 // ── Lifecycle ─────────────────────────────────────────────────────────────────
@@ -491,8 +446,13 @@ int MeanFieldMethod<D>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f,
     // here is what made "electronic structure x molecular mechanics" silently
     // drop whichever source ran first.
     opts.accumulate = true;
+    // The parent loop consumes this energy and gradient without looking at
+    // converged(). Only a budget below the method's own cap asks for a
+    // truncated solve.
     if (budget > 0)
         opts.max_iter = budget;
+    opts.unconverged = budget > 0 && budget < max_iter ? Unconverged::accept
+                                                       : Unconverged::refuse;
     drive_scf_(f, nullptr, opts);
     return iterations_;
 }
@@ -629,60 +589,13 @@ void MeanFieldMethod<D>::drive_scf_(Frame& frame, const SCFInitialGuess* guess,
         copts.max_iter = corrector_steps_;
         copts.tol_override = corrector_tol_;
         copts.apply_aspc = false;
-        // THE ONE path that runs two epilogues per entry. Under `accumulate`
-        // (the in-plan entry) the corrector's contribution is *discarded* when
-        // the fallback re-solves, and discarding an accumulation means undoing
-        // it: leaving it in place would add this method twice to the
-        // driver-owned accumulators (~2x the electronic energy and forces on
-        // every ASPC step whose corrector misses tol). Snapshot the channels
-        // the epilogue writes and restore them before the re-solve, so exactly
-        // one contribution ever lands — and restore rather than subtract, so
-        // the result is bit-identical to the plain full solve. The overwrite
-        // entries need no guard: the second `=` erases the first.
-        const bool guard_accumulators = opts.accumulate && fallback_full_scf_;
-        int natm = 0;
-        double e_before = 0.0;
-        double e_electronic_before = 0.0;
-        std::vector<AccReal> f_before;
-        if (guard_accumulators) {
-            // Park the resolution window: this guard's lookups are bookkeeping
-            // and must not spend the hosting component's per-launch budget
-            // (same pattern as the SCF loop below).
-            const auto saved_window = frame.resolution_window();
-            natm = static_cast<int>(frame.nlocal());
-            e_before = frame.meta.get(kEnergy);
-            e_electronic_before = frame.meta.get(kEnergyElectronic);
-            if (opts.forces) {
-                const AccReal* __restrict fx = frame.span(kAtom_fx);
-                const AccReal* __restrict fy = frame.span(kAtom_fy);
-                const AccReal* __restrict fz = frame.span(kAtom_fz);
-                f_before.resize(static_cast<std::size_t>(3 * natm));
-                for (int A = 0; A < natm; ++A) {
-                    f_before[static_cast<std::size_t>(3 * A) + 0] = fx[A];
-                    f_before[static_cast<std::size_t>(3 * A) + 1] = fy[A];
-                    f_before[static_cast<std::size_t>(3 * A) + 2] = fz[A];
-                }
-            }
-            frame.restore_resolution_window(saved_window);
-        }
+        // A missed corrector that will be solved again writes nothing: only
+        // the full solve below contributes to the driver-owned accumulators.
+        // Without the fallback the fixed corrector steps are the result.
+        copts.unconverged =
+            fallback_full_scf_ ? Unconverged::retry : Unconverged::accept;
         drive_scf_core_(frame, effective_guess, copts);
         if (!this->converged() && fallback_full_scf_) {
-            if (guard_accumulators) {
-                const auto saved_window = frame.resolution_window();
-                frame.meta.get(kEnergy) = e_before;
-                frame.meta.get(kEnergyElectronic) = e_electronic_before;
-                if (opts.forces) {
-                    AccReal* __restrict fx = frame.span(kAtom_fx);
-                    AccReal* __restrict fy = frame.span(kAtom_fy);
-                    AccReal* __restrict fz = frame.span(kAtom_fz);
-                    for (int A = 0; A < natm; ++A) {
-                        fx[A] = f_before[static_cast<std::size_t>(3 * A) + 0];
-                        fy[A] = f_before[static_cast<std::size_t>(3 * A) + 1];
-                        fz[A] = f_before[static_cast<std::size_t>(3 * A) + 2];
-                    }
-                }
-                frame.restore_resolution_window(saved_window);
-            }
             DriveOpts full = opts;
             full.apply_aspc = false;
             drive_scf_core_(frame, effective_guess, full);
@@ -752,7 +665,7 @@ void MeanFieldMethod<D>::drive_scf_(Frame& frame, const SCFInitialGuess* guess,
 }
 
 // @brief Rebuild private integral fields at the current geometry and resolve
-// occupation — see the header for why PositionGuard and ghost/x2c guards stay
+// occupation — see the header for why OpenPositions and ghost/x2c guards stay
 // with the caller. Fill still uses a transitional temporary storage type.
 template <typename D>
 void MeanFieldMethod<D>::materialize_eri_() {
@@ -866,7 +779,9 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     if (requested_threads_ > 0)
         omp_set_num_threads(requested_threads_);
     // ── Prologue: per-run assembly ────────────────────────────────────────────
-    PositionGuard guard(frame, opts.unwrap);
+    std::optional<cpu::internal::OpenPositions> open;
+    if (opts.unwrap)
+        open.emplace(frame, cpu::internal::OpenPositions::From::first_atom);
 
     restricted_ = (spin_ == SpinType::Restricted);
     is_hf_ = (method_ == MeanFieldType::HF);
@@ -1446,6 +1361,25 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     frame.restore_resolution_window(saved_window);
 
     const bool did_converge = this->converged();
+    iterations_ = executed; // loop state lives on the Driver (converged()).
+    if (!did_converge && opts.unconverged == Unconverged::retry)
+        return;
+    if (!did_converge && opts.unconverged == Unconverged::refuse) {
+        // An auxiliary density cannot be continued across the missing step.
+        if (opts.nested && xl_alpha_) {
+            xl_alpha_->reset();
+            if (xl_beta_)
+                xl_beta_->reset();
+        }
+        throw std::runtime_error(
+            static_cast<const D*>(this)->name()
+            + ": the SCF did not converge "
+              "in "
+            + std::to_string(executed) + " iterations (" + this->stop_reason()
+            + "), so its energy and gradient are not usable by a parent loop "
+              "or as forces. Raise max_iter, loosen tol, or change the initial "
+              "guess, the level shift or the DIIS settings.");
+    }
 
     // ── Epilogue: physical orbitals, wavefunction publish, energy / forces ──
     // DensityStage advances P after the last physical build. Reuse the
@@ -1506,8 +1440,6 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
                                         density_stage_->beta_);
         }
     }
-
-    iterations_ = executed; // loop state lives on the Driver (converged()).
 
     // Publish the wavefunction: assign into the stable shared slot (the
     // handle-before-run contract). Preserve the density stage's MO indices.
@@ -1839,7 +1771,8 @@ void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons) {
     // density" (the loop body would never run, so no Fock would be built).
     // Drive `internal::HamiltonianBuilder` directly — the precedent is the
     // de-shift epilogue in drive_scf_core_.
-    PositionGuard guard(frame, /*active=*/true);
+    const cpu::internal::OpenPositions open(
+        frame, cpu::internal::OpenPositions::From::first_atom);
 
     // Preparing forces must not change the electronic trajectory, even when
     // geometry transport changes C or the tangent velocity. Work on copies
@@ -2019,6 +1952,7 @@ GradientResult MeanFieldMethod<D>::forces(Frame& frame,
     opts.unwrap = false;
     opts.write_energy = false;
     opts.forces = true;
+    opts.unconverged = Unconverged::refuse;
     drive_scf_(frame, guess, opts);
     return last_grad_;
 }

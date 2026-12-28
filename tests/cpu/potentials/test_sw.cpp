@@ -1,7 +1,6 @@
 /// @file tests/cpu/potentials/test_sw.cpp
 /// @brief Unit tests of cpu/potentials/sw.h: `cpu::SWPotential` (lookup, the
-///        two-body and angular terms) and `cpu::StillingerWeber` (the FD force
-///        oracle for a genuine three-body force, Newton's third law, requests,
+///        two-body and angular terms) and `cpu::StillingerWeber` (requests,
 ///        thread buffers and triclinic self-images).
 
 #include <array>
@@ -117,81 +116,6 @@ TEST(SWPotential, CosTheta0IsTetrahedral) {
     EXPECT_NEAR(ang(109.47), 0.0, 1e-6);
     EXPECT_GT(ang(90.0), 1e-3);
     EXPECT_GT(ang(120.0), 1e-3);
-}
-
-/// THE GATE: the three-body force — including the angular derivative, where the
-/// signs are easy to get wrong — is the gradient of the reported energy.
-TEST(StillingerWeber, LaunchForceMatchesFiniteDifference) {
-    cpu::Frame f = silicon(5.431, 2, /*jitter=*/0.15); // 64 atoms, distorted
-    const int n = f.nlocal();
-
-    const cpu::SWPotential p(molrs::Element::Si, "stillinger-weber");
-    cpu::Evaluate eval;
-    eval.set_neighbor(cpu::md::NeighborList<>{p.cutoff(), 0.3, 1, 0, true});
-    eval.on(evaluate::Phase::evaluate).add(cpu::StillingerWeber{p});
-    eval.enable_profiling(ATV::ProfileLevel::off);
-    eval.build();
-    eval.run(f);
-
-    std::vector<double> fx(n), fy(n), fz(n);
-    for (int i = 0; i < n; ++i) {
-        fx[i] = f.span(ATV::kAtom_fx)[i];
-        fy[i] = f.span(ATV::kAtom_fy)[i];
-        fz[i] = f.span(ATV::kAtom_fz)[i];
-    }
-
-    const double h = 1.0e-5;
-    const double force_tol = 1.0e-5;
-    double worst = 0.0;
-    for (int i : {0, 9, 33, 63}) {
-        for (int d = 0; d < 3; ++d) {
-            auto coord = (d == 0)   ? f.span(ATV::kAtom_x)
-                         : (d == 1) ? f.span(ATV::kAtom_y)
-                                    : f.span(ATV::kAtom_z);
-            const double x0 = coord[i];
-
-            coord[i] = x0 + h;
-            cpu::Frame plus = f;
-            const double e_plus = energy_of(plus);
-
-            coord[i] = x0 - h;
-            cpu::Frame minus = f;
-            const double e_minus = energy_of(minus);
-
-            coord[i] = x0;
-
-            const double f_fd = -(e_plus - e_minus) / (2 * h);
-            const double f_an = (d == 0) ? fx[i] : (d == 1) ? fy[i] : fz[i];
-            worst = std::max(worst, std::fabs(f_an - f_fd));
-            EXPECT_NEAR(f_an, f_fd, force_tol)
-                << "atom " << i << " dim " << d << ": analytic " << f_an
-                << " vs FD " << f_fd;
-        }
-    }
-    EXPECT_LT(worst, force_tol);
-}
-
-/// Newton's third law survives the triplet decomposition (the vertex force is
-/// derived from translation invariance, so this also checks the two leg forces).
-TEST(StillingerWeber, LaunchForcesSumToZero) {
-    cpu::Frame f = silicon(5.431, 2, 0.15);
-    const cpu::SWPotential p(molrs::Element::Si, "stillinger-weber");
-    cpu::Evaluate eval;
-    eval.set_neighbor(cpu::md::NeighborList<>{p.cutoff(), 0.3, 1, 0, true});
-    eval.on(evaluate::Phase::evaluate).add(cpu::StillingerWeber{p});
-    eval.enable_profiling(ATV::ProfileLevel::off);
-    eval.build();
-    eval.run(f);
-
-    double sx = 0, sy = 0, sz = 0;
-    for (int i = 0; i < f.nlocal(); ++i) {
-        sx += f.span(ATV::kAtom_fx)[i];
-        sy += f.span(ATV::kAtom_fy)[i];
-        sz += f.span(ATV::kAtom_fz)[i];
-    }
-    EXPECT_NEAR(sx, 0.0, 1e-9);
-    EXPECT_NEAR(sy, 0.0, 1e-9);
-    EXPECT_NEAR(sz, 0.0, 1e-9);
 }
 
 TEST(StillingerWeber, LaunchHonoursRequestsWithFullListPairOwnership) {

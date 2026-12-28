@@ -204,8 +204,8 @@ const cpu::scf::CCSDResult ccsd =
 | ---- | ---- |
 | `post_hf.h` | `CCSD<Method>` |
 | `ccsd.h` | Public `CCSDResult` |
-| `ccsd_pack.h` | Private `ccsd_energy` |
-| `src/cpu/scf/ccsd.cpp` | spatial and spin-orbital residual / energy |
+| `internal/ccsd_spatial.h` | Spatial residual / energy, one step |
+| `internal/ccsd_pack.h` | Private spin-orbital form for EOM-EE |
 
 ### Validation (vs PySCF)
 
@@ -265,7 +265,7 @@ Cartesian displacements in Bohr:
 \frac{E(R_{A,d}+h) - E(R_{A,d}-h)}{2h},\qquad h = 10^{-4}\,\mathrm{Bohr}.
 \]
 
-Each displaced geometry re-runs the same RHF→`ccsd_energy` path.
+Each displaced geometry re-runs the same RHF→`CCSD::run` path.
 `CCSD::forces` negates the energy derivatives into **forces** and converts to
 eV/Å for Frame/`GradientResult`; the section converts back to Ha/Bohr for
 comparison with the PySCF analytic pin.
@@ -451,8 +451,8 @@ const cpu::scf::CCSDTResult ct =
 ```
 
 `CCSDTResult` fields (`ccsd.h`): `e_corr`, `e_tot`, `e_corr_ccsd`, `e_t`
-[Hartree], `iterations`, `converged`. Pack-level `ccsd_t_energy` is private
-engine code (`ccsd_pack.h`; kernel in `src/cpu/scf/ccsd.cpp`).
+[Hartree], `iterations`, `converged`. The triples kernel is
+`CcsdSpatialCycle::triples` (`internal/ccsd_spatial.h`).
 
 ### Validation (vs PySCF)
 
@@ -564,8 +564,8 @@ with the CCSD energy expression once the amplitudes are known.
 `cc2`), PySCF 2.14.0 `pyscf/cc/rccsd.py` `update_amps` when `cc.cc2`, and
 `rccsd.energy`. The loop order is `pyscf/cc/ccsd.py` `kernel`
 (`update_amps`, `run_diis`, `energy`); `RCCSD.kernel` calls
-`CCSDBase.ccsd`. EOM-CC2 still reads spin-orbital amplitudes from
-`ccsd_solve(..., cc2=true)`.
+`CCSDBase.ccsd`. EOM-CC2 reads the converged amplitudes of the
+same loop.
 
 **Scope.** Energy only — no \(\Lambda\), no densities, no analytic gradient.
 On H₂/STO-3G CC2 \(E_{\mathrm{corr}}\) equals RMP2; full CCSD / FCI

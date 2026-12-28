@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_solver.h"
 #include "atomiverse/cpu/semiempirical/stages/nddo_stages.h"
 #include "result_units.h"
@@ -23,44 +24,6 @@ namespace cpu {
 namespace semiempirical {
 
 namespace {
-
-/// @brief Wrapped positions saved around a molecular unwrap.
-struct WrappedPositions {
-    std::vector<StorageReal> x, y, z;
-};
-
-/// @brief Anchor-on-atom-0 minimum-image unwrap for an isolated molecule.
-///
-/// NDDO is molecular (no lattice sums): MD wrapping can place bonded partners
-/// on opposite faces of the box, which the SCF would see as dissociated.
-/// Coordinates are rewritten in place so other components' spans stay valid.
-WrappedPositions unwrap_molecule(cpu::Frame& frame) {
-    const int n = static_cast<int>(frame.nlocal());
-    StorageReal* __restrict x = frame.span(kAtom_x);
-    StorageReal* __restrict y = frame.span(kAtom_y);
-    StorageReal* __restrict z = frame.span(kAtom_z);
-    WrappedPositions saved{std::vector<StorageReal>(x, x + n),
-                           std::vector<StorageReal>(y, y + n),
-                           std::vector<StorageReal>(z, z + n)};
-    if (n <= 1
-        || !(frame.box.length(0) > 0.0 && frame.box.length(1) > 0.0
-             && frame.box.length(2) > 0.0))
-        return saved;
-    const double x0 = x[0], y0 = y[0], z0 = z[0];
-    for (int i = 1; i < n; ++i) {
-        double dx = x[i] - x0, dy = y[i] - y0, dz = z[i] - z0;
-        const double ox = dx, oy = dy, oz = dz;
-        frame.box.min_image(dx, dy, dz);
-        // Preserve the input exactly when no periodic image changed.
-        if (dx != ox)
-            x[i] = static_cast<StorageReal>(x0 + dx);
-        if (dy != oy)
-            y[i] = static_cast<StorageReal>(y0 + dy);
-        if (dz != oz)
-            z[i] = static_cast<StorageReal>(z0 + dz);
-    }
-    return saved;
-}
 
 /// @brief What a caller needs to judge a failed SCF: method, iterations,
 ///        final residuals and the thresholds they were judged against.
@@ -80,17 +43,6 @@ std::string nonconvergence_message(const NDDOSolver& solver, int iterations,
                   energy_residual, config.energy_tol,
                   solver.commutator_residual());
     return buffer;
-}
-
-void restore_positions(cpu::Frame& frame, const WrappedPositions& saved) {
-    StorageReal* __restrict x = frame.span(kAtom_x);
-    StorageReal* __restrict y = frame.span(kAtom_y);
-    StorageReal* __restrict z = frame.span(kAtom_z);
-    for (std::size_t i = 0; i < saved.x.size(); ++i) {
-        x[i] = saved.x[i];
-        y[i] = saved.y[i];
-        z[i] = saved.z[i];
-    }
 }
 
 } // namespace
@@ -189,28 +141,22 @@ void NddoMethod::publish_in_context_(const cpu::LaunchContext& ctx,
     if (host_runtime_ && host_runtime_ != host)
         throw std::logic_error("NddoMethod: already nested on another Runtime");
     auto& frame = ctx.frame;
-    const WrappedPositions saved = unwrap_molecule(frame);
+    // NDDO has no lattice sums.
+    const cpu::internal::OpenPositions open(
+        frame, cpu::internal::OpenPositions::From::first_atom);
     struct Restore {
         NddoMethod& self;
-        cpu::Frame& frame;
-        const WrappedPositions& positions;
         cpu::Runtime* host;
         bool nested;
         bool accept_history;
         int budget;
         ~Restore() {
-            restore_positions(frame, positions);
             self.host_runtime_ = host;
             self.nested_active_ = nested;
             self.accept_history_ = accept_history;
             self.workspace_->budget = budget;
         }
-    } restore{*this,
-              frame,
-              saved,
-              host_runtime_,
-              nested_active_,
-              accept_history_,
+    } restore{*this, host_runtime_, nested_active_, accept_history_,
               workspace_->budget};
     workspace_->budget = budget;
     host_runtime_ = host;

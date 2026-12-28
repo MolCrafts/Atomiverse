@@ -66,28 +66,13 @@ bool uses_kpath(const GpwDft& cfg) {
            || cfg.smearing != ATV::electronic::Smearing::none;
 }
 
-/// Volume ratios for TS/MBD force fold. Empty ⇒ free-atom (v=1). When
-/// `cfg.hirshfeld`, ratios come from the SCF payload if present, else from the
-/// density already assembled for Hellmann–Feynman (same ρ as energy fold).
-/// Density-chain ∂v/∂R is out of scope — forces hold v fixed at this geometry.
-std::vector<double>
-ts_mbd_vol_ratio(const GpwDft& cfg, const UniformGrid& grid,
-                 const std::vector<double>& rho, const std::vector<int>& Z,
-                 const std::vector<std::array<double, 3>>& pos, bool periodic,
-                 const std::vector<double>* scf_ratios) {
-    if (!cfg.hirshfeld || !(cfg.ts || cfg.mbd))
-        return {};
-    if (scf_ratios != nullptr && !scf_ratios->empty()) {
-        if (scf_ratios->size() != Z.size())
-            throw std::runtime_error(
-                "GPW forces: volume_ratios size mismatch vs atoms");
-        return *scf_ratios;
-    }
-    if (rho.empty())
-        throw std::runtime_error(
-            "GPW forces: hirshfeld requires density or SCF volume_ratios");
-    return hirshfeld_volume_ratios(grid, rho, Z, pos, cfg.cell_bohr().data(),
-                                   periodic);
+/// The ratios move with the atoms and the density, and that response is not
+/// implemented: a force that leaves it out is not the slope of the energy.
+void require_fixed_volumes(const GpwDft& cfg) {
+    if (cfg.hirshfeld && (cfg.ts || cfg.mbd))
+        throw std::invalid_argument(
+            "GPW: Hirshfeld-scaled TS and MBD give an energy only. Turn "
+            "hirshfeld off for forces");
 }
 
 // Solver-side (Z, ℓ, U_ha) tables + per-AO shell tags for cfg.plus_u.
@@ -252,7 +237,6 @@ std::vector<std::array<double, 3>>
 assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
                     const RealMatrix& P, const RealMatrix& W,
                     const RealMatrix* P_beta,
-                    const std::vector<double>* scf_vol_ratios,
                     const GpwWorkspace* scf_potentials) {
     const auto& atoms = geometry.atoms;
     require_gpw_xc(cfg.xc);
@@ -674,6 +658,7 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
     const int n_disp = (cfg.d3 ? 1 : 0) + (cfg.d3bj ? 1 : 0) + (cfg.d4 ? 1 : 0)
                        + (cfg.ts ? 1 : 0) + (cfg.xdm ? 1 : 0)
                        + (cfg.mbd ? 1 : 0);
+    require_fixed_volumes(cfg);
     if (n_disp > 1)
         throw std::runtime_error("GPW forces: d3, d3bj, d4, ts, xdm, and mbd "
                                  "are mutually exclusive");
@@ -688,11 +673,6 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
                 atoms[static_cast<std::size_t>(i)].pos[1],
                 atoms[static_cast<std::size_t>(i)].pos[2]};
         }
-        constexpr double kAng2Bohr = 1.0 / 0.52917720859;
-        // Hirshfeld-scaled TS/MBD: fixed volume ratios from SCF density (or
-        // recompute from rho if scf_vol_ratio_ not threaded — assemble uses rho).
-        const std::vector<double> vol_ratio =
-            ts_mbd_vol_ratio(cfg, grid, rho, Z, pos, periodic, scf_vol_ratios);
         if (cfg.mbd) {
             // Same isolated / periodic switch as fold_dispersion (mbd_k_mesh).
             const bool mbd_per = cfg.mbd_k_mesh[0] > 0 || cfg.mbd_k_mesh[1] > 0
@@ -702,21 +682,21 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
                     "GPW forces MBD: mbd_k_mesh requires a periodic cell");
             const MbdResult mbd =
                 mbd_rsscs_pbe(Z, pos, geometry.cell.data(), mbd_per, 0.83, 6.0,
-                              vol_ratio, mbd_per ? cfg.mbd_k_mesh : nullptr);
+                              {}, mbd_per ? cfg.mbd_k_mesh : nullptr);
             for (int i = 0; i < na; ++i)
                 for (int k = 0; k < 3; ++k)
                     forces[i][k] += mbd.forces[static_cast<std::size_t>(i)][k];
         } else if (cfg.xdm) {
-            constexpr double kRcutXdm = 50.0 * kAng2Bohr;
+            constexpr double kRcutXdm = 50.0 * kDispersionAngstromInBohr;
             const XdmResult xdm =
                 xdm_pbe(Z, pos, geometry.cell.data(), periodic, kRcutXdm);
             for (int i = 0; i < na; ++i)
                 for (int k = 0; k < 3; ++k)
                     forces[i][k] += xdm.forces[static_cast<std::size_t>(i)][k];
         } else if (cfg.ts) {
-            constexpr double kRcutTs = 50.0 * kAng2Bohr;
+            constexpr double kRcutTs = 50.0 * kDispersionAngstromInBohr;
             const TsResult ts = ts_pbe(Z, pos, geometry.cell.data(), periodic,
-                                       kRcutTs, 0.94, 20.0, vol_ratio);
+                                       kRcutTs, 0.94, 20.0);
             for (int i = 0; i < na; ++i)
                 for (int k = 0; k < 3; ++k)
                     forces[i][k] += ts.forces[static_cast<std::size_t>(i)][k];
@@ -1407,6 +1387,7 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
         const int n_disp = (cfg.d3 ? 1 : 0) + (cfg.d3bj ? 1 : 0)
                            + (cfg.d4 ? 1 : 0) + (cfg.ts ? 1 : 0)
                            + (cfg.xdm ? 1 : 0) + (cfg.mbd ? 1 : 0);
+        require_fixed_volumes(cfg);
         if (n_disp > 1)
             throw std::runtime_error(
                 "GPW k-forces: d3, d3bj, d4, ts, xdm, and mbd are mutually "
@@ -1423,10 +1404,6 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
                     atoms[static_cast<std::size_t>(i)].pos[1],
                     atoms[static_cast<std::size_t>(i)].pos[2]};
             }
-            constexpr double kAng2Bohr = 1.0 / 0.52917720859;
-            // Prefer SCF volume_ratios (energy fold); fall back to k-summed rho.
-            const std::vector<double> vol_ratio = ts_mbd_vol_ratio(
-                cfg, grid, rho, Z, pos, periodic, &scf.volume_ratios);
             if (cfg.mbd) {
                 // Same isolated / periodic switch as Γ + fold_dispersion.
                 const bool mbd_per = cfg.mbd_k_mesh[0] > 0
@@ -1435,15 +1412,15 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
                 if (mbd_per && cfg.nonperiodic)
                     throw std::runtime_error("GPW k-forces MBD: mbd_k_mesh "
                                              "requires a periodic cell");
-                const MbdResult mbd = mbd_rsscs_pbe(
-                    Z, pos, geometry.cell.data(), mbd_per, 0.83, 6.0, vol_ratio,
-                    mbd_per ? cfg.mbd_k_mesh : nullptr);
+                const MbdResult mbd =
+                    mbd_rsscs_pbe(Z, pos, geometry.cell.data(), mbd_per, 0.83,
+                                  6.0, {}, mbd_per ? cfg.mbd_k_mesh : nullptr);
                 for (int i = 0; i < na; ++i)
                     for (int k = 0; k < 3; ++k)
                         forces[i][k] +=
                             mbd.forces[static_cast<std::size_t>(i)][k];
             } else if (cfg.xdm) {
-                constexpr double kRcutXdm = 50.0 * kAng2Bohr;
+                constexpr double kRcutXdm = 50.0 * kDispersionAngstromInBohr;
                 const XdmResult xdm =
                     xdm_pbe(Z, pos, geometry.cell.data(), periodic, kRcutXdm);
                 for (int i = 0; i < na; ++i)
@@ -1451,10 +1428,9 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
                         forces[i][k] +=
                             xdm.forces[static_cast<std::size_t>(i)][k];
             } else if (cfg.ts) {
-                constexpr double kRcutTs = 50.0 * kAng2Bohr;
-                const TsResult ts =
-                    ts_pbe(Z, pos, geometry.cell.data(), periodic, kRcutTs,
-                           0.94, 20.0, vol_ratio);
+                constexpr double kRcutTs = 50.0 * kDispersionAngstromInBohr;
+                const TsResult ts = ts_pbe(Z, pos, geometry.cell.data(),
+                                           periodic, kRcutTs, 0.94, 20.0);
                 for (int i = 0; i < na; ++i)
                     for (int k = 0; k < 3; ++k)
                         forces[i][k] +=
@@ -1553,33 +1529,14 @@ gpw_forces_from_scf(const GpwGeometry& geometry, const GpwDft& cfg,
                                        1.0);
         }
         return assemble_gpw_forces(geometry, cfg, scf.P, W, &scf.P_beta,
-                                   &scf.volume_ratios, &workspace);
+                                   &workspace);
     }
 
     // Closed-shell RKS: W_μν = Σ_i 2 ε_i C_μi C_νi (occupied).
     const int n_occ =
         cfg.n_occ > 0 ? cfg.n_occ : static_cast<int>(scf.eps.size());
     RealMatrix W = energy_weighted_gamma(scf.C, scf.eps, n_occ, 2.0);
-    return assemble_gpw_forces(geometry, cfg, scf.P, W, nullptr,
-                               &scf.volume_ratios, &workspace);
-}
-
-std::vector<std::array<double, 3>>
-gpw_forces_analytic(const std::vector<GpwAtom>& atoms, const GpwDft& cfg,
-                    const linalg::RealMatrix* guess_C) {
-    GpwDft solver = GpwDftAccess::clone(cfg);
-    GpwDftAccess::build(solver, atoms);
-    // UKS has no guess_C warm-start on the energy path; keep the cold solve.
-    const auto& scf =
-        GpwDftAccess::run(solver, atoms, cfg.is_uks() ? nullptr : guess_C);
-    if (!scf.converged)
-        throw std::runtime_error("gpw_forces_analytic: SCF did not converge");
-
-    if (uses_kpath(cfg) && guess_C != nullptr)
-        throw std::invalid_argument("gpw_forces_analytic: k-path does not "
-                                    "accept guess_C (no-fallback)");
-    return gpw_forces_from_scf(GpwDftAccess::geometry(solver), cfg, scf,
-                               GpwDftAccess::workspace(solver));
+    return assemble_gpw_forces(geometry, cfg, scf.P, W, nullptr, &workspace);
 }
 
 std::vector<std::array<double, 3>> gpw_forces_at_density(
@@ -1613,10 +1570,8 @@ std::vector<std::array<double, 3>> gpw_forces_at_density(
     if (matching_density && &P != &matching_density->P)
         throw std::invalid_argument(
             "fixed-density force payload does not own P");
-    return assemble_gpw_forces(
-        geometry, cfg, P, W, nullptr,
-        matching_density ? &matching_density->volume_ratios : nullptr,
-        matching_density ? workspace : nullptr);
+    return assemble_gpw_forces(geometry, cfg, P, W, nullptr,
+                               matching_density ? workspace : nullptr);
 }
 
 namespace {
@@ -1676,10 +1631,8 @@ std::vector<std::array<double, 3>> gpw_forces_at_density(
         && (&P_a != &matching_density->P || &P_b != &matching_density->P_beta))
         throw std::invalid_argument(
             "fixed-density UKS payload does not own both densities");
-    return assemble_gpw_forces(
-        geometry, cfg, P_a, W, &P_b,
-        matching_density ? &matching_density->volume_ratios : nullptr,
-        matching_density ? workspace : nullptr);
+    return assemble_gpw_forces(geometry, cfg, P_a, W, &P_b,
+                               matching_density ? workspace : nullptr);
 }
 
 } // namespace internal

@@ -4,6 +4,7 @@
 #include "atomiverse/core/dispersion/internal/d3_zero.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include <stdexcept>
 
@@ -95,6 +96,8 @@ void D3BJ::invalidate_inputs(InputChange, const BuildContext& ctx) {
     build(ctx);
 }
 void D3BJ::launch(const LaunchContext& ctx) {
+    const cpu::internal::OpenPositions open(
+        ctx.frame, cpu::internal::OpenPositions::From::images);
     evaluate_(ctx.frame, impl_->mounted.to_bohr);
     publish_(ctx.frame,
              ctx.forces_requested && ctx.runtime.exec.forces_requested, true);

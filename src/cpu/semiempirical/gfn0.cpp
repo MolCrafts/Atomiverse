@@ -17,6 +17,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
@@ -722,6 +723,8 @@ void GFN0::launch(const LaunchContext& ctx) {
         accept_results_(ctx.frame);
         return;
     }
+    const cpu::internal::OpenPositions open(
+        ctx.frame, cpu::internal::OpenPositions::From::images);
 
     clear_results_();
     auto& f = ctx.frame;

@@ -18,6 +18,7 @@
 #include "atomiverse/cpu/gpw/internal/mp2_kernels.h"
 #include "atomiverse/cpu/gpw/internal/xc_grid.h"
 #include "atomiverse/cpu/gpw/internal/xc_grid_gga.h"
+#include "atomiverse/cpu/scf/internal/quasiparticle_root.h"
 
 namespace ATV {
 namespace cpu {
@@ -26,10 +27,7 @@ namespace gpw {
 using internal::GpwAtom;
 namespace {
 
-constexpr double kEta = 1e-8;    ///< Spectral broadening [Hartree].
-constexpr double kQpeTol = 1e-8; ///< Newton residual on ω [Hartree].
-constexpr int kQpeMaxIter = 100;
-
+constexpr double kEta = 1e-8; ///< Spectral broadening [Hartree].
 /// Diagonal Re Σ_c,p(ω) [Hartree]. tdm row-major [s, m, p] with
 /// strides (n_mo * n_mo, n_mo, 1).
 double sigma_c_diag(double omega, int p, int n_occ, int n_mo,
@@ -57,32 +55,6 @@ double sigma_c_diag(double omega, int p, int n_occ, int n_mo,
         }
     }
     return re;
-}
-
-bool solve_qp(double eps_p, double vx_m_vxc, int p, int n_occ, int n_mo,
-              const std::vector<double>& eps, const std::vector<double>& Om,
-              const std::vector<double>& tdm, double& omega_out) {
-    double w = eps_p;
-    constexpr double kH = 1e-6;
-    for (int it = 0; it < kQpeMaxIter; ++it) {
-        const double sig = sigma_c_diag(w, p, n_occ, n_mo, eps, Om, tdm);
-        const double f = w - eps_p - (sig + vx_m_vxc);
-        if (std::abs(f) < kQpeTol) {
-            omega_out = w;
-            return true;
-        }
-        const double sig_p = sigma_c_diag(w + kH, p, n_occ, n_mo, eps, Om, tdm);
-        const double dsig = (sig_p - sig) / kH;
-        const double df = 1.0 - dsig;
-        if (!(std::abs(df) > 1e-14))
-            return false;
-        w -= f / df;
-    }
-    omega_out = w;
-    return std::abs(
-               w - eps_p
-               - (sigma_c_diag(w, p, n_occ, n_mo, eps, Om, tdm) + vx_m_vxc))
-           < 10.0 * kQpeTol;
 }
 
 XcOnGrid eval_xc_grid(xc::XCType xc, const UniformGrid& grid,
@@ -675,9 +647,13 @@ const G0W0Result& GpwDft::g0w0() {
             const double vx_m_vxc = sigma_x_a[static_cast<std::size_t>(p)]
                                     - vxc_diag_a[static_cast<std::size_t>(p)];
             double qp = eps_a[static_cast<std::size_t>(p)];
-            const bool ok =
-                solve_qp(eps_a[static_cast<std::size_t>(p)], vx_m_vxc, p, n_oa,
-                         n_mo_a, eps_a, rpa.omega, tdm_a, qp);
+            const bool ok = scf::internal::solve_quasiparticle(
+                eps_a[static_cast<std::size_t>(p)], vx_m_vxc,
+                [&](double w) {
+                    return sigma_c_diag(w, p, n_oa, n_mo_a, eps_a, rpa.omega,
+                                        tdm_a);
+                },
+                qp);
             if (!ok)
                 g0w0_result_.converged = false;
             g0w0_result_.qp_energy_ha[static_cast<std::size_t>(p)] = qp;
@@ -1052,8 +1028,12 @@ const G0W0Result& GpwDft::g0w0() {
         const double vx_m_vxc = sigma_x[static_cast<std::size_t>(p)]
                                 - vxc_diag[static_cast<std::size_t>(p)];
         double qp = eps[static_cast<std::size_t>(p)];
-        const bool ok = solve_qp(eps[static_cast<std::size_t>(p)], vx_m_vxc, p,
-                                 n_occ, n_mo, eps, rpa.omega, tdm, qp);
+        const bool ok = scf::internal::solve_quasiparticle(
+            eps[static_cast<std::size_t>(p)], vx_m_vxc,
+            [&](double w) {
+                return sigma_c_diag(w, p, n_occ, n_mo, eps, rpa.omega, tdm);
+            },
+            qp);
         if (!ok)
             g0w0_result_.converged = false;
         g0w0_result_.qp_energy_ha[static_cast<std::size_t>(p)] = qp;

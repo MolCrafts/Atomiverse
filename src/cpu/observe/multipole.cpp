@@ -53,7 +53,7 @@ void MultipoleObserver::launch(const LaunchContext& ctx) {
     const auto y = frame.span(kAtom_y);
     const auto z = frame.span(kAtom_z);
     const auto type = frame.span(kAtom_atomic_number);
-    // MeanFieldMethod::PositionGuard restores the input positions before
+    // OpenPositions restores the input positions before
     // finalize. Use the same images as the retained electronic basis.
     const bool unwrap = frame.box.length(0) > 0 && frame.box.length(1) > 0
                         && frame.box.length(2) > 0;

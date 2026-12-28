@@ -2,11 +2,6 @@
 /// @brief Unit tests of cpu/gpw/internal/ts_dispersion.h: the
 ///        Tkatchenko–Scheffler energy+force `ts_pbe` at fixed
 ///        (Hirshfeld-scaled) volumes.
-///
-/// Density-chain ∂v/∂R is out of scope: forces hold \(v_A\) fixed. Geometry-
-/// only FD duals stay unit-test class. Product-path Hirshfeld fold through
-/// `GpwDft::run` lives in `reg_gpw-hirshfeld-forces` /
-/// `reg_gpw-hirshfeld-kpoint-forces` (e2e-in-tests wave-2).
 
 #include <algorithm>
 #include <array>

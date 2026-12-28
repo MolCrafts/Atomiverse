@@ -1103,6 +1103,58 @@ TEST(KsMultiGridChainDevice, RunMatchesFineOnlyChainForSingleLevel) {
     EXPECT_NEAR(a, acc[0], 1e-9 * std::max(1.0, std::abs(acc[0])) + 1e-12);
 }
 
+TEST(KsMultiGridChainDevice, CollocateReturnsFineDensityAndKeepsPotentials) {
+    const UniformGrid fine = cubic_grid(16, 8.0);
+    const UniformGrid coarse = cubic_grid(8, 8.0);
+    const double c0[3] = {4.0, 4.0, 4.0}, c1[3] = {3.5, 4.2, 4.5};
+    const std::vector<DeviceProduct> products0 = {make_ss(4.0, c0, 1.1)};
+    const std::vector<DeviceProduct> products1 = {make_ss(0.8, c1, 0.7)};
+    auto rho = host_collocate(fine, products0);
+    const auto up =
+        prolong_fft(coarse, fine, host_collocate(coarse, products1), true);
+    for (std::size_t i = 0; i < rho.size(); ++i)
+        rho[i] += up[i];
+    const auto cpu = ks_grid_build_rks(
+        fine, rho, std::vector<double>(rho.size(), 0.0), std::vector<double>{},
+        XCType::PADE, false, false, false, false);
+    const auto coarse_potential = restrict_fft(fine, coarse, cpu.veff, true);
+
+    MultigridDesc mg;
+    mg.levels = {to_open_desc(fine), to_open_desc(coarse)};
+    KsMultiGridChainDevice chain(mg);
+    auto* d_products =
+        static_cast<DeviceProduct*>(dmalloc(2 * sizeof(DeviceProduct)));
+    const DeviceProduct both[2] = {products0[0], products1[0]};
+    check_cuda(
+        cudaMemcpy(d_products, both, sizeof(both), cudaMemcpyHostToDevice),
+        "H2D products");
+    auto* d_integrals = static_cast<double*>(dmalloc(2 * sizeof(double)));
+    const DeviceProduct* levels[2] = {d_products, d_products + 1};
+    const int counts[2] = {1, 1};
+    double* integrals[2] = {d_integrals, d_integrals + 1};
+    chain.run(levels, counts, nullptr, nullptr, integrals).download();
+
+    const double* d_rho = chain.collocate(levels, counts);
+    std::vector<double> density(rho.size()), fine_v(rho.size()),
+        coarse_v(coarse_potential.size());
+    const auto download = [](std::vector<double>& host, const double* device) {
+        check_cuda(cudaMemcpy(host.data(), device, host.size() * sizeof(double),
+                              cudaMemcpyDeviceToHost),
+                   "D2H");
+    };
+    check_cuda(cudaDeviceSynchronize(), "sync collocate");
+    download(density, d_rho);
+    download(fine_v, chain.d_veff(0));
+    download(coarse_v, chain.d_veff(1));
+    cudaFree(d_products);
+    cudaFree(d_integrals);
+    EXPECT_LE(max_abs_diff(density, rho), 1e-11);
+    EXPECT_LE(max_abs_diff(fine_v, cpu.veff),
+              1e-8 * std::max(1.0, max_abs(cpu.veff)));
+    EXPECT_LE(max_abs_diff(coarse_v, coarse_potential),
+              1e-8 * std::max(1.0, max_abs(coarse_potential)));
+}
+
 // ── n_ion + V_loc on fine under 2-level MG ────────────────────────────────
 TEST(KsMultiGridChainDevice,
      RunMatchesCpuTwoLevelFragmentWithIonAndLocalPotential) {

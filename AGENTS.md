@@ -65,7 +65,7 @@ registered as tests.
    charges, masks/regions, topology, energies, forces, box, meta) lives on
    `Frame` = `blocks` + `meta` + `box`. Algorithm parameters live on the
    owning type; other components go in categorical slots (`set_evaluator`,
-   `set_engine`, `set_integrator`). `cpu::Context` / `cuda::Context`,
+   `set_integrator`). `cpu::Context` / `cuda::Context`,
    `LaunchContext`, `SolverContext` and service slices are engine-private:
    users never define, fill, subclass or pass a Context, and never hand-drive
    Component lifecycle. No parallel `*System`, public `AtomList` or
@@ -91,10 +91,17 @@ registered as tests.
    `QmmmDriver`, no second MD. A new preset needs a genuinely new loop
    topology. Inheritance depth ≤ 2 (`Concrete → Kind → Component`); no
    category driver bases.
-7. **No freestanding integral bag.** Integral state is private fields on the
-   concrete method, rebuilt from Frame; engines take a non-owning
-   `internal::IntegralView`. Public API is `RHF{basis, …}.run(frame)` /
-   `.forces(frame)`, same shape on CUDA.
+7. **One word and one verb per role**, the same on CPU, CUDA and in Python.
+   *Evaluator*: a Frame in, its energy, forces or stress out, whatever the
+   physics (`LJCut`, `RHF`, `GFN1`, `PW`). *Solver*: an algorithm that solves
+   equations (`EigenSolver`, `PoissonSolver`, QEq's), never a method.
+   A whole method has `calc_energy(frame)`, and `calc_forces(frame)` /
+   `calc_stress(frame)` where it has them; an excited-state eigenproblem on a
+   converged reference has `solve(n_states)`; `run` belongs to loops (`MD`,
+   `Minimize`, `MC`, paths) and to analyses that yield no energy.
+   No freestanding integral bag: integral state is private fields on the
+   concrete method, rebuilt from Frame; builders take a non-owning
+   `internal::IntegralView`.
 8. **Every method domain has its own build flag** `ATV_BUILD_<DOMAIN>`; OFF
    excludes its sources, headers, tests and regressions. A new domain adds
    its flag in the same change. Dependencies live in the module DAG
@@ -267,8 +274,11 @@ job, never duplicate an uncertain submission. `gpu_job.sh` /
 ### Lists that many branches extend
 
 Two branches must never edit the same line. Add one line at its sorted place to the
-list file (`.gitattributes` names them all; a top-level Python name goes into
-`_exports.py` and `python/tests/_public_names.py`). Never repeat a list, and never write its count.
+list file (`.gitattributes` names them all). Never repeat a list, and never write its count.
+
+Python names live at `atv.<category>.<name>` (`atv.potentials.pair.LJCut`, `atv.scf.RHF`) and
+nowhere else; the package itself holds the categories, `Evaluate` and `single_point`. Write
+`import atomiverse as atv` everywhere.
 
 ## Architecture
 

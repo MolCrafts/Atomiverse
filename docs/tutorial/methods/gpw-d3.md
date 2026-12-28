@@ -176,7 +176,7 @@ Multi-SCF `gpw_stress_fd` on the same method is the internal dual-gate twin,
 never the product default.
 
 ```cpp
-cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::gpw::XcKind::PBE};
+cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
 dft.max_iter = 200;
 dft.tol = 1e-7;              // matches CP2K EPS_SCF twin
 dft.mix = 0.3;
@@ -212,7 +212,7 @@ Mounted on a driver (energy / forces; same members):
 
 ```cpp
 // kinds = {O, H} Kind{Element, GaussianBasis, GthPotential}
-ATV::cpu::gpw::GpwDft dft{kinds, 300.0, ATV::cpu::gpw::XcKind::PBE};
+ATV::cpu::gpw::GpwDft dft{kinds, 300.0, ATV::cpu::xc::XCType::PBE};
 dft.max_iter = 200;  dft.tol = 1e-7;  dft.mix = 0.3;
 dft.nonperiodic = false;
 dft.d3bj = true;     // or d3 (+ d3_atm)
@@ -297,7 +297,7 @@ dependence of \(C_6\). Twinned to two offline CP2K `ENERGY_FORCE` runs (with
 and without `&VDW_POTENTIAL`) on the isolated (MT) water dimer.
 
 ```cpp
-cpu::gpw::GpwDft m{{O, H}, 300.0, cpu::gpw::XcKind::PBE};  // CP2K CUTOFF 300
+cpu::gpw::GpwDft m{{O, H}, 300.0, cpu::xc::XCType::PBE};  // CP2K CUTOFF 300
 m.max_iter = 120;
 m.tol = 1e-7;            // CP2K EPS_SCF 1e-7
 m.mix = 0.4;
@@ -405,7 +405,7 @@ in a 12 Å cubic box (`PERIODIC NONE` / MT host), gating the **dispersion
 energy** against CP2K `TYPE DFTD3` with `CALCULATE_C9_TERM .TRUE.`.
 
 ```cpp
-GpwDft gpw{{O, H}, 200.0, XcKind::PBE};  // e_disp is geometry-only; SCF only needs to run
+GpwDft gpw{{O, H}, 200.0, cpu::xc::XCType::PBE};  // e_disp is geometry-only; SCF only needs to run
 gpw.n_occ = 8;
 gpw.max_iter = 8;
 gpw.tol = 1e-6;
@@ -528,7 +528,7 @@ cell-perturbation step** (`DX 0.001` Bohr ⇒ ε = DX/L): at h = 1e−4 the xx/z
 parity degrades to 1.6e−10 Ha/Bohr³; at the CP2K step it is 1.1e−13.
 
 ```cpp
-cpu::gpw::GpwDft dft{{O, H}, 150.0, cpu::gpw::XcKind::PBE};
+cpu::gpw::GpwDft dft{{O, H}, 150.0, cpu::xc::XCType::PBE};
 dft.max_iter = 200;
 dft.tol = 1e-6;
 dft.mix = 0.3;
@@ -613,7 +613,7 @@ Same construction as the [gpw-d3bj-forces](#gpw-d3bj-forces) force pin
 (D3BJ − plain); pair cutoff 2 × `R_CUTOFF 20 Å` = 75.589 Bohr.
 
 ```cpp
-cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::gpw::XcKind::PBE};
+cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
 dft.max_iter = 200;
 dft.tol = 1e-6;
 dft.mix = 0.4;
@@ -661,7 +661,7 @@ cell carries the D4 and TS energy pins ([gpw-d4-water](gpw-d4.md#gpw-d4-water),
 
 ```cpp
 frame.box = cpu::Box::cubic(12.0);   // Å
-GpwDft gpw{kinds, 200.0, XcKind::PBE};  // e_disp is geometry-only; SCF only needs to run
+GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};  // e_disp is geometry-only; SCF only needs to run
 gpw.n_occ = 8;
 gpw.max_iter = 8;
 gpw.tol = 1e-6;

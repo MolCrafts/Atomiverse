@@ -1238,7 +1238,7 @@ const std::vector<eri_derivative_fixture::Case>& derivative_cases() {
 TEST(RysEri, ErfBlockContractedMolecularSphericalVsLibcint) {
     const internal::CartToSph transform;
     double worst = 0.0;
-    for (const auto& pin : erf_molecular_pins::blocks) {
+    for (const auto& pin : erf_molecular_pins::blocks()) {
         SCOPED_TRACE(pin.name);
         SCOPED_TRACE(pin.omega);
         std::array<native::ShellBlock, 4> shells{};

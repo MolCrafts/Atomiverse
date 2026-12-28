@@ -6,13 +6,19 @@
 ///        infrastructure `build()` mounts (the default per-phase plan, per-step
 ///        stress zeroing, the missing-neighbor-list check, no retired halo
 ///        ops, a nested HF method driver accepted at the force phase when HF
-///        is built).
+///        is built), the rRESPA schedule, and the units of a run at step 0 in
+///        every unit style.
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <filesystem>
 #include <map>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <unordered_set>
@@ -22,11 +28,15 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/plan.h"
 #include "atomiverse/core/stage.h"
+#include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/component/constraint.h"
 #include "atomiverse/cpu/component/constraint_protocol.h"
 #include "atomiverse/cpu/component/criterion.h"
+#include "atomiverse/cpu/dynamics/fix_addforce.h"
 #include "atomiverse/cpu/dynamics/md.h"
+#include "atomiverse/cpu/dynamics/nose_hoover.h"
 #include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
+#include "atomiverse/cpu/dynamics/nve_limit.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -34,6 +44,20 @@
 
 #ifdef ATV_HAS_HF
 #include "atomiverse/cpu/scf/methods.h"
+#endif
+#ifdef ATV_HAS_IO
+#include "atomiverse/cpu/io/lammps_coeffs.h"
+#include "atomiverse/cpu/io/lammps_data.h"
+#include "atomiverse/cpu/potentials/angle_harmonic.h"
+#include "atomiverse/cpu/potentials/bond_harmonic.h"
+#include "atomiverse/cpu/potentials/dihedral_charmm.h"
+#include "atomiverse/cpu/potentials/improper_cvff.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut_coul_long.h"
+#ifdef ATV_HAS_KSPACE
+#include "atomiverse/cpu/longrange/pppm.h"
+#endif
+
+#include "support/reference.h"
 #endif
 
 #include "cpu/driver/driver_test_helpers.h"
@@ -595,3 +619,298 @@ TEST(MD, SetRespaStoresValidatedLevelSchedule) {
     EXPECT_THROW(driver.set_respa(invalid), std::invalid_argument);
     EXPECT_EQ(driver.respa()->loop(0), 4);
 }
+
+TEST(MD, SetRespaIsRefusedAfterTheFirstRun) {
+    using namespace ATV;
+    StubIntegrator integ;
+    StubForceEvaluator force;
+    cpu::md::MD d;
+    d.on(md::Phase::initial_integrate).add_ref(integ);
+    d.on(md::Phase::force).add_ref(force);
+    d.build();
+    auto frame = make_trivial_frame();
+    d.run(frame, 1);
+    EXPECT_THROW(d.set_respa(md::Respa({2})), std::logic_error);
+}
+
+/// Constant force of the pair term, spring -x of any other term.
+struct RespaForce : ATV::cpu::Potential {
+    ATV::md::RespaTerm term;
+    int launches = 0;
+    explicit RespaForce(ATV::md::RespaTerm t) : term(t) {}
+    std::string name() const override { return "respa_term"; }
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return term;
+    }
+    void launch(const ATV::cpu::LaunchContext& ctx) override {
+        ++launches;
+        ctx.frame.span(ATV::kAtom_fx)[0] +=
+            term == ATV::md::RespaTerm::pair ? 0.5
+                                             : -ctx.frame.span(ATV::kAtom_x)[0];
+    }
+};
+
+TEST(MD, RunRefusesComponentsWithoutRespaHooks) {
+    using namespace ATV;
+    const auto refusal = [](auto mount) -> std::string {
+        RespaForce pair(md::RespaTerm::pair);
+        cpu::md::MD d;
+        d.set_units("lj");
+        d.set_respa(md::Respa({4}));
+        d.on(md::Phase::force).add_ref(pair);
+        mount(d);
+        auto frame = make_trivial_frame(2);
+        try {
+            d.build();
+            d.run(frame, 1);
+        } catch (const std::invalid_argument& e) {
+            return e.what();
+        }
+        return "";
+    };
+    using cpu::md::MD;
+    const std::pair<const char*, std::string> cases[] = {
+        {"nve_limit", refusal([](MD& d) {
+             d.set_integrator(cpu::md::NVELimit(0.01, 0.1));
+         })},
+        {"nose_hoover", refusal([](MD& d) {
+             d.set_integrator(cpu::md::VelocityVerlet{0.01});
+             d.set_thermostat(cpu::md::NoseHoover{1.0, 1.0, 0.01});
+         })},
+        {"fix_addforce", refusal([](MD& d) {
+             d.set_integrator(cpu::md::VelocityVerlet{0.01});
+             d.on(md::Phase::post_force).add(cpu::md::FixAddForce{1, 0, 0, 1});
+         })},
+    };
+    for (const auto& [name, message] : cases) {
+        EXPECT_NE(message.find(name), std::string::npos) << message;
+        EXPECT_NE(message.find("run_style respa"), std::string::npos)
+            << name << ": " << message;
+    }
+}
+
+/// One rRESPA step of a unit mass under a constant outer force and an inner
+/// spring -x, against the kicks and drifts written out by hand.
+TEST(MD, RunIntegratesEveryRespaLevelWithItsOwnStep) {
+    using namespace ATV;
+    constexpr double dt = 0.2, h = dt / 2;
+    RespaForce bond(md::RespaTerm::bond), pair(md::RespaTerm::pair);
+    cpu::md::MD d;
+    d.set_units("lj");
+    d.set_respa(md::Respa({2}));
+    d.set_integrator(cpu::md::VelocityVerlet{dt});
+    d.on(md::Phase::force).add_ref(bond);
+    d.on(md::Phase::force).add_ref(pair);
+    d.build();
+    auto frame = make_trivial_frame();
+    frame.span(kAtom_x)[0] = 1.0;
+    d.run(frame, 1);
+
+    double x = 1.0, v = 0.5 * dt * 0.5;
+    for (int inner = 0; inner < 2; ++inner) {
+        v += 0.5 * h * -x;
+        x += h * v;
+        v += 0.5 * h * -x;
+    }
+    v += 0.5 * dt * 0.5;
+    EXPECT_NEAR(frame.span(kAtom_x)[0], x, 1e-14);
+    EXPECT_NEAR(frame.span(kAtom_vx)[0], v, 1e-14);
+    EXPECT_EQ(bond.launches, 3); // one before the first step
+    EXPECT_EQ(pair.launches, 2);
+}
+
+#ifdef ATV_HAS_IO
+/// `run 0` of tests/data/unit_styles/<style>/in.single.lmp in LAMMPS
+/// 22 Jul 2025 - Update 5, printed with %.17g. The forces (atom by atom, one
+/// style after another) are tests/data/reference/unit_style_forces.npy.
+struct UnitStyleRow {
+    const char* style;
+    double skin, gewald; // `neighbor`, `kspace_modify gewald`
+    int mesh;            // 0: no charges
+    double potential, kinetic, temperature;
+    double pair, bond, angle, dihedral, improper; // pair: vdwl + coul + long
+    std::array<double, 6> pressure;               // xx yy zz xy xz yz
+    // The unit constants LAMMPS rounds: mvv2e and boltz.
+    double mass_v2, boltzmann;
+};
+
+const UnitStyleRow kUnitStyles[] = {
+    {"lj",
+     0.3,
+     1.30068,
+     24,
+     -94.947798302574554,
+     100.33762211994153,
+     1.0617737790470003,
+     -110.14378156792611 + 7.4167815664340928 - 7.8911019664562581,
+     15.670303665373723,
+     0,
+     0,
+     0,
+     {0.23521643077854515, 0.0079430846011020999, -0.31155627882627057,
+      0.25495607881329041, -0.034500539718361346, 0.14460681043605406},
+     1,
+     1},
+    {"real",
+     2.0,
+     0.391294,
+     15,
+     41.344455575370091,
+     83.128641502479397,
+     335.99923538242018,
+     -14.856555069783754 + 367.10119626037687 - 373.38512533951848,
+     19.954228051276225,
+     21.496231631369312,
+     13.845250571499834,
+     7.1892294701501021,
+     {-1770.7075146088371, 214.72295247441696, -547.70476470772894,
+      -127.25860478513584, -178.28374651219718, -331.0270736765176},
+     48.88821291 * 48.88821291,
+     0.0019872067},
+    {"metal",
+     2.0,
+     0.59233,
+     24,
+     -254.4736467105722,
+     8.166123546045062,
+     1002.791762823583,
+     29.454233661159897 - 17.130982820811845 - 266.7968975509203,
+     0,
+     0,
+     0,
+     0,
+     {57083.46174554741, 55604.98302773457, 53536.80253389389,
+      -1597.7705622179128, -2565.944840141676, -0.22469133799141566},
+     1.0364269e-4,
+     8.617343e-5},
+    {"si",
+     1e-10,
+     0,
+     0,
+     -1.7176401844619799e-19,
+     4.6850861132537696e-20,
+     72.976142309431509,
+     -1.7176401844619799e-19,
+     0,
+     0,
+     0,
+     0,
+     {446535091.63639385, 419572493.73805767, 401708670.20391285,
+      20012137.363948949, -53339043.902669728, -26215216.719833761},
+     1,
+     1.3806504e-23},
+    {"electron",
+     1.0,
+     0,
+     0,
+     -0.039397269376859154,
+     0.010748868520211372,
+     72.9939822762904,
+     -0.039397269376859154,
+     0,
+     0,
+     0,
+     0,
+     {446519889.9367595, 419519034.9020973, 401786984.36930317,
+      19979417.742302697, -53373325.606422536, -26220732.96332321},
+     1.06657236,
+     3.16681534e-6},
+};
+
+/// Energy terms, forces, temperature and pressure of a run at step 0. They
+/// agree only if every factor the engine multiplies is the selected style's.
+TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle) {
+    using namespace ATV;
+    atv_test::Reference reference("unit_style_forces");
+    for (const auto& row : kUnitStyles) {
+        SCOPED_TRACE(row.style);
+        std::vector<double> forces;
+        reference(forces);
+#ifndef ATV_HAS_KSPACE
+        if (row.mesh)
+            continue;
+#endif
+        const auto dir = std::filesystem::path(__FILE__).parent_path()
+                         / "../../data/unit_styles" / row.style;
+        const auto ff = cpu::load_lammps_coeffs((dir / "system.ff").string());
+        const double* sl = ff.special_lj;
+        const double* sc = ff.special_coul;
+        cpu::md::MD sim;
+        sim.set_units(row.style);
+        sim.set_threads(1);
+        sim.set_neighbor(
+            cpu::md::NeighborList<>{ff.pair_cut_lj, row.skin, 1, 0, false});
+        if (row.mesh) {
+#ifdef ATV_HAS_KSPACE
+            sim.set_evaluator(
+                cpu::PairLJCutCoulLong{ff.lj, row.gewald, ff.pair_cut_lj}
+                    .set_special_bonds(sl[0], sl[1], sl[2], sc[0], sc[1], sc[2])
+                    .set_energy_shift(ff.energy_shift));
+            sim.set_evaluator(
+                cpu::KSpacePPPM{row.gewald, {row.mesh, row.mesh, row.mesh}, 5});
+#endif
+        } else {
+            sim.set_evaluator(cpu::PairLJCut{ff.lj, ff.pair_cut_lj}
+                                  .set_special_bonds(sl[0], sl[1], sl[2])
+                                  .set_energy_shift(ff.energy_shift));
+        }
+        if (!ff.bond_K.empty())
+            sim.set_evaluator(cpu::BondHarmonic{ff.bond_K, ff.bond_r0});
+        if (!ff.angle_K.empty())
+            sim.set_evaluator(cpu::AngleHarmonic{ff.angle_K, ff.angle_theta0});
+        if (ff.has_charmm)
+            sim.set_evaluator(cpu::DihedralCharmm{ff.dihedral_charmm_K,
+                                                  ff.dihedral_charmm_n,
+                                                  ff.dihedral_charmm_delta});
+        if (ff.has_improper_cvff)
+            sim.set_evaluator(
+                cpu::ImproperCvff{ff.improper_K, ff.improper_d, ff.improper_n});
+        sim.set_integrator(cpu::md::VelocityVerlet{1.0});
+        sim.build();
+        auto f = cpu::load_lammps_data((dir / "data.lmp").string(), row.style);
+        sim.run(f, 0);
+
+        // The reference evaluates erfc with a polynomial (error 1e-7).
+        const double tol = 1e-6 * (std::abs(row.potential) + row.kinetic);
+        EXPECT_NEAR(f.meta.get(kEnergy), row.potential, tol);
+        EXPECT_NEAR(f.meta.get(kEnergyPair), row.pair, tol);
+        EXPECT_NEAR(f.meta.get(kEnergyBond), row.bond, 1e-6 * tol);
+        EXPECT_NEAR(f.meta.get(kEnergyAngle), row.angle, 1e-6 * tol);
+        EXPECT_NEAR(f.meta.get(kEnergyDihedral), row.dihedral, 1e-6 * tol);
+        EXPECT_NEAR(f.meta.get(kEnergyImproper), row.improper, 1e-6 * tol);
+
+        ASSERT_EQ(forces.size(), 3u * f.nlocal());
+        const auto by_size = [](double a, double b) {
+            return std::abs(a) < std::abs(b);
+        };
+        const double largest =
+            std::abs(*std::max_element(forces.begin(), forces.end(), by_size));
+        const AccReal* const force[] = {f.span(kAtom_fx).data(),
+                                        f.span(kAtom_fy).data(),
+                                        f.span(kAtom_fz).data()};
+        for (int i = 0; i < f.nlocal(); ++i)
+            for (int d = 0; d < 3; ++d)
+                EXPECT_NEAR(force[d][i], forces[3 * f.span(kAtom_tag)[i] + d],
+                            1e-6 * largest);
+
+        // The reference with the constants of today instead of its rounded ones.
+        const auto u = units::from_style(row.style);
+        const double kinetic =
+            row.kinetic / row.mass_v2 * u.kinetic_energy(1.0);
+        EXPECT_NEAR(f.meta.get(kKinetic), kinetic, 1e-12 * kinetic);
+        const double kT = 2 * f.meta.get(kKinetic) / (3 * f.nlocal() - 3);
+        EXPECT_NEAR(kT * row.mass_v2 / u.kinetic_energy(1.0),
+                    row.temperature * row.boltzmann,
+                    1e-10 * row.temperature * row.boltzmann);
+
+        const double scale = std::abs(*std::max_element(
+            row.pressure.begin(), row.pressure.end(), by_size));
+        for (int a = 0; a < 6; ++a)
+            EXPECT_NEAR((f.meta.get(kStress)[a] + f.meta.get(kStressKinetic)[a])
+                            / f.box.volume() * u.pressure.scale(),
+                        row.pressure[a],
+                        1e-6 * (std::abs(row.pressure[a]) + scale))
+                << "component " << a;
+    }
+}
+#endif // ATV_HAS_IO

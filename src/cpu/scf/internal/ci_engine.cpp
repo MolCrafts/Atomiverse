@@ -12,6 +12,8 @@
 
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
 
+#include "atomiverse/cpu/linalg/internal/lapack.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -22,10 +24,6 @@
 
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
-
-extern "C" void dsyevd_(const char*, const char*, const int*, double*,
-                        const int*, double*, double*, const int*, int*,
-                        const int*, int*);
 
 namespace ATV {
 namespace cpu {

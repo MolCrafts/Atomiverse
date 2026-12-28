@@ -1,7 +1,6 @@
 /// @file tests/cpu/potentials/bonded_fd_helpers.h
 /// @brief Finite-difference force check shared by the bonded styles' tests
-///        (test_bond_harmonic.cpp, test_angle_harmonic.cpp,
-///        test_dihedral_multi_harmonic.cpp, test_dihedral_charmm.cpp,
+///        (test_dihedral_multi_harmonic.cpp, test_dihedral_charmm.cpp,
 ///        test_improper_harmonic.cpp).
 ///
 /// For a perturbed C4 backbone (so every kernel sees a non-trivial geometry),

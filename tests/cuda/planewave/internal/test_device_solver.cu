@@ -1,19 +1,19 @@
 /// @file tests/cuda/planewave/internal/test_device_solver.cu
 /// @brief Unit tests of `cuda::pw::internal::DeviceBandSolver`
 ///        (cuda/planewave/internal/device_solver.cuh): the constructor's
-///        stream contract, `accumulate_final_density` against the legacy
-///        `accumulate_density`, and `apply_h_host` against the CPU full
+///        stream contract, the densities of plane waves, and `apply_h_host` against the CPU full
 ///        Hamiltonian under a rescaled NC projector gauge. No SCF.
 #include "../../../cpu/planewave/nc_gauge_fixture.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
+#include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/planewave/internal/device_density.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
 #include <algorithm>
 #include <array>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <cstdio>
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>
@@ -115,6 +115,89 @@ TEST(DeviceBandSolver, FillFermiSpansBlocksAndClearsEntropyForEmptyBeta) {
     }
 }
 
+// Two k-points with f = 1.6 and 0.8 at mu = 0: the weighted charge is one.
+TEST(DeviceBandSolver, FillFermiWeighsKpoints) {
+    Resources r;
+    auto* levels = r.allocate<double>(2);
+    auto* occupations = r.allocate<double>(2);
+    auto* weights = r.allocate<double>(2);
+    auto* state = r.allocate<dev::FermiState>(1);
+    const double level[] = {-std::log(4.), std::log(1.5)};
+    const double weight[] = {.25, .75};
+    ATV_CUDA_CHECK(cudaMemcpyAsync(levels, level, sizeof(level),
+                                   cudaMemcpyHostToDevice, r.stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(weights, weight, sizeof(weight),
+                                   cudaMemcpyHostToDevice, r.stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(state, 0, sizeof(*state), r.stream));
+    dev::DeviceBandSolver::fill_fermi(levels, occupations, state, 1, 1, 1, 1.,
+                                      r.stream, -1, weights, 2);
+    dev::FermiState result{};
+    double values[2];
+    ATV_CUDA_CHECK(cudaMemcpyAsync(&result, state, sizeof(result),
+                                   cudaMemcpyDeviceToHost, r.stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(values, occupations, sizeof(values),
+                                   cudaMemcpyDeviceToHost, r.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(r.stream));
+    EXPECT_EQ(result.failure, 0);
+    EXPECT_NEAR(result.mu, 0., 1e-13);
+    EXPECT_NEAR(result.charge, 1., 1e-13);
+    EXPECT_NEAR(values[0], 1.6, 1e-13);
+    EXPECT_NEAR(values[1], .8, 1e-13);
+    EXPECT_NEAR(result.band, .4 * level[0] + .6 * level[1], 1e-13);
+    // S = -2 Σ w [x ln x + (1-x) ln(1-x)] with x = f/2, energy = -width S.
+    EXPECT_NEAR(result.entropy_energy,
+                .5 * (.8 * std::log(.8) + .2 * std::log(.2))
+                    + 1.5 * (.4 * std::log(.4) + .6 * std::log(.6)),
+                1e-13);
+}
+
+TEST(DeviceBandSolver, FillFermiFixesOccupationsAtEveryKpoint) {
+    Resources r;
+    constexpr int bands = 2, points = 2;
+    auto* levels = r.allocate<double>(2 * bands * points);
+    auto* occupations = r.allocate<double>(2 * bands * points);
+    auto* weights = r.allocate<double>(points);
+    auto* state = r.allocate<dev::FermiState>(1);
+    const double level[] = {-4, 1, -3, 2, -2, 3, -1, 4};
+    const double weight[] = {.25, .75};
+    ATV_CUDA_CHECK(cudaMemcpyAsync(levels, level, sizeof(level),
+                                   cudaMemcpyHostToDevice, r.stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(weights, weight, sizeof(weight),
+                                   cudaMemcpyHostToDevice, r.stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(state, 0, sizeof(*state), r.stream));
+    const auto fill = [&](int channels, int electrons, int alpha,
+                          double* values) {
+        dev::DeviceBandSolver::fill_fermi(levels, occupations, state, bands,
+                                          channels, electrons, 0., r.stream,
+                                          alpha, weights, points);
+        dev::FermiState result{};
+        ATV_CUDA_CHECK(cudaMemcpyAsync(&result, state, sizeof(result),
+                                       cudaMemcpyDeviceToHost, r.stream));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(
+            values, occupations, channels * bands * points * sizeof(double),
+            cudaMemcpyDeviceToHost, r.stream));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(r.stream));
+        EXPECT_EQ(result.failure, 0);
+        EXPECT_NEAR(result.charge, electrons, 1e-13);
+        EXPECT_EQ(result.entropy_energy, 0);
+        return result;
+    };
+    double closed[4];
+    EXPECT_NEAR(fill(1, 2, 1, closed).band, 2 * (.25 * -4 + .75 * -3), 1e-13);
+    const double doubly[] = {2, 0, 2, 0};
+    for (int i = 0; i < 4; ++i)
+        EXPECT_EQ(closed[i], doubly[i]);
+    double open[8];
+    const auto doublet = fill(2, 3, 2, open);
+    EXPECT_NEAR(doublet.magnetization, 1., 1e-13);
+    EXPECT_NEAR(doublet.beta, 1., 1e-13);
+    EXPECT_NEAR(doublet.band,
+                .25 * (-4 + 1) + .75 * (-3 + 2) + .25 * -2 + .75 * -1, 1e-13);
+    const double singly[] = {1, 1, 1, 1, 1, 0, 1, 0};
+    for (int i = 0; i < 8; ++i)
+        EXPECT_EQ(open[i], singly[i]);
+}
+
 TEST(DeviceBandSolver, FillFermiRejectsImpossiblePopulations) {
     for (int alpha : {-2, 0, 3})
         EXPECT_THROW(dev::DeviceBandSolver::fill_fermi(nullptr, nullptr,
@@ -123,6 +206,14 @@ TEST(DeviceBandSolver, FillFermiRejectsImpossiblePopulations) {
                      std::invalid_argument);
     EXPECT_THROW(dev::DeviceBandSolver::fill_fermi(nullptr, nullptr, nullptr, 2,
                                                    1, 2, 0., nullptr),
+                 std::invalid_argument);
+    // An odd closed shell, and k-points without weights.
+    EXPECT_THROW(dev::DeviceBandSolver::fill_fermi(nullptr, nullptr, nullptr, 2,
+                                                   1, 3, 0., nullptr, 1),
+                 std::invalid_argument);
+    EXPECT_THROW(dev::DeviceBandSolver::fill_fermi(nullptr, nullptr, nullptr, 2,
+                                                   1, 2, 1., nullptr, -1,
+                                                   nullptr, 2),
                  std::invalid_argument);
 }
 
@@ -190,20 +281,23 @@ struct FinalDensityCase {
         require(eigenvalues.size() == 2, "free-electron two-band shape");
     }
 
-    /// Density of occupations `f` through `accumulate_final_density`
-    /// (`exact`) or the legacy `accumulate_density`, from a zeroed grid.
-    std::vector<double> capture(bool exact, const std::array<double, 2>& f,
-                                const cufftDoubleComplex* saved = nullptr) {
+    /// The density grid after `accumulate`, from a zeroed grid.
+    template <typename Accumulate>
+    std::vector<double> density(Accumulate accumulate) {
         ATV_CUDA_CHECK(
             cudaMemsetAsync(rho, 0, kNr * sizeof(double), gpu.stream));
-        if (exact)
-            solver.accumulate_final_density(1., kVolume, f, saved);
-        else
-            solver.accumulate_density(1., kVolume, f.data(), 2);
+        accumulate();
         ATV_CUDA_CHECK(cudaMemcpyAsync(actual.data(), rho, kNr * sizeof(double),
                                        cudaMemcpyDeviceToHost, gpu.stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(gpu.stream));
         return actual;
+    }
+
+    /// Density of occupations `f` through `accumulate_final_density`.
+    std::vector<double> capture(const std::array<double, 2>& f,
+                                const cufftDoubleComplex* saved = nullptr) {
+        return density(
+            [&] { solver.accumulate_final_density(1., kVolume, f, saved); });
     }
 };
 
@@ -435,8 +529,8 @@ TEST(DeviceBandSolver, CachedRitzKeepsSpinChannelsApart) {
     // Two bands of the three-mode sphere per channel.
     EXPECT_EQ(c.solver.cached_ritz(0, 1) - c.solver.cached_ritz(0, 0), 6);
     c.solver.stash_ritz(1);
-    const auto current = c.capture(true, {1, 1});
-    const auto cached = c.capture(true, {1, 1}, c.solver.cached_ritz(0, 1));
+    const auto current = c.capture({1, 1});
+    const auto cached = c.capture({1, 1}, c.solver.cached_ritz(0, 1));
     EXPECT_EQ(current, cached);
     EXPECT_THROW(c.solver.load_ritz(0, 2), std::logic_error);
 }
@@ -451,56 +545,38 @@ TEST(DeviceBandSolver, AccumulateFinalDensityUsesEachSavedSpinBlock) {
     ATV_CUDA_CHECK(cudaMemcpyAsync(saved, coefficients.data(),
                                    sizeof(coefficients), cudaMemcpyHostToDevice,
                                    fixture.gpu.stream));
-    const auto alpha = fixture.capture(true, {kTiny, 0}, saved);
-    const auto beta = fixture.capture(true, {kTiny, 0}, saved + 6);
+    const auto alpha = fixture.capture({kTiny, 0}, saved);
+    const auto beta = fixture.capture({kTiny, 0}, saved + 6);
     EXPECT_NEAR(alpha.front() * kVolume / kTiny, 2., 1e-12);
     EXPECT_NEAR(beta.front() * kVolume / kTiny, 0., 1e-12);
     for (int point = 0; point < kNr; ++point)
         EXPECT_NEAR((alpha[point] + beta[point]) * kVolume / kTiny, 2., 1e-12);
 }
 
-// An isolated tiny occupation survives the exact final density (to grid and
-// integral precision) while the legacy path drops it entirely.
-TEST(DeviceBandSolver, AccumulateFinalDensityRetainsIsolatedTinyTails) {
+// The bands are plane waves, so a density is the occupation over the volume at
+// every grid point; an occupation far below 1e-14 must survive as well.
+TEST(DeviceBandSolver, AccumulateFinalDensityIsOccupationOverVolume) {
     FinalDensityCase c;
-    for (double tail : {kTiny, -kTiny, 1e-16}) {
-        const auto legacy = c.capture(false, {0, tail}),
-                   exact = c.capture(true, {0, tail});
-        double integral = 0, old_integral = 0, grid_error = 0;
-        for (int i = 0; i < kNr; ++i) {
-            require(legacy[i] == 0, "legacy tiny cutoff retained");
-            grid_error =
-                std::max(grid_error, std::abs(exact[i] * kVolume / tail - 1));
-            integral += exact[i] * kVolume / kNr;
-            old_integral += legacy[i] * kVolume / kNr;
-        }
-        const double scaled = std::abs(integral / tail - 1),
-                     old_scaled = std::abs(old_integral / tail - 1);
-        require(grid_error < 1e-12 && scaled < 1e-12 && old_scaled == 1,
-                "isolated tail scaled density control");
-        std::printf(
-            "DENSITY_TAIL f=%.17g integrated=%.17g old_scaled_error=%.17g "
-            "exact_scaled_error=%.17g grid_scaled_error=%.17g\n",
-            tail, integral, old_scaled, scaled, grid_error);
+    for (const std::array<double, 2>& f :
+         {std::array{.3, .7}, {0, kTiny}, {0, -kTiny}, {0, 1e-16}}) {
+        const auto density = c.capture(f);
+        for (double value : density)
+            EXPECT_NEAR(value * kVolume / (f[0] + f[1]), 1, 1e-12);
     }
 }
 
-TEST(DeviceBandSolver,
-     AccumulateFinalDensityMatchesLegacyDensityForOrdinaryOccupations) {
+TEST(DeviceBandSolver, AccumulateDensityIsOccupationOverVolume) {
     FinalDensityCase c;
-    const auto old_normal = c.capture(false, {.3, .7}),
-               new_normal = c.capture(true, {.3, .7});
-    for (int i = 0; i < kNr; ++i) {
-        require(old_normal[i] == new_normal[i],
-                "normal legacy density unchanged bitwise");
-        require(std::abs(new_normal[i] - 1 / kVolume) < 1e-15,
-                "two-band normal analytic density");
-    }
+    const double f[] = {.3, .7};
+    const auto density =
+        c.density([&] { c.solver.accumulate_density(1., kVolume, f, 2); });
+    for (double value : density)
+        EXPECT_NEAR(value * kVolume, 1, 1e-12);
 }
 
 TEST(DeviceBandSolver, AccumulateFinalDensityGivesZeroForEmptyOccupations) {
     FinalDensityCase c;
-    const auto empty = c.capture(true, {0, 0});
+    const auto empty = c.capture({0, 0});
     for (double r : empty)
         require(r == 0, "exact empty occupation zero");
 }
@@ -701,3 +777,94 @@ TEST(DeviceBandSolver, SolveAppendsNormalizedCorrectionsBeyondSeedSpace) {
     solver.solve(eigenvalues, 1, kBandTolerance, true, 0);
     EXPECT_NEAR(eigenvalues[0], 3., 1e-12);
 }
+
+TEST(DeviceBandSolver, BuildKpointsKeepsTablesOfEqualLayout) {
+    FinalDensityCase c;
+    c.solver.ensure_ritz_cache(1);
+    const auto* cache = c.solver.cached_ritz(0, 0);
+    const auto solve = [&] {
+        c.solver.build_kpoints(c.mesh, {}, kVolume, {});
+        c.solver.bind_kpoint(0);
+        c.solver.solve(c.eigenvalues, 20, 1e-10, false, 0);
+    };
+    for (auto& level : c.mesh.gv_k[0].ekin)
+        level *= 2;
+    solve();
+    EXPECT_NEAR(c.eigenvalues[0], 0, 1e-12);
+    EXPECT_NEAR(c.eigenvalues[1], 4 * M_PI * M_PI / 25, 1e-12);
+    EXPECT_EQ(c.solver.cached_ritz(0, 0), cache);
+    // A smaller sphere has other extents: the tables are rebuilt.
+    auto& modes = c.mesh.gv_k[0];
+    for (auto* index : {&modes.h, &modes.k, &modes.l})
+        index->pop_back();
+    modes.g.pop_back();
+    modes.ekin.pop_back();
+    solve();
+    EXPECT_NEAR(c.eigenvalues[1], M_PI * M_PI / 4, 1e-12);
+    EXPECT_THROW(c.solver.cached_ritz(0, 0), std::logic_error);
+}
+
+#if CUDART_VERSION >= 12040 && !defined(ATV_GPU_HIP)
+// Two sweeps of a used solver on moved atoms repeat a fresh solver.
+TEST(DeviceBandSolver, EnqueueScfRepeatsFreshRunAfterBuildKpoints) {
+    const std::shared_ptr<const electronic::NormConservingPotential> silicon =
+        std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si,
+                                                      "GTH-PBE-q4");
+    struct Problem {
+        host::PWSetup setup;
+        host::PWWorkspace ws;
+    };
+    const auto prepare = [&](Problem& problem, double x) {
+        cpu::Frame frame(2);
+        for (int atom = 0; atom < 2; ++atom)
+            frame.span(kAtom_atomic_number)[atom] = 14;
+        frame.span(kAtom_x)[1] = x;
+        frame.span(kAtom_y)[1] = frame.span(kAtom_z)[1] = 1.3575;
+        Mat3 cell;
+        for (int row = 0; row < 3; ++row)
+            for (int column = 0; column < 3; ++column)
+                cell(row, column) = row == column ? 0 : 2.715;
+        frame.box.set_cell(cell);
+        host::setup_pw_problem(frame, std::span{&silicon, 1}, 6., 1,
+                               problem.setup, problem.ws);
+    };
+    Problem first, moved;
+    prepare(first, 1.3575);
+    prepare(moved, 1.5);
+    Resources gpu;
+    const auto density = [&](Problem& p) {
+        return std::make_unique<dev::DeviceDensity>(
+            p.setup.grid(), p.ws.density().total, .7, 3, cpu::xc::XCType::PBE,
+            false, 0, 0, 0, gpu.stream);
+    };
+    const auto run = [&](dev::DeviceDensity& den, dev::DeviceBandSolver& solver,
+                         Problem& p) {
+        const auto& setup = p.setup;
+        solver.bind_grids(den.density_accumulator(), den.effective_potential());
+        solver.build_kpoints(setup.mesh, setup.ions.positions,
+                             setup.ions.vol_bohr, p.ws.wfc);
+        solver.enqueue_scf(den, 1, setup.ions.n_elec, 0., setup.ions.vol_bohr,
+                           setup.ions.ew_total, 1e-12, 2, setup.mesh.kg.weights,
+                           nullptr, setup.n_bands);
+        return solver.retrieve_fermi();
+    };
+    const auto solver = [&](Problem& p) {
+        return std::make_unique<dev::DeviceBandSolver>(
+            p.ws.fft_nx, p.ws.fft_ny, p.ws.fft_nz, p.setup.n_bands, gpu.stream,
+            1e-7);
+    };
+    auto used_density = density(first);
+    auto used = solver(first);
+    const auto start = run(*used_density, *used, first);
+    used_density->reset(moved.setup.grid(), moved.ws.density().total, .7);
+    const auto again = run(*used_density, *used, moved);
+    auto fresh_density = density(moved);
+    auto fresh = solver(moved);
+    const auto expected = run(*fresh_density, *fresh, moved);
+    EXPECT_EQ(expected.iterations, 2);
+    EXPECT_EQ(again.iterations, expected.iterations);
+    EXPECT_NEAR(again.energy, expected.energy, 1e-10);
+    EXPECT_NEAR(again.residual, expected.residual, 1e-10);
+    EXPECT_GT(std::abs(again.energy - start.energy), 1e-4);
+}
+#endif

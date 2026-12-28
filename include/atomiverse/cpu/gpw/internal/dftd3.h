@@ -37,13 +37,24 @@ namespace ATV {
 namespace cpu {
 namespace gpw {
 
+/// @brief Bohr radius [Å] of the dispersion cutoffs (CODATA 2006).
+///
+/// The cutoffs are part of the functional, so they keep the value they were
+/// published with instead of following `core/units.h`.
+inline constexpr double kDispersionBohrInAngstrom = 0.52917720859;
+
+/// @brief Å to Bohr for the dispersion cutoffs.
+inline constexpr double kDispersionAngstromInBohr =
+    1.0 / kDispersionBohrInAngstrom;
+
 /// @brief Pair / ABC cutoff for the GPW dispersion sum [Bohr].
 ///
 /// 2 × 20 Å: published settings often give the *half* cutoff. Both damping
 /// variants must use the same value or the energy, force and stress paths
 /// differentiate different functionals. On a periodic water dimer 40 Bohr
 /// instead would change the energy by 3.9e-7 Ha.
-inline constexpr double kD3SumCutoffBohr = 2.0 * 20.0 / 0.52917720859;
+inline constexpr double kD3SumCutoffBohr =
+    2.0 * 20.0 / kDispersionBohrInAngstrom;
 
 /// @brief Result of a DFT-D3 evaluation.
 struct D3Result {

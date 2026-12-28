@@ -4,45 +4,25 @@
 /// @file cuda/gpw/gpw_solver.cu
 /// @brief `cuda::gpw::GpwDft` — Γ and multi-k RKS/UKS DIIS.
 ///
-/// Hybrid composition (stated):
-///   * host — Γ STVnl (S/T + KB Vnl via add_nonlocal_kb_k@Γ) / product-list
-///     build; Bloch AO or product phases (once);
-///     multi-k payload diag / cold-start; Gamma single-grid sparse AO force
-///     coefficient setup once per geometry; host force assembly for UKS,
-///     multigrid and multi-k, and fixed-P stress assembly
-///   * device — single-grid Γ RKS compact basis collocation and projection
-///     around KsChainDevice::run_from_rho, followed by device
-///     H=H0+V / DIIS; multigrid RKS mid-SCF defaults to **device monom**
-///     pack→`KsMultiGridChainDevice`→scatter with collint group max\|w\| +
-///     group Ltot window (cuda-gpw-multigrid-device-ks; host collint opt-in
-///     `ATV_GPW_CUDA_HOST_MG=1`); collinear UKS
-///     `KsChainDevice::run_compact_uks`;
-///     multi-k **device phased STVnl** via `KpointStvnlDevice`
-///     (cuda-gpw-kpoint-device-stvnl; S/T device; Vnl zero or host-KB H2D);
-///     multi-k single-grid: dense χ^k contractions, resident density and KS
-///     fields; multi-k multigrid: phase P_k into real cell density matrices,
-///     reuse the Γ product chain, then phase the cell potentials into H_k;
-///     **device H residency into DIIS residual** (cuda-gpw-kpoint-h-residency;
-///     mid-SCF no full \(H_k\) D2H→re-H2D for residual; D2D RM→CM ingest) +
-///     **multi-k mid-SCF Pulay DIIS + batched cuSOLVER + density** via
-///     `internal::KpointDiisEigenDevice` (cuda-gpw-kpoint-device-diis);
-///     **Γ RKS mid-SCF H=H0+V on device** (cuda-gpw-device-h-assemble; no
-///     mid-iter V_AO D2H) + Pulay DIIS + cuSOLVER eigen + density via
-///     `internal::AoDiisEigenDevice` (cuda-gpw-device-diis-eigen);
-///     **Γ RKS final payload C/ε from device eigen** (cuda-gpw-device-payload;
-///     no host re-diag of H at the SCF boundary; D2H C/eps/P/H once);
-///     **Γ UKS final dual payload C/ε from dual device eigen**
-///     (cuda-gpw-uks-payload-device; no host dual diagonalize_fock);
-///     UKS dual α/β mid-SCF H on device (cuda-gpw-uks-h-assemble) + dual
-///     DIIS (cuda-gpw-uks-device-diis);
-///     **device P→weight + acc→V_AO scatter** via
-///     `internal::ProductWeightPackDevice` (cuda-gpw-device-weight-pack);
-///     Gamma RKS single-grid forces consume physical-H P and W,
-///     resident V_eff/V_es and cold sparse AO/grid tables on the same stream.
-/// Gamma single-grid final scientific payload is retrieved only after its
-/// force contractions complete. Other paths retain their stated host boundary.
-/// Mid-SCF product work borrows the execution owner's non-default stream.
-/// Standalone calls own a Backend; nested calls use their parent Backend.
+/// The class documentation lists what runs on the host. Device SCF:
+///   * Γ RKS, single grid: compact basis collocation and projection around
+///     `KsChainDevice::run_from_rho`.
+///   * Γ RKS, multigrid: `ProductWeightPackDevice` packs P into the product
+///     weights, `KsMultiGridChainDevice` collocates and integrates per level,
+///     and the integrals are scattered into V. Windows follow the CPU group
+///     bounds (largest weight and degree of a task).
+///   * Γ UKS, single grid: `KsChainDevice::run_compact_uks`.
+///   * Γ paths share H = H0 + V, `AoDiisEigenDevice` (Pulay, eigensolver,
+///     density) and the final orbitals from the device eigensolver.
+///   * Multi-k: `KpointStvnlDevice` for S and T; dense Bloch contractions on
+///     one grid, or real cell densities through the Γ product chain and phased
+///     cell potentials on several; `KpointDiisEigenDevice` for the rest.
+///   * Γ RKS forces: P and W of the final Hamiltonian, resident V_eff and V_es
+///     and sparse AO tables on the same stream (`GpwForceWorkspace`), with the
+///     product-center term of every level on several grids. The payload is
+///     retrieved after the force kernels.
+/// Work runs on the execution owner's stream: a standalone call owns a Backend,
+/// a nested call uses its parent's.
 
 #include "atomiverse/cuda/gpw/gpw_solver.cuh"
 #include "atomiverse/cuda/gpw/internal/periodic_d2.cuh"
@@ -62,7 +42,6 @@
 #include "atomiverse/cpu/gpw/internal/gpw_stress.h"
 #include "atomiverse/cpu/gpw/internal/gth_integrals.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
-#include "atomiverse/cpu/gpw/internal/ks_grid_build.h"
 #include "atomiverse/cpu/gpw/internal/local_pp.h"
 #include "atomiverse/cpu/gpw/internal/multigrid.h"
 #include "atomiverse/cpu/gpw/internal/one_electron.h"
@@ -112,8 +91,6 @@ using cpu::gpw::GridBasisFunction;
 using cpu::gpw::gth_nonlocal;
 using cpu::gpw::integrate_potential;
 using cpu::gpw::make_uniform_grid;
-using cpu::gpw::multigrid_collocate_rho;
-using cpu::gpw::multigrid_integrate_veff;
 using cpu::gpw::pair_image_counts;
 using cpu::gpw::PrimContrib;
 using cpu::gpw::PrimRef;
@@ -134,7 +111,6 @@ using internal::KpointDiisEigenDevice;
 using internal::KpointIntegrateDevice;
 using internal::KpointStvnlDevice;
 using internal::KsChainDevice;
-using internal::KsChainEnergies;
 using internal::KsEnergyView;
 using internal::KsMultiGridChainDevice;
 using internal::MultigridDesc;
@@ -184,15 +160,14 @@ struct Energy {
     double electrostatic, xc, total;
 };
 
-__global__ void finish_energy(Energy* energy, KsEnergyView grid,
-                              KsChainEnergies diagnostic, double self,
+__global__ void finish_energy(Energy* energy, KsEnergyView grid, double self,
                               double overlap) {
     energy->kinetic += energy->beta_kinetic;
     energy->potential += energy->beta_potential;
-    energy->potential += grid.local ? *grid.local : diagnostic.e_locgrid;
-    energy->electrostatic =
-        (grid.hartree ? *grid.hartree : diagnostic.e_hartree) - self + overlap;
-    energy->xc = grid.xc ? *grid.xc : diagnostic.e_xc;
+    if (grid.local)
+        energy->potential += *grid.local;
+    energy->electrostatic = *grid.hartree - self + overlap;
+    energy->xc = *grid.xc;
     energy->total = energy->kinetic + energy->potential + energy->electrostatic
                     + energy->xc;
 }
@@ -332,45 +307,26 @@ cpu::xc::XCType to_ks_xc(cpu::xc::XCType xc) {
         "functionals.");
 }
 
-struct DeviceKsBuffers {
-    double* d_n_ion = nullptr;
-    double* d_v_loc = nullptr;
-
-    void alloc_grids(long n) {
-        free_grids();
-        const size_t bytes = static_cast<size_t>(n) * sizeof(double);
-        check_cuda(ATV::cuda::device_malloc(&d_n_ion, bytes), "malloc d_n_ion");
-        check_cuda(ATV::cuda::device_malloc(&d_v_loc, bytes), "malloc d_v_loc");
-    }
-    void free_grids() {
-        if (d_n_ion)
-            cudaFree(d_n_ion);
-        if (d_v_loc)
-            cudaFree(d_v_loc);
-        d_n_ion = d_v_loc = nullptr;
-    }
-    ~DeviceKsBuffers() { free_grids(); }
-};
-
-/// RAII device buffer (move-only; typed via as<T>()).
+/// Device buffer that keeps its allocation while it is large enough.
 struct DeviceBuf {
     void* p = nullptr;
+    std::size_t capacity = 0;
     DeviceBuf() = default;
     DeviceBuf(const DeviceBuf&) = delete;
     DeviceBuf& operator=(const DeviceBuf&) = delete;
-    DeviceBuf(DeviceBuf&& o) noexcept : p(o.p) { o.p = nullptr; }
-    DeviceBuf& operator=(DeviceBuf&& o) noexcept {
-        if (this != &o) {
-            if (p)
-                cudaFree(p);
-            p = o.p;
-            o.p = nullptr;
+    DeviceBuf(DeviceBuf&& o) noexcept
+        : p(std::exchange(o.p, nullptr)),
+          capacity(std::exchange(o.capacity, 0)) {}
+    ~DeviceBuf() { cudaFree(p); }
+    /// Setup only. The caller has synchronized the work that used the buffer.
+    void* reserve(std::size_t bytes, const char* label) {
+        if (capacity < bytes) {
+            cudaFree(std::exchange(p, nullptr));
+            capacity = 0;
+            check_cuda(ATV::cuda::device_malloc(&p, bytes), label);
+            capacity = bytes;
         }
-        return *this;
-    }
-    ~DeviceBuf() {
-        if (p)
-            cudaFree(p);
+        return p;
     }
     template <typename T>
     void upload(const std::vector<T>& host, cudaStream_t stream,
@@ -378,7 +334,7 @@ struct DeviceBuf {
         if (host.empty())
             return;
         const auto bytes = host.size() * sizeof(T);
-        check_cuda(ATV::cuda::device_malloc(&p, bytes), label);
+        reserve(bytes, label);
         check_cuda(cudaMemcpyAsync(p, host.data(), bytes,
                                    cudaMemcpyHostToDevice, stream),
                    label);
@@ -442,26 +398,25 @@ __global__ void compose(ScfControl* state, const Contribution* votes,
     state->enabled = !state->error && decision.result() == Verdict::Continue;
 }
 
-// One workspace per solve. Complex contractions accumulate in stream order
+// Energy terms of one solve. Complex contractions accumulate in stream order
 // with the signed quadrature weights, independently of the DIIS Gram metric.
 class EnergyWorkspace {
     DeviceBuf storage_;
-    cudaStream_t stream_;
+    cudaStream_t stream_ = nullptr;
 
   public:
-    explicit EnergyWorkspace(cudaStream_t stream) : stream_(stream) {
-        check_cuda(ATV::cuda::device_malloc(&storage_.p, sizeof(Energy)),
-                   "allocate GPW energy");
+    void build(cudaStream_t stream) {
+        stream_ = stream;
+        storage_.reserve(sizeof(Energy), "allocate GPW energy");
     }
     Energy* begin() {
         check_cuda(cudaMemsetAsync(storage_.p, 0, sizeof(Energy), stream_),
                    "clear GPW energy");
         return storage_.as<Energy>();
     }
-    void finish(KsEnergyView grid, double self, double overlap,
-                KsChainEnergies diagnostic = {}) {
-        finish_energy<<<1, 1, 0, stream_>>>(storage_.as<Energy>(), grid,
-                                            diagnostic, self, overlap);
+    void finish(KsEnergyView grid, double self, double overlap) {
+        finish_energy<<<1, 1, 0, stream_>>>(storage_.as<Energy>(), grid, self,
+                                            overlap);
         check_cuda(cudaGetLastError(), "finish GPW energy");
     }
     void check(ScfControl* state, const double* a, const double* b, double tol,
@@ -472,7 +427,6 @@ class EnergyWorkspace {
         check_cuda(cudaGetLastError(), "GPW density gate");
     }
     // Retrieve final fields and energy together, after any resident force work.
-    // The optional host multigrid diagnostic already populated the fields.
     void download(GpwResult& result,
                   cpu::gpw::internal::GpwWorkspace& workspace,
                   const KsChainDevice* fine, bool uks) const {
@@ -508,7 +462,7 @@ class EnergyWorkspace {
     }
 };
 
-/// Read-only device copy of the shared AO product assembly.
+/// Device copy of the shared AO product assembly of one geometry.
 struct DeviceProductTables {
     struct Level {
         DeviceBuf geom, task_beg, task_end;
@@ -518,15 +472,16 @@ struct DeviceProductTables {
     std::vector<Level> levels;
     std::vector<int> counts;
 
-    DeviceProductTables(const cpu::gpw::ProductSet& products, bool bloch,
-                        cudaStream_t stream)
-        : levels(products.by_level.size()), counts(levels.size()) {
+    void build(const cpu::gpw::ProductSet& products, bool bloch,
+               cudaStream_t stream) {
+        levels.resize(products.by_level.size());
+        counts.assign(levels.size(), 0);
         std::vector<DevicePrimRef> h_prims;
         std::vector<DevicePrimContrib> h_contribs;
         h_prims.reserve(products.prims.size());
         h_contribs.reserve(products.contribs.size());
         for (const auto& p : products.prims)
-            h_prims.push_back({p.cbeg, p.cn});
+            h_prims.push_back({p.cbeg, p.cn, p.alpha});
         for (const auto& c : products.contribs)
             h_contribs.push_back({c.mu, c.coeff});
         prims.upload(h_prims, stream, "upload product primitives");
@@ -564,61 +519,90 @@ struct DeviceProductTables {
 
 /// Mutable work shared by the Γ and Bloch multigrid KS paths.
 class ProductMultigridWorkspace {
-    const DeviceProductTables& tables_;
+    const DeviceProductTables* tables_ = nullptr;
     std::unique_ptr<KsMultiGridChainDevice> chain_;
     std::vector<DeviceBuf> products_, integrals_;
     std::vector<DeviceProduct*> d_products_;
     std::vector<double*> d_integrals_;
 
   public:
-    ProductMultigridWorkspace(const cpu::gpw::MultiGrid& mg,
-                              const DeviceProductTables& tables, double eps,
-                              cudaStream_t stream)
-        : tables_(tables), products_(mg.levels.size()),
-          integrals_(mg.levels.size()), d_products_(mg.levels.size()),
-          d_integrals_(mg.levels.size()) {
+    /// Bind the products of a geometry. The grids, transforms and plans stay
+    /// when the cell and the stream do.
+    void build(const cpu::gpw::MultiGrid& mg, const DeviceProductTables& tables,
+               double eps, cudaStream_t stream) {
+        const std::size_t levels = mg.levels.size();
+        tables_ = &tables;
+        products_.resize(levels);
+        integrals_.resize(levels);
+        d_products_.assign(levels, nullptr);
+        d_integrals_.assign(levels, nullptr);
         MultigridDesc desc;
-        for (std::size_t l = 0; l < mg.levels.size(); ++l) {
-            const double window = eps * kProductWindowEps;
-            desc.levels.push_back(to_coll(mg.levels[l], window));
-            const int count = tables_.counts[l];
+        for (std::size_t l = 0; l < levels; ++l) {
+            desc.levels.push_back(
+                to_coll(mg.levels[l], eps * kProductWindowEps));
+            const auto count = static_cast<std::size_t>(tables.counts[l]);
             if (count == 0)
                 continue;
-            check_cuda(ATV::cuda::device_malloc(&products_[l].p,
-                                                static_cast<size_t>(count)
-                                                    * sizeof(DeviceProduct)),
-                       "allocate multigrid product weights");
-            check_cuda(ATV::cuda::device_malloc(&integrals_[l].p,
-                                                static_cast<size_t>(count)
-                                                    * sizeof(double)),
-                       "allocate multigrid product integrals");
+            products_[l].reserve(count * sizeof(DeviceProduct),
+                                 "allocate multigrid product weights");
+            integrals_[l].reserve(count * sizeof(double),
+                                  "allocate multigrid product integrals");
             d_products_[l] = products_[l].as<DeviceProduct>();
             d_integrals_[l] = integrals_[l].as<double>();
         }
-        chain_ = std::make_unique<KsMultiGridChainDevice>(desc, stream);
+        if (!chain_ || chain_->stream() != stream
+            || !(chain_->multigrid() == desc))
+            chain_ = std::make_unique<KsMultiGridChainDevice>(desc, stream);
     }
 
     const KsChainDevice& fine_chain() const { return chain_->fine_chain(); }
 
-    KsEnergyView run(ProductWeightPackDevice& pack, const double* d_density,
-                     const double* d_ion, const double* d_local,
-                     double eps_drop, cpu::xc::XCType xc) {
-        for (std::size_t l = 0; l < tables_.levels.size(); ++l) {
-            const auto& level = tables_.levels[l];
+    /// Pack P into the product weights and collocate it on the fine grid. The
+    /// potentials of the last `run` stay valid.
+    const double* collocate(ProductWeightPackDevice& pack,
+                            const double* d_density, double eps_drop) {
+        pack_density(pack, d_density, eps_drop);
+        return chain_->collocate(d_products_.data(), tables_->counts.data());
+    }
+
+    /// Product-center forces of the last `run` potentials at the density of the
+    /// last `collocate`.
+    void add_forces(const int* d_owner, double* d_peak, double* d_forces,
+                    unsigned long long* d_fraction) const {
+        for (std::size_t l = 0; l < tables_->levels.size(); ++l)
+            internal::accumulate_product_center_forces(
+                chain_->multigrid().levels[l], d_products_[l],
+                tables_->levels[l].geom.as<DeviceProductGeom>(),
+                tables_->prims.as<DevicePrimRef>(),
+                tables_->contribs.as<DevicePrimContrib>(), tables_->counts[l],
+                d_owner, chain_->d_veff(static_cast<int>(l)), d_peak, d_forces,
+                chain_->stream(), d_fraction);
+    }
+
+    void pack_density(ProductWeightPackDevice& pack, const double* d_density,
+                      double eps_drop) {
+        for (std::size_t l = 0; l < tables_->levels.size(); ++l) {
+            const auto& level = tables_->levels[l];
             pack.pack_weights(d_density, level.geom.as<DeviceProductGeom>(),
-                              d_products_[l], tables_.counts[l], eps_drop);
+                              d_products_[l], tables_->counts[l], eps_drop);
             pack.apply_group_max_mag(d_products_[l], level.task_beg.as<int>(),
                                      level.task_end.as<int>(), level.ntask);
         }
+    }
+
+    KsEnergyView run(ProductWeightPackDevice& pack, const double* d_density,
+                     const double* d_ion, const double* d_local,
+                     double eps_drop, cpu::xc::XCType xc) {
+        pack_density(pack, d_density, eps_drop);
         const auto energy =
-            chain_->run(d_products_.data(), tables_.counts.data(), d_ion,
+            chain_->run(d_products_.data(), tables_->counts.data(), d_ion,
                         d_local, d_integrals_.data(), xc);
         bool first = true;
-        for (std::size_t l = 0; l < tables_.levels.size(); ++l) {
-            const int n = tables_.counts[l];
+        for (std::size_t l = 0; l < tables_->levels.size(); ++l) {
+            const int n = tables_->counts[l];
             if (n == 0)
                 continue;
-            const auto* geom = tables_.levels[l].geom.as<DeviceProductGeom>();
+            const auto* geom = tables_->levels[l].geom.as<DeviceProductGeom>();
             const auto& grid = chain_->multigrid().levels[l];
             const double weight = grid.weight();
             if (first)
@@ -924,6 +908,7 @@ void accumulate_host_forces(const std::vector<std::array<double, 3>>& force,
 struct GpwLoopState {
     GpwStep ks_build, advance;
     ScfTrace* trace = nullptr;
+    DeviceBuf control, votes, records;
     GpwStage ks_stage{ks_build, ATV::gpw::Phase::ks_build,
                       "gpw_ks_build_stage"};
     // The existing device operation fuses DIIS, eigen and density update.
@@ -938,13 +923,55 @@ struct GpwLoopState {
     }
 };
 
+/// Device state of a solve. A mounted method keeps it from one evaluation to
+/// the next: grids, transforms and matrices are allocated again only when their
+/// shape changes, and tables that follow the atoms only when they grow. Every
+/// solve uploads its geometry before it reads any of these buffers.
+struct GpwDft::DeviceState {
+    DeviceBuf n_ion, v_loc;           // fine grid
+    DeviceBuf kinetic, potential, h0; // AO matrices
+    DeviceBuf h, h_alpha, h_beta;
+    DeviceBuf force_peak; // largest |V_eff| of a level
+    DeviceProductTables tables;
+    ProductMultigridWorkspace multigrid;
+    ProductWeightPackDevice pack;
+    std::unique_ptr<KsChainDevice> grid;
+    EnergyWorkspace energies;
+    internal::GpwForceWorkspace forces;
+    AoDiisEigenDevice alpha, beta;
+
+    /// Upload the ionic fields, `v_loc` as zero when the host has none.
+    void upload_fields(const std::vector<double>& ions,
+                       const std::vector<double>& local, cudaStream_t stream) {
+        const std::size_t bytes = ions.size() * sizeof(double);
+        n_ion.reserve(bytes, "malloc d_n_ion");
+        v_loc.reserve(bytes, "malloc d_v_loc");
+        check_cuda(cudaMemcpyAsync(n_ion.p, ions.data(), bytes,
+                                   cudaMemcpyHostToDevice, stream),
+                   "H2D n_ion");
+        if (local.empty())
+            check_cuda(cudaMemsetAsync(v_loc.p, 0, bytes, stream),
+                       "zero v_loc");
+        else
+            check_cuda(cudaMemcpyAsync(v_loc.p, local.data(), bytes,
+                                       cudaMemcpyHostToDevice, stream),
+                       "H2D v_loc");
+    }
+    KsChainDevice& single_grid(const CollocateGridDesc& desc,
+                               cudaStream_t stream) {
+        if (!grid || grid->stream() != stream || !(grid->coll_grid() == desc))
+            grid = std::make_unique<KsChainDevice>(desc, stream);
+        return *grid;
+    }
+};
+
 GpwDft::GpwDft(std::vector<cpu::gpw::Kind> species, double cutoff,
                cpu::xc::XCType functional, std::vector<double> subgrid_cutoffs,
                std::optional<ATV::pw::D2> dispersion)
     : kinds(std::move(species)), subgrid_cutoffs_ry(std::move(subgrid_cutoffs)),
       cutoff_ry(cutoff), xc(functional), d2(std::move(dispersion)),
-      ngrids(1 + static_cast<int>(subgrid_cutoffs_ry.size())),
       loop_(std::make_unique<GpwLoopState>()) {
+    ngrids = 1 + static_cast<int>(subgrid_cutoffs_ry.size());
     this->on(ATV::gpw::Phase::ks_build).add_ref(loop_->ks_stage);
     this->on(ATV::gpw::Phase::diagonalize).add_ref(loop_->eigen_stage);
     this->add_criterion_ref(loop_->criterion);
@@ -962,25 +989,10 @@ GpwDft::~GpwDft() {
     }
 }
 GpwDft::GpwDft(GpwDft&& other)
-    : cuda::Driver<ATV::gpw::Phase>(std::move(other)),
+    : cuda::Driver<ATV::gpw::Phase>(std::move(other)), GpwSettings(other),
       kinds(std::move(other.kinds)),
       subgrid_cutoffs_ry(other.subgrid_cutoffs_ry), cutoff_ry(other.cutoff_ry),
-      xc(other.xc), d2(std::move(other.d2)), ngrids(other.ngrids),
-      rel_cutoff(other.rel_cutoff),
-      progression_factor(other.progression_factor),
-      commensurate(other.commensurate), n_occ(other.n_occ),
-      n_alpha(other.n_alpha), n_beta(other.n_beta), max_iter(other.max_iter),
-      tol(other.tol), residual_tol(other.residual_tol),
-      eps_default(other.eps_default), mix(other.mix),
-      diis_depth(other.diis_depth), lindep_threshold(other.lindep_threshold),
-      level_shift(other.level_shift), nonperiodic(other.nonperiodic),
-      local_pp_on_grid(other.local_pp_on_grid), use_ot(other.use_ot),
-      k_mesh{other.k_mesh[0], other.k_mesh[1], other.k_mesh[2]},
-      k_points(std::move(other.k_points)),
-      k_point_weights(std::move(other.k_point_weights)),
-      k_time_reversal(other.k_time_reversal),
-      k_gamma_centered(other.k_gamma_centered),
-      stress_strain_h(other.stress_strain_h), stress_axes(other.stress_axes),
+      xc(other.xc), d2(std::move(other.d2)),
       cell_{other.cell_[0], other.cell_[1], other.cell_[2]},
       result_(std::move(other.result_)), built_(other.built_),
       loop_(std::move(other.loop_)) {
@@ -997,6 +1009,7 @@ void GpwDft::release_backend_() {
     } catch (...) {
         failure = std::current_exception();
     }
+    device_.reset(); // before its stream
     try {
         this->backend_->shutdown();
     } catch (...) {
@@ -1024,12 +1037,10 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
     ctx.loop.metrics = &metrics_;
     const int cap = budget < 0 ? max_iter : std::min(budget, max_iter);
     const auto stream = static_cast<cudaStream_t>(ctx.stream);
-    DeviceBuf state, slots, records;
     ScfControl host{};
     host.previous = std::numeric_limits<double>::quiet_NaN();
-    check_cuda(ATV::cuda::device_malloc(&state.p, sizeof(host)),
-               "allocate SCF control");
-    auto* device = state.as<ScfControl>();
+    loop_->control.reserve(sizeof(host), "allocate SCF control");
+    auto* device = loop_->control.as<ScfControl>();
     loop_->criterion.device = device;
     check_cuda(cudaMemcpyAsync(device, &host, sizeof(host),
                                cudaMemcpyHostToDevice, stream),
@@ -1051,12 +1062,11 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
         votes.push_back(
             {Verdict::Continue, policy->contributes_to_convergence()});
     }
-    slots.upload(votes, stream, "initialize criterion votes");
+    loop_->votes.upload(votes, stream, "initialize criterion votes");
     if (cap > 0 && std::getenv("ATV_GPW_CUDA_TRACE")) {
-        check_cuda(ATV::cuda::device_malloc(&records.p, sizeof(ScfTrace)
-                                                            * ScfWindow::chunk),
-                   "allocate SCF trace");
-        loop_->trace = records.as<ScfTrace>();
+        loop_->records.reserve(sizeof(ScfTrace) * ScfWindow::chunk,
+                               "allocate SCF trace");
+        loop_->trace = loop_->records.as<ScfTrace>();
     }
 #ifndef ATV_GPU_HIP
     GraphRing ks_graph, advance_graph;
@@ -1079,7 +1089,7 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
         else
             this->step_borrowed_(ctx, frame, iter);
         DispatchGuard guard{*this};
-        auto* entries = slots.as<Contribution>();
+        auto* entries = loop_->votes.as<Contribution>();
         for (std::size_t i = 0; i < policies.size(); ++i)
             policies[i](&device->metrics, iter, &device->enabled,
                         &entries[i].vote, stream);
@@ -1212,54 +1222,43 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
         e_self += core_self_energy(a);
     const double e_overlap =
         cpu::gpw::internal::core_overlap_energy(atoms, cfg.cell_, true);
-    DeviceKsBuffers dev;
-    dev.alloc_grids(npts);
-    check_cuda(cudaMemcpyAsync(dev.d_n_ion, n_ion.data(), bytes,
-                               cudaMemcpyHostToDevice, stream),
-               "H2D n_ion multi-k");
-    check_cuda(cudaMemcpyAsync(dev.d_v_loc, v_locsr.data(), bytes,
-                               cudaMemcpyHostToDevice, stream),
-               "H2D v_loc multi-k");
+    auto& device = *device_;
+    device.upload_fields(n_ion, v_locsr, stream);
+    const auto* d_n_ion = device.n_ion.as<double>();
+    const auto* d_v_loc = device.v_loc.as<double>();
 
-    // Device geometry is scoped to this solve. Mutable P and H remain in the
+    // The Bloch tables are scoped to this solve. Mutable P and H remain in the
     // common k-point DIIS workspace, with a real density stack for multigrid.
-    std::unique_ptr<const DeviceProductTables> product_tables;
     DeviceBuf d_phases, d_stack, d_product_h;
-    ProductWeightPackDevice pack;
-    std::unique_ptr<ProductMultigridWorkspace> ks_mg;
-    std::unique_ptr<KsChainDevice> ks_sg;
+    auto& pack = device.pack;
+    auto& ks_mg = device.multigrid;
+    KsChainDevice* ks_sg = nullptr;
     DeviceBuf d_rho, d_rho_beta;
     std::unique_ptr<const KpointBasisDevice> device_basis;
     KpointCollocateDevice kcoll;
     KpointIntegrateDevice kint;
     if (use_mg) {
-        product_tables = std::make_unique<const DeviceProductTables>(
-            geometry.products, /*bloch=*/true, stream);
-        pack.build(stream, nb, product_tables->prims.as<DevicePrimRef>(),
-                   product_tables->contribs.as<DevicePrimContrib>(), ncells);
-        ks_mg = std::make_unique<ProductMultigridWorkspace>(
-            mg, *product_tables, cfg.eps_default, stream);
+        device.tables.build(geometry.products, /*bloch=*/true, stream);
+        pack.build(stream, nb, device.tables.prims.as<DevicePrimRef>(),
+                   device.tables.contribs.as<DevicePrimContrib>(), ncells);
+        ks_mg.build(mg, device.tables, cfg.eps_default, stream);
         std::vector<double2> phases;
         phases.reserve(static_cast<std::size_t>(nk) * ncells);
         for (const auto& row : geometry.bloch_cell_phases)
             for (const auto phase : row)
                 phases.push_back(make_double2(phase.real(), phase.imag()));
         d_phases.upload(phases, stream, "upload product Bloch phases");
-        check_cuda(
-            ATV::cuda::device_malloc(&d_stack.p, stack_size * sizeof(double)),
-            "allocate Bloch product density stack");
-        check_cuda(
-            ATV::cuda::device_malloc(&d_product_h.p, nn * sizeof(double2)),
-            "allocate Bloch product Hamiltonian");
+        d_stack.reserve(stack_size * sizeof(double),
+                        "allocate Bloch product density stack");
+        d_product_h.reserve(nn * sizeof(double2),
+                            "allocate Bloch product Hamiltonian");
     } else {
-        check_cuda(ATV::cuda::device_malloc(&d_rho.p, bytes),
-                   "malloc d_rho multi-k");
+        d_rho.reserve(bytes, "malloc d_rho multi-k");
         if (uks)
-            check_cuda(ATV::cuda::device_malloc(&d_rho_beta.p, bytes),
-                       "malloc d_rho_beta multi-k");
+            d_rho_beta.reserve(bytes, "malloc d_rho_beta multi-k");
         device_basis = std::make_unique<const KpointBasisDevice>(stream, kbg);
         kcoll.build(*device_basis);
-        ks_sg = std::make_unique<KsChainDevice>(to_coll(grid), stream);
+        ks_sg = &device.single_grid(to_coll(grid), stream);
         kint.build(*device_basis);
         for (int ik = 0; ik < nk; ++ik) {
             const CplxMatrix H0k = T_k[ik] + Vnl_k[ik];
@@ -1329,7 +1328,7 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
     std::vector<DeviceBuf> t_k_bufs(static_cast<std::size_t>(nk));
     std::vector<DeviceBuf> vnl_k_bufs(static_cast<std::size_t>(nk));
     std::vector<internal::BlochTerm> terms;
-    EnergyWorkspace energies(stream);
+    auto& energies = device.energies;
     auto upload_rm_to_cm = [&](const CplxMatrix& M, double* d_cm) {
         std::vector<Cplx> cm(static_cast<std::size_t>(nb)
                              * static_cast<std::size_t>(nb));
@@ -1365,10 +1364,8 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
     }
     DeviceBuf d_terms, partial;
     d_terms.upload(terms, stream, "upload Bloch contractions");
-    check_cuda(ATV::cuda::device_malloc(&partial.p, 2 * terms.size()
-                                                        * grid_size(nb * nb)
-                                                        * sizeof(double)),
-               "allocate Bloch energy partials");
+    partial.reserve(2 * terms.size() * grid_size(nb * nb) * sizeof(double),
+                    "allocate Bloch energy partials");
 
     auto collocate_spin = [&](const KpointDiisEigenDevice& spin, double* rho) {
         kcoll.zero_rho(rho);
@@ -1376,7 +1373,7 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
             kcoll.collocate_k_device_cm(ik, spin.d_P(ik), weights[ik], rho);
     };
 
-    const auto& fine = use_mg ? ks_mg->fine_chain() : *ks_sg;
+    const auto& fine = use_mg ? ks_mg.fine_chain() : *ks_sg;
     auto build_k_energy = [&]() {
         KsEnergyView e;
         if (use_mg) {
@@ -1390,18 +1387,18 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
                 static_cast<int>(nn), ncells, stack_size, tiles,
                 d_stack.as<double>());
             check_cuda(cudaGetLastError(), "accumulate Bloch product density");
-            e = ks_mg->run(pack, d_stack.as<double>(), dev.d_n_ion, dev.d_v_loc,
-                           cfg.eps_default * kProductMassMargin, kxc);
+            e = ks_mg.run(pack, d_stack.as<double>(), d_n_ion, d_v_loc,
+                          cfg.eps_default * kProductMassMargin, kxc);
         } else {
             collocate_spin(kdiis, d_rho.as<double>());
             if (uks) {
                 collocate_spin(kdiis_beta, d_rho_beta.as<double>());
                 e = ks_sg->run_uks_from_rho(d_rho.as<double>(),
-                                            d_rho_beta.as<double>(),
-                                            dev.d_n_ion, dev.d_v_loc, kxc);
+                                            d_rho_beta.as<double>(), d_n_ion,
+                                            d_v_loc, kxc);
             } else {
-                e = ks_sg->run_from_rho(d_rho.as<double>(), dev.d_n_ion,
-                                        dev.d_v_loc, nullptr, 0, nullptr, kxc);
+                e = ks_sg->run_from_rho(d_rho.as<double>(), d_n_ion, d_v_loc,
+                                        nullptr, 0, nullptr, kxc);
             }
         }
 
@@ -1859,6 +1856,11 @@ void GpwDft::build_on(cuda::Context& ctx, cuda::Frame& frame) {
 void GpwDft::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
     if (loop_)
         loop_->clear();
+    if (device_ && ctx.exec.backend == this->borrowed_backend_) {
+        check_cuda(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)),
+                   "finish mounted GPW work");
+        device_.reset();
+    }
     this->destroy_borrowed_(ctx, frame);
 }
 int GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
@@ -1888,10 +1890,12 @@ int GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
     solve_(assembly, workspace, nullptr, nullptr, nullptr, ctx, frame, budget,
            nullptr, resident && ctx.exec.forces_requested ? &frame : nullptr,
            resident && ctx.exec.stress_requested ? &sigma : nullptr);
-    if ((ctx.exec.forces_requested || ctx.exec.stress_requested)
-        && !result_.converged)
+    if (!result_.converged)
         throw std::runtime_error(
-            "cuda::gpw::GpwDft: nested derivatives require a converged SCF");
+            "cuda::gpw::GpwDft: SCF did not converge in "
+            + std::to_string(result_.iters)
+            + " iterations — a nested evaluation requires a converged SCF. "
+              "Raise max_iter or adjust the mixing settings");
     if (ctx.exec.stress_requested && !resident)
         sigma = stress_from_state_(assembly.geometry, result_, workspace);
     if (ctx.exec.forces_requested && !resident)
@@ -1921,6 +1925,10 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
     } clear{*loop_};
     const auto stream = static_cast<cudaStream_t>(ctx.stream);
     result_ = GpwResult{};
+    if (!device_)
+        device_ = std::make_unique<DeviceState>();
+    auto& device = *device_;
+    device.energies.build(stream);
     const auto& geometry = assembly.geometry;
     // Multi-k DIIS shares its loop across spin and grid representations.
     // Γ product path (guess_C/P) is not used here — multi-k cold-starts H0.
@@ -1959,94 +1967,66 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
         cpu::gpw::internal::core_overlap_energy(core_overlap);
 
     const bool want_resident_force = resident_force || resident_target;
-    std::unique_ptr<internal::GpwForceWorkspace> force_workspace;
+    auto& force_workspace = device.forces;
     if (want_resident_force) {
-        if (uks || use_mg)
+        if (uks)
             throw std::logic_error(
-                "resident GPW force handoff requires Gamma RKS single grid");
-        force_workspace =
-            prepare_force_workspace_(geometry, core_overlap, stream);
+                "resident GPW force handoff requires Gamma RKS");
+        build_force_workspace_(geometry, core_overlap, stream, force_workspace);
     } else if (!uks && !use_mg) {
-        force_workspace = std::make_unique<internal::GpwForceWorkspace>();
-        force_workspace->build_grid(geometry.cbg, nb, stream);
+        force_workspace.build_grid(geometry.cbg, nb, stream);
     }
 
     const auto& pset = geometry.products;
     const auto& C0 = assembly.C0;
 
-    // Non-default stream for product SCF: grid upload + mid-SCF H2D/D2H + KS.
-
-    // Device KS workspace: n_ion / v_loc on fine grid once (stream-ordered).
-    DeviceKsBuffers dev;
-    const long npts = grid.npts();
-    dev.alloc_grids(npts);
-    const size_t bytes = static_cast<size_t>(npts) * sizeof(double);
-    check_cuda(cudaMemcpyAsync(dev.d_n_ion, n_ion.data(), bytes,
-                               cudaMemcpyHostToDevice, stream),
-               "H2D n_ion");
-    if (!v_locsr.empty())
-        check_cuda(cudaMemcpyAsync(dev.d_v_loc, v_locsr.data(), bytes,
-                                   cudaMemcpyHostToDevice, stream),
-                   "H2D v_loc");
-    else
-        check_cuda(cudaMemsetAsync(dev.d_v_loc, 0, bytes, stream),
-                   "zero v_loc");
+    device.upload_fields(n_ion, v_locsr, stream);
+    const auto* d_n_ion = device.n_ion.as<double>();
 
     const cpu::xc::XCType kxc = to_ks_xc(xc);
-    const double* d_vloc_arg = v_locsr.empty() ? nullptr : dev.d_v_loc;
+    const double* d_vloc_arg =
+        v_locsr.empty() ? nullptr : device.v_loc.as<double>();
     const double eps_drop = eps * kProductMassMargin;
     const bool use_diis = diis_depth > 0;
 
     // Single-grid chain (RKS/UKS) vs multi-grid chain (RKS only).
-    std::unique_ptr<KsChainDevice> ks_sg;
-    std::unique_ptr<const DeviceProductTables> tables;
-    std::unique_ptr<ProductMultigridWorkspace> ks_mg;
-    ProductWeightPackDevice wpack;
+    KsChainDevice* ks_sg = nullptr;
+    auto& tables = device.tables;
+    auto& ks_mg = device.multigrid;
+    auto& wpack = device.pack;
     if (use_mg) {
-        tables =
-            std::make_unique<const DeviceProductTables>(pset, false, stream);
-        if (std::accumulate(tables->counts.begin(), tables->counts.end(), 0)
-            < 1)
+        tables.build(pset, false, stream);
+        if (std::accumulate(tables.counts.begin(), tables.counts.end(), 0) < 1)
             throw std::runtime_error(
                 "cuda::gpw::GpwDft::run: empty product list after "
                 "build_products (basis/radius screening dropped every pair)");
-        wpack.build(stream, nb, tables->prims.as<DevicePrimRef>(),
-                    tables->contribs.as<DevicePrimContrib>());
-        ks_mg = std::make_unique<ProductMultigridWorkspace>(mg, *tables, eps,
-                                                            stream);
+        wpack.build(stream, nb, tables.prims.as<DevicePrimRef>(),
+                    tables.contribs.as<DevicePrimContrib>());
+        ks_mg.build(mg, tables, eps, stream);
+        if (want_resident_force)
+            device.force_peak.reserve(sizeof(double),
+                                      "malloc force window bound");
     } else {
         wpack.build(stream, nb, nullptr, nullptr);
-        ks_sg = std::make_unique<KsChainDevice>(to_coll(grid), stream);
+        ks_sg = &device.single_grid(to_coll(grid), stream);
         if (uks)
             ks_sg->prepare_compact_uks(geometry.cbg, nb, kxc);
     }
 
-    // T / Vpp on device for mid-SCF energy pieces without downloading P.
-    EnergyWorkspace energies(stream);
-    DeviceBuf t_buf;
-    DeviceBuf vpp_buf;
-    check_cuda(ATV::cuda::device_malloc(&t_buf.p, static_cast<size_t>(nb) * nb
-                                                      * sizeof(double)),
-               "malloc d_T");
-    check_cuda(ATV::cuda::device_malloc(&vpp_buf.p, static_cast<size_t>(nb) * nb
-                                                        * sizeof(double)),
-               "malloc d_Vpp");
-    double* d_T = t_buf.as<double>();
-    double* d_Vpp = vpp_buf.as<double>();
-    wpack.upload_matrix(T.data(), d_T);
-    wpack.upload_matrix(Vpp.data(), d_Vpp);
-
-    // H0 = T + Vpp on device once; mid-SCF H = H0 + V without V_AO D2H
-    // (cuda-gpw-device-h-assemble; CUDA-only iron law).
-    DeviceBuf h0_buf;
-    DeviceBuf h_work_buf;
+    // H0 = T + Vpp on device once; every build then adds V there. T and Vpp
+    // stay separate for the energy terms.
+    auto& energies = device.energies;
     const size_t mat_bytes =
         static_cast<size_t>(nb) * static_cast<size_t>(nb) * sizeof(double);
-    check_cuda(ATV::cuda::device_malloc(&h0_buf.p, mat_bytes), "malloc d_H0");
-    check_cuda(ATV::cuda::device_malloc(&h_work_buf.p, mat_bytes),
-               "malloc d_H_work");
-    double* d_H0 = h0_buf.as<double>();
-    double* d_H_work = h_work_buf.as<double>();
+    const auto matrix = [mat_bytes](DeviceBuf& buffer, const char* label) {
+        return static_cast<double*>(buffer.reserve(mat_bytes, label));
+    };
+    double* d_T = matrix(device.kinetic, "malloc d_T");
+    double* d_Vpp = matrix(device.potential, "malloc d_Vpp");
+    double* d_H0 = matrix(device.h0, "malloc d_H0");
+    double* d_H_work = matrix(device.h, "malloc d_H_work");
+    wpack.upload_matrix(T.data(), d_T);
+    wpack.upload_matrix(Vpp.data(), d_Vpp);
     launch_add_mats(d_T, d_Vpp, d_H0, nb * nb, stream);
 
     // Fixed-density and iterative runs both assemble H on the device.
@@ -2095,8 +2075,8 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
         // Dual-spin device Pulay DIIS + cuSOLVER eigen
         // (cuda-gpw-uks-device-diis). S/X shared; one channel per spin.
         const int n_mo_uks = static_cast<int>(assembly.X.shape(1));
-        AoDiisEigenDevice ao_a;
-        AoDiisEigenDevice ao_b;
+        auto& ao_a = device.alpha;
+        auto& ao_b = device.beta;
         ao_a.build(stream, nb, n_mo_uks, use_diis ? diis_depth : 0, n_alpha,
                    /*occ_factor=*/1.0, level_shift);
         ao_b.build(stream, nb, n_mo_uks, use_diis ? diis_depth : 0, n_beta,
@@ -2115,22 +2095,15 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
         }
 
         // Device H workspaces for α/β (cuda-gpw-uks-device-h).
-        DeviceBuf ha_buf;
-        DeviceBuf hb_buf;
-        check_cuda(ATV::cuda::device_malloc(&ha_buf.p, mat_bytes),
-                   "malloc d_Ha");
-        check_cuda(ATV::cuda::device_malloc(&hb_buf.p, mat_bytes),
-                   "malloc d_Hb");
-        double* d_Ha = ha_buf.as<double>();
-        double* d_Hb = hb_buf.as<double>();
+        double* d_Ha = matrix(device.h_alpha, "malloc d_Ha");
+        double* d_Hb = matrix(device.h_beta, "malloc d_Hb");
 
         /// Mid-SCF: collocate device P, KS, integrate, H=H0+V on device.
         auto build_uks_energy_device = [&]() {
             const double* d_Pa_use = ao_a.d_P();
             const double* d_Pb_use = ao_b.d_P();
-            const auto e =
-                ks_sg->run_compact_uks(d_Pa_use, d_Pb_use, dev.d_n_ion,
-                                       d_vloc_arg, wpack.d_V(), d_H_work);
+            const auto e = ks_sg->run_compact_uks(
+                d_Pa_use, d_Pb_use, d_n_ion, d_vloc_arg, wpack.d_V(), d_H_work);
             launch_add_mats(d_H0, wpack.d_V(), d_Ha, nb * nb, stream);
             launch_add_mats(d_H0, d_H_work, d_Hb, nb * nb, stream);
 
@@ -2148,7 +2121,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
                     "cuda::gpw::GpwDft: max_iter==0 UKS requires guess_P and "
                     "guess_P_beta");
             build_uks_energy_device();
-            energies.download(result_, workspace, ks_sg.get(), true);
+            energies.download(result_, workspace, ks_sg, true);
             result_.P = Pa;
             result_.P_beta = Pb;
             download_hamiltonian(d_Ha, d_Hb);
@@ -2179,7 +2152,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
         // → dual diagonalize_fock (cuda-gpw-uks-payload-device).
         {
             build_uks_energy_device();
-            energies.download(result_, workspace, ks_sg.get(), true);
+            energies.download(result_, workspace, ks_sg, true);
             // Device eigen of assembled H = H0+V (already on d_Ha/d_Hb).
             // Boundary D2H of dual C/ε; densified d_P is not SCF energy density.
             result_.C = xt::zeros<double>({nb, n_mo_uks});
@@ -2220,7 +2193,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
     // Device Pulay DIIS + cuSOLVER eigen for RKS mid-SCF
     // (cuda-gpw-device-diis-eigen). S/X fixed for the geometry; P refreshed.
     const int n_mo = static_cast<int>(assembly.X.shape(1));
-    AoDiisEigenDevice ao_scf;
+    auto& ao_scf = device.alpha;
     ao_scf.build(stream, nb, n_mo, use_diis ? diis_depth : 0, n_occ,
                  /*occ_factor=*/2.0, level_shift);
     if (want_resident_force)
@@ -2234,55 +2207,22 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
         ao_scf.upload_C(C0.data());
     }
 
-    const bool host_mg = use_mg && std::getenv("ATV_GPW_CUDA_HOST_MG");
-    const auto* fine = use_mg ? &ks_mg->fine_chain() : ks_sg.get();
-    auto build_energy_device = [&](bool final) {
+    const auto* fine = use_mg ? &ks_mg.fine_chain() : ks_sg;
+    auto build_energy_device = [&]() {
         const double* d_P_use = ao_scf.d_P();
-        KsChainEnergies e{};
         KsEnergyView grid_energy{};
 
         if (!use_mg) {
             // Use the same screened compact basis for rho, its adjoint
             // potential projection and the single-grid Γ force terms.
-            force_workspace->collocate(d_P_use);
+            force_workspace.collocate(d_P_use);
             grid_energy =
-                ks_sg->run_from_rho(force_workspace->d_rho(), dev.d_n_ion,
+                ks_sg->run_from_rho(force_workspace.d_rho(), d_n_ion,
                                     d_vloc_arg, nullptr, 0, nullptr, kxc);
-            force_workspace->integrate(ks_sg->d_veff(), wpack.d_V());
-        } else if (final && host_mg) {
-            // Optional host collocation at the final payload boundary only.
-            RealMatrix P_host = xt::zeros<double>({nb, nb});
-            // d_P is column-major (RealMatrix / AoDiis).
-            check_cuda(cudaMemcpyAsync(P_host.data(), d_P_use, mat_bytes,
-                                       cudaMemcpyDeviceToHost, stream),
-                       "D2H P for host MG KS");
-            check_cuda(cudaStreamSynchronize(stream), "sync P D2H MG");
-            // Row-major Pvec for CPU product_density_weight.
-            std::vector<double> Pvec(static_cast<std::size_t>(nb) * nb);
-            for (int i = 0; i < nb; ++i)
-                for (int j = 0; j < nb; ++j)
-                    Pvec[static_cast<std::size_t>(i) * nb + j] = P_host(i, j);
-            std::vector<double> rho =
-                multigrid_collocate_rho(mg, pset, nb, Pvec, eps);
-            const cpu::gpw::internal::KsGridRks ks =
-                cpu::gpw::internal::ks_grid_build_rks(grid, rho, n_ion, v_locsr,
-                                                      xc, /*nonperiodic=*/false,
-                                                      false, false, false);
-            e.e_hartree = ks.e_hartree;
-            e.e_xc = ks.e_xc;
-            e.e_locgrid = ks.e_locgrid;
-            const std::vector<double> Vflat =
-                multigrid_integrate_veff(mg, pset, nb, ks.veff, eps);
-            RealMatrix Vgrid = xt::zeros<double>({nb, nb});
-            for (int i = 0; i < nb; ++i)
-                for (int j = 0; j < nb; ++j)
-                    Vgrid(i, j) = Vflat[static_cast<std::size_t>(i) * nb + j];
-            wpack.upload_matrix(Vgrid.data(), wpack.d_V());
-            workspace.veff = ks.veff;
-            workspace.v_es = ks.v_es;
+            force_workspace.integrate(ks_sg->d_veff(), wpack.d_V());
         } else {
-            grid_energy = ks_mg->run(wpack, d_P_use, dev.d_n_ion, d_vloc_arg,
-                                     eps_drop, kxc);
+            grid_energy =
+                ks_mg.run(wpack, d_P_use, d_n_ion, d_vloc_arg, eps_drop, kxc);
         }
 
         // H = H0 + V on device (no V_AO D2H).
@@ -2291,7 +2231,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
         auto* energy = energies.begin();
         wpack.frobenius(d_P_use, d_T, &energy->kinetic);
         wpack.frobenius(d_P_use, d_Vpp, &energy->potential);
-        energies.finish(grid_energy, e_self, e_overlap, e);
+        energies.finish(grid_energy, e_self, e_overlap);
     };
 
     // Fixed-density path (Car–Parrinello-class single KS eval).
@@ -2299,8 +2239,8 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
         if (guess_P == nullptr)
             throw std::invalid_argument(
                 "cuda::gpw::GpwDft: max_iter==0 requires guess_P");
-        build_energy_device(true);
-        energies.download(result_, workspace, host_mg ? nullptr : fine, false);
+        build_energy_device();
+        energies.download(result_, workspace, fine, false);
         result_.P = P;
         download_hamiltonian(d_H_work);
         result_.S = S;
@@ -2316,7 +2256,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
             "(default), or use cpu::gpw::GpwDft.");
 
     loop_->ks_build = [&]() {
-        build_energy_device(false);
+        build_energy_device();
         const double* residual = ao_scf.residual_device(d_H_work);
         energies.check(loop_->criterion.device, residual, nullptr, tol,
                        residual_tol, true, loop_->trace);
@@ -2330,15 +2270,29 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
     // state before any scientific payload is retrieved or any workspace dies.
     {
         const bool live_force = want_resident_force && result_.converged;
-        build_energy_device(true);
+        build_energy_device();
 
         if (live_force) {
             ao_scf.finalize_physical_force_state(d_H_work);
-            force_workspace->evaluate(ao_scf.d_physical_P(), ao_scf.d_W(),
-                                      ks_sg->d_veff(), ks_sg->d_v_es(),
-                                      local_pp_on_grid);
+            const double* d_P_final = ao_scf.d_physical_P();
+            if (use_mg) {
+                const double* d_rho =
+                    ks_mg.collocate(wpack, d_P_final, eps_drop);
+                force_workspace.evaluate(
+                    d_P_final, ao_scf.d_W(), fine->d_v_es(),
+                    local_pp_on_grid ? d_rho : nullptr,
+                    [&](const int* owner, double* force,
+                        unsigned long long* fraction) {
+                        ks_mg.add_forces(owner, device.force_peak.as<double>(),
+                                         force, fraction);
+                    });
+            } else {
+                force_workspace.evaluate(d_P_final, ao_scf.d_W(),
+                                         fine->d_veff(), fine->d_v_es(),
+                                         local_pp_on_grid);
+            }
         }
-        energies.download(result_, workspace, host_mg ? nullptr : fine, false);
+        energies.download(result_, workspace, fine, false);
         // CPU store_converged_state publishes the raw-H projector.
         // The accepted density determined the energy and potential above.
         result_.C = xt::zeros<double>({nb, n_mo});
@@ -2363,7 +2317,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
             if (resident_target) {
                 const int na = static_cast<int>(atoms.size());
                 publish_force<<<(na + 255) / 256, 256, 0, stream>>>(
-                    *resident_target, force_workspace->d_forces(), nullptr, na,
+                    *resident_target, force_workspace.d_forces(), nullptr, na,
                     units::kHartreePerBohrInEvPerAngstrom);
                 check_cuda(cudaGetLastError(), "publish resident GPW forces");
             }
@@ -2374,7 +2328,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
                     ~ReadbackFence() { cudaStreamSynchronize(stream); }
                 } fence{stream};
                 check_cuda(cudaMemcpyAsync(final_force.data(),
-                                           force_workspace->d_forces(),
+                                           force_workspace.d_forces(),
                                            final_force.size() * sizeof(double),
                                            cudaMemcpyDeviceToHost, stream),
                            "final Frame force boundary");
@@ -2390,10 +2344,9 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
     return result_;
 }
 
-std::unique_ptr<internal::GpwForceWorkspace>
-GpwDft::prepare_force_workspace_(const GpwGeometry& geometry,
-                                 const gaussian_core::Model& core_overlap,
-                                 cudaStream_t stream) {
+void GpwDft::build_force_workspace_(
+    const GpwGeometry& geometry, const gaussian_core::Model& core_overlap,
+    cudaStream_t stream, internal::GpwForceWorkspace& workspace) const {
     using cpu::gpw::internal::deriv_bf;
     // Precompute geometry terms only. P and W remain on the device.
     const auto& atoms = geometry.atoms;
@@ -2404,7 +2357,8 @@ GpwDft::prepare_force_workspace_(const GpwGeometry& geometry,
     const int na = static_cast<int>(atoms.size());
     const bool periodic = !nonperiodic;
     const auto& grid = geometry.grid;
-    if (geometry.cbg.npts != grid.npts())
+    const bool products = ngrids > 1;
+    if (!products && geometry.cbg.npts != grid.npts())
         throw std::logic_error(
             "resident GPW forces require the assembled compact basis grid");
     std::vector<int> offsets(atoms.size() + 1, 0),
@@ -2454,12 +2408,6 @@ GpwDft::prepare_force_workspace_(const GpwGeometry& geometry,
         [&](int atom, int axis, int mu, int nu, double p) {
             entries.push_back({3 * atom + axis, mu + nu * nb, 0, p});
         });
-    std::vector<GridBasisFunction> derivative_flat(3 * basis.size());
-    for (int mu = 0; mu < nb; ++mu)
-        for (int k = 0; k < 3; ++k)
-            derivative_flat[3 * mu + k] = std::move(derivative[mu][k]);
-    const auto derivatives =
-        build_compact_basis_grid(grid, derivative_flat, periodic, eps_default);
     std::vector<internal::DeviceForceAtom> force_atoms(atoms.size());
     for (int a = 0; a < na; ++a) {
         auto& out = force_atoms[a];
@@ -2473,51 +2421,66 @@ GpwDft::prepare_force_workspace_(const GpwGeometry& geometry,
         for (int k = 0; k < out.n_cloc; ++k)
             out.cloc[k] = atom.cloc[k];
     }
-    auto workspace = std::make_unique<internal::GpwForceWorkspace>();
-    workspace->build(to_coll(grid), geometry.cbg, derivatives, owner,
-                     force_atoms, entries, core_overlap.pairs(), stream);
+    if (products) {
+        workspace.build(to_coll(grid), owner, force_atoms, entries,
+                        core_overlap.pairs(), stream);
+    } else {
+        std::vector<GridBasisFunction> derivative_flat(3 * basis.size());
+        for (int mu = 0; mu < nb; ++mu)
+            for (int k = 0; k < 3; ++k)
+                derivative_flat[3 * mu + k] = std::move(derivative[mu][k]);
+        const auto derivatives = build_compact_basis_grid(
+            grid, derivative_flat, periodic, eps_default);
+        workspace.build(to_coll(grid), geometry.cbg, derivatives, owner,
+                        force_atoms, entries, core_overlap.pairs(), stream);
+    }
     if (std::getenv("ATV_GPW_CUDA_TRACE"))
         std::fprintf(stderr,
                      "[cuda gpw force cold] ao_entries=%zu geometry_bytes=%zu "
                      "scratch_bytes=%zu W_P_bytes=%zu\n",
-                     workspace->ao_entries(), workspace->geometry_bytes(),
-                     workspace->scratch_bytes(),
+                     workspace.ao_entries(), workspace.geometry_bytes(),
+                     workspace.scratch_bytes(),
                      2 * basis.size() * basis.size() * sizeof(double));
-    return workspace;
 }
 
 cpu::gpw::GpwDft GpwDft::cpu_shell_() const {
-    const auto& m = *this;
-    cpu::gpw::GpwDft c(m.kinds, m.cutoff_ry, m.xc, m.subgrid_cutoffs_ry);
-    cpu::gpw::internal::GpwDftAccess::set_cell(
-        c, {m.cell_[0], m.cell_[1], m.cell_[2]});
-    c.ngrids = m.ngrids;
-    c.rel_cutoff = m.rel_cutoff;
-    c.progression_factor = m.progression_factor;
-    c.commensurate = m.commensurate;
-    c.n_occ = m.n_occ;
-    c.n_alpha = m.n_alpha;
-    c.n_beta = m.n_beta;
-    c.max_iter = m.max_iter;
-    c.tol = m.tol;
-    c.residual_tol = m.residual_tol;
-    c.eps_default = m.eps_default;
-    c.mix = m.mix;
-    c.diis_depth = m.diis_depth;
-    c.lindep_threshold = m.lindep_threshold;
-    c.level_shift = m.level_shift;
-    c.nonperiodic = m.nonperiodic;
-    c.local_pp_on_grid = m.local_pp_on_grid;
-    c.use_ot = m.use_ot;
-    c.k_time_reversal = m.k_time_reversal;
-    c.k_gamma_centered = m.k_gamma_centered;
-    c.stress_strain_h = m.stress_strain_h;
-    c.stress_axes = m.stress_axes;
-    c.k_points = m.k_points;
-    c.k_point_weights = m.k_point_weights;
-    for (int d = 0; d < 3; ++d)
-        c.k_mesh[d] = m.k_mesh[d];
-    return c;
+    // Names every setting: a new one does not compile until it is passed on.
+    const auto& [ngrids, rel_cutoff, progression_factor, commensurate, n_occ,
+                 n_alpha, n_beta, max_iter, tol, residual_tol, eps_default, mix,
+                 diis_depth, lindep_threshold, level_shift, nonperiodic,
+                 local_pp_on_grid, use_ot, k_mesh, k_points, k_point_weights,
+                 k_time_reversal, k_gamma_centered, stress_strain_h,
+                 stress_axes] = static_cast<const GpwSettings&>(*this);
+    cpu::gpw::GpwDft shell(kinds, cutoff_ry, xc, subgrid_cutoffs_ry);
+    cpu::gpw::internal::GpwDftAccess::set_cell(shell,
+                                               {cell_[0], cell_[1], cell_[2]});
+    shell.ngrids = ngrids;
+    shell.rel_cutoff = rel_cutoff;
+    shell.progression_factor = progression_factor;
+    shell.commensurate = commensurate;
+    shell.n_occ = n_occ;
+    shell.n_alpha = n_alpha;
+    shell.n_beta = n_beta;
+    shell.max_iter = max_iter;
+    shell.tol = tol;
+    shell.residual_tol = residual_tol;
+    shell.eps_default = eps_default;
+    shell.mix = mix;
+    shell.diis_depth = diis_depth;
+    shell.lindep_threshold = lindep_threshold;
+    shell.level_shift = level_shift;
+    shell.nonperiodic = nonperiodic;
+    shell.local_pp_on_grid = local_pp_on_grid;
+    shell.use_ot = use_ot;
+    shell.k_points = k_points;
+    shell.k_point_weights = k_point_weights;
+    shell.k_time_reversal = k_time_reversal;
+    shell.k_gamma_centered = k_gamma_centered;
+    shell.stress_strain_h = stress_strain_h;
+    shell.stress_axes = stress_axes;
+    std::copy_n(k_mesh, 3, shell.k_mesh);
+    // D2 is not passed: the device term adds its energy and derivatives.
+    return shell;
 }
 
 std::vector<std::array<double, 3>>
@@ -2527,16 +2490,9 @@ GpwDft::forces_from_state_(const GpwGeometry& geometry, const GpwResult& scf,
     if (!scf.converged)
         throw std::runtime_error(
             "cuda::gpw::GpwDft::forces: SCF did not converge");
-    if (uses_resident_forces()) {
-        if (scf.P.size() == 0 || scf.C.size() == 0 || scf.eps.empty())
-            throw std::runtime_error(
-                "cuda::gpw::GpwDft::forces: converged result missing P/C/eps");
-        if (workspace.veff.empty() || workspace.v_es.empty())
-            throw std::runtime_error(
-                "cuda::gpw::GpwDft::forces: missing SCF grids");
-        throw std::runtime_error("cuda::gpw::GpwDft::forces: Gamma single-grid "
-                                 "force requires live device SCF state");
-    }
+    if (uses_resident_forces())
+        throw std::runtime_error("cuda::gpw::GpwDft::forces: Gamma RKS forces "
+                                 "require the live device SCF state");
     // Host contractions borrow the same geometry and accepted SCF workspace.
     auto shell = cpu_shell_();
     auto force = cpu::gpw::internal::gpw_forces_from_scf(geometry, shell, scf,

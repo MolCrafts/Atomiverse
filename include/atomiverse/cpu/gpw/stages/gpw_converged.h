@@ -2,11 +2,12 @@
 /// @brief GpwConverged — Criterion at `gpw::Phase::check` for GPW SCF.
 #pragma once
 
-#include <cmath>
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "atomiverse/core/gpw/internal/diis_gate.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/component/criterion.h"
@@ -15,54 +16,68 @@ namespace ATV {
 namespace cpu {
 namespace gpw {
 
-/// @brief GPW convergence Criterion — shipping `|ΔE| ∧ max|err|` gate.
+/// Residual of one orbital-transformation step and the limit it must stay below
+/// [Ha]. An infinite limit leaves the decision to the energy change.
+using OtResidual = std::pair<double, double>;
+
+/// @brief GPW convergence Criterion: energy change and residual.
 ///
-/// Does not re-measure: KsBuildStage already applied the gate to
-/// `skip_update`. This Criterion only **judges** that flag so the Driver
-/// can stop. Algorithms still never write `IterationStatus` themselves.
+/// The KS stage publishes the energy and the residual; this Criterion alone
+/// holds them against the thresholds. The later stages ask the same `accepts()`
+/// whether to keep the density that produced the current Hamiltonian.
 class GpwConverged : public cpu::Criterion {
   public:
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
     bool contributes_to_convergence() const override { return true; }
 
-    /// @param skip_update Flag set by KsBuildStage when the residual gate holds.
-    explicit GpwConverged(const bool& skip_update, bool respect_nostop = true)
-        : skip_update_(skip_update), respect_nostop_(respect_nostop) {}
+    /// @param previous Energy of the previous iteration [Ha]; NaN at the first.
+    /// @param energy Energy of this iteration [Ha].
+    /// @param residual Residual of this iteration [Ha].
+    /// @param tol Energy change threshold [Ha].
+    /// @param residual_tol Residual threshold [Ha].
+    /// @param respect_nostop Honour the `ATV_GPW_NOSTOP` debug variable.
+    GpwConverged(const double& previous, const double& energy,
+                 const double& residual, const double& tol,
+                 const double& residual_tol, bool respect_nostop = true)
+        : previous_(previous), energy_(energy), residual_(residual), tol_(tol),
+          residual_tol_(residual_tol), respect_nostop_(respect_nostop) {}
 
     /// @brief Component identifier / stop reason.
     /// @return `"gpw_converged"`.
     std::string name() const override { return "gpw_converged"; }
 
-    /// @brief Bind to `gpw::Phase::check` (measurement is a no-op).
+    /// @brief Bind to `gpw::Phase::check` (nothing is measured there).
     /// @return Single binding.
     std::vector<DefaultBinding> default_bindings() const override {
         return {ATV::make_binding(ATV::gpw::Phase::check, 0)};
     }
 
-    /// @brief No-op measure (gate already decided in KsBuildStage).
-    /// @param ctx Launch context; self-guards on `gpw::Phase::check`.
-    void launch(const LaunchContext& ctx) override {
-        if (!ctx.at(ATV::gpw::Phase::check))
-            return;
-    }
+    /// @brief No-op: the KS stage publishes the values.
+    void launch(const LaunchContext&) override {}
 
-    /// @brief Judge the KsBuild residual gate.
-    /// @param state Unused.
-    /// @return `Converged` when `skip_update` is set (and NOSTOP unset).
-    ATV::Verdict verdict(const cpu::LoopState& state) override {
-        (void)state;
+    /// @brief Hold the published values against the thresholds.
+    /// @return Whether both are met.
+    bool accepts() const {
         if (respect_nostop_ && std::getenv("ATV_GPW_NOSTOP") != nullptr)
-            return ATV::Verdict::Continue;
-        return skip_update_ ? ATV::Verdict::Converged : ATV::Verdict::Continue;
+            return false;
+        return ATV::gpw::internal::diis_gate(previous_, energy_, residual_,
+                                             tol_, residual_tol_);
     }
 
-    /// @brief Reset (nothing owned beyond the external flag).
-    void reset() {}
+    /// @brief Judge the iteration.
+    /// @return `Converged` when `accepts()`, else `Continue`.
+    ATV::Verdict verdict(const cpu::LoopState&) override {
+        return accepts() ? ATV::Verdict::Converged : ATV::Verdict::Continue;
+    }
 
   private:
-    const bool& skip_update_;
-    bool respect_nostop_; ///< Preserve the DIIS-only debug override for OT.
+    const double& previous_;
+    const double& energy_;
+    const double& residual_;
+    const double& tol_;
+    const double& residual_tol_;
+    bool respect_nostop_; ///< False for OT, which never honoured the variable.
 };
 
 } // namespace gpw

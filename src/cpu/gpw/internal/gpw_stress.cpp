@@ -195,8 +195,7 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg,
                         const std::vector<CplxMatrix>& P_k,
                         const std::vector<CplxMatrix>& W_k,
                         const std::vector<CplxMatrix>* Pa_k = nullptr,
-                        const std::vector<CplxMatrix>* Pb_k = nullptr,
-                        const std::vector<double>* vol_ratio = nullptr) {
+                        const std::vector<CplxMatrix>* Pb_k = nullptr) {
     const bool uks = Pa_k != nullptr;
     if (uks && Pb_k == nullptr)
         throw std::invalid_argument(
@@ -345,7 +344,6 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg,
                 atoms[static_cast<std::size_t>(i)].pos[1],
                 atoms[static_cast<std::size_t>(i)].pos[2]};
         }
-        constexpr double kAng2Bohr = 1.0 / 0.52917720859;
         if (cfg.mbd) {
             // Geometry-only MBD@rsSCS, rebuilt at the strained cell exactly
             // as on the Gamma path (energy_fixed_P). The k path is already
@@ -354,30 +352,16 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg,
             // the Ewald + MBD k-mesh lattice sum.
             const bool mbd_per = cfg.mbd_k_mesh[0] > 0 || cfg.mbd_k_mesh[1] > 0
                                  || cfg.mbd_k_mesh[2] > 0;
-            // Fixed Hirshfeld volumes from the reference SCF (density-chain
-            // out of scope — same policy as ionic forces).
-            const std::vector<double> empty;
-            const std::vector<double>& vr =
-                (vol_ratio != nullptr) ? *vol_ratio : empty;
-            if (cfg.hirshfeld && vr.empty())
-                throw std::runtime_error(
-                    "gpw_stress MBD: hirshfeld requires SCF volume_ratios");
             e_disp = mbd_rsscs_energy(Z, pos, cell.data(), mbd_per, 0.83, 6.0,
-                                      vr, mbd_per ? cfg.mbd_k_mesh : nullptr);
+                                      {}, mbd_per ? cfg.mbd_k_mesh : nullptr);
         } else if (cfg.xdm) {
-            constexpr double kRcutXdm = 50.0 * kAng2Bohr;
+            constexpr double kRcutXdm = 50.0 * kDispersionAngstromInBohr;
             e_disp = xdm_pbe(Z, pos, cell.data(), /*periodic=*/true, kRcutXdm)
                          .energy;
         } else if (cfg.ts) {
-            constexpr double kRcutTs = 50.0 * kAng2Bohr;
-            const std::vector<double> empty;
-            const std::vector<double>& vr =
-                (vol_ratio != nullptr) ? *vol_ratio : empty;
-            if (cfg.hirshfeld && vr.empty())
-                throw std::runtime_error(
-                    "gpw_stress TS: hirshfeld requires SCF volume_ratios");
+            constexpr double kRcutTs = 50.0 * kDispersionAngstromInBohr;
             e_disp = ts_pbe(Z, pos, cell.data(), /*periodic=*/true, kRcutTs,
-                            0.94, 20.0, vr)
+                            0.94, 20.0)
                          .energy;
         } else if (cfg.d4) {
             const double s9 = cfg.d4_atm ? 1.0 : 0.0;
@@ -489,8 +473,7 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg,
 double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg,
                       const RealMatrix& P, const RealMatrix& W,
                       const RealMatrix* P_beta = nullptr,
-                      const RealMatrix* W_beta = nullptr,
-                      const std::vector<double>* vol_ratio = nullptr) {
+                      const RealMatrix* W_beta = nullptr) {
     const int n_disp = (cfg.d3 ? 1 : 0) + (cfg.d3bj ? 1 : 0) + (cfg.d4 ? 1 : 0)
                        + (cfg.ts ? 1 : 0) + (cfg.mbd ? 1 : 0)
                        + (cfg.xdm ? 1 : 0);
@@ -663,35 +646,21 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg,
                 atoms[static_cast<std::size_t>(i)].pos[1],
                 atoms[static_cast<std::size_t>(i)].pos[2]};
         }
-        constexpr double kAng2Bohr = 1.0 / 0.52917720859;
         if (cfg.mbd) {
             const bool mbd_per = cfg.mbd_k_mesh[0] > 0 || cfg.mbd_k_mesh[1] > 0
                                  || cfg.mbd_k_mesh[2] > 0;
             if (mbd_per && cfg.nonperiodic)
                 throw std::runtime_error(
                     "gpw_stress MBD: mbd_k_mesh requires a periodic cell");
-            const std::vector<double> empty;
-            const std::vector<double>& vr =
-                (vol_ratio != nullptr) ? *vol_ratio : empty;
-            if (cfg.hirshfeld && vr.empty())
-                throw std::runtime_error(
-                    "gpw_stress MBD: hirshfeld requires SCF volume_ratios");
             e_disp = mbd_rsscs_energy(Z, pos, cell.data(), mbd_per, 0.83, 6.0,
-                                      vr, mbd_per ? cfg.mbd_k_mesh : nullptr);
+                                      {}, mbd_per ? cfg.mbd_k_mesh : nullptr);
         } else if (cfg.xdm) {
-            constexpr double kRcutXdm = 50.0 * kAng2Bohr;
+            constexpr double kRcutXdm = 50.0 * kDispersionAngstromInBohr;
             e_disp = xdm_pbe(Z, pos, cell.data(), periodic, kRcutXdm).energy;
         } else if (cfg.ts) {
-            constexpr double kRcutTs = 50.0 * kAng2Bohr;
-            const std::vector<double> empty;
-            const std::vector<double>& vr =
-                (vol_ratio != nullptr) ? *vol_ratio : empty;
-            if (cfg.hirshfeld && vr.empty())
-                throw std::runtime_error(
-                    "gpw_stress TS: hirshfeld requires SCF volume_ratios");
-            e_disp =
-                ts_pbe(Z, pos, cell.data(), periodic, kRcutTs, 0.94, 20.0, vr)
-                    .energy;
+            constexpr double kRcutTs = 50.0 * kDispersionAngstromInBohr;
+            e_disp = ts_pbe(Z, pos, cell.data(), periodic, kRcutTs, 0.94, 20.0)
+                         .energy;
         } else if (cfg.d4) {
             const double s9 = cfg.d4_atm ? 1.0 : 0.0;
             e_disp = cpu::scf::dftd4_energy(
@@ -806,6 +775,10 @@ gpw_stress_at_state_impl(const GpwGeometry& geometry, const GpwDft& method,
     const double vol = cell[0] * cell[1] * cell[2];
     if (!(vol > 0.0))
         throw std::invalid_argument("gpw_stress: non-positive cell volume");
+    if (method.hirshfeld && (method.ts || method.mbd))
+        throw std::invalid_argument(
+            "GPW: Hirshfeld-scaled TS and MBD give an energy only. Turn "
+            "hirshfeld off for the analytic stress");
     if (!scf.converged)
         throw std::invalid_argument(
             "gpw_stress: supplied state is not a stationary payload "
@@ -1081,16 +1054,6 @@ gpw_stress_at_state_impl(const GpwGeometry& geometry, const GpwDft& method,
         const auto cell_plus = strained_cell(cell, a, sp);
         const auto cell_minus = strained_cell(cell, a, sm);
 
-        // Fixed-v Hirshfeld ratios from the reference SCF (empty ⇒ free-atom).
-        const std::vector<double>* vr_ptr =
-            (method.hirshfeld && (method.ts || method.mbd)
-             && !scf.volume_ratios.empty())
-                ? &scf.volume_ratios
-                : nullptr;
-        if (method.hirshfeld && (method.ts || method.mbd) && vr_ptr == nullptr)
-            throw std::runtime_error(
-                "gpw_stress: hirshfeld set but SCF volume_ratios empty");
-
         double ep = 0.0, em = 0.0;
         if (kpath) {
             const auto& hierarchy = geometry.product_grid.levels;
@@ -1109,7 +1072,7 @@ gpw_stress_at_state_impl(const GpwGeometry& geometry, const GpwDft& method,
                     method.subgrid_cutoffs_ry, method.commensurate);
                 strained.assemble_bloch_grid(kpts, method.eps_default);
                 return energy_fixed_P_k(strained, method, P_k, W_k, Pa_k_ptr,
-                                        Pb_k_ptr, vr_ptr);
+                                        Pb_k_ptr);
             };
             ep = sample(std::move(plus), cell_plus);
             em = sample(std::move(minus), cell_minus);
@@ -1130,7 +1093,7 @@ gpw_stress_at_state_impl(const GpwGeometry& geometry, const GpwDft& method,
                     method.progression_factor, method.subgrid_cutoffs_ry,
                     method.commensurate, method.mt_wrap_products);
                 return energy_fixed_P(strained, method, P_gamma, W_gamma,
-                                      P_beta_ptr, W_beta_ptr, vr_ptr);
+                                      P_beta_ptr, W_beta_ptr);
             };
             ep = sample(std::move(plus), cell_plus);
             em = sample(std::move(minus), cell_minus);

@@ -47,7 +47,8 @@ def test_run_refreshes_opt_in_metadata_and_clears_it_on_nonconvergence():
     for key in KEYS:
         np.testing.assert_allclose(frame.meta[key], previous[key], rtol=0, atol=1e-12)
     method = av.RHF("STO-3G", max_iter=1)
-    av.Evaluate(units="metal").set_evaluator(method, multipoles=True).run(frame)
+    with pytest.raises(RuntimeError, match="did not converge"):
+        av.Evaluate(units="metal").set_evaluator(method, multipoles=True).run(frame)
     assert not method.converged()
     assert all(key not in frame.meta for key in KEYS)
 

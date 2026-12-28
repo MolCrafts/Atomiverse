@@ -174,7 +174,7 @@ cpu::gpw::Kind O{molrs::Element::O,
                  cpu::gpw::GaussianBasis(molrs::Element::O, "DZVP-MOLOPT-GTH"),
                  cpu::gpw::GthPotential(molrs::Element::O, "GTH-PBE-q6")};
 
-cpu::gpw::GpwDft dft{{O}, 400.0, cpu::gpw::XcKind::PADE};  // XC varies per section
+cpu::gpw::GpwDft dft{{O}, 400.0, cpu::xc::XCType::PADE};  // XC varies per section
 dft.max_iter = 200;
 dft.tol = 1e-7;
 dft.mix = 0.4;
@@ -207,7 +207,7 @@ SCF bit-identical: the mixers differ (DIIS vs Broyden).
 | Positions [Bohr] | H1 (5.5, 6.0, 6.0), H2 (6.5, 6.0, 6.0) |
 | Cell | Cubic **12 Bohr**, `PERIODIC XYZ` (not MT) |
 | Basis / PP | **DZV-GTH-PADE** (in-tree table) / GTH-PADE-q1 |
-| XC | PADE LSD (`XcKind::PADE`) unless stated |
+| XC | PADE LSD (`XCType::PADE`) unless stated |
 | Grid | CUTOFF **100 Ry**, NGRIDS 1 (single density grid), `local_pp_on_grid = true` |
 | k mesh | MONKHORST-PACK **1×1×2**; time reversal folds it to one irreducible \(\kappa_z=\pm\tfrac14\) class with weight 1 |
 | Spin | \(N_\alpha=2\), \(N_\beta=0\). H with GTH-PADE-q1 has 1 valence e⁻, so 2 in total |
@@ -232,7 +232,7 @@ const Kind H{molrs::Element::H,
              GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
              GthPotential(molrs::Element::H, "GTH-PADE-q1")};
 
-auto make_uks = [&](XcKind xc) {
+auto make_uks = [&](cpu::xc::XCType xc) {
     GpwDft m{{H}, 100.0, xc};
     m.n_alpha = 2;
     m.n_beta = 0;
@@ -311,7 +311,7 @@ internal table, the same one used by `gpw-stress-water`).
 ### Method
 
 This section computes analytic nuclear forces on the triplet O₂ system with
-spin-resolved **PBE GGA** (`XcKind::PBE`). The UKS branch of
+spin-resolved **PBE GGA** (`XCType::PBE`). The UKS branch of
 `GpwDft::forces` assembles
 
 \[
@@ -339,7 +339,7 @@ product path keeps both sides on grid PP (`cpu/gpw/internal/local_pp.h`).
 ### Code
 
 ```cpp
-cpu::gpw::GpwDft dft{{O}, 400.0, cpu::gpw::XcKind::PBE};
+cpu::gpw::GpwDft dft{{O}, 400.0, cpu::xc::XCType::PBE};
 // members as in Common setup (n_alpha = 7, n_beta = 5, nonperiodic, …)
 cpu::gpw::GPWEvaluator eval(std::move(dft));
 eval.compute_forces = true;
@@ -445,7 +445,7 @@ depend on the CP2K multigrid residual.
 
 ```cpp
 auto make_method = [&O]() {
-    cpu::gpw::GpwDft m({O}, 400.0, cpu::gpw::XcKind::PBE);
+    cpu::gpw::GpwDft m({O}, 400.0, cpu::xc::XCType::PBE);
     m.n_alpha = 7;
     m.n_beta = 5;
     m.max_iter = 200;
@@ -570,7 +570,7 @@ bit-identical single-grid path). The RKS multigrid machinery is shared
 ### Code
 
 ```cpp
-cpu::gpw::GpwDft dft{{O}, 400.0, cpu::gpw::XcKind::PADE};
+cpu::gpw::GpwDft dft{{O}, 400.0, cpu::xc::XCType::PADE};
 dft.ngrids = 4;        // CP2K &MGRID NGRIDS
 dft.rel_cutoff = 60.0; // CP2K REL_CUTOFF [Ry]
 // remaining members as in Common setup; GPWEvaluator + cpu::single_point
@@ -619,7 +619,7 @@ build.
 ### Method
 
 This section is the Γ-point UKS energy with spin-resolved **PADE LSD**
-(`xc_grid_pade_lsd`, `XcKind::PADE`), the Goedecker–Teter–Hutter Padé
+(`xc_grid_pade_lsd`, `XCType::PADE`), the Goedecker–Teter–Hutter Padé
 parameterization of the LDA for spin-polarized densities (CP2K
 `&XC_FUNCTIONAL PADE` + `LSD`). It runs on the single density grid and the
 code is the Common setup snippet unchanged. The closed-shell MT twin is
@@ -663,9 +663,9 @@ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]            -31.769803499314250
 This section is the Γ-point UKS energy with spin-resolved **PBE GGA** on
 \(\rho_\alpha\), \(\rho_\beta\) and their gradients (`xc_grid_pbe_spin`,
 CP2K `&XC_FUNCTIONAL PBE` with `LSD`). It is the same GGA family as the
-closed-shell `XcKind::PBE` RKS pins
+closed-shell `XCType::PBE` RKS pins
 ([gpw-water-pbe-mt](gpw-rks.md#gpw-water-pbe-mt)), on the spin path. The code
-is the Common setup snippet with `cpu::gpw::XcKind::PBE`.
+is the Common setup snippet with `cpu::xc::XCType::PBE`.
 
 ### Validation
 
@@ -722,7 +722,7 @@ stationary point the force splits into
 - **Grid** holds the converged \(V_\mathrm{eff}^{\sigma}\) fixed.
 
 ```cpp
-GpwDft m = make_uks(XcKind::PADE);   // High-spin H₂ system, Common setup
+GpwDft m = make_uks(cpu::xc::XCType::PADE);   // High-spin H₂ system, Common setup
 m.nonperiodic = false;
 m.eps_default = 1e-8;
 m.build(frame);
@@ -789,7 +789,7 @@ UKS SCF:
    plane-wave `PW::stress`).
 
 ```cpp
-GpwDft method = make_uks(XcKind::PADE);   // High-spin H₂ system, Common setup
+GpwDft method = make_uks(cpu::xc::XCType::PADE);   // High-spin H₂ system, Common setup
 method.build(frame);
 const GpwResult& er = method.run(frame);  // er.e_total [Ha]
 
@@ -862,16 +862,16 @@ on the same geometry and mesh, so the variant cannot pass on a
 PBE-mislabelled path.
 
 ```cpp
-GpwDft energy = make_uks(XcKind::RevPBE);      // RPBE, BLYP likewise
+GpwDft energy = make_uks(cpu::xc::XCType::RevPBE);      // RPBE, BLYP likewise
 energy.build(frame);
 const auto& er = energy.run(frame);            // er.e_total [Ha]
 
 const double h = 2e-3;
-GpwDft m = make_uks(XcKind::RevPBE);
+GpwDft m = make_uks(cpu::xc::XCType::RevPBE);
 m.stress_strain_h = h;
 m.build(frame);
 const auto san = m.stress(frame);                                    // Voigt eV/Å³
-const auto sfd = gpw_stress_fd(frame, make_uks(XcKind::RevPBE), h);  // Voigt eV/Å³
+const auto sfd = gpw_stress_fd(frame, make_uks(cpu::xc::XCType::RevPBE), h);  // Voigt eV/Å³
 ```
 
 ### Validation
@@ -945,7 +945,7 @@ multi-k GPW (`gpw-kpoints-si`).
 | k mesh | MONKHORST-PACK \(2\times2\times2\), TR → 4 k |
 
 ```cpp
-GpwDft mp{{H}, 120.0, XcKind::PADE};   // H₂ in an 8 Bohr cube
+GpwDft mp{{H}, 120.0, cpu::xc::XCType::PADE};   // H₂ in an 8 Bohr cube
 mp.n_alpha = 2;
 mp.n_beta = 0;
 mp.max_iter = 80;
@@ -1040,7 +1040,7 @@ v_\alpha = v_{\rho_\alpha} - \nabla\cdot\bigl(
 LDA limit (unit-tested). At finite \(\sigma\), BLYP and PBE differ, and the
 activation gate \(|E_{\mathrm{BLYP}}-E_{\mathrm{PBE}}| > 10^{-4}\) Ha on the
 same geometry relies on that. The code is the Common setup snippet with
-`cpu::gpw::XcKind::BLYP`. The closed-shell twin is
+`cpu::xc::XCType::BLYP`. The closed-shell twin is
 [gpw-blyp-water](gpw-rks.md#gpw-blyp-water).
 
 ### Validation
@@ -1084,7 +1084,7 @@ dominates the ratio.
 
 ### Method
 
-This variant uses spin-resolved **revPBE** (`XcKind::RevPBE`,
+This variant uses spin-resolved **revPBE** (`XCType::RevPBE`,
 `xc_grid_revpbe_spin`, shared pointwise engine `xc_functional.h`
 `XCType::RevPBE`). It keeps the analytic PBE form with a revised exchange
 enhancement \(\kappa = 1.245\) (PBE: \(\kappa = 0.804\)) and standard PBE
@@ -1104,9 +1104,9 @@ Short `XC_FUNCTIONAL revPBE` is not a valid enumeration in CP2K 2026.1. The
 closed-shell pin [gpw-revpbe-si](gpw-rks.md#gpw-revpbe-si) may use a
 different stock name depending on version, so always re-pin from the twin
 input. RPBE is a different exchange form (see
-[gpw-uks-rpbe](#gpw-uks-rpbe)): do not interchange `XcKind::RevPBE` and
-`XcKind::RPBE`. The code is the Common setup snippet with
-`cpu::gpw::XcKind::RevPBE`, plus an identical-geometry UKS-PBE run for the
+[gpw-uks-rpbe](#gpw-uks-rpbe)): do not interchange `XCType::RevPBE` and
+`XCType::RPBE`. The code is the Common setup snippet with
+`cpu::xc::XCType::RevPBE`, plus an identical-geometry UKS-PBE run for the
 activation gate \(|E_{\mathrm{revPBE}}-E_{\mathrm{PBE}}| > 10^{-4}\) Ha.
 
 ### Validation
@@ -1168,7 +1168,7 @@ so the twin input uses nested `&GGA_X_RPBE` / `&GGA_C_PBE` subsections.
 
 Atomiverse routes RPBE through the shared GGA grid path used for PBE,
 PBEsol, revPBE and BLYP (`xc_grid_rpbe_spin`, `cpu::scf::XCType::RPBE`). The
-code is the Common setup snippet with `cpu::gpw::XcKind::RPBE`, plus a PBE
+code is the Common setup snippet with `cpu::xc::XCType::RPBE`, plus a PBE
 run for the activation gate \(|E_{\mathrm{RPBE}}-E_{\mathrm{PBE}}| > 10^{-4}\)
 Ha. The closed-shell twin is [gpw-rpbe-water](gpw-rks.md#gpw-rpbe-water).
 
@@ -1205,7 +1205,7 @@ Measured (OMP=4 Release): \(E_{\mathrm{RPBE}}\) **−31.973422072918 Ha**,
 
 ### Limitations
 
-- Γ only. Multi-k UKS uses the same `XcKind` allow-list but has no RPBE pin.
+- Γ only. Multi-k UKS uses the same `XCType` allow-list but has no RPBE pin.
 - UGW on UKS-RPBE densities is not available: `GpwDft::g0w0` refuses UKS
   RPBE.
 
@@ -1279,7 +1279,7 @@ frame.box = cpu::Box::cubic(a_ang);
 GpwDft m{{cpu::gpw::Kind{
     molrs::Element::Na,
     cpu::gpw::GaussianBasis(molrs::Element::Na, "DZVP-MOLOPT-SR-GTH"),
-    cpu::gpw::GthPotential(molrs::Element::Na, "GTH-PBE-q9")}}, 150.0, XcKind::PADE};
+    cpu::gpw::GthPotential(molrs::Element::Na, "GTH-PBE-q9")}}, 150.0, cpu::xc::XCType::PADE};
 m.n_alpha = 10;  // ferro seed; M free under smearing
 m.n_beta = 8;
 m.max_iter = 80;

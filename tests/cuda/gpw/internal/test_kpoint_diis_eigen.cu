@@ -20,6 +20,7 @@
 #include <cmath>
 #include <complex>
 #include <gtest/gtest.h>
+#include <stdexcept>
 #include <vector>
 #include <xtensor/containers/xtensor.hpp>
 
@@ -40,6 +41,54 @@ using ATV::cuda::gpw::internal::KpointBasisDevice;
 using ATV::cuda::gpw::internal::KpointDiisEigenDevice;
 using ATV::cuda::gpw::internal::KpointIntegrateDevice;
 using Cplx = std::complex<double>;
+
+namespace ATV::cuda::gpw::internal {
+struct KpointDiisProbe {
+    /// Largest |e| over k of the commutator residuals of row-major host H_k.
+    static double residual(KpointDiisEigenDevice& diis,
+                           const std::vector<const Cplx*>& H) {
+        for (int ik = 0; ik < diis.nk_; ++ik)
+            diis.host_rm_to_dev_cm_(H[ik], diis.d_H_[ik], diis.n_, diis.n_);
+        const double* d_peak = diis.residual_from_device();
+        double peak = 0;
+        check(cudaMemcpyAsync(&peak, d_peak, sizeof(peak),
+                              cudaMemcpyDeviceToHost, diis.stream_));
+        check(cudaStreamSynchronize(diis.stream_));
+        return peak;
+    }
+    /// Commutator residual of the last `residual`, m_k×m_k row-major.
+    static std::vector<Cplx> error(const KpointDiisEigenDevice& diis, int ik) {
+        const int m = diis.m_k(ik);
+        std::vector<Cplx> e(static_cast<std::size_t>(m) * m);
+        diis.dev_cm_to_host_rm_(diis.d_err_[ik], e.data(), m, m);
+        return e;
+    }
+    /// Levels of the last `advance`.
+    static std::vector<double> levels(const KpointDiisEigenDevice& diis,
+                                      int ik) {
+        std::vector<double> result(diis.m_k(ik));
+        check(cudaMemcpyAsync(result.data(), diis.d_eig_[ik],
+                              result.size() * sizeof(double),
+                              cudaMemcpyDeviceToHost, diis.stream_));
+        check(cudaStreamSynchronize(diis.stream_));
+        return result;
+    }
+    /// Orbitals of the last `advance`, n×m_k row-major.
+    static CplxMatrix orbitals(const KpointDiisEigenDevice& diis, int ik) {
+        CplxMatrix C = xt::zeros<Cplx>({diis.n_, diis.m_k(ik)});
+        diis.dev_cm_to_host_rm_(diis.d_C_[ik], C.data(), diis.n_, diis.m_k(ik));
+        return C;
+    }
+
+  private:
+    static void check(cudaError_t error) {
+        if (error != cudaSuccess)
+            throw std::runtime_error(cudaGetErrorString(error));
+    }
+};
+} // namespace ATV::cuda::gpw::internal
+
+using Probe = ATV::cuda::gpw::internal::KpointDiisProbe;
 
 namespace {
 
@@ -113,7 +162,7 @@ CplxMatrix density_closed(const CplxMatrix& C, int n_occ, int nb) {
 
 } // namespace
 
-TEST(KpointDiisEigenDevice, ErrorToHostMatchesHostKDiisError) {
+TEST(KpointDiisEigenDevice, ResidualFromDeviceMatchesHostKDiisError) {
     CplxMatrix S, H, P;
     int n_occ = 0;
     make_toy(S, H, P, n_occ);
@@ -132,8 +181,8 @@ TEST(KpointDiisEigenDevice, ErrorToHostMatchesHostKDiisError) {
     dev.upload_SX_k(0, S.data(), orth.X.data(), m);
     dev.upload_P_k(0, P.data());
 
-    std::vector<Cplx> e_dev(static_cast<size_t>(m * m));
-    dev.error_to_host(0, H.data(), e_dev.data());
+    Probe::residual(dev, {H.data()});
+    const std::vector<Cplx> e_dev = Probe::error(dev, 0);
 
     const double d = max_abs_cplx(e_host.data(), e_dev.data(), m * m);
     EXPECT_LE(d, 1e-10) << "max|e_dev-e_host|=" << d;
@@ -141,7 +190,7 @@ TEST(KpointDiisEigenDevice, ErrorToHostMatchesHostKDiisError) {
     cudaStreamDestroy(stream);
 }
 
-TEST(KpointDiisEigenDevice, EigenToHostMatchesHostDiagonalizeKAndDensity) {
+TEST(KpointDiisEigenDevice, AdvanceMatchesHostDiagonalizeKAndDensity) {
     CplxMatrix S, H, P0;
     int n_occ = 0;
     make_toy(S, H, P0, n_occ);
@@ -165,9 +214,9 @@ TEST(KpointDiisEigenDevice, EigenToHostMatchesHostDiagonalizeKAndDensity) {
     dev.upload_SX_k(0, S.data(), orth.X.data(), m);
     dev.upload_P_k(0, P0.data());
 
-    std::vector<double> eig_d(static_cast<size_t>(m));
-    std::vector<Cplx> C_d(static_cast<size_t>(n * m));
-    dev.eigen_to_host(0, H.data(), eig_d.data(), C_d.data());
+    Probe::residual(dev, {H.data()});
+    dev.advance();
+    const std::vector<double> eig_d = Probe::levels(dev, 0);
 
     double de = 0.0;
     for (int i = 0; i < m; ++i)
@@ -184,7 +233,7 @@ TEST(KpointDiisEigenDevice, EigenToHostMatchesHostDiagonalizeKAndDensity) {
     cudaStreamDestroy(stream);
 }
 
-TEST(KpointDiisEigenDevice, EigenToHostResolvesOddRankHermitianChain) {
+TEST(KpointDiisEigenDevice, AdvanceResolvesOddRankHermitianChain) {
     constexpr int n = 257;
     CplxMatrix identity = xt::zeros<Cplx>({n, n});
     for (int i = 0; i < n; ++i)
@@ -199,9 +248,11 @@ TEST(KpointDiisEigenDevice, EigenToHostResolvesOddRankHermitianChain) {
     KpointDiisEigenDevice dev;
     dev.build(nullptr, 1, n, n, 0, 1, 2., {1.});
     dev.upload_SX_k(0, identity.data(), orth.X.data(), n);
-    std::vector<double> levels(n);
-    CplxMatrix c = xt::zeros<Cplx>({n, n});
-    dev.eigen_to_host(0, h.data(), levels.data(), c.data());
+    dev.upload_P_k(0, identity.data());
+    Probe::residual(dev, {h.data()});
+    dev.advance();
+    const std::vector<double> levels = Probe::levels(dev, 0);
+    const CplxMatrix c = Probe::orbitals(dev, 0);
     for (int j = 0; j < n; ++j) {
         ASSERT_NEAR(levels[j], ref[j], 1e-12);
         Cplx overlap{};
@@ -231,7 +282,7 @@ TEST(KpointDiisEigenDevice, AdvanceGivesHostDensityOnWarmUpStepForTwoK) {
         dev.upload_P_k(ik, P.data());
     }
     std::vector<const Cplx*> Hs = {H.data(), H.data()};
-    const double e0 = dev.residual(Hs);
+    const double e0 = Probe::residual(dev, Hs);
     EXPECT_GE(e0, 0.0);
     dev.advance();
     CplxMatrix P1 = xt::zeros<Cplx>({n, n});
@@ -262,11 +313,11 @@ TEST(KpointDiisEigenDevice, AdvanceMinimizesSquaredResidualsForSignedWeights) {
         diis.upload_SX_k(k, identity.data(), identity.data(), 2);
         diis.upload_P_k(k, seed.data());
     }
-    diis.residual({coupled.data(), diagonal.data()});
+    Probe::residual(diis, {coupled.data(), diagonal.data()});
     diis.advance();
     for (int k = 0; k < 2; ++k)
         diis.upload_P_k(k, seed.data());
-    diis.residual({diagonal.data(), coupled.data()});
+    Probe::residual(diis, {diagonal.data(), coupled.data()});
     diis.advance();
 
     // The residuals have disjoint support at the two points. The optimal
@@ -294,13 +345,13 @@ TEST(KpointDiisEigenDevice, AdvanceKeepsLatestHamiltonianForSmallPivot) {
         diis.upload_SX_k(k, identity.data(), identity.data(), 2);
         diis.upload_P_k(k, seed.data());
     }
-    diis.residual({first.data(), first.data()});
+    Probe::residual(diis, {first.data(), first.data()});
     diis.advance();
     for (int k = 0; k < 2; ++k)
         diis.upload_P_k(k, seed.data());
     // The second pivot is 2e-16. Extrapolating would select the first
     // Hamiltonian (zero residual), reversing the occupied orbital.
-    diis.residual({latest.data(), first.data()});
+    Probe::residual(diis, {latest.data(), first.data()});
     diis.advance();
     CplxMatrix actual = xt::zeros<Cplx>({2, 2});
     diis.download_P_k(0, actual.data());
@@ -308,9 +359,9 @@ TEST(KpointDiisEigenDevice, AdvanceKeepsLatestHamiltonianForSmallPivot) {
     EXPECT_NEAR(actual(0, 1).real(), -5e-9, 1e-14);
 }
 
-TEST(KpointDiisEigenDevice, ResidualFromDeviceMatchesHostResidual) {
+TEST(KpointDiisEigenDevice, ResidualFromDeviceTakesLargestErrorOverK) {
     // cuda-gpw-kpoint-h-residency: device RM H → ingest → residual_from_device
-    // must match host residual(H) path (no full H D2H required in product).
+    // must match the CPU commutator (no full H D2H required in product).
     CplxMatrix S, H, P;
     int n_occ = 0;
     make_toy(S, H, P, n_occ);
@@ -328,16 +379,12 @@ TEST(KpointDiisEigenDevice, ResidualFromDeviceMatchesHostResidual) {
     cudaStream_t stream;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
 
-    KpointDiisEigenDevice host_path;
-    const std::vector<double> w = {0.4, 0.6};
-    host_path.build(stream, /*nk=*/2, n, m, /*max_vectors=*/4, n_occ, 2.0, w);
-    for (int ik = 0; ik < 2; ++ik) {
-        host_path.upload_SX_k(ik, S.data(), orth.X.data(), m);
-        host_path.upload_P_k(ik, P.data());
-    }
-    std::vector<const Cplx*> Hs = {H.data(), H2.data()};
-    const double err_host = host_path.residual(Hs);
+    double err_host = 0;
+    for (const auto* h : {&H, &H2})
+        for (const Cplx& e : k_diis_error(*h, P, S, orth.X))
+            err_host = std::max(err_host, std::abs(e));
 
+    const std::vector<double> w = {0.4, 0.6};
     KpointDiisEigenDevice dev_path;
     dev_path.build(stream, /*nk=*/2, n, m, /*max_vectors=*/4, n_occ, 2.0, w);
     for (int ik = 0; ik < 2; ++ik) {
@@ -363,7 +410,7 @@ TEST(KpointDiisEigenDevice, ResidualFromDeviceMatchesHostResidual) {
     ASSERT_EQ(cudaSuccess, cudaStreamSynchronize(stream));
 
     EXPECT_NEAR(err_dev, err_host, 1e-12)
-        << "residual_from_device vs residual(host) |derr|="
+        << "residual_from_device vs CPU commutator |derr|="
         << std::abs(err_dev - err_host);
 
     for (int ik = 0; ik < 2; ++ik)
@@ -463,32 +510,30 @@ TEST(KpointDiisEigenDevice, IngestHKDeviceRmAcceptsKpointIntegrateLayout) {
     KpointDiisEigenDevice kdiis_dev;
     kdiis_dev.build(stream, nk, nb, max_m, /*max_vectors=*/4, /*n_occ=*/1,
                     /*occ_factor=*/2.0, weights);
-    KpointDiisEigenDevice kdiis_host;
-    kdiis_host.build(stream, nk, nb, max_m, /*max_vectors=*/4, /*n_occ=*/1,
-                     /*occ_factor=*/2.0, weights);
     for (int ik = 0; ik < nk; ++ik) {
         const int mk =
             static_cast<int>(orth[static_cast<std::size_t>(ik)].X.shape(1));
         kdiis_dev.upload_SX_k(ik, S[static_cast<std::size_t>(ik)].data(),
                               orth[static_cast<std::size_t>(ik)].X.data(), mk);
         kdiis_dev.upload_P_k(ik, P[static_cast<std::size_t>(ik)].data());
-        kdiis_host.upload_SX_k(ik, S[static_cast<std::size_t>(ik)].data(),
-                               orth[static_cast<std::size_t>(ik)].X.data(), mk);
-        kdiis_host.upload_P_k(ik, P[static_cast<std::size_t>(ik)].data());
     }
 
-    std::vector<CplxMatrix> H_host(static_cast<std::size_t>(nk));
-    std::vector<const Cplx*> H_ptrs(static_cast<std::size_t>(nk), nullptr);
+    double err_host = 0;
     for (int ik = 0; ik < nk; ++ik) {
         kint.integrate(d_V, kbg.weight, ik);
         kint.assemble_H(ik);
         // Device-resident path (product mid-SCF).
         kdiis_dev.ingest_H_k_device_rm(ik, kint.d_H());
-        // Host path oracle: download then residual(H_hosts).
-        H_host[static_cast<std::size_t>(ik)] = xt::zeros<Cplx>({nb, nb});
-        kint.download_H(H_host[static_cast<std::size_t>(ik)].data());
-        H_ptrs[static_cast<std::size_t>(ik)] =
-            H_host[static_cast<std::size_t>(ik)].data();
+        // Oracle: the CPU commutator of the downloaded H.
+        const auto k = static_cast<std::size_t>(ik);
+        CplxMatrix H_host = xt::zeros<Cplx>({nb, nb});
+        check_cuda(cudaMemcpyAsync(H_host.data(), kint.d_H(),
+                                   H_host.size() * sizeof(Cplx),
+                                   cudaMemcpyDeviceToHost, stream),
+                   "D2H H");
+        check_cuda(cudaStreamSynchronize(stream), "sync H");
+        for (const Cplx& e : k_diis_error(H_host, P[k], S[k], orth[k].X))
+            err_host = std::max(err_host, std::abs(e));
     }
     check_cuda(cudaStreamSynchronize(stream), "sync assemble/ingest");
 
@@ -497,9 +542,8 @@ TEST(KpointDiisEigenDevice, IngestHKDeviceRmAcceptsKpointIntegrateLayout) {
               cudaMemcpyAsync(&err_dev, kdiis_dev.residual_from_device(),
                               sizeof(double), cudaMemcpyDeviceToHost, stream));
     ASSERT_EQ(cudaSuccess, cudaStreamSynchronize(stream));
-    const double err_host = kdiis_host.residual(H_ptrs);
     EXPECT_NEAR(err_dev, err_host, 1e-10)
-        << "device residual vs host residual after download_H |d|="
+        << "device residual vs CPU commutator |d|="
         << std::abs(err_dev - err_host);
     EXPECT_GT(err_host, 0.0); // sanity: synthetic H not already converged
 

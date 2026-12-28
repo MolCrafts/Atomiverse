@@ -116,11 +116,6 @@ class SOSCFStepper {
     /// @return Step norm (dimensionless); 0 before any step.
     double last_step_norm() const { return last_step_norm_; }
 
-    /// @brief Lowest augmented-Hessian eigenvalue of the last solve — the
-    ///        CIAH level shift ((H − λ)κ = −g, λ ≤ 0).
-    /// @return λ [Hartree]; 0 before any step.
-    double last_lambda() const { return last_lambda_; }
-
     /// @brief Current trust radius (halved on every energy-rise rejection).
     /// @return Radius bound on ‖κ‖₂ (dimensionless).
     double trust_radius() const { return radius_; }
@@ -221,7 +216,6 @@ class SOSCFStepper {
     RealVector saved_eig_alpha_;  ///< α energies of the accepted iterate.
     RealVector saved_eig_beta_;   ///< β energies of the accepted iterate.
     double last_step_norm_ = 0.0; ///< ‖κ‖₂ of the last applied rotation.
-    double last_lambda_ = 0.0;    ///< λ of the last CIAH solve [Hartree].
     bool rejected_ = false;       ///< Last call was a reject-and-shrink.
     int macro_steps_ = 0;         ///< step() entries since reset().
 };

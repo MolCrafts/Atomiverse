@@ -21,12 +21,6 @@
 namespace ATV {
 namespace cpu {
 
-/// @brief One covalent QM–MM cut (global tags).
-struct LinkBond {
-    TagInt qm_tag = 0; ///< QM-side heavy atom (host of the H cap).
-    TagInt mm_tag = 0; ///< MM-side heavy atom (replaced by H in the QM view).
-};
-
 /// @brief Place a link hydrogen on the QM–MM bond.
 /// @param qx,qy,qz QM host position [Å].
 /// @param mx,my,mz MM partner position [Å].

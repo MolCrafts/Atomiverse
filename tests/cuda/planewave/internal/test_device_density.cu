@@ -69,8 +69,10 @@ ATV::cpu::Frame make_si_fcc() {
     return f;
 }
 
-void build_problem(cpupw::PWSetup& prob, cpupw::PWWorkspace& ws) {
+void build_problem(cpupw::PWSetup& prob, cpupw::PWWorkspace& ws,
+                   double shift = 0) {
     ATV::cpu::Frame f = make_si_fcc();
+    f.span(ATV::kAtom_x)[1] += shift;
     // Analytic GTH: a real published potential with no file dependency. The
     // density side under test does not touch the pseudopotential beyond
     // V_loc(G), but it must be a physical V_loc(G).
@@ -898,4 +900,93 @@ TEST(DeviceDensity, MixSpinMatchesCpuPulayThroughHistoryWrap) {
                 }
             }
         }
+}
+
+// A used object loaded with moved atoms must repeat a fresh one: no trace of
+// the first run's density, potential or mixing history (order 1e-2) remains.
+TEST(DeviceDensity, ResetRepeatsFreshObjectForMovedAtoms) {
+    cpupw::PWSetup first, moved;
+    cpupw::PWWorkspace first_ws, moved_ws;
+    build_problem(first, first_ws);
+    build_problem(moved, moved_ws, .2);
+    for (const bool spin : {false, true}) {
+        SCOPED_TRACE(spin);
+        DeviceDensity used(first.grid(), first_ws.density().total, kMixBeta,
+                           kDepth, XCType::PBE, spin, 5, 3, 8);
+        DeviceDensity fresh(moved.grid(), moved_ws.density().total, .5, kDepth,
+                            XCType::PBE, spin, 4, 4, 8);
+        const int nr = used.nr(), ng = used.n_g0();
+        const auto drive = [&](DeviceDensity& den, int t) {
+            const auto synth = synth_accumulation(nr, t);
+            std::vector<double> field((spin ? 2 : 1) * std::size_t(nr));
+            if (spin)
+                den.sync_total_rho();
+            den.hartree();
+            if (spin)
+                den.exchange_correlation_spin();
+            else
+                den.exchange_correlation();
+            for (int s = 0; s < (spin ? 2 : 1); ++s) {
+                if (spin)
+                    den.assemble_veff_spin(s);
+                else
+                    den.assemble_veff();
+                den.fetch_veff_r(field.data() + std::size_t(s) * nr);
+                EXPECT_EQ(cudaMemcpy(den.density_accumulator(), synth.data(),
+                                     nr * sizeof(double),
+                                     cudaMemcpyHostToDevice),
+                          cudaSuccess);
+                if (spin)
+                    den.collect_spin_out(s);
+                else
+                    den.collect();
+            }
+            if (spin)
+                den.mix_spin(t);
+            else
+                den.mix(t);
+            return field;
+        };
+        const auto expect_near = [](const auto& got, const auto& expected) {
+            double error = 0;
+            for (std::size_t i = 0; i < expected.size(); ++i)
+                error = std::max(error, std::abs(got[i] - expected[i]));
+            EXPECT_LT(error, 1e-11);
+        };
+        for (int t = 0; t < 3; ++t)
+            drive(used, t);
+        const auto* buffer = used.density_accumulator();
+        EXPECT_TRUE(
+            used.fits(moved.grid(), kDepth, XCType::PBE, spin, used.stream()));
+        used.reset(moved.grid(), moved_ws.density().total, .5, 4, 4, 8);
+        EXPECT_EQ(used.density_accumulator(), buffer);
+        for (int t = 0; t < 3; ++t)
+            expect_near(drive(used, t), drive(fresh, t));
+        std::vector<std::complex<double>> got(ng), expected(ng);
+        used.fetch_g(GField::rho, got.data());
+        fresh.fetch_g(GField::rho, expected.data());
+        expect_near(got, expected);
+    }
+}
+
+TEST(DeviceDensity, ResetRejectsAnotherShape) {
+    cpupw::PWSetup prob;
+    cpupw::PWWorkspace ws;
+    build_problem(prob, ws);
+    DeviceDensity den(prob.grid(), ws.density().total, kMixBeta, kDepth,
+                      XCType::PBE);
+    EXPECT_FALSE(
+        den.fits(prob.grid(), kDepth + 1, XCType::PBE, false, den.stream()));
+    EXPECT_FALSE(
+        den.fits(prob.grid(), kDepth, XCType::LSDA, false, den.stream()));
+    EXPECT_FALSE(
+        den.fits(prob.grid(), kDepth, XCType::PBE, true, den.stream()));
+    EXPECT_FALSE(den.fits(prob.grid(), kDepth, XCType::PBE, false, nullptr));
+    auto cored = prob.grid();
+    const std::vector<std::complex<AccReal>> core(den.n_g0());
+    cored.core_density = core;
+    EXPECT_THROW(den.reset(cored, ws.density().total, kMixBeta),
+                 std::invalid_argument);
+    EXPECT_THROW(den.reset(prob.grid(), ws.density().total.first(1), kMixBeta),
+                 std::invalid_argument);
 }

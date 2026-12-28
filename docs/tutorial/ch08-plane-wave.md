@@ -346,7 +346,7 @@ print(result.energy_ha, result.magnetization)
 For a metal, set `pw.smearing = "fermi_dirac"`, `pw.degauss = 0.02` (Ry)
 and add empty bands with `pw.extra_bands` before building. Both spin channels
 share a chemical potential. The reported energy includes the entropy term.
-The resident Γ plan requires Fermi–Dirac filling or fixed collinear spin.
+On CUDA the whole SCF runs on the device for fixed and Fermi–Dirac filling.
 See the [DFT roadmap](../roadmap/dft.md) for backend coverage.
 
 ### Adding periodic dispersion
@@ -472,10 +472,9 @@ that plan and causes the TS solve to fail. CUDA TS runs only as a
 standalone method. A parent driver rejects it during setup because
 rebuilding the periodic grid for moving ions requires a host wait.
 
-Python `CudaPW` uses resident SCF even when dispersion is off. Use
-`k_mesh=1`, positive `max_iter` and set `smearing="fermi_dirac"` before
-calling `run`, `forces` or `stress`. The default `"none"` is supported
-only for fixed spin occupations (`spin_polarized=True`) without TS.
+Python `CudaPW` accepts fixed occupations (`"none"`) and `"fermi_dirac"` on any
+k mesh, closed-shell or spin-polarized. TS itself needs `k_mesh=1` and
+`"fermi_dirac"`.
 
 The dispersion potential changes the density during SCF. The explicit
 correction in
@@ -547,11 +546,12 @@ A GPU path exists as the same method shape: `cuda::pw::PW` has the same construc
 iteration are device-resident: the Davidson hot path (cuFFT for $H\psi$,
 cuBLAS for the subspace algebra) and the whole density side — $\rho(G) \to
 V_H \to V_{xc} \to V_\mathrm{eff}(r)$, Pulay mixing and the energy/residual
-reductions. Per SCF iteration **no $O(N_G)$ or $O(N_r)$ array crosses
-PCIe**; what does is the $\le 8\times 8$ Pulay Gram matrix, its
-coefficients, and five energy/residual scalars. The host keeps the geometry
-work (problem assembly, per-k table binding), the Pulay coefficient solve
-(bit-for-bit the CPU's `solve_pulay_coefficients`) and the energy report.
+reductions. With fixed or Fermi–Dirac occupations the loop is one conditional
+device graph: nothing crosses PCIe until the host reads the converged result.
+Gaussian and Methfessel–Paxton smearing, and runs with an added component or
+criterion, are stepped by the host, which then reads the eigenvalues and a few
+scalars each iteration. The host keeps the geometry work: problem assembly and
+the per-k tables.
 
 ```cpp
 cuda::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si_lda_nc.upf")}, 15.0, 2, cpu::xc::XCType::LSDA};

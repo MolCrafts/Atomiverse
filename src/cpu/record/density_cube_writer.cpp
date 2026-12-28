@@ -81,7 +81,6 @@ void DensityCubeWriter::write_(const cpu::LaunchContext& ctx, BigInt step) {
     const int ny = grid.dims[1];
     const int nz = grid.dims[2];
 
-    double integrated = 0.0;
     for (int ix = 0; ix < nx; ++ix) {
         double rx = grid.origin[0] + ix * grid.spacing[0];
         for (int iy = 0; iy < ny; ++iy) {
@@ -99,11 +98,9 @@ void DensityCubeWriter::write_(const cpu::LaunchContext& ctx, BigInt step) {
                 }
                 long idx = (static_cast<long>(ix) * ny + iy) * nz + iz;
                 values[idx] = rho;
-                integrated += rho;
             }
         }
     }
-    last_integral_ = integrated * grid.voxel();
 
     write_cube(filename_, "Electron density from Atomiverse SCF",
                "rho(r) in e / Bohr^3", ctx.frame, grid, values);

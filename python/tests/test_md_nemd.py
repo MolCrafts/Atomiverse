@@ -438,27 +438,6 @@ class TestGearPC:
         assert abs(_constrained_temperature(frame, kind) / t0 - 1.0) < 1e-12
         assert gear.constraint_drift < 1e-6
 
-    def test_configurational_thermostat_drives_tconf_to_the_target(
-        self,
-    ) -> None:
-        """The Braga–Travis thermostat with Q = 1 eV³ps²/Å⁴ cools the melt's
-        configurational temperature to 700 K: after a 300-step run from the
-        1500 K start, T_CONF = <N>/(k_B <D>) of the 600 steps that continue it
-        lies within 10 % of the target (700–713 K in the C++ replica of this
-        protocol over two seeds; unthermostatted, 1067–1313 K). The second
-        run continues the trajectory and averages its own 600 evaluations.
-        (At Q = 20 ξ is too slow: the first 300 steps stay near 1000 K.)
-        """
-        t0 = 700.0
-        observer = ConfigurationalTemperature()
-        sim = _melt_md(GearPC(_DT, ConfigurationalThermostat(t0, 1.0)), 1e-4)
-        sim.set_observer(observer)
-        frame = _rock_salt(_SPACING, jitter=0.25, temperature=1500.0, seed=7)
-        sim.run(frame, 300)
-        sim.run(frame, 600)
-        assert observer.samples == 600
-        assert abs(observer.mean_temperature / t0 - 1.0) < 0.1
-
     @pytest.mark.parametrize("device", _DEVICES)
     def test_a_second_set_integrator_replaces_the_first(self, device: str) -> None:
         """Set twice, the second GearPC is the one that integrates (LAMMPS

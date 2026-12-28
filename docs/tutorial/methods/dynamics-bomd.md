@@ -150,7 +150,7 @@ budget; absolute E/F parity at 400 Ry / 1e-7 stays the forces pin's job.
 
 ```cpp
 frame.box = cpu::Box::cubic(10.0);
-cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::gpw::XcKind::PBE};  // kinds, cutoff [Ry], XC
+cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};  // kinds, cutoff [Ry], XC
 dft.max_iter = 60;  dft.tol = 1e-5;  dft.mix = 0.3;
 dft.nonperiodic = true;
 
@@ -305,7 +305,7 @@ dispersion, no smearing, no thermostat. Not included: time-reversal-reduced
 meshes, XL/CPMD propagators, k-point stress.
 
 ```cpp
-cpu::gpw::GpwDft dft{kinds, 300.0, cpu::gpw::XcKind::PADE};
+cpu::gpw::GpwDft dft{kinds, 300.0, cpu::xc::XCType::PADE};
 dft.max_iter        = 200;
 dft.mix             = 0.3;
 dft.k_mesh[2]       = 2;        // 1×1×2

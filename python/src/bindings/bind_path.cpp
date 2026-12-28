@@ -2,8 +2,11 @@
 #include "frame_guards.h"
 #include "mecp_handle.h"
 #include "molpy_frame_bridge.h"
+#include "path_evaluator.h"
+#include "string_binding.h"
 #include <type_traits>
 
+#include <nanobind/ndarray.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
@@ -17,10 +20,8 @@
 #include "atomiverse/cpu/path/neb.h"
 #include "atomiverse/cpu/path/path_driver.h"
 #include "atomiverse/cpu/path/string_method.h"
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
-#include "atomiverse/cuda/path/string_method.cuh"
-#endif
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
+#include "atomiverse/cpu/vibration/hessian_result.h"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/bond_class2.h"
 #endif
@@ -112,63 +113,32 @@ auto bonds(const cpu::Frame& f) {
     return rows;
 }
 
-// Both paths compare identities after establishing row correspondence.
-std::string_view check_endpoints(const cpu::Frame& initial,
-                                 const cpu::Frame& end,
-                                 const std::string& method) {
-    const auto style = units::frame_profile(initial);
-    if (style != units::frame_profile(end)
-        || (style == "lj"
-            && units::reduced_reference(initial)
-                   != units::reduced_reference(end)))
-        throw std::invalid_argument(method + " endpoint units differ");
-    for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j)
-            if (initial.box.cell()(i, j) != end.box.cell()(i, j))
-                throw std::invalid_argument(method + " endpoint boxes differ");
-    auto check_identity = [&](auto key) {
-        const bool present = initial.has("atoms", key.key);
-        if (present != end.has("atoms", key.key)
-            || (present
-                && !std::equal(initial.span(key).data(),
-                               initial.span(key).data() + initial.nlocal(),
-                               end.span(key).data())))
-            throw std::invalid_argument(method
-                                        + " endpoint atom identities differ");
-    };
-    check_identity(kAtom_type);
-    check_identity(kAtom_atomic_number);
-    return style;
-}
-
-struct PythonIrc {
-    cpu::path::Irc method;
-    nb::object prototype;
-    bool running = false;
-
-    PythonIrc(double step, BigInt budget, double tolerance, double kick)
-        : method(step, budget, tolerance, kick) {}
+struct PythonIrc : python::PathHandle<cpu::path::Irc> {
+    using PathHandle::PathHandle;
 
     const cpu::path::Irc& idle() const {
-        if (running)
-            throw std::runtime_error("Irc already running");
+        require_idle();
         return method;
     }
 
-    void run(nb::object saddle, double mx, double my) {
-        idle();
-        running = true;
-        struct Guard {
-            bool& flag;
-            ~Guard() { flag = false; }
-        } guard{running};
+    template <class Mode>
+    void run(nb::object saddle, const Mode& mode) {
+        require_idle();
         auto copy = saddle.attr("copy")();
-        auto frame = cpu::from_molpy(*borrow_molpy_frame(copy));
-        {
+        auto frame = cpu::internal::materialize(
+            *borrow_molpy_frame(copy), cpu::internal::EmptyHost::reject, {},
+            std::nullopt, {}, cpu::internal::FixedAtoms::import_mask);
+        method.set_units(units::frame_profile(frame));
+        // The evaluator and a failed run leave the last result's input alone.
+        std::swap(prototype, copy);
+        try {
+            Running guard(running);
             nb::gil_scoped_release release;
-            method.run(frame, mx, my);
+            method.run(frame, mode);
+        } catch (...) {
+            std::swap(prototype, copy);
+            throw;
         }
-        prototype = std::move(copy);
     }
 
     nb::object image(BigInt i, bool forward) const {
@@ -177,84 +147,7 @@ struct PythonIrc {
             idle().forward_image(i, f);
         else
             idle().backward_image(i, f);
-        auto copy = prototype.attr("copy")();
-        cpu::to_molpy(f, *borrow_molpy_frame(copy));
-        return copy;
-    }
-};
-
-// Preserve input-only molpy fields when exporting native image snapshots.
-template <class Method>
-struct StringBinding {
-    Method method;
-    nb::object prototype;
-    std::vector<double> coordinates;
-    bool running = false;
-
-    StringBinding(int count, double step, BigInt budget, double tolerance)
-        : method(count, step, budget, tolerance) {}
-
-    void require_idle() const {
-        if (running)
-            throw std::runtime_error("StringMethod already running");
-    }
-
-    void set_force_fn(nb::callable fn) {
-        require_idle();
-        method.set_force_fn([this, fn = std::move(fn)](cpu::Frame& image) {
-            nb::gil_scoped_acquire acquire;
-            auto copy = prototype.attr("copy")();
-            auto ref = borrow_molpy_frame(copy);
-            for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
-                std::copy_n(image.span(key).data(), image.nlocal(),
-                            coordinates.begin());
-                molrs::frame_set_column_f64(
-                    *ref, key.block, key.key,
-                    ::rust::Slice<const double>(coordinates.data(),
-                                                coordinates.size()));
-            }
-            fn(copy);
-            image.meta.get(kEnergy) =
-                nb::cast<double>(copy.attr("meta")["energy"]);
-            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
-                auto values = molrs::frame_column_f64(*ref, key.block, key.key);
-                if (values.size() != static_cast<size_t>(image.nlocal()))
-                    throw std::invalid_argument(
-                        "StringMethod requires forces fx, fy, fz");
-                std::copy(values.begin(), values.end(), image.span(key).data());
-            }
-        });
-    }
-
-    BigInt run(nb::object start, nb::object end) {
-        require_idle();
-        auto a = cpu::from_molpy(*borrow_molpy_frame(start));
-        auto b = cpu::from_molpy(*borrow_molpy_frame(end));
-        if (a.nlocal() != b.nlocal()
-            || !std::equal(a.span(kAtom_tag).data(),
-                           a.span(kAtom_tag).data() + a.nlocal(),
-                           b.span(kAtom_tag).data()))
-            throw std::invalid_argument(
-                "StringMethod needs matching atom rows and tags");
-        check_endpoints(a, b, "StringMethod");
-        // Every copy starts with missing outputs, even for evaluated endpoints.
-        prototype = start.attr("copy")();
-        const double missing = std::numeric_limits<double>::quiet_NaN();
-        prototype.attr("meta")["energy"] = missing;
-        coordinates.assign(a.nlocal(), missing);
-        auto ref = borrow_molpy_frame(prototype);
-        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-            molrs::frame_set_column_f64(
-                *ref, key.block, key.key,
-                ::rust::Slice<const double>(coordinates.data(),
-                                            coordinates.size()));
-        running = true;
-        struct Guard {
-            bool& flag;
-            ~Guard() { flag = false; }
-        } guard{running};
-        nb::gil_scoped_release release;
-        return method.run(a, b);
+        return export_frame(f);
     }
 };
 
@@ -308,7 +201,7 @@ struct NEB {
         if (!end.restore_import_order(initial.span(kAtom_tag).data(), n))
             throw std::invalid_argument(
                 "NEB endpoints need matching unique tags");
-        const auto style = check_endpoints(initial, end, "NEB");
+        const auto style = python::check_endpoints(initial, end, "NEB");
         const auto topology = bonds(initial);
         if (topology != bonds(end))
             throw std::invalid_argument("NEB endpoint bonds differ");
@@ -367,108 +260,67 @@ struct NEB {
 };
 } // namespace
 
-template <class Method>
-static void bind_string(nb::module_& m, const char* name) {
-    using PythonString = StringBinding<Method>;
-    nb::class_<PythonString> cls(m, name,
-                                 "Fixed-image Cartesian string. Step is "
-                                 "length/force and f_tol is force.");
-    cls.def(nb::init<int, double, BigInt, double>(), nb::arg("n_images") = 12,
-            nb::arg("step") = 0.01, nb::arg("max_iter") = 200,
-            nb::arg("f_tol") = 0.05)
-        .def(
-            "use_muller_brown",
-            [](PythonString& s) {
-                s.require_idle();
-                s.method.use_muller_brown();
-            },
-            "Select the one-particle dimensionless Müller–Brown surface.")
-        .def(
-            "use_double_well",
-            [](PythonString& s, double coupling) {
-                s.require_idle();
-                s.method.use_double_well(coupling);
-            },
-            nb::arg("coupling") = 0.0,
-            "Sum (x*x-1)**2 + (y*y+z*z)/2 plus coupling*r**2/2 between "
-            "adjacent rows in model units.")
-        .def(
-            "projected_force",
-            [](const PythonString& s, int i) {
-                s.require_idle();
-                return s.method.projected_force(i);
-            },
-            nb::arg("i"),
-            "Copy atom-major xyz forces normal to the string at interior "
-            "image i before the last update.")
-        .def("run", &PythonString::run, nb::arg("start_frame"),
-             nb::arg("end_frame"),
-             "Return completed updates between fixed endpoints with matching "
-             "units, cells, atom rows, tags and optional types and species.")
-        .def(
-            "image",
-            [](const PythonString& s, int i) {
-                s.require_idle();
-                cpu::Frame f;
-                s.method.image(i, f);
-                auto copy = s.prototype.attr("copy")();
-                cpu::to_molpy(f, *borrow_molpy_frame(copy));
-                return copy;
-            },
-            nb::arg("i"),
-            "Copy a final Frame with physical energy and forces (zero-based).")
-        .def(
-            "energy",
-            [](const PythonString& s, int i) {
-                s.require_idle();
-                return s.method.energy(i);
-            },
-            nb::arg("i"), "Final physical energy at image i.")
-        .def(
-            "max_energy",
-            [](const PythonString& s) {
-                s.require_idle();
-                return s.method.max_energy();
-            },
-            "Largest final physical energy.")
-        .def_prop_ro("converged",
-                     [](const PythonString& s) {
-                         s.require_idle();
-                         return s.method.converged();
-                     })
-        .def_prop_ro("n_images",
-                     [](const PythonString& s) { return s.method.n_images; });
-    if constexpr (std::is_same_v<Method, cpu::path::StringMethod>)
-        cls.def(
-            "set_force_fn", &PythonString::set_force_fn, nb::arg("fn"),
-            "Fill meta['energy'] and atoms fx, fy, fz on each supplied Frame "
-            "snapshot.");
-}
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+void bind_cuda_string(nb::module_& m);
+#endif
 void bind_path(nb::module_& m) {
     bind_mecp(m);
     ATV::python::bind_eigenvector_following(m);
-    bind_string<cpu::path::StringMethod>(m, "StringMethod");
+    auto string =
+        python::bind_string<cpu::path::StringMethod>(m, "StringMethod");
+    python::bind_path_evaluators(string);
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
-    bind_string<ATV::cuda::path::StringMethod>(m, "CudaStringMethod");
+    bind_cuda_string(m);
 #endif
-    nb::class_<PythonIrc>(m, "Irc",
-                          "Unit-mass intrinsic reaction coordinate on the "
-                          "dimensionless Müller–Brown surface. Backtracking "
-                          "limits each accepted displacement to step.")
-        .def(nb::init<double, BigInt, double, double>(), nb::arg("step") = 0.01,
-             nb::arg("max_steps") = 500, nb::arg("f_tol") = 0.001,
-             nb::arg("kick") = 0.05)
+    nb::class_<PythonIrc> irc(
+        m, "Irc", nb::type_slots(python::path_gc_slots<PythonIrc>()),
+        "Intrinsic reaction coordinate of all atoms: steepest descent in "
+        "mass-weighted coordinates (Gonzalez and Schlegel 1989) to both sides "
+        "of a saddle. step and kick are in length*mass**0.5, f_tol is the "
+        "largest atomic force at which a branch ends.");
+    python::bind_path_evaluators(irc);
+    irc.def(nb::init<double, BigInt, double, double>(), nb::arg("step") = 0.01,
+            nb::arg("max_steps") = 500, nb::arg("f_tol") = 0.001,
+            nb::arg("kick") = 0.05)
         .def(
-            "use_muller_brown",
-            [](PythonIrc& s) {
-                s.idle();
-                s.method.use_muller_brown();
+            "run",
+            [](PythonIrc& s, nb::object saddle,
+               nb::ndarray<nb::ro, double, nb::c_contig, nb::device::cpu>
+                   mode) {
+                s.run(std::move(saddle),
+                      std::span<const double>(mode.data(), mode.size()));
             },
-            "Select the one-particle analytic surface before running.")
-        .def("run", &PythonIrc::run, nb::arg("saddle"), nb::arg("mode_x") = 0.0,
-             nb::arg("mode_y") = 1.0,
-             "Follow both signs of the normalized planar mode without changing "
-             "saddle. Raises RuntimeError if either kick rounds away.")
+            nb::arg("saddle"), nb::arg("mode"),
+            "Follow both signs of a mass-weighted mode, such as the first "
+            "column of HessianResult.normal_modes (3N values, xyz of each atom "
+            "in turn). The saddle is not changed. Raises ValueError if the "
+            "energy rises along the mode.")
+#ifdef ATV_HAS_VIB
+        .def(
+            "run",
+            [](PythonIrc& s, nb::object saddle,
+               const cpu::vib::HessianResult& hessian) {
+                s.run(std::move(saddle), hessian);
+            },
+            nb::arg("saddle"), nb::arg("hessian"),
+            "Follow the one imaginary mode of a HessianResult.")
+#endif
+        .def_prop_ro(
+            "saddle_energy",
+            [](const PythonIrc& s) { return s.idle().saddle_energy(); },
+            "Energy of the saddle point.")
+        .def_prop_ro(
+            "forward_coordinates",
+            [](const PythonIrc& s) {
+                return nb::tuple(nb::cast(s.idle().forward_coordinates()));
+            },
+            "Path length from the saddle at each image, length*mass**0.5.")
+        .def_prop_ro(
+            "backward_coordinates",
+            [](const PythonIrc& s) {
+                return nb::tuple(nb::cast(s.idle().backward_coordinates()));
+            },
+            "Path length from the saddle at each image, length*mass**0.5.")
         .def_prop_ro(
             "forward_energies",
             [](const PythonIrc& s) {
@@ -480,11 +332,11 @@ void bind_path(nb::module_& m) {
             [](const PythonIrc& s) { return s.idle().forward_final_energy(); },
             "Last evaluated energy.")
         .def_prop_ro(
-            "forward_final_force_norm",
+            "forward_final_max_force",
             [](const PythonIrc& s) {
-                return s.idle().forward_final_force_norm();
+                return s.idle().forward_final_max_force();
             },
-            "Force magnitude at the last accepted image.")
+            "Largest atomic force at the last accepted image.")
         .def_prop_ro(
             "forward_updates",
             [](const PythonIrc& s) { return s.idle().forward_updates(); },
@@ -508,11 +360,11 @@ void bind_path(nb::module_& m) {
             [](const PythonIrc& s) { return s.idle().backward_final_energy(); },
             "Last evaluated energy.")
         .def_prop_ro(
-            "backward_final_force_norm",
+            "backward_final_max_force",
             [](const PythonIrc& s) {
-                return s.idle().backward_final_force_norm();
+                return s.idle().backward_final_max_force();
             },
-            "Force magnitude at the last accepted image.")
+            "Largest atomic force at the last accepted image.")
         .def_prop_ro(
             "backward_updates",
             [](const PythonIrc& s) { return s.idle().backward_updates(); },

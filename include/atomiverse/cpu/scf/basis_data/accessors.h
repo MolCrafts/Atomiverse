@@ -37,9 +37,6 @@ namespace basis_data {
     return true;
 }
 
-/// @brief Alias of `is_s_only_sto3g` (historical name from single-shell wave).
-[[nodiscard]] inline bool is_pure_s_sto3g(int Z) { return is_s_only_sto3g(Z); }
-
 /// @brief All s-only STO-3G shells for `Z` (table order).
 /// @throws std::invalid_argument when `Z` is not s-only STO-3G.
 [[nodiscard]] inline const std::vector<ContractedShell>&

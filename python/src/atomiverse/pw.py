@@ -56,9 +56,9 @@ To include periodic Grimme D2 with PBE on the same frame::
     pw = PW(potentials=[potential], ecut_ry=15.0, k_mesh=2, dispersion=D2())
     result = pw.run(frame)
 
-CudaPW requires CUDA 12.4+, ``k_mesh=1`` and positive ``max_iter``. Set
-``smearing="fermi_dirac"`` before solving. Fixed occupations require
-``spin_polarized=True`` and exclude TS. CUDA TS is standalone only.
+CudaPW requires CUDA 12.4+ and positive ``max_iter``. It takes fixed
+occupations or ``smearing="fermi_dirac"``, closed-shell or spin-polarized, on
+any k mesh. CUDA TS needs ``k_mesh=1`` with Fermi-Dirac and is standalone only.
 
 Use ``dispersion=TS()`` with PW or CudaPW for restricted Gamma PBE,
 Fermi–Dirac smearing and UPF atomic densities (H through Ar). PWResult

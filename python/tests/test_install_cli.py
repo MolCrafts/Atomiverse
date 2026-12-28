@@ -67,11 +67,6 @@ def test_hf_is_a_normal_module() -> None:
     assert defines["ATV_BUILD_HF"] == "ON"
 
 
-def test_hf_flag_no_longer_rejected() -> None:
-    """``--hf`` beside a module passes validation (no ConfigError left)."""
-    validate_mode(config_path=None, modules=["md"], hf=True)
-
-
 def test_mpi_is_global_option_not_module_section(tmp_path: Path) -> None:
     assert "mpi" in GLOBAL_OPTION_KEYS
     bad = tmp_path / "bad.toml"

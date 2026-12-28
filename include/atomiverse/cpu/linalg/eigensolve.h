@@ -41,51 +41,8 @@
 #include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/cpu/linalg/internal/cdiis_product.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/linalg/matrix.h"
-
-extern "C" {
-// Direct LAPACK binding for the generalized symmetric eigensolver. We do NOT go
-// through xt::linalg::eigh(F, S): its workspace query (LWORK=-1) is broken in
-// some LAPACK builds (xSYGVD writes WORK(1)=0 on query, so the follow-up call
-// aborts with "parameter number 11 had an illegal value"). Passing the
-// documented workspace sizes explicitly sidesteps the query entirely.
-void dsygvd_(const int* itype, const char* jobz, const char* uplo, const int* n,
-             double* a, const int* lda, double* b, const int* ldb, double* w,
-             double* work, const int* lwork, int* iwork, const int* liwork,
-             int* info);
-
-// Direct LAPACK binding for the real nonsymmetric eigensolver, used by the
-// non-Hermitian response spectra of time-dependent Hartree-Fock (TDHF),
-// the algebraic diagrammatic construction (ADC), and equation-of-motion
-// coupled-cluster singles-and-doubles (EOM-CCSD). Same rationale as dsygvd_ above:
-// the bundled LAPACK's LWORK=-1 workspace query is unreliable, so we size the
-// workspace from the documented minimum explicitly and never issue a query.
-void dgeev_(const char* jobvl, const char* jobvr, const int* n, double* a,
-            const int* lda, double* wr, double* wi, double* vl, const int* ldvl,
-            double* vr, const int* ldvr, double* work, const int* lwork,
-            int* info);
-
-// Direct LAPACK binding for the complex Hermitian eigensolver, used by the
-// k-point (Bloch) branches of GPW and by the Hermitian matrix functions of the
-// S-metric orbital primitives. Same rationale as dsygvd_ above: the bundled
-// LAPACK's LWORK=-1 workspace query is broken, so the documented minimum
-// workspace is passed explicitly and no query is ever issued.
-//
-// The COMPLEX*16 arrays A and WORK are spelled `double*`, not
-// `std::complex<double>*`, so this declaration is type-identical to the one the
-// array library's LAPACK header above emits (`DOUBLE_COMPLEX *A` with
-// `typedef double DOUBLE_COMPLEX`). C language linkage makes the two the same
-// entity across namespaces, so any spelling difference is a conflicting
-// declaration — which is exactly why the dsygvd_/dgeev_ bindings above spell
-// their parameters in that header's char/int/double vocabulary too. Callers
-// pass `reinterpret_cast<double*>(z)`, which is well-defined: a
-// std::complex<double> array is layout-compatible with interleaved re/im
-// doubles, i.e. Fortran's COMPLEX*16 storage.
-void zheevd_(const char* jobz, const char* uplo, const int* n, double* a,
-             const int* lda, double* w, double* work, const int* lwork,
-             double* rwork, const int* lrwork, int* iwork, const int* liwork,
-             int* info);
-}
 
 namespace ATV {
 namespace cpu {

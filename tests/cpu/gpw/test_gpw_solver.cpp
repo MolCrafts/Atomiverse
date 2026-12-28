@@ -26,6 +26,7 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/driver/driver.h"
+#include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/gpw/gaussian_basis.h"
 #include "atomiverse/cpu/gpw/gpw_solver.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
@@ -208,6 +209,34 @@ TEST(GpwDft, RunPublishesNetMullikenBlocksAfterOneUnconvergedStep) {
     }
 }
 
+// The parent asks for the energy alone, as a Monte Carlo step does.
+TEST(GpwDft, RunNestedRejectsUnconvergedEnergyUnlessBudgetIsSmaller) {
+    const auto h = molrs::Element::H;
+    for (const int budget : {2, 1}) {
+        auto frame = stress_guard_frame();
+        GpwDft method{{{h, GaussianBasis(h, "DZV-GTH-PADE"),
+                        GthPotential(h, "GTH-PADE-q1")}},
+                      60.0,
+                      ATV::cpu::xc::XCType::PADE};
+        method.max_iter = 2;
+        method.build(frame);
+        ATV::cpu::Runtime runtime;
+        runtime.init();
+        runtime.set_frame(frame);
+        method.build_on(runtime);
+        auto& context = runtime.context();
+        context.exec.forces_requested = false;
+        if (budget == method.max_iter) {
+            EXPECT_THROW(method.run_nested_erased(context, frame, budget),
+                         std::runtime_error);
+            expect_stress_frame_preserved(frame);
+        } else {
+            EXPECT_EQ(method.run_nested_erased(context, frame, budget), 1);
+            EXPECT_NE(frame.meta.get(ATV::kEnergy), 17.5);
+        }
+    }
+}
+
 TEST(GpwDft, StressRejectsNetMullikenBeforeChangingFrame) {
     auto method = fixed_density_cfg();
     method.plus_u.emplace_back(molrs::Element::H, 0, 1.0,
@@ -247,18 +276,6 @@ TEST(GpwDft, BuildOnRejectsRuntimeWithoutBoundFrame) {
     ATV::cpu::DriverNode& node = method;
     // No Frame bound on the parent: refuse with a how-to, never dereference.
     EXPECT_THROW(node.build_on(runtime), std::logic_error);
-}
-
-TEST(GpwDft, ProvidesEnergyIsTrue) {
-    GpwDft method{std::vector<ATV::cpu::gpw::Kind>{}, /*cutoff_ry=*/300.0,
-                  ATV::cpu::xc::XCType::PADE};
-    EXPECT_TRUE(method.provides_energy());
-}
-
-TEST(GpwDft, ProvidesForceIsTrue) {
-    GpwDft method{std::vector<ATV::cpu::gpw::Kind>{}, /*cutoff_ry=*/300.0,
-                  ATV::cpu::xc::XCType::PADE};
-    EXPECT_TRUE(method.provides_force());
 }
 
 TEST(GpwDft, NameIsGpw) {

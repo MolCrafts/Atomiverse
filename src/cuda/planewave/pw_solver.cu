@@ -17,9 +17,9 @@
 /// once per run, so `bind_kpoint` allocates nothing, copies nothing across
 /// PCIe and synchronizes nothing.
 ///
-/// The Davidson subspace eigenproblem runs on device too (Jacobi sweeps),
-/// so the n_sub² Hamiltonian and the Ritz rotation no longer round
-/// trip.
+/// The Davidson subspace eigenproblem runs on device too (Jacobi sweeps).
+/// Fixed and Fermi-Dirac runs capture the whole loop in one conditional graph
+/// (`DeviceBandSolver::enqueue_scf`); the header lists what the host steps.
 
 #include "atomiverse/cuda/planewave/pw_solver.cuh"
 
@@ -213,6 +213,13 @@ struct PwLoopState {
     }
 };
 
+// Members borrow from the ones above them and are destroyed first.
+struct PW::DeviceState {
+    std::unique_ptr<internal::DeviceDensity> density;
+    std::unique_ptr<internal::DeviceBandSolver> bands;
+    std::unique_ptr<internal::FrozenFunctionalWorkspace> frozen;
+};
+
 PW::PW(std::vector<
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            pp,
@@ -250,7 +257,8 @@ PW::PW(PW&& other)
       built_(other.built_), result_(std::move(other.result_)),
       loop_(std::move(other.loop_)),
       cached_stress_(std::move(other.cached_stress_)),
-      dispersion_device_(std::move(other.dispersion_device_)) {
+      dispersion_device_(std::move(other.dispersion_device_)),
+      device_(std::move(other.device_)) {
     other.built_ = false;
     other.result_ = PWResult{};
     other.cached_stress_.reset();
@@ -320,6 +328,7 @@ void PW::release_backend_() {
     } catch (...) {
         failure = std::current_exception();
     }
+    device_.reset(); // before its stream
     try {
         this->backend_->shutdown();
     } catch (...) {
@@ -431,8 +440,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     else if (force_target)
         term_device->publish(*force_target, true, false, false);
     // The host result needs the energy. The SCF's own host reads on this
-    // stream already passed the staged copy, so this wait does not stall
-    // (nested CUDA PW is host-stepped: known debt, not extended here).
+    // stream already passed the staged copy, so this wait does not stall.
     const auto term = term_device->wait();
     cpu::pw::internal::add_dispersion_energy(term[0], result_);
     cpu::pw::internal::add_dispersion_derivatives(
@@ -468,22 +476,44 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
 
     const bool use_smear = smearing != ATV::electronic::Smearing::none;
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
-    // Gamma FD or fixed spin on the plain PW plan runs as one resident device
-    // graph: Davidson, filling, density, mixing and the convergence test all
-    // stay on the stream; the host reads one FermiState at the end.
+    // Fixed and Fermi-Dirac occupations on the plain PW plan run as one
+    // resident device graph: Davidson, filling, density, mixing and the
+    // convergence test all stay on the stream; the host reads one FermiState at
+    // the end. Gaussian and Methfessel-Paxton filling, added components or
+    // criteria and a runtime without conditional graphs are host-stepped below.
     const int limit = budget < 0 ? max_iter : budget;
+    // A parent step and a derivative both need the self-consistent state: the
+    // energy of an unfinished SCF is not variational and its forces are wrong
+    // at first order. A standalone energy reports `converged` instead.
+    const auto require_converged = [&] {
+        if (result_.converged
+            || !(this->borrowed_backend_ || forces_out || stress_out
+                 || force_target))
+            return;
+        char state[96];
+        std::snprintf(state, sizeof state,
+                      "%d iterations (density residual %.2e, tol %.2e)",
+                      result_.iterations, this->metrics_.residual, tol);
+        throw std::runtime_error(
+            std::string("cuda::pw::PW: SCF did not converge in ") + state
+            + (this->borrowed_backend_ ? ". A nested evaluation"
+                                       : ". A derivative")
+            + " requires a converged SCF: raise max_iter, lower mix_beta, "
+              "increase pulay_depth or use smearing for a metal.");
+    };
 #if defined(ATV_GPU_HIP) || CUDART_VERSION < 12040
     constexpr bool resident = false;
 #else
-    const bool resident = (smearing == electronic::Smearing::fermi_dirac
-                           || (spin_polarized && !use_smear))
-                          && n_kpts == 1
-                          && prob.mesh.gv_k[0].kvec.norm_squared() == 0
-                          && limit > 0 && this->criteria_.size() == 1
-                          && this->criteria_[0] == &loop_->criterion
-                          && this->plan_.components().size() == 5;
+    const bool resident =
+        (smearing == electronic::Smearing::fermi_dirac || !use_smear)
+        && limit > 0 && this->criteria_.size() == 1
+        && this->criteria_[0] == &loop_->criterion
+        && this->plan_.components().size() == 5;
 #endif
-    if (xc == cpu::xc::XCType::PZ81 && !resident)
+    const bool gamma =
+        n_kpts == 1 && prob.mesh.gv_k[0].kvec.norm_squared() == 0;
+    if (xc == cpu::xc::XCType::PZ81
+        && !(resident && gamma && (use_smear || spin_polarized)))
         throw std::invalid_argument("cuda::pw::PW: PZ81 requires the resident "
                                     "Gamma FD or fixed spin SCF plan");
 
@@ -528,27 +558,47 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
     result_.n_kpts = n_kpts;
     result_.n_kpts_local = n_kpts;
 
-    // Device state: one-time H2D of the geometry-constant G-sphere tables and
-    // the atomic ρ(G) seed, then nothing scientific leaves the GPU. Density
-    // borrows the execution owner's stream; the band solver uses it too,
-    // so all SCF stages and final publication stay ordered on that stream.
-    internal::DeviceDensity den(prob.grid(), ws.density().total, mix_beta,
-                                pulay_depth, xc, spin_polarized, n_alpha,
-                                n_beta, n_elec,
-                                static_cast<cudaStream_t>(ctx.stream));
+    // Device state: one upload of the G-sphere tables and the atomic ρ(G)
+    // seed, then nothing scientific leaves the GPU. Density and bands run on
+    // the execution owner's stream, so all SCF stages and the final
+    // publication stay ordered. A mounted method keeps the state and reloads
+    // it here when the shape is unchanged.
+    if (!device_)
+        device_ = std::make_unique<DeviceState>();
+    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    const auto grid = prob.grid();
+    if (device_->density
+        && device_->density->fits(grid, pulay_depth, xc, spin_polarized,
+                                  stream))
+        device_->density->reset(grid, ws.density().total, mix_beta, n_alpha,
+                                n_beta, n_elec);
+    else {
+        device_->density.reset(); // its memory first
+        device_->density = std::make_unique<internal::DeviceDensity>(
+            grid, ws.density().total, mix_beta, pulay_depth, xc, spin_polarized,
+            n_alpha, n_beta, n_elec, stream);
+    }
+    auto& den = *device_->density;
     // The constructor threshold serves the resident graph and the
-    // fixed-threshold paths: the shared CPU/CUDA band residual target.
-    internal::DeviceBandSolver solver(
-        ws.fft_nx, ws.fft_ny, ws.fft_nz, n_bands, den.stream(),
-        cpu::pw::internal::band_residual_target(tol));
+    // fixed-threshold paths: the shared CPU/CUDA band residual target. The
+    // restricted smeared loop below schedules it with BandTolerance.
+    const double band_target = cpu::pw::internal::band_residual_target(tol);
+    if (!device_->bands
+        || !device_->bands->fits(ws.fft_nx, ws.fft_ny, ws.fft_nz, n_bands,
+                                 stream, band_target)) {
+        device_->bands.reset();
+        device_->bands = std::make_unique<internal::DeviceBandSolver>(
+            ws.fft_nx, ws.fft_ny, ws.fft_nz, n_bands, stream, band_target);
+    }
+    auto& solver = *device_->bands;
     solver.bind_grids(den.density_accumulator(), den.effective_potential());
     // Every per-k table (G→FFT map, T(G), q = k+G, KB descriptors, initial
     // Davidson subspace) is geometry — built and uploaded once, here.
     solver.build_kpoints(prob.mesh, prob.ions.positions, prob.ions.vol_bohr,
                          ws.wfc);
-    std::unique_ptr<internal::FrozenFunctionalWorkspace> frozen;
-    if (frozen_slice && (forces_out || stress_out || force_target))
-        frozen = std::make_unique<internal::FrozenFunctionalWorkspace>(
+    internal::FrozenFunctionalWorkspace* frozen = nullptr;
+    if (frozen_slice && (forces_out || stress_out || force_target)) {
+        device_->frozen = std::make_unique<internal::FrozenFunctionalWorkspace>(
             frame, prob.ions, prob.gv0, prob.mesh, n_bands, xc, smearing,
             degauss_ha,
             spin_polarized
@@ -560,8 +610,10 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
                                 internal::FixedSpinOccupations>{{n_alpha,
                                                                  n_beta}}}}
                 : std::nullopt,
-            den.stream(), forces_out || force_target, stress_out != nullptr,
-            cpu::pw::internal::band_residual_target(tol));
+            stream, forces_out || force_target, stress_out != nullptr,
+            band_target, std::move(device_->frozen));
+        frozen = device_->frozen.get();
+    }
     if (use_smear || spin_polarized)
         solver.ensure_ritz_cache(spin_polarized ? 2 : 1);
 
@@ -572,9 +624,6 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
             ? cpu::pw::internal::fixed_grid_density_target(tol)
             : AccReal(tol);
     cpu::pw::internal::ConvergenceCheck conv{density_target, 2};
-    // Fixed band residual threshold of every non-adaptive band solve; the
-    // restricted smeared loop below schedules it with BandTolerance (CPU same).
-    const double band_target = cpu::pw::internal::band_residual_target(tol);
 
     // Cross-phase scalars retain the original association and spin bookkeeping.
     AccReal e_band = 0;
@@ -582,7 +631,8 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
         use_smear && !spin_polarized ? n_kpts : 0);
     std::unique_ptr<internal::TsDispersion> ts;
     if (const auto* model = std::get_if<ATV::pw::TS>(&dispersion)) {
-        if (!resident || spin_polarized || !frozen_slice)
+        if (!resident || !gamma || !use_smear || spin_polarized
+            || !frozen_slice)
             throw std::invalid_argument(
                 "CUDA PW TS requires resident restricted Gamma Fermi-Dirac");
         ts = std::make_unique<internal::TsDispersion>(
@@ -617,7 +667,8 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
         this->status_.reset();
         this->metrics_ = ConvergenceMetrics{};
         solver.enqueue_scf(den, spin_polarized ? 2 : 1, n_elec, degauss_ha,
-                           vol_bohr, prob.ions.ew_total, tol, limit,
+                           vol_bohr, prob.ions.ew_total, density_target, limit,
+                           prob.mesh.kg.weights,
                            frozen ? frozen->scf_destination() : nullptr,
                            use_smear ? -1 : n_alpha);
         if (ts)
@@ -915,12 +966,17 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
     if (!resident && result_.iterations > 0 && (!spin_polarized || !use_smear))
         result_.n_dn = spin_polarized ? n_beta : result_.n_elec_occ / 2;
 
+    // The convergence of a resident SCF with derivatives is known only after
+    // the single readback in finish(); the device gates publication on it.
+    if (!(resident && frozen))
+        require_converged();
     if (frozen) {
         const auto status = frozen->finish(
             den, solver, result_, forces_out, stress_out,
             this->borrowed_backend_ ? &device : nullptr, bands.occupations());
         if (resident)
             publish_scf(frozen->scf_result());
+        require_converged();
         if (status == internal::FrozenFinishResult::complete) {
             if (stress_kept)
                 *stress_kept = true;
@@ -1076,6 +1132,11 @@ void PW::build_on(cuda::Context& ctx, cuda::Frame& frame) {
 void PW::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
     if (loop_)
         loop_->clear();
+    if (device_ && ctx.exec.backend == this->borrowed_backend_) {
+        ATV_CUDA_CHECK(
+            cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+        device_.reset();
+    }
     this->destroy_borrowed_(ctx, frame);
 }
 int PW::run_nested_erased(cuda::Context& ctx, cuda::Frame& device, int budget) {

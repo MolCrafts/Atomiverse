@@ -27,6 +27,8 @@ namespace internal {
 struct MultigridDesc {
     std::vector<CollocateGridDesc> levels; ///< finest first.
 
+    bool operator==(const MultigridDesc&) const = default;
+
     int nlevels() const { return static_cast<int>(levels.size()); }
     const CollocateGridDesc& fine() const { return levels.at(0); }
     const CollocateGridDesc& level(int l) const {

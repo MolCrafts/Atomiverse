@@ -1,4 +1,4 @@
-"""Ownership and validation at the one-particle IRC boundary."""
+"""The Python boundary of Irc: evaluators, modes, snapshots and failures."""
 
 import molpy
 import numpy as np
@@ -11,14 +11,27 @@ skip_module_unless("ATV_BUILD_PATH")
 import atomiverse
 from atomiverse.path import Irc
 
+MODE = np.array([1.0, 0, 0, 0, 0, 0])
+
+
+def ridge(frame):
+    """V = (-x0**2 + 8 x1**2) / 2."""
+    x = np.asarray(frame["atoms"]["x"])
+    k = np.array([-1.0, 8.0])
+    frame.meta["energy"] = float(k @ x**2 / 2)
+    frame["atoms"]["fx"] = -k * x
+    frame["atoms"]["fy"] = frame["atoms"]["fz"] = np.zeros(2)
+
 
 @pytest.fixture
 def saddle():
     f = molpy.Frame()
     f.meta["units_style"] = "metal"
+    f.box = molpy.Box.cube(20.0)
     atoms = molpy.Block()
-    for key, value in zip("xyz", (-0.822, 0.624, 0.0)):
-        atoms.insert(key, np.array([value]))
+    for key in "xyz":
+        atoms.insert(key, np.zeros(2))
+    atoms.insert("mass", np.array([1.0, 16.0]))
     f["atoms"] = atoms
     return f
 
@@ -31,68 +44,68 @@ def test_defaults_and_preconditions(saddle):
     with pytest.raises(RuntimeError):
         _ = irc.backward_energies
     with pytest.raises(RuntimeError):
-        irc.run(saddle)
-    irc.use_muller_brown()
+        irc.run(saddle, MODE)
+    irc.set_evaluator(ridge)
+    for bad in (np.zeros(6), np.ones(3), np.full(6, np.nan)):
+        with pytest.raises(ValueError):
+            irc.run(saddle, bad)
+    # The energy rises along the second atom.
     with pytest.raises(ValueError):
-        irc.run(saddle, 0, 0)
-    irc.run(saddle)
-    assert irc.forward_image(0)["atoms"]["y"][0] == pytest.approx(0.674)
-    with pytest.raises(IndexError):
-        irc.backward_image(-1)
-    with pytest.raises(IndexError):
-        irc.forward_image(irc.forward_updates + 1)
+        irc.run(saddle, np.array([0, 0, 0, 1.0, 0, 0]))
 
 
-def test_normalized_mode_and_owned_snapshots(saddle):
+def test_all_atoms_move_by_their_mass(saddle):
+    irc = Irc(step=0.01, max_steps=2, kick=0.5)
+    irc.set_evaluator(ridge)
+    irc.run(saddle, np.array([0.8, 0, 0, 0.6, 0, 0]))
+    image = irc.forward_image(0)
+    # x = kick * mode / mass**0.5
+    np.testing.assert_allclose(image["atoms"]["x"], [0.4, 0.075], rtol=1e-12)
+    later = irc.forward_image(2)["atoms"]["x"]
+    assert later[0] > 0.4 and later[1] < 0.075
+    assert irc.saddle_energy == 0
+    np.testing.assert_allclose(irc.forward_coordinates, [0.5, 0.51, 0.52], rtol=1e-9)
+
+
+def test_owned_snapshots(saddle):
     irc = Irc(max_steps=1, kick=0.1)
-    irc.use_muller_brown()
-    irc.run(saddle, 3, 4)
-    assert saddle["atoms"]["x"][0] == -0.822
-    assert saddle["atoms"]["y"][0] == 0.624
+    irc.set_evaluator(ridge)
+    irc.run(saddle, MODE)
+    np.testing.assert_array_equal(saddle["atoms"]["x"], [0, 0])
     assert "energy" not in saddle.meta
     energies = irc.forward_energies
     assert isinstance(energies, tuple)
     assert len(energies) == 2
     image = irc.forward_image(0)
-    assert image["atoms"]["x"][0] == pytest.approx(-0.762)
-    image["atoms"]["y"] = np.array([4.0])
+    image["atoms"]["x"] = np.ones(2)
     image.meta["energy"] = 99.0
     kept = irc.forward_image(0)
-    assert kept["atoms"]["y"][0] == pytest.approx(0.704)
-    assert irc.backward_image(0)["atoms"]["y"][0] == pytest.approx(0.544)
-    saddle["atoms"]["x"] = np.array([0.0])
-    irc.run(saddle)
-    assert irc.forward_energies != energies
+    assert kept["atoms"]["x"][0] == pytest.approx(0.1)
+    assert irc.backward_image(0)["atoms"]["x"][0] == pytest.approx(-0.1)
+    with pytest.raises(IndexError):
+        irc.backward_image(-1)
+    with pytest.raises(IndexError):
+        irc.forward_image(irc.forward_updates + 1)
+    assert not irc.forward_converged and not irc.backward_converged
     del irc
     assert kept.meta["energy"] == energies[0]
-    assert kept["atoms"]["x"][0] == pytest.approx(-0.762)
 
 
-def test_mode_scale_and_budget(saddle):
-    irc = Irc(max_steps=1)
-    irc.use_muller_brown()
-    irc.run(saddle, 1, 1)
-    assert not irc.forward_converged and not irc.backward_converged
+def test_failed_run_preserves_previous_result(saddle):
+    calls = []
+
+    def fails_later(frame):
+        calls.append(1)
+        if len(calls) > 6:
+            raise LookupError("no forces")
+        ridge(frame)
+
+    irc = Irc(max_steps=1, kick=0.1)
+    irc.set_evaluator(fails_later)
+    irc.run(saddle, MODE)
     expected = irc.forward_energies, irc.backward_energies
-    for scale in (np.finfo(float).max, np.finfo(float).tiny):
-        irc.run(saddle, -scale, -scale)
-        assert (irc.backward_energies, irc.forward_energies) == expected
-    for bad in (np.nan, np.inf, -np.inf):
-        with pytest.raises(ValueError):
-            irc.run(saddle, bad, 1)
-
-
-def test_unresolved_kick_preserves_previous_result(saddle):
-    irc = Irc(kick=1e-20, max_steps=1)
-    irc.use_muller_brown()
-    with pytest.raises(RuntimeError, match="displacement below coordinate resolution"):
-        irc.run(saddle)
-
-    saddle["atoms"]["x"] = np.array([0.0])
-    irc.run(saddle, 1, 0)
-    expected = irc.forward_energies, irc.backward_energies
-    with pytest.raises(RuntimeError, match="displacement below coordinate resolution"):
-        irc.run(saddle)
+    calls.extend([1] * 6)
+    with pytest.raises(LookupError, match="no forces"):
+        irc.run(saddle, MODE)
     assert (irc.forward_energies, irc.backward_energies) == expected
-    assert irc.forward_image(0)["atoms"]["x"][0] == 1e-20
-    assert irc.backward_image(0)["atoms"]["x"][0] == -1e-20
+    assert irc.forward_image(0)["atoms"]["x"][0] == pytest.approx(0.1)

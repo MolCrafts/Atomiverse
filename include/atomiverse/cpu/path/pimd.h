@@ -8,30 +8,26 @@
 #include <memory>
 #include <vector>
 
-#include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/path/internal/local_pile.h"
 #include "atomiverse/cpu/path/internal/pimd_modes.h"
-#include "atomiverse/cpu/path/ring_polymer_spring.h"
-#include "atomiverse/cpu/replica/replica_expansion.h"
-#include "atomiverse/cpu/replica/replica_set.h"
 
 namespace ATV {
 namespace cpu {
 namespace path {
 
-/// @brief Ring-polymer MD preset with exact harmonic modes or custom bead programs.
+/// @brief Ring-polymer MD preset propagated exactly in its harmonic modes.
 ///
 /// Internal modes start in the conditional canonical distribution. The input
 /// supplies centroid positions and velocities. Only positions are written back.
-/// A custom program builder selects nested Verlet MD instead of exact modes.
+/// For any other force field use `Rpmd` with its evaluators.
 class Pimd {
   public:
     /// @brief Trotter number P (≥ 2).
     int n_beads = 4;
     /// @brief Temperature in run units (> 0).
     double temperature = 300.0;
-    /// @brief Unit style of every bead program (default lj).
+    /// @brief Unit style (default lj).
     units::UnitSystem units = units::UnitSystem::lj();
     /// @brief Timestep in run units (> 0).
     double dt = 0.5;
@@ -53,17 +49,9 @@ class Pimd {
                   int steps_per_block = 10, std::uint64_t seed = 1,
                   double k_external = 0.0);
 
-    /// @brief Callback adding forces to each nested MD program.
-    using ProgramBuilder = void (*)(cpu::md::MD& md, int bead_index,
-                                    void* user);
-    /// @brief Select custom nested MD before the first run.
-    /// @param builder Callback or null for exact harmonic propagation.
-    /// @param user Borrowed callback data.
-    void set_program_builder(ProgramBuilder builder, void* user = nullptr);
-
     /// @brief Enable local PILE for free or trapped modes before the first run.
     /// Each step brackets the harmonic rotation with independent Gaussian
-    /// velocity updates. Incompatible with custom bead programs.
+    /// velocity updates.
     /// @param tau_centroid Finite positive centroid relaxation time [run time units].
     /// @return Nothing.
     void set_local_pile(double tau_centroid);
@@ -74,9 +62,7 @@ class Pimd {
     void run(cpu::Frame& frame, int n_blocks);
 
     /// @return Actual replica count after expansion, requested count before.
-    int n_beads_count() const {
-        return modes_ ? modes_->beads_ : band_ ? band_->size() : n_beads;
-    }
+    int n_beads_count() const { return modes_ ? modes_->beads_ : n_beads; }
     /// @return Link stiffness [energy/length²].
     double spring_constant() const { return k_spring_; }
     /// @return Mean squared bead displacement from the centroid [length²].
@@ -88,19 +74,13 @@ class Pimd {
 
   private:
     void ensure_built_(cpu::Frame& frame);
-    void propagate_();
     void collapse_centroid_(cpu::Frame& out);
 
-    ProgramBuilder builder_ = nullptr;
-    void* builder_user_ = nullptr;
     std::unique_ptr<internal::PimdModes> modes_;
     double tau_centroid_ = 0;
     std::unique_ptr<internal::LocalPile> pile_;
     const Frame* owner_ = nullptr;
     double trap_ = 0;
-    std::unique_ptr<ReplicaSet> band_;
-    std::vector<std::unique_ptr<RingPolymerSpring>> springs_;
-    std::vector<std::unique_ptr<cpu::md::MD>> programs_;
     double k_spring_ = 0;
     std::vector<TagInt> mode_tags_;
     double rg2_ = 0;

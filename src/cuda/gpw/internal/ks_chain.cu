@@ -825,29 +825,27 @@ KsMultiGridChainDevice::~KsMultiGridChainDevice() {
     cudaFree(d_prolong_scratch_);
 }
 
-KsEnergyView
-KsMultiGridChainDevice::run(const DeviceProduct* const* d_prods_by_level,
-                            const int* nprod_by_level, const double* d_n_ion,
-                            const double* d_v_loc,
-                            double* const* d_acc_by_level, cpu::xc::XCType xc) {
+const double*
+KsMultiGridChainDevice::collocate(const DeviceProduct* const* d_prods_by_level,
+                                  const int* nprod_by_level) {
     if (d_prods_by_level == nullptr || nprod_by_level == nullptr)
         throw std::runtime_error(
-            "cuda::gpw KsMultiGridChainDevice::run: null product tables");
+            "cuda::gpw KsMultiGridChainDevice: null product tables");
 
     int nprod_tot = 0;
     for (int l = 0; l < nlev_; ++l) {
         if (nprod_by_level[l] < 0)
             throw std::runtime_error(
-                "cuda::gpw KsMultiGridChainDevice::run: negative nprod");
+                "cuda::gpw KsMultiGridChainDevice: negative nprod");
         if (nprod_by_level[l] > 0 && d_prods_by_level[l] == nullptr)
             throw std::runtime_error(
-                "cuda::gpw KsMultiGridChainDevice::run: null prods on level "
-                "with nprod>0");
+                "cuda::gpw KsMultiGridChainDevice: null prods on level with "
+                "nprod>0");
         nprod_tot += nprod_by_level[l];
     }
     if (nprod_tot <= 0)
         throw std::runtime_error(
-            "cuda::gpw KsMultiGridChainDevice::run: need ≥1 product total");
+            "cuda::gpw KsMultiGridChainDevice: need ≥1 product total");
 
     const long nfine = mg_.fine().npts();
     const size_t fbytes = static_cast<size_t>(nfine) * sizeof(double);
@@ -874,6 +872,16 @@ KsMultiGridChainDevice::run(const DeviceProduct* const* d_prods_by_level,
         }
     }
 
+    return d_rho_fine_;
+}
+
+KsEnergyView
+KsMultiGridChainDevice::run(const DeviceProduct* const* d_prods_by_level,
+                            const int* nprod_by_level, const double* d_n_ion,
+                            const double* d_v_loc,
+                            double* const* d_acc_by_level, cpu::xc::XCType xc) {
+    collocate(d_prods_by_level, nprod_by_level);
+
     // 3–5. Fine-grid KS (no fine integrate — done per-level below).
     KsEnergyView out = fine_->run_from_rho(d_rho_fine_, d_n_ion, d_v_loc,
                                            nullptr, 0, nullptr, xc);
@@ -883,17 +891,11 @@ KsMultiGridChainDevice::run(const DeviceProduct* const* d_prods_by_level,
         for (int l = 0; l < nlev_; ++l) {
             if (d_acc_by_level[l] == nullptr || nprod_by_level[l] <= 0)
                 continue;
-            const double* d_V = nullptr;
-            if (l == 0) {
-                d_V = fine_->d_veff();
-            } else {
-                double* d_vl = d_v_level_[static_cast<std::size_t>(l)];
+            if (l > 0)
                 xfer_[static_cast<std::size_t>(l - 1)]->restrict(
-                    fine_->d_veff(), d_vl);
-                d_V = d_vl;
-            }
+                    fine_->d_veff(), d_v_level_[static_cast<std::size_t>(l)]);
             integrate_products(mg_.level(l), d_prods_by_level[l],
-                               nprod_by_level[l], d_V, d_acc_by_level[l],
+                               nprod_by_level[l], d_veff(l), d_acc_by_level[l],
                                stream_);
         }
     }

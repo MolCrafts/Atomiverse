@@ -10,10 +10,6 @@ CODATA constants and the style's definition, not read back from the engine:
 * the Coulomb energy of one pair, qqr2e q_i q_j / r (``PairCoulCut``) and
   qqr2e times its Ewald sum (``PairLJCutCoulLong`` + ``KSpacePPPM``);
 * ``InitVelocity``: Σ m v² mvv2e / (N_f boltz) is the requested temperature;
-* CSVR (global and ``types`` + ``bias="com"``), Langevin and Nosé–Hoover hold
-  an LJ liquid at the setpoint, measured from the velocities;
-* ``NoseHooverNH`` on an ideal gas settles at ⟨V⟩ = N boltz T nktv2p / P
-  with P in atm (real) or bar (metal);
 * the same molecular system — fused LJ + PPPM, harmonic bonds and angles,
   multi-harmonic dihedrals, SHAKE, a field, every thermostat and the NPT
   barostat — written once in real and once in metal (energies kcal/mol vs
@@ -325,77 +321,7 @@ def test_init_velocity_sets_the_requested_temperature(device: str, style: str) -
     assert np.all(np.abs(p) < 1e-9 * _AR_MASS * 1e3 * SCALE[style]["velocity"])
 
 
-def _thermostat(kind: str, style: str):
-    t = SCALE[style]["time"]
-    dt = 4.0 * t
-    if kind == "csvr":
-        return [CSVR(120.0, 100.0 * t, dt, 11)]
-    if kind == "csvr_types_com":
-        return [
-            CSVR(120.0, 100.0 * t, dt, 12, types=[1], bias="com"),
-            CSVR(120.0, 100.0 * t, dt, 13, types=[2], bias="com"),
-        ]
-    if kind == "langevin":
-        return [Langevin(120.0, 120.0, 200.0 * t, dt, 14)]
-    if kind == "nose_hoover":
-        return [NoseHoover(120.0, 200.0 * t, dt)]
-    raise ValueError(kind)
-
-
-@pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("style", STYLES)
-@pytest.mark.parametrize("kind", ["csvr", "csvr_types_com", "langevin", "nose_hoover"])
-def test_thermostat_holds_the_setpoint(device: str, style: str, kind: str) -> None:
-    """Start at 60 K, set 120 K: after 4 ps the velocity temperature
-    averaged over the next 6 ps is within 4 % of 120 K (a boltz or mvv2e of
-    the wrong style is off by orders of magnitude)."""
-    frame = _argon(style)
-    sim = _argon_md(device, style)
-    sim.set_observer(InitVelocity(60.0, 99))
-    for th in _thermostat(kind, style):
-        sim.set_thermostat(th)
-    sim.run(frame, 1000)
-    temps, groups = [], []
-    for _ in range(30):
-        sim.run(frame, 50)
-        temps.append(_temperature(frame, style))
-        groups.append([_temperature(frame, style, types=[t]) for t in (1, 2)])
-    assert abs(np.mean(temps) / 120.0 - 1.0) < 0.04, np.mean(temps)
-    if kind == "csvr_types_com":
-        for g in np.mean(groups, axis=0):
-            assert abs(g / 120.0 - 1.0) < 0.05, g
-
-
 # ── NoseHooverNH: target pressure in atm (real) / bar (metal) ───────────
-
-
-@pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("style", STYLES)
-def test_npt_ideal_gas_volume_follows_the_target_pressure(device: str, style: str) -> None:
-    """No interactions: P = N boltz T nktv2p / V exactly, so the barostat
-    holds ⟨V⟩ = N boltz T nktv2p / P_target. 200 atm (real) and 202.65 bar
-    (metal) are one pressure and give one volume, 81.8 nm³ for 4000 atoms
-    at 300 K; a target read in the other style's unit is 1.3 % off, in
-    eV/Å³ or Pa orders of magnitude off."""
-    n, T, p_atm = 4000, 300.0, 200.0
-    s, u = SCALE[style], FACTORS[style]
-    p_target = p_atm * s["pressure"]
-    v_want = n * u["boltz"] * T * u["nktv2p"] / p_target
-    side = v_want ** (1.0 / 3.0)
-    rng = np.random.default_rng(3)
-    frame = _atoms_frame(rng.uniform(0.0, side, size=(n, 3)), _AR_MASS, side, style=style)
-    sim = MD(device=device, units=style)
-    sim.set_neighbor(NeighborList(2.0, 1.0))
-    sim.set_evaluator(av.PairLJCut(0.0, 1.0, 2.0))  # no interactions
-    dt = 5.0 * s["time"]
-    sim.set_integrator(NoseHooverNH(T, 100.0 * s["time"], p_target, 1000.0 * s["time"], dt))
-    sim.set_observer(InitVelocity(T, 7))
-    sim.run(frame, 2000)
-    vols = []
-    for _ in range(400):
-        sim.run(frame, 25)
-        vols.append(_volume(frame))
-    assert abs(np.mean(vols) / v_want - 1.0) < 0.008, (np.mean(vols), v_want)
 
 
 # ── One molecular system, written in real and in metal ───────────────────

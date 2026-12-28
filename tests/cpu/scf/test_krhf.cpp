@@ -1,6 +1,6 @@
 /// @file tests/cpu/scf/test_krhf.cpp
 /// @brief Unit tests of `cpu::scf::KRHF` (cpu/scf/krhf.h): what the constructor
-///        stores, the capability flags a parent driver reads, the plan the
+///        stores, the plan the
 ///        constructor builds, and the refusal of `forces()`. Driver shape
 ///        only, no SCF solve.
 
@@ -41,21 +41,6 @@ TEST(KRHF, ConstructorRejectsInvalidWidth) {
         EXPECT_THROW(cpu::scf::KRHF(cpu::scf::BasisSet::STO3G, {1, 1, 1}, 0,
                                     1e-9, 40, width),
                      std::invalid_argument);
-}
-
-TEST(KRHF, ProvidesEnergyIsTrue) {
-    cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 0, 1e-9, 40};
-    EXPECT_TRUE(krhf.provides_energy());
-}
-
-TEST(KRHF, ProvidesForceIsFalse) {
-    cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 0, 1e-9, 40};
-    EXPECT_FALSE(krhf.provides_force());
-}
-
-TEST(KRHF, RequiresFullFrameIsTrue) {
-    cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 0, 1e-9, 40};
-    EXPECT_TRUE(krhf.requires_full_frame());
 }
 
 TEST(KRHF, DefaultBudgetIsIterationCap) {

@@ -204,7 +204,7 @@ Closed-shell RKS Γ-point GPW with the diagonalization/DIIS corrector.
 
 ```cpp
 frame.box = cpu::Box::cubic(10.0);
-cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::gpw::XcKind::PBE};
+cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
 dft.max_iter = 60;  dft.tol = 1e-5;  dft.mix = 0.3;
 dft.nonperiodic = true;
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
@@ -251,7 +251,7 @@ is accepted by `build()`. Triplet O₂ with GTH-q6 → 12 valence e⁻;
 frame.span(kAtom_vz)[0] = -0.0008; // Å/fs antisymmetric stretch
 frame.span(kAtom_vz)[1] =  0.0008;
 frame.box = cpu::Box::cubic(12.0);
-cpu::gpw::GpwDft dft{{O}, 200.0, cpu::gpw::XcKind::PADE};
+cpu::gpw::GpwDft dft{{O}, 200.0, cpu::xc::XCType::PADE};
 dft.max_iter = 80;  dft.tol = 1e-5;  dft.mix = 0.4;
 dft.nonperiodic = true;
 dft.n_alpha = 7;  dft.n_beta = 5;
@@ -476,7 +476,7 @@ cpu::electronic::ASPCPredictorCplx aspc(/*order K=*/1);
 | Steps | 2 seed + 1 baseline warm ASPC + 2 production |
 
 ```cpp
-cpu::gpw::GpwDft dft{{H}, 100.0, cpu::gpw::XcKind::PADE};
+cpu::gpw::GpwDft dft{{H}, 100.0, cpu::xc::XCType::PADE};
 dft.max_iter = 60;  dft.tol = 1e-5;  dft.mix = 0.3;
 dft.nonperiodic = false;
 dft.k_mesh[2] = 2;  dft.k_time_reversal = false;   // n_k = 2
@@ -521,7 +521,7 @@ full BOMD) refines the state; analytic multi-k forces are taken at the
 post-corrector density.
 
 ```cpp
-cpu::gpw::GpwDft dft{{H_kind}, 100.0, cpu::gpw::XcKind::PADE};
+cpu::gpw::GpwDft dft{{H_kind}, 100.0, cpu::xc::XCType::PADE};
 dft.max_iter = 60;  dft.tol = 1e-5;  dft.mix = 0.3;
 dft.nonperiodic = false;
 dft.k_mesh[2] = 2;             // 1×1×2 Monkhorst–Pack
@@ -562,7 +562,7 @@ start (`second-gen-cpmd-uks-ot`) and of the multi-k RKS `guess_P_k` warm start
 `GPWEvaluator::launch`.
 
 ```cpp
-cpu::gpw::GpwDft dft{{H_kind}, 100.0, cpu::gpw::XcKind::PADE};
+cpu::gpw::GpwDft dft{{H_kind}, 100.0, cpu::xc::XCType::PADE};
 dft.max_iter = 60;  dft.tol = 1e-5;  dft.mix = 0.3;
 dft.n_alpha = 1;  dft.n_beta = 1;   // collinear UKS path
 dft.k_mesh[2] = 2;  dft.k_time_reversal = false;

@@ -20,10 +20,11 @@ namespace cuda {
 namespace gpw {
 namespace internal {
 
-/// @brief Device slice of `cpu::gpw::PrimRef` needed for weight/scatter.
+/// @brief Device slice of `cpu::gpw::PrimRef` for weight, scatter and force.
 struct DevicePrimRef {
-    int cbeg = 0; ///< start index into contrib pool.
-    int cn = 0;   ///< contributor count.
+    int cbeg = 0;     ///< start index into contrib pool.
+    int cn = 0;       ///< contributor count.
+    double alpha = 0; ///< Gaussian exponent [Bohr⁻²], read by the force only.
 };
 
 /// @brief Device twin of `cpu::gpw::PrimContrib`.
@@ -65,6 +66,8 @@ class ProductWeightPackDevice {
 
     /// @brief Allocate V (ncells column-major nb×nb matrices).
     /// Pass two null tables for compact-grid matrix operations only.
+    /// A second call with the same stream and shape keeps the buffers and binds
+    /// the new tables.
     void build(cudaStream_t stream, int nb, const DevicePrimRef* d_prims,
                const DevicePrimContrib* d_contribs, int ncells = 1);
 
@@ -112,9 +115,6 @@ class ProductWeightPackDevice {
     /// Used for multigrid: sum per-level V contributions on device.
     void scatter_acc_add(const DeviceProductGeom* d_geom, const double* d_acc,
                          int nprod, double w_grid);
-
-    /// @brief Download the internal column-major V stack to host.
-    void download_V(double* V_host) const;
 
     /// @brief Frobenius ⟨P, M⟩ = Σ_ij P_ij M_ij (column-major device buffers).
     ///

@@ -1,11 +1,19 @@
 #pragma once
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/frame/input_snapshot.h"
+#include "atomiverse/cpu/path/internal/static_forces.h"
 #include "atomiverse/cpu/replica/replica_set.h"
+#include <concepts>
 #include <memory>
+#include <vector>
 
 namespace ATV::cpu::path {
 /// @brief Microcanonical physical-mass ring polymer with unwrapped bead coordinates.
+///
+/// A free or trapped ring moves by one exact rotation of its modes. With
+/// evaluators the ring is an MD run whose integrator kicks the beads and
+/// rotates the free ring, and whose force term evaluates every bead.
 class Rpmd {
   public:
     /// @brief Initialize a deterministic ring.
@@ -16,23 +24,51 @@ class Rpmd {
     /// @param system Run units.
     Rpmd(int beads, double temperature, double dt, double trap = 0,
          units::UnitSystem system = units::UnitSystem::lj());
-    /// @brief Select native harmonic bonds before starting.
-    /// @param K Energy per squared length by raw type.
-    /// @param r0 Equilibrium length by raw type.
-    void set_evaluator(std::vector<double> K, std::vector<double> r0);
-    /// @brief Evaluate a second or sole harmonic group on projected beads.
-    /// @param K Energy per squared length by raw bond type.
-    /// @param r0 Equilibrium length by raw bond type.
-    /// @param contracted_beads Odd count below P or P for identity.
-    void set_slow_evaluator(std::vector<double> K, std::vector<double> r0,
-                            int contracted_beads);
-    /// @brief Select single-species periodic Lennard-Jones interactions.
-    /// @param epsilon Well depth in energy units.
-    /// @param sigma Zero crossing in length units.
-    /// @param cutoff Truncation distance in length units.
-    /// @param shift Subtract the potential at cutoff from each included pair.
-    void set_evaluator(double epsilon, double sigma, double cutoff,
-                       bool shift = true);
+    /// @brief Append an evaluator before the first run. Every bead gets a copy.
+    /// @param evaluator Component, or a method that carries its own loop.
+    /// @return This ring.
+    /// @throws std::invalid_argument With a trap.
+    template <std::copy_constructible Evaluator>
+    Rpmd& set_evaluator(Evaluator evaluator) {
+        for (int b = 0; b < p_; ++b)
+            evaluators(b).set_evaluator(Evaluator(evaluator));
+        return *this;
+    }
+    /// @brief Install the neighbor list of the pair evaluators on every bead.
+    /// @param list Neighbor list, copied for every bead.
+    /// @return This ring.
+    template <std::copy_constructible List>
+    Rpmd& set_neighbor(List list) {
+        for (int b = 0; b < p_; ++b)
+            evaluators(b).set_neighbor(List(list));
+        return *this;
+    }
+    /// @brief Append an evaluator of the slow forces on projected beads.
+    /// @param evaluator Component, copied for every projected bead.
+    /// @param contracted_beads Odd count below P or P for identity, the same
+    ///        in every call.
+    /// @return This ring.
+    /// @throws std::invalid_argument With a trap.
+    template <std::copy_constructible Evaluator>
+    Rpmd& set_slow_evaluator(Evaluator evaluator, int contracted_beads) {
+        for (int a = 0; a < contracted_beads || a == 0; ++a)
+            slow_evaluators(a, contracted_beads)
+                .set_evaluator(Evaluator(evaluator));
+        return *this;
+    }
+    /// @brief Mount evaluators and a neighbor list on one bead, for components
+    ///        that cannot be copied. Give all beads the same ones.
+    /// @param bead Zero-based bead.
+    /// @return Evaluator and neighbor slots of that bead, open until the
+    ///         first run.
+    Evaluate& evaluators(int bead);
+    /// @brief Mount slow evaluators and their neighbor list on one projected bead.
+    /// @param bead Zero-based projected bead.
+    /// @param contracted_beads Odd count below P or P for identity, the same
+    ///        in every call.
+    /// @return Evaluator and neighbor slots of that bead, open until the
+    ///         first run.
+    Evaluate& slow_evaluators(int bead, int contracted_beads);
     /// @brief Supply independent initial coordinates and velocities in bead order.
     /// @param frames Matching Frames in run units.
     /// @param infer_images Lift shortest cyclic links when image columns were absent.
@@ -45,6 +81,9 @@ class Rpmd {
     /// @param index Zero-based bead.
     /// @return Bead in run units.
     const Frame& bead(int index) const;
+    /// @brief Ring size.
+    /// @return Number of physical copies.
+    int beads() const { return p_; }
     /// @brief Completed integration steps.
     /// @return Exact cumulative count.
     BigInt steps() const { return steps_; }
@@ -65,14 +104,16 @@ class Rpmd {
     int p_;
     double temperature_, dt_, trap_;
     units::UnitSystem units_;
-    void check_bonds(const std::vector<double>& K,
-                     const std::vector<double>& r0) const;
-    std::vector<double> K_, r0_, slow_K_, slow_r0_;
-    int contracted_ = 0;
-    double epsilon_ = 0, sigma_ = 0, cutoff_ = 0;
-    bool shift_ = true, infer_images_ = false;
+    using Passes = std::vector<std::unique_ptr<internal::StaticForces>>;
+    Evaluate& slot(Passes& passes, int count, int index);
+    void assemble(const units::UnitSystem& system, double omega, double scale);
+
+    Passes fast_, slow_;
+    bool infer_images_ = false, failed_ = false;
     std::vector<Frame> initial_;
     std::unique_ptr<ReplicaSet> band_;
+    std::unique_ptr<Frame> centroid_; ///< Bound to md_, which borrows the ring.
+    std::unique_ptr<md::MD> md_;
     const Frame* owner_ = nullptr;
     FrameInputSnapshot written_;
     BigInt steps_ = 0;

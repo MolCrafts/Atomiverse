@@ -59,9 +59,6 @@ class NDDODiagonalizer {
                                    int n_occupied, double min_gap,
                                    std::vector<double>& coefficients_row_major);
 
-    /// @brief Forget the held orbitals (the next pseudo step refuses).
-    void reset_orbitals() noexcept { has_orbitals_ = false; }
-
   private:
     void publish_row_major_(std::vector<double>& coefficients_row_major) const;
 

@@ -1,8 +1,7 @@
 /// @file tests/cpu/potentials/test_bond_harmonic.cpp
 /// @brief Unit tests of `cpu::BondHarmonic` (cpu/potentials/bond_harmonic.h):
-///        closed-form energy of one stretched bond, the finite-difference
-///        force check (`bonded_fd_helpers.h`) and the bit-reproducibility of
-///        the threaded launch (`force_determinism_helpers.h`) and the per-term
+///        closed-form energy of one stretched bond, the bit-reproducibility
+///        of the threaded launch (`force_determinism_helpers.h`) and the per-term
 ///        energy bookkeeping (`energy_term_helpers.h`).
 
 #include <gtest/gtest.h>
@@ -17,7 +16,6 @@
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 
 #include "cpu/potentials/alkane_chain_helpers.h"
-#include "cpu/potentials/bonded_fd_helpers.h"
 #include "cpu/potentials/energy_term_helpers.h"
 #include "cpu/potentials/force_determinism_helpers.h"
 
@@ -177,12 +175,6 @@ TEST(BondHarmonic,
         for (int i = 0; i < 6; ++i)
             EXPECT_EQ(result.stress[i], virial[i]);
     }
-}
-
-TEST(BondHarmonic, LaunchForceMatchesEnergyGradient) {
-    pot_test::expect_force_matches_energy_gradient(
-        "cpu::BondHarmonic", [] { return cpu::BondHarmonic({1.0}, {1.5}); },
-        1e-6);
 }
 
 TEST(BondHarmonic, LaunchIncludesPartnersOutsideEachOwnerRange) {

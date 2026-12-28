@@ -295,6 +295,20 @@ class KsMultiGridChainDevice {
                      double* const* d_acc_by_level = nullptr,
                      cpu::xc::XCType xc = cpu::xc::XCType::PADE);
 
+    /// @brief Collocate every level and prolong the sum onto the fine grid.
+    ///        The potentials of the last `run` stay valid.
+    /// @param d_prods_by_level,nprod_by_level As in `run`.
+    /// @return Device density on the fine grid [Bohr⁻³], valid until the next
+    ///         `collocate` or `run`.
+    const double* collocate(const DeviceProduct* const* d_prods_by_level,
+                            const int* nprod_by_level);
+
+    /// @brief V_eff [Hartree] the last `run` integrated on level `l`. Levels
+    ///        without products keep no potential.
+    const double* d_veff(int l) const {
+        return l ? d_v_level_[static_cast<std::size_t>(l)] : fine_->d_veff();
+    }
+
     const KsChainDevice& fine_chain() const { return *fine_; }
     const MultigridDesc& multigrid() const { return mg_; }
     int nlevels() const { return nlev_; }

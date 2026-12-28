@@ -379,7 +379,7 @@ the EOM-EE Jacobian **evaluated at those CC2 \(T_1/T_2\)**: the same
 right-hand \(\sigma\) (Wang–Tu–Wang Eqs. (9)–(10), PySCF `eom_gccsd`), packing
 and singlet selection as [eom-ee-ccsd](#eom-ee-ccsd), with a different \(T\).
 The implementation reuses the EOM-EE path in `src/cpu/scf/eom_ee_ccsd.cpp` with
-amplitudes from `ccsd_solve(..., cc2=true)`. Closed-shell RHF→CC2 only, no UCC2.
+the converged amplitudes of the `CC2` loop. Closed-shell RHF→CC2 only, no UCC2.
 
 ```cpp
 const cpu::scf::EOMCC2Result eom =

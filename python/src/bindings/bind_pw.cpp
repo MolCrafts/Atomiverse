@@ -167,14 +167,12 @@ void validate_execution(const Method& solver) {
 #if defined(ATV_GPU_HIP) || CUDART_VERSION < 12040
         throw std::invalid_argument("CudaPW requires CUDA 12.4 or later");
 #else
-        if (solver.k_mesh != 1 || solver.max_iter <= 0
+        if (solver.max_iter <= 0
             || (solver.smearing != Smearing::fermi_dirac
-                && !(solver.spin_polarized
-                     && solver.smearing == Smearing::none)))
+                && solver.smearing != Smearing::none))
             throw std::invalid_argument(
-                "CudaPW requires resident SCF: use k_mesh=1, max_iter > 0 "
-                "and smearing='fermi_dirac' or fixed spin occupations "
-                "(spin_polarized=True, smearing='none').");
+                "CudaPW requires resident SCF: use max_iter > 0 and "
+                "smearing='none' or 'fermi_dirac'.");
 #endif
     }
 #endif
@@ -279,9 +277,10 @@ void bind_method(nb::module_& m, const char* name) {
         "the SCF knobs are plain writable members (there is no PWConfig bag "
         "and no factory). Construct, then build(frame) / run(frame) / "
         "forces(frame) / stress(frame).\n\n"
-        "CudaPW requires CUDA 12.4+, k_mesh=1 and max_iter > 0. Set "
-        "smearing='fermi_dirac' before solving. Fixed occupations require "
-        "spin_polarized=True and exclude TS.\n\n"
+        "CudaPW requires CUDA 12.4+, max_iter > 0 and smearing='none' or "
+        "'fermi_dirac'. PZ81 and TS need k_mesh=1. TS also needs "
+        "smearing='fermi_dirac', PZ81 needs that or spin_polarized=True. "
+        "forces and stress raise RuntimeError for an unconverged SCF.\n\n"
         "Every entry point reads the frame's per-atom 'atomic_number' column "
         "[Z], the positions [A] and the box, and refuses a frame with no box.");
     const auto dispersion_model = [](nb::object dispersion) {

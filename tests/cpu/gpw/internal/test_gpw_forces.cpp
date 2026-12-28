@@ -185,3 +185,16 @@ TEST(GpwForces, GpwForcesAtDensityRejectsCacheOfAnotherDensity) {
                      s.c, s.h, &s.cache, &s.workspace),
                  std::invalid_argument);
 }
+
+TEST(GpwForces, GpwForcesAtDensityRejectsMovingHirshfeldVolumes) {
+    ShadowDensityCase s;
+    s.method.ts = s.method.hirshfeld = true;
+    EXPECT_THROW(internal::gpw_forces_at_density(s.geometry(), s.method,
+                                                 s.shadow_a, s.c, s.h,
+                                                 s.shadow_b, s.c, s.h),
+                 std::invalid_argument);
+    s.method.hirshfeld = false;
+    EXPECT_NO_THROW(internal::gpw_forces_at_density(s.geometry(), s.method,
+                                                    s.shadow_a, s.c, s.h,
+                                                    s.shadow_b, s.c, s.h));
+}

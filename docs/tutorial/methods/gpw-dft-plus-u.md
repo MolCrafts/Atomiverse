@@ -9,8 +9,7 @@ converted to Hartree inside), next to the integer spin fillings `n_alpha` /
 `n_beta` and, for Bloch sampling, `k_mesh` / `k_points` + `k_point_weights` /
 `k_time_reversal`. No `*Config` bag, no factories. The method runs directly
 (`build(frame)` → `run(frame)` / `forces(frame)` / `stress(frame)`, with the
-multi-SCF finite-difference oracles `gpw_forces_fd` / `gpw_stress_fd`), or is
-bound into an outer `cpu::Evaluate` / `cpu::single_point` through
+multi-SCF finite-difference oracle `gpw_stress_fd`), or is bound into an outer `cpu::Evaluate` / `cpu::single_point` through
 `cpu::gpw::GPWEvaluator` (`compute_forces`, `compute_stress`,
 `stress_use_fd`). Total energy on the Frame is **eV** (`kEnergy`); Hartree
 totals, the DFT+U contribution `GpwResult::e_dftu`, \(\langle S^2\rangle\) and
@@ -210,7 +209,7 @@ and Γ-limit identities (complex \(k=\Gamma\) ≡ real Γ).
 
 ```cpp
 // frame: NiO, R = 1.668 Å along z, centred in a cubic L = 10.0 Å cell
-cpu::gpw::GpwDft dft{{Ni, O}, 250.0, cpu::gpw::XcKind::PADE};
+cpu::gpw::GpwDft dft{{Ni, O}, 250.0, cpu::xc::XCType::PADE};
 dft.max_iter = 300; dft.tol = 1e-5; dft.mix = 0.35;
 dft.nonperiodic = true;
 dft.n_alpha = 13;  dft.n_beta = 11;      // multiplicity 3, 24 valence e⁻
@@ -351,7 +350,7 @@ the multi-k H₂ toy (6.4×10⁻⁶ Ha/Bohr); the external anchor is a CP2K 2026
 ```cpp
 GpwDft m{{Kind{molrs::Element::H,
                GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
-               GthPotential(molrs::Element::H, "GTH-PADE-q1")}}, 100.0, XcKind::PADE};
+               GthPotential(molrs::Element::H, "GTH-PADE-q1")}}, 100.0, cpu::xc::XCType::PADE};
 m.n_alpha = 2;  m.n_beta = 0;      // high-spin UKS
 m.tol = 1e-8;   m.mix = 0.35;  m.max_iter = 120;
 m.local_pp_on_grid = true;
@@ -361,15 +360,13 @@ m.plus_u.push_back(PlusU{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/2.0});
 
 m.build(frame);
 m.forces(frame);                                   // kAtom_fx/fy/fz [eV/Å]
-const auto F_fd = gpw_forces_fd(frame, m, /*h=*/1e-3 * b2a);  // FD oracle [eV/Å]
 ```
 
 U−J = 2 eV deliberately: at 4 eV this DZV s-shell toy sits in the
 strong-overlap regime (CP2K itself warns "unphysical Mulliken charges") and the
 displaced multi-SCF FD oracle hops between SCF branches — no dual gate holds on
-a multi-valued surface. At 2 eV the SCF is single-branch. Both entry points
-(`GpwDft::forces`, `gpw_forces_fd`) are public in `gpw_solver.h`; the assembly
-is in `internal/gpw_forces.h`.
+a multi-valued surface. At 2 eV the SCF is single-branch. `GpwDft::forces` is
+public in `gpw_solver.h`; the assembly is in `internal/gpw_forces.h`.
 
 ### Validation
 
@@ -379,7 +376,7 @@ L=0 U−J = 2 eV:
 | Gate | Quantity | Measured | Tol |
 | ---- | -------- | -------: | --- |
 | A1 | E(k-UKS+U 1×1×2, 100 Ry) | −0.611940650579 Ha (e_dftu −0.10209345) | payload sanity |
-| A2 | max\|F_an − F_fd\| (full-6N `gpw_forces_fd`, h=1e-3) | **6.4×10⁻⁶ Ha/Bohr** | 5×10⁻⁵ |
+| A2 | max\|F_an − F_fd\| (full-6N central differences of the energy, h=1e-3) | **6.4×10⁻⁶ Ha/Bohr** | 5×10⁻⁵ |
 | A3 | \|ΣF\| / Newton-3 on the bond axis | 1.1×10⁻¹⁴ | 1×10⁻⁶ |
 | A4 | max\|F(U) − F(U=0)\| (U-term activation) | 5.4×10⁻² Ha/Bohr | ≥ 1×10⁻⁴ |
 | A5 | max\|F_kΓ − F_Γ\| (explicit k=Γ ≡ real Γ fold) | 6.0×10⁻⁸ Ha/Bohr | 5×10⁻⁶ |
@@ -447,7 +444,7 @@ provenance only (unphysical Mulliken / SCF abort on this toy). Ratio
 
 ```cpp
 // H2 toy (Common systems): DZV-GTH-PADE / GTH-PADE-q1, 100 Ry
-GpwDft m{h_kinds(), 100.0, XcKind::PADE};
+GpwDft m{h_kinds(), 100.0, cpu::xc::XCType::PADE};
 m.n_alpha = 2; m.n_beta = 0;
 m.max_iter = 120; m.tol = 1e-7; m.mix = 0.35;
 m.local_pp_on_grid = true;
@@ -540,7 +537,7 @@ const double d = 0.7 * units::kBohrInAngstrom;   // ±0.7 Bohr [Å]
 GpwDft m{{cpu::gpw::Kind{
     molrs::Element::H,
     cpu::gpw::GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
-    cpu::gpw::GthPotential(molrs::Element::H, "GTH-PADE-q1")}}, 120.0, XcKind::PADE};
+    cpu::gpw::GthPotential(molrs::Element::H, "GTH-PADE-q1")}}, 120.0, cpu::xc::XCType::PADE};
 m.n_alpha = 2; m.n_beta = 0;
 m.max_iter = 120; m.tol = 1e-7; m.mix = 0.35;
 m.k_mesh[0] = m.k_mesh[1] = m.k_mesh[2] = 2;  // MP 2×2×2

@@ -148,29 +148,6 @@ std::string dead_hit(const std::vector<std::string>& names) {
 }
 #endif
 
-#ifdef ATV_HAS_HF
-cpu::Frame make_h2o() {
-    cpu::Frame f(3);
-    f.span(kAtom_x)[0] = 0.0;
-    f.span(kAtom_x)[1] = 0.7572;
-    f.span(kAtom_x)[2] = -0.7572;
-    f.span(kAtom_y)[0] = 0.0;
-    f.span(kAtom_y)[1] = 0.0;
-    f.span(kAtom_y)[2] = 0.0;
-    f.span(kAtom_z)[0] = 0.0;
-    f.span(kAtom_z)[1] = -0.5860;
-    f.span(kAtom_z)[2] = -0.5860;
-    f.span(kAtom_atomic_number)[0] = 8;
-    f.span(kAtom_atomic_number)[1] = 1;
-    f.span(kAtom_atomic_number)[2] = 1;
-    f.span(kAtom_mass)[0] = 15.999;
-    f.span(kAtom_mass)[1] = 1.008;
-    f.span(kAtom_mass)[2] = 1.008;
-    f.box = cpu::Box::cubic(50.0);
-    return f;
-}
-#endif
-
 } // namespace
 
 // ─── build(): default Plan (constructor + install_defaults) ─────────────
@@ -284,7 +261,7 @@ TEST(Evaluate, RunEnergyIsIndependentOfBindingOrder) {
 
 #ifdef ATV_HAS_HF
 TEST(Evaluate, RunPublishesNestedMethodDriverEnergy) {
-    auto frame = make_h2o();
+    auto frame = make_h2();
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     rhf.with_gradient(false);
 

@@ -10,6 +10,7 @@
 #include <numeric>
 #include <stdexcept>
 #include <unordered_set>
+#include <utility>
 extern "C" void dsyev_(const char*, const char*, const int*, double*,
                        const int*, double*, double*, const int*, int*);
 
@@ -23,7 +24,7 @@ std::vector<size_t> free_axes(const Frame& f) {
     const auto mobile = cpu::minimizer::internal::mobile_count(f, false);
     TagIndex rows;
     std::vector<std::array<bool, 3>> frozen(f.nlocal());
-    const auto tags = f.span(kAtom_tag);
+    const auto tags = std::as_const(f).span(kAtom_tag);
     for (int i = 0; i < f.nlocal(); ++i) {
         if (!rows.emplace(tags[i], i).second)
             throw std::invalid_argument("Supply unique atom tags");
@@ -179,7 +180,8 @@ class EigenvectorFollowing::Step final : public Optimizer {
                         coordinates.data() + d * tags.size());
         search.evaluate_(f);
         if (f.nlocal() != static_cast<int>(tags.size())
-            || (!std::equal(tags.begin(), tags.end(), f.span(kAtom_tag).data())
+            || (!std::equal(tags.begin(), tags.end(),
+                            std::as_const(f).span(kAtom_tag).data())
                 && !f.restore_import_order(tags.data(), f.nlocal())))
             throw std::domain_error("Evaluator changed atom identities");
         for (size_t d = 0; d < 3; ++d)

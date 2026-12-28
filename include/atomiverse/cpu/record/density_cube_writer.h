@@ -72,10 +72,6 @@ class DensityCubeWriter : public cpu::Component {
     /// @brief Number of cube files written.
     int n_writes() const { return n_writes_; }
 
-    /// @brief Integral of the last-written density (Bohr^3-weighted sum).
-    /// Useful for verifying normalization against n_electrons.
-    double last_integrated_density() const { return last_integral_; }
-
   private:
     scf::MeanFieldOutputs handle_;
     std::string filename_;
@@ -89,7 +85,6 @@ class DensityCubeWriter : public cpu::Component {
 
     /// @brief Overwrite the cube with the state labelled `step`; rank 0.
     void write_(const cpu::LaunchContext& ctx, BigInt step);
-    double last_integral_ = 0.0;
 };
 
 } // namespace recorder

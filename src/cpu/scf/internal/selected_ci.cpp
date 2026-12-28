@@ -2,15 +2,13 @@
 /// vector. Physical H uses spin-factorized Slater-Condon links.
 #include "atomiverse/cpu/scf/internal/selected_ci.h"
 #include "atomiverse/cpu/driver/driver.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
 #include <algorithm>
 #include <bit>
 #include <cblas.h>
 #include <cmath>
 #include <stdexcept>
-
-extern "C" void dsyev_(const char*, const char*, const int*, double*,
-                       const int*, double*, double*, const int*, int*);
 
 namespace ATV::cpu::scf::internal {
 SelectedSpace::SelectedSpace(const SelectedCI& method,

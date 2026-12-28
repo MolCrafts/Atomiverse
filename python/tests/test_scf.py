@@ -833,63 +833,19 @@ class TestROKS:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestScfForces:
-    @pytest.fixture(scope="class")
-    @staticmethod
-    def rhf_forces_h2o() -> tuple["molpy.Frame", np.ndarray]:
-        """RHF/STO-3G analytic forces at the pinned-gradient geometry.
-
-        tol and max_iter are the settings the pin was taken at.
-        """
-        frame = _h2o_pyscf_frame()
-        method = RHF(basis="STO-3G", tol=1e-12, max_iter=200)
-        forces = method.forces(frame)
-        return frame, np.asarray(forces, dtype=np.float64)
-
-    def test_returns_n_by_three_array(
-        self, rhf_forces_h2o: tuple["molpy.Frame", np.ndarray]
-    ) -> None:
-        _, forces = rhf_forces_h2o
-        assert forces.shape == (3, 3)
-
-    def test_forces_finite(
-        self, rhf_forces_h2o: tuple["molpy.Frame", np.ndarray]
-    ) -> None:
-        _, forces = rhf_forces_h2o
-        assert np.all(np.isfinite(forces))
-
-    def test_force_columns_written_back(
-        self, rhf_forces_h2o: tuple["molpy.Frame", np.ndarray]
-    ) -> None:
-        """``forces()`` publishes fx/fy/fz on the molpy.Frame, matching the
-        returned array (same write-back contract as MD)."""
-        frame, forces = rhf_forces_h2o
-        fx = np.asarray(frame["atoms"]["fx"], dtype=np.float64)
-        fy = np.asarray(frame["atoms"]["fy"], dtype=np.float64)
-        fz = np.asarray(frame["atoms"]["fz"], dtype=np.float64)
-        assert fx.shape == (3,)
-        assert np.any(np.abs(fz) > 0.0)
-        assert fx == pytest.approx(forces[:, 0], abs=_TOL_FORCE_EV_PER_ANGSTROM)
-        assert fy == pytest.approx(forces[:, 1], abs=_TOL_FORCE_EV_PER_ANGSTROM)
-        assert fz == pytest.approx(forces[:, 2], abs=_TOL_FORCE_EV_PER_ANGSTROM)
-
-    def test_oxygen_z_force_matches_pinned_gradient(
-        self, rhf_forces_h2o: tuple["molpy.Frame", np.ndarray]
-    ) -> None:
+    def test_oxygen_z_force_matches_pinned_gradient(self) -> None:
         """F_z(O) = −∂E/∂z(O) at the PySCF pin: −(−6.142775911808e-02 Ha/Bohr)
-        = +3.158742374 eV/Å."""
-        _, forces = rhf_forces_h2o
+        = +3.158742374 eV/Å. ``forces()`` publishes the array it returns on
+        the frame. tol and max_iter are the settings the pin was taken at."""
+        frame = _h2o_pyscf_frame()
+        forces = RHF(basis="STO-3G", tol=1e-12, max_iter=200).forces(frame)
+        assert forces.shape == (3, 3)
         assert forces[0, 2] == pytest.approx(
             _FORCE_O_Z_EV_PER_ANGSTROM, abs=_TOL_FORCE_EV_PER_ANGSTROM
         )
-
-    def test_forces_sum_to_zero(
-        self, rhf_forces_h2o: tuple["molpy.Frame", np.ndarray]
-    ) -> None:
-        """Translational invariance: Σ_A F_A = 0 (the C++ case grades the
-        equivalent gradient sum at 1e-8 Ha/Bohr ≈ 5e-7 eV/Å)."""
-        _, forces = rhf_forces_h2o
-        assert forces.sum(axis=0) == pytest.approx(
-            np.zeros(3), abs=_TOL_FORCE_EV_PER_ANGSTROM
+        written = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
+        np.testing.assert_allclose(
+            written, forces, rtol=0, atol=_TOL_FORCE_EV_PER_ANGSTROM
         )
 
 

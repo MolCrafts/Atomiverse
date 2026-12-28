@@ -25,9 +25,6 @@ struct CC2Result {
     bool converged = false;
 };
 
-// The product solve is `CC2::run` in post_hf.h. EOM-CC2 amplitudes stay on
-// the spin-orbital pack (`ccsd_solve(..., cc2=true)`).
-
 } // namespace scf
 } // namespace cpu
 } // namespace ATV

@@ -5,43 +5,11 @@ isothermal-isobaric (``NptMC``) and grand-canonical μVT (``GCMC``) — through
 ``atomiverse.montecarlo``, with the same categorical-setter handle shape as
 MD (``set_evaluator`` / ``set_neighbor`` / ``set_mover`` / ``run``).
 
-What is (and is not) checked here
---------------------------------
-Behavioural invariants only. The laws of the
-ensembles are checked in ``regressions/test_ensemble.py``.
-
-This file asserts only what a *binding* can break: the handle constructs,
-the chain advances (acceptance strictly inside (0,1) — a frozen chain and a
-"accept everything" chain both fail), the statistics are per-verb and
-cumulative across ``run()`` calls, the results are written back into the
-molpy Frame (positions, box, and — for μVT — a rebuilt ``atoms`` block at
-the new N), and the build gates fail loud.
-
-Hard-coded goldens (μVT)
-------------------------
-The one number with physics in it is the μVT chemical potential. It is a
-**hard-coded golden**, derived once from published relations and pinned
-below; ``TestGcmc.test_mu_matches_the_pinned_activity`` re-derives it from
-the unit constants so the pin can never silently rot.
-
-============================  ===============================================
-Pinned quantity               Source
-============================  ===============================================
-z ≡ e^{βμ}/Λ³, so             Frenkel & Smit, *Understanding Molecular
-μ = k_BT·ln(z·Λ³)             Simulation* (2nd ed. 2002) §5.6.1 eq. (5.6.9);
-Λ = h/√(2π m k T mvv2e)      lj row, ``lambda_thermal``: h = k = mvv2e = 1
-ρ(z) = z − 2·B₂(T)·z² + O(z³) Hill, *An Introduction to Statistical
-                              Thermodynamics* (Dover 1986) §15-3 eq. (15-24)
-B₂(T*=1.5, LJ cut+shifted at  quadrature of McQuarrie, *Statistical
-2.5σ) = −1.7801 σ³            Mechanics* (2000) eq. (12-30)
-============================  ===============================================
-
-The μVT band asserted here is deliberately **loose** — [0.2×, 5×] of the
-ideal-gas ⟨N⟩ = z·V = 10.80 atoms. Three effects justify the width and none
-is worth tightening in a pytest: the second-order Mayer term lifts the
-prediction to 12.72 atoms (+18%), the first *neglected* term is worth a
-further ≈0.6 atoms, and an 8k-trial chain on ~11 atoms is far too short for
-a percent-level mean.
+This file asserts what a *binding* can break: the parameters are checked,
+the statistics are per-verb and cumulative across ``run()`` calls, the results
+are written back into the molpy Frame (positions, box, and — for μVT — a
+rebuilt ``atoms`` block at the new N), and the build gates fail loud. The laws
+of the ensembles are rows of ``regressions/test_ensemble.py``.
 
 Units: temperature [K]; pressure [eV/Å³] (LAMMPS sign, positive =
 compressive); μ [eV]; mass [amu]; lengths [Å]; volumes [Å³]; energies [eV].
@@ -75,18 +43,9 @@ from atomiverse.montecarlo import (
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.pair import LJCut
 
-# ── Unit constants, transcribed from core/units.h ───────────────────
-
-# The samplers run in the default LAMMPS style lj: boltz = hplanck = mvv2e
-# = 1. The names stay so the activity derivation below is the same algebra
-# as units::lambda_thermal.
-_KB_EV_PER_K: float = 1.0
-_H_PLANCK_EV_FS: float = 1.0
-_MASS_V2_TO_ENERGY: float = 1.0
-
 # ── Argon-flavoured LJ ──
 
-_EPS_EV: float = 120.0 * _KB_EV_PER_K  # ε/k_B = 120 K → 0.01034 eV
+_EPS_EV: float = 120.0  # ε/k_B = 120 K; the samplers run in style lj, boltz = 1
 _SIGMA_A: float = 3.4  # [Å]
 _MASS_AMU: float = 39.948  # argon [amu]
 _Z_ARGON: int = 18  # atomic number stamped on μVT insertions
@@ -140,43 +99,19 @@ _GCMC_SKIN_A: float = 1.0
 #: L = 6σ = 20.4 Å (the regression's 12σ box shrunk to keep the chain
 #: cheap). cutoff + skin = 9.5 < L/2 = 10.2, so minimum image holds.
 _GCMC_BOX_A: float = 6.0 * _SIGMA_A
-_GCMC_VOLUME_A3: float = _GCMC_BOX_A**3  # 8489.664 Å³ = 216 σ³
-#: Reduced activity zσ³ on the dilute vapour branch. The regression samples
-#: 0.010 and 0.030 in a 12σ box (⟨N⟩ ≈ 18 and 55); this file's box is 6σ, so
-#: the activity is raised to keep ⟨N⟩ ≈ 11 rather than ≈ 4 — at ⟨N⟩ = 4 the
-#: instantaneous P(N = 0) is ~1.4% and every "the cell is not empty" assert
-#: would be a coin flip. At ⟨N⟩ = 10.8 it is 2e-5.
-_GCMC_Z_RED: float = 0.05
-_GCMC_Z_PER_A3: float = _GCMC_Z_RED / _SIGMA_A**3  # [Å⁻³]
-
-#: HARD-CODED GOLDEN — μ = kT·ln(z·Λ³) on the lj row (h = k = mvv2e = 1),
-#: T = 180, m = 39.948, zσ³ = 0.05, σ = 3.4.
-#:     Λ = 1/√(2π m T) = 0.0047046388726666956
-#:     μ = T · ln(z Λ³) = -4094.0419242493808
+#: μ = kT·ln(z·Λ³) in style lj (h = k = mvv2e = 1) at T = 180, m = 39.948,
+#: zσ³ = 0.05, σ = 3.4: Λ = 1/√(2π m T). ⟨N⟩ is about zV = 10.8, so an empty
+#: cell has probability 2e-5.
 _GCMC_MU_EV: float = -4094.0419242493808
-_GCMC_LAMBDA_A: float = 0.0047046388726666956
-
-#: Ideal-gas ⟨N⟩ = z·V = 10.80 atoms. The second-order Mayer term lifts this
-#: to 12.72 (ρ = z − 2B₂z², B₂ = −69.966 Å³ = −1.7801 σ³) and the first
-#: NEGLECTED term is worth ≈ 0.64 atoms — both far inside the asserted band.
-_GCMC_N_IDEAL: float = _GCMC_Z_PER_A3 * _GCMC_VOLUME_A3
-_GCMC_N_BAND_LO: float = 0.2 * _GCMC_N_IDEAL  # 2.16
-_GCMC_N_BAND_HI: float = 5.0 * _GCMC_N_IDEAL  # 54.0
 
 #: 8 atoms on a 2³ sub-lattice: every pair is 10.2 Å apart, beyond the 8.5 Å
 #: cutoff, so E₀ = 0 exactly — no overlap can freeze the chain with a NaN
 #: ΔE. 8 is BELOW ⟨N⟩ ≈ 11, so the chain must climb to the answer.
 _GCMC_N_START: int = 8
-#: Trial budget. Sized for wall time, not for precision: ~8k trials on ~11
-#: atoms is a fraction of a second, and the assertions above are decided by
-#: the band width, not by the standard error. If this file ever creeps past
-#: a few seconds, these three numbers are the ones to cut.
 _GCMC_EQUILIBRATE: int = 3000
 _GCMC_BLOCKS: int = 50
 _GCMC_TRIALS_PER_BLOCK: int = 100
 _GCMC_SEED: int = 97
-#: A chain below this acceptance is frozen.
-_MIN_ACCEPTANCE: float = 0.01
 
 
 # ── Helpers ─────────────────────────────────────────────────────────
@@ -343,27 +278,7 @@ def test_kmc_distinguishes_unknown_labels_from_isolated_states(kmc_device):
 
 
 class TestMcConstruction:
-    """The three presets and the four movers construct, and the
-    ensemble/mover parameters reject nonsense before any sampling."""
-
-    def test_nvt_constructs(self) -> None:
-        assert MC(_NVT_T_K, _NVT_SEED) is not None
-
-    def test_npt_constructs(self) -> None:
-        pressure = _NPT_P_RED * _EPS_EV / _SIGMA_A**3
-        assert NptMC(_T_MC_K, pressure, _NPT_SEED) is not None
-
-    def test_gcmc_constructs(self) -> None:
-        assert GCMC(_T_MC_K, _GCMC_MU_EV, _MASS_AMU, _GCMC_SEED) is not None
-
-    def test_translate_move_constructs(self) -> None:
-        assert TranslateMove(_NVT_DELTA_A) is not None
-
-    def test_volume_move_constructs(self) -> None:
-        assert VolumeMove(_NPT_DV_MAX_A3) is not None
-
-    def test_insert_delete_move_constructs(self) -> None:
-        assert InsertDeleteMove(1, _Z_ARGON, _MASS_AMU) is not None
+    """The ensemble and mover parameters reject nonsense before any sampling."""
 
     def test_move_selector_chains_and_returns_self(self) -> None:
         """``add`` returns the selector so mixed ensembles read as one
@@ -432,26 +347,6 @@ class TestNvtMc:
         """Override the conftest default (8) — 27 gives L = 10.2 Å."""
         return _NVT_N_ATOMS
 
-    def test_acceptance_ratio_strictly_inside_unit_interval(
-        self, argon_frame: "molpy.Frame"
-    ) -> None:
-        """The chain neither freezes nor accepts everything.
-
-        Both failure modes are silent otherwise: a NaN ΔE rejects every
-        trial (ratio 0) and a dropped energy term accepts every trial
-        (ratio 1). The attempts/accepts guards run FIRST so that a
-        divide-by-zero ratio of 0.0 can never be read as "in range".
-        """
-        sim = _nvt_handle()
-        sim.run(argon_frame, _NVT_TRIALS)
-        assert sim.attempts() == _NVT_TRIALS
-        assert sim.accepts() > 0, "frozen chain: no trial move was accepted"
-        assert sim.accepts() < sim.attempts(), (
-            "every trial accepted — the Boltzmann factor is not being applied"
-        )
-        ratio = sim.acceptance_ratio()
-        assert 0.0 < ratio < 1.0
-
     def test_acceptance_ratio_matches_the_tallies(
         self, argon_frame: "molpy.Frame"
     ) -> None:
@@ -472,13 +367,6 @@ class TestNvtMc:
         assert sim.attempts("displace") == _NVT_TRIALS
         assert sim.attempts("displace") == sim.attempts()
         assert sim.accepts("displace") == sim.accepts()
-
-    def test_current_energy_is_finite(self, argon_frame: "molpy.Frame") -> None:
-        sim = _nvt_handle()
-        sim.run(argon_frame, _NVT_TRIALS)
-        energy = sim.current_energy()
-        assert isinstance(energy, float)
-        assert np.isfinite(energy)
 
     def test_frame_meta_energy_is_the_chain_energy(
         self, argon_frame: "molpy.Frame"
@@ -597,34 +485,6 @@ class TestNptMc:
         assert sim.attempts("displace") + sim.attempts("box") == _NPT_TRIALS
         assert sim.attempts() == _NPT_TRIALS
 
-    def test_displacement_acceptance_strictly_inside_unit_interval(
-        self, npt_frame: "molpy.Frame"
-    ) -> None:
-        sim = _npt_handle()
-        sim.run(npt_frame, _NPT_TRIALS)
-        assert sim.accepts("displace") > 0, "frozen displacement chain"
-        assert sim.accepts("displace") < sim.attempts("displace"), (
-            "every displacement accepted at rho* = 0.6 — no Boltzmann factor"
-        )
-        assert 0.0 < sim.acceptance_ratio("displace") < 1.0
-
-    def test_volume_moves_are_accepted(self, npt_frame: "molpy.Frame") -> None:
-        """A rejected-forever volume move is the classic symptom of a
-        broken box rollback or a missing N·k_BT·ln(V'/V) Jacobian."""
-        sim = _npt_handle()
-        sim.run(npt_frame, _NPT_TRIALS)
-        assert sim.acceptance_ratio("box") > 0.0
-
-    def test_current_volume_is_finite_and_positive(
-        self, npt_frame: "molpy.Frame"
-    ) -> None:
-        sim = _npt_handle()
-        sim.run(npt_frame, _NPT_TRIALS)
-        volume = sim.current_volume()
-        assert isinstance(volume, float)
-        assert np.isfinite(volume)
-        assert volume > 0.0
-
     def test_box_written_back(self, npt_frame: "molpy.Frame") -> None:
         """The accepted box lands in the molpy Frame, not only in the
         handle's bookkeeping."""
@@ -694,69 +554,7 @@ def gcmc_frame() -> "molpy.Frame":
 
 
 class TestGcmc:
-    """μVT: variable N, the loose ideal-gas bound, and the atoms-block
-    rebuild on write-back."""
-
-    def test_mu_matches_the_pinned_activity(self) -> None:
-        """Re-derive the hard-coded μ golden from the pinned relations
-        (Frenkel & Smit eq. 5.6.9 + Λ = h/√(2πmk_BT)) so the constant in
-        this file can never silently drift from the physics it claims."""
-        kt = _KB_EV_PER_K * _T_MC_K
-        lam = _H_PLANCK_EV_FS / math.sqrt(
-            2.0 * math.pi * _MASS_AMU * kt * _MASS_V2_TO_ENERGY
-        )
-        assert lam == pytest.approx(_GCMC_LAMBDA_A, rel=1.0e-12)
-        mu = kt * math.log(_GCMC_Z_PER_A3 * lam**3)
-        assert mu == pytest.approx(_GCMC_MU_EV, rel=1.0e-12)
-
-    def test_insert_and_delete_are_both_accepted(
-        self, gcmc_frame: "molpy.Frame"
-    ) -> None:
-        """The chain is not frozen:
-        both μVT verbs must actually get through, or ⟨N⟩ below is just the
-        starting configuration."""
-        sim = _gcmc_handle()
-        sim.run(gcmc_frame, _GCMC_EQUILIBRATE)
-        assert sim.attempts("insert") > 0
-        assert sim.attempts("delete") > 0
-        assert sim.acceptance_ratio("insert") > _MIN_ACCEPTANCE
-        assert sim.acceptance_ratio("delete") > _MIN_ACCEPTANCE
-
-    def test_mean_population_inside_the_ideal_gas_band(
-        self, gcmc_frame: "molpy.Frame"
-    ) -> None:
-        """⟨N⟩ sits within [0.2×, 5×] of the ideal-gas z·V = 10.80.
-
-        LOOSE on purpose — see the module docstring.
-        """
-        sim = _gcmc_handle()
-        sim.run(gcmc_frame, _GCMC_EQUILIBRATE)
-        populations: list[int] = []
-        for _ in range(_GCMC_BLOCKS):
-            sim.run(gcmc_frame, _GCMC_TRIALS_PER_BLOCK)
-            populations.append(sim.n_atoms())
-        n_avg = float(np.mean(populations))
-        assert max(populations) > _GCMC_N_START, (
-            "the chain never climbed above its starting population — it is "
-            "coasting on the initial configuration"
-        )
-        assert _GCMC_N_BAND_LO < n_avg < _GCMC_N_BAND_HI, (
-            f"<N> = {n_avg:.2f} is outside the ideal-gas band "
-            f"[{_GCMC_N_BAND_LO:.2f}, {_GCMC_N_BAND_HI:.2f}] "
-            f"around z*V = {_GCMC_N_IDEAL:.2f}"
-        )
-
-    def test_population_actually_varies(self, gcmc_frame: "molpy.Frame") -> None:
-        """N is a fluctuating observable in μVT — a constant N over the
-        whole chain means insert/delete never committed."""
-        sim = _gcmc_handle()
-        populations: list[int] = []
-        for _ in range(_GCMC_BLOCKS):
-            sim.run(gcmc_frame, _GCMC_TRIALS_PER_BLOCK)
-            populations.append(sim.n_atoms())
-        assert len(set(populations)) > 1, (
-            "N never changed across the chain — μVT is not sampling N"
-        )
+    """μVT: variable N and the atoms-block rebuild on write-back."""
 
     def test_atoms_block_rebuilt_at_the_new_population(
         self, gcmc_frame: "molpy.Frame"

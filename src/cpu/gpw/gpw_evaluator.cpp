@@ -819,6 +819,9 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx) {
                 throw;
             }
             method_.max_iter = saved_max;
+            // Only the predicted steps run on a fixed corrector budget.
+            if (!have_pred)
+                internal::require_converged(last_, method_.max_iter);
 
             auto reseat_k =
                 [&](std::vector<electronic::ASPCPredictorCplx>& xs) {
@@ -972,6 +975,9 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx) {
             throw;
         }
         method_.max_iter = saved_max;
+        // Only the predicted steps run on a fixed corrector budget.
+        if (!have_pred)
+            internal::require_converged(last_, method_.max_iter);
 
         auto record_channel =
             [](electronic::ASPCPredictor& aspc, const linalg::RealMatrix& Pmat,
@@ -1616,35 +1622,15 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx) {
                 xl.reset();
         }
     }
+    internal::require_converged(last_, method_.max_iter);
     frame.meta.get(kEnergy) += last_.e_total * ATV::units::kHartreeInEv;
     frame.meta.get(kEnergyElectronic) +=
         last_.e_total * ATV::units::kHartreeInEv;
 
     if (want_forces) {
-        // Prefer forces at the density just converged (no second SCF). UKS has
-        // no guess_C warm-start, so a re-SCF would double wall; RKS cold
-        // re-SCF is kept only when the energy result lacks orbitals (should
-        // not happen after a normal converged run). Multi-k uses C_occ_k.
-        std::vector<std::array<double, 3>> F;
-        const bool gamma_payload = last_.converged && last_.P.size() > 0
-                                   && last_.C.size() > 0 && !last_.eps.empty();
-        const bool k_payload =
-            last_.converged && last_.n_kpts > 0
-            && static_cast<int>(last_.C_occ_k.size()) == last_.n_kpts
-            && static_cast<int>(last_.eps_k.size()) == last_.n_kpts;
-        if (gamma_payload || k_payload) {
-            F = internal::gpw_forces_from_scf(GpwDftAccess::geometry(method_),
-                                              method_, last_,
-                                              GpwDftAccess::workspace(method_));
-        } else {
-            // XL mode warm-starts the force-pass SCF from the MO coefficients
-            // just converged at this exact geometry. Default mode keeps the
-            // cold solve unchanged.
-            F = internal::gpw_forces_analytic(
-                atoms, method_,
-                (xl_ && last_.C.size() > 0) ? &last_.C : nullptr);
-        }
-        // [Hartree/Bohr]; one SCF + gradient (was 6N+1 FD)
+        const auto F = internal::gpw_forces_from_scf(
+            GpwDftAccess::geometry(method_), method_, last_,
+            GpwDftAccess::workspace(method_));
         AccReal* __restrict sp_fx = frame.span(kAtom_fx);
         AccReal* __restrict sp_fy = frame.span(kAtom_fy);
         AccReal* __restrict sp_fz = frame.span(kAtom_fz);
