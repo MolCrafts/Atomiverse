@@ -42,6 +42,7 @@
 #endif
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
+#include "bind_modules.h"
 #include "damped_coulomb_setters.h"
 #include "endpoint_energies.h"
 #include "potential_headers.h"
@@ -73,67 +74,6 @@
 
 namespace nb = nanobind;
 
-#ifdef ATV_HAS_PATH
-void bind_bias(nb::module_& m);
-#endif
-
-#ifdef ATV_HAS_POTENTIALS
-void bind_potentials(nb::module_& m);
-#endif
-#ifdef ATV_HAS_MD
-void bind_md(nb::module_& m);
-#ifdef ATV_HAS_PATH
-void bind_hremd(nb::module_& m);
-void bind_rest2(nb::module_& m);
-void bind_remd(nb::module_& m);
-void bind_pimd(nb::module_& m);
-void bind_rpmd(nb::module_& m);
-#endif
-#endif
-#ifdef ATV_HAS_MC
-void bind_mc(nb::module_& m);
-#endif
-#ifdef ATV_HAS_MINIMIZER
-void bind_minimizer(nb::module_& m);
-#endif
-#ifdef ATV_HAS_PATH
-void bind_path(nb::module_& m);
-#endif
-#ifdef ATV_HAS_VIB
-void bind_vib(nb::module_& m);
-#endif
-#ifdef ATV_HAS_FEM
-void bind_fem(nb::module_& m);
-#endif
-#if defined(ATV_HAS_HF) || defined(ATV_HAS_PW)
-void bind_xc(nb::module_& m);
-#endif
-#ifdef ATV_HAS_GPW
-void bind_gpw(nb::module_& m);
-#endif
-#if defined(ATV_HAS_FEM) && defined(ATV_HAS_MD)
-void bind_continuum(nb::module_& m);
-#endif
-#ifdef ATV_HAS_PW
-void bind_pw(nb::module_& m);
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
-void bind_cuda_xc(nb::module_& m);
-#endif
-#endif
-#ifdef ATV_HAS_SEMIEMPIRICAL
-void bind_semiempirical(nb::module_& m);
-#endif
-#if defined(ATV_HAS_CUDA) && (defined(ATV_HAS_SEMIEMPIRICAL) || defined(ATV_HAS_MD) || defined(ATV_HAS_MINIMIZER) ||   \
-                              (defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)))
-void bind_cuda(nb::module_& m);
-#endif
-#ifdef ATV_HAS_HF
-void bind_scf(nb::module_& m);
-void mount_rhf_multipoles(ATV::cpu::Evaluate&, ATV::cpu::DriverNode&);
-#ifdef ATV_HAS_CUDA
-void bind_cuda_scf(nb::module_& m);
-#endif
-#endif
 
 NB_MODULE(_atomiverse, m)
 {

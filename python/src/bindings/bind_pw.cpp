@@ -37,6 +37,7 @@
 /// nested node, which re-converges the electrons at every geometry and
 /// accumulates energy and analytic forces from that one SCF.
 
+#include "bind_modules.h"
 #include "force_array.h"
 #include "molpy_frame_bridge.h"
 #include "result_array.h"
@@ -519,7 +520,7 @@ void bind_method(nb::module_& m, const char* name)
 ///        other build the module carries no `PW` attribute — which is what
 ///        `atomiverse.pw` probes for before populating its `__all__`.
 /// @param m The extension module under construction.
-static void bind_pw(nb::module_& m)
+void bind_pw(nb::module_& m)
 {
 
 #ifdef ATV_HAS_PW

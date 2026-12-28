@@ -1,3 +1,4 @@
+#include "bind_modules.h"
 #include "xc_names.h"
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/string.h>
@@ -5,7 +6,7 @@
 namespace nb = nanobind;
 using namespace nb::literals;
 
-static void bind_xc(nb::module_& m)
+void bind_xc(nb::module_& m)
 {
     using ATV::electronic::PbeEndpoint;
     nb::enum_<PbeEndpoint>(m, "PbeEndpoint")

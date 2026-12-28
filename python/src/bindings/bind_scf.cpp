@@ -41,6 +41,7 @@
 /// molpy.Frame boundary when a required column is missing or has the wrong
 /// dtype.
 
+#include "bind_modules.h"
 #include "force_array.h"
 #include "molpy_frame_bridge.h"
 #include "result_array.h"

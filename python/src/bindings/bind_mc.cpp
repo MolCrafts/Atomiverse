@@ -3,6 +3,7 @@
 
 #ifdef ATV_HAS_MC
 
+#include "bind_modules.h"
 #include "evaluator_setters.h"
 #include "molpy_frame_bridge.h"
 #include "owned_buffer.h"
@@ -547,7 +548,7 @@ void bind_widom(nb::module_& m, const char* name)
 
 /// @brief Register the Monte Carlo surface on the `_atomiverse` module.
 /// @param m The extension module under construction.
-static void bind_mc(nb::module_& m)
+void bind_mc(nb::module_& m)
 {
     nb::enum_<cpu::WidomPotential>(m, "WidomPotential", "Ghost interaction model.")
         .value("lj_cut", cpu::WidomPotential::lj_cut)
