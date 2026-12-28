@@ -25,6 +25,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/planewave/internal/g_vector.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
+#include <array>
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cufft.h>
@@ -103,6 +104,11 @@ class DeviceBandSolver {
     DeviceBandSolver(int fft_nx, int fft_ny, int fft_nz, int n_bands,
                      cudaStream_t stream = nullptr, double tolerance = 1e-6);
     ~DeviceBandSolver();
+    /// @brief Whether this solver already has the given construction values.
+    ///        If so a mounted method reuses it: `bind_grids`, then
+    ///        `build_kpoints` with the new geometry.
+    bool fits(int fft_nx, int fft_ny, int fft_nz, int n_bands,
+              cudaStream_t stream, double tolerance) const;
     DeviceBandSolver(const DeviceBandSolver&) = delete;
     DeviceBandSolver& operator=(const DeviceBandSolver&) = delete;
 
@@ -121,6 +127,10 @@ class DeviceBandSolver {
     void bind_grids(double* d_rho_accum, const double* d_veff_r);
 
     /// @brief Build every per-k-point table on device, once per run.
+    ///
+    /// A further call loads another geometry. Tables of an equal layout (the
+    /// usual case for moving atoms in a fixed cell) are overwritten in place
+    /// and the captured Davidson sweeps stay valid.
     ///
     /// Everything this uploads is a pure function of the geometry — the
     /// G→FFT index map, T(G), q = k+G, the KB projector descriptors and
@@ -202,7 +212,8 @@ class DeviceBandSolver {
     /// Davidson loop per spin and k-point, fills all bands together,
     /// accumulates and mixes the density and tests convergence. The host reads
     /// nothing until `retrieve_fermi()` or the owner of `destination` does.
-    /// A solver runs one graph.
+    /// A further call replaces the graph of the previous run, whose result the
+    /// host must have read.
     /// @param density Density owner on the same stream.
     /// @param channels 1 restricted, 2 collinear.
     /// @param electrons Valence electrons in the cell.
@@ -389,6 +400,7 @@ class DeviceBandSolver {
     void capture_sweep();
     void enqueue_sweep();
     std::vector<cudaGraphExec_t> sweeps_;
+    const double* swept_veff_ = nullptr; ///< Potential grid the sweeps read.
     double tolerance_;
     unsigned char* d_blas_work_ = nullptr;
     FinalBandStatus copy_final_bands(FinalBandDestination,
@@ -400,6 +412,9 @@ class DeviceBandSolver {
                  int columns);
     void inverse_panel(const cufftDoubleComplex* psi, int columns);
     void ensure_subspace_capacity(int ng, int cap);
+    void free_sweeps() noexcept;
+    void free_scf_graph() noexcept;
+    void free_levels() noexcept;
     /// Release the packed per-k tables and null the views into them.
     void free_tables();
     /// Destroy every owned handle, buffer and stream; safe on a partially
@@ -464,6 +479,9 @@ class DeviceBandSolver {
     int n_kpts_ = 0;
     double pref_ = 0; ///< 4π/√Ω, constant over k.
     std::vector<int> k_ng_, k_ncol_, k_nsub_;
+    /// Extents of the allocated tables: G modes, β columns, radial values,
+    /// seeds, β storage and widest column block. Zero without tables.
+    std::array<std::size_t, 6> table_shape_{};
     std::vector<std::size_t> k_goff_, k_coff_, k_fgoff_, k_soff_;
     int* d_idx_all_ = nullptr;
     double* d_tg_all_ = nullptr;
@@ -504,11 +522,13 @@ class DeviceBandSolver {
     // Keep both handles until release, after derivative publication.
     cudaGraph_t run_ = nullptr;
     cudaGraphExec_t scf_graph_ = nullptr;
+    std::size_t level_count_ = 0;     ///< Allocated levels in d_levels_.
     double* d_levels_ = nullptr;      ///< Levels, occupations, k-point weights.
     double* d_occupations_ = nullptr; ///< View into d_levels_.
     FermiState* d_fermi_ = nullptr;
     double* h_spin_occ_ = nullptr;
     FermiState* h_fermi_ = nullptr;
+    bool owns_result_ = false; ///< The last graph wrote d_fermi_.
     cufftDoubleComplex* d_trial_ = nullptr;
     cufftDoubleComplex* d_hdelta_ = nullptr;
     cufftDoubleComplex* d_ovlp_ = nullptr; ///< cap scratch (⟨V|δ⟩).

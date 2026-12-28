@@ -213,6 +213,13 @@ struct PwLoopState {
     }
 };
 
+// Members borrow from the ones above them and are destroyed first.
+struct PW::DeviceState {
+    std::unique_ptr<internal::DeviceDensity> density;
+    std::unique_ptr<internal::DeviceBandSolver> bands;
+    std::unique_ptr<internal::FrozenFunctionalWorkspace> frozen;
+};
+
 PW::PW(std::vector<
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            pp,
@@ -250,7 +257,8 @@ PW::PW(PW&& other)
       built_(other.built_), result_(std::move(other.result_)),
       loop_(std::move(other.loop_)),
       cached_stress_(std::move(other.cached_stress_)),
-      dispersion_device_(std::move(other.dispersion_device_)) {
+      dispersion_device_(std::move(other.dispersion_device_)),
+      device_(std::move(other.device_)) {
     other.built_ = false;
     other.result_ = PWResult{};
     other.cached_stress_.reset();
@@ -320,6 +328,7 @@ void PW::release_backend_() {
     } catch (...) {
         failure = std::current_exception();
     }
+    device_.reset(); // before its stream
     try {
         this->backend_->shutdown();
     } catch (...) {
@@ -549,27 +558,47 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
     result_.n_kpts = n_kpts;
     result_.n_kpts_local = n_kpts;
 
-    // Device state: one-time H2D of the geometry-constant G-sphere tables and
-    // the atomic ρ(G) seed, then nothing scientific leaves the GPU. Density
-    // borrows the execution owner's stream; the band solver uses it too,
-    // so all SCF stages and final publication stay ordered on that stream.
-    internal::DeviceDensity den(prob.grid(), ws.density().total, mix_beta,
-                                pulay_depth, xc, spin_polarized, n_alpha,
-                                n_beta, n_elec,
-                                static_cast<cudaStream_t>(ctx.stream));
+    // Device state: one upload of the G-sphere tables and the atomic ρ(G)
+    // seed, then nothing scientific leaves the GPU. Density and bands run on
+    // the execution owner's stream, so all SCF stages and the final
+    // publication stay ordered. A mounted method keeps the state and reloads
+    // it here when the shape is unchanged.
+    if (!device_)
+        device_ = std::make_unique<DeviceState>();
+    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    const auto grid = prob.grid();
+    if (device_->density
+        && device_->density->fits(grid, pulay_depth, xc, spin_polarized,
+                                  stream))
+        device_->density->reset(grid, ws.density().total, mix_beta, n_alpha,
+                                n_beta, n_elec);
+    else {
+        device_->density.reset(); // its memory first
+        device_->density = std::make_unique<internal::DeviceDensity>(
+            grid, ws.density().total, mix_beta, pulay_depth, xc, spin_polarized,
+            n_alpha, n_beta, n_elec, stream);
+    }
+    auto& den = *device_->density;
     // The constructor threshold serves the resident graph and the
-    // fixed-threshold paths: the shared CPU/CUDA band residual target.
-    internal::DeviceBandSolver solver(
-        ws.fft_nx, ws.fft_ny, ws.fft_nz, n_bands, den.stream(),
-        cpu::pw::internal::band_residual_target(tol));
+    // fixed-threshold paths: the shared CPU/CUDA band residual target. The
+    // restricted smeared loop below schedules it with BandTolerance.
+    const double band_target = cpu::pw::internal::band_residual_target(tol);
+    if (!device_->bands
+        || !device_->bands->fits(ws.fft_nx, ws.fft_ny, ws.fft_nz, n_bands,
+                                 stream, band_target)) {
+        device_->bands.reset();
+        device_->bands = std::make_unique<internal::DeviceBandSolver>(
+            ws.fft_nx, ws.fft_ny, ws.fft_nz, n_bands, stream, band_target);
+    }
+    auto& solver = *device_->bands;
     solver.bind_grids(den.density_accumulator(), den.effective_potential());
     // Every per-k table (G→FFT map, T(G), q = k+G, KB descriptors, initial
     // Davidson subspace) is geometry — built and uploaded once, here.
     solver.build_kpoints(prob.mesh, prob.ions.positions, prob.ions.vol_bohr,
                          ws.wfc);
-    std::unique_ptr<internal::FrozenFunctionalWorkspace> frozen;
-    if (frozen_slice && (forces_out || stress_out || force_target))
-        frozen = std::make_unique<internal::FrozenFunctionalWorkspace>(
+    internal::FrozenFunctionalWorkspace* frozen = nullptr;
+    if (frozen_slice && (forces_out || stress_out || force_target)) {
+        device_->frozen = std::make_unique<internal::FrozenFunctionalWorkspace>(
             frame, prob.ions, prob.gv0, prob.mesh, n_bands, xc, smearing,
             degauss_ha,
             spin_polarized
@@ -581,8 +610,10 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
                                 internal::FixedSpinOccupations>{{n_alpha,
                                                                  n_beta}}}}
                 : std::nullopt,
-            den.stream(), forces_out || force_target, stress_out != nullptr,
-            cpu::pw::internal::band_residual_target(tol));
+            stream, forces_out || force_target, stress_out != nullptr,
+            band_target, std::move(device_->frozen));
+        frozen = device_->frozen.get();
+    }
     if (use_smear || spin_polarized)
         solver.ensure_ritz_cache(spin_polarized ? 2 : 1);
 
@@ -593,9 +624,6 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
             ? cpu::pw::internal::fixed_grid_density_target(tol)
             : AccReal(tol);
     cpu::pw::internal::ConvergenceCheck conv{density_target, 2};
-    // Fixed band residual threshold of every non-adaptive band solve; the
-    // restricted smeared loop below schedules it with BandTolerance (CPU same).
-    const double band_target = cpu::pw::internal::band_residual_target(tol);
 
     // Cross-phase scalars retain the original association and spin bookkeeping.
     AccReal e_band = 0;
@@ -1104,6 +1132,11 @@ void PW::build_on(cuda::Context& ctx, cuda::Frame& frame) {
 void PW::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
     if (loop_)
         loop_->clear();
+    if (device_ && ctx.exec.backend == this->borrowed_backend_) {
+        ATV_CUDA_CHECK(
+            cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+        device_.reset();
+    }
     this->destroy_borrowed_(ctx, frame);
 }
 int PW::run_nested_erased(cuda::Context& ctx, cuda::Frame& device, int budget) {

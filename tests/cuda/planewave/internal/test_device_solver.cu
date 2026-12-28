@@ -7,7 +7,9 @@
 #include "../../../cpu/planewave/nc_gauge_fixture.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
+#include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/planewave/internal/device_density.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
 #include <algorithm>
 #include <array>
@@ -792,3 +794,94 @@ TEST(DeviceBandSolver, SolveAppendsNormalizedCorrectionsBeyondSeedSpace) {
     solver.solve(eigenvalues, 1, kBandTolerance, true, 0);
     EXPECT_NEAR(eigenvalues[0], 3., 1e-12);
 }
+
+TEST(DeviceBandSolver, BuildKpointsKeepsTablesOfEqualLayout) {
+    FinalDensityCase c;
+    c.solver.ensure_ritz_cache(1);
+    const auto* cache = c.solver.cached_ritz(0, 0);
+    const auto solve = [&] {
+        c.solver.build_kpoints(c.mesh, {}, kVolume, {});
+        c.solver.bind_kpoint(0);
+        c.solver.solve(c.eigenvalues, 20, 1e-10, false, 0);
+    };
+    for (auto& level : c.mesh.gv_k[0].ekin)
+        level *= 2;
+    solve();
+    EXPECT_NEAR(c.eigenvalues[0], 0, 1e-12);
+    EXPECT_NEAR(c.eigenvalues[1], 4 * M_PI * M_PI / 25, 1e-12);
+    EXPECT_EQ(c.solver.cached_ritz(0, 0), cache);
+    // A smaller sphere has other extents: the tables are rebuilt.
+    auto& modes = c.mesh.gv_k[0];
+    for (auto* index : {&modes.h, &modes.k, &modes.l})
+        index->pop_back();
+    modes.g.pop_back();
+    modes.ekin.pop_back();
+    solve();
+    EXPECT_NEAR(c.eigenvalues[1], M_PI * M_PI / 4, 1e-12);
+    EXPECT_THROW(c.solver.cached_ritz(0, 0), std::logic_error);
+}
+
+#if CUDART_VERSION >= 12040 && !defined(ATV_GPU_HIP)
+// Two sweeps of a used solver on moved atoms repeat a fresh solver.
+TEST(DeviceBandSolver, EnqueueScfRepeatsFreshRunAfterBuildKpoints) {
+    const std::shared_ptr<const electronic::NormConservingPotential> silicon =
+        std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si,
+                                                      "GTH-PBE-q4");
+    struct Problem {
+        host::PWSetup setup;
+        host::PWWorkspace ws;
+    };
+    const auto prepare = [&](Problem& problem, double x) {
+        cpu::Frame frame(2);
+        for (int atom = 0; atom < 2; ++atom)
+            frame.span(kAtom_atomic_number)[atom] = 14;
+        frame.span(kAtom_x)[1] = x;
+        frame.span(kAtom_y)[1] = frame.span(kAtom_z)[1] = 1.3575;
+        Mat3 cell;
+        for (int row = 0; row < 3; ++row)
+            for (int column = 0; column < 3; ++column)
+                cell(row, column) = row == column ? 0 : 2.715;
+        frame.box.set_cell(cell);
+        host::setup_pw_problem(frame, std::span{&silicon, 1}, 6., 1,
+                               problem.setup, problem.ws);
+    };
+    Problem first, moved;
+    prepare(first, 1.3575);
+    prepare(moved, 1.5);
+    Resources gpu;
+    const auto density = [&](Problem& p) {
+        return std::make_unique<dev::DeviceDensity>(
+            p.setup.grid(), p.ws.density().total, .7, 3, cpu::xc::XCType::PBE,
+            false, 0, 0, 0, gpu.stream);
+    };
+    const auto run = [&](dev::DeviceDensity& den, dev::DeviceBandSolver& solver,
+                         Problem& p) {
+        const auto& setup = p.setup;
+        solver.bind_grids(den.density_accumulator(), den.effective_potential());
+        solver.build_kpoints(setup.mesh, setup.ions.positions,
+                             setup.ions.vol_bohr, p.ws.wfc);
+        solver.enqueue_scf(den, 1, setup.ions.n_elec, 0., setup.ions.vol_bohr,
+                           setup.ions.ew_total, 1e-12, 2, setup.mesh.kg.weights,
+                           nullptr, setup.n_bands);
+        return solver.retrieve_fermi();
+    };
+    const auto solver = [&](Problem& p) {
+        return std::make_unique<dev::DeviceBandSolver>(
+            p.ws.fft_nx, p.ws.fft_ny, p.ws.fft_nz, p.setup.n_bands, gpu.stream,
+            1e-7);
+    };
+    auto used_density = density(first);
+    auto used = solver(first);
+    const auto start = run(*used_density, *used, first);
+    used_density->reset(moved.setup.grid(), moved.ws.density().total, .7);
+    const auto again = run(*used_density, *used, moved);
+    auto fresh_density = density(moved);
+    auto fresh = solver(moved);
+    const auto expected = run(*fresh_density, *fresh, moved);
+    EXPECT_EQ(expected.iterations, 2);
+    EXPECT_EQ(again.iterations, expected.iterations);
+    EXPECT_NEAR(again.energy, expected.energy, 1e-10);
+    EXPECT_NEAR(again.residual, expected.residual, 1e-10);
+    EXPECT_GT(std::abs(again.energy - start.energy), 1e-4);
+}
+#endif

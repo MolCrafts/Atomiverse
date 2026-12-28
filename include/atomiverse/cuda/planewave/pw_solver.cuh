@@ -70,9 +70,15 @@ using PWResult = ::ATV::cpu::pw::PWResult;
 /// @brief Concrete plane-wave DFT method on CUDA — members + `run(frame)`.
 ///
 /// Construction → set members → `build(reference)` → `run(frame)`.
-/// `last_result()` is valid after each `run()`. Every geometry-dependent
-/// structure (host problem, device buffers, cuFFT plans) is rebuilt inside
-/// each `run()`, so the object is safe to reuse across AIMD / optimize steps.
+/// `last_result()` is valid after each `run()`. The object is safe to reuse
+/// across AIMD / optimize steps.
+///
+/// A standalone call creates its device buffers and plans and frees them at
+/// the end. Mounted on a parent driver, the method keeps them from one
+/// evaluation to the next while the FFT grid, the sphere sizes and the band
+/// count stay the same. Every evaluation still reads the geometry back,
+/// assembles the plane-wave problem on the CPU, uploads its tables and
+/// captures the SCF graph.
 ///
 /// Where the SCF runs (CUDA 12.4 or later, built-in plan and criterion):
 /// fixed and Fermi–Dirac occupations, restricted or collinear, on any k mesh,
@@ -301,6 +307,9 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @brief Device dispersion buffers, kept across calls (null without a
     ///        dispersion term).
     std::unique_ptr<internal::PeriodicDispersion> dispersion_device_;
+    /// @brief Density, band and derivative workspaces of a mounted method.
+    struct DeviceState;
+    std::unique_ptr<DeviceState> device_;
 };
 
 } // namespace pw

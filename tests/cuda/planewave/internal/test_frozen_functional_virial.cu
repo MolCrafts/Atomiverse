@@ -3,8 +3,11 @@
 ///        cuda/planewave/internal/frozen_functional_virial.cuh:
 ///        `classify_frozen_spin_domain` (which spin densities the native
 ///        frozen-functional path may qualify) and `certify_frozen_derivatives`
-///        (which force/stress candidates may be published). No SCF.
+///        (which force/stress candidates may be published), and of the
+///        buffer handover between two `FrozenFunctionalWorkspace`. No SCF.
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/planewave/internal/pw_setup.h"
+#include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cuda/planewave/internal/frozen_functional_virial.cuh"
 #include <algorithm>
 #include <array>
@@ -13,6 +16,7 @@
 #include <cstdio>
 #include <gtest/gtest.h>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <vector>
 namespace {
@@ -291,4 +295,41 @@ TEST(FrozenFunctionalVirial,
                              && status.max_antisymmetric_ha <= 1e-9;
         EXPECT_EQ(allowed, test == 0);
     }
+}
+
+TEST(FrozenFunctionalWorkspace,
+     ConstructorTakesOverBuffersOfFinishedWorkspace) {
+    namespace host = ATV::cpu::pw::internal;
+    using ATV::cpu::xc::XCType;
+    const std::shared_ptr<const ATV::electronic::NormConservingPotential>
+        silicon = std::make_shared<ATV::cpu::pw::GthPseudopotential>(
+            molrs::Element::Si, "GTH-PBE-q4");
+    ATV::cpu::Frame frame(2);
+    for (int atom = 0; atom < 2; ++atom)
+        frame.span(ATV::kAtom_atomic_number)[atom] = 14;
+    frame.span(ATV::kAtom_x)[1] = frame.span(ATV::kAtom_y)[1] =
+        frame.span(ATV::kAtom_z)[1] = 1.3575;
+    ATV::Mat3 cell;
+    for (int row = 0; row < 3; ++row)
+        for (int column = 0; column < 3; ++column)
+            cell(row, column) = row == column ? 0 : 2.715;
+    frame.box.set_cell(cell);
+    Resources r;
+    std::unique_ptr<d::FrozenFunctionalWorkspace> workspace;
+    const auto build = [&](double cutoff) {
+        host::PWSetup setup;
+        host::PWWorkspace ws;
+        host::setup_pw_problem(frame, std::span{&silicon, 1}, cutoff, 1, setup,
+                               ws);
+        workspace = std::make_unique<d::FrozenFunctionalWorkspace>(
+            frame, setup.ions, setup.gv0, setup.mesh, setup.n_bands,
+            XCType::PBE, ATV::electronic::Smearing::none, 0., std::nullopt,
+            r.stream, true, true, 1e-7, std::move(workspace));
+        return workspace->scf_destination();
+    };
+    const auto* packet = build(6.);
+    frame.span(ATV::kAtom_x)[1] = 1.5;
+    EXPECT_EQ(build(6.), packet);
+    // A larger sphere outgrows its tables, not the fixed-size packet.
+    EXPECT_EQ(build(10.), packet);
 }

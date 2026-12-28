@@ -7,6 +7,9 @@
 /// internal-helper contract as `cuda::scf::internal::*`). One method per CPU
 /// stage helper — the SCF order is composed by `PW::run`, not hidden here.
 ///
+/// A mounted method keeps this object between evaluations and refills it with
+/// `reset` while the shape stays the same.
+///
 /// Every buffer is sized ONCE from the density sphere `prob.gv0.count()` and
 /// the FFT grid `ws.nr` / `ws.nc`. It never reads `ws.n_g`, which the SCF loop
 /// rebinds to the wavefunction sphere around every band solve.
@@ -118,6 +121,24 @@ class DeviceDensity {
                   bool spin_polarized = false, int n_alpha = 0, int n_beta = 0,
                   int n_elec = 0, cudaStream_t borrowed_stream = nullptr);
     ~DeviceDensity();
+    /// @brief Whether `reset` can load this problem into the live buffers.
+    /// @param grid Assembled problem.
+    /// @param pulay_depth Pulay history window.
+    /// @param xc Functional.
+    /// @param spin_polarized Collinear channels.
+    /// @param stream Execution stream the caller will use.
+    bool fits(const cpu::pw::internal::PWGridView& grid, int pulay_depth,
+              cpu::xc::XCType xc, bool spin_polarized,
+              cudaStream_t stream) const;
+    /// @brief Load another problem of the same shape: uploads the sphere, the
+    ///        local potential, the core and the density seed and forgets the
+    ///        mixing history. Allocates nothing. Parameters are those of the
+    ///        constructor. Waits for the stream once; call it outside the SCF.
+    /// @throws std::invalid_argument if the shape differs (see `fits`).
+    void reset(cpu::pw::internal::PWGridView grid,
+               std::span<const std::complex<AccReal>> initial_density,
+               double mix_beta, int n_alpha = 0, int n_beta = 0,
+               int n_elec = 0);
     DeviceDensity(const DeviceDensity&) = delete;
     DeviceDensity& operator=(const DeviceDensity&) = delete;
 

@@ -19,6 +19,7 @@
 #include <cstring>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 namespace ATV::cuda::pw::internal {
 namespace dev = ::ATV::cuda::pw::internal;
 namespace host = ::ATV::cpu::pw::internal;
@@ -407,7 +408,15 @@ struct FrozenFunctionalWorkspace::Impl {
     FrozenSpinDomainStatus* device_domain = nullptr;
     bool unsupported_domain = false;
     SpinChargePacket* device_spin_charge = nullptr;
-    std::vector<void*> memory;
+    // Buffers in allocation order. A workspace that replaces another one
+    // takes them over and allocates only where a request outgrew its slot.
+    struct Slot {
+        void* data = nullptr;
+        std::size_t capacity = 0;
+    };
+    std::vector<Slot> memory;
+    std::size_t next_slot = 0;
+    std::size_t host_capacity = 0;
     std::unique_ptr<dev::FFTPlan3D> base, quad;
     cublasHandle_t blas = nullptr;
     dev::FrozenReciprocalView Gview{};
@@ -427,18 +436,20 @@ struct FrozenFunctionalWorkspace::Impl {
     FrozenPbeWorkspaceView gga{};
     template <class T>
     T* allocate(std::size_t n) {
-        T* p = nullptr;
         if (!n)
-            return p;
-        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&p, n * sizeof(T)));
-        try {
-            memory.push_back(p);
-        } catch (...) {
-            cudaFree(p);
-            throw;
+            return nullptr;
+        if (next_slot == memory.size())
+            memory.push_back({});
+        auto& slot = memory[next_slot++];
+        const auto size = n * sizeof(T);
+        if (slot.capacity < size) {
+            cudaFree(slot.data);
+            slot = {};
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(&slot.data, size));
+            slot.capacity = size;
         }
-        bytes += n * sizeof(T);
-        return p;
+        bytes += size;
+        return static_cast<T*>(slot.data);
     }
     template <class T>
     T* upload(const std::vector<T>& v) {
@@ -456,12 +467,29 @@ struct FrozenFunctionalWorkspace::Impl {
         if (blas)
             cublasDestroy(blas);
         blas = nullptr;
-        for (auto* p : memory)
-            cudaFree(p);
+        for (auto& slot : memory)
+            cudaFree(slot.data);
         memory.clear();
         if (host_packet)
             cudaFreeHost(host_packet);
         host_packet = nullptr;
+    }
+    // Take over the buffers, plans and BLAS handle of a finished workspace on
+    // the same stream.
+    void adopt(Impl& previous) {
+        ATV_CUDA_CHECK(cudaStreamSynchronize(previous.stream));
+        if (previous.stream != stream)
+            return;
+        memory = std::exchange(previous.memory, {});
+        base = std::move(previous.base);
+        quad = std::move(previous.quad);
+        blas = std::exchange(previous.blas, nullptr);
+        host_packet = std::exchange(previous.host_packet, nullptr);
+        host_capacity = std::exchange(previous.host_capacity, 0);
+    }
+    void plan(std::unique_ptr<dev::FFTPlan3D>& fft, int nx, int ny, int nz) {
+        if (!fft || fft->nx() != nx || fft->ny() != ny || fft->nz() != nz)
+            fft = std::make_unique<dev::FFTPlan3D>(nx, ny, nz, stream);
     }
     // Ionic positions [Bohr], Ewald energy, virial and forces (host, cold).
     void prepare_ionic(const cpu::Frame& f, const host::PWIons& ions) {
@@ -588,18 +616,17 @@ struct FrozenFunctionalWorkspace::Impl {
     void allocate_device(const host::GVectorList& density_modes,
                          const host::PWKMesh& mesh, std::size_t radial_count,
                          std::size_t species, AccReal vol_bohr) {
-        base = std::make_unique<dev::FFTPlan3D>(
-            density_modes.nx, density_modes.ny, density_modes.nz, stream);
+        plan(base, density_modes.nx, density_modes.ny, density_modes.nz);
         if (need_stress) {
             const bool gga = cpu::xc::is_gga(functional);
             const auto extent = [&](int size) {
                 return host::xc_quadrature_dimension(size, gga, density_modes);
             };
-            quad = std::make_unique<dev::FFTPlan3D>(
-                extent(density_modes.nx), extent(density_modes.ny),
-                extent(density_modes.nz), stream);
+            plan(quad, extent(density_modes.nx), extent(density_modes.ny),
+                 extent(density_modes.nz));
         }
-        blas_check(cublasCreate(&blas));
+        if (!blas)
+            blas_check(cublasCreate(&blas));
         blas_check(cublasSetStream(blas, stream));
         blas_check(cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_HOST));
         Gview = {upload(G[0]), upload(G[1]), upload(G[2]), ng0};
@@ -673,7 +700,14 @@ struct FrozenFunctionalWorkspace::Impl {
             + (need_force ? force_values.size() * sizeof(double) : 0);
         device_packet = reinterpret_cast<DerivativePacket*>(
             allocate<unsigned char>(packet_bytes));
-        ATV_CUDA_CHECK(cudaMallocHost(&host_packet, packet_bytes));
+        if (host_capacity < packet_bytes) {
+            if (host_packet)
+                cudaFreeHost(host_packet);
+            host_packet = nullptr;
+            host_capacity = 0;
+            ATV_CUDA_CHECK(cudaMallocHost(&host_packet, packet_bytes));
+            host_capacity = packet_bytes;
+        }
         ATV_CUDA_CHECK(cudaMemsetAsync(device_packet, 0, packet_bytes, stream));
         device_certificate = &device_packet->certificate;
         device_spin_charge = &device_packet->charge;
@@ -745,7 +779,7 @@ struct FrozenFunctionalWorkspace::Impl {
          const host::GVectorList& density_modes, const host::PWKMesh& mesh,
          int nb, cpu::xc::XCType type, electronic::Smearing kind, double width,
          std::optional<CollinearSpin> spin, cudaStream_t s, bool want_force,
-         bool want_stress, double band_target)
+         bool want_stress, double band_target, Impl* previous)
         : frame(f), volume_bohr(ions.vol_bohr), n_elec(ions.n_elec), stream(s),
           bands(nb), ng(0), ng0(density_modes.count()), natoms(f.nlocal()),
           polarized(spin.has_value()),
@@ -753,6 +787,8 @@ struct FrozenFunctionalWorkspace::Impl {
           filling(kind), width_ha(width), need_force(want_force),
           need_stress(want_stress), band_tolerance(band_target) {
         try {
+            if (previous)
+                adopt(*previous);
             weights = mesh.kg.weights;
             require(!weights.empty() && weights.size() == mesh.gv_k.size(),
                     "frozen k-point shape");
@@ -1273,10 +1309,12 @@ FrozenFunctionalWorkspace::FrozenFunctionalWorkspace(
     const host::GVectorList& density_modes, const host::PWKMesh& mesh, int b,
     cpu::xc::XCType type, electronic::Smearing kind, double width,
     std::optional<CollinearSpin> spin, cudaStream_t stream, bool force,
-    bool stress, double band_tolerance)
-    : impl_(std::make_unique<Impl>(f, ions, density_modes, mesh, b, type, kind,
-                                   width, spin, stream, force, stress,
-                                   band_tolerance)) {}
+    bool stress, double band_tolerance,
+    std::unique_ptr<FrozenFunctionalWorkspace> previous)
+    : impl_(std::make_unique<Impl>(
+          f, ions, density_modes, mesh, b, type, kind, width, spin, stream,
+          force, stress, band_tolerance,
+          previous ? previous->impl_.get() : nullptr)) {}
 FrozenFunctionalWorkspace::~FrozenFunctionalWorkspace() = default;
 FermiState* FrozenFunctionalWorkspace::scf_destination() {
     impl_->resident = true;
