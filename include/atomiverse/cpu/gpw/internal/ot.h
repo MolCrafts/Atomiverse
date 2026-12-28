@@ -26,6 +26,7 @@
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
 
+#include <span>
 #include <vector>
 
 namespace ATV::cpu::gpw::internal
@@ -131,6 +132,17 @@ class OtPrecondSingleInverseK
   private:
     linalg::CplxMatrix m_inv_;
 };
+
+/// @brief Rotate orbitals to the eigenvectors of the Hamiltonian within their
+///        own space, together with the matrices attached to them.
+/// @param C S-orthonormal orbitals, one per column; rotated to C U.
+/// @param H Hamiltonian [Ha]. @param S Overlap.
+/// @param attached Matrices with one column per orbital, such as a search
+///        direction d; each becomes d U, so that \(C d^\dagger\) stays.
+/// @return Eigenvalues [Ha], ascending.
+std::vector<double> diagonalize_subspace_k(linalg::CplxMatrix& C, const linalg::CplxMatrix& H,
+                                           const linalg::CplxMatrix& S,
+                                           std::span<linalg::CplxMatrix* const> attached = {});
 
 struct OtFixedResultK
 {

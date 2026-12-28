@@ -85,6 +85,10 @@ density until residual / energy criteria meet `tol`. Algorithm by combination:
 - Γ RKS / UKS, multi-k RKS / UKS without U: joint Polak–Ribière+ CG with Armijo
   line search on the rebuilt total energy (one step per outer; joint over the
   concatenated spin × k variables on multi-k UKS).
+- multi-k with integer occupations: the gradient also vanishes in a state that
+  leaves a lower orbital of another symmetry empty. At convergence the occupied
+  bands are compared with the lowest ones of the final Hamiltonian; if they
+  differ, the minimization goes on from the lowest ones.
 - multi-k with `plus_u`, integer occupations: CP2K-style OUTER_SCF — rebuild
   every \(H_k^\sigma\) (including \(V_U^\sigma\)) from the k-summed density, then
   a **fixed-H** OT band minimize on each local \((k,\sigma)\)
