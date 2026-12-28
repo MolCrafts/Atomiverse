@@ -40,6 +40,8 @@ def test_attempt_records_trials_and_refreshes_slots():
     h = Rest2(300, 0, 1, 5, 1, 0, 0)
     x, y = replica(2.0), replica(1.0)
     rejected = h.attempt(x, y, 1, 0.25, 0.9)
+    assert tuple(rejected.components_x) == (0, 0.5, 0)
+    assert tuple(rejected.components_y) == (0, 1, 0)
     assert not rejected.accepted
     assert (rejected.ui_x, rejected.uj_y, rejected.ui_y, rejected.uj_x) == (
         0.5,
@@ -90,7 +92,9 @@ def test_run_exchanges_alternating_neighbors_across_calls():
     decisions = h.run(frame=x, n_exchanges=3, draws=[0] * 5)
     assert all(d.accepted for d in decisions)
     assert [f["atoms"]["x"][1] for f in (x, y, z, w)] == [4, 1, 3, 2]
-    assert h.run(x, 1, draws=[0])[0].accepted
+    last = h.run(x, 1, draws=[0])[0]
+    assert last.accepted
+    assert h.trace == ((3, 1, 2, 0, last),)
     assert [f["atoms"]["x"][1] for f in (x, y, z, w)] == [4, 3, 1, 2]
 
 
@@ -101,3 +105,18 @@ def test_run_rejects_bad_replay_before_exchange():
         with pytest.raises(ValueError, match="draw"):
             h.run(x, 2, draws=draws)
     assert x["atoms"]["x"][1] == 2
+
+
+def test_constructor_rejects_nonadjacent_duplicate_lambdas():
+    with pytest.raises(ValueError, match="distinct lambdas"):
+        Rest2(
+            300,
+            0,
+            1,
+            5,
+            1,
+            0,
+            0,
+            replicas=[replica(1), replica(2)],
+            lambdas=[1, 0.5, 1],
+        )

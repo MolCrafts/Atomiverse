@@ -1,5 +1,6 @@
 #pragma once
 #include "atomiverse/cpu/frame/frame.h"
+#include <array>
 
 namespace ATV::cpu::path {
 /// @brief Binary membership, 1 for solute and 0 for solvent.
@@ -15,6 +16,10 @@ class Rest2 {
             uj_x;           ///< Slot energies on the two configurations.
         double probability; ///< Metropolis probability.
         bool accepted;      ///< True when the draw was below probability.
+        std::array<double, 3>
+            components_x; ///< Unscaled A, B, C for input x [eV].
+        std::array<double, 3>
+            components_y; ///< Unscaled A, B, C for input y [eV].
     };
     /// @brief Define the common Hamiltonian. Directly bonded pairs are excluded.
     /// @param temperature Common bath temperature [K].

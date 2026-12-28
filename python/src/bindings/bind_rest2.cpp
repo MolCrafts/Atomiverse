@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/path/rest2.h"
 #include "molpy_frame_bridge.h"
+#include <nanobind/stl/array.h>
 using namespace ATV;
 using cpu::path::Rest2;
 namespace {
@@ -19,6 +20,8 @@ void bind_rest2(nb::module_& m) {
         .def_ro("ui_y", &D::ui_y)
         .def_ro("uj_x", &D::uj_x)
         .def_ro("probability", &D::probability)
+        .def_ro("components_x", &D::components_x)
+        .def_ro("components_y", &D::components_y)
         .def_ro("accepted", &D::accepted);
     nb::class_<Rest2>(
         m, "Rest2",

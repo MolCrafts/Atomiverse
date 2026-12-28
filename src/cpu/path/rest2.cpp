@@ -393,7 +393,14 @@ Rest2::Decision Rest2::attempt(Frame& x, Frame& y, double li, double lj,
         a.run(*this, wi, wj);
         b.run(*this, wj, wi);
     }
-    Decision d{a.value(wi), b.value(wj), b.value(wi), a.value(wj), 0, false};
+    Decision d{a.value(wi),
+               b.value(wj),
+               b.value(wi),
+               a.value(wj),
+               0,
+               false,
+               {a.energy[2], a.energy[1], a.energy[0]},
+               {b.energy[2], b.energy[1], b.energy[0]}};
     if (!std::isfinite(d.ui_y) || !std::isfinite(d.uj_x))
         throw std::invalid_argument("Rest2 nonfinite trial energy");
     // Cancel the solvent channel before rounding the exchange difference.

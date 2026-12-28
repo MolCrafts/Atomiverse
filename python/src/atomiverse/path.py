@@ -17,7 +17,7 @@ if has_domain("md"):
     class Rest2(require_cpp().Rest2):
         """Fixed-temperature REST2 exchange in metal units.
 
-        For run, pass the other slot Frames as replicas and one positive
+        For run, pass the other slot Frames as replicas and one distinct positive
         lambda per slot, starting with the Frame supplied to run. The
         optional seed initializes the uniform draws for this ladder.
         """
@@ -35,8 +35,16 @@ if has_domain("md"):
                     math.isfinite(value) and value > 0 for value in self._lambdas
                 ):
                     raise ValueError("REST2 requires positive finite lambdas")
+                if len(set(self._lambdas)) != len(self._lambdas):
+                    raise ValueError("REST2 requires distinct lambdas")
             self._rng = random.Random(seed)
-            self._parity = 0
+            self._round = 0
+            self._trace = ()
+
+        @property
+        def trace(self):
+            """Last run as (round, left slot, right slot, draw, decision) tuples."""
+            return self._trace
 
         def run(self, frame, n_exchanges, *, draws=None):
             """Attempt n_exchanges rounds and return decisions in proposal order.
@@ -57,25 +65,25 @@ if has_domain("md"):
                 pairs = len(slots) // 2
                 count = pairs * n_exchanges
                 if len(slots) > 2 and len(slots) % 2 == 0:
-                    count -= (n_exchanges + self._parity) // 2
+                    count -= (n_exchanges + self._round % 2) // 2
                 if len(draws) != count or not all(0 <= u < 1 for u in draws):
                     raise ValueError("Supply one draw in [0, 1) per proposal")
-            decisions = []
+            trace = []
             for _ in range(n_exchanges):
-                for i in range(self._parity, len(slots) - 1, 2):
-                    u = self._rng.random() if draws is None else draws[len(decisions)]
-                    decisions.append(
-                        self.attempt(
-                            slots[i],
-                            slots[i + 1],
-                            self._lambdas[i],
-                            self._lambdas[i + 1],
-                            u,
-                        )
+                start = self._round % 2 if len(slots) > 2 else 0
+                for i in range(start, len(slots) - 1, 2):
+                    u = self._rng.random() if draws is None else draws[len(trace)]
+                    decision = self.attempt(
+                        slots[i],
+                        slots[i + 1],
+                        self._lambdas[i],
+                        self._lambdas[i + 1],
+                        u,
                     )
-                if len(slots) > 2:
-                    self._parity ^= 1
-            return decisions
+                    trace.append((self._round, i, i + 1, u, decision))
+                self._round += 1
+            self._trace = tuple(trace)
+            return [entry[-1] for entry in trace]
 
     REST2 = Rest2
     __all__.extend(["Rest2", "REST2"])

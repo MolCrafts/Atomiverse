@@ -3157,12 +3157,18 @@ argument optional and already at its C++ default:
 
 Use `atomiverse.path.Rest2` (also `atomiverse.Rest2`) to evaluate a configuration
 or exchange configurations at fixed temperature. For a ladder, pass all Frames
-except slot zero as `replicas` and one lambda per slot. Call `run` with slot zero
+except slot zero as `replicas` and one distinct positive lambda per slot. Call `run` with slot zero
 and the number of exchange rounds. Each round pairs adjacent slots starting
 at index 0 or 1, alternating across calls. Two slots pair every round.
 The returned list contains one decision per pair in proposal order. Each
 attempt updates both Frames in place without propagating dynamics. Supply
 one uniform draw per pair for replay or set a constructor `seed` for random draws.
+After each call, `ladder.trace` holds immutable tuples of the zero-based round,
+left and right slot indices, draw and decision. Round numbering continues
+across calls. Each decision exposes `components_x` and `components_y` for the
+two inputs before the swap, ordered as unscaled solute–solute, mixed and
+solvent–solvent energies in eV. Multiply them by λ, √λ and 1 and sum to
+recover the energy at any slot.
 All operations reject singular nonbonded overlaps before publishing results.
 Exchange probabilities use only the solute and mixed energy differences. The
 four reported energies still include solvent contributions.
