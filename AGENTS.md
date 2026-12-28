@@ -70,9 +70,23 @@ registered as tests.
    users never define, fill, subclass or pass a Context, and never hand-drive
    Component lifecycle. No parallel `*System`, public `AtomList` or
    `SinglePoint` class.
-3. **No public Config bags, no factories.** Parameters are constructor
-   arguments (`RHF{BasisSet::STO3G, charge, tol}`) or public members.
-   Forbidden: `*Config` / nested `::Config`, `obj.param = …` after default
+3. **Set one value, derive the rest; no writable public members.** A class
+   that computes takes its parameters as constructor arguments
+   (`RHF{BasisSet::STO3G, charge, tol}`) or through `set_*` functions, and
+   shows them through const getters.
+   - A value that follows from others is computed from them unless the caller
+     sets it (`residual_tol` from `tol`, occupations from the electron count).
+     "Not set" is `std::optional`, never a magic 0.
+   - One `set_*` takes the values that only make sense together
+     (`set_k_points(MonkhorstPack{...})`), checks them there and then, and
+     invalidates what was built from the old ones. No setter per field.
+   - Choices that exclude each other are one value (`set_dispersion(D3{...})`),
+     never several `bool`s.
+   - Plain value types without state (`MonkhorstPack`, `D3`) keep public fields.
+   - Members that are still public are known debt: add none, and convert the
+     class when a change reworks its parameters. Python follows the same shape.
+
+   **No public Config bags, no factories.** Forbidden: `*Config` / nested `::Config`, `obj.param = …` after default
    construction as the parameter story, `make_*` / `build_*` / `create_*` /
    `*_config()` returning objects. Narrow exceptions: true free math with no
    owner, lookup-table constructors (`GthPotential(Element, name)`),

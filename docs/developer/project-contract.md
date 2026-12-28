@@ -144,7 +144,7 @@ The sole public I/O currency is **`Frame`** = `blocks` + `meta` + `box`.
 | Lands where | What |
 | --- | --- |
 | **Frame** | System state: positions, species, charges, masks/regions, topology, energies, forces, box, meta |
-| **Owning type** (ctor args / public members) | Algorithm parameters (`tol`, cutoffs, `dt`, basis) |
+| **Owning type** (ctor args / `set_*` with const getters) | Algorithm parameters (`tol`, cutoffs, `dt`, basis) |
 | **Categorical slots** | Other components (`set_evaluator`, `set_integrator`) |
 | **Engine-private only** | `cpu::Context` / `cuda::Context`, `LaunchContext`, `SolverContext`, service slices |
 
@@ -153,10 +153,18 @@ Component lifecycle (`.launch(...)`, `build({ctx, frame})`, `setup_pass`).
 Writing a Component = overriding `launch(const LaunchContext&)` (author side).
 No parallel `*System`, no public `AtomList`, no `SinglePoint` class.
 
-### 3. No public Config bags, no factories
+### 3. Set one value, derive the rest; no Config bags, no factories
 
 - Parameters are **constructor arguments** (`RHF{BasisSet::STO3G, charge, tol}`,
-  `NoseHooverNH(T, tau_T, P, tau_P, dt)`) or public members.
+  `NoseHooverNH(T, tau_T, P, tau_P, dt)`) or go through `set_*` functions, with
+  const getters. A class that computes has no writable public member.
+- **Set one, derive the rest.** A value that follows from others is computed
+  from them unless the caller sets it; "not set" is `std::optional`. The getter
+  returns the value in use, derived or set.
+- One `set_*` takes the values that only make sense together, checks them, and
+  invalidates what was built from the old ones. Exclusive choices are one value,
+  not several `bool`s. Value types without state keep public fields.
+- Classes that do not follow this yet are listed under **Known debt**.
 - Forbidden as public API: `*Config` / nested `::Config` / any bag stuffed into
   a constructor; `obj.param = …` after default construction as the parameter
   story; `make_*` / `build_*` / `create_*` / `*_config()` returning objects.
@@ -785,6 +793,27 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
 
 ## Known debt (do not extend)
 
+- **Writable public parameters** (rule 3). About 160 classes have about 630 of
+  them, some in internal types. A caller can set values that contradict each
+  other, set one and forget the value that should follow, or change one after
+  `build()` without the built state noticing. Convert class by class, on CPU,
+  CUDA and in Python in the same change:
+  - [ ] `gpw::GpwDft` (53): `set_k_points` for `k_mesh`, `k_points`,
+        `k_point_weights`, `k_gamma_centered`, `k_time_reversal`;
+        `set_dispersion` for `d2` … `rvv10`; `set_convergence`, with
+        `residual_tol` derived from `tol` (at `tol` = 1e-9 the default of 1e-5
+        left errors of 1e-4 eV/Å in the forces); occupations from the electron
+        count and the spin
+  - [ ] `MeanFieldMethod` (38) and the methods that inherit from it
+  - [ ] `semiempirical::DFTB2` (19), then the other tight-binding and NDDO
+        methods
+  - [ ] `pw::PW` (13 on each backend), sharing the k-point, smearing and
+        dispersion values with `GpwDft`
+  - [ ] `md::ConstPotBO`, `scf::D4`, `md::DipoleElectrodeJoint`,
+        `scf::SelectedCI`, `minimizer::FIRE` (8 to 15 each)
+  - [ ] the remaining classes, one directory at a time
+  - [ ] the sentence on public field edits in `unit-contract.md`, and the
+        method pages that describe public members
 - **CPU/CUDA execution split.** CPU: `cpu::Runtime` (ledger with alive token,
   hand-written initial-force walk, box-revision invalidation, own
   `cpu::Driver::unfix`, MPI-reduced declared-convergence criteria). CUDA:

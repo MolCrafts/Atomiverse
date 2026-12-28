@@ -328,7 +328,8 @@ rhf.calc_energy(frame);
 Do **not** introduce a `SCFConfig` / `DIISVariant` bag to carry the
 choice — public `*Config` bags are banned by the iron law in
 the project iron laws; parameters are constructor arguments or
-public members of the concrete method. If the new mixer is strictly
+`set_*` functions of the concrete method (the public member above is
+known debt). If the new mixer is strictly
 better than an existing one, retire the loser by deleting it rather
 than keeping both behind a switch.
 
