@@ -3728,8 +3728,39 @@ potential K |r|²/2. Both cases use exact mode rotations. For a bonded system,
 leave `k_external` at zero, supply a bonds block on each Frame and call
 `ring.set_evaluator(atomiverse.BondHarmonic([K], [r0]))` before the first run
 for type zero. This uses K (r − r0)² and second-order splitting. Reduce
-`dt` to control energy drift. Constraints, thermostats and
-ring contraction are outside this method.
+`dt` to control energy drift. Constraints and thermostats are outside this method.
+
+For nonperiodic bonds, the direct `Rpmd` driver can evaluate one slow
+group on M projected copies of P beads. Choose an odd positive M below P
+or M = P for the full ring. M = 1 evaluates the centroid. The driver
+keeps the lowest Fourier modes, scales the slow energy by P/M and
+distributes its derivative to all P beads. All spring links remain active.
+Set the group once before running, without a trap. An optional fast
+`BondHarmonic` group uses the same bond topology on every physical bead.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import BondHarmonic
+from atomiverse.path import Rpmd
+
+f = molpy.Frame()
+f.meta["units_style"] = "lj"
+atoms = molpy.Block()
+for key in ("x", "y", "z", "vx", "vy", "vz"):
+    atoms.insert(key, np.array([0., 1. if key == "x" else 0.]))
+atoms.insert("mass", np.ones(2))
+atoms.insert("tag", np.array([1, 2], np.int32))
+f["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in zip(("atomi", "atomj", "type_id"), (0, 1, 0)):
+    bonds.insert(key, np.array([value], np.uint32))
+f["bonds"] = bonds
+ring = Rpmd(8, .7, .001, units="lj")
+ring.set_slow_evaluator(BondHarmonic([2.], [.9]), contracted_beads=3)
+ring.run(f, 10)
+print(ring.potential, ring.bead(0)["atoms"]["fx"])
+```
 
 `run(frame, n_blocks)` advances `n_blocks * steps_per_block` steps (default
 10 per block). The direct `Rpmd` entry point takes individual steps.

@@ -20,6 +20,12 @@ class Rpmd {
     /// @param K Energy per squared length by raw type.
     /// @param r0 Equilibrium length by raw type.
     void set_evaluator(std::vector<double> K, std::vector<double> r0);
+    /// @brief Evaluate a second or sole harmonic group on projected beads.
+    /// @param K Energy per squared length by raw bond type.
+    /// @param r0 Equilibrium length by raw bond type.
+    /// @param contracted_beads Odd count below P or P for identity.
+    void set_slow_evaluator(std::vector<double> K, std::vector<double> r0,
+                            int contracted_beads);
     /// @brief Select single-species periodic Lennard-Jones interactions.
     /// @param epsilon Well depth in energy units.
     /// @param sigma Zero crossing in length units.
@@ -59,7 +65,10 @@ class Rpmd {
     int p_;
     double temperature_, dt_, trap_;
     units::UnitSystem units_;
-    std::vector<double> K_, r0_;
+    void check_bonds(const std::vector<double>& K,
+                     const std::vector<double>& r0) const;
+    std::vector<double> K_, r0_, slow_K_, slow_r0_;
+    int contracted_ = 0;
     double epsilon_ = 0, sigma_ = 0, cutoff_ = 0;
     bool shift_ = true, infer_images_ = false;
     std::vector<Frame> initial_;
