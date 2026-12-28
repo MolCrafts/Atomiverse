@@ -174,8 +174,7 @@ class XcPredictor
     static constexpr AccReal kAnchorResidual = static_cast<AccReal>(1e-7);
 
     /// @brief Start a predictor for one SCF run.
-    /// @param enabled Whether predictor sweeps are admitted (PBE only, no
-    ///        user stage or criterion that could accept an iterate).
+    /// @param enabled Whether predictor sweeps are admitted (PBE only).
     /// @param max_iter SCF iteration budget; the predictor stops at
     ///        max_iter / 2 to reserve the rest for full-grid refinement.
     XcPredictor(bool enabled, int max_iter);

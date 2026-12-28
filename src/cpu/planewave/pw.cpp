@@ -310,9 +310,6 @@ struct PW::ScfRun
     AccReal density_target = pw.smearing() == electronic::Smearing::none && !pw.spin_polarized() && pw.fft_grid()
                                  ? internal::fixed_grid_density_target(pw.tol())
                                  : static_cast<AccReal>(pw.tol());
-    // Any user stage or criterion can observe or accept an iterate, so it
-    // needs the full solve.
-    bool can_predict = pw.criteria_.empty() && pw.pending_.empty();
 
     std::array<int, 2> occupied; // Of each spin channel, fixed occupations.
     int n_bands;                 // Solved per spin channel and k point.
@@ -426,7 +423,7 @@ void PW::ScfRun::smeared_spin()
         [&] { update_spin_potential(); },
         /*diag=*/
         [&] {
-            pw.sweep_ = {can_predict && iter_log + 1 < pw.max_iter() ? band_tol.current() : band_target, trial_only};
+            pw.sweep_ = {iter_log + 1 < pw.max_iter() ? band_tol.current() : band_target, trial_only};
             pw.davidson_->set_tolerance(pw.sweep_.band_tolerance);
             const auto saved_point = band_ws.point();
             for (int s = 0; s < 2; ++s)
@@ -561,7 +558,7 @@ void PW::ScfRun::smeared_spin()
             // residual. Confirm convergence with independent seeds and
             // always include them on the last allowed sweep.
             band_tol.tighten(residual);
-            trial_only = can_predict && !(residual < density_target) && iter_log + 2 < pw.max_iter();
+            trial_only = !(residual < density_target) && iter_log + 2 < pw.max_iter();
             publish_metrics(terms.total, residual, iter_log);
             pw.result_.n_dn = n_dn;
             pw.result_.magnetization = static_cast<double>(n_up - n_dn);
@@ -595,8 +592,7 @@ void PW::ScfRun::smeared()
     internal::RestrictedBands bands(n_kpts);
     int iter_log = 0;
 
-    internal::XcPredictor predictor(pw.xc() == cpu::xc::XCType::PBE && !band_tol.at_target() && can_predict,
-                                    pw.max_iter());
+    internal::XcPredictor predictor(pw.xc() == cpu::xc::XCType::PBE && !band_tol.at_target(), pw.max_iter());
     pw.ensure_driver_built_(
         /*veff=*/
         [&] {
@@ -610,7 +606,7 @@ void PW::ScfRun::smeared()
         [&] {
             // Even a zero residual can hide a crossing. Restore the
             // independent pool before any potentially accepted step.
-            const bool trial_only = can_predict && !band_tol.at_target() && iter_log + 1 < pw.max_iter();
+            const bool trial_only = !band_tol.at_target() && iter_log + 1 < pw.max_iter();
             pw.sweep_ = {band_tol.current(), trial_only || predictor.active()};
             pw.davidson_->set_tolerance(pw.sweep_.band_tolerance);
             const auto saved_point = band_ws.point();
@@ -783,7 +779,7 @@ void PW::ScfRun::fixed()
 
     ws.wfc_k.resize(n_kpts);
     internal::BandTolerance band_tol{pw.tol()};
-    bool trial_only = can_predict && !band_tol.at_target() && pw.max_iter() > 1;
+    bool trial_only = !band_tol.at_target() && pw.max_iter() > 1;
     pw.ensure_driver_built_(
         /*veff=*/
         [&] {
@@ -854,7 +850,7 @@ void PW::ScfRun::fixed()
             // seed pool before accepting a sweep. Restore it within one
             // decade of convergence and on the last allowed iteration.
             band_tol.tighten(residual);
-            trial_only = can_predict && residual > 10 * density_target && iter_log + 2 < pw.max_iter();
+            trial_only = residual > 10 * density_target && iter_log + 2 < pw.max_iter();
             publish_metrics(terms.total, residual, iter_log);
             pw.result_.energy_ha = static_cast<double>(terms.total);
             pw.result_.energy = pw.result_.energy_ha / rounded_units::rydberg_to_hartree;

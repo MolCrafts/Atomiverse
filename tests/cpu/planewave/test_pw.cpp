@@ -7,6 +7,7 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -46,6 +47,16 @@ ATV::cpu::Frame hydrogen_molecule()
     frame.meta.get(ATV::kEnergy) = 3.25;
     return frame;
 }
+
+/// Accepts every iterate.
+class Observer final : public ATV::cpu::Criterion
+{
+  public:
+    [[nodiscard]] std::string name() const override { return "observer"; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
+    void launch(const ATV::cpu::LaunchContext& /*ctx*/) override {}
+    ATV::Verdict verdict(const ATV::cpu::LoopState& /*state*/) override { return ATV::Verdict::Converged; }
+};
 } // namespace
 
 TEST(PW, RunReturnsUnconvergedResult)
@@ -124,6 +135,37 @@ TEST(PW, SetKPointsForcesAnotherScf)
     method.set_k_points({{2, 1, 1}});
     method.calc_forces(frame);
     EXPECT_GT(std::abs(method.last_result().energy - at_gamma), 1e-4);
+}
+
+// A user criterion does not change the band tolerance of a sweep, so the run
+// has the same energy after each number of iterations. Bands solved to the
+// final tolerance from the first iteration on form another density.
+TEST(PW, AddCriterionKeepsTheBandToleranceSchedule)
+{
+    for (const auto smearing : {ATV::electronic::Smearing::none, ATV::electronic::Smearing::fermi_dirac})
+    {
+        for (const bool spin : {false, true})
+        {
+            for (const int iterations : {2, 3, 60})
+            {
+                SCOPED_TRACE(::testing::Message() << "smearing " << static_cast<int>(smearing) << ", spin " << spin
+                                                  << ", iterations " << iterations);
+                PW plain = unconverged_method();
+                PW observed = unconverged_method();
+                observed.add_criterion(Observer{});
+                for (PW* method : {&plain, &observed})
+                {
+                    method->set_smearing(smearing);
+                    method->set_spin(spin);
+                    method->set_max_iter(iterations);
+                    method->calc_energy(hydrogen_molecule());
+                }
+                EXPECT_EQ(observed.last_result().energy_ha, plain.last_result().energy_ha);
+                EXPECT_EQ(observed.last_result().iterations, plain.last_result().iterations);
+                EXPECT_EQ(observed.last_result().converged, iterations == 60);
+            }
+        }
+    }
 }
 
 TEST(PW, PwForcesFdRejectsUnconvergedDisplacement)
