@@ -491,8 +491,13 @@ int MeanFieldMethod<D>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f,
     // here is what made "electronic structure x molecular mechanics" silently
     // drop whichever source ran first.
     opts.accumulate = true;
+    // The parent loop consumes this energy and gradient without looking at
+    // converged(). Only a budget below the method's own cap asks for a
+    // truncated solve.
     if (budget > 0)
         opts.max_iter = budget;
+    opts.unconverged = budget > 0 && budget < max_iter ? Unconverged::accept
+                                                       : Unconverged::refuse;
     drive_scf_(f, nullptr, opts);
     return iterations_;
 }
@@ -629,60 +634,13 @@ void MeanFieldMethod<D>::drive_scf_(Frame& frame, const SCFInitialGuess* guess,
         copts.max_iter = corrector_steps_;
         copts.tol_override = corrector_tol_;
         copts.apply_aspc = false;
-        // THE ONE path that runs two epilogues per entry. Under `accumulate`
-        // (the in-plan entry) the corrector's contribution is *discarded* when
-        // the fallback re-solves, and discarding an accumulation means undoing
-        // it: leaving it in place would add this method twice to the
-        // driver-owned accumulators (~2x the electronic energy and forces on
-        // every ASPC step whose corrector misses tol). Snapshot the channels
-        // the epilogue writes and restore them before the re-solve, so exactly
-        // one contribution ever lands — and restore rather than subtract, so
-        // the result is bit-identical to the plain full solve. The overwrite
-        // entries need no guard: the second `=` erases the first.
-        const bool guard_accumulators = opts.accumulate && fallback_full_scf_;
-        int natm = 0;
-        double e_before = 0.0;
-        double e_electronic_before = 0.0;
-        std::vector<AccReal> f_before;
-        if (guard_accumulators) {
-            // Park the resolution window: this guard's lookups are bookkeeping
-            // and must not spend the hosting component's per-launch budget
-            // (same pattern as the SCF loop below).
-            const auto saved_window = frame.resolution_window();
-            natm = static_cast<int>(frame.nlocal());
-            e_before = frame.meta.get(kEnergy);
-            e_electronic_before = frame.meta.get(kEnergyElectronic);
-            if (opts.forces) {
-                const AccReal* __restrict fx = frame.span(kAtom_fx);
-                const AccReal* __restrict fy = frame.span(kAtom_fy);
-                const AccReal* __restrict fz = frame.span(kAtom_fz);
-                f_before.resize(static_cast<std::size_t>(3 * natm));
-                for (int A = 0; A < natm; ++A) {
-                    f_before[static_cast<std::size_t>(3 * A) + 0] = fx[A];
-                    f_before[static_cast<std::size_t>(3 * A) + 1] = fy[A];
-                    f_before[static_cast<std::size_t>(3 * A) + 2] = fz[A];
-                }
-            }
-            frame.restore_resolution_window(saved_window);
-        }
+        // A missed corrector that will be solved again writes nothing: only
+        // the full solve below contributes to the driver-owned accumulators.
+        // Without the fallback the fixed corrector steps are the result.
+        copts.unconverged =
+            fallback_full_scf_ ? Unconverged::retry : Unconverged::accept;
         drive_scf_core_(frame, effective_guess, copts);
         if (!this->converged() && fallback_full_scf_) {
-            if (guard_accumulators) {
-                const auto saved_window = frame.resolution_window();
-                frame.meta.get(kEnergy) = e_before;
-                frame.meta.get(kEnergyElectronic) = e_electronic_before;
-                if (opts.forces) {
-                    AccReal* __restrict fx = frame.span(kAtom_fx);
-                    AccReal* __restrict fy = frame.span(kAtom_fy);
-                    AccReal* __restrict fz = frame.span(kAtom_fz);
-                    for (int A = 0; A < natm; ++A) {
-                        fx[A] = f_before[static_cast<std::size_t>(3 * A) + 0];
-                        fy[A] = f_before[static_cast<std::size_t>(3 * A) + 1];
-                        fz[A] = f_before[static_cast<std::size_t>(3 * A) + 2];
-                    }
-                }
-                frame.restore_resolution_window(saved_window);
-            }
             DriveOpts full = opts;
             full.apply_aspc = false;
             drive_scf_core_(frame, effective_guess, full);
@@ -1446,6 +1404,25 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     frame.restore_resolution_window(saved_window);
 
     const bool did_converge = this->converged();
+    iterations_ = executed; // loop state lives on the Driver (converged()).
+    if (!did_converge && opts.unconverged == Unconverged::retry)
+        return;
+    if (!did_converge && opts.unconverged == Unconverged::refuse) {
+        // An auxiliary density cannot be continued across the missing step.
+        if (opts.nested && xl_alpha_) {
+            xl_alpha_->reset();
+            if (xl_beta_)
+                xl_beta_->reset();
+        }
+        throw std::runtime_error(
+            static_cast<const D*>(this)->name()
+            + ": the SCF did not converge "
+              "in "
+            + std::to_string(executed) + " iterations (" + this->stop_reason()
+            + "), so its energy and gradient are not usable by a parent loop "
+              "or as forces. Raise max_iter, loosen tol, or change the initial "
+              "guess, the level shift or the DIIS settings.");
+    }
 
     // ── Epilogue: physical orbitals, wavefunction publish, energy / forces ──
     // DensityStage advances P after the last physical build. Reuse the
@@ -1506,8 +1483,6 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
                                         density_stage_->beta_);
         }
     }
-
-    iterations_ = executed; // loop state lives on the Driver (converged()).
 
     // Publish the wavefunction: assign into the stable shared slot (the
     // handle-before-run contract). Preserve the density stage's MO indices.
@@ -2019,6 +1994,7 @@ GradientResult MeanFieldMethod<D>::forces(Frame& frame,
     opts.unwrap = false;
     opts.write_energy = false;
     opts.forces = true;
+    opts.unconverged = Unconverged::refuse;
     drive_scf_(frame, guess, opts);
     return last_grad_;
 }
