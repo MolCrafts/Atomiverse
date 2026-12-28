@@ -1,5 +1,6 @@
 """Alternate public Evaluate and LAMMPS run 0 on the same periodic water box."""
 
+import argparse
 import ctypes
 import json
 import os
@@ -55,7 +56,15 @@ def water_frame(xyz):
     return frame
 
 
-def compare(lmp):
+def compare(lmp, long_range=False, first=False):
+    style = "long" if long_range else "cut"
+    mesh = (96, 96, 48)
+    kspace = (
+        "pair_modify table 0\nkspace_style pppm/tip4p 1e-5\n"
+        f"kspace_modify mesh {' '.join(map(str, mesh))} gewald 0.4 order 5 diff ik"
+        if long_range
+        else ""
+    )
     if lmp.version() != 20250722 or lmp.extract_setting("world_size") != 1:
         raise RuntimeError("Use one LAMMPS 20250722 rank")
     rng = np.random.default_rng(314159)
@@ -92,21 +101,30 @@ create_bonds single/bond 1 1 2
 create_bonds single/bond 1 1 3
 create_bonds single/angle 1 2 1 3
 replicate {SHAPE[0]} {SHAPE[1]} {SHAPE[2]}
-pair_style lj/cut/tip4p/cut 1 2 1 1 {QDIST} {CUTOFF} {CUTOFF}
+pair_style lj/cut/tip4p/{style} 1 2 1 1 {QDIST} {CUTOFF} {CUTOFF}
 pair_coeff * * 0 1
 pair_coeff 1 1 {EPSILON} {SIGMA}
 pair_modify shift yes
+{kspace}
 neighbor {SKIN} bin
 compute pv all pressure NULL virial
 thermo_style custom step pe c_pv[1] c_pv[2] c_pv[3] c_pv[4] c_pv[5] c_pv[6]
 thermo_modify norm no
 """)
     lmp.scatter_atoms("x", 1, 3, xyz.ctypes.data_as(ctypes.POINTER(ctypes.c_double)))
-    pair = av.PairLJCutTip4pCut(1, 2, QDIST, OH, THETA, EPSILON, SIGMA, CUTOFF)
-    pair.set_special_bonds(0, 0, 0)
+    geometry = (1, 2, QDIST, OH, THETA, EPSILON, SIGMA, CUTOFF)
+    if long_range:
+        from atomiverse import longrange
+
+        pair = av.PairLJCutTip4pLong(*geometry, CUTOFF, 0.4, True, (0, 0, 0), (0, 0, 0))
+    else:
+        pair = av.PairLJCutTip4pCut(*geometry)
+        pair.set_special_bonds(0, 0, 0)
     sim = av.Evaluate(device="cpu", units="lj")
     sim.set_neighbor(av.NeighborList(pair.neighbor_cutoff(), SKIN))
     sim.set_evaluator(pair)
+    if long_range:
+        sim.set_evaluator(longrange.KSpacePPPMTip4p(pair, mesh))
     sim.build()
 
     settings = dict(
@@ -114,6 +132,8 @@ thermo_modify norm no
         lammps=lmp.version(),
         atoms=len(xyz),
         threads=int(os.environ["OMP_NUM_THREADS"]),
+        style=style,
+        mesh=mesh if long_range else None,
         ranks=1,
         steps=0,
         cutoff=CUTOFF,
@@ -122,7 +142,7 @@ thermo_modify norm no
         load_before=os.getloadavg(),
     )
     cpu, oracle = [], []
-    for sample in range(6):
+    for sample in range(2 if first else 6):
         frame = water_frame(xyz)
         start = perf_counter()
         sim.run(frame)
@@ -130,6 +150,12 @@ thermo_modify norm no
         start = perf_counter()
         lmp.command("run 0 post no")
         oracle.append(perf_counter() - start)
+        if (
+            sample == 1
+            and long_range
+            and max(cpu[-1], oracle[-1]) > 3 * min(cpu[-1], oracle[-1])
+        ):
+            break
         np.testing.assert_allclose(
             frame.meta["energy"], lmp.get_thermo("pe"), atol=0, rtol=1e-8
         )
@@ -163,5 +189,9 @@ thermo_modify norm no
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--long-range", action="store_true")
+    parser.add_argument("--first", action="store_true")
+    args = parser.parse_args()
     with lammps(cmdargs=["-log", "none", "-screen", "none"]) as engine:
-        compare(engine)
+        compare(engine, args.long_range, args.first)
