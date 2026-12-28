@@ -103,7 +103,7 @@ __global__ void ao_pairs(System s, const Orbital* ao)
             if constexpr (Grad)
             {
                 if (mu == nu)
-                    u.accumulate_response(s, s.p[ij] * kGfn0EvToAu);
+                    u.accumulate_response(s, s.p[ij] * kXtbEvInHartree);
             }
             else
             {
@@ -162,7 +162,7 @@ __global__ void ao_pairs(System s, const Orbital* ao)
     basis::dshell_poly(u.poly, v.poly, u.radius, v.radius, ri, rj, poly, dpoly);
     if constexpr (Grad)
     {
-        const double pij = s.p[ij] * kGfn0EvToAu;
+        const double pij = s.p[ij] * kXtbEvInHartree;
         const double pulay = 2.0 * (hav * poly * pij - s.w[ij]);
         // Differentiate the product directly, including at polynomial zeros.
         const double radial = 2.0 * hav * pij * overlap;

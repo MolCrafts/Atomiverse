@@ -10,6 +10,8 @@
 
 #include <cstddef>
 
+#include "atomiverse/core/unit_constants.h"
+
 namespace ATV
 {
 namespace cpu
@@ -19,21 +21,14 @@ namespace semiempirical
 namespace basis_data
 {
 
-/// @brief Hartree → eV (CODATA value).
-inline constexpr double kHaToEV = 27.211386245988;
-/// @brief Bohr → Å.
-inline constexpr double kBohrToA = 0.529177210903;
-/// @brief Å → Bohr.
-inline constexpr double kAToBohr = 1.0 / kBohrToA;
-
 /// @brief H onsite s energy from mio-1-1 [Ha].
 inline constexpr double kMioH_Es_Ha = -2.3860039999999999e-01;
 /// @brief H Hubbard U (s) from mio-1-1 [Ha].
 inline constexpr double kMioH_U_Ha = 4.1949999999999998e-01;
 /// @brief H onsite s energy [eV].
-inline constexpr double kMioH_Es_eV = kMioH_Es_Ha * kHaToEV;
+inline constexpr double kMioH_Es_eV = kMioH_Es_Ha * units::kHartreeInEv;
 /// @brief H Hubbard U [eV].
-inline constexpr double kMioH_U_eV = kMioH_U_Ha * kHaToEV;
+inline constexpr double kMioH_U_eV = kMioH_U_Ha * units::kHartreeInEv;
 
 /// @brief SK radial grid spacing [Bohr].
 inline constexpr double kMioHH_gridDist_Bohr = 2.0000000000000000e-02;

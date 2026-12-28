@@ -8,6 +8,8 @@
 
 #include <array>
 
+#include "atomiverse/core/unit_constants.h"
+
 namespace ATV::semiempirical
 {
 
@@ -55,12 +57,12 @@ struct AM1Parameter
     std::array<double, 4> guess1{};
     std::array<double, 4> guess2{};
     std::array<double, 4> guess3{};
-    /// @brief STO-6G overlap and legacy electrostatic units.
+    /// @brief STO-6G overlap and the rounded units (Bohr 0.529177249 Å, Hartree 27.21 eV) of that parametrisation.
     bool sto6g = false;
     /// @brief Length of one Bohr in Å for two-center integrals.
-    [[nodiscard]] constexpr double bohr_angstrom() const { return sto6g ? 0.529177249 : 0.529177210903; }
+    [[nodiscard]] constexpr double bohr_angstrom() const { return sto6g ? 0.529177249 : units::kBohrInAngstrom; }
     /// @brief Hartree in eV for two-center integrals.
-    [[nodiscard]] constexpr double hartree_ev() const { return sto6g ? 27.21 : 27.211386245988; }
+    [[nodiscard]] constexpr double hartree_ev() const { return sto6g ? 27.21 : units::kHartreeInEv; }
 };
 
 /// @brief Return AM1 parameters for atomic number `z`, or null when absent.

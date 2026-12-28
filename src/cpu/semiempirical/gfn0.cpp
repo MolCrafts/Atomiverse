@@ -40,14 +40,14 @@ using basis_data::Gfn0Element;
 using basis_data::kGfn0D4a1;
 using basis_data::kGfn0D4a2;
 using basis_data::kGfn0D4s8;
-using basis_data::kGfn0EvToAu;
 using basis_data::kGfn0RepEnScale;
 using basis_data::kGfn0SrbPrefactor;
 using basis_data::kGfn0SrbShift;
+using basis_data::kXtbEvInHartree;
 
 constexpr double kSqrtPi = 1.7724538509055160273;
 // Bohr radius of the reference gradient coordinates. The fitted
-// Hamiltonian still uses its own kGfn0EvToAu energy scale.
+// Hamiltonian still uses its own kXtbEvInHartree energy scale.
 constexpr double kAatoau = units::kAngstromInBohr;
 
 using Grad3 = std::array<double, 3>;
@@ -479,7 +479,7 @@ double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
     double e_ev = 0;
     for (int o = 0; o < n_occ; ++o)
         e_ev += 2.0 * eps(o);
-    const double e_ha = e_ev * kGfn0EvToAu;
+    const double e_ha = e_ev * kXtbEvInHartree;
     if (!want_grad)
         return e_ha;
 
@@ -489,7 +489,7 @@ double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
     auto& W = S;
     for (int o = 0; o < n_occ; ++o)
     {
-        const double weight = 2.0 * eps(o) * kGfn0EvToAu;
+        const double weight = 2.0 * eps(o) * kXtbEvInHartree;
         for (int mu = 0; mu < nao; ++mu)
             weighted(mu, o) = weight * C(mu, o);
     }
@@ -516,7 +516,7 @@ double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
     {
         const auto& u = aos[static_cast<std::size_t>(mu)];
         const int iat = u.atom;
-        const double Pii = P(mu, mu) * kGfn0EvToAu;
+        const double Pii = P(mu, mu) * kXtbEvInHartree;
         dHdcn[static_cast<std::size_t>(iat)] +=
             Pii * dSEdcn[static_cast<std::size_t>(iat)][static_cast<std::size_t>(u.shell)];
         dHdq[static_cast<std::size_t>(iat)] +=
@@ -544,7 +544,7 @@ double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
                         shpoly, dsh);
             Grad3 ds{};
             const double sij = ao_overlap(u, Ri, v, Rj, r2, &ds);
-            const double Pij = P(mu, nu) * kGfn0EvToAu;
+            const double Pij = P(mu, nu) * kXtbEvInHartree;
             const double Hij = hav * shpoly;
             const double HPij = Hij * Pij;
             const double stmp = 2.0 * (HPij - W(nu, mu));

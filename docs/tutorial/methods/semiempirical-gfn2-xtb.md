@@ -253,7 +253,7 @@ Units: \(E\) [eV] on `kEnergy`; \(\mathbf{R}\) [Å]; \(\mathbf{F}\) [eV/Å];
 internals in Hartree / Bohr (tblite convention). Conversions:
 \(a_0=1/1.8897261245650618\) Å (CODATA); Ha → eV public write
 \(27.211386245988\) (CODATA-2018, `units::kHartreeInEv`); Ha → eV for table
-ε \(27.21138505\) (xtb/tblite `kGfn2EvToEh`); forces
+ε \(27.21138505\) (xtb/tblite `kXtbEvInHartree`); forces
 \(F=-\nabla E\times\) `units::kHartreePerBohrInEvPerAngstrom`.
 
 ```cpp

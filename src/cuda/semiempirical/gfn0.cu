@@ -66,11 +66,11 @@ __global__ void occupied_levels(System s)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < s.occupied && !*s.error)
-        atomicAdd(s.energy, 2 * s.eps[i] * kGfn0EvToAu);
+        atomicAdd(s.energy, 2 * s.eps[i] * kXtbEvInHartree);
     if constexpr (Grad)
     {
         if (i < s.m * s.occupied)
-            s.w[i] = *s.error ? 0.0 : s.h[i] * s.eps[i / s.m] * kGfn0EvToAu;
+            s.w[i] = *s.error ? 0.0 : s.h[i] * s.eps[i / s.m] * kXtbEvInHartree;
     }
 }
 

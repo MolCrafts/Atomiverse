@@ -73,9 +73,6 @@ using internal::trace_product;
 using internal::weighted_density;
 
 // Hartree → eV; Bohr → Å (CODATA-aligned with common DFTB pins).
-constexpr double kHa2eV = 27.211386245988;
-constexpr double kBohr2A = 0.529177210903;
-constexpr double kA2Bohr = 1.0 / kBohr2A;
 
 const DftbElementRow& element_row(int z)
 {
@@ -1393,9 +1390,9 @@ struct DFTB2::Workspace
         const int occupied = resolve_occupancy(electrons, 1).n_alpha;
         if (!filling || pairs != occupied || filling->occupations().size() != static_cast<std::size_t>(n))
         {
-            filling.emplace(
-                n, occupied,
-                internal::Gfn1Filling::HartreeWidth{owner->electronic_temperature_ * units::kB_ev_per_k / kHa2eV});
+            filling.emplace(n, occupied,
+                            internal::Gfn1Filling::HartreeWidth{owner->electronic_temperature_ * units::kB_ev_per_k /
+                                                                units::kHartreeInEv});
             pairs = occupied;
         }
     }
@@ -1733,7 +1730,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
         },
         [&] {
             eigen->diagonalize(H, eps);
-            restricted_density(n_ao, n_occ, 1. / kHa2eV);
+            restricted_density(n_ao, n_occ, 1. / units::kHartreeInEv);
         },
         [&] {
             ps_diagonal(P, S, n_ao, ps_diag);
@@ -2395,7 +2392,7 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
         if (filling)
         {
             filling->density(*res.C, Wa, true);
-            Wa *= 0.5 * kHa2eV;
+            Wa *= 0.5 * units::kHartreeInEv;
         }
         else
         {
@@ -2592,9 +2589,9 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
         n_elec += el[static_cast<std::size_t>(a)]->n_val;
         ao0[static_cast<std::size_t>(a) + 1] = ao0[static_cast<std::size_t>(a)] + el[static_cast<std::size_t>(a)]->n_ao;
         // Å → Bohr for SK/rep (molecular; no min-image in 3ob pin path)
-        xb[static_cast<std::size_t>(a)] = static_cast<double>(x[a]) * kA2Bohr;
-        yb[static_cast<std::size_t>(a)] = static_cast<double>(y[a]) * kA2Bohr;
-        zb[static_cast<std::size_t>(a)] = static_cast<double>(z[a]) * kA2Bohr;
+        xb[static_cast<std::size_t>(a)] = static_cast<double>(x[a]) * units::kAngstromInBohr;
+        yb[static_cast<std::size_t>(a)] = static_cast<double>(y[a]) * units::kAngstromInBohr;
+        zb[static_cast<std::size_t>(a)] = static_cast<double>(z[a]) * units::kAngstromInBohr;
     }
     const int n_ao = ao0[static_cast<std::size_t>(n_at)];
     if (n_ao < 1)
@@ -2604,8 +2601,9 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
     const int n_occ = static_cast<int>(std::lround(n_elec)) / 2;
 
     auto res = scc_3ob(el, ao0, Z, xb, yb, zb, n_at, n_ao, n_occ, tol, max_iter, mix_beta, host);
-    const double energy = res.energy_ha * kHa2eV;
-    out_terms = {res.e_band_ha * kHa2eV, res.e_scc_ha * kHa2eV, res.e_rep_ha * kHa2eV};
+    const double energy = res.energy_ha * units::kHartreeInEv;
+    out_terms = {res.e_band_ha * units::kHartreeInEv, res.e_scc_ha * units::kHartreeInEv,
+                 res.e_rep_ha * units::kHartreeInEv};
     out_residual = res.residual;
     out_iterations = res.iterations;
     out_dq = std::move(res.dq);
@@ -3298,7 +3296,7 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress, bool his
     if (w.filling)
     {
         entropy_ = w.filling->entropy();
-        set_energy_ev_(energy_ev_() - w.filling->ts_eh() * kHa2eV);
+        set_energy_ev_(energy_ev_() - w.filling->ts_eh() * units::kHartreeInEv);
         occupations_ = w.filling->occupations();
     }
     else if (!multi_k && multiplicity_ == 1)

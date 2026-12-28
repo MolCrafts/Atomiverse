@@ -78,7 +78,7 @@ __device__ void sto_overlap(const NDDOAtom& pi, const NDDOAtom& pj, Scalar r, Sc
     const int za = pi.atomic_number;
     const int zb = pj.atomic_number;
     const int ii = za == 1 && zb == 1 ? 1 : (za == 1 || zb == 1 ? 2 : 4);
-    const Scalar rab = r / kA0;
+    const Scalar rab = r / units::kBohrInAngstrom;
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): set() writes every field that is read
     OverlapSet<Scalar> st;
     st.set(pi.zs, pj.zs, za, zb, rab, ii);

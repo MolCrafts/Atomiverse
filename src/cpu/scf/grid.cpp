@@ -166,21 +166,18 @@ double treutler_ahlrichs_xi(int Z, GridLevel level)
     return Z > 36 && level != GridLevel::Fine ? 1.0 : xi[Z];
 }
 
-// Entries not listed here use the same Angstrom values as the table above. The
-// Bohr conversion of this table is fixed, because the absolute radius sets the
-// pruning boundaries.
+// Radii [Bohr] of the pruning regions: the table above, except for the heaviest halogen and noble gases.
 double bragg_radius(int Z)
 {
-    constexpr double angstrom_in_bohr = 1.0 / 0.52917721092;
     switch (Z)
     {
     case 54:
     case 86:
-        return 2.10 * angstrom_in_bohr;
+        return 2.10 * units::kAngstromInBohr;
     case 85:
-        return 1.45 * angstrom_in_bohr;
+        return 1.45 * units::kAngstromInBohr;
     default:
-        return (bragg_slater_radius(Z) / units::kAngstromInBohr) * angstrom_in_bohr;
+        return bragg_slater_radius(Z);
     }
 }
 

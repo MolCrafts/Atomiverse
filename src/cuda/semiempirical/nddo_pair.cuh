@@ -2,19 +2,18 @@
 /// @brief Device-only scalar pair laws shared by NDDO ERI and Hcore kernels.
 /// Radial multipoles follow cpu/semiempirical/nddo_two_electron.cpp.
 #pragma once
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cuda/semiempirical/internal/nddo_fock.cuh"
 #include "nddo_derivative.cuh"
 #include <cmath>
 
 namespace ATV::cuda::semiempirical::internal::detail
 {
-constexpr double kA0 = 0.529177210903;
-constexpr double kEv = 27.211386245988;
 
 template <bool Full, class Scalar>
 __device__ inline void radial_integrals(const NDDOAtom& pi, const NDDOAtom& pj, Scalar r_angstrom, Scalar* ri)
 {
-    const double ev1 = kEv / 2.0;
+    const double ev1 = units::kHartreeInEv / 2.0;
     const double ev2 = ev1 / 2.0;
     const double ev3 = ev2 / 2.0;
     const double ev4 = ev3 / 2.0;
@@ -23,7 +22,7 @@ __device__ inline void radial_integrals(const NDDOAtom& pi, const NDDOAtom& pj, 
 
     Scalar arg[Full ? 72 : 13]{};
     Scalar* sqr = arg; // In-place square roots: one 72-value radial scratch.
-    const Scalar r = r_angstrom / kA0;
+    const Scalar r = r_angstrom / units::kBohrInAngstrom;
     const bool si = pi.n_orbitals >= 3;
     const bool sj = pj.n_orbitals >= 3;
 
@@ -31,7 +30,7 @@ __device__ inline void radial_integrals(const NDDOAtom& pi, const NDDOAtom& pj, 
     aee = aee * aee;
     if (!si && !sj)
     {
-        ri[0] = kEv / sqrt(r * r + aee);
+        ri[0] = units::kHartreeInEv / sqrt(r * r + aee);
     }
     else if (si && !sj)
     {
@@ -53,7 +52,7 @@ __device__ inline void radial_integrals(const NDDOAtom& pi, const NDDOAtom& pj, 
         {
             sqr[i] = sqrt(arg[i]);
         }
-        const Scalar ee = kEv / sqr[0];
+        const Scalar ee = units::kHartreeInEv / sqr[0];
         ri[0] = ee;
         ri[1] = ev1 / sqr[1] - ev1 / sqr[2];
         ri[2] = ee + ev2 / sqr[3] + ev2 / sqr[4] - ev1 / sqr[5];
@@ -79,7 +78,7 @@ __device__ inline void radial_integrals(const NDDOAtom& pi, const NDDOAtom& pj, 
         {
             sqr[i] = sqrt(arg[i]);
         }
-        const Scalar ee = kEv / sqr[0];
+        const Scalar ee = units::kHartreeInEv / sqr[0];
         ri[0] = ee;
         ri[4] = ev1 / sqr[1] - ev1 / sqr[2];
         ri[10] = ee + ev2 / sqr[3] + ev2 / sqr[4] - ev1 / sqr[5];
@@ -123,7 +122,7 @@ __device__ inline void radial_integrals(const NDDOAtom& pi, const NDDOAtom& pj, 
         arg[12] = arg[11] + qb * qb;
         for (int i = 0; i < 13; ++i)
             sqr[i] = sqrt(arg[i]);
-        const Scalar ee = kEv / sqr[0];
+        const Scalar ee = units::kHartreeInEv / sqr[0];
         ri[0] = ee;
         ri[1] = ev1 / sqr[1] - ev1 / sqr[2];
         ri[2] = ee + ev2 / sqr[3] + ev2 / sqr[4] - ev1 / sqr[5];

@@ -23,7 +23,7 @@ namespace
 {
 
 /// Pair cutoff of TS and XDM [Bohr].
-constexpr double kPairCutoffBohr = 50.0 * kDispersionAngstromInBohr;
+constexpr double kPairCutoffBohr = 50.0 / dispersion::kBohrInAngstrom;
 
 /// Atoms as the dispersion kernels read them.
 struct Sites

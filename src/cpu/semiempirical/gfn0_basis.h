@@ -3,6 +3,7 @@
 #pragma once
 
 #include "atomiverse/cpu/semiempirical/basis_data/gfn0_tables.h"
+#include "atomiverse/cpu/semiempirical/basis_data/xtb_units.h"
 #include "xtb_basis.h"
 #include <cmath>
 #include <cstdint>
